@@ -1,0 +1,157 @@
+{
+  "source": "Datový podklad © IPR Praha, CC BY 4.0, rastr absolutních výšek budov (odečet 11. 12. 2026, dům 27859034 23. 12. 2026).",
+  "metadata": "https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "raster": "https://gs-pub.praha.eu/imgs/rest/services/d3m/absolutni_vysky_budov/ImageServer",
+  "orthophoto": "https://geoportal.gov.cz/php/micka/record/basic/CZ-CUZK-AGS-ORTOFOTO",
+  "shadedRelief": "https://gs-pub.praha.eu/imgs/rest/services/d3m/stinovany_relief_teren_budovy/ImageServer",
+  "entries": {
+    "182671128": {
+      "ruian": "21663394",
+      "levels": "1",
+      "roofAsl": 247.6,
+      "references": [
+        "https://pamatkovykatalog.cz/mestansky-dum-u-zeleneho-raka-15545154",
+        "https://commons.wikimedia.org/wiki/File:Nerudova_street_(December_2018).jpg"
+      ]
+    },
+    "182671131": {
+      "ruian": "21663416",
+      "levels": "1",
+      "roofAsl": 247.0,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-bile-repy-15544702",
+        "https://commons.wikimedia.org/wiki/File:Nerudova_street_(December_2018).jpg"
+      ]
+    },
+    "30657276": {
+      "ruian": "21911428",
+      "levels": "3",
+      "roofAsl": 219.9,
+      "references": [
+        "https://vdp.cuzk.gov.cz/vdp/ruian/stavebniobjekty/21911428",
+        "https://commons.wikimedia.org/wiki/File:Sm%C3%ADchov,_%C5%A0tef%C3%A1nikova_25_-_35,_tramvaj_9059.jpg"
+      ]
+    },
+    "34686220": {
+      "ruian": "21667853",
+      "levels": "1",
+      "roofAsl": 296.6,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-tri-zlutych-ruzi-15577176",
+        "https://commons.wikimedia.org/wiki/File:M%C4%9B%C5%A1%C5%A5ansk%C3%BD_d%C5%AFm_U_T%C5%99%C3%AD_%C5%BElut%C3%BDch_r%C5%AF%C5%BE%C3%AD_(Hrad%C4%8Dany),_Praha_1,_Poho%C5%99elec_11,_Hrad%C4%8Dany.JPG"
+      ]
+    },
+    "32119688": {
+      "ruian": "21662827",
+      "levels": "1",
+      "roofAsl": 226.4,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-zlateho-stromu-16334805",
+        "https://commons.wikimedia.org/wiki/File:Praha,_d%C5%AFm_U_Zlat%C3%A9ho_stromu.jpg"
+      ]
+    },
+    "27852564": {
+      "ruian": "21650659",
+      "levels": "1",
+      "roofAsl": 220.7,
+      "references": [
+        "https://www.pamatkovykatalog.cz/dum-umeleckeho-prumyslu-15471828",
+        "https://blog.prazdnedomy.cz/domy/objekty/detail/5056-dum-umeleckeho-prumyslu-ii",
+        "https://vdp.cuzk.gov.cz/vdp/ruian/stavebniobjekty/21650659",
+        "https://commons.wikimedia.org/wiki/File:Praha_Nove_Mesto_Charvatova_10.jpg"
+      ]
+    },
+    "173673243": {
+      "ruian": "21646635",
+      "levels": "1",
+      "roofAsl": 210.0,
+      "references": [
+        "https://www.pamatkovykatalog.cz/dum-u-cerveneho-orla-15703573",
+        "https://commons.wikimedia.org/wiki/File:M%C4%9Bstsk%C3%BD_d%C5%AFm_U_%C4%8Cerven%C3%A9ho_orla_(Star%C3%A9_M%C4%9Bsto),_Praha_1,_Celetn%C3%A1_21,_Star%C3%A9_M%C4%9Bsto.jpg"
+      ]
+    },
+    "173673292": {
+      "ruian": "21642834",
+      "levels": "1",
+      "roofAsl": 216.0,
+      "references": [
+        "https://pamatkovykatalog.cz/rottuv-dum-15432604",
+        "https://commons.wikimedia.org/wiki/File:Praha,_d%C5%AFm_U_Rotta.jpg"
+      ]
+    },
+    "30787747": {
+      "ruian": "21665869",
+      "levels": "1",
+      "roofAsl": 199.9,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-modre-lisky-15527991",
+        "https://commons.wikimedia.org/wiki/File:M%C4%9B%C5%A1%C5%A5ansk%C3%BD_d%C5%AFm_U_modr%C3%A9_li%C5%A1ky_(Mal%C3%A1_Strana),_Praha_1,_Na_Kamp%C4%9B_1,_Mal%C3%A1_Strana.JPG"
+      ]
+    },
+    "30765450": {
+      "ruian": "21661502",
+      "levels": "1",
+      "roofAsl": 212.5,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-tri-capu-15632897",
+        "https://commons.wikimedia.org/wiki/File:Praha,_d%C5%AFm_U_T%C5%99%C3%AD_%C4%8D%C3%A1p%C5%AF.jpg"
+      ]
+    },
+    "182671142": {
+      "ruian": "21663246",
+      "levels": "1",
+      "roofAsl": 242.7,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-zlate-podkovy-15530989",
+        "https://commons.wikimedia.org/wiki/File:M%C4%9B%C5%A1%C5%A5ansk%C3%BD_d%C5%AFm_U_zlat%C3%A9_podkovy_(Mal%C3%A1_Strana),_Praha_1,_Nerudova_34,_Mal%C3%A1_Strana.JPG"
+      ]
+    },
+    "30619199": {
+      "ruian": "21643245",
+      "levels": "1",
+      "roofAsl": 215.8,
+      "references": [
+        "https://pamatkovykatalog.cz/staromestska-celnice-15529062",
+        "https://commons.wikimedia.org/wiki/File:Karlovy_l%C3%A1zn%C4%9B,_z_Karlova_mostu.jpg"
+      ]
+    },
+    "30825359": {
+      "ruian": "21537909",
+      "levels": "1",
+      "roofAsl": 214.0,
+      "references": [
+        "https://pamatkovykatalog.cz/zidovska-obecna-skola-18560804",
+        "https://commons.wikimedia.org/wiki/File:Praha_Josefov_Jachymova_3.jpg"
+      ]
+    },
+    "173673078": {
+      "ruian": "21645485",
+      "levels": "1",
+      "roofAsl": 210.5,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-desiti-panen-15626267",
+        "https://commons.wikimedia.org/wiki/File:Star%C3%A9_M%C4%9Bsto,_Karlova_46.jpg"
+      ]
+    },
+    "34114714": {
+      "ruian": "21646341",
+      "levels": "1",
+      "roofAsl": 212.7,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-bileho-lva-15694485",
+        "https://commons.wikimedia.org/wiki/File:D%C5%AFm_U_B%C3%ADl%C3%A9ho_lva555-Praha2010.jpg"
+      ]
+    },
+    "27859034": {
+      "ruian": "21642052",
+      "levels": "4",
+      "roofAsl": 213.7,
+      "roofRise": 5.1,
+      "references": [
+        "https://pamatkovykatalog.cz/dum-u-zlateho-rohu-15413416",
+        "https://commons.wikimedia.org/wiki/Category:D%C5%AFm_U_Zlat%C3%A9ho_rohu"
+      ]
+    }
+  }
+}

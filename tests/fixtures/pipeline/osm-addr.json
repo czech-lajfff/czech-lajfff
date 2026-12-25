@@ -1,0 +1,9 @@
+{
+  "snapshot": "2026-12-01T00:00:00Z",
+  "elements": [
+    {"type":"node","id":81001,"lat":50.0868,"lon":14.41470,"tags":{"entrance":"main","addr:street":"Testovací","addr:conscriptionnumber":"148","addr:streetnumber":"12a"}},
+    {"type":"node","id":81002,"lat":50.08684,"lon":14.41470,"tags":{"addr:street":"Testovací","addr:housenumber":"148/12a"}},
+    {"type":"node","id":81003,"lat":50.0868,"lon":14.4153,"tags":{"entrance":"main"}},
+    {"type":"node","id":81004,"lat":50.086814,"lon":14.4153,"tags":{"addr:place":"Testov","addr:housenumber":"231"}}
+  ]
+}

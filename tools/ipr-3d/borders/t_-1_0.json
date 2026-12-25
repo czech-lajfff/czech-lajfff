@@ -1,0 +1,72 @@
+[
+  {
+    "slot": 4314,
+    "osm": 36976060,
+    "ipr": 85183,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_-2_0.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "15b2dd10f2c289569b768b54b26b9c8527a68d8a20e61008a03e08d439a2610a",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4315,
+    "osm": 30279212,
+    "ipr": 85386,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_0_0.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "ed20e2568a43ba7ba408f4f4e79d838c77fc574512023829bdf90a13b07f33d0",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4316,
+    "osm": 30279224,
+    "ipr": 84901,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_0_0.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "2369dd87a1a602ea1bdd2fb944c095d236948c95eb096fc8b15e35c0797302c1",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4332,
+    "osm": 30255188,
+    "ipr": 87951,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_-1_1.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "05920518b5118679ea9121ce2d87d31f6368f1518518894de1d94d69a7bf7b80",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4342,
+    "osm": 27859077,
+    "ipr": 79941,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_-1_-1.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "5eaad820653c381ab927d05ff4ac04b5a1690276bf1d454837f519487bc97f63",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4344,
+    "osm": 27859062,
+    "ipr": 80060,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_-1_-1.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "d2bd2ee084d9353543876fda18d7076ffea7df3f08b8df2a910e8fb6b950c20a",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4345,
+    "osm": 27820578,
+    "ipr": 79410,
+    "owner": "t_-1_0.bin",
+    "neighbour": "t_-1_-1.bin",
+    "world": "7fd988a5164621ff14b66bd189738888cbf4e13a92c251382a458fc8ed21ee67",
+    "input": "74d03cfa5a8a67287617ac3c45fc267222cc26c1e32b1614b8ff9c6424781589",
+    "sheet": "57-1"
+  }
+]

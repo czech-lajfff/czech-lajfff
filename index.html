@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        var failed = false;
+        function show() {
+          var text = document.getElementById('loading-text');
+          var retry = document.getElementById('retry-btn');
+          if (!text || !retry) return false;
+          var lang = new URLSearchParams(location.search).get('lang');
+          if (lang !== 'cs' && lang !== 'en') {
+            try {
+              var raw = localStorage.getItem('prague-life-settings');
+              if (raw) lang = JSON.parse(raw).language;
+            } catch (e) { /* soukromé okno nebo poškozené nastavení */ }
+          }
+          if (lang !== 'cs' && lang !== 'en') {
+            var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+            var first = '';
+            for (var i = 0; i < list.length; i++) if (list[i]) { first = list[i]; break; }
+            lang = /^(cs|sk)/i.test(first) ? 'cs' : 'en';
+          }
+          text.textContent = lang === 'en'
+            ? 'Loading failed: the simulation code could not be loaded.'
+            : 'Chyba při načítání: kód simulace se nepodařilo načíst.';
+          var start = document.getElementById('start-btn');
+          if (start) start.classList.add('hidden');
+          retry.textContent = lang === 'en' ? 'Try again' : 'Zkusit znovu';
+          retry.disabled = false;
+          retry.classList.remove('hidden');
+          retry.onclick = function () { location.reload(); };
+          if (document.activeElement === document.body) retry.focus();
+          return true;
+        }
+        function fail() {
+          if (failed) return;
+          failed = true;
+          if (!show() && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
+        }
+        window.addEventListener('error', function (event) {
+          var target = event.target;
+          if (target && target.tagName === 'SCRIPT' && target.type === 'module') fail();
+          else if (target === window && /Failed to load module script|Importing a module script failed/i.test(String(event.message || ''))) fail();
+        }, true);
+      })();
+    </script>
+    <title>Czech LajFFF</title>
+    <meta name="description" content="Virtuální simulace Česka. Začínáme Prahou." />
+    <meta name="application-name" content="Czech LajFFF" />
+    <meta property="og:title" content="Czech LajFFF" />
+    <meta property="og:description" content="Virtuální simulace Česka. Začínáme Prahou." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="./assets/icon.svg" />
+    <link rel="stylesheet" href="./src/ui/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud" class="hidden">
+      <div id="hud-top-left">
+        <div id="hud-now">
+          <div id="hud-clock">12:00</div><span id="hud-weather"></span><button id="hud-fps" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="fps-panel" hidden></button>
+          <div id="hud-date"></div>
+        </div>
+        <div id="hud-summer-surface" hidden></div>
+        <div id="hud-fight" hidden aria-live="polite" aria-atomic="true">
+          <strong id="hud-fight-label"></strong>
+          <small id="hud-fight-role"></small>
+          <label id="hud-fight-endurance-label" for="hud-fight-endurance"></label>
+          <meter id="hud-fight-endurance" min="0" max="1" value="1"></meter>
+          <small id="hud-fight-status"></small>
+        </div>
+      </div>
+      <div id="hud-top-right">
+        <div id="hud-vitals">
+          <div id="hud-ticket"></div>
+          <div id="hud-alcohol"></div>
+          <div id="hud-alertness" hidden><label id="hud-alertness-label" for="hud-alertness-meter" data-i18n="energy.alertness"></label> <meter id="hud-alertness-meter" aria-labelledby="hud-alertness-label" min="0" max="100" value="0"></meter> <span id="hud-alertness-value"></span></div>
+          <div id="hud-energy-row"><label id="hud-energy-label" for="hud-energy" data-i18n="energy.label"></label> <meter id="hud-energy" aria-labelledby="hud-energy-label" min="0" max="100" value="100"></meter> <span id="hud-energy-value"></span></div>
+          <span id="hud-wanted-mini" role="img" hidden></span>
+          <div id="hud-money">0 Kč</div>
+        </div>
+        <div id="hud-mission"></div>
+        <div id="hud-wanted" hidden aria-live="polite" aria-atomic="true" aria-label="">
+          <strong id="hud-wanted-label"></strong>
+          <span id="hud-wanted-level"></span>
+          <span id="hud-wanted-marks" aria-hidden="true"></span>
+          <small id="hud-wanted-state"></small>
+        </div>
+      </div>
+      <canvas id="minimap" width="220" height="220"></canvas>
+      <div id="hud-speedometer" class="hidden" data-i18n-aria="hud.speedometer">
+        <div class="hud-speed-readout"><span id="hud-speed"></span><span id="hud-speed-unit" data-i18n="hud.speedUnit"></span></div>
+        <div id="hud-speed-limit" class="hidden">
+          <span id="hud-speed-limit-value" class="hud-speed-limit-sign"></span>
+          <span id="hud-speed-limit-label" data-i18n="hud.speedLimit"></span>
+        </div>
+      </div>
+      <div id="hud-place" aria-hidden="true" hidden></div>
+      <section id="hud-ride" hidden>
+        <div id="hud-ride-line"></div>
+        <div id="hud-ride-to"></div>
+        <div id="hud-ride-next"></div>
+        <ol id="hud-ride-stops"></ol>
+      </section>
+      <div id="hud-prompt"></div>
+      <div id="hud-police-control" class="hidden" role="group"></div>
+      <div id="hud-exercise" hidden></div>
+      <div id="hud-sport" hidden></div>
+      <div id="hud-combo" aria-hidden="true" hidden></div>
+      <div id="hud-run" role="status" aria-live="off" hidden></div>
+      <div id="hud-notify" role="log" aria-live="polite" aria-relevant="additions"></div>
+      <div id="hud-crosshair">＋</div>
+      <div id="hud-help"></div>
+    </div>
+    <section id="fps-panel" role="dialog" aria-labelledby="fps-title" hidden></section>
+    <aside id="perf-prompt" hidden>
+      <p role="status"></p>
+      <div>
+        <button type="button" data-perf="lower" data-i18n="ui.perf.lowerQuality"></button>
+        <button type="button" data-perf="benchmark" data-i18n="bench.button"></button>
+        <button type="button" data-perf="ultra" data-i18n="fps.fell.restore" hidden></button>
+        <button type="button" data-perf="keep" data-i18n="ui.perf.keepQuality"></button>
+      </div>
+    </aside>
+    <div id="bigmap" class="hidden">
+      <canvas id="bigmap-canvas"></canvas>
+      <div id="bigmap-legend"></div>
+      <div id="bigmap-attribution">
+        <div class="bigmap-attribution-detail">
+          <div><span data-i18n="map.attribution"></span><span id="bigmap-attribution-region" data-i18n="map.attributionRegion" hidden></span></div>
+          <div data-i18n="map.attributionRoofs"></div>
+          <div data-i18n="map.attributionIpr3d"></div>
+          <div data-i18n="map.attributionSources"></div>
+        </div>
+        <span class="bigmap-attribution-compact">© OpenStreetMap (ODbL) · </span>
+        <a id="bigmap-attribution-link" href="./data/LICENSE-DATA.md" target="_blank" rel="noopener" data-i18n="map.attributionFull">Úplné zdroje a licence</a>
+      </div>
+    </div>
+    <div id="phone" role="dialog" aria-modal="true" class="hidden"></div>
+    <div id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-heading" class="hidden"></div>
+    <div id="fade"></div>
+    <div id="loading">
+      <div class="loading-inner">
+        <h1>Czech LajFFF</h1>
+        <p class="sub" data-i18n="ui.tagline">Virtuální simulace Česka. Začínáme Prahou.</p>
+        <div id="loading-bar"><div id="loading-fill"></div></div>
+        <p id="loading-text">Načítám…</p>
+        <section id="browser-support" hidden role="status">
+          <h2></h2>
+          <p></p>
+        </section>
+        <button id="start-btn" class="hidden">Spustit</button><button id="retry-btn" class="hidden" data-i18n="ui.load.retry">Zkusit znovu</button><button id="settings-btn" class="hidden" data-i18n="ui.settings">Nastavení</button><button id="look-btn" class="hidden" data-i18n="ui.look">Vzhled postavy</button>
+        <p id="weather-note" hidden></p>
+        <div id="lang-switch" role="group" aria-label="Jazyk / Language"><button data-lang="cs" lang="cs">Čeština</button><button data-lang="en" lang="en">English</button></div>
+        <p class="credits"><span data-i18n-html="ui.credits">Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL) · GTFS a rozpis přívozů © <a href="https://pid.cz/o-systemu/opendata/" target="_blank" rel="noopener">ROPID / PID</a> (CC BY 4.0, upraveno) · Terén (DMR 5G) a zahrady (RÚIAN, 2026) © ČÚZK (CC BY 4.0, upraveno), okolí Copernicus DEM © DLR / Airbus · Krajinný pokryv © ESA WorldCover 2021 (CC BY 4.0) · Počasí © <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Výšky budov: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · 3D střechy a vybrané mosty v Praze: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Stromy v zahradách: <a href="https://www.arcgis.com/home/item.html?id=a6120ef1652e4df2b1202c1a8ad4e0c7" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Poloha a přístup ke Skateparku Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> · Historické průtoky Vltavy © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">ČHMÚ</a> (CC BY 4.0) · Zakázané prostory pro drony: Úřad pro civilní letectví (zjednodušeno)<br>Czech LajFFF není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.</span> · <span data-i18n-html="ui.outdoorFitnessCredits">Venkovní posilovny: polohy © přispěvatelé OpenStreetMap (ODbL); vybavení podle přehledů <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prahy 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prahy 2</a> a <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Přibližná poloha u hřiště U Draka: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.</span></p>
+      </div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+/* Jen okraje herního plátna; HUD zůstává ostrý. Bez další kamery či WebGL průchodu. */
+#app.alcohol-blur::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  mask-image: radial-gradient(ellipse, transparent 46%, black 90%);
+}
+/* Klidná náhrada při omezení pohybu: stálé ztmavení okraje místo houpání a rozmazání. */
+#app.alcohol-calm::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse, transparent 55%, rgba(18, 19, 28, .38));
+}
+body.photo-active #app.alcohol-calm::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #app.alcohol-blur::after { display: none; }
+}

@@ -1,0 +1,6 @@
+route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color,is_night
+L17,T,17,Testovací tramvaj,0,7A0603,FFFFFF,0
+L991,T,A,Testovací metro,1,00A562,FFFFFF,0
+L97,T,97,Testovací noční tramvaj,0,7A0603,FFFFFF,1
+L1007,T,S7,Testovací vlak,2,251E62,FFFFFF,0
+L1999,T,Ex1,Dálkový vlak (vynechá se),2,000000,FFFFFF,0

@@ -1,0 +1,137 @@
+dialog.hero-briefing {
+  box-sizing: border-box;
+  width: min(1040px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--r3);
+  box-shadow: var(--shadow-high);
+  font: 400 1rem/1.5 var(--font);
+}
+
+dialog.hero-briefing::backdrop {
+  background: rgba(8, 10, 14, .7);
+}
+
+.hero-briefing-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+  min-height: 560px;
+}
+
+.hero-briefing-figure {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 22px;
+  background: #ece7db;
+  color: #283236;
+}
+
+.hero-briefing-sketch {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 500px;
+  object-fit: contain;
+}
+
+.hero-briefing-figure figcaption {
+  padding-top: 9px;
+  color: #485257;
+  font-size: .875rem;
+  text-align: center;
+}
+
+.hero-briefing-content {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: clamp(19px, 3vw, 32px);
+}
+
+.hero-briefing-kicker {
+  margin: 0;
+  color: var(--accent);
+  font-size: 1rem;
+}
+
+.hero-briefing-content h2 {
+  margin: -6px 0 0;
+  color: var(--text);
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  line-height: 1.1;
+}
+
+.hero-briefing-intro,
+.hero-briefing-fact p,
+.hero-briefing-schedule p,
+.hero-briefing-status {
+  margin: 0;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.48;
+}
+
+.hero-briefing-fact,
+.hero-briefing-schedule {
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.hero-briefing-fact h3,
+.hero-briefing-schedule h3 {
+  margin: 0 0 5px;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.hero-briefing-source {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--accent);
+  font-size: .875rem;
+  text-underline-offset: .18em;
+}
+
+.hero-briefing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.hero-briefing-footer {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 7px;
+}
+
+.hero-briefing-status { font-size: .875rem; color: var(--muted); }
+
+.hero-briefing-close {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  color: var(--ink);
+  background: var(--accent);
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: var(--r2);
+  font: 600 1rem var(--font);
+  cursor: pointer;
+}
+
+.hero-briefing-close:hover { background: #ffdca0; }
+.hero-briefing a:focus-visible,
+.hero-briefing-close:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  dialog.hero-briefing { width: min(620px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); }
+  .hero-briefing-layout { display: block; min-height: 0; }
+  .hero-briefing-figure { padding: 12px 15px 8px; }
+  .hero-briefing-sketch { max-height: 280px; }
+  .hero-briefing-content { gap: 11px; padding: 18px; }
+}

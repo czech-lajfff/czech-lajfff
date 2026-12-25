@@ -1,0 +1,10 @@
+{
+  "elements": [
+    {"type":"way","id":10,"tags":{"highway":"trunk","tunnel":"yes","oneway":"yes","maxspeed":"70"},"nodes":[100,101],"geometry":[{"lat":50.09,"lon":14.38},{"lat":50.10,"lon":14.39}]},
+    {"type":"way","id":11,"tags":{"highway":"trunk","tunnel":"yes","oneway":"yes","maxspeed":"70"},"nodes":[101,102,103],"geometry":[{"lat":50.10,"lon":14.39},{"lat":50.11,"lon":14.41},{"lat":50.105,"lon":14.42}]},
+    {"type":"way","id":12,"tags":{"highway":"trunk","oneway":"yes"},"nodes":[110,100],"geometry":[{"lat":50.089,"lon":14.38},{"lat":50.09,"lon":14.38}]},
+    {"type":"way","id":13,"tags":{"highway":"trunk","oneway":"yes"},"nodes":[103,113],"geometry":[{"lat":50.105,"lon":14.42},{"lat":50.105,"lon":14.43}]},
+    {"type":"way","id":14,"tags":{"highway":"trunk_link","oneway":"yes","tunnel":"yes"},"nodes":[101,114],"geometry":[{"lat":50.10,"lon":14.39},{"lat":50.102,"lon":14.39}]},
+    {"type":"way","id":15,"tags":{"highway":"trunk","oneway":"yes"},"nodes":[115,116],"geometry":[{"lat":50.089,"lon":14.38},{"lat":50.09,"lon":14.38}]}
+  ]
+}

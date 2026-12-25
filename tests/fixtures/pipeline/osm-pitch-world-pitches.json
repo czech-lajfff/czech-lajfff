@@ -1,0 +1,8 @@
+{
+  "snapshot": "2026-12-01T00:00:00Z",
+  "elements": [
+    {"type":"node","id":2001,"lat":50.0871314,"lon":14.4152636,"tags":{"leisure":"pitch","sport":"table_tennis","direction":"90"}},
+    {"type":"node","id":2002,"lat":50.0870864,"lon":14.4151378,"tags":{"leisure":"pitch","sport":"table_tennis","direction":"90"}},
+    {"type":"relation","id":4001,"tags":{"type":"multipolygon","leisure":"pitch","sport":"tennis","surface":"clay"},"members":[{"type":"way","role":"outer","ref":5001,"geometry":[{"lat":50.0853354,"lon":14.4149336},{"lat":50.0854217,"lon":14.4151297},{"lat":50.0851694,"lon":14.4153979},{"lat":50.0850831,"lon":14.4152019},{"lat":50.0853354,"lon":14.4149336}]},{"type":"way","role":"outer","ref":5002,"geometry":[{"lat":50.0854687,"lon":14.4152611},{"lat":50.085555,"lon":14.4154571},{"lat":50.0852879,"lon":14.4157412},{"lat":50.0852016,"lon":14.4155451},{"lat":50.0854687,"lon":14.4152611}]}]}
+  ]
+}

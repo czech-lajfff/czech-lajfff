@@ -1,0 +1,11 @@
+{
+  "name": "prague-life-lint",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18.19" },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.48.1"
+  }
+}

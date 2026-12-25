@@ -1,0 +1,107 @@
+{
+ "prohlizec": "chromium 141.0.7390.37",
+ "otisky": {
+  "rapier-vestaveny": {
+   "smyk": [
+    "34fdde8d",
+    "34fdde8d"
+   ],
+   "sloupek": [
+    "8c3e5274",
+    "8c3e5274"
+   ],
+   "dveAuta": [
+    "69f34fcd",
+    "69f34fcd"
+   ],
+   "kolo": [
+    "f9ae2721",
+    "f9ae2721"
+   ],
+   "chodec": [
+    "3fce0f8f",
+    "3fce0f8f"
+   ],
+   "predmety": [
+    "e16c7113",
+    "e16c7113"
+   ],
+   "stoh": [
+    "5e46cdaf",
+    "5e46cdaf"
+   ],
+   "dlazba": [
+    "5b03819d",
+    "5b03819d"
+   ]
+  },
+  "rapier-vlastni": {
+   "smyk": [
+    "fbdd79b7",
+    "fbdd79b7"
+   ],
+   "sloupek": [
+    "00a7ed48",
+    "00a7ed48"
+   ],
+   "dveAuta": [
+    "ed9b21ac",
+    "ed9b21ac"
+   ],
+   "kolo": [
+    "0ceae6d0",
+    "0ceae6d0"
+   ],
+   "chodec": [
+    "e2beccb3",
+    "e2beccb3"
+   ],
+   "predmety": [
+    "e16c7113",
+    "e16c7113"
+   ],
+   "stoh": [
+    "5e46cdaf",
+    "5e46cdaf"
+   ],
+   "dlazba": [
+    "57b87e91",
+    "57b87e91"
+   ]
+  },
+  "jolt": {
+   "smyk": [
+    "5441d0ef",
+    "5441d0ef"
+   ],
+   "sloupek": [
+    "8d2bacd7",
+    "8d2bacd7"
+   ],
+   "dveAuta": [
+    "aa2e9ac8",
+    "aa2e9ac8"
+   ],
+   "kolo": [
+    "7ad2df3a",
+    "7ad2df3a"
+   ],
+   "chodec": [
+    "aeca3358",
+    "aeca3358"
+   ],
+   "predmety": [
+    "3ed1ed3b",
+    "3ed1ed3b"
+   ],
+   "stoh": [
+    "ca7f31d1",
+    "ca7f31d1"
+   ],
+   "dlazba": [
+    "3109ee88",
+    "3109ee88"
+   ]
+  }
+ }
+}

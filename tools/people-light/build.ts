@@ -1,0 +1,245 @@
+// Zjednodušená podrobná postava hráče pro střední kvalitu: sítě a textury z public/people-ultra → public/people-light.
+// Stejná těla, kostra, názvy dílů a atributy, jen méně trojúhelníků a poloviční textury. Úpravy, které Ultra dělá po
+// načtení (poprsí, konečky prstů, přední díl sukně …), jsou už zapečené. Po změně oblečení stačí pustit znovu:
+//   npx vite-node tools/people-light/build.ts [tělo …]        (sharp se bere z npm balíku v SHARP_DIR)
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync, statSync, existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import { BONE } from '../../src/player/avatarPose';
+import { bodyOf, hairEdge, hairySkin, insideMouth, lidRims, LIGHT, markShade, maskedGeometry, type UltraBodyData, type UltraPart } from '../../src/people/ultra/ultraAssets';
+import { garmentMask } from '../../src/people/ultra/ultraLook';
+import { ultraBone } from '../../src/people/ultra/ultraRig';
+
+const FROM = 'public/people-ultra', TO = 'public/people-light';
+const BODIES = ['man', 'woman'];
+/** cíl trojúhelníků dílu; kůže se počítá po skrytí toho, co zakrývá letní oblečení */
+const TARGET: Record<string, number> = {
+  skin: 3000, eyes: 200, brows: 48, lashes: 120, tee: 1100, jeans: 700, shorts: 380, skirt: 500, shoes: 900,
+  'hair-short': 1000, 'hair-crop': 900, 'hair-long': 1700, 'hair-bob': 1700, 'hair-ponytail': 1900, 'hair-bun': 1700,
+};
+/** tvář a ruce jsou blízko kamery: odchylka tvaru se tam počítá tolikrát větší; lebku zakrývají vlasy */
+const FACE = 5, SCALP = 2.6, HAND = 1.6, NECK = 2.4;
+const WEIGHT = { normal: 0.25, uv: 1, bone: 0.35, morph: 3, meta: 1 };
+
+type Attr = THREE.BufferAttribute;
+const attr = (g: THREE.BufferGeometry, name: string) => g.getAttribute(name) as Attr | undefined;
+
+/** jak moc místo patří k tváři (0–1): od brady po obočí před ušima, uši skoro stejně */
+function face(p: Attr, i: number, eye: readonly number[]): number {
+  const s = THREE.MathUtils.smoothstep, y = p.getY(i) - eye[1];
+  const ear = s(Math.abs(p.getX(i)), 0.066, 0.074) * s(y, -0.08, -0.06) * (1 - s(y, 0.03, 0.05));
+  return Math.max(0.6 * ear, s(p.getZ(i), eye[2] - 0.05, eye[2] - 0.01) * s(y, -0.13, -0.1) * (1 - s(y, 0.025, 0.06)));
+}
+
+/** poloha pro výpočet chyby: hlava zvětšená od krku, ruce od zápěstí */
+function warped(g: THREE.BufferGeometry, body: UltraBodyData): Float32Array {
+  const p = attr(g, 'position')!, out = new Float32Array(p.count * 3), neck = body.bones[BONE.HEAD], eye = body.bones[ultraBone('L_EYE')], v = new THREE.Vector3(), c = new THREE.Vector3();
+  const hands = (['L_HAND', 'R_HAND'] as const).map((n) => body.bones[ultraBone(n)]);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    if (v.y > neck[1]) { c.fromArray(neck); v.sub(c).multiplyScalar(THREE.MathUtils.lerp(SCALP, FACE, face(p, i, eye))).add(c); }
+    else if (v.y > eye[1] - 0.24 && Math.abs(v.x) < 0.11) { c.set(0, neck[1], neck[2]); v.sub(c).multiplyScalar(THREE.MathUtils.lerp(1, NECK, THREE.MathUtils.smoothstep(v.y + neck[1], eye[1] - 0.24, eye[1] - 0.18))).add(c); }
+    else for (const h of hands) if (Math.sign(h[0]) === Math.sign(v.x) && v.y < h[1] && Math.abs(v.x) > Math.abs(h[0]) - 0.07) { c.fromArray(h); v.sub(c).multiplyScalar(HAND).add(c); }
+    v.toArray(out, i * 3);
+  }
+  return out;
+}
+
+/** vlastnosti, které má zjednodušení zachovat: normála, textura, váhy kostí, výrazy tváře, díl palety */
+function features(g: THREE.BufferGeometry, scale: number, eye: readonly number[]): { data: Float32Array; stride: number; weights: number[] } {
+  const p = attr(g, 'position')!, n = p.count, cols: ((i: number) => number)[] = [], weights: number[] = [];
+  const put = (w: number, f: (i: number) => number) => { cols.push(f); weights.push(w); };
+  const nor = attr(g, 'normal')!, uv = attr(g, 'uv')!, bone = attr(g, 'skinIndex')!, share = attr(g, 'skinWeight')!, meta = attr(g, 'aMeta')!;
+  // krk nad výstřihem je hladký a svítí na něj světlo zboku: každý přeskok normály je tam vidět jako hrana
+  const neck = (i: number) => { const s = THREE.MathUtils.smoothstep, y = p.getY(i) - eye[1]; return s(y, -0.25, -0.2) * (1 - s(y, -0.09, -0.06)) * (1 - s(Math.abs(p.getX(i)), 0.09, 0.12)); };
+  for (let c = 0; c < 3; c++) put(WEIGHT.normal, (i) => nor.getComponent(i, c) * (1 + 2 * face(p, i, eye) + 3 * neck(i)));
+  for (let c = 0; c < 2; c++) put(WEIGHT.uv, (i) => uv.getComponent(i, c));
+  put(WEIGHT.meta, (i) => meta.getX(i) / 12);
+  put(WEIGHT.meta, (i) => meta.getW(i) / 255);
+  // nejčastější kosti dílu, víc než 32 vlastností najednou nejde
+  const used = new Map<number, number>();
+  for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) if (share.getComponent(i, c) > 0) used.set(bone.getComponent(i, c), (used.get(bone.getComponent(i, c)) ?? 0) + share.getComponent(i, c));
+  const morphs = g.morphAttributes.position ?? [], room = 32 - cols.length - morphs.length * 3;
+  for (const [b] of [...used].sort((a, z) => z[1] - a[1]).slice(0, room)) put(WEIGHT.bone, (i) => { let w = 0; for (let c = 0; c < 4; c++) if (bone.getComponent(i, c) === b) w += share.getComponent(i, c); return w; });
+  for (const m of morphs) for (let c = 0; c < 3; c++) put(WEIGHT.morph * FACE / scale, (i) => (m as Attr).getComponent(i, c));
+  const stride = cols.length, data = new Float32Array(n * stride);
+  for (let i = 0; i < n; i++) for (let c = 0; c < stride; c++) data[i * stride + c] = cols[c](i);
+  return { data, stride, weights };
+}
+
+/** Lem sukně zůstává vrchol po vrcholu: závěs mezi koleny se k němu připojuje bod po bodu. */
+function hem(g: THREE.BufferGeometry): Uint8Array {
+  const p = attr(g, 'position')!;
+  let low = Infinity;
+  for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i));
+  return Uint8Array.from({ length: p.count }, (_, i) => (p.getZ(i) > 0 && p.getY(i) < low + 0.02 && Math.abs(p.getX(i)) < 0.12 ? 1 : 0));
+}
+
+/** Na temeni se překrývají prameny bez společných hran: kdyby se jejich okraje posunuly každý jinak, zůstala by mezi nimi díra. */
+function crown(g: THREE.BufferGeometry, index: number[], eye: readonly number[]): Uint8Array {
+  const p = attr(g, 'position')!, edge = hairEdge(p, index, eye, true);
+  return Uint8Array.from({ length: p.count }, (_, i) => (edge[i] === 0 && p.getY(i) > eye[1] + 0.04 ? 1 : 0));
+}
+
+/** Rty a víčka se při výrazu rozestoupí nebo zavřou proti sobě: bez vlastních vrcholů by zůstala škvíra nebo by se do úst natáhla kůže rtů. */
+function openings(g: THREE.BufferGeometry, index: number[], eye: readonly number[]): Uint8Array {
+  const p = attr(g, 'position')!, [, , open] = g.morphAttributes.position as Attr[], fu = Math.abs(eye[0]), out = lidRims(g).map((v) => (v ? 1 : 0)), a = new THREE.Vector3(), b = new THREE.Vector3(), near: number[] = [], rims = lidRims(g);
+  // i sousedé hrany dolního víčka: její tmavý stín by se jinak roztáhl přes celý dlouhý trojúhelník pod oko
+  for (let t = 0; t < index.length; t += 3) if ([0, 1, 2].some((c) => rims[index[t + c]] === 2)) for (let c = 0; c < 3; c++) out[index[t + c]] = 1;
+  // totéž za rty: tmavý vnitřek úst musí začínat hned za nimi, ne až na konci dlouhého trojúhelníku
+  const dark = new Set(insideMouth(g, eye));
+  for (let t = 0; t < index.length; t += 3) { const n = [0, 1, 2].filter((c) => dark.has(index[t + c])).length; if (n === 1 || n === 2) for (let c = 0; c < 3; c++) out[index[t + c]] = 1; }
+  for (let i = 0; i < p.count; i++) { const y = (p.getY(i) - eye[1]) / fu; if (Math.abs(p.getX(i)) < 1.3 * fu && y < -1.3 && y > -3.2 && p.getZ(i) > eye[2] - 3 * fu) near.push(i); }
+  for (const i of near) for (const j of near) if (a.fromBufferAttribute(p, i).distanceTo(b.fromBufferAttribute(p, j)) < 0.0015 && a.fromBufferAttribute(open, i).distanceTo(b.fromBufferAttribute(open, j)) > 0.004) { out[i] = 1; break; }
+  return out;
+}
+
+/** Okraj výstřihu trička: každý vynechaný vrchol je na holém krku vidět jako zoubek. */
+function neckline(g: THREE.BufferGeometry, index: number[], eye: readonly number[]): Uint8Array {
+  const p = attr(g, 'position')!, id = new Map<string, number>(), at = (i: number) => { const k = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e5)).join(); if (!id.has(k)) id.set(k, id.size); return id.get(k)!; }, edges = new Map<string, number>(), key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`), rim = new Set<number>();
+  for (let t = 0; t < index.length; t += 3) for (let c = 0; c < 3; c++) { const k = key(at(index[t + c]), at(index[t + (c + 1) % 3])); edges.set(k, (edges.get(k) ?? 0) + 1); }
+  for (const [k, n] of edges) if (n === 1) for (const v of k.split(',')) rim.add(+v);
+  return Uint8Array.from({ length: p.count }, (_, i) => (rim.has(at(i)) && p.getY(i) > eye[1] - 0.3 && Math.abs(p.getX(i)) < 0.13 ? 1 : 0));
+}
+
+const SUMMER = garmentMask(['tee', 'jeans', 'shoes']);
+function simplify(name: string, part: UltraPart, body: UltraBodyData): number[] {
+  const g = part.geometry, hang = attr(g, 'aHang');
+  // díl pod lemem sukně přidá až načtení (`hangSkirtPanel`)
+  const own = !hang ? Array.from(part.index) : Array.from(part.index).filter((_, i, all) => [0, 1, 2].every((c) => hang.getX(all[i - (i % 3) + c]) === 0));
+  const index = Uint32Array.from(own), pos = warped(g, body), f = features(g, MeshoptSimplifier.getScale(pos, 3), body.bones[ultraBone('L_EYE')]), want = TARGET[name];
+  const fixed = name === 'skin' ? openings(g, own, body.bones[ultraBone('L_EYE')]) : name === 'tee' ? neckline(g, own, body.bones[ultraBone('L_EYE')]) : name === 'skirt' ? hem(g) : /^hair-(long|bob|ponytail|bun)$/.test(name) ? crown(g, own, body.bones[ultraBone('L_EYE')]) : null;
+  if (fixed && process.env.VYPIS) console.log(name, 'zamčeno', fixed.reduce((n, v) => n + v, 0));
+  const run = (triangles: number) => Array.from(MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, f.data, f.stride, f.weights, fixed, Math.floor(triangles) * 3, 1, name === 'skin' ? ['Regularize'] : [])[0]);
+  if (name !== 'skin') return run(want);
+  const seen = (idx: number[]) => { const h = new THREE.BufferGeometry(); h.setAttribute('aMeta', g.getAttribute('aMeta')); h.setAttribute('position', g.getAttribute('position')); h.setAttribute('skinIndex', g.getAttribute('skinIndex')); h.setAttribute('skinWeight', g.getAttribute('skinWeight')); return maskedGeometry(`light${Math.random()}`, 'skin', { geometry: h, index: idx }, SUMMER).getIndex()!.count / 3; };
+  let low = want, high = index.length / 3, best = run(low);
+  for (let k = 0; k < 10; k++) { const mid = (low + high) / 2, idx = run(mid); if (seen(idx) <= want) { best = idx; low = mid; } else high = mid; }
+  return best;
+}
+
+/**
+ * Dlouhá hrana řídké sítě může vést pod kůží, která tam nemá obarvené kořínky: na čele nebo na spánku by svítil kus holé hlavy.
+ * Paprsky ze všech stran najdou místa, kde v plné síti hlavu kryjí vlasy a ve zjednodušené ne, a vlasy se tam o chybějící milimetry nadzvednou.
+ */
+function lift(id: string, hair: string, full: UltraBodyData, light: UltraBodyData): number {
+  const eye = full.bones[ultraBone('L_EYE')], part = light.parts.get(hair)!, p = part.geometry.getAttribute('position') as THREE.BufferAttribute, mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const mesh = (at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, index: ArrayLike<number>) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', at); g.setIndex(Array.from(index).filter((_, i, a) => [0, 1, 2].some((c) => at.getY(a[i - (i % 3) + c]) > eye[1] - 0.02))); return new THREE.Mesh(g, mat); };
+  const skin = hairySkin(`${LIGHT}${id}`, light, hair, 0, eye), at = skin.getAttribute('position'), cover = skin.getAttribute('aHair'), S = mesh(at, skin.getIndex()!.array), fullSkin = full.parts.get('skin')!, S0 = mesh(fullSkin.geometry.getAttribute('position'), fullSkin.index), H0 = mesh((p.clone() as THREE.BufferAttribute), full.parts.get(hair)!.index);
+  const same = new Map<string, number[]>(), key = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e5)).join();
+  for (const i of new Set(Array.from(part.index))) same.set(key(i), [...(same.get(key(i)) ?? []), i]);
+  const groups = new Map<number, number[]>([...same.values()].flatMap((l) => l.map((i): [number, number[]] => [i, l]))), ray = new THREE.Raycaster(), c = new THREE.Vector3(0, eye[1] + 0.03, eye[2] - 0.09), d = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), e = new THREE.Vector3(), w = new THREE.Vector3();
+  let left = 0;
+  for (let round = 0; round < 8; round++) {
+    const H = mesh(p, part.index), up = new Map<number[], THREE.Vector3>();
+    left = 0;
+    for (let el = 0; el < 90; el += 1) for (let az = 0; az < 360; az += 1 / Math.max(0.05, Math.cos(el * DEG))) {
+      d.set(Math.sin(az * DEG) * Math.cos(el * DEG), Math.sin(el * DEG), Math.cos(az * DEG) * Math.cos(el * DEG)); ray.set(a.copy(c).addScaledVector(d, 0.4), b.copy(d).negate());
+      const s = ray.intersectObject(S)[0], h = ray.intersectObject(H)[0];
+      if (!s || !h || h.distance < s.distance || h.distance - s.distance > 0.012) continue;
+      const f = s.face!; THREE.Triangle.getBarycoord(s.point, a.fromBufferAttribute(at, f.a), b.fromBufferAttribute(at, f.b), e.fromBufferAttribute(at, f.c), w);
+      if (w.x * cover.getX(f.a) + w.y * cover.getX(f.b) + w.z * cover.getX(f.c) > 0.5) continue;
+      const h0 = ray.intersectObject(H0)[0], s0 = ray.intersectObject(S0)[0];
+      if (!h0 || s0 && s0.distance < h0.distance) continue;
+      left++;
+      const by = h.distance - s.distance + 0.001;
+      for (const i of [h.face!.a, h.face!.b, h.face!.c]) { const l = groups.get(i)!; if (!up.has(l) || up.get(l)!.length() < by) up.set(l, d.clone().multiplyScalar(by)); }
+    }
+    if (!left) break;
+    for (const [l, by] of up) for (const i of l) p.setXYZ(i, p.getX(i) + by.x, p.getY(i) + by.y, p.getZ(i) + by.z);
+  }
+  return left;
+}
+const DEG = Math.PI / 180;
+
+/** GLB jako tools/people-ultra/glb.py: kvantizované atributy, řídké výrazy */
+class Glb {
+  private bin: Buffer[] = []; private size = 0;
+  private readonly views: object[] = []; private readonly acc: object[] = []; private readonly meshes: object[] = []; private readonly nodes: object[] = [];
+  private view(a: ArrayBufferView, target?: number, byteStride?: number): number {
+    const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = (4 - (b.length % 4)) % 4;
+    this.views.push({ buffer: 0, byteOffset: this.size, byteLength: b.length, ...(target && { target }), ...(byteStride && { byteStride }) });
+    this.bin.push(b, Buffer.alloc(pad)); this.size += b.length + pad;
+    return this.views.length - 1;
+  }
+  private put(a: ArrayBufferView, componentType: number, type: string, count: number, o: { normalized?: boolean; stride?: number; min?: number[]; max?: number[]; target?: number } = {}): number {
+    const { stride, target = 34962, ...rest } = o;
+    this.acc.push({ bufferView: this.view(a, target, stride), componentType, count, type, ...rest });
+    return this.acc.length - 1;
+  }
+  mesh(name: string, g: THREE.BufferGeometry, index: number[]): void {
+    // jen použité vrcholy, v pořadí prvního použití
+    const to = new Map<number, number>(), from: number[] = [], idx = index.map((v) => { let k = to.get(v); if (k === undefined) { to.set(v, k = from.length); from.push(v); } return k; }), n = from.length;
+    const p = attr(g, 'position')!, box = new THREE.Box3(), v = new THREE.Vector3();
+    for (const i of from) box.expandByPoint(v.fromBufferAttribute(p, i));
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(v), h = Math.max(s.x, s.y, s.z) / 2, mid = c.toArray();
+    const pos = new Int16Array(n * 4), nor = new Int8Array(n * 4), uv = new Uint16Array(n * 2), joint = new Uint8Array(n * 4), weight = new Uint8Array(n * 4), meta = new Uint8Array(n * 4), min = [32767, 32767, 32767], max = [-32767, -32767, -32767];
+    from.forEach((i, k) => {
+      for (let q = 0; q < 3; q++) {
+        const w = Math.round((p.getComponent(i, q) - mid[q]) / h * 32767); pos[k * 4 + q] = w; min[q] = Math.min(min[q], w); max[q] = Math.max(max[q], w);
+        nor[k * 4 + q] = Math.round(THREE.MathUtils.clamp(attr(g, 'normal')!.getComponent(i, q), -1, 1) * 127);
+      }
+      for (let q = 0; q < 2; q++) uv[k * 2 + q] = Math.round(THREE.MathUtils.clamp(attr(g, 'uv')!.getComponent(i, q), 0, 1) * 65535);
+      const w = [0, 1, 2, 3].map((q) => Math.round(attr(g, 'skinWeight')!.getComponent(i, q) * 255)); w[w.indexOf(Math.max(...w))] += 255 - w.reduce((a, b) => a + b);
+      for (let q = 0; q < 4; q++) { joint[k * 4 + q] = attr(g, 'skinIndex')!.getComponent(i, q); weight[k * 4 + q] = w[q]; meta[k * 4 + q] = attr(g, 'aMeta')!.getComponent(i, q); }
+    });
+    const attributes = { POSITION: this.put(pos, 5122, 'VEC3', n, { normalized: true, stride: 8, min, max }), NORMAL: this.put(nor, 5120, 'VEC3', n, { normalized: true, stride: 4 }), JOINTS_0: this.put(joint, 5121, 'VEC4', n),
+      WEIGHTS_0: this.put(weight, 5121, 'VEC4', n, { normalized: true }), TEXCOORD_0: this.put(uv, 5123, 'VEC2', n, { normalized: true }), _META: this.put(meta, 5121, 'VEC4', n, { normalized: true }) };
+    const indices = this.put(Uint16Array.from(idx), 5123, 'SCALAR', idx.length, { target: 34963 });
+    const targets = (g.morphAttributes.position ?? []).map((m) => {
+      const hit: number[] = [], val: number[] = [], lo = [0, 0, 0], hi = [0, 0, 0];
+      from.forEach((i, k) => {
+        const d = [0, 1, 2].map((q) => Math.round((m as Attr).getComponent(i, q) / h * 32767));
+        if (d.some(Boolean)) { hit.push(k); val.push(...d); d.forEach((w, q) => { lo[q] = Math.min(lo[q], w); hi[q] = Math.max(hi[q], w); }); }
+      });
+      // prázdný řídký atribut není platný
+      if (!hit.length) { hit.push(0); val.push(0, 0, 0); }
+      this.acc.push({ componentType: 5122, normalized: true, count: n, type: 'VEC3', min: lo, max: hi, sparse: { count: hit.length, indices: { bufferView: this.view(Uint16Array.from(hit)), componentType: 5123 }, values: { bufferView: this.view(Int16Array.from(val)) } } });
+      return { POSITION: this.acc.length - 1 };
+    });
+    this.meshes.push({ name, primitives: [{ attributes, indices, ...(targets.length && { targets }) }] });
+    this.nodes.push({ name, mesh: this.meshes.length - 1, translation: mid, scale: [h, h, h] });
+  }
+  save(path: string, extras: object): void {
+    const json = Buffer.from(JSON.stringify({ asset: { version: '2.0', generator: 'tools/people-light', copyright: 'CC0 1.0 (MakeHuman)', extras }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'],
+      scene: 0, scenes: [{ nodes: this.nodes.map((_, i) => i) }], nodes: this.nodes, meshes: this.meshes, accessors: this.acc, bufferViews: this.views, buffers: [{ byteLength: this.size }] }));
+    const js = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]), head = Buffer.alloc(20), mid = Buffer.alloc(8);
+    head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + js.length + this.size, 8); head.writeUInt32LE(js.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+    mid.writeUInt32LE(this.size, 0); mid.writeUInt32LE(0x004e4942, 4);
+    writeFileSync(path, Buffer.concat([head, js, mid, ...this.bin]));
+  }
+}
+
+/** textury na polovinu; obočí a řasy zůstávají, jsou malé a z poloviny by se rozpadly */
+async function textures(bodies: readonly string[]): Promise<void> {
+  const sharp = createRequire(`${process.env.SHARP_DIR ?? `${process.env.HOME}/.cache/postavy-ultra/nastroje`}/node_modules/`)('sharp') as (path: string) => { metadata(): Promise<{ width: number }>; resize(w: number): { webp(o: object): { toFile(path: string): Promise<unknown> } } };
+  const f = bodies.some((b) => /woman|girl/.test(b)), m = bodies.some((b) => !/woman|girl/.test(b));
+  for (const file of readdirSync(FROM).filter((n) => /^(skin-[mf]|eye|brows-[mf]|lashes|hair-\w+|(tee|jeans)(-f)?-[dn]|shoes-[dn]|skirt-[dn])\.webp$/.test(n))) {
+    if (/^skin-m|^brows-m|^(tee|jeans)-[dn]/.test(file) && !m || /-f(-[dn])?\.webp$/.test(file) && !f) continue;
+    if (/^(brows|lashes|eye)/.test(file)) { copyFileSync(`${FROM}/${file}`, `${TO}/${file}`); continue; }
+    const image = sharp(`${FROM}/${file}`), { width } = await image.metadata();
+    await image.resize(width / 2).webp({ quality: 80, alphaQuality: 85, effort: 6 }).toFile(`${TO}/${file}`);
+  }
+}
+
+await MeshoptSimplifier.ready;
+const bodies = process.argv.slice(2).filter((a) => existsSync(`${FROM}/${a}.glb`)), list = bodies.length ? bodies : BODIES;
+mkdirSync(TO, { recursive: true });
+for (const id of list) {
+  const gltf = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(`${FROM}/${id}.glb`)).buffer, ''), body = bodyOf(gltf), light: UltraBodyData = { ...body, parts: new Map() }, out = new Glb(), row: string[] = [];
+  markShade(body.parts.get('skin')!.geometry, body.bones[ultraBone('L_EYE')]);
+  for (const [name, part] of body.parts) {
+    if (!(name in TARGET)) continue;
+    light.parts.set(name, { ...part, index: simplify(name, part, body) });
+  }
+  for (const [name, part] of light.parts) {
+    const bare = name.startsWith('hair-') ? lift(id, name, body, light) : 0;
+    out.mesh(name, part.geometry, Array.from(part.index));
+    row.push(`${name} ${body.parts.get(name)!.index.length / 3}→${part.index.length / 3}${bare ? ` (holá místa ${bare})` : ''}`);
+  }
+  out.save(`${TO}/${id}.glb`, { ...(gltf.asset.extras as object), light: true });
+  console.log(id, Math.round(statSync(`${TO}/${id}.glb`).size / 1024), 'kB:', row.join(', '));
+}
+await textures(list);

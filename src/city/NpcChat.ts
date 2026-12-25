@@ -1,0 +1,173 @@
+import { Vector3 } from 'three';
+import { loadLate } from '../core/loadLate';
+import type { GameCtx } from '../core/ctx';
+import { getLanguage } from '../i18n';
+import type { Ped } from './Pedestrians';
+import type { ChatCast } from './chatCzech';
+import { LANG_TAG, textDirection } from './chatLanguage';
+import { captionLift, chatTopics, chatWeather, chooseExchange, type ChatContext, type ChatTopic, type UsedExchange } from './chatLogic';
+import { groupTogether, type PedGroup } from './pedGroups';
+
+type Texts = typeof import('./chatTexts');
+interface Exchange { id: string; lines: readonly string[]; gloss: readonly string[] | null }
+export interface Conversation {
+  group: PedGroup; speakers: readonly Ped[]; exchange: Exchange; started: number; ends: readonly number[];
+  /** Místo rozhovoru; čte ho i zvuk (tlumený hovor skupiny). */
+  x: number; y: number; z: number;
+}
+const MAX_TALKS = 16;
+const HEAR_RANGE = 40;
+/** Stojící skupina gestikuluje i dál, než kam je ji slyšet. */
+const SEE_RANGE = 90;
+/** Bez textů (vypnuto nebo se ještě stahují) si lidé povídají jen gesty. */
+const SILENT: Exchange = { id: '', lines: ['', '', ''], gloss: null };
+const lineSeconds = (line: string) => Math.max(2.4, 1.5 + line.length * 0.055);
+
+/** Kdo může výměnu říct, v pořadí replik: dítě s dospělým začíná dítě, jinak se střídají dospělí. */
+export function chatSpeakers<T extends { kind: string }>(members: readonly T[], cast: ChatCast): T[] | null {
+  const grown = members.filter((p) => p.kind !== 'child'), child = members.find((p) => p.kind === 'child');
+  if (cast === 'family') return child && grown.length ? [child, grown[0]] : null;
+  if (grown.length < 2) return null;
+  return cast === 'seniors' && !grown.every((p) => p.kind === 'senior') ? null : grown;
+}
+
+/** Rozhovory skupin v okolí. Nikoho nepřidává ani nepřesouvá, jen určuje, kdo mluví, a píše titulky. */
+export class NpcChat {
+  readonly active: Conversation[] = [];
+  private texts: Texts | null = null;
+  private loading = false;
+  private retryAt = 0;
+  private memory: UsedExchange[] = [];
+  private seed = 193723;
+  private nextScan = 0;
+  private now = 0;
+  private root: HTMLDivElement | null = null;
+  private readonly point = new Vector3();
+  constructor(private readonly ctx: GameCtx, private readonly load: () => Promise<Texts> = () => loadLate(() => import('./chatTexts'))) {}
+
+  update(dt: number, peds: readonly Ped[], now: number, rain: number): void {
+    this.now = now;
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const talk = this.active[i], { group } = talk, lead = group.members[0];
+      const over = now - talk.started >= talk.ends[talk.ends.length - 1];
+      if (over || !lead || talk.speakers.some((p) => p.group !== group) || !groupTogether(group, 6)) {
+        group.speaker = null;
+        // kdo stojí, povídá si dál; za chůze jsou mezi řečmi pauzy
+        group.quietUntil = now + (group.standUntil > now + 3 ? 0.8 : 6 + (lead ? lead.seed % 14 : 0));
+        this.active.splice(i, 1);
+        continue;
+      }
+      group.speaker = talk.speakers[this.line(talk) % talk.speakers.length];
+      talk.x = lead.x; talk.y = lead.y; talk.z = lead.z;
+    }
+    this.nextScan -= dt;
+    if (this.nextScan > 0 || this.active.length >= MAX_TALKS) return;
+    this.nextScan = 1;
+    const on = this.ctx.settings.ambientChat !== 'off', player = this.ctx.player.pos;
+    if (on) this.fetch();
+    for (const ped of peds) {
+      const group = ped.group;
+      if (!group || group.members[0] !== ped || group.quietUntil > now || group.speaker) continue;
+      const distance = Math.hypot(ped.x - player.x, ped.z - player.z);
+      if (distance > (group.standUntil > now ? SEE_RANGE : HEAR_RANGE) || !groupTogether(group, 5)) continue;
+      const pick = on && this.texts && distance <= HEAR_RANGE ? this.choose(group, rain) : null;
+      const speakers = pick?.speakers ?? group.members, exchange = pick?.exchange ?? SILENT;
+      const ends: number[] = [];
+      for (const line of exchange.lines) ends.push((ends[ends.length - 1] ?? 0) + lineSeconds(line));
+      group.speaker = speakers[0];
+      this.active.push({ group, speakers, exchange, started: now, ends, x: ped.x, y: ped.y, z: ped.z });
+      if (this.active.length >= MAX_TALKS) return;
+    }
+  }
+
+  private fetch(): void {
+    if (this.texts || this.loading || this.now < this.retryAt) return;
+    this.loading = true;
+    this.load().then((texts) => { this.texts = texts; }, () => { this.retryAt = this.now + 30; }).finally(() => { this.loading = false; });
+  }
+
+  private choose(group: PedGroup, rain: number): { speakers: readonly Ped[]; exchange: Exchange } | null {
+    const texts = this.texts!, player = this.ctx.player.pos, today = this.ctx.time.today;
+    const context: ChatContext = { place: group.place, month: today.m, day: today.d, hour: this.ctx.time.hours,
+      temp: this.ctx.weather.temp, weather: chatWeather(rain, this.ctx.weather.p.snow) };
+    const topics = chatTopics(context), speakers = new Map<ChatCast, Ped[] | null>();
+    for (const cast of ['adults', 'family', 'seniors'] as const) speakers.set(cast, chatSpeakers(group.members, cast));
+    const czech = group.language === 'cs';
+    const all: readonly { id: string; topic: ChatTopic; cast: ChatCast }[] = czech ? texts.CZECH_EXCHANGES : texts.VISITOR_EXCHANGES;
+    const possible = all.filter((e) => speakers.get(e.cast));
+    // napřed co patří k místu, hodině a počasí, a když už to v okolí zaznělo, běžné řeči
+    for (const fits of [(topic: ChatTopic) => topics.includes(topic), (topic: ChatTopic) => topic === 'neighbourhood']) {
+      const ids = possible.filter((e) => fits(e.topic)).map((e) => `${group.language}:${e.id}`);
+      const selection = chooseExchange(ids, this.memory, { x: player.x, z: player.z }, this.now, this.seed);
+      this.seed = selection.seed; this.memory = selection.value.memory;
+      const id = selection.value.id?.slice(group.language.length + 1);
+      if (!id) continue;
+      const own = czech ? texts.CZECH_EXCHANGES.find((e) => e.id === id) : undefined;
+      const visitor = own ? undefined : texts.VISITOR_EXCHANGES.find((e) => e.id === id);
+      const cast = (own ?? visitor)!.cast, ui = getLanguage();
+      const gloss = group.language === ui ? null : own ? own.en : visitor!.lines[ui];
+      return { speakers: speakers.get(cast)!, exchange: { id, lines: own?.lines ?? visitor!.lines[group.language], gloss } };
+    }
+    return null;
+  }
+
+  private line(talk: Conversation): number {
+    const at = this.now - talk.started, i = talk.ends.findIndex((end) => at < end);
+    return i < 0 ? talk.ends.length - 1 : i;
+  }
+
+  hide(): void { if (this.root?.firstChild) this.root.replaceChildren(); }
+
+  render(visible: boolean): void {
+    this.hide();
+    const mode = this.ctx.settings.ambientChat;
+    if (visible === false || mode === 'off' || !this.active.length || this.ctx.hud.dialogOpen) return;
+    const prompt = document.querySelector('#hud-prompt.show');
+    const notice = document.querySelector('#hud-notify')?.children.length ?? 0;
+    if (notice > 0) return;
+    const p = this.ctx.player.pos;
+    const nearest = this.active.filter((talk) => talk.exchange !== SILENT)
+      .map((talk) => ({ talk, distance: Math.hypot(talk.x - p.x, talk.y - p.y, talk.z - p.z) }))
+      .filter((item) => item.distance <= 12).sort((a, b) => a.distance - b.distance).slice(0, 2);
+    if (nearest.length === 0) return;
+    if (this.root === null) {
+      this.root = document.createElement('div');
+      this.root.id = 'npc-chat'; this.root.setAttribute('aria-live', 'off');
+      document.body.append(this.root);
+    }
+    const touch = document.body.classList.contains('touch');
+    let below: DOMRect | null = null;
+    for (const { talk } of nearest) {
+      const index = this.line(talk), ped = talk.speakers[index % talk.speakers.length];
+      this.point.set(ped.x, ped.y + ped.look.height + 0.35, ped.z).project(this.ctx.camera);
+      if (this.point.z < -1 || this.point.z > 1 || Math.abs(this.point.x) > 0.9 || Math.abs(this.point.y) > 0.75) continue;
+      const x = (this.point.x + 1) * 50;
+      const y = (1 - this.point.y) * 50;
+      // výzva k akci (u lidí skoro pořád „Oslovit chodce“) má svůj pruh, na počítači dole a na dotyku nahoře
+      if (prompt && Math.abs(x - 50) < 30 && (touch ? y < 28 : y > 74)) continue;
+      const line = document.createElement('div');
+      line.className = 'npc-chat-line';
+      const text = document.createElement('span');
+      text.lang = LANG_TAG[talk.group.language]; text.dir = textDirection(talk.group.language);
+      text.textContent = talk.exchange.lines[index];
+      line.append(text);
+      if (mode === 'translated' && talk.exchange.gloss) {
+        const gloss = document.createElement('small');
+        gloss.textContent = talk.exchange.gloss[index];
+        line.append(gloss);
+      }
+      line.style.left = `${x}%`; line.style.top = `${y}%`;
+      this.root.append(line);
+      // druhý titulek se posune o skutečnou výšku: delší repliky s překladem mají i čtyři řádky
+      if (nearest.length < 2) continue;
+      const box = line.getBoundingClientRect(), up = below ? captionLift(box, below) : 0;
+      if (up > 0) {
+        const top = box.top - up;
+        // nahoře už není místo, nebo je tam na dotyku výzva: raději jeden čitelný titulek
+        if (top < 0 || (prompt && touch && Math.abs(x - 50) < 30 && box.bottom - up < innerHeight * 0.28)) { line.remove(); continue; }
+        line.style.top = `${box.bottom - up}px`;
+      }
+      below = box;
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "districtCode": 500089,
+  "district": "Praha 2",
+  "streams": [
+    { "stream": "N01", "section": "p2-01", "tiles": [[1, 3]] },
+    { "stream": "N02", "section": "p2-02", "tiles": [[2, 3]] },
+    { "stream": "N03", "section": "p2-03", "tiles": [[2, 2]] },
+    { "stream": "N04", "section": "p2-04", "tiles": [[-1, 4]] },
+    { "stream": "N05", "section": "p2-05", "tiles": [[3, 2]] },
+    { "stream": "N06", "section": "p2-06", "tiles": [[-1, 3]] },
+    { "stream": "N07", "section": "p2-07", "tiles": [[0, 3]] },
+    { "stream": "N08", "section": "p2-08", "tiles": [[1, 4]] },
+    { "stream": "N09", "section": "p2-09", "tiles": [[0, 4]] },
+    { "stream": "N10", "section": "p2-10", "tiles": [[3, 3], [3, 4], [2, 4]] },
+    { "stream": "N11", "section": "p2-11", "tiles": [[0, 5], [-1, 5], [1, 5]] },
+    { "stream": "N12", "section": "p2-12", "tiles": [[2, 1], [3, 1], [-2, 3], [-2, 4]] }
+  ]
+}

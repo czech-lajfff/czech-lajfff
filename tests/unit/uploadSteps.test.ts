@@ -1,0 +1,196 @@
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StepRunner, type Steps } from '../../src/city/ultra/ultraMarket';
+import { inSlices, releaseParts, uploadParts } from '../../src/core/gradualBatch';
+import { FRAME_BYTES, SLOW_FRAME_BYTES, UploadBudget, uploadBudget } from '../../src/core/uploadBudget';
+import { uploadSteps } from '../../src/render/uploadSteps';
+
+/** náhrada vykreslovače: buffery nahrává stejným pořadím volání jako WebGLAttributes v three.js */
+function fakeRenderer(sent: (bytes: number) => void = () => {}, texture: () => void = () => {}) {
+  const buffers = new Map<THREE.BufferAttribute, { data: Uint8Array; version: number }>();
+  let made: Uint8Array | null = null, largest = 0;
+  const gl = { fenceSync: () => null, bufferData(_target: number, data: ArrayBufferView | number) { made = typeof data === 'number' ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(); if (typeof data !== 'number') { largest = Math.max(largest, data.byteLength); sent(data.byteLength); } } };
+  const update = (a: THREE.BufferAttribute) => {
+    const known = buffers.get(a);
+    if (!known) { gl.bufferData(0, a.array as unknown as ArrayBufferView); a.onUploadCallback(); buffers.set(a, { data: made!, version: a.version }); return; }
+    if (known.version >= a.version) return;
+    const bytes = a.array.BYTES_PER_ELEMENT;
+    for (const r of a.updateRanges) { known.data.set(new Uint8Array(a.array.buffer, a.array.byteOffset + r.start * bytes, r.count * bytes), r.start * bytes); largest = Math.max(largest, r.count * bytes); sent(r.count * bytes); }
+    a.clearUpdateRanges(); known.version = a.version;
+    a.onUploadCallback(); // three.js ho volá i po částečném nahrání
+  };
+  const renderer = {
+    getContext: () => gl, initTexture: texture, getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget() {}, compileAsync: async () => {},
+    render(scene: THREE.Scene) {
+      const mesh = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      for (const a of Object.values(mesh.geometry.attributes)) update(a as THREE.BufferAttribute);
+      if (mesh.material.visible && mesh.geometry.index) update(mesh.geometry.index);
+    },
+  };
+  return { renderer: renderer as unknown as THREE.WebGLRenderer, gl, buffers, largest: () => largest };
+}
+
+let at = 1;
+
+describe('nahrání geometrie po dílech', () => {
+  it('velký buffer se nahraje celý po dílech a o nahrání se dozví až po posledním', () => {
+    const f = fakeRenderer(), before = f.gl.bufferData, big = new THREE.BufferAttribute(new Float32Array(600_000).map((_, i) => i), 3), small = new THREE.BufferAttribute(new Float32Array(300).fill(2), 1), index = new THREE.BufferAttribute(new Uint32Array(400_001).map((_, i) => i * 3), 1);
+    const want = [big, small, index].map((a) => new Uint8Array(a.array.buffer.slice(0) as ArrayBuffer));
+    const released: number[] = [];
+    let step = 0;
+    // stejné uvolnění pole po nahrání, jaké dělá úspora paměti
+    for (const a of [big, small, index]) a.onUpload(function (this: THREE.BufferAttribute) { released.push(step); this.array = new Float32Array(0); });
+    const g = new THREE.BufferGeometry().setAttribute('position', big).setAttribute('extra', small).setIndex(index);
+    for (const wait of uploadSteps(f.renderer, [g])) { step++; if (wait) uploadBudget.frame(++at); }
+    [big, small, index].forEach((a, i) => expect(Buffer.compare(Buffer.from(f.buffers.get(a)!.data), Buffer.from(want[i]))).toBe(0));
+    expect(released).toHaveLength(3);
+    expect(f.largest()).toBeLessThanOrEqual(512 * 1024);
+    expect(f.gl.bufferData).toBe(before);
+  });
+});
+
+// Kolik práce se vejde do snímku a mezi snímky, rozhodují hodiny a časovače. Obojí je řízené, výsledek nezávisí na vytížení stroje.
+describe('dvě nahrávání najednou', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  const MB = 1 << 20;
+  /** trh přes StepRunner a dávka vozů přes inSlices nad stejnými snímky; `frames[i]` = bajty v i-tém snímku; každý dotaz na hodiny je posune o `cost` ms */
+  function setup(cost = 0) {
+    const frames: { market: number; cars: number; textures: number }[] = [], canvas = new EventTarget();
+    let queue: ((at: number) => void)[] = [], alive = new Set<object>(), deleted: object[] = [], now = { market: 0, cars: 0, textures: 0 };
+    let spent = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => at + (spent += cost));
+    vi.stubGlobal('requestAnimationFrame', (f: (at: number) => void) => queue.push(f));
+    vi.stubGlobal('cancelAnimationFrame', () => { queue = []; });
+    const f = fakeRenderer((n) => { now.market += n; }, () => { now.textures++; });
+    const gl = Object.assign(new Proxy({}, { get: (t: Record<string, unknown>, k: string) => t[k] ?? (() => null) }), {
+      canvas, FLOAT: 1, UNSIGNED_INT: 2, isContextLost: () => false, createBuffer: () => { const b = {}; alive.add(b); return b; }, deleteBuffer: (b: object) => { deleted.push(b); alive.delete(b); }, bufferSubData: (_t: number, _at: number, a: Float32Array, _from: number, n: number) => { now.cars += n * a.BYTES_PER_ELEMENT; },
+    }) as unknown as WebGL2RenderingContext;
+    const own = f.buffers;
+    const attribute = (bytes: number) => new THREE.BufferAttribute(new Float32Array(bytes / 4), 1), geometry = (bytes: number) => new THREE.BufferGeometry().setAttribute('position', attribute(bytes)).setIndex(new THREE.BufferAttribute(new Uint32Array(300), 1));
+    const runner = new StepRunner(), done = { market: false, cars: false }, errors: unknown[] = [];
+    const market = (bytes: number, textures = 0): Steps => uploadSteps(f.renderer, [geometry(bytes)], Array.from({ length: textures }, () => new THREE.Texture()));
+    const startMarket = (steps: Steps) => runner.run(steps, () => { done.market = true; });
+    const startCars = (bytes: number, live?: () => boolean, g = geometry(bytes)) => { void inSlices(uploadParts(gl, g), undefined, undefined, live).then(() => { done.cars = true; }, (e) => errors.push(e)); return g; };
+    const total = (k: 'market' | 'cars') => frames.reduce((a, x) => a + x[k], 0);
+    /** snímky, dokud platí `more`; zaseknuté nahrávání test ukončí chybou */
+    const play = async (more: () => boolean, gap = 16) => {
+      for (let i = 0; more(); i++) {
+        if (i > 200) throw new Error('nahrávání uvázlo');
+        now = { market: 0, cars: 0, textures: 0 };
+        const run = queue; queue = []; at += gap; spent = 0;
+        for (const q of run) q(at);
+        await vi.advanceTimersByTimeAsync(6); // práce mezi snímky: dávka vozů a dotazy na kartu
+        frames.push(now);
+      }
+    };
+    return { alive, deleted, own, frames, canvas, runner, done, errors, market, startMarket, startCars, total, play };
+  }
+
+  it('součet za snímek nepřekročí 2 MB, textura jde sama a dojde všechno', async () => {
+    const s = setup();
+    s.startCars(9 * MB); s.startMarket(s.market(7 * MB, 3));
+    await s.play(() => !s.done.market || !s.done.cars);
+    expect(s.errors).toEqual([]);
+    for (const x of s.frames) {
+      expect(x.market + x.cars).toBeLessThanOrEqual(FRAME_BYTES);
+      if (x.textures) expect(x).toEqual({ market: 0, cars: 0, textures: 1 });
+    }
+    expect(s.frames.some((x) => x.market + x.cars === FRAME_BYTES)).toBe(true);
+    expect(s.total('cars')).toBe(9 * MB + 1200);
+    expect(s.total('market')).toBeGreaterThanOrEqual(7 * MB + 1200);
+    expect(s.frames.reduce((a, x) => a + x.textures, 0)).toBe(3);
+  });
+
+  it('v dlouhých snímcích (softwarové vykreslení) jde víc dat najednou, po návratu plynulosti zase 2 MB', async () => {
+    const s = setup();
+    s.startCars(24 * MB); s.startCars(24 * MB); s.startMarket(s.market(8 * MB, 2));
+    await s.play(() => s.total('cars') < 24 * MB, 1500);
+    const slow = s.frames.length;
+    expect(s.total('cars') + s.total('market')).toBeGreaterThan(3 * FRAME_BYTES * slow / 2);
+    for (const x of s.frames) expect(x.market + x.cars).toBeLessThanOrEqual(SLOW_FRAME_BYTES);
+    await s.play(() => !s.done.market || !s.done.cars);
+    // první plynulý snímek ještě může dojet s větším rozpočtem
+    for (const x of s.frames.slice(slow + 1)) expect(x.market + x.cars).toBeLessThanOrEqual(FRAME_BYTES);
+    expect(s.errors).toEqual([]); expect(s.frames.reduce((a, x) => a + x.textures, 0)).toBe(2);
+  });
+
+  it('jediné zadrhnutí rozpočet nezvětší', () => {
+    const b = new UploadBudget(), limits: number[] = [];
+    for (const t of [0, 16, 900, 916, 1800, 2700, 3600, 3616]) { b.frame(t); limits.push(b.limit); }
+    expect(limits.map((l) => l === SLOW_FRAME_BYTES)).toEqual([false, false, false, false, false, false, true, false]);
+    // náhradní časovač mezi dlouhými snímky je nezkrátí, jen pustí další data
+    for (const t of [4600, 5600, 6600]) { b.tick(t - 20); expect(b.takeAll()).toBe(true); b.frame(t); }
+    expect(b.limit).toBe(SLOW_FRAME_BYTES); expect(b.slow).toBe(984);
+  });
+
+  it('řídká hlášení při plynulých snímcích rozpočet nezvětší, hlásí-li smyčka hry každý snímek', () => {
+    const run = (loop: boolean) => {
+      const b = new UploadBudget();
+      // nahrávání se ozve jen jednou za 20 snímků (320 ms), hra kreslí plynule po 16 ms
+      for (let i = 0; i <= 80; i++) { if (loop) b.frame(i * 16); if (i % 20 === 0) b.frame(i * 16); }
+      return b.limit;
+    };
+    expect(run(false)).toBe(SLOW_FRAME_BYTES);
+    expect(run(true)).toBe(FRAME_BYTES);
+    // druhé hlášení téhož snímku rozpočet znovu neotevře
+    const b = new UploadBudget(); b.frame(16); expect(b.takeAll()).toBe(true); b.frame(16); expect(b.take(1)).toBe(false);
+    expect(readFileSync('src/core/Game.ts', 'utf8')).toMatch(/this\.lastFrameAt = rafTime;[^;]*uploadBudget\.frame\(rafTime\);/);
+  });
+
+  it('vypnutí vozů uprostřed nahrávání nezdrží trh ani druhou dávku a smaže jen jejich buffery', async () => {
+    const s = setup(); let on = true;
+    // první dávku vypne `live`, druhá (MHD) a trh jedou dál
+    s.startCars(40 * MB, () => on);
+    await s.play(() => s.total('cars') < 2 * MB);
+    const [first] = s.alive, mhd = s.startCars(6 * MB); s.startMarket(s.market(5 * MB, 1));
+    await s.play(() => s.total('market') < MB);
+    on = false; s.done.cars = false;
+    // zrušená dávka se ozve v nejbližším snímku
+    await s.play(() => !s.done.cars);
+    s.done.cars = false;
+    expect(s.deleted).toContain(first);
+    const from = s.frames.length, sent = s.total('market') + s.total('cars');
+    await s.play(() => !s.done.market || !s.done.cars);
+    // od vypnutí se rozpočet využívá skoro celý, nikdo na zrušenou dávku nečeká
+    expect((s.total('market') + s.total('cars') - sent) / MB / (s.frames.length - from)).toBeGreaterThan(0.5);
+    for (const x of s.frames) expect(x.market + x.cars).toBeLessThanOrEqual(FRAME_BYTES);
+    expect(s.alive.size).toBe(2); // poloha a index druhé dávky
+    // vypnutí i hotové dávky uvolní jen její dva buffery, data trhu zůstanou celá
+    const parts = [...s.own.values()].map((b) => b.data.byteLength);
+    releaseParts(mhd);
+    expect(s.alive.size).toBe(0); expect(s.errors).toEqual([]);
+    expect([...s.own.values()].map((b) => b.data.byteLength)).toEqual(parts);
+    expect(s.own.size).toBe(3);
+  });
+
+  it('když vozy skončí ztrátou kontextu, trh se dokončí', async () => {
+    const s = setup();
+    s.startCars(40 * MB); s.startMarket(s.market(5 * MB, 1));
+    await s.play(() => s.total('cars') < 2 * MB);
+    s.canvas.dispatchEvent(new Event('webglcontextlost'));
+    await s.play(() => !s.done.market);
+    expect(s.total('cars')).toBeLessThan(40 * MB);
+  });
+
+  // 0 ms: do snímku se vejde vše, co dovolí rozpočet; 10 ms: čas snímku vyčerpá každý krok (vytížený stroj)
+  it.each([0, 10])('když trh skončí chybou nebo vypnutím Ultra, vozy se dokončí (krok práce %i ms)', async (cost) => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const end of ['chyba', 'vypnuto'] as const) {
+      const s = setup(cost), steps = s.market(40 * MB);
+      s.startMarket(end === 'chyba' ? (function* (): Steps { for (const x of steps) { yield x; if (s.total('market') > 3 * MB) throw new Error('trh'); } })() : steps);
+      s.startCars(24 * MB);
+      await s.play(() => s.total('market') < 3 * MB);
+      if (end === 'vypnuto') s.runner.pause(); else await s.play(() => !quiet.mock.calls.length);
+      // trh skončil dřív než vozy, jinak by test nic neověřil
+      expect(s.done.cars).toBe(false);
+      await s.play(() => !s.done.cars);
+      expect(s.done.market).toBe(false);
+      for (const x of s.frames) expect(x.market + x.cars).toBeLessThanOrEqual(FRAME_BYTES);
+      if (end === 'vypnuto') { s.startMarket(steps); const was = s.total('market'); await s.play(() => s.total('market') < was + MB); } // další zapnutí naváže
+    }
+    expect(quiet).toHaveBeenCalledTimes(1);
+    quiet.mockRestore();
+  });
+});

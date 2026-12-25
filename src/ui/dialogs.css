@@ -1,0 +1,68 @@
+/*
+ * Dialogy, odměny a drobné výzvy. Dialog nezakrývá celou obrazovku: hráč pořád vidí, kde stojí.
+ * Barvy a písmo z theme.css; podklad je neprůhledný, takže text nezávisí na scéně.
+ */
+#dialog { position: fixed; inset: auto 0 8vh; margin-inline: auto; display: flex; flex-direction: column; width: max-content; min-width: min(26rem, 100vw - 24px); max-width: min(36rem, 100vw - 24px); max-height: min(44rem, 88vh); overflow-y: auto; padding: 1.375rem 1.5rem; border-radius: var(--r3); background: var(--surface); box-shadow: var(--shadow-high); font-size: 1rem; line-height: 1.5; scrollbar-width: thin; scrollbar-color: #59646f transparent; animation: hud-in var(--quick) var(--ease); }
+.calm-motion #dialog { animation: none; }
+#hud:has(~ #dialog:not(.hidden)) #hud-help { visibility: hidden; }
+#dialog h2 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+#dialog p { margin: .5rem 0; }
+#dialog a { color: var(--accent); }
+#dialog table { width: 100%; border-collapse: collapse; }
+#dialog :is(td, th) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; }
+#dialog .opts { display: grid; gap: 6px; margin-top: .75rem; }
+#dialog .opts button { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; margin: 0; padding: 8px 14px; border: 0; border-radius: var(--r2); background: var(--surface-2); color: var(--text); font: 400 1rem/1.3 var(--font); text-align: start; cursor: pointer; transition: background-color var(--quick); }
+#dialog .opts button:hover { background: #343d48; }
+#dialog .opts button.secondary { background: transparent; color: var(--muted); }
+#dialog .opts button.secondary:hover { background: var(--surface-2); color: var(--text); }
+#dialog .opts button:last-child { justify-content: center; box-shadow: inset 0 0 0 1px var(--line); }
+/* jediná možnost je hlavní; mezi více možnostmi hra žádnou nevnucuje */
+#dialog .opts button:first-child:nth-last-child(2) { background: var(--accent); color: var(--ink); font-weight: 600; }
+#dialog .opts button:first-child:nth-last-child(2):hover { background: #ffdca0; }
+.opt-key { flex: none; min-width: 1.5rem; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+#dialog .opts button:first-child:nth-last-child(2) .opt-key { color: inherit; }
+.calm-motion #dialog button { transition: none; }
+@media (max-height: 500px) {
+  #dialog { bottom: 8px; max-height: calc(100vh - 16px); padding: .875rem 1.125rem; }
+  #dialog .opts:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }
+}
+
+/* změna peněz se na chvíli ukáže vedle zůstatku */
+#hud-money-change { font-size: 1rem; font-weight: 600; color: var(--muted); }
+#hud-money-change[hidden] { display: none; }
+#hud-money-change.gain { color: var(--green); }
+
+#perf-prompt { position: fixed; z-index: 4; inset: auto 12px 94px; width: min(24rem, calc(100% - 24px)); margin-inline: auto; padding: 12px 16px; border-radius: var(--r2); background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 1rem; line-height: 1.4; text-shadow: none; pointer-events: auto; }
+/* cedule s místem leží pod výzvou */
+body:has(#perf-prompt:not([hidden])) #hud-place { display: none; }
+/* na telefonu jsou výzva i průvodce nahoře, výzva má přednost */
+body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
+#perf-prompt p { margin: 0 0 10px; }
+#perf-prompt div { display: flex; flex-wrap: wrap; gap: 8px; }
+#perf-prompt button { min-height: 40px; padding: 5px 14px; border: 0; border-radius: var(--r2); background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; }
+#perf-prompt button[hidden] { display: none; }
+/* po náhlém konci je hlavní volbou benchmark, ne návrat k úrovni, která nejspíš spadla */
+#perf-prompt :is([data-perf=lower], [data-perf=lower][hidden] ~ [data-perf=benchmark]) { background: var(--accent); color: var(--ink); font-weight: 600; }
+
+/* Metro: cíl i vyhledávání zůstávají na místě při procházení stanic. */
+#dialog:has(.metro-picker) { width: min(34rem, 100vw - 24px); max-height: min(46rem, 90dvh); bottom: 5dvh; padding: var(--s4); }
+#dialog:has(.metro-picker) > h2:focus { outline: none; box-shadow: none; }
+#dialog .opts.metro-picker { display: flex; flex-direction: column; min-height: 0; gap: var(--s2); }
+.metro-picker h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.metro-picker input { width: 100%; padding: var(--s2) var(--s3); background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: var(--r2); min-height: 2.75rem; font: inherit; }
+.metro-picker input::placeholder, .metro-picker small, .metro-detail, .metro-unavailable { color: var(--muted); }
+.metro-stations { overflow-y: auto; overscroll-behavior: contain; min-height: 7rem; scrollbar-width: thin; }
+.metro-stations h3 { padding: var(--s2) 0; color: var(--accent); }
+.metro-stations [data-line=A] { color: var(--green); }
+.metro-stations [data-line=C] { color: var(--red); }
+#dialog .opts.metro-picker button.metro-destination { display: flex; flex-wrap: wrap; width: 100%; gap: 0 var(--s2); padding: var(--s2) var(--s3); margin-bottom: var(--s1); justify-content: space-between; flex-shrink: 0; }
+#dialog .opts.metro-picker button.metro-destination:hover { background: var(--line); }
+#dialog .opts.metro-picker button[hidden] { display: none; }
+.metro-detail { flex-basis: 100%; }
+.metro-total { color: var(--accent); }
+.metro-unavailable { padding: var(--s2) var(--s3); }
+.metro-picker :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 24rem) {
+  #dialog:has(.metro-picker) { padding: var(--s3); }
+  #dialog .opts.metro-picker button.metro-destination { padding-inline: var(--s2); }
+}

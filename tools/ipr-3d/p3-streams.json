@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "districtCode": 500097,
+  "district": "Praha 3",
+  "streams": [
+    { "stream": "T01", "section": "p3-01", "tiles": [[4, 0]] },
+    { "stream": "T02", "section": "p3-02", "tiles": [[3, 0]] },
+    { "stream": "T03", "section": "p3-03", "tiles": [[4, 1]] },
+    { "stream": "T04", "section": "p3-04", "tiles": [[4, 2]] },
+    { "stream": "T05", "section": "p3-05", "tiles": [[5, 1]] },
+    { "stream": "T06", "section": "p3-06", "tiles": [[5, 2]] },
+    { "stream": "T07", "section": "p3-07", "tiles": [[5, -1]] },
+    { "stream": "T08", "section": "p3-08", "tiles": [[6, -1]] },
+    { "stream": "T09", "section": "p3-09", "tiles": [[6, 2]] },
+    { "stream": "T10", "section": "p3-10", "tiles": [[7, -1]] },
+    { "stream": "T11", "section": "p3-11", "tiles": [[7, 2]] },
+    { "stream": "T12", "section": "p3-12", "tiles": [[8, -1]] },
+    { "stream": "T13", "section": "p3-13", "tiles": [[8, -2]] },
+    { "stream": "T14", "section": "p3-14", "tiles": [[9, -1]] },
+    { "stream": "T15", "section": "p3-15", "tiles": [[9, -2]] },
+    { "stream": "T16", "section": "p3-16", "tiles": [[10, -2]] },
+    { "stream": "T17", "section": "p3-17", "tiles": [[5, 0], [6, 0], [4, -1], [3, -1]] },
+    { "stream": "T18", "section": "p3-18", "tiles": [[7, 0], [7, 1], [6, 1], [8, 1], [8, 2]] },
+    { "stream": "T19", "section": "p3-19", "tiles": [[8, 0], [9, 0], [10, -1], [11, -1]] },
+    { "stream": "T20", "section": "p3-20", "tiles": [[7, -2], [8, -3], [9, -3]] }
+  ]
+}

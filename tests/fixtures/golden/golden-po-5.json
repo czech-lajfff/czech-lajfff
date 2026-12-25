@@ -1,0 +1,180 @@
+{
+  "step": 5,
+  "opening": 25200,
+  "save": {
+    "energy": {
+      "level": 99.51619236111092,
+      "at": 1796900687121,
+      "rest": "awake"
+    },
+    "alcohol": {
+      "at": 1796900687121,
+      "level": 0,
+      "doses": []
+    },
+    "caffeine": {
+      "profile": 1,
+      "events": []
+    },
+    "skydive": {
+      "tandemDone": false,
+      "best": null
+    },
+    "jobs": {
+      "version": 1,
+      "ratings": {},
+      "stats": {
+        "taxi": {
+          "completed": 0,
+          "earned": 0,
+          "lastStars": 0
+        },
+        "courier": {
+          "deliveries": 0,
+          "ratingSum": 0,
+          "earned": 0,
+          "last": null
+        }
+      },
+      "interrupted": null,
+      "guide": {
+        "completed": 0,
+        "best": 0
+      }
+    },
+    "walkingShift": null,
+    "skills": {
+      "fitness": 0,
+      "strength": 0,
+      "boxing": 0,
+      "decayAt": 1797591611220
+    },
+    "ferry": {
+      "trips": 0,
+      "passengers": 0,
+      "best": 0,
+      "earned": 0
+    },
+    "pos": [
+      -1876.4525122868326,
+      445.2606839329196
+    ],
+    "height": 138.2278818835054,
+    "lucky": false,
+    "heading": -3.1426321196490976,
+    "money": 3610,
+    "purchases": {
+      "euroCents": 0,
+      "museumPass": null
+    },
+    "tickets": [
+      {
+        "kind": "24h",
+        "until": 1796967008.6422
+      }
+    ],
+    "photos": [
+      "orloj",
+      "prasna",
+      "tyn",
+      "stm-vez",
+      "karluv-most",
+      "petrin",
+      "vit"
+    ],
+    "time": {
+      "day": 20797,
+      "seconds": 25569.891499996866
+    },
+    "trafficFineWarningUsed": false,
+    "faunaAtlas": [],
+    "driverPoints": {
+      "points": 0,
+      "lastOffenceAt": null,
+      "banUntil": null
+    },
+    "weather": {
+      "seed": 180796248,
+      "segs": [
+        499134,
+        5,
+        -1.3,
+        499139.19,
+        1,
+        -1.3,
+        499145.61,
+        4,
+        -1.3,
+        499154.31,
+        4,
+        -2.1,
+        499162.68,
+        4,
+        -2.1,
+        499167.71,
+        4,
+        -2.1,
+        499174.93,
+        4,
+        -2.1
+      ],
+      "wet": 0,
+      "snowCover": 0
+    },
+    "attractions": {
+      "tickets": {},
+      "zoo": {
+        "pass": []
+      },
+      "lennon": {
+        "s": []
+      },
+      "raceBest": null,
+      "slalomBest": null,
+      "rinkUntil": -1,
+      "letnaRinkUntil": -1
+    },
+    "trip": {
+      "done": [
+        "ticket",
+        "orloj",
+        "bridge",
+        "tram",
+        "funicular",
+        "petrin"
+      ]
+    },
+    "tow": {
+      "v": 1,
+      "completed": 0
+    },
+    "look": {
+      "body": "man",
+      "cut": "casual",
+      "hair": "short",
+      "skin": 14727318,
+      "hairColor": 2825492,
+      "top": 12597547,
+      "bottom": 2568509,
+      "shoes": 1710618,
+      "accent": 3815998,
+      "sleeves": "long",
+      "legs": "covered"
+    },
+    "sportRecords": {
+      "routeTimes": {},
+      "disciplineScores": {}
+    },
+    "wanted": {
+      "level": 0,
+      "watched": false,
+      "lastObservedAt": 0,
+      "nextDecayAt": 0,
+      "lastUpdatedAt": 0,
+      "incidentIds": []
+    },
+    "v": 9,
+    "savedAt": "2026-12-10T11:04:47.121Z"
+  },
+  "seconds": 25569.891499996866
+}

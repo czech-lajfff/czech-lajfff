@@ -1,0 +1,112 @@
+[
+  {
+    "id": "traffic",
+    "archive": "designers-choice-complete",
+    "file": "AMBIENCES/TRAFFIC/AMBTraf-Samsung Galaxy Smartphone, CU_Traffic, Cars, Trucks, Buses, Motorcycle, Passing, Stop and Go_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "49d4bf1e66ebe941037b640bf52e6f36286f5dac8e58fbb1aa73fec9ecdb1f62"
+  },
+  {
+    "id": "night",
+    "archive": "designers-choice-complete",
+    "file": "AMBIENCES/AIR/AMBAir-Samsung Galaxy Smartphone, MCU_Quiet, Nighttime_The Designer's Choice_GNRL2.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "e6d9728965b22640fd14538d57120e66cb65c444ff9154a60b9d5ec128eabc7c"
+  },
+  {
+    "id": "restaurant",
+    "archive": "designers-choice-complete",
+    "file": "AMBIENCES/RESTAURANT & BAR/AMBRest-Samsung Galaxy Smartphone, CU_Restaurant Or Bar Walla_The Designer's Choice_GNRL1.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "d72d8017ac0fd40b27cbbd728ae3a21cf3f1f0b09af804597ea2d12b83c3dc94"
+  },
+  {
+    "id": "crowd-hall",
+    "file": "360703 eguobyte large-crowd-medium-distance-stereo.wav",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/a/a9/360703_eguobyte_large-crowd-medium-distance-stereo.wav",
+    "author": "eguobyte",
+    "page": "https://commons.wikimedia.org/wiki/File:360703_eguobyte_large-crowd-medium-distance-stereo.wav",
+    "original": "https://freesound.org/people/eguobyte/sounds/360703/",
+    "licence": "CC0 1.0",
+    "sha256": "9821f013c7a752c809a1805aa9fc7a0ac17fd813b40e7d81ba3c286e2e8fd81f"
+  },
+  {
+    "id": "crowd-place",
+    "file": "211146 unfa another-crowd.flac",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/5f/211146_unfa_another-crowd.flac",
+    "author": "unfa",
+    "page": "https://commons.wikimedia.org/wiki/File:211146_unfa_another-crowd.flac",
+    "original": "https://freesound.org/people/unfa/sounds/211146/",
+    "licence": "CC0 1.0",
+    "sha256": "dd5545d714e11fa21b7d37d3dbc7d4b57efc03a295ea6ffd6f2d216cfe9aa758"
+  },
+  {
+    "id": "lapping",
+    "archive": "designers-choice-complete",
+    "file": "WATER/LAP/WATRLap-Samsung Galaxy Smartphone, MCU_Sprinklers Trickling, Swimming Pool_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "7cc3f1d8eedc0d8da7eda3c912e97dc031e5b4242567a4cfa1aa857176803cd4"
+  },
+  {
+    "id": "rain-light",
+    "archive": "designers-choice-complete",
+    "file": "RAIN/GENERAL/RAIN-Samsung Galaxy Smartphone, MCU_Light_The Designer's Choice_GNRL3.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "4f3bddc23397695eb300f1508fd9e4596946790a6cd63268db263dd21b309f79"
+  },
+  {
+    "id": "rain-heavy",
+    "archive": "designers-choice-complete",
+    "file": "RAIN/GENERAL/RAIN-Samsung Galaxy Smartphone, CU_Heavy_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "c76bed0130447718f105d9d751f5ab35843eb6e27ced4ca366aa6697d1bec54e"
+  },
+  {
+    "id": "gutter",
+    "archive": "designers-choice-complete",
+    "file": "WATER/FLOW/WATRFlow-Samsung Galaxy Smartphone, CU_Water Gutter_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "af8721cebd7a5d3c15d50f7a9c8cef7de5ebe0e0aba20e4bfd5d7b83f41d8e65"
+  },
+  {
+    "id": "toasts",
+    "archive": "designers-choice-complete",
+    "file": "FOOD & DRINK/GLASSWARE/FOODGware-Blue Snowball Microphone, CU_Glass Toasts, Single Dings_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "359b664fca078103995bbc9bbaf9db23cd05cfbadd65e26363dede5426fde3b2"
+  },
+  {
+    "id": "plates",
+    "archive": "designers-choice-complete",
+    "file": "FOOD & DRINK/GLASSWARE/FOODGware-Blue Snowball Microphone, CU_Plate, Ceramic, Glass, Set Down, Pick Up_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "01fe659fc9cd95990723e293b6646395fac6bbcdf3bdc504800a892b47f43be5"
+  },
+  {
+    "id": "tongs",
+    "archive": "designers-choice-complete",
+    "file": "FOOD & DRINK/KITCHENWARE/FOODKware-Samsung Galaxy Smartphone_Metal Tongs, Clack_Nicholas Judy_TDC.flac",
+    "author": "Nicholas A. Judy (The Designer's Choice)",
+    "page": "https://archive.org/details/designers-choice-complete",
+    "licence": "CC0 1.0",
+    "sha256": "4eaa6d5d3f510b0bf07b1ad46ad015953c954d594bddfcb90e992bcbc0d42938"
+  }
+]

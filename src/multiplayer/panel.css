@@ -1,0 +1,10 @@
+/* Panel společné procházky: na počítači poslední v pravém sloupci pod penězi, pátráním a úkolem, takže se s ničím nepřekrývá. */
+#spolu { max-width: 18rem; padding: 8px 14px; border-radius: var(--r2); background: var(--panel); font-size: .875rem; line-height: 1.45; text-align: start; white-space: pre-line; }
+#spolu button { margin-top: 8px; padding: 8px 12px; border: 0; border-radius: var(--r1); background: var(--accent); color: var(--ink); font: 700 .875rem var(--font); cursor: pointer; pointer-events: auto; }
+
+/* Dotyk: nad joystickem, resp. mezi joystickem a tlačítky. Návrat k ukládání nabízí pauza a telefon, tlačítko by tu překáželo prstům. */
+body.touch #spolu { position: fixed; left: var(--edge); bottom: 240px; max-width: 15rem; padding: 5px 10px; font-size: .75rem; line-height: 1.35; }
+body.touch #spolu button { display: none; }
+@media (max-height: 500px) {
+  body.touch #spolu { left: calc(40% + 8px); right: 270px; bottom: 86px; width: fit-content; }
+}

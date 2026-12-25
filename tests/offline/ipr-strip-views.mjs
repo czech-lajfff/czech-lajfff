@@ -1,0 +1,160 @@
+// Pohledy, v nichž střechy IPR smějí přidat nejvýš 2 000 trojúhelníků: [x, y, z, cíl, trojúhelníky bez IPR, draw cally].
+// Trojúhelníky bez IPR platí pro 15 ručně ověřených kót (ipr-published-parts-test-support.mjs), mez i pro všechny kóty
+// (ipr-all-heights-test-support.mjs).
+import { sampleHeight } from '../../src/world/heightfield';
+
+export const stripViewTiles = [
+  '-5,0', '-4,0', '-3,1', '-2,-1', '1,-2', '-2,1', '-2,0', '0,1', '0,2',
+  '1,0', '1,-1', '1,1', '-3,0', '-4,-1', '-3,-1', '0,0', '-1,-1', '-1,0',
+];
+
+export function stripViews(key, terrain) {
+  // U hranice v Nerudově protínají frustum jen dvě ze čtyř koulí kvadrantů.
+  // Kryjící se stěny (#1408) ve všech pohledech níže: nižší dům ztratí část stěny za vyšším sousedem a kolem ní zůstanou až tři
+  // obdélníky místo jednoho. Přidají 2 až 24 trojúhelníků podle počtu řezů v záběru, shodně s vrstvami IPR i bez nich. Jen na Kampě
+  // ubývá (−6): dům 34686458 leží celý v sousedovi a nemá stěny.
+  // Domy u vody (floodWalls.ts, #1408): do 0,8 m nad hladinou je místo oken, výloh a dveří kamenný sokl až pod hladinu, stěna se proto
+  // rozdělí po pásech. Přidá 4 až 1 870 trojúhelníků, nejvíc na Kampě a u Čertovky, shodně s vrstvami IPR i bez nich; volání nepřibudou.
+  // Arkýře (orielParts.ts, #1408): díl domu je místo hranolu arkýř s okny, krakorcem, římsami a stříškou, shodně s vrstvami IPR i bez nich:
+  // Nerudova 512586819 (+86), Klárov 481427428 (+64), Rytířská 479303847 U Zlatého rohu s cibulí (+295) a 479293882 (+56), Josefov 497894034 (+65).
+  // Pilířky u podloubí a pod arkýřem končí pod prvním patrem: 479303837 a 479303855 mají po −12, na Kampě (+6) a u Klárova (+8)
+  // je vršek pilířků nově pod kamerou, a proto se kreslí.
+  // Podloubí (#1345): šikmé konce chodby na nárožích a zalomené boční stěny, shodně s vrstvami IPR i bez nich:
+  // Nerudova +13 (z toho +1 lom stěny 31543533), dlaždice -1,0 podle pohledu +6 až +26 (domy 27859034 a 27859035).
+  return key === '-5,0' ? [
+    [-2166, sampleHeight(terrain, -2166, 175) + 1.65, 175, [-2174, 108, 164], 2231, 2],
+  ] : key === '-4,0' ? [
+    // Průraz Hladové zdi 1132256447 pro lanovku (wallGaps.ts, #1344), shodně s vrstvami IPR i bez nich: stínky cimbuří v otvoru −20
+    // ve všech pohledech, tělo zdi −13 v prvním a třetím. Obě části zdi zůstávají v jihozápadní čtvrtině, ze záběru žádná nevypadla.
+    // Podezdívku Petřínské rozhledny 27337091 kreslí petrinTower.ts (−116 v prvním a třetím pohledu, shodně s vrstvami IPR i bez nich, #1413).
+    [-1624, 89.9, 410, [-1626.74, 90.2, 410], 8749, 3],
+    [-1629, 89.9, 410, [-1626.74, 90.2, 410], 3669, 2],
+    [-1622, sampleHeight(terrain, -1622, 432) + 1.65, 432, [-1633, 90, 419], 10064],
+    [-1653, sampleHeight(terrain, -1653, 415) + 1.65, 415, [-1634, 91, 416], 3669, 2],
+    [-1618, 118, 424, [-1633, 89, 408], 4831],
+    [-1628, 139, 503, [-1633, 90, 413], 6258],
+  ] : key === '-3,1' ? [
+    // Svatý Jan Křtitel Na prádle 516195804 bez korunní římsy obytného domu (−16, #1345).
+    // Dolní stanici lanovky 1132281855 kreslí funicularHalls.ts (−8, shora −10, #1344).
+    // Kreslí i předsíň s východem: 323237901 (−18, shora −20) a 390797488 (−12, shora −16), v severozápadní čtvrtině, #1344.
+    [-1209, sampleHeight(terrain, -1209, 710) + 1.65, 710, [-1177, 24, 689], 10801, 3],
+    [-1141, sampleHeight(terrain, -1141, 712) + 1.65, 712, [-1174, 23, 689], 9543],
+    [-1142, 39, 698, [-1162, 26, 688], 11154],
+    [-1196, 48, 655, [-1174, 24, 689], 10978],
+  ] : key === '-2,-1' ? [
+    // Všude kromě třetího pohledu bez hausbótu 1359911256 (−381), který kreslí MooredShips jako loď (#1585).
+    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 1902],
+    [-788, 34, -425, [-752, 25, -404], 3396],
+    [-725, 67, -434, [-755, 21, -408], 6262, 3],
+    [-530, 34, 14, [-503, 14, -4], 229, 1],
+  ] : key === '1,-2' ? [
+    [846, sampleHeight(terrain, 846, -554) + 1.65, -554, [840, 19, -524], 1586, 2],
+    [806, 32, -540, [842, 21, -524], 1805, 1],
+    [876, 31, -508, [839, 22, -522], 3394, 3],
+    [852, 44, -474, [840, 20, -525], 3613],
+  ] : key === '-2,1' ? [
+    [-940, sampleHeight(terrain, -940, 648) + 1.65, 648, [-972, 25, 641], 566, 1],
+    [-943, 79, 685, [-983, 27, 644], 604, 1],
+    // Bez domků mostu Legií u divadla 1295684794–1295684797, které kreslí model mostu (−10, −8, −10, −8, #1125).
+    // Palác Lažanských 303388 bez IPR: 141 → 1437 trojúhelníků, ostatní domy beze změny.
+    [-1019, 48, 605, [-991, 30, 627], 4559],
+    [-971, 37, 628, [-971.5, 33, 640.8], 2372, 3],
+    [-970, 37, 655, [-971.5, 33, 640.8], 604, 1],
+    [-963.4, 29.3, 625.9, [-963.91, 29.54, 627.38], 1762, 2],
+    [-962.6, 29.3, 653.2, [-962.85, 29.57, 654.8], 1762, 2],
+    // Ze severovýchodu má palác 303388 v záběru i další detaily: 141 → 1499, ostatní domy beze změny.
+    [-487, 38, 512, [-511, 22, 523], 4773], // tytéž domky mostu Legií (−36)
+  ] : key === '-2,0' ? [
+    [-893, 7.5, 107, [-929, 16, 131], 5480, 2],
+    [-970, 8, 151, [-940, 16, 131], 7478, 3],
+    [-899, 56, 167, [-938, 15, 134], 5190, 1],
+    [-530, 34, 14, [-503, 14, -4], 2219, 1],
+  ] : key === '0,1' ? [
+    [158, sampleHeight(terrain, 158, 737.5) + 1.65, 737.5, [160, 30, 722], 8039, 3],
+  ] : key === '0,2' ? [
+    // Loď sv. Štěpána 462612406 nemá korunní římsu obytného domu (−22), špička věže 462612407 svislé stěny (−16, #1345).
+    // Novoměstská radnice (#1412): model nahradil 30986186 (−8), 456579938 (−39), 482529252 (−48), 482529253 (−32), 482529254 (−42).
+    [220, sampleHeight(terrain, 220, 1139) + 1.65, 1139, [220, 43, 1116], 12000, 2],
+  ] : key === '1,0' ? [
+    [684, sampleHeight(terrain, 684, 184) + 1.65, 184, [684, 28, 168], 9607, 3],
+    // Skleněné kopule haly 839316634–839316637 jsou oblé, 66 bodů obrysu po osmi trojúhelnících navíc (+528 ve třech pohledech, #1412).
+    [661, 38, 158, [686, 31, 159], 14618],
+    [707, 38, 158, [682, 31, 159], 11553, 3],
+    [686, 43, 125, [688, 30, 144], 16455],
+    [679, 30, 170, [681, 29, 168.4], 9485, 2],
+    [486, 94, 139, [613, 24, 153], 14795],
+  ] : key === '1,-1' ? [
+    // Totéž svatý Kliment 531165814 (−24).
+    [545, sampleHeight(terrain, 545, -264) + 1.65, -264, [562, 15, -273], 13735],
+  ] : key === '1,1' ? [
+    // Státní opera (#1412): model nahradil 489758872 a jeho deset částí se společnými stěnami (−83).
+    [812, sampleHeight(terrain, 812, 554) + 1.65, 554, [789, 37, 573], 7694],
+  ] : key === '-3,0' ? [
+    [-1453.6, sampleHeight(terrain, -1453.6, -7.7) + 1.65, -7.7, [-1439.2, 22, 7.5], 13718],
+    [-1309, sampleHeight(terrain, -1309, 33) + 1.65, 33, [-1293, 24, 56], 14524],
+    [-1244, sampleHeight(terrain, -1244, 88) + 1.65, 88, [-1264, 21, 86], 11261, 3],
+    [-1244, 72, 109, [-1291, 25, 58], 12313, 2],
+  ] : key === '-4,-1' ? [
+    // S hmotami Hradu a katedrály (castlePlan.ts, cathedralPlan.ts) místo obrysu OSM (#1411).
+    // Opěráky katedrály nahradil model vitusButtress (#1411), ve všech pěti pohledech o 312 trojúhelníků OSM méně.
+    // Schwarzenberský palác (#1412): model nahradil palác 15317893 (−237) a vstupní budovu 1132256524 (−48). OSM palác měl
+    // víc trojúhelníků než jeho střecha IPR, takže bez něj rozdíl třetího pohledu stoupl (1989 → 2168). Vynecháním zakrytých
+    // společných stěn klesl na 1904 (kreslí se 10043 trojúhelníků místo 10602).
+    // Matyášova brána (#1411): průjezd s obloukem, pilastry, kladí a nástavec (381 trojúhelníků) místo hranolu 479512076; v prvních
+    // čtyřech pohledech padne do vykreslených úseků celá, o 347 víc než s hranolem.
+    // II. nádvoří (#1411): kaple sv. Kříže s oblým závěrem, výklenky, římsou a schody má v týchž pohledech o 414 trojúhelníků víc,
+    // výklenky dalších 112. Věnec kaplí katedrály z cathedralPlan.ts místo zdí OSM −2.
+    // Vnitřky průjezdů Hradu (#1411): devět chodeb (2 936 trojúhelníků) a skutečné otvory v průčelích Nového paláce i v Matyášově
+    // bráně, dohromady o 3 104 až 3 392 víc, v posledním pohledu jen otvory (+288).
+    // Vchody a brána Hradu (#1411): Matyášova brána 26426943 má společnou prostoru a dva postranní vchody, +170 v prvních
+    // čtyřech pohledech (otvory a rohy vchodů +96, prostora +74).
+    [-1643.15, 41.1672466442, -103.85, [-1646.2, 50.1, -119.6], 12565],
+    [-1643.15, sampleHeight(terrain, -1643.15, -103.85) + 1.65, -103.85, [-1646.2, 50.1, -119.6], 12565],
+    [-1636.8, sampleHeight(terrain, -1636.8, -93) + 1.65, -93, [-1644, 48, -129], 13130],
+    [-1624, 79, -93, [-1636, 48, -132], 12688],
+    [-1520, 60, -104, [-1459, 42, -145], 6209, 2],
+  ] : key === '0,0' ? [
+    [8, sampleHeight(terrain, 8, 271) + 1.65, 271, [17, 18, 279], 9227],
+    // Bez bloků OSM, které nahradily modely na Staroměstském náměstí (Mariánský sloup, U Kamenného zvonu, radnice).
+    // Podloubí v dlaždici (+18 a dům 927500646 +108, #1345), palác Pachtů 12549432 je průchod za plným průčelím (−166, #1595),
+    // Prašná brána nahradila i zbylý díl 225234255 (−16, #1412).
+    // Trčkovský dům 30825030 přidává 767 trojúhelníků. Týnská škola leží v sousední dlaždici (0,−1), zde bez přírůstku.
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 13748],
+  ] : key === '-1,0' ? [
+    // Totéž pro radnici v této dlaždici.
+    // Portikus Richtrova domu (richterPortico.ts) místo dvou pilířků 479303837 a 479303855: dálková podoba přidá 166 až 170 trojúhelníků.
+    // Kde je mimo záběr, ubudou jen stříšky pilířků (−4).
+    // Podloubí 18 domů dlaždice (+472, #1345): boky krajních pilířů, dostavby chodeb a pět nových kusů U Zlaté váhy a Na Kamenci.
+    // Jižní kvadrant +280, severní +192; pohledy, které ze severního kreslí jen část, mají +339 a +304.
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 15998, 2], // torzo křídla 462411198 patří k modelu radnice (−34, #1412)
+    [-246, sampleHeight(terrain, -246, 7) + 1.65, 7, [-235, 24, -6], 9136, 1], // bez torza radnice (−34), svatý Michael archanděl 879826824 bez korunní římsy domu (−20), 12 domů s podloubím (+192)
+    // Nejsvětější Salvátor (Křižovnické náměstí) nahradil v dálce i své bloky OSM.
+    [4, 24, 369, [-40, 25, 374], 20810], // a od #1412 i odsunuté díly 334314630 a 334314631 (−36); řezy sedmi domů: 27859095, 507302594, 518397697, 627194210, 640251433, 640251456 a 640253205 (+10, #1408)
+    [-12, 62, 385, [-31, 21, 363], 18885], // bez torza radnice (−49)
+    [-51, 36, 377, [-41, 27, 375.8], 8703, 1],
+    [-32, 36, 375, [-41, 27, 375.8], 13388], // bez torza radnice (−15)
+  ] : key === '-1,-1' ? [
+    [-530, 34, 14, [-503, 14, -4]],
+    // Pinkas and High Synagogue no longer contribute their replaced OSM LOD blocks.
+    [-127, 74, -143, [-91, 24, -202], 13186, 3], // portál Schierova domu 479284826 z dálky (+210), portál bývalé pojišťovny 479284828 z dálky (+183), svatý Salvátor 462522668 (−118), 30825359 nemá pod nižší střechou štít (−64, #1419)
+    [-62, sampleHeight(terrain, -62, -170) + 1.65, -170, [-77, 21, -193]],
+    [-246, sampleHeight(terrain, -246, 7) + 1.65, 7, [-235, 24, -6]],
+  ] : [
+    [-1389, sampleHeight(terrain, -1389, -121.5) + 1.65, -121.5, [-1384, 38, -139]],
+    [-1428, 77, -86, [-1416, 42, -148]],
+    // Valdštejnský palác 73471 a 481458188 a svatý Tomáš (#1412): rozdíl stoupl (1966 → 2083), protože nahrazené domy měly
+    // s IPR méně trojúhelníků než bez něj. Zakryté výplně (−20) a trojice mimo záběr na koncích rozsahů (−80) ho vracejí na 1983.
+    // Balkon na III. nádvoří Hradu (#1411): sloupy, deska a zábradlí místo tří plných budov 479465454, 1175378493 a 1175378494 (+472)
+    // Podloubí 10 domů dlaždice (+364, #1575) a krytá chodba ke katedrále (+7, #1411), naměřeno po spojení obou.
+    // Střechy členitých domů se známou kótou v ní končí, dřív zmizely (+36, #1419; další základy +18 až +32).
+    // Kryjící se stěny (#1408): dům 481522829 leží celý uvnitř vyššího souseda a nekreslí se (−11).
+    // Opěráky katedrály nahradil model vitusButtress (#1411): o 784 trojúhelníků OSM méně. Ostění dveří pod balkonem +80, věnec kaplí −13.
+    // Svatý Mikuláš (#1412) nahradil i presbytář 420783556, kapli 421068712 (nově spojovací křídlo modelu) a sanktusník 854167599 (−141).
+    // Východ Hradu (#1411) má místo obrysů OSM vlastní hmoty (+673): Lobkowiczký palác 3367881 +302, východní brána 1568419068 +220,
+    // Černá věž 422194037 +108, předhradba 422194036 +101; zakryté domy se nekreslí: 481427404 −12, 480145508 a 480145509 −46.
+    [-1520, 60, -104, [-1459, 42, -145], 20002],
+  ];
+  // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
+  // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy
+  // u Washingtonovy ulice stojí na třech sloupcích víc (+24). Mez rozdílu mezi IPR a OSM zůstává.
+}

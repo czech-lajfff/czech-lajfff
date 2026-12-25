@@ -1,0 +1,38 @@
+name: Výkon / Performance
+description: Simulace se seká, dlouho načítá nebo zabírá moc paměti. / Low frame rate, slow loading or high memory use.
+title: "[Výkon]: "
+labels: ["type: performance", "needs-triage"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Co se děje a kde / What happens and where
+      description: Místo, denní doba, počasí a co se v tu chvíli dělo. / Place, time of day, weather and what you were doing.
+    validations: { required: true }
+  - type: input
+    id: hardware
+    attributes:
+      label: Procesor, grafická karta a paměť / CPU, graphics card and memory
+    validations: { required: true }
+  - type: input
+    id: browser
+    attributes:
+      label: Prohlížeč, systém a rozlišení / Browser, OS and resolution
+    validations: { required: true }
+  - type: dropdown
+    id: quality
+    attributes:
+      label: Kvalita grafiky / Graphics quality
+      options: ["Nízká / Low", "Střední / Medium", "Vysoká / High", "Ultra"]
+    validations: { required: true }
+  - type: input
+    id: numbers
+    attributes:
+      label: Naměřené hodnoty / Measured figures
+      description: Snímky za sekundu, doba načtení nebo paměť. Stačí odhad, označ ho. / Frame rate, load time or memory use. An estimate is fine if you mark it as one.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Verze simulace a od které verze problém trvá / Simulation version and when it started
+    validations: { required: true }

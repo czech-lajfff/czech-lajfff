@@ -1,0 +1,1008 @@
+{
+ "kdy": "2026-12-22T15:24:58.763Z",
+ "node": "v22.23.2",
+ "vysledky": [
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt sucho, 100 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 27.8,
+   "zpomaleni_g": 1.41,
+   "cas_s": 1.93,
+   "uhel_st": 0,
+   "klid_mm": -34,
+   "hash": "fada5ab1"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt sucho, 100 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 36.1,
+   "zpomaleni_g": 1.09,
+   "cas_s": 2.8,
+   "uhel_st": 0,
+   "klid_mm": -17,
+   "hash": "2aec8ef6"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt sucho, 100 km/h",
+   "varianta": "jolt",
+   "draha_m": 36.9,
+   "zpomaleni_g": 1.07,
+   "cas_s": 2.68,
+   "uhel_st": 1.2,
+   "klid_mm": -21,
+   "hash": "1dc7037b"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro, 80 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 19.5,
+   "zpomaleni_g": 1.29,
+   "cas_s": 1.67,
+   "uhel_st": 0,
+   "klid_mm": -31,
+   "hash": "9c8a1eec"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro, 80 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 35.1,
+   "zpomaleni_g": 0.72,
+   "cas_s": 3.28,
+   "uhel_st": 0,
+   "klid_mm": -12,
+   "hash": "b41cde63"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro, 80 km/h",
+   "varianta": "jolt",
+   "draha_m": 37,
+   "zpomaleni_g": 0.68,
+   "cas_s": 3.32,
+   "uhel_st": -2.8,
+   "klid_mm": -14,
+   "hash": "b564ad0c"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba sucho, 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 8,
+   "zpomaleni_g": 1.22,
+   "cas_s": 1.08,
+   "uhel_st": 0,
+   "klid_mm": -31,
+   "hash": "75e2f827"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba sucho, 50 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 14.8,
+   "zpomaleni_g": 0.66,
+   "cas_s": 2.22,
+   "uhel_st": 0,
+   "klid_mm": -13,
+   "hash": "b5dbd96c"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba sucho, 50 km/h",
+   "varianta": "jolt",
+   "draha_m": 15.8,
+   "zpomaleni_g": 0.62,
+   "cas_s": 2.18,
+   "uhel_st": -0.1,
+   "klid_mm": -15,
+   "hash": "b9fc64ee"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba mokro, 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 12.6,
+   "zpomaleni_g": 0.78,
+   "cas_s": 1.77,
+   "uhel_st": 0,
+   "klid_mm": -18,
+   "hash": "0e4316e4"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba mokro, 50 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 25.8,
+   "zpomaleni_g": 0.38,
+   "cas_s": 3.72,
+   "uhel_st": 0,
+   "klid_mm": -7,
+   "hash": "56e4b0d2"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "dlažba mokro, 50 km/h",
+   "varianta": "jolt",
+   "draha_m": 28.1,
+   "zpomaleni_g": 0.35,
+   "cas_s": 3.97,
+   "uhel_st": 0,
+   "klid_mm": -8,
+   "hash": "d2da8d41"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh zimní, 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 13.9,
+   "zpomaleni_g": 0.71,
+   "cas_s": 1.95,
+   "uhel_st": 0,
+   "klid_mm": -16,
+   "hash": "c7524b59"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh zimní, 50 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 28.3,
+   "zpomaleni_g": 0.35,
+   "cas_s": 4.03,
+   "uhel_st": 0,
+   "klid_mm": -8,
+   "hash": "7e687244"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh zimní, 50 km/h",
+   "varianta": "jolt",
+   "draha_m": 29.5,
+   "zpomaleni_g": 0.33,
+   "cas_s": 4.12,
+   "uhel_st": 0,
+   "klid_mm": -7,
+   "hash": "4e36020f"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh letní, 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 23,
+   "zpomaleni_g": 0.43,
+   "cas_s": 3.25,
+   "uhel_st": 0,
+   "klid_mm": -9,
+   "hash": "5e78161a"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh letní, 50 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 46.9,
+   "zpomaleni_g": 0.21,
+   "cas_s": 6.62,
+   "uhel_st": -0.1,
+   "klid_mm": -4,
+   "hash": "e7e2a3c1"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "sníh letní, 50 km/h",
+   "varianta": "jolt",
+   "draha_m": 47.9,
+   "zpomaleni_g": 0.21,
+   "cas_s": 6.72,
+   "uhel_st": 0,
+   "klid_mm": 0,
+   "hash": "dcd1401a"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro bez ABS, 80 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 23.7,
+   "zpomaleni_g": 1.06,
+   "cas_s": 2.07,
+   "uhel_st": 0,
+   "klid_mm": -25,
+   "hash": "e97860d4"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro bez ABS, 80 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 44.3,
+   "zpomaleni_g": 0.57,
+   "cas_s": 3.93,
+   "uhel_st": -0.2,
+   "klid_mm": -12,
+   "hash": "3104ffb9"
+  },
+  {
+   "scena": "brzdeni",
+   "popis": "asfalt mokro bez ABS, 80 km/h",
+   "varianta": "jolt",
+   "draha_m": 46.5,
+   "zpomaleni_g": 0.54,
+   "cas_s": 3.98,
+   "uhel_st": -0.4,
+   "klid_mm": -14,
+   "hash": "9befa9b3"
+  },
+  {
+   "scena": "zrychleni",
+   "popis": "",
+   "varianta": "rapier-vestaveny",
+   "t0_100_s": 6.98,
+   "t0_50_s": 2.12,
+   "t60_100_s": 4.18,
+   "hash": "77de019b"
+  },
+  {
+   "scena": "zrychleni",
+   "popis": "",
+   "varianta": "rapier-vlastni",
+   "t0_100_s": 8.35,
+   "t0_50_s": 3.35,
+   "t60_100_s": 4.3,
+   "hash": "1f1dd2de"
+  },
+  {
+   "scena": "zrychleni",
+   "popis": "",
+   "varianta": "jolt",
+   "t0_100_s": 10.17,
+   "t0_50_s": 4.05,
+   "t60_100_s": 5.23,
+   "hash": "6dfdb409"
+  },
+  {
+   "scena": "otoceni",
+   "popis": "",
+   "varianta": "rapier-vestaveny",
+   "prumer_m": 11.4,
+   "hash": "4b131d1d"
+  },
+  {
+   "scena": "otoceni",
+   "popis": "",
+   "varianta": "rapier-vlastni",
+   "prumer_m": 11.3,
+   "hash": "ad626fd4"
+  },
+  {
+   "scena": "otoceni",
+   "popis": "",
+   "varianta": "jolt",
+   "prumer_m": 11.4,
+   "hash": "2748e6f5"
+  },
+  {
+   "scena": "kruh",
+   "popis": "asfalt sucho",
+   "varianta": "rapier-vestaveny",
+   "bocni_g": 1.36,
+   "naklon_st": 1,
+   "nejvyssi_kmh": 89,
+   "hash": "2cca7a1f"
+  },
+  {
+   "scena": "kruh",
+   "popis": "asfalt sucho",
+   "varianta": "rapier-vlastni",
+   "bocni_g": 0.93,
+   "naklon_st": 3.7,
+   "nejvyssi_kmh": 73,
+   "hash": "1f1d9047"
+  },
+  {
+   "scena": "kruh",
+   "popis": "asfalt sucho",
+   "varianta": "jolt",
+   "bocni_g": 0.94,
+   "naklon_st": 1.7,
+   "nejvyssi_kmh": 74,
+   "hash": "13ff2e3c"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dlažba mokro",
+   "varianta": "rapier-vestaveny",
+   "bocni_g": 0.56,
+   "naklon_st": 0.3,
+   "nejvyssi_kmh": 57,
+   "hash": "5834565e"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dlažba mokro",
+   "varianta": "rapier-vlastni",
+   "bocni_g": 0.32,
+   "naklon_st": 0.6,
+   "nejvyssi_kmh": 43,
+   "hash": "269a0353"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dlažba mokro",
+   "varianta": "jolt",
+   "bocni_g": 0.31,
+   "naklon_st": 0.2,
+   "nejvyssi_kmh": 43,
+   "hash": "6574a149"
+  },
+  {
+   "scena": "kruh",
+   "popis": "sníh zimní",
+   "varianta": "rapier-vestaveny",
+   "bocni_g": 0.52,
+   "naklon_st": 0.3,
+   "nejvyssi_kmh": 55,
+   "hash": "594ea02f"
+  },
+  {
+   "scena": "kruh",
+   "popis": "sníh zimní",
+   "varianta": "rapier-vlastni",
+   "bocni_g": 0.29,
+   "naklon_st": 0.5,
+   "nejvyssi_kmh": 41,
+   "hash": "fc99d357"
+  },
+  {
+   "scena": "kruh",
+   "popis": "sníh zimní",
+   "varianta": "jolt",
+   "bocni_g": 0.29,
+   "naklon_st": 0.1,
+   "nejvyssi_kmh": 41,
+   "hash": "999b999d"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dodávka, asfalt sucho",
+   "varianta": "rapier-vestaveny",
+   "bocni_g": 1.31,
+   "naklon_st": 0.8,
+   "nejvyssi_kmh": 87,
+   "hash": "49d2787f"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dodávka, asfalt sucho",
+   "varianta": "rapier-vlastni",
+   "bocni_g": 0.95,
+   "naklon_st": 3.4,
+   "nejvyssi_kmh": 74,
+   "hash": "3827498f"
+  },
+  {
+   "scena": "kruh",
+   "popis": "dodávka, asfalt sucho",
+   "varianta": "jolt",
+   "bocni_g": 0.93,
+   "naklon_st": 0.7,
+   "nejvyssi_kmh": 74,
+   "hash": "94a43a46"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 20 km/h, kolmo",
+   "varianta": "rapier-vestaveny",
+   "prejel": true,
+   "svisle_g": 0.38,
+   "nejnizsi_kmh": 19.9,
+   "klopeni_st": 3.3,
+   "hash": "ad39f361"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 20 km/h, kolmo",
+   "varianta": "rapier-vlastni",
+   "prejel": true,
+   "svisle_g": 1.28,
+   "nejnizsi_kmh": 18.6,
+   "klopeni_st": 3.7,
+   "hash": "89aedecf"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 20 km/h, kolmo",
+   "varianta": "jolt",
+   "prejel": true,
+   "svisle_g": 1.42,
+   "nejnizsi_kmh": 18.4,
+   "klopeni_st": 3.5,
+   "hash": "44d42775"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 10 km/h, šikmo 60°",
+   "varianta": "rapier-vestaveny",
+   "prejel": true,
+   "svisle_g": 0.44,
+   "nejnizsi_kmh": 8.2,
+   "klopeni_st": 1.7,
+   "hash": "eff3c665"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 10 km/h, šikmo 60°",
+   "varianta": "rapier-vlastni",
+   "prejel": true,
+   "svisle_g": 0.46,
+   "nejnizsi_kmh": 9.1,
+   "klopeni_st": 1.8,
+   "hash": "eef9bf2e"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 10 km/h, šikmo 60°",
+   "varianta": "jolt",
+   "prejel": true,
+   "svisle_g": 0.96,
+   "nejnizsi_kmh": 8.1,
+   "klopeni_st": 2,
+   "hash": "a443d1dc"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 50 km/h, kolmo",
+   "varianta": "rapier-vestaveny",
+   "prejel": true,
+   "svisle_g": 0.35,
+   "nejnizsi_kmh": 49.8,
+   "klopeni_st": 2.5,
+   "hash": "3b08df28"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 50 km/h, kolmo",
+   "varianta": "rapier-vlastni",
+   "prejel": true,
+   "svisle_g": 1.92,
+   "nejnizsi_kmh": 49,
+   "klopeni_st": 3,
+   "hash": "d3a39145"
+  },
+  {
+   "scena": "obrubnik",
+   "popis": "12 cm, 50 km/h, kolmo",
+   "varianta": "jolt",
+   "prejel": true,
+   "svisle_g": 8.21,
+   "nejnizsi_kmh": 46.3,
+   "klopeni_st": 8,
+   "hash": "24675f21"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "50 km/h, ±6 mm",
+   "varianta": "rapier-vestaveny",
+   "svisle_rms_ms2": 0.93,
+   "hash": "5b03819d"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "50 km/h, ±6 mm",
+   "varianta": "rapier-vlastni",
+   "svisle_rms_ms2": 0.84,
+   "hash": "57b87e91"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "50 km/h, ±6 mm",
+   "varianta": "jolt",
+   "svisle_rms_ms2": 1.03,
+   "hash": "3109ee88"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "rovina",
+   "varianta": "rapier-vestaveny",
+   "svisle_rms_ms2": 0.01,
+   "hash": "416808eb"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "rovina",
+   "varianta": "rapier-vlastni",
+   "svisle_rms_ms2": 0.03,
+   "hash": "141edfb2"
+  },
+  {
+   "scena": "dlazba",
+   "popis": "rovina",
+   "varianta": "jolt",
+   "svisle_rms_ms2": 0.01,
+   "hash": "586aff20"
+  },
+  {
+   "scena": "smyk",
+   "popis": "mokro, 55 km/h",
+   "varianta": "rapier-vestaveny",
+   "otoceni_st": 179,
+   "stoji": true,
+   "hash": "34fdde8d"
+  },
+  {
+   "scena": "smyk",
+   "popis": "mokro, 55 km/h",
+   "varianta": "rapier-vlastni",
+   "otoceni_st": 111,
+   "stoji": true,
+   "hash": "fbdd79b7"
+  },
+  {
+   "scena": "smyk",
+   "popis": "mokro, 55 km/h",
+   "varianta": "jolt",
+   "otoceni_st": 185,
+   "stoji": true,
+   "hash": "5441d0ef"
+  },
+  {
+   "scena": "smyk",
+   "popis": "sníh, 40 km/h",
+   "varianta": "rapier-vestaveny",
+   "otoceni_st": 130,
+   "stoji": true,
+   "hash": "7f789b08"
+  },
+  {
+   "scena": "smyk",
+   "popis": "sníh, 40 km/h",
+   "varianta": "rapier-vlastni",
+   "otoceni_st": 111,
+   "stoji": true,
+   "hash": "ffc96423"
+  },
+  {
+   "scena": "smyk",
+   "popis": "sníh, 40 km/h",
+   "varianta": "jolt",
+   "otoceni_st": 158,
+   "stoji": true,
+   "hash": "a049764f"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "50 km/h",
+   "varianta": "rapier-vestaveny",
+   "pronik_cm": 0,
+   "odraz_kmh": -3.3,
+   "proletel": false,
+   "hash": "8c3e5274"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "50 km/h",
+   "varianta": "rapier-vlastni",
+   "pronik_cm": 0,
+   "odraz_kmh": -3.3,
+   "proletel": false,
+   "hash": "00a7ed48"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "50 km/h",
+   "varianta": "jolt",
+   "pronik_cm": 2,
+   "odraz_kmh": -2.5,
+   "proletel": false,
+   "hash": "8d2bacd7"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "130 km/h",
+   "varianta": "rapier-vestaveny",
+   "pronik_cm": 0,
+   "odraz_kmh": -14.8,
+   "proletel": false,
+   "hash": "3c72190f"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "130 km/h",
+   "varianta": "rapier-vlastni",
+   "pronik_cm": 0,
+   "odraz_kmh": -14.8,
+   "proletel": false,
+   "hash": "8c191614"
+  },
+  {
+   "scena": "sloupek",
+   "popis": "130 km/h",
+   "varianta": "jolt",
+   "pronik_cm": 2,
+   "odraz_kmh": -9.6,
+   "proletel": false,
+   "hash": "ddda6637"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "zezadu 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "pred_kmh": 49.8,
+   "auto1_kmh": 21.3,
+   "auto2_kmh": 28.5,
+   "hybnost_pct": 99.9,
+   "odraz": 0.14,
+   "hash": "69f34fcd"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "zezadu 50 km/h",
+   "varianta": "rapier-vlastni",
+   "pred_kmh": 49.8,
+   "auto1_kmh": 22,
+   "auto2_kmh": 27.7,
+   "hybnost_pct": 99.9,
+   "odraz": 0.11,
+   "hash": "ed9b21ac"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "zezadu 50 km/h",
+   "varianta": "jolt",
+   "pred_kmh": 49.6,
+   "auto1_kmh": 24.6,
+   "auto2_kmh": 25.6,
+   "hybnost_pct": 101.3,
+   "odraz": 0.02,
+   "hash": "aa2e9ac8"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "z boku 50 km/h",
+   "varianta": "rapier-vestaveny",
+   "pred_kmh": 49.8,
+   "auto1_kmh": 18.1,
+   "auto2_kmh": 26.9,
+   "hybnost_pct": 90.3,
+   "odraz": 0.18,
+   "hash": "0c009172"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "z boku 50 km/h",
+   "varianta": "rapier-vlastni",
+   "pred_kmh": 49.8,
+   "auto1_kmh": 18.9,
+   "auto2_kmh": 29,
+   "hybnost_pct": 96,
+   "odraz": 0.2,
+   "hash": "3f4de612"
+  },
+  {
+   "scena": "dveAuta",
+   "popis": "z boku 50 km/h",
+   "varianta": "jolt",
+   "pred_kmh": 49.5,
+   "auto1_kmh": 23,
+   "auto2_kmh": 23.4,
+   "hybnost_pct": 93.6,
+   "odraz": 0.01,
+   "hash": "6e924e7c"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "dodávka, práh boční rychlosti",
+   "varianta": "rapier-vestaveny",
+   "prah_ms": 6.5,
+   "hash": "9d18076d"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "dodávka, práh boční rychlosti",
+   "varianta": "rapier-vlastni",
+   "prah_ms": 7.5,
+   "hash": "a32c9553"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "dodávka, práh boční rychlosti",
+   "varianta": "jolt",
+   "prah_ms": 7.5,
+   "hash": "70af4840"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "auto, práh boční rychlosti",
+   "varianta": "rapier-vestaveny",
+   "prah_ms": 9.5,
+   "hash": "188b31df"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "auto, práh boční rychlosti",
+   "varianta": "rapier-vlastni",
+   "prah_ms": 10.5,
+   "hash": "b8d2389e"
+  },
+  {
+   "scena": "prevraceni",
+   "popis": "auto, práh boční rychlosti",
+   "varianta": "jolt",
+   "prah_ms": 11,
+   "hash": "ef906e7b"
+  },
+  {
+   "scena": "kolo",
+   "popis": "6 m/s, R 12 m",
+   "varianta": "rapier-vestaveny",
+   "spadlo": false,
+   "naklon_st": 21,
+   "teorie_st": 16.4,
+   "polomer_m": 9,
+   "rychlost_kmh": 18.4,
+   "hash": "f9ae2721"
+  },
+  {
+   "scena": "kolo",
+   "popis": "6 m/s, R 12 m",
+   "varianta": "rapier-vlastni",
+   "spadlo": false,
+   "naklon_st": 14.2,
+   "teorie_st": 14.5,
+   "polomer_m": 9.7,
+   "rychlost_kmh": 17.8,
+   "hash": "0ceae6d0"
+  },
+  {
+   "scena": "kolo",
+   "popis": "6 m/s, R 12 m",
+   "varianta": "jolt",
+   "spadlo": false,
+   "naklon_st": 9,
+   "teorie_st": 13.5,
+   "polomer_m": 11.7,
+   "rychlost_kmh": 18.8,
+   "hash": "7ad2df3a"
+  },
+  {
+   "scena": "kolo",
+   "popis": "4 m/s, R 6 m",
+   "varianta": "rapier-vestaveny",
+   "spadlo": false,
+   "naklon_st": 18.6,
+   "teorie_st": 14.6,
+   "polomer_m": 4.8,
+   "rychlost_kmh": 12.5,
+   "hash": "5c22d8dc"
+  },
+  {
+   "scena": "kolo",
+   "popis": "4 m/s, R 6 m",
+   "varianta": "rapier-vlastni",
+   "spadlo": false,
+   "naklon_st": 12.6,
+   "teorie_st": 12.8,
+   "polomer_m": 5,
+   "rychlost_kmh": 12,
+   "hash": "662e2dc9"
+  },
+  {
+   "scena": "kolo",
+   "popis": "4 m/s, R 6 m",
+   "varianta": "jolt",
+   "spadlo": false,
+   "naklon_st": 9,
+   "teorie_st": 12.4,
+   "polomer_m": 5.8,
+   "rychlost_kmh": 12.8,
+   "hash": "e174b0cb"
+  },
+  {
+   "scena": "koloBrzda",
+   "popis": "25 km/h",
+   "varianta": "rapier-vestaveny",
+   "draha_m": 5,
+   "zpomaleni_ms2": 4.6,
+   "klopeni_st": 2.2,
+   "hash": "0be51c44"
+  },
+  {
+   "scena": "koloBrzda",
+   "popis": "25 km/h",
+   "varianta": "rapier-vlastni",
+   "draha_m": 5.9,
+   "zpomaleni_ms2": 3.9,
+   "klopeni_st": 2.5,
+   "hash": "5296bab5"
+  },
+  {
+   "scena": "koloBrzda",
+   "popis": "25 km/h",
+   "varianta": "jolt",
+   "draha_m": 5.4,
+   "zpomaleni_ms2": 3.9,
+   "klopeni_st": 3.7,
+   "hash": "a7b077b6"
+  },
+  {
+   "scena": "chodec",
+   "popis": "30 km/h",
+   "varianta": "rapier-vestaveny",
+   "odhozeni_m": 8.4,
+   "naraz_kmh": 29,
+   "nejvyssi_rychlost_casti_ms": 16.9,
+   "zbytkovy_pohyb_ms": 0.78,
+   "rozpad_m": 0.84,
+   "hash": "ed37438e"
+  },
+  {
+   "scena": "chodec",
+   "popis": "30 km/h",
+   "varianta": "rapier-vlastni",
+   "odhozeni_m": 8.8,
+   "naraz_kmh": 29,
+   "nejvyssi_rychlost_casti_ms": 20.1,
+   "zbytkovy_pohyb_ms": 1.12,
+   "rozpad_m": 0.78,
+   "hash": "1cf9278f"
+  },
+  {
+   "scena": "chodec",
+   "popis": "30 km/h",
+   "varianta": "jolt",
+   "odhozeni_m": 4.9,
+   "naraz_kmh": 29,
+   "nejvyssi_rychlost_casti_ms": 12.1,
+   "zbytkovy_pohyb_ms": 0,
+   "rozpad_m": 0.91,
+   "hash": "d82da4ed"
+  },
+  {
+   "scena": "chodec",
+   "popis": "40 km/h",
+   "varianta": "rapier-vestaveny",
+   "odhozeni_m": 11.6,
+   "naraz_kmh": 38,
+   "nejvyssi_rychlost_casti_ms": 18.9,
+   "zbytkovy_pohyb_ms": 0.35,
+   "rozpad_m": 0.84,
+   "hash": "3fce0f8f"
+  },
+  {
+   "scena": "chodec",
+   "popis": "40 km/h",
+   "varianta": "rapier-vlastni",
+   "odhozeni_m": 13.4,
+   "naraz_kmh": 38,
+   "nejvyssi_rychlost_casti_ms": 18.9,
+   "zbytkovy_pohyb_ms": 0.13,
+   "rozpad_m": 0.81,
+   "hash": "e2beccb3"
+  },
+  {
+   "scena": "chodec",
+   "popis": "40 km/h",
+   "varianta": "jolt",
+   "odhozeni_m": 9.2,
+   "naraz_kmh": 39,
+   "nejvyssi_rychlost_casti_ms": 15.7,
+   "zbytkovy_pohyb_ms": 0.41,
+   "rozpad_m": 1.01,
+   "hash": "aeca3358"
+  },
+  {
+   "scena": "chodec",
+   "popis": "50 km/h",
+   "varianta": "rapier-vestaveny",
+   "odhozeni_m": 17.8,
+   "naraz_kmh": 50,
+   "nejvyssi_rychlost_casti_ms": 24,
+   "zbytkovy_pohyb_ms": 0,
+   "rozpad_m": 0.83,
+   "hash": "c7e635de"
+  },
+  {
+   "scena": "chodec",
+   "popis": "50 km/h",
+   "varianta": "rapier-vlastni",
+   "odhozeni_m": 19,
+   "naraz_kmh": 50,
+   "nejvyssi_rychlost_casti_ms": 23.2,
+   "zbytkovy_pohyb_ms": 0.61,
+   "rozpad_m": 0.74,
+   "hash": "76946c00"
+  },
+  {
+   "scena": "chodec",
+   "popis": "50 km/h",
+   "varianta": "jolt",
+   "odhozeni_m": 13.4,
+   "naraz_kmh": 49,
+   "nejvyssi_rychlost_casti_ms": 19.6,
+   "zbytkovy_pohyb_ms": 0,
+   "rozpad_m": 0.99,
+   "hash": "c0c678f1"
+  },
+  {
+   "scena": "predmety",
+   "popis": "50",
+   "varianta": "rapier-vestaveny",
+   "spi": 39,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "e16c7113"
+  },
+  {
+   "scena": "predmety",
+   "popis": "50",
+   "varianta": "rapier-vlastni",
+   "spi": 39,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "e16c7113"
+  },
+  {
+   "scena": "predmety",
+   "popis": "50",
+   "varianta": "jolt",
+   "spi": 43,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "3ed1ed3b"
+  },
+  {
+   "scena": "predmety",
+   "popis": "200",
+   "varianta": "rapier-vestaveny",
+   "spi": 32,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "74e6dbc9"
+  },
+  {
+   "scena": "predmety",
+   "popis": "200",
+   "varianta": "rapier-vlastni",
+   "spi": 32,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "74e6dbc9"
+  },
+  {
+   "scena": "predmety",
+   "popis": "200",
+   "varianta": "jolt",
+   "spi": 50,
+   "propadlo": 0,
+   "uteklo": 0,
+   "hash": "f74ca4a9"
+  },
+  {
+   "scena": "stoh",
+   "popis": "",
+   "varianta": "rapier-vestaveny",
+   "stoji": true,
+   "posun_mm": 8.1,
+   "stlaceni_mm": 23.3,
+   "hash": "5e46cdaf"
+  },
+  {
+   "scena": "stoh",
+   "popis": "",
+   "varianta": "rapier-vlastni",
+   "stoji": true,
+   "posun_mm": 8.1,
+   "stlaceni_mm": 23.3,
+   "hash": "5e46cdaf"
+  },
+  {
+   "scena": "stoh",
+   "popis": "",
+   "varianta": "jolt",
+   "stoji": true,
+   "posun_mm": 67.1,
+   "stlaceni_mm": 13.4,
+   "hash": "ca7f31d1"
+  }
+ ]
+}

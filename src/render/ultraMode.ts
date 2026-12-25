@@ -1,0 +1,165 @@
+// Přihlášky doplňků úrovně Ultra a odložené stahování jejich dat (docs/ULTRA.md). Mimo Ultra se nic nestahuje.
+import { sameParts, type UltraPart } from '../settings/graphicsParts';
+import { retryDelay } from '../world/tileRetry';
+
+export interface UltraFeature<T = unknown> {
+  /** krátký název do hlášek v konzoli */
+  name: string;
+  /** prvek nastavení, kterým jde doplněk vypnout i v Ultra (settings/graphicsParts.ts) */
+  part?: UltraPart;
+  /** stáhne data nebo modul (dynamickým importem); volá se nejdřív při prvním zapnutí Ultra */
+  load: () => Promise<T>;
+  /** nasadí data; volá se po každém zapnutí Ultra. Vrácený slib znamená, že se doplněk ukáže až po něm (nahrává se na grafickou kartu) */
+  apply: (data: T) => unknown;
+  /** vrátí běžný vzhled; volá se při vypnutí Ultra. Data zůstanou v paměti pro další zapnutí. */
+  remove?: (data: T) => void;
+}
+
+interface Entry { feature: UltraFeature; data: unknown; loaded: boolean; loading: Promise<void> | null; /** nasazený, ale ještě se připravuje */ showing: Promise<unknown> | null; applied: boolean; fails: number; retryAt: number; since: number }
+
+/** odložené stahování delší než tohle (ms) už nezdržuje další doplňky; spojení se mohlo zaseknout bez chyby */
+export const STALL_MS = 60_000;
+
+/**
+ * Pořadí a přibližná velikost (MB) dat při odloženém stahování: nejdřív to, co je kolem hráče vidět nejvíc.
+ * Doplněk, který tu chybí, přijde na řadu poslední.
+ */
+export const DEFER_ORDER: Readonly<Record<string, number>> = {
+  'země': 3, 'fasády': 3.5, 'postavy': 3, 'památky': 2.5, 'mobiliář ulic': 0.7, 'vánoční trh': 0.6, 'auta': 0.1, 'mhd': 0.1,
+  'stromy': 0.8, 'nábřeží': 0.4, 'Vltava': 0.1, 'stopy': 0.05, 'tráva': 0.05, 'metro': 0.05, 'místnosti': 0.01,
+  // poslední: nic viditelného nepřidá, jen předejde cuknutí, a na pomalé lince by zdržela památky i stromy
+  'příprava postav': 7,
+};
+const ORDER = Object.keys(DEFER_ORDER);
+const rank = (name: string): number => { const i = ORDER.indexOf(name); return i < 0 ? ORDER.length : i; };
+const size = (name: string): number => DEFER_ORDER[name] ?? 0.1;
+
+export class UltraMode {
+  /** pomalé připojení: `waiting` = zatím nic nestahovat, `queued` = potom po jednom podle pořadí, ne všechno naráz */
+  private waiting = false;
+  private queued = false;
+  private on = false;
+  private off: readonly UltraPart[] = [];
+  private entries = new Set<Entry>();
+
+  constructor(private now: () => number = () => performance.now()) {}
+
+  /** je teď zapnutá úroveň Ultra (nebo vlastní nastavení s efekty Ultra) */
+  get active(): boolean { return this.on; }
+
+  /** stahují se právě data některého doplňku, nebo se připravují ke kreslení? */
+  get loading(): boolean { return this.queued || [...this.entries].some((e) => e.loading || e.showing); }
+
+  /** stahování je odložené: do `release()` nemá smysl na data čekat */
+  get held(): boolean { return this.waiting; }
+
+  /** odloží stahování, dokud není hotový základ; volá se před prvním zapnutím Ultra */
+  hold(): void { this.waiting = this.queued = true; }
+
+  /** základ je hotový, odložená data se začnou stahovat jedno po druhém */
+  release(): void {
+    if (!this.waiting) return;
+    this.waiting = false;
+    this.pump();
+  }
+
+  /** podíl stažených odložených dat 0–1; null = nic se neodkládá */
+  get progress(): number | null {
+    if (!this.queued || !this.on) return null;
+    let done = 0, all = 0;
+    for (const e of this.entries) if (this.wanted(e)) { const n = size(e.feature.name); all += n; if (e.loaded) done += n; }
+    return all ? done / all : null;
+  }
+
+  /** další odložený doplněk; po posledním se stahuje zase běžně */
+  private pump(): void {
+    if (!this.queued || this.waiting) return;
+    const left = [...this.entries].filter((e) => this.wanted(e) && !e.loaded);
+    if (!left.length) { this.queued = false; return; }
+    if (left.some((e) => e.loading && this.now() - e.since < STALL_MS)) return;
+    // selhané stahování počká na svou prodlevu a ostatní nezdržuje
+    const next = left.filter((e) => !e.loading && (!e.fails || this.now() >= e.retryAt)).sort((a, b) => rank(a.feature.name) - rank(b.feature.name))[0];
+    if (next) next.loading = this.load(next);
+  }
+
+  /** je zapnutá Ultra i její prvek `part`? */
+  has(part: UltraPart): boolean { return this.on && !this.off.includes(part); }
+
+  /** přihlásí doplněk; vrácená funkce ho odebere */
+  register<T>(feature: UltraFeature<T>): () => void {
+    const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, fails: 0, retryAt: 0, since: 0 };
+    this.entries.add(e);
+    this.sync(e);
+    return () => { this.entries.delete(e); this.remove(e); };
+  }
+
+  set(on: boolean, off: readonly UltraPart[] = []): void {
+    if (on === this.on && sameParts(off, this.off)) return;
+    this.on = on;
+    this.off = off;
+    for (const e of this.entries) this.sync(e);
+  }
+
+  /** ze smyčky hry: zopakuje stahování, které selhalo */
+  update(): void {
+    if (!this.on) return;
+    if (this.queued) { this.pump(); return; }
+    for (const e of this.entries) if (e.fails && !e.loading && this.now() >= e.retryAt) this.sync(e);
+  }
+
+  /** počká na právě běžící i odložené stahování a přípravu (testy a snímky) */
+  async settled(): Promise<void> {
+    this.release();
+    while ([...this.entries].some((e) => e.loading || e.showing)) await Promise.all([...this.entries].flatMap((e) => [e.loading, e.showing]));
+  }
+
+  private wanted({ feature: { part } }: Entry): boolean { return this.on && (!part || !this.off.includes(part)); }
+
+  private sync(e: Entry): void {
+    if (!this.wanted(e)) { this.remove(e); return; }
+    if (e.loaded) { this.apply(e); return; }
+    if (this.queued) { this.pump(); return; }
+    e.loading ??= this.load(e);
+  }
+
+  private async load(e: Entry): Promise<void> {
+    e.since = this.now();
+    try {
+      e.data = await e.feature.load();
+      e.loaded = true;
+      e.fails = 0;
+    } catch (error) {
+      e.fails++;
+      e.retryAt = this.now() + retryDelay(e.fails);
+      console.warn(`Ultra: ${e.feature.name} se nepodařilo načíst, zkusím to znovu.`, error);
+    } finally {
+      e.loading = null;
+    }
+    // Ultra mohla mezitím skončit nebo se doplněk odhlásil
+    if (e.loaded && this.wanted(e) && this.entries.has(e)) this.apply(e);
+    this.pump();
+  }
+
+  private apply(e: Entry): void {
+    if (e.applied) return;
+    e.applied = true;
+    const failed = (error: unknown) => console.error(`Ultra: ${e.feature.name}`, error);
+    try {
+      const shown = e.feature.apply(e.data);
+      if (!(shown instanceof Promise)) return;
+      // vypnutí `showing` zruší hned; opožděný konec staré přípravy nesmí ukončit novou
+      const showing: Promise<unknown> = shown.catch(failed).then(() => { if (e.showing === showing) e.showing = null; });
+      e.showing = showing;
+    } catch (error) { failed(error); }
+  }
+
+  private remove(e: Entry): void {
+    if (!e.applied) return;
+    e.applied = false;
+    e.showing = null;
+    try { e.feature.remove?.(e.data); } catch (error) { console.error(`Ultra: ${e.feature.name}`, error); }
+  }
+}
+
+/** jediná instance hry; stav řídí `Game.applySettings` */
+export const ultraMode = new UltraMode();

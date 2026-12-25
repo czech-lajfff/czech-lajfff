@@ -1,0 +1,44 @@
+name: Grafika nebo nepřesnost proti Praze / Accuracy
+description: Místo, linka nebo stavba neodpovídá skutečnosti, nebo špatně vypadá. / A place, line or building looks wrong or differs from reality.
+title: "[Praha]: "
+labels: ["type: accuracy", "needs-triage"]
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Místo / Place
+      description: Adresa, zastávka nebo souřadnice z mapy v simulaci. / Address, stop or coordinates from the in-simulation map.
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Čeho se to týká / Category
+      options:
+        - "Budova nebo památka / Building or landmark"
+        - "Ulice, chodník, zeleň / Street, pavement or greenery"
+        - "MHD / Public transport"
+        - "Otevírací doba nebo cena / Opening hours or price"
+        - "Vzhled, světlo, textura / Look, lighting or texture"
+        - "Jiné / Other"
+    validations: { required: true }
+  - type: textarea
+    id: difference
+    attributes:
+      label: Jak je to v simulaci a jak ve skutečnosti / In the simulation vs reality
+    validations: { required: true }
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Snímek ze simulace / Screenshot from the simulation
+    validations: { required: true }
+  - type: textarea
+    id: source
+    attributes:
+      label: Podklad / Source
+      description: Odkaz na úřední web, OpenStreetMap nebo vlastní fotografie. Cizí fotografie jen odkazem, nevkládej je. / Link to an official website, OpenStreetMap or your own photos. Link to third-party photos only; do not upload them.
+    validations: { required: true }
+  - type: input
+    id: date
+    attributes:
+      label: Ke kterému datu podklad platí / Date the source applies to
+    validations: { required: true }

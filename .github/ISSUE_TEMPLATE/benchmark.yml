@@ -1,0 +1,18 @@
+name: Výsledek benchmarku / Benchmark result
+description: Výsledek z nabídky „Najít nejlepší nastavení“ / Result from “Find the best settings”
+title: "Benchmark: "
+labels: [benchmark]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Text vyplní aplikace, stačí ho zkontrolovat a odeslat. Obsahuje název grafické karty, prohlížeč, systém, displej a naměřené hodnoty. Nic osobního do něj nepřidávejte.
+
+        The app fills in the text; just check it and submit. It lists the graphics card, browser, system, display and measured values. Please do not add anything personal.
+  - type: textarea
+    id: result
+    attributes:
+      label: Výsledek / Result
+      description: Vložte celý text z aplikace beze změny. / Paste the whole text from the app unchanged.
+    validations:
+      required: true

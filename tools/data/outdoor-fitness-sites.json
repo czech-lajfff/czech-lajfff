@@ -1,0 +1,40 @@
+{
+  "snapshot": "2026-12-18",
+  "places": [
+    {
+      "osmType": "way",
+      "osmId": 817125755,
+      "lat": 50.1011124,
+      "lon": 14.4153189,
+      "heading": 0,
+      "equipment": ["parallelBars", "fitnessBench"]
+    },
+    {
+      "osmType": "node",
+      "osmId": 14484380505,
+      "lat": 50.10936,
+      "lon": 14.4193277,
+      "heading": 0,
+      "equipment": ["pullupBars"]
+    },
+    {
+      "osmType": "relation",
+      "osmId": 7455148,
+      "lat": 50.080519,
+      "lon": 14.442876,
+      "heading": 0,
+      "equipment": ["parallelBars"],
+      "evidence": "https://www.praha2.cz/riegrovy-sady/ms-101627",
+      "anchorEvidence": "https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady"
+    },
+    {
+      "osmType": "way",
+      "osmId": 926207414,
+      "lat": 50.0892083,
+      "lon": 14.4521431,
+      "heading": 0,
+      "equipment": ["pullupBars", "parallelBars"],
+      "evidence": "https://sportengo.cz/sportoviste/workout-u-prazacky"
+    }
+  ]
+}

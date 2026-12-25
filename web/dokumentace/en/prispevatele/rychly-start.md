@@ -1,0 +1,54 @@
+---
+titulek: Quick start for developers
+popis: From downloading the project to your first visible change.
+druh: návod
+adresa: quick-start
+overeno: 2026-12-23
+---
+
+# Quick start for developers
+
+> **Draft.** Download the project with `git clone https://github.com/czech-lajfff/czech-lajfff.git`.
+
+By the end, you will have the simulation running on your own computer with a change of yours in it.
+
+## What you need
+
+- [Node.js](https://nodejs.org/) 18.19 or later
+- [Git](https://git-scm.com/)
+- a browser with WebGL 2: Chrome, Edge, Firefox or Safari
+
+The map data is part of the project, so there is nothing else to download.
+
+## 1. Start the simulation
+
+In the project folder, install the dependencies and start the development server:
+
+```bash
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. You will see the same start screen as any visitor.
+
+## 2. Change something you can see
+
+1. Open the file `src/i18n/strings/ui.ts`.
+2. Find the line with the key `'phone.app.map'`. It appears twice: first in Czech, then in English.
+3. Change the English text `Map` to `My map` and save the file.
+4. The browser reloads the page by itself. If it does not, reload it yourself.
+5. Set the language to English, enter the city and press **P**.
+
+The app on the phone has a new name. You have just made your first change.
+
+## 3. Undo it
+
+```bash
+git checkout -- src/i18n/strings/ui.ts
+```
+
+## Where next
+
+- [How the code is organised](struktura-kodu.md): where to find things
+- [Checks and tests](testy.md): what to run before you send a change
+- [How to contribute](jak-prispet.md): licence and rules

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 840 624" role="img" aria-labelledby="title summary">
+  <title id="title">Studie siluety pracovního oděvu</title>
+  <desc id="summary">Čelní a zadní pohled a boční pohled ve výskoku: nízká čepice, kabát pod kolena a široké boty.</desc>
+  <defs>
+    <filter id="silhouette" x="-35%" y="-35%" width="170%" height="170%" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="0 0 0 0 .11  0 0 0 0 .12  0 0 0 0 .12  0 0 0 1 0"/>
+    </filter>
+  </defs>
+  <rect width="840" height="624" fill="#ece7db"/>
+  <path d="M0 276h840" stroke="#cbc4b4"/>
+  <g stroke="#293137" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <use xlink:href="#front" transform="translate(49 10) scale(.65)" filter="url(#silhouette)"/>
+    <use xlink:href="#back" transform="translate(147 10) scale(.65)" filter="url(#silhouette)"/>
+    <use xlink:href="#air" transform="translate(245 10) scale(.65)" filter="url(#silhouette)"/>
+  </g>
+  <g transform="translate(0 246)">
+  <path d="M280 24v332m280-332v332" stroke="#cbc4b4"/>
+  <path d="M40 315h200m80 0h200m76 0h204" stroke="#bcb19e" stroke-dasharray="5 6" fill="none"/>
+  <g stroke="#293137" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Pohled zpředu: klopa, čelní šev, kapsa a odkrytá tvář. -->
+    <g id="front">
+      <path d="M108 225l-3 60 25 3 10-53 9 53 24-3-3-60z" fill="#383b39"/>
+      <path d="M105 279l25 3 2 17h-38l1-12zm44 3 24-3 10 8 1 12h-37z" fill="#44413b"/>
+      <path d="M94 299h38v10H92zm53 0h37l2 10h-39z" fill="#e1cf9d"/>
+      <path d="M92 309h40v6H91zm55 0h39l1 6h-40z" fill="#383532"/>
+      <path d="M94 187l-4 18c-1 7 11 8 14 2l6-15zm85 5 6 15c3 6 15 5 14-2l-4-18z" fill="#b88770"/>
+      <path d="M124 97l-24 13-9 82 20 4 3-37-15 91c26 9 59 10 84 1l-14-91 4 36 23-5-14-81-25-13z" fill="#637687"/>
+      <path d="M108 199l9 2-6 44-12 5zm65 1-9 2 6 45 13 4z" fill="#bb9052"/>
+      <path d="M125 97l15 21-12 14-10-28zm32 0-17 21 9 9 16-23z" fill="#8b9ba6"/>
+      <path d="M140 123v130m-19-86-8 12m41-11 13 10" fill="none"/>
+      <path d="M146 142h2m-2 17h2m-2 18h2" stroke="#cfb272"/>
+      <path d="M120 59c3-13 34-18 40 1l-2 22c-2 10-10 15-18 15s-17-7-19-17z" fill="#b88770"/>
+      <path d="M119 62c-1-18 6-24 22-24 17 0 22 7 21 19l7 6c-17-4-35-3-50-1z" fill="#5c6363"/>
+      <path d="M122 69l14-1 1 9-13 2zm22-1 14 1-2 10-12-2z" fill="#dbe0d8"/>
+      <path d="M137 73h7m-9 13c4 2 7 2 10 0" fill="none"/>
+    </g>
+    <!-- Zezadu žádný plášť, znak ani kápě. Viditelný sed a rozparek kabátu. -->
+    <g id="back">
+      <path d="M388 226l-4 61 24 2 12-55 12 55 23-2-2-61z" fill="#383b39"/>
+      <path d="M384 280l24 2 3 17h-31zm48 2 23-2 5 19h-31z" fill="#44413b"/>
+      <path d="M380 299h31v10h-33zm49 0h31l2 10h-33z" fill="#e1cf9d"/>
+      <path d="M378 309h33v6h-34zm51 0h33l1 6h-34z" fill="#383532"/>
+      <path d="M371 187l-4 18c0 8 12 8 15 2l5-16zm84 4 5 16c3 6 15 6 15-2l-4-18z" fill="#b88770"/>
+      <path d="M402 97l-26 13-7 82 20 4 4-36-14 91c15 6 27 6 34 5l7-21 7 21c7 1 21-1 35-5l-13-91 4 36 20-4-7-82-28-13z" fill="#637687"/>
+      <path d="M389 204l9-1-9 44-10 4zm61-1 6 1 6 47-11-4z" fill="#bb9052"/>
+      <path d="M390 119q30 10 61 0m-31 6v110" fill="none"/>
+      <path d="M401 59c3-13 34-18 40 1l-2 26c-2 7-11 13-19 13s-16-5-18-14z" fill="#4a3934"/>
+      <path d="M399 62c-1-18 7-24 22-24 17 0 22 7 21 22-14-3-28-2-43 2z" fill="#5c6363"/>
+      <path d="M399 55q20-6 42-1" fill="none"/>
+    </g>
+    <!-- Pohybová studie: běžný odraz, nikoli let. Zasunuté klíny. -->
+    <g id="air" transform="translate(0 -38)">
+      <path d="M667 213l34 4 35 6-14 42-21 1 12-29-45 5z" fill="#383b39"/>
+      <path d="M673 212l23 18-34 25-32 31-15-15 27-35z" fill="#4c4e47"/>
+      <path d="M617 265l17 16-16 20-15-3 1-16z" fill="#44413b"/>
+      <path d="M603 298l15 3-7 7-15-7z" fill="#e1cf9d"/>
+      <path d="M596 301l15 7-4 5-15-8z" fill="#383532"/>
+      <path d="M699 259l22 4 12 7-1 11-35-4z" fill="#44413b"/>
+      <path d="M697 277l35 4-3 8-34-4z" fill="#e1cf9d"/>
+      <path d="M695 285l34 4-2 6-34-4z" fill="#383532"/>
+      <path d="M687 127l25 8-7 48-5 25-27 37c-18 4-42-10-53-21l43-29 9-41z" fill="#637687"/>
+      <path d="M643 209l10 7-21 18-12-10z" fill="#bb9052"/>
+      <path d="M687 142l19 8-10 30 33-15 5 12-47 25-13-14z" fill="#768a9a"/>
+      <path d="M728 164l12-10c8-1 12 7 7 12l-13 11z" fill="#b88770"/>
+      <path d="M688 94c1-11 29-19 38-2l2 12 6 10-7 4-1 8-14 7-17-4z" fill="#b88770"/>
+      <path d="M687 103c-3-17 6-26 22-27 13-1 19 6 20 16l8 5-25-1z" fill="#5c6363"/>
+      <path d="M710 103l19-2-1 10-14 1z" fill="#dbe0d8"/>
+      <path d="M680 158l-15 40-31 23" fill="none"/>
+    </g>
+  </g>
+  <g fill="#283236" text-anchor="middle" font-family="sans-serif" font-size="16" letter-spacing="2">
+    <text x="140" y="350">ZEPŘEDU</text>
+    <text x="420" y="350">ZEZADU</text>
+    <text x="700" y="350">VE VÝSKOKU</text>
+  </g>
+  </g>
+</svg>

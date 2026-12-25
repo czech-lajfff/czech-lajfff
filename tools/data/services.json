@@ -1,0 +1,40 @@
+{
+  "node/1681021788": {
+    "door": [50.0872872, 14.4005020], "estimated": true,
+    "note": "Místní oddělení Malá Strana; odhad u fasády OSM way/30325077 podle zaměřeného bodu služebny."
+  },
+  "node/1240814213": {
+    "door": [50.0706517, 14.4644483], "estimated": true,
+    "note": "Výjezdové místo označené ZZSHMP; nejbližší bod obrysu OSM way/32534882, nikoli zaměřený vchod."
+  },
+  "node/12516837756": {
+    "door": [50.0640686, 14.4088668], "estimated": true,
+    "note": "Základna Nádražní: nejbližší bod průčelí OSM way/49356842 k bodu základny."
+  },
+  "node/13970697044": {
+    "kind": "fire", "door": [50.0862497, 14.3402795], "estimated": true,
+    "note": "HS Petřiny, JPO 111002. Přibližný bod na obrysu požární stanice OSM way/45286326."
+  },
+  "way/34119286": {
+    "kind": "fire", "door": [50.0763733, 14.4292691], "estimated": true,
+    "note": "Centrální HS Sokolská, JPO 111001. V OSM bez názvu; střed průčelí budovy do Sokolské."
+  },
+  "way/364692590": {
+    "kind": "fire", "door": [50.0590751, 14.3730570], "estimated": true,
+    "note": "HS Smíchov, JPO 111007. Střed hranice areálu do Jinonické."
+  },
+  "way/371625421": {
+    "kind": "fire", "door": [50.1076088, 14.4436409], "estimated": true,
+    "note": "HS Holešovice, JPO 111003. Brána areálu z Argentinské (uzel barrier=gate v obrysu areálu)."
+  },
+  "way/1130880048": {
+    "door": [50.0413678, 14.4488288], "estimated": true,
+    "note": "HS Krč, JPO 111006. Střed hranice areálu do ulice U krčské vodárny."
+  },
+  "node/4623897937": {
+    "kind": "hospital", "door": [50.0740413, 14.3421620], "road": [50.0743896, 14.3419578],
+    "note": "Dětský urgent FN Motol, v OSM mylně jako základna; hlavní vstup OSM node/12188084662."
+  },
+  "node/3708874248": { "skip": true, "note": "Dětská lékařská pohotovost, nikoli doložené pracoviště urgentního příjmu." },
+  "node/6364988316": { "skip": true, "note": "Časově omezená pohotovost, nikoli doložený vstup urgentního příjmu." }
+}

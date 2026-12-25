@@ -1,0 +1,50 @@
+[
+  {
+    "slot": 4376,
+    "osm": 31931083,
+    "ipr": 69583,
+    "owner": "t_-2_-1.bin",
+    "neighbour": "t_-2_-2.bin",
+    "world": "b37401d378745a1a933072e5919f8ef84a5a06c48ada11ad50e5d62c2e20bb02",
+    "input": "e2c9b19c814af9d830355ce301711673d97d662397029192fa7242cafa3ebb0e",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4377,
+    "osm": 510783325,
+    "ipr": 77996,
+    "owner": "t_-2_-1.bin",
+    "neighbour": "t_-2_0.bin",
+    "world": "b37401d378745a1a933072e5919f8ef84a5a06c48ada11ad50e5d62c2e20bb02",
+    "input": "28f8dac768f26306ae1b62a8bd0666132d5f94a1b56b5cd2acb277bcd4109ab8",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4378,
+    "osm": 30872473,
+    "ipr": 78147,
+    "owner": "t_-2_-1.bin",
+    "neighbour": "t_-2_0.bin",
+    "world": "b37401d378745a1a933072e5919f8ef84a5a06c48ada11ad50e5d62c2e20bb02",
+    "input": "99062c2b563c00c53c517e10536135f140865664eeb48f6e5afff632d98c0edd",
+    "sheet": "57-1"
+  },
+  {
+    "slot": 4380,
+    "osm": 30123659,
+    "ipr": 78904,
+    "owner": "t_-2_-1.bin",
+    "neighbours": [
+      "t_-2_0.bin",
+      "t_-1_-1.bin"
+    ],
+    "world": "b37401d378745a1a933072e5919f8ef84a5a06c48ada11ad50e5d62c2e20bb02",
+    "input": "375bf086a099586cc6fbcb13a39749aba50f6a47e6ab214495e696f4c175b3f3",
+    "sheet": "57-1",
+    "hashes": [
+      "bf61093c5fb0d6f94632aab6e0b48ac50c1bd6d8d31ad6f74e5635d6bb73e478",
+      "43a21a8457a0e380ad59f42034fe34ac92ee7a7fe708c4b0e2c679da53e252fa",
+      "1375e14cde99b2b389e9ace0fb81cb1ae528c16ffcf6eda62bd434d6fa58ce95"
+    ]
+  }
+]

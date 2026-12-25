@@ -1,0 +1,14 @@
+{
+  "elements": [
+    {
+      "type": "way", "id": 1318191531, "nodes": [1, 2, 3, 4, 1],
+      "tags": {"amenity": "parking", "parking": "street_side"},
+      "geometry": [{"lat": 50.08754, "lon": 14.4214}, {"lat": 50.08758, "lon": 14.4214}, {"lat": 50.08758, "lon": 14.4224}, {"lat": 50.08754, "lon": 14.4224}, {"lat": 50.08754, "lon": 14.4214}]
+    },
+    {
+      "type": "way", "id": 1318191532, "nodes": [5, 6, 7, 8, 5],
+      "tags": {"amenity": "parking", "parking": "street_side"},
+      "geometry": [{"lat": 50.08746, "lon": 14.4214}, {"lat": 50.08742, "lon": 14.4214}, {"lat": 50.08742, "lon": 14.4224}, {"lat": 50.08746, "lon": 14.4224}, {"lat": 50.08746, "lon": 14.4214}]
+    }
+  ]
+}

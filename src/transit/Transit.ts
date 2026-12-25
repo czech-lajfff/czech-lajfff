@@ -1,0 +1,2254 @@
+import type { DryRoom } from '../city/dryRoom';
+import { wakeBob } from '../city/wind';
+import { compactFallbackInstances } from '../core/multiDrawFallback';
+import { commuterCar, commuterFamily, type CommuterFamily } from './commuterTrain';
+import { applyLampLight } from '../world/lampLight';
+import * as THREE from 'three';
+import type { GameCtx } from '../core/ctx';
+import type { SignalJunctionTarget } from '../roads/Traffic';
+import { policeVehicleMayProceed, type PoliceTrafficControl } from '../roads/trafficLogic';
+import type { RailStation, TransitRoute, TransitVariant } from '../data/types';
+import { Polyline, angleDiff, clamp, formatKc, mulberry32 } from '../core/util';
+import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, nextDepartures, nightBusActive, nightTramDepartures, routeStatus, stopCall, variantActive, waitFor } from './schedule';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ColorBatch } from '../world/colorBatch';
+import type { RideCabin } from './CabinPeople';
+import { dryCars, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
+import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
+import type { BeamSource } from '../vehicles/beams';
+import { bodyLamps, lampBeam, type LampSpots } from './transitLamps';
+import type { LampStyle } from '../city/lampLayout';
+import { ultraMode } from '../render/ultraMode';
+import type { UltraTransit } from './UltraTransit';
+import { LOD_DIST, lodScale } from '../world/viewLod';
+import { t } from '../i18n';
+import { modeRules } from '../core/gameMode';
+import { onRoad, STOP_POLE_R } from './tramClearance';
+import { arrivalHeight } from './arrivalHeight';
+import { busTunnels, tunnelVeil } from './busTunnels';
+import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
+import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
+import { trainTrack } from './railPaths';
+import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/railYards';
+import { RAIL_OFFSET_DEFAULT } from './railOffset.mjs';
+import { stefanikApproaches } from '../world/stefanikApproaches';
+import { TramOverhead } from './tramOverhead';
+import { TROLLEY, boomRanges, boomsUp } from './trolleyWires';
+import { seatSections, TRAM_SEATS, type SeatPlan } from './tramSeat';
+import { JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
+import { Cruises } from './Cruises';
+import { StopProps } from './stopProps';
+import { FERRY_CLEARANCE, ferryDepartures, ferryShape } from './ferryDuty';
+import { TRANSIT_EXIT_RADIUS, transitBoreAt, transitShoreExit, transitVehicleExit, transitWalkExit } from './transitExit';
+import type { RiverLocks } from '../world/RiverLocks';
+import type { Bore } from '../roads/tunnels';
+import { SMICHOV_APPROACH } from '../world/lockSites';
+import { inUjezdCut } from '../world/ujezdCut';
+import { applySnow } from '../world/surfaceWeather';
+import { buildHistoric41Line } from './historicTramRoute';
+import {
+  HISTORIC_41_FARE, HISTORIC_41_RUN_SECONDS, HISTORIC_41_STOPS,
+  line41DayForMode, line41DeparturePrecision, line41DeparturesAtStop,
+  line41Position, line41TripAt, line41WinterBreak,
+} from './historicTramSchedule';
+import { DECEL, drive, DWELL, stopsAlong, type CarKind } from './transitMotion';
+import { roadBoxes, roadTrack } from './laneShift';
+import { tramTrack } from './tramTrack';
+import { seenByCamera } from '../core/inView';
+import { closedAt, closureStop, EventClosure } from './eventClosure';
+import { stopShut } from './openService';
+import { tramPole } from './stopStand';
+import { TransitSpacing, type Spaced } from './transitSpacing';
+import { FunicularPlatform, funicularPose, PLATFORM_SIDES, platformExit, type FunicularPose } from './funicularPlatforms';
+import { FunicularCut } from './funicularCut';
+import { bankMaterial, funicularShape, PetrinCut } from './petrinCutBanks';
+import { brickWall, FunicularCutWalls } from './funicularCutWalls';
+import { FunicularHall, HALLS } from './funicularHalls';
+import { crownInTrack, signSpot, trackBed, TRACK_STAIRS_CLEAR, type TrackPoint } from './funicularTrack';
+import { FUNICULAR_DOCK, funicularCentre, funicularPassingOffset, funicularService, FUNICULAR_RAIL, FUNICULAR_ROUTE_METRES } from './funicularDutyLogic';
+
+/** vlak bez posunu po úsecích z pipeline: osa koleje 2 m vpravo od GTFS shape (dvoukolejná trať, #101) */
+const RAIL_OFFSET = RAIL_OFFSET_DEFAULT;
+const IN_SIGHT = 150;
+/** první vteřiny, kdy se ulice plní (s); jak blízko hráče vůz nezmizí ani za zády (m); jak daleko se ruší vůz, ze kterého hráč vystoupil (m) */
+const FILL = 3, BESIDE = 30, LEFT = 300;
+/** jak dlouho začátek trasy v záběru počká na to, až se hráč odvrátí (s) */
+const START_WAIT = 30;
+
+export type { CarKind } from './transitMotion';
+/** vůz MHD pro provoz aut a chodce (roadBodies): střed a směr soupravy, kolej s čelem, zbývající stání (s) */
+export interface RoadBody { id: string; driver?: boolean; x: number; y?: number; z: number; h: number; speed: number; length: number; kind: CarKind; track: Polyline; front: number; dwell: number }
+
+export interface Line {
+  route: TransitRoute;
+  variant: TransitVariant;
+  poly: Polyline;
+  /** posunutá polyline (pravá kolej) */
+  track: Polyline;
+  stopS: number[];
+  /** autobus a trolejbus: přejezdy přes koleje [od, do, …] */
+  boxes?: number[];
+  /** úseky trasy vlaku v tunelu [od, do] */
+  tunnels?: [number, number][];
+  /** trolejbus: úseky trasy [od, do, …] pod trolejí, jinde jede na baterii */
+  booms?: number[];
+  /** Seasonal historic circuit 41; not a GTFS service. */
+  historic?: boolean;
+}
+
+export interface Car {
+  /** řídí ho hráč ve službě řidiče */
+  driven?: boolean;
+  line: Line;
+  s: number;
+  speed: number;
+  /** jízdní páka řízené tramvaje: 1 = plný tah, −1 = plná brzda */
+  lever?: number;
+  /** hráč řídí z kabiny: přední článek má v noci zhasnuté světlo, aby byla vidět trať */
+  cabView?: boolean;
+  dwell: number;
+  /** index další zastávky */
+  next: number;
+  mesh: THREE.Object3D;
+  stoppedAt: number;
+  /** Boční vedení hráčova silničního vozu v pruhu (metry doprava). */
+  lateral?: number;
+  kind: CarKind;
+  /** celková délka soupravy (m) */
+  length: number;
+  /** délka jednoho vozu a mezera mezi vozy (souprava = mesh + extra) */
+  partLen: number;
+  gap: number;
+  /** trolejbus: sběrače jsou nahoře u troleje */
+  booms?: boolean;
+  /** typ tramvaje (jen tramvaje) */
+  tram?: TramKind;
+  y: number;
+  /** výška `y` navazuje na předchozí zobrazenou polohu; po skrytí se dohledá znovu */
+  placed?: boolean;
+  /** další vozy soupravy (vlak, dvojice krátkých tramvají), pozice podél koleje za čelem */
+  extra?: THREE.Object3D[];
+  /** dočasný vůz pro jízdu hráče; po výstupu jede dál a zmizí, až když ho není vidět */
+  temp?: boolean;
+  /** automatický výstup v zastávce s tímto indexem */
+  exitAt?: number;
+  /** Separate motor-car and trailer lengths for the historic consist. */
+  partLengths?: number[];
+  /** Historic route 41 uses the 2026 timetable and a separate non-PID fare. */
+  historic?: boolean;
+  historicRunStart?: number;
+  /** po skoku času s hráčem uvnitř se výstup zkouší, dokud se nepodaří (opakované pokusy jsou tiché) */
+  mustExit?: boolean;
+  exitWarned?: boolean;
+  /** doba od odjezdu z konečné a interval vozu: krátká linka na konečné čeká na další odjezd (s) */
+  since?: number;
+  cycle?: number;
+  /** za jak dlouho se znovu podívá, jestli má na trase volno (s) */
+  retry?: number;
+  /** jak dlouho už čeká, až se začátek trasy přestane hráč dívat (s) */
+  watchedFor?: number;
+  /** zpoždění historické linky 41 za vozem před ní (s) */
+  late?: number;
+  /** vůz je v silničním tunelu bez modelu nebo se u něj schoval hráči z očí */
+  veiled?: boolean;
+  /** modelový počet lidí v kabině lanovky (DPP živou obsazenost nezveřejňuje) */
+  passengers?: number;
+}
+
+const FUNICULAR_DOORS = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide });
+const FUNICULAR_HEAD = new THREE.MeshBasicMaterial({ color: '#fff2ce' });
+const FUNICULAR_TAIL = new THREE.MeshBasicMaterial({ color: '#a91812' });
+
+const KIND_OF: Record<string, CarKind> = { tram: 'tram', funicular: 'funicular', bus: 'bus', trolleybus: 'trolleybus', ferry: 'ferry', rail: 'train' };
+const VIEW: Record<CarKind, number> = { tram: 1000, funicular: 1000, bus: 600, trolleybus: 700, ferry: 900, train: 1500 };
+/** druh vozidla v aktuálním jazyce (cs ve 4. pádě pro „Nastoupit na …“) */
+const what = (k: CarKind): string => t(`transit.what.${k}`);
+
+/** karoserie ve dvou úrovních detailu */
+interface BodyGeo { lod0: THREE.BufferGeometry; lod1: THREE.BufferGeometry; far?: THREE.BufferGeometry }
+const lodPair = (make: (lod: Lod) => THREE.BufferGeometry): BodyGeo => ({ lod0: make(0), lod1: make(1) });
+const trainPair = (kind: 'head' | 'mid' | 'tail') => lodPair(l => trainCarGeometry(kind, l));
+
+/** do této vzdálenosti od kamery (m) stojí tramvaj na podvozcích a láme se v kloubech; dál stačí střed vozu na trase */
+const SEAT_REACH = 300;
+
+const inRanges = (r: [number, number][] | undefined, s: number) => !!r && r.some(([a, b]) => s >= a && s <= b);
+
+/** co už je na místě postavené: koleje a nástupiště sdílených úseků se kreslí jednou */
+const SeenKind = { tram: 0, train: 1, platform: 2 } as const;
+type SeenKind = typeof SeenKind[keyof typeof SeenKind];
+
+/** Tramvaje, trolejbusy, autobusy, vlaky a přívozy po trasách z GTFS, lanovka na Petřín, zastávky, nástup a jízda. */
+export class Transit {
+  readonly group = new THREE.Group();
+  readonly overhead: TramOverhead;
+  readonly cruises: Cruises;
+  readonly lines: Line[] = [];
+  readonly historicLine: Line;
+  readonly cars: Car[] = [];
+  /** odstupy vozů na společných zastávkách, souběhu linek a kříženích */
+  readonly spacing = new TransitSpacing<Spaced>();
+  /** uzavírka trati závodu: linky končí na poslední zastávce před ní */
+  readonly closure = new EventClosure();
+  /** odkud se hráč dívá: v dohledu vozy skrz sebe nikdy neprojedou */
+  private readonly focus = { x: 0, z: 0 };
+  private ghostBody: Spaced | null = null;
+  /** Police instructions override traffic lights for road vehicles; attached after RoadSystem exists. */
+  policeControl: () => PoliceTrafficControl | null = () => null;
+  terminalJunction: () => SignalJunctionTarget | null = () => null;
+  terminalMayProceed: (heading: number, gap: number, speed: number, deceleration: number) => boolean = () => true;
+  private terminalTrackPlans = new WeakMap<Polyline, { junction: SignalJunctionTarget; s: number; distance: number; heading: number }>();
+  private policeTrackPlans = new WeakMap<Polyline, { revision: number; s: number; distance: number; heading: number }>();
+  wakeAt = (_x: number, _z: number) => 0;
+  riding: Car | null = null;
+  workingFerry: Car | null = null;
+  /** dvojice vozů na směně obsluhy; běžná simulace je po dobu směny nepřepisuje */
+  workingFunicular: readonly [Car, Car] | null = null;
+  /** zastávky pro mapu */
+  /** zastávky pro mapu a navigaci: sloupek u pravého okraje vozu (h = směr jízdy první linky, přívoz 0) */
+  readonly stops: { name: string; x: number; z: number; h: number; lines: Set<string>; mode: string; /** trasy a pořadí zastávky na nich (odjezdy na označníku) */ calls: { line: Line; i: number }[] }[] = [];
+  /** označníky zastávek (kreslí je StreetFurniture) */
+  stopProps!: StopProps;
+  /** přístaviště přívozů (informace o provozu a sezóně) */
+  readonly ferryStops: { route: TransitRoute; name: string; x: number; z: number }[] = [];
+  /** body nádraží pro odjezdovou tabuli (stanice + nástupiště) */
+  readonly railPoints: { st: RailStation; x: number; z: number }[] = [];
+  /** zastávky nočních tramvají (tabule odjezdů) */
+  readonly nightStops: { name: string; x: number; z: number }[] = [];
+  // Článkové vozy délky 30–32 m za běžným prahem vozidel (140 m na medium) sdílejí siluetu i ID geometrie.
+  // Bez WEBGL_multi_draw tak různé rodiny zůstanou v jediném instancovaném volání.
+  private farArticulated = tramGeometry('kt8', 1);
+  private articulatedBody(kind: Exclude<TramKind, 'short'>): BodyGeo {
+    return { lod0: tramGeometry(kind, 0), lod1: kind === 'kt8' ? this.farArticulated : tramGeometry(kind, 1), far: this.farArticulated };
+  }
+  private tramGeos: Record<TramKind, BodyGeo> = {
+    '52t': this.articulatedBody('52t'), articulated: this.articulatedBody('articulated'),
+    kt8: this.articulatedBody('kt8'), '15t': this.articulatedBody('15t'), short: lodPair(l => tramGeometry('short', l)),
+  };
+  /** plný model článkové tramvaje (minihra řidič tramvaje) */
+  get tramGeo(): THREE.BufferGeometry { return this.tramGeos.articulated.lod0; }
+  private funiGeo = lodPair(funicularGeometry);
+  /** střed stojícího vozu na začátku trati a jeho vzdálenost od jejího konce (m), viz `funicularStations` */
+  readonly funicularDock = new Map<Polyline, [dock: number, end: number]>();
+  /** svítidla nad nástupišti lanovky (`StreetLamps.addFixed`) */
+  readonly funicularLamps: { x: number; y: number; z: number; yaw: number; style: LampStyle; head: number; power: number }[] = [];
+  private readonly halls: FunicularHall[] = [];
+  /** zářez u Újezdu: kolej a stanice leží pod úrovní ulice (funicularCut.ts), terén se tam nekreslí (world/ujezdCut.ts) */
+  private funicularCut?: FunicularCut;
+  private cutWalls?: FunicularCutWalls;
+  /** zářez pod lávkou u Hladové zdi (petrinCutBanks.ts) */
+  private petrinCut?: PetrinCut;
+  /** poloha vozu stojícího ve stanici lanovky a osa její trati */
+  private readonly funicularPoses = new Map<string, FunicularPose>();
+  private readonly funicularSides = new Map<string, FunicularPlatform[]>();
+  private funicularTrack: Polyline | null = null;
+  private ferryGeo = lodPair(ferryGeometry);
+  private lockBoat?: THREE.Object3D;
+  private lockTrack?: Polyline;
+  riverLocks?: RiverLocks;
+  private trainGeos = { head: trainPair('head'), mid: trainPair('mid'), tail: trainPair('tail') };
+  private commuterGeos = { doubleDeck: this.commuterSet('doubleDeck'), singleDeck: this.commuterSet('singleDeck') };
+  private commuterSet(family: CommuterFamily) {
+    return {
+      head: lodPair(l => commuterCar(family, 'head', l)),
+      mid: lodPair(l => commuterCar(family, 'mid', l)),
+      tail: lodPair(l => commuterCar(family, 'tail', l)),
+    };
+  }
+  private busGeos = new Map<string, BodyGeo>();
+  private trolleyGeo = lodPair((l) => trolleybusGeometry(l));
+  /** týž trolejbus se staženými sběrači: úsek bez troleje jede na baterii */
+  private trolleyDownGeo = lodPair((l) => trolleybusGeometry(l, false));
+  private historicMotorGeo = lodPair(l => historicTramGeometry('motor', l));
+  private historicTrailerGeo = lodPair(l => historicTramGeometry('trailer', l));
+  private signs: LineSignAtlas;
+  private rnd = mulberry32(99);
+  private inspected = false;
+  private statusTimer = 0;
+  /** Přepínač božského režimu: statické koleje zůstávají, soupravy a nástupy se vypnou. */
+  enabled = true;
+  private lineOn = new Map<Line, boolean>();
+  /** tramvaj řízená hráčem (minihra): okolní vozy téže varianty v okolí se skryjí */
+  ghost: { line: Line; s: number; speed: number; mesh: THREE.Object3D; doors?: boolean; lever?: number; cabView?: boolean } | null = null;
+  onRide: ((car: Car | null) => void)[] = [];
+
+  constructor(private ctx: GameCtx) {
+    this.group.name = 'transit';
+    this.spacing.watched = (car) => this.inSight(car);
+    compactFallbackInstances(this.bodies.mesh);
+    compactFallbackInstances(this.trainBodies.mesh);
+    const bridges = ctx.collision.bridges;
+    this.overhead = new TramOverhead(ctx, stefanikApproaches(bridges.stefanik ? bridges : null));
+    this.cruises = new Cruises(ctx);
+    this.group.add(this.cruises.batch.mesh);
+    this.group.add(this.overhead.group);
+    this.group.add(this.bodies.mesh, this.trainBodies.mesh);
+    ctx.scene.add(this.group);
+    for (const route of ctx.transit.routes) {
+      const kind = KIND_OF[route.mode];
+      if (!kind) continue;
+      for (const v of route.variants) {
+        if (v.shape.length < 4) continue;
+        const poly = new Polyline(v.shape);
+        const off = kind === 'ferry' ? 0 : RAIL_OFFSET;
+        // vlak: posun po úsecích podle kolejí z OSM (jednokolejka na ose GTFS, dvoukolejka vpravo)
+        const train = kind === 'train' ? trainTrack(route, v) : undefined;
+        const track = new Polyline(train ? train.p : kind === 'ferry' ? ferryShape(route, v)
+          : kind === 'bus' || kind === 'trolleybus' ? roadTrack(route, v) : kind === 'tram' ? tramTrack(route, v) : kind === 'funicular' ? funicularShape(v.shape) : offsetPolyline(v.shape, off));
+        // Přívoz má pevnou trasu; nevypravovat variantu, která by proťala pilíř nebo nízkou klenbu.
+        if (kind === 'ferry' && !ctx.collision.boatRouteClear(track, 4.5, FERRY_CLEARANCE)) continue;
+        const line: Line = { route, variant: v, poly, track, stopS: stopsAlong(track, v.stops), boxes: roadBoxes(route, v), tunnels: train?.tunnels ?? (kind === 'bus' || kind === 'trolleybus' ? busTunnels(route, v) : undefined) };
+        this.lines.push(line);
+        if (kind === 'tram') this.railGeometry(track, 0.72, 5);
+        if (kind === 'train') { this.railGeometry(track, 0.75, 6, train!.tunnels, true); this.platforms(line); }
+        if (kind === 'trolleybus') line.booms = boomRanges(track, line.stopS);
+        if (kind === 'train') continue; // nádraží řeší railPoints
+        v.stops.forEach((s, i) => {
+          // sloupek a přístřešek vpravo od vozu (na straně dveří), přívoz na přístavišti
+          const [tx, tz, th] = kind === 'ferry' ? [s.x, s.z, 0] : track.sample(line.stopS[i]);
+          const [rx, rz] = rightOf(th), side = kind === 'ferry' ? 0 : STOP_SIDE;
+          const sx = tx + rx * side, sz = tz + rz * side;
+          // každý směr má vlastní zastávku u svého okraje (sloučí se jen linky jedoucí stejným směrem)
+          let st = this.stops.find((q) => q.name === s.name && Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
+          if (!st) { st = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: route.mode, calls: [] }; this.stops.push(st); }
+          st.lines.add(route.short);
+          if (kind === 'tram' || kind === 'bus' || kind === 'trolleybus') st.calls.push({ line, i });
+          if (kind === 'ferry' && !this.ferryStops.some((f) => f.route === route && f.name === s.name)) this.ferryStops.push({ route, name: s.name, x: s.x, z: s.z });
+          if (kind === 'tram' && isNightRoute(route) && !this.nightStops.some((n) => n.name === s.name && Math.hypot(n.x - sx, n.z - sz) < 10)) this.nightStops.push({ name: s.name, x: sx, z: sz });
+        });
+      }
+    }
+    this.trolleyWires();
+    // Route 41 is absent from the winter GTFS feed; build its seasonal path from existing tracks.
+    this.historicLine = buildHistoric41Line(this.lines);
+    this.lines.push(this.historicLine);
+    this.railGeometry(this.historicLine.track, 0.72, 5);
+    this.historicLine.variant.stops.forEach((s, i) => {
+      const [tx, tz, th] = this.historicLine.track.sample(this.historicLine.stopS[i]);
+      const [rx, rz] = rightOf(th), sx = tx + rx * STOP_SIDE, sz = tz + rz * STOP_SIDE;
+      let stop = this.stops.find(q => q.name === s.name && Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
+      if (!stop) {
+        stop = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: 'tram', calls: [] };
+        this.stops.push(stop);
+      }
+      stop.lines.add(this.historicLine.route.short);
+    });
+    const funicularUp = this.lines.find(l => l.route.mode === 'funicular' && l.variant.stops[0]?.name === 'Újezd'
+      && l.variant.stops.some(s => s.name === 'Nebozízek'));
+    if (funicularUp) { this.digFunicularCut(funicularUp); this.funicularRails(funicularUp.track, true); }
+    else {
+      const remainingLine = this.lines.find(l => l.route.mode === 'funicular');
+      if (remainingLine) this.funicularRails(remainingLine.track, false);
+    }
+    this.funicularStations();
+    for (const st of ctx.transit.railStations ?? []) {
+      this.railPoints.push({ st, x: st.x, z: st.z });
+      for (const l of this.lines) if (l.route.mode === 'rail') l.variant.stops.forEach((s, i) => {
+        if (s.name !== st.name) return;
+        const [x, z] = l.track.sample(l.stopS[i]);
+        if (!this.railPoints.some((p) => p.st === st && Math.hypot(p.x - x, p.z - z) < 40)) this.railPoints.push({ st, x, z });
+      });
+    }
+    // mosty v kolejišti nádraží: také koleje, po kterých v datech PID nic nejezdí
+    for (const r of ctx.world.base.bridgeRails) if (r.t === 'rail' && r.bridge && !r.tunnel && inRailYard(r.p[0], r.p[1])) this.railGeometry(new Polyline(Array.from(r.p)), 0.75, 6, undefined, true);
+    const { terrain, sportSurfaces } = ctx.collision;
+    const floor = platformFloor((x, z) => terrain.heightAt(x, z)), tubes: THREE.BufferGeometry[] = [];
+    sportSurfaces.push(floor);
+    // zářivky pod zastřešením nástupišť; světlo a záři jim dává mapa lamp (Game: rail-platforms)
+    for (const { platforms } of RAIL_YARDS) for (const { lamps } of platforms) lamps.forEach(([x, z, roof], i) => {
+      const [px, pz] = lamps[i ? i - 1 : 1];
+      if (roof) orientedBox(tubes, x, floor(x, z) + CANOPY_LAMP + 0.06, z, Math.atan2(x - px, z - pz), 0.2, 0.08, 1.4, '#eef0ee');
+    });
+    for (const g of tubes) { g.computeBoundingSphere(); const { x, z } = g.boundingSphere!.center; this.pushGeo(g, x, z); }
+    // koleje po dlaždicích 500 m (frustum culling + skrytí na dálku); vlastní instance materiálu, protože vozy
+    // sdílí vcMat bez receiveShadow (smíšené receiveShadow na jednom materiálu = přepočet programu při každém draw)
+    const railMat = vcMat.clone();
+    applyLampLight(railMat, 'ground');
+    for (const [, b] of this.railBuckets) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, railMat);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      this.statics.add(m);
+    }
+    // haly stanic lanovky vrhají stín, proto nejsou v dávce kolejí
+    for (const h of this.halls) {
+      const g = new THREE.BufferGeometry();
+      for (const [name, a] of [['position', h.position], ['normal', h.normal], ['color', h.color]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, 3));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, railMat);
+      m.name = 'funicular-hall'; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false;
+      this.statics.add(m);
+    }
+    if (this.cutWalls) {
+      const { position, normal, color, uv } = this.cutWalls.brick, g = new THREE.BufferGeometry(), brick = vcMat.clone();
+      for (const [name, a, n] of [['position', position, 3], ['normal', normal, 3], ['color', color, 3], ['uv', uv, 2]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
+      g.computeBoundingSphere(); brickWall(brick); applyLampLight(brick, 'ground');
+      const m = new THREE.Mesh(g, brick);
+      m.name = 'funicular-cut'; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false;
+      this.statics.add(m);
+    }
+    if (this.petrinCut) {
+      const { position, normal, color } = this.petrinCut, g = new THREE.BufferGeometry(), bank = bankMaterial();
+      for (const [name, a] of [['position', position], ['normal', normal], ['color', color]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, 3));
+      g.computeBoundingSphere(); applySnow(bank); applyLampLight(bank, 'ground');
+      const m = new THREE.Mesh(g, bank);
+      m.name = 'petrin-cut'; m.receiveShadow = true; m.matrixAutoUpdate = false;
+      this.statics.add(m);
+    }
+    this.railBuckets.clear();
+    // trolejové vedení: sloučené čáry po dlaždicích (1 draw call na dlaždici)
+    const wireMat = new THREE.LineBasicMaterial({ color: '#1d1d1d' });
+    for (const [, pos] of this.wireBuckets) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeBoundingSphere();
+      const m = new THREE.LineSegments(g, wireMat);
+      m.matrixAutoUpdate = false;
+      m.name = 'trolley-wires';
+      this.statics.add(m);
+    }
+    this.wireBuckets.clear();
+    this.statics.name = 'transit-static';
+    this.group.add(this.statics);
+    this.buildStopProps();
+    this.signs = new LineSignAtlas(this.lines);
+    this.spawnVehicles();
+  }
+
+  private railSeen = new Set<number>();
+  private railBuckets = new Map<string, { pos: number[]; nor: number[]; col: number[] }>();
+  private wireBuckets = new Map<string, number[]>();
+  /** statická geometrie (koleje, zastávky, vedení) po dlaždicích; viditelnost řídí updateStatics */
+  readonly statics = new THREE.Group();
+  private bucket(x: number, z: number) {
+    const k = `${Math.floor(x / 500)},${Math.floor(z / 500)}`;
+    let b = this.railBuckets.get(k);
+    if (!b) { b = { pos: [], nor: [], col: [] }; this.railBuckets.set(k, b); }
+    return b;
+  }
+  private pushGeo(g: THREE.BufferGeometry, x: number, z: number): void {
+    const b = this.bucket(x, z);
+    b.pos.push(...(g.attributes.position.array as Float32Array));
+    b.nor.push(...(g.attributes.normal.array as Float32Array));
+    b.col.push(...(g.attributes.color.array as Float32Array));
+  }
+  /** Bod už prošla jiná linka stejného druhu ve stejném směru; klíč jako číslo, tisíce vzorků při startu neskládají text. */
+  private seen(kind: SeenKind, x: number, z: number, h: number): boolean {
+    const cell = (v: number) => Math.round(v / 3) + 0x80000;
+    const turn = Math.round(((h + Math.PI) / (Math.PI * 2)) * 12) % 12;
+    const key = ((cell(x) * 0x100000 + cell(z)) * 12 + turn) * 4 + kind;
+    if (this.railSeen.has(key)) return true;
+    this.railSeen.add(key);
+    return false;
+  }
+  private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false): void {
+    // Osa je pro obě kolejnice i lože stejná: směr, výšku a sdílené úseky zjistit jednou, null = pás se přeruší.
+    const axis: ({ x: number; z: number; nx: number; nz: number; y: number } | null)[] = [];
+    let prevY = 1e9;
+    for (let s = 0; s <= track.length; s += step) {
+      const [x, z, h] = track.sample(s);
+      if (inRanges(tunnels, s)) { axis.push(null); continue; }
+      // Na společném líci jsou hlavy kolejnic v krytu i bez detailní dlaždice.
+      if (!ballast && this.ctx.collision.bridges.stefanikDeckAt(x, z) !== null) {
+        axis.push(null);
+        prevY = 1e9;
+        continue;
+      }
+      // sdílený úsek jiné linky ve stejném směru → přeskočit
+      if (this.seen(ballast ? SeenKind.train : SeenKind.tram, x, z, h) && s > 0 && s < track.length - step) { axis.push(null); continue; }
+      const { y, bridge } = this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2);
+      prevY = y;
+      // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
+      if (ballast && !bridge && inRailYard(x, z)) { axis.push(null); continue; }
+      axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y });
+    }
+    // dvě kolejnice (pásky) nad terénem / mostem, u vlaku štěrkové lože
+    const c = new THREE.Color('#2b2b2b'), cb = new THREE.Color('#77706a');
+    const offs: [number, number, THREE.Color, number][] = [[-gauge, 0.09, c, 0.06], [gauge, 0.09, c, 0.06]];
+    if (ballast) offs.push([0, 1.9, cb, 0.03]);
+    for (const [railOff, w, col, dy] of offs) {
+      let joined = false, qx = 0, qy = 0, qz = 0;
+      for (const at of axis) {
+        if (!at) { joined = false; continue; }
+        const { nx, nz } = at;
+        const px = at.x + nx * railOff, pz = at.z + nz * railOff;
+        const y = at.y + dy + (ballast && railOff !== 0 ? 0.06 : 0);
+        if (joined) {
+          const b = this.bucket(px, pz);
+          b.pos.push(qx - nx * w, qy, qz - nz * w, qx + nx * w, qy, qz + nz * w, px + nx * w, y, pz + nz * w,
+            qx - nx * w, qy, qz - nz * w, px + nx * w, y, pz + nz * w, px - nx * w, y, pz - nz * w);
+          for (let k = 0; k < 6; k++) { b.nor.push(0, 1, 0); b.col.push(col.r, col.g, col.b); }
+        }
+        joined = true; qx = px; qy = y; qz = pz;
+      }
+    }
+  }
+
+  /** Obě koleje lanovky jsou ve stejné dávce jako ostatní kolejové pásy. */
+  private funicularRails(track: Polyline, withSiding: boolean): void {
+    const gauge = 0.72, width = 0.075, step = 3;
+    const scale = FUNICULAR_ROUTE_METRES / track.length;
+    const steel = new THREE.Color('#55565a');
+    const lanes: (0 | 1)[] = withSiding ? [0, 1] : [0];
+    const samples = Math.ceil(track.length / step);
+    this.funicularTrack = track;
+    for (const lane of lanes) {
+      const points: (TrackPoint | null)[] = [], count = Math.ceil(track.length / 1.5);
+      for (let i = 0; i <= count; i++) {
+        const s = Math.min(i * 1.5, track.length), [x, z, h] = track.sample(s), offset = funicularPassingOffset(s * scale, FUNICULAR_ROUTE_METRES, lane), nx = Math.cos(h), nz = -Math.sin(h);
+        points.push(lane === 1 && offset < 0.015 ? null : { x: x + nx * offset, z: z + nz * offset, nx, nz, s });
+      }
+      trackBed(points, (x, z) => this.funicularGround(x, z), (x, z, position, color, normal) => {
+        const b = this.bucket(x, z);
+        b.pos.push(...position);
+        for (let i = 0; i < position.length; i += 3) { b.nor.push(...normal); b.col.push(color.r, color.g, color.b); }
+        // schodiště vede podél přímé koleje, v konečných ho nahrazují nástupiště
+      }, lane ? undefined : (s) => s > TRACK_STAIRS_CLEAR[0] && s < track.length - TRACK_STAIRS_CLEAR[1]);
+      for (const railSide of [-gauge, gauge]) {
+        let prev: { x: number; y: number; z: number; nx: number; nz: number } | null = null;
+        for (let sample = 0; sample <= samples; sample++) {
+          const s = Math.min(sample * step, track.length);
+          const [x0, z0, h] = track.sample(s);
+          const offset = funicularPassingOffset(s * scale, FUNICULAR_ROUTE_METRES, lane);
+          if (lane === 1 && offset < 0.015) { prev = null; continue; }
+          const nx = Math.cos(h), nz = -Math.sin(h);
+          const x = x0 + nx * (offset + railSide), z = z0 + nz * (offset + railSide);
+          const y = this.funicularGround(x, z) + FUNICULAR_RAIL;
+          if (prev) {
+            const edgeA = [prev.x - prev.nx * width, prev.y, prev.z - prev.nz * width];
+            const edgeB = [prev.x + prev.nx * width, prev.y, prev.z + prev.nz * width];
+            const edgeC = [x + nx * width, y, z + nz * width];
+            const edgeD = [x - nx * width, y, z - nz * width];
+            const bucket = this.bucket(x, z);
+            bucket.pos.push(...edgeA, ...edgeD, ...edgeC, ...edgeA, ...edgeC, ...edgeB);
+            for (let i = 0; i < 6; i++) { bucket.nor.push(0, 1, 0); bucket.col.push(steel.r, steel.g, steel.b); }
+          }
+          prev = { x, y, z, nx, nz };
+        }
+      }
+    }
+  }
+
+  /** Zářez u Újezdu: dno pro kolej, chůzi i kameru, zdi s plotem a jejich kolize. */
+  private digFunicularCut(up: Line): void {
+    const { collision, terrain } = this.ctx, back = this.lines.find((l) => l.route.mode === 'funicular' && l.variant.stops.at(-1)?.name === 'Újezd');
+    if (!back) return;
+    const [x, z] = back.track.sample(back.track.length - (FUNICULAR_DOCK['Újezd'] ?? 6));
+    const cut = this.funicularCut = new FunicularCut(up.track, up.track.project(x, z).s, (px, pz) => terrain.heightAt(px, pz));
+    const drawn = (px: number, pz: number): number => Math.max(terrain.heightAt(px, pz), terrain.drawnHeightAt(px, pz));
+    const upper = this.petrinCut = new PetrinCut(drawn);
+    collision.trenchFloor = (px, pz) => cut.height(px, pz) ?? upper.height(px, pz);
+    collision.addSegs('petrin-cut', upper.segs);
+    const walls = this.cutWalls = new FunicularCutWalls(cut, drawn);
+    collision.addSegs('funicular-cut', walls.segs);
+    const b = this.bucket(cut.pose.x, cut.pose.z);
+    b.pos.push(...walls.rest.position); b.nor.push(...walls.rest.normal); b.col.push(...walls.rest.color);
+  }
+
+  /** Nástupiště lanovky. Oba směry stojí ve stanici na témže místě: odjíždějící vůz tam, kde ten druhý přijel. */
+  private funicularStations(): void {
+    const lines = this.lines.filter((l) => l.route.mode === 'funicular'), ground = (x: number, z: number) => this.funicularGround(x, z);
+    const spots = new Map<string, FunicularPlatform[]>(), endOf = (l: Line) => FUNICULAR_DOCK[l.variant.stops.at(-1)?.name ?? ''] ?? 6;
+    for (const line of lines) {
+      const { track, variant: { stops } } = line, uphill = stops[0]?.name === 'Újezd';
+      const back = lines.find((l) => l !== line && l.variant.stops.at(-1)?.name === stops[0]?.name);
+      const start = back?.track.sample(back.track.length - endOf(back));
+      this.funicularDock.set(track, [start ? track.project(start[0], start[1]).s : 6, endOf(line)]);
+      stops.forEach((st, i) => {
+        if (!i || !PLATFORM_SIDES[st.name] || spots.has(st.name)) return;
+        const [x, z, h] = track.sample(funicularCentre(line.stopS[i], track.length, 6, endOf(line))), pose = funicularPose(ground, x, z, uphill ? h + Math.PI : h);
+        spots.set(st.name, PLATFORM_SIDES[st.name].map((side) => new FunicularPlatform(pose, side, ground, HALLS[st.name]?.platform ?? HALLS[st.name]?.d)));
+      });
+    }
+    for (const [name, sides] of spots) {
+      this.funicularPoses.set(name, sides[0].pose); this.funicularSides.set(name, sides);
+      const hall = HALLS[name] && new FunicularHall(HALLS[name], sides[0].pose, sides, ground, name === 'Újezd' ? this.funicularCut?.exit : undefined);
+      if (hall) { this.halls.push(hall); this.funicularLamps.push(...hall.lamps); this.ctx.collision.addSegs(`funicular-hall:${name}`, hall.segs); }
+      for (const p of sides) {
+        const b = this.bucket(p.pose.x, p.pose.z);
+        b.pos.push(...p.position); b.nor.push(...p.normal); b.col.push(...p.color);
+        this.funicularLamps.push(...p.lamps);
+      }
+      this.ctx.collision.addSegs(`funicular:${name}`, sides.flatMap((p) => p.segs));
+      this.ctx.collision.sportSurfaces.push((x, z) => { for (const p of sides) { const y = p.heightAt(x, z); if (y !== undefined) return y; } return undefined; });
+    }
+  }
+
+  /** trolejové vedení trolejbusů: 2 troleje 5,6 m nad pruhem a stožáry na chodníku s výložníkem nad troleje */
+  private trolleyWires(): void {
+    const { collision } = this.ctx, { wires, poles } = TROLLEY;
+    for (const p of wires) {
+      const track = new Polyline(p), n = Math.max(1, Math.ceil(track.length / 8));
+      let prev: [number, number, number, number, number] | null = null;
+      for (let i = 0; i <= n; i++) {
+        const [x, z, h] = track.sample(track.length * i / n);
+        const y: number = collision.groundAt(x, z, prev ? prev[1] - 3.6 : 1e9).y + 5.6, nx = Math.cos(h), nz = -Math.sin(h);
+        if (prev) {
+          const [qx, qy, qz, qnx, qnz] = prev, k = `${Math.floor(x / 500)},${Math.floor(z / 500)}`;
+          let b = this.wireBuckets.get(k);
+          if (!b) this.wireBuckets.set(k, b = []);
+          for (const o of [-0.3, 0.3]) b.push(qx + qnx * o, qy, qz + qnz * o, x + nx * o, y, z + nz * o);
+        }
+        prev = [x, y, z, nx, nz];
+      }
+    }
+    for (let i = 0; i < poles.length; i += 4) {
+      const [px, pz, tx, tz] = poles.slice(i, i + 4), h = Math.atan2(tx - px, tz - pz), len = Math.hypot(tx - px, tz - pz);
+      // výška výložníku podle silnice pod trolejí, pata podle chodníku
+      const foot = collision.groundAt(px, pz).y, arm = collision.groundAt(tx, tz).y + 5.95, top = Math.max(arm, foot + 4) + 0.25;
+      const geos: THREE.BufferGeometry[] = [];
+      orientedBox(geos, px, (foot + top) / 2, pz, h, 0.22, top - foot, 0.22, '#4a4f52');
+      orientedBox(geos, px + (tx - px) * (len + 0.4) / len / 2, arm, pz + (tz - pz) * (len + 0.4) / len / 2, h, 0.08, 0.08, len + 0.4, '#4a4f52');
+      for (const g of geos) this.pushGeo(g, px, pz);
+    }
+  }
+
+  /** nástupiště (štěrkové / betonové pásy vpravo od koleje) a odjezdová tabule u zastávek vlaku */
+  private platforms(line: Line): void {
+    line.variant.stops.forEach((st, i) => {
+      const s0 = line.stopS[i];
+      const [cx, cz, ch] = line.track.sample(s0);
+      if (inRailYard(cx, cz) || this.seen(SeenKind.platform, cx, cz, ch)) return;
+      const geos: THREE.BufferGeometry[] = [];
+      let yMid = 0;
+      for (let s = s0 - 70; s <= s0 + 70; s += 10) {
+        const [x, z, h] = line.track.sample(s);
+        const nx = Math.cos(h), nz = -Math.sin(h);
+        const px = x - nx * 3.6, pz = z - nz * 3.6;
+        const y = this.ctx.collision.groundAt(px, pz).y;
+        if (Math.abs(s - s0) < 6) yMid = y;
+        orientedBox(geos, px, y + 0.3, pz, h, 3.4, 0.6, 10.2, '#a7a39b');
+        orientedBox(geos, x - nx * 2.0, y + 0.61, z - nz * 2.0, h, 0.3, 0.02, 10.2, '#e8c83a');
+      }
+      // přístřešek a tabule
+      const nx = Math.cos(ch), nz = -Math.sin(ch);
+      const bx = cx - nx * 4.2, bz = cz - nz * 4.2;
+      orientedBox(geos, bx, yMid + 3.2, bz, ch, 3.0, 0.15, 24, '#5f6b73');
+      for (const d of [-10, 10]) orientedBox(geos, bx - Math.sin(ch) * 0 + Math.sin(ch) * d, yMid + 1.9, bz + Math.cos(ch) * d, ch, 0.15, 2.6, 0.15, '#5f6b73');
+      orientedBox(geos, bx, yMid + 2.5, bz, ch, 0.2, 0.7, 2.2, '#101418');
+      orientedBox(geos, bx + nx * 0.11, yMid + 2.55, bz + nz * 0.11, ch, 0.02, 0.4, 1.9, '#ffb000');
+      // zadní strana tabule: šedý plech v tmavším rámečku, přišroubovaný v rozích a uprostřed
+      const back = (out: number, along: number, up: number, deep: number, tall: number, wide: number, color: string) =>
+        orientedBox(geos, bx - nx * out + Math.sin(ch) * along, yMid + 2.5 + up, bz - nz * out + Math.cos(ch) * along, ch, deep, tall, wide, color);
+      back(0.105, 0, 0, 0.02, 0.66, 2.16, '#6a7076');
+      for (const side of [-1, 1]) {
+        back(0.115, 0, side * 0.325, 0.04, 0.05, 2.2, '#454b50');
+        back(0.115, side * 1.075, 0, 0.04, 0.7, 0.05, '#454b50');
+        for (const along of [-0.98, 0, 0.98]) back(0.12, along, side * 0.25, 0.02, 0.035, 0.035, '#a9aeb2');
+      }
+      for (const g of geos) this.pushGeo(g, cx, cz);
+      void st;
+    });
+  }
+
+  /** koleje a zastávky jen v okolí kamery (výš nad městem dál, z velké výšky vůbec: pásky kolejí pod pixel) */
+  updateStatics(cam: THREE.Vector3): void {
+    this.overhead.update(cam);
+    // z ulice (kamera do 40 m nad řekou) je kolejnice v 600 m užší než čtvrt pixelu a stojí za domy
+    const max = cam.y > 350 ? 0 : cam.y > 120 ? 1200 : cam.y > 40 ? 900 : 600;
+    for (const m of this.statics.children as THREE.Mesh[]) {
+      const sph = m.geometry.boundingSphere!;
+      m.visible = Math.hypot(sph.center.x - cam.x, sph.center.z - cam.z) - sph.radius < (m.name === 'trolley-wires' ? Math.min(max, 600) : max);
+    }
+  }
+
+  /** kde stojí označník zastávky (klíč = její souřadnice); bývá na chodníku i několik metrů od místa, kde zastaví vůz */
+  private poles = new Map<string, { x: number; z: number }>();
+
+  /** označníky zastávek a pontony přívozů do společné geometrie mobiliáře (Game: `furniture.addSource`) */
+  private buildStopProps(): void {
+    this.registerUltra();
+    // lanovka: oba směry staví na témže místě, stačí jeden označník mimo schody nástupiště
+    const signed = new Set<string>(), signs = this.stops.flatMap((st) => {
+      const pose = st.mode === 'funicular' ? this.funicularPoses.get(st.name) : undefined, at = pose && signSpot(st.name, pose);
+      if (!at) return [st];
+      if (signed.has(st.name)) return [];
+      signed.add(st.name);
+      return [{ ...at, h: st.h, mode: st.mode }];
+    });
+    this.stopProps = new StopProps(signs, (x, z) => this.ctx.collision.groundAt(x, z).y, (x, z) => this.ctx.terrain.waterLevelNear(x, z),
+      (x, z, ox, oz, mode) => {
+        const { tramClear, tiles } = this.ctx.world, roads = tiles?.get(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)?.data.roads ?? [];
+        // ulice: označník na ostrůvku, jinak na chodníku u kraje vozovky
+        if ((mode === 'tram' || mode === 'bus' || mode === 'trolleybus') && tiles) {
+          const at = tramPole(this.ctx.world, x - ox * STOP_SIDE, z - oz * STOP_SIDE, ox, oz, STOP_SIDE);
+          // kde není kam stoupnout, sloupek není; raději žádný než ve vozovce
+          if (at) this.poles.set(`${x},${z}`, at); else this.poles.delete(`${x},${z}`);
+          return at;
+        }
+        return tramClear ? tramClear.fitStop(x, z, ox, oz, STOP_POLE_R, (px, pz) => !onRoad(roads, px, pz)) : { x, z };
+      });
+  }
+
+  /**
+   * Karoserie všech vozů ve dvou dávkách (BatchedMesh): se stínem a bez (vlaky). car.mesh / extra jsou jen
+   * nevykreslované uzly s polohou (a cedulí linky); syncBodies() po pohybu přenese matice do dávky.
+   */
+  private bodies = new ColorBatch(applyCabinLight(vcMat.clone()), { name: 'transit-vehicles', instances: 256, vertices: 65536, receiveShadow: false });
+  private trainBodies = new ColorBatch(applyCabinLight(vcMat.clone(), true), { name: 'transit-trains', instances: 64, vertices: 16384, castShadow: false, receiveShadow: false });
+  /** id geometrií v dávce pro LOD0 a LOD1 */
+  private bodyGeo = new Map<THREE.BufferGeometry, number>();
+  private bodyOf = new Map<THREE.Object3D, { batch: ColorBatch; id: number; near: number; far?: number; g: [number, number]; parts?: number[]; split?: [number[], number[]] }>();
+  /** články karoserií v dávce (LOD0 a LOD1) pro vozy v oblouku */
+  private splitGeo = new Map<BodyGeo, [number[], number[]]>();
+  private splitOf(geo: BodyGeo, plan: SeatPlan): [number[], number[]] {
+    let ids = this.splitGeo.get(geo);
+    if (!ids) {
+      const make = (g: THREE.BufferGeometry) => splitBody(g, plan, JOINT).map((part) => { const id = this.bodies.addGeometry(part); part.dispose(); return id; });
+      this.splitGeo.set(geo, ids = [make(geo.lod0), make(geo.lod1)]);
+    }
+    return ids;
+  }
+
+  private geoId(batch: ColorBatch, geometry: THREE.BufferGeometry): number {
+    let id = this.bodyGeo.get(geometry);
+    if (id === undefined) { id = batch.addGeometry(geometry); this.bodyGeo.set(geometry, id); }
+    return id;
+  }
+
+  /** sběrače trolejbusu nahoru pod trolejí, dolů na baterii */
+  private syncBooms(): void {
+    for (const car of this.cars) {
+      if (car.kind !== 'trolleybus') continue;
+      const up = boomsUp(car.line.booms ?? [], car.s);
+      if (up === !!car.booms) continue;
+      car.booms = up;
+      const b = this.bodyOf.get(car.mesh), geo = up ? this.trolleyGeo : this.trolleyDownGeo;
+      if (b) b.g = [this.geoId(b.batch, geo.lod0), this.geoId(b.batch, geo.lod1)];
+    }
+  }
+
+  private addBody(geo: BodyGeo, batch: ColorBatch, name: string): THREE.Object3D {
+    const idOf = (geometry: THREE.BufferGeometry) => this.geoId(batch, geometry);
+    const g: [number, number] = [idOf(geo.lod0), idOf(geo.lod1)];
+    const node = new THREE.Group();
+    node.name = name;
+    const id = batch.addInstance(g[1]);
+    batch.setVisible(id, false);
+    this.bodyOf.set(node, { batch, id, g, far: geo.far ? idOf(geo.far) : undefined, near: name.startsWith('tram') ? 60 : LOD_DIST.vehicles[0] });
+    node.userData.lamps = bodyLamps(geo.lod0);
+    this.group.add(node);
+    return node;
+  }
+
+  /** vozy soupravy (první s cedulí linky) a jejich rozměry; tramvaj podle typu (článková / dvojice krátkých) */
+  private makeMesh(kind: CarKind, line: Line, tram?: TramType): { mesh: THREE.Object3D; extra?: THREE.Object3D[]; length: number; partLen: number; gap: number } {
+    const family = kind === 'train' ? commuterFamily(line.route.short) : undefined;
+    const train = family ? this.commuterGeos[family] : this.trainGeos;
+    const geo = kind === 'tram' ? this.tramGeos[tram?.kind ?? 'articulated'] : kind === 'funicular' ? this.funiGeo : kind === 'ferry' ? this.ferryGeo : kind === 'trolleybus' ? this.trolleyDownGeo : kind === 'train' ? train.head : this.busGeo(line.route.short);
+    const batch = kind === 'train' ? this.trainBodies : this.bodies;
+    const mesh = this.addBody(geo, batch, `${kind}:${line.route.short}`);
+    const longBus = kind === 'bus' && articulatedBus(line.route.short);
+    const signPos: readonly [number, number] = kind === 'tram' ? (tram ?? TRAM_TYPES.articulated).sign : kind === 'train' ? [3.75, TRAIN_CAR / 2 + (family ? -0.61 : 0.45)] : [...SIGN_POS[longBus ? 'trolleybus' : kind]];
+    mesh.add(this.signs.make(line, signPos, tram));
+    if (kind === 'funicular') this.addFunicularDetails(mesh);
+    if (kind === 'tram') {
+      const tt = tram ?? TRAM_TYPES.articulated;
+      const extra: THREE.Object3D[] = [], plan = TRAM_SEATS[tt.kind];
+      if (plan.sections.length > 1) this.bodyOf.get(mesh)!.split = this.splitOf(geo, plan);
+      for (let k = 1; k < tt.cars; k++) extra.push(this.addBody(geo, batch, `tram-car:${line.route.short}`));
+      return { mesh, extra: extra.length ? extra : undefined, length: tt.length, partLen: tt.carLength, gap: tt.gap };
+    }
+    if (kind !== 'train') {
+      const length = (kind === 'trolleybus' || longBus) ? 17.8 : kind === 'ferry' ? 4 : 12;
+      return { mesh, length, partLen: length, gap: 0 };
+    }
+    const extra: THREE.Object3D[] = [];
+    for (let k = 1; k < TRAIN_CARS; k++) extra.push(this.addBody(k === TRAIN_CARS - 1 ? train.tail : train.mid, batch, `train-car:${line.route.short}`));
+    return { mesh, extra, length: TRAIN_CARS * TRAIN_CAR + (TRAIN_CARS - 1) * TRAIN_GAP, partLen: TRAIN_CAR, gap: TRAIN_GAP };
+  }
+
+  /** Motor car and separate trailer; both geometries share the transit vehicle batch. */
+  private makeHistoricMesh(line: Line): { mesh: THREE.Object3D; extra: THREE.Object3D[]; length: number; partLen: number; gap: number; partLengths: number[] } {
+    const mesh = this.addBody(this.historicMotorGeo, this.bodies, 'tram:41-motor');
+    mesh.add(this.signs.make(line, HISTORIC_TRAM.sign));
+    const trailer = this.addBody(this.historicTrailerGeo, this.bodies, 'tram:41-trailer');
+    const partLengths = [HISTORIC_TRAM.motorLength, HISTORIC_TRAM.trailerLength];
+    return {
+      mesh,
+      extra: [trailer],
+      partLengths,
+      partLen: partLengths[0],
+      gap: HISTORIC_TRAM.gap,
+      length: partLengths[0] + partLengths[1] + HISTORIC_TRAM.gap,
+    };
+  }
+
+  /** Okenní skla a pohyblivá křídla jsou samostatná: průhlednost zachová viditelnost stojících cestujících. */
+  private addFunicularDetails(node: THREE.Object3D): void {
+    const glass = new THREE.MeshBasicMaterial({ color: '#49616a', side: THREE.DoubleSide, transparent: true,
+      opacity: 0.26, depthWrite: false });
+    const windows = new THREE.Mesh(funicularWindowGeometry(), glass);
+    windows.name = 'funicular-windows';
+    windows.userData.funicularFeature = true;
+    windows.renderOrder = 1;
+    node.add(windows);
+    const chassis = new THREE.Mesh(funicularChassisGeometry(), vcMat);
+    chassis.name = 'funicular-chassis';
+    chassis.userData.funicularFeature = true;
+    chassis.position.y = 1.1;
+    chassis.rotation.x = FUNICULAR.angle;
+    chassis.castShadow = true;
+    node.add(chassis);
+    const doors: THREE.Mesh[] = [];
+    for (const leaf of [-1, 1] as const) {
+      const panel = new THREE.Mesh(funicularDoorGeometry(leaf), FUNICULAR_DOORS);
+      panel.name = `funicular-door-${leaf}`;
+      panel.userData.funicularFeature = true;
+      panel.userData.slide = leaf * 0.48;
+      panel.castShadow = true;
+      node.add(panel);
+      doors.push(panel);
+    }
+    node.userData.funicularDoors = doors;
+    node.userData.doorFraction = 0;
+    const lamps: THREE.InstancedMesh[] = [];
+    const lampBox = new THREE.BoxGeometry(0.22, 0.15, 0.065);
+    const lampTransform = new THREE.Matrix4();
+    for (const end of [-1, 1]) {
+      const lampsAtEnd = new THREE.InstancedMesh(lampBox, FUNICULAR_TAIL, 2);
+      const { floor } = funicularBay(end > 0 ? 0 : 3);
+      for (let i = 0; i < 2; i++) {
+        lampTransform.makeTranslation(i ? -0.81 : 0.81, floor + 0.57, end * 6.05);
+        lampsAtEnd.setMatrixAt(i, lampTransform);
+      }
+      lampsAtEnd.userData.funicularFeature = true;
+      lampsAtEnd.name = `funicular-lights-${end}`;
+      node.add(lampsAtEnd);
+      lamps.push(lampsAtEnd);
+    }
+    node.userData.funicularLights = lamps;
+  }
+
+  /** cedule s číslem linky jen zblízka (0,45 m vysoká je za ~90 m menší než 5 px), každá je vlastní draw call */
+  static SIGN_DIST = 90;
+
+  /** Sezónní výletní loď používá stejnou dávku a LOD jako přívozy, ale nemá GTFS zastávky. */
+  private updateLockBoat(): void {
+    const state = this.riverLocks?.cruise;
+    const p = this.ctx.player.pos;
+    const near = (p.x + 915) ** 2 + (p.z - 880) ** 2 < VIEW.ferry ** 2;
+    if (!near || !state || state.progress === null) {
+      if (this.lockBoat) this.lockBoat.visible = false;
+      return;
+    }
+    const boat = this.lockBoat ??= this.addBody(this.ferryGeo, this.bodies, 'smichov-lock-cruise');
+    const track = this.lockTrack ??= new Polyline(SMICHOV_APPROACH);
+    const progress = state.upstream ? state.progress : 1 - state.progress;
+    // Stání uprostřed komory, nezávislé na rozdílné délce příjezdů.
+    const center = (track.cum[1] + track.cum[2]) / 2;
+    const s = progress < 0.5 ? progress * 2 * center : center + (progress * 2 - 1) * (track.length - center);
+    const [x, z] = track.sample(s);
+    const [ax, az] = track.sample(Math.max(0, s - 8)), [bx, bz] = track.sample(Math.min(track.length, s + 8));
+    boat.visible = true;
+    boat.position.set(x, this.ctx.terrain.waterLevelAt(x, z), z);
+    boat.rotation.y = Math.atan2(bx - ax, bz - az) + (state.upstream ? 0 : Math.PI);
+    boat.scale.set(1.48, 1.15, 2.0);
+  }
+
+  /** přenese polohu, viditelnost a úroveň detailu (podle 3D vzdálenosti od kamery) uzlů vozů do dávek karoserií */
+  private syncBodies(): void {
+    const cam = this.ctx.camera.position;
+    const vis = this.group.visible, ultra = this.ultra;
+    this.syncBooms();
+    ultra?.update(this.cars, cam, vis, cabinLight.value, this.ghostCar());
+    // tramvaj řízená hráčem má vlastní mesh; ve vrstvě 31 ji kamera ani stíny nevidí, uzel ale zůstává (syncGhost)
+    const scale = lodScale(this.ctx.settings.drawDistance);
+    this.syncGhost(vis);
+    for (const [node, body] of this.bodyOf) {
+      const { batch, id, g, near, far, split } = body;
+      const v = vis && node.visible;
+      const fine = !!ultra && !!node.userData.funicularDoors && ultra.funicular(node, v && node.position.distanceToSquared(cam) < 90 * 90);
+      const shell = v && (fine || !!ultra?.draws(node)), bent = v && !shell && !!split && !!seatOf(node)?.bent;
+      batch.setVisible(id, v && !shell && !bent);
+      if (!bent && body.parts) for (const p of body.parts) batch.setVisible(p, false);
+      node.userData.detailedBody = false;
+      if (!v) continue;
+      node.updateMatrix();
+      batch.setMatrix(id, node.matrix);
+      const d = Math.hypot(node.position.x - cam.x, node.position.y - cam.y, node.position.z - cam.z);
+      const farBody = far !== undefined && d > LOD_DIST.vehicles[0] * scale ? far : undefined;
+      node.userData.detailedBody = farBody === undefined && d <= near * scale;
+      const ride = node === this.seatNode && this.riding && !shell;
+      if (!ride && this.ridePlaces && node.userData.rideCabin === this.ridePlaces) node.userData.rideCabin = this.ridePlaces = null;
+      const inside = ride ? this.rideBody(node, batch) : null;
+      if (bent) this.drawSections(body.parts ??= split[0].map((g0) => batch.addInstance(g0)), inside?.parts ?? split[node.userData.detailedBody ? 0 : 1], node);
+      else batch.setGeometry(id, inside?.id ?? farBody ?? g[node.userData.detailedBody ? 0 : 1]);
+      const sign = node.children[0];
+      if (sign) {
+        sign.visible = d < Transit.SIGN_DIST && (!shell || fine);
+        if (split && sign.visible) this.signOnSection(sign, node, bent);
+      }
+      for (const child of node.children) if (child.userData.funicularFeature) child.visible = node.userData.detailedBody || fine;
+    }
+  }
+
+  /** články vozu v oblouku: stejná výška jako celý vůz, vlastní směr */
+  private drawSections(parts: readonly number[], geometry: readonly number[], node: THREE.Object3D): void {
+    const m = this.sectionAt;
+    seatOf(node)!.poses.forEach((p, i) => {
+      m.makeRotationY(p.h).setPosition(p.x, node.position.y, p.z);
+      this.bodies.setMatrix(parts[i], m);
+      this.bodies.setGeometry(parts[i], geometry[i]);
+      this.bodies.setVisible(parts[i], true);
+    });
+  }
+  private readonly sectionAt = new THREE.Matrix4();
+
+  /** cedule linky je dítětem celého vozu, v oblouku ale patří na čelo prvního článku */
+  private signOnSection(sign: THREE.Object3D, node: THREE.Object3D, bent: boolean): void {
+    const home = (sign.userData.home ??= { x: sign.position.x, y: sign.position.y, z: sign.position.z, h: sign.rotation.y }) as { x: number; y: number; z: number; h: number };
+    if (!bent) { sign.position.set(home.x, home.y, home.z); sign.rotation.y = home.h; return; }
+    const at = { x: 0, z: 0 }, h = seatOf(node)!.place(home.x, home.z, at), a = node.rotation.y, dx = at.x - node.position.x, dz = at.z - node.position.z;
+    sign.position.set(Math.cos(a) * dx - Math.sin(a) * dz, home.y, Math.sin(a) * dx + Math.cos(a) * dz);
+    sign.rotation.y = home.h + h - a;
+  }
+
+  /** tramvaj řízená hráčem (i opuštěná, dokud stojí v záběru) má vlastní mesh, v oblouku ho nahradí články z dávky */
+  private ghostParts: number[] | null = null;
+  private syncGhost(vis: boolean): void {
+    const tram = this.ghost ?? this.leftTram, mesh = tram?.mesh;
+    // z kabiny řidiče je vidět vnitřek celého vozu, ten se nedělí
+    const drawn = !!mesh && !!this.ultra?.draws(mesh), bent = vis && !!mesh && !drawn && !tram!.cabView && !!seatOf(mesh)?.bent;
+    if (mesh) mesh.layers.set(drawn || bent ? 31 : 0);
+    if (bent) {
+      const [near] = this.splitOf(this.tramGeos.articulated, TRAM_SEATS.articulated);
+      this.drawSections(this.ghostParts ??= near.map((g) => this.bodies.addInstance(g)), near, mesh);
+    } else if (this.ghostParts) for (const p of this.ghostParts) this.bodies.setVisible(p, false);
+  }
+
+  private ghostAs: Car | null = null;
+  /** tramvaj řízená hráčem jako vůz pro dávku Ultra */
+  private ghostCar(): Car | null {
+    const g = this.ghost ?? this.leftTram;
+    if (!g) return this.ghostAs = null;
+    const { length, kind } = TRAM_TYPES.articulated;
+    if (this.ghostAs?.mesh !== g.mesh) this.ghostAs = { line: g.line, s: 0, speed: 0, dwell: 0, next: 0, mesh: g.mesh, stoppedAt: -1, kind: 'tram', length, partLen: length, gap: 0, tram: kind, y: 0 };
+    return Object.assign(this.ghostAs, { s: g.s, speed: g.speed, lever: g.lever, cabView: g.cabView, dwell: g.doors ? 9 : 0, stoppedAt: g.doors ? 0 : -1 });
+  }
+
+  /** podrobné vozy v Ultra; mimo ni null */
+  private ultra: UltraTransit | null = null;
+  private readonly lampMatrix = new THREE.Matrix4();
+  private registerUltra(): void {
+    const { scene, renderer, camera } = this.ctx;
+    ultraMode.register({
+      name: 'mhd', part: 'transit',
+      load: async () => {
+        const m = await import('./UltraTransit');
+        return new m.UltraTransit(await m.loadUltraTransit(), {
+          height: (x, z, near, tram) => (tram ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null) ?? this.ctx.collision.groundAt(x, z, near).y,
+          sign: (car, w, h, short) => this.signs.plate(car.line, w, h, short),
+          bus: (short) => (articulatedBus(short) ? 'busLong' : busColorFor(short) === BUS_COLORS[1] ? 'busPid' : 'bus'),
+          train: (short) => { const f = commuterFamily(short); return f === 'singleDeck' ? 'single' : f ? 'twin' : 'train'; },
+        });
+      },
+      apply: (u) => {
+        // běžné vozy zůstanou, dokud nejsou shadery přeložené
+        return u.cars.show(renderer, camera, scene, (this.ctx as { view?: { ready: Promise<void> } }).view?.ready).then((shown) => {
+          if (!shown) return;
+          scene.add(u.cars.group);
+          this.ultra = u;
+        });
+      },
+      remove: (u) => { this.ultra = null; u.update([], camera.position, false, 0); scene.remove(u.cars.group); u.cars.hide(); for (const node of this.bodyOf.keys()) if (node.userData.funicularDoors) u.funicular(node, false); },
+    });
+  }
+
+  private spawnVehicles(): void {
+    for (const line of this.lines) {
+      if (line.historic) {
+        const { mesh, extra, length, partLen, gap, partLengths } = this.makeHistoricMesh(line);
+        const car: Car = {
+          line, s: 0, speed: 0, dwell: 0, next: 0, mesh, stoppedAt: -1,
+          kind: 'tram', length, partLen, gap, partLengths, y: 0, extra, historic: true,
+        };
+        this.cars.push(car);
+        this.hide(car);
+        continue;
+      }
+      const mode = line.route.mode;
+      const kind = KIND_OF[mode];
+      let count: number;
+      if (kind === 'funicular' || kind === 'ferry') count = 1;
+      else if (kind === 'train') {
+        if (line.variant.headwaySec > 3600 && this.rnd() < 0.5) continue; // řídké linky (R) jen občas
+        count = 1;
+      } else {
+        const trav = line.track.length / (kind === 'tram' ? 6.5 : 7);
+        count = clamp(Math.round(trav / Math.max(120, line.variant.headwaySec)), 1, kind === 'tram' ? 3 : 2);
+        if (kind !== 'tram' && kind !== 'trolleybus' && this.rnd() < 0.5) continue; // autobusů méně (výkon)
+      }
+      // přívoz: jedna loď na linku (pendluje mezi přístavišti), stačí směr 0
+      if (kind === 'ferry' && line.variant.dir === 1 && this.lines.some((l) => l.route === line.route && l.variant.dir === 0)) continue;
+      for (let i = 0; i < count; i++) {
+        // Zachovat sekvenci rozmístění ostatních vozů (dřívější los typu).
+        const tram = kind === 'tram' ? TRAM_TYPES[tramForTrip(line.route.short, line.variant.dir, i, this.rnd())] : undefined;
+        const { mesh, extra, length, partLen, gap } = this.makeMesh(kind, line, tram);
+        const s = kind === 'funicular' || kind === 'ferry' ? 0 : (i + this.rnd() * 0.5) * (line.track.length / count);
+        const car: Car = { line, s, speed: 0, dwell: 0, next: 0, mesh, stoppedAt: -1, kind, length, partLen, gap, tram: tram?.kind, y: 0, extra, cycle: line.variant.headwaySec * count };
+        car.next = line.stopS.findIndex((x) => x > s - 1);
+        if (car.next < 0) car.next = line.stopS.length;
+        this.cars.push(car);
+      }
+    }
+  }
+
+  /** autobus v městském či příměstském provedení (jedna sdílená geometrie na typ) */
+  private busGeo(short: string): BodyGeo {
+    const long = articulatedBus(short);
+    const color = long ? 'kloub' : busColorFor(short);
+    let g = this.busGeos.get(color);
+    if (!g) { g = lodPair((l) => long ? articulatedRoadGeometry(l) : busGeometry(color, l)); this.busGeos.set(color, g); }
+    return g;
+  }
+
+  /** kalendářní den hry */
+  get date(): Date { return this.ctx.time.date; }
+
+  /** jezdí linka teď? (sezóna, provozní doba, span jízdního řádu; přepočet 2× za sekundu) */
+  lineActive(line: Line): boolean {
+    if (!this.enabled) return false;
+    if (line.historic) return line41TripAt(
+      this.ctx.time.today, this.ctx.time.seconds, modeRules[this.ctx.gameMode].documentedActivities,
+    ) !== null;
+    let on = this.lineOn.get(line);
+    if (on === undefined) {
+      const r = line.route;
+      if (r.mode === 'funicular') on = funicularService(this.date, this.ctx.time.seconds).running;
+      else if (r.season || r.hours) on = routeStatus(r, this.date, this.ctx.time.seconds).running;
+      else if (r.mode === 'tram' && isNightRoute(r) && isChristmasEveNight(this.date, this.ctx.time.seconds)) on = true;
+      else {
+        const a = r.mode === 'bus' && isNightRoute(r)
+          ? nightBusActive(line.variant, this.date, this.ctx.time.seconds)
+          : variantActive(line.variant, this.ctx.time.seconds);
+        // stará data bez spanu: provoz 5:00–1:00
+        on = a ?? (this.ctx.time.hour >= 5 || this.ctx.time.hour < 1);
+      }
+      this.lineOn.set(line, on);
+    }
+    return on;
+  }
+
+  /** Route 41 follows published or explicitly modelled departures, not a random transit headway. */
+  private updateHistoricCar(car: Car, dt: number, p: Pick<THREE.Vector3, 'x' | 'z'>, timeJumped = false): void {
+    if (car === this.riding) {
+      if (timeJumped) { car.mustExit = true; car.exitWarned = false; }
+      if (car.mustExit) {
+        this.forceExit(car, !!car.exitWarned);
+        car.exitWarned = true;
+        if (this.riding === car) return;
+        car.mustExit = car.exitWarned = false;
+      }
+    } else car.mustExit = car.exitWarned = false;
+    const { time } = this.ctx;
+    const documentedActivities = modeRules[this.ctx.gameMode].documentedActivities;
+    const trip = line41TripAt(time.today, time.seconds, documentedActivities);
+    if (!trip) {
+      const state = line41DayForMode(time.today, documentedActivities);
+      const completed = car.historicRunStart !== undefined && (state === 'service' || state === 'modelSchedule') &&
+        time.seconds >= car.historicRunStart + HISTORIC_41_RUN_SECONDS;
+      const shown = !timeJumped && this.shown(car);
+      if (completed) {
+        car.s = car.line.stopS.at(-1)!;
+        car.speed = 0;
+        car.dwell = 0;
+        car.stoppedAt = car.line.stopS.length - 1;
+        this.place(car, p);
+      }
+      if (car === this.riding) this.forceExit(car);
+      // na konečné stojí, dokud ho má hráč na očích
+      if (!completed || !shown) this.withdraw(car);
+      return;
+    }
+
+    const newRun = car.historicRunStart !== trip.departure;
+    const previousStop = newRun ? -1 : car.stoppedAt;
+    const previousDwell = newRun ? 0 : car.dwell;
+    car.historicRunStart = trip.departure;
+    if (newRun) { car.late = 0; this.spacing.remove(car); }
+    // za vozem před sebou počká a ztrátu pak pomalu dohání
+    let late = Math.max(0, (car.late ?? 0) - dt * 0.1);
+    let state = line41Position(car.line.stopS, trip.elapsed - late);
+    if (state && !this.spacing.has(car)) car.s = state.s;
+    const waits = this.spacing.has(car) ? state && state.s > Math.max(car.s, this.spacing.hold(car)) : !this.spacing.free(car) || this.watchedEntry(car, dt);
+    if (waits) { late = (car.late ?? 0) + dt; state = line41Position(car.line.stopS, trip.elapsed - late); }
+    car.late = late;
+    if (waits && !this.spacing.has(car)) { this.hide(car); return; }
+    // okružní jízda přes zavřenou trať závodu se nejede
+    if (!state || this.closure.ranges(car.line.track).length && car !== this.riding && !this.shown(car)) { this.withdraw(car); return; }
+    this.spacing.add(car);
+    car.s = state.s;
+    car.speed = state.speed;
+    car.dwell = state.dwell;
+    car.stoppedAt = state.stoppedAt;
+    car.next = state.next;
+    this.place(car, p);
+
+    if (car === this.riding) {
+      if (state.stoppedAt >= 0 && state.stoppedAt !== previousStop) this.announce(car);
+      else if (previousStop >= 0 && previousDwell > 0 && state.dwell <= 0) this.departed(car);
+    }
+  }
+
+  update(dt: number): void {
+    this.updateVehicles(dt, this.ctx.viewCenter ?? this.ctx.player.pos, false);
+  }
+
+  /** Stejný jízdní model pro úvodní pohled, ale bez nabízení nástupu a interakcí. */
+  updateTitle(dt: number, focus: Pick<THREE.Vector3, 'x' | 'z'>): void {
+    this.updateVehicles(dt, focus, true);
+  }
+
+  private updateVehicles(dt: number, p: Pick<THREE.Vector3, 'x' | 'z'>, titlePanorama: boolean): void {
+    this.focus.x = p.x; this.focus.z = p.z;
+    const jumps = this.ctx.time?.jumps ?? 0;
+    const timeJumped = Number.isFinite(this.lastClockJumps) && jumps !== this.lastClockJumps;
+    this.lastClockJumps = jumps;
+    // vozy v záběru nevznikají ani nemizí; jen úvodní pohled, první vteřiny a skok času ulice naplní hned
+    this.filling = titlePanorama || timeJumped || (this.age += dt) < FILL;
+    if (this.closure.active) this.closure.prepare(this.historicLine.track) || this.lines.some((l) => (l.route.mode === 'tram' || l.route.mode === 'bus' || l.route.mode === 'trolleybus') && this.closure.prepare(l.track));
+    this.overhead.clock += dt;
+    const control = this.policeControl(), terminal = this.terminalJunction();
+    this.statusTimer -= dt;
+    if (timeJumped || this.statusTimer <= 0) { this.statusTimer = 0.5; this.lineOn.clear(); }
+    for (let ci = this.cars.length - 1; ci >= 0; ci--) {
+      const car = this.cars[ci];
+      if (car === this.workingFerry || this.workingFunicular?.includes(car)) continue;
+      if (car.kind === 'funicular') this.updateFunicularDoors(car, dt);
+      if (!this.enabled && car !== this.riding && car !== this.controlledRoadVehicle) { this.withdraw(car); continue; }
+      if (car.historic) { this.updateHistoricCar(car, dt, p, timeJumped); continue; }
+      const line = car.line;
+      if (car.since !== undefined) car.since += dt;
+      if (car === this.controlledRoadVehicle) { this.spacing.add(car); this.place(car, p); continue; }
+      const L = line.track.length;
+      const kind = car.kind;
+      const active = car.temp || car === this.riding || this.lineActive(line);
+      // lanovka a přívoz mimo provoz stojí na konečné, ostatní zmizí, jakmile je hráč nemá na očích (nebo po skoku času)
+      if (!active && kind !== 'funicular' && kind !== 'ferry' && (timeJumped || !this.shown(car))) { this.withdraw(car); continue; }
+      if (car.temp && car !== this.riding) {
+        if (!line.track.within(car.s, p.x, p.z, LEFT) && !this.shown(car)) { this.removeCar(car); continue; }
+        if (car.lateral) car.lateral -= clamp(car.lateral, -1, 1) * Math.min(1, car.speed * dt * 0.1);
+      }
+      if (kind !== 'funicular' && kind !== 'ferry' && !this.enters(car, dt)) { this.hide(car); continue; }
+      // Rozjetý spoj dokončí směr běžným krokem včetně zastávek. Na konečné počká
+      // bez přepnutí na protisměr (jeho počátek v GTFS nemusí přesně lícovat).
+      if (!active && (car.s === 0 || car.s >= L)) {
+        car.speed = 0;
+      } else if (car.dwell > 0) {
+        car.dwell -= dt;
+        if (car.dwell <= 0) {
+          car.stoppedAt = -1;
+          if (car === this.riding) this.departed(car);
+        }
+      } else {
+        let hold = this.spacing.hold(car);
+        const road = kind === 'tram' || kind === 'bus' || kind === 'trolleybus';
+        if (control && road) {
+          const plan = this.policePlan(line.track, control);
+          const stopS = plan.s - control.radius - 1.5, stopDistance = stopS - car.s;
+          if (plan.distance <= control.radius + 5 && stopDistance >= -1.5 &&
+              !policeVehicleMayProceed(control, plan.heading, stopDistance, car.speed, DECEL[kind])) hold = Math.min(hold, stopS);
+        }
+        if (terminal && road) {
+          const plan = this.terminalTrackPlans.get(line.track);
+          const projection = plan?.junction === terminal ? plan : { junction: terminal, ...this.junctionTrackPoint(line.track, terminal) };
+          if (plan !== projection) this.terminalTrackPlans.set(line.track, projection);
+          const stopS = projection.s - terminal.radius - 1.5, gap = stopS - car.s;
+          if (projection.distance <= terminal.radius + 5 && gap >= 0 &&
+              !this.terminalMayProceed(projection.heading, gap, car.speed, DECEL[kind])) hold = Math.min(hold, stopS);
+        }
+        if (line.tunnels && road && car !== this.riding && !this.realTunnel(line, car.s)) {
+          const veil = tunnelVeil(line.tunnels, car.s, car.length, !!car.veiled || !car.placed, (s) => { const [x, z] = line.track.sample(s); return Math.hypot(x - p.x, z - p.z); });
+          car.veiled = veil.hidden;
+          hold = Math.min(hold, veil.hold);
+        } else car.veiled = false;
+        if (this.closure.active && road) {
+          const end = closureStop(this.closure.ranges(line.track), line.stopS, car);
+          if (end.ended && this.endEarly(car, dt)) continue;
+          hold = Math.min(hold, end.hold);
+        }
+        const back = this.spacing.backs(car, dt);
+        if (back) { car.s -= back; car.speed = 0; this.place(car, p); continue; }
+        const event = drive(car, dt, hold, this.spacing.queued(car));
+        if (event === 'stop' && car === this.riding) this.announce(car);
+        else if (event === 'end') {
+          // konec výřezu: lanovka a přívoz se otočí, ostatní začnou znovu, až bude na začátku trasy volno
+          if (!active || (car !== this.riding && kind !== 'funicular' && kind !== 'ferry' && this.shown(car))) { car.s = L; car.speed = 0; continue; }
+          else if (kind === 'funicular' || kind === 'ferry') this.turnAround(car);
+          else { car.s = 0; car.next = 0; car.speed = 0; this.spacing.remove(car); }
+          if (car === this.riding) this.forceExit(car);
+          if (car.temp && car !== this.riding) { this.removeCar(car); continue; }
+        }
+      }
+      this.place(car, p);
+    }
+    this.trackGhost();
+    this.spacing.update(dt);
+    this.updateLockBoat();
+    this.syncBodies();
+    this.cruises.update(dt);
+    if (!titlePanorama && this.riding) this.updateRide(dt);
+    else if (!titlePanorama && this.ctx.player.mode === 'foot') { this.offerBoarding(); this.offerInfo(); }
+  }
+
+  /** Nearest track/lane point to the controlled junction centre, cached until the police state changes. */
+  private policePlan(track: Polyline, control: PoliceTrafficControl): { revision: number; s: number; distance: number; heading: number } {
+    const cached = this.policeTrackPlans.get(track);
+    if (cached?.revision === control.revision) return cached;
+    const plan = { revision: control.revision, ...this.junctionTrackPoint(track, control) };
+    this.policeTrackPlans.set(track, plan);
+    return plan;
+  }
+
+  private junctionTrackPoint(track: Polyline, junction: { x: number; z: number }) {
+    const point = track.project(junction.x, junction.z);
+    return { s: point.s, distance: point.d, heading: track.sample(point.s)[2] };
+  }
+
+  controlledRoadVehicle: Car | null = null;
+
+  /**
+   * Vypne či obnoví veřejnou dopravu v božském režimu. Hráče nenechá vystoupit za jízdy:
+   * při stání na zastávce vystoupí hned, jinak si vůz nastaví nejbližší bezpečnou zastávku.
+   */
+  setEnabled(enabled: boolean): void {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
+    this.lineOn.clear();
+    if (enabled) return;
+    const car = this.riding;
+    if (car) {
+      if (car.dwell > 0.3 && car.stoppedAt >= 0) this.exit(car);
+      else if (car.next < car.line.variant.stops.length) car.exitAt = car.next;
+    }
+    for (const other of this.cars) {
+      if (other !== this.riding && other !== this.controlledRoadVehicle && other !== this.workingFerry && !this.workingFunicular?.includes(other)) this.withdraw(other);
+    }
+  }
+
+  startRoadVehicle(line: Line): Car {
+    const kind = line.route.mode === 'trolleybus' ? 'trolleybus' : 'bus';
+    const car: Car = { ...this.makeMesh(kind, line), kind, line, s: line.stopS[0],
+      next: 0, speed: 0, dwell: 0, stoppedAt: -1, y: this.ctx.player.pos.y, driven: true };
+    this.clearSpot(car);
+    this.cars.push(car);
+    this.controlledRoadVehicle = car;
+    this.place(car, this.ctx.player.pos);
+    return car;
+  }
+
+  /** `leave` = hráč vystoupil: vůz jede dál a zmizí, až když ho není vidět */
+  releaseRoadVehicle(leave = false): void {
+    const car = this.controlledRoadVehicle;
+    if (car && leave) {
+      car.temp = true; car.driven = false;
+      // zastávku, za kterou hráč zastavil nebo na které odbavoval, vůz znovu neobsluhuje: drive() by ho k ní vrátil
+      const { stopS } = car.line;
+      if (car.next < stopS.length && (car.dwell > 0 || car.s > stopS[car.next] - 0.3)) car.next++;
+    } else if (car) this.removeCar(car);
+    this.controlledRoadVehicle = null;
+    this.rideTunnel.hide();
+    this.underground = false;
+  }
+
+  private turnAround(car: Car): void {
+    const other = this.lines.find((l) => l.route === car.line.route && l.variant.dir !== car.line.variant.dir) ?? car.line;
+    car.line = other;
+    car.s = 0;
+    car.next = 0;
+    car.speed = 0;
+  }
+
+  /** Kdo stojí v místě vozu s hráčem, začne trasu znovu. */
+  private clearSpot(car: Spaced): void {
+    for (const other of this.cars) if (other !== car && !other.historic && other !== this.controlledRoadVehicle && other !== this.riding && this.spacing.has(other) && this.spacing.touch(car, other)) {
+      this.withdraw(other);
+      Object.assign(other, { s: 0, next: 0, speed: 0, dwell: 0, stoppedAt: -1 });
+    }
+  }
+
+  /** místo, za které vůz řízený hráčem nepustí vůz před ním, a rychlost toho vozu */
+  wallAhead(): { at: number; pace: number } {
+    const car = this.controlledRoadVehicle ?? (this.ghostBody?.line === this.ghost?.line ? this.ghostBody : null);
+    return car ? this.spacing.wall(car) : { at: Infinity, pace: 0 };
+  }
+
+  /** Vůz na trase, nebo čekající, až na jeho místě bude volno. Vůz s hráčem vjede hned a kdo mu stojí v místě, začne trasu znovu. */
+  private enters(car: Car, dt: number): boolean {
+    if (this.spacing.has(car)) return true;
+    if (car.s === 0 && car.since !== undefined && car.since < (car.cycle ?? 0) && car !== this.riding) return false;
+    if (car === this.riding || car.temp) {
+      this.clearSpot(car);
+    } else {
+      if ((car.retry = (car.retry ?? 0) - dt) > 0) return false;
+      car.retry = 0.5;
+      // rozjetý vůz se uprostřed zavřené trati neobjeví a na trasu, která jí začíná, nevyjede
+      if (this.closure.active) {
+        const shut = this.closure.ranges(car.line.track);
+        if (closedAt(shut, car.s)) { car.s = 0; car.next = 0; }
+        if (car.s === 0 && shut.length && shut[0] < (car.line.stopS[1] ?? 0)) return false;
+      }
+      if (!this.spacing.free(car) || this.watchedEntry(car, 0.5)) return false;
+    }
+    car.retry = 0;
+    this.spacing.add(car);
+    car.since = car.s === 0 ? 0 : undefined;
+    return true;
+  }
+
+  /** tramvaj, kterou hráč řídí v minihře, stojí v cestě ostatním */
+  private trackGhost(): void {
+    if (this.leftTram && !this.pointSeen(this.leftTram.mesh.position)) this.dropTram();
+    const ghost = this.ghost ?? this.leftTram;
+    if (this.ghostBody && this.ghostBody.line !== ghost?.line) { this.spacing.remove(this.ghostBody); this.ghostBody = null; }
+    if (!ghost) return;
+    if (!this.ghostBody) {
+      this.ghostBody = { line: ghost.line, kind: 'tram', s: ghost.s, speed: 0, length: TRAM_TYPES.articulated.length, dwell: 0, driven: true };
+      this.clearSpot(this.ghostBody);
+    }
+    this.ghostBody.s = ghost.s; this.ghostBody.speed = ghost.speed;
+    this.spacing.add(this.ghostBody);
+  }
+
+  /** tramvaj, ze které řidič po směně vystoupil: stojí na koleji, dokud ji má hráč na očích */
+  private leftTram: Transit['ghost'] = null;
+  leaveTram(tram: NonNullable<Transit['ghost']>): void { this.dropTram(); this.leftTram = { ...tram, speed: 0 }; }
+  dropTram(): void { if (this.leftTram) this.group.remove(this.leftTram.mesh); this.leftTram = null; }
+
+  private age = 0;
+  private filling = true;
+  private lastClockJumps = NaN;
+  private pointSeen(p: { x: number; y: number; z: number }): boolean { return seenByCamera(this.ctx.camera, p.x, p.y, p.z, this.ctx.collision); }
+  /** byl by vůz na svém místě trasy v záběru kamery? Ptá se na čelo, střed a záď */
+  private carSeen(car: Car): boolean {
+    const { track } = car.line, front = Math.max(car.s, Math.min(car.length / 2, track.length));
+    for (let k = 0; k < 3; k++) {
+      const [x, z] = track.sample(clamp(front - car.length * k / 2, 0, track.length));
+      if (this.pointSeen({ x, y: car.placed ? car.mesh.position.y : this.ctx.collision.groundAt(x, z).y, z })) return true;
+    }
+    return false;
+  }
+  /** Všiml by si hráč, že vůz zmizel? Vůz se kreslí a je v záběru nebo hned vedle něj. */
+  private shown(car: Car): boolean {
+    if (!car.placed || !(car.mesh.visible || car.extra?.some((m) => m.visible))) return false;
+    return car.line.track.within(car.s, this.focus.x, this.focus.z, BESIDE) || this.carSeen(car);
+  }
+  /**
+   * Objevil by se vůz v záběru? Pak na trasu ještě nevjede. Kdo ale čeká na výchozí zastávce a dívá se na ni,
+   * by se spoje nedočkal: po START_WAIT vteřinách tam proto vůz přijede i tak.
+   */
+  private watchedEntry(car: Car, dt: number): boolean {
+    if (this.filling || !this.carSeen(car)) { car.watchedFor = 0; return false; }
+    car.watchedFor = (car.watchedFor ?? 0) + dt;
+    return !(car.s < 1 && car.watchedFor > START_WAIT && car.line.track.within(0, this.focus.x, this.focus.z, 60));
+  }
+
+  /** je vůz v dohledu hráče? */
+  private inSight(car: Pick<Spaced, 'line' | 's'>): boolean {
+    const [x, z] = car.line.track.sample(car.s);
+    return Math.hypot(x - this.focus.x, z - this.focus.z) < IN_SIGHT;
+  }
+  /** vůz, jehož konec před uzavírkou už hráč slyšel, a čas do dalšího pokusu o výstup */
+  private readonly early: { car: Car | null; wait: number } = { car: null, wait: 0 };
+  /** Uzavírka před vozem: cestující vystoupí, a jakmile je vůz mimo dohled, čeká na začátek trasy. Vrátí, že vůz zmizel. */
+  private endEarly(car: Car, dt: number): boolean {
+    if (car === this.riding) {
+      const { early } = this;
+      if (early.car !== car) {
+        early.car = car; early.wait = 0;
+        this.ctx.hud.notify(t('transit.closureEnd'), 'info', 7000);
+        this.ctx.audio.announce('Tramvaje a autobusy tu kvůli závodu dál nejedou. Prosíme, vystupte.', 'transit.closureEnd');
+      }
+      if ((early.wait -= dt) > 0) return false;
+      early.wait = 1;
+      this.exit(car, true);
+      return false;
+    }
+    if (this.shown(car)) return false;
+    car.s = 0; car.next = 0; car.speed = 0;
+    this.withdraw(car);
+    if (car.temp) this.removeCar(car);
+    return true;
+  }
+  /** vůz mimo provoz: nikomu nestojí v cestě */
+  private withdraw(car: Car): void {
+    this.spacing.remove(car);
+    this.hide(car);
+  }
+
+  private hide(car: Car): void {
+    car.placed = false;
+    car.mesh.visible = false;
+    if (car.extra) for (const m of car.extra) m.visible = false;
+  }
+
+  private removeCar(car: Car): void {
+    this.withdraw(car);
+    car.mesh.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose(); // materiál a atlas zůstávají ostatním vozům
+    });
+    for (const node of car.extra ? [car.mesh, ...car.extra] : [car.mesh]) {
+      const b = this.bodyOf.get(node);
+      if (b) { for (const id of [b.id, ...(b.parts ?? [])]) b.batch.deleteInstance(id); this.bodyOf.delete(node); }
+      this.group.remove(node);
+    }
+    const i = this.cars.indexOf(car);
+    if (i >= 0) this.cars.splice(i, 1);
+  }
+
+  /** podlaha pro vozidlo poblíž výšky `near`; nad korytem jede vždy po mostě, zaplavená ulice pod mostem korytem není */
+  private floorAt(x: number, z: number, near: number): number {
+    const { collision, terrain } = this.ctx, ground = collision.groundAt(x, z, near);
+    return ground.water && terrain.water.pool(x, z) ? collision.groundAt(x, z).y : ground.y;
+  }
+
+  /** pozice vozu (a vozů soupravy) podle s */
+  private place(car: Car, p: Pick<THREE.Vector3, 'x' | 'z'>): void {
+    const track = car.line.track, L = track.length;
+    const tunnels = car.line.tunnels;
+    const partLengths = car.partLengths, firstPartLen = partLengths?.[0] ?? car.partLen, gap = car.gap;
+    const sMid0 = Math.max(0, car.s - firstPartLen / 2);
+    // většina vozů je mimo dohled: nic pro ně nealokovat
+    const near = track.within(sMid0, p.x, p.z, VIEW[car.kind]);
+    if (car === this.riding || car === this.controlledRoadVehicle) { this.rideTunnel.hide(); this.underground = false; }
+    if (!near && car !== this.riding && car !== this.controlledRoadVehicle) { this.hide(car); return; }
+    const roadVehicle = this.controlledRoadVehicle;
+    if (!car.placed && car.kind !== 'ferry' && car.kind !== 'funicular') {
+      const y = arrivalHeight(track, sMid0, (x, z) => this.ctx.collision.bridges.deckAt(x, z),
+        (x, z, near) => this.floorAt(x, z, near), (s) => inRanges(tunnels, s));
+      if (y !== undefined) { car.y = car.mesh.position.y = y; if (car.extra) for (const m of car.extra) m.position.y = y; }
+    }
+    car.placed = true;
+    let offset = 0;
+    for (let k = 0, n = 1 + (car.extra?.length ?? 0); k < n; k++) {
+      const mesh = k ? car.extra![k - 1] : car.mesh;
+      const partLen = partLengths?.[k] ?? car.partLen;
+      const front = car.s - offset;
+      const inset = car.kind === 'funicular' ? Math.min(partLen / 2, L / 2) : 0;
+      const sMid = car.kind === 'funicular' ? funicularCentre(front, L, ...(this.funicularDock.get(track) ?? [inset, inset] as const)) : clamp(front - partLen / 2, inset, L - inset);
+      const [x, z, h] = track.sample(sMid);
+      const chordFront = car.kind === 'funicular' ? sMid + inset : front;
+      const chordBack = car.kind === 'funicular' ? sMid - inset : front - partLen;
+      const [fx, fz] = track.sample(clamp(chordFront, 0, L));
+      const [bx, bz] = track.sample(clamp(chordBack, 0, L));
+      const under = inRanges(tunnels, sMid), deep = under && (car === this.riding || car === roadVehicle) && car.kind !== 'train';
+      // Silniční tunel, který svět má (Letenský), vůz projede po jeho vozovce; ostatní (Blanka) mine mimo dohled.
+      const bore = under && car.kind !== 'train' ? transitBoreAt(this.ctx.vehicles?.bores, x, z)?.contact(x, z, 0) : undefined;
+      mesh.visible = (!under && !car.veiled) || !!bore || deep;
+      if (k === 0 && (car === this.riding || car === roadVehicle)) this.underground = !!bore || deep;
+      // po návratu z tunelu se výška na povrchu dohledá znovu
+      if (under && !bore && car.kind !== 'train' || car.veiled) car.placed = false;
+      if (!mesh.visible) { offset += partLen + gap; continue; }
+      const heading = Math.atan2(fx - bx, fz - bz) || h;
+      if (car.kind === 'ferry') {
+        // hladina úseku řeky, ve kterém přívoz pluje (#31)
+        mesh.position.set(x, this.ctx.terrain.waterLevelNear(x, z) + Math.sin(performance.now() / 900 + car.s) * 0.05 + wakeBob(performance.now() / 1000, this.wakeAt(x, z)), z);
+        mesh.rotation.set(0, heading, Math.sin(performance.now() / 1300) * 0.015);
+        offset += partLen + gap;
+        continue;
+      }
+      // Pod Štefánikovým mostem není tramvajová trať. Také nově
+      // přidaný článek (dosud y=0) patří na horní úroveň.
+      const upper = car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
+      const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3);
+      if (k === 0) car.y = gy;
+      mesh.position.set(x, gy, z);
+      if (k === 0 && deep && !bore) this.rideTunnel.show(x, gy, z, heading, sMid);
+      if (car.lateral) {
+        mesh.position.x -= car.lateral * Math.cos(heading);
+        mesh.position.z += car.lateral * Math.sin(heading);
+      }
+      if (car.kind === 'tram') {
+        this.seatTram(mesh, car.historic ? TRAM_SEATS[k ? 'historicTrailer' : 'historicMotor'] : TRAM_SEATS[car.tram ?? 'articulated'], track, sMid, heading);
+        offset += partLen + gap;
+        continue;
+      }
+      if (car.kind === 'funicular') {
+        const uphill = car.line.variant.stops[0]?.name === 'Újezd';
+        this.setFunicularPose(car, mesh.position.x, mesh.position.z, uphill ? heading + Math.PI : heading, uphill);
+        this.setFunicularDoors(car, car.dwell > 0 && car.stoppedAt >= 0);
+      } else mesh.rotation.set(0, heading, 0);
+      offset += partLen + gap;
+    }
+  }
+
+  /**
+   * Tramvaj se středem v `s` (už stojí na trase): u kamery ji postaví podvozky na kolej a u článkové rozloží články,
+   * dál od ní stačí střed vozu na trase a směr tětivy.
+   */
+  seatTram(mesh: THREE.Object3D, plan: SeatPlan, track: Polyline, s: number, heading: number): void {
+    const { position } = mesh;
+    if (position.distanceToSquared(this.ctx.camera.position) > SEAT_REACH ** 2) {
+      mesh.userData.seat = undefined;
+      mesh.rotation.set(0, heading, 0);
+      return;
+    }
+    const old = seatOf(mesh);
+    if (old?.rest && old.plan === plan && this.overhead.still(mesh, track, s, position)) {
+      position.set(old.rest.x, old.rest.y, old.rest.z);
+      mesh.rotation.set(0, old.rest.h, 0);
+      return;
+    }
+    const axis = this.overhead.trackAxis(mesh, track, s, plan.half, position, heading);
+    const seat = old?.plan === plan ? old : (mesh.userData.seat = new TramSeat(plan));
+    const { x, z, h } = seat.set(seatSections(plan, axis));
+    position.set(x, axis.y ?? position.y, z);
+    mesh.rotation.set(0, h, 0);
+    seat.rest = axis.y === null ? null : { x, y: axis.y, z, h };
+  }
+
+  /** strom, který by stál ve výřezu terénu (visel by nad svahem), nebo by větvemi zasahoval do průjezdného profilu lanovky či haly stanice */
+  blocksFunicular(x: number, z: number, height: number): boolean {
+    const track = this.funicularTrack;
+    if (!track) return false;
+    if (inUjezdCut(x, z, 0.4)) return true;
+    const off = track.project(x, z).d;
+    return off < 14 && crownInTrack(x, z, height, off, [...this.funicularPoses].filter(([name]) => HALLS[name]).map(([name, pose]) => ({ name, pose })));
+  }
+
+  /**
+   * Povrch pod kolejí lanovky; pěší podchod pod tratí ji nesmí stáhnout pod terén.
+   * Terén se kreslí z trojúhelníků, které jsou místy o decimetry nad hladkou výškou; trať, stanice i vůz stojí nad oběma.
+   * V zářezu u Újezdu je pod kolejí jeho dno. Mostovka se nepočítá: lávky u Újezdu a pod Hladovou zdí vedou nad tratí, trať by na ně jinak vylezla.
+   */
+  private funicularGround(x: number, z: number): number {
+    const top = Math.max(this.ctx.terrain.heightAt(x, z), this.ctx.terrain.drawnHeightAt(x, z));
+    const y = this.petrinCut?.surface(x, z, top) ?? top;
+    return this.funicularCut?.surface(x, z, y) ?? y;
+  }
+
+  /**
+   * Kladná místní osa z míří trvale z kopce. Stupně podlah odpovídají průměrnému sklonu trati, vůz se proto na mírnějším
+   * i strmějším úseku nakloní celý; podvozek, lidé, dveře a světla jsou jeho díly.
+   */
+  setFunicularPose(car: Car, x: number, z: number, heading: number, uphill: boolean): void {
+    const pose = funicularPose((px, pz) => this.funicularGround(px, pz), x, z, heading);
+    car.mesh.position.set(pose.x, pose.y, pose.z);
+    car.mesh.rotation.set(pose.tilt, heading, 0, 'YXZ');
+    const lamps = car.mesh.userData.funicularLights as THREE.InstancedMesh[];
+    lamps[0].material = uphill ? FUNICULAR_HEAD : FUNICULAR_TAIL;
+    lamps[1].material = uphill ? FUNICULAR_TAIL : FUNICULAR_HEAD;
+    car.y = pose.seat;
+  }
+
+  /** záře svítilen vozu: každý konec sedí na svém článku a drží s ním sklon (`beams.ts`) */
+  beams(car: Car, slope: (x: number, y: number, z: number, h: number) => number, add: (b: BeamSource) => void): void {
+    if (car.kind === 'ferry') return;
+    const last = car.extra?.length ? car.extra[car.extra.length - 1] : car.mesh, brake = car.dwell > 0, m = this.lampMatrix;
+    for (const end of ['head', 'tail'] as const) {
+      const node = end === 'head' ? car.mesh : last, fine = this.ultra?.lampSpot(node, end), own = node.userData.lamps as LampSpots;
+      let spot = fine?.spot ?? own[end], as = end;
+      if (car.kind === 'funicular') {
+        // vozy se neotáčejí: do kopce svítí bíle horní konec
+        const up = (car.mesh.userData.funicularLights as THREE.InstancedMesh[])[0].material === FUNICULAR_HEAD;
+        if (up) as = end === 'head' ? 'tail' : 'head';
+        const dir = end === 'head' ? 1 : -1;
+        spot = { x: 0.81, y: funicularBay(dir > 0 ? 0 : 3).floor + 0.57, z: dir * 6.08 };
+      }
+      // vlak bez vlastních koncových světel má stejná svítidla na obou koncích
+      spot ??= { x: 0.85, y: 1.15, z: (end === 'head' ? 1 : -1) * (car.partLen / 2 + 1) };
+      node.updateMatrix();
+      const b = lampBeam(spot, as, fine?.matrix ?? m.copy(node.matrix), node.position.y, slope(node.position.x, node.position.y, node.position.z, node.rotation.y), brake);
+      b.wide = car.kind === 'bus' || car.kind === 'trolleybus';
+      add(b);
+    }
+  }
+
+  setFunicularDoors(car: Car, open: boolean): void {
+    car.mesh.userData.doorTarget = +open;
+  }
+
+  updateFunicularDoors(car: Car, dt: number): void {
+    const { doorTarget = 0, doorFraction, funicularDoors } = car.mesh.userData;
+    const fraction = doorFraction + clamp(doorTarget - doorFraction, -dt, dt);
+    car.mesh.userData.doorFraction = fraction;
+    const eased = fraction * fraction * (3 - 2 * fraction);
+    for (const panel of funicularDoors as THREE.Mesh[]) panel.position.z = panel.userData.slide * eased;
+  }
+
+  /** střed a směr soupravy: usazená tramvaj podle konců karoserie, ostatní podle trasy */
+  private bodyPose(c: Car): { x: number; z: number; h: number } {
+    const first = seatOf(c.mesh), rear = c.extra?.length ? c.extra[c.extra.length - 1] : c.mesh, last = seatOf(rear);
+    if (!first || !last || !c.mesh.visible || !rear.visible) return consistPose(c.line.track, c.s, c.length);
+    const a = first.end(1), b = last.end(-1), h = Math.atan2(a.x - b.x, a.z - b.z);
+    if (rear === c.mesh) return { x: c.mesh.position.x, z: c.mesh.position.z, h };
+    const p = first.end(-1), q = last.end(1);
+    return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, h };
+  }
+
+  /**
+   * Vozy MHD pro provoz aut a chodce: střed a směr celé soupravy (čelo je car.s) a její délka. U dvojice
+   * krátkých tramvají a vlaku tedy obdélník přes všechny vozy, ne délka soupravy kolem středu prvního vozu.
+   */
+  roadBodies(): RoadBody[] {
+    const out: RoadBody[] = [];
+    // i opuštěná tramvaj, která ještě stojí v záběru, je pro auta překážkou
+    const tram = this.ghost ?? this.leftTram;
+    if (tram) {
+      const { line, s, speed, mesh } = tram, length = TRAM_TYPES.articulated.length;
+      out.push({ id: mesh.uuid, driver: tram === this.ghost, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, h: mesh.rotation.y, speed, length, kind: 'tram', track: line.track, front: s, dwell: 0 });
+    }
+    for (const c of this.cars) {
+      if (c === this.workingFerry || c.kind === 'funicular' || !(c.mesh.visible || c.extra?.some((m) => m.visible))) continue;
+      const { x, z, h } = this.bodyPose(c);
+      // kolej a čelo na ní (chodci počítají dráhu po koleji i v oblouku) a zbývající stání v zastávce (#109)
+      out.push({ id: c.mesh.uuid, x: c.lateral ? c.mesh.position.x : x, y: c.y, z: c.lateral ? c.mesh.position.z : z, h, speed: c.speed, length: c.length, kind: c.kind, track: c.line.track, front: c.s, dwell: Math.max(0, c.dwell) });
+    }
+    return out;
+  }
+
+  /** Road bodies in the camera's immediate radius, avoiding full-route samples for distant visible services. */
+  cameraBodiesNear(x: number, z: number, radius: number): RoadBody[] {
+    const out: RoadBody[] = [];
+    for (const c of this.cars) {
+      // vůz, kterým hráč jede, není překážka: rameno kamery by zkrátil a nechal objektiv těsně nad střechou
+      if (c === this.riding && c.kind !== 'ferry') continue;
+      if (c === this.workingFerry || c.kind === 'funicular' || !(c.mesh.visible || c.extra?.some(m => m.visible))) continue;
+      // The lead mesh may be one full consist length away from its centre, so this is a conservative prefilter.
+      if (Math.hypot(c.mesh.position.x - x, c.mesh.position.z - z) > radius + c.length + 3) continue;
+      const nodes = c.kind === 'tram' ? [c.mesh, ...(c.extra ?? [])].filter((n) => n.visible) : [];
+      if (nodes.length && nodes.every(seatOf)) {
+        // tramvaj po článcích: obdélník přes celou soupravu by v oblouku mířil mimo ni
+        for (const n of nodes) seatOf(n)!.poses.forEach((p, i) => {
+          const s = seatOf(n)!.plan.sections[i], length = s.z1 - s.z0;
+          if (Math.hypot(p.x - x, p.z - z) <= radius + Math.hypot(length, 3) / 2) out.push({ id: n.uuid, x: p.x, y: n.position.y, z: p.z,
+            h: p.h, speed: c.speed, length, kind: c.kind, track: c.line.track, front: c.s, dwell: Math.max(0, c.dwell) });
+        });
+        continue;
+      }
+      const { x: cx, z: cz, h } = consistPose(c.line.track, c.s, c.length);
+      if (Math.hypot(cx - x, cz - z) > radius + Math.hypot(c.length, 3) / 2) continue;
+      out.push({ id: c.mesh.uuid, x: c.lateral ? c.mesh.position.x : cx, y: c.y, z: c.lateral ? c.mesh.position.z : cz,
+        h, speed: c.speed, length: c.length, kind: c.kind, track: c.line.track, front: c.s, dwell: Math.max(0, c.dwell) });
+    }
+    return out;
+  }
+
+  private offerBoarding(): void {
+    if (!this.enabled) return;
+    const p = this.ctx.player.pos;
+    for (const car of this.cars) {
+      if (car === this.workingFerry || this.workingFunicular?.includes(car) || car.dwell <= 0.5 || car.temp) continue;
+      if (!car.mesh.visible && !(car.extra?.some((m) => m.visible))) continue;
+      if (!this.lineActive(car.line)) continue;
+      const d = this.distToCar(car, p.x, p.z);
+      if (d > (car.kind === 'ferry' ? 9 : car.extra ? 6 : car.length / 2 + 4)) continue;
+      const v = car.line.variant;
+      const label = car.historic
+        ? t('transit.historic41.board', { headsign: v.headsign })
+        : t('transit.board', { what: car.kind === 'funicular' ? what('funicular') : `${what(car.kind)} ${car.line.route.short}`, headsign: v.headsign });
+      this.ctx.offerInteraction({ key: 'KeyE', label, dist: d * 0.2, action: () => this.board(car) });
+    }
+  }
+
+  /** vzdálenost hráče k vozu (u soupravy, vlaku a dvojice tramvají k nejbližšímu bodu soupravy) */
+  private distToCar(car: Car, x: number, z: number): number {
+    if (!car.extra) return Math.hypot(car.mesh.position.x - x, car.mesh.position.z - z);
+    let best = Infinity;
+    for (let s = car.s; s >= car.s - car.length; s -= 8) {
+      const [tx, tz] = car.line.track.sample(s);
+      best = Math.min(best, Math.hypot(tx - x, tz - z));
+    }
+    return best;
+  }
+
+  /** informace na zastávkách: přístaviště přívozu, odjezdová tabule nádraží, noční tramvaje */
+  private offerInfo(): void {
+    const p = this.ctx.player.pos;
+    for (const f of this.ferryStops) {
+      const d = Math.hypot(f.x - p.x, f.z - p.z);
+      if (d > 12) continue;
+      this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.ferryTimetable', { line: f.route.short }), dist: d + 2, action: () => this.ferryInfo(f.route, f.name) });
+    }
+    for (const r of this.railPoints) {
+      const d = Math.hypot(r.x - p.x, r.z - p.z);
+      if (d > 25) continue;
+      this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.trainBoard', { station: r.st.name }), dist: d + 1, action: () => this.openBoard(r.st) });
+      break;
+    }
+    const sec = this.ctx.time.seconds;
+    if (sec > 23 * 3600 || sec < 5 * 3600 || isChristmasEveNight(this.date, sec)) for (const n of this.nightStops) {
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if (d < 20) this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.nightBoard', { stop: n.name }), dist: d + 1, action: () => this.nightBoard(n.name) });
+    }
+    // označník: odjezdy denních i nočních linek, i když už dnes nic nejede
+    let at: (typeof this.stops)[number] | null = null, near = 5;
+    for (const st of this.stops) {
+      let d = Math.hypot(st.x - p.x, st.z - p.z);
+      if (!st.calls.length || d > 25) continue;
+      const pole = this.poles.get(`${st.x},${st.z}`);
+      if (pole) d = Math.min(d, Math.hypot(pole.x - p.x, pole.z - p.z));
+      if (d < near) { near = d; at = st; }
+    }
+    if (at) { const st = at; this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.stopBoard', { stop: st.name }), dist: near + 2, action: () => this.stopBoard(st) }); }
+    else this.offerHistoricTimetable();
+  }
+
+  /** odjezdy ze zastávky: kdy přijede nejbližší vůz, jak často linka jezdí a do kdy; po posledním spoji čas prvního */
+  stopBoard(st: (typeof this.stops)[number]): void {
+    const sec = this.ctx.time.seconds, calls = st.calls.filter(({ line, i }) => i < line.variant.stops.length - 1)
+      .map(({ line, i }) => ({ line, i, call: stopCall(line.route, line.variant, i, this.date, sec) }));
+    for (const c of calls) if (!this.lineActive(c.line)) c.call.running = false;
+    const eta = (line: Line, i: number) => {
+      let best = Infinity;
+      for (const car of this.cars) if (car.line === line && !car.temp && car.next <= i && car.s <= line.stopS[i] + 1) best = Math.min(best, (line.stopS[i] - car.s) / 6.8 + (i - car.next) * 4);
+      return best;
+    };
+    // zastávka za začátkem uzavírky: vozy končí před ní
+    const shut = (c: (typeof calls)[number]) => c.call.running && stopShut(c, this.closure);
+    const row = ({ line, i, call }: (typeof calls)[number]) => {
+      const wait = call.running ? eta(line, i) : Infinity, every = Math.max(1, Math.round(call.every / 60));
+      const when = shut({ line, i, call }) ? t('transit.stopClosed') : !call.running ? call.first === undefined ? t('transit.noDepartures') : t('transit.stopFirst', { time: fmtTime(call.first) })
+        : wait < call.every ? wait < 45 ? t('transit.stopNow') : t('transit.stopIn', { min: Math.round(wait / 60) }) : t('transit.stopWithin', { min: every });
+      const last = call.running && call.last !== undefined ? t('transit.stopLast', { min: every, time: fmtTime(call.last) }) : '';
+      return { order: call.running ? Math.min(wait, call.every) : 1e6 + (call.first ?? 0), html: `<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${when}</td><td><small>${last}</small></td></tr>` };
+    };
+    const rows = calls.map(row).sort((a, b) => a.order - b.order), first = firstCall(calls.map((c) => c.call), sec);
+    const text = !calls.length ? t('transit.stopTerminal') : calls.some((c) => c.call.running) ? ''
+      : !first ? t('transit.noDepartures') : t(first.tomorrow ? 'transit.stopDone' : 'transit.stopNotYet', { time: fmtTime(first.time) });
+    const k = this.historicLine.stopS.findIndex((s) => { const [x, z] = this.historicLine.track.sample(s); return Math.hypot(x - st.x, z - st.z) < 12; });
+    const opts = k < 0 ? [] : [{ label: t('transit.historic41.timetablePrompt', { stop: st.name }), action: () => this.openHistoricTimetable(k) }];
+    const ticket = t(this.ctx.economy.hasValidTicket() ? 'transit.ticketValidPrague' : 'transit.noTicketHint');
+    this.ctx.hud.dialog(t('transit.departuresTitle', { station: st.name }), `${text ? `<p><b>${text}</b></p>` : ''}<table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums">${rows.map((r) => r.html).join('')}</table><small>${ticket}</small>`, opts);
+  }
+
+  private offerHistoricTimetable(): void {
+    const p = this.ctx.player.pos;
+    const nearby: [number, number][] = [];
+    for (let i = 0; i < this.historicLine.stopS.length; i++) {
+      const [x, z] = this.historicLine.track.sample(this.historicLine.stopS[i]);
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d > 12 || nearby.some(([px, pz]) => Math.hypot(px - x, pz - z) < 8)) continue;
+      nearby.push([x, z]);
+      const stop = this.historicLine.variant.stops[i];
+      this.ctx.offerInteraction({
+        key: 'KeyE',
+        label: t('transit.historic41.timetablePrompt', { stop: stop.name }),
+        dist: d + 1,
+        action: () => this.openHistoricTimetable(i),
+      });
+    }
+  }
+
+  /** Show the timetable even during the off-season; modelled seasons are labelled explicitly. */
+  openHistoricTimetable(index: number): void {
+    const stop = this.historicLine.variant.stops[index];
+    if (!stop) return;
+    const day = this.ctx.time.today;
+    const documentedActivities = modeRules[this.ctx.gameMode].documentedActivities;
+    const state = line41DayForMode(day, documentedActivities);
+    let status: string;
+    if (state === 'unpublished') status = t('transit.historic41.unpublished');
+    else if (state === 'offSeason') {
+      status = line41WinterBreak(day)
+        ? t('transit.historic41.winterPause')
+        : t('transit.historic41.offSeason');
+    } else if (state === 'noService') status = t('transit.historic41.noService');
+    else if (state === 'modelSchedule') {
+      const times = line41DeparturesAtStop(day, this.ctx.time.seconds, index, 3, documentedActivities);
+      status = times.length
+        ? t('transit.historic41.modelSchedule', { times: times.map(fmtTime).join(', ') })
+        : t('transit.historic41.modelFinished');
+    } else if (line41DeparturePrecision(day, documentedActivities) === 'approximate') status = t('transit.historic41.approximate');
+    else {
+      const times = line41DeparturesAtStop(day, this.ctx.time.seconds, index, 3, documentedActivities);
+      status = times.length
+        ? t('transit.historic41.next', { times: times.map(fmtTime).join(', ') })
+        : t('transit.historic41.finished');
+    }
+
+    const route = this.historicLine.variant.stops.map((s, i) =>
+      HISTORIC_41_STOPS[i].onRequest ? t('transit.historic41.onRequestStop', { stop: s.name }) : s.name,
+    ).join(' → ');
+    const fare = t('transit.historic41.fare', { price: formatKc(HISTORIC_41_FARE) });
+    this.ctx.hud.dialog(
+      t('transit.historic41.timetableTitle', { stop: stop.name }),
+      `<p>${status}</p><p>${t('transit.historic41.route', { stops: route })}</p><p>${fare}</p>`,
+      [],
+    );
+  }
+
+  /** stav přívozu: sezóna, provozní doba a nejbližší odjezdy z přístaviště */
+  ferryInfo(route: TransitRoute, pier: string): string {
+    const now = this.ctx.time.seconds;
+    const st = routeStatus(route, this.date, now);
+    // I mimo provoz / sezónu mohou být v rozpise další odjezdy (po půlnoci nebo zítřejší); tabule je ukáže.
+    const deps = ferryDepartures(route, pier, this.date, now);
+    const showTomorrow = (sec: number) => sec >= 86400 ? t('transit.ferryTomorrow', { time: fmtTime(sec) }) : fmtTime(sec);
+    let msg: string;
+    if (!deps.length && st.reason) msg = `⛴ ${st.reason}`;
+    else msg = t('transit.ferryDeps', { line: route.short, long: route.long, pier, deps: deps.length ? t('transit.ferryDepsList', { times: deps.map(showTomorrow).join(', ') }) : t('transit.ferryByTimetable') });
+    this.ctx.hud.notify(msg, st.running || deps.length ? 'info' : 'bad', 6000);
+    return msg;
+  }
+
+  /** noční tramvaje ze zastávky: nejbližší odjezdy podle jízdního řádu, výběr spoje přeskočí čekání */
+  nightBoard(stop: string): void {
+    const sec = this.ctx.time.seconds;
+    const rows: string[] = [];
+    const rides: { dep: number; wait: number; line: Line; from: number }[] = [];
+    for (const line of this.lines) {
+      const v = line.variant;
+      if (line.route.mode !== 'tram' || !isNightRoute(line.route) || !v.deps) continue;
+      const i = v.stops.findIndex((s) => s.name === stop);
+      if (i < 0 || i === v.stops.length - 1) continue;
+      // po posledním spoji už ne odjezdy z příští noci
+      const next = nextDepartures(nightTramDepartures(v.deps, this.date, sec), sec, 2, v.stops[i].t ?? 0)
+        .filter((d) => waitFor(d % 86400, sec) < 2 * 3600);
+      if (!next.length) continue;
+      rows.push(`<tr><td><b>${line.route.short}</b></td><td>${v.headsign}</td><td>${next.map(fmtTime).join(', ')}</td></tr>`);
+      rides.push({ dep: next[0], wait: waitFor(next[0] % 86400, sec), line, from: i });
+    }
+    rides.sort((a, b) => a.wait - b.wait);
+    const opts = rides.slice(0, 8).map((r) => ({
+      label: `${fmtTime(r.dep)} ${r.line.route.short} → ${r.line.variant.headsign}`,
+      action: () => this.ctx.fade(() => this.rideNight(r.line, r.from, r.wait)),
+    }));
+    const text = rows.length ? `${stop === NIGHT_HUB ? `${t('transit.hubText')} ` : ''}${t('transit.nightText')}` : t('transit.noDepartures');
+    this.ctx.hud.dialog(t('transit.nightTitle', { stop }), `${text}<table style="width:100%;font-size:13px;margin-top:6px">${rows.join('')}</table>`, opts);
+  }
+
+  /** nástup do noční tramvaje z tabule: vůz linky přijede na zastávku, hodiny se neposouvají */
+  private rideNight(line: Line, from: number, wait: number): void {
+    const car = this.cars.find((c) => c.line === line);
+    if (!car || this.riding || this.ctx.player.mode !== 'foot') return;
+    this.spacing.remove(car);
+    Object.assign(car, { s: line.stopS[from], speed: 0, dwell: DWELL.tram, stoppedAt: from, next: from + 1 });
+    if (wait > 60) this.ctx.hud.notify(t('transit.waitTram', { line: line.route.short, min: Math.round(wait / 60) }), 'info', 3000);
+    this.place(car, this.ctx.player.pos);
+    this.board(car);
+  }
+
+  // ---------- vlaky: odjezdová tabule a jízda ----------
+  /** varianta vlaku pro odjezd (linka, směr), která staví na nádraží a pokračuje na další nádraží ve výřezu */
+  railLineFor(short: string, dir: number, station: string): { line: Line; from: number } | null {
+    let best: { line: Line; from: number } | null = null;
+    for (const l of this.lines) {
+      if (l.route.mode !== 'rail' || l.route.short !== short) continue;
+      const i = l.variant.stops.findIndex((s) => s.name === station);
+      if (i < 0 || i >= l.variant.stops.length - 1) continue;
+      const cand = { line: l, from: i };
+      if (l.variant.dir === dir) return cand;
+      best ??= cand;
+    }
+    return best;
+  }
+
+  /** nejbližší odjezdy z nádraží, na které lze ve hře nastoupit */
+  upcoming(st: RailStation, n = 8): { t: number; short: string; headsign: string; dir: number; platform: string; ride: { line: Line; from: number } | null }[] {
+    const now = this.ctx.time.seconds % 86400;
+    const out = [];
+    const list = st.departures;
+    let i = list.findIndex((d) => d[0] >= now);
+    if (i < 0) i = 0;
+    for (let k = 0; k < list.length && out.length < n; k++) {
+      const [dep, short, headsign, dir, platform] = list[(i + k) % list.length];
+      out.push({ t: dep, short, headsign, dir, platform, ride: this.railLineFor(short, dir, st.name) });
+    }
+    return out;
+  }
+
+  openBoard(st: RailStation): void {
+    if (!this.enabled) return;
+    const deps = this.upcoming(st, 8);
+    const rows = deps.map((d) => `<tr><td>${fmtTime(d.t)}</td><td><b>${d.short}</b></td><td>${d.headsign}</td><td>${d.platform ? t('transit.platform', { n: d.platform }) : ''}</td></tr>`).join('');
+    const ticket = t(this.ctx.economy.hasValidTicket() ? 'transit.ticketValidPrague' : 'transit.noTicketHint');
+    const opts: { label: string; action: () => void; secondary?: boolean }[] = deps.filter((d) => d.ride).slice(0, 6).map((d) => ({
+      label: `${fmtTime(d.t)} ${d.short} → ${d.headsign}`,
+      action: () => this.chooseDestination(st, d.t, d.ride!.line, d.ride!.from),
+    }));
+    this.ctx.hud.dialog(t('transit.departuresTitle', { station: st.name }), `<table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums">${rows || `<tr><td>${t('transit.noDepartures')}</td></tr>`}</table><small>${ticket}</small>`, opts);
+  }
+
+  private chooseDestination(st: RailStation, dep: number, line: Line, from: number): void {
+    const stops = line.variant.stops;
+    const opts: { label: string; action: () => void }[] = [];
+    for (let i = from + 1; i < stops.length && opts.length < 8; i++) {
+      const dt = (stops[i].t ?? 0) - (stops[from].t ?? 0);
+      opts.push({ label: `${stops[i].name}${dt > 0 ? ` · ${Math.round(dt / 60)} min` : ''}`, action: () => this.rideTrain(dep, line, from, i) });
+    }
+    setTimeout(() => this.ctx.hud.dialog(`${line.route.short} → ${line.variant.headsign}`, t('transit.trainWhere', { time: fmtTime(dep), station: st.name }), opts), 0);
+  }
+
+  /** nástup do vlaku z tabule: čekání na odjezd se přeskočí, vlak stojí u nástupiště */
+  rideTrain(dep: number, line: Line, from: number, to: number): Car | null {
+    if (!this.enabled) return null;
+    const wait = waitFor(dep, this.ctx.time.seconds);
+    const { mesh, extra, length, partLen, gap } = this.makeMesh('train', line);
+    const car: Car = { line, s: line.stopS[from], speed: 0, dwell: 6, next: from + 1, mesh, stoppedAt: from, kind: 'train', length, partLen, gap, y: 0, extra, temp: true, exitAt: to };
+    this.cars.push(car);
+    if (wait > 60) {
+      this.ctx.hud.notify(t('transit.waitTrain', { line: line.route.short, min: Math.round(wait / 60) }), 'info', 3000);
+    }
+    this.place(car, this.ctx.player.pos);
+    this.board(car);
+    return car;
+  }
+
+  /** linka spoje z jízdního řádu a pořadí jeho zastávek; metro a linky mimo mapu vůz nemají */
+  scheduledLine(route: string, dir: number, fromStop: string, toStop: string): { line: Line; from: number; to: number } | null {
+    for (const line of this.lines) {
+      if (line.route.id !== route || line.variant.dir !== dir || line.historic) continue;
+      const from = line.variant.stops.findIndex((s) => s.id === fromStop);
+      const to = line.variant.stops.findIndex((s, i) => i > from && s.id === toStop);
+      if (from >= 0 && to >= 0) return { line, from, to };
+    }
+    return null;
+  }
+
+  /** Vůz k odjezdu, který si samostatný život naplánoval. V cílové zastávce postava vystoupí a vůz pokračuje na konečnou. */
+  rideScheduled({ line, from, to }: { line: Line; from: number; to: number }): void {
+    if (!this.enabled || this.riding) return;
+    const kind = KIND_OF[line.route.mode];
+    const tram = kind === 'tram' ? TRAM_TYPES[tramForTrip(line.route.short, line.variant.dir, 0, 0.5)] : undefined;
+    const car: Car = { line, s: line.stopS[from], speed: 0, dwell: 4, next: from + 1, stoppedAt: from, kind, y: 0, tram: tram?.kind, temp: true, exitAt: to,
+      ...this.makeMesh(kind, line, tram) };
+    this.cars.push(car);
+    this.place(car, this.ctx.player.pos);
+    this.board(car);
+  }
+
+  board(car: Car): void {
+    if (!this.enabled || car === this.workingFerry || (this.riding && this.riding !== car)) return;
+    const { player, hud, rig, economy } = this.ctx;
+    if (car.historic && !economy.spend(HISTORIC_41_FARE, t('transit.historic41.fareLog'))) {
+      hud.notify(t('ticket.noMoney'), 'bad');
+      return;
+    }
+    this.riding = car;
+    if (this.inside === null) this.footView = rig.firstPerson;
+    this.inside = true;
+    this.seatTurned = false;
+    player.mode = 'transit';
+    player.setVisible(false);
+    // pohled zvenku (V): kamera za koncem vozu a šikmo k němu, ne nad střechou
+    const open = this.rideKind(car) === null;
+    rig.setMode(open ? 14 : car.kind === 'train' ? 34 : Math.max(14, car.length / 2 + 10), open ? 3 : 1.6, true);
+    this.inspected = false;
+    const v = car.line.variant;
+    const w = car.historic ? t('transit.historic41.vehicle')
+      : car.kind === 'funicular' ? t('transit.kind.funicular') : `${t(`transit.kind.${car.kind}`)} ${car.line.route.short}`;
+    const dest = car.exitAt !== undefined ? t('transit.exitAt', { stop: v.stops[car.exitAt]?.name ?? '' }) : '';
+    hud.notify(t('transit.boarded', { what: w, headsign: v.headsign, dest }), 'info', 6000);
+    if (!car.historic && !this.onDuty() && !economy.hasValidTicket(car.kind === 'funicular' ? 'funicular' : undefined)) hud.notify(t('transit.noTicketWarn'), 'bad', 5000);
+    if (car.kind === 'train' || car.kind === 'ferry') this.ctx.audio.chime();
+    else if (car.kind === 'tram') this.ctx.audio.tramBell();
+    else this.ctx.audio.bell();
+    for (const f of this.onRide) f(car);
+  }
+
+  private announce(car: Car): void {
+    const st = car.line.variant.stops[car.stoppedAt];
+    if (!st) return;
+    const key = car.kind === 'train' ? 'transit.stop.train' : car.kind === 'ferry' ? 'transit.stop.ferry' : 'transit.stop.other';
+    const params = { name: st.name };
+    this.ctx.hud.notify(t(key, params), 'info', 3000);
+    this.ctx.audio.announce(st.name, key, params);
+    if (car.exitAt !== undefined && car.stoppedAt === car.exitAt) {
+      this.ctx.hud.notify(t('transit.destination', { name: st.name }), 'good', 3000);
+      setTimeout(() => { if (this.riding === car) this.exit(car); }, 1500);
+    }
+  }
+
+  /** odjezd ze zastávky: zvonek, u vlaku a přívozu hlášení příští stanice */
+  private departed(car: Car): void {
+    if (car.kind === 'train' || car.kind === 'ferry') {
+      const next = car.line.variant.stops[car.next];
+      if (next) {
+        // na obrazovce v jazyce rozhraní, hlášení vždy česky
+        const key = car.kind === 'train' ? 'transit.next.train' : 'transit.next.ferry';
+        const params = { name: next.name };
+        this.ctx.hud.notify(t(key, params), 'info', 3500);
+        this.ctx.audio.announce(`${car.kind === 'train' ? 'Příští stanice' : 'Příští přístaviště'} ${next.name}`, key, params);
+      }
+    } else if (car.kind === 'tram') this.ctx.audio.tramBell();
+    else this.ctx.audio.bell();
+  }
+
+  private updateRide(dt: number): void {
+    const car = this.riding!;
+    const { player, rig, input, hud, economy } = this.ctx;
+    const pos = car.mesh.visible || car.kind !== 'train' ? car.mesh.position : this.trackPos(car);
+    player.pos.copy(pos);
+    player.speed = car.speed;
+    rig.target.copy(pos);
+    rig.followYaw = car.mesh.rotation.y;
+    if (input.pressed('KeyV') && !input.uiOpen && !this.rideTunnel.shown) this.inside = !this.inside;
+    this.updateSeat(car);
+    // revizor
+    if (!car.historic && !this.inspected && !this.onDuty() && car.speed > 2 && Math.random() < dt * 0.012) {
+      this.inspected = true;
+      if (!economy.hasValidTicket(car.kind === 'funicular' ? 'funicular' : undefined)) {
+        economy.spend(1200, t('transit.fineLog'), true);
+        hud.notify(t('transit.fine'), 'bad', 6000);
+        this.ctx.audio.announce('Dobrý den, přepravní kontrola, vaše jízdenky prosím.', 'caption.inspection');
+      } else hud.notify(t('transit.inspectionOk'), 'good', 3000);
+    }
+    if (car.dwell > 0.3) {
+      const st = car.line.variant.stops[car.stoppedAt];
+      this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.getOff', { name: st?.name ?? t('transit.stopGeneric') }), onButton: t('transit.getOffShort'), dist: 0, action: () => this.exit(car) });
+    }
+    if (input.pressed('Tab') && !input.uiOpen && car.dwell <= 0 && car.next < car.line.stopS.length) {
+      // přeskočit na další zastávku (hodiny běží dál podle skutečného času)
+      const target = car.line.stopS[car.next];
+      void this.ctx.fade(() => {
+        this.spacing.remove(car);
+        car.s = target - 0.5;
+        car.speed = 1;
+      });
+    }
+  }
+
+  /** hráč je ve službě: nepotřebuje jízdenku a revizor ho nekontroluje */
+  onDuty: () => boolean = () => false;
+  /** pohled revizora na cestujícího: zapíše oko a směr; null = hráč sedí na svém místě */
+  private attending: ((out: { pos: THREE.Vector3; heading: number }) => void) | null = null;
+  private attendPitch = 0;
+  /** revizor se postaví k cestujícímu (null = zpět na místo) */
+  attend(view: ((out: { pos: THREE.Vector3; heading: number }) => void) | null, pitch = 0): void {
+    if (!view && !this.attending) return;
+    this.attending = view;
+    this.attendPitch = pitch;
+    this.seatTurned = false;
+    if (view) this.inside = true;
+  }
+
+  /** hráč se dívá ze sedadla (V přepíná pohled zvenku); mimo jízdu null */
+  private inside: boolean | null = null;
+  private footView = false;
+  private seatTurned = false;
+  private seatNode: THREE.Object3D | null = null;
+  private readonly seat = { pos: new THREE.Vector3(), heading: 0 };
+  private rideKind(car: Car): RideKind | null {
+    if (car.historic) return 'historic';
+    if (car.kind === 'tram') return car.tram ?? 'articulated';
+    if (car.kind === 'trolleybus') return 'trolley';
+    if (car.kind === 'bus') return articulatedBus(car.line.route.short) ? 'busLong' : 'bus';
+    if (car.kind === 'train') return commuterFamily(car.line.route.short) === 'singleDeck' ? 'single' : 'train';
+    return null;
+  }
+
+  /** kamera u okna uvnitř vozu; vlak v tunelu se nekreslí, tam zůstává pohled zvenku */
+  private updateSeat(car: Car): void {
+    const { rig } = this.ctx, kind = this.rideKind(car), node = car.mesh, seat = this.seat;
+    const sits = (!!this.inside || this.rideTunnel.shown) && kind !== null && node.visible && !rig.shotActive;
+    const ultra = this.ultra?.draws(node) ? this.ultra : null;
+    this.seatNode = sits && !ultra ? node : null;
+    if (sits && this.attending) this.attending(seat);
+    else if (sits && !ultra?.seat(node, seat)) {
+      const s = rideSpec(kind), { x, z } = rideSeat(s);
+      seat.heading = node.rotation.y;
+      node.updateMatrixWorld();
+      node.localToWorld(seat.pos.set(x, s.floor + RIDER_EYE, z + RIDER_LEAN));
+      seat.heading = seatOf(node)?.place(x, z + RIDER_LEAN, seat.pos) ?? seat.heading;
+    }
+    if (sits) {
+      rig.firstPersonSeat = true;
+      rig.firstPersonHeading = 0;
+      rig.firstPersonOffset.copy(seat.pos).sub(rig.target);
+      // cílová kamera se za jízdou opožďuje o desítky centimetrů, ze sedadla by vyjela zadní stěnou
+      rig.snap();
+    }
+    rig.firstPerson = sits;
+    // ze sedadla dopředu a k oknu, zvenku šikmo na bok vozu
+    rig.followYaw = sits ? seat.heading - (this.attending ? 0 : 0.42) : car.mesh.rotation.y + (kind === null ? 0 : car.kind === 'train' ? 0.4 : 0.24);
+    rig.followPitch = sits ? (this.attending ? this.attendPitch : 0.03) : 0.22;
+    if (sits && !this.seatTurned) { this.seatTurned = true; rig.yaw = rig.followYaw; rig.pitch = rig.followPitch; }
+  }
+
+  /** uzavřený vůz, ze kterého se hráč dívá: nesněží v něm ani neprší (`Weather.cabin`); přívoz je otevřený */
+  dryRoom(room: DryRoom): void {
+    this.ultra?.dryRoom(room);
+    const cable = this.workingFunicular ?? (this.riding?.kind === 'funicular' ? [this.riding] : null);
+    if (cable) for (const car of cable) this.dryNode(room, car.mesh, DRY_BAYS);
+    if (this.seatNode && this.riding) this.dryNode(room, this.seatNode, dryCars(this.rideKind(this.riding)!));
+    if (this.ghost?.cabView) this.dryNode(room, this.ghost.mesh, dryCars('articulated'));
+  }
+
+  private dryNode(room: DryRoom, node: THREE.Object3D, boxes: readonly THREE.Matrix4[]): void {
+    if (room.uniforms.uCabinN.value) return;
+    node.updateWorldMatrix(true, false);
+    // v oblouku má každý článek svou polohu; vůz řízený z kabiny zůstává vcelku
+    const seat = node === this.ghost?.mesh ? undefined : seatOf(node), bent = seat?.bent && seat.poses.length === boxes.length;
+    room.begin();
+    boxes.forEach((box, i) => room.add(bent ? seat.sectionMatrix(i, node.position.y, this.sectionAt) : node.matrixWorld, box));
+    room.end();
+  }
+
+  /** v nízké až vysoké kvalitě vymění geometrii vozu s hráčem za vůz s vnitřkem; instance i počet volání zůstávají */
+  private rideBody(node: THREE.Object3D, batch: ColorBatch): { id: number; parts?: number[] } {
+    const kind = this.rideKind(this.riding!)!;
+    let body = this.rideGeo.get(kind);
+    if (!body) {
+      const g = rideGeometry(kind), plan = kind in TRAM_SEATS ? TRAM_SEATS[kind as TramKind] : undefined;
+      this.rideGeo.set(kind, body = { id: batch.addGeometry(g),
+        parts: plan && plan.sections.length > 1 ? splitBody(g, plan, RIDE_JOINT).map((p) => batch.addGeometry(p)) : undefined });
+    }
+    if (!node.userData.rideCabin) {
+      const s = rideSpec(kind), seats = rideSeats(s);
+      const place: RideCabin = (index, seed, standing, out) => {
+        const { x, z } = seats[(index * 7 + seed) % seats.length];
+        const px = standing ? Math.sign(x) * 0.22 : x, pz = standing ? z + 0.4 : z;
+        node.localToWorld(out.set(px, s.floor, pz));
+        return seatOf(node)?.place(px, pz, out) ?? node.rotation.y;
+      };
+      node.userData.rideCabin = this.ridePlaces = place;
+    }
+    return body;
+  }
+  /** hráč se veze silničním tunelem: bez počasí a zvuků ulice */
+  underground = false;
+  private readonly rideTunnel = new RideTunnel((mesh) => this.group.add(mesh));
+  /** Vede trasa kolem `s` tunelem, který svět má vymodelovaný? */
+  private realTunnel(line: Line, s: number): boolean {
+    const range = line.tunnels!.find(([a, b]) => s > a - 200 && s < b + 200);
+    if (!range) return false;
+    const [x, z] = line.track.sample((range[0] + range[1]) / 2);
+    return !!transitBoreAt(this.ctx.vehicles?.bores, x, z);
+  }
+  private rideGeo = new Map<RideKind, { id: number; parts?: number[] }>();
+  private ridePlaces: RideCabin | null = null;
+
+  private tmp = new THREE.Vector3();
+  /** bod na koleji (vlak v tunelu je skrytý) */
+  private trackPos(car: Car): THREE.Vector3 {
+    const [x, z] = car.line.track.sample(car.s - TRAIN_CAR / 2);
+    return this.tmp.set(x, this.ctx.collision.groundAt(x, z).y, z);
+  }
+
+  /** Dveře nejblíž bodu na zemi u vozu a směr ven; null u vozů bez dveří nebo když je hráč jinde u soupravy. */
+  doorNear(car: Car, x: number, z: number): { x: number; y: number; z: number; outX: number; outZ: number } | null {
+    const kind = this.rideKind(car), node = car.mesh;
+    if (!kind || !node.visible) return null;
+    node.updateMatrixWorld();
+    const spec = rideSpec(kind), p = node.worldToLocal(new THREE.Vector3(x, node.position.y, z)), h = node.rotation.y;
+    let best: { side: number; z: number } | null = null, score = Infinity;
+    for (const { doors } of spec.sections) for (const d of doors) for (const side of d.side ? [d.side] : [-1, 1]) {
+      const n = Math.abs(d.z - p.z) + (Math.sign(p.x) === side ? 0 : 6);
+      if (n < score) { score = n; best = { side, z: d.z }; }
+    }
+    if (!best || score > 14) return null;
+    const at = node.localToWorld(new THREE.Vector3(best.side * spec.w / 2, 0, best.z)), outX = Math.cos(h) * best.side, outZ = -Math.sin(h) * best.side;
+    return { x: at.x, y: this.ctx.collision.groundAt(at.x + outX, at.z + outZ, node.position.y + 1).y, z: at.z, outX, outZ };
+  }
+
+  /** místo na nástupišti u vozu lanovky stojícího ve stanici, jinde null */
+  funicularExit(car: Car): ReturnType<typeof platformExit> {
+    const { collision } = this.ctx, free = (x: number, y: number, z: number) => !collision.inside(x, z, y + 0.5) && !collision.resolve(x, z, 0.4, y, 1.8).hit;
+    for (const sides of this.funicularSides.values()) { const spot = platformExit(sides, car.mesh.position, free); if (spot) return spot; }
+    return null;
+  }
+
+  exit(car: Car, quiet = false): void {
+    const { player, rig, collision, hud } = this.ctx;
+    const h = car.mesh.rotation.y;
+    let spot: ReturnType<typeof transitVehicleExit> = null;
+    let bore: Bore | undefined;
+    if (car.kind === 'ferry') {
+      // na přístaviště (břeh, ne mokrá buňka GTFS)
+      const st = car.line.variant.stops[car.stoppedAt] ?? car.line.variant.stops[0];
+      spot = transitShoreExit(collision, st.x, st.z);
+    } else {
+      // vystoupit vpravo (k zastávce / nástupišti) na stejné výškové vrstvě, i v tunelu
+      const { x, y, z } = car.kind === 'train' ? this.trackPos(car) : car.mesh.position;
+      const pos = { x, y: Number.isFinite(y) ? y : collision.groundAt(x, z).y, z };
+      bore = car.kind === 'train' ? undefined : transitBoreAt(this.ctx.vehicles?.bores, pos.x, pos.z);
+      if (car.kind === 'funicular') spot = this.funicularExit(car);
+      if (!bore && car.kind !== 'train' && car.kind !== 'funicular') spot = transitWalkExit(collision, pos, h, (px, pz, margin) => onRoad(this.ctx.world.tiles?.get(`${Math.floor(px / 500)},${Math.floor(pz / 500)}`)?.data.roads ?? [], px, pz, margin));
+      spot ??= transitVehicleExit(collision, pos, h, bore, car.kind === 'train' ? 2.6 : TRANSIT_EXIT_RADIUS);
+    }
+    if (!spot) { if (!quiet) hud.notify(t('veh.noExit'), 'bad'); return; }
+    this.riding = this.attending = null;
+    this.early.car = null;
+    player.mode = 'foot';
+    player.setVisible(true);
+    player.spawn(spot.x, spot.z, h, spot.yHint, bore);
+    rig.setMode(6, 1.7, false);
+    rig.firstPersonSeat = false;
+    rig.followPitch = 0.22;
+    rig.firstPerson = this.footView;
+    this.inside = this.seatNode = null;
+    this.rideTunnel.hide();
+    this.underground = false;
+    for (const f of this.onRide) f(null);
+  }
+
+  private forceExit(car: Car, quiet = false): void {
+    if (!quiet) this.ctx.hud.notify(t('transit.terminus'), 'info');
+    this.exit(car, quiet);
+  }
+
+  /** nejbližší zastávka (pro telefon / mapu) */
+  nearestStop(x: number, z: number) {
+    let best = this.stops[0], bd = Infinity;
+    for (const s of this.stops) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
+    return { stop: best, dist: bd };
+  }
+
+  formatPrice(n: number) { return formatKc(n); }
+}
+
+/** Jedna textura všech směrů GTFS. Čelní a boční tabule tramvají, autobusů a trolejbusů tvoří na voze jediný mesh
+ * místo původní samostatné čelní cedule; ostatním druhům zůstává číslo na čele. */
+class LineSignAtlas {
+  private cells = new Map<string, number>();
+  private material: THREE.MeshBasicMaterial;
+  private rows: number;
+  private static COLS = 8;
+  private full(l: Line) { return ['tram', 'bus', 'trolleybus'].includes(l.route.mode); }
+  private key(l: Line) {
+    return this.full(l) ? l.route.short + ' ' + l.variant.headsign : l.route.short;
+  }
+
+  constructor(lines: Line[]) {
+    for (const l of lines) {
+      const k = this.key(l);
+      if (!this.cells.has(k)) this.cells.set(k, this.cells.size);
+    }
+    const cols = LineSignAtlas.COLS, w = 256, h = 48;
+    this.rows = Math.max(1, Math.ceil(this.cells.size / cols));
+    const canvas = document.createElement('canvas');
+    canvas.width = cols * w; canvas.height = this.rows * h;
+    const c = canvas.getContext('2d')!;
+    c.fillStyle = '#101514'; c.fillRect(0, 0, canvas.width, canvas.height);
+    c.textBaseline = 'middle'; c.fillStyle = '#ffcb63';
+    for (const [k, i] of this.cells) {
+      const x = (i % cols) * w, y = Math.floor(i / cols) * h + h / 2;
+      const split = k.indexOf(' ');
+      c.font = 'bold 43px sans-serif'; c.textAlign = split < 0 ? 'center' : 'left';
+      c.fillText(split < 0 ? k : k.slice(0, split), x + (split < 0 ? w / 2 : 5), y, 62);
+      if (split >= 0) {
+        c.font = 'bold 31px sans-serif'; c.fillText(k.slice(split + 1), x + 70, y, w - 76);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.material = new THREE.MeshBasicMaterial({ map: tex });
+  }
+
+  /** samostatná cedule w × h se středem v počátku, čelem k +z (vozy Ultra) */
+  plate(line: Line, w: number, h: number, short = false): THREE.Mesh {
+    const geo = new THREE.PlaneGeometry(w, h), uv = geo.attributes.uv, i = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS, full = this.full(line);
+    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i % cols + (full ? uv.getX(j) * (short ? 0.27 : 1) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / this.rows);
+    return new THREE.Mesh(geo, this.material);
+  }
+
+  make(line: Line, [y, z]: readonly [number, number], tram?: TramType) {
+    const full = !!tram || this.full(line);
+    const planes = [new THREE.PlaneGeometry(full ? 1.65 : 1.2, full ? 0.39 : 0.45).translate(0, y, z)];
+    if (full) planes.push(new THREE.PlaneGeometry(2.15, 0.39).rotateY(-Math.PI/2).translate(-1.27, y, z - 4.2));
+    const geo = planes.length === 1 ? planes[0] : mergeGeometries(planes);
+    const uv = geo.attributes.uv, i = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS;
+    for (let j = 0; j < uv.count; j++) {
+      uv.setXY(j, (i % cols + (full ? uv.getX(j) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / this.rows);
+    }
+    return new THREE.Mesh(geo, this.material);
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "source": "© OpenStreetMap contributors, ODbL 1.0",
+  "snapshot": "2026-12-01T00:00:00Z",
+  "publicAccess": [
+    { "osm": "way/34167290", "access": "yes" },
+    { "osm": "way/112674749", "access": "yes" },
+    { "osm": "way/433244966", "access": "yes" },
+    { "osm": "way/1420809579", "access": "yes" }
+  ]
+}

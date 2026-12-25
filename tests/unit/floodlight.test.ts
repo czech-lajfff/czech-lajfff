@@ -1,0 +1,192 @@
+import { BLACK_TOWER, EAST_GATE, FOREWALL } from '../../src/world/castle/blackTowerPlan';
+import { LOBKOWICZ } from '../../src/world/castle/lobkowiczPlan';
+import { PALACE_PARTS } from '../../src/world/castle/castlePlan';
+import { toWorld } from '../../src/world/castle/castleMesh';
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { applyFloodlight, CASTLE_AREA, castleLit, floodFill, GABLE_LIGHT, floodUniforms, floodlightEffectRemaining, nearestFloodZonePoint, plasterGlow, setFloodlightColorEffect, setStreetLit, STREET_LIT, streetGlow, ultraFlood, updateFloodlightEffect, zoneMask } from '../../src/world/floodlight';
+import { FLOODLIT, type FloodZone } from '../../src/data/floodlit';
+import { statueFrames, statueZone, type DeckLine } from '../../src/world/charlesLayout';
+import { TOWERS, siteZone } from '../../src/world/landmarkRules';
+import { decodeTile } from '../../src/data/worldCodec.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import type { CharlesStatue } from '../../src/data/charlesBridge';
+import { FENCE_SHADE } from '../../src/world/maiselFence';
+import { MODELS } from '../../src/world/ultra/landmarks/models';
+import { toLocal } from '../../src/geo/proj';
+// @ts-expect-error — sdílený JS modul pipeline
+import { BBOX } from '../../tools/lib/proj.mjs';
+
+describe('noční nasvícení památek', () => {
+  it('maska zóny: uvnitř 1, za okrajem měkce k 0, natočení', () => {
+    const z: FloodZone = { name: 't', x: 100, z: 50, angle: Math.PI / 2, hx: 20, hz: 5 };
+    expect(zoneMask([z], 100, 50)).toBe(1);
+    // osa x zóny míří po natočení o 90° podél +z: 20 m podél z ještě uvnitř, podél x už ne
+    expect(zoneMask([z], 100, 69)).toBe(1);
+    expect(zoneMask([z], 106.5, 50)).toBeCloseTo(0.5);
+    expect(zoneMask([z], 109, 50)).toBe(0);
+  });
+
+  it('Staronová synagoga a Židovská radnice nemají reflektory, jen slabé světlo ulice u země', () => {
+    expect(streetGlow(2)).toBeLessThan(0.5);
+    expect(streetGlow(12)).toBeLessThan(0.1);
+    expect(streetGlow(25)).toBeGreaterThan(0);
+    expect(MODELS.jewishTownHall).toMatchObject({ flood: 0, farFlood: 'street' });
+    // Staronová má jediný reflektor, na východní štít: normála štítu je osa střechy (−z rámce)
+    expect(MODELS.staronovaSynagogue.farFlood).toBe('gable'); expect(STREET_LIT[0]).toBe('staronovaSynagogue');
+    const roof = TOWERS.find((t) => t.key === 'staronovaSynagogue')!.a;
+    expect(GABLE_LIGHT.x * Math.sin(roof) - GABLE_LIGHT.z * Math.cos(roof)).toBeGreaterThan(0.999);
+    expect(GABLE_LIGHT.x).toBeGreaterThan(0.9);
+    const sites = STREET_LIT.map((key) => TOWERS.find((t) => t.key === key)!);
+    const zones = sites.map((t) => ({ name: t.key, x: t.c[0], z: t.c[1], angle: t.a, hx: t.w / 2 + 1, hz: t.d / 2 + 1 }));
+    // ostatní památky Josefova zůstávají mimo
+    for (const t of TOWERS) if (!(STREET_LIT as readonly string[]).includes(t.key)) for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+      const c = Math.cos(t.a), s = Math.sin(t.a), x = u * t.w / 2, z = v * t.d / 2;
+      expect(zoneMask(zones, t.c[0] + x * c - z * s, t.c[1] + x * s + z * c), t.key).toBe(0);
+    }
+    setStreetLit(zones);
+    expect(floodUniforms.uFloodStreetA.value[1].x).toBe(sites[1].c[0]);
+    expect(floodUniforms.uFloodStreetB.value[0].x).toBeCloseTo(sites[0].w / 2 + 1);
+    setStreetLit([]);
+    expect(floodUniforms.uFloodStreetB.value.every((b) => b.x === 0)).toBe(true);
+    const m = new THREE.MeshStandardMaterial(); applyFloodlight(m, 'landmarks');
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    m.onBeforeCompile(sh as never, null as never);
+    expect(sh.vertexShader).toContain('vFloodStreet = max(');
+    expect(sh.fragmentShader).toContain('streetGlow(vFloodY), vFloodStreet)');
+    expect(sh.fragmentShader).toContain('vFloodGable * gableLight(');
+  });
+
+  it('nabídne nejbližší hranu zóny a dočasnou barvu plynule obnoví', () => {
+    const zone: FloodZone = { name: 'věž', x: 100, z: 50, angle: 0, hx: 10, hz: 4 };
+    expect(nearestFloodZonePoint(zone, 120, 50)).toEqual({ x: 110, z: 50 });
+    expect(nearestFloodZonePoint(zone, 100, 50)).toEqual({ x: 100, z: 54 });
+    expect(setFloodlightColorEffect(zone, 100, 10)).toBe(true);
+    expect(floodlightEffectRemaining(100)).toBe(10);
+    expect(setFloodlightColorEffect(zone, 101, 10)).toBe(false);
+    updateFloodlightEffect(101.2);
+    expect(floodUniforms.uFloodHackOn.value).toBeCloseTo(0.5, 1);
+    updateFloodlightEffect(108.8);
+    expect(floodUniforms.uFloodHackOn.value).toBeCloseTo(0.5, 1);
+    expect(floodlightEffectRemaining(108.8)).toBeCloseTo(1.2);
+    updateFloodlightEffect(110);
+    expect(floodUniforms.uFloodHackOn.value).toBe(0);
+  });
+
+  it('Ultra: Hrad po půlnoci zhasne, ostatní památky svítí dál a po snímku je vše zpět', () => {
+    const inside = FLOODLIT.filter((q) => zoneMask([CASTLE_AREA], q.x, q.z) === 1).map((q) => q.name);
+    expect(inside).toHaveLength(7);
+    expect(inside.every((n) => /hrad|Víta|Jiří/.test(n))).toBe(true);
+    expect([18, 23.9, 0, 5].map(castleLit)).toEqual([true, true, false, false]);
+    const half = floodUniforms.uFloodB.value, before = half.map((b) => b.x);
+    const evening = ultraFlood(22);
+    expect(half.map((b) => b.x)).toEqual(before);
+    expect(floodUniforms.uFloodUltra.value.x).toBeGreaterThan(0);
+    evening();
+    const night = ultraFlood(1);
+    expect(half.filter((b) => b.x === 0)).toHaveLength(7);
+    night();
+    expect(half.map((b) => b.x)).toEqual(before);
+    expect(floodUniforms.uFloodUltra.value.toArray()).toEqual([0, 0]);
+  });
+
+  it('Ultra: podrobné průčelí Hradu leží celé v zóně, která po půlnoci zhasne, Staroměstská mostecká věž mimo ni', () => {
+    const lit: string[] = [];
+    for (const [id, part] of PALACE_PARTS) {
+      if ([LOBKOWICZ, BLACK_TOWER, FOREWALL, EAST_GATE].includes(id)) continue; // východní konec Hradu má v Ultra flood: 0
+      const { walls, slopes } = part();
+      for (const [u, v] of [...walls.flatMap((w) => w.p), ...slopes.flatMap((q) => [...q.eave, ...q.ridge])]) {
+        const [x, z] = toWorld(u, v), on = 1 - zoneMask([CASTLE_AREA], x, z);
+        if (on > 0) lit.push(`${id}: ${u}, ${v} (${on.toFixed(2)})`);
+      }
+    }
+    expect(lit).toEqual([]);
+    expect(zoneMask([CASTLE_AREA], ...toLocal(50.08626, 14.41352))).toBe(0);
+  });
+
+  it('za soumraku svítí reflektory v Ultra slaběji a průčelí vrací světlo na zem; v noci beze změny', () => {
+    const night = floodUniforms.uFloodNight, keep = night.value, fill = new THREE.Color(), zone = FLOODLIT[1];
+    night.value = 0.96;
+    const dusk = ultraFlood(16, 1);
+    expect(night.value).toBeLessThan(0.5);
+    expect(floodFill(zone.x, zone.z, 1, fill).r).toBeGreaterThan(0.1);
+    dusk();
+    expect(night.value).toBe(0.96);
+    const late = ultraFlood(22, 0);
+    expect(night.value).toBe(0.96);
+    late();
+    expect(floodFill(zone.x, zone.z, 0, fill).r).toBe(0);
+    expect(floodFill(5000, 5000, 1, fill).r).toBe(0);
+    night.value = keep;
+  });
+
+  it('zóny z OSM leží v herní oblasti a mají rozumnou velikost', () => {
+    const [x0, z0] = toLocal(BBOX.north, BBOX.west), [x1, z1] = toLocal(BBOX.south, BBOX.east);
+    expect(FLOODLIT.length).toBeGreaterThanOrEqual(20);
+    for (const q of FLOODLIT) {
+      expect(q.x).toBeGreaterThan(x0); expect(q.x).toBeLessThan(x1);
+      expect(q.z).toBeGreaterThan(z0); expect(q.z).toBeLessThan(z1);
+      expect(Math.min(q.hx, q.hz)).toBeGreaterThan(5);
+      expect(Math.max(q.hx, q.hz)).toBeLessThan(200);
+    }
+    // Týnský chrám (věže stojí u západního průčelí, ~ 50.08755 N, 14.42240 E)
+    const [tx, tz] = toLocal(50.08755, 14.4224);
+    expect(zoneMask(FLOODLIT.filter((q) => q.name === 'Týnský chrám'), tx, tz)).toBe(1);
+  });
+
+  it('zóna ztlumení kryje sochy na parapetech, ne místa za krajními sochami (mostecké věže)', () => {
+    const line: DeckLine = { pts: [0, 0, 200, 0], heights: [10, 10], hw: 5 };
+    const st = (id: number, x: number, z: number): CharlesStatue => ({ id, name: `s${id}`, lat: x, lon: z, kind: 'saint', cast: 'M' });
+    const frames = statueFrames([line], [st(1, 20, 5.5), st(2, 100, -5.5), st(3, 180, 5.5)], (a, b) => [a, b]);
+    const q = { name: 'most', ...statueZone(frames)! };
+    for (const f of frames) expect(zoneMask([q], f.x, f.z)).toBe(1);
+    expect(zoneMask([q], 100, 0)).toBe(1);
+    expect(zoneMask([q], 5, 0)).toBe(0);
+    expect(zoneMask([q], 195, 0)).toBe(0);
+  });
+
+  it('Letohrádek bez reflektorů: zóna kryje celý půdorys z OSM a jinou památku nezasáhne', () => {
+    const q = siteZone('belvedere')!, dir = new URL('../../public/data/world/', import.meta.url);
+    let corners = 0;
+    for (const f of readdirSync(dir).filter((n) => n.startsWith('t_'))) {
+      const raw = readFileSync(new URL(f, dir));
+      for (const b of decodeTile(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)).buildings) if (b.id === 251243578) for (let i = 0; i < b.p.length; i += 2) { corners++; expect(zoneMask([q], b.p[i], b.p[i + 1])).toBeGreaterThan(0.99); }
+    }
+    expect(corners).toBeGreaterThan(3);
+    for (const t of TOWERS) if (t.key !== 'belvedere') expect(zoneMask([q], t.c[0], t.c[1]), t.key).toBe(0);
+  });
+
+  it('katalog zón: jména jsou vyplněná a jedinečná, zón je 26', () => {
+    expect(FLOODLIT).toHaveLength(26);
+    const names = FLOODLIT.map(z => z.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) expect(name.trim().length).toBeGreaterThan(0);
+  });
+
+  it('katalog zón: natočení a rozměry jsou konečné, polorozměry kladné', () => {
+    for (const z of FLOODLIT) {
+      expect(Number.isFinite(z.angle), z.name).toBe(true);
+      expect(z.angle, z.name).toBeGreaterThanOrEqual(-Math.PI);
+      expect(z.angle, z.name).toBeLessThanOrEqual(Math.PI);
+      expect(z.hx, z.name).toBeGreaterThan(0);
+      expect(z.hz, z.name).toBeGreaterThan(0);
+      expect(Number.isFinite(z.x) && Number.isFinite(z.z), z.name).toBe(true);
+    }
+  });
+});
+
+it('světlejší omítka běžného modelu zůstane i v noci světlejší než stěna', () => {
+  let last = 0;
+  for (let l = 0.02; l <= 1; l += 0.02) { const g = plasterGlow(l); expect(g).toBeGreaterThan(last); last = g; }
+  // pilastry Klementina proti stěně; bílá omítka se přitom nepřepálí
+  const light = (c: string): number => { const { r, g, b } = new THREE.Color(c); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  expect(plasterGlow(light('#eedcba')) / plasterGlow(light('#ddc096'))).toBeGreaterThan(1.08);
+  expect(plasterGlow(light('#ece7db'))).toBeLessThan(0.42);
+});
+
+it('v noci zešedne jen modrá mříž, bronz hyder na Čechově mostě si barvu drží', () => {
+  const source = readFileSync('src/world/ultra/landmarks/cech.ts', 'utf8'), shade = source.match(/\bSHADE = (0\.\d+)/)?.[1];
+  expect(shade).toBeDefined();
+  expect(Math.abs(Number(shade) - FENCE_SHADE)).toBeGreaterThan(0.02);
+  expect(readFileSync('src/world/ultra/landmarks/stone.ts', 'utf8')).toMatch(/if \(abs\(vKind\.z - \$\{FENCE_SHADE\.toFixed\(2\)\}\) < 0\.004\) diffuseColor\.rgb = nightPaint/);
+});

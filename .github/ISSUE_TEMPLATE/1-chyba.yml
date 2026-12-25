@@ -1,0 +1,48 @@
+name: Chyba / Bug
+description: Něco v simulaci nefunguje. / Something is broken.
+title: "[Chyba]: "
+labels: ["type: bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Piš česky nebo anglicky. Nevkládej hesla ani osobní údaje. / Write in Czech or English. Do not include passwords or personal data.
+  - type: textarea
+    id: what
+    attributes:
+      label: Co se stalo a co se mělo stát / What happened and what you expected
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Postup, jak chybu vyvolat / Steps to reproduce
+      placeholder: "1. Start Real life mode\n2. Walk to Charles Bridge\n3. …"
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Verze simulace / Simulation version
+      description: Najdeš ji na úvodní obrazovce nebo v pauze pod „Nahlásit chybu“. / Shown on the title screen or in the pause menu under “Report a problem”.
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Prohlížeč, systém a grafická karta / Browser, OS and graphics card
+      placeholder: Firefox 140, Windows 11, Intel UHD 630
+    validations: { required: true }
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: Jak často / How often
+      options: ["Vždy / Always", "Někdy / Sometimes", "Jednou / Once"]
+    validations: { required: true }
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Snímek, video nebo hlášení z konzole / Screenshot, video or console log
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Kontrola / Check
+      options:
+        - label: Stejné hlášení se mi nepodařilo najít a chybu můžu potvrdit z vlastní zkušenosti v simulaci. / I searched for a matching report and found none. I encountered the bug myself in the simulation.
+          required: true

@@ -1,0 +1,79 @@
+# Statický server simulace (Docker). Port z PORT (výchozí 8080), přístup z ACCESS_MODE (deploy/start.sh).
+# Blok (security-headers) čte i tools/cloudflare-release.mjs, aby Cloudflare posílal stejné hlavičky.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(security-headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-IcgaYnPcPJFsIDcdDJO8KVx3P7i1VYboCNgA7cIR1eQ='; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.open-meteo.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
+
+(access-public) {
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+}
+
+(access-password) {
+	# Kontrola stavu běží uvnitř kontejneru a heslo nezná.
+	@protected not path /healthz
+	basic_auth @protected bcrypt "Czech LajFFF" {
+		{$TEST_USER} {$TEST_PASSWORD_HASH}
+	}
+	header X-Robots-Tag "noindex, nofollow"
+	# Obsah za heslem smí uložit jen prohlížeč, ne sdílená mezipaměť.
+	header @hashed Cache-Control "private, max-age=31536000, immutable"
+}
+
+:{$PORT:8080} {
+	root * /srv
+	# .br/.gz připravené při buildu (tools/precompress.mjs), ostatní komprimovat za běhu
+	file_server {
+		precompressed br gzip
+	}
+	encode zstd gzip
+
+	respond /healthz 200
+
+	# Neměnné jsou jen existující soubory v obsahu adresovaném otiskem.
+	@hashed {
+		path_regexp fingerprint ^/(assets/[^/]+-[A-Za-z0-9_-]{8}[.](js|css|svg|wasm|bin|json|jpg|png|webp|woff2)|data/[a-f0-9]{64}/.+)$
+		file
+	}
+	header ?Cache-Control "no-cache"
+	import security-headers
+	import access-{$ACCESS_MODE}
+	# Čas souboru nese otisk obsahu (tools/content-times.mjs), jako datum nedává smysl; stačí ETag.
+	header {
+		-Server
+		-Last-Modified
+	}
+
+	# Chybu (401, 404) si prohlížeč nesmí uložit jako neměnný soubor.
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}"
+	}
+
+	# Bez IP adres, hlaviček a jmen návštěvníků.
+	log {
+		output stdout
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
+			request>tls delete
+			user_id delete
+			resp_headers delete
+		}
+		level WARN
+	}
+}

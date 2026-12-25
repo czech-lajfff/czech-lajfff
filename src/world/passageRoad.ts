@@ -1,0 +1,14 @@
+import type { RoadRec } from '../data/types';
+import ids from '../data/passageIds.json';
+
+// bp ve stávajícím formátu znamená také běžné covered=yes a krátké podchody.
+// Jen potvrzené cesty OSM v úrovni ulice otevírají fasádu a vstupují do pěších tras.
+const ID = new Set(ids);
+/**
+ * `covered=arcade` v OSM, ale ve skutečnosti chodba za plným průčelím: palác Pachtů z Rájova má do Celetné okna s mřížemi
+ * a vstupy jen na koncích domu.
+ */
+const INDOOR = new Set([429857203]);
+/** podloubí s oblouky do ulice (world/arcades.ts) */
+export const isArcade = (road: Pick<RoadRec, 'arc'> & { id?: number }): boolean => !!road.arc && !INDOOR.has(road.id ?? 0);
+export const isBuildingPassage = (road: RoadRec): boolean => !!road.bp && (ID.has(road.id) && !road.arc || INDOOR.has(road.id));

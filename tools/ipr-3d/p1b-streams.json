@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "district": "Praha 1",
+  "districtCode": 500054,
+  "freeSlotRange": [
+    22120,
+    59999
+  ],
+  "slotBlockSize": 256,
+  "streams": [
+    {
+      "stream": "P1B-01",
+      "section": "p1-06",
+      "slots": [
+        23000,
+        23255
+      ],
+      "tiles": [
+        [
+          -5,
+          0
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "roofs": 11,
+      "sectionGzipEstimate": 42880,
+      "tileGzipEstimate": {
+        "-5/0": 4663,
+        "1/2": 2275
+      }
+    }
+  ]
+}

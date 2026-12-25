@@ -1,0 +1,46 @@
+#god-panel-button, #god-switch, #god-panel button {
+  color: #fff; background: #294354; border: 1px solid #728997; border-radius: .5rem;
+  font: inherit; padding: .5rem .75rem; cursor: pointer;
+}
+#god-panel-button { position: fixed; top: .7rem; left: 50%; transform: translateX(-50%); z-index: 5; }
+#god-panel {
+  color: #eef4f7; background: #192731; border: 1px solid #718494; border-radius: .85rem;
+  width: min(32rem,90vw); max-height: 85vh; overflow: auto; padding: 1rem 1.25rem;
+  font: 1rem/1.4 system-ui;
+}
+#god-panel::backdrop { background: #101923aa; }
+#god-panel h2 { margin: 0 0 .6rem; }
+#god-panel #god-manifestations { border-top: 1px solid #617583; border-bottom: 1px solid #617583; margin: .8rem 0; padding: .3rem 0 .8rem; }
+#god-panel #god-manifestations h3 { margin: .45rem 0; font-size: 1.05rem; }
+#god-panel #god-manifestations p { margin: .45rem 0; }
+#god-panel #god-character-status { display: block; min-height: 1.4em; color: #ffe193; }
+#god-panel p { margin: .65rem 0; }
+#god-panel fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; margin: .8rem 0; padding: .6rem .75rem .75rem; border: 1px solid #536a78; border-radius: .55rem; }
+#god-panel legend { padding: 0 .3rem; color: #c5d6e0; }
+#god-panel fieldset label { display: inline-flex; align-items: center; gap: .35rem; }
+#god-panel #god-vehicle { min-width: 13rem; }
+#god-panel button:disabled { opacity: .5; cursor: default; }
+#god-panel fieldset { display: grid; grid-template-columns: 1fr auto; gap: .45rem .7rem; margin: .7rem 0; border: 1px solid #526876; border-radius: .55rem; }
+#god-panel fieldset legend { padding: 0 .35rem; }
+#god-panel fieldset small { grid-column: 1 / -1; color: #b6c8ce; }
+#god-panel :is(input,select) { max-width: 100%; font: inherit; }
+#god-panel input[type=number] { width: 5rem; }
+#god-panel canvas { display: block; width: 100%; cursor: crosshair; }
+#god-panel output { color: #ffe193; }
+#god-panel .god-world-settings { margin: .9rem 0; padding: .65rem .75rem; border: 1px solid #536a78; border-radius: .55rem; }
+#god-panel .god-world-settings h3 { margin: 0 0 .45rem; font-size: 1.05rem; }
+#god-panel .god-density { display: grid; gap: .15rem; margin: .45rem 0; }
+#god-panel .god-density span { display: flex; justify-content: space-between; gap: .5rem; }
+#god-panel .god-density input[type=range] { width: 100%; }
+#god-panel .god-limit { margin: .25rem 0 .55rem; color: #c3d0d6; font-size: .88rem; }
+#god-camera-view {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: transparent; color: white; touch-action: none;
+}
+#god-camera-view::backdrop { background: transparent; }
+#god-camera-view section {
+  position: absolute; bottom: .75rem; right: .75rem; padding: .8rem; border-radius: .6rem;
+  background: #192731e8; width: min(22rem,85vw); font: 1rem/1.35 system-ui;
+}
+#god-camera-view p { margin: .4rem 0; }
+#god-camera-view button { padding: .45rem; margin: .15rem 0; }

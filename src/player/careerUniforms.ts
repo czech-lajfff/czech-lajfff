@@ -1,0 +1,50 @@
+// Visual reference: DPP's 2024 uniform pilot describes a tram driver's light-blue polo with navy trousers,
+// and a long navy cold-weather jacket. No logo, reflective graphic or protected artwork is reproduced:
+// https://www.dpp.cz/spolecnost/aktuality/detail/66_2750-nove-uniformy-zamestnancu-dpp
+// Unlocks derive from permanent profession ranks.
+import { sanitizeLook, type CareerUniform, type PlayerLook } from './playerLook';
+
+export const CAREER_UNIFORM_RANK: Readonly<Record<CareerUniform, number>> = {
+  'tram-summer': 2,
+  'tram-winter': 3,
+  'ems-duty': 1,
+  'police-duty': 1,
+};
+
+export type UniformRanks = Readonly<{ tram: number; ambulance: number; police: number }>;
+export const DEFAULT_UNIFORM_RANKS: UniformRanks = Object.freeze({ tram: 1, ambulance: 1, police: 1 });
+const SERVICE_OF: Readonly<Partial<Record<CareerUniform, keyof UniformRanks>>> = {
+  'tram-summer': 'tram', 'tram-winter': 'tram', 'ems-duty': 'ambulance', 'police-duty': 'police',
+};
+
+function rankFor(uniform: CareerUniform, ranks: number | UniformRanks): number {
+  return typeof ranks === 'number' ? ranks : ranks[SERVICE_OF[uniform]!];
+}
+
+export function careerUniformUnlocked(uniform: CareerUniform, rank: number | UniformRanks): boolean {
+  const serviceRank = rankFor(uniform, rank);
+  return Number.isFinite(serviceRank) && serviceRank >= CAREER_UNIFORM_RANK[uniform];
+}
+
+/** Apply an outfit while preserving body, skin, hair and hairstyle. */
+export function wearCareerUniform(look: PlayerLook, uniform: CareerUniform): PlayerLook {
+  const clothes = uniform === 'tram-summer' ?
+    { cut: 'casual', top: 0x8db6ce, bottom: 0x182b48, shoes: 0x17191d, accent: look.accent, sleeves: 'short' } :
+    uniform === 'tram-winter' ?
+      { cut: 'coat', top: 0x202e45, bottom: 0x182b48, shoes: 0x17191d, accent: look.accent, sleeves: 'long' } :
+      uniform === 'ems-duty' ?
+        { cut: 'casual', top: 0xd7df37, bottom: 0x273b4b, shoes: 0x17191d, accent: 0x263e50, sleeves: 'long' } :
+        { cut: 'casual', top: 0x172b48, bottom: 0x172b48, shoes: 0x17191d, accent: 0xd8dfe5, sleeves: 'long' };
+  return sanitizeLook({ ...look, ...clothes, legs: 'covered', uniform });
+}
+
+/** Switching to personal clothes clears the preset marker but retains its colours for further editing. */
+export function personalClothes(look: PlayerLook): PlayerLook {
+  const { uniform: _uniform, ...personal } = look;
+  return sanitizeLook(personal);
+}
+
+/** Remove a persisted uniform preset when the selected save does not contain its career unlock. */
+export function reconcileCareerUniform(look: PlayerLook, rank: number | UniformRanks): PlayerLook {
+  return look.uniform && !careerUniformUnlocked(look.uniform, rank) ? personalClothes(look) : look;
+}

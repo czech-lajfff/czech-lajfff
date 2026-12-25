@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Zranitelnost / Security
+    url: https://github.com/czech-lajfff/czech-lajfff/security/advisories/new
+    about: Bezpečnostní chyby hlas jen soukromě. / Report security issues privately.

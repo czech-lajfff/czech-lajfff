@@ -1,0 +1,96 @@
+// Jediné místo, kudy hra kreslí hlavní pohled: přímo na plátno, v Ultra přes řetězec efektů (docs/ULTRA.md).
+import type { Camera, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { loadLate } from '../core/loadLate';
+import type { UltraPart } from '../settings/graphicsParts';
+import type { UltraPipeline } from './UltraPipeline';
+import type { UltraWorld, UltraWorldContext } from './UltraWorld';
+
+export class SceneView {
+  private wanted = false;
+  private pipeline: UltraPipeline | null = null;
+  private world: UltraWorld | null = null;
+  /** řetězec kreslí až po přípravě shaderů pro HDR cíl; do té doby se kreslí přímo */
+  private live = false;
+  private off: readonly UltraPart[] = [];
+  private pending: Promise<void> = Promise.resolve();
+  /** právě běží celoobrazovkové průchody (Game podle toho nepřepíše počty stínového průchodu) */
+  composing = false;
+
+  constructor(private renderer: WebGLRenderer) {
+    // Klíč programu závisí na cíli kreslení (tone mapping a barevný prostor). V Ultra proto všechny předkompilace
+    // hlavního pohledu musí proběhnout pro HDR cíl, jinak by se shadery překládaly až při prvním vykreslení.
+    const compile = renderer.compile.bind(renderer);
+    renderer.compile = (scene, camera, targetScene) => {
+      if (!this.pipeline || renderer.getRenderTarget()) return compile(scene, camera, targetScene);
+      renderer.setRenderTarget(this.pipeline.sceneTarget);
+      try { return compile(scene, camera, targetScene); } finally { renderer.setRenderTarget(null); }
+    };
+  }
+
+  /** kreslí se právě přes řetězec Ultra */
+  get ultra(): boolean { return this.live; }
+  /** popis průchodů a velikostí cílů pro ladění; mimo Ultra null */
+  get info(): ReturnType<UltraPipeline['describe']> | null { return this.live ? this.pipeline!.describe() : null; }
+  /** počká, až je řetězec načtený a připravený */
+  get ready(): Promise<void> { return this.pending; }
+
+  /** shadery města se nejdřív přeloží pro HDR cíl a s odlesky, teprve pak se obraz přepne */
+  setUltra(on: boolean, context: () => UltraWorldContext, off: readonly UltraPart[] = []): void {
+    this.off = off;
+    this.pipeline?.setParts(off);
+    this.world?.setParts(off);
+    if (on === this.wanted) return;
+    this.wanted = on;
+    if (!on) {
+      this.stop();
+      return;
+    }
+    this.pending = this.start(context());
+  }
+
+  private stop(): void {
+    this.live = false;
+    this.world?.dispose();
+    this.pipeline?.dispose();
+    this.world = this.pipeline = null;
+  }
+
+  private async start(context: UltraWorldContext): Promise<void> {
+    try {
+      const [{ UltraPipeline }, { UltraWorld }] = await Promise.all([
+        loadLate(() => import('./UltraPipeline')), loadLate(() => import('./UltraWorld')),
+      ]);
+      if (!this.wanted || this.pipeline) return;
+      const pipeline = this.pipeline = new UltraPipeline(this.renderer, this.off);
+      const world = this.world = new UltraWorld(this.renderer, context);
+      world.setParts(this.off);
+      await world.prepare().catch(() => {});
+      // hráč mohl Ultra mezitím vypnout
+      if (this.pipeline !== pipeline) return;
+      world.enable();
+      this.live = true;
+    } catch (error) {
+      // Bez modulu se hraje dál s běžným obrazem; příští přepnutí na Ultra to zkusí znovu.
+      this.wanted = false;
+      this.stop();
+      console.warn('Efekty Ultra se nepodařilo načíst.', error);
+    }
+  }
+
+  /** 0 = den, 1 = noc (`Game.applyViewLighting`) */
+  night = 0;
+
+  render(scene: Scene, camera: Camera): void {
+    if (!this.live) { this.renderer.render(scene, camera); return; }
+    this.world!.update();
+    this.pipeline!.night = this.night;
+    this.pipeline!.sky = scene.environment;
+    const restore = scene.environment ? this.world!.light() : null;
+    this.pipeline!.air = scene.environment ? this.world!.air() : null;
+    this.pipeline!.ambient = scene.environment ? this.world!.ambient : (scene.userData.ambient as number | undefined) ?? 0;
+    this.pipeline!.time = performance.now() / 1000 % 1000;
+    try { this.pipeline!.renderScene(scene, camera); } finally { restore?.(); }
+    this.composing = true;
+    try { this.pipeline!.compose(camera as PerspectiveCamera); } finally { this.composing = false; }
+  }
+}

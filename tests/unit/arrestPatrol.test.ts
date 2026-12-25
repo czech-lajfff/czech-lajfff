@@ -1,0 +1,9 @@
+import { describe, it, expect } from 'vitest';
+import { emptyPatrol, patrolRemoved, stepArrestPatrol, type PatrolInput } from '../../src/law/arrestPatrol';
+const base: PatrolInput = { dt: 1, wantedLevel: 4, role: 'initiator', fightsEnabled: true, outdoorsOnFoot: true, transferring: false, distance: 1, incidentId: 'incident-1' };
+describe('pěší policejní hlídka', () => {
+  it('nevyvolá zásah pro obránce, vypnuté rvačky ani nízkou pozornost', () => { for (const change of [{ role: 'defender' as const }, { fightsEnabled: false }, { wantedLevel: 3 }]) expect(stepArrestPatrol(emptyPatrol(), { ...base, ...change }).spawn).toBe(false); });
+  it('dopadne po nepřerušeném kontaktu a nepředá incident znovu po obnovení', () => { const spawned = stepArrestPatrol(emptyPatrol(), base); expect(spawned.spawn).toBe(true); const near = stepArrestPatrol(spawned.state, base); expect(near.caught).toBe(false); const caught = stepArrestPatrol(near.state, { ...base, dt: 0.5 }); expect(caught.caught).toBe(true); const restored = JSON.parse(JSON.stringify(patrolRemoved(caught.state))); expect(stepArrestPatrol(restored, base).spawn).toBe(false); });
+  it('kontakt přeruší interiér, jízda, přesun i vzdálení', () => { for (const change of [{ outdoorsOnFoot: false }, { transferring: true }, { distance: 2 }]) { const near = stepArrestPatrol({ ...emptyPatrol(), phase: 'near', contactSeconds: 1.4 }, { ...base, ...change }); expect(near.caught).toBe(false); expect(near.state.contactSeconds).toBe(0); } });
+  it('při útěku nebo vyprchání hledanosti odchází', () => { for (const change of [{ distance: 81 }, { wantedLevel: 0 }]) { const result = stepArrestPatrol({ ...emptyPatrol(), phase: 'approaching' }, { ...base, ...change }); expect(result.destination).toBe('away'); expect(result.remove).toBe(true); } });
+});

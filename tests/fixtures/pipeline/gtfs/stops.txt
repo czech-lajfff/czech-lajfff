@@ -1,0 +1,14 @@
+stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
+T1,Západ,50.08700,14.40950,0,
+T2,Most,50.08700,14.41350,0,
+T3,Východ,50.08700,14.41700,0,
+S1,Staroměstská (test),50.08840,14.41660,1,
+S1P,Staroměstská (test),50.08840,14.41660,0,S1
+S1E,Vstup S1,50.08820,14.41620,2,S1
+S2,Čapí (test),50.08580,14.40920,1,
+S2P,Čapí (test),50.08580,14.40920,0,S2
+RS1,Nádraží Západ (test),50.08850,14.40950,1,
+RS1P,Nádraží Západ (test),50.08850,14.40950,0,RS1
+RT,Odb Test,50.08850,14.41300,0,
+RS2,Nádraží Východ (test),50.08850,14.41750,1,
+RS2P,Nádraží Východ (test),50.08850,14.41750,0,RS2

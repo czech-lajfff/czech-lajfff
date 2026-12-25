@@ -1,0 +1,568 @@
+{
+ "prohlizec": "chromium 141.0.7390.37",
+ "zateze": {
+  "auto1": {
+   "nazev": "1 auto",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.035,
+     "p95_ms": 0.055,
+     "p99_ms": 0.13,
+     "prvni_2s_p95_ms": 0.065,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.03,
+      0.04
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 0.085,
+     "p95_ms": 0.16,
+     "p99_ms": 0.3,
+     "prvni_2s_p95_ms": 0.145,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.07,
+      0.1
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 0.115,
+     "p95_ms": 0.19,
+     "p99_ms": 0.35,
+     "prvni_2s_p95_ms": 0.24,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.1,
+      0.135
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 0.065,
+     "p95_ms": 0.125,
+     "p99_ms": 0.25,
+     "prvni_2s_p95_ms": 0.155,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.05,
+      0.08
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 0.105,
+     "p95_ms": 0.24,
+     "p99_ms": 0.69,
+     "prvni_2s_p95_ms": 0.2,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.085,
+      0.175
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 0.09,
+     "p95_ms": 0.14,
+     "p99_ms": 0.28,
+     "prvni_2s_p95_ms": 0.14,
+     "cteni_poloh_ms": 0,
+     "rozptyl_medianu_ms": [
+      0.075,
+      0.105
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "auta20": {
+   "nazev": "20 aut",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.29,
+     "p95_ms": 0.445,
+     "p99_ms": 1.845,
+     "prvni_2s_p95_ms": 0.425,
+     "cteni_poloh_ms": 0.01,
+     "rozptyl_medianu_ms": [
+      0.275,
+      0.345
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 1.2,
+     "p95_ms": 1.485,
+     "p99_ms": 3.01,
+     "prvni_2s_p95_ms": 1.54,
+     "cteni_poloh_ms": 0.015,
+     "rozptyl_medianu_ms": [
+      1.14,
+      1.245
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 2.095,
+     "p95_ms": 2.885,
+     "p99_ms": 4.04,
+     "prvni_2s_p95_ms": 3.395,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      2.07,
+      2.12
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 0.835,
+     "p95_ms": 1.405,
+     "p99_ms": 2.46,
+     "prvni_2s_p95_ms": 1.06,
+     "cteni_poloh_ms": 0.015,
+     "rozptyl_medianu_ms": [
+      0.81,
+      0.9
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 1.31,
+     "p95_ms": 1.915,
+     "p99_ms": 3.715,
+     "prvni_2s_p95_ms": 1.84,
+     "cteni_poloh_ms": 0.015,
+     "rozptyl_medianu_ms": [
+      1.2,
+      1.41
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 1.725,
+     "p95_ms": 2.32,
+     "p99_ms": 3.415,
+     "prvni_2s_p95_ms": 2.275,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      1.58,
+      1.85
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "kola10": {
+   "nazev": "10 kol",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.13,
+     "p95_ms": 0.17,
+     "p99_ms": 0.21,
+     "prvni_2s_p95_ms": 0.175,
+     "cteni_poloh_ms": 0.005,
+     "rozptyl_medianu_ms": [
+      0.12,
+      0.135
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 0.36,
+     "p95_ms": 0.46,
+     "p99_ms": 1.06,
+     "prvni_2s_p95_ms": 0.46,
+     "cteni_poloh_ms": 0.005,
+     "rozptyl_medianu_ms": [
+      0.335,
+      0.385
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 0.61,
+     "p95_ms": 0.76,
+     "p99_ms": 1.325,
+     "prvni_2s_p95_ms": 0.715,
+     "cteni_poloh_ms": 0.01,
+     "rozptyl_medianu_ms": [
+      0.58,
+      0.64
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 0.255,
+     "p95_ms": 0.315,
+     "p99_ms": 0.385,
+     "prvni_2s_p95_ms": 0.325,
+     "cteni_poloh_ms": 0.005,
+     "rozptyl_medianu_ms": [
+      0.23,
+      0.26
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 0.36,
+     "p95_ms": 0.445,
+     "p99_ms": 0.52,
+     "prvni_2s_p95_ms": 0.45,
+     "cteni_poloh_ms": 0.005,
+     "rozptyl_medianu_ms": [
+      0.34,
+      0.395
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 0.57,
+     "p95_ms": 0.685,
+     "p99_ms": 1.045,
+     "prvni_2s_p95_ms": 0.675,
+     "cteni_poloh_ms": 0.01,
+     "rozptyl_medianu_ms": [
+      0.545,
+      0.595
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "predmety50": {
+   "nazev": "50 předmětů v ohradě",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.26,
+     "p95_ms": 0.525,
+     "p99_ms": 0.625,
+     "prvni_2s_p95_ms": 0.57,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.235,
+      0.28
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 0.255,
+     "p95_ms": 0.515,
+     "p99_ms": 0.57,
+     "prvni_2s_p95_ms": 0.55,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.225,
+      0.285
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 0.155,
+     "p95_ms": 0.355,
+     "p99_ms": 0.425,
+     "prvni_2s_p95_ms": 0.4,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.145,
+      0.17
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 0.25,
+     "p95_ms": 0.52,
+     "p99_ms": 0.57,
+     "prvni_2s_p95_ms": 0.56,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.15,
+      0.29
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 0.145,
+     "p95_ms": 0.35,
+     "p99_ms": 0.425,
+     "prvni_2s_p95_ms": 0.4,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.14,
+      0.155
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 0.14,
+     "p95_ms": 0.345,
+     "p99_ms": 0.4,
+     "prvni_2s_p95_ms": 0.375,
+     "cteni_poloh_ms": 0.025,
+     "rozptyl_medianu_ms": [
+      0.12,
+      0.155
+     ],
+     "kroku": 1800
+    },
+    "havok": {
+     "median_ms": 0.13,
+     "p95_ms": 0.255,
+     "p99_ms": 0.35,
+     "prvni_2s_p95_ms": 0.305,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.12,
+      0.145
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "predmety200": {
+   "nazev": "200 předmětů v ohradě",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 3.08,
+     "p95_ms": 3.99,
+     "p99_ms": 4.55,
+     "prvni_2s_p95_ms": 3.905,
+     "cteni_poloh_ms": 0.215,
+     "rozptyl_medianu_ms": [
+      2.965,
+      3.23
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 3.13,
+     "p95_ms": 3.905,
+     "p99_ms": 5.14,
+     "prvni_2s_p95_ms": 3.84,
+     "cteni_poloh_ms": 0.23,
+     "rozptyl_medianu_ms": [
+      2.835,
+      3.3
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 1.975,
+     "p95_ms": 2.79,
+     "p99_ms": 3.02,
+     "prvni_2s_p95_ms": 2.775,
+     "cteni_poloh_ms": 0.26,
+     "rozptyl_medianu_ms": [
+      1.865,
+      2.165
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 3.13,
+     "p95_ms": 4.07,
+     "p99_ms": 4.7,
+     "prvni_2s_p95_ms": 4.14,
+     "cteni_poloh_ms": 0.225,
+     "rozptyl_medianu_ms": [
+      2.965,
+      3.35
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 1.39,
+     "p95_ms": 2.53,
+     "p99_ms": 2.985,
+     "prvni_2s_p95_ms": 2.755,
+     "cteni_poloh_ms": 0.215,
+     "rozptyl_medianu_ms": [
+      1.265,
+      1.595
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 2.01,
+     "p95_ms": 2.75,
+     "p99_ms": 3.02,
+     "prvni_2s_p95_ms": 2.795,
+     "cteni_poloh_ms": 0.265,
+     "rozptyl_medianu_ms": [
+      1.885,
+      2.105
+     ],
+     "kroku": 1800
+    },
+    "havok": {
+     "median_ms": 1.64,
+     "p95_ms": 1.97,
+     "p99_ms": 2.59,
+     "prvni_2s_p95_ms": 2.03,
+     "cteni_poloh_ms": 0.455,
+     "rozptyl_medianu_ms": [
+      1.49,
+      1.745
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "postavy5": {
+   "nazev": "5 padajících postav",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.7,
+     "p95_ms": 0.81,
+     "p99_ms": 0.985,
+     "prvni_2s_p95_ms": 0.845,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.69,
+      0.725
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 0.7,
+     "p95_ms": 0.865,
+     "p99_ms": 1.455,
+     "prvni_2s_p95_ms": 0.97,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.685,
+      0.71
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 0.975,
+     "p95_ms": 1.41,
+     "p99_ms": 1.925,
+     "prvni_2s_p95_ms": 1.455,
+     "cteni_poloh_ms": 0.075,
+     "rozptyl_medianu_ms": [
+      0.86,
+      1
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 0.705,
+     "p95_ms": 0.855,
+     "p99_ms": 1.205,
+     "prvni_2s_p95_ms": 0.925,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.68,
+      0.72
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 0.55,
+     "p95_ms": 0.68,
+     "p99_ms": 0.91,
+     "prvni_2s_p95_ms": 0.705,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.535,
+      0.56
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 0.96,
+     "p95_ms": 1.355,
+     "p99_ms": 1.43,
+     "prvni_2s_p95_ms": 1.385,
+     "cteni_poloh_ms": 0.07,
+     "rozptyl_medianu_ms": [
+      0.945,
+      1.03
+     ],
+     "kroku": 1800
+    }
+   }
+  },
+  "ulice": {
+   "nazev": "ulice: 10 aut, 3 postavy, 50 předmětů, 400 zdí, terén",
+   "varianty": {
+    "rapier-vestaveny": {
+     "median_ms": 0.885,
+     "p95_ms": 2.225,
+     "p99_ms": 2.805,
+     "prvni_2s_p95_ms": 2.515,
+     "cteni_poloh_ms": 0.055,
+     "rozptyl_medianu_ms": [
+      0.8,
+      0.92
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni": {
+     "median_ms": 1.85,
+     "p95_ms": 3.38,
+     "p99_ms": 4.09,
+     "prvni_2s_p95_ms": 3.67,
+     "cteni_poloh_ms": 0.055,
+     "rozptyl_medianu_ms": [
+      1.7,
+      1.945
+     ],
+     "kroku": 1800
+    },
+    "jolt": {
+     "median_ms": 1.82,
+     "p95_ms": 3.185,
+     "p99_ms": 3.935,
+     "prvni_2s_p95_ms": 3.455,
+     "cteni_poloh_ms": 0.075,
+     "rozptyl_medianu_ms": [
+      1.745,
+      1.92
+     ],
+     "kroku": 1800
+    },
+    "rapier-vlastni-paprsek": {
+     "median_ms": 1.21,
+     "p95_ms": 2.52,
+     "p99_ms": 3.16,
+     "prvni_2s_p95_ms": 2.76,
+     "cteni_poloh_ms": 0.05,
+     "rozptyl_medianu_ms": [
+      1.145,
+      1.28
+     ],
+     "kroku": 1800
+    },
+    "rapier-simd": {
+     "median_ms": 1.81,
+     "p95_ms": 2.82,
+     "p99_ms": 3.625,
+     "prvni_2s_p95_ms": 3.02,
+     "cteni_poloh_ms": 0.055,
+     "rozptyl_medianu_ms": [
+      1.685,
+      1.925
+     ],
+     "kroku": 1800
+    },
+    "jolt-paprsek": {
+     "median_ms": 1.42,
+     "p95_ms": 2.7,
+     "p99_ms": 3.3,
+     "prvni_2s_p95_ms": 2.97,
+     "cteni_poloh_ms": 0.06,
+     "rozptyl_medianu_ms": [
+      1.33,
+      1.505
+     ],
+     "kroku": 1800
+    }
+   }
+  }
+ }
+}

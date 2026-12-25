@@ -1,0 +1,99 @@
+// Dům se známou kótou v ní vždy skončí (#1419): v detailu, v LOD, při chůzi a pro všechny vydané kóty.
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
+import type { BuildingRec } from '../../src/data/types';
+import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport, facadeRoofHeight, type PlacedBuilding } from '../../src/world/buildingGeometry';
+import { INSURANCE_PORTAL } from '../../src/world/insurancePortal';
+import { PRACHARNA } from '../../src/world/pracharna';
+import { RICHTER_PORTICO } from '../../src/world/richterPortico';
+import { SCHIER_PORTAL } from '../../src/world/schierPortal';
+import { publishedHeights, raise } from '../lib/roof-heights';
+
+const topOf = (position: ArrayLike<number>) => { let y = -Infinity; for (let i = 1; i < position.length; i += 3) y = Math.max(y, position[i]); return y; };
+/** nejstrmější plocha střechy (°): sahá k vrcholu domu, je vysoká aspoň 0,2 m (menší jsou jen odřezky v rozích) a není svislá jako zeď */
+function steepest(g: { position: ArrayLike<number>; index: ArrayLike<number> } | null, h: number): number {
+  let max = 0;
+  if (g) for (let i = 0; i < g.index.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => g.index[i + k] * 3), p = g.position;
+    const top = Math.max(p[a + 1], p[b + 1], p[c + 1]);
+    if (top < h - 0.1 || top - Math.min(p[a + 1], p[b + 1], p[c + 1]) < 0.2) continue;
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    const ny = uz * vx - ux * vz, l = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx), up = Math.abs(ny) / l;
+    if (l > 1e-4 && up > 1e-3) max = Math.max(max, Math.acos(Math.min(1, up)) * 180 / Math.PI);
+  }
+  return max;
+}
+const placed = (rec: BuildingRec) => ({ rec, base: 0, top: rec.h }) as PlacedBuilding;
+
+// Odsazení hřebene u členitého obrysu nevyjde celé, střecha se proto staví po křídlech a dojde až do kóty domu. Jen obrys,
+// který se rozdělit nedá (tady překřížený), zůstává plochý ve výšce kóty.
+it.each([
+  ['výběžek široký 1 m', [0, 0, 20, 0, 20, 12, 11, 12, 11, 16, 10, 16, 10, 12, 0, 12], false],
+  ['výběžek široký 4 cm', [0, 0, 20, 0, 20, 12, 10.04, 12, 10.04, 16, 10, 16, 10, 12, 0, 12], false],
+  ['překřížený obrys: plochý', [0, 0, 20, 0, 20, 12, 10, 12, 10, 14, 24, 14, 24, 5, 0, 5], true],
+] as const)('členitý obrys: %s', (_, p, flat) => {
+  const rec: BuildingRec = { id: 61582767, t: 'house', h: 10, p: Float32Array.from(p), fixedTop: true }, info = placed(rec);
+  expect(topOf(buildTileGeometry([info], () => false)!.position)).toBeCloseTo(10, 3);
+  // v dálce: ve vysokém detailu stejný hřeben, jinak plochý vršek v půli střechy
+  const far = (wings: boolean) => topOf(buildLodGeometry([{ b: rec, base: 0, tx: 0, tz: 0 }], undefined, true, undefined, undefined, wings)!.position);
+  expect(far(true)).toBeCloseTo(10, 3);
+  expect(far(false)).toBeCloseTo(10 - facadeRoofHeight(rec) / 2, 3);
+  expect(steepest(buildTileGeometry([info], () => false), 10)).toBeLessThan(50);
+  const walk = buildWalkableRoofSupport(info);
+  expect([facadeRoofHeight(rec) === 0, info.flatTop, walk === null]).toEqual([flat, flat, flat]);
+  if (walk) expect(topOf(walk)).toBeCloseTo(10, 3);
+  if (!flat) expect(topOf(buildTileGeometry([placed({ ...rec, fixedTop: undefined })], () => false)!.position)).toBeCloseTo(10, 3);
+});
+
+// Skutečný dům 42388910: zub na hraně by se dal vynechat, ale prvek na střeše by pak neměl pod sebou jednu rovinu, valba proto zůstává.
+it('po střeše, která si kvůli komínu nechá zuby obrysu, se chodí tam, kde se kreslí', () => {
+  const p = Float32Array.from([0, 0, 6.6, 3.5, 5.9, 4.7, 6.9, 5.3, 7.6, 4.1, 14.1, 7.7, 6.8, 21.5, -7.8, 14.1]);
+  const info = placed({ id: 42388910, t: 'residential', h: 17.5, p } as BuildingRec);
+  const g = buildTileGeometry([info], () => false)!, P = g.position, I = g.index, walk = buildWalkableRoofSupport(info)!;
+  expect(g.roofs?.length).toBeGreaterThan(0);
+  for (let a = 0; a < walk.length; a += 9) {
+    const [x, y, z] = [0, 1, 2].map(k => (walk[a + k] + walk[a + 3 + k] + walk[a + 6 + k]) / 3);
+    let gap = Infinity;
+    for (let i = 0; i < I.length; i += 3) {
+      const [u, v, w] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], ux = P[v] - P[u], uz = P[v + 2] - P[u + 2], vx = P[w] - P[u], vz = P[w + 2] - P[u + 2], det = ux * vz - uz * vx;
+      if (Math.abs(det) < 1e-4) continue;
+      const s = ((x - P[u]) * vz - (z - P[u + 2]) * vx) / det, t = (ux * (z - P[u + 2]) - uz * (x - P[u])) / det;
+      if (s > -1e-3 && t > -1e-3 && s + t < 1.001) gap = Math.min(gap, Math.abs(y - P[u + 1] - s * (P[v + 1] - P[u + 1]) - t * (P[w + 1] - P[u + 1])));
+    }
+    expect(gap).toBeLessThan(0.02);
+  }
+});
+
+it('žádný z domů s vydanou kótou není dál od skutečnosti než s výškou z OSM a střechy nejsou téměř svislé', () => {
+  const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))), heights = publishedHeights();
+  const worse: number[] = [], short: number[] = [], seen = new Set<number>(), all = new Set<number>();
+  // Portály bývalé pojišťovny a Schierova domu a portikus Richtrova domu střechu nemají, jsou to vlastní modely. Strmé jsou v portálu jen boky sošek na
+  // balkonu a zlacené kartuše nad vchodem, do strmých střech proto nepatří. Tvar hlídají jejich testy.
+  // U Prachárny měří obecný výběr také téměř svislý štít (89,91°). Čtyři plochy jejího sedla
+  // včetně sklonu kontroluje vysehradRock.test.ts přímo proti pochozí střeše.
+  const roofless = new Set([PRACHARNA, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO]);
+  let steep = 0;
+  const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);
+  for (const f of readdirSync('public/data/world').filter((n) => /^t_/.test(n)))
+    for (const rec of decodeTile(unpackWorldSync(readFileSync(`public/data/world/${f}`))).buildings) {
+      const known = heights.has(rec.id), first = !all.has(rec.id);
+      all.add(rec.id);
+      if (!known) {
+        if (first && !roofless.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep++;
+        continue;
+      }
+      const osm = top(rec);
+      raise([rec], terrain, heights);
+      const g = buildTileGeometry([placed(rec)], () => false), now = topOf(g?.position ?? [0, rec.h]);
+      if (first && steepest(g, rec.h) > 82) steep++;
+      if (Math.abs(now - rec.h) > Math.abs(osm - rec.h) + 0.05) worse.push(rec.id);
+      if (Math.abs(now - rec.h) > 0.05) short.push(rec.id);
+      seen.add(rec.id);
+    }
+  expect(seen.size).toBe(heights.size);
+  expect(worse).toEqual([]);
+  expect(short).toEqual([]);
+  // věže, jehlany a pár úzkých domů; tolik jich bylo i před členitými obrysy v kótě (#1577)
+  expect(steep).toBeLessThanOrEqual(129);
+});

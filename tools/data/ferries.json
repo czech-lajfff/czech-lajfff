@@ -1,0 +1,108 @@
+{
+  "note": "Rozpis přívozů PID pro build-transit.mjs. Časy v sekundách od půlnoci. Polohy v samostatném ferry-piers.json.",
+  "sources": [
+    "https://pid.cz/zacina-sezona-turistickych-linek-pid-na-koleje-miri-sezonni-vlaky-na-silnice-cyklobusy-a-na-vodu-privozy/",
+    "https://pid.cz/sezonni-vlaky-privozy-i-cyklobus-brdy-letos-naposledy-vyjedou-1-listopadu/",
+    "https://pid.cz/privozy/"
+  ],
+  "ferries": [
+    {
+      "short": "P1",
+      "long": "Sedlec – Zámky",
+      "season": null,
+      "hours": {
+        "weekday": [
+          19500,
+          72000
+        ],
+        "weekend": [
+          24300,
+          72000
+        ]
+      },
+      "headwayMin": 15,
+      "pierNames": [
+        "Sedlec",
+        "Zámky"
+      ]
+    },
+    {
+      "short": "P2",
+      "long": "V Podbabě – Podhoří",
+      "season": null,
+      "hours": {
+        "weekday": [
+          19500,
+          79200
+        ],
+        "weekend": [
+          23400,
+          79200
+        ]
+      },
+      "headwayMin": 15,
+      "pierNames": [
+        "V Podbabě",
+        "Podhoří"
+      ]
+    },
+    {
+      "short": "P5",
+      "long": "Císařská louka – Kotevní – Výtoň",
+      "season": {
+        "from": "03-21",
+        "to": "11-01"
+      },
+      "hours": {
+        "weekday": [
+          28800,
+          68400
+        ],
+        "weekend": [
+          28800,
+          68400
+        ]
+      },
+      "endByMonth": [
+        68400,
+        68400,
+        68400,
+        72000,
+        75600,
+        75600,
+        75600,
+        75600,
+        72000,
+        68400,
+        68400,
+        68400
+      ],
+      "headwayMin": 20,
+      "pierNames": [
+        "Císařská louka",
+        "Kotevní",
+        "Výtoň"
+      ],
+      "endByMonthNote": "Herní aproximace konců provozu (19:00–21:00 podle denního světla)."
+    }
+  ],
+  "discontinued": [
+    {
+      "short": "P3",
+      "long": "Dvorce – Lihovar",
+      "note": "naposledy 17. 4. 2026, nahrazen Dvoreckým mostem"
+    }
+  ],
+  "outsideBbox": [
+    {
+      "short": "P4",
+      "long": "Dostihová – Belárie"
+    },
+    {
+      "short": "P6",
+      "long": "Lahovičky – Nádraží Modřany"
+    }
+  ],
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseSource": "https://pid.cz/o-systemu/opendata/"
+}

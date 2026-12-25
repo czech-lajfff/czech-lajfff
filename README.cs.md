@@ -1,0 +1,81 @@
+# Czech LajFFF
+
+[English](README.md) · **Česky**
+
+[![Kód: MIT](https://img.shields.io/badge/k%C3%B3d-MIT-blue.svg)](LICENSE)
+
+Virtuální simulace Česka. Začínáme Prahou.
+Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči.
+
+![Zasněžený Karlův most za soumraku s výhledem na Staroměstskou mosteckou věž](docs/screenshots/readme-karluv-most-zima.jpg)
+
+## Stav
+
+**Raná alfa, nekomerční hobby projekt jednoho člověka.** Věci se rozbíjejí, mění a mizí bez upozornění a uložený postup může přestat fungovat. Podrobná oblast má 129 km², asi 26 % plochy Prahy, okolí je zjednodušené. Viz [řešení potíží](web/dokumentace/cs/postupy/reseni-potizi.md) a [co je přesné a co zjednodušené](web/dokumentace/cs/data/presnost.md).
+
+## Co umí
+
+- **Skutečná mapa:** ulice, domy a terén vytvořené z otevřených dat.
+- **Památky:** vlastní modely historických míst, třeba Karlova mostu a orloje.
+- **MHD:** tramvaje, autobusy, trolejbusy, vlaky, přívozy a metro podle zveřejněných pražských jízdních řádů.
+- **Skutečný čas a počasí:** aktuální pražský čas, roční období, Slunce, Měsíc i počasí.
+- **Pohyb po městě:** pěšky, na kole, autem, lodí nebo malým letadlem.
+- **Život města:** obchody, muzea, práce, sporty a události podle kalendáře.
+- **Dva jazyky:** čeština a angličtina.
+
+## Rychlý start
+
+Potřebuješ Node.js 18.19 nebo novější a prohlížeč s WebGL 2 (Chrome, Edge, Firefox nebo Safari). Mapová data jsou součástí repozitáře.
+
+```bash
+git clone https://github.com/czech-lajfff/czech-lajfff.git
+cd czech-lajfff
+npm ci
+npm run dev
+```
+
+Otevři <http://localhost:5173>. Před odesláním změny spusť `npm run verify`: zkontroluje typy, spustí jednotkové testy a projekt sestaví.
+
+## Dokumentace
+
+- [Příručka pro uživatele i vývojáře](web/dokumentace/cs/index.md)
+- [Struktura kódu](web/dokumentace/cs/prispevatele/struktura-kodu.md)
+- [Místa a aktivity](docs/ATTRACTIONS.md)
+- [Přestavba mapových dat](docs/WORLD-PIPELINE.md) (surové podklady v repozitáři nejsou)
+
+## Jak přispět
+
+[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) vítáme česky i anglicky. Pull requesty přijímáme jen po domluvě v issue, viz [CONTRIBUTING.md](CONTRIBUTING.md) a [pravidla pro AI](AI_POLICY.md). O všechno se ve volném čase stará jeden člověk, odpověď proto může trvat déle nebo nepřijít. Zranitelnosti hlas soukromě podle [SECURITY.md](SECURITY.md).
+
+## Cesta k vydání
+
+| Verze | Cíl |
+| --- | --- |
+| Alfa | grafika, fyzika, načítání a rozhraní |
+| Beta | celá Praha, první verze k vyzkoušení na webu |
+| 1.0 | první plné vydání |
+| 2.0 a 3.0 | společná návštěva, potom trvalý sdílený svět |
+| 4.0 | celé Česko |
+| 5.0 | virtuální realita |
+
+Plány se mohou změnit.
+
+## Licence a data
+
+- **Jen kód:** [MIT](LICENSE). Na data a převzatý obsah se licence MIT **nevztahuje**, každý zdroj má svou.
+- **Mapa:** © [přispěvatelé OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Odvozené databáze jsou ve složce [public/data](public/data) pod stejnou licencí.
+- **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs), upraveno:** jízdní řády PID © ROPID, terén a zahrady © ČÚZK, 3D budovy © IPR Praha, krajinný pokryv © ESA WorldCover 2021 (obsahuje upravená data Copernicus Sentinel (2021) zpracovaná konsorciem ESA WorldCover), počasí [Open-Meteo](https://open-meteo.com/).
+- **Terén v okolí:** Copernicus GLO-30 DEM © DLR e.V. 2010–2014 a © Airbus Defence and Space GmbH 2014–2018, poskytuje program Copernicus, Evropská unie a ESA; všechna práva vyhrazena.
+- **Vše ostatní:** [zdroje dat](public/data/LICENSE-DATA.md) a [knihovny třetích stran](public/THIRD_PARTY_LICENSES.md).
+
+Nezávislý projekt. Není oficiálním projektem hlavního města Prahy, PID, DPP ani výrobců vozidel a není s nimi ani s jinou institucí spojený.
+
+**Pro držitele práv:** pokud ti patří práva k něčemu v projektu a vadí ti to, napiš a upravíme to nebo odstraníme. Založ [issue](https://github.com/czech-lajfff/czech-lajfff/issues), nebo soukromě použij *Security → Report a vulnerability*.
+
+## Vznik s AI
+
+Většina kódu a modelů vzniká s nástroji AI pod vedením a kontrolou člověka. Pokud k některé části práva nevznikla, lze ji užít volně.
+
+## Autor
+
+[Rhiz3K](https://rhiz3k.dev)

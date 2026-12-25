@@ -1,0 +1,86 @@
+// Texty společné procházky (#1226). Nejsou ve společném slovníku: ten se stahuje při každém startu, tento modul
+// jen s přepínačem v adrese. Platí pro ně stejná pravidla jako pro src/i18n/strings (oba jazyky, plurály přes count).
+import { translate, type Dict, type Params } from '../i18n/core';
+import { getLanguage } from '../i18n';
+
+export const cs = {
+  title: 'Společná procházka',
+  prototype: 'Zkušební verze, postup se neukládá',
+  connecting: 'Připojuji se…',
+  reconnecting: 'Spojení se přerušilo, zkouším to znovu…',
+  alone: 'Zatím jste tu jen vy',
+  ping: 'Odezva {ms} ms',
+  guest: 'Host {id}',
+  away: 'jinde',
+  silent: 'neodpovídá',
+  joined: '{name} je tu s vámi',
+  left: '{name} už tu není',
+  badRoom: 'Odkaz na skupinu není platný. Požádejte o nový, nebo založte vlastní skupinu adresou ?spolu=nova. Postup se ukládá jako obvykle.',
+  solo: 'Teď chodíte sami. Postup od vstupu do skupiny se neukládá.',
+  goSolo: 'Pokračovat sám s ukládáním',
+  goSoloHint: 'Otevře se poslední uložený postup. Co jste udělali od vstupu do skupiny, se neuloží.',
+  waiting: 'Skupina zatím není otevřená nebo se její odkaz změnil, zkouším to znovu…',
+  background: 'má okno na pozadí',
+  removed: 'Správce vás ze skupiny odebral.',
+  replaced: 'Skupinu jste otevřeli v jiném okně.',
+  offline: 'Spojení se skupinou teď není.',
+  linkHint: 'Kdo má odkaz, může se přidat. Posílejte ho jen lidem, které znáte.',
+  localOnly: 'Krátký kód je jen pro zkoušení na tomto počítači, odkaz pro přátele nemá.',
+  copy: 'Kopírovat odkaz',
+  copied: 'Odkaz je ve schránce.',
+  copyFailed: 'Odkaz se nepodařilo zkopírovat.',
+  renew: 'Nový odkaz',
+  renewed: 'Odkaz se změnil, starý už neplatí. Kdo je právě odpojený, potřebuje nový.',
+  remove: 'Odebrat',
+  removeAsk: 'Odebrat ze skupiny: {name}? Zároveň se změní odkaz.',
+  keep: 'Nechat',
+  badServer: 'Zkušební verze se připojuje jen k serveru na tomto počítači. Postup se ukládá jako obvykle.',
+  version: 'Server a tato stránka mají jinou verzi. Obnovte stránku.',
+  full: 'Skupina je plná.',
+  busy: 'Server je plný, zkuste to později.',
+  refused: 'Server spojení ukončil.',
+} satisfies Dict;
+
+export const en: Record<keyof typeof cs, string> = {
+  title: 'Walk together',
+  prototype: 'Trial version, progress is not saved',
+  connecting: 'Connecting…',
+  reconnecting: 'Connection lost, trying again…',
+  alone: 'You are the only one here so far',
+  ping: 'Ping {ms} ms',
+  guest: 'Guest {id}',
+  away: 'elsewhere',
+  silent: 'not responding',
+  joined: '{name} has joined',
+  left: '{name} has left',
+  badRoom: 'This group link is not valid. Ask for a new one, or start your own group with ?spolu=nova. Your progress is saved as usual.',
+  solo: 'You are walking alone. Progress since you joined the group is not being saved.',
+  goSolo: 'Continue alone with saving',
+  goSoloHint: 'This opens your last saved progress. Anything done since you joined the group will not be saved.',
+  waiting: 'The group is not open yet or its link has changed, trying again…',
+  background: 'window in the background',
+  removed: 'The organiser has removed you from the group.',
+  replaced: 'You have opened the group in another window.',
+  offline: 'You are not connected to the group right now.',
+  linkHint: 'Anyone with the link can join. Only send it to people you know.',
+  localOnly: 'A short code is only for testing on this computer and has no link for friends.',
+  copy: 'Copy link',
+  copied: 'The link is in your clipboard.',
+  copyFailed: 'The link could not be copied.',
+  renew: 'New link',
+  renewed: 'The link has changed and the old one no longer works. Anyone disconnected right now needs the new one.',
+  remove: 'Remove',
+  removeAsk: 'Remove {name} from the group? The link will change as well.',
+  keep: 'Keep',
+  badServer: 'The trial version only connects to a server on this computer. Your progress is saved as usual.',
+  version: 'The server and this page are different versions. Reload the page.',
+  full: 'The group is full.',
+  busy: 'The server is full, please try again later.',
+  refused: 'The server closed the connection.',
+};
+
+export type TogetherKey = keyof typeof cs;
+export const tt = (key: TogetherKey, params?: Params): string => {
+  const lang = getLanguage();
+  return translate(lang === 'en' ? en : cs, key, params, lang);
+};

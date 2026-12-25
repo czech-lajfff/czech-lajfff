@@ -1,0 +1,15 @@
+/* Jen dva úzké pruhy nad plátnem, pod HUD. Maska nechá střed obrazu ostrý. */
+#app.fatigue-edges > .fatigue-overlay::before, #app.fatigue-edges > .fatigue-overlay::after {
+  content: ''; position: absolute; z-index: 1; pointer-events: none;
+  top: 0; bottom: 0; width: 15%;
+  background: rgba(18, 19, 28, .34); backdrop-filter: blur(1.5px);
+}
+#app.fatigue-edges > .fatigue-overlay::before { left: 0; mask-image: linear-gradient(to right, black, transparent); }
+#app.fatigue-edges > .fatigue-overlay::after { right: 0; mask-image: linear-gradient(to left, black, transparent); }
+body.photo-active #app > .fatigue-overlay::before, body.photo-active #app > .fatigue-overlay::after,
+body.calm-fatigue #app > .fatigue-overlay::before, body.calm-fatigue #app > .fatigue-overlay::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #app.fatigue-edges > .fatigue-overlay::before, #app.fatigue-edges > .fatigue-overlay::after { display: none; }
+}
+/* Klidná náhrada vedle číselné energie, mimo pohled na cestu. */
+#app.fatigue-edges ~ #hud #hud-energy-value::before { content: '☾ '; }

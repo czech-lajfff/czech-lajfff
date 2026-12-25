@@ -1,0 +1,10 @@
+{
+  "elements": [
+    {"type":"way","id":1001,"tags":{"leisure":"pitch","sport":"soccer","surface":"artificial_turf"},"geometry":[{"lat":50.087182,"lon":14.4140215},{"lat":50.0872797,"lon":14.4143205},{"lat":50.086919,"lon":14.4146053},{"lat":50.0868213,"lon":14.4143063},{"lat":50.087182,"lon":14.4140215}]},
+    {"type":"way","id":1002,"tags":{"leisure":"pitch","sport":"basketball","surface":"tartan"},"geometry":[{"lat":50.0870477,"lon":14.4149124},{"lat":50.0870629,"lon":14.414947},{"lat":50.0865138,"lon":14.4155309},{"lat":50.0864986,"lon":14.4154963},{"lat":50.0870477,"lon":14.4149124}]},
+    {"type":"way","id":1003,"tags":{"leisure":"pitch","sport":"table_tennis","surface":"concrete"},"geometry":[{"lat":50.0871527,"lon":14.415211},{"lat":50.0871527,"lon":14.4152323},{"lat":50.0871281,"lon":14.4152323},{"lat":50.0871281,"lon":14.415211},{"lat":50.0871527,"lon":14.415211}]},
+    {"type":"way","id":1004,"tags":{"leisure":"pitch","sport":"multi","surface":"concrete"},"geometry":[{"lat":50.0859821,"lon":14.4150637},{"lat":50.0860219,"lon":14.415264},{"lat":50.0857814,"lon":14.4153796},{"lat":50.0857416,"lon":14.4151793},{"lat":50.0859821,"lon":14.4150637}]},
+    {"type":"node","id":2001,"lat":50.0871404,"lon":14.4152217,"tags":{"leisure":"pitch","sport":"table_tennis","direction":"90"}},
+    {"type":"way","id":3001,"tags":{"building":"yes","roof:material":"tile"},"geometry":[{"lat":50.08647,"lon":14.414806},{"lat":50.0864793,"lon":14.4149169},{"lat":50.0863723,"lon":14.4149386},{"lat":50.086363,"lon":14.4148278},{"lat":50.08647,"lon":14.414806}]}
+  ]
+}

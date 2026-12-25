@@ -1,0 +1,166 @@
+// Výlet po Praze: zlatá cesta jako aplikace v telefonu (kroky, navigace k dalšímu cíli, odměny). Logika kroků
+// v tripLogic.ts; tady rozpoznání ve hře (jízdenka, fotky, chůze přes most, jízdy MHD, nákup, uložení).
+import { formatKc } from '../core/util';
+import { t, type TKey } from '../i18n';
+import type { Input } from '../core/Input';
+import { helpKeys } from '../ui/keyLabels';
+import type { Economy } from './Economy';
+import type { Waypoint } from './Activities';
+import type { Car, Line } from '../transit/Transit';
+import { TRIP_BONUS, TRIP_STEPS, markDone, nextStep, bridgeCrossing, continuousRide, rideGoal, rideStep, sanitizeTrip, type BridgePoint, type TripState, type TripStep, type TripStepId } from './tripLogic';
+
+export interface TripDeps {
+  input?: Pick<Input, 'bindings'>;
+  economy: Economy;
+  hud: { notify(text: string, kind?: 'info' | 'good' | 'bad', ms?: number): void };
+  player: { pos: BridgePoint; swimming: boolean; godMode: boolean };
+  photo: { taken: Set<string> };
+  canTravel: () => boolean;
+  getWaypoint: () => Waypoint | null;
+  setWaypoint: (w: Waypoint | null) => void;
+}
+
+const stepLabel = (id: TripStepId, input?: TripDeps['input']) => t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
+
+type TripSave = TripState & { crossing?: BridgePoint };
+
+/** Poslední pěší krok musí ležet na mostě. První snímek po načtení zkontroluje návaznost na něj. */
+function savedCrossing(raw: unknown): BridgePoint | null {
+  const point = (raw as Partial<TripSave> | null)?.crossing;
+  if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) return null;
+  const checked = bridgeCrossing(point, point, 0);
+  return checked === 'done' ? null : checked;
+}
+
+export class Trip {
+  state: TripState = { done: [] };
+  /** cíl navigace výletu (po splnění kroku se nastaví další, dokud ho hráč nezmění) */
+  private waypoint: Waypoint | null = null;
+  private ride: { car: Car; line: Line; from: number; start: number; last: number } | null = null;
+  private crossing: BridgePoint | null = null;
+  private timer = 0;
+
+  constructor(private d: TripDeps) {}
+
+  load(raw: unknown): void {
+    this.state = sanitizeTrip(raw);
+    this.ride = null;
+    this.crossing = this.state.done.includes('bridge') ? null : savedCrossing(raw);
+    this.timer = 0;
+  }
+  serialize(): TripSave { return this.snapshot(this.state); }
+
+  private snapshot(state: TripState): TripSave {
+    return { done: [...state.done], ...(this.crossing ? { crossing: { ...this.crossing } } : {}) };
+  }
+
+  get next(): TripStep | null { return nextStep(this.state); }
+
+  /** Události nástupu a výstupu, včetně nástupu i výstupu před následujícím snímkem. */
+  onRide(car: Car | null): void {
+    const r = this.ride;
+    this.ride = null;
+    if (car) {
+      if ((car.kind === 'tram' || car.kind === 'funicular') && car.stoppedAt >= 0 && !this.d.player.godMode)
+        this.ride = { car, line: car.line, from: car.stoppedAt, start: car.s, last: car.s };
+    } else if (r && !this.d.player.godMode && r.car.line === r.line && r.car.dwell > 0 &&
+               r.car.stoppedAt > r.from && r.car.s === r.last && r.last > r.start) {
+      const stops = r.line.variant.stops;
+      const id = rideStep(r.car.kind, stops[r.from], stops[r.car.stoppedAt]);
+      if (id) this.complete(id);
+    }
+  }
+
+  update(dt: number): void {
+    const { player, economy, photo } = this.d;
+    const r = this.ride;
+    if (r) {
+      if (player.godMode || r.car.line !== r.line) this.ride = null;
+      else if (!continuousRide(r.last, r.car.s, dt)) {
+        this.ride = null;
+        this.warnSkipped(r);
+      } else r.last = r.car.s;
+    }
+    if (!this.state.done.includes('bridge') && this.d.canTravel() && !player.swimming && !player.godMode) {
+      const crossing = bridgeCrossing(this.crossing, player.pos, dt);
+      this.crossing = crossing === 'done' ? null : crossing;
+      if (crossing === 'done') this.complete('bridge');
+    } else this.crossing = null;
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.timer = 0.5;
+    if (economy.hasValidTicket('funicular')) this.complete('ticket');
+    if (photo.taken.has('orloj')) this.complete('orloj');
+    if (photo.taken.has('petrin')) this.complete('petrin');
+  }
+
+  /** přeskočená zastávka (Tab) zrušila jízdu, která mohla splnit krok: hráč se to má dozvědět hned */
+  private warnSkipped(r: { car: Car; line: Line; from: number }): void {
+    const stops = r.line.variant.stops, id = rideGoal(r.car.kind, stops, r.from);
+    if (id && !this.state.done.includes(id)) this.d.hud.notify(t('trip.skipped', { stop: stops[r.from].name }), 'bad', 7000);
+  }
+
+  /** splnění kroku: odměna, hláška s dalším krokem a navigace dál (když vede výlet) */
+  complete(id: TripStepId): void {
+    const r = markDone(this.state, id);
+    if (!r.reward || this.d.economy.balanceAfterEarn(r.reward) === null) return;
+    this.award(r, id);
+  }
+
+  /** Krok uložení a jeho odměna se projeví v živé hře až po společném zápisu. */
+  save(write: (state: TripSave, money: number) => boolean): boolean {
+    const r = markDone(this.state, 'save');
+    const money = this.d.economy.balanceAfterEarn(r.reward);
+    if (money === null || !write(this.snapshot(r.state), money)) return false;
+    if (r.reward) this.award(r, 'save');
+    return true;
+  }
+
+  /** splněný krok: krátký záběr kamery */
+  onStep?: (id: TripStepId) => void;
+
+  private award(r: ReturnType<typeof markDone>, id: TripStepId): void {
+    this.state = r.state;
+    this.onStep?.(id);
+    this.d.economy.earn(r.reward, t('trip.log'));
+    const nx = this.next;
+    if (r.finished) this.d.hud.notify(t('trip.finished', { bonus: formatKc(TRIP_BONUS) }), 'good', 7000);
+    else if (nx) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input) }), 'info', 7000);
+    // navigace výletu pokračuje, jen když ji hráč mezitím nezměnil (dorazil = cíl zrušen, nebo je pořád náš)
+    const wp = this.d.getWaypoint();
+    if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();
+  }
+
+  /** navigace k cíli dalšího kroku (bez cíle = zruší navigaci výletu) */
+  guide(): void {
+    const nx = this.next;
+    const wp = this.d.getWaypoint();
+    if (!nx?.target) {
+      if (this.waypoint && wp === this.waypoint) this.d.setWaypoint(null);
+      this.waypoint = null;
+      return;
+    }
+    const [x, z] = nx.target, input = this.d.input;
+    this.waypoint = { x, z, get label() { return stepLabel(nx.id, input); } };
+    this.d.setWaypoint(this.waypoint);
+  }
+
+  /** obrazovka telefonu: kroky, odměny, tlačítko navigace k dalšímu */
+  page(): [string, string] {
+    const nx = this.next;
+    const rows = TRIP_STEPS.map((s) => {
+      const done = this.state.done.includes(s.id), cur = s === nx;
+      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${stepLabel(s.id, this.d.input)}</span><span>${formatKc(s.reward)}</span></div>`;
+    }).join('');
+    const nav = nx?.target ? `<button data-a="trip-nav" style="margin-top:10px">${t('trip.navigate')}</button>` : '';
+    const foot = nx ? nav : `<p style="font-size:13px">${t('trip.allDone')}</p>`;
+    return [t('trip.title'), `<p style="font-size:13px">${t('trip.intro', { bonus: formatKc(TRIP_BONUS) })}</p>${rows}${foot}`];
+  }
+
+  /** akce z telefonu; true = obsloužená */
+  act(a: string): boolean {
+    if (a !== 'trip-nav') return false;
+    this.guide();
+    return true;
+  }
+}

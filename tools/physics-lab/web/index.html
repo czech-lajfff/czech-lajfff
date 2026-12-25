@@ -1,0 +1,11 @@
+<!doctype html><html lang="cs"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fyzika Prague Life: srovnání enginů</title>
+<style>
+body{margin:0;background:#e9ecef;color:#1c2227;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:8px 14px;background:#fff;border-bottom:1px solid #cfd5da}
+h1{font-size:16px;margin:0}select,button{font:inherit;padding:4px 10px}label{white-space:nowrap}
+#view{position:relative;flex:1;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tag{position:absolute;top:10px;background:#fffffff0;border-left:5px solid;padding:6px 10px;border-radius:3px;max-width:29%}
+.tag b{display:block}.tag small{font-variant-numeric:tabular-nums;white-space:pre-line}
+</style><header><h1 id="title">Fyzika: srovnání enginů</h1><select id="scene" aria-label="Scéna"></select><button id="again">Znovu</button>
+<label><input type="checkbox" id="slow"> zpomaleně</label><span id="vars"></span></header><div id="view"><canvas></canvas></div>
+<script type="module" src="app.js"></script></html>

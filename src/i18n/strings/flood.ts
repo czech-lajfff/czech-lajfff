@@ -1,0 +1,43 @@
+import type { Mirror } from '../core';
+
+export const cs = {
+  'flood.app': 'Vltava · archiv',
+  'flood.title': 'Povodňový archiv',
+  'flood.intro': 'Prohlédni si hodinový průtok Vltavy naměřený v Praze-Chuchli.',
+  'flood.chooseYear': 'Vyber archivní událost',
+  'flood.year.2002': 'Srpen 2002',
+  'flood.year.2013': 'Červen 2013',
+  'flood.chartLabel': 'Hodinový průtok Vltavy v Praze-Chuchli v roce {year}, v metrech krychlových za sekundu',
+  'flood.axisLabel': 'Průtok (m³/s)',
+  'flood.timeline': 'Hodina záznamu',
+  'flood.reading': 'Hodinový průměr · Praha-Chuchle',
+  'flood.archiveMaximum': 'Nejvyšší hodinový průměr v archivu',
+  'flood.jumpPeak': 'Přejít na maximum',
+  'flood.period': 'Rozsah záznamu: {start}–{end} (pražský čas).',
+  'flood.disclaimer': 'Jde o měřený průtok v Chuchli, nikoli hladinu ani hloubku vody v ulicích. Záznam se přehrává po hodinách bez dopočítávání mezi měřeními; zatím nemění vodu ve městě.',
+  'flood.peakAt': '{date} v {time} SELČ',
+  'flood.peakBetween': '{date}, {start}–{end} SELČ',
+  'flood.sourceLink': 'Otevřít hodinový archiv ČHMÚ ↗',
+  'flood.attribution': '© ČHMÚ · otevřená data, licence CC BY 4.0',
+} as const;
+
+export const en: Mirror<typeof cs> = {
+  'flood.app': 'Vltava · archive',
+  'flood.title': 'Flood archive',
+  'flood.intro': 'Explore hourly Vltava River discharge measurements recorded at Prague-Chuchle.',
+  'flood.chooseYear': 'Choose an archived event',
+  'flood.year.2002': 'August 2002',
+  'flood.year.2013': 'June 2013',
+  'flood.chartLabel': 'Hourly Vltava River discharge at Prague-Chuchle in {year}, in cubic metres per second',
+  'flood.axisLabel': 'Discharge (m³/s)',
+  'flood.timeline': 'Recorded hour',
+  'flood.reading': 'Hourly mean · Prague-Chuchle',
+  'flood.archiveMaximum': 'Highest hourly mean in this archive',
+  'flood.jumpPeak': 'Go to peak',
+  'flood.period': 'Record range: {start}–{end} (Prague local time).',
+  'flood.disclaimer': 'This is measured discharge at Chuchle, not water level or depth in city streets. The timeline moves in one-hour records without inventing values in between; it does not change the water in the city yet.',
+  'flood.peakAt': '{date} at {time} CEST',
+  'flood.peakBetween': '{date}, {start}–{end} CEST',
+  'flood.sourceLink': 'Open the Czech Hydrometeorological Institute archive ↗',
+  'flood.attribution': '© Czech Hydrometeorological Institute · Open Data, CC BY 4.0',
+};

@@ -1,0 +1,9 @@
+{
+  "license": "CC BY 4.0",
+  "attribution": "datový podklad © IPR Praha",
+  "source": "https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290",
+  "modified": "Odečet 25. 12. 2026. Hranice vyššího křídla nx·x + nz·z ≤ limit v místních souřadnicích, hřeben v m n. m. a výška střechy v metrech.",
+  "wings": {
+    "market": { "nx": 1, "nz": 1, "limit": 393.5, "asl": 222.6, "rise": 3.5 }
+  }
+}

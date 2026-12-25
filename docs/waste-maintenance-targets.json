@@ -1,0 +1,27 @@
+{
+  "checked": "2026-12-11",
+  "cleaningReference": "https://www.praha7.cz/blokove-cisteni-ulic-na-podzim-2026/",
+  "managementReference": "https://tskarcgis.westeurope.cloudapp.azure.com/pozkom/",
+  "osmLicense": "ODbL-1.0",
+  "targets": [
+    {
+      "id": "holesovice-v-haji",
+      "street": "V Háji",
+      "surface": "carriageway",
+      "points": [
+        { "x": 2347.50, "z": -1908.71, "osmWay": 4595195 },
+        { "x": 2344.55, "z": -2032.04, "osmWay": 89431845 }
+      ],
+      "task": "streetCleaning",
+      "manager": "TSK"
+    },
+    {
+      "id": "holesovice-u-uranie",
+      "street": "U Uranie",
+      "surface": "carriageway",
+      "points": [{ "x": 2293.66, "z": -2096.57, "osmWay": 871346893 }],
+      "task": "streetCleaning",
+      "manager": "TSK"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "slot": 1578,
+    "osm": 31654702,
+    "ipr": 96249,
+    "owner": "t_0_2.bin",
+    "neighbour": "t_0_1.bin",
+    "world": "821db8125213ff0970ffa2ed677bc1b55967e9feb0ace081883cae88e27afdbc",
+    "input": "cebad5593f1f7805239a9cba8a8ab6664b519da8c047ff26dfdae7cab01aca9b",
+    "sheet": "57-2"
+  },
+  {
+    "slot": 1581,
+    "osm": 31654693,
+    "ipr": 96328,
+    "owner": "t_0_2.bin",
+    "neighbour": "t_0_1.bin",
+    "world": "821db8125213ff0970ffa2ed677bc1b55967e9feb0ace081883cae88e27afdbc",
+    "input": "795fa7f08e14eb68a1b97f17b4da063913739a4e967774cb70dcf8665a3083d0",
+    "sheet": "57-2"
+  },
+  {
+    "slot": 1586,
+    "osm": 983642340,
+    "ipr": 334705,
+    "owner": "t_0_2.bin",
+    "neighbour": "t_0_1.bin",
+    "world": "821db8125213ff0970ffa2ed677bc1b55967e9feb0ace081883cae88e27afdbc",
+    "input": "bfa47d1cc261f2d19c12944e7452fc545f73cf169b67149674e0d389ef436c81",
+    "sheet": "57-2"
+  },
+  {
+    "slot": 1587,
+    "osm": 585682844,
+    "ipr": 99180,
+    "owner": "t_0_2.bin",
+    "neighbour": "t_1_2.bin",
+    "world": "821db8125213ff0970ffa2ed677bc1b55967e9feb0ace081883cae88e27afdbc",
+    "input": "ba6de758bde7d2032e2af04ef5b11f4554c4807e30ec40e0ea4946e6c2a5c3a8",
+    "sheet": "56-2"
+  }
+]

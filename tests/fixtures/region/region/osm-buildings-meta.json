@@ -1,0 +1,11 @@
+{
+  "region": {
+    "south": 49.915,
+    "west": 14.14,
+    "north": 50.26,
+    "east": 14.7
+  },
+  "fetched": "2026-12-01T00:00:00.000Z",
+  "count": 9,
+  "source": "fixture"
+}

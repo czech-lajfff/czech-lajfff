@@ -1,0 +1,165 @@
+{
+  "_comment": "Exponáty galerie Anežského kláštera v Ultra. Licence ověřena u každého kusu na stránce zdroje 24. 12. 2026.",
+  "sculptures": {
+    "collection": "Statens Museum for Kunst, København (odlitky, 3D skeny)",
+    "license": "CC0-1.0",
+    "items": [
+      {
+        "id": "ecclesia",
+        "accession": "KAS396",
+        "title": "Ecclesia sancta",
+        "page": "https://commons.wikimedia.org/wiki/File:Ubekendt,_Ecclesia_sancta,_Den_sejrende_kristendom_med_korsstav,_,_KAS396,_Statens_Museum_for_Kunst,_3D_model.stl",
+        "file": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Ubekendt%2C_Ecclesia_sancta%2C_Den_sejrende_kristendom_med_korsstav%2C_%2C_KAS396%2C_Statens_Museum_for_Kunst%2C_3D_model.stl",
+        "sha1": "c5196861b80acee7e85d8aa1c871d53b0880f589"
+      },
+      {
+        "id": "panna",
+        "accession": "KAS1456",
+        "title": "Een af de ukloge jomfruer (med hovedlin)",
+        "page": "https://commons.wikimedia.org/wiki/File:Ubekendt,_Een_af_de_ukloge_jomfruer_med_hovedlin_,_,_KAS1456,_Statens_Museum_for_Kunst,_3D_model.stl",
+        "file": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Ubekendt%2C_Een_af_de_ukloge_jomfruer_med_hovedlin_%2C_%2C_KAS1456%2C_Statens_Museum_for_Kunst%2C_3D_model.stl",
+        "sha1": "a68ef60879ff2ad2384fd14f4b5514397e0e4b8c"
+      },
+      {
+        "id": "panna2",
+        "accession": "KAS1459",
+        "title": "Een af de ukloge jomfruer (med hovedlin og diadem)",
+        "page": "https://commons.wikimedia.org/wiki/File:Ubekendt,_Een_af_de_ukloge_jomfruer_med_hovedlin_og_diadem_,_,_KAS1459,_Statens_Museum_for_Kunst,_3D_model.stl",
+        "file": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Ubekendt%2C_Een_af_de_ukloge_jomfruer_med_hovedlin_og_diadem_%2C_%2C_KAS1459%2C_Statens_Museum_for_Kunst%2C_3D_model.stl",
+        "sha1": "fbf7ee4de4dbf9707aefa3bb61de1fc103c31502"
+      },
+      {
+        "id": "gabriel",
+        "accession": "KAS1221",
+        "title": "Englen Gabriel? med due",
+        "page": "https://commons.wikimedia.org/wiki/File:Ubekendt,_Englen_Gabriel_med_due,_,_KAS1221,_Statens_Museum_for_Kunst,_3D_model.stl",
+        "file": "https://upload.wikimedia.org/wikipedia/commons/3/30/Ubekendt%2C_Englen_Gabriel_med_due%2C_%2C_KAS1221%2C_Statens_Museum_for_Kunst%2C_3D_model.stl",
+        "sha1": "65063cc8d7962707e7afa12ec81f0cf48d45df56"
+      },
+      {
+        "id": "kunhuta",
+        "accession": "KAS862",
+        "title": "Kejserinde Kunigunde med kirkemodel (ikke Bamberg)",
+        "page": "https://commons.wikimedia.org/wiki/File:Ubekendt,_Kejserinde_Kunigunde_med_kirkemodel_ikke_Bamberg_,_,_KAS862,_Statens_Museum_for_Kunst,_3D_model.stl",
+        "file": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Ubekendt%2C_Kejserinde_Kunigunde_med_kirkemodel_ikke_Bamberg_%2C_%2C_KAS862%2C_Statens_Museum_for_Kunst%2C_3D_model.stl",
+        "sha1": "14f4b878c54afeab08a740b8e39106bae2785c47"
+      }
+    ]
+  },
+  "paintings": {
+    "collection": "The Cleveland Museum of Art, Open Access",
+    "license": "CC0-1.0",
+    "items": [
+      {
+        "ids": [
+          "annunciation"
+        ],
+        "accession": "1954.393",
+        "title": "The Annunciation",
+        "date": "1380s",
+        "author": "Netherlands, or possibly France, 14th century",
+        "page": "https://clevelandart.org/art/1954.393",
+        "file": "https://openaccess-cdn.clevelandart.org/1954.393/1954.393_print.jpg",
+        "sha256": "2f8a22e7f3e9dffd9d70da4d490f2be318687da96ce1dfec41cdb4d104ae9c6f"
+      },
+      {
+        "ids": [
+          "death"
+        ],
+        "accession": "1936.496",
+        "title": "Death of the Virgin",
+        "date": "c. 1400",
+        "author": "Master of Heiligenkreuz (Austrian)",
+        "page": "https://clevelandart.org/art/1936.496",
+        "file": "https://openaccess-cdn.clevelandart.org/1936.496/1936.496_print.jpg",
+        "sha256": "3ed5944e7a5921a04f58f6ab9a70f9ffb9310794eef734f33005ee46ce4d9dd5"
+      },
+      {
+        "ids": [
+          "coronation"
+        ],
+        "accession": "1929.920",
+        "title": "Coronation of the Virgin",
+        "date": "c. 1410",
+        "author": "Master of the Fröndenberg Altarpiece (German)",
+        "page": "https://clevelandart.org/art/1929.920",
+        "file": "https://openaccess-cdn.clevelandart.org/1929.920/1929.920_print.jpg",
+        "sha256": "ca3477cec38703486c8a9d050e79d48d94bbda9668035a7d3447690da00b76ee"
+      },
+      {
+        "ids": [
+          "calvary"
+        ],
+        "accession": "1964.454",
+        "title": "Calvary with a Carthusian Monk",
+        "date": "1389–95",
+        "author": "Jean de Beaumetz (French, c. 1335–1396)",
+        "page": "https://clevelandart.org/art/1964.454",
+        "file": "https://openaccess-cdn.clevelandart.org/1964.454/1964.454_print.jpg",
+        "sha256": "9f132f9cd4b14966839969927f40ec5c4fba4569294878c9c9619d2b3477e660"
+      },
+      {
+        "ids": [
+          "passion-left"
+        ],
+        "accession": "1945.115.a",
+        "title": "Diptych with the Passion of Christ (left wing):Flagellation and Christ Before Pilate",
+        "date": "c. 1400",
+        "author": "Austria, Styria, 15th century",
+        "page": "https://clevelandart.org/art/1945.115.a",
+        "file": "https://openaccess-cdn.clevelandart.org/1945.115.a/1945.115.a_print.jpg",
+        "sha256": "04d7836ce5aa7a3b77d93afb274fcd4047dbd7235aa33db43551c77c42bdd71f"
+      },
+      {
+        "ids": [
+          "passion-right"
+        ],
+        "accession": "1945.115.b",
+        "title": "Diptych with the Passion of Christ (right wing): Crowning with Thorns and Agony on the Garden",
+        "date": "c. 1400",
+        "author": "Austria, Styria, 15th century",
+        "page": "https://clevelandart.org/art/1945.115.b",
+        "file": "https://openaccess-cdn.clevelandart.org/1945.115.b/1945.115.b_print.jpg",
+        "sha256": "7fc3fbae0f44af0029f9b29b22b62210b933ab6b7bd5a881b5844200f355dfb6"
+      },
+      {
+        "ids": [
+          "baptist"
+        ],
+        "accession": "1966.238",
+        "title": "John the Baptist",
+        "date": "c. 1410",
+        "author": "Robert Campin (Netherlandish, 1375/79–1444)",
+        "page": "https://clevelandart.org/art/1966.238",
+        "file": "https://openaccess-cdn.clevelandart.org/1966.238/1966.238_print.jpg",
+        "sha256": "aaa1941dab96e110adf76060101ffcd2b55568f5ec935318f7d125e33156e3e1"
+      },
+      {
+        "ids": [
+          "crucifixion"
+        ],
+        "accession": "1951.453.a",
+        "title": "Altarpiece with The Passion of Christ",
+        "date": "c. 1440s",
+        "author": "Master of the Schlägl Altarpiece (German)",
+        "page": "https://clevelandart.org/art/1951.453.a",
+        "file": "https://openaccess-cdn.clevelandart.org/1951.453.a/1951.453.a_print.jpg",
+        "sha256": "5bd79c1b43b50a96023bb0b164c57e084bb193e4113b1d1f999db9ad5cb825b7"
+      },
+      {
+        "ids": [
+          "lamentation",
+          "barbara",
+          "catherine"
+        ],
+        "accession": "2022.86",
+        "title": "Triptych with The Lamentation of Christ (center), St. Barbara (left wing), St. Catherine of Alexandria (right wing), The Annunciation (reverse wings)",
+        "date": "c. 1500",
+        "author": "Master of the Krainburg Altar (Austrian, active c. 1485–1510)",
+        "page": "https://clevelandart.org/art/2022.86",
+        "file": "https://openaccess-cdn.clevelandart.org/2022.86/2022.86_print.jpg",
+        "sha256": "5a10a6e845a77b3bc1c383af115d004308d745822ed526d0312611c558957655"
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true
+  },
+  "include": ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs",
+    "tests/**/*.js", "tests/**/*.mjs", "tests/**/*.cjs",
+    "tools/**/*.js", "tools/**/*.mjs", "tools/**/*.cjs"]
+}

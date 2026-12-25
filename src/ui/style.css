@@ -1,0 +1,469 @@
+@import './theme.css';
+@import './hud.css';
+@import './map.css';
+@import './phone.css';
+@import './dialogs.css';
+@import './menus.css';
+@import './look.css';
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); }
+#app { position: fixed; inset: 0; }
+#app canvas { display: block; }
+.hidden { display: none !important; }
+
+#dialog kbd, #phone kbd { background: #fff; color: #111; border-radius: 4px; padding: 1px 6px; font-weight: 700; font-family: var(--font); }
+
+#phone a { color: var(--accent); }
+#phone .row.done { color: var(--green); }
+/* vlastní vzhled: výchozí pruh prohlížeče má světlý podklad a prázdný vypadá jako plný */
+#phone progress { display: block; width: 100%; height: .5rem; appearance: none; border: 1px solid var(--line); border-radius: 1em; background: var(--surface-2); overflow: hidden; }
+#phone progress::-webkit-progress-bar { background: transparent; }
+#phone progress::-webkit-progress-value { background: var(--accent); }
+#phone progress::-moz-progress-bar { background: var(--accent); }
+#phone .skill-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+#phone .skill-list li { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 0.5rem; font-size: 0.8125rem; }
+#phone .skill-list progress, #phone .skill-list small { grid-column: 1 / -1; width: 100%; }
+#phone .skill-list small { line-height: 1.4; opacity: 0.8; }
+#phone .driver-points { font-size: 0.8125rem; line-height: 1.5; }
+#phone .driver-points-count { display: block; text-align: center; font-size: 1.5rem; }
+#phone .driver-points-meter { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin: 10px 0 14px; }
+#phone .driver-points-meter span { height: 13px; border-radius: 3px; background: #39434f; }
+#phone .driver-points-meter span.filled { background: #eab94e; }
+#phone .driver-points-meter[aria-valuenow="12"] span.filled,
+#phone .driver-points-meter[aria-valuenow="11"] span.filled,
+#phone .driver-points-meter[aria-valuenow="10"] span.filled { background: #e56760; }
+#phone .driver-points-status { padding: 8px; border-radius: 6px; background: var(--surface-2); }
+#phone .driver-points-status.warning { background: #472823; color: #ffd1c9; }
+#phone .driver-points-details { border-top: 1px solid #33414f; padding-top: 8px; margin-top: 12px; }
+#phone .driver-points-details summary { color: var(--accent); cursor: pointer; font-weight: 700; }
+#phone .parkour-intro, #phone .parkour-muted { color: var(--a11y-muted, #c8cdd2); font-size: .75rem; line-height: 1.45; }
+#phone .parkour-course { align-items: center; }
+#phone .parkour-course small { color: var(--a11y-muted, #c8cdd2); font-size: .6875rem; }
+#phone .parkour-course button { flex: 0 0 auto; font-size: .6875rem; padding: 6px 7px; }
+#phone .parkour-actions { display: flex; flex-wrap: wrap; gap: 3px; margin: 5px 0; }
+#phone .parkour-actions button { font-size: .75rem; padding: 7px 8px; }
+#phone .parkour-label { display: block; margin-top: 8px; color: var(--a11y-muted, #c8cdd2); font-size: .75rem; }
+#phone textarea#parkour-export, #phone textarea#parkour-import { display: block; box-sizing: border-box; width: 100%; min-height: 54px; resize: vertical; margin: 5px 0; border: 1px solid #536274; border-radius: 6px; background: #0c1218; color: #e7f2f5; padding: 7px; font: .6875rem/1.35 ui-monospace, monospace; overflow-wrap: anywhere; }
+#phone .parkour-status { min-height: 1.2em; color: #a7f2bd; font-size: .75rem; line-height: 1.4; }
+#phone .run-course { margin: 8px 0; padding: 8px; border-radius: 10px; background: var(--surface-2); }
+#phone .run-course h3 { margin: 0 0 4px; font-size: 0.875rem; color: #b7ffe9; }
+#phone .run-course p, #phone .run-controls { margin: 4px 0; font-size: 0.75rem; color: var(--a11y-muted, #c8cdd2); }
+#phone .run-course small { display: block; font-size: 0.6875rem; color: #ffe6aa; }
+#phone .run-course .row { justify-content: flex-start; padding: 4px 0 0; border: 0; }
+#phone .run-course button { font-size: 0.6875rem; padding: 7px 8px; }
+#phone .hack-code { display: flex; gap: 8px; justify-content: center; margin: 8px 0 12px; }
+#phone .hack-target, #phone .hack-slot { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; font-size: 1.5rem; }
+#phone .hack-target { border: 1px solid #536274; border-radius: 8px; background: var(--surface-2); }
+#phone .hack-slot { margin: 0; padding: 4px; }
+#phone .hack-device { display: block; }
+#phone .hack-device > span:first-child { display: block; }
+#phone .hack-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#phone .hack-actions button { flex: 1 1 46%; min-width: 100px; padding: 7px 5px; font-size: 0.75rem; }
+#phone .hack-actions small { font-size: 0.625rem; color: var(--a11y-muted, #c8cdd2); }
+#phone .hack-selected { font-size: 0.75rem; color: var(--a11y-muted, #c8cdd2); }
+#phone .hack-note { color: var(--a11y-muted, #c8cdd2); font-size: 0.75rem; line-height: 1.5; }
+#phone .camera-row { align-items: flex-start; }
+#phone .camera-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+#phone .camera-actions button { padding: 6px 7px; font-size: 0.6875rem; }
+#phone .camera-turns { display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(2, 42px); gap: 4px; justify-content: center; margin: 14px 0; }
+#phone .camera-turns button { margin: 0; padding: 4px; font-size: 1.25rem; }
+#phone .camera-turns button:first-child { grid-column: 1; grid-row: 2; }
+#phone .camera-turns button:nth-child(2) { grid-column: 2; grid-row: 1; }
+#phone .camera-turns button:nth-child(3) { grid-column: 2; grid-row: 2; }
+#phone .camera-turns button:nth-child(4) { grid-column: 3; grid-row: 2; }
+#phone .camera-feed-note { padding: 8px; background: var(--surface-2); border-left: 3px solid #70bfc0; font-size: 0.8125rem; }
+body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
+#phone button:disabled { opacity: 0.55; cursor: default; }
+#phone .auto-card { background: var(--surface-2); border-radius: 12px; padding: 12px; margin: 8px 0; }
+#phone .auto-setting { border-color: #607755; box-shadow: inset 3px 0 #c3a76b; }
+#phone .auto-status { display: flex; align-items: center; gap: 8px; color: #c8cdd2; }
+#phone .auto-status[data-enabled="true"] { color: #9be0aa; }
+#phone .auto-setting p, #phone .auto-summary p { font-size: 0.8125rem; line-height: 1.45; color: var(--a11y-muted, #c8cdd2); }
+#phone .auto-choice { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+#phone .auto-choice h4, #phone .auto-choice p { flex: 1 0 100%; margin: 0; }
+#phone .auto-choice button { flex: 1 0 auto; margin: 0; background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+#phone .auto-choice button[aria-pressed="true"] { background: var(--accent); color: var(--ink); font-weight: 700; }
+.auto-summary h4 { margin: 12px 0 0; font-size: .8125rem; }
+.auto-earlier summary { cursor: pointer; margin-top: 12px; font-size: .8125rem; }
+#phone .auto-subtitle { margin: 18px 2px 6px; font-size: 0.9375rem; }
+#phone .auto-diary h3 { font-size: 0.8125rem; margin: 0 0 6px; color: #e8d6ab; }
+#phone .auto-summary .auto-elapsed { color: var(--text); font-size: 0.9375rem; font-weight: 700; margin: 4px 0 10px; }
+#phone .auto-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#phone .auto-stats > div { background: rgba(255,255,255,.045); border-radius: 8px; padding: 8px 5px; text-align: center; min-width: 0; }
+#phone .auto-stats strong { display: block; color: #f4d89c; font-size: 0.9375rem; }
+#phone .auto-stats span { display: block; margin-top: 3px; color: #c8cdd2; font-size: 0.625rem; line-height: 1.25; }
+#phone .auto-summary .auto-boundary { font-size: 0.6875rem; margin: 10px 0; }
+#phone .auto-timeline { list-style: none; margin: 10px 0 0; padding: 0 0 0 13px; border-left: 1px solid #607755; }
+#phone .auto-timeline li { position: relative; padding: 0 0 8px 2px; font-size: 0.75rem; line-height: 1.4; color: #e1e7eb; }
+#phone .auto-timeline li::before { content: ''; position: absolute; left: -17px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: #c3a76b; }
+#phone .auto-empty { color: var(--a11y-muted, #c8cdd2); font-size: 0.8125rem; }
+#dialog .auto-summary .auto-elapsed { color: var(--text); font-weight: 700; margin: 4px 0 12px; }
+#dialog .auto-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+#dialog .auto-stats > div { display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,.055); border-radius: 8px; padding: 9px; min-width: 0; }
+#dialog .auto-stats strong { color: #f4d89c; font-size: .9375rem; }
+#dialog .auto-stats span { display: block; color: #c1cbd4; font-size: .75rem; line-height: 1.3; }
+#dialog .auto-summary .auto-boundary { font-size: .75rem; line-height: 1.4; }
+#dialog .auto-timeline { margin: 12px 0 0; padding-left: 24px; color: #e1e7eb; }
+#dialog .auto-timeline li { margin: 4px 0; padding-left: 3px; font-size: .8125rem; line-height: 1.4; }
+#phone button { background: var(--accent); color: #111; border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700; cursor: pointer; margin: 4px 4px 4px 0; font-family: var(--font); }
+#phone button.secondary { background: #2a3644; color: var(--text); }
+
+
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .35s; }
+#fade.on { opacity: 1; }
+
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 30%, #26323f 0%, var(--bg) 70%); }
+.loading-inner { text-align: center; padding: 16px; max-width: 640px; }
+#loading h1 { font-size: 4rem; font-weight: 600; line-height: 1.05; margin: 0; }
+#loading .sub { color: var(--muted); margin-top: 4px; }
+#loading-bar { width: min(420px, 90vw); height: 6px; background: var(--surface-2); border-radius: 3px; margin: 24px auto 8px; overflow: hidden; }
+#loading-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#loading-text { color: var(--muted); font-size: 0.875rem; }
+#start-btn, #retry-btn { font-size: 1.25rem; padding: 12px 36px; border-radius: 10px; border: 0; background: var(--accent); color: #111; font-weight: 800; cursor: pointer; margin-top: 12px; }
+.credits { font-size: 0.6875rem; color: #c3ccd8; margin-top: 28px; }
+.credits a { color: #d3deef; }
+
+#settings-btn, #look-btn { font-size: 1rem; padding: 12px 20px; border-radius: var(--r2); border: 0; background: var(--surface-2); color: var(--text); cursor: pointer; margin-left: 12px; }
+#lang-switch { margin-top: 14px; display: flex; gap: 6px; justify-content: center; }
+#lang-switch button { font: 400 .875rem var(--font); min-height: 36px; padding: 5px 14px; border-radius: var(--r2); border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+#lang-switch button.on { background: var(--surface-2); color: var(--text); }
+
+/* ---------- dotykové ovládání ---------- */
+#touch { position: fixed; inset: 0; z-index: 3; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#touch > * { pointer-events: auto; touch-action: none; }
+.touch-look-zone { position: absolute; top: 0; right: 0; bottom: 0; width: 60%; }
+.touch-stick-zone { position: absolute; left: 0; bottom: 0; width: 40%; height: 70%; }
+.touch-stick-base { position: absolute; left: 96px; top: calc(100% - 110px); width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35); }
+.touch-stick-base.active { background: rgba(255,255,255,.18); }
+.touch-stick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255,255,255,.55); }
+#touch .touch-pad { position: absolute; right: 12px; bottom: 12px; display: grid; grid-template-columns: repeat(3, auto); gap: 10px; align-items: end; justify-items: center; direction: rtl; pointer-events: none; }
+#touch .touch-top { position: absolute; top: 10px; right: 50%; transform: translateX(50%); display: flex; gap: 8px; pointer-events: none; }
+.touch-btn { pointer-events: auto; touch-action: none; min-width: 58px; height: 58px; padding: 0 10px; border-radius: 29px; border: 2px solid rgba(255,255,255,.4); background: rgba(12,16,24,.55); color: #fff; font: 700 15px var(--font); direction: ltr; }
+/* rozhodnutí napsané slovy (kontrola jízdenek): na úzkém displeji pod sebou, aby se vešlo vedle panelu jízdy */
+.touch-btn.worded { max-width: 9.5rem; padding: 0 14px; font-size: 14px; line-height: 1.15; }
+@media (max-width: 800px) { .touch-pad:has(.worded) [data-touch=skip] { display: none; } }
+@media (max-width: 600px) { #touch .touch-pad:has(.worded) { grid-template-columns: auto; } }
+.touch-btn.big { min-width: 74px; height: 74px; border-radius: 37px; }
+.touch-btn.act { background: rgba(232,176,74,.25); }
+/* E a F bez nabídky: stejné místo i velikost, jen ztlumené */
+.touch-btn.idle:not(.down) { background: rgba(12,16,24,.32); border-color: rgba(255,255,255,.22); color: rgba(255,255,255,.6); }
+.touch-btn.ready { background: var(--accent); color: #111; border-color: #fff; }
+.touch-btn.on { background: rgba(79,191,108,.6); }
+.touch-btn.down { transform: scale(.94); filter: brightness(1.3); }
+/* focení: joystick ustoupí do pozadí, vpravo dole je spoušť a nahoře zavření; rozhodnutí napsané slovy (kontrola jízdenek) zůstane */
+#touch:not(.shooting) [data-touch=shutter] { display: none; }
+#touch.shooting .touch-pad > .touch-btn:not([data-touch=shutter], .worded), #touch.shooting .touch-top > .touch-btn:not([data-touch=pause]) { display: none; }
+#touch.shooting .touch-stick-base { opacity: .5; transform: scale(.75); }
+/* na šířku patří zavření do rohu jako na výšku, uprostřed by leželo na focené památce */
+@media (max-height: 500px) { #touch.shooting .touch-top { left: auto; right: 12px; transform: none; } }
+#touch.shooting [data-touch=shutter] { background: var(--accent); color: #111; border-color: #fff; font-size: 1.75rem; }
+.touch-top .touch-btn { min-width: 46px; height: 46px; border-radius: 23px; font-size: 1.25rem; padding: 0 8px; }
+#touch[data-ctx=ui] .touch-top { left: 12px; right: auto; top: 64px; transform: none; }
+/* telefon na výšku: tlačítka se zalomí do místa vpravo od páčky, na užším než 390 px se obojí zmenší (nejmíň na 48 px) */
+@media (max-width: 600px) and (min-height: 501px) {
+  #touch:not([data-ctx=plane], [data-ctx=transit], [data-ctx=tram], [data-ctx=balloon]) .touch-pad:not(:has(.worded)) { display: flex; flex-wrap: wrap; justify-content: flex-start; max-width: min(100vw - 174px, 250px); }
+}
+@media (max-width: 389px) and (min-height: 501px) {
+  .touch-stick-base:not(.active) { left: 68px; }
+  #touch:not([data-ctx=plane], [data-ctx=transit], [data-ctx=tram], [data-ctx=balloon]) .touch-pad:not(:has(.worded)) { gap: 6px; max-width: calc(100vw - 144px); }
+  .touch-pad .touch-btn:not(.worded) { min-width: 48px; height: 48px; padding: 0 6px; border-radius: 24px; font-size: 13px; }
+  .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
+}
+/* osm tlačítek letadla na výšku: tři sloupce, na nejužším telefonu dva; přístroje jsou nad nimi (hud.css) */
+@media (max-width: 600px) and (min-height: 501px) {
+  #touch[data-ctx=plane] .touch-pad { width: min(216px, 100vw - 144px); grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; align-items: center; justify-items: stretch; }
+  #touch[data-ctx=plane] .touch-pad .touch-btn { min-width: 0; height: 48px; padding: 0 2px; border-radius: 24px; font-size: 13px; line-height: 1.1; }
+}
+/* dva sloupce: brzda vedle F, aby plyn minus a plus zůstaly v jedné řadě */
+@media (max-width: 335px) and (min-height: 501px) { #touch[data-ctx=plane] [data-touch=f] { order: -2; } #touch[data-ctx=plane] [data-touch=wheelBrake] { order: -1; } }
+/* letadlo a BMX mají tlačítek na tři řady; na šířku by horní ležela na minimapě */
+@media (max-height: 500px) { #touch:is([data-ctx=plane], [data-ctx=bmx]) .touch-pad { grid-template-columns: repeat(4, auto); } }
+@media (min-height: 375px) and (max-height: 390px) { #touch:is([data-ctx=ball], [data-ctx=basketball]) .touch-pad { grid-template-columns: repeat(4, auto); } }
+/* nízké telefony na šířku (i běžných 360 px): tlačítka končí pod minimapou */
+@media (max-height: 374px) {
+  body.touch #hud { --map: 92px; }
+  body.touch #minimap { top: 84px; }
+  #touch .touch-pad { gap: 6px; }
+  .touch-pad .touch-btn:not(.worded) { min-width: 48px; height: 48px; padding: 0 8px; border-radius: 24px; font-size: 14px; }
+  .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
+  #touch[data-ctx=plane] .touch-pad .touch-btn { padding: 0 4px; font-size: 13px; }
+}
+/* --- navigace a kurýr (agent D) --- */
+#phone .courier-card { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 0.8125rem; line-height: 1.45; }
+#phone .courier-card b { color: var(--accent); }
+#phone .urna-briefing { font-size: .8125rem; line-height: 1.45; }
+#phone .urna-briefing h3 { margin: 12px 0 2px; font-size: .95rem; }
+#phone .urna-disclaimer { padding: 9px; border: 1px solid #957b46; border-radius: 9px; background: #30291c; color: #f2d89e; }
+#phone .urna-muted { color: var(--a11y-muted, #c8cdd2); font-size: .75rem; }
+#phone .urna-floorplan { display: grid; grid-template-columns: 1fr .72fr 1fr; grid-template-rows: minmax(66px, auto) minmax(50px, auto) minmax(52px, auto); gap: 4px; padding: 7px; border: 2px solid #607988; border-radius: 10px; background: #101923; }
+#phone .urna-space { min-width: 0; margin: 0; padding: 5px 3px; border: 1px solid #77909e; border-radius: 6px; background: #243543; color: #e8f0f3; font-size: .7rem; line-height: 1.2; }
+#phone .urna-space:hover, #phone .urna-space:focus-visible { background: #344c5c; outline: 2px solid #f0c86c; outline-offset: 1px; }
+#phone .urna-space[aria-pressed="true"] { border-color: #9bd6ba; background: #23463b; color: #effff5; }
+#phone .urna-space small { display: block; margin-top: 3px; color: #c2ead5; font-size: .62rem; }
+#phone .urna-room-a { grid-column: 1; grid-row: 1; }
+#phone .urna-corridor { grid-column: 2; grid-row: 1 / 3; }
+#phone .urna-room-b { grid-column: 3; grid-row: 1; }
+#phone .urna-entry { grid-column: 1; grid-row: 3; }
+#phone .urna-exit { grid-column: 2; grid-row: 3; }
+#phone .urna-handover { grid-column: 3; grid-row: 3; }
+#phone .urna-progress { margin: 8px 0 4px; font-weight: 700; }
+#phone .urna-details { padding-left: 18px; font-size: .75rem; }
+#phone .urna-details li { margin: 5px 0; }
+#phone .urna-complete { padding: 8px; border-radius: 8px; background: #203d31; color: #c2ead5; }
+#phone .urna-briefing button:disabled { background: #39434e; color: #c8cdd2; cursor: not-allowed; }
+#phone .courier-demand { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; background: var(--surface-2); padding: 4px 9px; margin: 2px 0 8px; font-size: 0.75rem; font-weight: 600; }
+#phone .courier-demand::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#phone .courier-demand--quiet { color: #9da9b7; }
+#phone .courier-demand--steady { color: #91c8eb; }
+#phone .courier-demand--busy { color: #efbd68; }
+/* --- konec bloku agenta D --- */
+/* ---- přístroje letadla a přistávací vodítko (src/ui/FlightHud.ts) ---- */
+
+/* Velikost písma nemění rozlišení plátna hry. */
+/* Rozhraní roste s oknem od 1280×720 (1920×1080 = 125 %, 2560×1440 = 150 %), jinak by na velkém monitoru zůstalo drobné. */
+html { font-size: max(100%, calc(50% + min(1.111vh, .625vw))); }
+html:has(body.large-text) { font-size: max(125%, calc(62.5% + min(1.389vh, .781vw))); }
+:focus-visible, .menu-panel .look-swatch:focus-visible { outline: 3px solid white; outline-offset: 2px; box-shadow: 0 0 0 5px #111; }
+#phone .milestone-panel { margin: 8px 0 12px; padding: 10px; border-radius: 12px; background: var(--surface-2); }
+#phone .milestone-panel h3 { margin: 0; font-size: .9rem; letter-spacing: .01em; }
+#phone .milestone-daily__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+#phone .milestone-daily__head p, #phone .milestone-subtitle { margin: 3px 0 0; color: var(--a11y-muted, #c8cdd2); font-size: .68rem; line-height: 1.4; }
+#phone .milestone-daily__head > b { color: #ffe09a; font-size: 1.05rem; white-space: nowrap; }
+#phone .milestone-tasks { display: grid; gap: 6px; }
+#phone .milestone-task { display: grid; grid-template-columns: 28px 1fr 22px; align-items: center; gap: 7px; padding: 7px; border: 1px solid #394957; border-radius: 9px; background: #101820; font-size: .75rem; line-height: 1.35; }
+#phone .milestone-task.done { border-color: #3b785a; background: #172a24; color: #b7efce; }
+#phone .milestone-task__icon { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #243746; font-size: 1rem; }
+#phone .milestone-task__copy { min-width: 0; }
+#phone .milestone-task__copy small, #phone .milestone-badge__text small { display: block; margin-top: 2px; color: var(--a11y-muted, #c8cdd2); font-size: .63rem; }
+#phone .milestone-task__check { color: #ffe09a; font-size: 1rem; text-align: center; }
+#phone .milestone-note { margin: 7px 0 0; color: var(--a11y-muted, #c8cdd2); font-size: .64rem; line-height: 1.4; }
+#phone .milestone-grid { display: grid; gap: 5px; margin-top: 8px; }
+#phone .milestone-badge { display: grid; grid-template-columns: 30px 1fr 20px; align-items: center; gap: 7px; min-height: 38px; padding: 5px 7px; border: 1px solid #313d49; border-radius: 8px; background: #141c24; font-size: .72rem; line-height: 1.25; }
+#phone .milestone-badge.earned { border-color: #8c7442; background: linear-gradient(100deg, #302a1e, #1a2228); }
+#phone .milestone-badge__icon { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #596876; border-radius: 50%; background: #202b34; font-size: .95rem; }
+#phone .milestone-badge.earned .milestone-badge__icon { border-color: #d3ae57; background: #453b25; }
+#phone .milestone-badge__text { min-width: 0; }
+#phone .milestone-badge__seal { color: #778594; text-align: center; font-weight: 800; }
+#phone .milestone-badge.earned .milestone-badge__seal { color: #ffe09a; }
+#loading { overflow-y: auto; }
+.loading-inner { margin: auto; }
+#phone .fauna-atlas-intro { color: var(--a11y-muted,#aab5c2); font-size: .75rem; line-height: 1.45; margin: 0 0 10px; }
+#phone .fauna-atlas-cards { display: grid; gap: 10px; }
+#phone .fauna-card { background: linear-gradient(145deg,#202c35,#182129); border: 1px solid #35444d; border-radius: 12px; padding: 9px; font-size: .75rem; line-height: 1.4; }
+#phone .fauna-card.found { border-color: #527c61; box-shadow: inset 3px 0 #75ce8d; }
+#phone .fauna-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+#phone .fauna-card h3 { margin: 0; font-size: .875rem; }
+#phone .fauna-card-head span { color: var(--a11y-muted,#aab5c2); font-size: .625rem; text-align: right; }
+#phone .fauna-card.found .fauna-card-head span { color: #9ce7a8; }
+#phone .fauna-card-art { overflow: hidden; border-radius: 8px; margin: 7px 0 4px; background: #52767a; }
+#phone .fauna-card-art svg { display: block; width: 100%; height: auto; }
+#phone .fauna-card p { margin: 4px 0; }
+#phone .fauna-card p.fauna-card-latin { color: var(--a11y-muted,#aab5c2); font-size: .6875rem; margin-top: 0; }
+#phone .fauna-card small { display: block; color: var(--a11y-muted,#aab5c2); line-height: 1.4; margin-top: 6px; }
+#phone .fauna-card small a { color: #92d8ee; }
+
+/* Archiv hodinových průtoků v telefonu: čitelný hydrogram při úzké šířce mobilu. */
+#phone .flood-archive { font-size: 0.75rem; line-height: 1.4; }
+#phone .flood-archive__intro { color: var(--muted); margin: 0 0 8px; }
+#phone .flood-archive__years { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#phone .flood-archive__years button { margin: 0; padding: 7px 4px; font-size: 0.75rem; }
+#phone .flood-archive__years button[aria-pressed="true"] { background: #a5eaff; color: #0c2029; box-shadow: inset 0 0 0 2px #43b7dd; }
+#phone .flood-archive__figure { margin: 8px 0 4px; }
+#phone .flood-archive__axis { color: var(--muted); font-size: 0.6875rem; margin: 0 0 1px 42px; }
+#phone .flood-archive__chart { width: 100%; height: auto; display: block; overflow: visible; }
+#phone .flood-archive__grid { stroke: #536272; stroke-opacity: .55; stroke-width: 1; }
+#phone .flood-archive__tick { text-anchor: end; fill: #a9b5c3; font: 11px system-ui, sans-serif; }
+#phone .flood-archive__area { fill: #33bce8; fill-opacity: .2; }
+#phone .flood-archive__line { fill: none; stroke: #79ddff; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+#phone .flood-archive__cursor { stroke: #fff3a6; stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+#phone .flood-archive__point { fill: #fff3a6; stroke: #13202a; stroke-width: 2; vector-effect: non-scaling-stroke; }
+#phone .flood-archive__dates { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.625rem; margin-left: 43px; }
+#phone .flood-archive__slider { display: block; margin: 5px 0 8px; font-size: 0.6875rem; }
+#phone .flood-archive__slider input { display: block; width: 100%; margin: 2px 0 0; accent-color: #69d7f7; }
+#phone .flood-archive__reading { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; padding: 8px 10px; background: #1b2b36; border-left: 3px solid #65d8fa; border-radius: 4px; }
+#phone .flood-archive__reading > span { grid-column: 1 / 3; color: var(--muted); }
+#phone .flood-archive__reading strong { font-size: 1.25rem; color: #a5eaff; }
+#phone .flood-archive__reading strong small { font-size: 0.75rem; }
+#phone .flood-archive__reading time { align-self: center; text-align: right; font-size: 0.6875rem; }
+#phone .flood-archive__peak { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 7px; }
+#phone .flood-archive__peak div { display: grid; }
+#phone .flood-archive__peak div > span, #phone .flood-archive__peak small { color: var(--muted); font-size: 0.625rem; }
+#phone .flood-archive__peak strong { color: #d7edff; font-size: 0.875rem; }
+#phone .flood-archive__peak button { flex: 0 0 auto; margin: 0; padding: 6px 7px; font-size: 0.6875rem; }
+#phone .flood-archive__period { color: var(--muted); font-size: 0.625rem; margin: 7px 0 4px; }
+#phone .flood-archive__note { border-top: 1px solid #33414f; padding-top: 6px; margin: 4px 0; font-size: 0.6875rem; }
+#phone .flood-archive__source { margin: 6px 0 0; font-size: 0.6875rem; }
+#phone .flood-archive__source small { color: var(--muted); }
+
+/* Historical flood 2002: a compact in-scene control, not a game-mode menu. */
+#phone .flood-warning { padding: 9px 11px; border-left: 4px solid #e6a544; background: rgba(230, 165, 68, .12); line-height: 1.5; }
+#phone .flood-source { font-size: .75rem; color: var(--a11y-muted, #aeb8c5); }
+#phone .flood-source a { color: #a9d8ff; }
+#flood-panel { position: absolute; z-index: 20; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px)); padding: 11px 14px; border: 1px solid rgba(181, 207, 226, .35); border-radius: 12px; color: #f0f5f8; background: rgba(12, 21, 29, .94); box-shadow: 0 5px 24px rgba(0,0,0,.38); font: 13px/1.35 system-ui, sans-serif; }
+#flood-panel .flood-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 15px; }
+#flood-panel .flood-panel-head button { color: white; font: 22px/1 system-ui, sans-serif; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+#flood-panel .flood-time-label { display: block; color: #b8c5ce; font-size: 12px; }
+#flood-panel input[type="range"] { display: block; width: 100%; margin: 5px 0; accent-color: #54b5cd; }
+#flood-panel .flood-readout { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+#flood-panel .flood-estimate, #flood-panel .flood-check { margin: 4px 0 0; color: #ffd58a; font-size: 11px; }
+#flood-panel .flood-check { color: #bfe7ce; }
+#flood-panel small { display: block; margin-top: 5px; color: #aeb9c4; font-size: 10px; }
+body.touch #flood-panel { bottom: 75px; font-size: 12px; }
+@media (max-width: 560px) { #flood-panel { padding: 9px 11px; } #flood-panel .flood-readout { flex-direction: column; gap: 1px; } }
+
+
+#first-start {
+  width: min(20rem, 32vw);
+  padding: 9px 16px 10px;
+  border-radius: var(--r2);
+  background: var(--panel);
+  color: var(--text);
+  font-size: .9375rem;
+  line-height: 1.4;
+  text-align: start;
+  pointer-events: none;
+}
+#first-start p { margin: 0; }
+#first-start-fold { display: none; }
+#first-start-night:not([hidden]) { margin-top: 5px; color: var(--muted); }
+/* dotyk: karta, nabídka na E a F, cíl a navigace pod sebou vlevo; výšky doplňuje Onboarding.ts */
+body.touch #first-start {
+  position: fixed;
+  top: 80px;
+  left: var(--edge);
+  width: min(345px, 100vw - 156px);
+  font-size: .8125rem;
+}
+body.touch #hud:has(#first-start:not([hidden])) { --stack: calc(80px + var(--first-h, 0px)); }
+body.touch #hud:has(#first-start:not([hidden])) :is(#hud-prompt, #hud-mission, #nav-panel) { left: var(--edge); max-width: min(345px, 100vw - 156px); }
+body.touch #hud:has(#first-start:not([hidden])) #hud-prompt { top: var(--stack); transform: none; }
+body.touch #hud:has(#first-start:not([hidden])) #hud-mission { top: calc(var(--stack) + var(--prompt-h, 0px)); }
+body.touch #hud:has(#first-start:not([hidden])) #nav-panel { top: calc(var(--stack) + var(--prompt-h, 0px) + var(--goal-h, 0px)); }
+body.touch #hud:has(#first-start:not([hidden])) #hud-place { display: none; }
+@media (min-height: 501px) {
+  body.touch #hud:has(#first-start:not([hidden])) > #hud-notify {
+    top: max(228px, var(--stack) + var(--prompt-h, 0px) + var(--goal-h, 0px) + 56px);
+    left: auto;
+    right: 12px;
+    transform: none;
+    width: min(390px, 100% - 24px);
+  }
+}
+/* na telefonu by sloupec sahal až na páčku; cíl i trasu dál ukazuje minimapa */
+@media (max-width: 600px), (max-height: 500px) {
+  body.touch #hud:has(#first-start:not([hidden])) :is(#hud-mission, #nav-panel) { display: none; }
+}
+@media (max-width: 600px) and (min-height: 501px) {
+  body.touch #hud:has(#first-start:not([hidden])) > #hud-notify { top: max(228px, var(--stack) + var(--prompt-h, 0px)); }
+}
+/* fotoaparát na telefonu na výšku: karta by zakryla střed rámečku, zbude z ní řádek a klepnutí ji rozbalí;
+   HUD přitom leží nad dotykovou plochou pro rozhlížení, jinak by klepnutí zachytila ona */
+@media (max-width: 600px) and (min-height: 501px) {
+  body.touch #hud.camera:has(#first-start:not([hidden])) { z-index: 4; }
+  body.touch #hud.camera #first-start { padding: 0; width: auto; max-width: min(345px, 100vw - 156px); }
+  body.touch #hud.camera #first-start.open { width: min(345px, 100vw - 156px); padding-bottom: 10px; }
+  body.touch #hud.camera #first-start:not(.open) p { display: none; }
+  body.touch #hud.camera #first-start.open p { padding-inline: 14px; }
+  body.touch #hud.camera #first-start-fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 14px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    font: 600 1em/1.25 var(--font);
+    text-align: start;
+    pointer-events: auto;
+    touch-action: manipulation;
+  }
+  body.touch #hud.camera #first-start-fold::after {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: -4px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  body.touch #hud.camera #first-start-fold[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
+}
+/* při focení jdou hlášky hned pod kartu průvodce (bez ní pod hodiny) k levému okraji, památka uprostřed zůstane vidět;
+   !important přebije pravidla pro minimapu, výzvu, peníze a pátrání z hud.css */
+body.touch #hud.camera > #hud-notify {
+  top: calc(var(--stack, 80px) + var(--prompt-h, 0px)) !important;
+  left: var(--edge) !important;
+  right: auto !important;
+  transform: none !important;
+  align-items: flex-start !important;
+  width: auto !important;
+  max-width: min(345px, 100vw - 156px) !important;
+}
+body.touch #hud.camera .notify { padding: 6px 12px 7px; font-size: .8125rem; }
+/* na šířku stojí oznámení vedle minimapy, vlevo na ně musí zbýt místo */
+@media (max-height: 500px) {
+  body.touch #first-start,
+  body.touch #hud:has(#first-start:not([hidden])) :is(#hud-prompt, #hud-mission, #nav-panel) { max-width: calc(40vw - 12px); }
+  body.touch #hud.camera > #hud-notify { max-width: calc(40vw - 12px) !important; }
+}
+@media (max-height: 430px) {
+  body.touch #first-start { font-size: .75rem; }
+}
+body:has(#pause:not(.hidden), #phone:not(.hidden)) #first-start { display: none; }
+
+#browser-support {
+  max-width: 32rem;
+  margin: 12px auto;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--r1);
+  background: var(--surface);
+  text-align: start;
+  line-height: 1.4;
+}
+#browser-support h2 { margin: 0 0 4px; font-size: 1rem; }
+#browser-support p { margin: 0; font-size: .875rem; }
+
+body:has(#phone:not(.hidden), #bigmap:not(.hidden), #dialog:not(.hidden), #pause:not(.hidden)) #perf-prompt { display: none; }
+body.touch #perf-prompt { top: 270px; bottom: auto; }
+/* když se výzva nevejde, posouvá se jen text a tlačítka zůstanou celá */
+body.touch #perf-prompt:not([hidden]) { display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; }
+body.touch #perf-prompt p { flex: 0 1 auto; min-height: 1.4em; overflow-y: auto; }
+body.touch #perf-prompt div { flex: none; }
+/* Telefon: výšky údajů a výzvy měří PerfPrompt.ts, mění se písmem, jazykem i pátráním. Páčka chůze a tlačítka zůstanou volné,
+   na nízkém displeji se text posouvá. Zdvojená id přebijí pravidla průvodce. */
+@media (max-width: 600px) and (min-height: 501px) {
+  body.touch { --perf-top: max(228px, var(--perf-above, 0px)); }
+  body.touch #perf-prompt { top: var(--perf-top); max-height: max(8rem, 100% - var(--perf-top) - 174px); }
+  body.touch:has(#perf-prompt:not([hidden])) #hud#hud > #hud-notify#hud-notify { top: calc(var(--perf-top) + var(--perf-h, 0px)); }
+}
+/* na nízkém displeji by oznámení pod výzvou leželo na páčce: vezme si místo cíle a navigace */
+@media (max-width: 600px) and (min-height: 501px) and (max-height: 700px) {
+  body.touch #perf-prompt { padding: 8px 14px; }
+  body.touch #perf-prompt p { margin-bottom: 8px; }
+  body.touch:has(#perf-prompt:not([hidden])) #hud#hud {
+    & :is(#hud-mission, #nav-panel) { display: none; }
+    & > #hud-notify#hud-notify { top: var(--goal-top); left: var(--edge); right: auto; max-width: calc(100vw - 156px); align-items: flex-start; }
+  }
+}
+/* na šířku mezi páčkou a tlačítky, oznámení vlevo pod hodinami */
+@media (max-height: 500px) {
+  body.touch { --perf-top: max(28px + 2.75rem, var(--perf-above, 0px)); }
+  body.touch #perf-prompt { left: 164px; right: auto; top: var(--perf-top); width: min(28rem, 100vw - 400px); max-height: calc(100% - var(--perf-top) - 8px); }
+  body.touch:has(#perf-prompt:not([hidden])) #hud#hud > #hud-notify#hud-notify { top: calc(28px + 2.75rem); left: 12px; right: auto; align-items: flex-start; max-width: 144px; }
+  /* panel pátrání by ležel pod oznámením: zbudou tečky u peněz jako vedle nabídky na E a F */
+  body.touch:has(#perf-prompt:not([hidden])) #hud#hud {
+    /* cíl a navigace na tu chvíli ustoupí, trasu dál ukazuje mapa */
+    & :is(#hud-wanted, #hud-mission, #nav-panel) { display: none; }
+    & #hud-vitals:has(> #hud-wanted-mini:not([hidden])) { display: flex; padding-block: 4px; font-size: min(1rem, 16px); line-height: 1.25; }
+    & #hud-vitals #hud-wanted-mini:not([hidden]) { display: inline; }
+    /* nejnižší telefony: vejde se i přírůstek nebo úbytek peněz */
+    @media (max-height: 374px) { & #hud-vitals:has(> #hud-wanted-mini:not([hidden])) { gap: 0 12px; padding-block: 2px; } & #hud-vitals #hud-money { font-size: 1rem; } }
+  }
+}

@@ -1,0 +1,1871 @@
+// Geometrie silnic dlaždice (běží ve workeru světa, bez three.js): vozovky, chodníky s obrubníky, pěší cesty,
+// tramvajové pásy, přechody a stopčáry jako pásy těsně nad terénem. Vodorovné značení kreslí shader
+// (src/roads/RoadMeshes.ts) podle atributů aRoad = (příčná poloha u, podélná v, polovina šířky, kód) a aMask.
+// Výstup je rozdělený na 4 kvadranty dlaždice (250 m) kvůli cullingu na vzdálenost.
+import { simplifyLine } from '../core/util';
+import { besideRoads, clipLine, crossingSpan, endsOnWalk, offRoads, type CrossingWay, type Lane } from './crossingSpan';
+import { stefanikQuads, type SurfacePaint } from '../world/stefanikRoadSurface';
+import { buildNusleStairs, nusleFaces, nusleTileSpan, NUSLE_STAIR_WAY, type StairFace } from '../world/nusleStairs';
+import { curbJoinOverlay, KOMUNARDU_CURB_WAY } from './curbJoin';
+import { cechApproaches } from '../world/historicBridgeLayout';
+import type { Footing } from '../world/footing';
+import { sampleHeight, surfaceHeight } from '../world/heightfield';
+import { mosaicPlatform, mosaicWalk } from './sidewalkMosaic';
+import { besideTrack, openTrack, pairBreaks, pairCandidates } from './trackPairs';
+import platforms from '../data/tram-platforms.json';
+import { addRailPlatforms } from './railPlatforms';
+import { inRailYard } from './railYards';
+import { curveTracks } from './trackCurves';
+import { boardingProfile, bounds, cross, edgeProfile, intersects, offsetEdge, partition, pointsOf, triangulate,
+  parallelOffsets, type Bounds, type PlatformProfile, type PlatformRec, type Point } from './platformProfile';
+import { laneBits, type LaneProfile, type RoadArrow } from './lanePaint';
+import { WAY } from '../data/roadCodec.mjs';
+import { laneOffset } from './trafficLogic';
+import { streetFill } from './streetFill';
+import { inStreetCut, streetNear } from '../world/streetCut';
+import { digPath, ownHeight, STREET_LEVELS } from '../world/streetLevels';
+import { portalWalks } from '../world/vysehradStreet';
+import { cutFloor, cutSkirt, tunnelQuay } from './cutSkirt';
+import { BANK_CAP, BANK_FOOT, bankPieces, streetStrips } from './bankWall';
+import { isCurved } from './trackCurve';
+import { islandOnPhoto } from '../data/stopIslands';
+import { besidePlatform, gapIsland, ISLAND_MAX, clearOfTracks, SIDEWALK_MIN_W, SIDEWALK_W, STOP_NEAR, stopReach, TrackAxes, walkSpan, type WalkSpan, PLATFORM_GAUGE } from './walkGauge';
+import { clipWalk, walkCorners, type WalkCorner } from './walkCorner';
+import { UJEZD_STREET, ujezdStation } from '../world/ujezdCut';
+import { KAMPA_CROSSING, kampaCuts, kampaWallCut } from './kampaApproach';
+import { MALOVANKA_PLATES, plateGrid, plateSurface } from './malovankaPlates';
+import { carriageLift, CROSSING_LIFT, FOOTWAY_LIFT, PEDESTRIAN_LIFT, roadRank, SIDEWALK_LIFT } from './surfaceLevels';
+export { carriageLift } from './surfaceLevels';
+import type { RoadRec, RailRec, TerrainData } from '../data/types';
+
+export interface WayAttr { cls: string; lanes: number; w: number; flags: number; surf: number; paint?: LaneProfile }
+/** `to` = protější cesta v křižovatce (v uzlu dvou cest netřeba) */
+export interface WayJoin { id: number; dx: number; dz: number; to?: number }
+export interface StopLine { x: number; z: number; h: number; u0: number; u1: number }
+/** přechod v uzlu silnice: h = směr silnice, w = šířka vozovky */
+export interface CrossingPt { x: number; z: number; h: number; w: number }
+export interface RoadTileInput {
+  cech?: (x: number, z: number) => number | null;
+  rect: { minX: number; minZ: number; maxX: number; maxZ: number };
+  roads: RoadRec[];
+  rails: RailRec[];
+  /** koleje sousedních dlaždic (nekreslí se, jen omezují chodníky přesahující hranici) */
+  edgeRails?: readonly RailRec[];
+  way: (id: number) => WayAttr | undefined;
+  /** křižovatky silnic pro auta: klíč souřadnic (coordKey) → cesty v uzlu (OSM id, šířka vozovky) */
+  junctions: Map<number, { id: number; w: number }[]>;
+  /** uzly, kde na sebe navazují právě dvě stejně široké vozovky: směr každé z nich od uzlu (jednotkový vektor) */
+  joins?: Map<number, WayJoin[]>;
+  crossings: CrossingPt[];
+  /** cesty přechodů podle silničního grafu (konce u obrubníku, přechody přes hranici dlaždice) */
+  crossingWays?: ReadonlyMap<number, CrossingWay>;
+  stops: StopLine[];
+  arrows?: RoadArrow[];
+  height: (x: number, z: number) => number;
+  /**
+   * mřížka terénu (roh a buňka): pásy se rozdělí podle jejích trojúhelníků, aby povrch silnic sledoval terén i mezi
+   * vzorky a terén jimi neprorůstal (#211); bez mřížky se nedělí
+   */
+  /** výška cesty nebo koleje, která neleží na terénu (nábřeží, world/streetLevels.ts) */
+  street?: (id: number) => ((x: number, z: number) => number) | undefined;
+  /** všechny ulice dlaždice, když se staví po částech: podle nich se zavřou mezery a okraje zářezu; null = zavírá je jiná část */
+  closing?: Pick<RoadTileInput, 'roads' | 'rails'> | null;
+  /** sem se zapíšou opěrné zídky ulice jako překážky [ax, az, bx, bz, pata, koruna, koruna v konci] */
+  banks?: number[];
+  /** terén pro conformToTerrain (pásy pak sledují jeho trojúhelníky) */
+  grid?: TerrainGrid;
+  /** dlážděná plocha náměstí (OSM `square`/`plaza`): trať tudy vede v kostkách, ne na samostatném tělese */
+  paved?: (x: number, z: number) => boolean;
+  /** Skutečný obrys vegetačního krytu trati (bez přejezdů). */
+  grassTrack?: (x: number, z: number) => boolean;
+  /** zastávky tramvají v okolí: ostrůvek mezi vozovkou a kolejí s vodicím pásem */
+  tramStops?: readonly { x: number; z: number }[];
+  /** zastávky [x, z, směr]… na ose trasy (`parkingStops`), podle kterých se doplní chybějící nástupiště */
+  platformStops?: readonly number[];
+  /** Vlastní zdroj pro testy, ve hře lokální výřez OSM. */
+  platforms?: readonly PlatformRec[];
+}
+export interface RoadGeo {
+  /** odstup nakresleného povrchu pro nohy postav (footingMap.ts), jen v prvním kvadrantu s geometrií */
+  footing?: Footing;
+  /** nástupní ostrůvky dlaždice ve vozovce (transit/stopStand.ts), jen v prvním kvadrantu s geometrií */
+  islands?: Float32Array;
+  /** opěrné zídky ulic pod svahem jako překážky (po sedmi číslech), jen v prvním kvadrantu s geometrií */
+  banks?: Float32Array;
+  /** plochy výš než terén pro `Collision.groundAt` (raisedFaces.ts), jen v prvním kvadrantu s geometrií */
+  raised?: { faces: Float32Array; crowns?: number; index: Int32Array };
+  stefanik?: { vertices: number; indices: number; surface: SurfacePaint; cut: RoadGeo | null };
+  position: Float32Array; color: Uint8Array; road: Float32Array; mask: Uint8Array; lane: Uint16Array; index: Uint32Array;
+}
+
+/** druhy pásů (bity 8–11 kódu) */
+export const KIND = { carriage: 0, sidewalk: 1, curb: 2, footway: 3, zebra: 4, stopline: 5, tram: 6, pedestrian: 7, nonAsphalt: 8, arrow: 9, mosaic: 10, stairRail: 11 };
+/** nástupiště nádraží: chodník s tímto „počtem pruhů“ má v Ultra betonové dlaždice místo mozaiky */
+export const PLATFORM_TILES = 1;
+/** koruna opěrné zídky: obrubník s tímto „počtem pruhů“, podle něj ji `raisedFaces.ts` pozná */
+export const BANK_CROWN = 1;
+/** dlážděný okraj mezi ulicí a svahem, který ji sotva převyšuje: chodník s tímto „počtem pruhů“ */
+export const BANK_EDGE = 2;
+/** krycí deska opěrné zídky: výška na líci (m) a o kolik je světlejší než zdivo (barvy nábřežních zdí) */
+export const COPING = 0.26, COPING_TONE = 1.44;
+/** kód značení: pruhy (0–7) | jednosměrka 8 | střed (16 přerušovaná, 32 plná, 48 dvojitá) | krajnice 64 | dlažba 128 | druh << 8 */
+export function roadCode(lanes: number, oneway: boolean, center: 0 | 1 | 2 | 3, edge: boolean, sett: boolean, kind: number): number {
+  return Math.min(7, lanes) | (oneway ? 8 : 0) | (center << 4) | (edge ? 64 : 0) | (sett ? 128 : 0) | (kind << 8);
+}
+
+/** pěší pás v parku (bit jednosměrky, který pěší pásy jinak nemají): sníh se na něm udusá, neuklízí (ultra/snowShader.ts) */
+export const GREEN_PATH = 8;
+/** pěší pás po náměstí (bit přerušované čáry): sníh má u kraje stejný jas jako dlažba kolem */
+export const SQUARE_PATH = 16;
+
+export const coordKey = (x: number, z: number): number => (Math.round(x * 10) + 200000) * 400000 + (Math.round(z * 10) + 200000);
+
+export const CARRIAGE = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'service', 'service_minor', 'busway']);
+/** výška vozovky nad terénem podle třídy (vyšší třída navrchu v křižovatkách) */
+const rankOf = roadRank;
+/** dlažba v křižovatce s asfaltem téže třídy leží o půl stupně výš, ve stejné výšce by se obě plochy prolínaly (m) */
+const SETT_ABOVE = 0.002;
+/** desetinná část kódu vozovky je její pořadí v křižovatce (půlstupně třídy / LAYER_STEPS, pod 0,5), shader podle něj z dálky zvětší odstup */
+export const LAYER_STEPS = 40;
+/** výška pásu tramvajové trati: nad vozovkou každé třídy */
+export const TRAM_LIFT = 0.07;
+/** odstup pásů kolejí, které leží přes sebe ve výhybkách nádraží */
+const YARD_STEP = 0.004;
+
+type RGB = [number, number, number];
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const C = {
+  asphaltMajor: hex('#46484c'), asphalt: hex('#515256'), asphaltMinor: hex('#5c5c5d'), sett: hex('#6c665f'), concrete: hex('#86847f'), unpaved: hex('#8a7a62'),
+  sidewalk: hex('#a29c93'), curb: hex('#8c8882'), paving: hex('#b2a999'), path: hex('#9a8a70'), cycleway: hex('#7a5a50'), steps: hex('#9c9284'),
+  pedestrian: hex('#b7ae9f'), settWalk: hex('#9a958d'), tram: hex('#4d4e51'), white: hex('#e8e6df'), ballast: hex('#635e57'), grassTrack: hex('#758655'), wall: hex('#918675'),
+};
+
+export type TerrainGrid = Pick<TerrainData, 'x0' | 'z0' | 'cell' | 'nx' | 'nz' | 'heights' | 'cut'>;
+
+/** výška povrchu terénu tak, jak ho kreslí GPU */
+export const terrainSurface: (d: TerrainGrid, x: number, z: number) => number = surfaceHeight;
+
+export class Buf {
+  pos: number[] = []; col: number[] = []; road: number[] = []; mask: number[] = []; lane: number[] = []; idx: number[] = [];
+  /** kolik prvních indexů patří hotové vozovce (pásy trati a značení leží až na ní) a zda do ní zasáhl ořez */
+  base = 0; clipped = false;
+  v(x: number, y: number, z: number, c: RGB, u: number, s: number, hw: number, code: number, m: number, lane = 0): number {
+    const i = this.pos.length / 3;
+    this.pos.push(x, y, z); this.col.push(c[0], c[1], c[2]); this.road.push(u, s, hw, code); this.mask.push(Math.round(m * 255));
+    this.lane.push(lane);
+    return i;
+  }
+  append(o: Buf): void {
+    const n = this.pos.length / 3;
+    for (const k of ['pos', 'col', 'road', 'mask', 'lane'] as const) for (const v of o[k]) this[k].push(v);
+    for (const i of o.idx) this.idx.push(i + n);
+  }
+}
+
+interface Sample { s: number; x: number; z: number; rx: number; rz: number; m: number }
+
+/** vzorky polyline: vrcholy + zlomy + zhuštění tam, kde se terén pod úsečkou ohýbá (maxSeg, odchylka dev) */
+function samplePolyline(p: ArrayLike<number>, breaks: number[], height: (x: number, z: number) => number, maxSeg = 12, devMax = 0.025, ends: (WayJoin | undefined)[] = [], minSeg = 2.5): Sample[] {
+  const n = p.length >> 1;
+  const cum = [0];
+  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]));
+  const L = cum[n - 1];
+  const ss = new Set<number>(cum.map((v) => Math.round(v * 100) / 100));
+  for (const b of breaks) if (b > 0 && b < L) ss.add(Math.round(b * 100) / 100);
+  const sorted = [...ss].sort((a, b) => a - b);
+  const at = (s: number): [number, number, number] => {
+    let i = 1;
+    while (i < n - 1 && cum[i] < s) i++;
+    const l = cum[i] - cum[i - 1] || 1;
+    const t = Math.max(0, Math.min(1, (s - cum[i - 1]) / l));
+    return [p[(i - 1) * 2] + (p[i * 2] - p[(i - 1) * 2]) * t, p[(i - 1) * 2 + 1] + (p[i * 2 + 1] - p[(i - 1) * 2 + 1]) * t, i];
+  };
+  // adaptivní zhuštění podle zakřivení terénu (max. 12 m, min. 2,5 m)
+  const out: number[] = [];
+  const refine = (s0: number, s1: number, depth: number) => {
+    const len = s1 - s0;
+    if (len > maxSeg || (len > minSeg && depth < 4)) {
+      const sm = (s0 + s1) / 2;
+      const [x0, z0] = at(s0), [x1, z1] = at(s1), [xm, zm] = at(sm);
+      const dev = Math.abs(height(xm, zm) - (height(x0, z0) + height(x1, z1)) / 2);
+      if (len > maxSeg || dev > devMax) { refine(s0, sm, depth + 1); out.push(sm); refine(sm, s1, depth + 1); return; }
+    }
+  };
+  for (let k = 0; k < sorted.length; k++) {
+    out.push(sorted[k]);
+    if (k + 1 < sorted.length) refine(sorted[k], sorted[k + 1], 0);
+  }
+  out.sort((a, b) => a - b);
+  // normály s ohybem (miter) v původních vrcholech
+  const samples: Sample[] = [];
+  for (const s of out) {
+    const [x, z, i] = at(s);
+    let dx = p[i * 2] - p[(i - 1) * 2], dz = p[i * 2 + 1] - p[(i - 1) * 2 + 1];
+    let m = 1;
+    const vi = cum.findIndex((c) => Math.abs(c - s) < 0.006);
+    const from = vi === 0 ? ends[0] : undefined, to = vi === n - 1 ? ends[1] : undefined;
+    if ((vi > 0 && vi < n - 1) || from || to) {
+      const ax = from ? -from.dx : p[vi * 2] - p[(vi - 1) * 2], az = from ? -from.dz : p[vi * 2 + 1] - p[(vi - 1) * 2 + 1];
+      const bx = to ? to.dx : p[(vi + 1) * 2] - p[vi * 2], bz = to ? to.dz : p[(vi + 1) * 2 + 1] - p[vi * 2 + 1];
+      const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
+      dx = ax / la + bx / lb; dz = az / la + bz / lb;
+      const cosHalf = Math.hypot(dx, dz) / 2;
+      m = 1 / Math.max(0.5, cosHalf);
+    } else if (vi === 0) { dx = p[2] - p[0]; dz = p[3] - p[1]; }
+    const l = Math.hypot(dx, dz) || 1;
+    // vpravo od směru (x = východ, z = jih): (-dz, dx)
+    samples.push({ s, x, z, rx: -dz / l, rz: dx / l, m });
+  }
+  return samples;
+}
+
+/** navazující cesty na začátku a na konci `p`: společná kolmice obou pásů, aby na styku nevznikl zub ani mezera */
+function endJoins(p: ArrayLike<number>, id: number, joins: RoadTileInput['joins']): (WayJoin | undefined)[] {
+  const n = p.length;
+  const side = (i: number, j: number) => {
+    const next = joins?.get(coordKey(p[i], p[i + 1]));
+    if (!next?.some((w) => w.id === id)) return undefined;
+    const other = next.find((w) => w.id !== id && (w.to === undefined || w.to === id));
+    // ostrý zpětný zlom: ohnutá kolmice by pás překřížila
+    return other && other.dx * (p[j] - p[i]) + other.dz * (p[j + 1] - p[i + 1]) < 0 ? other : undefined;
+  };
+  return [side(0, 2), side(n - 2, n - 4)];
+}
+
+/** intervaly [s0, s1], kde cestu `id` kříží jiné silnice (poloměr = polovina nejširší z ostatních) */
+function junctionIntervals(p: ArrayLike<number>, id: number, junctions: Map<number, { id: number; w: number }[]>, pad: number): [number, number][] {
+  const out: [number, number][] = [];
+  let s = 0;
+  const n = p.length >> 1;
+  for (let i = 0; i < n; i++) {
+    if (i) s += Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+    const list = junctions.get(coordKey(p[i * 2], p[i * 2 + 1]));
+    if (!list) continue;
+    let r = 0;
+    for (const j of list) if (j.id !== id) r = Math.max(r, j.w / 2);
+    if (r > 0) out.push([s - r - pad, s + r + pad]);
+  }
+  return out;
+}
+
+const inIntervals = (s: number, iv: [number, number][]) => iv.some(([a, b]) => s > a && s < b);
+
+/**
+ * Pás podél vzorků: sloupce (příčná poloha u, zvednutí nad terénem). Dva sloupce se stejným u tvoří svislou
+ * stěnu (obrubník). skip(s0, s1) vynechá úsek (chodník v křižovatce).
+ */
+function strip(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[], cols: { u: number; lift: number }[], color: RGB, hw: number, code: number,
+  height: (x: number, z: number) => number, mask: (s: number) => number = () => 1, skip?: (s0: number, s1: number) => boolean, phase = 0, lane = 0): void {
+  let prev: number[] | null = null;
+  let prevQ = -1;
+  for (let k = 0; k < smp.length; k++) {
+    const a = smp[k];
+    const q = k + 1 < smp.length ? quad((a.x + smp[k + 1].x) / 2, (a.z + smp[k + 1].z) / 2) : prevQ;
+    const segSkip = k + 1 < smp.length && skip ? skip(a.s, smp[k + 1].s) : false;
+    // vrcholy v bufferu kvadrantu úseku, který začíná v tomto vzorku (a pro uzavření předchozího)
+    const make = (qq: number) => {
+      const b = bufs[qq];
+      // výška: nejvyšší terén ze všech sloupců stejného u (aby pás nikde nebyl pod terénem)
+      const ys = cols.map((c) => height(a.x + a.rx * c.u * a.m, a.z + a.rz * c.u * a.m));
+      return cols.map((c, ci) => b.v(a.x + a.rx * c.u * a.m, ys[ci] + c.lift, a.z + a.rz * c.u * a.m, color, c.u, a.s + phase, hw, code, mask(a.s), lane));
+    };
+    let cur: number[] | null = null;
+    if (prev && prevQ >= 0) {
+      cur = make(prevQ);
+      const b = bufs[prevQ];
+      for (let c = 0; c + 1 < cols.length; c++) {
+        const p0 = prev[c], p1 = prev[c + 1], c0 = cur[c], c1 = cur[c + 1];
+        // CCW při pohledu shora (osa z na jih): p0, p1, c0 / p1, c1, c0 — sloupce rostou doprava
+        b.idx.push(p0, p1, c0, p1, c1, c0);
+      }
+    }
+    if (k + 1 < smp.length && !segSkip) { prev = cur && q === prevQ ? cur : make(q); prevQ = q; } else { prev = null; prevQ = -1; }
+  }
+}
+
+/**
+ * Kamenná zeď je obrubník s bitem 8 (jednosměrka u vozovky): v = metry podél zdi, u = vzdálenost od líce na koruně, na líci
+ * −1 − hloubka pod korunou; líc bez krycí desky má stálé u hluboko pod ní.
+ */
+const STONE_WALL = roadCode(0, true, 0, false, false, KIND.curb), FACE = 1, PLAIN_FACE = -9;
+/** GLSL: svislý líc kamenné zdi. Déšť ani sníh na něm nedrží; potřebuje `kind`, `code` a znaménko `vRoad.x`, ne jeho velikost. */
+export const WALL_FACE = `(kind == ${KIND.curb} && (code & 8) != 0 && vRoad.x < -0.5)`;
+/** nejmenší výška ulice nad zemí, od které se její bok zavře zídkou (m), a hloubka zídky pod zemí */
+const DROP = 0.15, WALL_FOOT = 0.4, FILL_LIFT = 0.03;
+/** Bok ulice, která stojí nad zemí (nábřeží): svislá zídka od okraje pásu do země. */
+function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[], hw: number, lift: number, top: (x: number, z: number) => number, ground: (x: number, z: number) => number, dug = false): void {
+  // cesta zářezem stojí nad ulicí, od které stoupá, ne nad zemí těsně pod sebou
+  const low = dug ? smp.reduce((y, q) => Math.min(y, top(q.x, q.z)), Infinity) : Infinity;
+  for (const sg of [-1, 1]) for (let k = 0; k + 1 < smp.length; k++) {
+    const [a, b] = sg < 0 ? [smp[k], smp[k + 1]] : [smp[k + 1], smp[k]];
+    const ends = [a, b].map((q) => { const x = q.x + q.rx * hw * sg * q.m, z = q.z + q.rz * hw * sg * q.m; return { x, z, s: q.s, y: top(x, z) + lift, g: Math.min(low, ground(x, z)) }; });
+    if (ends.every((e) => e.y - lift - e.g < DROP)) continue;
+    const buf = bufs[quad((a.x + b.x) / 2, (a.z + b.z) / 2)];
+    const [p, q] = ends.map((e) => [buf.v(e.x, e.y, e.z, C.wall, PLAIN_FACE, e.s, hw, STONE_WALL, 1), buf.v(e.x, Math.min(e.g, e.y) - WALL_FOOT, e.z, C.wall, PLAIN_FACE, e.s, hw, STONE_WALL, 1)]);
+    // přední stranou ven od ulice
+    buf.idx.push(p[0], q[0], p[1], p[1], q[0], q[1]);
+  }
+}
+
+/** Mezery mezi pásy ulice nad zemí zakryje asfalt o kousek níž než vozovka, volný okraj zavře zídka. */
+function fillStreet(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput): void {
+  const walk = (id: number, t: string) => (inp.way(id)?.flags ?? 0) & 6 ? SIDEWALK_W[(inp.way(id)?.cls ?? t).replace('_link', '')] ?? SIDEWALK_MIN_W : 0;
+  const { rects, edges } = streetFill([
+    ...inp.roads.filter((r) => !r.bridge && !r.tunnel && r.p.length >= 4).map((r) => ({ p: r.p, hw: r.w / 2 + walk(r.id, r.t), h: ownHeight(r.id) ? undefined : inp.street!(r.id) })),
+    ...inp.rails.filter((r) => r.t === 'tram' && !r.bridge && !r.tunnel).map((r) => ({ p: r.p, hw: BED, h: inp.street!(r.id) })),
+  ], inp.rect, inp.height);
+  const code = roadCode(0, false, 0, false, false, KIND.carriage);
+  for (const { x0, z0, x1, z1, h } of rects) {
+    const buf = bufs[quad((x0 + x1) / 2, (z0 + z1) / 2)], v = ([[x0, z0], [x0, z1], [x1, z0], [x1, z1]] as const).map(([x, z]) => buf.v(x, h(x, z) + FILL_LIFT, z, C.asphalt, x - x0, z, 50, code, 0));
+    buf.idx.push(v[0], v[1], v[2], v[2], v[1], v[3]);
+  }
+  for (const { ax, az, bx, bz, h } of edges) {
+    const ends = [[ax, az], [bx, bz]].map(([x, z]) => ({ x, z, y: h(x, z) + FILL_LIFT, g: inp.height(x, z) }));
+    if (ends.every((e) => e.y - e.g < DROP)) continue;
+    const buf = bufs[quad((ax + bx) / 2, (az + bz) / 2)], [p, q] = ends.map((e) => [buf.v(e.x, e.y, e.z, C.wall, PLAIN_FACE, e.x + e.z, 1, STONE_WALL, 1), buf.v(e.x, Math.min(e.g, e.y) - WALL_FOOT, e.z, C.wall, PLAIN_FACE, e.x + e.z, 1, STONE_WALL, 1)]);
+    buf.idx.push(p[0], q[0], p[1], p[1], q[0], q[1], p[0], p[1], q[0], q[0], p[1], q[1]);
+  }
+}
+
+/** Opěrné zídky pod svahem: líc u chodníku a koruna, která zakryje okraj terénu. */
+function bankWalls(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput): void {
+  const strips = streetStrips({ roads: inp.roads, rails: inp.rails, way: inp.way, street: inp.street! }, ownHeight, digPath), ids = new Set(strips.map((s) => s.id)), code = STONE_WALL | BANK_CROWN, edging = roadCode(BANK_EDGE, false, 0, false, false, KIND.sidewalk);
+  const raw = inp.grid && { ...inp.grid, cut: undefined }, land = raw ? (x: number, z: number) => surfaceHeight(raw, x, z) : inp.height;
+  // cesta na zemi vede po svahu; země pod ulicí by ji v zářezu srazila k chodníku a zídka by se před ní přerušila
+  const paths = inp.roads.filter((r) => !r.bridge && !r.tunnel && r.p.length >= 4 && !ids.has(r.id)).map((r) => ({ p: r.p, w: r.w, h: inp.street!(r.id) ?? land }));
+  const pieces = bankPieces(strips, paths, inp.rect, land, inp.edgeRails, inp.grid?.cut)
+    .filter(({ax,az,bx,bz})=>{
+      // Na říční straně přechází stezka do tunelu bez opěrné zdi uprostřed chodníku.
+      const x=(ax+bx)/2, z=(az+bz)/2;
+      return !(x> -390 && x< -373 && z>2640 && z<2656);
+    });
+  const ends = new Map<string, number>(), spot = (x: number, z: number) => `${x.toFixed(2)},${z.toFixed(2)}`;
+  for (const q of pieces) for (const k of [spot(q.ax, q.az), spot(q.bx, q.bz)]) ends.set(k, (ends.get(k) ?? 0) + 1);
+  for (const { ax, az, bx, bz, nx, nz, foot, footB, top, topB, mid, midB, back, backB, low, from, s: sa, sB: sb } of pieces) {
+    const buf = bufs[quad((ax + bx) / 2, (az + bz) / 2)], turn = (bx - ax) * nz - (bz - az) * nx > 0, v = (x: number, y: number, z: number, u: number, s: number) => low ? buf.v(x, y, z, C.sidewalk, x, z, 50, edging, 0) : buf.v(x, y, z, C.wall, u, s, 1, code, 1);
+    const [cx, cz, dx, dz] = [ax + nx * BANK_CAP, az + nz * BANK_CAP, bx + nx * BANK_CAP, bz + nz * BANK_CAP], [ex, ez, fx, fz] = [(ax + cx) / 2, (az + cz) / 2, (bx + dx) / 2, (bz + dz) / 2];
+    // líc má v u hloubku pod korunou, koruna vzdálenost od líce
+    const p = [v(ax, foot, az, foot - top - FACE, sa), v(bx, footB, bz, footB - topB - FACE, sb), v(ax, top, az, -FACE, sa), v(bx, topB, bz, -FACE, sb), v(ax, top, az, 0, sa), v(bx, topB, bz, 0, sb), v(cx, back, cz, BANK_CAP, sa), v(dx, backB, dz, BANK_CAP, sb), v(cx, back - 0.6, cz, PLAIN_FACE, sa), v(dx, backB - 0.6, dz, PLAIN_FACE, sb), v(cx, back, cz, PLAIN_FACE, sa), v(dx, backB, dz, PLAIN_FACE, sb), v(ex, mid, ez, BANK_CAP / 2, sa), v(fx, midB, fz, BANK_CAP / 2, sb)];
+    // líc k ulici, koruna nahoru, rub ke svahu
+    for (const [i, j, k] of [[0, 2, 1], [1, 2, 3], [4, 12, 5], [5, 12, 13], [12, 6, 13], [13, 6, 7], [10, 8, 11], [11, 8, 9]]) buf.idx.push(p[i], turn ? p[j] : p[k], turn ? p[k] : p[j]);
+    // volný konec zídky (u schodů) uzavře čelo
+    for (const [x, z, X, Z, y0, y1, far, y2, ym] of [[ax, az, cx, cz, foot, top, 0, back, mid], [bx, bz, dx, dz, footB, topB, 1, backB, midB]]) if (ends.get(spot(x, z)) === 1) {
+      const q = [v(x, y0, z, y0 - y1 - FACE, 0), v(x, y1, z, -FACE, 0), v(X, y0, Z, y0 - y2 - FACE, BANK_CAP), v(X, y2, Z, -FACE, BANK_CAP), v((x + X) / 2, ym, (z + Z) / 2, -FACE, BANK_CAP / 2)];
+      for (const [i, j, k] of [[0, 1, 2], [2, 1, 3], [1, 4, 3]]) buf.idx.push(q[i], turn === !!far ? q[j] : q[k], turn === !!far ? q[k] : q[j]);
+    }
+    if (from) { // volný pás pro průjezd tramvaje mezi tělesem koleje a zídkou
+      const [i, j, k, m] = [[from.ax, foot, from.az], [from.bx, footB, from.bz], [ax, foot, az], [bx, footB, bz]].map(([x, y, z]) => buf.v(x, y + BANK_FOOT + FILL_LIFT, z, C.asphalt, x, z, 50, roadCode(0, false, 0, false, false, KIND.carriage), 0));
+      for (const [a, b, c] of [[i, k, j], [j, k, m]]) buf.idx.push(a, turn ? b : c, turn ? c : b);
+    }
+    if (!low) inp.banks?.push(ax, az, bx, bz, Math.min(foot, footB), top, topB);
+  }
+}
+
+/** Okraj vynechaného terénu: jinak by z ulice bylo vidět pod zem. */
+function skirtWalls(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput): void {
+  if (!inp.grid?.cut) return;
+  for (const { ax, az, bx, bz, top, topB, foot, footB } of cutSkirt(inp.grid, inp.rect)) {
+    const buf = bufs[quad((ax + bx) / 2, (az + bz) / 2)], across = Math.abs(bx - ax) > Math.abs(bz - az), v = (x: number, y: number, z: number) => buf.v(x, y, z, C.wall, PLAIN_FACE, across ? x : z, 1, STONE_WALL, 1), p = [v(ax, top, az), v(ax, foot, az), v(bx, topB, bz), v(bx, footB, bz)];
+    buf.idx.push(p[0], p[1], p[2], p[2], p[1], p[3]);
+  }
+}
+/** Mezery mezi ulicí, schody a zídkou, které v zářezu žádný pás nezakryje: dlažba nebo asfalt ve výšce plochy vedle. */
+function patchGaps(bufs: Buf[], quad: (x: number, z: number) => number, { rect, grid }: RoadTileInput): void {
+  const list = grid?.cut ? STREET_LEVELS.patches ?? [] : [], drive = roadCode(0, false, 0, false, false, KIND.carriage);
+  for (let i = 0; i + 3 < list.length; i += 4) {
+    const x = list[i] / 2, z = list[i + 1] / 2, y = list[i + 2] / 100, kind = list[i + 3];
+    if (x < rect.minX || z < rect.minZ || x >= rect.maxX || z >= rect.maxZ) continue;
+    const buf = bufs[quad(x, z)], v = [[0, 0], [0, 0.5], [0.5, 0], [0.5, 0.5]].map(([a, b]) => kind === 1 ? buf.v(x + a, y, z + b, C.wall, 0.3, x + a, 1, STONE_WALL | BANK_CROWN, 1) : kind === 2 ? buf.v(x + a, y, z + b, C.sidewalk, x + a, z + b, 50, roadCode(BANK_EDGE, false, 0, false, false, KIND.sidewalk), 0) : buf.v(x + a, y, z + b, C.asphalt, a, z + b, 50, drive, 0));
+    buf.idx.push(v[0], v[1], v[2], v[2], v[1], v[3]);
+  }
+}
+// Mezi samostatně zaměřenou stezkou a vozovkou je u portálů klín.
+// Společný profil má po celé délce tentýž okraj dlažby a čela obruby.
+function portalPaving(bufs:Buf[],quad:(x:number,z:number)=>number,inp:RoadTileInput) {
+  const height=inp.street?.(4890563);
+  if (!height) return;
+  const walk=roadCode(0,false,0,false,false,KIND.sidewalk);
+  for (const rows of portalWalks) for (let i=1;i<rows.length;i++) {
+    const a=rows[i-1], b=rows[i], buf=bufs[quad(a[2],a[0])];
+    const section=([z,west,x,east]:number[])=>{
+      const y=height(east,z), top=y+0.15;
+      const v=(u:number,h:number,c:RGB,code:number)=>buf.v(u,h,z,c,u,z,50,code,0);
+      return [v(west,y-1.6,C.curb,curbCode),v(west,top,C.curb,curbCode),
+        v(west,top,C.sidewalk,walk),v(x-0.16,top,C.sidewalk,walk),
+        v(x-0.16,top,C.curb,curbCode),v(x,top,C.curb,curbCode),
+        v(x,top,C.curb,curbCode),v(x,y-0.1,C.curb,curbCode),
+        v(x,y+0.042,C.asphalt,0),v(east,y+0.042,C.asphalt,0)];
+    };
+    const p=section(a),q=section(b);
+    for(let k=0;k<p.length;k+=2) buf.idx.push(p[k],q[k],q[k+1],p[k],q[k+1],p[k+1]);
+  }
+}
+
+/** Podlaha pod ulicí v zářezu je dlažba s bitem 8: není to ulice, obrubníky ani parkování s ní nepočítají. */
+export const STREET_FLOOR = roadCode(0, true, 0, false, false, KIND.nonAsphalt);
+/** Podlaha pod ulicí v zářezu, pod všemi pásy. */
+function floorUnder(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput): void {
+  if (!inp.grid?.cut) return;
+  for (const t of cutFloor(inp.grid, inp.rect)) {
+    const buf = bufs[quad((t[0] + t[3] + t[6]) / 3, (t[2] + t[5] + t[8]) / 3)];
+    buf.idx.push(...[0, 3, 6].map((k) => buf.v(t[k], t[k + 1], t[k + 2], C.asphalt, 0, 0, 50, STREET_FLOOR, 0)));
+  }
+}
+
+/** pás přes body (přechod, stopčára): pruh šířky w podél úsečky (ax,az)→(bx,bz) */
+function quadStrip(bufs: Buf[], quad: (x: number, z: number) => number, ax: number, az: number, bx: number, bz: number, w: number, lift: number, color: RGB, code: number, height: (x: number, z: number) => number, fine: number[] = []): void {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (len < 0.1) return;
+  const pts = [ax, az, bx, bz];
+  const smp = samplePolyline(pts, fine, height);
+  strip(bufs, quad, smp, (fine.length ? [-1, 0, 1] : [-1, 1]).map((k) => ({ u: k * w / 2, lift })), color, w / 2, code, height);
+}
+
+/** o kolik leží vozovka hlavních ulic nad terénem; pás trati je pak TRAM_LIFT − PAVING_LIFT nad ní */
+const PAVING_LIFT = carriageLift('secondary');
+
+/** výškový rozdíl dvou ulic vedle sebe (m) */
+const OTHER_STREET = 1.5;
+
+/** okolí 0,4 m, ve kterém se hledá hřeben zvednuté vozovky */
+const RIDGE = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4) * 0.4, Math.sin(k * Math.PI / 4) * 0.4] as const);
+
+/** horní plocha hotové vozovky v okolí kolejí a značení (trojúhelníky v buňkách 5 m), mimo ni −∞ */
+class PavingTop {
+  private cells = new Map<number, number[]>();
+  /** vrcholy a trojúhelníky vozovky, jak byla hotová: pozdější ořez (ostrůvky, Kampa) dá pásům nové pole indexů */
+  private bufs: readonly { pos: number[]; idx: number[] }[];
+  constructor(bufs: readonly Buf[], lines: readonly ArrayLike<number>[], ...points: readonly (readonly { x: number; z: number; w?: number; u1?: number }[])[]) {
+    this.bufs = bufs.map((b) => ({ pos: b.pos, idx: b.idx }));
+    const want = (x: number, z: number, r: number) => {
+      for (let i = Math.floor((x - r) / 5); i <= (x + r) / 5; i++) for (let j = Math.floor((z - r) / 5); j <= (z + r) / 5; j++) this.cells.set(i * 1e5 + j, []);
+    };
+    for (const p of lines) for (let k = 0; k + 3 < p.length; k += 2) {
+      const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], n = Math.ceil(Math.hypot(dx, dz) / 4) || 1;
+      for (let i = 0; i <= n; i++) want(p[k] + dx * i / n, p[k + 1] + dz * i / n, 2.5);
+    }
+    for (const list of points) for (const p of list) want(p.x, p.z, Math.max(3, (p.w ?? 0) / 2 + 1.7, Math.abs(p.u1 ?? 0) + 0.5));
+    if (this.cells.size) bufs.forEach((b, q) => {
+      const P = b.pos, I = b.idx;
+      for (let t = 0; t < I.length; t += 3) {
+        const kind = b.road[I[t] * 4 + 3] >> 8;
+        if (kind !== KIND.carriage && kind !== KIND.nonAsphalt) continue;
+        const [i0, i1, i2] = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3];
+        const x0 = Math.min(P[i0], P[i1], P[i2]), x1 = Math.max(P[i0], P[i1], P[i2]), z0 = Math.min(P[i0 + 2], P[i1 + 2], P[i2 + 2]), z1 = Math.max(P[i0 + 2], P[i1 + 2], P[i2 + 2]);
+        for (let i = Math.floor(x0 / 5); i <= x1 / 5; i++) for (let j = Math.floor(z0 / 5); j <= z1 / 5; j++) this.cells.get(i * 1e5 + j)?.push(q, t);
+      }
+    });
+  }
+  at(x: number, z: number): number {
+    const list = this.cells.get(Math.floor(x / 5) * 1e5 + Math.floor(z / 5));
+    let y = -Infinity;
+    if (list) for (let k = 0; k < list.length; k += 2) {
+      const { pos: P, idx: I } = this.bufs[list[k]], t = list[k + 1], a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const bx = P[b] - P[a], bz = P[b + 2] - P[a + 2], cx = P[c] - P[a], cz = P[c + 2] - P[a + 2], d = bx * cz - cx * bz;
+      if (Math.abs(d) < 1e-9) continue;
+      const v = ((x - P[a]) * cz - cx * (z - P[a + 2])) / d, w = (bx * (z - P[a + 2]) - (x - P[a]) * bz) / d;
+      if (v >= -1e-6 && w >= -1e-6 && v + w <= 1 + 1e-6) y = Math.max(y, P[a + 1] + v * (P[b + 1] - P[a + 1]) + w * (P[c + 1] - P[a + 1]));
+    }
+    return y;
+  }
+}
+
+/** místa po 0,5 m, kde se vozovka zvednutá nad terén láme pod osou koleje nebo pod kolejnicemi: tam potřebuje pás trati vzorek */
+function raisedBends(p: ArrayLike<number>, ground: (x: number, z: number) => number, road: (x: number, z: number) => number): number[] {
+  const out: number[] = [], last = [[0, 0], [0, 0], [0, 0]];
+  let s0 = 0, i = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], len = Math.hypot(dx, dz);
+    if (!len) continue;
+    for (; i / 2 <= s0 + len; i++) {
+      const t = (i / 2 - s0) / len;
+      let bend = 0;
+      last.forEach((h, c) => {
+        const u = (c - 1) * 0.72, x = p[k] + dx * t - dz / len * u, z = p[k + 1] + dz * t + dx / len * u, y = road(x, z);
+        if (Math.max(h[1], y) > ground(x, z) + 0.02) bend = Math.max(bend, Math.abs(h[0] - 2 * h[1] + y));
+        h[0] = h[1]; h[1] = y;
+      });
+      if (i > 1 && bend > 0.04) out.push(i / 2 - 1, (i - 1) / 2, i / 2);
+    }
+    s0 += len;
+  }
+  return out;
+}
+
+/** trať vzhledem k vozovce: samostatné těleso (štěrk nebo tráva), ve vozovce asfalt nebo kostky */
+export const TRACK = { ballast: 0, road: 1, sett: 2, grass: 3 } as const;
+
+/** konec vozovky uvnitř průběžné ulice s jiným povrchem: délka `d` od konce, výška 3 cm pod tou ulicí (pásy se podle terénu liší o centimetr) a její třída */
+interface SideEnd { d: number; lift: number; rank: number }
+interface SideEnds { start?: SideEnd; end?: SideEnd }
+
+/**
+ * Vozovky, které ústí do průběžné ulice s jiným povrchem (dlážděná boční do asfaltové hlavní). Pás vede v datech až k její
+ * ose a bez úpravy by v ní končil obdélníkem. Kde ulice stejným povrchem pokračuje naproti, zůstane křižovatka její.
+ */
+function sideEnds(inp: RoadTileInput, pavedLinks: ReadonlySet<number>): Map<RoadRec, SideEnds> {
+  interface Arm { r: RoadRec; dx: number; dz: number; surf: number; rank: number; end?: 'start' | 'end' }
+  const nodes = new Map<number, Arm[]>(), out = new Map<RoadRec, SideEnds>();
+  for (const r of inp.roads) {
+    const a = inp.way(r.id), cls = a?.cls ?? r.t, p = r.p, n = p.length;
+    if (r.bridge || r.tunnel || n < 4 || !CARRIAGE.has(cls)) continue;
+    const surf = pavedLinks.has(r.id) ? 1 : a?.surf ?? 0, rank = rankOf(cls);
+    for (let k = 0; k + 1 < n; k += 2) {
+      const key = coordKey(p[k], p[k + 1]);
+      if (!inp.junctions.has(key)) continue;
+      const list = nodes.get(key) ?? [];
+      for (const to of [k - 2, k + 2]) if (to >= 0 && to < n) {
+        const dx = p[to] - p[k], dz = p[to + 1] - p[k + 1], l = Math.hypot(dx, dz) || 1;
+        list.push({ r, dx: dx / l, dz: dz / l, surf, rank, end: k === 0 ? 'start' : k === n - 2 ? 'end' : undefined });
+      }
+      nodes.set(key, list);
+    }
+  }
+  const across = (a: Arm, b: Arm) => a.dx * b.dx + a.dz * b.dz < -0.7;
+  for (const arms of nodes.values()) for (const me of arms) {
+    if (!me.end || arms.some((o) => o !== me && o.surf === me.surf && across(o, me))) continue;
+    const main = arms.find((o) => o !== me && o.surf !== me.surf && o.rank > 0 && o.rank >= me.rank && arms.some((q) => q !== me && q !== o && q.surf === o.surf && across(q, o)));
+    if (!main) continue;
+    const sin = Math.max(0.35, Math.abs(main.dx * me.dz - main.dz * me.dx)), d = main.r.w / 2 / sin + me.r.w / 2 * Math.sqrt(1 - sin * sin) / sin + 0.5;
+    const e = out.get(me.r) ?? {};
+    e[me.end] = { d, lift: 0.01 + main.rank * 0.004, rank: main.rank };
+    out.set(me.r, e);
+  }
+  return out;
+}
+
+function endBreaks(p: ArrayLike<number>, e: SideEnds | undefined): number[] {
+  if (!e) return [];
+  let len = 0;
+  for (let k = 2; k + 1 < p.length; k += 2) len += Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+  return [...(e.start ? [e.start.d] : []), ...(e.end ? [len - e.end.d] : [])];
+}
+
+/** úsečky vozovek dlaždice v mřížce 16 m: kde leží tramvajová trať ve vozovce a kde na samostatném tělese */
+class CarriageIndex {
+  private cells = new Map<number, number[]>();
+  private key(i: number, j: number): number { return (i + 4096) * 8192 + (j + 4096); }
+  add(p: ArrayLike<number>, hw: number, sett: boolean): void {
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3];
+      const i0 = Math.floor((Math.min(ax, bx) - hw) / 16), i1 = Math.floor((Math.max(ax, bx) + hw) / 16);
+      const j0 = Math.floor((Math.min(az, bz) - hw) / 16), j1 = Math.floor((Math.max(az, bz) + hw) / 16);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const kk = this.key(i, j);
+        let c = this.cells.get(kk);
+        if (!c) this.cells.set(kk, (c = []));
+        c.push(ax, az, bx, bz, hw, sett ? 1 : 0);
+      }
+    }
+  }
+  /** TRACK.* pro bod osy koleje: ve vozovce, když osa leží do 2,5 m za okrajem vozovky. Pás koleje (±1,45 m)
+   *  pak na vozovku navazuje nebo ji překrývá: trať u obrubníku nebo mezi dvěma jednosměrnými pásy, např. Karlovo
+   *  náměstí (dlažba z asfaltu, od vozovky jen nízký obrubník). Samostatné těleso bývá dál od vozovky. */
+  at(x: number, z: number, beyond = 2.5): number {
+    const c = this.cells.get(this.key(Math.floor(x / 16), Math.floor(z / 16)));
+    if (!c) return TRACK.ballast;
+    let best: number = TRACK.ballast;
+    for (let k = 0; k < c.length; k += 6) {
+      const ax = c[k], az = c[k + 1], dx = c[k + 2] - ax, dz = c[k + 3] - az;
+      const l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) > c[k + 4] + beyond) continue;
+      if (c[k + 5]) return TRACK.sett;
+      best = TRACK.road;
+    }
+    return best;
+  }
+}
+
+/** druh trati po 2 m podél lomené čáry: `at(s)` a místa změny (zlomy vzorkování) */
+export function trackStates(p: ArrayLike<number>, at: (x: number, z: number, dx: number, dz: number) => number): { at: (s: number) => number; breaks: number[] } {
+  const st: number[] = [];
+  const breaks: number[] = [];
+  let s0 = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3], len = Math.hypot(bx - ax, bz - az);
+    while (st.length * 2 <= s0 + len) {
+      const t = (st.length * 2 - s0) / (len || 1);
+      st.push(at(ax + (bx - ax) * t, az + (bz - az) * t, bx - ax, bz - az));
+    }
+    s0 += len;
+  }
+  // ostrůvky do 8 m mezi úseky stejného druhu převezmou druh okolí (konec vozovky v křižovatce, mezera mezi pásy)
+  for (let i = 1; i < st.length;) {
+    let j = i;
+    while (j < st.length && st[j] === st[i]) j++;
+    // Nezatravnit přerušení travnatého pásu (zpevněný přejezd).
+    if (st[i] !== st[i - 1] && j < st.length && st[j] === st[i - 1] && j - i <= 4 && st[i - 1] !== TRACK.grass) st.fill(st[i - 1], i, j);
+    i = j;
+  }
+  for (let i = 1; i < st.length; i++) if (st[i] !== st[i - 1]) breaks.push(i * 2 - 1);
+  return { at: (s) => st[Math.max(0, Math.min(st.length - 1, Math.round(s / 2)))] ?? TRACK.ballast, breaks };
+}
+
+/** polovina šířky pásu koleje a jeho barva podle povrchu trati */
+const trackHalf = (st: number) => st === TRACK.grass ? 1.68 : st === TRACK.ballast ? 1.6 : BED;
+const trackColor = (st: number) => st === TRACK.grass ? C.grassTrack : st === TRACK.ballast ? C.ballast : st === TRACK.sett ? C.sett : C.tram;
+
+/** osy kolejí dál od sebe než součet polovin pásů se nepřekrývají (m) */
+const RAIL_NEAR = 3;
+/** o kolik se smí neuhlazená osa koleje zjednodušit (m): hrubší čára by z oblouků zase udělala lomené kusy */
+const TRACK_EPS = 0.03;
+/** body osy koleje pro kreslení: uhlazené osy (trackCurve.ts) už mají jen nutné body, další zjednodušení by je znovu zlomilo */
+export const trackLine = (r: RailRec): ArrayLike<number> => isCurved(r) ? r.p : simplifyLine(r.p, TRACK_EPS);
+/** pás kolem hlavy kolejnice (m od osy koleje; rozchod 1 435 mm) a jeho výška nad pásem trati. Jen hlava se žlábkem:
+ * širší pás by u výhybky svou dlažbou překryl sousední kolejnici a ta by končila naprázdno. Výška překoná rozdíl mezi pásy, které terén vzorkují každý jinde (1–2 cm). */
+export const RAIL_HEAD = { from: 0.63, to: 0.77, lift: 0.03 };
+
+/**
+ * Úseky koleje po 1 m, kde se její pás kříží nebo sbíhá s pásem jiné koleje: pásy leží stejně vysoko, takže by dlažba
+ * jednoho zakryla kolejnice druhého. Vrací null, když žádný není.
+ */
+export function railOverlaps(p: ArrayLike<number>, others: readonly ArrayLike<number>[]): { at: (s: number) => boolean; breaks: number[] } | null {
+  const near = others.filter((q) => q !== p && boxesMeet(p, q, RAIL_NEAR));
+  if (!near.length) return null;
+  const on: boolean[] = [], breaks: number[] = [];
+  let s0 = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, len = Math.hypot(dx, dz);
+    while (on.length <= s0 + len) {
+      const t = (on.length - s0) / (len || 1), x = ax + dx * t, z = az + dz * t;
+      on.push(near.some((q) => lineNear(q, x, z, RAIL_NEAR)));
+    }
+    s0 += len;
+  }
+  if (!on.includes(true)) return null;
+  for (let i = 1; i < on.length; i++) if (on[i] !== on[i - 1]) breaks.push(i - 0.5);
+  return { at: (s) => on[Math.max(0, Math.min(on.length - 1, Math.round(s)))], breaks };
+}
+
+/** délka, na které zvednutá hlava kolejnice sjede za koncem výhybky na úroveň pásu (m) */
+const HEAD_RAMP = 5;
+/** Podíl zvednutí hlavy (0 až 1) podle staničení: uvnitř souběhu 1, za jeho konci `breaks` klesá k nule. */
+export function headRamp(breaks: readonly number[], at: (s: number) => boolean): { lift: (s: number) => number; breaks: number[] } {
+  return {
+    lift: (s) => at(s) ? 1 : Math.max(0, 1 - Math.min(Infinity, ...breaks.map((b) => Math.abs(s - b))) / HEAD_RAMP),
+    breaks: breaks.map((b) => at(b + 0.25) ? b - HEAD_RAMP : b + HEAD_RAMP),
+  };
+}
+
+/** Spojí koleje, které na sebe v uzlu navazují jako jediné dvě: pás pak v ohybu nemá klínovou mezeru. */
+export function joinTracks(tracks: readonly ArrayLike<number>[]): number[][] {
+  const lines = tracks.map((p) => Array.from(p)), ends = new Map<number, number>();
+  const key = (p: number[], tail: boolean) => (tail ? coordKey(p[p.length - 2], p[p.length - 1]) : coordKey(p[0], p[1]));
+  // uzel uprostřed jiné koleje je výhybka, tam se nespojuje
+  for (const p of lines) for (let i = 0; i < p.length; i += 2) { const k = coordKey(p[i], p[i + 1]); ends.set(k, (ends.get(k) ?? 0) + (i === 0 || i === p.length - 2 ? 1 : 2)); }
+  const flip = (p: number[]) => { const out: number[] = []; for (let i = p.length - 2; i >= 0; i -= 2) out.push(p[i], p[i + 1]); return out; };
+  for (let i = 0; i < lines.length; i++) for (let again = true; again;) {
+    again = false;
+    for (const tail of [true, false]) {
+      const k = key(lines[i], tail);
+      if (ends.get(k) !== 2) continue;
+      const j = lines.findIndex((q, n) => n !== i && (key(q, true) === k || key(q, false) === k));
+      if (j < 0) continue;
+      const a = tail ? lines[i] : flip(lines[i]), b = key(lines[j], false) === k ? lines[j] : flip(lines[j]);
+      lines[i] = [...a, ...b.slice(2)]; lines.splice(j, 1); if (j < i) i--;
+      again = true; break;
+    }
+  }
+  return lines;
+}
+
+/** Pás trati ve vozovce má půlšířku 1,45 m; na straně souběžné koleje s osou 2,6–3,3 m daleko sahá až k jejímu pásu,
+ * aby škvírou mezi nimi neprosvítalo středové značení vozovky. */
+const BED = 1.45, BED_WIDE = 1.65, BESIDE = { at: 2.95, r: 0.35 };
+
+/** Strany koleje po 2 m, kde vedle leží souběžná kolej: bit 1 = vlevo, bit 2 = vpravo; mezery a kousky do 6 m se vyrovnají. */
+export function railsBeside(p: ArrayLike<number>, others: readonly ArrayLike<number>[]): { at: (s: number) => number; breaks: number[]; kinds: number[] } | null {
+  const near = others.filter((q) => q !== p && boxesMeet(p, q, BESIDE.at + BESIDE.r));
+  if (!near.length) return null;
+  const on: number[] = [], breaks: number[] = [];
+  let s0 = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, len = Math.hypot(dx, dz) || 1, rx = -dz / len * BESIDE.at, rz = dx / len * BESIDE.at;
+    while (on.length * 2 <= s0 + len) {
+      const t = (on.length * 2 - s0) / len, x = ax + dx * t, z = az + dz * t;
+      on.push((near.some((q) => lineNear(q, x - rx, z - rz, BESIDE.r)) ? 1 : 0) | (near.some((q) => lineNear(q, x + rx, z + rz, BESIDE.r)) ? 2 : 0));
+    }
+    s0 += len;
+  }
+  for (const bit of [1, 2]) for (const want of [bit, 0]) for (let i = 1; i < on.length;) {
+    let j = i;
+    while (j < on.length && (on[j] & bit) === (on[i] & bit)) j++;
+    if ((on[i] & bit) !== want && (on[i - 1] & bit) === want && j < on.length && j - i <= 3) for (let q = i; q < j; q++) on[q] ^= bit;
+    i = j;
+  }
+  if (!on.some(Boolean)) return null;
+  for (let i = 1; i < on.length; i++) if (on[i] !== on[i - 1]) breaks.push(i * 2 - 1);
+  return { at: (s) => on[Math.max(0, Math.min(on.length - 1, Math.round(s / 2)))], breaks, kinds: [...new Set(on)] };
+}
+
+/** obal čáry; čáry se po načtení dlaždice nemění a porovnávají se každá s každou */
+const boxes = new WeakMap<ArrayLike<number>, readonly [number, number, number, number]>();
+function boxOf(a: ArrayLike<number>): readonly [number, number, number, number] {
+  let b = boxes.get(a);
+  if (!b) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); z0 = Math.min(z0, a[i + 1]); z1 = Math.max(z1, a[i + 1]); }
+    boxes.set(a, b = [x0, x1, z0, z1]);
+  }
+  return b;
+}
+
+function boxesMeet(p: ArrayLike<number>, q: ArrayLike<number>, r: number): boolean {
+  const a = boxOf(p), b = boxOf(q);
+  return a[0] < b[1] + r && b[0] < a[1] + r && a[2] < b[3] + r && b[2] < a[3] + r;
+}
+
+/** Je bod blíž než `r` od lomené čáry? Ptá se na něj každý metr trati, proto bez odmocnin a s koncem u prvního blízkého úseku. */
+function lineNear(q: ArrayLike<number>, x: number, z: number, r: number): boolean {
+  for (let i = 2; i < q.length; i += 2) {
+    const ax = q[i - 2] - x, az = q[i - 1] - z, bx = q[i] - x, bz = q[i + 1] - z;
+    if ((ax > r && bx > r) || (ax < -r && bx < -r) || (az > r && bz > r) || (az < -r && bz < -r)) continue;
+    const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, -(ax * dx + az * dz) / (dx * dx + dz * dz || 1)));
+    const ex = ax + dx * t, ez = az + dz * t;
+    if (ex * ex + ez * ez < r * r) return true;
+  }
+  return false;
+}
+
+interface TrimmedWalk {
+  bufs: Buf[]; quad: (x: number, z: number) => number; H: (x: number, z: number) => number;
+  axes: TrackAxes; stops: readonly { x: number; z: number }[];
+  line: ArrayLike<number>; sg: 1 | -1; hw: number; sw: number; lift: number; top: number; code: number;
+  /** jednosměrný pás a příčný střed krajního pruhu na této straně (m) */
+  oneway: boolean; lane: number;
+  /** ulice na této straně chodník nemá, nakreslí se jen nástupní ostrůvek u těchto zastávek [x, z, směr] */
+  islandAt?: number[][];
+  /** staničení přechodů přes tuto silnici: ostrůvek i dělicí pás u kolejí v nich má snížený obrubník */
+  dips?: number[];
+  /** bod leží v jiné vozovce (rozdvojená silnice), ostrůvek tam nepatří */
+  taken?: (x: number, z: number) => boolean;
+  skip: (s0: number, s1: number) => boolean; breaks: number[]; joins: (WayJoin | undefined)[];
+  /** ostré rohy křižovatek; `only` = nakreslit jen je, zbytek má souvislý pás */
+  corners: readonly WalkCorner[]; only?: boolean;
+}
+const FOOTWAYS = new Set<string>(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
+/** kratší kus ostrůvku se nekreslí, zbyl by z něj jen útržek dlažby ve vozovce (m) */
+const ISLAND_MIN_RUN = 4;
+/** o kolik může dělicí ostrůvek přesahovat konce nástupiště (m) */
+const ISLAND_TAIL = 14;
+/** snížený obrubník ostrůvku v přechodu: poloviční délka, náběh a výška nad vozovkou (m) */
+const DIP = { half: 1.7, ramp: 0.7, lip: 0.02 };
+/** vodicí pás pro nevidomé na ostrůvku u zastávky: od hrany u koleje a šířka (m) */
+const TACTILE = { from: 0.15, width: 0.32 };
+
+/** leží bod na pásu do `hw` od čáry? Za jejím koncem už ne, tam pás silnice končí rovně */
+function overStrip(p: ArrayLike<number>, x: number, z: number, hw: number): boolean {
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], len = Math.hypot(dx, dz), px = x - p[k], pz = z - p[k + 1];
+    if (len > 0 && Math.abs(px * dz - pz * dx) < hw * len && px * dx + pz * dz >= 0 && px * dx + pz * dz <= len * len) return true;
+  }
+  return false;
+}
+
+/** staničení bodů, které leží na čáře (přechody v uzlech silnice) */
+function stationsOn(p: ArrayLike<number>, points: readonly { x: number; z: number }[]): number[] {
+  const out: number[] = [];
+  let s = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], len = Math.hypot(dx, dz);
+    if (len > 0) for (const q of points) {
+      const t = ((q.x - p[k]) * dx + (q.z - p[k + 1]) * dz) / (len * len);
+      if (t >= 0 && t <= 1 && Math.hypot(q.x - p[k] - dx * t, q.z - p[k + 1] - dz * t) < 0.15) out.push(s + len * t);
+    }
+    s += len;
+  }
+  return out;
+}
+
+/**
+ * Chodník jedné strany silnice zúžený tak, aby nezakryl koleje vedle ní ani vozovku v ostrém rohu křižovatky. Vrací false, když do průjezdu nezasahuje
+ * (kreslí se obvyklým souvislým pásem).
+ */
+function trimmedWalk(w: TrimmedWalk): boolean {
+  const { bufs, quad, H, axes, sg, hw, sw, lift, top, code, corners } = w;
+  const cornerAt = (s: number) => corners.find((c) => s > c.from - 0.01 && s < c.to + 0.01);
+  if (w.islandAt && !w.islandAt.length) return false;
+  const at = (a: Sample, u: number): Point => [a.x + a.rx * u * a.m * sg, a.z + a.rz * u * a.m * sg];
+  const middle = hw + sw / 2, close = sw / 2 + 3;
+  // body po 2 m jen tam, kde je kolej poblízku
+  const fine: number[] = [];
+  let len = 0, next = 2;
+  for (let i = 2; i < w.line.length; i += 2) {
+    const ax = w.line[i - 2], az = w.line[i - 1], dx = w.line[i] - ax, dz = w.line[i + 1] - az, l = Math.hypot(dx, dz);
+    for (; next < len + l; next += 2) {
+      const t = (next - len) / l;
+      if (axes.distance(ax + dx * t - dz / l * middle * sg, az + dz * t + dx / l * middle * sg) < close + 2) fine.push(next);
+    }
+    len += l;
+  }
+  if (!fine.length && !w.only) return false;
+  const dips = w.dips ?? [], breaks = dips.length ? [...w.breaks, ...dips.flatMap((v) => [v - DIP.half - DIP.ramp, v - DIP.half, v + DIP.half, v + DIP.half + DIP.ramp].filter((q) => q > 0 && q < len))] : w.breaks;
+  // ostrůvek sahá až těsně ke konci silnice, i když samotný konec už leží v širší navazující vozovce
+  if (w.islandAt) fine.push(0.05, 0.15, 0.4, len - 0.4, len - 0.15, len - 0.05);
+  const all = samplePolyline(w.line, [...breaks, ...fine], H, 12, 0.025, w.joins);
+  /** výška plochy ostrůvku ve vzorku: v přechodu skoro v úrovni vozovky */
+  const low0 = Math.max(lift + DIP.lip, CROSSING_LIFT + 0.025), topAt = (a: Sample, r: WalkSpan) => {
+    let k = 1;
+    if (!r.far) return top;
+    for (const v of dips) k = Math.min(k, Math.max(0, (Math.abs(a.s - v) - DIP.half) / DIP.ramp));
+    return k === 1 ? top : low0 + (top - low0) * k;
+  };
+  const stopAt = (a: Sample) => w.stops.some((q) => Math.hypot(q.x - a.x, q.z - a.z) < STOP_NEAR);
+  // i v půli cesty k sousedním vzorkům, aby přímá hrana mezi nimi neuřízla oblouk koleje
+  const mid = (a: Sample, b: Sample | undefined, u: number) => {
+    if (!b) return Infinity;
+    const p = at(a, u), q = at(b, u);
+    return axes.distance((p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+  };
+  const reach = stopReach(hw, w.lane);
+  // útržek nástupiště mezi obyčejným chodníkem (kousek vodicího pásu trčící ke koleji) se nedělá; u konce silnice může pokračovat další
+  const near = w.islandAt ? [] : all.map(stopAt);
+  for (let i = 0; i < near.length; i++) if (near[i]) {
+    let j = i;
+    while (near[j + 1]) j++;
+    if (i > 0 && j + 1 < near.length && all[j].s - all[i].s < ISLAND_MIN_RUN) near.fill(false, i, j + 1);
+    i = j;
+  }
+  const wide = all.map((a, i) => {
+    if (w.islandAt) {
+      // za konci nástupiště pokračuje dělicí ostrůvek bez vodicího pásu, dokud není užší než GAP_FILL: tam ho nahradí asfalt
+      const [x, z] = at(a, hw), beside = (more: number) => w.islandAt!.some(([sx, sz, h]) => besidePlatform(sx, sz, h, a.x, a.z, x, z, more)), stop = beside(0);
+      const span = stop || beside(ISLAND_TAIL) ? gapIsland(hw, (u) => Math.min(axes.distance(...at(a, u)), mid(a, all[i - 1], u), mid(a, all[i + 1], u))) : null;
+      return { stop, span: span && (!stop && span.u1 - hw < GAP_FILL + TRACK_EDGE - PLATFORM_GAUGE || w.taken && [span.u0 + 0.1, (span.u0 + span.u1) / 2, span.u1].some((u) => w.taken!(...at(a, u)))) ? null : span };
+    }
+    const stop = near[i], free = axes.distance(...at(a, middle)) > close;
+    return { stop, span: walkSpan(hw, sw, (u) => free ? Infinity : Math.min(axes.distance(...at(a, u)), mid(a, all[i - 1], u), mid(a, all[i + 1], u)), { stop, oneway: w.oneway, reach }) };
+  });
+  if (w.islandAt) for (let i = 0, k = 0; i <= all.length; i++) {
+    // souvislý kus končí tam, kde chybí šířka, nebo v křižovatce
+    if (i < all.length && wide[i].span && !(i > k && w.skip(all[i - 1].s, all[i].s))) continue;
+    if (i > k && all[i - 1].s - all[k].s < ISLAND_MIN_RUN) for (let n = k; n < i; n++) wide[n].span = null;
+    k = i < all.length && wide[i].span ? i : i + 1;
+  }
+  if (wide.every(({ span }) => !span)) return !w.islandAt;
+  if (!w.only && wide.every(({ span }) => span && !span.near && !span.far)) return false;
+  // uříznutí podél hrany sousední vozovky
+  const cut = all.map((a, i) => {
+    const c = cornerAt(a.s), s = wide[i].span;
+    if (!c || !s) return false;
+    const rest = c.beyond && a.s > c.beyond[0] - 0.02 && a.s < c.beyond[1] - 0.02 ? null : clipWalk(s.u0, s.u1, (u) => c.driven(...at(a, u)));
+    if (rest && rest.u0 === s.u0 && rest.u1 === s.u1) return false;
+    wide[i].span = rest && { ...s, ...rest };
+    return !!rest && rest.u1 < s.u1;
+  });
+  // doplněné body, které leží na přímce mezi sousedy (i výškou), nic nepřidají
+  const extra = new Set(fine.map((v) => Math.round(v * 100)));
+  const keep = [0], ground = all.map((a) => H(...at(a, middle)));
+  for (let i = 1; i < all.length; i++) {
+    const k = keep[keep.length - 1], drop = i + 1 < all.length && extra.has(Math.round(all[i].s * 100)) && all[i].m === 1 && all[i + 1].s - all[k].s <= 12 && !breaks.some((v) => Math.abs(v - all[i].s) < 0.01);
+    const fits = (n: number) => {
+      const a = wide[k], b = wide[i + 1], c = wide[n], t = (all[n].s - all[k].s) / (all[i + 1].s - all[k].s);
+      return !!a.span && !!b.span && !!c.span && a.stop === c.stop && b.stop === c.stop && a.span.far === c.span.far && b.span.far === c.span.far &&
+        Math.abs(ground[k] + (ground[i + 1] - ground[k]) * t - ground[n]) < 0.025 &&
+        a.span.near === c.span.near && b.span.near === c.span.near &&
+        Math.abs(a.span.u0 + (b.span.u0 - a.span.u0) * t - c.span.u0) < 0.051 && Math.abs(a.span.u1 + (b.span.u1 - a.span.u1) * t - c.span.u1) < 0.051;
+    };
+    if (drop && Array.from({ length: i - k }, (_, n) => k + 1 + n).every(fits)) continue;
+    keep.push(i);
+  }
+  const smp = keep.map((i) => all[i]), spans = keep.map((i) => wide[i]), cuts = keep.map((i) => cut[i]);
+  const curb = roadCode(0, false, 0, false, false, KIND.curb), full = hw + sw;
+  /** čtyřúhelník mezi vzorky: (u, výška) dvou hran; rub se nekreslí, pořadí podle strany silnice */
+  const face = (a: Sample, b: Sample, p: [number, number, number, number], q: [number, number, number, number], c: RGB, kind: number) => {
+    const [ax, az] = at(a, p[0]), [bx, bz] = at(b, p[2]), buf = bufs[quad((ax + bx) / 2, (az + bz) / 2)];
+    const v = (s: Sample, u: number, y: number) => { const [x, z] = at(s, u); return buf.v(x, H(x, z) + y, z, c, u * sg, s.s, full, kind, 1); };
+    const i0 = v(a, p[0], p[1]), i1 = v(a, q[0], q[1]), j0 = v(b, p[2], p[3]), j1 = v(b, q[2], q[3]);
+    if (sg > 0) buf.idx.push(i0, i1, j0, i1, j1, j0); else buf.idx.push(i0, j0, i1, i1, j0, j1);
+  };
+  const flat = (a: Sample, b: Sample, s: WalkSpan, t: WalkSpan, from: number, to: number, c: RGB, kind: number) =>
+    face(a, b, [s.u0 + (s.u1 - s.u0) * from, topAt(a, s), t.u0 + (t.u1 - t.u0) * from, topAt(b, t)], [s.u0 + (s.u1 - s.u0) * to, topAt(a, s), t.u0 + (t.u1 - t.u0) * to, topAt(b, t)], c, kind);
+  for (let i = 0; i + 1 < smp.length; i++) {
+    const a = smp[i], b = smp[i + 1], s = spans[i].span, t = spans[i + 1].span;
+    const corner = cornerAt((a.s + b.s) / 2);
+    if (!s || !t || w.skip(a.s, b.s) || (w.only && !corner)) continue;
+    // špička v ostrém rohu se zužuje do bodu, jinde by úzký zbytek byl jen střep
+    if (corner ? Math.max(s.u1 - s.u0, t.u1 - t.u0) < 0.3 : Math.min(s.u1, t.u1) - Math.max(s.u0, t.u0) < 0.3) continue;
+    // hrana u koleje: kámen, u zastávky i vodicí pás; jinak dlažba přes celou šířku
+    const island = spans[i].stop && spans[i + 1].stop && s.far && t.far;
+    if (island) {
+      const w0 = Math.min(s.u1 - s.u0, t.u1 - t.u0), e0 = 1 - TACTILE.from / w0, e1 = 1 - (TACTILE.from + TACTILE.width) / w0;
+      flat(a, b, s, t, 0, e1, C.sidewalk, code);
+      flat(a, b, s, t, e1, e0, MAIN_PLATFORM.tactile, curb);
+      flat(a, b, s, t, e0, 1, MAIN_PLATFORM.stone, curb);
+    } else flat(a, b, s, t, 0, 1, C.sidewalk, code);
+    // obrubník k vozovce a u zúženého chodníku i ke koleji
+    const low = s.near || t.near ? 0 : lift;
+    face(a, b, [s.u0, low, t.u0, low], [s.u0, topAt(a, s), t.u0, topAt(b, t)], C.curb, curb);
+    if (s.far || t.far || cuts[i] || cuts[i + 1]) face(a, b, [s.u1, topAt(a, s), t.u1, topAt(b, t)], [s.u1, 0, t.u1, 0], C.curb, curb);
+    // čela na koncích ostrůvku
+    const open = (k: number) => { const q = spans[k]?.span; return !q || k <= 0 || k >= smp.length - 1; };
+    if ((s.far || t.far) && (open(i - 1) || open(i + 2))) {
+      const cap = (e: Sample, r: WalkSpan, back: boolean) => {
+        const [x0, z0] = at(e, r.u0), [x1, z1] = at(e, r.u1), buf = bufs[quad((x0 + x1) / 2, (z0 + z1) / 2)];
+        const v = (x: number, z: number, y: number, u: number) => buf.v(x, H(x, z) + y, z, C.curb, u, e.s, full, curb, 1);
+        const p0 = v(x0, z0, 0, 0), p1 = v(x1, z1, 0, 1), q0 = v(x0, z0, topAt(e, r), 0), q1 = v(x1, z1, topAt(e, r), 1);
+        if (back === sg > 0) buf.idx.push(p0, q0, p1, p1, q0, q1); else buf.idx.push(p0, p1, q0, p1, q1, q0);
+      };
+      if (open(i - 1)) cap(a, s, true);
+      if (open(i + 2)) cap(b, t, false);
+    }
+  }
+  return true;
+}
+
+/** užší mezera mezi vozovkou a kolejí nebo mezi dvěma kolejemi se zalije povrchem vedle, širší je nástupiště nebo dlažba (m) */
+const GAP_FILL = 1.1;
+/** okraj asfaltového nebo dlážděného pásu koleje od její osy (m) */
+const TRACK_EDGE = 1.45;
+/** polovina šířky zapsaná do atributu výplně: kraj výplně není kraj vozovky */
+const FILL_HW = 50;
+/** šířka mezery od `u0` ven k pásu nejbližší koleje (m), 0 = navazuje, Infinity = do `max` žádný není */
+function gapTo(near: (u: number) => number, u0: number, max: number): number {
+  const STEP = 0.1;
+  for (let g = 0; g <= max + 1e-6; g += STEP) if (near(u0 + g) <= TRACK_EDGE) return g;
+  return Infinity;
+}
+/** ploché čtyřúhelníky v mezeře podél čáry: `gap(vzorek, strana)` dá šířku nebo null, `emit` nakreslí kus od u0 po u0 + šířka */
+function fillAlong(line: ArrayLike<number>, H: (x: number, z: number) => number, breaks: number[], near: (x: number, z: number, dx: number, dz: number) => boolean, gap: (a: Sample, sg: 1 | -1) => number | null, emit: (a: Sample, b: Sample, ga: number, gb: number, sg: 1 | -1) => void): void {
+  const at: number[] = [];
+  let len = 0, next = 1, hit = false;
+  for (let i = 2; i < line.length; i += 2) {
+    const ax = line[i - 2], az = line[i - 1], dx = line[i] - ax, dz = line[i + 1] - az, l = Math.hypot(dx, dz);
+    for (; next < len + l; next++) { const t = (next - len) / l; if (near(ax + dx * t, az + dz * t, dx / l, dz / l)) { at.push(next); hit = true; } }
+    len += l;
+  }
+  if (!hit) return;
+  const smp = samplePolyline(line, [...breaks, ...at].sort((a, b) => a - b), H, 1000, 1000);
+  for (const sg of [1, -1] as const) {
+    const g = smp.map((a) => gap(a, sg));
+    for (let k = 0; k + 1 < smp.length; k++) if (g[k] !== null && g[k + 1] !== null && smp[k + 1].s - smp[k].s < 2.5) emit(smp[k], smp[k + 1], g[k]!, g[k + 1]!, sg);
+  }
+}
+
+interface PlatformPatch { profile: PlatformProfile; rec: PlatformRec; top: number; emit?: boolean }
+interface Cut { p: Point[]; box: Bounds }
+/** povrch vozovky (asfalt a dlažba, ostatní zpevněné plochy) */
+const DRIVEN: ReadonlySet<number> = new Set([KIND.carriage, KIND.nonAsphalt]);
+/** pěší cesty a schody */
+const WALKED: ReadonlySet<number> = new Set([KIND.footway, KIND.pedestrian]);
+
+const WALK_TOP = 0.18;
+const PLATFORM_PAD = 10;
+const PLATFORM_DATA = platforms.entries.map(rec => ({ rec, box: bounds(pointsOf(rec.p)) }));
+const curbCode = roadCode(0, false, 0, false, false, KIND.curb);
+const MAIN_PLATFORM = { bottom: 0.012, tactile: hex('#8f5d50'), stone: hex('#bdb5aa') };
+
+const bandQuads = (a: Point[], b: Point[]): Point[][] =>
+  a.slice(1).map((p, i) => [a[i], p, b[i + 1], b[i]]);
+
+// Ověřená jižní hrana Veletržního paláce pokračuje přes šev dvou dlaždic. Stejné odsazení
+// v obou workerech umožní odečíst staré pásy na obou stranách švu; šířka chybí v OSM.
+const EDGE_OFFSETS = new Map([[486034051, 2.4]]); // znaménko podle směru OSM cesty
+
+/** N09: západní chodník mezi Veletržní a vjezdem k paláci. Značka `sidewalk=separate`:
+ *  hrana se odvozuje od vozovky včetně stání, nikoli od osy pěší cesty v předpolí paláce. */
+const VELETRZNI_FRONTAGE = new Set([546308308, 1318138089]);
+
+/** Odečte plochy `cuts` od pásů; `only` = jen od těchto druhů. */
+function clipRoadSurfaces(buf: Buf, cuts: Cut[], height: RoadTileInput['height'], only?: ReadonlySet<number>): void {
+  if (!cuts.length) return;
+  const cutBox = bounds(cuts.flatMap(c => c.p));
+  const idx = buf.idx, base = buf.base;
+  buf.idx = [];
+  type V = { p: Point; weights: [number, number, number] };
+  for (let i = 0; i < idx.length; i += 3) {
+    if (i === base) buf.base = buf.idx.length;
+    const ids = [idx[i], idx[i + 1], idx[i + 2]];
+    const kind = buf.road[ids[0] * 4 + 3] >> 8;
+    const points = ids.map(j => [buf.pos[j * 3], buf.pos[j * 3 + 2]] as Point);
+    const box = bounds(points);
+    // Dopravní značení a přechody dál používají přednost vrstev v RoadMeshes.
+    const candidates = kind === KIND.zebra || kind === KIND.stopline || kind === KIND.arrow || (only && !only.has(kind)) || !intersects(cutBox, box) ? [] : cuts.filter(c => intersects(c.box, box));
+    if (!candidates.length) { buf.idx.push(...ids); continue; }
+    const vs = points.map((p, j): V => ({ p, weights: [+(j === 0), +(j === 1), +(j === 2)] }));
+    let pieces = [vs];
+    let changed = false;
+    for (const cut of candidates) pieces = pieces.flatMap(poly => {
+      if (!intersects(cut.box, bounds(poly.map(v => v.p)))) return [poly];
+      const result = partition<V>(poly, cut.p, v => v.p, (a, b, t) => ({
+        p: [a.p[0] + (b.p[0] - a.p[0]) * t, a.p[1] + (b.p[1] - a.p[1]) * t],
+        weights: a.weights.map((w, j) => w + (b.weights[j] - w) * t) as V['weights'],
+      }));
+      if (result.inside.length) changed = true;
+      return result.outside;
+    });
+    if (!changed) { buf.idx.push(...ids); continue; }
+    if (i < base) buf.clipped = true;
+    const ground = points.map(([x, z]) => height(x, z));
+    for (const poly of pieces) {
+      const vertices = poly.map(({ p: [x, z], weights }) => {
+        const original = weights.findIndex(w => w > 1 - 1e-10);
+        if (original >= 0) return ids[original];
+        const lin = (v: number[], stride: number, k: number) => ids.reduce((s, j, m) => s + weights[m] * v[j * stride + k], 0);
+        const lift = lin(buf.pos, 3, 1) - weights.reduce((s, w, m) => s + w * ground[m], 0);
+        const color: RGB = [0, 1, 2].map(k => Math.round(lin(buf.col, 3, k))) as RGB;
+        return buf.v(x, height(x, z) + lift, z, color, lin(buf.road, 4, 0), lin(buf.road, 4, 1),
+          lin(buf.road, 4, 2), buf.road[ids[0] * 4 + 3], lin(buf.mask, 1, 0) / 255, buf.lane[ids[0]]);
+      });
+      for (let j = 1; j + 1 < vertices.length; j++) buf.idx.push(vertices[0], vertices[j], vertices[j + 1]);
+    }
+  }
+  if (base === idx.length) buf.base = buf.idx.length;
+}
+
+function addPlatformPatches(bufs: Buf[], quad: (x: number, z: number) => number,
+  height: RoadTileInput['height'], patches: PlatformPatch[]): void {
+  const pending = patches.map(({ rec, profile, top, emit }) => {
+    const { outline, bands, boarding, openBack } = profile;
+    const cutters = (bands ? bandQuads(bands[0], bands.at(-1)!) : triangulate(outline))
+      .map(p => ({ p, box: bounds(p) }));
+    return { rec, outline, bands, boarding, cutters, top, openBack, emit };
+  });
+  const cuts = pending.flatMap(p => p.cutters);
+  for (const b of bufs) clipRoadSurfaces(b, cuts, height);
+  for (const { rec, outline, bands, boarding, cutters, top, openBack, emit: draw } of pending) {
+    if (draw === false || !cutters.length) continue;
+    const mosaic = mosaicPlatform(rec.id);
+    const flat = rec.surface === 'asphalt';
+    const code = roadCode(0, false, 0, false, rec.surface === 'sett', mosaic ? KIND.mosaic : flat ? KIND.curb : KIND.sidewalk);
+    const color = flat ? C.asphaltMinor : C.sidewalk;
+    const [ox, oz] = outline[0], dx = outline[1][0] - ox, dz = outline[1][1] - oz, l = Math.hypot(dx, dz) || 1;
+    const bufFor = (ps: Point[]) => bufs[quad(ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length)];
+    const vertex = (b: Buf, [x, z]: Point, lift: number, c: RGB, kind: number) =>
+      b.v(x, height(x, z) + lift, z, c, ((z - oz) * dx - (x - ox) * dz) / l,
+        ((x - ox) * dx + (z - oz) * dz) / l, 0, kind, 1);
+    const topAt = (p: Point) => openBack && bands?.at(-1)?.includes(p) ? 0.035 : top;
+    const emit = (ps: Point[], c: RGB, kind: number) => {
+      const b = bufFor(ps);
+      const ids = ps.map(p => vertex(b, p, topAt(p), c, kind));
+      for (let i = 1; i + 1 < ids.length; i++) {
+        const a = cross(ps[0], ps[i], ps[i + 1]);
+        if (a < -1e-8) b.idx.push(ids[0], ids[i], ids[i + 1]);
+        else if (a > 1e-8) b.idx.push(ids[0], ids[i + 1], ids[i]);
+      }
+    };
+    if (bands) {
+      for (let i = 1; i < bands.length; i++) {
+        const border = i === 1, tactile = rec.tactile && i === 2;
+        for (const ps of bandQuads(bands[i - 1], bands[i])) emit(ps,
+          border ? MAIN_PLATFORM.stone : tactile ? MAIN_PLATFORM.tactile : color, border || tactile ? curbCode : code);
+      }
+    } else {
+      const winding = Math.sign(outline.slice(1, -1).reduce((a, p, i) => a + cross(outline[0], p, outline[i + 2]), 0));
+      for (const { p } of cutters) {
+        let surface = [p];
+        for (const i of boarding) {
+          const edge = [outline[i], outline[(i + 1) % outline.length]];
+          const band = bandQuads(edge, offsetEdge(edge, 0.36 * winding))[0];
+          surface = surface.flatMap(poly => {
+            const { inside, outside } = partition<Point>(poly, band, p => p, (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            if (inside.length) emit(inside, MAIN_PLATFORM.tactile, curbCode);
+            return outside;
+          });
+        }
+        for (const poly of surface) emit(poly, color, code);
+      }
+    }
+    // Obruba bez překryvu se svrškem. Materiál silnic je jednostranný, líc míří ven z obrysu.
+    const winding = Math.sign(outline.slice(1, -1).reduce((a, p, i) => a + cross(outline[0], p, outline[i + 2]), 0));
+    for (let i = 0; i < outline.length; i++) {
+      let a = outline[i], q = outline[(i + 1) % outline.length];
+      if (winding < 0) [a, q] = [q, a];
+      const b = bufFor([a, q]);
+      const ids = [vertex(b, a, MAIN_PLATFORM.bottom, C.curb, curbCode), vertex(b, q, MAIN_PLATFORM.bottom, C.curb, curbCode),
+        vertex(b, q, topAt(q), C.curb, curbCode), vertex(b, a, topAt(a), C.curb, curbCode)];
+      b.idx.push(ids[0], ids[3], ids[1], ids[1], ids[3], ids[2]);
+    }
+  }
+}
+
+export function buildRoadTile(inp: RoadTileInput): (RoadGeo | null)[] {
+  if (inp.rect.minX === 0 && inp.rect.minZ === -1000 && inp.roads.some(r => r.id === 905486584)) {
+    try { return stefanikQuads(inp); }
+    catch (e) { console.warn('Štefánikův most – neověřené předmostí:', e); }
+  }
+  return buildRoadGround(inp);
+}
+
+// Stavba pásů i pro oddělené skupiny cest bez opětovného výběru mostu.
+/** Zachová kresbu dlažby v krátké souvislé skupině obslužných pásů mezi dvěma dlážděnými cestami. */
+export function pavedServiceLinks({ roads, way, rect }: Pick<RoadTileInput, 'roads' | 'way' | 'rect'>): Set<number> {
+  const links = new Map<number, { length: number; nodes: Set<number>; complete: boolean }>();
+  const byNode = new Map<number, number[]>();
+  const paved = new Map<number, Set<number>>();
+  for (const r of roads) {
+    if (r.bridge || r.tunnel || r.p.length < 4) continue;
+    const attr = way(r.id);
+    const cls = attr?.cls ?? r.t;
+    const surface = attr?.surf ?? 0;
+    const candidate = (cls === 'service' || cls === 'service_minor') &&
+      surface === 0 && !r.name && !r.tram && r.w <= 5 && !(attr && attr.flags & 7);
+    const anchor = (surface === 1 || surface === 2) && (CARRIAGE.has(cls) || cls === 'pedestrian');
+    if (!candidate && !anchor) continue;
+    const link = links.get(r.id) ?? { length: 0, nodes: new Set<number>(), complete: true };
+    for (let i = 0; i < r.p.length; i += 2) {
+      const x = r.p[i], z = r.p[i + 1], node = coordKey(x, z);
+      if (anchor) {
+        const ids = paved.get(node) ?? new Set<number>();
+        ids.add(r.id);
+        paved.set(node, ids);
+      } else {
+        const ids = byNode.get(node) ?? [];
+        ids.push(r.id);
+        byNode.set(node, ids);
+        link.nodes.add(node);
+        link.complete &&= x > rect.minX + 1 && x < rect.maxX - 1 && z > rect.minZ + 1 && z < rect.maxZ - 1;
+        if (i > 0) link.length += Math.hypot(x - r.p[i - 2], z - r.p[i - 1]);
+      }
+    }
+    if (candidate) links.set(r.id, link);
+  }
+  const done = new Set<number>(), result = new Set<number>();
+  for (const first of links.keys()) {
+    if (done.has(first)) continue;
+    const queue = [first], connections = new Set<number>(), anchors = new Set<number>();
+    let meters = 0, complete = true;
+    done.add(first);
+    for (const id of queue) {
+      const link = links.get(id)!;
+      meters += link.length;
+      complete &&= link.complete && link.length <= 100;
+      for (const node of link.nodes) {
+        if (paved.has(node) && !connections.has(node)) {
+          connections.add(node);
+          for (const other of paved.get(node)!) anchors.add(other);
+        }
+        for (const next of byNode.get(node) ?? []) if (!done.has(next)) {
+          done.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    if (complete && meters <= 310 && anchors.size >= 2 && connections.size >= 2) for (const id of queue) result.add(id);
+  }
+  return result;
+}
+
+/** Dlažba souvislých ploch u Malovanky; vozovky s obrubníky a přechody leží na ní. Dílek kreslí dlaždice, ve které má střed. */
+function platePaving(bufs: Buf[], quad: (x: number, z: number) => number, box: Bounds, height: (x: number, z: number) => number): void {
+  const code = roadCode(0, false, 0, false, false, KIND.footway);
+  for (const plate of MALOVANKA_PLATES) {
+    const grid = plateGrid(plate, height);
+    for (let i = 1; i < grid.length; i++) for (let k = 1; k < grid[i].length; k++) {
+      // sever vlevo, sever vpravo, jih vlevo, jih vpravo; úhlopříčka stejná jako v plateFloor
+      const c = [grid[i - 1][k - 1], grid[i - 1][k], grid[i][k - 1], grid[i][k]];
+      const x = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, z = (c[0][2] + c[2][2]) / 2;
+      if (x < box.x0 || x >= box.x1 || z < box.z0 || z >= box.z1) continue;
+      const b = bufs[quad(x, z)], [p, q, s, t] = c.map((v) => b.v(v[0], v[1], v[2], C.paving, v[0] - plate.rows[0][1], v[2], 50, code, 1));
+      b.idx.push(p, t, q, p, s, t);
+    }
+  }
+}
+
+export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
+  const pavedLinks = pavedServiceLinks(inp);
+  const bufs = [new Buf(), new Buf(), new Buf(), new Buf()];
+  const R = inp.rect;
+  const half = (R.maxX - R.minX) / 2;
+  const quad = (x: number, z: number) => (x - R.minX >= half ? 1 : 0) + (z - R.minZ >= half ? 2 : 0);
+  const { cech } = inp;
+  const upper = cech ? (x: number, z: number) => cech(x, z) ?? inp.height(x, z) : inp.height;
+  const levelOf = (id: number) => inp.street?.(id) ?? inp.height;
+  /** schody z náplavky: zem pod nimi končí u paty zdi, ulice nad nimi je výš, stupně k ní proto plynule vystoupají */
+  const stairsUp = (r: RoadRec, flat: (x: number, z: number) => number): ((x: number, z: number) => number) => {
+    const n = r.p.length, length = Math.max(4, Math.hypot(r.p[n - 2] - r.p[0], r.p[n - 1] - r.p[1])), ends: { x: number; z: number; rise: number }[] = [];
+    for (const i of [0, n - 2]) {
+      const x = r.p[i], z = r.p[i + 1];
+      let top = -Infinity;
+      for (const q of inp.roads) {
+        const h = q.t === 'steps' || q.tunnel ? undefined : inp.street!(q.id);
+        if (h) for (let k = 0; k < q.p.length; k += 2) if (Math.abs(q.p[k] - x) < 0.2 && Math.abs(q.p[k + 1] - z) < 0.2) top = Math.max(top, h(x, z));
+      }
+      if (top - flat(x, z) > 0.05) ends.push({ x, z, rise: top - flat(x, z) });
+    }
+    return ends.length ? (x, z) => flat(x, z) + Math.max(0, ...ends.map((e) => e.rise * (1 - Math.hypot(x - e.x, z - e.z) / length))) : flat;
+  };
+  /** výška, na které cesta leží: plocha u Malovanky, předpolí Čechova mostu, ulice na nábřeží, jinak zem */
+  const heightOf = (r: RoadRec): ((x: number, z: number) => number) => {
+    if (r.plate) return onPlate!;
+    const flat = levelOf(r.id);
+    if (r.t === 'steps' && inp.street) return stairsUp(r, flat);
+    return cech && cechApproaches.has(r.id) ? (x, z) => cech(x, z) ?? flat(x, z) : flat;
+  };
+  const stairs: (readonly [number, number])[] = [];
+  const carriage = new CarriageIndex();
+  const tileBox = { x0: R.minX, z0: R.minZ, x1: R.maxX, z1: R.maxZ };
+  const nearby = { x0: R.minX - PLATFORM_PAD, z0: R.minZ - PLATFORM_PAD, x1: R.maxX + PLATFORM_PAD, z1: R.maxZ + PLATFORM_PAD };
+  const axes = new TrackAxes(inp.edgeRails?.length ? [...inp.rails, ...inp.edgeRails.filter((r) => r.t !== 'rail')] : inp.rails);
+  const patches: PlatformPatch[] = (inp.platforms?.map(rec => ({ rec, box: bounds(pointsOf(rec.p)) })) ?? PLATFORM_DATA)
+    .filter(({ box }) => intersects(box, nearby))
+    .flatMap(({ rec, box }) => {
+      const ownerX = (box.x0 + box.x1) / 2, ownerZ = (box.z0 + box.z1) / 2;
+      const owner = ownerX >= tileBox.x0 && ownerX < tileBox.x1 && ownerZ >= tileBox.z0 && ownerZ < tileBox.z1;
+      const offset = EDGE_OFFSETS.get(rec.id);
+      if (!owner && !offset) return [];
+      const clear = axes.empty ? rec : { ...rec, p: clearOfTracks(rec.p, axes) };
+      const profile = offset ? edgeProfile(pointsOf(clear.p), offset, rec.tactile)
+        : boardingProfile(clear, inp.roads, inp.rails, r => CARRIAGE.has(r.t));
+      return profile ? [{ profile, rec, top: WALK_TOP, emit: owner }] : [];
+    });
+  // mosty a tunely mají vlastní geometrii s kolmým koncem
+  const own = new Set(inp.roads.filter((r) => (r.bridge && !r.plate) || r.tunnel).map((r) => r.id));
+  const joins = own.size && inp.joins ? new Map([...inp.joins].filter(([, list]) => !list.some((w) => own.has(w.id)))) : inp.joins;
+  // plocha navazuje na zem ve výšce, kterou má v kolizích i v mostech (Terrain.heightAt)
+  const land = inp.grid && { ...inp.grid, waterLevelAsl: 0 }, plateGround = land ? (x: number, z: number) => sampleHeight(land, x, z) : inp.height;
+  const onPlate = inp.roads.some((r) => r.plate) ? plateSurface(plateGround) : undefined;
+  // plocha u Malovanky má vlastní výšku, její pásy se terénu nepřizpůsobují
+  const ground = bufs, raised = onPlate ? [new Buf(), new Buf(), new Buf(), new Buf()] : bufs;
+  if (onPlate) platePaving(raised, quad, tileBox, plateGround);
+  const byId = new Map<number, RoadRec[]>();
+  for (const r of inp.roads) if (!r.tunnel && CARRIAGE.has(inp.way(r.id)?.cls ?? r.t)) { const l = byId.get(r.id); if (l) l.push(r); else byId.set(r.id, [r]); }
+  const driven = (id: number): readonly RoadRec[] => byId.get(id) ?? [];
+  const crossingWays: RoadRec[] = [], footways: RoadRec[] = [], driveways: Lane[] = [], gaps: (() => void)[] = [];
+  const under = sideEnds(inp, pavedLinks);
+  /** kde přechod protíná osu silnice: přechody v uzlech i body cest `crossing` (mají s ulicí společný uzel) */
+  const crossingPoints: { x: number; z: number }[] = axes.empty ? [] : [...inp.crossings, ...inp.roads.filter((r) => (inp.way(r.id)?.cls ?? r.t) === 'crossing' && !r.bridge && !r.tunnel).flatMap((r) => Array.from({ length: r.p.length >> 1 }, (_, i) => ({ x: r.p[i * 2], z: r.p[i * 2 + 1] })))];
+  /**
+   * Zastávky [x, z, směr], u kterých se nástupní ostrůvek dokreslí i vedle ulice bez chodníku: dokládá ho odečet ve stopIslands.ts,
+   * nebo je nástupiště v OSM jako pěší cesta, ale zakrývá ho širší pás MHD (Jiráskovo nábřeží). Jinde může být nástup z chodníku
+   * přes jízdní pruh a vymyšlený ostrůvek by byl chyba.
+   */
+  const islandStops: number[][] = [];
+  for (let i = 0; i < (inp.platformStops?.length ?? 0); i += 3) {
+    const [sx, sz, h] = inp.platformStops!.slice(i, i + 3), x = sx - 12 * Math.sin(h) - 4 * Math.cos(h), z = sz - 12 * Math.cos(h) + 4 * Math.sin(h);
+    if (axes.distance(x, z) < 5 && (islandOnPhoto(sx, sz, h) || inp.roads.some((r) => r.t === 'busway' && !r.bridge && !r.tunnel && lineNear(r.p, x, z, r.w / 2)) &&
+      inp.roads.some((r) => FOOTWAYS.has(inp.way(r.id)?.cls ?? r.t) && lineNear(r.p, x, z, 2.5)))) islandStops.push([sx, sz, h]);
+  }
+  /** leží kolej v tomhle bodě v asfaltu nebo v dlažbě (ne ve štěrku ani v trávě)? */
+  const trackPaved = (x: number, z: number) => !inp.grassTrack?.(x, z) && !openTrack(x, z) && (carriage.at(x, z) !== TRACK.ballast || !!inp.paved?.(x, z));
+  /** bod uvnitř vozovky jiné silnice než `own` (pás MHD se nepočítá, v něm ostrůvek leží) */
+  const inOtherLane = (own: RoadRec) => (x: number, z: number) => inp.roads.some((r) => {
+    if (r.id === own.id || r.bridge || r.tunnel || r.p.length < 4) return false;
+    const cls = inp.way(r.id)?.cls ?? r.t;
+    if (cls === 'crossing' || FOOTWAYS.has(cls) || !overStrip(r.p, x, z, r.w / 2 - 0.3)) return false;
+    // pás MHD nebo obslužná cesta po kolejích ostrůvek nese, příčná ulice ne
+    return (r.t !== 'busway' && r.t !== 'service') || !alongTrack(r.p, x, z);
+  });
+  /** vede čára u bodu souběžně s nejbližší kolejí? */
+  const alongTrack = (p: ArrayLike<number>, x: number, z: number): boolean => {
+    let best = Infinity, dx = 0, dz = 0, px = 0, pz = 0;
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const ex = p[k + 2] - p[k], ez = p[k + 3] - p[k + 1], t = Math.max(0, Math.min(1, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / (ex * ex + ez * ez || 1))), qx = p[k] + ex * t, qz = p[k + 1] + ez * t, d = Math.hypot(x - qx, z - qz);
+      if (d < best) { best = d; const l = Math.hypot(ex, ez) || 1; dx = ex / l; dz = ez / l; px = qx; pz = qz; }
+    }
+    const a = axes.distance(px + dx * 3, pz + dz * 3), b = axes.distance(px - dx * 3, pz - dz * 3);
+    return a < 4 && b < 4 && Math.abs(a - b) < 2;
+  };
+  for (const r of inp.roads) {
+    const bufs = r.plate ? raised : ground;
+    if ((r.bridge && !r.plate) || r.tunnel || r.p.length < 4) continue;
+    const raisedWay = r.plate ? undefined : inp.street?.(r.id), H = heightOf(r);
+    const a = inp.way(r.id);
+    const cls = a?.cls ?? r.t;
+    // pěší část plochy vydláždí `platePaving` až k zábradlí, samostatné pásy by přes okraj visely nad zářezem
+    if (r.plate && !CARRIAGE.has(cls) && cls !== 'crossing') continue;
+    const w = r.w;
+    const hw = w / 2;
+    // pěší zóna s kolejemi (OSM `embedded_rails=tram`, např. smyčka Výstaviště): trať v dlažbě ulice
+    if (r.tram && !CARRIAGE.has(cls)) carriage.add(r.p, Math.max(hw, 1.6), a ? a.surf === 1 : true);
+    if (CARRIAGE.has(cls)) {
+      const lanes = a?.lanes ?? 2;
+      const oneway = !!(a && a.flags & 1);
+      const base = cls.replace('_link', '');
+      const center: 0 | 1 | 2 | 3 = oneway ? 0 : base === 'primary' || base === 'trunk' ? (lanes >= 4 ? 3 : 2) : base === 'secondary' || base === 'tertiary' ? 1 : 0;
+      const courtyardPaving = pavedLinks.has(r.id);
+      const sett = courtyardPaving || a?.surf === 1;
+      carriage.add(r.p, hw, sett);
+      driveways.push({ p: r.p, hw });
+      // plocha křižovatky: kruh o poloměru nejširší vozovky v uzlu (oblouky trati přes křižovatku leží v dlažbě)
+      for (let k = 0; k + 1 < r.p.length; k += 2) {
+        const list = inp.junctions.get(coordKey(r.p[k], r.p[k + 1]));
+        if (list) carriage.add([r.p[k], r.p[k + 1], r.p[k], r.p[k + 1]], Math.max(...list.map((j) => j.w)), sett);
+      }
+      const color = courtyardPaving ? C.settWalk : sett ? C.sett : a?.surf === 3 ? C.concrete : a?.surf === 4 ? C.unpaved : rankOf(cls) >= 4 ? C.asphaltMajor : rankOf(cls) >= 2 ? C.asphalt : C.asphaltMinor;
+      const lift = carriageLift(cls) + (sett ? SETT_ABOVE : 0);
+      const mIv = junctionIntervals(r.p, r.id, inp.junctions, 1.5);
+      const sIv = junctionIntervals(r.p, r.id, inp.junctions, 0.8);
+      const breaks = [...mIv.flatMap(([x, y]) => [x, x + 0.5, y - 0.5, y]), ...sIv.flat(), ...endBreaks(r.p, under.get(r))];
+      const smp = samplePolyline(r.p, breaks, H, r.plate ? 1.6 : 12, 0.025, endJoins(r.p, r.id, joins));
+      const markMask = (s: number) => (inIntervals(s, mIv) ? 0 : 1);
+      const frontage = VELETRZNI_FRONTAGE.has(r.id);
+      // Auta stojí částečně vně typového hw; zábrana ani nový obrubník jim nesmí procházet bokem.
+      const shoulder = frontage && r.pkR ? 1.3 : 0;
+      const cols = r.plate ? [-1, -0.5, 0, 0.5, 1].map((k) => ({ u: k * hw, lift })) : w >= 9 ? [{ u: -hw, lift }, { u: 0, lift }, { u: hw, lift }] : [{ u: -hw, lift }, { u: hw, lift }];
+      if (shoulder) cols.push({ u: hw + shoulder, lift });
+      if (frontage) {
+        const edge = smp.map(a => [a.x + a.rx * (hw + shoulder) * a.m, a.z + a.rz * (hw + shoulder) * a.m] as Point);
+        const width = Math.max(4, ...inp.roads.flatMap(p => p.t === 'footway' && !p.bridge && !p.tunnel
+          ? parallelOffsets(edge[0], edge.at(-1)!, p.p).filter(d => d > 0 && d < 6).map(d => d + p.w / 2) : []));
+        if (edge.length >= 2) patches.push({ rec: { id: r.id, p: [], area: false, tactile: false, surface: 'sett' },
+          profile: edgeProfile(edge, width, false, true), top: lift + SIDEWALK_LIFT });
+      }
+      const kind = (a?.surf ?? 0) >= 2 ? KIND.nonAsphalt : KIND.carriage;
+      // Posun po celých periodách přerušované čáry: jiná poloha oprav v každé ulici, značení beze změny.
+      const phase = kind === KIND.carriage && !sett ? (r.id & 127) * 9 : 0;
+      const asphaltCode = roadCode(lanes, oneway, center, base === 'motorway' || base === 'trunk', sett, kind) + (rankOf(cls) * 2 + (sett ? 1 : 0)) / LAYER_STEPS;
+      const paint = laneBits(a?.paint, r.pkL, r.pkR);
+      const ends = under.get(r);
+      if (!ends) strip(bufs, quad, smp, cols, color, hw, asphaltCode, H, markMask, undefined, phase, paint);
+      else {
+        // ústí do ulice s jiným povrchem: uvnitř ní leží tahle vozovka pod ní, takže končí na jejím okraji
+        const len = smp[smp.length - 1].s, part = (s0: number, s1: number) => { const m = (s0 + s1) / 2; return ends.start && m < ends.start.d ? ends.start : ends.end && m > len - ends.end.d ? ends.end : undefined; };
+        strip(bufs, quad, smp, cols, color, hw, asphaltCode, H, markMask, (s0, s1) => !!part(s0, s1), phase, paint);
+        for (const e of [ends.start, ends.end]) if (e) {
+          const code = Math.floor(asphaltCode) + (e.rank * 2 - 1) / LAYER_STEPS;
+          strip(bufs, quad, smp, cols.map((c) => ({ ...c, lift: c.lift - lift + e.lift })), color, hw, code, H, markMask, (s0, s1) => part(s0, s1) !== e, phase, paint);
+        }
+      }
+      if (raisedWay) sideWalls(bufs, quad, smp, hw + ((a?.flags ?? 0) & 6 ? SIDEWALK_W[base] ?? SIDEWALK_MIN_W : 0), lift - 0.02, H, inp.height);
+      if (r.id === KOMUNARDU_CURB_WAY && kind === KIND.carriage && !sett) for (const face of curbJoinOverlay(smp, hw)) {
+        const b = bufs[quad(face[0].x, face[0].z)];
+        const [p, q, s, t] = face.map(v => b.v(v.x, H(v.x, v.z) + lift + v.rise, v.z, color, v.u, v.s + phase, hw, asphaltCode, markMask(v.s), paint));
+        b.idx.push(p, q, t, q, s, t);
+      }
+      // chodníky s obrubníkem (vynechané v křižovatkách)
+      const fl = a?.flags ?? 0;
+      const gapStops = base === 'motorway' || base === 'trunk' || (fl & 6) === 6 || axes.empty ? [] : islandStops.filter(([x, z]) => lineNear(r.p, x, z, hw + 40));
+      if ((fl & 6 || gapStops.length) && base !== 'motorway' && base !== 'trunk') {
+        const sw = SIDEWALK_W[base] ?? SIDEWALK_MIN_W;
+        const top = lift + SIDEWALK_LIFT;
+        const skip = (s0: number, s1: number) => inIntervals((s0 + s1) / 2, sIv);
+        const code = roadCode(0, false, 0, false, false, mosaicWalk(r.name) ? KIND.mosaic : KIND.sidewalk), curb = roadCode(0, false, 0, false, false, KIND.curb);
+        const single = !!(fl & WAY.ONEWAY);
+        /** null = celou stranu nakreslil `trimmedWalk`, jinak rohy, které souvislý pás vynechá; `islandOnly` = jen ostrůvek zastávky */
+        const side = (sg: 1 | -1, islandOnly = false): WalkCorner[] | null => {
+          const corners = islandOnly ? [] : walkCorners(r, sg, hw, hw + sw, inp.junctions, driven, sIv);
+          const trim = (only: boolean) => trimmedWalk({ corners, only, bufs, quad, H, axes, stops: inp.tramStops ?? [], islandAt: islandOnly ? gapStops : undefined, dips: axes.empty ? undefined : stationsOn(r.p, crossingPoints), taken: islandOnly && gapStops.length ? inOtherLane(r) : undefined,
+            line: r.p, sg, hw, sw: islandOnly ? ISLAND_MAX : sw, lift, top, code, skip: islandOnly ? () => false : skip, breaks: corners.length ? [...breaks, ...corners.flatMap((c) => c.breaks)] : breaks, joins: endJoins(r.p, r.id, joins), oneway: single,
+            lane: laneOffset(w, a?.lanes ?? 1, single, single && sg < 0 ? 99 : 0) });
+          if (!axes.empty && trim(false)) return null;
+          if (corners.length) trim(true);
+          return corners;
+        };
+        for (const sg of [1, -1] as const) {
+          // kde ulice chodník nemá (Jiráskovo nábřeží: chodník patří pásu MHD), kreslí se jen ostrůvek zastávky
+          if (!(fl & (sg > 0 ? 4 : 2))) { side(sg, true); continue; }
+          const corners = side(sg);
+          if (!corners) continue;
+          const line = corners.length ? samplePolyline(r.p, [...breaks, ...corners.flatMap((c) => c.breaks)], H, r.plate ? 1.6 : 12, 0.025, endJoins(r.p, r.id, joins)) : smp;
+          const omit = corners.length ? (s0: number, s1: number) => skip(s0, s1) || corners.some((c) => (s0 + s1) / 2 > c.from && (s0 + s1) / 2 < c.to) : skip;
+          const kerb = [{ u: sg * hw, lift }, { u: sg * hw, lift: top }], walk = [{ u: sg * hw, lift: top }, { u: sg * (hw + sw), lift: top }];
+          if (sg < 0) { kerb.reverse(); walk.reverse(); }
+          strip(bufs, quad, line, kerb, C.curb, hw, curb, H, undefined, omit);
+          strip(bufs, quad, line, walk, C.sidewalk, hw + sw, code, H, undefined, omit);
+        }
+      }
+      // vozovka bez chodníku vedle koleje: v úzké mezeře pokračuje povrch vozovky (jinak v ní byl vidět hrot malované dlažby)
+      if (!axes.empty && base !== 'motorway' && base !== 'trunk' && (fl & 6) !== 6) {
+        const at = (q: Sample, u: number, sg: number): Point => [q.x + q.rx * u * q.m * sg, q.z + q.rz * u * q.m * sg];
+        gaps.push(() => fillAlong(r.p, H, [], (x, z, dx, dz) => [1, -1].some((sg) => axes.distance(x - dz * sg * hw, z + dx * sg * hw) < GAP_FILL + TRACK_EDGE + 0.1), (q, sg) => {
+          if (fl & (sg > 0 ? 4 : 2)) return null;
+          const g = gapTo((u) => axes.distance(...at(q, u, sg)), hw, GAP_FILL);
+          if (!(g > 0 && g < Infinity)) return null;
+          const n = axes.nearest(...at(q, hw + g, sg));
+          return !n || !trackPaved(n.x, n.z) ? null : g;
+        }, (a, b, ga, gb, sg) => {
+          const [x, z] = at(a, hw + ga / 2, sg);
+          if (drawnLane(x, z)) return;
+          const buf = bufs[quad(x, z)], kd = roadCode(1, true, 0, false, sett, KIND.carriage) + (asphaltCode % 1);
+          const v = (q: Sample, u: number) => { const [px, pz] = at(q, u, sg); return buf.v(px, H(px, pz) + lift, pz, color, u * sg, q.s, FILL_HW, kd, 0); };
+          const a0 = v(a, hw), a1 = v(a, hw + ga + 0.05), b0 = v(b, hw), b1 = v(b, hw + gb + 0.05);
+          if (sg > 0) buf.idx.push(a0, a1, b0, a1, b1, b0); else buf.idx.push(a0, b0, a1, a1, b0, b1);
+        }));
+      }
+      continue;
+    }
+    if (cls === 'steps' && r.id === NUSLE_STAIR_WAY) {
+      const part = nusleTileSpan(r.p);
+      if (part) { stairs.push(part); continue; }
+    }
+    // přechody až po všech vozovkách: zebra končí u obrubníku
+    if (cls === 'crossing') { if (r.id !== KAMPA_CROSSING) crossingWays.push(r); continue; }
+    // pěší a cyklistické cesty také, vozovkou by prosvítaly
+    footways.push(r);
+  }
+  /** leží bod v nakreslené vozovce? `carriage` počítá i kruh kolem uzlu křižovatky, kde vozovka být nemusí */
+  const drawnLane = (x: number, z: number) => !!carriage.at(x, z, -0.3) && driveways.some(({ p, hw }) => lineNear(p, x, z, hw - 0.3));
+  // až je známá plocha všech vozovek dlaždice
+  for (const draw of gaps) draw();
+  for (const r of footways) {
+    const raisedWay = inp.street?.(r.id), H = heightOf(r), a = inp.way(r.id), cls = a?.cls ?? r.t, hw = r.w / 2;
+    // pěší a cyklistické cesty (úzké pásy: zjednodušený tvar, řidší vzorky)
+    const line = simplifyLine(r.p, 0.35);
+    // pěší zóny a chodníky z kostek (OSM surface=sett: Na Kampě, Malá Strana, Staré Město) šedé jako žula
+    const settWalk = a?.surf === 1 && cls !== 'steps' && cls !== 'cycleway';
+    const color = settWalk ? C.settWalk : cls === 'pedestrian' ? C.pedestrian : cls === 'cycleway' ? C.cycleway : cls === 'steps' ? C.steps : (a?.surf ?? (cls === 'path' || cls === 'track' ? 4 : 2)) === 4 ? C.path : C.paving;
+    const kind = cls === 'pedestrian' ? KIND.pedestrian : cls === 'footway' && mosaicWalk(r.name) ? KIND.mosaic : KIND.footway;
+    const lift = cls === 'pedestrian' ? PEDESTRIAN_LIFT : FOOTWAY_LIFT;
+    // široká pěší zóna leží i vedle vozovky, která jí prochází
+    const code = roadCode(0, false, 0, false, settWalk, kind) | (r.green ? GREEN_PATH : 0) | (r.square ? SQUARE_PATH : 0);
+    for (const p of cls === 'pedestrian' ? [line] : offRoads(line, driveways)) {
+      const smp = samplePolyline(p, [], H, 20, 0.05);
+      strip(bufs, quad, smp, [{ u: -hw, lift }, { u: hw, lift }], color, hw, code, H);
+      if (raisedWay || (cls === 'steps' && H !== inp.height)) sideWalls(bufs, quad, smp, hw, lift - 0.02, H, inp.height, digPath(r.id));
+    }
+    // chodník podél ulice, kterou data kreslí přes jeho osu: zůstane část od kraje vozovky ven
+    if (cls !== 'pedestrian') for (const { side, cuts } of besideRoads(line, driveways, hw)) for (let i = 1; i < cuts.length; i++) {
+      const a = cuts[i - 1], c = cuts[i], b = bufs[quad((a.ax + c.ax) / 2, (a.az + c.az) / 2)];
+      const v = (x: number, z: number, u: number, s: number) => b.v(x, H(x, z) + lift, z, color, u * side, s, hw, code, 1);
+      const p = v(a.ax, a.az, a.u, a.s), q = v(a.bx, a.bz, hw, a.s), r1 = v(c.bx, c.bz, hw, c.s), t = v(c.ax, c.az, c.u, c.s);
+      if (side > 0) b.idx.push(p, q, t, q, r1, t); else b.idx.push(p, t, q, t, r1, q);
+    }
+  }
+  const closing = inp.street && inp.closing !== null ? { ...inp, ...inp.closing } : null;
+  if (closing) { fillStreet(bufs, quad, closing); bankWalls(bufs, quad, closing); skirtWalls(bufs, quad, closing); patchGaps(bufs, quad, closing); }
+  // Pás trati a značení berou výšku z hotové vozovky, ne jen z terénu: každý pás vzorkuje terén jinde, na hraně nábřeží
+  // se tak vozovka zvedla nad pás až o decimetry a asfalt zakryl kolejnice.
+  const isTram = (r: RailRec) => r.t === 'tram' && !r.bridge && !r.tunnel && r.p.length >= 4;
+  const trams = inp.rails.filter(isTram).map((r) => r.p);
+  for (const b of bufs) { if (inp.grid) conformToTerrain(b, inp.grid); if (inp.grid?.cut) dropCliffs(b, inp.grid.cut); b.base = b.idx.length; }
+  if (closing) floorUnder(bufs, quad, closing);
+  // Úzkou podlahu u Vyšehradu by druhé přizpůsobení vytáhlo zpět na svah nad ulicí.
+  if (closing && tunnelQuay(closing.rect)) {
+    portalPaving(bufs,quad,closing);
+    for (const b of bufs) b.base=b.idx.length;
+  }
+  const top = new PavingTop(bufs, [...trams, ...crossingWays.map((r) => inp.crossingWays?.get(r.id)?.whole?.p ?? r.p)], inp.crossings, inp.stops, inp.arrows ?? []);
+  const paved = (base: (x: number, z: number) => number) => (x: number, z: number) => {
+    const ground = base(x, z);
+    let y = top.at(x, z) - PAVING_LIFT;
+    // zvednutá vozovka se láme i mezi vzorky: platí její nejvyšší místo v okolí, jinak hřeben prorazí pás
+    if (y > ground + 0.08) for (let k = 0; k < 8; k++) y = Math.max(y, top.at(x + RIDGE[k][0], z + RIDGE[k][1]) - PAVING_LIFT);
+    return Math.max(ground, y);
+  };
+  const H = paved(upper), onGround = H;
+  const walks = crossingWays.some((r) => !inp.crossingWays?.has(r.id)) ? inp.roads.filter((r) => !CARRIAGE.has(inp.way(r.id)?.cls ?? r.t)) : [];
+  const drawn = new Set<number>();
+  /** staničení po 1,5 m v místech, kde přechod vede přes koleje: hustší síť leží nad jejich pásem i ve svahu (liftZebras) */
+  const onTracks = (p: ArrayLike<number>): number[] => {
+    const out: number[] = [];
+    if (axes.empty) return out;
+    for (let k = 0, s = 0; k + 3 < p.length; k += 2) {
+      const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], len = Math.hypot(dx, dz), n = Math.ceil(len / 1.5) || 1;
+      for (let t = 0; t <= n; t++) if (axes.distance(p[k] + dx * t / n, p[k + 1] + dz * t / n) < 2.2) out.push(s + len * t / n);
+      s += len;
+    }
+    return out;
+  };
+  for (const r of crossingWays) {
+    // na ploše u Malovanky leží přechod na ní, ne na terénu pod ní
+    const bufs = r.plate ? raised : ground;
+    const base = heightOf(r), h = r.plate || base === inp.height ? base : base === upper ? H : paved(base), n = r.p.length, known = inp.crossingWays?.get(r.id), whole = known?.whole;
+    if (whole && drawn.has(r.id)) continue; // další kus téže cesty v dlaždici
+    drawn.add(r.id);
+    const others = walks.filter((o) => o !== r).map((o) => o.p);
+    // přechod bez značení ve vozovce není vidět, zůstanou z něj jen konce mimo ni
+    const plain = !!((inp.way(r.id)?.flags ?? 0) & WAY.UNMARKED);
+    const trim: [boolean, boolean] = plain ? [true, true] : known?.trim ?? [endsOnWalk(r.p[0], r.p[1], others), endsOnWalk(r.p[n - 2], r.p[n - 1], others)];
+    const { zebra, walk } = crossingSpan(whole?.p ?? r.p, whole ? [...driveways, ...whole.roads] : driveways, trim);
+    const draw = (line: number[], lift: number, color: RGB, kind: number) => {
+      for (const { p, s } of whole ? clipLine(line, R) : [{ p: line, s: 0 }]) { // pruhy zebry pokračují přes hranici dlaždice
+        const fine = kind === KIND.zebra ? onTracks(p) : [];
+        strip(bufs, quad, samplePolyline(p, fine, h, r.plate ? 1.6 : 20, r.plate ? 0.025 : 0.05), (fine.length || r.plate ? [-1.6, 0, 1.6] : [-1.6, 1.6]).map((u) => ({ u, lift })), color, 1.6, roadCode(0, false, 0, false, false, kind), h, undefined, undefined, s);
+      }
+    };
+    if (!plain) draw(zebra, CROSSING_LIFT, C.asphalt, KIND.zebra);
+    for (const p of walk) draw(p, FOOTWAY_LIFT, C.paving, KIND.footway);
+  }
+  // tramvajové pásy s kolejnicemi (shader RoadMeshes; Transit kreslí kolejnice z GTFS jen tam, kde pás chybí: mosty)
+  const around = inp.edgeRails?.length ? [...trams, ...inp.edgeRails.filter(isTram).map((r) => r.p)] : trams;
+  for (const r of inp.rails) {
+    if (r.t !== 'tram' || r.bridge || r.tunnel || r.p.length < 4) continue;
+    const line = trackLine(r), flat = inp.street?.(r.id);
+    const under = flat ? cech ? (x: number, z: number) => cech(x, z) ?? flat(x, z) : flat : upper, H = flat ? paved(under) : onGround;
+    // ve vozovce (asfalt nebo kostky podle ulice), jinde samostatné těleso se štěrkem a pražci (OSM povrch trati
+    // má jen asi 8 % úseků, proto podle polohy vůči vozovkám dlaždice)
+    const beside = pairCandidates(r.p, around);
+    const cover = (x: number, z: number) => { const st = carriage.at(x, z); return st === TRACK.ballast && inp.paved?.(x, z) ? TRACK.sett : st; };
+    const tr = trackStates(line, (x, z, dx, dz) => {
+      if (inp.grassTrack?.(x, z)) return TRACK.grass;
+      if (openTrack(x, z)) return TRACK.ballast;
+      const st = cover(x, z);
+      if (st !== TRACK.ballast || !beside.length) return st;
+      // dvojice kolejí má společný povrch: stačí, když ve vozovce leží jedna z nich
+      for (const side of [1, -1] as const) { const q = besideTrack(beside, x, z, dx, dz, side), other = q && cover(q.x, q.z); if (other) return other; }
+      return st;
+    });
+    const wideBed = railsBeside(r.p, around);
+    const bends = [...tr.breaks, ...raisedBends(line, under, H)];
+    const smp = samplePolyline(line, wideBed ? [...bends, ...wideBed.breaks] : bends, H, 16, 0.04, [], 1.25);
+    for (let st: number = TRACK.ballast; st <= (inp.grassTrack ? TRACK.grass : TRACK.sett); st++) {
+      const hw = trackHalf(st), color = trackColor(st);
+      // nad vozovkou všech tříd (nejvýš 0,068 m); dřív ležel pod asfaltem a vykukoval z něj v trojúhelníkových skvrnách
+      const sides = wideBed && hw === BED ? wideBed.kinds : [0];
+      for (const w of sides) strip(bufs, quad, smp, [{ u: w & 1 ? -BED_WIDE : -hw, lift: TRAM_LIFT }, { u: w & 2 ? BED_WIDE : hw, lift: TRAM_LIFT }], color, hw,
+        roadCode(0, false, 0, st === TRACK.ballast, st === TRACK.sett, KIND.tram) | (st === TRACK.grass ? 1 : 0), H, undefined,
+        (s0, s1) => tr.at((s0 + s1) / 2) !== st || (hw === BED && !!wideBed && wideBed.at((s0 + s1) / 2) !== w));
+    }
+    // mezera k pásu souběžné koleje: každá kolej vyplní svou polovinu
+    if (beside.length) {
+      const wide = samplePolyline(line, [...tr.breaks, ...pairBreaks(line), ...(wideBed?.breaks ?? [])], H, 16, 0.04);
+      for (const side of [1, -1] as const) {
+        const reach = wide.map((a) => besideTrack(beside, a.x, a.z, a.rz, -a.rx, side)?.d ?? 0);
+        for (let k = 0; k + 1 < wide.length; k++) {
+          const a = wide[k], b = wide[k + 1], st = tr.at((a.s + b.s) / 2), hw = trackHalf(st), 
+            // u výhybky se pásy rozcházejí: jeden konec se ještě překrývá, výplň k němu dojde klínem
+            half = (q: Sample, d: number) => d ? Math.max(hw, d / 2) : axes.distance(q.x + q.rx * (hw + 1) * side, q.z + q.rz * (hw + 1) * side) < hw ? hw : 0,
+            ea = half(a, reach[k]), eb = half(b, reach[k + 1]);
+          // rozšířený pás sahá k souběžné koleji sám
+          if (hw === BED && wideBed && wideBed.at((a.s + b.s) / 2) & (side > 0 ? 2 : 1)) continue;
+          if (!ea || !eb || Math.max(ea, eb) <= hw + 0.02) continue;
+          // mezi kolejemi ve vozovce asfalt je a na něm dělicí čára, výplň by ji zakryla
+          if (drawnLane(a.x + a.rx * ea * side, a.z + a.rz * ea * side) && drawnLane(b.x + b.rx * eb * side, b.z + b.rz * eb * side)) continue;
+          const buf = bufs[quad((a.x + b.x) / 2, (a.z + b.z) / 2)], code = roadCode(0, false, 0, st === TRACK.ballast, st === TRACK.sett, KIND.tram) | (st === TRACK.grass ? 1 : 0);
+          const at = (q: Sample, u: number) => { const x = q.x + q.rx * u * side, z = q.z + q.rz * u * side; return buf.v(x, H(x, z) + TRAM_LIFT, z, trackColor(st), u * side, q.s, hw, code, 1); };
+          const a0 = at(a, hw), a1 = at(a, ea), b0 = at(b, hw), b1 = at(b, eb);
+          if (side > 0) buf.idx.push(a0, a1, b0, a1, b1, b0); else buf.idx.push(a1, a0, b1, a0, b0, b1);
+        }
+      }
+    }
+    // klín mezi kolejemi, které se u výhybky rozcházejí: dvojice výš ho nevyplní, protože nejsou souběžné
+    fillAlong(line, H, tr.breaks, (x, z, dx, dz) => [1, -1].some((sg) => axes.distance(x - dz * sg * (TRACK_EDGE + GAP_FILL), z + dx * sg * (TRACK_EDGE + GAP_FILL)) <= TRACK_EDGE), (q, sg) => {
+      const st = tr.at(q.s);
+      if ((st !== TRACK.road && st !== TRACK.sett) || besideTrack(beside, q.x, q.z, q.rz, -q.rx, sg)) return null;
+      const g = gapTo((u) => u < TRACK_EDGE + 0.05 ? Infinity : axes.distance(q.x + q.rx * u * sg, q.z + q.rz * u * sg), TRACK_EDGE, GAP_FILL);
+      return g > 0 && g < Infinity ? g : 0;
+    }, (a, b, ga, gb, sg) => {
+      if (!ga && !gb) return;
+      const m = TRACK_EDGE + Math.max(ga, gb) / 2, x = a.x + a.rx * m * sg, z = a.z + a.rz * m * sg, st = tr.at((a.s + b.s) / 2);
+      if (drawnLane(x, z)) return;
+      const buf = bufs[quad(x, z)], v = (q: Sample, u: number) => { const px = q.x + q.rx * u * sg, pz = q.z + q.rz * u * sg; return buf.v(px, H(px, pz) + TRAM_LIFT - 0.004, pz, trackColor(st), u * sg, q.s, TRACK_EDGE, roadCode(0, false, 0, false, st === TRACK.sett, KIND.tram), 1); };
+      const a0 = v(a, TRACK_EDGE - 0.05), a1 = v(a, TRACK_EDGE + ga + 0.05), b0 = v(b, TRACK_EDGE - 0.05), b1 = v(b, TRACK_EDGE + gb + 0.05);
+      if (sg > 0) buf.idx.push(a0, a1, b0, a1, b1, b0); else buf.idx.push(a0, b0, a1, a1, b0, b1);
+    });
+    // v křížení a ve výhybce ještě jednou samotné kolejnice, aby je nepřekryla dlažba druhé koleje
+    const over = railOverlaps(r.p, trams);
+    if (!over) continue;
+    // na konci výhybky sjede hlava na úroveň pásu, schod 3 cm by kolejnici v pohledu podél koleje zlomil
+    const ramp = headRamp(over.breaks, over.at), from = bufs.map((b) => b.road.length / 4);
+    const heads = samplePolyline(line, [...bends, ...over.breaks, ...ramp.breaks], H, 16, 0.04, [], 1.25);
+    for (let st: number = TRACK.ballast; st <= (inp.grassTrack ? TRACK.grass : TRACK.sett); st++) {
+      const hw = trackHalf(st), color = trackColor(st);
+      for (const side of [-1, 1]) {
+        const us = side < 0 ? [-RAIL_HEAD.to, -RAIL_HEAD.from] : [RAIL_HEAD.from, RAIL_HEAD.to];
+        strip(bufs, quad, heads, us.map((u) => ({ u, lift: TRAM_LIFT + RAIL_HEAD.lift })), color, hw,
+          roadCode(0, false, 0, st === TRACK.ballast, st === TRACK.sett, KIND.tram) | (st === TRACK.grass ? 1 : 0), H, undefined,
+          (s0, s1) => tr.at((s0 + s1) / 2) !== st || !ramp.lift((s0 + s1) / 2));
+      }
+    }
+    for (const [q, b] of bufs.entries()) for (let i = from[q]; i < b.road.length / 4; i++) b.pos[i * 3 + 1] -= (RAIL_HEAD.lift - 0.003) * (1 - ramp.lift(b.road[i * 4 + 1]));
+  }
+  // kolejiště nádraží: všechny koleje z OSM na štěrku; ve výhybkách leží pásy nad sebou po 4 mm a kolejnice až nad nimi
+  const yard = inp.rails.filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel && r.p.length >= 4 && Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1])));
+  if (yard.length) {
+    const near = (inp.edgeRails ?? []).filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel).map((r) => r.p);
+    const lines = joinTracks(curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length)), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
+    lines.forEach((p, i) => {
+      const used = new Set<number>();
+      for (let j = 0; j < i; j++) if (over[i] && over[j] && boxesMeet(p, lines[j], RAIL_NEAR) && railOverlaps(p, [lines[j]])) used.add(rank[j]);
+      rank[i] = 0;
+      while (used.has(rank[i])) rank[i]++;
+    });
+    const top = TRAM_LIFT + Math.max(...rank) * YARD_STEP, code = roadCode(0, false, 0, true, false, KIND.tram);
+    lines.forEach((p, i) => {
+      const line = simplifyLine(p, 0.03), lift = TRAM_LIFT + rank[i] * YARD_STEP;
+      // vlastní hlavy potřebuje jen kolej, přes kterou leží pás s vyšším pořadím
+      const hit = railOverlaps(p, lines.filter((_, j) => rank[j] > rank[i]));
+      strip(bufs, quad, samplePolyline(line, [], H, 90, 0.08), [{ u: -1.6, lift }, { u: 1.6, lift }], C.ballast, 1.6, code, H);
+      if (!hit) return;
+      const heads = samplePolyline(line, hit.breaks, H, 90, 0.08);
+      for (const side of [-1, 1]) {
+        const us = side < 0 ? [-RAIL_HEAD.to, -RAIL_HEAD.from] : [RAIL_HEAD.from, RAIL_HEAD.to];
+        strip(bufs, quad, heads, us.map((u) => ({ u, lift: top + RAIL_HEAD.lift })), C.ballast, 1.6, code, H, undefined, (s0, s1) => !hit.at((s0 + s1) / 2));
+      }
+    });
+  }
+  // přechody v uzlech silnic (zebra napříč vozovkou)
+  for (const c of inp.crossings) {
+    const fx = Math.sin(c.h), fz = Math.cos(c.h);
+    const rx = -fz, rz = fx;
+    const hw = c.w / 2;
+    // pás podél osy přechodu (napříč silnicí), pruhy zebry jdou po jeho délce
+    quadStrip(bufs, quad, c.x - rx * hw, c.z - rz * hw, c.x + rx * hw, c.z + rz * hw, 3.2, CROSSING_LIFT, C.asphalt, roadCode(0, false, 0, false, false, KIND.zebra), H, onTracks([c.x - rx * hw, c.z - rz * hw, c.x + rx * hw, c.z + rz * hw]));
+    void fx;
+  }
+  // stopčáry semaforů
+  for (const st of inp.stops) {
+    const fx = Math.sin(st.h), fz = Math.cos(st.h);
+    const rx = -fz, rz = fx;
+    // u srovnané ulice zůstane konec čáry pod hranou vedlejší, vyšší ulice na své
+    const mid = H(st.x + rx * (st.u0 + st.u1 - 0.3) / 2, st.z + rz * (st.u0 + st.u1 - 0.3) / 2);
+    const level = streetNear(inp.grid?.cut, st.x, st.z) === 1;
+    const ax = st.x + rx * st.u0, az = st.z + rz * st.u0, bx = st.x + rx * (st.u1 - 0.3), bz = st.z + rz * (st.u1 - 0.3);
+    quadStrip(bufs, quad, ax, az, bx, bz, 0.5, 0.07, C.white, roadCode(0, false, 0, false, false, KIND.stopline), (x, z) => { const y = H(x, z); return level && Math.abs(y - mid) > OTHER_STREET ? mid : y; });
+  }
+  // Šipka má vlastní obrys, nikoli celý obdélník zakrývající asfalt; je v téže dávce jako stopčára.
+  for (const a of inp.arrows ?? []) {
+    const b = bufs[quad(a.x, a.z)], fx = Math.sin(a.h), fz = Math.cos(a.h);
+    const vertex = (u: number, v: number) => {
+      u *= Math.min(1, a.width / 2.7);
+      const x = a.x - fz * u + fx * v, z = a.z + fx * u + fz * v;
+      return b.v(x, H(x, z) + 0.074, z, C.white, u, v, 1, KIND.arrow << 8, 1);
+    };
+    const poly = (...points: [number, number][]) => {
+      const ids = points.map(([u, v]) => vertex(u, v));
+      for (let i = 1; i + 1 < ids.length; i++) {
+        const [u, v] = points[0], [p, q] = points[i], [r, s] = points[i + 1];
+        if ((p-u)*(s-v) > (q-v)*(r-u)) b.idx.push(ids[0], ids[i], ids[i+1]);
+        else b.idx.push(ids[0], ids[i+1], ids[i]);
+      }
+    };
+    const tip = a.turns & 2 ? 1.05 : -0.3;
+    poly([-0.13,-2.3], [0.13,-2.3], [0.13,tip], [-0.13,tip]);
+    if (a.turns & 2) poly([-0.53,1.05], [0.53,1.05], [0,2.4]);
+    for (const side of [-1, 1]) if (a.turns & (side < 0 ? 1 : 4)) {
+      poly([-0.13*side,-0.5], [0.13*side,-0.7], [0.59*side,0.12], [0.59*side,0.46]);
+      poly([0.57*side,-0.13], [1.13*side,0.74], [0.42*side,0.77]);
+    }
+  }
+  if (patches.length) addPlatformPatches(bufs, quad, H, patches);
+  const kampa = kampaCuts(inp.roads).map(p => ({ p, box: bounds(p) }));
+  if (kampa.length) for (const b of bufs) clipRoadSurfaces(b, kampa, inp.height, DRIVEN);
+  const wall = kampaWallCut(inp.roads);
+  if (wall) for (const b of bufs) clipRoadSurfaces(b, [{ p: wall, box: bounds(wall) }], inp.height, WALKED);
+  if (inp.roads.some((r) => r.id === UJEZD_STREET)) { const p = ujezdStation(); for (const b of bufs) clipRoadSurfaces(b, [{ p, box: bounds(p) }], inp.height); }
+  if (inp.grid) for (const b of bufs) {
+    conformToTerrain(b, inp.grid, b.base, undefined, (x, z) => top.at(x, z) + TRAM_LIFT - PAVING_LIFT);
+    if (b.clipped) conformToTerrain(b, inp.grid, 0, b.base); // kusy vozovky po ořezu mají nové vrcholy
+  }
+  if (onPlate) raised.forEach((b, i) => bufs[i].append(b));
+  addRailPlatforms(bufs, quad, R, inp.height, { paving: C.pedestrian, slab: C.concrete, line: C.white, wall: C.curb,
+    pavingCode: roadCode(PLATFORM_TILES, false, 0, false, false, KIND.sidewalk), plainCode: curbCode });
+  if (!axes.empty) liftZebras(bufs, axes);
+  // Schody mají vlastní vodorovné stupně, conformToTerrain by je přizpůsobil sklonu terénu.
+  if (stairs.length) {
+    const grid = inp.grid && { ...inp.grid, waterLevelAsl: 0 };
+    const profile = buildNusleStairs(grid ? (x, z) => sampleHeight(grid, x, z) : H);
+    for (const [a, b] of stairs) for (const face of nusleFaces(profile, a, b, H)) {
+      const mesh = bufs[quad(face.points.reduce((sum, p) => sum + p.x, 0) / 4,
+        face.points.reduce((sum, p) => sum + p.z, 0) / 4)];
+      addStairFace(mesh, face);
+    }
+  }
+  return bufs.map((b) => (b.idx.length ? {
+    position: new Float32Array(b.pos), color: new Uint8Array(b.col), road: new Float32Array(b.road), mask: new Uint8Array(b.mask), lane: new Uint16Array(b.lane), index: new Uint32Array(b.idx),
+  } : null));
+}
+
+const stairColors = { tread: hex('#a39b90'), landing: hex('#b4ab9c'), riser: hex('#70685d'), rail: hex('#37624d') };
+function addStairFace(b: Buf, { points, kind }: StairFace): void {
+  const rail = kind === 'rail';
+  const code = (rail ? KIND.stairRail : kind === 'riser' ? KIND.curb : KIND.footway) << 8;
+  const [a, c, d, e] = points.map(p => b.v(p.x, p.y, p.z, stairColors[kind], p.u, p.s,
+    rail ? 0 : Math.max(...points.map(q => Math.abs(q.u))), code, 1));
+  b.idx.push(a, c, d, a, d, e);
+  if (rail) b.idx.push(a, d, c, a, e, d);
+}
+
+/**
+ * Rozdělí vodorovné trojúhelníky pásů podle trojúhelníků mřížky terénu (buňka `cell`, úhlopříčka (i,j)–(i+1,j+1)
+ * jako `terrainSurface`) a nové vrcholy posadí na terén se stejným zvednutím, jaké mají vrcholy původního
+ * trojúhelníku. Rovná plocha silnice mezi vzorky jinak podbíhá hřbety a úhlopříčky terénu a terén jí prosvítá
+ * jako trojúhelníkové skvrny (Smetanovo nábřeží u Novotného lávky, #211). Dělí se všechny vodorovné trojúhelníky
+ * jen tam, kde je rovina pásu někde níž než CONFORM_GAP nad terénem; na hraně s nerozděleným sousedem pak vznikne
+ * jen malý schod (půdorysně se hrany kryjí, takže bez díry). Svislé stěny (obrubníky) zůstanou. Trojúhelníky před `from`
+ * jsou hotové z dřívějšího volání, pod `floor` (vozovku) nový vrchol neklesne.
+ */
+/** nejmenší výška povrchu pásu nad terénem (m); trojúhelník, který je někde níž, se rozdělí podle terénu */
+export const CONFORM_GAP = 0.015;
+/** rozdíl odstupu od země v jednom trojúhelníku, od kterého už nejde o pás ležící na zemi (m) */
+const STEEP = 0.5;
+/** skok země na okraji zářezu (streetCut.ts) proti pásu ulice (m) */
+const CLIFF = 0.6;
+/** největší zvednutí vrcholů (m); trojúhelník, kterému chybí víc, se rozdělí podle terénu */
+export const CONFORM_RAISE = 0.04;
+
+/** nejmenší výška úsečky (a → b) nad terénem v průsečících s čarami mřížky va + (vb − va)·t = celé číslo */
+function crossMin(va: number, vb: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, g: TerrainGrid, m: number): number {
+  if (va === vb) return m;
+  const k1 = Math.floor(Math.max(va, vb)), inv = 1 / (vb - va);
+  for (let k = Math.ceil(Math.min(va, vb)); k <= k1; k++) {
+    const t = (k - va) * inv;
+    const d = ay + (by - ay) * t - terrainSurface(g, ax + (bx - ax) * t, az + (bz - az) * t);
+    if (d < m) m = d;
+  }
+  return m;
+}
+
+/** nejmenší výška hrany nad terénem: průsečíky s x = konst., z = konst. a úhlopříčkou fx − fz = konst. */
+function edgeMin(ax: number, ay: number, az: number, bx: number, by: number, bz: number, g: TerrainGrid, m: number): number {
+  const fa = (ax - g.x0) / g.cell, fb = (bx - g.x0) / g.cell, ga = (az - g.z0) / g.cell, gb = (bz - g.z0) / g.cell;
+  m = crossMin(fa, fb, ax, ay, az, bx, by, bz, g, m);
+  m = crossMin(ga, gb, ax, ay, az, bx, by, bz, g, m);
+  return crossMin(fa - ga, fb - gb, ax, ay, az, bx, by, bz, g, m);
+}
+
+/** nejmenší výška roviny trojúhelníku (i0, i1, i2) nad terénem: vrcholy, průsečíky hran s čarami mřížky a uzly uvnitř */
+function minGap(P: number[], i0: number, i1: number, i2: number, g: TerrainGrid): number {
+  const x0 = P[i0 * 3], y0 = P[i0 * 3 + 1], z0 = P[i0 * 3 + 2], x1 = P[i1 * 3], y1 = P[i1 * 3 + 1], z1 = P[i1 * 3 + 2];
+  const x2 = P[i2 * 3], y2 = P[i2 * 3 + 1], z2 = P[i2 * 3 + 2];
+  let m = Math.min(y0 - terrainSurface(g, x0, z0), y1 - terrainSurface(g, x1, z1), y2 - terrainSurface(g, x2, z2));
+  m = edgeMin(x0, y0, z0, x1, y1, z1, g, m);
+  m = edgeMin(x1, y1, z1, x2, y2, z2, g, m);
+  m = edgeMin(x2, y2, z2, x0, y0, z0, g, m);
+  // uzly uvnitř
+  const det = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+  if (Math.abs(det) > 1e-9) {
+    const ix0 = Math.ceil((Math.min(x0, x1, x2) - g.x0) / g.cell), ix1 = Math.floor((Math.max(x0, x1, x2) - g.x0) / g.cell);
+    const iz0 = Math.ceil((Math.min(z0, z1, z2) - g.z0) / g.cell), iz1 = Math.floor((Math.max(z0, z1, z2) - g.z0) / g.cell);
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+      const x = g.x0 + ix * g.cell, z = g.z0 + iz * g.cell;
+      const a = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / det, b = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / det, c = 1 - a - b;
+      if (a < 0 || b < 0 || c < 0) continue;
+      const d = a * y0 + b * y1 + c * y2 - terrainSurface(g, x, z);
+      if (d < m) m = d;
+    }
+  }
+  return m;
+}
+
+/**
+ * Zebra přes koleje: pás koleje i zebra kopírují terén každý po svých úsecích, takže se jejich plochy ve svahu prolínaly
+ * a z pruhů zbyly útržky. Vrcholy zebry u kolejí se proto zvednou nad skutečnou plochu pásu.
+ */
+export function liftZebras(bufs: Buf[], axes: TrackAxes): void {
+  const CELL = 2, OVER = 0.008, cells = new Map<number, [Buf, number][]>(), key = (i: number, j: number) => (i + 32768) * 65536 + j + 32768;
+  for (const b of bufs) for (let i = 0; i * 4 < b.road.length; i++) {
+    if (b.road[i * 4 + 3] >> 8 !== KIND.zebra || axes.distance(b.pos[i * 3], b.pos[i * 3 + 2]) > 2.2) continue;
+    const k = key(Math.floor(b.pos[i * 3] / CELL), Math.floor(b.pos[i * 3 + 2] / CELL)), c = cells.get(k);
+    if (c) c.push([b, i]); else cells.set(k, [[b, i]]);
+  }
+  if (!cells.size) return;
+  for (const b of bufs) for (let t = 0; t < b.idx.length; t += 3) {
+    const v = [b.idx[t] * 3, b.idx[t + 1] * 3, b.idx[t + 2] * 3], P = b.pos;
+    if (b.road[b.idx[t] * 4 + 3] >> 8 !== KIND.tram) continue;
+    const [x0, z0, x1, z1, x2, z2] = v.flatMap((i) => [P[i], P[i + 2]]), d = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+    if (Math.abs(d) < 1e-6) continue;
+    for (let i = Math.floor(Math.min(x0, x1, x2) / CELL); i <= Math.floor(Math.max(x0, x1, x2) / CELL); i++) for (let j = Math.floor(Math.min(z0, z1, z2) / CELL); j <= Math.floor(Math.max(z0, z1, z2) / CELL); j++) {
+      for (const [q, n] of cells.get(key(i, j)) ?? []) {
+        const x = q.pos[n * 3], z = q.pos[n * 3 + 2], a = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / d, c = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / d;
+        if (a < -0.01 || c < -0.01 || a + c > 1.01) continue;
+        q.pos[n * 3 + 1] = Math.max(q.pos[n * 3 + 1], P[v[0] + 1] * a + P[v[1] + 1] * c + P[v[2] + 1] * (1 - a - c) + OVER);
+      }
+    }
+  }
+}
+
+/** Cesta, která leží na zemi, by na okraji zářezu ulice spadla svisle dolů: končí nahoře u koruny zídky. */
+function dropCliffs(b: Buf, cut: NonNullable<TerrainData['cut']>): void {
+  const P = b.pos, inside = (i: number) => inStreetCut(cut, P[i * 3], P[i * 3 + 2]);
+  const cliff = (i: number, j: number) => { const dy = P[i * 3 + 1] - P[j * 3 + 1]; return Math.abs(dy) > CLIFF && Math.abs(dy) > 0.8 * Math.hypot(P[i * 3] - P[j * 3], P[i * 3 + 2] - P[j * 3 + 2]) && inside(i) !== inside(j); };
+  const out: number[] = [];
+  for (let t = 0; t < b.idx.length; t += 3) {
+    const [i, j, k] = [b.idx[t], b.idx[t + 1], b.idx[t + 2]];
+    if ((b.road[i * 4 + 3] >> 8) !== KIND.footway || !(cliff(i, j) || cliff(j, k) || cliff(k, i))) out.push(i, j, k);
+  }
+  b.idx = out;
+}
+
+export function conformToTerrain(b: Buf, g: TerrainGrid, from = 0, to = b.idx.length, floor?: (x: number, z: number) => number): void {
+  const P = b.pos, all = b.idx, idx = from || to < all.length ? all.slice(from, to) : all, out: number[] = from ? all.slice(0, from) : [];
+  const nv0 = P.length / 3;
+  // 1) malý nedostatek výšky: zvednout vrcholy trojúhelníku (sousedům rovina jen stoupne, nové vrcholy nevznikají);
+  //    velký: rozdělit podle terénu
+  const raise = new Float64Array(nv0), split: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+    const x0 = P[i0 * 3], z0 = P[i0 * 3 + 2], x1 = P[i1 * 3], z1 = P[i1 * 3 + 2], x2 = P[i2 * 3], z2 = P[i2 * 3 + 2];
+    if (Math.abs((x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)) < 1e-4) continue;
+    const r = CONFORM_GAP - minGap(P, i0, i1, i2, g);
+    if (r <= 0) continue;
+    if (r <= CONFORM_RAISE) for (const i of [i0, i1, i2]) raise[i] = Math.max(raise[i], r);
+    else split.push(t);
+  }
+  for (let i = 0; i < nv0; i++) P[i * 3 + 1] += raise[i];
+  const lift = new Float64Array(nv0);
+  for (let i = 0; i < nv0; i++) lift[i] = P[i * 3 + 1] - terrainSurface(g, P[i * 3], P[i * 3 + 2]);
+  const toSplit = new Set(split);
+  const shared = new Map<number, number>();
+  // vrchol mnohoúhelníku: x, z, barycentrické souřadnice v původním trojúhelníku
+  type V = [number, number, number, number, number];
+  const clip = (poly: V[], a: number, bb: number, c: number): V[] => {
+    // ponechá část, kde a·fx + bb·fz + c ≥ 0 (fx, fz v buňkách mřížky)
+    const res: V[] = [];
+    const f = (v: V) => a * (v[0] - g.x0) / g.cell + bb * (v[1] - g.z0) / g.cell + c;
+    for (let k = 0; k < poly.length; k++) {
+      const p = poly[k], q = poly[(k + 1) % poly.length], fp = f(p), fq = f(q);
+      if (fp >= -1e-9) res.push(p);
+      if ((fp >= -1e-9) !== (fq >= -1e-9)) {
+        const t = fp / (fp - fq);
+        res.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3] + (q[3] - p[3]) * t, p[4] + (q[4] - p[4]) * t]);
+      }
+    }
+    return res;
+  };
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+    const x0 = P[i0 * 3], z0 = P[i0 * 3 + 2], x1 = P[i1 * 3], z1 = P[i1 * 3 + 2], x2 = P[i2 * 3], z2 = P[i2 * 3 + 2];
+    if (Math.abs((x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)) < 1e-4) { out.push(i0, i1, i2); continue; }
+    if (!toSplit.has(t)) { out.push(i0, i1, i2); continue; }
+    const low = Math.max(CONFORM_GAP, Math.min(lift[i0], lift[i1], lift[i2])), off = Math.max(lift[i0], lift[i1], lift[i2]) - low;
+    const tri: V[] = [[x0, z0, 1, 0, 0], [x1, z1, 0, 1, 0], [x2, z2, 0, 0, 1]];
+    const fx0 = Math.floor((Math.min(x0, x1, x2) - g.x0) / g.cell), fx1 = Math.floor((Math.max(x0, x1, x2) - g.x0) / g.cell);
+    const fz0 = Math.floor((Math.min(z0, z1, z2) - g.z0) / g.cell), fz1 = Math.floor((Math.max(z0, z1, z2) - g.z0) / g.cell);
+    const pieces: V[][] = [];
+    for (let iz = fz0; iz <= fz1; iz++) for (let ix = fx0; ix <= fx1; ix++) {
+      // dolní trojúhelník buňky (u ≥ v): fz ≥ iz, fx ≤ ix + 1, (fx − ix) − (fz − iz) ≥ 0; horní (u ≤ v): fx ≥ ix, fz ≤ iz + 1, opačně
+      let lo = clip(tri, 0, 1, -iz);
+      lo = lo.length >= 3 ? clip(lo, -1, 0, ix + 1) : lo;
+      lo = lo.length >= 3 ? clip(lo, 1, -1, iz - ix) : lo;
+      if (lo.length >= 3) pieces.push(lo);
+      let up = clip(tri, 1, 0, -ix);
+      up = up.length >= 3 ? clip(up, 0, -1, iz + 1) : up;
+      up = up.length >= 3 ? clip(up, -1, 1, ix - iz) : up;
+      if (up.length >= 3) pieces.push(up);
+    }
+    if (pieces.length <= 1) { out.push(i0, i1, i2); continue; }
+    // dlouhý trojúhelník může zářez ulice jen křížit, vrcholy pak má mimo něj
+    const inCut = !!g.cut && (inStreetCut(g.cut, x0, z0) || inStreetCut(g.cut, x1, z1) || inStreetCut(g.cut, x2, z2) || pieces.some((q) => q.some((v) => inStreetCut(g.cut!, v[0], v[1]))));
+    const vid = (v: V): number => {
+      if (v[2] > 1 - 1e-9) return i0;
+      if (v[3] > 1 - 1e-9) return i1;
+      if (v[4] > 1 - 1e-9) return i2;
+      // sdílené vrcholy (i se sousedním trojúhelníkem): stejné místo na milimetr, stejná výška a stejný pás
+      const key = (Math.round(v[0] * 1000) & 0x1fffff) * 0x200000 + (Math.round(v[1] * 1000) & 0x1fffff);
+      const under = terrainSurface(g, v[0], v[1]);
+      // pás ulice nebo mostu, pod kterým zem prudce padá: zůstává rovný, odstup od země by z něj udělal bouli
+      const flat = v[2] * P[i0 * 3 + 1] + v[3] * P[i1 * 3 + 1] + v[4] * P[i2 * 3 + 1];
+      let y = off < STEEP && !inCut ? under + v[2] * lift[i0] + v[3] * lift[i1] + v[4] * lift[i2] : Math.max(under + low, flat);
+      // za okrajem zářezu ulice je zem o metry výš, tam ji zakryje koruna zídky
+      if (inCut && y - flat > CLIFF) y = flat;
+      if (floor) y = Math.max(y, floor(v[0], v[1]));
+      const known = shared.get(key);
+      if (known !== undefined && Math.abs(P[known * 3 + 1] - y) < 1e-3 && b.road[known * 4 + 3] === b.road[i0 * 4 + 3] && b.lane[known] === b.lane[i0]) return known;
+      const w = [v[2], v[3], v[4]], ii = [i0, i1, i2];
+      const lin = (arr: number[], st: number, k: number) => w[0] * arr[ii[0] * st + k] + w[1] * arr[ii[1] * st + k] + w[2] * arr[ii[2] * st + k];
+      const n = P.length / 3;
+      P.push(v[0], y, v[1]);
+      for (let k = 0; k < 3; k++) b.col.push(Math.round(lin(b.col, 3, k)));
+      b.road.push(lin(b.road, 4, 0), lin(b.road, 4, 1), lin(b.road, 4, 2), b.road[i0 * 4 + 3]);
+      b.mask.push(Math.round(lin(b.mask, 1, 0)));
+      b.lane.push(b.lane[i0]);
+      if (known === undefined) shared.set(key, n);
+      return n;
+    };
+    for (const poly of pieces) {
+      // plošky menší než 1 cm² vynechat (zbytky ořezu na hraně buňky)
+      let area = 0;
+      for (let k = 1; k + 1 < poly.length; k++) area += (poly[k][0] - poly[0][0]) * (poly[k + 1][1] - poly[0][1]) - (poly[k + 1][0] - poly[0][0]) * (poly[k][1] - poly[0][1]);
+      if (Math.abs(area) < 2e-4) continue;
+      const ids = poly.map(vid);
+      for (let k = 1; k + 1 < ids.length; k++) out.push(ids[0], ids[k], ids[k + 1]);
+    }
+  }
+  for (let i = to; i < all.length; i++) out.push(all[i]);
+  b.idx = out;
+}
+
+export function roadGeoTransfer(list: (RoadGeo | null)[]): ArrayBuffer[] {
+  const out: ArrayBuffer[] = [];
+  for (const g of list) if (g) {
+    out.push(g.position.buffer as ArrayBuffer, g.color.buffer as ArrayBuffer, g.road.buffer as ArrayBuffer, g.mask.buffer as ArrayBuffer, g.index.buffer as ArrayBuffer);
+    if (g.footing) out.push(g.footing.rows.buffer as ArrayBuffer, g.footing.runs.buffer as ArrayBuffer);
+    if (g.banks) out.push(g.banks.buffer as ArrayBuffer);
+    if (g.islands) out.push(g.islands.buffer as ArrayBuffer);
+    if (g.raised) out.push(g.raised.faces.buffer as ArrayBuffer, g.raised.index.buffer as ArrayBuffer);
+    if (g.stefanik?.cut) out.push(...roadGeoTransfer([g.stefanik.cut]));
+  }
+  return out;
+}

@@ -1,0 +1,13 @@
+/** Chodník mostovky po stranách vozovky (m): silniční most je širší než jízdní pás z OSM, úzká lávka jen o lem. */
+export const bridgeWalk = (w: number): number => (w >= 6 ? 2 : 0.3);
+
+/** odstup lampy od kraje vozovky (m): u zábradlí, za trasou chodců */
+export const BRIDGE_LAMP = 1.5;
+/** odstup chodců od kraje vozovky (m): mezi obrubou a lampami */
+const BRIDGE_WALKER = 0.8;
+
+/** kudy (m od osy) jdou chodci po mostě: `walk` po chodníku mostovky, `inner` náhradní trasa, kde ho vlastní model mostu vedle osy nemá */
+export function bridgeWalker(w: number): { walk: number; inner: number } {
+  const inner = Math.max(0.8, w / 2 - 0.9), side = bridgeWalk(w);
+  return { walk: side > 1 ? w / 2 + BRIDGE_WALKER : inner, inner };
+}

@@ -1,0 +1,164 @@
+import type { Game } from '../core/Game';
+import type { SaveData } from '../save/Save';
+import { locale, onLanguageChange, t } from '../i18n';
+import { helpKeys } from './keyLabels';
+import {
+  advanceOnboarding, closedNow, currentOnboardingStep, initialOnboarding, reopenOnboarding,
+  sanitizeOnboarding, skipOnboarding, type NightClosedPlace,
+} from './onboardingLogic';
+
+type Context = Pick<Game, 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'trip'>;
+
+export class Onboarding {
+  private state = initialOnboarding(true);
+  private enabled = false;
+  private startX = 0;
+  private startZ = 0;
+  private phoneOpened = false;
+  private tripOpened = false;
+  private closed: NightClosedPlace[] = [];
+  /** minuta, pro kterou platí `closed` */
+  private closedAt = -1;
+  private nextUpdate = 0;
+  private readonly card = document.createElement('div');
+  /** telefon na výšku s otevřeným fotoaparátem: karta je jen tento řádek, klepnutí ukáže celý pokyn (style.css) */
+  private readonly fold = document.createElement('button');
+  private readonly instruction = document.createElement('p');
+  private readonly night = document.createElement('p');
+
+  constructor(private readonly game: Context) {
+    this.card.id = 'first-start';
+    this.card.hidden = true;
+    this.card.setAttribute('role', 'status');
+    this.night.id = 'first-start-night';
+    this.fold.id = 'first-start-fold';
+    this.fold.type = 'button';
+    this.fold.addEventListener('click', () => this.setOpen(!this.card.classList.contains('open')));
+    this.setOpen(false);
+    this.card.append(this.fold, this.instruction, this.night);
+    // ve sloupci s penězi a cílem se karta řadí pod ně, takže se s nimi nemůže překrýt
+    document.getElementById('hud-top-right')!.append(this.card);
+    this.watchTouchStack();
+    onLanguageChange.push(() => this.render());
+  }
+
+  get available(): boolean { return this.enabled; }
+  get active(): boolean { return this.enabled && currentOnboardingStep(this.state) !== null; }
+
+  /** Karta průvodce zrovna říká, jak vyfotit orloj; hláška foťáku by to opakovala přes ciferník. */
+  get photoTask(): boolean { return !this.card.hidden && this.card.dataset.step === 'photo'; }
+
+  start(save: SaveData | null, enabled: boolean): void {
+    this.enabled = enabled;
+    this.state = save?.onboarding === undefined ? initialOnboarding(save !== null) : sanitizeOnboarding(save.onboarding);
+    this.resetFacts();
+    if (this.active) this.readNight();
+    this.render();
+  }
+
+  serialize() { return this.enabled ? this.state : undefined; }
+
+  openTrip(): void { this.tripOpened = true; }
+
+  toggle(): void {
+    if (this.active) {
+      this.state = skipOnboarding(this.state);
+    } else {
+      const wasSkipped = this.state.skipped;
+      this.state = reopenOnboarding(this.state);
+      if (!wasSkipped) this.resetFacts();
+      this.readNight();
+    }
+    this.render();
+  }
+
+  update(): void {
+    if (!this.enabled) return;
+    this.phoneOpened ||= this.game.phone.open;
+    if (!this.active || performance.now() < this.nextUpdate) return;
+    if (!this.game.photo.cameraMode && this.card.classList.contains('open')) this.setOpen(false);
+    this.nextUpdate = performance.now() + 200;
+    const { player, trip } = this.game;
+    const moved = player.mode === 'foot' && Math.hypot(player.pos.x - this.startX, player.pos.z - this.startZ) > 0.6;
+    const next = advanceOnboarding(this.state, {
+      moved, phoneOpened: this.phoneOpened, tripOpened: this.tripOpened, trip: trip.state, saved: false,
+    });
+    const changed = Math.floor(this.game.time.seconds / 60) !== this.closedAt && this.readNight();
+    if (changed || next !== this.state || this.card.hidden !== this.covered) {
+      this.state = next;
+      this.render();
+    }
+  }
+
+  private resetFacts(): void {
+    this.startX = this.game.player.pos.x;
+    this.startZ = this.game.player.pos.z;
+    this.phoneOpened = this.tripOpened = false;
+    this.nextUpdate = 0;
+  }
+
+  /** Znovu zjistí, co je zavřené; vrací, jestli se seznam změnil. */
+  private readNight(): boolean {
+    const { time, city, transit } = this.game;
+    const { year, month, day } = city.calendar;
+    const closed = closedNow({ y: year, m: month, d: day }, time.seconds, transit.routes);
+    const changed = closed.join() !== this.closed.join();
+    this.closed = closed;
+    this.closedAt = Math.floor(time.seconds / 60);
+    return changed;
+  }
+
+  private setOpen(open: boolean): void {
+    this.card.classList.toggle('open', open);
+    this.fold.setAttribute('aria-expanded', String(open));
+  }
+
+  /** Otevřené okno, pauza, rozdělaná činnost nebo řízení s policií; krok průvodce zůstává a karta se pak vrátí. */
+  private get covered(): boolean {
+    const { input, law, occupied, paused } = this.game;
+    // V cele a ve vězení úkoly průvodce splnit nejde.
+    return paused || input.uiOpen || occupied || law.hasPendingCase;
+  }
+
+  /** Na dotyku stojí karta, nabídka na E a F, cíl a navigace vlevo pod sebou; výška textu se mění s jazykem i písmem. */
+  private watchTouchStack(): void {
+    const hud = document.getElementById('hud')!;
+    const names = new Map<Element, string>([[this.card, '--first-h']]);
+    for (const [id, name] of [['hud-prompt', '--prompt-h'], ['hud-mission', '--goal-h'], ['hud-vitals', '--vitals-h'], ['hud-wanted', '--wanted-h'], ['hud-ride', '--ride-h'], ['hud-notify', '--notify-h']]) names.set(document.getElementById(id)!, name);
+    const observer = new ResizeObserver(entries => {
+      for (const { target, borderBoxSize: [box] } of entries) {
+        if (target.id === 'hud-prompt') hud.classList.toggle('prompt-tall', box.blockSize > 66); // víc než dva řádky
+        // hlášení o načítání leží vedle #hud, proto výšku výzvy, panelu jízdy i jeho výšku dostane celá stránka
+        (['hud-prompt', 'hud-ride', 'stream-status'].includes(target.id) ? document.body : hud).style.setProperty(names.get(target)!, `${box.blockSize ? Math.ceil(box.blockSize) + 6 : 0}px`);
+      }
+    });
+    for (const el of names.keys()) observer.observe(el);
+    // panel navigace a hlášení o načítání vznikají až po průvodci
+    requestAnimationFrame(() => {
+      for (const [id, name] of [['nav-panel', '--nav-h'], ['stream-status', '--status-h']]) {
+        const el = document.getElementById(id);
+        if (el) { names.set(el, name); observer.observe(el); }
+      }
+    });
+  }
+
+  private render(): void {
+    const step = currentOnboardingStep(this.state);
+    this.card.hidden = !this.enabled || !step || this.covered;
+    if (!this.enabled || !step) {
+      delete this.card.dataset.step;
+      return;
+    }
+    if (this.card.dataset.step !== step) this.setOpen(false);
+    this.card.dataset.step = step;
+    const short = t(step === 'photo' ? 'onboarding.fold.photo' : 'onboarding.fold');
+    if (this.fold.textContent !== short) this.fold.textContent = short;
+    const instruction = t(`onboarding.step.${step}`, helpKeys(this.game.input.bindings));
+    if (this.instruction.textContent !== instruction) this.instruction.textContent = instruction;
+    this.night.hidden = this.closed.length === 0;
+    const places = new Intl.ListFormat(locale(), { type: 'conjunction' })
+      .format(this.closed.map(place => t(`onboarding.closed.${place}`)));
+    const note = places ? t('onboarding.night', { places }) : '';
+    if (this.night.textContent !== note) this.night.textContent = note;
+  }
+}

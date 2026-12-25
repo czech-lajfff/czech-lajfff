@@ -1,0 +1,81 @@
+# Czech LajFFF
+
+**English** · [Česky](README.cs.md)
+
+[![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+
+A virtual simulation of the Czech Republic. Starting with Prague.
+Walk, drive or take a tram through the real city, right in your browser.
+
+![Charles Bridge under snow at dusk, looking towards the Old Town Bridge Tower](docs/screenshots/readme-karluv-most-zima.jpg)
+
+## Status
+
+**Early alpha, a non-commercial hobby project by one person.** Things break, change and disappear without notice, and saved progress may stop working. The detailed area covers 129 km², about 26% of Prague’s area, with simplified surroundings beyond it. See [troubleshooting](web/dokumentace/en/postupy/reseni-potizi.md) and [what is accurate and what is simplified](web/dokumentace/en/data/presnost.md).
+
+## What it does
+
+- **Real map:** streets, buildings and terrain generated from open data.
+- **Landmarks:** custom models of historic sites such as Charles Bridge and the Astronomical Clock.
+- **Public transport:** trams, buses, trolleybuses, trains, ferries and the metro, based on Prague's published timetables.
+- **Real time and weather:** Prague's current time, season, sun, moon and weather.
+- **Getting around:** on foot, by bike, car, boat or small plane.
+- **City life:** shops, museums, jobs, sports and events that follow the calendar.
+- **Two languages:** Czech and English.
+
+## Quick start
+
+You need Node.js 18.19 or newer and a browser with WebGL 2 (Chrome, Edge, Firefox or Safari). The map data is included.
+
+```bash
+git clone https://github.com/czech-lajfff/czech-lajfff.git
+cd czech-lajfff
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. Before submitting a change, run `npm run verify`, which checks types, runs the unit tests and builds the project.
+
+## Documentation
+
+- [User and developer guide](web/dokumentace/en/index.md)
+- [Code structure](web/dokumentace/en/prispevatele/struktura-kodu.md)
+- [Places and activities](docs/ATTRACTIONS.md) (in Czech)
+- [Rebuilding the map data](docs/WORLD-PIPELINE.md) (in Czech; the raw source data is not included)
+
+## Contributing
+
+[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) are welcome in Czech or English. Pull requests are accepted only after the change has been agreed in an issue; see [CONTRIBUTING.md](CONTRIBUTING.md) and the [AI policy](AI_POLICY.md). One person looks after everything in their spare time, so replies may take a while or not come at all. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## Roadmap
+
+| Version | Goal |
+| --- | --- |
+| Alpha | graphics, physics, loading and interface |
+| Beta | all of Prague, first version to try on the web |
+| 1.0 | first full release |
+| 2.0 and 3.0 | shared sessions, then a persistent shared world |
+| 4.0 | all of the Czech Republic |
+| 5.0 | virtual reality |
+
+Plans may change.
+
+## Licences and data
+
+- **Code only:** [MIT](LICENSE). The MIT licence does **not** cover the data or third-party content; each source keeps its own licence.
+- **Map:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The databases derived from it are in [public/data](public/data) under the same licence.
+- **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted:** PID timetables © ROPID, terrain and gardens © ČÚZK, 3D buildings © IPR Praha, land cover © ESA WorldCover 2021 (contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium), weather by [Open-Meteo](https://open-meteo.com/).
+- **Surrounding terrain:** Copernicus GLO-30 DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
+- **Everything else:** [data sources](public/data/LICENSE-DATA.md) and [third-party software](public/THIRD_PARTY_LICENSES.md).
+
+This is an independent project. It is not an official project of the City of Prague, PID, DPP or any vehicle manufacturer, and is not affiliated with them or any other institution.
+
+**Rights holders:** if you hold rights to something in this project and object to its use, tell us and we will change or remove it. Open an [issue](https://github.com/czech-lajfff/czech-lajfff/issues) or, to keep it private, use *Security → Report a vulnerability*.
+
+## Made with AI
+
+Most of the code and models are created with AI tools under human direction and review. Where no copyright arises in a part, anyone may use it freely.
+
+## Author
+
+[Rhiz3K](https://rhiz3k.dev)

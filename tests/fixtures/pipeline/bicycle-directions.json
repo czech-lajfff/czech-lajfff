@@ -1,0 +1,16 @@
+{
+  "elements": [
+    { "type": "way", "id": 8001, "tags": { "highway": "residential", "oneway": "yes", "oneway:bicycle": "-1" },
+      "geometry": [{ "lat": 50.080, "lon": 14.410 }, { "lat": 50.080, "lon": 14.411 }] },
+    { "type": "way", "id": 8002, "tags": { "highway": "cycleway", "oneway:bicycle": "yes" },
+      "geometry": [{ "lat": 50.081, "lon": 14.410 }, { "lat": 50.081, "lon": 14.411 }] },
+    { "type": "way", "id": 8003, "tags": { "highway": "residential", "oneway": "yes", "oneway:bicycle": "no" },
+      "geometry": [{ "lat": 50.082, "lon": 14.410 }, { "lat": 50.082, "lon": 14.411 }] },
+    { "type": "way", "id": 8004, "tags": { "highway": "residential", "bicycle": "no", "oneway:bicycle": "no" },
+      "geometry": [{ "lat": 50.083, "lon": 14.410 }, { "lat": 50.083, "lon": 14.411 }] },
+    { "type": "way", "id": 8005, "tags": { "highway": "proposed", "proposed": "cycleway" },
+      "geometry": [{ "lat": 50.082, "lon": 14.411 }, { "lat": 50.083, "lon": 14.411 }] },
+    { "type": "way", "id": 8006, "tags": { "highway": "residential", "oneway": "yes", "oneway:bicycle": "no_planned" },
+      "geometry": [{ "lat": 50.084, "lon": 14.410 }, { "lat": 50.084, "lon": 14.411 }] }
+  ]
+}

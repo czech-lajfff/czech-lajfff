@@ -1,0 +1,261 @@
+{
+  "elements": [
+    {
+      "type": "way",
+      "id": 28273612,
+      "tags": {
+        "bicycle": "no",
+        "foot": "no",
+        "highway": "secondary",
+        "incline": "-8%",
+        "lanes": "2",
+        "layer": "-1",
+        "lit": "yes",
+        "maxheight": "4.0",
+        "maxspeed": "50",
+        "name": "Letenský tunel",
+        "name:en": "Letna Tunnel",
+        "name:etymology:wikidata": "Q1126206",
+        "overtaking": "no",
+        "source": "cuzk:km",
+        "source:maxspeed": "CZ:urban",
+        "start_date": "1953-09-26",
+        "surface": "asphalt",
+        "tunnel": "yes",
+        "wikidata": "Q12033108",
+        "wikipedia": "cs:Letenský tunel"
+      },
+      "nodes": [
+        21679645,
+        310484381,
+        1140062492,
+        21679642,
+        5273604710,
+        21679639,
+        5273604709,
+        21679637,
+        21679634,
+        5273604705,
+        5273604703,
+        5273604704,
+        310484380,
+        5273604708,
+        5273604706,
+        5273604707,
+        21266462,
+        4073149377
+      ],
+      "geometry": [
+        {
+          "lat": 50.0981399,
+          "lon": 14.422546
+        },
+        {
+          "lat": 50.0978589,
+          "lon": 14.422687
+        },
+        {
+          "lat": 50.0976765,
+          "lon": 14.4228171
+        },
+        {
+          "lat": 50.0975629,
+          "lon": 14.4229287
+        },
+        {
+          "lat": 50.0974218,
+          "lon": 14.4231161
+        },
+        {
+          "lat": 50.0973014,
+          "lon": 14.4233465
+        },
+        {
+          "lat": 50.0971778,
+          "lon": 14.423604
+        },
+        {
+          "lat": 50.0970817,
+          "lon": 14.4239044
+        },
+        {
+          "lat": 50.0964793,
+          "lon": 14.4259456
+        },
+        {
+          "lat": 50.0964317,
+          "lon": 14.4260568
+        },
+        {
+          "lat": 50.0963757,
+          "lon": 14.426155
+        },
+        {
+          "lat": 50.0963088,
+          "lon": 14.4262558
+        },
+        {
+          "lat": 50.0962345,
+          "lon": 14.4263514
+        },
+        {
+          "lat": 50.0961707,
+          "lon": 14.4264165
+        },
+        {
+          "lat": 50.0961198,
+          "lon": 14.4264605
+        },
+        {
+          "lat": 50.0960511,
+          "lon": 14.4265105
+        },
+        {
+          "lat": 50.0959561,
+          "lon": 14.4265615
+        },
+        {
+          "lat": 50.0956443,
+          "lon": 14.4266497
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 292599254,
+      "tags": {
+        "bicycle": "no",
+        "foot": "no",
+        "highway": "secondary",
+        "horse": "no",
+        "lanes": "2",
+        "lit": "yes",
+        "maxheight": "4.0",
+        "maxspeed": "50",
+        "name": "Letenský tunel",
+        "name:etymology:wikidata": "Q1126206",
+        "sidewalk": "no",
+        "source": "cuzk:km",
+        "source:maxspeed": "CZ:urban",
+        "surface": "asphalt",
+        "wikidata": "Q12033108",
+        "wikipedia": "cs:Letenský tunel"
+      },
+      "nodes": [
+        2961317913,
+        21679645
+      ],
+      "geometry": [
+        {
+          "lat": 50.0988006,
+          "lon": 14.4222255
+        },
+        {
+          "lat": 50.0981399,
+          "lon": 14.422546
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 905438641,
+      "tags": {
+        "bicycle": "no",
+        "cycleway:right": "no",
+        "foot": "no",
+        "highway": "secondary",
+        "lanes": "1",
+        "lit": "no",
+        "maxspeed": "50",
+        "name": "Letenský tunel",
+        "name:etymology:wikidata": "Q1126206",
+        "oneway": "yes",
+        "overtaking": "no",
+        "parking:both": "no",
+        "sidewalk": "no",
+        "source": "cuzk:km",
+        "source:maxspeed": "CZ:urban",
+        "surface": "asphalt",
+        "wikidata": "Q12033108",
+        "wikipedia": "cs:Letenský tunel"
+      },
+      "nodes": [
+        4073149377,
+        8408461259,
+        8408926640,
+        12287495438,
+        8398007318
+      ],
+      "geometry": [
+        {
+          "lat": 50.0956443,
+          "lon": 14.4266497
+        },
+        {
+          "lat": 50.0955856,
+          "lon": 14.4266245
+        },
+        {
+          "lat": 50.0955636,
+          "lon": 14.4266163
+        },
+        {
+          "lat": 50.0955287,
+          "lon": 14.4266101
+        },
+        {
+          "lat": 50.0954819,
+          "lon": 14.4266075
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 905486590,
+      "tags": {
+        "bicycle": "no",
+        "cycleway:right": "no",
+        "foot": "no",
+        "highway": "secondary",
+        "lanes": "1",
+        "lit": "no",
+        "maxspeed": "50",
+        "name": "Letenský tunel",
+        "name:etymology:wikidata": "Q1126206",
+        "oneway": "yes",
+        "overtaking": "no",
+        "parking:both": "no",
+        "sidewalk": "no",
+        "source": "cuzk:km",
+        "source:maxspeed": "CZ:urban",
+        "surface": "asphalt",
+        "wikidata": "Q12033108",
+        "wikipedia": "cs:Letenský tunel"
+      },
+      "nodes": [
+        8408926651,
+        8408926653,
+        8408926650,
+        4073149377
+      ],
+      "geometry": [
+        {
+          "lat": 50.0955152,
+          "lon": 14.4267472
+        },
+        {
+          "lat": 50.0955693,
+          "lon": 14.4267113
+        },
+        {
+          "lat": 50.0955881,
+          "lon": 14.4266979
+        },
+        {
+          "lat": 50.0956443,
+          "lon": 14.4266497
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1013 @@
+{
+  "files": [
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "PID_GTFS.zip",
+      "sha256": "c330de2bb9bd697456d09cd4098520edfbd04bea76c57bedd8045a8233ff2cf5",
+      "size": 47143135,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "Copernicus DEM",
+      "path": "dem/Copernicus_DSM_COG_10_N49_00_E014_00_DEM.tif",
+      "sha256": "3f22826367d10d9ce38331ca9bf85af8b9b0d7384482492d8303bfd56f346c7f",
+      "size": 42485005,
+      "source": "Copernicus GLO-30 DEM (AWS Open Data)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "Copernicus DEM",
+      "path": "dem/Copernicus_DSM_COG_10_N50_00_E014_00_DEM.tif",
+      "sha256": "4d20440ebd06d8369853637512059385b5ff9c3d7f179f02b90e1aaedd853200",
+      "size": 29757625,
+      "source": "Copernicus GLO-30 DEM (AWS Open Data)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "CC BY 4.0",
+      "path": "dem/dmr5g_5514_-739700_-1046600_-735800_-1036600_5m.tif",
+      "sha256": "13a46cfff68b6e89edbf3c00cc1e652bcc86fd3a46dbaf032a4b6e81f7a253f3",
+      "size": 7342294,
+      "source": "ČÚZK DMR 5G (ImageServer)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "CC BY 4.0",
+      "path": "dem/dmr5g_5514_-739700_-1050000_-735800_-1046600_5m.tif",
+      "sha256": "a0971837db74913d4e7bd5fe7f8438461c1fe1987ddb7096d3dc85d4e9b5fd8a",
+      "size": 2754214,
+      "source": "ČÚZK DMR 5G (ImageServer)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "CC BY 4.0",
+      "path": "dem/dmr5g_5514_-749700_-1046600_-739700_-1036600_5m.tif",
+      "sha256": "7c9da7e762fd5ae7844062055e053690957a86206a8f364823cb6f31e22eb493",
+      "size": 16780630,
+      "source": "ČÚZK DMR 5G (ImageServer)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "CC BY 4.0",
+      "path": "dem/dmr5g_5514_-749700_-1050000_-739700_-1046600_5m.tif",
+      "sha256": "f927629f0945c16c62021f324320167f1af70f207b9088f5c431dc4a1d7d46ad",
+      "size": 6293590,
+      "source": "ČÚZK DMR 5G (ImageServer)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": null,
+      "path": "fetch-dem.log",
+      "sha256": "60c0ba566959283560e6e6a806e4e81336b8829908ce8abc9b1b7fe9737ea2e1",
+      "size": 619,
+      "source": null
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": null,
+      "path": "fetch-osm.log",
+      "sha256": "1fe201d9c38377208ce95138a9f437fc59dffef5a35dc52115aeef504245c254",
+      "size": 4934,
+      "source": null
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/agency.txt",
+      "sha256": "ca9e6161ae7fc4ca2e87c833d71e94606b2f7154ced925415b80ccee0d4503ac",
+      "size": 189,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/calendar.txt",
+      "sha256": "b09db13e0e916bfc3d21b87c884339248447ad7a54aaf93c1ad2858b1d97c4db",
+      "size": 27903,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/calendar_dates.txt",
+      "sha256": "787bca74d7762b614967cb4878158d004c8e5da8ba86c61c4cb4e1f55a2544d8",
+      "size": 337808,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/fare_attributes.txt",
+      "sha256": "99bcd7dea5e4a7e12a7cd20115feccb6c82e49d1ea6c88dd5c0542397ee9936f",
+      "size": 510,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/fare_rules.txt",
+      "sha256": "8fd13f930999bbec52951b1964d551a763390bd63ee06c01862f287029018625",
+      "size": 614,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/feed_info.txt",
+      "sha256": "f7230f7d5aaf6375c6a32a4df73726b76fed6e7e82bd912f5941d230453e3549",
+      "size": 164,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/levels.txt",
+      "sha256": "ce3970acadd0aba92b968ba500c72247901499a77b3ea83e43fc542dff5d356b",
+      "size": 4067,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/pathways.txt",
+      "sha256": "eff0036b4b666509795a6a789d72f2cc7ae4e9ea9417da64b3fe139f0cb470c4",
+      "size": 70949,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/route_stops.txt",
+      "sha256": "e94e482c3116feb5b40d01202832de9e890430f48fee4e457b9930a4773b39b7",
+      "size": 685527,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/route_sub_agencies.txt",
+      "sha256": "d850c8e10c6c843042e5e449b4a569f5597f0ed71a833eb0e5da64cc34dbc1f1",
+      "size": 44809,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/routes.txt",
+      "sha256": "0783d47c61254ae832c6f81f52d412759ac0948cc4e5ead3f268fb8810a2ef90",
+      "size": 89320,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/shapes.txt",
+      "sha256": "b2f5fc92661cdd31658e183f7c10973be2e34c1a31170e6c9858f8d93297f2f8",
+      "size": 142735490,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/stop_times.txt",
+      "sha256": "93886c0ed642017e6736c4ffcb879596b8a79f34b445b5b4e0e5e159f8554162",
+      "size": 104223228,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/stops.txt",
+      "sha256": "cbc1d1e5a70cec2e8bb519b32aaac9dca75af1dcd871d447f79e63d20178e6b9",
+      "size": 1423677,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/transfers.txt",
+      "sha256": "3cb95907edea78cbc914d694c16050a13829643f556f5389d15179e8d5699cb7",
+      "size": 645600,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/trips.txt",
+      "sha256": "2073fbd795e1d863a754026bf13e69e2a8a0441b352502acd11cf4d66ce7a9eb",
+      "size": 5706375,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/vehicle_allocations.txt",
+      "sha256": "2a4846184a253751e37475d90628232e73a591ffddd69713f57951b934c1f22b",
+      "size": 79,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/vehicle_boardings.txt",
+      "sha256": "0f806053ad2fcd6191a4fd058dce0c5642e30db9609545f9bbed5185af7ea0b1",
+      "size": 5868,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/vehicle_categories.txt",
+      "sha256": "f31b28b12b6eee328aeabae50eaa74f14234c21f8b17c133b8e3151ba262288a",
+      "size": 66,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": null,
+      "fetched": null,
+      "license": "CC BY 4.0",
+      "path": "gtfs/vehicle_couplings.txt",
+      "sha256": "fb0ad6bd9f965d6c68a17c64ea4eb0d45c6c18d7cbb98c88a3e9b5cd76074f34",
+      "size": 185,
+      "source": "PID GTFS (https://data.pid.cz/PID_GTFS.zip)"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-08",
+      "license": "ODbL 1.0",
+      "path": "osm-green.json",
+      "sha256": "56ab9801d30825110d4b0c137de4e74efc1da347ac8c82ed30d5379d5e7dddea",
+      "size": 754904,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T00:24:29.182Z",
+      "license": "ODbL 1.0",
+      "path": "osm-meta.json",
+      "sha256": "be69dedb7be207c34458864f03cd08c886f77ae67aa20914bd97342e5faaebd9",
+      "size": 181,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "osm-nodes.json",
+      "sha256": "f31859cb4999b265402ccc578ef5f26739f07f8ba4d167fc03c4f4a8dae7fcbc",
+      "size": 1666214,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-09",
+      "license": "ODbL 1.0",
+      "path": "osm-street.json",
+      "sha256": "86a7a0e0134806945fdf35c5077563a6df17a29ba390804b728d5ea2139c8e40",
+      "size": 3463102,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T00:24:29.182Z",
+      "license": "ODbL 1.0",
+      "path": "osm.json",
+      "sha256": "41855b8631557f4d456e4b35e455144ae3ca8af6911f65820134c4fe94956ca7",
+      "size": 135352829,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T01:54:26.495Z",
+      "license": "ODbL 1.0",
+      "path": "region/osm-region-meta.json",
+      "sha256": "440799ebf2502e465cad8ffe086f740a11787ea45fac9ee8005abff8b5326981",
+      "size": 277,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T01:54:26.495Z",
+      "license": "ODbL 1.0",
+      "path": "region/osm-region.json",
+      "sha256": "597c142c842f78d3093dfa3b631999c22dc7138da6488a66e4330febce334dbc",
+      "size": 14853735,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/airport.json",
+      "sha256": "50d0fa6875c57e67527516220d8cf855c42010d5d9c3e767aa0017a340557772",
+      "size": 7846593,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_0_0.json",
+      "sha256": "32b3dbdef9c8c8b646afca18d333c9073fdfaee25d5e4ea19123659b9e951511",
+      "size": 563682,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_0_1.json",
+      "sha256": "f0a6ab63d144874b70c46f799f24fe73a10418a355339fe2885e4087b5b59521",
+      "size": 1151612,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_0_2.json",
+      "sha256": "7f4a5565c109007d6ae0f9528205628aaf1419d87ab43d4fd146b0a42c0e1f69",
+      "size": 749202,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_1_0.json",
+      "sha256": "2329367f362e31c776c34ce3f3d4fe4f5e7375e0b89ffcfb3d100586f1032cd0",
+      "size": 1160029,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_1_1.json",
+      "sha256": "e5edcb2760b75ba292effd4cd3c799e0641d91a66c43cc01dab4946e6c8b0c44",
+      "size": 5312444,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_1_2.json",
+      "sha256": "b834752b26ea8c0ed4ca07d96cad5e42630771e0f0d42119c9d07ba0862cbef3",
+      "size": 1714404,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_2_0.json",
+      "sha256": "b5c3396d269606b66e1f9b07d918c6298d6e580ef545bb8d748fc23e4567c0fb",
+      "size": 523925,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_2_1.json",
+      "sha256": "b2267f2d7ac4d717ed3e1da9fb8749e2838da891d9b75248052e8b6e8447ee0d",
+      "size": 571637,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "region/osm/lines_2_2.json",
+      "sha256": "00297cf67ea36543eb94c7c3e64722af66a861957929db13ab601fd0664fd11a",
+      "size": 443763,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T01:48:22.228Z",
+      "license": "CC BY 4.0",
+      "path": "region/worldcover.bin",
+      "sha256": "2c1e62ea1ad3318de5e134d12b4d8c7c82b10d060a4f7b14fd00510d5ef8980b",
+      "size": 30484800,
+      "source": "ESA WorldCover 10 m 2021 v200"
+    },
+    {
+      "dateBasis": "metadata",
+      "fetched": "2026-12-01T01:48:22.228Z",
+      "license": "CC BY 4.0",
+      "path": "region/worldcover.json",
+      "sha256": "0e413c80788e4a053c1c864f86a2faaf44ad9e8cd3f58d03df095a441a79ab5e",
+      "size": 388,
+      "source": "ESA WorldCover 10 m 2021 v200"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_0.json",
+      "sha256": "797e66d6951c545d7c53bd30b1f7e6946d21640fdc007b1966edfe9fb72416cc",
+      "size": 1292844,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_1.json",
+      "sha256": "259fb93d1ec5ff1f7f8fdc40717f5c2388f082b3ec6b67348f9eef2414d7995e",
+      "size": 909259,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_2.json",
+      "sha256": "18a7a097cc15fa5ec0a1f90c081a925b5196033719d7ffdc6b234f85ad00aa67",
+      "size": 1621620,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_3.json",
+      "sha256": "b9c73daa32e5fcff25f51f69de70269f7a202c6a6d57d6b8be5b57f545f25d46",
+      "size": 2864027,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_4.json",
+      "sha256": "34dc9cae65dd59727b79c18f574ee0043c8b7bfcbed350ebddaa4840bf11df48",
+      "size": 3705672,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_5.json",
+      "sha256": "25a0f14e049247232773016964985745c639eb50d8ec91372c1e126ed22fbaa3",
+      "size": 3199852,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_6.json",
+      "sha256": "3ddacbd263048526f3787370d2a0537ab267ffd0393725aabe799d71db736a11",
+      "size": 3465367,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_0_7.json",
+      "sha256": "000af2acf0b3851df8a39e2bbfe91d70c0eb51d208fcb36c40d92d79d0fee3b8",
+      "size": 2751962,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_0.json",
+      "sha256": "76db9c49abdb966c79f1b972d0dd326528b85c109743f3954b3311b38f86df89",
+      "size": 2024866,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_1.json",
+      "sha256": "e83353af207f3d3f2e474f060e474be0e9da78a7aebd1df354a8acdc7603dcc5",
+      "size": 2028434,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_2.json",
+      "sha256": "9aadf6f2b3ebd73e7c75c0113b408f2fa265bf61e91fc6deb25ebbc8e8aeedb0",
+      "size": 1071208,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_3.json",
+      "sha256": "b00c9f9ac8745147b2965edf62f39743c0d71d3360b838c5fe85cb58ab058977",
+      "size": 1959705,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_4.json",
+      "sha256": "6631de93943ed138dc7cdc46c3798d4be1e1cbae8a6c8aceb38c632b1e416dc8",
+      "size": 4057452,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_5.json",
+      "sha256": "52161e6541ee402f85bc31276373e7988eebe6eb1860f9b66430ca2525a362f6",
+      "size": 3004960,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_6.json",
+      "sha256": "f1dee7c3b564935ea7946b9064826f400a5a9b45be3c5a042c13c4fb832a2166",
+      "size": 2488147,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_1_7.json",
+      "sha256": "111957150704cf89e7b0f6b5579c7d9b85353e1ccef6458449c232f8406317a0",
+      "size": 5290123,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_0.json",
+      "sha256": "e210c1c810d23aaee90cb44a078f58fd790a13a581293b6f2d00ccccbfb1ec7b",
+      "size": 1417620,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_1.json",
+      "sha256": "18ffc4f6528e20c6ade71492212a097f9e5e0a0c3a124cb3ef252d6746a1e3ed",
+      "size": 2618620,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_2.json",
+      "sha256": "bb654dbf97aca8856d8d6670fb93bfd33babc31788dc58abe56c5aaa68017dfd",
+      "size": 3562101,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_3.json",
+      "sha256": "239e4972ef51d0dd7fb7e6060a6e9328d7310271ce485dc8f87e027e42befb52",
+      "size": 4370443,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_4.json",
+      "sha256": "0f8afbae9e99791c238f7e7643e7bb92301a7377229529fe247202334818d330",
+      "size": 4825058,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_5.json",
+      "sha256": "9acbca64812b5fe3f903df40565f77fad67e692479486304b01728f7c7cbad4c",
+      "size": 3991873,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_6.json",
+      "sha256": "e65fc4cdbf245a99ae6b0b1c2c5e9513feceadcb77805b7897998df513d48665",
+      "size": 2550804,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_2_7.json",
+      "sha256": "28046356ef5ed714e96aa0228a2c20c95f36e8f4104d2a39355d41f4b21bee83",
+      "size": 4966664,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_0.json",
+      "sha256": "2ecc3f906f09cb118247f0873b5b49424fa1928748eec43c0a9553c678a9f422",
+      "size": 1942353,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_1.json",
+      "sha256": "44b978681b6a50bb60b1ed0c426dd77b7e416dcd131591d41b0edcac2ab59228",
+      "size": 2647763,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_2.json",
+      "sha256": "a7b0735d056627efa4c6874f784bb41db7f3709c0106eeb2ceb237973fb73cd7",
+      "size": 2540601,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_3.json",
+      "sha256": "913882df126a6585381e111506df98016df5ec1168864d8cdaf581d5a7883361",
+      "size": 5693672,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_4.json",
+      "sha256": "72d6ce5c8e3822600e98fbc5dae298caa5ad88e081fff2187904614c355b1165",
+      "size": 6336450,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_5.json",
+      "sha256": "0a29909b9f6686aef39ee5ef54e227ba068c21d52836a19b80b6d069488fa7ac",
+      "size": 4582805,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_6.json",
+      "sha256": "c9442eabd9c9c02310c77ededaea42e1ef620697a56e12705beb4c3e1f50ec2a",
+      "size": 2764541,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_3_7.json",
+      "sha256": "e0fef58ab480dac7d480eebb4c52fc90524edb77cd7f90824fa6d07c35ec018b",
+      "size": 5958577,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_0.json",
+      "sha256": "30be7fe3aab53771f4a0f21e98606fa33665d4af566b0dac9ba8d67e391307de",
+      "size": 3011866,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_1.json",
+      "sha256": "d696a94d76890b4d114145304aea1899eda02a9f49f47ae62822de4a9b61bd7a",
+      "size": 3462446,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_2.json",
+      "sha256": "c300fbca5fc0c035b9c2da885f0ada3d47f3e177741924b4c1b3eb3c89f13214",
+      "size": 4408510,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_3.json",
+      "sha256": "a458a57676a51ee64bd7af0d3b2638c326a5fc47f9577b744c3f4e3764cdd294",
+      "size": 7107427,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_4.json",
+      "sha256": "af1bc30d2604ae63db39f77ffacb31f411e40e1f87559f8c89542312b3b2a696",
+      "size": 5226469,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_5.json",
+      "sha256": "02a7051d79b00d83dd642a485890165532b383062f0de32d87dc7f179995425e",
+      "size": 3618736,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_6.json",
+      "sha256": "1513cbd36aa4135a7f5b8d36c446ca7daabdd1c51e956cdf60bd132ca4f6d7a8",
+      "size": 2638233,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_4_7.json",
+      "sha256": "7c9cbc68047fe88a48430b25c396447af52403c9e1a613571df5c37ec3444675",
+      "size": 2845303,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_0.json",
+      "sha256": "605bbf50b35f209fed2f04eeca7c12ba21a9b499ab16f6c9cc78e38b25d04f48",
+      "size": 1719759,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_1.json",
+      "sha256": "1fe312f05386165a7c8eea7f2cf59f296a4c6b8efd359d3f02a3e1a9b03cf7f9",
+      "size": 3422294,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_2.json",
+      "sha256": "6724d2cbc21c28e2fc6c7c6151b131256f207a05201089258e407146adcbf760",
+      "size": 4866236,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_3.json",
+      "sha256": "b45ad4db821dc07170005ede369d486aada08b02b00eddeb3448028a70e5a5ba",
+      "size": 3000015,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_4.json",
+      "sha256": "4dd55b7c621f17f4a823d7287448a95ad6cf7de5bacccede07f2b4cd31c882ad",
+      "size": 3621474,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_5.json",
+      "sha256": "c582b3540ee4e950ee65da8197a6b6894b7a4bc001ad4e53e726e302bcef5da6",
+      "size": 2092737,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_6.json",
+      "sha256": "1cfa9b942d2099e941ff3c3a265759b47698c72426dde411a4a280217e826247",
+      "size": 3399928,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_5_7.json",
+      "sha256": "a2a1c44d0af0f1519ed919b51635df3a237b064351ca1bc6601bcff31df4523c",
+      "size": 2658069,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_0.json",
+      "sha256": "a9872532cedd97be1fe9f16d33bbb85f17812e0e9ab8feed9b2f7a25681cbcf8",
+      "size": 629073,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_1.json",
+      "sha256": "fcd97fe8ba4d376ee7ac09829106aa6fde349e148886d89ccbd181efc5e3c90f",
+      "size": 979131,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_2.json",
+      "sha256": "e8c5e225b24d8aea93ed022433dededc71d2ca22060c195e0863b292153f85e4",
+      "size": 2034299,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_3.json",
+      "sha256": "813e378715f3314deffd253181b5f284908685dab1994ef2c203ae162faa4a84",
+      "size": 2147663,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_4.json",
+      "sha256": "99f0610b058d65e450ce27f3c2516c5d5d0de347daac7911fdba6e325fd077e1",
+      "size": 1451901,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_5.json",
+      "sha256": "aea637b456cac64c9f5168b4d1508c5c05c68a203345e5d4c388ade179de1807",
+      "size": 2989974,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_6.json",
+      "sha256": "296e485de81059c3057024bde0b0649d03869b11affb9d9b9f89ed2c37a64007",
+      "size": 3137336,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_6_7.json",
+      "sha256": "e47e50e0b7c385f8cd5d91a280a907dc89cc400d2563b53e1ab8753436d57e9c",
+      "size": 2883556,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_0.json",
+      "sha256": "b64e2e57a1a86b3e7abd01e018c21653316ca98f06f819364509c9898f0e8e7d",
+      "size": 334850,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_1.json",
+      "sha256": "f1839e18fa013b78190061238d207b7a912a55fe28c79afdb5bd28623c904d80",
+      "size": 2121897,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_2.json",
+      "sha256": "cef2deceb0fd4897e5944d109989a688bbb013b7b3f4d7131eafd22f376d7493",
+      "size": 1520034,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_3.json",
+      "sha256": "cc929fc8d05810206e97b56255b124fb82645f56a02942898e4ea2c0f96a1808",
+      "size": 2695137,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_4.json",
+      "sha256": "39e273bc6a081d4b045a40c4840935fd715e34e94d450f5f117998476883247d",
+      "size": 2227537,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_5.json",
+      "sha256": "4ae04deb6c15928d97c2dfc3b25f8e6a01d042612882aea18600d6e9f84a82f1",
+      "size": 3249464,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_6.json",
+      "sha256": "d6ae464bd502d2356c482841bf5d0a45f5a1778c2ceabe3bf5f920757c18c9a1",
+      "size": 3178651,
+      "source": "OpenStreetMap přes Overpass API"
+    },
+    {
+      "dateBasis": "mtime",
+      "fetched": "2026-12-01",
+      "license": "ODbL 1.0",
+      "path": "tiles/osm_50.035_14.340_50.135_14.505_8_7_7.json",
+      "sha256": "86baa9f9cb203d8d390cb2ca4c289bc6af4cf0221daff443c2ef23c663207273",
+      "size": 2290570,
+      "source": "OpenStreetMap přes Overpass API"
+    }
+  ],
+  "version": 1
+}

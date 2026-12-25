@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs';
+import { Scene } from 'three';
+import { describe, expect, it } from 'vitest';
+import { Places, type Door } from '../../src/activities/Places';
+import type { GameCtx } from '../../src/core/ctx';
+import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
+import type { Interiors } from '../../src/interiors/Interiors';
+import { Bridges } from '../../src/world/Bridges';
+import { buildingGrid, markArcades, markShopEdges, type PlacedBuilding } from '../../src/world/buildingGeometry';
+import type { Buildings } from '../../src/world/Buildings';
+import { Collision } from '../../src/world/Collision';
+import { DOOR_STEP, packDrawnDoors } from '../../src/world/doorFronts';
+import { sampleHeight } from '../../src/world/heightfield';
+import { RiverMask } from '../../src/world/river';
+import type { Terrain } from '../../src/world/Terrain';
+import type { LoadedTile, WorldStream } from '../../src/world/WorldStream';
+import { readRiver } from '../../tools/lib/river-files.mjs';
+
+const data = (file: string) => readFileSync('public/data/' + file);
+const base = decodeBase(data('world/base.bin')), dmr = decodeTerrain(data('terrain.bin')), water = new RiverMask(base.water, readRiver(), base.bbox);
+const heightAt = (x: number, z: number) => sampleHeight(dmr, x, z);
+const terrain = { water, bbox: base.bbox, data: dmr, heightAt, bankAt: heightAt, streetTop: () => undefined, isWater: (x: number, z: number) => water.isWater(x, z), waterLevelAt: (x: number, z: number) => water.levelAt(x, z), waterLevelAsl: dmr.waterLevelAsl } as unknown as Terrain;
+const passages = base.passages.filter(r => !r.arc).map(r => r.p);
+function loadTile(tx: number, tz: number): LoadedTile {
+  const t = decodeTile(data(`world/t_${tx}_${tz}.bin`));
+  const placed = t.buildings.map((rec): PlacedBuilding => {
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < rec.p.length; i += 2) { const h = heightAt(rec.p[i], rec.p[i + 1]); low = Math.min(low, h); high = Math.max(high, h); }
+    return { rec, base: low, top: high + rec.h };
+  });
+  markShopEdges(placed, t.pois, passages, t.roads);
+  markArcades(placed, t.roads);
+  return { key: `${tx},${tz}`, rect: { minX: tx * 500, maxX: tx * 500 + 500, minZ: tz * 500, maxZ: tz * 500 + 500 }, data: t, infos: placed, doorFronts: packDrawnDoors(placed, t.pois, buildingGrid(placed).inOther) } as unknown as LoadedTile;
+}
+/** Staré Město kolem radnice */
+const tile = loadTile(-1, 0);
+
+function city(doorFronts: Float32Array | undefined, source = tile) {
+  const collision = new Collision(terrain, new Bridges(base, terrain), passages), t = { ...source, doorFronts };
+  collision.addTile(t.key, t.infos, t.data.roads);
+  const world = { tiles: new Map([[t.key, t]]), onTileLoaded: [] as ((t: LoadedTile) => void)[], onTileUnloaded: [], manifest: {} };
+  const ctx = { scene: new Scene(), collision, world, player: { pos: { x: 0, y: 0, z: 0 }, mode: 'foot' } } as unknown as GameCtx;
+  const places = new Places(ctx, { custom: new Map() } as unknown as Interiors, { infosNear: () => t.infos } as unknown as Buildings, world as unknown as WorldStream);
+  const moves: [Door | null, Door][] = [];
+  places.onDoorMoved.push((from, to) => moves.push([from, to]));
+  for (const load of world.onTileLoaded) load(t);
+  for (let i = 0; places.pendingDoorChecks && i < 100_000; i++) (places as unknown as { processChecks(): void }).processChecks();
+  return { collision, places, moves };
+}
+
+/** Dojde se od vstupu aspoň 160 m daleko? Vlastní prohledání s větší mezí než WALK_OUT, aby poznalo i velký dvůr. */
+function leaves(collision: Collision, d: { x: number; z: number }, reach = 160, step = 0.25): boolean {
+  const seen = new Set(['0,0']), rings: [number, number, number][][] = [[[0, 0, collision.groundAt(d.x, d.z).y]]];
+  for (let far = 0; far >= 0;) {
+    const cell = rings[far]?.pop();
+    if (!cell) { far--; continue; }
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const i = cell[0] + di, j = cell[1] + dj, key = `${i},${j}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const x = d.x + i * step, z = d.z + j * step, g = collision.groundAt(x, z, cell[2] + 0.6);
+      if (g.water || Math.abs(g.y - cell[2]) > 0.6 || collision.resolve(x, z, 0.35, g.y).hit) continue;
+      const away = Math.hypot(i, j) * step;
+      if (away >= reach) return true;
+      (rings[Math.floor(away)] ??= []).push([i, j, g.y]);
+      far = Math.max(far, Math.floor(away));
+    }
+  }
+  return false;
+}
+
+describe('vstupy u nakreslených dveří na datech Starého Města', () => {
+  const before = city(undefined), now = city(tile.doorFronts), fronts = tile.doorFronts!;
+  const atDoor = (d: Door) => {
+    for (let i = 0; i < fronts.length; i += 5) if (Math.hypot(fronts[i + 1] - d.x, fronts[i + 2] - d.z) < DOOR_STEP + 0.01 && tile.data.buildings[fronts[i]].id === d.buildingId) return true;
+    return false;
+  };
+
+  it('žádný vstup nezmizí a posunutý stojí u dveří svého domu, na volném místě a s volným přístupem', () => {
+    expect(now.places.doors).toHaveLength(before.places.doors.length);
+    const moved = now.moves.map(([, to]) => to).filter(atDoor);
+    expect(moved.length).toBeGreaterThan(150);
+    for (const d of moved) {
+      const { y } = now.collision.groundAt(d.x, d.z), at = `${d.type} ${d.x.toFixed(1)} ${d.z.toFixed(1)}`;
+      expect(now.collision.freeSpot(d.x, d.z, 0.35, 0), at).not.toBeNull();
+      expect(Array.from({ length: 16 }, (_, i) => i * Math.PI / 8).some(a => now.collision.rayDistance(d.x, d.z, d.x + Math.cos(a) * 1.2, d.z + Math.sin(a) * 1.2, y + 1) >= 1.18), at).toBe(true);
+    }
+  });
+
+  it('restaurace U Radnice má vstup ve své fasádě do ulice, ne ve společné zdi podloubí', () => {
+    const old = before.places.doors.find(d => d.buildingId === 27859042 && Math.hypot(d.x + 139.05, d.z - 42.13) < 0.1)!;
+    const d = now.places.doors.find(q => q.seed === old.seed && q.type === old.type)!;
+    expect([d.x, d.z].map(v => +v.toFixed(1))).toEqual([-142.8, 46.2]);
+  });
+
+  it('dveře do uzavřeného dvora se přeskočí, i když jsou přes dům nejblíž', () => {
+    const moved = now.moves.map(([, to]) => to).filter(atDoor);
+    expect(moved.filter(d => !leaves(now.collision, d)).map(d => `${d.buildingId}`)).toEqual([]);
+  });
+
+  it('hotel v domě 31556603 zůstane na straně do ulice, ne ve dvoře 400 m², kde se dá odejít 30 m', () => {
+    const vinohrady = loadTile(0, 2), old = city(undefined, vinohrady), moved = city(vinohrady.doorFronts, vinohrady);
+    const hotel = (c: ReturnType<typeof city>) => c.places.doors.find(d => d.lodging?.id === 3617305073)!;
+    expect(leaves(moved.collision, { x: 387.9, z: 1367.5 }), 'dvůr je v datech uzavřený').toBe(false);
+    expect(Math.hypot(hotel(moved).x - 387.9, hotel(moved).z - 1367.5)).toBeGreaterThan(3);
+    expect(Math.hypot(hotel(moved).x - hotel(old).x, hotel(moved).z - hotel(old).z)).toBeLessThan(13);
+  });
+
+  /** vstup podniku podle čísla z OSM */
+  const byPoi = (c: ReturnType<typeof city>, id: number) => [...(c.places as unknown as { placement: Map<Door, { id: number }> }).placement].find(([, check]) => check.id === id)![0];
+
+  it('restaurace v domě celém ve dvoře má vstup u uličního domu; bez nakreslených dveří zůstane na místě', () => {
+    const old = byPoi(before, 10778075499), d = byPoi(now, 10778075499);
+    expect(leaves(before.collision, old), 'dvůr je v datech uzavřený').toBe(false);
+    expect(leaves(now.collision, d)).toBe(true);
+    expect(Math.hypot(d.x - old.x, d.z - old.z)).toBeLessThan(25);
+    expect([d.type, d.name, d.buildingId]).toEqual([old.type, old.name, old.buildingId]);
+  });
+
+  it('podnik ze dvora neobsadí dveře, které patří sousedovi', () => {
+    const karlin = loadTile(1, -1), c = city(karlin.doorFronts, karlin), neighbour = byPoi(c, 3756012053), museum = byPoi(c, 5604764821);
+    expect([neighbour.x, neighbour.z].map(v => +v.toFixed(1))).toEqual([949, -284.1]);
+    expect(leaves(c.collision, museum)).toBe(true);
+  });
+
+  it('cíl kurýra zůstane u dveří, nejvýš 1 m od stěny', () => {
+    for (const d of now.moves.map(([, to]) => to).filter(atDoor)) expect(now.collision.freeSpot(d.x, d.z, 0.35, 4), `${d.buildingId}`).toEqual({ x: d.x, z: d.z });
+  });
+
+  it('kdo si drží polohu, dostane starý i nový bod a nový je v seznamu dveří', () => {
+    for (const [from, to] of now.moves) {
+      expect(now.places.doors).not.toContain(from);
+      expect(to.tile).toBe(from!.tile);
+    }
+    expect(now.places.doors).toContain(now.moves.at(-1)![1]);
+  });
+});

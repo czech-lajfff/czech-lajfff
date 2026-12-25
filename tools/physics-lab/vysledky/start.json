@@ -1,0 +1,93 @@
+{
+ "node": "v22.23.2",
+ "velikost": {
+  "rapier": {
+   "js": {
+    "kb": 227,
+    "gzip_kb": 40,
+    "brotli_kb": 33
+   },
+   "wasm": {
+    "kb": 3082,
+    "gzip_kb": 1176,
+    "brotli_kb": 852
+   },
+   "balik_compat": {
+    "kb": 4337,
+    "gzip_kb": 1644,
+    "brotli_kb": 1196
+   }
+  },
+  "rapier-simd": {
+   "js": {
+    "kb": 227,
+    "gzip_kb": 40,
+    "brotli_kb": 33
+   },
+   "wasm": {
+    "kb": 3292,
+    "gzip_kb": 1151,
+    "brotli_kb": 836
+   },
+   "balik_compat": {
+    "kb": 4617,
+    "gzip_kb": 1642,
+    "brotli_kb": 1177
+   }
+  },
+  "jolt": {
+   "js": {
+    "kb": 936,
+    "gzip_kb": 134,
+    "brotli_kb": 92
+   },
+   "wasm": {
+    "kb": 2028,
+    "gzip_kb": 753,
+    "brotli_kb": 512
+   }
+  },
+  "havok": {
+   "js": {
+    "kb": 35,
+    "gzip_kb": 10,
+    "brotli_kb": 9
+   },
+   "wasm": {
+    "kb": 2095,
+    "gzip_kb": 662,
+    "brotli_kb": 501
+   }
+  }
+ },
+ "start": {
+  "rapier-vlastni": {
+   "nacteni_ms": 196.69,
+   "svet_ms": 5.37,
+   "prvni_krok_ms": 204.29,
+   "wasm_mb": 1.25,
+   "wasm_ulice_mb": 2.56
+  },
+  "rapier-simd": {
+   "nacteni_ms": 202.23,
+   "svet_ms": 5.91,
+   "prvni_krok_ms": 131.97,
+   "wasm_mb": 1.25,
+   "wasm_ulice_mb": 2.56
+  },
+  "jolt": {
+   "nacteni_ms": 261.34,
+   "svet_ms": 4.62,
+   "prvni_krok_ms": 22.89,
+   "wasm_mb": 128,
+   "wasm_ulice_mb": 128
+  },
+  "havok": {
+   "nacteni_ms": 56.17,
+   "svet_ms": 5.55,
+   "prvni_krok_ms": 13.63,
+   "wasm_mb": 16.13,
+   "wasm_ulice_mb": 16.13
+  }
+ }
+}

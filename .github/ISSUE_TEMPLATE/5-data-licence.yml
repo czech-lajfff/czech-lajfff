@@ -1,0 +1,37 @@
+name: Data a licence / Data and licensing
+description: Chybějící zdroj, nesprávná licence nebo žádost autora. / Missing source, incorrect licence or rights holder request.
+title: "[Licence]: "
+labels: ["type: data-license", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Hlášení je veřejné. Osobní údaje a právní korespondenci pošli soukromě přes Security → Report a vulnerability. / This report is public. Send personal details and legal correspondence privately via Security → Report a vulnerability.
+  - type: input
+    id: item
+    attributes:
+      label: Soubor, model nebo místo v simulaci / File, model or place in the simulation
+    validations: { required: true }
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Tvůj vztah k obsahu / Your relationship to the content
+      options:
+        - "Jsem autor nebo držitel práv / Author or rights holder"
+        - "Zastupuji držitele práv / Representing the rights holder"
+        - "Upozorňuji jako třetí osoba / Third-party report"
+    validations: { required: true }
+  - type: textarea
+    id: problem
+    attributes:
+      label: V čem je problém / What is wrong
+    validations: { required: true }
+  - type: input
+    id: source
+    attributes:
+      label: Odkaz na původní zdroj a licenci / Link to the original source and licence
+    validations: { required: true }
+  - type: textarea
+    id: wish
+    attributes:
+      label: Požadovaná náprava / Requested action
+      description: Doplnit autora, nahradit, nebo odstranit. / Credit the author, replace or remove.

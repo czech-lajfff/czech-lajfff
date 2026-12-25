@@ -1,0 +1,3292 @@
+import { settToneGlsl, settToneTexture } from './settTone';
+import { sightseeingRoute } from '../transit/Sightseeing';
+import { bridgeWalk } from './bridgeWalk';
+import { MALOVANKA_PLATES, plateFloor, plateGrid, plateOutline } from '../roads/malovankaPlates';
+import { deckRibbon, joinRails, PANEL_RAIL_COLOR, panelRail, type RailPiece } from './panelRail';
+import { isMalovankaDeck, isMrazovkaDeck, MALOVANKA_MERGED, MALOVANKA_SLABS, malovankaDeckAxis, malovankaDeckHeights, ringDeckEnd, ringDeckSlab, ringDeckY, RING_DECK_RANGE } from '../roads/ringPortals';
+import { prepareWilsonova } from './wilsonova';
+import { prepareStefanik } from './stefanikBridge';
+import { applyContactShade } from '../vehicles/contactShade';
+import { applyLampLight } from './lampLight';
+import * as THREE from 'three';
+import type { BaseData } from '../data/types';
+import type { Terrain } from './Terrain';
+import { ColorBatch } from './colorBatch';
+import { applySnow } from './surfaceWeather';
+import { plowBridges } from './bridgeSnow';
+import { ultraBridge } from './ultra/bridgeSwitch';
+import { toLocal } from '../geo/proj';
+import type { GripEdge } from './Collision';
+import { CERTOVKA_BRIDGE, certovkaBridgeProfile } from './certovkaBridge';
+import { bankApproach, bridgeClearance, deckFrame, deckMeetsGround, dropEdge, floatingDeckHeight, floatingLanding, FLOATING_FREEBOARD, outerEdge, portWaterSide, stairFloor, stairTreads, subSeg, type DeckSeg as EdgeSeg } from './bridgeEdges';
+import { quayCrossing, type QuayGate } from './promenades';
+import { planGangways, type Gangway, type GangwaySite } from './gangways';
+import { HLAVKUV, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
+import { landingAt } from './streetLevels';
+import { prepareJiraskuv } from './jiraskuvBridge';
+import { kampaVault } from './iprCharlesProfile';
+import { KAMPA_GLSL, KAMPA_PAVING } from './kampaPaving';
+import { isKampaNorth, KAMPA_NORTH, KAMPA_RAIL, kampaNorth } from './kampaNorth';
+import { KAMPA_PARK, kampaParkRamp } from './kampaParkRamp';
+import { FOOTBRIDGES, funicularFootbridge } from './funicularFootbridge';
+import { TROJA_CONCRETE, TROJA_PAVING, TROJA_STEEL, TROJA_WET, trojaFootbridges } from './trojaFootbridges';
+import { coarseGeometry, withoutUndersides } from './coarseGeometry';
+import { LOD_DIST, bridgeLevel } from './viewLod';
+import { onPalackehoApron, PALACKEHO, PALACKEHO_APRON, PALACKEHO_FACE, PALACKEHO_FRAME } from './palackehoLayout';
+import { BRIDGE_COURSE, BRIDGE_SOFFIT, buildPalackehoBridge, PALACKEHO_STONE, palackehoDeck } from './palackehoModel';
+import { MANES } from './manesBridgeLayout';
+import { buildManesBridge, manesDeck } from './manesBridgeModel';
+import { legiiProfile, legiiStairs } from './iprLegiiProfile';
+import type { LegiiBody } from './ultra/landmarks/legii';
+import type { CechBody } from './ultra/landmarks/cech';
+import type { PalackehoBody } from './ultra/landmarks/palackeho';
+import { legiiArch, legiiFacing, legiiParapet, legiiPierOutline } from './legiiFacing';
+import { CECH, LEGII, HISTORIC_CROWNS, HISTORIC_DECKS, historicDeckProfile, historicLayout, prepareCech } from './historicBridgeLayout';
+import { artNouveauPanel, bridgeTower, pierCrown, type BridgePiece } from './historicBridgeModels';
+import { bridgeUnderdeckProfile, spanIntervals } from './bridgeUnderdeck';
+import { bridgeLampCollision, type BridgeLampDesign } from './bridgeDecorationLayout';
+import { CHARLES_APPROACH_WALLS, CHARLES_STATUES, KAMPA_STAIRS } from '../data/charlesBridge';
+import { archAt, archSpans, charlesProfile, nearestOnDeck, pierStations, stairRuns, statueFrames, type DeckLine, type StairRun } from './charlesLayout';
+
+const CELL = 16;
+/** po kolika oblastech se hrubé úrovně přidávají do dávky */
+const COARSE_GROUP = 48;
+/** cesty, po kterých na mostě nejezdí auta (bez asfaltového pásu) */
+const WALKWAYS = new Set(['footway', 'cycleway', 'path', 'steps', 'pedestrian', 'track', 'platform']);
+type DeckSeg = EdgeSeg & {
+  clipStartCap?: boolean;
+  clipEndCap?: boolean;
+  floorAt?: (x: number, z: number) => number | null;
+  stairAt?: (x: number, z: number) => number | null;
+};
+const NO_SEGS: readonly DeckSeg[] = [];
+interface PortalBridgeMask {
+  count: { value: number };
+  axes: { value: THREE.Vector4[] };
+  limits: { value: THREE.Vector4[] };
+}
+const MAX_PORTAL_CUTS = 16;
+// Boky desek a zábradlí mizí jen nad vozovkou zářezu (sousední rampa by ji křížila); zábradlí na krajích mostů zůstává.
+const PORTAL_BRIDGE_SHOULDER = 0.2;
+// Přesah masky mostů neovlivní terén; vodorovnou mostovku řežeme jen těsně před OSM uzlem.
+const PORTAL_BRIDGE_APPROACH = 32;
+const PORTAL_BRIDGE_DECK_OVERLAP = 5;
+const PORTAL_BRIDGE_BELOW_GROUND = 12;
+/** odkud se zahazuje asfalt u ústí bez zářezu (m od začátku masky); zářez začíná vždy dřív */
+const NO_LEAD_DECK_START = PORTAL_BRIDGE_APPROACH - PORTAL_BRIDGE_DECK_OVERLAP - 0.5;
+
+/** Souvislé dílčí řezy jednoho portálu sloučíme; fragment shader má krátkou, statickou uniformní tabulku. */
+export function mergePortalMaskCuts(cuts: readonly number[][]): number[][] {
+  const merged: number[][] = [];
+  for (const cut of cuts) {
+    const previous = merged.at(-1);
+    if (previous && Math.hypot(previous[2] - cut[0], previous[3] - cut[1]) < 0.02) {
+      previous[2] = cut[2];
+      previous[3] = cut[3];
+      previous[4] = Math.max(previous[4], cut[4]);
+    } else merged.push([...cut]);
+  }
+  return merged;
+}
+/** poloviční rozchod kolejí (1 435 mm) s hlavou kolejnice */
+const HALF_GAUGE = 0.75;
+/** nejvyšší sklon nájezdu na most nad vodou (12 %) */
+export const RAMP_SLOPE = 0.12;
+
+/**
+ * Výšky desky mostu ve vrcholech (bez tloušťky 0,15 m). `cum` = vzdálenost vrcholů po ose, `hs` = terén ve vrcholech,
+ * `land` = vrchol na souši, `wl` = hladina pod mostem (−Infinity: most nad souší), `ends` = výška ulice za prvním
+ * a posledním vrcholem, pokud je to volný konec mostu na souši (null: konec ve vodě nebo navazující úsek mostu).
+ * Nad běžnou vodou je deska aspoň 6,5 m nad hladinou, ve zdrži Troja 7 m; k volnému konci ale klesá nájezdem se sklonem
+ * RAMP_SLOPE až na úroveň ulice: jinak končily mosty 2–3 m nad nábřežím a chodec pod most sešel do řeky.
+ */
+export function deckHeights(cum: number[], hs: number[], land: boolean[], wl: number, ends: [number | null, number | null], clearance = 6.5): number[] {
+  const n = hs.length;
+  const firstLand = land.indexOf(true), lastLand = land.lastIndexOf(true);
+  const overWater = wl > -Infinity;
+  // Vodní úsek Troji je skoro 10 m pod datem Staroměstského jezu; slepá mostovka bez
+  // vrcholu na souši proto musí vycházet od své hladiny, nikoli od pevného y = 6 m.
+  const h0 = firstLand >= 0 ? Math.max(hs[firstLand], firstLand === 0 ? ends[0] ?? -Infinity : -Infinity) : overWater ? wl + clearance : 6;
+  const h1 = lastLand >= 0 ? Math.max(hs[lastLand], lastLand === n - 1 ? ends[1] ?? -Infinity : -Infinity) : h0;
+  const L = cum[n - 1] || 1;
+  const heights: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let h = h0 + (h1 - h0) * (cum[i] / L);
+    if (overWater) {
+      let req = wl + clearance;
+      if (ends[0] !== null) req = Math.min(req, ends[0] + RAMP_SLOPE * cum[i]);
+      if (ends[1] !== null) req = Math.min(req, ends[1] + RAMP_SLOPE * (L - cum[i]));
+      h = Math.max(h, req);
+    }
+    // nad souší most nesmí být pod terénem
+    h = Math.max(h, hs[i] + (overWater ? 0 : 0.3));
+    heights.push(h);
+  }
+  return heights;
+}
+
+function prism(o: [number, number][], x: number, z: number, ax: number, az: number, bot: number, top: number) {
+  const shape = new THREE.Shape();
+  shape.moveTo(o[0][0], o[0][1]);
+  for (const [a, b] of o.slice(1)) shape.lineTo(a, b);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.5, top - bot), bevelEnabled: false });
+  g.rotateX(-Math.PI / 2).rotateY(Math.atan2(-az, ax)).translate(x, bot, z);
+  return g;
+}
+
+// Osy mezi dvojicemi krajních chodníků v base.bin (lokální metry). Staničení podpěr
+// podle rozpětí nad plavebním kanálem, Štvanicí a hlavním tokem; podklady v docs/visuals/mosty-hlavkuv.md.
+const RIVER_DECKS = [
+  ...HISTORIC_DECKS.map(spec => {
+    const [ax, az] = toLocal(spec.a[0], spec.a[1]), [bx, bz] = toLocal(spec.b[0], spec.b[1]);
+    return { name: spec.name, ax, az, bx, bz, hw: spec.hw, supports: [], surveyArm: undefined, historic: historicLayout(spec) };
+  }),
+  { name: HLAVKUV, surveyArm: 0 as const, ax: 1134, az: -725, bx: 1121.8, bz: -836, hw: 15, supports: [6, 55, 104] },
+  { name: HLAVKUV, surveyArm: 1 as const, ax: 1124, az: -901, bx: 1131, bz: -1109, hw: 14.8, supports: [4, 25, 46, 67, 88, 127, 169, 208] },
+  { name: 'Libeňský most', ax: 2588.5, az: -1758, bx: 2916, bz: -1765.6, hw: 10.5, supports: [59, 91, 134, 181, 228, 271] },
+];
+
+/** Jediný profil pro celou šířku, nikoli výška břehu pod každým chodníkem zvlášť. */
+function riverDecks(terrain: Terrain, survey: HlavkuvSurvey | null, cech: ReturnType<typeof prepareCech>) {
+  return RIVER_DECKS.map(d => {
+    const f = deckFrame(d.ax, d.az, d.bx, d.bz);
+    if (d.surveyArm !== undefined) {
+      const deck = hlavkuvDeck(d.surveyArm, d.az, f.uz, f.length, terrain.waterLevelAsl);
+      return { ...d, ...f, ...deck, historic: undefined, ipr: survey?.arms[d.surveyArm] ?? null };
+    }
+    const bank = (x: number, z: number) => terrain.bankAt(x, z, 8) + 0.15;
+    if ('historic' in d && d.historic) {
+      if (d.name === CECH && cech) return { ...d, ...f, ipr: null, height: cech.height, breaks: cech.breaks };
+      if (d.name === LEGII) {
+        const profile = legiiProfile(terrain.waterLevelAsl, s => terrain.heightAt(d.ax + f.ux * s, d.az + f.uz * s) + 0.06);
+        return { ...d, ...f, ipr: null, ...profile };
+      }
+      const [x, z] = [d.ax + f.ux * f.length * 0.25, d.az + f.uz * f.length * 0.25];
+      return { ...d, ...f, ipr: null, ...historicDeckProfile(d.name, f.length, terrain.waterLevelAt(x, z),
+        s => bank(d.ax + f.ux * s, d.az + f.uz * s)) };
+    }
+    const a = bank(d.ax, d.az), b = bank(d.bx, d.bz);
+    let top = Math.max(a, b);
+    for (let s = 4; s < f.length; s += 8) {
+      const x = d.ax + f.ux * s, z = d.az + f.uz * s;
+      if (terrain.isWater(x, z)) top = Math.max(top, terrain.waterLevelAt(x, z) + 7);
+    }
+    const height = (s: number) => Math.min(top, a + RAMP_SLOPE * Math.max(0, s), b + RAMP_SLOPE * Math.max(0, f.length - s));
+    const breaks = [0, (top - a) / RAMP_SLOPE, f.length - (top - b) / RAMP_SLOPE, f.length]
+      .filter(s => s >= 0 && s <= f.length).sort((a, b) => a - b);
+    return { ...d, ...f, historic: undefined, height, breaks: [...new Set(breaks)], ipr: null };
+  });
+}
+
+/** Společný podhled klenby. Levá a pravá pata mohou mít odlišné staničení u šikmých pilířů. */
+function addRiverVault(d: ReturnType<typeof riverDecks>[number], spans: [[number, number], [number, number]],
+  concrete: THREE.BufferGeometry[], soffit: THREE.BufferGeometry[], divisions = 12): void {
+  const sides: number[][][] = [], normals: number[][] = [];
+  for (const [k, side] of [-1, 1].entries()) {
+    const [a, b] = spans[k], rise = Math.min(4.5, (b - a) * 0.14);
+    const low: number[][] = [], high: number[][] = [], out: number[][] = [];
+    for (let j = 0; j <= divisions; j++) {
+      const s = a + (b - a) * j / divisions, h = d.height(s), arch = archAt(a, b, h - 2, rise, s);
+      const x = d.ax + d.ux * s + side * d.uz * d.hw, z = d.az + d.uz * s - side * d.ux * d.hw;
+      low.push([x, arch.y, z]); high.push([x, h - 1.32, z]);
+      out.push([side * d.uz, 0, -side * d.ux]);
+      if (k === 0) normals.push([d.ux * arch.ns, arch.ny, d.uz * arch.ns]);
+    }
+    concrete.push(strip(low, high, out));
+    sides.push(low);
+  }
+  soffit.push(strip(sides[0], sides[1], normals));
+}
+
+/** Konstrukce pod deskou sdílí obrys pilířů s kolizemi a existující dávky s ostatními mosty. */
+function addRoadVaults(d: ReturnType<typeof riverDecks>[number], terrain: Terrain, concrete: THREE.BufferGeometry[],
+  soffit: THREE.BufferGeometry[], walls: Bridges['walls']) {
+  const liben = d.name === 'Libeňský most';
+  const flat = d.surveyArm === 0;
+  const half = liben ? 2.2 : 1.65;
+  // Libeň: hranol se zkosenými rohy. Hlávkův: zaoblené zhlaví v půdorysu.
+  const shape: [number, number][] = [];
+  for (const side of [-1, 1]) for (let k = 0; k <= (liben ? 3 : 6); k++) {
+    const angle = k * Math.PI / (liben ? 3 : 6);
+    shape.push([side * half * Math.cos(angle), side * (d.hw + 0.4 + (liben ? 2.3 : half) * Math.sin(angle))]);
+  }
+  for (const station of d.supports) {
+    const x = d.ax + d.ux * station, z = d.az + d.uz * station;
+    const bottom = terrain.heightAt(x, z) - 1, top = d.height(station) - (flat ? 0.65 : 1.3);
+    if (bottom >= top) continue;
+    concrete.push(prism(shape, x, z, d.ux, d.uz, bottom, top));
+    const outline = shape.map(([a, b]) => [x + a * d.ux + b * d.uz, z + a * d.uz - b * d.ux]);
+    outline.forEach(([ax, az], i) => {
+      const [bx, bz] = outline[(i + 1) % outline.length];
+      walls.push({ ax, az, bx, bz, base: bottom, top });
+    });
+  }
+  // Plavební rameno má i v náhradní geometrii rovný podhled.
+  if (flat) {
+    for (let i = 1; i < d.breaks.length; i++) {
+      const a = d.breaks[i - 1], b = d.breaks[i];
+      soffit.push(segmentSoffit({
+        ax: d.ax + d.ux * a, az: d.az + d.uz * a,
+        bx: d.ax + d.ux * b, bz: d.az + d.uz * b,
+        ha: d.height(a), hb: d.height(b), hw: d.hw,
+      }, 0.7));
+    }
+    return;
+  }
+  for (let i = 1; i < d.supports.length; i++) {
+    const span: [number, number] = [d.supports[i - 1] + half, d.supports[i] - half];
+    addRiverVault(d, [span, span], concrete, soffit, liben ? 12 : 9);
+  }
+}
+
+/** Pilíř je jediný hranol pro vykreslení i kolizi. Spodní uzavírací plochy IPR nevstupují do světlosti pole. */
+function addSurveyedVaults(d: ReturnType<typeof riverDecks>[number], arm: HlavkuvArm, concrete: THREE.BufferGeometry[],
+  soffit: THREE.BufferGeometry[], walls: Bridges['walls']): void {
+  const piers = arm.piers.map(({ outline, base }) => {
+    const frame = outline.map(([x, z]) => [d.station(x, z), d.offset(x, z)] as [number, number]);
+    const top = Math.min(...frame.map(([s]) => d.height(s))) - (arm.soffit.length ? 0.55 : 1.35);
+    concrete.push(prism(frame, d.ax, d.az, d.ux, d.uz, base, top));
+    outline.forEach(([ax, az], i) => {
+      const [bx, bz] = outline[(i + 1) % outline.length];
+      walls.push({ ax, az, bx, bz, base, top });
+    });
+    const stations = [-1, 1].map(side => frame.filter(([, o]) => side * o > 0).map(([s]) => s));
+    return stations.map(s => [Math.min(...s), Math.max(...s)]);
+  });
+  if (arm.soffit.length) {
+    const pos = arm.soffit.flatMap(f => f.points.flat());
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    mesh.computeVertexNormals();
+    soffit.push(mesh);
+    return;
+  }
+  // Podhled severního zaměření uzavírá zjednodušený plášť. Klenby zachovají tvar a opírají se o ověřené pilíře.
+  for (let i = 1; i < piers.length; i++) {
+    addRiverVault(d, [[piers[i - 1][0][1], piers[i][0][0]], [piers[i - 1][1][1], piers[i][1][0]]], concrete, soffit);
+  }
+}
+
+/** Paired bank abutments support the two deck edges while preserving a clear central footway. */
+function addBankAbutments(d: Pick<ReturnType<typeof riverDecks>[number], 'name' | 'ax' | 'az' | 'ux' | 'uz' | 'hw' | 'length' | 'height'>,
+  terrain: Terrain,
+  concrete: THREE.BufferGeometry[], walls: Bridges['walls']): void {
+  if (d.name !== HLAVKUV) return;
+  for (const station of [0, d.length]) {
+    const [cx, cz] = [d.ax + d.ux * station, d.az + d.uz * station];
+    if (terrain.isWater(cx, cz)) continue;
+    for (const side of [-1, 1]) {
+      const offset = side * Math.max(0, d.hw - 2.2);
+      const x = cx + d.uz * offset, z = cz - d.ux * offset;
+      const bottom = terrain.heightAt(x, z) - 0.25, top = d.height(station) - 1.35;
+      if (top - bottom < 0.8) continue;
+      const shape: [number, number][] = [[-1.8, -1.05], [1.8, -1.05], [1.8, 1.05], [-1.8, 1.05]];
+      concrete.push(prism(shape, x, z, d.ux, d.uz, bottom, top));
+      const outline = shape.map(([a, b]) => [x + a * d.ux + b * d.uz, z + a * d.uz - b * d.ux]);
+      for (let i = 0; i < outline.length; i++) {
+        const [ax, az] = outline[i], [bx, bz] = outline[(i + 1) % outline.length];
+        walls.push({ ax, az, bx, bz, base: bottom, top });
+      }
+    }
+  }
+}
+
+const at0 = (d: { ax: number; az: number; ux: number; uz: number }, s: number): [number, number] => [d.ax + s * d.ux, d.az + s * d.uz];
+/** Samostatné konstrukce: ploché kamenné klenby a tři nýtované ocelové oblouky. */
+function historicVaults(d: ReturnType<typeof riverDecks>[number], layout: NonNullable<ReturnType<typeof riverDecks>[number]['historic']>,
+  terrain: Terrain, out: BridgePiece[], walls: Bridges['walls'], navigation: Bridges['navigationWalls']): { cech: CechBody } | { legii: LegiiBody } {
+  const cech = d.name === CECH, from = out.length;
+  const body: CechBody = { origin: [d.ax, d.az], u: [d.ux, d.uz], hw: d.hw, breaks: d.breaks, heights: d.breaks.map(s => d.height(s)), spans: [], piers: [], water: terrain.waterLevelAt(...at0(d, d.length / 2)) };
+  const legii: LegiiBody = { ...body, spans: [], piers: [] };
+  const half = cech ? 2.65 : 2.4;
+  const at = (s: number, o: number, y: number) => [d.ax + s * d.ux + o * d.uz, y, d.az + s * d.uz - o * d.ux];
+  const add = (geo: THREE.BufferGeometry, color: string, far = true) => out.push({ geo, color, far });
+  const stone = '#6e655a', metal = '#547465', rim = '#3d5d52';
+  const facing = cech ? null : legiiFacing(d, strip);
+  const supports = [0, ...layout.piers, d.length];
+  for (const [i, s] of supports.entries()) {
+    const [x, , z] = at(s, 0, 0);
+    const y = d.height(s) - (cech ? 0.55 : 1.35);
+    const bottom = terrain.heightAt(x, z) - 0.25;
+    if (bottom >= y) continue;
+    const h = i === 0 || i === supports.length - 1 ? 2.7 : half;
+    const head = layout.heads[i - 1];
+    const left = head ? d.offset(head.hydra.x, head.hydra.z) - 0.25 : -d.hw - 0.3;
+    const right = head ? d.offset(head.guardian.x, head.guardian.z) + 0.25 : d.hw + 0.3;
+    const shape: [number, number][] = facing ? legiiPierOutline(h, d.hw) : [[-h, left], [-h / 2, left - 1.1], [h / 2, left - 1.1], [h, left],
+      [h, right], [h / 2, right + 1.1], [-h / 2, right + 1.1], [-h, right]];
+    if (facing) {
+      // Tmavá žula od dna, nad ní růžový polosloup po římsu a nad řekou arkýř.
+      // Na krátkém nájezdu drží pod nižším koncem, jinak by blok vyčníval nad vozovku.
+      const cap = Math.min(d.height(s - h), d.height(s), d.height(s + h)) - 0.45, foot = Math.max(bottom + 0.5, Math.round((cap - 2.3) / BRIDGE_COURSE) * BRIDGE_COURSE);
+      add(prism(shape, x, z, d.ux, d.uz, bottom, foot), PALACKEHO_STONE.granite);
+      add(prism(shape, x, z, d.ux, d.uz, foot, cap), PALACKEHO_STONE.pink);
+      const river = terrain.isWater(x, z);
+      if (river) facing.bay(s, h - 0.12);
+      legii.piers.push({ s, half: h, bottom, foot, top: cap, river });
+    } else {
+      add(prism(shape, x, z, d.ux, d.uz, bottom, y), stone);
+      body.piers.push({ s, half: h, bottom, top: y, left, right, river: !!head });
+    }
+    for (let j = 0; j < shape.length; j++) {
+      const [a, b] = shape[j], [c, e] = shape[(j + 1) % shape.length];
+      const [ax, , az] = at(s + a, b, 0), [bx, , bz] = at(s + c, e, 0);
+      const wall = { ax, az, bx, bz, base: bottom, top: y };
+      walls.push(wall);
+      navigation.push(wall);
+    }
+  }
+  for (let i = 1; i < supports.length; i++) {
+    const a = supports[i - 1] + half, b = supports[i] - half;
+    const mid = (a + b) / 2;
+    const [cx, , cz] = at(mid, 0, 0);
+    const target = HISTORIC_CROWNS[cech ? CECH : LEGII][i - 1];
+    const floor = target !== null ? terrain.waterLevelAt(cx, cz) : terrain.heightAt(cx, cz);
+    // V prvním poli Legií nechat pod deskou tloušťky 1,4 m průchod pro lodě #480.
+    const cover = cech ? 0.86 : i === 1 ? 1.45 : 1.65;
+    const crown = target === null ? d.height(mid) - 2.05 : floor + target;
+    const rise = Math.min(cech ? 3.2 : i === 1 ? 2.8 : Math.min(3.9, (b - a) * 0.105), Math.max(1, crown - floor - 0.6));
+    const parts = cech ? 16 : 12;
+    const rows = Array.from({ length: parts + 1 }, (_, j) => {
+      const s = a + (b - a) * j / parts, arch = legiiArch(a, b, crown, rise, !cech && i !== 4 && i !== 5, s, j / parts);
+      // Na krátkém nájezdu se pouze patka přizpůsobí desce, nikoli celý oblouk nejnižšímu bodu pole.
+      return { ...arch, y: Math.min(arch.y, d.height(s) - cover) };
+    });
+    const row = (o: number, dy: number) => rows.map(q => at(q.s, o, q.y + dy));
+    body.spans.push({ a, b, crown, rise, cover });
+    legii.spans.push({ a, b, crown, rise, cover, flat: i !== 4 && i !== 5 });
+    const lowLeft = row(d.hw, 0), lowRight = row(-d.hw, 0);
+    // Líc Legií předstupuje o 12 cm, podhled sahá až k němu.
+    add(strip(facing ? row(d.hw + 0.12, 0) : lowLeft, facing ? row(-d.hw - 0.12, 0) : lowRight, rows.map(q => [d.ux * q.ns, q.ny, d.uz * q.ns])), cech ? '#405b4e' : BRIDGE_SOFFIT);
+    for (const side of [-1, 1]) {
+      const o = side * d.hw;
+      const n = rows.map(() => [side * d.uz, 0, -side * d.ux]);
+      const low = side > 0 ? lowLeft : lowRight;
+      // Lodní kolize používá stejná čela jako síť klenby. Pro každý díl bereme nižší konec
+      // (bezpečná aproximace); uzavřená pole mají stejnou bariéru bez ohledu na výšku lodě.
+      for (let j = 1; j < low.length; j++) {
+        const [ax, ya, az] = low[j - 1], [bx, yb, bz] = low[j];
+        navigation.push({ ax, az, bx, bz, base: target === null ? -Infinity : Math.min(ya, yb), top: Infinity });
+      }
+      if (cech) {
+        add(strip(low, rows.map(q => at(q.s, o, q.y + 0.64)), n), metal);
+        const points = rows.slice(0, -1).map((q, k) => {
+          const next = rows[k + 1];
+          const from = k % 2 === 0 ? q : next, to = from === q ? next : q;
+          return [at(from.s, o, from.y + 0.53), at(to.s, o, d.height(to.s) - 0.57)];
+        });
+        for (const [from, to] of points) {
+          const [sx, sy, sz] = from, [ex, ey, ez] = to;
+          const norm = [[side * d.uz, 0, -side * d.ux], [side * d.uz, 0, -side * d.ux]];
+          add(strip([[sx, sy, sz], [ex, ey, ez]], [[sx, sy + 0.15, sz], [ex, ey + 0.15, ez]], norm), metal, false);
+        }
+        const cornice = rows.map(q => at(q.s, o, d.height(q.s) - 0.82));
+        add(strip(cornice, rows.map(q => at(q.s, o, d.height(q.s) - 0.57)), n), rim);
+      }
+    }
+    facing?.vault(rows);
+  }
+  if (facing) {
+    facing.cornice(0, d.length);
+    for (const { geo } of [...out.slice(from), ...facing.pieces.filter(p => !p.keep)]) bodyPart(geo, 'legii');
+    out.push(...facing.pieces);
+    return { legii };
+  }
+  for (const { geo } of out.slice(from)) bodyPart(geo, 'cech');
+  return { cech: body };
+}
+
+type ProfileRouteItem = { p: ArrayLike<number>; w: number; name?: string; rail: boolean };
+type ProfileAxis = {
+  ox: number; oz: number; ux: number; uz: number; min: number; max: number;
+  waterA: number; waterB: number; width: number;
+  at(s: number, offset?: number): [number, number];
+};
+
+/** Stopa podpěry držená souběžně s vykreslením a kolizí pro kontrolu profilu mostu. */
+export type BridgeSupportAudit = {
+  bridge: string;
+  source: 'profile' | 'generic';
+  x: number; z: number; bottom: number; top: number; halfWidth: number;
+};
+
+function profileAxis(items: ProfileRouteItem[], name: string, terrain: Terrain, width: number): ProfileAxis | null {
+  let best: { ax: number; az: number; bx: number; bz: number; length: number } | null = null;
+  const named = items.filter((it) => it.name === name && !it.rail);
+  for (const it of named) for (let i = 0; i + 3 < it.p.length; i += 2) {
+    const ax = it.p[i], az = it.p[i + 1], bx = it.p[i + 2], bz = it.p[i + 3];
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length <= (best?.length ?? 0) || !terrain.isWater((ax + bx) / 2, (az + bz) / 2)) continue;
+    best = { ax, az, bx, bz, length };
+  }
+  if (!best) return null;
+  const ux = (best.bx - best.ax) / best.length, uz = (best.bz - best.az) / best.length;
+  let min = Infinity, max = -Infinity;
+  for (const it of named) for (let i = 0; i + 1 < it.p.length; i += 2) {
+    const s = (it.p[i] - best.ax) * ux + (it.p[i + 1] - best.az) * uz;
+    min = Math.min(min, s); max = Math.max(max, s);
+  }
+  return {
+    ox: best.ax, oz: best.az, ux, uz, min, max, waterA: 0, waterB: best.length, width,
+    at: (s, offset = 0) => [best!.ax + ux * s + uz * offset, best!.az + uz * s - ux * offset],
+  };
+}
+
+function profileDeckAt(axis: ProfileAxis, station: number, halfWidth: number,
+  deckAt: (x: number, z: number) => number | null): number | null {
+  const values: number[] = [];
+  for (const offset of [0, -halfWidth * 0.35, halfWidth * 0.35, -halfWidth * 0.68, halfWidth * 0.68,
+    -halfWidth * 0.95, halfWidth * 0.95]) {
+    const [x, z] = axis.at(station, offset), h = deckAt(x, z);
+    if (h !== null && Number.isFinite(h)) values.push(h);
+  }
+  return values.length ? Math.max(...values) : null;
+}
+
+function profileSoffitAt(axis: ProfileAxis, station: number, halfWidth: number,
+  deckAt: (x: number, z: number) => number | null): number | null {
+  const values: number[] = [];
+  for (const offset of [0, -halfWidth * 0.35, halfWidth * 0.35, -halfWidth * 0.68, halfWidth * 0.68,
+    -halfWidth * 0.95, halfWidth * 0.95]) {
+    const [x, z] = axis.at(station, offset), h = deckAt(x, z);
+    if (h !== null && Number.isFinite(h)) values.push(h);
+  }
+  return values.length ? Math.min(...values) - 1.42 : null;
+}
+
+function profileSupportOwner(x: number, z: number, terrain: Terrain,
+  profiles: { name: string; profile: NonNullable<ReturnType<typeof bridgeUnderdeckProfile>>; axis: ProfileAxis }[]): string | null {
+  if (!terrain.isWater(x, z)) return null;
+  for (const { name, profile, axis } of profiles) {
+    const dx = x - axis.ox, dz = z - axis.oz;
+    const station = dx * axis.ux + dz * axis.uz;
+    const offset = dx * axis.uz - dz * axis.ux;
+    if (station >= axis.min - 5 && station <= axis.max + 5 &&
+        Math.abs(offset) <= (profile.deckWidth ?? axis.width) / 2 + 12) return name;
+  }
+  return null;
+}
+
+function addProfiledArches(axis: ProfileAxis, name: string, terrain: Terrain, deckAt: (x: number, z: number) => number | null,
+  pieces: BridgePiece[], supportAudit: BridgeSupportAudit[],
+  walls: Bridges['walls'], navigation: Bridges['navigationWalls']): void {
+  const profile = bridgeUnderdeckProfile(name), spans = profile?.spans;
+  if (!profile || !spans?.length) return;
+  const physicalLength = Math.min(profile.bridgeLength ?? axis.max - axis.min, axis.max - axis.min);
+  const physicalStart = axis.min + ((axis.max - axis.min) - physicalLength) / 2;
+  const intervals = spanIntervals(physicalLength, spans).map(([a, b]) => [physicalStart + a, physicalStart + b] as const);
+  const halfWidth = (profile.deckWidth ?? axis.width) / 2;
+  const supportHalf = name === 'Jiráskův most' ? 2.3 : 1.65;
+  const stone = profile.structure === 'stone-arch' ? '#81786d' : '#85827b';
+  const addPiece = (geo: THREE.BufferGeometry, color: string) => pieces.push({ geo, color, far: false });
+  const at = (s: number, o: number, y: number) => {
+    const [x, z] = axis.at(s, o);
+    return [x, y, z];
+  };
+  const supports = new Set<number>();
+
+  for (const [a, b] of intervals) {
+    const mid = (a + b) / 2, [mx, mz] = axis.at(mid), water = terrain.isWater(mx, mz);
+    const waterLevel = terrain.waterLevelAt(mx, mz), floor = water ? waterLevel : terrain.heightAt(mx, mz);
+    const da = profileDeckAt(axis, a + 0.25, halfWidth, deckAt), db = profileDeckAt(axis, b - 0.25, halfWidth, deckAt);
+    const dm = profileDeckAt(axis, mid, halfWidth, deckAt);
+    if (da === null || db === null || dm === null) continue;
+    const crown = water ? Math.min(dm - 1.5, waterLevel + 7.1) : dm - 1.55;
+    const rise = Math.min(profile.structure === 'stone-arch' ? 3.0 : 3.6, (b - a) * 0.12, crown - floor - 0.75);
+    if (!Number.isFinite(rise) || rise < 0.8) continue;
+    const divisions = Math.max(12, Math.ceil((b - a) / 2.5));
+    const rows = Array.from({ length: divisions + 1 }, (_, i) => {
+      const s = a + (b - a) * i / divisions, deck = profileDeckAt(axis, s, halfWidth, deckAt) ?? dm;
+      const arch = archAt(a, b, crown, rise, s);
+      return { s, y: Math.min(arch.y, deck - 1.42), ns: arch.ns, ny: arch.ny, deck };
+    });
+    const left = rows.map((r) => at(r.s, halfWidth, r.y));
+    const right = rows.map((r) => at(r.s, -halfWidth, r.y));
+    const archNormals = rows.map((r) => [axis.ux * r.ns, r.ny, axis.uz * r.ns]);
+    addPiece(strip(left, right, archNormals), profile.structure === 'stone-arch' ? '#c1b9ab' : '#c1c0b9');
+    for (const side of [-1, 1]) {
+      const low = side > 0 ? left : right, sideNormal = rows.map(() => [side * axis.uz, 0, -side * axis.ux]);
+      const high = rows.map((r) => at(r.s, side * halfWidth, Math.max(r.y + 0.08, r.deck - 1.42)));
+      addPiece(strip(low, high, sideNormal), stone);
+      if (water) for (let i = 1; i < rows.length; i++) {
+        navigation.push({ ax: low[i - 1][0], az: low[i - 1][2], bx: low[i][0], bz: low[i][2],
+          base: Math.min(rows[i - 1].y, rows[i].y), top: Infinity });
+      }
+    }
+    supports.add(Math.round(a * 1000) / 1000);
+    supports.add(Math.round(b * 1000) / 1000);
+  }
+
+  const allEnds = [...supports].sort((a, b) => a - b);
+  for (const station of allEnds.slice(1, -1)) {
+    const [x, z] = axis.at(station), top = profileSoffitAt(axis, station, halfWidth, deckAt);
+    if (top === null) continue;
+    const bottom = terrain.heightAt(x, z) - 0.25;
+    if (top - bottom < 0.8) continue;
+    // Zhlaví nemá doložený výčnělek přes vnější líc; obě strany proto lícují s profilem mostovky.
+    // Čela jsou zkosená jen po ose mostu, stejný půdorys řídí síť i obě kolizní mřížky.
+    const shape: [number, number][] = [
+      [-supportHalf, -halfWidth + 1], [-supportHalf * 0.55, -halfWidth],
+      [supportHalf * 0.55, -halfWidth], [supportHalf, -halfWidth + 1],
+      [supportHalf, halfWidth - 1], [supportHalf * 0.55, halfWidth],
+      [-supportHalf * 0.55, halfWidth], [-supportHalf, halfWidth - 1],
+    ];
+    const geo = prism(shape, x, z, axis.ux, axis.uz, bottom, top);
+    // Near-only detail keeps the shared far LOD and draw-call budget unchanged.
+    addPiece(geo, stone);
+    supportAudit.push({ bridge: name, source: 'profile', x, z, bottom, top, halfWidth });
+    const outline = shape.map(([along, across]) => [x + along * axis.ux + across * axis.uz,
+      z + along * axis.uz - across * axis.ux]);
+    for (let i = 0; i < outline.length; i++) {
+      const [ax, az] = outline[i], [bx, bz] = outline[(i + 1) % outline.length];
+      const wall = { ax, az, bx, bz, base: bottom, top };
+      walls.push(wall); navigation.push(wall);
+    }
+  }
+}
+
+function addGirderUnderdeck(axis: ProfileAxis, profile: NonNullable<ReturnType<typeof bridgeUnderdeckProfile>>,
+  terrain: Terrain, deckAt: (x: number, z: number) => number | null, piers: THREE.BufferGeometry[],
+  soffits: THREE.BufferGeometry[], pieces: BridgePiece[], supportAudit: BridgeSupportAudit[],
+  walls: Bridges['walls'], navigation: Bridges['navigationWalls']): void {
+  const a = axis.waterA, b = axis.waterB, halfWidth = axis.width / 2;
+  const [ax, az] = axis.at(a), [bx, bz] = axis.at(b);
+  const ha = deckAt(ax, az), hb = deckAt(bx, bz);
+  if (ha === null || hb === null || !terrain.isWater((ax + bx) / 2, (az + bz) / 2)) return;
+  const seg: DeckSeg = { ax, az, bx, bz, ha, hb, hw: halfWidth };
+  soffits.push(segmentSoffit(seg, 1.4));
+  for (const offset of [-halfWidth + 1.8, 0, halfWidth - 1.8])
+    pieces.push({ geo: sideWall(seg, offset, 0.9, 0.72, -2.32, 0), color: '#777872', far: false });
+  const physicalLength = Math.min(profile.bridgeLength ?? b - a, axis.max - axis.min);
+  const physicalStart = (axis.min + axis.max - physicalLength) / 2;
+  const spans = profile.spans ?? Array.from({ length: profile.spanCount }, () => physicalLength / profile.spanCount);
+  const intervals = spanIntervals(physicalLength, spans);
+  for (let i = 1; i < intervals.length; i++) {
+    const station = physicalStart + intervals[i][0], [x, z] = axis.at(station), h = profileDeckAt(axis, station, halfWidth, deckAt);
+    const top = profileSoffitAt(axis, station, halfWidth, deckAt);
+    if (h === null || top === null) continue;
+    const beam = new THREE.BoxGeometry(halfWidth * 2, 0.68, 1.15)
+      .rotateY(Math.atan2(axis.ux, axis.uz)).translate(x, h - 1.82, z);
+    pieces.push({ geo: beam, color: '#777872', far: false });
+    if (!terrain.isWater(x, z)) continue;
+    const bottom = terrain.heightAt(x, z) - 0.25;
+    if (top - bottom < 0.8) continue;
+    const halfPier = 2.3, pierHalfWidth = halfWidth;
+    const shape: [number, number][] = [
+      [-halfPier, -pierHalfWidth + 1], [-halfPier * 0.68, -pierHalfWidth],
+      [halfPier * 0.68, -pierHalfWidth], [halfPier, -pierHalfWidth + 1],
+      [halfPier, pierHalfWidth - 1], [halfPier * 0.68, pierHalfWidth],
+      [-halfPier * 0.68, pierHalfWidth], [-halfPier, pierHalfWidth - 1],
+    ];
+    piers.push(prism(shape, x, z, axis.ux, axis.uz, bottom, top));
+    supportAudit.push({ bridge: 'Štefánikův most', source: 'profile', x, z, bottom, top, halfWidth });
+    const outline = shape.map(([along, across]) => [x + along * axis.ux + across * axis.uz,
+      z + along * axis.uz - across * axis.ux]);
+    for (let j = 0; j < outline.length; j++) {
+      const [ax, az] = outline[j], [bx, bz] = outline[(j + 1) % outline.length];
+      const wall = { ax, az, bx, bz, base: bottom, top };
+      walls.push(wall); navigation.push(wall);
+    }
+  }
+}
+
+/** Mosty: deska podle cest s bridge=yes, výška interpolovaná mezi předmostími. */
+export class Bridges {
+  /** Shared bridge-deck material: rain uses the existing batched draw call. */
+  readonly weatherMaterial: THREE.MeshStandardMaterial;
+  /** Skutečně postavené parapety (bez mezer), jen pro ruce; nemění kolize vozidel. */
+  readonly parapets: GripEdge[] = [];
+  private parapet(s: DeckSeg, offset: number, height: number): void {
+    const dx = s.bx - s.ax, dz = s.bz - s.az, scale = offset / (Math.hypot(dx, dz) || 1);
+    this.parapets.push({ ax: s.ax + dz*scale, az: s.az - dx*scale, bx: s.bx + dz*scale, bz: s.bz - dx*scale,
+      base: Math.min(s.ha, s.hb), top: s.ha + height, topB: s.hb + height, id: -1 });
+  }
+  readonly group = new THREE.Group();
+  private readonly portalMask: PortalBridgeMask = {
+    count: { value: 0 },
+    axes: { value: Array.from({ length: MAX_PORTAL_CUTS }, () => new THREE.Vector4()) },
+    limits: { value: Array.from({ length: MAX_PORTAL_CUTS }, () => new THREE.Vector4()) },
+  };
+  private grid = new Map<number, DeckSeg[]>();
+  private minX: number; private minZ: number; private nx: number;
+  /** polylines mostů (pro ostatní systémy, např. Karlův most) */
+  readonly named: { name: string; pts: ArrayLike<number>; heights: number[]; hw: number }[] = [];
+  /** Karlův most: počet oblouků a pilířů (skutečnost 16 a 15) */
+  charlesArches = 0;
+  charlesPiers = 0;
+  /** schodiště z Karlova mostu na Kampu: ramena, podesty a nástup (testy) */
+  readonly kampaStairs: StairRun[] = [];
+  /** stěny pro kolizi (pilíře na souši, schodiště na Kampu), přidá Collision */
+  readonly walls: { ax: number; az: number; bx: number; bz: number; base: number; top: number }[] = [];
+
+  /** Statická čela kleneb a půdorysy pilířů pro lodě (oddělená mřížka Collision). */
+  readonly navigationWalls: Bridges['walls'] = [];
+
+  /** Podpěry vzniklé z profilu a obecného rozmístění; slouží také k ověření, že se na mostě nesčítají. */
+  readonly supportAudit: BridgeSupportAudit[] = [];
+
+  /** Čechův and Legií candelabra: geometry in the landmark-controlled bridge batch, light in StreetLamps. */
+  readonly historicLamps: { design: Exclude<BridgeLampDesign, 'manes'>; x: number; z: number; y: number; yaw: number; head: number }[] = [];
+
+  /** paty lamp v arkýřích Palackého mostu; stožár i světlo kreslí StreetLamps */
+  readonly palackehoLamps: ReturnType<typeof buildPalackehoBridge>['lamps'] = [];
+  readonly manesLamps: ReturnType<typeof buildManesBridge>['lamps'] = [];
+
+  readonly cech: ReturnType<typeof prepareCech>;
+  readonly stefanik: ReturnType<typeof prepareStefanik>;
+
+  stefanikDeckAt(x: number, z: number): number | null {
+    if (!this.stefanik || x < 280 || x > 490 || z < -930 || z > -570) return null;
+    return this.stefanik.deckAt(x, z);
+  }
+
+  constructor(world: BaseData, terrain: Terrain, hlavkuv: HlavkuvSurvey | null = null) {
+    this.minX = world.bbox.minX - 2000; this.minZ = world.bbox.minZ - 2000;
+    this.nx = Math.ceil((world.bbox.maxX - world.bbox.minX + 4000) / CELL) + 1;
+    const deckMat = new THREE.MeshStandardMaterial({ color: '#8a8378', roughness: 0.9 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#6e655a', roughness: 0.95 });
+    const railMat = new THREE.MeshStandardMaterial({ color: '#3b3a38', roughness: 0.6, metalness: 0.3 });
+    // klenáky oblouků Karlova mostu: tmavší pás pískovce na čele oblouku
+    const ringMat = new THREE.MeshStandardMaterial({ color: '#5a5249', roughness: 0.95 });
+    // podhled kleneb a mostovek: vlastní barva vrcholů, podle které mu shader dávky ubere světlo oblohy a přidá slabý
+    // odraz od hladiny (bridgeMaterial); jedna dávka mostů zůstává bez dalšího materiálu
+    const soffitMat = new THREE.MeshStandardMaterial({ color: BRIDGE_SOFFIT, roughness: 0.96 });
+    // Karlův most: dlažba mostovky z žulových kostek (vzor v shaderu dávky, bridgeMaterial) a světlejší krycí desky
+    // parapetů; barva podle fotografií (Wikimedia Commons: Charles Bridge Covid.jpg, Karlův-most-v-půl-deváté-ráno2010a.jpg)
+    const pavingMat = new THREE.MeshStandardMaterial({ color: '#a39b90', roughness: 0.9 });
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: '#48484a', roughness: 0.95 });
+    const trackMat = new THREE.MeshStandardMaterial({ color: '#77767a', roughness: 0.5 });
+    const copingMat = new THREE.MeshStandardMaterial({ color: '#8a7f70', roughness: 0.9 });
+    const items: { id: number; p: ArrayLike<number>; w: number; name?: string; rail: boolean; tram?: boolean; steps?: boolean; road?: number; clipStartCap?: boolean; layer?: number }[] = [];
+    // Karlův most: 10 m mezi vnějšími líci parapetů (prague.eu 9,5 m mostovka; lucerny z OSM stojí 4,9 m od osy)
+    const troja = trojaFootbridges(world.bridges, terrain);
+    for (const r of world.bridges) if (r.bridge && !r.tunnel && !troja.ids.has(r.id) && !FOOTBRIDGES.some((f) => f.id === r.id) && r.id !== MALOVANKA_MERGED) items.push({ id: r.id, p: r.p, w: r.name === 'Karlův most' ? CHARLES_HW * 2 : r.w + 2 * bridgeWalk(r.w), name: r.name, rail: false, steps: r.t === 'steps', road: WALKWAYS.has(r.t) ? undefined : r.w, layer: r.layer,
+      // Lávka u botelu má na straně Hořejšího nábřeží rovné čelo u rampy.
+      // Za čelem je dlažba rampy výš než mostovka, přesah kolize by stáhl chodce pod ni.
+      clipStartCap: r.id === 270466303,
+    });
+    for (const { id, like, p } of MALOVANKA_SLABS) {
+      const model = items.find((it) => it.id === like);
+      if (model) items.push({ ...model, id, p });
+    }
+    for (const r of world.bridgeRails) if (r.bridge && (r.t === 'tram' || r.t === 'rail')) items.push({ id: r.id, p: r.p, w: 3.5, rail: true, tram: r.t === 'tram' });
+    const profiledUnderdecks = ['Jiráskův most', 'Štefánikův most'].flatMap((name) => {
+      const profile = bridgeUnderdeckProfile(name);
+      const axis = profile && profileAxis(items, name, terrain, profile.deckWidth ?? 14);
+      return profile && axis ? [{ name, profile, axis }] : [];
+    });
+    const profiledOwnerAt = (x: number, z: number) => profileSupportOwner(x, z, terrain, profiledUnderdecks);
+    // konce mostů: volný konec (žádný jiný úsek mostu na něj nenavazuje) dostane nájezd z ulice
+    const endKey = (x: number, z: number) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+    const endCount = new Map<string, number>();
+    for (const it of items) {
+      const p = it.p, n = p.length / 2;
+      for (const i of [0, n - 1]) { const k = endKey(p[i * 2], p[i * 2 + 1]); endCount.set(k, (endCount.get(k) ?? 0) + 1); }
+    }
+    // Obálky cest s rezervou na dosah 0,6 m: daleké mosty vyřadí bez výpočtu vzdálenosti k úsečkám.
+    const reach = items.map(({ p }) => {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i + 1 < p.length; i += 2) {
+        x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]);
+      }
+      return [x0 - 1, z0 - 1, x1 + 1, z1 + 1];
+    });
+    const touchesOtherDeck = (it: typeof items[number], x: number, z: number) => items.some((other, k) => {
+      const box = reach[k];
+      if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) return false;
+      if (other === it || (it.layer !== undefined && other.layer !== undefined && it.layer !== other.layer)) return false;
+      for (let i = 0; i + 3 < other.p.length; i += 2) {
+        const ax = other.p[i], az = other.p[i + 1], dx = other.p[i + 2] - ax, dz = other.p[i + 3] - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(x - ax - t * dx, z - az - t * dz) <= 0.6) return true;
+      }
+      return false;
+    });
+
+    const deckGeo: THREE.BufferGeometry[] = [];
+    const deckTreads: THREE.BufferGeometry[] = [];
+    const pavingTreads: THREE.BufferGeometry[] = [];
+    const stoneGeo: THREE.BufferGeometry[] = [];
+    const railGeo: THREE.BufferGeometry[] = [];
+    /** zábradlí u okruhu na Malovance, spojí se do průběžných linií až po položení všech desek */
+    const fence: RailPiece[] = [];
+    this.stefanik = prepareStefanik(world, terrain);
+    if (this.stefanik) {
+      deckGeo.push(this.stefanik.deck);
+      for (const guard of this.stefanik.guards) railGeo.push(sideWall(guard, 0, 1.1, 0.15, 0, 0.04));
+    }
+    const pierGeo: THREE.BufferGeometry[] = [];
+    for (const seg of troja.spans) this.addSeg({ ...seg, clipStartCap: true, clipEndCap: true });
+    this.walls.push(...troja.walls);
+    this.navigationWalls.push(...troja.navigation);
+    const funicular = FOOTBRIDGES.flatMap((spec) => funicularFootbridge(spec, world.bridges, (x, z) => terrain.heightAt(x, z)) ?? []);
+    for (const f of funicular) {
+      this.addSeg({ ...f.bounds, floorAt: f.floorAt });
+      this.walls.push(...f.walls);
+      for (const seg of f.guards) this.parapet(seg, 0, f.rail);
+      deckGeo.push(f.deck);
+      railGeo.push(...f.detail);
+    }
+    const archGeo: THREE.BufferGeometry[] = [];
+    const pavingGeo: THREE.BufferGeometry[] = [];
+    /** dlažba Karlova mostu zvlášť: jen tu v Ultra střídá podrobné těleso, Čertovka a rampy na Kampě zůstávají */
+    const charlesPaving: THREE.BufferGeometry[] = [];
+    const kampaRails: THREE.BufferGeometry[] = [];
+    const copingGeo: THREE.BufferGeometry[] = [];
+    const asphaltGeo: THREE.BufferGeometry[] = [];
+    const trackGeo: THREE.BufferGeometry[] = [];
+    const cech = this.cech = prepareCech(world, terrain.data);
+    if (cech) {
+      const mesh = (vertices: number[]) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+        g.computeVertexNormals();
+        return g;
+      };
+      const ramps = mesh(cech.deck);
+      deckGeo.push(ramps);
+      asphaltGeo.push(mesh(cech.asphalt));
+      // Deska přes řeku používá běžné segmenty, na předmostích rozhodují
+      // přesné trojúhelníky. Obálka slouží jen pro zařazení do mřížky.
+      ramps.computeBoundingBox();
+      const { min, max } = ramps.boundingBox!;
+      this.addSeg({ ax: min.x, az: min.z, bx: max.x, bz: max.z, hw: 0, ha: 0, hb: 0, floorAt: cech.deckAt });
+      for (const guard of cech.guards) {
+        railGeo.push(sideWall(guard, 0, 1, 0.1));
+        const { ax, az, bx, bz, ha, hb } = guard;
+        this.walls.push({ ax, az, bx, bz, base: Math.min(ha, hb), top: Math.max(ha, hb) + 1 });
+      }
+    }
+    const jiraskuv = prepareJiraskuv(world, terrain);
+    if (jiraskuv) {
+      deckGeo.push(jiraskuv.deck);
+      asphaltGeo.push(jiraskuv.asphalt);
+      for (const span of jiraskuv.spans) this.addSeg(span);
+      for (const guard of jiraskuv.guards) {
+        railGeo.push(sideWall(guard, 0, 1.1, 0.15, 0, 0.04));
+        const { ax, az, bx, bz, ha, hb } = guard;
+        this.walls.push({ ax, az, bx, bz, base: Math.min(ha, hb), top: Math.max(ha, hb) + 1.1 });
+      }
+    }
+    const edges: { seg: DeckSeg; stone: boolean }[] = [];
+    const lanes: { seg: DeckSeg; tram: boolean; profile?: (x: number, z: number) => number; overlap?: number }[] = [];
+    const charlesParts: { p: ArrayLike<number>; heights: number[] }[] = [];
+    let stairGap: { x: number; z: number; ox: number; oz: number } | null = null;
+    const ringGeo: THREE.BufferGeometry[] = [];
+    const soffitGeo: THREE.BufferGeometry[] = [];
+    const charles = this.charlesPlan(items.filter((it) => it.name === 'Karlův most').map((it) => it.p), terrain);
+    if (charles) this.kampaStairs.push(...charles.stairs);
+    const balusterGeo: THREE.BufferGeometry[] = [];
+    const historicPieces: BridgePiece[] = [], manesPieces: (BridgePiece & { close?: boolean })[] = [];
+    const manes = items.some(it => it.name === MANES) ? { ...manesDeck(terrain), surveyArm: undefined, historic: undefined, ipr: null } : null;
+    const palackeho = items.some(it => it.name === PALACKEHO) ? { ...palackehoDeck(terrain), surveyArm: undefined, historic: undefined, ipr: null } : null;
+    const shared = [...riverDecks(terrain, hlavkuv, cech).filter(d => items.some(it => it.name === d.name)), ...(manes ? [manes] : []), ...(palackeho ? [palackeho] : [])];
+    for (const [j, d] of shared.entries()) {
+      const clip = d.surveyArm !== undefined || (d.name === CECH && !!cech);
+      const seg = (a: number, b: number): DeckSeg => ({
+        ax: d.ax + d.ux * a, az: d.az + d.uz * a, bx: d.ax + d.ux * b, bz: d.az + d.uz * b,
+        ha: d.height(a), hb: d.height(b), hw: d.hw, way: -1 - j,
+        clipStartCap: clip || (d.name === LEGII && a === d.breaks[0]),
+        clipEndCap: clip || (d.name === LEGII && b === d.breaks.at(-1)),
+      });
+      const profile = (x: number, z: number) => d.height(d.station(x, z));
+      for (let i = 1; i < d.breaks.length; i++) {
+        const s = seg(d.breaks[i - 1], d.breaks[i]);
+        this.addSeg(s);
+        if (d.name === MANES || d.name === PALACKEHO) continue; // Přesná deska je součástí modelu.
+        // Spodní plocha zůstává uzavřená; klenba leží o několik centimetrů níže a je viditelná před ní.
+        deckGeo.push(d.historic ? gradedSlab(s, d.name === CECH ? 0.6 : 1.4) :
+          segmentBox(s, d.surveyArm === 0 ? 0.7 : 1.4, 0));
+        if (d.name !== CECH) {
+          edges.push({ seg: s, stone: true });
+          if (d.name === LEGII) {
+            lanes.push({ seg: { ...s, hw: 3.7 }, tram: false, profile }); // šířka ulice z OSM
+            // Koleje na obou krátkých přesazích desky za konce mostních cest OSM.
+            const west = d.breaks[i - 1] < 0;
+            if (west || d.breaks[i] > d.length) for (const it of items) {
+              if (!it.tram) continue;
+              const p = it.p, o = [0, p.length - 2].find(k =>
+                Math.abs(d.station(p[k], p[k + 1]) - (west ? 0 : d.length)) < 0.25 && Math.abs(d.offset(p[k], p[k + 1])) < d.hw);
+              if (o === undefined) continue;
+              const off = d.offset(p[o], p[o + 1]), approach = seg(west ? d.breaks[0] : d.breaks[i], d.station(p[o], p[o + 1]));
+              lanes.push({ seg: { ...approach, ax: approach.ax + off * d.uz, az: approach.az - off * d.ux, bx: p[o], bz: p[o + 1], hw: 1.75 }, tram: true, profile });
+            }
+          }
+        } else {
+          lanes.push({ seg: { ...s, hw: 5.55 }, tram: false });
+          for (const side of [-1, 1]) for (const y of [0.09, 1.03])
+            railGeo.push(sideWall(s, side * (d.hw - 0.25), 0.11, 0.14, y));
+          for (const side of [-1, 1]) {
+            const off = side * (d.hw - 0.25);
+            this.walls.push({ ax: s.ax + d.uz * off, az: s.az - d.ux * off, bx: s.bx + d.uz * off, bz: s.bz - d.ux * off,
+              base: Math.min(s.ha, s.hb) - 0.12, top: Math.max(s.ha, s.hb) + 1.14 });
+          }
+          // Secesní výplně patří na most, ne na prodloužený nájezd nad silnicí.
+          const span = d.breaks[i] - d.breaks[i - 1];
+          const decorated = Math.min(d.breaks[i], d.length) - d.breaks[i - 1];
+          const count = Math.ceil(decorated / 2.45);
+          for (let k = 0; k < count; k++) {
+            const w = decorated / count, mid = (k + 0.5) * w / span;
+            const p = subSeg(s, mid, mid);
+            for (const side of [-1, 1]) {
+              const off = side * (d.hw - 0.25), x = p.ax + d.uz * off, z = p.az - d.ux * off;
+              const geo = artNouveauPanel(w).rotateZ(Math.atan2(s.hb - s.ha, d.breaks[i] - d.breaks[i - 1]))
+                .rotateY(Math.atan2(-d.uz, d.ux)).translate(x, p.ha, z);
+              historicPieces.push({ geo, color: '#547465', far: false });
+              railGeo.push(box(0.10, 1, 0.10).translate(x, p.ha + 0.53, z));
+            }
+          }
+        }
+      }
+      if ('water' in d) {
+        const { pieces, walls, navigation, lamps } = buildManesBridge(d, terrain, strip);
+        manesPieces.push(...pieces);
+        this.walls.push(...walls);
+        this.navigationWalls.push(...navigation);
+        this.manesLamps.push(...lamps);
+      } else if ('level' in d) {
+        const { pieces, walls, navigation, lamps, supports, floors, spans } = buildPalackehoBridge(d, terrain, strip);
+        for (const { geo, keep } of pieces) if (!keep) bodyPart(geo, 'palackeho');
+        this.palackehoBody = { origin: [d.ax, d.az], breaks: d.breaks, heights: d.breaks.map(d.height), spans, piers: supports, water: d.level };
+        for (const floor of floors) this.addSeg(floor);
+        const { far: [end, , half] } = PALACKEHO_APRON, apron = seg(end, 0);
+        this.addSeg({ ...apron, hw: half, floorAt: (x, z) => onPalackehoApron(d.station(x, z), d.offset(x, z)) ? d.height(0) : null });
+        manesPieces.push(...pieces);
+        this.walls.push(...walls);
+        this.navigationWalls.push(...navigation);
+        this.palackehoLamps.push(...lamps);
+        for (const { s, bottom, top } of supports)
+          this.supportAudit.push({ bridge: d.name, source: 'profile', ...d.at(s), bottom, top, halfWidth: PALACKEHO_FACE });
+      } else if (d.historic) {
+        if (d.name === LEGII) {
+          const { flights, platform } = legiiStairs(
+            (s, u) => [d.ax + s * d.ux + u * d.uz, d.az + s * d.uz - u * d.ux],
+            d.height, terrain.waterLevelAsl, (x, z) => terrain.heightAt(x, z));
+          for (const run of [...flights, platform]) {
+            this.addSeg({ ...run, clipStartCap: true, clipEndCap: true });
+            // Plynulá kolize, jen kresba má stupně přibližně po 17 cm.
+            const n = Math.max(1, Math.round((run.hb - run.ha) / 0.17));
+            const base = terrain.heightAt(run.ax, run.az) - 0.5;
+            for (let k = 0; k < n; k++) {
+              const step = subSeg(run, k / n, (k + 1) / n);
+              stoneGeo.push(gradedSlab({ ...step, ha: step.hb }, step.hb - base));
+            }
+            const f = deckFrame(run.ax, run.az, run.bx, run.bz);
+            for (const side of [-1, 1]) {
+              if (run === platform && side > 0) continue; // k hornímu rameni
+              const off = side * run.hw;
+              stoneGeo.push(sideWall(run, off, 1, 0.2, 0, 0));
+              this.walls.push({ ax: run.ax + f.uz * off, az: run.az - f.ux * off,
+                bx: run.bx + f.uz * off, bz: run.bz - f.ux * off, base, top: run.hb + 1 });
+            }
+          }
+        }
+        const body = historicVaults(d, d.historic, terrain, historicPieces, this.walls, this.navigationWalls);
+        if ('cech' in body) this.cechBody = body.cech; else this.legiiBody = body.legii;
+        for (const p of d.historic.towers) {
+          const y = Math.max(terrain.heightAt(p.x, p.z) + 0.05, d.height(p.station));
+          const base = Math.min(terrain.heightAt(p.x, p.z) - 0.4, y - 1.5);
+          const size = bridgeTower(d.name, p, y, base, historicPieces);
+          const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) =>
+            [p.x + size.half * (a * d.ux + b * d.uz), p.z + size.half * (a * d.uz - b * d.ux)]);
+          for (let i = 0; i < 4; i++) {
+            const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+            this.walls.push({ ax, az, bx, bz, base, top: size.top });
+          }
+        }
+        const crowns = historicPieces.length;
+        for (const h of d.historic.heads) {
+          pierCrown(h.guardian, d.height(h.station) - 0.75, false, historicPieces);
+          pierCrown(h.hydra, d.height(h.station) - 0.75, true, historicPieces);
+        }
+        if (d.name === CECH) for (const { geo } of historicPieces.slice(crowns)) bodyPart(geo, 'cech');
+        for (const p of d.historic.lamps) {
+          // Na Legiích sokl vystupuje nad parapet a sahá až k desce i v místě, kde parapet ustupuje rozšíření.
+          const cech = d.name === CECH, h = cech ? 0.18 : 1.26;
+          const y = d.height(p.station) + (cech ? 0.15 : 1.24);
+          const geo = new THREE.BoxGeometry(0.54, h, 0.54)
+            .rotateY(p.yaw).translate(p.x, y - h / 2, p.z);
+          historicPieces.push({ geo, color: '#8a8074', far: false });
+          const design = (cech ? 'cech' : 'legii') as Exclude<BridgeLampDesign, 'manes'>;
+          const head = cech ? 5.05 : 8.65;
+          this.historicLamps.push({ design, x: p.x, z: p.z, yaw: p.yaw, y, head });
+          // Collide with the sidewalk plinth only; leave space to walk around the post.
+          this.walls.push(...bridgeLampCollision({ x: p.x, z: p.z, y: cech ? y : y - 1.24, yaw: p.yaw }, 0.28, 1.4));
+        }
+      } else if (d.ipr) addSurveyedVaults(d, d.ipr, deckGeo, soffitGeo, this.walls);
+      else addRoadVaults(d, terrain, deckGeo, soffitGeo, this.walls);
+      addBankAbutments(d, terrain, deckGeo, this.walls);
+    }
+    const wilsonova = prepareWilsonova(world, terrain, p => {
+      const hs = Array.from({ length: p.length / 2 }, (_, i) => terrain.heightAt(p[2 * i], p[2 * i + 1]));
+      return deckHeights(cumLength(p), hs, hs.map(() => true), -Infinity, [null, null]).map(h => h + 0.15);
+    });
+    if (wilsonova) {
+      for (const part of wilsonova.panels) {
+        this.addSeg(part.bounds);
+        deckGeo.push(part.geometry(false));
+        asphaltGeo.push(part.geometry(true));
+      }
+      this.walls.push(...wilsonova.walls);
+      for (const guard of wilsonova.guards) railGeo.push(sideWall(guard, 0, 1, 0.08));
+    }
+    // Obnovované cesty zpracujeme po původních, aby se stávající profily
+    // ani jejich nájezdy nepřepočítávaly.
+    const routes = items.map((it, way) => ({ it, way, restoring: false }));
+    const river = world.water.find(w => w.id === 19221) ?? null; // Vltava včetně břehů ostrovů
+    const dockSite: GangwaySite = {
+      bank: (x, z) => {
+        const river = terrain.water, pool = river?.pool(x, z) || river?.poolNear(x, z, 2);
+        return pool && river ? terrain.heightAt(x, z) >= river.levelAt(x, z, pool) + 0.25 : !terrain.isWater(x, z);
+      },
+      ground: (x, z) => terrain.heightAt(x, z),
+      level: (x, z) => {
+        const river = terrain.water, pool = river?.pool(x, z) || river?.poolNear(x, z, 8);
+        return pool && river ? river.levelAt(x, z, pool) : undefined;
+      },
+      quay: (ax, az, bx, bz) => river && quayCrossing(river, terrain, ax, az, bx, bz),
+      fairway: (x, z) => sightseeingRoute.project(x, z).d <= 5,
+    };
+    const docks = planGangways(items, endKey, endCount, touchesOtherDeck, dockSite);
+    for (const { it, way, restoring } of routes) {
+      if (docks.skip.has(way)) continue;
+      const dock = docks.plans.get(way);
+      if (dock) {
+        this.addGangway(dock, way, it.w / 2, terrain, deckGeo, railGeo);
+        continue;
+      }
+      if (wilsonova?.roads.has(it.id) && !it.rail) {
+        const north = wilsonova.north.get(it.id);
+        for (const part of north?.parts ?? []) {
+          const seg = { ...part, way };
+          this.addSeg(seg);
+          deckGeo.push(segmentBox(seg, 1.4, 0));
+          lanes.push({ seg: { ...seg, hw: it.road! / 2 }, tram: false });
+          edges.push({ seg, stone: false });
+        }
+        const heights = wilsonova.named.get(it.id);
+        if (it.name && heights) this.named.push({ name: it.name, pts: it.p, heights, hw: it.w / 2 });
+        continue;
+      }
+      if (it.id === KAMPA_PARK && !it.rail) {
+        const matches = world.bridges.filter(r => r.id === it.id);
+        const park = matches.length === 1 && endCount.get(endKey(it.p[0], it.p[1])) === 1 &&
+          endCount.get(endKey(it.p[2], it.p[3])) === 1 && kampaParkRamp(matches[0], terrain, RAMP_SLOPE);
+        if (park) {
+          this.addSeg({ ...park.bounds, way, floorAt: park.floorAt });
+          deckGeo.push(park.deck);
+          for (const guard of park.guards) stoneGeo.push(gradedSlab(guard, 1.35));
+          this.walls.push(...park.walls);
+          continue;
+        }
+      }
+      if (it.id === CERTOVKA_BRIDGE) {
+        this.addCertovka(terrain, pavingGeo, deckGeo, pierGeo, stoneGeo, railGeo);
+        continue;
+      }
+      let p: number[] = malovankaDeckAxis(it.id, it.p) ?? Array.from(it.p);
+      let n = p.length / 2;
+      if (n < 2) continue;
+      const portServiceRoad = it.id === 916606235;
+      const hlavkuvWestWalk = it.id === 34186384;
+      const kampaNorthRoute = it.id === KAMPA_NORTH || (n === 2 && isKampaNorth({
+        ax: p[0], az: p[1], bx: p[2], bz: p[3], ha: 0, hb: 0, hw: it.w / 2,
+      } as EdgeSeg));
+      // Vrchol je břeh jen tehdy, když DMR neleží pod hladinou nejbližší zdrže. Na okraji
+      // vodního rastru bývá buňka označená jako souš, přesto je bod několik metrů pod vodou.
+      let hs: number[] = [], land: boolean[] = [];
+      const physicalBank = (x: number, z: number) => {
+        const river = terrain.water;
+        const exact = river?.pool(x, z);
+        const pool = exact || river?.poolNear(x, z, 2);
+        return pool && river ? terrain.heightAt(x, z) >= river.levelAt(x, z, pool) + 0.25 : !terrain.isWater(x, z);
+      };
+      const bank = (x: number, z: number) => {
+        if (kampaNorthRoute || portServiceRoad) return !terrain.isWater(x, z);
+        const river = terrain.water;
+        const exact = river?.pool(x, z);
+        const near = exact ? 0 : river?.poolNear(x, z, 2) ?? 0;
+        return exact || (near && river?.pools[near - 1]?.id === 'troja') ? physicalBank(x, z) : !terrain.isWater(x, z);
+      };
+      const waterLevelNear = (x: number, z: number, radius = 2) => {
+        const river = terrain.water;
+        const exact = river?.pool(x, z);
+        // Obslužná cesta vede rovnoběžně s hranou vodní masky, její osa vodu nekříží.
+        const nearby = exact || portServiceRoad ? 0 : river?.poolNear(x, z, radius) ?? 0;
+        const pool = exact || (restoring || (nearby && river?.pools[nearby - 1]?.id === 'troja') ? nearby : 0);
+        return pool && river ? river.levelAt(x, z, pool) : undefined;
+      };
+      const cruiseCorridor = (x: number, z: number) =>
+        sightseeingRoute.project(x, z).d <= 5 + it.w / 2;
+      const joinsBank = restoring && (it.id === 102252345 || it.id === 38254384);
+      const imperialIsland = it.id === 38104801;
+      const lowDeck = restoring && it.road === undefined && !it.rail;
+      // Fotografie původního mostu polní dráhy uvádí 5,10 m pod deskou.
+      const islandSlab = 0.4;
+      const islandClearance = 5.1 + islandSlab - 0.15;
+      const oldTownDock = it.id === 904269245;
+      const dockAccess = it.id === 475918302 || oldTownDock;
+      const shortCyclewayApproach = restoring && it.id === 48056114;
+      const clearanceNear = (x: number, z: number, radius = 2) => {
+        const river = terrain.water;
+        const pool = river?.pool(x, z) || river?.poolNear(x, z, radius);
+        return imperialIsland ? islandClearance : lowDeck ? 0.8 : bridgeClearance(pool && river ? river.pools[pool - 1]?.id : undefined);
+      };
+      const sample = () => {
+        hs = []; land = [];
+        for (let i = 0; i < n; i++) {
+          land.push(bank(p[i * 2], p[i * 2 + 1]));
+          hs.push(terrain.bankAt(p[i * 2], p[i * 2 + 1]));
+        }
+      };
+      sample();
+      const routeLevel = () => {
+        let level = -Infinity;
+        let clearance = imperialIsland ? islandClearance : lowDeck ? 0.8 : 6.5;
+        for (let i = 0; i < n - 1; i++) {
+          const mx = (p[i * 2] + p[i * 2 + 2]) / 2, mz = (p[i * 2 + 1] + p[i * 2 + 3]) / 2;
+          const local = kampaNorthRoute
+            ? terrain.isWater(mx, mz) ? terrain.waterLevelAt(mx, mz) : undefined
+            : waterLevelNear(mx, mz);
+          if (local !== undefined) {
+            level = Math.max(level, local);
+            clearance = Math.max(clearance, clearanceNear(mx, mz));
+          }
+        }
+        waterClearance = clearance;
+        return level;
+      };
+      let waterClearance = 6.5;
+      let wl = routeLevel(), overWater = wl > -Infinity;
+      const approachEnds: [boolean, boolean] = [false, false];
+      const endpoints = [
+        { side: 0 as const, x: p[0], z: p[1], ix: p[2], iz: p[3] },
+        { side: 1 as const, x: p[(n - 1) * 2], z: p[(n - 1) * 2 + 1], ix: p[(n - 2) * 2], iz: p[(n - 2) * 2 + 1] },
+      ];
+      if ((overWater || portServiceRoad) && !kampaNorthRoute) for (const { side, x, z, ix, iz } of endpoints) {
+        const length = Math.hypot(ix - x, iz - z) || 1;
+        const bankX = x + (x - ix) * 6 / length, bankZ = z + (z - iz) * 6 / length;
+        let extension: number[] | null;
+        if (portServiceRoad || (it.id === 250682927 && side === 0)) {
+          extension = !terrain.isWater(bankX, bankZ) ? [bankX, bankZ] : null;
+        } else if (shortCyclewayApproach && side === 0) {
+          // Na severním konci navazuje cyklostezka níž než vodorovný okraj mostovky.
+          extension = physicalBank(bankX, bankZ) ? [bankX, bankZ] : null;
+        } else if (hlavkuvWestWalk && side === 0) {
+          // Západní chodník vybíhá z mostu k navazující pěší cestě OSM 651658580.
+          const bend = toLocal(50.0974638, 14.4366780);
+          const shore = toLocal(50.0974549, 14.4366364);
+          extension = !terrain.isWater(...shore) ? [...bend, ...shore] : null;
+        } else if (oldTownDock) {
+          // Konec navazujícího chodníku Staroměstské náplavky (OSM 904269246).
+          const shore = toLocal(50.0916654, 14.4161953);
+          extension = side === 1 && physicalBank(...shore) ? shore : null;
+        } else if (dockAccess) {
+          // Břeh je jen na jednom konci přístupu. Nájezd nesmí
+          // pokračovat za plovoucí konec ani minout chodník.
+          extension = !terrain.isWater(bankX, bankZ) ? [bankX, bankZ] : null;
+        } else {
+          if (!joinsBank && (physicalBank(x, z) || endCount.get(endKey(x, z)) !== 1 || touchesOtherDeck(it, x, z))) continue;
+          const level = waterLevelNear(x, z, 8);
+          if (level === undefined) continue;
+          extension = bankApproach(x, z, ix - x, iz - z, level,
+            joinsBank ? (a, b) => !terrain.isWater(a, b) : physicalBank,
+            (a, b) => terrain.heightAt(a, b), LONGEST_APPROACH, RAMP_SLOPE, clearanceNear(x, z, 8));
+        }
+        if (!extension) continue;
+        if (side === 0) {
+          const reversed: number[] = [];
+          for (let i = extension.length - 2; i >= 0; i -= 2) reversed.push(extension[i], extension[i + 1]);
+          p = [...reversed, ...p];
+        } else p.push(...extension);
+        approachEnds[side] = true;
+        n = p.length / 2;
+        sample();
+      }
+      wl = routeLevel(); overWater = wl > -Infinity;
+      // Když konec nad vodou nemá ani břeh po ose, ani jinou mostovku, nejde o přechod. Nevykreslujeme
+      // samostatnou desku ve vzduchu; dosažitelné konce výše dostaly skutečný nájezd.
+      const unsupportedEnd = it.name !== 'Karlův most' && ([0, n - 1] as const).some((i, side) => overWater && !land[i] &&
+        endCount.get(endKey(p[i * 2], p[i * 2 + 1])) === 1 && !touchesOtherDeck(it, p[i * 2], p[i * 2 + 1]) && !approachEnds[side]);
+      if (unsupportedEnd && !restoring) {
+        routes.push({ it, way, restoring: true });
+        continue;
+      }
+      let cum = cumLength(p);
+      // úroveň ulice za volným koncem na souši: terén v koncovém vrcholu, nebo 6 m za ním, je-li výš (břeh pod
+      // předmostím bývá v DMR zahloubený, u Staroměstské mostecké věže 1,2 m proti 4 m na náměstí)
+      const street = (e: number, f: number): number | null => {
+        const side = e === 0 ? 0 : 1;
+        const endBank = kampaNorthRoute ? land[e] : physicalBank(p[e * 2], p[e * 2 + 1]);
+        if (!overWater || !endBank || (endCount.get(endKey(p[e * 2], p[e * 2 + 1])) !== 1 && !approachEnds[side])) return null;
+        const dx = p[e * 2] - p[f * 2], dz = p[e * 2 + 1] - p[f * 2 + 1], l = Math.hypot(dx, dz) || 1;
+        const bx = p[e * 2] + (dx / l) * 6, bz = p[e * 2 + 1] + (dz / l) * 6;
+        const outerBank = kampaNorthRoute ? !terrain.isWater(bx, bz) : physicalBank(bx, bz);
+        return outerBank ? Math.max(hs[e], terrain.heightAt(bx, bz)) : hs[e];
+      };
+      const ends: [number | null, number | null] = [street(0, 1), street(n - 1, n - 2)];
+      const isCharles = it.name === 'Karlův most';
+      // vrchol tam, kde nájezd dosáhne plné výšky nad hladinou (jinak by most bez mezilehlých vrcholů zůstal plochý);
+      // Karlův most: vrcholy po 8 m (profil se plošinou a nájezdy) a okraje mezery v parapetu nad schodištěm
+      const L = cum[n - 1];
+      const at: number[] = [];
+      let gap: { s: number; side: 1 | -1 } | null = null;
+      if (isCharles && charles) {
+        for (let d = 8; d < L; d += 8) at.push(d);
+        const line = [{ pts: p, heights: hs, hw: CHARLES_HW }];
+        const h = nearestOnDeck(line, charles.gap.x, charles.gap.z), o = nearestOnDeck(line, charles.gap.ox, charles.gap.oz);
+        if (h && o && h.dist < 1) { gap = { s: h.s, side: o.side }; at.push(h.s - CHARLES_GAP, h.s + CHARLES_GAP); }
+      } else {
+        if (ends[0] !== null) at.push((wl + waterClearance - ends[0]) / RAMP_SLOPE);
+        if (ends[1] !== null) at.push(L - (wl + waterClearance - ends[1]) / RAMP_SLOPE);
+      }
+      const nearby = shared.filter(d => {
+        for (let i = 2; i < p.length; i += 2) {
+          const a = d.station(p[i - 2], p[i - 1]), b = d.station(p[i], p[i + 1]);
+          if (Math.max(a, b) >= -5 && Math.min(a, b) <= d.length + 30 &&
+            Math.min(Math.abs(d.offset(p[i], p[i + 1])), Math.abs(d.offset(p[i - 2], p[i - 1]))) <= d.hw + 6) return true;
+        }
+        return false;
+      });
+      // Přenes zlomy podélného profilu na vozovky a koleje, i když opačný směr nemá u nájezdu uzel.
+      for (const d of nearby) for (let i = 1; i < n; i++) {
+        const a = d.station(p[i * 2 - 2], p[i * 2 - 1]), b = d.station(p[i * 2], p[i * 2 + 1]);
+        for (const s of [...d.breaks, d.breaks.at(-1)! + 25]) if ((s - a) * (s - b) < 0) at.push(cum[i - 1] + (cum[i] - cum[i - 1]) * (s - a) / (b - a));
+      }
+      const stvaniceMerge = it.id === 115327088 ? 7.4 : null;
+      if (stvaniceMerge !== null) at.push(stvaniceMerge);
+      const tunnelEnd = ringDeckEnd(it.id);
+      if (malovankaDeckAxis(it.id, it.p)) for (let d = 6; d < L; d += 6) at.push(d);
+      if (tunnelEnd !== undefined) for (let d = 3; d < Math.min(RING_DECK_RANGE, L); d += 3) at.push(tunnelEnd ? L - d : d);
+      if (at.length) {
+        p = insertAlong(p, cum, at);
+        n = p.length / 2;
+        cum = cumLength(p);
+        sample();
+      }
+      const heights = isCharles && charles
+        ? hs.map((h, i) => Math.max(charles.height(p[i * 2], p[i * 2 + 1]), land[i] ? h + 0.3 : -Infinity))
+        : deckHeights(cum, hs, land, wl, ends, waterClearance).map((h) => h + 0.15);
+      // konec na srovnané ulici nábřeží leží přesně v její výšce, bez náběhové hrany
+      if (!isCharles) for (const i of [0, n - 1]) heights[i] = landingAt(p[i * 2], p[i * 2 + 1]) ?? heights[i];
+      for (let i = 0; i < n; i++) for (const d of nearby) {
+        const x = p[i * 2], z = p[i * 2 + 1], s = d.station(x, z);
+        // Krátké úseky před Palackého mostem leží celé na jeho předmostí, na smíchovské straně navazuje ulice.
+        if (d.name === PALACKEHO && s > -8 && s < d.length + 6 && Math.abs(d.offset(x, z)) < 15) { heights[i] = d.height(s); continue; }
+        const margin = Math.max(0, d.breaks[0] - s - 3, s - d.breaks.at(-1)! - 3, Math.abs(d.offset(x, z)) - d.hw - 2);
+        const blend = Math.max(0, 1 - margin / 22);
+        heights[i] += blend * (d.height(s) - heights[i]);
+      }
+      for (let i = 0; i < n; i++) {
+        const y = hlavkuvNorthExit(it.id, p[i * 2], p[i * 2 + 1], terrain.waterLevelAsl);
+        if (y !== undefined) heights[i] = y;
+      }
+      if (tunnelEnd !== undefined) for (let i = 0; i < n; i++) {
+        heights[i] = ringDeckY(it.id, p[i * 2], p[i * 2 + 1], heights[i]);
+        hs[i] = Math.min(hs[i], heights[i] - 0.45);
+      }
+      const malovanka = malovankaDeckHeights(it.id, cum, hs[0] + 0.15, hs[n - 1] + 0.15);
+      if (malovanka) for (let i = 0; i < n; i++) heights[i] = malovanka[i];
+      const cechWay = cech?.ids.has(it.id) ? cech : null;
+      if (cechWay) for (let i = 0; i < n; i++) {
+        heights[i] = cechWay.deckAt(p[2*i], p[2*i+1]) ?? heights[i];
+      }
+      const stefanik = this.stefanik?.ids.has(it.id);
+      if (stefanik) for (let i = 0; i < n; i++) {
+        heights[i] = this.stefanikDeckAt(p[2*i], p[2*i+1]) ?? hs[i];
+      }
+      // Karlův most má vlastní souvislý profil s nájezdy na břeh podle charlesPlan.
+      // Minimální podjezd obecných mostů by nad krajní vodní buňkou vytvořil schod.
+      if (overWater && !kampaNorthRoute && !(isCharles && charles)) for (let i = 0; i < n; i++) if (!land[i]) {
+        heights[i] = Math.max(heights[i], wl + waterClearance + 0.15);
+      }
+      if (restoring) for (let i = 1; i < n; i++) {
+        const ax = p[2 * i - 2], az = p[2 * i - 1], bx = p[2 * i], bz = p[2 * i + 1];
+        const count = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+        for (let k = 0; k <= count; k++) {
+          const t = k / count, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+          if (!terrain.water?.pool(x, z) || !cruiseCorridor(x, z)) continue;
+          // Spodní líc desky je 1,4 m pod povrchem. Volný profil
+          // musí vydržet i mezi vrcholy prodlouženého nájezdu.
+          const minimum = terrain.waterLevelAt(x, z) + 6.7;
+          heights[i - 1] = Math.max(heights[i - 1], minimum);
+          heights[i] = Math.max(heights[i], minimum);
+        }
+      }
+      const legiiSidewalk = it.id === 250682927 ? shared.find(d => d.name === LEGII) : undefined;
+      if (legiiSidewalk) {
+        // Severní chodník je na úrovni mostovky i tam, kde leží
+        // za její zjednodušenou hranou. DMR pod obloukem je dno.
+        for (let i = 0; i < n; i++) heights[i] = legiiSidewalk.height(legiiSidewalk.station(p[2 * i], p[2 * i + 1]));
+        if (approachEnds[0]) heights[0] = hs[0] + 0.15;
+      }
+      const legiiCrossing = it.id === 1353634449 ? nearby.find(d => d.name === LEGII) : undefined;
+      if (legiiCrossing) {
+        for (let i = 0; i < n; i++) heights[i] = legiiCrossing.height(legiiCrossing.station(p[2 * i], p[2 * i + 1]));
+      }
+      if (shortCyclewayApproach && approachEnds[0]) heights[0] = hs[0];
+      if (hlavkuvWestWalk && approachEnds[0]) {
+        const north = nearby.find(d => d.name === HLAVKUV && d.surveyArm === 1);
+        // U západního okraje už nájezd dosáhne společné úrovně, ještě před
+        // překrytím půdorysů. DMR pod nájezdem zachycuje spodní břeh.
+        const join = toLocal(50.0974603, 14.4368462); // uzel 5969101869
+        const head = toLocal(50.0973423, 14.4369249); // uzel 386620220
+        const vertexAt = ([x, z]: [number, number]) =>
+          heights.findIndex((_, i) => Math.hypot(p[2 * i] - x, p[2 * i + 1] - z) < 0.25);
+        const first = vertexAt(join), last = vertexAt(head);
+        if (north && first > 0 && last >= first) {
+          const y = north.height(north.station(p[2 * first], p[2 * first + 1]));
+          for (let i = 0; i < first; i++) heights[i] = hs[0] + (y - hs[0]) * cum[i] / cum[first];
+          for (let i = first; i <= last; i++) heights[i] = north.height(north.station(p[2 * i], p[2 * i + 1]));
+        }
+      }
+      if (portServiceRoad) {
+        if (approachEnds[0]) heights[0] = hs[0];
+        if (approachEnds[1]) heights[n - 1] = hs[n - 1];
+      }
+      if (dockAccess && approachEnds[0] !== approachEnds[1]) {
+        const bank = approachEnds[0] ? 0 : n - 1;
+        const entrance = oldTownDock ? hs[bank] : hs[bank] + 0.15;
+        const exit = floatingDeckHeight(wl);
+        for (let i = 0; i < n; i++) {
+          const t = cum[i] / (L || 1);
+          heights[i] = entrance + (exit - entrance) * (bank === 0 ? t : 1 - t);
+        }
+      }
+      if (stvaniceMerge !== null) {
+        // Spojka se překrývá s vedlejší rampou už před společným uzlem.
+        // Vyrovnej výšky na začátku překryvu, aby hráč nepropadl pod desku.
+        const entry = hs[0] + 0.15, merge = 6.04, exit = heights[n - 1];
+        for (let i = 0; i < n; i++) {
+          const s = cum[i];
+          heights[i] = s <= stvaniceMerge
+            ? entry + (merge - entry) * s / stvaniceMerge
+            : merge + (exit - merge) * (s - stvaniceMerge) / (L - stvaniceMerge);
+        }
+      }
+      // Nevytvářet samostatné krátké desky nad terénem: volný konec musí buď dosedat na břeh,
+      // nebo se skutečně napojit na jinou mostovku. Nepodepřená OSM fragmentace se zahodí.
+      const floatingEnd = !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {
+        const x = p[i * 2], z = p[i * 2 + 1];
+        const free = approachEnds[side] || (endCount.get(endKey(x, z)) === 1 && !touchesOtherDeck(it, x, z));
+        // Konec trasy na mostě se společným profilem (Legií, Čechův, Hlávkův) nese sama jeho mostovka.
+        const carried = nearby.some((d) => { const s = d.station(x, z); return s >= -5 && s <= d.length + 30 && Math.abs(d.offset(x, z)) <= d.hw; });
+        if (!free || carried) return false;
+        const grounded = kampaNorthRoute ? land[i] : physicalBank(x, z);
+        return !grounded || !deckMeetsGround(heights[i], hs[i]);
+      });
+      if (floatingEnd && !restoring) {
+        routes.push({ it, way, restoring: true });
+        continue;
+      }
+      const hw = it.w / 2;
+      if (restoring && dockAccess && !it.rail) for (const [i, inner] of [[0, 1], [n - 1, n - 2]]) {
+        const ax = p[2 * i], az = p[2 * i + 1], h = heights[i];
+        if ((physicalBank(ax, az) && deckMeetsGround(h, hs[i])) || touchesOtherDeck(it, ax, az)) continue;
+        const dx = p[2 * inner] - ax, dz = p[2 * inner + 1] - az;
+        const length = Math.hypot(dx, dz);
+        if (length < 1e-6) continue;
+        const landing = terrain.isWater(ax, az) && !cruiseCorridor(ax, az)
+          ? floatingLanding(ax, az, dx, dz, h, hw) : null;
+        const usableLanding = landing && !cruiseCorridor(landing.bx, landing.bz) ? landing : null;
+        if (usableLanding) {
+          const deck = { ...usableLanding, way, clipEndCap: true };
+          this.addSeg(deck);
+          deckGeo.push(gradedSlab(deck, 0.2));
+          edges.push({ seg: deck, stone: false });
+        }
+        const end = usableLanding ?? { bx: ax, bz: az };
+        const nx = dz * hw / length, nz = -dx * hw / length;
+        const cap = { ax: end.bx + nx, az: end.bz + nz, bx: end.bx - nx, bz: end.bz - nz, ha: h, hb: h, hw: 0 };
+        addOpenBridgeRail(railGeo, cap, 0);
+        this.walls.push({ ax: cap.ax, az: cap.az, bx: cap.bx, bz: cap.bz, base: h, top: h + 1.1 });
+      }
+      const head = !it.rail && jiraskuv?.ids.has(it.id) ? jiraskuv : null;
+      if (it.name) this.named.push({ name: it.name, pts: p,
+        heights: head ? heights.map((h, i) => head.deckAt(p[2*i], p[2*i+1]) ?? h) : heights, hw });
+      // Karlův most: pilíře a oblouky až po spojení úseků z OSM do jedné osy (níže), jinak pilíř po 36 m
+      if (isCharles) charlesParts.push({ p, heights });
+      // Půlkruhové přesahy desek by u ústí tunelu zasáhly pod cestu, která vede nad ním.
+      const slabDepth = ringDeckSlab(it.id) ?? (imperialIsland ? islandSlab : 1.4);
+      const mouthCap = (i: number, end: 0 | 1) => tunnelEnd === end && (end ? L - cum[i + 1] : cum[i]) < hw + 4;
+      for (let i = 0; i < n - 1; i++) {
+        const seg: DeckSeg = { ax: p[i * 2], az: p[i * 2 + 1], bx: p[i * 2 + 2], bz: p[i * 2 + 3], ha: heights[i], hb: heights[i + 1], hw, way, rail: it.rail && !it.tram,
+          // U smíchovského portálu stoupá vozovka hned od konce mostu; koncový
+          // půlkruh by pokračoval nízko pod ní a vytvořil skok v kolizi.
+          clipStartCap: mouthCap(i, 0) || i === 0 && (it.id === 95598759 || it.clipStartCap || ((portServiceRoad || hlavkuvWestWalk) && approachEnds[0])),
+          clipEndCap: mouthCap(i, 1) || i === n - 2 && (it.id === 120699288 || (approachEnds[1] && (oldTownDock || portServiceRoad))) };
+        if (cechWay) {
+          // Žádné půlkruhové přesahy příčných spojek přes předmostí.
+          if (it.tram) lanes.push({ seg, tram: true, profile: (x, z) => cechWay.deckAt(x, z) ?? terrain.heightAt(x, z) });
+          continue;
+        }
+        if (it.id === KAMPA_NORTH && n === 2 && it.road === 5.5 && ends[0] !== null && ends[1] !== null && overWater) {
+          const slab = segmentBox(seg, 1.4, 0);
+          const ramps = kampaNorth(seg, slab, terrain, RAMP_SLOPE);
+          if (ramps) {
+            this.addSeg({ ...ramps.bounds, way, floorAt: ramps.floorAt });
+            deckGeo.push(slab);
+            // kladné odsazení parapetu je západ, v modelu mostku záporné
+            for (const side of [1, -1] as const) {
+              const [from, to] = ramps.span(side === 1 ? -1 : 1).map((s) => s / Math.hypot(seg.bx - seg.ax, seg.bz - seg.az));
+              this.parapet(subSeg(seg, from, to), side * 3, 1.12);
+            }
+            for (const geo of ramps.paving) historicPieces.push({ geo, color: KAMPA_PAVING, far: true });
+            kampaRails.push(...ramps.rails);
+            stoneGeo.push(...ramps.guards);
+            this.walls.push(...ramps.walls);
+            continue;
+          }
+        }
+        // Samotný asfalt a koleje sledují OSM, ale podélné pásy již nenesou vlastní desku ani parapet.
+        const mx = (seg.ax + seg.bx) / 2, mz = (seg.az + seg.bz) / 2;
+        const onShared = !it.steps && nearby.find(d => {
+          if (d.name === PALACKEHO && d.station(mx, mz) > -8 && d.station(mx, mz) < 1 && Math.abs(d.offset(mx, mz)) < 15) return true;
+          // Příčná pěší spojka celá na mostovce Legií je jen trasou přes vozovku,
+          // ne druhou deskou, která by u Národního divadla zakryla kolejnice.
+          if (d.name === LEGII && !it.rail && it.road === undefined &&
+            [[seg.ax, seg.az], [seg.bx, seg.bz]].every(([x, z]) => {
+              const s = d.station(x, z);
+              return s >= d.breaks[0] && s <= d.length && Math.abs(d.offset(x, z)) <= d.hw;
+            })) return true;
+          return Math.abs(d.offset(mx, mz)) <= d.hw + 0.5 &&
+            d.station(mx, mz) >= d.breaks[0] - 1 && d.station(mx, mz) <= d.breaks.at(-1)! + 1 &&
+            Math.abs((seg.bx - seg.ax) * d.ux + (seg.bz - seg.az) * d.uz) > 0.88 * Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
+        });
+        if (onShared) {
+          if (legiiSidewalk || hlavkuvWestWalk) {
+            // Osa chodníku místy leží přesně na hraně
+            // sdílené desky. Opora musí pokrýt celou šířku chodníku.
+            const sidewalk = { ...seg, ha: seg.ha + 0.02, hb: seg.hb + 0.02 };
+            this.addSeg(sidewalk);
+            deckGeo.push(gradedSlab(sidewalk, 0.18, !legiiSidewalk));
+          }
+          if (onShared.name === MANES || onShared.name === PALACKEHO) {
+            // Pásy v lomu sklonu končí přesně v řezu desky, bez přesahu. Vozovku Palackého mostu má model,
+            // výchozí šířka 6,5 m z OSM by u obou směrů zakryla chodníky.
+            const profile = (x: number, z: number) => onShared.height(onShared.station(x, z));
+            if (it.road && onShared.name === MANES) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false, profile, overlap: 0 });
+            if (it.tram) lanes.push({ seg, tram: true, profile, overlap: 0 });
+            continue;
+          }
+          if (it.road && !onShared.historic) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false });
+          if (it.tram) lanes.push({ seg, tram: true, profile: onShared.name === LEGII
+            ? (x, z) => onShared.height(onShared.station(x, z)) : undefined });
+          continue;
+        }
+        // U společné desky vynechat původní pásy, ale ponechat půdorysy pilířů.
+        const original = head ? head.originalPart(seg) : seg;
+        if (!stefanik && original) {
+          const seg = original;
+          const surface = isCharles ? charlesPaving : deckGeo;
+          if (it.steps) {
+            this.addSeg({ ...seg, stairAt: stairFloor(seg) });
+            addStairSurface(surface, isCharles ? pavingTreads : deckTreads, seg);
+          } else {
+            // Podél zářezu se deska nekreslí, její široký okraj nesmí zůstat ani v kolizích.
+            this.addSeg(mouthCap(i, 0) || mouthCap(i, 1) ? { ...seg, hw: Math.min(hw, (it.road ?? it.w) / 2) } : seg);
+            if (legiiCrossing) {
+              // Příčná spojka sleduje podélný sklon i napříč svou šířkou.
+              const slab = gradedSlab(seg, 0.18, false);
+              const vertices = slab.getAttribute('position');
+              const axis = deckFrame(seg.ax, seg.az, seg.bx, seg.bz);
+              for (let vertex = 0; vertex < vertices.count; vertex++) {
+                const x = vertices.getX(vertex), z = vertices.getZ(vertex);
+                const along = Math.max(0, Math.min(1, axis.station(x, z) / axis.length));
+                const center = seg.ha + (seg.hb - seg.ha) * along;
+                const y = legiiCrossing.height(legiiCrossing.station(x, z));
+                vertices.setY(vertex, vertices.getY(vertex) + y - center - 0.01);
+              }
+              slab.computeVertexNormals();
+              surface.push(slab);
+            } else if (legiiSidewalk) surface.push(gradedSlab(seg, 0.18, false));
+            else if (hlavkuvWestWalk || it.id === 476970516) surface.push(gradedSlab(seg, 0.3, false));
+            else if (STVANICE_RAMP_DECKS.has(it.id)) surface.push(gradedSlab(seg, 0.3));
+            else if (!isCharles && !isMalovankaDeck(it.id)) surface.push(segmentBox(seg, slabDepth, 0));
+            else if (!isCharles && i === 0) surface.push(deckRibbon(p, heights, hw, slabDepth));
+          }
+          if (it.road && !isCharles) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false });
+          if (it.tram) lanes.push({ seg, tram: true });
+          if (!it.rail) {
+            // zábradlí / kamenný parapet; kromě Karlova mostu až po položení všech desek (níže)
+            if (isCharles) {
+              const off = hw - 0.25;
+              // mezera v parapetu nad schodištěm na Kampu (strana 1 = normála (−az, ax), tj. záporné odsazení)
+              const mid = (cum[i] + cum[i + 1]) / 2;
+              const cut = gap && Math.abs(mid - gap.s) < CHARLES_GAP ? -gap.side : 0;
+              if (gap) stairGap = { x: charles!.gap.x, z: charles!.gap.z, ox: charles!.gap.ox, oz: charles!.gap.oz };
+              for (const o of [off, -off]) {
+                if (Math.sign(o) === cut) continue;
+                this.parapet(seg, o + Math.sign(o)*0.3, 1.24);
+                stoneGeo.push(charlesPart(tinted(sideWall(seg, o, 1.1, 0.5), CHARLES_STONE.wall)));
+                // krycí desky parapetu Karlova mostu: o 5 cm přesahují líce, světlejší omšelý pískovec
+                copingGeo.push(charlesPart(sideWall(seg, o, 0.14, 0.6, 1.1)));
+              }
+            } else edges.push({ seg, stone: overWater && !lowDeck && !OPEN_BRIDGE_RAILS.has(it.id) });
+          }
+        }
+        // pilíře ve vodě
+        const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
+        const at: number[] = [];
+        if (!isCharles && !imperialIsland) for (let s = 18; s < len; s += 36) at.push(s);
+        for (const s of at) {
+          const t = s / len;
+          const x = seg.ax + (seg.bx - seg.ax) * t, z = seg.az + (seg.bz - seg.az) * t;
+          if (!terrain.isWater(x, z)) continue;
+          // Profilové mosty mají jednu sadu podpor bez ohledu na souběžnou vozovku, chodník či kolej.
+          if (profiledOwnerAt(x, z)) continue;
+          const y = head?.deckAt(x, z) ?? (stefanik ? this.stefanikDeckAt(x, z) : null) ?? seg.ha + (seg.hb - seg.ha) * t;
+          // Pilíř končí pod skutečným dnem z herní DMR, ne v pevné hloubce pod hladinou.
+          const bot = terrain.heightAt(x, z) - 0.25;
+          const g = new THREE.BoxGeometry(hw * 2 + 1.5, y - 1.2 - bot, 4.5);
+          g.rotateY(Math.atan2(seg.bx - seg.ax, seg.bz - seg.az) + Math.PI / 2);
+          g.translate(x, (y - 1.2 + bot) / 2, z);
+          pierGeo.push(g);
+          this.supportAudit.push({ bridge: it.name ?? '', source: 'generic', x, z, bottom: bot, top: y - 1.2, halfWidth: hw + 0.75 });
+          // obrys pilíře jako stěna kolize: loď ani plavec jím neproplují, po desce nad ním se chodí dál
+          const ux = (seg.bx - seg.ax) / len, uz = (seg.bz - seg.az) / len, a = 2.25, c = hw + 0.75;
+          const corners = [[a, c], [a, -c], [-a, -c], [-a, c]].map(([p, q]) => [x + ux * p - uz * q, z + uz * p + ux * q]);
+          for (let k = 0; k < 4; k++) {
+            const [p, q] = [corners[k], corners[(k + 1) % 4]];
+            this.walls.push({ ax: p[0], az: p[1], bx: q[0], bz: q[1], base: bot, top: y - 1.2 });
+          }
+        }
+      }
+    }
+    // parapety a zábradlí jen na vnějších hranách mostovky složené ze souběžných cest (směry, chodníky, cyklopruhy)
+    const near = (x: number, z: number) => this.segsAt(x, z);
+    const plates = MALOVANKA_PLATES.filter(() => items.some((it) => it.id === 52069165)).map((plate) => {
+      const grid = plateGrid(plate, (x, z) => terrain.heightAt(x, z));
+      return { plate, grid, floor: plateFloor(plate, grid) };
+    });
+    const plateAt = (x: number, z: number) => plates.reduce<number | null>((y, p) => y ?? p.floor(x, z), null);
+    for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of isMalovankaDeck(items[seg.way ?? -1]?.id ?? 0) ? dropEdge(seg, side, near, (x, z) => terrain.heightAt(x, z), plateAt) : outerEdge(seg, side, near)) {
+      const s = subSeg(seg, t0, t1), off = (seg.hw - 0.25) * side;
+      const roadId = seg.way === undefined ? undefined : items[seg.way]?.id;
+      if (roadId === 916606235 && !portWaterSide(s, side, (x, z) => terrain.isWater(x, z))) continue;
+      // plné tmavé zábradlí by v noci vedle osvětlené vozovky bylo jen černým pruhem
+      if (isMalovankaDeck(roadId ?? 0) || isMrazovkaDeck(roadId ?? 0)) {
+        const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
+        fence.push({ ax: s.ax + uz * off, az: s.az - ux * off, ha: s.ha, bx: s.bx + uz * off, bz: s.bz - ux * off, hb: s.hb });
+        continue;
+      }
+      this.parapet(s, off + side * (stone ? 0.25 : 0.04), stone ? 1.1 : 1);
+      if (roadId === 916606235) {
+        addOpenBridgeRail(railGeo, s, off);
+      } else if (stone && roadId === 34186384) {
+        const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
+        const dx = uz * off, dz = -ux * off;
+        stoneGeo.push(gradedSlab({
+          ...s, ax: s.ax + dx, az: s.az + dz, bx: s.bx + dx, bz: s.bz + dz,
+          ha: s.ha + 1.1, hb: s.hb + 1.1, hw: 0.25,
+        }, 1.1));
+      } else if (stone && shared[-1 - (seg.way ?? 0)]?.name === LEGII) balusterGeo.push(...legiiParapet(s, off, strip));
+      else if (stone) stoneGeo.push(sideWall(s, off, 1.1, 0.5));
+      else if (roadId !== undefined && OPEN_BRIDGE_RAILS.has(roadId)) {
+        addOpenBridgeRail(railGeo, s, off);
+      } else railGeo.push(sideWall(s, off, 1.0, 0.08));
+    }
+    for (const p of plates) this.addPlate(p, terrain, deckGeo, soffitGeo, asphaltGeo, fence);
+    const panels = joinRails(fence).filter((s) => Math.hypot(s.bx - s.ax, s.bz - s.az) > 0.05);
+    for (const s of panels) this.parapet({ ...s, hw: 0 }, 0, 1);
+    // vozovka a tramvajové koleje na nejvyšší z desek, které se v místě překrývají
+    for (const { seg, tram, profile, overlap } of lanes) {
+      // Na Legiích používá asfalt i každá hrana kolejnice tutéž výšku mostovky
+      // včetně krátkých přesahů spojů. Vzorkování deckAt směšovalo výšky různých
+      // překrývajících se desek a lokálně zvedlo asfalt nad kolejnice.
+      if (profile) {
+        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(topStrip(seg, o, 0.08, 0.07, profile, overlap));
+        else asphaltGeo.push(topStrip(seg, 0, seg.hw * 2, 0.04, profile, overlap));
+        continue;
+      }
+      const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az) || 1, n = Math.ceil(len / 2);
+      const nx = ((seg.bz - seg.az) / len) * seg.hw * 0.9, nz = (-(seg.bx - seg.ax) / len) * seg.hw * 0.9;
+      // po 2 m: souběžné desky mají vrcholy (zlom nájezdu) jinde a uprostřed úseku se výškou liší; u krajů jen drobné
+      // rozdíly. Kroky se stejným sklonem se spojí do jednoho pásu.
+      const top = (t: number) => {
+        const q = subSeg(seg, t, t), x = q.ax, z = q.az;
+        let h = q.ha;
+        for (const [k, tol] of [[0, 0.6], [1, 0.1], [-1, 0.1]]) {
+          const d = this.deckAt(x + nx * k, z + nz * k);
+          if (d !== null && d > h && d - q.ha < tol) h = d;
+        }
+        return h;
+      };
+      const hs = Array.from({ length: n + 1 }, (_, k) => top(k / n));
+      for (let k = 0; k < n;) {
+        let e = k + 1;
+        while (e < n && Math.abs(hs[e + 1] - hs[e] - (hs[k + 1] - hs[k])) < 0.002) e++;
+        const s = { ...subSeg(seg, k / n, e / n), ha: hs[k], hb: hs[e] };
+        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(topStrip(s, o, 0.08, 0.07));
+        else asphaltGeo.push(topStrip(s, 0, s.hw * 2, 0.04));
+        k = e;
+      }
+    }
+    // Otevřené podhledy a vlastní říční profil jen pro dva historické mosty bez dosavadního modelu kleneb.
+    // Horní deska ani její `deckAt` se nemění; fyzika používá pouze paty nových pilířů.
+    for (const { name, axis } of profiledUnderdecks.filter((entry) => entry.name !== 'Štefánikův most')) {
+      addProfiledArches(axis, name, terrain, (x, z) => this.deckAt(x, z),
+        historicPieces, this.supportAudit, this.walls, this.navigationWalls);
+    }
+    const beam = profiledUnderdecks.find((entry) => entry.name === 'Štefánikův most');
+    if (beam) addGirderUnderdeck(beam.axis, beam.profile, terrain, (x, z) => this.deckAt(x, z),
+      pierGeo, soffitGeo, historicPieces, this.supportAudit, this.walls, this.navigationWalls);
+
+    // Karlův most: úseky z OSM spojené do jedné osy, pilíře s ledolamy pod sochami (uzly OSM, charlesLayout.ts)
+    // i na souši (Kampa, nábřeží) a oblouky mezi nimi
+    const chain = chainLines(charlesParts);
+    // Osa z OSM končí před dlažbou u mostecké věže: pod čelem klesá břeh a je vidět voda.
+    // Dlažba a chůze se proto prodlouží průjezdem věže až na náměstí. Pilíře a oblouky zůstanou na původní ose.
+    const pavingAxis = chain ? extendCharlesBanks(chain, terrain) : null;
+    if (chain && pavingAxis) fitCharlesApproachNorth(pavingAxis, chain);
+    if (chain && pavingAxis) this.addCharlesApproaches(chain, pavingAxis);
+    // Kolmá čela překrytých osmimetrových desek prosvítala ve sněhu jako přerušovaná čára.
+    // Celá osa má v každém zlomu společný řez, včetně spojů tří cest OSM.
+    const charlesNear: THREE.BufferGeometry[] = [], charlesFar: THREE.BufferGeometry[] = [];
+    if (pavingAxis?.cross && pavingAxis.body) {
+      const [from, to] = pavingAxis.body, last = pavingAxis.heights.length - 1;
+      // Tělo mostu zůstane jednoduchý pás. Hustý nájezd je jen nablízku, z dálky stačí osa v šířce mostovky.
+      if (from > 0) {
+        charlesNear.push(bankRibbon(pavingAxis.p.slice(0, (from + 1) * 2), pavingAxis.cross.slice(0, from + 1), 1.4, undefined, pavingAxis.north?.slice(0, from + 1)));
+        charlesFar.push(deckRibbon(pavingAxis.p.slice(0, (from + 1) * 2), pavingAxis.heights.slice(0, from + 1), CHARLES_HW, 1.4));
+      }
+      charlesPaving.push(deckRibbon(pavingAxis.p.slice(from * 2, (to + 1) * 2), pavingAxis.heights.slice(from, to + 1), CHARLES_HW, 1.4));
+      if (to < last) {
+        const southWall = chain ? this.charlesSouthApproachWall(chain, pavingAxis, terrain) : [];
+        charlesNear.push(bankRibbon(pavingAxis.p.slice(to * 2), pavingAxis.cross.slice(to), 1.4, southWall.length > 1 ? southWall : undefined, pavingAxis.north?.slice(to)));
+        charlesFar.push(deckRibbon(pavingAxis.p.slice(to * 2), pavingAxis.heights.slice(to), CHARLES_HW, 1.4));
+      }
+    } else if (pavingAxis) charlesPaving.push(deckRibbon(pavingAxis.p, pavingAxis.heights, CHARLES_HW, 1.4));
+    else for (const part of charlesParts) charlesPaving.push(deckRibbon(part.p, part.heights, CHARLES_HW, 1.4));
+    if (pavingAxis?.north && pavingAxis.cross) charlesNear.push(bankNorthStrip(pavingAxis, 1.4));
+    for (const g of charlesPaving) pavingGeo.push(charlesPart(stoneSides(g, pavingMat.color)));
+    for (const g of charlesNear) pavingTreads.push(charlesPart(stoneSides(g, pavingMat.color)));
+    const pavingFar = charlesFar.map((g) => charlesPart(stoneSides(g, pavingMat.color)));
+    if (chain && pavingAxis) this.addCharlesApproachRails(chain, pavingAxis, terrain, stoneGeo, copingGeo, railGeo);
+    const before = [archGeo.length, ringGeo.length, soffitGeo.length], body: CharlesBody | null = chain && { p: chain.p, heights: chain.heights, hw: CHARLES_HW, water: 0, gap: null, piers: [], arches: [], solids: [] };
+    if (chain) {
+      const cum = cumLength(chain.p), hw = CHARLES_HW;
+      const stations = pierStations(statueFrames([{ pts: chain.p, heights: chain.heights, hw }], CHARLES_STATUES, toLocal), 0);
+      const vault = kampaVault(stations, s => lineAt(chain.p, cum, chain.heights, s), hw, terrain);
+      if (vault) this.walls.push(...vault.walls);
+      const built: number[] = [];
+      for (const s of stations) {
+        const q = lineAt(chain.p, cum, chain.heights, s);
+        // od dna (hladina úseku − 5,2 m) nebo 1 m pod terénem po desku
+        const water = terrain.isWater(q.x, q.z);
+        const face = s === vault?.west ? vault.first : s === vault?.east ? vault.last : null;
+        // Na Kampě posunout jen líc do ulice, protější líc dál nese sousední oblouk.
+        const shape = cutwaterShape(hw, water, s === vault?.east ? vault.last.s - s : -PIER_HALF,
+          s === vault?.west ? vault.first.s - s : PIER_HALF), from = Math.min(...shape.map((v) => v[0])), to = Math.max(...shape.map((v) => v[0]));
+        // pata na souši sahá pod nejnižší místo podél obou líců, u Čertovky i pod hladinu
+        let foot = Infinity;
+        if (!water) for (const o of [-hw - 0.5, hw + 0.5]) for (let i = 0; i <= 8; i++) { const a = from + (to - from) * i / 8, x = q.x + a * q.ax + o * q.az, z = q.z + a * q.az - o * q.ax; foot = Math.min(foot, (terrain.isWater(x, z) ? terrain.waterLevelAt(x, z) : terrain.heightAt(x, z)) - 0.6); }
+        const bot = water ? terrain.heightAt(q.x, q.z) - 0.25 : Math.min(terrain.heightAt(q.x, q.z) - 1, face?.y ?? Infinity, foot);
+        if (q.y - 1.2 - bot <= 1) continue;
+        // v ohybu osy se rovný pilíř a konec oblouku rozestoupí: škvíru zakryje pás od líce k líci
+        for (const side of [1, -1]) for (const [a, dir] of [[from, 1], [to, -1]]) {
+          const e = lineAt(chain.p, cum, chain.heights, s + a), n = [-q.az * side, 0, q.ax * side];
+          const c = [q.x + a * q.ax + n[0] * hw, q.z + a * q.az + n[2] * hw], d = [e.x - e.az * side * hw, e.z + e.ax * side * hw];
+          if (((c[0] - d[0]) * q.ax + (c[1] - d[1]) * q.az) * dir > 0.01) pierGeo.push(charlesPart(tinted(strip([[d[0], bot, d[1]], [c[0], bot, c[1]]], [[d[0], q.y - 1.25, d[1]], [c[0], q.y - 1.25, c[1]]], [n, n]), CHARLES_STONE.wall)));
+        }
+        for (const g of water ? pierHeads(q.x, q.z, q.ax, q.az, hw, bot, terrain.waterLevelAt(q.x, q.z), q.y) : [prism(shape, q.x, q.z, q.ax, q.az, bot, q.y - 1.2)]) pierGeo.push(charlesPart(g.userData.ownColor ? g : tinted(g, CHARLES_STONE.wall)));
+        body!.piers.push({ s, water, bot, from: from + s, to: to + s });
+        if (water) {
+          body!.water = terrain.waterLevelAt(q.x, q.z);
+          for (const g of iceGuard(q.x, q.z, q.ax, q.az, hw, body!.water)) historicPieces.push({ geo: charlesPart(g), color: '#8f7d62', far: false });
+          // obrys ledolamu do šířky klád: loď jím nepropluje
+          const ice = iceOutline(q.x, q.z, q.ax, q.az, hw);
+          ice.forEach(([ax, az], i) => { const [bx, bz] = ice[(i + 1) % 4]; this.walls.push({ ax, az, bx, bz, base: body!.water - 1, top: body!.water + ICE.up }); });
+        }
+        built.push(s);
+        // obrys pilíře (ve vodě s ledolamy) jako stěna kolize: na Kampě se prochází pod oblouky, na řece se proplouvá
+        const o = shape.map(([a, b]) => [q.x + a * q.ax + b * q.az, q.z + a * q.az - b * q.ax]);
+        for (let k = 0; k < o.length; k++) {
+          const [a, b] = [o[k], o[(k + 1) % o.length]];
+          // zhlaví sahá jen po okap krytu (sedá na něj kormorán, waterfowl.ts), boky pilíře až pod desku
+          this.walls.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], base: bot, top: water && k % 3 !== 2 ? headTop(body!.water, q.y) + 0.12 : q.y - 1.2 });
+        }
+      }
+      this.charlesArches = charlesArches(chain.p, cum, chain.heights, hw, stations, built, terrain, archGeo, ringGeo, soffitGeo, vault, body!);
+      archGeo.slice(before[0]).forEach((g) => tinted(g, CHARLES_STONE.wall));
+      [archGeo, ringGeo, soffitGeo].forEach((list, i) => list.slice(before[i]).forEach(charlesPart));
+      if (stairGap) { const line = [{ pts: chain.p, heights: chain.heights, hw }], h = nearestOnDeck(line, stairGap.x, stairGap.z), o = nearestOnDeck(line, stairGap.ox, stairGap.oz); if (h && o) body!.gap = { s: h.s, side: o.side, half: CHARLES_GAP }; }
+      if (body && pavingAxis) {
+        body.paving = pavingAxis;
+        body.approach = pavingAxis.approach;
+      }
+      this.charlesBody = body;
+      this.charlesPiers = stations.length;
+    }
+    if (charles) this.addStairs(charles.stairs, terrain, stoneGeo);
+    // Jedna dávka mostů, po oblastech zvlášť přepínáme detaily a ořezáváme podle záběru.
+    // Vzdálená geometrie vynechává zábradlí a parapety.
+    const bounds = new THREE.Box3(), center = new THREE.Vector3();
+    const buckets = new Map<string, { full: THREE.BufferGeometry[]; far: THREE.BufferGeometry[]; near: boolean }>();
+    const add = (geos: THREE.BufferGeometry[], color: THREE.Color, far: boolean, near = false, farOnly = false) => {
+      for (const g of geos) {
+        // Vlastní barva dílu je značka vzoru pro shader (BRIDGE_PATTERN), nepřebarvit.
+        if (!g.userData.ownColor) {
+          const col = new Float32Array(g.attributes.position.count * 3);
+          for (let i = 0; i < col.length; i += 3) { col[i] = color.r; col[i + 1] = color.g; col[i + 2] = color.b; }
+          g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        }
+        g.deleteAttribute('uv');
+        const c = bounds.setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute).getCenter(center);
+        const size = near ? 60 : Bridges.CELL;
+        const k = `${Math.floor(c.x / size)},${Math.floor(c.z / size)},${near ? 1 : 0}`;
+        const b = buckets.get(k) ?? buckets.set(k, { full: [], far: [], near }).get(k)!;
+        if (!farOnly) b.full.push(g);
+        if (far) b.far.push(g); // sloučení z dílů jen čte
+      }
+    };
+    add(deckGeo, deckMat.color, true);
+    add(deckTreads, deckMat.color, false);
+    add(pierGeo, stoneMat.color, true);
+    add(pavingGeo, pavingMat.color, true);
+    add(pavingTreads, pavingMat.color, false);
+    add(pavingFar, pavingMat.color, true, false, true);
+    add(copingGeo, copingMat.color, false);
+    add(asphaltGeo, asphaltMat.color, true);
+    add(trackGeo, trackMat.color, false);
+    add(archGeo, stoneMat.color, true);
+    add(ringGeo, ringMat.color, false);
+    add(soffitGeo, soffitMat.color, true);
+    add(stoneGeo, stoneMat.color, false);
+    add(railGeo, railMat.color, false);
+    add(funicular.flatMap((f) => f.rails), railMat.color, true);
+    add(panels.map(panelRail), new THREE.Color(PANEL_RAIL_COLOR), false);
+    add(balusterGeo, railMat.color, false);
+    add(kampaRails, new THREE.Color(KAMPA_RAIL), false);
+    add(troja.ledges, new THREE.Color(TROJA_CONCRETE), true);
+    add(troja.paving, new THREE.Color(TROJA_PAVING), true);
+    add(troja.wet, new THREE.Color(TROJA_WET), true);
+    add(troja.joints, new THREE.Color(TROJA_WET), false);
+    add(troja.frame, new THREE.Color(TROJA_STEEL), true);
+    add(troja.detail, new THREE.Color(TROJA_STEEL), false);
+    for (const { geo, color, far } of historicPieces) add([geo], new THREE.Color(color), far, !far);
+    for (const { geo, color, far, close } of manesPieces) add([geo], new THREE.Color(color), far && !close, close);
+    this.weatherMaterial = bridgeMaterial(deckMat.color, pavingMat.color, stoneMat.color, soffitMat.color, asphaltMat.color, railMat.color, this.portalMask, this.charlesBody?.water ?? 0);
+    this.batch = new ColorBatch(this.weatherMaterial, { name: 'bridges', instances: buckets.size + 1, vertices: 65536 });
+    ultraBridge(this.weatherMaterial, this.batch.mesh);
+    // oblasti po řádcích (z, pak x) a nejdřív všechny plné geometrie, pak všechny vzdálené: geometrie sousedních
+    // oblastí téže úrovně leží v dávce za sebou a bez WEBGL_multi_draw (Firefox) se nakreslí jedním voláním
+    // (core/multiDrawFallback.ts)
+    const cell = (k: string) => k.split(',').map(Number);
+    const list = [...buckets.entries()].sort(([a], [b]) => cell(a)[1] - cell(b)[1] || cell(a)[0] - cell(b)[0]).map(([, b]) => b);
+    const fulls = list.map((b) => mergeGeos(b.full));
+    // části mostů, které v Ultra střídá podrobné těleso (showBody)
+    const fullIds = fulls.map((g, i) => this.track(this.batch.addGeometry(g), list[i].full));
+    const farIds = list.map((b) => (b.far.length ? this.track(this.batch.addGeometry(mergeGeos(b.far)), b.far) : -1));
+    for (const [k, fullId] of fullIds.entries()) {
+      const sphere = fulls[k].boundingSphere!.clone();
+      this.cells.push({ id: this.batch.addInstance(fullId), fullId, farId: farIds[k], levels: [fullId, farIds[k], farIds[k], farIds[k]], level: 0, sphere, near: list[k].near });
+    }
+    // bez WEBGL_multi_draw: viditelné oblasti jedním kreslením ze složených indexů (core/multiDrawFallback.ts)
+    this.batch.mesh.userData.fallbackCompact = true;
+    this.group.add(this.batch.mesh);
+    this.coarse = this.coarseLevels(list.map((b) => b.far));
+  }
+
+  /** Mostní prvky povrchových ramp nesmějí překrývat otevřenou vozovku v portálovém zářezu. */
+  setTunnelPortalCuts(cuts: readonly number[][], height: (x: number, z: number) => number): void {
+    const masks = mergePortalMaskCuts(cuts);
+    // Přebytečné výřezy vynech: jen by se nad nimi kreslil most, kvůli tomu nesmí spadnout načítání grafu.
+    if (masks.length > MAX_PORTAL_CUTS) console.warn(`Výřezů mostů u portálů je ${masks.length}, vejde se ${MAX_PORTAL_CUTS}.`);
+    for (let i = 0; i < MAX_PORTAL_CUTS; i++) {
+      const cut = masks[i];
+      if (!cut) {
+        this.portalMask.axes.value[i].set(0, 0, 0, 0);
+        this.portalMask.limits.value[i].set(0, 0, 0, 0);
+        continue;
+      }
+      let [ax, az, bx, bz, radius] = cut;
+      const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz) || 1;
+      const previous = i ? masks[i - 1] : undefined;
+      const startsPortal = !previous || Math.hypot(previous[2] - ax, previous[3] - az) > 0.02;
+      // Zářez, který začíná před ústím, navazuje na mostovku přesně; o jeho délku je kratší i prostor před ním.
+      const lead = cut[10] ?? 0, approach = Math.max(0, PORTAL_BRIDGE_APPROACH - lead);
+      const roadDeckStart = startsPortal ? approach - (lead ? 0 : PORTAL_BRIDGE_DECK_OVERLAP) : 0;
+      if (startsPortal) {
+        ax -= (dx / length) * approach;
+        az -= (dz / length) * approach;
+      }
+      const y0 = height(ax, az), y1 = height(bx, bz);
+      this.portalMask.axes.value[i].set(ax, az, bx, bz);
+      this.portalMask.limits.value[i].set(radius, Math.min(y0, y1) - PORTAL_BRIDGE_BELOW_GROUND, Math.max(y0, y1) + 2.6, roadDeckStart);
+    }
+    this.portalMask.count.value = masks.length;
+  }
+
+  /** Výřezy se ve shaderu všech mostů počítají jen v dohledu ústí (stejně jako u terénu a silnic). */
+  setPortalView(on: boolean): void {
+    const mat = this.weatherMaterial as THREE.MeshStandardMaterial & { defines: Record<string, string> };
+    on &&= this.portalMask.count.value > 0;
+    if (('TUNNEL_CUT' in mat.defines) === on) return;
+    if (on) mat.defines.TUNNEL_CUT = ''; else delete mat.defines.TUNNEL_CUT;
+    mat.needsUpdate = true;
+  }
+
+  // Při 500 m držel bližší most v plném detailu i vzdálené mosty ve stejné oblasti.
+  static readonly CELL = 250;
+  /** vzdálenost (vodorovně od okraje oblasti), od které se kreslí vzdálená geometrie */
+  static readonly FAR_LOD = LOD_DIST.bridges[0];
+  private batch: ColorBatch;
+  private cells: { id: number; fullId: number; farId: number; levels: number[]; level: number; sphere: THREE.Sphere; near: boolean }[] = [];
+
+  /** osa, oblouky a pilíře Karlova mostu pro podrobné těleso v Ultra (ultra/landmarks/bridge.ts) */
+  charlesBody: CharlesBody | null = null;
+  /** osa, klenby a pilíře Palackého mostu pro podrobné těleso v Ultra (ultra/landmarks/palackeho.ts) */
+  palackehoBody: PalackehoBody | null = null;
+  /** osa, oblouky a pilíře Čechova mostu pro ocelovou konstrukci v Ultra (ultra/landmarks/cech.ts) */
+  cechBody: CechBody | null = null;
+  /** osa, klenby a pilíře mostu Legií pro podrobné těleso v Ultra (ultra/landmarks/legii.ts) */
+  legiiBody: LegiiBody | null = null;
+  private readonly bodyRanges: { body: BridgeBody; id: number; from: number; count: number; saved: Float32Array | null }[] = [];
+  private readonly hiddenBodies = new Set<BridgeBody>();
+  /** zapamatuje si v geometrii `id` rozsahy vrcholů, které patří tělesům střídaným v Ultra */
+  private track(id: number, geos: THREE.BufferGeometry[]): number {
+    let from = 0;
+    for (const g of geos) {
+      const count = g.attributes.position.count, body = g.userData.body as BridgeBody | undefined;
+      if (body) {
+        const l = this.bodyRanges[this.bodyRanges.length - 1];
+        if (l && l.body === body && l.id === id && l.from + l.count === from) l.count += count;
+        else this.bodyRanges.push({ body, id, from, count, saved: null });
+      }
+      from += count;
+    }
+    return id;
+  }
+  /** skryje nebo vrátí těleso mostu v dávce (vrcholy do jednoho bodu, bez dalšího kreslení) */
+  showBody(body: BridgeBody, shown: boolean): void {
+    if (shown) this.hiddenBodies.delete(body); else this.hiddenBodies.add(body);
+    for (const r of this.bodyRanges) if (r.body === body) this.showRange(r, shown);
+  }
+  private showRange(r: (typeof this.bodyRanges)[number], shown: boolean): void {
+    if (shown === !r.saved) return;
+    const g = this.batch.mesh.geometry.attributes.position as THREE.BufferAttribute, a = g.array as Float32Array;
+    const at = (this.batch.mesh.getGeometryRangeAt(r.id)!.vertexStart + r.from) * 3, n = r.count * 3;
+    if (shown) { a.set(r.saved!, at); r.saved = null; } else { r.saved = a.slice(at, at + n); for (let i = 3; i < n; i++) a[at + i] = a[at + i % 3]; }
+    g.addUpdateRange(at, n);
+    g.needsUpdate = true;
+  }
+
+  /** rozpracovaná stavba hrubých úrovní, null = hotovo */
+  private coarse: Generator<void, void> | null = null;
+  /**
+   * Hrubé úrovně pro velkou vzdálenost po krocích do `budgetMs` (aspoň jeden krok). Do té doby se z dálky kreslí
+   * vzdálená geometrie, takže načítání na ně nečeká. Vrací true, když jsou hotové.
+   */
+  buildCoarse(budgetMs: number): boolean {
+    const end = performance.now() + budgetMs;
+    while (this.coarse) {
+      if (this.coarse.next().done) this.coarse = null;
+      if (performance.now() >= end) break;
+    }
+    return !this.coarse;
+  }
+  /** Dvě hrubší úrovně pro panorama z výšky, těleso pro Ultra zvlášť, aby se dalo skrýt. Krok = jedna oblast. */
+  private *coarseLevels(far: THREE.BufferGeometry[][]): Generator<void, void> {
+    const parts: THREE.BufferGeometry[][] = [], sphere = new THREE.Sphere();
+    const alike = (from: THREE.BufferGeometry, to: THREE.BufferGeometry) => { to.userData.body = from.userData.body; return to; };
+    for (const [level, cell, rise] of [[2, 10, 3], [3, 20, 4]] as const) {
+      let ready: { k: number; seen: THREE.BufferGeometry[]; merged: THREE.BufferGeometry }[] = [];
+      for (let k = 0; k < far.length; k++) {
+        const from = level === 3 ? parts[k] : [...new Set(far[k].map((g) => g.userData.body as BridgeBody | undefined))].map((body) => {
+          const g = mergeGeos(far[k].filter((f) => f.userData.body === body)); g.userData.body = body; return g;
+        });
+        far[k] = [];
+        parts[k] = from.map((g) => alike(g, coarseGeometry(g, cell, rise))).filter((g) => g.index!.count);
+        // Podhledy až nakonec: podle nich se při zjednodušení pozná dolní hrana mostovky.
+        const seen = parts[k].map((g) => alike(g, withoutUndersides(g))).filter((g) => g.index!.count);
+        if (seen.length) ready.push({ k, seen, merged: mergeGeos(seen) });
+        // Do dávky po skupinách: Firefox po každé změně indexů skládá své kreslení znovu.
+        if (ready.length === COARSE_GROUP || (k === far.length - 1 && ready.length)) {
+          yield;
+          for (const r of ready) {
+            const ranges = this.bodyRanges.length, id = this.track(this.batch.addGeometry(r.merged), r.seen);
+            // koule pro výběr v záběru ještě z celého tvaru, skryté těleso ji nesmí zmenšit
+            this.batch.mesh.getBoundingSphereAt(id, sphere);
+            for (const b of this.bodyRanges.slice(ranges)) if (this.hiddenBodies.has(b.body)) this.showRange(b, false);
+            // Drobný most, který by po zjednodušení zmizel, zůstane v jemnější úrovni.
+            for (let i: number = level; i < 4; i++) this.cells[r.k].levels[i] = id;
+          }
+          ready = [];
+        }
+        yield;
+      }
+    }
+  }
+
+  /** Existing bridge draw batch reused by batched sculptural accessories in Landmarks. */
+  get landmarkBatch(): ColorBatch { return this.batch; }
+
+  /** mosty kreslit jen do dohledu (výš nad městem dál), z dálky bez zábradlí */
+  /** frac = podíl dohledu z výšky podle kvality (viz viewFraction v Game), scale = měřítko prahů podle dohledu (lodScale) */
+  updateVisibility(cam: THREE.Vector3, frac = 1, scale = 1): void {
+    const max = cam.y > 120 ? 6000 * frac : 2500;
+    for (const c of this.cells) {
+      const d = Math.hypot(c.sphere.center.x - cam.x, c.sphere.center.z - cam.z, Math.max(0, cam.y - c.sphere.center.y)) - c.sphere.radius;
+      // Za hranicí oblasti může ležet samotné zábradlí bez vzdálené geometrie.
+      c.level = bridgeLevel(d, scale, c.level);
+      const geometry = c.near ? c.fullId : c.levels[c.level];
+      this.batch.setVisible(c.id, geometry >= 0 && d < (c.near ? 95 : max));
+      if (geometry >= 0) this.batch.setGeometry(c.id, geometry);
+    }
+  }
+
+  /**
+   * Karlův most: osa spojená z úseků OSM, výškový profil desky (charlesLayout.charlesProfile: od úrovně ulice
+   * u mosteckých věží nájezdy na plošinu ve výšce horního konce schodiště z Kampy, 50 schodů nad terénem v patě)
+   * a schodiště. `gap` = bod osy, kde na most ústí schodiště, a horní konec schodiště vně mostu (mezera v parapetu).
+   */
+  private charlesPlan(parts: ArrayLike<number>[], terrain: Terrain): { height: (x: number, z: number) => number; stairs: StairRun[]; gap: { x: number; z: number; ox: number; oz: number } } | null {
+    const axis = chainLines(parts.map((p) => ({ p, heights: new Array<number>(p.length / 2).fill(0) })));
+    if (!axis) return null;
+    const a = axis.p, n = a.length / 2, L = cumLength(a)[n - 1];
+    // úroveň ulice za koncem: terén v koncovém vrcholu, nebo 6 m za ním, je-li výš (jako `street` u ostatních mostů)
+    const end = (e: number, f: number) => {
+      const dx = a[e * 2] - a[f * 2], dz = a[e * 2 + 1] - a[f * 2 + 1], l = Math.hypot(dx, dz) || 1;
+      const bx = a[e * 2] + (dx / l) * 6, bz = a[e * 2 + 1] + (dz / l) * 6;
+      const h = terrain.heightAt(a[e * 2], a[e * 2 + 1]);
+      return (terrain.isWater(bx, bz) ? h : Math.max(h, terrain.heightAt(bx, bz))) + 0.15;
+    };
+    const endA = end(0, 1), endB = end(n - 1, n - 2);
+    const deck: DeckLine = { pts: a, heights: axis.heights, hw: CHARLES_HW };
+    const flights = KAMPA_STAIRS.map((f) => ({ from: toLocal(f.from[0], f.from[1]), to: toLocal(f.to[0], f.to[1]), steps: f.steps }));
+    const stairs = stairRuns(flights, terrain.heightAt(flights[0].from[0], flights[0].from[1]), deck);
+    if (!stairs.length) return null;
+    const top = stairs[stairs.length - 1].ha;
+    const last = stairs[stairs.length - 1], g = nearestOnDeck([deck], last.bx, last.bz)!;
+    return {
+      height: (x, z) => charlesProfile(nearestOnDeck([deck], x, z)!.s, L, endA, endB, top),
+      stairs,
+      gap: { x: g.px, z: g.pz, ox: last.ax, oz: last.az },
+    };
+  }
+
+  /**
+   * Schodiště na Kampu: ramena po schodech (kvádr od terénu po stupeň), podesty a nástup jako plné bloky; plochy
+   * pro výšku povrchu (deckAt, po rameni plynulý sklon) a stěny kolize na volných stranách (vnější strana dolních
+   * ramen kromě paty, vnitřní strana horních ramen kromě nástupu, okraje podest).
+   */
+  private addStairs(runs: StairRun[], terrain: Terrain, out: THREE.BufferGeometry[]): void {
+    const top = Math.max(...runs.map((r) => r.hb)) + 1.2;
+    const foot = runs[0];
+    runs.forEach((r, i) => {
+      this.addSeg({ ax: r.ax, az: r.az, bx: r.bx, bz: r.bz, ha: r.ha, hb: r.hb, hw: r.hw });
+      const dx = r.bx - r.ax, dz = r.bz - r.az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+      const base = Math.min(terrain.heightAt(r.ax, r.az), terrain.heightAt(r.bx, r.bz)) - 0.5;
+      const ang = Math.atan2(dx, dz);
+      const block = (t0: number, t1: number, y: number, extra = 0) => {
+        const l = (t1 - t0) * len + extra;
+        const g = new THREE.BoxGeometry(r.hw * 2, y - base, l);
+        g.rotateY(ang);
+        const t = (t0 + t1) / 2;
+        g.translate(r.ax + dx * t, (y + base) / 2, r.az + dz * t);
+        out.push(g);
+      };
+      if (r.steps > 0) for (let k = 0; k < r.steps; k++) block(k / r.steps, (k + 1) / r.steps, r.ha + ((r.hb - r.ha) * (k + 1)) / r.steps, 0.02);
+      else block(0, 1, r.ha, r.hw * 2);
+      // normála ramene směrem od osy mostu
+      const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+      let nx = -uz, nz = ux;
+      const h = nearestOnDeck(this.named.filter((l) => l.name === 'Karlův most'), mx, mz);
+      if (h && nx * (mx - h.px) + nz * (mz - h.pz) < 0) { nx = -nx; nz = -nz; }
+      const wall = (t0: number, t1: number, side: number) => {
+        const o = r.hw * side;
+        this.walls.push({ ax: r.ax + ux * t0 + nx * o, az: r.az + uz * t0 + nz * o, bx: r.ax + ux * t1 + nx * o, bz: r.az + uz * t1 + nz * o, base: base - 0.5, top });
+      };
+      const kind = i % 3;
+      if (i === runs.length - 1) return;
+      if (kind === 0) wall(1.6, len + r.hw, 1);
+      else if (kind === 2) wall(0, len - 1.6, -1);
+      else {
+        // podesta: okraj na straně od paty schodiště
+        const side = -uz * (mx - foot.ax) + ux * (mz - foot.az) >= 0 ? 1 : -1;
+        const px = -uz * side * r.hw, pz = ux * side * r.hw;
+        this.walls.push({ ax: r.ax - ux * r.hw + px, az: r.az - uz * r.hw + pz, bx: r.bx + ux * r.hw + px, bz: r.bz + uz * r.hw + pz, base: base - 0.5, top });
+      }
+    });
+  }
+
+  /** Souvislá plocha na opěrné zdi (`malovankaPlates.ts`): vršek, boky, podhled, vozovky a jedno zábradlí po volném okraji. */
+  private addPlate({ plate, grid, floor }: { plate: (typeof MALOVANKA_PLATES)[number]; grid: ReturnType<typeof plateGrid>; floor: (x: number, z: number) => number | null },
+    terrain: Terrain, deck: THREE.BufferGeometry[], soffit: THREE.BufferGeometry[], asphalt: THREE.BufferGeometry[], fence: RailPiece[]): void {
+    const THICK = 0.6, up = [0, 1, 0], down = [0, -1, 0], low = (r: number[][]) => r.map(([x, y, z]) => [x, y - THICK, z]);
+    // dlažbu, vozovku a obrubníky kreslí silniční síť (roadGeometry.ts), deska pod nimi je vidět jen z dálky, kde síť mizí
+    const sunk = grid.map((r) => r.map(([x, y, z]) => [x, y - 0.06, z]));
+    for (let i = 1; i < grid.length; i++) {
+      deck.push(strip(sunk[i], sunk[i - 1], grid[i].map(() => up)));
+      soffit.push(strip(low(grid[i]), low(grid[i - 1]), grid[i].map(() => down)));
+    }
+    const line = plateOutline(grid);
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1], line[i]], len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      if (len < 1e-6) continue;
+      // obvod běží proti směru hodin při pohledu shora se z dolů: ven míří pravá normála (dz, −dx)
+      const nx = (b[2] - a[2]) / len, nz = -(b[0] - a[0]) / len;
+      deck.push(strip(low([a, b]), [a, b], [[nx, 0, nz], [nx, 0, nz]]));
+      const x = (a[0] + b[0]) / 2 + nx * 0.6, z = (a[2] + b[2]) / 2 + nz * 0.6, y = (a[1] + b[1]) / 2, dock = this.deckAt(x, z);
+      if (terrain.heightAt(x, z) > y - 0.6 || (dock !== null && Math.abs(dock - y) < 1)) continue;
+      fence.push({ ax: a[0] - nx * 0.1, az: a[2] - nz * 0.1, bx: b[0] - nx * 0.1, bz: b[2] - nz * 0.1, ha: a[1], hb: b[1] });
+    }
+    const xs = line.map((p) => p[0]), zs = line.map((p) => p[2]);
+    this.addSeg({ ax: Math.min(...xs), az: Math.min(...zs), bx: Math.max(...xs), bz: Math.max(...zs), ha: 0, hb: 0, hw: 0, floorAt: floor });
+    for (const p of plate.axes) for (let i = 2; i < p.length; i += 2) {
+      const n = Math.ceil(Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) / 1.5), at = (k: number, j: number) => p[i - 2 + j] + (p[i + j] - p[i - 2 + j]) * k / n;
+      for (let k = 0; k < n; k++) {
+        const s = { ax: at(k, 0), az: at(k, 1), bx: at(k + 1, 0), bz: at(k + 1, 1), hw: 0, ha: 0, hb: 0 };
+        s.ha = floor(s.ax, s.az) ?? floor(s.bx, s.bz) ?? 0; s.hb = floor(s.bx, s.bz) ?? s.ha;
+        for (const o of [-2.4375, -0.8125, 0.8125, 2.4375]) asphalt.push(topStrip(s, o, 1.625, -0.01, floor, i + 2 < p.length && k === n - 1 ? 0.8 : 0.1));
+      }
+    }
+  }
+
+  private addCertovka(terrain: Terrain, paving: THREE.BufferGeometry[], deck: THREE.BufferGeometry[],
+    masonry: THREE.BufferGeometry[], stone: THREE.BufferGeometry[], metal: THREE.BufferGeometry[]): void {
+    const ground = (x: number, z: number) => terrain.heightAt(x, z);
+    const { span, west, east, underside } = certovkaBridgeProfile(terrain.waterLevelAsl, ground);
+    this.addSeg({ ...west, clipStartCap: true });
+    this.addSeg({ ...span, clipStartCap: true, clipEndCap: true });
+    this.addSeg(east[0]);
+    this.addSeg({ ...east[1], clipEndCap: true });
+
+    const parts = [west, span, ...east];
+    const headings = parts.map(s => deckFrame(s.ax, s.az, s.bx, s.bz));
+    const joint = (a: number, b: number) => {
+      const first = headings[a], next = headings[b];
+      const m = 1 + first.ux * next.ux + first.uz * next.uz;
+      return [(first.uz + next.uz) / m, -(first.ux + next.ux) / m];
+    };
+    const edges = [joint(0, 0), joint(1, 1), joint(1, 1), joint(2, 3), joint(3, 3)];
+    for (const [i, s] of parts.entries()) {
+      const corners = (side: number) => [s.ax, s.bx].map((x, end) => {
+        const [nx, nz] = edges[i + end];
+        return [x + nx * s.hw * side, end ? s.hb : s.ha, (end ? s.bz : s.az) + nz * s.hw * side];
+      });
+      const a = corners(1), b = corners(-1);
+      const top = [0, 1, 0];
+      paving.push(strip(a, b, [top, top]));
+      const foot = (row: number[][]) => row.map(([x, y, z]) => [
+        x, s === span ? underside : Math.min(y - 0.08, ground(x, z) - 0.08), z,
+      ]);
+      const { uz, ux } = headings[i];
+      const outer = [uz, 0, -ux], inner = [-uz, 0, ux];
+      const lowA = foot(a), lowB = foot(b);
+      masonry.push(strip(lowA, a, [outer, outer]), strip(lowB, b, [inner, inner]));
+      if (s === span) {
+        deck.push(strip(lowA, lowB, [[0, -1, 0], [0, -1, 0]]));
+        const west = [-ux, 0, -uz], east = [ux, 0, uz];
+        masonry.push(strip([lowA[0], lowB[0]], [a[0], b[0]], [west, west]));
+        masonry.push(strip([lowA[1], lowB[1]], [a[1], b[1]], [east, east]));
+      }
+    }
+
+    // Na jihu zděný parapet, k mlýnu nízký sokl s průhledným zábradlím.
+    const { ux, uz, length } = deckFrame(span.ax, span.az, span.bx, span.bz);
+    const offset = span.hw - 0.25;
+    stone.push(certovkaParapet(span, -offset, 1.1, 0.5), certovkaParapet(span, offset, 0.3, 0.42));
+    metal.push(sideWall(span, offset, 0.06, 0.055, 1.04));
+    for (let t = 0.04; t < 0.98; t += 0.045) {
+      metal.push(sideWall(subSeg(span, t, t + 0.035 / length), offset, 0.77, 0.045, 0.3, 0));
+    }
+    for (const o of [-offset + 0.25, offset - 0.21]) {
+      this.walls.push({
+        ax: span.ax + uz * o, az: span.az - ux * o, bx: span.bx + uz * o, bz: span.bz - ux * o,
+        base: Math.min(span.ha, span.hb), top: Math.max(span.ha, span.hb) + 1.1,
+      });
+    }
+  }
+
+  /** Přístavní můstek: tenká deska, otevřené zábradlí a ponton. Kolize končí přesně s deskou. */
+  private addGangway(dock: Gangway, way: number, hw: number, terrain: Terrain,
+    deckGeo: THREE.BufferGeometry[], railGeo: THREE.BufferGeometry[]): void {
+    const { p, heights, pontoon } = dock, n = heights.length;
+    if (dock.atWall) this.quayGates.push({ x: p[0], z: p[1], half: (hw - 0.06) / Math.max(0.5, dock.atWall), y: heights[0] });
+    const guard = (ax: number, az: number, bx: number, bz: number, ha: number, hb: number) => {
+      addOpenBridgeRail(railGeo, { ax, az, bx, bz, ha, hb, hw: 0 }, 0);
+      this.walls.push({ ax, az, bx, bz, base: Math.min(ha, hb), top: Math.max(ha, hb) + 1 });
+    };
+    for (let i = 0; i < n - 1; i++) {
+      const seg: DeckSeg = { ax: p[2 * i], az: p[2 * i + 1], bx: p[2 * i + 2], bz: p[2 * i + 3],
+        ha: heights[i], hb: heights[i + 1], hw, way, clipStartCap: i === 0 && dock.atQuay, clipEndCap: i === n - 2 };
+      this.addSeg(seg);
+      deckGeo.push(gradedSlab(seg, 0.2));
+      const { ux, uz } = deckFrame(seg.ax, seg.az, seg.bx, seg.bz);
+      // Přes hranu zdi sahá zábradlí až k zábradlí nábřeží, které stojí 0,2 m za ní.
+      const back = i === 0 && dock.atWall ? 0.25 : 0;
+      for (const o of [hw - 0.06, 0.06 - hw]) {
+        if (back) guard(seg.ax + uz * o - ux * back, seg.az - ux * o - uz * back, seg.ax + uz * o, seg.az - ux * o, seg.ha, seg.ha);
+        guard(seg.ax + uz * o, seg.az - ux * o, seg.bx + uz * o, seg.bz - ux * o, seg.ha, seg.hb);
+      }
+    }
+    const x = p[2 * n - 2], z = p[2 * n - 1], h = heights[n - 1];
+    const { ux, uz } = deckFrame(p[2 * n - 4], p[2 * n - 3], x, z);
+    if (!pontoon) return;
+    const deck: DeckSeg = { ...pontoon, way, clipStartCap: true, clipEndCap: true };
+    this.addSeg(deck);
+    // Těleso sahá pod hladinu, ale ne pod dno mělčiny.
+    const water = h - FLOATING_FREEBOARD, depth = FLOATING_FREEBOARD + 0.5;
+    deckGeo.push(gradedSlab(deck, depth));
+    const at = (o: number, d: number): [number, number] => [x + uz * o + ux * d, z + uz * d - ux * o];
+    const w = deck.hw - 0.06, end = Math.hypot(deck.bx - x, deck.bz - z) - 0.06;
+    const outline = [at(hw - 0.06, 0.06), at(w, 0.06), at(w, end), at(-w, end), at(-w, 0.06), at(0.06 - hw, 0.06)];
+    for (let i = 0; i < outline.length - 1; i++) guard(...outline[i], ...outline[i + 1], h, h);
+    // Trup pontonu zastaví loď i plavce; po palubě nad ním se chodí volně.
+    const hull = [at(-deck.hw, 0), at(deck.hw, 0), at(deck.hw, end), at(-deck.hw, end)];
+    for (let i = 0; i < 4; i++) {
+      const [ax, az] = hull[i], [bx, bz] = hull[(i + 1) % 4];
+      this.walls.push({ ax, az, bx, bz, base: Math.min(water - 0.5, terrain.heightAt(ax, az)), top: h - 0.1 });
+    }
+  }
+
+  /** průchody v zábradlí nábřežních zdí, kterými se jde na přístavní můstky */
+  readonly quayGates: QuayGate[] = [];
+
+  /** Kolize nájezdu, kterým se dlažba Karlova mostu dotáhne k břehu. Původní osa pilířů se nemění. */
+  private addCharlesApproaches(chain: { p: number[]; heights: number[] }, paving: CharlesPaving): void {
+    const same = (i: number, j: number) => Math.hypot(paving.p[i * 2] - chain.p[j * 2], paving.p[i * 2 + 1] - chain.p[j * 2 + 1]) < 0.05;
+    const stairAt = paving.cross ? (x: number, z: number) => charlesBankAt(paving, x, z) : undefined;
+    const clipEnd = (x: number, z: number) => {
+      for (const s of this.segsAt(x, z)) {
+        if (Math.hypot(s.ax - x, s.az - z) < 0.05) s.clipStartCap = true;
+        if (Math.hypot(s.bx - x, s.bz - z) < 0.05) s.clipEndCap = true;
+      }
+    };
+    let head = 0;
+    while (head < paving.heights.length && !same(head, 0)) head++;
+    if (head) clipEnd(chain.p[0], chain.p[1]);
+    for (let i = 0; i < head; i++) this.addSeg({
+      ax: paving.p[i * 2], az: paving.p[i * 2 + 1], bx: paving.p[i * 2 + 2], bz: paving.p[i * 2 + 3],
+      ha: paving.heights[i], hb: paving.heights[i + 1], hw: CHARLES_HW, clipStartCap: true, stairAt,
+    });
+    let tail = paving.heights.length - 1;
+    const last = chain.heights.length - 1;
+    while (tail > 0 && !same(tail, last)) tail--;
+    if (tail < paving.heights.length - 1) {
+      clipEnd(chain.p[last * 2], chain.p[last * 2 + 1]);
+      // Půlmetrové úseky by bod 2,7 m od osy braly jako čepici a vyhrál by starší konec mostu.
+      const end = paving.heights.length - 1;
+      const north = paving.north ? Math.max(CHARLES_HW, ...paving.north) : CHARLES_HW;
+      this.addSeg({
+        ax: paving.p[tail * 2], az: paving.p[tail * 2 + 1], bx: paving.p[end * 2], bz: paving.p[end * 2 + 1],
+        ha: paving.heights[tail], hb: paving.heights[end], hw: north, clipEndCap: true,
+        floorAt: (x, z) => {
+          const dx = paving.p[end * 2] - paving.p[tail * 2], dz = paving.p[end * 2 + 1] - paving.p[tail * 2 + 1], l2 = dx * dx + dz * dz || 1;
+          const raw = ((x - paving.p[tail * 2]) * dx + (z - paving.p[tail * 2 + 1]) * dz) / l2;
+          if (raw < -1e-6 || raw > 1 + 1e-6) return null;
+          return charlesBankAt(paving, x, z);
+        },
+      });
+    }
+  }
+
+  /** Kamenný parapet severních zdí OSM, kovová branka v mezeře a jižní parapet nad spádem k vodě. */
+  private addCharlesApproachRails(chain: { p: number[] }, paving: CharlesPaving, terrain: Terrain, stoneGeo: THREE.BufferGeometry[], copingGeo: THREE.BufferGeometry[], railGeo: THREE.BufferGeometry[]): void {
+    const heightAt = (x: number, z: number) => this.deckAt(x, z) ?? terrain.heightAt(x, z);
+    const lift = (x: number, z: number): [number, number, number] => [x, z, heightAt(x, z)];
+    const { runs, gate } = charlesApproachWallLines();
+    const north = runs.map((run) => feetAlong(terrain, densifyWall(run.map(([x, z]) => lift(x, z)))));
+    const gateA = lift(gate[0][0], gate[0][1]), gateB = lift(gate[1][0], gate[1][1]);
+    const addStone = (pts: [number, number, number, number][]) => {
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const seg = wallSeg(pts[i], pts[i + 1]);
+        if (Math.hypot(seg.bx - seg.ax, seg.bz - seg.az) < 0.05) continue;
+        this.parapet(seg, 0, 1.24);
+        this.walls.push({ ax: seg.ax, az: seg.az, bx: seg.bx, bz: seg.bz, base: Math.min(pts[i][3], pts[i + 1][3]), top: Math.max(seg.ha, seg.hb) + 1.24 });
+      }
+      if (pts.length > 1) {
+        stoneGeo.push(charlesPart(tinted(miterWall(pts, 1.1, 0.5), CHARLES_STONE.wall)));
+        copingGeo.push(charlesPart(miterWall(pts, 0.14, 0.6, 1.1)));
+      }
+    };
+    for (const run of north) addStone(run);
+    const southWall = this.charlesSouthApproachWall(chain, paving, terrain);
+    if (southWall.length > 1) addStone(southWall);
+    const gseg = wallSeg(gateA, gateB);
+    this.walls.push({ ax: gseg.ax, az: gseg.az, bx: gseg.bx, bz: gseg.bz, base: Math.min(gseg.ha, gseg.hb) - 0.2, top: Math.max(gseg.ha, gseg.hb) + 1.24 });
+    this.parapet(gseg, 0, 1.24);
+    railGeo.push(sideWall(gseg, 0, 0.08, 0.06, 1.02), sideWall(gseg, 0, 0.08, 0.06, 0.12));
+    const glen = Math.hypot(gseg.bx - gseg.ax, gseg.bz - gseg.az) || 1, gux = (gseg.bx - gseg.ax) / glen, guz = (gseg.bz - gseg.az) / glen;
+    for (let s = 0; s <= glen + 1e-6; s += 0.22) {
+      const px = gseg.ax + gux * Math.min(s, glen), pz = gseg.az + guz * Math.min(s, glen), y = gseg.ha + (gseg.hb - gseg.ha) * Math.min(1, s / glen);
+      railGeo.push(box(0.04, 1.1, 0.04).translate(px, y + 0.55, pz));
+    }
+    paving.approach = { north, gate: { ax: gateA[0], az: gateA[1], bx: gateB[0], bz: gateB[1], y: (gateA[2] + gateB[2]) / 2 }, south: southWall };
+  }
+
+  /** Jižní zeď staroměstského nájezdu tam, kde okraj dlažby klesá k vodě. */
+  private charlesSouthApproachWall(chain: { p: number[] }, paving: CharlesPaving, terrain: Terrain): [number, number, number, number][] {
+    const last = chain.p.length / 2 - 1, end = paving.heights.length - 1;
+    const x0 = chain.p[last * 2], z0 = chain.p[last * 2 + 1], x1 = paving.p[end * 2], z1 = paving.p[end * 2 + 1];
+    const span = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / span, uz = (z1 - z0) / span;
+    const south: [number, number, number][] = [];
+    const [nx, nz] = [uz, -ux];
+    let started = false;
+    for (let d = 11; d <= span + 0.01; d += 0.5) {
+      const x = x0 + ux * d - nx * (CHARLES_HW - 0.25), z = z0 + uz * d - nz * (CHARLES_HW - 0.25);
+      const y = this.deckAt(x0 + ux * d - nx * CHARLES_HW, z0 + uz * d - nz * CHARLES_HW);
+      if (y === null) continue;
+      const drop = y - terrain.heightAt(x0 + ux * d - nx * (CHARLES_HW + 0.6), z0 + uz * d - nz * (CHARLES_HW + 0.6));
+      if (drop > 0.5) {
+        if (!started) south.push([x - ux * 0.45, z - uz * 0.45, y]);
+        south.push([x, z, y]);
+        started = true;
+      } else if (started) {
+        south.push([x, z, y]);
+        break;
+      }
+    }
+    return feetAlong(terrain, densifyWall(south));
+  }
+
+  private addSeg(s: DeckSeg): void {
+    const r = s.hw;
+    const x0 = Math.floor((Math.min(s.ax, s.bx) - r - this.minX) / CELL), x1 = Math.floor((Math.max(s.ax, s.bx) + r - this.minX) / CELL);
+    const z0 = Math.floor((Math.min(s.az, s.bz) - r - this.minZ) / CELL), z1 = Math.floor((Math.max(s.az, s.bz) + r - this.minZ) / CELL);
+    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
+      const k = iz * this.nx + ix;
+      let a = this.grid.get(k);
+      if (!a) { a = []; this.grid.set(k, a); }
+      a.push(s);
+    }
+  }
+
+  /** může ve čtverci od (x, z) o straně `size` být nějaká mostovka? */
+  deckNear(x: number, z: number, size: number): boolean {
+    if (this.stefanik && x + size > 280 && x < 490 && z + size > -930 && z < -570) return true;
+    // o buňku dál: `deckAt` počítá i s 30 cm za hranou desky
+    for (let dz = -1; dz <= size + 1; dz += CELL / 2) for (let dx = -1; dx <= size + 1; dx += CELL / 2) if (this.segsAt(x + dx, z + dz).length) return true;
+    return this.segsAt(x + size + 1, z + size + 1).length > 0;
+  }
+
+  private segsAt(x: number, z: number): readonly DeckSeg[] {
+    return this.grid.get(Math.floor((z - this.minZ) / CELL) * this.nx + Math.floor((x - this.minX) / CELL)) ?? NO_SEGS;
+  }
+
+  /**
+   * Výška desky mostu v bodě nebo null. Přednost mají úseky, nad jejichž délkou bod leží; konec úseku (půlkruh za
+   * posledním vrcholem) jen tam, kde žádný takový není (vnější roh zalomení). Jinak by vodorovný úsek přebil svým
+   * koncem začátek nájezdu a na nájezdu by vznikl schod.
+   */
+  deckAt(x: number, z: number): number | null {
+    const upper = this.stefanikDeckAt(x, z);
+    if (upper !== null) return upper;
+    const arr = this.segsAt(x, z);
+    let best: number | null = null, cap: number | null = null;
+    for (const s of arr) {
+      if (s.floorAt) {
+        const h = s.floorAt(x, z);
+        if (h !== null && (best === null || h > best)) best = h;
+        continue;
+      }
+      const dx = s.bx - s.ax, dz = s.bz - s.az;
+      const l2 = dx * dx + dz * dz || 1;
+      const raw = ((x - s.ax) * dx + (z - s.az) * dz) / l2;
+      if ((raw < 0 && s.clipStartCap) || (raw > 1 && s.clipEndCap)) continue;
+      const t = Math.max(0, Math.min(1, raw));
+      const px = s.ax + dx * t, pz = s.az + dz * t;
+      if (Math.hypot(x - px, z - pz) <= s.hw + 0.3) {
+        const h = s.stairAt?.(x, z) ?? s.ha + (s.hb - s.ha) * t;
+        if (raw === t) { if (best === null || h > best) best = h; }
+        else if (cap === null || h > cap) cap = h;
+      }
+    }
+    return best ?? cap;
+  }
+}
+
+/** bod na lomené čáře ve vzdálenosti s od začátku, jednotkový směr úseku a výška desky */
+function lineAt(p: ArrayLike<number>, cum: number[], heights: number[], s: number): { x: number; z: number; ax: number; az: number; y: number } {
+  const n = cum.length;
+  let i = 0;
+  while (i < n - 2 && cum[i + 1] < s) i++;
+  const len = cum[i + 1] - cum[i] || 1, t = Math.max(0, Math.min(1, (s - cum[i]) / len));
+  const dx = p[i * 2 + 2] - p[i * 2], dz = p[i * 2 + 3] - p[i * 2 + 1], l = Math.hypot(dx, dz) || 1;
+  return { x: p[i * 2] + dx * t, z: p[i * 2 + 1] + dz * t, ax: dx / l, az: dz / l, y: heights[i] + (heights[i + 1] - heights[i]) * t };
+}
+
+/** pás čtyřúhelníků mezi řadami bodů a a b; trojúhelníky natočené k normálám `nrm` (lícem ven) */
+export function strip(a: number[][], b: number[][], nrm: number[][]): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  for (let i = 0; i < a.length; i++) { pos.push(...a[i], ...b[i]); nor.push(...nrm[i], ...nrm[i]); }
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i + 1 < a.length; i++) {
+    const a0 = i * 2, b0 = i * 2 + 1, a1 = i * 2 + 2, b1 = i * 2 + 3;
+    v.fromArray(pos, b0 * 3).sub(w.fromArray(pos, a0 * 3));
+    c.fromArray(pos, a1 * 3).sub(w);
+    const flip = v.cross(c).dot(w.fromArray(nrm[i])) < 0;
+    if (flip) idx.push(a0, a1, b0, b0, a1, b1); else idx.push(a0, b0, a1, b0, b1, a1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+/** poloviční šířka Karlova mostu (10 m mezi vnějšími líci parapetů) */
+const CHARLES_HW = 5;
+/** poloviční šířka mezery v parapetu nad schodištěm na Kampu */
+const CHARLES_GAP = 1.4;
+
+/** půdorys pilíře Karlova mostu (6,4 m podél osy, napříč): ve vodě s břitovými zhlavími 4,5 m přes desku, na souši (Kampa) obdélník v líci mostu */
+function cutwaterShape(hw: number, water: boolean, start = -PIER_HALF, end = PIER_HALF): [number, number][] {
+  const u = PIER_HALF;
+  if (!water) return [[start, -hw], [end, -hw], [end, hw], [start, hw]];
+  const v = hw + 1.2, nose = hw + 4.5;
+  return [[-u, -v], [0, -nose], [u, -v], [u, v], [0, nose], [-u, v]];
+}
+
+/** dřevěný ledolam před zhlavím: vyšší a nižší konec od břitu proti proudu, výška nad hladinou a ponor (odhad z fotografie) */
+export const ICE = { high: 2.4, low: 8.8, up: 1.75, down: 0.35 } as const;
+
+/** Půdorys ledolamu do šířky klád (osa a normála pilíře jako u `iceGuard`), rohy dokola pro kolize lodí. */
+export function iceOutline(x: number, z: number, ax: number, az: number, hw: number): [number, number][] {
+  const side = ax >= 0 ? 1 : -1;
+  return ([[-2.05, ICE.high], [2.05, ICE.high], [0.9, ICE.low], [-0.9, ICE.low]] as const).map(([u, v]) => {
+    const n = side * (hw + 4.5 + v);
+    return [x + u * ax - n * az, z + u * az + n * ax];
+  });
+}
+/** ledolam běžného mostu: pět klád sbíhajících se proti proudu (na jih) */
+export function iceGuard(x: number, z: number, ax: number, az: number, hw: number, water: number): THREE.BufferGeometry[] {
+  const side = ax >= 0 ? 1 : -1, nose = hw + 4.5, at = (a: number, o: number, y: number) => new THREE.Vector3(x + a * ax - o * side * az, water + y, z + a * az + o * side * ax);
+  return [-2, -1, 0, 1, 2].map((k) => {
+    const a = at(k * 0.92, nose + ICE.high, ICE.up), b = at(k * 0.36, nose + ICE.low - Math.abs(k) * 0.25, -ICE.down), d = b.clone().sub(a);
+    return new THREE.BoxGeometry(0.4, 0.4, d.length()).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  });
+}
+
+/**
+ * Barvy běžného Karlova mostu; podle nich mu shader dávky dokreslí řady kvádrů, klenáky a krytinu zhlaví (stejný počet
+ * trojúhelníků i vykreslení). Zdivo se od kamene ostatních mostů liší jen o odstín, aby ho shader poznal.
+ */
+const CHARLES_STONE = { wall: new THREE.Color('#70665a'), roof: new THREE.Color('#3d382f') };
+/** klenáky: červená 0,9 a zelená 0,14 = klíč vzoru, modrá = pořadí klenáku / 128 */
+const CHARLES_RING = 0.14;
+/** celé geometrii dá jednu vlastní barvu vrcholů */
+const tinted = (g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry => {
+  const col = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < col.length; i += 3) col.set([c.r, c.g, c.b], i);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.userData.ownColor = true;
+  return g;
+};
+/** deska Karlova mostu: nahoře dlažba, na čelech stejné zdivo jako pod nimi (jinak vypadají jako betonový překlad) */
+const stoneSides = (g: THREE.BufferGeometry, top: THREE.Color): THREE.BufferGeometry => {
+  const n = g.attributes.normal, w = CHARLES_STONE.wall; tinted(g, top);
+  for (let i = 0; i < n.count; i++) if (Math.abs(n.getY(i)) < 0.3) g.attributes.color.setXYZ(i, w.r, w.g, w.b);
+  return g;
+};
+/** okap krytu zhlaví: v polovině výšky mezi hladinou a mostovkou */
+const headTop = (water: number, deck: number): number => water + (deck - water) * 0.5;
+/**
+ * Říční pilíř běžného mostu: břitová zhlaví do poloviny výšky s jehlancovým krytem a nad nimi opěrák se zkosenými
+ * nárožími pod sochy. Rozměry jsou stejné jako v podrobném modelu (ultra/landmarks/bridge.ts).
+ */
+export function pierHeads(x: number, z: number, ax: number, az: number, hw: number, bot: number, water: number, deck: number): THREE.BufferGeometry[] {
+  const cap = headTop(water, deck), d = hw + 2, b = 1.95, u = PIER_HALF, plan = cutwaterShape(hw, true), out: THREE.BufferGeometry[] = [
+    prism(plan, x, z, ax, az, bot, cap), prism([[-u, -hw], [-b, -d], [b, -d], [u, -hw], [u, hw], [b, d], [-b, d], [-u, hw]], x, z, ax, az, cap - 0.1, deck - 1.2),
+  ];
+  const at = ([a, o]: [number, number], y: number) => [x + a * ax + o * az, y, z + a * az - o * ax], pos: number[] = [];
+  for (const side of [-1, 1]) {
+    // okap s přesahem 12 cm: boky a břit zhlaví, vrchol u líce opěráku
+    const e = ([[-u, hw], [-u, hw + 1.2], [0, hw + 4.5], [u, hw + 1.2], [u, hw]] as [number, number][]).map(([a, o]): [number, number] => [a * 1.03, side * (o + 0.12)]), top = at([0, side * d], cap + 2.35);
+    for (let i = 0; i < 4; i++) pos.push(...(side > 0 ? [at(e[i], cap), top, at(e[i + 1], cap)] : [at(e[i], cap), at(e[i + 1], cap), top]).flat());
+  }
+  const roof = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); roof.computeVertexNormals();
+  roof.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); out.push(tinted(roof, CHARLES_STONE.roof));
+  return out;
+}
+
+/** Příčné vzorky nájezdu po půl metru, od −CHARLES_HW do +CHARLES_HW. */
+const CHARLES_CROSS = 0.5;
+function charlesOffsets(): number[] {
+  const out: number[] = [];
+  for (let o = -CHARLES_HW; o <= CHARLES_HW + 1e-6; o += CHARLES_CROSS) out.push(o);
+  return out;
+}
+
+/** Normála pásu dlažby, stejná jako u `deckRibbon`: kladné odsazení je (uz, −ux). */
+function bankNormal(p: ArrayLike<number>, i: number, n: number): [number, number] {
+  const dir = (a: number, b: number) => { const dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+  const u = i ? dir(i - 1, i) : dir(0, 1), v = i < n - 1 ? dir(i, i + 1) : u;
+  const k = 1 / Math.max(0.67, (1 + u[0] * v[0] + u[1] * v[1]) / 2);
+  return [(u[1] + v[1]) / 2 * k, -(u[0] + v[0]) / 2 * k];
+}
+
+function crossHeight(cross: readonly number[], o: number): number {
+  const offs = charlesOffsets(), t = (o - offs[0]) / CHARLES_CROSS;
+  const i = Math.max(0, Math.min(offs.length - 2, Math.floor(t))), f = Math.max(0, Math.min(1, t - i));
+  return cross[i] + (cross[i + 1] - cross[i]) * f;
+}
+
+/** Výška nájezdu v bodě, nebo null mimo dlažbu. */
+function charlesBankAt(paving: CharlesPaving, x: number, z: number): number | null {
+  const cross = paving.cross;
+  if (!cross) return null;
+  let best = { d: Infinity, i: 0, t: 0, o: 0 };
+  for (let i = 0; i < paving.heights.length - 1; i++) {
+    const ax = paving.p[i * 2], az = paving.p[i * 2 + 1], bx = paving.p[i * 2 + 2], bz = paving.p[i * 2 + 3];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, raw = ((x - ax) * dx + (z - az) * dz) / l2;
+    const t = Math.max(0, Math.min(1, raw)), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+    if (d < best.d) best = { d, i, t, o: ((x - px) * dz - (z - pz) * dx) / Math.sqrt(l2) };
+  }
+  const north = paving.north ? paving.north[best.i] + (paving.north[best.i + 1] - paving.north[best.i]) * best.t : CHARLES_HW;
+  if (best.o >= 0 ? best.d > north + 0.02 : best.d > CHARLES_HW + 0.3) return null;
+  if (best.o > CHARLES_HW) return crossHeight(cross[best.i], CHARLES_HW) + (crossHeight(cross[best.i + 1], CHARLES_HW) - crossHeight(cross[best.i], CHARLES_HW)) * best.t;
+  return crossTri(cross[best.i], cross[best.i + 1], best.t, best.o);
+}
+
+/** Výška na stejném trojúhelníku jako `bankRibbon`: úhlopříčka z (i, j) do (i+1, j+1). */
+function crossTri(a: readonly number[], b: readonly number[], t: number, o: number): number {
+  const offs = charlesOffsets(), u = (o - offs[0]) / CHARLES_CROSS;
+  const j = Math.max(0, Math.min(offs.length - 2, Math.floor(u))), f = Math.max(0, Math.min(1, u - j));
+  const h00 = a[j], h10 = b[j], h11 = b[j + 1], h01 = a[j + 1];
+  return t >= f ? h00 + t * (h10 - h00) + f * (h11 - h10) : h00 + f * (h01 - h00) + t * (h11 - h01);
+}
+
+/** Pás dlažby s příčným sklonem: horní plocha, boky a čela. Sdílené vrcholy, aby se vešly do dávky mostů. */
+function bankRibbon(p: number[], cross: number[][], thick: number, southWall?: [number, number, number, number][], north?: number[]): THREE.BufferGeometry {
+  const n = cross.length, offs = charlesOffsets(), m = offs.length, pos: number[] = [], idx: number[] = [];
+  const top = (i: number, j: number) => i * m + j, bot = (i: number, j: number) => n * m + i * m + j;
+  for (const drop of [0, thick]) for (let i = 0; i < n; i++) {
+    const [nx, nz] = bankNormal(p, i, n), x = p[i * 2], z = p[i * 2 + 1];
+    for (let j = 0; j < m; j++) pos.push(x + nx * offs[j], cross[i][j] - drop, z + nz * offs[j]);
+  }
+  const quad = (a: number, b: number, c: number, d: number) => idx.push(a, b, c, a, c, d);
+  const extra = (x: number, y: number, z: number) => { const i = pos.length / 3; pos.push(x, y, z); return i; };
+  for (let i = 1; i < n; i++) for (let j = 1; j < m; j++) quad(top(i - 1, j - 1), top(i, j - 1), top(i, j), top(i - 1, j));
+  for (let i = 1; i < n; i++) for (let j = 1; j < m; j++) quad(bot(i - 1, j), bot(i, j), bot(i, j - 1), bot(i - 1, j - 1));
+  const southAt = (i: number): [number, number] => {
+    const [nx, nz] = bankNormal(p, i, n);
+    return [p[i * 2] + nx * offs[0], p[i * 2 + 1] + nz * offs[0]];
+  };
+  for (let i = 1; i < n; i++) {
+    if (!southWall) quad(top(i - 1, 0), bot(i - 1, 0), bot(i, 0), top(i, 0));
+    else {
+      const [ax, az] = southAt(i - 1), [bx, bz] = southAt(i);
+      const cuts = uncoveredCuts((t) => [ax + (bx - ax) * t, az + (bz - az) * t], (x, z) => wallSpanCovers(x, z, southWall, 0.4));
+      for (const [t0, t1] of cuts) {
+        if (t0 <= 1e-6 && t1 >= 1 - 1e-6) { quad(top(i - 1, 0), bot(i - 1, 0), bot(i, 0), top(i, 0)); continue; }
+        const y0 = cross[i - 1][0], y1 = cross[i][0];
+        const a = extra(ax + (bx - ax) * t0, y0 + (y1 - y0) * t0, az + (bz - az) * t0);
+        const b = extra(ax + (bx - ax) * t0, y0 + (y1 - y0) * t0 - thick, az + (bz - az) * t0);
+        const c = extra(ax + (bx - ax) * t1, y0 + (y1 - y0) * t1 - thick, az + (bz - az) * t1);
+        const d = extra(ax + (bx - ax) * t1, y0 + (y1 - y0) * t1, az + (bz - az) * t1);
+        quad(a, b, c, d);
+      }
+    }
+    if (!(north && (north[i] > CHARLES_HW + 0.02 || north[i - 1] > CHARLES_HW + 0.02))) quad(top(i, m - 1), bot(i, m - 1), bot(i - 1, m - 1), top(i - 1, m - 1));
+  }
+  for (let j = 1; j < m; j++) {
+    quad(top(0, j), bot(0, j), bot(0, j - 1), top(0, j - 1));
+    quad(top(n - 1, j - 1), bot(n - 1, j - 1), bot(n - 1, j), top(n - 1, j));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Prodlouží staroměstský konec Karlova mostu průjezdem věže na náměstí.
+ * Mostovka zůstane v úrovni desky, dokud terén nedosáhne cesty v celé šířce.
+ * Pokles k náměstí se rozloží na osm metrů a před 26. metrem klesne jen k 4,02 m.
+ * Levý okraj leží na kresleném terénu. Poslední půlmetr naváže na výšku chůze. Malostranský konec se nemění.
+ */
+function extendCharlesBanks(chain: { p: number[]; heights: number[] }, terrain: Terrain): CharlesPaving {
+  let p = chain.p.slice(), heights = chain.heights.slice(), grewStart = false, grewEnd = false, extraStart = 0, extraEnd = 0;
+  const grow = (atStart: boolean) => {
+    const n = heights.length, e = atStart ? 0 : n - 1, f = atStart ? 1 : n - 2;
+    const dx = p[e * 2] - p[f * 2], dz = p[e * 2 + 1] - p[f * 2 + 1], len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len, deck = heights[e];
+    // Malostranské čelo je jen o 33 cm nad břehem; díra s vodou je u Starého Města, kde břeh klesá o metry.
+    if (terrain.heightAt(p[e * 2], p[e * 2 + 1]) >= deck - 0.5) return;
+    const extraP: number[] = [];
+    const [nx, nz] = [uz, -ux];
+    let walk = -1;
+    for (let d = 0.5; d <= 32; d += 0.5) {
+      const x = p[e * 2] + ux * d, z = p[e * 2 + 1] + uz * d;
+      extraP.push(x, z);
+      // Konec až chůze v celé šířce dosáhne cesty; kreslený terén je tam už dřív, ale heightAt na pravém okraji ještě klesá.
+      let walked = true;
+      for (let o = -CHARLES_HW; o <= CHARLES_HW + 1e-6; o += 0.5) if (terrain.heightAt(x + nx * o, z + nz * o) < deck - 0.2) walked = false;
+      if (walk < 0 && walked) walk = d;
+      if (walk >= 0 && d >= walk + 0.5) break;
+    }
+    if (!extraP.length) return;
+    if (atStart) { grewStart = true; extraStart = extraP.length / 2; } else { grewEnd = true; extraEnd = extraP.length / 2; }
+    const extraH = Array.from({ length: extraP.length / 2 }, () => deck);
+    if (atStart) {
+      const rp: number[] = [], rh: number[] = [];
+      for (let i = extraH.length - 1; i >= 0; i--) { rp.push(extraP[i * 2], extraP[i * 2 + 1]); rh.push(extraH[i]); }
+      p = [...rp, ...p]; heights = [...rh, ...heights];
+    } else { p.push(...extraP); heights.push(...extraH); }
+  };
+  grow(true); grow(false);
+  if (!grewStart && !grewEnd) return { p, heights };
+  const n = heights.length, offs = charlesOffsets();
+  const cross = heights.map((h) => offs.map(() => h));
+  const end = grewEnd || !grewStart ? n - 1 : 0;
+  const step = end === 0 ? 1 : -1;
+  const drawnAt = (x: number, z: number) => terrain.drawnHeightAt?.(x, z) ?? terrain.heightAt(x, z);
+  const deck = heights[end + step * extraEnd] ?? heights[end];
+  const hold = 4.02, drop = 8, span = extraEnd * 0.5, rise = 0.03;
+  const rows: number[][] = [];
+  // Průchod věží zůstane v úrovni desky. Pokles k 4,02 m skončí kolem 26. metru, do prolákliny vpravo dlažba neklesá.
+  for (let k = 0; k <= extraEnd; k++) {
+    const i = end + step * (extraEnd - k);
+    const along = k * 0.5, remain = span - along;
+    let profile = deck;
+    if (along > span - drop) profile = deck + (hold - deck) * Math.min(1, (along - (span - drop)) / (drop - 0.5));
+    const [nx, nz] = bankNormal(p, i, n), x = p[i * 2], z = p[i * 2 + 1];
+    rows.push(offs.map((o) => {
+      const drawn = drawnAt(x + nx * o, z + nz * o), walked = terrain.heightAt(x + nx * o, z + nz * o);
+      if (remain <= 0) return walked;
+      let y = Math.max(profile, drawn);
+      if (along >= 26 && walked >= hold - 0.03) y = Math.max(y, walked);
+      return y;
+    }));
+  }
+  for (let k = rows.length - 2; k >= 0; k--) for (let j = 0; j < offs.length; j++) {
+    rows[k][j] = Math.max(rows[k + 1][j] - rise, Math.min(rows[k + 1][j] + rise, rows[k][j]));
+  }
+  for (let k = 1; k < rows.length; k++) for (let j = 0; j < offs.length; j++) {
+    rows[k][j] = Math.max(rows[k - 1][j] - rise, Math.min(rows[k - 1][j] + rise, rows[k][j]));
+  }
+  rows[rows.length - 1] = offs.map((o) => {
+    const i = end, [nx, nz] = bankNormal(p, i, n);
+    return terrain.heightAt(p[i * 2] + nx * o, p[i * 2 + 1] + nz * o);
+  });
+  for (let k = 0; k <= extraEnd; k++) {
+    const i = end + step * (extraEnd - k);
+    if (i < 0 || i >= n) continue;
+    cross[i] = rows[k];
+    heights[i] = crossHeight(cross[i], 0);
+  }
+  return { p, heights, cross, body: [extraStart, n - 1 - extraEnd] };
+}
+
+/** OSM zdi nájezdu v místních metrech, včetně úsečky přes mezeru pro líc dlažby. */
+function charlesApproachWallLines(): { runs: [number, number][][]; gate: [[number, number], [number, number]]; paving: [number, number][] } {
+  const runs = CHARLES_APPROACH_WALLS.map((w) => w.nodes.map(([lat, lon]) => toLocal(lat, lon)));
+  const a = runs[0][runs[0].length - 1], b = runs[1][0];
+  return { runs, gate: [a, b], paving: [...runs[0], b, ...runs[1].slice(1)] };
+}
+
+function hitRay(ax: number, az: number, dx: number, dz: number, line: [number, number][]): number | null {
+  let best: number | null = null;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [x1, z1] = line[i], [x2, z2] = line[i + 1], ex = x2 - x1, ez = z2 - z1;
+    const den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((x1 - ax) * ez - (z1 - az) * ex) / den, u = ((x1 - ax) * dz - (z1 - az) * dx) / den;
+    if (t > 0.2 && u >= -0.02 && u <= 1.02 && (best === null || t < best)) best = t;
+  }
+  return best;
+}
+
+/** Severní okraj dlažby nájezdu sahá k vnitřnímu líci zdi OSM, jinde zůstane ±5 m. */
+function fitCharlesApproachNorth(paving: CharlesPaving, chain: { p: number[] }): void {
+  const n = paving.heights.length, last = chain.p.length / 2 - 1;
+  const ex = chain.p[last * 2], ez = chain.p[last * 2 + 1];
+  const ix = chain.p[(last - 1) * 2], iz = chain.p[(last - 1) * 2 + 1], span = Math.hypot(ex - ix, ez - iz) || 1;
+  const ux = (ex - ix) / span, uz = (ez - iz) / span;
+  const { paving: wall } = charlesApproachWallLines();
+  paving.north = Array.from({ length: n }, (_, i) => {
+    const x = paving.p[i * 2], z = paving.p[i * 2 + 1];
+    if ((x - ex) * ux + (z - ez) * uz < 0.05) return CHARLES_HW;
+    const [nx, nz] = bankNormal(paving.p, i, n);
+    const hit = hitRay(x, z, nx, nz, wall);
+    return hit === null ? CHARLES_HW : Math.max(CHARLES_HW, hit - 0.25);
+  });
+}
+
+/** Bod leží u lomené čáry zdi, do `tol` metrů od osy; za začátkem a koncem zdi už nekryje. */
+function wallSpanCovers(x: number, z: number, pts: readonly (readonly number[])[], tol: number): boolean {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+    const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz || 1;
+    const raw = ((x - ax) * dx + (z - az) * dz) / len2;
+    if (i === 0 && raw < 0) continue;
+    if (i + 2 === pts.length && raw > 1) continue;
+    const t = Math.max(0, Math.min(1, raw));
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= tol) return true;
+  }
+  return false;
+}
+
+/** Úseky hrany, které zeď nekryje celé; díl před začátkem a za koncem zůstane. */
+function uncoveredCuts(at: (t: number) => [number, number], covers: (x: number, z: number) => boolean): [number, number][] {
+  const n = 16, flag = Array.from({ length: n + 1 }, (_, k) => { const [x, z] = at(k / n); return covers(x, z); });
+  const cross = (a: number, b: number, covered: boolean) => {
+    for (let k = 0; k < 16; k++) {
+      const m = (a + b) / 2, [x, z] = at(m);
+      if (covers(x, z) === covered) b = m; else a = m;
+    }
+    return (a + b) / 2;
+  };
+  const cuts: [number, number][] = [];
+  let start = flag[0] ? null : 0;
+  for (let k = 1; k <= n; k++) {
+    if (flag[k] === flag[k - 1]) continue;
+    const t = cross((k - 1) / n, k / n, flag[k]);
+    if (flag[k]) { if (start !== null) cuts.push([start, t]); start = null; }
+    else start = t;
+  }
+  if (start !== null) cuts.push([start, 1]);
+  return cuts.filter(([a, b]) => b - a > 1e-4);
+}
+
+/** Severní líc dlažby kryje zeď; v mezeře branky zůstane bok vidět. */
+function northWallCovers(x: number, z: number): boolean {
+  const { runs } = charlesApproachWallLines();
+  return runs.some((run) => wallSpanCovers(x, z, run, 0.45));
+}
+
+/** Pás dlažby od +5 m k vnitřnímu líci severní zdi. */
+function bankNorthStrip(paving: CharlesPaving, thick: number): THREE.BufferGeometry {
+  const n = paving.heights.length, north = paving.north!, cross = paving.cross!, pos: number[] = [], idx: number[] = [];
+  const at = (i: number, o: number, drop: number) => {
+    const [nx, nz] = bankNormal(paving.p, i, n);
+    const y = o <= CHARLES_HW ? crossHeight(cross[i], o) : crossHeight(cross[i], CHARLES_HW);
+    return [paving.p[i * 2] + nx * o, y - drop, paving.p[i * 2 + 1] + nz * o] as const;
+  };
+  for (const drop of [0, thick]) for (let i = 0; i < n; i++) {
+    pos.push(...at(i, CHARLES_HW, drop), ...at(i, north[i], drop));
+  }
+  const quad = (a: number, b: number, c: number, d: number) => idx.push(a, b, c, a, c, d);
+  const extra = (p: readonly [number, number, number]) => { const i = pos.length / 3; pos.push(p[0], p[1], p[2]); return i; };
+  const top = (i: number, k: number) => i * 2 + k, bot = (i: number, k: number) => n * 2 + i * 2 + k;
+  for (let i = 1; i < n; i++) {
+    if (north[i] <= CHARLES_HW + 0.02 && north[i - 1] <= CHARLES_HW + 0.02) continue;
+    quad(top(i - 1, 0), top(i, 0), top(i, 1), top(i - 1, 1));
+    quad(bot(i - 1, 1), bot(i, 1), bot(i, 0), bot(i - 1, 0));
+    const a0 = at(i - 1, north[i - 1], 0), a1 = at(i, north[i], 0);
+    const cuts = uncoveredCuts((t) => [a0[0] + (a1[0] - a0[0]) * t, a0[2] + (a1[2] - a0[2]) * t], northWallCovers);
+    for (const [t0, t1] of cuts) {
+      if (t0 <= 1e-6 && t1 >= 1 - 1e-6) { quad(top(i, 1), bot(i, 1), bot(i - 1, 1), top(i - 1, 1)); continue; }
+      const lerp = (t: number, drop: number) => {
+        const p0 = at(i - 1, north[i - 1], drop), p1 = at(i, north[i], drop);
+        return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t] as [number, number, number];
+      };
+      quad(extra(lerp(t1, 0)), extra(lerp(t1, thick)), extra(lerp(t0, thick)), extra(lerp(t0, 0)));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function wallSeg(a: readonly number[], b: readonly number[]): DeckSeg {
+  return { ax: a[0], az: a[1], bx: b[0], bz: b[1], ha: a[2], hb: b[2], hw: 0.25 };
+}
+
+/** Zem pod zdí: nižší z výšky terénu a kresleného povrchu, na obou lících. */
+function wallGround(terrain: Terrain, x: number, z: number): number {
+  return Math.min(terrain.heightAt(x, z), terrain.drawnHeightAt?.(x, z) ?? terrain.heightAt(x, z));
+}
+
+/** Pata zdi aspoň 0,3 m pod nejnižší zemí na obou stranách. */
+function withFoot(terrain: Terrain, x: number, z: number, y: number, tx: number, tz: number): [number, number, number, number] {
+  const len = Math.hypot(tx, tz) || 1, nx = -tz / len, nz = tx / len;
+  const foot = Math.min(wallGround(terrain, x, z), wallGround(terrain, x + nx * 0.5, z + nz * 0.5), wallGround(terrain, x - nx * 0.5, z - nz * 0.5)) - 0.3;
+  return [x, z, y, foot];
+}
+
+function feetAlong(terrain: Terrain, pts: [number, number, number][]): [number, number, number, number][] {
+  return pts.map(([x, z, y], i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    return withFoot(terrain, x, z, y, b[0] - a[0], b[1] - a[1]);
+  });
+}
+
+function densifyWall(pts: [number, number, number][], step = 0.5): [number, number, number][] {
+  if (pts.length < 2) return pts;
+  const out: [number, number, number][] = [pts[0]];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, az, ay] = pts[i], [bx, bz, by] = pts[i + 1], len = Math.hypot(bx - ax, bz - az);
+    const n = Math.max(1, Math.ceil(len / step - 1e-9));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      out.push([ax + (bx - ax) * t, az + (bz - az) * t, ay + (by - ay) * t]);
+    }
+  }
+  return out;
+}
+
+/** Zeď nebo krycí deska podél lomené čáry; v lomu se líce sejdou bez překryvu. */
+function miterWall(pts: [number, number, number, number][], rise: number, thick: number, base = 0): THREE.BufferGeometry {
+  const dir = (i: number): [number, number] => {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], len = Math.hypot(bx - ax, bz - az) || 1;
+    return [-(bz - az) / len, (bx - ax) / len];
+  };
+  const miter = pts.map((_, i): [number, number] => {
+    const a = dir(Math.max(0, i - 1)), c = dir(Math.min(pts.length - 2, i));
+    const k = 1 / Math.max(0.5, 1 + a[0] * c[0] + a[1] * c[1]);
+    return [(a[0] + c[0]) * k * thick / 2, (a[1] + c[1]) * k * thick / 2];
+  });
+  const pos: number[] = [], idx: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => {
+    const o = pos.length / 3;
+    pos.push(...a, ...b, ...c, ...d);
+    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  };
+  const at = (i: number, side: 1 | -1, y: number) => [pts[i][0] + miter[i][0] * side, y, pts[i][1] + miter[i][1] * side];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    if (Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) < 0.05) continue;
+    const foot = (k: number) => base ? pts[k][2] + base : pts[k][3];
+    const top = (k: number) => pts[k][2] + base + rise;
+    quad(at(i, 1, foot(i)), at(i + 1, 1, foot(i + 1)), at(i + 1, 1, top(i + 1)), at(i, 1, top(i)));
+    quad(at(i + 1, -1, foot(i + 1)), at(i, -1, foot(i)), at(i, -1, top(i)), at(i + 1, -1, top(i + 1)));
+    quad(at(i, 1, top(i)), at(i + 1, 1, top(i + 1)), at(i + 1, -1, top(i + 1)), at(i, -1, top(i)));
+    quad(at(i, -1, foot(i)), at(i + 1, -1, foot(i + 1)), at(i + 1, 1, foot(i + 1)), at(i, 1, foot(i)));
+    if (i === 0) quad(at(i, -1, foot(i)), at(i, 1, foot(i)), at(i, 1, top(i)), at(i, -1, top(i)));
+    if (i + 2 === pts.length) quad(at(i + 1, 1, foot(i + 1)), at(i + 1, -1, foot(i + 1)), at(i + 1, -1, top(i + 1)), at(i + 1, 1, top(i + 1)));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Spojí úseky lomených čar se společnými konci (do `tol` m) do jedné čáry od prvního úseku oběma směry, úseky obrátí
+ * podle potřeby; společný vrchol jen jednou. Úseky, které na řetěz nenavazují, vynechá. null = žádný úsek.
+ */
+export function chainLines(parts: { p: ArrayLike<number>; heights: number[] }[], tol = 1): { p: number[]; heights: number[] } | null {
+  if (!parts.length) return null;
+  const pts = (q: { p: ArrayLike<number> }) => Array.from({ length: q.p.length / 2 }, (_, i) => [q.p[i * 2], q.p[i * 2 + 1]]);
+  let chain = pts(parts[0]).map((v, i) => [...v, parts[0].heights[i]]);
+  const left = parts.slice(1).map((q) => pts(q).map((v, i) => [...v, q.heights[i]]));
+  const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
+  for (let found = true; found && left.length;) {
+    found = false;
+    for (let k = 0; k < left.length; k++) {
+      const q = left[k], head = chain[0], tail = chain[chain.length - 1];
+      if (near(tail, q[0])) chain = [...chain, ...q.slice(1)];
+      else if (near(tail, q[q.length - 1])) chain = [...chain, ...q.reverse().slice(1)];
+      else if (near(head, q[q.length - 1])) chain = [...q.slice(0, -1), ...chain];
+      else if (near(head, q[0])) chain = [...q.reverse().slice(0, -1), ...chain];
+      else continue;
+      left.splice(k, 1);
+      found = true;
+      break;
+    }
+  }
+  return { p: chain.flatMap((v) => [v[0], v[1]]), heights: chain.map((v) => v[2]) };
+}
+
+/** poloviční délka pilíře Karlova mostu po ose (cutwaterShape) */
+const PIER_HALF = 3.2;
+
+/**
+ * Oblouky Karlova mostu (16 kamenných oblouků, prague.eu): segmentové klenby mezi líci pilířů a od opěr na břehu
+ * (kde deska dosedá níž než 2,5 m nad terén) k prvnímu a poslednímu pilíři. Pod deskou plné čelní zdi (poprsní
+ * zdivo), podhled klenby a na čelech tmavší pás klenáků. Vrchol klenby 0,8 m pod deskou (klenák), vzepětí nejvýš
+ * 0,4 rozpětí a 0,5 m nad hladinou nebo terénem; kde deska leží nízko nad terénem (nájezd u Malostranské věže), se
+ * oblouk nevejde a vynechá se. Mimo oblouky a pilíře (`piers` = postavené pilíře) plné zdivo pod deskou až k zemi.
+ * Podhledy kleneb do `soffit` (vlastní barva vrcholů). Vrací počet oblouků.
+ */
+function charlesArches(p: ArrayLike<number>, cum: number[], heights: number[], hw: number, stations: number[], piers: number[], terrain: Terrain, out: THREE.BufferGeometry[], ring: THREE.BufferGeometry[], soffit: THREE.BufferGeometry[],
+  vault: ReturnType<typeof kampaVault>, body: CharlesBody): number {
+  let count = 0;
+  const covered: [number, number][] = piers.map((s) => [s - PIER_HALF, s + PIER_HALF]);
+  const L = cum[cum.length - 1];
+  const ground = (x: number, z: number) => (terrain.isWater(x, z) ? terrain.waterLevelAt(x, z) : terrain.heightAt(x, z));
+  const clear = (s: number) => { const q = lineAt(p, cum, heights, s); return q.y - 1.4 - ground(q.x, q.z); };
+  const abut = (from: number, dir: 1 | -1): number | null => {
+    for (let s = from; dir > 0 ? s < L / 2 : s > L / 2; s += dir) if (clear(s) > 2.5) return s;
+    return null;
+  };
+  for (const sp of archSpans(stations, PIER_HALF, abut(0, 1), abut(L, -1))) {
+    const measured = vault && sp.s0 === vault.west + PIER_HALF && sp.s1 === vault.east - PIER_HALF ? vault.sections : null;
+    const span = sp.s1 - sp.s0, steps = measured ? measured.length - 1 : Math.max(12, Math.ceil(span / 1.2));
+    const ss = measured?.map(q => q.s) ?? Array.from({ length: steps + 1 }, (_, i) => sp.s0 + (span * i) / steps);
+    const qs = ss.map((s) => lineAt(p, cum, heights, s));
+    const crown = Math.min(...qs.map((q) => q.y)) - 1.4 - 0.8;
+    const low = Math.max(...[qs[0], qs[steps]].map((q) => ground(q.x, q.z)));
+    const rise = Math.min(crown - low - 0.5, span * 0.4);
+    if (!measured && rise < 0.6) continue;
+    const ar = measured ?? ss.map((s) => archAt(sp.s0, sp.s1, crown, rise, s));
+    covered.push([sp.s0, sp.s1]);
+    body.arches.push({ s: [...ss], y: ar.map((q) => q.y) });
+    for (const side of [1, -1]) {
+      const wallLo: number[][] = [], wallHi: number[][] = [], wallN: number[][] = [];
+      const ringLo: number[][] = [], ringHi: number[][] = [];
+      qs.forEach((q, i) => {
+        const nx = -q.az * side, nz = q.ax * side;
+        wallLo.push([q.x + nx * hw, ar[i].y, q.z + nz * hw]);
+        wallHi.push([q.x + nx * hw, q.y - 1.3, q.z + nz * hw]);
+        wallN.push([nx, 0, nz]);
+        const o = hw + 0.06;
+        ringLo.push([q.x + nx * o, ar[i].y, q.z + nz * o]);
+        ringHi.push([q.x + nx * o, Math.min(ar[i].y + 0.75, q.y - 1.35), q.z + nz * o]);
+      });
+      out.push(strip(wallLo, wallHi, wallN));
+      // klenáky kreslí shader: pořadí podél oblouku nese modrá složka
+      const g = strip(ringLo, ringHi, wallN), run = [0];
+      for (let i = 1; i < qs.length; i++) run.push(run[i - 1] + Math.hypot(ss[i] - ss[i - 1], ar[i].y - ar[i - 1].y));
+      const stones = Math.max(9, Math.round(run[run.length - 1] / 0.6)) | 1;
+      g.setAttribute('color', new THREE.Float32BufferAttribute(run.flatMap((v) => { const b = v / run[run.length - 1] * stones / 128; return [0.9, CHARLES_RING, b, 0.9, CHARLES_RING, b]; }), 3));
+      g.userData.ownColor = true;
+      ring.push(g);
+    }
+    // podhled klenby: normála k ose oblouku (dolů a dovnitř)
+    const l: number[][] = [], r: number[][] = [], nn: number[][] = [];
+    qs.forEach((q, i) => {
+      const nx = -q.az, nz = q.ax;
+      l.push([q.x + nx * hw, ar[i].y, q.z + nz * hw]);
+      r.push([q.x - nx * hw, ar[i].y, q.z - nz * hw]);
+      nn.push([q.ax * ar[i].ns, ar[i].ny, q.az * ar[i].ns]);
+    });
+    soffit.push(strip(l, r, nn));
+    count++;
+  }
+  // plné zdivo pod deskou mimo oblouky a pilíře (opěry u mosteckých věží, kde se oblouk nevejde)
+  let run: number[] = [];
+  const flush = () => {
+    if (run.length > 1) {
+      // po celých metrech by zeď skončila až o metr dřív, než začíná soused: dotáhnout k jeho líci
+      const s0 = run[0], s1 = run[run.length - 1], prev = Math.max(...covered.map(([, b]) => b).filter((b) => b < s0)), next = Math.min(...covered.map(([a]) => a).filter((a) => a > s1));
+      if (s0 - prev < 1) run.unshift(prev);
+      if (next - s1 < 1) run.push(next);
+      const qs = run.map((s) => lineAt(p, cum, heights, s)), foot: [number[], number[]] = [[], []];
+      body.solids.push({ s0: run[0], s1: run[run.length - 1], lo: foot });
+      for (const side of [1, -1]) {
+        const lo: number[][] = [], hi: number[][] = [], nn: number[][] = [];
+        for (const q of qs) {
+          const nx = -q.az * side, nz = q.ax * side, x = q.x + nx * hw, z = q.z + nz * hw;
+          lo.push([x, Math.min(ground(x, z), ground(q.x, q.z)) - 0.8, z]);
+          foot[side > 0 ? 0 : 1].push(lo[lo.length - 1][1]);
+          hi.push([x, q.y - 1.3, z]);
+          nn.push([nx, 0, nz]);
+        }
+        out.push(strip(lo, hi, nn));
+      }
+    }
+    run = [];
+  };
+  for (let s = 0; s <= L; s += 1) {
+    const inside = covered.some(([a, b]) => s > a + 0.3 && s < b - 0.3);
+    if (inside || clear(s) < -1) flush(); else run.push(s);
+  }
+  flush();
+  return count;
+}
+
+/** dlažba Karlova mostu včetně nájezdu; `cross[i][j]` je výška v odsazení −5 + j/2; `north[i]` je severní okraj u zdi */
+export interface CharlesPaving { p: number[]; heights: number[]; cross?: number[][]; north?: number[]; approach?: CharlesApproach; body?: [number, number] }
+
+/** parapet nájezdu: severní zdi OSM, kovová branka v mezeře a jižní zeď nad spádem */
+export interface CharlesApproach {
+  north: [number, number, number, number][][];
+  gate: { ax: number; az: number; bx: number; bz: number; y: number };
+  south: [number, number, number, number][];
+}
+
+/** těleso Karlova mostu: osa (x, z), výšky desky a po staničení pilíře, líce kleneb a plné zdivo mezi nimi */
+export interface CharlesBody {
+  p: number[]; heights: number[]; hw: number; water: number;
+  /** dlažba včetně nájezdu k břehu; pilíře a parapety zůstávají na ose `p`. `cross` je příčný profil nájezdu. */
+  paving?: CharlesPaving;
+  /** parapety nájezdu u věže pro běžný model i Ultra */
+  approach?: CharlesApproach;
+  gap: { s: number; side: 1 | -1; half: number } | null;
+  piers: { s: number; water: boolean; bot: number; from: number; to: number }[];
+  arches: { s: number[]; y: number[] }[];
+  /** plné zdivo od s0 po s1, dolní okraj po metru na obou stranách (normála osy, opačná) */
+  solids: { s0: number; s1: number; lo: [number[], number[]] }[];
+}
+
+/** Ultra staví most kolem počátku osy; model se pak posune maticí na první bod. */
+export function charlesUltraData(body: CharlesBody): CharlesBody {
+  const x = body.p[0], z = body.p[1];
+  const shift = (p: number[]) => p.map((v, i) => v - (i % 2 ? z : x));
+  const run = (pts: [number, number, number, number][]) => pts.map(([px, pz, y, foot]) => [px - x, pz - z, y, foot] as [number, number, number, number]);
+  const approach = body.approach && {
+    north: body.approach.north.map(run),
+    gate: { ax: body.approach.gate.ax - x, az: body.approach.gate.az - z, bx: body.approach.gate.bx - x, bz: body.approach.gate.bz - z, y: body.approach.gate.y },
+    south: run(body.approach.south),
+  };
+  const paving = body.paving && {
+    ...body.paving, p: shift(body.paving.p),
+    approach: body.paving.approach && {
+      north: body.paving.approach.north.map(run),
+      gate: { ax: body.paving.approach.gate.ax - x, az: body.paving.approach.gate.az - z, bx: body.paving.approach.gate.bx - x, bz: body.paving.approach.gate.bz - z, y: body.paving.approach.gate.y },
+      south: run(body.paving.approach.south),
+    },
+  };
+  return { ...body, p: shift(body.p), paving, approach };
+}
+
+/** těleso mostu, které v Ultra nahrazuje podrobný model */
+type BridgeBody = 'charles' | 'palackeho' | 'cech' | 'legii';
+const bodyPart = (g: THREE.BufferGeometry, body: BridgeBody): THREE.BufferGeometry => { g.userData = { ...g.userData, body }; return g; };
+const charlesPart = (g: THREE.BufferGeometry): THREE.BufferGeometry => bodyPart(g, 'charles');
+
+/** vzdálenosti vrcholů lomené čáry od začátku */
+function cumLength(p: ArrayLike<number>): number[] {
+  const cum = [0];
+  for (let i = 2; i < p.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+  return cum;
+}
+
+/** vloží do lomené čáry vrcholy ve vzdálenostech `at` od začátku (mimo konce a ne blíž než 1 m k vrcholu) */
+export function insertAlong(p: ArrayLike<number>, cum: number[], at: number[]): number[] {
+  const L = cum[cum.length - 1];
+  const ds = at.filter((d) => d > 1 && d < L - 1 && cum.every((c) => Math.abs(c - d) >= 1)).sort((a, b) => a - b);
+  const out: number[] = [p[0], p[1]];
+  let k = 0;
+  for (let i = 1; i < cum.length; i++) {
+    while (k < ds.length && ds[k] < cum[i]) {
+      const t = (ds[k] - cum[i - 1]) / (cum[i] - cum[i - 1]);
+      out.push(p[i * 2 - 2] + (p[i * 2] - p[i * 2 - 2]) * t, p[i * 2 - 1] + (p[i * 2 + 1] - p[i * 2 - 1]) * t);
+      k++;
+    }
+    out.push(p[i * 2], p[i * 2 + 1]);
+  }
+  return out;
+}
+
+/**
+ * Materiál dávky mostů: díly se poznají podle barvy vrcholů (instance mají jednotkovou matici, poloha a normála
+ * vrcholu jsou světové). Horní plocha dlažby Karlova mostu dostane kostky ~11 cm v řadách (jako pěší zóny
+ * v RoadMeshes), svislé kamenné plochy (parapety, pilíře, schody) spáry kvádrového zdiva 1,1 × 0,55 m.
+ * Odkrytá horní plocha bez dlažby používá jemné zrno. Z dálky vzor plynule mizí (fwidth), aby nevzniklo moaré.
+ */
+const MASONRY = Object.values(PALACKEHO_STONE).map(c => new THREE.Color(c));
+/** osa, od které se na zaoblených pilířích odměřuje úhel */
+const ROUND_AXIS = new THREE.Vector2(PALACKEHO_FRAME.ux, PALACKEHO_FRAME.uz);
+
+/**
+ * Vzory Palackého mostu (BRIDGE_PATTERN): klenáky ve věnci, kuželky mezi sloupky a konzoly pod chodníkem.
+ * v.x = zelená složka (druh), v.y = 0–1 podle druhu, `along` = metry podél plochy. V dálce přejdou v průměr.
+ */
+const PATTERN_GLSL = `
+vec3 bridgePattern(vec2 v, float along) {
+  bool bay = v.x > 0.033; // oblý arkýř: tři pole po obvodu, na krajích půl sloupku
+  if (bay) along = (v.x - 0.036) / 0.012 * 6.6 + 0.21;
+  float px = fwidth(along);
+  if (v.x < 0.007) { // 45 střídavě světlých a tmavých klenáků (most Legií)
+    float t = v.y * 45.0, w = fwidth(t), tone = 0.90 + 0.20 * bh2(vec2(floor(t), 3.0));
+    float light = 1.0 - smoothstep(0.25 - w, 0.25 + w, abs(fract(t * 0.5) - 0.5) );
+    return mix(vec3(0.221, 0.202, 0.166), mix(vec3(0.155, 0.145, 0.125), vec3(0.287, 0.259, 0.207), light) * tone, 1.0 - smoothstep(0.35, 0.9, w));
+  }
+  if (v.x < 0.015) { // 39 klenáků v oblouku
+    float t = v.y * 39.0, f = fract(t), w = fwidth(t);
+    float joint = 1.0 - smoothstep(0.03, 0.07 + w, min(f, 1.0 - f));
+    float shown = 1.0 - smoothstep(0.3, 0.8, w);
+    return vec3(0.088, 0.086, 0.084) * mix(0.88, (0.78 + 0.44 * bh2(vec2(floor(t), 7.0))) * (1.0 - 0.6 * joint), shown);
+  }
+  if (bay || v.x < 0.025) { // sloupek a pět kuželek v poli po 2,2 m
+    vec3 stone = vec3(0.155, 0.135, 0.105), marble = vec3(0.42, 0.37, 0.29), gap = vec3(0.035, 0.034, 0.032);
+    float u = mod(along, 2.2), shown = 1.0 - smoothstep(0.08, 0.3, px);
+    float c = abs(fract((u - 0.42) / 0.356) - 0.5) * 0.356;
+    float h = (v.y - 0.19) / 0.81; // pod kuželkami je sokl
+    float half_ = h < 0.1 ? 0.135 : h < 0.72 ? mix(0.07, 0.135, (h - 0.1) / 0.62)
+      : h < 0.86 ? mix(0.135, 0.06, (h - 0.72) / 0.14) : 0.135;
+    float solid = 1.0 - smoothstep(half_ - px * 0.5, half_ + px * 0.5 + 0.004, c);
+    vec3 fill = mix(gap, marble * (0.72 + 0.28 * smoothstep(0.0, 0.1, half_ - c)), solid);
+    return mix(vec3(0.17, 0.152, 0.122), u < 0.42 || h < 0.0 ? stone : fill, shown);
+  }
+  // konzola 0,42 m po 1,35 m, u zdi hlubší stín
+  float c = abs(fract(along / 1.35) - 0.5) * 1.35, shown = 1.0 - smoothstep(0.2, 0.7, px);
+  float solid = 1.0 - smoothstep(0.21 - px * 0.5, 0.21 + px * 0.5 + 0.01, c);
+  return mix(vec3(0.075), mix(vec3(0.042) + 0.03 * v.y, vec3(0.135, 0.128, 0.115), solid), shown);
+}`;
+
+/**
+ * Karlův most ve střední kvalitě: řady kvádrů s ojedinělými zčernalými a světlými kusy, svislé stékance a tmavý pás
+ * u hladiny, střídavě světlé a tmavší klenáky a tmavá kamenná krytina zhlaví. Průměr zdi odpovídá barvě vrcholů.
+ */
+const CHARLES_GLSL = `
+vec3 charlesWall(vec3 base, vec3 n, vec3 p) {
+  float along = dot(p.xz, normalize(vec2(-n.z, n.x))), px = max(fwidth(along), fwidth(p.y)), row = floor(p.y / 0.44);
+  vec2 q = vec2(along / 1.02 + bh2(vec2(row, 7.0)) * 3.0, p.y / 0.44), id = floor(q), e = min(fract(q), 1.0 - fract(q)) * vec2(1.02, 0.44);
+  float a = bh2(id), b = bh2(id + 41.0), w = max(0.016, px * 0.6), seen = 1.0 - smoothstep(0.1, 0.22, px);
+  float run = bridgeCloud(vec2(along * 0.8, p.y * 0.11)), grime = smoothstep(0.5, 0.85, run);
+  // zčernalý kvádr v tmavém pruhu se už skoro neztmaví, jinak by vypadal jako díra
+  float tone = (0.88 + 0.26 * a) * (b > 0.92 ? mix(0.7, 1.0, min(grime * 1.6, 1.0)) : b < 0.1 ? 1.14 : 1.0);
+  // spára se s dálkou rozšiřuje na bod obrazu a slábne, vodorovné řady jsou proto čitelné i z druhého břehu
+  float joint = max(1.0 - smoothstep(w * 0.6, w * 1.6, e.y), 0.7 * (1.0 - smoothstep(w * 0.6, w * 1.6, e.x))) * 0.27 * min(1.0, 0.04 / w) * seen;
+  vec3 c = base * 1.08 * mix(1.0, tone, 1.0 - smoothstep(0.16, 0.45, px)) * (1.0 - 0.34 * grime) * (1.0 - joint);
+  float damp = 1.0 - smoothstep(0.35, 1.5, p.y - uCharlesWater + 0.3 * (run - 0.5));
+  return c * mix(vec3(1.0), vec3(0.5, 0.52, 0.46), damp);
+}
+vec3 charlesRing(float t) {
+  float w = fwidth(t), f = fract(t), a = bh2(vec2(floor(t), 5.0));
+  float joint = (1.0 - smoothstep(0.03, 0.06 + w, min(f, 1.0 - f))) * (1.0 - smoothstep(0.3, 0.7, w));
+  vec3 tone = mix(vec3(0.235, 0.2, 0.15), vec3(0.1, 0.086, 0.068), smoothstep(0.62, 0.7, a)) * (0.85 + 0.3 * bh2(vec2(floor(t), 9.0)));
+  return mix(vec3(0.187, 0.16, 0.121), tone, 1.0 - smoothstep(0.5, 1.2, w)) * (1.0 - 0.45 * joint);
+}
+vec3 charlesRoof(vec3 base, vec3 p) {
+  float px = fwidth(p.y), f = fract(p.y / 0.42), w = max(0.03, px * 0.8);
+  float lap = (1.0 - smoothstep(w * 0.5, w * 1.5, min(f, 1.0 - f) * 0.42)) * (1.0 - smoothstep(0.08, 0.2, px));
+  return base * (0.88 + 0.3 * bh2(vec2(floor(p.y / 0.42), 3.0))) * (1.0 - 0.4 * lap);
+}`;
+
+function bridgeMaterial(deck: THREE.Color, paving: THREE.Color, stone: THREE.Color, soffit: THREE.Color, asphalt: THREE.Color, rail: THREE.Color, portalMask: PortalBridgeMask, charlesWater: number): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSettTone = { value: settToneTexture() };
+    sh.uniforms.uDeck = { value: deck };
+    sh.uniforms.uPaving = { value: paving };
+    sh.uniforms.uKampa = { value: new THREE.Color(KAMPA_PAVING) };
+    sh.uniforms.uStone = { value: stone };
+    sh.uniforms.uSoffit = { value: soffit };
+    sh.uniforms.uMasonry = { value: MASONRY };
+    sh.uniforms.uCharles = { value: [CHARLES_STONE.wall, CHARLES_STONE.roof] };
+    sh.uniforms.uTrojaDam = { value: [new THREE.Color(TROJA_CONCRETE), new THREE.Color(TROJA_WET)] };
+    sh.uniforms.uCharlesWater = { value: charlesWater };
+    sh.uniforms.uRoundAxis = { value: ROUND_AXIS };
+    sh.uniforms.uRoadDeck = { value: asphalt };
+    sh.uniforms.uRail = { value: rail };
+    sh.uniforms.uPanelRail = { value: new THREE.Color(PANEL_RAIL_COLOR) };
+    sh.uniforms.uTunnelPortalCount = portalMask.count;
+    sh.uniforms.uTunnelPortalAxes = portalMask.axes;
+    sh.uniforms.uTunnelPortalLimits = portalMask.limits;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBW; varying vec3 vBN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBW = position; vBN = normal;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+#define BRIDGE_SURFACE_WET
+#ifdef TUNNEL_CUT
+uniform vec3 uRoadDeck; uniform vec3 uRail; uniform vec3 uPanelRail; uniform int uTunnelPortalCount; uniform vec4 uTunnelPortalAxes[${MAX_PORTAL_CUTS}]; uniform vec4 uTunnelPortalLimits[${MAX_PORTAL_CUTS}];
+#endif
+${settToneGlsl}
+uniform vec3 uMasonry[5]; uniform vec3 uCharles[2]; uniform vec3 uTrojaDam[2]; uniform float uCharlesWater; uniform vec2 uRoundAxis; uniform vec3 uDeck; uniform vec3 uPaving; uniform vec3 uKampa; uniform vec3 uStone; uniform vec3 uSoffit; varying vec3 vBW; varying vec3 vBN;
+float bh2(vec2 p){ p = fract(mod(p, 256.0) * vec2(0.1031, 0.11369)); p += dot(p, p + 34.56); return fract(p.x * p.y); }
+bool bridgeTone(vec3 a, vec3 b){ return all(lessThan(abs(a - b), vec3(0.004))); }
+float bridgeCloud(vec2 q){ vec2 i = floor(q), f = smoothstep(0.0, 1.0, fract(q));
+  return mix(mix(bh2(i), bh2(i + vec2(1,0)), f.x), mix(bh2(i + vec2(0,1)), bh2(i + vec2(1,1)), f.x), f.y); }
+bool bridgeKey(vec3 a, vec3 b){ return all(lessThan(abs(a - b), vec3(0.0006))); }
+// 0 jiný povrch, 1 žula, 2 pískovec, 3 růžová žula; záporně na zaoblené ploše
+int bridgeStone(vec3 c){ return bridgeKey(c, uMasonry[0]) ? 1 : bridgeKey(c, uMasonry[1]) ? 2 : bridgeKey(c, uMasonry[2]) ? 3 :
+  bridgeKey(c, uMasonry[3]) ? -1 : bridgeKey(c, uMasonry[4]) ? -3 : 0; }
+vec3 bridgeMasonry(int stone, vec3 base, vec3 n, vec3 p){
+  int kind = abs(stone);
+  float along = stone < 0 ? atan(abs(dot(n.xz, vec2(-uRoundAxis.y, uRoundAxis.x))), dot(n.xz, uRoundAxis)) * (kind == 3 ? 1.4 : 2.6)
+    : dot(p.xz, normalize(vec2(-n.z, n.x)));
+  float row = floor(p.y / 0.55 + 0.001);
+  vec2 q = vec2(along / 1.1 + 0.5 * mod(row, 2.0), p.y / 0.55 + 0.001), id = floor(q);
+  vec2 e = min(fract(q), 1.0 - fract(q)) * vec2(1.1, 0.55);
+  float px = max(fwidth(along), fwidth(p.y)), a = bh2(id), b = bh2(id + 41.0);
+  float joint = (1.0 - smoothstep(0.012, 0.03, min(e.x, e.y))) * (1.0 - smoothstep(0.02, 0.06, px));
+  // odstíny celých kvádrů jsou vidět mnohem dál než spáry
+  float shown = 1.0 - smoothstep(0.12, 0.4, px), grime = bridgeCloud(vec2(along, p.y) * vec2(0.3, 0.45));
+  vec3 sooty = vec3(0.098, 0.090, 0.079), tone, far;
+  if (kind == 2) {
+    tone = base * (0.72 + 0.56 * a) * (b > 0.93 ? vec3(1.0, 0.68, 0.5) : vec3(1.0));
+    tone = mix(tone, sooty * (0.75 + 0.5 * a), 0.85 * smoothstep(0.42, 0.72, 0.55 * grime + 0.45 * b));
+    far = mix(base, sooty, 0.42);
+  } else if (kind == 3) {
+    tone = mix(base * (0.62 + 0.66 * a), sooty, 0.7 * smoothstep(0.45, 0.85, 0.5 * grime + 0.5 * b));
+    far = mix(base * 0.95, sooty, 0.3);
+  } else { tone = base * (0.62 + 0.72 * a * a + 0.3 * grime); far = base; }
+  return mix(far, tone, shown) * (1.0 - 0.4 * joint);
+}
+${KAMPA_GLSL}
+${PATTERN_GLSL}
+${CHARLES_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 nb = normalize(vBN);
+  bridgeWetClass = nb.y > 0.7 ? 0.66 : 0.0;
+#ifdef TUNNEL_CUT
+  #pragma unroll_loop_start
+  for ( int i = 0; i < ${MAX_PORTAL_CUTS}; i ++ ) {
+    if (UNROLLED_LOOP_INDEX < uTunnelPortalCount) {
+      vec4 axis = uTunnelPortalAxes[ UNROLLED_LOOP_INDEX ], limits = uTunnelPortalLimits[ UNROLLED_LOOP_INDEX ];
+      vec2 delta = axis.zw - axis.xy; float length = length(delta);
+      if (length > 0.0) {
+        vec2 forward = delta / length, offset = vBW.xz - axis.xy;
+        float s = dot(offset, forward), side = abs(dot(offset, vec2(forward.y, -forward.x)));
+        bool inCut = s >= 0.0 && s <= length && side < limits.x + ${PORTAL_BRIDGE_SHOULDER.toFixed(1)} && vBW.y >= limits.y && vBW.y <= limits.z;
+        bool sideWall = abs(nb.y) < 0.35;
+        bool asphaltDeck = abs(nb.y) > 0.7 && s >= limits.w && side < limits.x && all(lessThan(abs(vColor.rgb - uRoadDeck), vec3(0.004)));
+        bool railCap = abs(nb.y) > 0.7 && (bridgeTone(vColor.rgb, uRail) || bridgeTone(vColor.rgb, uPanelRail));
+        // Světlá deska pod asfaltem by zakryla podlahu zářezu. Bez zářezu před ústím podlaha začíná až za přesahem asfaltu.
+        float slabStart = limits.w > ${NO_LEAD_DECK_START.toFixed(1)} ? ${PORTAL_BRIDGE_APPROACH.toFixed(1)} : limits.w;
+        bool slabTop = nb.y > 0.7 && s >= slabStart && side < limits.x && all(lessThan(abs(vColor.rgb - uDeck), vec3(0.004)));
+        if (inCut && (sideWall || asphaltDeck || slabTop || railCap)) discard;
+      }
+    }
+  }
+  #pragma unroll_loop_end
+#endif
+  if (nb.y > 0.7 && all(lessThan(abs(vColor.rgb - uPaving), vec3(0.004)))) {
+    // Derivace patří před posun řad: na jejich hranici by skočila o půl kostky a ve spárách by svítily čárkované linky.
+    vec2 p = vBW.xz * 9.0; float px = max(fwidth(p.x), fwidth(p.y));
+    vec3 tone = settTone(p);
+    float near = 1.0 - smoothstep(0.10, 0.55, px);
+    p.x += 0.5 * mod(floor(p.y), 2.0); vec2 c = fract(p) - 0.5;
+    vec2 a = abs(c) * vec2(1.0, 1.1); float d = mix(max(a.x, a.y), length(a), 0.45);
+    float grout = smoothstep(0.4, 0.5, d); float st = 0.98 + 0.14 * tone.g;
+    diffuseColor.rgb *= mix(0.85, mix(st, 0.55, grout), near) + tone * 0.48;
+  } else if (bridgeTone(vColor.rgb, uKampa)) {
+    vec3 k = kampaSpot(vBW.xz);
+    if (nb.y < 0.7) k.z = 0.1; // líc obrubníku
+    diffuseColor.rgb = kampaTone(k, max(fwidth(vBW.x), fwidth(vBW.z)));
+    if (nb.y > 0.7 && (k.z < 0.0 || k.z > 0.2)) {
+      // kostky vozovky v řadách napříč, mozaika drobná, okolní dlažba jako na ostatních mostcích
+      vec2 p = k.xy * (k.z < 0.0 ? 7.5 : k.z - 0.2 < kampaWalk(k) ? 16.0 : 9.0); p.x += 0.5 * mod(floor(p.y), 2.0); vec2 c = fract(p) - 0.5;
+      float near = 1.0 - smoothstep(0.25, 0.6, max(fwidth(vBW.x), fwidth(vBW.z)) * (k.z < 0.0 ? 7.5 : 16.0));
+      vec2 a = abs(c) * vec2(1.0, 1.1); float d = mix(max(a.x, a.y), length(a), 0.45);
+      diffuseColor.rgb *= mix(0.92, mix(0.82 + 0.32 * bh2(floor(p)), 0.55, smoothstep(0.4, 0.5, d)), near);
+    }
+  } else if (nb.y > 0.7 && all(lessThan(abs(vColor.rgb - uDeck), vec3(0.004)))) {
+    // Odkrytá mostovka bez dlažby: světlé zrno a jemná nepravidelnost povrchu v metrech.
+    vec2 p = vBW.xz * 24.0;
+    float near = 1.0 - smoothstep(0.18, 0.65, max(fwidth(p.x), fwidth(p.y)));
+    float grain = bh2(floor(p)) - 0.5;
+    vec2 q = vBW.xz * 2.5;
+    vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
+    vec2 i = floor(q);
+    float tone = mix(mix(bh2(i), bh2(i + vec2(1,0)), f.x),
+      mix(bh2(i + vec2(0,1)), bh2(i + vec2(1,1)), f.x), f.y);
+    float far = 1.0 - smoothstep(0.14, 0.65, max(fwidth(q.x), fwidth(q.y)));
+    diffuseColor.rgb *= 1.0 + 0.24 * grain * near + 0.13 * (tone - 0.5) * far;
+  } else if (vColor.r > 0.89 && vColor.r < 0.91 && abs(vColor.g - 0.14) < 0.01) {
+    diffuseColor.rgb = charlesRing(vColor.b * 128.0);
+  } else if (bridgeKey(vColor.rgb, uCharles[1])) {
+    diffuseColor.rgb = charlesRoof(vColor.rgb, vBW);
+  } else if (abs(nb.y) < 0.3 && bridgeKey(vColor.rgb, uCharles[0])) {
+    diffuseColor.rgb = charlesWall(vColor.rgb, nb, vBW);
+  } else if (vColor.r > 0.89 && vColor.r < 0.91 && vColor.g < 0.05) {
+    diffuseColor.rgb = bridgePattern(vColor.gb, dot(vBW.xz, normalize(vec2(-nb.z, nb.x) + vec2(1e-5, 0.0))));
+  } else if (abs(nb.y) < 0.3 && (bridgeTone(vColor.rgb, uTrojaDam[0]) || bridgeTone(vColor.rgb, uTrojaDam[1]))) {
+    // litý beton hráze v Troji: pracovní spáry po výšce bednění, otisk prken, skvrny a zateklé pruhy od koruny
+    float along = dot(vBW.xz, normalize(vec2(-nb.z, nb.x))), px = max(fwidth(along), fwidth(vBW.y));
+    float near = 1.0 - smoothstep(0.012, 0.05, px), mid = 1.0 - smoothstep(0.08, 0.35, px);
+    vec2 board = vec2(along / 2.75, vBW.y / 0.18), lift = vec2(along, vBW.y / 1.1);
+    float plank = bh2(floor(board) + 17.0) - 0.5, seam = 1.0 - smoothstep(0.02, 0.10, min(fract(board.y), 1.0 - fract(board.y)));
+    float pour = 1.0 - smoothstep(0.006, 0.022, min(fract(lift.y), 1.0 - fract(lift.y)));
+    float blot = bridgeCloud(vec2(along * 0.7, vBW.y * 1.1)) * 0.6 + bridgeCloud(vec2(along * 2.9, vBW.y * 3.7)) * 0.4 - 0.5;
+    float streak = smoothstep(0.52, 0.9, bridgeCloud(vec2(along * 2.3, vBW.y * 0.22)) * 0.65 + bridgeCloud(vec2(along * 7.0, vBW.y * 0.5)) * 0.35);
+    float grain = bridgeCloud(vec2(along, vBW.y) * 26.0) - 0.5;
+    diffuseColor.rgb *= 1.0 + mid * (0.26 * blot - 0.20 * streak - 0.16 * pour) + near * (0.10 * plank - 0.10 * seam + 0.12 * grain);
+    if (bridgeTone(vColor.rgb, uTrojaDam[1])) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.80, 0.92, 0.70), mid * smoothstep(-0.2, 0.3, blot)); // řasy u hladiny
+  } else if (abs(nb.y) < 0.3 && bridgeStone(vColor.rgb) != 0) {
+    diffuseColor.rgb = bridgeMasonry(bridgeStone(vColor.rgb), vColor.rgb, nb, vBW);
+  } else if (abs(nb.y) < 0.3 && bridgeTone(vColor.rgb, uStone)) {
+    float along = dot(vBW.xz, normalize(vec2(-nb.z, nb.x)));
+    float row = floor(vBW.y / 0.55);
+    vec2 q = vec2(along / 1.1 + 0.5 * mod(row, 2.0), vBW.y / 0.55);
+    vec2 e = min(fract(q), 1.0 - fract(q)) * vec2(1.1, 0.55);
+    float joint = 1.0 - smoothstep(0.012, 0.03, min(e.x, e.y));
+    float near = 1.0 - smoothstep(0.02, 0.06, max(fwidth(along), fwidth(vBW.y)));
+    float block = 0.9 + 0.2 * bh2(floor(q));
+    diffuseColor.rgb *= mix(1.0, block * (1.0 - 0.4 * joint), near);
+  }
+}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{
+  vec3 soffitNormal = normalize(vBN);
+  // podhled leží ve stínu mostu: mapa stínů na dálku nesahá a okolní světlo zastínění nezná
+  // platí pro barvu podhledu i pro každý spodní líc (ploché desky, trámy a klenby ostatních mostů mají vlastní barvy);
+  // konzoly pod vyloženým chodníkem mají slabší stín, který už kreslí jejich vzor
+  bool patterned = vColor.r > 0.89 && vColor.r < 0.91 && vColor.g < 0.05, console = patterned && vColor.g > 0.025 && vColor.g < 0.033;
+  float facingDown = smoothstep(0.1, 0.65, -soffitNormal.y);
+  float shaded = console ? 0.0 : all(lessThan(abs(vColor.rgb - uSoffit), vec3(0.004))) ? 1.0 : facingDown;
+  reflectedLight.directDiffuse *= 1.0 - 0.7 * shaded; reflectedLight.directSpecular *= 1.0 - 0.8 * shaded;
+  reflectedLight.indirectDiffuse *= 1.0 - 0.5 * shaded; reflectedLight.indirectSpecular *= 1.0 - 0.6 * shaded;
+  if (console) { reflectedLight.directDiffuse *= 0.5; reflectedLight.indirectDiffuse *= 0.6; }
+  // zdivo, klenáky a konzoly jsou pod mostovkou: lampy nad ní na ně nesvítí, mapa světel výšku nezná
+  if (bridgeStone(vColor.rgb) != 0 || console || (patterned && vColor.g < 0.015)) totalEmissiveRadiance *= 0.2;
+  if (facingDown > 0.0) {
+    // odraz od hladiny slábne s oblohou, v noci by jinak klenby svítily
+    float skyLight = 1.0;
+    #if NUM_HEMI_LIGHTS > 0
+    skyLight = mix(0.08, 1.0, smoothstep(0.36, 1.1, dot(hemisphereLights[0].skyColor, vec3(0.2126, 0.7152, 0.0722))));
+    #endif
+    reflectedLight.indirectDiffuse += mix(diffuseColor.rgb, uSoffit, 0.35) * 0.12 * skyLight * facingDown;
+  }
+}`);
+  };
+  applyContactShade(mat, 'vBW');
+  applySnow(mat, 0.8);
+  applyLampLight(mat, 'deck');
+  plowBridges(mat);
+  return mat;
+}
+
+/** Rohy a normály kvádru v pořadí `BoxGeometry` bez dělení stěn. */
+const BOX_CORNERS = new THREE.BoxGeometry(2, 2, 2);
+/** Totéž co `BoxGeometry` bez uv a skupin (dávka mostů je nemá); mosty jich při startu staví tisíce. */
+function box(w: number, h: number, d: number): THREE.BufferGeometry {
+  if (!(w > 0 && h > 0 && d > 0)) return new THREE.BoxGeometry(w, h, d);
+  const corners = BOX_CORNERS.attributes.position.array, pos = new Float32Array(corners.length);
+  for (let i = 0; i < pos.length; i += 3) {
+    pos[i] = corners[i] * (w / 2); pos[i + 1] = corners[i + 1] * (h / 2); pos[i + 2] = corners[i + 2] * (d / 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute((BOX_CORNERS.attributes.normal.array as Float32Array).slice(), 3));
+  return g.setIndex(BOX_CORNERS.index); // pořadí vrcholů se dál jen čte, sdílí se
+}
+
+function gradedSlab(s: DeckSeg, thick: number, ends = true): THREE.BufferGeometry {
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  const g = box(s.hw * 2, thick, len);
+  // Průběžný chodník nepotřebuje příčná čela v každém mapovém uzlu.
+  if (!ends) g.setIndex(Array.from(g.index!.array).slice(0, 24));
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (p.getZ(i) < 0 ? s.ha : s.hb) - thick / 2);
+  g.computeVertexNormals();
+  return g.rotateY(Math.atan2(s.bx - s.ax, s.bz - s.az)).translate((s.ax + s.bx) / 2, 0, (s.az + s.bz) / 2);
+}
+
+function segmentBox(s: DeckSeg, thick: number, _off: number): THREE.BufferGeometry {
+  // deska jako kvádr podél úsečky se sklonem
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  const g = box(s.hw * 2, thick, len + 0.6);
+  const ang = Math.atan2(s.bx - s.ax, s.bz - s.az);
+  const pitch = Math.atan2(s.hb - s.ha, len);
+  g.rotateX(-pitch);
+  g.rotateY(ang);
+  g.translate((s.ax + s.bx) / 2, (s.ha + s.hb) / 2 - thick / 2, (s.az + s.bz) / 2);
+  return g;
+}
+
+/** Obnažený spodní líc běžného trámového pole; podhled i vozovka zůstávají v dávce bridges. */
+function segmentSoffit(s: DeckSeg, thick: number): THREE.BufferGeometry {
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, ux = (s.bx - s.ax) / len, uz = (s.bz - s.az) / len;
+  const row = (t: number, side: number) => {
+    const y = s.ha + (s.hb - s.ha) * t - thick - 0.025;
+    return [s.ax + (s.bx - s.ax) * t + uz * s.hw * side, y,
+      s.az + (s.bz - s.az) * t - ux * s.hw * side];
+  };
+  const down: number[][] = [[0, -1, 0], [0, -1, 0]];
+  return strip([row(0, 1), row(1, 1)], [row(0, -1), row(1, -1)], down);
+}
+
+/** Deska pod schody kopíruje sklon. Nášlapy a podstupnice vzniknou bez skrytých stěn kvádrů. */
+function addStairSurface(slab: THREE.BufferGeometry[], treadsGeo: THREE.BufferGeometry[], seg: DeckSeg): void {
+  const length = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az);
+  if (length < 1e-6) return;
+  const ux = (seg.bx - seg.ax) / length, uz = (seg.bz - seg.az) / length;
+  const row = (x: number, z: number, h: number, side: number) =>
+    [x + uz * seg.hw * side, h, z - ux * seg.hw * side];
+  const ascending = seg.hb >= seg.ha;
+  const treads = stairTreads(seg);
+  const rise = Math.abs(seg.hb - seg.ha) / treads.length;
+  slab.push(gradedSlab({ ...seg, ha: seg.ha - 0.01, hb: seg.hb - 0.01 }, 1.4));
+  for (const tread of treads) {
+    const top = tread.ha;
+    const start = ascending ? [tread.ax, tread.az] : [tread.bx, tread.bz];
+    const [x, z] = start;
+    treadsGeo.push(strip([row(tread.ax, tread.az, top, -1), row(tread.bx, tread.bz, top, -1)],
+      [row(tread.ax, tread.az, top, 1), row(tread.bx, tread.bz, top, 1)], [[0, 1, 0], [0, 1, 0]]));
+    if (rise > 0) {
+      const normal = ascending ? [-ux, 0, -uz] : [ux, 0, uz];
+      treadsGeo.push(strip([row(x, z, top - rise, -1), row(x, z, top, -1)],
+        [row(x, z, top - rise, 1), row(x, z, top, 1)], [normal, normal]));
+    }
+  }
+}
+
+/** vodorovný pás podél úsečky (vozovka, kolejnice) ve výšce `up` nad deskou: jen horní plocha, 2 trojúhelníky */
+function topStrip(s: DeckSeg, off: number, w: number, up: number, heightAt?: (x: number, z: number) => number | null, overlap = 0.15): THREE.BufferGeometry {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+  const row = (x: number, z: number, y: number, e: number, o: number) => {
+    const px = x + ux * e + uz * o, pz = z + uz * e - ux * o;
+    return [px, (heightAt?.(px, pz) ?? y) + up, pz];
+  };
+  const pts = [off - w / 2, off + w / 2].flatMap((o) => [row(s.ax, s.az, s.ha, -overlap, o), row(s.bx, s.bz, s.hb, overlap, o)]);
+  const up3 = [0, 1, 0];
+  return strip([pts[0], pts[1]], [pts[2], pts[3]], [up3, up3]);
+}
+
+/** Nejdelší dopočtený nájezd mostu, jehož volný konec leží nad vodou (m). */
+const LONGEST_APPROACH = 60;
+const STVANICE_RAMP_DECKS = new Set([115327088, 1080841062, 144074228, 262418373]);
+const OPEN_BRIDGE_RAILS = new Set([...STVANICE_RAMP_DECKS, 476970516, 102252345, 38254384, 48056114, 475918302, 38104801, 904269245]);
+
+function addOpenBridgeRail(out: THREE.BufferGeometry[], seg: DeckSeg, offset: number): void {
+  const { ax, az, bx, bz, ha, hb } = seg;
+  const length = Math.hypot(bx - ax, bz - az);
+  if (length < 1e-6) return;
+  for (const height of [0.48, 0.94]) out.push(sideWall(seg, offset, 0.06, 0.06, height, 0.03));
+  const nx = (bz - az) / length * offset, nz = (ax - bx) / length * offset;
+  const posts = Math.max(1, Math.ceil(length / 1.8));
+  for (let i = 0; i < posts; i++) {
+    const t = (i + 0.5) / posts;
+    out.push(box(0.055, 0.97, 0.055)
+      .translate(ax + (bx - ax) * t + nx, ha + (hb - ha) * t + 0.485, az + (bz - az) * t + nz));
+  }
+}
+
+/** Sokl na Čertovce má sražená čela; na konci nepřesahuje přes dlažbu. */
+function certovkaParapet(s: DeckSeg, offset: number, height: number, width: number): THREE.BufferGeometry {
+  const half = width / 2, length = Math.hypot(s.bx - s.ax, s.bz - s.az) / 2, bevel = 0.08;
+  const outline = new THREE.Shape([
+    new THREE.Vector2(-half + bevel, -length), new THREE.Vector2(half - bevel, -length),
+    new THREE.Vector2(half, -length + bevel), new THREE.Vector2(half, length - bevel),
+    new THREE.Vector2(half - bevel, length), new THREE.Vector2(-half + bevel, length),
+    new THREE.Vector2(-half, length - bevel), new THREE.Vector2(-half, -length + bevel),
+  ]);
+  return new THREE.ExtrudeGeometry(outline, { depth: height, bevelEnabled: false })
+    .rotateX(-Math.PI / 2)
+    .translate(offset, 0, 0)
+    .rotateX(-Math.atan2(s.hb - s.ha, length * 2))
+    .rotateY(Math.atan2(s.bx - s.ax, s.bz - s.az))
+    .translate((s.ax + s.bx) / 2, (s.ha + s.hb) / 2, (s.az + s.bz) / 2);
+}
+
+/** zeď podél úsečky: odsazení od osy, výška, tloušťka a výška spodní hrany nad deskou */
+function sideWall(s: DeckSeg, off: number, h: number, w: number, base = 0, overlap = 0.3): THREE.BufferGeometry {
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  const g = box(w, h, len + overlap);
+  const ang = Math.atan2(s.bx - s.ax, s.bz - s.az);
+  const pitch = Math.atan2(s.hb - s.ha, len);
+  g.translate(off, base + h / 2, 0);
+  g.rotateX(-pitch);
+  g.rotateY(ang);
+  g.translate((s.ax + s.bx) / 2, (s.ha + s.hb) / 2, (s.az + s.bz) / 2);
+  return g;
+}
+
+/** jednoduché sloučení (všechny geometrie mají position/normal/uv a index) */
+export function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let vCount = 0, iCount = 0;
+  const prepared = geos.map((g) => {
+    const gg = g.index ? g : (() => { const idx: number[] = []; for (let i = 0; i < g.attributes.position.count; i++) idx.push(i); g.setIndex(idx); return g; })();
+    vCount += gg.attributes.position.count;
+    iCount += gg.index!.count;
+    return gg;
+  });
+  const pos = new Float32Array(vCount * 3), nor = new Float32Array(vCount * 3);
+  const withColor = prepared.every((g) => g.attributes.color);
+  const col = withColor ? new Float32Array(vCount * 3) : null;
+  const idx = new Uint32Array(iCount);
+  let vo = 0, io = 0;
+  for (const g of prepared) {
+    pos.set(g.attributes.position.array as Float32Array, vo * 3);
+    if (g.attributes.normal) nor.set(g.attributes.normal.array as Float32Array, vo * 3);
+    if (col) col.set(g.attributes.color.array as Float32Array, vo * 3);
+    const gi = g.index!.array;
+    for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
+    vo += g.attributes.position.count;
+    io += gi.length;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  if (col) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
+}

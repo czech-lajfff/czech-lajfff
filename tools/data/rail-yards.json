@@ -1,0 +1,33 @@
+{
+  "source": "Pořadí kolejí a nástupišť z OSM (ODbL); left/right = odstup sousední koleje od osy v řezu `at`. Konce nástupišť podle ortofota ČÚZK jsou v src/data/railPlatformEnds.json",
+  "yards": [
+    {
+      "name": "Praha hlavní nádraží",
+      "station": "U142",
+      "box": [760, 0, 1420, 960],
+      "axis": { "at": [1080, 480], "dir": [0.42, -0.9075] },
+      "height": 0.55,
+      "platforms": [
+        { "ref": "1", "right": -41, "back": 8.2, "at": 0 },
+        { "ref": "1J", "left": -60, "right": -51, "at": -181 },
+        { "ref": "1S", "left": -53, "right": -40, "at": 121 },
+        { "ref": "2", "left": -36, "right": -22, "at": 0 },
+        { "ref": "3", "left": -17, "right": -1, "at": 0 },
+        { "ref": "4", "left": 9, "right": 24, "at": 0 },
+        { "ref": "5", "left": 30, "right": 44, "at": 0 },
+        { "ref": "6", "left": 49, "right": 62, "at": 0 },
+        { "ref": "7", "left": 67, "right": 82, "at": 0 }
+      ],
+      "lines": [
+        { "short": ["R9", "R18", "R19"], "through": [[-22], [-17]] },
+        { "short": ["R49"], "arrive": [-22], "depart": [-17], "through": [[-22], [-17]] },
+        { "short": ["S7", "R16", "R26"], "arrive": [-36], "depart": [-41] },
+        { "short": ["S2", "S3"], "arrive": [-1], "depart": [82] },
+        { "short": ["S9"], "arrive": [24], "depart": [30] },
+        { "short": ["S8", "S88", "R17"], "arrive": [44], "depart": [49] },
+        { "short": ["R10", "R20", "R21", "R43"], "arrive": [9], "depart": [67] },
+        { "short": ["S61", "R41"], "arrive": [-22], "depart": [62] }
+      ]
+    }
+  ]
+}

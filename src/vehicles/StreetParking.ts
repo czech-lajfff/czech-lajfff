@@ -1,0 +1,517 @@
+import { parkingBodiesOverlap } from './parkingBodies';
+import { parkedCarHash } from '../data/parkedCarHash.mjs';
+import { applyCarGlass } from './carGeometry';
+// Zaparkovaná auta podél ulic (#213) z TileData.cars (místa z parkovacích tagů OSM, tools/lib/parking.mjs). Auta
+// do PARK_DRAW_M od kamery se slučují do jedné geometrie (1 draw call i bez WEBGL_multi_draw), do PARK_NEAR_M model
+// LOD1 karoserie (do PARK_WHEELS_M s kulatými koly), dál kvádr s kabinou. Geometrie se přestaví po posunu kamery o REBUILD_M nebo při změně vozidel:
+// místo, kde stojí (nebo odkud odjelo) vozidlo hráče z VehicleManager, zůstane prázdné. Kolize obdélníkem karoserie.
+import * as THREE from 'three';
+import type { GameCtx } from '../core/ctx';
+import type { LoadedTile } from '../world/WorldStream';
+import type { Collision, Seg } from '../world/Collision';
+import { applyLampLight } from '../world/lampLight';
+import { applySnow } from '../world/surfaceWeather';
+import { shadowDepth } from '../world/colorBatch';
+import { footSegs } from '../city/StreetFurniture';
+import { BODY_SPECS, passengerBody, type CarBody, type CarSpec } from './carSpecs';
+import { contactShade } from './contactShade';
+import { drawnSurface } from '../roads/drawnSurface';
+import { carBatchGeometry, parkedNearGeometry } from './carBatch';
+import { MOVING_RESERVE, realisticPaint, ultraCars, ULTRA_REACH } from './carUltra';
+import type { UltraCars, UltraCarSource } from './ultra/UltraCars';
+import { ultraMode } from '../render/ultraMode';
+import type { CameraBox } from '../player/cameraObstruction';
+
+export const PARK_DRAW_M = 170;
+export const PARK_NEAR_M = 40;
+const REBUILD_M = 15;
+/** kulatá kola s disky: do 12 m od kamery i těsně před další přestavbou */
+export const PARK_WHEELS_M = 12 + REBUILD_M;
+/** vozidla a místa, která ovlivní přestavbu kolem jejího středu */
+const NEAR_M = PARK_DRAW_M + REBUILD_M + 5;
+const MAX_VIEW_H = 90;
+
+/** barvy laku zaparkovaných aut (v Praze převažuje šedá, stříbrná, černá a bílá) */
+export const PARK_COLORS = ['#7f8c8d', '#c9ccce', '#1b1b1b', '#ecf0f1', '#2c3e50', '#95a5a6', '#c0392b', '#2980b9', '#556b2f', '#8e6e53', '#16a085', '#d35400'];
+
+/** karoserie a barva auta na místě (x, z): deterministicky podle polohy */
+export function parkedLook(x: number, z: number): { body: CarBody; color: string } {
+  const a = Math.round(x * 10), b = Math.round(z * 10);
+  return { body: passengerBody(parkedCarHash(a, b)), color: ultraMode.active ? realisticPaint(x, z) : PARK_COLORS[Math.floor(parkedCarHash(b, a) * PARK_COLORS.length)] };
+}
+
+/** semínko značky auta na místě (x, z) */
+export const parkedPlate = (x: number, z: number): number => 1 + Math.floor(parkedCarHash(Math.round(x), Math.round(z)) * 990);
+
+/** klíč místa jako číslo: procházení všech míst v okolí nesmí skládat tisíce řetězců */
+const slotId = (x: number, z: number): number => Math.round(x * 10) * 4194304 + Math.round(z * 10);
+const idOf = (key: string): number => { const i = key.indexOf(','); return +key.slice(0, i) * 4194304 + +key.slice(i + 1); };
+/** liší se dvě množiny klíčů míst v některém místě do `r` metrů od [x, z]? */
+export function slotsDiffer(a: ReadonlySet<string>, b: ReadonlySet<string>, x: number, z: number, r: number): boolean {
+  const near = (key: string) => { const i = key.indexOf(','); return Math.hypot(+key.slice(0, i) / 10 - x, +key.slice(i + 1) / 10 - z) < r; };
+  for (const k of a) if (!b.has(k) && near(k)) return true;
+  for (const k of b) if (!a.has(k) && near(k)) return true;
+  return false;
+}
+/** klíč místa (0,1 m) */
+export const slotKey = (x: number, z: number): string => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+
+interface CarMesh { pos: Float32Array; nrm: Float32Array; col: Float32Array; paint: Float32Array; verts: number }
+
+/** hrubý model na dálku: spodek karoserie v laku a tmavší kabina (24 trojúhelníků bez kol) */
+function farCar(body: CarBody): THREE.BufferGeometry {
+  const s = BODY_SPECS[body], L = s.length, W = s.width, H = s.height;
+  // Spodní kvádr sahá až k vozovce; předchozí posun H * .18 nechával celý LOD2 model viset bez kol ve vzduchu.
+  const low = new THREE.BoxGeometry(W, H * 0.63, L * 0.98); low.translate(0, H * 0.315, 0);
+  const cab = new THREE.BoxGeometry(W * 0.86, H * 0.36, L * 0.52); cab.translate(0, H * 0.63 + H * 0.18, -L * 0.04);
+  const out: THREE.BufferGeometry[] = [];
+  for (const [g, paint] of [[low, 1], [cab, 0]] as const) {
+    const n = g.toNonIndexed(); n.deleteAttribute('uv');
+    const c = n.attributes.position.count;
+    n.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c * 3).fill(paint ? 1 : 0.16), 3));
+    n.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(c).fill(paint), 1));
+    out.push(n);
+  }
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], pnt: number[] = [];
+  for (const g of out) {
+    pos.push(...(g.attributes.position.array as Float32Array)); nrm.push(...(g.attributes.normal.array as Float32Array));
+    col.push(...(g.attributes.color.array as Float32Array)); pnt.push(...(g.attributes.aPaint.array as Float32Array));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aPaint', new THREE.Float32BufferAttribute(pnt, 1));
+  return g;
+}
+
+const meshCache = new Map<string, CarMesh>();
+/** neindexované vrcholy karoserie (lod 0 = LOD1 s kulatými koly, lod 1 = LOD1 dávky aut, lod 2 = kvádr) s maskou laku */
+export function parkedCarMesh(body: CarBody, lod: 0 | 1 | 2): CarMesh {
+  const key = `${body}|${lod}`;
+  let m = meshCache.get(key);
+  if (!m) {
+    const src = lod === 2 ? farCar(body) : lod ? carBatchGeometry(body, 1) : parkedNearGeometry(body);
+    const g = src.index ? src.toNonIndexed() : src;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    m = {
+      pos: Float32Array.from(g.attributes.position.array as Float32Array), nrm: Float32Array.from(g.attributes.normal.array as Float32Array),
+      col: Float32Array.from(g.attributes.color.array as Float32Array), paint: Float32Array.from(g.attributes.aPaint.array as Float32Array),
+      verts: g.attributes.position.count,
+    };
+    meshCache.set(key, m);
+  }
+  return m;
+}
+
+export interface StreetSlot { x: number; z: number; heading: number }
+
+/** `excl` = klíče volných míst, bez kterých je v kolizi dlaždice (aby se zbytečně nepřestavovala) */
+/** Rovina opory stojícího auta podle středu obou náprav a obou boků. */
+export function parkedSupport(
+  height: (x: number, z: number) => number, x: number, z: number, h: number, spec: Pick<CarSpec, 'axleZ' | 'track'>,
+) {
+  const c = Math.cos(h), s = Math.sin(h);
+  const at = (u: number, v: number) => height(x + u * c + v * s, z - u * s + v * c);
+  const fl = at(spec.track, spec.axleZ), fr = at(-spec.track, spec.axleZ);
+  const rl = at(spec.track, -spec.axleZ), rr = at(-spec.track, -spec.axleZ);
+  const grad = (d: number) => THREE.MathUtils.clamp(d, -0.3, 0.3);
+  return {
+    y: (fl + fr + rl + rr) * 0.25,
+    pitch: -Math.atan(grad((fl + fr - rl - rr) / (4 * spec.axleZ))),
+    roll: Math.atan(grad((fl + rl - fr - rr) / (4 * spec.track))),
+  };
+}
+
+/** o tolik nad terénem se koruna ještě hledá; `quayCrownAt` přidává 1,2 m (m) */
+const CROWN_LIFT = 2;
+/** Zem pod kolem: koruna nábřežní zdi leží nad terénem, a tak kolo, které stojí na ní, bere výšku z ní; jinde platí terén. */
+export function parkedGround(land: number, crownAt: Collision['quayCrownAt'], x: number, z: number): number {
+  return Math.max(land, crownAt?.(x, z, land + CROWN_LIFT) ?? -Infinity);
+}
+
+/** `y` = terén pro kolize; `top`, `pitch`, `roll` = posazení na nakreslený povrch, platí pro pásy silnic `stamp` (`seated` po autech) */
+interface TileCars { key: string; box: [number, number, number, number]; seated: Float64Array; version: number; cars: Float32Array; y: Float32Array; top: Float32Array; pitch: Float32Array; roll: Float32Array; stamp: number; excl: string }
+
+/** obdélník, ve kterém leží kola všech aut dlaždice */
+function reach(cars: ArrayLike<number>): [number, number, number, number] {
+  const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < cars.length; i += 3) { b[0] = Math.min(b[0], cars[i]); b[1] = Math.min(b[1], cars[i + 1]); b[2] = Math.max(b[2], cars[i]); b[3] = Math.max(b[3], cars[i + 1]); }
+  return [b[0] - 3, b[1] - 3, b[2] + 3, b[3] + 3];
+}
+
+export class StreetParking {
+  readonly mesh: THREE.Mesh;
+  private geo = new THREE.BufferGeometry();
+  private tiles = new Map<string, TileCars>();
+  private freed = new Set<string>();
+  private hidden = new Set<string>();
+  private cap = 0;
+  private center = { x: NaN, z: NaN };
+  private dirty = true;
+  private vehVersion = -1;
+  /** v Ultra mají auta jiné laky, po přepnutí úrovně se přestaví */
+  private ultra = false;
+  /** podrobná auta Ultra kolem kamery: do dávky se zapíší při přestavbě, každý snímek se jen vybere podrobnost */
+  private shells: UltraCars | null = null;
+  private source: UltraCarSource | null = null;
+  private close: { x: number; y: number; z: number; body: CarBody }[] = [];
+  private color = new THREE.Color();
+  private pose = new THREE.Matrix4();
+  private readonly angles = new THREE.Euler();
+  /** zem, ulice na nábřeží nebo koruna zdi; `groundAt` je pro kolize bez nakresleného povrchu */
+  private readonly heightAt = (x: number, z: number): number => parkedGround(drawnSurface.at(x, z, this.ctx.collision.standAt(x, z)), this.ctx.collision.quayCrownAt, x, z);
+  private readonly groundAt = (x: number, z: number): number => parkedGround(this.ctx.collision.standAt(x, z), this.ctx.collision.quayCrownAt, x, z);
+  /** Auto stojí na vozovce a obrubníku, jak se právě kreslí; počítá se až v dosahu a znovu jen po výměně pásů. */
+  private seat(t: TileCars, i: number): void {
+    if (t.version !== drawnSurface.version) { t.version = drawnSurface.version; t.stamp = drawnSurface.stamp(...t.box); }
+    const k = i / 3, a = t.cars;
+    if (t.seated[k] === t.stamp) return;
+    t.seated[k] = t.stamp;
+    const s = parkedSupport(this.heightAt, a[i], a[i + 1], a[i + 2], BODY_SPECS[parkedLook(a[i], a[i + 1]).body]);
+    t.top[k] = s.y; t.pitch[k] = s.pitch; t.roll[k] = s.roll;
+  }
+  private surface = 0;
+  readonly stats = { total: 0, drawn: 0, near: 0, tris: 0 };
+
+  /**
+   * @param vehicles vozidla hráče (zaparkovaná k použití, kola, taxi): místo pod nimi nebo jejich výchozí místo
+   *   (`slot`) se nekreslí; `version` se mění s přidáním a odebráním vozidla
+   */
+  constructor(private ctx: GameCtx, private vehicles: { version: number; streaming?: boolean; reservedSlot?: string; vehicles: readonly { pos: { x: number; z: number }; slot?: string }[] }) {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 });
+    applyCarGlass(mat);
+    applyLampLight(mat, 'object');
+    applySnow(mat, 1, false, undefined, true);
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.name = 'street-parking';
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.customDepthMaterial = shadowDepth.mesh;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    ctx.scene.add(this.mesh);
+    this.grow(16384);
+    ctx.world.onTileLoaded.push((t) => this.addTile(t));
+    ctx.world.onTileUnloaded.push((t) => this.removeTile(t));
+    ctx.world.onParkingChanged.push((t) => { this.removeTile(t); this.addTile(t); });
+    ctx.world.forEachTile((t) => this.addTile(t));
+  }
+
+  private grow(verts: number): void {
+    this.cap = verts;
+    for (const [name, n] of [['position', 3], ['normal', 3], ['color', 3]] as const) {
+      const a = new THREE.BufferAttribute(new Float32Array(verts * n), n);
+      a.setUsage(THREE.DynamicDrawUsage);
+      this.geo.setAttribute(name, a);
+    }
+  }
+
+  /** První dlaždice mohou být načtené před dokončením grafu tunelů. */
+  refreshPortalCuts(): void {
+    this.ctx.world.forEachTile(tile => {
+      const slots = tile.data.cars;
+      if (!slots?.some((x, i) => i % 3 === 0 && this.ctx.terrain.isPortalCut(x, slots[i + 1]))) return;
+      this.removeTile(tile);
+      this.addTile(tile);
+    });
+  }
+
+  private addTile(t: LoadedTile): void {
+    const slots = t.data.cars;
+    if (!slots?.length) return;
+    const terrain = this.ctx.terrain;
+    const cars = slots.filter((_, i) => {
+      const start = i - i % 3;
+      return !terrain.isPortalCut(slots[start], slots[start + 1]);
+    });
+    if (!cars.length) return;
+    const n = cars.length / 3;
+    const tc: TileCars = { key: `park:${t.key}`, box: reach(cars), seated: new Float64Array(n).fill(-1), version: -1, cars, y: new Float32Array(n), top: new Float32Array(n), pitch: new Float32Array(n), roll: new Float32Array(n), stamp: -1, excl: '' };
+    for (let k = 0; k < n; k++) this.settle(tc, k);
+    this.tiles.set(tc.key, tc);
+    this.setCollision(tc, this.freed);
+    this.stats.total += cars.length / 3;
+    this.dirty = true;
+  }
+
+  /** výška pro kolize; posazení na nakreslený povrch dopočítá `seat` */
+  private settle({ cars, y, seated }: TileCars, k: number): void {
+    const x = cars[k * 3], z = cars[k * 3 + 1];
+    y[k] = parkedSupport(this.groundAt, x, z, cars[k * 3 + 2], BODY_SPECS[parkedLook(x, z).body]).y;
+    seated[k] = -1;
+  }
+
+  /** Koruna zdi se staví až po autech téže dlaždice: auta, která na ní stojí, se pak zvednou i s kolizí. */
+  private settleOnCrowns(): void {
+    const { newCrowns } = this.ctx.collision, near = new Set<string>();
+    // koruna přesahuje přes hranici dlaždice, proto i osm sousedních
+    for (const key of newCrowns) {
+      const [tx, tz] = key.split(',').map(Number);
+      for (let x = tx - 1; x <= tx + 1; x++) for (let z = tz - 1; z <= tz + 1; z++) near.add(`park:${x},${z}`);
+    }
+    newCrowns.clear();
+    for (const key of near) {
+      const t = this.tiles.get(key);
+      if (!t) continue;
+      let moved = false;
+      for (let k = 0; k < t.y.length; k++) {
+        const was = t.y[k];
+        this.settle(t, k);
+        moved ||= t.y[k] !== was;
+      }
+      if (moved) { t.seated.fill(-1); this.setCollision(t, this.freed); this.dirty = true; }
+    }
+  }
+
+  /** kolize aut dlaždice kromě volných míst (vozidlo hráče a místo před ním) */
+  private setCollision(t: TileCars, freed: Set<string>): void {
+    const a = t.cars, segs: Seg[] = [], excl: string[] = [];
+    for (let i = 0, k = 0; i < a.length; i += 3, k++) {
+      if (freed.size && freed.has(slotKey(a[i], a[i + 1]))) { excl.push(slotKey(a[i], a[i + 1])); continue; }
+      const s = BODY_SPECS[parkedLook(a[i], a[i + 1]).body];
+      // nízká překážka: hráč a auta narazí, paprsky chodců ve výšce 1 m (chodník u zdí) projdou
+      segs.push(...footSegs(a[i], a[i + 1], a[i + 2], s.width / 2, s.length / 2, t.y[k] - 0.3, t.y[k] + 0.95));
+    }
+    t.excl = excl.join(';');
+    this.ctx.collision.addSegs(t.key, segs);
+  }
+
+  /**
+   * Volná místa: místo, odkud pochází vozidlo hráče, místa, která ho překrývají, a místo před ním (auto vpředu
+   * odjelo), aby se dalo vyjet i rovně. Bez nich by vozidlo stálo v kolizi auta, které se pod ním jen nekreslí.
+   */
+  private updateFreed(): void {
+    const used: { x: number; z: number; fx: number; fz: number; h: number; l: number; w: number }[] = [], keys = new Set<string>();
+    for (const v of this.vehicles.vehicles) if (v.slot) keys.add(v.slot);
+    const freed = new Set<string>([...keys, ...this.hidden]);
+    if (this.vehicles.reservedSlot) freed.add(this.vehicles.reservedSlot);
+    if (keys.size) {
+      const ids = new Set<number>();
+      for (const k of keys) ids.add(idOf(k));
+      for (const t of this.tiles.values()) {
+        const a = t.cars;
+        for (let i = 0; i < a.length; i += 3) if (ids.has(slotId(a[i], a[i + 1]))) {
+          const x = a[i], z = a[i + 1], h = a[i + 2], spec = BODY_SPECS[parkedLook(x, z).body];
+          used.push({ x, z, h, fx: Math.sin(h), fz: Math.cos(h), l: spec.length / 2, w: spec.width / 2 });
+        }
+      }
+      // mřížka 10 m s vozidly hráče: každé místo se porovná jen s vozidly ze svého okolí
+      const grid = new Map<number, number[]>(), cell = (x: number, z: number) => Math.floor(x / 10) * 65536 + Math.floor(z / 10);
+      for (let k = 0; k < used.length; k++) {
+        for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) {
+          const c = cell(used[k].x + gx * 10, used[k].z + gz * 10);
+          const l = grid.get(c); if (l) l.push(k); else grid.set(c, [k]);
+        }
+      }
+      for (const t of this.tiles.values()) {
+        const a = t.cars;
+        for (let i = 0; i < a.length; i += 3) {
+          const l = grid.get(cell(a[i], a[i + 1]));
+          if (l) for (const k of l) {
+            const { x, z, fx, fz, h, l: al, w: aw } = used[k], dx = a[i] - x, dz = a[i + 1] - z;
+            const fw = dx * fx + dz * fz, side = dx * fz - dz * fx;
+            // Nechat volnou cestu vpřed, ale sousedy v kolmé či šikmé řadě skrýt jen při překrytí karoserií.
+            let remove = fw > 2 && fw < 9 && Math.abs(side) < 1.5;
+            if (!remove && dx * dx + dz * dz < 5.3 * 5.3) {
+              const spec = BODY_SPECS[parkedLook(a[i], a[i + 1]).body];
+              remove = parkingBodiesOverlap(fw, side, a[i + 2] - h, al, aw, spec.length / 2, spec.width / 2);
+            }
+            if (remove) { freed.add(slotKey(a[i], a[i + 1])); break; }
+          }
+        }
+      }
+    }
+    this.freed = freed;
+    const freedIds = new Set<number>();
+    for (const k of freed) freedIds.add(idOf(k));
+    for (const t of this.tiles.values()) {
+      const a = t.cars, excl: string[] = [];
+      if (freed.size) for (let i = 0; i < a.length; i += 3) if (freedIds.has(slotId(a[i], a[i + 1]))) excl.push(slotKey(a[i], a[i + 1]));
+      if (excl.join(';') !== t.excl) this.setCollision(t, freed);
+    }
+  }
+
+  private removeTile(t: LoadedTile): void {
+    const key = `park:${t.key}`, c = this.tiles.get(key);
+    if (!c) return;
+    this.tiles.delete(key);
+    this.ctx.collision.removeTile(key);
+    this.stats.total -= c.cars.length / 3;
+    this.dirty = true;
+  }
+
+  /** Kreslí se zaparkovaná auta? V Ultra bývají všechna podrobná a hrubá síť je pak skrytá, kameře ale překážejí dál. */
+  private shown = false;
+
+  /** Vozidla viditelná v záběru kamery; geometrie se vrací jen pro blízká místa, nikoli celý tile. */
+  cameraObstaclesNear(x: number, z: number, radius: number): CameraBox[] {
+    if (!this.shown) return [];
+    const out: CameraBox[] = [];
+    for (const worldTile of this.ctx.world.tilesNear(x, z, radius + 4)) {
+      const tile = this.tiles.get(`park:${worldTile.key}`);
+      if (!tile) continue;
+      const { cars, y } = tile;
+      for (let i = 0, k = 0; i < cars.length; i += 3, k++) {
+        const px = cars[i], pz = cars[i + 1], heading = cars[i + 2];
+        if ((px - x) ** 2 + (pz - z) ** 2 > (radius + 4) ** 2) continue;
+        const key = slotKey(px, pz);
+        if (this.freed.has(key) || this.hidden.has(key)) continue;
+        const look = parkedLook(px, pz), spec = BODY_SPECS[look.body];
+        if (Math.hypot(px - x, pz - z) > radius + Math.hypot(spec.length, spec.width) / 2) continue;
+        out.push({ x: px, y: y[k], z: pz, heading, length: spec.length, width: spec.width,
+          bottom: y[k] - 0.1, top: y[k] + spec.height });
+      }
+    }
+    return out;
+  }
+
+  private range = 1;
+  /** násobek dohledu z nastavení (`streetRange`) */
+  setRange(k: number): void { if (k !== this.range) { this.range = k; this.dirty = true; } }
+
+  update(visible: boolean): void {
+    if (this.ctx.collision.newCrowns.size) this.settleOnCrowns();
+    const cam = this.ctx.camera.position;
+    const high = cam.y - this.ctx.terrain.heightAt(cam.x, cam.z) > MAX_VIEW_H;
+    const shells = visible && !high ? ultraCars() : null;
+    if (shells !== this.shells) {
+      if (!shells) { this.source?.begin(); this.source?.end(); this.close.length = 0; }
+      this.shells = shells; this.source = shells?.source(MOVING_RESERVE) ?? null; this.dirty = true;
+    }
+    if (ultraMode.active !== this.ultra) { this.ultra = ultraMode.active; this.dirty = true; }
+    if (this.vehicles.version !== this.vehVersion && !this.vehicles.streaming) {
+      this.vehVersion = this.vehicles.version;
+      const before = this.freed;
+      this.updateFreed();
+      // auta přibývají a mizí hlavně mimo dosah kreslení, tam není co přestavovat
+      if (slotsDiffer(before, this.freed, this.center.x, this.center.z, NEAR_M) || !this.sameNear()) this.dirty = true;
+    }
+    if (drawnSurface.version !== this.surface) { this.surface = drawnSurface.version; this.dirty = true; }
+    this.mesh.visible = visible && !high && this.stats.drawn > this.close.length;
+    this.shown = visible && !high;
+    if (!this.shown) return;
+    if (this.dirty || Math.hypot(cam.x - this.center.x, cam.z - this.center.z) >= REBUILD_M) {
+      this.rebuild(cam.x, cam.z);
+      this.mesh.visible = this.stats.drawn > this.close.length;
+    }
+    for (let i = 0; i < this.close.length; i++) { const c = this.close[i]; this.source!.relevel(i, c.body, (c.x - cam.x) ** 2 + (c.y - cam.y) ** 2 + (c.z - cam.z) ** 2, c.x, c.y, c.z); }
+  }
+
+  /** polohy vozidel hráče poblíž středu poslední přestavby */
+  private nearVehicles(cx: number, cz: number): number[] {
+    const out: number[] = [];
+    for (const v of this.vehicles.vehicles) if (Math.hypot(v.pos.x - cx, v.pos.z - cz) < NEAR_M) out.push(v.pos.x, v.pos.z);
+    return out;
+  }
+  private built: number[] = [];
+  private sameNear(): boolean {
+    const now = this.nearVehicles(this.center.x, this.center.z), was = this.built;
+    return now.length === was.length && now.every((v, i) => v === was[i]);
+  }
+
+  private rebuild(cx: number, cz: number): void {
+    this.center = { x: cx, z: cz };
+    this.dirty = false;
+    const R = PARK_DRAW_M * this.range + REBUILD_M, N2 = PARK_NEAR_M * PARK_NEAR_M, W2 = PARK_WHEELS_M * PARK_WHEELS_M;
+    // místa obsazená vozidly hráče (stojí tam, nebo odtud odjela)
+    const used = this.freed, vpos = this.built = this.nearVehicles(cx, cz);
+    const pickT: TileCars[] = [], pickI: number[] = [], pickM: CarMesh[] = [];
+    let verts = 0, near = 0;
+    const source = this.source, U2 = ULTRA_REACH * ULTRA_REACH;
+    const closeAt: number[] = [];
+    this.close.length = 0;
+    source?.begin();
+    for (const t of this.tiles.values()) {
+      const a = t.cars;
+      for (let i = 0; i < a.length; i += 3) {
+        const dx = a[i] - cx, dz = a[i + 1] - cz, d2 = dx * dx + dz * dz;
+        if (d2 > R * R) continue;
+        if (used.size && used.has(slotKey(a[i], a[i + 1]))) continue;
+        let free = true;
+        for (let k = 0; k < vpos.length; k += 2) if ((vpos[k] - a[i]) ** 2 + (vpos[k + 1] - a[i + 1]) ** 2 < 6.25) { free = false; break; }
+        if (!free) continue;
+        if (source && d2 < U2) {
+          const look = parkedLook(a[i], a[i + 1]);
+          this.seat(t, i);
+          const y = t.top[i / 3];
+          this.pose.makeRotationFromEuler(this.angles.set(t.pitch[i / 3], a[i + 2], t.roll[i / 3], 'YXZ')).setPosition(a[i], y, a[i + 1]);
+          if (source.add(look.body, this.pose, this.color.set(look.color), Infinity, parkedPlate(a[i], a[i + 1]))) {
+            this.close.push({ x: a[i], y, z: a[i + 1], body: look.body });
+            closeAt.push(a[i + 2]);
+            continue;
+          }
+        }
+        const lod = d2 < W2 ? 0 : d2 < N2 ? 1 : 2;
+        const m = parkedCarMesh(parkedLook(a[i], a[i + 1]).body, lod);
+        if (lod < 2) near++;
+        pickT.push(t); pickI.push(i); pickM.push(m);
+        verts += m.verts;
+        this.seat(t, i);
+      }
+    }
+    if (verts > this.cap) this.grow(Math.max(verts, this.cap * 2));
+    const pos = this.geo.getAttribute('position') as THREE.BufferAttribute, nrm = this.geo.getAttribute('normal') as THREE.BufferAttribute;
+    const col = this.geo.getAttribute('color') as THREE.BufferAttribute;
+    const P = pos.array as Float32Array, N = nrm.array as Float32Array, C = col.array as Float32Array;
+    source?.end();
+    contactShade.beginParking();
+    this.close.forEach((c, i) => contactShade.add(c.x, c.y, c.z, closeAt[i], BODY_SPECS[c.body]));
+    let o = 0;
+    const rotation = new THREE.Matrix3(), matrix = new THREE.Matrix4(), angles = this.angles;
+    for (let q = 0; q < pickI.length; q++) {
+      const t = pickT[q], i = pickI[q], a = t.cars, m = pickM[q];
+      const x = a[i], z = a[i + 1], y = t.top[i / 3], h = a[i + 2];
+      angles.set(t.pitch[i / 3], h, t.roll[i / 3], 'YXZ');
+      const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = rotation.setFromMatrix4(matrix.makeRotationFromEuler(angles)).elements;
+      const look = parkedLook(x, z);
+      contactShade.add(x, y, z, h, BODY_SPECS[look.body]);
+      this.color.set(look.color);
+      const pr = this.color.r, pg = this.color.g, pb = this.color.b;
+      const mp = m.pos, mn = m.nrm, mc = m.col, paint = m.paint;
+      for (let v = 0, w = 0; v < m.verts * 3; v += 3, w++) {
+        const lx = mp[v], ly = mp[v + 1], lz = mp[v + 2];
+        P[o + v] = x + lx * m0 + ly * m3 + lz * m6;
+        P[o + v + 1] = y + lx * m1 + ly * m4 + lz * m7;
+        P[o + v + 2] = z + lx * m2 + ly * m5 + lz * m8;
+        const nx = mn[v], ny = mn[v + 1], nz = mn[v + 2];
+        N[o + v] = nx * m0 + ny * m3 + nz * m6;
+        N[o + v + 1] = nx * m1 + ny * m4 + nz * m7;
+        N[o + v + 2] = nx * m2 + ny * m5 + nz * m8;
+        const p = paint[w];
+        C[o + v] = mc[v] * (1 - p + p * pr); C[o + v + 1] = mc[v + 1] * (1 - p + p * pg); C[o + v + 2] = mc[v + 2] * (1 - p + p * pb);
+      }
+      o += m.verts * 3;
+    }
+    for (const a of [pos, nrm, col]) { a.clearUpdateRanges(); a.addUpdateRange(0, o); a.needsUpdate = true; }
+    this.geo.setDrawRange(0, o / 3);
+    contactShade.endParking();
+    this.stats.drawn = pickI.length + this.close.length;
+    this.stats.near = near + this.close.length;
+    this.stats.tris = o / 9;
+  }
+
+  /** Diskrétní dotaz pro dispečink, nikoli do smyčky snímku. Vrací jen aktuálně obsazená místa. */
+  slotsNear(x: number, z: number, r: number): StreetSlot[] {
+    const slots: StreetSlot[] = [];
+    for (const { cars } of this.tiles.values()) for (let i = 0; i < cars.length; i += 3)
+      if (Math.hypot(cars[i] - x, cars[i + 1] - z) < r && !this.freed.has(slotKey(cars[i], cars[i + 1])))
+        slots.push({ x: cars[i], z: cars[i + 1], heading: cars[i + 2] });
+    return slots;
+  }
+
+  /** Odtažené auto zmizí z kreslení i z kolize, včetně nově načtených dlaždic. */
+  setTowHidden(...slots: string[]): void {
+    this.hidden = new Set(slots);
+    this.updateFreed();
+    this.dirty = true;
+  }
+
+  /** zaparkovaná auta do r metrů od bodu (testy) */
+  countNear(x: number, z: number, r: number): number {
+    let n = 0;
+    for (const t of this.tiles.values()) for (let i = 0; i < t.cars.length; i += 3) if (Math.hypot(t.cars[i] - x, t.cars[i + 1] - z) < r) n++;
+    return n;
+  }
+}

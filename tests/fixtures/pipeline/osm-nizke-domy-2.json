@@ -1,0 +1,17 @@
+{
+  "note": "Syntetické obrysy v testovací mřížce; zachovány jen identifikátory a strážní značky z auditu.",
+  "elements": [
+    {"type":"way","id":173673061,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21642826"},"geometry":[{"lat":50.086,"lon":14.415},{"lat":50.086,"lon":14.41525},{"lat":50.08615,"lon":14.41525},{"lat":50.08615,"lon":14.415},{"lat":50.086,"lon":14.415}]},
+    {"type":"way","id":30619199,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21643245"},"geometry":[{"lat":50.086,"lon":14.4154},{"lat":50.086,"lon":14.41565},{"lat":50.08615,"lon":14.41565},{"lat":50.08615,"lon":14.4154},{"lat":50.086,"lon":14.4154}]},
+    {"type":"way","id":30825360,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21537950"},"geometry":[{"lat":50.086,"lon":14.4158},{"lat":50.086,"lon":14.41605},{"lat":50.08615,"lon":14.41605},{"lat":50.08615,"lon":14.4158},{"lat":50.086,"lon":14.4158}]},
+    {"type":"way","id":31773693,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21654743"},"geometry":[{"lat":50.086,"lon":14.4162},{"lat":50.086,"lon":14.41645},{"lat":50.08615,"lon":14.41645},{"lat":50.08615,"lon":14.4162},{"lat":50.086,"lon":14.4162}]},
+    {"type":"way","id":173673048,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21645566"},"geometry":[{"lat":50.08575,"lon":14.415},{"lat":50.08575,"lon":14.41525},{"lat":50.0859,"lon":14.41525},{"lat":50.0859,"lon":14.415},{"lat":50.08575,"lon":14.415}]},
+    {"type":"way","id":173673111,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21644926"},"geometry":[{"lat":50.08575,"lon":14.4154},{"lat":50.08575,"lon":14.41565},{"lat":50.0859,"lon":14.41565},{"lat":50.0859,"lon":14.4154},{"lat":50.08575,"lon":14.4154}]},
+    {"type":"way","id":173672999,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21646643"},"geometry":[{"lat":50.08575,"lon":14.4158},{"lat":50.08575,"lon":14.41605},{"lat":50.0859,"lon":14.41605},{"lat":50.0859,"lon":14.4158},{"lat":50.08575,"lon":14.4158}]},
+    {"type":"way","id":30825359,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21537909"},"geometry":[{"lat":50.08575,"lon":14.4162},{"lat":50.08575,"lon":14.41645},{"lat":50.0859,"lon":14.41645},{"lat":50.0859,"lon":14.4162},{"lat":50.08575,"lon":14.4162}]},
+    {"type":"way","id":173673078,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21645485"},"geometry":[{"lat":50.0855,"lon":14.415},{"lat":50.0855,"lon":14.41525},{"lat":50.08565,"lon":14.41525},{"lat":50.08565,"lon":14.415},{"lat":50.0855,"lon":14.415}]},
+    {"type":"way","id":34114714,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21646341"},"geometry":[{"lat":50.0855,"lon":14.4154},{"lat":50.0855,"lon":14.41565},{"lat":50.08565,"lon":14.41565},{"lat":50.08565,"lon":14.4154},{"lat":50.0855,"lon":14.4154}]},
+    {"type":"way","id":173673190,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21642842"},"geometry":[{"lat":50.0855,"lon":14.4158},{"lat":50.0855,"lon":14.41605},{"lat":50.08565,"lon":14.41605},{"lat":50.08565,"lon":14.4158},{"lat":50.0855,"lon":14.4158}]},
+    {"type":"way","id":30621925,"tags":{"building":"yes","building:levels":"1","ref:ruian:building":"21643199"},"geometry":[{"lat":50.0855,"lon":14.4162},{"lat":50.0855,"lon":14.41645},{"lat":50.08565,"lon":14.41645},{"lat":50.08565,"lon":14.4162},{"lat":50.0855,"lon":14.4162}]}
+  ]
+}

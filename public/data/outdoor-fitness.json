@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "source": "OpenStreetMap + veřejné přehledy sportovišť",
+  "snapshot": "2026-12-18",
+  "places": [
+    {
+      "id": "node/14484380505",
+      "x": -141.1,
+      "z": -2431.5,
+      "heading": 0,
+      "equipment": [
+        "pullupBars"
+      ]
+    },
+    {
+      "id": "relation/7455148",
+      "x": 1544.1,
+      "z": 776.5,
+      "heading": 0,
+      "equipment": [
+        "parallelBars"
+      ]
+    },
+    {
+      "id": "way/817125755",
+      "x": -428,
+      "z": -1514.1,
+      "heading": 0,
+      "equipment": [
+        "parallelBars",
+        "fitnessBench"
+      ]
+    },
+    {
+      "id": "way/926207414",
+      "x": 2207.3,
+      "z": -190,
+      "heading": 0,
+      "equipment": [
+        "pullupBars",
+        "parallelBars"
+      ]
+    }
+  ]
+}

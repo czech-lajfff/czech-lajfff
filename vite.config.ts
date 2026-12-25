@@ -1,0 +1,339 @@
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { defineConfig, type Plugin } from 'vite';
+import { packIprRegistry } from './src/data/iprRegistryPack.mjs';
+import { packTramSupports } from './src/transit/tramSupportsPack';
+
+const rootDir = dirname(fileURLToPath(import.meta.url));
+const stringsDir = resolve(rootDir, 'src/i18n/strings');
+const dictLoaderPath = resolve(rootDir, 'src/i18n/dictLoader.ts').replaceAll('\\', '/');
+const parkingZonesLoaderPath = resolve(rootDir, 'src/vehicles/parkingZonesLoader.ts').replaceAll('\\', '/');
+const tramSupportsLoaderPath = resolve(rootDir, 'src/transit/tramSupportsLoader.ts').replaceAll('\\', '/');
+const tramSupportsJsonPath = resolve(rootDir, 'src/transit/tramSupports.json').replaceAll('\\', '/');
+const iprRegistryPath = resolve(rootDir, 'src/data/iprBuildingTiles.json').replaceAll('\\', '/');
+const terrainZlibBrowser = fileURLToPath(new URL('./src/data/terrainZlibBrowser.mjs', import.meta.url));
+
+function terrainZlibBrowserPlugin(): Plugin {
+  return {
+    name: 'terrain-zlib-browser',
+    enforce: 'pre',
+    resolveId(source, importer, options) {
+      if (options?.ssr) return null;
+      const norm = importer?.replace(/\\/g, '/') ?? '';
+      if (source === './terrainZlib.mjs' && /\/src\/data\/(worldCodec|worldPack|roadPack|gardenCodec|fenceCodec|gardenTreeCodec)\.mjs$/.test(norm)) {
+        return terrainZlibBrowser;
+      }
+      return null;
+    },
+  };
+}
+
+const lateModules = [
+  '/airport/regionGraphics.ts',
+  '/attractions/interiorsExtra.ts',
+  '/attractions/casemates.ts',
+  '/city/ultra/christmasMarket.ts',
+  '/city/ultra/streetDetail.ts',
+  '/drone/DroneMode.ts',
+  '/interiors/missionRooms.ts',
+  '/city/chatTexts.ts',
+  '/interiors/ultra/ultraRoom.ts',
+  '/missions/AmbulanceScene.ts',
+  '/people/ultra/UltraFigure.ts',
+  '/player/Skiing.ts',
+  '/people/ultra/UltraCrowd.ts',
+  '/racing/raceNight.ts',
+  '/render/UltraPipeline.ts',
+  '/render/UltraWorld.ts',
+  '/sports/TableTennis.ts',
+  '/sports/ball/BallMatch.ts',
+  '/transit/UltraTransit.ts',
+  '/transit/ultra/UltraStation.ts',
+  '/vehicles/helicopterModel.ts',
+  '/vehicles/ultra/UltraCars.ts',
+  '/world/ultra/bridgeSurface.ts',
+  '/world/ultra/landmarks/landmarkField.ts',
+  '/world/ultra/ultraFacades.ts',
+  '/world/ultra/ultraGround.ts',
+  '/sports/StreetChase.ts',
+  '/world/ultra/water/UltraRiver.ts',
+  '/world/ultra/green/UltraTrees.ts',
+  // Velké JSONy a parkovací chunk: neúspěšný import si prohlížeč pamatuje,
+  // stejně jako u pozdních modulů výše dostane druhý pokus s čerstvou adresou.
+  'marathonRoute.json',
+  'parking-zones',
+  '/@dimforge/rapier3d-compat/dist/rapier.mjs',
+];
+
+/** Verze a commit do hlavičky stránky pro hlášení chyb (#1218). V index.html, ne v kódu: commit by jinak při každém
+ * sestavení změnil otisk velkých souborů a prohlížeč by je stahoval znovu. */
+function buildMetaPlugin(): Plugin {
+  return {
+    name: 'build-meta',
+    transformIndexHtml() {
+      const { version } = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string };
+      let sha = process.env.VITE_BUILD_SHA || process.env.GITHUB_SHA || '';
+      // obraz Dockeru nemá git; bez předaného commitu zůstane jen verze
+      if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
+      const commit = /^[0-9a-f]{7,40}/.exec(sha)?.[0].slice(0, 12) ?? '';
+      return [{ tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' }];
+    },
+  };
+}
+
+function retryLateImports(): Plugin {
+  return {
+    name: 'retry-late-imports',
+    apply: 'build',
+    renderDynamicImport({ targetModuleId }) {
+      if (!targetModuleId || !lateModules.some(path => targetModuleId.endsWith(path))) return null;
+      // The browser remembers failed module fetches for the life of the page.
+      // Keep Rollup's relative chunk path and give the retry a fresh URL.
+      return {
+        left: '((path) => import(path).catch(() => { const url = new URL(path, import.meta.url); url.searchParams.set("retry", String(performance.now())); return import(url.href); }))(',
+        right: ')',
+      };
+    },
+  };
+}
+
+/** Z modulu v src/i18n/strings/*.ts nechá pro produkční build jen požadovaný jazyk (cs nebo en). */
+function extractLangModule(fileName: string, lang: 'cs' | 'en'): string {
+  const other = lang === 'cs' ? 'en' : 'cs';
+  const source = readFileSync(resolve(stringsDir, fileName), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  const sf = ts.createSourceFile(fileName, js, ts.ScriptTarget.ES2022, true);
+  let hasLang = false;
+  let removeRange: [number, number] | null = null;
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
+    const decl = stmt.declarationList.declarations[0];
+    if (!ts.isIdentifier(decl.name)) continue;
+    if (decl.name.text === lang) hasLang = true;
+    else if (decl.name.text === other) removeRange = [stmt.getFullStart(), stmt.getEnd()];
+  }
+  if (!hasLang || !removeRange) {
+    throw new Error(`i18n-split: ${fileName} musí exportovat oba slovníky cs a en.`);
+  }
+  return js.slice(0, removeRange[0]) + js.slice(removeRange[1]);
+}
+
+/** Oddělí slovníky cs a en do samostatných líných chunků (stáhne se jen aktivní jazyk). */
+function i18nSplitPlugin(): Plugin {
+  return {
+    name: 'i18n-split',
+    apply: 'build',
+    resolveId(id) {
+      if (id === 'virtual:i18n-cs') return '\0i18n-cs';
+      if (id === 'virtual:i18n-en') return '\0i18n-en';
+      if (id.startsWith('virtual:i18n-part:')) return `\0${id.slice('virtual:'.length)}`;
+      return null;
+    },
+    load(id) {
+      if (id.replaceAll('\\', '/') === dictLoaderPath) {
+        return {
+          code: [
+            'export const initialDicts = {};',
+            'export async function loadLangDict(lang) {',
+            '  return lang === "en"',
+            '    ? (await import("virtual:i18n-en")).default',
+            '    : (await import("virtual:i18n-cs")).default;',
+            '}',
+          ].join('\n'),
+          map: null,
+        };
+      }
+      if (id === '\0i18n-cs' || id === '\0i18n-en') {
+        const lang = id === '\0i18n-en' ? 'en' : 'cs';
+        const files = readdirSync(stringsDir).filter(f => f.endsWith('.ts')).sort();
+        const imports = files.map((f, i) => `import { ${lang} as a${i} } from "virtual:i18n-part:${lang}:${f}";`);
+        const spreads = files.map((_, i) => `...a${i}`).join(', ');
+        return { code: `${imports.join('\n')}\nexport default { ${spreads} };\n`, map: null };
+      }
+      if (id.startsWith('\0i18n-part:')) {
+        const [, lang, fileName] = id.split(':');
+        if ((lang !== 'cs' && lang !== 'en') || !fileName) return null;
+        return { code: extractLangModule(fileName, lang), map: null };
+      }
+      return null;
+    },
+  };
+}
+
+let packedIprRegistryCode: string | null = null;
+/** Při produkčním buildu zkomprimuje src/data/iprBuildingTiles.json do kompaktního base64 řetězce. */
+function iprRegistryPackPlugin(): Plugin {
+  const virtualId = '\0ipr-building-tiles.js';
+  return {
+    name: 'ipr-registry-pack',
+    enforce: 'pre',
+    apply: 'build',
+    async resolveId(source, importer, options) {
+      if (!source.endsWith('iprBuildingTiles.json')) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved && resolved.id.replaceAll('\\', '/') === iprRegistryPath) return virtualId;
+      return null;
+    },
+    load(id) {
+      if (id !== virtualId) return null;
+      if (!packedIprRegistryCode) {
+        const raw = JSON.parse(readFileSync(iprRegistryPath, 'utf8'));
+        packedIprRegistryCode = `export default ${JSON.stringify(packIprRegistry(raw))};\n`;
+      }
+      return { code: packedIprRegistryCode, map: null };
+    },
+  };
+}
+
+/** Vyjme 4,1 MB base64 WASM z @dimforge/rapier3d-compat do samostatného .wasm assetu
+ * (WebAssembly.instantiateStreaming bez JS parsování a base64 dekódování na hlavním vlákně). */
+function rapierWasmExternalPlugin(): Plugin {
+  let wasmRefId: string | null = null;
+  return {
+    name: 'rapier-wasm-external',
+    apply: 'build',
+    buildStart() {
+      wasmRefId = null;
+    },
+    transform(code, id) {
+      if (!id.replaceAll('\\', '/').endsWith('/@dimforge/rapier3d-compat/dist/rapier.mjs')) return null;
+      const match = /(\w+)\.toByteArray\("([A-Za-z0-9+/=]{100000,})"\)\.buffer/.exec(code);
+      if (!match) {
+        throw new Error('rapier-wasm-external: v rapier.mjs chybí vložený base64 WASM.');
+      }
+      const wasmBytes = Buffer.from(match[2], 'base64');
+      if (wasmBytes.length < 4 || wasmBytes[0] !== 0x00 || wasmBytes[1] !== 0x61 || wasmBytes[2] !== 0x73 || wasmBytes[3] !== 0x6d) {
+        throw new Error('rapier-wasm-external: dekódovaný WASM nemá platnou hlavičku.');
+      }
+      if (!wasmRefId) {
+        wasmRefId = this.emitFile({
+          type: 'asset',
+          name: 'rapier_wasm3d_bg.wasm',
+          source: wasmBytes,
+        });
+      }
+      const replaced = code.slice(0, match.index)
+        + `import.meta.ROLLUP_FILE_URL_${wasmRefId}`
+        + code.slice(match.index + match[0].length);
+      return { code: replaced, map: null };
+    },
+  };
+}
+
+/** Oddělí parkovací zóny P1 (101 kB JSON) z Game.js do líného chunku načteného až při vlastním autě. */
+function parkingZonesSplitPlugin(): Plugin {
+  const virtualId = '\0parking-zones';
+  return {
+    name: 'parking-zones-split',
+    apply: 'build',
+    resolveId(id) {
+      if (id === 'virtual:parking-zones') return virtualId;
+      return null;
+    },
+    load(id) {
+      const norm = id.replaceAll('\\', '/');
+      if (norm === parkingZonesLoaderPath) {
+        return {
+          code: [
+            'export const initialParkingZones = null;',
+            'export async function loadParkingZones() {',
+            '  return (await import("virtual:parking-zones")).default;',
+            '}',
+          ].join('\n'),
+          map: null,
+        };
+      }
+      if (id === virtualId) {
+        const blue = JSON.stringify(resolve(rootDir, 'src/data/parking-blue-p1.json').replaceAll('\\', '/'));
+        const mixed = JSON.stringify(resolve(rootDir, 'src/data/parking-mixed-p1.json').replaceAll('\\', '/'));
+        return {
+          code: `import rings from ${blue};\nimport mixed from ${mixed};\nexport default { rings, mixed };\n`,
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+}
+
+/** Zabalí tramSupports.json (168 kB JSON) do kompaktního binárního assetu (~65 kB) načítaného mimo Game.js. */
+function tramSupportsPackPlugin(): Plugin {
+  let assetRefId: string | null = null;
+  return {
+    name: 'tram-supports-pack',
+    apply: 'build',
+    buildStart() {
+      assetRefId = null;
+    },
+    load(id) {
+      if (id.replaceAll('\\', '/') !== tramSupportsLoaderPath) return null;
+      if (!assetRefId) {
+        const raw = JSON.parse(readFileSync(tramSupportsJsonPath, 'utf8')) as Record<string, number[]>;
+        assetRefId = this.emitFile({
+          type: 'asset',
+          name: 'tramSupports.bin',
+          source: packTramSupports(raw),
+        });
+      }
+      return {
+        code: [
+          'import { unpackTramSupports } from "./tramSupportsPack";',
+          'export const initialTramSupports = null;',
+          'export async function loadTramSupports() {',
+          `  const res = await fetch(import.meta.ROLLUP_FILE_URL_${assetRefId});`,
+          '  if (!res.ok) throw new Error("tramSupports: HTTP " + res.status);',
+          '  return unpackTramSupports(new Uint8Array(await res.arrayBuffer()));',
+          '}',
+        ].join('\n'),
+        map: null,
+      };
+    },
+  };
+}
+
+// base './' kvůli GitHub Pages (repo podcesta)
+export default defineConfig({
+  base: './',
+  plugins: [
+    terrainZlibBrowserPlugin(),
+    retryLateImports(),
+    buildMetaPlugin(),
+    i18nSplitPlugin(),
+    iprRegistryPackPlugin(),
+    rapierWasmExternalPlugin(),
+    parkingZonesSplitPlugin(),
+    tramSupportsPackPlugin(),
+  ],
+  worker: { plugins: () => [terrainZlibBrowserPlugin(), iprRegistryPackPlugin()] },
+  // Jen vývojový server. Závislost nalezená až za běhu (worker, odložený modul) by uprostřed testu znovu načetla hru.
+  // Vstupy jsou vyjmenované: bez nich Vite prochází všechna HTML v repu a na stránce, kterou neumí přeložit
+  // (tools/physics-lab), přípravu vzdá celou. Úplnost seznamu hlídá tests/unit/viteOptimizeDeps.test.ts.
+  optimizeDeps: {
+    entries: ['index.html', 'tests/dev/**/*.html'],
+    include: [
+      'three',
+      'three/addons/utils/BufferGeometryUtils.js',
+      'three/addons/utils/SkeletonUtils.js',
+      'three/examples/jsm/environments/RoomEnvironment.js',
+      'three/examples/jsm/geometries/RoundedBoxGeometry.js',
+      'three/examples/jsm/loaders/GLTFLoader.js',
+      'three/examples/jsm/postprocessing/Pass.js',
+      'three/examples/jsm/postprocessing/UnrealBloomPass.js',
+      'three/examples/jsm/utils/BufferGeometryUtils.js',
+      '@dimforge/rapier3d-compat',
+      'earcut',
+      'polygon-clipping',
+    ],
+  },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: { output: { manualChunks: { three: ['three'] } } },
+  },
+  server: { host: true },
+});

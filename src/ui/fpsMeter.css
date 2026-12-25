@@ -1,0 +1,53 @@
+/* Číslo je součást plochy hodin (#hud-now), nic dalšího nezakrývá. HUD klepnutí propouští, číslo jediné ne. */
+#hud-fps { position: relative; min-width: 3.5rem; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--muted); font: 400 .875rem/1.25 var(--font); font-variant-numeric: tabular-nums; text-align: start; text-underline-offset: .25em; white-space: nowrap; pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+/* dotyková plocha 44 px */
+#hud-fps::after { content: ''; position: absolute; inset: -13px -14px; }
+/* stav neříká jen barva: kolísání tečkovaná, pomalý běh plná linka */
+#hud-fps[data-state=uneven] { text-decoration: underline dotted; }
+#hud-fps[data-state=slow] { color: var(--accent); text-decoration: underline; }
+#hud-fps:hover, #hud-fps[aria-expanded=true] { color: var(--text); }
+/* na úzkém telefonu jsou hned vedle hodin tlačítka, číslo proto stojí pod nimi */
+@media (max-width: 600px) { #hud-fps { display: block; margin: 0; } }
+/* na šířku stojí číslo za časem; na menším telefonu mu počasí uvolní místo, jinak by plocha sahala pod tlačítka */
+@media (max-width: 820px) and (max-height: 500px) { body.touch #hud-now:has(#hud-fps:not([hidden])) #hud-weather { display: none; } }
+#fps-panel[hidden], #fps-panel [hidden] { display: none; }
+body:has(#fps-panel:not([hidden])) #perf-prompt { display: none; }
+
+#fps-panel { position: fixed; z-index: 6; top: 1.125rem; left: 1.125rem; width: min(23rem, calc(100% - 24px)); max-height: calc(100% - 2.25rem); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #59646f transparent; box-sizing: border-box; padding: .875rem 1.125rem 1rem; border-radius: var(--r3); background: var(--surface); color: var(--text); box-shadow: var(--shadow); font: 1rem/1.35 var(--font); }
+body.touch #fps-panel { top: 12px; left: 12px; max-height: calc(100% - 24px); }
+#fps-panel :is(header, footer) { display: flex; align-items: center; gap: 8px; }
+#fps-panel h2 { flex: 1; margin: 0; font-size: 1.1875rem; font-weight: 600; }
+#fps-panel h3 { margin: .875rem 0 .375rem; font-size: .9375rem; font-weight: 600; }
+#fps-panel button { min-height: 44px; padding: 5px 12px; border: 0; border-radius: var(--r2); background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; }
+#fps-panel button:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+#fps-panel [data-act=close] { display: grid; place-items: center; width: 44px; margin: -6px -10px -6px 0; padding: 0; background: none; }
+.fps-now { margin: .25rem 0 .5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fps-now b { color: var(--text); font-size: 1.75rem; font-weight: 600; line-height: 1.1; }
+.fps-now .fps-state { margin-inline-start: 8px; color: var(--green); }
+.fps-now .fps-state:empty { display: none; }
+.fps-now .fps-state::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-inline-end: 6px; border-radius: 50%; background: currentColor; }
+#fps-panel[data-state=uneven] .fps-now .fps-state { color: var(--accent); }
+#fps-panel[data-state=uneven] .fps-now .fps-state::before { border-radius: 0; transform: rotate(45deg); }
+#fps-panel[data-state=slow] .fps-now .fps-state { color: var(--red); }
+#fps-panel[data-state=slow] .fps-now .fps-state::before { width: 10px; height: 9px; border-radius: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+#fps-panel dl { margin: 0; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+#fps-panel dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+#fps-panel dt { color: var(--muted); }
+#fps-panel dd { margin: 0; }
+/* Ultra přes celou šířku, pod ní zbytek; při větším písmu a na úzkém displeji po dvou */
+.fps-levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+body.large-text .fps-levels { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 359px) { .fps-levels { grid-template-columns: repeat(2, 1fr); } }
+#fps-panel .fps-levels button { padding-inline: 4px; }
+.fps-levels [data-level=ultra] { grid-column: 1 / -1; }
+.fps-levels small { font-size: .875rem; font-weight: 400; opacity: .8; }
+#fps-panel .fps-levels button[aria-pressed=true] { background: var(--accent); color: var(--ink); font-weight: 600; }
+.fps-note { min-height: 1.35em; margin: .5rem 0 .625rem; color: var(--muted); font-size: .875rem; }
+#fps-panel footer button { flex: 1; }
+@media (max-height: 500px) {
+  #fps-panel { width: min(27rem, calc(100% - 24px)); padding-block: .5rem .75rem; }
+  #fps-panel h3 { margin-top: .375rem; }
+  .fps-now { margin: 0 0 .25rem; }
+}
+#fps-panel .fps-bench { width: 100%; margin-bottom: 8px; }
+#fps-panel .fps-bench.fps-wanted { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); font-weight: 600; }

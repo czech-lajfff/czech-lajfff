@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-cloudflare/
+data-raw/
+test-results/
+*.log
+/public/data/roads-okruh.bin
+/public/data/roads-okruh-levels.json
+/public/data/roads-letna.bin
+/public/data/roads-letna-levels.json

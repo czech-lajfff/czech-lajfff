@@ -1,0 +1,19 @@
+{
+  "_comment": "Slova s českou diakritikou, která smí být v anglickém rozhraní: vlastní jména (místa, zastávky, osoby, instituce), cizí slova (café), názvy jazyků a nepřeložitelné zákonné hodnostní názvy Policie ČR. Používá tests/unit/i18n.test.ts i tests/dev/i18n.mjs (ten přidává jména z herních dat: památky, zastávky, ulice).",
+  "words": [
+    "Dvořák", "ČHMÚ", "Čertovka", "Škodův", "palác",
+    "Střešovice", "Střešovická", "Františku", "Dlouhá", "Pérák", "Janeček", "Pražačka",
+    "Revoluční", "Truhlářská",
+    "Žluté", "Lázně", "lázně", "Železniční",
+    "Holešovice", "Žižkov", "Blériot", "Café", "Fanta", "Fantova", "Háji", "Hlavní", "Hlávkův", "Jeník", "Mařenka", "Mícha", "Mícha’s", "Vašek", "Jirásek", "Kašpar", "Kašpar’s", "Křižík", "Lazarská", "Letiště", "Letná", "Löw", "Mladá", "Můstek",
+    "Strážmistr", "Nadstrážmistr", "Podpraporčík",
+    "Podolí", "Pankrác", "Mánes", "Výtoň", "Živa",
+    "Rašínovo",
+    "Náplavka", "Stromovka", "Nosecký", "Nádraží", "nádraží", "Nebozízek", "Palacký", "Pátkova", "Příkopě", "Petřín", "Průšová", "Slovanský", "Veleslavín", "Václav", "Vítkov",
+    "Pařížskou", "Pařížská", "Libeň", "Libeňský", "Podolí", "Staroměstském", "Malá", "Strana",
+    "Výstaviště", "Vyšehrad", "Zázvorka", "Žižkov", "Smíchov", "Újezd", "ČÚZK", "RÚIAN", "Čeština", "Čech", "Španělská", "Štefánik", "Šítkovský", "Štvanice", "Malostranské", "náměstí", "café", "Žofín", "Šaloun", "Antonín", "Těšnov", "Anděl",
+    "Vltavská",
+    "Lítačka", "Týn", "Srdínko", "Letňany", "Havlíčkovy", "Grébovka", "Bartolomějská",
+    "František", "Hradčany", "Křižík’s", "Libuše", "Slavín", "Žižka"
+  ]
+}

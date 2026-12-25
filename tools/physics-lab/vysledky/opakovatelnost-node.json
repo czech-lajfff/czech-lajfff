@@ -1,0 +1,132 @@
+{
+ "node": "v22.23.2",
+ "arch": "x64",
+ "otisky": {
+  "rapier-vestaveny": {
+   "smyk": {
+    "otisk": "34fdde8d",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "sloupek": {
+    "otisk": "8c3e5274",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dveAuta": {
+    "otisk": "69f34fcd",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "kolo": {
+    "otisk": "f9ae2721",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "chodec": {
+    "otisk": "3fce0f8f",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "predmety": {
+    "otisk": "e16c7113",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "stoh": {
+    "otisk": "5e46cdaf",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dlazba": {
+    "otisk": "5b03819d",
+    "v_procesu": true,
+    "mezi_procesy": true
+   }
+  },
+  "rapier-vlastni": {
+   "smyk": {
+    "otisk": "fbdd79b7",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "sloupek": {
+    "otisk": "00a7ed48",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dveAuta": {
+    "otisk": "ed9b21ac",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "kolo": {
+    "otisk": "0ceae6d0",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "chodec": {
+    "otisk": "e2beccb3",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "predmety": {
+    "otisk": "e16c7113",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "stoh": {
+    "otisk": "5e46cdaf",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dlazba": {
+    "otisk": "57b87e91",
+    "v_procesu": true,
+    "mezi_procesy": true
+   }
+  },
+  "jolt": {
+   "smyk": {
+    "otisk": "5441d0ef",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "sloupek": {
+    "otisk": "8d2bacd7",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dveAuta": {
+    "otisk": "aa2e9ac8",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "kolo": {
+    "otisk": "7ad2df3a",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "chodec": {
+    "otisk": "aeca3358",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "predmety": {
+    "otisk": "3ed1ed3b",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "stoh": {
+    "otisk": "ca7f31d1",
+    "v_procesu": true,
+    "mezi_procesy": true
+   },
+   "dlazba": {
+    "otisk": "3109ee88",
+    "v_procesu": true,
+    "mezi_procesy": true
+   }
+  }
+ }
+}

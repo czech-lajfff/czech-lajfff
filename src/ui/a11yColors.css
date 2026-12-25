@@ -1,0 +1,88 @@
+/* Jen 2D prvky. Neprůhledné pozadí u textu: kontrast nesmí záviset na jasu scény. */
+.accessible-colors :is(#hud, #phone, #dialog, #bigmap-legend) {
+  --panel: var(--a11y-ink);
+  --text: var(--a11y-text);
+  --muted: var(--a11y-muted);
+  --accent: var(--a11y-mission);
+  --red: var(--a11y-mission);
+  --green: var(--a11y-done);
+  color: var(--text);
+  text-shadow: none;
+}
+
+.accessible-colors :is(#hud-top-left, #hud-top-right, #hud-speed:not(:empty), #hud-help,
+  #flight-hud, #hud-captions > div, #phone, #phone .app, #phone .courier-card,
+  #bigmap-legend, #bigmap-attribution, #bigmap-tools button,
+  #phone button.secondary, #dialog button.secondary) {
+  background: var(--a11y-ink);
+  color: var(--a11y-text);
+}
+
+.accessible-colors :is(#phone .app, #phone button.secondary, #dialog button.secondary) {
+  border: 1px solid var(--a11y-muted);
+}
+
+.accessible-colors #phone .app:hover { text-decoration: underline; }
+.accessible-colors #phone .row { border-color: var(--a11y-muted); }
+.accessible-colors #nav-panel { border-color: var(--a11y-goal); }
+.accessible-colors #nav-panel .nav-turn { color: var(--a11y-goal); }
+.accessible-colors .notify.good { border-left: 6px double var(--a11y-done); }
+.accessible-colors .notify.bad { border-left: 6px dashed var(--a11y-mission); }
+.accessible-colors .notify { animation: none; }
+.accessible-colors :is(.app-icon, .phone-dock.apps, .phone-news li) { background: var(--a11y-ink); color: var(--a11y-text); }
+.accessible-colors .app-badge { background: var(--a11y-mission); color: var(--a11y-ink); }
+.accessible-colors #hud-mission:not(:empty)::before {
+  content: '';
+  display: inline-block;
+  width: .65em;
+  height: .65em;
+  margin-inline-end: .45em;
+  background: currentColor;
+}
+.accessible-colors #flight-hud :is(small, .fh-sub) { opacity: 1; }
+.accessible-colors #flight-hud :is(.warn, .fh-hint) { color: var(--a11y-mission); }
+.accessible-colors #flight-hud .fh-ils-text { color: var(--a11y-done); }
+.accessible-colors #flight-hud :is(.fh-loc, .fh-gs) i { background: var(--a11y-goal); }
+
+/* Procenta vedle měřidla zůstávají čitelná i bez rozpoznání jeho pruhu. */
+.accessible-colors :is(#hud-energy, #hud-alertness-meter) {
+  appearance: none;
+  background: var(--a11y-ink);
+  border: 1px solid var(--a11y-muted);
+}
+.accessible-colors :is(#hud-energy, #hud-alertness-meter)::-webkit-meter-bar { background: var(--a11y-ink); border: 0; border-radius: 0; }
+.accessible-colors :is(#hud-energy, #hud-alertness-meter)::-webkit-meter-optimum-value { background: var(--a11y-done); }
+.accessible-colors :is(#hud-energy, #hud-alertness-meter)::-moz-meter-bar { background: var(--a11y-done); }
+
+#bigmap-legend .map-line-key { vertical-align: middle; margin-inline: .35em .15em; }
+#bigmap-legend .map-sample { white-space: nowrap; }
+
+.high-contrast-ui :is(#hud-top-left, #hud-top-right, #hud-speed:not(:empty), #hud-help, #hud-prompt,
+  #nav-panel, #flight-hud, #hud-captions > div, #phone, #bigmap-legend, #bigmap-tools button, #dialog) {
+  outline: 1px solid var(--a11y-text);
+}
+.accessible-colors .map-nav-button { background: var(--a11y-ink); color: var(--a11y-text); border: 1px solid var(--a11y-muted); }
+.accessible-colors .map-nav-button[aria-pressed="true"] { background: var(--a11y-goal); color: var(--a11y-ink); border-color: var(--a11y-goal); font-weight: bold; text-decoration: underline; }
+.accessible-colors #phone progress { background: var(--a11y-ink); border-color: var(--a11y-muted); }
+.accessible-colors #hud-mission progress { accent-color: var(--a11y-mission); }
+
+/* Kontrast musí být vidět i v nastavení, kde hráč volbu právě přepnul. */
+.high-contrast-ui :is(.menu-panel, #loading) {
+  --text: var(--a11y-text);
+  --muted: var(--a11y-text);
+  --accent: var(--a11y-mission);
+  background: var(--a11y-ink);
+  color: var(--text);
+  border-color: var(--text);
+}
+.high-contrast-ui #loading h1 { background: none; color: var(--a11y-text); }
+.high-contrast-ui :is(.set-row select, .menu-panel button.secondary, #settings-btn, #look-btn, #lang-switch button) {
+  background: var(--a11y-ink);
+  color: var(--a11y-text);
+  border: 1px solid var(--a11y-text);
+}
+.high-contrast-ui #lang-switch button[aria-pressed="true"] { text-decoration: underline; font-weight: bold; }
+.high-contrast-ui :focus-visible { outline: 3px solid var(--a11y-text); outline-offset: 3px; }
+
+.accessible-colors #hud-money { color: var(--a11y-done); }
+.accessible-colors #bigmap-legend { max-width: calc(100vw - 32px); }

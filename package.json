@@ -1,0 +1,53 @@
+{
+  "name": "prague-life",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=18.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "data:osm": "node tools/fetch-osm.mjs",
+    "data:dem": "node tools/fetch-dem.mjs",
+    "data:nodes": "node tools/fetch-osm-nodes.mjs",
+    "data:water": "node tools/fetch-osm-water.mjs",
+    "data:green": "node tools/fetch-osm-green.mjs",
+    "data:street": "node tools/fetch-osm-street.mjs",
+    "data:food": "node tools/build-food-places.mjs",
+    "data:groceries": "vite-node tools/build-groceries.mjs",
+    "data:openings": "vite-node tools/build-shop-openings.mjs",
+    "data:services": "vite-node tools/build-services.mjs",
+    "data:fitness": "node tools/build-outdoor-fitness.mjs",
+    "data:build": "node tools/build-world.mjs && node tools/build-terrain.mjs && node tools/build-world.mjs && node tools/build-transit.mjs && node tools/build-roads.mjs && node tools/build-letna-roads.mjs && node tools/build-strahov-mrazovka.mjs",
+    "data:strahov-mrazovka": "node tools/build-strahov-mrazovka.mjs",
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "lint": "node tools/lint/run.mjs",
+    "verify": "tsc --noEmit && vitest run && vite build",
+    "verify:browser": "node tests/verify-browser.mjs",
+    "data:region:fetch": "node tools/fetch-region.mjs",
+    "data:region": "node tools/build-region.mjs",
+    "postinstall": "node scripts/patch-three.mjs",
+    "data:ipr3d": "node tools/fetch-ipr-3d.mjs",
+    "data:ipr3d:build": "node tools/build-ipr-3d.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "earcut": "3.0.1",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/earcut": "3.0.0",
+    "@types/node": "18.19.130",
+    "@types/three": "0.187.0",
+    "geotiff": "2.1.3",
+    "polygon-clipping": "0.15.7",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "2.1.9"
+  }
+}

@@ -1,0 +1,29 @@
+name: Nápad / Feature
+description: Návrh nové možnosti nebo zlepšení. / A suggestion for a new feature or improvement.
+title: "[Nápad]: "
+labels: ["type: feature", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Popiš jeden nápad tak, aby šel posoudit. / Describe one idea clearly enough to evaluate.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Co v simulaci chybí / What is missing
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Jak by to mělo fungovat / How it should work
+    validations: { required: true }
+  - type: textarea
+    id: reality
+    attributes:
+      label: Jak je to ve skutečné Praze / How it works in real Prague
+      description: Pokud se nápad týká skutečného místa nebo služby, přidej odkaz. / Add a link if this relates to a real place or service.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Chceš na tom pracovat / Would you like to work on it
+      options: ["Ano / Yes", "Ano, s pomocí / Yes, with help", "Ne / No"]
+    validations: { required: true }

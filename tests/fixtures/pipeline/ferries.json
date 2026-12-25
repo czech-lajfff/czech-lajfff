@@ -1,0 +1,48 @@
+{
+  "note": "syntetický rozpis pro test",
+  "ferries": [
+    {
+      "short": "P9",
+      "long": "Levý břeh – Pravý břeh",
+      "season": {
+        "from": "04-01",
+        "to": "10-31"
+      },
+      "hours": {
+        "weekday": [
+          28800,
+          72000
+        ],
+        "weekend": [
+          32400,
+          72000
+        ]
+      },
+      "headwayMin": 30,
+      "pierNames": [
+        "Levý břeh",
+        "Pravý břeh"
+      ]
+    },
+    {
+      "short": "P8",
+      "long": "Mimo výřez",
+      "season": null,
+      "hours": {
+        "weekday": [
+          28800,
+          72000
+        ],
+        "weekend": [
+          28800,
+          72000
+        ]
+      },
+      "headwayMin": 15,
+      "pierNames": [
+        "Daleko A",
+        "Daleko B"
+      ]
+    }
+  ]
+}

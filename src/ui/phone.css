@@ -1,0 +1,120 @@
+/*
+ * Telefon: tenký rám, stavový řádek, obrazovka s vlastním posunem a lišta s nejpoužívanějšími aplikacemi.
+ * Výška roste s oknem; na dotykovém telefonu na šířku se obrazovka otočí také.
+ */
+#phone { position: fixed; right: 2rem; bottom: 2rem; display: flex; flex-direction: column; width: 22.5rem; height: min(44rem, 100vh - 4rem); max-width: calc(100vw - 16px); overflow: hidden; border: 3px solid #3b4149; border-radius: 2.75rem; background: linear-gradient(170deg, #26303b, #171c23 45%); box-shadow: inset 0 0 0 6px #08090b, var(--shadow-high); color: var(--text); }
+.phone-status { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 14px 28px 4px; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.phone-status .ico { margin-inline-start: 6px; font-size: 1.0625rem; }
+#phone.at-home .phone-time { visibility: hidden; }
+.phone-screen { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; margin: 0 6px; padding: 4px 18px 14px; font-size: .9375rem; line-height: 1.45; scrollbar-width: thin; scrollbar-color: rgba(247, 244, 238, .3) transparent; }
+.phone-bar { flex: none; width: 8rem; height: 4px; margin: 6px auto 14px; border-radius: 2px; background: rgba(247, 244, 238, .55); }
+#phone h2 { display: flex; align-items: center; gap: 6px; margin: 4px 0 12px; font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+#phone h3 { font-weight: 600; }
+#phone .phone-back { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: 0 0 0 -10px; padding: 0; border-radius: 50%; background: transparent; color: var(--accent); font-size: 1.375rem; }
+#phone .phone-back:hover { background: var(--surface-2); }
+
+/* domovská obrazovka */
+#phone.at-home h2 { flex-direction: column; gap: 0; margin: 2px 0 14px; }
+.phone-clock { font-size: 3.75rem; font-weight: 500; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.phone-date { font-size: 1rem; font-weight: 400; color: var(--muted); }
+.phone-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#phone .app { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: start; gap: 6px; margin: 0; padding: 4px 0; border: 0; border-radius: var(--r2); background: transparent; letter-spacing: -.015em; color: var(--text); font: 400 .775rem/1.2 var(--font); text-align: center; cursor: pointer; }
+.app-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 1.05rem; background: #4b5563; color: #fff; font-size: 1.75rem; line-height: 1; transition: transform var(--quick) var(--ease); }
+.app-icon .ico { width: 1em; height: 1em; vertical-align: 0; }
+.app-icon .ico-box { display: grid; }
+[data-group=travel] .app-icon { background: #2b608f; }
+[data-group=work] .app-icon { background: #8a5a1f; }
+[data-group=free] .app-icon { background: #2d6e4e; }
+#phone .app:hover .app-icon { transform: translateY(-2px); }
+.calm-motion .app-icon { transition: none; }
+#phone .app[aria-pressed=false] .app-icon { background: transparent; box-shadow: inset 0 0 0 2px #6b7684; }
+.app-badge { position: absolute; top: 0; right: 50%; margin-right: -2.1rem; min-width: 1.35rem; padding: 1px 5px 2px; border-radius: 1rem; background: #c4303a; color: #fff; font-size: .75rem; font-weight: 600; }
+#phone .widget { flex-direction: row; gap: 10px; padding: 10px 12px; border-radius: var(--r3); background: rgba(247, 244, 238, .09); text-align: start; }
+#phone .widget:hover { background: rgba(247, 244, 238, .15); }
+.widget .app-icon { width: auto; height: auto; background: none; font-size: 1.625rem; color: var(--accent); }
+/* částka se nikdy nezalomí, dlouhá se zmenší podle počtu znaků (--n z Phone.ts) */
+.widget > span:last-child { flex: 1; min-width: 0; container-type: inline-size; }
+.widget b { display: block; font-size: min(1.0625rem, 100cqi / (var(--n, 5) * .58)); font-weight: 600; white-space: nowrap; }
+/* úzký telefon nebo větší písmo: místo ikony dostane šířku částka a první řada aplikací zůstane nad lištou */
+@container (max-width: 17rem) { #phone .widget .app-icon { display: none; } }
+/* i s třířádkovým oznámením zůstane první řada aplikací nad lištou */
+@media (min-height: 501px) {
+  @container (max-width: 17rem) {
+    #phone.at-home h2 { margin-bottom: 8px; }
+    #phone.at-home .phone-clock { font-size: 3rem; }
+    #phone.at-home .phone-groups:first-of-type h3:first-child { margin-top: 12px; }
+  }
+}
+.widget small { color: var(--muted); font-size: .8125rem; }
+.phone-groups h3 { margin: 16px 0 8px; font-size: .875rem; color: var(--muted); }
+/* sloupec je vždy širší než nejdelší slovo popisku: na úzkém telefonu a s větším písmem jsou tři, jinak čtyři */
+#phone .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.3rem, 1fr)); gap: 12px 4px; margin-inline: -10px; }
+.app-label { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
+#phone .phone-dock { grid-template-columns: repeat(4, minmax(0, 1fr)); position: sticky; bottom: -14px; margin: 16px -12px -8px; padding: 10px 4px; border-radius: 1.6rem; }
+/* pod lištou a v jejích rozích nesmí prosvítat posouvaný obsah: vespod barva obrazovky, nad ní lišta */
+#phone .phone-dock::before, #phone .phone-dock::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: #333c47; }
+#phone .phone-dock::before { inset: 50% -6px -6px; border-radius: 0; background: #171c23; }
+/* lišta má vždy čtyři ikony, na úzkém telefonu se proto zmenší písmo i ikony */
+#phone .phone-dock .app { font-size: min(.775rem, 4.5cqi); }
+.phone-dock .app-icon { max-width: 22cqi; max-height: 22cqi; }
+.app-badge:empty, .phone-news:empty { display: none; }
+.phone-news { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.phone-news li { padding: 8px 12px 9px; border-radius: var(--r2); background: rgba(247, 244, 238, .09); font-size: .875rem; line-height: 1.35; white-space: pre-line; }
+.phone-news time { float: right; margin-inline-start: 10px; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.phone-news .bad { box-shadow: inset 3px 0 var(--red); }
+.phone-news .good { box-shadow: inset 3px 0 var(--green); }
+
+/* uvnitř aplikací */
+#phone label.row { cursor: pointer; }
+#phone .row button { min-height: 2.5rem; font-size: .9375rem; font-weight: 600; }
+#phone .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+#phone .phone-confirm { border-bottom: 0; flex-wrap: wrap; }
+#phone .phone-confirm button { flex: 1 1 8rem; min-height: 2.75rem; }
+#phone .danger { background: #9c2730; color: #fff; }
+.phone-lead { margin: 0 0 6px; color: var(--muted); }
+.phone-note, .phone-hint { color: var(--muted); font-size: .8125rem; }
+.phone-hint { margin: 14px 0 0; text-align: center; }
+.phone-text { font-size: .875rem; line-height: 1.6; }
+/* vedlejší kroky pod hlavním tlačítkem */
+.phone-links { display: grid; margin-top: 6px; }
+#phone .phone-links button { min-height: 44px; margin: 0; padding: 8px 0; border-radius: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--accent); font-size: .9375rem; font-weight: 600; text-align: start; }
+#phone .phone-links button:last-child { border-bottom: 0; }
+#phone .phone-links button:hover { text-decoration: underline; }
+
+body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height: min(44rem, 100vh - 16px); }
+@media (max-height: 500px) {
+  body.touch #phone { width: min(40rem, 100vw - 150px); border-radius: 1.75rem; }
+  .phone-status { padding: 9px 24px 0; }
+  .phone-bar { margin: 4px auto 9px; }
+  #phone.at-home h2 { flex-direction: row; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .phone-clock { font-size: 1.75rem; }
+  /* první řada aplikací musí být vidět bez posunu, další pod okrajem napoví, že jde posouvat */
+  #phone.at-home .phone-status { position: absolute; top: 0; right: 0; z-index: 1; }
+  #phone.at-home .phone-screen { padding-top: 8px; }
+  #phone.at-home .phone-news li + li { display: none; }
+  #phone.at-home .phone-news { margin-top: 6px; }
+  #phone.at-home .phone-news li { padding: 4px 12px 5px; }
+  #phone .widget { padding-block: 5px; }
+  .phone-groups h3 { margin: 8px 0 4px; }
+  #phone .phone-groups .apps { grid-template-columns: repeat(auto-fill, minmax(max(4.3rem, (100% - 20px) / 6), 1fr)); }
+  .app-icon { width: 2.5rem; height: 2.5rem; font-size: 1.25rem; }
+  /* na nízké obrazovce by přilepená lišta zakryla většinu aplikací, je proto první v pořadí */
+  #phone.at-home .phone-screen { display: flex; flex-direction: column; }
+  #phone.at-home :is(.phone-groups, .phone-hint) { order: 1; }
+  #phone .phone-dock::before { display: none; }
+  #phone .phone-dock { position: relative; bottom: auto; margin-block: 6px 0; padding-block: 4px; }
+}
+
+/* nízké okno: telefon sahá až nahoru, peníze a počasí má na domovské obrazovce sám */
+#hud:has(~ #phone:not(.hidden)) #hud-help { visibility: hidden; }
+@media (max-height: 900px) { #hud:has(~ #phone:not(.hidden)) #hud-vitals { visibility: hidden; } }
+/* na dotykové obrazovce telefon zabere střed: hodiny za jeho okrajem ani stav načítání přes obsah nepatří */
+body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
+/* čas ukazuje telefon sám */
+@media (max-height: 500px), (max-width: 600px) { body.touch #hud:has(~ #phone:not(.hidden)) #hud-top-left { visibility: hidden; } }
+/* na výšku je telefon přes celou šířku: ✕ je nad ním, aby nezakrývalo tlačítko zpět */
+@media (max-width: 700px) and (min-height: 501px) {
+  body.touch #phone { height: min(44rem, 100vh - 74px); }
+  body.touch #phone:not(.hidden) ~ #touch .touch-top { top: 10px; left: auto; right: 12px; }
+  body.touch #hud:has(~ #phone:not(.hidden)) #hud-vitals { visibility: hidden; }
+}

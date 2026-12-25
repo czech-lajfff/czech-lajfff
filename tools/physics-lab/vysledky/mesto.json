@@ -1,0 +1,252 @@
+{
+ "node": "v22.23.2",
+ "dlazdic": 24,
+ "strategie": {
+  "kvadry-36m": {
+   "rapier-vlastni": {
+    "prvni_stavba_ms": 0.162,
+    "priprava_js_ms": {
+     "median": 0.115,
+     "p95": 0.186,
+     "max": 4.742,
+     "n": 162
+    },
+    "vlozeni_ms": {
+     "median": 0.303,
+     "p95": 1.342,
+     "max": 9.279,
+     "n": 162
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 0.297,
+     "p95": 0.668,
+     "max": 1.648,
+     "n": 162
+    },
+    "tvaru": 162
+   },
+   "jolt": {
+    "prvni_stavba_ms": 0.285,
+    "priprava_js_ms": {
+     "median": 0.106,
+     "p95": 0.18,
+     "max": 5.195,
+     "n": 162
+    },
+    "vlozeni_ms": {
+     "median": 0.362,
+     "p95": 0.9,
+     "max": 2.94,
+     "n": 162
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 0.033,
+     "p95": 0.111,
+     "max": 0.869,
+     "n": 162
+    },
+    "tvaru": 162
+   }
+  },
+  "kvadry-100m": {
+   "rapier-vlastni": {
+    "prvni_stavba_ms": 0.807,
+    "priprava_js_ms": {
+     "median": 0.549,
+     "p95": 0.871,
+     "max": 9.504,
+     "n": 172
+    },
+    "vlozeni_ms": {
+     "median": 0.762,
+     "p95": 1.706,
+     "max": 2.937,
+     "n": 172
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 1.394,
+     "p95": 2.434,
+     "max": 5.054,
+     "n": 172
+    },
+    "tvaru": 596
+   },
+   "jolt": {
+    "prvni_stavba_ms": 2.193,
+    "priprava_js_ms": {
+     "median": 0.534,
+     "p95": 0.883,
+     "max": 3.668,
+     "n": 172
+    },
+    "vlozeni_ms": {
+     "median": 1.231,
+     "p95": 2.411,
+     "max": 10.677,
+     "n": 172
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 0.097,
+     "p95": 0.408,
+     "max": 0.768,
+     "n": 172
+    },
+    "tvaru": 596
+   }
+  },
+  "casti-64m": {
+   "rapier-vlastni": {
+    "prvni_stavba_ms": 3,
+    "priprava_js_ms": {
+     "median": 0.255,
+     "p95": 0.381,
+     "max": 4.192,
+     "n": 186
+    },
+    "vlozeni_ms": {
+     "median": 0.184,
+     "p95": 0.393,
+     "max": 1.355,
+     "n": 186
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 0.28,
+     "p95": 0.488,
+     "max": 2.814,
+     "n": 186
+    },
+    "tvaru": 15
+   },
+   "jolt": {
+    "prvni_stavba_ms": 5.689,
+    "priprava_js_ms": {
+     "median": 0.265,
+     "p95": 0.481,
+     "max": 3.999,
+     "n": 186
+    },
+    "vlozeni_ms": {
+     "median": 0.768,
+     "p95": 1.878,
+     "max": 8.136,
+     "n": 186
+    },
+    "krok_po_vlozeni_ms": {
+     "median": 0.039,
+     "p95": 0.082,
+     "max": 0.149,
+     "n": 186
+    },
+    "tvaru": 15
+   }
+  }
+ },
+ "dlazdice500": {
+  "rapier-vlastni": {
+   "usecek": 2985,
+   "trojuhelniku_sten": 5970,
+   "vlozeni_ms": {
+    "median": 7.218,
+    "p95": 7.838,
+    "max": 7.838,
+    "n": 5
+   },
+   "krok_po_vlozeni_ms": {
+    "median": 0.594,
+    "p95": 0.671,
+    "max": 0.671,
+    "n": 5
+   },
+   "odebrani_ms": {
+    "median": 0.031,
+    "p95": 0.073,
+    "max": 0.073,
+    "n": 5
+   }
+  },
+  "jolt": {
+   "usecek": 2985,
+   "trojuhelniku_sten": 11940,
+   "vlozeni_ms": {
+    "median": 43.456,
+    "p95": 44.572,
+    "max": 44.572,
+    "n": 5
+   },
+   "krok_po_vlozeni_ms": {
+    "median": 0.033,
+    "p95": 0.059,
+    "max": 0.059,
+    "n": 5
+   },
+   "odebrani_ms": {
+    "median": 0.025,
+    "p95": 0.026,
+    "max": 0.026,
+    "n": 5
+   }
+  }
+ },
+ "presnost": {
+  "rapier-vlastni": {
+   "kouli": 215,
+   "propadlo": 0,
+   "odchylka_vysky_cm": {
+    "median": 0,
+    "p95": 0.1
+   },
+   "auto": {
+    "volno_m": 90,
+    "ujelo_m": 109.6,
+    "uvnitr_domu": false,
+    "nejvetsi_skok_svisle_ms": 0.66
+   }
+  },
+  "jolt": {
+   "kouli": 215,
+   "propadlo": 0,
+   "odchylka_vysky_cm": {
+    "median": 0.4,
+    "p95": 0.4
+   },
+   "auto": {
+    "volno_m": 90,
+    "ujelo_m": 108.4,
+    "uvnitr_domu": false,
+    "nejvetsi_skok_svisle_ms": 0.69
+   }
+  }
+ },
+ "pamet": {
+  "rapier-vlastni": {
+   "co": "paměť WASM všech enginů (MB)",
+   "po_prujezdech": [
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75,
+    131.75
+   ]
+  },
+  "jolt": {
+   "co": "obsazená halda Joltu (MB)",
+   "po_prujezdech": [
+    13.46,
+    13.41,
+    13.46,
+    13.41,
+    13.46,
+    13.41,
+    13.46,
+    13.41,
+    13.46,
+    13.41
+   ]
+  }
+ }
+}

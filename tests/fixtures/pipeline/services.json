@@ -1,0 +1,11 @@
+{"elements":[
+  {"type":"relation","id":10,"tags":{"amenity":"hospital","emergency":"yes"},"members":[{"type":"way","ref":11,"role":"outer"}]},
+  {"type":"way","id":11,"nodes":[12,13]},
+  {"type":"node","id":12,"lat":50.087,"lon":14.415,"tags":{"entrance":"yes"}},
+  {"type":"node","id":13,"lat":50.0871,"lon":14.415,"tags":{"emergency":"emergency_ward_entrance"}},
+  {"type":"node","id":20,"lat":50.0869,"lon":14.415,"tags":{"emergency":"ambulance_station","operator":"ZZSHMP","entrance":"main"}},
+  {"type":"node","id":30,"lat":50.0872,"lon":14.415,"tags":{"amenity":"fire_station","operator":"HZS hl. m. Prahy","entrance":"yes"}},
+  {"type":"node","id":40,"lat":50.0871,"lon":14.4149,"tags":{"amenity":"police","name":"TEST"}},
+  {"type":"node","id":50,"lat":50.087,"lon":14.415,"tags":{"amenity":"fire_station","operator":"Soukromá společnost","entrance":"yes"}},
+  {"type":"node","id":60,"lat":50.087,"lon":14.415,"tags":{"amenity":"hospital","emergency":"no","entrance":"yes"}}
+]}

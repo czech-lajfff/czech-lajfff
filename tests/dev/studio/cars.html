@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>Vozidla Ultra</title>
+<style>html,body{margin:0;height:100%;background:#000}canvas{display:block}</style>
+<script type="module">
+// Prázdná scéna s vozidly Ultra pro rychlou kontrolu tvaru a laku (tests/dev/ultra-cars.mjs).
+import * as THREE from 'three';
+import { installCityLighting } from '/src/core/cityLighting.ts';
+import { BODY_SPECS } from '/src/vehicles/carSpecs.ts';
+import { carShell, DETAIL } from '/src/vehicles/ultra/carShell.ts';
+import { carBodyMaterial, carGlassUltra, carLook } from '/src/vehicles/ultra/carMaterials.ts';
+import { wheelSpots } from '/src/vehicles/carGeometry.ts';
+installCityLighting();
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#bcd4ea'); scene.fog = new THREE.Fog('#bcd4ea', 300, 3200);
+const hemi = new THREE.HemisphereLight('#bcd6ff', '#5b5246', 0.9), sun = new THREE.DirectionalLight('#fff3dc', 2.2);
+sun.position.set(6, 9, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+const road = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#55565a', roughness: 0.9 })); road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
+scene.add(hemi, sun, road);
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 500);
+const cars = new THREE.Group(); scene.add(cars);
+window.show = (list, view, state = {}) => {
+  cars.clear(); let tris = 0;
+  list.forEach(([body, color, x = 0, z = 0, h = 0, detail = 'near'], i) => {
+    const spec = BODY_SPECS[body], m = carShell(spec, DETAIL[detail]), look = carLook(new THREE.Color(color), i + 1), g = new THREE.Group();
+    look.lampA.value.set(state.head ?? 0, state.tail ?? 0, state.brake ?? 0, 0); look.lampB.value.x = state.blink ?? 0; look.lampB.value.z = state.drl ?? 0;
+    const mat = carBodyMaterial(look), b = new THREE.Mesh(m.body, mat); b.castShadow = b.receiveShadow = true;
+    const gl = new THREE.Mesh(m.glass, carGlassUltra(look)); g.add(b, gl); tris += (m.body.index.count + m.glass.index.count) / 3;
+    for (const [wx, wz] of wheelSpots(spec)) { const w = new THREE.Mesh(m.wheel, mat); w.position.set(wx, spec.wheelRadius, wz); if (wx < 0) w.rotation.y = Math.PI; w.castShadow = true; g.add(w); tris += m.wheel.index.count / 3; }
+    g.position.set(x, 0, z); g.rotation.y = h; cars.add(g);
+  });
+  const night = !!state.night; hemi.intensity = night ? 0.12 : 0.9; sun.intensity = night ? 0 : 2.2; scene.fog.color.set(night ? '#0b1020' : '#bcd4ea'); scene.background.copy(scene.fog.color);
+  cam.fov = view.fov ?? 35; cam.position.set(...view.from); cam.lookAt(...view.to); cam.updateProjectionMatrix();
+  r.render(scene, cam); r.render(scene, cam);
+  return { tris, error: r.getContext().getError() };
+};
+window.ready = true;
+</script>

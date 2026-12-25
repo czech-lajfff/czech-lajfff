@@ -1,0 +1,35 @@
+{
+  "note": "Úseky hladiny Vltavy mezi jezy v herní oblasti (#31) pro tools/build-terrain.mjs. Úseky jsou seřazené po proudu (od jihu); hladina každého úseku se měří z DMR 5G (p20 výšek uvnitř úseku dál než 12 m od břehu), y = 0 je úsek s \"datum\": true (pod Staroměstským jezem). Řezy: jezy a vrata komor z OSM (waterway=weir|lock_gate, data-raw/osm-water.json, ODbL), \"manual\" = ručně zadané přepážky tam, kde OSM nemá souvislou čáru přes vodu (odhad podle mapy, viz docs/RIVER.md). \"head\" = úřední rozdíl hladin jen pro kontrolu měření (build vypíše odchylku).",
+  "sources": {
+    "lavdis": "https://lavdis.cz/en/waterways/locks/1373000005 (Praha-Podbaba 5,60 m), …/1373000006 (Praha-Štvanice 4,40 m), …/1373000007 (Praha-Smíchov 2,10 m), …/1373000008 (Praha-Mánes 1,30 m)",
+    "staromestsky": "https://cs.wikipedia.org/wiki/Starom%C4%9Bstsk%C3%BD_jez (ř. km 53,1, spád hladiny 95 cm)",
+    "sitkovsky": "https://cs.wikipedia.org/wiki/%C5%A0%C3%ADtkovsk%C3%BD_jez (ř. km 54,2)",
+    "helmovsky": "https://cs.wikipedia.org/wiki/Helmovsk%C3%BD_jez (ř. km 51,2, výška 4,4 m)",
+    "troja": "https://cs.wikipedia.org/wiki/Zdymadlo_Troja-Podbaba (jez ř. km 45,58, převýšení 2,45 m; komory 5,5 m)",
+    "dmr5g": "Digitální model reliéfu ČR 5. generace (DMR 5G) © ČÚZK, CC BY 4.0"
+  },
+  "pools": [
+    { "id": "modrany", "name": "Modřanský jez – Šítkovský jez", "seeds": [[50.0685, 14.4135]] },
+    { "id": "sitkov", "name": "Šítkovský jez – Staroměstský jez", "seeds": [[50.0800, 14.4115], [50.0836, 14.4070]] },
+    { "id": "staromestsky", "name": "Staroměstský jez – Helmovský jez", "datum": true, "seeds": [[50.0905, 14.4150]] },
+    { "id": "stvanice", "name": "Helmovský jez – jez Troja", "seeds": [[50.097389, 14.441561]] },
+    { "id": "troja", "name": "pod jezem Troja (zdrž Klecany)", "seeds": [[50.111954, 14.425492]] }
+  ],
+  "cuts": [
+    { "name": "Šítkovský jez", "kind": "weir", "km": 54.2, "up": "modrany", "down": "sitkov", "osm": [23113070, 88827040], "head": 1.30, "headSrc": "lavdis (Mánes)",
+      "manual": [[[50.076118, 14.411141], [50.076127, 14.411351]]], "manualNote": "propust mezi dvěma částmi jezu" },
+    { "name": "jez u Mánesa", "kind": "weir", "up": "modrany", "down": "sitkov", "osm": [416152307] },
+    { "name": "plavební komora Mánes", "kind": "lock", "up": "modrany", "down": "sitkov", "osm": [416152308, 416152309], "head": 1.30, "headSrc": "lavdis" },
+    { "name": "plavební komora Smíchov", "kind": "lock", "up": "modrany", "down": "staromestsky", "osm": [484949616, 484949619, 484949620], "head": 2.10, "headSrc": "lavdis" },
+    { "name": "Staroměstský jez", "kind": "weir", "km": 53.1, "up": "sitkov", "down": "staromestsky", "osm": [102686097, 159380505], "head": 0.95, "headSrc": "staromestsky",
+      "manual": [[[50.084533, 14.410764], [50.084677, 14.41096]], [[50.083976, 14.409255], [50.08394, 14.408375]]], "manualNote": "propust mezi částmi jezu; přítok Čertovky ke Kampě" },
+    { "name": "Čertovka (jez u Velkopřevorského mlýna)", "kind": "weir", "up": "sitkov", "down": "staromestsky",
+      "manual": [[[50.086178, 14.407397], [50.086178, 14.407886]]], "manualNote": "u uzlu OSM waterway=weir 4864226520" },
+    { "name": "Helmovský jez", "kind": "weir", "km": 51.2, "up": "staromestsky", "down": "stvanice", "osm": [22897829], "ext": 18, "head": 4.40, "headSrc": "lavdis (Štvanice), helmovsky" },
+    { "name": "plavební komory a MVE Štvanice", "kind": "lock", "up": "staromestsky", "down": "stvanice",
+      "manual": [[[50.095232, 14.438124], [50.093793, 14.43811]]], "manualNote": "celé jižní rameno (dvě komory, jezová pole) jedním řezem v ose prostředních vrat" },
+    { "name": "jez Troja", "kind": "weir", "km": 45.58, "up": "stvanice", "down": "troja", "osm": [31173167, 172484553, 172484552], "ext": 20, "head": 2.45, "headSrc": "troja" },
+    { "name": "plavební komory Podbaba", "kind": "lock", "up": "stvanice", "down": "troja", "head": 5.60, "headSrc": "lavdis",
+      "manual": [[[50.116898, 14.393354], [50.116898, 14.394332]]], "manualNote": "přes obě komory pod horními vraty (uzly OSM lock_gate 1764416289, 1764416310)" }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "snapshot": "2026-12-01T00:00:00Z",
+  "elements": [
+    {
+      "type": "way",
+      "id": 201,
+      "tags": {
+        "amenity": "fuel",
+        "name": "Anonymizovat"
+      },
+      "geometry": [
+        {
+          "lat": 50.0873202,
+          "lon": 14.4215795
+        },
+        {
+          "lat": 50.0873202,
+          "lon": 14.4220685
+        },
+        {
+          "lat": 50.0870505,
+          "lon": 14.4220685
+        },
+        {
+          "lat": 50.0870505,
+          "lon": 14.4215795
+        },
+        {
+          "lat": 50.0873202,
+          "lon": 14.4215795
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 202,
+      "tags": {
+        "man_made": "canopy",
+        "min_height": "4.4",
+        "name": "Anonymizovat střechu",
+        "type": "multipolygon"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 2202,
+          "role": "outer",
+          "geometry": [
+            {
+              "lat": 50.0872123,
+              "lon": 14.4216074
+            },
+            {
+              "lat": 50.0872123,
+              "lon": 14.4218869
+            },
+            {
+              "lat": 50.0870954,
+              "lon": 14.4218869
+            },
+            {
+              "lat": 50.0870954,
+              "lon": 14.4216074
+            },
+            {
+              "lat": 50.0872123,
+              "lon": 14.4216074
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 205,
+      "tags": {
+        "building": "roof",
+        "height": "5"
+      },
+      "geometry": [
+        {
+          "lat": 50.0872123,
+          "lon": 14.4236074
+        },
+        {
+          "lat": 50.0872123,
+          "lon": 14.423886900000001
+        },
+        {
+          "lat": 50.0870954,
+          "lon": 14.423886900000001
+        },
+        {
+          "lat": 50.0870954,
+          "lon": 14.4236074
+        },
+        {
+          "lat": 50.0872123,
+          "lon": 14.4236074
+        }
+      ]
+    },
+    {
+      "type": "node",
+      "id": 112,
+      "tags": {
+        "amenity": "fuel",
+        "name": "Anonymizovat bod"
+      },
+      "lat": 50.0871584,
+      "lon": 14.4237611
+    },
+    {
+      "type": "node",
+      "id": 113,
+      "tags": {
+        "amenity": "fuel"
+      },
+      "lat": 50.0871584,
+      "lon": 14.4247611
+    },
+    {
+      "type": "node",
+      "id": 114,
+      "lat": 50.08628,
+      "lon": 14.4235,
+      "tags": {
+        "amenity": "fuel"
+      }
+    }
+  ]
+}

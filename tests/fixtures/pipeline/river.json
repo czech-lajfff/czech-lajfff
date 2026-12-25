@@ -1,0 +1,38 @@
+{
+  "note": "Syntetický katalog úseků řeky pro tests/unit/pipeline.test.ts.",
+  "pools": [
+    {
+      "id": "jih",
+      "name": "nad jezem (test)",
+      "seeds": [
+        [
+          50.085,
+          14.4116
+        ]
+      ]
+    },
+    {
+      "id": "sever",
+      "name": "pod jezem (test)",
+      "datum": true,
+      "seeds": [
+        [
+          50.0885,
+          14.4116
+        ]
+      ]
+    }
+  ],
+  "cuts": [
+    {
+      "name": "Jez (test)",
+      "kind": "weir",
+      "up": "jih",
+      "down": "sever",
+      "osm": [
+        1026
+      ],
+      "head": 1.4
+    }
+  ]
+}
