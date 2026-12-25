@@ -7,7 +7,7 @@
 A virtual simulation of the Czech Republic. Starting with Prague.
 Walk, drive or take a tram through the real city, right in your browser.
 
-![Charles Bridge under snow at dusk, looking towards the Old Town Bridge Tower](docs/screenshots/readme-karluv-most-zima.jpg)
+![Prague Castle and Charles Bridge at dusk, with street lamps reflected in the Vltava. Ultra quality.](docs/screenshots/readme-hrad-karluv-most.jpg)
 
 ## Status
 

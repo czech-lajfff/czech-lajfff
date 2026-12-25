@@ -7,7 +7,7 @@
 Virtuální simulace Česka. Začínáme Prahou.
 Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči.
 
-![Zasněžený Karlův most za soumraku s výhledem na Staroměstskou mosteckou věž](docs/screenshots/readme-karluv-most-zima.jpg)
+![Pražský hrad a Karlův most za soumraku, lampy se odrážejí ve Vltavě. Kvalita Ultra.](docs/screenshots/readme-hrad-karluv-most.jpg)
 
 ## Stav
 
