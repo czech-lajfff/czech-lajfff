@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { defineConfig, type Plugin } from 'vite';
+import { releaseTag } from './src/core/release';
 import { bootCs, bootEn } from './src/i18n/bootStrings';
 import { packIprRegistry } from './src/data/iprRegistryPack.mjs';
 import { packTramSupports } from './src/transit/tramSupportsPack';
@@ -75,7 +76,8 @@ function buildMetaPlugin(): Plugin {
   return {
     name: 'build-meta',
     transformIndexHtml(html) {
-      const { version } = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string };
+      const { version, release } = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string; release?: unknown };
+      const tag = releaseTag(release);
       let sha = process.env.VITE_BUILD_SHA || process.env.GITHUB_SHA || '';
       // obraz Dockeru nemá git; bez předaného commitu zůstane jen verze
       if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
@@ -86,7 +88,10 @@ function buildMetaPlugin(): Plugin {
       const messages = JSON.stringify({ cs: subset(bootCs), en: subset(bootEn) }).replace(/</g, '\\u003c');
       return {
         html: html.replace(/(<script id="failure-texts" type="application\/json">)null/, (_, tag) => tag + messages),
-        tags: [{ tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' }],
+        tags: [
+          { tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' },
+          ...(tag ? [{ tag: 'meta', attrs: { name: 'release', content: tag }, injectTo: 'head' as const }] : []),
+        ],
       };
     },
   };

@@ -38,6 +38,7 @@ import { deferUltra } from './core/slowNetwork';
 import { endedRuns } from './settings/startRuns';
 import { ultraMode } from './render/ultraMode';
 import { watchErrors } from './core/diagnostics';
+import { ask, trail } from './core/trail';
 import { fixWorld, isBenchmark } from './benchmark/world';
 import { getBrowserSupport, showBrowserSupport } from './ui/browserSupportNotice';
 
@@ -62,6 +63,9 @@ const setP = startProgress((p, msg) => {
   fill.style.width = `${Math.round(p * 1000) / 10}%`;
   lastMsg = msg;
   text.textContent = msg();
+  // Poslední krok načítání bez detailů chyby a bez data uloženého postupu.
+  if (gameRef && p > 0) gameRef.loadingStep = p < 1 ? text.textContent : null;
+  if (p > 0 && p < 1) trail.add('load', text.textContent ?? '');
 });
 
 // jazyk ještě před načtením hry: uložené nastavení, jinak jazyk prohlížeče; ?lang= jen pro ladění
@@ -252,7 +256,7 @@ async function boot() {
       btn.after(n);
       n.onclick = async () => {
         // nová hra začíná na Staroměstském náměstí: nejdřív načíst dlaždice tam
-        if (entry === 'title' && !confirm(t('title.overwrite'))) return;
+        if (entry === 'title' && !ask(t('title.overwrite'))) return;
         n.disabled = btn.disabled = true;
         const [nx, nz] = toLocal(SPAWN.lat, SPAWN.lon);
         try {

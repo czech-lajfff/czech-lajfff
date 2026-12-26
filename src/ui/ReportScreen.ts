@@ -76,7 +76,7 @@ export function showReport(text: string, onClose: () => void, github = { url: li
   on('copy', () => { void copy('report.copied'); });
   on('download', () => { download(text); say('report.downloaded'); });
   on('github', () => {
-    // dlouhý text se do adresy nevejde: jde do schránky; okno se musí otevřít hned, jinak ho prohlížeč zablokuje
+    // texty chyb ani dlouhé hlášení v adrese nejsou: celé jde do schránky; okno se musí otevřít hned, jinak ho prohlížeč zablokuje
     if (!github.filled) void copy('report.github.paste');
     window.open(github.url, '_blank', 'noopener');
   });

@@ -216,7 +216,8 @@ describe('aplikace skupiny a dočasná relace', () => {
         audio: { stopEngine: vi.fn(), stopSirens: vi.fn() }, input: { unlock: vi.fn() },
       });
       game['crash']('gpu');
-      expect(show).toHaveBeenCalledWith('gpu', null, expect.any(Function));
+      // neúplná simulace hlášení nesestaví, obrazovka pádu se s prostým odkazem ukáže i tak
+      expect(show).toHaveBeenCalledWith('gpu', null, expect.any(Function), expect.objectContaining({ github: { url: expect.stringContaining('/issues/new'), filled: false } }), undefined);
     } finally { show.mockRestore(); }
     expect(write).not.toHaveBeenCalled();
   }, 60_000);

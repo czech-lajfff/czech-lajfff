@@ -2,6 +2,7 @@
   "name": "prague-life",
   "private": true,
   "version": "0.1.0",
+  "release": "alpha-2026-12-26-2",
   "type": "module",
   "engines": {
     "node": ">=18.19"
