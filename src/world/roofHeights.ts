@@ -1,6 +1,6 @@
 // Výšky budov z IPR (#1419, docs/VYSKY-IPR.md): kóty jsou mimo dlaždice (jiná licence než OSM) a na výšku nad
 // terénem se převedou až za běhu, hned po dekódování dlaždice nebo LOD.
-import { upperWing } from './roofWings';
+import { measuredWing } from './roofWings';
 import { babaEstimate } from '../data/babaColony';
 import { joinRoofColours, type RoofColour } from '../data/roofColoursFile.mjs';
 import { joinRoofHeights } from '../data/roofHeightsFile.mjs';
@@ -37,7 +37,7 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
       if (estimate && b.h !== estimate) { b.h = estimate; changed++; } // jen výška, tvar střechy odhad nemění
       continue;
     }
-    const wing = upperWing(b, buildings);
+    const wing = measuredWing(b, buildings);
     const asl = wing?.asl ?? roof[0], rise = wing?.rise ?? roof[1];
     const h = Math.round((asl - waterLevelAsl - highFoot(b.p, height)) * 10) / 10;
     // Kóta pod terénem nebo mimo rozsah formátu: dům zůstane podle OSM.

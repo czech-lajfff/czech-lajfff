@@ -8,10 +8,11 @@ export const ROOF_ORIGIN = [-757500.7777777761, -1059999.888888888];
 export const ROOF_TILE = 2000;
 
 /** Načte dlaždice z adresáře do tvaru pro tools/lib/roofHeights.mjs. Jiný než metrový rastr odmítne. */
-export async function loadRoofRaster(dir) {
+export async function loadRoofRaster(dir, wanted) {
   const tiles = [];
   for (const name of (await readdir(dir)).filter((f) => /^abs_\d+_\d+\.tif$/.test(f)).sort()) {
     const [, i, j] = name.match(/^abs_(\d+)_(\d+)/).map(Number);
+    if (wanted && !wanted.has(name)) continue;
     const image = await (await fromFile(path.join(dir, name))).getImage();
     if (image.getWidth() !== ROOF_TILE || image.getHeight() !== ROOF_TILE) throw new Error(`${name}: neočekávaný rozměr`);
     const [data] = await image.readRasters();

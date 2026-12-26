@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak přidat zvuk
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Většina zvuků vzniká výpočtem přímo v prohlížeči. Nahrávky slouží hlavně pro ruch města, dav a déšť, kde by výpočet zněl uměle.
 

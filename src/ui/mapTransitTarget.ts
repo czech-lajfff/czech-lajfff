@@ -1,7 +1,7 @@
 import type { Waypoint } from '../activities/Activities';
 
 type Point = { x: number; z: number };
-type MapStop = Point & { name: string; entrances?: readonly Point[] };
+type MapStop = Point & { id?: string; name: string; entrances?: readonly Point[] };
 export type MapHit = { radius: number; stop: MapStop } | { radius: number; landmark: readonly number[] };
 
 /** Zásah podle nakresleného tvaru. Při shodě vyhrává poslední kreslená značka. */

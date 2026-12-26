@@ -1,6 +1,6 @@
 ---
 titulek: How to contribute
-popis: Draft rules for contributions, the MIT licence, the DCO and what can be added to the project.
+popis: Rules for contributions, the MIT licence, the DCO and what can be added to the project.
 druh: postup
 adresa: contributing
 overeno: 2026-12-23
@@ -8,9 +8,9 @@ overeno: 2026-12-23
 
 # How to contribute
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue. The rules may change.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
-The binding rules are in `CONTRIBUTING.md`. This is a short version.
+The binding rules are the ones in the repository. This is a short version.
 
 ## What has been decided
 
@@ -30,11 +30,9 @@ The line contains the name or nickname and the email from your Git settings, and
 
 If you write the code at work or as a commission, check first that you are allowed to provide it.
 
-## How a change will work
+## How a change works
 
-This is a proposal and may still be adjusted.
-
-1. Suggest every change in an issue first.
+1. Agree on every change in an issue first. We close pull requests that were not agreed on.
 2. Keep each change to one topic and say what changes, why, and how it was checked.
 3. Run the [checks](testy.md).
 4. For a visual change, attach pictures from before and after, taken from the same place.
@@ -52,7 +50,7 @@ This is a proposal and may still be adjusted.
 
 ## Working with AI
 
-AI tools are used on this project, so we do not ban them. Under the draft rules, you say that you used AI, understand the change and take responsibility for it.
+AI tools are used on this project, so we do not ban them. Under the rules, you say that you used AI, understand the change and take responsibility for it.
 
 ## What you can do now
 

@@ -1,3 +1,4 @@
+import { showPrivacy } from './Privacy';
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import { CLOUD_BASE } from '../city/clouds';
@@ -51,6 +52,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   const modeName = label('span', activeMode === 'god' ? 'title.god' : activeMode === 'sports' ? 'title.sports' : 'title.real');
   modeName.className = 'title-kicker';
   panel.prepend(modeName);
+  const alpha = document.createElement('p');
+  alpha.className = 'title-alpha';
+  alpha.append(label('strong', 'title.alpha'), ' ', label('span', 'title.warning'));
+  panel.querySelector('.sub')!.after(alpha);
   const controls = document.createElement('div');
   controls.className = 'title-controls';
   const settings = panel.querySelector('#settings-btn')!;
@@ -155,7 +160,24 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     controls.append(button);
   }
   disclosure('menu.help', help, 'title-help');
+  for (const file of ['data/LICENSE-DATA.md', 'THIRD_PARTY_LICENSES.md']) {
+    const link = document.createElement('a');
+    link.href = './' + file;
+    link.textContent = file.split('/').pop()!;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    credits.append(' · ', link);
+  }
   disclosure('title.credits', credits, 'title-credits');
+  const privacy = label('button', 'privacy.title');
+  privacy.id = 'title-privacy';
+  privacy.onclick = showPrivacy;
+  const report = label('a', 'report.button');
+  report.className = 'title-report';
+  report.href = links.bug;
+  report.target = '_blank';
+  report.rel = 'noopener';
+  controls.append(privacy, report);
   const footer = root.appendChild(document.createElement('footer'));
   const versionLabel = document.createElement('span');
   versionLabel.className = 'title-version';

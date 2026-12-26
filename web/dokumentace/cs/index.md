@@ -46,7 +46,7 @@ Czech LajFFF je virtuální simulace Česka v prohlížeči. Zatím v ní najde�
 
 ## Chci se zapojit
 
-Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue. Stránky jsou koncept, aby bylo jasné, co chystáme.
+Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 - [Jak přispět](prispevatele/jak-prispet.md): licence, DCO a co půjde přidat
 - [Jak nahlásit nepřesnost](prispevatele/nepresnost.md)

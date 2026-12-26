@@ -1,4 +1,4 @@
-import { CELETNA, PLAN, SIDES, Y, roofs } from '../../src/world/municipalPlan';
+import { CELETNA, PLAN, SIDES, Y, roofs, streetPlan } from '../../src/world/municipalPlan';
 import { expect, it } from 'vitest';
 import type { Mesh } from 'three';
 import { readFileSync } from 'node:fs';
@@ -40,12 +40,39 @@ it('pavilon k Celetné navazuje na dvorní křídlo bez posunu obvodu', () => {
   expect(CELETNA.b).toEqual(court.a);
   expect(court.b).toEqual(PLAN[10]);
   expect(CELETNA.len + court.len).toBeCloseTo(Math.hypot(PLAN[9][0]-PLAN[10][0], PLAN[9][1]-PLAN[10][1]));
-  expect(CELETNA.kind).toBe('pavilion');
-  expect(CELETNA.bays).toEqual([CELETNA.len / 2]);
+  expect(CELETNA.kind).toBe('street');
+  expect(CELETNA.bays).toHaveLength(3);
+  expect(streetPlan(CELETNA).supports).toHaveLength(2);
+  expect(streetPlan(SIDES[8]).gables).toHaveLength(2);
+  expect(court.kind).toBe('street');
   expect(court.bays[0]).toBeGreaterThan(1);
   for (const lod of [0,1,2]) {
-    const tiles = roofs(lod).filter(face => face.skin === 'tile' && face.p.every(([x,y,z]) => x < 0 && z > 20 && y >= Y.court));
-    expect(tiles.some(face => face.p.some(([,y]) => y === 27.5))).toBe(true);
-    expect(tiles.some(face => face.p.some(([,y]) => y === 32.6))).toBe(true);
+    const faces = roofs(lod);
+    const ridge = faces.filter(f => f.p.length === 4 && f.p.every(([x, y]) => x < 0 && y >= 25.2)
+      && f.p.filter(([, y]) => y === 27.5).length === 2);
+    expect(ridge.map(f => f.skin).sort()).toEqual(['lead', 'lead', 'tile']);
+    expect(faces.some(f => f.p.some(([x,y,z]) => x < 0 && z > 20 && y > 29))).toBe(false);
+    const [ax, az] = CELETNA.a, [bx, bz] = CELETNA.b;
+    const along = ([x,,z]: number[]) => ((x-ax)*(bx-ax) + (z-az)*(bz-az)) / CELETNA.len;
+    const gable = faces.find(f => f.skin === 'trim' && f.p.some(([,y]) => Math.abs(y-28.07) < 0.001))!;
+    const span = gable.p.map(along);
+    expect(Math.min(...span) + Math.max(...span)).toBeCloseTo(CELETNA.len);
+    if (lod < 2) {
+      const panes = faces.filter(f => f.skin === 'glass' && f.p.some(([,y]) => y === 22.35));
+      expect(panes).toHaveLength(1);
+      expect(faces.filter(f => f.skin === 'trim' && f.p.some(([,y]) => y === 25.95))).toHaveLength(2);
+    }
   }
+});
+
+it('patky konzol leží na zdivu mezi okny a vikýře nechávají místo štítům', () => {
+  for (const s of [SIDES[8], CELETNA]) {
+    const { supports, foot, width } = streetPlan(s);
+    for (const t of supports) for (const offset of foot.offsets) for (const window of s.bays) {
+      expect(Math.abs(t + offset - window)).toBeGreaterThan(width / 2 + foot.halfWidth + 0.16);
+    }
+  }
+  const { gables, dormers } = streetPlan(SIDES[8]);
+  expect(dormers).toHaveLength(5);
+  for (const t of dormers) for (const g of gables) expect(Math.abs(t - g)).toBeGreaterThan(2.2 + 0.58);
 });

@@ -1,7 +1,7 @@
 import { setIconText } from './icons';
 import { t, setTouchUi, applyI18n, type TKey } from '../i18n';
 import type { Input } from '../core/Input';
-import type { TouchContext } from './touchLogic';
+import { touchPlayActive, type TouchContext } from './touchLogic';
 
 export type { TouchContext } from './touchLogic';
 
@@ -29,6 +29,8 @@ export interface TouchState {
   canView?: boolean;
   /** hráč stojí na sportovišti, kde jde nasednout na BMX */
   bmxSite?: boolean;
+  /** velká mapa je otevřená: páčka i akční tlačítka se schovají a držení se pustí */
+  mapOpen?: boolean;
 }
 
 interface Btn { id: string; label: string; /** přeložitelný popisek (jinak `label`: ikona nebo klávesa) */ key?: TKey; /** popis ikony pro čtečku */ aria?: TKey; code: string; hold?: boolean; toggle?: boolean; ctx: TouchContext[]; cls?: string }
@@ -152,6 +154,8 @@ export class TouchControls {
   private held = new Map<string, number>();
   private toggled = new Set<string>();
   private ctx: TouchContext = 'hidden';
+  /** páčka a akční tlačítka jsou ve hře vidět; mapa je vypne i bez změny kontextu */
+  private play = false;
   private camera = false;
   /** fotoaparát v ruce: zůstane joystick, spoušť a zavření (dron má vlastní ovládání) */
   private shooting = false;
@@ -249,16 +253,21 @@ export class TouchControls {
     z.addEventListener('pointermove', (e) => { if (e.pointerId === this.stickId) this.moveStick(e.clientX, e.clientY); });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== this.stickId) return;
-      this.stickId = null;
-      this.stick = [0, 0];
-      this.stickKnob.style.transform = '';
-      this.stickBase.classList.remove('active');
-      this.stickBase.style.left = '';
-      this.stickBase.style.top = '';
+      this.resetStick();
       this.sync();
     };
     z.addEventListener('pointerup', end);
     z.addEventListener('pointercancel', end);
+  }
+
+  /** Vrátí páčku do klidu: i když mapa vynuluje stickId dřív, než přijde pointerup. */
+  private resetStick(): void {
+    this.stickId = null;
+    this.stick = [0, 0];
+    this.stickKnob.style.transform = '';
+    this.stickBase.classList.remove('active');
+    this.stickBase.style.left = '';
+    this.stickBase.style.top = '';
   }
 
   private moveStick(x: number, y: number): void {
@@ -332,14 +341,15 @@ export class TouchControls {
 
   /** Volá se každý snímek: přepne sadu tlačítek podle stavu hry. */
   update(s: TouchState): void {
-    if (s.ctx !== this.ctx) {
+    const play = touchPlayActive(s.ctx, !!s.mapOpen);
+    if (s.ctx !== this.ctx || play !== this.play) {
       this.ctx = s.ctx;
+      this.play = play;
       this.root.classList.toggle('hidden', s.ctx === 'hidden');
       this.root.dataset.ctx = s.ctx;
-      const play = s.ctx !== 'ui' && s.ctx !== 'hidden';
       this.stickZone.classList.toggle('hidden', !play || s.ctx === 'transit' || s.ctx === 'tram' || s.ctx === 'balloon');
       this.lookZone.classList.toggle('hidden', !play);
-      if (!play) { this.stickId = null; this.stick = [0, 0]; this.release(); this.looks.clear(); }
+      if (!play) { this.resetStick(); this.release(); this.looks.clear(); }
       this.sync();
     }
     const offer = `${s.ctx}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}`;

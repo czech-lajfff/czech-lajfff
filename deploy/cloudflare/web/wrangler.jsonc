@@ -1,0 +1,16 @@
+// Web projektu na Cloudflare Workers: jen statické soubory, bez programu.
+// Složku soubory/ vedle ní vytvoří při nasazení tools/cloudflare-deploy.mjs.
+{
+  "name": "czech-lajfff",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Stránka o soukromí slibuje, že záznamy o návštěvách nevedeme.
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "czech-lajfff.rhiz3k.dev", "custom_domain": true }],
+  "assets": {
+    "directory": "soubory",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

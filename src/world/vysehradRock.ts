@@ -18,10 +18,10 @@ const profiles = [
   [2646,-368,6,-351,38,-339],
   [north.z,north.east,4,-352,39,-341], [north.z,north.west,4,-352,39,-341],
   [2656,-380,4,-354,39,-342],
-  [2661,-388,-2,-356,40,-343], [2665,-393,-2,-357,41,-343],
-  [2669,-391,-2,-355,40,-342],
-  [2673,-395,-2,-354,40,-341], [2678,-391,-2,-349,39,-337],
-  [2681,-384,-1,-345,39.6,-330], [2685,-375,4,-341,39,-326],
+  [2661,-383.5,4,-356,40,-343], [2665,-384.5,-1,-357,41,-343],
+  [2669,-384.5,-1,-355,40,-342],
+  [2673,-384.5,-1,-354,40,-341], [2678,-384.0,-1,-349,39,-337],
+  [2681,-381.0,4,-345,39.6,-330], [2685,-375,4,-341,39,-326],
   [south.z,south.west,4,-339,39,-325], [south.z,south.east,4,-339,39,-325],
   [2695,-357,5,-334,38.5,-318], [2705,-354,5,-330,35,-314],
   [2716,-348,5,-325,36,-310], [2728,-343,5,-324,31,-305],
@@ -30,7 +30,7 @@ const profiles = [
 ];
 
 type Obstacles = Pick<Collision,'addSeg'|'addNavigationObstacle'>;
-const stone = new Color('#736c65'), grass = new Color('#85925c');
+const stone = new Color('#494745'), grass = new Color('#85925c');
 const brick = new Color('#c5947c'), plaster = new Color('#d8b798');
 const coping = new Color('#dfcdad'), corner = new Color('#e0c397');
 
@@ -101,7 +101,11 @@ export function rockGeometry(level: number, collision?: Obstacles) {
           return [x+(knee-x)*f+rib*Math.sin(f*Math.PI),
             y+(20.2+ridge*2.9-y)*f+Math.sin(z*1.4+t*8)*f,z];
         }
-        if (z>2635 && z<2705 && t<0.7) return [x+(u-x)*t*0.48,y+(crest-y)*t,z];
+        if (z>2635 && z<2705 && t<0.7) {
+          // Jižní roh terénu nad zídkou předpolí (dříve zakrytý balvany) vyčníval zpod svahu.
+          const tuck = z>south.z && t>0 && t<0.3 ? -2.4*Math.min(1,(2705-z)/8) : 0;
+          return [x+(u-x)*t*0.48+tuck,y+(crest-y)*t,z];
+        }
         const offset = t===0 || t===1 ? 0 : Math.sin(z*0.8+t*9)*0.042;
         const px=x+(u-x)*t-Math.sin(t*Math.PI)*(3.4+rib)+offset*14;
         return [px,y+(crest-y)*(t+offset),z+offset*6];
@@ -118,7 +122,8 @@ export function rockGeometry(level: number, collision?: Obstacles) {
           const shade = 0.94+0.13*Math.sin(z*1.13)+0.10*Math.cos(k*9+z);
           const color = (green ? grass : stone).clone().multiplyScalar(shade);
           quad(previous[k],column[k],column[k+1],previous[k+1],color,+green);
-          if (!far && !nose && !tail && k===1 && (Math.cos(z*0.91)>0.42 || (j===steps && i%3===0))) {
+          const southApproach = z>=south.z && z<=2716;
+          if (!far && !nose && !southApproach && !tail && k===1 && (Math.cos(z*0.91)>0.42 || (j===steps && i%3===0))) {
             boulder(column[k],1.7+0.5*Math.sin(z));
           }
         }
@@ -187,11 +192,15 @@ float vyNoise(vec2 p) {
 }
 `;
   const boreLight = `
-if (kind>5.5) totalEmissiveRadiance+=vec3(1.7,1.35,0.89);
+if (kind>5.5) totalEmissiveRadiance+=vec3(1.25,1.0,0.68);
 else if (kind>4.5) {
   float along=mod(pRock.z-2652.0,9.0)-4.5;
   float glow=1.0/(1.0+0.19*along*along+0.12*pow(max(0.0,12.9-pRock.y),2.0));
-  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.83,0.63)*(0.55+1.6*glow);
+  float upper=smoothstep(8.2,11.4,pRock.y);
+  float portalDist=min(pRock.z-2652.0,2688.0-pRock.z);
+  float portalDay=(1.0-uFloodNight)*(1.0-smoothstep(0.5,9.5,portalDist));
+  totalEmissiveRadiance+=diffuseColor.rgb*vec3(0.95,0.96,1.0)*(1.35*portalDay);
+  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.83,0.63)*uFloodNight*(0.28+1.55*glow)*(0.35+0.65*upper);
 }`;
   // Použijeme první vrstvu obou již nahraných polí památek. Vzorkuje se
   // podle převládajícího sklonu stěny, v metrech a nezávisle na LOD.
@@ -222,7 +231,8 @@ if (kind<0.5 && detail>0.0) {
   float split=(1.0-smoothstep(max(0.0,width-aa*0.5),width+aa*0.5,seam))
               *min(1.0,2.0*width/aa);
   float amount=detail*(1.0-tuftCover)*(1.0-smoothstep(0.07,0.24,aa));
-  diffuseColor.rgb*=mix(vec3(1),clamp(grain,0.38,1.8)*(1.0-0.48*split),amount);
+  float lum=clamp(dot(grain,vec3(0.299,0.587,0.114)),0.42,1.45);
+  diffuseColor.rgb*=mix(vec3(1),vec3(lum)*(1.0-0.48*split),amount);
   roughnessFactor=mix(roughnessFactor,0.58+0.4*det.z,amount);
   vec2 bump=(det.xy*2.0-1.0)*0.82;
   vec3 slope=side?vec3(0,bump.yx):(shelf?vec3(bump.x,0,bump.y):vec3(bump,0));
@@ -240,8 +250,8 @@ if (kind<0.5 && detail>0.0) {
       .replace('#include <common>', '#include <common>\nattribute float kind; varying vec4 vRock; varying vec2 vLining; uniform vec3 uTurf;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nvRock=vec4(position,kind); vLining=uv; if(kind==1.0) vColor.rgb*=uTurf;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vRock; varying vec2 vLining;\n'+strata+nightOnly(
-        lampFragmentGlsl()+UPLIGHT_GLSL+LAMP_FALL_GLSL+'\nuniform float uFloodNight;'))
+      .replace('#include <common>', '#include <common>\nvarying vec4 vRock; varying vec2 vLining;\nuniform float uFloodNight;\n'+strata+nightOnly(
+        lampFragmentGlsl()+UPLIGHT_GLSL+LAMP_FALL_GLSL))
       .replace('#include <color_fragment>', `#include <color_fragment>
 float kind=vRock.w;
 vec3 pRock=vRock.xyz;
@@ -261,11 +271,13 @@ if (detail>0.0 && kind>1.5 && (kind<3.5 || kind>4.5)) {
   float large=vyNoise(uvRock*vec2(0.13,0.17));
   float small=vyNoise(uvRock*vec2(0.55,0.44));
   float rift=vyNoise(uvRock*vec2(0.64,0.079)+small*0.33);
-  diffuseColor.rgb*=0.59+0.59*rift+0.19*small;
-  float shelf=1.0-smoothstep(9.0,19.0,pRock.y)+smoothstep(24.0,35.0,pRock.y);
-  tuftCover=smoothstep(0.54,0.84,large*0.64+small*0.27+shelf*0.24);
-  vec3 dry=mix(vec3(0.20,0.24,0.105),vec3(0.29,0.24,0.13),small);
-  diffuseColor.rgb=mix(diffuseColor.rgb,dry*uTurf,tuftCover*(1.0-smoothstep(0.0,0.3,uSnowTop)));
+  diffuseColor.rgb*=0.56+0.44*rift+0.16*small;
+  ${stoneMaps?'':'diffuseColor.rgb*=2.35;'}
+  float rockUp=abs(normalize(cross(dFdx(pRock),dFdy(pRock))+vec3(1e-6)).y);
+  float shelf=smoothstep(26.0,34.0,pRock.y);
+  tuftCover=smoothstep(0.55,0.85,rockUp)*shelf*smoothstep(0.45,0.82,large*0.62+small*0.38);
+  vec3 dry=mix(vec3(0.075,0.09,0.055),vec3(0.10,0.105,0.068),small);
+  diffuseColor.rgb=mix(diffuseColor.rgb,dry,tuftCover*(1.0-smoothstep(0.0,0.3,uSnowTop)));
 } else if (kind<1.5) {
   diffuseColor.rgb*=0.89+0.22*vyNoise(pRock.xz*1.17);
 }`)

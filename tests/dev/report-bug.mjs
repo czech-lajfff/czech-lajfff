@@ -93,6 +93,20 @@ try {
   await page.locator('#crash-report').click();
   const crash = await page.locator('#report-text').textContent();
   check(crash.includes('TypeError: zkušební pád #') && crash.includes('crash: error'), 'hlášení po pádu nese chybu bez čísla dlaždice');
+  // Otevření formuláře zachytíme bez návštěvy GitHubu. Schránka je nejprve zamítnutá.
+  await page.evaluate(() => { window.open = url => { window.reportUrl = url; return null; }; });
+  for (const missing of [false, true]) {
+    await page.evaluate(missing => {
+      if (missing) Object.defineProperty(navigator, 'clipboard', { value: undefined });
+      getSelection().removeAllRanges();
+      window.reportUrl = null;
+    }, missing);
+    await page.click('#report [data-act="github"]');
+    await page.waitForFunction(() => window.reportUrl && getSelection().toString().length > 50);
+    check(await page.evaluate(() => new URL(window.reportUrl).pathname.endsWith('/issues/new')
+      && document.querySelector('#report [role="status"]').textContent.includes('označený')),
+    missing ? 'formulář bez schránky označí hlášení' : 'formulář po odmítnutí schránky označí hlášení');
+  }
   await shot('po-padu');
   await page.locator('#report [data-act="close"]').click();
   check(await page.locator('#crash-reload').isVisible(), 'zavření vrátí obrazovku pádu');

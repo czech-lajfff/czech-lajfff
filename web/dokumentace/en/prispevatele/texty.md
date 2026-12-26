@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Changing text
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 Most of the text a visitor sees is in the `src/i18n/strings/` folder. Names in catalogues, such as animals and landmarks, have both languages next to the item itself. Each file covers one area and has two parts: Czech first, then English.
 

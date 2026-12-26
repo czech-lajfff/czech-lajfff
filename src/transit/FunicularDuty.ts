@@ -496,11 +496,16 @@ export class FunicularDuty {
     for (const person of this.passengerFigures) this.passengers.remove(person);
     this.passengerFigures.clear();
     if (this.ctx.outdoors && player.mode === 'transit') {
+      const exitHeading = exit && 'heading' in exit && typeof exit.heading === 'number' ? exit.heading : undefined;
       player.mode = 'foot';
       player.setVisible(true);
-      if (exit) player.spawn(exit.x, exit.z, car.mesh.rotation.y, exit.yHint);
+      if (exit) player.spawn(exit.x, exit.z, exitHeading ?? car.mesh.rotation.y, exit.yHint);
       player.speed = 0;
       rig.setMode(6, 1.7, false);
+      if (exitHeading !== undefined) {
+        rig.yaw = exitHeading;
+        rig.pitch = 0;
+      }
       rig.target.copy(player.pos);
       rig.snap();
     }

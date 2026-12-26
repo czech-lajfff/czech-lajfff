@@ -163,6 +163,15 @@ describe('odrazy lamp ve vlnách', () => {
     expect(near[i + 1] / near[i]).toBeCloseTo(0.58, 1);
     expect(near[i + 2] / near[i]).toBeCloseTo(0.22, 1);
   });
+  it('překryté odlesky u konce Karlova mostu směrem k oku vyhasínají', () => {
+    const data = new Uint8Array(GLITTER_COLS * GLITTER_ROWS * 4);
+    // Z terasy u Křižovnického náměstí se krajní lucerna a lampa na Kampě kryjí.
+    stampGlitter(data, -451.3, -63.1, 9, 10.7, GOLD, 0.85);
+    stampGlitter(data, -374.1, -52.9, 9, 8.1, GOLD, 0.85);
+    const peak = (r: number) => Math.max(...data.subarray(row(r) * GLITTER_COLS * 4, (row(r) + 1) * GLITTER_COLS * 4));
+    expect(peak(290)).toBeGreaterThan(0);
+    expect(peak(100)).toBeLessThan(peak(290) / 3);
+  });
   it('lampy 8 m od sebe na protějším břehu zůstanou oddělené', () => {
     const l = line(stamp([260, -4], [260, 4]), 180), peak = Math.max(...l);
     expect(l[200]).toBeLessThan(peak * 0.2);

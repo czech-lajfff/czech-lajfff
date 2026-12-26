@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How to add a landmark
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 Most places need only a catalogue entry: the building is already in the city and simply gains a name and a description. Add a model of its own only when the map represents it badly.
 

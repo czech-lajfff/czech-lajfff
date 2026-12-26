@@ -7,7 +7,7 @@ import { openingText } from '../activities/openingText';
 import type { OpeningDay } from '../activities/openingHours';
 import { iconPath } from './icons';
 import type { Waypoint } from '../activities/Activities';
-import { placeLabel, type LabelBox } from './mapGrid';
+import { fitLabel, markerCovered, markerInView, placeLabel, wrapLabel, type LabelBox } from './mapGrid';
 import type { LegendKey } from './mapLegend';
 
 const symbols = {
@@ -17,7 +17,7 @@ const symbols = {
   fire: { mark: '♦', color: '#9e361b', key: 'map.fire' },
   police: { mark: '★', color: '#214f94', key: 'map.police' },
 } as const;
-type Site = { kind: keyof typeof symbols; door: readonly [number, number]; target: Waypoint; /** otevírací doba potravin */ hours?: () => string | null };
+type Site = { id: string; kind: keyof typeof symbols; door: readonly [number, number]; target: Waypoint; /** otevírací doba potravin */ hours?: () => string | null };
 /** Skutečné dveře podle ID OSM: poloha, null = nedá se k nim dojít, undefined = okolí není načtené. */
 export type ShopDoors = (ids: readonly number[]) => (readonly [number, number] | null | undefined)[];
 type MapServiceKind = Exclude<ServiceSite['kind'], 'ambulance'>;
@@ -44,15 +44,15 @@ const siteName = ({ kind, hours }: Pick<Site, 'kind' | 'hours'>): string => {
 
 function driveMarker(site: ServiceSite & { kind: MapServiceKind }): Site {
   const { x, z } = site.drive;
-  return { kind: site.kind, door: site.door, target: { x, z, get label() { return t(symbols[site.kind].key); } } };
+  return { id: site.id, kind: site.kind, door: site.door, target: { x, z, pick: { kind: 'service', id: site.id }, get label() { return t(symbols[site.kind].key); } } };
 }
 
-function walkMarker(kind: keyof typeof symbols, door: readonly [number, number], access: 'stepFree' | 'unverified', hours?: () => string | null): Site {
+function walkMarker(id: string, kind: keyof typeof symbols, door: readonly [number, number], access: 'stepFree' | 'unverified', hours?: () => string | null): Site {
   const [x, z] = door;
   return {
-    kind, door, hours,
+    id, kind, door, hours,
     target: {
-      x, z, keep: true, walk: true,
+      x, z, keep: true, walk: true, pick: { kind: 'service', id },
       // otevírací doba je u cíle důležitější, přístupnost pak zůstane jen na mapě
       get label() { return hours?.() ? siteName({ kind, hours }) : this.mapLabel!; },
       get arrival() { return t(symbols[kind].key); },
@@ -61,10 +61,10 @@ function walkMarker(kind: keyof typeof symbols, door: readonly [number, number],
   };
 }
 
-const walking = currentWalkingServices().map(site => walkMarker(site.kind, site.entry, site.access));
+const walking = currentWalkingServices().map(site => walkMarker(site.id, site.kind, site.entry, site.access));
 const walkingMarkers = walking.filter(site => site.kind !== 'groceries');
 /** ručně ověřené potraviny; tatáž prodejna z OSM je do této vzdálenosti (m) */
-const verifiedShops = currentWalkingServices().filter(site => site.kind === 'groceries').map(site => ({ ...walkMarker('groceries', site.entry, site.access), access: site.access })), SAME_SHOP = 40;
+const verifiedShops = currentWalkingServices().filter(site => site.kind === 'groceries').map(site => ({ ...walkMarker(site.id, 'groceries', site.entry, site.access), access: site.access })), SAME_SHOP = 40;
 /** od tohoto přiblížení se ukážou všechny potraviny, dřív jen ty nejblíž hráči */
 export const GROCERY_ZOOM = 8;
 
@@ -78,6 +78,10 @@ export class MapServices {
   /** poloha postavy při posledním otevření mapy */
   private me = { x: 0, z: 0 };
   private shown: Site[] = [];
+  /** cíl vybraný na mapě; služba se pozná podle druhu a stálého id */
+  chosen: Waypoint | null = null;
+  private labeled: Site[] = [];
+  private byId = new Map<string, Site>();
   shopDoors: ShopDoors = ids => ids.map(() => undefined);
   /** pražský čas simulace; bez něj mapa otevírací dobu neukáže */
   clock: (() => { day: OpeningDay; seconds: number }) | null = null;
@@ -106,14 +110,22 @@ export class MapServices {
     const verified: Site[] = [...verifiedShops];
     const found = (this.rows ?? []).flatMap(([id, x, z], i) => {
       const door = doors[i], same = verifiedShops.findIndex(v => Math.hypot(v.door[0] - x, v.door[1] - z) < SAME_SHOP);
-      if (same >= 0) verified[same] = walkMarker('groceries', verifiedShops[same].door, verifiedShops[same].access, this.hoursOf(id));
+      if (same >= 0) verified[same] = walkMarker(verifiedShops[same].id, 'groceries', verifiedShops[same].door, verifiedShops[same].access, this.hoursOf(id));
       if (door === null || same >= 0) return [];
-      return [walkMarker('groceries', door ?? [x, z], 'unverified', this.hoursOf(id))];
+      return [walkMarker(`osm:${id}`, 'groceries', door ?? [x, z], 'unverified', this.hoursOf(id))];
     });
     const far = ({ door }: Site) => Math.hypot(door[0] - me.x, door[1] - me.z);
     this.shops = [...verified, ...found].sort((a, b) => far(a) - far(b));
     this.shown = [];
+    this.reindex();
   }
+
+  private reindex(): void {
+    this.byId.clear();
+    for (const site of [...walkingMarkers, ...verifiedShops, ...this.sites, ...this.shops]) this.byId.set(site.id, site);
+  }
+
+  constructor() { this.reindex(); }
 
   async open(redraw: () => void, me: { x: number; z: number }): Promise<void> {
     this.me = me;
@@ -140,6 +152,7 @@ export class MapServices {
         .filter((site): site is ServiceSite & { kind: MapServiceKind } =>
           site.kind === 'hospital' || site.kind === 'fire' || site.kind === 'police')
         .map(driveMarker), ...walkingMarkers];
+      this.reindex();
       redraw();
     } catch { this.requested = false; } // další otevření může načtení zopakovat
   }
@@ -150,18 +163,33 @@ export class MapServices {
       .map(kind => ({ label: symbols[kind].key, draw: g => serviceMark(g, 0, 0, kind) }));
   }
 
-  draw(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], labels: boolean): void {
+  private chosenSite(site: Site): boolean {
+    return this.chosen?.pick?.kind === 'service' && this.chosen.pick.id === site.id;
+  }
+
+  private labelOf(site: Site): string {
+    return this.chosenSite(site) ? (site.target.mapLabel ?? siteName(site)) : siteName(site);
+  }
+
+  draw(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], labels: boolean,
+    view?: { w: number; h: number }, cover: readonly LabelBox[] = []): void {
+    this.labeled = [];
     g.save();
     g.textBaseline = 'middle';
     for (const site of [...this.sites, ...this.nearest]) {
       const [x, y] = toS(...site.door);
       serviceMark(g, x, y, site.kind);
-      if (labels) {
-        const name = siteName(site);
-        g.font = 'bold 11px system-ui'; g.textAlign = 'left';
-        g.fillStyle = '#19212b'; g.fillRect(x + 8, y - 8, g.measureText(name).width + 7, 16);
-        g.fillStyle = '#fff'; g.fillText(name, x + 11, y);
-      }
+      if (!labels || !view || !markerInView(x, y, view.w, view.h) || markerCovered(x, y, cover)) continue;
+      const name = this.labelOf(site);
+      g.font = 'bold 11px system-ui'; g.textAlign = 'left';
+      const lines = wrapLabel(name, view.w - 13, text => g.measureText(text).width);
+      const textW = Math.max(...lines.map(line => g.measureText(line).width));
+      const at = fitLabel(x, y, textW, view.w, view.h, 8, 3, 8 + lines.length * 12, cover);
+      if (!at) continue;
+      g.fillStyle = '#19212b'; g.fillRect(at.box.x0, at.box.y0, at.box.x1 - at.box.x0, at.box.y1 - at.box.y0);
+      g.fillStyle = '#fff';
+      lines.forEach((line, i) => g.fillText(line, at.tx, at.box.y0 + 10 + i * 12));
+      if (this.chosenSite(site)) this.labeled.push(site);
     }
     g.restore();
   }
@@ -182,12 +210,30 @@ export class MapServices {
   }
 
   /** Místo, které zaberou značky i s názvy; názvy čtvrtí a ulic mu uhnou. */
-  boxes(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], labels: boolean): LabelBox[] {
+  boxes(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], labels: boolean,
+    view?: { w: number; h: number }, cover: readonly LabelBox[] = []): LabelBox[] {
     g.font = 'bold 11px system-ui';
-    return [...this.sites, ...this.nearest].map(site => {
+    const out: LabelBox[] = [];
+    for (const site of [...this.sites, ...this.nearest]) {
       const [x, y] = toS(...site.door);
-      return { x0: x - 9, y0: y - 9, x1: x + (labels ? 15 + g.measureText(siteName(site)).width : 9), y1: y + 9 };
-    });
+      if (view && !markerInView(x, y, view.w, view.h)) continue;
+      const mark = { x0: x - 9, y0: y - 9, x1: x + 9, y1: y + 9 };
+      if (!labels || !view || markerCovered(x, y, cover)) { out.push(mark); continue; }
+      const name = this.labelOf(site);
+      const lines = wrapLabel(name, view.w - 13, text => g.measureText(text).width);
+      const textW = Math.max(...lines.map(line => g.measureText(line).width));
+      const label = fitLabel(x, y, textW, view.w, view.h, 8, 3, 8 + lines.length * 12, cover)?.box;
+      out.push(label
+        ? { x0: Math.min(mark.x0, label.x0), y0: Math.min(mark.y0, label.y0), x1: Math.max(mark.x1, label.x1), y1: Math.max(mark.y1, label.y1) }
+        : mark);
+    }
+    return out;
+  }
+
+  /** Vybraná služba už má jeden úplný popisek; mapa pak nekreslí druhý. Cíl mise vedle služby se nepotlačí. */
+  covers(point: Waypoint): boolean {
+    const pick = point.pick;
+    return pick?.kind === 'service' && this.labeled.some(site => site.id === pick.id);
   }
 
   target(x: number, z: number, radius: number) {
@@ -197,5 +243,14 @@ export class MapServices {
       if (d <= radius) { radius = d; best = site; }
     }
     return best?.target ?? null;
+  }
+
+  idOf(target: Waypoint): string | undefined {
+    if (target.pick?.kind === 'service') return target.pick.id;
+    return [...this.sites, ...this.shops, ...this.nearest, ...this.shown].find(site => site.target === target)?.id;
+  }
+
+  targetById(id: string): Waypoint | null {
+    return this.byId.get(id)?.target ?? null;
   }
 }

@@ -2,7 +2,7 @@
 // s kraby, horní arkáda s visutými svorníky, cimbuří s kružbou a břidlicová střecha. Rozměry sdílí s běžným modelem
 // (powderPlan.ts), členění je podle fotografií. Sochy a znaky jsou obecné, bez podoby skutečných osob a erbů.
 import * as THREE from 'three';
-import { AXIS, BODY, BRIDGE, DORMERS, EAVES, FACES, GATE, ORIEL, RIDGE, STAIR, TOP_ARCHES, TURRETS, TURRET_R, Y, gateArch, ogee } from '../../powderPlan';
+import { AXIS, BODY, BRIDGE, DORMERS, EAVES, FACES, GATE, ORIEL, RIDGE, STAIR, TOP_ARCHES, TURRETS, TURRET_R, WALK_TOP, Y, gateArch, ogee, roofSideX } from '../../powderPlan';
 import { GLASS, GOLD, IRON, SLATE, bracket, dormer, gargoyle, shield, slab } from './gothic';
 import { KIND, at, foil, gothicArch, jambs, ngon, rect, roundArch, shift, type Mason, type P2, type Profile, type Stone } from './mason';
 import { leaf, star } from './ornament';
@@ -217,13 +217,15 @@ export function vane(m: Mason, x: number, z: number, y0: number, y1: number, siz
 }
 
 function roof(m: Mason): void {
-  const { x, z0, z1 } = RIDGE, a = V(x, Y.ridge, z1), b = V(x, Y.ridge, z0), E = EAVES.map(([p, q]) => V(p, Y.eaves, q));
+  const { x0, x1, z0, z1 } = RIDGE, a = V(x1, Y.ridge, z1), b = V(x0, Y.ridge, z0), E = EAVES.map(([p, q]) => V(p, Y.eaves, q));
+  m.prism(EAVES, WALK_TOP.ultra, Y.eaves, ROOF, false);
   m.quad(E[7], E[0], a, b, ROOF); m.quad(E[3], E[4], b, a, ROOF);
   for (const [i, j, t] of [[0, 1, a], [1, 2, a], [2, 3, a], [4, 5, b], [5, 6, b], [6, 7, b]] as const) m.tri(E[i], E[j], t, ROOF);
   E.forEach((e, i) => m.rod(e, i < 4 ? a : b, 0.05, LEAD, 6));
   // olověný hřeben, kovaná mříž, zlacené hroty
-  m.box(x, (z0 + z1) / 2, 0.42, z1 - z0 + 0.3, Y.ridge - 0.12, Y.ridge + 0.1, { color: '#6f9c86', rough: 0.6 });
-  const g = at(x, 0, (z0 + z1) / 2, Math.PI / 2), L = (z1 - z0) / 2 - 0.15, n = 7;
+  const midX = (x0 + x1) / 2, length = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0);
+  m.box(midX, (z0 + z1) / 2, 0.42, length + 0.3, Y.ridge - 0.12, Y.ridge + 0.1, { color: '#6f9c86', rough: 0.6 }, yaw);
+  const g = at(midX, 0, (z0 + z1) / 2, Math.PI / 2 + yaw), L = length / 2 - 0.15, n = 7;
   m.fine(() => {
     for (const y of [Y.ridge + 0.22, Y.ridge + 0.95]) m.rod(V(-L, y, 0).applyMatrix4(g), V(L, y, 0).applyMatrix4(g), 0.025, RUST, 5);
     for (let i = 0; i <= n; i++) {
@@ -232,10 +234,10 @@ function roof(m: Mason): void {
     }
   });
   m.far(() => { for (const e of [0, Math.PI]) m.panel(g.clone().multiply(at(0, 0, 0, e)), slab(2 * L, Y.ridge + 0.6, Y.ridge + 0.85), 0.01, RUST); });
-  for (const z of [z0, z1]) { m.loft(x, z, [[0.17, Y.ridge - 0.1], [0.12, Y.ridge + 0.5], [0.08, Y.ridge + 2.1]], 8, GOLD); m.ball(x, Y.ridge + 2.3, z, 0.29, GOLD, 18); vane(m, x, z, Y.ridge + 2.5, Y.vane, 0.7, z === z1); }
+  for (const [x, z] of [[x0, z0], [x1, z1]]) { m.loft(x, z, [[0.17, Y.ridge - 0.1], [0.12, Y.ridge + 0.5], [0.08, Y.ridge + 2.1]], 8, GOLD); m.ball(x, Y.ridge + 2.3, z, 0.29, GOLD, 18); vane(m, x, z, Y.ridge + 2.5, Y.vane, 0.7, z === z1); }
   // vikýře k náměstí a do Celetné
   for (const e of [-1, 1]) for (const y of DORMERS) {
-    const s = (y - Y.eaves) / (Y.ridge - Y.eaves), px = x + e * (4.7 * (1 - s) + 0.35), f = at(px, y, 0.1, e * Math.PI / 2);
+    const px = roofSideX(e, y) + e * 0.35, f = at(px, y, 0.1, e * Math.PI / 2);
     dormer(m, f, 0.95, 1.35, 1.1, TRIM, ROOF); crockets(m, f, [[0.6, 1.25], [0, 2.0], [-0.6, 1.25]], 0.32, 0.2, 0.04, 0); m.rod(V(px, y + 1.7, 0.1), V(px, y + 2.6, 0.1), 0.04, GOLD, 6, 0.015); m.ball(px, y + 2.2, 0.1, 0.1, GOLD, 10);
   }
   // nízké sedlové stříšky od věžiček
@@ -335,7 +337,7 @@ export function powder(m: Mason, st: Statues): void {
   m.course(plan, STRING, Y.string, TRIM);
   m.course(plan, [[0, -0.75], [0.12, -0.6], [0.16, -0.45], [0.3, -0.3], [0.42, -0.1], [0.5, 0], [0.5, 0.1], [0.4, 0.16]], Y.cornice, TRIM);
   m.course(rect(0, 0, 2 * BODY.x + 0.84, 2 * BODY.z + 0.84), [[-0.36, 0], [-0.36, 0.1], [0.06, 0.1], [0.08, 0], [0.06, -0.08], [-0.36, -0.08], [-0.36, 0]].reverse() as Profile, Y.parapet - 0.05, TRIM);
-  m.prism(plan, Y.walk - 0.1, Y.walk + 0.05, LEAD);
+  m.prism(plan, Y.walk - 0.1, WALK_TOP.ultra, LEAD);
   // nárožní pruty dolních pater
   for (const [x, z] of TURRETS) { const sx = Math.sign(x), sz = Math.sign(z); for (const [y0, y1] of [[-m.under, Y.band], [Y.bandTop, Y.string - 0.2], [Y.string + 0.2, 30.2]]) for (const [dx, dz] of [[0.04, 0.04], [-0.3, 0.08], [0.08, -0.3]]) m.rod(V(sx * (BODY.x + dx), y0, sz * (BODY.z + dz)), V(sx * (BODY.x + dx), y1, sz * (BODY.z + dz)), dx === 0.04 ? 0.13 : 0.09, TRIM, 7); turret(m, x, z); }
   passage(m); stairs(m); roof(m); bridge(m);

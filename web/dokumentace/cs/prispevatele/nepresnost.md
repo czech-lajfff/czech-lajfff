@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak nahlásit nepřesnost
 
-> **Koncept.** Hlášení přes repozitář začneme přijímat až po jeho zveřejnění. Tady je, co si můžeš připravit.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 ## Nejdřív zjisti, kde chyba je
 

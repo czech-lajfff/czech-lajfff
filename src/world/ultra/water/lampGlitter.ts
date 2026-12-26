@@ -20,8 +20,10 @@ export function stampGlitter(data: Uint8Array, dx: number, dz: number, eye: numb
     const r = 2 ** ((j + 0.5) * GLITTER_RANGE / GLITTER_ROWS) - 1;
     if (r >= d - 1) break;
     const a = eye / r, b = height / (d - r), tilt = (Math.atan(a) - Math.atan(b)) / 2;
-    // sklon vlny potřebný k odrazu; delší pruh za větru přidá shader
-    const k = far * Math.exp(-tilt * tilt / 0.045) / (1 + 9 * a);
+    // Za 110 m od paty lampy zbývá na hladině polovina světla. Bez tohoto útlumu
+    // se pruhy celé řady na mostě slévají až k oku a končí hranou u poslední lampy.
+    const reach = (d - r) / 110;
+    const k = far * Math.exp(-tilt * tilt / 0.045) / ((1 + 9 * a) * (1 + reach * reach));
     if (k * 255 <= 1) continue;
     const w = Math.hypot(CORE, CALM * (a + b) * (d - r) / d) * GLITTER_COLS / (2 * Math.PI);
     // příspěvek pod jeden stupeň z 255 by se v bajtu ztratil, ke kraji širokého řádku se proto nechodí

@@ -1,0 +1,110 @@
+// Kontrola nasazené simulace nebo webu bez prohlížeče: hlavičky, mezipaměť, komprese, 404, přístup.
+// Použití: node tools/check-deploy.mjs <adresa> [--mode=password|public|web] [--commit=<sha>] [--no-brotli-bin]
+//   heslo jen z prostředí: TEST_USER a TEST_PASSWORD
+// Skončí kódem 1, když některá kontrola nevyjde. Heslo nevypisuje.
+import { parseArgs } from 'node:util';
+import { APP_URL, webHeaders } from './cloudflare-package.mjs';
+import { securityHeaders } from './lib/security-headers.mjs';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    mode: { type: 'string', default: 'password' },
+    commit: { type: 'string' },
+    'no-brotli-bin': { type: 'boolean', default: false },
+  },
+});
+const base = new URL(positionals[0]);
+const locked = values.mode === 'password', web = values.mode === 'web';
+if (!['password', 'public', 'web'].includes(values.mode)) throw new Error('--mode je password, public, nebo web');
+const user = process.env.TEST_USER ?? '', password = process.env.TEST_PASSWORD ?? '';
+if (locked && (!user || !password)) throw new Error('Chybí TEST_USER a TEST_PASSWORD v prostředí.');
+const auth = locked ? { authorization: 'Basic ' + Buffer.from(`${user}:${password}`).toString('base64') } : {};
+
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'OK   ' : 'CHYBA'} ${name}${ok || !detail ? '' : ` (${detail})`}`);
+};
+const get = (path, headers = auth) => fetch(new URL(path, base), { headers, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+const cache = (r) => r.headers.get('cache-control') ?? '';
+
+const home = await get('/');
+const html = await home.text();
+check('/ vrací 200 a HTML', home.status === 200 && /text\/html/.test(home.headers.get('content-type') ?? ''), `stav ${home.status}`);
+check('/ se vždy ověřuje', /no-cache|max-age=0/.test(cache(home)), cache(home));
+for (const [name, value] of Object.entries(web ? webHeaders(securityHeaders()) : securityHeaders())) {
+  check(`hlavička ${name}`, home.headers.get(name) === value, String(home.headers.get(name)));
+}
+check('bez cookies a měření Cloudflare', !home.headers.has('set-cookie') && !/cloudflareinsights|\/cdn-cgi\//.test(html), String(home.headers.get('set-cookie')));
+check('chybí Last-Modified a Server od Caddy', !home.headers.has('last-modified') && !/caddy/i.test(home.headers.get('server') ?? ''));
+
+const version = await (await get('/version.json')).json().catch(() => ({}));
+check('version.json má verzi a commit', Boolean(version.version && version.commit), JSON.stringify(version));
+if (values.commit) check('běží očekávaný commit', version.commit === values.commit, version.commit);
+
+if (web) await checkWeb(); else await checkApp();
+// Požadavek bez šifrování: prohlížeče ho na doméně .dev samy nepošlou, proto je to jen upozornění.
+if (base.protocol === 'https:') {
+  const plain = await fetch('http://' + base.host + '/', { redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (plain && !/^https:/.test(plain.headers.get('location') ?? '')) console.log(`POZN  http:// nepřesměruje na https:// (stav ${plain.status})`);
+}
+console.log(failed ? `Neprošlo kontrol: ${failed}` : 'Všechny kontroly prošly.');
+process.exitCode = failed ? 1 : 0;
+
+async function checkWeb() {
+  check('úvod odkazuje na simulaci', html.includes(APP_URL));
+  check('bez noindex', !home.headers.has('x-robots-tag') && !/<meta name="robots" content="[^"]*noindex/.test(html));
+  const robots = await get('/robots.txt');
+  check('robots.txt web nezakazuje', robots.status === 200 && !/^\s*Disallow:\s*\/\s*$/m.test(await robots.text()), `stav ${robots.status}`);
+  for (const [, path] of html.matchAll(/(?:href|src)="(\/[^"/][^"#]*)"/g)) {
+    const r = await get(path);
+    await r.arrayBuffer();
+    check(`${path} vrací 200`, r.status === 200, `stav ${r.status}`);
+  }
+  for (const path of ['/neexistuje', '/_headers', '/.env', '/nastaveni.json']) {
+    const r = await get(path);
+    check(`${path}: stránka 404`, r.status === 404 && /text\/html/.test(r.headers.get('content-type') ?? ''), `stav ${r.status}`);
+  }
+}
+
+async function checkApp() {
+  const script = /<script[^>]+src="\.\/(assets\/[^"]+\.js)"/.exec(html)?.[1];
+  const js = script ? await get('/' + script, { ...auth, 'accept-encoding': 'br' }) : null;
+  const code = js ? await js.text() : '';
+  check('hlavní skript: 200 a immutable', js?.status === 200 && cache(js).includes('immutable'), js ? `${js.status} ${cache(js)}` : 'skript nenalezen');
+  check('hlavní skript: Brotli', js?.headers.get('content-encoding') === 'br', String(js?.headers.get('content-encoding')));
+  const fingerprint = /\b[a-f0-9]{64}\b(?=\/)/.exec(code)?.[0];
+  check('otisk dat ve skriptu', Boolean(fingerprint));
+  if (fingerprint) {
+    for (const file of ['world/index.json', 'roads.bin']) {
+      const r = await get(`/data/${fingerprint}/${file}`, { ...auth, 'accept-encoding': 'br' });
+      const size = (await r.arrayBuffer()).byteLength;
+      check(`data ${file}: 200 a immutable`, r.status === 200 && size > 0 && cache(r).includes('immutable'), `${r.status} ${cache(r)}`);
+      if (!(values['no-brotli-bin'] && file.endsWith('.bin'))) check(`data ${file}: Brotli`, r.headers.get('content-encoding') === 'br', String(r.headers.get('content-encoding')));
+    }
+    const missing = await get(`/data/${fingerprint}/neexistuje.bin`);
+    check('chybějící data: 404 bez trvalého uložení', missing.status === 404 && !/immutable|max-age=[1-9]/.test(cache(missing)), `${missing.status} ${cache(missing)}`);
+  }
+  const texture = await get('/textures/surface-atlas.webp');
+  const etag = texture.headers.get('etag');
+  await texture.arrayBuffer();
+  check('soubor bez otisku má ETag', texture.status === 200 && Boolean(etag), `${texture.status}`);
+  if (etag) check('nezměněný soubor vrací 304', (await get('/textures/surface-atlas.webp', { ...auth, 'if-none-match': etag })).status === 304);
+  for (const path of ['/.env', '/CLAUDE.md', '/src/main.ts', '/Dockerfile', '/_headers', script ? `/${script}.map` : '/x.map']) {
+    const r = await get(path);
+    check(`${path} není dostupné`, r.status === 404, `stav ${r.status}`);
+  }
+  if (locked) {
+    const paths = ['/', '/version.json', '/textures/surface-atlas.webp', ...(script ? ['/' + script] : []), ...(fingerprint ? [`/data/${fingerprint}/roads.bin`] : [])];
+    for (const path of paths) {
+      const r = await get(path, {});
+      check(`${path} bez hesla: 401, neukládá se`, r.status === 401 && cache(r) === 'no-store' && /^Basic /.test(r.headers.get('www-authenticate') ?? ''), `${r.status} ${cache(r)}`);
+    }
+    const wrong = await get('/', { authorization: 'Basic ' + Buffer.from(`${user}:spatne-heslo-123456`).toString('base64') });
+    check('špatné heslo: 401', wrong.status === 401, `stav ${wrong.status}`);
+    check('noindex', (home.headers.get('x-robots-tag') ?? '').includes('noindex'));
+  } else {
+    check('bez noindex', !home.headers.has('x-robots-tag'));
+  }
+}

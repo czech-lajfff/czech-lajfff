@@ -1,3 +1,4 @@
+import { mobileDefaults, type MobileProfile } from '../core/mobileProfile';
 import { bindParts, findHtml, optionDemand, partsHtml } from './graphicsParts';
 import { actions, bind, keys, physical, type Action } from '../settings/bindings';
 import { keyLabel } from './keyLabels';
@@ -11,6 +12,7 @@ import { COLOR_VISION_MODES, parseColorVision } from '../settings/colorVision';
 import { checkSlot } from '../save/saveGuard';
 import { saveRecovery } from '../save/saveGuardUi';
 import { focusFirst, rememberFocus } from './a11y';
+import { showPrivacy } from './Privacy';
 import { iconSvg, type IconName } from './icons';
 import previewLow from './previews/low.webp';
 import previewMedium from './previews/medium.webp';
@@ -81,7 +83,7 @@ export class SettingsMenu {
 
   constructor(private get: () => Settings, private onChange: (s: Settings) => void, private defaultQuality: Quality,
     private autoMode?: { visible: () => boolean; enabled: () => boolean; setEnabled: (enabled: boolean) => boolean },
-    private recommended: Quality = defaultQuality) {
+    private recommended: Quality = defaultQuality, private mobile: MobileProfile | null = null) {
     this.calmSystem.addEventListener('change', () => this.syncCamera());
   }
 
@@ -123,7 +125,7 @@ export class SettingsMenu {
 
   private set(patch: Partial<Settings>, rerender = false): void {
     let s = { ...this.get(), ...patch };
-    if (!('quality' in patch)) {
+    if (!('quality' in patch) && (!this.mobile || Object.keys(patch).some(k => k in graphicsOf(s)))) {
       const m = matchPreset(s);
       s.quality = m;
     }
@@ -376,7 +378,8 @@ export class SettingsMenu {
     extra.onclick = () => extra.setAttribute('aria-expanded', String(extra.getAttribute('aria-expanded') !== 'true'));
     // výchozí hodnoty nemění zvolený jazyk, vzhled postavy ani sady oblečení
     this.el.querySelector<HTMLElement>('[data-act="defaults"]')!.onclick = () => {
-      this.onChange(resetSettings(this.get(), this.defaultQuality));
+      const current = this.get();
+      this.onChange(this.mobile ? mobileDefaults(this.mobile, current.language, current) : resetSettings(current, this.defaultQuality));
       this.render();
     };
     this.el.querySelector<HTMLElement>('[data-act="mode"]')!.onclick = () => this.switchMode?.();
@@ -427,12 +430,14 @@ export class PauseMenu {
       ${this.actions.autoVisible?.() ? item('auto', 'compass', t(auto ? 'auto.pause.enabled' : 'auto.pause.disabled'), ` aria-pressed="${auto}"`) + item('watch', 'eye', t(this.actions.watching?.() ? 'auto.watch.take' : 'auto.watch.start')) : ''}
       ${this.actions.onboarding?.available ? item('onboarding', 'info', t(this.actions.onboarding.active ? 'onboarding.skip' : 'onboarding.reopen')) : ''}
       ${item('help', 'help', t('menu.help'))}
+      ${item('privacy', 'info', t('privacy.title'))}
       ${item('report', 'alert', t('report.button'))}
       ${item('title', 'home', t('title.menu'))}
       <p class="menu-hint">${t('menu.pauseHint')}</p>
     </div>`;
     this.el.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       b.onclick = () => {
+        if (b.dataset.act === 'privacy') { showPrivacy(); return; }
         const act = b.dataset.act as 'title' | 'photo' | 'canPhoto' | 'resume' | 'settings' | 'perf' | 'look' | 'save' | 'help' | 'report' | 'auto' | 'watch' | 'onboarding';
         if (!this.transientSession && (act === 'save' || act === 'title') && checkSlot().problem) { this.show(); return; }
         if (b.dataset.act === 'leave') { leave?.run(); return; }

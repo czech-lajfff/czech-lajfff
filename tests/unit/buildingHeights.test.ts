@@ -1,3 +1,5 @@
+import { links as wingLinks } from '../../src/data/roofWingsLinks.json';
+import { wings } from '../../src/data/roofWings.json';
 // Kóty střech IPR mimo dlaždice (#1419, docs/VYSKY-IPR.md): soubory, převod za běhu a načtení.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +45,8 @@ describe('vydané soubory', () => {
   it('střecha skončí ve stejné kótě v detailu i LOD; opakování ani zápis do LOD výšku nezmění', () => {
     const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))), map = publishedHeights();
     const seen = new Set<number>();
+    const lower = new Map(Object.entries(wings).flatMap(([key, wing]) =>
+      'lower' in wing && wing.lower ? [[wingLinks[key as keyof typeof wingLinks], wing.asl] as const] : []));
     const check = (buildings: Parameters<typeof raise>[0], where: string) => {
       raise(buildings, terrain, map);
       const once = buildings.map(b => b.h);
@@ -57,7 +61,8 @@ describe('vydané soubory', () => {
         const roof = map.get(b.id);
         if (!roof) return;
         seen.add(b.id);
-        if (Math.abs(roofAsl(b, terrain) - (b === market[1] ? 222.6 : roof[0])) > 0.0501 || b.h !== once[i]) throw new Error(`${where} ${b.id}: ${b.h}`);
+        const expected = b === market[1] ? 222.6 : lower.has(b.id) && b === buildings.find(v => v.id === b.id) ? lower.get(b.id)! : roof[0];
+        if (Math.abs(roofAsl(b, terrain) - expected) > 0.0501 || b.h !== once[i]) throw new Error(`${where} ${b.id}: ${b.h}`);
       });
     };
     for (const f of readdirSync('public/data/world').filter(f => /^t_/.test(f)))

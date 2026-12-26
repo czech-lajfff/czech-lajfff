@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How the map is made from data
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 Nobody draws the city by hand. Scripts in the `tools/` folder build it from open data in advance, and the browser only downloads the finished files. That is why the simulation needs no map server.
 

@@ -22,7 +22,7 @@ export interface TripDeps {
 
 const stepLabel = (id: TripStepId, input?: TripDeps['input']) => t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
 
-type TripSave = TripState & { crossing?: BridgePoint };
+type TripSave = TripState & { crossing?: BridgePoint; guided?: true };
 
 /** Poslední pěší krok musí ležet na mostě. První snímek po načtení zkontroluje návaznost na něj. */
 function savedCrossing(raw: unknown): BridgePoint | null {
@@ -47,11 +47,15 @@ export class Trip {
     this.ride = null;
     this.crossing = this.state.done.includes('bridge') ? null : savedCrossing(raw);
     this.timer = 0;
+    this.waypoint = null;
+    // starší uložení bez příznaku navigaci nezapíná
+    if ((raw as TripSave | null)?.guided === true && this.next?.target && !this.d.getWaypoint()) this.guide();
   }
   serialize(): TripSave { return this.snapshot(this.state); }
 
   private snapshot(state: TripState): TripSave {
-    return { done: [...state.done], ...(this.crossing ? { crossing: { ...this.crossing } } : {}) };
+    const guided = !!this.waypoint && this.d.getWaypoint() === this.waypoint;
+    return { done: [...state.done], ...(this.crossing ? { crossing: { ...this.crossing } } : {}), ...(guided ? { guided: true as const } : {}) };
   }
 
   get next(): TripStep | null { return nextStep(this.state); }

@@ -1,0 +1,11 @@
+{
+  "license": "CC BY 4.0",
+  "attribution": "datový podklad © IPR Praha",
+  "source": "BD3_Prah_6-1_shp.zip, BD3_Prah61.shp",
+  "modified": "Odečet 25. 12. 2026. Metry v místních osách Prašné brány nad patou 194,41 m n. m., hřeben vyrovnán na společnou výšku.",
+  "eaves": 37.41,
+  "ridge": 55.315,
+  "cone": 44.33,
+  "outline": [[-4.24, 2.59], [-2.25, 4.6], [3.12, 4.64], [5.14, 2.65], [5.17, -2.4], [3.18, -4.41], [-2.19, -4.45], [-4.2, -2.46]],
+  "ends": { "x0": 0.79, "z0": -2.23, "x1": 0.94, "z1": 2.43 }
+}

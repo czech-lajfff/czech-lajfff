@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { TowerKit } from './towerModels';
 import { quads, skirt } from './nationalTheatre';
-import { AXIS, BODY, BRIDGE, DORMERS, EAVES, FACES, GATE, ORIEL, RIDGE, STAIR, TOP_ARCHES, TURRETS, TURRET_R, Y, gateArch, ogee, type XZ } from './powderPlan';
+import { AXIS, BODY, BRIDGE, DORMERS, EAVES, FACES, GATE, ORIEL, RIDGE, STAIR, TOP_ARCHES, TURRETS, TURRET_R, WALK_TOP, Y, gateArch, ogee, roofSideX, type XZ } from './powderPlan';
 
 const stone = '#5e5a53', sand = '#80776a', light = '#71695d', dark = '#423f3a', deep = '#3d362f', slate = '#40454a', glass = '#2e3339', gold = '#cfa648', iron = '#3d3431';
 type Face = (typeof FACES)[number];
@@ -100,17 +100,21 @@ function crown(k: TowerKit, f: Face): void {
 }
 
 function roof(k: TowerKit, low = false): void {
-  const { x, z0, z1 } = RIDGE, a: [number, number, number] = [x, Y.ridge, z1], b: [number, number, number] = [x, Y.ridge, z0], E = (i: number): [number, number, number] => [EAVES[i][0], Y.eaves, EAVES[i][1]];
+  const { x0, x1, z0, z1 } = RIDGE, a: [number, number, number] = [x1, Y.ridge, z1], b: [number, number, number] = [x0, Y.ridge, z0], E = (i: number): [number, number, number] => [EAVES[i][0], Y.eaves, EAVES[i][1]];
+  if (!k.lod) {
+    const apron = [...EAVES].reverse();
+    skirt(k, apron, WALK_TOP.medium, apron, Y.eaves, slate);
+  }
   quads(k, [[...E(7), ...E(0), ...a, ...b], [...E(3), ...E(4), ...b, ...a]], slate);
   const tri = (list: number[][]): void => { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list.flat(), 3)); g.computeVertexNormals(); k.add(g, slate); };
   tri([[...E(0), ...E(1), ...a], [...E(1), ...E(2), ...a], [...E(2), ...E(3), ...a], [...E(4), ...E(5), ...b], [...E(5), ...E(6), ...b], [...E(6), ...E(7), ...b]]);
   // hřebenová mříž a zlacené koule s korouhvemi
-  const top = Y.crest - (low ? 0.4 : 0.7), p = [x, Y.ridge, z0], q = [x, Y.ridge, z1], r = [x, top, z1], t = [x, top, z0];
+  const top = Y.crest - (low ? 0.4 : 0.7), p = [x0, Y.ridge, z0], q = [x1, Y.ridge, z1], r = [x1, top, z1], t = [x0, top, z0];
   quads(k, [[...p, ...q, ...r, ...t], [...q, ...p, ...t, ...r]], iron);
-  for (const z of [z0, z1]) { cone(k, x, z, Y.ridge, Y.vane, 0.16, 0, 3, gold, 0.6); if (!low && !k.lod) k.prism(x, z, 0.1, 5, 57.4, 57.85, gold, 0.34, 0.6); }
+  for (const [x, z] of [[x0, z0], [x1, z1]]) { cone(k, x, z, Y.ridge, Y.vane, 0.16, 0, 3, gold, 0.6); if (!low && !k.lod) k.prism(x, z, 0.1, 5, 57.4, 57.85, gold, 0.34, 0.6); }
   if (low) return;
   for (const e of [-1, 1]) for (const y of DORMERS) {
-    const s = (y - Y.eaves) / (Y.ridge - Y.eaves), px = x + e * 4.7 * (1 - s) + e * 0.25;
+    const px = roofSideX(e, y) + e * 0.25;
     if (k.lod) { const m = k.add(new THREE.PlaneGeometry(0.9, 1.9), deep); m.rotation.y = e * Math.PI / 2; m.position.set(px, y + 1, 0.1); continue; }
     k.box(px - e * 0.45, 0.1, 0.9, 0.9, y, y + 1.5, dark); cone(k, px - e * 0.45, 0.1, y + 1.5, y + 2.9, 0.8, 0, 4, slate);
   }
@@ -166,7 +170,7 @@ export function powderTower(k: TowerKit): void {
   const wall = box(0, 0, 2 * x, 2 * z), out = box(0, 0, 2 * x + 0.7, 2 * z + 0.7);
   skirt(k, wall, Y.cornice - 0.7, out, Y.cornice, dark);
   if (k.lod) ring(0.35, Y.cornice, Y.parapet, stone);
-  k.add(new THREE.PlaneGeometry(2 * x + 0.7, 2 * z + 0.7).rotateX(-Math.PI / 2).translate(0, k.lod ? Y.parapet - 0.6 : Y.walk + 0.1, 0), slate);
+  k.add(new THREE.PlaneGeometry(2 * x + 0.7, 2 * z + 0.7).rotateX(-Math.PI / 2).translate(0, k.lod ? WALK_TOP.distant : WALK_TOP.medium, 0), slate);
   if (!low) { k.box(0, 0, 2 * x + 0.24, 2 * z + 0.24, Y.band, Y.bandTop, dark); k.box(0, 0, 2 * x + 0.3, 2 * z + 0.3, Y.string - 0.2, Y.string + 0.15, dark); }
   roof(k, low); turrets(k, low ? 4 : 6);
   if (low) {

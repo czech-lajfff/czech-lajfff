@@ -134,7 +134,7 @@ export const cs = {
   'dog.step': 'Ale ne! Chtělo to koukat pod nohy.',
   'faunaAtlas.app': 'Atlas zvířat',
   'faunaAtlas.title': 'Atlas Vltavy · {count}/{total}',
-  'faunaAtlas.intro': 'Vyfoť fotoaparátem ptáka, kterého právě vidíš na pražské Vltavě. Záznam se ukládá s tvým postupem. Počty ve zdrojích popisují celé sčítané úseky, nikoli velikost hejn tady.',
+  'faunaAtlas.intro': 'Vyfoť foťákem ptáka, kterého právě vidíš na pražské Vltavě. Záznam se ukládá s tvým postupem. Počty ve zdrojích popisují celé sčítané úseky, nikoli velikost hejn tady.',
   'faunaAtlas.found': 'Vyfoceno',
   'faunaAtlas.notFound': 'Zatím nevyfoceno',
   'faunaAtlas.cardAria': '{name} · {status}',

@@ -157,6 +157,9 @@ describe('noční start ve skutečném čase', () => {
       open: true, first: firstMetro, last: lastMetro,
     });
     const saturdayAfterFriday = { y: 2026, m: 12, d: 12, wd: 6 };
+    // Karta průvodce musí i v rámci téže noci změnit seznam až po dojezdu.
+    expect(closedNow(saturdayAfterFriday, secondsAt(0, 10), releasedRoutes)).toEqual(['zoo', 'museums']);
+    expect(closedNow(saturdayAfterFriday, secondsAt(0, 24, 31), releasedRoutes)).toEqual(['metro', 'zoo', 'museums']);
     expect(nightStartHelp(saturdayAfterFriday, secondsAt(0, 10), releasedRoutes)).toMatchObject({
       night: true, closed: ['zoo', 'museums'], allClosed: false,
     });

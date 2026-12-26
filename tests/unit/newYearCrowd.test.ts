@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { mulberry32 } from '../../src/core/util';
 import { Crowd } from '../../src/attractions/crowd';
-import { Occupancy, company, midnightCheer, placeCompany } from '../../src/attractions/newYearCrowd';
+import { Occupancy, company, midnightCheer, placeCompany, shouldPrepareCheer } from '../../src/attractions/newYearCrowd';
+import { NewYear } from '../../src/attractions/NewYear';
 import { CROWD_POSE, type CrowdSpot } from '../../src/people/crowdLayout';
 import type { PeopleRenderer } from '../../src/people/PeopleRenderer';
 import { STATE } from '../../src/people/rig';
@@ -59,6 +60,16 @@ describe('skupinky na Silvestra', () => {
     expect(midnightCheer(5)).toBe(1);
     expect(midnightCheer(23)).toBeGreaterThan(0.3); expect(midnightCheer(23)).toBeLessThan(0.7);
     expect(midnightCheer(35)).toBe(0); expect(midnightCheer(3600)).toBe(0);
+  });
+
+  it('předpečení tleskání běží 31. 12. od 23:45 do 1. 1. 2:00', () => {
+    expect(shouldPrepareCheer({ m: 12, d: 31 }, 22)).toBe(false);
+    expect(shouldPrepareCheer({ m: 12, d: 31 }, 23.74)).toBe(false);
+    expect(shouldPrepareCheer({ m: 12, d: 31 }, 23.75)).toBe(true);
+    expect(shouldPrepareCheer({ m: 1, d: 1 }, 0)).toBe(true);
+    expect(shouldPrepareCheer({ m: 1, d: 1 }, 1 / 60)).toBe(true);
+    expect(shouldPrepareCheer({ m: 1, d: 1 }, 1.99)).toBe(true);
+    expect(shouldPrepareCheer({ m: 1, d: 1 }, 2)).toBe(false);
   });
 });
 
@@ -157,9 +168,13 @@ describe('silvestrovský dav', () => {
   it('o půlnoci tleská jen část lidí a potlesk doznívá', () => {
     const people = fakePeople(), c = new Crowd(party(), mulberry32(3), { company: true, cheer: true, weather: FROST, people: people as unknown as PeopleRenderer }), cam = camera(0, 3, 0, -20);
     bakeAll(c, cam); c.update(cam, 1);
+    const beforeCheer = c.stats().variants;
     const clapping = () => [...people.alive.values()].filter((p) => p.state === STATE.CLAP).length;
     expect(clapping()).toBe(0);
     c.setCheer(1); const full = clapping();
+    expect(c.ready).toBe(false); // tleskající statické varianty se dopečou až při oslavě
+    bakeAll(c, cam);
+    expect(c.stats().variants).toBeGreaterThan(beforeCheer);
     expect(full).toBeGreaterThan(0); expect(full).toBeLessThan(people.alive.size);
     c.setCheer(0.4); expect(clapping()).toBeLessThanOrEqual(full);
     c.setCheer(0); expect(clapping()).toBe(0);
@@ -171,6 +186,94 @@ describe('silvestrovský dav', () => {
     bakeAll(c, cam);
     expect(c.stats().variants).toBeLessThanOrEqual(6);
     expect(c.getObjectByName('crowd-props')).toBeUndefined();
+    c.dispose();
+  });
+
+  const makeNewYear = (day: { y: number; m: number; d: number }, hour: number, cam: THREE.PerspectiveCamera, autoTick = true) => {
+    const scene = new THREE.Scene(), state = { day, hour };
+    const a = {
+      get day() { return state.day; },
+      get hour() { return state.hour; },
+      ready: () => true,
+      night: 1,
+      ctx: { scene, player: { pos: new THREE.Vector3(0, 0, 2500) }, camera: cam, collision: { groundAt: () => ({ y: 0 }) }, hud: { notify() {} }, audio: { context: null, muted: true, chime() {}, bell() {}, volumes: { effects: 0 } } },
+      deps: { bridges: { named: [] } },
+      crowdOpts: (o: object) => ({ ...o, weather: FROST }),
+      tickCrowd: (c: Crowd | null, dt: number) => { if (autoTick) c?.update(cam, dt); },
+    };
+    const ny = new NewYear(a as unknown as ConstructorParameters<typeof NewYear>[0]);
+    return { ny, state, scene };
+  };
+
+  it('dav postavený ve 22:00 má v 0:00:00 všechny tleskající podoby hotové a setCheer nic nedopéká', () => {
+    const cam = camera(-200, 1400, -150, 1400);
+    const { ny, state } = makeNewYear({ y: 2026, m: 12, d: 31 }, 22, cam);
+    // postavit dav na náměstí (Staroměstské náměstí)
+    const site = (ny as unknown as { crowds: { x: number; z: number } }).crowds;
+    const playerPos = (ny as unknown as { a: { ctx: { player: { pos: THREE.Vector3 } } } }).a.ctx.player.pos;
+    playerPos.set(site.x, 0, site.z);
+    cam.position.set(site.x, 1.7, site.z + 26); cam.lookAt(site.x, 1, site.z); cam.updateMatrixWorld();
+    ny.update(0.016);
+    const c = ny.crowd!;
+    expect(c).toBeTruthy();
+    bakeAll(c, cam);
+    const baseVariants = c.stats().variants;
+    expect(c.ready).toBe(true);
+    // před 23:45 se tleskající varianty ještě nepečou
+    state.hour = 23.7;
+    ny.update(0.016);
+    expect(c.ready).toBe(true);
+    expect(c.stats().variants).toBe(baseVariants);
+    // od 23:45 se rozběhne fronta tleskajících variant a do půlnoci se upečou všechny
+    // řízené hodiny: v jednom snímku se upeče jediná varianta, aby test nezávisel na rychlosti stroje
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 3));
+    try {
+      state.hour = 23.75;
+      ny.update(0.016);
+      expect(c.ready).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+    bakeAll(c, cam);
+    const preparedVariants = c.stats().variants;
+    expect(preparedVariants).toBeGreaterThan(baseVariants);
+    // o půlnoci 0:00:00 už setCheer(1) nic nepřidává do fronty
+    state.day = { y: 2027, m: 1, d: 1 };
+    state.hour = 0;
+    ny.update(0.016);
+    expect(c.ready).toBe(true);
+    expect(c.stats().variants).toBe(preparedVariants);
+    c.dispose();
+  });
+
+  it('dav postavený v 0:01 dostane tleskající podoby v běžné frontě a nikdo při tom nezmizí', () => {
+    const cam = camera(0, 26, 0, 0);
+    const { ny } = makeNewYear({ y: 2027, m: 1, d: 1 }, 1 / 60, cam, false);
+    const site = (ny as unknown as { crowds: { x: number; z: number } }).crowds;
+    const playerPos = (ny as unknown as { a: { ctx: { player: { pos: THREE.Vector3 } } } }).a.ctx.player.pos;
+    playerPos.set(site.x, 0, site.z);
+    cam.position.set(site.x, 1.7, site.z + 26); cam.lookAt(site.x, 1, site.z); cam.updateMatrixWorld();
+    ny.update(0.016);
+    const c = ny.crowd!;
+    expect(c).toBeTruthy();
+    const priv = c as unknown as { cheerQueued: boolean; queue: number[]; variants: number[]; cheerVariants: number[] };
+    expect(priv.cheerQueued).toBe(true);
+    // běžné statické varianty stojí ve frontě před tleskajícími
+    expect(priv.queue.indexOf(priv.variants[0])).toBe(0);
+    expect(priv.queue.indexOf(priv.cheerVariants[0])).toBeGreaterThan(priv.queue.indexOf(priv.variants[priv.variants.length - 1]));
+    // i při oslavě (0:00:01) nikdo během dopékání nezmizí
+    c.setCheer(1);
+    let prevShown = 0;
+    for (let k = 0; k < 2000 && !c.ready; k++) {
+      c.update(cam, 0.016);
+      render(c, cam);
+      const shown = c.stats().shown;
+      expect(shown).toBeGreaterThanOrEqual(prevShown);
+      prevShown = shown;
+    }
+    expect(c.ready).toBe(true);
+    expect(prevShown).toBeGreaterThan(0);
     c.dispose();
   });
 });

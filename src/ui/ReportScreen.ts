@@ -35,19 +35,17 @@ const onKey = (e: KeyboardEvent): void => {
 export const REPORT_FOLD = '<details>';
 
 /** Ukáže přesně ten text, který se zkopíruje nebo stáhne. `onClose` vrátí obrazovku, ze které hráč přišel. */
-export function showReport(text: string, onClose: () => void, github?: { url: string; filled: boolean }, title: TKey = 'report.title'): void {
+export function showReport(text: string, onClose: () => void, github = { url: links.bug, filled: false }, title: TKey = 'report.title'): void {
   const el = overlay('report');
-  // dokud formulář otevřou jen členové projektu, je hlavní tlačítko kopírování
-  const form = github ? `<button data-act="github"${links.reportPrivate ? ' class="secondary"' : ''}>${t('report.github')}</button>` : '';
-  const copy = `<button data-act="copy"${github && !links.reportPrivate ? ' class="secondary"' : ''}>${t('report.copy')}</button>`;
   el.innerHTML = `<div class="menu-panel report-panel" role="dialog" aria-modal="true" aria-labelledby="report-title">
     <h2 id="report-title">${t(title)}</h2>
     <p>${t('report.intro')}</p>
     <div id="report-text" tabindex="0" role="group" aria-label="${t('report.preview')}"><pre></pre><details><summary>${t('report.technical')}</summary><pre></pre></details></div>
-    ${github ? `<p class="menu-hint">${t(links.reportPrivate ? 'report.github.private' : 'report.github.note')}</p>` : ''}
+    <p class="menu-hint">${t('report.github.note')}</p>
     <p class="menu-hint" role="status"></p>
     <div class="menu-buttons">
-      ${links.reportPrivate ? copy + form : form + copy}
+      <button data-act="github">${t('report.github')}</button>
+      <button class="secondary" data-act="copy">${t('report.copy')}</button>
       <button class="secondary" data-act="download">${t('report.download')}</button>
       <button class="secondary" data-act="close">${t('report.close')}</button>
     </div>
@@ -64,21 +62,22 @@ export function showReport(text: string, onClose: () => void, github?: { url: st
     el.classList.add('hidden');
     onClose();
   };
-  on('copy', async () => {
+  const copy = async (success: 'report.copied' | 'report.github.paste') => {
     try {
       await navigator.clipboard.writeText(text);
-      say('report.copied');
+      say(success);
     } catch {
       // bez oprávnění ke schránce aspoň označit, ať stačí Ctrl+C
       fold.open = true;
       getSelection()?.selectAllChildren(preview);
       say('report.copyFailed');
     }
-  });
+  };
+  on('copy', () => { void copy('report.copied'); });
   on('download', () => { download(text); say('report.downloaded'); });
-  if (github) on('github', () => {
+  on('github', () => {
     // dlouhý text se do adresy nevejde: jde do schránky; okno se musí otevřít hned, jinak ho prohlížeč zablokuje
-    if (!github.filled) navigator.clipboard?.writeText(text).then(() => say('report.github.paste'), () => say('report.copyFailed'));
+    if (!github.filled) void copy('report.github.paste');
     window.open(github.url, '_blank', 'noopener');
   });
   on('close', closeReport);

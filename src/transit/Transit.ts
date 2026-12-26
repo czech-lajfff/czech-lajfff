@@ -21,7 +21,7 @@ import type { LampStyle } from '../city/lampLayout';
 import { ultraMode } from '../render/ultraMode';
 import type { UltraTransit } from './UltraTransit';
 import { LOD_DIST, lodScale } from '../world/viewLod';
-import { t } from '../i18n';
+import { onLanguageChange, t } from '../i18n';
 import { modeRules } from '../core/gameMode';
 import { onRoad, STOP_POLE_R } from './tramClearance';
 import { arrivalHeight } from './arrivalHeight';
@@ -63,7 +63,7 @@ import { FunicularPlatform, funicularPose, PLATFORM_SIDES, platformExit, type Fu
 import { FunicularCut } from './funicularCut';
 import { bankMaterial, funicularShape, PetrinCut } from './petrinCutBanks';
 import { brickWall, FunicularCutWalls } from './funicularCutWalls';
-import { FunicularHall, HALLS } from './funicularHalls';
+import { createFunicularExitSigns, FunicularHall, HALLS } from './funicularHalls';
 import { crownInTrack, signSpot, trackBed, TRACK_STAIRS_CLEAR, type TrackPoint } from './funicularTrack';
 import { FUNICULAR_DOCK, funicularCentre, funicularPassingOffset, funicularService, FUNICULAR_RAIL, FUNICULAR_ROUTE_METRES } from './funicularDutyLogic';
 
@@ -568,7 +568,16 @@ export class Transit {
     for (const [name, sides] of spots) {
       this.funicularPoses.set(name, sides[0].pose); this.funicularSides.set(name, sides);
       const hall = HALLS[name] && new FunicularHall(HALLS[name], sides[0].pose, sides, ground, name === 'Újezd' ? this.funicularCut?.exit : undefined);
-      if (hall) { this.halls.push(hall); this.funicularLamps.push(...hall.lamps); this.ctx.collision.addSegs(`funicular-hall:${name}`, hall.segs); }
+      if (hall) {
+        this.halls.push(hall);
+        this.funicularLamps.push(...hall.lamps);
+        this.ctx.collision.addSegs(`funicular-hall:${name}`, hall.segs);
+        const signs = createFunicularExitSigns(sides[0].pose, HALLS[name], t('funicular.exitSign'));
+        if (signs) {
+          this.group.add(signs.group);
+          onLanguageChange.push(() => signs.updateLabel(t('funicular.exitSign')));
+        }
+      }
       for (const p of sides) {
         const b = this.bucket(p.pose.x, p.pose.z);
         b.pos.push(...p.position); b.nor.push(...p.normal); b.col.push(...p.color);
@@ -2142,13 +2151,16 @@ export class Transit {
   /** místo na nástupišti u vozu lanovky stojícího ve stanici, jinde null */
   funicularExit(car: Car): ReturnType<typeof platformExit> {
     const { collision } = this.ctx, free = (x: number, y: number, z: number) => !collision.inside(x, z, y + 0.5) && !collision.resolve(x, z, 0.4, y, 1.8).hit;
-    for (const sides of this.funicularSides.values()) { const spot = platformExit(sides, car.mesh.position, free); if (spot) return spot; }
+    for (const [name, sides] of this.funicularSides) {
+      const spot = platformExit(sides, car.mesh.position, free, HALLS[name]);
+      if (spot) return spot;
+    }
     return null;
   }
 
   exit(car: Car, quiet = false): void {
     const { player, rig, collision, hud } = this.ctx;
-    const h = car.mesh.rotation.y;
+    const baseHeading = car.mesh.rotation.y;
     let spot: ReturnType<typeof transitVehicleExit> = null;
     let bore: Bore | undefined;
     if (car.kind === 'ferry') {
@@ -2161,10 +2173,12 @@ export class Transit {
       const pos = { x, y: Number.isFinite(y) ? y : collision.groundAt(x, z).y, z };
       bore = car.kind === 'train' ? undefined : transitBoreAt(this.ctx.vehicles?.bores, pos.x, pos.z);
       if (car.kind === 'funicular') spot = this.funicularExit(car);
-      if (!bore && car.kind !== 'train' && car.kind !== 'funicular') spot = transitWalkExit(collision, pos, h, (px, pz, margin) => onRoad(this.ctx.world.tiles?.get(`${Math.floor(px / 500)},${Math.floor(pz / 500)}`)?.data.roads ?? [], px, pz, margin));
-      spot ??= transitVehicleExit(collision, pos, h, bore, car.kind === 'train' ? 2.6 : TRANSIT_EXIT_RADIUS);
+      if (!bore && car.kind !== 'train' && car.kind !== 'funicular') spot = transitWalkExit(collision, pos, baseHeading, (px, pz, margin) => onRoad(this.ctx.world.tiles?.get(`${Math.floor(px / 500)},${Math.floor(pz / 500)}`)?.data.roads ?? [], px, pz, margin));
+      spot ??= transitVehicleExit(collision, pos, baseHeading, bore, car.kind === 'train' ? 2.6 : TRANSIT_EXIT_RADIUS);
     }
     if (!spot) { if (!quiet) hud.notify(t('veh.noExit'), 'bad'); return; }
+    const exitHeading = 'heading' in spot && typeof spot.heading === 'number' ? spot.heading : undefined;
+    const h = exitHeading ?? baseHeading;
     this.riding = this.attending = null;
     this.early.car = null;
     player.mode = 'foot';
@@ -2174,6 +2188,12 @@ export class Transit {
     rig.firstPersonSeat = false;
     rig.followPitch = 0.22;
     rig.firstPerson = this.footView;
+    rig.target.copy(player.pos);
+    if (exitHeading !== undefined) {
+      rig.yaw = exitHeading;
+      rig.pitch = 0;
+      rig.snap();
+    }
     this.inside = this.seatNode = null;
     this.rideTunnel.hide();
     this.underground = false;

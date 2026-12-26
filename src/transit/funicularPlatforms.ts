@@ -71,15 +71,28 @@ export function platformTreads(pose: FunicularPose, ground: (d: number) => numbe
 /** strana nástupiště pro `i`-tého cestujícího: střídá obě, v mezistanici jen tu, kde nástupiště je */
 export function platformSide(name: string | undefined, i: number): 1 | -1 { const sides = PLATFORM_SIDES[name ?? ''] ?? [1, -1]; return sides[i % sides.length]; }
 
+/** Volitelné údaje o hale pro natočení pohledu po výstupu směrem ke schodům ke dveřím. */
+export interface PlatformExitHall { d: readonly [top: number, bottom: number]; doors: readonly { side: 1 | -1; a: number; b: number }[] }
+
 /**
  * Místo k výstupu z vozu stojícího ve stanici: střed plošiny u dveří, nejdřív u prostředních. Obecné hledání vedle vozidla
  * (vehicleExit.ts) plošiny nenajde, leží jinak vysoko než počátek vozu. Mimo stanici null.
  */
-export function platformExit(sides: readonly FunicularPlatform[], at: { x: number; z: number }, free: (x: number, y: number, z: number) => boolean = () => true): { x: number; z: number; yHint: number; swim: false } | null {
+export function platformExit(sides: readonly FunicularPlatform[], at: { x: number; z: number }, free: (x: number, y: number, z: number) => boolean = () => true, hall?: PlatformExitHall): { x: number; z: number; yHint: number; swim: false; heading?: number } | null {
   if (!sides.length || Math.hypot(at.x - sides[0].pose.x, at.z - sides[0].pose.z) > 2.5) return null;
+  const door = hall?.doors[0];
+  const uphillExit = !!(hall && door && (door.a + door.b) / 2 < 0);
   for (const p of sides) for (const t of p.treads.filter((tread) => tread.door).sort((a, b) => Math.abs(a.a + a.b) - Math.abs(b.a + b.b))) {
     const [x, z] = p.world(PLATFORM_EDGE + PLATFORM_WIDTH / 2, (t.a + t.b) / 2);
-    if (free(x, t.y, z)) return { x, z, yHint: t.y, swim: false };
+    if (!free(x, t.y, z)) continue;
+    let heading: number | undefined;
+    if (uphillExit) {
+      // horní stanice (Petřín): otočit hráče ke schodům vedoucím k východu a k ceduli nad nimi, mimo stojící vůz
+      const targetU = p.side > 0 ? 1.8 : 2.6;
+      const [tx, tz] = p.world(targetU, hall!.d[0]);
+      heading = Math.atan2(tx - x, tz - z);
+    }
+    return { x, z, yHint: t.y, swim: false, ...(heading !== undefined ? { heading } : {}) };
   }
   return null;
 }

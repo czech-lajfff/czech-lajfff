@@ -1,5 +1,35 @@
 {
   "license": "ODbL 1.0",
   "attribution": "© přispěvatelé OpenStreetMap",
-  "links": { "market": 8264119 }
+  "links": {
+    "market": 8264119,
+    "myslikova": 31927555,
+    "nekazanka": 27627640,
+    "spalena": 30746270,
+    "jungmannova": 30158151,
+    "soukenicka": 158484392,
+    "porici": 36737328,
+    "delnickaZapad": 32072653,
+    "slunna": 31715114,
+    "delnicka": 29121760,
+    "petynka": 45073694,
+    "farni": 45071334,
+    "andelka": 45071283,
+    "dracky": 44385206,
+    "louzku": 49832838,
+    "spiritkou": 49733489,
+    "marjankou": 49366671,
+    "hanspaulka": 26346389,
+    "baterie": 45100285,
+    "masterovskeho": 49357761,
+    "kratkyLan": 34730534,
+    "kubisova": 62139979,
+    "cihelna": 49872523,
+    "lom": 61396120,
+    "ryzlinkova": 316862035,
+    "vysluni": 126176265,
+    "krizek": 62009211,
+    "usedlost": 62008997,
+    "navazna": 149100062
+  }
 }

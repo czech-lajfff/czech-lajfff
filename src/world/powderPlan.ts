@@ -1,6 +1,8 @@
 // Prašná brána: společné rozměry běžného i podrobného modelu. Tvar a výšky podle 3D modelu IPR Praha (list Praha 6-1)
 // a fotografií; výšky z OSM (tělo 44 m, střecha 65 m) jsou asi o 9 m vyšší než skutečnost. +x k náměstí Republiky,
 // −x do Celetné, −z k Obecnímu domu.
+import measured from '../data/powderRoof.json';
+
 export type XZ = [number, number];
 
 /** poloviční rozměry tělesa v líci zdi */
@@ -11,9 +13,12 @@ export const GATE = { z0: -4.1, z1: 4.45, hs: 4.6, apex: 9.5 };
 export const Y = {
   band: 9.95, bandTop: 10.8, kings: 11.3, lowSpring: 14.4, lowTop: 16.35, window: 13.4, windowTop: 17.7, gable: 21.8,
   niche: 16.9, nicheSpring: 19.5, nicheTop: 21.2, string: 22.5, peak: 24.3, upper: 24.7, upperTop: 28.6,
-  pendant: 30.9, spring: 31.5, tip: 34.4, cornice: 35.3, walk: 35.4, parapet: 38.1, cone: 44.3, ball: 47.5,
-  eaves: 36.6, ridge: 55.3, crest: 56.7, vane: 60.6, stairs: 15,
+  pendant: 30.9, spring: 31.5, tip: 34.4, cornice: 35.3, walk: 35.4, parapet: 38.1, cone: measured.cone, ball: 47.5,
+  eaves: measured.eaves, ridge: measured.ridge, crest: 56.7, vane: 60.6, stairs: 15,
 };
+/** Horní hrana ochozu je současně spodním okrajem pláště pod okapem.
+ * V dálce plášť odpadá a plocha dosahuje přímo k okapu. */
+export const WALK_TOP = { medium: Y.walk + 0.1, ultra: Y.walk + 0.05, distant: Y.eaves };
 /** svislé osy průčelí (m od středu stěny) */
 export const AXIS = { low: 4.05, lowW: 3.8, win: 2.0, niche: [2.95, 5.35], nicheW: 2.1, upper: 1.95, upperW: 1.65, saints: [-3.75, 0, 3.75], pier: 4.15, side: 0.8 };
 /** horní arkáda: šest oslích hřbetů na každé stěně */
@@ -22,8 +27,15 @@ export const TOP_ARCHES = 6;
 export const TURRETS: XZ[] = [[-6.75, -6.9], [6.75, -6.9], [6.75, 6.9], [-6.75, 6.9]];
 export const TURRET_R = 1.05;
 /** okap osmiboké střechy a hřeben podél z */
-export const EAVES: XZ[] = [[-4.2, 2.5], [-2.1, 4.6], [3.1, 4.6], [5.2, 2.5], [5.2, -2.3], [3.1, -4.4], [-2.1, -4.4], [-4.2, -2.3]];
-export const RIDGE = { x: 0.5, z0: -2.2, z1: 2.4 };
+export const EAVES: XZ[] = measured.outline.map(([x, z]) => [x, z]);
+export const RIDGE = measured.ends;
+
+/** Vodorovná poloha středu širší střešní plochy ve výšce vikýře. */
+export function roofSideX(side: number, y: number): number {
+  const edge = side < 0 ? (EAVES[7][0] + EAVES[0][0]) / 2 : (EAVES[3][0] + EAVES[4][0]) / 2;
+  const midpoint = (RIDGE.x0 + RIDGE.x1) / 2;
+  return edge + (midpoint - edge) * (y - Y.eaves) / (Y.ridge - Y.eaves);
+}
 /** vikýře na širších stěnách střechy: výška paty */
 export const DORMERS = [40.6, 48.4];
 /** Krytý most do Obecního domu (OSM 225234255): půdorys, oblouk nad ulicí, lodžie se třemi oblouky, římsa a atika.

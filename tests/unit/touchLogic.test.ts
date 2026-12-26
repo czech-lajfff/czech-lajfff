@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSwitchView, offerText, resolveTouchContext, type TouchContext, type TouchContextState } from '../../src/ui/touchLogic';
+import { canSwitchView, offerText, resolveTouchContext, touchPlayActive, type TouchContext, type TouchContextState } from '../../src/ui/touchLogic';
 
 const base: TouchContextState = {
   started: true,
@@ -102,6 +102,19 @@ const cases: { name: string; state: Partial<TouchContextState>; expected: TouchC
   { name: 'chůze', state: { mode: 'foot' }, expected: 'foot' },
   { name: 'interiér mimo speciální sporty je chůze', state: { mode: 'interior' }, expected: 'foot' },
 ];
+
+describe('páčka a akční tlačítka při mapě', () => {
+  it('otevřená mapa schová ovládání chůze, auta i MHD', () => {
+    for (const ctx of ['foot', 'vehicle', 'transit', 'tram'] as const) {
+      expect(touchPlayActive(ctx, false)).toBe(true);
+      expect(touchPlayActive(ctx, true)).toBe(false);
+    }
+  });
+  it('UI a skrytý stav nechají páčku vypnutou i po zavření mapy', () => {
+    expect(touchPlayActive('ui', false)).toBe(false);
+    expect(touchPlayActive('hidden', false)).toBe(false);
+  });
+});
 
 describe('resolveTouchContext', () => {
   it.each(cases)('$name', ({ state, expected }) => {

@@ -11,6 +11,15 @@ export const ALWAYS = ['tests/e2e/smoke.mjs'];
 
 /** [vzor cesty, skripty]; vzor = začátek cesty nebo RegExp */
 export const RULES = [
+  [/^src\/transit\/(FunicularDuty|funicularDutyLogic|funicularTrack|funicularHalls|funicularPlatforms)\.ts$/, ['tests/dev/funicular-duty.mjs']],
+  [/^src\/transit\/TramDriver\.ts$/, ['tests/dev/tram-driver.mjs', 'tests/dev/tram-shift-rating.mjs']],
+  [/^src\/transit\/(tram(Track|Seat|Sections)\.ts|tramShifts\.json)$/, ['tests/dev/tram-bend.mjs']],
+  [/^src\/activities\/(TaxiDuty|taxiDutyLogic)\.ts$/, ['tests/dev/taxi-duty.mjs']],
+  [/^src\/activities\/opening(Hours|Doors|Text)\.ts$/, ['tests/dev/opening-hours.mjs']],
+  [/^src\/activities\/(groceryHours|openingDoors|openingText)\.ts$/, ['tests/dev/map-groceries.mjs']],
+  [/^src\/ui\/((Maps|mapGrid|mapSymbols|mapLegend)\.ts|map\.css)$/, ['tests/dev/map-services.mjs', 'tests/dev/map-groceries.mjs']],
+  [/^src\/ui\/mapServices\.ts$/, ['tests/dev/map-services.mjs']],
+  [/^src\/(ui\/((LookMenu|LookPreview|lookView)\.ts|look\.css)|player\/(lookHistory|playerLook)\.ts)$/, ['tests/dev/look.mjs', 'tests/dev/look-editor.mjs']],
   [/^src\/(main\.ts|core\/Game\.ts|ui\/(TitleScreen|titleModes|titleTransition)\.ts)$/, ['tests/dev/title.mjs', 'tests/dev/title-flight.mjs']],
   [/^src\/modes\/god/, ['tests/dev/godmode.mjs']],
   [/^src\/(modes\/god|roads\/(Traffic|trafficLogic|RoadSystem)|transit\/Transit|city\/Pedestrians)/, ['tests/dev/god-traffic.mjs']],

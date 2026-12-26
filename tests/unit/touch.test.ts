@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { stickVector, visibleButtons } from '../../src/ui/TouchControls';
 
@@ -34,5 +35,12 @@ describe('rozložení dotykových tlačítek', () => {
     expect(visibleButtons({ ctx: 'foot', bmxSite: true })).toContain('bmx-mount');
     expect(visibleButtons({ ctx: 'balloon' })).not.toContain('balloonLand');
     expect(visibleButtons({ ctx: 'balloon', canLand: true })).toContain('balloonLand');
+  });
+  it('otevřená mapa schová páčku i akční tlačítka a po zavření je nechá CSS vrátit', () => {
+    const css = readFileSync('src/ui/map.css', 'utf8');
+    expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-stick-zone/);
+    expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-look-zone/);
+    expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-pad/);
+    expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-top/);
   });
 });

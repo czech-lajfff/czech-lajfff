@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How the code is organised
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 The whole simulation runs in the browser. It is written in TypeScript; three.js draws the picture and Rapier handles the physics of small objects. The interface does not use a framework.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeView, labelSpot, levelFor, MAX_LEVEL, MIN_LEVEL, parentTile, placeLabel, tilesIn, type MapView } from './mapGrid';
+import { easeView, fitLabel, labelSpot, levelFor, MAX_LEVEL, MIN_LEVEL, overlaps, parentTile, placeLabel, placeTargetLabel, quietSpotChecks, tilesIn, type LabelBox, type MapView } from './mapGrid';
 
 const world = { minX: -6000, minZ: -5400, maxX: 6140, maxZ: 5990 };
 describe('dlaždice mapy', () => {
@@ -46,4 +46,73 @@ describe('popisky ulic', () => {
     expect(placeLabel(taken, { x0: 11, y0: 0, x1: 20, y1: 10 })).toBe(true);
     expect(taken).toHaveLength(2);
   });
+  it('popisek u kraje výřezu zůstane celý uvnitř', () => {
+    const right = fitLabel(330, 40, 180, 360, 740)!;
+    expect(right.box.x0).toBeGreaterThanOrEqual(0);
+    expect(right.box.x1).toBeLessThanOrEqual(360);
+    expect(right.tx + 180).toBeLessThanOrEqual(360);
+    const left = fitLabel(20, 10, 80, 360, 740)!;
+    expect(left.box.y0).toBeGreaterThanOrEqual(0);
+    expect(left.box.y1).toBeLessThanOrEqual(740);
+  });
+  it('široký popisek nepřekryje značku a zůstane ve výřezu', () => {
+    const at = fitLabel(180, 370, 200, 360, 740)!;
+    expect(at.box.x0).toBeGreaterThanOrEqual(0);
+    expect(at.box.x1).toBeLessThanOrEqual(360);
+    expect(at.box.x0 < 188 && at.box.x1 > 172 && at.box.y0 < 378 && at.box.y1 > 362).toBe(false);
+    const wide = fitLabel(180, 40, 360, 360, 740)!;
+    expect(wide.box.x0).toBeGreaterThanOrEqual(0);
+    expect(wide.box.x1).toBeLessThanOrEqual(360);
+  });
+});
+
+const inside = (box: LabelBox, w: number, h: number) => box.x0 >= 0 && box.y0 >= 0 && box.x1 <= w && box.y1 <= h;
+const freeExists = (w: number, h: number, boxW: number, boxH: number, taken: readonly LabelBox[]) => {
+  for (let y0 = 3; y0 + boxH <= h - 3; y0 += 4) for (let x0 = 3; x0 + boxW <= w - 3; x0 += 4) {
+    if (!overlaps(taken, { x0, y0, x1: x0 + boxW, y1: y0 + boxH })) return true;
+  }
+  return false;
+};
+
+it('popisek mise kolem služby zůstane ve výřezu a uhne, když je volné místo', () => {
+  const textW = 42, boxH = 20, labelW = textW + 7;
+  for (const view of [{ w: 360, h: 740 }, { w: 1280, h: 720 }]) {
+    const anchors = [
+      [view.w / 2, view.h / 2], [view.w / 2, 14], [view.w / 2, view.h - 14], [14, view.h / 2], [view.w - 14, view.h / 2],
+      [14, 14], [view.w - 14, 14], [14, view.h - 14], [view.w - 14, view.h - 14],
+    ] as const;
+    for (const [sx, sy] of anchors) {
+      const service: LabelBox = { x0: sx - 9, y0: sy - 9, x1: sx + 9 + 180, y1: sy + 9 };
+      for (let dx = -40; dx <= 40; dx += 8) for (let dy = -40; dy <= 40; dy += 8) {
+        const mx = sx + dx, my = sy + dy;
+        if (mx < 12 || my < 12 || mx > view.w - 12 || my > view.h - 12) continue;
+        const reserved = fitLabel(mx, my, textW, view.w, view.h, 8, 3, boxH)?.box;
+        const own: LabelBox = reserved
+          ? { x0: Math.min(mx - 11, reserved.x0), y0: Math.min(my - 11, reserved.y0), x1: Math.max(mx + 11, reserved.x1), y1: Math.max(my + 11, reserved.y1) }
+          : { x0: mx - 11, y0: my - 11, x1: mx + 11, y1: my + 11 };
+        const taken = [service, own];
+        const at = placeTargetLabel(mx, my, textW, view.w, view.h, boxH, taken, [], own)!;
+        expect(inside(at.box, view.w, view.h), `${view.w} ${sx},${sy} ${dx},${dy}`).toBe(true);
+        if (freeExists(view.w, view.h, Math.min(labelW, view.w - 6), boxH, [service])) {
+          expect(overlaps([service], at.box), `${view.w} ${sx},${sy} ${dx},${dy}`).toBe(false);
+        }
+      }
+    }
+  }
+});
+
+it('hledání popisku ve výřezu neprojde víc než 200 kandidátů', () => {
+  const taken: LabelBox[] = [
+    { x0: 191, y0: 4, x1: 391, y1: 24 },
+    { x0: 191, y0: 34, x1: 391, y1: 54 },
+  ];
+  const own: LabelBox = { x0: 197, y0: 3, x1: 219, y1: 25 };
+  const at = placeTargetLabel(208, 14, 42, 1280, 720, 20, [...taken, own], [], own)!;
+  expect(quietSpotChecks).toBeGreaterThan(0);
+  expect(quietSpotChecks).toBeLessThanOrEqual(200);
+  expect(at.box.x0).toBeGreaterThanOrEqual(0);
+  expect(at.box.y0).toBeGreaterThanOrEqual(0);
+  expect(at.box.x1).toBeLessThanOrEqual(1280);
+  expect(at.box.y1).toBeLessThanOrEqual(720);
+  expect(overlaps(taken, at.box)).toBe(false);
 });

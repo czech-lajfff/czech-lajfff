@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { TowerKit } from './towerModels';
 import { quads, skirt } from './nationalTheatre';
 import { frame, outset, type XZ } from './nationalTheatrePlan';
-import { BAY, DOME, GATE, PLAIN_ROWS, PLAN, PORTAL, SIDES, TOWER, Y, gate, roofs, type Side, type Skin } from './municipalPlan';
+import { BAY, DOME, GATE, PLAIN_ROWS, PLAN, PORTAL, SIDES, STREET_ROWS, streetPlan, TOWER, Y, gate, roofs, type Side, type Skin } from './municipalPlan';
 
 const plaster = '#dec68e', rustic = '#d2b983', trim = '#e6d7b0', stucco = '#b7a37c', glass = '#434c50', wood = '#54302b', iron = '#4d7a6c', gold = '#c49a45', granite = '#8f8d88', bronze = '#4f4a42', verdigris = '#6f9f8b', rib = '#8fae8f', pane = '#3c4446';
 const SKIN: Record<Skin, string> = { lead: '#7d8385', glass: '#5d666a', tile: '#7ba893', wall: plaster, trim, dark: bronze };
@@ -41,12 +41,8 @@ function gala(k: TowerKit, s: Side): void {
     if (n > 1) for (const e of [-1, 1]) { const m = k.add(new THREE.BoxGeometry(0.34, 1.3, 1), rustic); put(m, t + step / 2 + e * 0.42 - (t === s.bays[n - 1] ? step : 0), 8.6, 0.5); }
   }
   // balkon s kovaným zábradlím přes celé křídlo
-  const w = n > 1 ? step * n - 0.4 : wide + 1.6, c = s.len / 2, f = frame(s.a, s.b), P = (t: number, o: number): XZ => [s.a[0] + t * f.u + o * f.v, s.a[1] + t * f.v - o * f.u], b = balcony(s, w);
-  skirt(k, b, Y.balcony - 0.35, b, Y.balcony, iron); lid(k, b, Y.balcony, iron); if (near) lid(k, b, Y.balcony - 0.35, stucco, true);
-  if (near) {
-    const rail = (y0: number, y1: number, colour: string): void => { for (const back of [0, 1]) quads(k, [0, 1, 2].map((i) => { const [p, q] = back ? [b[(i + 2) % 4], b[(i + 1) % 4]] : [b[(i + 1) % 4], b[(i + 2) % 4]]; return [...at3(q, y0), ...at3(p, y0), ...at3(p, y1), ...at3(q, y1)]; }).slice(0, 3), colour); };
-    rail(Y.rail - 0.1, Y.rail, iron); rail(Y.balcony + 0.3, Y.balcony + 0.75, gold);
-  }
+  const w = n > 1 ? step * n - 0.4 : wide + 1.6, c = s.len / 2, f = frame(s.a, s.b), P = (t: number, o: number): XZ => [s.a[0] + t * f.u + o * f.v, s.a[1] + t * f.v - o * f.u];
+  balconyDeck(k, s, w);
   // článkovaná atika: pásky nad pilíři mezi poli zelených tašek
   if (near && s.kind === 'gala') for (let i = 0; i <= n; i++) {
     const t = s.bays[0] + (i - 0.5) * step, D = [[0.7, Y.parapet - 0.5], [0.72, 21.6], [0.85, 22.4], [1.35, 23.15], [2.15, 23.62]];
@@ -59,6 +55,50 @@ function gala(k: TowerKit, s: Side): void {
     if (near) { const m = k.add(new THREE.BoxGeometry(2, 1.5, 0.9), trim); put(m, c, Y.pavilion + 3.2, -0.3); for (const e of [-1, 1]) figure(k, P(c + e * (wide / 2 + 1), 0.3), Y.cornice, 2.1); }
   }
 }
+function balconyDeck(k: TowerKit, s: Side, w: number): void {
+  const b = balcony(s, w), near = !k.lod;
+  skirt(k, b, Y.balcony - 0.35, b, Y.balcony, iron); lid(k, b, Y.balcony, iron); if (near) lid(k, b, Y.balcony - 0.35, stucco, true);
+  if (near) {
+    const rail = (y0: number, y1: number, colour: string): void => { for (const back of [0, 1]) quads(k, [0, 1, 2].map((i) => { const [p, q] = back ? [b[(i + 2) % 4], b[(i + 1) % 4]] : [b[(i + 1) % 4], b[(i + 2) % 4]]; return [...at3(q, y0), ...at3(p, y0), ...at3(p, y1), ...at3(q, y1)]; }).slice(0, 3), colour); };
+    rail(Y.rail - 0.1, Y.rail, iron); rail(Y.balcony + 0.3, Y.balcony + 0.75, s.kind === 'street' ? pane : gold);
+  }
+}
+
+function street(k: TowerKit, s: Side): void {
+  const put = wallPut(s), plan = streetPlan(s);
+  const panel = (t: number, y: number, w: number, h: number, d: number, color: string) =>
+    put(k.add(new THREE.PlaneGeometry(w, h), color), t, y + h / 2, d);
+  for (const [i, t] of s.bays.entries()) {
+    for (const [row, [y, h]] of STREET_ROWS.entries()) {
+      const w = row ? plan.width : plan.shop;
+      if (!k.lod) panel(t, y - 0.14, w + 0.28, h + 0.28, 0.04, row ? trim : wood);
+      panel(t, y, w, h, 0.08, row ? glass : pane);
+      if (!k.lod) {
+        panel(t, y, 0.09, h, 0.11, wood);
+        panel(t, y + h * 0.77, w, 0.1, 0.12, wood);
+      }
+    }
+    if (!k.lod && i) {
+      const x = (t + s.bays[i - 1]) / 2;
+      panel(x, 8.6, 0.32, 12.2, 0.07, trim);
+      put(k.add(new THREE.CircleGeometry(0.33, 8), stucco), x, 17.55, 0.12);
+    }
+  }
+  for (const y of [8.4, 17.45]) panel(s.len / 2, y, s.len, 0.22, 0.09, trim);
+  for (const t of plan.gables) {
+    put(k.add(arch(4.4, 4.2, 2.2, 6), trim), t, Y.court, 0.08);
+    panel(t, 21.8, 1.8, 2.1, 0.14, glass);
+    panel(t, 21.8, 0.12, 2.1, 0.18, wood);
+  }
+  if (plan.balconyWidth) {
+    balconyDeck(k, s, plan.balconyWidth);
+    for (const t of plan.supports) {
+      put(k.add(new THREE.BoxGeometry(2 * plan.foot.halfWidth, 1.4, 0.55), rustic), t, Y.balcony - 1.05, 0.275);
+      put(k.add(new THREE.BoxGeometry(0.46, 0.45, 1.28), trim), t, Y.balcony - 0.575, 0.64);
+    }
+  }
+}
+
 /** půdorys balkonu šířky w uprostřed strany */
 function balcony(s: Side, w: number): XZ[] {
   const c = s.len / 2, f = frame(s.a, s.b), P = (t: number, o: number): XZ => [s.a[0] + t * f.u + o * f.v, s.a[1] + t * f.v - o * f.u];
@@ -155,11 +195,14 @@ export function municipalHouse(k: TowerKit): void {
   const low = -k.under, bySkin = new Map<Skin, { quad: number[][]; tri: number[][] }>();
   const side = (list: Side[], d: number, y0: number, y1: number, colour: string): void => { quads(k, list.map((s) => { const f = frame(s.a, s.b), P = (t: number, y: number): number[] => [s.a[0] + t * f.u + d * f.v, y, s.a[1] + t * f.v - d * f.u]; return [...P(s.len + d, y0), ...P(-d, y0), ...P(-d, y1), ...P(s.len + d, y1)]; }), colour); };
   const rich = SIDES.filter((s) => s.kind === 'gala' || s.kind === 'pavilion' || s.kind === 'return'), rear = SIDES.filter((s) => s.kind === 'plain');
+  const streets = SIDES.filter(s => s.kind === 'street');
+  side(streets, 0, low, Y.court, plaster);
   side(rich, 0, low, Y.cornice, plaster); side(rear, 0, low, Y.court, plaster); side([{ ...SIDES[0], a: PLAN[11], b: PLAN[0], len: 9.83 }], 0, low, Y.court, plaster);
   for (const s of SIDES) if (s.kind === 'pavilion') side([s], 0, Y.cornice, Y.pavilion, plaster);
   // hlavní římsa: podhled, líc a horní plocha
   const cornice = (list: Side[], y0: number, y1: number, d: number): void => { for (const s of list) { const p = outset([s.a, s.b, [s.b[0] - (s.b[1] - s.a[1]) * 0.1, s.b[1] + (s.b[0] - s.a[0]) * 0.1], [s.a[0] - (s.b[1] - s.a[1]) * 0.1, s.a[1] + (s.b[0] - s.a[0]) * 0.1]], d); quads(k, [[...at3(s.b, y0), ...at3(s.a, y0), ...at3(p[0], y1), ...at3(p[1], y1)], [...at3(p[1], y1), ...at3(p[0], y1), ...at3(back(s, 0), y1 + 0.05), ...at3(back(s, s.len), y1 + 0.05)]], trim); } };
   const back = (s: Side, t: number): XZ => { const f = frame(s.a, s.b); return [s.a[0] + t * f.u - 0.45 * f.v, s.a[1] + t * f.v + 0.45 * f.u]; };
+  cornice(streets, Y.court - 0.55, Y.court, 0.6);
   cornice(rich, Y.frieze, Y.cornice, 0.75); cornice(rear, Y.plain - 0.5, Y.plain, 0.5);
   if (k.lod < 2) { cornice(SIDES.filter((s) => s.kind === 'pavilion'), Y.pavilion - 0.6, Y.pavilion, 0.6); }
   // střechy ze společného předpisu, po površích
@@ -169,7 +212,7 @@ export function municipalHouse(k: TowerKit): void {
   }
   for (const [skin, { quad, tri }] of bySkin) { if (quad.length) quads(k, quad, SKIN[skin]); if (tri.length) { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tri.flat(), 3)); g.computeVertexNormals(); k.add(g, SKIN[skin]); } }
   if (k.lod > 1) for (const s of SIDES) if (s.kind === 'gala') { const b = balcony(s, s.len - 1); skirt(k, b, Y.balcony - 0.35, b, Y.balcony, iron); }
-  if (k.lod < 2) for (const s of SIDES) { if (s.kind === 'gala' || s.kind === 'pavilion') gala(k, s); else if (s.kind === 'plain') plain(k, s); }
+  if (k.lod < 2) for (const s of SIDES) { if (s.kind === 'gala' || s.kind === 'pavilion') gala(k, s); else if (s.kind === 'street') street(k, s); else if (s.kind === 'plain') plain(k, s); }
   portal(k); dome(k);
   if (!k.lod) for (const [x, z] of [[33.4, -34.7], [38.3, -34.6]]) cone(k, x, z, 28.2, 31.4, 0.16, 0, 4, gold);
   if (!k.lod) quads(k, [[33.4, 28.2, -34.6, 38.3, 28.2, -34.5, 38.3, 29.3, -34.5, 33.4, 29.3, -34.6], [38.3, 28.2, -34.5, 33.4, 28.2, -34.6, 33.4, 29.3, -34.6, 38.3, 29.3, -34.5]], gold);

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-cloudflare/
+deploy/cloudflare/*/soubory/
 data-raw/
 test-results/
 *.log

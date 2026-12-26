@@ -30,6 +30,7 @@ import { emptyDriverPoints, sanitizeDriverPoints, type DriverPointsState } from 
 import { sanitizeWantedState, type WantedState } from '../law/wanted';
 import { readMilestones, type MilestoneSave } from '../activities/milestoneLogic';
 import { readCustodyState, type CustodyState } from '../law/custodyLogic';
+import { readChosenWaypoint } from './waypointSave';
 export const SAVE_VERSION = 9;
 const SLOT = activeSaveSlot();
 const GOD_SESSION = SLOT.god;
@@ -130,8 +131,21 @@ export interface SaveData {
   arrestPatrol?: unknown;
   /** Noční závody aut (pověst, sázky, rekordy); aditivní pole, `race` patří závodu člunů. Rozjetý závod po načtení propadá. */
   streetRace?: RaceBook;
+  /** Osobní cíl cesty; starší save bez pole se načte bez cíle. */
+  waypoint?: SavedWaypoint;
   /** čas uložení (ISO); prázdný, když v save chybí nebo je nečitelný */
   savedAt: string;
+}
+
+export interface SavedWaypoint {
+  kind: 'custom' | 'landmark' | 'station' | 'service' | 'duty' | 'named' | 'entrance';
+  id: string;
+  x: number; z: number;
+  walk?: true;
+  keep?: true;
+  /** vlastní jméno u služby před načtením dat a u míst bez id */
+  name?: string;
+  arrival?: string;
 }
 
 /** náhradní hodnoty za neplatná pole save (místo startu nové hry, počáteční peníze) */
@@ -189,6 +203,7 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
   const guide = (isObj(raw.jobs) ? raw.jobs.guide : undefined) ?? raw.guide;
   if (guide !== undefined) jobs.guide = sanitizeGuide(guide);
   const wanted = sanitizeWantedState(raw.wanted);
+  const waypoint = readChosenWaypoint(raw.waypoint, (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ);
   return {
     v: SAVE_VERSION, pos, height: posOk && num(raw.height) ? raw.height : undefined,
     flat: readFlat(raw.flat), // starší save bez pole zůstane bez bytu
@@ -213,6 +228,7 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
       balloon: readBalloonFlightSave(raw.balloon), ...(law ? { law } : {}), ...(raw.arrestPatrol !== undefined ? { arrestPatrol: raw.arrestPatrol } : {}), savedAt,
     walkingShift: raw.walkingShift === undefined ? readShift(raw.partTimeShift) ?? readShift(input.jobs) ?? undefined : raw.walkingShift,
     municipal: sanitizeMunicipalTicket(raw.municipal),
+    ...(waypoint ? { waypoint } : {}),
   };
 }
 const clamp01 = (x: unknown): number => (num(x) ? Math.min(1, Math.max(0, x)) : 0);

@@ -30,6 +30,7 @@ import { PoliceCheck } from '../missions/PoliceCheck';
 import { PoliceCustody } from '../law/PoliceCustody';
 import { PhotoMode } from '../ui/PhotoMode';
 import { updateSeeThrough } from '../world/seeThrough';
+import { loadMobileSettings, mobileProfile } from './mobileProfile';
 import { installGamepad } from './gamepad';
 import { physical } from '../settings/bindings';
 import { keyLabel } from '../ui/keyLabels';
@@ -178,6 +179,7 @@ import { Onboarding } from '../ui/Onboarding';
 import { PerfPrompt } from '../ui/PerfPrompt';
 import { FpsMeter } from '../ui/FpsMeter';
 import { loadSave, writeSave, clearSave, type SaveData } from '../save/Save';
+import { restoreChosenWaypoint, saveChosenWaypoint } from '../save/waypointSave';
 import { SportSession } from '../sports/SportSession';
 import { InlineSkating } from '../sports/InlineSkating';
 import type { StreetChase } from '../sports/StreetChase';
@@ -619,10 +621,14 @@ export class Game implements GameCtx {
     if (this.multiDrawFallback.active) installRowUploads(this.renderer.getContext() as WebGL2RenderingContext);
     this.renderer.domElement.addEventListener('webglcontextrestored', () => contactShade.reload());
     this.view = new SceneView(this.renderer);
-    const device = deviceInfo(this.renderer.getContext()), recommended = detectQuality(device);
+    const device = deviceInfo(this.renderer.getContext());
+    const mobile = navigator.webdriver ? null : mobileProfile(device, navigator.userAgent, screen.width, screen.height);
+    const recommended = mobile?.quality ?? detectQuality(device);
     this.gpu = device.gpu ?? '';
-    this.defaultQuality = initialQuality(device, navigator.webdriver);
-    this.settings = loadSettings(safeStorage(), this.defaultQuality, parseQualityParam(location.search), browserLang);
+    this.defaultQuality = mobile?.quality ?? initialQuality(device, navigator.webdriver);
+    const override = parseQualityParam(location.search);
+    this.settings = mobile ? loadMobileSettings(safeStorage(), mobile, override, browserLang)
+      : loadSettings(safeStorage(), this.defaultQuality, override, browserLang);
     this.lowerFailedStart(recommended);
     if (isBenchmark(location.search)) {
       this.loweredStart = lighterStart(this.settings, planLevels(device.memory, lastFailure(safeStorage())));
@@ -1143,7 +1149,7 @@ export class Game implements GameCtx {
         return !!unfit || other;
       },
       interrupt: () => { if (this.rest.napping) this.hud.closeDialog(); },
-      navigate: (at, kind) => { this.setWaypoint({ ...at, get label() { return t(`duty.${kind}`); } }); this.togglePhone(false); },
+      navigate: (at, kind) => { this.setWaypoint({ ...at, origin: 'player', pick: { kind: 'duty', id: kind }, get label() { return t(`duty.${kind}`); } }); this.togglePhone(false); },
       addPay: (kind, pay) => this.missions.addPay(kind, pay),
       closePhone: () => this.togglePhone(false), save: () => { this.save(); }, random: Math.random,
     });
@@ -1565,7 +1571,7 @@ export class Game implements GameCtx {
       visible: () => this.started && modeRules[this.gameMode].autoLife,
       enabled: () => this.autoState?.enabled === true,
       setEnabled: enabled => this.setAutoModeEnabled(enabled),
-    }, recommended);
+    }, recommended, mobile);
     this.settingsMenu.benchmark = () => this.openBenchmark();
     this.photoMode = new PhotoMode(this);
     this.god = new GodMode(this);
@@ -2138,6 +2144,7 @@ export class Game implements GameCtx {
     this.god.restoreWeather(save?.godClock);
     this.attractions.load(save?.attractions);
     this.vehicles.skydive.load(save?.skydive);
+    this.maps.waypoint = save?.waypoint ? this.restoredWaypoint(save.waypoint) : null;
     this.jobs.load(save?.walkingShift);
     this.trip.load(save?.trip);
     this.sport.load(save?.sportRecords);
@@ -2461,6 +2468,20 @@ export class Game implements GameCtx {
   }
 
   setWaypoint(w: Waypoint | null): void { this.maps.waypoint = w; }
+  /** Do uložení jde jen osobní cíl; cíl mise se po načtení obnoví z jejího stavu. */
+  private savedWaypoint(): SaveData['waypoint'] {
+    return saveChosenWaypoint(this.maps.personalWaypoint);
+  }
+  private restoredWaypoint(saved: NonNullable<SaveData['waypoint']>): Waypoint | null {
+    return restoreChosenWaypoint(
+      saved,
+      id => this.maps.services.targetById(id),
+      id => {
+        const stop = [...this.transit.metroStations, ...this.transit.railStations ?? []].find(item => item.id === id);
+        return stop ? { x: stop.x, z: stop.z, name: stop.name } : null;
+      },
+    );
+  }
 
   // ---------- smyčka ----------
   /** rafTime = časové razítko snímku z requestAnimationFrame (začátek vsync intervalu) */
@@ -2483,8 +2504,7 @@ export class Game implements GameCtx {
     // každý snímek, ne jen ty s nahráváním: řídká hlášení by jinak vypadala jako dlouhé snímky a pustila 16 MB najednou
     uploadBudget.frame(rafTime);
     this.lastCallbackAt = t0;
-    this.touch?.update({ ctx: this.touchContext(), canE: this.offerKeys.e, canF: this.offerKeys.f, textE: this.offerButtons.e, textF: this.offerButtons.f, canShoot: this.basketball.canShoot, canLand: this.airport.balloon.canRequestLanding,
-      camera: this.photo.cameraMode, skating: this.player.skating, skiing: !!this.skiing?.motion, bmxSite: this.bmx.atSite, holdE: this.holdsE, canView: this.canSwitchView() });
+    this.syncTouch();
     if (this.loretaBells.playing) this.loretaBells.update(this.audio, this.paused ? 0 : this.loretaVolume);
     if (!this.floodScenario.active && this.input.pressed('KeyO') && !this.drone?.active && !this.paused && !this.input.uiOpen && !this.photo.cameraMode && this.outdoors && !this.fading) this.photoMode.open();
     if (this.god.frame()) { this.input.endFrame(); return; }
@@ -3032,6 +3052,7 @@ export class Game implements GameCtx {
     // trasa ze souhrnu zmizí se zavřením mapy
     if (!this.maps.bigOpen) this.autoTrack = undefined;
     this.syncUi();
+    this.syncTouch();
   }
   private togglePhone(force?: boolean): void {
     if (this.floodScenario?.active && force !== false) return;
@@ -3064,6 +3085,12 @@ export class Game implements GameCtx {
     if (open) this.input.cancel('Space');
     this.input.uiOpen = open;
     if (open) this.input.unlock();
+  }
+
+  /** Dotyk hned podle mapy a UI, ať držená páčka po otevření mapy nevede postavu dál. */
+  private syncTouch(): void {
+    this.touch?.update({ ctx: this.touchContext(), canE: this.offerKeys.e, canF: this.offerKeys.f, textE: this.offerButtons.e, textF: this.offerButtons.f, canShoot: this.basketball.canShoot, canLand: this.airport.balloon.canRequestLanding,
+      camera: this.photo.cameraMode, skating: this.player.skating, skiing: !!this.skiing?.motion, bmxSite: this.bmx.atSite, holdE: this.holdsE, canView: this.canSwitchView(), mapOpen: this.maps.bigOpen });
   }
 
   private resolveInteractions(sledOffer?: Interaction, skiOffer?: Interaction): void {
@@ -3282,6 +3309,7 @@ export class Game implements GameCtx {
       pos: [s.x, s.z], height: s.y, lucky: this.places.lucky, heading: s.heading, money: this.economy.money,
       purchases: { euroCents: this.economy.euroCents, museumPass: this.places.museumDesk.pass },
       tickets: this.economy.tickets, photos: [...this.photo.taken], time: { day: this.time.day, seconds: this.time.seconds },
+      waypoint: this.savedWaypoint(),
       trafficFineWarningUsed: this.roads.trafficFineWarningUsed,
       faunaAtlas: this.faunaAtlas.serialize(),
       drone: this.drone?.serialize() ?? this.droneSave,

@@ -45,7 +45,7 @@ export function rasterAt(raster, e, n) {
  * `level` = podíl plochy se sklonem pod FLAT_SLOPE.
  * Místo jednoho obrysu lze předat i pole obrysů (kusy zbytku a jejich dvory), vnitřek pak určuje parita.
  */
-export function roofSamples(raster, outline) {
+export function roofSamples(raster, outline, onSample) {
   const rings = Array.isArray(outline[0]) ? outline : [outline];
   const { cell } = raster, [{ e0, n1 }] = raster.tiles;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -73,6 +73,7 @@ export function roofSamples(raster, outline) {
         inside++;
         if (!(v > 0)) continue;
         roof.push(v);
+        onSample?.(e, n, v);
         if (Math.hypot(step(v, e, n, cell, 0), step(v, e, n, 0, cell)) < limit) level++;
       }
   }

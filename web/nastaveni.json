@@ -1,0 +1,20 @@
+{
+  "nazev": ["Czech", "LajFFF"],
+  "nazevPotvrzen": true,
+  "variantaUvodu": "a",
+  "podtitul": {
+    "cs": "Virtuální simulace Česka. Začínáme Prahou.",
+    "en": "A virtual simulation of the Czech Republic. Starting with Prague."
+  },
+  "autor": { "jmeno": "Rhiz3K", "web": "https://rhiz3k.dev" },
+  "web": "https://czech-lajfff.rhiz3k.dev",
+  "repozitar": "https://github.com/czech-lajfff/czech-lajfff",
+  "repozitarVerejny": true,
+  "teaserYouTubeId": null,
+  "kontakt": { "popis": "Rhiz3K na X", "popisEn": "Rhiz3K on X", "url": "https://x.com/Rhiz3K" },
+  "soukromi": { "spravce": null, "kontakt": null },
+  "prvniSpusteni": { "cs": "Asi 40 MB", "en": "About 40 MB" },
+  "spustitUrl": "https://app.czech-lajfff.rhiz3k.dev",
+  "podrobnaPlochaPrahyProcent": 26,
+  "zverejneno": true
+}

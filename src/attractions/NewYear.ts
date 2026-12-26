@@ -10,7 +10,7 @@ import { mulberry32 } from '../core/util';
 import { inHusMonument } from '../world/landmarkRules';
 import { inFootprint, temporaryFootprints } from '../world/temporarySites';
 import { boom } from './music';
-import { Occupancy, company, midnightCheer, placeCompany } from './newYearCrowd';
+import { Occupancy, company, midnightCheer, placeCompany, shouldPrepareCheer } from './newYearCrowd';
 import type { CrowdSpot } from '../people/crowdLayout';
 import { t } from '../i18n';
 
@@ -89,7 +89,9 @@ export class NewYear {
       spots.push(...group);
     }
     // o půlnoci krátce tleskají dvě třetiny těch, kdo mají volné ruce
-    return makeCrowd(spots.slice(0, CROWD_SIZE), rnd, this.a.crowdOpts({ cheer: true, company: true }));
+    const crowd = makeCrowd(spots.slice(0, CROWD_SIZE), rnd, this.a.crowdOpts({ cheer: true, company: true }));
+    if (shouldPrepareCheer(this.a.day, this.a.hour)) crowd.prepareCheer();
+    return crowd;
   }
 
   private buildFireworks(): THREE.Points {
@@ -152,6 +154,7 @@ export class NewYear {
   update(dt: number): void {
     const a = this.a, p = a.ctx.player.pos, phase = this.phase;
     this.crowds.update(p.x, p.z, a.ready, phase !== 'none');
+    if (shouldPrepareCheer(a.day, a.hour)) this.crowd?.prepareCheer();
     this.crowd?.setCheer(a.day.m === 1 && a.day.d === 1 ? midnightCheer(a.hour * 3600) : 0);
     a.tickCrowd(this.crowd, dt);
     // odpočet a novoroční přání

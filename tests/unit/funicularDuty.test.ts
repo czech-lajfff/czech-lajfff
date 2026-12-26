@@ -295,4 +295,37 @@ describe('hodnocení a cestující obsluhy', () => {
     board();
     expect(rig.yaw).toBeCloseTo(up.yaw, 6);
   });
+
+  it('po ukončení směny na Petříně se hráč i kamera otočí směrem z funicularExit', () => {
+    const meshYaw = 1.776, exitHeading = -1.25;
+    const mesh = new THREE.Object3D();
+    mesh.rotation.y = meshYaw;
+    mesh.position.set(0, 5, 0);
+    const car = { kind: 'funicular', mesh, line: { route: { mode: 'funicular' }, variant: { stops: [{ name: 'Petřín', x: 0, z: 0 }, { name: 'Újezd', x: 10, z: 10 }] }, stopS: [0, 500], track: { length: 500, sample: () => [0, 0, meshYaw] } }, speed: 0, passengers: 0, s: 0, stoppedAt: 0, next: 1, dwell: 0 };
+    const spawned: unknown[][] = [];
+    const player = {
+      mode: 'transit' as string, speed: 5, pos: new THREE.Vector3(0, 5, 0),
+      setVisible() {}, spawn(...args: unknown[]) { spawned.push(args); this.mode = 'foot'; this.pos.set(args[0] as number, 5, args[1] as number); },
+    };
+    const rig = { firstPerson: false, yaw: 0.4, pitch: 0.3, followYaw: 0, height: 1.7, target: new THREE.Vector3(), setMode() {}, snap() {} };
+    const ctx = {
+      outdoors: true, player, rig,
+      hud: { notify() {}, setMission() {}, dialog() {} },
+      audio: { stopEngine() {} },
+      economy: { earn() {} },
+      collision: { groundAt: () => ({ y: 5, water: false }), inside: () => false, blocksExit: () => false, resolve: (x: number, z: number) => ({ x, z, hit: false }) },
+    };
+    const duty = Object.assign(Object.create(FunicularDuty.prototype), {
+      ctx, last: null, cabFace: 'down:0', passengerFigures: new Set(),
+      shift: { car, counter: car, station: 'Petřín', direction: 'down', worked: 0, credited: 0, completedLegs: 0, stops: 0, smoothEvents: [], intervalScores: [] },
+      transit: { workingFunicular: car, setFunicularDoors() {}, funicularExit: () => ({ x: 1, z: 2, yHint: 5, heading: exitHeading }) },
+      passengers: { remove() {} },
+      setDoors() {}, assignLines() {},
+    }) as DutyCycle;
+    duty.end(false);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0][2]).toBe(exitHeading);
+    expect(rig.yaw).toBe(exitHeading);
+    expect(rig.pitch).toBe(0);
+  });
 });

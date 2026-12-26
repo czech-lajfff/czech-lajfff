@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Struktura kódu
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Simulace běží celá v prohlížeči. Je napsaná v TypeScriptu, obraz kreslí knihovna three.js a fyziku drobných předmětů počítá Rapier. Rozhraní nepoužívá žádný framework.
 

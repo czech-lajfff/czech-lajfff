@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak přestavět data
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Data přestavuj jen tehdy, když měníš skripty v `tools/` nebo potřebuješ novější mapu. Pro ostatní práci stačí hotové soubory v repozitáři. Jak na sebe kroky navazují, vysvětluje [Jak vzniká mapa z dat](mapa-z-dat.md).
 

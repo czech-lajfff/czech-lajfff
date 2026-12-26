@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How to rebuild the data
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 Rebuild the data only if you are changing the scripts in `tools/` or need a newer map. For anything else, the finished files in the repository are enough. [How the map is made from data](mapa-z-dat.md) explains how the steps fit together.
 

@@ -179,3 +179,30 @@
 @media (prefers-reduced-motion: reduce) {
   #loading.title-ready.title-flight { transition: none; }
 }
+
+.title-alpha { margin: 6px 0 0; color: var(--muted); font-size: .875rem; line-height: 1.35; }
+.title-alpha strong { color: var(--accent); margin-right: .25rem; white-space: nowrap; }
+.title-ready .title-report { display: flex; align-items: center; padding: 5px 10px; color: var(--text); font-size: .9375rem; }
+@media (max-height: 520px) {
+  #loading.title-ready .sub { display: none; }
+  .title-alpha { margin-top: 2px; }
+}
+
+dialog.privacy {
+  width: min(40rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0 1.25rem 1rem;
+  border: 0;
+  border-radius: var(--r3);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 1rem/1.45 var(--font);
+}
+.privacy::backdrop { background: var(--panel); }
+.privacy header { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; padding-block: .75rem; background: var(--surface); }
+.privacy button { border: 0; border-radius: var(--r2); padding: .65rem 1rem; color: var(--text); background: var(--surface-2); font: inherit; cursor: pointer; }
+.privacy h2 { margin: 0; font-size: 1.375rem; }
+.privacy h3 { margin: 1rem 0 .25rem; color: var(--accent); font-size: 1rem; }
+.privacy p { margin: 0 0 .5rem; }

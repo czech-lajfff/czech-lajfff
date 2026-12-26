@@ -1,0 +1,17 @@
+// Simulace na Cloudflare Workers: statické soubory a krátký program pro chybu 404.
+// Složku soubory/ vedle ní vytvoří při nasazení tools/cloudflare-deploy.mjs.
+{
+  "name": "app-czech-lajfff",
+  "main": "not-found.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Stránka o soukromí slibuje, že záznamy o návštěvách nevedeme.
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "app.czech-lajfff.rhiz3k.dev", "custom_domain": true }],
+  "assets": {
+    "directory": "soubory",
+    "not_found_handling": "none",
+    "html_handling": "auto-trailing-slash"
+  }
+}

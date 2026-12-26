@@ -1,6 +1,6 @@
 ---
 titulek: Jak přispět
-popis: Koncept pravidel pro příspěvky, licence MIT, prohlášení DCO a co se dá do projektu přidat.
+popis: Pravidla pro příspěvky, licence MIT, prohlášení DCO a co se dá do projektu přidat.
 druh: postup
 adresa: jak-prispet
 overeno: 2026-12-23
@@ -8,9 +8,9 @@ overeno: 2026-12-23
 
 # Jak přispět
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue. Pravidla se mohou změnit.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
-Závazný text pravidel je v souboru `CONTRIBUTING.md`. Tady je jejich stručná podoba.
+Závazný je text pravidel v repozitáři. Tady je jejich stručná podoba.
 
 ## Co je rozhodnuté
 
@@ -30,11 +30,9 @@ git commit -s
 
 Pokud kód píšeš v zaměstnání nebo na objednávku, ověř si nejdřív, že ho smíš poskytnout.
 
-## Jak bude změna probíhat
+## Jak změna probíhá
 
-Tohle je návrh, ještě se může upravit.
-
-1. Každou změnu nejdřív navrhni v issue.
+1. Každou změnu nejdřív domluv v issue. Pull request bez domluvy zavřeme.
 2. V jedné změně řeš jedno téma a napiš, co se mění, proč a čím je to ověřené.
 3. Spusť [kontroly](testy.md).
 4. U změny vzhledu přilož snímky před úpravou a po ní ze stejného místa.
@@ -52,7 +50,7 @@ Tohle je návrh, ještě se může upravit.
 
 ## Práce s AI
 
-Na projektu se podílejí nástroje AI, proto je nezakazujeme. Podle návrhu pravidel použití AI přiznáš, změně rozumíš a odpovídáš za ni.
+Na projektu se podílejí nástroje AI, proto je nezakazujeme. Podle pravidel použití AI přiznáš, změně rozumíš a odpovídáš za ni.
 
 ## Co můžeš udělat už teď
 

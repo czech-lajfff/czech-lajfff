@@ -15,7 +15,7 @@ import { toLocal } from '../geo/proj';
 import type { Waypoint } from '../activities/Activities';
 import type { RoadGraph } from '../roads/RoadGraph';
 import { dataPath } from '../data/dataPath';
-import { easeView, placeLabel, type LabelBox, type MapAnchor, type MapRect } from './mapGrid';
+import { easeView, fitLabel, markerCovered, markerInView, placeLabel, placeTargetLabel, wrapLabel, type LabelBox, type MapAnchor, type MapRect } from './mapGrid';
 import { MAP_COLORS, type MapTheme } from './mapStyle';
 import { MapLabels } from './mapLabels';
 import { MapTiles } from './MapTiles';
@@ -56,6 +56,8 @@ export class Maps {
   }
   get waypoint(): Waypoint | null { return this.missionPoint ?? this.personalPoint; }
   set waypoint(w: Waypoint | null) { this.personalPoint = w; }
+  /** Osobní cíl bez cíle právě běžící mise; ten si mise po načtení nastaví sama. */
+  get personalWaypoint(): Waypoint | null { return this.personalPoint; }
   /** Nástup u jiného vstupu téže stanice také splní osobní cíl. */
   enteredMetro(station: MetroStation): void {
     const point = this.personalPoint;
@@ -90,6 +92,8 @@ export class Maps {
   private legendHtml = '';
   /** na malém displeji mají přednost trasa a mapa, vysvětlivky se rozbalí na požádání */
   private legendOpen = innerWidth > 760 && innerHeight > 480;
+  /** první kresba ještě nemá rozměry legendy a tlačítek, proto se hned překreslí */
+  private chromeReady = false;
   private tiles: MapTiles;
   private labels = new MapLabels();
   private miniStamp = '';
@@ -295,7 +299,8 @@ export class Maps {
   private north = 0;
 
   private drawMarkers(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], mini: boolean, size: number,
-    palette: AccessiblePalette | null, ink: string, taken: LabelBox[] = [], area: { x: number; z: number; r: number } | null = null): void {
+    palette: AccessiblePalette | null, ink: string, taken: LabelBox[] = [], area: { x: number; z: number; r: number } | null = null,
+    view?: { w: number; h: number }, holds?: ReadonlyMap<Waypoint, LabelBox>): void {
     // minimapa se kreslí každý snímek: body mimo výřez vynechat dřív, než se přepočítají
     const skip = (x: number, z: number) => area !== null && (Math.abs(x - area.x) > area.r || Math.abs(z - area.z) > area.r);
     // Z dálky se značky nepřekrývají: metro a památky v pořadí katalogu, zbytek se ukáže po přiblížení.
@@ -308,16 +313,29 @@ export class Maps {
       return true;
     };
     const rotation = mini ? -(Math.PI + this.ctx.rig.yaw) : 0;
-    const visible = (x: number, y: number) => mini ? x * x + y * y < (size / 2) ** 2 && Math.hypot(x, y + this.north) >= small + NORTH_R : x >= -10 && y >= -10 && x <= size + 10 && y <= size + 10;
+    const visible = (x: number, y: number) => mini ? x * x + y * y < (size / 2) ** 2 && Math.hypot(x, y + this.north) >= small + NORTH_R : !!view && x >= -10 && y >= -10 && x <= view.w + 10 && y <= view.h + 10;
     const names: [string, number, number][] = [];
     const label = (name: string, x: number, y: number) => { names.push([name, x, y]); };
-    const drawLabel = (name: string, x: number, y: number) => {
+    const cover = mini ? [] : this.chromeBoxes();
+    const drawLabel = (name: string, x: number, y: number, target = false, own?: LabelBox) => {
+      if (view && (!markerInView(x, y, view.w, view.h) || markerCovered(x, y, cover))) return;
       g.font = `600 ${Math.round(12 * this.textScale)}px Signika, system-ui`; g.textAlign = 'left'; g.textBaseline = 'middle';
-      if (palette) { outlineLabel(g, name, x + 11, y, ink); return; }
-      const c = MAP_COLORS[this.theme], w = g.measureText(name).width;
-      if (!placeLabel(taken, { x0: x + 9, y0: y - 8, x1: x + 13 + w, y1: y + 8 })) return;
-      g.lineJoin = 'round'; g.strokeStyle = c.halo; g.lineWidth = 3.5; g.strokeText(name, x + 11, y);
-      g.fillStyle = c.text; g.fillText(name, x + 11, y);
+      const lines = view ? wrapLabel(name, view.w - 16, text => g.measureText(text).width) : [name];
+      const w = Math.max(...lines.map(line => g.measureText(line).width));
+      const boxH = 8 + lines.length * 12;
+      const at = view
+        ? (target ? placeTargetLabel(x, y, w, view.w, view.h, boxH, taken, cover, own) : fitLabel(x, y, w, view.w, view.h, 8, 3, boxH, cover))
+        : { tx: x + 11, ty: y, box: { x0: x + 9, y0: y - 8, x1: x + 13 + w, y1: y + 8 } };
+      if (!at) return;
+      if (palette) { lines.forEach((line, i) => outlineLabel(g, line, at.tx, at.box.y0 + 10 + i * 12, ink)); return; }
+      const c = MAP_COLORS[this.theme];
+      if (target) taken.push(at.box);
+      else if (!placeLabel(taken, at.box)) return;
+      g.lineJoin = 'round'; g.strokeStyle = c.halo; g.lineWidth = 3.5; g.fillStyle = c.text;
+      lines.forEach((line, i) => {
+        const ty = view ? at.box.y0 + 10 + i * 12 : at.ty;
+        g.strokeText(line, at.tx, ty); g.fillText(line, at.tx, ty);
+      });
     };
     const stopFill = palette ? UI_MUTED : MAP.stop;
     if (!mini) this.bigMarkers.length = 0;
@@ -351,7 +369,10 @@ export class Maps {
       if (!mini) this.bigMarkers.push({ landmark: at, radius: small });
       if (!mini && this.view.zoom >= 5) label(lm.name, x, y);
     }
-    if (!mini) this.services.draw(g, toS, this.view.zoom >= 5);
+    if (!mini) {
+      this.services.chosen = this.waypoint;
+      this.services.draw(g, toS, this.view.zoom >= 5, view, cover);
+    }
     for (const [name, x, y] of names) drawLabel(name, x, y);
     if (!mini) {
       // zastávky místo pro názvy nezabírají, značka obchodu je ale zakrýt nesmí
@@ -362,11 +383,11 @@ export class Maps {
     for (const point of [this.personalPoint, this.missionPoint]) {
       if (!point) continue;
       const [x, y] = toS(point.x, point.z);
-      taken.length = 0; // název cíle se ukáže vždy
       const target = targetMarker(palette, this.isMissionTarget(point));
       marker(g, x, y, 11, target.fill, target.sign, target.shape, ink, rotation);
       const text = point.mapLabel ?? point.label;
-      if (!mini && text) drawLabel(text, x + 3, y);
+      // u služby už je jeden popisek; druhý delší by ho překryl a u kraje by se ořízl
+      if (!mini && text && !(this.view.zoom >= 5 && this.services.covers(point))) drawLabel(text, x, y, true, holds?.get(point));
     }
   }
 
@@ -409,6 +430,7 @@ export class Maps {
   toggleBig(force?: boolean): void {
     const wasOpen = this.bigOpen;
     this.bigOpen = force ?? !this.bigOpen;
+    if (!this.bigOpen) this.chromeReady = false;
     this.bigWrap.classList.toggle('hidden', !this.bigOpen);
     if (this.bigOpen) {
       if (!wasOpen) {
@@ -520,16 +542,28 @@ export class Maps {
       const [sx, sy] = toS(x, z);
       return { x0: sx - 9, y0: sy - 9, x1: sx + 9, y1: sy + 9 };
     };
-    const taken = [...this.services.boxes(g, toS, this.view.zoom >= 5), spot([this.ctx.cityPos.x, this.ctx.cityPos.z])];
+    const cover = this.chromeBoxes();
+    this.services.chosen = this.waypoint;
+    const taken = [...this.services.boxes(g, toS, this.view.zoom >= 5, { w, h }, cover), spot([this.ctx.cityPos.x, this.ctx.cityPos.z])];
     const places = [...LANDMARKS.map(lm => spot(toLocal(lm.lat, lm.lon))),
       ...[...this.ctx.transit.metroStations, ...this.ctx.transit.railStations ?? []].map(st => spot([st.x, st.z]))];
     g.font = `600 ${Math.round(12 * this.textScale)}px Signika, system-ui`;
+    const holds = new Map<Waypoint, LabelBox>();
     for (const point of [this.personalPoint, this.missionPoint]) if (point) {
       const [x, y] = toS(point.x, point.z);
-      taken.push({ x0: x - 11, y0: y - 11, x1: x + 18 + (point.label ? g.measureText(point.mapLabel ?? point.label).width : 0), y1: y + 11 });
+      if (!markerInView(x, y, w, h) || markerCovered(x, y, cover)) continue;
+      const text = point.mapLabel ?? point.label;
+      const lines = text ? wrapLabel(text, w - 16, line => g.measureText(line).width) : [];
+      const textW = lines.length ? Math.max(...lines.map(line => g.measureText(line).width)) : 0;
+      const label = textW ? fitLabel(x, y, textW, w, h, 8, 3, 8 + lines.length * 12, cover)?.box : null;
+      const box = label
+        ? { x0: Math.min(x - 11, label.x0), y0: Math.min(y - 11, label.y0), x1: Math.max(x + 11, label.x1), y1: Math.max(y + 11, label.y1) }
+        : { x0: x - 11, y0: y - 11, x1: x + 11, y1: y + 11 };
+      holds.set(point, box);
+      taken.push(box);
     }
     this.labels.draw(g, toS, s, rect, this.graph(), MAP_COLORS[this.theme], this.textScale, taken, places);
-    this.drawMarkers(g, toS, false, Math.max(w, h), palette, ink, taken);
+    this.drawMarkers(g, toS, false, Math.max(w, h), palette, ink, taken, null, { w, h }, holds);
     const p = this.ctx.cityPos;
     const [px, pz] = toS(p.x, p.z);
     playerArrow(g, px, pz, this.ctx.player.heading, ink);
@@ -552,11 +586,25 @@ export class Maps {
     paintLegend(this.legend, keys);
     const details = this.legend.querySelector('details')!;
     details.open = this.legendOpen;
-    details.ontoggle = () => { this.legendOpen = details.open; };
+    details.ontoggle = () => { this.legendOpen = details.open; if (this.bigOpen) this.schedule(); };
     this.tools.innerHTML = ([['in', 'plus'], ['out', 'minus'], ['me', 'locate'], ['close', 'close']] as const)
       .map(([id, icon]) => `<button data-map="${id}" aria-label="${t(`map.tool.${id}`)}" title="${t(`map.tool.${id}`)}">${iconSvg(icon)}</button>`).join('');
     if (focusedNav) [...this.legend.querySelectorAll<HTMLElement>('[data-nav]')]
       .find(button => button.dataset.nav === focusedNav)?.focus();
+    if (!this.chromeReady) { this.chromeReady = true; this.schedule(); }
+  }
+
+  /** Panely a tlačítka nad kresbou; popisek pod nimi se nekreslí. */
+  private chromeBoxes(): LabelBox[] {
+    const canvas = this.big.getBoundingClientRect();
+    const boxes: LabelBox[] = [];
+    for (const el of [this.legend, this.tools, document.getElementById('bigmap-attribution')]) {
+      if (!el || el.hidden) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      boxes.push({ x0: r.left - canvas.left, y0: r.top - canvas.top, x1: r.right - canvas.left, y1: r.bottom - canvas.top });
+    }
+    return boxes;
   }
 
   private onBigClick(e: MouseEvent): void {
@@ -576,10 +624,15 @@ export class Maps {
       (!hit || ('landmark' in hit && hit.landmark === tynMarker)) &&
       Math.hypot(x - tynMarker[0], z - tynMarker[1]) <= Math.min(distance, 20, 10 / s)
       ? entranceWaypoint('tyn') : undefined;
-    if (entrance) { entrance.walk = true; Object.defineProperty(entrance, 'arrival', { get: () => t('interior.church'), enumerable: true }); }
+    if (entrance) {
+      entrance.walk = true;
+      entrance.pick = { kind: 'entrance', id: 'tyn' };
+      Object.defineProperty(entrance, 'arrival', { get: () => t('interior.church'), enumerable: true });
+    }
     const target = service ?? entrance ?? transitTarget(hit, this.ctx.cityPos);
     if (target) {
-      this.waypoint = this.personalPoint?.x === target.x && this.personalPoint.z === target.z ? null : target;
+      const chosen = this.personalPoint?.x === target.x && this.personalPoint.z === target.z ? null : this.playerTarget(target, hit);
+      this.waypoint = chosen;
       this.drawBig();
       return;
     }
@@ -594,8 +647,29 @@ export class Maps {
     }
     const landmark = LANDMARKS[index];
     // vlastní cíl: popisek přes getter, aby se přeložil i po přepnutí jazyka
-    const wp: Waypoint = { x, z, get label() { return landmark?.name ?? t('map.customTarget'); } };
+    const wp: Waypoint = landmark
+      ? { x, z, origin: 'player', pick: { kind: 'landmark', id: landmark.id }, get label() { return landmark.name; } }
+      : { x, z, origin: 'player', pick: { kind: 'custom' }, get label() { return t('map.customTarget'); } };
     this.waypoint = this.personalPoint && Math.hypot(this.personalPoint.x - x, this.personalPoint.z - z) < 30 ? null : wp;
     this.drawBig();
+  }
+
+  /** Cíl z mapy si nese původ a identifikátor, aby se po načtení složil popisek znovu. */
+  private playerTarget(target: Waypoint, hit: MapHit | undefined): Waypoint {
+    const service = this.services.idOf(target);
+    const station = hit && 'stop' in hit ? hit.stop.id : undefined;
+    const pick = service ? { kind: 'service' as const, id: service }
+      : station ? { kind: 'station' as const, id: station }
+      : target.pick?.kind === 'entrance' ? target.pick
+      : { kind: 'named' as const };
+    return {
+      x: target.x, z: target.z, origin: 'player', pick,
+      ...(target.walk ? { walk: true as const } : {}),
+      ...(target.keep ? { keep: true } : {}),
+      ...(target.near ? { near: target.near } : {}),
+      get label() { return target.label; },
+      get mapLabel() { return target.mapLabel; },
+      get arrival() { return target.arrival; },
+    };
   }
 }

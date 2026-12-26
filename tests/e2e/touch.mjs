@@ -109,6 +109,75 @@ async function start() {
   await touch('touchEnd', 1, 130, 220);
   check(walked > 3, `chůze joystickem: ${(+walked).toFixed(1)} m`);
 
+  // držená páčka při otevření mapy: směr se vynuluje, postava stojí, po zavření páčka zase vede
+  await touch('touchStart', 1, 130, 300);
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', 1, 130, 300 - i * 16); await wait(30); }
+  await page.waitForFunction(() => window.game.input.axis('KeyS', 'KeyW') > 0.4, null, { timeout: 10_000 * T, polling: 50 }).catch(() => {});
+  check(await g(() => window.game.input.axis('KeyS', 'KeyW') > 0.4), 'páčka před mapou vede vpřed');
+  await tap('[data-touch="map"]');
+  await until(() => window.game.maps.bigOpen);
+  check(await g(() => window.game.maps.bigOpen), 'mapa při držené páčce');
+  await waitForSim(page, 0.25, 15_000 * T);
+  const held = await g(() => ({
+    axis: window.game.input.axis('KeyS', 'KeyW'),
+    stick: (() => { const el = document.querySelector('.touch-stick-zone'); const r = el?.getBoundingClientRect(); return !!el && getComputedStyle(el).display !== 'none' && r.width > 2; })(),
+    pad: (() => { const el = document.querySelector('#touch .touch-pad'); const r = el?.getBoundingClientRect(); return !!el && getComputedStyle(el).display !== 'none' && r.width > 2; })(),
+  }));
+  check(Math.abs(held.axis) < 0.05, `držená páčka po otevření mapy má nulový směr (${held.axis})`);
+  check(!held.stick && !held.pad, 'při otevřené mapě není vidět páčka ani akční tlačítka');
+  const stand0 = await g(() => window.game.player.pos.toArray());
+  await waitForSim(page, 0.6, 15_000 * T);
+  const stand = await g(p0 => Math.hypot(window.game.player.pos.x - p0[0], window.game.player.pos.z - p0[2]), stand0);
+  check(stand < 0.35, `při otevřené mapě postava stojí (${stand.toFixed(2)} m)`);
+  await touch('touchEnd', 1, 130, 220);
+  await page.tap('#bigmap [data-map="close"]');
+  await until(() => !window.game.maps.bigOpen);
+  check(await g(() => !window.game.maps.bigOpen), 'zavření mapy po držené páčce');
+  await until(() => {
+    const el = document.querySelector('.touch-stick-zone');
+    return el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 2;
+  });
+  const stickBack = await g(() => {
+    const base = document.querySelector('.touch-stick-base'), knob = document.querySelector('.touch-stick-knob');
+    return {
+      active: !!base?.classList.contains('active'),
+      left: base?.style.left ?? '',
+      top: base?.style.top ?? '',
+      transform: knob?.style.transform ?? '',
+      axis: window.game.input.axis('KeyS', 'KeyW'),
+    };
+  });
+  check(!stickBack.active && !stickBack.left && !stickBack.top && !stickBack.transform && Math.abs(stickBack.axis) < 0.05,
+    `po zavření mapy je páčka v klidu ještě před novým stiskem (${JSON.stringify(stickBack)})`);
+  const pAgain = await g(() => window.game.player.pos.toArray());
+  await touch('touchStart', 1, 130, 300);
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', 1, 130, 300 - i * 16); await wait(30); }
+  const walkedAgain = await page.waitForFunction((p0) => {
+    const p = window.game.player.pos; const d = Math.hypot(p.x - p0[0], p.z - p0[2]); return d > 2 && d;
+  }, pAgain, { timeout: 20_000 * T, polling: 100 }).then((h) => h.jsonValue()).catch(() => 0);
+  await touch('touchEnd', 1, 130, 220);
+  check(walkedAgain > 2, `po zavření mapy páčka zase vede: ${(+walkedAgain).toFixed(1)} m`);
+
+  // držené tlačítko Skok: mapa ho pustí, po zavření jde znovu skočit
+  await touch('touchStart', 3, ...(await center('[data-touch="jump"]')));
+  await page.waitForFunction(() => window.game.input.isDown('Space'), null, { timeout: 8_000 * T, polling: 50 }).catch(() => {});
+  check(await g(() => window.game.input.isDown('Space')), 'Skok před mapou držený');
+  await tap('[data-touch="map"]');
+  await until(() => window.game.maps.bigOpen);
+  await waitForSim(page, 0.2, 15_000 * T);
+  check(await g(() => !window.game.input.isDown('Space')), 'držený Skok se při otevření mapy pustí');
+  await touch('touchEnd', 3, ...(await center('#bigmap-canvas')));
+  await page.tap('#bigmap [data-map="close"]');
+  await until(() => !window.game.maps.bigOpen);
+  await until(() => {
+    const el = document.querySelector('[data-touch="jump"]');
+    return el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 2;
+  });
+  await touch('touchStart', 3, ...(await center('[data-touch="jump"]')));
+  await page.waitForFunction(() => window.game.input.isDown('Space'), null, { timeout: 8_000 * T, polling: 50 }).catch(() => {});
+  check(await g(() => window.game.input.isDown('Space')), 'po zavření mapy jde Skok znovu držet');
+  await touch('touchEnd', 3, ...(await center('[data-touch="jump"]')));
+
   // kamera: tažení v pravé části
   const yaw0 = await g(() => window.game.rig.yaw);
   await touch('touchStart', 2, 560, 200);
@@ -337,7 +406,7 @@ async function rest() {
     m.setMissionPoint('touch-test', null);
     return kept && m.waypoint === null;
   }), 'druhé ťuknutí zruší jen osobní cíl, ne cíl mise');
-  await tap('#bigmap [data-map="close"]');
+  await page.tap('#bigmap [data-map="close"]');
   await until(() => !window.game.maps.bigOpen);
   check(await g(() => !window.game.maps.bigOpen), 'zavření mapy ✕');
 
