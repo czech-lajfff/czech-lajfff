@@ -7,8 +7,9 @@ import {
   stateAngle, stumbleLean, strideLength, unpackRGB, walkAngles,
   STATE_NAMES, LINK, bendDepth, linkAngle,
 } from '../../src/people/rig';
+import { SEAT_BACKS, seatLean } from '../../src/people/seatBack';
 import { footSlide } from '../dev/gait.mjs';
-import { ARCHETYPES, BODIES, CUT, HEIGHT_RANGE, HOLD_HAND, handHoldOffset, shoulderHeight, PIVOTS, strideOf, archetypeIndex, cutParts, proportions, type Cut } from '../../src/people/archetypes';
+import { ARCHETYPES, BODIES, CUT, HEIGHT_RANGE, HOLD_HAND, REST_HAND, handHoldOffset, shoulderHeight, PIVOTS, strideOf, archetypeIndex, cutParts, proportions, type Cut } from '../../src/people/archetypes';
 import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, posedFigure, triangles, type Level } from '../../src/people/figure';
 import { generatePerson, lookIsConsistent, shoeSoleColor, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { PEOPLE_LOD, PeopleSlots } from '../../src/people/peopleSlots';
@@ -182,11 +183,13 @@ describe('shoda CPU pózy se shaderem', () => {
     glslPose(man * JOINT_STRIDE + JOINT.L_SHIN, WALK2, 1, 1.2, 1, v, n);
     expect(Math.abs(v.z)).toBeGreaterThan(0.1);
   });
-  it('všechny stavy a prolnutí: GLSL = poseVertexState (pozice, normála, sezení, natočení paží)', () => {
+  // Každý třetí archetyp jako dosud, rozdělený střídavě mezi čtyři nezávislé případy.
+  const parts = [0, 1, 2, 3];
+  it.each(parts)('všechny stavy a prolnutí: GLSL = poseVertexState (pozice, normála, sezení, natočení paží), díl %i', (part) => {
     let n = 0, maxErr = 0;
     const combos: [number, number, number][] = [];
     for (let a = 0; a < STATE_COUNT; a++) for (let b = 0; b < STATE_COUNT; b++) combos.push([a, b, (a * 7 + b * 3) % 5 / 4]);
-    for (let ai = 0; ai < ARCHETYPES.length; ai += 3) {
+    for (let ai = part * 3; ai < ARCHETYPES.length; ai += parts.length * 3) {
       for (const level of LEVELS) {
         const g = buildFigure(ai, level);
         const pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
@@ -388,6 +391,52 @@ describe('stavy postavy', () => {
   const minX = (ps: number[][]) => Math.min(...ps.map((p) => p[0]));
   const maxX = (ps: number[][]) => Math.max(...ps.map((p) => p[0]));
 
+  it('v tramvaji a metru se lopatky opřou a chodidla zůstanou na místě', () => {
+    BODIES.forEach((b, body) => {
+      const p = proportions(b);
+      for (const metro of [false, true]) for (const scale of [0.9, 1, 1.1]) {
+        const back = metro ? SEAT_BACKS.metro : SEAT_BACKS.coach, amp = -seatLean(body, scale, metro);
+        const point = [0, p.chestY, p.chestZ - p.chestD];
+        poseVertexState(PIVOTS, body * JOINT_STRIDE, STATE.SIT, STATE.SIT, 1, 0, amp, point, [0, 0, -1]);
+        const y = point[1] * scale - seatHeight(PIVOTS, body, scale);
+        expect(point[2] * scale + back.z + (y - back.y) * Math.tan(back.tilt)).toBeCloseTo(0.005, 5);
+        const foot = (a: number) => {
+          const v = [p.hipX, p.ankleY, 0.05];
+          poseVertexState(PIVOTS, body * JOINT_STRIDE + JOINT.L_SHIN, STATE.SIT, STATE.SIT, 1, 0, a, v, [0, 0, 1]);
+          return v;
+        };
+        expect(foot(amp)).toEqual(foot(0));
+      }
+    });
+  });
+  it('konec šály přiléhá k hrudi a ramenům', () => {
+    const f = posed(archetypeIndex(man, CUT.COAT_WINTER), 0, { state: STATE.STAND }), p = proportions(BODIES[man]);
+    const scarf = f.pts((j, part) => j === JOINT.NONE && part === PART.SPARE);
+    for (const [y, w, d, z] of [[p.chestY, p.chestW, p.chestD, p.chestZ], [p.shoulderY - 0.012 * p.height, p.shoulderX + p.armR * 0.2, p.chestD * 0.8, 0]]) {
+      const gaps = scarf.filter((v) => Math.abs(v[1] - y) < 1e-5).map((v) => v[2] - z - d * (1 - (Math.SQRT2 - 1) * v[0] / w));
+      expect(Math.min(...gaps)).toBeLessThan(0);
+      expect(Math.max(...gaps)).toBeGreaterThan(0);
+      expect(Math.max(...gaps)).toBeLessThan(0.02);
+    }
+    f.g.dispose();
+  });
+  it('sedící položí obě ruce na stehna dlaněmi dolů', () => {
+    BODIES.forEach((b, body) => {
+      const d = proportions(b);
+      for (const side of [-1, 1]) {
+        const hand = Array.from(REST_HAND.slice(body * 3, body * 3 + 3)), palm = [-side, 0, 0];
+        hand[0] *= -side;
+        const joint = side > 0 ? JOINT.L_FOREARM : JOINT.R_FOREARM;
+        poseVertexState(PIVOTS, body * JOINT_STRIDE + joint, STATE.SIT, STATE.SIT, 1, 0, 0, hand, palm);
+        expect(hand[1] - d.kneeY, b.id).toBeGreaterThan(0.9 * d.legR);
+        expect(hand[1] - d.kneeY, b.id).toBeLessThan(1.6 * d.legR);
+        expect(hand[2]).toBeGreaterThan((d.hipY - d.kneeY) * 0.7);
+        expect(hand[2]).toBeLessThan(d.hipY - d.kneeY);
+        expect(palm[1]).toBeLessThan(-0.73);
+        expect(Math.abs(hand[0] * side - d.hipX)).toBeLessThan(d.legR);
+      }
+    });
+  });
   it('sezení: pánev ve výšce kolena (sedák), chodidla na zemi, stehna vpřed, normály jednotkové', () => {
     const p = proportions(BODIES[body]);
     const f = posed(ai, 0, { state: STATE.SIT });

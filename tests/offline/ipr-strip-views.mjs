@@ -27,9 +27,12 @@ export function stripViews(key, terrain) {
     // Průraz Hladové zdi 1132256447 pro lanovku (wallGaps.ts, #1344), shodně s vrstvami IPR i bez nich: stínky cimbuří v otvoru −20
     // ve všech pohledech, tělo zdi −13 v prvním a třetím. Obě části zdi zůstávají v jihozápadní čtvrtině, ze záběru žádná nevypadla.
     // Podezdívku Petřínské rozhledny 27337091 kreslí petrinTower.ts (−116 v prvním a třetím pohledu, shodně s vrstvami IPR i bez nich, #1413).
-    [-1624, 89.9, 410, [-1626.74, 90.2, 410], 8749, 3],
+    // Sv. Vavřinec 124 → 1488, Kalvárie 58 → 196. V prvním a třetím pohledu se začátek pásu posunul
+    // z 51 na 29 trojúhelníků, celkem +1364 + 138 + 22 = +1524. Ostatní čtyři pohledy beze změny.
+    // Členění severního průčelí, nika a vstup pod západní věží: 1488 → 1768 (+280).
+    [-1624, 89.9, 410, [-1626.74, 90.2, 410], 10553, 3],
     [-1629, 89.9, 410, [-1626.74, 90.2, 410], 3669, 2],
-    [-1622, sampleHeight(terrain, -1622, 432) + 1.65, 432, [-1633, 90, 419], 10064],
+    [-1622, sampleHeight(terrain, -1622, 432) + 1.65, 432, [-1633, 90, 419], 11868],
     [-1653, sampleHeight(terrain, -1653, 415) + 1.65, 415, [-1634, 91, 416], 3669, 2],
     [-1618, 118, 424, [-1633, 89, 408], 4831],
     [-1628, 139, 503, [-1633, 90, 413], 6258],
@@ -44,11 +47,12 @@ export function stripViews(key, terrain) {
   ] : key === '-2,-1' ? [
     // Všude kromě třetího pohledu bez hausbótu 1359911256 (−381), který kreslí MooredShips jako loď (#1585).
     // Strakova akademie v -2,-1: jen západní báň 754257849. 13 pásů × 16 stran × 2 + 14 za vrchlík + 2 × 18 za zakončení − 12 za původní stěny a jehlan = +454.
-    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 2356],
-    // Stejná západní báň 754257849 (+454), viz rozpis výše.
-    [-788, 34, -425, [-752, 25, -404], 3850],
-    // Pohled shora zahrnuje tutéž báň 754257849 (+454).
-    [-725, 67, -434, [-755, 21, -408], 6716, 3],
+    // Průčelí téhož pavilonu +426: čtyři tělesa 40, oblouk 40, lem 20, pilíře a zábradlí 88, okna 2 × 14 a 5 × 42.
+    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 2782],
+    // Stejná západní báň a průčelí 754257849 (+454 a +426), viz rozpis výše.
+    [-788, 34, -425, [-752, 25, -404], 4276],
+    // Pohled shora zahrnuje stejnou báň a průčelí 754257849 (+454 a +426).
+    [-725, 67, -434, [-755, 21, -408], 7142, 3],
     [-530, 34, 14, [-503, 14, -4], 229, 1],
   ] : key === '1,-2' ? [
     [846, sampleHeight(terrain, 846, -554) + 1.65, -554, [840, 19, -524], 1586, 2],
@@ -155,7 +159,12 @@ export function stripViews(key, terrain) {
     // Svatý Mikuláš (#1412) nahradil i presbytář 420783556, kapli 421068712 (nově spojovací křídlo modelu) a sanktusník 854167599 (−141).
     // Východ Hradu (#1411) má místo obrysů OSM vlastní hmoty (+673): Lobkowiczký palác 3367881 +302, východní brána 1568419068 +220,
     // Černá věž 422194037 +108, předhradba 422194036 +101; zakryté domy se nekreslí: 481427404 −12, 480145508 a 480145509 −46.
-    [-1520, 60, -104, [-1459, 42, -145], 20002],
+    // Portikus Ústavu šlechtičen (#1411) zblízka: 629914929 místo 30 má 469 (+439), zahrnuje i zadní zeď 507340296 (−40).
+    // Střechy ve svahu (#1412): 32118956 z 26 na 19 (−7), 440126187 z 35 na 25 (−10), 696129004 z 29 na 25 (−4).
+    // Sedm soklů s arkýři Ústavu (#1411), každý 24 trojúhelníků. OSM 476905442 +11, 476905443 +8, 476905446 +14,
+    // 476905448 +16, 476905450, 476905452 a 476905454 po +12 (celkem +85).
+    // Portikus 629914929 (#1411): měděný lem, oblejší sloupy s volutami a znak se štítonoši z 469 na 1126 (+657).
+    [-1520, 60, -104, [-1459, 42, -145], 21122],
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

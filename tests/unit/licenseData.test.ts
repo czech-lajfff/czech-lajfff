@@ -211,6 +211,7 @@ const providerRules: { name: string; row: RegExp; credit: RegExp | Record<'cs' |
   { name: 'ROPID / PID', row: /\bPID\b|ROPID/, credit: /ROPID|PID/ },
   { name: 'ČÚZK', row: /ČÚZK/, credit: /ČÚZK/ },
   { name: 'RÚIAN', row: /RÚIAN/, credit: /RÚIAN/ },
+  { name: 'Diego Delso', row: /Diego Delso/, credit: /Diego Delso .*CC BY-SA 4\.0/ },
   { name: 'IPR Praha', row: /IPR Praha/, credit: /IPR Praha/ },
   { name: 'Prague City Tourism', row: /Prague City Tourism/, credit: /Prague City Tourism/ },
   { name: 'Praha 7', row: /Praha 7|Prahy 7/, credit: /praha7\.cz/ },
@@ -234,7 +235,7 @@ function relativeDataLinks(text: string): string[] {
 describe('titulky ve hře a stažení odvozených dat ODbL', () => {
   it('každý distribuovaný řádek LICENSE-DATA.md má doloženou atribuci v titulcích cs i en', () => {
     const rows = licenseRows().filter((row) => row.files !== '`LICENSE-DATA.md`');
-    expect(rows).toHaveLength(89); // celá tabulka distribuovaných dat (bez řádku samotného přehledu)
+    expect(rows).toHaveLength(92); // celá tabulka distribuovaných dat (bez řádku samotného přehledu)
     const corpus = { cs: creditText('cs'), en: creditText('en') };
     const used = new Set<string>();
     for (const row of rows) {

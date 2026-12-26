@@ -169,14 +169,30 @@ describe('koryto Čertovky u Kampy', () => {
 
   it('přes okraje výřezu je voda souvislá, lodě ústím proplují', () => {
     const arms = base.water.filter((a) => a.k === 'water'), plain = new RiverMask(base.water, readRiver(), base.bbox);
-    // Mimo obálku nemůže bod patřit do obrysu. Uvnitř rozhoduje původní přesný test včetně ostrovů.
+    // Mnoho bodů leží na stejném řádku. Průsečíky jako v pointInRing počítáme
+    // pro každé přesné z jen jednou, bez zaokrouhlení nebo změny hranic ostrovů.
     const contains = (p: ArrayLike<number>) => {
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < p.length; i += 2) {
         x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]);
         z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]);
       }
-      return (x: number, z: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && pointInRing(x, z, p);
+      const rows = new Map<number, number[]>();
+      return (x: number, z: number) => {
+        if (x < x0 || x > x1 || z < z0 || z > z1) return false;
+        let cuts = rows.get(z);
+        if (!cuts) {
+          cuts = [];
+          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+            const zi = p[i + 1], zj = p[j + 1];
+            if ((zi > z) !== (zj > z)) cuts.push(((p[j] - p[i]) * (z - zi)) / (zj - zi) + p[i]);
+          }
+          rows.set(z, cuts);
+        }
+        let inside = false;
+        for (const cut of cuts) if (x < cut) inside = !inside;
+        return inside;
+      };
     };
     const water = arms.map(a => ({ outline: contains(a.p), holes: a.holes?.map(contains) }));
     const wet = (x: number, z: number) => water.some(a => a.outline(x, z) && !a.holes?.some(h => h(x, z)));

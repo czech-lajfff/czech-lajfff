@@ -110,6 +110,20 @@ describe('Štefánikův most – kryt líce bez úpravy společné sítě', () =
     }
   });
 
+  it('výhybka na nábřeží má asfalt i mezi jízdními pásy a hlavy kolejnic pokračují za rozvětvením', () => {
+    let bed = 0, heads = 0;
+    for (const g of ground) if (g) for (let t = 0; t < g.index.length; t += 3) {
+      const i = g.index[t], code = g.road[4*i+3];
+      if (code >> 8 !== geometry.KIND.tram || Math.hypot(g.position[3*i] - 489, g.position[3*i+2] + 913) > 12) continue;
+      expect(code & (64 | 128 | 1)).toBe(0);
+      if ([i, g.index[t+1], g.index[t+2]].every(v => Math.abs(Math.abs(g.road[4*v]) - 0.7) < 0.071)) {
+        if (g.position[3*i] > 490) heads++;
+      } else bed++;
+    }
+    expect(bed).toBeGreaterThan(0);
+    expect(heads).toBeGreaterThan(0);
+  });
+
   it('odstraní jen zakryté části značení a kolejí a zachová pokračování za šikmým řezem', () => {
     function counts(list: typeof original) {
       let inside = 0, outside = 0;

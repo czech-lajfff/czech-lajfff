@@ -129,8 +129,10 @@ const dip = (k: number): number => smoothstep(-0.06, 0.16, k) * (1 - smoothstep(
  * a žerď přitom zůstane nad palubou (hlídá test proti síti trupu).
  */
 function kayakPull(k: number, wide: number): PaddlePose {
-  const blade: Vec = [0.71 + 0.11 * k + 0.02 * wide * Math.sin(Math.PI * clamp01(k)), 0.14 - 0.32 * dip(k), 0.74 - 0.88 * k];
-  const x = 0.1 + 0.02 * k + 0.03 * wide * Math.sin(Math.PI * clamp01(k)), z = 0.18 + 0.18 * k, dx = blade[0] - x, dz = blade[2] - z;
+  const blade: Vec = [0.71 + 0.11 * k + 0.02 * wide * Math.sin(Math.PI * clamp01(k)), 0.14 - 0.26 * dip(k), 0.74 - 0.88 * k];
+  // Na začátku tahu drží horní ruka žerď dál před vestou, spodní musí zůstat nad palubou.
+  const reach = 1 - smoothstep(0, 0.5, k);
+  const x = 0.1 + 0.02 * k - 0.055 * reach + 0.02 * wide * Math.sin(Math.PI * clamp01(k)), z = 0.18 + 0.18 * k + 0.085 * reach, dx = blade[0] - x, dz = blade[2] - z;
   const at: Vec = [x, blade[1] + Math.sqrt(Math.max(0.09, KAYAK_BLADE ** 2 - dx * dx - dz * dz)), z];
   return { at, axis: unit([dx, blade[1] - at[1], dz]) };
 }

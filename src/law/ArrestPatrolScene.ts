@@ -95,6 +95,12 @@ export class ArrestPatrolScene {
     private readonly talking: () => boolean = () => false,
   ) {}
 
+  /** Během povodně se pozastaví i rozběhnutá hlídka. Oba modely jsou mimo dav. */
+  setVisible(visible: boolean): void {
+    if (this.avatar) this.avatar.root.visible = visible;
+    if (this.partner) this.partner.root.visible = visible;
+  }
+
   update(dt: number): void {
     const planningDeadline = performance.now() + PLANNING_BUDGET_MS;
     dt = Number.isFinite(dt) ? Math.max(0, dt) : 0;

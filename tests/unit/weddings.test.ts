@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CityQueues, clearLine, QUEUE_CLEAR, queueSeed, queueSize, type Line } from '../../src/city/queues';
+import { CityQueues, clearLine, queuePlace, QUEUE_CLEAR, queueSeed, queueSize, type Line } from '../../src/city/queues';
 import { aimAt, weddingActive } from '../../src/city/weddings';
 import { IDLE_RATE, JOINT, JOINT_STRIDE, poseVertexState, STATE, stateAngle } from '../../src/people/rig';
 import { BODIES, PIVOTS, proportions } from '../../src/people/archetypes';
@@ -88,8 +88,12 @@ describe('lidé ve frontách', () => {
     const queues = new CityQueues(ctx as never, people as never, () => ({ temp: 5 }), { x: 97, z: 93 }, () => false);
     const q = queues as unknown as { line: Line; members: { x: number; z: number }[]; next: number }, look = () => { q.next = 0; queues.update(0.01); };
     look();
-    const first = { ...q.line }, crowd = [...q.members], mid = { x: first.x - Math.sin(first.heading), z: first.z - Math.cos(first.heading) };
-    expect(crowd.length).toBeGreaterThan(1);
+    const first = { ...q.line }, crowd = [...q.members], mid = queuePlace(first, 1);
+    expect(crowd.length).toBe(5);
+    expect(new Set(queues.group.list.map(p => p.phase)).size).toBe(5);
+    const side = crowd.map(p => (p.x - first.x) * Math.cos(first.heading) - (p.z - first.z) * Math.sin(first.heading));
+    expect(Math.max(...side) - Math.min(...side)).toBeGreaterThan(1.7);
+    for (const [i, p] of crowd.entries()) for (const q of crowd.slice(0, i)) expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThan(0.7);
     look(); expect(q.line).toEqual(first);
     // chodec nebo auto (dočasná kolize) řadu nepřesune
     segs = [{ ...post(mid.x, mid.z), temporary: true }]; look(); expect(q.line).toEqual(first);
@@ -97,9 +101,9 @@ describe('lidé ve frontách', () => {
     const second = { ...q.line };
     expect(second).not.toEqual(first); expect(q.members).toEqual(crowd);
     for (let i = 0; i < 100; i++) queues.update(0.1);
-    crowd.forEach((p, i) => { expect(Math.hypot(p.x - second.x + Math.sin(second.heading) * i, p.z - second.z + Math.cos(second.heading) * i)).toBeLessThan(0.1); expect(Math.hypot(p.x - mid.x, p.z - mid.z)).toBeGreaterThan(0.3); });
+    crowd.forEach((p, i) => { expect(Math.hypot(p.x - queuePlace(second, i).x, p.z - queuePlace(second, i).z)).toBeLessThan(0.1); expect(Math.hypot(p.x - mid.x, p.z - mid.z)).toBeGreaterThan(0.3); });
     // stejný počet překážek na jiném místě
-    segs = [post(second.x - Math.sin(second.heading), second.z - Math.cos(second.heading))]; look();
+    segs = [post(queuePlace(second, 1).x, queuePlace(second, 1).z)]; look();
     expect(q.line).not.toEqual(second);
   });
   it('u pultu a pokladny jen ustoupí stranou, čelem zůstane k pultu', () => {

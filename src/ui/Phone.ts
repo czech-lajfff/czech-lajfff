@@ -213,14 +213,14 @@ export class Phone {
     const active = this.el.querySelector<HTMLElement>('[data-a]:focus');
     const focusA = active?.dataset.a, focusV = active?.dataset.v;
     this.el.setAttribute('aria-label', t('phone.title'));
-    const scroll = this.el.querySelector('.phone-screen')?.scrollTop ?? 0, same = this.shown === title;
+    const scroll = this.el.querySelector('.phone-body')?.scrollTop ?? 0, same = this.shown === title;
     this.shown = title;
     this.el.classList.toggle('at-home', !back);
     this.el.innerHTML = `<div class="phone-status" aria-hidden="true"><span class="phone-time">${this.ctx.time.format()}</span><span>${iconSvg('signal')}${iconSvg('battery')}</span></div>
-      <div class="phone-screen"><h2>${back ? `<button data-a="home" class="phone-back" aria-label="${t('phone.back')}">${iconSvg('back')}</button> ` : ''}${title}</h2>${body}</div>
+      <div class="phone-screen"><h2>${back ? `<button data-a="home" class="phone-back" aria-label="${t('phone.back')}">${iconSvg('back')}</button> ` : ''}${title}</h2><div class="phone-body">${body}</div></div>
       <div class="phone-bar" aria-hidden="true"></div>`;
     // Překreslení téže obrazovky (nákup, posuvník) nesmí odskočit na začátek seznamu.
-    if (same) this.el.querySelector('.phone-screen')!.scrollTop = scroll;
+    if (same) this.el.querySelector('.phone-body')!.scrollTop = scroll;
     iconizeDom(this.el);
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-a="ride"], [data-a="buy"]')) {
       b.setAttribute('aria-label', [...b.parentElement!.children].map(el => el.textContent?.trim()).join(' · '));
@@ -297,7 +297,7 @@ export class Phone {
         return;
       }
       case 'wallet':
-        return this.render(t('phone.wallet.title'), `<p><b>${walletBalance(economy)}</b></p>` + economy.log.slice(0, 30).map((l) => `<div class="row"><span>${l.t} ${l.label}</span><span style="color:${l.amount < 0 ? 'var(--a11y-mission,#ff7a6b)' : 'var(--a11y-done,#8fe39a)'}">${l.amount > 0 ? '+' : ''}${formatKc(l.amount)}</span></div>`).join(''));
+        return this.render(t('phone.wallet.title'), `<p><b>${walletBalance(economy)}</b></p>` + economy.log.slice(0, 30).map((l) => `<div class="row"><span>${escapeHtml(l.t)} ${escapeHtml(l.key ? t(l.key) : l.label)}</span><span style="color:${l.amount < 0 ? 'var(--a11y-mission,#ff7a6b)' : 'var(--a11y-done,#8fe39a)'}">${l.amount > 0 ? '+' : ''}${formatKc(l.amount)}</span></div>`).join(''));
       case 'weather': {
         const c = this.city;
         if (!c) return;

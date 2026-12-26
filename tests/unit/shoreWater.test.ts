@@ -82,4 +82,13 @@ describe('lem hladiny ke břehu (#1368)', () => {
     expect(shore.trim(houseEdges([house], river), () => 0, levels)).toEqual([id]);
     expect(shore.quad(id)[4]).toBeCloseTo(43.2);
   });
+  it('u zdi s chybějícím terénem lem cesta nestáhne', () => {
+    const shore = new ShoreWater(), levels = [0, 0, 0, 2], path = [{ p: [45, -5, 45, 25], w: 2 }];
+    const id = shore.add([40, 0, 40, 20, 46, 20, 46, 0], 3);
+    expect(shore.trim(path, () => 1.8, levels, (x) => x > 45)).toEqual([]);
+    expect(shore.quad(id)[4]).toBe(46);
+    const held = shore.add([40, 30, 40, 50, 46, 50, 46, 30], 3);
+    expect(shore.trim([{ p: [45, 25, 45, 55], w: 2 }], () => 1.8, levels, (_x, z) => z < 31)).toEqual([]);
+    expect(shore.quad(held)[4]).toBe(46);
+  });
 });

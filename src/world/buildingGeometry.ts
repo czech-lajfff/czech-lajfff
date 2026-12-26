@@ -1,7 +1,10 @@
-import { hasLowerWing } from './roofWings';
+import { hasLowerWing, hasMeasuredWing } from './roofWings';
 import { PRACHARNA, pracharna, powderRoof } from './pracharna';
+import { LETNA_CHATEAU } from './letnaSteps';
+import { letnaChateau } from './letnaChateau';
 import { TRCKA, TRCKA_EAVE, TRCKA_PLAN, trckaPlaster, trckaFront, trckaFaces, trckaRidges } from './trckaHouse';
 import { SCHOOL_EAVE, SCHOOL_PLASTER_PACK, SCHOOL_RIDGE, schoolFront, schoolPlaster, TYN_SCHOOL } from './tynSchool';
+import { isPetrinChurch, PETRIN_CHURCH, petrinChurch } from './petrinChurch';
 import { STRAKA, strakaChimneys, strakaDome, strakaRoof } from './strakaAcademy';
 import { LAZANSKY, palaceDormers, palaceFront } from './lazanskyPalace';
 import { triangulateBuildingShape } from './buildingTriangulation';
@@ -905,8 +908,9 @@ export const josefovCornice = (id: number) => id === 27820694 || id === 14189835
 /** korunní římsa pod okapem na volných hranách: šikmý podhled od zdi a čelo, nahoře přesah tašek k okapu, na koncích boky */
 function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): void {
   // Worker může při dokončení IPR sestavit stejnou dlaždici znovu ještě před odesláním.
+  if (info.rec.id === LETNA_CHATEAU) return;
   info.ledges = undefined;
-  if (isCastle(info.rec.id) || strakaDome(info.rec)) return;
+  if (isCastle(info.rec.id) || strakaDome(info.rec) || isPetrinChurch(info.rec.id)) return;
   if (info.iprRoof && info.rec.id !== KOLOWRAT && info.rec.id !== HERZOG && !keepCornice) return;
   if (info.wall) {
     if (info.rec.name !== CRENELLATED) return;
@@ -1027,7 +1031,8 @@ const tmpG = new Color();
  *  a kamenné pilíře jeho portiku v dálce, kde model nahrazují hranoly. */
 // Jen vysoké křídlo Staroměstské tržnice, ne hala ani náhradní obrys bez kót.
 const marketFront = (b: { id: number; h: number }) => b.id === 8264119 && b.h > 20;
-const HOUSE_COLOURS = new Map([[28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e']]);
+// Muzeum na Letné má hnědočervené režné zdivo. OSM firebrick je výrazně sytější.
+const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e']]);
 
 /** společná pravidla vzhledu pro LOD0 i LOD1 (aby barvy při přechodu neskákaly) */
 export function buildingStyle(b: { id: number; h: number; rise?: number; roofColour?: RoofColour; p: ArrayLike<number>; c?: string; rc?: string; rm?: string; built?: string; roof?: string; t?: string; name?: string; holes?: ArrayLike<unknown> }, area = Math.abs(ringArea(b.p))) {
@@ -1040,7 +1045,8 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   const churchStone = (b.name !== undefined && CHURCH_NAMES.has(b.name)) || isBaroqueChurch(b);
   const fallback = masonryHall ? '#e4d3b3' : kind === 'office' ? '#889da8' : kind === 'panel' ? '#d7cdbb' : churchStone ? CHURCH_STONE : stone ? TOWER_STONE : FACADES[Math.floor(seed * FACADES.length)];
   const profile = modernFacadeProfile(b.id);
-  const facade = marketFront(b) ? '#eed9af' : vitusMasonry(b) ? VITUS_STONE : profile?.color ?? FACADE_HOUSES.get(b.id)?.color ?? (HOUSE_COLOURS.get(b.id) ?? (b.c ? safeColor(b.c, fallback) : fallback));
+  const academy = b.id === STRAKA || b.id === 480200018 || b.id === 480200014;
+  const facade = academy ? '#e5cfac' : marketFront(b) ? '#eed9af' : vitusMasonry(b) ? VITUS_STONE : profile?.color ?? FACADE_HOUSES.get(b.id)?.color ?? (HOUSE_COLOURS.get(b.id) ?? (b.c ? safeColor(b.c, fallback) : fallback));
   const modern = !masonryHall && (kind === 'modern-residential' || kind === 'panel' || kind === 'hall' || b.h > 32 || area > 4000 || MODERN_TYPES.has(b.t ?? ''));
   const hallRise = districtHallRoofRise(b);
   const canopy = isOpenCanopy(b);
@@ -1052,14 +1058,14 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   // Střecha bez stěn je plechová nebo z lepenky, tašky jen podle materiálu či barvy z OSM.
   // Barva z profilu památky platí přede vším, výslovný materiál nebo barva z OSM má přednost před roof-colours.json.
   const seen = !profile?.roof && !canopy && b.roofColour && !b.rm?.trim() && !b.rc?.trim() ? ROOF_TONES[b.roofColour] : undefined;
-  const covering = b.id === STRAKA ? 'slate' : profile?.roof ? 'metal' : !seen ? roofCover(b, canopy ? 'flat' : roofShape, modern && !(surveyedPitch && kind !== 'hall')) : seen.kind === 'red' && roofShape === 'flat' ? 'metal'
+  const covering = academy ? 'slate' : profile?.roof ? 'metal' : !seen ? roofCover(b, canopy ? 'flat' : roofShape, modern && !(surveyedPitch && kind !== 'hall')) : seen.kind === 'red' && roofShape === 'flat' ? 'metal'
     : seen.kind === 'grey' && roofShape !== 'flat' && FAMILY_TYPES.has(b.t ?? '') ? 'slate' : SEEN_COVER[seen.kind];
   // Typologie nesmí nahradit výslovný materiál z OSM.
   // Drážky plechu patří na šikmou střechu, na ploché leží hladký pás nebo štěrk.
   const surface = b.rm?.trim() ? undefined : canopy ? (area >= 300 && !b.rc && roofShape === 'flat' ? 'membrane' : undefined) : flatCover(kind, roofShape) ?? (roofShape === 'flat' && covering === 'metal' ? 'membrane' : undefined);
   const mean = seen ? roofShape === 'flat' ? seen.flat : seen.pitched : surface === 'gravel' ? '#a59f92' : surface === 'membrane' ? '#737674'
     : covering === 'metal' ? FLAT_ROOF : covering === 'slate' ? '#555b65' : covering === 'copper' ? '#5f8f7d' : ROOFS[Math.floor(hash01(b.id + 7) * ROOFS.length)];
-  const roof = b.id === STRAKA ? '#595b62' : b.id === LAZANSKY ? '#45474c' : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
+  const roof = academy ? '#595b62' : b.id === LAZANSKY ? '#45474c' : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
   return { facade, roof, roofShape, covering, surface, area, kind, hallRise };
 }
 
@@ -1229,8 +1235,9 @@ function farSlots(index: ArrayLike<number>, end: number, parts: readonly { x: nu
 
 /** Přídavky mají vlastní rozsahy na konci indexu kvadrantu. */
 function addFacadeDetails(gb: Builder, info: PlacedBuilding, ranges: NearRange[] | null, eaves?: (number | undefined)[][]): void {
+  if (info.rec.id === LETNA_CHATEAU) return;
   const { rec } = info;
-  if (rec.id === PRACHARNA || strakaDome(rec)) return;
+  if (rec.id === PRACHARNA || strakaDome(rec) || isPetrinChurch(rec.id)) return;
   const portal = PORTALS.get(rec.id)?.add, at = portal && portalAt(info);
   if (portal && at) {
     const start = gb.i;
@@ -1244,7 +1251,7 @@ function addFacadeDetails(gb: Builder, info: PlacedBuilding, ranges: NearRange[]
     return;
   }
   if (isCastle(rec.id)) {
-    for (const { tris, ...at } of castleRounds(rec.id)) { const start = gb.i; writeCastle(gb, tris); ranges?.push({ ...at, start, count: gb.i - start, ultra: true }); }
+    for (const { tris, ...at } of castleRounds(rec.id)) { const start = gb.i; writeCastle(gb, tris, undefined, false, info.streetHeight); ranges?.push({ ...at, start, count: gb.i - start, ultra: true }); }
     return;
   }
   // arkýř do ulice; nad podloubím ne (krakorec by zasahoval do oblouků)
@@ -1295,7 +1302,7 @@ export function buildTileGeometry(list: PlacedBuilding[], hidden: (b: BuildingRe
   const eaves = (info: PlacedBuilding) => ownEaves(info, NaN, NaN);
   const shared = wallPlan(list.filter((info) => !hidden(info.rec)), NaN, NaN);
   list = list.filter((info) => !shared.hidden.has(info));
-  for (const info of list) if (!hidden(info.rec)) addBuilding(gb, info, false, false, false, eaves(info), shared.cuts.get(info));
+  for (const info of list) if (!hidden(info.rec)) addBuilding(gb, info, false, false, false, eaves(info), shared.cuts.get(info), lowerWing(info, list));
   // jemné pasy Hradu jsou jen pro Ultra a bez rozsahů by se kreslily vždy
   for (const info of list) if (!hidden(info.rec) && !isCastle(info.rec.id)) addFacadeDetails(gb, info, null, info.orielEdge === undefined ? undefined : eaves(info));
   return gb.finish();
@@ -1356,7 +1363,7 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
       const keepWindows = KEEP_WINDOWS.get(info.rec.id) === `${midX},${midZ}`;
       const market = midX === -1250 && midZ === 250;
       addBuilding(gb, info, keepCornice(info) || keepWindows,
-        senovazneTile || market || courtBlock || shell || (midX === 750 && midZ === 750) || (midX === -250 && midZ === -250), market || courtBlock || josefov, ownEaves(info, midX, midZ), shared.cuts.get(info));
+        senovazneTile || market || courtBlock || shell || (midX === 750 && midZ === 750) || (midX === -250 && midZ === -250), market || courtBlock || josefov, ownEaves(info, midX, midZ), shared.cuts.get(info), lowerWing(info, list));
       if (info.iprRoof) caps?.add(gb, i, v);
     }
     const start = gb.i;
@@ -1852,14 +1859,29 @@ function wallPlan(list: readonly PlacedBuilding[], midX: number, midZ: number): 
 /** jen pro testy a měření: co by se v dlaždici vynechalo */
 export const tileWallPlan = (list: readonly PlacedBuilding[], midX: number, midZ: number): ReturnType<typeof wallPlan> => wallPlan(list, midX, midZ);
 
+// Oba díly od measuredWing sdílejí původní obrys i přesné souřadnice konců řezu.
+function lowerWing(info: PlacedBuilding, list: readonly PlacedBuilding[]): PlacedBuilding | undefined {
+  const { whole, id } = info.rec;
+  return whole && hasMeasuredWing(id) ? list.find(b => b.rec.id === id && b.rec.whole === whole && b.top < info.top) : undefined;
+}
+
+function reverseEdge(p: ArrayLike<number>, ax: number, az: number, bx: number, bz: number): boolean {
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    if (p[j] === bx && p[j + 1] === bz && p[i] === ax && p[i + 1] === az) return true;
+  }
+  return false;
+}
+
 function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false, reduceEaves = false, profiles = false,
-  eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>): void {
+  eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>, lower?: PlacedBuilding): void {
   const { rec } = info;
+  if (isPetrinChurch(rec.id)) return petrinChurch(gb, rec.id, info.base);
   if (strakaDome(rec)) return strakaRoof(gb, rec, info.base, info.top);
   if (rec.id === STRAKA && rec.p.length > 20) strakaChimneys(gb, info.top);
+  if (rec.id === LETNA_CHATEAU) return letnaChateau(gb, info.base);
   if (rec.id === PRACHARNA) return pracharna(gb, info.base);
   if (rec.t === 'balcony' && info.balconies?.length) return;
-  if (isCastle(rec.id)) return addCastle(gb, rec);
+  if (isCastle(rec.id)) return addCastle(gb, rec, undefined, false, info.streetHeight);
   if (isPortal(rec.id)) {
     const portal = PORTALS.get(rec.id)?.add;
     portal?.(gb, info.base, 'body');
@@ -1959,6 +1981,23 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       // Pod oběma vlastními průčelími zachováme původní výlohy, portály i podloubí.
       const trcka = rec.id === TRCKA && !ri && (i === 11 || i === 13);
       const eave = trcka ? info.base + ARCADE_H : level?.top ?? crown?.walls.get(i) ?? own ?? defaultEave;
+      if (!ri && lower && reverseEdge(lower.rec.p, ax, az, bx, bz)) {
+        // Na společné hraně začínají patra až nad nižší střechou, bez druhého přízemí.
+        // Pod hřebenem šikmé střechy musí zůstat plná zeď až k jejímu okapu.
+        const bottom = lower.iprRoof?.eave ?? lower.top - facadeRoofHeight(lower.rec);
+        const cap = Math.min(eave, lower.top);
+        if (bottom < cap) wallQuad(gb, [ax, bottom, az], [bx, bottom, bz], [bx, cap, bz], [ax, cap, az], nx, 0, nz, PLAIN);
+        const height = eave - lower.top;
+        if (height > 0) {
+          const width = height >= 2.6 && len >= MIN_WINDOW_WALL ? snapFacade(len) : 0;
+          const pack = packFacade(UPPER_START + height, wallRunStyle(style, len, false, false));
+          const at = (x: number, z: number, u: number, v: number) =>
+            gb.vert(x, lower.top + v, z, nx, 0, nz, u, UPPER_START + v, width, pack);
+          facingQuad(gb, at(ax, az, 0, 0), at(bx, bz, len, 0), at(bx, bz, len, height), at(ax, az, 0, height), nx, 0, nz);
+        }
+        u += len;
+        continue;
+      }
       if (own !== undefined) raisedWalls.push({ a: [ax, az], b: [bx, bz], top: own });
       const split = level?.split ?? lastFloor;
       const groundV = info.base - yBase; // v=0 na úrovni nejnižšího terénu
@@ -2235,9 +2274,11 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
 /** Pochozí trojúhelníky náhradní krytiny z OSM. IPR střechy dodá packWalkableRoofFaces přímo z modelu. */
 export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | null {
   const { rec } = info;
-  if (strakaDome(rec)) {
+  if (strakaDome(rec) || isPetrinChurch(rec.id) || rec.id === LETNA_CHATEAU) {
     const roof = new Builder(true);
-    strakaRoof(roof, rec, info.base, info.top, undefined, true);
+    if (rec.id === LETNA_CHATEAU) letnaChateau(roof, info.base, undefined, true);
+    else if (isPetrinChurch(rec.id)) petrinChurch(roof, rec.id, info.base, undefined, true);
+    else strakaRoof(roof, rec, info.base, info.top, undefined, true);
     for (let i = 0; i < roof.i; i += 3) {
       const [a, b, c] = roof.idx.subarray(i, i + 3);
       if (roof.nor[a * 3 + 1] > 0) roof.supportTriangle(a, b, c);
@@ -2779,8 +2820,10 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
+    if (isPetrinChurch(b.id)) { petrinChurch(gb, b.id, base, [tx, tz]); continue; }
     if (strakaDome(b)) { strakaRoof(gb, b, base, base + b.h, [tx, tz]); continue; }
     if (b.id === STRAKA && b.p.length > 20) strakaChimneys(gb, base + b.h, [tx, tz]);
+    if (b.id === LETNA_CHATEAU) { letnaChateau(gb, base, [tx, tz]); continue; }
     if (b.id === PRACHARNA) { pracharna(gb, base, [tx,tz]); continue; }
     if (replacement) {
       const start = gb.v, first = gb.i;
@@ -2948,12 +2991,13 @@ export function simplifyLodList<T extends { b: LodBuilding }>(list: T[], minArea
   const out: T[] = [];
   for (const it of list) {
     const p = it.b.p;
-    // Tři báně určují siluetu akademie i za prahem plošného filtru.
-    if (strakaDome(it.b)) { out.push(it); continue; }
+    // Zachovat i za prahem plošného filtru báně akademie a siluetu sv. Vavřince.
+    if (strakaDome(it.b) || it.b.id === PETRIN_CHURCH) { out.push(it); continue; }
     // Obdélník místo křídla by zasáhl do druhé části. Zachovat i malé dvorní části.
     if (it.b.fixedTop && hasLowerWing(it.b.id)) { out.push(it); continue; }
     // Tenké desky musejí zůstat čitelné i v LOD2, nejen velká společná střecha. Přístřešek zastávky už tam vidět není.
     if (keepCanopies && Math.abs(ringArea(p)) >= CANOPY_LOD_AREA && isOpenCanopy(it.b)) { out.push(it); continue; }
+    if (it.b.id === LETNA_CHATEAU) { out.push(it); continue; }
     if (isCityWall(it.b) || p.length < 6 || Math.abs(ringArea(p)) < minArea) continue;
     // U zkoseného nároží by opsaný obdélník schoval čelo za novou stěnu.
     const rect = p.length > 8 && modernFacadeProfile(it.b.id)?.code !== CORNER_CODE.seifertova ? minAreaRect(p) : null;

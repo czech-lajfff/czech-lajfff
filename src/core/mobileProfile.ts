@@ -9,9 +9,12 @@ export interface MobileProfile {
 
 /** Rozměry obrazovky jsou v CSS pixelech. Otočení ani lišta prohlížeče nemění třídu zařízení.
  * Hrubý ukazatel nestačí, dotykový notebook má dál výchozí nastavení počítače. */
-export function mobileProfile(device: DeviceInfo, userAgent: string, width: number, height: number): MobileProfile | null {
-  if (!device.touch || !identifyBrowser(userAgent).mobile) return null;
+export function mobileProfile(device: DeviceInfo, userAgent: string, width: number, height: number, maxTouchPoints = 0): MobileProfile | null {
+  if (!device.touch) return null;
   const { gpu, memory, cores } = device;
+  // Safari na iPadu může mít totožný user agent s Macem (WWDC19, přednáška 203).
+  const desktopIPad = maxTouchPoints > 1 && /\bMacintosh\b/i.test(userAgent) && /\bApple GPU\b/i.test(gpu ?? '');
+  if (!desktopIPad && !identifyBrowser(userAgent).mobile) return null;
   if (isSoftwareRenderer(gpu) || (memory ?? Infinity) <= 4 || (cores ?? Infinity) <= 2) {
     return { quality: 'low', fpsLimit: 30 };
   }

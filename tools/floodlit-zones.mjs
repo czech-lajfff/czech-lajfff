@@ -24,6 +24,9 @@ const SPECS = [
   { name: 'Pražský hrad: kostel Všech svatých', names: ['Všech svatých'], near: [-1350, -365, 60] },
   { name: 'Pražský hrad: Rožmberský palác', names: ['Rožmberský palác'] },
   { name: 'Bazilika sv. Jiří', names: ['Bazilika svatého Jiří', 'Jiřský klášter'] },
+  // Reflektory na paláci a věži, u brány jen lucerny: https://commons.wikimedia.org/wiki/File:Lobkovic_no%C4%8Dn%C3%AD.JPG
+  { name: 'Pražský hrad: Lobkowiczký palác', ids: [3367881] },
+  { name: 'Pražský hrad: Černá věž', ids: [422194037] },
   { name: 'Pražský hrad: Staré proboštství', names: ['Staré proboštství'], near: [-1520, -330, 100] },
   { name: 'Arcibiskupský palác', names: ['Arcibiskupský palác'] },
   { name: 'Loreta', names: ['Loreta'], near: [-2120, -200, 100] },

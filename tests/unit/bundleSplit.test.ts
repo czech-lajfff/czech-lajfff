@@ -128,6 +128,8 @@ describe('i18n bootStrings a líné načítání jazyka', () => {
         const { spokenDistance } = await import('../../src/roads/navLogic');
 
         i18n.setLanguage(activeLang);
+        // Upozornění se vykreslí synchronně, než se dokončí načtení slovníku.
+        expect(i18n.t('ui.compat.cellular')).toBe((activeLang === 'cs' ? cs : en)['ui.compat.cellular']);
         await i18n.ensureLanguage(activeLang);
         expect(loadedLangs).toEqual([activeLang]);
 

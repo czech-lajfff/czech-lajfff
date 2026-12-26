@@ -208,6 +208,16 @@ describe('aplikace skupiny a dočasná relace', () => {
     own.deleteSave();
     expect(own.autoSaveOff).toBeUndefined();
     expect(notes).toEqual(['neukládá se']);
+    const screen = await import('../../src/ui/CrashScreen');
+    const show = vi.spyOn(screen, 'showCrash').mockImplementation(() => {});
+    try {
+      Object.assign(game, {
+        telemetry: { frames: { stats: vi.fn() } }, renderer: { setAnimationLoop: vi.fn() },
+        audio: { stopEngine: vi.fn(), stopSirens: vi.fn() }, input: { unlock: vi.fn() },
+      });
+      game['crash']('gpu');
+      expect(show).toHaveBeenCalledWith('gpu', null, expect.any(Function));
+    } finally { show.mockRestore(); }
     expect(write).not.toHaveBeenCalled();
   }, 60_000);
 });

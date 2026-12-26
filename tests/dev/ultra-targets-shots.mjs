@@ -70,7 +70,10 @@ try {
       const x = new Uint32Array(a.buffer), y = new Uint32Array(b.buffer);
       let different = 0;
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) different++;
-      counts.push({ off, different, colors: new Set(x).size });
+      const { renderTargetBright, renderTargetsHorizontal, renderTargetsVertical } = live.bloom;
+      const allocated = [renderTargetBright, ...renderTargetsHorizontal, ...renderTargetsVertical]
+        .filter(t => r.properties.get(t.texture).__webglTexture).length;
+      counts.push({ off, different, colors: new Set(x).size, allocated });
     }
     before.dispose();
     return { shots, counts, width, height, error: gl.getError() };
@@ -98,5 +101,6 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(report.error, 0);
     assert.ok(report.counts.every(c => c.different === 0 && c.colors > 200));
+    assert.deepEqual(report.counts.map(c => c.allocated), [11, 11, 11, 11, 11, 0, 11]);
   }
 } finally { await browser.close(); }

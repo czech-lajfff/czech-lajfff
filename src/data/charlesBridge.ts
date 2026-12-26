@@ -99,10 +99,26 @@ export const KAMPA_STAIRS: { from: [number, number]; to: [number, number]; steps
 /**
  * Severní zdi nájezdu u Staroměstské mostecké věže.
  * OpenStreetMap © přispěvatelé, ODbL: barrier=wall 1420959337 a 1420959338, uzly stažené 25. 12. 2026.
- * První uzel 1083674663 je nároží věže (budova 839278890). Mezi zdmi je mezera asi 2 m u pěšiny 26937453
- * na nižší terasu s vyhlídkou a schody 253791778; terasa ve hře zatím chybí.
+ * První uzel 1083674663 je nároží věže (budova 839278890). Mezi zdmi je zavřená branka
+ * u pěšiny 26937453. Schody 253791778 na vyhlídku jsou na opačné straně věže.
  */
 export const CHARLES_APPROACH_WALLS: { id: number; nodes: [number, number][] }[] = [
   { id: 1420959337, nodes: [[50.0862066, 14.4137014], [50.0861946, 14.4137840], [50.0861855, 14.4138470]] },
   { id: 1420959338, nodes: [[50.0861825, 14.4138744], [50.0861788, 14.4138991], [50.0861778, 14.4139257], [50.0861788, 14.4139445], [50.0861807, 14.4139611], [50.0861852, 14.4139807], [50.0861904, 14.4139988]] },
+];
+
+/**
+ * Jižní pata Staroměstské mostecké věže v místních metrech.
+ * OpenStreetMap © přispěvatelé, ODbL: budova 93479848, jihozápadní a jihovýchodní nároží.
+ * Z fotografií z Vltavy (VltavaTour 3088, 3114) pata padá svislou kamennou zdí do vody.
+ */
+export const CHARLES_TOWER_SOUTH: [number, number][] = [[-557.30, 151.80], [-546.70, 154.70]];
+
+/**
+ * Říční hrana severní terasy Křižovnického náměstí v místních metrech.
+ * Obrys z OSM square 19439710. Z věže (Wikimedia: Staroměstská mostecká věž a Křižovnické náměstí)
+ * a z Vltavy je na hraně náměstí kovové zábradlí; na západní straně ústí schody 253791778.
+ */
+export const CHARLES_NORTH_TERRACE: [number, number][] = [
+  [-543.20, 123.90], [-553.00, 121.80], [-557.10, 138.30], [-554.20, 138.70], [-554.40, 141.10],
 ];

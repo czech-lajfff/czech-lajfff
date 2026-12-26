@@ -5,7 +5,6 @@
 //
 // node tools/ipr-3d/p8-v12-inventory.mjs --raw=… --praha7=… --praha8=… --out=… [--write-batch]
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +16,7 @@ import { matchBuildingWindow, readBuildingSheets } from './building-sheets.mjs';
 import { encodeBuildingTiles, TILE_VERSION } from './tiles.mjs';
 import { packIprFile } from './file-pack.mjs';
 import { ATTRIBUTION, LICENSE, fileDigest, rawDirectory } from './sources.mjs';
+import { sheetExtent } from './sheet-extent.mjs';
 import { multiArea } from './geometry.mjs';
 import { toLocal } from '../lib/proj.mjs';
 import { krovakBounds } from './projection.mjs';
@@ -52,14 +52,6 @@ function localGeometry(g) {
 }
 const polygons = [localGeometry(features7[0].geometry), localGeometry(features8[0].geometry)];
 
-function sheetExtent(rawPath, source) {
-  const header = execFileSync('sh', ['-c', 'unzip -p "$1" "$2" | head -c 100', 'sh',
-    join(rawPath, source.file), `${source.stem}.shp`], { encoding: 'buffer', maxBuffer: 1024 });
-  if (header.length !== 100 || header.readInt32BE(0) !== 9994 || header.readInt32LE(28) !== 1000) {
-    throw new Error(`Neplatná SHP hlavička listu ${source.sheet}.`);
-  }
-  return [36, 44, 52, 60].map(offset => header.readDoubleLE(offset));
-}
 function coveredBySheetUnion(box, extents) {
   const cuts = [box[1], box[3], ...extents.flatMap(e => [e[1], e[3]])
     .filter(y => y > box[1] && y < box[3])].sort((a, b) => a - b);
@@ -118,7 +110,7 @@ try {
       .filter(row => idCount.get(row.id) === 1);
     const { sources, objects } = await readBuildingSheets(raw, batch, terrain.waterLevelAsl);
     for (const s of sources) sourceRows.set(s.sheet, s);
-    const sheetExtents = sources.map(source => sheetExtent(raw, source));
+    const sheetExtents = await Promise.all(sources.map(source => sheetExtent(raw, source)));
     const { rows: matches, outlineCount } = tempSelection.length
       ? matchBuildingWindow(worldDir, batch, objects, tempSelection) : { rows: [], outlineCount: 0 };
     perTile.push({ tile: label, osmInTile: worldTile.buildings.length, scoped: scoped.length,

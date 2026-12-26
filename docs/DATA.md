@@ -38,31 +38,40 @@ BACKUP_ROOT=/mnt/prague-backup  # nahraď skutečnou cestou
 (
   set -eu
   mountpoint -q "$BACKUP_ROOT"
+  git diff --quiet HEAD -- tools package.json package-lock.json
+  test -z "$(git ls-files --others --exclude-standard -- tools)"
   node tools/data-manifest.mjs check
   backup_dir=$(mktemp -d "$BACKUP_ROOT/prague-data-$(date -u +%F)-XXXXXX")
   tar -czf "$backup_dir/data-raw.tar.gz" data-raw tools/data/data-raw.manifest.json
   git rev-parse HEAD > "$backup_dir/revision.txt"
+  cp tools/data/data-raw.manifest.json "$backup_dir/manifest.json"
   cd "$backup_dir"
-  sha256sum data-raw.tar.gz revision.txt > SHA256SUMS
+  sha256sum data-raw.tar.gz revision.txt manifest.json > SHA256SUMS
   sha256sum -c SHA256SUMS
   printf 'Záloha: %s\n' "$backup_dir"
 )
 ```
 
-Ověření a rozbalení do prázdného dočasného adresáře (nastav cestu ke konkrétní záloze):
+Pokud první dvě kontroly Gitu zastaví příkaz, nejdřív ověř změny nástrojů a závislostí. Samotné SHA v takovém případě nepopisuje použitou pipeline. Zapiš datum, SHA revize a výstup `sha256sum "$backup_dir/SHA256SUMS"` do provozního záznamu mimo zálohovací disk. Proměnnou `backup_dir` nastav podle vypsané cesty, protože blok běží v podshellu.
+
+Po odpojení a opětovném připojení disku ověř kontrolní součet souboru `SHA256SUMS` proti záznamu. Pro zkoušku použij čistou kopii repozitáře na uložené revizi a prázdný dočasný adresář. U starších záloh bez samostatného `manifest.json` použij ke srovnání původní schválený manifest.
 
 ```sh
 backup_dir=/mnt/prague-backup/prague-data-YYYY-MM-DD-XXXXXX
 (
   set -eu
   (cd "$backup_dir" && sha256sum -c SHA256SUMS)
+  test "$(git rev-parse HEAD)" = "$(cat "$backup_dir/revision.txt")"
   restore_dir=$(mktemp -d)
   tar -xzf "$backup_dir/data-raw.tar.gz" -C "$restore_dir"
+  cmp "$backup_dir/manifest.json" "$restore_dir/tools/data/data-raw.manifest.json"
   node tools/data-manifest.mjs check --raw="$restore_dir/data-raw" \
     --manifest="$restore_dir/tools/data/data-raw.manifest.json"
   printf 'Ověřená obnova: %s\n' "$restore_dir"
 )
 ```
+
+Úspěšná zkouška musí vypsat shodu součtů, počet souborů podle manifestu a cestu k ověřené obnově. Zapiš je k revizi. Při jakékoli neshodě ponech původní data i zálohu beze změny, ulož výpis chyby a vyzkoušej předchozí ověřený snímek. Nový manifest by neshodu zakryl.
 
 Teprve při shodě odlož starý `data-raw/` i manifest a nahraď je ověřenou dvojicí. Opět spusť `check` v kořeni. Při reprodukci sestavuj na revizi uložené v `revision.txt`.
 

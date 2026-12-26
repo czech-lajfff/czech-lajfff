@@ -1,6 +1,6 @@
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
-// Letenský tunel ve výchozím distribuovaném grafu; --before pořídí stejné reference na main.
+// Letenský tunel ve výchozím distribuovaném grafu; --before patří k historickému grafu bez tunelů.
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -80,7 +80,7 @@ try {
           r.info.autoReset = true;
           r.render(g.scene, g.camera);
           const v = [r.info.render.calls, r.info.render.triangles];
-          const mesh = g.roads.tunnelModels?.[0]?.mesh;
+          const mesh = g.roads.tunnelModels?.find(model => model.bores.some(b => b.id === 28273612))?.mesh;
           // Stejný snímek bez tunelu: odlišit cenu modelu od kolísání postav a LOD.
           if (mesh) {
             const visible = mesh.visible;
@@ -106,7 +106,7 @@ try {
       const route = roads.graph.routeXZ(76, -1220, 380, -891, 'car', 50);
       return !roads.graph.d.tunnels && !vehicles.bores?.length && !!route && !route.underground;
     });
-    assert.ok(surface, 'Bez náhledu musí navigace vést po povrchu');
+    assert.ok(surface, 'Režim --before vyžaduje historická data bez tunelů');
   } else {
     const navigation = await page.evaluate(async () => {
       const g = window.game, graph = g.roads.graph;

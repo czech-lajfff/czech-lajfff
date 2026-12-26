@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { interiorExitSpot, loadedSpot } from '../../src/interiors/interiorExit';
+import { interiorExitSpot, loadedSpot, streetExitSpot } from '../../src/interiors/interiorExit';
 import { Collision } from '../../src/world/Collision';
 
 const terrain = { bbox: { minX: -500, minZ: -500, maxX: 500, maxZ: 500 }, heightAt: () => 5, water: { pool: () => 0, levels: [0] } };
@@ -100,4 +100,16 @@ describe('uložená poloha při načtení', () => {
     expect(c.resolve(spot.x, spot.z, 0.3, y, 1.8).hit).toBe(false);
     expect(loadedSpot(c, 10.6, 0, 5)).toEqual({ x: 10.6, z: 0, heightHint: 5 });
   });
+});
+
+it('při vstupu z vozovky hledá chodník u dveří, ne přes ulici od místa stisku E', () => {
+  const collision = new Collision(terrain as never, bridges as never);
+  const road = { t: 'residential', w: 3.5, p: [2, -20, 2, 20] };
+  const world = { tilesNear: () => [{ data: { roads: [road] } }] } as never;
+  const door = { x: 0, z: 0 };
+  const at = streetExitSpot(collision, { x: 2.1, z: 0, heightHint: 5 }, world, door);
+  expect(at.x).toBeLessThanOrEqual(0.25);
+  expect(Math.hypot(at.x, at.z)).toBeLessThanOrEqual(3);
+  const safe = { x: -1, z: 0, heightHint: 5 };
+  expect(streetExitSpot(collision, safe, world, door)).toEqual(safe);
 });

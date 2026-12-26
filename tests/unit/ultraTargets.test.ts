@@ -29,3 +29,22 @@ it('zastínění, zrcadlení a opar střídají dva cíle bez čtení z právě 
   }
   pipeline.dispose();
 });
+
+it('vypnutí záře vrátí všech jedenáct cílů jednou při každém přechodu', () => {
+  const renderer = { getDrawingBufferSize: () => new Vector2(2160, 1350) };
+  const pipeline = new UltraPipeline(renderer as unknown as WebGLRenderer);
+  const bloom = pipeline['bloom'];
+  const targets = [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical];
+  const released: WebGLRenderTarget[] = [];
+  for (const target of targets) target.addEventListener('dispose', () => released.push(target));
+  expect(targets).toHaveLength(11);
+  for (let i = 0; i < 2; i++) {
+    pipeline.setParts(['ao']);
+    expect(released).toHaveLength(0);
+    pipeline.setParts(['bloom']);
+    pipeline.setParts(['bloom', 'air']);
+    expect(released).toEqual(targets);
+    released.length = 0;
+  }
+  pipeline.dispose();
+});

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { sanitizeJobs } from '../../src/save/jobs';
 import { Courier } from '../../src/activities/Courier';
 import type { Places } from '../../src/activities/Places';
 import type { GameCtx } from '../../src/core/ctx';
@@ -17,7 +18,7 @@ function accept(kind: 'van' | 'ebike', id = 5) {
   const phone = { extraApps: [] as { open: () => [string, string]; act: (a: string, v?: string) => [string, string] }[] };
   const start = vi.fn((_kind: string, _offer: { limit: number }, _hooks?: unknown, _resume?: Record<string, number>) => true);
   const missions = { ratings: {}, current: { id: 'courier:1' }, busy: () => false, start, refreshTarget: vi.fn(), expire: vi.fn(), radio: { send: vi.fn() } };
-  const courier = new Courier(ctx, { current: { kind, pos: { x: 0, y: 0, z: 0 }, heading: 0 }, vehicles: [] } as unknown as VehicleManager, phone as unknown as Phone, vi.fn(),
+  const courier = new Courier(ctx, { current: { kind, pos: { x: 0, y: 0, z: 0 }, heading: 0 }, vehicles: [], addVehicle: vi.fn() } as unknown as VehicleManager, phone as unknown as Phone, vi.fn(),
     missions as unknown as RoadMissions, () => ({ routeXZ: () => ({ length: 900 }) }) as unknown as RoadGraph, {} as PeopleRenderer, { doors: [] } as unknown as Places);
   const place = (x: number, z: number, label: string) => ({ x, z, label }), groceries = kind === 'van';
   courier.accept({ id, shop: place(100, 0, 'Výdej'), drop: place(600, 0, 'A'), extra: [place(900, 500, 'B'), place(-800, 200, 'C')], groceries, basket: false });
@@ -94,4 +95,12 @@ it('škoda z jízdy se po načtení nesmaže, sníží nejbližší předání',
   next.courier.order = null;
   next.courier.loadJob(saved);
   expect(next.start.mock.lastCall![3]).toEqual({ step: 0, clock: 90, ...loss, damage: 120 });
+});
+
+it('uložení hned po přijetí nákupu zachová dodávku i před prvním snímkem', () => {
+  const { courier, missions } = accept('van');
+  Object.assign(missions.current, { clock: 0 });
+  const saved = sanitizeJobs(JSON.parse(JSON.stringify(courier.saveJob())));
+  expect(saved.courierRun).toMatchObject({ loaded: false, done: 0, vehicle: { kind: 'van' } });
+  expect(saved.courierRun?.stops).toHaveLength(3);
 });

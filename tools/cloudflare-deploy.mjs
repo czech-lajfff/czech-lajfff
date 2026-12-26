@@ -36,10 +36,14 @@ export function takeFiles(source, name, config = CONFIG) {
   return join(config, name, 'wrangler.jsonc');
 }
 
-/** Simulace smí běžící verzi nahradit, jen když sestavení její data opravdu načetlo; jinak by otevřené karty přišly o soubory. */
-export function checkPrevious(files, hostname) {
+/** Simulace smí nahradit jen tu běžící verzi, jejíž data sestavení přibalilo; jinak by otevřené karty přišly o soubory. */
+export async function checkPrevious(files, hostname, get = fetch) {
   const { previous } = JSON.parse(readFileSync(join(files, 'soubory.json'), 'utf8'));
-  if (!/^[a-f0-9]{40}$/.test(previous ?? '')) throw new Error(`Na ${hostname} už naše verze je, sestavení ale její data nenačetlo. Nic se nenahrálo; až bude adresa dostupná, spusťte nasazení znovu.`);
+  const live = await get(`https://${hostname}/version.json`, { signal: AbortSignal.timeout(30_000) })
+    .then(async (r) => (r.ok ? (await r.json()).commit : `stav ${r.status}`)).catch((e) => e.cause?.code ?? e.name);
+  if (!/^[a-f0-9]{40}$/.test(live ?? '') || live !== previous) {
+    throw new Error(`Na ${hostname} běží jiná verze (${live}), než jejíž data sestavení přibalilo (${previous ?? 'žádná'}). Nic se nenahrálo; spusťte celý běh znovu.`);
+  }
 }
 
 /** Volání API; v chybách je jen cesta a odpověď, nikdy token ani číslo účtu. */
@@ -67,14 +71,20 @@ export async function activeVersion(api, name) {
 
 /**
  * Wrangler mimo terminál bez ptaní přepíše cizí Worker, adresu i záznam DNS. Před prvním připojením proto ověří, že nic
- * z toho nepatří někomu jinému. Vrací true, když adresa už míří na náš Worker.
+ * z toho nepatří někomu jinému. Vrací, zda adresa už míří na náš Worker (attached), a jeho běžící verzi (previous);
+ * verze se čte jen jednou, aby všechny další kontroly i návrat platily pro tutéž odpověď.
  */
 export async function checkOwnership(api, name, hostname) {
   const [domain] = (await api(`/accounts/:account/workers/domains?hostname=${hostname}`)).filter((d) => d.hostname === hostname);
-  if (domain?.service === name) return true;
-  if (domain) throw new Error(`Adresa ${hostname} patří Workeru „${domain.service}“. Nic se nenahrálo.`);
+  if (domain && domain.service !== name) throw new Error(`Adresa ${hostname} patří Workeru „${domain.service}“. Nic se nenahrálo.`);
 
-  if (await activeVersion(api, name)) {
+  const previous = await activeVersion(api, name);
+  if (domain) {
+    // Bez známé verze by se nasazení tvářilo jako první: bez kontroly dat a bez možnosti návratu.
+    if (!previous) throw new Error(`Adresa ${hostname} je připojená, ale Cloudflare nevrátil běžící verzi Workeru „${name}“. Nic se nenahrálo.`);
+    return { attached: true, previous };
+  }
+  if (previous) {
     // Naše předchozí první nasazení mohlo skončit mezi nahráním a připojením adresy.
     const { items } = await api(`/accounts/:account/workers/scripts/${name}/versions`);
     if (!items[0]?.annotations?.['workers/message']?.startsWith(MESSAGE)) throw new Error(`Worker „${name}“ už existuje a nenahrálo ho toto nasazení. Nic se nenahrálo.`);
@@ -89,7 +99,7 @@ export async function checkOwnership(api, name, hostname) {
     throw new Error(`Před prvním připojením ${hostname} je potřeba ověřit DNS, token ale nemá pro ${ZONE} práva Zone Read a DNS Read. Nic se nenahrálo.`);
   }
   if (records.length) throw new Error(`${hostname} má v DNS vlastní záznam (${records.map((r) => r.type).join(', ')}). Nic se nenahrálo; záznam musí odebrat vlastník.`);
-  return false;
+  return { attached: false, previous };
 }
 
 /** Vrátí provoz na danou verzi. */
@@ -113,9 +123,8 @@ async function main() {
   const { name, routes } = JSON.parse(readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
   const hostname = routes[0].pattern, api = createApi(token, account);
 
-  const attached = await checkOwnership(api, name, hostname);
-  const previous = await activeVersion(api, name);
-  if (worker === 'simulace' && attached && previous) checkPrevious(join(dirname(file), 'soubory'), hostname);
+  const { attached, previous } = await checkOwnership(api, name, hostname);
+  if (worker === 'simulace' && attached) await checkPrevious(join(dirname(file), 'soubory'), hostname);
   console.log(`${name} → ${hostname}: ${previous ? 'nová verze' : 'první nasazení'}`);
   try {
     run(process.execPath, [wrangler, 'deploy', '-c', file, '--message', MESSAGE + commit], {

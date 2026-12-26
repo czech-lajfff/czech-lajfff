@@ -26,6 +26,12 @@ const northAt = (north: number[], cum: number[], s: number) => {
   const t = Math.max(0, Math.min(1, (s - cum[i]) / (cum[i + 1] - cum[i] || 1)));
   return north[i] + (north[i + 1] - north[i]) * t;
 };
+const southAt = (south: number[], cum: number[], s: number) => {
+  let i = 0;
+  while (i < cum.length - 2 && cum[i + 1] < s) i++;
+  const t = Math.max(0, Math.min(1, (s - cum[i]) / (cum[i + 1] - cum[i] || 1)));
+  return -(south[i] + (south[i + 1] - south[i]) * t);
+};
 /** parapet nájezdu: kámen zevnitř i zvenku, v mezeře kovová branka */
 function approachRails(m: Mason, a: CharlesApproach): void {
   const wall = (pts: [number, number, number, number][]) => {
@@ -51,6 +57,22 @@ function approachRails(m: Mason, a: CharlesApproach): void {
   };
   for (const run of a.north) wall(run);
   if (a.south.length > 1) wall(a.south);
+  if (a.terrace.length > 1) {
+    for (let i = 0; i + 1 < a.terrace.length; i++) {
+      const [ax, az, ay] = a.terrace[i], [bx, bz, by] = a.terrace[i + 1];
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      if (len > 1.6) continue;
+      m.rod(V(ax, ay + 0.12, az), V(bx, by + 0.12, bz), 0.03, IRON, 5);
+      m.rod(V(ax, ay + RAIL, az), V(bx, by + RAIL, bz), 0.03, IRON, 5);
+      const n = Math.ceil(len / 0.22);
+      for (let j = 0; j <= n; j++) {
+        const next = a.terrace[i + 2];
+        if (j === n && next && Math.hypot(next[0] - bx, next[1] - bz) <= 1.6) continue;
+        const t = j / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t;
+        m.rod(V(x, y, z), V(x, y + RAIL, z), 0.018, IRON, 5);
+      }
+    }
+  }
   const { ax, az, bx, bz, y } = a.gate, len = Math.hypot(bx - ax, bz - az) || 1;
   m.quad(V(ax, y, az), V(bx, y, bz), V(bx, y + RAIL, bz), V(ax, y + RAIL, az), IRON);
   m.fine(() => {
@@ -107,7 +129,7 @@ export function bridge(m: Mason, b: CharlesBody): void {
     while (i < pn - 2 && pcum[i + 1] < s) i++;
     const t = Math.max(0, Math.min(1, (s - pcum[i]) / (pcum[i + 1] - pcum[i] || 1)));
     // příčný profil nájezdu je v ose pásu `deckRibbon`, jejíž kladné odsazení je opačné než u Ultra
-    const o0 = -o, offs0 = -hw, u = (o0 - offs0) / 0.5, j = Math.max(0, Math.min(cross[i].length - 2, Math.floor(u))), f = Math.max(0, Math.min(1, u - j));
+    const o0 = -o, offs0 = -hw, u = (Math.max(-hw, Math.min(hw, o0)) - offs0) / 0.5, j = Math.max(0, Math.min(cross[i].length - 2, Math.floor(u))), f = Math.max(0, Math.min(1, u - j));
     const h00 = cross[i][j], h10 = cross[i + 1][j], h11 = cross[i + 1][j + 1], h01 = cross[i][j + 1];
     return t >= f ? h00 + t * (h10 - h00) + f * (h11 - h10) : h00 + f * (h01 - h00) + t * (h11 - h01);
   };
@@ -157,12 +179,30 @@ export function bridge(m: Mason, b: CharlesBody): void {
     }
   };
   for (const [o0, o1] of [[-inner + 0.42, 0], [0, inner - 0.42]]) paveShelf(paveSs, o0, o1, SETTS);
-  for (const e of [-1, 1]) paveShelf(paveSs, e * (inner + 0.05), e * (inner - 0.42), GUTTER);
+  paveShelf(paveSs, -(inner + 0.05), -(inner - 0.42), GUTTER);
+  paveShelf(b.paving?.cross ? paveSs.filter((s) => s < L - 0.05) : paveSs, inner + 0.05, inner - 0.42, GUTTER);
   // na mostě kryjí pás k parapetu kameny; nájezd má parapet, dlažba proto končí u vnitřního líce
   if (b.paving?.cross) {
+    const south = b.paving.south;
+    if (south) for (let i = 0; i + 1 < paveSs.length; i++) {
+      const u = paveSs[i], v = paveSs[i + 1];
+      const su = southAt(south, pcum, u), sv = southAt(south, pcum, v);
+      const approach = u >= L - 0.05 || v >= L - 0.05;
+      const clipped = Math.abs(su - hw) > 0.02 || Math.abs(sv - hw) > 0.02;
+      if (!approach && !clipped) continue;
+      if (su <= inner - 0.4 && sv <= inner - 0.4) continue;
+      m.quad(paveAt(u, su, paveY(u, su)), paveAt(v, sv, paveY(v, sv)), paveAt(v, inner - 0.42, paveY(v, inner - 0.42)), paveAt(u, inner - 0.42, paveY(u, inner - 0.42)), SETTS, [[u, su], [v, sv], [v, inner - 0.42], [u, inner - 0.42]]);
+    }
+    // Pod parapetem dlažba končí ve žlábku. Ve výstupu k Juditě
+    // ji dotáhneme ke kraji desky, kde na ni dosedá poslední stupeň.
+    if (b.terraceGap) {
+      const { s, half } = b.terraceGap;
+      const a = s - half, c = Math.min(L, s + half);
+      if (c > a) paveShelf([a, ...paveSs.filter(u => u > a && u < c), c], -hw, -(inner + 0.05), SETTS);
+    }
     const approachSs = paveSs.filter((s) => s >= L - 0.05);
     if (approachSs.length > 1) {
-      paveShelf(approachSs, hw, inner + 0.05, SETTS);
+      if (!south) paveShelf(approachSs, hw, inner + 0.05, SETTS);
       paveShelf(approachSs, -hw, -(inner + 0.05), SETTS);
       const north = b.paving.north;
       if (north) for (let i = 0; i + 1 < approachSs.length; i++) {
@@ -179,8 +219,9 @@ export function bridge(m: Mason, b: CharlesBody): void {
       const y = paveDeck(s), a = paveAt(s, -hw, y - 1.4), c = paveAt(s, hw, y - 1.4), d = paveAt(s, hw, y), e = paveAt(s, -hw, y);
       if (k > 0) m.quad(a, e, d, c, WALL); else m.quad(c, d, e, a, WALL);
     } else {
-      for (let o = -hw; o < hw - 1e-6; o += 0.5) {
-        const o1 = Math.min(hw, o + 0.5), y0 = paveY(s, o), y1 = paveY(s, o1);
+      const southEnd = b.paving?.south ? southAt(b.paving.south, pcum, s) : hw;
+      for (let o = -hw; o < southEnd - 1e-6; o += 0.5) {
+        const o1 = Math.min(southEnd, o + 0.5), y0 = paveY(s, o), y1 = paveY(s, o1);
         m.quad(paveAt(s, o, y0 - 1.4), paveAt(s, o, y0), paveAt(s, o1, y1), paveAt(s, o1, y1 - 1.4), WALL);
       }
       const extra = b.paving?.north ? northAt(b.paving.north, pcum, s) : hw;
@@ -189,9 +230,16 @@ export function bridge(m: Mason, b: CharlesBody): void {
   }
 
   // ---- parapety ----
-  const gap = b.gap;
   for (const side of [1, -1]) {
-    const runs = gap && gap.side === side ? [[-0.3, gap.s - gap.half], [gap.s + gap.half, L + 0.3]] : [[-0.3, L + 0.3]];
+    const runs: [number, number][] = [];
+    let start = -0.3;
+    // Od Kampy ke Staroměstské věži, ve směru staničení mostu.
+    for (const gap of [b.gap, b.terraceGap]) {
+      if (!gap || gap.side !== side) continue;
+      runs.push([start, gap.s - gap.half]);
+      start = gap.s + gap.half;
+    }
+    runs.push([start, L + 0.3]);
     for (const [a, c] of runs) {
       const ss = range(a, c, 2), top = (s: number) => deck(s) + RAIL, i0 = side * inner, o0 = side * hw, over = 0.055;
       band(ss, i0, deck, top, -side, INNER, [0.62, 1]);
@@ -202,7 +250,14 @@ export function bridge(m: Mason, b: CharlesBody): void {
       shelf(ss, i0 - side * over, top, i0, top, false, COPING); shelf(ss, o0 + side * over, top, o0, top, false, COPING);
       const mid = side * (hw - THICK / 2);
       shelf(ss, i0 - side * over, lip, mid, crest, true, COPING); shelf(ss, mid, crest, o0 + side * over, lip, true, COPING);
-      for (const [s, k] of [[a, -1], [c, 1]] as const) { const y = deck(s), q = [at(s, i0, y), at(s, o0, y), at(s, o0, y + RAIL + 0.13), at(s, i0, y + RAIL + 0.13)]; if (k * side > 0) m.quad(q[0], q[3], q[2], q[1], INNER); else m.quad(q[0], q[1], q[2], q[3], INNER); }
+      for (const [s, k] of [[a, -1], [c, 1]] as const) {
+        // Čelo kopíruje průřez zdi i přesahy a hřeben krycí desky.
+        const [left, right] = k * side > 0 ? [i0, o0] : [o0, i0];
+        const l = left - k * over, r = right + k * over;
+        m.quad(at(s, left, deck(s)), at(s, left, top(s)), at(s, right, top(s)), at(s, right, deck(s)), INNER);
+        m.quad(at(s, l, top(s)), at(s, l, lip(s)), at(s, r, lip(s)), at(s, r, top(s)), COPING);
+        m.tri(at(s, l, lip(s)), at(s, mid, crest(s)), at(s, r, lip(s)), COPING);
+      }
     }
     // kordonová římsa v úrovni desky
     const ss = range(-0.3, L + 0.3, 2), o = side * hw;

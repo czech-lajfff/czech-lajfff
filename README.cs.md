@@ -27,7 +27,7 @@ Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči
 
 ## Rychlý start
 
-Potřebuješ Node.js 18.19 nebo novější a prohlížeč s WebGL 2 (Chrome, Edge, Firefox nebo Safari). Mapová data jsou součástí repozitáře.
+Potřebuješ Git, Node.js 18.19 nebo novější s npm a prohlížeč s WebGL 2 (Chrome, Edge, Firefox nebo Safari). Mapová data jsou součástí repozitáře.
 
 ```bash
 git clone https://github.com/czech-lajfff/czech-lajfff.git
@@ -36,7 +36,11 @@ npm ci
 npm run dev
 ```
 
-Otevři <http://localhost:5173>. Před odesláním změny spusť `npm run verify`: zkontroluje typy, spustí jednotkové testy a projekt sestaví.
+Nech terminál otevřený a v prohlížeči přejdi na adresu, kterou Vite vypíše u **Local**. Obvykle je to <http://localhost:5173>. Pokud je port obsazený, může Vite vybrat jiný. Server zastavíš v terminálu klávesami Ctrl+C.
+
+Před odesláním změny spusť ve složce projektu `npm run verify`. Příkaz zkontroluje typy, jednou spustí jednotkové testy a sestaví simulaci do složky `dist/`. Celá sada testů může trvat několik minut. Kontrola typů a sestavení potřebují asi 3 GB volné paměti.
+
+Samotné testy spustíš příkazem `npm test`. Pro kontrolu typů a sestavení bez testů použij `npm run build`. Po úspěšném sestavení spusť `npm run preview` a otevři adresu uvedenou u **Local**.
 
 ## Dokumentace
 
@@ -47,7 +51,7 @@ Otevři <http://localhost:5173>. Před odesláním změny spusť `npm run verify
 
 ## Jak přispět
 
-[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) vítáme česky i anglicky. Pull requesty přijímáme jen po domluvě v issue, viz [CONTRIBUTING.md](CONTRIBUTING.md) a [pravidla pro AI](AI_POLICY.md). O všechno se ve volném čase stará jeden člověk, odpověď proto může trvat déle nebo nepřijít. Zranitelnosti hlas soukromě podle [SECURITY.md](SECURITY.md).
+[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) vítáme česky i anglicky. Pull requesty přijímáme jen po domluvě v issue, viz [CONTRIBUTING.md](CONTRIBUTING.md) a [pravidla pro AI](AI_POLICY.md). Vyvíjí se v samostatném soukromém repozitáři a sem se vývoj přenáší asi jednou denně; sloučené pull requesty do něj týž den převedeme. O všechno se ve volném čase stará jeden člověk, odpověď proto může trvat déle nebo nepřijít. Zranitelnosti hlas soukromě podle [SECURITY.md](SECURITY.md).
 
 ## Cesta k vydání
 

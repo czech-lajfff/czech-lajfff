@@ -16,6 +16,10 @@ export function stampGlitter(data: Uint8Array, dx: number, dz: number, eye: numb
   if (d < 6 || d > 1200) return;
   const mid = Math.atan2(dz, dx) * GLITTER_COLS / (2 * Math.PI) - 0.5;
   const far = 1.25 * power / (1 + (d / 170) ** 1.7);
+  // Při pohledu shora už úhel dopadu tlumí Fresnelův člen v shaderu.
+  // Ponecháme jen korekci pro nízké oko, přesně jako na nábřeží.
+  const low = Math.min(1, Math.max(0, (60 - eye) / 45));
+  const grazing = 9 * low * low * (3 - 2 * low);
   for (let j = 0; j < GLITTER_ROWS; j++) {
     const r = 2 ** ((j + 0.5) * GLITTER_RANGE / GLITTER_ROWS) - 1;
     if (r >= d - 1) break;
@@ -23,17 +27,22 @@ export function stampGlitter(data: Uint8Array, dx: number, dz: number, eye: numb
     // Za 110 m od paty lampy zbývá na hladině polovina světla. Bez tohoto útlumu
     // se pruhy celé řady na mostě slévají až k oku a končí hranou u poslední lampy.
     const reach = (d - r) / 110;
-    const k = far * Math.exp(-tilt * tilt / 0.045) / ((1 + 9 * a) * (1 + reach * reach));
+    const k = far * Math.exp(-tilt * tilt / 0.045) / ((1 + grazing * a) * (1 + reach * reach));
     if (k * 255 <= 1) continue;
     const w = Math.hypot(CORE, CALM * (a + b) * (d - r) / d) * GLITTER_COLS / (2 * Math.PI);
     // příspěvek pod jeden stupeň z 255 by se v bajtu ztratil, ke kraji širokého řádku se proto nechodí
     const span = Math.min(Math.max(1, 2.4 * w), w * Math.sqrt(2 * Math.log(255 * k)));
     const first = Math.ceil(mid - span), t = (first - mid) / w, q = Math.exp(-1 / (w * w));
+    // Shora už směr k lampě není vodorovný. Do volné alfy uložíme potřebný sklon
+    // v rozsahu ±0,25 rad, vážený červeným kanálem pro součet lamp i lineární filtr.
+    const slope = Math.max(0, Math.min(1, 0.5 + 2 * tilt));
     // Gaussova křivka krokem: sousední hodnoty se liší násobkem, který sám roste stále stejně
     let v = 255 * k * Math.exp(-t * t / 2), step = Math.exp(-(t + 0.5 / w) / w);
     for (let i = first; i <= mid + span; i++) {
       const at = (j * GLITTER_COLS + (i & (GLITTER_COLS - 1))) * 4;
-      data[at] = Math.min(255, data[at] + v * color[0]);
+      const red = Math.min(255 - data[at], Math.floor(v * color[0]));
+      data[at] += red;
+      if (eye > 15) data[at + 3] += Math.round(red * slope);
       data[at + 1] = Math.min(255, data[at + 1] + v * color[1]);
       data[at + 2] = Math.min(255, data[at + 2] + v * color[2]);
       v *= step; step *= q;

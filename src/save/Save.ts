@@ -1,3 +1,4 @@
+import type { WalletEntry } from '../activities/Economy';
 // Verzovaný save v localStorage (každé čtení i zápis v try/catch). Načtený save se validuje (sanitizeSave):
 // poškozený nebo ručně upravený save nesmí zastavit start hry (neplatná poloha = načítání dlaždic mimo svět).
 import { readClock, type GodClock } from '../modes/godClock';
@@ -80,6 +81,7 @@ export interface SaveData {
   lucky: boolean;
   heading: number;
   money: number;
+  wallet?: WalletEntry[];
   /** Hráč už dostal úvodní upozornění místo první pokuty. */
   trafficFineWarningUsed: boolean;
   /** Bodové konto řidiče; v8 a starší saves migrují na prázdný stav. */
@@ -177,6 +179,12 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
   const fantaHall = posOk && Math.hypot(pos[0] - FANTA_DOOR.x, pos[1] - FANTA_DOOR.z) < 3
     ? sanitizeFantaResume(raw.fantaHall) : undefined;
   const heading = posOk && num(raw.heading) ? raw.heading : def.heading;
+  const wallet: WalletEntry[] = [];
+  if (Array.isArray(raw.wallet)) for (const row of raw.wallet.slice(0, 30)) {
+    if (!isObj(row) || !num(row.amount) || typeof row.t !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.t)
+      || typeof row.label !== 'string' || row.label.length > 300) continue;
+    wallet.push({ t: row.t, amount: row.amount, label: row.label, key: row.key === 'rental.damageLog' ? row.key : undefined });
+  }
   const money = num(raw.money) ? raw.money : def.money;
   const tickets: Ticket[] = [];
   // Uložení v5 z #320 ještě používá jednu jízdenku a neprojde migrací z v4.
@@ -217,7 +225,9 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
     skills: sanitizeSkills(raw.skills),
     ferry: raw.ferry === undefined ? undefined : readFerryStats(raw.ferry),
     skydive: readSkydive(raw.skydive),
-    jobs, lucky: raw.lucky === true, heading, money, trafficFineWarningUsed: raw.trafficFineWarningUsed === true,
+    jobs, lucky: raw.lucky === true, heading, money,
+    ...(Array.isArray(raw.wallet) ? { wallet } : {}),
+    trafficFineWarningUsed: raw.trafficFineWarningUsed === true,
     driverPoints: sanitizeDriverPoints(raw.driverPoints),
     tickets, photos, purchases, time: { day, seconds }, weather, ...(skiRental ? { skiRental } : {}),
     ...(raw.sportRecords === undefined ? {} : { sportRecords: readSportRecords(raw.sportRecords) }),

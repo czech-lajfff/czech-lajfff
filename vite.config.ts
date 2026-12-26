@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { defineConfig, type Plugin } from 'vite';
+import { bootCs, bootEn } from './src/i18n/bootStrings';
 import { packIprRegistry } from './src/data/iprRegistryPack.mjs';
 import { packTramSupports } from './src/transit/tramSupportsPack';
 
@@ -73,13 +74,20 @@ const lateModules = [
 function buildMetaPlugin(): Plugin {
   return {
     name: 'build-meta',
-    transformIndexHtml() {
+    transformIndexHtml(html) {
       const { version } = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string };
       let sha = process.env.VITE_BUILD_SHA || process.env.GITHUB_SHA || '';
       // obraz Dockeru nemá git; bez předaného commitu zůstane jen verze
       if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
       const commit = /^[0-9a-f]{7,40}/.exec(sha)?.[0].slice(0, 12) ?? '';
-      return [{ tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' }];
+      // Náhradní obrazovka musí fungovat i bez jediného načteného modulu.
+      const keys = ['ui.tagline', 'ui.credits', 'ui.outdoorFitnessCredits', 'ui.load.retry', 'ui.load.moduleFailed'];
+      const subset = (dict: typeof bootCs) => Object.fromEntries(keys.map(k => [k, dict[k]]));
+      const messages = JSON.stringify({ cs: subset(bootCs), en: subset(bootEn) }).replace(/</g, '\\u003c');
+      return {
+        html: html.replace(/(<script id="failure-texts" type="application\/json">)null/, (_, tag) => tag + messages),
+        tags: [{ tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' }],
+      };
     },
   };
 }

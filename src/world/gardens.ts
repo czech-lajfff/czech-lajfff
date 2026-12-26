@@ -17,7 +17,7 @@ export class SideFiles<T> {
   constructor(private readonly dir: string, private readonly file: (tx: number, tz: number) => string,
     private readonly decode: (buf: ArrayBuffer, tx: number, tz: number) => Promise<T>, private readonly wait = GARDENS_WAIT_MS, private readonly lateWait = GARDENS_LATE_MS) {
     this.tiles = this.fetch('index.json').then((r) => r.json()).then((d: { tiles: [number, number][] }) => new Set(d.tiles.map((t) => t.join())))
-      .catch((e: Error) => { console.warn(`Rejstřík ${dir} se nenačetl:`, e.message); return new Set<string>(); });
+      .catch((e: Error) => { console.warn('Rejstřík', dir, 'se nenačetl:', e.message); return new Set<string>(); });
   }
 
   private async fetch(file: string, signal?: AbortSignal): Promise<Response> {

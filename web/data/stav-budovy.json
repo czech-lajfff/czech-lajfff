@@ -1,0 +1,433 @@
+{
+  "platiK": "2026-12-26",
+  "praha": {
+    "plochaKm2": 496.06,
+    "podrobnaPlochaKm2": 128.66,
+    "budovy": 181244,
+    "postavene": 77394,
+    "seStrechou": 20001
+  },
+  "casti": [
+    {
+      "nazev": "Praha 1",
+      "budovy": 5043,
+      "postavene": 5040,
+      "seStrechou": 1798
+    },
+    {
+      "nazev": "Praha 2",
+      "budovy": 4239,
+      "postavene": 4233,
+      "seStrechou": 511
+    },
+    {
+      "nazev": "Praha 3",
+      "budovy": 4847,
+      "postavene": 4844,
+      "seStrechou": 1145
+    },
+    {
+      "nazev": "Praha 4",
+      "budovy": 17055,
+      "postavene": 12861,
+      "seStrechou": 3060
+    },
+    {
+      "nazev": "Praha 5",
+      "budovy": 11321,
+      "postavene": 10311,
+      "seStrechou": 2814
+    },
+    {
+      "nazev": "Praha 6",
+      "budovy": 16986,
+      "postavene": 12815,
+      "seStrechou": 3380
+    },
+    {
+      "nazev": "Praha 7",
+      "budovy": 2618,
+      "postavene": 2618,
+      "seStrechou": 679
+    },
+    {
+      "nazev": "Praha 8",
+      "budovy": 9885,
+      "postavene": 8282,
+      "seStrechou": 2465
+    },
+    {
+      "nazev": "Praha 9",
+      "budovy": 4657,
+      "postavene": 2841,
+      "seStrechou": 747
+    },
+    {
+      "nazev": "Praha 10",
+      "budovy": 12679,
+      "postavene": 9393,
+      "seStrechou": 2126
+    },
+    {
+      "nazev": "Praha 11",
+      "budovy": 3823,
+      "postavene": 585,
+      "seStrechou": 236
+    },
+    {
+      "nazev": "Praha 12",
+      "budovy": 6390,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 13",
+      "budovy": 3850,
+      "postavene": 648,
+      "seStrechou": 319
+    },
+    {
+      "nazev": "Praha 14",
+      "budovy": 5745,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 15",
+      "budovy": 3548,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 16",
+      "budovy": 2577,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 17",
+      "budovy": 1545,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 18",
+      "budovy": 1382,
+      "postavene": 45,
+      "seStrechou": 14
+    },
+    {
+      "nazev": "Praha 19",
+      "budovy": 2209,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 20",
+      "budovy": 5258,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 21",
+      "budovy": 3958,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha 22",
+      "budovy": 3565,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Běchovice",
+      "budovy": 1152,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Benice",
+      "budovy": 380,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Březiněves",
+      "budovy": 845,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Čakovice",
+      "budovy": 3119,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Ďáblice",
+      "budovy": 1506,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Dolní Chabry",
+      "budovy": 1783,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Dolní Měcholupy",
+      "budovy": 1041,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Dolní Počernice",
+      "budovy": 1260,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Dubeč",
+      "budovy": 1626,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Klánovice",
+      "budovy": 1963,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Koloděje",
+      "budovy": 781,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Kolovraty",
+      "budovy": 1462,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Královice",
+      "budovy": 309,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Křeslice",
+      "budovy": 621,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Kunratice",
+      "budovy": 2511,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Libuš",
+      "budovy": 2372,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Lipence",
+      "budovy": 1996,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Lochkov",
+      "budovy": 334,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Lysolaje",
+      "budovy": 846,
+      "postavene": 845,
+      "seStrechou": 166
+    },
+    {
+      "nazev": "Praha-Nebušice",
+      "budovy": 1184,
+      "postavene": 202,
+      "seStrechou": 63
+    },
+    {
+      "nazev": "Praha-Nedvězí",
+      "budovy": 241,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Petrovice",
+      "budovy": 762,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Přední Kopanina",
+      "budovy": 444,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Řeporyje",
+      "budovy": 2060,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Satalice",
+      "budovy": 1121,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Slivenec",
+      "budovy": 2040,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Suchdol",
+      "budovy": 2433,
+      "postavene": 978,
+      "seStrechou": 273
+    },
+    {
+      "nazev": "Praha-Šeberov",
+      "budovy": 1659,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Štěrboholy",
+      "budovy": 856,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Troja",
+      "budovy": 853,
+      "postavene": 853,
+      "seStrechou": 205
+    },
+    {
+      "nazev": "Praha-Újezd",
+      "budovy": 926,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Velká Chuchle",
+      "budovy": 1725,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Vinoř",
+      "budovy": 1406,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Zbraslav",
+      "budovy": 3189,
+      "postavene": 0,
+      "seStrechou": 0
+    },
+    {
+      "nazev": "Praha-Zličín",
+      "budovy": 1258,
+      "postavene": 0,
+      "seStrechou": 0
+    }
+  ],
+  "svet": [
+    {
+      "id": "pamatky",
+      "hodnota": 51,
+      "zCelku": 100,
+      "cs": "památek z první stovky má vlastní model",
+      "en": "of the top 100 landmarks have their own model"
+    },
+    {
+      "id": "top-100",
+      "hodnota": 100,
+      "zCelku": 100,
+      "cs": "prozkoumaných míst ze stovky nejznámějších",
+      "en": "of the 100 best-known places researched"
+    },
+    {
+      "id": "top-1000",
+      "hodnota": 997,
+      "zCelku": 1000,
+      "cs": "prozkoumaných míst z první tisícovky",
+      "en": "of the top 1,000 places researched"
+    },
+    {
+      "id": "tramvajove-linky",
+      "hodnota": 36,
+      "cs": "tramvajových linek",
+      "en": "tram routes"
+    },
+    {
+      "id": "autobusove-linky",
+      "hodnota": 157,
+      "cs": "autobusových linek",
+      "en": "bus routes"
+    },
+    {
+      "id": "zastavky",
+      "hodnota": 1717,
+      "cs": "zastávek a nástupišť",
+      "en": "stops and platforms"
+    },
+    {
+      "id": "silnice",
+      "hodnota": 2249,
+      "jednotka": "km",
+      "cs": "silnic a ulic",
+      "en": "of roads and streets"
+    },
+    {
+      "id": "koleje",
+      "hodnota": 705,
+      "jednotka": "km",
+      "cs": "kolejí",
+      "en": "of tracks"
+    },
+    {
+      "id": "stromy",
+      "hodnota": 37567,
+      "cs": "stromů",
+      "en": "trees"
+    },
+    {
+      "id": "lampy",
+      "hodnota": 58584,
+      "cs": "pouličních lamp v nočním pohledu z výšky",
+      "en": "streetlights in the aerial night view"
+    },
+    {
+      "id": "lavicky",
+      "hodnota": 11256,
+      "cs": "laviček",
+      "en": "benches"
+    },
+    {
+      "id": "sochy",
+      "hodnota": 30,
+      "cs": "soch a sousoší na Karlově mostě",
+      "en": "statues and sculptural groups on Charles Bridge"
+    }
+  ]
+}

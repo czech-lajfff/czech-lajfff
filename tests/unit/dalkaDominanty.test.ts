@@ -48,3 +48,12 @@ it('tři báně Strakovy akademie mají i v přehledu stejný plášť bez oken 
     }
   }
 });
+
+it('dvorní část Strakovy akademie má omítku a krytinu křídel i bez jména v přehledu', () => {
+  const tile = (z: number) => decodeTile(Uint8Array.from(readFileSync(`public/data/world/t_-2_${z}.bin`)).buffer);
+  const court = tile(-1).buildings.find(b => b.id === 480200018)!;
+  const wing = tile(-2).buildings.find(b => b.id === 19797198)!;
+  expect(court.name).toBe('Strakova akademie');
+  const { facade, roof } = buildingStyle(wing);
+  expect(buildingStyle({ ...court, name: undefined })).toMatchObject({ facade, roof, covering: 'slate' });
+});

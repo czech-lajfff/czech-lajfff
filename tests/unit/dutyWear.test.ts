@@ -4,12 +4,30 @@ import { ARCHETYPES, BODIES, CUT } from '../../src/people/archetypes';
 import { PART } from '../../src/people/rig';
 import { Avatar } from '../../src/player/Avatar';
 import { BONE } from '../../src/player/avatarPose';
-import { DEFAULT_PALETTE, DUTIES, dutyArch, dutyPalette, tiedHair } from '../../src/player/dutyWear';
+import { DEFAULT_PALETTE, DUTIES, dutyArch, dutyPalette, syncMunicipalWear, tiedHair } from '../../src/player/dutyWear';
 
 const colors = (a: Avatar) => (a as unknown as { palette: THREE.Color[] }).palette.map((c) => c.getHex());
 const meshes = (a: Avatar) => { let n = 0; a.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) n++; }); return n; };
 
 describe('služební oděv v misích', () => {
+  it('při nástupu a obnově směny má hráč oděv závozníka, při skončení si vrátí vlastní', () => {
+    const player = new Avatar({ shirt: '#336699' }), mate = new Avatar();
+    mate.setDuty('municipal');
+    for (const shirt of [0x336699, 0x765432]) {
+      player.setLook({ shirt: `#${shirt.toString(16)}` });
+      syncMunicipalWear(player, true);
+      expect(colors(player)[PART.TOP]).toBe(0xe8661a);
+      expect(colors(player)[PART.SLEEVE]).toBe(colors(mate)[PART.SLEEVE]);
+      syncMunicipalWear(player, false);
+      expect(colors(player)[PART.TOP]).toBe(shirt);
+    }
+    player.setDuty('firefighter');
+    for (const active of [true, false]) {
+      syncMunicipalWear(player, active);
+      expect(player.duty).toBe('firefighter');
+    }
+    player.dispose(); mate.dispose();
+  });
   it('střih se mění jen v rámci téhož těla a kůže s vlasy zůstávají', () => {
     for (const duty of DUTIES) for (let arch = 0; arch < ARCHETYPES.length; arch++) {
       expect(ARCHETYPES[dutyArch(arch, duty)].body).toBe(ARCHETYPES[arch].body);

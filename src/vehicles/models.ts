@@ -265,14 +265,17 @@ export function boatModel(color: string, paddle = false): VehicleModel {
     for (const x of [-0.6, 0.6]) {
       g.add(tubeGeometry([{ z: -1.45, y: 0.2, w: 0.12, h: 0.12 }, { z: -1.15, y: 0.15, w: 0.55, h: 0.5 }, { z: 1.0, y: 0.15, w: 0.6, h: 0.55 }, { z: 1.5, y: 0.22, w: 0.12, h: 0.12 }], 8), color, new THREE.Matrix4().makeTranslation(x, 0, 0));
     }
-    g.box(1.4, 0.12, 1.3, 0, 0.46, -0.05, '#f4f4f0'); // paluba
+    g.box(1.4, 0.16, 0.91, 0, 0.44, -0.245, '#f4f4f0'); // paluba
     for (const x of [-0.35, 0.35]) {
       g.box(0.55, 0.1, 0.5, x, 0.56, -0.15, color); // sedák
       g.box(0.55, 0.55, 0.08, x, 0.82, -0.42, color, -0.2); // opěradlo
     }
-    g.box(0.9, 0.3, 0.35, 0, 0.62, 0.45, '#f4f4f0'); // šlapací skříň
-    g.box(0.08, 0.3, 0.05, 0, 0.92, 0.45, FRAME_DARK); // kormidlo
-    g.bar([-0.7, 0.55, 0.65], [0.7, 0.55, 0.65], 0.04, METAL);
+    g.box(1.4, 0.06, 0.94, 0, 0.35, 0.67, '#f4f4f0'); // snížená podlaha pod pedály
+    g.box(0.23, 0.4, 0.58, 0, 0.57, 0.56, '#f4f4f0'); // šlapací skříň
+    g.bar([0, 0.75, 0.45], [0, 0.87, 0.255], 0.04, FRAME_DARK); // páka kormidla k ruce řidiče
+    g.cyl(0.018, 0.2, 8, 0, 0.96, 0.255, FRAME_DARK);
+    for (const x of [-0.66, 0.66]) g.bar([x, 0.37, 1.11], [x, 0.55, 1.11], 0.04, METAL);
+    g.bar([-0.7, 0.55, 1.11], [0.7, 0.55, 1.11], 0.04, METAL);
     root.add(vcMesh(g.build()));
     shadow(root);
     return { root, wheels: [] };
@@ -331,21 +334,21 @@ export function kayakModel(color = '#e45d3f'): VehicleModel {
     { z: -0.72, y: 0.12, w: 0.62, h: 0.28 }, { z: 0.75, y: 0.12, w: 0.62, h: 0.28 },
     { z: 1.43, y: 0.135, w: 0.42, h: 0.24 }, { z: 1.75, y: 0.16, w: 0.055, h: 0.13 },
   ], 8), color);
-  // Tmavá dutina a nízký límec kolem kokpitu; nic z opěrky nevyčnívá nad palubu.
-  const cockpit = new THREE.CircleGeometry(1, 24);
-  cockpit.rotateX(-Math.PI / 2);
-  cockpit.scale(0.205, 1, 0.37);
-  cockpit.translate(0, 0.257, -0.18);
-  hull.add(cockpit, '#102a30');
+  // Zvýšený okraj paluby podpírá límec i po stranách nad zaoblenými boky.
+  // Pod okraj se vejde i šos zimního kabátu.
+  const collar = new THREE.CylinderGeometry(1, 1.05, 0.13, 24, 1, true);
+  collar.scale(0.285, 1, 0.45);
+  collar.translate(0, 0.205, -0.15);
+  hull.add(collar, color);
   const coaming = new THREE.TorusGeometry(0.26, 0.022, 6, 24);
   coaming.rotateX(Math.PI / 2);
-  coaming.scale(1, 1, 1.38);
-  coaming.translate(0, 0.27, -0.18);
+  coaming.scale(1.1, 1, 1.74);
+  coaming.translate(0, 0.27, -0.15);
   hull.add(coaming, '#bc5540');
   // Neoprenová šprajda zakrývá boky a stehna vodáka; nohy zůstávají uvnitř trupu.
   const deck = new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  deck.scale(0.262, 0.13, 0.36);
-  deck.translate(0, 0.262, -0.18);
+  deck.scale(0.288, 0.13, 0.455);
+  deck.translate(0, 0.262, -0.15);
   hull.add(deck, '#20282b');
   hull.bar([-0.1, 0.055, 0.66], [0.1, 0.055, 0.66], 0.035, '#293338'); // opora chodidel uvnitř
   hull.bar([0, 0.055, -1.42], [0, 0.055, 1.36], 0.035, '#b84b36'); // kýl po délce

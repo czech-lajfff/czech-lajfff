@@ -158,6 +158,12 @@ describe('kodek roads.bin', () => {
 describe('RoadGraph a A*', () => {
   const g = new RoadGraph(decodeRoads(encodeRoads(grid())));
 
+  it('krátký dotaz dosáhne přes hranici buňky přesně na mez poloměru', () => {
+    expect(g.nearest(30, -12, null, 12)).toMatchObject({ x: 30, z: 0, dist: 12 });
+    expect(g.nearest(30, -12, null, 11.99)).toBeNull();
+    expect(g.nearest(99, 40, null, 12)).toMatchObject({ x: 100, z: 40, dist: 1 });
+  });
+
   it('přichytí bod k nejbližší hraně pro daný režim', () => {
     const p = g.nearest(30, 8, 'car')!;
     expect(g.d.edges.a[p.edge]).toBe(0);
@@ -520,13 +526,13 @@ const NAV_POINTS = [0, 0, 100, 0, 100, 100];
 const NAV_CUM = [0, 100, 200];
 
 describe('panel posledního úseku', () => {
-  const text = (html: string) => html.replace('<br>', '\n').replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' ');
-  it.each([['cs', 'Cíl: Potraviny\npěšky · 10 m · 1 min'], ['en', 'Destination: Potraviny\npěšky · 10 m · 1 min']] as const)('%s: vzdálenost do cíle je jen jednou', (lang, expected) => {
-    expect(text(lastLegHtml('Potraviny', 'pěšky', 11, 1, lang))).toBe(expected);
+  it.each([['cs', 'Cíl', '1\u00a0min'], ['en', 'Destination', '1 min']] as const)('%s: vzdálenost do cíle je jen jednou', (lang, target, time) => {
+    expect(lastLegHtml('Potraviny', 'pěšky', 11, 1, lang)).toBe(
+      `<span class="nav-more">${target}: Potraviny<br></span><small><span class="nav-more">pěšky · </span><b>10 m</b><span class="nav-more"> · ${time}</span></small>`);
   });
   it('na malém displeji, kde se .nav-more schová, zůstane vzdálenost', () => {
     const compact = lastLegHtml('Potraviny', 'pěšky', 11, 1, 'cs').replace(/<span class="nav-more">.*?<\/span>/g, '');
-    expect(text(compact)).toBe('10 m');
+    expect(compact).toBe('<small><b>10 m</b></small>');
   });
 });
 

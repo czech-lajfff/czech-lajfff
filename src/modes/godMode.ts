@@ -218,9 +218,9 @@ export class GodMode {
     const quality = t(({ low: 'set.q.low', medium: 'set.q.medium', high: 'set.q.high', ultra: 'set.q.ultra', custom: 'set.q.custom' } as const)[g.settings.quality]);
     const maxDensity = this.maxDensityPct();
     this.panel.innerHTML = `<h2 id="god-heading">${t('god.title')}</h2>
-      <p><label>${t('god.rate')} <input id="god-rate" type="number" required list="god-rates" step="any" min="0" max="600" value="${prior?.rate ?? (g.time.live ? 1 : this.rate)}"></label>
+      <p><label>${t('god.rate')} <input id="god-rate" type="number" required list="god-rates" step="any" min="0" max="600"></label>
       <datalist id="god-rates">${[0,1,60,600].map(n => `<option value="${n}"></option>`).join('')}</datalist></p>
-      <p><input id="god-date" aria-label="${t('god.jump')}" type="datetime-local" value="${local}">
+      <p><input id="god-date" aria-label="${t('god.jump')}" type="datetime-local">
       <button id="god-jump">${t('god.jump')}</button></p>
       <label><input id="god-second" type="checkbox" ${prior?.second ? 'checked' : ''}>${t('god.second')}</label>
       <fieldset><legend>${t('god.weather')}</legend>
@@ -265,6 +265,8 @@ export class GodMode {
       <button id="god-camera">${t('god.camera')}</button> <button id="god-close">${t('set.close')}</button></p>
       <button id="god-leave">${t('god.leave')}</button>`;
     const el = (id: string) => this.panel.querySelector<HTMLInputElement>('#god-' + id)!;
+    el('rate').value = prior?.rate ?? String(g.time.live ? 1 : this.rate);
+    el('date').value = local;
     const trafficDensity = el('traffic-density'), pedestrianDensity = el('pedestrian-density');
     trafficDensity.oninput = () => {
       this.trafficDensityPct = trafficDensity.valueAsNumber;

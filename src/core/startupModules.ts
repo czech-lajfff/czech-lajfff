@@ -23,7 +23,7 @@ type ModuleResult<K extends StartupModuleName> = Awaited<ReturnType<(typeof MODU
 
 /** Načte všech devět startovních modulů najednou; každý soubor má vlastní pokusy, timeout a cache. */
 export async function loadStartupModules(overrides: StartupModuleOverrides = {}) {
-  const label = t('ui.load.file.startup');
+  const label = () => t('ui.load.file.startup');
   const load = <K extends StartupModuleName>(name: K): Promise<ModuleResult<K>> => {
     const mod = MODULES[name];
     const loader = (overrides[name] ?? mod.load) as unknown as () => Promise<ModuleResult<K>>;

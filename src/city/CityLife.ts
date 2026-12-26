@@ -1,3 +1,4 @@
+import { charlesPedestrianPaths } from '../world/charlesTerracePaths';
 import { lampNeighbourKeys } from './lampLayout';
 import { EventParking } from '../vehicles/eventParking';
 import { parkingKey } from '../vehicles/parkingObstacles';
@@ -226,7 +227,7 @@ export class CityLife {
     this.pigeons.addChunk(key, areas, roads);
     this.insects.addChunk(key, areas, this.ctx.world.tiles.get(key)?.data.furn);
     this.smallAnimals.addChunk(key, this.ctx.world.tiles.get(key)?.data.buildings ?? [], areas, trees);
-    this.peds.addChunk(key, roads, areas);
+    this.peds.addChunk(key, charlesPedestrianPaths(key, roads), areas);
   }
 
   removeChunk(key: string): void {

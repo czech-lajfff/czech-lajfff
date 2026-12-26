@@ -6,6 +6,7 @@ import { bayOwners } from './shopFrontPlan';
 import { ringArea } from '../core/util';
 import { isHiddenBuilding } from './landmarkRules';
 import { shopDrowned } from './floodWalls';
+import { LETNA_CHATEAU } from './letnaSteps';
 import { atRichterPortico } from './richterPortico';
 
 export const signKeys = ['interior.shop', 'interior.cafe', 'interior.restaurant', 'interior.pub', 'interior.fast_food',
@@ -73,7 +74,8 @@ function freeParts(from: number, to: number, free: (u: number) => boolean): [num
 export function shopSigns(placed: PlacedBuilding[], occupied: (x: number, z: number, self: number) => boolean, pois?: readonly { x: number; z: number; k: string }[]): ShopSign[] {
   const signs: ShopSign[] = [], known = pois?.filter((q) => kinds.includes(q.k));
   placed.forEach((b, bi) => {
-    if (!b.signPois || isHiddenBuilding(b.rec)) return;
+    // Nad původní výlohou zámečku je v modelu otevřená lodžie se schodištěm.
+    if (!b.signPois || b.rec.id === LETNA_CHATEAU || isHiddenBuilding(b.rec)) return;
     const p = b.rec.p, side = ringArea(p) > 0 ? 1 : -1, runs = wallRuns(p);
     // podloubí sousední hrany otevírá i kus boční stěny
     const open = b.arcades?.length ? arcadeOpenings(p, b.arcades).spans : undefined;

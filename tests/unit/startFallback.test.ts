@@ -26,12 +26,49 @@ it('vestavěné texty tlačítka a chyby při startu přežijí nedostupný slov
 
 it('inline obsluha startu v index.html je před modulem a odpovídá hashi v produkčním CSP', () => {
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-  const inline = /<script>([\s\S]*?)<\/script>/.exec(html);
+  const inline = /<script>([\s\S]*?)<\/script>/i.exec(html);
   expect(inline, 'index.html nemá inline skript').not.toBeNull();
   const hash = createHash('sha256').update(inline![1]).digest('base64');
   const caddy = readFileSync(new URL('../../deploy/Caddyfile', import.meta.url), 'utf8');
   expect(caddy).toContain(`'sha256-${hash}'`);
-  const moduleAt = html.indexOf('<script type="module"');
+  const moduleAt = html.search(/<script\s+type="module"/i);
   expect(moduleAt).toBeGreaterThan(-1);
-  expect(html.indexOf(inline![0])).toBeLessThan(moduleAt);
+  expect(inline!.index).toBeLessThan(moduleAt);
+});
+
+it('časový limit modulu i nečinnosti sítě přeloží i bez staženého slovníku', async () => {
+  vi.doMock('../../src/i18n/dictLoader', () => ({
+    initialDicts: {},
+    loadLangDict: () => Promise.reject(new Error('offline')),
+  }));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { setLanguage, t } = await import('../../src/i18n');
+  const { startErrorText } = await import('../../src/core/startError');
+  const { loadStart } = await import('../../src/core/startLoad');
+  const { idleFetchError } = await import('../../src/data/idleFetch');
+  vi.useFakeTimers();
+  try {
+    setLanguage('en');
+    const idle = idleFetchError(() => t('ui.load.file.terrain'), 10000);
+    const pending = loadStart(() => t('ui.load.file.game'), () => new Promise<never>(() => {}), {
+      attempts: 1, timeoutMs: 120000,
+    }).catch((error: unknown) => error);
+    setLanguage('cs');
+    await vi.advanceTimersByTimeAsync(120000);
+    const error = await pending;
+    expect(startErrorText(error)).toBe('Chyba při načítání: kód simulace: vypršel časový limit 120000 ms');
+    setLanguage('en');
+    expect(startErrorText(error)).toBe('Loading failed: simulation code: timed out after 120000 ms');
+    expect(startErrorText(idle)).toBe('Loading failed: terrain: no data received for 10000 ms');
+    const oom = new RangeError('Array buffer allocation failed');
+    expect(startErrorText(oom)).toContain('low on memory');
+    expect(startErrorText(new Error('HTTP 503'))).toBe('Loading failed: HTTP 503');
+    setLanguage('cs');
+    expect(startErrorText(oom)).toContain('dost volné paměti');
+    expect(startErrorText(new Error('out of memory'))).toBe(startErrorText(oom));
+    expect(oom.message).toBe('Array buffer allocation failed');
+    expect(startErrorText(idle)).toBe('Chyba při načítání: terén: vypršel časový limit 10000 ms bez přijatých dat');
+  } finally {
+    vi.useRealTimers();
+  }
 });

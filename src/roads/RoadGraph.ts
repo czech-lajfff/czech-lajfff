@@ -334,6 +334,13 @@ export class RoadGraph {
       const ci = Math.floor((x - this.gx0) / CELL), cj = Math.floor((z - this.gz0) / CELL);
       for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
         if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+        // U krátkých dotazů (např. stání u obrubníku) většina sousedních buněk
+        // leží celá mimo dosah. Pořadí kandidátů v dosahu se nemění.
+        if (r) {
+          const limit = (best as EdgePos | null)?.dist ?? maxDist;
+          const dx = x - this.gx0 - i * CELL, dz = z - this.gz0 - j * CELL;
+          if (dx < -limit || dx > CELL + limit || dz < -limit || dz > CELL + limit) continue;
+        }
         const [p0, p1] = this.cellRange(i, j);
         for (let p = p0; p < p1; p++) {
           const e = this.cellEdge[p];

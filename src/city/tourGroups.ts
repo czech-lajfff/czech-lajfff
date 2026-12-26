@@ -24,8 +24,8 @@ export const TOUR_ROUTES = [
   route([[-13, 30], [32, 29], [62, 25], [111, 27], [146, 35], [230, 38], [231, 40],
     [146, 38], [111, 25.5], [61, 23], [30, 34], [-32, 37]], [104, -31], 30),
   // Sv. Jan Nepomucký na severním parapetu; dvě stopy po mostovce.
-  route([[-791, 98], [-822, 92], [-865, 82], [-927, 63], [-928, 66],
-    [-866, 85], [-824, 95], [-640, 128], [-639, 125]], [-791, 91], 3, true),
+  route([[-791, 98], [-822, 91.25], [-865, 81.1], [-927, 63], [-928, 66],
+    [-866, 83.8], [-824, 93.75], [-640, 126.9], [-639, 124.1]], [-791, 91], 3, true),
   // Hradčanské náměstí – k průčelí Hradu.
   route([[-1750, -252], [-1742, -251], [-1719, -245], [-1714, -241], [-1712, -234],
     [-1714, -227], [-1721, -220], [-1820, -196], [-1844, -191], [-1847, -240],
@@ -83,6 +83,21 @@ function onRoute(r: typeof TOUR_ROUTES[number], at: number, lane: number) {
   const j = Math.max(0, r.legs.findIndex(l => s < l.start + l.len));
   const l = r.legs[j], d = s - l.start;
   const next = r.legs[(j + 1) % r.legs.length];
+  // Na obrátkách mostu vedou obě stopy po oblouku. Kolmice k tečně zachová šířku dvojice.
+  const radius = 1.4;
+  const corner = d < radius ? j : j + 1;
+  if (r.bridge && lane !== 0 && (corner === 3 || corner === 4 || corner === 7 || corner === 8) && (d < radius || l.len - d < radius)) {
+    const a = d < radius ? r.legs[j - 1] : l;
+    const b = d < radius ? l : next;
+    const t = (1 + (d < radius ? d : d - l.len) / radius) / 2, u = 1 - t;
+    const dx = a.dx * u + b.dx * t, dz = a.dz * u + b.dz * t;
+    const offset = lane / Math.hypot(dx, dz);
+    return {
+      x: b.x + radius * (b.dx * t * t - a.dx * u * u) - offset * dz,
+      z: b.z + radius * (b.dz * t * t - a.dz * u * u) + offset * dx,
+      h: Math.atan2(dx, dz),
+    };
+  }
   const turn = Math.max(0, 1 - (l.len - d) / Math.min(1, l.len));
   return {
     x: l.x + l.dx * d - lane * (l.dz + turn * (next.dz - l.dz)),
@@ -91,8 +106,29 @@ function onRoute(r: typeof TOUR_ROUTES[number], at: number, lane: number) {
   };
 }
 
+/** Na široké mostovce se dvě dvojice zařadí vedle sebe. Před oběma obrátkami
+ * se nejdřív prodlouží mezery a pak zúží stopa, dokud neprojde i poslední dvojice. */
+function bridgeSlot(r: typeof TOUR_ROUTES[number], distance: number, i: number, n: number) {
+  const j = i - 1, pair = Math.floor(j / 2), row = Math.floor(j / 4), col = j % 4;
+  const left = col % 2 === 0, rear = col >= 2, count = Math.min(4, n - 1 - row * 4);
+  const a = r.legs[3].start, b = r.legs[7].start;
+  const clear = Math.min(Math.max(a - distance, distance - r.legs[4].start - 22),
+    Math.max(b - distance, distance - r.legs[8].start - 22));
+  const open = Math.min(1, Math.max(0, (clear - 2) / 17));
+  const lane = count <= 2 ? (count === 1 ? 0 : left ? -0.46 : 0.46)
+    : count === 3 ? (rear ? 0 : left ? -0.89 : 0.89)
+    : (left ? -0.81 : 0.81) + (rear ? 0.405 : -0.405);
+  const spread = Math.min(1, open * 1.8);
+  const narrow = left ? -0.4 : 0.4;
+  const lat = narrow + spread * (lane - narrow + 0.16 * Math.sin(row * 2.4 + n) + 0.072 * Math.sin(i * 3.8));
+  // Vnitřní stopa je kratší. Na oblouku musí být dvojice dál od sebe a bez podélného rozptylu.
+  const along = row * 1.28 + (rear ? 0.23 : -0.1) + 0.18 * Math.sin(i * 4.1 + n) + 0.12 * Math.cos(row * 2.4);
+  const back = 1.64 + pair * 1.7 * (1 - open) + along * open;
+  return { lat, back };
+}
+
 /**
- * Členové sledují tutéž lomenou čáru ve dvojicích až trojici, nezkracují si rohy přes domy a na zastávce se rozestoupí.
+ * Členové sledují tutéž lomenou čáru po dvou až čtyřech, nezkracují si rohy přes domy a na zastávce se rozestoupí.
  * `i` = 0 je průvodce, `n` počet lidí i s ním.
  */
 export function tourPose(r: typeof TOUR_ROUTES[number], phase: ReturnType<typeof tourPhase>, i: number, n: number) {
@@ -101,7 +137,13 @@ export function tourPose(r: typeof TOUR_ROUTES[number], phase: ReturnType<typeof
     const h = Math.atan2(r.lookAt[0] - p.x, r.lookAt[1] - p.z);
     return { x: p.x, z: p.z, h: !phase.stopped ? p.h : tourShows(phase) ? h : angleDiff(0, h + Math.PI), walking: !phase.stopped };
   }
-  const slot = guidedSlot(i - 1, n - 1);
+  const slot = r.bridge ? bridgeSlot(r, phase.distance, i, n) : guidedSlot(i - 1, n - 1);
+  if (!r.bridge) {
+    // Dvojice si volí vlastní stopu i odstup. Trojice už využívá celou šířku, lichý poslední zůstane u své řady.
+    const three = n % 2 === 0 && i >= n - 3, row = three ? (n - 4) / 2 : Math.floor((i - 1) / 2);
+    if (!three) slot.lat += 0.26 * Math.sin(row * 2.4 + n);
+    slot.back += 0.21 * Math.sin(row * 1.9 + n) + 0.1 * Math.sin(i * 2.7);
+  }
   // dráha vůči zastávce: záporná = ještě dochází (i když už průvodce mluví), 0 = stojí u výkladu, kladná = odešel
   const at = phase.stopped ? Math.min(0, phase.talk * SPEED - slot.back)
     : phase.distance > r.length / 2 ? phase.distance - r.length - slot.back : Math.max(0, phase.distance - slot.back);

@@ -21,8 +21,11 @@ export function measuredMbps(entries: readonly Entry[]): number | null {
   return bytes >= MIN_BYTES && ms > 0 ? (bytes * 8) / 1000 / ms : null;
 }
 
-interface Connection { saveData?: boolean; effectiveType?: string }
+interface Connection { type?: string; saveData?: boolean; effectiveType?: string }
 const connection = (): Connection => (navigator as Navigator & { connection?: Connection }).connection ?? {};
+
+/** Rychlost ani spořič dat nerozliší mobilní síť od pomalé Wi-Fi. */
+export const cellularData = (net: Connection = connection()): boolean => net.type === 'cellular';
 
 /** spořič dat v prohlížeči (hlásí ho jen Chromium) */
 export const saveData = (): boolean => connection().saveData === true;

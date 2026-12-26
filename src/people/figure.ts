@@ -519,7 +519,30 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     }
     if (c.scarf) {
       b.add(new THREE.CylinderGeometry(p.neckR * 1.55, p.neckR * 1.75, H * 0.04, level === 0 ? 8 : 6, 1, true), rigid(wrap), at(0, neckBase + H * 0.012, 0));
-      if (level === 0) b.add(new THREE.BoxGeometry(p.neckR * 1.25, H * 0.1, p.neckR * 0.35), rigid(wrap), at(p.neckR * 0.7, neckBase - H * 0.045, p.chestD * 0.92 + p.chestZ, -0.15), { drop: [G.NZ] });
+      if (level === 0) {
+        // Konec šály kopíruje přední stěnu osmiúhelníku od límce přes ramena k hrudi.
+        const tail = new THREE.BoxGeometry(p.neckR, 1, p.neckR * 0.32, 1, 2, 1), v = tail.attributes.position;
+        for (let i = 0; i < v.count; i++) {
+          const x = v.getX(i) + p.neckR * 0.55, row = v.getY(i);
+          const y = row > 0 ? neckBase : row < 0 ? p.chestY : p.shoulderY - H * 0.012;
+          const w = row > 0 ? p.neckR * 1.65 : row < 0 ? p.chestW : p.shoulderX + p.armR * 0.2;
+          const d = row > 0 ? p.neckR * 1.65 : row < 0 ? p.chestD : p.chestD * 0.8;
+          const z = d * (1 - (Math.SQRT2 - 1) * x / w) + (row < 0 ? p.chestZ : 0);
+          // Zadní hrana je uvnitř trupu. Celý bok tak zakryjí dva trojúhelníky
+          // z dolního zadního rohu k oběma úsekům přední hrany.
+          v.setXYZ(i, x, y, v.getZ(i) < 0 ? 0 : z + p.neckR * 0.26);
+        }
+        tail.computeVertexNormals();
+        // Každý bok BoxGeometry má tři dvojice vrcholů, na levém je pořadí opačné.
+        const indices = [0, 2, 5, 2, 4, 5, 7, 10, 9, 10, 11, 9];
+        for (const face of [G.PZ, G.NY]) {
+          const { start, count } = tail.groups[face];
+          for (let k = start; k < start + count; k++) indices.push(tail.index!.getX(k));
+        }
+        tail.clearGroups();
+        tail.setIndex(indices);
+        b.add(tail, rigid(wrap));
+      }
     }
     if (level === 0) {
       // Kapsy jen na vrchní vrstvě. Stejná základní barva, tenká klopa a malý knoflík místo tmavých bloků.

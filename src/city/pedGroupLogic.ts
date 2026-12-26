@@ -44,8 +44,12 @@ export function childrenOut(hour: number): boolean { return hour >= 7 && hour < 
 export interface Slot { lat: number; back: number }
 /** rozestup sousedů vedle sebe (m) */
 export const ABREAST = 0.72;
+const INNER = 0.32, EXTRA_WIDTH = 0.09, STAGGER = 0.18;
+/** Největší vzdálenost vnějšího chodce od osy pěší cesty. */
+export const PAIR_LAT = INNER + ABREAST + 2 * EXTRA_WIDTH;
+const PAIR_REACH = Math.hypot(ABREAST + EXTRA_WIDTH, STAGGER);
 /** O kolik metrů může být někdo ze skupiny o `n` lidech stranou od vedoucího. */
-export const groupReach = (n: number): number => ABREAST * Math.min(3, Math.max(0, n - 1));
+export const groupReach = (n: number): number => n === 2 ? PAIR_REACH : ABREAST * Math.min(3, Math.max(0, n - 1));
 /** nejvyšší odsazení od osy chodníku (m): dál už je obrubník a auta v krajním pruhu */
 export const SIDEWALK_LAT = 0.66;
 const SIDEWALK: readonly Slot[] = [
@@ -76,6 +80,19 @@ export function groupSlot(i: number, n: number, open: boolean, standing: boolean
   if (open) return (standing ? CIRCLE : OPEN)[k - 1][Math.min(i, k - 1)];
   const slot = SIDEWALK[Math.min(i, SIDEWALK.length - 1)];
   return mirror ? { lat: 2 * SIDEWALK_LAT - ABREAST - slot.lat, back: slot.back } : slot;
+}
+
+/**
+ * Na náměstí se dvojice míjejí vpravo. Samostatní chodci si vybírají mezi oběma místy,
+ * aby všichni nešli po ose okruhu. Odstupy jsou stálé i po zastavení a v zatáčkách.
+ */
+export function squareSlot(seed: number, i?: number, child = false): Slot {
+  const bits = Math.imul(seed, 0x9e3779b1) >>> 0;
+  const inner = INNER + (bits & 255) * (EXTRA_WIDTH / 255);
+  if (!(i ?? (seed & 1))) return { lat: inner, back: 0 };
+  // Dítě má kratší paži. Jde přímo vedle dospělého, aby mu při kroku neutíkala dlaň dozadu.
+  if (child) return { lat: inner + 0.64, back: 0 };
+  return { lat: inner + ABREAST + ((bits >>> 8) & 255) * (EXTRA_WIDTH / 255), back: i === undefined ? 0 : (bits >>> 24) * (STAGGER / 255) };
 }
 
 /** rozestup dospělého a dítěte, když jdou tři vedle sebe i na chodníku (m) */

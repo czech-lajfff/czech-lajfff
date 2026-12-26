@@ -20,7 +20,9 @@ export interface UltraCabin {
   /** světlo v kabině cestujících 0–1 */
   light: number;
   /** zapíše polohu sedadla nebo místa k stání do `out`, vrátí směr */
-  place(slot: number, standing: boolean, out: Vector3): number;
+  place(slot: number, standing: boolean, out: Vector3, lift?: number): number;
+  /** otočení sedadla kolem místní osy X podle sklonu příslušného článku */
+  seatPitch(slot: number): number;
   /** kde stojí revizor před cestujícím (`stands` = obsazená místa k stání): zapíše místo na podlaze do `out`, vrátí směr pohledu na něj */
   beside(slot: number, standing: boolean, stands: readonly number[], out: Vector3): number;
   /** místo řidiče; false = vůz žádné nemá */
@@ -226,14 +228,14 @@ export class CabinPeople {
         riders.push({ look, adult, lift, id: this.people.add(person, 0, -99, 0, 0, slots[i].standing ? STATE.STAND : STATE.SIT) });
       }
       riders.forEach((r, i) => {
-        const { standing, slot } = slots[i], facing = place.place(slot, standing, this.local);
+        const { standing, slot } = slots[i], facing = place.place(slot, standing, this.local, r.lift);
         // místo, ze kterého se dívá hráč, zůstává volné
         const mine = Math.hypot(this.local.x - camera.x, this.local.z - camera.z) < (standing ? 0.55 : 0.75);
         const turned = this.facing(r, facing, standing, camera);
-        this.people.setTransform(r.id, this.local.x, this.local.y + (mine ? -60 : r.lift), this.local.z, turned);
+        this.people.setCabin(r.id, place.light, car === mineCar, standing ? 0 : place.seatPitch(slot));
+        this.people.setTransform(r.id, this.local.x, this.local.y - (mine ? 60 : 0), this.local.z, turned);
         // kontrolovaný se otočil k revizorovi, tyč ale zůstala na místě
         if (standing) this.people.setGrip(r.id, place.grip(slot, turned - facing, car.dwell <= 0));
-        this.people.setCabin(r.id, place.light, car === mineCar);
       });
       const facing = k ? false : place.driver(this.local);
       if (facing === false) continue;

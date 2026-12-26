@@ -19,7 +19,7 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 /** Web má stejné hlavičky jako simulace, jen vlastní CSP: video a přehrávač YouTube, žádný WebAssembly ani počasí. */
 export function webHeaders(headers) {
   const csp = [
-    "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'", "media-src 'self'",
+    "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'", "media-src 'self' blob:",
     "connect-src 'self'", 'frame-src https://www.youtube-nocookie.com', "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
   ].join('; ');
   return { ...headers, 'Content-Security-Policy': csp };

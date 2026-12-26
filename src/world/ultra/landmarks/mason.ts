@@ -10,7 +10,7 @@ import * as THREE from 'three';
 /** vrstvy pole textur (stone.ts) */
 export const LAYER = { stone: 0, stucco: 1, slate: 2, tile: 3, copper: 4, wood: 5 } as const;
 /** kresba navíc: řádkové zdivo, velké kvádry, sklo v olovu, zlacení, bronz, žula, barva bez textury, žaluzie, kostky, bosovaná omítka, sgrafitové kvádry, cihla, tabulové sklo, krytina v kosočtvercích, pruty zábradlí, bosovaný kvádr, trávník, proud vody, průjezd do hloubky, mozaika z kamínků, míchané kvádry (mostecké věže), hladina nádrže ve dvoře (`yardWater`), klidnější a větší kvádry tělesa Karlova mostu */
-export const KIND = { plain: 0, rubble: 1, ashlar: 2, glass: 3, gold: 4, bronze: 5, granite: 6, paint: 7, louvre: 8, setts: 9, banded: 10, sgraffito: 11, brick: 12, pane: 13, lozenge: 14, rail: 15, boss: 16, turf: 17, jet: 19, passage: 20, mosaic: 21, calm: 18, medley: 22, water: 23, courses: 24 } as const;
+export const KIND = { plain: 0, rubble: 1, ashlar: 2, glass: 3, gold: 4, bronze: 5, granite: 6, paint: 7, louvre: 8, setts: 9, banded: 10, sgraffito: 11, brick: 12, pane: 13, lozenge: 14, rail: 15, boss: 16, turf: 17, jet: 19, passage: 20, mosaic: 21, calm: 18, medley: 22, water: 23, courses: 24, inscription: 25 } as const;
 /** drsnost skla, podle které shader pozná vitráž kostela (druh `glass`): zvenku ve dne tmavá a šedá */
 export const STAINED_ROUGH = 0.2;
 /** klenutý průjezd dopočítaný v shaderu: šířka a hloubka (m) */
@@ -95,6 +95,13 @@ const u8 = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
 export class Mason {
   private readonly buffers = { base: new Buffer(), fine: new Buffer(), far: new Buffer() };
   private out = this.buffers.base;
+  private noFlood = 0;
+  /** Část společného modelu mimo dosah reflektorů. Čtvrtá složka aKind je volná. */
+  withoutFlood(f: () => void): void {
+    const prev = this.noFlood;
+    this.noFlood = 255;
+    try { f(); } finally { this.noFlood = prev; }
+  }
   /** hrubší listy fiál a oblouků (20 místo 64 trojúhelníků) pro stavby se stovkami fiál viděné z odstupu */
   coarse = false;
   /** hloubka částí od země pod patou */
@@ -137,7 +144,7 @@ export class Mason {
       else { o.nor[k * 4] = flat; o.nor[k * 4 + 1] = flatY; o.nor[k * 4 + 2] = flatZ; }
       o.col[k * 4] = cr; o.col[k * 4 + 1] = cg; o.col[k * 4 + 2] = cb; o.col[k * 4 + 3] = 255;
       o.surf[k * 4] = s.layer ?? 0; o.surf[k * 4 + 1] = metal; o.surf[k * 4 + 2] = rough; o.surf[k * 4 + 3] = u8((ao ? ao[i] ?? 1 : 1) * (s.ao ?? 1));
-      o.kind[k * 4] = s.kind ?? 0; o.kind[k * 4 + 1] = u8(s.soot ?? 0); o.kind[k * 4 + 2] = u8(s.shade ?? 0);
+      o.kind[k * 4] = s.kind ?? 0; o.kind[k * 4 + 1] = u8(s.soot ?? 0); o.kind[k * 4 + 2] = u8(s.shade ?? 0); o.kind[k * 4 + 3] = this.noFlood;
       o.uv[k * 2] = uv ? uv[i][0] : p.dot(_t); o.uv[k * 2 + 1] = uv ? uv[i][1] : p.dot(_q);
     });
   }

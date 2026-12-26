@@ -125,6 +125,7 @@ body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
 .credits a { color: #d3deef; }
 
 #settings-btn, #look-btn { font-size: 1rem; padding: 12px 20px; border-radius: var(--r2); border: 0; background: var(--surface-2); color: var(--text); cursor: pointer; margin-left: 12px; }
+body.touch .loading-inner > :is(#settings-btn, #look-btn) { margin-top: 12px; }
 #lang-switch { margin-top: 14px; display: flex; gap: 6px; justify-content: center; }
 #lang-switch button { font: 400 .875rem var(--font); min-height: 36px; padding: 5px 14px; border-radius: var(--r2); border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 #lang-switch button.on { background: var(--surface-2); color: var(--text); }
@@ -159,7 +160,10 @@ body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
 @media (max-height: 500px) { #touch.shooting .touch-top { left: auto; right: 12px; transform: none; } }
 #touch.shooting [data-touch=shutter] { background: var(--accent); color: #111; border-color: #fff; font-size: 1.75rem; }
 .touch-top .touch-btn { min-width: 46px; height: 46px; border-radius: 23px; font-size: 1.25rem; padding: 0 8px; }
-#touch[data-ctx=ui] .touch-top { left: 12px; right: auto; top: 64px; transform: none; }
+#touch[data-ctx=ui] .touch-top { left: auto; right: 12px; top: 10px; transform: none; }
+/* křížek sedí v řádku nadpisu; vpravo zůstane místo aspoň na jeho šířku */
+body.touch #dialog:not(.hidden) > h2,
+body.touch #phone:not(.hidden) .phone-screen > h2 { box-sizing: border-box; min-height: 46px; padding-inline-end: 52px; }
 /* telefon na výšku: tlačítka se zalomí do místa vpravo od páčky, na užším než 390 px se obojí zmenší (nejmíň na 48 px) */
 @media (max-width: 600px) and (min-height: 501px) {
   #touch:not([data-ctx=plane], [data-ctx=transit], [data-ctx=tram], [data-ctx=balloon]) .touch-pad:not(:has(.worded)) { display: flex; flex-wrap: wrap; justify-content: flex-start; max-width: min(100vw - 174px, 250px); }
@@ -467,3 +471,14 @@ body.touch #perf-prompt div { flex: none; }
     @media (max-height: 374px) { & #hud-vitals:has(> #hud-wanted-mini:not([hidden])) { gap: 0 12px; padding-block: 2px; } & #hud-vitals #hud-money { font-size: 1rem; } }
   }
 }
+
+/* Ve fullscreen režimu může hrana dostupná pro dotyk končit dál než plátno. */
+body.touch #touch {
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+#mobile-recovery { margin-block: 12px; padding: 12px; border-radius: var(--r2); background: var(--surface-2); }
+#mobile-recovery p { margin: 0; }
+#mobile-recovery button { min-height: 48px; margin: 8px 8px 8px 0; padding: 8px 14px; border: 0; border-radius: var(--r2); background: var(--accent); color: var(--ink); font: inherit; }
+#mobile-recovery button + button { background: var(--surface); color: var(--text); }
+#recovery-hint { color: var(--muted); font-size: .875rem; }

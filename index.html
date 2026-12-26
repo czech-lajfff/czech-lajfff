@@ -2,7 +2,8 @@
 <html lang="cs">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <script id="failure-texts" type="application/json">null</script>
     <script>
       (function () {
         var failed = false;
@@ -23,12 +24,35 @@
             for (var i = 0; i < list.length; i++) if (list[i]) { first = list[i]; break; }
             lang = /^(cs|sk)/i.test(first) ? 'cs' : 'en';
           }
-          text.textContent = lang === 'en'
-            ? 'Loading failed: the simulation code could not be loaded.'
-            : 'Chyba při načítání: kód simulace se nepodařilo načíst.';
+          var messages = JSON.parse(document.getElementById('failure-texts').textContent);
+          var buttons = document.querySelectorAll('#lang-switch [data-lang]');
+          function render() {
+            function t(key) { return messages[lang][key]; }
+            document.documentElement.lang = lang;
+            text.textContent = t('ui.load.moduleFailed');
+            retry.textContent = t('ui.load.retry');
+            document.querySelector('#loading .sub').textContent = t('ui.tagline');
+            document.querySelectorAll('#loading [data-i18n-html]').forEach(function (el) {
+              el.innerHTML = t(el.dataset.i18nHtml);
+            });
+            buttons.forEach(function (button) {
+              var active = button.dataset.lang === lang;
+              button.classList.toggle('on', active);
+              button.setAttribute('aria-pressed', String(active));
+            });
+          }
+          buttons.forEach(function (button) {
+            button.onclick = function () {
+              lang = button.dataset.lang;
+              render();
+              var url = new URL(location.href);
+              url.searchParams.set('lang', lang);
+              history.replaceState(history.state, '', url.href);
+            };
+          });
+          render();
           var start = document.getElementById('start-btn');
           if (start) start.classList.add('hidden');
-          retry.textContent = lang === 'en' ? 'Try again' : 'Zkusit znovu';
           retry.disabled = false;
           retry.classList.remove('hidden');
           retry.onclick = function () { location.reload(); };

@@ -51,7 +51,28 @@ describe('světla vozidel', () => {
     // osa r je v shaderu levá strana vozu (dopředu × vlevo = dolů)
     expect(m.vertexShader).toContain('r = vec2(f.y, -f.x)');
     const cone = /if \(vKind < 0\.5\) \{([\s\S]*?)\} else if/.exec(m.fragmentShader)![1];
-    const light = new Function('right', 'ahead', 'vWide', `${math}const position={y:(ahead-${near})/${run}},w=${width},vUv={x:-right/w+${lean},y:position.y};if(position.y<0||position.y>1||abs(vUv.x)>1)return 0;let a;${js(cone)}return a;`) as (right: number, ahead: number, wide: number) => number;
+    const light = new Function('right', 'ahead', 'vWide', 'vKind = 0', `${math}const position={y:(ahead-${near})/${run}},w=${width},vUv={x:-right/w+${lean},y:position.y};if(position.y<0||position.y>1||(vKind===0&&abs(vUv.x)>1))return 0;if(vKind<0){vUv.x=-right+0.045*ahead;vUv.y=ahead;}let a;${js(cone)}return a;`) as (right: number, ahead: number, wide: number, kind?: number) => number;
+    const b = new VehicleBeams();
+    b.begin(1);
+    b.add({ ...car, smoothCone: true });
+    b.add({ ...car, smoothCone: true, wide: true });
+    b.add({ ...car, wide: true });
+    b.end();
+    expect(b.mesh.geometry.instanceCount).toBe(3);
+    expect([0, 1, 2].map(i => b.mesh.geometry.attributes.iTail.getX(i))).toEqual([64, 80, 16]);
+    expect(m.vertexShader).toContain('if ((int(iTail.x) & 64) != 0) vKind = -1.0;');
+    const own = (x: number, s: number) => light(x, s, 0, -1);
+    expect(own(0, 3)).toBeLessThan(0.2);
+    for (const x of [-0.6, 0.6]) expect(own(x, 3)).toBeCloseTo(own(0, 3), 5);
+    const line = Array.from({ length: 101 }, (_, i) => own((i - 50) / 10, 8));
+    const widthAtHalf = line.filter(v => v >= Math.max(...line) / 2).length / 10;
+    expect(widthAtHalf).toBeGreaterThan(4.5);
+    expect(widthAtHalf).toBeLessThan(5.5);
+    expect(own(2, 16)).toBeGreaterThan(own(-2, 16));
+    expect(own(1, 25)).toBe(0);
+    expect(light(2.5, 8, 1, -1)).toBeGreaterThan(own(2.5, 8));
+    expect(light(0, 3, 1, -1)).toBeCloseTo(own(0, 3), 5);
+    expect(light(-3.5, 8, 1, -1)).toBeLessThan(0.01);
     const reach = (right: number, wide: number) => { let far = 0; for (let s = 1; s < 30; s += 0.5) if (light(right, s, wide) > 0.03) far = s; return far; };
     for (const wide of [0, 1]) {
       expect(reach(1.5, wide)).toBeGreaterThan(reach(-1.5, wide) + 6);

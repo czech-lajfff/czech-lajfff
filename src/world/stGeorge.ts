@@ -38,9 +38,25 @@ export function stGeorge(k: TowerKit) {
       const list = polygons.flatMap((p) => p.slice(2).flatMap((q, i) => [...p[0], ...p[i + 1], ...q]));
       k.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list, 3)), color).geometry.computeVertexNormals();
     };
-    const x = FRONT.x - 0.25, f = (u: number, y: number) => [x, y, FRONT.z + u], g = (u: number, y: number) => [x - 0.05, y, FRONT.z + u], { n, s, top } = FRONT;
+    const x = FRONT.x - 0.25, f = (u: number, y: number) => [x, y, FRONT.z + u], g = (u: number, y: number) => [x - 0.3, y, FRONT.z + u], { n, s, top } = FRONT;
     face('#b47667', [f(n, y0), f(s, y0), f(s, 12.5), f(0, top), f(n, 12.5)]);
     face(trim, [g(-3.6, 17.3), g(3.6, 17.3), g(0, 19.7)]); face(dark, [g(-0.8, 8.2), g(0.8, 8.2), g(0.8, 11.7), g(-0.8, 11.7)]);
+    // Světlé svislé výplně mezi červenými pilastry, jako na blízkém průčelí.
+    // V siluetě musí mít výplně větší odstup než 5 cm, jinak se z 850 m
+    // v hloubkovém bufferu střídají s červenou plochou štítu.
+    for (const u of [-6.35, -3.03, 3.03, 6.35]) {
+      const outer = Math.abs(u) > 4, r = outer ? 0.77 : 0.55, top = outer ? 10.5 : 12.5;
+      face('#efdfc4', [g(u - r, 3.5), g(u + r, 3.5), g(u + r, top), g(u - r, top)]);
+    }
+    // Sanktusník za štítem. Čtyři boky lucerny a dvě úrovně měděné báně.
+    const t = TURRET, point = (i: number, r: number, y: number) =>
+      [t.x + r * Math.cos(i * Math.PI / 2), y, t.z + r * Math.sin(i * Math.PI / 2)];
+    for (let i = 0; i < 4; i++) {
+      const j = i + 1, a = point(i, t.r, t.eave), b = point(j, t.r, t.eave);
+      const c = point(i, t.r + 0.3, t.eave + 1.1), d = point(j, t.r + 0.3, t.eave + 1.1);
+      face('#507267', [point(i, t.r, 16), a, b, point(j, t.r, 16)]);
+      face('#7b9d8b', [a, c, d, b], [c, [t.x, t.top, t.z], d]);
+    }
     const c0 = C.eave, c1 = C.lantern.y;
     face('#e6d6b8', [[x, y0, C.z0], [x, y0, C.z1], [x, c0, C.z1], [x, c1, C.z0]], [[x, y0, C.z1], [C.x1, y0, C.z1], [C.x1, c0, C.z1], [x, c0, C.z1]], [[C.x1, y0, C.z1], [C.x1, y0, C.z0], [C.x1, c1, C.z0], [C.x1, c0, C.z1]]);
     face('#544944', [[x, c0, C.z1], [C.x1, c0, C.z1], [C.x1, c1, C.z0], [x, c1, C.z0]]);
@@ -52,9 +68,10 @@ export function stGeorge(k: TowerKit) {
     for (const t of TOWERS_AT) {
       const { x, z } = t, a = t.w / 2, b = t.d / 2;
       distantTower(k, [[x - a, z - b], [x + a, z - b], [x + a, z + b], [x - a, z + b]], TOWER.eave, [x, TOWER.top, z], limestone, '#d7cdb8');
-      // dvě řady sdružených oken splynou v jeden tmavší pruh
+      // Dvě řady sdružených oken splynou v jeden tmavší pruh. Stejně jako na
+      // západním průčelí v dálce nestačí několik centimetrů k oddělení od zdi.
       for (const [nx, nz, d] of [[1, 0, a], [-1, 0, a], [0, 1, b], [0, -1, b]]) {
-        const p = (u: number, y: number) => [x + nx * (d + 0.06) + nz * u, y, z + nz * (d + 0.06) - nx * u];
+        const p = (u: number, y: number) => [x + nx * (d + 0.3) + nz * u, y, z + nz * (d + 0.3) - nx * u];
         face('#8d8475', [p(-1.25, 21.6), p(1.25, 21.6), p(1.25, 27.1), p(-1.25, 27.1)]);
       }
     }

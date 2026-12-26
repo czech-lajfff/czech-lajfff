@@ -260,6 +260,42 @@ describe('stání a jízda', () => {
       expect(p.rot[BONE.PELVIS * 3] + p.rot[BONE.L_THIGH * 3]).toBeLessThan(-0.9);
     }
   });
+  it('na šlapadle zůstávají kolena pod hrudí a chodidla na pedálech po celou otáčku', () => {
+    const base = RIDE_RIGS.pedalo;
+    BODIES.forEach((b, body) => {
+      if (b.kind === 'child') return;
+      const d = bodyDims(body), k = d.height / 1.78;
+      const crank: [number, number] = [base.crank![0] * k, base.crank![1] * k], crankR = base.crankR * k;
+      for (let i = 0; i < 48; i++) {
+        const a = i * Math.PI / 24, p = ridePose(d, 'pedalo', { ...base, crank, crankR }, a, 0, newPose());
+        for (const side of [0, 1] as const) {
+          const th = p.rot[BONE.PELVIS * 3] + p.rot[(side ? BONE.R_THIGH : BONE.L_THIGH) * 3];
+          expect(-(d.hipY - d.kneeY) * Math.cos(th), b.id).toBeLessThan(0.13 * d.height);
+          const { ball } = legFK(d, p, side);
+          expect(ball[0]).toBeCloseTo(crank[0] + Math.sin(a + side * Math.PI) * crankR, 5);
+          expect(ball[1]).toBeCloseTo(crank[1] + Math.cos(a + side * Math.PI) * crankR, 5);
+        }
+      }
+    });
+  });
+  it('středy obou pedálů při jízdě sledují chodidla a po vystoupení zmizí', () => {
+    for (const scale of [0.88, 1, 1.12]) {
+      const av = new Avatar({ arch: archetypeIndex(man, CUT.CASUAL), scale });
+      for (let i = 0; i < 80; i++) av.animate(1 / 60, 2.2, 'pedalo');
+      const drive = av.root.getObjectByName('pedalo-drive') as THREE.InstancedMesh, m = new THREE.Matrix4();
+      for (let i = 0; i < 60; i++) {
+        av.animate(1 / 60, 2.2, 'pedalo');
+        for (const side of [0, 1] as const) {
+          drive.getMatrixAt(side, m);
+          const top = drive.localToWorld(new THREE.Vector3(0, 0.5, 0).applyMatrix4(m));
+          expect(top.distanceTo(av.footPoint(side))).toBeLessThan(0.001);
+        }
+      }
+      av.animate(1 / 60, 0, 'ground');
+      expect(drive.visible).toBe(false);
+      av.dispose();
+    }
+  });
   it('koloběžka: obě chodidla na stupátku', () => {
     const p = ridePose(d, 'scooter', RIDE_RIGS.scooter, 0, 0, newPose());
     for (const side of [0, 1] as const) expect(legFK(d, p, side).ankle[0]).toBeCloseTo(d.ankleY, 2);
@@ -634,6 +670,26 @@ it('3D boxerský kryt drží středy dlaní před bradou a mimo trup', () => {
 });
 
 describe('výstroj vodáka', () => {
+  it('po změně účesu i těla v kajaku zůstane výstroj vidět ještě před dalším snímkem', () => {
+    const arch = archetypeIndex(man, CUT.CASUAL);
+    const av = new Avatar({ arch, hairStyle: 'short' });
+    const check = (vest: boolean, helmet: boolean) => {
+      expect(av.bones[BONE.CHEST].getObjectByName('kayak-life-vest')?.visible).toBe(vest);
+      expect(av.bones[BONE.HEAD].getObjectByName('kayak-helmet')?.visible).toBe(helmet);
+    };
+    av.animate(0.05, 0, 'kayak');
+    check(true, true);
+    av.setLook({ arch, hairStyle: 'bob' });
+    check(true, true);
+    av.setLook({ arch: archetypeIndex(BODIES.findIndex((b) => b.id === 'woman'), CUT.CASUAL), hairStyle: 'bob' });
+    check(true, true);
+    av.animate(0.05, 0, 'ground');
+    check(false, false);
+    av.setHelmet(true);
+    av.setLook({ arch, hairStyle: 'crop' });
+    check(false, true);
+    av.dispose();
+  });
   it('helma zakryje vlasy na temeni a vesta trup každého těla', () => {
     for (let body = 0; body < BODIES.length; body++) for (const hairStyle of ['short', 'crop', 'bob', 'ponytail'] as const) {
       const av = new Avatar({ arch: archetypeIndex(body, CUT.CASUAL), hairStyle }), ray = new THREE.Raycaster(), g = av.mesh.geometry, p = g.attributes.position, d = av.dims;
@@ -641,6 +697,15 @@ describe('výstroj vodáka', () => {
       const helmet = av.bones[BONE.HEAD].getObjectByName('kayak-helmet') as THREE.Mesh, vest = av.bones[BONE.CHEST].getObjectByName('kayak-life-vest') as THREE.Mesh;
       const rest = (m: THREE.Mesh, y: number) => { const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); o.position.y = y; o.updateMatrixWorld(true); return o; };
       const dome = rest(helmet, restJoints(d)[BONE.HEAD][1]), shell = rest(vest, d.chestY), at = new THREE.Vector3(), from = new THREE.Vector3();
+      // Z každého vrcholu očí musí být vidět vpřed i mírně vzhůru.
+      const face = proportions(BODIES[body]);
+      let eyes = 0;
+      for (let i = 0; i < p.count; i++) if (g.attributes.aPart.getX(i) === PART.FACE && p.getY(i) > face.headY) {
+        eyes++;
+        ray.set(at.fromBufferAttribute(p, i), new THREE.Vector3(0, 0.2, 1).normalize());
+        expect(ray.intersectObject(dome), `oči ${body} ${hairStyle}`).toHaveLength(0);
+      }
+      expect(eyes).toBeGreaterThan(0);
       const outside = (o: THREE.Mesh, origin: THREE.Vector3) => { const v = at.clone().sub(origin); ray.set(origin, v.clone().normalize()); ray.far = v.length(); return ray.intersectObject(o).length > 0; };
       for (let i = 0; i < p.count; i++) {
         at.fromBufferAttribute(p, i);

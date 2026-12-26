@@ -1,5 +1,7 @@
+import { parkingDirection } from './parkingDirection';
 import { QUALITY_PRESETS, type Settings } from '../settings/Settings';
-import { applyPortalCoverProfiles, Bore, LETNA_COVER, letnaCoverFaces, portalFloorAt, portalRoofAt } from './tunnels';
+import { LETNA_LEAD } from './letnaPortal';
+import { applyPortalCoverProfiles, Bore, LETNA_COVER, letnaCoverFaces, portalFloorAt, portalRoofAt, setPortalLead } from './tunnels';
 import { fitRingTunnels, rampFloorAt, RING_RAMP_CUTS } from './ringPortals';
 import { letnaCuts, portalCuts, tunnelMesh } from './tunnelMesh';
 import { dataPath } from '../data/dataPath';
@@ -133,7 +135,9 @@ export class RoadSystem {
         let portalInsets = new Map<number, [number, number]>();
         if (tunnelSpans?.size) step(() => {
           fitRingTunnels(g);
-          const ids = new Set([...tunnelSpans.values()].map((span) => span.tube).filter((id) => id !== LETNA_COVER.id));
+          const ids = new Set([...tunnelSpans.values()].map((span) => span.tube));
+          // Severní příjezd klesá už před portálem, aby se klenba vešla pod ulici Nad Štolou.
+          if (ids.has(LETNA_COVER.id)) setPortalLead(g, LETNA_COVER.id, 0, LETNA_LEAD.length, LETNA_LEAD.from);
           const drafts = [...ids].map((id) => new Bore(id, g));
           portalInsets = applyPortalCoverProfiles(g.d, drafts, (x, z) => this.ctx.terrain.heightAt(x, z), g);
         });
@@ -170,7 +174,8 @@ export class RoadSystem {
             if (!groups.has(name)) groups.set(name, []);
             groups.get(name)!.push(bore);
             if (id === LETNA_COVER.id) {
-              // ústí Letenského tunelu má vlastní zásyp; silnice ani mosty se nad ním neořezávají
+              // Dolní ústí má vlastní zásyp. Běžný zářez potřebuje jen horní příjezd.
+              roadCuts.push(...portalCuts(bore, terrainHeight));
               cuts.push(...letnaCuts(bore, terrainHeight));
               ctx.terrain.setPortalCover(letnaCoverFaces(bore));
             } else {
@@ -180,7 +185,10 @@ export class RoadSystem {
           }
           for (const [name, bores] of groups) {
             const mesh = tunnelMesh(bores, (x, z) => ctx.terrain.heightAt(x, z), this.daylight,
-              { wet: deps.groundWeather && ((m) => deps.groundWeather!(m, false)) });
+              {
+                onGuards: (segments) => ctx.collision.addSegs('letna:guards', segments),
+                wet: deps.groundWeather && ((m) => deps.groundWeather!(m, false)),
+              });
             ultraGround(mesh.material as THREE.MeshStandardMaterial, () => mesh.geometry, () => mesh.parent);
             mesh.name = name; ctx.scene.add(mesh); this.tunnelModels.push({bores,mesh});
           }
@@ -193,6 +201,7 @@ export class RoadSystem {
           ctx.rig.activeBore = () => ctx.player.bore;
         }
         this.graph = g;
+        deps.vehicles.setParkingHeading((x, z, h) => parkingDirection(g, x, z, h));
         return g;
       })
       .catch((e) => { console.warn('silniční graf:', (e as Error).message); return null; });
@@ -207,12 +216,8 @@ export class RoadSystem {
   /** CPU čas update() v ms (klouzavý průměr a maximum za posledních ~2 s) pro měření */
   readonly perf = { avgMs: 0, maxMs: 0, frames: 0 };
 
-  /** Služební jízda (hlídka, výjezd hasičů) se s majáky nepostihuje, § 41 zákona č. 361/2000 Sb. */
-  onDuty: (() => boolean) | null = null;
-
   /** Jeden callback odpovídá jednomu novému záznamu; opakované vzorky potlačí Offences.active. */
   private notifyOffence = (record: OffenceRecord) => {
-    if (this.onDuty?.() && this.deps.vehicles.current?.beacons) return;
     // Nebezpečnou jízdu před kamerou zaznamená i společná hledanost; pokutu řeší jen kód níže.
     if (this.finesEnabled() && record.cameraObserved && (record.kind === 'red' || record.kind === 'wrongWay' || record.band >= 3)) {
       this.ctx.wanted.report({ id: `traffic:${record.kind}:${Math.round(this.ctx.time.abs)}`, role: 'initiator', kind: 'traffic',
@@ -248,7 +253,7 @@ export class RoadSystem {
   private settleRental(v: Vehicle): void {
     const due = this.rentalDamage.giveBack(v);
     if (!due || !this.finesEnabled()) return;
-    if (this.ctx.economy.spend(due, t('rental.damageLog'), true)) this.ctx.hud.notify(t('rental.damage', { amount: fmtMoney(due) }), 'bad', 7000);
+    if (this.ctx.economy.spend(due, t('rental.damageLog'), true, 'rental.damageLog')) this.ctx.hud.notify(t('rental.damage', { amount: fmtMoney(due) }), 'bad', 7000);
   }
 
   /** Bodový účet i zákaz jsou aktivní jen v Real life mode při volbě „S pokutami“. */

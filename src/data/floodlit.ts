@@ -12,6 +12,8 @@ export const FLOODLIT: FloodZone[] = [
   { name: 'Pražský hrad: kostel Všech svatých', x: -1352.4, z: -359.7, angle: 1.2566, hx: 13.7, hz: 17.8 },
   { name: 'Pražský hrad: Rožmberský palác', x: -1280.8, z: -406.6, angle: 1.0472, hx: 23.2, hz: 84.6 },
   { name: 'Bazilika sv. Jiří', x: -1345.6, z: -436.3, angle: 1.1781, hx: 37.9, hz: 28.8 },
+  { name: 'Pražský hrad: Lobkowiczký palác', x: -1176.7, z: -457.9, angle: 1.1606, hx: 18.7, hz: 39.2 },
+  { name: 'Pražský hrad: Černá věž', x: -1163.3, z: -485.2, angle: 1.3875, hx: 7.2, hz: 7 },
   { name: 'Pražský hrad: Staré proboštství', x: -1520.5, z: -326, angle: 1.2043, hx: 13.1, hz: 12.1 },
   { name: 'Arcibiskupský palác', x: -1726, z: -312, angle: 1.2392, hx: 61.4, hz: 32 },
   { name: 'Loreta', x: -2112.5, z: -197.8, angle: 1.3963, hx: 32.5, hz: 24.6 },

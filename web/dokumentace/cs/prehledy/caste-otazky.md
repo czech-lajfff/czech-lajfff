@@ -42,7 +42,7 @@ Platí skutečné jízdní řády a otevírací doby. V noci použij [noční tr
 
 ### Našel jsem chybu proti skutečnosti. Co s tím?
 
-Přečti si, [jak nepřesnost popsat](../prispevatele/nepresnost.md). Hlášení zatím nepřijímáme, stránka ukazuje, co chystáme.
+Přečti si, [jak nepřesnost popsat](../prispevatele/nepresnost.md). Potom založ [issue na GitHubu](https://github.com/czech-lajfff/czech-lajfff/issues). Odpověď ani opravu neslibujeme.
 
 ## Peníze a pokrok
 

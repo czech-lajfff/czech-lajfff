@@ -6,7 +6,7 @@ import { blendedHeight } from '../../src/world/regionHeight';
 import { levelStreetGround, packLevels, plantingHeight, STREET_LEVELS, streetHeights, streetTops, unpackLevels, type StreetNode } from '../../src/world/streetLevels';
 import { BufferAttribute, BufferGeometry } from 'three';
 import { addCurbs } from '../../src/world/ultra/curbs';
-import { BANK_CROWN, buildRoadGround, KIND, STREET_FLOOR, type RoadTileInput } from '../../src/roads/roadGeometry';
+import { BANK_CROWN, BANK_EDGE, buildRoadGround, KIND, STREET_FLOOR, type RoadTileInput } from '../../src/roads/roadGeometry';
 import { raisedFaces } from '../../src/roads/raisedFaces';
 import { bankPieces, BANK_CAP, inStrip } from '../../src/roads/bankWall';
 import { RoadIndex } from '../../src/roads/workerRoads';
@@ -228,6 +228,19 @@ describe('okolí srovnaných ulic', () => {
     expect(pokes.length / 4).toBeLessThan(40); // m² z asi 60 000 m² ulic, u křížení se stezkami
   }, 60_000);
 
+  it('u odbočky na Klárově přechází zvýšený chodník do svahu bez kamenné koruny', () => {
+    const index = new RoadIndex(readRoads('public/data/roads.bin'));
+    const geo = index.build(decodeTile(readFileSync(`public/data/world/${tileFile(-2, -1)}`)), now);
+    let paving = 0;
+    for (const g of geo) if (g) for (const i of g.index) {
+      if (Math.hypot(g.position[3*i] + 845, g.position[3*i+2] + 445) > 2.5) continue;
+      const code = g.road[4*i+3];
+      if (code >> 8 === KIND.sidewalk && (code & 7) === BANK_EDGE) paving++;
+      expect(code >> 8 === KIND.curb && (code & 7) === BANK_CROWN).toBe(false);
+    }
+    expect(paving).toBeGreaterThan(0);
+  });
+
   it('z ulice ani ze schodů u opěrné zdi není nikde vidět pod zem', () => {
     const index = new RoadIndex(readRoads('public/data/roads.bin')), read = (x: number, z: number) => decodeTile(readFileSync(`public/data/world/${tileFile(x, z)}`)), built = new Map<string, ReturnType<RoadIndex['build']>>();
     const build = (x: number, z: number) => { const k = `${x},${z}`; let g = built.get(k); if (!g) built.set(k, g = index.build(read(x, z), now, undefined, [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => i || j ? read(x + i, z + j).rails : [])))); return g; };
@@ -242,6 +255,25 @@ describe('okolí srovnaných ulic', () => {
       }
     }
   }, 60_000);
+
+  it('vjezd na Klárově navazuje bez schodu na kostky vedle asfaltu', () => {
+    const index = new RoadIndex(readRoads('public/data/roads.bin'));
+    const geo = index.build(decodeTile(readFileSync(`public/data/world/${tileFile(-2, -2)}`)), now);
+    let stones = 0, asphalt = 0;
+    for (const g of geo) if (g) for (const i of g.index) {
+      const x = g.position[3*i], z = g.position[3*i+2], code = g.road[4*i+3];
+      if (code >> 8 === KIND.sidewalk && (code & 7) === BANK_EDGE && Math.hypot(x + 724, z + 531.5) < 0.6) {
+        expect(code & 128).toBe(128);
+        stones++;
+      }
+      if (code >> 8 === KIND.carriage && Math.hypot(x + 719.34, z + 529.69) < 0.1) {
+        expect(g.mask[i]).toBe(0);
+        asphalt++;
+      }
+    }
+    expect(stones).toBeGreaterThan(0);
+    expect(asphalt).toBeGreaterThan(0);
+  });
 
   it('podlaha pod ulicí v zářezu nemění obrubníky ani volné konce cest v Ultra', () => {
     const index = new RoadIndex(readRoads('public/data/roads.bin'));

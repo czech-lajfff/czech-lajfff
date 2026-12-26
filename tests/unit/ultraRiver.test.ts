@@ -172,6 +172,25 @@ describe('odrazy lamp ve vlnách', () => {
     expect(peak(290)).toBeGreaterThan(0);
     expect(peak(100)).toBeLessThan(peak(290) / 3);
   });
+  it('ze 100 m je u zrcadlového odrazu sklon nulový a na obě strany mění znaménko', () => {
+    const j = row(320), r = 2 ** ((j + 0.5) * GLITTER_RANGE / GLITTER_ROWS) - 1;
+    const d = r * (1 + 12 / 100);
+    const data = new Uint8Array(GLITTER_COLS * GLITTER_ROWS * 4);
+    stampGlitter(data, d, 0, 100, 12, GOLD, 0.85);
+    const tilt = (k: number) => {
+      const i = k * GLITTER_COLS * 4;
+      expect(data[i]).toBeGreaterThan(0);
+      return 0.5 * data[i + 3] / data[i] - 0.25;
+    };
+    // Před Fresnelovým členem zbývá i z výšky alespoň polovina vzdálenostního zisku.
+    expect(data[j * GLITTER_COLS * 4]).toBeGreaterThan(0.5 * 255 * 1.25 * 0.85 / (1 + (d / 170) ** 1.7));
+    expect(Math.abs(tilt(j))).toBeLessThan(0.03);
+    expect(tilt(j - 1)).toBeGreaterThan(0.04);
+    // Lampu posuneme blíž, aby měřená řádka ležela za zrcadlovým bodem.
+    data.fill(0);
+    stampGlitter(data, r + 20, 0, 100, 12, GOLD, 0.85);
+    expect(tilt(j)).toBeLessThan(-0.04);
+  });
   it('lampy 8 m od sebe na protějším břehu zůstanou oddělené', () => {
     const l = line(stamp([260, -4], [260, 4]), 180), peak = Math.max(...l);
     expect(l[200]).toBeLessThan(peak * 0.2);

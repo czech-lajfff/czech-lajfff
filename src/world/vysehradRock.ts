@@ -192,15 +192,15 @@ float vyNoise(vec2 p) {
 }
 `;
   const boreLight = `
-if (kind>5.5) totalEmissiveRadiance+=vec3(1.25,1.0,0.68);
-else if (kind>4.5) {
+if (kind>5.5 && kind<6.5) totalEmissiveRadiance+=vec3(1.25,1.0,0.68);
+else if (kind>4.5 && kind<5.5) {
   float along=mod(pRock.z-2652.0,9.0)-4.5;
   float glow=1.0/(1.0+0.19*along*along+0.12*pow(max(0.0,12.9-pRock.y),2.0));
   float upper=smoothstep(8.2,11.4,pRock.y);
   float portalDist=min(pRock.z-2652.0,2688.0-pRock.z);
   float portalDay=(1.0-uFloodNight)*(1.0-smoothstep(0.5,9.5,portalDist));
   totalEmissiveRadiance+=diffuseColor.rgb*vec3(0.95,0.96,1.0)*(1.35*portalDay);
-  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.83,0.63)*uFloodNight*(0.28+1.55*glow)*(0.35+0.65*upper);
+  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.83,0.63)*uFloodNight*(0.42+1.25*glow)*(0.62+0.38*upper);
 }`;
   // Použijeme první vrstvu obou již nahraných polí památek. Vzorkuje se
   // podle převládajícího sklonu stěny, v metrech a nezávisle na LOD.
@@ -257,7 +257,22 @@ float kind=vRock.w;
 vec3 pRock=vRock.xyz;
 float tuftCover=0.0;
 float detail=1.0-smoothstep(42.0,170.0,distance(cameraPosition,pRock));
-if (detail>0.0 && kind>1.5 && (kind<3.5 || kind>4.5)) {
+if (detail>0.0 && kind>6.5) {
+  vec2 rp=vec2(pRock.x+pRock.z,pRock.y)*3.05;
+  vec2 ri=floor(rp), rf=fract(rp);
+  float d1=9.0, d2=9.0, id=0.0;
+  for (int oy=-1;oy<=1;oy++) for (int ox=-1;ox<=1;ox++) {
+    vec2 g=vec2(float(ox),float(oy));
+    vec2 o=vec2(vyHash(ri+g),vyHash(ri+g+19.7))*0.72+0.14;
+    vec2 v=g+o-rf; float dd=dot(v,v);
+    if (dd<d1) { d2=d1; d1=dd; id=vyHash(ri+g+37.1); }
+    else if (dd<d2) d2=dd;
+  }
+  float edge=sqrt(d2)-sqrt(d1);
+  float mortar=1.0-smoothstep(0.015,0.055,edge);
+  vec3 rubbleCol=mix(diffuseColor.rgb,diffuseColor.rgb*(0.78+0.44*id),detail);
+  diffuseColor.rgb=mix(rubbleCol,vec3(0.16,0.15,0.135),mortar*detail);
+} else if (detail>0.0 && kind>1.5 && (kind<3.5 || (kind>4.5 && kind<5.5))) {
   bool bore=kind>4.5 && kind<5.5;
   float row=bore ? vLining.y*1.9 : pRock.y*(kind>2.5?1.9:3.7)+0.08*sin(pRock.z*2.7+pRock.x);
   float shift=fract(sin(floor(row)*13.17)*789.2);
@@ -282,13 +297,13 @@ if (detail>0.0 && kind>1.5 && (kind<3.5 || kind>4.5)) {
   diffuseColor.rgb*=0.89+0.22*vyNoise(pRock.xz*1.17);
 }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>'+boreLight+nightOnly(`
-if (kind>1.5 && kind<4.5) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.8,0.56)*uFloodNight*0.085;
-if (kind<4.5 && pRock.y<23.0 && uLampK.x+uLampK.y>0.001)
+if ((kind>1.5 && kind<4.5) || kind>6.5) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.0,0.8,0.56)*uFloodNight*0.085;
+if ((kind<4.5 || kind>6.5) && pRock.y<23.0 && uLampK.x+uLampK.y>0.001)
   totalEmissiveRadiance+=diffuseColor.rgb*lampAt(pRock.xz)*lampFall(pRock.y-6.4,diffuseColor.rgb,0.0);`));
   };
   mat.customProgramCacheKey = ()=>'vysehrad-rock';
   applySnow(mat,0.95,false,undefined,false,
-    'kind>4.5 ? 0.0 : kind<0.5 ? max(tuftCover,smoothstep(0.72,0.94,dot(normal,viewMatrix[1].xyz))) : 1.0');
+    'kind>4.5 && kind<6.5 ? 0.0 : kind<0.5 ? max(tuftCover,smoothstep(0.72,0.94,dot(normal,viewMatrix[1].xyz))) : 1.0');
   withNightVariant(mat);
   const key=mat.customProgramCacheKey();
   mat.customProgramCacheKey=()=>key+(stoneMaps?'|stone':'');

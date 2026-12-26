@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RepaintTexture } from '../render/repaintTexture';
 import type { BaseData } from '../data/types';
 import type { RoadGeo } from '../roads/roadGeometry';
 import { applyLampLight } from './lampLight';
@@ -12,9 +13,7 @@ import { joinRoads, paintStefanikSurface, stefanikBasePaint, stefanikRailHeads, 
 type Installed = NonNullable<ReturnType<typeof prepareStefanik>>;
 
 function texture(paint: SurfacePaint, resolution = 1) {
-  const canvas = document.createElement('canvas');
-  paintStefanikSurface(canvas, paint, resolution);
-  const map = new THREE.CanvasTexture(canvas);
+  const map = new RepaintTexture(canvas => paintStefanikSurface(canvas, paint, resolution));
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   return map;
@@ -28,7 +27,7 @@ export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
   const paint = quads[0].surface;
   if (!quads.every(q => q.surface === paint)) return null;
   const cut = quads.map(q => q.cut && stefanikRefuge(q.cut, paint.rails));
-  const upper = stefanikApproach(bridge.join, bridge.faces.position, cut);
+  const upper = stefanikApproach(bridge.join, bridge.faces.position, cut, bridge.deckAt);
   const heads = stefanikRailHeads(paint.rails, bridge.deckAt);
   const roads = quads.map(({ g, vertices, indices }, i) => joinRoads(joinRoads(g, upper[i], vertices, indices), heads[i]));
   return { roads, paint };

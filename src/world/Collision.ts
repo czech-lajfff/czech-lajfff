@@ -10,6 +10,8 @@ import { ARCADE_H, arcadeOpenings, arcadeSegments, linkTop } from './arcades';
 import { buildingBottom, containsBody, CUT_HALF, type Footprint } from './buildingContainment';
 import { isCityWall, wallOpenings, wallSegments, wallTop } from './cityWalls';
 import { PASSAGE_H, wallPieces } from './passageShape';
+import { LETNA_CHATEAU, letnaBayRing, letnaRect, letnaSteps } from './letnaSteps';
+import { isPetrinChurch, PETRIN_CHURCH, petrinSolids, petrinThreshold, threshold } from './petrinPlan';
 import { RaisedRoads, type RaisedFaces } from './raisedRoads';
 import { FootingMap, type Footing } from './footing';
 import { bboxOf, GridIndex } from '../city/spatial';
@@ -40,7 +42,7 @@ export interface Seg {
 export interface GripEdge extends Seg {}
 /** Slim obstacles that only vehicles collide with; pedestrian movement deliberately ignores this index. */
 export interface VehicleObstacle { x: number; z: number; radius: number; base: number; top: number }
-interface Floor { lip?: GripEdge; key: string; y: number; p: ArrayLike<number>; holes?: ArrayLike<number>[]; wallHeight?: number; underside?: number }
+interface Floor { stair?: boolean; lip?: GripEdge; key: string; y: number; p: ArrayLike<number>; holes?: ArrayLike<number>[]; wallHeight?: number; underside?: number }
 interface RoofChunk { key: string; data: Float32Array; indices: Int32Array; start: number; end: number }
 
 /** o tolik smí předmět na ulici přesahovat její okraj (m) */
@@ -206,6 +208,35 @@ export class Collision {
           }
         }
       };
+      if (isPetrinChurch(info.rec.id)) {
+        columns(petrinSolids(info.rec.id, info.base));
+        if (info.rec.id === PETRIN_CHURCH) {
+          floor({ key, p: petrinThreshold(), y: info.base+threshold[5], stair: true });
+        }
+        return;
+      }
+      if (info.rec.id === LETNA_CHATEAU) {
+        // Obrys OSM uzavírá lodžii. Zde jsou pevné jen zadní trakt, boční křídla a sloupy.
+        const base = info.base;
+        const wall = (l: number, r: number, back: number, front: number, low: number, high: number) =>
+          ({ p: letnaRect(l,r,back,front), base: base+low, top: base+high });
+        columns([
+          wall(-11.65,-2.55,-6.87,6.17,-1,10.43), wall(-2.55,13.2,-6.18,2.1,-1,10.43),
+          wall(8.82,13.47,1.9,6.65,-1,15.59), { p: letnaBayRing(), base: base-1, top: base+10.43 },
+          wall(-2.55,8.82,2.1,5.51,-1,3.55),
+          ...[-2.27,1.33,4.93,8.53].map(x => wall(x-.24,x+.24,4.94,5.42,3.55,7.49)),
+          wall(1.33,4.93,5.5,8.25,-1,3.55),
+          ...letnaSteps.map(({ x, next, y }) => wall(x,next,8.03,8.3,-1,y+.91)),
+          wall(-2.55,1.33,5.27,5.51,3.55,4.47), wall(4.93,8.82,5.27,5.51,3.55,4.47),
+        ]);
+        floor({ key, y: base+3.55, p: letnaRect(-2.55,8.82,2.1,5.51) });
+        // Centimetr přesahu kryje zaokrouhlení na rozhraní stupňů a podesty.
+        floor({ key, y: base+3.55, p: letnaRect(1.32,4.94,5.5,8.25), stair: true });
+        for (const { x, next, y, sign } of letnaSteps) {
+          floor({ key, y: base+y, p: letnaRect(x-sign*.01,next,5.51,8.25), stair: true });
+        }
+        return;
+      }
       // balkon na III. nádvoří Hradu: OSM ho má jako plné budovy, prochází se pod ním
       const balcony = castleBalconySolids(info.rec.id);
       if (balcony) {
@@ -339,6 +370,13 @@ export class Collision {
   standAt(x: number, z: number): number {
     let y = Math.max(this.terrain.heightAt(x, z), this.raisedRoads.at(x, z));
     for (let k = 0; k < 4 && this.raisedRoads.at(x, z) === -Infinity; k++) y = Math.max(y, this.raisedRoads.at(x + EDGE_PROBE[k][0], z + EDGE_PROBE[k][1], Infinity, false));
+    // Nájezd Karlova mostu leží až 3,6 m nad terénem; obecná mostovka by zvedla i mobiliář pod vysokými oblouky.
+    const deck = this.bridges.charlesApproachDeckAt?.(x, z);
+    if (deck != null && deck > y) y = deck;
+    else for (let k = 0; k < 4; k++) {
+      const near = this.bridges.charlesApproachDeckAt?.(x + EDGE_PROBE[k][0], z + EDGE_PROBE[k][1]);
+      if (near != null && near > y) y = near;
+    }
     return y;
   }
 
@@ -736,8 +774,12 @@ export class Collision {
     // plavidla (yHint −∞) se řídí jen maskou řeky, jinak by uvázla na mělčině u břehu a v kanálu v Troji
     const afloat = yHint === -Infinity;
     let pool = (afloat ? 0 : this.terrain.water.swimPool?.(x, z)) || this.terrain.water.pool(x, z);
+    // Před zdmi věže je původní svah vyříznutý. Vodu až k líci doplňuje
+    // lem, i když už v hrubé masce řeky břeh končí.
+    const cut = !afloat && this.terrain.inCharlesFoot?.(x, z, y);
+    if (cut && !pool) pool = this.terrain.water.shoreAt?.(x, z) ?? 0;
     // maska sahá místy pár metrů na svah břehu: co se kreslí nad hladinou nebo do pasu pod ní, je pro postavu pevná zem
-    if (pool && !afloat && this.terrain.water.lockLevelAt?.(x, z) === undefined && y > this.terrain.water.levels[pool] - WADE_DEPTH && !(this.terrain.quayAt?.(x, z) < 0)) pool = 0;
+    if (pool && !afloat && !cut && this.terrain.water.lockLevelAt?.(x, z) === undefined && y > this.terrain.water.levels[pool] - WADE_DEPTH && !(this.terrain.quayAt?.(x, z) < 0)) pool = 0;
     const flood = pool ? null : this.floodAt?.(x, z) ?? null;
     const water = pool > 0 || !!flood;
     const level = pool ? this.terrain.water.levelAt(x, z, pool) : flood?.level ?? y;
@@ -768,10 +810,12 @@ export class Collision {
       const cell = this.cellAt(x, z);
       const floors = this.floors.get(cell);
       if (floors) for (const f of floors) {
-        if (f.wallHeight === undefined && (f.y > yHint + 0.12 || f.y <= best)) continue;
+        // Běžná tolerance střechy je nižší než výška jednoho stupně.
+        const reach = yHint + (f.stair ? .25 : .12);
+        if (f.wallHeight === undefined && (f.y > reach || f.y <= best)) continue;
         if (!pointInRing(x, z, f.p) || f.holes?.some(h => pointInRing(x, z, h))) continue;
         const top = f.wallHeight === undefined ? f.y : wallTop(this.height, x, z, f.wallHeight);
-        if (top <= yHint + 0.12 && top > best) best = top;
+        if (top <= reach && top > best) best = top;
       }
       for (const chunk of this.roofFaces.get(cell) ?? []) for (let j = chunk.start; j < chunk.end; j++) {
         const i = chunk.indices[j];

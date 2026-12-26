@@ -219,6 +219,103 @@ describe('WorldStream po výpadku', () => {
   const roadsOf = () => [{ position: new Float32Array(3), color: new Uint8Array(3), road: new Float32Array(4),
     mask: new Uint8Array(1), lane: new Uint16Array(1), index: new Uint32Array(3) }] as RoadGeo[];
 
+  it('trvalá chyba výzdoby neodstraní dlaždici ani nevyžádá další načtení', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { w, reply, sent } = stream();
+    const collision = vi.fn(), unload = vi.fn();
+    const failure = new Error('stromy');
+    w.onTileLoaded.push(() => { throw failure; });
+    w.onRequiredTileLoaded(collision);
+    w.onTileUnloaded.push(unload);
+    w.update(100, -100);
+    reply(tileMessage());
+    w.update(100, -100, Infinity);
+    expect(error).toHaveBeenCalledWith('onTileLoaded', failure);
+    expect(collision).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(16000);
+    w.update(100, -100, Infinity);
+    expect(w.travelReady(100, -100, 0)).toBe(true);
+    expect(unload).not.toHaveBeenCalled();
+    expect(sent.filter(m => m.t === 'tile')).toHaveLength(1);
+  });
+
+  it.each(['příprava', 'posluchač'])('chyba při načítání (%s) nepovolí přesun bez kolizí a další pokus uspěje', stage => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { w, reply, sent } = stream();
+    const collision = vi.fn(), unload = vi.fn();
+    w.onTileUnloaded.push(unload);
+    if (stage === 'příprava') {
+      vi.spyOn(w as unknown as { withRoofHeights(t: TileData): TileData }, 'withRoofHeights')
+        .mockImplementationOnce(() => { throw new Error('střecha'); });
+    }
+    const buildings = vi.fn();
+    if (stage === 'posluchač') buildings.mockImplementationOnce(() => { throw new Error('budova'); });
+    w.onRequiredTileLoaded(() => { buildings(); collision(); });
+    w.onTileLoaded.push(() => {});
+    w.update(100, -100);
+    reply(tileMessage());
+    w.update(100, -100, Infinity);
+    expect(w.travelReady(100, -100, 0)).toBe(false);
+    expect(collision).not.toHaveBeenCalled();
+    expect(unload).toHaveBeenCalledTimes(stage === 'posluchač' ? 1 : 0);
+    expect(w.pendingApply).toBe(0);
+    vi.advanceTimersByTime(2000);
+    w.update(100, -100);
+    expect(sent.filter(m => m.t === 'tile')).toHaveLength(2);
+    reply(tileMessage());
+    w.update(100, -100, Infinity);
+    expect(collision).toHaveBeenCalledOnce();
+    expect(w.travelReady(100, -100, 0)).toBe(true);
+  });
+
+  it('potvrdí čekající výměnu střechy i po chybě přípravy původní dlaždice', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { w, reply, sent } = stream();
+    vi.spyOn(w as unknown as { withRoofHeights(t: TileData): TileData }, 'withRoofHeights')
+      .mockImplementationOnce(() => { throw new Error('střecha'); });
+    w.update(100, -100);
+    reply(tileMessage());
+    reply({ t: 'iprUpgrade', tx: 0, tz: -1, near: [] });
+    const applied = () => sent.filter(m => m.t === 'iprApplied');
+    expect(applied()).toHaveLength(0);
+    w.update(100, -100, Infinity);
+    expect(applied()).toEqual([{ t: 'iprApplied', key: '0,-1', ok: true }]);
+    vi.advanceTimersByTime(2000);
+    w.update(100, -100);
+    expect(sent.filter(m => m.t === 'tile')).toHaveLength(2);
+    reply(tileMessage());
+    w.update(100, -100, Infinity);
+    expect(applied()).toHaveLength(1);
+    expect(w.travelReady(100, -100, 0)).toBe(true);
+  });
+
+  it('opakované chyby instalace vedou k náhradě, kterou úspěšný pokus opět odstraní', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { w, reply } = stream();
+    let broken = true;
+    w.onRequiredTileLoaded(() => { if (broken) throw new Error('budova'); });
+    for (const delay of [2000, 4000, 8000]) {
+      w.update(100, -100);
+      reply(tileMessage());
+      w.update(100, -100, Infinity);
+      expect(w.travelReady(100, -100, 0)).toBe(false);
+      vi.advanceTimersByTime(delay);
+    }
+    expect(w.travelFailed(100, -100, 0)).toBe(true);
+    broken = false;
+    w.update(100, -100);
+    reply(tileMessage());
+    w.update(100, -100, Infinity);
+    expect(w.travelReady(100, -100, 0)).toBe(true);
+    expect(w.travelFailed(100, -100, 0)).toBe(false);
+  });
+
   it('použije pásy, které dorazily před zprávou tile', () => {
     const { w, reply } = stream();
     const seen: ((RoadGeo | null)[] | null | undefined)[] = [];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PedaloDrive, pedaloGrip } from './pedalo';
 import { horsePose } from './horsePose';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ColorGeo } from '../vehicles/colorGeo';
@@ -201,7 +202,7 @@ const KNEEL_FADE = 0.4;
 /** o kolik (m) smí ruce chybět k žerdi, než ji začne pouštět, a kdy ji pustí úplně */
 const LET_GO = [0.015, 0.05] as const;
 /** pózy se svislou žerdí, kterou jednoduchá postava objímá natočeným zápěstím */
-const POLES: ReadonlySet<AvatarState | null> = new Set<AvatarState>(['horse', 'paddleboard', 'paddleboardKneel']);
+const POLES: ReadonlySet<AvatarState | null> = new Set<AvatarState>(['horse', 'paddleboard', 'paddleboardKneel', 'pedalo']);
 
 export class Avatar {
   readonly root = new THREE.Group();
@@ -299,6 +300,7 @@ export class Avatar {
   private material: THREE.MeshStandardMaterial;
   private sleeveIsTop = true;
   private phase = Math.random();
+  private pedalo: PedaloDrive | null = null;
   private crank = Math.random() * Math.PI * 2;
   private time = Math.random() * 100;
   private boxingMove: BoxingPose = 'guard';
@@ -318,14 +320,14 @@ export class Avatar {
   private skiFeet: readonly [number, number] = [0, 0];
   private bmx: BmxRide = BMX_COAST;
   private toggles: TogglePull = [0, 0];
-  private grips: [HandGrip, HandGrip] | null = null;
+  private grips: [HandGrip, HandGrip] | [HandGrip] | null = null;
   private bat: TennisHands | null = null;
   private ball: HeldBall = { at: [-0.34, 0.7, 0.38], r: 0.12 };
   private ballHold: string | null = null;
   /** dlaně hráče stolního tenisu v souřadnicích pózy, už v dosahu paží */
   readonly batAt = [new THREE.Vector3(), new THREE.Vector3()] as const;
   /** úchopy předchozí pracovní pózy a jejich váha na začátku prolnutí; ruce je pouštějí postupně */
-  private released: { grips: [HandGrip, HandGrip]; weight: number } | null = null;
+  private released: { grips: [HandGrip, HandGrip] | [HandGrip]; weight: number } | null = null;
   /** jak moc ruce pustily žerď, na kterou nedosáhnou (0–1) */
   private readonly loose = [0, 0];
   /** skutečná poloha paží jednoduché postavy na začátku přechodu na žerď nebo z ní a naposledy použité cíle */
@@ -562,8 +564,13 @@ export class Avatar {
     this.root.scale.setScalar(scale);
     if (this.trafficUniformPalette) this.attachTrafficGear();
     if (this.fp) this._bones[BONE.SPINE].scale.setScalar(1e-3);
-    if (this.kayakVest) this._bones[BONE.CHEST].add(this.kayakVest);
-    if (this.kayakHelmet) this._bones[BONE.HEAD].add(this.kayakHelmet);
+    if (this.kayakVest) {
+      // Nová kostra může mít jiné rozměry hlavy i trupu.
+      this.kayakVest.geometry.dispose();
+      this.kayakHelmet?.geometry.dispose();
+      this.kayakGearMaterial?.dispose();
+      this.buildKayakGear();
+    }
   }
 
   /** Neutrální plovací vesta a vodácká přilba; vybavení se ukáže jen v kajaku. */
@@ -604,8 +611,16 @@ export class Avatar {
     const dome = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
     dome.scale(0.142, 0.15, 0.164);
     dome.translate(0, 0.195, 0.004);
+    // Vykroj čelo nad obočím, ale po stranách nech přilbu přes uši.
+    const head = proportions(BODIES[ARCHETYPES[this._arch].body]), rim = head.headY + head.headR * 0.49 - this._dims.neckY;
+    const points = dome.attributes.position, bottom = 0.195 + 0.15 * Math.cos(Math.PI * 0.56);
+    for (let i = 0; i < points.count; i++) {
+      const y = points.getY(i), front = smoothstep(0.045, 0.118, points.getZ(i));
+      points.setY(i, y + front * (rim - bottom) * (0.345 - y) / (0.345 - bottom));
+    }
+    dome.computeVertexNormals();
     helmet.add(dome, '#e8e7d8');
-    helmet.box(0.2, 0.014, 0.04, 0, 0.196, 0.156, '#45494a');
+    helmet.box(0.2, 0.014, 0.04, 0, rim, 0.146, '#45494a');
     this.kayakGearMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
     this.kayakVest = new THREE.Mesh(vest.build(), this.kayakGearMaterial);
     this.kayakHelmet = new THREE.Mesh(helmet.build(), this.kayakGearMaterial);
@@ -614,7 +629,7 @@ export class Avatar {
     this.kayakVest.castShadow = this.kayakHelmet.castShadow = true;
     this._bones[BONE.CHEST].add(this.kayakVest);
     this._bones[BONE.HEAD].add(this.kayakHelmet);
-    this.updateKayakGear(false);
+    this.updateKayakGear(this.state === 'kayak');
   }
 
   private updateKayakGear(active: boolean): void {
@@ -891,6 +906,7 @@ export class Avatar {
     if (dt > 0) this.fresh = false;
     if (this.fadeT >= this.fade) this.released = null;
     this.grips = null; this.atDesk = false;
+    if (this.pedalo) this.pedalo.visible = false;
     this.updateKayakGear(state === 'kayak');
     this.rim = null;
     this.time += dt;
@@ -948,7 +964,7 @@ export class Avatar {
         const [y, z] = ride?.grip ?? [0.48, 0.42], rig: PaddleRig = ride?.paddle ?? { grips: [[0.33, y, z], [-0.33, y, z]] };
         const at = (g: Readonly<[number, number, number]>): [number, number, number] => [g[0] * k, g[1] * k, g[2] * k];
         const held: PaddleRig = { grips: [at(rig.grips[0]), at(rig.grips[1])], bench: rig.bench };
-        paddlePose(d, held, this.time, tgt);
+        paddlePose(d, held, this.time, tgt, this.scale);
         if (rig.bench === undefined) this.grips = paddleGrips(held);
         break;
       }
@@ -988,8 +1004,9 @@ export class Avatar {
         break;
       default: {
         const base = ride ?? RIDE_RIGS[state];
+        const crankScale = state === 'pedalo' && !ride ? d.height / 1.78 : k;
         const rig: RideRig = {
-          crank: base.crank && [base.crank[0] * k, base.crank[1] * k], crankR: base.crankR * k,
+          crank: base.crank && [base.crank[0] * crankScale, base.crank[1] * crankScale], crankR: base.crankR * crankScale,
           grip: base.grip && [base.grip[0] * k, base.grip[1] * k], recline: base.recline, wheelGrip: base.wheelGrip, footwell: base.footwell,
           bar: base.bar && { half: base.bar.half * k, turn: base.bar.turn, behind: base.bar.behind * k },
         };
@@ -1008,6 +1025,12 @@ export class Avatar {
         // dopředu: pedál vpředu klesá
         this.crank = base.turn ?? this.crank - rev * dt * Math.PI * 2;
         ridePose(d, state, rig, this.crank, this.time, tgt);
+        if (state === 'pedalo' && rig.crank) {
+          if (!this.pedalo) this.root.add(this.pedalo = new PedaloDrive());
+          this.pedalo.visible = true;
+          this.pedalo.pose(d, rig, this.crank);
+          this.grips = [pedaloGrip(k)];
+        }
       }
     }
     if (state === 'kayak') copyPose(tgt, this.out);
@@ -1472,6 +1495,7 @@ export class Avatar {
     this.offUltra();
     this.heroCostume?.dispose();
     this.heroCostume = null;
+    this.pedalo?.dispose();
     this.root.removeFromParent();
     this.teardown();
     if (this.trafficCap) { this.trafficCap.geometry.dispose(); (this.trafficCap.material as THREE.Material).dispose(); this.trafficCap = null; }

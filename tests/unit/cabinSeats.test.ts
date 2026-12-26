@@ -57,7 +57,7 @@ it('Ultra: hráčův vůz se pozná i na konci dlouhého vozu, když mají krat�
   const car = (x: number, z: number, seat: number): Car => {
     const mesh = new Object3D();
     mesh.position.set(x, 0, z);
-    mesh.userData.ultraCabin = { seats: 40, stands: 0, light: 0, place: (i: number, _s: boolean, out: InstanceType<typeof Vector3>) => { out.set(x, 0, z + seat - i * 0.1); return 0; }, beside: () => 0, driver: () => false, grip: () => null };
+    mesh.userData.ultraCabin = { seats: 40, stands: 0, light: 0, seatPitch: () => 0, place: (i: number, _s: boolean, out: InstanceType<typeof Vector3>) => { out.set(x, 0, z + seat - i * 0.1); return 0; }, beside: () => 0, driver: () => false, grip: () => null };
     return { mesh, kind: 'tram', partLen: 12, next: 1, dwell: 0, s: 0, line: { route: {}, variant: { headwaySec: 300 }, track: { length: 100 } } } as unknown as Car;
   };
   // hráč sedí 9 m od středu svého vozu, středy čtyř sousedních jsou blíž
@@ -107,5 +107,24 @@ it('Ultra: držadla v tramvajích a autobusech nevisí stojícím do hlavy a zů
     for (const p of coachStands(c)) for (const g of grips) expect(Math.hypot(p.x - g.x, p.z - g.z), `${key} ${p.x} ${p.z}`).toBeGreaterThan(0.33);
     if (c.look === 'wood' || c.deck) expect(grips, key).toHaveLength(0);
     else expect(grips.length / c.half, key).toBeGreaterThan(1.2);
+  }
+});
+
+it('sedící kopíruje sklon svého článku i po změně sklonu ve svahu', async () => {
+  const { cabinOf } = await import('../../src/transit/UltraTransit');
+  const { COACHES } = await import('../../src/vehicles/ultra/coachTypes');
+  const { Matrix4, Vector3, Euler } = await import('three');
+  const key = 'short-0', parts = [0, 1].map(() => ({ key, spec: COACHES[key], matrix: new Matrix4() }));
+  const cabin = cabinOf(parts);
+  expect(cabin.seats).toBeGreaterThan(1);
+  for (const pitch of [-0.09, 0.09, 0]) {
+    parts[1].matrix.makeRotationFromEuler(new Euler(pitch, 1.2, 0, 'YXZ'));
+    const slot = cabin.seats - 1, a = new Vector3(), b = new Vector3();
+    expect(cabin.seatPitch(0)).toBeCloseTo(0, 7);
+    expect(cabin.seatPitch(slot)).toBeCloseTo(pitch, 7);
+    cabin.place(slot, false, a);
+    const yaw = cabin.place(slot, false, b, 0.04);
+    const normal = new Vector3(0, 1, 0).applyEuler(new Euler(cabin.seatPitch(slot), yaw, 0, 'YXZ'));
+    expect(b.sub(a).distanceTo(normal.multiplyScalar(0.04))).toBeLessThan(1e-7);
   }
 });

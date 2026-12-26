@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CASTLE_ULTRA, FRONT, PALACE_PARTS } from '../../src/world/castle/castlePlan';
 import { palacePortals } from '../../src/world/castle/castleMesh';
-import { Mason, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
+import { KIND, Mason, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
 import { MODELS } from '../../src/world/ultra/landmarks/models';
 import { parseStatues } from '../../src/world/ultra/landmarks/statues';
 
@@ -23,6 +23,42 @@ describe('Pražský hrad v Ultra', () => {
       let reach = 0, top = 0;
       for (let i = 0; i < g.position.length; i += 3) { reach = Math.max(reach, Math.hypot(g.position[i], g.position[i + 2])); top = Math.max(top, g.position[i + 1]); }
       expect(reach).toBeLessThan(r + 4); expect(top).toBeLessThan(key === 'hradKatedrala' ? 128 : 101);
+    }
+  });
+
+  it('nápis portiku je jen ve výzdobě a obě poloviny se čtou zleva doprava', () => {
+    const { base, fine } = built.get('hradUstav')!;
+    const letters = (g: PackedGeometry) => Array.from(g.index).filter(i => g.aKind[i * 4] === KIND.inscription);
+    expect(letters(base!)).toHaveLength(0);
+    const g = fine!, indices = letters(g);
+    expect(indices).toHaveLength(12 * 6);
+    for (const center of [0.75, 0.25]) {
+      const half = indices.filter(i => Math.abs(g.aTex[2 * i + 1] - center) < 0.07);
+      expect(half).toHaveLength(6 * 6);
+      for (const i of half) {
+        const u = g.aTex[2 * i], v = g.aTex[2 * i + 1];
+        const angle = (center === 0.75 ? 14 : 8) - 6 * u;
+        const [cu, cv] = CASTLE_ULTRA.hradUstav.c;
+        const a = Math.atan2(9, -6) + angle * Math.PI / 16;
+        expect(g.position[3 * i] + cu).toBeCloseTo(144.5 + 5.5 * Math.cos(a));
+        expect(g.position[3 * i + 2] + cv).toBeCloseTo(27 + 5.5 * Math.sin(a));
+        expect(g.position[3 * i + 1]).toBeCloseTo(v > center ? 77.5 : 76.62);
+      }
+    }
+  });
+
+  it('omítka portiku sahá za oba konce nápisu až ke zdi bez opakování písma', () => {
+    const g = built.get('hradUstav')!.fine!, [cu, cv] = CASTLE_ULTRA.hradUstav.c;
+    const a = Math.atan2(9, -6);
+    for (const step of [0, 1, 2, 14, 15, 16]) {
+      const angle = a + step * Math.PI / 16;
+      const x = 144.5 + 5.5 * Math.cos(angle) - cu, z = 27 + 5.5 * Math.sin(angle) - cv;
+      const heights: number[] = [];
+      for (let i = 0; i < g.position.length / 3; i++) {
+        if (g.aKind[i * 4] !== KIND.plain || Math.abs(g.position[i * 3] - x) > 0.001 || Math.abs(g.position[i * 3 + 2] - z) > 0.001) continue;
+        heights.push(Math.round(g.position[i * 3 + 1] * 100));
+      }
+      expect(new Set(heights)).toEqual(new Set([7662, 7750]));
     }
   });
 

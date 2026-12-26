@@ -120,27 +120,52 @@ export function packCoach(key: string, level: CoachLevel): PackedShell {
   return packed;
 }
 
-function joinBatch(meshes: readonly PackedMesh[]): PackedBatch {
+function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch {
   let nv = 0, ni = 0;
   for (const m of meshes) { nv += m.position.length / 3; ni += m.index.length; }
-  const mesh: PackedMesh = {
-    position: new Float32Array(nv * 3), normal: new Int16Array(nv * 4), uv: new Float32Array(nv * 2),
-    aMat: new Uint8Array(nv), aLamp: new Uint8Array(nv), aWindow: new Uint8Array(nv), aWheel: new Int16Array(nv * 4), index: new Uint32Array(ni),
-  }, parts: BatchPart[] = [];
+  // Ve workeru má každý model pro každý atribut vlastní buffer z join(). Po přenosu bez
+  // příjemce nezůstanou data připojená k modelům až do vytvoření obou celých dávek.
+  const release = (name: keyof PackedMesh) => {
+    if (consume && typeof structuredClone === 'function') structuredClone(null, { transfer: meshes.map(m => m[name].buffer as ArrayBuffer) });
+  };
+  const index = new Uint32Array(ni), parts: BatchPart[] = [];
   let v = 0, k = 0;
   for (const m of meshes) {
     const vertexCount = m.position.length / 3, indexCount = m.index.length, { box, sphere } = geometryBounds(m.position, m.index, 0, indexCount);
-    for (const name of ['position', 'normal', 'uv', 'aMat', 'aLamp', 'aWindow', 'aWheel'] as const) mesh[name].set(m[name], v * (mesh[name].length / nv));
-    for (let i = 0; i < indexCount; i++) mesh.index[k + i] = m.index[i] + v;
+    for (let i = 0; i < indexCount; i++) index[k + i] = m.index[i] + v;
     parts.push({ vertexStart: v, vertexCount, indexStart: k, indexCount, box: [...box.min.toArray(), ...box.max.toArray()], sphere: [...sphere.center.toArray(), sphere.radius] });
     v += vertexCount; k += indexCount;
   }
+  release('index');
+  const joinAttribute = <T extends Float32Array | Int16Array | Uint8Array>(name: Exclude<keyof PackedMesh, 'index'>, out: T): T => {
+    let offset = 0;
+    for (const m of meshes) {
+      out.set(m[name], offset);
+      offset += m[name].length;
+    }
+    release(name);
+    return out;
+  };
+  const mesh: PackedMesh = {
+    position: joinAttribute('position', new Float32Array(nv * 3)),
+    normal: joinAttribute('normal', new Int16Array(nv * 4)),
+    uv: joinAttribute('uv', new Float32Array(nv * 2)),
+    aMat: joinAttribute('aMat', new Uint8Array(nv)),
+    aLamp: joinAttribute('aLamp', new Uint8Array(nv)),
+    aWindow: joinAttribute('aWindow', new Uint8Array(nv)),
+    aWheel: joinAttribute('aWheel', new Int16Array(nv * 4)),
+    index,
+  };
   return { mesh, parts };
 }
 
-/** spojí hotové modely do dvou dávek (karoserie a skla); běží ve workeru, na hlavním vláknu trvá stovky milisekund */
-export function packFleet(shells: readonly PackedShell[]): PackedFleet {
-  return { models: shells.map(({ body, level, screen }) => ({ body, level, screen })), solid: joinBatch(shells.map((s) => s.solid)), glass: joinBatch(shells.map((s) => s.glass)) };
+/** Spojí karoserie a skla. Jen worker předává výhradně vlastní, nesdílené modely k odpojení. */
+export function packFleet(shells: readonly PackedShell[], consume = false): PackedFleet {
+  return {
+    models: shells.map(({ body, level, screen }) => ({ body, level, screen })),
+    solid: joinBatch(shells.map((s) => s.solid), consume),
+    glass: joinBatch(shells.map((s) => s.glass), consume),
+  };
 }
 
 /** body a materiály jednoho modelu ze sloučené dávky */

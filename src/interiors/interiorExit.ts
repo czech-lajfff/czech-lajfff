@@ -1,3 +1,6 @@
+import type { WorldStream } from '../world/WorldStream';
+import { roadsNearDoor } from '../activities/doorRoads';
+import { outsideRoad } from '../city/rainCover';
 import type { Collision } from '../world/Collision';
 
 type InteriorExitCollision = Pick<Collision, 'groundAt' | 'inside' | 'resolve' | 'blocksExit' | 'freeSpot'>;
@@ -46,4 +49,33 @@ export function loadedSpot(collision: InteriorExitCollision, x: number, z: numbe
   const y = g.water ? g.level - 1 : g.y;
   if (!collision.inside(x, z, y + 0.5) && !collision.resolve(x, z, 0.3, y, 1.8).hit) return { x, z, heightHint };
   return interiorExitSpot(collision, { x, z, heightHint }, false);
+}
+
+/** Stejný bod jako při vstupu, dokud je bezpečný. Kraj vozovky může být těsně u fasády. */
+export function streetExitSpot(collision: InteriorExitCollision, target: InteriorExitSpot,
+  world: Pick<WorldStream, 'tilesNear'> | undefined, door: { x: number; z: number } = target): InteriorExitSpot {
+  const { x, z, heightHint } = target;
+  const at = heightHint === undefined ? { x, z } : interiorExitSpot(collision, { x, z, heightHint });
+  if (!world) return at;
+  const roads = roadsNearDoor(world.tilesNear(door.x, door.z, 25), door, 4);
+  const offRoad = (p: { x: number; z: number }) => roads.every(r => outsideRoad(p, r.p, r.w / 2));
+  const local = collision.groundAt(at.x, at.z, at.heightHint);
+  if (Math.hypot(at.x - door.x, at.z - door.z) <= 3 && !local.water && offRoad(at) && !collision.inside(at.x, at.z, local.y + .5)
+      && !collision.resolve(at.x, at.z, .35, local.y).hit) return at;
+
+  const origin = { x, z, y: collision.groundAt(x, z, heightHint).y };
+  // Stisk E může být až 2,2 m od dveří. Hledáme kolem dveří, průchod ověřujeme od hráče.
+  for (let ring = 0; ring <= 30; ring++) {
+    const radius = ring / 10, count = ring === 0 ? 1 : Math.max(12, Math.ceil(radius * 40));
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2 * Math.PI / count;
+      const p = { x: door.x + radius * Math.cos(angle), z: door.z + radius * Math.sin(angle) };
+      if (!offRoad(p)) continue;
+      const ground = collision.groundAt(p.x, p.z, origin.y);
+      if (ground.water || Math.abs(ground.y - origin.y) > 1.2 || collision.inside(p.x, p.z, ground.y + .5) || collision.inside(p.x, p.z, ground.y + .4)
+        || collision.resolve(p.x, p.z, .35, ground.y).hit || collision.blocksExit(origin, { ...p, y: ground.y })) continue;
+      return { ...p, heightHint: ground.y };
+    }
+  }
+  return at;
 }

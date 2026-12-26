@@ -6,7 +6,7 @@
 // Se stíny, odlesky, dvěma mapami lamp a mapou stop je to 8 ze 16 texturových jednotek.
 import { settToneGlsl, settToneTexture } from '../../settTone';
 import * as THREE from 'three';
-import { KIND, STAINED_ROUGH, PASSAGE } from './mason';
+import { KIND, LAYER, STAINED_ROUGH, PASSAGE } from './mason';
 import { applyLampLight, lampFragmentGlsl } from '../../lampLight';
 import { SCREEN_DOOR } from '../../lodDither';
 import { nightOnly, withNightVariant } from '../../nightVariant';
@@ -48,6 +48,29 @@ export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Ar
     const src = ctx.getImageData(0, 0, SIZE, SIZE).data;
     for (let y = 0; y < SIZE; y++) data.set(src.subarray(y * row, (y + 1) * row), (l * SIZE + SIZE - 1 - y) * row);
   });
+  // Dvě poloviny vlysu do volné alfy mapy štuku. Normály a drsnost v RGB zůstanou stejné.
+  // Začátek podle Správy Pražského hradu, https://www.hrad.cz/file/edee/2017/05/8_tereziansky_ustav_slechticen_portikus.pdf
+  // Závěr za FIERI FECIT v přepisu chybí, viz https://commons.wikimedia.org/wiki/File:20190203_MariaTheresa_3507_(46539401385).jpg
+  if (column === 1) {
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.fillStyle = 'white';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // Oba výřezy týchž řádků mají společný střed na ose vstupu.
+    for (const half of [0, 1]) {
+      const x = half ? 0 : SIZE, y = SIZE * (0.25 + 0.5 * half);
+      ctx.font = 'bold 42px serif';
+      ctx.fillText('MARIA THERESIA PIA FELIX AVGVSTA.', x, y - 36);
+      ctx.font = 'bold 29px serif';
+      ctx.fillText('POST TRANQVILLITATEM DOMI FORISQVE ASSERTAM SACRAS HAS ÆDES AD MAIOREM DEI GLORIAM DIVINI CVLTVS INCREMENTVM ET NOBILITATIS SOLATIVM FIERI FECIT ET REGALI SVMPTV DOTAVIT.', x, y + 2, SIZE * 2 - 48);
+      ctx.fillText('A. O. R. MDCCLV.', x, y + 36);
+    }
+    const mask = ctx.getImageData(0, 0, SIZE, SIZE).data;
+    for (let y = 0; y < SIZE; y++) {
+      const dst = (LAYER.stucco * SIZE + SIZE - 1 - y) * row;
+      for (let x = 3; x < row; x += 4) data[dst + x] = mask[y * row + x];
+    }
+  }
   return data;
 }
 
@@ -72,13 +95,13 @@ export const stoneUniforms = { uStoneWet: { value: 0 }, uStoneIce: { value: 0 },
 
 const VERTEX = `
 attribute vec4 aSurf; attribute vec4 aKind; attribute vec2 aTex;
-flat varying vec4 vKind; varying vec4 vSurf; varying vec2 vTex; varying vec3 vStoneP; varying vec3 vStoneN;`;
+${nightOnly('flat varying float vNoFlood;')}flat varying vec4 vKind; varying vec4 vSurf; varying vec2 vTex; varying vec3 vStoneP; varying vec3 vStoneN;`;
 
 const FRAGMENT = `
 ${settToneGlsl}
 uniform mediump sampler2DArray uStoneColor; uniform mediump sampler2DArray uStoneDetail;
 uniform vec3 uStoneMean[${SURFACES.length}]; uniform float uStoneTile[${SURFACES.length}]; uniform float uStoneWet; uniform float uStoneIce; uniform float uWindTime; uniform vec2 uWindVec; uniform float uSnowTop; uniform vec3 uTurf; uniform float uDoor;
-flat varying vec4 vKind; varying vec4 vSurf; varying vec2 vTex; varying vec3 vStoneP; varying vec3 vStoneN; uniform float uPaneRough;
+${nightOnly('flat varying float vNoFlood;')}flat varying vec4 vKind; varying vec4 vSurf; varying vec2 vTex; varying vec3 vStoneP; varying vec3 vStoneN; uniform float uPaneRough;
 float sh11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float sh21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float sh31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -164,7 +187,8 @@ const SURFACE = `
     bump += (vec2(sh21(id + 21.0), sh21(id + 31.0)) - 0.5) * (big ? 0.07 : 0.2) * see;
     uv += vec2(h, k) * 7.0;
   }
-  vec3 texel = texture(uStoneColor, vec3(uv / tile, float(layer))).rgb, det = texture(uStoneDetail, vec3(uv / tile, float(layer))).rgb;
+  vec4 surfaceDetail = texture(uStoneDetail, vec3(kind == ${KIND.inscription} ? vTex : uv / tile, float(layer)));
+  vec3 texel = texture(uStoneColor, vec3(uv / tile, float(layer))).rgb, det = surfaceDetail.rgb;
   vec3 grain = clamp(texel / uStoneMean[layer], vec3(0.25), vec3(2.2));
   float fade = 1.0 - smoothstep(0.02, 0.25, px);
   // velké plochy nejsou jednobarevné
@@ -346,6 +370,7 @@ const SURFACE = `
       col = mix(col, mix(vec3(0.33, 0.31, 0.27), vec3(0.50, 0.46, 0.36), smoothstep(-0.03, 0.03, d.y)), 0.75 * open);
     }
   }
+  if (kind == ${KIND.inscription}) col = mix(col, vec3(0.06, 0.035, 0.02), surfaceDetail.a);
   // husté pruty zábradlí by z dálky zrnily: rozplynou se dřív než ostatní výzdoba
   if (kind == ${15} && 1.0 - smoothstep(40.0, 75.0, length(vViewPosition)) <= sh21(gl_FragCoord.xy)) discard;
   // mokrý kámen tmavne a leskne se; pod římsami méně, uvnitř průjezdu neprší
@@ -466,7 +491,7 @@ export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farF
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>${VERTEX}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z;')}`);
+  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z; vNoFlood = aKind.w;')}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>${FRAGMENT}${nightOnly(`uniform float uFloodNight; uniform vec2 uFloodUltra; uniform float uFloodBase; uniform float uFloodShare; uniform float uFloodFar; uniform vec3 uFloodHackColor; uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn; uniform float uLate; uniform float uDusk; uniform float uLit;${UPLIGHT_GLSL}${GABLE_GLSL}${LAMP_FALL_GLSL}${FAR_FLOOD_GLSL}${CASTLE_OFF_GLSL}${WARM_PLASTER_GLSL}${NIGHT_PAINT_GLSL}
 ${lampFragmentGlsl()}`)}`)
@@ -497,7 +522,7 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
     if (abs(vKind.z - ${FENCE_SHADE.toFixed(2)}) < 0.004) diffuseColor.rgb = nightPaint(diffuseColor.rgb, uFloodNight);
   }
   // po půlnoci zhasne jen areál Hradu (ultraFlood), farFlood mají i jiné památky
-  e *= castleOn(vStoneP.xz, uFloodUltra.y);
+  e *= (1.0 - vNoFlood) * castleOn(vStoneP.xz, uFloodUltra.y);
   vec2 hd = vStoneP.xz - uFloodHackA.xy;
   vec2 ho = max(abs(vec2(hd.x * uFloodHackA.z + hd.y * uFloodHackA.w, -hd.x * uFloodHackA.w + hd.y * uFloodHackA.z)) - uFloodHackB, 0.0);
   float hack = uFloodHackB.x > 0.0 ? uFloodHackOn * (1.0 - min(1.0, length(ho) / 3.0)) : 0.0;
@@ -541,7 +566,7 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
   const lamps = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     lamps.call(m, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('totalEmissiveRadiance += diffuseColor.rgb * vLampL;', `float stoneLamp = uFloodFar > 0.5 ? mix(0.3, 1.0, smoothstep(0.3, 0.8, vStoneN.y)) : uFloodShare < 0.99 && uFloodFar > -0.5 ? 1.0 : lampFall(vStoneP.y - uFloodBase, diffuseColor.rgb, vStoneN.y) * mix(0.5, 1.0, stoneAo);
+    sh.fragmentShader = sh.fragmentShader.replace('totalEmissiveRadiance += diffuseColor.rgb * vLampL;', `float stoneLamp = vNoFlood > 0.5 ? 1.0 : uFloodFar > 0.5 ? mix(0.3, 1.0, smoothstep(0.3, 0.8, vStoneN.y)) : uFloodShare < 0.99 && uFloodFar > -0.5 ? 1.0 : lampFall(vStoneP.y - uFloodBase, diffuseColor.rgb, vStoneN.y) * mix(0.5, 1.0, stoneAo);
   totalEmissiveRadiance += diffuseColor.rgb * vLampL * warmPlaster(diffuseColor.rgb) * stoneLamp;`);
   };
   return { material: m, door, lit };

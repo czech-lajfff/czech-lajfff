@@ -29,6 +29,10 @@ export type WaterSurvey = {
   walledAt?(x: number, z: number, island: boolean): boolean;
   /** vzdálenost od řezu terénu u nábřežní zdi (quayCut.ts), před ním je záporná */
   quayAt?(x: number, z: number): number;
+  /** lem u zdi s chybějícím terénem cesty nestáhnou */
+  keepShoreAt?(x: number, z: number): boolean;
+  /** ořez svahu, pod nímž terén chybí stejně jako před nábřežní zdí */
+  cutAt?(x: number, z: number): boolean;
 };
 type Mask = { labels: Uint8Array; nx: number; nz: number; cell: number; bbox: { minX: number; minZ: number }; levels: Float32Array };
 
@@ -57,7 +61,7 @@ export function waterAtlas(mask?: Mask, survey?: WaterSurvey) {
       const pool = col < nx && row < nz ? labels[row * nx + col] : 0;
       const px = mask.bbox.minX + (col + 0.5) * mask.cell, pz = mask.bbox.minZ + (row + 0.5) * mask.cell;
       // U zdi se svah nekreslí, pod průhlednou vodou by nebylo nic. Rezerva 1,5 texelu je kvůli filtru.
-      const cut = (survey.quayAt?.(px, pz) ?? Infinity) < cell * 1.5;
+      const cut = (survey.quayAt?.(px, pz) ?? Infinity) < cell * 1.5 || !!survey.cutAt?.(px, pz);
       if (!pool) { if (!cut) data[k] += 63; continue; } // sucho těsně za břehem: plynulý doběh mělčiny
       const depth = mask.levels[pool] - survey.floorAt(px, pz);
       if (!cut) data[k] += Math.round(63 * Math.max(0, Math.min(1, 1 - depth / 3)));

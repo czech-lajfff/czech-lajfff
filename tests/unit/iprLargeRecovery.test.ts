@@ -153,7 +153,7 @@ it('chyba jedné úrovně ponechá obě původní geometrie', () => {
   expect(near().visible && batch.getVisibleAt(1)).toBe(true);
 });
 
-it('potvrzuje workeru až výsledek výměny po zpracování obou front, včetně odmítnutí', () => {
+function mockStream() {
   const postMessage = vi.fn();
   let reply!: (data: FromWorker) => void;
   vi.stubGlobal('Worker', class {
@@ -164,6 +164,11 @@ it('potvrzuje workeru až výsledek výměny po zpracování obou front, včetn�
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setInterval: () => 1 }));
   vi.stubGlobal('location', { href: 'http://localhost/' });
   const w = new WorldStream(manifest, {} as BaseData, new ArrayBuffer(0), {} as TerrainData, 'data/');
+  return { w, reply, postMessage };
+}
+
+it('potvrzuje workeru až výsledek výměny po zpracování obou front, včetně odmítnutí', () => {
+  const { w, reply, postMessage } = mockStream();
   const upgrade = w.onIprUpgrade = vi.fn();
   const geo = geometry();
   const bytes = encodeTile({ tx: 0, tz: 0, buildings: [], roads: [], rails: [], areas: [], pois: [], trees: [], treeInfo: [], hedges: [] });
@@ -184,4 +189,23 @@ it('potvrzuje workeru až výsledek výměny po zpracování obou front, včetn�
   reply({ t: 'iprUpgrade', tx: 0, tz: 0, near: [lod], lod });
   expect(upgrade).toHaveBeenLastCalledWith(key, undefined, lod);
   expect(postMessage).toHaveBeenLastCalledWith({ t: 'iprApplied', key, ok: false }, []);
+});
+
+it('po složení LOD rozdělí čekající výměny IPR podle zbytku rozpočtu a nezastaví se ani bez něj', () => {
+  const { w, reply, postMessage } = mockStream();
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const seen: string[] = [];
+  w.onIprUpgrade = key => { seen.push(key); now++; };
+  const geo = geometry();
+  reply({ t: 'lodTiles', list: [{ tx: 0, tz: 0, geo, far: [] }] });
+  for (let tx = 0; tx < 6; tx++) reply({ t: 'iprUpgrade', tx, tz: 0, lod: geo });
+  expect(seen).toHaveLength(0);
+  w.pumpLod(2);
+  expect(seen).toHaveLength(2);
+  w.pumpLod(-1);
+  expect(seen).toHaveLength(3);
+  w.pumpLod(Infinity);
+  expect(seen).toEqual(['0,0', '1,0', '2,0', '3,0', '4,0', '5,0']);
+  expect(postMessage.mock.calls.filter(([m]) => m.t === 'iprApplied')).toHaveLength(6);
 });

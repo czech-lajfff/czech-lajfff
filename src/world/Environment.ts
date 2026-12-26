@@ -376,7 +376,7 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
   };
   const trimShore: ReturnType<typeof createWater>['trimShore'] = (rect, ways, houses) => {
     if (!river || !survey || !shore.near(rect)) return;
-    const changed = shore.trim([...ways, ...houseEdges(houses, (x, z) => river.isWater(x, z))], survey.floorAt, river.baseLevels);
+    const changed = shore.trim([...ways, ...houseEdges(houses, (x, z) => river.isWater(x, z))], survey.floorAt, river.baseLevels, survey.keepShoreAt);
     if (!changed.length) return;
     for (const id of changed) shore.quad(id).forEach((v, i) => { position.array[(shoreFirst[id] + (i >> 1)) * 3 + (i & 1) * 2] = v; });
     position.clearUpdateRanges();

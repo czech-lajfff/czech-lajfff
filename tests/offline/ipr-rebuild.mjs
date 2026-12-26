@@ -47,7 +47,7 @@ function houseHeights(root) {
   return [of(decodeTile(read(dir, 'world', tile)).buildings), of(decodeLod(read(dir, 'world/lod.bin')).tiles.flatMap(t => t.buildings))];
 }
 
-function checkPreviousIprPublication() {
+export function checkPreviousIprPublication() {
   const base = 'origin/main';
   try {
     execFileSync('git', ['rev-parse', '--verify', `${base}^{commit}`], { cwd: repo, stdio: 'ignore' });
@@ -72,11 +72,15 @@ function checkPreviousIprPublication() {
   }
 }
 
-// Seznam povinných souborů určuje výběr, ne kontrolované otisky.
-function checkIpr(dir, buildings, bridges, manifest, links, part) {
+function terrainInfo(dir) {
   const terrain = unpackTerrainSync(read(dir, 'terrain.bin'));
-  assert.equal(manifest.terrainSha256, sha(terrain), 'IPR: terrain.bin');
-  assert.equal(manifest.waterLevelAsl, decodeTerrain(terrain).waterLevelAsl, 'IPR: výškové datum');
+  return { hash: sha(terrain), waterLevelAsl: decodeTerrain(terrain).waterLevelAsl };
+}
+
+// Seznam povinných souborů určuje výběr, ne kontrolované otisky.
+function checkIpr(dir, buildings, bridges, manifest, links, part, terrain = terrainInfo(dir)) {
+  assert.equal(manifest.terrainSha256, terrain.hash, 'IPR: terrain.bin');
+  assert.equal(manifest.waterLevelAsl, terrain.waterLevelAsl, 'IPR: výškové datum');
   const sources = [...(part ? [] : [base]), ...Object.keys(buildings).map(file => 'world/' + file)];
   assert.deepEqual(Object.keys(links.sources).sort(), sources.sort(), 'IPR: seznam vstupů světa');
   for (const file of sources) assert.equal(links.sources[file], sha(unpackWorldSync(read(dir, file))), 'IPR: ' + file);
@@ -106,7 +110,7 @@ function checkIpr(dir, buildings, bridges, manifest, links, part) {
   }
 }
 
-export function checkPublished() {
+export function checkPublishedCatalogs() {
   checkPipeline(repo);
   const dir = world(repo);
   const { registry, inputs, paths } = batchCatalog();
@@ -115,7 +119,7 @@ export function checkPublished() {
   assert.deepEqual(buildings, registry, 'IPR: výběr dávek neodpovídá registru');
   const groups = readCatalogs();
   const listedInputs = {};
-  for (const { part, manifest, links, names } of groups) {
+  for (const { part, manifest, links } of groups) {
     assert.equal(manifest.attribution, ATTRIBUTION);
     assert.equal(manifest.license, LICENSE);
     // Starý manifest.json si ponechá svůj seznam. Nové zdroje se ukládají do
@@ -128,7 +132,6 @@ export function checkPublished() {
     const group = Object.fromEntries(Object.entries(buildings).filter(([file]) => parts[file] === part));
     const selected = Object.values(group).flat();
     const bridges = part ? [] : BRIDGES;
-    checkIpr(dir, group, part ? [] : json(repo, 'src/data/iprBridgeTiles.json'), manifest, links, part);
     assert.equal(links.buildings.length, selected.length);
     assert.equal(links.bridges.length, bridges.length);
     const slots = [...selected, ...bridges].map(o => o.slot).sort();
@@ -145,13 +148,6 @@ export function checkPublished() {
       }
       if (iprId !== undefined) assert.equal(manifest.objects.find(o => o.slot === slot)?.id, iprId);
     }
-    let total = 0;
-    for (const file of [...names, ...manifest.tiles.map(t => t.file)]) {
-      const size = gzipSync(read(dir, 'ipr-3d', file), { level: 9 }).length;
-      if (file.endsWith('.bin')) assert(size <= 16 * 1024, file);
-      total += size;
-    }
-    assert(total <= 48 * 1024, names[0]);
   }
   const [{ manifest, links }] = groups;
   const branches = decodeBase(read(dir, base)).bridges;
@@ -164,6 +160,28 @@ export function checkPublished() {
   log('IPR: SHA-256 terénu, zdrojů světa a dlaždic', manifest.terrainSha256, links.sources,
     Object.fromEntries(manifest.tiles.map(t => [t.file, t.sha256])));
   assert.deepEqual(listedInputs, inputs, 'IPR: vstupy nejsou pokryté manifesty oddílů');
+}
+
+export function checkPublishedTiles() {
+  // Všechny vydané oddíly porovnáváme se stejným terénem. Při přestavbě se čte znovu.
+  const dir = world(repo), terrain = terrainInfo(dir);
+  const buildings = json(repo, 'src/data/iprBuildingTiles.json');
+  for (const { part, manifest, links, names } of readCatalogs()) {
+    const group = Object.fromEntries(Object.entries(buildings).filter(([file]) => parts[file] === part));
+    checkIpr(dir, group, part ? [] : json(repo, 'src/data/iprBridgeTiles.json'), manifest, links, part, terrain);
+    let total = 0;
+    for (const file of [...names, ...manifest.tiles.map(t => t.file)]) {
+      const size = gzipSync(read(dir, 'ipr-3d', file), { level: 9 }).length;
+      if (file.endsWith('.bin')) assert(size <= 16 * 1024, file);
+      total += size;
+    }
+    assert(total <= 48 * 1024, names[0]);
+  }
+}
+
+export function checkPublished() {
+  checkPublishedCatalogs();
+  checkPublishedTiles();
   checkPreviousIprPublication();
 }
 

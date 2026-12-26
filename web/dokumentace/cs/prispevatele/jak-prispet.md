@@ -3,7 +3,7 @@ titulek: Jak přispět
 popis: Pravidla pro příspěvky, licence MIT, prohlášení DCO a co se dá do projektu přidat.
 druh: postup
 adresa: jak-prispet
-overeno: 2026-12-23
+overeno: 2026-12-26
 ---
 
 # Jak přispět
@@ -37,6 +37,7 @@ Pokud kód píšeš v zaměstnání nebo na objednávku, ověř si nejdřív, ž
 3. Spusť [kontroly](testy.md).
 4. U změny vzhledu přilož snímky před úpravou a po ní ze stejného místa.
 5. Změnu si před přijetím přečte člověk, který projekt spravuje.
+6. Přijatou změnu sloučíme ve veřejném repozitáři a týž den ji přeneseme do vývoje. Ten běží v samostatném soukromém repozitáři a do veřejného se dostává asi jednou denně.
 
 ## Co půjde přidat
 

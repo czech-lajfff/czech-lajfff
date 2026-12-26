@@ -6,6 +6,7 @@
 //
 // Rámec: u podél hřbetu k východu, v kolmo k jihu (počátek FRAME), výška = nad hladinou Vltavy pod Staroměstským jezem.
 import { BLACK_TOWER, blackTower, EAST_GATE, eastGate, FOREWALL, forewall } from './blackTowerPlan';
+import { PORTICO, PORTICO_BACK, farPortico, portico } from './porticoPlan';
 import { LOBKOWICZ, lobkowicz } from './lobkowiczPlan';
 
 export const FRAME = { x: -1500, z: -355, a: -0.36 } as const;
@@ -245,6 +246,11 @@ function palace(): CastlePart {
   const blocks: Block[] = [
     [-117, 78], [-84, 77.2], [-64, 85], [-44, 92.3], [-14, 91.7], [4, 85.5], [15, 80.5],
   ].map(([u, v]) => chimney(u, v, 95.5, 99.2, 2.2, 1));
+  // Z dálky stačí jižní líc sedmi komínů na hřebeni. Sdílejí polohu a výšku s blízkými.
+  const stacks: Slope[] = blocks.map(({ c: [u, v], w, y0, y1, color }) => ({
+    eave: at(y0, [u - w / 2, v], [u + w / 2, v]), ridge: at(y1, [u - w / 2, v], [u + w / 2, v]),
+    color, tile: false, gable: true,
+  }));
   // u Starého paláce je hřeben o 2,7 m níž
   blocks.push(chimney(36, 65.8, 92.8, 96.5, 2.2, 1), chimney(48, 60, 92.8, 96.5, 2.2, 1));
   blocks.push(chimney(65, 68, 88, 96.4, 1.6, 1.6, OLD_CHIMNEY), chimney(66.5, 57, 90, 95.5, 1.4, 1.2, OLD_CHIMNEY), chimney(119, 50, 91, 98.6, 1.7, 1.3, OLD_CHIMNEY));
@@ -269,6 +275,7 @@ function palace(): CastlePart {
       { p: [[124, 38], [124.5, 17.2]], top: 89, low: 62, front: FRONT.court, color: SGRAFFITO },
     ],
     slopes: [
+      ...stacks,
       slate(at(E, [-167, 75.3], [-164, 88.5], [-97, 78.4], [-29.5, 105.7], [36.3, 80.4]), at(S, [-158, 81], [-91, 75], [-28.8, 96.8], [23.3, 76.7])),
       slate(at(E, [36.3, 80.4], [31.3, 71]), [[23.3, 76.7, S], [25.2, 71, 95]]),
       red(at(E, [31.3, 71], [63.3, 60]), at(95, [25.2, 71], [61, 53.5]), OLD_RED),
@@ -314,6 +321,35 @@ function allSaints(): CastlePart {
   };
 }
 
+// Tytéž osy a šířky jako na plášti Ultra, od západu k východu. Každý díl
+// OSM nese vlastní sokl a arkýř namísto běžného domu od úrovně zahrady.
+export const LADIES_TERRACE_STONE = '#bfb6a2';
+export const LADIES_TERRACES = [
+  [171.1, 7.8, 476905454], [193.7, 8.6, 476905452], [215.6, 9.8, 476905450],
+  [232.6, 17.6, 476905448], [248.5, 10.2, 476905446], [270, 8.4, 476905443], [292.9, 7.8, 476905442],
+] as const;
+const ladiesSouth: P2[] = [[161, 56.8], [218.5, 48.4], [262, 39.9], [289, 36.7], [303, 35.7]];
+
+function ladiesTerrace(u: number, width: number): CastlePart {
+  const i = ladiesSouth.findIndex(([x]) => x > u);
+  const [x, z] = ladiesSouth[i - 1], [x1, z1] = ladiesSouth[i];
+  const slope = (z1 - z) / (x1 - x), v = z + slope * (u - x), scale = 1 / Math.hypot(1, slope);
+  const point = (a: number, b: number): P2 => [u + (a - b * slope) * scale, v + (b + a * slope) * scale];
+  // Zadní hrany zajíždějí do průčelí i u zlomu stěny. Líc zůstává pod pláštěm Ultra.
+  const ring = (extra: number) => {
+    const h = width / 2 + extra;
+    return [point(-h, -0.75), point(-h + 0.46, 1.1 + extra), point(-h + 2.3, 3.4 + extra),
+      point(h - 2.3, 3.4 + extra), point(h - 0.46, 1.1 + extra), point(h, -0.75)];
+  };
+  const top = ring(0), foot = ring(1.7);
+  const slopes: Slope[] = top.slice(1).map((b, j) => ({
+    eave: at(48, foot[j], foot[j + 1]), ridge: at(64.2, top[j], b), gable: true, tile: false, color: LADIES_TERRACE_STONE,
+  }));
+  slopes.push({ eave: at(68.9, ...top), ridge: [], tile: false, color: '#a7a596' });
+  return { walls: [{ p: top, low: 64.2, top: 68.9, color: GREEN, front: FRONT.ladies, axes: [1, 1, width > 15 ? 2 : 1, 1, 1] }],
+    slopes, blocks: [], far: { walls: [], slopes: [] } };
+}
+
 function ladies(): CastlePart {
   const E = 78.5, R = 85.1;
   const red = (eave: P3[], ridge: P3[], color = RED): Slope => ({ eave, ridge, color, tile: true });
@@ -321,7 +357,7 @@ function ladies(): CastlePart {
   const inner = (p: P2[]): Wall => ({ ...wall(p, undefined, FRONT.plain), low: 60 });
   const walls: Wall[] = [
     // 16 + 13 + 11 + 4 os podle fotografie z Petřína
-    wall([[161, 56.8], [218.5, 48.4], [262, 39.9], [289, 36.7], [303, 35.7]], [16, 13, 11, 4]),
+    wall(ladiesSouth, [16, 13, 11, 4]),
     wall([[154, 40], [155.5, 46], [159.5, 46], [161, 56.8]], [3, 1, 3]),
     wall([[303, 35.7], [301.4, 1.8]], [8], FRONT.plain),
     wall([[301.4, 1.8], [289, 0.7], [261, 1.5], [251, 2.4], [222, 9.3], [195, 17.3], [154, 20.7], [147.5, 22.5]]),
@@ -361,6 +397,9 @@ function ladies(): CastlePart {
     walls: [wall([[161, 56.8], [303, 32.6]]), wall([[141.5, 39.5], [161, 56.8]]),
       wall([[303, 32.6], [301.4, 1.8]], undefined, FRONT.plain), wall([[301.4, 1.8], [251, 2.4], [147.5, 22.5], [141.5, 39.5]])],
     slopes: [
+      // Světlá atika a trojúhelný štít podle osy a rozměrů modelu Ultra.
+      { eave: at(E, [161, 56.8], [303, 32.6]), ridge: at(E + 0.8, [161, 56.8], [303, 32.6]), color: '#ebe2cc', tile: false, gable: true },
+      { eave: at(E + 0.8, [223.7, 46.11], [240.9, 43.18]), ridge: [[232.3, 44.65, 80.82]], color: '#ebe2cc', tile: false, gable: true },
       red(at(E, [161, 56.8], [303, 32.6]), at(R, [166, 49.5], [247, 34.7], [296, 27])),
       red(at(E, [303, 32.6], [301.4, 1.8]), [[296, 27, R], [294.6, 5.4, 82.3]]),
       red(at(E, [301.4, 1.8], [251, 2.4], [147.5, 22.5]), at(R, [294.6, 5.4], [258, 7], [150, 27.2])),
@@ -370,6 +409,9 @@ function ladies(): CastlePart {
       red(at(E, [170.2, 32], [286, 9.4]), at(R, [150, 27.2], [258, 7], [294.6, 5.4])),
     ],
   };
+  const entrance = farPortico();
+  far.walls.push(...entrance.walls);
+  far.slopes.push(...entrance.slopes);
   return { walls, slopes, blocks: [], far };
 }
 
@@ -458,6 +500,8 @@ export const PALACE_PARTS: ReadonlyMap<number, () => CastlePart> = new Map([
   [3367557, palace],
   [1568419129, allSaints],
   [28649, ladies],
+  ...LADIES_TERRACES.map(([u, w, id]) => [id, () => ladiesTerrace(u, w)] as const),
+  [PORTICO, portico],
   [479465454, balcony],
   [1568419064, holyCross],
   [901190410, oratoryPassage],
@@ -467,7 +511,7 @@ export const PALACE_PARTS: ReadonlyMap<number, () => CastlePart> = new Map([
   [EAST_GATE, eastGate],
 ]);
 /** Budovy, jejichž vykreslení převzala jiná část; kolize, vstupy a noční zóny dál platí podle OSM. */
-export const CASTLE_COVERED: ReadonlySet<number> = new Set([455569006, 1052956887, 479512076, 1175378493, 1175378494, 481427404, 480145508, 480145509]);
+export const CASTLE_COVERED: ReadonlySet<number> = new Set([PORTICO_BACK, 455569006, 1052956887, 479512076, 1175378493, 1175378494, 481427404, 480145508, 480145509]);
 /**
  * Podrobný plášť jižního průčelí v Ultra (ultra/landmarks/castle.ts): střed úseku (u, v) a poloměr obalu. Leží před
  * hmotami výše, které pod ním zůstávají.
@@ -476,7 +520,7 @@ export const CASTLE_ULTRA = {
   hradZapad: { c: [-132, 82], r: 40 },
   hradJih: { c: [-17, 85], r: 86 },
   hradStaryPalac: { c: [109, 62], r: 52 },
-  hradUstav: { c: [231, 46], r: 76 },
+  hradUstav: { c: [231, 46], r: 96 },
   hradNadvori1: { c: [-152, 38], r: 60 },
   hradKatedrala: { c: [22, -11], r: 72 },
   hradNadvori2: { c: [-103, 14], r: 66 },

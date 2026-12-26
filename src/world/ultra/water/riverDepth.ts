@@ -12,7 +12,7 @@ export const QUAY_DEPTH = 3;
 export interface DepthMap { width: number; height: number; data: Uint8Array; x: number; z: number; cell: number }
 
 export function riverDepth(mask: Pick<RiverMask, 'labels' | 'nx' | 'nz' | 'cell' | 'bbox' | 'levels'>, floorAt: (x: number, z: number) => number,
-  quayAt: (x: number, z: number) => number = () => Infinity): DepthMap {
+  quayAt: (x: number, z: number) => number = () => Infinity, cutAt: (x: number, z: number) => boolean = () => false): DepthMap {
   const { labels, nx, nz, cell, bbox } = mask;
   let left = nx, right = -1, top = nz, bottom = -1;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (labels[j * nx + i]) {
@@ -38,7 +38,8 @@ export function riverDepth(mask: Pick<RiverMask, 'labels' | 'nx' | 'nz' | 'cell'
     if (!near[k]) continue;
     const i = left + k % width, j = top + Math.floor(k / width);
     const x = bbox.minX + (i + 0.5) * cell, z = bbox.minZ + (j + 0.5) * cell;
-    const depth = Math.max(mask.levels[near[k]] - floorAt(x, z), quayAt(x, z) < cell * 1.5 ? QUAY_DEPTH : 0);
+    const cut = quayAt(x, z) < cell * 1.5 || cutAt(x, z);
+    const depth = Math.max(mask.levels[near[k]] - floorAt(x, z), cut ? QUAY_DEPTH : 0);
     data[k] = Math.round(255 * Math.max(0, Math.min(1, depth / DEPTH_MAX)));
   }
   return { width, height, data, x: bbox.minX + left * cell, z: bbox.minZ + top * cell, cell };

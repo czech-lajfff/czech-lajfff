@@ -1,6 +1,7 @@
 // Benchmark nastavení: přerušení, celý rychlý běh, výsledek, hlášení a uložení doporučení.
-// Použití: GAME_URL=http://localhost:5174/ node tests/dev/benchmark.mjs <složka> [uvod|vysledek|pamet|beh]
+// Použití: GAME_URL=http://localhost:5174/ node tests/dev/benchmark.mjs <složka> [uvod|vysledek|pamet|beh|dotyk]
 // vysledek = obrazovka výsledku a hlášení nad hotovými čísly, bez měření.
+// dotyk = v Chromiu klepnutím zkopíruje stejný vložený výsledek ve čtyřech rozměrech.
 // pamet = start stránky bez Ultra a nabídka po ukončení stránky během měření Ultra a po obrazovce pádu.
 // Bez grafické karty ověřuje jen průběh; naměřená čísla nic neříkají. Celý běh pak trvá i 10 minut.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -97,7 +98,8 @@ if (part === 'uvod') for (const [name, options] of SIZES) {
   await fallen.waitForSelector('#benchmark [data-act="start"]', { timeout: 300_000 * T });
   check(/Vysoká zavřela/.test(await fallen.innerText('.bench-panel')), `${name}: po obrazovce pádu a obnovení stránky úvod pád připomene`);
   await fallen.context().close();
-} else if (part === 'vysledek') for (const [name, options] of SIZES) {
+} else if (part === 'vysledek' || part === 'dotyk') for (const [name, options] of SIZES) {
+  if (part === 'dotyk' && !options.hasTouch) continue;
   const page = await open(options);
   await page.evaluate(async () => {
     // tentýž modul, který si načetla stránka: po úpravě souboru má u Vite v adrese čas
@@ -111,9 +113,36 @@ if (part === 'uvod') for (const [name, options] of SIZES) {
         levels: { ultra: row(38.71), high: row(84.2), medium: row(143.9), low: row(201.05) }, parts: { ao: 2.345, fineShadows: 4.1, trees: 5.27, air: 0.1, clouds: 1.94, people: 1.2 } };
     };
   });
-  await page.click('[data-act="start"]');
-  await page.waitForSelector('[data-act="apply"]');
-  await result(page, name);
+  if (part === 'dotyk') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url.origin });
+    await page.tap('[data-act="start"]');
+    await page.waitForSelector('[data-act="apply"]');
+    for (const [device, w, h] of [['pixel', 360, 808], ['legion', 800, 1280]]) {
+      for (const [dir, width, height] of [['vyska', w, h], ['sirka', h, w]]) {
+        const label = device + '-' + dir;
+        await page.setViewportSize({ width, height });
+        await page.screenshot({ path: `${out}/${label}-vysledek.png` });
+        await page.tap('#benchmark [data-act="report"]');
+        const copy = page.locator('#report [data-act="copy"]');
+        await copy.waitFor();
+        await page.screenshot({ path: `${out}/${label}-kopie.png` });
+        await page.evaluate(() => navigator.clipboard.writeText(''));
+        await copy.tap();
+        await page.waitForFunction(() => !!document.querySelector('#report [role="status"]').textContent);
+        const ok = await page.evaluate(async () => {
+          const content = await navigator.clipboard.readText();
+          const [summary, data] = [...document.querySelectorAll('#report-text pre')].map(p => p.textContent);
+          return !!data && content.startsWith(summary) && content.endsWith(data);
+        });
+        check(ok, label + ': ve schránce je shrnutí i strojová část');
+        await page.tap('#report [data-act="close"]');
+      }
+    }
+  } else {
+    await page.click('[data-act="start"]');
+    await page.waitForSelector('[data-act="apply"]');
+    await result(page, name);
+  }
   await page.context().close();
 } else {
   const page = await open({ viewport: { width: 640, height: 360 } });

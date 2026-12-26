@@ -1,3 +1,4 @@
+import { roadsNearDoor } from './doorRoads';
 import { offerCatalogTower } from '../attractions/catalogTowers';
 import * as THREE from 'three';
 import { DISTRICT_MUSEUM_POIS } from '../attractions/districtVisitSites';
@@ -38,14 +39,6 @@ import { outsideRoad } from '../city/rainCover';
 import { DOOR_STEP, doorsOfBuilding, nearestDrawnDoor, type DrawnDoor } from '../world/doorFronts';
 import { canReachPlaceDoor, canReachTower, CellSet, doorCandidates, thresholdAt, WALK_OUT, walksOut } from './placesDoor';
 
-/** Vede lomená čára do vzdálenosti r od bodu? Stačí obálky úseků. */
-const nearLine = (p: ArrayLike<number>, { x, z }: { x: number; z: number }, r: number): boolean => {
-  for (let i = 2; i < p.length; i += 2) {
-    if (Math.min(p[i - 2], p[i]) < x + r && Math.max(p[i - 2], p[i]) > x - r && Math.min(p[i - 1], p[i + 1]) < z + r && Math.max(p[i - 1], p[i + 1]) > z - r) return true;
-  }
-  return false;
-};
-
 /** číselný klíč buňky mřížky (souřadnice buněk 50 m jsou v rozsahu ±1000) */
 const cellKey = (gx: number, gz: number) => (gx + 32768) * 65536 + (gz + 32768);
 
@@ -55,7 +48,7 @@ interface SnapBuilding { id: number; p: ArrayLike<number>; x0: number; z0: numbe
 interface Snap { x: number; z: number; footprint: [number, number]; id: number; p: ArrayLike<number>; raised: boolean }
 /** dveře, jejichž přístup se ověřuje kolizí: snap a bod POI pro hledání jiné strany, id pro diagnostiku */
 interface DoorCheck { door: Door; s: Snap; x: number; z: number; id: number; queued: boolean; /** první přichycení k domu */ snap: Snap; /** vstup už stojí u nakreslených dveří, dům žádné volné nemá, nebo má zaměřenou polohu (podniky s vlastním vstupem, památky) */ aligned?: boolean; /** dům stojí celý ve dvoře: 'waits' čeká, až mají své dveře sousedé, 'gate' smí k uličnímu domu */ court?: 'waits' | 'gate'; /** rozpracované hledání místa */ job?: Generator<void, Spot | null> }
-interface Spot { x: number; z: number }
+interface Spot { x: number; z: number; front?: DrawnDoor }
 const doorCell = (d: Spot) => `${Math.floor(d.x / 40)},${Math.floor(d.z / 40)}`;
 /** zdroj dveří: až se načte sousední dlaždice, může být nejbližší dům v ní */
 interface DoorSource extends Spot {
@@ -75,8 +68,6 @@ const ALIGN_REACH = 12, DOOR_SPACING = 1.5;
 const GATE_REACH = 60;
 /** v úzké ulici stojí vstup blíž ke stěně, aby nebyl ve vozovce (m od stěny) */
 const DOOR_STEPS = [DOOR_STEP, 0.45];
-/** silnice s vozovkou pro auta */
-const CAR_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'service_minor', 'busway'].flatMap(t => [t, `${t}_link`]));
 /** čas na ověřování dveří v jednom snímku (ms) */
 const CHECK_BUDGET_MS = 1;
 
@@ -247,12 +238,79 @@ export class Places {
    */
   private *findSpot(c: DoorCheck): Generator<void, Spot | null> {
     const drawn = yield* this.drawnSpot(c, c.door);
-    if (drawn) { c.aligned = true; return drawn; }
+    if (drawn) { c.aligned = true; return yield* this.sidewalk(c, drawn); }
     const spot = yield* this.reachableSpot(c);
     const other = spot && spot !== c.door ? yield* this.drawnSpot(c, spot) : null;
     // ani neúspěch se neopakuje: přibývající kolize další dveře neotevře
     c.aligned ||= !!this.tileOfBuilding(c.s.id, c.door);
-    return other ?? spot;
+    const at = other ?? spot;
+    return at && c.court !== 'waits' ? yield* this.sidewalk(c, at) : at;
+  }
+
+  /** V uličce bez chodníku hledáme přístup podél fasády téhož domu. Vstup s volným
+   * chodníkem v dosahu klávesy E zůstane na místě, i když značka zasahuje do ulice. */
+  private *sidewalk(c: DoorCheck, at: Spot): Generator<void, Spot> {
+    const { world, collision } = this.ctx;
+    if (!world.tiles.size) return at;
+    const tiles = world.tilesNear(at.x, at.z, ALIGN_REACH + 20);
+    const roads = roadsNearDoor(tiles, at, ALIGN_REACH + 3);
+    const clear = (p: Spot) => roads.every(r => outsideRoad(p, r.p, r.w / 2));
+    if (clear(at) && collision.freeSpot(at.x, at.z, .35, 0)) return at;
+    if (!roads.length) return at;
+    for (const p of this.approaches(at.x, at.z)) {
+      if (p && clear(p)) return at;
+      yield;
+    }
+    const distance = (p: Spot) => Math.hypot(p.x - at.x, p.z - at.z);
+    // Dveře na fasádě jsou pevný bod. Když není chodník blízko, značku necháme na místě.
+    const front = at.front ?? this.drawnDoor({ ...c.door, x: at.x, z: at.z });
+    const tracks = tiles.flatMap(t => t.data.rails.filter(r => !r.bridge && !r.tunnel && r.t !== 'platform'));
+    const safe = (p: Spot) => clear(p) && tracks.every(r => outsideRoad(p, r.p, 1.5));
+    const taken = (p: Spot) => this.nearDoors(p.x, p.z).some(o => o !== c.door && Math.hypot(o.x - p.x, o.z - p.z) < DOOR_SPACING);
+    if (front) {
+      // Od prahu jen kolmo ven. Začínáme těsně před fasádou, abychom netestovali zeď domu.
+      const x = front.x + .05 * front.nx, z = front.z + .05 * front.nz;
+      const origin = { x, z, y: collision.groundAt(at.x, at.z).y };
+      for (let i = 4; i <= 30; i++) {
+        yield;
+        const p = { x: front.x + front.nx * i / 10, z: front.z + front.nz * i / 10 };
+        if (!safe(p) || !(yield* this.standsClear(p.x, p.z))) continue;
+        const y = collision.groundAt(p.x, p.z, origin.y).y;
+        if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { ...p, y })) continue;
+        if (!taken(p)) return p;
+      }
+      return at;
+    }
+    const from = collision.freeSpot(at.x, at.z, .35, 2.18);
+    if (!from) return at;
+    const origin = { ...from, y: collision.groundAt(from.x, from.z).y };
+    const choices: Spot[] = [];
+    for (const offset of [.9, .42, 1.5]) {
+      yield;
+      for (const p of doorCandidates(c.s.p, at.x, at.z, { offset, outlineSpacing: .5, maxOutlineSamples: 240 }))
+        if (distance(p) <= ALIGN_REACH && safe(p)) choices.push(p);
+    }
+    choices.sort((a, b) => distance(a) - distance(b));
+    for (const p of choices) {
+      yield;
+      if (!(yield* this.standsClear(p.x, p.z))) continue;
+      const y = collision.groundAt(p.x, p.z).y;
+      if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { ...p, y })) continue;
+      if (!(yield* walksOut(this.stand, p.x, p.z, y, this.courts, this.streets))) continue;
+      if (!taken(p)) return p;
+    }
+    // V úzké ulici může vozovka sahat až k oběma fasádám. Zkusíme nejbližší
+    // začátek chodníku, kam se dá od původního vstupu dojít bez průchodu zdí.
+    for (let r = .5; r <= ALIGN_REACH; r += .5) for (let i = 0; i < 96; i++) {
+      if (i % 8 === 0) yield;
+      const a = i * Math.PI / 48, x = from.x + r * Math.cos(a), z = from.z + r * Math.sin(a);
+      if (distance({ x, z }) > ALIGN_REACH || !safe({ x, z }) || !(yield* this.standsClear(x, z))) continue;
+      const y = collision.groundAt(x, z).y;
+      if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { x, z, y })) continue;
+      if (!(yield* walksOut(this.stand, x, z, y, this.courts, this.streets))) continue;
+      if (!taken({ x, z })) return { x, z };
+    }
+    return at;
   }
 
   /** Dlaždice s domem a jeho pořadí v ní; dům může ležet ve vedlejší dlaždici. */
@@ -289,9 +347,7 @@ export class Places {
     return yield* this.frontSpot(c, doors, this.roadsNear(tiles, c, GATE_REACH + 1));
   }
 
-  private roadsNear(tiles: readonly LoadedTile[], at: Spot, reach: number): LoadedTile['data']['roads'] {
-    return tiles.flatMap(t => t.data.roads.filter(r => CAR_ROADS.has(r.t) && !r.tunnel && !r.bridge && nearLine(r.p, at, reach + r.w / 2)));
-  }
+  private roadsNear = roadsNearDoor;
 
   /** První volné místo před některými z dveří, od kterého se dá odejít na ulici; místo ve vozovce až nakonec. */
   private *frontSpot(c: DoorCheck, doors: readonly DrawnDoor[], roads: LoadedTile['data']['roads']): Generator<void, Spot | null> {
@@ -309,8 +365,8 @@ export class Places {
       if (!(yield* walksOut(this.stand, x, z, this.ctx.collision.groundAt(x, z).y, courts, streets))) break;
       // hledání mohlo trvat víc snímků a místo mezitím obsadil jiný vstup
       if (taken(x, z)) break;
-      if (!road) return { x, z };
-      inRoad = { x, z };
+      if (!road) return { x, z, front: d };
+      inRoad = { x, z, front: d };
     }
     // ulička bez chodníku: všechny dveře domu vedou rovnou do vozovky
     return inRoad && !taken(inRoad.x, inRoad.z) ? inRoad : null;

@@ -250,7 +250,7 @@ const photoCheck = async (id, name, label = id) => {
   return r;
 };
 /** text výzvy E/F v HUD (co vidí hráč) */
-const prompt = () => ev(() => window.game.hud.lastPrompt.replace(/<[^>]+>/g, ''));
+const prompt = () => ev(() => document.querySelector('#hud-prompt.show')?.textContent ?? '');
 
 async function newGame() {
   await page.goto(scenarioUrl(process.env.GAME_URL ?? 'http://localhost:5174/').href);

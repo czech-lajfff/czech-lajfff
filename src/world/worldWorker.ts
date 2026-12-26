@@ -12,6 +12,7 @@ import { packDrawnDoors } from './doorFronts';
 import { shopSigns, type ShopSign } from './shopSignLayout';
 // Web Worker světa: stahuje a dekóduje binární dlaždice, staví geometrii budov (LOD0 i LOD1), generuje
 // stromy a maluje textury země. Hlavní vlákno dostává jen typovaná pole (transferable) a ImageBitmapy.
+import { fitCharlesTerracePaths } from './charlesTerracePaths';
 import { fitLetnaTile } from '../roads/letnaPortal';
 import { fitMalovankaBuilding, fitRingTile } from '../roads/ringPortals';
 import { fitKnownBuildings } from './knownBuildings';
@@ -62,7 +63,7 @@ import { iprLodAdditions, lodBuildingIds } from './iprLodAdditions';
 import { MARKET_STEP, validMarket, JOSEFOV_STEP, JOSEFOV_BLOCK, NERUDOVA_COURT, courtFootprints, validCourts } from './iprLodGroups';
 import { collectIprLodNeighbours, DORFLER, HERZOG, KOLOWRAT, VACLAVSKE } from './iprLodSeams';
 import { IprTileCache, waitForIpr } from './iprTileCache';
-import { applyRoofHeights, highFoot, type RoofHeights } from './roofHeights';
+import { applyRoofHeights, roofFoot, type RoofHeights } from './roofHeights';
 import type { RoofColour } from '../data/roofColoursFile.mjs';
 import { lodRoofs, lodSwapReserve, lodWings, nearRoofs, tileDistance, type RoofDetail } from './roofDetail';
 // --- silnice (agent D): index grafu roads.bin a geometrie silnic po dlaždicích ---
@@ -297,7 +298,7 @@ async function fetchBuf(url: string, cache?: RequestCache): Promise<ArrayBuffer>
 /** Dům se střechou z IPR. Hmoty Hradu ji mají v registru také, ale kreslí se celé podle castle/, zblízka, zdálky i v kolizích. */
 const usesIprRoof = (file: string, id: number): boolean => isSelectedIprBuilding(file, id) && !isCastle(id);
 
-/** [base, top] budov: base = nejnižší terén pod obrysem, top = nejvyšší + výška */
+/** [base, top] budov: base = nejnižší terén pod obrysem, top = vztažná pata + výška */
 function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuilding[]; signs: ShopSign[]; occupied: ReturnType<typeof buildingGrid>['inOther'] } {
   const infos = new Float32Array(t.buildings.length * 2);
   const placed: PlacedBuilding[] = [];
@@ -339,7 +340,7 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
 function buildingLevels(p: ArrayLike<number>, id = 0): { base: number; max: number } {
   let base = Infinity;
   for (let k = 0; k < p.length; k += 2) base = Math.min(base, height(p[k], p[k + 1]));
-  return { base: footDatum(id, base), max: roofDatum(id, base, highFoot(p, heightBefore)) };
+  return { base: footDatum(id, base), max: roofDatum(id, base, roofFoot(id, p, heightBefore, roofHeights)) };
 }
 
 /** Sdílené jen za čtení. Pro IPR dál stačí otisk a obrysy vybraných budov. */
@@ -682,7 +683,7 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     const t0 = performance.now();
     const t = source?.data ?? decodeTile(bytes);
     if (!source) withRoofHeights(t.buildings);
-    fitLetnaTile(t); fitRingTile(t);
+    fitLetnaTile(t); fitRingTile(t); fitCharlesTerracePaths(t);
     const noTree = (x: number, z: number) => groundWater.sunk(x, z) || treeInUjezdCut(x, z);
     treesAshore(t, manifest.tileSize, noTree);
     t.rails = curveTracks(t.rails);
@@ -837,6 +838,8 @@ function exportTex(cv: OffscreenCanvas, g: OffscreenCanvasRenderingContext2D, ma
   const small = new OffscreenCanvas(mapPx, mapPx);
   small.getContext('2d')!.drawImage(cv, 0, 0, mapPx, mapPx);
   const map = small.transferToImageBitmap();
+  // RGBA i mapa mají vlastní úložiště. Plátno 4096² (64 MiB) už při stavbě vzdálených bloků nepotřebujeme.
+  cv.width = 0;
   return { tex: { rgba, px, map }, transfer: [rgba, map] };
 }
 
@@ -953,7 +956,6 @@ async function loadFar(overviewPx: number): Promise<void> {
     if (!full) continue;
     // Nižší detail střech: blok bez IPR, slot ale pojme i plnou verzi pro přepnutí za běhu.
     const geo = roofs?.size && !wantLod() ? iprLodGeometry(lt, list, undefined) ?? full : full;
-    if (memberOf(lt.tx, lt.tz)) sharedLod.set(tileKey(lt.tx, lt.tz), encodeLod({ tiles: [lt] }));
     // Pozdní výměnu (rozpracovaný pokus, dosud nenavštívený oddíl) i
     // společnou střechu musí pojmout slot v dávce. Rezerva podle dlaždice
     // z tabulky, větší výměnu Buildings odmítne celou (bez dalšího volání).
@@ -968,13 +970,16 @@ async function loadFar(overviewPx: number): Promise<void> {
     const canUpgrade = late || !!roofs?.size || memberOf(lt.tx, lt.tz);
     const far = [2, 3].map((l) => buildLodQuadrants(simplifyLodList(list, LOD_MIN_AREA[l], l === 2),
       (lt.tx + 0.5) * manifest.tileSize, (lt.tz + 0.5) * manifest.tileSize));
-    lodSources.set(key, encodeLod({ tiles: [lt] }));
+    // Každé čtení přes storedLod dekóduje vlastní budovy. Zdrojové bajty se nemění ani nepřenášejí.
+    const source = encodeLod({ tiles: [lt] });
+    lodSources.set(key, source);
+    if (memberOf(lt.tx, lt.tz)) sharedLod.set(key, source);
     lodWinged.set(key, winged);
     if (canUpgrade) {
       lodIpr.set(key, geo === full && !!roofs?.size);
     }
     built.push({ tx: lt.tx, tz: lt.tz, geo, far, ...(reserveIpr && { reserveIpr }) });
-    if (late) farIpr.set(tileKey(lt.tx, lt.tz), encodeLod({ tiles: [lt] }));
+    if (late) farIpr.set(key, source);
     if (reserveIpr) {
       levels[0].vertices += reserveIpr.vertices;
       levels[0].indices += reserveIpr.indices;

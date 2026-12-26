@@ -63,7 +63,17 @@ export function blackTower(): CastlePart {
     { pts: low.p, y0: E - 0.2, y1: E - 0.1, color: WOOD },
     { pts: post(0.06), y0: apex - 0.4, y1: top, color: COPPER, shape: 'rim' }, { pts: post(0.27), y0: apex + 0.65, y1: apex + 1.2, color: COPPER },
   ];
-  return { walls, slopes, plates, blocks, slabs, far: { walls: [{ ...walls[0], front: PLAIN }], slopes: low.p.map((p, i) => red(at(low.y, p, low.p[(i + 1) % 4]), [peak])) } };
+  // Od řeky se uplatní jižní a východní otvor pod okapem, tmavší opuka a makovice.
+  const openings = [0, 1].map((i): Wall => {
+    const [s, y, hw, hh] = TOWER_WINDOWS[i][0], f = onto(ring[i], ring[i + 1]);
+    const { c, a } = f.plate(f.l / 2 + s, [], 0, DARK);
+    const point = (r: number): P2 => [c[0] + r * Math.cos(a) - 0.06 * Math.sin(a), c[1] + r * Math.sin(a) + 0.06 * Math.cos(a)];
+    return { p: [point(-hw), point(hw)], low: y - hh, top: y + hh, color: DARK, front: PLAIN };
+  });
+  const finial: Slope = { eave: at(apex - 0.2, [SPIRE[0] - 0.3, SPIRE[1]], [SPIRE[0] + 0.3, SPIRE[1]]),
+    ridge: [[...SPIRE, top]], tile: false, gable: true, color: COPPER };
+  return { walls, slopes, plates, blocks, slabs, far: { walls: [{ ...walls[0], front: PLAIN, color: '#968975' }, ...openings],
+    slopes: [...low.p.map((p, i) => red(at(low.y, p, low.p[(i + 1) % 4]), [peak])), finial] } };
 }
 
 export function forewall(): CastlePart {

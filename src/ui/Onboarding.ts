@@ -7,7 +7,7 @@ import {
   sanitizeOnboarding, skipOnboarding, type NightClosedPlace,
 } from './onboardingLogic';
 
-type Context = Pick<Game, 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'trip'>;
+type Context = Pick<Game, 'canTravel' | 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'trip'>;
 
 export class Onboarding {
   private state = initialOnboarding(true);
@@ -117,7 +117,9 @@ export class Onboarding {
   private get covered(): boolean {
     const { input, law, occupied, paused } = this.game;
     // V cele a ve vězení úkoly průvodce splnit nejde.
-    return paused || input.uiOpen || occupied || law.hasPendingCase;
+    const step = currentOnboardingStep(this.state);
+    const walking = step === 'controls' || step === 'photo' || step === 'bridge';
+    return paused || input.uiOpen || occupied || law.hasPendingCase || (walking && !this.game.canTravel);
   }
 
   /** Na dotyku stojí karta, nabídka na E a F, cíl a navigace vlevo pod sebou; výška textu se mění s jazykem i písmem. */

@@ -34,18 +34,20 @@ export function paddleGrips(rig: PaddleRig): [HandGrip, HandGrip] {
   return [0, 1].map((side): HandGrip => {
     // prsty obou rukou se stáčejí k palci, tedy k druhé ruce
     const lean = Math.sin(HOLD.slant) * (side ? 1 : -1), along = Math.cos(HOLD.slant), aim = fingers.map((v, i) => v * along + [x, y, z][i] * lean) as Vec3;
-    return { at: rig.grips[side].map((v, i) => v + HOLD.along * aim[i] + HOLD.off * palm[i]) as Vec3, fingers: aim, palm, curl: HOLD.curl, ends: HOLD.ends, elbow: [side ? -0.6 : 0.6, -0.75, -0.3] };
+    return { at: rig.grips[side].map((v, i) => v + HOLD.along * aim[i] + HOLD.off * palm[i]) as Vec3, fingers: aim, palm, curl: HOLD.curl, ends: HOLD.ends, elbow: [side ? -1 : 1, -0.45, 0.25] };
   }) as [HandGrip, HandGrip];
 }
 
-export function paddlePose(d: AvatarDims, rig: PaddleRig, t: number, out: PoseOut): PoseOut {
+export function paddlePose(d: AvatarDims, rig: PaddleRig, t: number, out: PoseOut, scale = 1): PoseOut {
   out.rot.fill(0);
   const r = out.rot, [left, right] = rig.grips, raft = rig.bench !== undefined, hy = 0.055 * d.height;
   out.pelvisY = hy - d.hipY; out.pelvisZ = 0;
   // rameno u ruky, která sahá dopředu, jde s ní; hlava dál hledí po směru plavby
   const yaw = -Math.asin(Math.max(-0.62, Math.min(0.62, (left[2] - right[2]) / 0.75)));
   const reach = Math.max(0, Math.max(left[2], right[2]) - 0.42), low = Math.max(0, 0.32 - Math.min(left[1], right[1]));
-  const pelvis = 0.08, spine = 0.12 + 0.35 * Math.min(0.5, reach + low), chest = 0.04 + Math.sin(t * 2.2) * 0.008;
+  // Když se horní dlaň vrací blízko vesty, vysoký vodák se narovná. Na raftu se dál naklání přes bok.
+  const upright = raft ? 0 : Math.max(0, d.height * scale - 1.6) * Math.max(0, Math.min(1, (0.4 - Math.min(left[2], right[2])) / 0.1));
+  const pelvis = 0.08, spine = 0.12 - upright + 0.35 * Math.min(0.5, reach + low), chest = 0.04 + Math.sin(t * 2.2) * 0.008;
   r[BONE.PELVIS * 3] = pelvis;
   r[BONE.SPINE * 3] = spine; r[BONE.SPINE * 3 + 1] = yaw * 0.45;
   r[BONE.CHEST * 3] = chest; r[BONE.CHEST * 3 + 1] = yaw * 0.55;
@@ -62,7 +64,7 @@ export function paddlePose(d: AvatarDims, rig: PaddleRig, t: number, out: PoseOu
       legToHold(d, side, hy, 0, [inward + sign * 0.13, -0.3 + d.ankleY, 0.4 + 0.04 * sign * rig.bench!], pelvis, 0.12, 0, out);
     } else {
       // Nohy leží téměř natažené v trupu pod palubou, kolena se jen mírně zvednou.
-      legTo(d, side, hy, 0, 0.06 * d.height, 0.985 * (d.hipY - d.ankleY), 0, pelvis, out);
+      legTo(d, side, hy, 0, 0.05 * d.height, 0.999 * (d.hipY - d.ankleY), 0, pelvis, out);
       r[(side ? BONE.R_THIGH : BONE.L_THIGH) * 3 + 1] = -sign * 0.035;
     }
   }

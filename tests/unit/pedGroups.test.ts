@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { chatSpeakers } from '../../src/city/NpcChat';
 import {
-  columnSlot, ROW_GAP,
+  columnSlot, ROW_GAP, squareSlot, groupReach,
   ABREAST, canHold, childrenOut, clearOfBand, followStep, gatherGroup, GROUP_SHARE, groupShare, groupSize, familySlot, groupSlot, groupSpeed,
   MAX_GROUP, PLAY_RADIUS, playTarget, SeedPool, SIDEWALK_LAT,
 } from '../../src/city/pedGroupLogic';
@@ -11,6 +11,26 @@ import type { Ped } from '../../src/city/Pedestrians';
 import { BODIES, type BodyKind } from '../../src/people/archetypes';
 import { bodyOf } from '../../src/people/generator';
 import { mulberry32 } from '../../src/core/util';
+
+describe('míjení na náměstí', () => {
+  it('protijdoucí dvojice se minou, přitom na sebe dosáhnou a nejdou v zákrytu', () => {
+    const offsets = new Set<number>(), gaps = new Set<number>();
+    for (let seed = -128; seed < 128; seed++) {
+      const a = squareSlot(seed, 0), b = squareSlot(seed, 1), opposite = squareSlot(~seed, 0);
+      expect(a.lat + opposite.lat).toBeGreaterThanOrEqual(0.6);
+      expect(b.lat - a.lat).toBeGreaterThanOrEqual(ABREAST - 1e-9);
+      expect(b.lat).toBeLessThanOrEqual(1.22);
+      expect(b.back).toBeLessThan(0.2);
+      expect(Math.hypot(b.lat - a.lat, b.back)).toBeLessThanOrEqual(groupReach(2) + 1e-9);
+      expect(canHold(b.lat - a.lat, b.back, 0, false)).toBe(true);
+      expect(squareSlot(seed).back).toBe(0);
+      offsets.add(squareSlot(seed).lat);
+      gaps.add(b.back);
+    }
+    expect(offsets.size).toBeGreaterThan(100);
+    expect(gaps.size).toBeGreaterThan(100);
+  });
+});
 
 describe('velikost skupin', () => {
   it('podíl lidí ve skupinách odpovídá zadanému podílu', () => {

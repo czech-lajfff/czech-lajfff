@@ -83,6 +83,7 @@ export class AmbulanceJob implements DutyHost {
     return c && m ? { step: c.steps[m.step], places: c.places, kind: c.kind.id, transport: c.kind.transport, street: c.site.street } : null;
   }
 
+  get dutyVehicle(): Vehicle | null { return this.call?.ambulance ?? this.post; }
   get onCall(): boolean { return !!this.call || !!this.alarm; }
   get waiting(): boolean { return !!this.alarm && !this.call && !this.loading && !this.aboard; }
   standDown(): void {

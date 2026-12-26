@@ -81,17 +81,39 @@ describe('fetch-region: exportované cesty a meze', () => {
 
 describe('fetch-region offline nad fixtures/region', () => {
   const fixture = path.join(ROOT, 'tests/fixtures/region/region/osm-region.json');
+  const noFetch = path.join(ROOT, 'tests/fixtures/pipeline/no-fetch.mjs');
+
+  function prepareRegion(tmp: string) {
+    // Minimální kopie kořene: skript počítá data-raw vedle svého tools/.
+    mkdirSync(path.join(tmp, 'tools/lib'), { recursive: true });
+    for (const file of ['fetch-region.mjs', 'data-manifest.mjs', 'lib/overpass.mjs', 'lib/region.mjs', 'lib/proj.mjs']) {
+      cpSync(path.join(ROOT, 'tools', file), path.join(tmp, 'tools', file));
+    }
+    symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'dir');
+    return path.join(tmp, 'tools/fetch-region.mjs');
+  }
+
+  it('bez mezipaměti DEM skončí na chybějícím fetch při prvním pokusu o stažení', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'pl-region-dem-'));
+    try {
+      const script = prepareRegion(tmp);
+      // I kdyby se odebrání fetch porouchalo, místo sítě zůstane místní náhrada.
+      const mock = path.join(ROOT, 'tests/fixtures/pipeline/overpass-retry.mjs');
+      const run = spawnSync(process.execPath, ['--import', mock, '--import', noFetch, script, '--only=dem'],
+        { cwd: tmp, encoding: 'utf8' });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('[dem] ');
+      expect(run.stderr).toContain('ReferenceError: fetch is not defined');
+      expect(readdirSync(path.join(tmp, 'data-raw/dem'))).toEqual([]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 
   it('uloží odpovědi pod otisk dotazu a druhé spuštění je přečte bez sítě', () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'pl-region-fetch-'));
     try {
-      // Minimální kopie kořene: skript počítá data-raw vedle svého tools/.
-      mkdirSync(path.join(tmp, 'tools/lib'), { recursive: true });
-      for (const file of ['fetch-region.mjs', 'data-manifest.mjs', 'lib/overpass.mjs', 'lib/region.mjs', 'lib/proj.mjs']) {
-        cpSync(path.join(ROOT, 'tools', file), path.join(tmp, 'tools', file));
-      }
-      symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'dir');
-
+      const script = prepareRegion(tmp);
       const callsFile = path.join(tmp, 'calls.txt');
       const mock = path.join(tmp, 'mock-region.mjs');
       writeFileSync(mock, `import { appendFileSync, readFileSync } from 'node:fs';
@@ -103,7 +125,6 @@ globalThis.fetch = async () => {
   return Response.json(JSON.parse(readFileSync(fixture, 'utf8')));
 };
 `);
-      const script = path.join(tmp, 'tools/fetch-region.mjs');
       const first = spawnSync(process.execPath, ['--import', mock, script, '--only=osm'], {
         cwd: tmp, encoding: 'utf8', timeout: 20_000,
       });
@@ -125,7 +146,7 @@ globalThis.fetch = async () => {
 
       // Druhý běh bez sítě (Node nesmí mít fetch) musí vyjít z mezipaměti a dát stejný výstup.
       const before = readFileSync(out, 'utf8');
-      const second = spawnSync(process.execPath, ['--no-experimental-fetch', script, '--only=osm'], {
+      const second = spawnSync(process.execPath, ['--import', noFetch, script, '--only=osm'], {
         cwd: tmp, encoding: 'utf8', timeout: 20_000,
       });
       expect(second.status, second.stderr || second.stdout).toBe(0);

@@ -516,9 +516,257 @@ async function rest() {
   await page.waitForFunction(() => window.game.settingsMenu.open, null, { timeout: 15000 * T });
   await page.screenshot({ path: `${out}/touch-06-settings.png` });
   await page.tap('#settings [data-act="close"]');
+  check(await g(() => document.querySelector('#touch')?.classList.contains('hidden') || document.querySelector('[data-touch="close"]').classList.contains('hidden')), 'při pauze a nastavení není společný křížek');
   await page.tap('#pause [data-act="resume"]');
   await until(() => !window.game.paused);
   check(await g(() => !window.game.paused), 'pokračování');
+
+  const metroClear = async (label) => {
+    await g(() => {
+      const gm = window.game;
+      if (!gm.economy.hasValidTicket()) gm.economy.buyTicket('24h');
+      const st = gm.transit.metroStations.find(s => s.name === 'Můstek');
+      gm.metro.openMenu(st);
+    });
+    await until(() => window.game.hud.dialogOpen);
+    // Křížek odkryje až TouchControls.update v dalším snímku po otevření dialogu.
+    const ready = await until(() => {
+      const close = document.querySelector('[data-touch="close"]');
+      if (!close?.checkVisibility({ visibilityProperty: true })) return false;
+      const r = close.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (!ready) throw new Error(`${label}: křížek metra se včas nezobrazil`);
+    const hit = await g(() => {
+      const box = (el) => {
+        if (!el) return null;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const r = range.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      };
+      const overlaps = (a, b) => !!(a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+      const r = document.querySelector('[data-touch="close"]').getBoundingClientRect();
+      const close = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height };
+      const heading = box(document.querySelector('#dialog h2'));
+      const ticketNode = [...document.querySelector('#dialog').childNodes].flatMap(n => n.nodeType === 3 ? [n] : [...n.childNodes]).find(n => /jízdenka|ticket/i.test(n.textContent ?? ''));
+      const ticket = ticketNode ? box(ticketNode.parentElement) : box([...document.querySelectorAll('#dialog *')].find(el => /Jízdenka platí|ticket is valid/i.test(el.textContent ?? '') && el.children.length === 0));
+      return { close, titleHit: overlaps(close, heading), ticketHit: overlaps(close, ticket), ticketFound: !!ticket, sizeOk: close.w >= 44 && close.h >= 44 };
+    });
+    check(hit.sizeOk, `${label}: křížek aspoň 44×44 (${hit.close.w}×${hit.close.h})`);
+    check(!hit.titleHit, `${label}: křížek se neprotíná s nadpisem`);
+    check(hit.ticketFound && !hit.ticketHit, `${label}: křížek se neprotíná s řádkem jízdenky`);
+    await tap('[data-touch="close"]');
+    await until(() => !window.game.hud.dialogOpen);
+  };
+  await metroClear('výchozí výřez');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await metroClear('360×740');
+  await page.setViewportSize({ width: 740, height: 360 });
+  await metroClear('740×360');
+
+  const closeHits = () => g(() => {
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      let left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+          const c = p.getBoundingClientRect();
+          left = Math.max(left, c.left); right = Math.min(right, c.right);
+          top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom);
+        }
+      }
+      return { left, right, top, bottom };
+    };
+    const close = document.querySelector('[data-touch="close"]').getBoundingClientRect();
+    return [...document.querySelectorAll('#dialog button, #dialog a, #phone button, #phone a')]
+      .filter(el => el.checkVisibility() && overlaps(close, visible(el)))
+      .map(el => (el.textContent ?? '').trim().slice(0, 40));
+  });
+  const scrollBox = (sel, where) => g(({ sel, where }) => {
+    const el = document.querySelector(sel);
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    el.scrollTop = where === 'end' ? max : Math.round(max / 2);
+    window.__uiSettle = null; // Porovnat až dva snímky po posunu.
+    return { top: el.scrollTop, max };
+  }, { sel, where });
+  const waitUiSettled = (panelSel) => page.waitForFunction((panelSel) => {
+    const panel = document.querySelector(panelSel);
+    if (!panel || panel.classList.contains('hidden')) {
+      window.__uiSettle = null;
+      return false;
+    }
+    const running = (panel.getAnimations?.({ subtree: true }) ?? [])
+      .some(a => a.playState === 'running' || a.playState === 'pending');
+    if (running) {
+      window.__uiSettle = null;
+      return false;
+    }
+    const close = document.querySelector('[data-touch="close"]');
+    if (!close || close.classList.contains('hidden')) {
+      window.__uiSettle = null;
+      return false;
+    }
+    const r = close.getBoundingClientRect();
+    if (r.width < 44 || r.height < 44) {
+      window.__uiSettle = null;
+      return false;
+    }
+    const key = [r.left, r.top, r.right, r.bottom].map(n => n.toFixed(1)).join('|');
+    const prev = window.__uiSettle;
+    window.__uiSettle = key;
+    return prev === key;
+  }, panelSel, { polling: 'raf', timeout: 15_000 * T });
+
+  await tap('[data-touch="phone"]');
+  await until(() => window.game.phone.open);
+  await waitUiSettled('#phone:not(.hidden)');
+  for (const where of ['mid', 'end']) {
+    const sc = await scrollBox('#phone .phone-body', where);
+    await waitUiSettled('#phone:not(.hidden)');
+    const hits = await closeHits();
+    check(sc.max > 20 && sc.top > 0, `telefon 740×360 obsah se posunul ${where} (${sc.top}/${sc.max})`);
+    check(hits.length === 0, `telefon 740×360 odrolován ${where}: křížek mimo aplikace (${hits.join(', ') || 'nic'}, scroll ${sc.top}/${sc.max})`);
+  }
+  await tap('[data-touch="close"]');
+  await until(() => !window.game.phone.open);
+
+  await g(() => {
+    const gm = window.game;
+    if (!gm.economy.hasValidTicket()) gm.economy.buyTicket('24h');
+    gm.metro.openMenu(gm.transit.metroStations.find(s => s.name === 'Můstek'));
+  });
+  await until(() => window.game.hud.dialogOpen);
+  await waitUiSettled('#dialog:not(.hidden)');
+  const metroChrome = (label) => g((label) => {
+    const dialog = document.querySelector('#dialog');
+    const wrap = dialog.querySelector('.dialog-scroll');
+    const input = dialog.querySelector('.metro-picker input');
+    const closeBtn = dialog.querySelector('.metro-picker > button.secondary');
+    const cross = document.querySelector('[data-touch="close"]');
+    const box = dialog.getBoundingClientRect();
+    const r = input.getBoundingClientRect();
+    const c = cross.getBoundingClientRect();
+    const list = dialog.querySelector('.metro-stations').getBoundingClientRect();
+    return {
+      label,
+      searchTop: r.top,
+      searchVisible: r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.height > 20,
+      wrapTop: wrap.scrollTop,
+      closeHidden: !closeBtn || getComputedStyle(closeBtn).display === 'none',
+      crossVisible: !cross.classList.contains('hidden') && c.width >= 44 && c.height >= 44
+        && c.top >= 0 && c.bottom <= innerHeight + 1 && c.left >= 0 && c.right <= innerWidth + 1,
+      listH: list.height,
+    };
+  }, label);
+  const searchBefore = await metroChrome('před posunem');
+  check(searchBefore.searchVisible && searchBefore.wrapTop === 0 && searchBefore.closeHidden && searchBefore.crossVisible && searchBefore.listH >= 40,
+    `metro 740×360 před posunem: hledání, křížek a seznam (${JSON.stringify(searchBefore)})`);
+  for (const where of ['mid', 'end']) {
+    const sc = await scrollBox('#dialog .metro-stations', where);
+    await waitUiSettled('#dialog:not(.hidden)');
+    const hits = await closeHits();
+    const search = await metroChrome(where);
+    check(sc.max > 20 && sc.top > 0, `metro 740×360 seznam se posunul ${where} (${sc.top}/${sc.max})`);
+    check(search.searchVisible && Math.abs(search.searchTop - searchBefore.searchTop) < 2, `metro 740×360 hledání zůstalo na místě a celé vidět (${search.searchTop})`);
+    check(search.wrapTop === 0 && search.closeHidden && search.crossVisible, `metro 740×360 odrolováno ${where}: obal stojí, křížek vidět (${JSON.stringify(search)})`);
+    check(hits.length === 0, `metro 740×360 odrolováno ${where}: křížek mimo volby (${hits.join(', ') || 'nic'})`);
+  }
+  await g(() => document.querySelector('#dialog .metro-stations .metro-destination')?.focus());
+  const afterFocus = await metroChrome('po fokusu');
+  check(afterFocus.wrapTop === 0 && afterFocus.searchVisible && Math.abs(afterFocus.searchTop - searchBefore.searchTop) < 2,
+    `metro 740×360 fokus stanice neposune obal (${JSON.stringify(afterFocus)})`);
+  const choice = await g(() => {
+    const close = document.querySelector('[data-touch="close"]').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('#dialog .metro-destination')].filter(b => {
+      const r = b.getBoundingClientRect();
+      const list = document.querySelector('#dialog .metro-stations').getBoundingClientRect();
+      return b.checkVisibility() && r.bottom > list.top + 4 && r.top < list.bottom - 4;
+    });
+    const top = Math.min(...buttons.map(b => b.getBoundingClientRect().top));
+    const right = buttons.filter(b => Math.abs(b.getBoundingClientRect().top - top) < 8)
+      .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
+    const r = right.getBoundingClientRect();
+    const list = document.querySelector('#dialog .metro-stations').getBoundingClientRect();
+    const y = (Math.max(r.top, list.top) + Math.min(r.bottom, list.bottom)) / 2;
+    const strong = right.querySelector('strong');
+    const name = strong
+      ? [...strong.childNodes].filter(n => n.nodeType !== 1 || !n.classList.contains('opt-key')).map(n => n.textContent ?? '').join('').trim()
+      : (right.textContent ?? '').trim();
+    return { name, x: r.right - 16, y };
+  });
+  await page.touchscreen.tap(choice.x, choice.y);
+  await until(() => !!window.game.metro.scene);
+  const rode = await g(() => ({ scene: !!window.game.metro.scene, dialog: window.game.hud.dialogOpen, to: window.game.metro['ride']?.to?.name }));
+  check(rode.scene && !rode.dialog && rode.to === choice.name, `metro 740×360: klepnutí zahájilo jízdu do „${choice.name}“ (${JSON.stringify(rode)})`);
+
+  await g(() => {
+    const gm = window.game;
+    const st = gm.transit.metroStations.find(s => s.name === 'Muzeum');
+    gm.maps.waypoint = { x: st.x, z: st.z, get label() { return st.name; } };
+    gm.metro.openMenu(gm.transit.metroStations.find(s => s.name === 'Můstek'));
+  });
+  await until(() => window.game.hud.dialogOpen);
+  await waitUiSettled('#dialog:not(.hidden)');
+  const withTarget = await g(() => {
+    const dialog = document.querySelector('#dialog');
+    const box = dialog.getBoundingClientRect();
+    const input = dialog.querySelector('.metro-picker input').getBoundingClientRect();
+    const closeBtn = dialog.querySelector('.metro-picker > button.secondary');
+    const heading = [...dialog.querySelectorAll('.metro-picker > h3')].find(h => /Nejblíž cíli na mapě|Closest to your map destination/.test(h.textContent ?? ''));
+    const row = heading?.nextElementSibling;
+    const targetName = row?.querySelector('strong')
+      ? [...row.querySelector('strong').childNodes].filter(n => n.nodeType !== 1 || !n.classList.contains('opt-key')).map(n => n.textContent ?? '').join('').trim()
+      : (row?.textContent ?? '').trim();
+    const hr = heading?.getBoundingClientRect();
+    const rr = row?.getBoundingClientRect();
+    const list = dialog.querySelector('.metro-stations').getBoundingClientRect();
+    const inside = (r) => !!r && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.height > 12;
+    return {
+      search: inside(input),
+      closeHidden: !closeBtn || getComputedStyle(closeBtn).display === 'none',
+      target: !!heading && inside(hr) && inside(rr) && targetName === 'Muzeum',
+      wrapTop: dialog.querySelector('.dialog-scroll').scrollTop,
+      listH: list.height,
+    };
+  });
+  check(withTarget.search && withTarget.closeHidden && withTarget.target && withTarget.wrapTop === 0 && withTarget.listH >= 40,
+    `metro 740×360 s cílem: hledání i cíl vidět, spodní Zavřít skryté (${JSON.stringify(withTarget)})`);
+  const targetSearchTop = await g(() => document.querySelector('#dialog .metro-picker input').getBoundingClientRect().top);
+  const targetScroll = await scrollBox('#dialog .metro-stations', 'end');
+  await waitUiSettled('#dialog:not(.hidden)');
+  const targetAfter = await g(() => {
+    const dialog = document.querySelector('#dialog');
+    const box = dialog.getBoundingClientRect();
+    const input = dialog.querySelector('.metro-picker input').getBoundingClientRect();
+    return {
+      top: input.top,
+      search: input.top >= box.top - 1 && input.bottom <= box.bottom + 1,
+      wrapTop: dialog.querySelector('.dialog-scroll').scrollTop,
+    };
+  });
+  check(targetScroll.max > 20 && targetScroll.top > 0, `metro 740×360 s cílem: seznam se posunul (${targetScroll.top}/${targetScroll.max})`);
+  check(targetAfter.search && Math.abs(targetAfter.top - targetSearchTop) < 2 && targetAfter.wrapTop === 0,
+    `metro 740×360 s cílem: hledání zůstalo na místě (${JSON.stringify(targetAfter)})`);
+  await tap('[data-touch="close"]');
+  await until(() => !window.game.hud.dialogOpen);
+
+  await g(() => window.game.hud.dialog('Obchod', 'Zboží', [{ label: 'Koupit', action() {} }]));
+  await until(() => window.game.hud.dialogOpen);
+  await waitUiSettled('#dialog:not(.hidden)');
+  const focusPad = await g(() => {
+    const btn = document.querySelector('#dialog .opts button');
+    btn.focus();
+    const r = btn.getBoundingClientRect();
+    const box = document.querySelector('#dialog .dialog-scroll').getBoundingClientRect();
+    return { left: r.left - box.left, right: box.right - r.right, top: r.top - box.top };
+  });
+  check(focusPad.left >= 6 && focusPad.right >= 6, `volba v dialogu má místo na rámeček fokusu (${JSON.stringify(focusPad)})`);
+  await tap('[data-touch="close"]');
+  await until(() => !window.game.hud.dialogOpen);
+  await page.setViewportSize({ width: 915, height: 412 });
 }
 
 // Krátký test používá úplně stejnou jízdu i vstupy jako celý průchod.

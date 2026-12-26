@@ -1,11 +1,14 @@
 // Dům se známou kótou v ní vždy skončí (#1419): v detailu, v LOD, při chůzi a pro všechny vydané kóty.
 import { readdirSync, readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
 import type { BuildingRec } from '../../src/data/types';
 import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport, facadeRoofHeight, type PlacedBuilding } from '../../src/world/buildingGeometry';
+import { LADIES_TERRACES } from '../../src/world/castle/castlePlan';
+import { PORTICO } from '../../src/world/castle/porticoPlan';
 import { INSURANCE_PORTAL } from '../../src/world/insurancePortal';
 import { PRACHARNA } from '../../src/world/pracharna';
+import { PETRIN_CHURCH } from '../../src/world/petrinChurch';
 import { RICHTER_PORTICO } from '../../src/world/richterPortico';
 import { SCHIER_PORTAL } from '../../src/world/schierPortal';
 import { publishedHeights, raise } from '../lib/roof-heights';
@@ -15,7 +18,7 @@ const topOf = (position: ArrayLike<number>) => { let y = -Infinity; for (let i =
 function steepest(g: { position: ArrayLike<number>; index: ArrayLike<number> } | null, h: number): number {
   let max = 0;
   if (g) for (let i = 0; i < g.index.length; i += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => g.index[i + k] * 3), p = g.position;
+    const a = g.index[i] * 3, b = g.index[i + 1] * 3, c = g.index[i + 2] * 3, p = g.position;
     const top = Math.max(p[a + 1], p[b + 1], p[c + 1]);
     if (top < h - 0.1 || top - Math.min(p[a + 1], p[b + 1], p[c + 1]) < 0.2) continue;
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
@@ -65,35 +68,51 @@ it('po střeše, která si kvůli komínu nechá zuby obrysu, se chodí tam, kde
   }
 });
 
-it('žádný z domů s vydanou kótou není dál od skutečnosti než s výškou z OSM a střechy nejsou téměř svislé', () => {
+describe('výšky a sklon střech v celém městě', () => {
   const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))), heights = publishedHeights();
-  const worse: number[] = [], short: number[] = [], seen = new Set<number>(), all = new Set<number>();
+  // Kopie téhož domu z různých dlaždic zůstanou v jednom dílu a v původním pořadí.
+  const groups = Array.from({ length: 6 }, () => [] as BuildingRec[]);
+  const group = (id: number) => Math.abs(id) % groups.length;
+  for (const f of readdirSync('public/data/world').filter((n) => /^t_/.test(n)))
+    for (const rec of decodeTile(unpackWorldSync(readFileSync(`public/data/world/${f}`))).buildings)
+      groups[group(rec.id)].push(rec);
+
   // Portály bývalé pojišťovny a Schierova domu a portikus Richtrova domu střechu nemají, jsou to vlastní modely. Strmé jsou v portálu jen boky sošek na
   // balkonu a zlacené kartuše nad vchodem, do strmých střech proto nepatří. Tvar hlídají jejich testy.
   // U Prachárny měří obecný výběr také téměř svislý štít (89,91°). Čtyři plochy jejího sedla
   // včetně sklonu kontroluje vysehradRock.test.ts přímo proti pochozí střeše.
-  const roofless = new Set([PRACHARNA, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO]);
-  let steep = 0;
+  // Sv. Vavřinec: nad 82° jsou dříky tří křížů (36 trojúhelníků) a lem lucerny kupole (16).
+  // Sklon sedla a valby kontroluje petrinChurch.test.ts přímo na pochozích plochách.
+  // Na Ústavu šlechtičen výběr podle výšky OSM zachytí šikmé boky soklů a reliéf gryfů a oválu.
+  // Vodorovné desky arkýřů hlídá castleModel.test.ts, měděnou půlstřechu pod znakem portico.test.ts.
+  const roofless = new Set([PETRIN_CHURCH, PRACHARNA, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
+    PORTICO, ...LADIES_TERRACES.map(([, , id]) => id)]);
+  const steep = new Set<number>();
   const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);
-  for (const f of readdirSync('public/data/world').filter((n) => /^t_/.test(n)))
-    for (const rec of decodeTile(unpackWorldSync(readFileSync(`public/data/world/${f}`))).buildings) {
+  it.each(groups.map((_, i) => i))('žádný z domů s vydanou kótou není dál od skutečnosti než s výškou z OSM, díl %i', (part) => {
+    const worse: number[] = [], short: number[] = [], seen = new Set<number>(), all = new Set<number>();
+    for (const rec of groups[part]) {
       const known = heights.has(rec.id), first = !all.has(rec.id);
       all.add(rec.id);
       if (!known) {
-        if (first && !roofless.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep++;
+        if (first && !roofless.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep.add(rec.id);
         continue;
       }
       const osm = top(rec);
       raise([rec], terrain, heights);
       const g = buildTileGeometry([placed(rec)], () => false), now = topOf(g?.position ?? [0, rec.h]);
-      if (first && steepest(g, rec.h) > 82) steep++;
+      if (first && steepest(g, rec.h) > 82) steep.add(rec.id);
       if (Math.abs(now - rec.h) > Math.abs(osm - rec.h) + 0.05) worse.push(rec.id);
       if (Math.abs(now - rec.h) > 0.05) short.push(rec.id);
       seen.add(rec.id);
     }
-  expect(seen.size).toBe(heights.size);
-  expect(worse).toEqual([]);
-  expect(short).toEqual([]);
-  // věže, jehlany a pár úzkých domů; tolik jich bylo i před členitými obrysy v kótě (#1577)
-  expect(steep).toBeLessThanOrEqual(129);
+    expect(seen.size).toBe([...heights.keys()].filter(id => group(id) === part).length);
+    expect(worse).toEqual([]);
+    expect(short).toEqual([]);
+  });
+
+  afterAll(() => {
+    // Jeden společný strop pro věže, jehlany a pár úzkých domů jako před členitými obrysy (#1577).
+    expect(steep.size).toBeLessThanOrEqual(129);
+  });
 });

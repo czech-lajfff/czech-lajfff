@@ -90,9 +90,9 @@ it('přidělí 171 dosud volných dlaždic proudům R01–R23 a Q01–Q20 v poř
     expect(row.slots[1]).toBeLessThanOrEqual(p1b.freeSlotRange[1]);
     for (const range of p1bRanges) expect(rangeOverlap(row.slots, range), `${row.stream} × blok P1B`).toBe(false);
     for (const range of p78Ranges) expect(rangeOverlap(row.slots, range), `${row.stream} × proud P7/P8`).toBe(false);
-    for (const { tile, slot } of released) {
-      if (ownerByTile.get(tile) === row) continue;
-      expect(slot < row.slots[0] || slot > row.slots[1], `${row.stream} × ${tile} slot ${slot}`).toBe(true);
-    }
+    // Každý cizí slot musí ležet mimo blok. V případě chyby vypiš první kolizi.
+    const collision = released.find(({ tile, slot }) =>
+      ownerByTile.get(tile) !== row && !(slot < row.slots[0] || slot > row.slots[1]));
+    expect(collision, row.stream).toBeUndefined();
   }
 });

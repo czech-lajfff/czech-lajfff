@@ -115,5 +115,5 @@ export function metroMenu(hud: HUD, stations: MetroStation[], from: MetroStation
   const title = dialog.querySelector('h2')!;
   title.tabIndex = -1;
   title.focus({ preventScroll: true });
-  dialog.scrollTop = 0;
+  (dialog.querySelector('.dialog-scroll') ?? dialog).scrollTop = 0;
 }

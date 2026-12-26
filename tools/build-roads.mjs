@@ -201,7 +201,13 @@ for (const { ways: ids, levels } of bores) {
   const axis = chain.flatMap((w,i) => i ? w.pts.slice(1) : w.pts);
   const mrazovka = [792303863,863265332].includes(ids[0]);
   const lowPoint = mrazovka ? {distance:260, depth:12, fromEnd:ids[0] === 792303863} : undefined;
-  ringSections.set(ids[0], modelProfile(axis, terrain, widthOf(chain[0].t, 'trunk'), ways.filter(w => !ringIds.has(w.id)), lowPoint, levels?.map(([id,y]) => ({ key:'tube:' + id, y }))));
+  // Kontrolní řezy Blanky mají sledovat oba okraje i za změnou počtu pruhů.
+  // Každý úsek končí v jednom bodě osy, společný uzel cest se nezapočítá dvakrát.
+  const width = blanka
+    ? chain.flatMap(w => Array(w.pts.length - 1).fill(graphWidth(w.id, widthOf(w.t, w.cls))))
+    : widthOf(chain[0].t, 'trunk');
+  ringSections.set(ids[0], modelProfile(axis, terrain, width, ways.filter(w => !ringIds.has(w.id)),
+    lowPoint, levels?.map(([id,y]) => ({ key:'tube:' + id, y }))));
   for (const [i,w] of chain.entries()) {
     w.tube = ids[0];
     if (i) Object.assign(w.pts[0], chain[i-1].pts.at(-1));

@@ -19,6 +19,8 @@ The fonts, pictures and video loops are all stored here, and the site loads noth
 | Latest weather | so that it need not be downloaded every time |
 | Weather notice seen | so that it is not shown at every start |
 | Start-up and performance checks | so that the simulation can offer lower graphics quality after a crash |
+| Temporary copy of your progress in this tab | to return you to your saved position if the browser discards the tab or the graphics context is lost |
+| Choice after an unexpected stop | to avoid offering lower graphics quality again straight away if you chose “Keep current quality” |
 
 We do not send this data anywhere and cannot access it. It stays in your browser until you delete it or the browser itself removes it.
 

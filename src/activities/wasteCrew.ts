@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { Point } from '../missions/MissionRunner';
 import type { DressWeather } from '../people/generator';
 import { generatePerson } from '../people/generator';
@@ -65,8 +64,7 @@ export function aroundTruck(from: Point, goal: Point, t: TruckBox): Point {
 /** Závozník ve výstražném oranžovém oděvu s reflexními pruhy, bez názvu firmy. */
 function worker(seed: number, weather: DressWeather): Avatar {
   const a = Avatar.fromLook(generatePerson(seed, weather, 'adult'));
-  a.setDuty('ems');
-  a.setShirt(new THREE.Color(0xe8661a));
+  a.setDuty('municipal');
   a.root.name = 'waste-crew';
   a.root.visible = false;
   return a;

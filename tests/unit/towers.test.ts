@@ -213,6 +213,12 @@ describe('gotické věže místo OSM bloků (#45)', () => {
       });
       return { k, tris, box };
     };
+    for (const lod of [1, 2]) {
+      const { k } = build('vitusMain', lod);
+      const openings = k.group.children.filter(o => o.position.y === 55);
+      expect(openings).toHaveLength(12);
+      expect(openings.filter(o => o.position.z > 7.5)).toHaveLength(3);
+    }
     const v = build('vitusMain', 0);
     expect(v.box.max.y).toBeCloseTo(96.5, 1);
     // předsazená část v obrysu OSM tělesa (jižní líc z ≈ 16 m), renesanční patro a helmice v ose rámce

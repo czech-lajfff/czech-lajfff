@@ -50,7 +50,16 @@ export class UltraShadows {
   get distant(): THREE.DirectionalLight { return this.far; }
 
   add(): void { this.scene.add(this.near, this.near.target, this.far, this.far.target); }
-  remove(): void { cascades.size = 0; cascades.mid = cascades.near = cascades.far = null; this.scene.remove(this.near, this.near.target, this.far, this.far.target); }
+  remove(): void {
+    cascades.size = 0;
+    cascades.mid = cascades.near = cascades.far = null;
+    this.scene.remove(this.near, this.near.target, this.far, this.far.target);
+    // Odpojení světel samo paměť nevrátí. Chybějící mapy vynutí po zapnutí obě aktualizace i bez pohybu.
+    for (const { shadow } of [this.near, this.far]) {
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+  }
 
   update(camera: THREE.PerspectiveCamera, now = performance.now()): void {
     const { near, far, focus } = this, sun = this.sky.sun, dir = this.sky.lightDir;

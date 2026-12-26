@@ -1,4 +1,4 @@
-import { interiorExitSpot } from './interiorExit';
+import { streetExitSpot } from './interiorExit';
 import { bindOpeningVisit, canUseOpenInterior, type OpeningVisit } from '../activities/openingDoors';
 import { InteriorCollision, type Box } from './InteriorCollision';
 export { InteriorCollision } from './InteriorCollision';
@@ -109,7 +109,7 @@ export class Interiors {
   private customUpdate?: BuiltInterior['update'];
   private customDispose?: BuiltInterior['dispose'];
   private readonly windowLights = new WeakMap<THREE.Scene, THREE.DirectionalLight>();
-  private exitPos: InteriorExit = { x: 0, z: 0, heading: 0 };
+  private exitPos: InteriorExit & { door?: { x: number; z: number } } = { x: 0, z: 0, heading: 0 };
   private savedCollision: unknown = null;
   current: { type: InteriorType | string; name: string } | null = null;
   onDress?: () => void;
@@ -322,7 +322,8 @@ export class Interiors {
       if (canEnter && !canEnter()) { this.discardPrepared(prepared); return; }
       const { scene, collision, spots, spawn, updateLight, cityView } = prepared;
       const from = arrival?.visit && bindOpeningVisit(scene, arrival.visit);
-      this.exitPos = from ?? { x: doorX, z: doorZ, heading: arrival?.exitHeading ?? ctx.player.heading + Math.PI };
+      this.exitPos = from ? { ...from, door: { x: doorX, z: doorZ } }
+        : { x: doorX, z: doorZ, heading: arrival?.exitHeading ?? ctx.player.heading + Math.PI };
       const at = arrival?.resume ?? spawn;
       const heading = arrival?.resume?.heading ?? Math.PI;
       this.cityView = cityView ?? null;
@@ -405,7 +406,8 @@ export class Interiors {
   /** výstup ven; `to` = jiné místo než dveře, kterými hráč vešel (např. druhý východ terminálu) */
   exit(to?: InteriorExit): Promise<void> {
     const ctx = this.ctx;
-    const { x, z, heading, heightHint } = to ?? this.exitPos;
+    const { heading } = to ?? this.exitPos;
+    const entry = this.exitPos;
     return ctx.fade(() => {
       ctx.player.collision = this.savedCollision as never;
       ctx.rig.collision = this.savedCollision as never;
@@ -444,9 +446,7 @@ export class Interiors {
       // Za návštěvy mohla přibýt překážka (zahrádka). Nejprve lokální korekce jako při chůzi;
       // teprve když výsledek zůstane v kolizi, najde se blízké volné místo na stejné vrstvě.
       // Výslovný cíl má přednost.
-      const at = !to && heightHint !== undefined
-        ? interiorExitSpot(ctx.collision, { x, z, heightHint })
-        : { x, z, heightHint };
+      const at = to ?? streetExitSpot(ctx.collision, entry, ctx.world, entry.door);
       ctx.player.spawn(at.x, at.z, heading, at.heightHint);
       ctx.rig.setMode(6, 1.7, false);
       ctx.rig.target.copy(ctx.player.pos);

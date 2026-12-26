@@ -70,8 +70,8 @@ import { createChatGroup, type ChatPlace } from './chatLogic';
 import { textLanguage } from './chatLanguage';
 import { groupTogether, partyReady, leaveGroup, type PedGroup } from './pedGroups';
 import {
-  ABREAST, canHold, childrenOut, clearOfBand, COUPLE_SHARE, followStep, gatherGroup, groupReach, groupShare, groupSize, familySlot, groupSlot, groupSpeed, playTarget,
-  SeedPool, SIDEWALK_LAT, STOP_CHANCE, STOP_SECONDS,
+  ABREAST, canHold, childrenOut, clearOfBand, COUPLE_SHARE, followStep, gatherGroup, groupReach, groupShare, groupSize, familySlot, groupSlot, groupSpeed, playTarget, squareSlot,
+  PAIR_LAT, SeedPool, SIDEWALK_LAT, STOP_CHANCE, STOP_SECONDS,
 } from './pedGroupLogic';
 import { freeShift, LANE_GAP, pickLane, STAND_GAP } from './pedSpacing';
 import type { BodyKind } from '../people/archetypes';
@@ -81,6 +81,8 @@ interface XLink { c: Crossing; k: 0 | 1; s: number }
 interface PedPath {
   pts: ArrayLike<number>; cum: number[]; len: number; bridge: boolean; loop: boolean; key: string;
   src: Source;
+  /** Volná šířka na dvě protijdoucí dvojice i mimo okruh. */
+  wide: boolean;
   /** přechody na trase seřazené podle s */
   xs: XLink[];
   /** strana ulice: 1 = chodník vpravo od osy silnice, −1 vlevo, 0 = pěší cesta nebo plocha */
@@ -262,7 +264,11 @@ export interface PedestrianTravelSites {
 function mkPath(pts: ArrayLike<number>, src: Source, bridge: boolean, loop: boolean, side = 0): PedPath {
   const cum = [0];
   for (let i = 2; i < pts.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]));
-  return { pts, cum, len: cum[cum.length - 1], bridge, loop, key: src.key, src, side, xs: [], dead: false };
+  // Od osy po rameno až 1,22 + 0,35 m. Ulice s chodníky mají ve w šířku vozovky.
+  const road = src.road;
+  const wide = loop || !!road && !side && !road.bp && !road.arc && !road.tunnel && !road.tram &&
+    (road.t === 'footway' || road.t === 'pedestrian') && road.w >= 3.2;
+  return { pts, cum, len: cum[cum.length - 1], bridge, loop, wide, key: src.key, src, side, xs: [], dead: false };
 }
 
 /** délky od začátku lomené čáry */
@@ -274,6 +280,8 @@ function lengths(pts: readonly number[]): number[] {
 
 /** nejvyšší rychlost úkroku od uzavírky (m/s) */
 const SIDESTEP = 1.2;
+/** Nejvyšší boční rychlost při řazení na široké cestě (m/s). */
+const REJOIN_SPEED = 2.4;
 const stands = (p: Ped): boolean => !p.xing && !p.fall && Math.hypot(p.vx, p.vz) < 0.05;
 
 /** pravděpodobnost, že chodec u přechodu na své trase přejde */
@@ -757,7 +765,9 @@ export class Pedestrians {
     const cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2;
     const rad = Math.hypot(b[2] - b[0], b[3] - b[1]) / 2 + 15;
     const blocks: BlockSeg[] = [];
-    for (const sg of this.tracks.query(cx, cz, rad)) blocks.push(sg);
+    // Vnější chodec ve dvojici jde dál od osy než na běžném chodníku.
+    const extra = p.wide && !p.loop ? PAIR_LAT - FOOT_LAT : 0;
+    for (const sg of this.tracks.query(cx, cz, rad)) blocks.push(extra ? { ...sg, r: sg.r + extra } : sg);
     if (this.roads) {
       const g = this.roads.graph, d = g.d;
       const edges = g.edgesNear(cx, cz, rad, (e) => (d.ways.flags[d.edges.way[e]] & WAY.AI) !== 0 && (d.edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) !== 0);
@@ -766,7 +776,7 @@ export class Pedestrians {
         if (((d.edges.flags[e] & EDGE.BRIDGE) !== 0) !== p.bridge) continue;
         // chodníky na mostě leží uvnitř šířky mostu
         if (p.bridge && d.ways.id[w] === selfId) continue;
-        const r = d.ways.w[w] / 2 + ROAD_MARGIN;
+        const r = d.ways.w[w] / 2 + ROAD_MARGIN + extra;
         const other = d.ways.id[w] !== selfId;
         g.forEachSeg(e, (ax, az, bx, bz) => blocks.push({ ax, az, bx, bz, r, other }));
       }
@@ -1031,12 +1041,12 @@ export class Pedestrians {
       const members: Ped[] = [];
       for (const [i, person] of party.entries()) {
         const why = masks[i] ?? occasion;
-        const slot = this.slotIn(i, party, path.side === 0 && path.loop, false, this.childInside(path, direction, party));
+        const slot = this.slotIn(i, party, path, false, this.childInside(path, direction, party));
         const at = Math.max(0, Math.min(path.len, s - direction * slot.back));
         const from = this.sample(path, at), length = Math.hypot(from.bx - from.ax, from.bz - from.az) || 1;
         const tx = ((from.bx - from.ax) * direction) / length, tz = ((from.bz - from.az) * direction) / length;
-        const lat = alone ? 0 : slot.lat, x = from.x - tz * lat, z = from.z + tx * lat, y = this.groundY(path, x, z);
-        if (i > 0 && (this.ctx.collision.inside(x, z, y + 0.5) || this.ctx.collision.resolve(x, z, 0.3, y).hit)) { this.pool.giveBack(party.slice(i)); break; }
+        const lat = alone && !path.wide ? 0 : slot.lat, x = from.x - tz * lat, z = from.z + tx * lat, y = this.groundY(path, x, z);
+        if ((i > 0 || path.wide && party.length <= 2) && (this.ctx.collision.inside(x, z, y + 0.5) || this.ctx.collision.resolve(x, z, 0.3, y).hit)) { this.pool.giveBack(party.slice(i)); break; }
         const adult = person.kind === 'adult';
         const umbrella = umbrellas[i];
         const look = distinguishNeighbours(generatePerson(person.seed, { ...this.dress!, umbrella: umbrella || (ultraPeople() && i === 1 && party.length === 2 && umbrellas[0] && person.kind !== 'child') }, undefined, origin, why), x, z, this.peds);
@@ -1322,16 +1332,22 @@ export class Pedestrians {
       const nx = -tz / tl, nz = tx / tl;
       if (ped.latDir !== undefined && ped.latDir !== ped.dir) ped.lat = -ped.lat;
       ped.latDir = ped.dir;
-      const own = slot ? slot.lat : path.loop ? 0 : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
+      const own = slot ? slot.lat : path.wide ? squareSlot(ped.seed).lat : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
       // úhyb od hráče: na stranu odvrácenou od hráče
       let dodge = 0;
       if (ped.side !== 0) {
         const away = (dxp * nx + dzp * nz) >= 0 ? 1 : -1;
         dodge = away * Math.max(0, (avoidR + 1.5 - dp)) * 0.9;
       }
-      const side = (keep + dodge - ped.lat) * Math.min(1, dt * 3);
+      // Na schodech k Juditě se před rohovým sloupkem přiblíží k ose.
+      // Při obcházení uzavírky má přednost odstup od překážky.
+      const narrow = path.bridge && !slot && !path.loop && keep === own
+        && sp.x > -558 && sp.x < -554 && sp.z > 136.5 && sp.z < 142.5;
+      const side = ((narrow ? 0.32 : keep) + dodge - ped.lat) * Math.min(1, dt * 3);
       // odstup od uzavírky (a návrat z něj) se dělá krokem, ne skluzem
-      const strolls = keep !== own || (ped.side === 0 && Math.abs(ped.lat) > 1.5), most = strolls ? SIDESTEP * dt : Infinity;
+      const strolls = keep !== own || (ped.side === 0 && Math.abs(ped.lat) > 1.5);
+      // Po obratu je pravá stopa na opačné straně. Omez i přesun mezi stopami, ale nech rychlý úhyb před hráčem.
+      const most = strolls ? SIDESTEP * dt : path.wide && !dodge ? REJOIN_SPEED * dt : Infinity;
       ped.lat += Math.max(-most, Math.min(most, side));
       let x = sp.x + nx * ped.lat, z = sp.z + nz * ped.lat;
       let avoided = false;
@@ -1346,7 +1362,7 @@ export class Pedestrians {
         const r = collision.resolve(x, z, 0.35, ped.y, 1.8);
         x = r.x; z = r.z;
       }
-      if (Math.abs(ped.lat) > 0.9 || (group && Math.abs(ped.lat) > 0.6 && (x - pp.x) ** 2 + (z - pp.z) ** 2 < 70 ** 2)) {
+      if (Math.abs(ped.lat) > 0.9 || ((path.wide || (group && Math.abs(ped.lat) > 0.6)) && (x - pp.x) ** 2 + (z - pp.z) ** 2 < 70 ** 2)) {
         const r = collision.resolve(x, z, 0.35, ped.y, 1.8);
         // vedle vedoucího se nevejde: chvíli jde za ním
         if (lead && !standing && Math.hypot(r.x - x, r.z - z) > 0.25) ped.narrow = this.now + 1.5;
@@ -1403,14 +1419,17 @@ export class Pedestrians {
   }
 
   /** děti vedle dospělých jen v Ultra, jinde beze změny */
-  private slotIn(i: number, people: readonly { kind: BodyKind }[], open: boolean, standing: boolean, mirror: boolean): { lat: number; back: number } {
-    return ultraPeople() ? familySlot(i, people, open, standing, mirror) : groupSlot(i, people.length, open, standing, mirror);
+  private slotIn(i: number, people: readonly { kind: BodyKind; seed: number }[], path: PedPath, standing: boolean, mirror: boolean): { lat: number; back: number } {
+    if (path.wide && people.length === 1) return squareSlot(people[0].seed);
+    // Při zastavení se k sobě jen otočí, nepřejdou přitom do protisměru.
+    if (path.wide && people.length === 2) return squareSlot(people[0].seed, i, people[1].kind === 'child');
+    return ultraPeople() ? familySlot(i, people, path.loop, standing, mirror) : groupSlot(i, people.length, path.loop, standing, mirror);
   }
 
   /** Místo člena ve skupině; na náměstí a v parku volněji než na chodníku. */
   private slotOf(ped: Ped, group: PedGroup, standing: boolean): { lat: number; back: number } {
     const { members } = group;
-    const slot = (i: number) => this.slotIn(i, members, ped.path.loop, standing, this.childInside(ped.path, ped.dir, members)), own = slot(members.indexOf(ped));
+    const slot = (i: number) => this.slotIn(i, members, ped.path, standing, this.childInside(ped.path, ped.dir, members)), own = slot(members.indexOf(ped));
     // kde se vedle vedoucího nevejde, jde za ním
     if (!standing && this.now < (ped.narrow ?? 0)) return { lat: slot(0).lat, back: members.indexOf(ped) * 0.95 };
     // pod společným deštníkem se jde těsněji

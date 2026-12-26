@@ -75,6 +75,22 @@ describe('Černá věž a východní brána', () => {
     for (const k of [-0.8, 0, 0.8]) { expect(walk(on(-1.5, k), on(l + 1.5, k)), `osa ${k}`).toBe(0); expect(walk(on(l + 1.5, k), on(-1.5, k)), `zpět ${k}`).toBe(0); }
     expect(walk(on(l / 2, 0), on(l / 2, 4))).toBeGreaterThan(1.5); expect(walk(on(l / 2, 0), on(l / 2, -4))).toBeGreaterThan(1.5);
   });
+  it('reflektory svítí na věž, předhradba a brána zůstávají jen pod lampami', () => {
+    const m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradCernaVez.c;
+    MODELS.hradCernaVez.build(m, undefined as never);
+    const pack = m.pack();
+    let tower = 0, gate = 0, fore = 0;
+    for (const g of [pack.base, pack.fine, pack.far]) if (g) {
+      for (let i = 0; i < g.position.length / 3; i++) {
+        const u = g.position[i * 3] + cu, y = g.position[i * 3 + 1], v = g.position[i * 3 + 2] + cv;
+        const off = g.aKind[i * 4 + 3] === 255;
+        if (y > 80) { tower++; if (off) throw new Error('Zhasnutá věž'); }
+        if (u > 374) { gate++; if (!off) throw new Error('Nasvícená brána'); }
+        if (v < -16) { fore++; if (!off) throw new Error('Nasvícená předhradba'); }
+      }
+    }
+    expect(Math.min(tower, gate, fore)).toBeGreaterThan(0);
+  });
   it('plášť Ultra stojí před hmotou i s okny a průjezd v něm zůstává volný', () => {
     const material = new THREE.MeshBasicMaterial(), m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradCernaVez.c; MODELS.hradCernaVez.build(m, undefined as never); const pack = m.pack();
     expect(pack.base!.index.length / 3).toBeLessThan(3000); expect(pack.triangles).toBeLessThan(16000);

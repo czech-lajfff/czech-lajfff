@@ -86,7 +86,8 @@ export interface SpawnOpts {
  * o zbytek nad sedadlem (u sedadel ve výšce 0,46 m k tomu nedojde: nejvyšší muž má sedák 0,47 m).
  */
 export function seatedY(top: number, bodySeat: number): number {
-  return Math.max(-0.02, top - bodySeat);
+  // Na hraně náplavky je sedák v úrovni dlažby a nohy visí přes okraj.
+  return top === 0 ? -bodySeat : Math.max(-0.02, top - bodySeat);
 }
 
 /** rychlost dotočení natočení (1/s), jako chodci PedRender */

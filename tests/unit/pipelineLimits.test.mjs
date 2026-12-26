@@ -6,6 +6,7 @@ import path from 'node:path';
 import { decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { checkedTile } from '../../tools/lib/checkedTile.mjs';
 
+const noFetch = path.resolve('tests/fixtures/pipeline/no-fetch.mjs');
 const tile = { tx: -2, tz: 3, areas: [], buildings: [], roads: [], pois: [], trees: [], rails: [] };
 it('ověří rozsah indexů dlaždice, počty prstenců a celistvost záznamů', () => {
   expect(() => checkedTile({ ...tile, tx: -32768, tz: 32767 })).not.toThrow();
@@ -29,7 +30,7 @@ it('opakuje částečnou odpověď, použije jen cache pro přesný dotaz', () =
     const read = () => JSON.parse(readFileSync(path.join(cwd, 'data-raw/osm.json')));
     expect(read().elements.map((e) => e.id)).toEqual([2]);
     expect(file).toMatch(/_[0-9a-f]{64}\.json$/);
-    execFileSync(process.execPath, ['--no-experimental-fetch', ...args], { cwd, timeout: 2000, stdio: 'pipe' });
+    execFileSync(process.execPath, ['--import', noFetch, ...args], { cwd, timeout: 2000, stdio: 'pipe' });
     expect(read().elements.map((e) => e.id)).toEqual([2]);
     // Stejný prefix výřezu zaokrouhlený na tři místa, jiný skutečný dotaz.
     args[1] = '50.0001';
@@ -42,7 +43,7 @@ it('bez místní dlaždice ČÚZK nepřechází na jiný zdroj', () => {
   const cwd = mkdtempSync(path.join(tmpdir(), 'pl-dem-'));
   try {
     // Nestandardní výřez, aby test fungoval i vedle skutečné cache Prahy.
-    expect(() => execFileSync(process.execPath, ['--no-experimental-fetch', path.resolve('tools/build-terrain.mjs'),
+    expect(() => execFileSync(process.execPath, ['--import', noFetch, path.resolve('tools/build-terrain.mjs'),
       '--bbox=49,14,49.001,14.001', '--out=' + cwd], { cwd, stdio: 'pipe' })).toThrow(/Chybí dlaždice ČÚZK DMR 5G/);
     expect(readdirSync(cwd)).toEqual([]);
   } finally { rmSync(cwd, { force: true, recursive: true }); }

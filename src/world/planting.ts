@@ -8,6 +8,7 @@ import type { TreeArrays } from './workerProtocol';
 import { TREE_SHAPE } from './treeShapes';
 import { plantFreeAt } from './temporarySites';
 import { inViewClearing } from './viewClearings';
+import { gardenCrowns } from './castle/gardenDistance';
 import { CUT_SLOPES } from './lawns';
 
 /**
@@ -156,12 +157,12 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
   const rnd = mulberry32(Math.floor(hash01(t.tx * 7919 + t.tz * 104729) * 2 ** 31) + 1234);
   const mats: number[] = [], infos: number[] = [];
   const nearWater = (x: number, z: number) => isWater(x + 9, z) || isWater(x - 9, z) || isWater(x, z + 9) || isWater(x, z - 9);
-  const put = (x: number, z: number, kind: number, h: number, omit = false, room = Infinity) => {
-    const { height: tall, radius } = TREE_SHAPE[TREE_KINDS[kind]], full = h / tall, a = rnd() * Math.PI * 2, wide = full * (0.9 + rnd() * 0.2);
+  const put = (x: number, z: number, kind: number, h: number, omit = false, room = Infinity, random = rnd) => {
+    const { height: tall, radius } = TREE_SHAPE[TREE_KINDS[kind]], full = h / tall, a = random() * Math.PI * 2, wide = full * (0.9 + random() * 0.2);
     // k fasádě se koruna zúží; nižší je také, ale ne ve stejném poměru: u domu strom roste do výšky
     const w = Math.min(wide, Math.max(room - 0.15, 1) / radius), s = w < wide ? Math.min(full, w * 1.5) : full, c = Math.cos(a) * w, si = Math.sin(a) * w;
     // Vynechat až po zamíchání a spotřebovat stejná náhodná čísla jako bez masky.
-    const variant = rnd();
+    const variant = random();
     if (omit) return;
     mats.push(c, 0, -si, 0, 0, s, 0, 0, si, 0, c, 0, x, height(x, z), z, 1);
     infos.push(kind, variant, s < full ? s * tall : h);
@@ -204,6 +205,21 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
       const s = h / TREE_SHAPE.ker.height, c = Math.cos(turn) * s, si = Math.sin(turn) * s;
       mats.push(c, 0, -si, 0, 0, s, 0, 0, si, 0, c, 0, x, height(x, z), z, 1);
       infos.push(KIND.ker, variant, h);
+    }
+  }
+  // Koruny jižních zahrad ve stejné dávce jako okolní park. Vlastní náhodná řada
+  // zachovává polohy, druhy a tvary původních stromů i při změně hustoty.
+  if (t.tz === -1 && (t.tx === -4 || t.tx === -3)) {
+    const own = mulberry32(1411);
+    const vines = t.areas.filter(a => a.k === 'vineyard');
+    const planted: number[][] = [];
+    for (const [x, z, h] of gardenCrowns) {
+      if (Math.floor(x / size) !== t.tx || Math.floor(z / size) !== t.tz || mask.blocked(x, z) || isWater(x, z) || sunk(x, z)) continue;
+      if (vines.some(a => inArea(x, z, a)) || !parks.some(({ a }) => inArea(x, z, a))) continue;
+      const shrub = h < 5, room = facadeGap(t, x, z, 9);
+      if (room < (shrub ? 1.5 : 3) || planted.some(([px, pz]) => Math.hypot(x - px, z - pz) < 3)) continue;
+      planted.push([x, z]);
+      put(x, z, shrub ? KIND.ker : own() < 0.5 ? KIND.lipa : KIND.javor, h, false, room, own);
     }
   }
   // křoví na svazích patří k pevným: řídké by nechalo stráň holou
