@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.head_ref || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -31,6 +31,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      part1: ${{ steps.report.outputs.part1 }}
+      part2: ${{ steps.report.outputs.part2 }}
+      part3: ${{ steps.report.outputs.part3 }}
+      part4: ${{ steps.report.outputs.part4 }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,13 +51,61 @@ jobs:
           node-version: 18.19.1
           cache: npm
       - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.part }}/4
+      - run: npx vitest run --shard=${{ matrix.part }}/4 --reporter=default --reporter=json --outputFile.json=vitest.json
+      - id: report
+        run: node tools/test-parts.mjs ${{ matrix.part }}
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    env:
+      PW_BROWSER: ${{ matrix.browser }}
+      PW_GL: mesa
+      GAME_URL: http://127.0.0.1:4173/
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 18.19.1
+          cache: npm
+      - run: npm ci
+      - run: npx vite build
+      - run: |
+          npx playwright install --with-deps --no-shell "$PW_BROWSER"
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1
+      - run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 -fsS "$GAME_URL" -o /dev/null
+          xvfb-run -a -s "-screen 0 1400x900x24" node tests/e2e/smoke.mjs
 
   # Jediná povinná kontrola v pravidlech větve main.
   ci-ok:
-    needs: [build, test]
+    needs: [build, test, smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: '[[ "${{ needs.build.result }}" == success && "${{ needs.test.result }}" == success ]]'
+      - run: |
+          [[ "${{ needs.build.result }}" == success ]]
+          [[ "${{ needs.test.result }}" == success ]]
+          [[ "${{ needs.smoke.result }}" == success ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 18.19.1
+      - run: node tools/test-parts.mjs check
+        env:
+          PART1: ${{ needs.test.outputs.part1 }}
+          PART2: ${{ needs.test.outputs.part2 }}
+          PART3: ${{ needs.test.outputs.part3 }}
+          PART4: ${{ needs.test.outputs.part4 }}
