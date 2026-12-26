@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { buildLodGeometry, buildTileGeometry, markShopEdges, buildWalkableRoofSupport, type PlacedBuilding } from '../../src/world/buildingGeometry';
 import { Collision } from '../../src/world/Collision';
-import { BARE_WALL, CASTLE_CODE, CASTLE_DATUM, CASTLE_FACADE, CASTLE_FAR, CASTLE_FAR_SURFACE } from '../../src/world/castle/castleFacade';
+import { BARE_WALL, CASTLE_CODE, CASTLE_DATUM, CASTLE_STREET_SCALE, CASTLE_FACADE, CASTLE_FAR, CASTLE_FAR_SURFACE } from '../../src/world/castle/castleFacade';
 import { applyFloodlight } from '../../src/world/floodlight';
 import { TOWERS } from '../../src/world/landmarkRules';
 import { SAINTS } from '../../src/world/castle/courtyardModels';
@@ -12,7 +12,7 @@ import { hallFaces } from '../../src/world/castle/castlePassages';
 import { CASTLE_PARTS, castlePlates, castleTriangles, palaceHalls, toWorld } from '../../src/world/castle/castleMesh';
 import { BLACK_TOWER, EAST_GATE, FOREWALL } from '../../src/world/castle/blackTowerPlan';
 import { LOBKOWICZ } from '../../src/world/castle/lobkowiczPlan';
-import { CASTLE_COVERED, CHAPEL, PALACE_PARTS, FRONT } from '../../src/world/castle/castlePlan';
+import { CASTLE_COVERED, CHAPEL, LADIES_TERRACES, PALACE_PARTS, FRONT } from '../../src/world/castle/castlePlan';
 import { modernFacadeProfileCodes, PROFILE_FLAG } from '../../src/world/modernFacadeProfile';
 
 const buildings = [-4, -3].flatMap((tx) => decodeTile(readFileSync(
@@ -39,6 +39,26 @@ function outlineDistance(x: number, z: number): number {
 }
 
 describe('Pražský hrad podle castlePlan.ts', () => {
+  it('výška dlažby pro lampy sleduje svah a nemění okna ani holé kvádry', () => {
+    const streetHeight = (x: number) => 70 + (x + 1500) * 0.02;
+    const g = buildTileGeometry(placed.map(b => ({ ...b, streetHeight })), () => false)!;
+    let walls = 0, bare = 0, errors = 0;
+    for (let i = 0, j = 0; i < g.extra.length; i += 4, j += 3) {
+      const w = g.extra[i + 3];
+      if (Math.floor(near.extra[i + 2] / PROFILE_FLAG) === CASTLE_CODE) {
+        walls++;
+        if (Math.floor(w) !== near.extra[i + 3] || Math.abs((w % 1) * CASTLE_STREET_SCALE - streetHeight(g.position[j])) > 0.063) errors++;
+      } else {
+        if (near.extra[i] >= BARE_WALL && near.extra[i + 1] === -1) bare++;
+        if (w !== near.extra[i + 3]) errors++;
+      }
+      for (let k = 0; k < 3; k++) if (g.extra[i + k] !== near.extra[i + k]) errors++;
+    }
+    expect(walls).toBeGreaterThan(0);
+    expect(bare).toBeGreaterThan(0);
+    expect(errors).toBe(0);
+  });
+
   it('nemá výlohy ani markýzy, domy na Malé Straně pod hradbami ano', () => {
     const marked = [[-4, -1], [-3, -1], [-3, -2]].flatMap(([tx, tz]) => {
       const tile = decodeTile(readFileSync(new URL('../../public/data/world/' + tileFile(tx, tz), import.meta.url))), list = place(tile.buildings);
@@ -64,6 +84,12 @@ describe('Pražský hrad podle castlePlan.ts', () => {
   it('nestojí víc trojúhelníků než dřívější obrysy s jednou střechou (771 zblízka, 133 v dálce), k tomu Matyášova brána, balkon, kaple a chodba', () => {
     const gate = castlePlates(PALACE_PARTS.get(3367557)!().plates!).length;
     expect(gate).toBeLessThanOrEqual(460); // deska s otvory průjezdu a obou vchodů a spáry po jejich stranách
+    const portico = castleTriangles(629914929, false, [])!;
+    const farPortico = castleTriangles(28649, true, [])!.filter(t => t.p.includes(76.4) || t.p.includes(79.6));
+    expect(farPortico.length).toBeLessThanOrEqual(32);
+    // Podstavec se znakem, koruna a štítonoši jsou nad deskou. Dříky mají
+    // šestnáct stran, pod římsou jsou dvě voluty na každé ze šesti hlavic.
+    expect(portico.length).toBeLessThanOrEqual(1200);
     const balcony = castleTriangles(479465454, false, [])!;
     expect(balcony.length).toBeLessThanOrEqual(670); // z toho 80 ostění a křídla dvojích dveří
     const chapel = [false, true].map((away) => castleTriangles(1568419064, away, [])!.length), passage = [false, true].map((away) => castleTriangles(901190410, away, [])!.length);
@@ -77,8 +103,20 @@ describe('Pražský hrad podle castlePlan.ts', () => {
     expect(east[0]).toBeLessThanOrEqual(480);
     expect(east[1]).toBeLessThanOrEqual(60);
     const halls = palaceHalls().reduce((sum, h) => sum + hallFaces(h).length * 2, 0); // chodby průjezdů, osmnáct otvorů po 18 a čtyři otvory postranních vchodů brány za 30 a jejich zaoblené rohy navíc
-    expect(near.index.length / 3 - gate - balcony.length - chapel[0] - passage[0] - lobkowicz[0] - east[0] - halls).toBeLessThanOrEqual(771 + 18 * 18 + 30 + 56);
-    expect(far.index.length / 3 - chapel[1] - passage[1] - lobkowicz[1] - east[1]).toBeLessThanOrEqual(133);
+    const terraces = LADIES_TERRACES.map(([, , id]) => castleTriangles(id, false, [])!);
+    for (const tris of terraces) {
+      expect(tris).toHaveLength(24);
+      expect(Math.max(...tris.flatMap(t => [t.p[1], t.p[4], t.p[7]]))).toBeCloseTo(68.9);
+      expect(tris.filter(t => t.p.includes(48) && t.p.includes(64.2))).toHaveLength(10);
+      expect(tris.filter(t => t.p[1] === 68.9 && t.p[4] === 68.9 && t.p[7] === 68.9)).toHaveLength(4);
+    }
+    expect(near.index.length / 3 - terraces.flat().length - gate - portico.length - balcony.length - chapel[0] - passage[0] - lobkowicz[0] - east[0] - halls).toBeLessThanOrEqual(771 + 18 * 18 + 30 + 56);
+    const faces = placed.flatMap(({ rec }) => castleTriangles(rec.id, true, rec.p) ?? []);
+    const stacks = faces.filter(t => t.p.includes(99.2) && t.p.includes(95.5));
+    const attic = faces.filter(t => t.color === '#ebe2cc' && t.p.includes(79.3));
+    expect(stacks).toHaveLength(14);
+    expect(attic).toHaveLength(3);
+    expect(far.index.length / 3 - farPortico.length - stacks.length - attic.length - chapel[1] - passage[1] - lobkowicz[1] - east[1]).toBeLessThanOrEqual(133);
   });
 
   it('katedrála stojí méně než části OSM (596 zblízka, 289 v dálce, věnec kaplí 213) a sahá po hřeben a špici', () => {
@@ -108,6 +146,7 @@ describe('Pražský hrad podle castlePlan.ts', () => {
       if (EAST_SIDE.includes(id)) continue; // okap tu líc přesahuje, krytí celého půdorysu shora hlídá vlastní test
       const { walls, slopes } = part().far;
       for (const { p, top, front } of walls) {
+        if (id === 28649 && top === 76.4) continue; // sloupy a zadní zeď končí pod deskou
         if (front !== FRONT.south && front !== FRONT.ladies && front !== FRONT.plain && p[0][0] !== -167 && p[0][0] !== -114.5) continue;
         for (let i = 0; i + 1 < p.length; i++) for (let k = 0; k <= 8; k++) {
           const u = p[i][0] + (p[i + 1][0] - p[i][0]) * k / 8, v = p[i][1] + (p[i + 1][1] - p[i][1]) * k / 8;
@@ -138,7 +177,7 @@ describe('Pražský hrad podle castlePlan.ts', () => {
     for (let i = 0; i < near.extra.length; i += 4) if (near.extra[i + 1] > 0) codes.add(Math.floor(near.extra[i + 2] / PROFILE_FLAG));
     for (let i = 3; i < far.extra.length; i += 4) if (far.extra[i] > 0) fronts.add(far.extra[i] - CASTLE_FAR);
     expect([...codes]).toEqual([CASTLE_CODE]);
-    expect([...fronts].sort()).toEqual([FRONT.south, FRONT.court, FRONT.ladies, FRONT.ludvik, FRONT.vladislav, FRONT.church, FRONT.chapel, FRONT.lobkowicz].sort());
+    expect([...fronts].sort()).toEqual([FRONT.plain, FRONT.south, FRONT.court, FRONT.ladies, FRONT.ludvik, FRONT.vladislav, FRONT.church, FRONT.chapel, FRONT.lobkowicz].sort());
   });
 
   it('věnec kaplí má kámen lodi, okna jen v širokých polích a zdi až pod stany', () => {

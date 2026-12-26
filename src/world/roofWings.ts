@@ -3,6 +3,7 @@ import { links } from '../data/roofWingsLinks.json';
 
 type Wing = typeof wings[keyof typeof wings];
 const byId = new Map(Object.entries(wings).map(([key, wing]) => [links[key as keyof typeof links], wing]));
+export const hasMeasuredWing = (id: number) => byId.has(id);
 export const hasLowerWing = (id: number) => {
   const wing = byId.get(id);
   return !!wing && 'lower' in wing && wing.lower;

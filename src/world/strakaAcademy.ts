@@ -1,5 +1,6 @@
 // Strakova akademie, Václav Roštlapil. Pohled z Letné a ze zahrady viz docs/visuals/dalka-dominanty.md.
 import { Color } from 'three';
+import { strakaFront } from './strakaFront';
 import { COVER } from './roofDetails';
 import { portalParts, type P, type PortalMesh } from './portalParts';
 
@@ -40,9 +41,12 @@ export function strakaRoof(g: PortalMesh, b: Part, base: number, top: number, ti
       ? g.vert(x, y, z, nx, ny, nz, x * nz - z * nx, -1 - (y - base), COVER.copper)
       : mesh.vert(x, y, z, nx, ny, nz, 0, 0, 0),
   }, base, [x - dx, z - dz], [x + dx, z + dz]);
-  // OSM height 32/23 m, roof:height 8/4 m. Profil IPR má na hlavní báni
-  // zaoblené boky a široké temeno. Drobné členění včetně lucerny podle snímků.
-  const peak = top - base, foot = peak - (main ? 8 : 4);
+  // Dlouhá hrana obou pavilonů musí směřovat k severovýchodu, aby štít hleděl k řece.
+  const sign = dx < 0 ? -1 : 1;
+  const front = () => strakaFront(mesh, base, x, z, sign * dx, sign * dz, main, !!tile || support);
+  // Nad hřebenem rozdělit výšku v poměru plášť : báň : lucerna se špicí = 3 : 4 : 4.
+  const peak = top - base, rise = main ? (peak + 1.4 - 19.2) * 4 / 11 : 3.5;
+  const foot = main ? peak + 1.4 - 2 * rise : peak - 4;
   // Plynulý přechod od pravoúhlého soklu ke klenutým nárožím.
   const corners = (w: number, d: number, y: number, radius: number): P[] => {
     const points: P[] = [];
@@ -82,50 +86,64 @@ export function strakaRoof(g: PortalMesh, b: Part, base: number, top: number, ti
   band(patina, foot - .45, a - .72, h - .72, .55);
   band(seam, foot - .16, a - .2, h - .2, .7);
   band(rim, foot, a - .2, h - .2, .7);
-  const rise = main ? 4.7 : 3.5;
+
   for (const [f, inset] of [[.28,.04],[.55,.16],[.75,.34],[.9,.61],[1,1]]) {
-    const w = a - .22 - inset * a * (main ? .78 : .29);
-    const d = h - .22 - inset * h * (main ? .74 : .53);
-    band(copper, foot + rise * f, w, d, d * (main ? .38 + .53 * f : .24 + .38 * f));
+    const w = a - .22 - inset * a * (main ? .74 : .29);
+    const d = h - .22 - inset * h * (main ? .69 : .53);
+    band(copper, foot + rise * f, w, d, d * (main ? .46 + .48 * f : .24 + .38 * f));
   }
   const cap = foot + rise;
   for (let k = 1; k < ring.length - 1; k++) quad(ring[0], ring[k], ring[k+1], ring[k+1], [0,1,0]);
   if (!main) {
     g.setColor(seam);
     for (const sign of [-1, 1]) lathe(sign * a * .53, 0, [[.22,cap],[.13,peak-.25],[0,peak]], 6);
+    front();
     return;
   }
   // OSM height končí na střeše lucerny. Osazená špice s koulí je nad ní.
   // Včetně špice má lucerna na snímku z Letné přibližně výšku vlastní báně.
-  const sill = cap + .72, eave = peak - 1.08;
+  const sill = cap + .59, eave = peak - .91;
   g.setColor(seam);
-  lathe(0, 0, [[1.38, cap], [1.06, cap + .24], [.92, cap + .52], [1.18, sill], [.76, sill]], 12);
+  lathe(0, 0, [[1.41, cap], [1.21, cap + .16], [.96, cap + .34], [.96, cap + .52], [1.23, sill], [.77, sill]], 12);
   g.setColor(dark);
-  lathe(0, 0, [[.76, sill], [.76, eave]], 12);
+  lathe(0, 0, [[.77, sill], [.77, eave]], 12);
   g.setColor(copper);
-  lathe(0, 0, [[.76, eave], [1.18, eave], [1.25, eave + .12], [1.04, eave + .24],
-    [.91, peak - .48], [.64, peak - .19], [.25, peak]], 12, true);
+  lathe(0, 0, [[.77, eave], [1.21, eave], [1.24, eave + .16], [.96, eave + .28],
+    [.76, peak - .48], [.64, peak - .19], [.25, peak]], 12, true);
   g.setColor(seam);
   // Úzká ozdobná špice není stupínek. Podklad uzavře vrchlík v jeho kótě.
   if (support) {
+    front();
     lathe(0, 0, [[.25, peak], [0, peak]], 12);
     return;
   }
   lathe(0, 0, [[.25, peak], [.1, peak + .24], [.1, peak + .46],
     [.27, peak + .62], [.28, peak + .77], [.18, peak + .92], [.08, peak + .96], [0, peak + 1.4]], 8);
+  front();
   if (tile) return;
+  g.setColor(seam);
   for (let k = 0; k < 8; k++) {
     const t = k * Math.PI / 4;
-    lathe(.96 * Math.cos(t), .96 * Math.sin(t), [[.12, sill], [.09, eave]], 6);
+    lathe(.95 * Math.cos(t), .95 * Math.sin(t), [[.12, sill], [.09, eave]], 6);
   }
   // Zapouzdřené oválné vikýře na všech stranách, rám před sklem.
   for (const end of [false, true]) for (const side of [-1, 1]) for (const s of end ? [0] : [-3.6, 0, 3.6]) {
     const axis = (u: number, y: number, v: number): P => end ? [v, y, u] : [u, y, v];
+    // Patka a lomená korunka vikýře předsazené před plášť.
+    const at = (u: number, y: number, depth: number) => axis(s + u, foot + y, side * ((end ? a : h) + depth));
+    const out = axis(0, 0, side);
+    g.setColor(seam);
+    quad(at(-.82,.38,-.1), at(.82,.38,-.1), at(.71,1.58,-.16), at(-.71,1.58,-.16), out);
+    g.setColor(rim);
+    for (const dir of [-1,1]) {
+      quad(at(.8*dir,2.38,-.12), at(0,2.93,-.12), at(0,3.12,-.12), at(.87*dir,2.57,-.12), out);
+      quad(at(.8*dir,2.38,-.12), at(0,2.93,-.12), at(0,2.93,-2), at(.8*dir,2.38,-2), axis(dir,1,0));
+    }
     const point = (k: number, r: number, d: number) =>
       axis(s + r * .62 * Math.cos(k * Math.PI / 6), foot + 1.75 + r * .91 * Math.sin(k * Math.PI / 6),
         side * ((end ? a : h) + d));
     for (let k = 0; k < 12; k++) {
-      const j = k + 1, out = axis(0, 0, side);
+      const j = k + 1;
       g.setColor(seam);
       quad(point(k, 1, -1.65), point(j, 1, -1.65), point(j, 1, -.21), point(k, 1, -.21),
         axis(Math.cos((k + .5) * Math.PI / 6), Math.sin((k + .5) * Math.PI / 6), 0));

@@ -12,7 +12,7 @@ export function uvodni(t, s) {
 <fieldset class="doba"><legend class="skryte">${u.prepinac}</legend><label><input type="radio" name="doba" value="den"><span>${u.den}</span></label><label><input type="radio" name="doba" value="soumrak" checked><span>${u.soumrak}</span></label></fieldset>
 <div class="scena">${doba('soumrak', true)}${doba('den', false)}<h1><span>{{nazev.1}}</span> <span>{{nazev.2}}</span></h1></div>
 <!--jazyk-->
-<div class="veta"><p>{{podtitul}}</p>${s.spustitUrl ? `<a class="spustit" href="${esc(s.spustitUrl)}">${u.alfa}</a><p class="zdarma">${u.zdarma}</p>` : `<p class="brzy">${u.brzy}</p>`}</div>
+<div class="veta"><p>{{podtitul}}</p>${s.spustitUrl ? `<a class="spustit" href="${esc(s.spustitUrl)}">${u.alfa}</a><p class="zdarma">${u.zdarma} <span class="odkazy">${s.novinkyHotove ? `<a href="${t.novinkyUrl}">${u.novinky}</a> ` : ''}<a href="${t.stavUrl}">${u.stav}</a></span></p>` : `<p class="brzy">${u.brzy}</p>`}</div>
 <button class="pohyb" type="button" hidden data-zastavit="${u.zastavit}" data-spustit="${u.spustit}">${u.zastavit}</button>
 </header>
 <main id="obsah" tabindex="-1">

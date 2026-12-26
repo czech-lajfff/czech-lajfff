@@ -56,6 +56,21 @@ describe('plynové lampy', () => {
     for (const [lat, lon] of [[50.0886, 14.3975], [50.0875, 14.4213], [50.0782, 14.439]]) expect(gas(lat, lon)).toBe(false);
   });
 
+  it('stlačí jen příspěvek lamp na zdi, dlažba ani mostovka útlum nedostanou', () => {
+    const shader = (mode: 'wall' | 'deck' | 'ground') => {
+      const mat = new THREE.MeshStandardMaterial();
+      applyLampLight(mat, mode);
+      const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <emissivemap_fragment>' };
+      mat.onBeforeCompile(sh as never, null as never);
+      return sh.fragmentShader;
+    };
+    expect(shader('wall')).toContain('totalEmissiveRadiance += wallLight *');
+    for (const mode of ['ground', 'deck'] as const) {
+      expect(shader(mode)).not.toContain('wallLight');
+      expect(shader(mode)).toContain('diffuseColor.rgb * lampAt(vLampP) * (1.0 + 0.7 * uLampK.z)');
+    }
+  });
+
   it('oboustranná plocha bere světlo podle strany, na kterou se díváme (vozovka v zářezu tunelu má normály dolů)', () => {
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
     applyLampLight(mat, 'deck');

@@ -3,12 +3,13 @@
 import type { RailRec, RoadRec } from '../data/types';
 import type { WayAttr } from './roadGeometry';
 import { inStreetCut, type StreetCut } from '../world/streetCut';
+import { carriageLift, SIDEWALK_LIFT } from './surfaceLevels';
 import { SIDEWALK_MIN_W, SIDEWALK_W } from './walkGauge';
 
 type Height = (x: number, z: number) => number;
 /** pás ulice: osa, šířka vlevo a vpravo od ní i s chodníkem (m), výška */
 export interface StreetStrip { id: number; p: ArrayLike<number>; left: number; right: number; h: Height; /** poloviční šířka nakresleného pásu, je-li užší */ drawn?: number; /** zářez cesty ve svahu */ dig?: boolean }
-export interface BankPiece { /** staničení obou konců podél ulice, spáry zdiva přes díly navazují (m) */ s: number; sB: number; /** líc zídky u chodníku */ ax: number; az: number; bx: number; bz: number; /** směr od ulice */ nx: number; nz: number; /** pata a koruna v obou koncích */ foot: number; footB: number; top: number; topB: number; /** koruna uprostřed šířky a u svahu; kde svah převyšuje ulici jen málo, stoupá k němu od `top` */ mid: number; midB: number; back: number; backB: number; /** bez zídky, jen dlážděný okraj ke svahu */ low?: boolean; /** kraj nakresleného pásu, od kterého se k zídce doplní plocha */ from?: { ax: number; az: number; bx: number; bz: number } }
+export interface BankPiece { /** cesta, jejíž okraj zídka sleduje */ way: number; /** staničení obou konců podél ulice, spáry zdiva přes díly navazují (m) */ s: number; sB: number; /** líc zídky u chodníku */ ax: number; az: number; bx: number; bz: number; /** směr od ulice */ nx: number; nz: number; /** pata a koruna v obou koncích */ foot: number; footB: number; top: number; topB: number; /** koruna uprostřed šířky a u svahu; kde svah převyšuje ulici jen málo, stoupá k němu od `top` */ mid: number; midB: number; back: number; backB: number; /** bez zídky, jen dlážděný okraj ke svahu */ low?: boolean; /** kraj nakresleného pásu, od kterého se k zídce doplní plocha */ from?: { ax: number; az: number; bx: number; bz: number } }
 interface Rect { minX: number; minZ: number; maxX: number; maxZ: number }
 
 /** poloviční šířka tělesa koleje a volného pásu pro průjezd tramvaje (m) */
@@ -67,6 +68,9 @@ export function bankPieces(strips: readonly StreetStrip[], paths: readonly { p: 
   const allStrips = strips, allAside = aside, allTracks = tracks;
   for (const s of strips) for (const sg of [-1, 1]) {
     const hw = sg < 0 ? s.left : s.right, n = s.p.length / 2;
+    // Klárov u odbočky na Kosárkovo nábřeží: svah u západního chodníku měříme
+    // od jeho povrchu. Od osy vozovky tu vycházel krátký kus koruny přímo v dlažbě.
+    const walk = s.id === 503588782 && sg > 0 ? carriageLift('secondary') + SIDEWALK_LIFT : 0;
     // osa posunutá na kraj pásu; v lomu po ose úhlu
     const normal = (i: number): [number, number] => {
       let nx = 0, nz = 0;
@@ -113,10 +117,10 @@ export function bankPieces(strips: readonly StreetStrip[], paths: readonly { p: 
         if (Math.max(a.g - a.y, b.g - b.y) < LEAST || m.x < rect.minX || m.z < rect.minZ || m.x >= rect.maxX || m.z >= rect.maxZ) continue;
         if (digs.length && open((ta + tb) / 2) || inOther((ta + tb) / 2) || strips.some((q) => q !== s && inStrip(q, m.x, m.z)) || tracks.some((q) => [a, b, a.o, b.o, m].some((e) => inStrip(q, e.x, e.z, e === m ? 0 : -0.4))) || aside.some((q) => q.h && inStrip(q, m.x, m.z) && Math.abs(q.h(m.x, m.z) - y) < LEVEL)) continue;
         if (cut && ![a, m, b].some((e) => [-1, 0, 1, 2].some((d) => inStreetCut(cut, e.x + m.nx * d, e.z + m.nz * d)))) continue;
-        const wall = (e: typeof a) => Math.max(0, Math.min(1, (e.g - e.y - EDGE_TO) / (WALL_FROM - EDGE_TO)));
+        const wall = (e: typeof a) => Math.max(0, Math.min(1, (e.g - e.y - walk - EDGE_TO) / (WALL_FROM - EDGE_TO)));
         // výška koruny u ulice, uprostřed a u svahu; bez zídky vede od chodníku k zemi
         const cap = (e: typeof a) => {
-          const k = wall(e), c = at(e.t, hw + BANK_CAP / 2), full = Math.max(e.g, e.y) + BANK_RISE, back = Math.max(e.g, e.y) + EDGE_RISE + (BANK_RISE - EDGE_RISE) * k, front = e.y + BANK_RISE;
+          const k = wall(e), c = at(e.t, hw + BANK_CAP / 2), full = Math.max(e.g, e.y) + BANK_RISE, back = Math.max(e.g, e.y) + EDGE_RISE + (BANK_RISE - EDGE_RISE) * k, front = e.y + (walk || BANK_RISE);
           return [front + (full - front) * k, Math.max((front + back) / 2, Math.min(back, land(c.x, c.z) + EDGE_RISE)) * (1 - k) + full * k, back];
         };
         const [top, mid, back] = cap(a), [topB, midB, backB] = cap(b), low = !wall(a) && !wall(b);
@@ -129,7 +133,7 @@ export function bankPieces(strips: readonly StreetStrip[], paths: readonly { p: 
         }
         up = Math.min(up, EDGE_UP);
         const l = Math.hypot(m.nx, m.nz) || 1, p = s.drawn && at(ta, s.drawn), q = s.drawn && at(tb, s.drawn);
-        out.push({ s: past + len * ta, sB: past + len * tb, ...p && q ? { from: { ax: p.x, az: p.z, bx: q.x, bz: q.z } } : {}, ax: a.x, az: a.z, bx: b.x, bz: b.z, nx: m.nx / l, nz: m.nz / l, foot: a.y - BANK_FOOT, footB: b.y - BANK_FOOT, top: top + up, topB: topB + up, mid: mid + up, midB: midB + up, back, backB, ...low ? { low: true } : {} });
+        out.push({ way: s.id, s: past + len * ta, sB: past + len * tb, ...p && q ? { from: { ax: p.x, az: p.z, bx: q.x, bz: q.z } } : {}, ax: a.x, az: a.z, bx: b.x, bz: b.z, nx: m.nx / l, nz: m.nz / l, foot: a.y - BANK_FOOT, footB: b.y - BANK_FOOT, top: top + up, topB: topB + up, mid: mid + up, midB: midB + up, back, backB, ...low ? { low: true } : {} });
       }
     }
   }

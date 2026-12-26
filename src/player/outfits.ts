@@ -19,6 +19,12 @@ export function clothesOf(l: PlayerLook): Clothes | null {
   return Object.fromEntries(CLOTHES.filter((k) => l[k] !== undefined).map((k) => [k, l[k]])) as Clothes;
 }
 
+/** Stejnokroj určuje jeho název, u vlastního oděvu porovnáváme stejné položky jako v clothesOf. */
+export function changedClothes(before: PlayerLook, after: PlayerLook): boolean {
+  if (before.uniform || after.uniform) return before.uniform !== after.uniform;
+  return CLOTHES.some(k => before[k] !== after[k]);
+}
+
 /** Oblékne sadu. Střih, který tělo nenosí (sukně po změně těla), nahradí `sanitizeLook` běžným. */
 export function wearClothes(l: PlayerLook, c: Clothes): PlayerLook {
   const person = { ...personalClothes(l) } as Record<string, unknown>;

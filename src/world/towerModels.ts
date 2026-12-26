@@ -790,15 +790,19 @@ function vitusMainTower(k: TowerKit): void {
   k.clock(0, 40, zs + 0.11, 1.15);
   for (const x of [-1.05, 1.05]) k.window(x, zs, 0, 1, 42.4, 1.5, 3.4, '#7d6a3c', 0.9);
   k.window(0, zs, 0, 1, 41.6, 5.2, 8.6, D);
-  k.clock(0, 48.6, zs + 0.06, 1.65);
+  // Od řeky je ciferník světlý bod na tmavém poli. Plochý osmiúhelník
+  // místo dvou válců, ušetřené trojúhelníky využije otevřený ochoz.
+  if (k.lod === 0) k.clock(0, 48.6, zs + 0.06, 1.65);
+  else k.add(new THREE.CircleGeometry(1.65, 8).translate(0, 48.6, zs + 0.2), '#ebd59d');
   // boční stěny: lomená okna
   for (const sx of [-1, 1]) for (const y of [25, 40]) for (const z of [-4.5, 2.5]) k.window(sx * hw, z, sx, 0, y, 1.6, 6.4);
-  k.box(0, zc, hw * 2 + 0.6, dd + 0.6, 52.4, 53.1, D);
+  k.box(0, zc, hw * 2 + 0.6, dd + 0.6, k.lod ? 51.95 : 52.4, 53.1, k.lod ? '#494039' : D);
   // renesanční patro 53–62 m s arkádovými otvory ochozu (vyhlídka v 56 m)
   const w2 = 14.5, d2 = 15.05;
   k.box(0, 0, w2, d2, 53, 61.6, S);
   k.wall(rect(0, 0, w2, d2), 62);
-  k.windows4(0, 0, w2, d2, [55], 3, 1.5, 3.6);
+  // Otvory zvonice v nejnižším detailu dřív propadly pod mez 6 m².
+  k.windows4(0, 0, w2, d2, [55], 3, k.lod ? 1.8 : 1.5, 3.6);
   k.box(0, 0, w2 + 0.7, d2 + 0.7, 61.4, 62.3, D);
   // nárožní věžičky s cibulemi, lucernou a praporkem (OSM 45–72 m)
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {

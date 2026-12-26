@@ -47,7 +47,7 @@ if (web) await checkWeb(); else await checkApp();
 // Požadavek bez šifrování: prohlížeče ho na doméně .dev samy nepošlou, proto je to jen upozornění.
 if (base.protocol === 'https:') {
   const plain = await fetch('http://' + base.host + '/', { redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => null);
-  if (plain && !/^https:/.test(plain.headers.get('location') ?? '')) console.log(`POZN  http:// nepřesměruje na https:// (stav ${plain.status})`);
+  if (plain && !/^https:/.test(plain.headers.get('location') ?? '')) console.log(`POZN  http:// nepřesměruje na https:// (stav ${plain.status}); u adres .dev to nevadí, prohlížeče jdou díky HSTS preload vždy přes https`);
 }
 console.log(failed ? `Neprošlo kontrol: ${failed}` : 'Všechny kontroly prošly.');
 process.exitCode = failed ? 1 : 0;

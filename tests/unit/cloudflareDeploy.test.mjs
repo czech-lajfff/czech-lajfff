@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeVersion, checkOwnership, checkPrevious, createApi, takeFiles } from '../../tools/cloudflare-deploy.mjs';
 import { APP_URL, fetchLive, webHeaders, webProblems } from '../../tools/cloudflare-package.mjs';
@@ -20,19 +22,51 @@ function fakeApi(routes) {
   });
   return { api, calls };
 }
-const noDomain = ['/workers/domains', 200, []], noWorker = ['/deployments', 404], zone = ['/zones?', 200, [{ id: 'z' }]];
+const ourDomain = ['/workers/domains', 200, [{ hostname: HOST, service: NAME }]], noDomain = ['/workers/domains', 200, []], noWorker = ['/deployments', 404], zone = ['/zones?', 200, [{ id: 'z' }]];
 
 describe('vlastnictví adresy před prvním připojením (#1216)', () => {
   it('volná adresa projde a nic nemění', async () => {
     const { api, calls } = fakeApi([noDomain, noWorker, ['/dns_records', 200, []], zone]);
-    expect(await checkOwnership(api, NAME, HOST)).toBe(false);
+    expect(await checkOwnership(api, NAME, HOST)).toEqual({ attached: false, previous: null });
     expect(calls.every((c) => c.startsWith('GET '))).toBe(true);
   });
 
   it('naše připojená adresa nepotřebuje práva k DNS', async () => {
-    const { api, calls } = fakeApi([['/workers/domains', 200, [{ hostname: HOST, service: NAME }]]]);
-    expect(await checkOwnership(api, NAME, HOST)).toBe(true);
-    expect(calls).toHaveLength(1);
+    const { api, calls } = fakeApi([ourDomain, ['/deployments', 200, { deployments: [{ versions: [{ version_id: 'v', percentage: 100 }] }] }]]);
+    expect(await checkOwnership(api, NAME, HOST)).toEqual({ attached: true, previous: 'v' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('připojená adresa bez známé verze není první nasazení', async () => {
+    for (const unknown of [noWorker, ['/deployments', 200, { deployments: [] }], ['/deployments', 200, { deployments: [{ versions: [] }] }]]) {
+      await expect(checkOwnership(fakeApi([ourDomain, unknown]).api, NAME, HOST)).rejects.toThrow(/nevrátil běžící verzi.*Nic se nenahrálo/);
+    }
+  });
+
+  it('běžící verzi čte před nahráním jen jednou: pozdější prázdná odpověď kontrolu dat nevypne', () => {
+    // Celý skript ve vlastní složce, s maketou sítě a Wranglerem, který jen zapíše, že se spustil.
+    const root = mkdtempSync(join(tmpdir(), 'nasazeni-skript-'));
+    const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+    try {
+      for (const path of ['tools/cloudflare-deploy.mjs', 'deploy/cloudflare/simulace/wrangler.jsonc']) put(path, readFileSync(path, 'utf8'));
+      put('hotovo/web/soubory/index.html', 'web');
+      put('hotovo/simulace/soubory/soubory.json', JSON.stringify({ previous: null }));
+      put('wrangler.mjs', `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(root, 'nahrano'))}, ''); process.exit(1);`);
+      put('sit.mjs', `let asked = 0;
+        globalThis.fetch = async (url) => {
+          const host = 'app.czech-lajfff.rhiz3k.dev', ok = (result) => new Response(JSON.stringify({ success: true, result }));
+          if (url.includes('/workers/domains')) return ok([{ hostname: host, service: 'app-czech-lajfff' }]);
+          if (url.includes('/deployments')) return ok({ deployments: asked++ ? [] : [{ versions: [{ version_id: 'v', percentage: 100 }] }] });
+          if (url === 'https://' + host + '/version.json') return new Response(JSON.stringify({ commit: '${'a'.repeat(40)}' }));
+          throw new Error('nečekaný dotaz ' + url);
+        };`);
+      const { status, stdout } = spawnSync(process.execPath, ['--import', pathToFileURL(join(root, 'sit.mjs')).href, join(root, 'tools/cloudflare-deploy.mjs'), 'simulace', join(root, 'hotovo'), 'b'.repeat(40)], {
+        encoding: 'utf8', env: { CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'x', WRANGLER: join(root, 'wrangler.mjs') },
+      });
+      expect(stdout).toContain('Nic se nenahrálo');
+      expect(status).toBe(1);
+      expect(existsSync(join(root, 'nahrano'))).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it('cizí Worker na adrese, cizí Worker téhož jména i vlastní záznam DNS zastaví nasazení', async () => {
@@ -49,7 +83,7 @@ describe('vlastnictví adresy před prvním připojením (#1216)', () => {
       noDomain, ['/deployments', 200, { deployments: [{ versions: [{ version_id: 'v', percentage: 100 }] }] }],
       ['/versions', 200, { items: [{ annotations: { 'workers/message': 'Czech LajFFF abc' } }] }], ['/dns_records', 200, []], zone,
     ]);
-    expect(await checkOwnership(api, NAME, HOST)).toBe(false);
+    expect(await checkOwnership(api, NAME, HOST)).toEqual({ attached: false, previous: 'v' });
   });
 
   it('chybějící právo k DNS vysvětlí a neprozradí token ani číslo účtu', async () => {
@@ -79,6 +113,8 @@ describe('web pro Cloudflare', () => {
     const app = securityHeaders(), web = webHeaders(app);
     expect(Object.keys(web)).toEqual(Object.keys(app));
     expect(web['Content-Security-Policy']).not.toMatch(/unsafe|wasm/);
+    // blob: jen pro náhradní přehrání videa ve web.js
+    expect(web['Content-Security-Policy'].match(/[^;]*blob:[^;]*/g)).toEqual([" media-src 'self' blob:"]);
   });
 });
 
@@ -144,10 +180,14 @@ describe('výstup sestavení', () => {
     expect(take).toThrow('jen simulace/soubory a web/soubory');
   });
 
-  it('běžící verzi nahradí jen sestavení, které načetlo její data', () => {
-    const check = (json) => () => { put('soubory.json', JSON.stringify(json)); checkPrevious(dir, HOST); };
-    expect(check({ previous: 'c'.repeat(40) })).not.toThrow();
-    for (const json of [{ previous: null }, {}]) expect(check(json)).toThrow('Nic se nenahrálo');
+  it('běžící verzi nahradí jen sestavení, které přibalilo právě její data', async () => {
+    const a = 'a'.repeat(40), c = 'c'.repeat(40), live = (commit) => async () => new Response(JSON.stringify({ commit }));
+    const check = (previous, get) => { put('soubory.json', JSON.stringify({ previous })); return checkPrevious(dir, HOST, get); };
+    await expect(check(a, live(a))).resolves.toBeUndefined();
+    const down = async () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }); };
+    for (const [previous, get] of [[a, live(c)], [null, live(a)], [null, live(null)], [a, down], [undefined, live(undefined)], [a, async () => new Response('', { status: 503 })]]) {
+      await expect(check(previous, get)).rejects.toThrow('Nic se nenahrálo');
+    }
   });
 
   it('odmítne symbolický odkaz', () => {

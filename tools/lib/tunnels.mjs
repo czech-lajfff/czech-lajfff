@@ -150,6 +150,7 @@ export function modelProfile(pts, terrain, width, ways, lowPoint, levels = [], m
   for (const p of pts) p.floor = floor(p.station);
   pts[0].grade = span.g0;
   last.grade = span.g1;
+  if (Array.isArray(width) && width.length !== pts.length - 1) throw Error('Nesouhlasí počet šířek a úseků tunelu');
   const rows = ['s_m,x_m,z_m,y_model_m,DMR_vlevo_m,DMR_osa_m,DMR_vpravo_m'];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1],
@@ -158,6 +159,8 @@ export function modelProfile(pts, terrain, width, ways, lowPoint, levels = [], m
     if (!ds) continue;
     const dx = (b.x - a.x) / ds,
       dz = (b.z - a.z) / ds;
+    const w = Array.isArray(width) ? width[i - 1] : width;
+    if (!Number.isFinite(w) || w <= 0) throw Error('Neplatná šířka úseku tunelu');
     const count = Math.ceil(ds / 5);
     for (let k = i === 1 ? 0 : 1; k <= count; k++) {
       const h = (ds * k) / count,
@@ -169,9 +172,9 @@ export function modelProfile(pts, terrain, width, ways, lowPoint, levels = [], m
           x,
           z,
           floor(a.station + h),
-          height(x + (dz * width) / 2, z - (dx * width) / 2),
+          height(x + (dz * w) / 2, z - (dx * w) / 2),
           height(x, z),
-          height(x - (dz * width) / 2, z + (dx * width) / 2),
+          height(x - (dz * w) / 2, z + (dx * w) / 2),
         ]
           .map((v) => v.toFixed(2))
           .join(',')

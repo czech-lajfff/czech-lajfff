@@ -7,7 +7,7 @@ import { Box3, Mesh, MeshBasicMaterial, DoubleSide, FrontSide, Raycaster, Sphere
 import { TOWER_MODELS, TowerKit } from '../../src/world/towerModels';
 import { toLocal } from '../../src/geo/proj';
 import { LOD_DIST, lodLevelHyst } from '../../src/world/viewLod';
-import { TOWER } from '../../src/world/stGeorgePlan';
+import { FRONT, TOWER, TOWERS_AT, TURRET } from '../../src/world/stGeorgePlan';
 import { isHiddenBuilding, TOWERS } from '../../src/world/landmarkRules';
 
 const { tiles } = decodeLod(readFileSync(new URL('../../public/data/world/lod.bin', import.meta.url)));
@@ -51,8 +51,36 @@ describe('bazilika svatého Jiří a Jindřišská věž', () => {
             .filter((b) => site.ids.includes(b.id) && isHiddenBuilding(b))
             .map((b) => ({ b, tx, tz, base: 0 })));
           const block = buildLodGeometry(replaced);
-          // bazilika má navíc pruhy oken věží a světlý štít, jinak by přepnutí ve 200 m bylo vidět
-          expect(count).toBeLessThanOrEqual((block?.index.length ?? 0) / 3 + (key === 'stGeorge' ? 12 : 0));
+          let added = 0;
+          if (key === 'stGeorge') {
+            // Měřit skutečné trojúhelníky, aby chybějící výplň neuvolnila rozpočet jiné části.
+            const fields = [-6.35, -3.03, 3.03, 6.35].map(u => ({ u, count: 0 }));
+            const windows = TOWERS_AT.flatMap(({ x, z, w, d }) => [-1, 1].flatMap(sign => [
+              { axis: 'x' as const, face: x + sign * (w / 2 + 0.3), count: 0 },
+              { axis: 'z' as const, face: z + sign * (d / 2 + 0.3), count: 0 },
+            ]));
+            let turret = 0, tip = false, middle = 0;
+            for (const obj of k.group.children) {
+              const { index, attributes: { position } } = (obj as Mesh).geometry;
+              for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+                const tri = [i, i + 1, i + 2].map(j => new Vector3().fromBufferAttribute(position, index?.getX(j) ?? j));
+                if (tri.every(p => Math.abs(p.x - FRONT.x + 0.55) < 0.001 && Math.abs(p.z - FRONT.z) < 0.81 && p.y > 8 && p.y < 12)) middle++;
+                for (const w of windows) if (tri.every(p => Math.abs(p[w.axis] - w.face) < 0.001 && p.y > 21 && p.y < 28)) w.count++;
+                for (const f of fields) if (tri.every(p => Math.abs(p.x - FRONT.x + 0.55) < 0.001 && Math.abs(p.z - FRONT.z - f.u) < 0.8)) f.count++;
+                if (tri.every(p => p.y >= 16 && Math.hypot(p.x - TURRET.x, p.z - TURRET.z) <= TURRET.r + 0.31)) {
+                  turret++;
+                  if (tri.some(p => p.y === TURRET.top)) tip = true;
+                }
+              }
+            }
+            expect(middle).toBe(2);
+            expect(windows.map(w => w.count)).toEqual(Array(8).fill(2));
+            expect(fields.map(f => f.count)).toEqual([2, 2, 2, 2]);
+            expect(turret).toBe(20);
+            expect(tip).toBe(true);
+            added = fields.reduce((n, f) => n + f.count, turret);
+          }
+          expect(count - added).toBeLessThanOrEqual((block?.index.length ?? 0) / 3 + (key === 'stGeorge' ? 12 : 0));
         }
         if (key === 'stGeorge') {
           const widths = k.walls.filter((w) => w.top === TOWER.eave).map((w) => w.p[2] - w.p[0]);

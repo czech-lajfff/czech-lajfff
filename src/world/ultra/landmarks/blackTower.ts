@@ -147,4 +147,4 @@ function gate(m: Mason): void {
   for (const p of [path, inner]) { band(m, p, proud([[0, -0.12], [0.1, -0.08], [0.12, 0], [0.06, 0.04], [0.06, 0.1], [0, 0.14]]), S, BLOCK); band(m, p, proud([[0, -0.14], [0.1, -0.1], [0.16, -0.04], [0.16, 0.06], [-0.36, 0.2]]), T, BED); }
 }
 
-export function blackTowerGate(m: Mason): void { tower(m); foreWing(m); gate(m); }
+export function blackTowerGate(m: Mason): void { tower(m); m.withoutFlood(() => { foreWing(m); gate(m); }); }

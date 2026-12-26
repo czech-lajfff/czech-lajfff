@@ -162,8 +162,8 @@ export const RIDE_RIGS: Record<'bike' | 'scooter' | 'pedalo' | 'sit', RideRig> =
   bike: { crank: [-0.45, 0.22], crankR: 0.13, grip: [0.1, 0.57] },
   // stupátko 0,2 m; řídítka y 1,13, z 0,5
   scooter: { crank: null, crankR: 0, grip: [0.93, 0.5] },
-  // sedák 0,61 m, z −0,15; šlapací skříň z 0,28–0,63, pedály u její zadní stěny
-  pedalo: { crank: [-0.12, 0.42], crankR: 0.1, grip: null, recline: 0.12 },
+  // šlapadlo: sedák 0,61 m, z −0,12. Krátká klika vedle skříně, vzdálenost nastavitelná podle nohou.
+  pedalo: { crank: [-0.07, 0.87], crankR: 0.055, grip: null, recline: 0.12 },
   // sedačka lanovky: sedák v počátku, bezpečnostní tyč 0,36 m nad ním a 0,3 m vpředu
   sit: { crank: null, crankR: 0, grip: [0.36, 0.3], recline: 0.08 },
 };

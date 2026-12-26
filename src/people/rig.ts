@@ -50,9 +50,9 @@ export const POSE_ANGLES = 8;
 /**
  * Parametry pózy: 0–7 úhly kloubů (končetina × [kořen, střed], jako `walkAngles`), 8–11 natočení končetiny
  * (paže dovnitř kolem svislé osy ramene, nohy bruslaře do strany), 12 sezení 0–1, 13 náklon, 14 otočení na bok a 15 snížení při pádu,
- * 16 předklon v podřepu 0–1, 17 předklon trupu, 18 náklon celého těla do strany (kladně vpravo), 19 zdvih ve výškách kyčle, 20 položení sukně a spodku kabátu na stehna 0–1, 21–22 ohyb levého a pravého kotníku, 23–24 rozevření nohou plavce a 25 záklon jeho hlavy.
+ * 16 předklon v podřepu 0–1, 17 předklon trupu, 18 náklon celého těla do strany (kladně vpravo), 19 zdvih ve výškách kyčle, 20 položení sukně a spodku kabátu na stehna 0–1, 21–22 ohyb levého a pravého kotníku, 23–24 rozevření nohou plavce a 25 záklon jeho hlavy, 26 otočení volných dlaní na stehna.
  */
-export const POSE_PARAMS = 26;
+export const POSE_PARAMS = 28;
 
 // Stejný pokyn levou paží jako ve fotorežimu. Dávková kostra nemá samostatný kloub hlavy.
 const [pointShoulder, pointElbow] = POINT_ARM_ANGLES;
@@ -502,9 +502,9 @@ export function stateAngle(state: number, limb: number, k: number, phase: number
     return -0.78;
   }
   if (state === STATE.SIT) {
-    if (k > 1.5) return 0.08;
-    if (k > 0.5) return -0.75;
-    return -0.3 - 0.02 * Math.sin(phase);
+    if (k > 1.5) return 0.35;
+    if (k > 0.5) return -0.89;
+    return -0.21 - 0.01 * Math.sin(phase);
   }
   if (state === STATE.DOWN) {
     if (k > 1.5) return limb === 0 ? 0.15 : -0.15;
@@ -652,6 +652,8 @@ export function poseParams(table: ArrayLike<number>, body: number, pose: Pose, o
     out[limb * 2] = linkAngle(link, limb, 0)!; out[limb * 2 + 1] = linkAngle(link, limb, 1)!; out[8 + limb] = linkAngle(link, limb, 2)!;
   }
   out[12] = blendSit(prev, cur, t);
+  out[27] = cur === STATE.SIT ? Math.min(amp, 0) : 0;
+  out[26] = link || st.hold || st.carry ? 0 : (prev === STATE.SIT ? 1 - t : 0) + (cur === STATE.SIT ? t : 0);
   out[13] = bodyLean(prev, cur, t, ph);
   const drop = bodyDrop(prev, cur, t, ph);
   out[14] = (prev === STATE.DOWN ? 1 - t : 0) + (cur === STATE.DOWN ? t : 0);
@@ -690,7 +692,16 @@ export function poseVertexAngles(table: ArrayLike<number>, code: number, params:
         rot(p, LEG.ankle * table[o], 0, foot);
         rot(n, 0, 0, foot);
       }
-      const b = at(limb * 2 + 1);
+      let b = at(limb * 2 + 1);
+      if (limb < 2 && at(26)) {
+        // Otočení předloktí kolem loktu před ohnutím. V klidu se paže odklání od trupu o 0,10 až 0,13 rad.
+        const side = limb === 0 ? 1 : -1, twist = -side * 1.35 * at(26);
+        const elbow = table[(arch * PIVOTS_PER_ARCH + 4) * 4] + 0.115 * (table[o] - table[o + 2]);
+        rotXZ(p, side * elbow, 0, twist);
+        rotXZ(n, 0, 0, twist);
+        // U kratších paží je loket dál nad klínem, předloktí musí mířit strměji dolů.
+        b += at(26) * 0.9 * ((table[o + 2] - table[lg]) / (table[o] - table[o + 2]) - 0.63);
+      }
       rot(p, table[o + 2], table[o + 3], b);
       rot(n, 0, 0, b);
     }
@@ -770,6 +781,8 @@ export function poseVertexAngles(table: ArrayLike<number>, code: number, params:
     p[1] += fold * Math.max(0, table[lg] + over * T * front - p[1]);
   }
   p[1] = p[1] - drop;
+  // Záklon končí u lopatek, hlava zůstane vzpřímená a nohy na místě.
+  if (at(27)) p[2] += at(27) * Math.max(0, Math.min(p[1] - table[lg + 2], 0.44 * table[lg]));
   const roll = at(18);
   if (roll) {
     rotXY(p, table[lg], roll);
@@ -1186,9 +1199,9 @@ float peopleStateAngle(float st, float limb, float k, float ph, float amp, float
     return -0.78;
   }
   if (st == ${glslNum(STATE.SIT)}) {
-    if (k > 1.5) return 0.08;
-    if (k > 0.5) return -0.75;
-    return -0.3 - 0.02 * sin(ph);
+    if (k > 1.5) return 0.35;
+    if (k > 0.5) return -0.89;
+    return -0.21 - 0.01 * sin(ph);
   }
   if (st == ${glslNum(STATE.DOWN)}) {
     if (k > 1.5) return limb == 0.0 ? 0.15 : -0.15;
@@ -1320,6 +1333,14 @@ void peoplePose(float code, float sc, float t, float ph, float amp, inout vec3 p
         peopleRotYZ(n, 0.0, 0.0, foot);
       }
       float b = peopleLimb(hold, sa, sb, t, limb, 1.0, ph, amp, ex.y);
+      if (limb < 1.5 && hold == 0.0 && (sa == ${glslNum(STATE.SIT)} || sb == ${glslNum(STATE.SIT)})) {
+        float dir = limb == 0.0 ? 1.0 : -1.0;
+        float lap = ((sa == ${glslNum(STATE.SIT)} ? 1.0 - t : 0.0) + (sb == ${glslNum(STATE.SIT)} ? t : 0.0));
+        float twist = -dir * 1.35 * lap;
+        b += lap * 0.9 * ((pv.z - lg.x) / (pv.x - pv.z) - 0.63);
+        peopleRotXZ(p, dir * (ex.x + 0.115 * (pv.x - pv.z)), 0.0, twist);
+        peopleRotXZ(n, 0.0, 0.0, twist);
+      }
       peopleRotYZ(p, pv.z, pv.w, b);
       peopleRotYZ(n, 0.0, 0.0, b);
     }
@@ -1401,6 +1422,7 @@ void peoplePose(float code, float sc, float t, float ph, float amp, inout vec3 p
     p.y += fold * max(0.0, lg.x + over * (lg.x - lg.z) * front - p.y);
   }
   p.y = p.y - sit * (lg.x - lg.z);
+  if (sb == ${glslNum(STATE.SIT)} && amp < 0.0) p.z += amp * clamp(p.y - lg.z, 0.0, 0.44 * lg.x);
   if (sport > 0.0) {
     float roll = wa * peopleRoll(sa, ph, amp) + wb * peopleRoll(sb, ph, amp);
     peopleRotXY(p, lg.x, roll);

@@ -1,8 +1,8 @@
-import { networkDeadline } from './networkDeadline';
+import { networkDeadline, NetworkTimeoutError, type NetworkLabel } from './networkDeadline';
 
 export interface IdleFetchOptions {
   readonly idleMs: number;
-  readonly label: string;
+  readonly label: NetworkLabel;
   readonly cache?: RequestCache;
   readonly fetchImpl?: typeof fetch;
   readonly signal?: AbortSignal;
@@ -14,8 +14,8 @@ export interface IdleFetchResult {
   readonly bytes: ArrayBuffer | null;
 }
 
-export function idleFetchError(label: string, idleMs: number): Error {
-  return new Error(`${label}: vypršel časový limit ${idleMs} ms bez přijatých dat`);
+export function idleFetchError(label: NetworkLabel, idleMs: number): Error {
+  return new NetworkTimeoutError(label, idleMs, true);
 }
 
 /**

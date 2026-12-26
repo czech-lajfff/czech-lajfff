@@ -2,17 +2,25 @@
 //
 // aFac stěny = (metry podél úseku, výška nad CASTLE_DATUM, délka + kód × PROFILE_FLAG, členění × STYLE_FLAG + rozteč os × 100).
 // Řady jsou dané výškou nad hladinou, ne nad terénem: okna tak drží rovinu po celém průčelí, i když svah klesá o 10 m.
+import { Color } from 'three';
 import type { ModernFacadeProfile } from '../modernFacadeProfile';
 import { nightOnly } from '../nightVariant';
 import { GLASS_DAY_GLSL, GLASS_VARIES } from '../windowGlass';
-import { FRONT } from './castlePlan';
+import { FRAME, FRONT, LADIES_TERRACE_STONE } from './castlePlan';
+import { EAST, EAST_PASSAGES, EAST_RING } from './blackTowerPlan';
+import { castleHalls } from './castlePassages';
 
 export const CASTLE_CODE = 8;
 export const CASTLE_DATUM = 40;
+/** Celá část aFac.w je členění a rozteč. Zlomek nese kótu dlažby v osminách metru
+ * (10 volných bitů Float32 i u členění 16 × 800). Nula = bez vzorku terénu. */
+export const CASTLE_STREET_SCALE = 128;
 /** Komíny, vikýře a štíty bez kresby: aFac = (BARE_WALL + výška nad CASTLE_DATUM, −1, 0, 0), výšku čte noční nasvícení. */
 export const BARE_WALL = 1000;
 /** Členění stěny v alfa kanálu barvy vzdáleného bloku (LOD1): CASTLE_FAR + FRONT. */
 export const CASTLE_FAR = 240;
+// Mezi sokly Ústavu musí při přechodu na vzdálený model zůstat stejný odstín zdi.
+const terraceWall = 'vec3(0.36, 0.38, 0.38)';
 
 /** Řada oken: spodní mez pásu, střed, poloviční výška a šířka skla (m). */
 type Row = readonly [from: number, y: number, hh: number, hw: number];
@@ -28,6 +36,8 @@ export const ROWS = {
 } satisfies Record<string, Row[]>;
 
 const f = (v: number) => v.toFixed(3);
+// Stejný převod z barvy kamene do lineárního RGB jako u blízké geometrie v castleMesh.
+const terraceStone = new Color(LADIES_TERRACE_STONE).toArray().map(f).join(', ');
 /** podíl rozsvícených oken paláců podle hodiny (uLit.x), stejný zblízka i ve vzdálených blocích */
 const LIT_SHARE = 'min(0.10, 0.25 * uLit.x)';
 const rows = (list: readonly Row[]) => list.map(([from, y, hh, hw], i) => i === list.length - 1
@@ -92,7 +102,7 @@ export const CASTLE_FACADE = {
       light = max(light, hood);
       shade = max(shade, 0.5 * step(cx, 1.0) * step(abs(y - 73.08), 0.10));
       // šedý šikmý sokl a měděná římsa
-      diffuseColor.rgb = mix(vec3(0.36, 0.38, 0.38), diffuseColor.rgb, wallZone);
+      diffuseColor.rgb = mix(${terraceWall}, diffuseColor.rgb, wallZone);
       row.y = y < 63.8 ? -1.0 : row.y;
       float copper = step(77.95, y);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.42, 0.34), copper);
@@ -265,14 +275,33 @@ export const CASTLE_FACADE = {
   `,
 } as const satisfies ModernFacadeProfile;
 
+// Stejná osa a půlkruhové zakončení jako ve skutečném otvoru LOD0. V dálce stačí
+// vzdálenost od středu na obou lících, takže není potřeba dělit žádnou stěnu.
+const gateEnds = castleHalls([{ p: [...EAST_RING, EAST_RING[0]] }], EAST_PASSAGES)[0].ends;
+const gateCentres = gateEnds.map(({ at: [u, v] }) => {
+  const c = Math.cos(FRAME.a), s = Math.sin(FRAME.a);
+  return `vec2(${f(FRAME.x + u * c - v * s)}, ${f(FRAME.z + u * s + v * c)})`;
+});
+
 /** Řady oken Hradu i ve vzdálených blocích (LOD1, denní pohled z nábřeží a z Petřína); čte vColor.a, vSurfacePos, vSurfaceNormal, v noci doplní lodWin a lodLight. */
 export const CASTLE_FAR_SURFACE = `
 #ifdef USE_COLOR_ALPHA
 {
   float front = floor(vColor.a * 255.0 + 0.5) - ${f(CASTLE_FAR)};
-  if (front > 0.5 && front < ${f(FRONT.chapel + 0.5)} || front > ${f(FRONT.aisle - 0.5)}) {
+  if (front == 0.0) {
+    float y = vSurfacePos.y;
+    float d = min(distance(vSurfacePos.xz, ${gateCentres[0]}), distance(vSurfacePos.xz, ${gateCentres[1]}));
+    float aa = clamp(0.55 * max(fwidth(d), fwidth(y)), 0.02, 0.8);
+    float arch = length(vec2(d, max(0.0, y - ${f(EAST.crown - gateEnds[0].half)})));
+    diffuseColor.rgb *= mix(0.52, 1.0, smoothstep(-aa, aa, y - ${f(EAST.stone)}));
+    diffuseColor.rgb *= mix(0.09, 1.0, smoothstep(-aa, aa, arch - ${f(gateEnds[0].half)}));
+  } else if (front > 0.5 && front < ${f(FRONT.chapel + 0.5)} || front > ${f(FRONT.aisle - 0.5)}) {
     float y = vSurfacePos.y, u = vSurfacePos.x * vSurfaceNormal.z - vSurfacePos.z * vSurfaceNormal.x, bay = 3.3;
     vec3 row;
+    if (front == ${f(FRONT.lobkowicz)}) {
+      float edge = clamp(0.6 * fwidth(y), 0.02, 1.0);
+      diffuseColor.rgb = mix(vec3(0.52, 0.34, 0.17), diffuseColor.rgb, smoothstep(-edge, edge, y - 54.95));
+    }
     if (front > ${f(FRONT.lobkowicz - 0.5)}) { ${rows(ROWS.lobkowicz)} bay = 3.6; front = ${f(FRONT.ladies)}; }
     else if (front < ${f(FRONT.south + 0.5)}) { ${rows(ROWS.south)} }
     else if (front < ${f(FRONT.court + 0.5)}) { ${rows(ROWS.court)} }
@@ -285,9 +314,37 @@ export const CASTLE_FAR_SURFACE = `
     else { row = vec3(100.4, front < ${f(FRONT.cathedral + 0.5)} ? 6.2 : -9.0, 1.9); bay = 7.2; }
     float px = max(fwidth(u), fwidth(y)), aa = clamp(px * 0.6, 0.01, 1.6);
     float side = abs(fract(u / bay) - 0.5) * bay;
+    // Stín ve vysokých polích mezi opěráky chóru a světlý líc pilíře.
+    if (abs(front - ${f(FRONT.cathedral)}) < 0.5) {
+      float recess = smoothstep(-aa, aa, 2.85 - side) * smoothstep(90.0, 95.0, y);
+      diffuseColor.rgb *= 1.06 - 0.37 * recess;
+    }
     float across = mix(smoothstep(-aa, aa, row.z - side), 2.0 * row.z / bay, smoothstep(0.35 * bay, 0.7 * bay, px));
     float win = across * smoothstep(-aa, aa, row.y - abs(y - row.x));
+    if (abs(front - ${f(FRONT.church)}) < 0.5) {
+      // Vysoký lomený závěr kaple Všech svatých, světlé hrany mezi okny.
+      win = smoothstep(-aa, aa, 1.33 - side - max(0.0, y - 81.0) * 0.52) * smoothstep(71.7 - aa, 71.7 + aa, y);
+      diffuseColor.rgb *= 1.0 + 0.23 * smoothstep(2.6 - aa, 2.6 + aa, side);
+    }
+    if (abs(vColor.a * 255.0 - ${f(CASTLE_FAR + FRONT.ladies)}) < 0.5 && y < 65.0) {
+      // Sedm teras Ústavu. Rozměry podle částí OSM jako v Ultra, jen na jižním líci.
+      vec2 p = vSurfacePos.xz + vec2(1500.0, 355.0);
+      float x = dot(p, vec2(0.935897, -0.352274));
+      float v = dot(p, vec2(0.352274, 0.935897));
+      if (x > 161.0 && x < 303.0 && v > 82.0 - x * 0.17) {
+        float edge = min(min(abs(x - 171.1) - 3.9, abs(x - 193.7) - 4.3), min(abs(x - 215.6) - 4.9, abs(x - 232.6) - 8.8));
+        edge = min(edge, min(abs(x - 248.5) - 5.1, min(abs(x - 270.0) - 4.2, abs(x - 292.9) - 3.9)));
+        float face = 1.0 - smoothstep(-aa, aa, edge);
+        float trim = smoothstep(-aa, aa, 0.5 - abs(y - 63.6));
+        diffuseColor.rgb = mix(${terraceWall}, vec3(${terraceStone}) + 0.22 * trim, face);
+        win *= smoothstep(63.6 - aa, 63.6 + aa, y);
+      }
+    }
     float band = front < ${f(FRONT.court + 0.5)} ? smoothstep(-aa, aa, 0.3 - abs(y - 86.75)) * 0.5 : 0.0;
+    if (abs(front - ${f(FRONT.south)}) < 0.5) {
+      band = max(band, 0.7 * smoothstep(-aa, aa, y - 89.05));
+      diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(-aa, aa, 0.38 - abs(y - 88.7));
+    }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.85), band);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.14, 0.16), 0.85 * win);
     ${nightOnly(`// v nasvíceném průčelí svítí jen málo oken, a to v téže mřížce řad a os

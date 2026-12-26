@@ -1,3 +1,4 @@
+import { cellularData } from '../core/slowNetwork';
 import { t } from '../i18n';
 import { browserSupport, identifyBrowser, type BrowserSupport } from '../settings/browserSupport';
 import { deviceInfo } from '../settings/device';
@@ -21,6 +22,19 @@ export function showBrowserSupport(support: BrowserSupport): void {
   title.textContent = t(heading);
   body.dataset.i18n = detail;
   body.textContent = t(detail);
+  if (support.reason === 'mobile') {
+    const network = (navigator as Navigator & { connection?: EventTarget }).connection;
+    const note = document.createElement('p');
+    note.dataset.i18n = 'ui.compat.cellular';
+    note.textContent = t('ui.compat.cellular');
+    notice.append(note);
+    const update = () => {
+      if (!note.isConnected) network?.removeEventListener?.('change', update);
+      else note.hidden = !cellularData();
+    };
+    update();
+    network?.addEventListener?.('change', update);
+  }
   notice.hidden = false;
   if (support.state === 'unsupported') {
     document.getElementById('loading-bar')!.hidden = true;

@@ -81,7 +81,7 @@ it('po úspěšném fetchi zapíše manifest jen na vyžádání', () => {
   expect(download.status, download.stderr).toBe(0);
   expect(cli('check').stderr).toContain('ENOENT');
   // Již stažená dlaždice se při opakovaném fetchi přečte z cache, bez sítě.
-  const cached = spawnSync(process.execPath, ['--no-experimental-fetch', path.join(root, 'tools', fetcher[0]),
+  const cached = spawnSync(process.execPath, ['--import', path.join(root, 'tests/fixtures/pipeline/no-fetch.mjs'), path.join(root, 'tools', fetcher[0]),
     ...fetcher.slice(1), '--write-manifest'], { cwd, encoding: 'utf8', timeout: 2500 });
   expect(cached.status, cached.stderr).toBe(0);
   expect(cli('check').status).toBe(0);

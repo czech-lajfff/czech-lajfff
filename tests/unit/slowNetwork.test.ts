@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deferUltra, measuredMbps } from '../../src/core/slowNetwork';
+import { cellularData, deferUltra, measuredMbps } from '../../src/core/slowNetwork';
 
 const file = (from: number, to: number, bytes: number, transferSize = bytes + 300) => ({ responseStart: from, responseEnd: to, encodedBodySize: bytes, transferSize });
 
@@ -29,4 +29,11 @@ describe('rychlost připojení', () => {
     expect(deferUltra('?defer=0', slow, {})).toBe(false);
     expect(deferUltra('?defer=1', fast, {})).toBe(true);
   });
+});
+
+it('mobilní data ohlásí jen při výslovném rozpoznání sítě', () => {
+  expect(cellularData({ type: 'cellular', effectiveType: '4g' })).toBe(true);
+  for (const type of [undefined, 'unknown', 'wifi', 'ethernet', 'none']) {
+    expect(cellularData({ type, saveData: true, effectiveType: '3g' })).toBe(false);
+  }
 });

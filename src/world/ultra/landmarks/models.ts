@@ -117,9 +117,10 @@ export const MODELS: Record<string, LandmarkModel> = {
   // jižní průčelí Hradu je hlavní pohled z Karlova mostu a Petřína: hmota s okny do 1 000 m, příčky oken a výzdoba do 220 m, u katedrály do 140 m
   // (z Hradčanského náměstí ji kryjí paláce); II. nádvoří je uzavřené, zvenku je vidět jen z výšky
   ...Object.fromEntries((Object.keys(CASTLE_ULTRA) as (keyof typeof CASTLE_ULTRA)[]).filter((key) => key !== 'hradKatedrala' && key !== 'hradLobkowicz' && key !== 'hradCernaVez').map((key) => [key, { statues: key === 'hradNadvori1' ? 'hrad' : undefined, near: key === 'hradNadvori2' ? 260 : 1000, fine: key === 'hradNadvori2' ? 110 : 220, flood: CASTLE_FLOOD, farFlood: true, build: (m: Mason, st: Statues) => castle(m, key, st) }])),
-  // východní konec Hradu, pohled z Mánesova mostu a z Jiřské; zóna slavnostního svícení ho nemá
-  hradLobkowicz: { near: 1000, fine: 180, flood: 0, build: lobkowiczPalace },
-  hradCernaVez: { near: 1000, fine: 180, flood: 0, build: blackTowerGate },
+  // východní konec Hradu, pohled z Mánesova mostu a z Jiřské; na předhradbu a bránu svítí jen lucerny
+  // Společná kóta Hradu je 62 m, dlažba u východní brány leží níž. Náběh světla skončí pod ní.
+  hradLobkowicz: { near: 1000, fine: 180, flood: CASTLE_FLOOD, farFlood: true, floodDrop: 12, build: lobkowiczPalace },
+  hradCernaVez: { near: 1000, fine: 180, flood: CASTLE_FLOOD, farFlood: true, floodDrop: 12, build: blackTowerGate },
   hradKatedrala: { near: 1000, fine: 140, ...CATHEDRAL_LIGHT, build: cathedral },
   // II. nádvoří: vidět jsou jen ze dvora, v noci mají tentýž díl reflektorů jako jeho průčelí
   kohlFountain: { ...COURT, floodDrop: 1, statues: 'nadvori2', build: kohlFountain },

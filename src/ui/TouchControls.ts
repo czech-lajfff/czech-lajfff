@@ -163,6 +163,9 @@ export class TouchControls {
   private offer = '';
   private skating = false;
   private skiing = false;
+  private topBar: HTMLElement;
+  /** poslední zapsaná poloha křížku; další snímek ji přepíše jen při změně */
+  private closePlace = '';
 
   constructor(private input: Input) {
     input.touchMode = true;
@@ -181,6 +184,7 @@ export class TouchControls {
     pad.className = 'touch-pad';
     const top = document.createElement('div');
     top.className = 'touch-top';
+    this.topBar = top;
     for (const b of BUTTONS) pad.appendChild(this.makeButton(b));
     for (const b of TOP) top.appendChild(this.makeButton(b));
     this.root.append(pad, top);
@@ -394,5 +398,47 @@ export class TouchControls {
     // ve voze MHD jen s nabídkou (kontrola jízdenek), jinak by tlačítko nic nedělalo
     if (s.ctx === 'transit') this.buttons.get('f')!.classList.toggle('hidden', !s.canF);
     this.buttons.get('shoot')!.classList.toggle('ready', !!s.canShoot);
+    this.placeUiClose(s);
+  }
+
+  /**
+   * V kontextu ui patří křížek do pravého horního rohu otevřeného panelu, do řádku s nadpisem.
+   * Okno s vlastním zavřením společný křížek neukáže podruhé. Mapu CSS schová celé.
+   */
+  private placeUiClose(s: TouchState): void {
+    const close = this.buttons.get('close')!;
+    if (s.ctx !== 'ui' || s.mapOpen) {
+      if (this.closePlace !== '') {
+        this.topBar.style.left = '';
+        this.topBar.style.right = '';
+        this.topBar.style.top = '';
+        this.topBar.style.transform = '';
+        this.closePlace = '';
+      }
+      return;
+    }
+    const ownClose = document.querySelector('#fps-panel:not([hidden]) [data-act=close], #lennon-ui');
+    close.classList.toggle('hidden', !!ownClose);
+    if (ownClose) return;
+    const panel = document.querySelector<HTMLElement>('#dialog:not(.hidden)')
+      ?? document.querySelector<HTMLElement>('#phone:not(.hidden)');
+    let left = 'auto', right = '12px', top = '10px';
+    if (panel) {
+      const heading = panel.querySelector('h2');
+      const box = panel.getBoundingClientRect();
+      const title = heading?.getBoundingClientRect();
+      const size = Math.max(44, close.getBoundingClientRect().width || 46);
+      const y = title ? title.top + (title.height - size) / 2 : box.top + 8;
+      left = `${Math.round(box.right - size - 8)}px`;
+      right = 'auto';
+      top = `${Math.round(Math.max(box.top + 4, y))}px`;
+    }
+    const place = `${left}|${right}|${top}`;
+    if (place === this.closePlace) return;
+    this.closePlace = place;
+    this.topBar.style.left = left;
+    this.topBar.style.right = right;
+    this.topBar.style.top = top;
+    this.topBar.style.transform = 'none';
   }
 }

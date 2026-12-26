@@ -52,6 +52,17 @@ describe('přechod cestujících mezi úrovněmi', () => {
     return { people, camera, ids, crowd, single };
   }
 
+  it('mokré vlasy má jen plavec ve vodě, na břehu zůstanou v plavkách suché', async () => {
+    const people = new PeopleRenderer({ capacity: 4, ultra: CAR }), camera = new THREE.PerspectiveCamera();
+    const look = generatePerson(7, { temp: 31, month: 7 }, 'adult', 'local', 'bathe');
+    camera.position.set(0, 1.5, 3);
+    for (const [i, state] of [STATE.SIT, STATE.LIE, STATE.SWIM].entries()) people.add(look, i - 1, 0, 0, 0, state);
+    await people.settle(camera, 60_000);
+    const looks = vi.mocked(UltraFigure.create).mock.calls.map(([l]) => l);
+    expect(looks.filter(l => l.swim)).toHaveLength(3);
+    expect(looks.filter(l => l.wetHair)).toHaveLength(1);
+    people.dispose();
+  });
   it('po přípravě za tmou se od prvního snímku kreslí jen jedna úroveň, do 7 m podrobná', async () => {
     const { people, camera, ids, crowd, single } = car();
     await people.settle(camera, 60_000);
@@ -283,23 +294,27 @@ describe('záda cestujících', () => {
     }
     expect(seen).toBeGreaterThan(20);
   });
-  it('se dotýkají opěradla, v tričku i v bundě a na každém těle', () => {
+  it('se dotýkají opěradla, v letním i zimním oblečení na obou krajích výškového rozsahu', () => {
     let seen = 0;
-    for (const [body, { id }] of BODIES.entries()) for (const part of ['tee', 'jacket']) for (const back of Object.values(SEAT_BACKS)) for (const seed of [1, 2, 3, 5, 8]) {
+    for (const [body, { id }] of BODIES.entries()) for (const part of ['tee', 'shirt', 'hoodie', 'jacket', 'coat']) {
       const g = partGeometry(id, part);
       if (!g) continue;
-      const d = bodyDims(body), out = newPose(), child = BODIES[body].kind === 'child', style = child ? undefined : cabinStyle(seed * 7919, false);
-      if (style === 'apart') continue;
-      const hip = SEAT_HIP * d.height, rest = seatRest(back, backDepth(g, d), hip, 1), p = g.getAttribute('position');
-      pedPose(d, body, { state: STATE.SIT, prev: STATE.SIT, blend: 1, phase: 0, amp: 1, hold: 0, cycle: 1.5, time: 1, sit: style, rest }, out);
-      const a = out.rot[BONE.PELVIS * 3], cos = Math.cos(a), sin = Math.sin(a);
-      let gap = Infinity; seen++;
-      for (let i = 0; i < p.count; i++) {
-        const y0 = p.getY(i) - d.hipY, z0 = p.getZ(i), y = hip + y0 * cos - z0 * sin, z = out.pelvisZ + y0 * sin + z0 * cos;
-        if (Math.abs(p.getX(i)) > 0.12 || y < 0.12 || y > 0.42) continue;
-        gap = Math.min(gap, z + back.z + Math.tan(back.tilt) * (y - back.y));
+      for (const back of Object.values(SEAT_BACKS)) for (const k of BODIES[body].scale) for (const style of [undefined, 'ahead', 'aheadLeft', 'apart', 'tucked'] as const) {
+        const d = bodyDims(body), out = newPose();
+        if (style && BODIES[body].kind === 'child') continue;
+        const hip = SEAT_HIP * d.height, rest = seatRest(back, backDepth(g, d), hip, k), p = g.getAttribute('position');
+        pedPose(d, body, { state: STATE.SIT, prev: STATE.SIT, blend: 1, phase: 0, amp: 1, hold: 0, cycle: 1.5, time: 1, sit: style, rest }, out);
+        const a = out.rot[BONE.PELVIS * 3], cos = Math.cos(a), sin = Math.sin(a);
+        let gap = Infinity; seen++;
+        for (let i = 0; i < p.count; i++) {
+          const y0 = p.getY(i) - d.hipY, z0 = p.getZ(i), y = hip + y0 * cos - z0 * sin, z = out.pelvisZ + y0 * sin + z0 * cos;
+          if (Math.abs(p.getX(i)) > 0.12 || y < 0.06 || y > 0.45) continue;
+          gap = Math.min(gap, z * k + back.z + Math.tan(back.tilt) * (y * k - back.y));
+        }
+        const tag = `${id} ${part} ${k} ${style} ${back.z}`;
+        expect(gap, tag).toBeGreaterThanOrEqual(0);
+        if (style !== 'apart') expect(gap, tag).toBeLessThan(0.025);
       }
-      expect(gap, `${id} ${part} ${style}`).toBeGreaterThan(-0.03); expect(gap, `${id} ${part} ${style}`).toBeLessThan(0.025);
     }
     expect(seen).toBeGreaterThan(100);
   });

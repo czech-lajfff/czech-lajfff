@@ -188,6 +188,7 @@ export function applyPortalCoverProfiles(d: RoadGraphData, bores: readonly Bore[
     const s0 = spans[0].s0, s1 = spans.at(-1)!.s1;
     const leads = [0, 1].map((end) => (portalLeads.get(d) ?? []).filter((l) => l.tube === bore.id && l.end === end));
     const lead = leads.map((list) => list.reduce((sum, l) => sum + l.length, 0));
+    const letnaApproach = bore.id === LETNA_COVER.id && lead[0] > 0;
     const axisLength = bore.axis.slice(1).reduce((sum, point, index) =>
       sum + Math.hypot(point.x - bore.axis[index].x, point.z - bore.axis[index].z), 0);
     if (!(axisLength > 0) || !(s1 > s0)) continue;
@@ -222,12 +223,21 @@ export function applyPortalCoverProfiles(d: RoadGraphData, bores: readonly Bore[
       const limit = graph ? portalCrossingLimit(graph, axis, bore.halfWidth, Math.min(120, range), lead[end]) : Infinity;
       limits[end] = limit;
       const floors = Array.from({ length: range + 1 }, (_, distance) => base(stationAt(distance)));
+      // Dolní ústí Letné má vlastní zásyp a pevné průčelí u nábřeží.
+      if (letnaApproach && end) { faces[end] = 0; continue; }
       const roofs = floors.map((_, distance) => ground(pointAtDistance(axis, distance), leads[end][0]?.cover));
       const start = floors[0], steepest = (distance: number) => start - PORTAL_GRADE * distance;
       // čelo: první místo, kde se trouba pod terén vejde i nejvyšším sklonem; pod příčnou ulicí už musí být zakrytá
       let face = lead[end] + 1;
       while (face < range && roofs[face] < Math.min(floors[face], steepest(face))) face++;
       faces[end] = Math.min(range, face + 1);
+      if (letnaApproach) {
+        // Pevná niveleta. Zachovej dělení obou přechodnic jako v plainAxis, jen přidej příjezd.
+        const offsets = [1, 2, 4, 6, 8].map(d => d * scale);
+        for (const station of [s0 - lead[0], s0, ...offsets.map(d => s0 + d), ...offsets.map(d => s1 - d), s1])
+          rows.push({ station, y: base(station) });
+        continue;
+      }
       const covered = Math.min(face, Math.floor(limit));
       const y = floors.map((floor, distance) => distance >= covered ? Math.min(floor, roofs[distance]) : floor);
       // Před ústím a za ním doplň sklony, přesná výška napojení na silnici zůstává.
@@ -247,7 +257,7 @@ export function applyPortalCoverProfiles(d: RoadGraphData, bores: readonly Bore[
       for (const l of leads[end]) l.cross = cross;
     }
     rows.sort((a, b) => a.station - b.station);
-    profiles.set(bore.id, straighten(rows));
+    profiles.set(bore.id, letnaApproach ? rows : straighten(rows));
     insets.set(bore.id, faces);
     crossingLimits.set(bore.id, limits);
   }

@@ -2,7 +2,7 @@
 
 Děkujeme za zájem o Czech LajFFF, virtuální simulaci Česka. Psát můžeš **česky nebo anglicky**. Dodržuj [pravidla chování](CODE_OF_CONDUCT.md) a [pravidla pro AI](AI_POLICY.md).
 
-> **English:** this is an early alpha and a hobby project by one person, with no promised response times. Issues are open to everyone, in Czech or English. We take outside pull requests **only after we have agreed on the change in an issue**. Sign every commit with `git commit -s` (DCO 1.1). Code is MIT, your own artwork CC0, data keeps its own licence.
+> **English:** this is an early alpha and a hobby project by one person, with no promised response times. Issues are open to everyone, in Czech or English. We take outside pull requests **only after we have agreed on the change in an issue**. Development happens in a separate private repository and reaches this one in one update, usually once a day. We merge your pull request here and copy it into development the same day, so the next update keeps it. Sign every commit with `git commit -s` (DCO 1.1). Code is MIT, your own artwork CC0, data keeps its own licence.
 
 > **Raná alfa a hobby projekt jednoho člověka:** issues může založit každý. Cizí pull requesty zatím bereme **jen po domluvě v issue**, ostatní zavřeme.
 
@@ -29,6 +29,14 @@ Děkujeme za zájem o Czech LajFFF, virtuální simulaci Česka. Psát můžeš 
 8. Každý commit podepiš podle DCO: `git commit -s`.
 
 PR kontroluje a slučuje správce metodou squash; titulek PR se stane zápisem v historii, piš ho proto srozumitelně a anglicky.
+
+## Co se stane po sloučení
+
+Simulace se vyvíjí v samostatném soukromém repozitáři. Sem ji přenášíme najednou, obvykle jednou denně, proto v historii nejsou jednotlivé kroky vývoje. Issues a cizí PR se řeší tady.
+
+1. PR sloučíme tady a v historii zůstaneš jeho autorem.
+2. Týž den ho přeneseme do vývoje, takže ho další denní dávka zachová.
+3. Vývoj může být o den napřed. Pokud se tam stejné místo mezitím změnilo, tvou změnu při přenosu přizpůsobíme a napíšeme to do PR.
 
 ## DCO
 

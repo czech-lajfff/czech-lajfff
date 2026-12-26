@@ -9,6 +9,9 @@ const wed = { y: 2026, m: 12, d: 16, wd: 3 }, sat = { y: 2026, m: 12, d: 19, wd:
 const COURTYARD = ['kohlFountain', 'castleWell', 'holyCrossSaints', 'courtyardGate'];
 
 describe('noční nasvícení a okna památek', () => {
+  it('reflektory na východě Hradu naběhnou ještě pod průjezdem v Jiřské', () => {
+    for (const key of ['hradLobkowicz', 'hradCernaVez']) expect(62 - (MODELS[key].floodDrop ?? 0) + 3).toBeLessThan(55.74);
+  });
   it('jas reflektorů ubývá s výškou, ale vrcholy věží nezhasnou', () => {
     expect(uplightFall(0)).toBeGreaterThan(1.1);
     expect(uplightFall(20)).toBeLessThan(uplightFall(0) * 0.5);
@@ -44,14 +47,12 @@ describe('noční nasvícení a okna památek', () => {
     expect(windowLight('newTownHall', sat, 17)).toBe(LIT_LOW);
   });
 
-  /** východní konec Hradu leží mimo zónu slavnostního svícení */
-  const UNLIT = ['hradLobkowicz', 'hradCernaVez'];
   it('okna Hradu svítí v každou hodinu stejně (0,35) a jeho stěny mají reflektory z dálky', () => {
     expect(LIT_CASTLE).toBe(0.35);
     for (const key of Object.keys(CASTLE_ULTRA)) {
       for (const day of [wed, sat, eve, july]) for (let h = 0; h < 24; h += 0.5) expect(windowLight(key, day, h)).toBe(LIT_CASTLE);
-      if (UNLIT.includes(key)) expect([MODELS[key].flood, MODELS[key].farFlood]).toEqual([0, undefined]);
-      else expect(MODELS[key].farFlood).toBe(key === 'hradKatedrala' ? 2 : true);
+      expect(MODELS[key].flood).toBeGreaterThan(0);
+      expect(MODELS[key].farFlood).toBe(key === 'hradKatedrala' ? 2 : true);
     }
     // věže katedrály navazují na její tělo, mají proto stejné reflektory i okna
     const towers = ['vitusMain', 'vitusNorth', 'vitusSouth'];
@@ -59,7 +60,7 @@ describe('noční nasvícení a okna památek', () => {
       expect(windowLight(key, wed, 20)).toBe(LIT_CASTLE);
       expect([MODELS[key].flood, MODELS[key].farFlood]).toEqual([MODELS.hradKatedrala.flood, MODELS.hradKatedrala.farFlood]);
     }
-    expect(Object.keys(MODELS).filter((k) => MODELS[k].farFlood && MODELS[k].farFlood !== 'street' && MODELS[k].farFlood !== 'gable').sort()).toEqual([...Object.keys(CASTLE_ULTRA).filter((k) => !UNLIT.includes(k)), ...towers, ...COURTYARD, 'stGeorge', 'oldTownBridge'].sort());
+    expect(Object.keys(MODELS).filter((k) => MODELS[k].farFlood && MODELS[k].farFlood !== 'street' && MODELS[k].farFlood !== 'gable').sort()).toEqual([...Object.keys(CASTLE_ULTRA), ...towers, ...COURTYARD, 'stGeorge', 'oldTownBridge'].sort());
     // kašna, studna a sochy na II. nádvoří svítí stejným dílem jako průčelí kolem
     for (const key of COURTYARD) expect(MODELS[key].flood).toBe(MODELS.hradJih.flood);
   });

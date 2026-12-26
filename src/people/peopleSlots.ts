@@ -97,6 +97,7 @@ export class PeopleSlots {
   readonly habits = new Map<number, RiderHabit>();
   /** náklon celého těla do zatáčky (rad, kladně doleva), bruslaři */
   readonly banks = new Map<number, number>();
+  readonly seatPitch = new Map<number, number>();
   /** čeho se drží, kdo ve voze stojí (jen podrobná podoba v Ultra) */
   readonly grips = new Map<number, StandGrip>();
   /** jak sedí: opřený, s nohou přes nohu (jen podrobná podoba v Ultra) */
@@ -180,7 +181,7 @@ export class PeopleSlots {
     this.active[id] = 0;
     this.counters.delete(id);
     this.habits.delete(id); this.grips.delete(id);
-    this.banks.delete(id);
+    this.banks.delete(id); this.seatPitch.delete(id);
     this.sits.delete(id);
   }
 

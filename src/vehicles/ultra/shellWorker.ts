@@ -10,6 +10,6 @@ const pack = (body: string, level: ShellLevel): PackedShell => body === BOAT_KEY
   : body in WORK_CABS ? packCab(body as WorkCab) : packShell(body as CarBody | typeof OPEN_TENDER, level);
 const port = self as unknown as Worker;
 port.onmessage = (ev: MessageEvent<[string, ShellLevel][]>) => {
-  const fleet = packFleet(ev.data.map(([body, level]) => pack(body, level)));
+  const fleet = packFleet(ev.data.map(([body, level]) => pack(body, level)), true);
   port.postMessage(fleet, [fleet.solid.mesh, fleet.glass.mesh].flatMap((m) => Object.values(m).map((a: { buffer: ArrayBuffer }) => a.buffer)));
 };

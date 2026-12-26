@@ -290,3 +290,16 @@ describe('arrest patrol scene', () => {
     expect(w.scene.getObjectByName('arrest-patrol')).toBeDefined();
   });
 });
+
+it('povodeň skryje oba členy přicházející hlídky a po návratu zůstane případ stejný', () => {
+  const w = world();
+  waitForSpawn(w);
+  w.patrol.update(0.1);
+  const saved = w.patrol.serialize();
+  for (const visible of [false, true]) {
+    w.patrol.setVisible(visible);
+    expect(w.scene.getObjectByName('arrest-patrol')?.visible).toBe(visible);
+    expect(w.scene.getObjectByName('arrest-patrol-partner')?.visible).toBe(visible);
+    expect(w.patrol.serialize()).toEqual(saved);
+  }
+});

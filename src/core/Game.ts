@@ -109,6 +109,7 @@ import { waterLevelOf, sampleHeight } from '../world/heightfield';
 import { streamLevel } from '../world/streamLevel';
 import { RiverMask, type RiverData } from '../world/river';
 import { Player } from '../player/Player';
+import { syncMunicipalWear } from '../player/dutyWear';
 import { BMX } from '../player/BMX';
 import { Freestyle } from '../sports/Freestyle';
 import { Skateboard } from '../player/Skateboard';
@@ -199,6 +200,7 @@ import { applyAccessibleColors } from '../ui/a11yColors';
 import { lastFailure, lighterStart, planLevels } from '../benchmark/safety';
 import type { Director } from '../benchmark/Runner';
 import { benchmarkHref, isBenchmark } from '../benchmark/world';
+import { endedMobileRun, recoveryChoice, deferRecovery, takeDeferred } from './mobileRecovery';
 import { guardedLevel, isTemporary, levelReady, nextStart, NO_FALLS, settingsToSave, StartGuard, type Lowering } from '../settings/startGuard';
 import { newRunKey, readFalls, runLock, runStore, saveFalls, takeFailure } from '../settings/startRuns';
 import { type Settings, type Quality, applyPreset, detectQuality, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf } from '../settings/Settings';
@@ -212,7 +214,8 @@ import { ultraCars } from '../vehicles/carUltra';
 import { SHELL_LAMPS } from '../vehicles/ultra/carLamps';
 import type { CarSpec } from '../vehicles/carSpecs';
 import { Headlights, headUniforms, RAIL_HEAD, railHead, setHeadlightShaders, type HeadSource } from '../vehicles/headlights';
-import { clearModeHref, energyDrainEnabled, modeEntry, modeRules, type GameMode, type ModeRules } from './gameMode';
+import { markMobileReturn, clearMobileReturn } from './mobileReturn';
+import { clearModeHref, sessionMode, energyDrainEnabled, modeEntry, modeRules, sessionRules, type GameMode, type ModeRules } from './gameMode';
 import { CabinPeople, type UltraCabin } from '../transit/CabinPeople';
 import { isWeekendOrHoliday } from '../transit/schedule';
 import { cabinLight } from '../transit/models';
@@ -237,6 +240,7 @@ import { WinterPark } from '../city/WinterPark';
 import { CastleGuardScene } from '../activities/CastleGuardScene';
 import { SettingsMenu, PauseMenu } from '../ui/Menus';
 import { LookMenu } from '../ui/LookMenu';
+import { changedClothes } from '../player/outfits';
 import { resolveLook, sanitizeLook, type PlayerLook } from '../player/playerLook';
 import { TouchControls } from '../ui/TouchControls';
 import { hasEyeView } from '../vehicles/boatView';
@@ -398,6 +402,8 @@ export class Game implements GameCtx {
   /** Předávací rozhraní pro budoucí systém rvaček a hledanosti (#978). */
   readonly custody: PoliceCustody;
   readonly arrestPatrol: ArrestPatrolScene;
+  /** Starší pozice mimo režimy s celou přenesou původní záznam bez zásahu do evidence. */
+  private inactiveLaw: Pick<SaveData, 'law' | 'arrestPatrol'> = {};
   readonly cellExercise: CellExerciseActivity;
   readonly cellPastimes: CellPastimes;
   get law(): PoliceCustody { return this.custody; }
@@ -554,8 +560,7 @@ export class Game implements GameCtx {
   private ultraFell: { hold: boolean } | null = null;
   /** Pravidla skutečné relace: God a Pérák mají v mainu vlastní příznak, ne jen gameMode. */
   private get activeRules(): ModeRules {
-    const mode = godSession ? 'god' : this.heroTrial ? 'hero' : this.gameMode;
-    return modeRules[mode];
+    return sessionRules(this.gameMode, godSession, this.heroTrial, !!this.floodScenario?.active);
   }
   readonly lookMenu: LookMenu;
   readonly touch: TouchControls | null = null;
@@ -577,6 +582,8 @@ export class Game implements GameCtx {
   /** texty nabídek na dotykových tlačítkách E a F (prázdný = písmeno) */
   private readonly offerButtons = { e: '', f: '' };
   private autosave = 0;
+  private saveAfterEvent = false;
+  private lastRide: object | null = null;
   private autoState?: AutoSaveState;
   /** výsledek dopočtu před startem: souhrn k zobrazení nebo důvod, proč nebyl */
   private autoReturn?: { summary?: AutoDiaryEntry; note?: 'auto.dataFailed' | 'auto.busy' };
@@ -622,14 +629,14 @@ export class Game implements GameCtx {
     this.renderer.domElement.addEventListener('webglcontextrestored', () => contactShade.reload());
     this.view = new SceneView(this.renderer);
     const device = deviceInfo(this.renderer.getContext());
-    const mobile = navigator.webdriver ? null : mobileProfile(device, navigator.userAgent, screen.width, screen.height);
+    const mobile = navigator.webdriver ? null : mobileProfile(device, navigator.userAgent, screen.width, screen.height, navigator.maxTouchPoints);
     const recommended = mobile?.quality ?? detectQuality(device);
     this.gpu = device.gpu ?? '';
     this.defaultQuality = mobile?.quality ?? initialQuality(device, navigator.webdriver);
     const override = parseQualityParam(location.search);
     this.settings = mobile ? loadMobileSettings(safeStorage(), mobile, override, browserLang)
       : loadSettings(safeStorage(), this.defaultQuality, override, browserLang);
-    this.lowerFailedStart(recommended);
+    this.lowerFailedStart(recommended, !!mobile);
     if (isBenchmark(location.search)) {
       this.loweredStart = lighterStart(this.settings, planLevels(device.memory, lastFailure(safeStorage())));
       if (this.loweredStart) this.settings = this.loweredStart.settings;
@@ -697,7 +704,7 @@ export class Game implements GameCtx {
     this.collision = new Collision(this.terrain, bridges, passages.map((r) => r.p), passages.map((r) => r.w));
     cutQuays(quays, this.terrain, bridges);
     this.water = createWater(world.base.water, (a) => streamLevel(a, terrainData) ?? levels.get(a) ?? 0, riverMask, {
-      floorAt: (x, z) => this.terrain.heightAt(x, z), deckAt: (x, z) => bridges.deckAt(x, z), walledAt: walledShore, quayAt: (x, z) => this.terrain.quayAt(x, z),
+      floorAt: (x, z) => this.terrain.charlesShoreFloorAt(x, z), deckAt: (x, z) => bridges.deckAt(x, z), walledAt: walledShore, quayAt: (x, z) => this.terrain.quayAt(x, z), keepShoreAt: (x, z) => this.terrain.keepCharlesShore(x, z), cutAt: (x, z) => this.terrain.charlesWaterCut(x, z),
     }, locks);
     this.locks = new RiverLocks(locks, this.collision, this.water.lockWater, weirs);
     this.locks.update(this.time);
@@ -988,7 +995,7 @@ export class Game implements GameCtx {
       (x, z) => { this.city.peds.alertAt(x, z); this.roads.traffic.alertAt(x, z); }, this.landmarks.orlojPos, () => this.phone.refresh(), () => this.roads.traffic));
     this.faunaAtlas = new FaunaAtlas(this, this.city.waterfowl, this.phone, this.photo, () => this.save());
     this.floodScenario = new FloodScenario(this, terrainData, this.terrain.water, this.water,
-      () => this.togglePhone(false), (visible) => { this.people.mesh.visible = visible; }, {
+      () => this.togglePhone(false), (visible) => { this.people.mesh.visible = visible; this.arrestPatrol.setVisible(visible); }, {
         capture: () => this.city.weather.serialize(),
         useAugustClimate: () => this.city.weather.jumpCalendar(CityWeather.absHour(this.time.day, this.time.seconds), null),
         restore: (saved, live) => {
@@ -997,7 +1004,7 @@ export class Game implements GameCtx {
           if (live) this.city.weather.snapReal(hour, this.time.abs);
         },
       },
-      () => !this.missions.busy() && !this.jobs.shift && !this.taxi.active && !this.roads.courier.order
+      () => !this.custody.hasPendingCase && !this.missions.busy() && !this.jobs.shift && !this.taxi.active && !this.roads.courier.order
         && !this.tramDriver.active && !this.busDriver.shift && !this.ferryDriver.active && !this.sport.active,
       () => { this.save(); this.beginFloodProgress(); },
       () => this.restoreFloodProgress());
@@ -1010,7 +1017,7 @@ export class Game implements GameCtx {
     this.jobs.onCompleted = job => { this.gain(shiftGains(job)); this.milestones.onShiftComplete(job); };
     this.photo.onTaken = id => this.milestones.onPhoto(id);
     // Popeláři se hodnotí i po předčasném konci; odznak dává jen celá směna (waste.onCompleted).
-    this.missions.onCompleted = (kind, r) => { this.gain(workGains(kind, r.stars)); if (kind !== 'waste') this.milestones.onCareerComplete(kind); };
+    this.missions.onCompleted = (kind, r) => { if (this.touch) this.saveAfterEvent = true; this.gain(workGains(kind, r.stars)); if (kind !== 'waste') this.milestones.onCareerComplete(kind); };
     this.sport.onResult = () => this.milestones.onSportComplete('sport-run');
     this.vehicles.onImpact.push((vehicle, speed) => { if (vehicle === this.vehicles.current) this.rig.impact(speed); });
     this.vehicles.skydive.onLanding = () => this.milestones.onSportComplete('skydive');
@@ -1445,13 +1452,13 @@ export class Game implements GameCtx {
       repeatOffender: () => priorBrawls(this.custody.currentState, Date.now()) > 0,
       cameraSees: (x, z, y) => this.cameras.observes(x, z, y, this.time.abs),
     };
-    this.wanted.onCooled = last => { if (last.filmed && last.incidentRole === 'initiator' && last.kind && last.kind !== 'traffic') this.custody.identifyFromFootage(last.kind); };
+    this.wanted.onCooled = last => { if (this.activeRules.detentionCell && last.filmed && last.incidentRole === 'initiator' && last.kind && last.kind !== 'traffic') this.custody.identifyFromFootage(last.kind); };
     this.cellPastimes = new CellPastimes(this, () => this.custody.cellPlace, () => this.custody.currentState.active?.id ?? null,
       share => this.custody.shorten(share), () => this.cellExercise.active);
     this.phone.extraApps.push(phoneLaw(this.custody));
     this.raceLaw = new RaceLaw({ wanted: this.wanted, now: () => this.time.abs, held: () => this.custody.hasPendingCase,
       cameraSees: (x, z) => this.cameras.observes(x, z, this.terrain.heightAt(x, z) + 1.2, this.time.abs) });
-    this.roads.onDuty = () => this.police.isActive || this.fireCall.active;
+    this.roads.offences.onDuty = v => v === this.police.dutyVehicle || v === this.fireCall.dutyVehicle || v === this.ambulance.dutyVehicle;
     this.cellExercise = new CellExerciseActivity({
       isDetained: () => this.custody.isDetained,
       isInCell: () => this.interiors.current?.type === 'prison' || this.interiors.current?.type === 'police-station' && this.player.pos.x >= 2.82 && this.player.pos.x <= 5.78 && this.player.pos.z >= -4.78 && this.player.pos.z <= -1.43,
@@ -1485,7 +1492,7 @@ export class Game implements GameCtx {
     void this.roads.ready.then((g) => {
       this.running.setGraph(g);
       if (g) { this.furniture.streetNames.setGraph(g); this.cameras.setGraph(g); }
-      if (g?.d.tunnels?.size) this.parking.refreshPortalCuts();
+      if (g) this.parking.setGraph(g);
       const crossings = this.roads.traffic.crossings;
       if (!g || !crossings) return;
       this.signs.setGraph(g, crossings, this.roads.traffic.signalNodes);
@@ -1517,7 +1524,10 @@ export class Game implements GameCtx {
     this.time.onHour.push((h) => this.onHour(h));
     this.time.onDay.push(() => this.updateSeason());
     this.updateSeason();
-    this.economy.onChange.push(() => this.hud.setMoney(this.economy.money));
+    this.economy.onChange.push(() => {
+      this.hud.setMoney(this.economy.money);
+      if (this.touch && this.started) this.saveAfterEvent = true;
+    });
     this.hud.onDialogChange = (open) => {
       if (!open && this.sleeping) { this.tickEnergy(); this.sleeping = false; this.sleepReadyAt = 0; this.save(); }
       if (!open) this.rest.wake();
@@ -1558,7 +1568,7 @@ export class Game implements GameCtx {
       if (v?.kind === 'plane' && v.airborne) e.preventDefault();
     }, { signal });
     // mobilní prohlížeče beforeunload nevolají: uložit i při odchodu ze stránky a skrytí karty
-    window.addEventListener('pagehide', () => { this.startGuard?.away(true); if (!this.crashed) this.save(); }, { signal });
+    window.addEventListener('pagehide', () => { this.startGuard?.away(true); this.saveOnHide(); }, { signal });
     // návrat z mezipaměti prohlížeče (tlačítko Zpět): stránka běží dál a hlídá se zase
     window.addEventListener('pageshow', (e) => { if (e.persisted) this.startGuard?.away(document.hidden); }, { signal });
 
@@ -1626,12 +1636,30 @@ export class Game implements GameCtx {
       watch: () => this.toggleAutoWatch(),
     }, this.heroTrial);
     // skrytá karta: snímky stojí (requestAnimationFrame), siréna by zněla dál
-    document.addEventListener('visibilitychange', () => { this.startGuard?.away(document.hidden); if (document.hidden) { this.audio.stopSirens(); this.audio.stopIncidentSounds(); if (!this.crashed) this.save(); } }, { signal });
+    document.addEventListener('visibilitychange', () => {
+      this.startGuard?.away(document.hidden);
+      if (document.hidden) {
+        this.audio.stopSirens();
+        this.audio.stopIncidentSounds();
+        this.saveOnHide();
+      } else if (this.touch) {
+        clearMobileReturn();
+        if (this.resumeAfterLoss) {
+          this.resumeAfterLoss = false;
+          // Do návratu mohla stejný postup přepsat jiná karta.
+          if (markMobileReturn(checkSlot(), sessionMode(location.search), true)) location.reload();
+        }
+      }
+    }, { signal });
     this.input.onLockLost = () => { if (this.started && !this.paused && !this.photo.cameraMode && !this.cellExercise.active && !(this.custody.isDetained && this.outdoors)) this.setPaused(true); };
     if (isTouchDevice()) this.touch = new TouchControls(this.input);
     const sb = document.getElementById('settings-btn');
     if (sb) { sb.classList.remove('hidden'); sb.onclick = () => this.openSettings(); }
-    this.lookMenu = new LookMenu(() => this.player.look, (l) => { this.player.setLook(l); if (this.wanted.disguise(this.time.abs)) this.hud.notify(t('law.disguise'), 'good'); }, () => ({
+    this.lookMenu = new LookMenu(() => this.player.look, (l) => {
+      const before = this.player.look;
+      this.player.setLook(l);
+      if (changedClothes(before, this.player.look) && this.wanted.disguise(this.time.abs)) this.hud.notify(t('law.disguise'), 'good');
+    }, () => ({
       tram: careerRank(this.missions.ratings.tram), ambulance: careerRank(this.missions.ratings.ambulance),
       police: careerRank(this.missions.ratings.police),
     }), { get: () => this.settings.outfits, set: (outfits) => { this.settings = { ...this.settings, outfits }; this.storeSettings(); } });
@@ -1660,6 +1688,10 @@ export class Game implements GameCtx {
     contactShade.endFeet(0.72 - 0.06 * this.sky.night - 0.1 * wet);
   }
 
+  private updateMunicipalWear(): void {
+    syncMunicipalWear(this.player.avatar, this.waste.active || this.tow.isActive || this.roads.maintenance.active);
+  }
+
   /** světla vozidel v okolí kamery: auta provozu, hráčovo vozidlo, tramvaje, autobusy a vlaky */
   private updateBeams(dt: number): void {
     const B = this.beams, cam = this.camera.position, dark = this.vehicles.dark();
@@ -1674,17 +1706,17 @@ export class Game implements GameCtx {
         return (this.terrain.heightAt(x + Math.sin(h) * 12, z + Math.cos(h) * 12) - this.terrain.heightAt(x, z)) / 12;
       };
       const shells = ultraCars(), lamps = (s: CarSpec) => shells?.has(s.body) ? SHELL_LAMPS[s.body] : undefined, v = this.vehicles.current;
-      const real = ultraMode.active && !!v?.carSpec && this.outdoors;
+      const real = ultraMode.active && !!v?.carSpec && this.outdoors, smoothCone = this.settings.quality === 'medium';
       if (v?.carSpec) {
         const at = { ...beamOf(v.carSpec, v.externalModel || v.maintenance ? undefined : lamps(v.carSpec)), x: v.pos.x, y: v.pos.y + v.tilt.dy, z: v.pos.z, h: v.heading, slope: slope(v.pos.x, v.pos.y, v.pos.z, v.heading), rise: -Math.sin(v.tilt.pitch) };
         if (real) own = at;
-        B.add({ ...at, noCone: real, brake: v.braking, blink: v.blink, reverse: v.speed < -0.05 });
+        B.add({ ...at, noCone: real, smoothCone, brake: v.braking, blink: v.blink, reverse: v.speed < -0.05 });
       }
-      for (const c of this.roads.traffic.cars) if (near(c.x, c.z)) B.add({ ...beamOf(c.spec, lamps(c.spec)), x: c.x, y: c.y + (c.lift ?? 0), z: c.z, h: c.h, slope: slope(c.x, c.y, c.z, c.h), rise: c.tilt ? -Math.sin(c.tilt.pitch) : 0, brake: c.brake > 0, blink: litIndicator(c.blink, this.roads.traffic.t, c.id) });
-      for (const r of this.races?.lit ?? []) if (r.carSpec && near(r.pos.x, r.pos.z)) B.add({ ...beamOf(r.carSpec, lamps(r.carSpec)), x: r.pos.x, y: r.pos.y + r.tilt.dy, z: r.pos.z, h: r.heading, slope: slope(r.pos.x, r.pos.y, r.pos.z, r.heading), rise: -Math.sin(r.tilt.pitch), brake: r.braking });
+      for (const c of this.roads.traffic.cars) if (near(c.x, c.z)) B.add({ ...beamOf(c.spec, lamps(c.spec)), smoothCone, x: c.x, y: c.y + (c.lift ?? 0), z: c.z, h: c.h, slope: slope(c.x, c.y, c.z, c.h), rise: c.tilt ? -Math.sin(c.tilt.pitch) : 0, brake: c.brake > 0, blink: litIndicator(c.blink, this.roads.traffic.t, c.id) });
+      for (const r of this.races?.lit ?? []) if (r.carSpec && near(r.pos.x, r.pos.z)) B.add({ ...beamOf(r.carSpec, lamps(r.carSpec)), smoothCone, x: r.pos.x, y: r.pos.y + r.tilt.dy, z: r.pos.z, h: r.heading, slope: slope(r.pos.x, r.pos.y, r.pos.z, r.heading), rise: -Math.sin(r.tilt.pitch), brake: r.braking });
       for (const c of this.transitSys.cars) {
         if (c.kind === 'ferry' || !c.mesh.visible || !near(c.mesh.position.x, c.mesh.position.z)) continue;
-        this.transitSys.beams(c, slope, (b) => { B.add(b); });
+        this.transitSys.beams(c, slope, (b) => { b.smoothCone = smoothCone && b.wide; B.add(b); });
       }
     }
     // tramvaj, kterou řídí hráč
@@ -1703,12 +1735,14 @@ export class Game implements GameCtx {
       const r = this.detailRect();
       if (r && t.rect.maxX > r.minX && t.rect.minX < r.maxX && t.rect.maxZ > r.minZ && t.rect.minZ < r.maxZ) this.detail.dirty = true;
     };
-    w.onTileLoaded.push((t) => {
+    w.onRequiredTileLoaded((t) => {
       this.buildings.addTile(t.key, t.tx, t.tz, t.infos, t.render?.geo ?? null, t.data.pois, t.shops);
       this.collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
       this.collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
       this.collision.setFooting(t.key, footingOf(t.render?.roads));
       this.collision.setBanks(t.key, banksOf(t.render?.roads));
+    });
+    w.onTileLoaded.push((t) => {
       const tr = t.render?.trees;
       if (tr && dropTreesThroughDecks(tr, (x, z) => this.collision.bridges.deckAt(x, z), (x, z, h) => !!this.transitSys?.blocksFunicular(x, z, h))) {
         const g = createTreeTile(tr);
@@ -2106,6 +2140,7 @@ export class Game implements GameCtx {
       if (save.jobs.interrupted) this.hud.notify(t('mission.interrupted'), 'info');
       this.places.lucky = save.lucky;
       this.economy.money = save.money;
+      this.economy.log.splice(0, this.economy.log.length, ...(save.wallet ?? []));
       this.roads.trafficFineWarningUsed = save.trafficFineWarningUsed;
       this.roads.restoreDriverPoints(save.driverPoints);
       this.economy.tickets = save.tickets.map(tk => ({ ...tk, until: resumeUntil(tk.until, save.time, this.time.abs) }));
@@ -2144,7 +2179,9 @@ export class Game implements GameCtx {
     this.god.restoreWeather(save?.godClock);
     this.attractions.load(save?.attractions);
     this.vehicles.skydive.load(save?.skydive);
-    this.maps.waypoint = save?.waypoint ? this.restoredWaypoint(save.waypoint) : null;
+    // Po obnově odtahu už mapa vede k zaparkovanému vozu, pokud si hráč nezvolil vlastní cíl.
+    if (save?.waypoint) this.maps.waypoint = this.restoredWaypoint(save.waypoint);
+    else if (!this.tow.isActive) this.maps.waypoint = null;
     this.jobs.load(save?.walkingShift);
     this.trip.load(save?.trip);
     this.sport.load(save?.sportRecords);
@@ -2163,8 +2200,12 @@ export class Game implements GameCtx {
       sports: savedSports,
     });
     // Zkušební režim ani hra bez ukládání nesmí číst ani přepsat trvalý záznam.
-    this.custody.load(save?.law, save === null, this.heroTrial || !!checkSlot().problem);
-    this.arrestPatrol.load(save?.arrestPatrol);
+    if (this.activeRules.detentionCell) {
+      this.custody.load(save?.law, save === null, !!checkSlot().problem);
+      this.arrestPatrol.load(save?.arrestPatrol);
+    } else {
+      this.inactiveLaw = { law: save?.law, arrestPatrol: save?.arrestPatrol };
+    }
     // vzhled: volba v nastavení má přednost (změna v úvodní obrazovce nebo v interiéru, kde se hra neukládá),
     // save bez vzhledu (starší verze) = výchozí
     this.player.setLook(this.heroTrial ? HERO_LOOK : reconcileCareerUniform(
@@ -2195,6 +2236,7 @@ export class Game implements GameCtx {
     }
     this.god.afterLoad();
     this.missions.loadResumable(save?.jobs);
+    this.updateMunicipalWear();
     if (save?.tunnel) {
       const { id, vehicle } = save.tunnel;
       void this.roads.ready.then(() => {
@@ -2230,7 +2272,7 @@ export class Game implements GameCtx {
     this.statueFigures = null; // sochy po startu drží jen památky, a to do výměny
     this.world.loadGardens();
     this.audio.captions.enabled = this.settings.soundCaptions;
-    const custodyRestored = this.custody.restoreAfterLoad();
+    const custodyRestored = this.activeRules.detentionCell && this.custody.restoreAfterLoad();
     if (!custodyRestored && !this.airport.balloon.active) {
       const touring = this.interiors.municipal.restore(save?.municipal);
       if (!touring && save?.fantaHall) this.places.restoreFanta(save.fantaHall);
@@ -2325,6 +2367,19 @@ export class Game implements GameCtx {
   }
 
   private guard = new FrameGuard();
+  private resumeAfterLoss = false;
+
+  private saveOnHide(): void {
+    if (this.crashed) return;
+    const saved = this.save();
+    if (this.touch && !this.temporary && !isBenchmark(location.search)) this.markHiddenSave(saved === true);
+  }
+
+  private markHiddenSave(saved: boolean): void {
+    if (saved) markMobileReturn(checkSlot(), sessionMode(location.search), false);
+    else clearMobileReturn();
+  }
+
   private crashed = false;
   /** Krátký záběr na stojícího chodce; při chůzi, ve vozidle a v interiéru nic, aby nebral řízení z ruky. */
   private playerShot(kind: 'arrive' | 'done', step?: TripStepId): void {
@@ -2408,9 +2463,14 @@ export class Game implements GameCtx {
     this.audio.stopEngine();
     this.audio.stopSirens();
     let saved: boolean | null = null;
-    if (this.started && !this.heroTrial) try { saved = this.save(); } catch (e) { saved = false; console.error('uložení při pádu:', e); }
+    if (this.started && !this.temporary) try { saved = this.save(); } catch (e) { saved = false; console.error('uložení při pádu:', e); }
     this.input.uiOpen = true;
     this.input.unlock();
+    if (kind === 'gpu' && this.touch && !this.temporary && document.hidden && !isBenchmark(location.search)) {
+      // Druhý zápis změnil savedAt. Po uvolnění karty přežije jen značka v sessionStorage.
+      this.resumeAfterLoss = saved === true;
+      this.markHiddenSave(this.resumeAfterLoss);
+    }
     showCrash(kind, saved, () => this.openReport());
   }
 
@@ -2518,7 +2578,7 @@ export class Game implements GameCtx {
     this.drone?.readInput();
     if (this.activeRules.godMode && !this.time.live) { this.time.stepCalendar(this.god.calendarStep(elapsed)); this.time.step = Math.min(MAX_STEP, elapsed); }
     else this.time.update(dt);
-    this.wanted.update(this.time.abs, this.peds.watched() || this.arrestPatrol.sees);
+    this.wanted.update(this.time.abs, this.peds.watched() || (this.activeRules.detentionCell && this.arrestPatrol.sees));
     this.hud.holdWanted(this.custody.isDetained);
     this.locks.update(this.time);
     this.cameras.update(this.time.abs);
@@ -2651,6 +2711,7 @@ export class Game implements GameCtx {
     updateShopShutter(this.time.abs);
     this.signs.update();
     if (!this.floodScenario.active) this.tow.update(dt);
+    this.updateMunicipalWear();
     const unseen = this.city.eventParking.update(dt);
     if (unseen) {
       this.vehicles.clearClosedParking(unseen);
@@ -2661,11 +2722,13 @@ export class Game implements GameCtx {
     this.metro.update(dt);
     this.interiors.municipal.update(this.fading);
     this.interiors.update(this.city.weather.p.cloud, this.city.sun.elevation, dt);
-    this.custody.update(dt);
-    this.cellExercise.update(dt);
-    this.cellPastimes.update(dt);
+    if (this.activeRules.detentionCell) {
+      this.custody.update(dt);
+      this.cellExercise.update(dt);
+      this.cellPastimes.update(dt);
+    }
     this.raceLaw.update();
-    this.arrestPatrol.update(dt);
+    if (this.activeRules.detentionCell) this.arrestPatrol.update(dt);
     this.urnaExercise?.update(dt);
     if (!this.vehicles.current) this.audio.stopEngine();
 
@@ -2846,7 +2909,16 @@ export class Game implements GameCtx {
     this.input.endFrame();
     if (this.outdoorsOnFoot && Number.isFinite(this.player.pos.x + this.player.pos.y + this.player.pos.z)) this.safeSpot = { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z, heading: this.player.heading };
     this.autosave += dt;
-    if (this.autosave > 60) { this.autosave = 0; this.save(); }
+    // Až po dokončení celé operace (např. platba i vydání jízdenky), jeden zápis za snímek.
+    if (this.touch) {
+      const ride = this.vehicles.current ?? this.transitSys.riding ?? this.metro.scene;
+      if (ride !== this.lastRide) { this.lastRide = ride; this.saveAfterEvent = true; }
+    }
+    if (this.autosave > 60 || this.saveAfterEvent) {
+      this.saveAfterEvent = false;
+      this.autosave = 0;
+      this.save();
+    }
     this.lastCpu = performance.now() - t0;
     this.baseCpu = nextBaseCpu(this.baseCpu, this.lastCpu, this.streamMs);
     this.streamMs = 0;
@@ -3258,7 +3330,7 @@ export class Game implements GameCtx {
   save(manual = false): boolean {
     // Pérákova zkušební relace a společná procházka jsou dočasné a nikdy nemění běžný slot.
     if (this.temporary) return true;
-    if (!this.started || this.floodScenario?.active || (this.autoSaveOff && !manual)) return false;
+    if (!this.started || this.activeRules.flood || (this.autoSaveOff && !manual)) return false;
     const ok = manual && !this.activeRules.godMode ? this.trip.save((trip, money) => this.writeSave({ trip, money })) : this.writeSave();
     if (manual && ok) this.autoSaveOff = false;
     // automatické uložení selhalo (plné nebo vypnuté úložiště): upozornit jednou
@@ -3307,6 +3379,7 @@ export class Game implements GameCtx {
       tunnel: bore && !courierSpot ? { id: bore.id, vehicle: kind === 'car' || kind === 'van' || kind === 'taxi' ? kind : undefined } : undefined,
       ferry: this.ferryDriver.stats,
       pos: [s.x, s.z], height: s.y, lucky: this.places.lucky, heading: s.heading, money: this.economy.money,
+      wallet: this.economy.walletForSave(reward?.money),
       purchases: { euroCents: this.economy.euroCents, museumPass: this.places.museumDesk.pass },
       tickets: this.economy.tickets, photos: [...this.photo.taken], time: { day: this.time.day, seconds: this.time.seconds },
       waypoint: this.savedWaypoint(),
@@ -3327,8 +3400,8 @@ export class Game implements GameCtx {
       balloon,
       wanted: this.wanted.state,
       milestones: this.activeRules.godMode ? undefined : this.milestones.serialize(),
-      law: this.custody.currentState,
-      arrestPatrol: this.arrestPatrol.serialize(),
+      law: this.activeRules.detentionCell ? this.custody.currentState : this.inactiveLaw.law,
+      arrestPatrol: this.activeRules.detentionCell ? this.arrestPatrol.serialize() : this.inactiveLaw.arrestPatrol,
       ...reward,
     };
     const ok = writeSave(this.autoWatch?.active ? this.autoWatch.settle(data) : data);
@@ -3432,10 +3505,29 @@ export class Game implements GameCtx {
     }, tab);
   }
 
+  recovery?: { keep: () => void; lower: () => void; defer: () => void };
+
   /** Minulý běh se nepovedl nebo náhle skončil: tento start použije nižší úroveň (`nextStart`). */
-  private lowerFailedStart(recommended: Quality): void {
+  private lowerFailedStart(recommended: Quality, mobile: boolean): void {
     if (!this.startGuard) return;
-    const store = safeStorage(), failure = takeFailure(store, this.endedRuns);
+    const store = safeStorage(), level = guardedLevel(this.settings);
+    const deferred = mobile && takeDeferred(level);
+    const ended = mobile && endedMobileRun(store, this.endedRuns, level, deferred);
+    const failure = takeFailure(store, this.endedRuns);
+    if (mobile && (failure?.state === 'running' || (!failure && deferred))) {
+      if (store && level && ended && (!failure || (failure.level === level && !failure.own))) {
+        const choice = recoveryChoice(store, level);
+        if (choice) this.recovery = {
+          keep: choice.keep,
+          defer: () => deferRecovery(level),
+          lower: () => {
+            if (guardedLevel(this.settings) !== level) return;
+            this.setSettings({ ...applyPreset(this.settings, choice.lower), qualityChosen: true });
+          },
+        };
+      }
+      return;
+    }
     const { lowering: lowered, falls } = nextStart(this.settings, failure, readFalls(store), recommended, Date.now());
     saveFalls(store, falls);
     if (!lowered) return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clothesOf, OUTFITS, sanitizeOutfits, saveOutfit, wearClothes, wearOutfit } from '../../src/player/outfits';
+import { changedClothes, clothesOf, OUTFITS, sanitizeOutfits, saveOutfit, wearClothes, wearOutfit } from '../../src/player/outfits';
 import { DEFAULT_LOOK, PLAYER_BODIES, randomLook, sanitizeLook } from '../../src/player/playerLook';
 import { outfitOf, withBottom, withTop } from '../../src/player/playerWear';
 import { wearCareerUniform } from '../../src/player/careerUniforms';
@@ -9,6 +9,19 @@ import { mulberry32 } from '../../src/core/util';
 const PERSON = ['body', 'hair', 'skin', 'hairColor', 'eyes', 'beard', 'glasses', 'traits'] as const;
 
 describe('šatník hráče', () => {
+  it('přestrojením je změna oděvu nebo stejnokroje, nikoli výšky, tváře ani účesu', () => {
+    const own = sanitizeLook(DEFAULT_LOOK), police = wearCareerUniform(own, 'police-duty');
+    expect(changedClothes(own, { ...own })).toBe(false);
+    expect(changedClothes(own, { ...own, traits: '0' })).toBe(false);
+    expect(changedClothes(own, { ...own, traits: 'aaak', hair: 'bun', eyes: 0x333333 })).toBe(false);
+    expect(changedClothes(own, { ...own, top: own.top ^ 0xffffff })).toBe(true);
+    expect(changedClothes(own, wearOutfit(own, 'winter', undefined))).toBe(true);
+    expect(changedClothes(own, police)).toBe(true);
+    expect(changedClothes(police, { ...police, traits: 'k' })).toBe(false);
+    expect(changedClothes(police, wearCareerUniform(own, 'ems-duty'))).toBe(true);
+    expect(changedClothes(police, own)).toBe(true);
+  });
+
   it('převlečení nechá člověka a vrátí přesně uložené oblečení', () => {
     const r = mulberry32(5);
     for (let i = 0; i < 300; i++) {

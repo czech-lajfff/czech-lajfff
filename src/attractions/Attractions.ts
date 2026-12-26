@@ -111,7 +111,7 @@ interface VenueDoor {
 }
 
 /** vchody do placených míst (souřadnice OSM, vchod se přichytí ke stěně budovy) */
-const DOORS: readonly VenueDoor[] = [
+export const DOORS: readonly VenueDoor[] = [
   ...CATALOG_VISIT_DOORS.map(d => ({ ...d, checkAccess: true })),
   ...DISTRICT_DOORS,
   ...HOLESOVICE_DOORS,

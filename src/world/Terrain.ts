@@ -1,3 +1,4 @@
+import { gardenTerraces } from './castle/gardenDistance';
 import { bankHeight, terraceHeight, bankPart, type BankPart } from './vysehradBank';
 import { portalClipGlsl } from '../roads/portalClip';
 import { stefanikClipmap, stefanikTerrainJoin } from './stefanikTerrainJoin';
@@ -28,6 +29,7 @@ import { strossPavingMaskGlsl } from './strossPaving';
 import { groundShadeGlsl } from './groundShade';
 import { surfaceUniforms } from './surfaceWeather';
 import { QUAY_FAR, QUAY_RANGE, QUAY_UNDER, quayAt, type QuayField } from './quayCut';
+import { CHARLES_FOOT_MAX, CHARLES_WATER_CUT, charlesShoreFloor, footBox, footReachBox, footSegs, inCharlesFootCut, inCharlesWaterCut, nearCharlesFootWall, simplifyFootLine, type FootBox, type FootSeg } from './charlesFootCut';
 import { inWallCut, wallBits, type WallCut } from './weirWalls';
 import { inLockCut, lockCut, type LockSite } from './lockSites';
 import type { GroundSeason } from './seasons';
@@ -57,6 +59,8 @@ export const TERRAIN_UPLOAD_BYTES = 2048 * 4 * 256;
 
 /** Smíchov, Mánes a obě komory na Štvanici */
 const LOCKS = 4;
+/** úseky jižní paty Staroměstské mostecké věže a navazující zdi nájezdu */
+const CHARLES_FOOT = CHARLES_FOOT_MAX;
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
@@ -101,6 +105,10 @@ export class Terrain {
       /** dál od kamery se silnice nekreslí a ulici zastupuje malovaný terén (m) */
       uCutFar: { value: 0 },
       uQuayRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      /** jižní pata Staroměstské mostecké věže: úseky zdi, před nimiž se svah do Vltavy nekreslí */
+      uFoot: { value: Array.from({ length: CHARLES_FOOT }, () => new THREE.Vector4()) },
+      uFootN: { value: 0 },
+      uFootBox: { value: new THREE.Vector4(0, 0, -1, -1) },
       uCenter: { value: new THREE.Vector2() },
       uScale: { value: 1 },
       uOverview: { value: empty },
@@ -178,7 +186,22 @@ transformed.y = aMorph.z < 0.0 ? position.y : hh;`)
 float terrainWetClass = 0.0;
 uniform float uQuayFar; varying vec2 vQuay;
 uniform vec4 uLock[${LOCKS}]; uniform vec3 uLockHalf[${LOCKS}];
+uniform vec4 uFoot[${CHARLES_FOOT}]; uniform int uFootN; uniform vec4 uFootBox;
 uniform vec3 uWallAt; uniform vec2 uWallN;
+bool inCharlesFoot(vec2 p, float y) {
+  if (uFootN < 1 || y > 4.45) return false;
+  if (p.x < uFootBox.x || p.y < uFootBox.y || p.x > uFootBox.z || p.y > uFootBox.w) return false;
+  for (int i = 0; i < ${CHARLES_FOOT}; i++) {
+    if (i >= uFootN) break;
+    vec2 a = uFoot[i].xy, b = uFoot[i].zw, d = b - a, r = p - a;
+    float l2 = dot(d, d), t = dot(r, d) / max(l2, 1e-6);
+    if (t < -0.02 || t > 1.02) continue;
+    vec2 q = a + d * t, n = vec2(-d.y, d.x);
+    float side = dot(p - q, n) / max(length(d), 1e-6);
+    if (side > 0.04 && side < 8.0) return true;
+  }
+  return false;
+}
 uvec4 cutTexel(int k) { return texelFetch(uCarGrid, ivec2(k & ${CAR_GRID - 1}, ${WALL_ROW} + k / ${CAR_GRID}), 0); }
 ${STREET_CUT_GLSL}
 float wallBit(ivec2 c) {
@@ -238,6 +261,7 @@ int groundMaterialAt(vec2 uv) {
         // svah před lícem nábřežní zdi (quayCut.ts); terén se kreslí poslední, takže časný test hloubky zůstává
         .replace('#include <clipping_planes_fragment>', `if (distance(vWPos, cameraPosition) < uQuayFar && (vQuay.x < 0.0 && vWPos.y > vQuay.y - ${QUAY_UNDER} || inLock(vWPos.xz))) discard;
 if (distance(vWPos.xz, cameraPosition.xz) < uCutFar && inStreetCut(vWPos.xz)) discard;
+if (inCharlesFoot(vWPos.xz, vWPos.y)) discard;
 #include <clipping_planes_fragment>`)
         .replace('#include <map_fragment>', `if (inCanalCut(vWPos.xz)) discard;
 vec2 ouv = (vWPos.xz - uOvRect.xy) / uOvRect.zw;
@@ -296,6 +320,7 @@ if (bed > 0.0) {
   vec3 flower = nMid.g < 0.42 ? vec3(0.62, 0.05, 0.07) : nMid.g < 0.56 ? vec3(0.8, 0.5, 0.06) : vec3(0.5, 0.2, 0.5);
   gc = mix(gc, mix(vec3(0.085, 0.06, 0.042), mix(vec3(0.1, 0.19, 0.05), flower, smoothstep(0.45, 0.6, nFine.b)), uLitter.y), min(1.0, bed * 1.5));
 }
+${gardenTerraces}
 diffuseColor.rgb *= gc;
 float dn = nMid.r*0.5 + nFine.g*0.3 + nWide.b*0.4;
 // Diskrétní R8 maska má stejný výřez jako detailní barva. Nejdřív se vybere
@@ -561,6 +586,47 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     else this.applyDrawRange();
   }
 
+  /** Svahy po stranách Staroměstské mostecké věže; výšky v terrain.bin se nemění. */
+  setCharlesFootCut(line: readonly (readonly [number, number])[], north: readonly (readonly [number, number])[] = []): void {
+    // Mezi oběma zdmi leží věž. Spojnice přes průjezd nesmí vyříznout dlažbu.
+    const simple = simplifyFootLine(line);
+    const segsIn = [...footSegs(simple), ...footSegs(north)].slice(0, CHARLES_FOOT);
+    const n = segsIn.length;
+    const segs = this.uniforms.uFoot.value as THREE.Vector4[];
+    for (let i = 0; i < CHARLES_FOOT; i++) {
+      if (i < n) segs[i].set(segsIn[i][0], segsIn[i][1], segsIn[i][2], segsIn[i][3]);
+      else segs[i].set(0, 0, 0, 0);
+    }
+    this.uniforms.uFootN.value = n;
+    const box = n ? footBox([...simple, ...north]) : [0, 0, -1, -1] as const;
+    (this.uniforms.uFootBox.value as THREE.Vector4).set(box[0], box[1], box[2], box[3]);
+    this.charlesFoot = n ? { segs: segsIn, box, reach: footReachBox(segsIn, CHARLES_WATER_CUT) } : null;
+  }
+
+  /** Stejný ořez jako shader: svah před zdmi nájezdu se nekreslí. */
+  inCharlesFoot(x: number, z: number, y = this.heightAt(x, z)): boolean {
+    return this.charlesFoot ? inCharlesFootCut(x, z, y, this.charlesFoot.segs, this.charlesFoot.box) : false;
+  }
+
+  /** U ořezané paty lem hladiny sahá ke zdi, terén tam vodu nedrží. */
+  charlesShoreFloorAt(x: number, z: number): number {
+    const height = this.heightAt(x, z);
+    return charlesShoreFloor(height, this.waterLevelAt(x, z), this.inCharlesFoot(x, z, height));
+  }
+
+  /** Lem u zdí nájezdu cesty ani dům nestáhnou od paty. */
+  keepCharlesShore(x: number, z: number): boolean {
+    return this.charlesFoot ? nearCharlesFootWall(x, z, this.charlesFoot.segs, this.charlesFoot.box) : false;
+  }
+
+  /** Ořez i okolí buňky hloubky: svah se tam nekreslí, voda proto nesmí prosvítat. */
+  charlesWaterCut(x: number, z: number): boolean {
+    if (!this.charlesFoot) return false;
+    const { segs, box, reach } = this.charlesFoot;
+    if (x < reach[0] || z < reach[1] || x > reach[2] || z > reach[3]) return false;
+    return inCharlesWaterCut(x, z, this.heightAt(x, z), segs, box, reach);
+  }
+
   /** pole od nábřežních zdí: před jejich lícem se terén nad hladinou nekreslí (výšky pro kolize se nemění) */
   setQuays(f: QuayField): void {
     this.quays = f;
@@ -612,6 +678,7 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   }
 
   private quays: QuayField | null = null;
+  private charlesFoot: { segs: FootSeg[]; box: FootBox; reach: FootBox } | null = null;
   /** vzdálenost od řezu za lícem zdi; záporná = svah se nekreslí a voda tu nesmí být průhledná */
   quayAt(x: number, z: number): number {
     if (this.locks.some((l) => inLockCut(l, x, z)) || (this.walls && inWallCut(this.walls, x, z))) return -1;

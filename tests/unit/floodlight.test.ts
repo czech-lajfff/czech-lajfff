@@ -1,5 +1,4 @@
-import { BLACK_TOWER, EAST_GATE, FOREWALL } from '../../src/world/castle/blackTowerPlan';
-import { LOBKOWICZ } from '../../src/world/castle/lobkowiczPlan';
+import { EAST, EAST_GATE, EAST_RING, FOREWALL, TOWER_RING } from '../../src/world/castle/blackTowerPlan';
 import { PALACE_PARTS } from '../../src/world/castle/castlePlan';
 import { toWorld } from '../../src/world/castle/castleMesh';
 import { describe, expect, it } from 'vitest';
@@ -75,7 +74,9 @@ describe('noční nasvícení památek', () => {
 
   it('Ultra: Hrad po půlnoci zhasne, ostatní památky svítí dál a po snímku je vše zpět', () => {
     const inside = FLOODLIT.filter((q) => zoneMask([CASTLE_AREA], q.x, q.z) === 1).map((q) => q.name);
-    expect(inside).toHaveLength(7);
+    expect(inside).toHaveLength(9);
+    expect(inside).toContain('Pražský hrad: Lobkowiczký palác');
+    expect(inside).toContain('Pražský hrad: Černá věž');
     expect(inside.every((n) => /hrad|Víta|Jiří/.test(n))).toBe(true);
     expect([18, 23.9, 0, 5].map(castleLit)).toEqual([true, true, false, false]);
     const half = floodUniforms.uFloodB.value, before = half.map((b) => b.x);
@@ -84,16 +85,48 @@ describe('noční nasvícení památek', () => {
     expect(floodUniforms.uFloodUltra.value.x).toBeGreaterThan(0);
     evening();
     const night = ultraFlood(1);
-    expect(half.filter((b) => b.x === 0)).toHaveLength(7);
+    expect(half.filter((b) => b.x === 0)).toHaveLength(9);
     night();
     expect(half.map((b) => b.x)).toEqual(before);
     expect(floodUniforms.uFloodUltra.value.toArray()).toEqual([0, 0]);
   });
 
+  it('stín římsy omezuje jen reflektory paláce a Černé věže, nikoli překrývající se zóny', () => {
+    const m = new THREE.MeshStandardMaterial(); applyFloodlight(m, 'buildings');
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    m.onBeforeCompile(sh as never, null as never);
+    const [, a, b] = /if \(i == (\d+) \|\| i == (\d+)\) zone \*= belowCornice;/.exec(sh.vertexShader)!;
+    const zones = FLOODLIT.filter(z => z.name !== 'sv. Mikuláš (Staré Město)');
+    expect([zones[+a].name, zones[+b].name]).toEqual(['Pražský hrad: Lobkowiczký palác', 'Pražský hrad: Černá věž']);
+    expect(sh.vertexShader).toContain('m = max(m, zone);');
+  });
+
+  it('ohradní zeď od Černé věže až k bráně nedostane reflektor paláce', () => {
+    for (const mode of ['buildings', 'blocks'] as const) {
+      const m = new THREE.MeshStandardMaterial(); applyFloodlight(m, mode);
+      const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      m.onBeforeCompile(sh as never, null as never);
+      const gate = new Function('u', 'v', mode === 'buildings' ? 'vHackWorld' : 'vLodP', 'return ' + /bool gate = (.*);/.exec(sh.fragmentShader)![1]);
+      const checkEdge = (a: readonly number[], b: readonly number[], y: number, masked: boolean) => {
+        let errors = 0;
+        for (let i = 0; i <= 10000; i++) {
+          const t = i / 10000;
+          if (gate(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, { y }) !== masked) errors++;
+        }
+        expect(errors, mode).toBe(0);
+      };
+      // Půdorysy se v napojení překrývají. Zeď včetně korunní desky zůstane ve stínu, věž nad ní svítí.
+      checkEdge(EAST_RING[3], EAST_RING[2], EAST.top, true);
+      checkEdge(EAST_RING[3], EAST_RING[2], EAST.top + 0.08, true);
+      checkEdge(TOWER_RING[1], TOWER_RING[2], 70, false);
+      expect(gate(365, 3, { y: EAST.top })).toBe(false);
+    }
+  });
+
   it('Ultra: podrobné průčelí Hradu leží celé v zóně, která po půlnoci zhasne, Staroměstská mostecká věž mimo ni', () => {
     const lit: string[] = [];
     for (const [id, part] of PALACE_PARTS) {
-      if ([LOBKOWICZ, BLACK_TOWER, FOREWALL, EAST_GATE].includes(id)) continue; // východní konec Hradu má v Ultra flood: 0
+      if (id === FOREWALL || id === EAST_GATE) continue;
       const { walls, slopes } = part();
       for (const [u, v] of [...walls.flatMap((w) => w.p), ...slopes.flatMap((q) => [...q.eave, ...q.ridge])]) {
         const [x, z] = toWorld(u, v), on = 1 - zoneMask([CASTLE_AREA], x, z);
@@ -156,8 +189,8 @@ describe('noční nasvícení památek', () => {
     for (const t of TOWERS) if (t.key !== 'belvedere') expect(zoneMask([q], t.c[0], t.c[1]), t.key).toBe(0);
   });
 
-  it('katalog zón: jména jsou vyplněná a jedinečná, zón je 26', () => {
-    expect(FLOODLIT).toHaveLength(26);
+  it('katalog zón: jména jsou vyplněná a jedinečná, zón je 28', () => {
+    expect(FLOODLIT).toHaveLength(28);
     const names = FLOODLIT.map(z => z.name);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(name.trim().length).toBeGreaterThan(0);

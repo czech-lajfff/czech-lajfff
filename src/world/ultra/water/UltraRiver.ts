@@ -32,7 +32,7 @@ export class UltraRiver {
   private level = 0;
 
   constructor(private ctx: UltraWaterContext) {
-    const { water, terrain, bridges } = ctx, depth = riverDepth(terrain.water, (x, z) => terrain.floorAt(x, z), (x, z) => terrain.quayAt(x, z));
+    const { water, terrain, bridges } = ctx, depth = riverDepth(terrain.water, (x, z) => terrain.floorAt(x, z), (x, z) => terrain.quayAt(x, z), (x, z) => terrain.charlesWaterCut(x, z));
     const depthMap = new THREE.DataTexture(depth.data, depth.width, depth.height, THREE.RedFormat);
     depthMap.minFilter = depthMap.magFilter = THREE.LinearFilter;
     depthMap.unpackAlignment = 1;

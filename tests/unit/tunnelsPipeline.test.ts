@@ -94,6 +94,18 @@ describe('tunnels: ověřená osa a niveleta tunelu', () => {
     expect(rows[4].split(',')).toEqual(['15.00', '5.00', '20.00', '103.00', '103.40', '103.00', '102.60']);
   });
 
+  it('změna šířky v Blance posune vzorky DMR na obou okrajích bez změny nivelety', () => {
+    const profile = (width: number | number[]) => modelProfile(
+      [5, 15, 25].map(z => ({ x: 10, z })), terrainGrid(), width, [], undefined, [], { incline: 0 });
+    const rows = profile([4, 8]);
+    expect(rows[3].split(',').slice(4)).toEqual(['103.90', '103.50', '103.10']);
+    expect(rows[4].split(',').slice(4)).toEqual(['104.80', '104.00', '103.20']);
+    const axis = (row: string) => row.split(',').slice(0, 4);
+    expect(rows.map(axis)).toEqual(profile(4).map(axis));
+    expect(() => profile([4])).toThrow(/počet šířek/);
+    expect(() => profile([4, NaN])).toThrow(/Neplatná šířka/);
+  });
+
   it('modelProfile odvodí sklon portálů z průjezdných příjezdových cest', () => {
     const pts: Point[] = [{ x: 5, z: 5, k: 1 }, { x: 5, z: 20, k: 2 }];
     const ways: AccessWay[] = [

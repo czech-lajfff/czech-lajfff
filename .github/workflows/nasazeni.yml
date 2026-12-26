@@ -38,6 +38,7 @@ jobs:
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
       nasadit: ${{ steps.commit.outputs.nasadit }}
+      pokus: ${{ steps.commit.outputs.pokus }}
       spravce: ${{ vars.PRIVACY_CONTROLLER }}
       kontakt: ${{ vars.PRIVACY_CONTACT }}
     steps:
@@ -66,6 +67,7 @@ jobs:
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "nasadit=$nasadit" >> "$GITHUB_OUTPUT"
+          echo "pokus=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # Spouští kód projektu a jeho závislosti, proto nemá prostředí ani tajné hodnoty.
   sestaveni:
@@ -139,6 +141,12 @@ jobs:
       SHA: ${{ needs.over.outputs.sha }}
       WRANGLER: deploy/cloudflare/node_modules/wrangler/bin/wrangler.js
     steps:
+      # „Re-run failed jobs“ neopakuje job „over“ a vzal by staré sestavení, i když už mezitím běží novější verze.
+      - name: Celý běh
+        env:
+          POKUS: ${{ needs.over.outputs.pokus }}
+        run: |
+          [ "$POKUS" = "$GITHUB_RUN_ATTEMPT" ] || { echo "::error::Opakovat jde jen celý běh (Re-run all jobs). Nic se nenasadí."; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.over.outputs.sha }}

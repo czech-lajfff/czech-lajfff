@@ -150,7 +150,7 @@ export class ShoreWater {
   };
 
   /** Zkrátí lem před cestami, které leží na terénu pod hladinou; vrátí čísla změněných dílů. */
-  trim(ways: Iterable<{ p: ArrayLike<number>; w: number }>, floorAt: (x: number, z: number) => number, levels: ArrayLike<number>): number[] {
+  trim(ways: Iterable<{ p: ArrayLike<number>; w: number }>, floorAt: (x: number, z: number) => number, levels: ArrayLike<number>, keepAt?: (x: number, z: number) => boolean): number[] {
     const limits = new Map<number, number>();
     for (const { p, w } of ways) {
       const r = w / 2 + KERB;
@@ -166,6 +166,8 @@ export class ShoreWater {
             const mx = (q[4] + q[6] - q[0] - q[2]) / 2, mz = (q[5] + q[7] - q[1] - q[3]) / 2, side = Math.sign(ex * mz - ez * mx) || 1;
             const d = side * (ex * (z - q[1]) - ez * (x - q[0])) / len, edge = Math.max(0, d - r);
             if (d < -r || edge >= Math.max(Math.hypot(q[4] - q[2], q[5] - q[3]), Math.hypot(q[6] - q[0], q[7] - q[1]))) continue;
+            // u zdi, před níž terén chybí, lem zůstane až u paty
+            if (keepAt?.(q[0], q[1]) || keepAt?.(q[2], q[3]) || keepAt?.(q[4], q[5]) || keepAt?.(q[6], q[7])) continue;
             const nx = -side * ez / len, nz = side * ex / len, level = levels[pool];
             // cesta nad hladinou lemu nevadí, kryje ho terén
             const floor = floorAt(x, z);
@@ -180,6 +182,8 @@ export class ShoreWater {
     const changed: number[] = [];
     for (const [id, limit] of limits) {
       const { q } = this.parts[id];
+      // Široký lem před Křižovnickým náměstím přechází přes celou zeď. Všechny čtyři rohy leží mimo její pás.
+      if (keepAt?.((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4)) continue;
       let cut = false;
       for (const [a, b] of [[0, 6], [2, 4]]) {
         const wide = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]);

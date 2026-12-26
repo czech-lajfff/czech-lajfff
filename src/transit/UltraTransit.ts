@@ -205,7 +205,7 @@ function dryCoach(c: Section['spec']): THREE.Matrix4 {
 }
 
 /** místa k sezení i stání ve všech článcích vozu a místo řidiče */
-function cabinOf(sections: readonly Section[]): UltraCabin {
+export function cabinOf(sections: readonly Section[]): UltraCabin {
   const v = new THREE.Vector3(), first = sections[0].spec;
   const seats = sections.flatMap((s) => coachSeats(s.spec, true).map((p) => ({ ...p, turn: 0, s })));
   // nejdřív místa u dveří ve všech článcích, pak ulička
@@ -214,9 +214,10 @@ function cabinOf(sections: readonly Section[]): UltraCabin {
   return {
     seats: seats.length, stands: stands.length, light: 0,
     front: { matrix: sections[0].matrix, floor: first.floor, half: first.half },
-    place(slot, standing, out) {
+    seatPitch: (slot) => -Math.asin(seats[slot].s.matrix.elements[9]),
+    place(slot, standing, out, lift = 0) {
       const { x, y, z, turn, s } = (standing ? stands : seats)[slot];
-      out.copy(v.set(x, y, z).applyMatrix4(s.matrix));
+      out.copy(v.set(x, y + lift, z).applyMatrix4(s.matrix));
       return heading(s) + turn;
     },
     grip: (slot, by, moving) => (by ? gripTurned(stands[slot].s.spec, stands[slot], by, moving) : stands[slot].grip),

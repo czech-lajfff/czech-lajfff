@@ -20,7 +20,7 @@ import { STATION_VENT_FACADE } from './stationVentsFacade';
 import { PROFILE_FLAG, PROFILE_STYLE_FLAG, profileFacadeGLSL } from './modernFacadeProfile';
 import { NOVA_SCENA_FACADE } from './novaScenaFacade';
 import { GLASS_DAY_GLSL, GLASS_GLSL, GLASS_VARIES, STREET_MIRROR_GLSL } from './windowGlass';
-import { CASTLE_FACADE, CASTLE_FAR, CASTLE_FAR_SURFACE } from './castle/castleFacade';
+import { CASTLE_DATUM, CASTLE_STREET_SCALE, CASTLE_FACADE, CASTLE_FAR, CASTLE_FAR_SURFACE } from './castle/castleFacade';
 import { nightOnly, withNightVariant } from './nightVariant';
 import { FarSlotIndex, NearFacadeIndex } from './nearFacadeIndex';
 import * as THREE from 'three';
@@ -195,7 +195,7 @@ function makeMaterial(nightUniform: { value: number }, litUniform: { value: THRE
     sh.uniforms.uFireActive = fire.active;
     sh.uniforms.uFireSoot = fire.soot;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aFac; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat out highp uint vShopPlan;' + nightOnly('varying vec3 vHackWorld;'))
+      .replace('#include <common>', '#include <common>\nattribute vec4 aFac; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat out highp uint vShopPlan;' + nightOnly('varying vec3 vHackWorld; varying float vLampHeight;'))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + roofSnowVertex)
       // osy oken na délku průčelí a patra na výšku po okap (world/facade.ts): celá okna na nároží i pod střechou.
       // Na stěně jsou konstantní, proto se počítají ve vrcholech. vWal = (rozteč os, výška patra, okap, styl).
@@ -219,6 +219,8 @@ if (len >= ${f1(SHOP_PACK_MIN)}) {
 }
 float profile = max(0.0, floor(len / ${f1(PROFILE_FLAG)}));
 len -= profile * ${f1(PROFILE_FLAG)};
+float castleStreet = profile == ${f1(CASTLE_FACADE.code)} ? fract(facadeCode) : 0.0;
+facadeCode -= castleStreet;
 vFac = vec4(wallU, aFac.y, len, streetCode * 0.25);
 {
   float style = floor(facadeCode / ${f1(STYLE_FLAG)}), H = facadeCode - style * ${f1(STYLE_FLAG)};
@@ -226,6 +228,7 @@ vFac = vec4(wallU, aFac.y, len, streetCode * 0.25);
   float fh = H > 1.5 ? (H - ${f1(FLOOR_H)}) / max(1.0, floor((H - ${f1(FLOOR_H)}) / ${f1(FLOOR_H)} + ${BAY_ROUND})) : ${f1(FLOOR_H)};
   vWal = vec4(bay, fh, H, style + profile * ${f1(PROFILE_STYLE_FLAG)});
 }` + nightOnly(`
+vLampHeight = castleStreet > 0.0 ? aFac.y + ${f1(CASTLE_DATUM)} - castleStreet * ${f1(CASTLE_STREET_SCALE)} : aFac.y;
 vec4 hackWorld = vec4(transformed, 1.0);
 #ifdef USE_BATCHING
 hackWorld = batchingMatrix * hackWorld;
@@ -237,7 +240,7 @@ vHackWorld = (modelMatrix * hackWorld).xyz;`));
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform highp int uRoomsOpen, uDiningOpen; uniform vec4 uShopShutterLine; uniform float uShopShutterOn; uniform float uShopShutterDrop; uniform float uNight; uniform float uPaneRough; uniform vec2 uLit; uniform vec4 uFireWindows[4]; uniform vec2 uFireNormal; uniform vec4 uFireBounds; uniform float uFireActive; uniform float uFireSoot; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat in highp uint vShopPlan;
-${nightOnly('varying vec3 vHackWorld;')}
+${nightOnly('varying vec3 vHackWorld; varying float vLampHeight;')}
 ${surfaceAtlasGlsl}
 float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 ${roomOpenGlsl}${diningRoomGLSL}${GLASS_GLSL}${STREET_MIRROR_GLSL}`)
@@ -703,7 +706,7 @@ if (uNight > 0.02 && abs(vLodN.y) < 0.3) {
 #endif
   // řady oken Hradu kreslí až castleFacade.ts za barvou
 #ifdef USE_COLOR_ALPHA
-  if (code > ${f1(CASTLE_FAR)} && code < ${f1(CASTLE_FAR + 15)}) lodWin = 0.0;
+  if (code >= ${f1(CASTLE_FAR)} && code < ${f1(CASTLE_FAR + 15)}) lodWin = 0.0;
 #endif
   // Nad okapem spojeného pásu je slepá výplň, na všech úrovních mřížky.
   if (vLodP.y > vLodEave) lodWin = 0.0;

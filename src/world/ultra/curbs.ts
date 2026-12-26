@@ -1,11 +1,11 @@
 // Obrubníky Ultra: většina ulic má chodník v datech jako samostatnou cestu, pás vozovky pak nemá schod. Síť se nemění;
 // z hotové geometrie se dopočte atribut `aCurb` a schod kreslí shader silnic jako vozovku zapuštěnou pod úroveň chodníku.
 //   vozovka: x = vzdálenost k nejbližšímu přechodu (m, nejvýš FAR), y = 1 na kraji, kde má být obrubník
-//   přechod: x = délka pásu (m)
+//   přechod: x = délka pásu (m), 0 pro pevný začátek pruhů
 //   cesta: x, y = vzdálenost ke konci a začátku pásu, na který nic nenavazuje (jinak JOINED); okraj sněhu tu není rovný (snowShader.ts)
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../data/worldCodec.mjs';
-import { KIND, STREET_FLOOR } from '../../roads/roadGeometry';
+import { FIXED_ZEBRA, KIND, STREET_FLOOR } from '../../roads/roadGeometry';
 
 /** dál už přechod obrubník nesnižuje */
 export const FAR = 16;
@@ -141,7 +141,7 @@ export function addCurbs(geos: THREE.BufferGeometry[], isFree: (x: number, z: nu
     for (let i = 0; i < n; i++) if (kindOf(p, i) === KIND.zebra) length.set(root(i), Math.max(length.get(root(i)) ?? 0, p.road[i * 4 + 1]));
     for (let i = 0; i < n; i++) {
       const k = kindOf(p, i), x = p.pos[i * 3], z = p.pos[i * 3 + 2];
-      if (k === KIND.zebra) out[i * 2] = length.get(root(i))!;
+      if (k === KIND.zebra && !(p.road[i * 4 + 3] & FIXED_ZEBRA)) out[i * 2] = length.get(root(i))!;
       if (k !== KIND.carriage) continue;
       const u = p.road[i * 4], l = Math.hypot(dir[i * 2], dir[i * 2 + 1]) || 1, side = (Math.sign(u) * 0.8) / l;
       out[i * 2] = toZebra(x, z);

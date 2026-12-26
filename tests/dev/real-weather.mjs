@@ -20,7 +20,7 @@ console.log('prohlížeč:', engine, b.version());
 const base = process.env.GAME_URL ?? 'http://localhost:5174/';
 const fails = [];
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ': ' + info : ''}`); if (!ok) fails.push(name); };
-const API = /api\.open-meteo\.com/;
+const API = (url) => url.origin === 'https://api.open-meteo.com';
 
 /** spustí hru v chvíli `when` (s od 1. 1. 1970, null = teď) s odpovědí `reply` (objekt, 'hang' = server neodpoví) */
 async function open({ when = null, reply = null, query = '?weather=real', offline = false }) {
@@ -175,7 +175,7 @@ if (!only || only.includes('oznameni')) {
   const title = base + '?weather=real&title=1&quality=low';
   await ready(title);
   const note = page.locator('#weather-note');
-  check('první návštěva: oznámení v nabídce, zatím bez dotazu', await note.isVisible() && (await note.innerText()).includes('Open-Meteo.com') && !calls.length, String(calls.length));
+  check('první návštěva: oznámení v nabídce, zatím bez dotazu', await note.isVisible() && /(?:^|\s)Open-Meteo\.com\.(?:\s|$)/.test(await note.innerText()) && !calls.length, String(calls.length));
   await page.screenshot({ path: `${out}/oznameni.jpg`, quality: 88 });
   await page.click('#settings-btn');
   await page.selectOption('#set-weather', 'climate');

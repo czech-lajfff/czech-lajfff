@@ -41,7 +41,7 @@ const count = (v: unknown): number => typeof v === 'number' && Number.isSafeInte
 export function sanitizeJobs(value: unknown, legacy: Record<string, unknown> = {}): Jobs {
   const jobs = record(value), stats = record(jobs.stats), taxi = record(stats.taxi), i = record(jobs.interrupted);
   const maxStep = i.kind === 'courier' ? 3 : i.kind === 'taxi' ? 4 : 15; // složky mají cílů víc podle případu
-  const interrupted: Jobs['interrupted'] = interruptible.includes(i.kind as InterruptedKind) &&
+  let interrupted: Jobs['interrupted'] = interruptible.includes(i.kind as InterruptedKind) &&
     typeof i.id === 'string' && i.id.length > 0 && i.id.length <= 64 &&
     typeof i.step === 'number' && Number.isInteger(i.step) && i.step >= 0 && i.step <= maxStep
     ? { kind: i.kind as InterruptedKind, id: i.id, step: i.step } : null;
@@ -57,6 +57,8 @@ export function sanitizeJobs(value: unknown, legacy: Record<string, unknown> = {
         bestPay: count(c.bestPay), bestStars: Math.min(5, count(c.bestStars)) } } : {}) };
   }
   const inspector = readShift(jobs.inspector), employment = readEmployment(jobs.employment), duty = readDuty(jobs.duty), courierRun = readCourierRun(jobs.courierRun), taxiDuty = readTaxi(jobs.taxi);
+  // Novější uložení s rozvozem stopu přerušení neobsahují. Když rozvoz nejde přečíst, hráč se to dozví.
+  if (!interrupted && jobs.courierRun != null && !courierRun) interrupted = { kind: 'courier', id: 'courier', step: 0 };
   return { version: 1, ratings, ...(inspector ? { inspector } : {}), ...(employment ? { employment } : {}), ...(duty ? { duty } : {}), ...(courierRun ? { courierRun } : {}), ...(taxiDuty ? { taxi: taxiDuty } : {}), stats: { taxi: { completed: count(taxi.completed), earned: count(taxi.earned),
     lastStars: Math.min(5, count(taxi.lastStars)) },
     courier: courierStats(stats.courier ?? legacy.courier) }, interrupted };

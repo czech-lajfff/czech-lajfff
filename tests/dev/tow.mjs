@@ -83,6 +83,7 @@ try {
     await wait(() => window.game.vehicles.current === window.game.tow.truck);
     await prompt('e', 'Přijmout zakázku');
     await wait(() => window.game.tow.mission?.step === 0 && !!window.game.maps.missionPoint);
+    await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
     const target = await ev(() => {
       const g = window.game, s = g.tow.target;
       const found = g.parking.slotsNear(s.x, s.z, 0.2).length === 1;
@@ -150,21 +151,28 @@ try {
     await page.keyboard.up('w');
     const followed = await ev(([x, , z]) => {
       const t = window.game.tow, v = t.truck;
+      // Podvozek i náklad se na svahu naklánějí společně. Měř v souřadnicích podvozku.
+      const chassis = t.matrix.clone();
+      t.batch.mesh.getMatrixAt(0, chassis);
+      const offset = v.pos.clone().setFromMatrixPosition(chassis).sub(v.pos);
+      offset.y -= v.tilt.dy;
+      if (offset.length() >= 0.02) throw Error(`Podvozek je mimo polohu vozu o ${offset.length()} m`);
       t.batch.mesh.getMatrixAt(2, t.matrix);
-      const m = t.matrix.elements;
+      const m = chassis.invert().multiply(t.matrix).elements;
       const wheel = t.batch.wheelData.image.data;
       if (Math.abs(wheel[0]) < 0.001 || wheel[8] !== 0 || wheel[9] !== 1 || wheel[10] !== 0 || wheel[11] !== 1)
         throw Error('Kola plošiny se mají otáčet, náklad je nehybný');
       if (!t.lamps.mesh.visible) throw Error('Jedoucí odtah má vlastní světla');
-      return Math.hypot(v.pos.x - x, v.pos.z - z) > 0.35 &&
-        Math.abs(Math.hypot(m[12] - v.pos.x, m[14] - v.pos.z) - 2.52) < 0.02 &&
-        Math.abs(m[13] - v.pos.y - 0.94) < 0.02;
+      return { moved: Math.hypot(v.pos.x - x, v.pos.z - z), cargo: m.slice(12, 15) };
     }, before);
-    assert.ok(followed, 'Přepravovaný vůz má pevnou matici vůči pohybující se plošině');
+    assert.ok(followed.moved > 0.35, `Plošina má po naložení vyjet, ujela ${followed.moved} m`);
+    const [cx, cy, cz] = followed.cargo;
+    assert.ok(Math.hypot(cx, cy - 0.94, cz + 2.52) < 0.02, `Náklad na plošině má chybnou polohu ${followed.cargo}`);
     const money = await ev(() => { const g = window.game; if (!g.save(true)) throw new Error('uložení selhalo'); return g.economy.money;
     });
     await start();
     await wait(() => window.game.tow.batch?.count === 3);
+    await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
     assert.ok(await ev(() => window.game.maps.waypoint === window.game.tow.marker && !!window.game.tow.marker));
     await prompt('f', /odtahový vůz/i);
     await wait(() => window.game.vehicles.current === window.game.tow.truck && window.game.tow.mission?.step === 1);
@@ -177,6 +185,7 @@ try {
     await prompt('e', 'Složit auto na odstavné parkoviště');
     await wait(() => window.game.tow.mission?.progress > 0.5);
     await wait(() => window.game.tow.completed === 1 && window.game.tow.batch.count === 2 && !window.game.maps.missionPoint);
+    await page.waitForFunction(() => window.game.player.avatar.duty === null);
     assert.equal(await ev(() => window.game.economy.money), money + 3800);
     await page.keyboard.press('e');
     await sim(0.25);

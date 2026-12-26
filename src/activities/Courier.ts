@@ -457,6 +457,7 @@ export class Courier implements ResumableJob {
     const [first] = orders;
     if (!this.begin(orders)) return;
     this.van = o.groceries ? this.vehicles.current : null;
+    this.rememberRide(); // uložit lze i před prvním krokem simulace
     this.emptyPayloadKg = this.van?.payloadKg ?? 0;
     this.prepSeconds = this.prepLeft = o.groceries ? (this.realistic ? 90 + orders.length * 30 : 8)
       : courierPreparationSeconds(o.shop.kind ?? 'restaurant', orders.length, this.realistic);
@@ -527,6 +528,12 @@ export class Courier implements ResumableJob {
   /** panel kreslí rámec zakázek */
   panel(): null { return null; }
 
+  private rememberRide(): void {
+    const v = this.vehicles.current;
+    if (v && !v.bore && (this.van ? v === this.van : RUN_VEHICLES.some((k) => k === v.kind)))
+      this.ride = { vehicle: v, x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.heading };
+  }
+
   saveJob(): Pick<Jobs, 'courierRun'> {
     const o = this.order, m = this.missions.current, r = this.ride;
     if (!o || !m || m.id !== this.missionId) return {};
@@ -539,6 +546,7 @@ export class Courier implements ResumableJob {
     }));
     return { courierRun: { groceries: o.groceries, basket: o.basket, realistic: this.realistic,
       shop: { x: o.shop.x, z: o.shop.z, kind: o.shop.kind ?? 'restaurant' }, loaded: o.stage === 'deliver', done: this.done,
+      ...(this.carrying ? { carrying: true } : {}),
       clock: m.clock, prep: this.prepSeconds, at: this.lastAbs, stops,
       ...(Object.values(loss).some(Boolean) ? { loss } : {}),
       ...(r && kind ? { vehicle: { kind, x: r.x, y: r.y, z: r.z, h: Math.atan2(Math.sin(r.h), Math.cos(r.h)) } } : {}) } };
@@ -555,6 +563,7 @@ export class Courier implements ResumableJob {
         base: s.base, bags: s.bags, age: s.age, ambientC: s.ambientC, ...(s.window ? { window: { ...s.window, id } } : {}) });
     });
     if (!this.begin(orders, run)) { this.ctx.hud.notify(t('mission.interrupted'), 'info'); return; }
+    this.carrying = run.carrying === true;
     this.realistic = run.realistic;
     this.prepSeconds = run.prep;
     this.prepLeft = Math.max(0, run.prep - run.clock);
@@ -789,8 +798,7 @@ export class Courier implements ResumableJob {
     }
     const p = this.ctx.player.pos,
       v = this.vehicles.current;
-    if (v && !v.bore && (this.van ? v === this.van : RUN_VEHICLES.some((k) => k === v.kind)))
-      this.ride = { vehicle: v, x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.heading };
+    this.rememberRide();
     if (o.stage !== 'pickup' && this.pickupDoor && Math.hypot(p.x - this.pickupDoor.x, p.z - this.pickupDoor.z) > 60) this.clearPickupCrew();
     let restrictedZone = false;
     const graph = this.graph();

@@ -54,7 +54,7 @@ const bottomOf = (worn: readonly Garment[], body: UltraBodyData): Garment | unde
 /** krátké střihy mají objem ze slupek, dlouhé vlasy jsou už v síti z pramenů */
 const FUR = new Set(['hair-short', 'hair-crop']);
 
-export interface UltraLookInput { arch: number; hair: HairStyle | undefined; palette: readonly number[]; swim: boolean; face?: FaceShape; cloth?: ClothStyle; gear?: UltraGear; /** osobní styl z generátoru */ wear?: Wear; /** barva očí; bez ní podle pleti a vlasů */ eyes?: number; /** na nohou má brusle */ skates?: boolean; /** batoh a tašku nese jen ten, kdo stojí nebo jde */ bag?: boolean; /** zjednodušené sítě a textury pro hráče mimo Ultra (public/people-light); vlastní stín nevrhá */ light?: boolean }
+export interface UltraLookInput { arch: number; hair: HairStyle | undefined; palette: readonly number[]; swim: boolean; wetHair?: boolean; face?: FaceShape; cloth?: ClothStyle; gear?: UltraGear; /** osobní styl z generátoru */ wear?: Wear; /** barva očí; bez ní podle pleti a vlasů */ eyes?: number; /** na nohou má brusle */ skates?: boolean; /** batoh a tašku nese jen ten, kdo stojí nebo jde */ bag?: boolean; /** zjednodušené sítě a textury pro hráče mimo Ultra (public/people-light); vlastní stín nevrhá */ light?: boolean }
 /** osobní rysy obličeje; není-li uvedeno jinak, −1 až 1 a 0 = tvář z dat */
 export interface FaceShape {
   jaw: number; chin: number;
@@ -152,9 +152,9 @@ const depths = new WeakMap<THREE.BufferGeometry, number>();
 export function backDepth(g: THREE.BufferGeometry, d: AvatarDims): number {
   let far = depths.get(g);
   if (far !== undefined) return far;
-  const p = g.getAttribute('position'), low = d.hipY + 0.08 * d.height, high = d.hipY + 0.24 * d.height;
+  const p = g.getAttribute('position'), low = d.hipY + 0.01 * d.height, high = d.hipY + 0.28 * d.height;
   far = 0;
-  for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.07 * d.height && p.getY(i) > low && p.getY(i) < high) far = Math.max(far, -p.getZ(i));
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.12 && p.getY(i) > low && p.getY(i) < high) far = Math.max(far, -p.getZ(i));
   depths.set(g, far);
   return far;
 }
@@ -397,7 +397,7 @@ export class UltraFigure {
     // delší vousy mají chloupky v několika slupkách; strniště stačí nakreslené
     if (face.beard > 0.5 && !isLight(o.body)) add('skin', skinMaterial(head, tex.get(skin)!, flesh, blankNormal(), null, looks, undefined, true), false, 0, beardGeometry(o.body, body.parts.get('skin')!, looks.eye), 'beard');
     add('eyes', featureMaterial(head, { eye: tex.get('eye')!, brows: tex.get(`brows-${sex}`)!, lashes: tex.get('lashes')! }, new THREE.Color(look.eyes ?? irisColor(look.palette)), looks.eye, (o.female ? 0.17 : o.senior ? 0.09 : 0.12) + 0.08 * face.brows, face.browDensity, this.lashes), false, 0, s.features());
-    if (!o.bald) add(`hair-${o.hair}`, hairMaterial(head, tex.get(hairTexture(o.hair))!, fur ? 'fur' : 'strands', covered ? body.bones[ultraBone('L_EYE')] : undefined, hairTexture(o.hair) === 'hair-ponytail' ? 0 : 1, pulled || loose, { eye: body.bones[ultraBone('L_EYE')], volume: covered ? 0.6 : face.volume, recede: face.recede, crown: face.crown, wet: look.swim && !!wear?.swim, ear: earOutline(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), side: skullSide(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), band: wear && isBand(wear.head) && !look.gear?.head && !look.gear?.castle ? bandOf(wear.head, body, dims) : undefined, sparse: isLight(o.body) }, o.hair !== 'long' ? 0 : look.face?.hairLength ? 0.5 : 1), !fur, mask);
+    if (!o.bald) add(`hair-${o.hair}`, hairMaterial(head, tex.get(hairTexture(o.hair))!, fur ? 'fur' : 'strands', covered ? body.bones[ultraBone('L_EYE')] : undefined, hairTexture(o.hair) === 'hair-ponytail' ? 0 : 1, pulled || loose, { eye: body.bones[ultraBone('L_EYE')], volume: covered ? 0.6 : face.volume, recede: face.recede, crown: face.crown, wet: look.wetHair, ear: earOutline(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), side: skullSide(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), band: wear && isBand(wear.head) && !look.gear?.head && !look.gear?.castle ? bandOf(wear.head, body, dims) : undefined, sparse: isLight(o.body) }, o.hair !== 'long' ? 0 : look.face?.hairLength ? 0.5 : 1), !fur, mask);
     const lying = hairFit(data, s, look, dims), hair = lying && this.meshes.find((m) => m.name === `ultra-hair-${o.hair}`);
     if (hair) hair.geometry = layHair(...lying);
     // bez kalhot je ponožka v barvě nohy nebo punčocháčů

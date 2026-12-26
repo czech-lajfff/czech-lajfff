@@ -5,15 +5,16 @@ import { PROFILE_FLAG } from '../modernFacadeProfile';
 import { DAY_BACK, passageMark } from '../passageDay';
 import { PASSAGE_FIXTURE, PASSAGE_H, PASSAGE_SIDE } from '../passageShape';
 import { COVER } from '../roofDetails';
-import { BARE_WALL, CASTLE_CODE, CASTLE_DATUM, CASTLE_FAR } from './castleFacade';
+import { BARE_WALL, CASTLE_CODE, CASTLE_DATUM, CASTLE_FAR, CASTLE_STREET_SCALE } from './castleFacade';
 import { CASTLE_PASSAGES, castleHalls, gateSlab, hallFaces, hallFloor, hallFronts, hallHalf, hallLights, hallOutline, hallPortals, openRanges, type Hall, type Passage, type Portal } from './castlePassages';
 import { CATHEDRAL_PARTS } from './cathedralPlan';
 import { EAST_GATE, EAST_PASSAGES } from './blackTowerPlan';
+import { PORTICO, PORTICO_BACK, porticoBack, porticoSolids } from './porticoPlan';
 import { LOBKOWICZ, LOBKOWICZ_PASSAGES } from './lobkowiczPlan';
 import { BALCONY, balconyCollision, CASTLE_COVERED, PALACE_PARTS, FRAME, FRONT, GATE, type Block, type CastlePart, type Plate, type P2, type P3, type Recess, type Slab, type Slope, type Wall } from './castlePlan';
 
 /** Trojúhelník ve světě s normálou a atributy aFac po vrcholech; `eave` = okap pro odtávání sněhu (jen střechy). */
-export interface CastleTri { p: number[]; n: [number, number, number]; /** normály po vrcholech u oblých ploch */ ns?: number[]; e: number[]; color: string; eave?: number }
+export interface CastleTri { eastGate?: true; p: number[]; n: [number, number, number]; /** normály po vrcholech u oblých ploch */ ns?: number[]; e: number[]; color: string; eave?: number }
 
 /** Části Hradu podle budovy OSM, která geometrii nese; obrys v rámci `FRAME` potřebují jen stany kaplí. */
 export const CASTLE_PARTS: ReadonlyMap<number, (ring: readonly P2[]) => CastlePart> = new Map([...PALACE_PARTS, ...CATHEDRAL_PARTS]);
@@ -260,6 +261,7 @@ export function castleTriangles(id: number, far: boolean, ring: ArrayLike<number
     const near = part(Array.from({ length: ring.length / 2 }, (_, i) => toFrame(ring[i * 2], ring[i * 2 + 1]))), { walls, slopes } = far ? near.far : near, out: CastleTri[] = [];
     const passages = far ? [] : hallsOf(id), portals = passages.flatMap(hallPortals);
     walls.forEach((w, i) => wall(out, w, portals.filter((q) => q.wall === i)));
+    if (far && id === EAST_GATE) for (const tri of out) tri.eastGate = true;
     for (const h of passages) hall(out, h);
     for (const s of slopes) slope(out, s);
     if (!far) {
@@ -287,6 +289,12 @@ const tint = new Color();
 const BALCONY_IDS = [479465454, 1175378493, 1175378494];
 export interface BalconySolids { deck: { p: Float32Array; y: number; underside: number } | null; posts: { p: Float32Array; base: number; top: number }[] }
 export function castleBalconySolids(id: number): BalconySolids | undefined {
+  if (id === PORTICO || id === PORTICO_BACK) {
+    const { deck, posts, ground, under, eave } = porticoSolids();
+    const ring = (p: readonly P2[]) => Float32Array.from(p.flatMap(([u, v]) => toWorld(u, v)));
+    if (id === PORTICO_BACK) return { deck: null, posts: [{ p: ring(porticoBack()), base: ground, top: under }] };
+    return { deck: { p: ring(deck), y: eave, underside: under }, posts: posts.map(p => ({ p: ring(p), base: ground, top: under })) };
+  }
   if (!BALCONY_IDS.includes(id)) return undefined;
   if (id !== BALCONY_IDS[0]) return { deck: null, posts: [] };
   const { deck, posts } = balconyCollision(), ring = (p: readonly P2[]) => Float32Array.from(p.flatMap(([u, v]) => toWorld(u, v)));
@@ -297,20 +305,29 @@ export function castleBalconySolids(id: number): BalconySolids | undefined {
 export const isCastle = (id: number): boolean => CASTLE_PARTS.has(id) || CASTLE_COVERED.has(id);
 
 /** Zapíše část Hradu do dlaždice; s `tile` vzdálený blok LOD1, s `support` jen nosné trojúhelníky střech. */
-export function addCastle(gb: Sink, { id, p: ring }: { id: number; p: ArrayLike<number> }, tile?: readonly [number, number], support = false): void {
-  writeCastle(gb, castleTriangles(id, !!tile, ring) ?? [], tile, support);
+export function addCastle(gb: Sink, { id, p: ring }: { id: number; p: ArrayLike<number> }, tile?: readonly [number, number], support = false, streetHeight?: (x: number, z: number) => number): void {
+  writeCastle(gb, castleTriangles(id, !!tile, ring) ?? [], tile, support, streetHeight);
 }
-export function writeCastle(gb: Sink, list: readonly CastleTri[], tile?: readonly [number, number], support = false): void {
-  for (const { p, n, ns, e, color, eave } of list) {
+export function writeCastle(gb: Sink, list: readonly CastleTri[], tile?: readonly [number, number], support = false, streetHeight?: (x: number, z: number) => number): void {
+  for (const { p, n, ns, e, color, eave, eastGate } of list) {
     if (support && eave === undefined) continue;
     gb.setColor(tint.set(color).multiplyScalar(tile && eave === undefined ? 0.92 : 1));
     const start = gb.v;
     for (let i = 0; i < 3; i++) {
       const [x, y, z] = p.slice(i * 3, i * 3 + 3);
+      // Kód 240 je vyhrazený pro plnou zeď východní brány s malovaným průjezdem.
+      if (tile && eastGate) {
+        gb.vert(x, y, z, ...n, tile[0], tile[1], 0, CASTLE_FAR);
+        continue;
+      }
       // strmá krytina a plné zdi mají v bloku LOD1 příznak 1: bez nočních oken
       const front = Math.floor(e[i * 4 + 3] / STYLE_FLAG), blind = eave === undefined ? !front || front === FRONT.gable : n[1] < 0.3;
       if (tile) gb.vert(x, y, z, ...n, tile[0], tile[1], Number(blind), eave === undefined && front ? CASTLE_FAR + Math.min(front, FRONT.lobkowicz) : 0);
-      else gb.vert(x, y, z, ns?.[i * 3] ?? n[0], ns?.[i * 3 + 1] ?? n[1], ns?.[i * 3 + 2] ?? n[2], e[i * 4], e[i * 4 + 1], e[i * 4 + 2], e[i * 4 + 3]);
+      else {
+        const street = streetHeight && Math.floor(e[i * 4 + 2] / PROFILE_FLAG) === CASTLE_CODE
+          ? Math.round(streetHeight(x, z) * 8) / (8 * CASTLE_STREET_SCALE) : 0;
+        gb.vert(x, y, z, ns?.[i * 3] ?? n[0], ns?.[i * 3 + 1] ?? n[1], ns?.[i * 3 + 2] ?? n[2], e[i * 4], e[i * 4 + 1], e[i * 4 + 2], e[i * 4 + 3] + street);
+      }
     }
     gb.tri(start, start + 1, start + 2);
     if (support) gb.supportTriangle(start, start + 1, start + 2);

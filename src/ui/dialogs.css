@@ -2,10 +2,17 @@
  * Dialogy, odměny a drobné výzvy. Dialog nezakrývá celou obrazovku: hráč pořád vidí, kde stojí.
  * Barvy a písmo z theme.css; podklad je neprůhledný, takže text nezávisí na scéně.
  */
-#dialog { position: fixed; inset: auto 0 8vh; margin-inline: auto; display: flex; flex-direction: column; width: max-content; min-width: min(26rem, 100vw - 24px); max-width: min(36rem, 100vw - 24px); max-height: min(44rem, 88vh); overflow-y: auto; padding: 1.375rem 1.5rem; border-radius: var(--r3); background: var(--surface); box-shadow: var(--shadow-high); font-size: 1rem; line-height: 1.5; scrollbar-width: thin; scrollbar-color: #59646f transparent; animation: hud-in var(--quick) var(--ease); }
+#dialog { position: fixed; inset: auto 0 8vh; margin-inline: auto; display: flex; flex-direction: column; width: max-content; min-width: min(26rem, 100vw - 24px); max-width: min(36rem, 100vw - 24px); max-height: min(44rem, 88vh); overflow: hidden; padding: 1.375rem 1.5rem; border-radius: var(--r3); background: var(--surface); box-shadow: var(--shadow-high); font-size: 1rem; line-height: 1.5; animation: hud-in var(--quick) var(--ease); }
+#dialog > h2 { flex: none; }
+.dialog-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: -8px; padding: 8px; scrollbar-width: thin; scrollbar-color: #59646f transparent; }
+#dialog:has(.metro-picker) .dialog-scroll { display: flex; flex-direction: column; overflow: hidden; }
+#dialog:has(.metro-picker) .dialog-scroll > :not(.opts) { flex: none; }
+#dialog:has(.metro-picker) .opts.metro-picker { flex: 1; min-height: 0; }
+#dialog:has(.metro-picker) .metro-stations { flex: 1; min-height: 0; }
 .calm-motion #dialog { animation: none; }
 #hud:has(~ #dialog:not(.hidden)) #hud-help { visibility: hidden; }
 #dialog h2 { margin: 0 0 .5rem; font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+body.touch #dialog:not(.hidden) > h2 { display: flex; align-items: center; overflow-wrap: anywhere; }
 #dialog p { margin: .5rem 0; }
 #dialog a { color: var(--accent); }
 #dialog table { width: 100%; border-collapse: collapse; }
@@ -48,6 +55,16 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
 #dialog:has(.metro-picker) { width: min(34rem, 100vw - 24px); max-height: min(46rem, 90dvh); bottom: 5dvh; padding: var(--s4); }
 #dialog:has(.metro-picker) > h2:focus { outline: none; box-shadow: none; }
 #dialog .opts.metro-picker { display: flex; flex-direction: column; min-height: 0; gap: var(--s2); }
+/* nízký výřez: hledání a cíl zůstanou, roluje jen seznam; spodní Zavřít na dotyku nahradí křížek */
+@media (max-height: 500px) {
+  #dialog:has(.metro-picker) { bottom: 8px; max-height: calc(100dvh - 16px); padding: var(--s3); }
+  #dialog:has(.metro-picker) > h2 { margin-bottom: .25rem; }
+  #dialog:has(.metro-picker) .dialog-scroll { overflow: hidden; }
+  #dialog:has(.metro-picker) .dialog-scroll > :not(.opts) { margin-block: .2rem; }
+  #dialog:has(.metro-picker) .opts { margin-top: .35rem; }
+  #dialog:has(.metro-picker) .metro-stations { min-height: 2.75rem; }
+  body.touch #dialog:has(.metro-picker) .metro-picker > button.secondary { display: none; }
+}
 .metro-picker h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 .metro-picker input { width: 100%; padding: var(--s2) var(--s3); background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: var(--r2); min-height: 2.75rem; font: inherit; }
 .metro-picker input::placeholder, .metro-picker small, .metro-detail, .metro-unavailable { color: var(--muted); }

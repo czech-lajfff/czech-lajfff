@@ -1,3 +1,5 @@
+import type { RoadGraph } from '../roads/RoadGraph';
+import { parkingDirection } from '../roads/parkingDirection';
 import { parkingBodiesOverlap } from './parkingBodies';
 import { parkedCarHash } from '../data/parkedCarHash.mjs';
 import { applyCarGlass } from './carGeometry';
@@ -208,14 +210,63 @@ export class StreetParking {
     }
   }
 
-  /** První dlaždice mohou být načtené před dokončením grafu tunelů. */
-  refreshPortalCuts(): void {
+  private graph?: RoadGraph;
+  private readonly deferred: { tile: TileCars; i: number; heading: number }[] = [];
+
+  /** První dlaždice mohou být načtené před dokončením grafu ulic a tunelů. */
+  setGraph(graph: RoadGraph): void {
+    if (this.graph === graph) return;
+    const pending: TileCars[] = [];
     this.ctx.world.forEachTile(tile => {
-      const slots = tile.data.cars;
-      if (!slots?.some((x, i) => i % 3 === 0 && this.ctx.terrain.isPortalCut(x, slots[i + 1]))) return;
-      this.removeTile(tile);
-      this.addTile(tile);
+      const key = `park:${tile.key}`;
+      const cars = this.tiles.get(key)?.cars;
+      if (!cars) return;
+      // Kolize uvnitř portálů odstraníme hned, ještě před rozloženým výpočtem směrů.
+      if (graph.d.tunnels?.size && cars.some((x, i) => i % 3 === 0 && this.ctx.terrain.isPortalCut(x, cars[i + 1]))) {
+        this.removeTile(tile);
+        this.addTile(tile);
+      }
+      const current = this.tiles.get(key);
+      if (current) pending.push(current);
     });
+    this.graph = graph;
+    // Po pozdním načtení grafu nejvýše jedna dlaždice na snímek. Nové dlaždice už
+    // dostanou správný směr při přidání, starou kopii po výměně necháme být.
+    let offset = 0;
+    const next = () => {
+      if (this.graph !== graph) return;
+      const current = pending[0];
+      offset = this.tiles.get(current.key) === current ? this.orient(current, graph, offset) : current.cars.length;
+      if (offset >= current.cars.length) {
+        pending.shift();
+        offset = 0;
+      }
+      if (pending.length) requestAnimationFrame(next);
+    };
+    if (pending.length) requestAnimationFrame(next);
+  }
+
+  /** Obrat o půl kruhu nemění obdélník kolize. Přepočítá se pouze náklon modelu. */
+  private orient(tile: TileCars, graph: RoadGraph, offset: number): number {
+    const { cars } = tile;
+    const deadline = performance.now() + 2;
+    for (let i = offset; i < cars.length; i += 3) {
+      // Čas měříme po osmi stáních, každé má tři souřadnice (x, z, směr).
+      if (i > offset && i % 24 === 0 && performance.now() >= deadline) return i;
+      const heading = parkingDirection(graph, cars[i], cars[i + 1], cars[i + 2]);
+      if (heading === cars[i + 2]) continue;
+      // Už zobrazenému autu před kamerou ponecháme směr, dokud se kamera nevzdálí.
+      if (this.shown && Math.hypot(cars[i] - this.center.x, cars[i + 1] - this.center.z) < PARK_NEAR_M + REBUILD_M) {
+        this.deferred.push({ tile, i, heading });
+        continue;
+      }
+      cars[i + 2] = heading;
+      if (tile.seated[i / 3] !== -1) {
+        tile.seated[i / 3] = -1;
+        this.dirty = true;
+      }
+    }
+    return cars.length;
   }
 
   private addTile(t: LoadedTile): void {
@@ -227,6 +278,9 @@ export class StreetParking {
       return !terrain.isPortalCut(slots[start], slots[start + 1]);
     });
     if (!cars.length) return;
+    // Měníme jen vlastní kopii stání. Vykreslování a kolize čtou totéž natočení bez dotazů na graf.
+    if (this.graph) for (let i = 0; i < cars.length; i += 3)
+      cars[i + 2] = parkingDirection(this.graph, cars[i], cars[i + 1], cars[i + 2]);
     const n = cars.length / 3;
     const tc: TileCars = { key: `park:${t.key}`, box: reach(cars), seated: new Float64Array(n).fill(-1), version: -1, cars, y: new Float32Array(n), top: new Float32Array(n), pitch: new Float32Array(n), roll: new Float32Array(n), stamp: -1, excl: '' };
     for (let k = 0; k < n; k++) this.settle(tc, k);
@@ -337,6 +391,8 @@ export class StreetParking {
     const key = `park:${t.key}`, c = this.tiles.get(key);
     if (!c) return;
     this.tiles.delete(key);
+    for (let j = this.deferred.length - 1; j >= 0; j--)
+      if (this.deferred[j].tile === c) this.deferred.splice(j, 1);
     this.ctx.collision.removeTile(key);
     this.stats.total -= c.cars.length / 3;
     this.dirty = true;
@@ -413,6 +469,13 @@ export class StreetParking {
 
   private rebuild(cx: number, cz: number): void {
     this.center = { x: cx, z: cz };
+    for (let j = this.deferred.length - 1; j >= 0; j--) {
+      const { tile, i, heading } = this.deferred[j];
+      if (Math.hypot(tile.cars[i] - cx, tile.cars[i + 1] - cz) < PARK_NEAR_M + REBUILD_M) continue;
+      tile.cars[i + 2] = heading;
+      tile.seated[i / 3] = -1;
+      this.deferred.splice(j, 1);
+    }
     this.dirty = false;
     const R = PARK_DRAW_M * this.range + REBUILD_M, N2 = PARK_NEAR_M * PARK_NEAR_M, W2 = PARK_WHEELS_M * PARK_WHEELS_M;
     // místa obsazená vozidly hráče (stojí tam, nebo odtud odjela)

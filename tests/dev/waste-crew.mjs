@@ -57,6 +57,7 @@ try {
     s.truck.speed = 0;
     return { task: s.crew.task, emptied: s.emptied, index: s.index, bin: Math.hypot(s.bin.position.x - s.route[0].x, s.bin.position.z - s.route[0].z) < 0.01 };
   }), { task: 'cab', emptied: 0, index: 0, bin: true });
+  await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
   for (let i = 0; i < total; i++) {
     await page.evaluate(() => window.arrive());
     for (const [task, seconds] of [['out', 5], ['roll', 40], ['tip', 40], ['return', 20], ['in', 40]]) {
@@ -76,6 +77,7 @@ try {
     return { shift: !!g.waste.shift, crew: !!g.scene.getObjectByName('waste-crew'), foot: g.player.mode, record: g.missions.ratings.waste?.completed, dialog: g.hud.dialogOpen };
   });
   assert.deepEqual(end, { shift: false, crew: false, foot: 'foot', record: 1, dialog: true });
+  await page.waitForFunction(() => window.game.player.avatar.duty === null);
   assert.deepEqual(errors, []);
   console.log('Směna řidiče s posádkou bez chyb.');
 } finally { await b.close(); }

@@ -253,3 +253,8 @@ export function requestedMode(search: string): 'real-life' | 'sports' | null {
 export function energyDrainEnabled(mode: GameMode, godMode = false): boolean {
   return !godMode && modeRules[mode].energyDrain;
 }
+
+/** Povodeň spuštěná z telefonu dočasně přebírá pravidla, původní slot zůstává stejný. */
+export function sessionRules(base: GameMode, god: boolean, hero: boolean, flood: boolean): ModeRules {
+  return modeRules[flood ? 'flood' : god ? 'god' : hero ? 'hero' : base];
+}

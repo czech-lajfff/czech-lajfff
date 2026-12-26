@@ -87,8 +87,7 @@ try {
     // Vlastní nájezd vede zářezem vždy a projede ho auto níže. Ostatní silnice v něm nesmějí mít schod (díra ve vozovce).
     for (const edge of edges) {
       if (output.some(p => p.approach.includes(edge))) continue;
-      // Nábřeží u Letenského tunelu má schod 0,9 m i bez zářezů okruhu (stejné výšky jako dřív); větší už je chyba.
-      const limit = d.ways.id[d.edges.way[edge]] === 95623567 ? 1 : 0.35;
+      const limit = 0.35;
       let last;
       graph.forEachSeg(edge, (x, z, bx, bz) => {
         const steps = Math.ceil(Math.hypot(bx - x, bz - z) / 0.25);

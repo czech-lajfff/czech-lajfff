@@ -16,6 +16,7 @@ import type { Obstacle } from '../world/wholeFade';
 import { lampBlinkOn } from './lampHackLogic';
 import { temporarySiteAt } from '../world/temporarySites';
 import { pointInArea } from '../world/Terrain';
+import { tunnelCeilingLights } from '../world/vysehradTunnel';
 
 /** poloměr patky lampy a rezerva na zaokrouhlení polohy na decimetry (m) */
 export const LAMP_R = 0.2;
@@ -269,6 +270,12 @@ function tileDistance(key: string, { x, z }: { x: number; z: number }): number {
   return Math.hypot(Math.max(tx * TILE_SIZE - x, 0, x - (tx + 1) * TILE_SIZE), Math.max(tz * TILE_SIZE - z, 0, z - (tz + 1) * TILE_SIZE));
 }
 
+/** jediná dlaždice vlastnící střed Vyšehradského tunelu, ať přesah silnice sousední dlaždice světla nezdvojí */
+const TUNNEL_TILE = (() => {
+  const c = tunnelCeilingLights[Math.floor(tunnelCeilingLights.length / 2)];
+  return `${Math.floor(c.x / TILE_SIZE)},${Math.floor(c.z / TILE_SIZE)}`;
+})();
+
 export class StreetLamps {
   readonly group = new THREE.Group();
   /** 0 = zhasnuto, 1 = svítí (řídí CityLife podle slunce a počasí) */
@@ -491,6 +498,12 @@ export class StreetLamps {
     const previous = this.chunks.get(key);
     this.chunks.set(key, { roads, areas, bounds, lamps: previous?.lamps, baseLamps: previous?.baseLamps, collisions: new Map(),
       play: areas.filter((a) => a.k.startsWith('pitch') || a.k === 'playground').map((a) => ({ a, b: bboxOf(a.p) })) });
+    if (key === TUNNEL_TILE) {
+      this.addMapLights('vysehrad-tunel:' + key, tunnelCeilingLights.map((l) => ({
+        y: l.y, ceiling: true, first: true,
+        light: { x: l.x, z: l.z, h: 5.6, power: 0.18, color: [1.0, 0.85, 0.65], fan: null },
+      })));
+    }
     this.enqueue(key);
     this.scheduleParking(key);
     // Nová kolizní geometrie může změnit polohu i u sousední silnice.
@@ -875,6 +888,7 @@ export class StreetLamps {
     }
     this.removeLamps(key);
     this.removeMapLights('bounce:' + key);
+    this.removeMapLights('vysehrad-tunel:' + key);
     this.shops.removeChunk(key);
     this.changed();
   }

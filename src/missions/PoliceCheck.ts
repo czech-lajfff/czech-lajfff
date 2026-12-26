@@ -75,6 +75,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
   /** sekundy práce na běžícím úkonu; podle nich se vyplácí služební příjem */
   private taskSeconds = 0;
 
+  get dutyVehicle(): Vehicle | null { return this.duty ? this.patrolVehicle : null; }
   get isActive(): boolean { return this.duty; }
   /** Hlídka bez rozdělaného úkonu; po těžkém pádu smí přijet záchranka. */
   get idle(): boolean { return this.duty && !this.target && !this.search && !this.pursuit && !this.intersection.busy && !this.accident.busy; }

@@ -1,6 +1,7 @@
 // Stanice metra v Ultra: hala na začátku a konci viditelné jízdy (transit/Metro.ts). Délku jízdy, hlášení ani výběr
 // stanice nemění; modul se stáhne až v Ultra při otevření nabídky metra (docs/ULTRA.md).
 import * as THREE from 'three';
+import { RepaintTexture } from '../../render/repaintTexture';
 import { mulberry } from '../../city/ultra/ultraBuilder';
 import type { HallLook, HallType } from '../metroHalls';
 import { type HallSpec, hallSpec, MAX_FOLK, stationMaterial } from './stationMaterial';
@@ -14,8 +15,7 @@ export interface DressedStation { root: THREE.Object3D; waiting: Waiting[]; disp
 /** běžné díly, které hala nahrazuje; instance první stanice jsou v první polovině */
 const REPLACED = ['metro-station-roof', 'metro-station-platform', 'metro-platform-edge', 'metro-station-wall', 'metro-station-columns', 'metro-platform-light-bands'];
 
-function drawSigns(l: StationLabel): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
+function paintSigns(cv: HTMLCanvasElement, l: StationLabel): void {
   cv.width = 2048; cv.height = 1024;
   const g = cv.getContext('2d')!, font = (px: number, w = 600) => { g.font = `${w} ${px}px system-ui, sans-serif`; };
   g.textBaseline = 'middle';
@@ -49,7 +49,12 @@ function drawSigns(l: StationLabel): THREE.CanvasTexture {
   for (let i = 0; i < 60; i++) hand(i / 60, i % 5 ? 104 : 88, 112, i % 5 ? 2.5 : 7);
   hand(l.seconds / 43200, -16, 62, 11); hand(l.seconds / 3600, -20, 94, 7);
   g.restore();
-  const t = new THREE.CanvasTexture(cv);
+}
+
+function drawSigns(label: StationLabel): THREE.CanvasTexture {
+  // Hodiny mají i po novém nahrání ukazovat čas z okamžiku vytvoření haly.
+  const snapshot = { ...label };
+  const t = new RepaintTexture(cv => paintSigns(cv, snapshot));
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   return t;
 }

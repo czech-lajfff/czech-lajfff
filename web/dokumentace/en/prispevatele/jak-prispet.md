@@ -3,7 +3,7 @@ titulek: How to contribute
 popis: Rules for contributions, the MIT licence, the DCO and what can be added to the project.
 druh: postup
 adresa: contributing
-overeno: 2026-12-23
+overeno: 2026-12-26
 ---
 
 # How to contribute
@@ -37,6 +37,7 @@ If you write the code at work or as a commission, check first that you are allow
 3. Run the [checks](testy.md).
 4. For a visual change, attach pictures from before and after, taken from the same place.
 5. A person who maintains the project reads the change before it is accepted.
+6. We merge an accepted change in the public repository and copy it into development the same day. Development happens in a separate private repository and reaches the public one about once a day.
 
 ## What can be added
 

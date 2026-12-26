@@ -5,12 +5,18 @@ import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { SHELL_BODIES } from '../../src/vehicles/ultra/carShell';
 import { carBodyMaterial, carGlassUltra } from '../../src/vehicles/ultra/carMaterials';
 import { INNER, MAT } from '../../src/vehicles/ultra/parts';
-import { packFleet, packShell, HUB_CODE, WHEEL_SCALE, type PackedShell } from '../../src/vehicles/ultra/shellPack';
+import { packFleet, packShell, HUB_CODE, WHEEL_SCALE, type PackedShell, type ShellLevel } from '../../src/vehicles/ultra/shellPack';
 import { convex, Surface } from '../../src/vehicles/ultra/meshCutter';
 import { MOVING_RESERVE, realisticPaint } from '../../src/vehicles/carUltra';
 import { LAMPS_OFF, UltraCars } from '../../src/vehicles/ultra/UltraCars';
 
 const mid = new Map(SHELL_BODIES.map((b) => [b, packShell(b, 'mid')]));
+// Stejně jako střední modely se i podrobné karoserie ve všech kontrolách jen čtou.
+const detailed = new Map(SHELL_BODIES.map((b) => [b, packShell(b, 'near')]));
+function shell(body: typeof SHELL_BODIES[number], level: ShellLevel) {
+  if (level === 'far') return packShell(body, level);
+  return (level === 'mid' ? mid : detailed).get(body)!;
+}
 const range = (a: ArrayLike<number>, k: number, n = 3) => { let lo = Infinity, hi = -Infinity; for (let i = k; i < a.length; i += n) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); } return [lo, hi]; };
 function valid(s: PackedShell): void {
   for (const m of [s.solid, s.glass]) {
@@ -24,12 +30,12 @@ function valid(s: PackedShell): void {
 describe('karoserie Ultra', () => {
   it('spáry mají vlastní materiál a jsou jen na autech zblízka', () => {
     const count = (s: PackedShell): number => s.solid.aMat.reduce((n, v) => n + ((v & 127) === MAT.SEAM ? 1 : 0), 0);
-    expect(count(packShell('sedan', 'near'))).toBeGreaterThan(100); expect(count(mid.get('sedan')!)).toBe(0);
+    expect(count(detailed.get('sedan')!)).toBeGreaterThan(100); expect(count(mid.get('sedan')!)).toBe(0);
   });
 
   it('spára kapoty jde podél čelního skla a uprostřed se neláme dopředu', () => {
     for (const body of SHELL_BODIES.filter((b) => b !== 'fire')) {
-      const m = packShell(body, 'near').solid, { shape, length, width } = BODY_SPECS[body], glass = length / 2 - shape.hood, rear: number[] = [];
+      const m = detailed.get(body)!.solid, { shape, length, width } = BODY_SPECS[body], glass = length / 2 - shape.hood, rear: number[] = [];
       for (let i = 0; i < m.aMat.length; i++) {
         const [x, y, z] = [Math.abs(m.position[i * 3]), m.position[i * 3 + 1], m.position[i * 3 + 2]], k = Math.floor(x / 0.1);
         if ((m.aMat[i] & 127) === MAT.SEAM && z > glass - 0.1 && y > shape.hoodFront - 0.05 && x < width / 2 * 0.6) rear[k] = Math.min(rear[k] ?? Infinity, z - glass);
@@ -40,7 +46,7 @@ describe('karoserie Ultra', () => {
 
   it('spára v pruhu vozu IZS zná barvu pruhu, aby na něm z dálky nezbyla světlá čárka', () => {
     for (const [body, mat, y0, y1, low] of [['responseVan', MAT.LAK_BLUE, 1.09, 1.19, 0.98], ['police', MAT.LAK_BLUE, 0.71, 0.81, 0.6], ['ambulance', MAT.SIGNAL_RED, 0.8, 1.04, 0.8]] as const) {
-      const m = packShell(body, 'near').solid, wrong: string[] = []; let inStripe = 0;
+      const m = detailed.get(body)!.solid, wrong: string[] = []; let inStripe = 0;
       for (let i = 0; i < m.index.length; i += 3) {
         const v = [m.index[i], m.index[i + 1], m.index[i + 2]];
         if ((m.aMat[v[0]] & 127) !== MAT.SEAM) continue;
@@ -81,7 +87,7 @@ describe('karoserie Ultra', () => {
 
   it.each(['near', 'mid', 'far'] as const)('značky vpředu i vzadu nic nezakrývá: %s', (level) => {
     for (const body of SHELL_BODIES) {
-      const { position: p, index, aMat } = (level === 'mid' ? mid.get(body)! : packShell(body, level)).solid, plate = (v: number) => (aMat[v] & 127) === MAT.PLATE;
+      const { position: p, index, aMat } = shell(body, level).solid, plate = (v: number) => (aMat[v] & 127) === MAT.PLATE;
       for (const dir of [1, -1]) {
         let y0 = Infinity, y1 = -Infinity, z = 0;
         for (let v = 0; v < aMat.length; v++) if (plate(v) && p[v * 3 + 2] * dir > 0) { y0 = Math.min(y0, p[v * 3 + 1]); y1 = Math.max(y1, p[v * 3 + 1]); z = p[v * 3 + 2]; }
@@ -134,7 +140,7 @@ describe('karoserie Ultra', () => {
 
   it('sanitka má na zádi šachovnici, červené pruhy a dva modré majáky ve všech úrovních', () => {
     for (const level of ['near', 'mid', 'far'] as const) {
-      const { solid: s } = packShell('ambulance', level), half = BODY_SPECS.ambulance.length / 2, area = new Map<number, number>();
+      const { solid: s } = shell('ambulance', level), half = BODY_SPECS.ambulance.length / 2, area = new Map<number, number>();
       let beacons = 0;
       for (let t = 0; t < s.index.length; t += 3) {
         const v = [0, 1, 2].map((k) => s.index[t + k]), [a, b, c] = v.map((i) => [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]), mat = s.aMat[v[0]];
@@ -151,7 +157,7 @@ describe('karoserie Ultra', () => {
 
   it('policejní dodávka má na zádi modrý pruh se čtyřmi žlutozelenými poli a dva modré majáky ve všech úrovních', () => {
     for (const level of ['near', 'mid', 'far'] as const) {
-      const { solid: s } = packShell('responseVan', level), half = BODY_SPECS.responseVan.length / 2;
+      const { solid: s } = shell('responseVan', level), half = BODY_SPECS.responseVan.length / 2;
       let lime = 0, blue = 0, beacons = 0;
       for (let t = 0; t < s.index.length; t += 3) {
         const [a, b, c] = [0, 1, 2].map((k) => { const i = s.index[t + k]; return [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]; }), mat = s.aMat[s.index[t]];
@@ -165,12 +171,12 @@ describe('karoserie Ultra', () => {
 
   it('podrobný model je platný a podstatně jemnější než střední', () => {
     for (const body of ['ambulance', 'fire', 'police'] as const) {
-      const s = packShell(body, 'near'), n = (s.solid.index.length + s.glass.index.length) / 3;
+      const s = detailed.get(body)!, n = (s.solid.index.length + s.glass.index.length) / 3;
       valid(s);
       expect(n, body).toBeGreaterThan(30_000); expect(n, body).toBeLessThan(190_000);
       expect(s.solid.aMat.includes(MAT.BEACON), body).toBe(true);
     }
-    const near = packShell('estate', 'near');
+    const near = detailed.get('estate')!;
     valid(near);
     expect(near.solid.index.length).toBeGreaterThan(mid.get('estate')!.solid.index.length * 4);
     expect((near.solid.index.length + near.glass.index.length) / 3).toBeLessThan(170_000);
@@ -181,7 +187,7 @@ describe('karoserie Ultra', () => {
 describe('kabina řidiče Ultra', () => {
   it('přístroje míří k očím řidiče a volant se kloní od něj', () => {
     for (const body of ['police', 'ambulance', 'responseVan', 'fire', 'estate'] as const) {
-      const { solid: s } = packShell(body, 'near'), c = BODY_SPECS[body].cockpit, eye = c.camera;
+      const { solid: s } = detailed.get(body)!, c = BODY_SPECS[body].cockpit, eye = c.camera;
       let gauges = 0, topY = -Infinity, topZ = 0, tilt = 0;
       for (let i = 0; i < s.aMat.length; i++) {
         const [x, y, z] = [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]];

@@ -1,3 +1,4 @@
+import { networkLabel, type NetworkLabel } from '../data/networkDeadline';
 import { loadManifest } from '../data/manifestVersion';
 import type { WorldManifest } from '../data/types';
 import { decodeFetchJson, fetchIdleBytes } from '../data/idleFetch';
@@ -11,16 +12,16 @@ export const START_IDLE_MS = 10_000;
 export const SUPPLEMENT_IDLE_MS = 4_000;
 const SUPPLEMENT_ATTEMPTS = 2;
 
-function fetchError(label: string, status: number): Error {
-  return new Error(`${label}: HTTP ${status}`);
+function fetchError(label: NetworkLabel, status: number): Error {
+  return new Error(`${networkLabel(label)}: HTTP ${status}`);
 }
 
-function fetchBytes(url: string, label: string, cache: RequestCache | undefined, fetchImpl: FetchImpl, signal: AbortSignal, idleMs = START_IDLE_MS) {
+function fetchBytes(url: string, label: NetworkLabel, cache: RequestCache | undefined, fetchImpl: FetchImpl, signal: AbortSignal, idleMs = START_IDLE_MS) {
   return fetchIdleBytes(url, { idleMs, label, fetchImpl, cache, signal });
 }
 
 /** Binární soubor startu s limitem nečinnosti a omezenými pokusy. */
-export function startFetchBuffer(url: string, label: string, fetchImpl: FetchImpl = fetch): Promise<ArrayBuffer> {
+export function startFetchBuffer(url: string, label: NetworkLabel, fetchImpl: FetchImpl = fetch): Promise<ArrayBuffer> {
   return loadStart(label, async (signal) => {
     const result = await fetchBytes(url, label, undefined, fetchImpl, signal);
     if (!result.ok) throw fetchError(label, result.status);
@@ -29,7 +30,7 @@ export function startFetchBuffer(url: string, label: string, fetchImpl: FetchImp
 }
 
 /** JSON startu s limitem nečinnosti a omezenými pokusy. */
-export function startFetchJson<T>(url: string, label: string, cache: RequestCache = 'default', fetchImpl: FetchImpl = fetch): Promise<T> {
+export function startFetchJson<T>(url: string, label: NetworkLabel, cache: RequestCache = 'default', fetchImpl: FetchImpl = fetch): Promise<T> {
   return loadStart(label, async (signal) => {
     const result = await fetchBytes(url, label, cache, fetchImpl, signal);
     if (!result.ok) throw fetchError(label, result.status);
@@ -38,7 +39,7 @@ export function startFetchJson<T>(url: string, label: string, cache: RequestCach
 }
 
 /** Seznam dlaždic; při nesouladu verze se jednou načte bez mezipaměti. */
-export function startManifest(base: string, label: string, retrying: () => void, fetchImpl: FetchImpl = fetch): Promise<WorldManifest> {
+export function startManifest(base: string, label: NetworkLabel, retrying: () => void, fetchImpl: FetchImpl = fetch): Promise<WorldManifest> {
   return loadManifest((cache) => startFetchJson<WorldManifest>(`${base}world/index.json`, label, cache, fetchImpl), retrying);
 }
 

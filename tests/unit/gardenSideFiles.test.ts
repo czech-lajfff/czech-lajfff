@@ -70,3 +70,12 @@ it('dvakrát zaseknuté stahování a opakovaná chyba po lhůtě ohlásí selh�
   expect(warn).toHaveBeenLastCalledWith('Soubor f.bin:', 'poškozený');
   expect(warn).toHaveBeenCalledTimes(2); expect(late).not.toHaveBeenCalled();
 });
+
+it('varování předá název složky odděleně od textu', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+  const dir = '/data/%s/';
+  const side = new SideFiles(dir, () => 'f.bin', async () => 1);
+  expect(await side.read(1, 2)).toBeUndefined();
+  expect(warn).toHaveBeenCalledWith('Rejstřík', dir, 'se nenačetl:', 'offline');
+});

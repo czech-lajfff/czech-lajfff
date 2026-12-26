@@ -184,6 +184,7 @@ export class FireCall implements PhoneApp, ServiceJob, DutyHost {
   private supplyStart = new THREE.Vector3();
   private supplyEnd = new THREE.Vector3();
 
+  get dutyVehicle(): Vehicle | null { return this.truck ?? this.post?.truck ?? null; }
   get active(): boolean { return !!this.truck; }
   get onCall(): boolean { return !!this.truck; }
   get waiting(): boolean { return !!this.post && !!this.truck && this.stage === 'pickup' && !this.aboard; }

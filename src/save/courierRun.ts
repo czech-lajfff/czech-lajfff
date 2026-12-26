@@ -22,6 +22,8 @@ export interface CourierRun {
   shop: { x: number; z: number; kind: string };
   /** náklad už je převzatý */
   loaded: boolean;
+  /** Taška z dodávky už je v ruce na cestě ke dveřím. */
+  carrying?: boolean;
   done: number;
   /** odpracované sekundy zakázky a doba přípravy u výdeje */
   clock: number; prep: number;
@@ -69,6 +71,7 @@ export function readCourierRun(r: unknown): CourierRun | undefined {
   if (r.loss !== undefined && !loss) return;
   return { groceries: r.groceries === true, basket: r.basket === true, realistic: r.realistic !== false,
     shop: { x: r.shop.x, z: r.shop.z, kind: r.shop.kind }, loaded: r.loaded === true, done: r.done, clock: r.clock, prep: r.prep, at: r.at,
+    ...(r.groceries === true && r.loaded === true && r.carrying === true ? { carrying: true } : {}),
     stops, ...(loss ? { loss } : {}), ...(vehicle ? { vehicle } : {}) };
 }
 

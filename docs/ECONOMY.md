@@ -32,6 +32,10 @@ Hra negarantuje hodinovou sazbu. Příklady jsou **modelové směny, nikoli mě�
 
 ### Taxi v Real life
 
+**Přestup na letiště (#198).** Rodina s kufry jede taxíkem na parkoviště u Nádraží Veleslavín. Taxametr běží jen od nástupu do výstupu. Cesta pro rodinu se započítá pouze do odhadu času, k němuž se přidává pět minut na nástup a přestup. Přímá jízda k terminálu čeká na propojení silnic v regionu.
+
+V městském výřezu `transit.json` linka 59 chybí. [Jízdní řád DPP](https://pid.cz/zastavkove-jizdni-rady/?cid=59&from=1799017200&type=trolejbus) ve směru Letiště uvádí první odjezd v 5:13 a poslední v 0:22 následujícího dne. [Vánoční jízdní řád](https://pid.cz/zastavkove-jizdni-rady/?cid=59&from=1797980400&type=trolejbus) mění poslední spoj po Štědrém večeru na 0:12 a po Silvestru na 2:22. Dispečink kontroluje návaznost při nabídce i při přijetí.
+
 Platí jen v Real life (`taxiLicence` v `src/core/gameMode.ts`), ostatní režimy se nezměnily. Zdroje ověřeny 24. 12. 2026.
 
 | Údaj | Hodnota | Zdroj |

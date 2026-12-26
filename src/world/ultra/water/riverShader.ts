@@ -316,13 +316,17 @@ void main() {
     float d = length(off), dip = V.y / max(length(V.xz), 0.05), turn = atan(off.y, off.x + 0.00001) * 0.15915494, row = log2(1.0 + d) / ${GLITTER_RANGE.toFixed(1)};
     // příčný sklon vlny ukáže lampu o kus vedle: nejvíc pod kamerou, u břehu skoro vůbec
     float bend = min(dip + 0.03, 0.6) * 0.115, tilt = dot(slope, across);
-    vec3 gold = vec3(0.0);
+    vec4 glitter = vec4(0.0);
     for (int i = 0; i < 5; i++) {
       float z = 0.8 * float(i - 2);
-      gold += (i == 2 ? 0.34 : i == 1 || i == 3 ? 0.23 : 0.10) * texture2D(uRiverGlitter, vec2(turn + (tilt + sigma * z) * bend, row)).rgb;
+      glitter += (i == 2 ? 0.34 : i == 1 || i == 3 ? 0.23 : 0.10) * texture2D(uRiverGlitter, vec2(turn + (tilt + sigma * z) * bend, row));
     }
     // svítí jen plošky skloněné k lampě; v dálce se jejich podíl zprůměruje
-    float spreadUp = var + 0.0012, miss = dot(slope, along) - max(0.0, 0.5 * (dip - 0.04));
+    // Z nábřeží stačí odhad směru k lampě. Z výšky by potlačil i zrcadlový
+    // odraz, pro který je sklon nulový. Mapa zná skutečnou výšku i vzdálenost lampy.
+    vec3 gold = glitter.rgb;
+    float needed = 0.5 * glitter.a / max(glitter.r, 0.0001) - 0.25;
+    float spreadUp = var + 0.0012, miss = dot(slope, along) - mix(max(0.0, 0.5 * (dip - 0.04)), needed, smoothstep(15.0, 60.0, -vNear.y));
     gold *= exp(-miss * miss / (2.0 * spreadUp)) * min(2.6, sqrt((spreadUp + 0.006) / spreadUp)) * uRiverLamp * fres * 3.2;
     refl += gold / (1.0 + 0.9 * max(gold.r, max(gold.g, gold.b)));
   }

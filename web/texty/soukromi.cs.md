@@ -19,6 +19,8 @@ Písma, obrázky i videosmyčky jsou uložené přímo tady, web nenačítá nic
 | Poslední počasí | aby se nemuselo stahovat pokaždé znovu |
 | Přečtené oznámení o počasí | aby se neukazovalo při každém spuštění |
 | Průběh spuštění a zkoušky výkonu | aby simulace po pádu nabídla nižší kvalitu grafiky |
+| Dočasná kopie postupu v kartě | aby ses po obnovení uvolněné karty nebo ztrátě grafiky mohl vrátit na uložené místo |
+| Volba po nečekaném ukončení | aby se po volbě „Ponechat“ nabídka nižší kvality hned neopakovala |
 
 Tato data nikam neposíláme a nemáme k nim přístup. Zůstanou v prohlížeči, dokud je nesmažeš nebo dokud je neodstraní sám prohlížeč.
 

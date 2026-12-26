@@ -390,6 +390,10 @@ export class SettingsMenu {
 /** Pauza (Esc): pokračovat, nastavení, vzhled postavy, uložit, nápověda. */
 export class PauseMenu {
   private el = overlay('pause');
+  private syncFullscreen = (): void => {
+    const label = this.el.querySelector('[data-act="fullscreen"] span');
+    if (label) label.textContent = t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen');
+  };
   open = false;
 
   constructor(private actions: { title: () => void; photo: () => void; canPhoto: () => boolean; resume: () => void; settings: () => void; perf: () => void; look: () => void; save: () => void; help: () => void; report: () => void;
@@ -405,6 +409,7 @@ export class PauseMenu {
     this.open = true;
     this.render();
     this.el.classList.remove('hidden');
+    document.addEventListener('fullscreenchange', this.syncFullscreen);
     focusFirst(this.el);
   }
 
@@ -424,6 +429,9 @@ export class PauseMenu {
       ${item('resume', 'runner', t('menu.resume'))}
       ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}` : item('save', 'save', t('menu.save'))}
       ${item('settings', 'settings', t('ui.settings'))}
+      ${document.body.classList.contains('touch') && document.fullscreenEnabled
+        && typeof document.documentElement.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
+        ? item('fullscreen', 'fullscreen', t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen')) : ''}
       ${item('perf', 'signal', t('fps.title'))}
       ${this.transientSession ? '' : item('look', 'walker', t('ui.look'))}
       ${this.actions.canPhoto() ? item('photo', 'camera', t('studio.title')) : ''}
@@ -441,6 +449,14 @@ export class PauseMenu {
         const act = b.dataset.act as 'title' | 'photo' | 'canPhoto' | 'resume' | 'settings' | 'perf' | 'look' | 'save' | 'help' | 'report' | 'auto' | 'watch' | 'onboarding';
         if (!this.transientSession && (act === 'save' || act === 'title') && checkSlot().problem) { this.show(); return; }
         if (b.dataset.act === 'leave') { leave?.run(); return; }
+        if (b.dataset.act === 'fullscreen') {
+          const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+          void change.catch(() => {
+            const hint = this.el.querySelector('.pause-panel > .menu-hint:last-child');
+            if (hint) hint.textContent = t('menu.fullscreenFailed');
+          });
+          return;
+        }
         if (act === 'onboarding') { this.actions.onboarding?.toggle(); this.actions.resume(); return; }
         if (act === 'watch') { this.actions.watch?.(); this.actions.resume(); return; }
         if (act === 'auto') { this.actions.toggleAuto?.(); this.show(); return; }
@@ -458,6 +474,7 @@ export class PauseMenu {
   }
 
   hide(): void {
+    document.removeEventListener('fullscreenchange', this.syncFullscreen);
     this.open = false;
     this.el.classList.add('hidden');
   }

@@ -1,3 +1,4 @@
+import { letnaGuard } from './letnaGuard';
 import * as THREE from 'three';
 import { RING_PORTALS, RING_RAMP_CUTS } from './ringPortals';
 import { LETNA_COVER, type Bore, type BorePoint } from './tunnels';
@@ -92,6 +93,7 @@ const OPEN_SIDES: readonly { tube: number; end: 0 | 1; side: 1 | -1; after: numb
 ];
 
 export interface TunnelMeshOptions {
+  onGuards?: (guards: ReturnType<typeof letnaGuard>) => void;
   /** Omit road-style portal walls when the mesh is used as an interior tunnel shell. */
   openEnds?: boolean;
   /** A restrained panel grid for a segment-lined metro tube; `road` remains the default. */
@@ -236,7 +238,9 @@ export function tunnelMesh(
           dense.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, y: p.y + (q.y - p.y) * t });
         }
       }
+      const guards: BorePoint[][] = [];
       for (const side of [-1, 1]) {
+        const rail: BorePoint[] = [];
         const base = pos.length / 3;
         // Korunu u volného konce stáhneme k vozovce, aby nevystupovala jejím spojem.
         const open = OPEN_SIDES.find((o) => o.tube === bore.id && o.end === end && o.side === side);
@@ -256,6 +260,12 @@ export function tunnelMesh(
           // Kde je zem pod vozovkou (most před ústím), klesne zeď svisle až do země jako opěra a má jen úzkou korunu.
           const drop = Math.max(0, Math.min(1, (top - terrainHeight(x + nx * 1.15 * taper, z + nz * 1.15 * taper) - 0.5) * 2));
           const rim = (1.15 - 0.85 * drop) * taper, rimX = x + nx * rim, rimZ = z + nz * rim;
+          if (bore.id === LETNA_COVER.id && !end && leads[0]) {
+            // Nadpraží leží na nevyříznuté straně čela, i po zaokrouhlení souřadnic.
+            const back = i === dense.length - 1 ? 0.3 : 0;
+            const gx = x + nx * 0.48 + dx * back / len, gz = z + nz * 0.48 + dz * back / len;
+            rail.push({ x: gx, z: gz, y: terrainHeight(gx, gz) });
+          }
           const rimY = top + (terrainHeight(rimX, rimZ) - 0.035 - top) * taper * (1 - drop);
           const foot = taper < 1 ? bottom : Math.min(bottom, terrainHeight(x, z) - 0.4);
           for (const [px, y, pz] of [[x, foot, z], [x, top, z], [rimX, rimY, rimZ]]) {
@@ -270,6 +280,11 @@ export function tunnelMesh(
           }
           previousTaper = taper;
         }
+        if (rail.length) guards.push(rail);
+      }
+      if (guards.length === 2) {
+        const segments = letnaGuard(guards, pos, col, idx, surface);
+        options.onGuards?.(segments);
       }
     }
     // Mosty před ústím končí na opěře: příčná zeď mezi oběma bočními od mostovky až do země, u rampy až k její vnější zdi.
@@ -543,6 +558,7 @@ export function portalCuts(bore: Bore, height: (x: number, z: number) => number,
     }
   };
   for (const end of [0, 1]) {
+    if (end && bore.id === LETNA_COVER.id && bore.leads?.[0]) continue;
     const points = end ? [...bore.axis].reverse() : bore.axis;
     const before = cuts.length;
     const portalWidth = !bridgeMask ? bore.halfWidth - 0.25
@@ -640,6 +656,7 @@ export function portalCuts(bore: Bore, height: (x: number, z: number) => number,
 export function letnaCuts(bore: Bore, height: (x: number, z: number) => number): number[][] {
   const cuts: number[][] = [];
   for (const end of [0, 1]) {
+    if (!end && bore.leads[0]) continue;
     const a = end ? [...bore.axis].reverse() : bore.axis;
     outer: for (let i = 1; i < a.length; i++) {
       const p = a[i - 1],

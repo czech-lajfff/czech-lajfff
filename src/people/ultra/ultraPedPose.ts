@@ -7,6 +7,8 @@ import { BONE, gaitPose, idlePose, legTo, blendPose, newPose, type AvatarDims, t
 import { horsePose } from '../../player/horsePose';
 import { sportPose, type SportPose, type SportState } from '../../player/sportPose';
 import { BEND_ANGLES, bendDepth, bodyDrop, bodyLean, bodyTip, CARRY_ANGLES, HOLD_ANGLES, PIVOTS_PER_ARCH, saveHeight, saveSide, STATE, STOW_ANGLES, STROKE, stroke, swimHead, stateAngle, linkAngle, talkLift } from '../rig';
+import type { SeatBack } from '../seatBack';
+export { SEAT_BACKS, type SeatBack } from '../seatBack';
 import { PIVOTS } from '../archetypes';
 import { skaterPose } from './skaterPose';
 
@@ -25,15 +27,16 @@ export function cabinStyle(seed: number, skirt: boolean): CabinStyle | undefined
   return k < 4 ? undefined : k < 6 ? 'ahead' : k < 8 ? 'aheadLeft' : k < 10 || skirt ? 'tucked' : 'apart';
 }
 
-/** opěradlo za sedícím: vzdálenost od středu sedadla (m) ve výšce `y` nad ním a sklon dozadu (rad) */
-export interface SeatBack { z: number; y: number; tilt: number }
-export const SEAT_BACKS: Record<'coach' | 'metro', SeatBack> = { coach: { z: 0.205, y: 0.275, tilt: 0.13 }, metro: { z: 0.2325, y: 0.24, tilt: 0.16 } };
 /** kyčle sedícího jsou nad sedákem o tenhle podíl výšky */
 export const SEAT_HIP = 0.025;
 /** posun pánve a sklon trupu, se kterými záda leží na opěradle (v měřítku kostry) */
 export interface SeatRest { z: number; tilt: number }
 /** `depth` = jak daleko za osou těla jsou záda i s oděvem, `hip` = výška kyčlí nad sedákem; `k` = měřítko postavy */
-export const seatRest = (b: SeatBack, depth: number, hip: number, k: number): SeatRest => ({ z: Math.max(-0.13, Math.min(0, depth - (b.z - b.tilt * (b.y - hip * k)) / k + 0.004)), tilt: b.tilt });
+export function seatRest(b: SeatBack, depth: number, hip: number, k: number): SeatRest {
+  // Hloubka zad je kolmá na opěradlo. Silnější postava se musí smět posunout i dopředu.
+  const behind = (b.z - Math.tan(b.tilt) * (b.y - hip * k)) / k;
+  return { z: Math.max(-0.13, depth / Math.cos(b.tilt) - behind + 0.005), tilt: b.tilt };
+}
 
 /** přední plocha latí opěradla lavičky; židle zahrádky ho mají skoro stejně daleko */
 export const BENCH_BACK: SeatBack = { z: 0.131, y: 0.235, tilt: 0.21 };

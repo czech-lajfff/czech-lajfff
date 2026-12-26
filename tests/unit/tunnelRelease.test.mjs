@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EDGE, WAY, decodeRoads, encodeRoads, roadLevels } from '../../src/data/roadCodec.mjs';
+import { readRoads } from '../../tools/lib/road-files.mjs';
 import { ringBores } from '../../tools/lib/ringTunnels.mjs';
 import { assertPreservesRoadGraph, assertRingTunnelRelease, mergeTunnelGraph } from '../../tools/lib/tunnelRelease.mjs';
 
@@ -121,4 +122,21 @@ describe('vydání silničních tunelů do trvalého grafu', () => {
     changed.ways.speed[0] = 40;
     expect(() => assertPreservesRoadGraph(base, changed)).toThrow(/speed/);
   });
+});
+
+it('vydaný graf obsahuje obousměrnou Letnou a čtyři jednosměrné trouby okruhu (#205)', () => {
+  const { tunnels, edges, ways } = readRoads();
+  const tubes = new Map();
+  for (const [e, span] of tunnels) {
+    const chain = tubes.get(span.tube) ?? [];
+    chain.push([span.s0, ways.id[edges.way[e]]]);
+    tubes.set(span.tube, chain);
+    expect(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)).toBe(span.tube === 28273612 ? EDGE.CAR_F | EDGE.CAR_B : EDGE.CAR_F);
+  }
+  expect(tubes.size).toBe(5);
+  for (const chain of [[28273612], ...ringBores]) {
+    // Jednu cestu OSM může graf dělit na více navazujících hran.
+    const ids = tubes.get(chain[0]).sort((a, b) => a[0] - b[0]).map(([, id]) => id);
+    expect(ids.filter((id, i) => id !== ids[i - 1])).toEqual(chain);
+  }
 });

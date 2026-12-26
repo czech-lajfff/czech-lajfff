@@ -76,6 +76,14 @@ export type TileListener = (tile: LoadedTile) => void;
 export class WorldStream {
   readonly tiles = new Map<string, LoadedTile>();
   readonly onTileLoaded: TileListener[] = [];
+  private readonly requiredListeners = new Set<TileListener>();
+
+  /** Jen instalace nutná pro bezpečný pohyb. Její selhání vyžaduje nové načtení dlaždice. */
+  onRequiredTileLoaded(fn: TileListener): void {
+    this.requiredListeners.add(fn);
+    this.onTileLoaded.push(fn);
+  }
+
   readonly onParkingChanged: TileListener[] = [];
   readonly onTileUnloaded: TileListener[] = [];
   /** průjezdný profil tramvají: umístění značek, lamp a mobiliáře */
@@ -140,7 +148,7 @@ export class WorldStream {
   private lodQueue: Extract<FromWorker, { t: 'lodTiles' }>['list'] = [];
   private iprQueue = new Map<string, Extract<FromWorker, { t: 'iprUpgrade' }>>();
   /** dlaždice, jejichž posluchači ještě neproběhli všichni (next = index dalšího posluchače) */
-  private applying: { tile: LoadedTile; next: number }[] = [];
+  private applying: { tile: LoadedTile; next: number; failed?: boolean }[] = [];
 
   constructor(readonly manifest: WorldManifest, readonly base: BaseData, baseBytes: ArrayBuffer, terrain: TerrainData, dataUrl: string, terrainSha: string | null = null, river: RiverData | null = null, crowd?: CrowdSpot[], roofHeights?: RoofHeightsRequest, tramShapes?: readonly ArrayLike<number>[], parkingStops?: Float32Array) {
     this.dataBaseUrl = new URL(dataUrl, location.href);
@@ -240,7 +248,6 @@ export class WorldStream {
     switch (m.t) {
       case 'tile': {
         this.fetching.delete(tileKey(m.tx, m.tz));
-        this.retry.ok(tileKey(m.tx, m.tz));
         this.ready.push(m);
         this.stats.workerMs += m.ms;
         for (const [k, v] of Object.entries(m.stages ?? {})) this.stats.workerStages[k] = (this.stats.workerStages[k] ?? 0) + v;
@@ -421,7 +428,14 @@ export class WorldStream {
       const k = tileKey(m.tx, m.tz);
       if (!this.requested.has(k) || (this.tiles.has(k) && !this.placeholders.has(k))) { this.pendingRoads.delete(k); continue; } // mezitím zrušeno
       if (this.outOfReach(m.tx, m.tz, fx, fz)) { this.requested.delete(k); this.pendingRoads.delete(k); this.send({ t: 'drop', tx: m.tx, tz: m.tz }); continue; }
-      this.apply(m);
+      try { this.apply(m); }
+      catch (error) {
+        this.pendingRoads.delete(k);
+        this.send({ t: 'drop', tx: m.tx, tz: m.tz });
+        this.onMessage({ t: 'tileError', tx: m.tx, tz: m.tz, message: String(error) });
+        steps++;
+        continue;
+      }
       applied++;
       steps++;
     }
@@ -443,7 +457,7 @@ export class WorldStream {
       for (const fn of this.onLodTile) fn(l.tx, l.tz, l.geo, l.far, l.reserveIpr);
       k++;
     }
-    this.applyIprUpgrades();
+    this.applyIprUpgrades(tl + budgetMs);
     this.stats.lodMs += performance.now() - tl;
     return k;
   }
@@ -451,7 +465,10 @@ export class WorldStream {
   /** vzdálené LOD1 bloky jsou všechny složené (worker je postavil a fronta je prázdná) */
   get lodDone(): boolean { return this.stats.farMs > 0 && !this.lodQueue.length; }
 
-  private applyIprUpgrades(): void {
+  // Po poslední dlaždici LOD může být připraveno víc výměn současně.
+  // Využij jen zbytek streamBudget, vždy ale potvrď aspoň jednu hotovou
+  // výměnu (včetně případné druhé poloviny střechy), aby worker nestál.
+  private applyIprUpgrades(deadline = -Infinity): void {
     for (const [key, { near, lod, mate }] of this.iprQueue) {
       if ((lod || mate?.lod) && this.lodQueue.length) continue;
       // Zpráva s původní LOD0 je ve frontě před výměnou. Nečekat na nový
@@ -475,6 +492,7 @@ export class WorldStream {
         console.warn(`Obnova IPR ${key} se nezdařila:`, error);
       }
       this.send({ t: 'iprApplied', key, ok });
+      if (performance.now() >= deadline) break;
     }
   }
 
@@ -561,17 +579,27 @@ export class WorldStream {
   }
 
   /** zavolá dalšího posluchače rozpracované dlaždice (po posledním se zahodí geometrie pro vykreslení) */
-  private applyStep(a: { tile: LoadedTile; next: number }): void {
+  private applyStep(a: { tile: LoadedTile; next: number; failed?: boolean }, unloading = false): void {
     const i = a.next++;
     const fn = this.onTileLoaded[i];
     if (fn) {
       const t0 = performance.now();
-      try { fn(a.tile); } catch (e) { console.error('onTileLoaded', e); }
+      try { fn(a.tile); } catch (e) {
+        if (this.requiredListeners.has(fn)) a.failed = true;
+        console.error('onTileLoaded', e);
+      }
       this.stats.listenerMs[i] = (this.stats.listenerMs[i] ?? 0) + performance.now() - t0;
     }
     if (a.next >= this.onTileLoaded.length) {
       this.applying.splice(this.applying.indexOf(a), 1);
       delete a.tile.render;
+      // Úspěch až po instalaci kolizí. Při chybě dokončíme posluchače kvůli párovému úklidu.
+      const { key, tx, tz } = a.tile;
+      if (unloading || this.placeholders.has(key)) return;
+      if (a.failed) {
+        this.unload(a.tile);
+        this.onMessage({ t: 'tileError', tx, tz, message: 'selhala instalace dlaždice' });
+      } else this.retry.ok(key);
     }
   }
 
@@ -581,7 +609,7 @@ export class WorldStream {
   private unload(t: LoadedTile, dropWorker = true, clearRequest = true): void {
     // rozpracovaná dlaždice: nejdřív dokončit posluchače (odebírání předpokládá, že přidání proběhlo celé)
     const a = this.applying.find((x) => x.tile === t);
-    if (a) while (this.applying.includes(a)) this.applyStep(a);
+    if (a) while (this.applying.includes(a)) this.applyStep(a, true);
     this.onTileUnloaded.forEach((fn, i) => {
       const t0 = performance.now();
       try { fn(t); } catch (e) { console.error('onTileUnloaded', e); }

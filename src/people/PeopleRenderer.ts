@@ -17,6 +17,7 @@ import { compactFallbackInstances } from '../core/multiDrawFallback';
 import { APPEAR_S, Fades } from './appear';
 import { BIB_HALF, BIB_Y, withBareShoulders, withBib } from './bib';
 import { carries, CLOTH, clothKind, CLOTH_GLSL, EXTRA, EXTRA_GLSL, extraTexel, hasBag, headKind, PAINT_TEXELS, SHOULDER_AT, SHOULDER_K, SWIM_GLSL, TRUNKS_CODE, withExtras } from './carried';
+import { seatLean } from './seatBack';
 import { CABIN_GLSL } from './cabinGlsl';
 import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
@@ -496,6 +497,13 @@ export class PeopleRenderer {
     if (this.source.has(id)) this.writePalette(id, this.source.get(id)!);
   }
 
+  // Při pevném sedu ve voze je kanál amplitudy kroku volný. Záporně v něm předáme záklon.
+  private poseAmp(id: number): number {
+    const s = this.slots;
+    return s.state[id] === STATE.SIT && s.blend[id] === 1 && (s.aboard[id] || this.riders)
+      ? -seatLean(ARCHETYPES[s.arch[id]].body, s.scale[id], !!this.riders) : s.amp[id];
+  }
+
   /** poloha (na zemi pod postavou; při sezení pod pánví) a natočení (0 = obličej na +z) */
   setTransform(id: number, x: number, y: number, z: number, heading: number): void {
     const s = this.slots;
@@ -514,6 +522,13 @@ export class PeopleRenderer {
       const u = Math.sin(bank), v = Math.cos(bank);
       e[0] = c * v; e[1] = -sc * u; e[2] = -sn * v;
       e[4] = c * u; e[5] = sc * v; e[6] = -sn * u;
+    } else if (s.aboard[id]) {
+      const pitch = s.seatPitch.get(id);
+      if (pitch) {
+        const u = Math.sin(pitch), v = Math.cos(pitch);
+        e[4] = sn * u; e[5] = sc * v; e[6] = c * u;
+        e[8] = sn * v; e[9] = -sc * u; e[10] = c * v;
+      }
     }
     this.mesh.setMatrixAt(id, _m);
   }
@@ -592,7 +607,10 @@ export class PeopleRenderer {
   setGrip(id: number, grip: import('../vehicles/ultra/standGrip').StandGrip | null): void { if (grip) this.slots.grips.set(id, grip); else this.slots.grips.delete(id); }
 
   /** Ultra: postava jede uvnitř vozu se světlem kabiny 0–1 (`CABIN_GLSL`); `withPlayer` = jede v něm i hráč, podrobné postavy pak mají přednost před chodci venku */
-  setCabin(id: number, light: number, withPlayer = false): void { this.slots.cabin[id] = Math.min(1, Math.max(0, light)); this.slots.aboard[id] = withPlayer ? 2 : 1; }
+  setCabin(id: number, light: number, withPlayer = false, pitch = 0): void {
+    this.slots.cabin[id] = Math.min(1, Math.max(0, light)); this.slots.aboard[id] = withPlayer ? 2 : 1;
+    if (pitch) this.slots.seatPitch.set(id, pitch); else this.slots.seatPitch.delete(id);
+  }
 
   /** co nese v ruce podél těla (taška, pomlázka); jednoduchou podobu nemění */
   setCarried(id: number, hand: 'left' | 'right' | null): void { this.slots.grip[id] = hand === 'left' ? 1 : hand ? 2 : 0; }
@@ -634,7 +652,7 @@ export class PeopleRenderer {
   posePoint(id: number, joint: number, local: readonly number[], out: THREE.Vector3): THREE.Vector3 {
     const s = this.slots, body = ARCHETYPES[s.arch[id]].body;
     const p = [local[0], local[1], local[2]], n = [0, 1, 0];
-    poseVertexState(PIVOTS, body * JOINT_STRIDE + joint, s.prev[id], s.state[id], s.blend[id], s.phase[id], s.amp[id], p, n, this.holdOf(id) === 1, s.hold[id] === 2, s.link[id]);
+    poseVertexState(PIVOTS, body * JOINT_STRIDE + joint, s.prev[id], s.state[id], s.blend[id], s.phase[id], this.poseAmp(id), p, n, this.holdOf(id) === 1, s.hold[id] === 2, s.link[id]);
     return this.toWorld(id, p[0], p[1], p[2], out);
   }
 
@@ -695,7 +713,7 @@ export class PeopleRenderer {
         if (lod !== to) { this.swapIds.push(id); this.swapLod.push(lod); this.swapTo.push(to); }
       }
       const o = id * 4;
-      d[o] = s.phase[id]; d[o + 1] = s.amp[id]; d[o + 2] = s.prev[id] * STATE_STRIDE + s.state[id] + HOLD_FLAG * (this.holdOf(id) + 3 * s.link[id]); d[o + 3] = s.blend[id] + 2 * (Math.round(s.cabin[id] * CABIN_STEPS) + (CABIN_STEPS + 1) * (Math.ceil((1 - solid) * NEAR_STEPS) + (NEAR_STEPS + 1) * Math.ceil((1 - show) * NEAR_STEPS)));
+      d[o] = s.phase[id]; d[o + 1] = this.poseAmp(id); d[o + 2] = s.prev[id] * STATE_STRIDE + s.state[id] + HOLD_FLAG * (this.holdOf(id) + 3 * s.link[id]); d[o + 3] = s.blend[id] + 2 * (Math.round(s.cabin[id] * CABIN_STEPS) + (CABIN_STEPS + 1) * (Math.ceil((1 - solid) * NEAR_STEPS) + (NEAR_STEPS + 1) * Math.ceil((1 - show) * NEAR_STEPS)));
     }
     this.dyn.needsUpdate = true;
     mesh.material = close ? this.nearMaterial : this.material;
@@ -740,7 +758,7 @@ export class PeopleRenderer {
     const s = this.slots, balls = ballsOf(s.arch[id], this.wear.get(id)?.bag === 'backpack'), fine = this.crowd?.nearGap(id, this.nearView, balls);
     if (fine != null) return fine;
     const body = ARCHETYPES[s.arch[id]].body, hold = this.holdOf(id);
-    poseParams(PIVOTS, body, { state: s.state[id], prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: s.amp[id], hold: hold === 1, carry: hold === 2, link: s.link[id] }, _pose);
+    poseParams(PIVOTS, body, { state: s.state[id], prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: this.poseAmp(id), hold: hold === 1, carry: hold === 2, link: s.link[id] }, _pose);
     let gap = Infinity;
     for (const b of balls) {
       _p[0] = b.x; _p[1] = b.y; _p[2] = b.z; _n[0] = _n[2] = 0; _n[1] = 1;

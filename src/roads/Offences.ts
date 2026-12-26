@@ -1,4 +1,5 @@
 import { EDGE, ROAD_CLASSES } from '../data/roadCodec.mjs';
+import { isServiceKind } from '../vehicles/beacons';
 import type { Vehicle } from '../vehicles/Vehicles';
 import type { RoadGraph } from './RoadGraph';
 import type { SignalColor, SignalStop } from './signals';
@@ -11,11 +12,15 @@ export type OffenceRecord = Sample & { kind: Offence; kmh: number; limit: number
 export class Offences {
   constructor(private surfaceAt: (x: number, z: number, y: number) => { bridge: boolean; y: number },
     private signalAt?: (stop: SignalStop, time: number) => SignalColor | 'off') {}
+  /** Konkrétní vůz přidělený do služby, nikoli libovolný vůz téhož druhu. */
+  onDuty?: (v: Vehicle) => boolean;
   readonly records: OffenceRecord[] = [];
   private stops = new Map<number, SignalStop[]>();
   private previous: Sample | null = null;
   private vehicle: Vehicle | null = null;
   private elapsed = 0;
+  private leaving = 0;
+  private departed = new WeakSet<Vehicle>();
   private active = new Set<Offence>();
   /** limit vozovky pod vozem, vzorkovaný společně s přestupky */
   speedLimit: number | null = null;
@@ -32,10 +37,17 @@ export class Offences {
 
   update(dt: number, time: number, g: RoadGraph | null, v: Vehicle | null, onOffence: (record: OffenceRecord) => void) {
     if (v !== this.vehicle) {
+      this.leaving = 0;
+      if (v?.slot && !this.departed.has(v)) {
+        this.departed.add(v);
+        if (Math.hypot(v.pos.x - v.home.x, v.pos.z - v.home.z) < 1) this.leaving = 6;
+      }
       this.vehicle = v; this.previous = null; this.active.clear(); this.elapsed = 0; this.speedLimit = null;
     }
-    if (!g || !v || (v.kind !== 'car' && v.kind !== 'van' && v.kind !== 'taxi')) { this.speedLimit = null; return; }
+    if (!g || !v || (v.kind !== 'car' && v.kind !== 'van' && v.kind !== 'taxi' && !isServiceKind(v.kind))) { this.speedLimit = null; return; }
     this.elapsed += dt;
+    // Jeden pomalý výjezd ze stání. Couvání i popojíždění ukrajují ze stejné vzdálenosti.
+    if (this.leaving > 0) this.leaving = Math.abs(v.speed) * 3.6 > 15 ? 0 : this.leaving - Math.abs(v.speed) * dt;
     if (this.elapsed < 0.1) return;
     this.elapsed = 0;
     const { x, z } = v.pos, { ways, edges } = g.d;
@@ -47,6 +59,13 @@ export class Offences {
     const carWay = car ? edges.way[car.edge] : -1;
     this.speedLimit = car ? roadLimitAtSample(car.dist, ways.w[carWay] / 2, v.pos.y, surface.y,
       sameLayer(car.edge), ways.limit[carWay]) : null;
+    // Podle § 41 odst. 1 je siréna jen doplňkem výstražného světla.
+    // Nehody řeší samostatně VehicleManager. Limit v HUD zůstává viditelný.
+    if (isServiceKind(v.kind) && v.beacons && this.onDuty?.(v)) {
+      this.previous = null;
+      this.active.clear();
+      return;
+    }
     const onRoad = this.speedLimit !== null;
     const zone = !onRoad && g.nearest(x, z, null, 12, e => sameLayer(e) && !(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) && ROAD_CLASSES[ways.cls[edges.way[e]]] === 'pedestrian');
     const p = zone && zone.dist < ways.w[edges.way[zone.edge]] / 2 ? zone : car;
@@ -71,11 +90,11 @@ export class Offences {
     const distance = prev ? Math.hypot(x - prev.x, z - prev.z) : Infinity;
     const continuous = prev && sameLayer(prev.edge) && time > prev.time && time - prev.time < 0.5 && distance > 0.03 && distance < 1 + (time - prev.time) * (Math.abs(v.speed) + 4);
     if (continuous && kmh > 2) {
-      if (onRoad && edge === prev.edge && v.speed > 0 && wrongWay(g.allowed(edge, true, 'car'), g.allowed(edge, false, 'car'), s - prev.s, distance)) report('wrongWay');
+      if (this.leaving <= 0 && onRoad && edge === prev.edge && v.speed > 0 && wrongWay(g.allowed(edge, true, 'car'), g.allowed(edge, false, 'car'), s - prev.s, distance)) report('wrongWay');
       for (const st of this.stops.get(prev.edge) ?? []) {
         if (crossedRed(prev, sample, st, this.signalAt)) report('red');
       }
-      if (!onRoad && p.s > 0 && p.s < edges.len[edge]) {
+      if (this.leaving <= 0 && !onRoad && p.s > 0 && p.s < edges.len[edge]) {
         const near = (node: number, dist: number) => g.carDegree[node] >= 3 && dist < g.nodeWidth[node] / 2 + 1;
         const h = g.pointAt(edge, s).h;
         const lateral = -(x - p.x) * Math.cos(h) + (z - p.z) * Math.sin(h);

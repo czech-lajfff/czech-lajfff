@@ -92,7 +92,7 @@ export type LampMode =
   | 'ground'
   /** mosty: jako zem, svislé plochy slabě a podhledy vůbec */
   | 'deck'
-  /** stěny domů LOD0 (výška nad terénem z vFac.y): po pixelech, střechy a vyšší patra bez světla */
+  /** stěny domů LOD0 (výška nad terénem z vLampHeight): po pixelech, střechy a vyšší patra bez světla */
   | 'wall'
   /** postavy, auta, vozy MHD, drobné předměty: po vrcholech, světlejší strana k lampě */
   | 'object';
@@ -111,7 +111,7 @@ const CEILING_BOUNCE = 0.55;
 export function applyLampLight(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial, mode: LampMode, wallHeight?: number): void {
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey();
   // Nízké fasádní cedule nemají atribut vFac; stačí konstantní výška nad chodníkem.
-  const y = wallHeight === undefined ? 'vFac.y' : wallHeight.toFixed(2);
+  const y = wallHeight === undefined ? 'vLampHeight' : wallHeight.toFixed(2);
   const vertex = mode === 'object';
   const incidentSurface = mode !== 'object';
   withHeadlights(mat);
@@ -143,7 +143,7 @@ ${vertex ? `  vLampL = vec3(0.0);
 }`));
     const light = vertex ? 'totalEmissiveRadiance += diffuseColor.rgb * vLampL;'
       : mode !== 'wall' ? `if (uLampK.x + uLampK.y > 0.001) totalEmissiveRadiance += diffuseColor.rgb * lampAt(vLampP) * (1.0 + 0.7 * uLampK.z)${mode === 'deck' ? ' * (0.25 + 0.75 * LAMP_UP) * step(-0.3, LAMP_UP)' : ''};`
-        : `if (uLampK.x + uLampK.y > 0.001 && ${wallHeight === undefined ? `(vFac.y > 0.0 || ${passageGLSL(PASSAGE_PLASTER)})` : y + " > 0.0"}) {
+        : `if (uLampK.x + uLampK.y > 0.001 && ${wallHeight === undefined ? `(${y} > 0.0 || ${passageGLSL(PASSAGE_PLASTER)})` : y + " > 0.0"}) {
   // svítidla jsou ve 4–8 m: nad nimi světlo rychle slábne
   float up = max(${y} - 4.0, 0.0) / 5.5, k = exp(-up * up);
   // v průchodu má klenba hladké normály: bod čtení se k vrcholu plynule vrací pod svítidlo; zrno ± 1,5 % rozbije stupně osmibitového obrazu na hladké omítce
@@ -158,7 +158,14 @@ ${wallHeight === undefined ? `  // portály na průčelí (kámen podle PORTAL_S
     g *= 2.0 / max(l, 0.02);
     relief = clamp(1.05 + 0.6 * dot(vLampN, g / max(1.0, length(g))), 0.5, 1.6);
   }
-` : ''}  if (k > 0.01) totalEmissiveRadiance += diffuseColor.rgb * lampAt(vLampP + (inside ? vLampN : normalize(vLampN + 1e-4)) * 0.9) * ((0.55 + 0.15 * uLampK.z) * k * grain * relief);
+` : ''}  if (k > 0.01) {
+    vec3 wallLight = diffuseColor.rgb * lampAt(vLampP + (inside ? vLampN : normalize(vLampN + 1e-4)) * 0.9) * ((0.55 + 0.15 * uLampK.z) * k * grain * relief);
+    // Světlá omítka těsně u svítidla: nad 0,12 plynule stlačit jas k 0,42.
+    // Poměr barev zůstane stejný, slabé světlo i vlastní záře oken beze změny.
+    float lum = dot(wallLight, vec3(0.2126, 0.7152, 0.0722));
+    float excess = max(lum - 0.12, 0.0);
+    totalEmissiveRadiance += wallLight * (1.0 - excess * excess / ((0.30 + excess) * max(lum, 0.12)));
+  }
 }${wallHeight === undefined ? ` else if (uLampK.x + uLampK.y > 0.001 && ${arcadeCeilingGLSL}) {
   // strop podloubí: světlo odražené od dlažby pod ním, asi 45 % jasu stěny (barva stropu je 0,82 omítky)
   totalEmissiveRadiance += diffuseColor.rgb * lampAt(vLampP) * (${CEILING_BOUNCE.toFixed(2)} * (0.55 + 0.15 * uLampK.z));

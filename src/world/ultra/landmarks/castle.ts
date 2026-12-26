@@ -5,10 +5,11 @@
 // Rámec úseku: x = u − střed, z = v − střed (castlePlan.FRAME), y = výška nad hladinou. Bez znaků a vlajek; stavby
 // z 20. století (terasy pod sálem, sloupový pavilon) tu nejsou.
 import * as THREE from 'three';
-import { CASTLE_ULTRA, FRONT, PALACE_PARTS, type P2 as Plan } from '../../castle/castlePlan';
+import { CASTLE_ULTRA, FRONT, LADIES_TERRACES, PALACE_PARTS, type P2 as Plan } from '../../castle/castlePlan';
 import { COPPER, IRON, quoins, window as gothicWindow } from './gothic';
 import { KIND, LAYER, PASSAGE, area, at, ellipse, jambs, rect, roundArch, shift, type Mason, type P2, type Profile, type Stone } from './mason';
 import { ATTIC_BASE, leaf, lettering, turned } from './ornament';
+import { porticoDetail } from './portico';
 import { doorCrest, HALF, openRanges, type Portal } from '../../castle/castlePassages';
 import { HALL_COLOR, palacePortals } from '../../castle/castleMesh';
 import { trophies } from './courtyardGate';
@@ -444,9 +445,6 @@ const LADIES_AXES = [
 const MIDDLE = [210.5, 254.1] as const;
 /** vikýře v atice: oválný nad krajními dvojicemi, s půlkruhovým oknem nad jednou osou, plný blok nad ostatními dvojicemi */
 const DORMERS: readonly [number, 'oval' | 'arch' | 'block'][] = [[170.4, 'oval'], [181.6, 'arch'], [192.9, 'block'], [203.7, 'arch'], [261.6, 'arch'], [272.1, 'block'], [283.1, 'arch'], [293.3, 'oval']];
-/** předstupující rizality s terasami: střed a šířka podle částí OSM 476905442–476905454, které zakryjí */
-const TERRACES = [[171.1, 7.8], [193.7, 8.6], [215.6, 9.8], [232.6, 17.6], [248.5, 10.2], [270, 8.4], [292.9, 7.8]] as const;
-
 function ladies(m: Mason, path: P2[]): void {
   const list = runs(path), top = 78.5, foot = 63.6, cu = CASTLE_ULTRA.hradUstav.c[0];
   /** místo na jižním průčelí podle u (rámec úseku a x) */
@@ -589,7 +587,7 @@ function ladies(m: Mason, path: P2[]): void {
   }
 
   // předstupující rizality s terasami na šikmém soklu
-  for (const [u, w] of TERRACES) {
+  for (const [u, w] of LADIES_TERRACES) {
     const { r, x } = locate(u), d = 3.4, c = 2.3, P = (a: number, b: number): P2 => { const v = V(x + a, 0, D + b).applyMatrix4(r.f); return [v.x, v.z]; };
     const plan = [P(-w / 2, 0), P(-w / 2 + c * 0.2, d - c), P(-w / 2 + c, d), P(w / 2 - c, d), P(w / 2 - c * 0.2, d - c), P(w / 2, 0)], sides = runs(plan, 0), y1 = 68.9;
     sides.forEach((q, i) => {
@@ -657,7 +655,10 @@ export function castle(m: Mason, key: keyof typeof CASTLE_ULTRA, st?: Statues): 
     const list = runs(n); newPalace(m, list, n, na, YELLOW, 62, true, (k, i) => k === gated && i > 1 && i < 5, (k) => (k === gated ? [] : portals.filter((q) => q.wall === 5 && q.seg === k)), gated); attic(m, list, n, na, YELLOW, gated);
     gate(m, tr(list[gated].f, list[gated].len / 2, 0, 0), 72.1);
     if (st) trophies(m, st, tr(list[gated].f, list[gated].len / 2, 91.35, 0.18), list[gated].len);
-  } else ladies(m, local([...ustav[1].p.slice(2), ...ustav[0].p.slice(1)]));
+  } else {
+    ladies(m, local([...ustav[1].p.slice(2), ...ustav[0].p.slice(1)]));
+    porticoDetail(m, cu, cv);
+  }
 }
 /** komín a plechový vikýř na místě hranolu z castlePlan.ts */
 export function chimney(m: Mason, x: number, z: number, b: { w: number; d: number; a: number; y0: number; y1: number; color: string; cap?: string }): void {

@@ -5,6 +5,8 @@ import type { TerrainData } from '../data/types';
 import type { RoadGraphData } from '../data/roadCodec.mjs';
 
 export const LETNA_TUBE = 28273612;
+/** Začátek zářezu na Letné. Při kratším příjezdu vyčnívá vrchol klenby nad chodník před příčnou ulicí. */
+export const LETNA_LEAD = { length: 56, from: 41.8, grade: -0.085 } as const;
 /** podlaha ústí nad herním nulovým bodem (m); DMR 5G má 4–8 m před průčelím 12,2 až 12,3 */
 export const LETNA_PORTAL_Y = 12.2;
 
@@ -31,6 +33,7 @@ export function fitLetnaTunnel(graph: RoadGraphData): void {
   const spans = [...graph.tunnels?.values() ?? []].filter((s) => s.tube === LETNA_TUBE).sort((a, b) => a.s0 - b.s0);
   const last = spans.at(-1);
   if (!last) return;
+  spans[0].y0 = LETNA_LEAD.from + LETNA_LEAD.length * LETNA_LEAD.grade; spans[0].g0 = LETNA_LEAD.grade;
   last.y1 = LETNA_PORTAL_Y; last.g1 = 0;
 }
 

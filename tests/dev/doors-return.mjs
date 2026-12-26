@@ -1,7 +1,7 @@
 // Plošná kontrola návratu z interiérů (#1129): každé dveře z Places, atrakcí a zvláštních vstupů
 // musí po vstupu a odchodu vrátit hráče ven do 3 m od dveří na volné místo (kolize, terén, voda).
 // Dávky po čtvrtích: `node tests/dev/doors-return.mjs --quarter=josefov` (výchozí `all`),
-// `--tile=x,z` omezí běh na jednu dlaždici (ladění). Pro noční sadu lze práci rozdělit na n dílů:
+// `--tile=x,z` omezí běh na vybrané dlaždice (lze opakovat). Pro noční sadu lze práci rozdělit na n dílů:
 // `--batch=1/4` … `--batch=4/4` (dlaždice v pořadí manifestu po souvislých úsecích, atrakce
 // a MallVisit podle stabilního hashe; každá dávka zapíše <čtvrť>-b<i>of<n>.json/.tsv).
 // Výsledek se vypíše po dveřích a uloží do test-results/doors-return/<čtvrť>.json/.tsv.
@@ -21,40 +21,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { waitGameProgress } from '../lib/start-game.mjs';
 
-const QUARTER_CENTERS = {
-  'stare-mesto': [50.0875, 14.4213],
-  'nove-mesto': [50.0800, 14.4250],
-  'josefov': [50.0900, 14.4185],
-  'mala-strana': [50.0880, 14.4040],
-  'hradcany': [50.0900, 14.3970],
-  'smichov': [50.0730, 14.4050],
-  'vinohrady': [50.0750, 14.4400],
-  'zizkov': [50.0840, 14.4530],
-  'karlin': [50.0930, 14.4470],
-  'holesovice': [50.1020, 14.4320],
-  'letna': [50.0980, 14.4200],
-  'dejvice': [50.1010, 14.3950],
-  'bubenec': [50.1030, 14.4050],
-  'troja': [50.1120, 14.4150],
-  'liben': [50.1050, 14.4700],
-  'vysocany': [50.1100, 14.5000],
-  'nusle': [50.0650, 14.4400],
-  'vysehrad': [50.0640, 14.4180],
-  'podoli': [50.0600, 14.4250],
-  'vrsovice': [50.0700, 14.4600],
-  'brevnov': [50.0850, 14.3700],
-};
-const QUARTERS = Object.entries(QUARTER_CENTERS).map(([name, [lat, lon]]) => {
-  const [x, z] = toLocal(lat, lon);
-  return { name, x, z };
-});
-const nearestQuarter = (x, z) => QUARTERS.reduce((best, q) =>
-  Math.hypot(x - q.x, z - q.z) < Math.hypot(x - best.x, z - best.z) ? q : best).name;
+import { QUARTERS, nearestQuarter } from './lib/doorQuarters.mjs';
 
 const args = process.argv.slice(2);
 const arg = prefix => args.find(a => a.startsWith(prefix))?.slice(prefix.length);
 const quarter = arg('--quarter=') ?? 'all';
-const tileFilter = arg('--tile=');
+const tileFilter = new Set(args.filter(a => a.startsWith('--tile=')).map(a => a.slice(7)));
+const includeTile = (x, z) => !tileFilter.size || tileFilter.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`);
 const batchArg = arg('--batch=');
 const batchMatch = batchArg ? /^(\d+)\/(\d+)$/.exec(batchArg) : null;
 const out = path.resolve(arg('--out=') ?? 'test-results/doors-return');
@@ -128,8 +101,9 @@ try {
   const tileBatch = i => batch ? Math.min(batch.count, Math.floor((i * batch.count) / tiles.length) + 1) : 1;
   const selectedTiles = tiles.filter((t, i) =>
     (!selected || nearestQuarter(t.cx, t.cz) === selected) &&
-    (!tileFilter || t.key === tileFilter) &&
+    includeTile(t.cx, t.cz) &&
     (!batch || tileBatch(i) === batch.index));
+  if (tileFilter.size && !selectedTiles.length) throw Error('Výběru neodpovídá žádná dlaždice.');
   const attractions = await page.evaluate(() => window.game.attractions.doors.map(d => ({
     venue: d.venue, interior: d.interior ?? null, lat: d.lat, lon: d.lon, x: d.x, z: d.z,
   })));
@@ -146,6 +120,8 @@ try {
     if (label) console.log(`${label}: ${batchResults.length} dveří, ${batchResults.filter(r => r.status === 'pass').length} prošlo, ${batchResults.filter(r => r.status === 'fail').length} selhalo, ${batchResults.filter(r => r.status === 'excluded').length} vyřazeno`);
   };
 
+  // Sousední řádky v opačném směru, ať se při každém obratu nezahazuje načtené okolí.
+  selectedTiles.sort((a, b) => a.cz - b.cz || (Math.floor(a.cz / 500) % 2 ? b.cx - a.cx : a.cx - b.cx));
   for (const tile of selectedTiles) {
     await page.evaluate(({ cx, cz }) => {
       const g = window.game;
@@ -155,6 +131,10 @@ try {
     }, tile);
     await page.waitForFunction(({ key, cx, cz }) => {
       const g = window.game;
+      // Bez vykreslování lze mezi snímky zpracovat více kroků stejné fronty.
+      g.world.update(cx, cz, 30);
+      const until = performance.now() + 30;
+      while (g.places.pendingDoorChecks && performance.now() < until) g.places.processChecks();
       return g.world.tiles.has(key) && g.world.isAreaLoaded(cx, cz, 600) && g.world.pendingApply === 0 &&
         g.world.lodDone && g.buildings.tiles.has(key) && !g.terrain.uploading && !g.places.pendingDoorChecks;
     }, tile, { timeout: 120_000 * T, polling: 100 });
@@ -163,12 +143,14 @@ try {
     const before = results.length;
     await runBatch(null, 0, count);
     const done = results.slice(before);
+    fs.appendFileSync(path.join(out, `progress-${process.pid}.jsonl`), JSON.stringify({ tile: tile.key, done }) + '\n');
     console.log(`${tile.key} (${nearestQuarter(tile.cx, tile.cz)}): ${done.length} dveří, ${done.filter(r => r.status === 'pass').length} prošlo, ${done.filter(r => r.status === 'fail').length} selhalo`);
   }
 
   const attractionList = [];
   for (const d of attractions) {
     const [x, z] = toLocal(d.lat, d.lon);
+    if (!includeTile(x, z)) continue;
     const q = nearestQuarter(x, z);
     if (selected && q !== selected) continue;
     if (batch && batchSlot(`attractions:${d.venue}`, batch.count) !== batch.index) continue;
@@ -212,7 +194,7 @@ try {
 
   const [mallX, mallZ] = toLocal(50.072114, 14.4026545);
   const mallQuarter = nearestQuarter(mallX, mallZ);
-  if ((!selected || selected === mallQuarter) && (!batch || batchSlot('mall:shopping-centre', batch.count) === batch.index)) {
+  if (includeTile(mallX, mallZ) && (!selected || selected === mallQuarter) && (!batch || batchSlot('mall:shopping-centre', batch.count) === batch.index)) {
     const mallKey = `${Math.floor(mallX / 500)},${Math.floor(mallZ / 500)}`;
     await page.evaluate(({ x, z }) => {
       const g = window.game;
@@ -222,6 +204,10 @@ try {
     }, { x: mallX, z: mallZ });
     await page.waitForFunction(({ key, x, z }) => {
       const g = window.game;
+      // Bez vykreslování lze mezi snímky zpracovat více kroků stejné fronty.
+      g.world.update(x, z, 30);
+      const until = performance.now() + 30;
+      while (g.places.pendingDoorChecks && performance.now() < until) g.places.processChecks();
       return g.world.tiles.has(key) && g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 &&
         g.world.lodDone && g.buildings.tiles.has(key) && !g.terrain.uploading && !g.places.pendingDoorChecks;
     }, { key: mallKey, x: mallX, z: mallZ }, { timeout: 120_000 * T, polling: 100 });
@@ -273,9 +259,15 @@ async function installDoorHelpers() {
     }
     return fn();
   };
+  const { outsideRoad } = await import('/src/city/rainCover.ts');
+  const { groceries, loadGroceries } = await import('/src/data/groceries.ts');
+  const { groceryStatus } = await import('/src/activities/groceryHours.ts');
+  await loadGroceries();
   H.lodging = await import('/src/activities/lodgingLogic.ts');
   H.mallLayout = await import('/src/interiors/mallLayout.ts');
   H.toLocal = (await import('/src/geo/proj.ts')).toLocal;
+  // Bez renderování se ani nepředkompilují shadery pro každou návštěvu.
+  if (g.interiors.crowd) g.interiors.crowd.warmup = async () => {};
   H.tick = tick;
   H.frame = frame;
   H.waitFor = waitFor;
@@ -293,6 +285,8 @@ async function installDoorHelpers() {
     g.offers.length = 0;
     g.economy.money = 100000;
     g.attractions.tickets.clear();
+    // Mezi dvěma testy může proběhnout kontrola vstupenek ještě na místě předchozího výstupu.
+    g.attractions.tickets.set('zoo', g.attractions.today);
     g.places.museumDesk.pass = null;
     if (g.lodging) g.lodging.stay = undefined;
     if (g.interiors.municipal) g.interiors.municipal.ticket = undefined;
@@ -415,6 +409,16 @@ async function installDoorHelpers() {
     try {
       H.reset();
       H.setTime(entry.kind);
+      const shop = entry.door?.type === 'shop' && groceries()?.get(entry.door.poi);
+      if (shop) {
+        const { status } = groceryStatus(shop, g.time.today, g.time.seconds);
+        if (!status.open && status.nextOpen !== null) {
+          const day = new Date(status.nextOpen * 1000);
+          g.time.setDate(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
+          g.time.seconds = status.nextOpen % 86400;
+          g.attractions.tickets.set('zoo', g.attractions.today);
+        }
+      }
       const door = entry.door;
       const dx = door ? door.x : entry.doorX;
       const dz = door ? door.z : entry.doorZ;
@@ -441,22 +445,18 @@ async function installDoorHelpers() {
         position: { x: g.player.pos.x, y: g.player.pos.y, z: g.player.pos.z },
       };
       if (entry.source === 'places') {
-        // Na stejné adrese může být víc dveří (recepce, obchod, divadlo); v gridu necháme jen testované dveře,
-        // aby Places.update nabídlo právě jejich interakci. Případný rebuildGrid z processChecks nesmí
-        // omezený grid přepsat; původní grid pak obnovíme z aktuálního seznamu dveří.
-        const grid = g.places.grid;
-        const rebuildGrid = g.places.rebuildGrid;
-        const doorCell = `${Math.floor(door.x / 40)},${Math.floor(door.z / 40)}`;
-        let gridDirty = false;
-        g.places.grid = new Map([[doorCell, [door]]]);
-        g.places.rebuildGrid = () => { gridDirty = true; };
+        // Při izolaci nabídky necháme frontě kontrol celý grid. Během čekání na snímek
+        // mohou přibýt další dveře, jejichž přesun vyžaduje původní buňku.
+        const near = g.places.nearDoors;
+        const process = g.places.processChecks;
+        g.places.nearDoors = () => [door];
+        g.places.processChecks = () => {};
         try {
           g.offers.length = 0;
           g.places.update(0);
         } finally {
-          g.places.grid = grid;
-          g.places.rebuildGrid = rebuildGrid;
-          if (gridDirty) rebuildGrid.call(g.places);
+          g.places.nearDoors = near;
+          g.places.processChecks = process;
         }
         const targetDist = Math.hypot(g.player.pos.x - dx, g.player.pos.z - dz);
         const offer = g.offers.filter(o => o.key === 'KeyE' && Math.abs(o.dist - targetDist) < 0.03).sort((a, b) => a.dist - b.dist)[0];
@@ -524,6 +524,10 @@ async function installDoorHelpers() {
       const inBuilding = g.collision.inside(pos.x, pos.z, ground.y + 0.4);
       const hit = g.collision.resolve(pos.x, pos.z, 0.35, ground.y).hit;
       const free = g.collision.freeSpot(pos.x, pos.z, 0.35, 0) !== null;
+      // Stejné druhy vozovek a šířky jako při usazování dveří v Places, včetně sousední dlaždice.
+      const tiles = [...g.world.tiles.values()].filter(({ rect: r }) =>
+        pos.x > r.minX - 20 && pos.x < r.maxX + 20 && pos.z > r.minZ - 20 && pos.z < r.maxZ + 20);
+      const road = g.places.roadsNear(tiles, pos, 0).find(r => !outsideRoad(pos, r.p, r.w / 2));
       const walk = H.walkOut(pos.x, pos.z);
       const checks = {
         entered: true,
@@ -532,6 +536,7 @@ async function installDoorHelpers() {
         cityPos: Math.hypot(g.cityPos.x - pos.x, g.cityPos.z - pos.z) < 0.05,
         distance3m: distance <= 3.0001,
         notWater: !ground.water,
+        outsideRoad: !road,
         notInside: !inBuilding && !hit,
         free,
         walkOut: walk >= WALK,
@@ -543,6 +548,7 @@ async function installDoorHelpers() {
       return {
         ...meta, status: failed.length ? 'fail' : 'pass', start, inside,
         exit: { x: pos.x, y: pos.y, z: pos.z }, distance, walk, offset: Math.hypot(pos.x - from.x, pos.z - from.z),
+        road: road && { id: road.id, type: road.t, width: road.w },
         checks, failed, reason: failed.join(','), dialogTrail,
       };
     } catch (err) {

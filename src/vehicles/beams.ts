@@ -46,7 +46,7 @@ function geometry(): THREE.InstancedBufferGeometry {
 }
 
 /** vozidlo se světly: střed, natočení, délka, rozchod a výška světel, sklon vozovky (dy/ds) vpřed */
-export interface BeamSource { x: number; y: number; z: number; h: number; length: number; half: number; /** rozteč zadních světel, když se liší od předních (polovina, m) */ tailHalf?: number; headY: number; tailY: number; slope: number; /** náklon vozu: o kolik stoupá metr délky směrem k přídi, tedy sinus sklonu (výchozí 0) */ rise?: number; /** o kolik leží přední a zadní svítilna před koncem vozu (m) */ inset?: [head: number, tail: number]; brake: boolean; blink?: number; reverse?: boolean; /** jen čelo, nebo jen konec soupravy */ only?: 'head' | 'tail'; /** široké vozidlo (autobus): paprsky vedle sebe osvětlí celý jízdní pruh i kraj vozovky */ wide?: boolean; /** kužel na zemi nahrazují světlomety Ultra (headlights.ts) */ noCone?: boolean }
+export interface BeamSource { x: number; y: number; z: number; h: number; length: number; half: number; /** rozteč zadních světel, když se liší od předních (polovina, m) */ tailHalf?: number; headY: number; tailY: number; slope: number; /** náklon vozu: o kolik stoupá metr délky směrem k přídi, tedy sinus sklonu (výchozí 0) */ rise?: number; /** o kolik leží přední a zadní svítilna před koncem vozu (m) */ inset?: [head: number, tail: number]; brake: boolean; blink?: number; reverse?: boolean; /** jen čelo, nebo jen konec soupravy */ only?: 'head' | 'tail'; /** široké vozidlo (autobus): paprsky vedle sebe osvětlí celý jízdní pruh i kraj vozovky */ wide?: boolean; /** kužel na zemi nahrazují světlomety Ultra (headlights.ts) */ noCone?: boolean; /** plynulá stopa silničních vozidel ve střední kvalitě */ smoothCone?: boolean }
 
 /** rozměry světel osobního auta: kotvy z CarSpec, v Ultra svítilny podrobné karoserie (`lamps`) */
 export const beamOf = (s: CarSpec, lamps?: { head: ShellLamp; tail: ShellLamp }) => {
@@ -75,11 +75,18 @@ void main() {
   vPeak = 0.0;
   vWide = float((int(iTail.x) >> 4) & 1);
   if (kind < 0.5) {
+    if ((int(iTail.x) & 64) != 0) vKind = -1.0;
     float s = ${NEAR.toFixed(1)} + position.y * ${(FAR - NEAR).toFixed(1)}, w = mix(${W0.toFixed(1)}, ${W1.toFixed(1)}, position.y) * (1.0 + 0.3 * vWide);
     // r míří doleva, pravá strana je záporná
     vec2 p = iPos.xz + f * (iDim.x * 0.5 + s) + r * (position.x - mix(${LEAN[0].toFixed(2)}, ${LEAN[1].toFixed(2)}, position.y)) * w;
+    // U plynulého kuželu interpolovat metry, ne poměr k šířce lichoběžníku. Ten se na
+    // úhlopříčce každého dílku láme a z rovné stopy dělá esíčko.
+    if (vKind < -0.5) {
+      w = 1.65 + 0.3 * vWide + 0.235 * s;
+      p = iPos.xz + f * (iDim.x * 0.5 + s) + r * (position.x * w - 0.045 * s);
+    }
     wp = vec3(p.x, iPos.y + 0.12 + iTail.y * (iDim.x * 0.5 + s), p.y);
-    vUv = position.xy;
+    vUv = vKind < -0.5 ? vec2(position.x * w, s) : position.xy;
     vCol = (int(iTail.x) & 32) != 0 ? vec3(0.0) : vec3(1.0, 0.93, 0.78) * iTail.z;
   } else if (kind < 1.5) {
     float front = step(position.z, 0.0), side = abs(position.z) > 1.5 ? -1.0 : 1.0, inset = mix(iInset.y, iInset.x, front), l = iDim.x * 0.5 + 0.02 - inset;
@@ -142,10 +149,16 @@ varying vec2 vUv; varying vec3 vCol; varying float vKind; varying float vDepth; 
 void main() {
   float a;
   if (vKind < 0.5) {
-    // dva překryté kužely, nejjasnější pár metrů před vozem; při poloviční síle nebyly pod pouličními lampami vidět
-    float x = vUv.x, s = vUv.y * ${(FAR - NEAR).toFixed(1)}, t = min(s / mix(${FAR.toFixed(1)}, ${REACH_LEFT.toFixed(1)}, smoothstep(-0.1, 0.6, x)), 1.0);
-    float apart = mix(0.28 * (1.0 - t), 0.42, vWide), l = x + apart, q = x - apart;
-    a = (exp(-l * l * 5.0) + exp(-q * q * 5.0)) * smoothstep(0.0, 2.0, s) * pow(1.0 - t, 1.6) * (1.0 - smoothstep(0.75, 1.0, abs(x))) * mix(0.34, 0.44, vWide);
+    if (vKind < -0.5) {
+      // Plochý střed a měkká krajnice. V osmi metrech má stopa při polovičním jasu šířku pěti metrů.
+      float s = vUv.y, x = vUv.x / (1.65 + 0.3 * vWide + 0.235 * s);
+      float reach = mix(${FAR.toFixed(1)}, ${REACH_LEFT.toFixed(1)}, smoothstep(-0.65, 0.65, x));
+      a = 0.19 * smoothstep(0.4, 4.0, s) * (1.0 - smoothstep(4.0, reach, s)) * (1.0 - smoothstep(0.42, 1.0, abs(x)));
+    } else {
+      float x = vUv.x, s = vUv.y * ${(FAR - NEAR).toFixed(1)}, t = min(s / mix(${FAR.toFixed(1)}, ${REACH_LEFT.toFixed(1)}, smoothstep(-0.1, 0.6, x)), 1.0);
+      float apart = mix(0.28 * (1.0 - t), 0.42, vWide), l = x + apart, q = x - apart;
+      a = (exp(-l * l * 5.0) + exp(-q * q * 5.0)) * smoothstep(0.0, 2.0, s) * pow(1.0 - t, 1.6) * (1.0 - smoothstep(0.75, 1.0, abs(x))) * mix(0.34, 0.44, vWide);
+    }
   } else if (vKind < 1.5) { float d2 = dot(vUv, vUv); a = exp(-d2 * 9.0) * 0.45 + exp(-d2 * 60.0) * 0.8; a *= 1.0 - smoothstep(0.7, 1.0, d2); }
   else if (uHdrScene > 0.5) a = exp(-vUv.x * vUv.x * 4.0) * (1.0 - smoothstep(0.5, 1.0, abs(vUv.x))) * smoothstep(0.55, 1.0, vUv.y / vPeak) * (1.0 - smoothstep(vPeak, 1.0, vUv.y)) * uWet * uWet * 0.3;
   else a = exp(-vUv.x * vUv.x * 3.2) * (1.0 - smoothstep(0.35, 1.0, vUv.y)) * uWet * uWet * 0.3;
@@ -178,7 +191,7 @@ void main() {
     const g = this.mesh.geometry, i = this.n++;
     (g.attributes.iPos as THREE.InstancedBufferAttribute).setXYZW(i, b.x, b.y, b.z, b.h);
     (g.attributes.iDim as THREE.InstancedBufferAttribute).setXYZW(i, b.length, b.half, b.headY + (b.rise ?? 0) * b.length / 2, b.tailY - (b.rise ?? 0) * b.length / 2);
-    (g.attributes.iTail as THREE.InstancedBufferAttribute).setXYZW(i, Number(b.brake) + (b.blink === 1 ? 2 : b.blink === -1 ? 4 : 0) + (b.reverse ? 8 : 0) + (b.wide ? 16 : 0) + (b.noCone ? 32 : 0), b.slope, b.only === 'tail' ? 0 : 1, b.only === 'head' ? 0 : (b.tailHalf ?? b.half) / b.half);
+    (g.attributes.iTail as THREE.InstancedBufferAttribute).setXYZW(i, Number(b.brake) + (b.blink === 1 ? 2 : b.blink === -1 ? 4 : 0) + (b.reverse ? 8 : 0) + (b.wide ? 16 : 0) + (b.noCone ? 32 : 0) + (b.smoothCone ? 64 : 0), b.slope, b.only === 'tail' ? 0 : 1, b.only === 'head' ? 0 : (b.tailHalf ?? b.half) / b.half);
     (g.attributes.iInset as THREE.InstancedBufferAttribute).setXY(i, b.inset?.[0] ?? 0, b.inset?.[1] ?? 0);
     return true;
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeMode, clearModeHref, energyDrainEnabled, modeAliasHref, modeEntry, modeHref, modeRegistry, modeRules,
-  recoveryModeHref, requestedMode, resolveMode, selectedMode, sessionMode, titleEntry, type ModeEntry, type ModeId,
+  recoveryModeHref, requestedMode, resolveMode, selectedMode, sessionMode, sessionRules, titleEntry, type ModeEntry, type ModeId,
   type ModeRules,
 } from '../../src/core/gameMode';
 
@@ -179,4 +179,16 @@ describe('registr režimů', () => {
     expect(real.searchParams.get('title')).toBe('1');
     expect(real.searchParams.get('lang')).toBe('cs');
   });
+});
+
+it('povodeň z telefonu dočasně vypíná celu a ukládání bez vlastní karty', () => {
+  expect(modeEntry('flood').title.menu).toBe(false);
+  for (const base of ['real-life', 'sports', 'god'] as const) {
+    const rules = (active: boolean) => sessionRules(base, base === 'god', false, active);
+    expect(rules(false).detentionCell).toBe(base !== 'god');
+    expect(rules(true)).toMatchObject({ flood: true, detentionCell: false });
+    expect(rules(false)).toBe(modeRules[base]);
+  }
+  expect(sessionRules('real-life', false, true, false).detentionCell).toBe(false);
+  expect(sessionRules('real-life', true, false, false).detentionCell).toBe(false);
 });

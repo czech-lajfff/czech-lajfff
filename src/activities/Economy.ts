@@ -5,6 +5,8 @@ import type { GameMode } from '../core/gameMode';
 import { dateKey, exchangeOffer, exchangeBalance, exchangeQuote, type ExchangeDirection } from './purchaseLogic';
 import { t, type TKey } from '../i18n';
 
+export interface WalletEntry { t: string; amount: number; label: string; key?: 'rental.damageLog' }
+
 export interface Ticket { kind: '30' | '90' | '24h'; /** konec platnosti (s, `GameTime.abs`) */ until: number }
 
 /** Plnocenné jízdné v aplikaci pro Prahu od 1. 1. 2026: https://pid.cz/jizdne-a-tarif/ */
@@ -21,7 +23,7 @@ export class Economy {
   money = START_MONEY;
   euroCents = 0;
   tickets: Ticket[] = [];
-  readonly log: { t: string; amount: number; label: string }[] = [];
+  readonly log: WalletEntry[] = [];
   onChange: (() => void)[] = [];
 
   constructor(private hud: Pick<HUD, 'notify'>, private time: GameTime, private sandbox = false, private mode: GameMode = 'real-life') {}
@@ -33,6 +35,16 @@ export class Economy {
 
   /** Náhled stejné změny, jakou provede earn (pro společný zápis odměny a postupu). */
   balanceAfterEarn(n: number): number | null { return this.sandbox && Number.isFinite(n) && n >= 0 ? this.money : balanceAfter(this.money, n, 'earn'); }
+
+  /** Ruční uložení připíše odměnu Výletu až po úspěšném zápisu. V souboru už je v zůstatku. */
+  walletForSave(tripBalance = this.money): WalletEntry[] {
+    const rows = this.log.slice(0, 30);
+    if (tripBalance > this.money) {
+      rows.unshift({ t: this.time.format(), amount: tripBalance - this.money, label: t('trip.log') });
+      if (rows.length > 30) rows.pop();
+    }
+    return rows;
+  }
 
   canSpend(n: number): boolean { return this.sandbox ? Number.isFinite(n) && n >= 0 : balanceAfter(this.money, n, 'spend') !== null; }
 
@@ -47,13 +59,13 @@ export class Economy {
   }
 
   /** force = strhne i do mínusu (pokuty) */
-  spend(n: number, label: string, force = false): boolean {
+  spend(n: number, label: string, force = false, key?: WalletEntry['key']): boolean {
     if (this.sandbox) return this.canSpend(n);
     const next = balanceAfter(this.money, n, force ? 'fine' : 'spend');
     if (next === null) return false;
     if (n === 0) return true;
     this.money = next;
-    this.log.unshift({ t: this.time.format(), amount: -n, label });
+    this.log.unshift({ t: this.time.format(), amount: -n, label, key });
     this.changed();
     return true;
   }

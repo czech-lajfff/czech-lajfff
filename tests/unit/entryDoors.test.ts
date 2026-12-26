@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Scene } from 'three';
+import { outsideRoad } from '../../src/city/rainCover';
 import { describe, expect, it } from 'vitest';
 import { Places, type Door } from '../../src/activities/Places';
 import type { GameCtx } from '../../src/core/ctx';
@@ -35,10 +36,10 @@ function loadTile(tx: number, tz: number): LoadedTile {
 /** Staré Město kolem radnice */
 const tile = loadTile(-1, 0);
 
-function city(doorFronts: Float32Array | undefined, source = tile) {
+function city(doorFronts: Float32Array | undefined, source = tile, neighbors: LoadedTile[] = []) {
   const collision = new Collision(terrain, new Bridges(base, terrain), passages), t = { ...source, doorFronts };
   collision.addTile(t.key, t.infos, t.data.roads);
-  const world = { tiles: new Map([[t.key, t]]), onTileLoaded: [] as ((t: LoadedTile) => void)[], onTileUnloaded: [], manifest: {} };
+  const world = { tiles: new Map([[t.key, t]]), tilesNear: () => [t, ...neighbors], onTileLoaded: [] as ((t: LoadedTile) => void)[], onTileUnloaded: [], manifest: {} };
   const ctx = { scene: new Scene(), collision, world, player: { pos: { x: 0, y: 0, z: 0 }, mode: 'foot' } } as unknown as GameCtx;
   const places = new Places(ctx, { custom: new Map() } as unknown as Interiors, { infosNear: () => t.infos } as unknown as Buildings, world as unknown as WorldStream);
   const moves: [Door | null, Door][] = [];
@@ -76,9 +77,9 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
     return false;
   };
 
+  const moved = now.moves.map(([, to]) => to).filter(atDoor);
   it('žádný vstup nezmizí a posunutý stojí u dveří svého domu, na volném místě a s volným přístupem', () => {
     expect(now.places.doors).toHaveLength(before.places.doors.length);
-    const moved = now.moves.map(([, to]) => to).filter(atDoor);
     expect(moved.length).toBeGreaterThan(150);
     for (const d of moved) {
       const { y } = now.collision.groundAt(d.x, d.z), at = `${d.type} ${d.x.toFixed(1)} ${d.z.toFixed(1)}`;
@@ -87,15 +88,32 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
     }
   });
 
+  it('v Řetězové neposune značku hospody za roh kvůli vzdálenému chodníku', () => {
+    const door = now.places.doors.find(d => d.seed === 477236)!;
+    expect(door.x).toBeCloseTo(-264.955, 2);
+    expect(door.z).toBeCloseTo(228.012, 2);
+    expect(now.collision.freeSpot(door.x, door.z, .35, 0)).not.toBeNull();
+  });
+
+  it('hotel bez nakresleného vstupu zůstane do 12 m od původní značky', () => {
+    const door = now.places.doors.find(d => d.seed === 179862)!;
+    const road = tile.data.roads.find(r => r.id === 4340685)!;
+    expect(outsideRoad(door, road.p, road.w / 2)).toBe(true);
+    expect(Math.hypot(door.x + 274.581, door.z - 232.069)).toBeLessThanOrEqual(12);
+    expect(now.collision.freeSpot(door.x, door.z, .35, 0)).not.toBeNull();
+  });
+
   it('restaurace U Radnice má vstup ve své fasádě do ulice, ne ve společné zdi podloubí', () => {
     const old = before.places.doors.find(d => d.buildingId === 27859042 && Math.hypot(d.x + 139.05, d.z - 42.13) < 0.1)!;
     const d = now.places.doors.find(q => q.seed === old.seed && q.type === old.type)!;
     expect([d.x, d.z].map(v => +v.toFixed(1))).toEqual([-142.8, 46.2]);
   });
 
-  it('dveře do uzavřeného dvora se přeskočí, i když jsou přes dům nejblíž', () => {
-    const moved = now.moves.map(([, to]) => to).filter(atDoor);
-    expect(moved.filter(d => !leaves(now.collision, d)).map(d => `${d.buildingId}`)).toEqual([]);
+  // Pro každý vstup prohledáváme okolí samostatně se stejným dosahem i krokem.
+  const parts = [0, 1, 2];
+  it.each(parts)('dveře do uzavřeného dvora se přeskočí, i když jsou přes dům nejblíž, díl %i', (part) => {
+    const doors = moved.filter((_, i) => i % parts.length === part);
+    expect(doors.filter(d => !leaves(now.collision, d)).map(d => `${d.buildingId}`)).toEqual([]);
   });
 
   it('hotel v domě 31556603 zůstane na straně do ulice, ne ve dvoře 400 m², kde se dá odejít 30 m', () => {
@@ -134,4 +152,29 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
     }
     expect(now.places.doors).toContain(now.moves.at(-1)![1]);
   });
+});
+
+it('když v Podolí silnice ze sousední dlaždice sahá až k domu, ponechá značku u dveří', () => {
+  const block = loadTile(-1, 6), north = loadTile(-1, 5);
+  const { places, collision } = city(block.doorFronts, block, [north]);
+  const door = places.doors.find(d => d.poi === 1165898941)!;
+  expect(door.x).toBeCloseTo(-122.520, 2);
+  expect(door.z).toBeCloseTo(2997.930, 2);
+  expect(collision.freeSpot(door.x, door.z, .35, 0)).not.toBeNull();
+});
+
+it.each(['volno', 'plot', 'koleje', 'široká ulice'])('před nakreslenými dveřmi hledá jen po normále do 3 m (%s)', obstacle => {
+  const roads = [{ t: 'residential', p: [-20, 0, 20, 0], w: obstacle === 'široká ulice' ? 7 : 4 }];
+  const rails = obstacle === 'koleje' ? [{ t: 'tram', p: [-20, 2, 20, 2] }] : [];
+  const world = { tiles: new Map([['0,0', {}]]), tilesNear: () => [{ data: { roads, rails } }] };
+  const collision = { groundAt: () => ({ y: 0 }), blocksExit: () => obstacle === 'plot' };
+  const places = Object.assign(Object.create(Places.prototype), {
+    ctx: { world, collision }, nearDoors: () => [], approaches: function* () {},
+    standsClear: function* () { return true; },
+  });
+  const at = { x: 0, z: .9, front: { x: 0, z: 0, nx: 0, nz: 1 } };
+  const job = places.sidewalk({}, at);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  expect(step.value).toEqual(obstacle === 'volno' ? { x: 0, z: 2 } : at);
 });

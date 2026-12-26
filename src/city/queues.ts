@@ -5,12 +5,21 @@ import { toLocal } from '../geo/proj';
 import type { DressWeather } from '../people/generator';
 import { PeopleGroup, type PlacedPerson } from '../people/PlacePeople';
 import type { PeopleRenderer } from '../people/PeopleRenderer';
+import { walkingGait } from '../people/archetypes';
 import { STATE } from '../people/rig';
 import { orlojShows } from '../world/orlojLogic';
 import { signKeys } from '../world/shopSignLayout';
 
 type Kind = 'clock' | 'market' | 'food' | 'tickets';
 export interface Line { kind: Kind; x: number; z: number; heading: number }
+
+// Diváci orloje se dívají přes ramena první dvojice. Místa zůstávají stejná, i když další teprve přicházejí.
+const WATCHERS = [[0.45, 0], [-0.39, 0.29], [1.36, 1.94], [0.09, 2.11], [-1.25, 2.42]] as const;
+export function queuePlace(line: Line, i: number) {
+  const { x, z, heading } = line, dx = Math.sin(heading), dz = Math.cos(heading);
+  const [side, back] = line.kind === 'clock' ? WATCHERS[i] : [0, i];
+  return { x: x - dx * back + dz * side, z: z - dz * back - dx * side, heading: heading - Math.atan2(side, Math.hypot(3, 7) + back) };
+}
 
 export function queueSize(kind: Kind, seconds: number, marketSeason: boolean, ticketsOpen: boolean, marketHours?: Hours | null): number {
   const hour = Math.floor(seconds / 3600), s = seconds % 3600;
@@ -47,11 +56,17 @@ export function clearLine(line: Line, posts: readonly { x: number; z: number }[]
     const l = { ...line, x: line.x + dx * along + n.x * out, z: line.z + dz * along + n.z * out, heading: line.heading + turn };
     const hx = Math.sin(l.heading), hz = Math.cos(l.heading);
     let hits = 0;
-    for (const p of posts) {
+    if (l.kind === 'clock') {
+      for (let i = 0; i < WATCHERS.length; i++) {
+        const { x, z } = queuePlace(l, i);
+        if (walled?.(x, z)) hits += 10;
+        for (const p of posts) if (Math.hypot(x - p.x, z - p.z) < QUEUE_CLEAR) hits++;
+      }
+    } else for (const p of posts) {
       const back = Math.min(QUEUE_LENGTH, Math.max(0, (l.x - p.x) * hx + (l.z - p.z) * hz));
       if (Math.hypot(p.x - l.x + hx * back, p.z - l.z + hz * back) < QUEUE_CLEAR) hits++;
     }
-    if (walled) for (let i = 0; i < 4; i++) if (walled(l.x - hx * i, l.z - hz * i)) hits += 10;
+    if (walled && l.kind !== 'clock') for (let i = 0; i < 4; i++) if (walled(l.x - hx * i, l.z - hz * i)) hits += 10;
     // drobná změna místa stojí méně než překážka, ale víc než nic
     const cost = hits + (Math.abs(along) + Math.abs(out)) * 0.05 + (turn ? 0.02 : 0);
     if (cost < least) { least = cost; best = l; }
@@ -133,28 +148,36 @@ export class CityQueues {
       this.line = clearLine(from, posts, normal, (x, z) => g.collision.inside(x, z, y + 0.2) || g.collision.resolve(x, z, 0.25, y, 1.8, undefined, false, true).hit);
       // překážka přibyla k hotové řadě: lidé přejdou na nové místo
       if (!changed && before && (before.x !== this.line.x || before.z !== this.line.z || before.heading !== this.line.heading)) {
-        const { x, z, heading } = this.line;
-        this.members.forEach((p, i) => this.group.walkTo(p, x - Math.sin(heading) * i, z - Math.cos(heading) * i, 1, STATE.WAIT, heading));
+        this.moveLine(this.line);
       }
     }
     this.known = known;
     if (changed) { this.group.clear(); this.members = []; this.serial = 0; this.from = from; if (!from) this.line = undefined; if (from) this.seed = queueSeed(from.x, from.z, time.abs); }
     if (!this.line) return;
-    const { x, z, heading } = this.line, dx = Math.sin(heading), dz = Math.cos(heading);
+    const { kind, heading } = this.line, dx = Math.sin(heading), dz = Math.cos(heading);
     let shifted = false;
     while (this.members.length > count) {
-      const p = this.members.shift()!;
-      this.group.walkTo(p, p.x + dz * 1.8, p.z - dx * 1.8);
+      const p = kind === 'clock' ? this.members.pop()! : this.members.shift()!;
+      if (kind === 'clock') this.group.walkTo(p, p.x - dx * 1.8, p.z - dz * 1.8);
+      else this.group.walkTo(p, p.x + dz * 1.8, p.z - dx * 1.8);
       p.arrive = () => true;
-      shifted = true;
+      shifted = kind !== 'clock';
     }
-    if (shifted) this.members.forEach((p, i) => this.group.walkTo(p, x - dx * i, z - dz * i, 1, STATE.WAIT, heading));
+    if (shifted) this.moveLine(this.line);
     while (this.members.length < count) {
       const i = this.members.length, gap = changed ? 0 : 1.4;
-      const px = x - dx * i, pz = z - dz * i;
-      const p = this.group.spawn({ x: px - gap * dx, z: pz - gap * dz, heading, state: STATE.WAIT, seed: (this.seed + this.serial++) | 0 });
-      if (gap) this.group.walkTo(p, px, pz, 1, STATE.WAIT, heading);
+      const { x: px, z: pz, heading: face } = queuePlace(this.line, i);
+      const p = this.group.spawn({ x: px - gap * dx, z: pz - gap * dz, heading: face, state: STATE.WAIT, seed: (this.seed + this.serial++) | 0 });
+      p.phase = walkingGait(p.seed, p.look.arch, p.look.scale).phase;
+      if (gap) this.group.walkTo(p, px, pz, 1, STATE.WAIT, face);
       this.members.push(p);
     }
+  }
+
+  private moveLine(line: Line): void {
+    this.members.forEach((p, i) => {
+      const { x, z, heading } = queuePlace(line, i);
+      this.group.walkTo(p, x, z, 1, STATE.WAIT, heading);
+    });
   }
 }

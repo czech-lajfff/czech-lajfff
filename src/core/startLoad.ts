@@ -1,3 +1,4 @@
+import { NetworkTimeoutError, networkLabel, type NetworkLabel } from '../data/networkDeadline';
 import { retryDelay } from '../world/tileRetry';
 
 export const START_ATTEMPTS = 3;
@@ -15,7 +16,7 @@ const moduleInflight = new Map<string, Promise<unknown>>();
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function attempt<T>(label: string, load: (signal: AbortSignal) => Promise<T>, timeoutMs: number | null): Promise<T> {
+async function attempt<T>(label: NetworkLabel, load: (signal: AbortSignal) => Promise<T>, timeoutMs: number | null): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: Promise<never> | undefined;
@@ -23,7 +24,7 @@ async function attempt<T>(label: string, load: (signal: AbortSignal) => Promise<
     deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new Error(`${label}: vypršel časový limit ${timeoutMs} ms`));
+        reject(new NetworkTimeoutError(label, timeoutMs, false));
       }, timeoutMs);
     });
   }
@@ -35,7 +36,7 @@ async function attempt<T>(label: string, load: (signal: AbortSignal) => Promise<
 }
 
 /** Omezený počet pokusů s rostoucí prodlevou; časový limit se týká jednoho pokusu. */
-export async function loadStart<T>(label: string, load: (signal: AbortSignal) => Promise<T>, options: StartLoadOptions = {}): Promise<T> {
+export async function loadStart<T>(label: NetworkLabel, load: (signal: AbortSignal) => Promise<T>, options: StartLoadOptions = {}): Promise<T> {
   const attempts = options.attempts ?? START_ATTEMPTS;
   const timeoutMs = options.timeoutMs === undefined ? START_MODULE_TIMEOUT_MS : options.timeoutMs;
   const delay = options.delay ?? retryDelay;
@@ -49,7 +50,7 @@ export async function loadStart<T>(label: string, load: (signal: AbortSignal) =>
       await wait(delay(failed + 1));
     }
   }
-  throw last instanceof Error ? last : new Error(`${label}: ${String(last)}`);
+  throw last instanceof Error ? last : new Error(`${networkLabel(label)}: ${String(last)}`);
 }
 
 let devRetry = 0;
@@ -86,6 +87,6 @@ function loadModuleOnce<T>(key: string, load: () => Promise<T>, devPath: string,
 }
 
 /** Načte modul s dlouhým limitem a bez souběžného opakování rozepsaného importu. */
-export function startModule<T>(key: string, label: string, load: () => Promise<T>, devPath: string): Promise<T> {
+export function startModule<T>(key: string, label: NetworkLabel, load: () => Promise<T>, devPath: string): Promise<T> {
   return loadStart(label, (signal) => loadModuleOnce(key, load, devPath, signal));
 }

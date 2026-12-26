@@ -6,10 +6,15 @@ import { FORMAT_VERSION, decodeBase, decodeTerrain, unpackTerrain, unpackWorld }
 import { iprDigest } from './data/iprDigest';
 import { fitStartTerrain } from './world/startTerrain';
 import { levelStreetGround } from './world/streetLevels';
+import { takeMobileReturn } from './core/mobileReturn';
 import type { Game } from './core/Game';
+import { finishStart } from './core/finishStart';
 import { loadStartupModules } from './core/startupModules';
 import { loadStart, startModule } from './core/startLoad';
+import { startProgress } from './core/startProgress';
+import { startErrorText } from './core/startError';
 import { startFetchBuffer, startFetchJson, startFetchSupplement, startManifest } from './core/startResources';
+import { showMobileRecovery } from './ui/mobileRecovery';
 import { WorldStream } from './world/WorldStream';
 import { requestRoofHeights } from './world/roofHeights';
 import { toLocal } from './geo/proj';
@@ -53,7 +58,11 @@ const btn = document.getElementById('start-btn') as HTMLButtonElement;
 const retryBtn = document.getElementById('retry-btn') as HTMLButtonElement;
 /** zpráva se drží jako funkce, aby se po přepnutí jazyka dala přeložit znovu */
 let lastMsg: () => string = () => t('ui.loading');
-const setP = (p: number, msg: () => string) => { fill.style.width = `${Math.round(p * 100)}%`; lastMsg = msg; text.textContent = msg(); };
+const setP = startProgress((p, msg) => {
+  fill.style.width = `${Math.round(p * 1000) / 10}%`;
+  lastMsg = msg;
+  text.textContent = msg();
+});
 
 // jazyk ještě před načtením hry: uložené nastavení, jinak jazyk prohlížeče; ?lang= jen pro ladění
 const browserLang = detectLanguage(typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []);
@@ -78,7 +87,7 @@ langButtons.forEach((b) => {
 markLang();
 onLanguageChange.push(() => { markLang(); if (document.getElementById('loading')) text.textContent = lastMsg(); });
 
-const ensureStartLanguage = (lang: Lang) => loadStart(t('ui.load.file.language'), () => ensureLanguage(lang));
+const ensureStartLanguage = (lang: Lang) => loadStart(() => t('ui.load.file.language'), () => ensureLanguage(lang));
 
 /** Po chybě načítání nabídne nový pokus; obnovení stránky zachová adresu, tedy i režim. */
 function offerReload(): void {
@@ -89,6 +98,15 @@ function offerReload(): void {
   retryBtn.focus();
 }
 retryBtn.onclick = () => location.reload();
+
+function startFailed(error: unknown): void {
+  text.hidden = false;
+  console.error(error);
+  document.getElementById('loading')?.classList.remove('hidden', 'title-flight');
+  document.getElementById('new-btn')?.remove();
+  setP(0, () => startErrorText(error));
+  offerReload();
+}
 
 async function boot() {
   try {
@@ -102,7 +120,7 @@ async function boot() {
     const t0 = performance.now();
     setP(0.02, () => t('ui.load.download'));
     // malé soubory pro start; dlaždice světa se pak streamují podle pozice hráče
-    const manifest = await startManifest(data, t('ui.load.file.index'), () => setP(0.02, () => t('ui.dataVersionRetry')));
+    const manifest = await startManifest(data, () => t('ui.load.file.index'), () => setP(0.02, () => t('ui.dataVersionRetry')));
     if (manifest.version !== FORMAT_VERSION) {
       setP(0, () => t('ui.dataVersion', { found: String(manifest.version ?? '?'), expected: FORMAT_VERSION }));
       offerReload();
@@ -111,18 +129,18 @@ async function boot() {
     // Kóty střech (#1419) nejsou pro start nutné: svět na ně čeká jen omezenou dobu, pak platí výšky z OSM.
     const roofHeights = requestRoofHeights(data);
     const [terrainBuf, rawBaseBuf, transitBase, transitOsm, transitFerries, unlit, river, { Game, SPAWN }, modules, { loadHlavkuvIpr }] = await Promise.all([
-      startFetchBuffer(`${data}terrain.bin`, t('ui.load.file.terrain')),
-      startFetchBuffer(`${data}world/base.bin`, t('ui.load.file.base')),
-      startFetchJson<TransitData>(`${data}transit.json`, t('ui.load.file.transit')),
+      startFetchBuffer(`${data}terrain.bin`, () => t('ui.load.file.terrain')),
+      startFetchBuffer(`${data}world/base.bin`, () => t('ui.load.file.base')),
+      startFetchJson<TransitData>(`${data}transit.json`, () => t('ui.load.file.transit')),
       startFetchSupplement(`${data}transit-osm.json`),
       startFetchSupplement(`${data}transit-ferries.json`),
       // parkové cesty bez osvětlení; bez souboru by lampy stály i podél nich
       startFetchSupplement(`${data}unlit-paths.json`).catch(() => null),
       // úseky hladiny Vltavy mezi jezy (#31); bez souboru jedna hladina v y = 0
       loadRiver(`${data}river.json`, `${data}river-levels.json`),
-      startModule('Game', t('ui.load.file.game'), () => import('./core/Game'), '/src/core/Game.ts'),
+      startModule('Game', () => t('ui.load.file.game'), () => import('./core/Game'), '/src/core/Game.ts'),
       loadStartupModules(),
-      startModule('ipr3dBridge', t('ui.load.file.iprBridge'), () => import('./data/ipr3dBridge'), '/src/data/ipr3dBridge.ts'),
+      startModule('ipr3dBridge', () => t('ui.load.file.iprBridge'), () => import('./data/ipr3dBridge'), '/src/data/ipr3dBridge.ts'),
       ensureStartLanguage(getLanguage()),
     ]);
     await ensureStartLanguage(pendingLang ?? getLanguage());
@@ -193,12 +211,14 @@ async function boot() {
     if (!save && !problem) text.hidden = true;
     if (benchmark) {
       const { startBenchmark } = await import('./benchmark/Benchmark');
-      document.getElementById('loading')!.remove();
       game.start(null);
+      document.getElementById('loading')!.remove();
       startBenchmark(game);
       return;
     }
-    const entry = titleEntry(location.search, navigator.webdriver);
+    const restore = game.touch && slot && takeMobileReturn(slot, sessionMode(location.search),
+      (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true);
+    const entry = restore && save && !problem ? 'direct' : titleEntry(location.search, navigator.webdriver);
     // Oznámení o Open-Meteo předchází první dotaz: napoprvé dotazy čekají na spuštění, kdo je zná, má počasí už v nabídce.
     const store = safeStorage(), weatherNote = document.getElementById('weather-note')!;
     const announcesWeather = () => !weatherNoticeSeen(store) && game.city.realWeather;
@@ -246,10 +266,9 @@ async function boot() {
         await go(null);
       };
     }
-    const go = async (s: typeof save) => {
+    const go = (s: typeof save) => finishStart(game, async () => {
       if (heroTrial) {
         titleScreen?.close();
-        document.getElementById('loading')!.remove();
         game.start(null);
         releaseWeather();
         return;
@@ -267,23 +286,22 @@ async function boot() {
       if (!problem && titleScreen) await titleScreen.flyToPlayer({ x, z, heading: s?.heading ?? SPAWN.heading, height: s?.height, pitch: s ? undefined : SPAWN.pitch });
       titleScreen?.close();
       titleScreen = undefined;
-      document.getElementById('loading')!.remove();
       if (s && regionUnavailable) game.hud.notify(t('air.resumeFailed'), 'bad');
       game.start(s);
       if (entry === 'direct') releaseWeather();
       if (!game.touch && entry !== 'direct') game.input.lock();
-    };
-    if (entry === 'direct' && !problem) { await go(save); return; }
+    }, document.getElementById('loading')!, error => {
+      titleScreen?.close();
+      startFailed(error);
+    });
+    if (entry === 'direct' && !problem) { game.recovery?.defer(); await go(save); return; }
     if (entry === 'title') titleScreen = showTitle(game, sessionMode(location.search));
+    if (game.recovery && !problem && !heroTrial) showMobileRecovery(btn, game.recovery.lower, game.recovery.keep);
     btn.onclick = () => { void go(save); };
     if (document.activeElement === document.body && !game.paused) btn.focus();
   } catch (e) {
-    console.error(e);
-    // Rozepsaná hra nesmí při obnovení stránky uložit stav ani polohu.
     gameRef?.abortStart();
-    const msg = e instanceof Error ? e.message : String(e);
-    setP(0, () => t('ui.load.error', { msg }));
-    offerReload();
+    startFailed(e);
   }
 }
 void boot();

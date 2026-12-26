@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { decodeLod, decodeTerrain, decodeTile, encodeLod } from '../../src/data/worldCodec.mjs';
-import { facadeRoofHeight, simplifyLodList } from '../../src/world/buildingGeometry';
+import { UPPER_START } from '../../src/world/iprFacadeLevels';
+import { buildTileGeometry, facadeRoofHeight, simplifyLodList } from '../../src/world/buildingGeometry';
 import { publishedHeights, raise, roofAsl } from '../lib/roof-heights';
 
 const cases = new Map([
@@ -53,4 +54,47 @@ it('dvorní křídla mají vlastní okap v detailu i po opětovném načtení vz
       farParts.forEach(({ b }, i) => expect(b.p).toBe(back[i].p));
     }
   }
+});
+
+it('Nad cihelnou začíná řada celých oken až na střeše nižšího křídla', () => {
+  const terrain = decodeTerrain(read('terrain.bin'));
+  const [low, high] = raise(decodeTile(read('world/t_0_9.bin')).buildings.filter(b => b.id === 49872523), terrain);
+  const list = [low, high].map(rec => ({ rec, base: 50, top: roofAsl(rec, terrain) - terrain.waterLevelAsl }));
+  const common = (x: number, z: number) => [low, high].every(b =>
+    b.p.some((v, i) => i % 2 === 0 && v === x && b.p[i + 1] === z));
+  const mesh = buildTileGeometry(list, () => false)!;
+  const bottom = new Set<number>();
+  for (let i = 0; i < mesh.position.length / 3; i++) {
+    const [x, y, z] = mesh.position.subarray(3 * i, 3 * i + 3);
+    if (!common(x, z) || Math.abs(y - list[0].top) > 0.001 || mesh.extra[4 * i + 2] <= 0) continue;
+    if (Math.abs(mesh.extra[4 * i + 1] - UPPER_START) < 0.001) bottom.add(x);
+  }
+  expect(bottom.size).toBe(2);
+});
+
+it('jiným stavbám se stejnou hranou a společným obrysem rozvrh oken nemění', () => {
+  const whole = Float32Array.of(0, 0, 20, 0, 20, 10, 0, 10);
+  const blocks = [0, 10].map((x, i) => ({
+    rec: { id: 12345, h: 8 + i * 6, rise: 0, p: Float32Array.of(x, 0, x + 10, 0, x + 10, 10, x, 10) },
+    base: 0, top: 8 + i * 6,
+  }));
+  const withOutline = blocks.map(b => ({ ...b, rec: { ...b.rec, whole } }));
+  expect(buildTileGeometry(withOutline, () => false)!.extra).toEqual(buildTileGeometry(blocks, () => false)!.extra);
+});
+
+it('u šikmé střechy haly tržnice uzavírá zeď i pás od okapu po hřeben', () => {
+  const terrain = decodeTerrain(read('terrain.bin'));
+  const [low, high] = raise(decodeTile(read('world/t_0_0.bin')).buildings.filter(b => b.id === 8264119), terrain);
+  const list = [low, high].map(rec => ({ rec, base: 0, top: roofAsl(rec, terrain) - terrain.waterLevelAsl }));
+  const mesh = buildTileGeometry(list, () => false)!;
+  const eave = list[0].top - facadeRoofHeight(low);
+  expect(eave).toBeLessThan(list[0].top);
+  const ends = new Set<number>();
+  for (let i = 0; i < mesh.index.length; i += 3) {
+    const points = Array.from(mesh.index.subarray(i, i + 3), j => mesh.position.subarray(3 * j, 3 * j + 3));
+    if (!points.every(([x, , z]) => Math.abs(x + z - 393.5) < 0.001)) continue;
+    if (!points.some(([, y]) => y >= list[0].top - 0.001)) continue;
+    for (const [x, y] of points) if (y <= eave + 0.001) ends.add(x);
+  }
+  expect(ends.size).toBe(2);
 });

@@ -1,6 +1,6 @@
 // Textury všech programů v Ultra v nejhorších kombinacích (noc, déšť, sníh, stíny, odrazy): nejvýš 16 v každém shaderu,
 // i když softwarové WebGL dovolí 32. K tomu vypíše počty uniformů. Totéž hlídá ve střední kvalitě tests/e2e/budget.mjs.
-// Použití: GAME_URL=http://localhost:5174/ node tests/dev/samplers.mjs [--quality=ultra] [--from=15] [--only=výraz, např. "noc, sníh"] [--out=složka] [--json=soubor.json]
+// Použití: GAME_URL=http://localhost:5174/ node tests/dev/samplers.mjs [--quality=ultra] [--from=15] [--only=část názvu, např. "noc, sníh"] [--out=složka] [--json=soubor.json]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
@@ -8,7 +8,7 @@ import { atLimit, describeSamplers, describeUniforms, keepShaders, mostUniforms,
 import { startGame } from '../lib/start-game.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
-const quality = arg('quality', 'ultra'), from = Number(arg('from', 15)), out = arg('out'), json = arg('json'), only = new RegExp(arg('only', ''));
+const quality = arg('quality', 'ultra'), from = Number(arg('from', 15)), out = arg('out'), json = arg('json'), only = arg('only', '');
 /** náměstí s auty a dlažbou, nábřeží s vodou a mostem, park se stromy; [x, z, otočení] */
 const PLACES = { náměstí: [-20, 40, 0.4], nábřeží: [-640, 120, -1.6], park: [-1631, 445, 0] };
 const SCENES = [
@@ -16,7 +16,7 @@ const SCENES = [
   ['náměstí', 'noc, déšť', 'rain', 23, 0, 1], ['náměstí', 'noc, sníh', 'snow', 23, 1, 0.5],
   ['nábřeží', 'noc, déšť', 'rain', 23, 0, 1], ['nábřeží', 'den, sníh', 'snow', 12, 1, 0.5],
   ['park', 'noc, sníh', 'snow', 23, 1, 0.5], ['park', 'den, déšť', 'rain', 12, 0, 1],
-].filter(([place, name]) => only.test(`${place}, ${name}`));
+].filter(([place, name]) => `${place}, ${name}`.includes(only));
 
 const browser = await launchBrowser();
 console.log('prohlížeč:', describe(browser));

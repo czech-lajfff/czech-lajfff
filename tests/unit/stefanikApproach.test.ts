@@ -76,6 +76,20 @@ describe('Napojení horních pásů Štefánikova mostu', () => {
     expect(join.getAttribute('position').getY(0)).toBeCloseTo(9.99, 4);
   });
 
+  it('na východě přebírají obě kolejnice třícentimetrový zdvih hlavy na mostě', () => {
+    const { join, road } = fixture(cases[3]);
+    road.road[0] = -1.5;
+    road.road[4] = 1.5;
+    const [out] = stefanikApproach(join, cover, [road]);
+    for (const sign of [-1, 1]) {
+      const rail = [...out!.index].filter(i => Math.abs(out!.road[4*i] - sign * 0.77) < 0.001);
+      expect(rail.length).toBeGreaterThan(0);
+      const y = rail.map(i => out!.position[3*i+1]);
+      expect(Math.max(...y)).toBeCloseTo(10.04 + 0.005 * (1 - 0.77 / 1.5) + 0.03, 4);
+      expect(Math.min(...y)).toBeLessThan(Math.max(...y));
+    }
+  });
+
   it('nepřepisuje chodník ani svislé obruby', () => {
     for (const kind of [KIND.sidewalk,KIND.curb,KIND.mosaic]) {
       const { join, road } = fixture(cases[0],kind);

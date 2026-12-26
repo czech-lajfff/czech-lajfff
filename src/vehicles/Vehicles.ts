@@ -484,6 +484,17 @@ export class VehicleManager {
   /** mění se s přidáním a odebráním vozidla (StreetParking pak přestaví zaparkovaná auta) */
   version = 0;
   private tileBikes = new Map<string, Vehicle[]>();
+  private parkingHeading = (_x: number, _z: number, h: number) => h;
+
+  setParkingHeading(heading: (x: number, z: number, h: number) => number): void {
+    this.parkingHeading = heading;
+    // První auta mohou být na místě dřív, než dorazí silniční graf.
+    for (const v of this.vehicles) if (v.slot && v.parked && !v.wasDriven && !v.persistent) {
+      v.heading = v.home.h = heading(v.pos.x, v.pos.z, v.heading);
+      this.place(v);
+    }
+  }
+
   parkingClosed?: (x: number, z: number) => boolean;
   roadClosed?: (x: number, z: number) => boolean;
   private heldCar?: Vehicle;
@@ -1723,7 +1734,7 @@ export class VehicleManager {
       if (s.slot) {
         if (this.parkingAvailable?.(s.slot) === false) continue;
         // místo podél ulice: stejné auto, jaké tam kreslí StreetParking
-        const look = parkedLook(s.x, s.z), v = new Vehicle('car', s.x, s.z, s.h, look.color, false, look.body);
+        const look = parkedLook(s.x, s.z), v = new Vehicle('car', s.x, s.z, this.parkingHeading(s.x, s.z, s.h), look.color, false, look.body);
         v.plateSeed = parkedPlate(s.x, s.z); // stejná značka, jakou auto mělo mezi zaparkovanými
         v.slot = s.slot;
         this.addVehicle(v);
@@ -1732,7 +1743,7 @@ export class VehicleManager {
       }
       const kind: VehicleKind = this.rnd() < 0.12 ? 'van' : 'car';
       const body = kind === 'car' ? passengerBody(this.rnd()) : undefined, paint = (c: string) => (ultraMode.active ? realisticPaint(s.x, s.z) : c);
-      this.addVehicle(new Vehicle(kind, s.x, s.z, s.h + (this.rnd() < 0.5 ? Math.PI : 0), paint(colors[Math.floor(this.rnd() * colors.length)]), false, body));
+      this.addVehicle(new Vehicle(kind, s.x, s.z, this.parkingHeading(s.x, s.z, s.h + (this.rnd() < 0.5 ? Math.PI : 0)), paint(colors[Math.floor(this.rnd() * colors.length)]), false, body));
       added++;
     }
     return added;

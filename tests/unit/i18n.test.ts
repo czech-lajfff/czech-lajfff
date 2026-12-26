@@ -196,13 +196,16 @@ describe('i18n: jazyk a přepínání', () => {
       expect(cs, k).toHaveProperty(k.slice(0, -'.touch'.length));
       for (const s of [...texts((cs as Dict)[k]), ...texts((en as Dict)[k])]) expect(s, k).not.toMatch(/\bEsc\b|Shift|Mezerník|Space|<kbd>|\(C\)|myš|mouse|\bTab\b/);
     }
+    expect(t('studio.title')).toBe('Fotorežim (O)');
     expect(t('photo.cameraOn')).toContain('Esc');
     setTouchUi(true);
     try {
+      expect(t('studio.title')).toBe('Fotorežim');
       expect(t('photo.cameraOn')).toContain('📷');
       expect(t('trip.step.orloj')).toContain('📷');
       expect(t('ui.saved')).toBe('Postup uložen.');
       setLanguage('en');
+      expect(t('studio.title')).toBe('Photo mode');
       expect(t('photo.cameraOn')).toBe('Camera: aim at a landmark or animal and tap 📷. ✕ = close.');
     } finally { setTouchUi(false); }
   });

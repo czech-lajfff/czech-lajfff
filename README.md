@@ -27,7 +27,7 @@ Walk, drive or take a tram through the real city, right in your browser.
 
 ## Quick start
 
-You need Node.js 18.19 or newer and a browser with WebGL 2 (Chrome, Edge, Firefox or Safari). The map data is included.
+You need Git, Node.js 18.19 or newer with npm, and a browser with WebGL 2 (Chrome, Edge, Firefox or Safari). The map data is included.
 
 ```bash
 git clone https://github.com/czech-lajfff/czech-lajfff.git
@@ -36,7 +36,11 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:5173>. Before submitting a change, run `npm run verify`, which checks types, runs the unit tests and builds the project.
+Keep the terminal open and visit the **Local** URL printed by Vite, usually <http://localhost:5173>. If that port is in use, Vite may choose another. Press Ctrl+C in the terminal to stop the server.
+
+Before submitting a change, run `npm run verify` from the project directory. It checks types, runs the unit tests once and builds the simulation in `dist/`. The full test suite can take several minutes. Type checking and the build need about 3 GB of free memory.
+
+To run just the tests, use `npm test`. To check types and build without running the tests, use `npm run build`. After a successful build, run `npm run preview` and open the **Local** URL it prints.
 
 ## Documentation
 
@@ -47,7 +51,7 @@ Open <http://localhost:5173>. Before submitting a change, run `npm run verify`, 
 
 ## Contributing
 
-[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) are welcome in Czech or English. Pull requests are accepted only after the change has been agreed in an issue; see [CONTRIBUTING.md](CONTRIBUTING.md) and the [AI policy](AI_POLICY.md). One person looks after everything in their spare time, so replies may take a while or not come at all. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+[Issues](https://github.com/czech-lajfff/czech-lajfff/issues) are welcome in Czech or English. Pull requests are accepted only after the change has been agreed in an issue; see [CONTRIBUTING.md](CONTRIBUTING.md) and the [AI policy](AI_POLICY.md). Development happens in a separate private repository and reaches this one about once a day; merged pull requests are copied into it the same day. One person looks after everything in their spare time, so replies may take a while or not come at all. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 

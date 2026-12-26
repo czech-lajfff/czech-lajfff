@@ -57,3 +57,13 @@ export function networkDeadline(ms: number, makeError: () => Error) {
     },
   };
 }
+
+export type NetworkLabel = string | (() => string);
+export const networkLabel = (label: NetworkLabel) => typeof label === 'string' ? label : label();
+
+/** Ponechá technickou zprávu pro diagnostiku a údaje pro překlad při zobrazení. */
+export class NetworkTimeoutError extends Error {
+  constructor(readonly label: NetworkLabel, readonly ms: number, readonly idle: boolean) {
+    super(`${networkLabel(label)}: vypršel časový limit ${ms} ms${idle ? ' bez přijatých dat' : ''}`);
+  }
+}

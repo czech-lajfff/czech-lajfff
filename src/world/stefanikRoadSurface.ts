@@ -3,7 +3,7 @@ import type { BufferGeometry } from 'three';
 import type { BaseData, RailRec, RoadRec } from '../data/types';
 import { WAY } from '../data/roadCodec.mjs';
 import { bounds, intersects, offsetEdge, partition, pointsOf, type Point } from '../roads/platformProfile';
-import { Buf, buildRoadGround, KIND, RAIL_HEAD, roadCode, trackLine, type RoadGeo, type RoadTileInput } from '../roads/roadGeometry';
+import { Buf, buildRoadGround, FIXED_ZEBRA, KIND, RAIL_HEAD, roadCode, trackLine, type RoadGeo, type RoadTileInput } from '../roads/roadGeometry';
 import { curveTracks } from '../roads/trackCurve';
 import { stefanikAxis as axis, stefanikPlan as plan } from './stefanikProfile';
 import { stefanikApproaches } from './stefanikApproaches';
@@ -80,12 +80,19 @@ function appendOutside(base: RoadGeo | null, upper: RoadGeo): RoadGeo {
       for (const cut of cuts) pieces = pieces.flatMap(p => !intersects(bounds(p.map(xy)), cut.box) ? [p]
         : partition(p, cut.p, xy, (a, c, t) => a.map((v, k) => v + (c[k] - v) * t)).outside);
     }
+    // Na desce začíná nátěr přímo v počátku cesty (setLineDash níže).
+    // Ultra nesmí na zbytku přechodu posouvat pruhy podle délky jednotlivých trojúhelníků.
+    const code = kind === KIND.zebra ? road[4*j+3] | FIXED_ZEBRA : road[4*j+3];
     for (const p of pieces) {
       const vs = p.map(([x, z, y, u, s, m]) => b.v(x, y, z, [color[3*j], color[3*j+1], color[3*j+2]],
-        u, s, road[4*j+2], road[4*j+3], m / 255, lane[j]));
+        u, s, road[4*j+2], code, m / 255, lane[j]));
       for (let k = 2; k < vs.length; k++) b.idx.push(vs[0], vs[k - 1], vs[k]);
     }
   }
+  return finish(b);
+}
+
+function finish(b: Buf): RoadGeo {
   return { position: new Float32Array(b.pos), color: new Uint8Array(b.col), road: new Float32Array(b.road),
     mask: new Uint8Array(b.mask), lane: new Uint16Array(b.lane), index: new Uint32Array(b.idx) };
 }
@@ -119,11 +126,18 @@ function splitStefanik(input: RoadTileInput) {
   const edgeRails = [...rails, ...input.edgeRails ?? []];
   // Kreslit po stejných obloucích jako trať ve městě. Osy z OSM zůstávají pro kontrolu otisku, desku i jízdu.
   const curved = curveTracks(rails, new Set(tracks)), smooth = curved.filter((_, i) => tracks.includes(rails[i]));
+  // Pokračování výhybky na nábřeží patří do stejného výpočtu překryvů a výšek
+  // jako její odbočky. Na desku nezasahuje, do malby mostovky je nepřidáváme.
+  const exits = rails.filter(r => r.id === 1019203425 || r.id === 1019203426);
   // Zídky a mezery mezi pásy u předmostí tvoří ulice z obou skupin dohromady.
-  const ground = buildRoadGround({ ...input, edgeRails, closing: { roads, rails: curved }, roads: roads.filter(r => !selected.includes(r)),
-    rails: rails.filter(r => !tracks.includes(r)), stops: stops.filter(m => !near(m)), arrows: arrows.filter(a => !near(a)) });
+  // Metrové výplně mezi pásy jinak prorůstají šikmým lícem přes kolejnice i zebru.
+  const fill = [new Buf(), new Buf(), new Buf(), new Buf()];
+  const ground = buildRoadGround({ ...input, edgeRails,
+    deckFill: (rect, q) => cuts.some(c => intersects(rect, c.box)) ? fill[q] : undefined, closing: { roads, rails: curved }, roads: roads.filter(r => !selected.includes(r)),
+    rails: rails.filter(r => !tracks.includes(r) && !exits.includes(r)), stops: stops.filter(m => !near(m)), arrows: arrows.filter(a => !near(a)) });
   const upper = { ...input, edgeRails, closing: null, roads: selected, rails: tracks, stops: marks, arrows: turns, crossings: [], platforms: [] };
-  const rest = buildRoadGround({ ...upper, rails: smooth });
+  const rest = buildRoadGround({ ...upper, rails: [...smooth, ...exits] });
+  for (const [q, buf] of fill.entries()) if (buf.idx.length) rest[q] = joinRoads(finish(buf), rest[q]);
   const surface: SurfacePaint = { asphalt: [], zebras: [], lanes: [], paint: [], rails: [] };
   // Použít stejné obrysy, včetně hrotů šipek a zkrácení stopčar.
   for (const g of buildRoadGround({ ...upper, roads: [], rails: [], grid: undefined, height: () => 0 })) {
@@ -272,17 +286,23 @@ export function stefanikRailHeads(rails: readonly Point[][], deckAt: (x: number,
       }));
       const n = Math.ceil(length / 8), parts = Array.from({ length: n }, (_, j) => [j / n, (j + 1) / n]);
       for (let next = parts.shift(); next; next = parts.shift()) {
-        let [from, to] = next;
+        const [from, to] = next;
         if ((to - from) * length > 0.5 && (bent(from, to) || on(from) !== on(to))) { parts.unshift([from, (from + to) / 2], [(from + to) / 2, to]); continue; }
         const first = on(from), last = on(to);
         if (!first && !last) continue;
-        if (first !== last) {
+        // Každý kraj hlavy protíná šikmý řez jinde. Společný konec
+        // nechával na druhé straně kolejnice až dva centimetry mezery.
+        const limit = (side: 0 | 1) => {
           let inside = first ? from : to, outside = first ? to : from;
-          for (let step = 0; step < 12; step++) { const t = (inside + outside) / 2; if (on(t)) inside = t; else outside = t; }
-          if (first) to = inside; else from = inside;
-        }
+          for (let step = 0; step < 15; step++) {
+            const t = (inside + outside) / 2;
+            if (deckAt(...at(t, side)) !== null) inside = t; else outside = t;
+          }
+          return inside;
+        };
         const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2, out = bufs[(x >= 250 ? 1 : 0) + (z >= -750 ? 2 : 0)];
-        const v = [from, to].flatMap((t) => ([0, 1] as const).map((side) => {
+        const v = [from, to].flatMap((end, j) => ([0, 1] as const).map((side) => {
+          const t = (j ? last : first) ? end : limit(side);
           const p = at(t, side);
           return out.v(p[0], deckAt(...p)! + 0.04 + RAIL_HEAD.lift, p[1], asphalt, (i % 2 ? 0.7175 : -0.7175) + u + (side ? half : -half), s0 + t * length, 1.45, code, 1);
         }));

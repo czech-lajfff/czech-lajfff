@@ -284,7 +284,7 @@ export class UltraCrowd {
     if (seat) p.crew = new CrewWork(seat, p.time);
     this.people.set(id, p);
     this.building++;
-    return UltraFigure.create({ arch, hair: gear?.castle ? 'crop' : hair, palette, swim: wear?.swim !== undefined, face: gear?.castle ? { ...face, beard: 0, glasses: null } : face, cloth, gear, wear, skates, bag: !seat && !this.riders && !seated(s.state[id]) && !skates }, bones, palette.map((c) => new THREE.Color(c)), dims, () => p.alive, now ? undefined : (build) => new Promise((resolve, reject) => {
+    return UltraFigure.create({ arch, hair: gear?.castle ? 'crop' : hair, palette, swim: wear?.swim !== undefined, wetHair: s.state[id] === STATE.SWIM, face: gear?.castle ? { ...face, beard: 0, glasses: null } : face, cloth, gear, wear, skates, bag: !seat && !this.riders && !seated(s.state[id]) && !skates }, bones, palette.map((c) => new THREE.Color(c)), dims, () => p.alive, now ? undefined : (build) => new Promise((resolve, reject) => {
       this.builds.push({ p, go: () => { try { resolve(build()); } catch (error) { reject(error); } }, skip: () => resolve(null) });
     })).then(async (figure) => {
       // sestavení shaderů zabere několik ms na postavu: víc hotových najednou se rozdělí jako ostatní příprava
@@ -393,6 +393,7 @@ export class UltraCrowd {
     // pád: stejné pořadí otočení jako ve shaderu jednodušší postavy
     const hip = p.dims.hipY, t = p.tilt.matrix.identity(), bank = s.banks.get(id);
     if (bank) t.makeRotationZ(-bank);
+    else if (s.aboard[id]) t.makeRotationX(s.seatPitch.get(id) ?? 0);
     if (fall.drop) t.multiply(m.makeTranslation(0, hip - fall.drop * hip, 0)).multiply(m.makeRotationZ(0.4 * fall.drop)).multiply(m.makeTranslation(0, -hip, 0));
     if (fall.down) t.multiply(m.makeTranslation(0, 0.17 * fall.down, 0)).multiply(m.makeRotationX(1.42 * fall.down));
     if (fall.lean) t.multiply(m.makeTranslation(0, hip, 0)).multiply(m.makeRotationX(fall.lean)).multiply(m.makeTranslation(0, -hip, 0));

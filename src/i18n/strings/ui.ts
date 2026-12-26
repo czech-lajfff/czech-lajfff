@@ -4,8 +4,9 @@ import type { Mirror } from '../core';
 export const cs = {
   'ui.compat.noWebgl2.title': 'WebGL 2 není k dispozici',
   'ui.compat.noWebgl2.body': 'Bez WebGL 2 se simulace nespustí. Zkus zapnout hardwarovou akceleraci v nastavení prohlížeče nebo použij aktuální Chrome, Edge, Firefox či Safari na počítači.',
+  'ui.compat.cellular': 'Používáš mobilní data. Simulace stahuje další části města i během chůze.',
   'ui.compat.mobile.title': 'Omezená podpora na mobilních zařízeních',
-  'ui.compat.mobile.body': 'Telefony a tablety zatím v betě nemají plnou podporu. Simulaci spustíš, ale může být pomalá.',
+  'ui.compat.mobile.body': 'Telefony a tablety zatím nemají plnou podporu. Simulaci spustíš, ale může být pomalá.',
   'ui.compat.softwareRenderer.title': 'Grafiku vykresluje procesor',
   'ui.compat.softwareRenderer.body': 'Simulaci spustíš, ale může být pomalá. Pomoci může zapnutí hardwarové akcelerace v prohlížeči.',
   'ui.perf.slowFrames': 'Simulace se opakovaně zpomaluje. Plynulejšímu běhu může pomoci nižší kvalita ({target}).',
@@ -93,8 +94,12 @@ export const cs = {
   'privacy.contact': 'Kontakt: {contact}',
   'privacy.weather.title': 'Počasí z Open-Meteo',
   'privacy.weather.body': 'V Nastavení → Počasí zvol Podle klimatu a další dotazy se neodešlou. Při první návštěvě se na počasí ptáme až po spuštění simulace, příště už v nabídce. Open-Meteo (OpenMeteo GmbH, Švýcarsko) dostává IP adresu, údaje o prohlížeči a dotaz na střed Prahy, nikdy tvou polohu. Dotaz posíláme nejvýš jednou za 15 minut, po chybě za 5 minut. Podle podmínek služby se údaje uchovávají nejvýš 90 dní.',
+  'ui.recovery.question': 'Minulé spuštění skončilo nečekaně. Chceš zkusit nižší kvalitu obrazu?',
+  'ui.recovery.lower': 'Snížit kvalitu',
+  'ui.recovery.keep': 'Ponechat',
+  'ui.recovery.hint': 'Původní kvalitu můžeš vrátit v Nastavení.',
   'privacy.local.title': 'Co zůstává v prohlížeči',
-  'privacy.local.body': 'K postupu, nastavení, vzhledu postavy, fotoalbu, počtu otevření aplikací v telefonu, poslednímu počasí ani potvrzení oznámení nemáme přístup. Zůstanou v prohlížeči, dokud je ty nebo prohlížeč nesmažete. Postup v aktuálním režimu smažeš v telefonu v části Data. Vymazáním dat webu v prohlížeči smažeš vše bez možnosti obnovy.',
+  'privacy.local.body': 'K postupu, jeho dočasné kopii pro návrat do karty, nastavení, vzhledu postavy, fotoalbu, počtu otevření aplikací v telefonu, poslednímu počasí, volbě po nečekaném ukončení ani potvrzení oznámení nemáme přístup. Zůstanou v prohlížeči, dokud je ty nebo prohlížeč nesmažete. Postup v aktuálním režimu smažeš v telefonu v části Data. Vymazáním dat webu v prohlížeči smažeš vše bez možnosti obnovy.',
   'privacy.hosting.title': 'Stažení simulace',
   'privacy.hosting.body': 'Při stažení programu, map a zvuků dostává poskytovatel hostingu Cloudflare, Inc. (USA) IP adresu, čas, adresu souboru a údaje o prohlížeči. Připojení je pro stažení nutné. Naším oprávněným zájmem je bezpečný provoz a ochrana před chybami a zneužitím. Údaje nepoužíváme k profilování ani automatickému rozhodování.',
   'privacy.voice.title': 'Hlas a oprávnění',
@@ -127,6 +132,7 @@ export const cs = {
   'studio.left': 'Doleva',
   'studio.right': 'Doprava',
   'studio.title': 'Fotorežim (O)',
+  'studio.title.touch': 'Fotorežim',
   'studio.hint': 'Pohyb: {KeyW}{KeyA}{KeyS}{KeyD}, výška: {KeyQ}/{KeyE}. Rozhlížej se tažením po snímku.',
   'studio.roll': 'Náklon',
   'studio.time': 'Denní doba',
@@ -171,6 +177,8 @@ export const cs = {
   'ui.credits': 'Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL) · GTFS a rozpis přívozů © <a href="https://pid.cz/o-systemu/opendata/" target="_blank" rel="noopener">ROPID / PID</a> (CC BY 4.0, upraveno) · Terén (DMR 5G) a zahrady (RÚIAN, 2026) © ČÚZK (CC BY 4.0, upraveno), okolí Copernicus DEM © DLR / Airbus · Krajinný pokryv © ESA WorldCover 2021 (CC BY 4.0) · Počasí © <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Výšky budov: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · 3D střechy a vybrané mosty v Praze: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Stromy v zahradách: <a href="https://www.arcgis.com/home/item.html?id=a6120ef1652e4df2b1202c1a8ad4e0c7" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Poloha a přístup ke Skateparku Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> · Historické průtoky Vltavy © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">ČHMÚ</a> (CC BY 4.0) · Zakázané prostory pro drony: Úřad pro civilní letectví (zjednodušeno)<br>Czech LajFFF není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.',
   'ui.outdoorFitnessCredits': 'Venkovní posilovny: polohy © přispěvatelé OpenStreetMap (ODbL); vybavení podle přehledů <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prahy 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prahy 2</a> a <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Přibližná poloha u hřiště U Draka: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.',
   'ui.load.download': 'Stahuji mapu Prahy…',
+  'ui.load.memory': 'Zařízení nemá dost volné paměti. Zavři ostatní karty a aplikace a zkus to znovu.',
+  'ui.load.received': '{phase} Staženo {mb} MB',
   'ui.load.build': 'Stavím svět…',
   'ui.load.tiles': 'Načítám dlaždice Prahy… {done}/{total}',
   'ui.load.paint': 'Maluji mapu…',
@@ -179,6 +187,9 @@ export const cs = {
   'ui.load.done': 'Hotovo',
   'ui.load.saved': 'Uložený postup z {date}',
   'ui.load.error': 'Chyba při načítání: {msg}',
+  'ui.load.timeout': '{file}: vypršel časový limit {ms} ms',
+  'ui.load.idleTimeout': '{file}: vypršel časový limit {ms} ms bez přijatých dat',
+  'ui.load.moduleFailed': 'Chyba při načítání: kód simulace se nepodařilo načíst.',
   'ui.load.retry': 'Zkusit znovu',
   'ui.newGameLoadError': 'Nový začátek se nepodařilo připravit. Zkus to znovu, nebo pokračuj od uloženého postupu.',
   'ui.load.file.index': 'index dlaždic',
@@ -274,6 +285,9 @@ export const cs = {
 
   // ---- pauza ----
   'menu.pause': 'Pauza',
+  'menu.fullscreen': 'Celá obrazovka',
+  'menu.exitFullscreen': 'Ukončit celou obrazovku',
+  'menu.fullscreenFailed': 'Prohlížeč změnu zobrazení nepovolil.',
   'menu.resume': 'Pokračovat',
   'menu.save': 'Uložit postup',
   'menu.help': 'Nápověda',
@@ -769,7 +783,7 @@ export const cs = {
 <b>BMX:</b> v parku na Pražačce klepni na BMX; joystick šlape a zatáčí, brzda zastaví. Tlačítka ovládají skok, jízdu po zadním, pumpování a triky; sesednout lze až téměř v klidu.<br>
 <b>Letadlo:</b> Plyn +/−, joystick k sobě nos nahoru, od sebe dolů, do stran náklon. Směr ←/→ ovládá směrovku, Klapky a Podvozek přepínají polohu, Brzda brzdí na zemi. Na přistání sleduj ILS na HUD a světla PAPI (2 bílá + 2 červená = správný sestup)<br>
 <b>Letiště:</b> v telefonu ✈️ (trolejbus 59, Airport Express, taxi), pronájem letadla u přepážky<br>
-<b>MHD:</b> E nastoupit na zastávce, Další zastávka, 👁️ pohled ze sedadla nebo zvenku, E vystoupit<br>
+<b>MHD:</b> na zastávce klepni na nabídku nástupu. Za jízdy se zobrazí „Další zastávka“, po zastavení „Vystoupit“. 👁️ přepne pohled ze sedadla a zvenku.<br>
 <b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): Plyn, Brzda, Nouzová brzda, E dveře, F konec směny<br>
 <b>Vlaky a přívozy:</b> E u nástupiště otevře odjezdovou tabuli, E u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské<br>
 <b>📷</b> foťák (fotopas, další ťuknutí vyfotí) · <b>🗺️</b> mapa · <b>📱</b> telefon · <b>👁️</b> první osoba · <b>⏸</b> pauza · <b>✕</b> zavřít<br>
@@ -781,6 +795,7 @@ export const cs = {
 Poloha Skateparku Vltavská a údaje o přístupu: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> (faktické údaje; vlastní model, bez přebírání textu a fotografií).<br>
 Venkovní posilovny: polohy © přispěvatelé OpenStreetMap, ODbL; vybavení a přístup ověřeny v přehledech <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prahy 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prahy 2</a> a <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Přibližná poloha u hřiště U Draka: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.<br>
 Historické průtoky Vltavy © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">ČHMÚ</a> (CC BY 4.0).<br>
+Členění portiku Ústavu šlechtičen podle <a href="https://commons.wikimedia.org/wiki/File:Instituci%C3%B3n_de_Damas_Nobles_del_Castillo_de_Praga,_Praga,_Rep%C3%BAblica_Checa,_2022-07-02,_DD_53.jpg" target="_blank" rel="noopener">fotografie</a> © Diego Delso (CC BY-SA 4.0).<br>
 Výšky budov: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno).<br>
 3D střechy a vybrané mosty v Praze: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno).<br>
 Parkovací úseky a stromy v zahradách: datový podklad © IPR Praha, CC BY 4.0, upraveno.<br>
@@ -900,8 +915,9 @@ Czech LajFFF není oficiálním projektem hlavního města Prahy, Dopravního po
 export const en: Mirror<typeof cs> = {
   'ui.compat.noWebgl2.title': 'WebGL 2 is unavailable',
   'ui.compat.noWebgl2.body': 'The simulation needs WebGL 2 to start. Try enabling hardware acceleration in your browser settings, or use an up-to-date version of Chrome, Edge, Firefox or Safari on a computer.',
+  'ui.compat.cellular': 'You’re using mobile data. The simulation downloads more of the city as you walk.',
   'ui.compat.mobile.title': 'Limited support on mobile devices',
-  'ui.compat.mobile.body': 'Phones and tablets are not yet fully supported in the beta. The simulation will start but may run slowly.',
+  'ui.compat.mobile.body': 'Phones and tablets are not yet fully supported. The simulation will start but may run slowly.',
   'ui.compat.softwareRenderer.title': 'The CPU is rendering the graphics',
   'ui.compat.softwareRenderer.body': 'The simulation will start but may be slow. Enabling hardware acceleration in your browser may help.',
   'ui.perf.slowFrames': 'The simulation is repeatedly slowing down. Lowering the graphics quality to {target} may make it run more smoothly.',
@@ -989,8 +1005,12 @@ export const en: Mirror<typeof cs> = {
   'privacy.contact': 'Contact: {contact}',
   'privacy.weather.title': 'Weather from Open-Meteo',
   'privacy.weather.body': 'Choose Based on climate under Settings → Weather to stop further requests. On your first visit we only request the weather after you start the simulation. On later visits we may do so in the menu. Open-Meteo (OpenMeteo GmbH, Switzerland) receives your IP address, browser details and a request for central Prague, never your location. We send a request at most every 15 minutes, or after 5 minutes if one fails. The service terms specify a maximum retention period of 90 days.',
+  'ui.recovery.question': 'The simulation closed unexpectedly last time. Would you like to try a lower graphics quality?',
+  'ui.recovery.lower': 'Lower quality',
+  'ui.recovery.keep': 'Keep current quality',
+  'ui.recovery.hint': 'You can switch back in Settings.',
   'privacy.local.title': 'What stays in your browser',
-  'privacy.local.body': 'We cannot access your progress, settings, character appearance, photo album, phone app usage counts, last weather or weather notice status. They stay in your browser until you or your browser delete them. To delete progress for the current mode, open Data on the phone. Clearing site data in your browser permanently deletes everything.',
+  'privacy.local.body': 'We cannot access your progress, the temporary copy used to resume in this tab, settings, character appearance, photo album, phone app usage counts, last weather, your choice after an unexpected shutdown or weather notice status. They stay in your browser until you or your browser delete them. To delete progress for the current mode, open Data on the phone. Clearing site data in your browser permanently deletes everything.',
   'privacy.hosting.title': 'Downloading the simulation',
   'privacy.hosting.body': 'When you download the program, maps and sounds, our hosting provider Cloudflare, Inc. (USA) receives your IP address, the time, file address and browser details. Downloads require a connection. Our legitimate interest is to run the service securely and protect it against faults and abuse. We do not use this data for profiling or automated decisions.',
   'privacy.voice.title': 'Speech and permissions',
@@ -1023,6 +1043,7 @@ export const en: Mirror<typeof cs> = {
   'studio.left': 'Left',
   'studio.right': 'Right',
   'studio.title': 'Photo mode (O)',
+  'studio.title.touch': 'Photo mode',
   'studio.hint': 'Move with {KeyW}{KeyA}{KeyS}{KeyD}, rise or descend with {KeyE}/{KeyQ}. Drag the picture to look around.',
   'studio.roll': 'Roll',
   'studio.time': 'Time of day',
@@ -1066,6 +1087,8 @@ export const en: Mirror<typeof cs> = {
   'ui.credits': 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL) · GTFS and ferry schedules © <a href="https://pid.cz/en/opendata/" target="_blank" rel="noopener">ROPID / PID</a> (CC BY 4.0, modified) · Terrain (DMR 5G) and gardens (RÚIAN, 2026) © ČÚZK (CC BY 4.0, modified), surroundings Copernicus DEM © DLR / Airbus · Land cover © ESA WorldCover 2021 (CC BY 4.0) · Weather © <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Building heights: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">data source © IPR Praha</a> (CC BY 4.0, modified) · 3D roofs and selected bridges in Prague: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">data source © IPR Praha</a> (CC BY 4.0, modified) · Garden trees: <a href="https://www.arcgis.com/home/item.html?id=a6120ef1652e4df2b1202c1a8ad4e0c7" target="_blank" rel="noopener">data source © IPR Praha</a> (CC BY 4.0, modified) · Location and access for Skatepark Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> · Historical Vltava river flows © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">Czech Hydrometeorological Institute</a> (CC BY 4.0) · Drone prohibited areas: Czech Civil Aviation Authority (simplified)<br>Czech LajFFF is not an official project of the City of Prague, the Prague Public Transit Company (DPP), Prague Integrated Transport (PID), its organiser ROPID, the Czech state or any other institution that appears in the simulation. None of them has approved or endorsed the project. Their names are used only to identify real places and services. Names and trade marks belong to their owners.',
   'ui.outdoorFitnessCredits': 'Outdoor fitness sites: locations © OpenStreetMap contributors (ODbL); equipment from public sports inventories for <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prague 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prague 2</a> and <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Approximate location near the U Draka playground: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.',
   'ui.load.download': 'Downloading the map of Prague…',
+  'ui.load.memory': 'Your device is low on memory. Close other tabs and apps and try again.',
+  'ui.load.received': '{phase} Downloaded {mb} MB',
   'ui.load.build': 'Building the world…',
   'ui.load.tiles': 'Loading Prague tiles… {done}/{total}',
   'ui.load.paint': 'Painting the map…',
@@ -1074,6 +1097,9 @@ export const en: Mirror<typeof cs> = {
   'ui.load.done': 'Ready',
   'ui.load.saved': 'Progress saved {date}',
   'ui.load.error': 'Loading failed: {msg}',
+  'ui.load.timeout': '{file}: timed out after {ms} ms',
+  'ui.load.idleTimeout': '{file}: no data received for {ms} ms',
+  'ui.load.moduleFailed': 'Loading failed: the simulation code could not be loaded.',
   'ui.load.retry': 'Try again',
   'ui.newGameLoadError': 'Couldn’t prepare a new start. Try again, or continue from your saved progress.',
   'ui.load.file.index': 'tile index',
@@ -1166,6 +1192,9 @@ export const en: Mirror<typeof cs> = {
   'ui.guard': '💂 Changing of the Castle Guard at the main gate of Prague Castle.',
 
   'menu.pause': 'Paused',
+  'menu.fullscreen': 'Full screen',
+  'menu.exitFullscreen': 'Exit full screen',
+  'menu.fullscreenFailed': 'The browser blocked the display change.',
   'menu.resume': 'Resume',
   'menu.save': 'Save progress',
   'menu.help': 'Help',
@@ -1657,7 +1686,7 @@ export const en: Mirror<typeof cs> = {
 <b>BMX:</b> tap BMX at the Pražačka park; the joystick pedals and steers, Brake stops. Buttons control hops, wheelies, pumping and tricks; dismount only when nearly stopped.<br>
 <b>Aeroplane:</b> Throttle +/−, pull the joystick back for nose up, push it forward for nose down, sideways to roll. Hold Yaw ←/→ for the rudder, tap Flaps or Gear to change position, use Brake on the ground. When landing, follow the ILS on the HUD and the PAPI lights (2 white + 2 red = correct glide path)<br>
 <b>Airport:</b> ✈️ on the phone (trolleybus 59, Airport Express, taxi); hire a plane at the desk<br>
-<b>Public transport:</b> E to board at a stop, Next stop, 👁️ to switch between the seat and outside view, E to get off<br>
+<b>Public transport:</b> tap the boarding prompt at the stop. Use “Next stop” while moving and “Get off” when stopped. Tap 👁️ to switch between the seat and outside view.<br>
 <b>Tram driver</b> (phone or the Vozovna … stop): Gas, Brake, Emergency brake, E doors, F end of shift<br>
 <b>Trains and ferries:</b> E on a platform opens the departure board, E at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská<br>
 <b>📷</b> camera (photo pass; tap again to take a photo) · <b>🗺️</b> map · <b>📱</b> phone · <b>👁️</b> first person · <b>⏸</b> pause · <b>✕</b> close<br>
@@ -1669,6 +1698,7 @@ export const en: Mirror<typeof cs> = {
 Location and access for Skatepark Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> (factual information; original model, no text or photographs reused).<br>
 Outdoor fitness sites: locations © OpenStreetMap contributors, ODbL; equipment and access checked against public inventories for <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prague 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prague 2</a> and <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Approximate location near the U Draka playground: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.<br>
 Historical Vltava river flows © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">Czech Hydrometeorological Institute</a> (CC BY 4.0).<br>
+Portico details at the Institute of Noblewomen based on a <a href="https://commons.wikimedia.org/wiki/File:Instituci%C3%B3n_de_Damas_Nobles_del_Castillo_de_Praga,_Praga,_Rep%C3%BAblica_Checa,_2022-07-02,_DD_53.jpg" target="_blank" rel="noopener">photograph</a> © Diego Delso (CC BY-SA 4.0).<br>
 Building heights: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">data source © IPR Praha</a> (CC BY 4.0, modified).<br>
 3D roofs and selected bridges in Prague: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">data source © IPR Praha</a> (CC BY 4.0, modified).<br>
 Parking zones and garden trees: data © IPR Praha, CC BY 4.0, modified.<br>

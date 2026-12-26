@@ -132,7 +132,8 @@ describe('podrobné památky Ultra', () => {
     // použití v těle, ne jen deklarace
     for (const name of ['uPaneRough', 'uSnowTop', 'uStoneWet', 'uStoneIce', 'uWindTime', 'uFloodNight', 'uDoor']) expect(sh.fragmentShader.split(name).length, name).toBeGreaterThan(2);
     // po půlnoci zhasíná místo (areál Hradu), ne příznak farFlood, který mají i jiné památky
-    expect(sh.fragmentShader).toContain('e *= castleOn(vStoneP.xz, uFloodUltra.y);');
+    expect(sh.vertexShader).toContain('vNoFlood = aKind.w;');
+    expect(sh.fragmentShader).toContain('e *= (1.0 - vNoFlood) * castleOn(vStoneP.xz, uFloodUltra.y);');
     expect(sh.fragmentShader).not.toMatch(/uFloodFar[^;]*uFloodUltra\.y/);
     expect(sh.fragmentShader).not.toContain('${');
     expect(sh.fragmentShader).toContain('max(uLit - 0.10, 0.0)'); // sklo zavřené památky je v noci tmavé

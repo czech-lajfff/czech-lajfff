@@ -63,6 +63,7 @@ try {
   assert.equal(await run(() => window.game.roads.maintenance.work?.truck.maintenance), 'sweep');
   await run(() => window.game.togglePhone(false));
   await board();
+  await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
   assert.equal(await run(() => window.game.maps.missionPoint), null);
   assert(await run(() => window.game.missions.panel()), 'údržba používá společný panel');
   const { count, drawn } = await run(() => {
@@ -96,6 +97,7 @@ try {
   await page.reload();
   await start();
   await page.waitForFunction(() => !!window.game.roads.maintenance.work);
+  await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
   const restored = await run(() => {
     const g = window.game, m = g.roads.maintenance;
     // Compare the save-file representation: JSON omits optional undefined fields such as tunnelId.
@@ -136,6 +138,7 @@ try {
   });
   assert.equal(done.rating, 5);
   assert.equal(done.shift, undefined);
+  await page.waitForFunction(() => window.game.player.avatar.duty === null);
   assert(done.pay > 0);
   assert.equal(done.money, before.money + done.pay);
   await press('e');
@@ -171,8 +174,10 @@ try {
   await phone();
   await click('ap:maintenance:accept');
   assert.equal(await run(() => window.game.roads.maintenance.work?.truck.maintenance), 'plough');
+  await page.waitForFunction(() => window.game.player.avatar.duty === 'municipal');
   await click('ap:maintenance:cancel');
   assert.equal(await run(() => window.game.vehicles.vehicles.some(v => v.maintenance)), false);
+  await page.waitForFunction(() => window.game.player.avatar.duty === null);
   assert.deepEqual(errors, []);
   console.log(`✓ směna, rozjezd, save/reload, výplata ${done.pay} Kč právě jednou, zimní pluh a zrušení; bez chyb v konzoli`);
 } finally {

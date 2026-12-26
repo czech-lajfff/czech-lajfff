@@ -42,7 +42,7 @@ Real timetables and opening hours apply. At night, take a [night tram](../postup
 
 ### I found something that does not match real life. What should I do?
 
-Read [how to describe an inaccuracy](../prispevatele/nepresnost.md). We are not accepting reports yet; the page shows what we are preparing.
+Read [how to describe an inaccuracy](../prispevatele/nepresnost.md). Then open an [issue on GitHub](https://github.com/czech-lajfff/czech-lajfff/issues). We cannot promise a reply or a fix.
 
 ## Money and progress
 

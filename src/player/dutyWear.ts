@@ -6,13 +6,13 @@ import { ARCHETYPES, BODIES, CUT, archetypeIndex, proportions, type Cut } from '
 import { torsoRing, tube } from '../people/figure';
 import { PART } from '../people/rig';
 import type { UltraGear } from '../people/ultra/ultraGearLook';
-import type { AvatarOpts } from './Avatar';
+import type { Avatar, AvatarOpts } from './Avatar';
 import { BONE } from './avatarPose';
 
 /** výchozí vzhled hráče: muž, dlouhý rukáv, kalhoty */
 export const DEFAULT_PALETTE: readonly number[] = [0xe0b896, 0x2b1d14, 0xc0392b, 0x27313d, 0x1a1a1a, 0x3a3a3e, 0xc0392b, 0x27313d, 0x30231d, 0x6d655b, 0, 0x0c0c0c];
 
-export const DUTIES = ['ems', 'firefighter', 'firefighter-ba', 'nurse', 'police'] as const;
+export const DUTIES = ['ems', 'municipal', 'firefighter', 'firefighter-ba', 'nurse', 'police'] as const;
 export type Duty = (typeof DUTIES)[number];
 
 interface Wear { cut: Cut; short?: boolean; top: number; bottom: number; shoes: number; accent: number; gloves?: number; band?: number; ultra: UltraGear }
@@ -22,11 +22,18 @@ const FIRE: Wear = {
 };
 export const DUTY_WEAR: Readonly<Record<Duty, Wear>> = {
   ems: { cut: CUT.JACKET, top: 0xd7df37, bottom: 0x273b4b, shoes: 0x17191d, accent: 0x263e50, band: 0xc9ced2, ultra: { hivis: 'full', uniform: true } },
+  municipal: { cut: CUT.JACKET, top: 0xe8661a, bottom: 0x273b4b, shoes: 0x17191d, accent: 0x263e50, band: 0xc9ced2, ultra: { hivis: 'full', uniform: true } },
   firefighter: FIRE,
   'firefighter-ba': { ...FIRE, ultra: { ...FIRE.ultra, breathing: true } },
   police: { cut: CUT.JACKET, top: 0x203754, bottom: 0x17283d, shoes: 0x111820, accent: 0x16222f, ultra: { head: 'service', uniform: true, duty: 'police' } },
   nurse: { cut: CUT.CASUAL, short: true, top: 0x6fa3a8, bottom: 0x6fa3a8, shoes: 0xe6e6e6, accent: 0x6fa3a8, ultra: { uniform: true } },
 };
+
+/** Směna může skončit i ztrátou vozu nebo neúspěšnou obnovou. Oděv jiné služby nepřepisujeme. */
+export function syncMunicipalWear(avatar: Pick<Avatar, 'duty' | 'setDuty'>, active: boolean): void {
+  if (active && avatar.duty === null) avatar.setDuty('municipal');
+  else if (!active && avatar.duty === 'municipal') avatar.setDuty(null);
+}
 
 /** archetyp téhož těla ve střihu služebního oděvu; tělo bez toho střihu si nechá svůj */
 export function dutyArch(arch: number, duty: Duty): number {
@@ -78,7 +85,7 @@ export function dutyKit(arch: number, duty: Duty): KitPart[] {
       const arm = new THREE.Matrix4().compose(new THREE.Vector3(s * p.shoulderX, p.shoulderY, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, s * p.armTilt)), new THREE.Vector3(1, 1, 1));
       add(new THREE.CylinderGeometry(p.armR * 0.9, p.armR * 0.86, h * 2, 7, 1, true).translate(0, -p.upperArm - p.forearm * 0.55, 0), PART.SPARE, s > 0 ? BONE.L_FOREARM : BONE.R_FOREARM, arm);
       const low = p.kneeY - p.ankleY;
-      for (const k of duty === 'ems' ? [0.45] : [0.4, 0.62]) add(new THREE.CylinderGeometry(p.legR * 0.8, p.legR * 0.77, h * 2, 8, 1, true).translate(s * p.hipX, p.kneeY - low * k, 0), PART.SPARE, s > 0 ? BONE.L_SHIN : BONE.R_SHIN);
+      for (const k of w.ultra.hivis === 'full' ? [0.45] : [0.4, 0.62]) add(new THREE.CylinderGeometry(p.legR * 0.8, p.legR * 0.77, h * 2, 8, 1, true).translate(s * p.hipX, p.kneeY - low * k, 0), PART.SPARE, s > 0 ? BONE.L_SHIN : BONE.R_SHIN);
     }
   }
   if (w.ultra.head === 'fire') {

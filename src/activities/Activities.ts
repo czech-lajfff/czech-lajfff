@@ -5,6 +5,7 @@ import { toLocal } from '../geo/proj';
 import { t } from '../i18n';
 import { helpKeys } from '../ui/keyLabels';
 import type { LandmarkRuntime } from '../world/Landmarks';
+import { photoAxisHeight, photoScore } from './photoAim';
 import { orlojPhotoHint } from './orlojPhoto';
 
 /** cíl navigace; `keep` = příjezd hlásí a cíl ruší jeho vlastník (kurýr, závod), `ownMission` = vlastník píše i řádek mise */
@@ -51,15 +52,11 @@ export class PhotoPass {
       for (const lm of LANDMARKS) {
         if (!isGameplayTarget(lm)) continue;
         const [x, z] = toLocal(lm.lat, lm.lon);
-        const y = collision.groundAt(x, z).y + (lm.photoHeight ?? 12);
-        const to = new THREE.Vector3(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-        const d = to.length();
-        if (d > range || d < 4) continue;
-        const ang = fwd.angleTo(to.normalize());
-        const tol = Math.max(0.15, Math.min(0.5, 28 / d));
-        if (ang > tol) continue;
-        const score = ang / tol + d / range;
-        if (!best || score < best.score) best = { lm, score };
+        const ground = collision.groundAt(x, z).y;
+        const score = photoScore(fwd, x - camera.position.x, ground - camera.position.y, z - camera.position.z,
+          range, lm.photoHeight, () => photoAxisHeight(lm, x, z,
+            () => this.ctx.world.tilesNear(x, z, 300).flatMap(tile => tile.data.buildings)));
+        if (score < (best?.score ?? Infinity)) best = { lm, score };
       }
     }
     const flash = document.getElementById('fade')!;

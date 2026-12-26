@@ -645,6 +645,10 @@ export class HUD {
       };
       opts.appendChild(b);
     });
+    const scroll = document.createElement('div');
+    scroll.className = 'dialog-scroll';
+    while (this.dialogEl.children[1]) scroll.appendChild(this.dialogEl.children[1]);
+    this.dialogEl.appendChild(scroll);
     this.dialogEl.classList.remove('hidden');
     this.dialogEl.querySelector('button')?.focus();
     this.dialogOpen = true;

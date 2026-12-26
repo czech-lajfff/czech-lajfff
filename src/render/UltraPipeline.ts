@@ -644,9 +644,15 @@ export class UltraPipeline {
     this.setParts(off);
   }
 
-  /** vypnuté prvky nastavení; vyhlazování přidělí scéně nový cíl, ostatní jen vynechají průchod */
+  /** Vypnuté prvky nastavení. Záře má vlastní cíle, ostatní průchody je sdílejí. */
   setParts(off: readonly UltraPart[]): void {
     const on = (id: UltraPart): boolean => !off.includes(id), samples = on('antialias') ? SAMPLES : 0, { tuning, sceneTarget } = this;
+    if (tuning.bloom && !on('bloom')) {
+      // Materiály zůstanou připravené. Při dalším render() obnoví three.js cíle ve stávající velikosti.
+      this.bloom.renderTargetBright.dispose();
+      for (const t of this.bloom.renderTargetsHorizontal) t.dispose();
+      for (const t of this.bloom.renderTargetsVertical) t.dispose();
+    }
     tuning.ao = +on('ao'); tuning.mirror = on('reflections'); tuning.air = +on('air'); tuning.bloom = on('bloom'); tuning.grade = on('grade');
     if (sceneTarget.samples === samples) return;
     // dispose uvolní jen paměť karty, při dalším kreslení vznikne cíl znovu s jiným počtem vzorků

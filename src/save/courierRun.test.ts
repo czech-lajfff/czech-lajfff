@@ -33,3 +33,17 @@ it('doba mimo simulaci okna posune, hodiny zakázky ne', () => {
   expect(later.clock).toBe(run.clock);
   expect(run.stops[0].window).toEqual(stop.window);
 });
+
+it('tašku v ruce obnoví jen u převzatého nákupu z dodávky', () => {
+  const carrying = { ...run, carrying: true };
+  expect(readCourierRun(carrying)).toEqual(carrying);
+  expect(readCourierRun({ ...carrying, groceries: false })).not.toHaveProperty('carrying');
+  expect(readCourierRun({ ...carrying, done: 0, loaded: false })).not.toHaveProperty('carrying');
+});
+
+it('nečitelný rozvoz oznámí jako přerušený a zachová starou stopu, pokud ji má', () => {
+  const courierRun = { ...run, stops: [] };
+  expect(sanitizeJobs({ courierRun }).interrupted?.kind).toBe('courier');
+  const interrupted = { kind: 'courier', id: 'courier:7', step: 2 };
+  expect(sanitizeJobs({ courierRun, interrupted }).interrupted).toEqual(interrupted);
+});

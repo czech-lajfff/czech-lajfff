@@ -2,7 +2,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { GridIndex } from '../city/spatial';
 import { bounds, cross, intersects, partition, type Bounds, type Point } from '../roads/platformProfile';
-import { Buf, KIND, type RoadGeo } from '../roads/roadGeometry';
+import { Buf, KIND, RAIL_HEAD, type RoadGeo } from '../roads/roadGeometry';
 import { stefanikAxis as axis, stefanikPlan as plan } from './stefanikProfile';
 
 const { south, halfWidth, wide, side, skew, bank, north } = plan;
@@ -57,7 +57,7 @@ const point = (v: Vertex) => v.p;
 
 /** Pouze oříznuté horní pásy z ověřeného výběru #656, nikdy celá dlaždice.
  * join je neškálovaná síť #654. Vše v metrech hry. */
-export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut: (RoadGeo | null)[]) {
+export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut: (RoadGeo | null)[], deckAt?: (x: number, z: number) => number | null) {
   const edges = contours(cover);
   function withKnots(p: Vertex[]) {
     // Hrana workeru může překlenout několik úseček líce. Vložit
@@ -91,11 +91,14 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
     const y = pos.getY(i);
     const d = Math.min(...seams.map(f => f.project(p).d));
     // Váhy v uzlech: plná do 2 m, od 4 m opět původní pás.
-    return { p, y, weight: Math.min(1, Math.max(0, (4 - d) / 2)) };
+    // Vyrovnat i milimetrový rozdíl mezi hranou pásu a interpolací
+    // skutečné hlavy na mostě. Sousední trojúhelníky sdílejí stejné uzly.
+    const rail = seams[3].project(p).d <= eps ? deckAt?.(...p) : null;
+    return { p, y, rise: rail == null ? 0 : rail - y, weight: Math.min(1, Math.max(0, (4 - d) / 2)) };
   });
   // Při návratu dlaždice hledat jen trojúhelníky okolních buněk DMR,
   // neprocházet celou záplatu pro každý trojúhelník vozovky.
-  type Field = { active: boolean; tri: Point[]; box: Bounds; height: (v: Vertex) => number };
+  type Field = { active: boolean; tri: Point[]; box: Bounds; height: (v: Vertex, head?: boolean) => number };
   const fields = new GridIndex<Field>(10);
   let hasSeam = false;
   for (let i = 0; i < join.index.count; i += 3) {
@@ -104,7 +107,7 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
     const tri = v.map(n => n.p);
     const [a, b, c] = tri, area = cross(a, b, c);
     if (!(area < 0)) throw Error('Obrácený terén.');
-    const height = ({ p, y }: Vertex) => {
+    const height = ({ p, y }: Vertex, head = false) => {
       const w = [cross(p, b, c) / area, cross(a, p, c) / area, cross(a, b, p) / area];
       const land = w.reduce((s, f, j) => s + f * v[j].y, 0);
       // dolní silnice pod nábřežím na ulici nahoře nenavazuje
@@ -115,9 +118,14 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
         if (d > eps) continue;
         const h = edge.height(t);
         if (!(h > land + 0.04 && h < land + 0.06)) throw Error('Odstup líce mimo 0–20 mm.');
+        if (head && edge === edges[3]) {
+          const deck = deckAt?.(...edge.project(p).q);
+          if (deck != null) return deck + 0.04;
+        }
         return h;
       }
-      return Math.max(land + 0.015, y + weight * (land + 0.04 - y));
+      const rise = head ? w.reduce((s, f, j) => s + f * v[j].rise, 0) : 0;
+      return Math.max(land + 0.015, y + weight * (land + 0.04 - y)) + rise;
     };
     const box = bounds(tri);
     fields.add('join', { active, tri, box, height }, box.x0, box.z0, box.x1, box.z1);
@@ -140,14 +148,19 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
         || k === KIND.zebra || k === KIND.stopline || k === KIND.arrow;
       const poly = [0, 1, 2].map((j): Vertex => {
         const a = g.index[i + j], p: Point = [g.position[3*a], g.position[3*a+2]];
-        return { p: adapt ? snap(p) : p, y: g.position[3*a+1], u: g.road[4*a], s: g.road[4*a+1], mask: g.mask[a] };
+        // Svislý bok horní vozovky vede pod deskou i přes přechod.
+        // Zachovat patu zdi, horní hranu schovat pod skutečný líc.
+        const u = g.road[4*a];
+        const lid = k === KIND.curb && (code & 8) && u === -9 && g.road[4*a+2] === 5 ? deckAt?.(...p) : null;
+        const y = g.position[3*a+1];
+        return { p: adapt ? snap(p) : p, y: lid == null ? y : Math.min(y, lid), u, s: g.road[4*a+1], mask: g.mask[a] };
       });
-      const emit = (p: Vertex[], height?: (v: Vertex) => number) => {
+      const emit = (p: Vertex[], height?: (v: Vertex, head?: boolean) => number, head = false) => {
         if (height) p = withKnots(p);
         const ids = p.map(v => {
           const x = Math.fround(v.p[0]), z = Math.fround(v.p[1]);
-          const y = height ? height(v) : v.y;
-          if (adapt) {
+          const y = (height ? height(v, head) : v.y) + (head ? RAIL_HEAD.lift * Math.max(0, 1 - seams[3].project(v.p).d / 3) : 0);
+          if (adapt && !head) {
             const key = x + ':' + z;
             heights.set(key, Math.max(y, heights.get(key) ?? -Infinity));
             shared.push([out, out.pos.length + 1, key]);
@@ -185,6 +198,18 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
         if (Math.abs(area(part)) < 1e-10) continue;
         missing -= area(part);
         emit(part, field.height);
+        // Na východě končí hlava z desky 3 cm nad pásem. Ve styku se všechny pásy
+        // srovnají do jedné roviny a asfalt může ocel zakrýt. Spusť ji plynule
+        // na stejnou osu v souřadnicích pásu, bez posunu asfaltu a žlábku.
+        if (k === KIND.tram && part.some(v => seams[3].project(v.p).d < 3)
+            && poly.some(v => Math.abs(v.u) >= g.road[4*first+2] - eps)) {
+          for (const sign of [-1, 1]) {
+            const a = sign * RAIL_HEAD.from, b = sign * RAIL_HEAD.to;
+            const head = partition(part, [[a, -1], [b, -1], [b, 3], [a, 3]],
+              v => [v.u, seams[3].project(v.p).d], mix).inside;
+            if (head.length && Math.abs(area(head)) > 1e-10) emit(head, field.height, true);
+          }
+        }
       }
       if (Math.abs(missing) > 1e-6) throw Error('Neúplné napojení na terén.');
     }

@@ -153,6 +153,9 @@ describe('interiéry: obsazenost a výběr postav', () => {
     expect(seatedY(0.46, 0.3)).toBeCloseTo(0.16);
     expect(seatedY(0.46, 0.6)).toBe(-0.02);
   });
+  it('na hraně náplavky nechá nohy viset přes okraj bez ohledu na výšku postavy', () => {
+    for (const seat of [0.3, 0.42, 0.47]) expect(seatedY(0, seat) + seat).toBeCloseTo(0);
+  });
 });
 
 describe('skupina postav (PeopleGroup)', () => {

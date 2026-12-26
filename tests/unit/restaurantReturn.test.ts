@@ -210,3 +210,31 @@ describe('Dveře restaurace', () => {
     expect(enter).not.toHaveBeenCalled();
   });
 });
+
+describe('návrat mimo vozovku', () => {
+  beforeEach(() => { vi.stubGlobal('document', { hidden: false }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  for (const entrance of ['návštěva', 'pevný vstup']) it(entrance + ' najde chodník i na sousední dlaždici', async () => {
+    const { ctx, rooms, spawn, offer, done } = setup();
+    const road = { id: 1, t: 'residential', w: 4, p: [7.5, 0, 7.5, 40] };
+    Object.assign(ctx, { world: { tilesNear: () => [{ data: { roads: [] } }, { data: { roads: [road] } }] } });
+    if (entrance === 'návštěva') offer()();
+    else rooms.enter('restaurant', 'Test', 9, 20, 42);
+    await done();
+    await rooms.exit();
+    const [x, z] = spawn.mock.calls[0];
+    expect(x).toBeGreaterThanOrEqual(9.5);
+    expect(Math.hypot(x - 9, z - 20)).toBeLessThanOrEqual(3);
+  });
+
+  it('tunel ani silnice na mostě neodsune chodce z místa pod mostem', async () => {
+    const { ctx, rooms, spawn, offer, done } = setup();
+    const road = { id: 1, t: 'primary', w: 6, p: [9, 0, 9, 40] };
+    Object.assign(ctx, { world: { tilesNear: () => [{ data: { roads: [{ ...road, bridge: 1 }, { ...road, tunnel: 1 }] } }] } });
+    offer()();
+    await done();
+    await rooms.exit();
+    expect(spawn).toHaveBeenCalledWith(9, 20, .5 + Math.PI, 4);
+  });
+});

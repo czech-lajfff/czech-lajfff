@@ -1,5 +1,7 @@
 // Výšky budov z IPR (#1419, docs/VYSKY-IPR.md): kóty jsou mimo dlaždice (jiná licence než OSM) a na výšku nad
 // terénem se převedou až za běhu, hned po dekódování dlaždice nebo LOD.
+import slopeIds from '../data/slopeRoofsLinks.json';
+import slopeLevels from '../data/slopeRoofs.json';
 import { measuredWing } from './roofWings';
 import { babaEstimate } from '../data/babaColony';
 import { joinRoofColours, type RoofColour } from '../data/roofColoursFile.mjs';
@@ -21,6 +23,17 @@ export function highFoot(p: ArrayLike<number>, height: (x: number, z: number) =>
   return max;
 }
 
+// Výběr z tools/build-slope-roofs.mjs. Na prudkém svahu může být střecha pod horní patou.
+// Bez vzorků IPR u drobné veřejné stavby počítáme jedno podlaží od dolní paty.
+const slopes = new Map(slopeIds.map((id, i) => [id, slopeLevels[i]] as const));
+
+export function roofFoot(id: number, p: ArrayLike<number>, height: (x: number, z: number) => number, heights: RoofHeights | null): number {
+  if (!heights?.size || !slopes.has(id) || heights.get(id)?.[0] != null) return highFoot(p, height);
+  let low = Infinity;
+  for (let k = 0; k < p.length; k += 2) low = Math.min(low, height(p[k], p[k + 1]));
+  return low;
+}
+
 /**
  * Nastaví výšku budov se známou kótou tak, aby střecha skončila v ní. Každá úroveň detailu má vlastní obrys, proto se
  * terén vzorkuje pro každý zvlášť. Výška je absolutní a na 0,1 m, opakované použití ani zápis do LOD ji nezmění.
@@ -33,6 +46,17 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
     const roof = heights.get(b.id), colour = roof?.[2];
     if (colour) b.roofColour = colour;
     if (!roof || roof[0] === null) {
+      const slope = slopes.get(b.id);
+      if (slope !== undefined) {
+        const h = slope === null ? 4.3 : Math.round((slope - waterLevelAsl - roofFoot(b.id, b.p, height, heights)) * 10) / 10;
+        if (h > 1) {
+          b.h = h;
+          b.fixedTop = true;
+          b.rise = 0;
+          changed++;
+        }
+        continue;
+      }
       const estimate = babaEstimate(b.id, b.h);
       if (estimate && b.h !== estimate) { b.h = estimate; changed++; } // jen výška, tvar střechy odhad nemění
       continue;

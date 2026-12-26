@@ -1,3 +1,4 @@
+import { charlesTaxiExit, taxiExit, TAXI_EXIT_REACH } from './taxiExit';
 import { poseLift } from '../vehicles/wheelGround';
 import { WALKER_GAUGE } from '../roads/walkGauge';
 import { onRoad } from '../transit/tramClearance';
@@ -16,6 +17,7 @@ import { physical } from '../settings/bindings';
 import { keyLabel } from '../ui/keyLabels';
 import type { RoadMissions } from '../missions/RoadMissions';
 import { t, fmtDist, fmtNum, loc } from '../i18n';
+import { refresh59, catches59, VELESLAVIN, veleslavinRide } from './taxiVeleslavin';
 import { TaxiDuty } from './TaxiDuty';
 import type { TaxiBill } from './taxiDutyLogic';
 import { TaxiWindow } from './taxiWindow';
@@ -34,9 +36,9 @@ import { applyLampLight } from '../world/lampLight';
 import { DISPATCH_LIFE, DISPATCH_RANGE, DISPATCH_REACH, dispatchPlan, offerDelay, recentAverage, taxiKind, type DispatchClass, type TaxiKind } from './taxiDispatch';
 
 type Point = { x: number; z: number };
-type Stop = Point & { lm: Landmark };
-type Order = { pickup: Point; stops: Stop[]; metres: number; kind: TaxiKind; standId?: string };
-interface Dispatched { id: number; cls: DispatchClass; order: Order; left: number }
+type Stop = Point & { lm: Pick<Landmark, 'name'> };
+type Order = { pickup: Point; stops: Stop[]; metres: number; kind: TaxiKind; standId?: string; transferDrive?: number };
+interface Dispatched { id: number; cls: DispatchClass | 'transfer'; order: Order; left: number }
 const KIND_TEXT = { tour: 'taxi.tour', hurry: 'taxi.hurry', plain: 'taxi.plain', family: 'taxi.family' } as const;
 /** rodina: druhý dospělý vlevo, dítě uprostřed; kufry nakládá řidič */
 const FAMILY = [{ kind: 'adult', seat: -0.42 }, { kind: 'child', seat: 0 }] as const;
@@ -61,6 +63,7 @@ export class TaxiJob {
   /** nabídky dispečinku pro aplikaci „Práce“ */
   readonly dispatch: Dispatched[] = [];
   private dispatchWait = 0;
+  private transferWait = 0;
   private dispatchId = 0;
   private marker: THREE.Mesh;
   private rnd = mulberry32(5);
@@ -79,7 +82,7 @@ export class TaxiJob {
   constructor(private ctx: GameCtx, private vm: VehicleManager, private missions: RoadMissions, people: PeopleRenderer,
     dress: () => DressWeather, private snap: (x: number, z: number) => Point | null,
     private roadLength: (a: Point, b: Point) => number | null,
-    getRoadGraph: () => RoadGraph | null, getTransitStops: () => readonly { x: number; z: number }[],
+    private getRoadGraph: () => RoadGraph | null, getTransitStops: () => readonly { x: number; z: number }[],
     private trafficCrashes: () => number, private parked: (x: number, z: number, r: number) => readonly Point[]) {
     this.group = new PeopleGroup(people, dress, (x, z) => ctx.collision.feetAt(x, z));
     this.duty = new TaxiDuty(ctx, missions, () => this.driven);
@@ -102,17 +105,43 @@ export class TaxiJob {
 
   private get average(): number | null { return recentAverage(this.missions.ratings.taxi?.career?.recent); }
 
+  private validTransfer(o: Order, v: Vehicle, accepting = false): boolean {
+    if (o.transferDrive === undefined) return true;
+    if (this.duty.ownRide) return false;
+    const drive = refresh59(this.ctx.time.today, this.ctx.time.seconds, o.transferDrive, accepting, () => {
+      const graph = this.getRoadGraph();
+      return graph && veleslavinRide(graph, v.pos, o.pickup);
+    });
+    if (drive === null) return false;
+    o.transferDrive = drive;
+    return true;
+  }
+
   /** dispečink: nejvýš jeden pokus o zakázku za dvě sekundy, hledání trasy se nehromadí */
   private updateDispatch(dt: number, v: Vehicle): void {
     const list = this.dispatch;
     for (let i = list.length - 1; i >= 0; i--) {
       list[i].left -= dt;
-      if (list[i].left <= 0 || distance2D(v.pos, list[i].order.pickup) > DISPATCH_REACH) list.splice(i, 1);
+      if (list[i].left <= 0 || !this.validTransfer(list[i].order, v) || distance2D(v.pos, list[i].order.pickup) > DISPATCH_REACH) list.splice(i, 1);
     }
+    this.transferWait -= dt;
     if ((this.dispatchWait -= dt) > 0) return;
     this.dispatchWait = 2;
     const plan = dispatchPlan(careerRank(this.missions.ratings.taxi), this.average, this.ctx.time.hour);
-    for (const d of list) { const i = plan.indexOf(d.cls); if (i >= 0) plan.splice(i, 1); }
+    for (const d of list) if (d.cls !== 'transfer') { const i = plan.indexOf(d.cls); if (i >= 0) plan.splice(i, 1); }
+    // Vlastní vůz bez taxametru smí jen jízdy s cenou sjednanou předem.
+    if (!plan.length && this.transferWait <= 0 && !this.duty.ownRide && !list.some(d => d.cls === 'transfer')
+        && catches59(this.ctx.time.today, this.ctx.time.seconds, 0)) {
+      this.transferWait = 30;
+      const graph = this.getRoadGraph(), pickup = this.vm.randomRoadPoint(v.pos, 80, 800);
+      const ride = graph && pickup && veleslavinRide(graph, v.pos, pickup);
+      if (pickup && ride && catches59(this.ctx.time.today, this.ctx.time.seconds, ride.drive)) {
+        const stop = { ...VELESLAVIN, lm: { get name() { return t('taxi.veleslavin'); } } };
+        list.push({ id: ++this.dispatchId, cls: 'transfer', left: DISPATCH_LIFE,
+          order: { pickup, stops: [stop], metres: ride.metres, transferDrive: ride.drive, kind: 'family' } });
+      }
+      return;
+    }
     const cls = plan[0], order = cls && this.makeOffer(v, undefined, undefined, cls);
     if (order) list.push({ id: ++this.dispatchId, cls, order, left: DISPATCH_LIFE * (0.6 + 0.4 * this.rnd()) });
   }
@@ -121,6 +150,10 @@ export class TaxiJob {
   take(id: number): boolean {
     const d = this.dispatch.find((o) => o.id === id), v = this.vm.current;
     if (!d || !v || !this.active || this.customer || this.missions.busy()) return false;
+    if (!this.validTransfer(d.order, v, true)) {
+      this.dispatch.splice(this.dispatch.indexOf(d), 1);
+      return false;
+    }
     if (this.ctx.refuseUnfit?.()) return true;
     if (this.queue) this.blockedStand = this.queue.standId;
     this.accept(d.order, v);
@@ -198,14 +231,14 @@ export class TaxiJob {
     let bill: TaxiBill | null = null, fare = 0;
     const started = this.missions.start('taxi', {
       objectives: [{ kind: 'goTo', at: { ...o.pickup, radius: PICKUP_RADIUS }, maxSpeed: 1 },
-        ...o.stops.map((s, i) => ({ kind: 'goTo' as const, at: { ...s, radius: 25 }, maxSpeed: i === o.stops.length - 1 ? 1 : undefined }))],
+        ...o.stops.map((s, i) => ({ kind: 'goTo' as const, at: { ...s, radius: o.transferDrive !== undefined ? 5 : 25 }, maxSpeed: i === o.stops.length - 1 ? 1 : undefined }))],
       base: 0, limit: Number.MAX_SAFE_INTEGER,
     }, {
       target: i => i ? { ...o.stops[i - 1], get label() { return o.stops[i - 1].lm.name; } } : { ...o.pickup, get label() { return t('taxi.customer'); } },
       boarding: () => !this.dest && (!this.customer || this.customer.state !== STATE.SIT || this.party.some((q) => q.p.state !== STATE.SIT)),
       timer: m => !timed || !m.step ? m.clock : Math.max(0, deadline - m.clock),
       vehicle: own ? v : undefined,
-      detail: m => m.step ? own ? t('taxi.agreed', { fare: formatKc(agreed), dist: fmtDist(this.meter.metres) }) : t('taxi.meter', { fare: formatKc(this.meter.fare), dist: fmtDist(this.meter.metres), wait: Math.floor(this.meter.wait) }) : '',
+      detail: m => m.step ? own ? t('taxi.agreed', { fare: formatKc(agreed), dist: fmtDist(this.meter.metres) }) : (o.transferDrive !== undefined ? ' · ' + t('taxi.veleslavin') : '') + t('taxi.meter', { fare: formatKc(this.meter.fare), dist: fmtDist(this.meter.metres), wait: Math.floor(this.meter.wait) }) : '',
       step: m => {
         this.dest = o.stops[m.step - 1];
         if (m.step !== 1) return;
@@ -557,17 +590,23 @@ export class TaxiJob {
       // Volné místo ověřuj až s kolizemi v celém dosahu hledání; nouzové dlaždice nejsou bezpečný výstup.
       const releaseFocus = this.ctx.world.pinFocus(exitX, exitZ);
       try {
-        await waitForTravel(this.ctx.world, exitX, exitZ, 80);
+        await waitForTravel(this.ctx.world, exitX, exitZ, TAXI_EXIT_REACH);
       } finally {
         releaseFocus();
       }
-      if (!this.ctx.world.travelReady(exitX, exitZ, 80)) {
+      if (!this.ctx.world.travelReady(exitX, exitZ, TAXI_EXIT_REACH)) {
         this.ctx.hud.notify(t('taxi.travelFailed'), 'bad');
         return;
       }
       if (!this.ctx.outdoors || player.mode !== 'foot') return;
       // u památky na ulici, ne v budově (rozhledna, věže)
-      const f = this.ctx.collision.freeSpot(exitX, exitZ, 0.4, 80);
+      const { world, collision } = this.ctx;
+      const tiles = world.tilesNear(exitX, exitZ, TAXI_EXIT_REACH + 20).map(tile => tile.data);
+      const f = lm.id === 'karluv-most'
+        ? charlesTaxiExit(collision.bridges.named.filter(b => b.name === 'Karlův most'), exitX, exitZ,
+          (px, pz) => collision.groundAt(px, pz).bridge && !!collision.freeSpot(px, pz, .4, 0))
+        : taxiExit(exitX, exitZ, tiles, (px, pz) =>
+          (world.tramClear?.railDistance(px, pz) ?? Infinity) >= WALKER_GAUGE && !!collision.freeSpot(px, pz, .4, 0));
       if (!f) { this.ctx.hud.notify(t('taxi.travelFailed'), 'bad'); return; }
       if (!this.ctx.economy.canSpend(fare)) { tooExpensive(); return; }
       // Zaplať až po úspěšném přesunu. Když se zůstatek mezitím změnil, vrať hráče na původní místo.

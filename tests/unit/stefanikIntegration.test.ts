@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { KIND, roadGeoTransfer } from '../../src/roads/roadGeometry';
@@ -9,9 +9,10 @@ import { Collision } from '../../src/world/Collision';
 import { sampleHeight } from '../../src/world/heightfield';
 import { RiverMask } from '../../src/world/river';
 import { Terrain } from '../../src/world/Terrain';
-import { stefanikAxis, stefanikProfile } from '../../src/world/stefanikProfile';
-import { stefanikBasePaint, stefanikSurfaceIds } from '../../src/world/stefanikRoadSurface';
+import { stefanikAxis, stefanikPlan, stefanikProfile } from '../../src/world/stefanikProfile';
+import { stefanikBasePaint, stefanikRailHeads, stefanikSurfaceIds } from '../../src/world/stefanikRoadSurface';
 import { stefanikRoads, StefanikSurface } from '../../src/world/stefanikSurface';
+import { addCurbs } from '../../src/world/ultra/curbs';
 import { RoadMeshes } from '../../src/roads/RoadMeshes';
 import type { LoadedTile, WorldStream } from '../../src/world/WorldStream';
 import { fitStartTerrain } from '../../src/world/startTerrain';
@@ -90,13 +91,38 @@ describe('Štefánikův most ve hře', () => {
     const detail = stefanikRoads(deck, list)!;
     expect(detail.paint.rails).toHaveLength(40);
     expect(detail.roads).toHaveLength(4);
-    let tracks = 0, heads = 0;
+    // Výplň mezi pásy před osazením mostu uzavírá zářez. Po osazení
+    // nesmí nad krytem zůstat ani čtverec u zebry před schody do Letné.
+    const fillAtCrossing = (roads: typeof list) => roads.some(g => {
+      if (!g) return false;
+      for (let i = 0; i < g.index.length; i += 3) {
+        const a = g.index[i], b = g.index[i+1], c = g.index[i+2];
+        if (g.road[4*a+3] !== KIND.carriage || g.road[4*a+2] !== 50) continue;
+        const center = (k: number) => (g.position[3*a+k] + g.position[3*b+k] + g.position[3*c+k]) / 3;
+        const x = center(0), z = center(2);
+        if (x > 401 && x < 404 && z > -890 && z < -888 && bridges.stefanikDeckAt(x, z) !== null) return true;
+      }
+      return false;
+    });
+    expect(fillAtCrossing(list)).toBe(true);
+    expect(fillAtCrossing(detail.roads)).toBe(false);
+    // Za hranou desky u schodů do Letné musí všechny díly navazovat na pruhy z plátna.
+    const geos = detail.roads.map(g => new BufferGeometry()
+      .setAttribute('position', new BufferAttribute(g.position, 3))
+      .setAttribute('aRoad', new BufferAttribute(g.road, 4))
+      .setIndex(new BufferAttribute(g.index, 1)));
+    addCurbs(geos);
+    let tracks = 0, heads = 0, zebra = 0;
     for (const [q, g] of detail.roads.entries()) {
       const src = list[q]!, { indices } = src.stefanik!;
       // Stejné indexy ostatních cest, včetně původních podjezdů.
       expect(g.index.subarray(0, indices).every((v, i) => src.index[i] === v)).toBe(true);
       for (let i = indices; i < g.index.length; i += 3) {
         const a = g.index[i], b = g.index[i+1], c = g.index[i+2];
+        if (g.road[4*a+3] >> 8 === KIND.zebra && Math.hypot(g.position[3*a] - 402, g.position[3*a+2] + 899) < 4) {
+          zebra++;
+          for (const v of [a, b, c]) expect(geos[q].getAttribute('aCurb').getX(v)).toBe(0);
+        }
         if (g.road[4*a+3] >> 8 !== KIND.tram) continue;
         const center = (k: number) => (g.position[3*a+k] + g.position[3*b+k] + g.position[3*c+k]) / 3;
         const y = bridges.stefanikDeckAt(center(0), center(2));
@@ -109,9 +135,35 @@ describe('Štefánikův most ve hře', () => {
         } else tracks++;
       }
     }
+    expect(zebra).toBeGreaterThan(1);
     expect(tracks).toBeGreaterThan(0);
     expect(heads).toBeGreaterThan(400);
     expect(heads).toBeLessThan(4000);
+  });
+
+  it('na východě se oba kraje šesti hlav dotýkají pásu a bok vozovky zůstává pod zebrou', () => {
+    const index = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer);
+    const deck = bridges.stefanik!;
+    const detail = stefanikRoads(deck, index.build(decodeTile(read('world/t_0_-2.bin')), grid))!;
+    const heads = stefanikRailHeads(detail.paint.rails, deck.deckAt);
+    const ends: number[][] = [], strip: number[][] = [];
+    let wall = 0;
+    for (const [q, g] of detail.roads.entries()) {
+      const firstHead = g.position.length - heads[q].position.length;
+      for (let i = 0; i < g.position.length; i += 3) {
+        const x = g.position[i], y = g.position[i+1], z = g.position[i+2];
+        const code = g.road[i/3*4+3], u = g.road[i/3*4];
+        if (code === (KIND.curb << 8 | 8) && u === -9 && Math.hypot(x - 406.26, z + 886.96) < 1) {
+          expect(y).toBeLessThanOrEqual(deck.deckAt(x, z)! + 0.001);
+          wall++;
+        }
+        if (code >> 8 !== KIND.tram || Math.abs(stefanikAxis.lateral(x, z) - stefanikPlan.side) > 0.0001) continue;
+        (i >= firstHead ? ends : strip).push([x, y, z]);
+      }
+    }
+    expect(wall).toBeGreaterThan(0);
+    expect(ends).toHaveLength(12);
+    for (const [x,y,z] of ends) expect(strip.some(([a,b,c]) => Math.hypot(x-a,y-b,z-c) < 0.001)).toBe(true);
   });
 
   it('z výšky, odkud se pásy silnic nekreslí, má kryt kolejnice malované', () => {

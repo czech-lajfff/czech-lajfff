@@ -19,6 +19,8 @@ try {
   await page.evaluate(async () => {
     const g = window.game;
     await g.roads.ready;
+    // Po 14 sekundách se běžná energie skryje. I na pomalém stroji ověřujeme celý panel.
+    g.setSettings({ ...g.settings, hudFull: true });
     g.maps.waypoint = { x: 120, z: 120, label: 'test' };
     const taxi = g.vehicles.vehicles.filter(v => v.kind === 'taxi' && !v.queueOnly).sort((a,b) => a.pos.lengthSq() - b.pos.lengthSq())[0];
     if (g.taxi.stands) {
@@ -101,7 +103,11 @@ try {
       return g.metro.scene && !g.missions.current && !g.taxi.customer && !g.taxi.marker.visible && g.maps.waypoint?.label === 'test';
     });
     // Načtení snímku po přerušení: žádné obnovování pasažéra ani druhá výplata.
-    await page.addInitScript(s => localStorage.setItem('prague-life-save', JSON.stringify(s)), saved);
+    await page.addInitScript(s => {
+      if (sessionStorage.getItem('taxi-restored')) return;
+      sessionStorage.setItem('taxi-restored', '1');
+      localStorage.setItem('prague-life-save', JSON.stringify(s));
+    }, saved);
     await page.reload();
     await startGame(page, { buttonTimeout: 240000 });
     await page.waitForFunction(() => window.game.started);
@@ -109,8 +115,19 @@ try {
       const g = window.game;
       return [g.player.mode, g.missions.current, g.maps.missionPoint, g.economy.money];
     }), ['foot', null, null, saved.money]);
-    const courier = await page.evaluate(courierRun);
-    assert.ok(courier.count >= 2 && courier.count <= 3);
+    const reloadCourier = async () => {
+      await page.reload();
+      await startGame(page, { buttonTimeout: 240000 });
+      await page.waitForFunction(() => window.game?.started && window.game.roads.courier.order);
+    };
+    const pickup = await page.evaluate(courierRun, { checkpoint: 'pickup' });
+    assert.ok(pickup.remaining >= 2 && pickup.remaining <= 3);
+    await reloadCourier();
+    const first = await page.evaluate(courierRun, { checkpoint: 'first', ...pickup });
+    assert.equal(first.remaining, pickup.remaining - 1);
+    await reloadCourier();
+    const courier = await page.evaluate(courierRun, { checkpoint: 'finish', ...first });
+    assert.equal(courier.count, first.remaining);
     assert.equal(courier.reward, courier.expected);
     assert.deepEqual([courier.deliveries, courier.active, courier.goal], [courier.count, false, null]);
     assert.deepEqual(errors, []);

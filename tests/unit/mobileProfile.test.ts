@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { initialQuality } from '../../src/settings/Settings';
 import { mobileProfile, loadMobileSettings, mobileDefaults } from '../../src/core/mobileProfile';
 
 const tablet = { gpu: 'ANGLE (Qualcomm, Adreno (TM) 750)', memory: 8, cores: 8, touch: true };
@@ -23,6 +24,19 @@ describe('První start na dotyku', () => {
     for (const patch of [{ memory: 4 }, { cores: 2 }, { gpu: 'ANGLE SwiftShader' }]) {
       expect(mobileProfile({ ...tablet, ...patch }, android, 800, 1280)).toEqual(low);
     }
+  });
+  it('Safari s desktopovým označením na iPadu nepoužije výchozí Ultra pro Mac', () => {
+    const safari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+    const ipad = { touch: true, gpu: 'Apple GPU', cores: 8 };
+    const profile = mobileProfile(ipad, safari, 1024, 1366, 5);
+    expect(profile?.quality ?? initialQuality(ipad, false)).toBe('medium');
+    expect(profile).toEqual(phone);
+    expect(mobileProfile(ipad, safari, 1366, 1024, 2)).toEqual(phone);
+    expect(mobileProfile(ipad, safari, 1024, 1366, 1)).toBeNull();
+    expect(mobileProfile(tablet, safari, 1024, 1366, 5)).toBeNull();
+    const mac = { ...ipad, touch: false };
+    expect(mobileProfile(mac, safari, 1440, 900, 0)).toBeNull();
+    expect(initialQuality(mac, false)).toBe('ultra');
   });
   it('dotykový notebook ani samotný mobilní prohlížeč profil nezapnou', () => {
     expect(mobileProfile(tablet, 'Mozilla/5.0 (Windows NT 10.0; ARM64)', 1280, 800)).toBeNull();
