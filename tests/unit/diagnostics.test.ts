@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ErrorLog, MAX_ERRORS, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
+import { captureGpuLoss, bugReport, ultraFallText, ErrorLog, MAX_ERRORS, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
+import { releaseTag } from '../../src/core/release';
+import pkg from '../../package.json';
+import { StartGuard, nextStart, NO_FALLS } from '../../src/settings/startGuard';
+import { applyPreset, defaultSettings } from '../../src/settings/Settings';
+import { runStore, takeFailure } from '../../src/settings/startRuns';
 import { FrameWindow } from '../../src/core/Telemetry';
 
-const input = (log: ErrorLog, build = '1.2.3 abc123def456') => {
+const input = (log: ErrorLog, build = '1.2.3 abc123def456', loss?: ReturnType<typeof captureGpuLoss>) => {
   const frames = new FrameWindow();
   for (let i = 0; i < 10; i++) frames.push(20, 8);
-  return reportText({ build, browser: 'Firefox/140', gpu: 'Intel UHD 630', quality: 'medium', frames: frames.stats(),
+  return reportText({ loss, build, browser: 'Firefox/140', gpu: 'Intel UHD 630', quality: 'medium', frames: frames.stats(),
     render: { calls: 101, triangles: 250_000, geometries: 7, textures: 9 }, errors: log.items });
 };
 
@@ -57,5 +62,117 @@ describe('hlášení chyb', () => {
     for (const part of ['1.2.3', 'abc123def456', 'Firefox/140', 'Intel UHD 630', 'medium', '50 FPS', 'draw 101', '1. [42 s] TypeError: x is undefined'])
       expect(text).toContain(part);
     expect(input(new ErrorLog(), '1.2.3')).toContain('Sestavení: neznámé');
+  });
+});
+
+const gpu = {
+  started: false, interior: false, flight: false, hidden: false, lastFrameAt: 0,
+  width: 1920, height: 1080, pixelRatio: 1.5, scale: 0.75, fallback: false, loadingStep: null,
+};
+
+const lost = (statusMessage = '') => Object.assign(new Event('webglcontextlost'), { statusMessage });
+
+describe('ztráta grafiky', () => {
+  it.each([['loading', 'Maluji mapu…'], ['title', null]])('Ultra při %s selže a příště ohlásí vysokou', (phase, loadingStep) => {
+    const data = new Map<string, string>();
+    const store = {
+      get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null,
+      getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); },
+      removeItem: (k: string) => { data.delete(k); },
+    };
+    const guard = new StartGuard(runStore(store), 'prague-life-start:test');
+    guard.begin('ultra');
+    const loss = captureGpuLoss({ ...gpu, loadingStep }, lost(), guard);
+    guard.stop();
+    expect(loss).toMatchObject({ phase, step: loadingStep ?? '', mayLower: true });
+    const failure = takeFailure(store, null);
+    expect(failure).toEqual({ level: 'ultra', state: 'failed' });
+    const settings = applyPreset(defaultSettings(), 'ultra');
+    const next = nextStart(settings, failure, NO_FALLS, 'ultra', 1);
+    expect(next.lowering).toMatchObject({ settings: { quality: 'high' }, own: { ultraEffects: true } });
+    expect(ultraFallText(next.lowering!.to, !!next.falls.hold)).toContain('Vysoká');
+    expect(takeFailure(store, null)).toBeNull();
+  });
+
+  it('neslibuje snížení na skryté kartě, bez úložiště ani na nejnižší úrovni', () => {
+    for (const [hidden, level] of [[true, 'ultra'], [false, 'low']] as const) {
+      let value = '';
+      const guard = new StartGuard({ getItem: () => value, setItem: (_, v) => { value = v; } });
+      guard.begin(level);
+      guard.away(hidden);
+      expect(captureGpuLoss({ ...gpu, hidden }, lost(), guard).mayLower).toBe(false);
+      if (hidden) expect(guard.previousFailure()).toBeNull();
+    }
+    const guard = new StartGuard(null);
+    guard.begin('ultra');
+    expect(captureGpuLoss(gpu, lost(), guard).mayLower).toBe(false);
+  });
+
+  it('uchová stav při události a očistí zprávu ještě před otevřením hlášení', () => {
+    const state = { ...gpu, flight: true, hidden: true, lastFrameAt: 100, fallback: true };
+    const loss = captureGpuLoss(state, lost('GPU 14.42, 50.08 a@example.cz'), null, 345);
+    state.hidden = false;
+    state.width = 800;
+    expect(loss).toMatchObject({ status: 'GPU # [e-mail]', mayLower: false });
+    const text = input(new ErrorLog(), '', loss);
+    for (const part of ['přelet kamery', '1920 × 1080 px', '1.50×', '75 %', 'skrytá', '245 ms', 'Náhradní úroveň: ano']) expect(text).toContain(part);
+    expect(text).not.toMatch(/14.42|50.08|a@example.cz/);
+    expect(captureGpuLoss({ ...gpu, started: true }, lost(), null).phase).toBe('simulation');
+    expect(captureGpuLoss({ ...gpu, started: true, interior: true }, lost(), null).phase).toBe('interior');
+  });
+});
+
+describe('formulář chyby', () => {
+  const data = { browser: 'Chrome/159', gpu: 'Čip & +#? 東京', build: '1.2.3 abc123def456', quality: 'ultra',
+    frames: new FrameWindow().stats(), render: { calls: 1, triangles: 2, geometries: 3, textures: 4 } };
+  it('přenese jen technická pole, beze změny znaků a bez údajů ze zprávy', () => {
+    const loss = captureGpuLoss(gpu, lost('a@example.cz 14.42, 50.08'), null);
+    const { text, github } = bugReport({ ...data, loss, errors: [] }, 'gpu');
+    const u = new URL(github.url), q = u.searchParams;
+    expect(github.filled).toBe(true);
+    expect([...q.keys()]).toEqual(['template', 'title', 'version', 'device', 'evidence']);
+    expect(q.get('template')).toBe('1-chyba.yml');
+    expect(q.get('title')).toBe('[Chyba]: Ztráta grafiky · úvodní obrazovka');
+    expect(q.get('version')).toBe(data.build);
+    expect(q.get('device')).toContain(data.gpu);
+    expect(q.get('evidence')).toBe('```\n' + text + '\n```');
+    expect(text).not.toMatch(/example.cz|14\.42|50\.08/);
+    expect(text.endsWith(u.origin + u.pathname + '?template=1-chyba.yml')).toBe(true);
+  });
+  it('uvede vydání v textu i ve formuláři, bez značky řádek chybí', () => {
+    const { text, release, github } = bugReport({ ...data, release: 'alpha-2026-12-26-2', errors: [] });
+    expect(release).toBe('alpha-2026-12-26-2');
+    expect(text).toContain('Czech LajFFF\nVydání: alpha-2026-12-26-2\nVerze: 1.2.3\n');
+    expect(new URL(github.url).searchParams.get('version')).toBe('alpha-2026-12-26-2 (1.2.3, abc123def456)');
+    expect(bugReport({ ...data, errors: [] }).text).not.toContain('Vydání');
+  });
+  it('značku bere jen v dohodnutém tvaru', () => {
+    expect(releaseTag(pkg.release)).toBe(pkg.release);
+    for (const tag of ['alpha-2026-12-27', 'beta-2027-03-01-2', 'v1.0.0']) expect(releaseTag(tag)).toBe(tag);
+    for (const bad of [undefined, '', '0.1.0', 'alpha', 'alpha-2026-12-26-', 'alpha-2026-12-26<b>', 'v1.0']) expect(releaseTag(bad)).toBe('');
+  });
+  it('adresa neprozradí jméno z cesty na disku ani dlaždici, ani ze zásobníku', () => {
+    const log = new ErrorLog();
+    const add = (message: string, at: string) => { const e = new Error(message); e.stack = `Error: ${message}\n    at load (${at})`; log.add(e); };
+    add('load failed C:/Users/Jan Novak/file.dat', 'https://example.cz/world/t_12_-3.bin:1:2');
+    add('load failed \\\\server\\Novak\\a.bin', 'file:///C:/Users/Jan%20Novak/app.js:3:4');
+    add(`open '${'/home'}/novak/world 12_-3.bin' failed`, 'chrome-extension://abcdefgh/Game-B1_2q.js:5:6');
+    add(`t_12_-3.bin v ${'/Users'}/Novak/x`, 'blob:https://example.cz/12_-3:7:8');
+    const { text, github } = bugReport({ ...data, errors: log.items }, 'error');
+    for (const part of [text, decodeURIComponent(github.url)]) expect(part).not.toMatch(/novak|users|12_-3|example\.cz|abcdefgh|server/i);
+    expect(github.filled).toBe(true);
+    expect(text).toContain('load failed [file]');
+    expect(text).toContain("open '[file]' failed");
+    expect(text).toContain('at load (t_#.bin:1:2)');
+    expect(text).toContain('at load (Game-B1_2q.js:5:6)');
+  });
+  it('nad mezí kódované adresy ponechá úplný text pro schránku', () => {
+    const log = new ErrorLog();
+    for (let i = 0; i < 20; i++) log.add(i + 'ř'.repeat(220));
+    const { text, github } = bugReport({ ...data, errors: log.items }, 'error');
+    expect(github.filled).toBe(false);
+    expect(github.url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(github.url).searchParams.has('evidence')).toBe(false);
+    expect(text).toContain('19' + 'ř'.repeat(220));
   });
 });

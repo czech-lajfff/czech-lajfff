@@ -143,3 +143,11 @@ body.touch .menu-overlay > .menu-panel { max-height: 100%; }
   body.touch .pause-panel button { margin: 0; min-height: 48px; padding: 4px 8px; gap: 8px; font-size: 1rem; }
   body.touch .pause-panel button .ico { flex: none; }
 }
+
+#crash-github { display: flex; align-items: center; min-height: 44px; margin-top: .5rem; color: var(--accent); overflow-wrap: anywhere; }
+@media (max-width: 480px), (max-height: 480px) {
+  #crash .menu-panel, #report .report-panel { padding: .75rem; }
+  #crash .menu-buttons, #report .menu-buttons { gap: 4px; margin-top: .5rem; }
+  #crash button, #report button { padding-inline: .5rem; max-width: 100%; }
+  #report .report-panel { overflow-y: auto; }
+}

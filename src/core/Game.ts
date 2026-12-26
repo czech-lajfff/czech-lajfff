@@ -161,7 +161,9 @@ import { LANDMARKS } from '../data/landmarks';
 import { FrameGuard } from './frameGuard';
 import { showCrash } from '../ui/CrashScreen';
 import { closeReport, showReport } from '../ui/ReportScreen';
-import { buildId, errorLog, reportText } from './diagnostics';
+import { bugReport, buildId, captureGpuLoss, errorLog, releaseId, ultraFallText } from './diagnostics';
+import { deviceText, trail } from './trail';
+import { links } from './links';
 import { phoneCareer } from '../ui/phoneCareer';
 import { phoneSkills } from '../ui/phoneSkills';
 import { DriveLog, shiftGains, workGains, type Gain } from '../player/skillSources';
@@ -1551,13 +1553,21 @@ export class Game implements GameCtx {
     window.addEventListener('resize', () => this.resize(), { signal });
     const showStreamStatus = streamStatus();
     world.onStatus = (state) => showStreamStatus(this.outdoors ? state : null);
-    this.interiors.onChange = (scene) => { if (scene) showStreamStatus(null); };
+    this.interiors.onChange = (scene) => { trail.add(scene ? 'interior' : 'outside'); if (scene) showStreamStatus(null); };
     world.onTrouble = (failing) => this.hud.notify(t(failing ? 'ui.tilesFailed' : 'ui.tilesBack'), failing ? 'bad' : 'good', failing ? 8000 : 3500);
     world.onFatal = () => this.crash('error');
     // textury nahrané po částech by po obnovení kontextu chyběly, proto obnovit celou stránku
-    this.renderer.domElement.addEventListener('webglcontextlost', () => {
-      // na skryté kartě bere grafiku uspání počítače nebo úspora paměti, ne zvolená úroveň
-      if (!document.hidden) this.startGuard?.fail();
+    this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
+      if (this.crashed) return;
+      const { width, height } = this.renderer.domElement;
+      this.gpuLoss = captureGpuLoss({
+        started: this.started, interior: !!this.interiors.scene || !!this.metro.scene,
+        flight: this.titleFlight, loadingStep: this.loadingStep, hidden: document.hidden,
+        lastFrameAt: Math.max(this.titleFrameAt, this.lastCallbackAt),
+        width, height, pixelRatio: this.renderer.getPixelRatio(), scale: this.fullForPhoto ? 1 : this.resolution.scale,
+        fallback: this.loweredStart?.own ? isTemporary(this.settings, this.loweredStart)
+          : this.loweredStart?.to === this.settings.quality,
+      }, event, this.startGuard);
       this.crash('gpu');
     }, { signal });
     window.addEventListener('beforeunload', (e) => {
@@ -1638,6 +1648,8 @@ export class Game implements GameCtx {
     // skrytá karta: snímky stojí (requestAnimationFrame), siréna by zněla dál
     document.addEventListener('visibilitychange', () => {
       this.startGuard?.away(document.hidden);
+      trail.rest();
+      trail.add(document.hidden ? 'hidden' : 'visible');
       if (document.hidden) {
         this.audio.stopSirens();
         this.audio.stopIncidentSounds();
@@ -2258,7 +2270,7 @@ export class Game implements GameCtx {
     this.onboarding.start(save, this.activeRules.onboarding && this.temporaryNote === null);
     if (this.ultraFell) {
       const { hold } = this.ultraFell, { to, own } = this.loweredStart!;
-      this.perfPrompt.tellFall(() => t(hold ? 'fps.fellAgain' : 'fps.fell', { to: t(`set.q.${to}`) }), to as Exclude<Quality, 'ultra'>, () => this.setSettings({ ...this.settings, ...own!, qualityChosen: true }));
+      this.perfPrompt.tellFall(() => ultraFallText(to, hold), to as Exclude<Quality, 'ultra'>, () => this.setSettings({ ...this.settings, ...own!, qualityChosen: true }));
     } else if (this.loweredStart && !this.loweredStart.own?.ultraEffects && !isBenchmark(location.search)) {
       const { from, to } = this.loweredStart;
       this.hud.notify(t('fps.lowered', { from: t(`set.q.${from}`), to: t(`set.q.${to}`) }), 'info', 14_000);
@@ -2269,6 +2281,7 @@ export class Game implements GameCtx {
     // klávesy stisknuté na úvodní obrazovce (Esc) do hry nepatří
     this.input.endFrame();
     this.started = true;
+    trail.add('simulation');
     this.statueFigures = null; // sochy po startu drží jen památky, a to do výměny
     this.world.loadGardens();
     this.audio.captions.enabled = this.settings.soundCaptions;
@@ -2381,6 +2394,11 @@ export class Game implements GameCtx {
   }
 
   private crashed = false;
+  private gpuLoss?: ReturnType<typeof captureGpuLoss>;
+  private trailQuality = '';
+  loadingStep: string | null = t('ui.load.build');
+  titleFrameAt = 0;
+  titleFlight = false;
   /** Krátký záběr na stojícího chodce; při chůzi, ve vozidle a v interiéru nic, aby nebral řízení z ruky. */
   private playerShot(kind: 'arrive' | 'done', step?: TripStepId): void {
     const { player } = this;
@@ -2471,26 +2489,34 @@ export class Game implements GameCtx {
       this.resumeAfterLoss = saved === true;
       this.markHiddenSave(this.resumeAfterLoss);
     }
-    showCrash(kind, saved, () => this.openReport());
+    // obrazovka pádu se musí ukázat, i kdyby se hlášení nepodařilo sestavit
+    let report: ReturnType<typeof bugReport>;
+    try { report = this.makeReport(kind); }
+    catch (e) { console.error('hlášení:', e); report = { text: `crash: ${kind}\n${links.bug}`, release: '', github: { url: links.bug, filled: false } }; }
+    showCrash(kind, saved, () => this.openReport(report), report, this.gpuLoss?.mayLower);
+  }
+
+  private makeReport(kind?: 'error' | 'gpu') {
+    const { calls, triangles, geometries, textures } = this.telemetrySnapshot();
+    return bugReport({
+      build: buildId(), release: releaseId(), device: deviceText(), trail: trail.items, browser: navigator.userAgent, gpu: this.gpu, quality: this.settings.quality,
+      loss: this.gpuLoss, frames: this.framesBeforeStop, render: { calls, triangles, geometries, textures }, errors: errorLog.items,
+    }, kind);
   }
 
   /** náhled hlášení chyby nad pauzou nebo obrazovkou pádu; nic neodesílá */
-  private openReport(): void {
+  private openReport(report = this.makeReport()): void {
     const crash = this.crashed ? document.getElementById('crash') : null;
     const behind = (visible: boolean) => {
       if (crash) crash.classList.toggle('hidden', !visible);
       else this.pauseMenu.setVisible(visible);
     };
-    const { calls, triangles, geometries, textures } = this.telemetrySnapshot();
     behind(false);
-    showReport(reportText({
-      build: buildId(), browser: navigator.userAgent, gpu: this.gpu, quality: this.settings.quality,
-      frames: this.framesBeforeStop, render: { calls, triangles, geometries, textures }, errors: errorLog.items,
-    }), () => {
+    showReport(report.text, () => {
       behind(true);
       document.querySelector<HTMLElement>(crash ? '#crash-report' : '#pause [data-act="report"]')?.focus();
       this.clockDelta();
-    });
+    }, report.github);
   }
 
   // ---------- GameCtx ----------
@@ -2549,6 +2575,7 @@ export class Game implements GameCtx {
     this.peds.chat.hide();
     const elapsed = elapsedOverride ?? this.clockDelta(), dt = Math.min(0.05, elapsed);
     const t0 = performance.now();
+    trail.frame(t0);
     // doba snímku z razítek rAF (odpovídá skutečnému tempu snímků; start callbacku kolísá o ±1 ms podle
     // jiné práce hlavního vlákna, i když se žádný snímek nevynechá), CPU = práce tohoto callbacku
     if (this.lastFrameAt) {
@@ -3585,6 +3612,7 @@ export class Game implements GameCtx {
   /** promítne nastavení do rendereru, kamery, zvuku a systémů */
   applySettings(): void {
     const s = this.settings;
+    if (s.quality !== this.trailQuality) trail.add('quality', this.trailQuality = s.quality);
     this.limiter.limit = s.fpsLimit;
     if (!this.autoScale) this.resolution.reset();
     this.applyResolution();

@@ -48,6 +48,12 @@ try {
   page.on('request', r => { if (r.method() !== 'GET') sent.push(`${r.method()} ${r.url()}`); });
   await page.locator('#pause [data-act="report"]').click();
   const text = await page.locator('#report-text').textContent();
+  await page.evaluate(() => { window.open = url => { window.reportUrl = url; return null; }; });
+  await page.click('#report [data-act="github"]');
+  const form = new URL(await page.evaluate(() => window.reportUrl));
+  check(form.searchParams.get('evidence')?.includes(text), 'formulář z pauzy nese celý náhled');
+  check(/^Vydání: (alpha|beta|v)[\w.-]+$/m.test(text), 'značka vydání');
+  check(/^Průběh:$/m.test(text) && /^\[\d+ s\] start simulace$/m.test(text), 'průběh od otevření stránky');
   check(/^Verze: \d+\.\d+\.\d+$/m.test(text), 'verze ze sestavení');
   check(/^Sestavení: [0-9a-f]{12}$/m.test(text), 'commit ze sestavení');
   check(/^Prohlížeč: .+\/\d/m.test(text) && /^Grafická karta: (?!neznámé).+/m.test(text) && /^Kvalita: low$/m.test(text), 'prohlížeč, grafická karta a kvalita');
@@ -85,11 +91,24 @@ try {
 
   // pád: skutečná výjimka v každém snímku, hlášení musí nést její název i zásobník
   await page.evaluate(() => {
+    // Vynutit dlouhou variantu pro kontrolu náhradní cesty bez schránky.
+    for (let i = 0; i < 20; i++) window.dispatchEvent(new ErrorEvent('error', { message: i + 'ř'.repeat(220) }));
     window.game.setPaused(false);
     window.game.player.update = () => { throw new TypeError('zkušební pád 12_-3'); };
   });
   await page.waitForSelector('#crash:not(.hidden)');
   await page.screenshot({ path: `${out}/pad.jpg`, type: 'jpeg', quality: 86 });
+  check(/(alpha|beta)-\d|v\d/.test(await page.locator('#crash-release').textContent()), 'vydání na obrazovce pádu');
+  const direct = page.locator('#crash-github[target="_blank"][rel="noopener"]');
+  const href = await direct.getAttribute('href');
+  check(new URL(href).searchParams.get('template') === '1-chyba.yml', 'odkaz na formulář chyby');
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const id of ['crash-reload', 'crash-report', 'crash-github']) {
+    const box = await page.locator('#' + id).boundingBox();
+    check(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 320 && box.y + box.height <= 568, id + ' je celý vidět');
+  }
+  await page.screenshot({ path: out + '/pad-telefon.jpg' });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#crash-report').click();
   const crash = await page.locator('#report-text').textContent();
   check(crash.includes('TypeError: zkušební pád #') && crash.includes('crash: error'), 'hlášení po pádu nese chybu bez čísla dlaždice');
@@ -103,6 +122,7 @@ try {
     }, missing);
     await page.click('#report [data-act="github"]');
     await page.waitForFunction(() => window.reportUrl && getSelection().toString().length > 50);
+    check(await page.evaluate(() => window.reportUrl) === href, 'pád a náhled otevírají tutéž adresu');
     check(await page.evaluate(() => new URL(window.reportUrl).pathname.endsWith('/issues/new')
       && document.querySelector('#report [role="status"]').textContent.includes('označený')),
     missing ? 'formulář bez schránky označí hlášení' : 'formulář po odmítnutí schránky označí hlášení');

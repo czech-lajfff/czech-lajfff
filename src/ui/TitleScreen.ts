@@ -1,3 +1,4 @@
+import { trail } from '../core/trail';
 import { showPrivacy } from './Privacy';
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
@@ -49,6 +50,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   const panel = root.querySelector<HTMLElement>('.loading-inner')!;
   const start = panel.querySelector<HTMLElement>('#start-btn')!;
   root.classList.add('title-ready');
+  trail.add('title');
   const modeName = label('span', activeMode === 'god' ? 'title.god' : activeMode === 'sports' ? 'title.sports' : 'title.real');
   modeName.className = 'title-kicker';
   panel.prepend(modeName);
@@ -353,6 +355,8 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
   return new Promise(resolve => {
     const skip = label('button', 'title.skipFlight');
     skip.type = 'button';
+    g.titleFlight = true;
+    trail.add('flight');
     skip.id = 'title-flight-skip';
     skip.className = 'title-flight-skip';
     skip.setAttribute('aria-label', t('title.skipFlight'));
@@ -363,6 +367,7 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
       window.removeEventListener('keydown', stopEvent, true);
       window.removeEventListener('pointerdown', stopEvent, true);
       window.removeEventListener('touchstart', stopEvent, true);
+      g.titleFlight = false;
       skip.remove();
       root?.classList.remove('title-flight');
     };
@@ -419,5 +424,7 @@ function renderSceneFrame(g: Game, dt: number): void {
   g.updateTitleLife(dt);
   g.applyViewLighting(camera, g.time.hours, dt);
   g.titleLod();
+  g.titleFrameAt = performance.now();
+  trail.frame(g.titleFrameAt);
   g.view.render(g.scene, camera);
 }
