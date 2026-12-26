@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import { CLOUD_BASE } from '../city/clouds';
 import { links } from '../core/links';
-import { TitleIdle } from './titleIdle';
+import { TitleIdle, titleClock } from './titleIdle';
 import { reuseTitleMirror } from '../world/ultra/water/titleMirror';
 import { getLanguage, t, type TKey } from '../i18n';
 import { shouldPlayHourlyBell } from '../audio/titleAmbienceLogic';
@@ -202,7 +202,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   const restoreLayers = g.titleLayers();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let last = 0, seconds = 0, activeAt = performance.now();
-  let titleAudioStarted = false;
+  let titleAudioStarted = false, lastAudioAt = 0;
   let previousAudioTime: number | null = null;
   const activateTitleAudio = () => {
     if (titleAudioStarted) return;
@@ -235,7 +235,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   const refresh = () => { wakeUltra(); idle.reset(); };
   root.addEventListener('pointermove', wake);
   root.addEventListener('keydown', wake);
-  const inputs = ['pointermove', 'pointerdown', 'touchstart', 'keydown'] as const;
+  const inputs = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'] as const;
   for (const event of inputs) window.addEventListener(event, wakeUltra, { capture: true, passive: true });
   window.addEventListener('resize', refresh);
   document.addEventListener('visibilitychange', refresh);
@@ -256,13 +256,15 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     const step = orbitUltra ? idle.step(age, g.world.visualRevision) : { speed: 1, reuse: false };
     const dt = last ? Math.min((now-last)/1000, 0.25) : 0;
     last = now;
-    if (!step) { trail.rest(); return; }
-    if (titleFlightAllowed(currentSettings.quality, reduced.matches)) seconds += dt * step.speed;
-    if (step.reuse) reuseTitleMirror.add(g.camera);
-    try { renderTitleFrame(g, seconds, dt); } finally { reuseTitleMirror.delete(g.camera); }
-    if (!step.speed) trail.rest();
-    if (titleAudioStarted) {
-      const currentAudioTime = g.time.abs;
+    if (step) {
+      if (titleFlightAllowed(currentSettings.quality, reduced.matches)) seconds += dt * step.speed;
+      if (step.reuse) reuseTitleMirror.add(g.camera);
+      try { renderTitleFrame(g, seconds, dt); } finally { reuseTitleMirror.delete(g.camera); }
+    }
+    if (!step?.speed) trail.rest();
+    if (titleAudioStarted && (step || now - lastAudioAt >= 1000)) {
+      lastAudioAt = now;
+      const currentAudioTime = titleClock(g.time, !!step);
       if (shouldPlayHourlyBell(previousAudioTime, currentAudioTime)) g.audio.distantHourBell();
       previousAudioTime = currentAudioTime;
     }

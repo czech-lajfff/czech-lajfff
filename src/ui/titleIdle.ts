@@ -24,3 +24,9 @@ export class TitleIdle {
     return { speed, reuse };
   }
 }
+
+/** Při kreslení už hodiny srovnal renderSceneFrame. V klidu běží zvon dál. */
+export function titleClock(clock: { update(dt: number): void; readonly abs: number }, rendered: boolean): number {
+  if (!rendered) clock.update(0);
+  return clock.abs;
+}
