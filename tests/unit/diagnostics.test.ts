@@ -126,7 +126,7 @@ describe('formulář chyby', () => {
   const data = { browser: 'Chrome/159', gpu: 'Čip & +#? 東京', build: '1.2.3 abc123def456', quality: 'ultra',
     frames: new FrameWindow().stats(), render: { calls: 1, triangles: 2, geometries: 3, textures: 4 } };
   it('přenese jen technická pole, beze změny znaků a bez údajů ze zprávy', () => {
-    const loss = captureGpuLoss(gpu, lost('a@example.cz 14.42, 50.08'), null);
+    const loss = captureGpuLoss(gpu, lost(), null);
     const { text, github } = bugReport({ ...data, loss, errors: [] }, 'gpu');
     const u = new URL(github.url), q = u.searchParams;
     expect(github.filled).toBe(true);
@@ -160,16 +160,35 @@ describe('formulář chyby', () => {
     add(`t_12_-3.bin v ${'/Users'}/Novak/x`, 'blob:https://example.cz/12_-3:7:8');
     const { text, github } = bugReport({ ...data, errors: log.items }, 'error');
     for (const part of [text, decodeURIComponent(github.url)]) expect(part).not.toMatch(/novak|users|12_-3|example\.cz|abcdefgh|server/i);
-    expect(github.filled).toBe(true);
+    expect(github.filled).toBe(false);
     expect(text).toContain('load failed [file]');
-    expect(text).toContain("open '[file]' failed");
-    expect(text).toContain('at load (t_#.bin:1:2)');
+    expect(text).toContain("open '[file]");
+    expect(text).toContain('at load ([file]:1:2)');
     expect(text).toContain('at load (Game-B1_2q.js:5:6)');
+  });
+  it('adresa nenese text chyby, zásobník ani zprávu WebGL, náhled je nese očištěné', () => {
+    const log = new ErrorLog(), at = (message: string, frame: string) => { const e = new TypeError(message); e.stack = `TypeError: ${message}\n    at load (${frame})`; log.add(e); };
+    at('obyčejná zpráva', 'https://example.org/lib(v2)/app.js?token=ExampleSecret:1:2');
+    at('fetch https://private.example.org', 'https://example.org/assets/jane@example.org.js:1:2');
+    at("load failed C:/Users/O'Connor Jane/file.dat", "https://example.org/O'Connor (x)/jane doe.js?a=(b):3:4");
+    at("GET https://example.org/a(b)/x.js?token=ExampleSecret) https://u:ExampleSecret@example.org/O'Connor", 'https://example.org/assets/Game-B1_2q.js#ExampleSecret:5:6');
+    log.add('crash: error', 9);
+    const loss = captureGpuLoss(gpu, lost('stav ovladače'), null);
+    const { text, github } = bugReport({ ...data, loss, errors: log.items }, 'error');
+    const evidence = new URL(github.url).searchParams.get('evidence')!;
+    for (const part of [text, evidence]) expect(part).not.toMatch(/ExampleSecret|connor|jane|example\.org|private|v2/i);
+    expect(text).toContain('fetch [web]');
+    expect(text).toContain('at load (app.js:1:2)');
+    expect(text).toContain('at load (Game-B1_2q.js:5:6)');
+    expect(text).toContain('stav ovladače');
+    expect(evidence).not.toMatch(/obyčejná|TypeError|at load|ovladače|\.js/);
+    expect(evidence).toContain('Chyby: 5\n1. [9 s] crash: error\nTexty chyb jsou jen v celém hlášení');
+    expect(github.filled).toBe(false);
   });
   it('nad mezí kódované adresy ponechá úplný text pro schránku', () => {
     const log = new ErrorLog();
     for (let i = 0; i < 20; i++) log.add(i + 'ř'.repeat(220));
-    const { text, github } = bugReport({ ...data, errors: log.items }, 'error');
+    const { text, github } = bugReport({ ...data, gpu: 'ř'.repeat(1200), errors: log.items }, 'error');
     expect(github.filled).toBe(false);
     expect(github.url.length).toBeLessThanOrEqual(7500);
     expect(new URL(github.url).searchParams.has('evidence')).toBe(false);

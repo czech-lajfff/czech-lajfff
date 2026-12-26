@@ -91,7 +91,7 @@ try {
 
   // pád: skutečná výjimka v každém snímku, hlášení musí nést její název i zásobník
   await page.evaluate(() => {
-    // Vynutit dlouhou variantu pro kontrolu náhradní cesty bez schránky.
+    // Chyby s dlouhým textem: do adresy nepatří, celé hlášení jde schránkou.
     for (let i = 0; i < 20; i++) window.dispatchEvent(new ErrorEvent('error', { message: i + 'ř'.repeat(220) }));
     window.game.setPaused(false);
     window.game.player.update = () => { throw new TypeError('zkušební pád 12_-3'); };
@@ -102,6 +102,8 @@ try {
   const direct = page.locator('#crash-github[target="_blank"][rel="noopener"]');
   const href = await direct.getAttribute('href');
   check(new URL(href).searchParams.get('template') === '1-chyba.yml', 'odkaz na formulář chyby');
+  const evidence = new URL(href).searchParams.get('evidence') ?? '';
+  check(/crash: error/.test(evidence) && !/zkušební|TypeError|ř{9}/.test(evidence), 'adresa formuláře nese jen technická pole bez textů chyb');
   await page.setViewportSize({ width: 320, height: 568 });
   for (const id of ['crash-reload', 'crash-report', 'crash-github']) {
     const box = await page.locator('#' + id).boundingBox();

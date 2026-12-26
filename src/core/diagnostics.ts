@@ -17,18 +17,23 @@ const MAX_FRAMES = 6;
 /** Dvojice čísel bývá dlaždice nebo souřadnice (12_-3, 14.42, 50.08). */
 const PAIR = /-?\d+(?:\.\d+)?(?:\s*[,;_/]\s*-?\d+(?:\.\d+)?)+/g;
 
-/** Z adresy nechá jen název souboru s řádkem: doména, cesta ani parametry k opravě nepomůžou.
- * Cesta na disku může nést jméno uživatele i s mezerou, proto zmizí celá až do konce řádku, uvozovky nebo závorky. */
+/** Název, který z adresy smí zůstat: bez cesty, dotazu, zavináče, mezer a kódovaných znaků. */
+const SAFE_NAME = /^[\w$-]+\.[a-z0-9]{2,5}$/i;
+const SCRIPT = /^[\w$-]+\.(?:[cm]?[jt]s|wasm)$/;
+
+/** Z adresy nechá jen název souboru: doména, cesta ani parametry k opravě nepomůžou.
+ * Cesta na disku může nést jméno uživatele s mezerou i apostrofem, proto zmizí celá až do konce řádku. */
 const shortUrls = (text: string): string => text
-  .replace(/\b(?:data|blob):[^\s)'"]+/g, '[data]')
-  .replace(/\bfile:[^\n)'"]+/gi, '[file]')
-  .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"]+/gi, url => {
-    const line = /(?::\d+){1,2}$/.exec(url)?.[0] ?? '';
-    const name = url.slice(0, url.length - line.length).replace(/[?#].*$/, '').split('/').pop() || '/';
+  .replace(/\bfile:[^\n]+/gi, '[file]')
+  .replace(/\b(?:data|blob):\S+/gi, '[data]')
+  .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, url => {
+    const path = url.replace(/^[^:]+:\/\//, '').replace(/[?#].*$/, ''), slash = path.indexOf('/');
+    if (slash < 0) return '[web]';
+    const name = path.slice(path.lastIndexOf('/') + 1);
     // název dat prozradí dlaždici, u kódu jsou čísla součástí otisku
-    return (/\.(?:[cm]?[jt]s|wasm)$/.test(name) ? name : name.replace(PAIR, '#')) + line;
+    return SCRIPT.test(name) ? name : SAFE_NAME.test(name) ? name.replace(PAIR, '#') : '[file]';
   })
-  .replace(/(?:\b[a-z]:[\\/]|\\\\|(?<![\w.\]])~?\/(?:home|users|root|mnt|media|volumes|private|var|tmp)\/)[^\n)'"]*/gi, '[file]');
+  .replace(/(?:\b[a-z]:[\\/]|\\\\|(?<![\w.\]])~?\/(?:home|users|root|mnt|media|volumes|private|var|tmp)\/)[^\n]*/gi, '[file]');
 
 /** Zpráva chyby bez adres, e-mailů, úryvků uložených dat a čísel, která by prozradila místo. */
 export function cleanMessage(text: string): string {
@@ -42,11 +47,18 @@ export function cleanMessage(text: string): string {
     .replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE);
 }
 
-/** Řádky zásobníku (Chrome „at f (url)“, Firefox a Safari „f@url“) bez úvodní zprávy. */
+/** Řádky zásobníku (Chrome „at f (url)“, Firefox a Safari „f@url“) bez úvodní zprávy.
+ * Řádek se skládá znovu jen z názvu funkce, skriptu a místa v něm; cokoli jiného v adrese se zahodí. */
 export function cleanStack(stack: string): string[] {
-  return stack.split('\n').map(line => line.trim())
-    .filter(line => /^at .*:\d+:\d+\)?$/.test(line) || /^[^\s"]*@\S+:\d+:\d+$/.test(line))
-    .slice(0, MAX_FRAMES).map(line => shortUrls(line).slice(0, MAX_MESSAGE));
+  return stack.split('\n').flatMap(raw => {
+    const line = raw.trim(), at = /^at (?:(.*?) \()?(.*?):(\d+):(\d+)\)?$/.exec(line), gecko = at ? null : /^([^@]*)@(.*):(\d+):(\d+)$/.exec(line);
+    const [, fn = '', url, row, column] = at ?? gecko ?? [];
+    if (url === undefined || (gecko && /["\s]/.test(line))) return [];
+    const name = url.replace(/[?#].*$/, '').split('/').pop()!;
+    const place = `${/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && SCRIPT.test(name) ? name : '[file]'}:${row}:${column}`;
+    const safe = /^(?:(?:async|new) )?[\w$.<>/[\]]{1,80}$/.test(fn) ? fn : fn && '?';
+    return at ? [safe ? `at ${safe} (${place})` : `at ${place}`] : [`${safe}@${place}`];
+  }).slice(0, MAX_FRAMES);
 }
 
 export interface LoggedError { message: string; stack: string[]; seconds: number; count: number }
@@ -136,11 +148,15 @@ export function releaseId(doc: Document = document): string {
   return releaseTag(doc.querySelector<HTMLMetaElement>('meta[name="release"]')?.content);
 }
 
-export function reportText(r: ReportInput): string {
+/** Vlastní značka pádu; jiné texty chyb píše prohlížeč nebo knihovna a mohou nést cokoli. */
+const ownError = (e: LoggedError): boolean => /^crash: (?:gpu|error)$/.test(e.message) && !e.stack.length;
+
+/** `link` = text do adresy formuláře: jen naše pole, bez textů chyb, zásobníku a zprávy WebGL. */
+export function reportText(r: ReportInput, link = false): string {
   const [version = '', sha = ''] = r.build.split(' ');
   const ms = (value: number) => value.toFixed(1);
   const line = (label: string, value: string) => `${label}: ${value || t('report.unknown')}`;
-  const f = r.frames, g = r.render, loss = r.loss;
+  const f = r.frames, g = r.render, loss = r.loss, errors = link ? r.errors.filter(ownError) : r.errors;
   return [
     'Czech LajFFF',
     ...(r.release ? [line(t('report.release'), r.release)] : []),
@@ -152,7 +168,7 @@ export function reportText(r: ReportInput): string {
     ...(r.device ? [line(t('report.device'), r.device)] : []),
     ...(loss ? [
       line(t('report.phase'), [t(`report.phase.${loss.phase}`), loss.step].filter(Boolean).join(' · ')),
-      line(t('report.status'), loss.status),
+      ...(link && loss.status ? [] : [line(t('report.status'), loss.status)]),
       line(t('report.canvas'), `${loss.width} × ${loss.height} px, ${loss.pixelRatio.toFixed(2)}×, ${Math.round(loss.scale * 100)} %`),
       line(t('report.tab'), t(loss.hidden ? 'report.hidden' : 'report.visible')),
       line(t('report.lastFrame'), loss.ageMs === null ? t('report.noFrame') : `${loss.ageMs} ms`),
@@ -164,27 +180,31 @@ export function reportText(r: ReportInput): string {
     ...(r.trail?.length ? ['', `${t('report.trail')}:`, ...r.trail.map(s => `[${s.seconds} s] ${t(s.key)}${s.detail ? `: ${s.detail}` : ''}`)] : []),
     '',
     `${t('report.errors')}: ${r.errors.length || t('report.noErrors')}`,
-    ...r.errors.flatMap((e, i) => [
+    ...errors.flatMap((e, i) => [
       `${i + 1}. [${e.seconds} s] ${e.message}${e.count > 1 ? ` (${e.count}×)` : ''}`,
       ...e.stack.map(frame => `   ${frame}`),
     ]),
+    ...(link && withheld(r) ? [t('report.withheld')] : []),
     '', links.bug,
   ].join('\n');
 }
 
-/** Do formuláře patří stejný text jako do náhledu. Dlouhé hlášení se vkládá celé ze schránky. */
+const withheld = (r: ReportInput): boolean => !!r.loss?.status || !r.errors.every(ownError);
+
+/** Adresu formuláře vidí GitHub už při otevření, proto nese jen naše pole. Texty chyb vkládá člověk sám ze schránky,
+ * stejně jako hlášení, které se do adresy nevejde (`filled` = v adrese je celé). */
 export function bugReport(r: ReportInput, kind: 'error' | 'gpu' | 'pause' = 'pause') {
-  const text = reportText(r);
+  const text = reportText(r), evidence = reportText(r, true);
   const url = new URL(links.bug);
   const phase = r.loss ? ' · ' + t(`report.phase.${r.loss.phase}`) : '';
   url.searchParams.set('title', '[Chyba]: ' + t(`report.kind.${kind}`) + phase);
   url.searchParams.set('version', r.release ? `${r.release} (${r.build.replace(' ', ', ')})` : r.build);
   url.searchParams.set('device', [r.browser, r.gpu].filter(Boolean).join(' · '));
   // Ani zpráva s vlastními zpětnými apostrofy nesmí ukončit blok.
-  const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), m => m[0].length + 1)));
-  url.searchParams.set('evidence', [fence, text, fence].join('\n'));
-  const filled = url.href.length <= MAX_URL;
-  if (!filled) url.searchParams.delete('evidence');
+  const fence = '`'.repeat(Math.max(3, ...Array.from(evidence.matchAll(/`+/g), m => m[0].length + 1)));
+  url.searchParams.set('evidence', [fence, evidence, fence].join('\n'));
+  const fits = url.href.length <= MAX_URL, filled = fits && !withheld(r);
+  if (!fits) url.searchParams.delete('evidence');
   if (url.href.length > MAX_URL) url.searchParams.delete('device');
   return { text, release: r.release ?? '', github: { url: url.href.length <= MAX_URL ? url.href : links.bug, filled } };
 }
