@@ -329,3 +329,71 @@ export class FunicularHall {
   }
 }
 interface Hole { a: number; b: number; lo: number; hi: number }
+
+/** Rozměry a polohy tabulí „Východ“ na severní stěně horní stanice (nad schody z obou nástupišť, mimo profil vozu). */
+export const FUNICULAR_EXIT_SIGN = { width: 1.7, height: 0.425, u: 2.15, belowRoof: 1.75, wallGap: 0.05 } as const;
+
+/** Nakreslí text a šipku doleva na plátno ve stejném stylu jako výstupní cedule ve stanicích metra. */
+function drawExitSign(canvas: HTMLCanvasElement, label: string): void {
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  const w = canvas.width, h = canvas.height;
+  g.fillStyle = '#17191b';
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#2d3236';
+  g.lineWidth = 8;
+  g.strokeRect(4, 4, w - 8, h - 8);
+  g.strokeStyle = '#f4f1ea';
+  g.lineWidth = 18;
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(190, h / 2); g.lineTo(74, h / 2);
+  g.moveTo(126, h / 2 - 54); g.lineTo(70, h / 2); g.lineTo(126, h / 2 + 54);
+  g.stroke();
+  g.fillStyle = '#f4f1ea';
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  let px = 120;
+  g.font = `600 ${px}px system-ui, sans-serif`;
+  const maxW = w - 280;
+  const measured = g.measureText(label).width;
+  if (measured > maxW) g.font = `600 ${Math.floor(px * maxW / measured)}px system-ui, sans-serif`;
+  g.fillText(label, 240, h / 2 + 4);
+}
+
+/**
+ * Cedule „Východ“ se šipkou nad oběma schodišti horní stanice lanovky.
+ * Přidávají se zvlášť mimo geometrii haly, aby se nezměnila hala, trať ani kolize.
+ */
+export function createFunicularExitSigns(pose: FunicularPose, spec: HallSpec, label: string): { group: THREE.Group; updateLabel: (text: string) => void } | null {
+  const door = spec.doors[0];
+  if (!door || (door.a + door.b) / 2 >= 0) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  drawExitSign(canvas, label);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const material = new THREE.MeshBasicMaterial({ map: texture });
+  const geometry = new THREE.PlaneGeometry(FUNICULAR_EXIT_SIGN.width, FUNICULAR_EXIT_SIGN.height);
+  const group = new THREE.Group();
+  group.name = 'funicular-exit-signs';
+  const s = Math.sin(pose.heading), c = Math.cos(pose.heading);
+  const d = spec.d[0] + FUNICULAR_EXIT_SIGN.wallGap;
+  const y = pose.y + spec.roof[0].from - FUNICULAR_EXIT_SIGN.belowRoof;
+  for (const side of [-1, 1] as const) {
+    const u = side * FUNICULAR_EXIT_SIGN.u;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(pose.x + c * u + s * d, y, pose.z - s * u + c * d);
+    mesh.rotation.y = pose.heading;
+    group.add(mesh);
+  }
+  return {
+    group,
+    updateLabel(text: string) {
+      drawExitSign(canvas, text);
+      texture.needsUpdate = true;
+    },
+  };
+}

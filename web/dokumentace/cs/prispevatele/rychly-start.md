@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Rychlý start pro vývojáře
 
-> **Koncept.** Projekt stáhneš příkazem `git clone https://github.com/czech-lajfff/czech-lajfff.git`.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Na konci budeš mít simulaci spuštěnou u sebe a uvidíš v ní vlastní změnu.
 

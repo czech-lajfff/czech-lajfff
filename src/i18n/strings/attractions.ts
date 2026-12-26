@@ -329,8 +329,8 @@ export const cs = {
   'zoo.feedings': 'Komentovaná krmení:',
   'zoo.buy': 'Koupit vstupenku ({price})',
   'zoo.ticketLog': 'vstupenka do Zoo Praha',
-  'zoo.welcome': 'Vítej v Zoo Praha! Fotopas Zoo: vyfoť zvířata fotoaparátem ({KeyC}).',
-  'zoo.welcome.touch': 'Vítej v Zoo Praha! Fotopas Zoo: vyfoť zvířata fotoaparátem (📷).',
+  'zoo.welcome': 'Vítej v Zoo Praha! Fotopas Zoo: vyfoť zvířata foťákem ({KeyC}).',
+  'zoo.welcome.touch': 'Vítej v Zoo Praha! Fotopas Zoo: vyfoť zvířata foťákem (📷).',
   'zoo.deskTitle': 'Zoo Praha – pokladna',
   'zoo.feedSoon': '🍖 Za 10 minut: komentované krmení – {label} ({where}).',
   'zoo.feedNow': '🍖 Právě začíná krmení: {label} ({where}).',
@@ -344,8 +344,8 @@ export const cs = {
   'zoo.photoLog': 'fotopas Zoo: {name}',
   'zoo.photo': '📸 Fotopas Zoo: {name} · {done}/{total}',
   'zoo.photoComplete': 'kompletní fotopas Zoo Praha',
-  'zoo.passIntro': 'Vyfoť zvířata v Zoo Praha (fotoaparát <kbd>{KeyC}</kbd>). Za každý druh 80 Kč, za kompletní fotopas bonus 500 Kč.',
-  'zoo.passIntro.touch': 'Vyfoť zvířata v Zoo Praha (fotoaparát 📷). Za každý druh 80 Kč, za kompletní fotopas bonus 500 Kč.',
+  'zoo.passIntro': 'Vyfoť zvířata v Zoo Praha (foťák <kbd>{KeyC}</kbd>). Za každý druh 80 Kč, za kompletní fotopas bonus 500 Kč.',
+  'zoo.passIntro.touch': 'Vyfoť zvířata v Zoo Praha (foťák 📷). Za každý druh 80 Kč, za kompletní fotopas bonus 500 Kč.',
 
   // ---- interiéry památek ----
   'mall.name': 'Obchodní centrum',

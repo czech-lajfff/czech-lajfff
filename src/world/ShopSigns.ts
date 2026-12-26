@@ -17,8 +17,8 @@ const FADE_RANGE = 15;
 export const SIGN_FAR = { from: 105, to: 120 };
 /** Dosah výběru: přesah poloviny štítu a pohyb kamery mezi dvěma výběry, aby se vybíralo jen mezi už neviditelnými. */
 const SIGN_RANGE = SIGN_FAR.to + 4;
-/** čtyři vrcholy na plochu; štít má jednu, s markýzou tři */
-const signVertices = (s: ShopSign): number => s.awning ? 12 : 4;
+/** čtyři vrcholy na plochu; nápis má jen líc, látka a volán i rub */
+const signVertices = (s: ShopSign): number => s.awning ? 20 : 4;
 
 const W = 512, H = 64, ROWS = 16, FABRIC = signKeys.length;
 const inks = ['#463c36', '#334a44', '#553538', '#344436', '#564338', '#3b4650', '#31544b', '#4b4142', '#453846', '#50432e'];
@@ -59,7 +59,7 @@ export class ShopSigns {
     this.atlas = houseNumberAtlas(this.canvas.getContext('2d')!, (FABRIC + 1) * H);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.mesh = new THREE.Mesh(batch([], [], this.atlas), new THREE.MeshLambertMaterial({ map: this.texture, side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(batch([], [], this.atlas), new THREE.MeshLambertMaterial({ map: this.texture, side: THREE.FrontSide }));
     // Shodná dávka i ve Firefoxu. Všechny prvky leží pod 4 m: plná síla nástěnného světla.
     applyLampLight(this.mesh.material, 'wall', 2.2);
     applyFade(this.mesh.material, SIGN_FAR);
@@ -123,19 +123,23 @@ function batch(signs: ShopSign[], numbers: HouseNumberPlate[], atlas: ReturnType
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (const s of signs) {
     // Vodorovná osa tabule míří doprava při pohledu z ulice. Čelo, šikmá látka a svislý volán.
-    const quad = (lo: number, loD: number, hi: number, hiD: number, row: number) => {
+    const quad = (lo: number, loD: number, hi: number, hiD: number, row: number, back = false) => {
       const first = pos.length / 3;
       for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
         const d = v ? hiD : loD, w = (u - 0.5) * s.width;
         pos.push(s.x + s.nz * w + s.nx * d, s.y + (v ? hi : lo), s.z - s.nx * w + s.nz * d);
         uv.push((1 + u * (W - 2)) / W, 1 - (row + (v ? 0.025 : 0.975)) / ROWS);
       }
-      idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
+      if (back) idx.push(first, first + 2, first + 1, first, first + 3, first + 2);
+      else idx.push(first, first + 1, first + 2, first, first + 2, first + 3);
     };
     quad(...SIGN_FACE, s.slot);
     if (s.awning) {
-      quad(...AWNING_TOP, FABRIC);
-      quad(...AWNING_VALANCE, FABRIC);
+      // Vlastní vrcholy rubu zachovají opačnou normálu pro osvětlení zespodu.
+      for (const back of [false, true]) {
+        quad(...AWNING_TOP, FABRIC, back);
+        quad(...AWNING_VALANCE, FABRIC, back);
+      }
     }
   }
   for (const s of numbers) {

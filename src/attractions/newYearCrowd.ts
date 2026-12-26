@@ -52,3 +52,7 @@ export class Occupancy {
 
 /** Jak silně se `s` sekund po půlnoci tleská (0–1): prvních 12 s všichni vybraní, do 35 s potlesk doznívá. */
 export const midnightCheer = (s: number): number => (s < 0 || s >= 35 ? 0 : s < 12 ? 1 : 1 - (s - 12) / 23);
+
+/** Má běžet fronta tleskajících variant (31. 12. od 23:45 až do konce oslavy 1. 1. ve 2:00)? */
+export const shouldPrepareCheer = (day: { m: number; d: number }, hour: number): boolean =>
+  (day.m === 12 && day.d === 31 && hour >= 23.75) || (day.m === 1 && day.d === 1 && hour < 2);

@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Quick start for developers
 
-> **Draft.** Download the project with `git clone https://github.com/czech-lajfff/czech-lajfff.git`.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 By the end, you will have the simulation running on your own computer with a change of yours in it.
 

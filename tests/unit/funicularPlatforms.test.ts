@@ -9,7 +9,8 @@ import { Polyline } from '../../src/core/util';
 import { FUNICULAR, funicularBay, funicularRoof } from '../../src/transit/models';
 import { FunicularCut } from '../../src/transit/funicularCut';
 import { FUNICULAR_DOCK, funicularCentre } from '../../src/transit/funicularDutyLogic';
-import { FunicularHall, HALL_HALF, HALLS } from '../../src/transit/funicularHalls';
+import { FUNICULAR_EXIT_SIGN, FunicularHall, HALL_HALF, HALLS } from '../../src/transit/funicularHalls';
+import { t, setLanguage } from '../../src/i18n';
 import { lampFalloff } from '../../src/world/lampLight';
 import { BED_LEVELS, crownInTrack, signSpot, SLAB_HALF, TRACK_STAIRS_CLEAR, trackBed } from '../../src/transit/funicularTrack';
 import { FunicularPlatform, funicularPose, PLATFORM_EDGE, PLATFORM_SIDES, PLATFORM_WIDTH, platformExit, platformSide } from '../../src/transit/funicularPlatforms';
@@ -259,4 +260,117 @@ it('kolej pod lávkou zůstane na terénu a nevyleze na mostovku', () => {
   // lávky u Újezdu a pod Hladovou zdí vedou nad tratí, kolize v těch místech vrací jejich mostovku
   const ctx = { terrain: { heightAt: () => 10, drawnHeightAt: () => 10.1 }, collision: { groundAt: () => 14.5 } };
   expect((Transit.prototype as unknown as { funicularGround(this: unknown, x: number, z: number): number }).funicularGround.call({ ctx }, 0, 0)).toBe(10.1);
+});
+
+it('horní stanice Petřín po výstupu z obou nástupišť otočí pohled ke schodům a ceduli Východ, ostatní stanice drží původní směr', () => {
+  const petrin = stations.get('Petřín')!;
+  const upX = -Math.sin(petrin.pose.heading), upZ = -Math.cos(petrin.pose.heading);
+  for (const side of petrin.sides) {
+    const spot = platformExit([side], petrin.pose, () => true, HALLS['Petřín'])!;
+    expect(spot.heading, `Petřín side ${side.side}`).toBeDefined();
+    // pohled míří nahoru do kopce ke schodům (dot > 0,95)
+    expect(Math.sin(spot.heading!) * upX + Math.cos(spot.heading!) * upZ, `dot side ${side.side}`).toBeGreaterThan(0.95);
+    // cedule leží mimo profil vozu a pod pásovým oknem na severní stěně
+    const signInnerEdge = FUNICULAR_EXIT_SIGN.u - FUNICULAR_EXIT_SIGN.width / 2;
+    const signOuterEdge = FUNICULAR_EXIT_SIGN.u + FUNICULAR_EXIT_SIGN.width / 2;
+    expect(signInnerEdge).toBeGreaterThan(FUNICULAR.width / 2);
+    expect(signOuterEdge).toBeLessThan(HALL_HALF);
+    expect(FUNICULAR_EXIT_SIGN.belowRoof - FUNICULAR_EXIT_SIGN.height / 2).toBeGreaterThan(1.25);
+  }
+  const ujezd = stations.get('Újezd')!;
+  expect(platformExit(ujezd.sides, ujezd.pose, () => true, HALLS['Újezd'])!.heading).toBeUndefined();
+  const nebozizek = stations.get('Nebozízek')!;
+  expect(platformExit(nebozizek.sides, nebozizek.pose, () => true, HALLS['Nebozízek'])!.heading).toBeUndefined();
+  // dvojjazyčný text cedule Východ / Exit
+  setLanguage('cs'); expect(t('funicular.exitSign')).toBe('Východ');
+  setLanguage('en'); expect(t('funicular.exitSign')).toBe('Exit');
+  setLanguage('cs');
+});
+
+it.each(['tram', 'bus'] as const)('skutečný výstup z %s mimo tunel proběhne bez chyby a otočí hráče podle vozu', (kind) => {
+  const mesh = new THREE.Object3D();
+  mesh.position.set(10, 2, 20);
+  mesh.rotation.y = 1.25;
+  const spawned: unknown[][] = [];
+  const player = {
+    mode: 'transit',
+    pos: new THREE.Vector3(10, 2, 20),
+    setVisible() {},
+    spawn(...args: unknown[]) { spawned.push(args); this.mode = 'foot'; this.pos.set(args[0] as number, (args[3] as number) ?? 2, args[1] as number); },
+  };
+  const rig = { yaw: 0.4, pitch: 0.3, firstPerson: false, firstPersonSeat: true, followPitch: 0, target: new THREE.Vector3(10, 2, 20), setMode() {}, snap() {} };
+  const fake = {
+    ctx: {
+      player, rig,
+      hud: { notify() {} },
+      world: { tiles: new Map() },
+      vehicles: { bores: [] },
+      collision: { groundAt: () => ({ y: 2, water: false }), inside: () => false, blocksExit: () => false, resolve: (x: number, z: number) => ({ x, z, hit: false }) },
+    },
+    riding: { kind, mesh },
+    attending: null,
+    early: { car: null },
+    footView: false,
+    inside: null,
+    seatNode: null,
+    underground: false,
+    rideTunnel: { hide() {} },
+    onRide: [],
+  };
+  expect(() => Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0])).not.toThrow();
+  expect(player.mode).toBe('foot');
+  expect(spawned).toHaveLength(1);
+  expect(spawned[0][2]).toBe(1.25);
+  expect(rig.yaw).toBe(0.4);
+  expect(rig.target.x).toBe(player.pos.x);
+  expect(rig.target.y).toBe(player.pos.y);
+  expect(rig.target.z).toBe(player.pos.z);
+});
+
+it('výstup z lanovky na Petříně přesune cíl kamery na hráče před rig.snap()', () => {
+  const petrin = stations.get('Petřín')!;
+  const mesh = new THREE.Object3D();
+  mesh.position.set(petrin.pose.x, petrin.pose.y, petrin.pose.z);
+  mesh.rotation.y = petrin.pose.heading;
+  const player = {
+    mode: 'transit',
+    pos: new THREE.Vector3(petrin.pose.x, petrin.pose.y, petrin.pose.z),
+    setVisible() {},
+    spawn(x: number, z: number, _h: number, yHint?: number) {
+      this.mode = 'foot';
+      this.pos.set(x, yHint ?? petrin.pose.y, z);
+    },
+  };
+  let targetAtSnap: THREE.Vector3 | null = null;
+  const rig = {
+    yaw: 0, pitch: 0.4, firstPerson: false, firstPersonSeat: true, followPitch: 0,
+    target: new THREE.Vector3(petrin.pose.x, petrin.pose.y, petrin.pose.z),
+    setMode() {},
+    snap() { targetAtSnap = this.target.clone(); },
+  };
+  const fake = {
+    ctx: {
+      player, rig,
+      hud: { notify() {} },
+      world: { tiles: new Map() },
+      vehicles: { bores: [] },
+      collision: { groundAt: () => ({ y: petrin.pose.y, water: false }), inside: () => false, blocksExit: () => false, resolve: (x: number, z: number) => ({ x, z, hit: false }) },
+    },
+    funicularSides: new Map([['Petřín', petrin.sides]]),
+    funicularExit: Transit.prototype.funicularExit,
+    riding: { kind: 'funicular', mesh },
+    attending: null,
+    early: { car: null },
+    footView: true,
+    inside: null,
+    seatNode: null,
+    underground: false,
+    rideTunnel: { hide() {} },
+    onRide: [],
+  };
+  Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0]);
+  expect(targetAtSnap).not.toBeNull();
+  expect(targetAtSnap!.x).toBeCloseTo(player.pos.x, 6);
+  expect(targetAtSnap!.y).toBeCloseTo(player.pos.y, 6);
+  expect(targetAtSnap!.z).toBeCloseTo(player.pos.z, 6);
 });

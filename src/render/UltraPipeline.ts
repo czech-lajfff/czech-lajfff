@@ -140,13 +140,17 @@ varying vec2 vUv;
 uniform sampler2D tAo;
 uniform vec2 uStep;
 void main() {
-  vec3 c = texture2D(tAo, vUv).rgb;
+  // Sdílené cíle mají lineární filtr pro záři. Zastínění čte vždy jediný bod.
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(tAo, 0) - 1;
+  vec3 c = texelFetch(tAo, at, 0).rgb;
   vec2 sum = c.rb * 0.28;
   float w = 0.28;
   for (int i = 1; i <= 3; i++) {
     float g = i == 1 ? 0.24 : i == 2 ? 0.15 : 0.07;
     for (int k = -1; k <= 1; k += 2) {
-      vec3 s = texture2D(tAo, vUv + uStep * float(i * k)).rgb;
+      ivec2 tap = clamp(at + ivec2(uStep) * (i * k), ivec2(0), last);
+      vec3 s = texelFetch(tAo, tap, 0).rgb;
       float q = g * exp(-abs(s.g - c.g) / (0.03 + 0.025 * c.g));
       sum += s.rb * q; w += q;
     }
@@ -175,7 +179,7 @@ void main() {
     // před zdí je kouř: kout za ním stín nevrhá; záporná alfa patří zrcadlení mokré země, ne krytí
     float seen = texture2D(tScene, vUv).a;
     float bare = seen < 0.0 ? 1.0 : mix(1.0, min(seen, 1.0), uCover);
-    vec4 shade = texture2D(tAo, vUv);
+    vec4 shade = (uStrength > 0.0 || uShowAo > 0.5) ? texelFetch(tAo, ivec2(gl_FragCoord.xy), 0) : vec4(1.0, 0.0, 0.0, 1.0);
     float ao = pow(shade.r, 2.4);
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
     // Zastínění ubírá světlo oblohy. Co je jasnější, než kolik obloha dá běžnému povrchu, svítí Slunce, lampa nebo
@@ -589,8 +593,6 @@ export class UltraPipeline {
   private readonly shaded: THREE.WebGLRenderTarget;
   private readonly mirrored: THREE.WebGLRenderTarget;
   private readonly hdr: THREE.WebGLRenderTarget;
-  private readonly aoA: THREE.WebGLRenderTarget;
-  private readonly aoB: THREE.WebGLRenderTarget;
   private readonly bloom: UnrealBloomPass;
   private readonly quad = new FullScreenQuad();
   private readonly projection = { value: new THREE.Matrix4() };
@@ -616,15 +618,12 @@ export class UltraPipeline {
     this.mirrored.texture.name = 'ultra:mirrored';
     this.shaded = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.shaded.texture.name = 'ultra:shaded';
-    const ao = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-    this.aoA = new THREE.WebGLRenderTarget(1, 1, ao);
-    this.aoB = new THREE.WebGLRenderTarget(1, 1, ao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0, 0.55, 1);
     const tDepth = { value: depth };
     this.ao = pass(AO_FRAGMENT, { tDepth, uProjection: this.projection, uTexel: { value: this.texel } });
     this.blur = pass(BLUR_FRAGMENT, { tAo: { value: null }, uStep: { value: new THREE.Vector2() } });
     this.apply = pass(APPLY_FRAGMENT, {
-      tScene: { value: this.sceneTarget.texture }, tAo: { value: this.aoA.texture }, tDepth, uProjection: this.projection,
+      tScene: { value: this.sceneTarget.texture }, tAo: { value: this.mirrored.texture }, tDepth, uProjection: this.projection,
       uStrength: { value: 1 }, uAmbient: { value: 0 }, uShowAo: { value: 0 }, uCover: uParticleCover,
     });
     this.mirror = pass(MIRROR_FRAGMENT, {
@@ -660,8 +659,6 @@ export class UltraPipeline {
     this.shaded.setSize(w, h);
     this.hdr.setSize(w, h);
     this.mirrored.setSize(w, h);
-    this.aoA.setSize(w, h);
-    this.aoB.setSize(w, h);
     this.bloom.setSize(w, h);
     this.texel.set(1 / w, 1 / h);
   }
@@ -690,15 +687,17 @@ export class UltraPipeline {
     this.projection.value.copy(camera.projectionMatrix);
     try {
       const { tuning } = this;
+      // Zastínění jde přes mirrored → hdr → mirrored. Po přenosu do shaded
+      // už ho nic nečte, oba cíle mohou přepsat zrcadlení a opar.
       if (tuning.ao || tuning.showAo) {
-        this.draw(this.ao, this.aoA);
+        this.draw(this.ao, this.mirrored);
         const step = this.blur.uniforms.uStep.value as THREE.Vector2;
-        this.blur.uniforms.tAo.value = this.aoA.texture;
-        step.set(this.texel.x, 0);
-        this.draw(this.blur, this.aoB);
-        this.blur.uniforms.tAo.value = this.aoB.texture;
-        step.set(0, this.texel.y);
-        this.draw(this.blur, this.aoA);
+        this.blur.uniforms.tAo.value = this.mirrored.texture;
+        step.set(1, 0);
+        this.draw(this.blur, this.hdr);
+        this.blur.uniforms.tAo.value = this.hdr.texture;
+        step.set(0, 1);
+        this.draw(this.blur, this.mirrored);
       }
       this.apply.uniforms.uStrength.value = tuning.ao;
       this.apply.uniforms.uAmbient.value = this.ambient;
@@ -802,10 +801,8 @@ export class UltraPipeline {
     const targets = [
       { name: 'scéna', width: w, height: h, format: 'RGBA16F + hloubka 24 bitů', samples: this.sceneTarget.samples },
       { name: 'zastíněná scéna s mipmapami', width: w, height: h, format: 'RGBA16F', samples: 0 },
-      { name: 'obraz se zrcadlením', width: w, height: h, format: 'RGBA16F', samples: 0 },
-      { name: 'HDR obraz', width: w, height: h, format: 'RGBA16F', samples: 0 },
-      { name: 'zastínění A', width: this.aoA.width, height: this.aoA.height, format: 'RGBA16F', samples: 0 },
-      { name: 'zastínění B', width: this.aoB.width, height: this.aoB.height, format: 'RGBA16F', samples: 0 },
+      { name: 'zastínění A / obraz se zrcadlením', width: w, height: h, format: 'RGBA16F', samples: 0 },
+      { name: 'zastínění B / HDR obraz', width: w, height: h, format: 'RGBA16F', samples: 0 },
     ];
     let x = Math.round(w / 2), y = Math.round(h / 2);
     targets.push({ name: 'záře: světlá místa', width: x, height: y, format: 'RGBA16F', samples: 0 });
@@ -819,7 +816,7 @@ export class UltraPipeline {
 
   dispose(): void {
     this.sceneTarget.depthTexture?.dispose();
-    for (const t of [this.sceneTarget, this.shaded, this.mirrored, this.hdr, this.aoA, this.aoB, ...this.eye]) t.dispose();
+    for (const t of [this.sceneTarget, this.shaded, this.mirrored, this.hdr, ...this.eye]) t.dispose();
     for (const m of [this.ao, this.blur, this.apply, this.mirror, this.airPass, this.meter, this.output]) m.dispose();
     this.bloom.dispose();
     this.quad.dispose();

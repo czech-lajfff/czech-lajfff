@@ -1,0 +1,6 @@
+{
+  "name": "czech-lajfff-nasazeni",
+  "private": true,
+  "description": "Pevná verze programu Wrangler i všech jeho závislostí pro nasazení na Cloudflare",
+  "dependencies": { "wrangler": "4.177.0" }
+}

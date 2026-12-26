@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How to report an inaccuracy
 
-> **Draft.** We will accept reports through the repository only once it is public. This is what you can prepare.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 ## First, find out where the mistake is
 

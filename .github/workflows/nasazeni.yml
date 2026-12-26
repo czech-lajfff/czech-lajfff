@@ -1,0 +1,164 @@
+name: Nasazení
+
+# Web a simulace na Cloudflare: samo po úspěšné CI pushe do main, nebo ručně z main.
+# workflow_run běží vždy v podobě z main a s jejími právy, proto nikdy nesmí sáhnout na kód z pull requestu:
+# podmínka v jobu „over“ pustí jen push do main tohoto repozitáře. Na ní stojí všechny další joby.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Jen jedno nasazení najednou, rozdělané se nepřerušuje. Běhy, které nic nenasadí, mají vlastní skupinu,
+# aby z fronty nevytlačily skutečné nasazení.
+concurrency:
+  group: nasazeni-${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')) && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  # Prostředí má kvůli veřejným proměnným, které potřebuje sestavení. Na tajné hodnoty neodkazuje, nestahuje
+  # repozitář a nespouští z něj žádný kód ani akci.
+  over:
+    if: >-
+      github.repository == 'czech-lajfff/czech-lajfff' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: cloudflare
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      nasadit: ${{ steps.commit.outputs.nasadit }}
+      spravce: ${{ vars.PRIVACY_CONTROLLER }}
+      kontakt: ${{ vars.PRIVACY_CONTACT }}
+    steps:
+      - name: Správce a kontakt
+        env:
+          PRIVACY_CONTROLLER: ${{ vars.PRIVACY_CONTROLLER }}
+          PRIVACY_CONTACT: ${{ vars.PRIVACY_CONTACT }}
+        run: |
+          for name in PRIVACY_CONTROLLER PRIVACY_CONTACT; do
+            [[ "${!name}" =~ [^[:space:]] ]] || { echo "::error::V prostředí cloudflare chybí $name (Settings → Environments → cloudflare). Nic se nenasadí."; exit 1; }
+          done
+      - name: Zkontrolovaný commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&status=success" --jq .total_count)
+          [ "$ok" -gt 0 ] || { echo "::error::Commit $SHA nemá v main úspěšnou CI. Nic se nenasadí."; exit 1; }
+          # CI staršího commitu může skončit až po novější; samo se proto nasazuje jen to, co je teď vrcholem main.
+          nasadit=ano
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            vrchol=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            [[ "$vrchol" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::GitHub nevrátil vrchol main. Nic se nenasadí."; exit 1; }
+            [ "$vrchol" = "$SHA" ] || { nasadit=ne; echo "::notice::V main už je novější $vrchol, nasadí se po své CI. $SHA se nenasadí."; }
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "nasadit=$nasadit" >> "$GITHUB_OUTPUT"
+
+  # Spouští kód projektu a jeho závislosti, proto nemá prostředí ani tajné hodnoty.
+  sestaveni:
+    needs: over
+    if: needs.over.outputs.nasadit == 'ano'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SHA: ${{ needs.over.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.over.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 18.19.1
+      - run: npm ci
+      - name: Simulace
+        env:
+          VITE_SITE_URL: https://czech-lajfff.rhiz3k.dev
+          VITE_REPO_URL: https://github.com/czech-lajfff/czech-lajfff
+          VITE_REPORT_REPO_URL: https://github.com/czech-lajfff/czech-lajfff
+          VITE_PRIVACY_CONTROLLER: ${{ needs.over.outputs.spravce }}
+          VITE_PRIVACY_CONTACT: ${{ needs.over.outputs.kontakt }}
+        run: |
+          export VITE_BUILD_SHA="$SHA"
+          # Otisk názvů i obsahu dat; nová data tak dostanou novou adresu.
+          VITE_DATA_FINGERPRINT=$(cd public/data && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --zero | sha256sum | cut -d' ' -f1)
+          export VITE_DATA_FINGERPRINT
+          npm run build
+          mv dist/data dist/data-verze && mkdir dist/data
+          cp dist/data-verze/LICENSE-DATA.md dist/data/
+          mv dist/data-verze "dist/data/$VITE_DATA_FINGERPRINT"
+          printf '{"version":"%s","commit":"%s"}\n' "alfa-${SHA:0:9}" "$SHA" > dist/version.json
+          for url in "$VITE_SITE_URL" "$VITE_REPO_URL"; do
+            grep -rqF --include='*.js' "$url" dist/assets || { echo "::error::V sestavené simulaci chybí adresa $url"; exit 1; }
+          done
+      - name: Web
+        working-directory: web
+        env:
+          PRIVACY_CONTROLLER: ${{ needs.over.outputs.spravce }}
+          PRIVACY_CONTACT: ${{ needs.over.outputs.kontakt }}
+        run: |
+          npm ci
+          node sestavit.mjs --repozitar=ano
+          node -e '
+            const text = (path) => require("fs").readFileSync(path, "utf8").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", "\"").replaceAll("&amp;", "&");
+            for (const path of ["vystup/soukromi/index.html", "vystup/en/privacy/index.html"]) for (const name of ["PRIVACY_CONTROLLER", "PRIVACY_CONTACT"])
+              if (!text(path).includes(process.env[name].trim())) throw new Error(`${path}: chybí ${name}`);'
+      - name: Složky pro Cloudflare
+        run: node tools/cloudflare-package.mjs dist web/vystup hotovo --live=https://app.czech-lajfff.rhiz3k.dev
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nasazeni
+          path: hotovo
+          if-no-files-found: error
+          retention-days: 7
+
+  # Jediný job s tajnými hodnotami. Nasazovací skript, konfigurace, not-found.js i zámek Wrangleru jsou z checkoutu commitu
+  # v main, který prošel revizí a CI: je stejně chráněný jako tento workflow. Sestavení spouštělo kód závislostí, proto se
+  # z jeho artefaktu berou jen statické soubory. Wrangler se instaluje bez npm skriptů, token dostane až krok nasazení.
+  nasazeni:
+    needs: [over, sestaveni]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment:
+      name: cloudflare
+      url: https://czech-lajfff.rhiz3k.dev
+    env:
+      SHA: ${{ needs.over.outputs.sha }}
+      WRANGLER: deploy/cloudflare/node_modules/wrangler/bin/wrangler.js
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.over.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.21.1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nasazeni
+          path: hotovo
+      - name: Wrangler
+        run: npm ci --prefix deploy/cloudflare --ignore-scripts --no-audit --no-fund
+      - name: Simulace
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/cloudflare-deploy.mjs simulace hotovo "$SHA"
+      - name: Web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/cloudflare-deploy.mjs web hotovo "$SHA"

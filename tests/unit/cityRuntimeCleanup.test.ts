@@ -142,6 +142,14 @@ describe('úklid za běhu města', () => {
     expect(eventNodes.filter((node) => !node.disconnected).length).toBe(0);
   });
 
+  it('společný filtr města má pevně dva kanály, i když se k mono vrstvám přidá stereo nahrávka', () => {
+    const ambience = new Ambience(fakeAudio(new FakeAudioContext()), { isWater: () => false } as unknown as Terrain);
+    const conditions = { month: 5, day: 15, hour: 12, elevation: 40, temp: 18, rain: 0, snow: 0, wind: 3 };
+    ambience.update(0.016, true, conditions, 0, 0, [], 0, 0);
+    const { wall } = ambience as unknown as { wall: BiquadFilterNode };
+    expect([wall.channelCount, wall.channelCountMode]).toEqual([2, 'explicit']);
+  });
+
   it('tón pouličního muzikanta po skončení odpojí oscilátor i obálku (100 opakování)', () => {
     const ac = new FakeAudioContext();
     const audio = fakeAudio(ac);

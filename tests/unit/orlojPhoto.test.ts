@@ -67,4 +67,7 @@ it('v úzkém okně 640×360 karta v horním rohu ciferník nezakrývá, plná �
   expect(projectedDialHint(camera, model, box, border, [{ left: 244, right: 628, top: 12, bottom: 118 }])).toBeNull();
   const css = readFileSync('src/ui/hud.css', 'utf8');
   expect(css).toMatch(/@media \(max-width: 700px\)[\s\S]*?&\.camera \{[\s\S]*?& #hud-top-right \{[^}]*top: var\(--edge\);/);
+  // rámeček hledáčku drží inset 40 px a leží pod kartou průvodce i hodinami
+  expect(css).toMatch(/#hud\.camera > #hud-top-left, #hud\.camera > #hud-top-right \{[^}]*z-index: 1;/);
+  expect(css).toMatch(/#hud\.camera::after \{[^}]*inset: 40px;[^}]*border: 2px solid var\(--paper\);[^}]*z-index: 0;/);
 });

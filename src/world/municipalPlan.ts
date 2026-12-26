@@ -13,22 +13,41 @@ export const Y = {
 export const PLAN: XZ[] = [[-34.5, -22.97], [29.59, -39.22], [41.68, -38.56], [41.3, -30.17], [39.64, 5.78], [41.51, 6.6], [35.81, 17.97], [33.9, 16.78], [14.9, 38.98], [-7.52, 32.06], [-28.47, 0.59], [-38.05, -13.8]];
 export const TOWER = { x: -37.5, z: -18.9, r: 4 };
 
-export type Kind = 'plain' | 'pavilion' | 'gala' | 'return' | 'portal';
+export type Kind = 'street' | 'plain' | 'pavilion' | 'gala' | 'return' | 'portal';
 export interface Side { kind: Kind; a: XZ; b: XZ; len: number; bays: number[]; top: number }
-const KINDS: Kind[] = ['plain', 'pavilion', 'pavilion', 'gala', 'return', 'portal', 'return', 'gala', 'gala', 'plain', 'plain'];
-const BAYS = [0, 1, 1, 7, 0, 0, 0, 6, 4, 0, 0];
+const KINDS: Kind[] = ['plain', 'pavilion', 'pavilion', 'gala', 'return', 'portal', 'return', 'gala', 'street', 'plain', 'plain'];
+const BAYS = [0, 1, 1, 7, 0, 0, 0, 6, 7, 0, 0];
 const perimeter: Side[] = KINDS.map((kind, i) => {
   const a = PLAN[i], b = PLAN[i + 1], { len } = frame(a, b), n = kind === 'plain' ? Math.floor((len - 1.5) / 3.5) : BAYS[i], step = kind === 'plain' ? 3.5 : Math.min(4.95, len / Math.max(1, n));
-  return { kind, a, b, len, bays: Array.from({ length: n }, (_, j) => len / 2 + (j - (n - 1) / 2) * step), top: kind === 'pavilion' ? Y.pavilion : kind === 'plain' ? Y.plain : Y.cornice };
+  return { kind, a, b, len, bays: Array.from({ length: n }, (_, j) => len / 2 + (j - (n - 1) / 2) * step), top: kind === 'pavilion' ? Y.pavilion : kind === 'street' ? Y.court : kind === 'plain' ? Y.plain : Y.cornice };
 });
-// Z Celetné se za ústím ulice U Prašné brány ukazuje pavilon s balkonem
-// a vysokým štítem. Za ním dál pokračuje pět řad dvorních oken.
-// https://commons.wikimedia.org/wiki/File:Praha,_Pra%C5%A1n%C3%A1_br%C3%A1na_z_Celetn%C3%A9.jpg
+// U Prašné brány má mezi dvěma štíty pět os. Za rohem do Celetné
+// pokračuje užší trojice nad balkonem a navazující uliční křídlo.
+// https://commons.wikimedia.org/wiki/File:Staré_Město,_Celetná,_U_Prašné_brány_2,_Obecní_dům.jpg
+// https://commons.wikimedia.org/wiki/File:Praha,_Prašná_brána_z_Celetné.jpg
 const west = perimeter[9], axis = frame(west.a, west.b), frontage = 7.6;
 const joint: XZ = [west.a[0] + frontage * axis.u, west.a[1] + frontage * axis.v];
-export const CELETNA: Side = { kind: 'pavilion', a: west.a, b: joint, len: frontage, bays: [frontage / 2], top: Y.pavilion };
-const court: Side = { ...west, a: joint, len: west.len - frontage, bays: west.bays.slice(2).map(t => t - frontage) };
+export const CELETNA: Side = { kind: 'street', a: west.a, b: joint, len: frontage, bays: [1.8, 3.8, 5.8], top: Y.court };
+const court: Side = { ...west, kind: 'street', top: Y.court, a: joint, len: west.len - frontage, bays: west.bays.slice(2).map(t => t - frontage) };
 export const SIDES = [...perimeter.slice(0, 9), CELETNA, court, perimeter[10]];
+
+// Výkladce, mezipatro, dvě vysoká patra a kratší okna pod římsou.
+export const STREET_ROWS = [[0.35, 4.9], [5.65, 2.05], [9.58, 3.28], [14.05, 2.85], [18.3, 2.42]] as const;
+export const PAIRED_FOOT = { offsets: [-0.42, 0.42], halfWidth: 0.22 };
+export function streetPlan(s: Side) {
+  const centre = s.len / 2, step = s.bays[1] - s.bays[0];
+  const main = s === SIDES[8], corner = s === CELETNA;
+  const supports = main ? [-1.5, -0.5, 0.5, 1.5] : corner ? [-0.5, 0.5] : [];
+  return {
+    width: corner ? 1.27 : 1.73, shop: step * 0.81,
+    gables: main ? [2.28, s.len - 2.28] : [],
+    balconyWidth: main ? step * 3.35 : corner ? 5.65 : 0,
+    // Na úzký pilíř v Celetné se vejde jen jedna konzola.
+    foot: corner ? { offsets: [0], halfWidth: 0.18 } : PAIRED_FOOT,
+    dormers: main ? s.bays.slice(1, -1).map(t => centre + (t - centre) * 0.96) : [],
+    supports: supports.map(i => centre + i * step),
+  };
+}
 export const BAY = { w: 3.15, shop: 3.3, balcony: 1.5 };
 /** řady oken hladkých dvorních stran: spodní hrana a výška */
 export const PLAIN_ROWS: [number, number][] = [[1.4, 2.6], [5.3, 2.2], [9, 2.2], [12.7, 2.2], [16.4, 2.1]];
@@ -44,7 +63,7 @@ export const PORTAL = { pylon: 5.5, pylonW: 1.75, recess: 0.9, outer: 6.05, inne
 
 /** kopule: střed, prstence [poloměr, výška] od římsy bubnu, počet žeber */
 export const DOME = { x: 32.7, z: 8.15, ribs: 10, drum: 4.65, rings: [[5, 28.4], [5.05, 29.6], [4.82, 31], [4.3, 32.5], [3.4, 33.7], [2.3, 34.2]] as [number, number][], cap: [[2.05, 34.2], [2.05, 35.2], [1.6, 35.5], [0.75, 36.5], [0.5, 36.8], [0.5, 37.9], [0.06, 38.4], [0.03, 39.5]] as [number, number][] };
-export const LANTERNS: XZ[] = [[15.9, -32], [-13.1, -24.9], [-23.3, 1.7], [-6.5, 26.2]];
+const LANTERNS: XZ[] = [[15.9, -32], [-13.1, -24.9], [-23.3, 1.7]];
 export const CHIMNEYS: XZ[] = [[10.2, -12.5], [2.1, 8.7]];
 
 export type Skin = 'lead' | 'glass' | 'tile' | 'wall' | 'trim' | 'dark';
@@ -71,7 +90,8 @@ export const ROOFS: Poly[] = (() => {
   const walls = (p: XZ[], y0: number, y1: number, lod: number, skin: Skin = 'wall'): void => { const [x, z] = mid(p); p.forEach((a, i) => { const b = p[(i + 1) % p.length]; add(skin, lod, [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], [x, (y0 + y1) / 2, z]); }); };
   const cap = (p: XZ[], y: number, lod: number, skin: Skin = 'lead'): void => add(skin, lod, p.map(([x, z]) => [x, y, z]));
   const cone = (p: XZ[], y0: number, y1: number, lod: number, skin: Skin = 'lead'): void => { const [x, z] = mid(p); p.forEach((a, i) => { const b = p[(i + 1) % p.length]; add(skin, lod, [[a[0], y0, a[1]], [b[0], y0, b[1]], [x, y1, z]], [x, y0, z]); }); };
-  const loft = (p: XZ[], y0: number, q: XZ[], y1: number, lod: number, skin: Skin): void => { const [x, z] = mid(p); p.forEach((a, i) => { const j = (i + 1) % p.length, b = p[j]; add(skin, lod, [[a[0], y0, a[1]], [b[0], y0, b[1]], [q[j][0], y1, q[j][1]], [q[i][0], y1, q[i][1]]], [x, y0 - 3, z]); }); };
+  // Bod uvnitř spodního prstence orientuje správně i podhled rozšiřující se římsy.
+  const loft = (p: XZ[], y0: number, q: XZ[], y1: number, lod: number, skin: Skin): void => { const [x, z] = mid(p); p.forEach((a, i) => { const j = (i + 1) % p.length, b = p[j]; add(skin, lod, [[a[0], y0, a[1]], [b[0], y0, b[1]], [q[j][0], y1, q[j][1]], [q[i][0], y1, q[i][1]]], [x, y0, z]); }); };
   const ring = (x: number, z: number, r: number, n: number): XZ[] => Array.from({ length: n }, (_, i) => { const a = (i + 0.5) / n * Math.PI * 2; return [x + r * Math.sin(a), z + r * Math.cos(a)]; });
   // plochá střecha dvora mezi křídly
   cap(PLAN, Y.court, 3);
@@ -82,30 +102,82 @@ export const ROOFS: Poly[] = (() => {
     const c = inset(path, 6), q = c[Math.floor(c.length / 2)], from: P3 = path.length > 2 ? [q[0], 19, q[1]] : [(c[0][0] + c[1][0]) / 2, 19, (c[0][1] + c[1][1]) / 2];
     const run = (rows: [number, number, Skin][], lod: number): void => {
       const L = rows.map(([d]) => inset(path, d));
-      for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < path.length; j++) { const a = L[i][j], b = L[i][j + 1], e = L[i + 1][j + 1], f = L[i + 1][j]; add(rows[i][2], lod, [[a[0], rows[i][1], a[1]], [b[0], rows[i][1], b[1]], [e[0], rows[i + 1][1], e[1]], [f[0], rows[i + 1][1], f[1]]], from); }
+      for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < path.length; j++) { const a = L[i][j], b = L[i][j + 1], e = L[i + 1][j + 1], f = L[i + 1][j]; add(j === 1 && (rows[i][2] === 'tile' || rows[i][2] === 'glass') ? 'lead' : rows[i][2], lod, [[a[0], rows[i][1], a[1]], [b[0], rows[i][1], b[1]], [e[0], rows[i + 1][1], e[1]], [f[0], rows[i + 1][1], f[1]]], from); }
       for (const j of [0, path.length - 1]) { const e = rows.map((r, i): P3 => [L[i][j][0], r[1], L[i][j][1]]); add('wall', lod, e, from); }
     };
     run(profile, 1); run(rough, 2);
+  }
+  // Plechové boky štítů a pět malých vikýřů mezi nimi.
+  {
+    const s = SIDES[8], { u, v } = frame(s.a, s.b);
+    const point = (t: number, y: number, d: number): P3 => [s.a[0] + t*u - d*v, y, s.a[1] + t*v + d*u];
+    const casing = (edge: XZ[], front: number, back: number, from: P3): void => {
+      for (let i = 1; i < edge.length; i++) {
+        const [x, y] = edge[i - 1], [a, b] = edge[i];
+        add('lead', 1, [point(x, y, front), point(a, b, front), point(a, b, back), point(x, y, back)], from);
+      }
+    };
+    for (const t of streetPlan(s).gables) {
+      const arc = Array.from({ length: 13 }, (_, i): XZ => [t + 2.2 * Math.cos(i * Math.PI / 12), Y.court + 2 + 2.2 * Math.sin(i * Math.PI / 12)]);
+      const edge: XZ[] = [[t + 2.2, Y.court], ...arc, [t - 2.2, Y.court]];
+      casing(edge, -0.08, 1.6, point(t, 22, 0));
+      add('lead', 1, edge.map(([x, y]) => point(x, y, 1.6)), point(t, 22, 0));
+    }
+    for (const t of streetPlan(s).dormers) {
+      const from = point(t, 22, 1);
+      const edge: XZ[] = [[t + 0.58, 21.5], [t + 0.58, 22.94], [t, 23.28], [t - 0.58, 22.94], [t - 0.58, 21.5]];
+      add('trim', 1, edge.map(([x, y]) => point(x, y, 0.28)), from);
+      add('glass', 1, [point(t - 0.37, 21.6, 0.26), point(t + 0.37, 21.6, 0.26), point(t + 0.37, 22.83, 0.26), point(t - 0.37, 22.83, 0.26)], from);
+      casing(edge, 0.28, 1.95, from);
+    }
   }
   // severní křídlo: střední část o patro vyšší, okraje nízké
   { const { u, v } = frame(PLAN[0], PLAN[1]), P = (s: number, d: number, y: number): P3 => [PLAN[0][0] + s * u - d * v, y, PLAN[0][1] + s * v + d * u], a = 17.8, b = 54.4, from: P3 = P((a + b) / 2, 5, 20), rows: [number, number, Skin][] = [[0, Y.plain, 'wall'], [0, Y.north, 'lead'], [1.5, 26.6, 'lead'], [3.6, 27.6, 'lead'], [8.4, 26.5, 'wall'], [8.4, Y.court, 'lead']];
     for (let i = 0; i + 1 < rows.length; i++) add(rows[i][2], 3, [P(a, rows[i][0], rows[i][1]), P(b, rows[i][0], rows[i][1]), P(b, rows[i + 1][0], rows[i + 1][1]), P(a, rows[i + 1][0], rows[i + 1][1])], from);
     for (const s of [a, b]) add('wall', 3, rows.map(([d, y]) => P(s, d, y)), from); }
-  // západní křídlo se strmou střechou a plochá část nad kuloáry
-  { const { u, v, len } = frame(PLAN[9], PLAN[10]), P = (s: number, d: number, y: number): P3 => [PLAN[9][0] + s * u - d * v, y, PLAN[9][1] + s * v + d * u], from: P3 = P(len / 2, 4, 20), rows: [number, number, Skin][] = [[0, Y.plain, 'wall'], [0, 22, 'lead'], [2.4, 25.2, 'lead'], [3.6, 27.5, 'lead'], [6.2, 26.7, 'wall'], [6.2, Y.court, 'lead']];
-    // Ostění horního okna sahá půl metru za líc. Mansarda začíná
-    // až za ním a nad dvorem se vrací k původnímu plechu.
-    const front: typeof rows = [[0.7, Y.court, 'tile'], [0.8, 22.8, 'tile'], [2.05, 24.4, 'tile'], [2.95, 25.9, 'tile'], [3.6, 27.5, 'lead'], ...rows.slice(4)];
-    for (const [a,b,profile] of [[0,frontage,front],[frontage,len,rows]] as const) {
-      for (let i=0;i+1<profile.length;i++) {
-        const [d,y,skin]=profile[i], [e,h]=profile[i+1];
-        add(skin,3,[P(a,d,y),P(b,d,y),P(b,e,h),P(a,e,h)],from);
+  // Nad balkonem do Celetné je oblý štít mezi dvěma pásy glazované krytiny.
+  // Plechová mansarda pokračuje za pavilonem, zadní sklon a hřeben jsou společné.
+  {
+    const { u, v, len } = frame(PLAN[9], PLAN[10]), centre = CELETNA.len / 2;
+    const P = (t: number, d: number, y: number): P3 => [PLAN[9][0] + t*u - d*v, y, PLAN[9][1] + t*v + d*u];
+    const from = P(centre, 3.6, 20);
+    const metal: XZ[] = [[0, 22], [2.4, 25.2], [3.6, 27.5]];
+    const round: XZ[] = [[0, 22], [0.08, 23.8], [0.28, 24.9], [0.72, 25.9], [1.4, 26.7], [2.35, 27.25], [3.6, 27.5]];
+    const strip = (a: number, b: number, rows: XZ[], skin: Skin): void => {
+      for (let i = 1; i < rows.length; i++) {
+        const [d, y] = rows[i - 1], [e, h] = rows[i];
+        add(skin, 3, [P(a,d,y), P(b,d,y), P(b,e,h), P(a,e,h)], from);
       }
+    };
+    strip(0, len, [[0, Y.court], [0, 22]], 'wall');
+    strip(0, frontage, round, 'tile');
+    strip(frontage, len, metal, 'lead');
+    strip(0, len, [[3.6, 27.5], [6.2, 26.7]], 'lead');
+    strip(0, len, [[6.2, 26.7], [6.2, Y.court]], 'wall');
+    add('trim', 3, [...round, metal[1]].map(([d,y]) => P(frontage,d,y)), from);
+    for (const t of [0, len]) {
+      const end: XZ[] = [[0, Y.court], ...(t ? metal : round), [6.2, 26.7], [6.2, Y.court]];
+      add('wall', 3, end.map(([d,y]) => P(t,d,y)), from);
     }
-    add('wall',3,front.map(([d,y])=>P(0,d,y)),from);
-    add('wall',3,rows.map(([d,y])=>P(len,d,y)),from);
-    add('trim',3,[P(frontage,0,Y.court),...rows.slice(1,4).map(([d,y])=>P(frontage,d,y)),
-      ...front.slice(0,4).reverse().map(([d,y])=>P(frontage,d,y))],from);
+
+    // Souřadnice obrysu jsou vzdálenost podél průčelí a výška nad chodníkem.
+    const arch = (radius: number, sill: number, spring: number): XZ[] => [
+      [centre + radius, sill],
+      ...Array.from({ length: 17 }, (_, i): XZ => [centre + radius * Math.cos(i*Math.PI/16), spring + radius * Math.sin(i*Math.PI/16)]),
+      [centre - radius, sill],
+    ];
+    const edge = arch(2.42, Y.court, 25.65);
+    add('trim', 3, edge.map(([t,y]) => P(t,-0.18,y)), from);
+    for (let i = 1; i < edge.length; i++) {
+      const [a,y] = edge[i-1], [b,h] = edge[i];
+      add('wall', 3, [P(a,-0.18,y), P(b,-0.18,h), P(b,1.3,h), P(a,1.3,y)], P(centre,0,24));
+    }
+    add('lead', 3, edge.map(([t,y]) => P(t,1.3,y)), P(centre,0,24));
+    add('wall', 1, arch(2.18, 21.6, 25.65).map(([t,y]) => P(t,-0.21,y)), from);
+    add('glass', 1, arch(1.48, 22.35, 24.5).map(([t,y]) => P(t,-0.26,y)), from);
+    for (const x of [centre - 0.53, centre + 0.53]) {
+      add('trim', 1, [P(x-0.1,-0.32,22.35), P(x+0.1,-0.32,22.35), P(x+0.1,-0.32,25.95), P(x-0.1,-0.32,25.95)], from);
+    }
   }
   for (const p of [[[-20.4, -1.7], [-1.1, 26.5], [1.9, 24.2], [-4.3, 16.1], [-1.8, 14], [0.5, 9.8], [-12.8, 4.7]], [[-13.7, -20.5], [16.3, -28], [17.2, -24], [10.7, -22.5], [11.2, -20], [10, -14.3], [-3.2, -19.8]]] as XZ[][]) { walls(p, Y.court, 26.2, 1); cap(p, 26.2, 1); }
   // Smetanova síň: provaziště, hlavní loď se skleněným štítem a větrací nástavba
@@ -123,15 +195,8 @@ export const ROOFS: Poly[] = (() => {
   // větrací lucerny po obvodu a kulaté nároží na severozápadě
   for (const lantern of LANTERNS) for (const [lod,n] of [[1,8],[2,4]]) {
     const [x,z]=lantern, p=ring(x,z,lod>1?2.8:2.65,n), rim=ring(x,z,lod>1?3:2.95,n);
-    if (lantern===LANTERNS[3]) {
-      walls(p,21,28.2,lod,'tile');
-      walls(p,28.2,29.55,lod,'dark');
-      loft(p,29.55,rim,29.8,lod,'trim');
-      cone(rim,29.8,32.6,lod,'tile');
-    } else {
-      walls(p,21,29.8,lod);
-      cone(rim,29.8,32.6,lod);
-    }
+    walls(p,21,29.8,lod);
+    cone(rim,29.8,32.6,lod);
   }
   for (const [lod, n] of [[1, 12], [2, 5]]) { const p = ring(TOWER.x, TOWER.z, TOWER.r, n), q = ring(TOWER.x, TOWER.z, 1.6, n); walls(p, -3, 20.9, lod); loft(ring(TOWER.x, TOWER.z, TOWER.r + 0.35, n), 20.9, q, 24.9, lod, 'lead'); cone(q, 24.9, 27.5, lod); }
   // nárožní pavilon: vypouklá střecha ze zelených tašek

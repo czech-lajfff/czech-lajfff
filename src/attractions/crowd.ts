@@ -221,6 +221,11 @@ export class Crowd extends THREE.Group {
   private nearQueued = false;
   private disposed = false;
   private readonly variants: number[];
+  /** varianty potřebné až při oslavě (`setCheer`), aby neblokovaly stavbu davu mimo půlnoc */
+  private readonly cheerVariants: number[] = [];
+  private cheerQueued = false;
+  /** místa podle vzhledu, aby `bake` neprocházel celý dav */
+  private byLook: number[][];
   /** pracovní pole výběru úrovní (bez alokací každých 0,2 s) */
   private candIds: number[] = [];
   private candDist: number[] = [];
@@ -306,6 +311,8 @@ export class Crowd extends THREE.Group {
     this.mid = new Uint8Array(n);
     const clap = opts.clap ?? 0;
     const used = new Set<number>();
+    const cheerOnly = new Set<number>();
+    this.byLook = Array.from({ length: nLooks }, () => []);
     const pools = opts.company && !opts.fewerVariants ? this.sharePoses() : null;
     spots.forEach((s, i) => {
       let st = spotState(s, clap, rnd), look = unique || opts.mixed ? i % nLooks : Math.floor(rnd() * nLooks);
@@ -321,19 +328,23 @@ export class Crowd extends THREE.Group {
       this.pos[i * 3] = s[0]; this.pos[i * 3 + 2] = s[2];
       this.heading[i] = s[3] ?? 0;
       this.lookOf[i] = look;
+      this.byLook[look].push(i);
       this.state[i] = st;
       this.stand(i, s[1]);
       if (st === CROWD_POSE.HAND_R && i && this.state[i - 1] === CROWD_POSE.HAND_L) this.couples.push([i - 1, i]);
       this.cheerState[i] = opts.cheer && (st === STATE.STAND || st === STATE.LISTEN) && rnd() < CHEER_SHARE ? STATE.CLAP : st;
       this.cheerFrom[i] = opts.cheer ? rnd() : 0;
       if (pools && poseOf(st).prop) this.holders.push(i);
-      used.add(this.key(look, st));
-      used.add(this.key(look, this.cheerState[i]));
       const k = this.key(look, st);
+      used.add(k);
+      const ck = this.key(look, this.cheerState[i]);
+      if (ck !== k) cheerOnly.add(ck);
       let list = this.bySpotVariant.get(k);
       if (!list) this.bySpotVariant.set(k, (list = []));
       list.push(i);
     });
+    for (const k of used) cheerOnly.delete(k);
+    this.cheerVariants = [...cheerOnly];
     this.joinHands();
     if (this.holders.length) this.add((this.props = new CrowdProps(this.holders.map((i) => poseOf(this.state[i]).prop!))).mesh);
     // varianty se pečou v pořadí podle počtu diváků (nejčastější první), statické před mezistupněm
@@ -351,8 +362,9 @@ export class Crowd extends THREE.Group {
 
     // statická úroveň má do 48 trojúhelníků, vrcholů kvůli plochým normálám do ~150; LOD1 do 250 trojúhelníků
     // a ~550 vrcholů (kapacita roste sama)
-    this.maxVertices = Math.max(256, common.length * 700);
-    this.maxIndices = Math.max(256, common.length * 900);
+    const totalVariants = common.length + this.cheerVariants.length;
+    this.maxVertices = Math.max(256, totalVariants * 700);
+    this.maxIndices = Math.max(256, totalVariants * 900);
     const mesh = (this.mesh = new THREE.BatchedMesh(Math.max(1, n), this.maxVertices, this.maxIndices, crowdMaterial(ultraPeople())));
     mesh.name = 'crowd-static';
     mesh.sortObjects = false;
@@ -415,7 +427,8 @@ export class Crowd extends THREE.Group {
     this.joinHands();
     for (let i = 0; i < this.inst.length; i++) if (this.inst[i] >= 0) this.placeInstance(i);
     this.outfit++;
-    this.queue = [...this.variants, ...(this.noMid ? [] : this.variants.map((k) => k + TIER_MID)), ...(this.nearQueued ? this.variants.map((k) => k + TIER_NEAR) : [])];
+    const active = this.cheerQueued ? [...this.variants, ...this.cheerVariants] : this.variants;
+    this.queue = [...active, ...(this.noMid ? [] : active.map((k) => k + TIER_MID)), ...(this.nearQueued ? active.map((k) => k + TIER_NEAR) : [])];
     this.tierT = 0;
     return true;
   }
@@ -455,10 +468,25 @@ export class Crowd extends THREE.Group {
     return { persons: this.persons, variants: this.variant.size, shown, shownMid, shownNear, live: this.live.size, mid: this.midSet.size, near: this.nearSet.size, cells, tris };
   }
 
+  private cheerQueue(): number[] {
+    return [...this.cheerVariants, ...(this.noMid ? [] : this.cheerVariants.map((k) => k + TIER_MID)), ...(this.nearQueued ? this.cheerVariants.map((k) => k + TIER_NEAR) : [])];
+  }
+
+  /** Zařadí tleskající varianty na konec běžné fronty (před půlnocí s předstihem, během oslavy hned při stavbě davu). */
+  prepareCheer(): void {
+    if (this.cheerQueued || !this.cheerVariants.length) return;
+    this.cheerQueued = true;
+    this.queue.push(...this.cheerQueue());
+  }
+
   /** oslava silná 0–1: podle ní tleská víc nebo méně vybraných stojících (nehybná póza; živí animovaně) */
   setCheer(on: boolean | number): void {
     const was = this.cheering, now = +on;
     if (now === was) return;
+    if (now > 0 && !this.cheerQueued && this.cheerVariants.length) {
+      this.cheerQueued = true;
+      this.queue.unshift(...this.cheerQueue());
+    }
     for (let i = 0; i < this.state.length; i++) {
       if (this.cheerState[i] === this.state[i] || now > this.cheerFrom[i] === was > this.cheerFrom[i]) continue;
       this.cheering = now;
@@ -562,14 +590,19 @@ export class Crowd extends THREE.Group {
   /** zařadí do fronty varianty, které současná podoba potřebuje */
   private enqueue(): void {
     if (this.ultra !== ultraPeople()) this.rebake();
-    if (!this.nearQueued && !this.noMid && ultraPeople()) { this.nearQueued = true; this.queue.push(...this.variants.map((k) => k + TIER_NEAR)); }
+    if (!this.nearQueued && !this.noMid && ultraPeople()) {
+      this.nearQueued = true;
+      const active = this.cheerQueued ? [...this.variants, ...this.cheerVariants] : this.variants;
+      this.queue.push(...active.map((k) => k + TIER_NEAR));
+    }
   }
 
   /** po přepnutí Ultra zařadí znovu statickou úroveň a mezistupeň; varianty, které podobu už mají, `bake` přeskočí */
   private rebake(): void {
     this.ultra = ultraPeople();
-    const mids = this.variants.map((k) => k + TIER_MID).filter((k) => this.variant.has(k));
-    this.queue = [...new Set([...this.variants, ...mids, ...this.queue])];
+    const active = this.cheerQueued ? [...this.variants, ...this.cheerVariants] : this.variants;
+    const mids = active.map((k) => k + TIER_MID).filter((k) => this.variant.has(k));
+    this.queue = [...new Set([...active, ...mids, ...this.queue])];
   }
 
   /** místo v dávce pro další geometrii: nejdřív po uvolněných, je-li ho aspoň čtvrtina, jinak dávka povyroste */
@@ -605,8 +638,10 @@ export class Crowd extends THREE.Group {
       this.formOf.set(key, form);
       // instance diváků, kteří tuto statickou variantu potřebují hned (podle výchozího stavu)
       if (tier === TIER_STATIC) for (const i of this.bySpotVariant.get(key) ?? []) if (this.inst[i] < 0) this.addInstance(i);
-      // ostatní instance téhož vzhledu (oslava, mezistupeň) dostanou novou variantu, pokud ji chtějí
-      for (let i = 0; i < this.state.length; i++) if (this.lookOf[i] === look && this.inst[i] >= 0) this.refresh(i);
+      // ostatní instance téhož vzhledu (oslava, mezistupeň, obnova podoby) dostanou novou variantu, pokud ji chtějí
+      if (old !== undefined || tier !== TIER_STATIC || this.cheering > 0) {
+        for (const i of this.byLook[look]) if (this.inst[i] >= 0) this.refresh(i);
+      }
       // starou podobu už žádná instance nemá (deleteGeometry by je smazala také)
       if (old !== undefined) {
         const range = mesh.getGeometryRangeAt(old)!;

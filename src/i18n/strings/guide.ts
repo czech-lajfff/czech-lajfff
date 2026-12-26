@@ -39,7 +39,7 @@ export const cs = {
   'guide.kampa.source': 'Zdroj – {name}',
   'guide.kampa.name.channel': 'Čertovka u Velkopřevorského mlýna',
   'guide.kampa.text.channel': 'Čertovka vznikla jako umělý náhon pro malostranské mlýny. Voda z náhonu poháněla i Velkopřevorský mlýn.',
-  'guide.kampa.photo': 'Odtud můžeš zamířit fotoaparátem na Kampu a Čertovku pro fotopas.',
+  'guide.kampa.photo': 'Odtud můžeš zamířit foťákem na Kampu a Čertovku pro fotopas.',
   'guide.kampa.name.park': 'Park na Kampě',
   'guide.kampa.text.park': 'Dnešní park býval několika oddělenými zahradami. Na konci 40. let 20. století z nich vznikl souvislý park s volně vedenými cestami.',
   'guide.kampa.name.mills': 'Sovovy mlýny',

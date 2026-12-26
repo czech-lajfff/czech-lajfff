@@ -1,0 +1,7 @@
+{
+  "name": "czech-lajfff-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node sestavit.mjs" },
+  "dependencies": { "markdown-it": "14.3.3" }
+}

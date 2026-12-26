@@ -2,8 +2,238 @@
   "license": "CC BY 4.0",
   "attribution": "datový podklad © IPR Praha",
   "source": "https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290",
-  "modified": "Odečet 25. 12. 2026. Hranice vyššího křídla nx·x + nz·z ≤ limit v místních souřadnicích, hřeben v m n. m. a výška střechy v metrech.",
+  "modified": "Odečet 25. 12. 2026. Hranice nx·x + nz·z ≤ limit vymezuje vyšší křídlo v místních souřadnicích. Kóta v m n. m. a výška střechy v metrech patří při lower=true nižšímu křídlu, jinak vyššímu.",
   "wings": {
-    "market": { "nx": 1, "nz": 1, "limit": 393.5, "asl": 222.6, "rise": 3.5 }
+    "market": {
+      "nx": 1,
+      "nz": 1,
+      "limit": 393.5,
+      "asl": 222.6,
+      "rise": 3.5
+    },
+    "myslikova": {
+      "nx": -0.5,
+      "nz": -0.8660254,
+      "limit": -772.912,
+      "asl": 201.4,
+      "rise": 0,
+      "lower": true
+    },
+    "nekazanka": {
+      "nx": 0.76604444,
+      "nz": -0.64278761,
+      "limit": 217.864,
+      "asl": 203,
+      "rise": 0,
+      "lower": true
+    },
+    "spalena": {
+      "nx": -0.9612617,
+      "nz": 0.27563736,
+      "limit": 367.033,
+      "asl": 203.5,
+      "rise": 0,
+      "lower": true
+    },
+    "jungmannova": {
+      "nx": 0.97029573,
+      "nz": 0.2419219,
+      "limit": 215.238,
+      "asl": 204.1,
+      "rise": 0,
+      "lower": true
+    },
+    "soukenicka": {
+      "nx": -0.34202014,
+      "nz": -0.93969262,
+      "limit": 158.614,
+      "asl": 200.3,
+      "rise": 0,
+      "lower": true
+    },
+    "porici": {
+      "nx": 0.43837115,
+      "nz": 0.89879405,
+      "limit": 214.332,
+      "asl": 195.8,
+      "rise": 0,
+      "lower": true
+    },
+    "delnickaZapad": {
+      "nx": 0.0348995,
+      "nz": 0.99939083,
+      "limit": -1692.034,
+      "asl": 211,
+      "rise": 0,
+      "lower": true
+    },
+    "slunna": {
+      "nx": 0.17364818,
+      "nz": -0.98480775,
+      "limit": 559.64,
+      "asl": 252.8,
+      "rise": 0,
+      "lower": true
+    },
+    "delnicka": {
+      "nx": 0.0348995,
+      "nz": 0.99939083,
+      "limit": -1689.201,
+      "asl": 209.9,
+      "rise": 0,
+      "lower": true
+    },
+    "petynka": {
+      "nx": 0.06975647,
+      "nz": 0.99756405,
+      "limit": -381.194,
+      "asl": 296.2,
+      "rise": 0,
+      "lower": true
+    },
+    "farni": {
+      "nx": 0.69465837,
+      "nz": -0.7193398,
+      "limit": -2020.737,
+      "asl": 324.1,
+      "rise": 0,
+      "lower": true
+    },
+    "andelka": {
+      "nx": -0.95105652,
+      "nz": -0.30901699,
+      "limit": 3213.524,
+      "asl": 325.3,
+      "rise": 0,
+      "lower": true
+    },
+    "dracky": {
+      "nx": 0.17364818,
+      "nz": -0.98480775,
+      "limit": 123.709,
+      "asl": 293.6,
+      "rise": 0,
+      "lower": true
+    },
+    "louzku": {
+      "nx": 0.74314483,
+      "nz": 0.66913061,
+      "limit": 476.662,
+      "asl": 273.3,
+      "rise": 0,
+      "lower": true
+    },
+    "spiritkou": {
+      "nx": 0.5,
+      "nz": 0.8660254,
+      "limit": -703.05,
+      "asl": 319.2,
+      "rise": 0,
+      "lower": true
+    },
+    "marjankou": {
+      "nx": -0.1391731,
+      "nz": -0.99026807,
+      "limit": 146.574,
+      "asl": 327.5,
+      "rise": 0,
+      "lower": true
+    },
+    "hanspaulka": {
+      "nx": 0.99026807,
+      "nz": -0.1391731,
+      "limit": -2985.842,
+      "asl": 298.7,
+      "rise": 0,
+      "lower": true
+    },
+    "baterie": {
+      "nx": 0,
+      "nz": 1,
+      "limit": -419.661,
+      "asl": 352.8,
+      "rise": 0,
+      "lower": true
+    },
+    "masterovskeho": {
+      "nx": 0.0348995,
+      "nz": 0.99939083,
+      "limit": 598.88,
+      "asl": 363.5,
+      "rise": 0,
+      "lower": true
+    },
+    "kratkyLan": {
+      "nx": 0.8660254,
+      "nz": -0.5,
+      "limit": -3141.663,
+      "asl": 284.6,
+      "rise": 0,
+      "lower": true
+    },
+    "kubisova": {
+      "nx": 0,
+      "nz": 1,
+      "limit": -3565.313,
+      "asl": 263,
+      "rise": 0,
+      "lower": true
+    },
+    "cihelna": {
+      "nx": -0.74314483,
+      "nz": 0.66913061,
+      "limit": 2899.504,
+      "asl": 237.4,
+      "rise": 0,
+      "lower": true
+    },
+    "lom": {
+      "nx": -0.93969262,
+      "nz": 0.34202014,
+      "limit": 2086.123,
+      "asl": 243.8,
+      "rise": 0,
+      "lower": true
+    },
+    "ryzlinkova": {
+      "nx": 0.0348995,
+      "nz": 0.99939083,
+      "limit": -3606.234,
+      "asl": 275.4,
+      "rise": 0,
+      "lower": true
+    },
+    "vysluni": {
+      "nx": 0.99756405,
+      "nz": 0.06975647,
+      "limit": 5183.603,
+      "asl": 253.9,
+      "rise": 0,
+      "lower": true
+    },
+    "krizek": {
+      "nx": 0.52991926,
+      "nz": 0.8480481,
+      "limit": 4727.281,
+      "asl": 274.3,
+      "rise": 0,
+      "lower": true
+    },
+    "usedlost": {
+      "nx": -0.82903757,
+      "nz": 0.5591929,
+      "limit": 3268.137,
+      "asl": 270.4,
+      "rise": 0,
+      "lower": true
+    },
+    "navazna": {
+      "nx": 1,
+      "nz": 0,
+      "limit": -3559.721,
+      "asl": 281.2,
+      "rise": 0,
+      "lower": true
+    }
   }
 }

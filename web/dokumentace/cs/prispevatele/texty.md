@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Úprava textů
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Většina textů, které návštěvník vidí, je ve složce `src/i18n/strings/`. Názvy v katalozích, například zvířat a památek, mají oba jazyky přímo u položky. Každý soubor pokrývá jednu oblast a má dvě části: nejdřív českou, potom anglickou.
 

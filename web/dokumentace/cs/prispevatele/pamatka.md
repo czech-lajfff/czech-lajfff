@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak přidat památku
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Většině míst stačí záznam v katalogu: budova už ve městě stojí, jen dostane jméno a popis. Vlastní model přidej, až když ji mapa vystihuje špatně.
 

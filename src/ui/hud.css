@@ -209,7 +209,9 @@ body.touch #drone-hud { top: 64px; bottom: auto; font-size: .85em; }
 #hud.camera > #hud-top-right > :not(#first-start),
 #hud.camera #hud-now > :not(#hud-clock) { display: none !important; }
 body.touch #hud.camera > #hud-prompt:not(:has(.prompt-note)) { display: none; }
-#hud.camera::after { content: ''; position: absolute; inset: 40px; border: 2px solid rgba(255, 255, 255, .6); border-radius: var(--r2); }
+/* karta průvodce i hodiny leží nad čárou rámečku hledáčku; rámeček zůstává přes celý záběr */
+#hud.camera > #hud-top-left, #hud.camera > #hud-top-right { z-index: 1; }
+#hud.camera::after { content: ''; position: absolute; inset: 40px; border: 2px solid var(--paper); border-radius: var(--r2); opacity: .6; z-index: 0; }
 
 /* ---- dotyk ---- */
 /* --goal-top: cíl začíná pod tabulkou s místem i pod výzvou na E a F, při každé velikosti písma; výšky výzvy a cíle doplňuje Onboarding.ts */

@@ -21,7 +21,7 @@ export const north = portal(bore[0]), south = portal(bore[bore.length-1]);
 
 export function buildBore(level:number,emit:Triangle,collision?:Pick<Collision,'addSeg'|'tramView'>) {
   if (collision) collision.tramView=tunnelView();
-  const ashlar=new Color('#928b7f'), trim=new Color('#c8bda6'), lining=new Color('#524d47');
+  const ashlar=new Color('#928b7f'), trim=new Color('#c8bda6'), lining=new Color('#3b3835');
   const n=level===0 ? 20 : level===1 ? 12 : 10;
   function quad(a:Point,b:Point,c:Point,d:Point,color:Color,kind=3) {
     emit(a,b,c,color,kind);

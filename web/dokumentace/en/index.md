@@ -46,7 +46,7 @@ Czech LajFFF is a virtual simulation of the Czech Republic that runs in your bro
 
 ## I want to get involved
 
-The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue. These pages are drafts that show what we are preparing.
+The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 - [How to contribute](prispevatele/jak-prispet.md): licence, DCO and what can be added
 - [How to report an inaccuracy](prispevatele/nepresnost.md)

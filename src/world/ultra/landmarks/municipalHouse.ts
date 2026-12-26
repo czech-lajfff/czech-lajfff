@@ -3,7 +3,7 @@
 // se zlaceným zábradlím, obloukové sály s maskarony, zelené tašky mezi zlacenými pásy, prohnutý portál s mozaikou a měděná
 // kopule. Sochy jsou obecné postavy ze sady `muzeum`, znaky obecné štíty.
 import * as THREE from 'three';
-import { BAY, CELETNA, DOME, GATE, PLAIN_ROWS, PLAN, PORTAL, SIDES, Y, inset, roofs, type Side, type Skin } from '../../municipalPlan';
+import { BAY, CELETNA, PAIRED_FOOT, STREET_ROWS, streetPlan, DOME, GATE, PLAIN_ROWS, PLAN, PORTAL, SIDES, Y, inset, roofs, type Side, type Skin } from '../../municipalPlan';
 import { flatFace } from '../../municipalHouse';
 import type { XZ } from '../../nationalTheatrePlan';
 import { CLEAR as GLASS, GOLD, shield, slab } from './gothic';
@@ -79,7 +79,7 @@ function shop(m: Mason, w: THREE.Matrix4, s: number): P2[] {
   return o.map(([x, y]) => [x - s, y]);
 }
 /** kovaný balkon na párových volutových konzolách, lampy pod ním a truhlíky s muškáty */
-function balcony(m: Mason, w: THREE.Matrix4, c: number, width: number, posts: number[]): void {
+function balcony(m: Mason, w: THREE.Matrix4, c: number, width: number, posts: number[], foot = PAIRED_FOOT): void {
   const D = BAY.balcony, half = width / 2, y = Y.balcony, path: P2[] = [[-c - half, 0]], q = 0.9;
   for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI / 2; path.push([-c - half + q - q * Math.cos(a), D - q + q * Math.sin(a)]); }
   const whole: P2[] = [...path, ...path.map(([x, z]): P2 => [-2 * c - x, z]).reverse()], n = whole.length, P = ([x, z]: P2, h: number) => V(x, h, z).applyMatrix4(w);
@@ -97,13 +97,13 @@ function balcony(m: Mason, w: THREE.Matrix4, c: number, width: number, posts: nu
     const k = Math.round((width - 2 * q) / 0.62); for (let i = 0; i < k; i++) { const x = -c - half + q + (i + 0.5) / k * (width - 2 * q), e = i % 2 ? 1 : -1; volute(m, tr(w, x, y + 0.62, D), 0.17, 0.04, GOLD, 0.8, e); bud(m, tr(w, x + e * 0.2, y + 0.3, D + 0.01), 0.14, 0.34, 0.05, GOLD); }
   });
   for (const s of posts) {
-    // párové konzoly, visící lampa, truhlík
-    for (const e of [-1, 1]) {
-      const x = -s + e * 0.42, side: P2[] = [[0, 7.55], [0.24, 7.6], [0.3, 8.1], [0.5, 8.55], [1.05, 8.8], [1.25, 9.05], [1.25, 9.27], [0, 9.27]];
+    // konzoly, visící lampa, truhlík
+    for (const offset of foot.offsets) {
+      const x = -s + offset, side: P2[] = [[0, 7.55], [0.24, 7.6], [0.3, 8.1], [0.5, 8.55], [1.05, 8.8], [1.25, 9.05], [1.25, 9.27], [0, 9.27]];
       const L = side.map(([z, h]) => V(x - 0.17, h, z).applyMatrix4(w)), R = side.map(([z, h]) => V(x + 0.17, h, z).applyMatrix4(w));
       for (let i = 0; i < 6; i++) m.quad(L[i], R[i], R[i + 1], L[i + 1], TRIM);
       for (let i = 1; i + 1 < side.length; i++) { m.tri(L[0], L[i], L[i + 1], TRIM); m.tri(R[0], R[i + 1], R[i], TRIM); }
-      block(m, w, x - 0.22, x + 0.22, 7.35, 7.6, 0, 0.3, TRIM); m.fine(() => volute(m, tr(w, x + 0.17, 8.95, 1.0).multiply(at(0, 0, 0, Math.PI / 2)), 0.2, 0.03, TRIM, 1.2, -1));
+      block(m, w, x - foot.halfWidth, x + foot.halfWidth, 7.35, 7.6, 0, 0.3, TRIM); m.fine(() => volute(m, tr(w, x + 0.17, 8.95, 1.0).multiply(at(0, 0, 0, Math.PI / 2)), 0.2, 0.03, TRIM, 1.2, -1));
     }
     m.fine(() => {
       const L = (h: number): THREE.Vector3 => V(-s, h, 0.8).applyMatrix4(w), g = L(0); m.rod(L(8.75), L(9.27), 0.03, GREEN, 5); m.loft(g.x, g.z, [[0.05, 8.8], [0.2, 8.62], [0.22, 8.55]], 8, GREEN, 0, true); m.ball(g.x, 8.42, g.z, 0.2, LAMP, 10);
@@ -154,6 +154,87 @@ function gala(m: Mason, st: Statues, s: Side): void {
   if (n > 1) { balcony(m, w, f.len / 2, step * n - 0.4, between.slice(1, -1)); for (const t of between) band(m, w, Math.min(f.len - 0.7, Math.max(0.7, t)), step); }
   else balcony(m, w, f.len / 2, wide + 1.6, [f.len / 2 - wide / 2 - 0.2, f.len / 2 + wide / 2 + 0.2]);
 }
+
+/** Vlys mezi patry U Prašné brány. Pod okny jsou rozety s listy,
+ * na osách pilířů kruhové medailony. Kratší pole pavilonu mají užší ornament. */
+function streetFrieze(m: Mason, w: THREE.Matrix4, s: Side): void {
+  const scale = s === CELETNA ? 0.66 : 1;
+  for (const y of [17.12, 17.94]) {
+    m.course([s.a, s.b], [[0, 0], [0.13, 0.025], [0.15, 0.1], [0, 0.13]], y, TRIM, false);
+  }
+  for (const [i, t] of s.bays.entries()) {
+    const g = scaled(tr(w, -t, 17.58, 0.025), scale);
+    m.panel(g, ellipse(0, 0, 0.31, 0.31, 16), 0.02, STUCCO);
+    for (let j = 0; j < 8; j++) bud(m, g.clone().multiply(turn(j * Math.PI / 4)), 0.16, 0.29, 0.13, TRIM);
+    for (const e of [-1, 1]) {
+      const stem = tr(g, e * 0.32, 0);
+      m.fine(() => {
+        for (const a of [1.05, 1.57, 2.09]) leaf(m, stem.clone().multiply(turn(-e * a)), 0.18, 0.68, 0.11, STUCCO, 4, 5);
+        volute(m, tr(g, e * 0.99, 0), 0.18, 0.09, STUCCO, 1.25, e);
+      });
+      m.far(() => bud(m, stem.multiply(turn(-e * Math.PI / 2)), 0.4, 0.8, 0.12, STUCCO));
+    }
+    if (i) medallion(m, tr(w, -(t + s.bays[i - 1]) / 2, 17.58, 0.14), 0.28);
+  }
+}
+
+/** Sedící postavy na ramenech štítu, v ose nad trojdílným oknem kartuš. */
+function celetnaGable(m: Mason, st: Statues, w: THREE.Matrix4): void {
+  const g = tr(w, -CELETNA.len / 2, Y.court);
+  m.trim(g, jambs(roundArch(4.84, 4.15, 16)), [[0, 0.18], [0, 0.34], [0.12, 0.39], [0.18, 0.34], [0.18, 0]], TRIM);
+  m.trim(g, jambs(roundArch(2.96, 2.15, 16)).map(([x,y]) => [x, y + 0.85]), [[0, 0.24], [0, 0.35], [0.13, 0.39], [0.2, 0.21]], TRIM);
+  block(m, g, -1.68, 1.68, 0.64, 0.85, 0.18, 0.49, TRIM);
+  for (const e of [-1, 1]) {
+    const x = e * 3.16;
+    block(m, g, x - 0.48, x + 0.48, 3.55, 4.12, -1.05, 0.28, STONE);
+    block(m, g, x - 0.63, x + 0.63, 4.02, 4.24, -0.8, 0.68, TRIM);
+    figure(m, st, e < 0 ? 'sedici-zena' : 'sedici-muz', scaled(g.clone().multiply(at(x, 4.24, 0.14, e * 0.32)), 1.05), STUCCO);
+    m.fine(() => {
+      for (let i = 0; i < 3; i++) leaf(m, tr(g, e * 0.5, 5.2, 0.23).multiply(turn(-e * (1.55 + i * 0.4))), 0.33, 1.05, 0.2, STUCCO);
+    });
+  }
+  medallion(m, tr(g, 0, 5.28, 0.23), 0.48);
+}
+
+function street(m: Mason, st: Statues, s: Side): void {
+  const { m: w } = wallFrame(s.a, s.b), holes: P2[][] = [], plan = streetPlan(s);
+  for (const [i, t] of s.bays.entries()) {
+    for (const [row, [y, h]] of STREET_ROWS.entries()) {
+      const width = row ? plan.width : plan.shop, opening = slab(width, 0, h), g = tr(w, -t, y);
+      holes.push(opening.map(([x, q]) => [x - t, q + y]));
+      m.reveal(g, opening, 0, -0.25, row ? TRIM : WOOD);
+      m.panel(g, opening, -0.24, PANE);
+      m.trim(g, jambs(opening), [[0, 0], [0, 0.09], [0.13, 0.09], [0.16, 0]], row ? TRIM : WOOD);
+      block(m, g, -0.045, 0.045, 0, h, -0.24, -0.13, WOOD);
+      block(m, g, -width / 2, width / 2, h * 0.77, h * 0.77 + 0.1, -0.24, -0.12, WOOD);
+    }
+    if (i) {
+      const x = -(t + s.bays[i - 1]) / 2;
+      block(m, w, x - 0.17, x + 0.17, 8.6, 20.95, 0, 0.12, TRIM);
+      block(m, w, x - 0.32, x + 0.32, 20.65, 20.94, 0, 0.23, TRIM);
+      m.fine(() => {
+        for (const e of [-1, 1]) volute(m, tr(w, x + e * 0.18, 16.72, 0.13), 0.16, 0.12, STUCCO, 1.4, e);
+      });
+    }
+  }
+  m.wall(w, [[-s.len, -3], [0, -3], [0, Y.court], [-s.len, Y.court]], holes, STONE);
+  m.course([s.a, s.b], [[0, 0], [0.16, 0.1], [0.2, 0.22], [0, 0.25]], 8.4, TRIM, false);
+  streetFrieze(m, w, s);
+  modillions(m, w, s.len, 21.03, 2.9);
+  if (s === CELETNA) celetnaGable(m, st, w);
+  for (const t of plan.gables) {
+    const g = tr(w, -t, Y.court), outline = roundArch(4.4, 2);
+    // Paty štítu i jeho lemu zapustit do římsy, oblouk a okno zůstanou v původní výšce.
+    outline[0][1] = outline[1][1] = 21.07 - Y.court;
+    m.panel(g, outline, 0.08, STONE);
+    m.trim(g, jambs(outline), [[0, 0.08], [0, 0.22], [0.14, 0.22], [0.14, 0]], TRIM);
+    m.panel(g, slab(1.8, 0.3, 2.4), 0.14, PANE);
+    block(m, g, -0.06, 0.06, 0.3, 2.4, 0.14, 0.22, WOOD);
+    m.panel(g, ellipse(0, 3.2, 0.52, 0.44), 0.17, STUCCO);
+  }
+  if (plan.balconyWidth) balcony(m, w, s.len / 2, plan.balconyWidth, plan.supports, plan.foot);
+}
+
 /** hladké dvorní strany: pět řad oken se šambránami */
 function plain(m: Mason, s: Side): void {
   const { f, m: w } = wallFrame(s.a, s.b), holes: P2[][] = [];
@@ -336,10 +417,12 @@ function dome(m: Mason): void {
 }
 
 export function municipalHouse(m: Mason, st: Statues): void {
-  for (const s of SIDES) if (s.kind === 'gala' || s.kind === 'pavilion') gala(m, st, s); else if (s.kind === 'plain') plain(m, s); else if (s.kind === 'return') { const { f, m: w } = wallFrame(s.a, s.b); m.panel(w, [[-f.len, -3], [0, -3], [0, Y.cornice], [-f.len, Y.cornice]], 0, STONE); if (f.len > 1.6) for (const [i, x] of [0.35, 0.68].entries()) shield(m, tr(w, -f.len * x, 16.7, 0.04), 0.5, i ? '#2f4f86' : '#b8963c', i ? '#e4d9b0' : '#7a2a26', i + 1); }
-  for (const p of [PLAN.slice(1, 6), [...PLAN.slice(6, 10), CELETNA.b]]) m.course(p, CORNICE, Y.frieze, TRIM, false);
-  for (const path of [PLAN.slice(1, 4), [CELETNA.a, CELETNA.b]]) m.course(path, [[0, 0], [0.14, 0.05], [0.2, 0.25], [0.5, 0.32], [0.6, 0.5], [0.58, 0.58], [-0.4, 0.62]], Y.pavilion - 0.6, TRIM, false);
+  for (const s of SIDES) if (s.kind === 'gala' || s.kind === 'pavilion') gala(m, st, s); else if (s.kind === 'street') street(m, st, s); else if (s.kind === 'plain') plain(m, s); else if (s.kind === 'return') { const { f, m: w } = wallFrame(s.a, s.b); m.panel(w, [[-f.len, -3], [0, -3], [0, Y.cornice], [-f.len, Y.cornice]], 0, STONE); if (f.len > 1.6) for (const [i, x] of [0.35, 0.68].entries()) shield(m, tr(w, -f.len * x, 16.7, 0.04), 0.5, i ? '#2f4f86' : '#b8963c', i ? '#e4d9b0' : '#7a2a26', i + 1); }
+  for (const p of [PLAN.slice(1, 6), PLAN.slice(6, 9)]) m.course(p, CORNICE, Y.frieze, TRIM, false);
+  m.course(PLAN.slice(1, 4), [[0, 0], [0.14, 0.05], [0.2, 0.25], [0.5, 0.32], [0.6, 0.5], [0.58, 0.58], [-0.4, 0.62]], Y.pavilion - 0.6, TRIM, false);
   for (const path of [[PLAN[3], PLAN[4]], [PLAN[7], PLAN[8], PLAN[9]]] as XZ[][]) { m.course(inset(path, 0.4), [[0, -0.32], [0.1, -0.28], [0.14, -0.06], [0.12, 0.02], [-0.4, 0.04]], Y.parapet, TRIM, false); m.course(inset(path, 2.2), [[0, -0.12], [0.1, -0.08], [0.16, 0.06], [0.14, 0.34], [-0.2, 0.36]], 23.5, TRIM, false); m.course(inset(path, 2.2), [[0.17, 0], [0.19, 0.05], [0.17, 0.1]], 23.58, GOLD, false); }
+  // Průběžná korunní římsa přes nároží včetně podhledu nad páry konzol.
+  m.course(PLAN.slice(8, 11), [[0, 0], [0.2, 0.06], [0.26, 0.16], [0.26, 0.32], [0.64, 0.32], [0.72, 0.4], [0.72, 0.48], [0.8, 0.52], [0.8, 0.58], [0, 0.58]], 20.91, TRIM, false);
   // střechy ze společného předpisu
   const at3 = (p: readonly number[]) => V(p[0], p[1], p[2]);
   for (const { skin, p } of roofs(1)) for (const [i, j, l] of THREE.ShapeUtils.triangulateShape(flatFace(p), [])) m.tri(at3(p[i]), at3(p[j]), at3(p[l]), SKIN[skin]);
@@ -353,5 +436,5 @@ export function municipalHouse(m: Mason, st: Statues): void {
   // stěna za kulatým nárožím
   m.panel(wallFrame(PLAN[11], PLAN[0]).m, [[-9.84, -3], [0, -3], [0, Y.court], [-9.84, Y.court]], 0, STONE);
   // sousoší na zaobleném nároží u Prašné brány
-  { const [x, z] = PLAN[8]; m.box(x, z - 1.5, 4, 1.7, Y.cornice, 21.4, TRIM, 0.35); m.box(x, z - 1.8, 1.3, 1.1, 21.4, 22.3, FIGURE, 0.35); for (const [id, dx, dz, yaw, k] of [['knize', 0, -1.8, 0.3, 1.5], ['sedici-muz', 1.2, -1.7, 0.8, 1.5], ['sedici-zena', -1.2, -0.9, 0, 1.5]] as const) figure(m, st, id, scaled(at(x + dx, id === 'knize' ? 22.3 : 21.4, z + dz, yaw), k), FIGURE); }
+  { const [x, z] = PLAN[8]; m.box(x, z - 1.5, 4, 1.7, Y.cornice, 21.4, TRIM, 0.35); m.box(x, z - 1.8, 1.3, 1.1, 21.4, 22.3, FIGURE, 0.35); for (const [id, dx, dz, yaw, k] of [['knize', 0, -1.8, 0.3, 1.5], ['sedici-muz', 1.2, -1.7, 0.8, 1.5]] as const) figure(m, st, id, scaled(at(x + dx, id === 'knize' ? 22.3 : 21.4, z + dz, yaw), k), FIGURE); }
 }

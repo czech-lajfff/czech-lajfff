@@ -13,7 +13,11 @@
 .map-key-list li { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; text-transform: lowercase; }
 .map-key-list canvas { flex: none; width: 26px; height: 26px; margin-left: -4px; }
 /* mapa má vlastní zavření a hlášení o dočítání okolí by leželo na kresbě */
-#bigmap:not(.hidden) ~ #stream-status, #bigmap:not(.hidden) ~ #touch .touch-top { display: none; }
+#bigmap:not(.hidden) ~ #stream-status,
+#bigmap:not(.hidden) ~ #touch .touch-top,
+#bigmap:not(.hidden) ~ #touch .touch-stick-zone,
+#bigmap:not(.hidden) ~ #touch .touch-look-zone,
+#bigmap:not(.hidden) ~ #touch .touch-pad { display: none; }
 #bigmap-legend .map-keys { padding-top: 10px; border-top: 1px solid var(--line); }
 .map-nav { display: grid; gap: 8px; }
 .map-nav-modes { display: flex; flex-wrap: wrap; gap: 4px; }

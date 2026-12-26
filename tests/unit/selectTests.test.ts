@@ -19,6 +19,34 @@ describe('výběr prohlížečových kontrol podle změny', () => {
     for (const file of ['src/missions/PoliceIntersection.ts', 'src/roads/Traffic.ts', 'src/player/avatarPose.ts', 'index.html'])
       expect(selectTests([file])).toContain('tests/dev/police-intersection.mjs');
   });
+  it.each([
+    ['transit/FunicularDuty.ts', 'funicular-duty'],
+    ['transit/funicularDutyLogic.ts', 'funicular-duty'],
+    ['transit/funicularTrack.ts', 'funicular-duty'],
+    ['transit/TramDriver.ts', 'tram-driver'],
+    ['transit/TramDriver.ts', 'tram-shift-rating'],
+    ['transit/tramShifts.json', 'tram-bend'],
+    ['transit/tramSeat.ts', 'tram-bend'],
+    ['activities/TaxiDuty.ts', 'taxi-duty'],
+    ['activities/groceryHours.ts', 'map-groceries'],
+    ['activities/openingDoors.ts', 'opening-hours'],
+    ['ui/Maps.ts', 'map-groceries'],
+    ['ui/mapServices.ts', 'map-services'],
+    ['ui/mapGrid.ts', 'map-services'],
+    ['ui/map.css', 'map-groceries'],
+    ['ui/LookMenu.ts', 'look'],
+    ['ui/LookPreview.ts', 'look-editor'],
+    ['player/playerLook.ts', 'look'],
+  ])('%s vybere scénář %s i bez změny samotného testu', (file, scenario) => {
+    expect(selectTests(['src/' + file])).toContain('tests/dev/' + scenario + '.mjs');
+  });
+
+  it('nespouští specializované scénáře pro nesouvisející soubory', () => {
+    const tests = selectTests(['src/transit/Metro.ts', 'src/ui/mapGrid.test.ts', 'src/ui/LookMenu.test.ts', 'src/activities/TaxiJob.ts']);
+    for (const name of ['tram-bend', 'tram-driver', 'funicular-duty', 'map-services', 'map-groceries', 'look-editor', 'taxi-duty'])
+      expect(tests).not.toContain('tests/dev/' + name + '.mjs');
+  });
+
   it('změněný skript se spustí sám, měření výkonu ne', () => {
     expect(selectTests(['tests/dev/orloj.mjs'])).toContain('tests/dev/orloj.mjs');
     expect(selectTests(['tests/dev/perf.mjs'])).not.toContain('tests/dev/perf.mjs');

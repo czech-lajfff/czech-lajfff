@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Performance budgets
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 The simulation should run smoothly even on a laptop without a dedicated graphics card. Every frame therefore has limits that a change must not exceed.
 

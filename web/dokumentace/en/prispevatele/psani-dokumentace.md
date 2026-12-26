@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How to write documentation
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 The documentation is written in Markdown and lives in `web/dokumentace/`. Every page has a Czech version in `cs/` and an English one in a file of the same name in `en/`.
 

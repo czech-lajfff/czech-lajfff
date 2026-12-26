@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How to add a sound
 
-> **Draft.** The project is an early alpha and we accept outside pull requests only after agreeing on them in an issue.
+> The source code is on [GitHub](https://github.com/czech-lajfff/czech-lajfff). Describe a bug or an idea in an issue, and send a pull request only once we have agreed on it.
 
 Most sounds are synthesised right in the browser. Recordings are used mainly for city noise, crowds and rain, where synthesis would sound artificial.
 

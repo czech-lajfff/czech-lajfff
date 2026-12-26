@@ -1,6 +1,8 @@
+import { hasLowerWing } from './roofWings';
 import { PRACHARNA, pracharna, powderRoof } from './pracharna';
 import { TRCKA, TRCKA_EAVE, TRCKA_PLAN, trckaPlaster, trckaFront, trckaFaces, trckaRidges } from './trckaHouse';
 import { SCHOOL_EAVE, SCHOOL_PLASTER_PACK, SCHOOL_RIDGE, schoolFront, schoolPlaster, TYN_SCHOOL } from './tynSchool';
+import { STRAKA, strakaChimneys, strakaDome, strakaRoof } from './strakaAcademy';
 import { LAZANSKY, palaceDormers, palaceFront } from './lazanskyPalace';
 import { triangulateBuildingShape } from './buildingTriangulation';
 import { wingPlane, wingRoof, type WingRoof } from './wingRoof';
@@ -904,7 +906,7 @@ export const josefovCornice = (id: number) => id === 27820694 || id === 14189835
 function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): void {
   // Worker může při dokončení IPR sestavit stejnou dlaždici znovu ještě před odesláním.
   info.ledges = undefined;
-  if (isCastle(info.rec.id)) return;
+  if (isCastle(info.rec.id) || strakaDome(info.rec)) return;
   if (info.iprRoof && info.rec.id !== KOLOWRAT && info.rec.id !== HERZOG && !keepCornice) return;
   if (info.wall) {
     if (info.rec.name !== CRENELLATED) return;
@@ -1050,14 +1052,14 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   // Střecha bez stěn je plechová nebo z lepenky, tašky jen podle materiálu či barvy z OSM.
   // Barva z profilu památky platí přede vším, výslovný materiál nebo barva z OSM má přednost před roof-colours.json.
   const seen = !profile?.roof && !canopy && b.roofColour && !b.rm?.trim() && !b.rc?.trim() ? ROOF_TONES[b.roofColour] : undefined;
-  const covering = profile?.roof ? 'metal' : !seen ? roofCover(b, canopy ? 'flat' : roofShape, modern && !(surveyedPitch && kind !== 'hall')) : seen.kind === 'red' && roofShape === 'flat' ? 'metal'
+  const covering = b.id === STRAKA ? 'slate' : profile?.roof ? 'metal' : !seen ? roofCover(b, canopy ? 'flat' : roofShape, modern && !(surveyedPitch && kind !== 'hall')) : seen.kind === 'red' && roofShape === 'flat' ? 'metal'
     : seen.kind === 'grey' && roofShape !== 'flat' && FAMILY_TYPES.has(b.t ?? '') ? 'slate' : SEEN_COVER[seen.kind];
   // Typologie nesmí nahradit výslovný materiál z OSM.
   // Drážky plechu patří na šikmou střechu, na ploché leží hladký pás nebo štěrk.
   const surface = b.rm?.trim() ? undefined : canopy ? (area >= 300 && !b.rc && roofShape === 'flat' ? 'membrane' : undefined) : flatCover(kind, roofShape) ?? (roofShape === 'flat' && covering === 'metal' ? 'membrane' : undefined);
   const mean = seen ? roofShape === 'flat' ? seen.flat : seen.pitched : surface === 'gravel' ? '#a59f92' : surface === 'membrane' ? '#737674'
     : covering === 'metal' ? FLAT_ROOF : covering === 'slate' ? '#555b65' : covering === 'copper' ? '#5f8f7d' : ROOFS[Math.floor(hash01(b.id + 7) * ROOFS.length)];
-  const roof = b.id === LAZANSKY ? '#45474c' : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
+  const roof = b.id === STRAKA ? '#595b62' : b.id === LAZANSKY ? '#45474c' : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
   return { facade, roof, roofShape, covering, surface, area, kind, hallRise };
 }
 
@@ -1228,7 +1230,7 @@ function farSlots(index: ArrayLike<number>, end: number, parts: readonly { x: nu
 /** Přídavky mají vlastní rozsahy na konci indexu kvadrantu. */
 function addFacadeDetails(gb: Builder, info: PlacedBuilding, ranges: NearRange[] | null, eaves?: (number | undefined)[][]): void {
   const { rec } = info;
-  if (rec.id === PRACHARNA) return;
+  if (rec.id === PRACHARNA || strakaDome(rec)) return;
   const portal = PORTALS.get(rec.id)?.add, at = portal && portalAt(info);
   if (portal && at) {
     const start = gb.i;
@@ -1361,7 +1363,6 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
     for (const info of q) {
       gb.house((info.host ?? info).rec.id);
       addCornices(gb, info, keepCornice(info));
-      if (info.rec.id === 456174853 && info.rec.roof === 'dome') addStrakaCupola(gb, info);
     }
     const ranges: NearRange[] = [];
     for (const info of q) {
@@ -1854,6 +1855,8 @@ export const tileWallPlan = (list: readonly PlacedBuilding[], midX: number, midZ
 function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false, reduceEaves = false, profiles = false,
   eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>): void {
   const { rec } = info;
+  if (strakaDome(rec)) return strakaRoof(gb, rec, info.base, info.top);
+  if (rec.id === STRAKA && rec.p.length > 20) strakaChimneys(gb, info.top);
   if (rec.id === PRACHARNA) return pracharna(gb, info.base);
   if (rec.t === 'balcony' && info.balconies?.length) return;
   if (isCastle(rec.id)) return addCastle(gb, rec);
@@ -2232,6 +2235,15 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
 /** Pochozí trojúhelníky náhradní krytiny z OSM. IPR střechy dodá packWalkableRoofFaces přímo z modelu. */
 export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | null {
   const { rec } = info;
+  if (strakaDome(rec)) {
+    const roof = new Builder(true);
+    strakaRoof(roof, rec, info.base, info.top, undefined, true);
+    for (let i = 0; i < roof.i; i += 3) {
+      const [a, b, c] = roof.idx.subarray(i, i + 3);
+      if (roof.nor[a * 3 + 1] > 0) roof.supportTriangle(a, b, c);
+    }
+    return Float32Array.from(roof.roofSupport);
+  }
   if (rec.id === PRACHARNA) return powderRoof();
   if (info.iprRoof || info.wall || isHiddenBuilding(rec) || info.canopyPosts === null || isCityWall(rec)) return null;
   if (isCastle(rec.id)) {
@@ -2767,6 +2779,8 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
+    if (strakaDome(b)) { strakaRoof(gb, b, base, base + b.h, [tx, tz]); continue; }
+    if (b.id === STRAKA && b.p.length > 20) strakaChimneys(gb, base + b.h, [tx, tz]);
     if (b.id === PRACHARNA) { pracharna(gb, base, [tx,tz]); continue; }
     if (replacement) {
       const start = gb.v, first = gb.i;
@@ -2934,6 +2948,10 @@ export function simplifyLodList<T extends { b: LodBuilding }>(list: T[], minArea
   const out: T[] = [];
   for (const it of list) {
     const p = it.b.p;
+    // Tři báně určují siluetu akademie i za prahem plošného filtru.
+    if (strakaDome(it.b)) { out.push(it); continue; }
+    // Obdélník místo křídla by zasáhl do druhé části. Zachovat i malé dvorní části.
+    if (it.b.fixedTop && hasLowerWing(it.b.id)) { out.push(it); continue; }
     // Tenké desky musejí zůstat čitelné i v LOD2, nejen velká společná střecha. Přístřešek zastávky už tam vidět není.
     if (keepCanopies && Math.abs(ringArea(p)) >= CANOPY_LOD_AREA && isOpenCanopy(it.b)) { out.push(it); continue; }
     if (isCityWall(it.b) || p.length < 6 || Math.abs(ringArea(p)) < minArea) continue;
@@ -3011,24 +3029,6 @@ function cross3(ax: number, ay: number, az: number, bx: number, by: number, bz: 
   const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
   const l = Math.hypot(x, y, z) || 1;
   return [x / l, y / l, z / l];
-}
-
-/** Měděná báň hlavního rizalitu Strakovy akademie: zaoblený profil nad obdélným tamburem.
- * Plášť zakrývá levný vzdálený jehlan jen v detailním rozsahu svého kvadrantu. */
-function addStrakaCupola(gb: Builder, { rec, top }: PlacedBuilding): void {
-  const p = rec.p;
-  if (p.length !== 8) return;
-  const h = Math.min(rec.h * 0.32, Math.sqrt(Math.abs(ringArea(p))) * 0.55);
-  const x = (p[0] + p[2] + p[4] + p[6]) / 4, z = (p[1] + p[3] + p[5] + p[7]) / 4;
-  const ring = (scale: number) => Array.from(p, (v, i) => {
-    const center = i % 2 ? z : x;
-    return center + (v - center) * scale;
-  });
-  gb.setColor(tmpR.set(buildingStyle(rec).roof));
-  const shoulder = ring(.88), crown = ring(.53), mark = COVER.copper;
-  slopeRing(gb, p, shoulder, top - h, top - h * .48, true, mark);
-  slopeRing(gb, shoulder, crown, top - h * .48, top - h * .15, true, mark);
-  apexRoof(gb, crown, top - h * .15, top, mark);
 }
 
 /** Prosklená kopule nad bubnem: tatáž mříž jako na stěně pokračuje po oblouku až k vrcholu. */

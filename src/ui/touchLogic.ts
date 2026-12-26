@@ -83,3 +83,8 @@ export function resolveTouchContext(s: TouchContextState): TouchContext {
   }
   return 'foot';
 }
+
+/** Páčka a akční tlačítka patří jen do hry; mapa i ostatní panely je schovají. */
+export function touchPlayActive(ctx: TouchContext, mapOpen = false): boolean {
+  return !mapOpen && ctx !== 'ui' && ctx !== 'hidden';
+}

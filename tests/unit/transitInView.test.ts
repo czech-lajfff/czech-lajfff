@@ -24,7 +24,7 @@ function street({ from = 0, to = 600, eye = [8, 300], look = [0, 0], player = ey
     ctx: {
       gameMode: 'simulation', camera, time,
       player: { pos: new THREE.Vector3(player[0], 0, player[1]), mode: 'transit', setVisible: vi.fn(), spawn: vi.fn() },
-      rig: { setMode: vi.fn(), firstPersonSeat: false, followPitch: 0, firstPerson: false },
+      rig: { setMode: vi.fn(), firstPersonSeat: false, followPitch: 0, firstPerson: false, yaw: 0, pitch: 0, target: new THREE.Vector3(), snap: vi.fn() },
       hud: { notify: vi.fn() },
       world: { tiles: new Map() },
       collision: { groundAt: () => ({ y: 0 }), inside: () => false, resolve: () => ({ hit: false }), freeSpot: (x: number, z: number) => ({ x, z }), blocksExit: () => false },

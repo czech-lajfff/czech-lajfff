@@ -191,6 +191,7 @@ export const cs = {
   'metro.fineLog': 'pokuta za jízdu metrem bez jízdenky',
   'metro.fine': 'Revizor v metru! Bez jízdenky → přirážka 1 200 Kč.',
   'metro.exitSign': 'Výstup',
+  'funicular.exitSign': 'Východ',
   'metro.nextStation': 'Příští stanice: <b>{name}</b>',
 
   // ---- řidič tramvaje ----
@@ -488,6 +489,7 @@ export const en: Mirror<typeof cs> = {
   'metro.fineLog': 'fine for travelling on the metro without a ticket',
   'metro.fine': 'Ticket inspector on the metro! No ticket → CZK 1,200 fine.',
   'metro.exitSign': 'Exit',
+  'funicular.exitSign': 'Exit',
   'metro.nextStation': 'Next station: <b>{name}</b>',
 
   'tram.lineOption': {

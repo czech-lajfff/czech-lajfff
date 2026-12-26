@@ -25,7 +25,7 @@ Děkujeme za zájem o Czech LajFFF, virtuální simulaci Česka. Psát můžeš 
 4. **Grafika:** snímky před a po ze stejného místa, hodiny, počasí a kvality. U skutečných míst odkaz na podklad, podle kterého je lze ověřit. Cizí fotografie nenahrávej, jen odkaž.
 5. **Výkon:** u změny v kreslení uveď počet draw callů a trojúhelníků před a po.
 6. **Testy:** logika má unit test, chyba test, který bez opravy selže.
-7. Lokálně spusť `npm run verify` (typy, testy a sestavení).
+7. Lokálně spusť `npm run verify` (typy, testy a sestavení). Stejné kontroly spustí u PR i CI, sloučit jde jen se zelenou `ci-ok`.
 8. Každý commit podepiš podle DCO: `git commit -s`.
 
 PR kontroluje a slučuje správce metodou squash; titulek PR se stane zápisem v historii, piš ho proto srozumitelně a anglicky.

@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak vzniká mapa z dat
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 Město nikdo nekreslí ručně. Skripty ve složce `tools/` ho sestaví z otevřených dat předem a prohlížeč už jen stahuje hotové soubory. Díky tomu simulace nepotřebuje mapový server.
 

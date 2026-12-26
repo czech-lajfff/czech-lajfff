@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Kontroly a testy
 
-> **Koncept.** Projekt je v rané alfě, cizí pull requesty přijímáme jen po domluvě v issue.
+> Zdrojový kód je na [GitHubu](https://github.com/czech-lajfff/czech-lajfff). Chybu nebo nápad popiš v issue, pull request pošli až po domluvě.
 
 ## Před každou změnou v kódu
 

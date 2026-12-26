@@ -43,9 +43,12 @@ export function stripViews(key, terrain) {
     [-1196, 48, 655, [-1174, 24, 689], 10978],
   ] : key === '-2,-1' ? [
     // Všude kromě třetího pohledu bez hausbótu 1359911256 (−381), který kreslí MooredShips jako loď (#1585).
-    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 1902],
-    [-788, 34, -425, [-752, 25, -404], 3396],
-    [-725, 67, -434, [-755, 21, -408], 6262, 3],
+    // Strakova akademie v -2,-1: jen západní báň 754257849. 13 pásů × 16 stran × 2 + 14 za vrchlík + 2 × 18 za zakončení − 12 za původní stěny a jehlan = +454.
+    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 2356],
+    // Stejná západní báň 754257849 (+454), viz rozpis výše.
+    [-788, 34, -425, [-752, 25, -404], 3850],
+    // Pohled shora zahrnuje tutéž báň 754257849 (+454).
+    [-725, 67, -434, [-755, 21, -408], 6716, 3],
     [-530, 34, 14, [-503, 14, -4], 229, 1],
   ] : key === '1,-2' ? [
     [846, sampleHeight(terrain, 846, -554) + 1.65, -554, [840, 19, -524], 1586, 2],

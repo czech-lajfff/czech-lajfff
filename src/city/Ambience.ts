@@ -143,6 +143,12 @@ const PLAYGROUND_REACH = 80;
 export interface AmbientSpace { ray: RayDistance; ear: () => number; covered: (x: number, z: number) => boolean;
   /** metry od uší k nejbližší střeše nad hlavou, 0 = volné nebe */ roofHeight?: (x: number, z: number) => number }
 
+/** Do filtru se za běhu přidávají mono vrstvy i stereo nahrávky. Změna počtu kanálů by mohla lupnout a Firefox na ni upozorňuje. */
+function fixStereo(filter: BiquadFilterNode): void {
+  filter.channelCount = 2;
+  filter.channelCountMode = 'explicit';
+}
+
 /**
  * Ambient města: nahrávky ulice, davu, řeky, deště a trhu (soundscape.ts) a syntéza, která je zastupuje, dokud nejsou
  * stažené: provoz, ruch a kroky, Vltava, vítr, déšť a tramvaje. Ptáky, hřiště a vzdálený štěkot rozmisťuje do okolí přes audio.world. Plynulé přechody přes setTargetAtTime, události (cvrlikání, kroky, zvonek) se plánují řídce.
@@ -225,6 +231,7 @@ export class Ambience {
         // Uvnitř budovy je město slyšet jen skrz zeď a okno: tišeji a bez výšek.
         const wall = this.wall = c.createBiquadFilter();
         wall.type = 'lowpass'; wall.frequency.value = OPEN_AIR; wall.Q.value = 0.5;
+        fixStereo(wall);
         g.connect(wall).connect(soundOut(c, name));
       } else g.connect(soundOut(c, name));
     }
@@ -419,6 +426,7 @@ export class Ambience {
     if (near > 0 && !this.marketNodes) {
       const filter = c.createBiquadFilter(), gain = c.createGain(), pan = c.createStereoPanner();
       filter.type = 'lowpass'; filter.frequency.value = 16_000; filter.Q.value = 0.4;
+      fixStereo(filter);
       filter.connect(gain).connect(pan).connect(this.bus!);
       this.marketNodes = { filter, gain, pan };
     }

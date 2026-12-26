@@ -3,12 +3,17 @@ import { links } from '../data/roofWingsLinks.json';
 
 type Wing = typeof wings[keyof typeof wings];
 const byId = new Map(Object.entries(wings).map(([key, wing]) => [links[key as keyof typeof links], wing]));
+export const hasLowerWing = (id: number) => {
+  const wing = byId.get(id);
+  return !!wing && 'lower' in wing && wing.lower;
+};
 type Outline = { id: number; p: ArrayLike<number>; holes?: Float32Array[]; whole?: ArrayLike<number> };
 
 /** Jediný přímý řez mimo dvory. Uložený LOD už obsahuje oba díly bez příznaků, proto rozhoduje poloha. */
-export function upperWing<T extends Outline>(b: T, buildings: T[]): Wing | undefined {
+export function measuredWing<T extends Outline>(b: T, buildings: T[]): Wing | undefined {
   const wing = byId.get(b.id);
   if (!wing) return;
+  const measuredLow = 'lower' in wing && wing.lower;
   const { nx, nz, limit } = wing, { p, holes } = b;
   const side = (r: ArrayLike<number>, i: number) => nx * r[i] + nz * r[i + 1] - limit;
   const low: number[] = [], high: number[] = [];
@@ -23,12 +28,13 @@ export function upperWing<T extends Outline>(b: T, buildings: T[]): Wing | undef
     }
     (d < 0 ? high : low).push(p[i], p[i + 1]);
   }
-  if (!cuts) return high.length ? wing : undefined;
+  if (!cuts) return Boolean(low.length) === measuredLow ? wing : undefined;
   // Zaokrouhlení v lod.bin na decimetry může nechat hranu nepatrně za řezem.
   const sides = Array.from({ length: p.length / 2 }, (_, i) => side(p, 2 * i));
   const tolerance = 0.11 * Math.hypot(nx, nz);
-  if (Math.max(...sides) <= tolerance) return wing;
-  if (Math.min(...sides) >= -tolerance || cuts !== 2) return;
+  if (Math.max(...sides) <= tolerance) return measuredLow ? undefined : wing;
+  if (Math.min(...sides) >= -tolerance) return measuredLow ? wing : undefined;
+  if (cuts !== 2) return;
   const upper: Float32Array[] = [], lower: Float32Array[] = [];
   for (const hole of holes ?? []) {
     const above = side(hole, 0) < 0;
@@ -40,4 +46,5 @@ export function upperWing<T extends Outline>(b: T, buildings: T[]): Wing | undef
   b.p = Float32Array.from(low);
   b.holes = lower.length ? lower : undefined;
   buildings.push({ ...b, p: Float32Array.from(high), holes: upper.length ? upper : undefined });
+  return measuredLow ? wing : undefined;
 }

@@ -1,9 +1,13 @@
-// Nezveřejněná adresa nemá vést návštěvníka na 404.
-export const links = {
-  repo: import.meta.env.VITE_REPO_URL as string | undefined,
-  /** kam vede formulář s výsledkem benchmarku; po zveřejnění repozitáře stačí změnit proměnnou sestavení */
-  report: (import.meta.env.VITE_REPORT_REPO_URL ?? import.meta.env.VITE_REPO_URL ?? 'https://github.com/czech-lajfff/czech-lajfff') as string,
-  /** repozitář je soukromý, dokud sestavení nenastaví veřejnou adresu; u formuláře je pak věta, že je jen pro členy projektu */
-  reportPrivate: !(import.meta.env.VITE_REPORT_REPO_URL ?? import.meta.env.VITE_REPO_URL),
-  site: import.meta.env.VITE_SITE_URL as string | undefined,
-};
+/** Docker může předat i prázdné řetězce. */
+export function projectLinks(siteUrl?: string, repoUrl?: string, reportUrl?: string) {
+  const repo = repoUrl?.trim() || 'https://github.com/czech-lajfff/czech-lajfff';
+  const report = reportUrl?.trim() || repo;
+  return {
+    repo,
+    report,
+    bug: report.replace(/\/+$/, '') + '/issues/new?template=1-chyba.yml',
+    site: siteUrl?.trim() || 'https://czech-lajfff.rhiz3k.dev/',
+  };
+}
+
+export const links = projectLinks(import.meta.env.VITE_SITE_URL, import.meta.env.VITE_REPO_URL, import.meta.env.VITE_REPORT_REPO_URL);

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { SIDES, streetPlan } from '../../src/world/municipalPlan';
+import { wallFrame } from '../../src/world/ultra/landmarks/palace';
 import { TOWERS } from '../../src/world/landmarkRules';
 import { modelBox, ultraBox } from '../../src/world/modelBox';
 import { TOWER_MODELS, TowerKit } from '../../src/world/towerModels';
@@ -85,6 +87,21 @@ describe('podrobné památky Ultra', () => {
       expect(overhang(key, p), 'přesah přes obálku, viz ULTRA_REACH v modelBox.ts').toBeLessThan(2);
     }, 30_000);
   }
+  it('municipalHouse nemá bronzové sousoší procházející štítem u Prašné brány', () => {
+    const m = new Mason(2), model = MODELS.municipalHouse;
+    model.build(m, statues(model.statues));
+    const { base, fine, far } = m.pack(), side = SIDES[8];
+    const local = wallFrame(side.a, side.b).m.invert(), centre = streetPlan(side).gables[0];
+    const v = new THREE.Vector3();
+    for (const g of [base, fine, far]) {
+      if (!g) continue;
+      for (let i = 0; i < g.position.length / 3; i++) {
+        if (g.aKind[i * 4] !== KIND.bronze) continue;
+        v.fromArray(g.position, i * 3).applyMatrix4(local);
+        if (Math.abs(v.x + centre) < 2.2 && v.y > 21.5 && v.y < 23.5) expect(v.z).toBeLessThan(0.08);
+      }
+    }
+  });
   it('sochy a štít kaple sv. Kříže nevyčnívají z obálky pro kameru', () => {
     const m = new Mason(2); MODELS.holyCrossSaints.build(m, statues(MODELS.holyCrossSaints.statues));
     expect(overhang('holyCrossSaints', m.pack())).toBeLessThan(2);

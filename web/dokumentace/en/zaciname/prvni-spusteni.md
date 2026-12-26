@@ -20,7 +20,7 @@ It also runs on phones and tablets, but support there is still limited and it ma
 
 ## 1. Open the simulation
 
-Open http://localhost:5173 and wait for the city to load. You will then see the start screen with a view over Prague.
+Open <https://app.czech-lajfff.rhiz3k.dev> and wait for the city to load. You will then see the start screen with a view over Prague.
 
 The language follows your browser. To change it, use the **Čeština / English** switch on the start screen.
 

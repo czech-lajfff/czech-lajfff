@@ -7,6 +7,8 @@
 A virtual simulation of the Czech Republic. Starting with Prague.
 Walk, drive or take a tram through the real city, right in your browser.
 
+**[Try the early alpha](https://app.czech-lajfff.rhiz3k.dev)** · [Website](https://czech-lajfff.rhiz3k.dev)
+
 ![Prague Castle and Charles Bridge at dusk, with street lamps reflected in the Vltava. Ultra quality.](docs/screenshots/readme-hrad-karluv-most.jpg)
 
 ## Status

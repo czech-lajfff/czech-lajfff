@@ -20,7 +20,7 @@ Na telefonu a tabletu simulaci spustíš také, podpora je ale zatím omezená a
 
 ## 1. Otevři simulaci
 
-Otevři http://localhost:5173 a počkej, až se město načte. Pak se objeví úvodní obrazovka s pohledem na Prahu.
+Otevři <https://app.czech-lajfff.rhiz3k.dev> a počkej, až se město načte. Pak se objeví úvodní obrazovka s pohledem na Prahu.
 
 Jazyk se nastaví podle prohlížeče. Změníš ho přepínačem **Čeština / English** přímo na úvodní obrazovce.
 

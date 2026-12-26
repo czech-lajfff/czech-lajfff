@@ -9,6 +9,10 @@ import { orlojPhotoHint } from './orlojPhoto';
 
 /** cíl navigace; `keep` = příjezd hlásí a cíl ruší jeho vlastník (kurýr, závod), `ownMission` = vlastník píše i řádek mise */
 export interface Waypoint { x: number; z: number; label: string; keep?: boolean; ownMission?: boolean; walk?: true;
+  /** `player` = cíl zvolený člověkem; značky směny, zakázky, Výletu a závodu se neukládají */
+  origin?: 'player';
+  /** druh a identifikátor pro obnovu popisku po načtení */
+  pick?: { kind: 'custom' } | { kind: 'landmark'; id: string } | { kind: 'station'; id: string } | { kind: 'service'; id: string } | { kind: 'duty'; id: string } | { kind: 'named' } | { kind: 'entrance'; id: string };
   /** do kolika metrů od služebního cíle se navigace skryje (výchozí 5) */ near?: number;
   /** na místě se právě pracuje: navigace mlčí a neukazuje vzdálenost */ quiet?: boolean;
   /** delší popisek u cíle na velké mapě, jinak `label` */ mapLabel?: string;
