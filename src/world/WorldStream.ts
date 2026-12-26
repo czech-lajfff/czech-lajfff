@@ -244,7 +244,11 @@ export class WorldStream {
       && !(keep && this.tileRectDist(tx, tz, keep.x, keep.z) <= WorldStream.KEEP);
   }
 
+  /** Nabídka může po zastavení oběhu překreslit pozdě dodaná data. */
+  visualRevision = 0;
+
   private onMessage(m: FromWorker): void {
+    if (m.t !== 'pong') this.visualRevision++;
     switch (m.t) {
       case 'tile': {
         this.fetching.delete(tileKey(m.tx, m.tz));
@@ -439,6 +443,7 @@ export class WorldStream {
       applied++;
       steps++;
     }
+    if (steps) this.visualRevision++;
     // LOD1 dlaždice ve zbytku rozpočtu (alespoň jedna za snímek)
     this.pumpLod(budgetMs - (performance.now() - t0));
     this.stats.applyMs += performance.now() - t0;
@@ -457,6 +462,7 @@ export class WorldStream {
       for (const fn of this.onLodTile) fn(l.tx, l.tz, l.geo, l.far, l.reserveIpr);
       k++;
     }
+    if (k) this.visualRevision++;
     this.applyIprUpgrades(tl + budgetMs);
     this.stats.lodMs += performance.now() - tl;
     return k;
@@ -477,6 +483,7 @@ export class WorldStream {
       const other = mate && tileKey(mate.tx, mate.tz);
       if ((near && waiting(key)) || (other && mate?.near && waiting(other))) continue;
       this.iprQueue.delete(key);
+      this.visualRevision++;
       const local = this.tiles.has(key) && !this.placeholders.has(key) ? near : undefined;
       let ok = true;
       try {

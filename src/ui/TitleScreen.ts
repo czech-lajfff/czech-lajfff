@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import { CLOUD_BASE } from '../city/clouds';
 import { links } from '../core/links';
-import { t, type TKey } from '../i18n';
+import { TitleIdle, titleClock } from './titleIdle';
+import { reuseTitleMirror } from '../world/ultra/water/titleMirror';
+import { getLanguage, t, type TKey } from '../i18n';
 import { shouldPlayHourlyBell } from '../audio/titleAmbienceLogic';
 import { modeEntry, modeHref, type sessionMode } from '../core/gameMode';
 import { modeAction, modes, orbit, type TitleMode } from './titleModes';
@@ -200,7 +202,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   const restoreLayers = g.titleLayers();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let last = 0, seconds = 0, activeAt = performance.now();
-  let titleAudioStarted = false;
+  let titleAudioStarted = false, lastAudioAt = 0;
   let previousAudioTime: number | null = null;
   const activateTitleAudio = () => {
     if (titleAudioStarted) return;
@@ -225,19 +227,44 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   root.addEventListener('keydown', activateTitleAudio);
   // Keep this listener after the title is removed: the same AudioContext and ambience continue in-game.
   document.addEventListener('visibilitychange', onVisibilityChange);
+  const idle = new TitleIdle();
+  let currentSettings = g.settings, language = getLanguage();
   const wake = () => { activeAt = performance.now(); };
+  const orbiting = () => g.settings.quality === 'ultra' && !reduced.matches;
+  const wakeUltra = () => { if (orbiting()) wake(); };
+  const refresh = () => { wakeUltra(); idle.reset(); };
   root.addEventListener('pointermove', wake);
   root.addEventListener('keydown', wake);
+  const inputs = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'] as const;
+  for (const event of inputs) window.addEventListener(event, wakeUltra, { capture: true, passive: true });
+  window.addEventListener('resize', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  reduced.addEventListener('change', refresh);
   // Direct ?mode= starts use the same panorama, even though the menu itself is hidden.
   renderTitleFrame(g, seconds, 0);
   g.renderer.setAnimationLoop(now => {
-    if (document.hidden || now-last < (now-activeAt > 30000 ? 150 : 32)) return;
+    if (document.hidden) return;
+    if (currentSettings !== g.settings || language !== getLanguage()) {
+      currentSettings = g.settings;
+      language = getLanguage();
+      refresh();
+    }
+    const orbitUltra = orbiting();
+    const age = now - activeAt;
+    if (now-last < (!orbitUltra && age > 30000 ? 150 : 32)) return;
+    if (orbitUltra && age >= 30000) g.updateTitleStream(now);
+    const step = orbitUltra ? idle.step(age, g.world.visualRevision) : { speed: 1, reuse: false };
     const dt = last ? Math.min((now-last)/1000, 0.25) : 0;
     last = now;
-    if (titleFlightAllowed(g.settings.quality, reduced.matches)) seconds += dt;
-    renderTitleFrame(g, seconds, dt);
-    if (titleAudioStarted) {
-      const currentAudioTime = g.time.abs;
+    if (step) {
+      if (titleFlightAllowed(currentSettings.quality, reduced.matches)) seconds += dt * step.speed;
+      if (step.reuse) reuseTitleMirror.add(g.camera);
+      try { renderTitleFrame(g, seconds, dt); } finally { reuseTitleMirror.delete(g.camera); }
+    }
+    if (!step?.speed) trail.rest();
+    if (titleAudioStarted && (step || now - lastAudioAt >= 1000)) {
+      lastAudioAt = now;
+      const currentAudioTime = titleClock(g.time, !!step);
       if (shouldPlayHourlyBell(previousAudioTime, currentAudioTime)) g.audio.distantHourBell();
       previousAudioTime = currentAudioTime;
     }
@@ -250,6 +277,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     heroBriefing.dispose();
     root.removeEventListener('pointermove', wake);
     root.removeEventListener('keydown', wake);
+    for (const event of inputs) window.removeEventListener(event, wakeUltra, true);
+    window.removeEventListener('resize', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+    reduced.removeEventListener('change', refresh);
     root.removeEventListener('pointerdown', activateTitleAudio);
     root.removeEventListener('click', activateTitleAudio);
     root.removeEventListener('keydown', activateTitleAudio);

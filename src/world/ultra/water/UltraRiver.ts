@@ -3,6 +3,7 @@
 // se kreslí těsně před hladinou v `onBeforeRender`, hra o nich nemusí vědět.
 import * as THREE from 'three';
 import type { UltraWaterContext } from './ultraWater';
+import { reuseTitleMirror } from './titleMirror';
 import { RiverMirror, VisibleQuery } from './RiverMirror';
 import { FOAM_SIZE, foamPattern } from './riverFoam';
 import { LampGlitter } from './lampGlitter';
@@ -130,13 +131,17 @@ export class UltraRiver {
         if (u.uRiverLamp.value > 0.01) this.glitter.update(this.dir.set(eye[12], eye[13], eye[14]), this.ctx.terrain, this.ctx.lamps);
         const level = this.nearestLevel(camera);
         if (eye[13] > level + 0.05 && camera instanceof THREE.PerspectiveCamera) {
-          // kotouč Slunce dává hladině zvlášť přesnější odlesk, v zrcadlovém obraze by se zdvojil
-          const sun = this.ctx.sky.skyUniforms.uSunCol.value as THREE.Color;
-          this.sun.copy(sun);
-          sun.setRGB(0, 0, 0);
-          this.hideLights(scene);
-          try { this.mirror.render(renderer, scene, camera, level, this.hidden); } finally { sun.copy(this.sun); }
-          info.set(1, this.mirror.target.height, camera.projectionMatrix.elements[5]);
+          if (reuseTitleMirror.has(camera) && info.x === 1) {
+            this.mirror.stats.calls = this.mirror.stats.triangles = 0;
+          } else {
+            // kotouč Slunce dává hladině zvlášť přesnější odlesk, v zrcadlovém obraze by se zdvojil
+            const sun = this.ctx.sky.skyUniforms.uSunCol.value as THREE.Color;
+            this.sun.copy(sun);
+            sun.setRGB(0, 0, 0);
+            this.hideLights(scene);
+            try { this.mirror.render(renderer, scene, camera, level, this.hidden); } finally { sun.copy(this.sun); }
+            info.set(1, this.mirror.target.height, camera.projectionMatrix.elements[5]);
+          }
         }
       } finally {
         renderer.setRenderTarget(target);
