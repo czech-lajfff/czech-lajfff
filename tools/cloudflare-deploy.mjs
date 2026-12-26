@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { webHeaders } from './cloudflare-package.mjs';
+import { securityHeaders } from './lib/security-headers.mjs';
 
 const ZONE = 'rhiz3k.dev';
 const MESSAGE = 'Czech LajFFF ';
@@ -114,6 +116,40 @@ function run(command, args, env) {
   if (status !== 0) throw new Error(`${args[0].split('/').at(-1)} skončil kódem ${status}.`);
 }
 
+/**
+ * Počká, až adresa vrátí nový commit i novou CSP desetkrát po sobě, asi půl minuty. Cloudflare novou verzi šíří postupně,
+ * takže po první správné odpovědi může přijít ještě stará. Každý dotaz proto jde novým spojením a stará odpověď počítání
+ * vynuluje.
+ */
+export async function waitForVersion(base, commit, csp, end, { get = fetch, pause = wait } = {}) {
+  const left = () => Math.ceil(end - Date.now());
+  const load = (path) => get(base + path, { headers: { connection: 'close' }, signal: AbortSignal.timeout(Math.min(15_000, Math.max(1, left()))) })
+    .then(async (r) => { const body = await r.text(); if (!r.ok) throw new Error(`stav ${r.status}`); return { r, body }; });
+  const late = () => { if (left() <= 0) throw new Error(`${base} neukazuje do konce lhůty novou verzi stále (naposledy ${state || 'bez odpovědi'}).`); };
+  let state = '';
+  for (let hits = 0; ;) {
+    late();
+    const now = await Promise.all([load('/version.json'), load('/')])
+      .then(([version, home]) => (JSON.parse(version.body).commit !== commit ? `commit ${JSON.parse(version.body).commit}` : home.r.headers.get('content-security-policy') !== csp ? 'jiná CSP' : 'nová verze'))
+      .catch((e) => e.cause?.code ?? (e instanceof SyntaxError ? 'jiný obsah' : e.message));
+    hits = now === 'nová verze' ? hits + 1 : 0;
+    if (now !== state) console.log(`${base}: ${state = now}`);
+    late();
+    if (hits === 10) return;
+    await pause(Math.min(hits ? 3 : 5, left() / 1000));
+  }
+}
+
+/**
+ * Kontrola doběhla a neprošla jen proto, že se ještě ozvala stará verze: commit i CSP byly těsně předtím ověřené jako
+ * nové. Jakákoli další chyba je skutečná, i kdyby přišla spolu s nimi.
+ */
+export function sawOldVersion(status, output) {
+  const failures = output.split('\n').filter((line) => line.startsWith('CHYBA'));
+  return status === 1 && /^Neprošlo kontrol: \d+$/m.test(output) && failures.length > 0
+    && failures.every((line) => /^CHYBA (běží očekávaný commit|hlavička Content-Security-Policy)( |$)/.test(line));
+}
+
 async function main() {
   const [worker, source, commit] = process.argv.slice(2);
   const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER: wrangler, ...clean } = process.env;
@@ -132,16 +168,18 @@ async function main() {
     });
     const subdomain = await api(`/accounts/:account/workers/scripts/${name}/subdomain`);
     if (subdomain.enabled || subdomain.previews_enabled) throw new Error('Worker má zapnutou adresu workers.dev nebo náhledy.');
+    const headers = worker === 'web' ? webHeaders(securityHeaders()) : securityHeaders();
     // Nový certifikát vzniká minuty; další nasazení je vidět skoro hned.
-    const version = `https://${hostname}/version.json`, end = Date.now() + (attached ? 3 : 30) * 60_000;
-    for (let state = ''; ;) {
-      const now = await fetch(version, { signal: AbortSignal.timeout(15_000) }).then(async (r) => (r.ok ? (await r.json()).commit : `stav ${r.status}`), (e) => e.cause?.code ?? e.name).catch(() => 'jiný obsah');
-      if (now === commit) break;
-      if (now !== state) console.log(`čeká se na ${hostname}: ${state = now}`);
-      if (Date.now() > end) throw new Error(`${hostname} neukazuje novou verzi (${now}).`);
-      await wait(10);
+    const end = Date.now() + (attached ? 3 : 30) * 60_000;
+    for (;;) {
+      await waitForVersion(`https://${hostname}`, commit, headers['Content-Security-Policy'], end);
+      const { status, stdout, error } = spawnSync(process.execPath, [fileURLToPath(new URL('check-deploy.mjs', import.meta.url)), `https://${hostname}/`, `--mode=${worker === 'web' ? 'web' : 'public'}`, `--commit=${commit}`, '--no-brotli-bin'], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: clean, timeout: 120_000 });
+      console.log(stdout ?? '');
+      if (error) throw new Error(`check-deploy.mjs nedoběhl (${error.code}).`);
+      if (status === 0) break;
+      if (!sawOldVersion(status, stdout) || Date.now() > end) throw new Error(`check-deploy.mjs skončil kódem ${status}.`);
+      console.log('Kontrola dostala ještě starou verzi, čeká se dál.');
     }
-    run(process.execPath, [fileURLToPath(new URL('check-deploy.mjs', import.meta.url)), `https://${hostname}/`, `--mode=${worker === 'web' ? 'web' : 'public'}`, `--commit=${commit}`, '--no-brotli-bin'], clean);
   } catch (error) {
     if (!previous) throw new Error(`${error.message}\nPrvní nasazení nemá předchozí verzi, ke které by se dalo vrátit. Adresu odpojí vlastník: Workers & Pages → ${name} → Settings → Domains & Routes.`);
     if (await activeVersion(api, name) !== previous) {
