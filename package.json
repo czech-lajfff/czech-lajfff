@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
     "data:osm": "node tools/fetch-osm.mjs",
@@ -26,7 +27,7 @@
     "data:strahov-mrazovka": "node tools/build-strahov-mrazovka.mjs",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "lint": "node tools/lint/run.mjs",
-    "verify": "tsc --noEmit && vitest run && vite build",
+    "verify": "npm run typecheck && vitest run && vite build",
     "verify:browser": "node tests/verify-browser.mjs",
     "data:region:fetch": "node tools/fetch-region.mjs",
     "data:region": "node tools/build-region.mjs",
