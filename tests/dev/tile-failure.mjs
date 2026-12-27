@@ -219,7 +219,7 @@ check('i bez odpovědi na detail hra pokračuje z uloženého stavu', await ev((
 // --- ztráta grafiky (uspání počítače, přepnutí GPU) ---
 await ev(() => window.game.renderer.forceContextLoss());
 await page.waitForSelector('#crash:not(.hidden)', { timeout: 30000 * T });
-check('ztráta grafiky: obrazovka s obnovením stránky', /přišel o grafickou kartu/.test(await page.textContent('#crash')));
+check('ztráta grafiky: obrazovka s obnovením stránky', /ztratil spojení s grafikou/.test(await page.textContent('#crash')));
 
 // --- skript workeru se nenačte: hra ještě nezačala, hráč dostane vysvětlení místo věčného načítání ---
 await page.route(/worldWorker/, (r) => r.fulfill({ status: 503, body: '' }));

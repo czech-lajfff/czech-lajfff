@@ -21,7 +21,7 @@ describe('floodArchiveApp', () => {
   it('má identitu archivové aplikace a lokalizovaný titulek', () => {
     const app = floodArchiveApp();
     expect(app.id).toBe('flood-archive');
-    expect(app.icon).toBe('🌊');
+    expect(app.icon).toBe('🗄️');
     expect(app.label).toBe(t('flood.app'));
     expect(app.open()![0]).toBe(t('flood.title'));
   });

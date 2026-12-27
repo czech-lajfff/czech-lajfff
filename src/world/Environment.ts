@@ -388,8 +388,8 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
 
 /** šum mraků (src/city/clouds.ts), opakovaný přes celou oblohu */
 export const CLOUD_NOISE = cloudNoise();
-function cloudTexture(): THREE.DataTexture {
-  const t = new THREE.DataTexture(CLOUD_NOISE, CLOUD_SIZE, CLOUD_SIZE, THREE.RedFormat);
+export function cloudTexture(data: Uint8Array = CLOUD_NOISE, format: THREE.PixelFormat = THREE.RedFormat): THREE.DataTexture {
+  const t = new THREE.DataTexture(data, CLOUD_SIZE, CLOUD_SIZE, format);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -472,6 +472,7 @@ export class Sky {
       uCityGlow: { value: 0 },
       // 1 = mraky s výškou, 0 = ploché jako v ostatních úrovních (prvek „clouds“)
       uDeepClouds: { value: 1 },
+      uCloudIsles: { value: null },
       uFlash: { value: 0 },
       uBolt: { value: new THREE.Vector4(1, 0, 0, 0) },
       uStarLimit: { value: starLimit(0) },

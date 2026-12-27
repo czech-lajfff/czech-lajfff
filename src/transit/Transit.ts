@@ -61,8 +61,10 @@ import { closedAt, closureStop, EventClosure } from './eventClosure';
 import { stopShut } from './openService';
 import { tramPole } from './stopStand';
 import { TransitSpacing, type Spaced } from './transitSpacing';
-import { FunicularPlatform, funicularPose, PLATFORM_SIDES, platformExit, type FunicularPose } from './funicularPlatforms';
+import { FunicularPlatform, funicularPose, PLATFORM_SIDES, PLATFORM_SITES, platformExit, platformGround, type FunicularPose } from './funicularPlatforms';
 import { FunicularCut } from './funicularCut';
+import { FunicularProfile } from './funicularProfile';
+import { bridgeArea, FunicularBridge, platformSpan } from './funicularBridge';
 import { bankMaterial, funicularShape, PetrinCut } from './petrinCutBanks';
 import { brickWall, FunicularCutWalls } from './funicularCutWalls';
 import { createFunicularExitSigns, FunicularHall, HALLS } from './funicularHalls';
@@ -247,6 +249,8 @@ export class Transit {
   private cutWalls?: FunicularCutWalls;
   /** zářez pod lávkou u Hladové zdi (petrinCutBanks.ts) */
   private petrinCut?: PetrinCut;
+  /** výška trati nad zářezem u Újezdu a most u Nebozízku (funicularProfile.ts) */
+  private funicularProfile?: FunicularProfile;
   /** poloha vozu stojícího ve stanici lanovky a osa její trati */
   private readonly funicularPoses = new Map<string, FunicularPose>();
   private readonly funicularSides = new Map<string, FunicularPlatform[]>();
@@ -402,8 +406,9 @@ export class Transit {
       this.statics.add(m);
     }
     if (this.petrinCut) {
-      const { position, normal, color } = this.petrinCut, g = new THREE.BufferGeometry(), bank = bankMaterial();
+      const { position, normal, color, uv } = this.petrinCut, g = new THREE.BufferGeometry(), bank = bankMaterial();
       for (const [name, a] of [['position', position], ['normal', normal], ['color', color]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.computeBoundingSphere(); applySnow(bank); applyLampLight(bank, 'ground');
       const m = new THREE.Mesh(g, bank);
       m.name = 'petrin-cut'; m.receiveShadow = true; m.matrixAutoUpdate = false;
@@ -521,7 +526,7 @@ export class Transit {
         b.pos.push(...position);
         for (let i = 0; i < position.length; i += 3) { b.nor.push(...normal); b.col.push(color.r, color.g, color.b); }
         // schodiště vede podél přímé koleje, v konečných ho nahrazují nástupiště
-      }, lane ? undefined : (s) => s > TRACK_STAIRS_CLEAR[0] && s < track.length - TRACK_STAIRS_CLEAR[1]);
+      }, lane ? undefined : (s) => s > TRACK_STAIRS_CLEAR[0] && s < track.length - TRACK_STAIRS_CLEAR[1], (x, z, y) => this.funicularProfile?.foot(x, z, y) ?? y - 0.35);
       for (const railSide of [-gauge, gauge]) {
         let prev: { x: number; y: number; z: number; nx: number; nz: number } | null = null;
         for (let sample = 0; sample <= samples; sample++) {
@@ -555,6 +560,9 @@ export class Transit {
     const cut = this.funicularCut = new FunicularCut(up.track, up.track.project(x, z).s, (px, pz) => terrain.heightAt(px, pz));
     const drawn = (px: number, pz: number): number => Math.max(terrain.heightAt(px, pz), terrain.drawnHeightAt(px, pz));
     const upper = this.petrinCut = new PetrinCut(drawn);
+    const profile = this.funicularProfile = new FunicularProfile(up.track, drawn);
+    collision.railDecks.push((px, pz) => profile.deck(px, pz));
+    collision.railDeckBounds = profile.deckArea(); collision.railDeckArea = bridgeArea();
     collision.trenchFloor = (px, pz) => cut.height(px, pz) ?? upper.height(px, pz);
     collision.addSegs('petrin-cut', upper.segs);
     const walls = this.cutWalls = new FunicularCutWalls(cut, drawn);
@@ -575,7 +583,9 @@ export class Transit {
       stops.forEach((st, i) => {
         if (!i || !PLATFORM_SIDES[st.name] || spots.has(st.name)) return;
         const [x, z, h] = track.sample(funicularCentre(line.stopS[i], track.length, 6, endOf(line))), pose = funicularPose(ground, x, z, uphill ? h + Math.PI : h);
-        spots.set(st.name, PLATFORM_SIDES[st.name].map((side) => new FunicularPlatform(pose, side, ground, HALLS[st.name]?.platform ?? HALLS[st.name]?.d)));
+        // mimo zářez u Újezdu stojí nástupiště na terénu, ne na trati; v horní hale se k terénu stoupá jen u dveří
+        const foot = st.name === 'Újezd' ? ground : platformGround(st.name, pose, ground, (px, pz) => this.drawnTerrain(px, pz));
+        spots.set(st.name, PLATFORM_SIDES[st.name].map((side) => new FunicularPlatform(pose, side, foot, HALLS[st.name]?.platform ?? HALLS[st.name]?.d, PLATFORM_SITES[st.name])));
       });
     }
     for (const [name, sides] of spots) {
@@ -597,6 +607,13 @@ export class Transit {
         this.funicularLamps.push(...p.lamps);
       }
       this.ctx.collision.addSegs(`funicular:${name}`, sides.flatMap((p) => p.segs));
+      if (PLATFORM_SITES[name]) {
+        const { collision } = this.ctx, [p] = sides, bridge = new FunicularBridge((x, z) => this.drawnTerrain(x, z), platformSpan(p.ends())), b = this.bucket(p.pose.x, p.pose.z);
+        b.pos.push(...bridge.position); b.nor.push(...bridge.normal); b.col.push(...bridge.color);
+        collision.addSegs('funicular-bridge', bridge.segs);
+        for (const q of sides) collision.railDecks.push((x, z) => q.deck(x, z));
+        continue;
+      }
       this.ctx.collision.sportSurfaces.push((x, z) => { for (const p of sides) { const y = p.heightAt(x, z); if (y !== undefined) return y; } return undefined; });
     }
   }
@@ -1537,14 +1554,17 @@ export class Transit {
     return off < 14 && crownInTrack(x, z, height, off, [...this.funicularPoses].filter(([name]) => HALLS[name]).map(([name, pose]) => ({ name, pose })));
   }
 
+  /** nakreslený terén bez trati a zářezů */
+  private drawnTerrain(x: number, z: number): number { return Math.max(this.ctx.terrain.heightAt(x, z), this.ctx.terrain.drawnHeightAt(x, z)); }
+
   /**
    * Povrch pod kolejí lanovky; pěší podchod pod tratí ji nesmí stáhnout pod terén.
    * Terén se kreslí z trojúhelníků, které jsou místy o decimetry nad hladkou výškou; trať, stanice i vůz stojí nad oběma.
-   * V zářezu u Újezdu je pod kolejí jeho dno. Mostovka se nepočítá: lávky u Újezdu a pod Hladovou zdí vedou nad tratí, trať by na ně jinak vylezla.
+   * Nad 80. metrem má trať vlastní profil (funicularProfile.ts), v zářezech je pod kolejí jejich dno. Mostovka se nepočítá: lávky u Újezdu a pod Hladovou zdí vedou nad tratí, trať by na ně jinak vylezla.
    */
   private funicularGround(x: number, z: number): number {
-    const top = Math.max(this.ctx.terrain.heightAt(x, z), this.ctx.terrain.drawnHeightAt(x, z));
-    const y = this.petrinCut?.surface(x, z, top) ?? top;
+    const top = Math.max(this.ctx.terrain.heightAt(x, z), this.ctx.terrain.drawnHeightAt(x, z)), rail = this.funicularProfile?.surface(x, z, top) ?? top;
+    const y = this.petrinCut?.surface(x, z, rail) ?? rail;
     return this.funicularCut?.surface(x, z, y) ?? y;
   }
 

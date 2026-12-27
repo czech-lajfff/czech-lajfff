@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { disposeWith } from './ultraBuild';
+import { BONE } from '../../player/avatarPose';
+import { endShift } from './ultraHairStrands';
 import { atOnce, paced } from './ultraPace';
 
 /** věc, přes kterou dlouhé vlasy leží: počátek její geometrie v klidové póze a výška, nad kterou se nepočítá (m) */
-export interface HairBed { geometry: THREE.BufferGeometry; origin?: readonly number[]; below?: number; /** taška: popruh leží pod vlasy, samotný batoh je přimáčkne k zádům */ bag?: boolean }
+export interface HairBed { geometry: THREE.BufferGeometry; origin?: readonly number[]; below?: number; /** taška: popruh leží pod vlasy, samotný batoh je přimáčkne k zádům */ bag?: boolean; /** šála: krátké prameny končí na ní a otočení hlavy se u dlouhých rozloží po délce */ scarf?: boolean; /** oděv s límcem pod mikádem: prameny končí na něm stejně jako na šále */ collar?: boolean }
+
+/** svršky s límcem */
+const COLLARED: ReadonlySet<string> = new Set(['coat', 'jacket', 'shirt']);
+/** Mikádo končí na límci; dlouhé vlasy a culík se přes něj kladou. */
+export const endsOnCollar = (hair: string, torso: string): boolean => hair === 'bob' && COLLARED.has(torso);
 
 const laid = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();
 /** pole mřížky, mezera nad oděvem a tloušťka, na kterou se smáčknou prameny zpod látky (m) */
@@ -18,6 +25,21 @@ const AROUND = 9;
 const STRAP = 0.05, PRESSED = 0.005;
 /** Jak daleko od středu trupu k zádům (0–1) se vlasy začnou a přestanou zvedat na rameno a místo toho ustupují před látku. */
 const SIDE = [0.1, 0.4] as const;
+/**
+ * Prameny, které sahají nejvýš o `REACH[1]` pod vršek límce nebo šály (u tváře, celé mikádo, vlasy na zátylku pod culíkem), se na něj
+ * postaví: dolních `EASE` se plynule zkrátí. Od `REACH[0]` se už kladou přes oděv jako dlouhé vlasy (m).
+ */
+const REACH = [0.14, 0.09] as const, EASE = 0.12;
+/** podíl hlavy, pod kterým vlas patří zádům */
+const HELD = 0.5;
+/** na kolik výsečí kolem krku se přitom účes dělí a jak daleko za osou hlavy je jejich střed (m) */
+const SECTORS = 48, NECK = -0.02;
+/** Odkud a kam (m od ramene) přechází dlouhé vlasy z hlavy na záda: otočení hlavy se rozloží, místo aby je u ramen zlomilo. */
+const FOLLOW = [-0.08, 0.14] as const;
+/** o kolik smí mezi sousedními výsečemi klesnout výška límce, na které mikádo končí (m) */
+const SLOPE = 0.004;
+/** kolik zvlnění spodního okraje zbude mikádu na límci: celé by z něj udělalo zuby a rohy u tváře ohnulo naruby */
+const WAVE = 0.2;
 /** nejnižší část rozpuštěných vlasů (m), kde jsou konce prořídlé a vnitřní prameny mezi nimi zůstávají */
 const TIPS = 0.12;
 /** po kolika trojúhelnících a řádcích mřížky se práce může přerušit */
@@ -28,7 +50,7 @@ export interface HairFall { from: number; keep: number }
 /** o kolik se rozpuštěné vlasy ke koncům zúží a kolik jim zbude ze sklonu normál k zemi */
 const NARROW = 0.24, DROOP = 0.25;
 
-const keyOf = (bed: readonly HairBed[], fall?: HairFall): string => `${fall?.keep ?? ''}|${bed.map((b) => `${b.geometry.uuid}:${b.below ?? ''}`).join()}`;
+const keyOf = (bed: readonly HairBed[], fall?: HairFall): string => `${fall?.keep ?? ''}|${bed.map((b) => `${b.geometry.uuid}:${b.below ?? ''}${b.scarf ? 's' : b.collar ? 'c' : ''}`).join()}`;
 
 /**
  * Dlouhé vlasy položené na oděv: prameny, které v klidové póze vedou pod látkou, límcem, šálou nebo popruhem, se
@@ -67,20 +89,42 @@ function filter(f: Float32Array<ArrayBuffer>, cols: number, rows: number, r: num
   return from;
 }
 
-/** Zkrácené vlasy se ohýbají s tou částí zad, u které teď končí: vazbu na kosti vezmou z nejbližšího místa původního účesu. */
-function* rebind(hair: THREE.BufferGeometry, out: Float32Array, used: readonly number[], from: number): Generator<void, Map<string, THREE.BufferAttribute>> {
+/**
+ * Zkrácené vlasy se ohýbají s tou částí zad, u které teď končí: vazbu na kosti vezmou z nejbližšího místa původního účesu.
+ * Se šálou pak dlouhé prameny (`short` = 0) následují hlavu tím víc, čím jsou výš; bez ní je `short` null.
+ */
+function* rebind(hair: THREE.BufferGeometry, out: Float32Array, used: readonly number[], from: number, k: number, short: Float32Array | null, cut: boolean): Generator<void, Map<string, THREE.BufferAttribute>> {
   const p = hair.getAttribute('position'), grown = new Map<string, THREE.BufferAttribute>(), low = used.filter((i) => p.getY(i) < from + 0.02);
   for (const name of ['skinIndex', 'skinWeight']) {
     const a = hair.getAttribute(name), C = a.array.constructor as new (length: number) => THREE.TypedArray, to = new THREE.BufferAttribute(new C(a.count * a.itemSize), a.itemSize, a.normalized);
     for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) to.setComponent(i, c, a.getComponent(i, c));
     grown.set(name, to);
   }
-  for (const [n, i] of low.entries()) {
+  if (cut) for (const [n, i] of low.entries()) {
     if (n % 64 === 63) yield;
     if (p.getY(i) >= from) continue;
     let best = i, near = Infinity;
     for (const j of low) { const d = (p.getY(j) - out[i * 3 + 1]) ** 2 + 0.25 * ((p.getX(j) - out[i * 3]) ** 2 + (p.getZ(j) - out[i * 3 + 2]) ** 2); if (d < near) { near = d; best = j; } }
     for (const [name, to] of grown) { const a = hair.getAttribute(name); for (let c = 0; c < a.itemSize; c++) to.setComponent(i, c, a.getComponent(best, c)); }
+  }
+  if (!short) return grown;
+  const bone = grown.get('skinIndex')!, weight = grown.get('skinWeight')!;
+  for (const [n, i] of used.entries()) {
+    if (n % 512 === 511) yield;
+    const follow = THREE.MathUtils.smoothstep(out[i * 3 + 1] - from, FOLLOW[0] * k, FOLLOW[1] * k);
+    let head = -1, spare = 0, had = 0, rest = 0;
+    for (let c = 0; c < 4; c++) {
+      const w = weight.getComponent(i, c);
+      if (w > 0 && bone.getComponent(i, c) === BONE.HEAD) { head = c; had = w; } else rest += w;
+    }
+    const to = THREE.MathUtils.lerp(follow, had, short[i]);
+    // celé na jedné kosti: druhá dostane volné místo
+    if (head < 0 || rest === 0) {
+      for (let c = 0; c < 4; c++) if (c !== head && weight.getComponent(i, c) <= weight.getComponent(i, spare === head ? c : spare)) spare = c;
+      if (head < 0) { rest -= weight.getComponent(i, spare); head = spare; bone.setComponent(i, spare, BONE.HEAD); }
+      else { bone.setComponent(i, spare, BONE.CHEST); weight.setComponent(i, spare, rest = 1); }
+    }
+    for (let c = 0; c < 4; c++) weight.setComponent(i, c, c === head ? to : weight.getComponent(i, c) / rest * (1 - to));
   }
   return grown;
 }
@@ -117,12 +161,73 @@ function* outerOnly(hair: THREE.BufferGeometry, out: Float32Array, cell: number,
   return new THREE.BufferAttribute(new (index.array.constructor as new (a: number[]) => THREE.TypedArray)(keep), 1);
 }
 
+/** Číslo souvislého kusu sítě pro každý vrchol (vrcholy na švu sdílejí místo, ne číslo). */
+function* pieces(hair: THREE.BufferGeometry): Generator<void, Int32Array> {
+  const p = hair.getAttribute('position'), index = hair.getIndex()!.array, same = new Map<number, number>(), root = new Int32Array(p.count).map((_, i) => i);
+  const find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, cell = (v: number) => Math.round(v * 1e4) + 32768;
+  for (let t = 0; t < index.length; t++) {
+    if (t % (TRIANGLES * 6) === 0) yield;
+    const i = index[t], key = (cell(p.getX(i)) * 65536 + cell(p.getY(i))) * 65536 + cell(p.getZ(i)), twin = same.get(key);
+    if (twin === undefined) same.set(key, i); else root[find(i)] = find(twin);
+    if (t % 3) root[find(i)] = find(index[t - 1]);
+  }
+  return root.map((_, i) => find(i));
+}
+
+/**
+ * Se šálou a u mikáda na límci: kusy vlasů, které končí u jejich vršku, se na něj svisle zkrátí v `out`. Vrátí, jak moc je který vrchol takový krátký pramen (0–1).
+ * `roof` = nejvyšší oděv v půdorysu `plan`, `loose` = rozpuštěné vlasy.
+ */
+function* settle(hair: THREE.BufferGeometry, out: Float32Array, used: ReadonlySet<number>, roof: Float32Array, plan: { cols: number; cell: number; x0: number; z0: number }, k: number, loose: boolean, collar: boolean): Generator<void, Float32Array> {
+  // vršek oděvu a nejnižší konec každého kusu vlasů ve výsečích kolem krku
+  const { cols, cell, x0, z0 } = plan, piece = yield* pieces(hair), short = new Float32Array(out.length / 3), ends = new Map<number, Float32Array>(), turn = (x: number, z: number) => (Math.atan2(x, z - NECK * k) / (2 * Math.PI) + 1) * SECTORS;
+  const far = new Float32Array(SECTORS), bones = hair.getAttribute('skinIndex'), hold = hair.getAttribute('skinWeight');
+  /** pramen, který už drží spíš záda než hlava (konec culíku), krátký není, ani když končí hned pod šálou; u rozpuštěných vlasů to pozná délka */
+  const onBack = (i: number): boolean => { let head = 0; for (let c = 0; c < 4; c++) if (bones.getComponent(i, c) === BONE.HEAD) head += hold.getComponent(i, c); return head < HELD; };
+  for (const i of used) {
+    const x = out[i * 3], z = out[i * 3 + 2], a = Math.floor(turn(x, z)) % SECTORS;
+    let low = ends.get(piece[i]);
+    if (!low) ends.set(piece[i], low = new Float32Array(SECTORS).fill(Infinity));
+    low[a] = Math.min(low[a], out[i * 3 + 1] - (!loose && onBack(i) ? 1 : 0)); far[a] = Math.max(far[a], Math.hypot(x, z - NECK * k));
+  }
+  let rim = new Float32Array(SECTORS).fill(-Infinity);
+  for (let q = 0; q < roof.length; q++) {
+    if (roof[q] === -Infinity) continue;
+    const x = x0 + (q % cols + 0.5) * cell, z = z0 + (Math.floor(q / cols) + 0.5) * cell, a = Math.floor(turn(x, z)) % SECTORS;
+    if (Math.hypot(x, z - NECK * k) < far[a] + 2 * cell) rim[a] = Math.max(rim[a], roof[q]);
+  }
+  /** ve výsečích dokola: krajní hodnota v okolí, pak průměr */
+  const around = (f: Float32Array<ArrayBuffer>, r: number, pick: (a: number, b: number) => number): Float32Array<ArrayBuffer> => {
+    const near = (g: Float32Array, a: number, d: number) => g[(a + d + SECTORS) % SECTORS], most = f.map((v, a) => { for (let d = -r; d <= r; d++) v = pick(v, near(f, a, d)); return v; });
+    return most.map((_, a) => { let sum = 0, n = 0; for (let d = -r; d <= r; d++) { const v = near(most, a, d); if (Number.isFinite(v)) { sum += v; n++; } } return n ? sum / n : most[a]; });
+  };
+  rim = around(rim, 1, Math.max);
+  // u výstřihu límec prudce klesá: roh mikáda by se zvedl méně než vlasy vedle a visel by z účesu jako špička
+  if (collar) rim = rim.map((v, a) => { for (let d = 1; d <= SECTORS / 4; d++) v = Math.max(v, rim[(a + d) % SECTORS] - d * SLOPE * k, rim[(a - d + SECTORS) % SECTORS] - d * SLOPE * k); return v; });
+  yield;
+  for (const [id, low] of ends) {
+    const even = around(low as Float32Array<ArrayBuffer>, 1, Math.min);
+    // roh u tváře sousedí s vlasy, které končí o mnoho výš: průměr by jeho konec minul a zkrátil by ho málo
+    ends.set(id, collar ? even.map((v, a) => Math.min(v, low[a], low[(a + 1) % SECTORS], low[(a + SECTORS - 1) % SECTORS])) : even);
+  }
+  for (const i of used) {
+    const low = ends.get(piece[i])!, u = turn(out[i * 3], out[i * 3 + 2]) - 0.5, a = Math.floor(u), of = (f: Float32Array) => { const v = f[a % SECTORS], w = f[(a + 1) % SECTORS]; return Number.isFinite(v) && Number.isFinite(w) ? THREE.MathUtils.lerp(v, w, u - a) : Number.isFinite(v) ? v : w; };
+    const top = of(rim) - 0.5 * cell, end = of(low), y = out[i * 3 + 1];
+    if (!Number.isFinite(top) || !Number.isFinite(end)) continue;
+    short[i] = THREE.MathUtils.smoothstep(end - top, -REACH[0] * k, -REACH[1] * k);
+    const from = top + EASE * k;
+    if (end < top && y < from) out[i * 3 + 1] += short[i] * (from - (from - y) * (from - top) / (from - end) - y);
+  }
+  return short;
+}
+
 function* laySteps(hair: THREE.BufferGeometry, bed: readonly HairBed[], k: number, fall?: HairFall): Generator<void, THREE.BufferGeometry> {
-  const p = hair.getAttribute('position'), nor = hair.getAttribute('normal'), normal = new Float32Array(p.count * 3), used = new Set<number>(hair.getIndex()!.array), cell = CELL * k, out = new Float32Array(p.count * 3);
+  const scarf = bed.some((b) => b.scarf), settles = scarf || bed.some((b) => b.collar), p = hair.getAttribute('position'), nor = hair.getAttribute('normal'), normal = new Float32Array(p.count * 3), used = new Set<number>(hair.getIndex()!.array), cell = CELL * k, out = new Float32Array(p.count * 3);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, bottom = Infinity;
   if (fall) for (const i of used) bottom = Math.min(bottom, p.getY(i));
   for (let i = 0; i < p.count; i++) {
     out[i * 3] = p.getX(i); out[i * 3 + 1] = p.getY(i); out[i * 3 + 2] = p.getZ(i);
+    if (settles && !scarf) out[i * 3 + 1] -= (1 - WAVE) * endShift(hair, i);
     normal[i * 3] = nor.getX(i); normal[i * 3 + 1] = nor.getY(i); normal[i * 3 + 2] = nor.getZ(i);
     if (fall) {
       // splývající vlasy visí svisle, jejich normály v síti ale míří k zemi a dolní polovina by zčernala
@@ -182,11 +287,14 @@ function* laySteps(hair: THREE.BufferGeometry, bed: readonly HairBed[], k: numbe
     // co leží na rameni, má i světlo jako rameno
     normal[i * 3 + 1] += Math.min(2, (out[i * 3 + 1] - was) / (0.012 * k));
   };
+  // bez šály a límce pod mikádem platí původní postup beze změny
+  const short = settles ? yield* settle(hair, out, used, roof, { cols, cell, x0, z0 }, k, !!fall, !scarf) : new Float32Array(p.count);
   for (const i of used) {
+    if (short[i] === 1) continue;
     const c = at(i), back = torso[0][c], front = torso[1][c];
     if (back === -Infinity) continue;
     const mid = (front - back) / 2, s = out[i * 3 + 2] > mid ? 1 : 0;
-    over[i] = THREE.MathUtils.smoothstep(Math.abs(out[i * 3 + 2] - mid) / Math.max(1e-3, (front + back) / 2), SIDE[0], SIDE[1]);
+    over[i] = THREE.MathUtils.smoothstep(Math.abs(out[i * 3 + 2] - mid) / Math.max(1e-3, (front + back) / 2), SIDE[0], SIDE[1]) * (1 - short[i]);
     if (over[i] > 0) sides[s].push(i);
     else lift(i);
   }
@@ -231,7 +339,9 @@ function* laySteps(hair: THREE.BufferGeometry, bed: readonly HairBed[], k: numbe
       if (over[i] < 1) lift(i);
     }
   }
-  const bound = fall && fall.keep < 1 ? yield* rebind(hair, out, [...used], fall.from) : null;
+  const cut = !!fall && fall.keep < 1, shoulder = fall?.from ?? (bed.find((b) => b.below !== undefined)?.below ?? -Infinity) - 0.02 * k;
+  const hangs = settles && shoulder > -Infinity && [...used].some((i) => short[i] < 1);
+  const bound = cut || hangs ? yield* rebind(hair, out, [...used], shoulder, k, hangs ? short : null, cut) : null;
   for (let i = 0; i < p.count; i++) {
     const d = Math.hypot(normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]) || 1;
     for (let c = 0; c < 3; c++) normal[i * 3 + c] /= d;

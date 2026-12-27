@@ -23,11 +23,15 @@ it('bez hlavního modulu přeloží podtitul, licence i obnovu v obou směrech',
   const document = { documentElement: { lang: 'cs' }, body: {}, querySelector: () => sub,
     querySelectorAll: (s: string) => s.includes('lang-switch') ? buttons : credits,
     getElementById: (s: string) => s === 'failure-texts' ? { textContent: messages } : s === 'loading-text' ? label : s === 'retry-btn' ? retry : templates.get(s) };
-  const location = { href: 'https://example.org/?keep=1#start', search: '?keep=1', reload: vi.fn() };
+  const location = { href: 'https://example.org/?keep=1#start', origin: 'https://example.org', search: '?keep=1', reload: vi.fn() };
   const history = { replaceState: (_state: unknown, _title: string, url: string) => { location.href = url; } };
   const listener = vi.fn();
   runInNewContext(code, { document, window: { addEventListener: listener }, location, history, navigator: { language: 'en-GB' }, URL, URLSearchParams });
-  listener.mock.calls[0][1]({ target: { tagName: 'SCRIPT', type: 'module' } });
+  const failed = (src?: string) => listener.mock.calls[0][1]({ target: { tagName: 'SCRIPT', type: 'module', src } });
+  // zablokované měření Cloudflare není selhání simulace
+  failed('https://static.cloudflareinsights.com/beacon.min.js');
+  expect(retry.classList.remove).not.toHaveBeenCalled();
+  failed('https://example.org/assets/index.js');
   for (const [i, dictionary] of [bootEn, bootCs, bootEn].entries()) {
     if (i) buttons[i - 1].onclick();
     expect(sub.textContent).toBe(dictionary['ui.tagline']);

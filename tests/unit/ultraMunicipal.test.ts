@@ -1,11 +1,40 @@
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { buildMunicipalHouse } from '../../src/interiors/municipalHouse';
 import { municipalPanes } from '../../src/interiors/ultra/roomMunicipal';
 import { buildRoom } from '../../src/interiors/ultra/ultraRoom';
 
+// buildRoom staví plášť i vybavení v jednom volání. Vybavení se tu odloží a po sedadlech přeruší: další krok ho
+// spustí znovu se stejnými vstupy, sedadla už ve stavebnici jsou a přeskočí se. Pořadí i výsledek jsou stejné.
+const work = vi.hoisted(() => ({ furnish: null as (() => void) | null, seats: 'stop' as 'stop' | 'done', skipped: 0, pause: new Error('sedadla hotová') }));
+vi.mock('../../src/interiors/ultra/roomTheatre', async (original) => {
+  const real = await original<typeof import('../../src/interiors/ultra/roomTheatre')>();
+  return { ...real, chairs: (...args: Parameters<typeof real.chairs>) => {
+    if (work.seats === 'done') { work.skipped++; return; }
+    real.chairs(...args);
+    work.seats = 'done';
+    throw work.pause;
+  } };
+});
+vi.mock('../../src/interiors/ultra/roomMunicipal', async (original) => {
+  const real = await original<typeof import('../../src/interiors/ultra/roomMunicipal')>();
+  return { ...real, municipalFurniture: (...args: Parameters<typeof real.municipalFurniture>) => {
+    const lights: ReturnType<typeof real.municipalFurniture> = [];
+    work.furnish = () => { lights.push(...real.municipalFurniture(...args)); };
+    return lights;
+  } };
+});
+
 let built: ReturnType<typeof buildMunicipalHouse>, r: ReturnType<typeof buildRoom>;
 beforeAll(() => { built = buildMunicipalHouse(() => {}, false); }, 5000);
 beforeAll(() => { r = buildRoom('municipal', built.ultra!); }, 5000);
+beforeAll(() => {
+  try { work.furnish!(); } catch (e) { if (e === work.pause) return; throw e; }
+  throw new Error('Vybavení se po sedadlech nepřerušilo');
+}, 5000);
+beforeAll(() => {
+  work.furnish!();
+  if (work.skipped !== 1) throw new Error(`Přeskočená sedadla: ${work.skipped}, má být 1`);
+}, 5000);
 
 it('Obecní dům v Ultra: platná geometrie, do výšky hráče jen na kolizích běžné podoby', () => {
   const wrong: string[] = [];

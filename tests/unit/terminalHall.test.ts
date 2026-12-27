@@ -28,6 +28,11 @@ it('ostatní domy počítají výšku od nejvyššího terénu', () => {
 });
 
 it('dům pod mostem Spojovací nestojí přes vozovku', () => {
-  const house = decodeTile(read('world/t_8_-4.bin')).buildings.find((b) => b.id === 114314602)!;
-  expect(isHiddenBuilding(house)).toBe(true);
+  const tile = decodeTile(read('world/t_8_-4.bin'));
+  for (const id of [114314602, 662624853]) {
+    const house = tile.buildings.find((b) => b.id === id)!;
+    expect(house, String(id)).toBeTruthy();
+    expect(isHiddenBuilding(house), String(id)).toBe(true);
+  }
+  expect(isHiddenBuilding(tile.buildings.find((b) => b.id === 662377632)!), 'přístřešek stanice').toBe(false);
 });

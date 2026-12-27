@@ -1,38 +1,22 @@
 // Nástupiště lanovky na skutečném terénu: plošina u každých dveří v úrovni podlahy, schody až na zem, bez kolize s vozem.
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
-import { decodeTerrain } from '../../src/data/worldCodec.mjs';
-import { sampleHeight } from '../../src/world/heightfield';
-import { terrainSurface } from '../../src/roads/roadGeometry';
 import { Polyline } from '../../src/core/util';
 import { FUNICULAR, funicularBay, funicularRoof } from '../../src/transit/models';
-import { FunicularCut } from '../../src/transit/funicularCut';
 import { FUNICULAR_DOCK, funicularCentre } from '../../src/transit/funicularDutyLogic';
 import { FUNICULAR_EXIT_SIGN, FunicularHall, HALL_HALF, HALLS } from '../../src/transit/funicularHalls';
 import { t, setLanguage } from '../../src/i18n';
 import { lampFalloff } from '../../src/world/lampLight';
 import { BED_LEVELS, crownInTrack, signSpot, SLAB_HALF, TRACK_STAIRS_CLEAR, trackBed } from '../../src/transit/funicularTrack';
-import { FunicularPlatform, funicularPose, PLATFORM_EDGE, PLATFORM_SIDES, PLATFORM_WIDTH, platformExit, platformSide } from '../../src/transit/funicularPlatforms';
+import { type FunicularPlatform, type funicularPose, PLATFORM_EDGE, PLATFORM_SIDES, PLATFORM_SITES, PLATFORM_WIDTH, platformExit, platformSide } from '../../src/transit/funicularPlatforms';
 import { Collision } from '../../src/world/Collision';
 import { Transit } from '../../src/transit/Transit';
 import { Player } from '../../src/player/Player';
+import { funicularShape } from '../../src/transit/petrinCutBanks';
+import { inPetrinCut } from '../../src/world/petrinCut';
+import { drawn, ground, low, profile, stations, track, up as upward, variants } from './lib/funicularSite';
 
-const terrain = decodeTerrain(readFileSync('public/data/terrain.bin')), raw = (x: number, z: number) => sampleHeight(terrain, x, z);
-interface Variant { shape: number[]; stops: { name: string; s: number }[] }
-const variants = (JSON.parse(readFileSync('public/data/transit.json', 'utf8')) as { routes: { mode: string; variants: Variant[] }[] }).routes.find((r) => r.mode === 'funicular')!.variants;
-// Újezd leží v zářezu pod úrovní ulice (funicularCut.ts), stejně jako ve hře (Transit.funicularGround)
-const cut = new FunicularCut(new Polyline(variants.find((v) => v.stops[0].name === 'Újezd')!.shape), 1.75, raw), ground = (x: number, z: number) => cut.surface(x, z, raw(x, z));
-const hallOf = (name: string, pose: ReturnType<typeof funicularPose>, sides: FunicularPlatform[]) => new FunicularHall(HALLS[name], pose, sides, ground, name === 'Újezd' ? cut.exit : undefined);
-const stations = new Map<string, { pose: ReturnType<typeof funicularPose>; sides: FunicularPlatform[] }>();
-for (const v of variants) {
-  const track = new Polyline(v.shape), up = v.stops[0].name === 'Újezd';
-  v.stops.forEach((st, i) => {
-    if (!i || stations.has(st.name)) return;
-    const [x, z, h] = track.sample(funicularCentre(st.s, track.length, 6, FUNICULAR_DOCK[v.stops.at(-1)!.name])), pose = funicularPose(ground, x, z, up ? h + Math.PI : h);
-    stations.set(st.name, { pose, sides: PLATFORM_SIDES[st.name].map((s) => new FunicularPlatform(pose, s, ground, HALLS[st.name]?.platform ?? HALLS[st.name]?.d)) });
-  });
-}
+const hallOf = (name: string, pose: ReturnType<typeof funicularPose>, sides: FunicularPlatform[]) => new FunicularHall(HALLS[name], pose, sides, ground, name === 'Újezd' ? low.exit : undefined);
 
 it('všechny tři stanice mají nástupiště na straně podle skutečnosti a do 1 500 trojúhelníků', () => {
   expect([...stations.keys()].sort()).toEqual(['Nebozízek', 'Petřín', 'Újezd']);
@@ -55,7 +39,10 @@ it('po nástupišti se dá projít z konce na konec a na obou koncích sejít na
   for (const [name, { sides }] of stations) for (const p of sides) {
     const hall = HALLS[name]?.platform ?? HALLS[name]?.d, T = p.treads, u = PLATFORM_EDGE + PLATFORM_WIDTH / 2;
     for (let i = 1; i < T.length; i++) { expect(Math.abs(T[i].y - T[i - 1].y), `${name} stupeň ${i}`).toBeLessThan(0.19); expect(T[i].a).toBeCloseTo(T[i - 1].b, 6); expect(T[i].b - T[i].a).toBeGreaterThan(0.28); }
-    for (const [t, d] of [[T[0], T[0].a], [T[T.length - 1], T[T.length - 1].b]] as const) { if (hall && (d === hall[0] || d === hall[1])) continue; const [x, z] = p.world(u, d); expect(Math.abs(t.y - ground(x, z)), `${name} konec ${d.toFixed(1)}`).toBeLessThan(0.3); }
+    for (const [t, d] of [[T[0], T[0].a], [T[T.length - 1], T[T.length - 1].b]] as const) {
+      // Nebozízek: dolní konec na zdi uzavírá zábradlí
+      if (PLATFORM_SITES[name] && d > 0) continue;
+      if (hall && (d === hall[0] || d === hall[1])) continue; const [x, z] = p.world(t.u ? (t.u[0] + t.u[1]) / 2 : u, d); expect(Math.abs(t.y - (PLATFORM_SITES[name] ? drawn : ground)(x, z)), `${name} konec ${d.toFixed(1)}`).toBeLessThan(0.3); }
   }
 });
 
@@ -155,7 +142,7 @@ it('trať je souvislá deska s podložkami pod kolejnicemi, bez pražců, přeru
 });
 
 it('služební schodiště vede vpravo při jízdě nahoru vedle vozu a na skutečné trati drží rozpočet', () => {
-  const track = new Polyline(variants.find((v) => v.stops[0].name === 'Újezd')!.shape), points = Array.from({ length: Math.ceil(track.length / 1.5) + 1 }, (_, i) => {
+  const points = Array.from({ length: Math.ceil(track.length / 1.5) + 1 }, (_, i) => {
     const s = Math.min(i * 1.5, track.length), [x, z, h] = track.sample(s); return { x, z, nx: Math.cos(h), nz: -Math.sin(h), s }; });
   let tris = 0, plain = 0; const steps: number[][] = [];
   const [from, to] = TRACK_STAIRS_CLEAR, base = new Set<string>();
@@ -193,7 +180,7 @@ it('z vozu se ve všech stanicích a obou směrech vystoupí na nástupiště, n
   const free = (x: number, y: number, z: number) => !collision.inside(x, z, y + 0.5) && !collision.resolve(x, z, 0.4, y, 1.8).hit;
   let checked = 0;
   for (const v of variants) {
-    const track = new Polyline(v.shape), up = v.stops[0].name === 'Újezd';
+    const track = new Polyline(funicularShape(v.shape)), up = v === upward;
     v.stops.forEach((st, i) => {
       const { pose, sides } = stations.get(st.name)!;
       // na začátku trati čeká vůz tam, kam přijel z druhého směru
@@ -222,8 +209,8 @@ it('cestující vystupují jen na stranu, kde je nástupiště', () => {
 
 it('deska na skutečném svahu nepřekryje kolejnice a terén jí neproroste', () => {
   // hra bere vyšší z hladké a nakreslené výšky terénu (Transit.funicularGround)
-  const top = (x: number, z: number) => cut.surface(x, z, Math.max(raw(x, z), terrainSurface(terrain, x, z)));
-  const track = new Polyline(variants.find((v) => v.stops[0].name === 'Újezd')!.shape), slab: number[][] = [], point = (s: number, u: number) => { const [x, z, h] = track.sample(s); return [x + Math.cos(h) * u, z - Math.sin(h) * u] as const; };
+  const top = ground;
+  const slab: number[][] = [], point = (s: number, u: number) => { const [x, z, h] = track.sample(s); return [x + Math.cos(h) * u, z - Math.sin(h) * u] as const; };
   const points = Array.from({ length: Math.floor(track.length / 1.5) }, (_, i) => { const [x, z, h] = track.sample(i * 1.5); return { x, z, nx: Math.cos(h), nz: -Math.sin(h), s: i * 1.5 }; });
   trackBed(points, top, (_x, _z, p, _c, n) => { if (n[1] === 1 && p.every((_, i) => i % 3 !== 1 || Math.abs(p[i] - top(p[i - 1], p[i + 1]) - BED_LEVELS[0]) < 1e-6)) slab.push(p); });
   // výška desky v bodě: trojúhelník, ve kterém bod leží
@@ -373,4 +360,64 @@ it('výstup z lanovky na Petříně přesune cíl kamery na hráče před rig.sn
   expect(targetAtSnap!.x).toBeCloseTo(player.pos.x, 6);
   expect(targetAtSnap!.y).toBeCloseTo(player.pos.y, 6);
   expect(targetAtSnap!.z).toBeCloseTo(player.pos.z, 6);
+});
+
+/** nejvyšší vodorovná nebo šikmá plocha sítě v bodě pod výškou `below` */
+const topAt = (h: { position: number[]; normal: number[] }, x: number, z: number, below = Infinity): number => {
+  let top = -Infinity;
+  for (let i = 0; i < h.position.length; i += 9) {
+    if (h.normal[i + 1] < 0.1) continue;
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = h.position.slice(i, i + 9), det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 1e-9) continue;
+    const p = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, q = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det, y = p * ay + q * by + (1 - p - q) * cy;
+    if (p >= -1e-6 && q >= -1e-6 && p + q <= 1 + 1e-6 && y < below) top = Math.max(top, y);
+  }
+  return top;
+};
+
+it('v horní hale mají schody plnou šířku až ke zdi, svah do ní nezasahuje a madlo jde rovnoběžně se stupni', () => {
+  const { pose, sides } = stations.get('Petřín')!, hall = hallOf('Petřín', pose, sides), [door] = HALLS['Petřín'].doors;
+  for (const p of sides) for (let d = -8.35; d <= 8.35; d += 0.17) {
+    const tread = p.heightAt(...p.world(PLATFORM_EDGE + 0.5, d))!;
+    for (const u of [PLATFORM_EDGE + 0.05, 2, 2.6, 3, 3.15]) {
+      const at = p.world(u, d);
+      expect(p.heightAt(...at), `${p.side} ${d} ${u}`).toBe(tread);
+      expect(ground(...at), `dno ${p.side} ${d} ${u}`).toBeLessThan(tread + 0.05); // poslední stupeň u portálu je v úrovni dna
+      expect(topAt(hall, ...at, tread + 0.8), `podlaha haly ${p.side} ${d} ${u}`).toBeLessThan(tread);
+    }
+    // terén se kreslí až pod zdí, u dveří do parku je z něj práh
+    const sill = p.side === door.side && d < -6.6;
+    expect(inPetrinCut(...p.world(sill ? 3.15 : HALL_HALF + 0.05, d)), `výřez ${p.side} ${d}`).toBe(true);
+    if (p.side === door.side && d < door.b + 0.2 || Math.abs(d) > 8.2) continue;
+    const rail = topAt(hall, ...p.world(HALL_HALF - 0.09, d), tread + 1.6) - tread;
+    expect(rail, `madlo ${p.side} ${d}`).toBeGreaterThan(0.93); expect(rail, `madlo ${p.side} ${d}`).toBeLessThan(1.18);
+  }
+});
+
+it('schody v Nebozízku mají zábradlí po obou stranách a označník stojí vedle nich', () => {
+  const { pose, sides: [p] } = stations.get('Nebozízek')!, S = p.treads.filter((t) => t.u), foot = S[0], [inner, outer] = PLATFORM_SITES['Nebozízek'].stairs, s = Math.sin(pose.heading), c = Math.cos(pose.heading);
+  for (const u of [inner, outer]) for (let d = foot.a + 0.3; d < S[S.length - 1].a - 0.1; d += 0.3) {
+    const a = p.world(u - 0.2, d), b = p.world(u + 0.2, d), cross = (q: { ax: number; az: number; bx: number; bz: number }) => {
+      const side = (x: number, z: number, x0: number, z0: number, x1: number, z1: number) => (x1 - x0) * (z - z0) - (z1 - z0) * (x - x0);
+      return side(...a, q.ax, q.az, q.bx, q.bz) * side(...b, q.ax, q.az, q.bx, q.bz) < 0 && side(q.ax, q.az, ...a, ...b) * side(q.bx, q.bz, ...a, ...b) < 0;
+    };
+    expect(p.segs.some(cross), `${u} ${d}`).toBe(true);
+  }
+  const at = signSpot('Nebozízek', pose)!, u = Math.abs(c * (at.x - pose.x) - s * (at.z - pose.z)), d = s * (at.x - pose.x) + c * (at.z - pose.z);
+  expect(u).toBeGreaterThan(outer + 0.6); expect(d).toBeGreaterThan(foot.a + 0.5);
+});
+
+it('v průchodu pod Nebozízkem nevykukuje bok desky mostu před dolní zdí', () => {
+  const mesh = (name: string, p: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial()); m.name = name; return m; };
+  const slab: number[] = [], points = Array.from({ length: 40 }, (_, i) => { const s = 280 + i * 1.5, [x, z, h] = track.sample(s); return { x, z, nx: Math.cos(h), nz: -Math.sin(h), s }; });
+  trackBed(points, ground, (_x, _z, p) => { slab.push(...p); });
+  const scene = [mesh('deska', slab), mesh('nástupiště', stations.get('Nebozízek')!.sides[0].position)], ray = new THREE.Raycaster();
+  // pohled od schodů z výšky očí (snímek schody-nastupiste) na horní část dolní zdi průchodu
+  const cam = new THREE.PerspectiveCamera(65, 1280 / 720, 0.1, 100); cam.position.set(-1583.39, 89.59, 590.6); cam.lookAt(-1577.09, 87.59, 583.86); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  let wall = 0;
+  for (let x = 708; x <= 760; x += 3) for (let y = 402; y <= 440; y += 3) {
+    ray.setFromCamera(new THREE.Vector2(x / 640 - 1, 1 - y / 360), cam); const hit = ray.intersectObjects(scene)[0];
+    expect(hit?.object.name, `${x} ${y}`).not.toBe('deska'); if (hit) wall++;
+  }
+  expect(wall).toBeGreaterThan(100);
 });

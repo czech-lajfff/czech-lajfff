@@ -1,6 +1,7 @@
 import { kosarekGrass, kosarekStone, tollBankGrass, tollBankStone } from './kosarekBank';
 import { tunnelPaving } from './vysehradStreet';
 import { bastionLawn } from './vysehradBank';
+import { FUNICULAR_LAWN } from './petrinCut';
 // Malování textury země (plochy, silnice, koleje, stíny budov) do 2D canvasu. Běží ve workeru
 // do OffscreenCanvas: přehledová textura celého města (z overview.bin + LOD obrysů) a detailní textura
 // okna kolem hráče (z načtených dlaždic). Řádek 0 obrázku = minZ (sever), sloupec 0 = minX.
@@ -213,7 +214,7 @@ export function paintGround(g: Ctx2D, rect: Rect, S: number, L: PaintLayers): vo
     g.fill('evenodd');
     mask?.polygon(a.k === 'flowerbed' ? closeNotches(a.p) : a.p, a.holes ?? [], areaMaterial(a));
   }
-  for (const p of [bastionLawn, kosarekGrass, kosarekStone, tollBankStone, tollBankGrass]) if (hit(p,0)) {
+  for (const p of [bastionLawn, FUNICULAR_LAWN, kosarekGrass, kosarekStone, tollBankStone, tollBankGrass]) if (hit(p,0)) {
     g.beginPath();
     pathPoly(p);
     g.fillStyle = p === kosarekStone || p === tollBankStone ? '#a09786' : AREA_COLORS.grass;

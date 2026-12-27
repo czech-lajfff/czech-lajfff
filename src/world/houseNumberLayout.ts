@@ -6,6 +6,7 @@ import { surveyedCornerCode } from './surveyedCornerFronts';
 import { SHOP_PACK_MIN, shopFrontsForRing, shopFrontOpenings } from './shopFrontPlan';
 import { isCornerProfile, buildingStyle, facadeRoofHeight, type PlacedBuilding } from './buildingGeometry';
 import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
+import { WIEHL, wiehlGroundOpenings } from './wiehl';
 import { isOpenCanopy } from './openCanopy';
 import { arcadeOpenings } from './arcades';
 import { cladStyle, HALL_STYLE, lowFacadeShell, MIN_PORTAL_WALL, MIN_STUCCO_WALL, parterOpenings, PARTER_H, streetRise, wallRuns, type WallRect } from './facade';
@@ -102,9 +103,11 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
       const profiled = profile && (isCornerProfile(profile.code)
         ? surveyedCornerCode(profile.code, true, ax, az, bx, bz) : !(shop && districtBandProfile(rec.id)));
       const packed = profiled ? undefined : fronts?.get(edge);
-      const openings = !hasParter ? [] : packed !== undefined && packed >= SHOP_PACK_MIN
+      const wiehlOpenings = rec.id === WIEHL && (edge === 0 || edge === 2 || edge === 3)
+        ? wiehlGroundOpenings(len, edge, b.passage?.opens[0][edge]) : undefined;
+      const openings = wiehlOpenings ? wiehlOpenings : !hasParter ? [] : packed !== undefined && packed >= SHOP_PACK_MIN
         ? shopFrontOpenings(packed) : parterOpenings(runLen, shop && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL);
-      const rects = openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
+      const rects = wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
       for (const [u0, u1] of arc?.spans.get(edge) ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
       for (const [u0, u1] of b.passage?.opens[0][edge] ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
 

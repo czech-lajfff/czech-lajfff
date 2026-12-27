@@ -640,6 +640,16 @@ export class Bridges {
   readonly kampaStairs: StairRun[] = [];
   /** stěny pro kolizi (pilíře na souši, schodiště na Kampu), přidá Collision */
   readonly walls: { ax: number; az: number; bx: number; bz: number; base: number; top: number }[] = [];
+  /** konec parapetu a roh nástupu ke Kampě; kolize klínu zůstává v closeKampaWedge */
+  private kampaLandingJoins: { kx: number; kz: number; px: number; pz: number; y: number }[] = [];
+  /** trojúhelníky zábradlí schodů na Kampu, zblízka a zdálky */
+  kampaRailTriangles = { close: 0, far: 0 };
+  /** čáry nakresleného zábradlí schodů na Kampu (test) */
+  readonly kampaRailLines: { ax: number; az: number; bx: number; bz: number; ha: number; hb: number }[] = [];
+  /** kamenné sloupky zábradlí schodů na Kampu (test) */
+  readonly kampaRailPosts: { x: number; z: number; y: number }[] = [];
+  /** trojúhelníky kvádrů schodiště na Kampu (test rozpočtu) */
+  kampaStairTriangles = 0;
 
   /** Statická čela kleneb a půdorysy pilířů pro lodě (oddělená mřížka Collision). */
   readonly navigationWalls: Bridges['walls'] = [];
@@ -731,6 +741,7 @@ export class Bridges {
     const pavingTreads: THREE.BufferGeometry[] = [];
     const stoneGeo: THREE.BufferGeometry[] = [];
     const railGeo: THREE.BufferGeometry[] = [];
+    const kampaRailFar: THREE.BufferGeometry[] = [];
     /** zábradlí u okruhu na Malovance, spojí se do průběžných linií až po položení všech desek */
     const fence: RailPiece[] = [];
     this.stefanik = prepareStefanik(world, terrain);
@@ -1746,6 +1757,7 @@ export class Bridges {
     if (charles) {
       this.addStairs(charles.stairs, terrain, stoneGeo);
       this.closeKampaWedge(charles.stairs);
+      this.addKampaRails(charles.stairs, railGeo, stoneGeo, kampaRailFar);
     }
     // Jedna dávka mostů, po oblastech zvlášť přepínáme detaily a ořezáváme podle záběru.
     // Vzdálená geometrie vynechává zábradlí a parapety.
@@ -1782,6 +1794,7 @@ export class Bridges {
     add(soffitGeo, soffitMat.color, true);
     add(stoneGeo, stoneMat.color, false);
     add(railGeo, railMat.color, false);
+    add(kampaRailFar, railMat.color, true, false, true);
     add(funicular.flatMap((f) => f.rails), railMat.color, true);
     add(panels.map(panelRail), new THREE.Color(PANEL_RAIL_COLOR), false);
     add(balusterGeo, railMat.color, false);
@@ -2000,6 +2013,7 @@ export class Bridges {
    */
   private closeKampaWedge(runs: StairRun[]): void {
     if (runs.length < 7) return;
+    this.kampaLandingJoins.length = 0;
     const pad = runs[runs.length - 1];
     const top = Math.max(...runs.map((r) => r.hb)) + 1.2;
     const pdx = pad.bx - pad.ax, pdz = pad.bz - pad.az, plen = Math.hypot(pdx, pdz) || 1;
@@ -2040,6 +2054,9 @@ export class Bridges {
         ax: stairHit.x, az: stairHit.z, bx: parapetHit.x, bz: parapetHit.z,
         base: base - 0.5, top,
       });
+      const kampa = Math.hypot(edge.ax - px, edge.az - pz) >= Math.hypot(edge.bx - px, edge.bz - pz)
+        ? { x: edge.ax, z: edge.az } : { x: edge.bx, z: edge.bz };
+      this.kampaLandingJoins.push({ kx: kampa.x, kz: kampa.z, px, pz, y: base });
       const gap = Math.hypot(parapetHit.x - px, parapetHit.z - pz);
       if (gap > 1e-3) {
         const reach = Math.min(0.3, gap);
@@ -2055,12 +2072,136 @@ export class Bridges {
   }
 
   /**
+   * Zábradlí schodů na Kampu podle dnešního stavu: kovové pruty na straně ke Kampě, podesty, nástup a roh
+   * u parapetu. Strana horních ramen k mostu i okraj mezipodesty k mostu zůstávají kamenné. Madla jsou
+   * stejná jako u věže, pruty mají týž rozměr a rozestup, kreslí se však čtyřmi stěnami kvůli rozpočtu.
+   */
+  private addKampaRails(
+    runs: StairRun[],
+    railGeo: THREE.BufferGeometry[],
+    stoneGeo: THREE.BufferGeometry[],
+    farGeo: THREE.BufferGeometry[],
+  ): void {
+    if (runs.length < 7) return;
+    const charles = this.named.find((line) => line.name === 'Karlův most');
+    if (!charles) return;
+    const railBefore = railGeo.length, stoneBefore = stoneGeo.length;
+    const deck = { pts: charles.pts, heights: charles.heights, hw: charles.hw };
+    const foot = runs[0];
+    const lines: { ax: number; az: number; bx: number; bz: number; ha: number; hb: number }[] = [];
+    const frame = (r: StairRun) => {
+      const dx = r.bx - r.ax, dz = r.bz - r.az, len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len, uz = dz / len;
+      const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+      let nx = -uz, nz = ux;
+      const hit = nearestOnDeck([deck], mx, mz);
+      if (hit && nx * (mx - hit.px) + nz * (mz - hit.pz) < 0) { nx = -nx; nz = -nz; }
+      return { ux, uz, nx, nz, len };
+    };
+    const push = (ax: number, az: number, bx: number, bz: number, ha: number, hb: number) => {
+      if (Math.hypot(bx - ax, bz - az) < 0.05) return;
+      lines.push({ ax, az, bx, bz, ha, hb });
+    };
+    runs.forEach((r, i) => {
+      if (i === runs.length - 1) return;
+      const { ux, uz, nx, nz, len } = frame(r);
+      const kind = i % 3;
+      if (kind === 0) {
+        const o = r.hw, pad = runs[i + 1], edge = len - pad.hw;
+        // Stupně končí na hraně podesty; dál je madlo vodorovně ve výšce hb.
+        push(r.ax + nx * o, r.az + nz * o, r.ax + ux * edge + nx * o, r.az + uz * edge + nz * o, r.ha, r.hb);
+        push(r.ax + ux * edge + nx * o, r.az + uz * edge + nz * o, r.ax + ux * (len + r.hw) + nx * o, r.az + uz * (len + r.hw) + nz * o, r.hb, r.hb);
+      } else if (kind === 2) {
+        const o = r.hw, pad = runs[runs.length - 1], edge = len - pad.hw;
+        push(r.ax + ux * r.hw + nx * o, r.az + uz * r.hw + nz * o, r.ax + ux * edge + nx * o, r.az + uz * edge + nz * o, r.ha, r.hb);
+        push(r.ax + ux * edge + nx * o, r.az + uz * edge + nz * o, r.bx + nx * o, r.bz + nz * o, r.hb, r.hb);
+      } else {
+        const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+        const side = -uz * (mx - foot.ax) + ux * (mz - foot.az) >= 0 ? 1 : -1;
+        const px = -uz * side * r.hw, pz = ux * side * r.hw;
+        push(r.ax - ux * r.hw + px, r.az - uz * r.hw + pz, r.bx + ux * r.hw + px, r.bz + uz * r.hw + pz, r.ha, r.hb);
+      }
+    });
+    // Nástup: zábradlí od rohu ke Kampě ke sloupku u parapetu. Mezera k parapetu je kamenná zídka.
+    const walls: { ax: number; az: number; bx: number; bz: number; y: number }[] = [];
+    {
+      const pad = runs[6];
+      const { nx, nz } = frame(pad);
+      for (const side of [-1, 1]) {
+        const kx = pad.ax + nx * pad.hw * side, kz = pad.az + nz * pad.hw * side;
+        const bx = pad.bx + nx * pad.hw * side, bz = pad.bz + nz * pad.hw * side;
+        let join = this.kampaLandingJoins[0], best = Infinity;
+        for (const item of this.kampaLandingJoins) {
+          const d = Math.hypot(item.px - bx, item.pz - bz);
+          if (d < best) { best = d; join = item; }
+        }
+        if (!join) continue;
+        const ex = bx - kx, ez = bz - kz, el = Math.hypot(ex, ez) || 1;
+        const along = ((join.px - kx) * ex + (join.pz - kz) * ez) / el;
+        const postAlong = Math.max(0.6, along - 0.4);
+        const qx = kx + ex / el * postAlong, qz = kz + ez / el * postAlong;
+        push(kx, kz, qx, qz, pad.ha, pad.ha);
+        walls.push({ ax: join.px, az: join.pz, bx: qx, bz: qz, y: pad.ha });
+      }
+    }
+
+    const posts = new Map<string, { x: number; z: number; y: number }>();
+    const mark = (x: number, z: number, y: number) => {
+      const key = `${x.toFixed(2)},${z.toFixed(2)}`;
+      const prev = posts.get(key);
+      if (!prev || y > prev.y) posts.set(key, { x, z, y });
+    };
+    for (const line of lines) {
+      mark(line.ax, line.az, line.ha);
+      mark(line.bx, line.bz, line.hb);
+    }
+    for (const line of lines) {
+      const dx = line.bx - line.ax, dz = line.bz - line.az, gap = Math.hypot(dx, dz);
+      const rise = line.hb - line.ha, pitch = Math.atan2(rise, gap);
+      const yaw = Math.atan2(dx, dz);
+      for (const h of [0.16, 1.06]) {
+        // Čtyři boční stěny: čela 6 × 8 cm v rozpočtu nejsou vidět, index kvádru se nesmí měnit.
+        const rail = box(0.06, 0.08, Math.hypot(gap, rise));
+        rail.setIndex(Array.from(rail.index!.array).slice(0, 24));
+        railGeo.push(rail.rotateX(-pitch).rotateY(yaw)
+          .translate((line.ax + line.bx) / 2, (line.ha + line.hb) / 2 + h, (line.az + line.bz) / 2));
+      }
+      const n = Math.max(1, Math.ceil(gap / 0.22));
+      for (let j = 0; j <= n; j++) {
+        const t = j / n, px = line.ax + dx * t, pz = line.az + dz * t;
+        if ([...posts.values()].some((post) => Math.hypot(post.x - px, post.z - pz) < 0.16)) continue;
+        railGeo.push(railBar(px, line.ha + rise * t + 0.55, pz));
+      }
+      farGeo.push(sideWall({ ax: line.ax, az: line.az, bx: line.bx, bz: line.bz, ha: line.ha, hb: line.hb, hw: 0 }, 0, 1.1, 0.1));
+    }
+    for (const post of posts.values()) {
+      stoneGeo.push(box(0.28, 1.38, 0.28).translate(post.x, post.y + 0.69, post.z));
+    }
+    for (const wall of walls) {
+      const seg = { ax: wall.ax, az: wall.az, bx: wall.bx, bz: wall.bz, ha: wall.y, hb: wall.y, hw: 0 };
+      stoneGeo.push(kampaMasonry(sideWall(seg, 0, 1.1, 0.5, 0, 0), CHARLES_STONE.wall));
+      stoneGeo.push(kampaMasonry(sideWall(seg, 0, 0.14, 0.6, 1.1, 0), CHARLES_STONE.wall));
+      farGeo.push(sideWall(seg, 0, 1.24, 0.5, 0, 0));
+    }
+    const tris = (geos: THREE.BufferGeometry[]) => geos.reduce((n, g) => n + (g.index ? g.index.count : g.attributes.position.count) / 3, 0);
+    this.kampaRailLines.length = 0;
+    this.kampaRailLines.push(...lines);
+    this.kampaRailPosts.length = 0;
+    this.kampaRailPosts.push(...posts.values());
+    this.kampaRailTriangles = {
+      close: tris(railGeo.slice(railBefore)) + tris(stoneGeo.slice(stoneBefore)),
+      far: tris(farGeo),
+    };
+  }
+
+  /**
    * Schodiště na Kampu: ramena po schodech (kvádr od terénu po stupeň), podesty a nástup jako plné bloky; plochy
    * pro výšku povrchu (deckAt, po rameni plynulý sklon) a stěny kolize na volných stranách (vnější strana dolních
    * ramen kromě paty, obě strany horních ramen až k nástupu, okraje podest). Strana horních ramen ke Kampě drží
    * i chodce na dolním rameni, který by jinak vešel do plné střední zdi.
    */
   private addStairs(runs: StairRun[], terrain: Terrain, out: THREE.BufferGeometry[]): void {
+    const before = out.length;
     const top = Math.max(...runs.map((r) => r.hb)) + 1.2;
     const foot = runs[0];
     runs.forEach((r, i) => {
@@ -2084,7 +2225,8 @@ export class Bridges {
         g.rotateY(ang);
         const t = (t0 + t1) / 2;
         g.translate(r.ax + dx * t, (y + base) / 2, r.az + dz * t);
-        out.push(g);
+        if (i === runs.length - 1) clipKampaLanding(g, this.charlesBody);
+        out.push(kampaMasonry(g, i === runs.length - 1 ? CHARLES_PAVING : KAMPA_STAIR_TOP));
       };
       if (r.steps > 0) {
         // Rameno končí na hraně podesty. Horní ramena také začínají až za mezipodestou.
@@ -2128,6 +2270,7 @@ export class Bridges {
         this.walls.push({ ax: r.ax - ux * r.hw + px, az: r.az - uz * r.hw + pz, bx: r.bx + ux * r.hw + px, bz: r.bz + uz * r.hw + pz, base: base - 0.5, top });
       }
     });
+    this.kampaStairTriangles = out.slice(before).reduce((n, g) => n + (g.index ? g.index.count : g.attributes.position.count) / 3, 0);
   }
 
   /** Souvislá plocha na opěrné zdi (`malovankaPlates.ts`): vršek, boky, podhled, vozovky a jedno zábradlí po volném okraji. */
@@ -2700,6 +2843,8 @@ export function iceGuard(x: number, z: number, ax: number, az: number, hw: numbe
  * trojúhelníků i vykreslení). Zdivo se od kamene ostatních mostů liší jen o odstín, aby ho shader poznal.
  */
 const CHARLES_STONE = { wall: new THREE.Color('#70665a'), roof: new THREE.Color('#3d382f'), vault: new THREE.Color('#bcae98') };
+/** nášlapy schodů na Kampu: stejný kámen jako dosud, kresbu kvádrů dostanou jen svislé líce */
+const KAMPA_STAIR_TOP = new THREE.Color('#6e655a');
 /** klenáky: červená 0,9 a zelená 0,14 = klíč vzoru, modrá = pořadí klenáku / 128 */
 const CHARLES_RING = 0.14;
 /** celé geometrii dá jednu vlastní barvu vrcholů */
@@ -2715,6 +2860,23 @@ const stoneSides = (g: THREE.BufferGeometry, top: THREE.Color): THREE.BufferGeom
   for (let i = 0; i < n.count; i++) if (Math.abs(n.getY(i)) < 0.3) g.attributes.color.setXYZ(i, w.r, w.g, w.b);
   return g;
 };
+/** schody na Kampu: svislé líce jako zdivo mostu, vodorovné plochy podle `top`; shader kreslí řady podle světové výšky */
+const kampaMasonry = (g: THREE.BufferGeometry, top: THREE.Color): THREE.BufferGeometry => stoneSides(g, top);
+/** nástup nesmí přesáhnout líc mostovky: hnědá deska by se jinak roztřepila v dlažbě mostu */
+function clipKampaLanding(g: THREE.BufferGeometry, body: Bridges['charlesBody']): void {
+  if (!body) return;
+  const deck = { pts: body.p, heights: body.heights, hw: body.hw };
+  const pos = g.getAttribute('position');
+  let clipped = false;
+  for (let i = 0; i < pos.count; i++) {
+    const hit = nearestOnDeck([deck], pos.getX(i), pos.getZ(i));
+    if (!hit || hit.dist >= deck.hw - 1e-4) continue;
+    const dx = pos.getX(i) - hit.px, dz = pos.getZ(i) - hit.pz, d = Math.hypot(dx, dz) || 1;
+    pos.setXYZ(i, hit.px + dx / d * deck.hw, pos.getY(i), hit.pz + dz / d * deck.hw);
+    clipped = true;
+  }
+  if (clipped) g.computeVertexNormals();
+}
 /** okap krytu zhlaví: v polovině výšky mezi hladinou a mostovkou */
 const headTop = (water: number, deck: number): number => water + (deck - water) * 0.5;
 /**
@@ -3685,6 +3847,32 @@ ${CHARLES_GLSL}`)
 /** Rohy a normály kvádru v pořadí `BoxGeometry` bez dělení stěn. */
 const BOX_CORNERS = new THREE.BoxGeometry(2, 2, 2);
 /** Totéž co `BoxGeometry` bez uv a skupin (dávka mostů je nemá); mosty jich při startu staví tisíce. */
+/** Svislý prut 0,04 × 1,1 × 0,04: čtyři boční stěny, 8 trojúhelníků. */
+export function railBar(x: number, y: number, z: number): THREE.BufferGeometry {
+  const hw = 0.02, y0 = y - 0.55, y1 = y + 0.55;
+  const faces: [number, number, number, number, number, number][] = [
+    [hw, 0, 0, 1, 0, 0], [-hw, 0, 0, -1, 0, 0], [0, 0, hw, 0, 0, 1], [0, 0, -hw, 0, 0, -1],
+  ];
+  const pos = new Float32Array(48), nor = new Float32Array(48), idx = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15];
+  faces.forEach(([ox, , oz, nx, ny, nz], f) => {
+    const tx = oz === 0 ? 0 : hw, tz = ox === 0 ? 0 : hw;
+    const corners = [
+      [x + ox - tx, y0, z + oz - tz], [x + ox + tx, y0, z + oz + tz],
+      [x + ox + tx, y1, z + oz + tz], [x + ox - tx, y1, z + oz - tz],
+    ];
+    if (nx > 0 || nz < 0) corners.reverse();
+    corners.forEach((c, i) => {
+      const o = (f * 4 + i) * 3;
+      pos[o] = c[0]; pos[o + 1] = c[1]; pos[o + 2] = c[2];
+      nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz;
+    });
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return g.setIndex(idx);
+}
+
 function box(w: number, h: number, d: number): THREE.BufferGeometry {
   if (!(w > 0 && h > 0 && d > 0)) return new THREE.BoxGeometry(w, h, d);
   const corners = BOX_CORNERS.attributes.position.array, pos = new Float32Array(corners.length);

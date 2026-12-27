@@ -16,17 +16,17 @@ import { UltraCars } from '../../src/vehicles/ultra/UltraCars';
 const g = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 40 }) : () => {}), set: () => true });
 const canvas = { createElement: () => ({ getContext: () => g }) };
 
+// Podrobná karoserie se na pomalém runneru staví skoro pět sekund a rozdělit nejde. Testy ji jen
+// čtou, proto se všechny tři úrovně postaví jednou při načtení souboru.
+vi.stubGlobal('document', canvas);
+const shells = (['near', 'mid', 'far'] as const).map((level) => packShell('sedan', level));
+vi.unstubAllGlobals();
+
 describe('hořící auto', () => {
   let cars: UltraCars, drawn: string[], call: { carRoot: Group; carCondition: string; bin: unknown; ctx: { camera: PerspectiveCamera }; writeCar(): void };
   const visible = () => { const [solid, glass] = cars.group.children as unknown as { getVisibleAt(i: number): boolean; getMatrixAt(i: number, m: Matrix4): Matrix4 }[];
     return Array.from({ length: 8 }, (_, i) => i).filter((i) => solid.getVisibleAt(i)).map((i) => ({ glass: glass.getVisibleAt(i), at: new Vector3().setFromMatrixPosition(solid.getMatrixAt(i, new Matrix4())) })); };
 
-  const shells: ReturnType<typeof packShell>[] = [];
-  beforeEach(() => { shells.length = 0; }, 5000);
-  for (const level of ['near', 'mid', 'far'] as const) beforeEach(() => {
-    vi.stubGlobal('document', canvas);
-    try { shells.push(packShell('sedan', level)); } finally { vi.unstubAllGlobals(); }
-  }, 5000);
   beforeEach(() => {
     vi.stubGlobal('document', canvas);
     try { cars = new UltraCars(packFleet(shells)); } finally { vi.unstubAllGlobals(); }

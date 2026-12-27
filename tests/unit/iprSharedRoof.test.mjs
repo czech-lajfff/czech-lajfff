@@ -236,14 +236,24 @@ async function start(failed, delay, onDelay) {
   for (const b of list) scene.addLodTile(b.tx, b.tz, b.geo, b.far, b.reserveIpr);
   await next('farDone');
   const ack = (tz, ok = true) => send({ t: 'iprApplied', key: key(tz), ok });
-  const load = async tz => {
+  const request = async tz => {
     send({ t: 'tile', tx: -3, tz });
     const m = await next('iprUpgrade');
     expect(m.mate).toBeUndefined();
     expect(scene.upgradeIpr(key(tz), m.near, m.lod)).toBe(true);
-    ack(tz);
   };
-  return { scene, send, next, ack, load, messages };
+  const load = async tz => { await request(tz); ack(tz); };
+  return { scene, send, next, ack, request, load, messages };
+}
+
+// První dlaždice v prvním workeru běží na studeném kódu a stojí trojnásobek dalších,
+// proto i zahřátí patří k načtení souboru.
+{
+  const warm = await start();
+  await warm.load(0);
+  await warm.next('tile');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 }
 
 const hasJoint = gs => {
@@ -256,14 +266,18 @@ const hasJoint = gs => {
   return false;
 };
 
-for (const first of [0, 1]) preparedTest(`worker aktivuje oba díly najednou, nejdřív z = ${first}`, 4, async function* () {
-  const { scene, load, send, next, ack, messages } = await start();
+for (const first of [0, 1]) preparedTest(`worker aktivuje oba díly najednou, nejdřív z = ${first}`, 7, async function* () {
+  const { scene, load, request, send, next, ack, messages } = await start();
   yield;
+  // Worker druhý díl osadí až při potvrzení, proto jsou žádost, potvrzení a odpověď zvlášť.
   await load(first);
+  yield;
   const old = await next('tile');
   expect(hasJoint(old.geo)).toBe(false);
   yield;
-  await load(1 - first);
+  await request(1 - first);
+  yield;
+  ack(1 - first);
   const together = await next('iprUpgrade');
   const { tx, tz, lod, near, mate } = together;
   expect([tx, tz, mate.tx, mate.tz]).toEqual([-3, 1, -3, 0]);
@@ -274,6 +288,7 @@ for (const first of [0, 1]) preparedTest(`worker aktivuje oba díly najednou, ne
   expect(scene.upgradeIpr(key(1), near, lod, mate)).toBe(true);
   expect(install).toHaveBeenCalledTimes(2);
   ack(tz);
+  yield;
   const last = await next('tile');
   const chunks = [mate, together];
   const geos = chunks.map(c => [c.near ?? last.geo, [c.lod]]);

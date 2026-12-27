@@ -9,7 +9,7 @@ import { FABRIC_COLORS, KNIT, KNIT_VIVID, type Bag, type Fabric, type HeadWear, 
 import type { PlayerLook } from './playerLook';
 import { cleanTraits, traitFace } from './playerTraits';
 
-export const FABRICS = ['cotton', 'knit', 'shell', 'puffer', 'denim', 'leather', 'wool'] as const satisfies readonly Fabric[];
+export const FABRICS = ['cotton', 'knit', 'shell', 'puffer', 'denim', 'leather', 'wool', 'sweat'] as const satisfies readonly Fabric[];
 export const PATTERNS = ['plain', 'stripe', 'check'] as const satisfies readonly Pattern[];
 export const UNDERS = ['tshirt', 'shirt', 'sweater', 'turtleneck'] as const satisfies readonly Wear['under']['kind'][];
 export const FRONTS = ['open', 'closed'] as const;
@@ -75,7 +75,7 @@ export function sanitizePieces(raw: Record<string, unknown>): PlayerPieces {
 }
 
 /** druh svršku tak, jak ho nabízí editor */
-export const TOPS = ['tee', 'tank', 'shirt', 'sweater', 'shell', 'puffer', 'denim', 'leather', 'coat'] as const;
+export const TOPS = ['tee', 'tank', 'shirt', 'sweater', 'hoodie', 'shell', 'puffer', 'denim', 'leather', 'coat'] as const;
 export type Top = (typeof TOPS)[number];
 export const BOTTOMS = ['jeans', 'chino', 'linen', 'shorts', 'pencil', 'aline', 'midi'] as const;
 export type Bottom = (typeof BOTTOMS)[number];
@@ -103,8 +103,8 @@ export interface Outfit {
 
 export function outfitOf(l: PlayerLook): Outfit {
   const c = cutParted(l.cut), outer = c.jacket || c.coat, b = bodyOf(l);
-  const fabric: Fabric = c.coat ? 'wool' : c.jacket ? (l.fabric && ['shell', 'puffer', 'denim', 'leather'].includes(l.fabric) ? l.fabric : 'shell') : l.fabric === 'knit' && l.sleeves === 'long' ? 'knit' : 'cotton';
-  const top: Top = c.coat ? 'coat' : c.jacket ? fabric as Top : fabric === 'knit' ? 'sweater' : l.sleeves === 'long' ? 'shirt' : l.sleeves === 'none' ? 'tank' : 'tee';
+  const fabric: Fabric = c.coat ? 'wool' : c.jacket ? (l.fabric && ['shell', 'puffer', 'denim', 'leather'].includes(l.fabric) ? l.fabric : 'shell') : l.sleeves === 'long' && (l.fabric === 'knit' || l.fabric === 'sweat') ? l.fabric : 'cotton';
+  const top: Top = c.coat ? 'coat' : c.jacket ? fabric as Top : fabric === 'knit' ? 'sweater' : fabric === 'sweat' ? 'hoodie' : l.sleeves === 'long' ? 'shirt' : l.sleeves === 'none' ? 'tank' : 'tee';
   const bottom: Bottom = c.skirt ? l.skirt ?? 'aline' : l.legs === 'bare' ? 'shorts' : l.trousers ?? 'jeans';
   const bare = l.legs === 'bare';
   const own = l.head === undefined ? (c.cap ? (b.hat ? 'hat' : 'beanie') : null) : l.head === 'none' ? null : l.head;
@@ -112,7 +112,7 @@ export function outfitOf(l: PlayerLook): Outfit {
   const head = hooded && fabric !== 'shell' && fabric !== 'puffer' ? null : own;
   return {
     top, bottom, fabric, outer, bare,
-    pattern: outer ? 'plain' : l.pattern ?? 'plain',
+    pattern: outer || fabric === 'sweat' ? 'plain' : l.pattern ?? 'plain',
     closed: outer && l.front === 'closed',
     under: { kind: l.under ?? 'tshirt', color: l.underColor ?? UNDER_COLORS[0], pattern: l.under === 'turtleneck' ? 'plain' : l.underPattern ?? 'plain' },
     shoes: l.footwear === 'sandal' && !bare ? 'sneaker' : l.footwear ?? 'sneaker',
@@ -134,7 +134,7 @@ export function playerWear(l: PlayerLook): Wear | undefined {
   if (!hasPieces(l)) return undefined;
   const o = outfitOf(l);
   return {
-    occasion: 'everyday', fabric: o.fabric, topColor: l.top, pattern: o.pattern, under: o.under, closed: o.closed,
+    occasion: 'everyday', fabric: o.fabric, ...(o.top === 'hoodie' && { hoodie: 'pullover' as const }), topColor: l.top, pattern: o.pattern, under: o.under, closed: o.closed,
     trousers: isSkirt(o.bottom) || o.bottom === 'shorts' ? l.trousers ?? 'chino' : o.bottom, skirt: l.skirt ?? 'aline', tank: o.top === 'tank',
     shoes: o.shoes, sock: o.sock, socks: o.sockColor, head: o.head, headColor: o.headColor, scarf: o.scarf, gloves: o.gloves,
     sunglasses: l.glasses === 'sun', bag: o.bag, bagColor: o.bagColor,
@@ -177,7 +177,7 @@ export function bareHead(l: PlayerLook): PlayerLook {
 export function withTop(l: PlayerLook, top: Top): PlayerLook {
   const s = split(l), o = outfitOf(s), outer = top === 'coat' || top === 'shell' || top === 'puffer' || top === 'denim' || top === 'leather';
   const out: PlayerLook = {
-    ...s, fabric: top === 'coat' ? 'wool' : top === 'sweater' ? 'knit' : outer ? top as PlayerPieces['fabric'] : 'cotton',
+    ...s, fabric: top === 'coat' ? 'wool' : top === 'sweater' ? 'knit' : top === 'hoodie' ? 'sweat' : outer ? top as PlayerPieces['fabric'] : 'cotton',
     sleeves: top === 'tee' ? 'short' : top === 'tank' ? 'none' : 'long',
     cut: top === 'coat' ? 'coat' : outer ? 'jacket' : isSkirt(o.bottom) ? 'skirt' : 'casual',
   };
@@ -208,7 +208,7 @@ export function headsFor(l: PlayerLook): (typeof HEADS)[number][] {
 export function footwearFor(l: PlayerLook): (typeof FOOTWEAR)[number][] {
   return FOOTWEAR.filter((f) => f !== 'sandal' || outfitOf(l).bare);
 }
-export const patternsFor = (l: PlayerLook): readonly Pattern[] => (outfitOf(l).outer ? [] : PATTERNS);
+export const patternsFor = (l: PlayerLook): readonly Pattern[] => { const o = outfitOf(l); return o.outer || o.top === 'hoodie' ? [] : PATTERNS; };
 /** barvy svršku: džínovina a kůže mají vlastní */
 export const topColorsFor = (l: PlayerLook, all: readonly number[]): readonly number[] => FABRIC_COLORS[outfitOf(l).fabric] ?? all;
 
@@ -220,7 +220,7 @@ export function sharedPieces(look: Partial<PlayerLook>): Partial<PlayerLook> {
   if (uniform || !look.cut) return out;
   const o = outfitOf(look as PlayerLook);
   const drop = (...keys: (keyof PlayerPieces)[]) => { for (const k of keys) delete out[k]; };
-  if (!o.outer) { drop('under', 'underColor', 'underPattern', 'front', 'gloves', 'scarf'); }
+  if (!o.outer) { drop('under', 'underColor', 'underPattern', 'front', 'gloves', 'scarf'); if (o.top === 'hoodie') drop('pattern'); }
   else { drop('pattern'); if (!o.closed) drop('front'); else drop('under', 'underColor', 'underPattern'); }
   if (!o.bare) drop('sock', 'sockColor');
   if (o.bottom !== 'pencil' && o.bottom !== 'aline' && o.bottom !== 'midi') drop('skirt');

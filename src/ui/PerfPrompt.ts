@@ -11,6 +11,10 @@ export class PerfPrompt {
   private readonly advisor: PerfAdvisor | null;
   private readonly el = document.getElementById('perf-prompt')!;
   private offer: QualityOffer | null = null;
+  private autoAsked = false;
+  private autoOffer: QualityOffer | null = null;
+  /** nabídka od režimu Auto se ukazuje i s ním */
+  get fromAuto(): boolean { return !!this.offer && this.offer === this.autoOffer; }
   /** zpráva po náhlém konci v Ultra; má přednost před nabídkou nižší kvality */
   private fall: { text: () => string; restore: () => void; quality: Lower } | null = null;
 
@@ -72,6 +76,14 @@ export class PerfPrompt {
     this.translate();
   }
 
+  /** Auto je na dně a pořád nestíhá: jednou za spuštění nabídne Vysokou, samo nepřepne */
+  offerHigh(): void {
+    if (!this.advisor || this.autoAsked) return;
+    this.autoAsked = true;
+    this.offer = this.autoOffer = { from: this.game.settings.quality, to: 'high' } as QualityOffer;
+    this.translate();
+  }
+
   observe(ms: number, loading: boolean): void {
     if (!this.advisor) return;
     const { settings, paused, input } = this.game;
@@ -79,6 +91,8 @@ export class PerfPrompt {
     // s vlastní mezí pod 60 FPS by výzva hlásila pomalý běh pořád
     const limited = settings.fpsLimit > 0 && settings.fpsLimit < 60;
     if (this.offer && this.offer.from !== settings.quality) this.close(false);
+    // nabídka režimu Auto neplatí, když ho mezitím vypnul
+    if (this.fromAuto && !settings.autoQuality) this.close(false);
     if (this.fall && this.fall.quality !== settings.quality) this.close(false);
     const offer = this.advisor.observe(ms, { quality: settings.quality, loading, paused: inMenu || limited, hidden: document.hidden });
     if (offer && !this.fall) {

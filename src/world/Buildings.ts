@@ -15,6 +15,7 @@ import { COVER, type RoofDetail } from './roofDetails';
 import { RoofBatch } from './RoofBatch';
 import { applyLampLight } from './lampLight';
 import { GLASS_DOME_FACADE, TERMINAL_FACADE } from './terminalFacade';
+import { opukaCommonGLSL, opukaGLSL, opukaTest } from './opukaWall';
 import { CHURCH_SOLID_WALL_FLAG, TOWER_FLAG, TOWER_PITCH } from './landmarkRules';
 import { STATION_VENT_FACADE } from './stationVentsFacade';
 import { PROFILE_FLAG, PROFILE_STYLE_FLAG, profileFacadeGLSL } from './modernFacadeProfile';
@@ -254,7 +255,7 @@ uniform highp int uRoomsOpen, uDiningOpen; uniform vec4 uShopShutterLine; unifor
 ${nightOnly('varying vec3 vHackWorld; varying float vLampHeight;')}
 ${surfaceAtlasGlsl}
 float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
-${roomOpenGlsl}${diningRoomGLSL}${GLASS_GLSL}${STREET_MIRROR_GLSL}`)
+${opukaCommonGLSL}${roomOpenGlsl}${diningRoomGLSL}${GLASS_GLSL}${STREET_MIRROR_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float gRoom = 0.0; // za sklem je nakreslená 1 = místnost, 2 = výloha se zbožím, ta v noci nečerná
 vec3 gPane = vec3(0.0); // okno a tabulka skla, podle nich se skla liší náklonem
@@ -341,6 +342,8 @@ ${PITCHED_ROOF}${roofFragment}
   } else {
     ${profileFacadeGLSL}
   }
+} else if ${opukaTest} {
+${opukaGLSL}
 ${ORDINARY_WALLS}
   float u = vFac.x, v = vFac.y;
   // Add fine plaster only to ordinary facades; existing windows, surrounds and special sgraffito remain unchanged.
@@ -597,6 +600,7 @@ if (glass > 0.0 && (vFac.y > 0.0 || modelPane)) {
 }
 #endif
 #include <opaque_fragment>`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif ${opukaTest} normal = opukaNormal(normal, -vViewPosition, gOpuka);`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.14, 0.01) * fireGlow * 0.72 + diffuseColor.rgb * vec3(1.0, 0.3, 0.05) * min(fireSpill, 1.0) * 0.55;' + nightOnly(`totalEmissiveRadiance += litCol * lit * uNight * 0.9;
 if ${passageGLSL(PASSAGE_FIXTURE)} totalEmissiveRadiance += vec3(1.0, 0.73, 0.42) * uNight * 1.5;
 // odraz pouličních lamp na spodních patrech (v noci stěny ulic nejsou černé)

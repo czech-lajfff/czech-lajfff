@@ -1,13 +1,14 @@
-// Zářez lanovky pod lávkou u Hladové zdi (OSM 364013303, #1344): trať tu ve skutečnosti leží 3–4 m pod okolním svahem. Výškopis
-// hry má síť 10 m a zářez zahladil, proto se terén uvnitř obrysu nekreslí a dno se svahy staví transit/petrinCutBanks.ts.
-// Hloubka u lávky je z DMR 5G (ČÚZK, CC BY 4.0) čteného po 0,5 m; soubor terrain.bin se nemění. Čistá logika i pro worker.
+// Zářez lanovky pod lávkou u Hladové zdi (OSM 364013303, #1344) a pod horní stanicí: trať tu ve skutečnosti leží 3–4 m pod okolním
+// svahem. Výškopis hry má síť 10 m a zářez zahladil, proto se terén uvnitř obrysu nekreslí a dno se svahy staví transit/petrinCutBanks.ts.
+// Prvních dvacet metrů za mostem je to naopak nízký násep. Výšky dna jsou v data/petrinHeights.ts. Čistá logika i pro worker.
+import { PETRIN_BRIDGE_TOP } from '../data/petrinHeights';
 
 /** přímá osa trasy PID v horní polovině trati: bod se staničením 400 m a směr do kopce; `u` je kladné vlevo při jízdě nahoru (na jih) */
 const O = { x: -1671.189, z: 600.627, s: 400 }, DX = -0.978915, DZ = 0.204269;
-/** konce zářezu (m trati): na nich dno plynule přechází do terénu */
-export const PETRIN_CUT_FROM = 380, PETRIN_CUT_TO = 464;
-/** nejnižší místo pod horní hranou lávky: staničení, výška dna a sklon trati */
-export const PETRIN_CUT_BRIDGE = { s: 422.8, y: 121.95, grade: 0.37 } as const;
+/** konce obrysu (m trati): horní opěra mostu a zadní stěna haly Petřín */
+export const PETRIN_CUT_FROM = PETRIN_BRIDGE_TOP, PETRIN_CUT_TO = 483.2;
+/** portál horní stanice (uvnitř tloušťky čelní zdi); dál je místo svahů hala */
+export const PETRIN_PORTAL = 466.15;
 /** polovina dna (deska a žlab) */
 export const PETRIN_CUT_FLOOR = 2.6;
 
@@ -16,10 +17,15 @@ export const PETRIN_CUT_FLOOR = 2.6;
  * zůstává trať na trase PID, aby se neposunula nástupiště a haly.
  */
 const AXIS = [[286, 0], [330, -1.5], [371, -1.8], [424, -2.2], [464, 0]] as const;
-/** okraj svahů od osy koleje: [staničení, vpravo (−), vlevo (+)]; u lávky stojí svislé opěry a výřez je nejužší */
-const EDGE = [[380, 3.1, 3.4], [398, 4.4, 5.2], [411, 5.2, 5.6], [414.6, 3.05, 3.05], [425, 3.05, 3.05], [428.5, 5, 5.2], [446, 4, 4.6], [464, 3.1, 3.3]] as const;
-/** opěry pod lávkou */
-export const PETRIN_ABUTMENT = [EDGE[3][0], EDGE[4][0]] as const;
+/**
+ * Okraj svahů od osy koleje: [staničení, vpravo (−), vlevo (+)]. Do 384. metru jsou to boky náspu, dál cihlové zdi až pod lávku
+ * u Hladové zdi, nad ní svahy; u lávky a před portálem stojí svislé zdi a výřez je nejužší. V hale sahá pod její zdi, jinak by terén zasahoval na nástupiště; u dveří do parku je z něj práh.
+ */
+const EDGE = [[364, 6.9, 5.4], [376, 6.2, 3.7], [384, 5, 3.7], [387, 4.4, 3.05], [396, 3.05, 3.05], [414.6, 3.05, 3.05], [425, 3.05, 3.05], [428.5, 5.4, 5.6], [446, 6, 6.4], [457, 6, 6.4], [461, 3.05, 3.05], [466.15, 3.05, 3.05], [466.25, 3.4, 3.4], [481.3, 3.4, 3.4], [481.5, 3.4, 3.17], [483.2, 3.4, 3.17]] as const;
+/** začátek cihlových zdí zářezu [vpravo, vlevo]: níž je terén pod úrovní trati. Vedou až k opěrám lávky. */
+export const PETRIN_BRICK_FROM = [396, 387] as const;
+/** úseky se zdmi bez koruny: opěry pod lávkou a křídla portálu */
+export const PETRIN_WALLS = [[414.6, 425], [461, 466.15]] as const;
 
 /** hladká křivka body [x, y, sklon]; bez sklonu má monotónní průběh a na koncích je vodorovná */
 export function curve(points: readonly (readonly number[])[], x: number): number {
@@ -58,6 +64,9 @@ export function petrinEdges(s: number): [number, number] {
 const KNOTS: readonly (readonly [number, number, number])[] = EDGE.map(([s, right, left]) => [s, petrinAxis(s) - right, petrinAxis(s) + left]);
 export const PETRIN_CUT_STATIONS: readonly number[] = EDGE.map(([s]) => s);
 
+/** Trávník pod mostem místo plochy dráhy z OSM (1131217190), která tu vedla pod starou tratí po zemi. */
+export const FUNICULAR_LAWN: readonly number[] = [[280, -5], [363.4, -5], [363.4, 2.2], [280, 2.2]].flatMap(([s, u]) => petrinPoint(s, u));
+
 /** Leží bod v obrysu zářezu rozšířeném o `margin` metrů? */
 export function inPetrinCut(x: number, z: number, margin = 0): boolean {
   const { s, u } = petrinAt(x, z);
@@ -72,7 +81,7 @@ export const PETRIN_CUT_GLSL = `bool inPetrinCut(vec2 p, float margin) {
   float s = ${O.s.toFixed(1)} + dot(p, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), u = dot(p, vec2(${DZ.toFixed(6)}, ${(-DX).toFixed(6)}));
   if (s <= ${PETRIN_CUT_FROM.toFixed(1)} - margin || s >= ${PETRIN_CUT_TO.toFixed(1)} + margin || abs(u) > 9.0) return false;
   vec2 e = vec2(${KNOTS[0][1].toFixed(3)}, ${KNOTS[0][2].toFixed(3)});
-${KNOTS.slice(1).map(([s, a, b], i) => `  e = mix(e, vec2(${a.toFixed(3)}, ${b.toFixed(3)}), clamp((s - ${KNOTS[i][0].toFixed(1)}) / ${(s - KNOTS[i][0]).toFixed(1)}, 0.0, 1.0));`).join('\n')}
+${KNOTS.slice(1).map(([s, a, b], i) => `  e = mix(e, vec2(${a.toFixed(3)}, ${b.toFixed(3)}), clamp((s - ${KNOTS[i][0].toFixed(2)}) / ${(s - KNOTS[i][0]).toFixed(2)}, 0.0, 1.0));`).join('\n')}
   return u > e.x - margin && u < e.y + margin;
 }`;
 
@@ -85,9 +94,12 @@ const TRACK: readonly (readonly [number, number, number])[] = [-1, 106, ...SIDIN
   const c = s < 106 ? (106 - s) * 0.1913 : petrinAxis(s), i = SIDING.findIndex(([q]) => q === s);
   return [s, c - TRACK_HALF, c + TRACK_HALF + (i < 0 ? 0 : SIDING[i][1])];
 });
+/** pod mostem je deska vysoko nad svahem a tráva pod ní roste; u opěr by do ní zasáhla */
+export const UNDER_BRIDGE = [303, 359] as const;
 /** Leží bod na desce trati lanovky? */
 export function onFunicularTrack(x: number, z: number): boolean {
   const { s, u } = petrinAt(x, z);
+  if (s > UNDER_BRIDGE[0] && s < UNDER_BRIDGE[1]) return false;
   const i = TRACK.findIndex(([q]) => s < q);
   if (i < 1) return false;
   const [a, b] = [TRACK[i - 1], TRACK[i]], t = (s - a[0]) / (b[0] - a[0]);
@@ -96,7 +108,7 @@ export function onFunicularTrack(x: number, z: number): boolean {
 export const FUNICULAR_TRACK_GLSL = `bool onFunicularTrack(vec2 p) {
   p -= vec2(${O.x.toFixed(3)}, ${O.z.toFixed(3)});
   float s = ${O.s.toFixed(1)} + dot(p, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), u = dot(p, vec2(${DZ.toFixed(6)}, ${(-DX).toFixed(6)}));
-  if (s < ${TRACK[0][0].toFixed(1)} || s >= ${TRACK[TRACK.length - 1][0].toFixed(1)} || u < -6.0 || u > 24.0) return false;
+  if (s < ${TRACK[0][0].toFixed(1)} || s >= ${TRACK[TRACK.length - 1][0].toFixed(1)} || u < -6.0 || u > 24.0 || (s > ${UNDER_BRIDGE[0].toFixed(1)} && s < ${UNDER_BRIDGE[1].toFixed(1)})) return false;
   vec2 e = vec2(${TRACK[0][1].toFixed(3)}, ${TRACK[0][2].toFixed(3)});
 ${TRACK.slice(1).map(([s, a, b], i) => `  e = mix(e, vec2(${a.toFixed(3)}, ${b.toFixed(3)}), clamp((s - ${TRACK[i][0].toFixed(1)}) / ${(s - TRACK[i][0]).toFixed(1)}, 0.0, 1.0));`).join('\n')}
   return u > e.x && u < e.y;

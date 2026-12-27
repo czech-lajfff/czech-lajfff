@@ -247,7 +247,7 @@ float sleeveFold(vec3 p) {
 const FABRICS: readonly Fabric[] = ['cotton', 'knit', 'shell', 'puffer', 'denim', 'leather', 'wool', 'sweat'], PATTERNS: readonly Pattern[] = ['plain', 'stripe', 'check'], UNDER: readonly Wear['under']['kind'][] = ['tshirt', 'shirt', 'sweater', 'turtleneck'];
 const ROUGH: Partial<Record<Fabric, number>> = { shell: 0.7, puffer: 0.74, leather: 0.52, wool: 0.95, knit: 0.94, sweat: 0.93 };
 /** Svršek podle osobního stylu: látka a vzor, u rozepnuté bundy a kabátu i to, co je pod nimi. `k` = výška postavy / 1,78 m, `shoulder` = výška ramene. */
-export interface WearCut { fabric: Fabric; pattern: Pattern; under?: Wear['under']; /** zapnuto: barva svršku i na vnitřním dílu, vpředu zip, u kabátu léga s knoflíky */ closed?: { color: THREE.Color; buttons: boolean; /** poloviční šířka rozevření zepředu, viz `frontGap` */ gap: number[] }; /** mikina: zip místo kapuce přes hlavu a výška spodního lemu */ sweat?: { zip: boolean; hem: number }; k: number; shoulder: number }
+export interface WearCut { fabric: Fabric; pattern: Pattern; under?: Wear['under']; /** zapnuto: barva svršku i na vnitřním dílu, vpředu zip, u kabátu léga s knoflíky */ closed?: { color: THREE.Color; buttons: boolean; /** poloviční šířka rozevření zepředu, viz `frontGap` */ gap: number[]; /** kde končí klopy, viz `lapelTip` */ tip?: number }; /** bunda a kabát Ultra bez šály: klopy leží na předku a zapnuté se sejdou do V (`markLapels`) */ lapels?: boolean; /** mikina: zip místo kapuce přes hlavu a výška spodního lemu */ sweat?: { zip: boolean; hem: number }; k: number; shoulder: number }
 /** řádky po 5 cm od ramen dolů */
 const GAP_ROWS = 20, GAP_STEP = 0.05;
 const gaps = new WeakMap<THREE.BufferGeometry, number[]>();
@@ -283,11 +283,97 @@ export function frontGap(g: THREE.BufferGeometry, shoulder: number, k: number): 
   gaps.set(g, rows);
   return rows;
 }
+const tips = new WeakMap<THREE.BufferGeometry, number>();
+/** Kde klopy končí: vzdálenost špičky pod ramenem v násobku `k` (0 = svršek je nemá). Pod ní začíná řada knoflíků. */
+export function lapelTip(g: THREE.BufferGeometry, shoulder: number, k: number): number {
+  let tip = tips.get(g);
+  if (tip !== undefined) return tip;
+  const p = g.getAttribute('position'), meta = g.getAttribute('aMeta');
+  tip = 0;
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0 && Math.abs(p.getX(i)) < 0.15 * k && Math.round(meta.getX(i)) === PART.DETAIL && meta.getW(i) > 0.5) tip = Math.max(tip, (shoulder - p.getY(i)) / k);
+  tips.set(g, tip);
+  return tip;
+}
+/** boční stěna klopy (normála ke středu a ne dopředu) ustoupí pod její líc, jinak by od světla odvrácená svítila jako šedomodrý proužek (m) */
+const LAPEL_WALL = 0.006;
+/**
+ * Předek bundy a kabátu: zapnuté okraje se sejdou, ve výstřihu se vnitřní díl vysune do jejich roviny a klopy (`mark` > 0,5)
+ * leží na předku. `at` = poloha, `turned` = normála stažené látky (nenormovaná). Totéž volá obraz (`clothMaterial`), stín
+ * vsedě (`seatDepth`) i společný stín ve stoje (`ultraShade.ts`). Zápis po složkách, test ho překládá do JS.
+ */
+export const FRONT_SHIFT = `
+uniform float uClosed;
+uniform float uLapels;
+uniform float uGap[${GAP_ROWS}];
+uniform vec2 uWearAt;
+void frontShift(vec3 p, vec3 n, float part, float mark, inout vec3 at, inout vec3 turned) {
+  if ((uClosed < 0.5 && uLapels < 0.5) || p.z <= 0.0) return;
+  float ax = abs(p.x), down = (uWearAt.y - p.y) / uWearAt.x, side = p.x < 0.0 ? -1.0 : 1.0, wide = ax / uWearAt.x;
+  bool detail = abs(part - ${PART.DETAIL}.0) < 0.5, top = abs(part - ${PART.TOP}.0) < 0.5, lapel = uLapels > 0.5 && detail && mark > 0.5;
+  if (uLapels > 0.5 && !lapel) {
+    if (detail) {
+      // vnitřní díl pod klopami ustoupí, aby předkem neprorážel; ve výstřihu se po zapnutí nahoře vysune do roviny okrajů
+      float under = smoothstep(0.035, 0.055, wide) * smoothstep(0.02, 0.06, down), away = (n.z < 0.0 ? 0.012 : -0.012) * (1.0 - smoothstep(0.12, 0.16, wide));
+      at += n * (uClosed > 0.5 ? mix(0.01 * (1.0 - smoothstep(0.02, 0.045, wide)) * (1.0 - smoothstep(0.02, 0.1, down)), away, max(under, smoothstep(0.12, 0.2, down))) : away * under * (1.0 - smoothstep(0.2, 0.26, down)));
+    } else if (top) at.z -= 0.007 * uWearAt.x * smoothstep(0.09, 0.13, down) * (1.0 - smoothstep(0.16, 0.19, down)) * (1.0 - smoothstep(0.03, 0.055, wide)); // okraj předku by klopou prorazil
+  }
+  // vnitřní díl vyplní jen výstřih; níž ustoupí za předek, jinak by kolem zipu prosvítal (rub klopy má normálu dovnitř, i ten jde dozadu)
+  if (uLapels < 0.5 && detail) at += n * mix(0.01 * smoothstep(0.045, 0.02, ax), (n.z < 0.0 ? 0.012 : -0.012) * smoothstep(0.16, 0.12, wide), smoothstep(0.12, 0.2, down));
+  else if (uClosed > 0.5 && (lapel || top) && ax < 0.15 * uWearAt.x) {
+    float row = clamp(down / ${GAP_STEP}, 0.0, ${GAP_ROWS - 1}.0 - 0.001), reach = 0.15 * uWearAt.x;
+    int i = int(row);
+    float gap = mix(uGap[i], uGap[i + 1], fract(row)) * smoothstep(0.1, 0.2, down);
+    float pull = (reach + 0.006) / (reach - gap);
+    at.x = side * (reach - (reach - ax) * pull);
+    // klopy se drží předku a potkají se uprostřed; levý okraj předku jde přes pravý
+    if (lapel) at.x = side * max(0.0, side * at.x);
+    else at.z += side * 0.002 * smoothstep(gap + 0.04, gap, ax) * smoothstep(0.1, 0.2, down);
+    if (uLapels > 0.5 && top) {
+      // Látka předku natažená ke středu má plošší sklon a rozevření se po výšce mění: bez opravy je normála vedle typicky o 4–7°, s ní o 1–2°.
+      // Klopy mají původní normálu, od skutečné se liší typicky o 2–5° a místy o 13°; přepočet jim nepomáhá, jsou přeložené a jejich konce se zastaví na středu.
+      float slope = (uGap[i + 1] - uGap[i]) / (${GAP_STEP} * uWearAt.x) * smoothstep(0.1, 0.2, down);
+      turned.x /= pull;
+      turned.y -= turned.x * side * (reach - ax) * pull / (reach - gap) * slope;
+    }
+  }
+  if (lapel) at.x += side * ${LAPEL_WALL} * uWearAt.x * smoothstep(0.3, 0.8, -side * n.x) * (1.0 - smoothstep(-0.1, 0.35, n.z)) * smoothstep(0.06, 0.1, down) * smoothstep(0.0, ${LAPEL_WALL} * uWearAt.x, side * at.x);
+}`;
+/** uniformy pro `FRONT_SHIFT`; `uLapels` = 0 bez klop, jinak 1 + `lapelTip`; bez střihu (stejnokroj, jiný svršek) nechá funkce látku být */
+export const frontUniforms = (wear?: WearCut): Uniforms => ({
+  uGap: { value: wear?.closed?.gap ?? new Array<number>(GAP_ROWS).fill(0) }, uLapels: { value: wear?.lapels ? 1 + (wear.closed?.tip ?? 0) : 0 },
+  uClosed: { value: wear?.closed ? (wear.closed.buttons ? 2 : 1) : 0 }, uWearAt: { value: new THREE.Vector2(wear?.k ?? 1, wear?.shoulder ?? 0) },
+});
+/** posune předek ve vertex shaderu obrazu (`lit`: i normála a `vFrontX`) nebo stínu */
+function frontVertex(sh: { vertexShader: string; uniforms: Uniforms }, wear: WearCut, lit: boolean): void {
+  if (!lit) Object.assign(sh.uniforms, frontUniforms(wear));
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${FRONT_SHIFT}${lit ? '\nvarying float vFrontX;' : '\nattribute vec4 aMeta;'}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+  { vec3 turned = normal; frontShift(position, normal, aMeta.x, aMeta.w, transformed, turned); }${lit ? '\n  vFrontX = transformed.x;' : ''}`);
+  if (lit) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  if (uLapels > 0.5) { vec3 moved = position; frontShift(position, normal, aMeta.x, aMeta.w, moved, objectNormal); objectNormal = normalize(objectNormal); }`);
+}
+/** Zapnutý svršek na procesoru (vodorovný posun předku a klop z `FRONT_SHIFT`), aby na něm ležel popruh tašky. Shodu s shaderem hlídá test. */
+export function closedFront(g: THREE.BufferGeometry, shoulder: number, k: number): THREE.BufferGeometry {
+  const gap = frontGap(g, shoulder, k), p = g.getAttribute('position'), n = g.getAttribute('normal'), meta = g.getAttribute('aMeta'), out = new Float32Array(p.count * 3), reach = 0.15 * k, smooth = THREE.MathUtils.smoothstep;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ax = Math.abs(x), side = x < 0 ? -1 : 1, down = (shoulder - y) / k, part = Math.round(meta.getX(i)), lapel = part === PART.DETAIL && meta.getW(i) > 0.5;
+    out[i * 3] = x; out[i * 3 + 1] = y; out[i * 3 + 2] = z;
+    if (z <= 0 || ax >= reach || part !== PART.TOP && !lapel) continue;
+    const row = THREE.MathUtils.clamp(down / GAP_STEP, 0, GAP_ROWS - 1.001), r = Math.floor(row), open = THREE.MathUtils.lerp(gap[r], gap[r + 1], row - r) * smooth(down, 0.1, 0.2);
+    const near = reach - (reach - ax) * (reach + 0.006) / (reach - open);
+    const x1 = lapel ? Math.max(0, near) : near, wall = LAPEL_WALL * k;
+    out[i * 3] = side * (lapel ? x1 + wall * smooth(-side * n.getX(i), 0.3, 0.8) * (1 - smooth(n.getZ(i), -0.1, 0.35)) * smooth(down, 0.06, 0.1) * smooth(x1, 0, wall) : near);
+  }
+  const moved = new THREE.BufferGeometry().setIndex(g.getIndex());
+  for (const [name, a] of Object.entries(g.attributes)) moved.setAttribute(name, a);
+  return moved.setAttribute('position', new THREE.BufferAttribute(out, 3));
+}
 const WEAR_PARS = `
 uniform vec4 uWear;
 uniform vec3 uUnder;
 uniform vec2 uWearAt;
 uniform float uClosed;
+uniform float uLapels;
 varying float vFrontX;
 float relief = 0.0;
 // pruhy 0/1 s podílem duty; tenčí než bod obrazu splynou do průměru
@@ -302,11 +388,17 @@ const WEAR_COLOR = `{
     if (uClosed > 0.5) {
       if (abs(vPart - ${PART.DETAIL}.0) < 0.5) { base = uUnder; dl = mix(dl, 1.0, 0.85); }
       float px = max(fwidth(vFrontX), 1e-5), front = step(0.0, vRest.z) * (1.0 - step(0.5, vSleeve));
+      // předek pod klopami nemá v předloze žádnou kresbu, jen černou plochu; po zapnutí je ve výstřihu vidět (límec a klopy jsou jiný díl a mají svou).
+      // Klopy sevřené do V ho zakryjí až na škvíru u středu a stín předlohy pak lemuje jejich okraj.
+      float bare = front * step(abs(vPart - ${PART.TOP}.0), 0.5) * (1.0 - smoothstep(0.3, 0.6, dt.r)) * (uLapels > 0.5 ? (1.0 - smoothstep(0.006, 0.011, abs(vFrontX) / uWearAt.x)) * (1.0 - smoothstep(0.17, 0.19, y)) : (1.0 - smoothstep(0.065, 0.08, abs(vRest.x) / uWearAt.x)) * (1.0 - smoothstep(0.225, 0.25, y))) * smoothstep(0.06, 0.08, y);
+      dl = mix(dl, 1.0, bare); ultraAo = mix(ultraAo, 1.0, bare);
       if (uClosed > 1.5) {
-        // překřížená léga a řada knoflíků; u lemu se kabát rozevírá a zapnutý už není
-        float edge = abs(vFrontX - 0.034 * uWearAt.x), bt = length(vec2(vFrontX, (fract(y / 0.115) - 0.5) * 0.115)) / 0.0105, bw = px / 0.0105;
+        // překřížená léga a řada celých knoflíků od konce klop; u lemu se kabát rozevírá a zapnutý už není
+        // s klopami leží první knoflík těsně pod jejich špičkou a jen na předku, na vnitřním dílu ve výstřihu by z něj zbyl černý klínek
+        float row = uLapels > 0.5 ? y - (uLapels - 1.0) - 0.0125 + 0.0575 : y, sewn = uLapels > 0.5 ? step(0.0, row) * step(abs(vPart - ${PART.TOP}.0), 0.5) : step(0.115, y);
+        float edge = abs(vFrontX - 0.034 * uWearAt.x), bt = length(vec2(vFrontX, (fract(row / 0.115) - 0.5) * 0.115)) / 0.0105, bw = px / 0.0105;
         base *= 1.0 - 0.6 * front * min(1.0, 0.0022 / px) * (1.0 - smoothstep(0.001, 0.0022 + px, edge));
-        base = mix(base, wearTone(base) * 0.6, front * step(0.06, y) * step(y, 0.58) * smoothstep(1.0 + bw, 1.0 - bw, bt));
+        base = mix(base, wearTone(base) * 0.6, front * sewn * step(y, 0.575) * (1.0 - smoothstep(1.0 - bw, 1.0 + bw, bt)));
       } else {
         // zip s krycí lištou
         float ax = abs(vFrontX), teeth = 0.55 + 0.45 * wearBars(y / 0.004, 0.5);
@@ -638,11 +730,11 @@ function seatVertex(sh: { vertexShader: string; uniforms: Record<string, THREE.I
   const at = lap ? LAP_BACK : seat.legs ? reweigh('tautWeight', 'skinning_vertex') : '#include <skinning_vertex>';
   sh.vertexShader = sh.vertexShader.replace(at, at + LAP_HEM);
 }
-/** stín kabátu, bundy a sukně; `lap` má každá postava vlastní, materiál tedy také */
-export function seatDepth(seat: SeatCut, lap?: LapCut): THREE.MeshDepthMaterial {
+/** stín kabátu, bundy a sukně; `lap` má každá postava vlastní, materiál tedy také. `front` = střih svršku, předek se posune jako v obraze. */
+export function seatDepth(seat: SeatCut, lap?: LapCut, front?: WearCut): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  m.onBeforeCompile = (sh) => seatVertex(sh, seat, lap);
-  m.customProgramCacheKey = () => `ultra-seat-depth${lap ? '-lap' : ''}${seat.legs ? '-legs' : ''}`;
+  m.onBeforeCompile = (sh) => { if (front) frontVertex(sh, front, false); seatVertex(sh, seat, lap); };
+  m.customProgramCacheKey = () => `ultra-seat-depth${lap ? '-lap' : ''}${seat.legs ? '-legs' : ''}${front ? '-front' : ''}`;
   return m;
 }
 
@@ -669,11 +761,11 @@ export function hangDepth(hang: HangCut): THREE.MeshDepthMaterial {
 }
 
 /** látka a kůže bot: barva palety × detail textury, zastínění v záhybech, vazba, světlejší chloupky na obrysu */
-export function clothMaterial(palette: THREE.Color[], detail: THREE.Texture, normal: THREE.Texture, opts: { weave: number; bump: number; leather?: boolean; plain?: boolean; detail?: number; bands?: Bands; shirt?: ShirtCut; wear?: WearCut; folds?: SleeveFolds; shoe?: ShoeCut; skirt?: { top: number; style: Wear['skirt'] }; /** tílko: výřez ramen a krku */ tank?: TankCut; /** šála: pod výškou `y` visí před oděvem */ hang?: { y: number; k: number }; /** startovní číslo */ bib?: BibCut; /** drobný potisk */ print?: { color: number; k: number }; /** volné nohavice */ loose?: { from: number; leg: number; wide: number }; /** boty spojené s nohavicemi do jedné sítě (`mergeParts`, boty jsou díl 1) */ boots?: { detail: THREE.Texture; normal: THREE.Texture; shoe?: ShoeCut }; /** holínky přes nohavice: pod výškou `y` barva gumy */ welly?: { y: number; color: number }; /** hladká sportovní látka: kresba švů a kapes džínů z normál skoro zmizí */ smooth?: boolean; /** pod rozepnutou bundou jednobarevné tmavé tričko (služební oděv) */ tee?: boolean; /** triko přes sukni, jejíž horní okraj je v téhle výšce: dole odstoupí, aby jím sukně neprosvítala */ over?: number; /** kabát, bunda a sukně: vsedě se lem ohne přes stehno a leží na sedáku */ seat?: SeatCut; /** šos kabátu; jen spolu se `seat` */ lap?: LapCut }): THREE.MeshStandardMaterial {
+export function clothMaterial(palette: THREE.Color[], detail: THREE.Texture, normal: THREE.Texture, opts: { weave: number; bump: number; leather?: boolean; plain?: boolean; detail?: number; bands?: Bands; shirt?: ShirtCut; wear?: WearCut; folds?: SleeveFolds; shoe?: ShoeCut; skirt?: { top: number; style: Wear['skirt'] }; /** tílko: výřez ramen a krku */ tank?: TankCut; /** šála: pod výškou `y` visí před oděvem */ hang?: { y: number; k: number }; /** startovní číslo */ bib?: BibCut; /** drobný potisk */ print?: { color: number; k: number }; /** volné nohavice */ loose?: { from: number; leg: number; wide: number }; /** boty spojené s nohavicemi do jedné sítě (`mergeParts`, boty jsou díl 1) */ boots?: { detail: THREE.Texture; normal: THREE.Texture; shoe?: ShoeCut }; /** holínky přes nohavice: pod výškou `y` barva gumy */ welly?: { y: number; color: number }; /** hladká sportovní látka: kresba švů a kapes džínů z normál skoro zmizí */ smooth?: boolean; /** pod rozepnutou bundou jednobarevné tmavé tričko (služební oděv) */ tee?: boolean; /** triko přes sukni, jejíž horní okraj je v téhle výšce: dole odstoupí, aby jím sukně neprosvítala */ over?: number; /** kabát, bunda a sukně: vsedě se lem ohne přes stehno a leží na sedáku */ seat?: SeatCut; /** šos kabátu; jen spolu se `seat` */ lap?: LapCut; /** světlejší rub: volný límec trička by ve zjednodušené postavě vypadal jako černý klín u krku */ lightBack?: boolean }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: opts.shoe ? SHOE_ROUGH[opts.shoe.kind] : opts.leather ? 0.48 : (opts.wear && ROUGH[opts.wear.fabric]) ?? 0.88, normalMap: normal, side: THREE.DoubleSide });
   m.normalScale.set(1, -1).multiplyScalar(opts.smooth ? 0.3 : 1);
   const bands = opts.bands, shirt = opts.shirt, folds = opts.folds, wear = opts.wear, sweat = opts.wear?.sweat, boots = opts.boots, shoe = boots?.shoe ?? opts.shoe, welly = opts.welly, skirt = opts.skirt?.style === 'pencil' ? undefined : opts.skirt, tank = opts.tank, print = opts.print, bib = opts.bib, loose = opts.loose, hang = opts.hang, rest = bands || boots || hang || skirt || tank || print || bib || loose || shirt || wear || shoe || welly || folds || opts.over !== undefined;
-  patch(m, `ultra-cloth-${opts.leather ? 'leather' : 'weave'}${bands ? `-bands${bands.trim ? '-trim' : ''}` : ''}${shirt ? '-shirt' : ''}${wear ? '-wear' : ''}${sweat ? '-sweat' : ''}${folds ? '-folds' : ''}${opts.tee ? '-tee' : ''}${shoe ? '-shoe' : ''}${boots ? '-boots' : ''}${welly ? '-welly' : ''}${skirt ? '-skirt' : ''}${tank ? '-tank' : ''}${print ? '-print' : ''}${bib ? '-bib' : ''}${loose ? '-loose' : ''}${hang ? '-hang' : ''}${opts.over === undefined ? '' : '-over'}${opts.seat ? '-seat' : ''}${opts.seat?.legs ? '-legs' : ''}${opts.lap ? '-lap' : ''}`, {
+  patch(m, `ultra-cloth-${opts.leather ? 'leather' : 'weave'}${bands ? `-bands${bands.trim ? '-trim' : ''}` : ''}${shirt ? '-shirt' : ''}${wear ? '-wear' : ''}${sweat ? '-sweat' : ''}${folds ? '-folds' : ''}${opts.tee ? '-tee' : ''}${shoe ? '-shoe' : ''}${boots ? '-boots' : ''}${welly ? '-welly' : ''}${skirt ? '-skirt' : ''}${tank ? '-tank' : ''}${print ? '-print' : ''}${bib ? '-bib' : ''}${loose ? '-loose' : ''}${hang ? '-hang' : ''}${opts.over === undefined ? '' : '-over'}${opts.seat ? '-seat' : ''}${opts.seat?.legs ? '-legs' : ''}${opts.lap ? '-lap' : ''}${opts.lightBack ? '-back' : ''}`, {
     uOver: { value: opts.over ?? 0 },
     ...(boots && { uBootD: { value: boots.detail }, uBootN: { value: boots.normal }, uBootTile: { value: poreTile() }, uBootR: { value: boots.shoe ? SHOE_ROUGH[boots.shoe.kind] : BOOT.rough } }),
     ...(shoe && { uShoe: { value: new THREE.Vector3(SHOE_KINDS.indexOf(shoe.kind), shoe.cut, shoe.k) } }),
@@ -687,7 +779,7 @@ export function clothMaterial(palette: THREE.Color[], detail: THREE.Texture, nor
     uAvatarPal: { value: palette }, uDetail: { value: detail }, uTile: { value: opts.leather ? poreTile() : weaveTile() },
     uTileK: { value: new THREE.Vector3(opts.weave, opts.bump, opts.plain ? 0.2 : opts.detail ?? 1) },
     ...(bands && { uBands: { value: new THREE.Vector4(...bands.body, ...bands.sleeve) }, uStrap: { value: new THREE.Vector3(bands.strap, bands.shoulder, bands.seam) } }),
-    ...(wear && { uWear: { value: new THREE.Vector4(FABRICS.indexOf(wear.fabric), wear.under && !wear.closed ? PATTERNS.indexOf(wear.under.pattern) : -1, wear.under ? UNDER.indexOf(wear.under.kind) : 0, wear.under ? 0 : PATTERNS.indexOf(wear.pattern)) }, uUnder: { value: wear.closed?.color ?? new THREE.Color(wear.under?.color ?? 0) }, uGap: { value: wear.closed?.gap ?? new Array<number>(GAP_ROWS).fill(0) }, uClosed: { value: wear.closed ? (wear.closed.buttons ? 2 : 1) : 0 }, uWearAt: { value: new THREE.Vector2(wear.k, wear.shoulder) } }),
+    ...(wear && { uWear: { value: new THREE.Vector4(FABRICS.indexOf(wear.fabric), wear.under && !wear.closed ? PATTERNS.indexOf(wear.under.pattern) : -1, wear.under ? UNDER.indexOf(wear.under.kind) : 0, wear.under ? 0 : PATTERNS.indexOf(wear.pattern)) }, uUnder: { value: wear.closed?.color ?? new THREE.Color(wear.under?.color ?? 0) }, ...frontUniforms(wear) }),
     ...(sweat && { uSweat: { value: new THREE.Vector2(sweat.zip ? 1 : 0, sweat.hem) } }),
     ...(folds && { uSleeve: { value: new THREE.Vector4(folds.shoulder[0], folds.shoulder[1], folds.hand[0], folds.hand[1]) }, uSleeveZ: { value: new THREE.Vector2(folds.shoulder[2], folds.hand[2]) } }),
     ...(shirt && { uShirt: { value: new THREE.Vector3(['plain', 'stripe', 'check'].indexOf(shirt.pattern), shirt.pocket ? 1 : 0, shirt.k) }, uArmTop: { value: new THREE.Vector3(...shirt.shoulder) }, uArmEnd: { value: new THREE.Vector3(...shirt.hand) } }),
@@ -715,21 +807,7 @@ export function clothMaterial(palette: THREE.Color[], detail: THREE.Texture, nor
       if (loose) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uLoose;').replace('#include <begin_vertex>', `#include <begin_vertex>
   { float open = smoothstep(uLoose.x, uLoose.x - 0.5, position.y)${boots ? ' * step(aMeta.w, 0.5)' : ''}, leg = sign(position.x) * uLoose.y; transformed.x = leg + (position.x - leg) * (1.0 + uLoose.z * open * step(uLoose.y * 0.2, abs(position.x))); transformed.z *= 1.0 + uLoose.z * open; }`);
       // zapnutý svršek: okraje se vpředu sejdou, ve výstřihu se vnitřní díl vysune do jejich roviny
-      if (wear) sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uClosed;\nuniform float uGap[${GAP_ROWS}];\nuniform vec2 uWearAt;\nvarying float vFrontX;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-  if (uClosed > 0.5 && position.z > 0.0) {
-    float ax = abs(position.x), down = (uWearAt.y - position.y) / uWearAt.x, side = position.x < 0.0 ? -1.0 : 1.0;
-    // vnitřní díl vyplní jen výstřih; níž ustoupí za předek, jinak by kolem zipu prosvítal (rub klopy má normálu dovnitř, i ten jde dozadu)
-    if (abs(aMeta.x - ${PART.DETAIL}.0) < 0.5) transformed += normal * mix(0.01 * smoothstep(0.045, 0.02, ax), (normal.z < 0.0 ? 0.012 : -0.012) * smoothstep(0.16, 0.12, ax / uWearAt.x), smoothstep(0.12, 0.2, down));
-    else if (abs(aMeta.x - ${PART.TOP}.0) < 0.5 && ax < 0.15 * uWearAt.x) {
-      float at = clamp(down / ${GAP_STEP}, 0.0, ${GAP_ROWS - 1}.0 - 0.001), reach = 0.15 * uWearAt.x;
-      int i = int(at);
-      float gap = mix(uGap[i], uGap[i + 1], fract(at)) * smoothstep(0.1, 0.2, down);
-      transformed.x = side * (reach - (reach - ax) * (reach + 0.006) / (reach - gap));
-      // levý okraj přes pravý
-      transformed.z += side * 0.002 * smoothstep(gap + 0.04, gap, ax) * smoothstep(0.1, 0.2, down);
-    }
-  }
-  vFrontX = transformed.x;`);
+      if (wear) frontVertex(sh, wear, true);
       // zimní boty a holínky: holeň boty je silnější než ponožka
       if (shoe) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uShoe;\nvarying vec3 vShoe;').replace('#include <begin_vertex>', `#include <begin_vertex>\n  vShoe = uAvatarPal[${PART.SHOES}];\n  if (uShoe.x > 1.5 && uShoe.y > 1.0 && abs(aMeta.x - ${PART.DETAIL}.0) < 0.5) transformed += normal * (uShoe.x > 2.5 ? 0.013 : 0.009) * smoothstep(0.06, 0.11, position.y);`);
     }
@@ -790,7 +868,7 @@ ${TANK_CUT}  float hemAt = min(ty < 0.2 ? cutArm : 1.0, min(cutNeck, ty < scoop 
   // seprané a prošlapané plochy ztrácejí sytost, tmavé švy ji drží
   vec3 pc = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) + 0.05, clamp(dl - 1.1, 0.0, 0.45));
   diffuseColor.rgb *= pc * dl * mix(0.9, 1.08, ${boots ? `boot ? texture2D(uBootTile, vNormalMapUv * ${BOOT.weave}.0).a : ` : ''}texture2D(uTile, vNormalMapUv * uTileK.x).a);
-  if (!gl_FrontFacing) { diffuseColor.rgb *= ${opts.seat && !opts.seat.legs ? '0.85; ultraAo = 1.0' : '0.45'}; }`)
+  if (!gl_FrontFacing) { diffuseColor.rgb *= ${opts.seat && !opts.seat.legs ? '0.85; ultraAo = 1.0' : opts.lightBack ? '0.7; ultraAo = 1.0' : '0.45'}; }`)
       .replace('#include <roughnessmap_fragment>', (welly ? 'float roughnessFactor = mix(roughness, 0.3, rubber);' : '#include <roughnessmap_fragment>') + (boots ? '\n  if (boot) roughnessFactor = uBootR;' : ''))
       .replace('#include <normal_fragment_maps>', (boots ? `
   if (boot) {${NORMAL_DETAIL(`${BOOT.weave}.0`, `${BOOT.bump}`, 'uBootTile').replace('texture2D(normalMap', 'texture2D(uBootN')}
@@ -803,7 +881,9 @@ ${TANK_CUT}  float hemAt = min(ty < 0.2 ? cutArm : 1.0, min(cutNeck, ty < scoop 
     float det = dot(sx, r1), high = ${folds ? '0.0085 * fold' : '0.0'}${wear ? ' + relief' : ''};
     vec3 bumped = normalize(abs(det) * normal - sign(det) * (dFdx(high) * r1 + dFdy(high) * r2));
     if (${wear ? 'relief > 0.0 || ' : ''}vSleeve > 0.5) normal = bumped;
-  }` : ''))
+  }` : '') + (opts.lightBack ? `
+  // rub límce míří k zemi a dostal by jen její světlo: tenká látka ho má od líce
+  if (!gl_FrontFacing) normal = -normal;` : ''))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
   reflectedLight.indirectDiffuse *= ultraAo;
   reflectedLight.directDiffuse *= mix(0.55, 1.0, ultraAo);
@@ -1268,7 +1348,7 @@ export function hairMaterial(palette: THREE.Color[], map: THREE.Texture, kind: '
   m.blending = THREE.CustomBlending;
   m.blendSrc = THREE.OneFactor; m.blendDst = THREE.ZeroFactor;
   m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneFactor;
-  patch(m, `ultra-hair-${kind}${edged ? '-edge' : ''}`, { uAvatarPal: { value: palette }, uCapEye: { value: new THREE.Vector3(...(capEye ?? [0, 0, 0])) }, uFall: { value: fall }, uShape: { value: shape }, ...(edged && !fur && { uWet: { value: crop?.wet ? 1 : 0 }, uHeadEye: { value: new THREE.Vector3(...(crop?.eye ?? [0.03, 0, 0])) } }), ...((fur || edged) && { uBand: { value: crop?.band ?? new THREE.Vector4() } }), ...(fur && { uSparse: { value: crop?.sparse ? 1 : 0 }, uCrop: { value: new THREE.Vector3(crop?.volume ?? 1, crop?.recede ?? 0, crop?.crown ?? 0) }, uHeadEye: { value: new THREE.Vector3(...(crop?.eye ?? [0.03, 0, 0])) }, uEar: { value: earPlanes(crop?.ear ?? null) }, uEarSide: { value: (crop?.side ?? 0) + 0.3 * (crop?.eye[0] ?? 0) } }) }, (sh) => {
+  patch(m, `ultra-hair-${kind}${edged ? '-edge' : ''}`, { uAvatarPal: { value: palette }, uCapEye: { value: new THREE.Vector3(...(capEye ?? [0, 0, 0])) }, uFall: { value: fall }, uShape: { value: shape }, uPlain: { value: crop?.sparse ? 1 : 0 }, ...(edged && !fur && { uWet: { value: crop?.wet ? 1 : 0 }, uHeadEye: { value: new THREE.Vector3(...(crop?.eye ?? [0.03, 0, 0])) } }), ...((fur || edged) && { uBand: { value: crop?.band ?? new THREE.Vector4() } }), ...(fur && { uSparse: { value: crop?.sparse ? 1 : 0 }, uCrop: { value: new THREE.Vector3(crop?.volume ?? 1, crop?.recede ?? 0, crop?.crown ?? 0) }, uHeadEye: { value: new THREE.Vector3(...(crop?.eye ?? [0.03, 0, 0])) }, uEar: { value: earPlanes(crop?.ear ?? null) }, uEarSide: { value: (crop?.side ?? 0) + 0.3 * (crop?.eye[0] ?? 0) } }) }, (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uCapEye;\nvarying vec3 vHairAt;' + UNDER_CAP)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -1301,7 +1381,7 @@ export function hairMaterial(palette: THREE.Color[], map: THREE.Texture, kind: '
       // vnitřní pramen má v síti trojúhelníky obrácené proti normálám: kde vykoukne, byla by z něj tmavá ploška
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
   if (uFall > 0.0) { vec3 own = normalize(vNormal); normal = dot(own, normalize(vViewPosition)) < -0.25 ? -own : own; nonPerturbedNormal = normal; }`)
-      .replace('#include <common>', `#include <common>\nuniform vec3 uCapEye;\nuniform float uShape;\nuniform float uFall;\nvarying vec3 vHairAt;${fur ? `\nvarying vec3 vRoot;\nuniform vec3 uEar[${EAR_SIDES}];\nuniform float uEarSide;\nvarying float vShell;\nuniform float uSparse;\nuniform vec3 uCrop;\nuniform vec3 uHeadEye;${HAIR_LOSS}\nfloat crisp(float a) { return smoothstep(0.3, 0.3 + max(fwidth(a), 1e-4), a); }` : ''}${edged ? `\nuniform vec4 uBand;\nvarying float vEdge;\nvarying float vCap;${fur ? '' : '\nuniform float uWet;\nuniform vec3 uHeadEye;'}` : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uCapEye;\nuniform float uShape;\nuniform float uFall;\nuniform float uPlain;\nvarying vec3 vHairAt;${fur ? `\nvarying vec3 vRoot;\nuniform vec3 uEar[${EAR_SIDES}];\nuniform float uEarSide;\nvarying float vShell;\nuniform float uSparse;\nuniform vec3 uCrop;\nuniform vec3 uHeadEye;${HAIR_LOSS}\nfloat crisp(float a) { return smoothstep(0.3, 0.3 + max(fwidth(a), 1e-4), a); }` : ''}${edged ? `\nuniform vec4 uBand;\nvarying float vEdge;\nvarying float vCap;${fur ? '' : '\nuniform float uWet;\nuniform vec3 uHeadEye;'}` : ''}`)
       .replace('#include <map_fragment>', `
   // pod lemem čepice nesmí na čelo vykukovat zubatý okraj účesu
   if (uCapEye.y > 0.0) {
@@ -1387,7 +1467,8 @@ export function hairMaterial(palette: THREE.Color[], map: THREE.Texture, kind: '
     float thinWisp = mix(fract(sin(w0 * 39.425) * 43758.5453), fract(sin((w0 + 1.0) * 39.425) * 43758.5453), w1 * w1 * (3.0 - 2.0 * w1));
     float reach = 0.08 + 0.06 * uFall;
     thin = clamp((fallen - 0.955) / reach + 1.0 + 0.12 * (lock - 0.5), 0.0, 1.0);
-    float at = mix(0.5, thinWisp, split) * 0.6 + mix(0.5, strand, seen) * 0.4, soft = mix(0.5, 0.17, split);
+    // ve zjednodušené postavě (uPlain) končí jen celé pramínky: vlásky by v koncích nechaly světlé tečky
+    float at = mix(mix(0.5, thinWisp, split) * 0.6 + mix(0.5, strand, seen) * 0.4, mix(0.5, thinWisp, split), uPlain), soft = mix(0.5, 0.17, split);
     diffuseColor.a *= smoothstep(-soft, soft, (1.0 - thin) * (1.0 + 2.0 * soft) - soft - at);
   }${edged ? `
   // okraj u obličeje řídne po vláscích: každý začíná jinde a zdálky splynou v měkký přechod, nikdy v zuby po bodech

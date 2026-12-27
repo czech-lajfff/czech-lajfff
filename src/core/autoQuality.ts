@@ -70,6 +70,10 @@ const WINDOW_MS = 1000, MIN_FRAMES = 8, GAP_MS = 1000;
 const SLOW_WINDOWS = 2;
 /** kolik rychlých oken (při velké rezervě stačí méně) za sebou ho vrátí; po hned neúspěšném pokusu se čekání zdvojnásobí */
 const CALM_WINDOWS = 30, AMPLE_WINDOWS = 10, BACKOFF_MAX = 16;
+/** tolik pomalých oken bez dalšího stupně = Auto už samo nestačí */
+const STUCK_WINDOWS = 30;
+/** tolik oken s velkou rezervou bez jediného stupně = stroj zvládá víc */
+const SPARE_WINDOWS = 60;
 /** pomalé okno do tolika oken po přidání znamená, že pokus nevyšel */
 const PROBATION = 15;
 /** po změně se tolik oken neměří: přestavují se cíle vykreslování a lidé s auty ubývají */
@@ -93,13 +97,28 @@ export class AutoQuality {
   private backoff = 1;
   private sinceRaise = Infinity;
   private settle = 0;
+  private bottom = 0;
+  private free = 0;
 
   get level(): number { return this.taken.length; }
+  /** je na dně a 30 s pod 30 FPS */
+  get stuck(): boolean { return this.bottom >= STUCK_WINDOWS; }
+  /** minutu nic neubráno a velká rezerva */
+  get spare(): boolean { return this.free >= SPARE_WINDOWS; }
+
+  /** rezerva nasbíraná v jiném režimu (s Ultrou × bez) se nepočítá */
+  forgetSpare(): void { this.hold(); this.free = 0; }
+
+  /** stupně z minulého spuštění; neznámé a dvojité se zahodí */
+  restore(taken: readonly number[]): void {
+    this.reset();
+    for (const i of taken) if (AUTO_STEPS[i] && !this.taken.includes(i)) this.taken.push(i);
+  }
 
   reset(): void {
     this.hold();
     this.taken.length = 0;
-    this.slow = this.calm = this.ample = 0;
+    this.slow = this.calm = this.ample = this.bottom = this.free = 0;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
@@ -122,16 +141,18 @@ export class AutoQuality {
     if (this.settle > 0) { this.settle--; return false; }
     this.sinceRaise++;
     if (cost > SLOW_MS) {
-      this.calm = this.ample = 0;
+      this.calm = this.ample = this.free = 0;
       if (++this.slow < SLOW_WINDOWS && frame <= VERY_SLOW_MS) return false;
       const step = nextStep(base, this.taken, cpu > CPU_BOUND_MS ? 'cpu' : 'gpu', deviceRatio);
-      if (step === null) return false;
+      if (step === null) { this.bottom++; return false; }
+      this.bottom = 0;
       if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
       this.sinceRaise = Infinity;
       this.taken.push(step);
       return this.changed();
     }
-    this.slow = 0;
+    this.slow = this.bottom = 0;
+    this.free = !this.taken.length && cost < AMPLE_MS ? this.free + 1 : 0;
     if (cost >= FAST_MS) { this.calm = this.ample = 0; return false; }
     this.calm++;
     this.ample = cost < AMPLE_MS ? this.ample + 1 : 0;

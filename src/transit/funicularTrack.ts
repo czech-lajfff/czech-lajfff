@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { FUNICULAR_RAIL } from './funicularDutyLogic';
 import { UJEZD_EXIT } from './funicularCut';
 import { HALL_HALF, HALLS } from './funicularHalls';
-import { PLATFORM_EDGE, PLATFORM_SIDES, PLATFORM_WIDTH, type FunicularPose } from './funicularPlatforms';
+import { PLATFORM_EDGE, PLATFORM_SIDES, PLATFORM_SITES, PLATFORM_WIDTH, type FunicularPose } from './funicularPlatforms';
 
 /** úsek osy koleje; `null` = přerušení */
 export interface TrackPoint { x: number; z: number; nx: number; nz: number; s: number }
@@ -18,15 +18,16 @@ export const TRACK_STAIRS = [-2.24, -1.66] as const;
 /** schodiště začíná a končí tolik metrů od konců trati, za halami */
 export const TRACK_STAIRS_CLEAR = [12, 28] as const;
 const STEP = 0.6, STEP_LEN = 0.5, STRINGER = 0.05, STRINGER_TOP = 0.27, TREAD = 0.06;
-const CONCRETE = new THREE.Color('#a49f94'), EDGE = new THREE.Color('#8d887e'), PLATE = new THREE.Color('#4a4a4b'), ROPE = new THREE.Color('#2c2b29');
+const CONCRETE = new THREE.Color('#a49f94'), EDGE = new THREE.Color('#9da1a6'), PLATE = new THREE.Color('#4a4a4b'), ROPE = new THREE.Color('#2c2b29');
 const GRATE = new THREE.Color('#6a7074'), TREAD_EDGE = new THREE.Color('#b4babd'), STRINGER_STEEL = new THREE.Color('#9aa0a3'), WHEEL = new THREE.Color('#6d6f70');
 
 /**
  * Pevná jízdní dráha jedné koleje podle podoby po obnově 2026 (docs/FUNICULAR.md): souvislá betonová deska bez pražců,
  * kolejnice na ocelových podložkách, uprostřed tažné lano na kladkách a vpravo při jízdě nahoru schodiště z roštu.
- * `points` jdou od Újezdu nahoru, kolejnice leží nad podložkami (`FUNICULAR_RAIL`). `stairs(s)` = na tomto místě schodiště je.
+ * `points` jdou od Újezdu nahoru, kolejnice leží nad podložkami (`FUNICULAR_RAIL`). `stairs(s)` = na tomto místě schodiště je,
+ * `foot` = spodek boku desky.
  */
-export function trackBed(points: readonly (TrackPoint | null)[], ground: (x: number, z: number) => number, add: Add, stairs: (s: number) => boolean = () => false): void {
+export function trackBed(points: readonly (TrackPoint | null)[], ground: (x: number, z: number) => number, add: Add, stairs: (s: number) => boolean = () => false, foot: (x: number, z: number, y: number) => number = (_x, _z, y) => y - 0.35): void {
   const UP = [0, 1, 0] as const, put = (p: TrackPoint, u: number, lift: number): [number, number, number] => { const x = p.x + p.nx * u, z = p.z + p.nz * u; return [x, ground(x, z) + lift, z]; };
   // plocha mezi řezy a, b od u0 do u1; `lift` nad terénem
   const strip = (a: TrackPoint, b: TrackPoint, u0: number, u1: number, lift: number, color: THREE.Color): void => {
@@ -40,9 +41,9 @@ export function trackBed(points: readonly (TrackPoint | null)[], ground: (x: num
     const len = b.s - a.s, mix = (s: number): TrackPoint => { const t = (s - a.s) / len; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, nx: a.nx, nz: a.nz, s }; };
     // deska se láme pod kolejnicemi: v jednom kuse by na prohnutém svahu kolejnici překryla nebo by jí prorostl terén
     for (const [u0, u1] of [[-SLAB_HALF, -GAUGE_HALF], [-GAUGE_HALF, GAUGE_HALF], [GAUGE_HALF, SLAB_HALF]]) strip(a, b, u0, u1, SLAB, CONCRETE);
-    // boky desky; sahají pod terén, aby na příčném svahu nevznikla mezera
+    // boky desky; mimo most sahají pod terén, aby na příčném svahu nevznikla mezera
     for (const side of [-1, 1]) {
-      const u = side * SLAB_HALF, A = put(a, u, SLAB), D = put(b, u, SLAB), F = put(a, u, -0.35), G = put(b, u, -0.35);
+      const u = side * SLAB_HALF, A = put(a, u, SLAB), D = put(b, u, SLAB), low = (p: readonly number[]): [number, number, number] => [p[0], foot(p[0], p[2], p[1] - SLAB), p[2]], F = low(A), G = low(D);
       add((a.x + b.x) / 2, (a.z + b.z) / 2, facing([F, A, D, G], [a.nx * side, 0, a.nz * side]), EDGE, [a.nx * side, 0, a.nz * side]);
     }
     strip(a, b, -CABLE_HALF, CABLE_HALF, CABLE, ROPE);
@@ -96,14 +97,16 @@ function facing([a, b, c, d]: [number, number, number][], n: readonly [number, n
   return side > 0 ? [...a, ...b, ...c, ...a, ...c, ...d] : [...a, ...c, ...b, ...a, ...d, ...c];
 }
 
+const SIGN_UP = -8.2;
 /** Označník zastávky: u haly venku vedle dveří, jinak za zábradlím nástupiště, nikdy na schodech. */
 export function signSpot(name: string, pose: FunicularPose): { x: number; z: number } | null {
   // dveře východu na náměstíčko: vedle nich venku
   if (HALLS[name]?.vestibule) { const E = UJEZD_EXIT, s = Math.sin(pose.heading), c = Math.cos(pose.heading), u = E.near + 0.5, d = E.out + 0.8; return { x: pose.x + c * u + s * d, z: pose.z - s * u + c * d }; }
   const hall = HALLS[name], side = hall?.doors[0]?.side ?? PLATFORM_SIDES[name]?.[0];
   if (!side) return null;
-  const door = hall?.doors[0], u = side * (hall ? HALL_HALF + 1.1 : PLATFORM_EDGE + PLATFORM_WIDTH + 0.45);
-  const d = door ? (door.a > 0 ? door.a - 0.8 : door.b + 0.8) : 0, s = Math.sin(pose.heading), c = Math.cos(pose.heading);
+  const door = hall?.doors[0], u = side * (hall ? HALL_HALF + 1.1 : (PLATFORM_SITES[name] ? PLATFORM_SITES[name].stairs[1] + 0.9 : PLATFORM_EDGE + PLATFORM_WIDTH + 0.45));
+  // v Nebozízku vedle schodů na cestu; před jejich patou by zavazel a pod nástupištěm by stál pod zdí
+  const d = door ? (door.a > 0 ? door.a - 0.8 : door.b + 0.8) : PLATFORM_SITES[name] ? SIGN_UP : 0, s = Math.sin(pose.heading), c = Math.cos(pose.heading);
   return { x: pose.x + c * u + s * d, z: pose.z - s * u + c * d };
 }
 

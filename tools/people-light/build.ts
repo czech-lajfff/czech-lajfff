@@ -8,17 +8,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { BONE } from '../../src/player/avatarPose';
-import { bodyOf, hairEdge, hairySkin, insideMouth, lidRims, LIGHT, markShade, maskedGeometry, type UltraBodyData, type UltraPart } from '../../src/people/ultra/ultraAssets';
+import { bodyOf, hairEdge, hairySkin, lidRims, LIGHT, maskedGeometry, type UltraBodyData, type UltraPart } from '../../src/people/ultra/ultraAssets';
 import { garmentMask } from '../../src/people/ultra/ultraLook';
 import { ultraBone } from '../../src/people/ultra/ultraRig';
+import { insideMouth, markShade } from './shade';
 
 const FROM = 'public/people-ultra', TO = 'public/people-light';
 const BODIES = ['man', 'woman'];
 /** cíl trojúhelníků dílu; kůže se počítá po skrytí toho, co zakrývá letní oblečení */
 const TARGET: Record<string, number> = {
   skin: 3000, eyes: 200, brows: 48, lashes: 120, tee: 1100, jeans: 700, shorts: 380, skirt: 500, shoes: 900,
-  'hair-short': 1000, 'hair-crop': 900, 'hair-long': 1700, 'hair-bob': 1700, 'hair-ponytail': 1900, 'hair-bun': 1700,
+  'hair-short': 1000, 'hair-crop': 900, 'hair-long': 1700, 'hair-bob': 1700, 'hair-ponytail': 1900, 'hair-bun': 1610,
 };
+/** celá kůže i s tím, co letní oblečení skryje (kreslí se v plavkách) */
+const MOST: Record<string, number> = { man: 3648, woman: 3788 };
 /** tvář a ruce jsou blízko kamery: odchylka tvaru se tam počítá tolikrát větší; lebku zakrývají vlasy */
 const FACE = 5, SCALP = 2.6, HAND = 1.6, NECK = 2.4;
 const WEIGHT = { normal: 0.25, uv: 1, bone: 0.35, morph: 3, meta: 1 };
@@ -89,7 +92,7 @@ function openings(g: THREE.BufferGeometry, index: number[], eye: readonly number
   // i sousedé hrany dolního víčka: její tmavý stín by se jinak roztáhl přes celý dlouhý trojúhelník pod oko
   for (let t = 0; t < index.length; t += 3) if ([0, 1, 2].some((c) => rims[index[t + c]] === 2)) for (let c = 0; c < 3; c++) out[index[t + c]] = 1;
   // totéž za rty: tmavý vnitřek úst musí začínat hned za nimi, ne až na konci dlouhého trojúhelníku
-  const dark = new Set(insideMouth(g, eye));
+  const dark = new Set(insideMouth(g, index, eye));
   for (let t = 0; t < index.length; t += 3) { const n = [0, 1, 2].filter((c) => dark.has(index[t + c])).length; if (n === 1 || n === 2) for (let c = 0; c < 3; c++) out[index[t + c]] = 1; }
   for (let i = 0; i < p.count; i++) { const y = (p.getY(i) - eye[1]) / fu; if (Math.abs(p.getX(i)) < 1.3 * fu && y < -1.3 && y > -3.2 && p.getZ(i) > eye[2] - 3 * fu) near.push(i); }
   for (const i of near) for (const j of near) if (a.fromBufferAttribute(p, i).distanceTo(b.fromBufferAttribute(p, j)) < 0.0015 && a.fromBufferAttribute(open, i).distanceTo(b.fromBufferAttribute(open, j)) > 0.004) { out[i] = 1; break; }
@@ -105,7 +108,7 @@ function neckline(g: THREE.BufferGeometry, index: number[], eye: readonly number
 }
 
 const SUMMER = garmentMask(['tee', 'jeans', 'shoes']);
-function simplify(name: string, part: UltraPart, body: UltraBodyData): number[] {
+function simplify(name: string, part: UltraPart, body: UltraBodyData, most: number): number[] {
   const g = part.geometry, hang = attr(g, 'aHang');
   // díl pod lemem sukně přidá až načtení (`hangSkirtPanel`)
   const own = !hang ? Array.from(part.index) : Array.from(part.index).filter((_, i, all) => [0, 1, 2].every((c) => hang.getX(all[i - (i % 3) + c]) === 0));
@@ -116,7 +119,7 @@ function simplify(name: string, part: UltraPart, body: UltraBodyData): number[] 
   if (name !== 'skin') return run(want);
   const seen = (idx: number[]) => { const h = new THREE.BufferGeometry(); h.setAttribute('aMeta', g.getAttribute('aMeta')); h.setAttribute('position', g.getAttribute('position')); h.setAttribute('skinIndex', g.getAttribute('skinIndex')); h.setAttribute('skinWeight', g.getAttribute('skinWeight')); return maskedGeometry(`light${Math.random()}`, 'skin', { geometry: h, index: idx }, SUMMER).getIndex()!.count / 3; };
   let low = want, high = index.length / 3, best = run(low);
-  for (let k = 0; k < 10; k++) { const mid = (low + high) / 2, idx = run(mid); if (seen(idx) <= want) { best = idx; low = mid; } else high = mid; }
+  for (let k = 0; k < 10; k++) { const mid = (low + high) / 2, idx = run(mid); if (seen(idx) <= want && idx.length / 3 <= most) { best = idx; low = mid; } else high = mid; }
   return best;
 }
 
@@ -153,6 +156,43 @@ function lift(id: string, hair: string, full: UltraBodyData, light: UltraBodyDat
   return left;
 }
 const DEG = Math.PI / 180;
+
+/** nejmenší místo mezi kůží a rukávem trička (m) */
+const SLEEVE_GAP = 0.0065;
+/**
+ * Rovná plocha řídké sítě rukávu vede blíž k paži než oblá látka a kůže jí při pohybu prostoupila jako světlá skvrna.
+ * Kde má paže pod rukávem málo místa, vrcholy látky se o chybějící milimetry nadzvednou.
+ */
+function clearSleeve(light: UltraBodyData): number {
+  const skin = light.parts.get('skin')!, tee = light.parts.get('tee')!, g = maskedGeometry(`light-sleeve${Math.random()}`, 'skin', skin, SUMMER), p = g.getAttribute('position'), n = g.getAttribute('normal'), meta = g.getAttribute('aMeta'), idx = g.getIndex()!.array, q = tee.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const arm = (at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number) => Math.abs(at.getX(i)) > 0.12 && at.getY(i) > light.bones[ultraBone('L_HAND')][1] + 0.1, covered = garmentMask(['tee']);
+  const cloth = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); cloth.geometry.setAttribute('position', q); cloth.geometry.setIndex(Array.from(tee.index).filter((_, i, a) => [0, 1, 2].every((c) => arm(q, a[i - (i % 3) + c]))));
+  const same = new Map<string, number[]>(), key = (i: number) => [q.getX(i), q.getY(i), q.getZ(i)].map((v) => Math.round(v * 1e5)).join();
+  for (const i of new Set(Array.from(tee.index))) same.set(key(i), [...(same.get(key(i)) ?? []), i]);
+  const groups = new Map<number, number[]>([...same.values()].flatMap((l) => l.map((i): [number, number[]] => [i, l]))), ray = new THREE.Raycaster(), at = new THREE.Vector3(), out = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3();
+  // stejné ustoupení zakryté kůže jako v shaderu (skinMaterial)
+  const under = (i: number) => v.fromBufferAttribute(p, i).addScaledVector(w.fromBufferAttribute(n, i), ((meta.getY(i) | meta.getZ(i) << 8) & covered) !== 0 ? -0.009 : 0);
+  let left = 0;
+  for (let round = 0; round < 8; round++) {
+    const up = new Map<number[], THREE.Vector3>(); left = 0;
+    cloth.geometry.boundingSphere = null;
+    for (let t = 0; t < idx.length; t += 3) {
+      const f = [idx[t], idx[t + 1], idx[t + 2]]; if (!f.every((i) => arm(p, i))) continue;
+      for (let a = 0; a <= 8; a++) for (let b = 0; b <= 8 - a; b++) {
+        at.set(0, 0, 0); out.set(0, 0, 0);
+        f.forEach((i, c) => { const k = [a, b, 8 - a - b][c] / 8; at.addScaledVector(under(i), k); out.addScaledVector(w.fromBufferAttribute(n, i), k); });
+        out.normalize(); ray.set(at.clone().addScaledVector(out, -0.012), out); ray.far = 0.012 + SLEEVE_GAP;
+        const h = ray.intersectObject(cloth)[0]; if (!h || h.face!.normal.dot(out) < 0.3) continue;
+        left++;
+        const by = 0.012 + SLEEVE_GAP - h.distance + 0.0005;
+        for (const i of [h.face!.a, h.face!.b, h.face!.c]) { const l = groups.get(i)!; if (!up.has(l) || up.get(l)!.length() < by) up.set(l, out.clone().multiplyScalar(by)); }
+      }
+    }
+    if (!left) break;
+    for (const [l, by] of up) for (const i of l) q.setXYZ(i, q.getX(i) + by.x, q.getY(i) + by.y, q.getZ(i) + by.z);
+  }
+  return left;
+}
 
 /** GLB jako tools/people-ultra/glb.py: kvantizované atributy, řídké výrazy */
 class Glb {
@@ -229,11 +269,13 @@ const bodies = process.argv.slice(2).filter((a) => existsSync(`${FROM}/${a}.glb`
 mkdirSync(TO, { recursive: true });
 for (const id of list) {
   const gltf = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(`${FROM}/${id}.glb`)).buffer, ''), body = bodyOf(gltf), light: UltraBodyData = { ...body, parts: new Map() }, out = new Glb(), row: string[] = [];
-  markShade(body.parts.get('skin')!.geometry, body.bones[ultraBone('L_EYE')]);
+  markShade(body.parts.get('skin')!.geometry, body.parts.get('skin')!.index, body.bones[ultraBone('L_EYE')]);
   for (const [name, part] of body.parts) {
     if (!(name in TARGET)) continue;
-    light.parts.set(name, { ...part, index: simplify(name, part, body) });
+    light.parts.set(name, { ...part, index: simplify(name, part, body, MOST[id] ?? Infinity) });
   }
+  const tight = clearSleeve(light);
+  if (tight) console.log(id, 'rukáv: těsná místa', tight);
   for (const [name, part] of light.parts) {
     const bare = name.startsWith('hair-') ? lift(id, name, body, light) : 0;
     out.mesh(name, part.geometry, Array.from(part.index));

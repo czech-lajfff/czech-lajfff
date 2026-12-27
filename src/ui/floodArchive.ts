@@ -121,7 +121,7 @@ export function floodArchiveApp(): PhoneApp {
   };
 
   return {
-    id: 'flood-archive', icon: '🌊',
+    id: 'flood-archive', icon: '🗄️',
     get label() { return t('flood.app'); },
     open: page,
     refresh: page,

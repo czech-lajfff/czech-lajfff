@@ -137,8 +137,10 @@ export function liftQuayStreet(data: TerrainData, walls: Iterable<Span>, crown: 
       const side = px * v.nx + pz * v.nz;
       // za volným koncem zdi ani pod mostem řez není a zvednutý uzel by z vody trčel jako kužel
       const nx = data.x0 + i * data.cell, nz = data.z0 + j * data.cell, end = (t === 0 && from.has(a.s)) || (t === 1 && to.has(b.s));
-      const open = (end && wet(nx, nz)) || (side <= 0 && uncut(nx, nz));
-      if (d < (best.get(k)?.d ?? LAND)) best.set(k, { d, y: bare && !open && side > -AHEAD && !(side < AHEAD && narrow(k, v)) ? Math.min(crown(v.s), sampleHeight(data, v.x + v.nx * LAND, v.z + v.nz * LAND) + 0.3) : -Infinity });
+      if (d >= (best.get(k)?.d ?? LAND)) continue;
+      // dotaz na řeku a mosty je drahý, ptá se jen uzel, který by se jinak zvedl
+      const lift = bare && side > -AHEAD && !(end && wet(nx, nz)) && !(side <= 0 && uncut(nx, nz)) && !(side < AHEAD && narrow(k, v));
+      best.set(k, { d, y: lift ? Math.min(crown(v.s), sampleHeight(data, v.x + v.nx * LAND, v.z + v.nz * LAND) + 0.3) : -Infinity });
     }
   }
   let lifted = 0;

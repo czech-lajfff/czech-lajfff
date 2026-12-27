@@ -61,7 +61,9 @@ Podrobné památky (stavebnice, sochy, povrchy, cena) popisuje [ULTRA-PAMATKY.md
 
 ## Režim Auto (30 FPS)
 
-`src/core/autoQuality.ts` za běhu ubírá a vrací detaily, aby se drželo aspoň 30 FPS. Zapíná se v panelu FPS nebo v nastavení grafiky a uložené nastavení nemění: po vypnutí platí přesně to, co tam bylo. Okno trvá 1 s a hodnotí se 75. percentilem doby snímku, takže jednotlivé záseky nic neberou. Dvě okna nad 33,8 ms (nebo jedno nad 50 ms) uberou stupeň, 30 oken pod 27 ms ho vrátí, při velké rezervě (pod 22 ms) stačí 10 oken; po nepovedeném návratu se čekání zdvojnásobí. Když procesor potřebuje na snímek přes 28 ms, ubírá se nejdřív to, co šetří procesor. Stupně (`AUTO_STEPS`): odrazy, zastínění koutů, rozlišení, lidé a auta, dohled, stíny, záře, vyhlazování, nižší rozlišení, stromy. Modely, fasády a textury se za běhu nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
+`src/core/autoQuality.ts` za běhu ubírá a vrací detaily, aby se drželo aspoň 30 FPS. Zapíná se v panelu FPS nebo v nastavení grafiky a uložené nastavení nemění: po vypnutí platí přesně to, co tam bylo. Okno trvá 1 s a hodnotí se 75. percentilem doby snímku, takže jednotlivé záseky nic neberou. Dvě okna nad 33,8 ms (nebo jedno nad 50 ms) uberou stupeň, 30 oken pod 27 ms ho vrátí, při velké rezervě (pod 22 ms) stačí 10 oken; po nepovedeném návratu se čekání zdvojnásobí. Když procesor potřebuje na snímek přes 28 ms, ubírá se nejdřív to, co šetří procesor. Stupně (`AUTO_STEPS`): odrazy, zastínění koutů, rozlišení, lidé a auta, dohled, stíny, záře, vyhlazování, nižší rozlišení, stromy. Modely, fasády a textury se za běhu nemění.
+
+Mezi spuštěními si Auto pamatuje stupeň (klíč `prague-life-auto`, `src/core/autoMemory.ts`); po nové verzi nebo na jiném hardwaru začíná znovu. Když je na dně a 30 s pod 30 FPS, jednou nabídne Vysokou a příští spuštění začne z úsporného základu: jemné stíny, ulice, mraky, voda, stromy, tráva, lidé, auta a vozy MHD z Ultry se nenačtou. Po třech bězích s velkou rezervou se zkusí zase plný základ. Uložené nastavení se nikdy nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
 
 ## Vypínání po jednom
 
@@ -147,9 +149,18 @@ Měřeno se softwarovým kreslením a s postavami i auty mimo měření.
   a mezi lampami tmavší; kde se světla sčítají, nepřepálí se. V ostatních úrovních je nula a výpočet dává totéž co dřív.
 - Přizpůsobení jasu: průchod `METER_FRAGMENT` změří jas celého obrazu a `eyeGain` ho dorovná jen zčásti, ve dne nejvýš 1,1×,
   v noci 1,12×. Za chůze trvá asi vteřinu, po přesunu se nastaví hned, dlaždice fotostudia ho nemění.
-- Mraky: `DEEP_CLOUD_GLSL` v `city/clouds.ts` prochází 44 vrstev kupy a v každé hledá stín směrem ke Slunci. Půdorys je
-  stejný jako v ostatních úrovních, takže stíny mraků sedí. Prvek „Podrobné mraky“ (`uDeepClouds`) je vymění za ploché. Nad nimi jsou řasy, za deště potrhaná spodní vrstva.
-  Hvězdy zhasnou už na měkkém okraji mraku.
+- Mraky: `DEEP_CLOUD_GLSL` v `city/clouds.ts` prochází 44 vrstev kupy a v každé hledá stín směrem ke Slunci. Základní vzor
+  je společný s ostatními úrovněmi, takže velké mraky i jejich stíny leží na stejných místech. Prvek „Podrobné mraky“ (`uDeepClouds`) je vymění za ploché. Nad nimi jsou řasy, za deště potrhaná spodní vrstva.
+  Hvězdy zhasnou už na měkkém okraji mraku. Osamělý mrak menší než asi 0,5 km² je řídký, nízký a má roztřepený okraj
+  (`render/ultraClouds.ts`), jinak z vrcholků hladkého šumu vznikala bílá vejce. Velké mraky mají stejný základní šum jako dřív.
+  Hladinu, podle které shader ostrůvek pozná, dostanou i nižší body do 4 bodů kolem něj; hranice v půlce měkkého okraje kreslila svislé čáry
+  a tenký lem. Texturu připraví procesor jednou při zapnutí Ultra (v cloudu na 4 vCPU 40 až 85 ms).
+  Ostrůvek se s velkým mrakem spojuje rychleji než bez této úpravy (na krok krytí 0,01 nejvýš asi 120–160 úrovní jasu z 255, dřív 70–80);
+  krytí se o tolik při skutečném počasí změní nejrychleji asi za 40 sekund, běžně za minuty.
+  Přímé světlo slábne podle toho, jak velká část kotouče Slunce nebo Měsíce je za nakresleným mrakem (`sunCover` v `render/ultraClouds.ts`,
+  voláno z `Weather.ts` jednou za snímek): 24 míst kotouče, z každého paprsek celou výškou kupy se vzorcem shaderu, za snímek se přepočítá
+  čtvrtina míst. Shader nečte nic navíc, na procesoru i3-10100T to trvá průměrně 11 až 25 µs. Od nakresleného krytí se na okrajích liší v 95 % míst nejvýš
+  o 0,05. Ostatní úrovně a Ultra s vypnutými podrobnými mraky berou krytí z jednoho místa základny (`cloudDensity`) a pod oblačností 15 % světlo netlumí.
   Kotouč Slunce a Měsíce pod souvislou oblačností a v mlze zmizí, zůstane nejvýš světlejší skvrna.
   Přímé světlo se podle zakrytí ztratí celé (`directShare` v `ultraLight.ts`; ostatní úrovně nechávají 6 %), takže ani
   střecha, mokrá zem, lak a voda nemají odlesk Slunce, které není vidět.

@@ -18,6 +18,7 @@ import { FINGER_ENDS, ULTRA_BONES, ultraBone } from './ultraRig';
 import { Nearest } from './ultraNearest';
 import { atOnce, paced } from './ultraPace';
 import { closeEnds } from './ultraScarf';
+import { markLapels } from './ultraTuck';
 import { earOutline, onEar, scalpOffset, skullSide, type Points } from './ultraScalp';
 
 const ROOT = `${import.meta.env.BASE_URL}people-ultra/`;
@@ -293,23 +294,6 @@ export function lidRims(skin: THREE.BufferGeometry): Uint8Array {
   return out;
 }
 
-/** Vnitřek úst: místa, která při zavřených rtech leží za nimi. */
-export function insideMouth(skin: THREE.BufferGeometry, eye: readonly number[]): number[] {
-  const p = skin.getAttribute('position'), fu = Math.abs(eye[0]), near: number[] = [];
-  for (let i = 0; i < p.count; i++) { const y = (p.getY(i) - eye[1]) / fu; if (Math.abs(p.getX(i)) < 1.1 * fu && y < -1.5 && y > -2.9 && p.getZ(i) > eye[2] - 3 * fu) near.push(i); }
-  return near.filter((i) => near.some((j) => p.getZ(j) > p.getZ(i) + 0.004 && Math.abs(p.getX(j) - p.getX(i)) < 0.003 && Math.abs(p.getY(j) - p.getY(i)) < 0.003));
-}
-
-/**
- * Hrana dolního víčka míří nahoru do světla a mezi řasami by svítila jako bílá čárka, do úst zase světlo nedosáhne: zjednodušená
- * kůže obojí podle `aMeta.w` ztmaví. Značí se při výrobě dat (tools/people-light), hustá síť Ultra to nepotřebuje.
- */
-export function markShade(skin: THREE.BufferGeometry, eye: readonly number[]): void {
-  const meta = skin.getAttribute('aMeta'), rims = lidRims(skin);
-  for (let i = 0; i < meta.count; i++) meta.setW(i, rims[i] === 2 ? 255 : 0);
-  for (const i of insideMouth(skin, eye)) meta.setW(i, 255);
-}
-
 /** díly a kostra z načteného GLB těla najednou (testy) */
 export function bodyOf(gltf: Pick<GLTF, 'asset' | 'scene'>): UltraBodyData {
   return atOnce(bodySteps(gltf));
@@ -340,9 +324,10 @@ function* bodySteps(gltf: Pick<GLTF, 'asset' | 'scene'>): Generator<void, UltraB
   const coat = parts.get('coat');
   if (coat && jacket) yield* joinCoat(coat, jacket);
   yield;
+  for (const part of [coat, jacket]) if (part) { markLapels(part, extras.bones[BONE.L_UPPER_ARM][1]); yield; }
   splitFingertips(parts.get('skin')!.geometry, extras.bones, extras.across);
   yield;
-  // v datech Ultra má čtvrtá složka jiný význam; ztmavuje se podle ní jen zjednodušená kůže (`markShade`)
+  // v datech Ultra má čtvrtá složka jiný význam; ztmavuje se podle ní jen zjednodušená kůže (tools/people-light/shade.ts)
   const meta = parts.get('skin')!.geometry.getAttribute('aMeta');
   for (let i = 0; i < meta.count; i++) meta.setW(i, 0);
   return { bones: extras.bones, palm: extras.palm, across: extras.across, parts };
@@ -625,8 +610,8 @@ export function looseHair(body: string, name: string, part: UltraPart, mask: num
   const at = src.getAttribute('position'), edge = hairEdge(at, src.getIndex()!.array, eye, true);
   // v řidší síti by okraje pramenů na temeni prořídly přes celý velký trojúhelník: nahoře zůstávají plné
   if (isLight(body)) for (let i = 0; i < at.count; i++) if (at.getY(i) > eye[1] + 0.07 && at.getZ(i) < eye[2] - 0.055) edge[i] = 255;
-  // jinde by přes ten trojúhelník prosvítalo čelo: okraj u obličeje prořídne jen málo
-  if (isLight(body)) for (let i = 0; i < edge.length; i++) edge[i] = Math.max(edge[i], 140);
+  // jinde by přes ten trojúhelník prosvítalo čelo jako řada teček: okraj u obličeje je plný, řídnou jen konce pod bradou
+  if (isLight(body)) for (let i = 0; i < edge.length; i++) edge[i] = Math.max(edge[i], at.getY(i) > chin ? INNER_HAIR : 140);
   const g = withStrands(src, edge, fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), name === 'hair-bob', isLight(body));
   g.userData.shared = true;
   variants.set(key, g);

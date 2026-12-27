@@ -13,6 +13,7 @@ import { readRoads } from '../../tools/lib/road-files.mjs';
 import { Collision } from '../../src/world/Collision';
 import type { Terrain } from '../../src/world/Terrain';
 import type { Bridges } from '../../src/world/Bridges';
+import { preparedTest } from '../lib/preparedTest';
 
 const dem = decodeTerrain(readFileSync('public/data/terrain.bin')), ground = (x: number, z: number) => sampleHeight(dem, x, z);
 const up = JSON.parse(readFileSync('public/data/transit.json', 'utf8')).routes.find((r: { mode: string }) => r.mode === 'funicular').variants
@@ -76,8 +77,11 @@ describe('výřez terénu u Újezdu', () => {
     expect(c.cameraClearFraction(eye(20, 5.2), eye(17, 5.2))).toBe(1); // nad lávkou je volno
   });
 
-  it('chodník ulice U Lanové dráhy do stanice nezasahuje, vedle ní zůstal', () => {
-    const geo = new RoadIndex(readRoads('public/data/roads.bin')).build(tile(), dem);
+  preparedTest('chodník ulice U Lanové dráhy do stanice nezasahuje, vedle ní zůstal', 2, function* () {
+    const index = new RoadIndex(readRoads('public/data/roads.bin'));
+    yield;
+    const geo = index.build(tile(), dem);
+    yield;
     let near = 0;
     for (const g of geo) if (g) for (let i = 0; i < g.index.length; i += 3) {
       const v = [0, 1, 2].map((k) => g.index[i + k] * 3), x = v.reduce((s, k) => s + g.position[k], 0) / 3, z = v.reduce((s, k) => s + g.position[k + 2], 0) / 3;

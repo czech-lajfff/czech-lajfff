@@ -8,7 +8,7 @@ import { FpsCounter, SLOW_LONG_MS, type FpsState } from './fpsLogic';
 import { iconSvg } from './icons';
 import './fpsMeter.css';
 
-type Context = Pick<Game, 'input' | 'openBenchmark' | 'openSettings' | 'panelChanged' | 'paused' | 'photo' | 'photoMode' | 'settings' | 'setSettings' | 'started' | 'telemetry' | 'touch' | 'view'>;
+type Context = Pick<Game, 'autoEconomy' | 'input' | 'openBenchmark' | 'openSettings' | 'panelChanged' | 'paused' | 'photo' | 'photoMode' | 'settings' | 'setSettings' | 'started' | 'telemetry' | 'touch' | 'view'>;
 
 /** Po přepnutí úrovně ještě dobíhá příprava; do průměru se počítají až snímky po ní. */
 const SETTLE_FRAMES = 60;
@@ -169,7 +169,10 @@ export class FpsMeter {
     this.panel.querySelector<HTMLElement>('[data-act="benchmark"]')!.classList.toggle('fps-wanted', slow);
     const loading = ultraMode.progress;
     this.panel.querySelector<HTMLElement>('[data-act="saver"]')!.hidden = loading === null || !saveData();
-    const text = loading !== null ? t('fps.loadingUltra', { p: fmtPct(loading) }) : preparing ? t('fps.preparing') : slow ? t('fps.slowLong') : measuring ? t('fps.measuring')
+    // úsporný start musí být vidět i na pomalém stroji; na benchmark upozorní zvýrazněné tlačítko
+    const economy = settings.autoQuality && this.game.autoEconomy;
+    const text = loading !== null ? t('fps.loadingUltra', { p: fmtPct(loading) }) : preparing ? t('fps.preparing') : economy ? t('set.auto.economy') : slow ? t('fps.slowLong') : measuring ? t('fps.measuring')
+      : settings.autoQuality ? t('set.auto.note')
       : settings.quality === 'custom' ? '' : t(`set.q.${settings.quality}.note`);
     if (note.textContent !== text) note.textContent = text;
   }

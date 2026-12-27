@@ -21,6 +21,7 @@ import { Weather, applyGroundWeather, type WeatherSave } from './Weather';
 import { Ambience } from './Ambience';
 import { WeatherFeed } from './weatherFeed';
 import { usable, type RealWeather } from './realWeather';
+import { firstOwnWeatherAction } from './lateWeather';
 import { safeStorage } from '../settings/device';
 import { Insects } from './insects';
 import { SmallAnimals } from './smallAnimals';
@@ -179,6 +180,9 @@ export class CityLife {
   }
 
   private weatherAllowed = false;
+  /** start hry; první vlastní data do 10 s srovnají počasí, později jen teplotu */
+  private weatherStartedAt = 0;
+  private lateOwnApplied = false;
   /** Pustí dotazy na Open-Meteo; do té doby (než hráč uvidí oznámení) platí mezipaměť nebo klimatický model. */
   allowWeatherRequests(): void {
     if (this.weatherAllowed) return;
@@ -217,6 +221,23 @@ export class CityLife {
     const now = this.realNow;
     if (now !== null && this.weatherAllowed) void this.feed?.tick(now);
     this.weather.real = now !== null && usable(this.sharedWeather, now) ? this.sharedWeather : this.ownWeather;
+  }
+
+  /** První použitelná vlastní data po startu; skupina, force, scénář a ruční hodiny zůstanou. */
+  private takeLateOwnWeather(): void {
+    if (this.lateOwnApplied) return;
+    const now = this.realNow;
+    const action = firstOwnWeatherAction({
+      applied: this.lateOwnApplied,
+      shared: now !== null && usable(this.sharedWeather, now),
+      live: now !== null,
+      held: this.weather.holdReal,
+      ready: now !== null && usable(this.ownWeather, now) && this.weather.real === this.ownWeather,
+      elapsedSec: (Date.now() - this.weatherStartedAt) / 1000,
+    });
+    if (action === 'none' || now === null) return;
+    const ok = action === 'snap' ? this.weather.snapReal(this.absHour, now) : this.weather.snapRealTemp(now);
+    if (ok) this.lateOwnApplied = true;
   }
 
   addChunk(key: string, roads: RoadRec[], pois: PoiRec[], areas: AreaRec[], shops?: ShopFront[], trees?: TreeArrays | null): void {
@@ -263,9 +284,11 @@ export class CityLife {
   start(save?: WeatherSave, savedAt?: { day: number; seconds: number }): void {
     this.solar();
     if (save && savedAt) this.weather.restore(save, this.absHour, Weather.absHour(savedAt.day, savedAt.seconds)); else this.weather.snap(this.absHour);
+    this.weatherStartedAt = Date.now();
+    this.lateOwnApplied = false;
     this.pullWeather();
     const now = this.realNow;
-    if (now !== null) this.weather.snapReal(this.absHour, now);
+    if (now !== null && this.weather.snapReal(this.absHour, now)) this.lateOwnApplied = true;
     const p = this.weather.p;
     this.lamps.on.value = this.lampTarget(p.cloud, p.fog);
   }
@@ -297,6 +320,7 @@ export class CityLife {
     const h = this.absHour;
     const w = this.weather;
     this.pullWeather();
+    this.takeLateOwnWeather();
     this.lamps.updateEffects(time.abs);
     w.update(dt, h, this.realNow);
     this.geese.update(time.date, time.seconds, inside, w.p.rain, w.p.snow);

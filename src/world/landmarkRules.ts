@@ -341,10 +341,17 @@ const FUNICULAR_HALLS = [
   { c: [-1279, 539] as [number, number], w: 14, d: 10, ids: [1132281855, 323237901, 390797488] },
   { c: [-1757, 616] as [number, number], w: 37, d: 24, ids: [159477031] },
 ];
-/** Stavba pod mostem Spojovací na Proseku: mostovka je v modelu 0,65 m nad terénem, třímetrový dům by stál přes vozovku. */
-const PROSEK_UNDERPASS = { c: [4307, -1918] as [number, number], w: 18, d: 16, ids: [114314602] };
+/**
+ * Stavby pod mostem Spojovací na Proseku: mostovka je v modelu 0,65 m nad terénem, třímetrový dům by stál přes vozovku.
+ * Část 114314602 i obrys čerpací stanice 662624853 ve skutečnosti stojí; skryté jsou jen do opravy výšky mostovky.
+ */
+const PROSEK_UNDERPASS = { c: [4307, -1918] as [number, number], w: 18, d: 16, ids: [114314602, 662624853] };
+/** Přízemní pavilon pod estakádou Wilsonovy na Florenci: části bez výšky kreslí hra přes nízkou mostovku. */
+const FLORENC_UNDERPASS = { c: [1176, -320] as [number, number], w: 24, d: 44, reach: 24, ids: [531416365, 531416368, 531416370] };
+/** Dveře skrytých staveb pod mostovkou na Florenci a Proseku. Památky s vlastním modelem dveře dál drží. */
+export const UNDERPASS_HIDDEN_DOORS: ReadonlySet<number> = new Set([...FLORENC_UNDERPASS.ids, ...PROSEK_UNDERPASS.ids]);
 const HIDDEN = new Map<number, Pick<TowerSite, 'c' | 'w' | 'd' | 'reach'>>();
-for (const t of [...TOWERS, PETRIN_TOWER, LEGII_HOUSES, ...FUNICULAR_HALLS, PROSEK_UNDERPASS]) for (const id of t.ids) HIDDEN.set(id, t);
+for (const t of [...TOWERS, PETRIN_TOWER, LEGII_HOUSES, ...FUNICULAR_HALLS, PROSEK_UNDERPASS, FLORENC_UNDERPASS]) for (const id of t.ids) HIDDEN.set(id, t);
 
 /** true, když budovu skrýváme, protože ji nahrazuje vlastní model památky, přístřešek zastávky nebo zakotvená loď (MooredShips) */
 export function isHiddenBuilding(b: { id?: number; t?: string; p: ArrayLike<number>; h: number }): boolean {

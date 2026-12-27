@@ -7,6 +7,7 @@ import { PART } from '../rig';
 import type { UltraBodyData, UltraPart } from './ultraAssets';
 import { Surface } from './ultraGuard';
 import { borrowWeights } from './ultraCollar';
+import { Nearest } from './ultraNearest';
 import { HEM_BAND, HOODIE_ROWS } from './ultraLook';
 import { atOnce } from './ultraPace';
 
@@ -57,38 +58,205 @@ function around(points: THREE.Vector3[], z: number, value: (v: THREE.Vector3) =>
   };
 }
 
+/** odkud a kam (m nad lemem) přechází lem z vah kalhot do vah košile */
+const HOLD = [0.13, 0.22] as const;
+/** Lem srovnaný do roviny leží na bocích níž než lem košile, a u širších postav by jím kalhoty prošly: odsadí se kousek nad ně. */
+function* clearLegs(pos: number[], meta: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, body: UltraBodyData, level: number, k: number): Generator<void> {
+  const legs = new Surface(), top = level + 0.17 * k;
+  for (const name of ['jeans', 'skirt', 'shorts']) {
+    const part = body.parts.get(name);
+    if (!part) continue;
+    const p = part.geometry.getAttribute('position'), near: number[] = [];
+    for (let t = 0; t < part.index.length; t += 3) if (p.getY(part.index[t]) > level - 0.06 * k && p.getY(part.index[t]) < top + 0.05 * k) near.push(part.index[t], part.index[t + 1], part.index[t + 2]);
+    legs.add({ geometry: part.geometry, index: near }, 0);
+  }
+  yield;
+  for (let i = 0, n = 0; i < meta.count; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], r = Math.hypot(x, z);
+    if (Math.round(meta.getX(i)) === PART.SLEEVE || y > top || r < 0.03) continue;
+    if (++n % 24 === 0) yield;
+    const d = legs.far(0, y, 0, x / r, 0, z / r, 0.6), want = d + (0.008 + 0.017 * smooth(z / r, 0, 0.6)) * k * (1 - smooth(y, level + 0.12 * k, top));
+    if (d > 0 && r < want) { pos[i * 3] = x / r * want; pos[i * 3 + 2] = z / r * want; }
+  }
+}
+/** Vsedě se lem musí ohnout stejně jako látka pod ním: u lemu převezme váhy kostí z kalhot a sukně, výš plynule přejde do vah košile. */
+function* followLegs(pos: number[], meta: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, bones: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, weights: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, body: UltraBodyData, level: number, k: number): Generator<void> {
+  const top = level + HOLD[1] * k, under: { si: typeof bones; sw: typeof bones; grid: Nearest }[] = [];
+  for (const name of ['jeans', 'skirt']) {
+    const part = body.parts.get(name);
+    if (!part) continue;
+    const p = part.geometry.getAttribute('position'), near: number[] = [];
+    for (const i of new Set(Array.from(part.index))) if (p.getY(i) > level - 0.06 * k && p.getY(i) < top + 0.04 * k) near.push(i);
+    under.push({ si: part.geometry.getAttribute('skinIndex'), sw: part.geometry.getAttribute('skinWeight'), grid: new Nearest(p, near) });
+    yield;
+  }
+  for (let i = 0, n = 0; i < meta.count; i++) {
+    const y = pos[i * 3 + 1], legs = under.length && 1 - smooth(y, level + HOLD[0] * k, top);
+    if (legs === 0 || Math.round(meta.getX(i)) === PART.SLEEVE) continue;
+    if (++n % 6 === 0) yield;
+    const sum = new Map<number, number>(), add = (bone: number, w: number) => { if (w > 0) sum.set(bone, (sum.get(bone) ?? 0) + w); };
+    for (const { si, sw, grid } of under) {
+      grid.find(pos[i * 3], y, pos[i * 3 + 2], 16);
+      let near = 0;
+      for (let j = 0; j < grid.count; j++) near += 1 / (grid.square[j] + 1e-5);
+      for (let j = 0; j < grid.count; j++) for (let c = 0; c < 4; c++) add(si.getComponent(grid.index[j], c), legs / under.length * sw.getComponent(grid.index[j], c) / (grid.square[j] + 1e-5) / near);
+    }
+    for (let c = 0; c < 4; c++) add(bones.getComponent(i, c), (1 - legs) * weights.getComponent(i, c));
+    const best = [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4), all = best.reduce((t, e) => t + e[1], 0);
+    for (let c = 0; c < 4; c++) { bones.setComponent(i, c, best[c]?.[0] ?? 0); weights.setComponent(i, c, (best[c]?.[1] ?? 0) / all); }
+  }
+}
+/** Vrcholy košile po složkách; k nim se přidávají body řezu a nová látka. */
+interface Cloth { pos: number[]; nor: number[]; uv: number[]; meta: number[]; bones: number[]; weights: number[] }
+/** kraje řezu od středu předku (m): vně nich má košile jen jednu vrstvu */
+const CUT = [-0.022, 0.036] as const;
+/** sloupce nové látky mezi kraji řezu a výška jejích řádků (m) */
+const INNER = [0.25, 0.5, 0.75] as const, STEP = 0.016;
+/**
+ * Léga košile má několik vrstev, které mají každá jiné váhy kostí: v klidu by dělala schod a rub, vsedě by jedna prošla druhou.
+ * Vyřízne se celá od lemu k ramenům a mezi kraje řezu přijde jedna látka na týchž bodech, takže nevznikne spára. Vrací nový index.
+ */
+function* onePiece(c: Cloth, index: ArrayLike<number>, high: number, k: number): Generator<void, number[]> {
+  const { pos, nor, uv, meta, bones, weights } = c, [left, right] = CUT.map((x) => x * k), cuts = new Map<string, number>(), kept: number[] = [];
+  const blend = (a: number, b: number, t: number): [number, number][] => {
+    const sum = new Map<number, number>();
+    for (const [v, w] of [[a, 1 - t], [b, t]]) for (let j = 0; j < 4; j++) if (weights[v * 4 + j] > 0) sum.set(bones[v * 4 + j], (sum.get(bones[v * 4 + j]) ?? 0) + w * weights[v * 4 + j]);
+    const best = [...sum].sort((x, y) => y[1] - x[1]).slice(0, 4), all = best.reduce((n, e) => n + e[1], 0) || 1;
+    return [0, 1, 2, 3].map((j) => [best[j]?.[0] ?? 0, (best[j]?.[1] ?? 0) / all]);
+  };
+  const add = (a: number, b: number, t: number): number => {
+    for (const [list, size] of [[pos, 3], [nor, 3], [uv, 2]] as const) for (let j = 0; j < size; j++) list.push(lerp(list[a * size + j], list[b * size + j], t));
+    for (let j = 0; j < 4; j++) meta.push(meta[a * 4 + j]);
+    for (const [bone, w] of blend(a, b, t)) { bones.push(bone); weights.push(w); }
+    return pos.length / 3 - 1;
+  };
+  /** část mnohoúhelníku, kde je `sign * (souřadnice − at)` kladné; bod řezu je pro oba sousedy týž */
+  const side = (poly: number[], axis: 0 | 1, at: number, sign: 1 | -1): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], da = sign * (pos[a * 3 + axis] - at), db = sign * (pos[b * 3 + axis] - at);
+      if (da >= 0) out.push(a);
+      if (da < 0 !== db < 0 && da !== 0 && db !== 0) {
+        const [e, f] = a < b ? [a, b] : [b, a], key = `${axis},${at},${e},${f}`;
+        let m = cuts.get(key);
+        if (m === undefined) { cuts.set(key, m = add(e, f, (at - pos[e * 3 + axis]) / (pos[f * 3 + axis] - pos[e * 3 + axis]))); pos[m * 3 + axis] = at; }
+        out.push(m);
+      }
+    }
+    return out;
+  };
+  const fan = (poly: number[]) => { for (let i = 2; i < poly.length; i++) kept.push(poly[0], poly[i - 1], poly[i]); };
+  // body těsně u řezu se na něj přisunou, jinak by po řezu zbyly třísky široké desetiny milimetru
+  for (let i = 0; i < pos.length / 3; i++) if (pos[i * 3 + 2] > 0.05 * k && pos[i * 3 + 1] < high && Math.round(meta[i * 4]) !== PART.SLEEVE) for (const x of [left, right]) if (Math.abs(pos[i * 3] - x) < 0.002 * k) pos[i * 3] = x;
+  let cloth = 0, print = 0;
+  for (let t = 0; t < index.length; t += 3) {
+    const v = [index[t], index[t + 1], index[t + 2]], xs = v.map((i) => pos[i * 3]), ys = v.map((i) => pos[i * 3 + 1]);
+    if (t % 1500 === 0) yield;
+    if (v.some((i) => pos[i * 3 + 2] < 0.05 * k || Math.round(meta[i * 4]) === PART.SLEEVE) || Math.max(...xs) <= left || Math.min(...xs) >= right || Math.min(...ys) >= high) { kept.push(...v); continue; }
+    const area = (list: number[], size: number) => Math.abs((list[v[1] * size] - list[v[0] * size]) * (list[v[2] * size + 1] - list[v[0] * size + 1]) - (list[v[2] * size] - list[v[0] * size]) * (list[v[1] * size + 1] - list[v[0] * size + 1]));
+    cloth += area(pos, 3); print += area(uv, 2);
+    fan(side(v, 0, left, -1)); fan(side(v, 0, right, 1));
+    fan(side(side(side(v, 0, left, 1), 0, right, -1), 1, high, 1));
+  }
+  yield;
+  // kraje řezu odspodu; švy mají body dvakrát nebo těsně u sebe, někdy i s jinými vahami kostí: spojí se, aby se v pohybu nerozešly
+  const edge = (x: number): number[] => {
+    const all = [...new Set(kept)].filter((i) => pos[i * 3] === x && pos[i * 3 + 1] <= high && pos[i * 3 + 2] > 0.05 * k && Math.round(meta[i * 4]) !== PART.SLEEVE).sort((a, b) => pos[a * 3 + 1] - pos[b * 3 + 1]), rim: number[] = [];
+    for (const i of all) {
+      const one = rim[rim.length - 1];
+      if (one === undefined || pos[i * 3 + 1] - pos[one * 3 + 1] > 0.0015 * k) { rim.push(i); continue; }
+      for (let j = 0; j < 3; j++) pos[i * 3 + j] = pos[one * 3 + j];
+      for (let j = 0; j < 4; j++) { bones[i * 4 + j] = bones[one * 4 + j]; weights[i * 4 + j] = weights[one * 4 + j]; }
+    }
+    return rim;
+  };
+  const rims = [edge(left)];
+  yield;
+  rims.push(edge(right));
+  yield;
+  const weave = Math.sqrt(print / cloth), first = pos.length / 3;
+  /** bod na kraji ve výšce `y`: dvojice sousedních bodů a podíl mezi nimi */
+  const on = (rim: number[], y: number): [number, number, number] => {
+    let j = 1;
+    while (j < rim.length - 1 && pos[rim[j] * 3 + 1] < y) j++;
+    const [a, b] = [rim[j - 1], rim[j]];
+    return [a, b, THREE.MathUtils.clamp((y - pos[a * 3 + 1]) / (pos[b * 3 + 1] - pos[a * 3 + 1]), 0, 1)];
+  };
+  const fresh = (i: number): number => { uv[i * 2] = 0.5 + pos[i * 3] * weave; uv[i * 2 + 1] = 0.5 + pos[i * 3 + 1] * weave; return i; };
+  const own = rims.map((rim) => rim.map((i) => fresh(add(i, i, 0))));
+  const low = Math.min(...rims.map((rim) => pos[rim[0] * 3 + 1])), tip = high + 0.012 * k, rows = Math.ceil((tip - low) / (STEP * k)), columns: number[][] = INNER.map(() => []);
+  for (let q = 0; q <= rows; q++) {
+    const y = lerp(low, tip, q / rows), ends = rims.map((rim) => add(...on(rim, y)));
+    // mezi kraji se předek mírně klene
+    for (const [n, t] of INNER.entries()) { const i = fresh(add(ends[0], ends[1], t)); pos[i * 3 + 1] = y; pos[i * 3 + 2] += 0.01 * k * t * (1 - t); uv[i * 2 + 1] = 0.5 + y * weave; columns[n].push(i); }
+    if (q % 4 === 3) yield;
+  }
+  /** pás trojúhelníků mezi dvěma svislými řadami bodů, vlevo `a` */
+  const sew = (a: number[], b: number[]) => {
+    let i = 0, j = 0;
+    while (i < a.length - 1 || j < b.length - 1) {
+      if (j === b.length - 1 || i < a.length - 1 && pos[a[i + 1] * 3 + 1] <= pos[b[j + 1] * 3 + 1]) { kept.push(a[i], b[j], a[i + 1]); i++; } else { kept.push(a[i], b[j], b[j + 1]); j++; }
+    }
+  };
+  const strips = [own[0], ...columns, own[1]];
+  for (let n = 1; n < strips.length; n++) sew(strips[n - 1], strips[n]);
+  yield;
+  // světlo podle skutečného tvaru, na krajích řezu z obou stran stejné
+  const key = (i: number) => `${Math.round(pos[i * 3] * 1e5)},${Math.round(pos[i * 3 + 1] * 1e5)},${Math.round(pos[i * 3 + 2] * 1e5)}`, sums = new Map<string, THREE.Vector3>();
+  for (const i of [...rims.flat(), ...strips.flat()]) sums.set(key(i), new THREE.Vector3());
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let t = 0; t < kept.length; t += 3) {
+    if (t % 3000 === 0) yield;
+    if (kept[t] < first && Math.abs(pos[kept[t] * 3] - 0.007 * k) > 0.12 * k) continue;
+    const to = [0, 1, 2].map((j) => sums.get(key(kept[t + j]))).filter((n) => n);
+    if (!to.length) continue;
+    a.fromArray(pos, kept[t] * 3); b.fromArray(pos, kept[t + 1] * 3).sub(a); d.fromArray(pos, kept[t + 2] * 3).sub(a); b.cross(d);
+    for (const n of to) n!.add(b);
+  }
+  for (const i of [...rims.flat(), ...strips.flat()]) a.copy(sums.get(key(i))!).normalize().toArray(nor, i * 3);
+  return kept;
+}
+
 export function* hoodieSteps(body: UltraBodyData): Generator<void, UltraPart> {
   const shirt = body.parts.get('shirt')!, known = made.get(shirt);
   if (known) return known;
-  const src = shirt.geometry, p = src.getAttribute('position'), n = src.getAttribute('normal'), uv = src.getAttribute('uv'), meta = src.getAttribute('aMeta'), si = src.getAttribute('skinIndex'), sw = src.getAttribute('skinWeight');
-  const shoulder = body.bones[BONE.L_UPPER_ARM][1], k = shoulder / 1.459, skin = body.parts.get('skin')!, sp = skin.geometry.getAttribute('position');
+  const height = body.bones[BONE.L_UPPER_ARM][1], src = shirt.geometry;
+  yield;
+  const  p = src.getAttribute('position'), n = src.getAttribute('normal'), uv = src.getAttribute('uv'), meta = src.getAttribute('aMeta'), si = src.getAttribute('skinIndex'), sw = src.getAttribute('skinWeight');
+  const shoulder = height, k = shoulder / 1.459, skin = body.parts.get('skin')!, sp = skin.geometry.getAttribute('position');
   const hem = hemOf(p, shirt.index, k);
   yield;
   const hemY = around(hem, 0, (v) => v.y);
   const level = hem.reduce((s, v) => s + v.y, 0) / hem.length;
 
-  // košile: lem do roviny a nad pružným okrajem mírně nabraná látka; oba kraje bývalé légy do jedné plochy
-  const base = p.count, pos: number[] = [], nor: number[] = [], front = new Map<number, number>();
-  for (let i = 0; i < base; i++) if (Math.abs(p.getX(i)) < 0.03 * k && p.getZ(i) > 0.05 * k && p.getY(i) < shoulder - 0.02 * k) { const row = Math.round(p.getY(i) / (0.02 * k)); front.set(row, Math.max(front.get(row) ?? 0, p.getZ(i))); }
-  for (let i = 0; i < base; i++) {
-    let x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+  // košile: lem do roviny a nad pružným okrajem mírně nabraná látka
+  const pos: number[] = [], nor: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
     if (Math.round(meta.getX(i)) !== PART.SLEEVE) {
       const az = Math.atan2(x, z), low = hemY(az);
       y += (level - low) * (1 - smooth(y, low, low + 0.16 * k));
       const up = (y - level) / k, puff = 0.007 * k * smooth(up, HEM_BAND - 0.004, HEM_BAND + 0.018) * (1 - smooth(up, HEM_BAND + 0.02, 0.17));
       x += nx * puff; z += nz * puff;
-      const middle = Math.abs(p.getX(i)) < 0.03 * k && p.getZ(i) > 0.05 * k ? front.get(Math.round(p.getY(i) / (0.02 * k))) : undefined;
-      if (middle !== undefined) { z = Math.max(z, middle); nx *= 0.4; ny *= 0.6; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
     }
     pos.push(x, y, z); nor.push(nx, ny, nz);
   }
   yield;
+  yield* clearLegs(pos, meta, body, level, k);
+  const sib = si.clone(), swb = sw.clone();
+  yield* followLegs(pos, meta, sib, swb, body, level, k);
+  const all = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): number[] => { const out: number[] = []; for (let i = 0; i < a.count; i++) for (let c = 0; c < size; c++) out.push(c < a.itemSize ? a.getComponent(i, c) : 0); return out; };
+  const shirtUv = all(uv, 2), marks0 = all(meta, 4), bones0 = all(sib, 4), weights0 = all(swb, 4);
+  // součet vah v předloze není všude přesně 1; body řezu ho mají srovnaný a vedle nesrovnaných by se rozešly
+  for (let i = 0; i < weights0.length; i += 4) { const sum = weights0[i] + weights0[i + 1] + weights0[i + 2] + weights0[i + 3]; if (sum > 0) for (let c = 0; c < 4; c++) weights0[i + c] /= sum; }
+  const front = yield* onePiece({ pos, nor, uv: shirtUv, meta: marks0, bones: bones0, weights: weights0 }, shirt.index, shoulder, k), base = pos.length / 3;
 
   // kapuce: paprsky ze středu pod krkem na povrch košile, v rozhalence na kůži
   const flat = new THREE.BufferGeometry();
   flat.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); flat.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   const high: number[] = [];
-  for (let t = 0; t < shirt.index.length; t += 3) if (pos[shirt.index[t] * 3 + 1] > shoulder - 0.26 * k && Math.abs(pos[shirt.index[t] * 3]) < 0.24 * k) high.push(shirt.index[t], shirt.index[t + 1], shirt.index[t + 2]);
+  for (let t = 0; t < front.length; t += 3) if (pos[front[t] * 3 + 1] > shoulder - 0.26 * k && Math.abs(pos[front[t] * 3]) < 0.24 * k) high.push(front[t], front[t + 1], front[t + 2]);
   const zc = 0.012 * k, cloth = new Surface().add({ geometry: flat, index: high }, 0), near: number[] = [];
   for (let t = 0; t < skin.index.length; t += 3) { const y = sp.getY(skin.index[t]); if (y > shoulder - 0.06 * k && y < shoulder + 0.09 * k && Math.abs(sp.getX(skin.index[t])) < 0.09 * k && sp.getZ(skin.index[t]) > 0) near.push(skin.index[t], skin.index[t + 1], skin.index[t + 2]); }
   const throat = new Surface().add({ geometry: skin.geometry, index: near }, 0), cy = shoulder - 0.1 * k;
@@ -150,9 +318,9 @@ export function* hoodieSteps(body: UltraBodyData): Generator<void, UltraPart> {
   const uvs = new Float32Array(total * 2), bones = new Uint8Array(total * 4), weights = new Float32Array(total * 4), marks = new Uint8Array(total * 4);
   for (let i = 0; i < total; i++) {
     const h = i - base;
-    if (h < 0) { uvs[i * 2] = uv.getX(i); uvs[i * 2 + 1] = uv.getY(i); marks[i * 4] = meta.getX(i); marks[i * 4 + 1] = meta.getY(i); marks[i * 4 + 2] = meta.getZ(i); marks[i * 4 + 3] = HOODIE.cloth; }
+    if (h < 0) { uvs[i * 2] = shirtUv[i * 2]; uvs[i * 2 + 1] = shirtUv[i * 2 + 1]; for (let c = 0; c < 3; c++) marks[i * 4 + c] = marks0[i * 4 + c]; marks[i * 4 + 3] = HOODIE.cloth; }
     else { uvs[i * 2] = Math.floor(h / ROWS) / AROUND; uvs[i * 2 + 1] = h % ROWS / ROWS * 0.2; marks[i * 4] = PART.TOP; marks[i * 4 + 3] = h < cords ? HOODIE.hood : HOODIE.cord; }
-    for (let c = 0; c < 4; c++) { bones[i * 4 + c] = h < 0 ? si.getComponent(i, c) : hb.getComponent(h, c); weights[i * 4 + c] = h < 0 ? sw.getComponent(i, c) : hw.getComponent(h, c); }
+    for (let c = 0; c < 4; c++) { bones[i * 4 + c] = h < 0 ? bones0[i * 4 + c] : hb.getComponent(h, c); weights[i * 4 + c] = h < 0 ? weights0[i * 4 + c] : hw.getComponent(h, c); }
   }
   for (let i = 0; i < hn.count; i++) nor.push(hn.getX(i), hn.getY(i), hn.getZ(i));
   const other = made.get(shirt); // mezitím ho mohl dopočítat někdo jiný
@@ -164,7 +332,7 @@ export function* hoodieSteps(body: UltraBodyData): Generator<void, UltraPart> {
   g.setAttribute('skinIndex', new THREE.BufferAttribute(bones, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   g.setAttribute('aMeta', new THREE.BufferAttribute(marks, 4));
-  const index = [...Array.from(shirt.index), ...hi.map((i) => i + base)];
+  const index = [...Array.from(front), ...hi.map((i) => i + base)];
   g.setIndex(index);
   g.userData.shared = true; g.userData.hem = level;
   const part = { geometry: g, index };

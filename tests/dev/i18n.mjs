@@ -221,6 +221,8 @@ try {
   // interakce (E/F): kolo, metro, zastávka, interiér
   const prompt = async (label, place) => {
     await g(place);
+    // po skoku dál než 100 m simulace chvíli stojí a připravuje ulici (Game.preparingStreet): počkat na simulovaný čas, ne jen na snímky
+    await g(() => window.game.waitSim(0.3));
     await frames(6);
     const p = await g(() => document.getElementById('hud-prompt').innerText);
     check(p.trim().length > 0, `${label}: výzva „${p.trim()}“`);

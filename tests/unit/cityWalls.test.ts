@@ -9,6 +9,7 @@ import { Collision } from '../../src/world/Collision';
 import { fitKnownBuildings } from '../../src/world/knownBuildings';
 import { decodeBase, decodeLod, decodeTile } from '../../src/data/worldCodec.mjs';
 import { ringArea } from '../../src/core/util';
+import { OPUKA_WALL } from '../../src/world/opukaWall';
 
 // zeď 200 × 2 m na svahu 30 % podél osy x (převýšení 60 m)
 const slope = (x: number) => x * 0.3;
@@ -59,6 +60,16 @@ describe('hradební zdi', () => {
     const merlons = tris(near).slice(near.detail!.start / 3);
     expect(merlons.length).toBeGreaterThan(300);
     expect(Math.min(...merlons.flatMap((t) => t.p.map((v) => v[2])))).toBeGreaterThan(1);
+  });
+
+  it('Hladová zeď má zdivo z opuky včetně cimbuří, ostatní hradby hladký líc', () => {
+    const hunger = buildTileQuadrants([placed([path])], () => false, 1e6, 1e6)[0]!;
+    for (let i = 0; i < hunger.position.length / 3; i++) expect([hunger.extra[i * 4 + 1], hunger.extra[i * 4 + 2]]).toEqual([-1, OPUKA_WALL]);
+    // kvádry běží po obvodu: přední líc navazuje od 0 do 200 m, zadní pokračuje za koncem
+    const u = [...Array(hunger.position.length / 3).keys()].map((i) => hunger.extra[i * 4]);
+    expect(Math.max(...u)).toBeGreaterThan(400);
+    const bastion = buildTileQuadrants([{ ...placed(), rec: { ...rec, name: undefined } } as never], () => false, 1e6, 1e6)[0]!;
+    for (let i = 0; i < bastion.position.length / 3; i++) expect(bastion.extra[i * 4 + 2]).toBe(0);
   });
 
   it('průchod pěšiny je ve zdi otevřený', () => {

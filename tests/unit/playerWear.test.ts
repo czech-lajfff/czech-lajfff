@@ -260,4 +260,12 @@ describe('kroky zpět a záběry', () => {
     }
     expect(turnTo(0.1, 2 * Math.PI)).toBeCloseTo(0);
   });
+
+  it('mikina s kapucí: látka, střih bez vzoru a návrat ke košili', () => {
+    const l = withPieces(withTop(base({}), 'hoodie'), { pattern: 'check' }), w = playerWear(l)!;
+    expect(outfitOf(l).top).toBe('hoodie'); expect([w.fabric, w.hoodie, w.pattern]).toEqual(['sweat', 'pullover', 'plain']);
+    expect(patternsFor(l)).toEqual([]); expect(sharedPieces(l).pattern).toBeUndefined(); expect(sharedPieces(l).fabric).toBe('sweat');
+    const back = playerWear(withTop(l, 'shirt'))!;
+    expect(back.fabric).toBe('cotton'); expect(back.hoodie).toBeUndefined();
+  });
 });

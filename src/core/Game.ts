@@ -57,6 +57,7 @@ import { groundFigure } from '../render/groundedShadow';
 import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
 import { AutoQuality, autoGraphics } from './autoQuality';
+import { economyGraphics, goodRun, readAutoMemory, writeAutoMemory, type AutoMemory } from './autoMemory';
 import { LampRush, rushBudget } from '../city/lampRush';
 import { uploadBudget } from './uploadBudget';
 import { RB_BUILD_MS, buildBudget, heavyStepOk, nextBaseCpu, nextPeriod, streamBudget, workLeft } from './workBudget';
@@ -538,6 +539,13 @@ export class Game implements GameCtx {
   readonly autoQuality = new AutoQuality();
   private autoHeld = 0;
   private autoWait = 0;
+  private autoMemory!: AutoMemory;
+  private autoCounted = false;
+  /** z minulého spuštění: tento běh má Auto začínat z úsporného základu */
+  private autoLight = false;
+  private autoUltra = false;
+  /** Auto teď opravdu kreslí z úsporného základu (panel FPS to ukazuje); bez Ultry základ nic nemění */
+  get autoEconomy(): boolean { return this.autoLight && this.settings.autoQuality && isUltra(this.settings); }
   private autoFrom = { x: 0, z: 0 };
   private readonly sharpness: TextureSharpness;
   private readonly lampRush = new LampRush();
@@ -652,6 +660,12 @@ export class Game implements GameCtx {
     // ?lang= jen pro ladění a testy (neukládá se, dokud hráč nastavení nezmění)
     const langParam = parseLangParam(location.search);
     if (langParam) this.settings = { ...this.settings, language: langParam };
+    // verze a hardware: po změně se Auto učí znovu
+    this.autoMemory = readAutoMemory(safeStorage(), [buildId(), releaseId(), device.gpu, device.cores, device.memory].join('|'));
+    if (this.settings.autoQuality) {
+      this.autoLight = this.autoMemory.economy;
+      this.autoQuality.restore(this.autoMemory.taken);
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.graphics.pixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     // dřív než první textura, jinak by o ní omezení nevědělo
@@ -1574,7 +1588,7 @@ export class Game implements GameCtx {
       this.gpuLoss = captureGpuLoss({
         started: this.started, interior: !!this.interiors.scene || !!this.metro.scene,
         flight: this.titleFlight, loadingStep: this.loadingStep, hidden: document.hidden,
-        lastFrameAt: Math.max(this.titleFrameAt, this.lastCallbackAt),
+        lastFrameAt: Math.max(this.titleFrameAt, this.lastCallbackAt), titleFrames: this.titleFrames,
         width, height, pixelRatio: this.renderer.getPixelRatio(), scale: this.fullForPhoto ? 1 : this.resolution.scale,
         fallback: this.loweredStart?.own ? isTemporary(this.settings, this.loweredStart)
           : this.loweredStart?.to === this.settings.quality,
@@ -2219,8 +2233,12 @@ export class Game implements GameCtx {
     this.attractions.load(save?.attractions);
     this.vehicles.skydive.load(save?.skydive);
     // Po obnově odtahu už mapa vede k zaparkovanému vozu, pokud si hráč nezvolil vlastní cíl.
-    if (save?.waypoint) this.maps.waypoint = this.restoredWaypoint(save.waypoint);
-    else if (!this.tow.isActive) this.maps.waypoint = null;
+    // Neplatný uložený cíl se chová jako žádný: značka odtahu zůstane.
+    this.maps.waypoint = waypointAfterLoad(
+      save?.waypoint ? this.restoredWaypoint(save.waypoint) : null,
+      this.tow.isActive,
+      this.maps.personalWaypoint,
+    );
     this.jobs.load(save?.walkingShift);
     this.trip.load(save?.trip);
     this.sport.load(save?.sportRecords);
@@ -2436,6 +2454,7 @@ export class Game implements GameCtx {
   private trailQuality = '';
   loadingStep: string | null = t('ui.load.build');
   titleFrameAt = 0;
+  titleFrames = 0;
   titleFlight = false;
   /** Krátký záběr na stojícího chodce; při chůzi, ve vozidle a v interiéru nic, aby nebral řízení z ruky. */
   private playerShot(kind: 'arrive' | 'done', step?: TripStepId): void {
@@ -2658,7 +2677,7 @@ export class Game implements GameCtx {
     // jiné práce hlavního vlákna, i když se žádný snímek nevynechá), CPU = práce tohoto callbacku
     if (this.lastFrameAt) {
       this.telemetry.frames.push(rafTime - this.lastFrameAt, this.lastCpu, t0 - this.lastCallbackAt);
-      this.perfPrompt.observe(rafTime - this.lastFrameAt, !this.started || this.fading || !!this.director || this.settings.autoQuality);
+      this.perfPrompt.observe(rafTime - this.lastFrameAt, !this.started || this.fading || !!this.director || (this.settings.autoQuality && !this.perfPrompt.fromAuto));
       this.fps.frame(rafTime - this.lastFrameAt);
       this.adaptResolution(rafTime - this.lastFrameAt);
       this.adaptQuality(rafTime - this.lastFrameAt);
@@ -3556,15 +3575,19 @@ export class Game implements GameCtx {
     if (this.resolution.add(ms, 1000 / (this.settings.fpsLimit && this.settings.fpsLimit < 60 ? this.settings.fpsLimit : 60))) this.applyResolution();
   }
 
+  /** nastavení, ze kterého Auto ubírá */
+  private get autoBase(): Settings { return this.autoEconomy ? economyGraphics(this.settings) : this.settings; }
+
   /** co se právě kreslí: uložené nastavení, v režimu Auto bez ubraných detailů */
   get graphics(): Settings {
     const s = this.settings;
-    return s.autoQuality ? { ...s, ...autoGraphics(s, this.autoQuality.taken, window.devicePixelRatio) } : s;
+    return s.autoQuality ? { ...s, ...autoGraphics(this.autoBase, this.autoQuality.taken, window.devicePixelRatio) } : s;
   }
 
   /** Jednou za snímek v režimu Auto. Načítání, pauza, focení a první vteřiny po přesunu se neměří. */
   private adaptQuality(ms: number): void {
     if (!this.settings.autoQuality) return;
+    if (this.autoUltra !== isUltra(this.settings)) { this.autoUltra = !this.autoUltra; this.autoQuality.forgetSpare(); }
     if (this.photographing !== this.fullForPhoto) { this.applyResolution(); this.autoQuality.hold(); return; }
     const { x, z } = this.player.pos;
     if (Math.hypot(x - this.autoFrom.x, z - this.autoFrom.z) > 100) this.autoHeld = 3000;
@@ -3576,7 +3599,22 @@ export class Game implements GameCtx {
     if (this.autoHeld > 0 || !this.started || this.paused || this.fading || this.photographing || document.hidden
       || this.world.lodPending > 0 || (loading && this.autoWait < 60_000)) { this.autoQuality.hold(); return; }
     // režim Boha drží vlastní posuvník chodců nad tím, co stupeň nastavil
-    if (this.autoQuality.add(ms, this.lastCpu, this.settings, window.devicePixelRatio)) { this.applyGraphics(); this.god.onSettingsChanged(); }
+    const changed = this.autoQuality.add(ms, this.lastCpu, this.autoBase, window.devicePixelRatio);
+    if (changed) { this.applyGraphics(); this.god.onSettingsChanged(); }
+    this.rememberAuto(changed);
+  }
+
+  /** co platí i pro příští spuštění: stupeň, úsporný základ; na dně nabídka Vysoké */
+  private rememberAuto(changed: boolean): void {
+    let memory = changed ? { ...this.autoMemory, taken: [...this.autoQuality.taken] } : this.autoMemory;
+    if (this.autoQuality.stuck && isUltra(this.settings)) {
+      this.perfPrompt.offerHigh();
+      if (!memory.economy || memory.good) memory = { ...memory, economy: true, good: 0 };
+    } else if (this.autoQuality.spare && this.autoEconomy && !this.autoCounted) {
+      this.autoCounted = true;
+      memory = goodRun(memory);
+    }
+    if (memory !== this.autoMemory) writeAutoMemory(safeStorage(), this.autoMemory = memory);
   }
 
   private resize(): void {
@@ -3736,7 +3774,7 @@ export class Game implements GameCtx {
     // se stropem 30 by Auto rezervu nepoznalo; od 60 ji pozná a strop šetří baterii
     this.limiter.limit = s.autoQuality && s.fpsLimit < 60 ? 0 : s.fpsLimit;
     if (!this.autoScale) this.resolution.reset();
-    if (!s.autoQuality) this.autoQuality.reset();
+    if (!s.autoQuality) { this.autoQuality.reset(); this.autoLight = false; }
     this.applyGraphics();
     // nízká kvalita zůstává u jednoduché postavy; vlastní nastavení se pozná podle stínů, které nízká nemá
     setLightPlayer(!isUltra(s) && (s.quality === 'medium' || s.quality === 'high' || (s.quality === 'custom' && s.shadows)));
@@ -3860,4 +3898,10 @@ export class Game implements GameCtx {
       performanceActive: !!this.interiors?.performance?.active || !!this.riverBeach?.resting || !!this.attractions?.helicopter?.active,
     });
   }
+}
+
+/** Platný vlastní cíl má přednost. Neplatný nebo chybějící cíl nechá značku odtahu, jinak ji smaže. */
+export function waypointAfterLoad(restored: Waypoint | null, towActive: boolean, current: Waypoint | null): Waypoint | null {
+  if (restored) return restored;
+  return towActive ? current : null;
 }

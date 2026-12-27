@@ -193,6 +193,8 @@ describe('rajský dvůr se řídí ročním obdobím: v prosinci holý strom, v 
   };
   let summer: UltraBuilder;
   const june = () => summer ??= hall(165);
+  // Letní dvůr, se kterým se porovnává, se staví zvlášť s vlastní mezí.
+  beforeEach(() => { june(); }, 5000);
   it('olistění přidá oproti zimě přes 30 000 trojúhelníků', () => {
     expect(june().triangles - hall(357).triangles).toBeGreaterThan(30_000);
   });

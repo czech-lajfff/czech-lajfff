@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import { type BufferGeometry, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Ray, Raycaster, SkinnedMesh, Texture, Triangle, Vector3 } from 'three';
@@ -43,8 +44,10 @@ function inTights() {
   throw new Error('nikdo v punčochách');
 }
 
-it('hráč v punčochách nemá přes ně ponožky, stejně jako lidé na ulici', async () => {
-  const a = inTights(), dims = bodyDims(ARCHETYPES[a.arch].body);
+preparedTest('hráč v punčochách nemá přes ně ponožky, stejně jako lidé na ulici', 4, async function* () {
+  const a = inTights();
+  yield;
+  const dims = bodyDims(ARCHETYPES[a.arch].body);
   const socks = async (gear?: UltraGear, bare = false) => {
     const f = (await UltraFigure.create({ arch: a.arch, hair: undefined, palette: a.palette.map((c, i) => bare && i === PART.SHIN ? a.palette[PART.SKIN] : c), swim: false, wear: { ...a.wear!, bag: null, sock: 'crew' }, gear }, makeBones(dims), a.palette.map((c) => new Color(c)), dims, () => true))!;
     // s nohavicemi jsou boty v jedné síti
@@ -53,7 +56,12 @@ it('hráč v punčochách nemá přes ně ponožky, stejně jako lidé na ulici'
     f.dispose();
     return n;
   };
-  const street = await socks(), player = await socks({}), crew = await socks({}, true);
+  const street = await socks();
+  yield;
+  const player = await socks({});
+  yield;
+  const crew = await socks({}, true);
+  yield;
   expect(player).toBe(street); expect(crew).toBeGreaterThan(player * 5);
 });
 
@@ -103,13 +111,11 @@ it.each(['crossbody', 'shoulder'] as const)('%s: taška jde při chůzi s pánv�
 });
 
 // dřív pevných 10 % výšky kyčlí: u širších těl vyčnívalo stehno bokem kabátu ven
-it('látka se vsedě ohýbá až za bokem nohavice, u každého těla podle jeho šířky', async () => {
-  for (const { id } of BODIES) {
-    const body = await loadUltraBody(id), [x, y] = body.bones[BONE.L_THIGH], p = body.parts.get('jeans')!.geometry.getAttribute('position');
-    let wide = 0;
-    for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y + 0.06) < 0.08) wide = Math.max(wide, Math.abs(p.getX(i)) - Math.abs(x));
-    expect(thighSide(body) - wide, id).toBeGreaterThan(0.01); expect(thighSide(body) - wide, id).toBeLessThan(0.03);
-  }
+it.each(BODIES)('látka se vsedě ohýbá až za bokem nohavice podle šířky těla ($id)', async ({ id }) => {
+  const body = await loadUltraBody(id), [x, y] = body.bones[BONE.L_THIGH], p = body.parts.get('jeans')!.geometry.getAttribute('position');
+  let wide = 0;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y + 0.06) < 0.08) wide = Math.max(wide, Math.abs(p.getX(i)) - Math.abs(x));
+  expect(thighSide(body) - wide, id).toBeGreaterThan(0.01); expect(thighSide(body) - wide, id).toBeLessThan(0.03);
 });
 
 it.each(['man', 'woman'])('předek kabátu a bundy leží vsedě nad stehny (%s)', async (id) => {
@@ -166,9 +172,9 @@ it('ležící na zemi má paže a ruce na zemi, ne ve vzduchu nad tělem, u kaž
   }
 });
 
-it('hlava ležícího leží na podložce: týl, čepice i drdol nejvýš 2 cm nad ní, u každého těla', async () => {
+it.each(BODIES.map(({ id }, index) => ({ id, index })))('hlava ležícího leží na podložce: týl, čepice i drdol nejvýš 2 cm nad ní ($id)', async ({ id, index }) => {
   const v = new Vector3();
-  for (const [index, { id }] of BODIES.entries()) for (const [hair, cap, scarf] of [['short', false, null], ['bun', false, null], ['short', true, null], ['short', true, 0x884422]] as const) {
+  for (const [hair, cap, scarf] of [['short', false, null], ['bun', false, null], ['short', true, null], ['short', true, 0x884422]] as const) {
     const a = generatePerson(1, { temp: 8 }), dims = bodyDims(index), bones = makeBones(dims), out = newPose(), root = new Group(), arch = ARCHETYPES.findIndex((q) => q.body === index), pad = seatHeight(PIVOTS, index);
     const f = (await UltraFigure.create({ arch, hair, palette: a.palette, swim: false, wear: { ...a.wear!, bag: null, scarf, costume: undefined, head: cap ? 'beanie' : null }, gear: {} }, bones, a.palette.map((c) => new Color(c)), dims, () => true))!;
     pedPose(dims, index, { state: STATE.LIE, prev: STATE.LIE, blend: 1, phase: 0, amp: 1, hold: 0, cycle: 1.4, time: 0 }, out);
@@ -214,8 +220,17 @@ it.each(BODIES)('cíp šály leží vleže na oděvu: ani nad ním netrčí, ani
   }
 });
 
-it('šála se na oděv položí předem po kouskách, konstruktor postavy už nic nepočítá', async () => {
-  const seen = new Set<string>(), real = layScarf;
+/** první člověk se šálou pro každé tělo a střih */
+const scarfed = (() => {
+  const found = new Map<string, readonly [number, ReturnType<typeof generatePerson>]>();
+  for (let seed = 1; seed < 400; seed++) {
+    const a = generatePerson(seed, { temp: -1, month: 1 }), { body, cut } = ARCHETYPES[a.arch];
+    if (a.wear?.scarf != null && !found.has(`${body}/${cut}`)) found.set(`${body}/${cut}`, [seed, a]);
+  }
+  return [...found.values()];
+})();
+preparedTest('šála se na oděv položí předem po kouskách, konstruktor postavy už nic nepočítá', scarfed.length, async function* () {
+  const real = layScarf;
   let worst = 0, calls = 0;
   const lay = vi.spyOn(scarves, 'layScarf').mockImplementation((scarf, cloth, shoulder, k) => {
     const read = vi.spyOn(cloth, 'getIndex');
@@ -224,20 +239,19 @@ it('šála se na oděv položí předem po kouskách, konstruktor postavy už ni
     read.mockRestore();
     return g;
   });
-  for (let seed = 1; seed < 400; seed++) {
-    const a = generatePerson(seed, { temp: -1, month: 1 }), { body, cut } = ARCHETYPES[a.arch];
-    if (a.wear?.scarf == null || seen.has(`${body}/${cut}`)) continue;
-    seen.add(`${body}/${cut}`);
-    const dims = bodyDims(body), before = calls;
-    const f = (await UltraFigure.create({ arch: a.arch, hair: undefined, palette: a.palette, swim: false, wear: { ...a.wear, bag: null }, gear: {} }, makeBones(dims), a.palette.map((c) => new Color(c)), dims, () => true))!;
-    expect(f.group.getObjectByName('ultra-scarf'), `${seed}`).toBeTruthy();
-    expect(calls, `${seed}`).toBe(before + 1);
-    f.dispose();
-  }
-  lay.mockRestore();
-  expect(seen.size).toBeGreaterThan(5);
+  try {
+    for (const [seed, a] of scarfed) {
+      const dims = bodyDims(ARCHETYPES[a.arch].body), before = calls;
+      const f = (await UltraFigure.create({ arch: a.arch, hair: undefined, palette: a.palette, swim: false, wear: { ...a.wear!, bag: null }, gear: {} }, makeBones(dims), a.palette.map((c) => new Color(c)), dims, () => true))!;
+      expect(f.group.getObjectByName('ultra-scarf'), `${seed}`).toBeTruthy();
+      expect(calls, `${seed}`).toBe(before + 1);
+      f.dispose();
+      yield;
+    }
+  } finally { lay.mockRestore(); }
+  expect(scarfed.length).toBeGreaterThan(5);
   expect(worst).toBe(0);
-}, 30000);
+}, 10_000);
 
 it('předek kabátu vleže leží na stehnech a netrčí nad nimi, u každého těla', async () => {
   let stuck = -Infinity;
@@ -318,9 +332,9 @@ describe('sed v sukni', () => {
     }
   });
 
-  it.each(women.flatMap(b => (['pencil', 'aline', 'midi'] as const).flatMap(style =>
+  for (const { id, style, index, amp } of women.flatMap(b => (['pencil', 'aline', 'midi'] as const).flatMap(style =>
     [null, LIE_AMP.rest, LIE_AMP.lie].map(amp => ({ id: b.id, index: b.i, style, amp }))
-  )))('lem uzavírá prostor mezi stehny vsedě, s nataženýma nohama i vpololeže ($id, $style, $amp)', async ({ id, style, index, amp }) => {
+  ))) preparedTest(`lem uzavírá prostor mezi stehny vsedě, s nataženýma nohama i vpololeže (${id}, ${style}, ${amp})`, 2, async function* () {
     const { body, dims, bones, rig } = await seatedRig(id, index, amp === null ? {} : { state: STATE.LIE, prev: STATE.LIE, amp }), legs = skirtLegs(body);
     const skirt = body.parts.get('skirt')!, tris: Triangle[] = [], v = new Vector3(), near = new Vector3(...legs.near), far = new Vector3(...legs.far);
     let top = 0;
@@ -349,12 +363,14 @@ describe('sed v sukni', () => {
     const worn = add(skirt.geometry, true), cut = tris.length;
     add(maskedGeometry(id, 'skin', body.parts.get('skin')!, garmentMask(['shirt', 'skirt', 'shoes'])), false);
     expect(worn.every((q) => Number.isFinite(q.x + q.y + q.z))).toBe(true);
+    yield;
     // pohled zepředu z výšky očí sedícího a z půl metru nad zemí: paprsek mezi koleny nesmí doletět hluboko pod sukni
     const knee = at(bones[BONE.L_SHIN]), k = dims.height / 1.67, ray = new Ray(), hit = new Vector3();
     const first = (from: number, to: number) => { let z = -Infinity; for (let i = from; i < to; i++) if (ray.intersectTriangle(tris[i].a, tris[i].b, tris[i].c, false, hit)) z = Math.max(z, hit.z); return z; };
     const map: string[] = [];
     let deep = 0, n = 0;
     for (const eye of [seat + 0.45 * dims.height, 0.5]) for (let y = 0.13; y >= -0.05; y -= 0.0075) {
+      if (eye === 0.5 && y === 0.13) yield;
       let row = '';
       for (let x = -0.09; x <= 0.0901; x += 0.0075) {
         ray.origin.set(0, eye, knee.z + 2.5); ray.direction.set(x * k, knee.y + y * k, knee.z).sub(ray.origin).normalize();

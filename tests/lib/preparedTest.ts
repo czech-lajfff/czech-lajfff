@@ -1,4 +1,5 @@
 import { beforeEach, describe, it } from 'vitest';
+import { nextTurn } from './nextTurn';
 
 /** Každé yield ukončí jednu přípravu s vlastní pětisekundovou mezí.
  * `limit` je mez jednoho kroku, delší jen pro nedělitelné spuštění nástroje.
@@ -13,6 +14,7 @@ export function preparedTest(name: string, steps: number, run: () => Generator<v
       onTestFinished(async () => { await current.return(); }, limit);
     }, limit);
     for (let i = 0; i < steps; i++) beforeEach(async () => {
+      await nextTurn(); // kroky dohromady smí trvat i přes minutu
       if ((await current.next()).done) throw new Error(`Chybí krok přípravy ${i + 1}`);
     }, limit);
     it('výsledek', async () => {

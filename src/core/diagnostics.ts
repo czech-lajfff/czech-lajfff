@@ -96,6 +96,8 @@ interface GpuState {
   loadingStep: string | null;
   hidden: boolean;
   lastFrameAt: number;
+  /** snímky úvodního panoramatu a přeletu (#1712): 0–1 = pád při prvním snímku, tisíce = po dlouhém kroužení */
+  titleFrames: number;
   width: number;
   height: number;
   pixelRatio: number;
@@ -113,7 +115,7 @@ export function captureGpuLoss(state: GpuState, event: Event, guard: StartGuard 
   return {
     phase, step: phase === 'loading' ? cleanMessage(state.loadingStep ?? '') : '',
     status: cleanMessage((event as WebGLContextEvent).statusMessage ?? ''), width: state.width, height: state.height, pixelRatio: state.pixelRatio,
-    scale: state.scale, hidden: state.hidden, fallback: state.fallback,
+    scale: state.scale, hidden: state.hidden, fallback: state.fallback, titleFrames: state.titleFrames,
     ageMs: state.lastFrameAt ? Math.max(0, Math.round(now - state.lastFrameAt)) : null,
     mayLower: !!failure && (failure.state === 'failed' || failure.state === 'lost') && failure.level !== 'low',
   } as const;
@@ -172,6 +174,7 @@ export function reportText(r: ReportInput, link = false): string {
       line(t('report.canvas'), `${loss.width} × ${loss.height} px, ${loss.pixelRatio.toFixed(2)}×, ${Math.round(loss.scale * 100)} %`),
       line(t('report.tab'), t(loss.hidden ? 'report.hidden' : 'report.visible')),
       line(t('report.lastFrame'), loss.ageMs === null ? t('report.noFrame') : `${loss.ageMs} ms`),
+      line(t('report.titleFrames'), String(loss.titleFrames)),
       line(t('report.fallback'), t(loss.fallback ? 'report.yes' : 'report.no')),
     ] : []),
     line(t('report.frames'), f.frames

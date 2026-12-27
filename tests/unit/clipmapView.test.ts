@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { buildClipmapGeometry } from '../../src/world/Terrain';
 import { ClipmapView, viewCone } from '../../src/world/clipmapView';
@@ -83,10 +83,36 @@ describe('terén jen v záběru', () => {
     expect(viewCone(camera(0, 0, 0, -Math.PI / 2), { x: 0, z: 0, yaw: 0, half: 0 })).toBeNull();
   });
 
-  it('přepočet stojí zlomek milisekundy', () => {
-    const cam = camera(0, 0, 0, 0), center = new THREE.Vector2(), { geo, view } = setup(cam), t = performance.now();
-    for (let i = 0; i < 100; i++) { cam.rotation.y += 0.3; cam.updateMatrixWorld(); view.before(geo, cam, center, 1); view.after(geo); }
-    const ms = (performance.now() - t) / 100; console.log(`přepočet ${ms.toFixed(3)} ms`);
-    expect(ms).toBeLessThan(5);
+  // Milisekundy na sdíleném stroji kolísají, proto se počítá práce: celkový počet čtení sítě
+  // a volání vybraných funkcí Math. Skutečnou dobu výpočtu test neměří.
+  it('přepočet projde síť jednou, úhly počítá jen pro celý záběr a beze změny pohledu nečte nic', () => {
+    const cam = camera(0, 0, 0, 0), center = new THREE.Vector2(), { geo, view } = setup(cam), vertices = grid.getAttribute('position').count;
+    let reads = 0;
+    const counted = <T extends THREE.TypedArray>(array: T): T => new Proxy(array, {
+      get: (target, name) => {
+        if (typeof name === 'string' && /^\d+$/.test(name)) reads++;
+        return Reflect.get(target, name, target);
+      },
+    });
+    geo.index!.array = counted(geo.index!.array);
+    geo.setAttribute('position', new THREE.BufferAttribute(counted(grid.getAttribute('position').array.slice()), 3));
+    const angles = (['sin', 'cos', 'tan', 'atan2', 'hypot', 'sqrt'] as const).map((name) => vi.spyOn(Math, name));
+    const work = () => {
+      reads = 0; angles.forEach((spy) => spy.mockClear());
+      view.before(geo, cam, center, 1); view.after(geo);
+      return { reads, angles: angles.reduce((sum, spy) => sum + spy.mock.calls.length, 0) };
+    };
+    try {
+      for (let i = 0; i < 5; i++) {
+        cam.rotation.y += 0.3; cam.updateMatrixWorld();
+        const turned = work();
+        expect(turned.reads).toBeGreaterThan(0);
+        expect(turned.reads).toBeLessThanOrEqual(END + 2 * vertices); // každý index jednou, z vrcholu x a z
+        expect(turned.angles).toBeLessThan(50); // nezávisí na počtu vrcholů
+        const still = work();
+        expect(still.reads).toBe(0);
+        expect(still.angles).toBeLessThan(50);
+      }
+    } finally { angles.forEach((spy) => spy.mockRestore()); }
   });
 });

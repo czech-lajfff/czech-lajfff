@@ -18,7 +18,7 @@ import {
 
 export class Lodging implements PhoneApp {
   readonly id = 'lodging';
-  readonly icon = '🛎️';
+  readonly icon = '🛏️';
   get label() { return t('phone.app.lodging'); }
   private nights = 1;
   private stay?: Stay;
