@@ -25,6 +25,7 @@ describe('paměť režimu Auto', () => {
 
   it('úsporný základ jen kreslí jinak a po třech dobrých bězích se vrací plný', () => {
     expect(economyGraphics(ultra).ultraOff).toContain('trees');
+    expect([ultra.shadowMapSize, economyGraphics(ultra).shadowMapSize]).toEqual([4096, 2048]);
     expect(ultra.ultraOff).toEqual([]);
     expect(economyGraphics(QUALITY_PRESETS.high)).toEqual(QUALITY_PRESETS.high);
     let m = { ...freshMemory('a'), economy: true };

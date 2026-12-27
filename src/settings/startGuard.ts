@@ -99,7 +99,7 @@ export class StartGuard {
   private failed = false;
   private stopped = false;
 
-  /** `key`: každá karta a benchmark mají vlastní záznam (startRuns.ts, benchmark/safety.ts); `mark` hlásí, že značka běhu platí */
+  /** `key`: každá karta má vlastní záznam (startRuns.ts); `mark` hlásí, že značka běhu platí */
   constructor(private store: KeyValueStore | null, private key = START_KEY, private mark: (on: boolean) => void = () => {}) {}
 
   /** Záznam o minulém startu, který selhal; null = v pořádku. */

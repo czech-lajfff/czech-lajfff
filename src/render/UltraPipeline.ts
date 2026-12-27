@@ -139,11 +139,15 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tAo;
 uniform vec2 uStep;
+uniform float uSkip;
 void main() {
   // Sdílené cíle mají lineární filtr pro záři. Zastínění čte vždy jediný bod.
   ivec2 at = ivec2(gl_FragCoord.xy);
   ivec2 last = textureSize(tAo, 0) - 1;
   vec3 c = texelFetch(tAo, at, 0).rgb;
+  // obloha a dálka za dosahem zastínění (APPLY_FRAGMENT ho ruší od 420 m): na obraze se neprojeví, dalších šest čtení odpadá. Ukázka samotného zastínění
+  // (showAo) útlum nemá, tam se rozostřuje všechno.
+  if (c.g > uSkip) { gl_FragColor = vec4(c, 1.0); return; }
   vec2 sum = c.rb * 0.28;
   float w = 0.28;
   for (int i = 1; i <= 3; i++) {
@@ -451,11 +455,11 @@ void main() {
  * v každém se ze stínových map zjistí, jestli tam Slunce svítí. Proti nízkému Slunci tak mezi domy a stromy vzniknou
  * pruhy světla. Vzdálenou mlhu a barvu oblohy dál dělá hra, tady přibývá jen vrstva nad zemí.
  */
-const AIR_FRAGMENT = /* glsl */ `
+const AIR_COMMON = /* glsl */ `
 precision highp float;
 precision highp sampler2DShadow;
 varying vec2 vUv;
-uniform sampler2D tScene, tMask; // tMask = původní scéna: alfa nad 64 nese metry za ústím tunelu (tunnelMesh.ts)
+uniform sampler2D tMask; // tMask = původní scéna: alfa nad 64 nese metry za ústím tunelu (tunnelMesh.ts)
 uniform sampler2DShadow tShadow, tShadowFar;
 uniform mat4 uShadow, uShadowFar, uWorld;
 uniform vec3 uSunDir, uSunLight, uSkyLight, uGlow, uGlowDir;
@@ -471,18 +475,17 @@ float sunAt(vec3 p) {
   if (all(greaterThan(c.xy, vec2(0.0))) && all(lessThan(c.xy, vec2(1.0))) && c.z < 1.0) return textureLod(tShadowFar, c, 0.0);
   return 1.0;
 }
-void main() {
-  vec3 color = texture2D(tScene, vUv).rgb;
-  float depth = texture2D(tDepth, vUv).r;
-  vec3 p = viewAt(vUv, depth >= 1.0 ? -900.0 : viewZ(depth));
+vec3 airSky(vec3 dir) { return uSkyLight + uGlow * pow(0.5 + 0.5 * dot(dir, uGlowDir), 5.0); }
+/** rozptýlené světlo (rgb) a propustnost (a) pro paprsek k bodu p; bore = metry za ústím tunelu */
+vec4 airMarch(vec3 p, float bore) {
   // v tunelu opar není: zvenku paprsek končí u ústí, zevnitř u něj začíná
-  float len = length(p), bore = max(texture2D(tMask, vUv).a - 64.0, 0.0);
+  float len = length(p);
   float end = max(uTunnel, uTunnel > 0.0 && bore > 0.0 ? 0.0 : min(len - bore, 900.0));
   vec3 eye = uWorld[3].xyz, dir = (uWorld * vec4(p / len, 0.0)).xyz;
   float mu = dot(dir, uSunDir);
   // Henyey–Greenstein: dopředný rozptyl kolem Slunce a slabý všesměrový
   float phase = 0.55 * (1.0 - 0.4225) / pow(1.4225 - 1.3 * mu, 1.5) + 0.05;
-  vec3 sky = uSkyLight + uGlow * pow(0.5 + 0.5 * dot(dir, uGlowDir), 5.0);
+  vec3 sky = airSky(dir);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float through = 1.0, last = uTunnel;
   vec3 light = vec3(0.0);
@@ -495,9 +498,54 @@ void main() {
     through *= keep;
     last = next;
   }
+  return vec4(light, through);
+}`;
+
+/**
+ * Opar a paprsky Slunce v poloviční velikosti (čtvrtina výpočtu): rozptýlené světlo (rgb) a propustnost (a) pro paprsek
+ * ke každému druhému pixelu v obou směrech. Obsah je hladký, ostré hrany domů proti obloze vrací AIR_APPLY_FRAGMENT.
+ */
+const AIR_FRAGMENT = AIR_COMMON + /* glsl */ `
+void main() {
+  ivec2 size = textureSize(tDepth, 0), at = min(ivec2(gl_FragCoord.xy) * 2, size - 1);
+  float depth = texelFetch(tDepth, at, 0).r;
+  vec3 p = viewAt((vec2(at) + 0.5) / vec2(size), depth >= 1.0 ? -900.0 : viewZ(depth));
+  gl_FragColor = airMarch(p, max(texelFetch(tMask, at, 0).a - 64.0, 0.0));
+}`;
+
+/**
+ * Přenese opar do plné velikosti: ze čtyř nejbližších výsledků váží ty, jejichž bod leží v podobné vzdálenosti. Kde takový
+ * není (tenký stožár proti obloze) a za ústím tunelu spočítá paprsek pro svůj pixel.
+ */
+const AIR_APPLY_FRAGMENT = AIR_COMMON + /* glsl */ `
+uniform sampler2D tScene, tAir;
+float airZ(float depth) { return depth >= 1.0 ? 900.0 : min(-viewZ(depth), 900.0); }
+void main() {
+  vec3 color = texture2D(tScene, vUv).rgb;
+  // interiéry a metro opar nemají
+  if (uAir.x <= 0.0) { gl_FragColor = vec4(color, 1.0); return; }
+  float depth = texture2D(tDepth, vUv).r, z = airZ(depth);
+  float bore = max(texture2D(tMask, vUv).a - 64.0, 0.0);
+  ivec2 pixel = ivec2(gl_FragCoord.xy), base = pixel / 2, last = textureSize(tAir, 0) - 1, full = textureSize(tDepth, 0) - 1;
+  vec2 f = vec2(pixel - base * 2) * 0.5;
+  vec4 sum = vec4(0.0);
+  float weight = 0.0;
+  for (int i = 0; i < 4 && bore <= 0.0; i++) {
+    ivec2 o = ivec2(i & 1, i >> 1), at = min(base + o, last), source = min(at * 2, full);
+    float off = abs(airZ(texelFetch(tDepth, source, 0).r) - z) / z;
+    if (off > 0.1 || texelFetch(tMask, source, 0).a > 64.0) continue;
+    vec2 b = mix(1.0 - f, f, vec2(o));
+    float w = max(b.x * b.y, 0.01) / (0.002 + off);
+    sum += texelFetch(tAir, at, 0) * w;
+    weight += w;
+  }
+  vec4 air = weight > 0.0 ? sum / weight : airMarch(viewAt(vUv, depth >= 1.0 ? -900.0 : viewZ(depth)), bore);
   // obloha už opar u obzoru má, přidá se jí jen rozptýlené světlo Slunce
-  if (depth >= 1.0) { light = max(light - sky * (1.0 - through), 0.0); through = 1.0; }
-  gl_FragColor = vec4(color * through + light, 1.0);
+  if (depth >= 1.0) {
+    vec3 dir = (uWorld * vec4(normalize(viewAt(vUv, -900.0)), 0.0)).xyz;
+    air = vec4(max(air.rgb - airSky(dir) * (1.0 - air.a), 0.0), 1.0);
+  }
+  gl_FragColor = vec4(color * air.a + air.rgb, 1.0);
 }`;
 
 /** Jeden bod: x = zjasnění obrazu (viz eyeGain), y = změřený jas. Vzorky z hrubé mipmapy po celém obraze: stinné popředí samo obraz nezjasní. */
@@ -595,6 +643,8 @@ export class UltraPipeline {
   private readonly mirrored: THREE.WebGLRenderTarget;
   private readonly hdr: THREE.WebGLRenderTarget;
   private readonly bloom: UnrealBloomPass;
+  /** nepoužitý cíl výběru světlých míst; vrací se před uvolněním, aby se sdílený neuvolnil dvakrát */
+  private readonly bright: THREE.WebGLRenderTarget;
   private readonly quad = new FullScreenQuad();
   private readonly projection = { value: new THREE.Matrix4() };
   private readonly ao: THREE.ShaderMaterial;
@@ -602,6 +652,7 @@ export class UltraPipeline {
   private readonly apply: THREE.ShaderMaterial;
   private readonly mirror: THREE.ShaderMaterial;
   private readonly airPass: THREE.ShaderMaterial;
+  private readonly airApply: THREE.ShaderMaterial;
   private readonly output: THREE.ShaderMaterial;
   private readonly size = new THREE.Vector2();
   private readonly fogColor = new THREE.Color();
@@ -626,9 +677,12 @@ export class UltraPipeline {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0, 0.55, 1);
     // Poslední krok (přičtení k obrazu v plné velikosti) nahrazuje čtení ve výstupním shaderu, neviditelný materiál se nekreslí.
     this.bloom.blendMaterial.visible = false;
+    // Výběr světlých míst čte jen první vodorovné rozostření a svislé ho pak přepíše, vlastní cíl proto nepotřebuje.
+    this.bright = this.bloom.renderTargetBright;
+    this.bloom.renderTargetBright = this.bloom.renderTargetsVertical[0];
     const tDepth = { value: depth };
     this.ao = pass(AO_FRAGMENT, { tDepth, uProjection: this.projection, uTexel: { value: this.texel } });
-    this.blur = pass(BLUR_FRAGMENT, { tAo: { value: null }, uStep: { value: new THREE.Vector2() } });
+    this.blur = pass(BLUR_FRAGMENT, { tAo: { value: null }, uStep: { value: new THREE.Vector2() }, uSkip: { value: 600 } });
     this.apply = pass(APPLY_FRAGMENT, {
       tScene: { value: this.sceneTarget.texture }, tAo: { value: this.mirrored.texture }, tDepth, uProjection: this.projection,
       uStrength: { value: 1 }, uAmbient: { value: 0 }, uShowAo: { value: 0 }, uCover: uParticleCover,
@@ -638,10 +692,12 @@ export class UltraPipeline {
       uHasSky: { value: 0 }, uTrace: { value: 1 }, uView: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uRain: { value: 0 },
     }, MIRROR_VERTEX);
     this.airPass = pass(AIR_FRAGMENT, {
-      tScene: { value: this.mirrored.texture }, tMask: { value: this.sceneTarget.texture }, tDepth, uProjection: this.projection, uWorld: this.mirror.uniforms.uWorld,
+      tMask: { value: this.sceneTarget.texture }, tDepth, uProjection: this.projection, uWorld: this.mirror.uniforms.uWorld,
       tShadow: { value: null }, tShadowFar: { value: null }, uShadow: { value: new THREE.Matrix4() }, uShadowFar: { value: new THREE.Matrix4() },
       uSunDir: { value: new THREE.Vector3() }, uSunLight: { value: new THREE.Color() }, uSkyLight: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uGlowDir: { value: new THREE.Vector3() }, uAir: { value: new THREE.Vector4() }, uTunnel: { value: 0 },
     });
+    // stejné uniformy, navíc obraz a opar z poloviční velikosti
+    this.airApply = pass(AIR_APPLY_FRAGMENT, { ...this.airPass.uniforms, tScene: { value: null }, tAir: { value: this.bloom.renderTargetsVertical[0].texture } });
     this.output = pass(OUTPUT_FRAGMENT, {
       tScene: { value: this.hdr.texture }, tEye: { value: null }, tBloom: { value: null }, uBloom: { value: 0 }, uAdapt: { value: 0 }, uBalance: { value: new THREE.Vector3(1, 1, 1) }, uShadows: { value: new THREE.Vector3() },
       uLights: { value: new THREE.Vector3() }, uCurve: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -656,7 +712,6 @@ export class UltraPipeline {
     const on = (id: UltraPart): boolean => !off.includes(id), samples = on('antialias') ? SAMPLES : 0, { tuning, sceneTarget } = this;
     if (tuning.bloom && !on('bloom')) {
       // Materiály zůstanou připravené. Při dalším render() obnoví three.js cíle ve stávající velikosti.
-      this.bloom.renderTargetBright.dispose();
       for (const t of this.bloom.renderTargetsHorizontal) t.dispose();
       for (const t of this.bloom.renderTargetsVertical) t.dispose();
     }
@@ -706,6 +761,7 @@ export class UltraPipeline {
         this.draw(this.ao, this.mirrored);
         const step = this.blur.uniforms.uStep.value as THREE.Vector2;
         this.blur.uniforms.tAo.value = this.mirrored.texture;
+        this.blur.uniforms.uSkip.value = tuning.showAo ? Infinity : 600;
         step.set(1, 0);
         this.draw(this.blur, this.hdr);
         this.blur.uniforms.tAo.value = this.hdr.texture;
@@ -737,8 +793,10 @@ export class UltraPipeline {
       this.setAir();
       this.adapt(camera);
       if (tuning.air) {
-        this.airPass.uniforms.tScene.value = image.texture;
-        this.draw(this.airPass, this.hdr);
+        // Poloviční výsledek oparu si půjčí cíl záře (stejná velikost): záře ho přepíše až potom.
+        if ((this.airPass.uniforms.uAir.value as THREE.Vector4).x > 0) this.draw(this.airPass, this.bloom.renderTargetsVertical[0]);
+        this.airApply.uniforms.tScene.value = image.texture;
+        this.draw(this.airApply, this.hdr);
         image = this.hdr;
       }
       // Dlaždice fotostudia by záře na spojích nenavazovala, kreslí se proto bez ní.
@@ -798,14 +856,16 @@ export class UltraPipeline {
     (o.uCurve.value as THREE.Vector4).set(graded?.contrast ?? 0, graded?.saturation ?? 1, graded && this.mirror.uniforms.uTrace.value ? 0.16 : 0, graded?.fill ?? 0);
     const uAir = a.uAir.value as THREE.Vector4;
     if (!air || !look) { uAir.set(0, 1, 0, 0); return; }
-    const near = air.shadows?.[0].shadow, far = air.shadows?.[1].shadow, mapped = !!(near?.map?.depthTexture && far?.map?.depthTexture);
+    (a.uSunLight.value as THREE.Color).copy(air.sunLight).multiplyScalar(look.shafts);
+    // V noci, v dešti a ve sněhu je přímé světlo oparu nulové a stín by se jím jen vynásobil: mapy se pak nečtou.
+    const sun = a.uSunLight.value as THREE.Color, lit = sun.r > 0 || sun.g > 0 || sun.b > 0;
+    const near = air.shadows?.[0].shadow, far = air.shadows?.[1].shadow, mapped = lit && !!(near?.map?.depthTexture && far?.map?.depthTexture);
     a.tShadow.value = mapped ? near!.map!.depthTexture : null;
     a.tShadowFar.value = mapped ? far!.map!.depthTexture : null;
     if (mapped) { (a.uShadow.value as THREE.Matrix4).copy(near!.matrix); (a.uShadowFar.value as THREE.Matrix4).copy(far!.matrix); }
     a.uTunnel.value = air.tunnel;
     uAir.set(look.density * tuning.air, look.height, air.ground, +mapped);
     (a.uSunDir.value as THREE.Vector3).copy(air.sunDir);
-    (a.uSunLight.value as THREE.Color).copy(air.sunLight).multiplyScalar(look.shafts);
     (a.uSkyLight.value as THREE.Color).copy(air.skyLight);
     (a.uGlow.value as THREE.Color).copy(air.glow);
     (a.uGlowDir.value as THREE.Vector3).copy(air.glowDir);
@@ -826,7 +886,6 @@ export class UltraPipeline {
       { name: 'zastínění B / HDR obraz', width: w, height: h, format: 'RGBA16F', samples: 0 },
     ];
     let x = Math.round(w / 2), y = Math.round(h / 2);
-    targets.push({ name: 'záře: světlá místa', width: x, height: y, format: 'RGBA16F', samples: 0 });
     for (let i = 0; i < BLOOM_MIPS; i++) {
       targets.push({ name: `záře ${i + 1} (2×)`, width: x, height: y, format: 'RGBA16F', samples: 0 });
       x = Math.round(x / 2); y = Math.round(y / 2);
@@ -838,7 +897,8 @@ export class UltraPipeline {
   dispose(): void {
     this.sceneTarget.depthTexture?.dispose();
     for (const t of [this.sceneTarget, this.shaded, this.mirrored, this.hdr, ...this.eye]) t.dispose();
-    for (const m of [this.ao, this.blur, this.apply, this.mirror, this.airPass, this.meter, this.output]) m.dispose();
+    for (const m of [this.ao, this.blur, this.apply, this.mirror, this.airPass, this.airApply, this.meter, this.output]) m.dispose();
+    this.bloom.renderTargetBright = this.bright;
     this.bloom.dispose();
     this.quad.dispose();
   }

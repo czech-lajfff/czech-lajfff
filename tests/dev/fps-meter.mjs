@@ -67,14 +67,13 @@ async function shots(page, name) {
     const fits = await page.evaluate(() => { const b = document.getElementById('fps-panel').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; });
     check(fits, `${name} ${time}: panel se vejde na obrazovku`);
     if (time === 'den') {
-      check(!await page.locator('.fps-wanted').count(), `${name}: plynulý obraz benchmark nezvýrazní`);
       for (const [n, unit] of [[1, 'snímek/s'], [3, 'snímky/s'], [5, 'snímků/s']]) {
         await page.evaluate(() => { window.game.fps.counter.slowMs = 20_000; });
         await sample(page, n, 'slow');
         await page.waitForFunction((n) => document.querySelector('[data-out="fps"]').textContent === String(n), n);
         check(await page.textContent('[data-out="unit"]') === unit, `${name}: ${n} ${unit}`);
       }
-      check(await page.locator('.fps-wanted').isVisible(), `${name}: dlouho pomalý obraz zvýrazní benchmark`);
+      check((await page.textContent('#fps-panel .fps-note')).includes('Auto'), `${name}: dlouho pomalý obraz poradí Auto nebo nižší úroveň`);
       await shot('ukazka-dlouho-pomale');
     }
     await page.evaluate(() => window.game.fps.toggle(false));
@@ -238,9 +237,7 @@ try {
     await page.screenshot({ path: `${out}/konec-uzky.png` });
     // myš je zamčená v obraze, výzva se ovládá klávesnicí
     await page.keyboard.press('Tab');
-    check(await page.evaluate(() => document.activeElement?.dataset.perf) === 'benchmark', 'Tab nejdřív vybere benchmark');
-    await page.keyboard.press('Tab');
-    check(await page.evaluate(() => document.activeElement?.dataset.perf) === 'ultra', 'další Tab „Vrátit Ultra“');
+    check(await page.evaluate(() => document.activeElement?.dataset.perf) === 'ultra', 'Tab nejdřív vybere „Vrátit Ultra“');
     await page.keyboard.press('Enter');
     s = await state(page);
     check(s.now === 'ultra' && s.stored === 'ultra' && !s.falls.times.length, 'tlačítko vrátí Ultra a počítání pádů začne znovu');
@@ -279,9 +276,9 @@ try {
           const el = document.getElementById('perf-prompt'), b = el.getBoundingClientRect(), shown = [...el.querySelectorAll('button')].filter((x) => x.offsetWidth);
           const over = ['#hud-place', '#first-start', '#hud-notify', '#minimap', '#hud-vitals', '#hud-wanted', '#hud-mission', '#nav-panel', '#stream-status', '#hud-now', '#hud-help', '.touch-top', '.touch-stick-base', ...document.querySelectorAll('.touch-pad .touch-btn')].filter((q) => { const o = (typeof q === 'string' ? document.querySelector(q) : q)?.getBoundingClientRect(); return o?.width && o.height && o.left < b.right && o.right > b.left && o.top < b.bottom && o.bottom > b.top; });
           const bg = (x) => getComputedStyle(x).backgroundColor;
-          return { labels: shown.map((x) => x.textContent), first: shown[0].dataset.perf, accent: bg(shown[0]) !== bg(shown[1]) && bg(shown[1]) === bg(shown[2]), over: over.map((q) => q.dataset?.touch ?? q), cut: shown.some((x) => { const r = x.getBoundingClientRect(); return r.top < b.top || r.bottom > b.bottom || r.left < b.left || r.right > b.right; }), fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight };
+          return { labels: shown.map((x) => x.textContent), first: shown[0].dataset.perf, accent: bg(shown[0]) !== bg(shown[1]), over: over.map((q) => q.dataset?.touch ?? q), cut: shown.some((x) => { const r = x.getBoundingClientRect(); return r.top < b.top || r.bottom > b.bottom || r.left < b.left || r.right > b.right; }), fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight };
         });
-        check(s.labels.at(-1) === { cs: 'Ponechat Vysokou', en: 'Keep High' }[lang] && s.first === 'benchmark' && s.accent, `${label}: ${s.labels.join(' | ')}, zvýrazněný je benchmark`);
+        check(s.labels.at(-1) === { cs: 'Ponechat Vysokou', en: 'Keep High' }[lang] && s.first === 'ultra' && s.accent, `${label}: ${s.labels.join(' | ')}, zvýrazněné je ponechání`);
         check(s.fits && !s.over.length, `${label}: výzva se vejde a nic nepřekrývá${s.over.length ? ` (${s.over})` : ''}`);
         if (long === 'patrani') {
           const met = await hudOverlaps(page, { stick: !!options.hasTouch }), seen = await page.evaluate(() => ['hud-money', 'hud-ticket'].every((id) => document.getElementById(id).checkVisibility()) && ['hud-wanted', 'hud-wanted-mini'].some((id) => document.getElementById(id).checkVisibility()));

@@ -9,6 +9,16 @@ import { GROUND_GROUPS, WALL_GROUPS, type PhysicsWorld, type RCollider } from '.
 import { BUILD_R, CHUNK, CHUNK_CELLS, DROP_R, STATIC_R, chunkDistance, chunkKey, chunksAround, wallMesh } from './cityChunks';
 
 const STATIC_CELL = 3;
+/** okno: polí výšek na stranu a strana v metrech */
+const SAMPLES = Math.ceil((STATIC_R * 2) / STATIC_CELL) + 1;
+const SIZE = (SAMPLES - 1) * STATIC_CELL;
+/** jeden krok přestavby okna: řádky výšek, nebo nové stěny */
+const WINDOW_ROWS = 5;
+const WINDOW_WALLS = 64;
+/** o kolik smí být hráč od dosavadního či rozestavěného okna, aby se mohlo stavět po krocích; dál se staví hned */
+const LATE = 20;
+/** most takhle blízko: na postupné střídání částí oknem už není čas */
+const BRIDGE_NOW = STATIC_R / 2;
 /** o kolik smí být hráč nad ulicí, aby platily části bez střech */
 export const STREET_RISE = 2;
 /** nejnižší rozpočet snímku (ms), při kterém se staví dál, a nejdelší čekání na něj ve snímcích */
@@ -36,6 +46,9 @@ interface Chunk {
   walls: Batch[];
 }
 
+/** rozestavěné okno kolem bodu `x`, `z`; nové stěny čekají na výměnu vypnuté */
+interface WindowJob { x: number; z: number; yHint: number; heights: Float32Array; row: number; segs: Seg[] | null; at: number; fresh: Map<Seg, RCollider> }
+
 export class CityColliders {
   /** false = všude původní okno kolem hráče */
   chunksEnabled = true;
@@ -52,6 +65,11 @@ export class CityColliders {
   private checks: Chunk[] = [];
   /** rozdělané vzorkování výšek; dosavadní zem platí až do výměny */
   private job: { chunk: Chunk; heights: Float32Array; row: number } | null = null;
+  private pending: WindowJob | null = null;
+  /** části hráče nekryjí (nebo za chvíli nebudou): okno se musí postavit hned */
+  private urgent = true;
+  /** hráč je nad ulicí (střecha, pád) */
+  private above = false;
 
   constructor(private physics: PhysicsWorld, private collision: () => Collision) {}
 
@@ -66,6 +84,7 @@ export class CityColliders {
     this.slippery = on;
     this.ground?.setFriction(this.groundFriction);
     for (const c of this.walls.values()) c.setFriction(this.wallFriction);
+    for (const c of this.pending?.fresh.values() ?? []) c.setFriction(this.wallFriction);
     for (const c of this.chunks.values()) for (const k of colliders(c)) k.setFriction(k === c.ground ? this.groundFriction : this.wallFriction);
   }
   private get groundFriction(): number { return this.slippery ? 0.035 : 0.8; }
@@ -84,7 +103,7 @@ export class CityColliders {
   /** zajistí kolidery kolem bodu; budgetMs = kolik času smí snímek věnovat další části */
   update(x: number, y: number, z: number, budgetMs: number): void {
     if (!this.physics.world) return;
-    if (!this.chunksEnabled) { if (this.chunks.size) this.dropChunks(); this.window(x, y, z); return; }
+    if (!this.chunksEnabled) { if (this.chunks.size) this.dropChunks(); this.window(x, y, z, !this.near(x, z)); return; }
     const col = this.collision();
     if (!this.hooked) {
       this.hooked = true;
@@ -92,26 +111,32 @@ export class CityColliders {
     }
     const usable = this.pump(col, x, y, z, budgetMs);
     if (!usable) {
-      if (this.using) { this.using = false; this.enable(false); this.center.x = NaN; }
-      this.window(x, y, z);
+      if (!this.using) { this.window(x, y, z, this.above || !this.near(x, z)); return; }
+      // Blíží se most: části hráče zatím kryjí, okno se postaví po krocích a vystřídá je až celé.
+      if (this.urgent) this.center.x = NaN;
+      if (this.window(x, y, z, this.urgent)) { this.using = false; this.enable(false); }
+      else { this.center.x = x; this.center.z = z; }
       return;
     }
+    this.dropPending();
     if (!this.using) { this.using = true; this.enable(true); this.dropWindow(); }
     this.center.x = x; this.center.z = z;
     this.stats.mode = 'chunks';
   }
 
+  private near(x: number, z: number): boolean { return !!this.ground && Math.hypot(x - this.center.x, z - this.center.z) <= LATE; }
+
   /** jeden krok údržby částí; vrací, jestli celé okolí hráče pokrývají */
   private pump(col: Collision, x: number, y: number, z: number, budgetMs: number): boolean {
     for (const [key, c] of this.chunks) if (chunkDistance(c.ix, c.iz, x, z) > DROP_R) { this.clear(c); this.chunks.delete(key); }
     const near = chunksAround(x, z, BUILD_R);
-    let bridge = false, complete = true, next: Chunk | null = null;
+    let bridge = false, close = false, complete = true, next: Chunk | null = null;
     const margin = STATIC_R + (this.using ? 0 : RETURN_MARGIN);
     for (const { ix, iz, d } of near) {
       const key = chunkKey(ix, iz);
       let c = this.chunks.get(key);
       if (!c) this.chunks.set(key, c = { ix, iz, layered: hasBridge(col, ix, iz), built: false, dirtyGround: true, stale: false, dirtyWalls: true, heights: null, ground: null, walls: [] });
-      if (c.layered) { if (d <= margin) bridge = true; continue; }
+      if (c.layered) { if (d <= margin) bridge = true; if (d <= BRIDGE_NOW) close = true; continue; }
       if (!c.built && d <= STATIC_R) complete = false;
       if (!next && (c.dirtyGround || c.dirtyWalls)) next = c;
     }
@@ -129,7 +154,10 @@ export class CityColliders {
       if (c?.built) c.dirtyWalls = this.syncWalls(col, c);
     }
     this.stats.chunks = this.chunks.size;
-    return !bridge && complete && y <= col.groundAt(x, z).y + STREET_RISE;
+    this.above = !(y <= col.groundAt(x, z).y + STREET_RISE);
+    // `center` je u platných částí minulá poloha hráče: skok znamená teleport
+    this.urgent = close || !complete || this.above || !(Math.hypot(x - this.center.x, z - this.center.z) <= LATE);
+    return !bridge && complete && !this.above;
   }
 
   /** jeden krok stavby: další řádky výšek, nebo výměna jedné dávky stěn; nová část platí, až je celá */
@@ -152,7 +180,7 @@ export class CityColliders {
     for (const end = Math.min(n, job.row + ROWS); job.row < end; job.row++) for (let iz = 0; iz < n; iz++) {
       const x = x0 + job.row * step, z = z0 + iz * step;
       // nízké podlahy a stupně jako u původního okna: do dvou metrů nad ulicí
-      heights[iz + job.row * n] = col.groundAt(x, z, col.groundAt(x, z).y + STREET_RISE).y;
+      heights[iz + job.row * n] = col.floorsAbove(x, z, STREET_RISE);
     }
     if (job.row < n) return;
     this.job = null;
@@ -194,6 +222,7 @@ export class CityColliders {
   private clear(c: Chunk): void { for (const k of colliders(c)) this.physics.world!.removeCollider(k, false); }
   private enable(on: boolean): void { for (const c of this.chunks.values()) if (c.built) for (const k of colliders(c)) k.setEnabled(on); }
   private dropChunks(): void {
+    this.dropPending();
     for (const c of this.chunks.values()) this.clear(c);
     this.chunks.clear(); this.checks = []; this.job = null;
     this.stats.chunks = 0;
@@ -205,51 +234,73 @@ export class CityColliders {
     for (const c of this.walls.values()) world.removeCollider(c, false);
     this.ground = null; this.walls.clear();
   }
+  private dropPending(): void {
+    for (const c of this.pending?.fresh.values() ?? []) this.physics.world!.removeCollider(c, false);
+    this.pending = null;
+  }
 
   /**
    * Původní okno: terén jako heightfield (STATIC_CELL m; ~15× levnější stavba než trimesh) a stěny
    * budov jako tenké kvádry. Stěny se mění inkrementálně (přibudou nové úsečky, zmizí vzdálené), po posunu o 10 m
    * je nových jen zlomek; celá přestavba stála 2–7 ms a za jízdy se opakovala dvakrát za sekundu.
+   * `now` = celé hned, jinak po krocích a dosavadní kolize platí až do výměny (celé najednou bralo na pomalém
+   * procesoru přes 10 ms). Vrací, jestli okno platí.
    */
-  private window(cx: number, y: number, cz: number): void {
-    if (this.ground && Math.hypot(cx - this.center.x, cz - this.center.z) <= 10) return;
-    const { R, world, staticBody } = this.physics as { R: NonNullable<PhysicsWorld['R']>; world: NonNullable<PhysicsWorld['world']>; staticBody: NonNullable<PhysicsWorld['staticBody']> };
-    this.center.x = cx; this.center.z = cz;
-    const col = this.collision(), yHint = y + 2;
-    // heightfield: (n−1) × (n−1) buněk se středem v počátku koliderů, výšky po sloupcích (index = iz + ix·n)
-    const n = Math.ceil((STATIC_R * 2) / STATIC_CELL) + 1;
-    const size = (n - 1) * STATIC_CELL;
-    const heights = new Float32Array(n * n);
-    for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) {
-      heights[iz + ix * n] = col.groundAt(cx - size / 2 + ix * STATIC_CELL, cz - size / 2 + iz * STATIC_CELL, yHint).y;
+  private window(cx: number, y: number, cz: number, now: boolean): boolean {
+    let job = this.pending;
+    if (job && (now || Math.hypot(cx - job.x, cz - job.z) > LATE)) { this.dropPending(); job = null; }
+    if (!job) {
+      if (this.ground && Math.hypot(cx - this.center.x, cz - this.center.z) <= 10) return true;
+      job = this.pending = { x: cx, z: cz, yHint: y + 2, heights: new Float32Array(SAMPLES * SAMPLES), row: 0, segs: null, at: 0, fresh: new Map() };
     }
+    do if (this.windowStep(job)) return true; while (now);
+    return false;
+  }
+
+  /** další řádky výšek, další dávka stěn, a když je vše, výměna za dosavadní okno (vrací true) */
+  private windowStep(job: WindowJob): boolean {
+    const { R, world, staticBody } = this.physics as { R: NonNullable<PhysicsWorld['R']>; world: NonNullable<PhysicsWorld['world']>; staticBody: NonNullable<PhysicsWorld['staticBody']> };
+    const col = this.collision(), { heights } = job;
+    // heightfield: (n−1) × (n−1) buněk se středem v počátku koliderů, výšky po sloupcích (index = iz + ix·n)
+    if (job.row < SAMPLES) {
+      for (const end = Math.min(SAMPLES, job.row + WINDOW_ROWS); job.row < end; job.row++) for (let iz = 0; iz < SAMPLES; iz++) {
+        heights[iz + job.row * SAMPLES] = col.groundAt(job.x - SIZE / 2 + job.row * STATIC_CELL, job.z - SIZE / 2 + iz * STATIC_CELL, job.yHint).y;
+      }
+      return false;
+    }
+    const segs = job.segs ??= col.segmentsNear(job.x, job.z, STATIC_R);
+    for (let made = 0; job.at < segs.length && made < WINDOW_WALLS; job.at++) {
+      const s = segs[job.at];
+      if (this.walls.has(s)) continue;
+      const desc = this.wallDesc(R, s);
+      if (desc) { job.fresh.set(s, world.createCollider(desc.setFriction(this.wallFriction).setCollisionGroups(WALL_GROUPS).setEnabled(false), staticBody)); made++; }
+    }
+    if (job.at < segs.length) return false;
+    this.pending = null;
+    this.center.x = job.x; this.center.z = job.z;
     if (this.ground) world.removeCollider(this.ground, false);
-    this.ground = world.createCollider(R.ColliderDesc.heightfield(n - 1, n - 1, heights, { x: size, y: 1, z: size }).setTranslation(...this.at(cx, 0, cz)).setFriction(this.groundFriction).setCollisionGroups(GROUND_GROUPS), staticBody);
-    const segs = col.segmentsNear(cx, cz, STATIC_R);
+    this.ground = world.createCollider(R.ColliderDesc.heightfield(SAMPLES - 1, SAMPLES - 1, heights, { x: SIZE, y: 1, z: SIZE }).setTranslation(...this.at(job.x, 0, job.z)).setFriction(this.groundFriction).setCollisionGroups(GROUND_GROUPS), staticBody);
     const keep = new Set(segs);
     for (const [s, c] of this.walls) if (!keep.has(s)) { world.removeCollider(c, false); this.walls.delete(s); }
-    for (const s of segs) {
-      if (this.walls.has(s)) continue;
-      const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-      if (len < 0.3) continue;
-      if (s.deckGuard && s.endBase !== s.base) {
-        const ix = Math.floor(s.ax / CHUNK), iz = Math.floor(s.az / CHUNK);
-        const mesh = wallMesh([s], ix, iz, false)!;
-        const cd = R.ColliderDesc.trimesh(mesh.vertices, mesh.indices, R.TriMeshFlags.ORIENTED)
-          .setTranslation(...this.at((ix + 0.5) * CHUNK, 0, (iz + 0.5) * CHUNK))
-          .setFriction(this.wallFriction).setCollisionGroups(WALL_GROUPS);
-        this.walls.set(s, world.createCollider(cd, staticBody));
-        continue;
-      }
-      const hy = Math.min(40, (s.top - s.base) / 2);
-      const h = -Math.atan2(s.bz - s.az, s.bx - s.ax) / 2;
-      const cd = R.ColliderDesc.cuboid(len / 2, hy, 0.2)
-        .setTranslation(...this.at((s.ax + s.bx) / 2, s.base + hy, (s.az + s.bz) / 2))
-        .setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
-        .setFriction(this.wallFriction).setCollisionGroups(WALL_GROUPS);
-      this.walls.set(s, world.createCollider(cd, staticBody));
-    }
+    for (const [s, c] of job.fresh) { c.setEnabled(true); this.walls.set(s, c); }
     this.stats.mode = 'window';
+    return true;
+  }
+
+  private wallDesc(R: NonNullable<PhysicsWorld['R']>, s: Seg): ReturnType<NonNullable<PhysicsWorld['R']>['ColliderDesc']['cuboid']> | null {
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    if (len < 0.3) return null;
+    if (s.deckGuard && s.endBase !== s.base) {
+      const ix = Math.floor(s.ax / CHUNK), iz = Math.floor(s.az / CHUNK);
+      const mesh = wallMesh([s], ix, iz, false)!;
+      return R.ColliderDesc.trimesh(mesh.vertices, mesh.indices, R.TriMeshFlags.ORIENTED)
+        .setTranslation(...this.at((ix + 0.5) * CHUNK, 0, (iz + 0.5) * CHUNK));
+    }
+    const hy = Math.min(40, (s.top - s.base) / 2);
+    const h = -Math.atan2(s.bz - s.az, s.bx - s.ax) / 2;
+    return R.ColliderDesc.cuboid(len / 2, hy, 0.2)
+      .setTranslation(...this.at((s.ax + s.bx) / 2, s.base + hy, (s.az + s.bz) / 2))
+      .setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) });
   }
 }
 

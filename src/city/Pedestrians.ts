@@ -34,7 +34,7 @@ import { Closures, fleeFromAside, KEEP_CLEAR, MAX_WATCHING, spanAt, stepClosure,
 import {
   SIDEWALK_ROADS, FOOT_ROADS, offsetRuns, walkerClear, walkerSpot, pedTarget, packsUmbrella, pedUmbrella, runnerHours, polyArea, squareWeight, squareLoops,
   tramThreat, vehicleBlocksCrossing, transitBodyHit, signalEntry, holdForQueue, projectOnPolyline, cutPolyline, curveChords,
-  densityCullCandidates, touristDestination, touristLuggageTrip, type LodgingTravelSite, type TransitBody, type TransitTravelSite,
+  densityCullCandidates, touristDestination, touristLuggageTrip, type LodgingTravelSite, type TransitBody, type TransitTravelSite, groundHolds, steppedPath,
 } from './pedLogic';
 import { DogWalks } from './dogWalks';
 import { inHistoricCore } from './lampLayout';
@@ -148,6 +148,8 @@ interface StreetFight {
 
 export interface Ped extends Attention {
   id: number;
+  /** kde a jaká byla naposledy změřená výška pod nohama (`groundHolds`) */
+  gx?: number; gy?: number; gz?: number;
   /** pocitová teplota, na kterou je oblečený */
   worn: number;
   origin: CrowdOrigin;
@@ -1189,6 +1191,9 @@ export class Pedestrians {
 
   /** kolik náhodných lidí už prošlo přípravou účesů */
   private sampled = 0;
+  /** slabý stroj (Auto na dně): výška pod nohama se neměří každý snímek */
+  coarseGround = false;
+  private groundFrame = 0;
   /** stavba tras zdrojů v okolí hráče po snímcích (časový limit), aby spawn nezdržel snímek */
   private prebuild(): void {
     const t0 = performance.now();
@@ -1225,6 +1230,7 @@ export class Pedestrians {
 
   update(dt: number, vehicle: RoadHazard | null = null, horn = false): void {
     this.now += dt;
+    this.groundFrame++;
     for (const [spot, until] of this.scenes) if (until <= this.now) this.scenes.delete(spot);
     for (let i = this.deviceAlerts.length - 1; i >= 0; i--) if (this.deviceAlerts[i].until <= this.now) this.deviceAlerts.splice(i, 1);
     this.timer -= dt;
@@ -1456,7 +1462,7 @@ export class Pedestrians {
       const v = moving ? routeSpeed : 0;
       ped.vx = (tx / tl) * v; ped.vz = (tz / tl) * v;
       ped.x = x; ped.z = z;
-        ped.y = this.groundY(path, x, z);
+      if (!this.coarseGround || steppedPath(path.bridge, path.src.road?.t) || !groundHolds(ped, x, z, this.groundFrame)) { ped.y = ped.gy = this.groundY(path, x, z); ped.gx = x; ped.gz = z; }
       ped.state = response?.kind === 'flee' || (moving && (jogging || (lead !== null && routeSpeed > 2.2))) ? STATE.RUN : moving ? STATE.WALK : STATE.STAND;
       ped.h = look ? Math.atan2(look.x - x, look.z - z) : standing && !moving ? this.facing(ped, group!) : Math.atan2(tx, tz);
       // gesta a držení za ruku jen v Ultra (rozhodnutí o rozpočtu), nižší kvality stojí a chodí jako dřív

@@ -889,7 +889,7 @@ export class Collision {
   railDeckArea?: readonly [number, number, number, number];
   /** Small independent sports surfaces (e.g. a waterside board) compose with the existing ramp callback. */
   readonly sportSurfaces: ((x: number, z: number) => number | undefined)[] = [];
-  groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore) {
+  groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore, rise?: number) {
     const contact = bore?.contact(x, z, 0);
     if (contact && !contact.hit) return groundResult(out, contact.y);
     let y = this.streetTerrain(x,z);
@@ -938,9 +938,15 @@ export class Collision {
     const ice = this.rinkFloorAt?.(x, z);
     if (ice !== undefined && ice > y) return groundResult(out, ice);
     const crown = this.crownAt?.(x, z, yHint);
-    let best = Math.max(y, this.sportSurface?.(x, z) ?? -Infinity);
-    for (const surface of this.sportSurfaces) best = Math.max(best, surface(x, z) ?? -Infinity);
-    if (crown !== undefined && crown > best) best = crown;
+    let sport = Math.max(y, this.sportSurface?.(x, z) ?? -Infinity);
+    for (const surface of this.sportSurfaces) sport = Math.max(sport, surface(x, z) ?? -Infinity);
+    let best = crown !== undefined && crown > sport ? crown : sport;
+    if (rise !== undefined) {
+      // `floorsAbove`: nápovědou je až nalezená ulice; na ní závisí jen koruny a podlahy se střechami
+      yHint = best + rise;
+      const above = this.crownAt?.(x, z, yHint);
+      best = above !== undefined && above > sport ? above : sport;
+    }
     // Bez výškové nápovědy jde o dotaz na ulici (spawn, chodci), nikoli na střechu.
     if (Number.isFinite(yHint)) {
       const cell = this.cellAt(x, z);
@@ -961,6 +967,14 @@ export class Collision {
     }
     if (best > y) return groundResult(out, best);
     return groundResult(out, y, water, false, water ? level : y);
+  }
+
+  /**
+   * Totéž co `groundAt(x, z, groundAt(x, z).y + rise).y` jedním průchodem: ulice a na ní podlahy a střechy nejvýš `rise`
+   * nad ní. Kolize fyziky se tak ptají na tisíce bodů.
+   */
+  floorsAbove(x: number, z: number, rise: number): number {
+    return this.groundAt(x, z, Infinity, undefined, undefined, rise).y;
   }
 
   /**

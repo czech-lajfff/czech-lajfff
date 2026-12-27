@@ -30,12 +30,11 @@ const SURFACES: readonly [string, string, number, [number, number, number]][] = 
   ['medenka-a', 'medenka-b', 2.6, [0.2838, 0.4781, 0.407]],
   ['prkna', 'prkna-n', 1.9, [0.12, 0.076, 0.05]],
 ];
-const SIZE = 1024;
 
 export interface StoneTextures { color: THREE.DataArrayTexture; detail: THREE.DataArrayTexture; means: THREE.Vector3[] }
 
 /** dekódované vrstvy pole textur (ve workeru, aby hra neškubla) */
-export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Array> {
+export async function decodeLayers(root: string, column: 0 | 1, SIZE: number): Promise<Uint8Array> {
   const row = SIZE * 4, data = new Uint8Array(SIZE * row * SURFACES.length), ctx = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
   const images = await Promise.all(SURFACES.map(async (s) => {
     const res = await fetch(`${root}textures/ultra/${s[column]}.webp`);
@@ -58,13 +57,14 @@ export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Ar
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     // Oba výřezy týchž řádků mají společný střed na ose vstupu.
+    const k = SIZE / 1024;
     for (const half of [0, 1]) {
       const x = half ? 0 : SIZE, y = SIZE * (0.25 + 0.5 * half);
-      ctx.font = 'bold 42px serif';
-      ctx.fillText('MARIA THERESIA PIA FELIX AVGVSTA.', x, y - 36);
-      ctx.font = 'bold 29px serif';
-      ctx.fillText('POST TRANQVILLITATEM DOMI FORISQVE ASSERTAM SACRAS HAS ÆDES AD MAIOREM DEI GLORIAM DIVINI CVLTVS INCREMENTVM ET NOBILITATIS SOLATIVM FIERI FECIT ET REGALI SVMPTV DOTAVIT.', x, y + 2, SIZE * 2 - 48);
-      ctx.fillText('A. O. R. MDCCLV.', x, y + 36);
+      ctx.font = `bold ${42 * k}px serif`;
+      ctx.fillText('MARIA THERESIA PIA FELIX AVGVSTA.', x, y - 36 * k);
+      ctx.font = `bold ${29 * k}px serif`;
+      ctx.fillText('POST TRANQVILLITATEM DOMI FORISQVE ASSERTAM SACRAS HAS ÆDES AD MAIOREM DEI GLORIAM DIVINI CVLTVS INCREMENTVM ET NOBILITATIS SOLATIVM FIERI FECIT ET REGALI SVMPTV DOTAVIT.', x, y + 2 * k, SIZE * 2 - 48 * k);
+      ctx.fillText('A. O. R. MDCCLV.', x, y + 36 * k);
     }
     const mask = ctx.getImageData(0, 0, SIZE, SIZE).data;
     for (let y = 0; y < SIZE; y++) {
@@ -76,8 +76,9 @@ export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Ar
 }
 
 export function stoneTextures(layers: readonly [Uint8Array, Uint8Array]): StoneTextures {
+  const size = Math.sqrt(layers[0].length / 4 / SURFACES.length);
   const [color, detail] = layers.map((data, column) => {
-    const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, SIZE, SIZE, SURFACES.length);
+    const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, size, size, SURFACES.length);
     t.name = `ultra-landmarks-${column ? 'detail' : 'color'}`;
     t.colorSpace = column ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;

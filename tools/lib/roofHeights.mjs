@@ -196,7 +196,12 @@ export function surveyRoof(raster, ring, foot, levelHeight = 4.3, keepTop = fals
   if (roof.length < MIN_COVER * inside) return { skip: 'pokryti' };
   const { asl, share, from } = mainRoof(roof);
   if (asl - foot < levelHeight + MIN_RISE) return { skip: 'prizemni' };
-  if (share < MIN_SHARE) return { skip: 'clenity' };
+  if (share < MIN_SHARE) {
+    // Členitý dům: žádné křídlo nemá polovinu plochy a výška z OSM (4,3 m) je zjevně špatná. Platí proto medián
+    // střechy (polovina plochy je výš, polovina níž). Výška střechy nad okapem se u něj neměří (null), odhadne ji hra.
+    const mid = roof[roof.length >> 1];
+    return mid - foot < levelHeight + MIN_RISE ? { skip: 'clenity' } : { roofAsl: Math.round(mid * 10) / 10, rise: null, share, even };
+  }
   const rise = roofRise(roof, from, asl, share, flatRoof ? 1 : even);
   // Stěny ploché střechy sahají až do kóty. 98. percentil by je zvedl do výšky strojovny nebo nástavby na malé části domu.
   // Hlavní plocha platí, jen když je blíž středu celé střechy (jinak je to nižší křídlo), a nikdy ne pod výšku z OSM.

@@ -14,7 +14,7 @@ import { ARCHETYPES, BODIES, CUT, HEIGHT_RANGE, HOLD_HAND, REST_HAND, handHoldOf
 import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, posedFigure, triangles, type Level } from '../../src/people/figure';
 import { generatePerson, lookIsConsistent, shoeSoleColor, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { PEOPLE_LOD, PeopleSlots } from '../../src/people/peopleSlots';
-import { IDLE_RATE, type PersonState } from '../../src/people/rig';
+import { IDLE_RATE, LIPS, type PersonState } from '../../src/people/rig';
 
 const LEVELS: Level[] = [0, 1, 2, 3];
 const man = BODIES.findIndex((b) => b.id === 'man');
@@ -437,7 +437,7 @@ describe('stavy postavy', () => {
   it('konec šály přiléhá k hrudi a ramenům', () => {
     const f = posed(archetypeIndex(man, CUT.COAT_WINTER), 0, { state: STATE.STAND }), p = proportions(BODIES[man]);
     const scarf = f.pts((j, part) => j === JOINT.NONE && part === PART.SPARE);
-    for (const [y, w, d, z] of [[p.chestY, p.chestW, p.chestD, p.chestZ], [p.shoulderY - 0.012 * p.height, p.shoulderX + p.armR * 0.2, p.chestD * 0.8, 0]]) {
+    for (const [y, w, d, z] of [[p.chestY, p.chestW, p.chestD, p.chestZ], [p.shoulderY - 0.022 * p.height, p.shoulderX, p.chestD * 0.82, 0]]) {
       const gaps = scarf.filter((v) => Math.abs(v[1] - y) < 1e-5).map((v) => v[2] - z - d * (1 - (Math.SQRT2 - 1) * v[0] / w));
       expect(Math.min(...gaps)).toBeLessThan(0);
       expect(Math.max(...gaps)).toBeGreaterThan(0);
@@ -1008,3 +1008,11 @@ describe('balení barev', () => {
   });
 });
 
+
+it('ústa mají díl očí se zlomkem, podle kterého shadery berou tón rtů z kůže', () => {
+  const g = buildFigure(0, 0), rig = g.attributes.aRig, lips: number[] = [];
+  for (let i = 0; i < rig.count; i++) if (rig.getY(i) % 1 !== 0) lips.push(rig.getY(i));
+  expect(lips.length).toBeGreaterThan(0);
+  expect(new Set(lips)).toEqual(new Set([LIPS]));
+  expect(Math.round(LIPS)).toBe(PART.FACE);
+});

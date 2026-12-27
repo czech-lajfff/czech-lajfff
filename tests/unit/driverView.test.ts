@@ -30,7 +30,7 @@ it.each(['jednoduchý vůz', 'Ultra'])('%s: řidič vidí na trať, pod sklem m�
 }, 60_000);
 
 it('přístroje a displej míří k řidiči a nic je nezakrývá, páka je v dosahu levé ruky', () => {
-  const g = unpackMesh(packCoach('articulated-0', 'near').solid), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aInfo'), seen = (m: number) => {
+  const packed = packCoach('articulated-0', 'near').solid, g = unpackMesh(packed), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aInfo'), seen = (m: number) => {
     const at = new THREE.Vector3(), p = g.getAttribute('position'), v = new THREE.Vector3(); let n = 0;
     for (let i = 0; i < mat.count; i++) if (mat.getX(i) === m) { at.add(v.fromBufferAttribute(p, i)); n++; }
     return at.divideScalar(n);
@@ -49,8 +49,8 @@ it('přístroje a displej míří k řidiči a nic je nezakrývá, páka je v do
   expect(corner(0.5, 0).distanceTo(corner(-0.5, 0))).toBeCloseTo(DISPLAY.size[0]);
   expect(new THREE.Vector3(0.2, TRAM_EYE[1] - 0.25, TRAM_EYE[2] - 0.1).distanceTo(new THREE.Vector3(LEVER.at[0], LEVER.at[1] + LEVER.reach, LEVER.at[2]))).toBeLessThan(0.65);
   // páku otáčí stejný kód jako zadní kola: 1 v poslední složce, střed v kloubu
-  const w = g.getAttribute('aWheel'); let n = 0;
-  for (let i = 0; i < w.count; i++) if (Math.abs(w.getW(i) * WHEEL_SCALE - 1) < 0.01) { n++; expect(w.getZ(i) * WHEEL_SCALE).toBeCloseTo(c.half + LEVER.at[2], 2); }
+  const w = packed.aWheel, k = WHEEL_SCALE / 32767; let n = 0;
+  for (let i = 0; i < w.length; i += 4) if (Math.abs(w[i + 3] * k - 1) < 0.01) { n++; expect(w[i + 2] * k).toBeCloseTo(c.half + LEVER.at[2], 2); }
   expect(n).toBeGreaterThan(100);
 }, 60_000);
 

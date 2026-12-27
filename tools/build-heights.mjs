@@ -29,7 +29,7 @@ export function heightFiles(pairs) {
       format: HEIGHTS_FORMAT, version, count: asl.length,
       license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', attribution: 'datový podklad © IPR Praha',
       source: 'https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290',
-      modified: 'Upraveno: 98. percentil převládající střechy uvnitř obrysu, u ploché střechy její hlavní plocha, zaokrouhleno na 0,1 m; rise = výška střechy nad okapem odvozená ze stejného rastru; odečet 23. 12. 2026. Ručně ověřené kóty: vlastní metoda, odečet 11. 12. 2026 a 23. 12. 2026.',
+      modified: 'Upraveno: 98. percentil převládající střechy uvnitř obrysu, u ploché střechy její hlavní plocha (kde žádná nepřevládá, medián), zaokrouhleno na 0,1 m; rise = výška střechy nad okapem odvozená ze stejného rastru; odečet 23. 12. 2026. Ručně ověřené kóty: vlastní metoda, odečet 11. 12. 2026 a 23. 12. 2026.',
       unit: 'm n. m.', note: 'rise: výška střechy nad okapem v m, 0 = plochá, null = nezměřená', asl, rise,
     },
     links: {

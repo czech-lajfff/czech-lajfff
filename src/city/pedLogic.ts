@@ -437,3 +437,19 @@ export function vehicleBlocksCrossing(y: number, x: { pts: readonly number[]; le
 
 /** nosí v tašce skládací deštník? (náš odhad, asi každý osmý) */
 export const packsUmbrella = (seed: number): boolean => hash01((seed % 65521) + 40009) < 0.12;
+
+/** o kolik smí chodec popojít, než se na slabém stroji znovu měří výška pod nohama (m) */
+const GROUND_REUSE = 0.25;
+/** a po kolika snímcích se změří tak jako tak (i u stojícího: mezitím se mohla načíst dlaždice) */
+const GROUND_REFRESH = 15;
+
+/** Na schodech (i ručně profilovaných na mostech) se výška měří vždy: i malý posun překročí hranu stupně. */
+export const steppedPath = (bridge: boolean, roadType: string | undefined): boolean => bridge || roadType === 'steps';
+
+/** naposledy změřená výška: místo a hodnota */
+export interface GroundMemo { id: number; x: number; y: number; z: number; gx?: number; gy?: number; gz?: number }
+
+/** Platí ještě změřená výška? Jen když ji mezitím nepřepsal nikdo jiný. */
+export function groundHolds(ped: GroundMemo, x: number, z: number, frame: number): boolean {
+  return ped.y === ped.gy && (frame + ped.id) % GROUND_REFRESH !== 0 && (x - ped.gx!) ** 2 + (z - ped.gz!) ** 2 <= GROUND_REUSE ** 2;
+}

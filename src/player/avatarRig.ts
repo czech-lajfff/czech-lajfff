@@ -6,7 +6,7 @@ import { smoothstep } from '../core/util';
 import * as THREE from 'three';
 import { BODIES, ARCHETYPES, proportions, type HairStyle } from '../people/archetypes';
 import { roundFigure } from '../people/limbJoints';
-import { JOINT, JOINT_STRIDE, PALETTE_SIZE, PART } from '../people/rig';
+import { JOINT, JOINT_STRIDE, PALETTE_SIZE, PART, LIPS, LIP_TINT } from '../people/rig';
 import { handGeometry } from './simpleHand';
 import { dutyKit, DUTY_WEAR, type Duty } from './dutyWear';
 import { BONE, BONE_COUNT, BONE_PARENT, avatarDims, type AvatarDims } from './avatarPose';
@@ -98,7 +98,7 @@ function buildAvatarGeometry(arch: number, hair: HairStyle, duty: Duty | undefin
   const g = roundFigure(arch, hair);
   const pos = g.attributes.position, rig = g.attributes.aRig;
   const n = pos.count;
-  const si = new Uint8Array(n * 4), sw = new Float32Array(n * 4), part = new Float32Array(n), hand = new Uint8Array(n), gloves = duty && DUTY_WEAR[duty].gloves !== undefined;
+  const si = new Uint8Array(n * 4), sw = new Float32Array(n * 4), part = new Float32Array(n), lips = new Float32Array(n), hand = new Uint8Array(n), gloves = duty && DUTY_WEAR[duty].gloves !== undefined;
   for (let i = 0; i < n; i++) {
     const code = Math.round(rig.getX(i));
     const joint = code - Math.floor(code / JOINT_STRIDE) * JOINT_STRIDE;
@@ -110,6 +110,8 @@ function buildAvatarGeometry(arch: number, hair: HairStyle, duty: Duty | undefin
     // rukavice jsou ruka v barvě drobností
     hand[i] = p === PART.SKIN && (joint === JOINT.L_FOREARM || joint === JOINT.R_FOREARM) ? 1 : 0;
     part[i] = gloves && hand[i] ? PART.DETAIL : p;
+    // `aPart` je celé číslo (indexuje palety i jinde), rty nesou vlastní příznak
+    lips[i] = rig.getY(i) === LIPS ? 1 : 0;
   }
   // ruku chodce nahradí ruka s klouby prstů
   if (hands) g.setIndex(Array.from(g.index!.array).filter((_, i, all) => !hand[all[i - (i % 3)]]));
@@ -117,6 +119,7 @@ function buildAvatarGeometry(arch: number, hair: HairStyle, duty: Duty | undefin
   g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+  g.setAttribute('aLips', new THREE.Float32BufferAttribute(lips, 1));
   const add: Piece[] = duty ? dutyKit(arch, duty) : [];
   if (hands) for (const side of [0, 1] as const) add.push({ geometry: handGeometry(proportions(BODIES[a.body]), side), part: gloves ? PART.DETAIL : PART.SKIN });
   const out = add.length ? withPieces(g, add) : g;
@@ -130,8 +133,8 @@ interface Piece { geometry: THREE.BufferGeometry; part: number; bone?: number }
 /** síť postavy s díly služebního oděvu a rukama v jedné geometrii */
 function withPieces(g: THREE.BufferGeometry, kit: readonly Piece[]): THREE.BufferGeometry {
   const n = g.attributes.position.count, total = kit.reduce((c, k) => c + k.geometry.attributes.position.count, n), out = new THREE.BufferGeometry();
-  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), bone = new Uint8Array(total * 4), weight = new Float32Array(total * 4), part = new Float32Array(total), index = Array.from(g.index!.array);
-  for (const [to, k] of [[pos, 'position'], [nor, 'normal'], [bone, 'skinIndex'], [weight, 'skinWeight'], [part, 'aPart']] as const) to.set(g.attributes[k].array as Float32Array);
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), bone = new Uint8Array(total * 4), weight = new Float32Array(total * 4), part = new Float32Array(total), lips = new Float32Array(total), index = Array.from(g.index!.array);
+  for (const [to, k] of [[pos, 'position'], [nor, 'normal'], [bone, 'skinIndex'], [weight, 'skinWeight'], [part, 'aPart'], [lips, 'aLips']] as const) to.set(g.attributes[k].array as Float32Array);
   let at = n;
   for (const k of kit) {
     const q = k.geometry, c = q.attributes.position.count;
@@ -142,7 +145,7 @@ function withPieces(g: THREE.BufferGeometry, kit: readonly Piece[]): THREE.Buffe
     at += c; q.dispose();
   }
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('skinIndex', new THREE.BufferAttribute(bone, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4)); out.setAttribute('aPart', new THREE.BufferAttribute(part, 1));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(bone, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4)); out.setAttribute('aPart', new THREE.BufferAttribute(part, 1)); out.setAttribute('aLips', new THREE.BufferAttribute(lips, 1));
   out.setIndex(index); out.computeBoundingBox(); out.computeBoundingSphere();
   g.dispose();
   return out;
@@ -187,8 +190,8 @@ export function avatarMaterial(palette: THREE.Color[]): THREE.MeshStandardMateri
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uAvatarPal = uPal;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float aPart;\nuniform vec3 uAvatarPal[${PALETTE_SIZE}];\nvarying vec3 vAvatarCol;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAvatarCol = uAvatarPal[int(aPart + 0.5)];');
+      .replace('#include <common>', `#include <common>\nattribute float aPart;\nattribute float aLips;\nuniform vec3 uAvatarPal[${PALETTE_SIZE}];\nvarying vec3 vAvatarCol;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n  vAvatarCol = aLips > 0.5 ? uAvatarPal[${PART.SKIN}] * vec3(${LIP_TINT.join(', ')}) : uAvatarPal[int(aPart + 0.5)];`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vAvatarCol;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vAvatarCol;');

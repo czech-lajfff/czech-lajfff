@@ -37,9 +37,11 @@ export function writeAutoMemory(storage: Store, memory: AutoMemory): void {
   try { storage?.setItem(AUTO_KEY, JSON.stringify(memory)); } catch { /* bez úložiště se jen nepamatuje */ }
 }
 
+/** stínová mapa Ultra 4096² má s hloubkou 128 MB, 2048² čtvrtinu */
+const ECONOMY_SHADOW_PX = 2048;
 /** kreslené nastavení s úsporným základem; bez Ultra není co vypínat */
-export const economyGraphics = <T extends GraphicsSettings>(g: T): T =>
-  g.ultraEffects ? { ...g, ultraOff: readParts([...g.ultraOff, ...ECONOMY_PARTS]) } : g;
+export const economyGraphics = <T extends GraphicsSettings>(g: T): T => g.ultraEffects
+  ? { ...g, ultraOff: readParts([...g.ultraOff, ...ECONOMY_PARTS]), shadowMapSize: Math.min(g.shadowMapSize, ECONOMY_SHADOW_PX) as T['shadowMapSize'] } : g;
 
 /** běh v úsporném základu skončil s rezervou; po několika takových se vrací plný základ */
 export function goodRun(memory: AutoMemory): AutoMemory {

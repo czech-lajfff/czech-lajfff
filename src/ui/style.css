@@ -363,6 +363,9 @@ body.touch #hud:has(#first-start:not([hidden])) #hud-place { display: none; }
 }
 @media (max-width: 600px) and (min-height: 501px) {
   body.touch #hud:has(#first-start:not([hidden])) > #hud-notify { top: max(228px, var(--stack) + var(--prompt-h, 0px)); }
+  /* na výšku stojí karta před prvním cílem (orloj), proto je co nejnižší */
+  body.touch #first-start { padding: 6px 10px 7px; font-size: .75rem; line-height: 1.3; }
+  body.touch #first-start[data-step="photo"] #first-start-night { display: none; }
 }
 /* fotoaparát na telefonu na výšku: karta by zakryla střed rámečku, zbude z ní řádek a klepnutí ji rozbalí;
    HUD přitom leží nad dotykovou plochou pro rozhlížení, jinak by klepnutí zachytila ona */

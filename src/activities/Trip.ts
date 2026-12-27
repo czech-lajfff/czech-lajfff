@@ -18,6 +18,8 @@ export interface TripDeps {
   canTravel: () => boolean;
   getWaypoint: () => Waypoint | null;
   setWaypoint: (w: Waypoint | null) => void;
+  /** Karta průvodce prvním spuštěním říká, co dál; hláška o dalším kroku Výletu by jí odporovala. */
+  guideShown?: () => boolean;
 }
 
 const stepLabel = (id: TripStepId, input?: TripDeps['input']) => t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
@@ -129,7 +131,7 @@ export class Trip {
     this.d.economy.earn(r.reward, t('trip.log'));
     const nx = this.next;
     if (r.finished) this.d.hud.notify(t('trip.finished', { bonus: formatKc(TRIP_BONUS) }), 'good', 7000);
-    else if (nx) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input) }), 'info', 7000);
+    else if (nx && !this.d.guideShown?.()) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input) }), 'info', 7000);
     // navigace výletu pokračuje, jen když ji hráč mezitím nezměnil (dorazil = cíl zrušen, nebo je pořád náš)
     const wp = this.d.getWaypoint();
     if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();

@@ -3,7 +3,7 @@
 import type { TKey } from '../i18n';
 
 export type PartGroup = 'image' | 'light' | 'city' | 'nature' | 'life';
-/** odhad ceny 0–3; přesné hodnoty změří benchmark na daném zařízení */
+/** odhad ceny 0–3 */
 export interface PartCost { cpu: 0 | 1 | 2 | 3; gpu: 0 | 1 | 2 | 3; memory: 0 | 1 | 2 | 3 }
 interface PartInfo { group: PartGroup; cost: PartCost; /** změna čeká na překlad shaderů nebo stažení dat */ slow?: true }
 
@@ -49,24 +49,6 @@ export const OPTION_DEMAND = {
   shadows: 3, shadowMapSize: 2, shadowRange: 2, textureSharpness: 1, lampDetail: 1, roofDetail: 1, pixelRatio: 3,
   drawDistance: 3, treeDensity: 2, pedDensity: 3, trafficCars: 2, streetRange: 2, particles: 1,
 } as const satisfies Record<string, Demand>;
-
-/** kolik ms na snímek stojí prvek na tomto zařízení podle posledního benchmarku */
-export type PartTimes = Partial<Record<UltraPart, number>>;
-const COSTS_KEY = 'prague-life-benchmark';
-export function saveCosts(storage: Pick<Storage, 'setItem'> | null, parts: PartTimes): void {
-  if (!Object.keys(parts).length) return; // benchmark se k prvkům nedostal, starší hodnoty zůstanou
-  try { storage?.setItem(COSTS_KEY, JSON.stringify({ parts })); } catch { /* plné nebo zakázané úložiště */ }
-}
-export function readCosts(storage: Pick<Storage, 'getItem'> | null): PartTimes {
-  try {
-    const parts = (JSON.parse(storage?.getItem(COSTS_KEY) ?? 'null') as { parts?: Record<string, unknown> } | null)?.parts ?? {};
-    return Object.fromEntries(PART_IDS.filter((id) => typeof parts[id] === 'number' && parts[id] >= 0 && parts[id] < 1000).map((id) => [id, parts[id]]));
-  } catch { return {}; }
-}
-
-/** nejdražší změřené prvky od nejdražšího: v nabídce jsou nahoře; zanedbatelné tam nepatří */
-export const heaviest = (times: PartTimes, max = 5, from = 0.5): UltraPart[] =>
-  PART_IDS.filter((id) => (times[id] ?? 0) >= from).sort((a, b) => times[b]! - times[a]!).slice(0, max);
 
 /** z uloženého obsahu jen známé prvky, bez opakování a vždy ve stejném pořadí (porovnává se s předvolbou) */
 export function readParts(raw: unknown): UltraPart[] {

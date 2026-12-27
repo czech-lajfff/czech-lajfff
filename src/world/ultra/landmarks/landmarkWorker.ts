@@ -7,7 +7,7 @@ import { decodeLayers } from './stone';
 
 /** výšky terénu kolem paty v mřížce po `step` m (bilineárně) */
 export interface GroundGrid { x: number; z: number; nx: number; nz: number; step: number; h: Float32Array }
-export type LandmarkRequest = { id: number; root: string; textures: true } | { id: number; root: string; key: string; under: number; ground: GroundGrid; data?: unknown };
+export type LandmarkRequest = { id: number; root: string; textures: number } | { id: number; root: string; key: string; under: number; ground: GroundGrid; data?: unknown };
 export type LandmarkReply = { id: number; error: string } | { id: number; layers: [Uint8Array, Uint8Array] } | { id: number; model: PackedModel };
 
 const sets = new Map<string, Promise<Statues>>();
@@ -26,7 +26,7 @@ const scope = self as unknown as { onmessage: (e: MessageEvent<LandmarkRequest>)
 scope.onmessage = async ({ data }) => {
   try {
     if ('textures' in data) {
-      const layers = await Promise.all([decodeLayers(data.root, 0), decodeLayers(data.root, 1)]) as [Uint8Array, Uint8Array];
+      const layers = await Promise.all([decodeLayers(data.root, 0, data.textures), decodeLayers(data.root, 1, data.textures)]) as [Uint8Array, Uint8Array];
       scope.postMessage({ id: data.id, layers }, layers.map((l) => l.buffer as ArrayBuffer));
       return;
     }

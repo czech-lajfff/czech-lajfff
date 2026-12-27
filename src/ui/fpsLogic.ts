@@ -10,7 +10,7 @@ const GAP_MS = 10_000;
 /** Zásek, který je vidět i při jinak dobrém průměru. */
 const HITCH_MS = 50;
 
-/** Po takové době pomalého běhu bez přestávky panel zvýrazní benchmark. */
+/** Po takové době pomalého běhu bez přestávky panel poradí nižší kvalitu. */
 export const SLOW_LONG_MS = 10_000;
 
 /** `limit` = zvolené omezení FPS (0 = žádné): vlastní mez 30 není pomalý běh */

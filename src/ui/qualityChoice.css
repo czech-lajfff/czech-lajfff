@@ -1,0 +1,9 @@
+/* volba grafiky při prvním spuštění; předvolená karta je zvýrazněná plnou barvou */
+.choice-list { display: grid; gap: var(--s3); }
+.menu-panel .choice-list button { display: grid; gap: 2px; padding: .75rem 1rem; text-align: left; background: var(--surface-2); color: inherit; }
+.menu-panel .choice-list button b { font-size: 1.125rem; }
+.menu-panel .choice-list button span { font-weight: 400; font-size: .875rem; }
+.menu-panel .choice-list button[data-choice=performance] { background: var(--accent); color: var(--ink); }
+.choice-lang { display: flex; justify-content: flex-end; gap: var(--s2); }
+.menu-panel .choice-lang button { background: none; color: var(--muted); font-weight: 400; }
+.menu-panel .choice-lang button[aria-pressed=true] { background: var(--surface-2); color: inherit; }

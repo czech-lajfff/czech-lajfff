@@ -1,8 +1,7 @@
 // Seznam prvků Ultra v nastavení grafiky: skupiny, hledání a návrat k výchozímu stavu (docs/ROZHRANI.md).
-import { fmtNum, t, type TKey } from '../i18n';
-import { safeStorage } from '../settings/device';
+import { t, type TKey } from '../i18n';
 import type { Settings } from '../settings/Settings';
-import { demandOf, heaviest, OPTION_DEMAND, PART_GROUPS, PART_IDS, partName, partNote, partsOf, readCosts, switchPart, type Demand, type UltraPart } from '../settings/graphicsParts';
+import { demandOf, OPTION_DEMAND, PART_GROUPS, PART_IDS, partName, partNote, partsOf, switchPart, type Demand, type UltraPart } from '../settings/graphicsParts';
 
 /** text pro hledání bez diakritiky a velikosti písmen */
 export const plain = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -10,7 +9,7 @@ export const plain = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu
 const count = (s: Settings): string => t('parts.count', { n: PART_IDS.length - s.ultraOff.length, total: PART_IDS.length });
 
 const DEMAND: Record<Demand, TKey> = { 1: 'demand.1', 2: 'demand.2', 3: 'demand.3' };
-const demand = (n: Demand, ms?: number): string => `<small class="set-demand">${ms === undefined ? t(DEMAND[n]) : ms < 0.1 ? t('demand.tiny') : t('demand.ms', { ms: fmtNum(ms, 1) })}</small>`;
+const demand = (n: Demand): string => `<small class="set-demand">${t(DEMAND[n])}</small>`;
 /** náročnost pod názvem volby mimo Ultra */
 export const optionDemand = (key: string): string => key in OPTION_DEMAND ? demand(OPTION_DEMAND[key as keyof typeof OPTION_DEMAND]) : '';
 
@@ -19,15 +18,13 @@ export const findHtml = (): string => `<input type="search" id="set-parts-find" 
   <p class="menu-hint" id="set-parts-none" role="status" hidden>${t('parts.none')}</p>`;
 
 export function partsHtml(s: Settings): string {
-  const times = readCosts(safeStorage()), measured = Object.keys(times).length > 0, top = heaviest(times);
-  const row = (id: UltraPart): string => `<label class="set-row set-part"><span>${t(partName(id))}<small>${t(partNote(id))}</small>${demand(demandOf(id), times[id])}</span>
+  const row = (id: UltraPart): string => `<label class="set-row set-part"><span>${t(partName(id))}<small>${t(partNote(id))}</small>${demand(demandOf(id))}</span>
     <input type="checkbox" data-part="${id}" ${s.ultraOff.includes(id) ? '' : 'checked'}></label>`;
   const group = (title: string, ids: UltraPart[]): string => ids.length ? `<fieldset><legend>${title}</legend>${ids.map(row).join('')}</fieldset>` : '';
   return `<div id="set-parts" ${s.ultraEffects ? '' : 'hidden'}>
     <p id="set-parts-count" role="status">${count(s)}</p>
-    ${group(t('partGroup.heaviest'), top)}
-    ${PART_GROUPS.map((g) => group(t(`partGroup.${g}`), partsOf(g).filter((id) => !top.includes(id)))).join('')}
-    <p class="menu-hint" data-no-find>${t(measured ? 'demand.note.measured' : 'demand.note')}</p>
+    ${PART_GROUPS.map((g) => group(t(`partGroup.${g}`), partsOf(g))).join('')}
+    <p class="menu-hint" data-no-find>${t('demand.note')}</p>
     <p class="menu-hint" data-no-find>${t('parts.slow')}</p>
     <button class="secondary" id="set-parts-reset" data-no-find ${s.ultraOff.length ? '' : 'disabled'}>${t('parts.reset')}</button>
   </div>`;

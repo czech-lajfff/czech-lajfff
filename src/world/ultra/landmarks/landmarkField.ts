@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { retryDelay } from '../../tileRetry';
 import { LOD_DIST, lodLevel } from '../../viewLod';
 import type { LandmarkRuntime, PlacedLandmark } from '../../Landmarks';
+import { ultraTextureSize } from '../../../render/ultraTextureSize';
 import type { GroundGrid, LandmarkReply, LandmarkRequest } from './landmarkWorker';
 import { MODELS } from './models';
 import { releaseGeometryAfterUpload } from '../../../render/releaseBatch';
@@ -63,7 +64,7 @@ export class LandmarkField {
   static async load(ctx: FieldContext): Promise<LandmarkField> {
     const worker = new Worker(new URL('./landmarkWorker.ts', import.meta.url), { type: 'module' }), field = new LandmarkField(ctx, worker);
     try {
-      const r = await field.ask({ id: 0, root: field.assets, textures: true });
+      const r = await field.ask({ id: 0, root: field.assets, textures: ultraTextureSize() });
       if ('layers' in r) field.textures = stoneTextures(r.layers);
       return field;
     } catch (error) { worker.terminate(); throw error; }

@@ -68,7 +68,6 @@
 .set-previews b { font-weight: 600; }
 .set-previews small { color: var(--muted); font-size: .8125rem; font-weight: 400; }
 .set-previews .set-recommended { color: var(--accent); }
-.menu-panel #set-benchmark { margin: 0 .5rem 8px 0; }
 .menu-panel #set-graphics-more { display: flex; align-items: center; gap: .625rem; margin: 0 0 8px; }
 #set-graphics-more::after { content: ''; width: .4rem; height: .4rem; margin-top: -.2rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 #set-graphics-more[aria-expanded=true]::after { margin-top: .2rem; transform: rotate(-135deg); }

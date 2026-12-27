@@ -9,7 +9,7 @@ import { surfaceUniforms } from '../../world/surfaceWeather';
 import { INNER, MAT } from './parts';
 import { SCREEN_GLOW, SCREEN_TINT, SCREEN_X, screenFalloff } from './screenGlow';
 import { STEER_RATIO } from './steeringRim';
-import { HUB_CODE, WHEEL_SCALE } from './shellPack';
+import { HUB_CODE, WHEEL_SCALE, wheelTable } from './shellPack';
 
 /** barva (lineární), drsnost | kovovost, čirá vrstva */
 const TABLE: Record<keyof typeof MAT, readonly [number, number, number, number, number, number]> = {
@@ -144,12 +144,14 @@ function vertexCode(sh: Shader, look: CarLook | null): void {
   if (look) Object.assign(sh.uniforms, { uPaint: look.paint, uLampA: look.lampA, uLampB: look.lampB });
   sh.uniforms.uGlyphs = { value: glyphTexture() };
   sh.uniforms.uSnowTop = surfaceUniforms.uSnowTop;
+  sh.uniforms.uWheels = { value: wheelTable };
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
 attribute vec4 aInfo;
 #define aMat aInfo.x
 flat varying int vMat; varying vec2 vCarUv; varying vec3 vCarW; varying vec3 vCarP; flat varying float vCarSide; flat varying vec3 vPaint; flat varying vec4 vLampA; flat varying vec4 vLampB; flat varying vec4 vCarX; flat varying vec2 vCarDir; flat varying float vInner; flat varying vec2 vScreen;
-${look ? 'uniform vec3 uPaint; uniform vec4 uLampA; uniform vec4 uLampB;' : `attribute vec4 aWheel;
+${look ? 'uniform vec3 uPaint; uniform vec4 uLampA; uniform vec4 uLampB;' : `uniform highp sampler2D uWheels;
+#define aWheel texelFetch(uWheels, ivec2(int(aInfo.w + 0.5), 0), 0)
 vec3 carWheel(vec3 v, vec4 sc) {
   if (aWheel.w > ${(3.5 / WHEEL_SCALE).toFixed(4)}) return v;
   if (aWheel.w > ${(2.5 / WHEEL_SCALE).toFixed(4)}) {

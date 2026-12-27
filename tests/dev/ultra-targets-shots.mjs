@@ -73,7 +73,8 @@ try {
       let different = 0;
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) different++;
       const { renderTargetBright, renderTargetsHorizontal, renderTargetsVertical } = live.bloom;
-      const allocated = [renderTargetBright, ...renderTargetsHorizontal, ...renderTargetsVertical]
+      // výběr světlých míst sdílí cíl s první úrovní, počítá se jednou
+      const allocated = [...new Set([renderTargetBright, ...renderTargetsHorizontal, ...renderTargetsVertical])]
         .filter(t => r.properties.get(t.texture).__webglTexture).length;
       counts.push({ off, different, colors: new Set(x).size, allocated });
     }
@@ -103,6 +104,6 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(report.error, 0);
     assert.ok(report.counts.every(c => c.different === 0 && c.colors > 200));
-    assert.deepEqual(report.counts.map(c => c.allocated), [11, 11, 11, 11, 11, 0, 11]);
+    assert.deepEqual(report.counts.map(c => c.allocated), [10, 10, 10, 10, 10, 0, 10]);
   }
 } finally { await browser.close(); }

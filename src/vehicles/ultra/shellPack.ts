@@ -21,7 +21,7 @@ export type ShellLevel = keyof typeof DETAIL;
 /** `aWheel` = střed kola (m / WHEEL_SCALE, celá čísla), čtvrtá složka: 0 karoserie, 1 zadní kolo, 2 řízené kolo, volant (`HUB_CODE` + polovina sklonu věnce, tedy 2,5–3,5), 4 křídlo dveří (posun místo středu) */
 export const WHEEL_SCALE = 8, HUB_CODE = 2.6;
 export interface PackedMesh {
-  position: Float32Array; normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 */ aInfo: Uint8Array; aWheel: Int16Array;
+  position: Float32Array; normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 (na kartě řádek `wheelTable`) */ aInfo: Uint8Array; aWheel: Int16Array;
   index: Uint32Array;
 }
 /** `solid` / `glass` = z modelu jen neprůhledné díly, nebo jen skla; druhá část je prázdná */
@@ -179,13 +179,44 @@ export function partOf({ mesh, parts }: PackedBatch, i: number): Pick<PackedMesh
   return { position: mesh.position.subarray(from * 3, to * 3), aInfo: mesh.aInfo.subarray(from * 4, to * 4) };
 }
 
+/**
+ * Hodnoty `aWheel` (střed kola nebo posuv dveří a kód dílu) všech modelů: liší se jich jen desítky, vrchol proto na kartě
+ * nese jen číslo řádku ve volném čtvrtém bajtu `aInfo` (8 B na vrchol méně). Řádek 0 je karoserie, samé nuly.
+ */
+export const wheelTable = new THREE.DataTexture(new Float32Array(256 * 4), 256, 1, THREE.RGBAFormat, THREE.FloatType);
+wheelTable.needsUpdate = true;
+const wheelRows = new Map<string, number>();
+
+/** zapíše do `aInfo` čísla řádků `wheelTable` */
+function indexWheels({ aWheel, aInfo }: PackedMesh): void {
+  const data = wheelTable.image.data as Float32Array;
+  let last = '', row = 0;
+  for (let i = 0; i < aWheel.length; i += 4) {
+    if (!(aWheel[i] || aWheel[i + 1] || aWheel[i + 2] || aWheel[i + 3])) { aInfo[i + 3] = 0; continue; }
+    const key = `${aWheel[i]},${aWheel[i + 1]},${aWheel[i + 2]},${aWheel[i + 3]}`;
+    if (key !== last) {
+      let found = wheelRows.get(key);
+      if (found === undefined) {
+        found = wheelRows.size + 1;
+        if (found > 255) throw new Error('vozidla Ultra: tabulka kol je plná');
+        wheelRows.set(key, found);
+        // stejný převod jako u normalizovaného atributu Int16
+        for (let c = 0; c < 4; c++) data[found * 4 + c] = Math.max(aWheel[i + c] / Q, -1);
+        wheelTable.needsUpdate = true;
+      }
+      last = key; row = found;
+    }
+    aInfo[i + 3] = row;
+  }
+}
+
 export function unpackMesh(m: PackedMesh): THREE.BufferGeometry {
+  indexWheels(m);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
   g.setAttribute('aInfo', new THREE.BufferAttribute(m.aInfo, 4));
-  g.setAttribute('aWheel', new THREE.BufferAttribute(m.aWheel, 4, true));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   return g;
 }

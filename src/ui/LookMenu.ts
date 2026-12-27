@@ -63,7 +63,9 @@ export class LookMenu {
   private pending: { row: Row; value: string; timer: number } | null = null;
 
   constructor(private get: () => PlayerLook, private set: (l: PlayerLook) => void, private careerRanks: () => UniformRanks,
-    private wardrobe: { get: () => Outfits | undefined; set: (o: Outfits) => void }) {
+    private wardrobe: { get: () => Outfits | undefined; set: (o: Outfits) => void },
+    /** co má postava venku na sobě (v zimě se výchozí vzhled obléká jinak, než ukazuje editor) */
+    private worn: () => PlayerLook = get) {
     // klepnutí jinam nesmí předběhnout poslední pohyb posuvníku
     this.el.addEventListener('click', () => this.flush(), true);
   }
@@ -178,7 +180,7 @@ export class LookMenu {
         <p class="look-busy" role="status"></p>
         <p class="look-stored" role="status"></p>
         <div class="look-view">
-          ${icon('turn-left', 'undo', 'look.view.left')}${icon('turn-right', 'redo', 'look.view.right')}${icon('zoom-in', 'plus', 'look.view.in')}${icon('zoom-out', 'minus', 'look.view.out')}
+          ${icon('turn-left', 'turnLeft', 'look.view.left')}${icon('turn-right', 'turnRight', 'look.view.right')}${icon('zoom-in', 'plus', 'look.view.in')}${icon('zoom-out', 'minus', 'look.view.out')}
         </div>
       </div>
       <p class="menu-hint">${t('look.hint')}</p>
@@ -385,8 +387,9 @@ export class LookMenu {
       }).join('')}</div></div>`;
     // jednoduchá postava kreslí jen střih a barvy: volby zůstávají, ale editor to řekne
     const note = !ultraPeople() && !lightPlayer() && this.tab !== 'body' ? `<p class="menu-hint look-plain">${t('look.ultra')}</p>` : '';
-    box.innerHTML = note + (this.tab === 'clothes' ? this.outfits() : '') + sections.map((s, i) => `<section${s.title ? ` aria-labelledby="look-h-${i}"><h3 id="look-h-${i}">${t(s.title)}</h3>` : '>'}${s.rows.map(row).join('')}</section>`).join('')
-      + (this.tab === 'clothes' ? this.uniforms() : this.tab === 'face' ? `<button type="button" class="secondary look-default" data-k="plain">${t('look.plain')}</button>` : this.tab === 'body' ? `<button type="button" class="secondary look-default" data-k="default">${t('look.default')}</button>` : '');
+    const winter = (this.tab === 'clothes' || this.tab === 'extras') && !sameLook(this.worn(), this.get()) ? `<p class="menu-hint look-winter">${t('look.winter')}</p>` : '';
+    box.innerHTML = note + winter + sections.map((s, i) => `<section${s.title ? ` aria-labelledby="look-h-${i}"><h3 id="look-h-${i}">${t(s.title)}</h3>` : '>'}${s.rows.map(row).join('')}</section>`).join('')
+      + (this.tab === 'clothes' ? this.outfits() + this.uniforms() : this.tab === 'face' ? `<button type="button" class="secondary look-default" data-k="plain">${t('look.plain')}</button>` : this.tab === 'body' ? `<button type="button" class="secondary look-default" data-k="default">${t('look.default')}</button>` : '');
     box.querySelectorAll<HTMLButtonElement>('[data-k][data-v]').forEach((b) => {
       const r = rows.get(b.dataset.k!)!;
       b.onclick = () => {

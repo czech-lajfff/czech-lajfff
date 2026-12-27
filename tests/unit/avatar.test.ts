@@ -749,3 +749,16 @@ describe('chůze podrobné postavy', () => {
     }
   });
 });
+
+it('síť hráče nese u rtů příznak `aLips` a `aPart` má celá čísla, i s rukama a služebním oděvem', () => {
+  for (const [duty, hands] of [[undefined, true], [undefined, false], ['firefighter', true]] as const) {
+    const g = acquireAvatarGeometry(0, undefined, duty, hands), { aPart, aLips } = g.attributes;
+    let lips = 0;
+    for (let i = 0; i < aPart.count; i++) {
+      expect(Number.isInteger(aPart.getX(i))).toBe(true);
+      if (aLips.getX(i)) { lips++; expect(aPart.getX(i)).toBe(PART.FACE); }
+    }
+    expect(lips).toBe(4);
+    releaseAvatarGeometry(0, undefined, duty, hands);
+  }
+});

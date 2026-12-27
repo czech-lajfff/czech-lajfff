@@ -22,7 +22,8 @@ describe('výška domů s jedním podlažím z RÚIAN (#1419)', () => {
 
   it('skutečně přízemní dům a obrys z několika křídel zůstanou', () => {
     expect(survey(houses[3].id).skip).toBe('prizemni');
-    expect(survey(173673292).skip).toBe('clenity');
+    // Žádné křídlo nepřevládá: platí medián střechy, výška nad okapem se neměří.
+    expect(survey(173673292)).toMatchObject({ rise: null });
   });
 
   it('vysoký soused na okraji ani komín výšku neurčí', () => {

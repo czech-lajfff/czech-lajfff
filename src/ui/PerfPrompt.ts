@@ -3,7 +3,7 @@ import { PerfAdvisor, type QualityOffer } from '../core/perfAdvisor';
 import { onLanguageChange, t } from '../i18n';
 import { applyPreset, type Quality } from '../settings/Settings';
 
-type Context = Pick<Game, 'input' | 'openBenchmark' | 'paused' | 'settings' | 'setSettings'>;
+type Context = Pick<Game, 'input' | 'paused' | 'settings' | 'setSettings'>;
 
 type Lower = Exclude<Quality, 'ultra'>;
 
@@ -27,7 +27,6 @@ export class PerfPrompt {
     lower.onclick = () => this.close(true);
     keep.onclick = () => this.close(false);
     this.el.querySelector<HTMLButtonElement>('[data-perf="ultra"]')!.onclick = () => { const f = this.fall; this.close(false); f?.restore(); };
-    this.el.querySelector<HTMLButtonElement>('[data-perf="benchmark"]')!.onclick = () => { this.close(false); game.openBenchmark(); };
     this.el.addEventListener('focusin', () => game.input.unlock());
     document.addEventListener('keydown', (event) => {
       if (this.el.hidden || game.paused || game.input.uiOpen) return;

@@ -34,6 +34,10 @@ export const PART = {
   FACE: 8, DETAIL: 9, SPARE: 10, SOLE: 11, // ACCENT čepice, SPARE šála; zaoblená geometrie Ultra je má prohozené (PeopleRenderer.writePalette)
 } as const;
 export const PALETTE_SIZE = 12;
+/** ústa: barva očí se shodným dílem (`int(part + 0.5)`), zlomek shaderům řekne, že mají vzít tón rtů z kůže */
+export const LIPS = PART.FACE + 0.25;
+/** tón rtů: kůže krát tahle barva (lineárně) */
+export const LIP_TINT = [0.72, 0.4, 0.4] as const;
 
 export const JOINT_STRIDE = 16;
 /** přídavek ke kódu kloubu nohy pod sukní (zaokrouhlení kódu ho nemění): vsedě a vleže jde koleno ke koleni */
