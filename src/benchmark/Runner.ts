@@ -204,7 +204,7 @@ export class Runner implements Director {
 
   private apply(g: GraphicsSettings): void {
     // skutečná úroveň: podle ní se řídí i dohled silnic a lampy, jako vlastní by Nízká a Střední vyšly těžší
-    this.game.setSettings({ ...this.original, ...g, autoResolution: false, fpsLimit: 0, quality: finished(g).quality, weather: 'climate' });
+    this.game.setSettings({ ...this.original, ...g, autoResolution: false, autoQuality: false, fpsLimit: 0, quality: finished(g).quality, weather: 'climate' });
   }
 
   /** `levels` od nejvyšší; Ultra se měří až po ostatních, aby po pádu bylo z čeho doporučit */

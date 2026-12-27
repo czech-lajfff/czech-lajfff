@@ -406,6 +406,8 @@ export const cs = {
   'parts.slow': 'Změna u podrobných modelů a stínů se projeví po chvíli.',
 
   'set.q.custom': 'Vlastní',
+  'set.q.auto': 'Auto (30 FPS)',
+  'set.auto.note': 'Drží aspoň 30 snímků za sekundu: když nestíhá, ubírá detaily, a když má rezervu, vrací je. Zvolená úroveň se tím nemění.',
   'set.q.custom.note': 'Vlastní nastavení: podrobnosti se liší od připravených úrovní. Výběrem úrovně se vrátí její hodnoty.',
   'set.graphicsMore': 'Podrobné nastavení grafiky',
   'set.recommended': 'Doporučeno pro toto zařízení',
@@ -1355,6 +1357,8 @@ export const en: Mirror<typeof cs> = {
   'parts.slow': 'Changes to detailed models and shadows take a moment to appear.',
 
   'set.q.custom': 'Custom',
+  'set.q.auto': 'Auto (30 FPS)',
+  'set.auto.note': 'Holds at least 30 frames per second: it takes detail away when the frame rate drops and gives it back when there is headroom. Your chosen level stays as it is.',
   'set.q.custom.note': 'Custom settings: the details differ from the presets. Choosing a preset restores its values.',
   'set.graphicsMore': 'Detailed graphics settings',
   'set.recommended': 'Recommended for this device',

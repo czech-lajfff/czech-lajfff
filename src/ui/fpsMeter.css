@@ -39,7 +39,7 @@ body.touch #fps-panel { top: 12px; left: 12px; max-height: calc(100% - 24px); }
 body.large-text .fps-levels { grid-template-columns: repeat(2, 1fr); }
 @media (max-width: 359px) { .fps-levels { grid-template-columns: repeat(2, 1fr); } }
 #fps-panel .fps-levels button { padding-inline: 4px; }
-.fps-levels [data-level=ultra] { grid-column: 1 / -1; }
+.fps-levels [data-level=ultra], .fps-levels [data-level=auto] { grid-column: 1 / -1; }
 .fps-levels small { font-size: .875rem; font-weight: 400; opacity: .8; }
 #fps-panel .fps-levels button[aria-pressed=true] { background: var(--accent); color: var(--ink); font-weight: 600; }
 .fps-note { min-height: 1.35em; margin: .5rem 0 .625rem; color: var(--muted); font-size: .875rem; }

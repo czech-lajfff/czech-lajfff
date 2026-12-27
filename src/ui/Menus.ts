@@ -129,7 +129,8 @@ export class SettingsMenu {
       const m = matchPreset(s);
       s.quality = m;
     }
-    if (patch.quality && patch.quality !== 'custom') s = applyPreset(s, patch.quality);
+    // volba úrovně Auto vypne; úprava jednotlivé položky mění jen základ, ze kterého Auto ubírá
+    if (patch.quality && patch.quality !== 'custom') s = { ...applyPreset(s, patch.quality), autoQuality: false };
     if (Object.keys(patch).some((k) => k in graphicsOf(s))) s.qualityChosen = true;
     this.onChange(s);
     if (rerender) this.render();
@@ -195,7 +196,7 @@ export class SettingsMenu {
     const restore = rememberFocus(this.el);
     const scroll = this.el.querySelector('.set-body')?.scrollTop ?? 0;
     const s = this.get();
-    const toggle = (key: 'largeText' | 'muted' | 'cameraShots' | 'reducedMotion' | 'reduceFatigueEffects' | 'soundCaptions' | 'streetFights' | 'hudFull' | 'showFps' | 'autoResolution', label: TKey) => `<label class="set-row"><span>${t(label)}</span><input type="checkbox" data-toggle="${key}" ${s[key] ? 'checked' : ''}></label>`;
+    const toggle = (key: 'largeText' | 'muted' | 'cameraShots' | 'reducedMotion' | 'reduceFatigueEffects' | 'soundCaptions' | 'streetFights' | 'hudFull' | 'showFps' | 'autoResolution' | 'autoQuality', label: TKey) => `<label class="set-row"><span>${t(label)}</span><input type="checkbox" data-toggle="${key}" ${s[key] ? 'checked' : ''}></label>`;
     const slider = (sl: Slider) => `<label class="set-row"><span>${t(sl.label)}${optionDemand(sl.key)}</span>
       <input type="range" data-k="${sl.key}" min="${sl.min}" max="${sl.max}" step="${sl.step}" value="${s[sl.key]}">
       <output data-out="${sl.key}">${sl.fmt(s[sl.key])}</output></label>`;
@@ -208,6 +209,8 @@ export class SettingsMenu {
       <section><h3>${t('set.graphics')}</h3>
         <div class="set-previews" role="group" aria-label="${t('set.quality')}">${QUALITIES.map((q) => `<button data-quality="${q}" aria-pressed="${q === s.quality}">
           <img src="${QUALITY_PREVIEW[q][0]}" alt="" width="480" height="270"><b>${t(QUALITY_LABEL[q])}</b><small>${t(QUALITY_PREVIEW[q][1])}</small>${q === this.recommended ? `<small class="set-recommended">${t('set.recommended')}</small>` : ''}</button>`).join('')}</div>
+        ${toggle('autoQuality', 'set.q.auto')}
+        <p class="menu-hint">${t('set.auto.note')}</p>
         <p class="menu-hint" id="set-quality-custom" role="status" ${s.quality === 'custom' ? '' : 'hidden'}>${t('set.q.custom.note')}</p>
         ${toggle('showFps', 'set.showFps')}
         ${this.benchmark ? `<button class="secondary" id="set-benchmark">${t('bench.button')}</button>` : ''}

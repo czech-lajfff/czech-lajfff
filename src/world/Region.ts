@@ -64,7 +64,8 @@ export class Region {
   private dataGen = 0;
   private readonly onOnline = () => this.retryNow();
 
-  constructor(private terrain: Terrain, private dataUrl: string, private prepare?: () => Promise<void>) {
+  /** `texturePx`: strana textury krajinného pokryvu (`GraphicsSettings.farTexturePx`); známá hned, okolí se může načítat ještě před `Game.preload` */
+  constructor(private terrain: Terrain, private dataUrl: string, private prepare?: () => Promise<void>, readonly texturePx: number = REGION_TEX) {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', this.onOnline);
     }
@@ -292,7 +293,7 @@ export class Region {
         this.clearTextureRetry();
       };
       const abs = (f: string) => new URL(base + f, location.href).href;
-      worker.postMessage({ pngUrl: abs('landcover.png'), linesUrl: abs('lines.bin'), rect: this.rect, px: REGION_TEX });
+      worker.postMessage({ pngUrl: abs('landcover.png'), linesUrl: abs('lines.bin'), rect: this.rect, px: this.texturePx });
     } catch (e) {
       fail(e);
     }

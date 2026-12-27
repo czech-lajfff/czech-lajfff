@@ -21,7 +21,7 @@ class TextureWorker {
   }
 }
 
-function setup(windowTarget?: EventTarget) {
+function setup(windowTarget?: EventTarget, texturePx?: number) {
   vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   if (windowTarget) vi.stubGlobal('window', windowTarget);
@@ -33,7 +33,7 @@ function setup(windowTarget?: EventTarget) {
   const fetch = vi.fn(async (url: string, _init: RequestInit) => data(url));
   vi.stubGlobal('fetch', fetch);
   const terrain = { waterLevelAsl: 185, setRegion: vi.fn(), setRegionTexture: vi.fn() };
-  const region = new Region(terrain as unknown as Terrain, '/data/');
+  const region = new Region(terrain as unknown as Terrain, '/data/', undefined, texturePx);
   const ready = vi.fn();
   region.onReady.push(ready);
   return { region, terrain, fetch, workers, ready };
@@ -61,6 +61,15 @@ afterEach(() => {
 });
 
 describe('Region.ensure', () => {
+  it('start s uložením mimo město: texturu už první worker dostane v rozměru z konstruktoru', async () => {
+    const { region, workers } = setup(undefined, 2048);
+    const done = region.ensure();
+    expect(workers[0].postMessage).toHaveBeenCalledWith(expect.objectContaining({ px: 2048 }));
+    workers[0].send();
+    await done;
+  });
+
+
   it('sdílí každý pokus, po dvou HTTP 503 načte třetí pokus jen jednou a srovná výšky', async () => {
     const { region, terrain, fetch, workers, ready } = setup();
     for (let i = 0; i < 2; i++) {

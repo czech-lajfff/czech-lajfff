@@ -152,7 +152,7 @@ export class GodMode {
   private syncControls(): void {
     const g = this.g;
     g.roads.traffic.setGodDensity(this.trafficDensityPct / 100);
-    const qualityPedDensity = Math.max(0, Math.min(1, g.settings.pedDensity));
+    const qualityPedDensity = Math.max(0, Math.min(1, g.graphics.pedDensity));
     g.peds.density = qualityPedDensity * this.pedestrianDensityPct / 100;
     g.peds.densityLimit = Math.round(Pedestrians.MAX * qualityPedDensity);
     g.roads.traffic.setGreenWave(this.greenWave);
@@ -275,7 +275,7 @@ export class GodMode {
     };
     pedestrianDensity.oninput = () => {
       this.pedestrianDensityPct = pedestrianDensity.valueAsNumber;
-      const base = Math.max(0, Math.min(1, g.settings.pedDensity));
+      const base = Math.max(0, Math.min(1, g.graphics.pedDensity));
       g.peds.density = base * this.pedestrianDensityPct / 100;
       this.panel.querySelector<HTMLOutputElement>('#god-pedestrian-value')!.value = `${this.pedestrianDensityPct} %`;
     };

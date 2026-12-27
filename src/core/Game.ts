@@ -56,6 +56,7 @@ import { shadeBirds, shadeDogs } from '../city/animalShade';
 import { groundFigure } from '../render/groundedShadow';
 import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
+import { AutoQuality, autoGraphics } from './autoQuality';
 import { LampRush, rushBudget } from '../city/lampRush';
 import { uploadBudget } from './uploadBudget';
 import { RB_BUILD_MS, buildBudget, heavyStepOk, nextBaseCpu, nextPeriod, streamBudget, workLeft } from './workBudget';
@@ -280,7 +281,6 @@ import { vehicleLights } from '../world/skyLight';
 import { floodUniforms, updateFloodlightEffect } from '../world/floodlight';
 import { updateShopShutter } from '../world/shopShutters';
 import { isNightVariant, setNightVariant } from '../world/nightVariant';
-import { REGION_TEX } from '../geo/region';
 import { detailDue, detailOwed } from './groundDetail';
 import { TITLE_FOCUS, TITLE_TILE_RADIUS, titleStreamDue, titleUnloadRadius } from './titleScene';
 import { AutoLifeApp } from '../auto/AutoLifeApp';
@@ -534,6 +534,11 @@ export class Game implements GameCtx {
   fading = false;
   private readonly limiter = new FrameLimiter();
   private readonly resolution = new AutoResolution();
+  /** režim Auto: kolik stupňů detailů je právě ubráno */
+  readonly autoQuality = new AutoQuality();
+  private autoHeld = 0;
+  private autoWait = 0;
+  private autoFrom = { x: 0, z: 0 };
   private readonly sharpness: TextureSharpness;
   private readonly lampRush = new LampRush();
   private debug = document.createElement('div');
@@ -647,7 +652,7 @@ export class Game implements GameCtx {
     // ?lang= jen pro ladění a testy (neukládá se, dokud hráč nastavení nezmění)
     const langParam = parseLangParam(location.search);
     if (langParam) this.settings = { ...this.settings, language: langParam };
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.settings.pixelRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.graphics.pixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     // dřív než první textura, jinak by o ní omezení nevědělo
     this.sharpness = new TextureSharpness(this.renderer);
@@ -802,7 +807,7 @@ export class Game implements GameCtx {
       thunder: this.city.weather.kind === 'thunder',
       sunElevation: this.city.sun.elevation,
     });
-    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather);
+    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather, this.settings.farTexturePx);
     this.physics = new PhysicsProps(this, this.vehicles);
     this.furniture = new StreetFurniture(this);
     this.cameras = new StreetCameras(this);
@@ -1767,7 +1772,7 @@ export class Game implements GameCtx {
         const g = createTreeTile(tr);
         g.name = 'trees:' + t.key;
         // hustota stromů z nastavení (viz applySettings)
-        setTreeDensity(g, this.settings.treeDensity);
+        setTreeDensity(g, this.graphics.treeDensity);
         this.trees.add(g);
         this.treeTiles.set(t.key, g);
       }
@@ -1882,10 +1887,12 @@ export class Game implements GameCtx {
     this.loadStats.detailMs = performance.now() - t0 - this.loadStats.tilesMs;
     // textura okolí: alokace (ve Firefoxu vyplnění nulami, 55–70 ms) při načítání, ne při prvním vzletu; telefon
     // si paměť (~85 MB) nechá, dokud nevzlétne
-    if (!this.touch) this.terrain.preallocRegionTexture(this.renderer, REGION_TEX);
+    // čte se jen při načtení: změna za běhu se projeví po obnovení stránky
+    const farPx = this.airport.region.texturePx;
+    if (!this.touch) this.terrain.preallocRegionTexture(this.renderer, farPx);
     // programy pro objekty, které se ukážou až později (vozidla, letadlo, světla, zástavba okolí)
     // Vzdálené bloky může worker stavět souběžně s přípravou programů.
-    if (panorama) this.world.loadFar();
+    if (panorama) this.world.loadFar(farPx);
     onProgress(0.9, () => t('ui.load.warmup'));
     await this.view.ready;
     const tw = performance.now();
@@ -1912,7 +1919,7 @@ export class Game implements GameCtx {
     if (panorama) {
       onProgress(0.99, () => t('ui.load.panorama'));
       await prepareTitleBlocks(this.world, performance.now() - t0);
-    } else this.world.loadFar();
+    } else this.world.loadFar(farPx);
     this.loadStats.preloadMs = performance.now() - t0;
     if (!statues) void this.loadStatues(false);
     // vzdálené bloky skládat už na úvodní obrazovce (ve hře by stály čas snímků po startu)
@@ -2651,9 +2658,10 @@ export class Game implements GameCtx {
     // jiné práce hlavního vlákna, i když se žádný snímek nevynechá), CPU = práce tohoto callbacku
     if (this.lastFrameAt) {
       this.telemetry.frames.push(rafTime - this.lastFrameAt, this.lastCpu, t0 - this.lastCallbackAt);
-      this.perfPrompt.observe(rafTime - this.lastFrameAt, !this.started || this.fading || !!this.director);
+      this.perfPrompt.observe(rafTime - this.lastFrameAt, !this.started || this.fading || !!this.director || this.settings.autoQuality);
       this.fps.frame(rafTime - this.lastFrameAt);
       this.adaptResolution(rafTime - this.lastFrameAt);
+      this.adaptQuality(rafTime - this.lastFrameAt);
       // Ultra je ověřená až s nasazenými efekty a staženými daty (na pomalé lince přijdou až za běhu)
       if (this.started && !this.paused && levelReady(isUltra(this.settings), !!this.view.ultra, ultraMode.loading)) this.startGuard?.frame(rafTime - this.lastFrameAt);
       this.framePeriod = nextPeriod(this.framePeriod, rafTime - this.lastFrameAt);
@@ -2873,7 +2881,7 @@ export class Game implements GameCtx {
     this.stepBoarding(dt);
     this.drone?.update(dt);
     // dron fotí v témže snímku, kdy hráč stiskne spoušť; další snímek rozlišení vrátí adaptResolution
-    if (this.drone?.photoPending && this.autoScale && !this.fullForPhoto) this.applyResolution();
+    if (this.drone?.photoPending && (this.autoScale || this.settings.autoQuality) && !this.fullForPhoto) this.applyResolution();
     this.droneSound.update(dt, this.droneFlight);
     this.god.camera?.update(dt);
     this.director?.camera();
@@ -2945,7 +2953,7 @@ export class Game implements GameCtx {
     if (this.cullTimer <= 0) {
       this.cullTimer = 0.2;
       const high = this.camera.position.y > 120;
-      const dd = this.settings.drawDistance;
+      const dd = this.graphics.drawDistance;
       // z výšky (letadlo) se dohled zkracuje podle kvality: high (dohled 1800 m) beze změny, medium ~78 %, low 60 %;
       // výška nad terénem (na Petříně je kamera i pěšky ~130 m nad hladinou Vltavy)
       const cp = this.camera.position;
@@ -3529,14 +3537,14 @@ export class Game implements GameCtx {
   static loadSave(): SaveData | null { return loadSave({ pos: toLocal(SPAWN.lat, SPAWN.lon), heading: SPAWN.heading, money: START_MONEY }); }
 
   /** automatické rozlišení; automatický prohlížeč ho nemá, snímky a měření by nebyly srovnatelné */
-  private get autoScale(): boolean { return this.settings.autoResolution && !navigator.webdriver; }
+  private get autoScale(): boolean { return this.settings.autoResolution && !this.settings.autoQuality && !navigator.webdriver; }
 
   /** fotka vzniká z plátna, proto se při focení kreslí v plném rozlišení */
   private get photographing(): boolean { return this.photoMode?.active || !!this.photo?.cameraMode || !!this.drone?.photoPending; }
   private fullForPhoto = false;
   private applyResolution(): void {
     this.fullForPhoto = this.photographing;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.settings.pixelRatio) * (this.fullForPhoto ? 1 : this.resolution.scale));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, (this.fullForPhoto ? this.settings : this.graphics).pixelRatio) * (this.fullForPhoto ? 1 : this.resolution.scale));
   }
 
   /** Jednou za snímek: rozlišení se mění jen při běžném pohybu venku i uvnitř, ne při pauze, načítání a focení. */
@@ -3546,6 +3554,29 @@ export class Game implements GameCtx {
     if (this.photographing !== this.fullForPhoto) { this.applyResolution(); this.resolution.hold(); return; }
     if (!this.started || this.paused || this.fading || this.photographing || (isUltra(this.settings) && !this.view.ultra)) { this.resolution.hold(); return; }
     if (this.resolution.add(ms, 1000 / (this.settings.fpsLimit && this.settings.fpsLimit < 60 ? this.settings.fpsLimit : 60))) this.applyResolution();
+  }
+
+  /** co se právě kreslí: uložené nastavení, v režimu Auto bez ubraných detailů */
+  get graphics(): Settings {
+    const s = this.settings;
+    return s.autoQuality ? { ...s, ...autoGraphics(s, this.autoQuality.taken, window.devicePixelRatio) } : s;
+  }
+
+  /** Jednou za snímek v režimu Auto. Načítání, pauza, focení a první vteřiny po přesunu se neměří. */
+  private adaptQuality(ms: number): void {
+    if (!this.settings.autoQuality) return;
+    if (this.photographing !== this.fullForPhoto) { this.applyResolution(); this.autoQuality.hold(); return; }
+    const { x, z } = this.player.pos;
+    if (Math.hypot(x - this.autoFrom.x, z - this.autoFrom.z) > 100) this.autoHeld = 3000;
+    this.autoFrom = { x, z };
+    this.autoHeld -= ms;
+    // na Ultru se čeká, jen dokud se opravdu připravuje, a nejvýš minutu (zaseknuté stahování)
+    const loading = isUltra(this.settings) && (this.view.preparing || ultraMode.loading);
+    this.autoWait = !loading ? 0 : this.started && !this.paused ? this.autoWait + ms : this.autoWait;
+    if (this.autoHeld > 0 || !this.started || this.paused || this.fading || this.photographing || document.hidden
+      || this.world.lodPending > 0 || (loading && this.autoWait < 60_000)) { this.autoQuality.hold(); return; }
+    // režim Boha drží vlastní posuvník chodců nad tím, co stupeň nastavil
+    if (this.autoQuality.add(ms, this.lastCpu, this.settings, window.devicePixelRatio)) { this.applyGraphics(); this.god.onSettingsChanged(); }
   }
 
   private resize(): void {
@@ -3638,7 +3669,7 @@ export class Game implements GameCtx {
           defer: () => deferRecovery(level),
           lower: () => {
             if (guardedLevel(this.settings) !== level) return;
-            this.setSettings({ ...applyPreset(this.settings, choice.lower), qualityChosen: true });
+            this.setSettings({ ...applyPreset(this.settings, choice.lower), qualityChosen: true, autoQuality: false });
           },
         };
       }
@@ -3702,34 +3733,17 @@ export class Game implements GameCtx {
   applySettings(): void {
     const s = this.settings;
     if (s.quality !== this.trailQuality) trail.add('quality', this.trailQuality = s.quality);
-    this.limiter.limit = s.fpsLimit;
+    // se stropem 30 by Auto rezervu nepoznalo; od 60 ji pozná a strop šetří baterii
+    this.limiter.limit = s.autoQuality && s.fpsLimit < 60 ? 0 : s.fpsLimit;
     if (!this.autoScale) this.resolution.reset();
-    this.applyResolution();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = s.shadows;
-    this.view.setUltra(isUltra(s), () => ({
-      scene: this.scene, camera: this.camera, sky: this.sky, weather: this.city.weather,
-      state: () => {
-        const p = this.camera.position, ground = this.terrain.heightAt(p.x, p.z), w = this.city.weather;
-        return { hour: this.time.hours, night: this.sky.night, lamps: this.city.lamps.on.value, sunVisible: w.sunVisible, height: p.y - ground, ground, gloom: Math.max(w.p.rain, w.p.cloud ** 3, w.p.fog), rain: w.p.rain, snowfall: w.p.snow, snow: w.snowCover, tunnel: tunnelAhead.value };
-      },
-    }), s.ultraOff);
-    ultraMode.set(isUltra(s), s.ultraOff);
+    if (!s.autoQuality) this.autoQuality.reset();
+    this.applyGraphics();
     // nízká kvalita zůstává u jednoduché postavy; vlastní nastavení se pozná podle stínů, které nízká nemá
     setLightPlayer(!isUltra(s) && (s.quality === 'medium' || s.quality === 'high' || (s.quality === 'custom' && s.shadows)));
     setHeadlightShaders(isUltra(s));
     this.startGuard?.begin(guardedLevel(s), isTemporary(s, this.loweredStart) ? guardedLevel({ ...s, ...this.loweredStart.own }) : null);
     // stránka otevřená na pozadí: skrytou kartu smí prohlížeč ukončit, značka platí až od návratu
     if (document.hidden) this.startGuard?.away(true);
-    const sun = this.sky.sun;
-    sun.castShadow = s.shadows;
-    this.sky.setShadowRange(s.shadowRange);
-    this.sharpness.set(s.textureSharpness);
-    if (sun.shadow.mapSize.x !== s.shadowMapSize) {
-      sun.shadow.mapSize.set(s.shadowMapSize, s.shadowMapSize);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
-    }
     this.camera.fov = s.fov;
     this.camera.updateProjectionMatrix();
     this.rig.sensitivity = s.mouseSensitivity;
@@ -3749,21 +3763,46 @@ export class Game implements GameCtx {
     this.audio.volumes = { effects: effectiveVolume(s.volume, 'effects'), ambient: effectiveVolume(s.volume, 'ambient'), voice: effectiveVolume(s.volume, 'voice') };
     this.audio.captions.enabled = this.started && s.soundCaptions;
     if (!s.soundCaptions) this.soundCaptionHud.hide();
-    this.peds.density = s.pedDensity;
-    this.lodBase = lodScale(s.drawDistance);
-    // střechy IPR podle nastavení (#886); worker přestaví jen dotčené dlaždice
-    this.world.roofDetail = s.roofDetail;
-    this.city.lamps.quality = s.lampDetail;
     this.landmarks.market?.setFew(s.quality === 'low');
     this.city.realWeather = s.weather === 'real' && liveDataAllowed();
-    this.city.weather.particleDensity = s.particles;
-    // hustota stromů: zkrácení počtu instancí v každém chunku
-    for (const ch of this.trees.children) setTreeDensity(ch, s.treeDensity);
-    this.cullTimer = 0;
     setLanguage(s.language);
-    for (const f of this.settingsChanged) f(s);
     this.god.onSettingsChanged();
     this.phone.refresh();
+  }
+
+  /** grafická část nastavení; v režimu Auto se volá i za běhu při každém stupni */
+  private applyGraphics(): void {
+    const s = this.settings, g = this.graphics;
+    this.renderer.shadowMap.enabled = g.shadows;
+    this.applyResolution();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.view.setUltra(isUltra(s), () => ({
+      scene: this.scene, camera: this.camera, sky: this.sky, weather: this.city.weather,
+      state: () => {
+        const p = this.camera.position, ground = this.terrain.heightAt(p.x, p.z), w = this.city.weather;
+        return { hour: this.time.hours, night: this.sky.night, lamps: this.city.lamps.on.value, sunVisible: w.sunVisible, height: p.y - ground, ground, gloom: Math.max(w.p.rain, w.p.cloud ** 3, w.p.fog), rain: w.p.rain, snowfall: w.p.snow, snow: w.snowCover, tunnel: tunnelAhead.value };
+      },
+    }), g.ultraOff);
+    ultraMode.set(isUltra(s), g.ultraOff);
+    const sun = this.sky.sun;
+    sun.castShadow = g.shadows;
+    this.sky.setShadowRange(g.shadowRange);
+    this.sharpness.set(g.textureSharpness);
+    if (sun.shadow.mapSize.x !== g.shadowMapSize) {
+      sun.shadow.mapSize.set(g.shadowMapSize, g.shadowMapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    this.peds.density = g.pedDensity;
+    this.lodBase = lodScale(g.drawDistance);
+    // střechy IPR podle nastavení (#886); worker přestaví jen dotčené dlaždice
+    this.world.roofDetail = g.roofDetail;
+    this.city.lamps.quality = g.lampDetail;
+    this.city.weather.particleDensity = g.particles;
+    // hustota stromů: zkrácení počtu instancí v každém chunku
+    for (const ch of this.trees.children) setTreeDensity(ch, g.treeDensity);
+    this.cullTimer = 0;
+    for (const f of this.settingsChanged) f(g);
   }
 
   /** přepnutí jazyka za běhu: překreslí HUD, telefon, otevřená menu a mapu (bez reloadu) */

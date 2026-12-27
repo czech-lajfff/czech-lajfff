@@ -29,6 +29,8 @@ export class SceneView {
 
   /** kreslí se právě přes řetězec Ultra */
   get ultra(): boolean { return this.live; }
+  /** řetězec se teprve načítá; po neúspěchu už ne */
+  get preparing(): boolean { return this.wanted && !this.live; }
   /** popis průchodů a velikostí cílů pro ladění; mimo Ultra null */
   get info(): ReturnType<UltraPipeline['describe']> | null { return this.live ? this.pipeline!.describe() : null; }
   /** počká, až je řetězec načtený a připravený */
