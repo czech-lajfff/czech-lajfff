@@ -31,7 +31,7 @@ export class ParkourTrails {
   private readonly runHud: HTMLElement;
 
   readonly app: PhoneApp = {
-    id: 'parkour', icon: '🏃', get label() { return t('parkour.app'); },
+    id: 'parkour', icon: '🤸', get label() { return t('parkour.app'); },
     open: () => [t('parkour.title'), this.page()],
     refresh: () => [t('parkour.title'), this.page()],
     act: (action, value, context) => this.act(action, context, value),

@@ -80,15 +80,17 @@ describe('zvednuté silnice', () => {
   });
 
   it.each([[-2464, -454], [-1426, -496], [-451, -361], [1153, 173]])('jinde ve městě se výška pro kola a chodce nemění, na kraji pěšiny ve svahu proto nevznikne schod (%i, %i)', (x, z) => {
-    const { roads } = build(Math.floor(x / 500), Math.floor(z / 500));
+    const tx = Math.floor(x / 500), tz = Math.floor(z / 500), input = tileInput(tx, tz), { roads } = build(tx, tz, { ...input, tile: tileNear(input.tile, x, z, 150) });
     for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
       expect(roads.at(x + a, z + b), `${x + a};${z + b}`).toBe(-Infinity);
       expect(sampleHeight(terrain, x + a, z + b)).toBe(sampleHeight(before, x + a, z + b));
     }
   });
 
-  it('kraj zvednuté ulice nemá v kolizích schod, který není vidět', () => {
-    const { geo, roads } = build(1, -2), W = 501, X = 500, Z = -1000, drawn = new Float32Array(W * W).fill(-Infinity), crown = new Uint8Array(W * W);
+  preparedTest('kraj zvednuté ulice nemá v kolizích schod, který není vidět', 3, function* () {
+    const { geo, roads } = build(1, -2);
+    yield;
+    const W = 501, X = 500, Z = -1000, drawn = new Float32Array(W * W).fill(-Infinity), crown = new Uint8Array(W * W);
     for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
       const p = new Float32Array(9);
       for (let k = 0; k < 3; k++) p.set(g.position.subarray(g.index[t + k] * 3, g.index[t + k] * 3 + 3), k * 3);
@@ -96,9 +98,11 @@ describe('zvednuté silnice', () => {
       for (let x = Math.max(X, Math.ceil(Math.min(p[0], p[3], p[6]))); x <= Math.min(X + 500, Math.max(p[0], p[3], p[6])); x++)
         for (let z = Math.max(Z, Math.ceil(Math.min(p[2], p[5], p[8]))); z <= Math.min(Z + 500, Math.max(p[2], p[5], p[8])); z++) { const k = (z - Z) * W + x - X, h = indexedRoofHeight(p, 0, x, z); if (h === undefined) continue; drawn[k] = Math.max(drawn[k], h - 0.06); if (top) crown[k] = 1; }
     }
+    yield;
     let edges = 0, hidden = 0, worst = 0;
     const at = (k: number) => { const x = X + k % W, z = Z + Math.floor(k / W), up = roads.at(x, z), ground = sampleHeight(terrain, x, z); return { crown: crown[k], cut: inStreetCut(terrain.cut!, x, z), raised: up > ground, y: Math.max(up, ground), seen: Math.max(drawn[k], surfaceHeight(terrain, x, z)) }; };
     const all = Array.from({ length: W * W }, (_, k) => at(k));
+    yield;
     all.forEach((a, k) => { for (const b of [k % W < W - 1 ? all[k + 1] : null, all[k + W]]) {
       // koruna opěrné zídky je kraj srázu, kontroluje se zvlášť níž
       if (!b || a.cut || b.cut || a.crown || b.crown || a.raised === b.raised) continue;
@@ -112,7 +116,7 @@ describe('zvednuté silnice', () => {
   });
 
   it.each([[785, -994], [-270, -536]])('stopčára vedle srovnané ulice leží na nakreslené ulici (%i, %i)', (px, pz) => {
-    const { geo } = build(Math.floor(px / 500), Math.floor(pz / 500)), lines: Float32Array[] = [], roads: Float32Array[] = [];
+    const tx = Math.floor(px / 500), tz = Math.floor(pz / 500), input = tileInput(tx, tz), { geo } = build(tx, tz, { ...input, tile: tileNear(input.tile, px, pz) }), lines: Float32Array[] = [], roads: Float32Array[] = [];
     for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
       const kind = (g.road[g.index[t] * 4 + 3] >> 8) & 15, list = kind === KIND.stopline ? lines : kind === KIND.curb || kind === KIND.stairRail ? undefined : roads;
       if (!list) continue;

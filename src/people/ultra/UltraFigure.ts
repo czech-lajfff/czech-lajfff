@@ -11,7 +11,7 @@ import { PART } from '../rig';
 import { COVERS_HAIR, type Wear } from '../wear';
 import { shapedBody } from './ultraBuild';
 import { prepareTuck, tuckUnderScarf } from './ultraTuck';
-import { layHair, prepareHair, type HairBed } from './ultraHairLay';
+import { endsOnCollar, layHair, prepareHair, type HairBed } from './ultraHairLay';
 import { headAngle, skullOutline } from './ultraPillow';
 import { layScarf, prepareScarf } from './ultraScarf';
 import { bagOf, bandOf, headWearSteps, isBand, prepareBag, wearMeshes } from './ultraWear';
@@ -22,7 +22,7 @@ import { hoodiePart, hoodieSteps } from './ultraHoodie';
 import { robeMesh } from './ultraRobe';
 import { isLight, LIGHT, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHair, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
 import { garmentMask, ultraHairColor, ultraOutfit, type Garment, type UltraOutfit } from './ultraLook';
-import { CASTLE_COLORS, blankNormal, clothMaterial, fadeMaterial, featureMaterial, frontGap, guardMaterial, hairMaterial, hangDepth, seatDepth, shellMaterial, skinMaterial, tankDepth, trimMaterial, type SkirtLegs, type Bands, type BeardCut, type ClothStyle } from './ultraMaterials';
+import { CASTLE_COLORS, blankNormal, clothMaterial, fadeMaterial, featureMaterial, frontGap, lapelTip, guardMaterial, hairMaterial, hangDepth, seatDepth, shellMaterial, skinMaterial, tankDepth, trimMaterial, type SkirtLegs, type WearCut, type Bands, type BeardCut, type ClothStyle } from './ultraMaterials';
 import { beltHeight, UltraGearMeshes } from './ultraGear';
 import type { UltraGear } from './ultraGearLook';
 import { guardParts } from './ultraGuard';
@@ -244,6 +244,8 @@ function* shapeSteps(data: Loaded, dims: AvatarDims, look: UltraLookInput, torso
   if (rollneck(look, torso)) yield* collarSteps(o.body, body, dims);
 }
 /** rolák vyčnívá jen z bundy a kabátu */
+/** zapnutá bunda nebo kabát; stejnokroj a pracovní oděv zapínání podle osobního stylu nemají */
+const closedUp = (look: UltraLookInput, torso: string | undefined): boolean => !!look.wear?.closed && !look.gear?.uniform && !look.gear?.hivis && (torso === 'jacket' || torso === 'coat');
 const rollneck = (look: UltraLookInput, torso: string | undefined): boolean => look.wear?.under.kind === 'turtleneck' && !look.gear?.uniform && !look.gear?.hivis && !look.gear?.castle && (torso === 'jacket' || torso === 'coat');
 
 type Shapes = ReturnType<typeof shapes>;
@@ -260,11 +262,11 @@ function hairFit({ outfit: o, body }: Loaded, s: Shapes, look: UltraLookInput, d
   if (o.bald || !part || !LONG_HAIR.has(o.hair)) return null;
   const k = dims.height / 1.78, torso = s.worn.find((g) => TORSO.has(g));
   const bed: HairBed[] = [{ geometry: body.parts.get('skin')!.geometry, below: body.bones[BONE.L_UPPER_ARM][1] + 0.02 * k }];
-  if (torso) bed.push({ geometry: body.parts.get(torso)!.geometry });
-  if (o.scarf && body.parts.has('scarf')) bed.push({ geometry: body.parts.get('scarf')!.geometry });
+  if (torso) bed.push({ geometry: body.parts.get(torso)!.geometry, collar: endsOnCollar(o.hair, torso) });
+  if (o.scarf && body.parts.has('scarf')) bed.push({ geometry: body.parts.get('scarf')!.geometry, scarf: true });
   if (rollneck(look, torso)) bed.push({ geometry: collarOf(o.body, body, dims) });
   if (torso && look.wear?.bag && look.bag !== false && !look.swim && !look.gear?.castle) {
-    const bag = bagOf(look.wear.bag, o.body, body, torso, dims, bottomOf(o.garments, body));
+    const bag = bagOf(look.wear.bag, o.body, body, torso, dims, bottomOf(o.garments, body), closedUp(look, torso));
     bed.push({ geometry: bag, bag: true, origin: bag.getAttribute('skinWeight') ? undefined : body.bones[BONE.CHEST] });
   }
   return [atOnce(s.steps(name, part, s.mask)), bed, k, o.hair === 'long' ? { from: body.bones[BONE.L_UPPER_ARM][1], keep: look.face?.hairLength ? 1 : 0.5 } : undefined];
@@ -318,6 +320,8 @@ export class UltraFigure {
   /** jak moc postava sedí (0–1): šos kabátu pak leží na stehnech */
   private readonly lap = { value: 0 };
   private readonly seatDepths: THREE.Material[] = [];
+  /** zapnutá bunda, kabát nebo klopy: předek se v obraze i ve stínu posune (`FRONT_SHIFT`) */
+  private front: { name: string; cut: WearCut } | null = null;
   /** stín jedním voláním (jen dav): společná síť, díly v ní, svršek, který si vsedě a vleže vrhá stín sám, a co ve společné síti být nemůže */
   private shade: { mesh: ShadeMesh; hull: THREE.Mesh[]; seat: THREE.Mesh[]; rest: THREE.Mesh[] } | null = null;
   private readonly held: THREE.Mesh[] = [];
@@ -430,16 +434,18 @@ export class UltraFigure {
     const tank = work ? undefined : tankOf(o, body, wear, k);
     const seat = { hip: body.bones[BONE.L_THIGH], drop: SEAT_HIP * height, side: thighSide(body), top: thighTop(body), legs: skirt ? skirtLegs(body) : undefined }, lap = { sit: this.lap, hip: body.bones[BONE.L_THIGH][1], k };
     const shoe = wear && !work && wear.shoes !== 'sandal' ? { kind: wear.shoes, cut: low ?? 9, k } : undefined;
+    const cut: WearCut | undefined = wear && torso && !work && (torso !== 'shirt' || wear.fabric === 'knit') ? { fabric: wear.fabric, sweat: torso === 'hoodie' ? { zip: wear.hoodie === 'zip', hem: body.parts.get(torso)!.geometry.userData.hem as number } : undefined, pattern: wear.pattern, under: torso === 'jacket' || torso === 'coat' ? wear.under : undefined, closed: closedUp(look, torso) ? { color: palette[PART.TOP], buttons: torso === 'coat', gap: frontGap(body.parts.get(torso)!.geometry, shoulder, k), tip: lapelTip(body.parts.get(torso)!.geometry, shoulder, k) } : undefined, lapels: (torso === 'jacket' || torso === 'coat') && !o.scarf && !isLight(o.body), k, shoulder } : undefined;
+    if (cut?.closed || cut?.lapels) this.front = { name: `ultra-${torso}`, cut };
     for (const g of worn) {
       if (gear.castle && g !== 'shoes' || boots && g === 'shoes' || knit && g === 'cap') continue;
       const t = clothTexture(g, o.female);
       add(g, clothMaterial((g === 'shoes' || g === 'shorts' && boots) && !worn.includes('jeans') ? bare : g === 'cap' || g === 'hat' ? capPalette : palette, tex.get(`${t}-d`)!, tex.get(`${t}-n`)!, { ...(CLOTH[g] ?? { weave: 30, bump: 0.2 }), plain: look.swim, bands: bandsOf(g), skirt: g === 'skirt' && wear && !work ? { top: over ?? 0, style: wear.skirt } : undefined,
         bib: wear?.bib && g === torso && !work ? { number: wear.bib, shoulder, k } : undefined, tank: g === 'tee' ? tank : undefined, print: wear?.print && !work && (g === 'tee' || g === 'shirt' || g === 'skirt') ? { color: wear.print, k } : undefined,
-        loose: g === 'jeans' && wear?.trousers === 'linen' && !work ? { from: body.bones[BONE.L_THIGH][1] - 0.02 * k, leg: body.bones[BONE.L_THIGH][0], wide: o.female ? 0.32 : 0.12 } : undefined, shoe: g === 'shoes' ? shoe : undefined, boots: g === pants && boots ? { detail: tex.get('shoes-d')!, normal: tex.get('shoes-n')!, shoe } : undefined, welly: g === 'jeans' && !work && wear?.shoes === 'wellies' ? { y: 0.34 * k, color: look.palette[PART.SHOES] } : undefined, detail: g === 'jeans' ? (gear.uniform || gear.hivis ? 0.3 : look.cloth?.trousers === 'linen' ? 0.1 : look.cloth?.trousers === 'sport' ? 0.12 : look.cloth?.trousers === 'chino' ? 0.18 : 0.55) : g === 'shorts' && wear ? (wear.trousers === 'jeans' ? 0.6 : wear.trousers === 'sport' ? 0.1 : 0.25) : g === 'skirt' ? 0.5 : 1, smooth: (g === 'jeans' || g === 'shorts') && wear?.trousers === 'sport' && !work, wear: wear && g === torso && !work && (g !== 'shirt' || wear.fabric === 'knit') ? { fabric: wear.fabric, sweat: g === 'hoodie' ? { zip: wear.hoodie === 'zip', hem: body.parts.get(g)!.geometry.userData.hem as number } : undefined, pattern: wear.pattern, under: g === 'jacket' || g === 'coat' ? wear.under : undefined, closed: wear.closed && (g === 'jacket' || g === 'coat') ? { color: palette[PART.TOP], buttons: g === 'coat', gap: frontGap(body.parts.get(g)!.geometry, shoulder, k) } : undefined, k, shoulder } : undefined, shirt: g === 'shirt' && (work || wear?.fabric !== 'knit') ? { pattern: work ? 'plain' : look.cloth?.pattern ?? 'plain', pocket: !o.female, shoulder: body.bones[BONE.L_UPPER_ARM], hand: body.bones[ultraBone('L_HAND')], k } : undefined, over: g === 'tee' ? over : undefined, tee: !!work && (g === 'jacket' || g === 'coat'), seat: g === 'jacket' || g === 'coat' || g === 'skirt' ? seat : undefined, lap: g === 'coat' ? lap : undefined, folds: g === torso ? { shoulder: body.bones[BONE.L_UPPER_ARM], hand: body.bones[ultraBone('L_HAND')] } : undefined }), true, g === 'shoes' ? mask : 0, g === pants && boots ? s.legs() : undefined);
+        loose: g === 'jeans' && wear?.trousers === 'linen' && !work ? { from: body.bones[BONE.L_THIGH][1] - 0.02 * k, leg: body.bones[BONE.L_THIGH][0], wide: o.female ? 0.32 : 0.12 } : undefined, shoe: g === 'shoes' ? shoe : undefined, boots: g === pants && boots ? { detail: tex.get('shoes-d')!, normal: tex.get('shoes-n')!, shoe } : undefined, welly: g === 'jeans' && !work && wear?.shoes === 'wellies' ? { y: 0.34 * k, color: look.palette[PART.SHOES] } : undefined, detail: g === 'jeans' ? (gear.uniform || gear.hivis ? 0.3 : look.cloth?.trousers === 'linen' ? 0.1 : look.cloth?.trousers === 'sport' ? 0.12 : look.cloth?.trousers === 'chino' ? 0.18 : 0.55) : g === 'shorts' && wear ? (wear.trousers === 'jeans' ? 0.6 : wear.trousers === 'sport' ? 0.1 : 0.25) : g === 'skirt' ? 0.5 : 1, smooth: (g === 'jeans' || g === 'shorts') && wear?.trousers === 'sport' && !work, wear: g === torso ? cut : undefined, shirt: g === 'shirt' && (work || wear?.fabric !== 'knit') ? { pattern: work ? 'plain' : look.cloth?.pattern ?? 'plain', pocket: !o.female, shoulder: body.bones[BONE.L_UPPER_ARM], hand: body.bones[ultraBone('L_HAND')], k } : undefined, over: g === 'tee' ? over : undefined, lightBack: g === 'tee' && isLight(o.body), tee: !!work && (g === 'jacket' || g === 'coat'), seat: g === 'jacket' || g === 'coat' || g === 'skirt' ? seat : undefined, lap: g === 'coat' ? lap : undefined, folds: g === torso ? { shoulder: body.bones[BONE.L_UPPER_ARM], hand: body.bones[ultraBone('L_HAND')] } : undefined }), true, g === 'shoes' ? mask : 0, g === pants && boots ? s.legs() : undefined);
     }
     const tee = tank && this.meshes.find((m) => m.name === 'ultra-tee');
     if (tee) tee.customDepthMaterial = tankDepth(o.body, tank!);
-    for (const m of this.meshes) if (m.name === 'ultra-coat' || m.name === 'ultra-jacket' || m.name === 'ultra-skirt') this.seatDepths.push(m.customDepthMaterial = seatDepth(seat, m.name === 'ultra-coat' ? lap : undefined));
+    for (const m of this.meshes) if (m.name === 'ultra-coat' || m.name === 'ultra-jacket' || m.name === 'ultra-skirt') this.seatDepths.push(m.customDepthMaterial = seatDepth(seat, m.name === 'ultra-coat' ? lap : undefined, m.name === `ultra-${torso}` ? cut : undefined));
     if (gear.lifeVest) add(torso ?? 'skin', shellMaterial('vest', shoulder - 0.37 * k, shoulder + 0.05 * k, 0.034, shoulder - 0.02), true);
     if (gear.duty === 'police' && torso) { const y = beltHeight(body, dims); add(torso, shellMaterial('belt', y - 0.022, y + 0.022, 0.008, 9), true); }
     if (gear.breathing && torso) { const y = beltHeight(body, dims) + 0.03 * k; add(torso, shellMaterial('belt', y - 0.022, y + 0.022, 0.014, 9), true); }
@@ -456,7 +462,7 @@ export class UltraFigure {
       fadeMaterial(g.material as THREE.MeshStandardMaterial, this.fade, this.first, this.cabin);
       this.rig.bones[BONE.HEAD].add(g); this.trims.push(g);
     }
-    if (wear && !gear.castle) for (const { bone, mesh } of wearMeshes(gear.head ? { ...wear, head: null } : wear, o.body, body, dims, torso, { top: palette[PART.TOP], bag: look.bag !== false && !look.swim }, bottomOf(worn, body), o.bald ? undefined : o.hair)) {
+    if (wear && !gear.castle) for (const { bone, mesh } of wearMeshes(gear.head ? { ...wear, head: null } : wear, o.body, body, dims, torso, { top: palette[PART.TOP], bag: look.bag !== false && !look.swim, closed: closedUp(look, torso) }, bottomOf(worn, body), o.bald ? undefined : o.hair)) {
       fadeMaterial(mesh.material as THREE.MeshStandardMaterial, this.fade, this.first, this.cabin);
       // popruh vede po svršku a pod smyčku šály, ne přes ni
       if (o.scarf && bone !== BONE.HEAD) mesh.geometry = tuckUnderScarf(mesh.geometry, body.parts.get('scarf')!, body.bones[BONE.L_UPPER_ARM][1], k, strapOn(mesh.geometry, body, bone));
@@ -553,8 +559,8 @@ export class UltraFigure {
       await paced(shapeSteps(data, dims, look, torso), order);
       if (look.wear?.bag && torso && look.bag !== false && !look.swim && !look.gear?.castle) {
         const bottom = bottomOf(o.garments, body);
-        await prepareBag(look.wear.bag, o.body, body, torso, dims, bottom, order);
-        const bag = bagOf(look.wear.bag, o.body, body, torso, dims, bottom);
+        await prepareBag(look.wear.bag, o.body, body, torso, dims, bottom, order, closedUp(look, torso));
+        const bag = bagOf(look.wear.bag, o.body, body, torso, dims, bottom, closedUp(look, torso));
         if (scarf) await prepareTuck(bag, scarf, shoulder, k, order, strapOn(bag, body, BONE.CHEST));
       }
       if (scarf) await prepareScarf(...scarfFit(data, shapes(data, dims, look), dims.height), order);
@@ -695,15 +701,15 @@ export class UltraFigure {
     this.cast(true);
     for (const m of [...this.meshes, ...this.trims, ...this.rigid?.meshes ?? []]) {
       if (!m.castShadow) continue;
-      const part = shadePart(m, this.rig.bones, this.rig.skeleton.boneInverses, seats);
+      const part = shadePart(m, this.rig.bones, this.rig.skeleton.boneInverses, seats, this.front?.name);
       if (part) { parts.push(part); (part.seat ? seat : hull).push(m); } else rest.push(m);
     }
     this.cast(on);
     if (!parts.length) return;
-    for (const p of parts) { simplify(p.geometry); yield; }
+    for (const p of parts) { simplify(p.geometry, p.front); yield; }
     // postava mezitím mohla zmizet
     if (!this.meshes.length) return;
-    const height = this.dims.height, mesh = new ShadeMesh(parts, this.rig.skeleton, new THREE.Sphere(new THREE.Vector3(0, height * 0.35, 0), height * 0.95), this.aboard);
+    const height = this.dims.height, mesh = new ShadeMesh(parts, this.rig.skeleton, new THREE.Sphere(new THREE.Vector3(0, height * 0.35, 0), height * 0.95), this.aboard, this.front?.cut);
     this.shade = { mesh, hull, seat, rest };
     this.group.add(mesh);
     this.applyCast();

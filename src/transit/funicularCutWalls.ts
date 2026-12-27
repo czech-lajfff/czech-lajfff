@@ -98,14 +98,8 @@ export class FunicularCutWalls {
 /** staničení hrany lávky; osa tu jde přesně proti x */
 function bridgeAt(x0: number, edge: 0 | 1): number { return x0 - BRIDGE[edge]; }
 
-/** režné zdivo: vazba po půl cihle, světlé spáry a nestejný odstín, koruna z cihel na výšku; z dálky splyne do jedné barvy */
-export function brickWall(m: THREE.Material): void {
-  const before = m.onBeforeCompile, key = m.customProgramCacheKey();
-  m.onBeforeCompile = (sh, r) => {
-    before.call(m, sh, r);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vBrick;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBrick = uv;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBrick;').replace('#include <color_fragment>', `#include <color_fragment>
-  {
+/** barva cihel ve fragmentu; `vBrick` = metry podél zdi a metry pod korunou */
+export const BRICK_GLSL = `{
     bool soldier = vBrick.y < 0.25;
     vec2 size = soldier ? vec2(0.077, 0.25) : vec2(0.25, 0.077), q = vBrick / size;
     if (!soldier) q.x += 0.5 * mod(floor(q.y), 2.0);
@@ -114,7 +108,15 @@ export function brickWall(m: THREE.Material): void {
     float seam = max(smoothstep(joint.x - w.x, joint.x + w.x, d.x), smoothstep(joint.y - w.y, joint.y + w.y, d.y));
     diffuseColor.rgb *= mix(0.78 + 0.44 * tone, 1.0, far);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.33, 0.29), mix(seam, 0.17, far) * 0.8);
-  }`);
+  }`;
+/** režné zdivo: vazba po půl cihle, světlé spáry a nestejný odstín, koruna z cihel na výšku; z dálky splyne do jedné barvy */
+export function brickWall(m: THREE.Material): void {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    before.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vBrick;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBrick = uv;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBrick;').replace('#include <color_fragment>', `#include <color_fragment>
+  ${BRICK_GLSL}`);
   };
   m.customProgramCacheKey = () => key + '|brick';
 }

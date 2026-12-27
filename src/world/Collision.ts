@@ -60,6 +60,8 @@ export interface Seg {
 export interface GripEdge extends Seg {}
 /** Slim obstacles that only vehicles collide with; pedestrian movement deliberately ignores this index. */
 export interface VehicleObstacle { x: number; z: number; radius: number; base: number; top: number }
+/** o kolik výš než nohy smí být patro trati lanovky, aby na něj krok dosáhl (m) */
+const RAIL_STEP = 0.3;
 interface Floor { stair?: boolean; lip?: GripEdge; key: string; y: number; p: ArrayLike<number>; holes?: ArrayLike<number>[]; wallHeight?: number; underside?: number }
 interface RoofChunk { key: string; data: Float32Array; indices: Int32Array; start: number; end: number }
 
@@ -717,6 +719,10 @@ export class Collision {
       if (pointInRing(x, z, f.p) && !f.holes?.some(h => pointInRing(x, z, h)))
         to = Math.max(from, f.underside - 1.8);
     }
+    if (this.nearRail(x, z)) for (const at of this.railDecks) {
+      const soffit = at(x, z)?.soffit;
+      if (soffit !== undefined && soffit > from && soffit < to + 1.8) to = Math.max(from, soffit - 1.8);
+    }
     return to;
   }
 
@@ -874,6 +880,13 @@ export class Collision {
   floodAt?: (x: number, z: number) => { depth: number; level: number } | null;
   /** obálky vlastních modelů památek i s věžemi nad kolizí (plní Landmarks, čte blízká rovina kamery) */
   readonly modelBoxes = new Map<string, ModelBox>();
+  /** Trať a nástupiště lanovky nad terénem. `soffit` = podhled, pod kterým se dá projít; bez něj je pod plochou plné těleso. */
+  readonly railDecks: ((x: number, z: number) => { y: number; soffit?: number } | undefined)[] = [];
+  /** okolí všech vrstev trati lanovky [x0, z0, x1, z1]; jinde ve městě se vrstvy vůbec neprocházejí */
+  railDeckBounds?: readonly [number, number, number, number];
+  private nearRail(x: number, z: number): boolean { const b = this.railDeckBounds; return !!b && x > b[0] && x < b[2] && z > b[1] && z < b[3]; }
+  /** okolí vrstev s volným místem pod nimi [x0, z0, x1, z1]; jinde je paprsek kamery nehledá */
+  railDeckArea?: readonly [number, number, number, number];
   /** Small independent sports surfaces (e.g. a waterside board) compose with the existing ramp callback. */
   readonly sportSurfaces: ((x: number, z: number) => number | undefined)[] = [];
   groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore) {
@@ -910,6 +923,10 @@ export class Collision {
       if (pool && street > level) return groundResult(out, street);
       y = street;
     }
+    // vyšší patro platí, jen když je u nohou: kdo jde po cestě pod mostem, zůstane dole
+    let rail = -Infinity;
+    if (this.nearRail(x, z)) for (const at of this.railDecks) { const d = at(x, z); if (d && d.y > rail && (d.soffit === undefined || d.y <= yHint + RAIL_STEP)) rail = d.y; }
+    if (rail > y) return groundResult(out, rail);
     const deck = this.bridges.deckAt(x, z);
     if (deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
     if (this.castleStairs && this.castleStairTiles.size) {
@@ -1027,6 +1044,7 @@ export class Collision {
     const deck = this.bridges.deckAt(x, z);
     // pod lávkou přes otevřený zářez není mostovka oporou, brání jen těsně pod sebou
     if (deck !== null && !(floor !== undefined && below < deck - 0.5)) best = Math.max(best, deck);
+    if (this.nearRail(x, z)) for (const at of this.railDecks) { const d = at(x, z); if (d && (d.soffit === undefined || below >= d.soffit)) best = Math.max(best, d.y); }
     return Math.max(best, this.buildingSurfaceAt(x, z, below) ?? -Infinity);
   }
 
@@ -1227,7 +1245,23 @@ export class Collision {
         best = Math.min(best, t * len3);
       }
     }
+    best = Math.min(best, this.railDeckHit(x0, y0, z0, x1, y1, z1) ?? Infinity);
     return best === Infinity ? null : best;
+  }
+
+  /** Vzdálenost, ve které paprsek vejde do mostovky nebo plošiny lanovky. Začátek uvnitř desky se nepočítá. */
+  private railDeckHit(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number | null {
+    const box = this.railDeckArea;
+    if (!box || Math.max(x0, x1) < box[0] || Math.min(x0, x1) > box[2] || Math.max(z0, z1) < box[1] || Math.min(z0, z1) > box[3]) return null;
+    const length = Math.hypot(x1 - x0, y1 - y0, z1 - z0), n = Math.ceil(length / 0.12);
+    let inside = true;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+      const now = this.railDecks.some((at) => { const d = at(x, z); return d?.soffit !== undefined && y > d.soffit && y < d.y; });
+      if (now && !inside) return length * (i - 1) / n;
+      inside = now;
+    }
+    return null;
   }
 }
 

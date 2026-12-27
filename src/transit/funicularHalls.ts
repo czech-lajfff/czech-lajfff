@@ -34,6 +34,7 @@ export interface HallExit { from: number; landing: number; stairs: readonly Exit
 
 /** zeď je hned za nástupištěm */
 export const HALL_HALF = PLATFORM_EDGE + PLATFORM_WIDTH + 0.02;
+const INNER = HALL_HALF - 0.12;
 const THICK = 0.26, WINDOW = 0.85, PORTAL_HALF = 1.62, DOOR_H = 2.2, C = (v: string) => new THREE.Color(v);
 const WHITE = C('#e2ded2'), DADO = C('#8f9295'), ROOF = C('#5b5d5e'), DARK = C('#23272a'), FLOOR = C('#8d8a84'), GLASS = C('#4b5a63'), RISER = C('#66696b'), NOSING = C('#c4bfb2'), EDGE = C('#e3bd2b'), WOOD = C('#6b4a33');
 
@@ -48,13 +49,22 @@ export const HALLS: Record<string, HallSpec> = {
   // vstup z parku pod stříškou na severní straně, vjezd dole; nad halou stojí budova s pokladnou a strojovnou
   Petřín: {
     d: [-8.4, 8.4], portal: 'bottom', wall: '#a89f8e', doors: [{ side: -1, a: -8.2, b: -7 }],
-    roof: [{ to: 0.6, from: 5.9, end: 5.9 }, { to: 8.4, from: 4.95, end: 4.95 }],
+    // výška střechy nad terénem kolem je 4–5 m, vůz stojí v zářezu pod ním
+    roof: [{ to: 0.6, from: 7.55, end: 7.55 }, { to: 8.4, from: 6.6, end: 6.6 }],
     blocks: [
       { u: [6.3, 19.8], d: [-26.8, -6.6], h: 6.6, windows: [['d0', 7.6, 10.4, 1.7, 3.3], ['d0', 12.4, 15.2, 1.7, 3.3], ['d0', 7.2, 18.8, 4.9, 5.6], ['u1', -25, -21, 1.7, 3.3], ['u1', -18, -14, 1.7, 3.3], ['u1', -25.5, -8, 4.9, 5.6], ['d1', 8, 18, 1.7, 3.1]] },
       { u: [-2, 6.3], d: [-27.6, -8.4], h: 4.3, windows: [['d0', -1, 5.4, 0.4, 2.9], ['u0', -26, -14.6, 1.4, 2.9]] },
     ],
   },
 };
+
+/** výška lomené čáry [d, y] v místě `d` */
+function along(line: readonly (readonly [number, number])[], d: number): number {
+  let i = 1;
+  while (i < line.length - 1 && d > line[i][0]) i++;
+  const [a, ya] = line[i - 1], [b, yb] = line[i];
+  return ya + (yb - ya) * Math.max(0, Math.min(1, (d - a) / (b - a)));
+}
 
 export class FunicularHall {
   readonly position: number[] = [];
@@ -119,15 +129,19 @@ export class FunicularHall {
         this.box([u - 0.09, h - 0.12, mid - 0.9], [u + 0.09, h - 0.02, mid + 0.9], WHITE);
         const y0 = this.platformAt(u, mid) ?? this.floor(u, mid);
         // `head` = svítidlo už kreslí hala, bez pouličního sloupu; jas nízký, čtyři svítidla se na bílých stěnách sčítají
-        this.lamps.push({ x, y: y0, z, yaw: pose.heading, style: LampStyle.Modern, head: h - 0.12 - y0, power: spec.over ? 0.19 : 0.35 });
+        this.lamps.push({ x, y: y0, z, yaw: pose.heading, style: LampStyle.Modern, head: h - 0.12 - y0, power: spec.over ? 0.19 : 0.3 });
       }
       from = r.to;
     });
     // podlaha: kolejová jáma a přechod za vozem, po metru podle terénu
     const pit = exit?.from ?? d1;
     for (let d = d0; d < pit - 1e-6; d++) {
-      const q = Math.min(d + 1, pit), at = (u: number, k: number): V3 => [u, this.floor(u, k) + 0.035, k];
-      for (const [a, b] of [[-W, -PLATFORM_EDGE], [-PLATFORM_EDGE, PLATFORM_EDGE], [PLATFORM_EDGE, W]] as const) this.quad(at(a, d), at(b, d), at(b, q), at(a, q), [0, 1, 0], FLOOR);
+      const q = Math.min(d + 1, pit), at = (u: number, k: number, lift = 0.035): V3 => [u, this.pit(u, k) + lift, k];
+      for (const [a, b] of [[-W, -PLATFORM_EDGE], [-PLATFORM_EDGE, PLATFORM_EDGE], [PLATFORM_EDGE, W]] as const) {
+        // pod nástupišti po celé délce haly leží podlaha níž, aby nahoře nezakryla podestu
+        const lift = spec.over || a + b === 0 ? 0.035 : -0.1;
+        this.quad(at(a, d, lift), at(b, d, lift), at(b, q, lift), at(a, q, lift), [0, 1, 0], FLOOR);
+      }
     }
     if (exit) this.exit(exit, d1);
     if (exit && spec.vestibule) this.vestibule(spec.vestibule, exit.landing, exit.stairs[exit.stairs.length - 1].y, wall);
@@ -208,6 +222,8 @@ export class FunicularHall {
   }
 
   world(u: number, d: number): [number, number] { return [this.pose.x + this.c * u + this.s * d, this.pose.z - this.s * u + this.c * d]; }
+  /** dno pod nástupišti; v hale vykopané pod terénem se čte uvnitř výřezu, aby do ní okolní svah nezasáhl */
+  private pit(u: number, d: number): number { return this.floor(this.spec.over ? u : Math.max(-INNER, Math.min(INNER, u)), d); }
   private floor(u: number, d: number): number { return this.ground(...this.world(u, d)); }
   private platformAt(u: number, d: number): number | undefined { const [x, z] = this.world(u, d); for (const p of this.platforms) { const y = p.heightAt(x, z); if (y !== undefined) return y; } return undefined; }
   private roofAt(d: number): number {
@@ -219,7 +235,8 @@ export class FunicularHall {
   /** podélná stěna: zeď, pás oken pod stropem, dveře a madlo */
   private side(side: 1 | -1, wall: THREE.Color): void {
     const { spec } = this, [d0, d1] = spec.d, W = HALL_HALF * side, O = (HALL_HALF + THICK) * side, H = (HALL_HALF - 0.09) * side;
-    const doors = spec.doors.filter((q) => q.side === side), base = (d: number) => this.platformAt((HALL_HALF - 0.4) * side, d) ?? this.floor(W, d);
+    const doors = spec.doors.filter((q) => q.side === side), base = (d: number) => this.platformAt((HALL_HALF - 0.4) * side, d) ?? this.pit(W, d);
+    const flights = spec.over ? [] : this.flights(side), pitch = (d: number) => (flights.length ? along(flights, d) : base(d)), dado = (d: number) => pitch(d) + 1.05;
     const holes = doors.map(({ a, b }) => ({ a, b, lo: Math.min(this.floor(O, a), this.floor(O, b), base((a + b) / 2)) - 0.5, hi: Math.max(base(a), base(b), base((a + b) / 2)) + DOOR_H }));
     let from = d0;
     for (const r of spec.roof) {
@@ -229,14 +246,14 @@ export class FunicularHall {
       if (spec.over && doors.length) a = b;
       else if (spec.over) while (a < b && this.floor(O, a) > sill(a) - 0.25) a = Math.min(b, a + 1.2);
       if (a > from) {
-        this.panel((d, h) => [W, h, d], [-side, 0, 0], from, a, (d) => Math.min(base(d), this.floor(W, d)) - 0.4, eave, H0, WHITE, (d) => base(d) + 1.05);
+        this.panel((d, h) => [W, h, d], [-side, 0, 0], from, a, (d) => Math.min(base(d), this.pit(W, d)) - 0.4, eave, H0, WHITE, dado);
         this.panel((d, h) => [O, h, d], [side, 0, 0], from, a, (d) => Math.min(eave(d), this.floor(O, d) - 0.35), eave, H0, wall);
         this.quad([W, sill(a), a], [O, sill(a), a], [O, eave(a), a], [W, eave(a), a], [0, 0, 1], WHITE);
       }
       from = r.to;
       if (b - a < 1e-6) continue; // celá stěna bez oken
       this.panel((d, h) => [O, h, d], [side, 0, 0], a, b, (d) => this.floor(O, d) - 0.35, sill, H0, wall);
-      this.panel((d, h) => [W, h, d], [-side, 0, 0], a, b, (d) => Math.min(base(d), this.floor(W, d)) - (spec.over ? 0.4 : 0.05), sill, H0, WHITE, (d) => base(d) + 1.05);
+      this.panel((d, h) => [W, h, d], [-side, 0, 0], a, b, (d) => Math.min(base(d), this.pit(W, d)) - (spec.over ? 0.4 : 0.05), sill, H0, WHITE, dado);
       // parapet a překlad oken, sloupky po 1,4 m
       this.quad([W, sill(a), a], [O, sill(a), a], [O, sill(b), b], [W, sill(b), b], [0, 1, 0], WHITE);
       for (const [u, n] of [[O, side], [W, -side]] as const) this.quad([u, eave(a) - 0.18, a], [u, eave(b) - 0.18, b], [u, eave(b), b], [u, eave(a), a], [n, 0, 0], n === side ? wall : WHITE);
@@ -250,10 +267,17 @@ export class FunicularHall {
     for (let i = 0; i < cuts.length; i += 2) {
       const [a, b] = [cuts[i], cuts[i + 1]];
       if (b - a < 0.05) continue;
-      this.seg(mid, a, mid, b, Math.min(this.floor(O, a), this.floor(O, b), this.floor(W, a + 0.05), this.floor(W, b - 0.05), base(Math.min(b, spec.platform?.[1] ?? b) - 0.1)) - 0.5, Math.max(this.roofAt(a), this.roofAt(b)) + (spec.over ?? 0));
-      const line = [a + 0.15, ...(spec.over ? [-4.2, 4.4, 7.7, 8.6] : [-4.2, 4.4]).filter((d) => d > a + 0.4 && d < b - 0.4), b - 0.15];
-      for (let k = 1; k < line.length; k++) this.beam(H, line[k - 1], base(line[k - 1]) + 0.95, line[k], base(line[k]) + 0.95, 0.05);
+      this.seg(mid, a, mid, b, Math.min(this.floor(O, a), this.floor(O, b), this.pit(W, a + 0.05), this.pit(W, b - 0.05), base(Math.min(b, spec.platform?.[1] ?? b) - 0.1)) - 0.5, Math.max(this.roofAt(a), this.roofAt(b)) + (spec.over ?? 0));
+      const line = [a + 0.15, ...(spec.over ? [-4.2, 4.4, 7.7, 8.6] : flights.map(([d]) => d)).filter((d) => d > a + 0.4 && d < b - 0.4), b - 0.15];
+      for (let k = 1; k < line.length; k++) this.beam(H, line[k - 1], pitch(line[k - 1]) + 0.95, line[k], pitch(line[k]) + 0.95, 0.05);
     }
+  }
+
+  /** Spojnice hran stupňů [d, y]: na podestách a u dveří vozu vodorovná, mezi nimi rovnoběžná se schody. */
+  private flights(side: 1 | -1): [number, number][] {
+    const T = this.platforms.find((p) => p.side === side)?.treads ?? [], out: [number, number][] = [];
+    T.forEach((t, i) => { if (t.b - t.a > 0.5) { const q = T[i - 1]; out.push([t.a + (out.length && q ? q.b - q.a : 0), t.y], [t.b, t.y]); } });
+    return out;
   }
 
   /**

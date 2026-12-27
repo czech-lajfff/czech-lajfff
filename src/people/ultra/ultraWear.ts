@@ -11,7 +11,7 @@ import type { UltraBodyData } from './ultraAssets';
 import { aside, dome, fitHead, peak, Sheet, type HeadFit } from './ultraGear';
 import { bandSteps, bandPlane, type BandKind } from './ultraBand';
 import { bodyCaches } from './ultraBuild';
-import { collarMaterial, trimMaterial } from './ultraMaterials';
+import { closedFront, collarMaterial, trimMaterial } from './ultraMaterials';
 import { atOnce, paced } from './ultraPace';
 import { standShift, ULTRA_BONES, ultraBone } from './ultraRig';
 import { restJoints } from '../../player/avatarRig';
@@ -150,9 +150,9 @@ function* strap(s: Sheet, points: readonly THREE.Vector3[], width: number, tone:
   });
 }
 
-/** Taška na daném těle a svršku po krocích: paprsky na síť oděvu trvají i desítky ms, viz `prepareBag`. */
-function* bagSteps(kind: Bag, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string): Generator<void, THREE.BufferGeometry> {
-  const g = body.parts.get(torso)!.geometry, rest = body.bones, k = dims.height / 1.78, shoulder = rest[BONE.L_UPPER_ARM][1], belt = rest[BONE.PELVIS][1] + 0.05 * k, s = new Sheet(), out = 0.008, hip = kind === 'crossbody' || kind === 'shoulder';
+/** Taška na daném těle a svršku po krocích: paprsky na síť oděvu trvají i desítky ms, viz `prepareBag`. `closed` = zapnutá bunda nebo kabát: popruh přes prsa leží na sevřeném předku. */
+function* bagSteps(kind: Bag, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string, closed = false): Generator<void, THREE.BufferGeometry> {
+  const rest = body.bones, k = dims.height / 1.78, shoulder = rest[BONE.L_UPPER_ARM][1], worn = body.parts.get(torso)!.geometry, g = closed && kind === 'crossbody' ? closedFront(worn, shoulder, k) : worn, belt = rest[BONE.PELVIS][1] + 0.05 * k, s = new Sheet(), out = 0.008, hip = kind === 'crossbody' || kind === 'shoulder';
   const cast = yield* surface(g, shoulder - 0.09 * k, kind === 'backpack' || hip ? [0, ...SWING].map((a) => standingCloth(g, body, dims, a, !hip)) : undefined), z0 = rest[BONE.CHEST][2], wide = Math.abs(rest[BONE.L_UPPER_ARM][0]), o = new THREE.Vector3(), d = new THREE.Vector3();
   /** povrch ve výšce `y` a azimutu `az` kolem osy trupu */
   const on = (y: number, az: number, gap = out) => {
@@ -291,19 +291,19 @@ function* hipWeights(g: THREE.BufferGeometry, cloth: THREE.BufferGeometry, q: TH
 }
 
 /** celá taška najednou (testy a ten, kdo si ji nepřipravil) */
-export function bagGeometry(kind: Bag, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string): THREE.BufferGeometry {
-  return atOnce(bagSteps(kind, body, torso, dims, bottom));
+export function bagGeometry(kind: Bag, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string, closed = false): THREE.BufferGeometry {
+  return atOnce(bagSteps(kind, body, torso, dims, bottom, closed));
 }
 
-const bagKey = (id: string, torso: string, kind: Bag, bottom?: string): string => `${id}:${torso}:${kind}${kind !== 'backpack' && bottom ? `:${bottom}` : ''}`;
+const bagKey = (id: string, torso: string, kind: Bag, bottom?: string, closed = false): string => `${id}:${torso}:${kind}${kind !== 'backpack' && bottom ? `:${bottom}` : ''}${closed && kind === 'crossbody' ? ':closed' : ''}`;
 const preparing = new Map<string, Promise<void>>();
 /** Připraví tašku do společné mezipaměti po kouskách, aby první člověk s batohem nezdržel snímek. */
-export function prepareBag(kind: Bag, id: string, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string, order = 0): Promise<void> {
-  const key = bagKey(id, torso, kind, bottom);
+export function prepareBag(kind: Bag, id: string, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string, order = 0, closed = false): Promise<void> {
+  const key = bagKey(id, torso, kind, bottom, closed);
   let job = cache.has(key) ? Promise.resolve() : preparing.get(key);
   if (!job) {
     job = (async () => {
-      const g = await paced(bagSteps(kind, body, torso, dims, bottom), order, () => cache.has(key));
+      const g = await paced(bagSteps(kind, body, torso, dims, bottom, closed), order, () => cache.has(key));
       if (g) shared(key, () => g);
     })().finally(() => preparing.delete(key));
     preparing.set(key, job);
@@ -453,7 +453,7 @@ function headGeometry(kind: HeadPiece, f: HeadFit, offset: readonly number[], ne
 }
 
 /** hotová taška ze společné mezipaměti */
-export const bagOf = (kind: Bag, id: string, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string): THREE.BufferGeometry => shared(bagKey(id, torso, kind, bottom), () => bagGeometry(kind, body, torso, dims, bottom));
+export const bagOf = (kind: Bag, id: string, body: UltraBodyData, torso: string, dims: AvatarDims, bottom?: string, closed = false): THREE.BufferGeometry => shared(bagKey(id, torso, kind, bottom, closed), () => bagGeometry(kind, body, torso, dims, bottom, closed));
 export const isBand = (head: HeadWear | null | undefined): head is BandKind => head === 'headband' || head === 'sweatband';
 /** pokrývka hlavy a její kožešinový lem ze společné mezipaměti; čelenka se řídí i účesem `hair` */
 export const headWearOf = (head: HeadWear, id: string, body: UltraBodyData, dims: AvatarDims, hair?: string): HeadShapes | null => atOnce(headWearSteps(head, id, body, dims, hair));
@@ -475,7 +475,7 @@ export function* headWearSteps(head: HeadWear, id: string, body: UltraBodyData, 
 }
 
 /** díly stylu, které postava nese navíc: pár (kost, síť); materiál uvolní ten, kdo je nasadil */
-export function wearMeshes(wear: Wear, id: string, body: UltraBodyData, dims: AvatarDims, torso: string | undefined, colors: { top: THREE.Color; bag: boolean }, bottom?: string, hair?: string): { bone: number; mesh: THREE.Mesh }[] {
+export function wearMeshes(wear: Wear, id: string, body: UltraBodyData, dims: AvatarDims, torso: string | undefined, colors: { top: THREE.Color; bag: boolean; /** zapnutá bunda nebo kabát */ closed?: boolean }, bottom?: string, hair?: string): { bone: number; mesh: THREE.Mesh }[] {
   const list: { bone: number; mesh: THREE.Mesh }[] = [];
   const put = (bone: number, name: string, g: THREE.BufferGeometry, color: THREE.ColorRepresentation, roughness: number, material = trimMaterial(roughness)) => {
     material.color.set(color);
@@ -492,6 +492,6 @@ export function wearMeshes(wear: Wear, id: string, body: UltraBodyData, dims: Av
     if (shape.fur) put(BONE.HEAD, 'fur', shape.fur, FURS[(wear.headColor ^ wear.bagColor) % FURS.length], 1);
   }
   const bag = wear.bag;
-  if (bag && colors.bag && torso) put(BONE.CHEST, bag, bagOf(bag, id, body, torso, dims, bottom), wear.bagColor, bag === 'backpack' ? 0.8 : 0.55);
+  if (bag && colors.bag && torso) put(BONE.CHEST, bag, bagOf(bag, id, body, torso, dims, bottom, colors.closed), wear.bagColor, bag === 'backpack' ? 0.8 : 0.55);
   return list;
 }

@@ -88,8 +88,20 @@ const COLLAR_TOP = 0.03, INNER_LOW = 0.2, INNER_TOP = 0.015;
  * (vnitřní předek) sahá až k pasu, z něj zmizí jen kus vedle výstřihu.
  */
 function dropCollar(g: THREE.BufferGeometry, shoulder: number, k: number): THREE.BufferAttribute {
-  const index = g.getIndex()!, meta = g.getAttribute('aMeta'), p = g.getAttribute('position');
-  if (!meta) return index;
+  const index = g.getIndex()!, p = g.getAttribute('position');
+  if (!g.getAttribute('aMeta')) return index;
+  const gone = new Set<number>();
+  for (const [t, collar] of detailTriangles(g, index.array, shoulder, k)) {
+    const v = [0, 1, 2].map((c) => index.getX(t + c)), y = v.map((i) => p.getY(i) - shoulder);
+    // límec: jen část pod smyčkou; vnitřní předek: stranou od výstřihu ho zakrývá svršek, zatlačený až k němu
+    if (collar ? Math.max(...y) < COLLAR_TOP * k : Math.min(...y) > -INNER_LOW * k && Math.max(...y) < INNER_TOP * k && v.every((i) => p.getZ(i) > -0.02 * k && Math.abs(p.getX(i)) > 0.05 * k)) gone.add(t);
+  }
+  return gone.size ? new THREE.BufferAttribute(new Uint32Array(Array.from(index.array).filter((_, i) => !gone.has(i - i % 3))), 1) : index;
+}
+
+/** Trojúhelníky dílu `PART.DETAIL` (začátek v indexu) a jestli patří límci s klopami; ten na rozdíl od vnitřního předku nesahá k pasu. */
+function detailTriangles(g: THREE.BufferGeometry, index: ArrayLike<number>, shoulder: number, k: number): [number, boolean][] {
+  const meta = g.getAttribute('aMeta'), p = g.getAttribute('position');
   const own = new Map<string, number>(), parent: number[] = [], low: number[] = [];
   const at = (i: number): number => {
     const key = `${Math.round(p.getX(i) * 2e4)},${Math.round(p.getY(i) * 2e4)},${Math.round(p.getZ(i) * 2e4)}`;
@@ -99,18 +111,18 @@ function dropCollar(g: THREE.BufferGeometry, shoulder: number, k: number): THREE
   };
   const root = (n: number): number => { while (parent[n] !== n) n = parent[n] = parent[parent[n]]; return n; };
   const detail: [number, number][] = [];
-  for (let t = 0; t < index.count; t += 3) {
-    const a = index.getX(t);
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t];
     if (Math.round(meta.getX(a)) !== PART.DETAIL) continue;
     const r = root(at(a));
-    for (const c of [1, 2]) { const q = root(at(index.getX(t + c))); if (q !== r) { parent[q] = r; low[r] = Math.min(low[r], low[q]); } }
+    for (const c of [1, 2]) { const q = root(at(index[t + c])); if (q !== r) { parent[q] = r; low[r] = Math.min(low[r], low[q]); } }
     detail.push([t, r]);
   }
-  const gone = new Set<number>();
-  for (const [t, r] of detail) {
-    const v = [0, 1, 2].map((c) => index.getX(t + c)), y = v.map((i) => p.getY(i) - shoulder);
-    // límec: jen část pod smyčkou; vnitřní předek: stranou od výstřihu ho zakrývá svršek, zatlačený až k němu
-    if (low[root(r)] > shoulder - 0.25 * k ? Math.max(...y) < COLLAR_TOP * k : Math.min(...y) > -INNER_LOW * k && Math.max(...y) < INNER_TOP * k && v.every((i) => p.getZ(i) > -0.02 * k && Math.abs(p.getX(i)) > 0.05 * k)) gone.add(t);
-  }
-  return gone.size ? new THREE.BufferAttribute(new Uint32Array(Array.from(index.array).filter((_, i) => !gone.has(i - i % 3))), 1) : index;
+  return detail.map(([t, r]) => [t, low[root(r)] > shoulder - 0.25 * k]);
+}
+
+/** Límec s klopami označí v `aMeta.w`: shader je pak ve výstřihu odliší od vnitřního předku, který má stejnou značku dílu. */
+export function markLapels({ geometry, index }: UltraPart, shoulder: number): void {
+  const meta = geometry.getAttribute('aMeta');
+  for (const [t, collar] of detailTriangles(geometry, index, shoulder, shoulder / 1.459)) for (let c = 0; c < 3; c++) meta.setW(index[t + c], collar ? 1 : 0);
 }

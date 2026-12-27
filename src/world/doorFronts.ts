@@ -1,4 +1,5 @@
 import { LAZANSKY, palaceDoor } from './lazanskyPalace';
+import { WIEHL, WIEHL_DOOR, WIEHL_DOOR_EDGE } from './wiehl';
 import { ringArea } from '../core/util';
 import { arcadeOpenings } from './arcades';
 import { buildingStyle, isCornerProfile, type PlacedBuilding } from './buildingGeometry';
@@ -43,6 +44,10 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
     const runLen = runs.len[i];
     if (runLen < MIN_PORTAL_WALL || profile && !(b.shopEdges?.has(i) && districtBandProfile(rec.id))) continue;
     const { len, at } = edgeOf(i), open = [...arc?.get(i) ?? [], ...b.passage?.opens[0][i] ?? []];
+    if (rec.id === WIEHL) {
+      if (i === WIEHL_DOOR_EDGE) out.push(at((WIEHL_DOOR[0] + WIEHL_DOOR[1]) / 2));
+      continue;
+    }
     if (rec.id === LAZANSKY) {
       const { nx, nz } = at(0);
       if (len > 5 && (nx < -0.9 || nz > 0.9)) {

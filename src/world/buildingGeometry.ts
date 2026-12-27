@@ -62,6 +62,7 @@ import { ARCADE_CEILING, PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, PASSAGE_FIXT
 import { ARCADE_H, ARCADE_T, arcadeBays, arcadeOpenings, arcadesForBuildings, backRange, linkBacks, linkTop, type ArcadeEnds, type ArcadeLink, type ArcadeSpan } from './arcades';
 import { LIP, soffitInset, cornerInset, frontEaves, frontLevels, hasCorniceReturn, CORNICE_D, CORNICE_H, CORNICE_CAP, profiledEdges, facadeLevels, UPPER_START } from './iprFacadeLevels';
 import { bayCount, shopOpening, cladStyle, FACADE_HOUSES, facadeStyle, FLOOR_H, floorCount, hasRetailParter, iprPlainFacade, jointRises, lowFacadeShell, MARKET_HALL_PROFILE_CODE, PARTER_H, MIN_PORTAL_WALL, MIN_WINDOW_WALL, ORIEL_HOUSES, packFacade, packProfileRun, PAINTED_STYLE, packStreet, snapFacade, streetRise, traditionalHall, wallRuns, wallRunStyle } from './facade';
+import { OPUKA_WALL } from './opukaWall';
 import { PASSAGE_HALF, wallPassages, edgeParams, isCityWall, splitTriangle, WALL_STEP, WALL_STEP_LOD, wallOpenings, wallTop, type HeightFn } from './cityWalls';
 import type { IprRoof } from './iprRoof';
 import { EXACT_ROOFS, joinRoofFaces } from './iprRoofFaces';
@@ -1793,16 +1794,24 @@ function wallQuad(gb: Builder, a: P3, b: P3, c: P3, d: P3, nx: number, ny: numbe
 /** atribut aFac plochy bez oken (shader ji kreslí jen barvou) */
 const PLAIN: [number, number] = [0, -1];
 
+/** plocha zdiva Hladové zdi (opukaWall.ts); `a`, `d` jsou na začátku úseku (u0), `b`, `c` na konci (u1) */
+function opukaQuad(gb: Builder, a: P3, b: P3, c: P3, d: P3, nx: number, ny: number, nz: number, u0: number, u1: number): void {
+  const [i, j, k, l] = [a, b, c, d].map((q, o) => gb.vert(q[0], q[1], q[2], nx, ny, nz, o === 1 || o === 2 ? u1 : u0, -1, OPUKA_WALL));
+  facingQuad(gb, i, j, k, l, nx, ny, nz);
+}
+
 /**
  * Hradební zeď s korunou podle terénu (world/cityWalls.ts): stěny a koruna po úsecích `step`, v průchodech pěšin otvor
  * s ostěním. `ex` = první dvě složky atributu (u bloků na dálku dlaždice, zblízka „bez oken“).
  */
-function addCityWall(gb: Builder, p: ArrayLike<number>, h: number, height: HeightFn, step: number, ex: [number, number], passages: ArrayLike<number>[] = []): void {
+function addCityWall(gb: Builder, p: ArrayLike<number>, h: number, height: HeightFn, step: number, ex: [number, number], passages: ArrayLike<number>[] = [], opuka = false): void {
   const n = p.length / 2, sg = ringArea(p) > 0 ? 1 : -1;
   const top = (x: number, z: number) => wallTop(height, x, z, h);
   const open = wallOpenings(p, h, height, passages);
+  let run = 0; // metry po obvodu, ať kvádry zdiva navazují přes lomy
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, ax = p[i * 2], az = p[i * 2 + 1], dx = p[j * 2] - ax, dz = p[j * 2 + 1] - az, len = Math.hypot(dx, dz);
+    const from = run; run += len;
     if (len < 0.05) continue;
     const nx = (sg * dz) / len, nz = (-sg * dx) / len;
     const at = (s: number) => [ax + (dx * s) / len, az + (dz * s) / len];
@@ -1819,21 +1828,27 @@ function addCityWall(gb: Builder, p: ArrayLike<number>, h: number, height: Heigh
         const hole = holes.find((q) => (s0 + s1) / 2 > q.s0 && (s0 + s1) / 2 < q.s1);
         const [x0, z0] = at(s0), [x1, z1] = at(s1), y0 = yAt(s0), y1 = yAt(s1);
         const b0 = hole ? Math.min(hole.y, y0) : height(x0, z0) - 3, b1 = hole ? Math.min(hole.y, y1) : height(x1, z1) - 3;
-        wallQuad(gb, [x0, b0, z0], [x1, b1, z1], [x1, y1, z1], [x0, y0, z0], nx, 0, nz, ex);
+        const a0: P3 = [x0, b0, z0], a1: P3 = [x1, b1, z1], a2: P3 = [x1, y1, z1], a3: P3 = [x0, y0, z0];
+        if (opuka) opukaQuad(gb, a0, a1, a2, a3, nx, 0, nz, from + s0, from + s1);
+        else wallQuad(gb, a0, a1, a2, a3, nx, 0, nz, ex);
       }
     }
   }
   // ostění a klenák průchodu mezi oběma líci
+  const reveal = (a: P3, b: P3, c: P3, d: P3, nx: number, ny: number, nz: number): void => {
+    if (opuka) opukaQuad(gb, a, b, c, d, nx, ny, nz, 0, Math.hypot(b[0] - a[0], b[2] - a[2]));
+    else wallQuad(gb, a, b, c, d, nx, ny, nz, ex);
+  };
   for (const { quad: q, y0, y } of open) {
     const ux = q[2] - q[0], uz = q[3] - q[1], L = Math.hypot(ux, uz) || 1;
-    wallQuad(gb, [q[0], y0, q[1]], [q[6], y0, q[7]], [q[6], y, q[7]], [q[0], y, q[1]], ux / L, 0, uz / L, ex);
-    wallQuad(gb, [q[2], y0, q[3]], [q[4], y0, q[5]], [q[4], y, q[5]], [q[2], y, q[3]], -ux / L, 0, -uz / L, ex);
-    wallQuad(gb, [q[0], y, q[1]], [q[2], y, q[3]], [q[4], y, q[5]], [q[6], y, q[7]], 0, -1, 0, ex);
+    reveal([q[0], y0, q[1]], [q[6], y0, q[7]], [q[6], y, q[7]], [q[0], y, q[1]], ux / L, 0, uz / L);
+    reveal([q[2], y0, q[3]], [q[4], y0, q[5]], [q[4], y, q[5]], [q[2], y, q[3]], -ux / L, 0, -uz / L);
+    reveal([q[0], y, q[1]], [q[2], y, q[3]], [q[4], y, q[5]], [q[6], y, q[7]], 0, -1, 0);
   }
   const ring = toV2(p);
   for (const t of triangulateBuildingShape(ring, [])) {
     for (const s of splitTriangle(t.flatMap((v) => [ring[v].x, ring[v].y]), step)) {
-      const v = [0, 2, 4].map((o) => gb.vert(s[o], top(s[o], s[o + 1]), s[o + 1], 0, 1, 0, ex[0], ex[1], 0));
+      const v = [0, 2, 4].map((o) => gb.vert(s[o], top(s[o], s[o + 1]), s[o + 1], 0, 1, 0, opuka ? 0 : ex[0], opuka ? -1 : ex[1], opuka ? OPUKA_WALL : 0));
       const cross = (s[2] - s[0]) * (s[5] - s[1]) - (s[3] - s[1]) * (s[4] - s[0]);
       if (cross > 0) gb.tri(v[0], v[2], v[1]); else gb.tri(v[0], v[1], v[2]);
     }
@@ -1852,11 +1867,11 @@ function addMerlons(gb: Builder, p: ArrayLike<number>, h: number, height: Height
       const s0 = (k + 0.5) * gap - 0.9, s1 = s0 + 1.8;
       const x0 = ax + ux * s0, z0 = az + uz * s0, x1 = ax + ux * s1, z1 = az + uz * s1, ix = -nx * 0.5, iz = -nz * 0.5;
       const t0 = wallTop(height, x0, z0, h), t1 = wallTop(height, x1, z1, h), y0 = Math.min(t0, t1) - 0.5, y = Math.max(t0, t1) + 0.9;
-      wallQuad(gb, [x0, y0, z0], [x1, y0, z1], [x1, y, z1], [x0, y, z0], nx, 0, nz, PLAIN);
-      wallQuad(gb, [x0 + ix, y0, z0 + iz], [x1 + ix, y0, z1 + iz], [x1 + ix, y, z1 + iz], [x0 + ix, y, z0 + iz], -nx, 0, -nz, PLAIN);
-      wallQuad(gb, [x0, y0, z0], [x0 + ix, y0, z0 + iz], [x0 + ix, y, z0 + iz], [x0, y, z0], -ux, 0, -uz, PLAIN);
-      wallQuad(gb, [x1, y0, z1], [x1 + ix, y0, z1 + iz], [x1 + ix, y, z1 + iz], [x1, y, z1], ux, 0, uz, PLAIN);
-      wallQuad(gb, [x0, y, z0], [x1, y, z1], [x1 + ix, y, z1 + iz], [x0 + ix, y, z0 + iz], 0, 1, 0, PLAIN);
+      opukaQuad(gb, [x0, y0, z0], [x1, y0, z1], [x1, y, z1], [x0, y, z0], nx, 0, nz, s0, s1);
+      opukaQuad(gb, [x0 + ix, y0, z0 + iz], [x1 + ix, y0, z1 + iz], [x1 + ix, y, z1 + iz], [x0 + ix, y, z0 + iz], -nx, 0, -nz, s0, s1);
+      opukaQuad(gb, [x0, y0, z0], [x0 + ix, y0, z0 + iz], [x0 + ix, y, z0 + iz], [x0, y, z0], -ux, 0, -uz, 0, 0.5);
+      opukaQuad(gb, [x1, y0, z1], [x1 + ix, y0, z1 + iz], [x1 + ix, y, z1 + iz], [x1, y, z1], ux, 0, uz, 0, 0.5);
+      opukaQuad(gb, [x0, y, z0], [x1, y, z1], [x1 + ix, y, z1 + iz], [x0 + ix, y, z0 + iz], 0, 1, 0, s0, s1);
     }
   }
 }
@@ -2096,7 +2111,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   const st = buildingStyle(rec);
   if (info.wall) {
     gb.setColor(tmpC.set(st.facade));
-    addCityWall(gb, rec.p, rec.h, info.wall.height, WALL_STEP, PLAIN, info.wall.passages);
+    addCityWall(gb, rec.p, rec.h, info.wall.height, WALL_STEP, PLAIN, info.wall.passages, rec.name === CRENELLATED);
     return;
   }
   const plaster = info.host && !rec.c ? buildingStyle(info.host.rec).facade : st.facade;

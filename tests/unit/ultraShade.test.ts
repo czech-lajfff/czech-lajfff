@@ -1,3 +1,4 @@
+import { frontShift, shiftedFront, type Front } from '../lib/frontShift';
 import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -5,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES } from '../../src/people/archetypes';
 import { generatePerson } from '../../src/people/generator';
+import { PART } from '../../src/people/rig';
 import { UltraFigure } from '../../src/people/ultra/UltraFigure';
 import { atOnce } from '../../src/people/ultra/ultraPace';
 import { joinShade, shadeMemory, ShadeMesh, simplify } from '../../src/people/ultra/ultraShade';
@@ -66,6 +68,23 @@ describe('stín podrobné postavy jednou sítí', () => {
     }
     f.dispose();
     expect(shadeMemory()).toMatchObject({ meshes: 0, gpu: 0 });
+  });
+
+  it('zapnutý kabát má ve společném stínu sevřený předek jako v obraze', async () => {
+    let seed = 1;
+    while (((l) => !l.wear?.closed || l.wear.scarf != null || !/coat/.test(ARCHETYPES[l.arch].id))(generatePerson(seed, { temp: 7, month: 12 }))) seed++;
+    const { f } = await person(seed, 7), coat = f.group.getObjectByName('ultra-coat') as THREE.SkinnedMesh, sh = { uniforms: {} as Record<string, { value: never }>, vertexShader: '', fragmentShader: '' };
+    coat.customDepthMaterial!.onBeforeCompile(sh as never, null as never);
+    const at = sh.uniforms.uWearAt.value as THREE.Vector2, front: Front = { closed: 2, lapels: true, gap: sh.uniforms.uGap.value, k: at.x, shoulder: at.y };
+    expect(sh.uniforms.uClosed.value).toBe(2); expect(sh.uniforms.uLapels.value, '1 + špička klop').toBeGreaterThan(1.15);
+    const g = joinShade([{ geometry: coat.geometry, back: false, seat: true, front: true }]), p = g.getAttribute('position'), cut = g.getAttribute('aFront'), moved = g.clone(), q = moved.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (cut.getW(i)) q.setXYZ(i, ...frontShift(front, [p.getX(i), p.getY(i), p.getZ(i)], [0, 1, 2].map((c) => cut.getComponent(i, c) / 127), cut.getW(i) === 1 ? PART.TOP : PART.DETAIL, +(cut.getW(i) === 3)).at as [number, number, number]);
+    const shape = (x: THREE.BufferGeometry, light: THREE.Vector3) => outline([new THREE.Mesh(x)], light), full = shiftedFront(coat.geometry, front), above = new THREE.Vector3(0.4, 3, 1), differ = (a: Set<number>, b: Set<number>) => [...new Set([...a, ...b])].filter((c) => a.has(c) !== b.has(c)).length / a.size;
+    for (const light of [new THREE.Vector3(0, 0.2, 3), above]) expect(differ(shape(full, light), shape(moved, light))).toBeLessThan(0.012);
+    // zepředu je mezi okraji rozevření, sevřený předek ho zakryje
+    const rays = (x: THREE.BufferGeometry) => { const m = new THREE.Mesh(x, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(); let n = 0; for (let y = 0.3; y < 0.7; y += 0.04) n += +((ray.set(new THREE.Vector3(0.004, at.y - y * at.x, 1), new THREE.Vector3(0, 0, -1)), ray.intersectObject(m).some((h) => h.point.z > 0 && [h.face!.a, h.face!.b, h.face!.c].every((i) => cut.getW(i) === 1)))); return n; };
+    expect(rays(moved)).toBeGreaterThan(rays(g)); expect(rays(moved)).toBeGreaterThanOrEqual(9);
+    f.dispose();
   });
 
   it('cíp šály vrhá vestoje stín ve společné síti a vleže sám, protože klesne na hruď', async () => {

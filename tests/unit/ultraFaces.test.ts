@@ -69,7 +69,8 @@ it('volné prameny přibudou do stejné sítě, drží hlavu a leží u ní', ()
   g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(4), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(63), 4, true)); g.setAttribute('aMeta', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(2), 4));
   const out = withStrands(g, new Uint8Array(n).map((_, i) => (g.getAttribute('position').getZ(i) > 0.07 ? 0 : 255)), { rx: 0.075, rz: 0.09, z: 0, ears: 0.08, top: 1.79, eye: 1.68, eyeX: 0.031, eyeZ: 0.08, chin: 1.58 }, true);
   const p = out.getAttribute('position'), w = out.getAttribute('skinWeight'), e = out.getAttribute('aEdge').array;
-  expect(p.count).toBeGreaterThan(n + 600); expect(p.count).toBeLessThan(n + 1500);
+  // celá kopule je blízko vrcholu, kde se odstávající vlásky vynechávají; skutečné účesy hlídá ultraHairCrown.test.ts
+  expect(p.count).toBeGreaterThan(n + 300); expect(p.count).toBeLessThan(n + 1500);
   for (let i = 0; i < p.count; i++) {
     expect([p.getX(i), p.getY(i), p.getZ(i)].every(Number.isFinite)).toBe(true);
     expect(e[i] === 255).toBe(i >= n); if (i < n) expect(e[i]).toBeLessThanOrEqual(INNER_HAIR);

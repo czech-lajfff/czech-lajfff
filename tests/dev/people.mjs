@@ -114,7 +114,12 @@ const setScene = (date, hour, weather) => ev(({ date, hour, weather }) => {
 // Po přesunu nepořizuj snímek s přehledovou náhradou místo detailu a minimapy.
 const waitGround = (expected) => page.waitForFunction(({ x, z }) => {
   const g = window.game, p = g.player.pos, r = g.terrain.detail?.rect;
-  if (Math.hypot(p.x - x, p.z - z) >= 2 || g.player.mode !== 'foot') return false;
+  if (g.player.mode !== 'foot') return false;
+  if (Math.hypot(p.x - x, p.z - z) >= 2) {
+    // u šlapadla stojí hráč ve vodě a proud ho odnáší: než se připraví okolí, vrátíme ho na místo
+    if (g.player.swimming) g.player.spawn(x, z, g.player.heading);
+    return false;
+  }
   // Když už jsou dlaždice připravené, spusť odložené překreslení hned.
   if (g.detail.dirty && !g.detail.busy && !g.terrain.uploading &&
       g.world.isAreaLoaded(x, z, 400) && !g.world.pendingApply) {
@@ -136,7 +141,7 @@ const placeAt = async (lat, lon) => {
   await waitGround({ x, z });
 };
 
-/** chodec 6–35 m od hráče s nejdelším volným výhledem před sebou: { i (index v peds.peds), x, y, z, h } */
+/** chodec 6–35 m od hráče s nejdelším volným výhledem před sebou: { i (index v peds.peds v tu chvíli), x, y, z, h }, sám je ve `__pp.picked` */
 const pickPed = async (umbrella = false, walking = false) => {
   // chodci vznikají 18–200 m od hráče a k němu dojdou až po chvíli
   await page.waitForFunction(({ umbrella, walking }) => {
@@ -155,6 +160,8 @@ const pickPedNow = (umbrella = false, walking = false) => ev(({ umbrella, walkin
     const free = window.__pp.freeDir(ped.x, ped.z, ped.y + 1.5, 160).dist;
     if (!best || free > best.free) best = { i, x: ped.x, y: ped.y, z: ped.z, h, free };
   }
+  // seznam chodců se během měření mění (vzdálení mizejí), index by pak ukázal jinam nebo za konec: držíme si chodce
+  if (best) window.__pp.picked = peds.peds[best.i];
   return best;
 }, { umbrella, walking });
 
@@ -215,8 +222,8 @@ try {
     // sekvence chůze sledovaného chodce z boku (klouzání nohou) + klouzání z poloh instance
     const ped = await pickPed(false, true);
     if (ped) {
-      const slide = await ev(async ({ i, probes }) => {
-        const g = window.game, peds = g.city.peds, ped = peds.peds[i];
+      const slide = await ev(async ({ probes }) => {
+        const g = window.game, ped = window.__pp.picked;
         const body = [], feet = probes.map(() => []);
         const v = g.camera.position.clone();
         const t0 = g.simTime, render = g.renderer.render;
@@ -235,17 +242,17 @@ try {
           }
         } finally { g.renderer.render = render; }
         return { body, feet, height: ped.look.height };
-      }, { i: ped.i, probes: PED_FOOT });
+      }, { probes: PED_FOOT });
       // tolerance opory úměrná výšce postavy (3 cm u 1,75 m; dítě zvedá chodidlo ve švihu méně)
       const per = slide.feet.map((f) => footSlide(f, slide.body, { tol: (0.03 * slide.height) / 1.75 }));
       out.pedSlide = { ...per[0], slide: Math.max(...per.map((r) => r.slide)) };
       console.log('klouzání chodce:', JSON.stringify(out.pedSlide));
       for (let k = 0; k < 4; k++) {
-        await ev((i) => {
-          const g = window.game, ped = g.city.peds.peds[i];
+        await ev(() => {
+          const ped = window.__pp.picked;
           const h = (ped.draw?.heading ?? ped.h) + Math.PI / 2; // z boku
           window.__pp.cam([ped.x + Math.sin(h) * 4, ped.y + 1.2, ped.z + Math.cos(h) * 4], [ped.x, ped.y + 0.9, ped.z], { fov: 45 });
-        }, ped.i);
+        });
         await shot(`peds-walk-${k}`);
         await waitSim(0.18);
       }

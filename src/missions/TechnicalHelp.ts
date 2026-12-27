@@ -45,7 +45,7 @@ function litBothSides(material: MeshStandardMaterial): void {
 
 export class TechnicalHelp implements PhoneApp, ServiceJob {
   id = 'technicalHelp';
-  icon = '🚒';
+  icon = '🛠️';
   get label() { return t('phone.app.technical'); }
   readonly kind = 'technical';
   private call?: { job: Job; mission: Mission; prop: Mesh; shade?: Mesh<BufferGeometry, MeshBasicMaterial>; scene?: JobScene; detail?: JobDetail; build?: (step: number, width: number, day: number) => JobDetail; leaveUltra?: () => void; openScene: () => void; target: Waypoint; width: number; edge: number; street: string; elapsed: number };

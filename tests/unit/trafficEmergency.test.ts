@@ -3,6 +3,7 @@
 // a vypnutí sirény při zániku vozidla.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
+import { preparedTest } from '../lib/preparedTest';
 import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY, type RoadGraphInput } from '../../src/data/roadCodec.mjs';
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import { Traffic } from '../../src/roads/Traffic';
@@ -249,7 +250,8 @@ function redStart(traffic: Traffic, e: number, st = traffic.nearestStop(190, 0)!
 }
 
 describe('IZS v provozu (simulace)', () => {
-  it('sanitka projede kolonou (záchranářská ulička) a křižovatkou na červenou bez nehody; ostatní na červenou čekají', () => {
+  // Simulace 23 s běží po pětisekundových blocích, každý s vlastní mezí testu.
+  preparedTest('sanitka projede kolonou (záchranářská ulička) a křižovatkou na červenou bez nehody; ostatní na červenou čekají', 5, function* () {
     const { traffic, edge, audio, notes } = junction(2);
     const e01 = edge(0, 1);
     traffic.t = redStart(traffic, e01) + 1;
@@ -265,7 +267,10 @@ describe('IZS v provozu (simulace)', () => {
     expect(amb.izs).toBe('ambulance');
     expect(traffic.izsCar).toBe(amb);
     let minClear = Infinity, passedOnRed = false, crossHeld = false, leftShift = 0, rightShift = 0, ranRed = 0, maxSpeedAtLine = 0;
+    let done = false;
     for (let i = 0; i < 60 * 20; i++) {
+      if (i % 300 === 0) yield;
+      if (done) continue;
       traffic.update(1 / 60);
       for (const o of traffic.cars) if (o !== amb) minClear = Math.min(minClear, clearance(amb, o));
       for (const q of queue) {
@@ -279,9 +284,10 @@ describe('IZS v provozu (simulace)', () => {
       if (amb.edge === e01 && amb.s > 150) expect(cross.edge === edge(3, 1) && cross.s > 220 - 4).toBe(false);
       if (amb.edge === e01 && Math.abs(amb.s + amb.len / 2 - stop.s) < 1) maxSpeedAtLine = Math.max(maxSpeedAtLine, amb.v);
       if (amb.edge === edge(1, 2) && traffic.colorOf(stop) === 'red') passedOnRed = true;
-      if (passedOnRed && amb.edge === edge(1, 2) && amb.s > 30) break;
+      if (passedOnRed && amb.edge === edge(1, 2) && amb.s > 30) { done = true; continue; }
       ranRed = traffic.stats.izsRedRuns;
     }
+    yield;
     expect(passedOnRed).toBe(true);
     expect(ranRed).toBe(1);
     expect(minClear).toBeGreaterThan(0);

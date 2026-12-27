@@ -458,4 +458,6 @@ function renderSceneFrame(g: Game, dt: number): void {
   g.titleFrameAt = performance.now();
   trail.frame(g.titleFrameAt);
   g.view.render(g.scene, camera);
+  // až po vykreslení: ztráta během prvního snímku hlásí 0
+  g.titleFrames++;
 }

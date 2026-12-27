@@ -8,7 +8,7 @@ const share = (points: number, level: number): number => level === 10 ? 1 : fitn
 
 export function phoneSkills(player: Player): PhoneApp {
   return {
-    id: 'skills', icon: '🏃', get label() { return t('skills.title'); },
+    id: 'skills', icon: '🧍', get label() { return t('skills.title'); },
     open() {
       const points = player.skills.fitness, level = fitnessLevel(points);
       const label = t('skills.level', { level });

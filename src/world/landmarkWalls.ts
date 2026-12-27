@@ -6,6 +6,7 @@ import { naveEave, naveRidge, towerEave } from '../data/antoninRoof.json';
 import { datum, museumPoint, MUSEUM_CENTRE, MUSEUM_WINGS, plan } from './florencMuseumPlan';
 import museum from '../data/florencRoof.json';
 import palace from '../data/korunaRoof.json';
+import { WIEHL_GABLE_EDGES, wiehlGableProfile, wiehlGableSpecs } from './wiehl';
 
 type Point = readonly [number,number];
 type Push = (s: Seg) => void;
@@ -59,13 +60,29 @@ export function wiehlFills(joins:IprRoof['joins'],eave:number,push:Push) {
 }
 
 export function wiehlGables(p:ArrayLike<number>,eave:number,push:Push) {
-  for(const i of [0,6]) {
+  for(const i of WIEHL_GABLE_EDGES) {
     const dx=p[i]-p[i+2],dz=p[i+1]-p[i+3],len=Math.hypot(dx,dz);
     const at=(s:number):Point=>[p[i+2]+(s*dx-.08*dz)/len,p[i+3]+(s*dz+.08*dx)/len];
-    for(const centre of i===6?[len/2]:[3.1,len-2.8]) for(const sign of [-1,1]) {
-      const shoulder=at(centre+sign*1.65);
-      panel(push,at(centre),shoulder,eave,eave+5.7,eave+3.8);
-      panel(push,shoulder,at(centre+sign*2.65),eave,eave+1.8);
+    for(const {centre,width,hs} of wiehlGableSpecs(i,len)) {
+      const {u,u2,u3,y1,y2,y3,yArch,rArch}=wiehlGableProfile(width,hs);
+      for(const sign of [-1,1]) {
+        // Půlkruhový tympanon: 3 tětivy na každou polovinu (na nároží v d = rArch × cos(π/8) rozdíl 0,197 m, pod tolerancí 0,29 m)
+        for(let k=0;k<3;k++) {
+          const d0=rArch*k/3,d1=rArch*(k+1)/3;
+          panel(push,at(centre+sign*d0),at(centre+sign*d1),eave,
+            eave+yArch+Math.sqrt(Math.max(0,rArch*rArch-d0*d0)),
+            eave+yArch+Math.sqrt(Math.max(0,rArch*rArch-d1*d1)));
+        }
+        panel(push,at(centre+sign*rArch),at(centre+sign*u3),eave,eave+y3+0.08);
+        // Šikmé křídlo 3. patra a římsa 2. patra (přesně podle wiehlRoof)
+        panel(push,at(centre+sign*u3),at(centre+sign*u2*0.88),eave,eave+y2+0.80*hs,eave+y2+0.17);
+        panel(push,at(centre+sign*u2*0.88),at(centre+sign*u2),eave,eave+y2+0.17);
+        // Volutové křídlo 1. patra (od u2 přes zalomení v polovině úseku k nárožnímu pilířku v 0,90·u)
+        const sm=(u2+u*0.90)/2;
+        panel(push,at(centre+sign*u2),at(centre+sign*sm),eave,eave+y1+1.15*hs,eave+y1+0.52*hs);
+        panel(push,at(centre+sign*sm),at(centre+sign*u*0.90),eave,eave+y1+0.52*hs,eave+y1);
+        panel(push,at(centre+sign*u*0.90),at(centre+sign*u),eave,eave+y1);
+      }
     }
   }
 }

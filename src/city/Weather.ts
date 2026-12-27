@@ -187,6 +187,8 @@ export class Weather {
   readonly wave = new THREE.Vector4(0, 0, 0.3, 0);
   /** nezakryté Slunce 0–1 (mrak přes Slunce, zataženo) */
   sunVisible = 1;
+  /** Ultra: jaká část kotouče je za nakresleným mrakem (render/ultraClouds.ts); dostane směr světla, posun mraků a oblačnost */
+  sunCover: ((cam: THREE.Vector3, dir: THREE.Vector3, off: { x: number; z: number }, cloud: number) => number) | null = null;
   /** blesky: poslední úder a čas od něj, pauza do dalšího */
   private strikeNow: Strike | null = null;
   private strikeT = 0;
@@ -280,6 +282,8 @@ export class Weather {
   }
 
   get scenarioType(): WeatherType | null { return this.scenario?.type ?? null; }
+  /** Vynucené počasí nebo scénář nesmí přepsat první skutečná data. */
+  get holdReal(): boolean { return !!this.forced || !!this.scenario; }
 
   /** Nastaví počasí božské relace bez herního časového limitu; null obnoví běžný model. */
   setScenario(type: WeatherType | null, h: number): void {
@@ -436,7 +440,8 @@ export class Weather {
     (u.uCloudShade.value as THREE.Color).copy(grey).multiplyScalar(0.9);
     (u.uCloudLit.value as THREE.Color).copy(sky.sun.color).lerp(WHITE, 0.5).lerp(grey, low * 0.75).lerp(this.greyNight, night);
     // Slunce (v noci Měsíc): v polojasnu ho zakryje konkrétní mrak, při zatažené obloze celé
-    const s = sky.lightDir, hit = cloud > 0.15 ? cloudDensity(CLOUD_NOISE, ...cloudUv(cam, s.x, s.y, s.z, off.x, off.z), cloud) : 0;
+    const s = sky.lightDir;
+    const hit = this.sunCover ? this.sunCover(cam, s, off, cloud) : cloud > 0.15 ? cloudDensity(CLOUD_NOISE, ...cloudUv(cam, s.x, s.y, s.z, off.x, off.z), cloud) : 0;
     this.sunVisible += ((1 - hit) * (1 - haze) - this.sunVisible) * this.sunEase;
     this.sunEase = 0;
     // zakryté Slunce nahradí rozptýlené světlo oblohy (bez něj by byl zatažený den tmavý jako soumrak)
@@ -638,6 +643,13 @@ export class Weather {
     Object.assign(this.p, { cloud, fog, rain, snow, wind });
     this.type = this.kind = type;
     this.temp = this.climateTemp(h, cloud);
+  }
+
+  /** Pozdní první data: hned jen teplota, déšť a povrch doběhnou plynule. */
+  snapRealTemp(now: number): boolean {
+    if (this.holdReal || !usable(this.real, now)) return false;
+    this.temp = sampleAt(this.real, now)!.temp;
+    return true;
   }
 
   /** start hry ve skutečném počasí bez přechodu; false = data nejsou */

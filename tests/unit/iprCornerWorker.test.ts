@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import { beforeD182 } from '../lib/ipr-before-d182.mjs';
 // @ts-expect-error Testovací pomocník bez deklarací
 import { publishedIpr } from '../lib/ipr-published.mjs';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
+// @ts-expect-error Testovací pomocník bez deklarací
+import { isolatedWorkerSelf } from '../offline/import-world-worker.mjs';
 import parts from '../../src/data/iprCatalogParts.json';
 import { iprCatalogFiles } from '../../src/data/iprCatalogParts.mjs';
 import { decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
@@ -56,113 +59,205 @@ function geometry(meshes: (GeoArrays | null)[], upgraded: boolean) {
   return hash.digest('hex');
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.doUnmock('../../src/data/iprBuildingTiles.json');
-  vi.resetModules();
-});
+/** mez jednoho kroku, dřív platila pro celou návštěvu */
+const LIMIT = 15_000;
+// Přerušený worker ještě dobíhá a `self` i `fetch` čte až při použití. Mezi návštěvami a po poslední proto
+// zůstává klidové prostředí: zprávy nikam nejdou a stahování se nedokončí. vi.unstubAllGlobals vrací právě je.
+const idle = { postMessage: (_message: FromWorker) => { /* nikdo neposlouchá */ } };
+const quiet = { self: idle, crypto: webcrypto, fetch: () => new Promise<Response>(() => { /* nikdy */ }) };
+for (const [name, value] of Object.entries(quiet)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+/** zdržená odpověď na vlastní dlaždici, jen pro zkoušku opožděného workeru */
+let heldTile: (() => Promise<Response>) | null = null;
 
-async function visit(state: 'ok' | 'off' | '404' | 'hash' | 'incomplete') {
-  // Skutečný worker a místní podklady. Registrace a oba JSON jen pro tento test.
-  // D193: roh leží ve zmrazeném souboru pod vrstvou IPRA s novými díly. Neúplný roh se proto zkouší
-  // na zmrazeném souboru s registrací jen jeho slotů, odmítnout ho musí opět až kontrola řezů.
-  const full = publishedIpr(read(roof)), prior = beforeD182(full);
-  const bin = state === 'incomplete' ? withoutDiagonal(prior) : full;
-  const priorSlots = new Set(decodeIprTile(Uint8Array.from(prior).buffer, tile.tx, tile.tz).keys());
-  const listed = state === 'incomplete' ? buildings.filter(b => priorSlots.has(b.slot)) : buildings;
+// První překlad workeru se všemi závislostmi je nejdelší část, proto běží předem po částech.
+for (const load of [
+  () => import('../../src/city/furniturePlacer'), () => import('../../src/roads/workerRoads'), () => import('../../src/world/shopRooms'),
+  () => import('../../src/world/planting'), () => import('../../src/world/iprRoof'), () => import('../../src/world/worldWorker'),
+]) beforeAll(async () => {
+  await load();
   vi.resetModules();
-  vi.doMock('../../src/data/iprBuildingTiles.json', () => ({ default: state === 'off' ? {} : { [file]: listed } }));
-  const terrain = decodeTerrain(terrainBytes);
-  const record = { file, slots: listed.map(b => b.slot), bytes: bin.length,
-    sha256: state === 'hash' ? '0'.repeat(64) : sha(bin) };
-  const requests: string[] = [], messages: FromWorker[] = [];
-  vi.stubGlobal('crypto', webcrypto);
-  // Nedostupné sousedy worker zkouší třikrát s prodlevami 400, 800 a 1200 ms. Pokusy zůstanou, čekání (skoro 5 s) ne.
-  const wait = setTimeout;
-  vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => wait(run, ms === 400 || ms === 800 || ms === 1200 ? 1 : ms));
-  vi.stubGlobal('fetch', async (url: string) => {
-    requests.push(url);
-    if (url === manifest) return Response.json({ version: 1, tiles: [record], terrainSha256: terrainSha,
-      objects: JSON.parse(read(manifest).toString()).objects,
-      waterLevelAsl: terrain.waterLevelAsl, unitsPerMeter: 10, horizontalEpsg: 5514, verticalEpsg: 5705 });
-    if (url === links) return Response.json({ version: 1, sources: { [world]: sha(unpackWorldSync(read(world))) }, buildings: listed });
-    if (url === roof && state !== '404') return new Response(Uint8Array.from(bin));
-    if (url === 'world/lod.bin') return new Response(Uint8Array.from(lod));
-    if (url === world || url === 'world/overview.bin' || (state !== 'ok' && url.startsWith('world/t_')))
-      return new Response(Uint8Array.from(read(url)));
-    return new Response(null, { status: 404 });
+}, LIMIT);
+
+// Po vypršení kroku by návštěva dál čekala na svůj worker a zasáhla do dalšího testu. Proto se přeruší
+// a další začne až po jejím úklidu, i kdyby se rozdělaný import protáhl.
+let abort = () => {};
+let last = Promise.resolve();
+afterEach(() => abort());
+
+type State = 'ok' | 'off' | '404' | 'hash' | 'incomplete';
+/** počet yield ve `visit` */
+const steps = (state: State) => state === 'ok' ? 6 : 5;
+
+async function* visit(state: State): AsyncGenerator<void, { near: string; far: string }> {
+  let ended = false;
+  const aborted = new Promise<never>((_, reject) => {
+    abort = () => { ended = true; reject(new Error('Návštěva skončila předčasně')); };
   });
-  const events = new EventTarget();
-  const worker = { postMessage: (m: FromWorker) => { messages.push(m); events.dispatchEvent(new Event('message')); } };
-  vi.stubGlobal('self', worker);
-  await import('../../src/world/worldWorker');
-  const send = (data: ToWorker) => {
-    expect(self).toBe(worker);
-    self.onmessage!({ data } as MessageEvent);
-  };
-  // Čekáme na zprávu workeru bez vlastní časové meze; platí limit celého testu.
-  const next = async <T extends FromWorker['t']>(type: T) => {
-    const m = messages.shift() ?? await new Promise<FromWorker>(resolve => {
-      let done = false;
-      const onMessage = () => queueMicrotask(() => {
-        if (done) return;
-        const value = messages.shift();
-        if (!value) return;
-        done = true;
-        events.removeEventListener('message', onMessage);
-        resolve(value);
-      });
-      events.addEventListener('message', onMessage);
+  aborted.catch(() => { /* čeká na ni jen next */ });
+  const previous = last;
+  let closed = () => {};
+  last = new Promise<void>(resolve => { closed = resolve; });
+  await previous;
+  try {
+    if (ended) throw new Error('Návštěva skončila předčasně');
+    // Skutečný worker a místní podklady. Registrace a oba JSON jen pro tento test.
+    // D193: roh leží ve zmrazeném souboru pod vrstvou IPRA s novými díly. Neúplný roh se proto zkouší
+    // na zmrazeném souboru s registrací jen jeho slotů, odmítnout ho musí opět až kontrola řezů.
+    const full = publishedIpr(read(roof)), prior = beforeD182(full);
+    const bin = state === 'incomplete' ? withoutDiagonal(prior) : full;
+    const priorSlots = new Set(decodeIprTile(Uint8Array.from(prior).buffer, tile.tx, tile.tz).keys());
+    const listed = state === 'incomplete' ? buildings.filter(b => priorSlots.has(b.slot)) : buildings;
+    vi.resetModules();
+    vi.doMock('../../src/data/iprBuildingTiles.json', () => ({ default: state === 'off' ? {} : { [file]: listed } }));
+    const terrain = decodeTerrain(terrainBytes);
+    const record = { file, slots: listed.map(b => b.slot), bytes: bin.length,
+      sha256: state === 'hash' ? '0'.repeat(64) : sha(bin) };
+    const requests: string[] = [], messages: FromWorker[] = [];
+    const { worker, send: run, isCurrent } = isolatedWorkerSelf(messages);
+    vi.stubGlobal('crypto', webcrypto);
+    // Nedostupné sousedy worker zkouší třikrát s prodlevami 400, 800 a 1200 ms. Pokusy zůstanou, čekání (skoro 5 s) ne.
+    const wait = setTimeout;
+    vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => wait(run, ms === 400 || ms === 800 || ms === 1200 ? 1 : ms));
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (ended || !isCurrent()) return new Promise<Response>(() => { /* opožděný worker z přerušeného testu */ });
+      requests.push(url);
+      if (url === world && heldTile) return heldTile();
+      if (url === manifest) return Response.json({ version: 1, tiles: [record], terrainSha256: terrainSha,
+        objects: JSON.parse(read(manifest).toString()).objects,
+        waterLevelAsl: terrain.waterLevelAsl, unitsPerMeter: 10, horizontalEpsg: 5514, verticalEpsg: 5705 });
+      if (url === links) return Response.json({ version: 1, sources: { [world]: sha(unpackWorldSync(read(world))) }, buildings: listed });
+      if (url === roof && state !== '404') return new Response(Uint8Array.from(bin));
+      if (url === 'world/lod.bin') return new Response(Uint8Array.from(lod));
+      if (url === world || url === 'world/overview.bin' || (state !== 'ok' && url.startsWith('world/t_')))
+        return new Response(Uint8Array.from(read(url)));
+      return new Response(null, { status: 404 });
     });
-    expect(m.t, 'message' in m ? m.message : undefined).toBe(type);
-    return m as Extract<FromWorker, { t: T }>;
-  };
-  send({ t: 'init', dataUrl: '', terrain, terrainSha,
-    manifest: JSON.parse(read('world/index.json').toString()), base: Uint8Array.from(read('world/base.bin')).buffer });
-  send({ t: 'far', overviewPx: 16 });
-  await next('overview');
-  await next('lodInit');
-  const { list: [block] } = await next('lodTiles');
-  await next('farDone');
-  await next('farWoods');
-  const far = geometry([block.geo], false);
-  expect(requests.some(r => r.startsWith('ipr-3d/'))).toBe(false);
+    const events = new EventTarget();
+    const post = worker.postMessage;
+    worker.postMessage = (m: FromWorker) => { post(m); events.dispatchEvent(new Event('message')); };
+    vi.stubGlobal('self', worker);
+    yield;
+    await import('../../src/world/worldWorker');
+    yield;
+    const send = (data: ToWorker) => {
+      expect(self).toBe(worker);
+      run(data);
+    };
+    // Čekáme na zprávu workeru bez vlastní časové meze; platí limit kroku.
+    const next = async <T extends FromWorker['t']>(type: T) => {
+      const m = messages.shift() ?? await Promise.race([aborted, new Promise<FromWorker>(resolve => {
+        let done = false;
+        const onMessage = () => queueMicrotask(() => {
+          if (done) return;
+          const value = messages.shift();
+          if (!value) return;
+          done = true;
+          events.removeEventListener('message', onMessage);
+          resolve(value);
+        });
+        events.addEventListener('message', onMessage);
+      })]);
+      expect(m.t, 'message' in m ? m.message : undefined).toBe(type);
+      return m as Extract<FromWorker, { t: T }>;
+    };
+    send({ t: 'init', dataUrl: '', terrain, terrainSha,
+      manifest: JSON.parse(read('world/index.json').toString()), base: Uint8Array.from(read('world/base.bin')).buffer });
+    send({ t: 'far', overviewPx: 16 });
+    await next('overview');
+    await next('lodInit');
+    yield;
+    const { list: [block] } = await next('lodTiles');
+    await next('farDone');
+    await next('farWoods');
+    const far = geometry([block.geo], false);
+    expect(requests.some(r => r.startsWith('ipr-3d/'))).toBe(false);
+    yield;
 
-  send({ t: 'tile', ...tile });
-  if (state === 'ok') {
-    const upgrade = await next('iprUpgrade');
-    expect(upgrade).toMatchObject(tile);
-    geometry([upgrade.lod!], true);
-    send({ t: 'iprApplied', key: '1,-2', ok: true });
+    send({ t: 'tile', ...tile });
+    if (state === 'ok') {
+      const upgrade = await next('iprUpgrade');
+      expect(upgrade).toMatchObject(tile);
+      geometry([upgrade.lod!], true);
+      send({ t: 'iprApplied', key: '1,-2', ok: true });
+      yield;
+    }
+    const near = geometry((await next('tile')).geo!, state === 'ok');
+    const neighbourRequests = () => requests.filter(r => r === 'world/t_1_-1.bin').length;
+    const firstAttempts = neighbourRequests();
+    expect(firstAttempts).toBeGreaterThan(0);
+    yield;
+    send({ t: 'drop', ...tile });
+    send({ t: 'tile', ...tile });
+    expect(geometry((await next('tile')).geo!, state === 'ok')).toBe(near);
+    expect(messages).toEqual([]);
+    expect(requests.filter(r => r.startsWith('ipr-3d/')).sort()).toEqual(state === 'off' ? [] : [manifest, links, roof].sort());
+    expect(requests.filter(r => r === world)).toEqual([world, world]);
+    // Sousední stromy nejsou dostupné (404): dlaždice přesto doběhla a při návratu se zkusí znovu.
+    if (state === 'ok') expect(neighbourRequests()).toBeGreaterThan(firstAttempts);
+    return { near, far };
+  } finally {
+    ended = true;
+    vi.unstubAllGlobals();
+    vi.doUnmock('../../src/data/iprBuildingTiles.json');
+    vi.resetModules();
+    closed();
   }
-  const near = geometry((await next('tile')).geo!, state === 'ok');
-  const neighbourRequests = () => requests.filter(r => r === 'world/t_1_-1.bin').length;
-  const firstAttempts = neighbourRequests();
-  expect(firstAttempts).toBeGreaterThan(0);
-  send({ t: 'drop', ...tile });
-  send({ t: 'tile', ...tile });
-  expect(geometry((await next('tile')).geo!, state === 'ok')).toBe(near);
-  expect(messages).toEqual([]);
-  expect(requests.filter(r => r.startsWith('ipr-3d/')).sort()).toEqual(state === 'off' ? [] : [manifest, links, roof].sort());
-  expect(requests.filter(r => r === world)).toEqual([world, world]);
-  // Sousední stromy nejsou dostupné (404): dlaždice přesto doběhla a při návratu se zkusí znovu.
-  if (state === 'ok') expect(neighbourRequests()).toBeGreaterThan(firstAttempts);
-  return { near, far };
 }
 
-it('Klimentská: worker osadí všechny čtyři díly u vlastníka a zachová je po návratu', async () => {
-  await visit('ok');
-}, 15000);
+preparedTest('Klimentská: worker osadí všechny čtyři díly u vlastníka a zachová je po návratu', steps('ok'), async function* () {
+  yield* visit('ok');
+}, LIMIT);
 
-// Podobu bez registrace srovnávají všechny vady, postaví se jen jednou.
-let fallback: ReturnType<typeof visit> | undefined;
-const withoutRegistration = () => fallback ??= visit('off');
+// Podobu bez registrace srovnávají všechny vady, postaví se jen jednou. Když se to nepovede, žádná se nesrovnává.
+describe('Klimentská proti podobě bez registrace', () => {
+  let expected: { near: string; far: string } | undefined;
+  const run = visit('off');
+  for (let i = 0; i <= steps('off'); i++) beforeAll(async () => {
+    const step = await run.next();
+    if (step.done) expected = step.value;
+  }, LIMIT);
+  afterAll(async () => { abort(); await run.return({ near: '', far: '' }); }, LIMIT);
 
-it('Klimentská: bez registrace se nestahují střechy a obě LOD zůstanou z OSM', async () => {
-  await withoutRegistration();
-}, 15000);
+  it('Klimentská: bez registrace se nestahují střechy a obě LOD zůstanou z OSM', () => {
+    expect(expected).toBeDefined();
+  });
 
-it.each([['404', '404'], ['jiný otisk', 'hash'], ['neúplný roh', 'incomplete']] as const)('Klimentská: %s ponechá obě LOD jako bez registrace', async (_, fault) => {
-  const expected = await withoutRegistration();
-  expect(await visit(fault)).toEqual(expected);
-}, 15000);
+  for (const [name, fault] of [['404', '404'], ['jiný otisk', 'hash'], ['neúplný roh', 'incomplete']] as const) preparedTest(`Klimentská: ${name} ponechá obě LOD jako bez registrace`, steps(fault), async function* () {
+    expect(yield* visit(fault)).toEqual(expected);
+  }, LIMIT);
+});
+
+preparedTest('Klimentská: worker přerušené návštěvy doběhne naprázdno, i když další návštěva nezačne', 5, async function* () {
+  const run = visit('404');
+  let requested = () => {}, fail = () => {};
+  const waiting = new Promise<void>(resolve => { requested = resolve; });
+  // Po vypršení musí skončit i čekání této zkoušky, jinak by se nespustil její úklid.
+  let stop = () => {};
+  const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error('Zkouška skončila předčasně')); });
+  stopped.catch(() => { /* čeká se na ni jen v race */ });
+  let endVisit = () => {};
+  try {
+    const first = run.next(); // návštěva si hned nastaví abort
+    endVisit = abort;
+    abort = () => { endVisit(); stop(); };
+    await first;
+    yield;
+    for (let i = 1; i < 4; i++) { await run.next(); yield; }
+    heldTile = () => { requested(); return new Promise(resolve => { fail = () => resolve(new Response(new Uint8Array(8))); }); }; // poškozená dlaždice
+    const late = new Promise<FromWorker>(resolve => { vi.spyOn(idle, 'postMessage').mockImplementation(resolve); });
+    const interrupted = run.next();
+    await Promise.race([waiting, stopped, interrupted.then(() => { throw new Error('Návštěva doběhla bez vyžádání dlaždice'); })]);
+    endVisit();
+    await expect(interrupted).rejects.toThrow('Návštěva skončila předčasně');
+    expect(self).toBe(idle);
+    yield;
+    fail();
+    expect(await Promise.race([late, stopped])).toMatchObject({ t: 'tileError', ...tile });
+  } finally {
+    // Návštěva se posouvá ručně, vnější generátor ji tedy sám nezavře.
+    endVisit();
+    await run.return({ near: '', far: '' });
+    heldTile = null;
+    vi.restoreAllMocks();
+  }
+}, LIMIT);

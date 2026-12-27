@@ -13,7 +13,7 @@ import { Collision } from '../../src/world/Collision';
 import { museumPoint, MUSEUM_CENTRE, MUSEUM_WINGS } from '../../src/world/florencMuseumPlan';
 import { ANTONIN_NAVE, portalPoint } from '../../src/world/antoninPlan';
 import { iprCollisionTop } from '../../src/world/iprRoof';
-import { WIEHL } from '../../src/world/wiehl';
+import { WIEHL, wiehlGableProfile, wiehlGableSpecs } from '../../src/world/wiehl';
 import { KORUNA } from '../../src/world/koruna';
 import museum from '../../src/data/florencRoof.json';
 import church from '../../src/data/antoninRoof.json';
@@ -105,14 +105,28 @@ it.each([[KORUNA,false],[WIEHL,false],[WIEHL,true]])('obvod a otevřený průcho
   const y=id===KORUNA?base+palace.prikopy-palace.foot:35.83436;
   for(const ring of rings) for(let i=0;i<ring.length;i+=2) {
     const j=(i+2)%ring.length,a=[ring[i],ring[i+1]],b=[ring[j],ring[j+1]];
-    if(id===WIEHL && ring===rings[0] && (i===0||i===6)) {
+    if(id===WIEHL && ring===rings[0] && (i===0||i===4||i===6)) {
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
-      const centres=i===6?[len/2]:[2.8,len-3.1];
-      for(const s of centres) for(const offset of [-2,-1,0,1,2]) {
-        const rise=Math.abs(offset)>1.65?1.8:5.7-Math.abs(offset)*1.9/1.65;
-        edge(a,b,y+rise,(s+offset)/len);
+      for(const {centre,width,hs} of wiehlGableSpecs(i,len)) {
+        // `wiehlGableSpecs` počítá od `b` k `a`; tady osa běží od `a` k `b`.
+        const s=len-centre,{u2,u3,y1,y2,y3,yArch,rArch}=wiehlGableProfile(width,hs);
+        const riseAt=d=>{
+          const k=Math.abs(d);
+          if(k<=rArch) return yArch+Math.sqrt(Math.max(0,rArch*rArch-k*k));
+          if(k<=u3) return y3+0.08;
+          if(k<=u2*0.88) return y2+0.80*hs-(k-u3)/(u2*0.88-u3)*(0.80*hs-0.17);
+          if(k<=u2) return y2+0.17;
+          const sm=(u2+width/2*0.90)/2;
+          if(k<=sm) return y1+1.15*hs-(k-u2)/(sm-u2)*(0.63*hs);
+          if(k<=width/2*0.90) return y1+0.52*hs-(k-sm)/(width/2*0.90-sm)*(0.52*hs);
+          return y1;
+        };
+        for(const offset of [-u2-.3,-u3-.3,-rArch*Math.cos(Math.PI/8),-rArch*.5,0,rArch*.5,rArch*Math.cos(Math.PI/8),u3+.3,u2+.3])
+          edge(a,b,y+riseAt(offset),(s+offset)/len);
       }
-      edge(a,b,y,i===0?.5:.1);
+      // Místo, odkud se štít přesunul z hrany 0 na nárožní hranu 2, zůstává na okapu.
+      if(i===0) { edge(a,b,y,(len-3.1)/len); edge(a,b,y,.5); }
+      if(i===6) edge(a,b,y,.1);
     } else edge(a,b,id===KORUNA && i>=34 && i<48?base+palace.square-palace.foot:y);
   }
   if(id===KORUNA) {
@@ -134,9 +148,24 @@ it.each([[KORUNA,false],[WIEHL,false],[WIEHL,true]])('obvod a otevřený průcho
 
 it('Wiehl – pozdní příchod IPR, snížení detailu, návrat a uvolnění dlaždice',()=>{
   const key='0_1', plain=model(key,WIEHL), detailed=model(key,WIEHL,true);
-  const {collision,rings:[p]}=plain;
-  const x=(p[4]+p[6])/2,z=(p[5]+p[7])/2;
-  const hit=()=>collision.rayDistance3d(x-.06,42.06,z-.06,x+.06,42.06,z+.06)!==null;
+  const {collision}=plain;
+  const joins=detailed.geometry.find(g=>g?.wiehlJoins)?.wiehlJoins??[];
+  const eave=detailed.info.iprRoof.eave;
+  // Vyber skutečný výplňový díl `wiehlFills` mimo trojici štítů `wiehlGables`.
+  let probe=null;
+  for(const j of joins) {
+    const x=(j.a[0]+j.b[0])/2,z=(j.a[2]+j.b[2])/2,top=(j.a[1]+j.b[1])/2;
+    if(top<=eave+0.3) continue;
+    const y=Math.min(top-0.15,eave+0.5);
+    const dx=j.b[0]-j.a[0],dz=j.b[2]-j.a[2],len=Math.hypot(dx,dz);
+    if(len<0.2) continue;
+    const nx=-dz/len*0.08,nz=dx/len*0.08;
+    const ray=c=>c.rayDistance3d(x-nx,y,z-nz,x+nx,y,z+nz)!==null;
+    if(!ray(collision) && ray(detailed.collision)) { probe={x,y,z,nx,nz}; break; }
+  }
+  expect(probe,'výplň wiehlFills mimo štíty').toBeTruthy();
+  const {x,y,z,nx,nz}=probe;
+  const hit=()=>collision.rayDistance3d(x-nx,y,z-nz,x+nx,y,z+nz)!==null;
   expect(hit()).toBe(false);
   collision.syncWiehl(key,detailed.geometry);
   expect(hit()).toBe(true);

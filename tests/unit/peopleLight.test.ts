@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { UltraFigure, type UltraLookInput } from '../../src/people/ultra/UltraFigure';
-import { bodyOf, hairySkin, lidRims } from '../../src/people/ultra/ultraAssets';
+import { bodyOf, hairySkin, lidRims, looseHair } from '../../src/people/ultra/ultraAssets';
 import { ultraBone } from '../../src/people/ultra/ultraRig';
 import { BONE } from '../../src/player/avatarPose';
 import { BODIES } from '../../src/people/archetypes';
+import { garmentMask } from '../../src/people/ultra/ultraLook';
 import { PLAIN_FACE } from '../../src/people/features';
 import { Avatar } from '../../src/player/Avatar';
 import { DEFAULT_LOOK, HAIR_STYLES, lookArch, lookPalette, type PlayerLook } from '../../src/player/playerLook';
@@ -120,6 +121,85 @@ describe('zjednodušená podrobná postava hráče', () => {
       let marked = 0;
       for (let i = 0; i < w.count; i++) if (w.getW(i) !== 0) marked++;
       expect(marked, id).toBe(0);
+    }
+  }, 60_000);
+
+  it('ztmavený je jen vnitřek úst: pod nosem a nad bradou nic, za otevřenými rty všechno', async () => {
+    for (const id of ['man', 'woman']) {
+      const { bones, parts } = bodyOf(await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(`public/people-light/${id}.glb`)).buffer, '')), { geometry: g, index } = parts.get('skin')!, eye = bones[ultraBone('L_EYE')], fu = Math.abs(eye[0]);
+      const p = g.getAttribute('position'), open = g.morphAttributes.position![2], dark = g.getAttribute('aMeta'), ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1)), hit = new THREE.Vector3(), w = new THREE.Vector3();
+      // tmavost toho, co je zepředu vidět v bodě x, y (v šířkách oka od očí)
+      const look = (wide: number) => {
+        const at = (i: number) => new THREE.Vector3(p.getX(i) + wide * open.getX(i), p.getY(i) + wide * open.getY(i), p.getZ(i) + wide * open.getZ(i)), faces: { v: THREE.Vector3[]; f: number[] }[] = [];
+        for (let t = 0; t < index.length; t += 3) { const f = [index[t], index[t + 1], index[t + 2]], v = f.map(at); if (v.some((q) => q.y < eye[1] - fu && q.y > eye[1] - 5 * fu && Math.abs(q.x) < 2 * fu)) faces.push({ v, f }); }
+        return (x: number, y: number): { dark: number; z: number } => {
+          ray.origin.set(x * fu + 1e-5, eye[1] + y * fu, eye[2] + 9 * fu);
+          let best = { dark: 0, z: -Infinity };
+          for (const { v: [a, b, c], f } of faces) if (ray.intersectTriangle(a, b, c, true, hit) && hit.z > best.z) { THREE.Triangle.getBarycoord(hit, a, b, c, w); best = { dark: w.x * dark.getW(f[0]) + w.y * dark.getW(f[1]) + w.z * dark.getW(f[2]), z: hit.z }; }
+          return best;
+        };
+      };
+      const shut = look(0), wide = look(1), spots: string[] = [];
+      // zavřená ústa: jen sama linka rtů smí být tmavá
+      const lips = [...Array(p.count).keys()].filter((i) => dark.getW(i) > 0 && p.getY(i) < eye[1] - 1.2 * fu).length;
+      expect(lips, id).toBeGreaterThan(40);
+      let line = 0, inside = 0, light = 0;
+      for (let x = -1.2; x <= 1.2; x += 0.06) for (let y = -1.35; y >= -3.6; y -= 0.06) if (shut(x, y).dark > 0.35 * 255) { line++; if (y > -1.95 || y < -2.65) spots.push(`${x.toFixed(2)}/${y.toFixed(2)}`); }
+      expect(spots, id).toEqual([]);
+      expect(line, id).toBeLessThan(25);
+      // otevřená ústa: kde je vidět aspoň 12 mm za rty, je tma
+      const front = Math.max(shut(0, -2).z, shut(0, -2.6).z);
+      for (let x = -0.6; x <= 0.6; x += 0.05) for (let y = -2; y >= -2.85; y -= 0.05) { const s = wide(x, y); if (s.z > front - 0.4 * fu - 0.012) continue; if (s.dark > 0.9 * 255) inside++; else light++; }
+      expect(inside, id).toBeGreaterThan(100);
+      expect(light, id).toBeLessThanOrEqual(2);
+    }
+  }, 60_000);
+
+  it('rukávem neprostupuje paže, ani když ruka drží tácek', async () => {
+    for (const body of ['man', 'woman'] as const) {
+      const l = { ...DEFAULT_LOOK, sleeves: 'short' as const, body }, a = new Avatar({ arch: lookArch(l) }), palette = lookPalette(l), colors = palette.map((c) => new THREE.Color(c));
+      const f = (await UltraFigure.create({ arch: lookArch(l), hair: 'short', palette, swim: false, light: true }, a.bones, colors, a.dims, () => true))!; a.root.add(f.group);
+      // póza podrobného těla, jako po načtení
+      (a as unknown as { ultra: UltraFigure }).ultra = f;
+      a.setSnack({ item: 'tray', bite: 1 }); for (let i = 0; i < 40; i++) a.animate(1 / 30, 0); a.root.updateMatrixWorld(true);
+      const [skin, tee] = ['ultra-skin', 'ultra-tee'].map((name) => {
+        let mesh: THREE.SkinnedMesh | undefined; f.group.traverse((o) => { if (o.name === name) mesh = o as THREE.SkinnedMesh; });
+        const g = mesh!.geometry, p = g.getAttribute('position'), n = g.getAttribute('normal'), meta = g.getAttribute('aMeta'), v = new THREE.Vector3(), points: THREE.Vector3[] = [];
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i);
+          // zakrytá kůže v shaderu ustoupí o 9 mm (skinMaterial)
+          if (name === 'ultra-skin' && ((meta.getY(i) | meta.getZ(i) << 8) & garmentMask(['tee'])) !== 0) v.addScaledVector(new THREE.Vector3().fromBufferAttribute(n, i), -0.009);
+          points.push(mesh!.applyBoneTransform(i, v).applyMatrix4(mesh!.matrixWorld).clone());
+        }
+        const h = new THREE.BufferGeometry().setFromPoints(points); h.setIndex(Array.from(g.getIndex()!.array).filter((_, i, all) => [0, 1, 2].every((c) => points[all[i - (i % 3) + c]].x > 0.1)));
+        return new THREE.Mesh(h, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      });
+      const box = new THREE.Box3().setFromObject(tee), ray = new THREE.Raycaster(), D = Math.PI / 180, spots: string[] = [];
+      for (const az of [30, 60, 90, 120]) for (let y = box.max.y - 0.17; y < box.max.y - 0.05; y += 0.005) for (let s = -0.1; s <= 0.1; s += 0.005) {
+        const d = new THREE.Vector3(Math.sin(az * D), 0, Math.cos(az * D)); ray.set(box.getCenter(new THREE.Vector3()).setY(y).add(new THREE.Vector3(d.z, 0, -d.x).multiplyScalar(s)).addScaledVector(d, 0.8), d.negate());
+        const [k, t] = [skin, tee].map((m) => ray.intersectObject(m)[0]);
+        if (k && t && k.distance < t.distance && t.distance - k.distance < 0.012) spots.push(`${az}° ${y.toFixed(3)}`);
+      }
+      expect(spots, body).toEqual([]);
+    }
+  }, 60_000);
+
+  it('okraj vlasů u obličeje je plný, konce končí v pramíncích a rub trička není černý; Ultra má obojí po svém', async () => {
+    const read = async (dir: string) => bodyOf(await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(`public/${dir}/woman.glb`)).buffer, ''));
+    for (const [dir, light] of [['people-light', true], ['people-ultra', false]] as const) for (const hair of ['hair-bob', 'hair-long']) {
+      const b = await read(dir), eye = b.bones[ultraBone('L_EYE')], chin = eye[1] - 0.1, g = looseHair(`${light ? 'light:' : ''}woman`, hair, b.parts.get(hair)!, 0, b.parts.get('skin')!, eye, chin), p = g.getAttribute('position'), edge = g.getAttribute('aEdge');
+      let low = Infinity; for (let i = 0; i < p.count; i++) if (p.getY(i) > chin) low = Math.min(low, edge.getX(i));
+      if (light) expect(low, hair).toBeGreaterThanOrEqual(0.78); else expect(low, hair).toBe(0);
+    }
+    for (const light of [true, false]) {
+      const { meshes } = await figure({ body: 'woman', hair: 'long' }, light), shader = (name: string) => {
+        const m = meshes.find((q) => q.name === name)!.material as THREE.MeshStandardMaterial, sh = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+        m.onBeforeCompile(sh as never, null as never); return { ...sh, key: m.customProgramCacheKey() };
+      };
+      expect(shader('ultra-hair-long').uniforms.uPlain.value).toBe(light ? 1 : 0);
+      const tee = shader('ultra-tee');
+      expect(tee.fragmentShader.includes('diffuseColor.rgb *= 0.7; ultraAo = 1.0;')).toBe(light); expect(tee.fragmentShader.includes('diffuseColor.rgb *= 0.45;')).toBe(!light); expect(tee.key.includes('-back')).toBe(light);
+      expect(tee.fragmentShader.includes('if (!gl_FrontFacing) normal = -normal;')).toBe(light);
     }
   }, 60_000);
 

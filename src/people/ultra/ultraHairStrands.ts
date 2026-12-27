@@ -10,6 +10,39 @@ const FULL = { hairs: 60, steps: 7 }, LIGHT = { hairs: 14, steps: 4 }, PULLED = 
 /** `aEdge` vlasů uvnitř účesu; hodnotu 255 mají jen stužky */
 export const INNER_HAIR = 200;
 
+/** o kolik (m) se zvlní spodní okraj účesu v úhlu `az` kolem hlavy */
+const endWave = (az: number): number => 0.007 * Math.sin(az * 19 + 0.6) + 0.006 * Math.sin(az * 47);
+/** Kde má účes zvlněný spodní okraj: střed hlavy a výška, pod kterou vlna platí (m); v `userData.ends`. */
+export interface HairEnds { z: number; below: number }
+/** Posun, kterým `withStrands` zvlnil vrchol na okraji účesu; jinde 0. Kdo potřebuje rovný okraj, odečte ho. */
+export function endShift(hair: THREE.BufferGeometry, i: number): number {
+  const ends = hair.userData.ends as HairEnds | undefined, p = hair.getAttribute('position');
+  if (!ends || hair.getAttribute('aEdge').getX(i) > 0) return 0;
+  const wave = endWave(Math.atan2(p.getX(i), p.getZ(i) - ends.z));
+  return p.getY(i) - wave < ends.below ? wave : 0;
+}
+
+/** jak hluboko pod vrcholem účesu (m) ještě platí `CROWN_GAP`; do `free` se mez uvolní na odstup běžných vlásků po stranách */
+const CROWN = { deep: 0.035, free: 0.08 }, CROWN_GAP = 0.002, SIDE_GAP = 0.012, /** dál od bodu (m) trojúhelník účesu nezačíná */ REACH = 0.05;
+/** Odstává vlásek u temene od účesu víc, než je dovoleno? Odstup se měří na trojúhelnících sítě paprskem ze středu hlavy. */
+function overHair(pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, index: ArrayLike<number>, head: THREE.Vector3): (s: Strand) => boolean {
+  let top = -Infinity;
+  for (let i = 0; i < index.length; i++) top = Math.max(top, pos.getY(index[i]));
+  const near: THREE.Vector3[] = [], ray = new THREE.Ray(head), hit = new THREE.Vector3();
+  for (let i = 0; i < index.length; i += 3) if ([0, 1, 2].some((c) => pos.getY(index[i + c]) > top - CROWN.free - REACH)) for (let c = 0; c < 3; c++) near.push(new THREE.Vector3().fromBufferAttribute(pos, index[i + c]));
+  return (s) => {
+    const points = [0.2, 0.4, 0.6, 0.8, 1].map(s.at), deep = top - Math.max(...points.map((p) => p.y));
+    if (deep > CROWN.free) return false;
+    const limit = THREE.MathUtils.lerp(CROWN_GAP, SIDE_GAP, THREE.MathUtils.smoothstep(deep, CROWN.deep, CROWN.free));
+    return points.some((at) => {
+      const far = at.distanceTo(head); ray.direction.subVectors(at, head).divideScalar(far);
+      let hair = 0;
+      for (let i = 0; i < near.length; i += 3) if (near[i].distanceToSquared(at) < REACH * REACH && ray.intersectTriangle(near[i], near[i + 1], near[i + 2], false, hit)) hair = Math.max(hair, hit.distanceTo(head));
+      return hair > 0 && far - hair > limit;
+    });
+  };
+}
+
 /** účes doplněný o stužky; `edge` = okraj účesu (0) až plné vlasy (255) z `hairEdge` */
 export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: HeadFit, bob: boolean, light = false, /** vlasy stažené dozadu: bez vln a jen pár vlásků */ pulled = false): THREE.BufferGeometry {
   const { hairs, steps: STEPS } = light ? LIGHT : pulled ? PULLED : FULL;
@@ -31,6 +64,8 @@ export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: He
     const hair: Strand = { roll: (r() - 0.5) * 0.9, at: (k) => from.clone().addScaledVector(dir, len * k).addScaledVector(out, lift * Math.sin(Math.PI * Math.min(1, k * 0.8)) - round * k * k), out, width: 0.005, fill: 0.14 + 0.1 * r() };
     if (pulled || onHair(v) && onHair(hair.at(0.55)) && onHair(hair.at(1))) list.push(hair); // žádný nesmí sjet z účesu na čelo
   }
+  // na temeni by z vlásku s mizejícími konci zbyl oblouk vznášející se nad hlavou; vynechává se až tady, ať ostatní zůstanou, kde byly
+  if (!pulled) { const above = overHair(pos, index, head); for (let q = list.length - 1; q >= 0; q--) if (above(list[q])) list.splice(q, 1); }
   // prameny u spánků: od vlasové hranice před ucho; čelem ani přes tvář nevedou, vypadaly by tam jako škrábance
   const angle = (i: number) => Math.atan2(Math.abs(pos.getX(i)), pos.getZ(i) - fit.z);
   const front = used.filter((i) => edge[i] === 0 && pos.getY(i) > fit.eye + 0.01 && angle(i) > 0.85 && angle(i) < 1.25);
@@ -58,7 +93,7 @@ export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: He
   // prameny nejsou stejně dlouhé ani hladce uhlazené: pod temenem se vlní a spodní okraj je nerovný
   for (let i = 0; i < base && !pulled; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i) - fit.z, az = Math.atan2(x, z), deep = THREE.MathUtils.smoothstep(fit.top - y, 0.03, 0.2), d = Math.hypot(x, z) || 1;
-    const wave = 0.0028 * Math.sin(az * 11 + 9 * y) + 0.0024 * Math.sin(az * 27 + 1.7 + 14 * y), end = edge[i] === 0 && y < fit.eye - 0.05 ? 0.007 * Math.sin(az * 19 + 0.6) + 0.006 * Math.sin(az * 47) : 0;
+    const wave = 0.0028 * Math.sin(az * 11 + 9 * y) + 0.0024 * Math.sin(az * 27 + 1.7 + 14 * y), end = edge[i] === 0 && y < fit.eye - 0.05 ? endWave(az) : 0;
     grown.get('position')!.setXYZ(i, x + (x / d) * wave * deep, y + end, z + fit.z + (z / d) * wave * deep);
   }
   const edges = new Uint8Array(count).fill(255); for (let i = 0; i < base; i++) edges[i] = Math.min(edge[i], INNER_HAIR);
@@ -82,5 +117,6 @@ export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: He
   });
   g.setAttribute('aEdge', new THREE.BufferAttribute(edges, 1, true));
   g.setIndex(idx);
+  if (!pulled && !light) g.userData.ends = { z: fit.z, below: fit.eye - 0.05 } satisfies HairEnds;
   return g;
 }

@@ -6,7 +6,7 @@ export const CLOUD_SIZE = 256;
 /** výška základny mraků a strana opakujícího se vzoru v metrech */
 export const CLOUD_BASE = 1800, CLOUD_TILE = 9000;
 /** nejnižší sklon paprsku (zakřivení vrstvy u obzoru), polovina měkkého okraje, síla drobných okrajů */
-const BEND = 0.06, EDGE = 0.09, DETAIL = 0.16, DETAIL_FREQ = 5;
+export const BEND = 0.06, EDGE = 0.09, DETAIL = 0.16, DETAIL_FREQ = 5;
 const REACH = EDGE + DETAIL / 2;
 
 
@@ -80,19 +80,28 @@ export const CLOUD_GLSL = `
   }`;
 
 /** tloušťka kupy v metrech a počet vrstev, kterými paprsek v Ultra projde */
-const DEEP_HEIGHT = 650, DEEP_STEPS = 44;
+export const DEEP_HEIGHT = 650, DEEP_STEPS = 44;
 
 /**
  * GLSL jen pro Ultra: kupy s výškou. Paprsek projde vrstvou nad základnou a v každé výšce se ptá stejného šumu jako
- * `cloudAt`, jen s prahem, který s výškou roste. Půdorys mraků i zakrytí Slunce na CPU tak zůstávají stejné.
- * deepClouds(směr, směr světla) = světlo 0–1, prosvícení okraje, krytí; vyžaduje CLOUD_GLSL.
+ * `cloudAt`, jen s prahem, který s výškou roste. Stejný je tedy základní šum; kotouč Slunce kryje výsledek
+ * `deepClouds` a přímé světlo podle téhož vzorce tlumí `sunCover` v render/ultraClouds.ts (při změně uprav obojí).
+ * deepClouds(směr, směr světla) = světlo 0–1, prosvícení okraje, krytí; vyžaduje CLOUD_GLSL a uCloudIsles.
  */
 export const DEEP_CLOUD_GLSL = `
+  uniform sampler2D uCloudIsles;
   float cloudField(vec2 uv, float high, float lod){
-    float v = textureLod(uCloudTex, uv, lod).r + (textureLod(uCloudTex, uv * ${DETAIL_FREQ.toFixed(1)}, lod + 2.3).r - 0.5) * ${DETAIL}
-      + (textureLod(uCloudTex, uv * 17.0 + high * 0.21, lod + 4.1).r - 0.5) * 0.09 * high;
+    // r = vzor mraků jako uCloudTex, g = hladina, na které se ostrůvek spojí s velkým mrakem, i s okolím ostrůvku;
+    // jinde je g nad vzorem, takže velký mrak zůstává celý (render/ultraClouds.ts)
+    vec2 field = textureLod(uCloudIsles, uv, lod).rg;
+    float core = field.r - uCover;
+    if (core < -0.18) return 0.0; // tady drobný šum mrak přidat nemůže
+    // osamělý ostrůvek 0–1: řídký, nízký a s roztřepeným okrajem; plná výška a hustota by z něj udělaly hladké vejce
+    float small = smoothstep(-0.03, 0.08, uCover - field.g), torn = small * smoothstep(-0.1, -0.02, core);
+    float v = core + (textureLod(uCloudTex, uv * ${DETAIL_FREQ.toFixed(1)} + vec2(0.3, -0.3) * high * small, lod + 2.3).r - 0.5) * (${DETAIL} + 0.4 * torn)
+      + (textureLod(uCloudTex, uv * 17.0 + high * 0.21, lod + 4.1).r - 0.5) * (0.09 * high + 0.2 * torn);
     // zaoblený vršek: s výškou zbývá jen jádro kupy
-    return smoothstep(-0.05, ${(EDGE * 0.85).toFixed(3)}, v - uCover - 0.3 * high * high);
+    return smoothstep(-0.05, ${(EDGE * 0.85).toFixed(3)} + 0.25 * small, v - 0.4 * small * max(0.0, field.r - field.g) - (0.3 + 1.5 * small) * high * high) * (1.0 - 0.75 * small);
   }
   vec3 deepClouds(vec3 d, vec3 sun){
     float slope = 1.0 / (max(d.y, 0.0) + ${BEND}), lod = max(0.0, log2(uCloudCam.y * slope * slope * 0.00004));

@@ -124,8 +124,9 @@ describe('mosty ve vydaných datech', () => {
     });
   });
 
-  it('hrubé úrovně severního vjezdu na Kampu nepřesáhnou nad vodu o víc než 0,5 m', () => {
+  preparedTest('hrubé úrovně severního vjezdu na Kampu nepřesáhnou nad vodu o víc než 0,5 m', 4, function* () {
     bridges.buildCoarse(Infinity);
+    yield;
     const [ax, az] = base.bridges.find((r) => r.id === 28702005)!.p, step = 0.25, points = mesh.geometry.attributes.position, index = mesh.geometry.index!;
     const { cells } = bridges as unknown as { cells: { levels: number[] }[] };
     /** půdorys úrovně do 40 m od vjezdu v bodech po 0,25 m */
@@ -148,6 +149,7 @@ describe('mosty ve vydaných datech', () => {
     };
     const fine = plan(1), near = [-2, -1, 0, 1, 2].flatMap((x) => [-2, -1, 0, 1, 2].filter((z) => Math.hypot(x, z) <= 2).map((z) => [x, z]));
     for (const level of [2, 3]) {
+      yield;
       let wet = 0;
       for (const key of plan(level)) {
         const [x, z] = key.split(',').map(Number);
@@ -157,6 +159,7 @@ describe('mosty ve vydaných datech', () => {
       }
       expect(wet).toBeGreaterThan(100);
     }
+    yield;
   });
 
   it('z Petřínské rozhledny k východu mají nejvýš 26 tisíc trojúhelníků a žádný nezmizí', () => {

@@ -14,7 +14,8 @@ import { toLocal } from '../geo/proj';
 import type { Buildings } from '../world/Buildings';
 import type { WorldStream, LoadedTile } from '../world/WorldStream';
 import { isOpenCanopy } from '../world/openCanopy';
-import { formatKc, hash01 } from '../core/util';
+import { isHiddenBuilding, UNDERPASS_HIDDEN_DOORS } from '../world/landmarkRules';
+import { formatKc, hash01, pointInRing } from '../core/util';
 import { isOpenAt, petrinTowerHours } from '../attractions/calendar';
 import { tileOf, tileKey } from '../data/worldCodec.mjs';
 import { gymDoors } from '../interiors/gymDoors';
@@ -70,7 +71,6 @@ const GATE_REACH = 60;
 const DOOR_STEPS = [DOOR_STEP, 0.45];
 /** čas na ověřování dveří v jednom snímku (ms) */
 const CHECK_BUDGET_MS = 1;
-
 /** name = vlastní jméno (OSM, památka); bez něj se zobrazí přeložený typ interiéru */
 export interface Door { gallery?: boolean; buildingId?: number; lodging?: Property; x: number; z: number; type: InteriorType | typeof FANTA_HALL | typeof MUNICIPAL_INTERIOR; name: string | null; seed: number; /** ID bodu v OSM; `seed` se může u dvou míst shodovat */ poi?: number; footprint?: readonly [number, number]; landmark?: Landmark; tile: string; venue?: VenueEntrance }
 
@@ -459,14 +459,25 @@ export class Places {
     // budovy dlaždice a okolí do mřížky 50 m (podle prvního vrcholu, jako dřív); snap() hledá v buňkách ±1 kolem
     // POI uvnitř dlaždice, stačí tedy okraj 100 m, pro body sousedů u přesahujících domů (resnapBorder) víc (infosNear přidává k r ještě 300 m)
     const grid: BuildingGrid = new Map();
+    const hiddenUnderpass: { p: ArrayLike<number> }[] = [];
     const cx = (t.rect.minX + t.rect.maxX) / 2, cz = (t.rect.minZ + t.rect.maxZ) / 2;
     for (const b of this.buildings.infosNear(cx, cz, 150)) {
       const p = b.rec.p;
       const k = cellKey(Math.floor(p[0] / 50), Math.floor(p[1] / 50));
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < p.length; i += 2) { if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i]; if (p[i + 1] < z0) z0 = p[i + 1]; if (p[i + 1] > z1) z1 = p[i + 1]; }
+      // Stejná mřížka slouží i resnapBorder, skrytá stavba pod mostovkou se proto nevrátí ani od sousední dlaždice.
+      if (UNDERPASS_HIDDEN_DOORS.has(b.rec.id) && isHiddenBuilding(b.rec)) {
+        hiddenUnderpass.push({ p });
+        continue;
+      }
       (grid.get(k) ?? grid.set(k, []).get(k)!).push({ id: b.rec.id, p, x0, z0, x1, z1, raised: (b.rec.minH ?? 0) > 2.5, canopy: isOpenCanopy(b.rec) });
     }
+    // POI skryté stavby a dveře na zbylém přístřešku se stejným půdorysem nemají po skrytí zůstat na vozovce.
+    const lostWithHidden = (x: number, z: number, host?: ArrayLike<number>) =>
+      hiddenUnderpass.some((h) => pointInRing(x, z, h.p)
+        || host !== undefined && host.length === h.p.length && host.length >= 2
+          && Math.abs(host[0] - h.p[0]) < 0.05 && Math.abs(host[1] - h.p[1]) < 0.05);
     const supplement = LODGING_ENTRANCES.filter(p => p.tile === t.key && !t.data.pois.some(q => q.id === p.id));
     const trainingSites = gymDoors.filter(p => p.tile === t.key && !t.data.pois.some(q => q.id === p.id && q.k === p.k));
     const pois = supplement.length || trainingSites.length ? [...t.data.pois, ...supplement, ...trainingSites] : t.data.pois;
@@ -484,8 +495,10 @@ export class Places {
       const fixed = venue ? !venue.snap : poi.k === 'botel' || poi.k === 'camp_site';
       const seed = poiSeed(poi.id);
       add(x, z, (grid) => {
+        if (lostWithHidden(x, z)) return null;
         const s = fixed ? { x, z, footprint: undefined, id: undefined } : this.snap(x, z, grid);
         if (!s) return null;
+        if ('p' in s && lostWithHidden(x, z, s.p)) return null;
         const rating = poi.k === 'hotel' ? hotelClass(poi.id, this.hotelRatings[String(poi.id)], x, z, s.footprint) : undefined;
         const lodging: Property | undefined = lodgingKind(poi.k)
           ? { id: poi.id, kind: poi.k, ...(rating && { stars: rating.stars, starsSource: rating.source }) } : undefined;

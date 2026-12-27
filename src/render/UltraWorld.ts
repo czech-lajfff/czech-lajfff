@@ -1,9 +1,10 @@
 // Světlo a odlesky města v Ultra. Modul se stahuje spolu s UltraPipeline jen v Ultra (SceneView.ts).
-import { Color, Fog, MathUtils, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { Color, Fog, MathUtils, RGFormat, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import { colorToScene } from './displaySpace';
 import { airLook, clearFogNear } from './ultraAir';
 import type { AirFrame } from './UltraPipeline';
-import type { Sky } from '../world/Environment';
+import { CLOUD_NOISE, cloudTexture, type Sky } from '../world/Environment';
+import { cloudIsles, sunCover } from './ultraClouds';
 import { floodFill, ultraFlood } from '../world/floodlight';
 import { lampUniforms } from '../world/lampLight';
 import { applyUltraLight, blueHour, blueLate, duskUniform, lateUniform } from './ultraLight';
@@ -36,6 +37,10 @@ export class UltraWorld {
 
   private readonly frame: AirFrame = { look: airLook(30, 0), sunDir: new Vector3(), sunLight: new Color(), skyLight: new Color(), glow: new Color(), glowDir: new Vector3(), ground: 0, rain: 0, tunnel: 0, shadows: null };
 
+  /** vzor mraků s hladinou ostrůvků; malé osamělé mraky jsou podle ní řídké a roztřepené */
+  private readonly islesData = cloudIsles(CLOUD_NOISE);
+  private readonly isles = cloudTexture(this.islesData, RGFormat);
+  private readonly sunCover = sunCover(CLOUD_NOISE, this.islesData);
   private off: readonly UltraPart[] = [];
   private enabled = false;
   private readonly grey = new Color();
@@ -43,6 +48,7 @@ export class UltraWorld {
   private readonly size = new Vector2();
 
   constructor(private renderer: WebGLRenderer, private ctx: UltraWorldContext) {
+    ctx.sky.skyUniforms.uCloudIsles.value = this.isles; // odlesky kreslí oblohu hned při vzniku
     this.reflections = new SkyReflections(renderer, ctx.sky);
     this.shadows = new UltraShadows(ctx.scene, ctx.sky);
     this.snow = new UltraSnow(ctx.scene, ctx.weather);
@@ -53,7 +59,7 @@ export class UltraWorld {
     const { scene, camera } = this.ctx;
     this.enable();
     this.shadows.update(camera);
-    try { return this.renderer.compileAsync(scene, camera); } finally { this.enabled = false; scene.environment = null; this.shadows.remove(); this.snow.remove(); this.ctx.sky.setUltra(false); }
+    try { return this.renderer.compileAsync(scene, camera); } finally { this.enabled = false; this.syncSun(); scene.environment = null; this.shadows.remove(); this.snow.remove(); this.ctx.sky.setUltra(false); }
   }
 
   /** vypnuté prvky nastavení; podrobné stíny přidají nebo uberou světla, shadery města se proto při změně přeloží */
@@ -61,6 +67,14 @@ export class UltraWorld {
     this.off = off;
     this.ctx.sky.skyUniforms.uDeepClouds.value = off.includes('clouds') ? 0 : 1;
     if (this.enabled) this.place();
+    this.syncSun();
+  }
+
+  /** přímé světlo slábne s kotoučem, jak zachází za nakreslený mrak; ploché mraky a ostatní úrovně nechávají výpočet v počasí */
+  private syncSun(): void {
+    const w = this.ctx.weather;
+    if (this.enabled && !this.off.includes('clouds')) w.sunCover = this.sunCover;
+    else if (w.sunCover === this.sunCover) w.sunCover = null;
   }
 
   private place(): void {
@@ -72,6 +86,7 @@ export class UltraWorld {
     this.ctx.scene.environment = this.reflections.texture;
     this.enabled = true;
     this.place();
+    this.syncSun();
     this.ctx.sky.setUltra(true);
   }
 
@@ -131,10 +146,14 @@ export class UltraWorld {
   }
 
   dispose(): void {
+    this.enabled = false;
+    this.syncSun();
     this.ctx.scene.environment = null;
     this.ctx.sky.setUltra(false);
     this.reflections.dispose();
     this.shadows.dispose();
     this.snow.dispose();
+    this.ctx.sky.skyUniforms.uCloudIsles.value = null;
+    this.isles.dispose();
   }
 }

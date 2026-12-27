@@ -13,7 +13,9 @@ import { MODEL_PANE, addShopRooms, ROOM_STEP } from '../../src/world/shopRooms';
 import { SHOP_PACK_MIN } from '../../src/world/shopFrontPlan';
 import { PASSAGE_H, PASSAGE_PLASTER, inPassage } from '../../src/world/passageShape';
 import { pointInRing } from '../../src/core/util';
-import { WIEHL, WIEHL_EAVE, wiehlFront, wiehlRoof } from '../../src/world/wiehl';
+import { placeHouseNumbers } from '../../src/world/houseNumberLayout';
+import { drawnDoors } from '../../src/world/doorFronts';
+import { WIEHL, WIEHL_DOOR, WIEHL_DOOR_EDGE, WIEHL_EAVE, WIEHL_GABLE_EDGES, WIEHL_GROUND_DEPTH, wiehlFront, wiehlGableProfile, wiehlGableSpecs, wiehlGroundOpenings, wiehlRoof } from '../../src/world/wiehl';
 
 it('Wiehlův dům před načtením IPR a po něm zachová polohu lucerny a všech svítících polí', () => {
   const read = path => Uint8Array.from(readFileSync('public/data/'+path)).buffer;
@@ -79,7 +81,7 @@ it('Wiehlův dům před načtením IPR a po něm zachová polohu lucerny a všec
     }
     if (u === PASSAGE_PLASTER[0] && v === PASSAGE_PLASTER[1]) expect(kind).toBe(0);
   }
-  expect(shops).toBe(12*4);
+  expect(shops).toBe(11*4);
   expect(upper).toBeGreaterThan(12*4);
   expect(extra).not.toEqual(before);
 });
@@ -155,13 +157,13 @@ it('arkýř a všechny tři štíty dosedají na zeď bez zásahu do sousedních
   }
   for (const tile of [undefined,[0,1]]) {
     const faces = triangles(g=>wiehlRoof(g,p,WIEHL_EAVE,tile));
-    for (const i of [0,6]) {
+    for (const i of [0,4,6]) {
       const sides = local(faces,i).filter(face=>face.some(([,y,d])=>Math.abs(y-WIEHL_EAVE)<0.001 && d < 0)
         && face.some(([,y,d])=>Math.abs(y-WIEHL_EAVE)<0.001 && d > 0));
       const feet = sides.flat().filter(([,y,d])=>Math.abs(y-WIEHL_EAVE)<0.001 && Math.abs(d-0.08)<0.001);
       const ends = [...new Set(feet.map(([s])=>s))].sort((a,b)=>a-b);
-      expect(ends).toHaveLength(i === 0 ? 4 : 2);
-      for (let j=0;j<ends.length;j+=2) expect(ends[j+1]-ends[j]).toBeCloseTo(5.3,3);
+      expect(ends).toHaveLength(2);
+      expect(ends[1]-ends[0]).toBeCloseTo(i === 4 ? 6.0 : 5.3, 3);
     }
   }
 });
@@ -233,4 +235,150 @@ it('průchod z Vodičkovy je volný mezi výlohami před načtením IPR i po ně
     return panes.sort((l,r)=>l-r);
   };
   expect(front(roof)).toEqual(front(undefined));
+});
+
+it('domovní dveře a tabulky s číslem do Vodičkovy leží volně před kamenným obkladem', () => {
+  const read = path => Uint8Array.from(readFileSync('public/data/' + path)).buffer;
+  const tile = decodeTile(read('world/t_0_1.bin'));
+  const idx = tile.buildings.findIndex(b => b.id === WIEHL);
+  const rec = tile.buildings[idx];
+  const roads = decodeBase(read('world/base.bin')).passages.filter(isBuildingPassage);
+  const terrain = decodeTerrain(unpackTerrainSync(read('terrain.bin')));
+  const streetHeight = (x, z) => sampleHeight(terrain, x, z);
+  const heights = Array.from({ length: rec.p.length / 2 }, (_, i) => streetHeight(rec.p[2 * i], rec.p[2 * i + 1]));
+  const base = Math.min(...heights), top = Math.max(...heights) + rec.h;
+  const passage = passagePlanner(roads, streetHeight)([rec.p, ...(rec.holes ?? [])]);
+  const info = { rec, base, top, passage, streetHeight };
+  const placed = tile.buildings.map((r, i) => i === idx ? info : { rec: r, base, top: base + r.h });
+  const records = (tile.houseNumbers ?? []).filter(h => h.building === idx);
+  expect(records).toHaveLength(2);
+  const plates = placeHouseNumbers(records, placed);
+  expect(plates.filter(p => p.text === '792')).toHaveLength(2);
+  expect(plates.some(p => p.text === '40')).toBe(true);
+  expect(plates.some(p => p.text === '34')).toBe(true);
+  expect(WIEHL_GROUND_DEPTH).toBeLessThan(0.02);
+  const [ax, az, bx, bz] = rec.p.slice(0, 4), len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+  const vodickova = plates.filter(p => p.text === '40' || (p.text === '792' && Math.hypot(p.x - (ax + ux * 9.85), p.z - (az + uz * 9.85)) < 1));
+  expect(vodickova).toHaveLength(2);
+  const openings = wiehlGroundOpenings(len, 0, passage.opens[0][0]);
+  for (const plate of vodickova) {
+    const s = (plate.x - ax) * ux + (plate.z - az) * uz;
+    for (const o of openings) {
+      if (plate.y - base + 0.1 > o.y0 && plate.y - base - 0.1 < o.y1)
+        expect(s < o.u0 - 0.1 || s > o.u1 + 0.1).toBe(true);
+    }
+  }
+  const doors = drawnDoors(info);
+  expect(doors).toHaveLength(1);
+  const mid = (WIEHL_DOOR[0] + WIEHL_DOOR[1]) / 2;
+  expect(WIEHL_DOOR_EDGE).toBe(0);
+  expect(doors[0].x).toBeCloseTo(ax + ux * mid, 4);
+  expect(doors[0].z).toBeCloseTo(az + uz * mid, 4);
+});
+
+it('zadní stěny všech tří štítů vůči místní krytině a uzavřené horní i zadní plochy nárožního štítu (LOD0 i LOD1)', () => {
+  const read = path => Uint8Array.from(readFileSync('public/data/' + path)).buffer;
+  const file = 't_0_1.bin';
+  const rec = decodeTile(read('world/' + file)).buildings.find(b => b.id === WIEHL);
+  const roof = fitIprRoof(rec, decodeIprTile(read('ipr-3d/' + roofFile(file)), 0, 1).get(1235), 12.185);
+  const { p } = rec;
+  // Místní výška skutečného trojúhelníku krytiny ležícího pod bodem (x, z) v půdorysu.
+  const triY = ([a, b, c], x, z) => {
+    const v0x = c[0] - a[0], v0z = c[2] - a[2], v1x = b[0] - a[0], v1z = b[2] - a[2];
+    const v2x = x - a[0], v2z = z - a[2], den = v0x * v1z - v1x * v0z;
+    if (Math.abs(den) < 1e-10) return null;
+    const u = (v2x * v1z - v1x * v2z) / den, v = (v0x * v2z - v2x * v0z) / den;
+    return u >= -1e-4 && v >= -1e-4 && u + v <= 1 + 1e-4 ? a[1] + u * (c[1] - a[1]) + v * (b[1] - a[1]) : null;
+  };
+  const localRoofY = (x, z) => {
+    for (const set of [roof.near, roof.far]) {
+      let best = null;
+      for (const t of set) { const y = triY(t, x, z); if (y !== null && (best === null || y > best)) best = y; }
+      if (best !== null) return best;
+    }
+    return null;
+  };
+  // Největší převýšení vodorovné úsečky A → B nad místními trojúhelníky krytiny (vzorky i průsečíky hran v půdorysu).
+  const maxOverSegment = (ax, az, bx, bz, wy) => {
+    const ts = [0, 1];
+    for (let k = 1; k < 24; k++) ts.push(k / 24);
+    for (const [a, b, c] of roof.near) {
+      for (const [p0, p1] of [[a, b], [b, c], [c, a]]) {
+        const rx = bx - ax, rz = bz - az, sx = p1[0] - p0[0], sz = p1[2] - p0[2];
+        const den = rx * sz - rz * sx;
+        if (Math.abs(den) < 1e-10) continue;
+        const t = ((p0[0] - ax) * sz - (p0[2] - az) * sx) / den;
+        const u = ((p0[0] - ax) * rz - (p0[2] - az) * rx) / den;
+        if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+      }
+    }
+    let maxOver = -Infinity, covered = 0;
+    for (const t of ts) {
+      const ry = localRoofY(ax + (bx - ax) * t, az + (bz - az) * t);
+      if (ry === null) continue;
+      covered++;
+      maxOver = Math.max(maxOver, wy - ry);
+    }
+    return { maxOver, covered, total: ts.length };
+  };
+  for (const tile of [undefined, [0, 1]]) {
+    const faces = [], pts = [];
+    wiehlRoof({
+      setColor() {},
+      vert(x, y, z, nx, ny, nz) { return pts.push([x, y, z, nx, ny, nz]) - 1; },
+      tri(a, b, c) { faces.push([pts[a], pts[b], pts[c]]); },
+    }, p, roof.eave, tile);
+    // Rámec každé hrany přesně podle portalParts: A = [p[i+2], p[i+3]], B = [p[i], p[i+1]], normála ven = (−uz, ux).
+    for (const i of WIEHL_GABLE_EDGES) {
+      const ax = p[i + 2], az = p[i + 3], bx = p[i], bz = p[i + 1], len = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / len, uz = (bz - az) / len, nx = -uz, nz = ux;
+      const cx = (ax + bx) / 2, cz = (az + bz) / 2;
+      const spec = wiehlGableSpecs(i, len)[0], prof = wiehlGableProfile(spec.width, spec.hs);
+      const x = spec.centre - len / 2;
+      const toW = (s, d) => [cx + ux * s + nx * d, cz + uz * s + nz * d];
+      const tiers = [
+        ['T1', prof.u, 0, prof.y1],
+        ['T2', prof.u2, prof.y1, prof.y2],
+        ['T3', prof.u3, prof.y2, prof.y3],
+      ];
+      // Najdi skutečnou zadní hloubku každého stupně přímo z jeho bočních stěn (dotýkají se čela d = 0,08).
+      for (const [label, hw, y0, yTop] of tiers) {
+        const sideFaces = faces.filter(f => {
+          const nDotU = Math.abs(f[0][3] * ux + f[0][5] * uz);
+          if (nDotU < 0.95) return false;
+          const ds = f.map(v => (v[0] - cx) * nx + (v[2] - cz) * nz);
+          const ss = f.map(v => Math.abs((v[0] - cx) * ux + (v[2] - cz) * uz - x));
+          const ys = f.map(v => v[1] - roof.eave);
+          return ds.some(d => Math.abs(d - 0.08) < 0.02) &&
+            ss.every(s => Math.abs(s - hw) < 0.02) &&
+            Math.max(...ys) <= yTop + 0.02 && Math.min(...ys) >= y0 - 0.02;
+        });
+        expect(sideFaces.length, `hrana ${i} ${label} bez bočních stěn`).toBeGreaterThan(0);
+        const backD = Math.min(...sideFaces.flat().map(v => (v[0] - cx) * nx + (v[2] - cz) * nz));
+        const [a0x, a0z] = toW(x - hw, backD), [a1x, a1z] = toW(x + hw, backD);
+        const res = maxOverSegment(a0x, a0z, a1x, a1z, roof.eave + yTop);
+        if (i === 4) {
+          // Nárožní štít je tenká štítová zeď (hloubka do 0,25 m), T1/T2 pod krytinou, T3 smí vystoupit jen u vnější hrany (≤ 0,30 m).
+          expect(res.covered, `hrana 4 ${label} nekrytá`).toBe(res.total);
+          expect(res.maxOver, `hrana 4 ${label} přesah`).toBeLessThanOrEqual(label === 'T3' ? 0.30 : 0);
+          expect(Math.abs(backD), `hrana 4 ${label} hloubka`).toBeLessThanOrEqual(0.25);
+        } else if (res.covered > 0) {
+          // U hran 6 a 0 část vzorků T2/T3 na hraně 6 leží nad vnitřním otvorem bez trojúhelníku v near i far; kryté musí být pod střechou.
+          expect(res.maxOver, `hrana ${i} ${label} přesah`).toBeLessThanOrEqual(0);
+        }
+      }
+      if (i === 4) {
+        // Zadní stěna všech 3 stupňů musí být uzavřená v LOD0 i LOD1 (normála dovnitř −nx, −nz).
+        const backs = faces.filter(f => f[0][3] * nx + f[0][5] * nz < -0.95 && f[0][1] > roof.eave - 0.01 &&
+          Math.hypot((f[0][0] + f[1][0] + f[2][0]) / 3 - cx, (f[0][2] + f[1][2] + f[2][2]) / 3 - cz) < 4);
+        expect(backs.length).toBeGreaterThanOrEqual(6);
+        if (tile) {
+          // V LOD1 musejí být uzavřené i horní plochy všech 3 stupňů (ny > 0,99).
+          const tops = faces.filter(f => f[0][4] > 0.99 && f[0][1] > roof.eave + 0.5 &&
+            Math.hypot((f[0][0] + f[1][0] + f[2][0]) / 3 - cx, (f[0][2] + f[1][2] + f[2][2]) / 3 - cz) < 4);
+          expect(tops.length).toBeGreaterThanOrEqual(6);
+        }
+      }
+    }
+  }
 });

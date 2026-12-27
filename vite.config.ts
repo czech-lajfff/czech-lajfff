@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -327,6 +328,7 @@ export default defineConfig({
     tramSupportsPackPlugin(),
   ],
   worker: { plugins: () => [terrainZlibBrowserPlugin(), iprRegistryPackPlugin()] },
+  test: { setupFiles: ['tests/lib/yieldBetweenTests.ts'] },
   // Jen vývojový server. Závislost nalezená až za běhu (worker, odložený modul) by uprostřed testu znovu načetla hru.
   // Vstupy jsou vyjmenované: bez nich Vite prochází všechna HTML v repu a na stránce, kterou neumí přeložit
   // (tools/physics-lab), přípravu vzdá celou. Úplnost seznamu hlídá tests/unit/viteOptimizeDeps.test.ts.

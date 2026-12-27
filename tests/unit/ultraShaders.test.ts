@@ -1,8 +1,9 @@
-import { Color, DataTexture, BufferGeometry, Float32BufferAttribute, ShaderLib, Vector2, Vector4, type Material, type Mesh, type MeshStandardMaterial, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { Bone, Color, DataTexture, Skeleton, Sphere, BufferGeometry, Float32BufferAttribute, ShaderLib, Vector2, Vector4, type Material, type Mesh, type MeshStandardMaterial, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CounterWork, type CounterItem } from '../../src/people/ultra/ultraCounter';
 import { glassesMesh } from '../../src/people/ultra/ultraGlasses';
 import * as materials from '../../src/people/ultra/ultraMaterials';
+import { ShadeMesh } from '../../src/people/ultra/ultraShade';
 import { RiderHands } from '../../src/people/ultra/ultraRiders';
 import { PALETTE_SIZE } from '../../src/people/rig';
 import type { UltraBodyData } from '../../src/people/ultra/ultraAssets';
@@ -131,6 +132,20 @@ describe('shadery postav Ultra', () => {
       expect(Object.keys(sh.uniforms)).toEqual(['uSeat', 'uSeatSide', ...(cut ? ['uLap', 'uLapHip', 'uLapTop'] : []), ...('legs' in sits ? ['uSkirtLen', 'uSkirtNear', 'uSkirtFar'] : [])]);
       if ('legs' in sits) for (const glsl of [sh.vertexShader, cloth.vertexShader]) { expect(glsl).toContain('#define SKIRT_LEGS'); expect(glsl.match(/void skirtDrape/g)).toHaveLength(1); }
     }
+  });
+  it('předek bundy a kabátu se posouvá stejně v obraze, ve stínu vsedě i ve společném stínu', () => {
+    const wear = { fabric: 'wool' as const, pattern: 'plain' as const, closed: { color: palette[0], buttons: true, gap: Array<number>(20).fill(0.03) }, lapels: true, k: 0.9, shoulder: 1.3 }, lap = { sit: { value: 0 }, hip: 0.9, k: 1 };
+    const build = (m: Material, lib: 'depth' | 'standard') => { const sh = { uniforms: {}, vertexShader: ShaderLib[lib].vertexShader, fragmentShader: ShaderLib[lib].fragmentShader } as unknown as WebGLProgramParametersWithUniforms; m.onBeforeCompile(sh, null as unknown as WebGLRenderer); return sh; };
+    const image = build(materials.clothMaterial(palette, tex, tex, { weave: 30, bump: 0.2, folds, seat, lap, wear }), 'standard'), sitting = build(materials.seatDepth(seat, lap, wear), 'depth'), bone = new Bone(), shade = new ShadeMesh([], new Skeleton([bone]), new Sphere(), { value: false }, wear), standing = build(shade.customDepthMaterial!, 'depth');
+    for (const sh of [image, sitting, standing]) {
+      expect(sh.vertexShader.split(materials.FRONT_SHIFT)).toHaveLength(2);
+      for (const u of ['uGap', 'uLapels', 'uClosed', 'uWearAt']) expect(sh.uniforms[u].value, u).toEqual(image.uniforms[u].value);
+    }
+    // pořadí se záhybem šosu je v obou stejné
+    const call = 'frontShift(position, normal, aMeta.x, aMeta.w, transformed, turned)', order = (glsl: string) => glsl.indexOf(call) > glsl.indexOf('lapDown);');
+    expect(image.vertexShader).toContain(call); expect(sitting.vertexShader).toContain(call); expect(order(sitting.vertexShader)).toBe(order(image.vertexShader));
+    expect(image.uniforms.uLapels.value).toBe(1); expect(image.uniforms.uClosed.value).toBe(2);
+    shade.dispose();
   });
   it('šála má vleže stejný posun v obraze i ve stínu', () => {
     const hang = { y: 1.4, k: 1 }, move = (glsl: string) => glsl.slice(glsl.indexOf('float rests'), glsl.indexOf('aGap * rests'));

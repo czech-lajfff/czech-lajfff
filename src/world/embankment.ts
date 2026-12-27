@@ -85,31 +85,33 @@ export function fitQuays(data: TerrainData, water: AreaRec[], bridges: readonly 
   const tiles = river ? quayTiles(river) : new Map<string, Span[]>(), walls = [...tiles.values()].flat();
   const under = underWalk(data, walls, bridges.find(b => b.id === LOW_WALK)?.p);
   const before = { ...data, heights: data.heights.slice() }, land = (x: number, z: number) => sampleHeight(before, x, z);
-  liftQuayStreet(data, walls, under(quayCrown(walls, land)), (x, z) => bridges.some(({ p, w }) => {
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
-      if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < w / 2 + 12) return true;
-    }
-    return false;
-  }), (x, z) => pointInRing(x, z, river!.p), river ? bareShore(river) : []);
+  const nearBridge = bridges.map(({ p, w }) => withinOf(p, w / 2 + 12));
+  liftQuayStreet(data, walls, under(quayCrown(walls, land)), (x, z) => nearBridge.some(near => near(x, z)), (x, z) => pointInRing(x, z, river!.p), river ? bareShore(river) : []);
   const plain = quayCrown(walls, land, (x, z) => sampleHeight(data, x, z)), street = streetWall(marks);
   return { river, tiles, crown: under((s, width) => Math.max(plain(s, width), street(s, width))), street };
 }
-/** Lávka podél zdi pod Čechovým mostem (OSM) a výška koruny pod ní; mostovka je ve výšce 6,7 m, ulice za zdí o 2 m výš. */
-const LOW_WALK = 141493836, WALK_TOP = 5.9;
-/** Zem a koruna pod lávkou zůstanou pod mostovkou; od ní koruna k ulici stoupá v poměru 1 : 2. */
-function underWalk(data: TerrainData, walls: readonly Span[], p: ArrayLike<number> = []): (crown: Crown) => Crown {
-  const near = (x: number, z: number, r: number) => {
+/** Je bod blíž než `r` k lomené čáře? Obálka čáry vyřadí vzdálené body bez počítání po úsecích. */
+function withinOf(p: ArrayLike<number>, r: number): (x: number, z: number) => boolean {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i + 1 < p.length; i += 2) { x0 = Math.min(x0, p[i] - r); x1 = Math.max(x1, p[i] + r); z0 = Math.min(z0, p[i + 1] - r); z1 = Math.max(z1, p[i + 1] + r); }
+  return (x, z) => {
+    if (x < x0 || x > x1 || z < z0 || z > z1) return false;
     for (let i = 0; i + 3 < p.length; i += 2) {
       const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
       if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < r) return true;
     }
     return false;
   };
-  const at = walls.flatMap(({ a, b, width }) => width ? [] : [0, 0.2, 0.4, 0.6, 0.8, 1].map(t => between(a, b, t))).filter(v => near(v.x, v.z, 6)).map(v => v.s);
+}
+/** Lávka podél zdi pod Čechovým mostem (OSM) a výška koruny pod ní; mostovka je ve výšce 6,7 m, ulice za zdí o 2 m výš. */
+const LOW_WALK = 141493836, WALK_TOP = 5.9;
+/** Zem a koruna pod lávkou zůstanou pod mostovkou; od ní koruna k ulici stoupá v poměru 1 : 2. */
+function underWalk(data: TerrainData, walls: readonly Span[], p: ArrayLike<number> = []): (crown: Crown) => Crown {
+  const near = withinOf(p, 6), wide = withinOf(p, 8);
+  const at = walls.flatMap(({ a, b, width }) => width ? [] : [0, 0.2, 0.4, 0.6, 0.8, 1].map(t => between(a, b, t))).filter(v => near(v.x, v.z)).map(v => v.s);
   if (!at.length) return crown => crown;
   data.heights.forEach((y, k) => {
-    if (y > WALK_TOP && near(data.x0 + k % data.nx * data.cell, data.z0 + Math.floor(k / data.nx) * data.cell, 8)) data.heights[k] = WALK_TOP;
+    if (y > WALK_TOP && wide(data.x0 + k % data.nx * data.cell, data.z0 + Math.floor(k / data.nx) * data.cell)) data.heights[k] = WALK_TOP;
   });
   return crown => (s, width) => at.reduce((y, v) => Math.min(y, WALK_TOP + Math.abs(s - v) / 2), crown(s, width));
 }

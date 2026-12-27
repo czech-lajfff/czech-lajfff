@@ -67,7 +67,7 @@ describe('hlášení chyb', () => {
 
 const gpu = {
   started: false, interior: false, flight: false, hidden: false, lastFrameAt: 0,
-  width: 1920, height: 1080, pixelRatio: 1.5, scale: 0.75, fallback: false, loadingStep: null,
+  width: 1920, height: 1080, pixelRatio: 1.5, scale: 0.75, fallback: false, loadingStep: null, titleFrames: 0,
 };
 
 const lost = (statusMessage = '') => Object.assign(new Event('webglcontextlost'), { statusMessage });
@@ -109,13 +109,13 @@ describe('ztráta grafiky', () => {
   });
 
   it('uchová stav při události a očistí zprávu ještě před otevřením hlášení', () => {
-    const state = { ...gpu, flight: true, hidden: true, lastFrameAt: 100, fallback: true };
+    const state = { ...gpu, flight: true, hidden: true, lastFrameAt: 100, fallback: true, titleFrames: 7 };
     const loss = captureGpuLoss(state, lost('GPU 14.42, 50.08 a@example.cz'), null, 345);
     state.hidden = false;
     state.width = 800;
     expect(loss).toMatchObject({ status: 'GPU # [e-mail]', mayLower: false });
     const text = input(new ErrorLog(), '', loss);
-    for (const part of ['přelet kamery', '1920 × 1080 px', '1.50×', '75 %', 'skrytá', '245 ms', 'Náhradní úroveň: ano']) expect(text).toContain(part);
+    for (const part of ['přelet kamery', '1920 × 1080 px', '1.50×', '75 %', 'skrytá', '245 ms', 'Snímky před vstupem do města: 7', 'Náhradní úroveň: ano']) expect(text).toContain(part);
     expect(text).not.toMatch(/14.42|50.08|a@example.cz/);
     expect(captureGpuLoss({ ...gpu, started: true }, lost(), null).phase).toBe('simulation');
     expect(captureGpuLoss({ ...gpu, started: true, interior: true }, lost(), null).phase).toBe('interior');

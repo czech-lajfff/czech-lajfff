@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { cloudDensity, cloudNoise, cloudThreshold, cloudUv, CLOUD_SIZE, CLOUD_TILE, LIT_COVER } from '../../src/city/clouds';
+import { cloudDensity, cloudNoise, cloudThreshold, cloudUv, CLOUD_SIZE, CLOUD_TILE, DEEP_CLOUD_GLSL, LIT_COVER } from '../../src/city/clouds';
 import { flashAt, flashPower, nextStrike, strikeGap, thunderDelay, thunderGain, thunderLength } from '../../src/city/storm';
-import { mulberry32 } from '../../src/core/util';
+import { mulberry32, smoothstep } from '../../src/core/util';
 import { WEATHER_PARAMS } from '../../src/city/weatherModel';
+import { cloudIsles, MIN_CLOUD, openLevels } from '../../src/render/ultraClouds';
 import { Sky } from '../../src/world/Environment';
 
 const noise = cloudNoise();
@@ -53,6 +54,83 @@ describe('okraj mraků v Ultra', () => {
     const cover = f.lastIndexOf('cover = mix(cover,'), stars = f.indexOf('st *= 1.0 - smoothstep(0.03, 0.3, cover)'), add = f.indexOf('c += vec3(st) * open');
     expect(cover).toBeGreaterThan(0); expect(stars).toBeGreaterThan(cover); expect(add).toBeGreaterThan(stars);
     expect(f.slice(f.lastIndexOf('#ifdef', stars), stars)).toMatch(/^#ifdef ULTRA_SKY[^#]*if \(uHdrScene > 0\.5\) $/);
+  });
+});
+
+describe('malé osamělé mraky v Ultra', () => {
+  const level = openLevels(noise), size = Math.sqrt(noise.length);
+  /** velikost souvislého kusu nad prahem pro každý bod (0 = pod prahem) */
+  const areas = (th: number): Uint32Array => {
+    const out = new Uint32Array(noise.length);
+    for (let i = 0; i < noise.length; i++) {
+      if (out[i] || noise[i] <= th) continue;
+      const part = [i]; out[i] = 1;
+      for (let k = 0; k < part.length; k++) {
+        const x = part[k] % size, y = (part[k] - x) / size;
+        for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          const j = ((b + size) % size) * size + (a + size) % size;
+          if (!out[j] && noise[j] > th) { out[j] = 1; part.push(j); }
+        }
+      }
+      for (const j of part) out[j] = part.length;
+    }
+    return out;
+  };
+  it('hladina odliší ostrůvek od velkého mraku při každé oblačnosti', () => {
+    let isles = 0;
+    for (const c of [0.08, 0.2, 0.35, 0.5]) {
+      const th = Math.round(cloudThreshold(c) * 255), area = areas(th);
+      let wrong = 0;
+      for (let i = 0; i < noise.length; i++) {
+        if (!area[i]) continue;
+        if (area[i] < MIN_CLOUD) isles++;
+        if ((area[i] < MIN_CLOUD) !== (level[i] <= th)) wrong++;
+      }
+      expect(wrong, `oblačnost ${c}`).toBe(0);
+    }
+    expect(isles).toBeGreaterThan(100);
+  });
+  /** podíl řidší podoby v bodě vzoru, vzorec je přímo z `cloudField` */
+  const formula = /float small = (.+?), torn/.exec(DEEP_CLOUD_GLSL)![1];
+  const share = new Function('smoothstep', 'uCover', 'field', `return ${formula}`) as (s: typeof smoothstep, cover: number, field: { r: number; g: number }) => number;
+  const both = cloudIsles(noise);
+  const small = (th: number, i: number): number => share(smoothstep, th / 255, { r: both[2 * i] / 255, g: both[2 * i + 1] / 255 });
+  it('řidší podoba platí i pro nižší okolí ostrůvku, takže se neláme v půlce jeho měkkého okraje', () => {
+    expect(noise.every((v, i) => both[2 * i] === v && level[i] <= v)).toBe(true);
+    let edge = 0, weak = 0;
+    for (const c of [0.08, 0.2, 0.35, 0.5]) {
+      const th = cloudThreshold(c) * 255; // jako Weather.ts, nezaokrouhlený
+      for (let i = 0; i < noise.length; i++) {
+        // vršek aspoň 2 stupně nad hladinou, která je už bezpečně pod prahem, ale pata ostrůvku je ještě v dosahu drobného šumu
+        if (noise[i] - level[i] < 2 || level[i] > th - 25 || level[i] < th - 45) continue;
+        const x = i % size, y = (i - x) / size;
+        for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          const j = ((b + size) % size) * size + (a + size) % size;
+          if (noise[j] > level[i]) continue;
+          edge++;
+          if (small(th, j) < 0.9) weak++;
+        }
+      }
+    }
+    expect(edge).toBeGreaterThan(100);
+    expect(weak / edge).toBeLessThan(0.05);
+  });
+  it('velký mrak zůstane celý při každém prahu', () => {
+    // bod patří k velkému mraku, dokud je práh pod jeho hladinou, a podíl řidší podoby s prahem roste: rozhoduje práh těsně pod hladinou
+    let most = 0, inside = 0;
+    for (let i = 0; i < noise.length; i++) { most = Math.max(most, small(level[i], i)); inside = Math.max(inside, small(level[i] - 8, i)); }
+    expect(most).toBeLessThan(0.2);
+    expect(inside).toBeLessThan(0.02);
+  });
+  it('hladina přechází i přes opakující se okraj vzoru', () => {
+    // ostrůvek 3 × 3 v rohu (přes oba okraje) a velký mrak uprostřed
+    const n = 64, v = new Uint8Array(n * n).fill(100), at = (x: number, y: number) => ((y + n) % n) * n + (x + n) % n;
+    for (let y = 18; y < 46; y++) for (let x = 18; x < 46; x++) v[at(x, y)] = 180;
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) v[at(x, y)] = 200;
+    const both = cloudIsles(v), g = (x: number, y: number) => both[2 * at(x, y) + 1];
+    for (const [x, y] of [[0, 0], [-1, -1], [1, -1], [2, 0], [-3, 0], [0, -3], [0, 3]]) expect(g(x, y), `${x}, ${y}`).toBe(100);
+    for (const [x, y] of [[32, 32], [19, 19], [44, 30]]) expect(g(x, y), `${x}, ${y}`).toBeGreaterThan(180);
+    expect(g(10, 10)).toBe(140); // mimo dosah ostrůvku leží hladina nad vzorem
   });
 });
 
