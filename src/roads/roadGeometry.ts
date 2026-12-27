@@ -143,7 +143,7 @@ const YARD_STEP = 0.004;
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const C = {
+export const C = {
   asphaltMajor: hex('#46484c'), asphalt: hex('#515256'), asphaltMinor: hex('#5c5c5d'), sett: hex('#6c665f'), concrete: hex('#86847f'), unpaved: hex('#8a7a62'),
   sidewalk: hex('#a29c93'), curb: hex('#8c8882'), paving: hex('#b2a999'), path: hex('#9a8a70'), cycleway: hex('#7a5a50'), steps: hex('#9c9284'),
   pedestrian: hex('#b7ae9f'), settWalk: hex('#9a958d'), tram: hex('#4d4e51'), white: hex('#e8e6df'), ballast: hex('#635e57'), grassTrack: hex('#758655'), wall: hex('#918675'),

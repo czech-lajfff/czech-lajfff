@@ -128,7 +128,7 @@ Ve vrstvě LOD1 se zbytek ze dvou navazujících kusů kreslí u střech IPR jak
 Měřit čas GPU na samostatné kartě zatím nebylo kde. Ze shaderu: zeď s výzdobou zblízka až 18 + 5 kroků pohledu, 10 kroků stínu
 a 9 vyhodnocení výšky na normálu a kouty; 3–5 vzorků textur. Okno nejvýš 23 + 4 vyhodnocení výšky a jeden průchod místností.
 Počet kroků klesá s velikostí pixelu (nejméně 3) a od 7,5 cm (při 1080p asi 80 m) odpadají; v historickém jádru
-až od 17 cm (asi 180 m), tam je shader nejnáročnější. Textury fasád: 6 vrstev × 2 mapy × 1024², RGBA8 s mipmapami 64 MB na GPU,
+až od 17 cm (asi 180 m), tam je shader nejnáročnější. Textury fasád: 6 vrstev × 2 mapy × 512², RGBA8 s mipmapami 16 MB na GPU,
 2,7 MB ke stažení.
 
 ### Textury ve fragment shaderu

@@ -79,7 +79,7 @@ nahrazuje. Kolize se nemění. Každý most má vlastní test (`ultraCharles`, `
 
 - Jedna památka = 1 až 2 draw cally hlavního průchodu (hmota a výzdoba), k tomu pohyblivé díly orloje. Stín přidá stejný
   počet v každé kaskádě, do které zasahuje.
-- Textury: dvě pole po šesti vrstvách 1024 × 1024 RGBA8 s mipmapami, společná pro všechny památky, asi 67 MB na kartě.
+- Textury: dvě pole po šesti vrstvách 512 × 512 RGBA8 s mipmapami, společná pro všechny památky, asi 17 MB na kartě.
   Stažení povrchů 2,3 MB a soch 2,2 MB, jen v Ultra.
 - Snímková frekvence na samostatné kartě **není změřená**: cloud, kde snímky vznikají, grafickou kartu nemá.
 

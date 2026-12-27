@@ -1,11 +1,17 @@
 # Benchmark nastavení
 
-Dlouhý benchmark (stránka `?benchmark=1`, úrovně i prvky, 2–8 minut) je od 27. 12. 2026 na přání vlastníka zrušený.
-Nahradí ho krátký, asi 30sekundový průlet Prahou s doporučením. Do té doby v aplikaci benchmark není; starý odkaz
-`?benchmark=1` otevře simulaci běžným způsobem.
+Tlačítko **Vyzkoušet (30 s)** ve volbě grafiky při prvním spuštění a v nastavení grafiky spustí asi 30sekundový průlet přímo
+v otevřené simulaci, bez nového načtení; odkaz `?benchmark=1` ho spustí hned po načtení (starý dlouhý benchmark je od
+27. 12. 2026 na přání vlastníka zrušený).
 
-Pro nový benchmark zůstává statistika snímků (`src/benchmark/stats.ts`) a hlášení výsledku (`src/benchmark/report.ts`).
-Zrušená podoba je v historii gitu.
+- Čas dne a počasí má každý záběr stálé (datum zůstává dnešní). Během letu se nic neukládá a činnosti ani zakázky neběží;
+  po skončení se vrátí poloha, čas, počasí i nastavení (`Game.beginFlight`). Z auta a z interiéru se průlet nespustí.
+- Tři záběry po 7,5 s (`flight.ts`): Staroměstské náměstí, Karlův most, průlet k Hradu; vždy ve Vysoké, takže se data Ultra
+  nestahují. Nízký proužek v rohu ukazuje místo a živé FPS, jde přeskočit tlačítkem
+  i klávesou Esc.
+- Doporučení (`recommend.ts`): Výkon pro softwarové kreslení, průměr pod 45 FPS nebo nejhorší 1 % pod 25; Ultra jen se
+  samostatnou kartou, aspoň 57 FPS a procesorem do 9 ms; jinak Vysoká. **Použít** ho uloží stejně jako volba při startu.
+- Na displeji s obnovou 30 Hz vyjde vždy Výkon.
 
 ## Hlášení na GitHub
 
@@ -40,4 +46,5 @@ Text sběrného issue je v navrhy/benchmark-issue.md.
 
 ## Testy
 
-`tests/unit/benchmark.test.ts` (statistika a hlášení), `tests/unit/benchmarkReport.test.ts` (ověření cizího vstupu).
+`tests/unit/benchmark.test.ts` (statistika a hlášení), `tests/unit/benchmarkReport.test.ts` (ověření cizího vstupu),
+`tests/unit/flightRecommend.test.ts` (doporučení), `tests/dev/flight.mjs <složka>` (průlet, snímky a video).

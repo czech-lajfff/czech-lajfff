@@ -20,6 +20,7 @@ import { approachArrows } from './approachArrows';
 import { signalStops, nodeStats } from './signals';
 import { innerLanes } from './innerStops';
 import { islandTriangles } from '../transit/stopStand';
+import { junctionCover, openWedge } from './junctionCover';
 import { grassTrackMask } from './grassTrack';
 import { pointInRing } from '../core/util';
 import { streetHeights } from '../world/streetLevels';
@@ -260,12 +261,15 @@ export class RoadIndex {
       platformStops: this.stopZones?.around(rect.minX, rect.minZ, rect.maxX, rect.maxZ, 60),
       paved: pavedAreas(t), grassTrack: grassTrackMask(t.areas),
     });
+    openWedge(geo, rect, banks);
     const first = geo.find((g) => g), footing = first && footingMap(geo, terrain, rect.minX, rect.minZ), raised = first && raisedFaces(geo, terrain);
     if (footing) first.footing = footing;
     if (raised) first.raised = raised;
     if (first && banks.length) first.banks = Float32Array.from(banks);
     const islands = islandTriangles(geo, t.roads, tramStops, (kind) => kind === KIND.sidewalk || kind === KIND.mosaic || kind === KIND.curb);
     if (first && islands.length) first.islands = islands;
+    // rampa až po herních datech: je to jen kresba (nové pole vrcholů zůstane v témže záznamu jako `footing` a spol.)
+    junctionCover(geo, rect, t.roads, (id) => this.way(id), streetHeights(terrain, rect)!);
     return geo;
   }
 }

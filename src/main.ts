@@ -49,6 +49,8 @@ declare global {
 }
 
 watchErrors();
+/** odkaz ?benchmark=1: po načtení se rovnou spustí průlet */
+const benchmark = new URLSearchParams(location.search).has('benchmark');
 installKeyboardNavigation();
 const fill = document.getElementById('loading-fill') as HTMLDivElement;
 const text = document.getElementById('loading-text')!;
@@ -256,7 +258,14 @@ async function boot() {
         setTimeout(() => game.city.allowWeatherRequests(), 12_000);
       } else game.city.allowWeatherRequests();
     };
-    if (game.askQuality) await chooseQuality(game);
+    const flight = game.askQuality ? await chooseQuality(game) : benchmark;
+    /** dialog volby po „Vyzkoušet“ kryje start, dokud se neukáže průlet */
+    const dropChoice = (): void => {
+      document.getElementById('quality-choice')?.remove();
+      // průlet, který se nespustil, HUD zase ukáže; spuštěný si ho uklidí sám
+      if (!game.director) document.body.classList.remove('benchmarking');
+    };
+    if (flight) document.body.classList.add('benchmarking');
     let titleScreen: ReturnType<typeof showTitle> | undefined;
     btn.classList.remove('hidden');
     const label = problem ? 'ui.playUnsaved' : save ? 'ui.continue' : 'ui.play';
@@ -314,7 +323,14 @@ async function boot() {
       titleScreen?.close();
       startFailed(error);
     });
-    if (entry === 'direct' && !problem) { game.recovery?.defer(); await go(save); return; }
+    if ((entry === 'direct' || flight) && !problem) {
+      game.recovery?.defer();
+      await go(save);
+      if (flight) try { await game.runFlight(); } finally { dropChoice(); }
+      return;
+    }
+    // s vadným uložením se průlet nespustí: dialog nesmí zůstat přes úvodní obrazovku a nastavení se má ukládat
+    if (flight) { game.askQuality = false; dropChoice(); }
     if (entry === 'title') titleScreen = showTitle(game, sessionMode(location.search));
     if (game.recovery && !problem && !heroTrial) showMobileRecovery(btn, game.recovery.lower, game.recovery.keep);
     btn.onclick = () => { void go(save); };

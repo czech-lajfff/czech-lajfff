@@ -59,6 +59,7 @@ export const RULES = [
   [/^src\/(ui\/(ReportScreen|CrashScreen|Menus)|core\/diagnostics)\.ts$/, ['tests/dev/report-bug.mjs']],
   [/^src\/(ui|settings)\/graphicsParts\.ts$/, ['tests/dev/graphics-menu.mjs']],
   [/^(src\/ui\/(QualityChoice\.ts|qualityChoice\.css)|src\/settings\/startChoice\.ts)$/, ['tests/dev/quality-choice.mjs']],
+  [/^src\/benchmark\//, ['tests/dev/flight.mjs']],
   [/^src\/render\/textureSharpness\.ts$/, ['tests/dev/graphics-options.mjs']],
   [/^src\/i18n\//, ['tests/dev/i18n.mjs']],
   [/^src\/core\/GameTime\.ts$/, ['tests/dev/real-time.mjs']],
