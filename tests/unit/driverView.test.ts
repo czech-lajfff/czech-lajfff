@@ -30,7 +30,7 @@ it.each(['jednoduchý vůz', 'Ultra'])('%s: řidič vidí na trať, pod sklem m�
 }, 60_000);
 
 it('přístroje a displej míří k řidiči a nic je nezakrývá, páka je v dosahu levé ruky', () => {
-  const g = unpackMesh(packCoach('articulated-0', 'near').solid), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aMat'), seen = (m: number) => {
+  const g = unpackMesh(packCoach('articulated-0', 'near').solid), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aInfo'), seen = (m: number) => {
     const at = new THREE.Vector3(), p = g.getAttribute('position'), v = new THREE.Vector3(); let n = 0;
     for (let i = 0; i < mat.count; i++) if (mat.getX(i) === m) { at.add(v.fromBufferAttribute(p, i)); n++; }
     return at.divideScalar(n);

@@ -1,6 +1,6 @@
 import { collectorGLSL } from '../../transit/tramWireHeight';
 // Povrchy vozidel Ultra v jednom shaderu: lak s čirou vrstvou a kovovými vločkami, sklo, chrom, guma, svítilny, SPZ.
-// Číslo materiálu nese vrchol (`aMat`), barvu laku a stav světel vůz. V laku a skle se zrcadlí obloha ze společné mapy
+// Číslo materiálu nese vrchol (`aInfo.x`), barvu laku a stav světel vůz. V laku a skle se zrcadlí obloha ze společné mapy
 // odlesků (docs/ULTRA.md) a před ní pomyslná ulice s okny, která se při jízdě posouvá; mapa sama domy kolem vozu nezná.
 import * as THREE from 'three';
 import { applyLampLight } from '../../world/lampLight';
@@ -146,7 +146,8 @@ function vertexCode(sh: Shader, look: CarLook | null): void {
   sh.uniforms.uSnowTop = surfaceUniforms.uSnowTop;
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>
-attribute float aMat;
+attribute vec4 aInfo;
+#define aMat aInfo.x
 flat varying int vMat; varying vec2 vCarUv; varying vec3 vCarW; varying vec3 vCarP; flat varying float vCarSide; flat varying vec3 vPaint; flat varying vec4 vLampA; flat varying vec4 vLampB; flat varying vec4 vCarX; flat varying vec2 vCarDir; flat varying float vInner; flat varying vec2 vScreen;
 ${look ? 'uniform vec3 uPaint; uniform vec4 uLampA; uniform vec4 uLampB;' : `attribute vec4 aWheel;
 vec3 carWheel(vec3 v, vec4 sc) {
@@ -221,7 +222,7 @@ export function carBodyMaterial(look: CarLook | null, damaged = false, cabin = 0
   const m = new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.07, side: THREE.DoubleSide });
   m.name = 'car-ultra';
   if (cabin) m.defines = { ...m.defines, ...roomDefines(cabin) };
-  if (damaged) m.defines = { ...m.defines, CAR_DAMAGE: '', CAR_RIGID };
+  if (damaged) m.defines = { ...m.defines, CAR_DAMAGE: '', CAR_INFO: '', CAR_RIGID };
   m.onBeforeCompile = (sh) => {
     vertexCode(sh, look);
     sh.fragmentShader = skipEnvSpecular(sh.fragmentShader)
@@ -534,7 +535,7 @@ export function carGlassUltra(look: CarLook | null, damaged = false, cabin = 0):
   const m = new THREE.MeshStandardMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.06 });
   m.name = 'car-ultra-glass';
   if (cabin) m.defines = { ...m.defines, ...roomDefines(cabin) };
-  if (damaged) m.defines = { ...m.defines, CAR_DAMAGE: '', CAR_RIGID };
+  if (damaged) m.defines = { ...m.defines, CAR_DAMAGE: '', CAR_INFO: '', CAR_RIGID };
   m.onBeforeCompile = (sh) => {
     vertexCode(sh, look);
     sh.fragmentShader = skipEnvSpecular(sh.fragmentShader)

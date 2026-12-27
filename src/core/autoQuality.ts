@@ -109,6 +109,9 @@ export class AutoQuality {
   /** rezerva nasbíraná v jiném režimu (s Ultrou × bez) se nepočítá */
   forgetSpare(): void { this.hold(); this.free = 0; }
 
+  /** základ se právě zlevnil: dno se posuzuje znovu a přestavba se neměří */
+  rebase(): void { this.hold(); this.bottom = 0; this.settle = SETTLE_WINDOWS; }
+
   /** stupně z minulého spuštění; neznámé a dvojité se zahodí */
   restore(taken: readonly number[]): void {
     this.reset();

@@ -28,7 +28,7 @@ export const breathVisible = (temp: number): number => Math.max(0, Math.min(1, (
 /** délka dechového cyklu (s): v klidu 3,6, v běhu 1,6 */
 export const breathPeriod = (pace: number): number => 3.6 - 2 * Math.max(0, Math.min(1, (pace - 1) / 2.5));
 
-export interface StirPeople { n: number; ids: ArrayLike<number>; x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; heading: ArrayLike<number>; /** velikost proti dospělému, viz `bodySize` */ size(id: number): number; state: ArrayLike<number>; riders: { has(id: number): boolean }; /** připravená, ale zatím skrytá postava nedýchá */ hidden?: ArrayLike<number> }
+export interface StirPeople { n: number; ids: ArrayLike<number>; x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; heading: ArrayLike<number>; /** velikost proti dospělému, viz `bodySize` */ size(id: number): number; state: ArrayLike<number>; riders: { has(id: number): boolean }; /** nenulové = ve voze MHD: ve vytápěném voze dech vidět není */ aboard?: ArrayLike<number>; /** připravená, ale zatím skrytá postava nedýchá */ hidden?: ArrayLike<number> }
 export interface StirWeather { temp: number; snowCover: number; wet: number }
 export interface StirCar { id: number; x: number; y: number; z: number; h: number; spec: { axleZ: number; track: number }; /** svítí světlomety? provoz po setmění vždy, vynechá se jen u kol a zhasnutého vlastního auta */ lit?: boolean }
 type Eye = { x: number; y: number; z: number };
@@ -117,7 +117,7 @@ export class Stir {
     if (breathVisible(w.temp) <= 0) { this.breaths.clear(); return; }
     for (let i = 0; i < s.n; i++) {
       const id = s.ids[i], state = s.state[id], x = s.x[id], z = s.z[id];
-      if (states.skip.includes(state) || s.hidden?.[id] || Math.hypot(x - eye.x, z - eye.z) > BREATH || Math.abs(s.y[id] - eye.y) > 8) { this.breaths.delete(id); continue; }
+      if (states.skip.includes(state) || s.hidden?.[id] || s.aboard?.[id] || Math.hypot(x - eye.x, z - eye.z) > BREATH || Math.abs(s.y[id] - eye.y) > 8) { this.breaths.delete(id); continue; }
       if (s.riders.has(id)) continue;
       this.breath(now, id, x, s.y[id], z, s.heading[id], s.size(id), w.temp, state === states.run ? 3 : state === states.walk ? 1.3 : 0, state === states.sit);
     }

@@ -6,15 +6,16 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES, BODIES, PIVOTS } from '../../src/people/archetypes';
 import { generatePerson } from '../../src/people/generator';
+import { seatedY } from '../../src/people/seatBack';
 import { LIE_AMP, PART, seatHeight, STATE } from '../../src/people/rig';
 import { loadUltraBody } from '../../src/people/ultra/ultraAssets';
 import type { UltraGear } from '../../src/people/ultra/ultraGearLook';
 import { scalarGlsl } from '../lib/scalar-glsl';
 import { skirtLegs, thighSide, thighTop, UltraFigure } from '../../src/people/ultra/UltraFigure';
-import { COAT_REST, SKIRT_DRAPE, SKIRT_PANEL, SKIRTS } from '../../src/people/ultra/ultraMaterials';
+import { COAT_REST, SKIRT_DRAPE, SKIRT_PANEL, SKIRT_SEAT, SKIRTS } from '../../src/people/ultra/ultraMaterials';
 import { maskedGeometry } from '../../src/people/ultra/ultraAssets';
 import { garmentMask } from '../../src/people/ultra/ultraLook';
-import { cabinStyle, closeKnees, pedPose, SEAT_HIP } from '../../src/people/ultra/ultraPedPose';
+import { cabinStyle, closeKnees, pedPose, SEAT_BACKS, SEAT_HIP } from '../../src/people/ultra/ultraPedPose';
 import { extendSkeleton, ultraBone } from '../../src/people/ultra/ultraRig';
 import * as scarves from '../../src/people/ultra/ultraScarf';
 import { bagGeometry } from '../../src/people/ultra/ultraWear';
@@ -150,6 +151,7 @@ const drape = scalarGlsl(SKIRT_DRAPE) as (p: Vector3, side: number, hip: Vector3
 /** bez plnějšího profilu a s látkou, která jen klesá: sukně spadlá mezi nohy */
 const fallen = scalarGlsl(SKIRT_DRAPE.replace('sqrt(1.0 - f4 * f4)', '0.0')) as typeof drape;
 const panel = scalarGlsl(SKIRT_PANEL) as (p: Vector3, hip: Vector3, along: Vector3, len: number, far: Vector3, hangs: number) => void;
+const onSeat = scalarGlsl(SKIRT_SEAT) as (p: Vector3, hip: Vector3, along: Vector3, len: number, seat: number, sits: number) => void;
 const rest = scalarGlsl(COAT_REST) as (p: Vector3, hip: Vector3, along: Vector3, aside: Vector3, side: number, top: number, rests: number) => void;
 
 it('ležící na zemi má paže a ruce na zemi, ne ve vzduchu nad tělem, u každého těla', async () => {
@@ -303,6 +305,12 @@ describe('sed v sukni', () => {
     return { body, dims, bones, rig };
   };
   const at = (b: { getWorldPosition(v: Vector3): Vector3 }) => b.getWorldPosition(new Vector3());
+  /** 'voz' = nejmenší postava na sedadle metra: stehna klesají, aby chodidla stála na podlaze */
+  const posture = (index: number, amp: number | null | 'voz'): Partial<Parameters<typeof pedPose>[2]> => {
+    if (amp !== 'voz') return amp === null ? {} : { state: STATE.LIE, prev: STATE.LIE, amp };
+    const k = Math.min(...BODIES[index].scale), { top, tilt } = SEAT_BACKS.metro;
+    return { rest: { z: 0, tilt, drop: seatedY(top, seatHeight(PIVOTS, index, k)) / k } };
+  };
 
   it('kolena i kotníky jsou u sebe ve všech způsobech sezení, i s nataženýma nohama', async () => {
     const styles = new Set([undefined, 'back' as const, 'apart' as const, ...Array.from({ length: 40 }, (_, k) => cabinStyle(k * 7919, true))]);
@@ -333,9 +341,9 @@ describe('sed v sukni', () => {
   });
 
   for (const { id, style, index, amp } of women.flatMap(b => (['pencil', 'aline', 'midi'] as const).flatMap(style =>
-    [null, LIE_AMP.rest, LIE_AMP.lie].map(amp => ({ id: b.id, index: b.i, style, amp }))
+    ([null, 'voz', LIE_AMP.rest, LIE_AMP.lie] as const).map(amp => ({ id: b.id, index: b.i, style, amp }))
   ))) preparedTest(`lem uzavírá prostor mezi stehny vsedě, s nataženýma nohama i vpololeže (${id}, ${style}, ${amp})`, 2, async function* () {
-    const { body, dims, bones, rig } = await seatedRig(id, index, amp === null ? {} : { state: STATE.LIE, prev: STATE.LIE, amp }), legs = skirtLegs(body);
+    const { body, dims, bones, rig } = await seatedRig(id, index, posture(index, amp)), legs = skirtLegs(body);
     const skirt = body.parts.get('skirt')!, tris: Triangle[] = [], v = new Vector3(), near = new Vector3(...legs.near), far = new Vector3(...legs.far);
     let top = 0;
     const cloth = skirt.geometry.getAttribute('position');
@@ -353,7 +361,7 @@ describe('sed v sukni', () => {
           const T = bones[own > 0 ? BONE.L_THIGH : BONE.R_THIGH], hip = at(T), along = at(bones[own > 0 ? BONE.L_SHIN : BONE.R_SHIN]).sub(hip).normalize();
           drape(q, own, hip, along, legs.len, near, far, 1);
           panel(q, hip, along, legs.len, far, g.getAttribute('aHang').getX(i));
-          q.y = Math.max(q.y, seat + 0.014 - 0.05 * Math.max(0, seat + 0.014 - q.y));
+          onSeat(q, hip, along, legs.len, seat + 0.014, 1);
         }
         pts.push(q);
       }
@@ -382,7 +390,7 @@ describe('sed v sukni', () => {
           under = tris.slice(0, cut).some((t) => ray.intersectTriangle(t.a, t.b, t.c, false, hit) && hit.y > ray.origin.y);
         }
         // vodorovná stehna klouže paprsek i těsně nad kůží pod okrajem látky, to není mezera mezi nohama
-        if (under && (amp === null || Math.abs(x) < 0.04)) deep++;
+        if (under && (amp === null || amp === 'voz' || Math.abs(x) < 0.04)) deep++;
         row += under ? 'X' : z === -Infinity ? '.' : z < knee.z - 0.55 * legs.len ? '-' : z < knee.z - 0.2 * legs.len ? '+' : 'o';
       }
       map.push(row);
@@ -392,14 +400,14 @@ describe('sed v sukni', () => {
   });
 
   it.each(women.flatMap((b) => (['pencil', 'aline', 'midi'] as const).map((style) => [b.id, style, b.i] as const)))('stehna sedícího, sedícího s nataženýma nohama, pololežícího ani ležícího sukní neprostupují (%s, %s)', async (id, style, index) => {
-    for (const amp of [null, LIE_AMP.rest, LIE_AMP.lie, LIE_AMP.flat]) {
-    const { body, dims, bones, rig } = await seatedRig(id, index, amp === null ? {} : { state: STATE.LIE, prev: STATE.LIE, amp }), legs = skirtLegs(body), v = new Vector3(), near = new Vector3(...legs.near), far = new Vector3(...legs.far);
+    for (const amp of [null, 'voz', LIE_AMP.rest, LIE_AMP.lie, LIE_AMP.flat] as const) {
+    const { body, dims, bones, rig } = await seatedRig(id, index, posture(index, amp)), legs = skirtLegs(body), v = new Vector3(), near = new Vector3(...legs.near), far = new Vector3(...legs.far);
     const skirt = body.parts.get('skirt')!.geometry, cloth = skirt.getAttribute('position'), [flare, long] = style === 'pencil' ? [0, 1] : SKIRTS[style], seat = at(bones[0]).y - SEAT_HIP * dims.height;
     let top = 0;
     for (let i = 0; i < cloth.count; i++) top = Math.max(top, cloth.getY(i));
     // stejný přechod jako `upright` v shaderu
     const up = new Vector3(0, 1, 0).applyQuaternion(bones[BONE.CHEST].getWorldQuaternion(new Quaternion())).y, upright = MathUtils.smoothstep(up, 0.25, 0.55);
-    const pose = (g: BufferGeometry, sits: number | null, laid = drape) => {
+    const pose = (g: BufferGeometry, sits: number | null, laid = drape, seated = onSeat) => {
       const mesh = new SkinnedMesh(g), p = g.getAttribute('position'), pts: Vector3[] = [];
       mesh.bind(rig.skeleton, new Matrix4());
       for (let i = 0; i < p.count; i++) {
@@ -411,7 +419,7 @@ describe('sed v sukni', () => {
           const T = bones[own > 0 ? BONE.L_THIGH : BONE.R_THIGH], hip = at(T), along = at(bones[own > 0 ? BONE.L_SHIN : BONE.R_SHIN]).sub(hip).normalize();
           laid(q, own, hip, along, legs.len, near, far, sits);
           panel(q, hip, along, legs.len, far, g.getAttribute('aHang').getX(i) * sits);
-          q.y = Math.max(q.y, seat + 0.014 - 0.05 * Math.max(0, seat + 0.014 - q.y));
+          seated(q, hip, along, legs.len, seat + 0.014, 1);
         }
         pts.push(q);
       }
@@ -437,6 +445,24 @@ describe('sed v sukni', () => {
       }).length;
     };
     expect(bare(upright), `natažení ${amp}`).toBe(0);
+    // z boku, od úrovně sedáku nahoru: před lemem nesmí být první na paprsku kůže
+    const beside = (seated: typeof onSeat): number => {
+      const worn = pose(skirt, 1, drape, seated), legs3 = bare3.getIndex()!, cut = index3.count / 3, tris: Triangle[] = [], along = S[0].clone().sub(T[0]).normalize(), side = new Ray(new Vector3(), new Vector3(-1, 0, 0));
+      for (const [g, pts] of [[index3, worn], [legs3, pose(bare3, null)]] as const) for (let i = 0; i < g.count; i += 3) tris.push(new Triangle(pts[g.getX(i)], pts[g.getX(i + 1)], pts[g.getX(i + 2)]));
+      // vnější bok lemu, vpředu uprostřed je sukně delší
+      const outer = worn.filter((q) => q.x > T[0].x).map((q) => q.clone().sub(T[0]).dot(along)).sort((a, b) => b - a), hem = outer[3] / legs.len - 0.08;
+      let n = 0;
+      for (let up = 0.06; up > -0.035; up -= 0.01) for (let ahead = 0.1; ahead < hem; ahead += 0.03) {
+        side.origin.copy(T[0]).addScaledVector(along, ahead * legs.len).add(v.set(2, up, 0));
+        let first = -1, far1 = -Infinity;
+        tris.forEach((t, i) => { if (side.intersectTriangle(t.a, t.b, t.c, false, hit) && hit.x > far1) { far1 = hit.x; first = i; } });
+        if (first >= cut) n++;
+      }
+      return n;
+    };
+    // dětem ve voze nohy visí; delší sukně visí přes kolena, pod nimi je z boku vidět kousek lýtka
+    if (id !== 'girl' && (amp === 'voz' || amp === null && style !== 'midi')) expect(beside(onSeat), `z boku ${amp}`).toBeLessThan(style === 'midi' ? 9 : 2);
+    if (id !== 'girl' && amp === 'voz') expect(beside((q, h, a, len, y, sits) => onSeat(q, h, a.clone().setY(0), len, y, sits))).toBeGreaterThan(30);
     // sukně spadlá mezi nohy by stehna propustila, test tedy opravdu něco měří
     if (amp === LIE_AMP.lie) expect(bare(1, fallen)).toBeGreaterThan(2);
     rig.dispose();

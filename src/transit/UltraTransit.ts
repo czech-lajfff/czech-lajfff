@@ -7,7 +7,8 @@ import { coachSeats, driverX, rearSignZ, SIGN_W, signZ } from '../vehicles/ultra
 import { LEVER } from '../vehicles/ultra/tramDesk';
 import { dryBox, type DryRoom } from '../city/dryRoom';
 import { COACHES, COACH_PARTS, coachPaint, type CoachKind } from '../vehicles/ultra/coachTypes';
-import { buildShells, UltraCars, type CarLamps, type UltraCarSource } from '../vehicles/ultra/UltraCars';
+import { buildShells, NEAR_CARS, UltraCars, type CarLamps, type UltraCarSource } from '../vehicles/ultra/UltraCars';
+import { NearCoaches } from './nearCoaches';
 import type { Car } from './Transit';
 import { partOf } from '../vehicles/ultra/shellPack';
 import { coachLamps, type LampSpot } from './transitLamps';
@@ -21,13 +22,15 @@ export const COACH_REACH = 260;
 
 export interface TransitHost {
   height(x: number, z: number, near: number, tram: boolean): number;
+  /** nahraje dávku na kartu a přeloží shadery; false = Ultra se mezitím vypnula */
+  show(cars: UltraCars): Promise<boolean>;
   /** `short` = jen číslo linky bez cíle */ sign(car: Car, w: number, h: number, short?: boolean): THREE.Mesh;
   bus(short: string): 'bus' | 'busPid' | 'busLong';
   train(short: string): 'train' | 'twin' | 'single';
 }
 
 export async function loadUltraTransit(): Promise<UltraCars> {
-  const fleet = await buildShells(Object.keys(COACHES)), cars = await UltraCars.build(fleet, 'ultra-mhd');
+  const fleet = await buildShells(Object.keys(COACHES), ['far', 'mid', ['near', 'glass']]), cars = await UltraCars.build(fleet, 'ultra-mhd');
   fleet.models.forEach(({ body, level }, i) => { if (level === 'mid') cars.lampSpots.set(body, coachLamps(partOf(fleet.solid, i))); });
   return cars;
 }
@@ -58,7 +61,18 @@ export class UltraTransit {
   private last = performance.now();
   readonly signs = new THREE.Group();
 
-  constructor(readonly cars: UltraCars, private host: TransitHost) { this.source = cars.source(); cars.group.add(this.signs); prepareFunicular(); }
+  readonly near: NearCoaches;
+
+  constructor(readonly cars: UltraCars, private host: TransitHost) {
+    this.source = cars.source(); cars.group.add(this.signs); prepareFunicular();
+    this.near = new NearCoaches(Object.keys(COACHES), async (group, keys) => {
+      // najednou jich blízko kamery je jen NEAR_CARS
+      const fine = await UltraCars.build(await buildShells(keys, [['near', 'solid']]), `ultra-mhd-blizko:${group}`, undefined, NEAR_CARS);
+      if (await host.show(fine)) cars.group.add(fine.group);
+      else { fine.dispose(); throw new Error('Ultra se vypnula'); }
+      return fine;
+    });
+  }
 
   private kinds(car: Car): CoachKind[] | null {
     if (car.historic) return ['historicMotor', 'historicTrailer'];
@@ -74,10 +88,10 @@ export class UltraTransit {
   update(cars: readonly Car[], camera: THREE.Vector3, visible: boolean, dark: number, own: Car | null = null): void {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now; this.frame++;
-    this.cars.frame(); this.source.begin();
+    this.cars.frame(); this.source.begin(); this.near.begin(now);
     if (visible) for (const car of cars) this.draw(car, camera, dark, dt);
     if (visible && own) this.draw(own, camera, dark, dt);
-    this.source.end();
+    this.source.end(); this.near.end();
     for (const [node, d] of this.drawn) if (d.frame !== this.frame) {
       for (const s of d.signs) { this.signs.remove(s); s.geometry.dispose(); }
       node.userData.ultraCabin = undefined;
@@ -169,7 +183,7 @@ export class UltraTransit {
         const dx = camera.x - cx - ox, dz = camera.z - cz - oz, along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)), off = Math.max(0, along - size / 2);
         const d2 = off * off + (dx * Math.cos(yaw) - dz * Math.sin(yaw)) ** 2 + (camera.y - node.position.y - 1.5) ** 2;
         l.snow = 0; l.cabin = coachLight(dark, !!car.cabView && k + i === 0);
-        ok = this.source.add(part.key, s, coachPaint(kinds[k]), d2, d.plate, roll, 0, undefined, l, true, tram ? lever : roll) && ok;
+        ok = this.source.add(part.key, s, coachPaint(kinds[k]), d2, d.plate, roll, 0, undefined, l, true, tram ? lever : roll, this.near.source(part.key, d2, performance.now())) && ok;
       }
       if (!ok) continue;
       d.frame = this.frame;

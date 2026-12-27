@@ -16,7 +16,7 @@ import { carBodyMaterial, carGlassUltra } from './carMaterials';
 import type { LampSpots } from '../../transit/transitLamps';
 import { adoptBatch, inSlices, releaseParts, uploadParts } from '../../core/gradualBatch';
 import { SCREEN_GLOW, screenWorld } from './screenGlow';
-import { unpackMesh, type PackedBatch, type PackedFleet, type ShellLevel } from './shellPack';
+import { unpackMesh, type PackedBatch, type PackedFleet, type ShellLevel, type ShellPart } from './shellPack';
 import { WORK_CABS } from './workCabs';
 
 /** stav světel 0–1; vlevo = +x (levý bok z pohledu řidiče) */
@@ -35,8 +35,9 @@ const CAPACITY = 768;
 const ROWS = 9;
 
 /** spočítá karoserie ve workeru a spojí je tam do dávek; po chybě vyhodí výjimku a `ultraMode` to zkusí znovu */
-export function buildShells(bodies: readonly string[] = SHELL_BODIES): Promise<PackedFleet> {
-  const jobs = bodies.flatMap((b): [string, ShellLevel][] => b in WORK_CABS ? [[b, 'near']] : [[b, 'far'], [b, 'mid'], [b, 'near']]);
+export function buildShells(bodies: readonly string[] = SHELL_BODIES, levels: readonly (ShellLevel | readonly [ShellLevel, ShellPart])[] = ['far', 'mid', 'near']): Promise<PackedFleet> {
+  type Job = [string, ShellLevel, ShellPart?];
+  const jobs = bodies.flatMap((b): Job[] => b in WORK_CABS ? [[b, 'near']] : levels.map((l): Job => typeof l === 'string' ? [b, l] : [b, ...l]));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./shellWorker.ts', import.meta.url), { type: 'module' });
     const fail = (e: ErrorEvent | MessageEvent) => { worker.terminate(); reject(new Error(e instanceof ErrorEvent ? e.message || 'worker karoserií' : 'worker karoserií')); };
@@ -70,12 +71,29 @@ export class UltraCarSource {
   begin(): void { this.used = 0; }
 
   /** `d2` = čtverec vzdálenosti od kamery; false = auto nakreslí běžná dávka */
-  add(body: string, matrix: THREE.Matrix4, paint: THREE.Color, d2: number, seed: number, roll = 0, steer = 0, damage?: CarDamageState, lamps: Readonly<CarLamps> = LAMPS_OFF, glass = true, rearRoll = roll): boolean {
-    let id = this.ids[this.used];
-    if (id === undefined) { id = this.cars.take(this.reserve); if (id < 0) return false; this.ids.push(id); }
-    if (!this.cars.write(id, body, this.cars.level(d2, id, matrix.elements[12], matrix.elements[13], matrix.elements[14]), matrix, paint, seed, roll, steer, damage, lamps, glass, rearRoll)) return false;
+  /** `fine` = dávka jen s neprůhlednými díly podrobného modelu: když na ně auto má nárok, nakreslí je ona. Skla zůstávají
+   * tady, aby se všechna řadila zezadu dopředu v jedné dávce. */
+  add(body: string, matrix: THREE.Matrix4, paint: THREE.Color, d2: number, seed: number, roll = 0, steer = 0, damage?: CarDamageState, lamps: Readonly<CarLamps> = LAMPS_OFF, glass = true, rearRoll = roll, fine?: UltraCarSource): boolean {
+    const id = this.slot();
+    if (id < 0) return false;
+    const level = this.cars.level(d2, id, matrix.elements[12], matrix.elements[13], matrix.elements[14]);
+    if (!this.cars.write(id, body, level, matrix, paint, seed, roll, steer, damage, lamps, glass, rearRoll)) return false;
+    this.used++;
+    if (level === 'near' && fine?.put(body, 'near', matrix, paint, seed, roll, steer, damage, lamps, false, rearRoll)) this.cars.split(id, body);
+    return true;
+  }
+
+  private put(body: string, level: ShellLevel, matrix: THREE.Matrix4, paint: THREE.Color, seed: number, roll: number, steer: number, damage: CarDamageState | undefined, lamps: Readonly<CarLamps>, glass: boolean, rearRoll: number): boolean {
+    const id = this.slot();
+    if (id < 0 || !this.cars.write(id, body, level, matrix, paint, seed, roll, steer, damage, lamps, glass, rearRoll)) return false;
     this.used++;
     return true;
+  }
+
+  private slot(): number {
+    let id = this.ids[this.used];
+    if (id === undefined) { id = this.cars.take(this.reserve); if (id >= 0) this.ids.push(id); }
+    return id;
   }
 
   /** stojící auta zdroje se nepřepisují, jen se podle vzdálenosti vymění podrobnost */
@@ -93,6 +111,8 @@ export class UltraCars {
   private solid: THREE.BatchedMesh;
   private glass: THREE.BatchedMesh;
   private geometry = new Map<string, number>();
+  /** podrobná skla bez neprůhledných dílů; ty kreslí jiná dávka (`split`) */
+  private panes = new Map<string, number>();
   private readonly livery = new Map(Object.entries(EMERGENCY_LIVERY).map(([k, v]) => [k, new THREE.Color(v.body)]));
   private readonly data: THREE.DataTexture;
   private readonly screens = new Map<string, readonly [number, number, number]>();
@@ -119,8 +139,8 @@ export class UltraCars {
   /** `later` = místa pro auta založí `build` */
   constructor(fleet: PackedFleet, name = 'ultra-cars', later = false, private readonly capacity = CAPACITY) {
     this.data = new THREE.DataTexture(new Float32Array(capacity * 4 * ROWS), capacity, ROWS, THREE.RGBAFormat, THREE.FloatType);
-    fleet.models.forEach(({ body, level, screen }, i) => {
-      this.geometry.set(`${body}|${level}`, i);
+    fleet.models.forEach(({ body, level, screen, only }, i) => {
+      (only === 'glass' ? this.panes : this.geometry).set(`${body}|${level}`, i);
       if (screen) this.screens.set(body, screen);
       this.tris.push({ body: `${body}|${level}`, solid: fleet.solid.parts[i].indexCount / 3, glass: fleet.glass.parts[i].indexCount / 3 });
     });
@@ -168,6 +188,14 @@ export class UltraCars {
   hide(): void { this.turn++; }
 
   has(body: string): boolean { return this.geometry.has(`${body}|near`); }
+  /** geometrie modelu; dávka bez podrobných modelů dá místo nich střední */
+  private model(body: string, level: ShellLevel): number | undefined { return this.geometry.get(`${body}|${level}`) ?? (level === 'near' ? this.geometry.get(`${body}|mid`) : undefined); }
+  /** neprůhledné díly místa `id` kreslí podrobná dávka: tady zůstanou jen skla, podrobná, pokud je dávka má */
+  split(id: number, body: string): void {
+    this.solid.setVisibleAt(id, false);
+    const g = this.panes.get(`${body}|near`);
+    if (g !== undefined) this.glass.setGeometryIdAt(id, g);
+  }
   /** `reserve` = kolik míst musí po tomto zdroji zbýt ostatním */
   source(reserve = 0): UltraCarSource { return new UltraCarSource(this, reserve); }
   /** velikost geometrií na GPU v bajtech (docs, testy); platí i po uvolnění polí z paměti */
@@ -208,7 +236,7 @@ export class UltraCars {
   }
 
   setLevel(id: number, body: string, level: ShellLevel): void {
-    const g = this.geometry.get(`${body}|${level}`)!;
+    const g = this.model(body, level)!;
     if (this.solid.getGeometryIdAt(id) !== g) { this.solid.setGeometryIdAt(id, g); this.glass.setGeometryIdAt(id, g); }
   }
 
@@ -216,7 +244,7 @@ export class UltraCars {
   release(id: number): void { this.solid.setVisibleAt(id, false); this.glass.setVisibleAt(id, false); this.free.push(id); }
 
   write(id: number, body: string, level: ShellLevel, matrix: THREE.Matrix4, paint: THREE.Color, seed: number, roll: number, steer: number, damage: CarDamageState | undefined, l: Readonly<CarLamps>, glass: boolean, rearRoll = roll): boolean {
-    const g = this.geometry.get(`${body}|${level}`);
+    const g = this.model(body, level);
     if (g === undefined) return false;
     for (const m of [this.solid, this.glass]) { if (m.getGeometryIdAt(id) !== g) m.setGeometryIdAt(id, g); m.setMatrixAt(id, matrix); }
     if (!this.solid.getVisibleAt(id)) this.solid.setVisibleAt(id, true);

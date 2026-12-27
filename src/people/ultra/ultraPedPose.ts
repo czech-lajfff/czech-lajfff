@@ -30,12 +30,12 @@ export function cabinStyle(seed: number, skirt: boolean): CabinStyle | undefined
 /** kyčle sedícího jsou nad sedákem o tenhle podíl výšky */
 export const SEAT_HIP = 0.025;
 /** posun pánve a sklon trupu, se kterými záda leží na opěradle (v měřítku kostry) */
-export interface SeatRest { z: number; tilt: number }
+export interface SeatRest { z: number; tilt: number; /** o kolik je sedák výš než sed postavy: s ním stojí chodidla přesně na podlaze, bez něj nohy visí */ drop?: number }
 /** `depth` = jak daleko za osou těla jsou záda i s oděvem, `hip` = výška kyčlí nad sedákem; `k` = měřítko postavy */
-export function seatRest(b: SeatBack, depth: number, hip: number, k: number): SeatRest {
+export function seatRest(b: SeatBack, depth: number, hip: number, k: number, drop?: number): SeatRest {
   // Hloubka zad je kolmá na opěradlo. Silnější postava se musí smět posunout i dopředu.
   const behind = (b.z - Math.tan(b.tilt) * (b.y - hip * k)) / k;
-  return { z: Math.max(-0.13, depth / Math.cos(b.tilt) - behind + 0.005), tilt: b.tilt };
+  return { z: Math.max(-0.13, depth / Math.cos(b.tilt) - behind + 0.005), tilt: b.tilt, drop };
 }
 
 /** přední plocha latí opěradla lavičky; židle zahrádky ho mají skoro stejně daleko */
@@ -135,7 +135,7 @@ function sitStyle(d: AvatarDims, style: SitStyle, out: PoseOut, rest?: SeatRest)
     const [own, left, right, open] = CABIN[style], lean = rest && style !== 'apart' ? -rest.tilt : own;
     r[BONE.PELVIS * 3] = lean; r[BONE.HEAD * 3] -= lean * 0.8;
     for (let i = 0; i < 2; i++) {
-      legTo(d, i, d.hipY + out.pelvisY, out.pelvisZ, d.ankleY, out.pelvisZ + d.hipY - d.kneeY + (i ? right : left) * d.height / 1.75, 0, lean, out);
+      legTo(d, i, d.hipY + out.pelvisY, out.pelvisZ, d.ankleY - (rest?.drop ?? 0), out.pelvisZ + d.hipY - d.kneeY + (i ? right : left) * d.height / 1.75, 0, lean, out);
       r[THIGH[i] * 3 + 1] = (i ? -1 : 1) * open;
     }
     return;
@@ -225,6 +225,11 @@ function pose(d: AvatarDims, body: number, state: number, p: PedPose, out: PoseO
       // rovně sedící se jen opře, nohy zůstanou, jak byly
       r[BONE.PELVIS * 3] -= p.rest.tilt; r[BONE.HEAD * 3] += p.rest.tilt * 0.8;
       for (const t of THIGH) r[t * 3] += p.rest.tilt;
+      if (p.rest.drop !== undefined) for (let i = 0; i < 2; i++) {
+        // kotník svisle na podlahu, dopředu a dozadu zůstane, kde byl; chodidlo drží směr
+        const t = THIGH[i] * 3, turn = r[t] - p.rest.tilt, shin = turn + r[t + 3], z = out.pelvisZ - (d.hipY - d.kneeY) * Math.sin(turn) - (d.kneeY - d.ankleY) * Math.sin(shin);
+        legTo(d, i, d.hipY + out.pelvisY, out.pelvisZ, d.ankleY - p.rest.drop, z, shin + r[t + 6], -p.rest.tilt, out);
+      }
     }
   }
   if (state === STATE.LIE || state === STATE.SWIM) {

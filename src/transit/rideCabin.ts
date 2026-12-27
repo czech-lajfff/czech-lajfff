@@ -21,6 +21,13 @@ export const RIDER_EYE = 1.25, RIDER_LEAN = 0.12;
 /** osa sedadel u okna; dál od stěny, než kam sahá ořezová rovina kamery (0,3 m) */
 export const SEAT_X = 0.74;
 
+/** jednoduchý cestující se do měkkého sedáku zaboří (m); nohy pak malým lidem visí méně */
+export const SEAT_GIVE = 0.03;
+/** sedadlo jednoduchého vnitřku vozu: horní plocha sedáku nad podlahou, opěradlo a posun sedícího dopředu, aby se do něj nevešel ani kabát (m) */
+export const RIDE_SEAT = { top: 0.47, cushion: [0.45, 0.08, 0.43], back: [0.45, 0.56, 0.07], backY: 0.75, backZ: -0.24, tilt: 0.12, ahead: 0.025 } as const;
+/** podélná lavice jednoduchého vozu metra: střed (x od osy vozu) a rozměry sedáku a opěradla, kde sedí cestující a výška sedáku (m) */
+export const METRO_BENCH = { top: 0.46, cushion: { x: 0.98, sx: 0.5, sy: 0.15 }, back: { x: 1.16, y: 0.6, sx: 0.14, sy: 0.28 }, sit: 0.88 } as const;
+
 const FLOOR = '#575b5e', LINER = '#c3c5c0', DARK = '#2b2f32', POLE = '#d9b23c', LIGHT = '#fffaf0';
 
 const door = (z: number, w = 1.3, side: -1 | 0 | 1 = -1): RideDoor => ({ z, w, side });
@@ -126,8 +133,9 @@ export function rideGeometry(kind: RideKind): THREE.BufferGeometry {
     }
   }
   for (const { x, z } of rideSeats(s)) {
-    g.box(0.45, 0.08, 0.43, x, s.floor + 0.43, z, s.seat);
-    g.box(0.45, 0.56, 0.07, x, s.floor + 0.75, z - 0.24, s.seat, -0.12);
+    const { top, cushion, back, backY, backZ, tilt } = RIDE_SEAT;
+    g.box(...cushion, x, s.floor + top - cushion[1] / 2, z, s.seat);
+    g.box(...back, x, s.floor + backY, z + backZ, s.seat, -tilt);
     g.box(0.08, 0.39, 0.3, x, s.floor + 0.2, z, DARK);
     if (s.w > 2.7) { // vlak: dvojice sedadel
       const inner = x - Math.sign(x) * 0.47;

@@ -12,6 +12,8 @@
 .bench-pick { font-size: 1.25rem; font-weight: 600; }
 .bench-warn { padding: .75rem 1rem; border-radius: var(--r2); background: var(--surface-2); }
 .bench-warn { margin-bottom: .75rem; }
+.bench-auto { display: flex; gap: .625rem; align-items: flex-start; margin-bottom: .75rem; padding: .75rem 1rem; border-radius: var(--r2); background: var(--surface-2); }
+.bench-auto input { flex: none; margin-top: .25rem; }
 .bench-warn > :last-child { margin-bottom: 0; }
 .bench-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .bench-panel th, .bench-panel td { padding: .375rem .5rem .375rem 0; border-bottom: 1px solid var(--surface-2); text-align: end; font-weight: 400; }

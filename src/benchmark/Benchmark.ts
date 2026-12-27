@@ -1,5 +1,6 @@
 // Obrazovka benchmarku na jednorázové stránce ?benchmark: výběr cíle, průběh, výsledek a hlášení.
 import type { Game } from '../core/Game';
+import { freshMemory, writeAutoMemory } from '../core/autoMemory';
 import { buildId } from '../core/diagnostics';
 import { links } from '../core/links';
 import { fmtNum, onLanguageChange, t, type TKey } from '../i18n';
@@ -10,7 +11,7 @@ import { PART_IDS, partName, saveCosts, type UltraPart } from '../settings/graph
 import { applyPreset, QUALITIES, saveSettings, type Quality, type Settings } from '../settings/Settings';
 import { overlay } from '../ui/Menus';
 import { showReport } from '../ui/ReportScreen';
-import { GOALS, holds, targetFps, type Goal } from './advice';
+import { GOALS, holds, suggestAuto, targetFps, type Goal } from './advice';
 import { issueUrl, reportData, reportText, type Outcome } from './report';
 import { sceneName } from './route';
 import { BenchmarkSafety, isOutOfMemory, planLevels, type Plan } from './safety';
@@ -34,6 +35,8 @@ class Benchmark {
   private goal: Goal = 60;
   private kind: Kind = 'quick';
   private runner: Runner | null = null;
+  /** zaškrtnutí „zapnout i Auto“ u výsledku, kde se nabízí */
+  private auto = true;
   private view: () => void = () => this.intro();
 
   constructor(private readonly game: Game) {
@@ -119,6 +122,7 @@ class Benchmark {
       const outcome = await runner.run(this.kind, this.goal, plan.levels);
       this.safety.passed(outcome.heavy ? plan.levels[1] : plan.levels[0]);
       this.runner = null;
+      this.auto = true;
       this.result(outcome, outcome.heavy || !!plan.reason);
     } catch (error) {
       this.runner = null;
@@ -147,10 +151,11 @@ class Benchmark {
     const costs = Object.entries(o.parts).filter(([, ms]) => ms! >= 0.3).sort((a, b) => b[1]! - a[1]!).slice(0, 5);
     const ultra = o.levels.ultra, costsHint = costs.length > 0 && (o.unsteady || (!!ultra && !holds(ultra, goal)));
     const heldKey = o.held ? (o.routeFull === false ? 'bench.result.heldScene' : 'bench.result.held') : (o.routeFull === false ? 'bench.result.missedScene' : 'bench.result.missed');
-    const info = deviceInfo(this.game.renderer.getContext());
+    const info = deviceInfo(this.game.renderer.getContext()), offerAuto = suggestAuto(o);
     this.show(`<div class="bench-body" tabindex="0"><h2 id="bench-title">${t('bench.result')}</h2>
       <p class="bench-pick">${this.summary(o)}</p>
       <p>${t(heldKey, { fps: num(o.route.fps), goal })}</p>
+      ${offerAuto ? `<label class="bench-auto"><input type="checkbox" name="auto" ${this.auto ? 'checked' : ''}> <span><b>${t('bench.auto')}</b> ${t('bench.auto.note')}</span></label>` : ''}
       ${limited ? `<p class="bench-warn">${t('bench.result.limited')}</p>` : ''}
       ${o.unsteady ? `<p class="bench-warn">${t('bench.result.unsteady')}</p>` : ''}
       ${/swiftshader|llvmpipe|softpipe|software|basic render/i.test(info.gpu ?? '') ? `<p class="bench-warn">${t('bench.result.software')}</p>` : ''}
@@ -159,16 +164,21 @@ class Benchmark {
       ${costs.length ? `<h3>${t('bench.costs')}</h3>${costsHint ? `<p class="bench-warn">${t('bench.costs.hint')}</p>` : ''}<ul>${costs.map(([id, ms]) => `<li>${t('bench.cost', { part: t(partName(id as UltraPart)), ms: num(ms!) })}</li>`).join('')}</ul>` : ''}</div>
       <div class="menu-buttons bench-choice"><button data-act="apply" data-first>${t('bench.apply')}</button><button class="secondary" data-act="keep">${t('bench.keep')}</button>
       <button class="secondary" data-act="report">${t('bench.report')}</button></div>`);
+    const box = this.el.querySelector<HTMLInputElement>('input[name="auto"]');
+    if (box) box.onchange = () => { this.auto = box.checked; };
     this.on('apply', () => {
+      const autoQuality = offerAuto && this.auto;
+      // stupně z dřívějška patří k jinému základu, Auto se s doporučením učí znovu
+      if (autoQuality) writeAutoMemory(safeStorage(), freshMemory(''));
       const off = PART_IDS.filter((id) => o.graphics.ultraOff.includes(id));
-      saveSettings(safeStorage(), { ...this.original, language: this.game.settings.language, ...o.graphics, ultraOff: off, quality: o.quality, qualityChosen: true, autoQuality: false, fpsLimit: o.goal === 30 ? 30 : 0 });
+      saveSettings(safeStorage(), { ...this.original, language: this.game.settings.language, ...o.graphics, ultraOff: off, quality: o.quality, qualityChosen: true, autoQuality, fpsLimit: o.goal === 30 ? 30 : 0 });
       saveFalls(safeStorage(), NO_FALLS);
       this.leave();
     });
     this.on('keep', this.leave);
     this.on('report', () => {
       const data = reportData(o, { ...info, userAgent: navigator.userAgent, screen: [screen.width, screen.height], view: [innerWidth, innerHeight], pixelRatio: devicePixelRatio }, buildId());
-      const text = reportText(data);
+      const text = reportText(data, offerAuto);
       this.el.classList.add('hidden');
       showReport(text, () => { this.el.classList.remove('hidden'); this.el.querySelector<HTMLElement>('[data-act="report"]')?.focus(); }, links.report ? issueUrl(links.report, data, text) : undefined, 'bench.report.title');
     });

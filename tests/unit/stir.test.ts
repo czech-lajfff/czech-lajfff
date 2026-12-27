@@ -11,12 +11,17 @@ const crowd = (list: { x: number; state?: number }[], riders = new Set<number>()
 const rows = (s: Stir) => Array.from({ length: Math.min(s.ring.total, s.ring.capacity) }, (_, i) => [...s.ring.data.slice(i * PUFF_FIELDS, (i + 1) * PUFF_FIELDS)]);
 
 describe('dech', () => {
-  const run = (temp: number, people = crowd([{ x: 2 }]), seconds = 36) => { const s = new Stir(); for (let i = 0; i < seconds * 30; i++) s.breathe(i / 30, eye, people, { temp, snowCover: 1, wet: 0 }, states); return s; };
+  const run = (temp: number, people: ReturnType<typeof crowd> & { aboard?: number[] } = crowd([{ x: 2 }]), seconds = 36) => { const s = new Stir(); for (let i = 0; i < seconds * 30; i++) s.breathe(i / 30, eye, people, { temp, snowCover: 1, wet: 0 }, states); return s; };
   it('je vidět jen v chladu a v mrazu víc', () => {
     expect(breathVisible(15)).toBe(0);
     expect(breathVisible(-5)).toBe(1);
     expect(breathVisible(3)).toBeCloseTo(0.5);
     expect(run(10).ring.total).toBe(0);
+  });
+  it('cestující ve voze MHD dech nevydechuje, člověk venku ano', () => {
+    const inside = { ...crowd([{ x: 2 }]), aboard: [1] };
+    expect(run(-2, inside).ring.total).toBe(0);
+    expect(run(-2, { ...crowd([{ x: 2 }]), aboard: [0] }).ring.total).toBeGreaterThan(0);
   });
   it('stojící člověk vydechne asi desetkrát za 36 s, běžec dvakrát tak často', () => {
     const calm = run(-2).ring.total / 9, fast = run(-2, crowd([{ x: 2, state: STATE.RUN }])).ring.total / 9;

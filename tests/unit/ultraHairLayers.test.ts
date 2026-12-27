@@ -60,12 +60,23 @@ function fromBehind(loose: BufferGeometry, worn: BufferGeometry, index: ArrayLik
 }
 
 const body = BODIES.findIndex((b) => b.id === 'woman'), dims = bodyDims(body), person = generatePerson(3, { temp: 8 });
-it.each([['CASUAL', CUT.CASUAL], ['COAT', CUT.COAT]] as const)('vnitřní vrstva dlouhých vlasů na zádech nevykoukne a nikde po ní nezůstane díra (%s)', async (_label, cut) => {
+// Sestavení první podrobné postavy se na pomalém runneru nevejde do pěti sekund a rozdělit nejde.
+// Test ji jen čte, proto se obě postaví při načtení souboru.
+async function build(cut: Parameters<typeof archetypeIndex>[1]) {
   vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (this: GLTFLoader, url: string) { return this.parseAsync(readGlb(url), ''); });
   const real = lay.layHair;
   let loose!: BufferGeometry;
   vi.spyOn(lay, 'layHair').mockImplementation((g, bed, k, fall) => { loose = g; return real(g, bed, k, fall); });
-  const figure = await UltraFigure.create({ arch: archetypeIndex(body, cut), hair: 'long', palette: person.palette, swim: false, wear: { ...person.wear!, head: null, costume: undefined, tank: false, bag: null, scarf: null }, gear: {} }, makeBones(dims), person.palette.map((c) => new Color(c)), dims, () => true);
+  try {
+    return { figure: await UltraFigure.create({ arch: archetypeIndex(body, cut), hair: 'long', palette: person.palette, swim: false, wear: { ...person.wear!, head: null, costume: undefined, tank: false, bag: null, scarf: null }, gear: {} }, makeBones(dims), person.palette.map((c) => new Color(c)), dims, () => true), loose };
+  } finally {
+    vi.restoreAllMocks();
+  }
+}
+const figures = { CASUAL: await build(CUT.CASUAL), COAT: await build(CUT.COAT) };
+
+it.each(['CASUAL', 'COAT'] as const)('vnitřní vrstva dlouhých vlasů na zádech nevykoukne a nikde po ní nezůstane díra (%s)', (label) => {
+  const { figure, loose } = figures[label];
   const worn = (figure!.group.getObjectByName('ultra-hair-long') as SkinnedMesh).geometry, index = worn.getIndex()!.array, p = worn.getAttribute('position');
   const all = fromBehind(loose, worn, loose.getIndex()!.array), kept = fromBehind(loose, worn, index), end = Math.min(...Array.from(index, (i) => p.getY(i))) + 0.12;
   const patches = (seen: typeof all) => [...seen.values()].filter((s) => s.inner && s.z < 0 && s.y > end).length;

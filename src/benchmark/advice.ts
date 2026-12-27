@@ -1,4 +1,5 @@
 // Doporučení nastavení z naměřených hodnot. Čistá logika, testy tests/unit/benchmark.test.ts.
+import { FAST_MS } from '../core/autoQuality';
 import { PART_IDS, readParts, sameParts, type UltraPart } from '../settings/graphicsParts';
 import { matchPreset, QUALITY_PRESETS, type GraphicsSettings, type Quality } from '../settings/Settings';
 import { loadMs, type Load, type Summary } from './stats';
@@ -82,6 +83,16 @@ export function recommend(steps: readonly { load: Load }[], budget: number): num
 
 /** Drží naměřená trasa cíl? 5 % snímků smí být delších, displej s jinou obnovou snímky rozhází. */
 export const holds = (s: Summary, fps: number): boolean => s.frames > 0 && s.fps >= fps * 0.93 && s.p95 <= (1000 / fps) * 1.6;
+
+/** pod tolika FPS nemá ani 30 FPS rezervu; stejnou mez používá režim Auto */
+const AUTO_RESERVE_FPS = 1000 / FAST_MS;
+
+/**
+ * Nabídnout k doporučení i režim Auto? Ten drží 30 FPS: pomůže, když doporučená sestava 30 nemá s rezervou, nebo když
+ * při cíli 30 nedrží či měření kolísalo. Cíl 60 na stroji s rezervou nad 30 FPS Auto nepřiblíží.
+ */
+export const suggestAuto = ({ goal, held, unsteady, route }: { goal: Goal; held: boolean; unsteady: boolean; route: Pick<Summary, 'fps'> }): boolean =>
+  route.fps < AUTO_RESERVE_FPS || (goal === 30 && (!held || unsteady));
 
 /** Úroveň do nastavení: přesná předvolba, jinak vlastní. Automatické rozlišení se u Ultra po měření zase zapne. */
 export function finished(g: GraphicsSettings): GraphicsSettings & { quality: Quality | 'custom' } {

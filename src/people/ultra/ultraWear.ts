@@ -315,12 +315,6 @@ export function prepareBag(kind: Bag, id: string, body: UltraBodyData, torso: st
 type HeadPiece = Exclude<HeadWear, 'beanie' | 'hat' | 'straw' | BandKind>;
 const PIECES: ReadonlySet<HeadWear> = new Set<HeadWear>(['cap', 'pom', 'hood', 'slouch', 'parka', 'beret', 'flatcap', 'trapper', 'mitre', 'halo', 'horns', 'witch']);
 
-/** zploštělá koule kolem středu, nakloněná dozadu o `back` a do strany o `side` (rad) */
-function cushion(s: Sheet, at: readonly [number, number, number], r: readonly [number, number, number], back: number, side: number, tone: string, bump: (a: number, b: number) => number = () => 1): void {
-  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-back, 0, side)).setPosition(...at), p = new THREE.Vector3();
-  s.grid(48, 18, tone, (u, v) => { const a = u * Math.PI * 2, b = v * Math.PI, k = bump(a, b); p.set(Math.sin(b) * Math.sin(a) * r[0] * k, Math.cos(b) * r[1], Math.sin(b) * Math.cos(a) * r[2] * k).applyMatrix4(m); return [p.x, p.y, p.z]; });
-}
-
 const hoodFit = (f: HeadFit) => ({ y0: f.eye + 0.03, rx: f.ears + 0.03, rz: f.rz + 0.042 });
 const hoodEdge = (az: number): number => (55 + 35 * smooth(aside(az), 12 * DEG, 60 * DEG)) * DEG;
 const hoodWide = (v: number): number => 1 - 0.09 * Math.sin(v * Math.PI) ** 2 + 0.2 * v ** 3;
@@ -374,10 +368,13 @@ function headGeometry(kind: HeadPiece, f: HeadFit, offset: readonly number[], ne
       return 1 + loose * (1.1 + 4.6 * back * smooth(th, 0, 30 * DEG) + 0.35 * Math.sin(az * 4 + 1)) + (1 - loose) * 0.45 + 0.17 * ripple;
     });
   } else if (kind === 'beret') {
-    // měkký vlněný baret stažený na stranu, lem sedí těsně nad čelem a za ušima
-    dome(s, f, f.rx + 0.009, 0.008, 0.004, (az) => (72 + 12 * smooth(aside(az), 30 * DEG, 120 * DEG)) * DEG, '#dcdcdc');
-    cushion(s, [0.014, f.top - 0.03, f.z - 0.022], [f.rx + 0.038, 0.037, f.rz + 0.026], 0.34, -0.32, '#ffffff', (a) => 1 + 0.018 * Math.sin(a * 3 + 0.7) + 0.012 * Math.sin(a * 7));
-    s.add(new THREE.CylinderGeometry(0.002, 0.0026, 0.012, 8), '#d0d0d0', new THREE.Matrix4().makeTranslation(0.022, f.top + 0.007, f.z - 0.026));
+    // měkký vlněný baret z jedné látky: lem těsně na hlavě, nad ním volný okraj stažený na stranu
+    const low = (az: number) => (73 + 21 * smooth(aside(az), 30 * DEG, 120 * DEG)) * DEG;
+    dome(s, f, f.rx + 0.009, 0.008, 0.01, low, '#ffffff', (az, th) => {
+      const rim = 1 - smooth(th, low(az) - 17 * DEG, low(az)), side = 0.5 + 0.5 * Math.sin(az);
+      return 1 + rim * (0.7 + (0.3 + 4.2 * side) * smooth(th, 8 * DEG, 52 * DEG) + 0.12 * Math.sin(az * 3 + 0.7) * smooth(th, 8 * DEG, 40 * DEG));
+    });
+    s.add(new THREE.CylinderGeometry(0.002, 0.0026, 0.012, 8), '#d0d0d0', new THREE.Matrix4().makeTranslation(0, f.top + 0.03, f.z));
   } else if (kind === 'flatcap') {
     // bekovka: látka vpředu přetažená přes krátký tuhý kšilt
     dome(s, f, f.rx + 0.013, 0.006, 0.005, (az) => (74 + 14 * smooth(aside(az), 40 * DEG, 110 * DEG)) * DEG, '#ffffff', (az, th) => {

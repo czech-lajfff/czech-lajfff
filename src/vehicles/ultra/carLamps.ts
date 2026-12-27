@@ -12,7 +12,7 @@ export function shellLamp(m: PackedMesh, end: 'head' | 'tail', half: number): Sh
   const dir = end === 'head' ? 1 : -1, P = m.position, sum = [0, 0, 0];
   let area = 0;
   for (let i = 0; i < m.index.length; i += 3) {
-    const [a, b, c] = [m.index[i] * 3, m.index[i + 1] * 3, m.index[i + 2] * 3], mat = m.aMat[a / 3];
+    const [a, b, c] = [m.index[i] * 3, m.index[i + 1] * 3, m.index[i + 2] * 3], mat = m.aInfo[a / 3 * 4];
     // třetí brzdové světlo leží na ose, pravá strana je zrcadlová
     if ((end === 'head' ? mat !== MAT.HEAD : mat !== MAT.TAIL && mat !== MAT.BRAKE) || Math.min(P[a], P[b], P[c]) < 0.2 || P[a + 2] * dir < 0) continue;
     const s = dir * ((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[b + 1] - P[a + 1]) * (P[c] - P[a]));

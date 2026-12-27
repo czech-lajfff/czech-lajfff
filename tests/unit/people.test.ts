@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Matrix4, Vector3 } from 'three';
 import {
-  FOOT, HOLD_FLAG, JOINT, JOINT_STRIDE, PALETTE_SIZE, PART, PIVOTS_PER_ARCH, POSE_GLSL, STATE, STATE_COUNT, STATE_STRIDE, advancePhase, decodeJoint,
+  FOOT, HOLD_FLAG, JOINT, JOINT_STRIDE, PALETTE_SIZE, PART, PIVOTS_PER_ARCH, POSE_GLSL, SIT_LEGS, STATE, STATE_COUNT, STATE_STRIDE, advancePhase, decodeJoint,
   limbAngles, packRGB, pivotTable, poseVertex, poseVertexAngles, poseVertexState, poseParams, gaitDip, seatHeight, selectLod, selectShadowCasters,
   stateAngle, stumbleLean, strideLength, unpackRGB, walkAngles,
   STATE_NAMES, LINK, bendDepth, linkAngle,
@@ -151,7 +151,7 @@ describe('shoda CPU pózy se shaderem', () => {
   const js = glslToJs(POSE_GLSL);
   const pivots = Array.from({ length: PIVOTS.length / 4 }, (_, i) => ({ x: PIVOTS[i * 4], y: PIVOTS[i * 4 + 1], z: PIVOTS[i * 4 + 2], w: PIVOTS[i * 4 + 3] }));
   type V = { x: number; y: number; z: number };
-  const glslPose = new Function('uPeoplePivots', `${js}\nreturn peoplePose;`)(pivots) as (code: number, sc: number, t: number, ph: number, amp: number, p: V, n: V) => void;
+  const glslPose = new Function('uPeoplePivots', `const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));\n${js}\nreturn peoplePose;`)(pivots) as (code: number, sc: number, t: number, ph: number, amp: number, p: V, n: V) => void;
   const WALK2 = STATE.WALK * STATE_STRIDE + STATE.WALK;
 
   it('GLSL je ve skalární podmnožině (překlad nenechá typy ani vektorové konstruktory)', () => {
@@ -219,6 +219,21 @@ describe('shoda CPU pózy se shaderem', () => {
       expect(maxErr).toBeLessThan(1e-9);
     });
   }
+  it('sed se skloněnými stehny: GLSL = CPU, trup zůstane na místě a mezi −1 a 1 se nic nezměnilo', () => {
+    let maxErr = 0;
+    const g = buildFigure(man, 0), pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
+    const pose = (i: number, amp: number) => { const v = [pos.getX(i), pos.getY(i), pos.getZ(i)], n = [nor.getX(i), nor.getY(i), nor.getZ(i)]; poseVertexState(PIVOTS, rig.getX(i), STATE.SIT, STATE.SIT, 1, 0.7, amp, v, n); return { v, n }; };
+    for (const amp of [-SIT_LEGS - 0.15, -SIT_LEGS, -SIT_LEGS + 0.15, -0.3, 0]) for (let i = 0; i < pos.count; i += 3) {
+      const { v, n } = pose(i, amp), p = { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) }, q = { x: nor.getX(i), y: nor.getY(i), z: nor.getZ(i) };
+      glslPose(rig.getX(i), STATE.SIT * STATE_STRIDE + STATE.SIT, 1, 0.7, amp, p, q);
+      maxErr = Math.max(maxErr, ...[p.x - v[0], p.y - v[1], p.z - v[2], q.x - n[0], q.y - n[1], q.z - n[2]].map(Math.abs));
+      if (amp <= -SIT_LEGS + 0.15 && decodeJoint(rig.getX(i)).joint === JOINT.NONE) expect(v).toEqual(pose(i, 0).v);
+    }
+    expect(maxErr).toBeLessThan(1e-9);
+    for (const amp of [-1, -0.5, 0, 0.5, 1]) for (const limb of [2, 3]) expect([0, 1].map((k) => stateAngle(STATE.SIT, limb, k, 0, amp, 0))).toEqual([-1.5, 1.5]);
+    for (const amp of [-1, 0, 1]) expect(stateAngle(STATE.SIT, 0, 1, 0, amp, 0)).toBe(-0.89);
+    for (const amp of [-2.1, -1.9]) expect(stateAngle(STATE.DRIVE, 2, 0, 0, amp, 0)).toBe(-1.5);
+  });
   it('sportovní stavy: GLSL = CPU v celém průběhu a chodidla se nepropadají', () => {
     let maxErr = 0;
     const g = buildFigure(man, 0), pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;

@@ -17,6 +17,13 @@ const read = (file: string) => new Uint8Array(readFileSync(`public/data/${file}`
 /** stejná tloušťka desky jako Collision.DECK_SLAB */
 const DECK_SLAB = 1.4;
 
+// Terén s korytem se na pomalém runneru připravuje přes pět sekund, proto patří k načtení souboru.
+const world = decodeBase(read('world/base.bin'));
+const grid = decodeTerrain(read('terrain.bin'));
+fitStartTerrain(grid, world);
+levelStreetGround(grid);
+const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
+
 it('skryté stavby pod mostovkou mají společný seznam dveří, ostatní kandidáti zůstanou', () => {
   expect([...UNDERPASS_HIDDEN_DOORS].sort((a, b) => a - b)).toEqual([
     114314602, 531416365, 531416368, 531416370, 662624853,
@@ -59,11 +66,6 @@ it('střecha domu U Bulhara nikde v půdorysu neprotne podhled magistrály', () 
   const tile = decodeTile(read('world/t_2_0.bin'));
   fitKnownBuildings(tile.buildings);
   const house = tile.buildings.find((b) => b.id === 1132256433)!;
-  const world = decodeBase(read('world/base.bin'));
-  const grid = decodeTerrain(read('terrain.bin'));
-  fitStartTerrain(grid, world);
-  levelStreetGround(grid);
-  const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
   const bridges = new Bridges(worldNear(world, areaOf(house.p)), terrain);
   const height = (x: number, z: number) => terrain.heightAt(x, z);
   const top = highFoot(house.p, height) + house.h;

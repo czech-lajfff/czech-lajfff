@@ -7,6 +7,7 @@ import { bodyOf, distinguishNeighbours, generatePerson, generateWorker, type Cro
 import type { HandProp, PeopleRenderer } from './PeopleRenderer';
 import { PART, STATE, advancePhase, gaitStride, seatHeight, type PersonState } from './rig';
 import type { Occasion } from './wear';
+import { seatedY } from './seatBack';
 import { needsRedress, outOfView, wornFor } from './wardrobe';
 import { BODIES, PIVOTS, strideOf, type BodyKind } from './archetypes';
 
@@ -80,15 +81,7 @@ export interface SpawnOpts {
   tag?: number;
 }
 
-/**
- * Výška počátku sedící postavy (počátek je na zemi pod pánví): sedák postavy (`seatHeight` těla) na horní ploše
- * sedadla. Vysoké postavě by chodidla zajela pod podlahu: počátek je nejvýš 2 cm pod podlahou, sedák pak zůstane
- * o zbytek nad sedadlem (u sedadel ve výšce 0,46 m k tomu nedojde: nejvyšší muž má sedák 0,47 m).
- */
-export function seatedY(top: number, bodySeat: number): number {
-  // Na hraně náplavky je sedák v úrovni dlažby a nohy visí přes okraj.
-  return top === 0 ? -bodySeat : Math.max(-0.02, top - bodySeat);
-}
+export { seatedY };
 
 /** rychlost dotočení natočení (1/s), jako chodci PedRender */
 const TURN_RATE = 7;

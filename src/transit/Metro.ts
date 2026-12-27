@@ -17,6 +17,8 @@ import { ultraMode } from '../render/ultraMode';
 import { retryDelay } from '../world/tileRetry';
 import { hallOf, platformLeft } from './metroHalls';
 import { rideFill, rideSlots } from './cabinSeats';
+import { seatLegs } from '../people/seatBack';
+import { METRO_BENCH, SEAT_GIVE } from './rideCabin';
 import type { DressedStation, StationKit } from './ultra/UltraStation';
 import type { WindowReflection } from './ultra/tunnel';
 import { insideBuilding, placeMetroSign, SIGN_REACH } from './metroSigns';
@@ -614,6 +616,8 @@ export class Metro {
     this.camera.updateProjectionMatrix();
     this.passengers.clear();
     this.passengers.varied = false;
+    // tyče má jen podrobný vůz (`fillUltra`); v jednoduchém by cestující dál seděli zakloněně jako v něm
+    this.passengerPeople.riders = null;
     if (this.ultraCar) {
       const car = this.ultraCar.metroCar(line, LINE_COLORS[line] ?? '#888888'), passengerCount = this.fillUltra(this.ultraCar.metroSpots(), ride);
       car.add(this.passengerPeople.mesh);
@@ -650,13 +654,13 @@ export class Metro {
       x: side * 1.27, y: 0.75, z: 0, sx: 0.05, sy: 0.14, sz: 17.5,
     })));
     // Podélné lavice jen mezi dveřmi (z = ±3,9), nikdy přes ně.
-    const benches = [{ z: -6.2, length: 2.6 }, { z: 0, length: 5.8 }, { z: 6.2, length: 2.6 }];
+    const { cushion, back, sit } = METRO_BENCH, benches = [{ z: -6.2, length: 2.6 }, { z: 0, length: 5.8 }, { z: 6.2, length: 2.6 }];
     box(carriage, 'metro-carriage-seats', seatMat, [-1, 1].flatMap((side) => benches.flatMap(({ z, length }) => [
-      { x: side * 0.98, y: 0.47, z, sx: 0.5, sy: 0.15, sz: length },
-      { x: side * 1.16, y: 0.64, z, sx: 0.14, sy: 0.28, sz: length },
+      { x: side * cushion.x, y: METRO_BENCH.top - cushion.sy / 2, z, sx: cushion.sx, sy: cushion.sy, sz: length },
+      { x: side * back.x, y: back.y, z, sx: back.sx, sy: back.sy, sz: length },
     ])));
     box(carriage, 'metro-carriage-seat-seams', seatSeamMat, [-1, 1].flatMap((side) => [-6.2, -1.45, 0, 1.45, 6.2].map((z) => ({
-      x: side * 0.98, y: 0.55, z, sx: 0.51, sy: 0.018, sz: 0.035,
+      x: side * cushion.x, y: METRO_BENCH.top + 0.005, z, sx: 0.51, sy: 0.018, sz: 0.035,
     }))));
 
     const windowSpecs: { x: number; y: number; z: number; sx: number; sy: number; sz: number }[] = [];
@@ -704,8 +708,8 @@ export class Metro {
 
     const seatRows = [-2.2, 2.2, -5.6, 5.6];
     const seatSpots = seatRows.flatMap((z) => [
-      { x: -0.96, z, heading: Math.PI / 2 },
-      { x: 0.96, z, heading: -Math.PI / 2 },
+      { x: -sit, z, heading: Math.PI / 2 },
+      { x: sit, z, heading: -Math.PI / 2 },
     ]);
     const standingSpots = [
       { x: 0.36, z: -1.6, heading: Math.PI / 2 }, { x: -0.35, z: 2.8, heading: 0 },
@@ -717,7 +721,8 @@ export class Metro {
     const daySeed = ((this.ctx.time.today.y * 372 + this.ctx.time.today.m * 31 + this.ctx.time.today.d) * 24 + Math.floor(hours)) | 0;
     for (let i = 0; i < seatCount; i++) {
       const spot = seatSpots[i];
-      this.passengers.spawn({ seed: Math.imul(daySeed + i + 1, 8191), ...spot, seat: 0.46 });
+      const { id, look, y } = this.passengers.spawn({ seed: Math.imul(daySeed + i + 1, 8191), ...spot, seat: METRO_BENCH.top - SEAT_GIVE });
+      this.passengerPeople.setSeatLegs(id, seatLegs(look.body, look.scale, y));
     }
     for (let i = seatCount; i < count; i++) {
       const spot = standingSpots[(i - seatCount + Math.floor(hours / 3)) % standingSpots.length];

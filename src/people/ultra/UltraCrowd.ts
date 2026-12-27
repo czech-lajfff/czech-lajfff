@@ -23,6 +23,7 @@ import type { GroundProbe } from './ultraMotion';
 import { hurryUp, paced, turn } from './ultraPace';
 import { SHADE_FAR, SHADE_NEAR } from './ultraShade';
 import { aimHand, curlHand, reachArm } from './ultraReach';
+import { seatedY } from '../seatBack';
 import { cabinStyle, gaitPhase, gazeTo, lying, pedPose, seated, seatRest, benchRest, SEAT_BACKS, SEAT_HIP, sporting, stepArm, type HeldArm, type SeatRest, type SitStyle } from './ultraPedPose';
 
 /** nejvýš tolik podrobných chodců a do jaké vzdálenosti od kamery (m); zpět na jednoduchou podobu o kus dál */
@@ -329,7 +330,10 @@ export class UltraCrowd {
     if (!p.figure || p.crew || s.state[p.id] !== STATE.SIT && s.prev[p.id] !== STATE.SIT) return undefined;
     if (!this.riders && !s.aboard[p.id]) return benchRest(p.figure.benchDepth[s.sits.get(p.id) === 'back' ? 1 : 0], SEAT_HIP * p.dims.height, k);
     if (s.sits.has(p.id)) return undefined;
-    return seatRest(SEAT_BACKS[this.riders ? 'metro' : 'coach'], p.figure.backDepth, SEAT_HIP * p.dims.height, k);
+    const seat = SEAT_BACKS[this.riders ? 'metro' : 'coach'];
+    // dítěti nohy visí, dospělý je má na podlaze i na sedadle vyšším, než je jeho sed
+    const drop = BODIES[p.body].kind === 'child' ? undefined : seatedY(seat.top, seatHeight(PIVOTS, p.body, k)) / k;
+    return seatRest(seat, p.figure.backDepth, SEAT_HIP * p.dims.height, k, drop);
   }
 
   /** ruce a věc v nich; `habit` neurčený = losuje se podle osoby */

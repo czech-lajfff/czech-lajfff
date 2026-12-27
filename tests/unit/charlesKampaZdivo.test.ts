@@ -58,9 +58,10 @@ function hitColor(mesh: THREE.BatchedMesh, from: THREE.Vector3, dir: THREE.Vecto
   return faceColor(mesh, hit);
 }
 
-preparedTest('Zdi schodů na Kampu mají zdivo Karlova mostu a nástup čistě navazuje na dlažbu', 2, function* () {
-  const { world, terrain } = loadTerrain();
-  yield;
+// Terén s korytem se na pomalém runneru připravuje přes pět sekund, proto patří k načtení souboru.
+const { world, terrain } = loadTerrain();
+
+preparedTest('Zdi schodů na Kampu mají zdivo Karlova mostu a nástup čistě navazuje na dlažbu', 1, function* () {
   const bridges = new Bridges(charlesNear(world), terrain);
   yield;
   const runs = bridges.kampaStairs;

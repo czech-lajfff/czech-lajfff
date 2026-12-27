@@ -8,7 +8,7 @@ import { STEER_RATIO, steeringRim } from '../../src/vehicles/ultra/steeringRim';
 
 describe('věnec volantu', () => {
   for (const body of ['sedan', 'coupe', 'van', 'ambulance', 'fire'] as const) it(`${body}: ruce leží na věnci`, () => {
-    const g = carShell(BODY_SPECS[body]).steering!, pos = g.getAttribute('position'), mat = g.getAttribute('aMat'), hub = BODY_SPECS[body].cockpit.wheel;
+    const g = carShell(BODY_SPECS[body]).steering!, pos = g.getAttribute('position'), mat = g.getAttribute('aInfo'), hub = BODY_SPECS[body].cockpit.wheel;
     for (const turn of [0, 0.6, -0.6]) for (const side of [0, 1]) {
       const [x, y, z] = rimPoint(steeringRim(body, turn / STEER_RATIO), side);
       let near = Infinity;

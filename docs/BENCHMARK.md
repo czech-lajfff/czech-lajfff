@@ -31,6 +31,13 @@ Kroky (`Runner.ts`):
    V rychlém testu mají nižší úrovně změřenou jen nejnáročnější scénu; takový souhrn se nevydává za celou trasu.
    Seznam nejnáročnějších prvků je při kolísání nebo když Ultra nestíhala označený jako orientační.
 
+## Režim Auto
+
+K doporučení benchmark nabídne i režim **Auto (30 FPS)** (`suggestAuto` v `advice.ts`), když doporučená sestava nemá nad
+30 FPS rezervu (pod 37 FPS, tedy stejná mez, pod kterou Auto detaily nevrací), a při cíli 30 i když cíl nedrží nebo měření
+kolísalo. Zaškrtnutí je předvolené, **Použít** pak uloží doporučenou úroveň se zapnutým Autem a smaže, co si Auto pamatovalo
+z dřívějška. Jinak Auto vypne.
+
 ## Málo paměti
 
 Když zařízení dojde paměť, prohlížeč stránku ukončí bez varování. Proto (`src/benchmark/safety.ts`):
@@ -55,7 +62,8 @@ Když zařízení dojde paměť, prohlížeč stránku ukončí bez varování. 
 
 **Odeslat výsledek** ukáže celý text. Otevření formuláře na GitHubu ho jen předvyplní, odesílá ho člověk pod svým účtem. Aplikace
 žádný token nemá a sama nic neposílá. Repozitář pro formulář určuje při sestavení
-`VITE_REPORT_REPO_URL` (jinak `VITE_REPO_URL`, jinak repo projektu; `src/core/links.ts`). Dokud není žádná z těch proměnných nastavená, stojí u tlačítka, že formulář je jen pro členy projektu; po zveřejnění repozitáře stačí nastavit `VITE_REPO_URL`. Výsledky sbírá issue #1550. Zkopírovat nebo stáhnout text jde vždy.
+`VITE_REPORT_REPO_URL` (jinak `VITE_REPO_URL`, jinak veřejný `czech-lajfff/czech-lajfff`; `src/core/links.ts`).
+Výsledky z veřejné alfy tedy přicházejí jako issues veřejného repozitáře. Zkopírovat nebo stáhnout text jde vždy.
 
 Obsah (`report.ts`): název karty podle prohlížeče, prohlížeč a systém s hlavní verzí, počet jader, paměť po hrubých stupních,
 rozlišení a obnova displeje, verze aplikace, doporučené nastavení a naměřené hodnoty. Pole `routeFull` říká, zda `route`

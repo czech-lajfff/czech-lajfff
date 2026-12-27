@@ -9,6 +9,7 @@ import { RiverMarks, piersInWater } from '../../src/world/ultra/water/riverMarks
 import { DEPTH_MAX, riverDepth } from '../../src/world/ultra/water/riverDepth';
 import { RIVER_FRAGMENT } from '../../src/world/ultra/water/riverShader';
 import { foamPattern } from '../../src/world/ultra/water/riverFoam';
+import { UltraRiver } from '../../src/world/ultra/water/UltraRiver';
 
 describe('vlny hladiny v Ultra', () => {
   it('dlaždice navazuje a vlny mají skutečnou rychlost', () => {
@@ -230,5 +231,71 @@ describe('neplatné hodnoty v mapách hladiny (Smetanovo nábřeží 27. 12.)', 
     expect(body).not.toMatch(/texture(2D|Lod)?\((uMarks|uWaves\d|map)\b/);
     expect(body).toMatch(/checkedTap\(uMarks,/);
     expect(body).toMatch(/checkedTap\(map,/);
+  });
+});
+
+describe('mapy hladiny před scénou', () => {
+  // Napodobenina pořadí `WebGLRenderer.render`: vynulování počítadel, stíny, vymazání cíle, objekty.
+  const setup = () => {
+    const log: string[] = [];
+    const shadowMap = { render: (..._a: unknown[]) => { log.push('stíny'); } };
+    const renderer = { shadowMap, getContext: () => ({}) } as unknown as THREE.WebGLRenderer;
+    const scene = new THREE.Scene(), mesh = new THREE.Mesh(), camera = new THREE.PerspectiveCamera(), own = shadowMap.render;
+    const river = Object.assign(Object.create(UltraRiver.prototype) as object, {
+      ctx: { water: { mesh } }, busy: false, saved: null, scene: null, shadowMap: null, unhook: () => {}, drawnFor: null, preparedFor: null,
+      visible: { begin: () => {}, end: () => {}, reset: () => {} },
+      prepare: () => { log.push('mapy a zrcadlo'); },
+    }) as unknown as UltraRiver;
+    river.install();
+    const frame = ({ water = true, view = camera as THREE.Camera, world = scene, fail = false } = {}) => {
+      log.length = 0;
+      shadowMap.render([], world, view);
+      log.push('cíl scény');
+      if (fail) throw new Error('snímek spadl');
+      if (water) (mesh.onBeforeRender as (...a: unknown[]) => void)(renderer, world, view);
+      return log.join(', ');
+    };
+    return { river, frame, shadowMap, own };
+  };
+
+  it('první snímek s vodou kreslí postaru, další mezi stíny a cílem scény', () => {
+    const { frame } = setup();
+    expect(frame()).toBe('stíny, cíl scény, mapy a zrcadlo');
+    expect(frame()).toBe('stíny, mapy a zrcadlo, cíl scény');
+  });
+
+  it('bez vody v dohledu přibude jen jeden snímek po jejím zmizení', () => {
+    const { frame } = setup();
+    expect(frame({ water: false })).toBe('stíny, cíl scény');
+    frame();
+    frame();
+    expect(frame({ water: false })).toBe('stíny, mapy a zrcadlo, cíl scény');
+    expect(frame({ water: false })).toBe('stíny, cíl scény');
+  });
+
+  it('jiná kamera a jiná scéna mapy před cílem nedostanou', () => {
+    const { frame } = setup();
+    frame();
+    expect(frame({ world: new THREE.Scene(), water: false })).toBe('stíny, cíl scény');
+    expect(frame({ view: new THREE.PerspectiveCamera() })).toBe('stíny, cíl scény, mapy a zrcadlo');
+  });
+
+  it('po pádu snímku a vypnutí Ultra je stínový průchod zase původní', () => {
+    const { river, frame, shadowMap, own } = setup();
+    frame();
+    expect(() => frame({ fail: true })).toThrow();
+    river.uninstall();
+    expect(shadowMap.render).toBe(own);
+  });
+
+  it('starý obal pod cizím po novém zapnutí mapy podruhé nekreslí', () => {
+    const { river, frame, shadowMap } = setup();
+    frame();
+    const inner = shadowMap.render;
+    shadowMap.render = (...a) => inner(...a);
+    river.uninstall();
+    river.install();
+    frame();
+    expect(frame()).toBe('stíny, mapy a zrcadlo, cíl scény');
   });
 });

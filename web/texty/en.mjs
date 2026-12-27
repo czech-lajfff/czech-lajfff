@@ -34,7 +34,7 @@ export default {
     ],
     databaze: 'The modified OpenStreetMap database is available free of charge on request:', autor: 'Made by {{autor}}', kontakt: 'Contact:', soukromi: 'Privacy', novinky: 'What’s new', stav: 'Project status', dokumentace: 'Documentation', kod: 'Source code', nabidka: 'Links',
   },
-  novinky: { titulek: 'What’s new', popis: 'Day-by-day changes in the early alpha of the virtual simulation of the Czech Republic.', uvod: 'What has changed in the early alpha, day by day. You can also follow the changes by', zpet: 'Back to the home page' },
+  novinky: { titulek: 'What’s new', popis: 'Release-by-release changes in the early alpha of the virtual simulation of the Czech Republic.', uvod: 'What has changed in the early alpha, release by release. You can also follow the changes by', zpet: 'Back to the home page' },
   stav: {
     titulek: 'Project status', popis: 'How many of Prague’s buildings already stand in the simulation, district by district, and how the project is made: tokens, models and days.',
     uvod: 'How much of Prague already stands in the simulation, and how much work is behind it.', platiK: 'As of', zpet: 'Back to the home page',

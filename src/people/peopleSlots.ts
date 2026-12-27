@@ -72,6 +72,8 @@ export class PeopleSlots {
   cabin = new Float32Array(0);
   /** 1 = jede uvnitř vozu MHD, 2 = ve stejném voze jako hráč */
   aboard = new Uint8Array(0);
+  /** sklon stehen jednoduché postavy sedící ve voze (`seatLegs`), 0 = obyčejný sed */
+  legs = new Float32Array(0);
   /** 1 = připravuje se mimo dohled (vystoupí až za chvíli): nekreslí se, podrobná podoba se ale už sestaví */
   hidden = new Uint8Array(0);
   /** plnost u kamery 0–1 (`nearFade.ts`), 1 = celá postava */
@@ -143,7 +145,7 @@ export class PeopleSlots {
     this.active = g(this.active); this.arch = g(this.arch);
     this.x = g(this.x); this.y = g(this.y); this.z = g(this.z); this.heading = g(this.heading); this.scale = g(this.scale);
     this.phase = g(this.phase); this.amp = g(this.amp); this.state = g(this.state); this.prev = g(this.prev);
-    this.blend = g(this.blend); this.blendRate = g(this.blendRate); this.hold = g(this.hold); this.lower = g(this.lower); this.grip = g(this.grip); this.cabin = g(this.cabin); this.aboard = g(this.aboard); this.near = g(this.near, 1); this.show = g(this.show, 1); this.hidden = g(this.hidden); this.link = g(this.link); this.slot = g(this.slot, -1);
+    this.blend = g(this.blend); this.legs = g(this.legs); this.blendRate = g(this.blendRate); this.hold = g(this.hold); this.lower = g(this.lower); this.grip = g(this.grip); this.cabin = g(this.cabin); this.aboard = g(this.aboard); this.near = g(this.near, 1); this.show = g(this.show, 1); this.hidden = g(this.hidden); this.link = g(this.link); this.slot = g(this.slot, -1);
     this.ids = g(this.ids); this.dist = g(this.dist); this.lod = g(this.lod); this.caster = g(this.caster); this.visible = g(this.visible);
     this.cap = cap;
   }
@@ -157,7 +159,7 @@ export class PeopleSlots {
     this.x[id] = this.y[id] = this.z[id] = this.heading[id] = 0;
     this.phase[id] = 0; this.amp[id] = 0;
     this.state[id] = this.prev[id] = state;
-    this.blend[id] = 1; this.blendRate[id] = 0; this.hold[id] = this.grip[id] = this.lower[id] = 0; this.cabin[id] = this.aboard[id] = 0; this.near[id] = this.show[id] = 1; this.link[id] = this.hidden[id] = 0;
+    this.blend[id] = 1; this.blendRate[id] = this.legs[id] = 0; this.hold[id] = this.grip[id] = this.lower[id] = 0; this.cabin[id] = this.aboard[id] = 0; this.near[id] = this.show[id] = 1; this.link[id] = this.hidden[id] = 0;
     const i = this.n++;
     this.slot[id] = i;
     this.ids[i] = id;

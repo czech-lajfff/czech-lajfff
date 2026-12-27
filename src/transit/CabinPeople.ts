@@ -3,12 +3,13 @@ import { generatePerson, underRoof, type DressWeather } from '../people/generato
 import type { PeopleRenderer } from '../people/PeopleRenderer';
 import { STATE, seatHeight } from '../people/rig';
 import { PIVOTS } from '../people/archetypes';
-import { seatedY } from '../people/PlacePeople';
+import { SEAT_BACKS, seatedY, seatLegs } from '../people/seatBack';
 import { needsRedress, outOfView, wornFor } from '../people/wardrobe';
 import { cabinCount, cabinSeat, rideFill, rideSlots, type CabinLoad, type RideSlot } from './cabinSeats';
 import type { Car } from './Transit';
 import type { StandGrip } from '../vehicles/ultra/standGrip';
 import { funicularBay } from './models';
+import { RIDE_SEAT, SEAT_GIVE } from './rideCabin';
 import { besidePassenger, facingInspector } from './inspectorLogic';
 import { seatOf } from './tramSections';
 
@@ -40,7 +41,7 @@ export const ULTRA_RIDERS = { max: 150, car: 72, reach: 85 };
 /** řidič v kabině: sedák a pult vůči podlaze a středu sedadla (m) */
 const DRIVER_SEAT = { driver: true, shift: [0, 0, 0], seat: 0.5, floor: 0, wheel: [0, 0.78, 0.5], legroom: 0.6, window: 1 } as const;
 /** horní plocha sedáku nad podlahou vozu Ultra (m) */
-const SEAT_TOP = 0.465;
+const SEAT_TOP = SEAT_BACKS.coach.top;
 
 /** cestující, kterého může zkontrolovat revizor; `key` platí po celou dobu jeho jízdy */
 export interface Passenger {
@@ -49,7 +50,7 @@ export interface Passenger {
   beside(out: Vector3): number;
 }
 
-type Rider = ReturnType<typeof cabinSeat> & { id: number };
+type Rider = ReturnType<typeof cabinSeat> & { id: number; /** zvednutí na sedák (m) */ lift: number };
 interface UltraRiders { frame: number; seed: number; worn: number; slots: RideSlot[]; riders: { id: number; look: number; adult: boolean; lift: number }[]; driver: number; count: number; hour: number }
 
 /** Všechny vozy sdílejí dávku chodců; po skrytí vozu jeho instance hned uvolníme. */
@@ -130,7 +131,10 @@ export class CabinPeople {
         while (riders.length < count) {
           const i = riders.length, seat = cabinSeat(car.partLen, i, seed);
           const look = generatePerson((seed + i * 8191) >>> 0, dress);
-          riders.push({ ...seat, id: this.people.add(look, 0, 0, 0, 0, car.kind === 'funicular' || seat.standing ? STATE.STAND : STATE.SIT) });
+          const standing = car.kind === 'funicular' || seat.standing, lift = standing ? 0 : seatedY(RIDE_SEAT.top - SEAT_GIVE, seatHeight(PIVOTS, look.body, look.scale));
+          const id = this.people.add(look, 0, 0, 0, 0, standing ? STATE.STAND : STATE.SIT);
+          if (!standing) this.people.setSeatLegs(id, seatLegs(look.body, look.scale, lift));
+          riders.push({ ...seat, lift, id });
         }
         const h = node.rotation.y, c = Math.cos(h), s = Math.sin(h);
         if (car.kind === 'funicular') {
@@ -149,7 +153,7 @@ export class CabinPeople {
             const facing = place(i, seed % 97, r.standing, this.local);
             // místo, ze kterého se dívá hráč, zůstává volné
             const mine = Math.hypot(this.local.x - camera.x, this.local.z - camera.z) < 0.75;
-            this.people.setTransform(r.id, this.local.x, mine ? this.local.y - 60 : this.local.y, this.local.z,
+            this.people.setTransform(r.id, this.local.x, this.local.y + (mine ? -60 : r.lift), this.local.z,
               this.facing(r, facing + (r.standing ? 0.8 : 0), r.standing, camera));
           });
         } else {
@@ -224,7 +228,7 @@ export class CabinPeople {
         const i = riders.length, late = day.hour >= 22 || day.hour < 5, look = (seed + i * 8191) >>> 0, adult = late && look % 9 > 0;
         const person = generatePerson(look, dress!, adult ? 'adult' : undefined);
         // dítě má kratší bérce než sedadlo: zvedne se na sedák, nohy mu visí
-        const lift = slots[i].standing ? 0 : Math.max(0, seatedY(SEAT_TOP, seatHeight(PIVOTS, person.body, person.scale)));
+        const lift = slots[i].standing ? 0 : seatedY(SEAT_TOP, seatHeight(PIVOTS, person.body, person.scale));
         riders.push({ look, adult, lift, id: this.people.add(person, 0, -99, 0, 0, slots[i].standing ? STATE.STAND : STATE.SIT) });
       }
       riders.forEach((r, i) => {

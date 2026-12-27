@@ -14,7 +14,7 @@ import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, nextD
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
-import { dryCars, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
+import { dryCars, RIDE_SEAT, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
 import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
 import type { BeamSource } from '../vehicles/beams';
 import { bodyLamps, lampBeam, type LampSpots } from './transitLamps';
@@ -985,6 +985,7 @@ export class Transit {
           sign: (car, w, h, short) => this.signs.plate(car.line, w, h, short),
           bus: (short) => (articulatedBus(short) ? 'busLong' : busColorFor(short) === BUS_COLORS[1] ? 'busPid' : 'bus'),
           train: (short) => { const f = commuterFamily(short); return f === 'singleDeck' ? 'single' : f ? 'twin' : 'train'; },
+          show: (cars) => cars.show(renderer, camera, scene),
         });
       },
       apply: (u) => {
@@ -996,7 +997,7 @@ export class Transit {
         });
       },
       remove: (u) => { this.ultra = null; u.update([], camera.position, false, 0); scene.remove(u.cars.group); u.cars.hide(); for (const node of this.bodyOf.keys()) if (node.userData.funicularDoors) u.funicular(node, false); },
-      unload: (u) => u.cars.dispose(),
+      unload: (u) => { u.near.clear(); u.cars.dispose(); },
     });
   }
 
@@ -2139,7 +2140,7 @@ export class Transit {
       const s = rideSpec(kind), seats = rideSeats(s);
       const place: RideCabin = (index, seed, standing, out) => {
         const { x, z } = seats[(index * 7 + seed) % seats.length];
-        const px = standing ? Math.sign(x) * 0.22 : x, pz = standing ? z + 0.4 : z;
+        const px = standing ? Math.sign(x) * 0.22 : x, pz = z + (standing ? 0.4 : RIDE_SEAT.ahead);
         node.localToWorld(out.set(px, s.floor, pz));
         return seatOf(node)?.place(px, pz, out) ?? node.rotation.y;
       };

@@ -15,7 +15,7 @@ describe('vyhlídkový vrtulník', () => {
     const box = shell.body.boundingBox ?? new THREE.Box3().setFromBufferAttribute(shell.body.getAttribute('position') as THREE.BufferAttribute);
     expect(Math.abs(box.min.y)).toBeLessThan(0.01);
     expect(box.max.x).toBeCloseTo(-box.min.x, 1);
-    const p = shell.body.getAttribute('position'), id = shell.body.getAttribute('aMat');
+    const p = shell.body.getAttribute('position'), id = shell.body.getAttribute('aInfo');
     let over = 0, inner = 0;
     for (let i = 0; i < p.count; i++) if (id.getX(i) >= INNER) { const [x, y] = hullSide(p.getZ(i), p.getY(i)); inner++; over = Math.max(over, Math.abs(p.getX(i)) - x, y - p.getY(i)); }
     expect(inner).toBeGreaterThan(100);

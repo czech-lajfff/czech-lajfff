@@ -28,7 +28,7 @@ it('za hranicí 40 m uvolní instance a při pohybu stejného vozu je neregeneru
   const mesh = new Object3D();
   const car = { mesh, kind: 'bus', partLen: 12, next: 1 } as import('../../src/transit/Transit').Car;
   let added = 0, removed = 0, moves = 0;
-  const renderer = { add: () => added++, remove: () => removed++, setTransform: () => moves++ };
+  const renderer = { add: () => added++, remove: () => removed++, setSeatLegs() {}, setTransform: () => moves++ };
   const cabins = new CabinPeople(renderer as unknown as import('../../src/people/PeopleRenderer').PeopleRenderer);
   const load = new CabinLoad(), camera = new Vector3();
   mesh.userData.detailedBody = true;

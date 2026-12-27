@@ -205,6 +205,7 @@ import { lastFailure, lighterStart, planLevels } from '../benchmark/safety';
 import type { Director } from '../benchmark/Runner';
 import { benchmarkHref, isBenchmark } from '../benchmark/world';
 import { endedMobileRun, recoveryChoice, deferRecovery, takeDeferred } from './mobileRecovery';
+import { identifyBrowser } from '../settings/browserSupport';
 import { guardedLevel, isTemporary, levelReady, nextStart, NO_FALLS, settingsToSave, StartGuard, type Lowering } from '../settings/startGuard';
 import { newRunKey, readFalls, runLock, runStore, saveFalls, takeFailure } from '../settings/startRuns';
 import { type Settings, type Quality, applyPreset, detectQuality, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf } from '../settings/Settings';
@@ -821,7 +822,7 @@ export class Game implements GameCtx {
       thunder: this.city.weather.kind === 'thunder',
       sunElevation: this.city.sun.elevation,
     });
-    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather, this.settings.farTexturePx);
+    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather, this.autoEconomy ? 2048 : this.settings.farTexturePx);
     this.physics = new PhysicsProps(this, this.vehicles);
     this.furniture = new StreetFurniture(this);
     this.cameras = new StreetCameras(this);
@@ -1899,11 +1900,10 @@ export class Game implements GameCtx {
     }
     if (this.terrain.uploading || this.detail.busy) console.warn('Čas pro načtení detailu okolí vypršel; hra pokračuje.');
     this.loadStats.detailMs = performance.now() - t0 - this.loadStats.tilesMs;
-    // textura okolí: alokace (ve Firefoxu vyplnění nulami, 55–70 ms) při načítání, ne při prvním vzletu; telefon
-    // si paměť (~85 MB) nechá, dokud nevzlétne
     // čte se jen při načtení: změna za běhu se projeví po obnovení stránky
     const farPx = this.airport.region.texturePx;
-    if (!this.touch) this.terrain.preallocRegionTexture(this.renderer, farPx);
+    // jen Firefox novou texturu vyplňuje nulami (záseky 55–70 ms); jinde se ~85 MB na kartě zabere, až bude potřeba
+    if (!this.touch && identifyBrowser(navigator.userAgent).name === 'firefox') this.terrain.preallocRegionTexture(this.renderer, farPx);
     // programy pro objekty, které se ukážou až později (vozidla, letadlo, světla, zástavba okolí)
     // Vzdálené bloky může worker stavět souběžně s přípravou programů.
     if (panorama) this.world.loadFar(farPx);
@@ -3608,8 +3608,16 @@ export class Game implements GameCtx {
   private rememberAuto(changed: boolean): void {
     let memory = changed ? { ...this.autoMemory, taken: [...this.autoQuality.taken] } : this.autoMemory;
     if (this.autoQuality.stuck && isUltra(this.settings)) {
-      this.perfPrompt.offerHigh();
       if (!memory.economy || memory.good) memory = { ...memory, economy: true, good: 0 };
+      // na dně nejdřív hned úsporný základ (jeden zásek), Vysokou nabídnout, až když nestačí ani ten
+      if (this.autoLight) this.perfPrompt.offerHigh();
+      else {
+        // běh, ve kterém plný základ nestačil, se nepočítá mezi dobré
+        this.autoLight = this.autoCounted = true;
+        this.autoQuality.rebase();
+        this.applyGraphics();
+        this.god.onSettingsChanged();
+      }
     } else if (this.autoQuality.spare && this.autoEconomy && !this.autoCounted) {
       this.autoCounted = true;
       memory = goodRun(memory);

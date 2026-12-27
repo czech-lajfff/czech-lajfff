@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ARCADE_WALL, buildTileGeometry, buildTileQuadrants, markFreeEdges, markGableEdges, type GeoArrays, type PlacedBuilding } from '../../src/world/buildingGeometry';
-import { FACADE_HOUSES, facadeStyle, GABLE_STYLE, ORIEL_HOUSES, STYLE_FLAG } from '../../src/world/facade';
+import { FACADE_HOUSES, facadeStyle, GABLE_STYLE, MIN_WINDOW_WALL, ORIEL_HOUSES, STYLE_FLAG } from '../../src/world/facade';
 import type { BuildingRec } from '../../src/data/types';
 
 // Korunní římsy na volných hranách (ne na zdi se sousedem) a arkýře do ulice.
@@ -99,6 +99,17 @@ describe('arkýře', () => {
     expect(f.z).toBeLessThan(-0.8);
     expect(f.z).toBeGreaterThan(-1.1);
     expect(f.y).toBeGreaterThan(2.8);
+  });
+
+  it('čelo arkýře dosahuje délky, od které shader střední kvality kreslí okno', () => {
+    for (const id of styled) {
+      const b = house(id, 0, 5); // osa 2,5 m: čelo arkýře má jen 2 m
+      b.orielEdge = 0;
+      const g = buildTileGeometry([b], () => false)!, len: number[] = [];
+      for (let i = 0; i < g.position.length / 3; i++) if (g.position[i * 3 + 2] < -0.8 && g.extra[i * 4 + 3] > 0) len.push(g.extra[i * 4 + 2]);
+      expect(len.length).toBeGreaterThanOrEqual(4);
+      expect(Math.min(...len)).toBeGreaterThanOrEqual(Math.fround(MIN_WINDOW_WALL));
+    }
   });
 
   it('boky a krakorec znají výšku nad zemí, takže na ně v noci svítí lampy', () => {

@@ -28,6 +28,19 @@ const open = async (options, stored = settings, before = {}) => {
 };
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('prague-life-settings')));
 
+/** nahradí měření hotovými čísly; `scale` < 1 je slabší stroj */
+const stub = (page, scale) => page.evaluate(async (scale) => {
+    // tentýž modul, který si načetla stránka: po úpravě souboru má u Vite v adrese čas
+    const { Runner } = await import(performance.getEntriesByType('resource').find((r) => r.name.includes('/src/benchmark/Runner.ts')).name);
+    const row = (n) => { const fps = n * scale; return ({ frames: 300, fps, low1: fps * 0.71, p50: 1000 / fps, p95: 1180 / fps, p99: 1400 / fps, cpu: 420 / fps, gpu: 910 / fps }); };
+    Runner.prototype.run = async function () {
+      const { quality, qualityChosen, ...low } = this.original;
+      const graphics = Object.fromEntries(['shadows', 'shadowMapSize', 'pixelRatio', 'drawDistance', 'treeDensity', 'pedDensity', 'trafficCars', 'streetRange', 'particles', 'autoResolution', 'roofDetail'].map((k) => [k, low[k]]));
+      return { kind: 'quick', goal: 60, refresh: 60, held: true, unsteady: true, gpuTimer: true, loadSeconds: 12.34, memoryMb: 812, quality: 'custom',
+        graphics: { ...graphics, shadows: true, pixelRatio: 1.25, ultraEffects: true, ultraOff: ['ao', 'fineShadows', 'trees'] }, route: row(61.234),
+        levels: { ultra: row(38.71), high: row(84.2), medium: row(143.9), low: row(201.05) }, parts: { ao: 2.345, fineShadows: 4.1, trees: 5.27, air: 0.1, clouds: 1.94, people: 1.2 } };
+    };
+}, scale);
 const SIZES = [['pc', { viewport: { width: 1280, height: 720 } }], ['telefon', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 const result = async (page, name) => {
   check(!/NaN|undefined|bench\./.test(await page.innerText('.bench-panel')), `${name}: výsledek má všechny texty a čísla`);
@@ -101,18 +114,7 @@ if (part === 'uvod') for (const [name, options] of SIZES) {
 } else if (part === 'vysledek' || part === 'dotyk') for (const [name, options] of SIZES) {
   if (part === 'dotyk' && !options.hasTouch) continue;
   const page = await open(options);
-  await page.evaluate(async () => {
-    // tentýž modul, který si načetla stránka: po úpravě souboru má u Vite v adrese čas
-    const { Runner } = await import(performance.getEntriesByType('resource').find((r) => r.name.includes('/src/benchmark/Runner.ts')).name);
-    const row = (fps) => ({ frames: 300, fps, low1: fps * 0.71, p50: 1000 / fps, p95: 1180 / fps, p99: 1400 / fps, cpu: 420 / fps, gpu: 910 / fps });
-    Runner.prototype.run = async function () {
-      const { quality, qualityChosen, ...low } = this.original;
-      const graphics = Object.fromEntries(['shadows', 'shadowMapSize', 'pixelRatio', 'drawDistance', 'treeDensity', 'pedDensity', 'trafficCars', 'streetRange', 'particles', 'autoResolution', 'roofDetail'].map((k) => [k, low[k]]));
-      return { kind: 'quick', goal: 60, refresh: 60, held: true, unsteady: true, gpuTimer: true, loadSeconds: 12.34, memoryMb: 812, quality: 'custom',
-        graphics: { ...graphics, shadows: true, pixelRatio: 1.25, ultraEffects: true, ultraOff: ['ao', 'fineShadows', 'trees'] }, route: row(61.234),
-        levels: { ultra: row(38.71), high: row(84.2), medium: row(143.9), low: row(201.05) }, parts: { ao: 2.345, fineShadows: 4.1, trees: 5.27, air: 0.1, clouds: 1.94, people: 1.2 } };
-    };
-  });
+  await stub(page, 1);
   if (part === 'dotyk') {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url.origin });
     await page.tap('[data-act="start"]');
@@ -142,6 +144,19 @@ if (part === 'uvod') for (const [name, options] of SIZES) {
     await page.click('[data-act="start"]');
     await page.waitForSelector('[data-act="apply"]');
     await result(page, name);
+    check((await stored(page)).autoQuality === false, `${name}: stroj s rezervou Auto nedostane`);
+    // slabý stroj: trasa pod 30 FPS, nabídne se i Auto a uloží se s doporučením
+    const weak = await open(options);
+    await stub(weak, 0.4);
+    await weak.click('[data-act="start"]');
+    await weak.waitForSelector('[data-act="apply"]');
+    check(await weak.isChecked('input[name="auto"]'), `${name}: slabý stroj má Auto nabídnuté a zaškrtnuté`);
+    check(await weak.evaluate(() => document.querySelector('.bench-panel').scrollWidth <= innerWidth), `${name}: nabídka Auta se vejde na šířku`);
+    await weak.screenshot({ path: `${out}/${name}-slaby-vysledek.png` });
+    await weak.click('[data-act="apply"]');
+    await weak.waitForURL((u) => u.search === '?title=1');
+    check((await stored(weak)).autoQuality === true, `${name}: Auto je uložené s doporučením`);
+    await weak.context().close();
   }
   await page.context().close();
 } else {

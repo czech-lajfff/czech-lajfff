@@ -76,7 +76,7 @@ export function reportData(o: Outcome, m: Machine, build: string) {
 export type ReportData = ReturnType<typeof reportData>;
 
 /** Text pro člověka i pro ověření: shrnutí a pod ním přesná data, na GitHubu i v náhledu sbalená (REPORT_FOLD). */
-export function reportText(d: ReportData): string {
+export function reportText(d: ReportData, auto = false): string {
   const r = d.route, dev = d.device, n = (v: number): string => fmtNum(v, 1), parts = d.ultraOff.map((id) => t(partName(id))).join(', ');
   const pick = d.quality !== 'custom' ? t(`set.q.${d.quality}`) : d.graphics.ultraEffects ? t('bench.result.part', { parts }) : t('bench.result.light');
   return [
@@ -86,6 +86,8 @@ export function reportText(d: ReportData): string {
     t('bench.text.screen', { screen: dev.screen.join(' × '), view: dev.view.join(' × '), hz: dev.hz }),
     t('bench.text.pick', { goal: d.goal === 'max' ? t('bench.goal.max') : `${d.goal} FPS`, pick: pick.replace(/\.$/, '') }),
     t(d.routeFull ? 'bench.text.route' : 'bench.text.scene', { fps: n(r.fps), low: n(r.low1), ms: n(r.p95) }),
+    // jen ve shrnutí pro člověka: schéma dat (tools/benchmark-report.mjs) zůstává
+    ...(auto ? [t('bench.text.auto')] : []),
     ...(d.unsteady ? [t('bench.text.unsteady')] : []),
     '', `<details><summary>${t('report.technical')}</summary>`, '', '```json', JSON.stringify(d), '```', '', '</details>',
   ].join('\n');
