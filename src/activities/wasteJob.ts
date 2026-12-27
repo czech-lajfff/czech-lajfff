@@ -1,3 +1,4 @@
+import { roadSurface } from '../missions/roadSurface';
 import type * as THREE from 'three';
 import { newYearZone } from '../attractions/newYearZone';
 import type { GameCtx } from '../core/ctx';
@@ -46,7 +47,7 @@ interface Shift {
   bin: ReturnType<typeof collectionBin>;
   /** nádoby celé trasy; stojí na místě před svozem i po něm */
   bins: ReturnType<typeof collectionBin>[];
-  route: WasteStop[];
+  route: WasteStop<EdgePos>[];
   index: number;
   phase: Phase;
   tipMotion: BinLiftMotion | null;
@@ -191,7 +192,7 @@ export class WasteJob implements ServiceJob {
     truck.model.root.add(lift, hopper.root);
     truck.paid = true;
     Object.assign(truck.spec, { maxSpeed: 17, reverse: 3 });
-    this.vehicles.addVehicle(truck);
+    this.vehicles.addVehicle(truck, roadSurface(this.ctx.collision, g, depot.edge, at).y);
     const kind = collectionKind(this.ctx.time.day);
     const bins = route.map(stop => {
       const bin = collectionBin(kind);
@@ -201,8 +202,8 @@ export class WasteJob implements ServiceJob {
       return bin;
     });
     const seed = Math.round(at.x * 7 + at.z * 13) >>> 0;
-    const ground = (x: number, z: number) => this.ctx.collision.feetAt(x, z);
-    const free = (x: number, z: number) => this.ctx.collision.resolve(x, z, 0.28, this.ctx.collision.groundAt(x, z).y, 1.8);
+    const ground = (x: number, z: number) => this.ctx.collision.feetAt(x, z, truck.pos.y);
+    const free = (x: number, z: number) => this.ctx.collision.resolve(x, z, 0.28, this.ctx.collision.groundAt(x, z, truck.pos.y).y, 1.8);
     const crew = this.role === 'driver' ? new WasteCrew(this.ctx.scene, this.dress(), seed, ground, free) : null;
     const mate = crew ? null : new WasteMate(this.ctx.scene, this.dress(), seed, ground, free), spot = binSpot();
     this.ctx.scene.add(spot);
@@ -226,13 +227,17 @@ export class WasteJob implements ServiceJob {
     };
     this.maps.setMissionPoint(this.id, this.waypoint);
   }
+  private stopHeight(at: WasteStop<EdgePos>) {
+    const graph = this.graph();
+    return graph ? roadSurface(this.ctx.collision, graph, at.drive.edge, at).y : this.ctx.collision.streetAt(at.x, at.z).y;
+  }
   private placeBin() {
     const s = this.shift!,
       at = s.route[s.index];
     s.bin = s.bins[s.index];
     s.tipMotion = null;
     s.dumpPlayed = false;
-    s.bin.position.set(at.x, this.ctx.collision.feetAt(at.x, at.z, -Infinity), at.z);
+    s.bin.position.set(at.x, this.ctx.collision.feetAt(at.x, at.z, this.stopHeight(at)), at.z);
     s.bin.rotation.set(0, 0, 0);
     s.bin.lid.rotation.x = 0;
     s.lift.rotation.x = 0;
@@ -403,7 +408,7 @@ export class WasteJob implements ServiceJob {
     const at = s.route[s.index], shown = !s.crew && (s.phase === 'pickup' || s.phase === 'return') && this.ctx.canTravel && this.vehicles.current !== s.truck
       && distance2D(this.ctx.player.pos, at) < 40;
     s.spot.visible = shown;
-    if (shown) s.spot.position.set(at.x, this.ctx.collision.groundAt(at.x, at.z, -Infinity).y + 0.09, at.z);
+    if (shown) s.spot.position.set(at.x, this.stopHeight(at) + 0.09, at.z);
   }
 
   private crewText(s: Shift) {
@@ -449,7 +454,7 @@ export class WasteJob implements ServiceJob {
     const done = crew.update(dt, goal, panel, box, door, truck, BIN_GRIP);
     if (crew.task === 'roll' || crew.task === 'return') {
       const b = crew.bin(BIN_AHEAD);
-      s.bin.position.set(b.x, this.ctx.collision.feetAt(b.x, b.z), b.z);
+      s.bin.position.set(b.x, this.ctx.collision.feetAt(b.x, b.z, v.pos.y), b.z);
       s.bin.rotation.set(0, b.heading, 0, 'YXZ');
       s.bin.lid.rotation.x = 0;
       s.lift.rotation.x = 0;
@@ -512,7 +517,7 @@ export class WasteJob implements ServiceJob {
       stopped = Math.abs(v.speed) < 0.4 && distance2D(v.pos, at.drive) < 15;
     for (const [i, bin] of s.bins.entries()) {
       const shown = ctx.outdoors && distance2D(p.pos, bin.position) < 110 && !newYearZone(ctx.time, bin.position, 280);
-      if (shown && !bin.visible && i !== s.index) bin.position.y = ctx.collision.feetAt(bin.position.x, bin.position.z, -Infinity);
+      if (shown && !bin.visible && i !== s.index) bin.position.y = ctx.collision.feetAt(bin.position.x, bin.position.z, this.stopHeight(s.route[i]));
       bin.visible = shown;
     }
     if (s.crew) { this.updateCrew(dt, s, s.crew); return; }

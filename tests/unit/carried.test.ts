@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ARCHETYPES, BODIES, cutParts, proportions } from '../../src/people/archetypes';
@@ -42,9 +43,12 @@ describe('taška, pokrývka hlavy a vzor jednoduché postavy v Ultra', () => {
     }
   });
 
-  it('pruhy má tričko a svetr, košile a bunda jen průměr; druhá barva a základ dají stejný jas jako dosavadní průměr', () => {
+  preparedTest('pruhy má tričko a svetr, košile a bunda jen průměr; druhá barva a základ dají stejný jas jako dosavadní průměr', 3, function* () {
     const kinds = new Set<number>();
-    for (const l of [...tourists, ...Array.from({ length: 600 }, (_, i) => generatePerson(i + 1, { temp: 13, month: 10 }))]) {
+    const looks = [...tourists, ...Array.from({ length: 600 }, (_, i) => generatePerson(i + 1, { temp: 13, month: 10 }))];
+    const batch = Math.ceil(looks.length / 4);
+    for (const [i, l] of looks.entries()) {
+      if (i > 0 && i % batch === 0) yield;
       const w = l.wear!, kind = clothKind(l.palette, w); kinds.add(kind);
       if (!kind) continue;
       expect(w.pattern).not.toBe('plain');
@@ -57,21 +61,21 @@ describe('taška, pokrývka hlavy a vzor jednoduché postavy v Ultra', () => {
     expect([...kinds].sort()).toEqual([0, 1, 2, 3, 4]);
   });
 
-  it('batoh leží těsně za zády, tašky na boku a díly navíc zůstanou v rozpočtu', () => {
-    const geo = ARCHETYPES.map((_, a) => ([0, 1, 2] as const).map((l) => dressedFigure(a, l)));
-    ARCHETYPES.forEach(({ id, body }, a) => geo[a].forEach((g, lod) => {
+  it.each(ARCHETYPES.map(({ id, body }, a) => ({ id, body, a })))('batoh leží těsně za zády, tašky na boku a díly navíc zůstanou v rozpočtu ($id)', ({ body, id, a }) => {
+    const geo = ([0, 1, 2] as const).map((l) => dressedFigure(a, l));
+    geo.forEach((g, lod) => {
       const plain = triangles(buildFigure(a, lod as 0 | 1 | 2, undefined, true));
       expect(triangles(g) - plain, `${id} ${lod}`).toBeLessThanOrEqual(lod === 2 ? 90 : 150);
       const pos = g.attributes.position, rig = g.attributes.aRig, h = BODIES[body].height, at = (part: number) => Array.from({ length: pos.count }, (_, i) => i).filter((i) => Math.round(rig.getY(i)) === part);
       for (const part of Object.values(EXTRA)) for (const i of at(part)) expect(Math.floor(rig.getX(i) / JOINT_STRIDE)).toBe(body);
-      const near = geo[a][0], P = near.attributes.position, R = near.attributes.aRig;
+      const near = geo[0], P = near.attributes.position, R = near.attributes.aRig;
       const back = Math.min(...Array.from({ length: P.count }, (_, i) => i).filter((i) => [PART.TOP, PART.DETAIL].includes(Math.round(R.getY(i)) as 2) && R.getX(i) % JOINT_STRIDE < 0.5 && P.getY(i) > 0.6 * h && P.getY(i) < 0.8 * h).map((i) => P.getZ(i)));
       const pack = at(EXTRA.BACKPACK).filter((i) => rig.getZ(i) < 0.4).map((i) => pos.getZ(i));
       expect(Math.max(...pack), `${id} mezera za zády`).toBeGreaterThan(back - 0.03);
       expect(Math.min(...pack), `${id} hloubka`).toBeGreaterThan(back - 0.24);
       for (const part of [EXTRA.CROSSBODY, EXTRA.SHOULDER]) for (const i of at(part)) { expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true); expect(Math.hypot(pos.getX(i), pos.getZ(i))).toBeLessThan(0.45); }
       for (const part of [EXTRA.CAP, EXTRA.HAT]) expect(Math.min(...at(part).map((i) => pos.getY(i)))).toBeGreaterThan(0.86 * h * (BODIES[body].kind === 'child' ? 0.95 : 1));
-    }));
+    });
   });
 
   it('pevná síť davu dostane jen díly, které člověk má', () => {

@@ -8,7 +8,8 @@ import { careerUniformUnlocked, personalClothes, reconcileCareerUniform, wearCar
 import { ARCHETYPES, BODIES, CUT_NAMES } from '../../src/people/archetypes';
 import { PART } from '../../src/people/rig';
 import { loadSave, writeSave, SAVE_VERSION } from '../../src/save/Save';
-import { migrateSettings, defaultSettings } from '../../src/settings/Settings';
+import { saveOutfit, wearOutfit } from '../../src/player/outfits';
+import { migrateSettings, defaultSettings, loadSettings, saveSettings, SETTINGS_KEY, SETTINGS_VERSION } from '../../src/settings/Settings';
 import { Avatar } from '../../src/player/Avatar';
 import { Player, avatarOpts } from '../../src/player/Player';
 import { avatarGeometryCount } from '../../src/player/avatarRig';
@@ -172,6 +173,43 @@ describe('vzhled hráče: save a nastavení', () => {
     expect(s!.money).toBe(1500);
     expect(s!.look).toBeUndefined();
     expect(resolveLook(undefined, s!.look)).toEqual(DEFAULT_LOOK);
+  });
+
+  // Skutečný tvar před zavedením sad v šatníku, bez doplnění z dnešních výchozích hodnot.
+  const civil = {
+    body: 'woman', hair: 'ponytail', skin: 0xbb8866, hairColor: 0x613a24, cut: 'casual',
+    top: 0x7d3051, bottom: 0x185642, shoes: 0x432211, accent: 0x983311, sleeves: 'short', legs: 'covered',
+  };
+
+  it('staré osobní oblečení z nastavení lze uložit do šatníku a znovu obléknout', () => {
+    store.set(SETTINGS_KEY, JSON.stringify({ v: 1, look: civil }));
+    const settings = loadSettings(localStorage, 'medium');
+    expect(settings.look).toEqual(civil);
+    expect(settings.outfits).toBeUndefined();
+    settings.outfits = saveOutfit(settings.outfits, 'everyday', settings.look!);
+    saveSettings(localStorage, settings);
+    expect(JSON.parse(store.get(SETTINGS_KEY)!).v).toBe(SETTINGS_VERSION);
+    const restored = loadSettings(localStorage, 'medium');
+    expect(restored.look).toEqual(civil);
+    expect(restored.outfits?.everyday).not.toHaveProperty('hair');
+    const changed = wearOutfit(restored.look!, 'winter', restored.outfits);
+    expect(changed.top).not.toBe(civil.top);
+    expect(wearOutfit(changed, 'everyday', restored.outfits)).toEqual(civil);
+  });
+
+  it('starý stejnokroj po novém uložení dál vyžaduje odpovídající hodnost', () => {
+    const look = { ...civil, uniform: 'tram-winter', cut: 'coat', top: 0x202e45, bottom: 0x182b48, shoes: 0x17191d, sleeves: 'long' };
+    store.set('prague-life-save', JSON.stringify({ ...OLD_SAVE, look }));
+    const defaults = { pos: [0, 0] as [number, number], heading: 0, money: 1500 };
+    const migrated = loadSave(defaults)!;
+    expect(resolveLook(undefined, migrated.look)).toEqual(look);
+    expect(writeSave(migrated)).toBe(true);
+    expect(JSON.parse(store.get('prague-life-save')!).v).toBe(SAVE_VERSION);
+    const restored = resolveLook(undefined, loadSave(defaults)!.look);
+    expect(reconcileCareerUniform(restored, 3)).toEqual(look);
+    const { uniform, ...withoutUniform } = look;
+    expect(reconcileCareerUniform(restored, 2)).toEqual(withoutUniform);
+    expect(saveOutfit(undefined, 'work', restored)).toEqual({});
   });
 
   it('vzhled projde uložením a načtením savu', () => {

@@ -15,6 +15,7 @@ import { fitSharedRoof, sharedParts } from '../../src/world/iprSharedRoof';
 import { buildingFootprint } from '../../tools/ipr-3d/pilot.mjs';
 import { matchSharedBuilding } from '../../tools/ipr-3d/shared-building.mjs';
 import { batchRidges } from '../lib/ipr-ridges.mjs';
+import { preparedTest } from '../lib/preparedTest';
 import { importWorldWorker, isolatedWorkerSelf } from '../offline/import-world-worker.mjs';
 
 const fileCache = new Map();
@@ -126,41 +127,42 @@ function section(geos) {
 function checkSection(a, b) {
   const [x, z, u, v] = members[0].rec.p;
   const dx = u - x, dz = v - z, len = Math.hypot(dx, dz), nx = dz / len, nz = -dx / len;
-  const hit = new Vector3(), ray = new Ray();
+  const hit = new Vector3(), best = new Vector3(), ray = new Ray(), origin = new Vector3(), dir = new Vector3();
   const tris = [...a, ...b].map(t => ({
     t,
     minX: Math.min(t[0].x, t[1].x, t[2].x), maxX: Math.max(t[0].x, t[1].x, t[2].x),
     minY: Math.min(t[0].y, t[1].y, t[2].y), maxY: Math.max(t[0].y, t[1].y, t[2].y),
     minZ: Math.min(t[0].z, t[1].z, t[2].z), maxZ: Math.max(t[0].z, t[1].z, t[2].z),
   }));
-  const cast = (origin, dir, limit) => {
+  const cast = (ox, oy, oz, dx, dy, dz, limit) => {
+    origin.set(ox, oy, oz);
+    dir.set(dx, dy, dz);
     ray.set(origin, dir);
-    const vertical = dir.x === 0 && dir.z === 0;
-    let point;
+    const vertical = dx === 0 && dz === 0;
+    let found = false;
     for (const item of tris) {
       if (vertical) {
-        if (origin.x < item.minX || origin.x > item.maxX || origin.z < item.minZ || origin.z > item.maxZ) continue;
-      } else if (origin.y < item.minY || origin.y > item.maxY) continue;
+        if (ox < item.minX || ox > item.maxX || oz < item.minZ || oz > item.maxZ) continue;
+      } else if (oy < item.minY || oy > item.maxY) continue;
       if (!ray.intersectTriangle(item.t[0], item.t[1], item.t[2], false, hit)) continue;
       const d = origin.distanceTo(hit);
-      if (d < limit) { point = hit.clone(); limit = d; }
+      if (d < limit) { best.copy(hit); limit = d; found = true; }
     }
-    return point;
+    return found ? best : undefined;
   };
   let worst = 0;
   for (let i = 1; i < 100; i++) {
     const px = x + dx * i / 100, pz = z + dz * i / 100;
-    const ys = [];
+    let yMin = Infinity, yMax = -Infinity;
     for (const s of [-1, 0, 1]) for (const d of [-1, 1]) {
-      const o = new Vector3(px + s * .001 * nx, d < 0 ? 80 : 21, pz + s * .001 * nz);
-      const p = cast(o, new Vector3(0, d, 0), 70);
+      const p = cast(px + s * .001 * nx, d < 0 ? 80 : 21, pz + s * .001 * nz, 0, d, 0, 70);
       if (!p) throw Error('Průhled na styku ' + i);
-      ys.push(p.y);
+      if (p.y < yMin) yMin = p.y;
+      if (p.y > yMax) yMax = p.y;
     }
-    worst = Math.max(worst, Math.max(...ys) - Math.min(...ys));
+    worst = Math.max(worst, yMax - yMin);
     for (const s of [-1, 1]) {
-      const o = new Vector3(px + s * .005 * nx, 21, pz + s * .005 * nz);
-      expect(cast(o, new Vector3(-s * nx, 0, -s * nz), .01)).toBeUndefined();
+      expect(cast(px + s * .005 * nx, 21, pz + s * .005 * nz, -s * nx, 0, -s * nz, .01)).toBeUndefined();
     }
   }
   expect(worst).toBeLessThan(.002);
@@ -244,14 +246,23 @@ async function start(failed, delay, onDelay) {
   return { scene, send, next, ack, load, messages };
 }
 
-const hasJoint = gs => gs.some(g => g && g.position.some((x, i, p) => i % 3 === 0 &&
-  Math.abs(x + 1135.8) < .001 && Math.abs(p[i + 1] - 23.497) < .001 && p[i + 2] === 501));
+const hasJoint = gs => {
+  for (const g of gs) if (g) {
+    const p = g.position;
+    for (let i = 0; i < p.length; i += 3) {
+      if (Math.abs(p[i] + 1135.8) < .001 && Math.abs(p[i + 1] - 23.497) < .001 && p[i + 2] === 501) return true;
+    }
+  }
+  return false;
+};
 
-it.each([0, 1])('worker aktivuje oba díly najednou, nejdřív z = %i', async first => {
+for (const first of [0, 1]) preparedTest(`worker aktivuje oba díly najednou, nejdřív z = ${first}`, 4, async function* () {
   const { scene, load, send, next, ack, messages } = await start();
+  yield;
   await load(first);
   const old = await next('tile');
   expect(hasJoint(old.geo)).toBe(false);
+  yield;
   await load(1 - first);
   const together = await next('iprUpgrade');
   const { tx, tz, lod, near, mate } = together;
@@ -268,10 +279,20 @@ it.each([0, 1])('worker aktivuje oba díly najednou, nejdřív z = %i', async fi
   const geos = chunks.map(c => [c.near ?? last.geo, [c.lod]]);
   for (const levels of geos) for (const gs of levels) expect(hasJoint(gs)).toBe(true);
   const [x, y, z] = batchRidges['-3,1'][37];
-  for (const gs of geos[1]) expect(gs.some(g => g && g.position.some((u, j, p) => j % 3 === 0 &&
-    Math.hypot(u - x, p[j + 2] - z) < .18 && Math.abs(p[j + 1] - y) < .08))).toBe(true);
+  for (const gs of geos[1]) {
+    let found = false;
+    for (const g of gs) if (g && !found) {
+      const p = g.position;
+      for (let j = 0; j < p.length; j += 3) {
+        if (Math.hypot(p[j] - x, p[j + 2] - z) < .18 && Math.abs(p[j + 1] - y) < .08) { found = true; break; }
+      }
+    }
+    expect(found).toBe(true);
+  }
+  yield;
   const [a, b] = geos.map(levels => levels.map(section));
   for (const left of a) for (const right of b) checkSection(left, right);
+  yield;
   send({ t: 'drop', tx: -3, tz: first });
   send({ t: 'tile', tx: -3, tz: first });
   const back = await next('tile');
@@ -279,16 +300,18 @@ it.each([0, 1])('worker aktivuje oba díly najednou, nejdřív z = %i', async fi
   for (const field of ['flats', 'ledges', 'shops', 'passages', 'arcades', 'infos']) {
     expect(isDeepStrictEqual(back[field], old[field]), field).toBe(true);
   }
-}, 15000);
+});
 
-it.each([0, 1])('při výpadku z = %i se žádná polovina neaktivuje', async tz => {
+for (const tz of [0, 1]) preparedTest(`při výpadku z = ${tz} se žádná polovina neaktivuje`, 2, async function* () {
   const { send, load, next, messages } = await start('ipr-3d/t_-3_' + tz + '.bin');
+  yield;
   await load(1 - tz);
   expect(hasJoint((await next('tile')).geo)).toBe(false);
+  yield;
   send({ t: 'tile', tx: -3, tz });
   expect(hasJoint((await next('tile')).geo)).toBe(false);
   expect(messages.some(m => m.t === 'iprUpgrade')).toBe(false);
-}, 15000);
+});
 
 it('neúplná nebo zaměněná vazba nesmí povolit první díl samostatně', async () => {
   vi.stubGlobal('crypto', webcrypto);
@@ -310,36 +333,42 @@ it('neúplná nebo zaměněná vazba nesmí povolit první díl samostatně', as
   }
 });
 
-it('zamítnutá společná výměna nepropíše půl střechy do cache při návratu', async () => {
+preparedTest('zamítnutá společná výměna nepropíše půl střechy do cache při návratu', 3, async function* () {
   const { load, send, next, ack } = await start();
+  yield;
   await load(1);
   const before = await next('tile');
+  yield;
   await load(0);
   const both = await next('iprUpgrade');
   expect(both.mate).toBeDefined();
   ack(both.tz, false);
   expect(hasJoint((await next('tile')).geo)).toBe(false);
+  yield;
   send({ t: 'drop', tx: -3, tz: 1 });
   send({ t: 'tile', tx: -3, tz: 1 });
   const back = await next('tile');
   expect(isDeepStrictEqual(before.geo, back.geo)).toBe(true);
-}, 15000);
+});
 
-it('po vypršení lhůty zůstanou původní obrysy až do jediné pozdní výměny', async () => {
+preparedTest('po vypršení lhůty zůstanou původní obrysy až do jediné pozdní výměny', 3, async function* () {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   let release, onDelayed;
   const delay = new Promise(resolve => { release = resolve; });
   const delayed = new Promise(resolve => { onDelayed = resolve; });
   const { load, send, next, ack } = await start(undefined, delay, onDelayed);
   try {
+    yield;
     await load(1);
     expect(hasJoint((await next('tile')).geo)).toBe(false);
+    yield;
     send({ t: 'tile', tx: -3, tz: 0 });
     // Skutečná lhůta workeru pro volitelný doplněk je 3,2 s; pojistka 6 s běží hned od send a kryje i čekání na delayed.
     const firstTile = next('tile', 6_000);
     await Promise.race([delayed, firstTile]);
     await vi.advanceTimersByTimeAsync(3200);
     expect(hasJoint((await firstTile).geo)).toBe(false);
+    yield;
     release();
     const first = await next('iprUpgrade');
     expect(first.mate).toBeUndefined();
@@ -351,4 +380,4 @@ it('po vypršení lhůty zůstanou původní obrysy až do jediné pozdní vým�
   } finally {
     release();
   }
-}, 15000);
+});

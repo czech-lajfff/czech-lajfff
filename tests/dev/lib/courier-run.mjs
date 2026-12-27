@@ -3,17 +3,23 @@ export async function courierRun(options = false) {
   const impact = options === true, checkpoint = options?.checkpoint;
   const g = window.game, c = g.roads.courier, vm = g.vehicles;
   await g.roads.ready;
-  let bike;
+  let ride;
   if (!checkpoint || checkpoint === 'pickup') {
-    bike = vm.vehicles.find(v => v.kind === 'ebike' && !v.occupied);
-    vm.enter(bike);
+    if (options?.own) {
+      const spot = vm.deliverySpot();
+      if (!spot) throw Error('Chybí místo pro vlastní vůz');
+      ride = g.ownCar.load({ ...spot, y: spot.y ?? g.collision.standAt(spot.x, spot.z), body: 'sedan', ticket: false });
+    } else ride = vm.vehicles.find(v => v.kind === 'ebike' && !v.occupied);
+    vm.enter(ride);
     c.makeOffers();
     if (!c.offers.length) throw Error('Chybí nabídka kurýra');
     c.accept(c.offers[0]);
-    if (checkpoint && c.saveJob().courierRun?.vehicle?.kind !== bike.kind)
+    if (checkpoint && c.saveJob().courierRun?.vehicle?.kind !== (options.own ? 'ownCar' : ride.kind))
       throw Error("Před prvním snímkem se neuložilo vozidlo rozvozu");
   } else {
-    if (c.order?.stage !== 'deliver' || g.missions.current?.step !== options.done + 1 ||
+    if (options.own && (!g.ownCar.car || c.ride?.vehicle !== g.ownCar.car || vm.vehicles.filter(v => v.owned).length !== 1))
+      throw Error('Kurýr se nevrátil k jedinému vlastnímu vozu');
+    if (!g.missions.panel() || c.order?.stage !== 'deliver' || g.missions.current?.step !== options.done + 1 ||
         g.maps.missionPoint?.x !== c.order.drop.x || g.maps.missionPoint?.z !== c.order.drop.z ||
         c.stats.deliveries !== options.deliveries || g.economy.money !== options.money)
       throw Error('Rozvoz, cíl nebo výplata po načtení nesouhlasí');
@@ -60,11 +66,11 @@ export async function courierRun(options = false) {
   };
   const save = done => {
     if (!g.save()) throw Error('Rozvoz se neuložil');
-    return { done, deliveries: c.stats.deliveries, money: g.economy.money, remaining: 1 + c.pending.length };
+    return { done, own: options.own, deliveries: c.stats.deliveries, money: g.economy.money, remaining: 1 + c.pending.length };
   };
-  if (bike) {
+  if (ride) {
     g.missions.update(c.prepLeft + 0.02);
-    if (impact) vm.impact(bike, 8, 1);
+    if (impact) vm.impact(ride, 8, 1);
     vm.tryExit();
     confirm(shop, 0.02);
     if (checkpoint === 'pickup') return save(0);

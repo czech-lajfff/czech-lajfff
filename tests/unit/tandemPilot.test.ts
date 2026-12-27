@@ -45,19 +45,28 @@ const inside = (who: ReturnType<typeof posed>, other: ReturnType<typeof posed>):
 };
 
 describe('tandem', () => {
-  for (const scale of [0.93, 1, 1.07]) it(`cestující je připnutý těsně k instruktorovi a těla se neprolínají (měřítko ${scale})`, () => {
-    const a = new Avatar({ scale }), b = pilotAvatar(), fit = tandemFit(a, b);
-    b.root.position.set(...fit.at);
-    a.setHelmet(true);
-    expect(fit.hooks.length).toBe(4);
-    for (const [from, to] of fit.hooks) expect(new THREE.Vector3(...from).distanceTo(new THREE.Vector3(...to))).toBeLessThan(0.2);
+  for (const scale of [0.93, 1, 1.07]) describe(`cestující je připnutý těsně k instruktorovi a těla se neprolínají (měřítko ${scale})`, () => {
     const cases: ['canopy' | 'freefall' | 'sitSupport', number, number][] = [['freefall', 0, 0], ['canopy', 0, 0], ['canopy', 0.45, 0], ['canopy', 0.9, 0], ['canopy', 0.9, 0.5], ['canopy', 0.9, 1], ['sitSupport', 0, 0]];
-    for (const [state, pull, lift] of cases) {
-      const sits = state === 'sitSupport';
-      if (sits) { b.root.position.set(0, 0, fit.at[2] - BACK); const [x, y, z] = HOOKS.at; b.setWork({ apart: APART, leftHand: [x, y, z], rightHand: [-x, y, z], turn: HOOKS.turn }); }
-      b.setToggles([pull, pull]);
-      for (let i = 0; i < 2; i++) { a.animate(1, 0, state, undefined, legsUp(PASSENGER, lift)); b.animate(1, 0, state, undefined, legsUp(PILOT, lift)); }
-      const p = posed(a), q = posed(b), name = `${state} ${pull} ${lift}`;
+    // Pózy vznikají v původním pořadí na stejné dvojici postav.
+    const prepare = () => {
+      const a = new Avatar({ scale }), b = pilotAvatar(), fit = tandemFit(a, b);
+      b.root.position.set(...fit.at);
+      a.setHelmet(true);
+      expect(fit.hooks.length).toBe(4);
+      for (const [from, to] of fit.hooks) expect(new THREE.Vector3(...from).distanceTo(new THREE.Vector3(...to))).toBeLessThan(0.2);
+      return cases.map(([state, pull, lift]) => {
+        const sits = state === 'sitSupport';
+        if (sits) { b.root.position.set(0, 0, fit.at[2] - BACK); const [x, y, z] = HOOKS.at; b.setWork({ apart: APART, leftHand: [x, y, z], rightHand: [-x, y, z], turn: HOOKS.turn }); }
+        b.setToggles([pull, pull]);
+        for (let i = 0; i < 2; i++) { a.animate(1, 0, state, undefined, legsUp(PASSENGER, lift)); b.animate(1, 0, state, undefined, legsUp(PILOT, lift)); }
+        const p = posed(a), q = posed(b), name = `${state} ${pull} ${lift}`;
+        const helmet = a.root.getObjectByName('kayak-helmet')!, mid = helmet.localToWorld(new THREE.Vector3(0, 0.195, 0.004));
+        return { p, q, name, mid, sits };
+      });
+    };
+    let poses: ReturnType<typeof prepare>;
+    it.each(cases.map(([state, pull, lift], i) => ({ state, pull, lift, i })))('$state, tah $pull, zdvih $lift', ({ i }) => {
+      const { p, q, name, mid, sits } = (poses ??= prepare())[i];
       expect(inside(p, q), `cestující v instruktorovi, ${name}`).toEqual({});
       expect(inside(q, p), `instruktor v cestujícím, ${name}`).toEqual({});
       // nejmenší mezera mezi trupy
@@ -70,10 +79,9 @@ describe('tandem', () => {
       }
       expect(gap, name).toBeLessThan(sits ? 0.12 : 0.035);
       // hlava instruktora je mimo přilbu cestujícího
-      const helmet = a.root.getObjectByName('kayak-helmet')!, mid = helmet.localToWorld(new THREE.Vector3(0, 0.195, 0.004));
       let head = 9; for (let k = 0; k < q.bone.length; k++) if (q.bone[k] === BONE.HEAD) head = Math.min(head, v.fromArray(q.tri as unknown as number[], k * 3).distanceTo(mid));
       expect(head, `hlava, ${name}`).toBeGreaterThan(0.155 * scale);
-    }
+    });
   });
 
   it('měření prolnutí pozná instruktora posunutého o 12 cm blíž', () => {

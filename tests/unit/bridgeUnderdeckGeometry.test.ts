@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
+import { stefanikAxis } from '../../src/world/stefanikProfile';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
 import { bridgeUnderdeckProfile, spanIntervals } from '../../src/world/bridgeUnderdeck';
@@ -26,6 +27,11 @@ type Axis = { ox: number; oz: number; ux: number; uz: number; min: number; max: 
   at(station: number, offset?: number): [number, number]; };
 
 function axisFor(name: string): Axis {
+  if (name === 'Štefánikův most') {
+    // Měřená osa mezi chodníky. Nejdelší směrový pás OSM vede 6 m vedle ní.
+    const [ox, oz] = stefanikAxis.point(0, 0), [x, z] = stefanikAxis.point(1, 0);
+    return { ox, oz, ux: x - ox, uz: z - oz, min: 46.72, max: 242.8, at: (s, u = 0) => stefanikAxis.point(s, -u) };
+  }
   const lines = bridges.named.filter((line) => line.name === name);
   let best: { ax: number; az: number; bx: number; bz: number; length: number } | null = null;
   for (const line of lines) for (let i = 0; i + 3 < line.pts.length; i += 2) {
@@ -98,6 +104,40 @@ describe('uzavřený podhled sedmi pražských mostů', () => {
     expect(checked).toBeGreaterThan(100);
   });
 
+  it('ponechá čistou výšku nad jižní ulicí a plavebním polem Štefánikova mostu', () => {
+    const supports = bridges.supportAudit.filter(q => q.bridge === 'Štefánikův most' && q.source === 'profile');
+    expect(supports).toHaveLength(2);
+    for (const [i, pier] of supports.entries()) {
+      expect(stefanikAxis.station(pier.x, pier.z)).toBeCloseTo([108.77, 175.435][i], 2);
+      expect(stefanikAxis.lateral(pier.x, pier.z)).toBeCloseTo(0, 2);
+    }
+    const check = (s: number, u: number, water: boolean) => {
+      const [x, z] = stefanikAxis.point(s, u);
+      const y = water ? terrain.waterLevelAt(x, z) : terrain.heightAt(x, z);
+      bridges.updateVisibility(new Vector3(x, y + 2, z));
+      ray.set(new Vector3(x, y, z), new Vector3(0, 1, 0));
+      ray.far = 12;
+      const hit = ray.intersectObject(bridges.group, true)[0];
+      expect(hit?.distance).toBeGreaterThan(water ? 8 : 3.9);
+    };
+    for (let i = -48; i <= 48; i++) {
+      const u = i / 4;
+      check(28.7 - 0.115 * u, u, false);
+      check(147.83 - (u - 1.82) * (u < 1.82 ? 0.011 : 0.036), u, true);
+    }
+  });
+
+  it('ponechá oblouky Štefánikova mostu viditelné i z řeky ze vzdálenosti 146 m', () => {
+    bridges.updateVisibility(new Vector3(260, 3.8, -732));
+    for (const s of [54, 119, 232]) {
+      const [x, z] = stefanikAxis.point(s, 0);
+      ray.set(new Vector3(x, 0, z), new Vector3(0, 1, 0));
+      ray.far = 12;
+      const hit = ray.intersectObject(bridges.group, true)[0];
+      expect(hit?.distance).toBeLessThan(bridges.deckAt(x, z)! - 2.5);
+    }
+  });
+
   // Palackého most má zaměřené pilíře a vlastní test palackehoBridge.test.ts.
   it('v říčních polích Jiráskova a Štefánikova má pouze podpěry profilu', () => {
     for (const name of ['Jiráskův most', 'Štefánikův most']) {
@@ -150,4 +190,44 @@ describe('uzavřený podhled sedmi pražských mostů', () => {
       });
     }
   });
+});
+
+it('parapety Karlova mostu zastaví pohyb uprostřed každého dílu', () => {
+  const gaps = [];
+  expect(bridges.deckGuards.length).toBeGreaterThan(100);
+  for (const edge of bridges.deckGuards) {
+    const x = (edge.ax + edge.bx) / 2, z = (edge.az + edge.bz) / 2;
+    const y = (edge.top + (edge.topB ?? edge.top)) / 2 - 0.6;
+    if (!collision.resolve(x, z, 0.35, y).hit) gaps.push([x, z]);
+  }
+  expect(gaps).toEqual([]);
+});
+
+it('kamenný parapet za Staroměstskou věží zastaví i skok, pod mostem nechá volno', () => {
+  for (const sign of [-1, 1]) {
+    const x = -565, z = 144, y = bridges.deckAt(x, z)!;
+    expect(collision.rayDistance(x, z, x, z + sign * 7, y + 0.8)).toBeCloseTo(7);
+    expect(collision.rayDistance3d(x, y + 1.55, z, x, y + 0.65, z + sign * 7)).toBeNull();
+    for (const [radius, rise] of [[0.35, 0], [0.35, 0.7], [0.4, 0.3], [0.45, 0.3], [1.3, 0.1]]) {
+      let stopped = false;
+      for (let i = 1; i <= 65; i++) {
+        const step = collision.resolve(x, z + sign * i / 10, radius, y + rise);
+        if (!step.hit) continue;
+        expect(Math.abs(step.z - z)).toBeGreaterThan(3);
+        expect(Math.abs(step.z - z)).toBeLessThan(5);
+        expect(collision.resolve(x, step.z, radius, y - 4, 1.5).hit).toBe(false);
+        stopped = true;
+        break;
+      }
+      expect(stopped).toBe(true);
+    }
+  }
+});
+
+it('mezi parapety zůstává volný výstup ze schodiště na Kampě', () => {
+  const s = bridges.kampaStairs.at(-1)!;
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    expect(collision.resolve(s.ax + t * (s.bx - s.ax), s.az + t * (s.bz - s.az), 0.35, s.ha + t * (s.hb - s.ha)).hit).toBe(false);
+  }
 });

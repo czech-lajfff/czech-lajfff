@@ -10,7 +10,7 @@ import type { RoadMissions } from '../missions/RoadMissions';
 import { dialogChoice } from './viewLogic';
 import { iconizeDom, iconSvg, setIconText } from './icons';
 import { HudGlance, lightLine, wantedNews, type HudMode } from './hudGlance';
-import { NoticeLog } from './phoneHome';
+import { escapeHtml, NoticeLog } from './phoneHome';
 import { NoticeQueue, noticeTime, type QueuedNotice } from './noticeQueue';
 
 export interface PoliceControlButton {
@@ -457,7 +457,7 @@ export class HUD {
 
   /** nabídka na E a F; `note` = text, podle kterého se mezi nimi rozhoduje, stojí přímo nad ní */
   setPrompt(text: string | null, note: string | null = null): void {
-    if (note) text = `<div class="prompt-note">${note}</div>${text ?? ''}`;
+    if (note) text = `<div class="prompt-note">${escapeHtml(note)}</div>${text ?? ''}`;
     if ((text ?? '') === this.lastPrompt) return;
     this.lastPrompt = text ?? '';
     if (!text) { this.prompt.classList.remove('show'); return; }

@@ -20,6 +20,7 @@ import type { CrowdSpot } from '../city/crowdPlaces';
 export type TileExtras = Pick<TileData, 'gardens' | 'fences' | 'gardenTrees'>;
 
 export type ToWorker =
+  | { t: 'stationFloor'; faces: Float32Array }
   | { t: 'ping' }
   /** Výsledek společné výměny LOD0/1 před dalším načtením dlaždice. */
   | { t: 'iprApplied'; key: string; ok: boolean }

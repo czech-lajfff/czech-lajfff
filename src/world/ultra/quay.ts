@@ -13,10 +13,10 @@ const surface = /* glsl */ `
 vec2 quaySlope = vec2(0.0), quayX = dFdx(vQuay.zy), quayY = dFdy(vQuay.zy);
 bool quayStone = vQuay.w > 0.5 && abs(quayX.x * quayY.y - quayX.y * quayY.x) > 1e-14; // zábradlí a dveře mají druh 0
 if (quayStone) {
-  bool wall = vQuay.w > 1.5;
+  bool setts = vQuay.w > 2.5, wall = vQuay.w > 1.5 && !setts;
   vec2 p = vQuay.xy;
   ugSetup(p, quayX, quayY);
-  vec2 size = wall ? vec2(0.92, 0.40) : vec2(1.15, 0.60);
+  vec2 size = setts ? vec2(0.155) : wall ? vec2(0.92, 0.40) : vec2(1.15, 0.60);
   ivec2 id; vec4 s = ugRows(p, size, wall ? 0.34 : 0.12, 0.007, 0.02, wall ? 0.035 : 0.014, true, id);
   float near = 1.0 - smoothstep(0.10, 0.45, gMajor / size.y), a = ugH(id), b = ugH(id + ivec2(131, 57));
   // spára užší než pixel přejde do průměru zdi, jinak se z 30 m skládá do moaré
@@ -77,8 +77,15 @@ export function quayMetres(geo: THREE.BufferGeometry, corners: 3 | 4 = 4): void 
   if (geo.hasAttribute('aQuay')) return;
   if (corners === 3) { geo.setAttribute('aQuay', triangleMetres(geo)); return; }
   const P = geo.getAttribute('position').array, U = geo.getAttribute('uv').array, n = P.length / 3, out = new Float32Array(n * 4);
+  const setts: number[] | undefined = geo.userData.quaySetts;
   const d = (a: number, b: number): number[] => [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2], U[b * 2] - U[a * 2], U[b * 2 + 1] - U[a * 2 + 1]];
   for (let i = 0; i + 3 < n; i += 4) {
+    // Nájezd je v obou kvalitách dlážděný stejnými řadami 4 × 2 kostek.
+    if (setts?.includes(i)) {
+      for (let k = i; k < i + 4; k++)
+        out.set([U[k * 2] * 0.62, U[k * 2 + 1] * 0.31, (U[k * 2] - U[i * 2]) * 0.62, 3], k * 4);
+      continue;
+    }
     // každý čtyřúhelník má vlastní čtyři vrcholy; počítá větší z obou trojúhelníků
     const e = d(i, i + 2), [f, g] = [d(i, i + 1), d(i, i + 3)], det = (q: number[]): number => q[3] * e[4] - q[4] * e[3];
     const q = Math.abs(det(f)) > Math.abs(det(g)) ? f : g, D = det(q);

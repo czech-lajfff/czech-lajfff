@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  // Stránka o soukromí slibuje, že záznamy o návštěvách nevedeme.
+  // Stránka o soukromí slibuje, že vlastní záznamy o návštěvách nevedeme. Souhrnné měření dělá Cloudflare Web Analytics zvlášť.
   "observability": { "enabled": false },
   "routes": [{ "pattern": "czech-lajfff.rhiz3k.dev", "custom_domain": true }],
   "assets": {

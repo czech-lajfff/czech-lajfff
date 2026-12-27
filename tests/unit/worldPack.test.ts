@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -93,25 +94,37 @@ describe('komprese souborů světa (PLWT / PLWB / PLWL / PLWO v2)', () => {
     expect(Buffer.from(a).equals(b)).toBe(true);
     expect(Buffer.from(packWorld(a)).equals(a)).toBe(true);
 
-    const baseV1 = unpackWorldSync(readFileSync(join(WORLD_DIR, 'base.bin')));
-    expect(decodeBase(packWorld(baseV1))).toEqual(decodeBase(baseV1));
-    expect(decodeTile(a)).toEqual(decodeTile(sample));
-    const lodV1 = unpackWorldSync(readFileSync(join(WORLD_DIR, 'lod.bin')));
-    expect(decodeLod(packWorld(lodV1))).toEqual(decodeLod(lodV1));
-    const ovV1 = unpackWorldSync(readFileSync(join(WORLD_DIR, 'overview.bin')));
-    expect(decodeOverview(packWorld(ovV1))).toEqual(decodeOverview(ovV1));
+    const t = decodeTile(sample);
+    deepStrictEqual(decodeTile(a), t);
 
     // encode* výchozím způsobem vytváří deterministickou v2, s compress: false v1
-    const t = decodeTile(sample);
     const encV1 = encodeTile(t, { compress: false });
     const encV2 = encodeTile(t);
     expect(new DataView(encV1.buffer, encV1.byteOffset).getUint16(4, true)).toBe(1);
     expect(new DataView(encV2.buffer, encV2.byteOffset).getUint16(4, true)).toBe(WORLD_PACKED_VERSION);
     expect(Buffer.from(unpackWorldSync(encV2)).equals(encV1)).toBe(true);
     expect(Buffer.from(encodeTile(decodeTile(encV2))).equals(encV2)).toBe(true);
-    expect(encodeBase(decodeBase(baseV1), { compress: false }).length).toBeGreaterThan(encodeBase(decodeBase(baseV1)).length);
-    expect(encodeLod(decodeLod(lodV1), { compress: false }).length).toBeGreaterThan(encodeLod(decodeLod(lodV1)).length);
-    expect(encodeOverview(decodeOverview(ovV1), { compress: false }).length).toBeGreaterThan(encodeOverview(decodeOverview(ovV1)).length);
+  });
+
+  it('base.bin má stejný obsah v1 i v2 a výchozí komprese ho zmenší', () => {
+    const bytes = unpackWorldSync(readFileSync(join(WORLD_DIR, 'base.bin')));
+    const decoded = decodeBase(bytes);
+    deepStrictEqual(decodeBase(packWorld(bytes)), decoded);
+    expect(encodeBase(decoded, { compress: false }).length).toBeGreaterThan(encodeBase(decoded).length);
+  });
+
+  it('lod.bin má stejný obsah v1 i v2 a výchozí komprese ho zmenší', () => {
+    const bytes = unpackWorldSync(readFileSync(join(WORLD_DIR, 'lod.bin')));
+    const decoded = decodeLod(bytes);
+    deepStrictEqual(decodeLod(packWorld(bytes)), decoded);
+    expect(encodeLod(decoded, { compress: false }).length).toBeGreaterThan(encodeLod(decoded).length);
+  });
+
+  it('overview.bin má stejný obsah v1 i v2 a výchozí komprese ho zmenší', () => {
+    const bytes = unpackWorldSync(readFileSync(join(WORLD_DIR, 'overview.bin')));
+    const decoded = decodeOverview(bytes);
+    deepStrictEqual(decodeOverview(packWorld(bytes)), decoded);
+    expect(encodeOverview(decoded, { compress: false }).length).toBeGreaterThan(encodeOverview(decoded).length);
   });
 
   it('odmítne poškozená nebo zkrácená v2 data', async () => {

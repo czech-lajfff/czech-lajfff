@@ -99,11 +99,12 @@ describe('světla vozidel', () => {
       expect(b.tailY).toBeLessThan(s.height);
     }
   });
-  it('v Ultra sedí záře na středu svítilen každé podrobné karoserie', () => {
-    for (const body of SHELL_BODIES) {
-      const spec = BODY_SPECS[body], m = packShell(body, 'mid').solid, lamps = SHELL_LAMPS[body]!;
-      for (const end of ['head', 'tail'] as const) shellLamp(m, end, spec.length / 2).forEach((v, k) => expect(Math.abs(v - lamps[end][k]), `${body} ${end} ${k}`).toBeLessThan(0.02));
-    }
+  it.each(SHELL_BODIES)('v Ultra sedí záře na středu svítilen karoserie %s', body => {
+    const spec = BODY_SPECS[body], m = packShell(body, 'mid').solid, lamps = SHELL_LAMPS[body]!;
+    for (const end of ['head', 'tail'] as const) shellLamp(m, end, spec.length / 2).forEach((v, k) => expect(Math.abs(v - lamps[end][k]), `${body} ${end} ${k}`).toBeLessThan(0.02));
+  });
+
+  it('záře policejního vozu má správné rozměry a odstup', () => {
     const b = new VehicleBeams(), dim = b.mesh.geometry.attributes.iDim, inset = b.mesh.geometry.attributes.iInset;
     b.begin(1);
     b.add({ ...car, ...beamOf(BODY_SPECS.police, SHELL_LAMPS.police) });

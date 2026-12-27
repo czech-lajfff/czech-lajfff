@@ -82,33 +82,42 @@ describe('účes jednoduché postavy', () => {
     }
   });
 
-  it('dlouhé vlasy nejsou zepředu mezi hlavou a rameny průhledné a vejdou se do stropu', () => {
-    const mat = new MeshBasicMaterial(), ray = new Raycaster(), from = new Vector3(), way = new Vector3();
-    // těla a střihy, které s dlouhými vlasy opravdu nosí hráč nebo chodci
-    const worn = new Set(PLAYER_BODIES.flatMap((body) => cutsFor(body).map((cut) => lookArch(sanitizeLook({ body, cut, hair: 'long' })))));
-    for (let i = 0; i < 6000; i++) {
-      const l = generatePerson(i, { temp: i % 2 ? 0 : 20 });
-      if (personFeatures(l.arch, l.scale, l.palette, l.wear).hair === 'long') worn.add(l.arch);
+  describe('dlouhé vlasy nejsou zepředu mezi hlavou a rameny průhledné a vejdou se do stropu', () => {
+    const parts = [0, 1, 2, 3];
+    function wornStyles() {
+      // těla a střihy, které s dlouhými vlasy opravdu nosí hráč nebo chodci
+      const worn = new Set(PLAYER_BODIES.flatMap((body) => cutsFor(body).map((cut) => lookArch(sanitizeLook({ body, cut, hair: 'long' })))));
+      for (let i = 0; i < 6000; i++) {
+        const l = generatePerson(i, { temp: i % 2 ? 0 : 20 });
+        if (personFeatures(l.arch, l.scale, l.palette, l.wear).hair === 'long') worn.add(l.arch);
+      }
+      return [...worn];
     }
-    worn.forEach((arch) => {
-      const a = ARCHETYPES[arch], p = proportions(BODIES[a.body]);
-      for (const level of [0, 1] as const) {
-        const g = buildFigure(arch, level, 'long'), mesh = new Mesh(g, mat), name = `${a.id} úroveň ${level}`;
-        expect(triangles(g), name).toBeLessThanOrEqual(TRI_CAP[level]);
-        let through = 0;
-        // zepředu a zešikma: kde paprsek vůbec projde vlasy, musí narazit i na přivrácenou plochu
-        for (const turn of [-0.5, 0, 0.5]) for (let r = 0; r <= 8; r++) for (let c = -9; c <= 9; c += 2) {
-          way.set(-Math.sin(turn), 0, -Math.cos(turn));
-          from.set(c / 10 * p.headR, p.headY - (0.3 + r / 8 * 1.6) * p.headR, p.headZ - 0.6 * p.headR).addScaledVector(way, -2);
-          ray.set(from, way);
-          mat.side = DoubleSide;
-          if (!ray.intersectObject(mesh).some((h) => Math.round(g.attributes.aRig.getY(h.face!.a)) === PART.HAIR)) continue;
-          through++;
-          mat.side = FrontSide;
-          expect(ray.intersectObject(mesh).length, `${name}, otočení ${turn}, řádek ${r}, sloupec ${c}`).toBeGreaterThan(0);
+    let styles: ReturnType<typeof wornStyles>;
+    it.each(parts)('střihy, díl %i', part => {
+      const all = styles ??= wornStyles();
+      const mat = new MeshBasicMaterial(), ray = new Raycaster(), from = new Vector3(), way = new Vector3();
+      for (let i = part; i < all.length; i += parts.length) {
+        const arch = all[i];
+        const a = ARCHETYPES[arch], p = proportions(BODIES[a.body]);
+        for (const level of [0, 1] as const) {
+          const g = buildFigure(arch, level, 'long'), mesh = new Mesh(g, mat), name = `${a.id} úroveň ${level}`;
+          expect(triangles(g), name).toBeLessThanOrEqual(TRI_CAP[level]);
+          let through = 0;
+          // zepředu a zešikma: kde paprsek vůbec projde vlasy, musí narazit i na přivrácenou plochu
+          for (const turn of [-0.5, 0, 0.5]) for (let r = 0; r <= 8; r++) for (let c = -9; c <= 9; c += 2) {
+            way.set(-Math.sin(turn), 0, -Math.cos(turn));
+            from.set(c / 10 * p.headR, p.headY - (0.3 + r / 8 * 1.6) * p.headR, p.headZ - 0.6 * p.headR).addScaledVector(way, -2);
+            ray.set(from, way);
+            mat.side = DoubleSide;
+            if (!ray.intersectObject(mesh).some((h) => Math.round(g.attributes.aRig.getY(h.face!.a)) === PART.HAIR)) continue;
+            through++;
+            mat.side = FrontSide;
+            expect(ray.intersectObject(mesh).length, `${name}, otočení ${turn}, řádek ${r}, sloupec ${c}`).toBeGreaterThan(0);
+          }
+          if (level === 0) expect(through, name).toBeGreaterThan(40);
+          g.dispose();
         }
-        if (level === 0) expect(through, name).toBeGreaterThan(40);
-        g.dispose();
       }
     });
   });

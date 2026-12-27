@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Polyline } from '../../src/core/util';
@@ -131,9 +132,14 @@ describe('trasy MHD', () => {
     }
   });
 
-  it('posuny pruhů odpovídají jízdnímu řádu v repozitáři', () => {
+  preparedTest('posuny pruhů odpovídají jízdnímu řádu v repozitáři', 3, function* () {
     // tools/build-lane-shifts.ts čte samotný jízdní řád, sloučení mění pořadí linek
-    expect(buildLaneShifts((read('transit') as TransitData).routes)).toEqual(SHIFTS);
+    const { routes } = read('transit') as TransitData;
+    yield;
+    const shifts = buildLaneShifts(routes);
+    yield;
+    expect(shifts).toEqual(SHIFTS);
+    yield;
     const out = new Polyline(applyShifts([0, 0, 0, 100], [0, 0, 40, 2, 60, 2, 100, 0]));
     expect(out.sample(out.length / 2)[0]).toBeCloseTo(-2, 1);
   });

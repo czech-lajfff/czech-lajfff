@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -14,9 +15,10 @@ const load = async (file: string) => bodyOf(await new GLTFLoader().parseAsync(ne
 const FILES = ['people-ultra/woman', 'people-ultra/girl', 'people-ultra/senior-woman', 'people-light/woman'];
 
 describe('drdol', () => {
-  it('je uzavřený, plný, normály míří ven a sedí na temeni bez stopky', async () => {
+  preparedTest('je uzavřený, plný, normály míří ven a sedí na temeni bez stopky', FILES.length, async function* () {
     let seen = 0;
     for (const file of FILES) {
+      yield;
       const body = await load(file), eye = body.bones[ultraBone('L_EYE')], u = eye[0], part = body.parts.get('hair-bun');
       if (!part) continue;
       seen++;

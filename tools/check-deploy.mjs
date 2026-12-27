@@ -3,7 +3,7 @@
 //   heslo jen z prostředí: TEST_USER a TEST_PASSWORD
 // Skončí kódem 1, když některá kontrola nevyjde. Heslo nevypisuje.
 import { parseArgs } from 'node:util';
-import { APP_URL, webHeaders } from './cloudflare-package.mjs';
+import { analyticsHeaders, APP_URL, webHeaders } from './cloudflare-package.mjs';
 import { securityHeaders } from './lib/security-headers.mjs';
 
 const { values, positionals } = parseArgs({
@@ -29,14 +29,21 @@ const check = (name, ok, detail = '') => {
 const get = (path, headers = auth) => fetch(new URL(path, base), { headers, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
 const cache = (r) => r.headers.get('cache-control') ?? '';
 
-const home = await get('/');
+// Úvodní stránka jako prohlížeč: bez Accept: text/html do ní Cloudflare nic nevkládá a vložený skript by nebyl vidět.
+const home = await get('/', { ...auth, accept: 'text/html' });
 const html = await home.text();
 check('/ vrací 200 a HTML', home.status === 200 && /text\/html/.test(home.headers.get('content-type') ?? ''), `stav ${home.status}`);
 check('/ se vždy ověřuje', /no-cache|max-age=0/.test(cache(home)), cache(home));
-for (const [name, value] of Object.entries(web ? webHeaders(securityHeaders()) : securityHeaders())) {
+const expected = web ? webHeaders(securityHeaders()) : locked ? securityHeaders() : analyticsHeaders(securityHeaders());
+for (const [name, value] of Object.entries(expected)) {
   check(`hlavička ${name}`, home.headers.get(name) === value, String(home.headers.get(name)));
 }
-check('bez cookies a měření Cloudflare', !home.headers.has('set-cookie') && !/cloudflareinsights|\/cdn-cgi\//.test(html), String(home.headers.get('set-cookie')));
+check('bez cookies a vložených adres Cloudflare', !home.headers.has('set-cookie') && !html.includes('/cdn-cgi/'), String(home.headers.get('set-cookie')));
+// Měřicí skript vkládá Cloudflare podle svého nastavení, ne nasazená verze: návrat na starší by nepomohl, proto jen upozornění.
+const beacons = html.match(/<script\b[^>]*static\.cloudflareinsights\.com\/beacon\.min\.js/gi)?.length ?? 0;
+if (locked) check('bez měření Cloudflare', !html.includes('cloudflareinsights'));
+else if (beacons > 1) console.log(`POZN  POZOR: měřicích skriptů Cloudflare Web Analytics je ve stránce ${beacons}, má být jeden; opravit v nastavení Cloudflare`);
+else if (!beacons) console.log('POZN  ve stránce není měřicí skript Cloudflare Web Analytics, návštěvy se nepočítají; zapíná se v nastavení Cloudflare');
 check('chybí Last-Modified a Server od Caddy', !home.headers.has('last-modified') && !/caddy/i.test(home.headers.get('server') ?? ''));
 
 const version = await (await get('/version.json')).json().catch(() => ({}));

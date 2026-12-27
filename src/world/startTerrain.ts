@@ -1,3 +1,4 @@
+import { invalidateKosarekSurface } from './kosarekBank';
 // Úpravy výškové mřížky před startem: volají se před vytvořením workeru, takže stejnou výšku dostane povrch, kolize i silnice.
 // Stejné pořadí používá i tools/build-street-levels.ts, jinak by výšky ulic vyšly z jiné země, než jakou má svět.
 import type { BaseData, TerrainData } from '../data/types';
@@ -17,6 +18,8 @@ export function fitStartTerrain(terrain: TerrainData, base: Pick<BaseData, 'wate
   for (const fit of before) fit(terrain);
   const quays = fitQuays(terrain, base.water, base.bridges, walls);
   for (const fit of after) fit(terrain);
+  // Při úpravě břehů už se čte výška, ale mřížka se ještě mění.
+  invalidateKosarekSurface(terrain);
   return quays;
 }
 

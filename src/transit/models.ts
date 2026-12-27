@@ -1,6 +1,6 @@
 // Low-poly modely vozidel MHD: sloučená geometrie s barvami vrcholů, vozy se kreslí v jedné dávce (ColorBatch)
 // ve dvou úrovních detailu (LOD0 zblízka, LOD1 z dálky). Nátěry bez log a nápisů dopravců.
-import { CONTACT_HEIGHT } from './tramWireHeight';
+import { CONTACT_HEIGHT, collectorGLSL } from './tramWireHeight';
 import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
 import { dryBox } from '../city/dryRoom';
@@ -26,6 +26,7 @@ export function applyCabinLight(m: THREE.MeshStandardMaterial, twoDecks = false)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uGlass; varying vec4 vCabin; varying float vRide; varying float vRideUp;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+${twoDecks ? '' : collectorGLSL}
 float side = abs(normal.x);
 vRide = floor(color.r * 0.5);
 vRideUp = normal.y + 0.3 * abs(normal.z);

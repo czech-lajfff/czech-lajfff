@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import type { TowerKit } from './towerModels';
 
-const brick = '#977257',
+const brick = '#806552',
+  towerStone = '#97816a',
+  firedBrick = '#695144',
   stone = '#bdaa8d',
   ledge = '#ab9780',
   slate = '#454b55',
@@ -22,6 +24,39 @@ const outline = (x: number, z: number, w: number, d: number) => [
 // Kotouče leží na západním průčelí, kolmo k ose hlavní lodi.
 function disc(k: TowerKit, x: number, z: number, y: number, radius: number, color: string) {
   k.add(new THREE.CircleGeometry(radius, k.lod ? 16 : 32).rotateY(-Math.PI / 2).translate(x, y, z), color);
+}
+
+// Jehlan má na čtyřech hlavních stranách úzké lomené otvory.
+// Osazení sleduje sklon stěny osmihranu, aby ostění nad střechou neplavalo.
+function steeple(k: TowerKit, x: number, z: number) {
+  const r = 3.95, h = 19.3, face = r * Math.cos(Math.PI / 8);
+  k.spire(x, z, r, 8, 40, 40 + h, firedBrick);
+  for (const dx of [-2.9, 2.9]) for (const dz of [-2.9, 2.9]) {
+    const cx = x + dx, cz = z + dz;
+    k.box(cx, cz, 1, 1, k.lod === 2 ? 39.9 : -k.under, 42.8, brick);
+    k.spire(cx, cz, 0.83, 4, 42.8, 45.4, towerStone);
+    if (!k.lod) {
+      k.box(cx, cz, 1.16, 1.16, 42.58, 42.86, towerStone);
+      k.prism(cx, cz, 0.16, 4, 45, 45.7, towerStone);
+    }
+  }
+  if (k.lod) return;
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI / 2;
+    const opening = (width: number, y: number, height: number, depth: number, color: string) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(-width, 0);
+      shape.lineTo(width, 0);
+      shape.lineTo(width, height - 0.6);
+      shape.lineTo(0, height);
+      shape.lineTo(-width, height - 0.6);
+      const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+      g.rotateX(-Math.atan(face / h)).translate(0, y, face * (59.3 - y) / h - 0.04);
+      k.add(g.rotateY(angle).translate(x, 0, z), color);
+    };
+    opening(0.52, 45.7, 3.6, 0.17, towerStone);
+    opening(0.32, 45.92, 3, 0.21, glass);
+  }
 }
 
 export function ludmila(k: TowerKit) {
@@ -54,22 +89,17 @@ export function ludmila(k: TowerKit) {
       }
     const tx = -24.9;
     block(tx, z, 6.1, 6.1, 40);
-    k.spire(tx, z, 3.95, 8, 40, 59.3, slate);
+    steeple(k, tx, z);
     k.box(tx, z, 0.15, 0.15, 59.1, 60.5, stone);
     k.box(tx, z, 0.15, 0.85, 60, 60.15, stone);
     if (k.lod === 2) continue;
-    for (const y of [5, 13, 21, 30, 39.4]) k.box(tx, z, 6.5, 6.5, y, y + 0.45, stone);
-    for (const dx of [-2.9, 2.9])
-      for (const dz of [-2.9, 2.9]) {
-        k.box(tx + dx, z + dz, 1, 1, -k.under, 39.5, ledge);
-        k.spire(tx + dx, z + dz, 0.7, 4, 39.5, 44, slate);
-      }
+    for (const y of [5, 13, 21, 30, 39.4]) k.box(tx, z, 6.5, 6.5, y, y + 0.45, towerStone);
     // Kamenná ostění a štíhlé pruty dělí spodní okna na dvě lancety.
     if (!k.lod) {
       for (const y of [6, 15, 23]) {
-        k.window(-28.04, z, -1, 0, y - 0.18, 2.2, 5.1, stone);
+        k.window(-28.04, z, -1, 0, y - 0.18, 2.2, 5.1, towerStone);
         k.window(-28.2, z, -1, 0, y, 1.65, 4.85, glass);
-        k.box(-28.34, z, 0.13, 0.14, y, y + 4.9, ledge);
+        k.box(-28.34, z, 0.13, 0.14, y, y + 4.9, towerStone);
       }
       for (const dz of [-1.52, 1.52]) {
         for (let y = 31.5; y < 36.5; y += 0.72) k.box(-28.1, z + dz, 0.18, 1.52, y, y + 0.13, '#756656');
@@ -77,10 +107,10 @@ export function ludmila(k: TowerKit) {
     }
     k.windows4(tx, z, 6.1, 6.1, [31], 2, 1.6, 6.5);
     k.windows4(tx, z, 6.1, 6.1, [6, 15, 23], 1, 1.6, 4.8);
-    k.hipRoof(tx, z, 7.6, 6.3, 7.6, 39.8, 44, stone);
+    k.hipRoof(tx, z, 7.6, 6.3, 7.6, 39.8, 44, towerStone);
     disc(k, -28.72, z, 41, 1.13, glass);
     if (!k.lod) {
-      disc(k, -28.74, z, 41, 0.93, stone);
+      disc(k, -28.74, z, 41, 0.93, towerStone);
       k.box(-28.8, z, 0.08, 0.09, 41, 41.75, glass);
       k.box(-28.8, z + 0.22, 0.08, 0.5, 40.95, 41.05, glass);
     }

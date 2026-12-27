@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -60,16 +61,18 @@ it('rozliší změnu stejné délky, chybějící a přebytečný soubor; manife
   expect(snapshot()).toBe(first);
 });
 
-it('kontrola před stavbou světa běží jen na vyžádání a zastaví stavbu při změně', () => {
+preparedTest('kontrola před stavbou světa běží jen na vyžádání a zastaví stavbu při změně', 2, function* () {
   expect(cli('write').status).toBe(0);
   const args = ['--surfaces=', '--out=out', '--bbox=50.085,14.408,50.089,14.418'];
   const accepted = run('build-world.mjs', ...args, '--check-manifest');
   expect(accepted.status, accepted.stderr).toBe(0);
+  yield;
   writeFileSync(local('data-raw/jiny.txt'), 'neověřený vstup');
   const blocked = run('build-world.mjs', '--out=jiny-vystup', '--check-manifest');
   expect(blocked.stderr).toContain('Přebývá: "jiny.txt"');
   expect(blocked.status).toBe(1);
   expect(readdirSync(cwd)).not.toContain('jiny-vystup');
+  yield;
   expect(run('build-world.mjs', ...args).status).toBe(0);
 });
 

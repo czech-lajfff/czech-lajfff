@@ -56,6 +56,7 @@ export class LookMenu {
   private history = new LookHistory(DEFAULT_LOOK);
   private tab: Tab = 'body';
   private waiting = false;
+  private stripObserver?: ResizeObserver;
   /** barvu vlasů vybral hráč: změna těla ji nechá */
   private ownHair = false;
   /** poslední poloha posuvníku, která ještě není na postavě: podrobná postava se nestaví při každém pohybu */
@@ -92,6 +93,7 @@ export class LookMenu {
     this.flush();
     this.open = false;
     window.removeEventListener('keydown', this.onKey, true);
+    this.stripObserver?.disconnect();
     this.el.classList.add('hidden');
     // plátno musí ze stránky dřív, než náhled pustí svůj kontext WebGL
     this.el.innerHTML = '';
@@ -210,6 +212,45 @@ export class LookMenu {
     this.el.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => { b.onclick = () => this.select(b.dataset.tab as Tab); });
     this.renderControls();
     this.syncActions();
+    this.watchStrips();
+  }
+
+  /** Na dotyku naznačit pokračování jen na straně, kde opravdu zbývají další volby. */
+  private watchStrips(): void {
+    this.stripObserver?.disconnect();
+    if (!document.body.classList.contains('touch')) return;
+    this.stripObserver = new ResizeObserver(entries => {
+      const rows = new Set(entries.map(({ target }) =>
+        target.closest<HTMLElement>('.look-tabs, .look-left')!));
+      for (const row of rows) {
+        const active = row.querySelector<HTMLElement>('[aria-selected=true], :focus');
+        if (active) this.reveal(active);
+        this.fadeEdges(row);
+      }
+    });
+    this.el.querySelectorAll<HTMLElement>('.look-tabs, .look-left').forEach(row => {
+      row.onscroll = () => this.fadeEdges(row);
+      for (const button of row.querySelectorAll('button')) {
+        // Při zvětšení písma se šířka tlačítek mění i v řadě pevné velikosti.
+        this.stripObserver!.observe(button);
+        button.onfocus = () => { if (button.matches(':focus-visible')) this.reveal(button); };
+        button.addEventListener('click', () => this.reveal(button));
+      }
+      this.stripObserver!.observe(row);
+    });
+  }
+
+  private fadeEdges(row: HTMLElement): void {
+    row.classList.toggle('more-left', row.scrollLeft > 1);
+    row.classList.toggle('more-right', row.scrollWidth - row.clientWidth - row.scrollLeft > 1);
+  }
+
+  private reveal(button: HTMLElement): void {
+    const row = button.parentElement!;
+    const box = row.getBoundingClientRect(), item = button.getBoundingClientRect();
+    // Posunout jen řadu, nikoli celý editor. Na okraji ponechat místo pro přechod.
+    if (item.left < box.left + 16) row.scrollLeft += item.left - box.left - 16;
+    else if (item.right > box.right - 16) row.scrollLeft += item.right - box.right + 16;
   }
 
   /** potvrzení uložené sady: prvek je mimo překreslované volby, aby ho čtečka ohlásila; zmizí s další změnou */

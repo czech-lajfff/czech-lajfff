@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Vozy MHD Ultra (src/vehicles/ultra/coach*.ts): délky podle modelů MHD, čistá síť, místa k sezení a dveře.
 import { describe, expect, it } from 'vitest';
 import { TRAIN_CAR, TRAM_TYPES, type TramKind } from '../../src/transit/models';
@@ -10,7 +11,7 @@ import type { CarLamps } from '../../src/vehicles/ultra/UltraCars';
 import { packCoach } from '../../src/vehicles/ultra/shellPack';
 
 describe('vozy MHD Ultra', () => {
-  it('okna jsou i z dálky celá: plocha skel na boku odpovídá blízké úrovni', () => {
+  for (const key of ['short-0', 'articulated-1', '52t-0', '15t-1', 'kt8-0', 'historicMotor-0', 'bus-0']) preparedTest(`${key}, okna jsou i z dálky celá: plocha skel na boku odpovídá blízké úrovni`, 1, function* () {
     /** plocha skel promítnutá na bok vozu (m²) */
     const area = (key: string, level: 'near' | 'mid' | 'far'): number => {
       const { position: p, index } = packCoach(key, level).glass; let sum = 0;
@@ -20,12 +21,12 @@ describe('vozy MHD Ultra', () => {
       }
       return sum;
     };
-    for (const key of ['short-0', 'articulated-1', '52t-0', '15t-1', 'kt8-0', 'historicMotor-0', 'bus-0']) {
-      const near = area(key, 'near');
-      expect(area(key, 'mid') / near, `${key} střední`).toBeGreaterThan(0.93); expect(area(key, 'mid') / near, `${key} střední`).toBeLessThan(1.07);
-      // z dálky zmizí rámečky a sloupky mezi skly
-      expect(area(key, 'far') / near, `${key} hrubá`).toBeGreaterThan(0.95); expect(area(key, 'far') / near, `${key} hrubá`).toBeLessThan(1.3);
-    }
+    const near = area(key, 'near');
+    yield;
+    const mid = area(key, 'mid'), far = area(key, 'far');
+    expect(mid / near, `${key} střední`).toBeGreaterThan(0.93); expect(mid / near, `${key} střední`).toBeLessThan(1.07);
+    // z dálky zmizí rámečky a sloupky mezi skly
+    expect(far / near, `${key} hrubá`).toBeGreaterThan(0.95); expect(far / near, `${key} hrubá`).toBeLessThan(1.3);
   });
 
   it('články vyplní délku vozu, aby seděly zastávky, kolize a sběrač', () => {

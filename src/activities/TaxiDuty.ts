@@ -29,6 +29,7 @@ export class TaxiDuty implements ResumableJob {
   /** vůz, ve kterém řidič směnu sám ukončil: nová začne tlačítkem nebo dalším nástupem */
   private stopped: Vehicle | null = null;
   private seen = 0;
+  private loadedShift: TaxiShift | null = null;
   private last: { v: Vehicle; x: number; z: number } | null = null;
 
   constructor(private ctx: GameCtx, private missions: RoadMissions, private current: () => Vehicle | null) {}
@@ -97,7 +98,8 @@ export class TaxiDuty implements ResumableJob {
       this.ctx.economy.spend(cost, t('taxiDuty.cost'), true);
     }
     if (bill) this.bill = bill;
-    this.ctx.hud.notify(t('taxiDuty.ended') + (bill ? ' ' + this.line(bill) : ''), 'info', 9000);
+    // Krátká opuštěná směna se vyúčtuje, ale po návratu nehlásí „0 h 0 min“.
+    if (s !== this.loadedShift || s.worked >= 60) this.ctx.hud.notify(t('taxiDuty.ended') + (bill ? ' ' + this.line(bill) : ''), 'info', 9000);
     if (save) this.save();
   }
 
@@ -132,13 +134,16 @@ export class TaxiDuty implements ResumableJob {
   }
 
   loadJob(jobs?: Jobs): void {
-    this.permitUntil = 0; this.shift = this.bill = null; this.stopped = this.last = null; this.asking = null;
+    this.permitUntil = 0; this.loadedShift = this.shift = this.bill = null; this.stopped = this.last = null; this.asking = null;
     this.seen = this.now;
     if (!this.real || !jobs) return;
     if (jobs.taxi) {
       this.permitUntil = jobs.taxi.permitUntil ?? 0;
       // pokračuje jen směna, kterou řidič opustil před chvílí; starší se hned vyúčtuje
-      this.shift = jobs.taxi.shift ? { ...jobs.taxi.shift } : null;
+      this.loadedShift = this.shift = jobs.taxi.shift ? { ...jobs.taxi.shift } : null;
+      // Řidič s přijatou zakázkou nevystoupil. Vypnutá simulace není odpracovaná doba.
+      if (this.shift && jobs.taxiRide && this.shift.kind === (jobs.taxiRide.vehicle.own ? 'own' : 'firm'))
+        this.shift.leftAt = this.now;
       if (this.shift && this.now - (this.shift.leftAt ?? 0) > SHIFT_AWAY) this.end(false);
     } else if (jobs.stats.taxi.completed > 0 || (jobs.ratings.taxi?.completed ?? 0) > 0 || jobs.interrupted?.kind === 'taxi') {
       // kdo jezdil před zavedením průkazu, má ho a jednou se dozví, co se změnilo

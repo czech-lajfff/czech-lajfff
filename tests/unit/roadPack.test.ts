@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -31,15 +32,27 @@ const withTunnel = (): RoadGraphInput => {
 const empty: RoadGraphInput = { names: [], ways: [], nodes: [], edges: [] };
 
 describe('obal roads.bin v5', () => {
-  it('vydaný graf je zabalený po cestách, rozbalí se na data s otiskem trasy maratonu a zabalí se zpět stejně', async () => {
-    expect(versionOf(published)).toBe(ROAD_PACKED_VERSION);
-    expect(modeOf(published)).toBe(1);
-    const raw = unpackRoadsSync(published);
-    expect(versionOf(raw)).toBe(4);
-    expect(createHash('sha256').update(raw).digest('hex')).toBe(route.graphSha256);
-    expect(Buffer.compare(await unpackRoads(published), raw)).toBe(0);
-    expect(Buffer.compare(packRoads(raw), published)).toBe(0);
-    expect(published.length).toBeLessThan(raw.length * 0.5);
+  describe('vydaný graf', () => {
+    let unpacked: Uint8Array;
+    const raw = () => unpacked ??= unpackRoadsSync(published);
+
+    it('je zabalený po cestách a má otisk trasy maratonu', () => {
+      expect(versionOf(published)).toBe(ROAD_PACKED_VERSION);
+      expect(modeOf(published)).toBe(1);
+      expect(versionOf(raw())).toBe(4);
+      expect(createHash('sha256').update(raw()).digest('hex')).toBe(route.graphSha256);
+    });
+    it('asynchronně se rozbalí na stejná data', async () => {
+      expect(Buffer.compare(await unpackRoads(published), raw())).toBe(0);
+    });
+    preparedTest('zabalí se zpět stejně a pod polovinu původní velikosti', 2, function* () {
+      raw();
+      yield;
+      const packed = packRoads(raw());
+      yield;
+      expect(Buffer.compare(packed, published)).toBe(0);
+      expect(published.length).toBeLessThan(raw().length * 0.5);
+    });
   });
 
   it.each([['v1', graph()], ['v3', graph(50)], ['v4 s tunelem', withTunnel()], ['prázdný', empty]])('malý graf %s projde beze ztráty', async (_, input) => {

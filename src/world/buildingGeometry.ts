@@ -1,11 +1,22 @@
+import { florencMuseum } from './florencMuseum';
+import { isFlorencMuseum } from './florencMuseumPlan';
+import { KORUNA, KORUNA_EAVE, KORUNA_PLAN, korunaRoof, korunaStone } from './koruna';
+import { antonin, isAntonin } from './antonin';
+import { drawTollhouse } from './tollhouse';
+import { tollhousePart, tollPoint } from './tollhousePlan';
 import { hasLowerWing, hasMeasuredWing } from './roofWings';
+import { BURGRAVE_WALL, burgraveWall } from './burgraveWall';
 import { PRACHARNA, pracharna, powderRoof } from './pracharna';
+import { BURGRAVE, burgrave, burgraveRoof } from './vysehradBurgrave';
 import { LETNA_CHATEAU } from './letnaSteps';
 import { letnaChateau } from './letnaChateau';
 import { TRCKA, TRCKA_EAVE, TRCKA_PLAN, trckaPlaster, trckaFront, trckaFaces, trckaRidges } from './trckaHouse';
 import { SCHOOL_EAVE, SCHOOL_PLASTER_PACK, SCHOOL_RIDGE, schoolFront, schoolPlaster, TYN_SCHOOL } from './tynSchool';
 import { isPetrinChurch, PETRIN_CHURCH, petrinChurch } from './petrinChurch';
+import { strakaFenceMesh } from './strakaFenceMesh';
+import { sampleHeight } from './heightfield';
 import { STRAKA, strakaChimneys, strakaDome, strakaRoof } from './strakaAcademy';
+import { WIEHL, WIEHL_EAVE, wiehlFront, wiehlRoof } from './wiehl';
 import { LAZANSKY, palaceDormers, palaceFront } from './lazanskyPalace';
 import { triangulateBuildingShape } from './buildingTriangulation';
 import { wingPlane, wingRoof, type WingRoof } from './wingRoof';
@@ -50,11 +61,12 @@ import { isArcade } from './passageRoad';
 import { ARCADE_CEILING, PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, PASSAGE_FIXTURE, wallPieces, type PassagePlan } from './passageShape';
 import { ARCADE_H, ARCADE_T, arcadeBays, arcadeOpenings, arcadesForBuildings, backRange, linkBacks, linkTop, type ArcadeEnds, type ArcadeLink, type ArcadeSpan } from './arcades';
 import { LIP, soffitInset, cornerInset, frontEaves, frontLevels, hasCorniceReturn, CORNICE_D, CORNICE_H, CORNICE_CAP, profiledEdges, facadeLevels, UPPER_START } from './iprFacadeLevels';
-import { bayCount, cladStyle, FACADE_HOUSES, facadeStyle, FLOOR_H, floorCount, hasRetailParter, iprPlainFacade, jointRises, lowFacadeShell, MARKET_HALL_PROFILE_CODE, PARTER_H, MIN_PORTAL_WALL, MIN_WINDOW_WALL, ORIEL_HOUSES, packFacade, packProfileRun, PAINTED_STYLE, packStreet, snapFacade, streetRise, traditionalHall, wallRuns, wallRunStyle } from './facade';
+import { bayCount, shopOpening, cladStyle, FACADE_HOUSES, facadeStyle, FLOOR_H, floorCount, hasRetailParter, iprPlainFacade, jointRises, lowFacadeShell, MARKET_HALL_PROFILE_CODE, PARTER_H, MIN_PORTAL_WALL, MIN_WINDOW_WALL, ORIEL_HOUSES, packFacade, packProfileRun, PAINTED_STYLE, packStreet, snapFacade, streetRise, traditionalHall, wallRuns, wallRunStyle } from './facade';
 import { PASSAGE_HALF, wallPassages, edgeParams, isCityWall, splitTriangle, WALL_STEP, WALL_STEP_LOD, wallOpenings, wallTop, type HeightFn } from './cityWalls';
 import type { IprRoof } from './iprRoof';
 import { EXACT_ROOFS, joinRoofFaces } from './iprRoofFaces';
 import { roofNormal, type Wing } from './iprPanelCut';
+import { upperWindows, type UpperFront, type WindowBand } from './iprStreetWindows';
 import { FACADE_CUT, iprFacadeRise } from './iprFacadeBand';
 import { addCastle, castleRounds, isCastle, writeCastle } from './castle/castleMesh';
 import { addOrielPart } from './orielParts';
@@ -64,7 +76,7 @@ import { DORFLER, HERZOG, HERZOG_NEIGHBOUR, KOLOWRAT, KOLOWRAT_WING, TRZISTE, TR
 import { sharedPanels, shellEnd } from '../data/iprStable.mjs';
 import { hasIprFill, IprWallEdges } from './iprWallMesh';
 import { clippedIprRow, LOD_EAVE_BIAS, LOD_PALACE } from './iprEavesWindows';
-import { projectShopPoint, shopFrontsForRing } from './shopFrontPlan';
+import { projectShopPoint, SHOP_MAX_BAYS, shopFrontsForRing } from './shopFrontPlan';
 
 const ROOFS = ['#a35339', '#ae6041', '#974b36', '#b76848', '#894832', '#a05b40'];
 const FLAT_ROOF = '#6f6d6a';
@@ -93,6 +105,8 @@ const TOWER_STONE = '#c3b190';
 
 /** geometrie jako typovaná pole (transferable) */
 export interface GeoArrays {
+  /** Výplně Wiehlova domu náležejí této LOD0. Prázdné pole vrací původní okap. */
+  wiehlJoins?: IprRoof['joins'];
   near?: NearRange[];
   far?: FarSlot[];
   strips?: BuildingStrip[];
@@ -122,7 +136,12 @@ export interface GeoArrays {
   detail?: { start: number; box: number[] };
 }
 
-export interface NearRange { x: number; y: number; z: number; start: number; count: number; /** `true` = jen v Ultra, `false` = jen v ostatních úrovních */ ultra?: boolean }
+export interface NearRange {
+  /** Rozsah vlastních vrcholů pro plynulé vytracení detailu podle úhlu záběru. */
+  fade?: [number, number];
+  /** Počet indexů na začátku detailu, které zblízka vrhají stín. */
+  shadowCount?: number;
+  x: number; y: number; z: number; start: number; count: number; /** `true` = jen v Ultra, `false` = jen v ostatních úrovních */ ultra?: boolean }
 /** jednoduchá podoba portálu v těle domů a úseky indexu [začátek, počet], kde po seřazení do pásů leží */
 export interface FarSlot { x: number; y: number; z: number; runs: [number, number][] }
 
@@ -143,11 +162,13 @@ export interface PlacedBuilding {
   iprRoof?: IprRoof;
   /** indexy hran vnějšího obrysu s provozovnou v přízemí (výlohy), viz markShopEdges */
   shopEdges?: Set<number>;
+  /** Volný výhled na ulici pro výplně nad okapem IPR. */
+  streetFront?: (edge: number) => boolean;
   /** Projekce všech POI v metrech od začátku příslušné hrany. */
   shopPoints?: Map<number, number[]>;
   /** Wall-run roots with a shop on a busy street. */
   shopFullRuns?: Set<number>;
-  /** Ústí průchodů bez výloh; samotná geometrie průchodu se zde nemění. */
+  /** Ústí průchodů a zakrytá pole dvorních výloh. Nemění geometrii průchodu. */
   coveredPassages?: { edge: number; t0: number; t1: number }[];
   signPois?: Map<number, { x: number; z: number; k: string }[]>;
   /** Terén podél průčelí pro práh vstupu, nikoli výška nejnižšího rohu celého bloku. */
@@ -210,18 +231,20 @@ function crowdRoadGap(p: ArrayLike<number>, edge: number, roads: readonly { p: A
 }
 
 /** Vzdálenost k rovnoběžné ulici před lícem, pokud výhled nezakrývá jiný dům. */
-export function frontageRoadGap(info: PlacedBuilding, edge: number, roads: readonly { p: ArrayLike<number>; w: number; t?: string; crowded?: boolean }[], placed: readonly PlacedBuilding[], boxes: readonly number[][]): number {
+export function frontageRoadGap(info: PlacedBuilding, edge: number, roads: readonly { p: ArrayLike<number>; w: number; t?: string; crowded?: boolean }[], placed: readonly PlacedBuilding[], boxes: readonly number[][], upper = false): number {
   const p = info.rec.p, next = (edge + 1) % (p.length / 2);
   const ax = p[edge * 2], az = p[edge * 2 + 1], bx = p[next * 2], bz = p[next * 2 + 1];
   const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
   if (!length) return Infinity;
   const sign = ringArea(p) > 0 ? 1 : -1, nx = sign * dz / length, nz = -sign * dx / length;
   const x = (ax + bx) / 2, z = (az + bz) / 2;
+  // U pěších náměstí vede osa cesty až středem široké plochy.
+  const limit = upper ? 24 : SHOP_STREET_REACH;
   const candidates: { gap: number; vx: number; vz: number; dist: number }[] = [];
   for (const road of roads) {
-    if (!road.crowded || (road.t && !SHOP_STREET_TYPES.has(road.t))) continue;
+    if ((!upper && !road.crowded) || (road.t && !SHOP_STREET_TYPES.has(road.t))) continue;
     for (let k = 0; k + 3 < road.p.length; k += 2) {
-      const reach = SHOP_STREET_REACH + road.w / 2;
+      const reach = limit + road.w / 2;
       if (x < Math.min(road.p[k], road.p[k + 2]) - reach || x > Math.max(road.p[k], road.p[k + 2]) + reach ||
           z < Math.min(road.p[k + 1], road.p[k + 3]) - reach || z > Math.max(road.p[k + 1], road.p[k + 3]) + reach) continue;
       const rx = road.p[k + 2] - road.p[k], rz = road.p[k + 3] - road.p[k + 1], l2 = rx * rx + rz * rz;
@@ -230,7 +253,7 @@ export function frontageRoadGap(info: PlacedBuilding, edge: number, roads: reado
       const vx = road.p[k] + t * rx - x, vz = road.p[k + 1] + t * rz - z;
       if (vx * nx + vz * nz <= 0.1) continue;
       const dist = Math.hypot(vx, vz), gap = Math.max(0, dist - road.w / 2);
-      if (gap <= SHOP_STREET_REACH) candidates.push({ gap, vx, vz, dist });
+      if (gap <= limit && (!upper || vx * nx + vz * nz > 0.9 * dist)) candidates.push({ gap, vx, vz, dist });
     }
   }
   candidates.sort((a, b) => a.gap - b.gap);
@@ -259,27 +282,75 @@ export function frontageRoadGap(info: PlacedBuilding, edge: number, roads: reado
   return Infinity;
 }
 
+// Dva překryté obrysy mohou mít stejný uliční líc. Náhradní výlohy
+// spoj s už obsazeným lícem, jinak coplanarWalls jeden parter odřízne.
+function mergeShopFronts(placed: PlacedBuilding[], replacements: Map<PlacedBuilding, Set<number>>): void {
+  const fronts = placed.filter(b => b.shopPoints?.size);
+  const tolerance = 0.03; // shodně s CLOSE v coplanarWalls
+  for (const [source, edges] of replacements) for (const edge of edges) {
+    const p = source.rec.p, a = 2 * edge, b = (a + 2) % p.length;
+    const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], length = Math.hypot(dx, dz);
+    const side = Math.sign(ringArea(p));
+    outer: for (const target of fronts) {
+      if (target === source || !target.shopPoints?.size) continue;
+      const q = target.rec.p;
+      for (const [e, points] of target.shopPoints) {
+        const c = 2 * e, d = (c + 2) % q.length;
+        if (segDist2(p[a], p[a + 1], q[c], q[c + 1], q[d], q[d + 1]) > tolerance ** 2 ||
+            segDist2(p[b], p[b + 1], q[c], q[c + 1], q[d], q[d + 1]) > tolerance ** 2) continue;
+        const vx = q[d] - q[c], vz = q[d + 1] - q[c + 1];
+        if (side * Math.sign(ringArea(q)) * (dx * vx + dz * vz) <= 0) continue;
+        for (const u of source.shopPoints!.get(edge)!) {
+          points.push(projectShopPoint(p[a] - q[c] + dx * u / length, p[a + 1] - q[c + 1] + dz * u / length, vx, vz));
+        }
+        const signs = source.signPois?.get(edge);
+        if (signs && target.rec.id !== LAZANSKY && target.rec.id !== WIEHL) {
+          const labels = target.signPois ??= new Map();
+          labels.set(e, [...(labels.get(e) ?? []), ...signs]);
+        }
+        source.signPois?.delete(edge);
+        source.shopEdges!.delete(edge);
+        source.shopPoints!.delete(edge);
+        if (!source.signPois?.size) source.signPois = undefined;
+        if (!source.shopEdges!.size) source.shopEdges = undefined;
+        if (!source.shopPoints!.size) source.shopPoints = undefined;
+        break outer;
+      }
+    }
+  }
+}
+
 /**
- * Ground floor: OSM businesses get a shopfront on the nearest wall; on a busy street the commercial frontage expands
+ * Ground floor: OSM businesses get a shopfront on the nearest exposed wall; on a busy street the commercial frontage expands
  * across the whole wall run. Other ground floors keep their residential entrance and windows. OSM names never reach signs.
  * If multiple buildings share a wall within SHOP_REACH, prefer the footprint containing the POI, otherwise the nearest.
  */
 export function markShopEdges(
   placed: PlacedBuilding[], pois: { x: number; z: number; k: string }[], passages: ArrayLike<number>[] = [],
-  roads: readonly { p: ArrayLike<number>; w: number; t?: string; crowded?: boolean }[] = [],
+  roads: readonly { p: ArrayLike<number>; w: number; t?: string; crowded?: boolean; bridge?: 1; tunnel?: 1 }[] = [],
+  grid = buildingGrid(placed),
 ): void {
   const r2 = SHOP_REACH * SHOP_REACH;
   const shops = pois.filter((p) => SHOP_KINDS.has(p.k));
-  const boxes = placed.map(({ rec: { p } }) => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
-    return [x0 - SHOP_REACH, x1 + SHOP_REACH, z0 - SHOP_REACH, z1 + SHOP_REACH];
-  });
+  const { boxes } = grid;
+  const replacements = new Map<PlacedBuilding, Set<number>>();
+  const noFront = new Map<PlacedBuilding, { bi: number; edge: number; poi: typeof shops[number]; inside: boolean }[]>();
+  // Společné zdi se v OSM míjejí i o decimetry. Ověřit místo před
+  // výlohou stejně jako u římsy, ale pouze proti sousedům v přízemí.
+  let streets: typeof roads | undefined;
+  const blocked = (bi: number, edge: number, x: number, z: number) => {
+    const p = placed[bi].rec.p, a = edge * 2, b = (a + 2) % p.length;
+    const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], len = Math.hypot(dx, dz);
+    if (!len) return true;
+    const t = projectShopPoint(x - p[a], z - p[a + 1], dx, dz) / len;
+    const offset = Math.sign(ringArea(p)) * 0.6 / len;
+    return grid.inOther(p[a] + dx * t + dz * offset, p[a + 1] + dz * t - dx * offset, bi, true);
+  };
   for (const poi of shops) {
-    let best: PlacedBuilding | null = null, bestEdge = -1, bestD = Infinity;
+    let best: PlacedBuilding | null = null, bestIndex = -1, bestEdge = -1, bestD = Infinity;
     for (let bi = 0; bi < placed.length; bi++) {
       const info = placed[bi], bb = boxes[bi];
-      if (poi.x < bb[0] || poi.x > bb[1] || poi.z < bb[2] || poi.z > bb[3]) continue;
+      if (poi.x < bb[0] - SHOP_REACH || poi.x > bb[1] + SHOP_REACH || poi.z < bb[2] - SHOP_REACH || poi.z > bb[3] + SHOP_REACH) continue;
       const p = info.rec.p, n = p.length / 2;
       if (n < 3 || (info.rec.minH ?? 0) > 0 || isOpenCanopy(info.rec)) continue;
       const inside = pointInRing(poi.x, poi.z, p);
@@ -290,20 +361,50 @@ export function markShopEdges(
         if (!inside && d > r2) continue;
         // bod uvnitř obrysu má přednost před sousední budovou, ke které má blíž
         const score = inside ? d - 1e6 : d;
-        if (score < bestD) { bestD = score; best = info; bestEdge = i; }
+        if (score < bestD) { bestD = score; best = info; bestIndex = bi; bestEdge = i; }
       }
     }
     if (best && !inCastleGrounds(poi.x, poi.z)) {
+      if (best.rec.id === BURGRAVE) continue; // Vlastní průčelí purkrabství nemá výlohy.
+      const redirected = blocked(bestIndex, bestEdge, poi.x, poi.z);
+      if (redirected) {
+        // Vlastník je už daný. Náhradní výloha může vést i do klidné ulice.
+        streets ??= roads.filter(r => !r.bridge && !r.tunnel).map(r => ({ ...r, crowded: true }));
+        const p = best.rec.p;
+        let nearest = Infinity;
+        const original = bestEdge;
+        bestEdge = -1;
+        for (let a = 0; a < p.length; a += 2) {
+          const b = (a + 2) % p.length;
+          const d = segDist2(poi.x, poi.z, p[a], p[a + 1], p[b], p[b + 1]);
+          if (d >= nearest || (bestD >= 0 && d > r2) || Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1]) < MIN_PORTAL_WALL) continue;
+          if (blocked(bestIndex, a / 2, poi.x, poi.z) || !Number.isFinite(frontageRoadGap(best, a / 2, streets, placed, boxes))) continue;
+          nearest = d;
+          bestEdge = a / 2;
+        }
+        if (bestEdge < 0) {
+          const pending = noFront.get(best) ?? [];
+          pending.push({ bi: bestIndex, edge: original, poi, inside: bestD < 0 });
+          noFront.set(best, pending);
+          continue;
+        }
+        if (bestD >= 0) bestD = nearest;
+      }
       // A mapped opening replaces the inferred shopfront, its light and its sign; the POI remains with its real venue.
       const p = best.rec.p, a = bestEdge * 2, b = (a + 2) % p.length;
       if (surveyedCornerCode(modernFacadeProfile(best.rec.id)?.code ?? 0, true, p[a], p[a + 1], p[b], p[b + 1])) continue;
+      if (redirected) {
+        const moved = replacements.get(best) ?? new Set<number>();
+        moved.add(bestEdge);
+        replacements.set(best, moved);
+      }
       (best.shopEdges ??= new Set()).add(bestEdge);
       const along = projectShopPoint(poi.x - p[a], poi.z - p[a + 1], p[b] - p[a], p[b + 1] - p[a + 1]);
       const points = best.shopPoints ??= new Map();
       const local = points.get(bestEdge) ?? [];
       local.push(along);
       points.set(bestEdge, local);
-      if (best.rec.id === LAZANSKY) continue; // Zachovat světlo na chodníku, vynechat jen štít a další markýzy.
+      if (best.rec.id === LAZANSKY || best.rec.id === WIEHL) continue; // Zachovat světlo na chodníku, vynechat jen štít a další markýzy.
       // Unlike shopfronts, do not place a category sign from proximity alone across the street.
       const edgeGap = crowdRoadGap(p, bestEdge, roads);
       if (bestD < 0.01 || (bestD <= 1.5 * 1.5 && edgeGap <= SHOP_STREET_REACH)) {
@@ -314,11 +415,13 @@ export function markShopEdges(
     }
   }
 
+  if (replacements.size) mergeShopFronts(placed, replacements);
+
   // A small `building=retail` footprint identifies the use even without an OSM shop POI.
   // Put one entrance on its road-facing long wall; large halls keep their separate hall profile.
   if (roads.length) for (const info of placed) {
     const { rec } = info, area = Math.abs(ringArea(rec.p));
-    if (!hasRetailParter(rec, area) || info.shopPoints?.size || inCastleGrounds(rec.p[0], rec.p[1])) continue;
+    if (!hasRetailParter(rec, area) || noFront.has(info) || replacements.has(info) || info.shopPoints?.size || inCastleGrounds(rec.p[0], rec.p[1])) continue;
     const p = rec.p, n = p.length / 2;
     let edge = -1, best = Infinity;
     for (let i = 0; i < n; i++) {
@@ -342,12 +445,13 @@ export function markShopEdges(
     (info.shopPoints ??= new Map()).set(edge, [length * 0.5]);
   }
 
-  // Výkladce podél Rytířské. Dvorní stranu ani boční zdi do prodejní fronty nezahrnovat.
-  for (const info of placed) if (marketFront(info.rec)) {
+  // Výkladce podél Rytířské a na obou uličních křídlech Koruny. Dvorní stranu ani boční zdi do prodejní fronty nezahrnovat.
+  for (const info of placed) if (info.rec.id === KORUNA || marketFront(info.rec)) {
     const p = info.rec.p, runs = wallRuns(p);
     for (let i = 0; i < p.length / 2; i++) {
       const j = (i + 1) % (p.length / 2);
-      if (runs.start[i] || runs.len[i] < 5 || Math.max(p[i*2] + p[i*2+1], p[j*2] + p[j*2+1]) > 376) continue;
+      if (runs.start[i] || runs.len[i] < 5) continue;
+      if (info.rec.id === KORUNA ? i < 17 || i > 24 : Math.max(p[i*2] + p[i*2+1], p[j*2] + p[j*2+1]) > 376) continue;
       (info.shopFullRuns ??= new Set()).add(i);
       (info.shopEdges ??= new Set()).add(i);
       (info.shopPoints ??= new Map()).set(i, info.shopPoints?.get(i) ?? [0.5 * Math.hypot(p[i*2] - p[j*2], p[i*2+1] - p[j*2+1])]);
@@ -392,9 +496,54 @@ export function markShopEdges(
     }
   }
 
+  // Když celý dům zůstal bez výlohy, hledej ve dvoře nebo pasáži jedno
+  // skutečně volné pole pro vstup. Zbývající volná pole vyplní planShopFront.
+  for (const [info, pending] of noFront) {
+    if (replacements.has(info) || info.shopPoints?.size) continue;
+    const p = info.rec.p, runs = wallRuns(p), bi = pending[0].bi;
+    const mouths = wallPassages(p, passages), offset = Math.sign(ringArea(p)) * 0.6;
+    let best: { edge: number; u: number; d: number; same: boolean } | undefined;
+    const covered: NonNullable<PlacedBuilding['coveredPassages']> = [];
+    for (let edge = 0; edge < p.length / 2; edge++) {
+      const a = edge * 2, b = (a + 2) % p.length;
+      const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], len = Math.hypot(dx, dz);
+      const run = snapFacade(runs.len[edge]), start = runs.start[edge];
+      if (!len || run < MIN_PORTAL_WALL || surveyedCornerCode(modernFacadeProfile(info.rec.id)?.code ?? 0, true, p[a], p[a + 1], p[b], p[b + 1])) continue;
+      const count = Math.min(SHOP_MAX_BAYS, bayCount(run)), bay = run / count;
+      for (let k = 0; k < count; k++) {
+        const u = (k + 0.5) * bay - start;
+        if (u < 0 || u >= len) continue;
+        const { u0, u1 } = shopOpening(u, bay, false, false, k === 0 || k === count - 1);
+        const steps = Math.ceil((u1 - u0) / 0.25);
+        let clear = u0 >= 0 && u1 <= len;
+        for (let j = 0; clear && j <= steps; j++) {
+          const t = (u0 + (u1 - u0) * j / steps) / len;
+          const x = p[a] + dx * t + dz * offset / len, z = p[a + 1] + dz * t - dx * offset / len;
+          clear = !grid.inOther(x, z, bi, true) && !pointInRing(x, z, p);
+        }
+        if (!clear) {
+          // Stačí označit osu, plán pak uzavře právě toto pole.
+          covered.push({ edge, t0: u, t1: u });
+          continue;
+        }
+        if (mouths.some(m => m.edges.some((e, i) => e === edge && Math.abs(m.at[i] - u) < bay / 2 + PASSAGE_HALF))) continue;
+        for (const { edge: original, poi, inside } of pending) {
+          const d = (p[a] + dx * u / len - poi.x) ** 2 + (p[a + 1] + dz * u / len - poi.z) ** 2;
+          const same = edge === original;
+          if ((!same || !inside) && d > r2) continue;
+          if (!best || (same && !best.same) || (same === best.same && d < best.d)) best = { edge, u, d, same };
+        }
+      }
+    }
+    if (!best) continue;
+    info.shopEdges = new Set([best.edge]);
+    info.shopPoints = new Map([[best.edge, [best.u]]]);
+    info.coveredPassages = covered;
+  }
+
   if (passages.length) for (const b of placed) if (b.shopPoints) {
-    b.coveredPassages = wallPassages(b.rec.p, passages).flatMap(({ edges, at }) =>
-      edges.map((edge, i) => ({ edge, t0: at[i] - PASSAGE_HALF, t1: at[i] + PASSAGE_HALF })));
+    (b.coveredPassages ??= []).push(...wallPassages(b.rec.p, passages).flatMap(({ edges, at }) =>
+      edges.map((edge, i) => ({ edge, t0: at[i] - PASSAGE_HALF, t1: at[i] + PASSAGE_HALF }))));
   }
 }
 
@@ -415,7 +564,7 @@ const NO_ORIEL = 34113021;
 const GRID = 32;
 
 /** budovy dlaždice v mřížce GRID: stojí bod v jiné budově než `self`? Budovy podle `skip` se nepočítají. */
-export function buildingGrid(placed: PlacedBuilding[], skip?: (info: PlacedBuilding) => boolean): { boxes: number[][]; inOther: (x: number, z: number, self: number) => boolean } {
+export function buildingGrid(placed: PlacedBuilding[], skip?: (info: PlacedBuilding) => boolean): { boxes: number[][]; inOther: (x: number, z: number, self: number, groundOnly?: boolean) => boolean } {
   const boxes = placed.map(({ rec: { p } }) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
@@ -432,12 +581,13 @@ export function buildingGrid(placed: PlacedBuilding[], skip?: (info: PlacedBuild
         a.push(bi);
       }
   });
-  const inOther = (x: number, z: number, self: number) => {
+  const inOther = (x: number, z: number, self: number, groundOnly = false) => {
     for (const bi of grid.get(Math.floor(x / GRID) * 100003 + Math.floor(z / GRID)) ?? []) {
       if (bi === self) continue;
       const bb = boxes[bi];
       if (x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3]) continue;
       const o = placed[bi].rec;
+      if (groundOnly && ((o.minH ?? 0) > 0 || isOpenCanopy(o))) continue;
       if (pointInRing(x, z, o.p) && !(o.holes ?? []).some((h) => pointInRing(x, z, h))) return true;
     }
     return false;
@@ -543,7 +693,7 @@ export function markGableEdges(placed: PlacedBuilding[], roads: { p: ArrayLike<n
     const shape = buildingStyle(rec).roofShape;
     if (shape !== 'hipped' && shape !== 'gabled') return;
     const gable = hash01(rec.id * 3 + 11) <= GABLE_SHARE;
-    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== NO_ORIEL && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
+    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== WIEHL && rec.id !== NO_ORIEL && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
     if (gable || oriel) cand.push({ bi, gable, oriel });
   });
   if (!cand.length) return;
@@ -908,9 +1058,9 @@ export const josefovCornice = (id: number) => id === 27820694 || id === 14189835
 /** korunní římsa pod okapem na volných hranách: šikmý podhled od zdi a čelo, nahoře přesah tašek k okapu, na koncích boky */
 function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): void {
   // Worker může při dokončení IPR sestavit stejnou dlaždici znovu ještě před odesláním.
-  if (info.rec.id === LETNA_CHATEAU) return;
+  if (info.rec.id === LETNA_CHATEAU || tollhousePart(info.rec.id)) return;
   info.ledges = undefined;
-  if (isCastle(info.rec.id) || strakaDome(info.rec) || isPetrinChurch(info.rec.id)) return;
+  if (isFlorencMuseum(info.rec.id) || isAntonin(info.rec.id) || isCastle(info.rec.id) || strakaDome(info.rec) || isPetrinChurch(info.rec.id)) return;
   if (info.iprRoof && info.rec.id !== KOLOWRAT && info.rec.id !== HERZOG && !keepCornice) return;
   if (info.wall) {
     if (info.rec.name !== CRENELLATED) return;
@@ -919,7 +1069,9 @@ function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): v
     return;
   }
   if (!info.freeEdges || isOpenCanopy(info.rec) || masonryWalls(info)) return;
-  const { rec } = info, p = rec.p, n = p.length / 2, st = buildingStyle(rec), eave = info.top - pitchedRoofH(rec, st.area);
+  const { rec } = info, p = rec.p, n = p.length / 2, st = buildingStyle(rec);
+  // U Wiehlova domu zbývá mezi okny pás od 79,6 do 83 % výšky průčelí.
+  const eave = rec.id === WIEHL ? info.base + 0.82 * (WIEHL_EAVE - info.base) : info.top - pitchedRoofH(rec, st.area);
   const sg = ringArea(p) > 0 ? 1 : -1;
   const stucco = tmpC.set(st.facade).lerp(WHITE, 0.45), tiles = tmpR.set(st.roof);
   const dir = (i: number) => {
@@ -1030,6 +1182,7 @@ const tmpG = new Color();
  *  Richtrův dům čp. 459 na Malém náměstí ve dvou obrysech (šedobílý od opravy v roce 2002)
  *  a kamenné pilíře jeho portiku v dálce, kde model nahrazují hranoly. */
 // Jen vysoké křídlo Staroměstské tržnice, ne hala ani náhradní obrys bez kót.
+const pavlovaPlaster = new Color('#b49f8c');
 const marketFront = (b: { id: number; h: number }) => b.id === 8264119 && b.h > 20;
 // Muzeum na Letné má hnědočervené režné zdivo. OSM firebrick je výrazně sytější.
 const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e']]);
@@ -1100,7 +1253,7 @@ class Builder {
   /** další vrcholy patří domu `id` */
   house(id: number): void {
     this.houseStart = this.v;
-    const draw = id === LAZANSKY ? -1 : Math.floor(hash01(id + 11) * HOUSE_DRAWS), last = this.houses.length - 2;
+    const draw = id === LAZANSKY || id === WIEHL ? -1 : Math.floor(hash01(id + 11) * HOUSE_DRAWS), last = this.houses.length - 2;
     if (last >= 0 && this.houses[last] === this.v) this.houses[last + 1] = draw;
     else if (last < 0 || this.houses[last + 1] !== draw) this.houses.push(this.v, draw);
   }
@@ -1235,9 +1388,20 @@ function farSlots(index: ArrayLike<number>, end: number, parts: readonly { x: nu
 
 /** Přídavky mají vlastní rozsahy na konci indexu kvadrantu. */
 function addFacadeDetails(gb: Builder, info: PlacedBuilding, ranges: NearRange[] | null, eaves?: (number | undefined)[][]): void {
-  if (info.rec.id === LETNA_CHATEAU) return;
+  if (info.rec.id === LETNA_CHATEAU || info.rec.id === BURGRAVE) return;
+  if (tollhousePart(info.rec.id)) {
+    if (ranges) {
+      // Společný střed drží terasu, průčelí i schody ve stejné úrovni.
+      const [x,z] = tollPoint(8,0), start = gb.i, first = gb.v;
+      drawTollhouse(gb,info.rec.id,undefined,'shadow');
+      const shadowCount = gb.i-start;
+      drawTollhouse(gb,info.rec.id,undefined,'detail');
+      ranges.push({x,y:4,z,start,count:gb.i-start,shadowCount,fade:[first,gb.v-first]});
+    }
+    return;
+  }
   const { rec } = info;
-  if (rec.id === PRACHARNA || strakaDome(rec) || isPetrinChurch(rec.id)) return;
+  if (isFlorencMuseum(rec.id) || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || rec.id === PRACHARNA || strakaDome(rec) || isPetrinChurch(rec.id)) return;
   const portal = PORTALS.get(rec.id)?.add, at = portal && portalAt(info);
   if (portal && at) {
     const start = gb.i;
@@ -1314,7 +1478,7 @@ export function buildTileGeometry(list: PlacedBuilding[], hidden: (b: BuildingRe
  * kolem hráče, celá 500m dlaždice by se do stínové mapy kreslila vždy celá). Pořadí: [x0z0, x1z0, x0z1, x1z1].
  * Korunní římsy leží na konci indexu (`detail`): zblízka se přikreslí delším rozsahem, bez dalšího draw callu.
  */
-export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingRec) => boolean, midX: number, midZ: number, terrain?: TerrainData): (GeoArrays | null)[] {
+export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingRec) => boolean, midX: number, midZ: number, terrain?: TerrainData, fenceTerrain = terrain): (GeoArrays | null)[] {
   const quads: PlacedBuilding[][] = [[], [], [], []], shared = wallPlan(list.filter((info) => !hidden(info.rec)), midX, midZ);
   for (const info of list) {
     if (hidden(info.rec) || shared.hidden.has(info)) continue;
@@ -1364,7 +1528,14 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
       const market = midX === -1250 && midZ === 250;
       addBuilding(gb, info, keepCornice(info) || keepWindows,
         senovazneTile || market || courtBlock || shell || (midX === 750 && midZ === 750) || (midX === -250 && midZ === -250), market || courtBlock || josefov, ownEaves(info, midX, midZ), shared.cuts.get(info), lowerWing(info, list));
-      if (info.iprRoof) caps?.add(gb, i, v);
+      // Wiehlovo průčelí je společné oběma sítím. Vodorovné kryty oddělíme,
+      // tělo necháme ve stejných sloupcích jako před načtením IPR.
+      if (info.iprRoof && caps) (info.rec.id === WIEHL ? new IprWallReduction() : caps).add(gb, i, v);
+    }
+    let bars: ReturnType<typeof strakaFenceMesh> | undefined;
+    if (fenceTerrain && midX === -750 && ((midZ === -250 && quadrant === 1) || (midZ === -750 && quadrant === 3))) {
+      gb.house(STRAKA);
+      bars = strakaFenceMesh(gb, midZ === -750, (x,z) => sampleHeight(fenceTerrain,x,z));
     }
     const start = gb.i;
     for (const info of q) {
@@ -1372,6 +1543,14 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
       addCornices(gb, info, keepCornice(info));
     }
     const ranges: NearRange[] = [];
+    if (bars) {
+      gb.house(STRAKA);
+      for (const {x,y,z,draw} of bars) {
+        const first = gb.i;
+        draw();
+        ranges.push({x,y,z,start:first,count:gb.i-first});
+      }
+    }
     for (const info of q) {
       gb.house((info.host ?? info).rec.id);
       addFacadeDetails(gb, info, ranges, info.orielEdge === undefined ? undefined : ownEaves(info, midX, midZ));
@@ -1391,6 +1570,8 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
     const truhlarskaWest = midX === 750 && midZ === -250 && quadrant === 0 && q.some(info => info.iprRoof);
     const geo = gb.finish(start, !nerudovaSouth && !senovazne && !truhlarskaWest);
     if (geo) {
+      const wiehl = q.find(info => info.rec.id === WIEHL);
+      if (wiehl) geo.wiehlJoins = wiehl.iprRoof?.joins ?? [];
       if (ranges.length) geo.near = ranges;
       gb.party?.reduce(geo);
       // Východní část navíc na koncích rozsahu vynechá jednotlivé trojice celé mimo záběr, stejně jako Josefov.
@@ -1815,7 +1996,7 @@ function wallHeights(info: PlacedBuilding, st: ReturnType<typeof buildingStyle>,
   const { rec } = info, raised = (rec.minH ?? 0) > 0;
   let yBase = raised ? info.base + (rec.minH as number) : info.base - 3;
   // Zatímco info.top vychází z maxima terénu, kóty školy a Trčkovského domu jsou vztažené k patě.
-  const measured = rec.id === TYN_SCHOOL ? SCHOOL_EAVE : rec.id === TRCKA ? TRCKA_EAVE : undefined;
+  const measured = rec.id === KORUNA ? KORUNA_EAVE : rec.id === TYN_SCHOOL ? SCHOOL_EAVE : rec.id === TRCKA ? TRCKA_EAVE : undefined;
   let roofH = measured === undefined ? facadeRoofHeight(rec, st, hallRidge) : info.top - info.base - measured;
   // sanktusník nebo fiála kostela (sv. Vít `243800050`: trojúhelník 2,4 m² ve 51–80 m): štíhlá věžička se stěnami
   // v barvě krytiny a jehlanem přes půl výšky místo bledého hranolu s nízkou stříškou
@@ -1872,13 +2053,36 @@ function reverseEdge(p: ArrayLike<number>, ax: number, az: number, bx: number, b
   return false;
 }
 
+// Za krátkým ústupkem může průčelí pokračovat podél řezu. Při šikmém
+// pohledu pak nižší střecha zakryje parapety na odsazené části.
+function recessedWingWall(p: ArrayLike<number>, low: ArrayLike<number>, i: number, nx: number, nz: number, outward: boolean): boolean {
+  const n = p.length / 2;
+  for (const dir of [-1, 1]) {
+    const j = (i + 2 * dir + n) % n, k = (j + 1) % n;
+    const a = 2 * (dir === 1 ? (i + 1) % n : i), b = 2 * (dir === 1 ? j : k);
+    const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1];
+    // Nejvýše jedna buňka rastru. Vyčnívající část před střechou necháme být.
+    if (Math.hypot(dx, dz) > 1 || dx * nx + dz * nz <= 0) continue;
+    const x = p[2 * k] - p[2 * j], z = p[2 * k + 1] - p[2 * j + 1];
+    // Stejný směr obou hran a odchylka nejvýše 10 cm na metr.
+    if ((z * nx - x * nz > 0) !== outward || Math.abs(x * nx + z * nz) > 0.1 * Math.hypot(x, z)) continue;
+    if (reverseEdge(low, p[2 * j], p[2 * j + 1], p[2 * k], p[2 * k + 1])) return true;
+  }
+  return false;
+}
+
 function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false, reduceEaves = false, profiles = false,
   eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>, lower?: PlacedBuilding): void {
   const { rec } = info;
+  if (isFlorencMuseum(rec.id)) return florencMuseum(gb, rec.id);
+  if (isAntonin(rec.id)) return antonin(gb, rec.id, info.base);
+  if (tollhousePart(rec.id)) return drawTollhouse(gb, rec.id, undefined, gb.far ? 'body' : 'all');
+  if (rec.id === BURGRAVE) return burgrave(gb, rec.p, info.base);
   if (isPetrinChurch(rec.id)) return petrinChurch(gb, rec.id, info.base);
   if (strakaDome(rec)) return strakaRoof(gb, rec, info.base, info.top);
   if (rec.id === STRAKA && rec.p.length > 20) strakaChimneys(gb, info.top);
   if (rec.id === LETNA_CHATEAU) return letnaChateau(gb, info.base);
+  if (rec.id === BURGRAVE_WALL) return burgraveWall(gb, rec.p, info.base, info.top);
   if (rec.id === PRACHARNA) return pracharna(gb, info.base);
   if (rec.t === 'balcony' && info.balconies?.length) return;
   if (isCastle(rec.id)) return addCastle(gb, rec, undefined, false, info.streetHeight);
@@ -1903,7 +2107,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
     });
     return;
   }
-  const facade = rec.id === TYN_SCHOOL ? schoolPlaster : rec.id === TRCKA ? trckaPlaster : tmpC.set(plaster);
+  const facade = rec.id === KORUNA ? korunaStone : rec.id === TYN_SCHOOL ? schoolPlaster : rec.id === TRCKA ? trckaPlaster : tmpC.set(plaster);
   const roofShape = st.roofShape;
   const roofCol = tmpR.set(st.roof);
   const area = st.area;
@@ -1913,7 +2117,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   const baroque = walls === 'tower' ? TOWER_FLAG : church && isBaroqueChurch(rec) ? BAROQUE_FLAG : 0;
   const { yBase, roofH, turret } = wallHeights(info, st, hallRidge, church);
   info.flatTop = !info.iprRoof && roofH === 0;
-  const defaultEave = info.iprRoof?.eave ?? info.top - roofH;
+  const defaultEave = info.iprRoof?.eave ?? (rec.id === WIEHL ? WIEHL_EAVE : info.top - roofH);
   // U domů s trvalou římsou a na svahu u sv. Prokopa se původní okap stane hranicí pater.
   // Pod ní ponecháme původní rozteč oken.
   // D95. První řada a parter zůstávají na místě. Od začátku
@@ -1931,6 +2135,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   }
   const lowerEave = info.iprRoof && (local || rec.id === 5912240 || rec.id === 34114710 || rec.id === 31026728);
   const floorDatum = info.iprRoof && (lowerEave || rec.id === KOLOWRAT || rec.id === HERZOG || keepLowerFloors) ? info.top - roofH : defaultEave;
+  let upperFronts: UpperFront[] | undefined;
   const raisedWalls: { a: [number, number]; b: [number, number]; top: number }[] = [];
   // D151. Pět podlaží podle OSM. Římsa půlí čtyři řady nad parterem.
   // U křídla ponecháme původní členění po celé délce dotčených stěn.
@@ -2014,6 +2219,11 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       const pack = church ? 0 : packFacade(datumY - info.base, wallRunStyle(style, runLen, ri !== 0, i === info.orielEdge));
       if (!profile && w > 0) w = fronts?.walls.get(i) ?? w;
       if (plain(own)) w = 0;
+      if (info.iprRoof && info.streetFront && !ri && !church && !profile && !rec.minH && style <= 3 &&
+          w > 0 && len >= 5 && i !== info.iprRoof.internalEdge && info.freeEdges?.has(i)) {
+        const check = info.streetFront;
+        (upperFronts ??= []).push({ ax, az, bx, bz, nx, nz, eave, style, street: () => check(i) });
+      }
       if (church) {
         w = -(Math.max(0.01, v1) + baroque + (len < CHURCH_MIN_WALL ? CHURCH_SOLID_WALL_FLAG : 0));
         if (turret) v0 = v1 = -1;
@@ -2025,6 +2235,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         edges.add(ax, az, bx, bz);
         if (portal || open) edges.keepDirection(nx, nz);
       }
+      const wiehl = rec.id === WIEHL && !ri && (i === 0 || i === 2 || i === 3);
       if (rec.id === LAZANSKY && !ri && len > 5 && (nx < -0.9 || nz > 0.9)) {
         palacePane = palaceFront(gb, palacePane, info.base, yBase, eave, facade, outward ? [bx, bz] : [ax, az], outward ? [ax, az] : [bx, bz], info.streetHeight);
         gb.setColor(facade);
@@ -2033,7 +2244,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       }
       const wallStart = gb.v, wallFaces = gb.i;
       const pieces: [number, number, boolean, number?][] = [];
-      const cut = portal || open ? undefined : cuts?.get(cutKey(ri, i));
+      const cut = wiehl || portal || open ? undefined : cuts?.get(cutKey(ri, i));
       if (cut) for (const { s0, s1, from } of splitWall(len, cut, eave)) pieces.push([s0, s1, false, from]);
       else if (portal) pieces.push(...wallPieces(len, portal));
       else if (open) {
@@ -2061,6 +2272,10 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           if (s1 < len - 0.16) trim(x1, z1, h1, 0.16);
           gb.setColor(facade);
         }
+        if (wiehl) {
+          wallQuad(gb, [x0,h0,z0], [x1,h1,z1], [x1,eave,z1], [x0,eave,z0], nx, 0, nz, PASSAGE_PLASTER);
+          continue;
+        }
         if (trcka && h0 >= eave && h1 >= eave) continue;
         if (rec.id === TYN_SCHOOL && !ri && i < 2) {
           // Stejná omítka a výška pro útlum lamp jako na pilířích podloubí.
@@ -2076,9 +2291,8 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         const walk = (f: number, x: number, z: number): number => cut ? foot(ax, az, y0) * (1 - f) + foot(bx, bz, y1) * f : foot(x, z, f < 1e-6 ? y0 : f > 1 - 1e-6 ? y1 : undefined);
         const pack0 = street ? packStreet(pack, walk(f0, x0, z0) - info.base) : pack;
         const pack1 = street ? packStreet(pack, walk(f1, x1, z1) - info.base) : pack;
-        if (marketFront(rec) && w && !ri && !raised && from === undefined) {
-          // Pět úrovní z fotografie v docs/VYSKY-IPR.md. Druhá řada profilu haly
-          // používá velké oblouky bez vrat. Poslední pás má nižší okna a římsu.
+        const pavlova = rec.id === 34119273 && v1 > 18;
+        if ((marketFront(rec) || pavlova) && w && !ri && !raised && from === undefined) {
           const row = (lo: number, hi: number, start: number, end: number, width: number, code: number) => {
             const bottom = info.base + lo * v1, top = info.base + hi * v1;
             facingQuad(gb,
@@ -2089,6 +2303,15 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           };
           const width = snapFacade(runLen);
           row(0, 0.22, 0, PARTER_H, w, pack);
+          // Čp. 1787 má nad bosovaným parterem tři tmavší patra a světlé poslední patro.
+          if (pavlova) {
+            gb.setColor(pavlovaPlaster);
+            row(0.22, 0.82, UPPER_START, 4 * FLOOR_H, width, packFacade(4 * FLOOR_H, 1));
+            gb.setColor(facade);
+            row(0.82, 1, UPPER_START, 2 * FLOOR_H, width, packFacade(2 * FLOOR_H, 1));
+            continue;
+          }
+          // Tržnice má nad přízemím velké oblouky bez vrat (docs/VYSKY-IPR.md).
           row(0.22, 0.49, 6, 12, packProfileRun(runLen, { code: MARKET_HALL_PROFILE_CODE }), packFacade(12, 0));
           row(0.49, 0.87, UPPER_START, 3 * FLOOR_H, width, packFacade(3 * FLOOR_H, 1));
           row(0.87, 1, UPPER_START, 2 * FLOOR_H, width, packFacade(2 * FLOOR_H, 2));
@@ -2117,14 +2340,20 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           continue;
         }
         const divided = crown?.walls.has(i);
-        if ((recalculate && level) || divided) {
+        // Na odsazené stěně ponecháme přízemí. Patra nad ním začnou
+        // ve stejné výšce jako na sousední společné hraně křídel.
+        const recessed = !ri && lower && !raised && !cut && !portal && !open && !profile && !church &&
+          len >= MIN_WINDOW_WALL && lower.top - info.base >= PARTER_H && lower.top - info.base < 2 * FLOOR_H &&
+          eave - lower.top >= 2.6 &&
+          recessedWingWall(r, lower.rec.p, i, nx, nz, outward) ? lower.top - info.base : undefined;
+        if ((recalculate && level) || divided || recessed !== undefined) {
           // Parter sleduje chodník jako dosud. Nad ním na nižší straně
           // svahu nesmí začít druhá sada oken. Výška 4,65 m kóduje jen
           // přízemí (poslední krok po 5 cm pod prahem 3,3 + 1,4).
           const faceStyle = wallRunStyle(style, runLen, ri !== 0, false);
           const ground = packFacade(FLOOR_H + 1.4 - 0.05, faceStyle);
           const g0 = street ? packStreet(ground, walk(f0, x0, z0) - info.base) : ground, g1 = street ? packStreet(ground, walk(f1, x1, z1) - info.base) : ground;
-          const sill = divided ? streetRise(info.top - rec.h - info.base) + UPPER_START : split;
+          const sill = recessed ?? (divided ? streetRise(info.top - rec.h - info.base) + UPPER_START : split);
           const y = info.base + sill, height = v1 - sill + UPPER_START;
           facingQuad(gb,
             gb.vert(x0, h0, z0, nx, 0, nz, u0 + s0, w0, w, g0),
@@ -2195,6 +2424,12 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         // pořadí vrcholů podle normály: (a, c, b) má přední stranu ve směru (dz, -dx), (a, b, c) opačně
         if (outward) { gb.tri(a, c, b); gb.tri(a, d, c); } else { gb.tri(a, b, c); gb.tri(a, c, d); }
       }
+      if (wiehl) {
+        wiehlFront(gb, info.base, rec.p, i, eave, portal);
+        gb.setColor(facade);
+        u += len;
+        continue;
+      }
       const flooded = info.waterAt && info.streetHeight && ri === 0 && !church && !rec.minH && w > 0 ? floodCells({
         from: u0, to: u0 + len, run: runLen, shop: !!shop, solid: !!profile || style > PAINTED_STYLE, base: info.base, nx, nz,
         point: (s) => [ax + (bx - ax) * (s - u0) / len, az + (bz - az) * (s - u0) / len], ground: info.streetHeight, water: info.waterAt, bed: info.bedAt }) : [];
@@ -2220,11 +2455,14 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
     const roof = reduceEaves && !local ? flatEaves(info.iprRoof, edges) : info.iprRoof;
     addIprRoof(gb, roof, facade, roofCol, COVER[st.covering], edges, undefined,
       crown?.levels ?? local?.levels ?? (raisedWalls.length ? frontLevels(roof.joins, raisedWalls, roof.eave) : undefined), rec.id, raisedWalls.length > 0,
-      undefined, iprFlatPart(roof, rec, st));
+      undefined, iprFlatPart(roof, rec, st), upperFronts);
+    if (rec.id === WIEHL) wiehlRoof(gb, rec.p, roof.eave);
     if (rec.id === LAZANSKY) palaceDormers(gb, info.base);
     return;
   }
   const eave = defaultEave;
+  if (rec.id === KORUNA) return korunaRoof(gb, info.base);
+  if (rec.id === WIEHL) wiehlRoof(gb, rec.p, eave);
   if (rec.id === TRCKA) {
     trckaFront(gb, info.base, rec.p, ARCADE_WALL);
     trckaRoof(gb, rec.p, info.base, roofCol, COVER[st.covering]);
@@ -2242,7 +2480,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   // průčelní štít nad okapem (měšťanský dům do ulice): o něco vyšší než střecha za ním, nejvýš 0,62 šířky průčelí.
   // U střechy po křídlech rozhoduje hřeben křídla za průčelím, nad nižším by štít trčel jako volná deska.
   const ridge = info.gableEdge === undefined || apex ? 0 : gableRidge(rec, st.area, info.gableEdge, roofH);
-  if (info.gableEdge !== undefined && !apex && (!church || IPR_ROOF_CHURCHES.has(rec.id)) && ridge >= 2.5) {
+  if (rec.id !== WIEHL && info.gableEdge !== undefined && !apex && (!church || IPR_ROOF_CHURCHES.has(rec.id)) && ridge >= 2.5) {
     const p = rec.p, n = p.length / 2, i = info.gableEdge, j = (i + 1) % n;
     const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
@@ -2274,9 +2512,14 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
 /** Pochozí trojúhelníky náhradní krytiny z OSM. IPR střechy dodá packWalkableRoofFaces přímo z modelu. */
 export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | null {
   const { rec } = info;
-  if (strakaDome(rec) || isPetrinChurch(rec.id) || rec.id === LETNA_CHATEAU) {
+  if (isFlorencMuseum(rec.id) || rec.id === KORUNA || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || strakaDome(rec) || isPetrinChurch(rec.id) || rec.id === LETNA_CHATEAU || tollhousePart(rec.id)) {
     const roof = new Builder(true);
-    if (rec.id === LETNA_CHATEAU) letnaChateau(roof, info.base, undefined, true);
+    if (isFlorencMuseum(rec.id)) florencMuseum(roof, rec.id, undefined, true);
+    else if (rec.id === KORUNA) korunaRoof(roof, info.base, undefined, true);
+    else if (rec.id === BURGRAVE_WALL) burgraveWall(roof, rec.p, info.base, info.top);
+    else if (tollhousePart(rec.id)) drawTollhouse(roof, rec.id, undefined, 'roof');
+    else if (rec.id === LETNA_CHATEAU) letnaChateau(roof, info.base, undefined, true);
+    else if (isAntonin(rec.id)) antonin(roof, rec.id, info.base, undefined, true);
     else if (isPetrinChurch(rec.id)) petrinChurch(roof, rec.id, info.base, undefined, true);
     else strakaRoof(roof, rec, info.base, info.top, undefined, true);
     for (let i = 0; i < roof.i; i += 3) {
@@ -2285,6 +2528,7 @@ export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | n
     }
     return Float32Array.from(roof.roofSupport);
   }
+  if (rec.id === BURGRAVE) return burgraveRoof();
   if (rec.id === PRACHARNA) return powderRoof();
   if (info.iprRoof || info.wall || isHiddenBuilding(rec) || info.canopyPosts === null || isCityWall(rec)) return null;
   if (isCastle(rec.id)) {
@@ -2303,7 +2547,7 @@ export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | n
   const turret = church && apex && (rec.minH ?? 0) > 0 && st.area < TURRET_MAX_AREA;
   if (turret) roofH = (info.top - yBase) * 0.5;
   if ((rec.minH ?? 0) > 0) roofH = raisedRoofHeight(rec, st.roofShape, roofH, info.top - yBase);
-  const eave = info.top - roofH, mark = COVER[st.covering];
+  const eave = rec.id === WIEHL ? WIEHL_EAVE : info.top - roofH, mark = COVER[st.covering];
   const gb = new Builder(true);
   gb.setColor(tmpR.set(st.roof));
   if (rec.id === TRCKA) {
@@ -2325,7 +2569,7 @@ export function packWalkableRoofFaces(list: PlacedBuilding[], skip?: (info: Plac
   const packed: number[] = [];
   for (let i = 0; i < list.length; i++) {
     const info = list[i];
-    if (info.rec.id !== PRACHARNA && skip?.(info)) {
+    if (info.rec.id !== BURGRAVE && info.rec.id !== PRACHARNA && !tollhousePart(info.rec.id) && skip?.(info)) {
       // Střechu IPR neopisovat výškou domu ani obrysem OSM: použít stejné nosné trojúhelníky,
       // které vykresluje LOD0. Dekorativní detaily, spoje a svislé hrany nejsou pochozí plocha.
       for (const face of info.iprRoof?.near ?? []) for (const [x, y, z] of face) packed.push(x, y, z);
@@ -2391,9 +2635,12 @@ export function originalWing(rec: BuildingRec, base: number): Wing | undefined {
 
 /** U štítu i vnitřního styku může jeden konec dosednout na spodní hranu.
  * Orientaci druhé poloviny proto nesmí určit nulový trojúhelník. */
-function iprWall(gb: Builder, a: P3, b: P3, lowA: number, lowB: number, nx: number, nz: number, tile?: [number, number]): void {
+function iprWall(gb: Builder, a: P3, b: P3, lowA: number, lowB: number, nx: number, nz: number, tile?: [number, number],
+  band?: WindowBand): void {
   const [u, v] = tile ?? PLAIN;
-  const vert = ([x, , z]: P3, y: number) => gb.vert(x, y, z, nx, 0, nz, u, v, tile ? 1 : 0);
+  const vert = ([x, , z]: P3, y: number) => band
+    ? gb.vert(x, y, z, nx, 0, nz, band.u(x, z), UPPER_START + y - lowA, band.width, band.pack)
+    : gb.vert(x, y, z, nx, 0, nz, u, v, tile ? 1 : 0);
   const i = vert(a, lowA), j = vert(b, lowB), k = vert(b, b[1]), l = vert(a, a[1]);
   // (AB × svislice) · n pro každou polovinu zvlášť, až po zaokrouhlení ve Float32.
   const p = gb.pos;
@@ -2466,17 +2713,22 @@ function iprFlatPart(roof: IprRoof, rec: PlacedBuilding['rec'], st: ReturnType<t
 
 function addIprRoof(gb: Builder, roof: IprRoof, facade: Color, color: Color, mark: number, edges: IprWallEdges,
   tile?: [number, number], levels?: ReadonlyMap<IprRoof['joins'][number], number>, owner?: number,
-  fans = false, fills = iprFills(roof, edges, tile, levels, owner, fans), flatPart?: FlatPart): void {
+  fans = false, fills = iprFills(roof, edges, tile, levels, owner, fans), flatPart?: FlatPart, fronts?: UpperFront[]): void {
   gb.setColor(facade);
   const start = gb.v;
-  for (const { a, b, nx, nz, eave, fan } of fills) {
+  const windows = fronts?.length ? upperWindows(fills, fronts) : undefined;
+  for (const fill of fills) {
+    const { a, b, nx, nz, eave, fan } = fill;
+    const band = windows?.get(fill);
     if (!fan) {
-      iprWall(gb, a, b, eave, eave, nx, nz, tile);
+      iprWall(gb, a, b, eave, eave, nx, nz, tile, band);
       continue;
     }
     const { top, pivot, flip } = fan;
     const [u, v] = tile ?? PLAIN;
-    const vert = ([x, y, z]: P3, h = y) => gb.vert(x, h, z, nx, 0, nz, u, v, tile ? 1 : 0);
+    const vert = ([x, y, z]: P3, h = y) => band
+      ? gb.vert(x, h, z, nx, 0, nz, band.u(x, z), UPPER_START + h - eave, band.width, band.pack)
+      : gb.vert(x, h, z, nx, 0, nz, u, v, tile ? 1 : 0);
     const tri = (l: number, r: number, t: number) => flip ? gb.tri(l, t, r) : gb.tri(l, r, t);
     const end = top.length - 1, left = vert(a, eave), right = vert(top[end], eave);
     const high = top.map((p, k) => Math.fround(p[1]) === Math.fround(eave) ? (k === 0 ? left : right) : vert(p));
@@ -2577,6 +2829,7 @@ function addIprLod(gb: Builder, info: PlacedBuilding, tile: [number, number], re
   }
   addIprRoof(gb, far, facade, tmpR.set(st.roof), COVER[st.covering], edges, tile, undefined, info.rec.id === LAZANSKY ? LAZANSKY : undefined, false,
     fills.filter(f => !used.has(f)), iprFlatPart(roof, info.rec, st));
+  if (info.rec.id === WIEHL) wiehlRoof(gb, info.rec.p, roof.eave, tile);
   if (info.rec.id === LAZANSKY) palaceDormers(gb, info.base, tile);
 }
 
@@ -2755,7 +3008,7 @@ const SCHOOL_BLOCK = new Float32Array([48.9,-1.9,43.1,-19.9,56.5,-26.3,59.5,-17.
 
 /** Paty těchto domů se i v přehledu měří na obrysu, který skutečně kreslíme. */
 export function customLodPlan(id: number): Float32Array | undefined {
-  return id === TYN_SCHOOL ? SCHOOL_BLOCK : id === TRCKA ? TRCKA_PLAN : undefined;
+  return id === KORUNA ? KORUNA_PLAN : id === TYN_SCHOOL ? SCHOOL_BLOCK : id === TRCKA ? TRCKA_PLAN : undefined;
 }
 
 function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeams, wings: boolean) {
@@ -2771,7 +3024,7 @@ function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeam
   const complex = pitched && !ridge && !cornerRoof && !courts && lodWinged(b, st);
   const roof = complex && wings ? wingRoof([p], WING_DEPTH) : null;
   const pitch = ridge || cornerRoof || complex ? st.hallRise || pitchedRoofH(b, st.area) : 0;
-  const rise = b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE : complex && !roof ? pitch / 2 : pitch;
+  const rise = b.id === KORUNA ? b.h - KORUNA_EAVE : b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE : complex && !roof ? pitch / 2 : pitch;
   return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, rise, eave: base + b.h - rise };
 }
 
@@ -2820,10 +3073,15 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
+    if (isFlorencMuseum(b.id)) { florencMuseum(gb, b.id, [tx,tz]); continue; }
+    if (isAntonin(b.id)) { antonin(gb, b.id, base, [tx, tz]); continue; }
+    if (b.id === BURGRAVE) { burgrave(gb, b.p, base, [tx,tz]); continue; }
     if (isPetrinChurch(b.id)) { petrinChurch(gb, b.id, base, [tx, tz]); continue; }
     if (strakaDome(b)) { strakaRoof(gb, b, base, base + b.h, [tx, tz]); continue; }
     if (b.id === STRAKA && b.p.length > 20) strakaChimneys(gb, base + b.h, [tx, tz]);
+    if (tollhousePart(b.id)) { drawTollhouse(gb,b.id,[tx,tz]); continue; }
     if (b.id === LETNA_CHATEAU) { letnaChateau(gb, base, [tx, tz]); continue; }
+    if (b.id === BURGRAVE_WALL) { burgraveWall(gb, b.p, base, base + b.h, [tx,tz]); continue; }
     if (b.id === PRACHARNA) { pracharna(gb, base, [tx,tz]); continue; }
     if (replacement) {
       const start = gb.v, first = gb.i;
@@ -2847,7 +3105,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
     const top = base + b.h;
     const y0 = canopy ? top - canopySlab(coarse) : base - 3, blind = Number(canopy);
     const { st, ccw, courts, ridge, seam, p, cornerRoof, roof, rise, eave } = shape(b, base), n = p.length / 2;
-    gb.setColor(b.id === TRCKA ? trckaPlaster : b.id === TYN_SCHOOL ? schoolPlaster : canopy ? canopyColor(b) : tmpC.set(st.facade).multiplyScalar(0.92));
+    gb.setColor(b.id === KORUNA ? korunaStone : b.id === TRCKA ? trckaPlaster : b.id === TYN_SCHOOL ? schoolPlaster : canopy ? canopyColor(b) : tmpC.set(st.facade).multiplyScalar(0.92));
     for (let j = 0; j <= (courts?.length ?? 0); j++) {
       const ring = j ? courts![j - 1] : p;
       const outward = j ? ringArea(ring) < 0 : seam ? ringArea(p) > 0 : ccw;
@@ -2870,6 +3128,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
         }
       }
     }
+    if (b.id === KORUNA) { korunaRoof(gb, base, [tx,tz]); continue; }
     if (b.id === TRCKA) {
       trckaFront(gb, base, TRCKA_PLAN, ARCADE_WALL, [tx, tz]);
       trckaRoof(gb, TRCKA_PLAN, base, tmpR.set(st.roof), 0, [tx, tz]);
@@ -2992,12 +3251,12 @@ export function simplifyLodList<T extends { b: LodBuilding }>(list: T[], minArea
   for (const it of list) {
     const p = it.b.p;
     // Zachovat i za prahem plošného filtru báně akademie a siluetu sv. Vavřince.
-    if (strakaDome(it.b) || it.b.id === PETRIN_CHURCH) { out.push(it); continue; }
+    if (isFlorencMuseum(it.b.id) || isAntonin(it.b.id) || strakaDome(it.b) || it.b.id === PETRIN_CHURCH) { out.push(it); continue; }
     // Obdélník místo křídla by zasáhl do druhé části. Zachovat i malé dvorní části.
     if (it.b.fixedTop && hasLowerWing(it.b.id)) { out.push(it); continue; }
     // Tenké desky musejí zůstat čitelné i v LOD2, nejen velká společná střecha. Přístřešek zastávky už tam vidět není.
     if (keepCanopies && Math.abs(ringArea(p)) >= CANOPY_LOD_AREA && isOpenCanopy(it.b)) { out.push(it); continue; }
-    if (it.b.id === LETNA_CHATEAU) { out.push(it); continue; }
+    if (it.b.id === LETNA_CHATEAU || tollhousePart(it.b.id)) { out.push(it); continue; }
     if (isCityWall(it.b) || p.length < 6 || Math.abs(ringArea(p)) < minArea) continue;
     // U zkoseného nároží by opsaný obdélník schoval čelo za novou stěnu.
     const rect = p.length > 8 && modernFacadeProfile(it.b.id)?.code !== CORNER_CODE.seifertova ? minAreaRect(p) : null;

@@ -1,4 +1,4 @@
-This page covers both the {{nazev}} website and the simulation itself. Neither has accounts, adverts or visitor tracking, and neither uses cookies.
+This page covers both the {{nazev}} website and the simulation itself. Neither has accounts or adverts, and neither uses cookies. We use Cloudflare Web Analytics to count visits and measure loading speed.
 
 ## Who is responsible
 
@@ -6,7 +6,7 @@ The data controller is {{spravce}}. Contact: {{kontaktSoukromi}}.
 
 ## This website
 
-The fonts, pictures and video loops are all stored here, and the site loads nothing from elsewhere. If you pause or resume motion, that choice is saved only in your browser.{{videoSoukromi}}
+The fonts, pictures and video loops are all stored here. On its own, the site loads only Cloudflare’s analytics script from elsewhere. If you pause or resume motion, that choice is saved only in your browser.{{videoSoukromi}}
 
 ## What the simulation stores in your browser
 
@@ -29,9 +29,12 @@ We do not send this data anywhere and cannot access it. It stays in your browser
 | Where | Why | What it learns | How long it is kept |
 |---|---|---|---|
 | The server that hosts both the website and the simulation, run by [Cloudflare, Inc.](https://www.cloudflare.com/privacypolicy/), USA | to download the pages, program, map and sounds | your IP address, the time, the file address and the usual browser details | according to Cloudflare’s rules; we keep no visitor logs of our own |
+| [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/), Cloudflare, Inc., USA | to count visits and measure loading speed | the page visited, where the visit came from, loading times, the usual browser details and, when connecting, your IP address | [full data for 7 days, then a sample of about 10%; the overview covers the last 6 months](https://developers.cloudflare.com/web-analytics/faq/) |
 | [Open-Meteo](https://open-meteo.com/en/terms), OpenMeteo GmbH, Switzerland. Simulation only | actual weather, at most every 15 minutes, or 5 after an error | your IP address, the usual browser details and a request for central Prague; we never send your location | up to 90 days, according to its terms |
 
 Connection data is needed to deliver the pages and the simulation and to protect the server against faults and abuse. The legal basis is our legitimate interest in running the service securely. Neither the website nor the simulation can load without a connection. We do not use the data for profiling or automated decisions.
+
+We use Cloudflare Web Analytics on the public website and in the public simulation. It shows us how many visits there were by page, referring link, country, browser, operating system and device type, and how long pages took to load. According to Cloudflare, it [uses no cookies or other browser storage](https://www.cloudflare.com/web-analytics/) and [does not track individual people across websites](https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/). The legal basis is our legitimate interest in knowing how many people visit and how quickly pages load. You can block it, for example with a browser extension, and the website and the simulation will still work.
 
 You do not have to connect to the weather service: under **Settings → Weather**, choose **Based on climate**. On your first visit we tell you about the connection, and the request is sent only after you start the simulation. On later visits it may be sent while you are still in the menu. Once you turn it off, no more are sent.
 
@@ -51,10 +54,10 @@ Delete the saved progress of the current mode on the phone, under **Data**. To d
 
 For personal data we process about you, you can ask for access, correction, erasure or restriction of processing. Contact: {{kontaktSoukromi}}. You can also complain to the [Czech Office for Personal Data Protection](https://uoou.gov.cz/en).
 
-**Right to object.** You can object to the processing of connection data at any time, on grounds relating to your particular situation. Contact: {{kontaktSoukromi}}.
+**Right to object.** You can object to the processing of connection data and visitor statistics at any time, on grounds relating to your particular situation. Contact: {{kontaktSoukromi}}.
 
 ## An independent project
 
 {{nazev}} is not an official project of the City of Prague, the Prague Public Transit Company (DPP), Prague Integrated Transport (PID), its organiser ROPID, the Czech state or any other institution that appears in the simulation. None of them has approved or endorsed the project. Their names are used only to identify real places and services. Names and trade marks belong to their owners.
 
-Effective from 26 December 2026.
+Effective from 27 December 2026.

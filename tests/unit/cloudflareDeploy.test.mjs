@@ -119,9 +119,9 @@ describe('šíření nové verze po síti Cloudflare', () => {
         const text = list[Math.min(readFileSync(log, 'utf8').trim().split('\\n').length, list.length) - 1];
         console.log(text); process.exitCode = text === ${JSON.stringify(OK)} ? 0 : 1;`);
       put('sit.mjs', `import { appendFileSync, existsSync } from 'node:fs';
-        import { webHeaders } from './tools/cloudflare-package.mjs';
+        import { analyticsHeaders, webHeaders } from './tools/cloudflare-package.mjs';
         import { securityHeaders } from './tools/lib/security-headers.mjs';
-        const start = Date.now(), web = ${worker === 'web'}, answers = ${JSON.stringify(answers)}, csp = (web ? webHeaders(securityHeaders()) : securityHeaders())['Content-Security-Policy'];
+        const start = Date.now(), web = ${worker === 'web'}, answers = ${JSON.stringify(answers)}, csp = (web ? webHeaders(securityHeaders()) : analyticsHeaders(securityHeaders()))['Content-Security-Policy'];
         let time = start, home = 0, version = 0;
         Date.now = () => time;
         globalThis.setTimeout = (done, ms) => { time += ms; setImmediate(done); };
@@ -213,6 +213,32 @@ describe('web pro Cloudflare', () => {
     expect(web['Content-Security-Policy']).not.toMatch(/unsafe|wasm/);
     // blob: jen pro náhradní přehrání videa ve web.js
     expect(web['Content-Security-Policy'].match(/[^;]*blob:[^;]*/g)).toEqual([" media-src 'self' blob:"]);
+  });
+
+  it('měřicí skript Cloudflare povolí jen na veřejných adresách a do stránek nic nepřidá', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baleni-cloudflare-'));
+    const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+    const read = (path) => readFileSync(join(root, path), 'utf8');
+    try {
+      for (const [path, text] of Object.entries(good)) put(`web/${path}`, text);
+      put('app/index.html', '<title>Simulace</title>');
+      put('app/version.json', JSON.stringify({ version: 'alfa', commit: 'c'.repeat(40) }));
+      put(`app/data/${'a'.repeat(64)}/roads.bin`, 'cesty');
+      const { status, stderr } = spawnSync(process.execPath, ['tools/cloudflare-package.mjs', join(root, 'app'), join(root, 'web'), join(root, 'hotovo')], { encoding: 'utf8' });
+      expect(status, stderr).toBe(0);
+
+      const directive = (text, name) => new RegExp(`${name} ([^;]+);`).exec(text)[1];
+      const caddy = securityHeaders()['Content-Security-Policy'];
+      expect(caddy).not.toContain('cloudflareinsights');
+      for (const [worker, source] of [['simulace', directive(caddy, 'script-src')], ['web', "'self'"]]) {
+        const headers = read(`hotovo/${worker}/soubory/_headers`);
+        expect(directive(headers, 'script-src')).toBe(`${source} https://static.cloudflareinsights.com`);
+        expect(directive(headers, 'connect-src').split(' ')).toContain("'self'");
+        expect(headers.match(/cloudflareinsights/g)).toHaveLength(1);
+      }
+      expect(read('hotovo/simulace/soubory/index.html')).toBe(read('app/index.html'));
+      expect(read('hotovo/web/soubory/index.html')).toBe(good['index.html']);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 

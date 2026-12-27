@@ -16,13 +16,22 @@ export const APP_URL = 'https://app.czech-lajfff.rhiz3k.dev';
 export const MANIFEST = 'soubory.json';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
+/**
+ * Hlavičky veřejných adres: skript Web Analytics vkládá do stránek sám Cloudflare, my ho jen povolíme.
+ * Naměřené údaje odcházejí na stejnou adresu (/cdn-cgi/rum), takže connect-src 'self' stačí.
+ */
+export function analyticsHeaders(headers) {
+  const csp = headers['Content-Security-Policy'].replace(/(^|; )script-src [^;]+/, '$& https://static.cloudflareinsights.com');
+  return { ...headers, 'Content-Security-Policy': csp };
+}
+
 /** Web má stejné hlavičky jako simulace, jen vlastní CSP: video a přehrávač YouTube, žádný WebAssembly ani počasí. */
 export function webHeaders(headers) {
   const csp = [
     "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'", "media-src 'self' blob:",
     "connect-src 'self'", 'frame-src https://www.youtube-nocookie.com', "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
   ].join('; ');
-  return { ...headers, 'Content-Security-Policy': csp };
+  return analyticsHeaders({ ...headers, 'Content-Security-Policy': csp });
 }
 
 /** Co na veřejném webu nesmí chybět nebo být. `read(cesta)` vrací text souboru, nebo undefined. */
@@ -104,7 +113,7 @@ async function main() {
   try {
     const live = values.live ? await fetchLive(values.live, previous, (path) => existsSync(join(app, path))) : null;
     if (live) console.log(`z běžící verze ${live.commit} přibaleno souborů: ${live.count}`);
-    version = release(app, appOut, { previous: [previous] });
+    version = release(app, appOut, { previous: [previous], headers: analyticsHeaders(securityHeaders()) });
     const own = list(app).filter((path) => isReleased(path, true));
     const files = Object.fromEntries(own.map((path) => [path, sha256(readFileSync(join(app, path)))]));
     writeFileSync(join(appOut, MANIFEST), JSON.stringify({ ...version, previous: live?.commit ?? null, files }));

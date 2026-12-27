@@ -1,3 +1,4 @@
+import { setImmediate as yieldToWorker } from 'node:timers/promises';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES, BODIES, CUT } from '../../src/people/archetypes';
@@ -55,10 +56,11 @@ describe('jehlan mezi okem a blízkou rovinou', () => {
 });
 
 describe('rozplynutí postav u kamery', () => {
-  it('chodec úplně zmizí dřív, než ho rovina řízne, a po průchodu se vrátí', () => {
+  it('chodec úplně zmizí dřív, než ho rovina řízne, a po průchodu se vrátí', async () => {
     const bodies = BODIES.map((_, b) => ARCHETYPES.findIndex((a) => a.body === b && a.cut === (BODIES[b].kind === 'child' ? CUT.JACKET_WINTER : CUT.COAT_WINTER)));
     let sliced = 0;
     for (const arch of bodies) for (const side of [0, 0.35, 0.7]) for (const yaw of [0, 0.9]) {
+      await yieldToWorker();
       const people = crowd(), camera = eye(1.6, yaw, -0.15), id = people.add({ arch, scale: 1, palette }, side, 0, -3, 0, STATE.WALK);
       let gone = false;
       for (let z = -3; z < 3; z += 0.05) {

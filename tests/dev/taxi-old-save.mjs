@@ -21,7 +21,7 @@ try {
       new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.textContent) window.__notices.push(n.textContent); })
         .observe(document, { childList: true, subtree: true });
     });
-    await page.goto(new URL('?quality=low', process.env.GAME_URL ?? 'http://localhost:5173/').href);
+    await page.goto(new URL('?quality=' + (process.env.TEST_QUALITY ?? 'low'), process.env.GAME_URL ?? 'http://localhost:5173/').href);
     await start(page);
     return page;
   };
@@ -54,6 +54,7 @@ try {
     if (!g.taxi.dest) throw Error('Cestující nenastoupil');
     if (!g.save()) throw Error('Uložení selhalo');
     const save = JSON.parse(localStorage.getItem(key));
+    delete save.jobs.taxiRide;
     delete save.jobs.taxi;
     return save;
   }, KEY);

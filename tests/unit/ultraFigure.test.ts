@@ -1,7 +1,8 @@
+import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import { type BufferGeometry, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Ray, Raycaster, SkinnedMesh, Texture, Triangle, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES, BODIES, PIVOTS } from '../../src/people/archetypes';
 import { generatePerson } from '../../src/people/generator';
 import { LIE_AMP, PART, seatHeight, STATE } from '../../src/people/rig';
@@ -18,6 +19,9 @@ import * as scarves from '../../src/people/ultra/ultraScarf';
 import { bagGeometry } from '../../src/people/ultra/ultraWear';
 import { BONE, gaitParams, gaitPose, newPose } from '../../src/player/avatarPose';
 import { bodyDims, makeBones } from '../../src/player/avatarRig';
+
+// Souborem prochází jediný worker. Mezi výpočty musí převzít odpovědi Vitestu.
+afterEach(async () => { await setImmediate(); });
 
 vi.mock('../../src/people/ultra/ultraAssets', async (original) => ({ ...await original<typeof import('../../src/people/ultra/ultraAssets')>(), loadUltraTexture: async () => new Texture() }));
 // konstruktor volá skutečnou funkci, test ji jen může sledovat
@@ -189,8 +193,8 @@ it('hlava ležícího leží na podložce: týl, čepice i drdol nejvýš 2 cm n
   }
 }, 30000);
 
-it('cíp šály leží vleže na oděvu: ani nad ním netrčí, ani se do něj neboří', async () => {
-  for (const { id } of BODIES) for (const under of ['coat', 'jacket', 'shirt']) {
+it.each(BODIES)('cíp šály leží vleže na oděvu: ani nad ním netrčí, ani se do něj neboří ($id)', async ({ id }) => {
+  for (const under of ['coat', 'jacket', 'shirt']) {
     const body = await loadUltraBody(id), part = body.parts.get('scarf'), cloth = body.parts.get(under)?.geometry;
     if (!part || !cloth) continue;
     const at = `${id}/${under}`, index = BODIES.findIndex((b) => b.id === id), k = bodyDims(index).height / 1.78, shoulder = body.bones[BONE.L_UPPER_ARM][1];
@@ -314,8 +318,9 @@ describe('sed v sukni', () => {
     }
   });
 
-  it.each(women.flatMap((b) => (['pencil', 'aline', 'midi'] as const).map((style) => [b.id, style, b.i] as const)))('lem uzavírá prostor mezi stehny vsedě, s nataženýma nohama i vpololeže (%s, %s)', async (id, style, index) => {
-    for (const amp of [null, LIE_AMP.rest, LIE_AMP.lie]) {
+  it.each(women.flatMap(b => (['pencil', 'aline', 'midi'] as const).flatMap(style =>
+    [null, LIE_AMP.rest, LIE_AMP.lie].map(amp => ({ id: b.id, index: b.i, style, amp }))
+  )))('lem uzavírá prostor mezi stehny vsedě, s nataženýma nohama i vpololeže ($id, $style, $amp)', async ({ id, style, index, amp }) => {
     const { body, dims, bones, rig } = await seatedRig(id, index, amp === null ? {} : { state: STATE.LIE, prev: STATE.LIE, amp }), legs = skirtLegs(body);
     const skirt = body.parts.get('skirt')!, tris: Triangle[] = [], v = new Vector3(), near = new Vector3(...legs.near), far = new Vector3(...legs.far);
     let top = 0;
@@ -368,7 +373,6 @@ describe('sed v sukni', () => {
     }
     expect(n).toBeGreaterThan(1000); expect(deep / n, `natažení ${amp}: ${deep}/${n}\n${map.join('\n')}`).toBeLessThan(0.004);
     rig.dispose();
-    }
   });
 
   it.each(women.flatMap((b) => (['pencil', 'aline', 'midi'] as const).map((style) => [b.id, style, b.i] as const)))('stehna sedícího, sedícího s nataženýma nohama, pololežícího ani ležícího sukní neprostupují (%s, %s)', async (id, style, index) => {

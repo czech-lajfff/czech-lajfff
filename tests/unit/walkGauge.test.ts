@@ -2,6 +2,7 @@
 import * as footing from '../../src/roads/footingMap';
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { curveTracks } from '../../src/roads/trackCurve';
 import { CROSSING_LIFT } from '../../src/roads/surfaceLevels';
@@ -213,7 +214,7 @@ describe('skutečná data Prahy', () => {
     return tiles;
   }
 
-  it('žádný chodník ani nástupiště nezasahuje do průjezdu tramvaje', ({ onTestFinished }) => {
+  it('žádný chodník ani nástupiště nezasahuje do průjezdu tramvaje', async ({ onTestFinished }) => {
     // Mapa výšek pro nohy chodců je samostatný výstup až z hotové geometrie. Tady měříme jen její průmět do x,z.
     const map = vi.spyOn(footing, 'footingMap').mockReturnValue(null);
     onTestFinished(() => { map.mockRestore(); });
@@ -223,10 +224,14 @@ describe('skutečná data Prahy', () => {
     index.busStops = transit.routes.filter((r) => r.mode === 'bus').flatMap((r) => r.variants.flatMap((v) => v.stops));
     index.tramStops = transit.routes.filter((r) => r.mode === 'tram').flatMap((r) => r.variants.flatMap((v) => v.stops));
     const tram = new Set(tramTileKeys(transit.routes.filter((r) => r.mode === 'tram').flatMap((r) => r.variants.map((v) => v.shape))));
+    await setImmediate();
     const tiles = cityTiles();
     let paved = 0, over = 0, own = 0, cars = 0, blocked = 0, left = 0;
     const where: string[] = [], tracks = new Map<string, number[][]>(), walls: { key: string; axes: TrackAxes; p: [number, number, number][] }[] = [];
     for (const [key, t] of tiles) {
+      // Mezi dlaždicemi necháme worker převzít odpovědi na onTaskUpdate.
+      // Časová mez i součty včetně sousedních tratí platí dál pro celé město.
+      await setImmediate();
       const [tx, tz] = key.split(',').map(Number), around = [];
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around.push(...tiles.get(`${tx + dx},${tz + dz}`)?.rails ?? []);
       // stejný výběr sousedů, jaký dělá worker světa
@@ -263,18 +268,21 @@ describe('skutečná data Prahy', () => {
     expect(over).toBe(0);
   }, 240_000);
 
-  it('trasy chodců podél silnic i plochy chodníků na mostech jsou mimo průjezd', () => {
+  it('trasy chodců podél silnic i plochy chodníků na mostech jsou mimo průjezd', async () => {
     const buf = readFileSync('public/data/world/base.bin'), base = decodeBase(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) as ArrayBuffer);
     const tram = new TramClearance([]), ways = readRoads().ways, flags = new Map([...ways.id].map((id, i) => [id, ways.flags[i]]));
     const roads = [...base.bridges], rails: TileData['rails'] = [...base.bridgeRails];
     for (const [key, t] of cityTiles()) {
+      await setImmediate();
       tram.addTile(key, t.rails);
       rails.push(...t.rails.filter((r) => !r.bridge)); roads.push(...t.roads.filter((r) => !r.bridge));
     }
     const ground = new TrackAxes(rails), deck = new TrackAxes(rails.filter((r) => r.bridge).map((r) => ({ ...r, bridge: undefined })));
     let walked = 0, bad = 0, before = 0;
     const spots: string[] = [];
+    let sections = 0;
     for (const r of roads) if (SIDEWALK_ROADS.has(r.t) && !r.tunnel) for (const side of [1, -1] as const) {
+      if (++sections % 512 === 0) await setImmediate();
       const bridge = !!r.bridge, axes = bridge ? deck : ground, want = bridge ? bridgeWalker(r.w).walk : r.w / 2 + 1.1;
       // jen ulice u kolejí
       let near = false;

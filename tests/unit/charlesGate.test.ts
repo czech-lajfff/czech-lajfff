@@ -1,9 +1,11 @@
+import { preparedTest } from '../lib/preparedTest';
 import { stairX, terraceWest } from '../../src/world/charlesTerrace';
 import { floatDepth, reachableBank } from '../../src/player/swim';
-import { charlesPedestrianPaths, fitCharlesTerracePaths } from '../../src/world/charlesTerracePaths';
+import { taxiExit, TOWER_EXIT } from '../../src/activities/taxiExit';
+import { closeCharlesGate, charlesPedestrianPaths, fitCharlesTerracePaths } from '../../src/world/charlesTerracePaths';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import type { WorldManifest } from '../../src/data/types';
 import { Bridges, chainLines, charlesFarRibbon, type CharlesBody } from '../../src/world/Bridges';
@@ -152,11 +154,17 @@ function filteredHits(root: THREE.Object3D, box: XzBox) {
 }
 
 /** Ultra model ve světě: stejná data i matice jako Landmarks po skrytí běžného kamene. */
-function placedUltra() {
+function placeBridge() {
   const manifest = JSON.parse(readFileSync('public/data/world/index.json', 'utf8')) as WorldManifest;
   const ground = new Terrain(dmr, base.bbox, water, 1);
   const landmarks = createLandmarks(new THREE.Scene(), new Collision(ground, bridges), new Buildings(manifest), bridges, false);
-  const placed = landmarks.placed.get('charlesBridge');
+  return landmarks.placed.get('charlesBridge');
+}
+// Data ze společné scény používá i měření dlažby, průchodů a zábradlí.
+const placed = placeBridge();
+let ultraGroup: THREE.Group | undefined;
+function placedUltra() {
+  if (ultraGroup) return ultraGroup;
   expect(placed?.data, 'Landmarks předá Ultra těleso Karlova mostu').toBeDefined();
   const mason = new Mason(0);
   ultraBridge(mason, placed!.data as CharlesBody);
@@ -166,11 +174,16 @@ function placedUltra() {
   if (packed.fine) group.add(new THREE.Mesh(unpack(packed.fine), new THREE.MeshBasicMaterial({ side: THREE.FrontSide })));
   placed!.entry.matrix.decompose(group.position, group.quaternion, group.scale);
   group.updateMatrixWorld(true);
+  ultraGroup = group;
   return group;
 }
 
 describe('přechod u Staroměstské mostecké věže', () => {
-  it('dlažba a chůze navazují na mostovku bez mezery nad vodou', () => {
+  it('Landmarks umístí Ultra model Karlova mostu do scény', () => {
+    expect(placedUltra().children.length).toBeGreaterThan(0);
+  });
+
+  preparedTest('dlažba a chůze navazují na mostovku bez mezery nad vodou', 5, function* () {
     const n = chain.p.length / 2;
     const ex = chain.p[(n - 1) * 2], ez = chain.p[(n - 1) * 2 + 1];
     const ix = chain.p[(n - 2) * 2], iz = chain.p[(n - 2) * 2 + 1];
@@ -193,10 +206,14 @@ describe('přechod u Staroměstské mostecké věže', () => {
     const deck = bridges.deckAt(-551.22, 148.92)!;
     const box = approachBox();
     bridges.updateVisibility(new THREE.Vector3(-541.5, 6, 149));
+    yield;
     const mesh = filteredHits(bridges.group.getObjectByName('bridges')!, box);
     expect(hitDeck(mesh, -551.22, 148.92, deck), 'běžná dlažba nad dírou').toBeGreaterThan(deck - 0.2);
 
-    const ultra = filteredHits(placedUltra(), box);
+    yield;
+    const model = placedUltra();
+    yield;
+    const ultra = filteredHits(model, box);
     expect(hitDeck(ultra, -551.22, 148.92, deck), 'dlažba Ultra nad dírou').toBeGreaterThan(deck - 0.2);
 
     const pave = bridges.charlesBody!.paving!;
@@ -247,6 +264,7 @@ describe('přechod u Staroměstské mostecké věže', () => {
       expect(walk, `dlažba chybí v průchodu v odsazení ${o}`).not.toBeNull();
       expect(Math.abs(walk! - passage), `dlažba se v průchodu propadá o ${Math.abs(walk! - passage).toFixed(3)} m v odsazení ${o}`).toBeLessThan(0.05);
     }
+    yield;
     const span = Math.hypot(px - ex, pz - ez);
     const tower = 5.5;
     const southO = (d: number) => {
@@ -266,7 +284,9 @@ describe('přechod u Staroměstské mostecké věže', () => {
     for (let d = span + 0.5; d < span + 3 - 1e-9; d += 0.5) stations.push(d);
     stations.push(span + 3);
     const offsets = [-3.49, -3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.49];
+    const half = stations[Math.ceil(stations.length / 2)];
     for (const d of stations) for (const o of offsets) {
+      if (d === half && o === offsets[0]) yield;
       const x = ex + ux * d + nx * o, z = ez + uz * d + nz * o, y = walkY(x, z);
       if (d <= span + 1e-9) {
         const walk = bridges.deckAt(x, z);
@@ -347,12 +367,16 @@ describe('přechod u Staroměstské mostecké věže', () => {
     expect(bridges.walls.some((w) => dist((gate.ax + gate.bx) / 2, (gate.az + gate.bz) / 2, w) < 0.2), 'mezera mezi zdmi nemá kolizi branky').toBe(true);
   });
 
-  it('paty zdí nájezdu leží pod zemí po obou stranách', () => {
+  preparedTest('paty zdí nájezdu leží pod zemí po obou stranách', 5, function* () {
     const approach = bridges.charlesBody!.approach!;
     const box = approachBox();
     bridges.updateVisibility(new THREE.Vector3(-541.5, 6, 149));
     const mesh = filteredHits(bridges.group.getObjectByName('bridges')!, box);
-    const ultra = filteredHits(placedUltra(), box);
+    yield;
+    const model = placedUltra();
+    yield;
+    const ultra = filteredHits(model, box);
+    yield;
     const ground = (x: number, z: number) => Math.min(terrain.heightAt(x, z), terrain.drawnHeightAt(x, z));
     const bottomAt = (root: THREE.Object3D, x: number, z: number) => {
       let y = Infinity;
@@ -385,7 +409,10 @@ describe('přechod u Staroměstské mostecké věže', () => {
         }
       }
     };
-    approach.north.forEach((run, i) => check(run, `sever ${i}`));
+    for (const [i, run] of approach.north.entries()) {
+      check(run, `sever ${i}`);
+      yield;
+    }
     check(approach.south, 'jih');
     const span = (pts: [number, number, number, number][], label: string) => {
       for (let i = 0; i + 1 < pts.length; i++) {
@@ -506,11 +533,12 @@ describe('přechod u Staroměstské mostecké věže', () => {
     check(ultra, 'Ultra');
   });
 
-  it('hrana dlažby u konců zdí nájezdu nemá mezeru', () => {
+  preparedTest('hrana dlažby u konců zdí nájezdu nemá mezeru', 3, function* () {
     const approach = bridges.charlesBody!.approach!;
     const box = approachBox();
     bridges.updateVisibility(new THREE.Vector3(-541.5, 6, 149));
     const mesh = filteredHits(bridges.group.getObjectByName('bridges')!, box);
+    yield;
     (mesh.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
     const paveY = (px: number, pz: number, ux: number, uz: number) => {
       for (const s of [0.4, 0.9, 1.6, 2.4]) {
@@ -563,12 +591,14 @@ describe('přechod u Staroměstské mostecké věže', () => {
     const [sux, suz] = along(south[0], south[1]), [eux, euz] = along(south[sn - 1], south[sn]);
     seam(south[0][0], south[0][1], sux, suz, south[0][2], south[0][3], -80, 20, 'začátek jižní zdi');
     seam(south[sn][0], south[sn][1], eux, euz, south[sn][2], south[sn][3], -20, 80, 'konec jižní zdi');
+    yield;
     approach.north.forEach((run, i) => {
       const n = run.length - 1;
       const [nux, nuz] = along(run[0], run[1]), [mux, muz] = along(run[n - 1], run[n]);
       seam(run[0][0], run[0][1], nux, nuz, run[0][2], run[0][3], -80, 20, `začátek severní zdi ${i}`);
       pavedEnd(run, `konec severní zdi ${i}`);
     });
+    yield;
     const gate = approach.gate, glen = Math.hypot(gate.bx - gate.ax, gate.bz - gate.az) || 1;
     const gx = (gate.bx - gate.ax) / glen, gz = (gate.bz - gate.az) / glen;
     for (const dy of [0.1, 0.7, 1.3]) {
@@ -836,139 +866,221 @@ describe('přechod u Staroměstské mostecké věže', () => {
     for (const [ri, run] of approach.north.entries()) check(run, `sever ${ri}`);
   });
 
-  it('hladina sahá k oběma zdem, pod severním zábradlím je souvislá kolize', () => {
-    const south = bridges.charlesBody!.approach!.south;
-    const line = simplifyFootLine(south.map(([x, z]) => [x, z]));
-    const segs = [...footSegs(line), ...footSegs(riverSide)], box = footBox([...line, ...riverSide]);
-    const inPoly = (x: number, z: number) => base.water.some((a) => a.k === 'water' && pointInRing(x, z, a.p) && !(a.holes ?? []).some((h) => pointInRing(x, z, h)));
-    const floor = (x: number, z: number) => {
-      const height = terrain.heightAt(x, z);
-      return charlesShoreFloor(height, terrain.waterLevelAt(x, z), inCharlesFootCut(x, z, height, segs, box));
-    };
-    const shore = new ShoreWater(), rim = new ShoreWater();
-    shoreWater(base.water, water, floor, (q, pool) => { shore.add(q, pool); }, walledShore, (q, pool) => { rim.add(q, pool); });
-    for (const name of ['world/t_-2_0.bin', 'world/t_-1_0.bin', 'world/t_-2_1.bin', 'world/t_-1_1.bin']) {
-      const tile = decodeTile(data(name));
-      const ways = [...tile.roads, ...tile.rails.map((r) => ({ p: r.p, w: 3 }))];
-      shore.trim([...ways, ...houseEdges(tile.buildings, (x, z) => water.isWater(x, z))], floor, water.baseLevels, (x, z) => nearCharlesFootWall(x, z, segs, box));
-    }
-    const drawn = (x: number, z: number) => inPoly(x, z) || shore.pool(x, z) > 0;
-    const river = new RiverMask(base.water, readRiver(), base.bbox);
-    river.shoreAt = shore.pool;
-    river.rimAt = rim.pool;
-    const swimmer = new Collision({ ...terrain, water: river,
-      inCharlesFoot: (x: number, z: number, y: number) => inCharlesFootCut(x, z, y, segs, box),
-    } as never, bridges);
-    // Od místa pádu podél zdi až za její severní konec. Původní svah
-    // se nesmí stát neviditelnou souší ani na lemu za maskou řeky.
-    const level = river.levelAt(-558, 140);
-    const before = new Collision({ ...terrain, water: river } as never, bridges);
-    const nearby = decodeTile(data('world/t_-2_0.bin'));
-    fitCharlesTerracePaths(nearby);
-    const raised = raisedOf(new RoadIndex(readRoads()).build(nearby, dmr));
-    for (const c of [before, swimmer]) c.setRaisedRoads('-2,0', raised, { minX: -1000, minZ: 0, maxX: -500, maxZ: 500 });
-    // Od severní terasy k jižnímu nájezdu. Výška chodce i auta na desce
-    // má přednost před hladinou stejně jako při hledání nejvyššího povrchu.
-    for (const [x, z] of [[-556, 142], [-556, 149], [-549.6, 130], [-556, 151.25]]) {
-      const y = before.groundAt(x, z).y;
-      for (const hint of [undefined, 1e9, y, y + 0.4]) {
-        const g = swimmer.groundAt(x, z, hint);
-        expect(g, `${x},${z} výška ${hint}`).toEqual(before.groundAt(x, z, hint));
-        expect(g.water).toBe(false);
+  describe('hladina sahá k oběma zdem, pod severním zábradlím je souvislá kolize', () => {
+    /** yield odděluje kroky, každý má v beforeAll vlastní mez */
+    function* prepare() {
+      const south = bridges.charlesBody!.approach!.south;
+      const line = simplifyFootLine(south.map(([x, z]) => [x, z]));
+      const segs = [...footSegs(line), ...footSegs(riverSide)], box = footBox([...line, ...riverSide]);
+      const inPoly = (x: number, z: number) => base.water.some((a) => a.k === 'water' && pointInRing(x, z, a.p) && !(a.holes ?? []).some((h) => pointInRing(x, z, h)));
+      const floor = (x: number, z: number) => {
+        const height = terrain.heightAt(x, z);
+        return charlesShoreFloor(height, terrain.waterLevelAt(x, z), inCharlesFootCut(x, z, height, segs, box));
+      };
+      const shore = new ShoreWater(), rim = new ShoreWater();
+      shoreWater(base.water, water, floor, (q, pool) => { shore.add(q, pool); }, walledShore, (q, pool) => { rim.add(q, pool); });
+      for (const name of ['world/t_-2_0.bin', 'world/t_-1_0.bin', 'world/t_-2_1.bin', 'world/t_-1_1.bin']) {
+        yield;
+        const tile = decodeTile(data(name));
+        const ways = [...tile.roads, ...tile.rails.map((r) => ({ p: r.p, w: 3 }))];
+        shore.trim([...ways, ...houseEdges(tile.buildings, (x, z) => water.isWater(x, z))], floor, water.baseLevels, (x, z) => nearCharlesFootWall(x, z, segs, box));
       }
+      yield;
+      const drawn = (x: number, z: number) => inPoly(x, z) || shore.pool(x, z) > 0;
+      const river = new RiverMask(base.water, readRiver(), base.bbox);
+      river.shoreAt = shore.pool;
+      river.rimAt = rim.pool;
+      const swimmer = new Collision({ ...terrain, water: river,
+        inCharlesFoot: (x: number, z: number, y: number) => inCharlesFootCut(x, z, y, segs, box),
+      } as never, bridges);
+      // Od místa pádu podél zdi až za její severní konec. Původní svah
+      // se nesmí stát neviditelnou souší ani na lemu za maskou řeky.
+      const level = river.levelAt(-558, 140);
+      const before = new Collision({ ...terrain, water: river } as never, bridges);
+      const nearby = decodeTile(data('world/t_-2_0.bin'));
+      fitCharlesTerracePaths(nearby);
+      const index = new RoadIndex(readRoads());
+      yield;
+      const raised = raisedOf(index.build(nearby, dmr));
+      for (const c of [before, swimmer]) c.setRaisedRoads('-2,0', raised, { minX: -1000, minZ: 0, maxX: -500, maxZ: 500 });
+      return { before, swimmer, level, river, shore, segs, box, line, drawn, south };
     }
-    for (const [x, z] of [[-552, 130], [-556, 152.5]]) {
-      expect(before.groundAt(x, z).water).toBe(false);
-      // Na severu vede nad vodou deska terasy. Na jihu zůstává volná hladina.
-      expect(swimmer.groundAt(x, z, level + 0.1).water).toBe(true);
-      for (const hint of [undefined, 1e9, level + 4]) {
-        const g = swimmer.groundAt(x, z, hint);
-        expect(g.water).toBe(z === 152.5);
-        expect(g.bridge).toBe(z === 130);
-      }
-      expect(swimmer.groundAt(x, z, -Infinity)).toEqual(before.groundAt(x, z, -Infinity));
-    }
-    // Lem doplňuje řeku. Uvnitř její masky nebo okraje (rim) nebývá,
-    // a přesto musí jít místem proplout. Lodě dál používají původní masku.
-    let riverOnly = 0;
-    for (let z = Math.floor(box[1]); z <= Math.ceil(box[3]); z += 0.25) for (let x = Math.floor(box[0]); x <= Math.ceil(box[2]); x += 0.25) {
-      const cut = inCharlesFootCut(x, z, terrain.heightAt(x, z), segs, box);
-      const pool = river.swimPool(x, z), edge = shore.pool(x, z);
-      const old = before.groundAt(x, z, level + 0.1), now = swimmer.groundAt(x, z, level + 0.1);
-      const at = `${x},${z}`;
-      expect(swimmer.groundAt(x, z, -Infinity), at).toEqual(before.groundAt(x, z, -Infinity));
-      if (!cut || (!pool && !edge)) expect(now, at).toEqual(old);
-      if (!edge && now.water !== old.water) {
-        expect(cut && now.water && pool > 0, at).toBe(true);
-        expect(now.level, at).toBe(river.levelAt(x, z, pool));
-        // U lomu rozhoduje nejbližší úsek skutečného líce.
-        let distance = Infinity, side = 0;
-        for (const [ax, az, bx, bz] of segs) {
-          const dx = bx - ax, dz = bz - az;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-          const d = Math.hypot(x - ax - t * dx, z - az - t * dz);
-          if (d < distance) { distance = d; side = (z - az) * dx - (x - ax) * dz; }
+    type Bank = ReturnType<typeof prepare> extends Generator<void, infer T> ? T : never;
+    const steps = prepare();
+    let scene: Bank | undefined;
+    for (let i = 0; i < 7; i++) beforeAll(() => {
+      const step = steps.next();
+      if (step.done) scene = step.value;
+    }, 5000);
+    const bank = () => scene!;
+
+    preparedTest('nad hladinou mají přednost chodník a mostovka', 1, function* () {
+      const { before, swimmer, level } = bank();
+      yield;
+      // Od severní terasy k jižnímu nájezdu. Výška chodce i auta na desce
+      // má přednost před hladinou stejně jako při hledání nejvyššího povrchu.
+      for (const [x, z] of [[-556, 142], [-556, 149], [-549.6, 130], [-556, 151.25]]) {
+        const y = before.groundAt(x, z).y;
+        for (const hint of [undefined, 1e9, y, y + 0.4]) {
+          const g = swimmer.groundAt(x, z, hint);
+          expect(g, `${x},${z} výška ${hint}`).toEqual(before.groundAt(x, z, hint));
+          expect(g.water).toBe(false);
         }
-        expect(side, at).toBeGreaterThan(0);
-        if (x >= -560 && x <= -545 && z >= 119 && z <= 157) riverOnly++;
       }
-    }
-    expect(riverOnly).toBe(513);
-    // Plavec drží směr vnějšího líce i u výklenku, nezatáčí dovnitř zdi.
-    const [west, corner] = line, slope = (corner[1] - west[1]) / (corner[0] - west[0]);
-    for (let x = west[0]; x + 0.35 <= line.at(-1)![0]; x += 0.25) {
-      const z = west[1] + 1.2 + (x - west[0]) * slope;
-      expect(swimmer.groundAt(x, z, level + 0.1).water, `jih ${x},${z}`).toBe(true);
-      expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit, `jih ${x},${z}`).toBe(false);
-    }
-    // Od jižní zdi i ze severního zářezu k volné řece.
-    for (const z of [130, 154]) {
-      for (let x = -551; x >= -562; x -= 0.25) {
-        expect(swimmer.groundAt(x, z, level + 0.1).water, `řeka ${x},${z}`).toBe(true);
-        expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit, `zeď ${x},${z}`).toBe(false);
+      for (const [x, z] of [[-552, 130], [-556, 152.5]]) {
+        expect(before.groundAt(x, z).water).toBe(false);
+        // Na severu vede nad vodou deska terasy. Na jihu zůstává volná hladina.
+        expect(swimmer.groundAt(x, z, level + 0.1).water).toBe(true);
+        for (const hint of [undefined, 1e9, level + 4]) {
+          const g = swimmer.groundAt(x, z, hint);
+          expect(g.water).toBe(z === 152.5);
+          expect(g.bridge).toBe(z === 130);
+        }
+        expect(swimmer.groundAt(x, z, -Infinity)).toEqual(before.groundAt(x, z, -Infinity));
       }
+    });
+
+    const parts = [0, 1, 2, 3];
+    const totals = new Map<number, number>();
+    function scan(part: number) {
+      const cached = totals.get(part);
+      if (cached !== undefined) return cached;
+      const { before, swimmer, level, river, shore, segs, box } = bank();
+      // Lem doplňuje řeku. Uvnitř její masky nebo okraje (rim) nebývá,
+      // a přesto musí jít místem proplout. Lodě dál používají původní masku.
+      let riverOnly = 0;
+      for (let z = Math.floor(box[1]) + part * 0.25; z <= Math.ceil(box[3]); z += parts.length * 0.25) for (let x = Math.floor(box[0]); x <= Math.ceil(box[2]); x += 0.25) {
+        const cut = inCharlesFootCut(x, z, terrain.heightAt(x, z), segs, box);
+        const pool = river.swimPool(x, z), edge = shore.pool(x, z);
+        const old = before.groundAt(x, z, level + 0.1), now = swimmer.groundAt(x, z, level + 0.1);
+        const at = `${x},${z}`;
+        expect(swimmer.groundAt(x, z, -Infinity), at).toEqual(before.groundAt(x, z, -Infinity));
+        if (!cut || (!pool && !edge)) expect(now, at).toEqual(old);
+        if (!edge && now.water !== old.water) {
+          expect(cut && now.water && pool > 0, at).toBe(true);
+          expect(now.level, at).toBe(river.levelAt(x, z, pool));
+          // U lomu rozhoduje nejbližší úsek skutečného líce.
+          let distance = Infinity, side = 0;
+          for (const [ax, az, bx, bz] of segs) {
+            const dx = bx - ax, dz = bz - az;
+            const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+            const d = Math.hypot(x - ax - t * dx, z - az - t * dz);
+            if (d < distance) { distance = d; side = (z - az) * dx - (x - ax) * dz; }
+          }
+          expect(side, at).toBeGreaterThan(0);
+          if (x >= -560 && x <= -545 && z >= 119 && z <= 157) riverOnly++;
+        }
+      }
+      totals.set(part, riverOnly);
+      return riverOnly;
     }
-    for (let z = 140; z >= 123; z -= 0.25) {
-      for (let x = -557; x <= -551; x += 0.5) expect(swimmer.groundAt(x, z, level + 0.1).water, `plavec ${x},${z}`).toBe(true);
-    }
-    // Oblouk je pro loď uzavřený, plavec vyplave ven středem zátoky.
-    expect(swimmer.hitsBridgeNavigation(terraceWest(130), 130, 0.5, level, 1)).toBe(true);
-    for (let x = -551; x >= -559; x -= 0.1) {
-      expect(swimmer.resolve(x, 130, 0.35, level - floatDepth).hit).toBe(false);
-      expect(swimmer.groundAt(x, 130, level + 0.1).water).toBe(true);
-    }
-    let exit = false;
-    for (let z = 140; z >= 110; z -= 0.1) {
-      const x = z > 119 ? -559 : -559 + (119 - z);
-      expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit).toBe(false);
-      const g = swimmer.groundAt(x, z, level + 0.1);
-      if (g.water) continue;
-      expect(z).toBeLessThan(123);
-      exit = reachableBank(level - floatDepth, level, g.y);
-      break;
-    }
-    expect(exit).toBe(true);
-    expect(riverSide.length).toBeGreaterThan(1);
-    const collision = new Collision(terrain as never, bridges);
-    for (let z = 123; z <= 141; z += 0.25) {
-      expect(inCharlesFootCut(-551, z, terrain.drawnHeightAt(-551, z), segs, box)).toBe(true);
-      expect(inCharlesFootCut(-549.6, z, terrain.drawnHeightAt(-549.6, z), segs, box)).toBe(false);
-      expect(collision.resolve(-550.1, z, 0.25, 1).hit).toBe(true);
-      // Nad zátokou lze z náměstí na desku, zábradlí je až na jejím západním okraji.
-      const railX = z <= 138.5 ? terraceWest(z) : -550.1;
-      expect(collision.resolve(railX, z, 0.25, 4).hit, `zábradlí ${z}`).toBe(true);
-      expect(collision.hitsBridgeNavigation(-559, z, 1, 0, 2)).toBe(false);
-      for (let x = -557; x < -550.3; x += 0.25) expect(drawn(x, z), `sever ${x},${z}`).toBe(true);
-    }
-    for (let i = 0; i < south.length; i++) {
-      const [x, z] = south[i];
-      const a = south[Math.max(0, i - 1)], b = south[Math.min(south.length - 1, i + 1)];
-      const tx = b[0] - a[0], tz = b[1] - a[1], len = Math.hypot(tx, tz) || 1;
-      const nx = -tz / len, nz = tx / len;
-      const side = terrain.heightAt(x + nx * 0.8, z + nz * 0.8) < terrain.heightAt(x - nx * 0.8, z - nz * 0.8) ? 1 : -1;
-      const px = x + side * nx * 0.15, pz = z + side * nz * 0.15;
-      expect(drawn(px, pz), `jih ${i} hladina nedosahuje ke zdi`).toBe(true);
-    }
+    it.each(parts)('mřížka řezu po čtvrt metru, díl %i', part => {
+      scan(part);
+    });
+    it('počet bodů přístupných jen díky řezu', () => {
+      expect(parts.reduce((sum, part) => sum + scan(part), 0)).toBe(513);
+    });
+
+    it('plavec projde zátokou a vystoupí na břeh', () => {
+      const { swimmer, level, line } = bank();
+      // Plavec drží směr vnějšího líce i u výklenku, nezatáčí dovnitř zdi.
+      const [west, corner] = line, slope = (corner[1] - west[1]) / (corner[0] - west[0]);
+      for (let x = west[0]; x + 0.35 <= line.at(-1)![0]; x += 0.25) {
+        const z = west[1] + 1.2 + (x - west[0]) * slope;
+        expect(swimmer.groundAt(x, z, level + 0.1).water, `jih ${x},${z}`).toBe(true);
+        expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit, `jih ${x},${z}`).toBe(false);
+      }
+      // Od jižní zdi i ze severního zářezu k volné řece.
+      for (const z of [130, 154]) {
+        for (let x = -551; x >= -562; x -= 0.25) {
+          expect(swimmer.groundAt(x, z, level + 0.1).water, `řeka ${x},${z}`).toBe(true);
+          expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit, `zeď ${x},${z}`).toBe(false);
+        }
+      }
+      for (let z = 140; z >= 123; z -= 0.25) {
+        for (let x = -557; x <= -551; x += 0.5) expect(swimmer.groundAt(x, z, level + 0.1).water, `plavec ${x},${z}`).toBe(true);
+      }
+      // Oblouk je pro loď uzavřený, plavec vyplave ven středem zátoky.
+      expect(swimmer.hitsBridgeNavigation(terraceWest(130), 130, 0.5, level, 1)).toBe(true);
+      for (let x = -551; x >= -559; x -= 0.1) {
+        expect(swimmer.resolve(x, 130, 0.35, level - floatDepth).hit).toBe(false);
+        expect(swimmer.groundAt(x, 130, level + 0.1).water).toBe(true);
+      }
+      let exit = false;
+      for (let z = 140; z >= 110; z -= 0.1) {
+        const x = z > 119 ? -559 : -559 + (119 - z);
+        expect(swimmer.resolve(x, z, 0.35, level - floatDepth).hit).toBe(false);
+        const g = swimmer.groundAt(x, z, level + 0.1);
+        if (g.water) continue;
+        expect(z).toBeLessThan(123);
+        exit = reachableBank(level - floatDepth, level, g.y);
+        break;
+      }
+      expect(exit).toBe(true);
+    });
+
+    it('od taxi přes náměstí vede pěší navigace průjezdem, zavřenou branku obchází', () => {
+      const d = readRoads();
+      closeCharlesGate(d);
+      const graph = new RoadGraph(d);
+      const tiles = [-2, -1].map(tx => decodeTile(data(`world/t_${tx}_0.bin`)));
+      const { swimmer } = bank();
+      const f = taxiExit(TOWER_EXIT.x, TOWER_EXIT.z, tiles, (x, z) => !!swimmer.freeSpot(x, z, .4, 0))!;
+      expect(graph.nearest(f.x, f.z, 'car')!.dist).toBeLessThan(12);
+      const path = graph.routeXZ(f.x, f.z, -1033.8, 21.41, 'foot')!.points;
+      expect(Math.hypot(path[0] - f.x, path[1] - f.z)).toBeLessThan(.1);
+      expect(path[2]).toBeLessThan(f.x - 10);
+      let y = swimmer.feetAt(f.x, f.z);
+      for (let i = 2; i < path.length && path[i - 2] > -557; i += 2) {
+        const dx = path[i] - path[i - 2], dz = path[i + 1] - path[i - 1];
+        const steps = Math.ceil(Math.hypot(dx, dz) / .2);
+        for (let j = 1; j <= steps; j++) {
+          const x = path[i - 2] + dx * j / steps, z = path[i - 1] + dz * j / steps;
+          if (x < -560) break;
+          expect(swimmer.resolve(x, z, .35, y).hit, `${x},${z}`).toBe(false);
+          const ground = swimmer.groundAt(x, z, y);
+          expect(ground.water).toBe(false);
+          expect(Math.abs(ground.y - y)).toBeLessThan(.4);
+          y = ground.y;
+        }
+      }
+      const detour = graph.routeXZ(-526.37, 138.87, -1033.8, 21.41, 'foot')!;
+      // Od původního výstupu lze jít i přes vyhlídku a schody u věže.
+      expect(detour.steps.some(s => d.ways.id[d.edges.way[s.edge]] === 253791778)).toBe(true);
+    });
+
+    it('mezi zábradlím výklenku a severním pilířem věže nelze projít k vodě', () => {
+      const { swimmer } = bank();
+      for (let z = 138.5; z <= 142.21; z += .05) {
+        const y = swimmer.groundAt(-549.7, z, 4).y;
+        expect(swimmer.resolve(-550.1, z, .35, y).hit, `z = ${z}`).toBe(true);
+      }
+    });
+
+    it('severní zábradlí a hladina podél obou zdí', () => {
+      const { segs, box, drawn, south } = bank();
+      expect(riverSide.length).toBeGreaterThan(1);
+      const collision = new Collision(terrain as never, bridges);
+      for (let z = 123; z <= 141; z += 0.25) {
+        expect(inCharlesFootCut(-551, z, terrain.drawnHeightAt(-551, z), segs, box)).toBe(true);
+        expect(inCharlesFootCut(-549.6, z, terrain.drawnHeightAt(-549.6, z), segs, box)).toBe(false);
+        expect(collision.resolve(-550.1, z, 0.25, 1).hit).toBe(true);
+        // Nad zátokou lze z náměstí na desku, zábradlí je až na jejím západním okraji.
+        const railX = z <= 138.5 ? terraceWest(z) : -550.1;
+        expect(collision.resolve(railX, z, 0.25, 4).hit, `zábradlí ${z}`).toBe(true);
+        expect(collision.hitsBridgeNavigation(-559, z, 1, 0, 2)).toBe(false);
+        for (let x = -557; x < -550.3; x += 0.25) expect(drawn(x, z), `sever ${x},${z}`).toBe(true);
+      }
+      for (let i = 0; i < south.length; i++) {
+        const [x, z] = south[i];
+        const a = south[Math.max(0, i - 1)], b = south[Math.min(south.length - 1, i + 1)];
+        const tx = b[0] - a[0], tz = b[1] - a[1], len = Math.hypot(tx, tz) || 1;
+        const nx = -tz / len, nz = tx / len;
+        const side = terrain.heightAt(x + nx * 0.8, z + nz * 0.8) < terrain.heightAt(x - nx * 0.8, z - nz * 0.8) ? 1 : -1;
+        const px = x + side * nx * 0.15, pz = z + side * nz * 0.15;
+        expect(drawn(px, pz), `jih ${i} hladina nedosahuje ke zdi`).toBe(true);
+      }
+    });
   });
 });
 
@@ -1025,7 +1137,8 @@ it('chodci na trasách nad výřezem mají desku pod nohama a auta do výřezu n
   const len = cum.at(-1)!;
   const ped = inner.peds.find(p => !p.group && !p.dog && !p.xing)!;
   expect(ped).toBeDefined();
-  const path = { ...ped.path, pts, cum, len, bridge: true, side: 0, loop: false, xs: [], dead: false };
+  // Vlastnosti úzkých schodů nesmějí záviset na původní trase vylosovaného chodce.
+  const path = { ...ped.path, pts, cum, len, bridge: true, side: 0, loop: false, wide: false, reach: 0.7, bends: [], xs: [], dead: false };
   inner.peds.splice(0, inner.peds.length, ped);
   for (const dir of [1, -1]) {
     const x = dir > 0 ? pts[0] : pts.at(-2)!, z = dir > 0 ? pts[1] : pts.at(-1)!;

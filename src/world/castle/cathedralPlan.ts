@@ -62,7 +62,7 @@ function choir(): CastlePart {
     ...PIERS_S.map((u) => spire([u, -7.3], 0.9, 108.5, 116, 4, PALE, true)),
   ];
   // věžičku 243800050 vzdálené bloky vynechávají (malý půdorys), její obrys proto nese chór
-  return { walls, slopes: [...slopes, ...pinnacles], blocks: [], far: { walls: [...walls, drum(4)], slopes: [...slopes, spire(FLECHE, 2, 130.4, 148.9, 4, COPPER_DARK)] } };
+  return { walls, slopes: [...slopes, ...pinnacles], blocks: [], far: { walls: [...walls, drum(4)], slopes: [...slopes, ...pinnacles, spire(FLECHE, 2, 130.4, 148.9, 4, COPPER_DARK)] } };
 }
 
 function transept(): CastlePart {

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { checkRenderer, describe, gameUrl, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 
-const integrated = process.argv.includes('--integrace');
+// --podjezd měří severní podjezd a oba směry linky 17 po horním nábřeží.
+const northOnly = process.argv.includes('--podjezd');
+const integrated = northOnly || process.argv.includes('--integrace');
 const browser = await launchBrowser({ longRun: true });
 console.log(describe(browser));
 
@@ -36,7 +38,9 @@ async function run(outage, model) {
     g.player.spawn(406, -753);
   });
   await page.waitForFunction(() => !window.game.world.missingAround(406, -753).missing, null, { timeout: 120000 });
-  const result = await page.evaluate(measure, model);
+  // Bez grafu vrací roadSurfaceAt výchozí asfalt i mimo silnici.
+  await page.waitForFunction(() => !!window.game.roads?.graph, null, { timeout: 90000 });
+  const result = await page.evaluate(measure, { model, northOnly });
   await page.close();
   console.log(JSON.stringify({ outage, failed, ...result }, (_, v) => typeof v === 'number' ? +v.toFixed(4) : v));
   assert.deepEqual(errors, []);
@@ -45,12 +49,18 @@ async function run(outage, model) {
   assert.ok(result.predicted < 0.25);
   if (integrated || model) {
     for (const trip of result.trips) {
-      assert.ok(trip.done && trip.step < 0.3 && trip.surface < 0.3 && trip.error < 0.5 && !trip.wrong, trip.name);
+      if (northOnly && !trip.name.startsWith('dolní sever')) continue;
+      const limit = trip.name.startsWith('dolní sever') ? 0.05 : 0.3;
+      assert.ok(trip.done && trip.step < limit && trip.surface < limit && trip.error < 0.5 && !trip.wrong, trip.name);
     }
-    assert.equal(result.trams.length, 4);
+    assert.equal(result.trams.length, northOnly ? 2 : 4);
     for (const t of result.trams) {
       assert.ok(t.done && t.step < 0.1 && !t.wrong, t.line);
       if (integrated) assert.ok(t.meshStep < 0.1 && t.meshGap < 0.1, 'Trolej ' + t.line);
+    }
+    if (northOnly) {
+      assert.deepEqual(result.trams.map(t => t.sign).sort(), [-1, 1]);
+      return result;
     }
     assert.ok(result.actual < 0.25);
     assert.ok(Math.max(...result.jumps) < 0.15);
@@ -62,7 +72,7 @@ async function run(outage, model) {
   return result;
 }
 
-async function measure(model) {
+async function measure({ model, northOnly }) {
   const { stefanikAxis: axis, stefanikProfile } = await import('/src/world/stefanikProfile.ts');
   const { Vehicle } = await import('/src/vehicles/Vehicles.ts');
   const { Polyline, angleDiff } = await import('/src/core/util.ts');
@@ -150,7 +160,8 @@ async function measure(model) {
   function travel(name, kind, points, below = false) {
     const track = new Polyline(points.flat());
     const [x, z, yaw] = track.sample(0);
-    player.spawn(x, z, yaw, below ? -Infinity : Infinity);
+    const lowerStart = below && name === 'dolní jih';
+    player.spawn(x, z, yaw, lowerStart ? -Infinity : Infinity);
     const v = kind === 'foot' ? null : new Vehicle(kind, x, z, yaw, '#464646');
     if (v) {
       if (kind === 'boat' && v.spec.radius !== 1.8) throw Error('Změnil se poloměr člunu.');
@@ -159,6 +170,9 @@ async function measure(model) {
       vehicles.enter(v);
       if (vehicles.current !== v) throw Error('Nepodařilo se nastoupit.');
     }
+    // spawn zakládá chodce 5 cm nad povrchem. Nech ho nejprve dosednout
+    // v klidu, aby krok měřil změnu při chůzi od prvního metru.
+    if (!v && below) player.update(dt, yaw);
     const p = v?.pos ?? player.pos;
     const trip = { name, done: false, step: 0, surface: 0, distance: 0, wrong: false, error: 0 };
     let floor = kind === 'boat' ? terrain.waterLevelAt(x, z) : collision.groundAt(x, z, p.y).y;
@@ -202,7 +216,17 @@ async function measure(model) {
   travel('pěší západ', 'foot', route([[286, -10], [251, -10.8], [55, -9.7], [-28, -10.4]]));
   travel('pěší východ', 'foot', route([[-28, 10.4], [248, 10.5], [269, 11], [287, 11]]));
   travel('dolní jih', 'car', route([[32, -28], [25.5, 28]]), true);
-  travel('dolní sever', 'car', route([[256, -32], [263.5, 32]]), true);
+  // Severní nájezdy začínají mimo most. Založení přímo pod asfaltem
+  // by skrylo propad na obou koncích spojky 106516483.
+  const north = [[316, -854.3], [325.4, -855.2], [342, -857.2], [372, -863.7],
+    [403.6, -872.1], [418.2, -876.3], [473.4, -892.4]];
+  for (const kind of ['car', 'ebike', 'foot']) {
+    travel('dolní sever ' + kind, kind, north, true);
+    travel('dolní sever zpět ' + kind, kind, [...north].reverse(), true);
+  }
+  for (const off of [-1.4, 1.4]) {
+    travel('dolní sever okraj ' + off, 'car', north.map(([x, z]) => [x + 0.26 * off, z + 0.966 * off]), true);
+  }
   for (const sign of [-1, 1]) travel('člun ' + sign, 'boat', [course(-20 * sign), course(1.82), course(20 * sign)]);
 
   // Skutečné spoje přes střed mostu, po jednom na směr a odbočku. Vstupní
@@ -213,13 +237,26 @@ async function measure(model) {
   for (const car of sys.cars) {
     if (car.kind !== 'tram' || !sys.lineActive(car.line)) continue;
     const { track, stopS, route } = car.line;
-    const { s, d } = track.project(...point(143, 0));
-    if (d > 4) continue;
-    const sign = Math.sign(station(...track.sample(s + 5)) - 143);
-    const key = sign + '/' + Math.sign(axis.lateral(...track.sample(s + sign * 170)));
-    if (used.has(key)) continue;
-    used.add(key);
-    car.s = s - 190;
+    let sign, end;
+    if (northOnly) {
+      // Linka 17 jede po horním nábřeží, přes střed mostu neprojíždí.
+      if (route.short !== '17') continue;
+      const a = track.project(360, -875).s, b = track.project(510, -918).s;
+      sign = Math.sign(b - a);
+      if (used.has(sign)) continue;
+      used.add(sign);
+      car.s = Math.min(a, b);
+      end = Math.max(a, b);
+    } else {
+      const { s, d } = track.project(...point(143, 0));
+      if (d > 4) continue;
+      sign = Math.sign(station(...track.sample(s + 5)) - 143);
+      const key = sign + '/' + Math.sign(axis.lateral(...track.sample(s + sign * 170)));
+      if (used.has(key)) continue;
+      used.add(key);
+      car.s = s - 190;
+      end = s + 190 + car.length;
+    }
     car.speed = car.dwell = 0;
     car.stoppedAt = -1;
     car.next = stopS.findIndex(stop => stop > car.s);
@@ -227,9 +264,15 @@ async function measure(model) {
     car.y = Infinity;
     for (const part of car.extra ?? []) part.position.y = Infinity;
     sys.place(car, player.pos);
-    trams.push({ car, end: s + 190 + car.length, line: route.short, sign, step: 0, meshStep: 0, meshGap: 0, wrong: false, done: false });
+    trams.push({ car, end, line: route.short, sign, step: 0, meshStep: 0, meshGap: 0, wrong: false, done: false });
   }
+  // Odstranění vozů nevrátí čas a pořadí výpočtu odstupů na začátek.
+  // Oba běhy proto začnou se stejným prázdným seznamem a stejným časem.
+  const spacing = new sys.spacing.constructor();
+  spacing.watched = sys.spacing.watched;
+  sys.spacing = spacing;
   sys.cars.splice(0, sys.cars.length, ...trams.map(t => t.car));
+  for (const car of sys.cars) sys.spacing.add(car);
   for (let k = 0; k < 1800 && trams.some(t => !t.done); k++) {
     const old = trams.map(({ car }) => ({ y: car.y, mesh: car.mesh.position.y }));
     sys.update(dt);
@@ -251,10 +294,13 @@ async function measure(model) {
 }
 
 try {
-  if (!integrated) await run(false, false);
-  const live = await run(false, !integrated);
-  const fallback = await run(true, !integrated);
-  assert.deepEqual(fallback, live);
+  if (northOnly) await run(false, false);
+  else {
+    if (!integrated) await run(false, false);
+    const live = await run(false, !integrated);
+    const fallback = await run(true, !integrated);
+    assert.deepEqual(fallback, live);
+  }
 } finally {
   await browser.close();
 }

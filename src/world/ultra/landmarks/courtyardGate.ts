@@ -1,9 +1,10 @@
 // Vstup do I. nádvoří z Hradčanského náměstí v Ultra (#1411): osm pískovcových pilířů s mříží, zlacený oblouk brány mezi
 // souboji gigantů, menší sousoší a dva vlajkové stožáry bez vlajek. Pilíře stojí ve výřezech obrysu nádvoří z OSM (1568419063)
 // a v místě sousoší (uzel 1200986341), rozvržení je podle fotografií v docs/ultra-hrad.md. Místo monogramu a znaků jsou jen
-// akantové rozviliny, strážní budky zůstaly bez pruhů a znaků. Rozměry a kolize má běžný model (castle/courtyardModels.ts GATE), vrata jsou otevřená.
+// akantové rozviliny, strážní budky mají jednoduché šikmé pruhy. Rozměry a kolize má běžný model (castle/courtyardModels.ts GATE), vrata jsou otevřená.
 import * as THREE from 'three';
-import { GATE, gateSpan, pierYaw } from '../../castle/courtyardModels';
+import { sentryBox } from '../../castle/sentryBoxes';
+import { GATE, gateSpan, pierYaw, sentryPosts } from '../../castle/courtyardModels';
 import { GOLD, IRON } from './gothic';
 import { KIND, at, type Mason, type P2, type Stone } from './mason';
 import { leaf, turned, volute } from './ornament';
@@ -35,9 +36,10 @@ export function courtyardGate(m: Mason, st: Statues): void {
     m.box(x, z, w + 0.2, w + 0.2, y - 1.6, y + 0.45, CAP, yaw); m.box(x, z, w, w, y + 0.45, y + h, STONE, yaw);
     m.box(x, z, w + 0.16, w + 0.16, y + h, y + h + 0.14, CAP, yaw); m.box(x, z, w + 0.44, w + 0.44, y + h + 0.14, y + h + 0.34, CAP, yaw); m.box(x, z, w + 0.1, w + 0.1, y + h + 0.34, y + h + 0.5, CAP, yaw);
     const top = y + h + 0.48, f = at(x, top, z, yaw);
+    // Kyj sahá v datech sochy do 2,53 m, dýka do 2,09 m. Nad pilířem mají mít oba obři 3,6–3,8 m.
     if (id === 'kyj' || id === 'dyka') {
       const k = id === 'kyj' ? 1 : -1;
-      figure(m, st, `gigant-${id}`, size(f.clone().multiply(at(0.12 * k, 0, -0.35)), 1.42)); figure(m, st, k > 0 ? 'porazeny-a' : 'porazeny-b', size(f.clone().multiply(at(-0.18 * k, 0, 0.42, 0.5 * k)), 1.32));
+      figure(m, st, `gigant-${id}`, size(f.clone().multiply(at(0.12 * k, 0, -0.35)), id === 'kyj' ? 1.5 : 1.72)); figure(m, st, k > 0 ? 'porazeny-a' : 'porazeny-b', size(f.clone().multiply(at(-0.18 * k, 0, 0.42, 0.5 * k)), 1.32));
     } else if (id === 'orel') figure(m, st, id, size(f, 0.92));
     else figure(m, st, id, size(f, 1.12));
   });
@@ -52,6 +54,7 @@ export function courtyardGate(m: Mason, st: Statues): void {
     m.fine(() => { for (let j = 0; j < 12; j++) { const [x, y1] = Q((j + 0.5) / 12, 0.31), e = j < 6 ? 1 : -1; volute(m, f.clone().multiply(at(x, y1, 0)), 0.27, 0.07, GOLD, 1.6, e); leaf(m, f.clone().multiply(at(x, y1 + 0.24, 0)), 0.2, 0.42, 0.12, GOLD); } });
     const c = V(...Q(0.5, 0.62), 0).applyMatrix4(f); turned(m, c.x, c.z, c.y, [[0.22, 0], [0.14, 0.1], [0.3, 0.32], [0.34, 0.5], [0.16, 0.66], [0.24, 0.74], [0.08, 0.98], [0, 1.1]], GOLD, 12);
   });
+  for (const { x, y, z, yaw } of sentryPosts) sentryBox(x, y, z, yaw, (g, color) => m.mesh(g, null, { color, kind: KIND.paint }));
   // dva hladké smrkové stožáry uvnitř nádvoří (obecný tvar, bez vlajek)
   for (const p of GATE.poles) { const [x, z] = L(p), y = (v: number) => v - GATE.datum; m.box(x, z, 1.1, 1.1, y(71), y(72.35), CAP); m.rod(V(x, y(72.3), z), V(x, y(97), z), 0.24, POLE, 12, 0.09); m.ball(x, y(97.1), z, 0.17, GOLD, 10); }
 }

@@ -123,6 +123,11 @@ describe('resolveTouchContext', () => {
 });
 
 describe('text nabídky na E a F', () => {
+  it('název místa zůstane textem ve výzvě i na tlačítku', () => {
+    const offer = { label: 'Sál A & B <rozcestí>', onButton: true };
+    expect(offerText(offer, false, 'E').prompt).toBe('<kbd>E</kbd> Sál A &#38; B &#60;rozcestí&#62;');
+    expect(offerText(offer, true, 'E').button).toBe(offer.label);
+  });
   const ok = { label: 'V pořádku', onButton: true };
   it('na dotyku stojí rozhodnutí na tlačítku, u klávesnice ve výzvě', () => {
     expect(offerText(ok, true, 'E')).toEqual({ prompt: '', button: 'V pořádku' });

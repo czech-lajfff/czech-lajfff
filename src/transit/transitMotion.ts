@@ -22,6 +22,29 @@ export interface Mover {
 /** jak daleko za označníkem ještě autobus odbaví, když v zastávce stojí jiný vůz (m) */
 const PLATFORM = 34;
 
+/**
+ * Odhad příjezdu k označníku po volné trati, v sekundách simulace.
+ * Každý úsek má rozjezd, případnou jízdu stálou rychlostí a brzdění.
+ * I u rozjetého vozu počítáme ze zbývající dráhy, aby samotné zpomalení
+ * odhad neprodloužilo. Stání v cíli už do příjezdu nepatří.
+ */
+export function arrivalSeconds(car: Pick<Mover, 'kind' | 's' | 'next' | 'dwell' | 'line'>, target: number): number {
+  const { kind, next, line: { stopS } } = car;
+  if (target < next || target >= stopS.length) return Infinity;
+  const max = MAX_V[kind], ramp = 1 / ACCEL[kind] + 1 / DECEL[kind];
+  let seconds = Math.max(0, car.dwell) + (target - next) * DWELL[kind];
+  let from = car.s;
+  for (let i = next; i <= target; i++) {
+    const distance = Math.max(0, stopS[i] - from);
+    // Při krátké vzdálenosti vůz začne brzdit ještě před dosažením maxima.
+    seconds += distance < max * max * ramp / 2
+      ? Math.sqrt(2 * distance * ramp)
+      : distance / max + max * ramp / 2;
+    from = stopS[i];
+  }
+  return seconds;
+}
+
 /** Posune vůz o krok; před `hold` (m od začátku trasy) musí zastavit; `queued` = stojí za vozem, který odbavuje. Vrátí, jestli právě zastavil v zastávce nebo dojel na konec. */
 export function drive(car: Mover, dt: number, hold = Infinity, queued = false): 'stop' | 'end' | null {
   const { kind, line } = car, nextS = car.next < line.stopS.length ? line.stopS[car.next] : line.track.length;

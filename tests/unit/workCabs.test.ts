@@ -1,4 +1,5 @@
 // Plné kabiny pracovních vozů v Ultra: řidič sedí uvnitř, vidí ven a původní model do kabiny nezasahuje.
+import { preparedTest } from '../lib/preparedTest';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MAINTENANCE_KINDS } from '../../src/activities/maintenanceLogic';
@@ -74,14 +75,17 @@ it('vnější model vozů údržby se nemění', () => {
 });
 
 /** Levý přední sloupek ve výšce očí: meze jsou vlastní odhad podle běžných aut, ne údaj ze zdroje. */
-it.each([['van', 12], ['ambulance', 12], ['mpv', 12], ['cab-tow', 14], ['cab-waste', 14], ['cab-service', 14]] as const)('sloupek vozu %s nezakryje křižovatku', (body, most) => {
+for (const [body, most] of [['van', 12], ['ambulance', 12], ['mpv', 12], ['cab-tow', 14], ['cab-waste', 14], ['cab-service', 14]] as const) preparedTest(`sloupek vozu ${body} nezakryje křižovatku`, 2, function* () {
   const cab = body === 'cab-tow' || body === 'cab-waste' || body === 'cab-service';
-  const g = unpackMesh((cab ? packCab(body) : packShell(body, 'near')).solid), [x, y, z] = (cab ? WORK_CABS[body].spec : BODY_SPECS[body]).cockpit.camera;
+  const packed = cab ? packCab(body) : packShell(body, 'near');
+  yield;
+  const g = unpackMesh(packed.solid), [x, y, z] = (cab ? WORK_CABS[body].spec : BODY_SPECS[body]).cockpit.camera;
   // stačí trojúhelníky protínající vodorovnou rovinu očí před řidičem
   const p = g.getAttribute('position'), all = g.index!.array, at: number[] = [];
   for (let i = 0; i < all.length; i += 3) { const v = [all[i], all[i + 1], all[i + 2]], ys = v.map((k) => p.getY(k)); if (Math.min(...ys) <= y && Math.max(...ys) >= y && v.some((k) => p.getZ(k) > z)) at.push(...v); }
   g.setIndex(at);
   const post = mesh(g), eye = new THREE.Vector3(x, y, z);
+  yield;
   let run = 0, widest = 0;
   for (let a = 10; a < 65; a += 0.5) { const r = a * Math.PI / 180; run = new THREE.Raycaster(eye, new THREE.Vector3(Math.sin(r), 0, Math.cos(r)), 0, 3).intersectObject(post).length ? run + 0.5 : 0; widest = Math.max(widest, run); }
   expect(widest).toBeGreaterThan(2);

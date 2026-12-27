@@ -2,7 +2,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { GridIndex } from '../city/spatial';
 import { bounds, cross, intersects, partition, type Bounds, type Point } from '../roads/platformProfile';
-import { Buf, KIND, RAIL_HEAD, type RoadGeo } from '../roads/roadGeometry';
+import { Buf, KIND, RAIL_BED_ONLY, RAIL_HEAD, type RoadGeo } from '../roads/roadGeometry';
 import { stefanikAxis as axis, stefanikPlan as plan } from './stefanikProfile';
 
 const { south, halfWidth, wide, side, skew, bank, north } = plan;
@@ -153,9 +153,9 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
         const u = g.road[4*a];
         const lid = k === KIND.curb && (code & 8) && u === -9 && g.road[4*a+2] === 5 ? deckAt?.(...p) : null;
         const y = g.position[3*a+1];
-        return { p: adapt ? snap(p) : p, y: lid == null ? y : Math.min(y, lid), u, s: g.road[4*a+1], mask: g.mask[a] };
+        return { p: adapt ? snap(p) : p, y: lid == null ? y : Math.min(y, lid - 0.08), u, s: g.road[4*a+1], mask: g.mask[a] };
       });
-      const emit = (p: Vertex[], height?: (v: Vertex, head?: boolean) => number, head = false) => {
+      const emit = (p: Vertex[], height?: (v: Vertex, head?: boolean) => number, head = false, surface = code) => {
         if (height) p = withKnots(p);
         const ids = p.map(v => {
           const x = Math.fround(v.p[0]), z = Math.fround(v.p[1]);
@@ -166,7 +166,7 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
             shared.push([out, out.pos.length + 1, key]);
           }
           return out.v(x, y, z, [g.color[3*first], g.color[3*first+1], g.color[3*first+2]],
-            v.u, v.s, g.road[4*first+2], code, v.mask / 255, g.lane[first]);
+            v.u, v.s, g.road[4*first+2], surface, v.mask / 255, g.lane[first]);
         });
         // Po převodu na Float32 mohou dva průsečíky splynout.
         const xz = (j: number): Point => [out.pos[3*j], out.pos[3*j+2]];
@@ -197,19 +197,25 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
         // kolineárních bodů na Float32 by z něj vznikla falešná jehla.
         if (Math.abs(area(part)) < 1e-10) continue;
         missing -= area(part);
-        emit(part, field.height);
         // Na východě končí hlava z desky 3 cm nad pásem. Ve styku se všechny pásy
         // srovnají do jedné roviny a asfalt může ocel zakrýt. Spusť ji plynule
         // na stejnou osu v souřadnicích pásu, bez posunu asfaltu a žlábku.
         if (k === KIND.tram && part.some(v => seams[3].project(v.p).d < 3)
             && poly.some(v => Math.abs(v.u) >= g.road[4*first+2] - eps)) {
+          // Oddělit lože ve stejném řezu jako hlavy. Při šikmém pohledu by
+          // původní malba pod zvýšenou hlavou vytvořila druhou kolejnici.
+          const uv = (v: Vertex): Point => [v.u, seams[3].project(v.p).d];
+          const hw = g.road[4*first+2] + eps;
+          const bed = partition(part, [[-hw, -1], [hw, -1], [hw, 3], [-hw, 3]], uv, mix);
+          for (const outside of bed.outside) emit(outside, field.height);
+          if (bed.inside.length) emit(bed.inside, field.height, false, code | RAIL_BED_ONLY);
           for (const sign of [-1, 1]) {
             const a = sign * RAIL_HEAD.from, b = sign * RAIL_HEAD.to;
             const head = partition(part, [[a, -1], [b, -1], [b, 3], [a, 3]],
-              v => [v.u, seams[3].project(v.p).d], mix).inside;
+              uv, mix).inside;
             if (head.length && Math.abs(area(head)) > 1e-10) emit(head, field.height, true);
           }
-        }
+        } else emit(part, field.height);
       }
       if (Math.abs(missing) > 1e-6) throw Error('Neúplné napojení na terén.');
     }

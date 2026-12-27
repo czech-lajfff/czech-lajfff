@@ -194,10 +194,18 @@ function slope(out: CastleTri[], { eave: lower, ridge: upper, color, tile, coppe
   }
 }
 
-function block(out: CastleTri[], b: Block): void {
+function blockRing(b: Block): P2[] {
   const c = Math.cos(b.a), s = Math.sin(b.a);
   const at = (x: number, z: number): P2 => [b.c[0] + x * c - z * s, b.c[1] + x * s + z * c];
-  const ring = [at(-b.w / 2, b.d / 2), at(b.w / 2, b.d / 2), at(b.w / 2, -b.d / 2), at(-b.w / 2, -b.d / 2)];
+  return [at(-b.w / 2, b.d / 2), at(b.w / 2, b.d / 2), at(b.w / 2, -b.d / 2), at(-b.w / 2, -b.d / 2)];
+}
+
+export function blockSolid(b: Block) {
+  return { p: blockRing(b).flatMap(([u,v]) => toWorld(u,v)), base: b.y0, top: b.y1 };
+}
+
+function block(out: CastleTri[], b: Block): void {
+  const ring = blockRing(b);
   const low = bare(b.y0), top = bare(b.y1);
   for (let i = 0; i < 4; i++) {
     const p = ring[i], q = ring[(i + 1) % 4];
@@ -322,7 +330,8 @@ export function writeCastle(gb: Sink, list: readonly CastleTri[], tile?: readonl
       }
       // strmá krytina a plné zdi mají v bloku LOD1 příznak 1: bez nočních oken
       const front = Math.floor(e[i * 4 + 3] / STYLE_FLAG), blind = eave === undefined ? !front || front === FRONT.gable : n[1] < 0.3;
-      if (tile) gb.vert(x, y, z, ...n, tile[0], tile[1], Number(blind), eave === undefined && front ? CASTLE_FAR + Math.min(front, FRONT.lobkowicz) : 0);
+      const farFront = front === FRONT.ladiesStreet || front === FRONT.ladiesGrilled ? FRONT.ladies : Math.min(front, FRONT.lobkowicz);
+      if (tile) gb.vert(x, y, z, ...n, tile[0], tile[1], Number(blind), eave === undefined && front ? CASTLE_FAR + farFront : 0);
       else {
         const street = streetHeight && Math.floor(e[i * 4 + 2] / PROFILE_FLAG) === CASTLE_CODE
           ? Math.round(streetHeight(x, z) * 8) / (8 * CASTLE_STREET_SCALE) : 0;

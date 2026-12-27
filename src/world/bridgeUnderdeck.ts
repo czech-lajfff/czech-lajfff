@@ -20,7 +20,7 @@ export interface BridgeUnderdeckProfile {
 export const BRIDGE_UNDERDECK_PROFILES: Readonly<Record<string, BridgeUnderdeckProfile>> = {
   'Hlávkův most': { structure: 'concrete-arch', spanCount: 7, deckWidth: 30 },
   'Štefánikův most': {
-    structure: 'beam', spanCount: 3, spans: [59, 61.5, 65.3], deckWidth: 25, bridgeLength: 196.1,
+    structure: 'concrete-arch', spanCount: 3, spans: [58.8, 61.4, 65.1], deckWidth: 24.4, bridgeLength: 196.1,
   },
   'Čechův most': { structure: 'steel-arch', spanCount: 3, deckWidth: 16.3 },
   'Mánesův most': { structure: 'concrete-arch', spanCount: 4, spans: [38.2, 41.8, 41.8, 38.2], deckWidth: 16 },

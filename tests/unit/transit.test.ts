@@ -375,3 +375,16 @@ describe('výška vozu, který se právě objevil', () => {
     expect(arrivalHeight(track(40, 100), 10, deck, floor)).toBeUndefined();
   });
 });
+
+it('Další zastávka je dostupná jen mezi zastávkami před konečnou', () => {
+  const transit = Object.create(Transit.prototype) as Transit;
+  transit.riding = null;
+  expect(transit.canSkipStop).toBe(false);
+  const car = { dwell: 0.1, next: 1, line: { stopS: [0, 100] } };
+  transit.riding = car as NonNullable<Transit['riding']>;
+  expect(transit.canSkipStop).toBe(false);
+  car.dwell = 0;
+  expect(transit.canSkipStop).toBe(true);
+  car.next = 2;
+  expect(transit.canSkipStop).toBe(false);
+});

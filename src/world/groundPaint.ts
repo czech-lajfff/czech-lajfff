@@ -1,3 +1,4 @@
+import { kosarekGrass, kosarekStone, tollBankGrass, tollBankStone } from './kosarekBank';
 import { tunnelPaving } from './vysehradStreet';
 import { bastionLawn } from './vysehradBank';
 // Malování textury země (plochy, silnice, koleje, stíny budov) do 2D canvasu. Běží ve workeru
@@ -212,12 +213,12 @@ export function paintGround(g: Ctx2D, rect: Rect, S: number, L: PaintLayers): vo
     g.fill('evenodd');
     mask?.polygon(a.k === 'flowerbed' ? closeNotches(a.p) : a.p, a.holes ?? [], areaMaterial(a));
   }
-  if (hit(bastionLawn,0)) {
+  for (const p of [bastionLawn, kosarekGrass, kosarekStone, tollBankStone, tollBankGrass]) if (hit(p,0)) {
     g.beginPath();
-    pathPoly(bastionLawn);
-    g.fillStyle = AREA_COLORS.grass;
+    pathPoly(p);
+    g.fillStyle = p === kosarekStone || p === tollBankStone ? '#a09786' : AREA_COLORS.grass;
     g.fill();
-    mask?.polygon(bastionLawn,[],GROUND_MATERIAL.none);
+    mask?.polygon(p,[],GROUND_MATERIAL.none);
   }
   if (waterAreas.length) paintWater(g, waterAreas, rect, S, sx, sz, tx, tz, L.heightAt, L.waterLevelAt,
     L.heightAt && L.waterLevelAt ? AREA_COLORS.water : fill('water'), mask);

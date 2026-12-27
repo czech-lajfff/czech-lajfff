@@ -227,7 +227,7 @@ export class CityLife {
     this.pigeons.addChunk(key, areas, roads);
     this.insects.addChunk(key, areas, this.ctx.world.tiles.get(key)?.data.furn);
     this.smallAnimals.addChunk(key, this.ctx.world.tiles.get(key)?.data.buildings ?? [], areas, trees);
-    this.peds.addChunk(key, charlesPedestrianPaths(key, roads), areas);
+    this.peds.addChunk(key, charlesPedestrianPaths(key, roads, this.ctx.collision.bridges.kampaStairs), areas);
   }
 
   removeChunk(key: string): void {
@@ -270,6 +270,17 @@ export class CityLife {
     this.lamps.on.value = this.lampTarget(p.cloud, p.fog);
   }
 
+  /** I při prvním plnění ulic před spuštěním hodin. */
+  pedestrianWeather(month = this.calendar.month) {
+    const w = this.weather;
+    this.peds.weatherFactor = weatherCrowdFactor(w.p);
+    this.peds.rain = Math.max(w.p.rain, w.p.snow * 0.4);
+    const dress = (this.peds.dress ??= { temp: w.temp });
+    dress.temp = w.temp; dress.rain = w.p.rain; dress.snow = w.p.snow; dress.snowCover = w.snowCover; dress.month = month + 1;
+    dress.sun = this.sun.elevation > 4 * RAD && w.p.cloud < 0.6;
+    return dress;
+  }
+
   private lampHour = NaN;
   /** zbývající čas (s), kdy se lidé po skoku v čase převléknou i v záběru */
   private jumped = 0;
@@ -305,11 +316,8 @@ export class CityLife {
     this.lamps.wet.value = w.wet;
     if (!inside) this.lamps.update(camera);
     // chodci: hustota podle počasí, deštníky
-    this.peds.weatherFactor = weatherCrowdFactor(w.p);
-    this.peds.rain = Math.max(w.p.rain, w.p.snow * 0.4);
     const calendar = this.calendar;
-    const dress = (this.peds.dress ??= { temp: w.temp });
-    dress.temp = w.temp; dress.rain = w.p.rain; dress.snow = w.p.snow; dress.snowCover = w.snowCover; dress.month = calendar.month + 1;
+    const dress = this.pedestrianWeather(calendar.month);
     // počasí se po skoku usadí až v dalších snímcích
     // změna data beze změny hodiny je také skok, běžná půlnoc (o den dál) ne
     const today = Date.UTC(calendar.year, calendar.month, calendar.day) / 864e5, dateJump = today !== this.dressDate && today !== this.dressDate + 1;
@@ -319,7 +327,6 @@ export class CityLife {
     this.peds.view.jumped = dress.jumped;
     w.dry.count.value = this.peds.view.dryNear(this.ctx.camera.position, w.dry.spots);
     this.peds.view.wind.x = w.windDir.x * w.windNow; this.peds.view.wind.z = w.windDir.y * w.windNow;
-    dress.sun = this.sun.elevation > 4 * RAD && w.p.cloud < 0.6;
     player.setWinter(deepWinter(dress));
     // Stejné místní datum a počasí pro ptáky na vodě i zvuk v parku.
     const elevDeg = this.sun.elevation / RAD;

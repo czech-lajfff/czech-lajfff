@@ -115,12 +115,14 @@ export class Courier implements ResumableJob {
   private zoneWarned = false;
   /** zastávka, u které už hráč ví, že přijel před oknem */
   private earlyWarned: Order | null = null;
-  /** kolo nebo dodávka dávky a kde naposledy stálo mimo tunel */
+  /** vozidlo rozvozu a kde naposledy stálo mimo tunel */
   private ride: { vehicle: Vehicle; x: number; y: number; z: number; h: number } | null = null;
   /** vyřízené zastávky dávky */
   private done = 0;
   /** `time.abs` posledního kroku zakázky */
   private lastAbs = 0;
+  private checkDoorAt = 0;
+  private readonly restored = new WeakSet<Order>();
   private bag?: ReturnType<typeof courierParcel>;
   private backpack?: THREE.Mesh;
   private hand = new THREE.Vector3();
@@ -537,7 +539,8 @@ export class Courier implements ResumableJob {
   saveJob(): Pick<Jobs, 'courierRun'> {
     const o = this.order, m = this.missions.current, r = this.ride;
     if (!o || !m || m.id !== this.missionId) return {};
-    const kind = RUN_VEHICLES.find((k) => k === r?.vehicle.kind);
+    const kind = r?.vehicle.owned ? (r.vehicle.kind === 'van' ? 'ownVan' : 'ownCar')
+      : RUN_VEHICLES.find((k) => k === r?.vehicle.kind);
     const { roughEvents, impacts, redLights, vehicleDamage, propertyDamage } = m, loss = { roughEvents, impacts, redLights, vehicleDamage, propertyDamage };
     const stops = [o, ...this.pending].map((s) => ({
       x: s.drop.x, z: s.drop.z, street: s.drop.address?.street ?? s.drop.label, ...(s.drop.address?.number ? { number: s.drop.address.number } : {}),
@@ -549,12 +552,46 @@ export class Courier implements ResumableJob {
       ...(this.carrying ? { carrying: true } : {}),
       clock: m.clock, prep: this.prepSeconds, at: this.lastAbs, stops,
       ...(Object.values(loss).some(Boolean) ? { loss } : {}),
-      ...(r && kind ? { vehicle: { kind, x: r.x, y: r.y, z: r.z, h: Math.atan2(Math.sin(r.h), Math.cos(r.h)) } } : {}) } };
+      ...(r && kind ? { vehicle: { kind, ...(kind === 'car' && r.vehicle.carSpec ? { body: r.vehicle.carSpec.body } : {}),
+        x: r.x, y: r.y, z: r.z, h: Math.atan2(Math.sin(r.h), Math.cos(r.h)) } } : {}) } };
+  }
+
+  /** Dlaždice i adresář mohou dorazit až cestou. Bez shody čísla a ulice zůstává původní bod. */
+  private alignDrop(o: Order): void {
+    const { address, x, z } = o.drop;
+    if (!address?.number) return;
+    if (!this.addresses) { this.ensureAddresses(); return; }
+    let nearest = 16; // posun vstupu do 12 m a hledání volného bodu do 4 m
+    let door;
+    for (const d of this.places.doors) {
+      if (d.landmark || d.buildingId === undefined) continue;
+      const distance = Math.hypot(d.x - x, d.z - z);
+      if (distance > nearest) continue;
+      const row = this.addresses.get('way/' + d.buildingId) ?? this.addresses.get('relation/' + d.buildingId);
+      if (row?.street !== address.street || row.number !== address.number || Math.hypot(d.x - row.x, d.z - row.z) >= 70) continue;
+      nearest = distance;
+      door = d;
+    }
+    if (!door) return;
+    const point = this.ctx.collision.freeSpot(door.x, door.z, 0.35, 4);
+    if (!point) return;
+    if (!this.places.pendingDoorChecks) this.restored.delete(o);
+    if (point.x === x && point.z === z) return;
+    o.drop = doorstep(point.x, point.z, address);
+    if (o.stage === 'deliver') {
+      o.wp.x = point.x;
+      o.wp.z = point.z;
+      if (o === this.order && this.missionId) this.missions.refreshTarget(this.missionId);
+    }
   }
 
   loadJob(jobs?: Jobs): void {
     if (!jobs?.courierRun || this.order) return;
     const run = shiftRun(jobs.courierRun, this.ctx.time.abs), { groceries, basket } = run;
+    // Vlastní vůz načítá telefon před zakázkami. Druhý vůz by zabral stejné místo.
+    const ownedKind = run.vehicle?.kind === 'ownCar' ? 'car' : run.vehicle?.kind === 'ownVan' ? 'van' : null;
+    const owned = ownedKind ? this.vehicles.vehicles.find(v => v.owned && v.kind === ownedKind) : undefined;
+    if (ownedKind && !owned) { this.ctx.hud.notify(t('mission.interrupted'), 'info'); return; }
     const shop = pickupPlace(run.shop.x, run.shop.z, run.shop.kind, groceries, basket);
     const orders = run.stops.map((s): Order => {
       const id = this.nextId++;
@@ -562,15 +599,25 @@ export class Courier implements ResumableJob {
         stage: run.loaded ? 'deliver' : 'pickup', limit: s.limit, left: s.window ? s.window.to - run.at : s.limit - run.clock,
         base: s.base, bags: s.bags, age: s.age, ambientC: s.ambientC, ...(s.window ? { window: { ...s.window, id } } : {}) });
     });
+    for (const o of orders) if (o.drop.address?.number) {
+      this.restored.add(o);
+      this.alignDrop(o);
+    }
+    this.checkDoorAt = 0;
     if (!this.begin(orders, run)) { this.ctx.hud.notify(t('mission.interrupted'), 'info'); return; }
     this.carrying = run.carrying === true;
     this.realistic = run.realistic;
     this.prepSeconds = run.prep;
     this.prepLeft = Math.max(0, run.prep - run.clock);
     if (run.vehicle) {
-      const { kind, x, y, z, h } = run.vehicle, vehicle = new Vehicle(kind, x, z, h, kind === 'van' ? '#e8e8e4' : '#2ecc71', true);
-      this.vehicles.addVehicle(vehicle, y);
-      this.ride = { vehicle, x, y, z, h };
+      const { kind, x, y, z, h } = run.vehicle;
+      const vehicle = kind === 'ownCar' || kind === 'ownVan' ? owned!
+        : new Vehicle(kind, x, z, h, kind === 'car' ? '#748598' : kind === 'van' ? '#e8e8e4' : '#2ecc71', true, run.vehicle.body);
+      if (!owned) {
+        vehicle.paid = true; // poplatek už proběhl při prvním nástupu
+        this.vehicles.addVehicle(vehicle, y);
+      }
+      this.ride = { vehicle, x: vehicle.pos.x, y: vehicle.pos.y, z: vehicle.pos.z, h: vehicle.heading };
       if (groceries) { this.van = vehicle; this.emptyPayloadKg = vehicle.payloadKg; this.weighVan(); }
     }
     this.missions.refreshTarget(this.missionId!);
@@ -814,6 +861,10 @@ export class Courier implements ResumableJob {
       this.zoneWarned = false;
     }
     const speed = Math.abs(v?.speed ?? 0);
+    if (this.restored.has(o) && clock >= this.checkDoorAt && this.customer === null && !this.doorbellPressed && this.doorOpenLeft <= 0) {
+      this.checkDoorAt = clock + 1;
+      if (Math.hypot(p.x - o.drop.x, p.z - o.drop.z) < 200) this.alignDrop(o);
+    }
     const target = o.stage === 'pickup' ? o.shop : o.drop;
     const d = Math.hypot(p.x - target.x, p.z - target.z);
     const y = this.ctx.collision.groundAt(target.x, target.z, this.ctx.collision.standAt(target.x, target.z) + 1).y;

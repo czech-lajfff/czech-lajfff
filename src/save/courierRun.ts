@@ -1,9 +1,11 @@
 // Rozdělaná dávka kurýra v uložené pozici (#255): zbývající zastávky, hodiny zakázky a vozidlo. Hotové zastávky už jsou
 // vyplacené, ukládá se jen jejich počet. Poškozený záznam se zahodí celý.
+import { PASSENGER_BODIES, type CarBody } from '../vehicles/carSpecs';
 import { POSITION_LIMIT } from '../geo/limits';
 import type { DrivingLoss } from '../missions/rating';
 
-export const RUN_VEHICLES = ['van', 'ebike', 'cargoBike'] as const;
+export const RUN_VEHICLES = ['van', 'ebike', 'cargoBike', 'car'] as const;
+const SAVED_VEHICLES = [...RUN_VEHICLES, 'ownCar', 'ownVan'] as const;
 export interface RunStop {
   x: number; z: number;
   /** adresa zákazníka; bez čísla jen ulice */
@@ -33,7 +35,7 @@ export interface CourierRun {
   loss?: DrivingLoss;
   /** první je rozdělaná zastávka */
   stops: RunStop[];
-  vehicle?: { kind: typeof RUN_VEHICLES[number]; x: number; y: number; z: number; h: number };
+  vehicle?: { kind: typeof SAVED_VEHICLES[number]; body?: CarBody; x: number; y: number; z: number; h: number };
 }
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -63,10 +65,16 @@ export function readCourierRun(r: unknown): CourierRun | undefined {
       !num(r.prep, 0, 3600) || !num(r.at, 0, ABS) || !Array.isArray(r.stops) || r.stops.length < 1 || r.stops.length > 9) return;
   const stops = r.stops.flatMap((s) => readStop(s) ?? []);
   if (stops.length !== r.stops.length || (r.done > 0 && r.loaded !== true)) return;
-  const v = r.vehicle, kind = obj(v) ? RUN_VEHICLES.find((k) => k === v.kind) : undefined;
-  const vehicle = obj(v) && kind && place(v) && num(v.y, -50, 1000) && num(v.h, -Math.PI, Math.PI) ? { kind, x: v.x, y: v.y, z: v.z, h: v.h } : undefined;
+  const v = r.vehicle, kind = obj(v) ? SAVED_VEHICLES.find((k) => k === v.kind) : undefined;
+  const vehicle: CourierRun['vehicle'] = obj(v) && kind && place(v) && num(v.y, -50, 1000) && num(v.h, -Math.PI, Math.PI) ? { kind, x: v.x, y: v.y, z: v.z, h: v.h } : undefined;
+  if (v !== undefined && !vehicle) return;
+  if (vehicle && obj(v) && v.body !== undefined) {
+    const body = PASSENGER_BODIES.find(([b]) => b === v.body)?.[0];
+    if (!body || kind !== 'car') return;
+    vehicle.body = body;
+  }
   // velký nákup leží v dodávce, bez ní dávka nemá náklad
-  if (r.groceries === true && vehicle?.kind !== 'van') return;
+  if (r.groceries === true && vehicle?.kind !== 'van' && vehicle?.kind !== 'ownVan') return;
   const loss = readLoss(r.loss);
   if (r.loss !== undefined && !loss) return;
   return { groceries: r.groceries === true, basket: r.basket === true, realistic: r.realistic !== false,

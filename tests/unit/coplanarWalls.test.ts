@@ -1,3 +1,4 @@
+import { planBounds } from '../lib/planBounds';
 import { describe, expect, it } from 'vitest';
 import { pointInRing, ringArea } from '../../src/core/util';
 import { coplanarWalls, cutKey, splitWall, type WallItem, type WallPlan } from '../../src/world/coplanarWalls';
@@ -74,6 +75,7 @@ describe('celé město', () => {
     const gaps: string[] = [];
     let checked = 0;
     for (const { file, near, far } of tiles) for (const { items, plan } of [near, far]) {
+      const rings = items.map(o => [o.p, ...(o.holes ?? [])].map(planBounds));
       for (const [k, edges] of plan.cuts) for (const [key, cuts] of edges) {
         const it = items[k], [ring, edge] = key.split(':').map(Number), r = ring ? it.holes![ring - 1] : it.p, j = (edge + 1) % (r.length / 2);
         const ax = r[edge * 2], az = r[edge * 2 + 1], len = Math.hypot(r[j * 2] - ax, r[j * 2 + 1] - az), ux = (r[j * 2] - ax) / len, uz = (r[j * 2 + 1] - az) / len;
@@ -84,7 +86,9 @@ describe('celé město', () => {
           // viditelné stěny jiných domů v tomtéž místě musí dohromady krýt celou vynechanou výšku
           const held: [number, number][] = [];
           items.forEach((o, m) => {
-            if (m !== k) [o.p, ...(o.holes ?? [])].forEach((g, gi) => {
+            if (m !== k) rings[m].forEach(({ p: g, x0, x1, z0, z1 }, gi) => {
+              // Při shodě normál ≥ 0,999 a přesahu 2 mm stačí pro odchylku 0,202 m rezerva 0,21 m.
+              if (x < x0 - 0.21 || x > x1 + 0.21 || z < z0 - 0.21 || z > z1 + 0.21) return;
               const gs = (ringArea(g) > 0 ? 1 : -1) * (gi ? -1 : 1);
               for (let e = 0; e < g.length / 2; e++) {
                 const f = (e + 1) % (g.length / 2), dx = g[f * 2] - g[e * 2], dz = g[f * 2 + 1] - g[e * 2 + 1], l = Math.hypot(dx, dz);

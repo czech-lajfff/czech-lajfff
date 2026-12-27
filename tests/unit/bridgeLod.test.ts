@@ -1,6 +1,7 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { BatchedMesh, BoxGeometry, Color, Float32BufferAttribute, Frustum, Matrix4, PerspectiveCamera, Sphere, Vector3, type BufferGeometry } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { toLocal } from '../../src/geo/proj';
 import { Bridges, mergeGeos } from '../../src/world/Bridges';
@@ -94,27 +95,33 @@ describe('mosty ve vydaných datech', () => {
   };
   const total = (n: number[]) => n.reduce((a, b) => a + b, 0);
 
-  it('hrubé úrovně přibývají po krocích, do té doby je z dálky vidět vzdálená geometrie a skryté těleso zůstane skryté', () => {
-    const far = [palacky[0] + 3000, 200, palacky[1]] as const, before = shown(bridges, mesh, ...far);
-    bridges.showBody('palackeho', false);
-    let steps = 1;
-    while (!bridges.buildCoarse(0)) steps++;
-    expect(steps).toBeGreaterThan(500);
-    const after = shown(bridges, mesh, ...far);
-    expect(after.map((n) => n > 0)).toEqual(before.map((n) => n > 0));
-    expect(total(after)).toBeLessThan(total(before) / 2);
+  describe('postupná a jednorázová stavba mostů', () => {
+    let direct: Bridges;
+    beforeAll(() => { direct = new Bridges(base, terrain); }, 5000);
 
-    const direct = new Bridges(base, terrain), whole = direct.group.getObjectByName('bridges') as BatchedMesh;
-    expect(direct.buildCoarse(Infinity)).toBe(true);
-    expect(after).toEqual(shown(direct, whole, ...far));
-    const positions = (m: BatchedMesh) => m.geometry.attributes.position.array as Float32Array;
-    const same = () => { const [a, b] = [positions(mesh), positions(whole)]; let diff = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++; return diff; };
-    expect(same()).toBeGreaterThan(0);
-    direct.showBody('palackeho', false);
-    expect(same()).toBe(0);
-    direct.showBody('palackeho', true);
-    bridges.showBody('palackeho', true);
-    expect(same()).toBe(0);
+    preparedTest('hrubé úrovně přibývají po krocích, do té doby je z dálky vidět vzdálená geometrie a skryté těleso zůstane skryté', 1, function* () {
+      const far = [palacky[0] + 3000, 200, palacky[1]] as const, before = shown(bridges, mesh, ...far);
+      bridges.showBody('palackeho', false);
+      let steps = 1;
+      while (!bridges.buildCoarse(0)) steps++;
+      expect(steps).toBeGreaterThan(500);
+      const after = shown(bridges, mesh, ...far);
+      expect(after.map((n) => n > 0)).toEqual(before.map((n) => n > 0));
+      expect(total(after)).toBeLessThan(total(before) / 2);
+
+      yield;
+      const whole = direct.group.getObjectByName('bridges') as BatchedMesh;
+      expect(direct.buildCoarse(Infinity)).toBe(true);
+      expect(after).toEqual(shown(direct, whole, ...far));
+      const positions = (m: BatchedMesh) => m.geometry.attributes.position.array as Float32Array;
+      const same = () => { const [a, b] = [positions(mesh), positions(whole)]; let diff = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++; return diff; };
+      expect(same()).toBeGreaterThan(0);
+      direct.showBody('palackeho', false);
+      expect(same()).toBe(0);
+      direct.showBody('palackeho', true);
+      bridges.showBody('palackeho', true);
+      expect(same()).toBe(0);
+    });
   });
 
   it('hrubé úrovně severního vjezdu na Kampu nepřesáhnou nad vodu o víc než 0,5 m', () => {

@@ -1,9 +1,10 @@
+import { preparedTest } from '../lib/preparedTest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BODY_SPECS, PASSENGER_BODIES } from '../../src/vehicles/carSpecs';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
 // @ts-expect-error pipeline je čisté JS bez typů
@@ -70,24 +71,30 @@ describe('výslovná orientace parkovacích stání', () => {
     }
   });
 
-  it('pipeline zapisuje do dlaždic jen bezpečná stání, mimo přechod, vjezd, křižovatku a kmen', () => {
-    const root = mkdtempSync(join(tmpdir(), 'pl-parking-'));
-    const out = join(root, 'first'), repeated = join(root, 'second');
-    const build = (osm: string, dir: string) => execFileSync(process.execPath, [
-      'tools/build-world.mjs', `--osm=${osm}`, `--out=${dir}`, '--bbox=50.086,14.420,50.089,14.424',
-    ]);
-    const blockDistance = (x: number, z: number, h: number, px: number, pz: number) => {
-      const fx = Math.sin(h), fz = Math.cos(h);
-      const u = Math.max(0, Math.abs((px - x) * fx + (pz - z) * fz) - 2.35);
-      const v = Math.max(0, Math.abs((px - x) * fz - (pz - z) * fx) - 0.93);
-      return Math.hypot(u, v);
-    };
-    try {
-      build(fixture, out);
-      build(fixture, repeated);
-      const dir = join(out, 'world'), cars: number[] = [];
+  const build = (osm: string, dir: string) => execFileSync(process.execPath, [
+    'tools/build-world.mjs', `--osm=${osm}`, `--out=${dir}`, '--bbox=50.086,14.420,50.089,14.424',
+  ]);
+
+  describe('zápis bezpečných stání a opakovatelnost', () => {
+    let sharedRoot = '', sharedOut = '';
+    beforeAll(() => {
+      sharedRoot = mkdtempSync(join(tmpdir(), 'pl-parking-'));
+      sharedOut = join(sharedRoot, 'first');
+      build(fixture, sharedOut);
+    });
+    afterAll(() => {
+      if (sharedRoot) rmSync(sharedRoot, { recursive: true, force: true });
+    });
+
+    it('pipeline zapisuje do dlaždic jen bezpečná stání, mimo přechod, vjezd, křižovatku a kmen', () => {
+      const blockDistance = (x: number, z: number, h: number, px: number, pz: number) => {
+        const fx = Math.sin(h), fz = Math.cos(h);
+        const u = Math.max(0, Math.abs((px - x) * fx + (pz - z) * fz) - 2.35);
+        const v = Math.max(0, Math.abs((px - x) * fz - (pz - z) * fx) - 0.93);
+        return Math.hypot(u, v);
+      };
+      const dir = join(sharedOut, 'world'), cars: number[] = [];
       for (const f of readdirSync(dir)) {
-        expect(readFileSync(join(dir, f)).equals(readFileSync(join(repeated, 'world', f))), f).toBe(true);
         if (!f.startsWith('t_')) continue;
         const buf = Uint8Array.from(readFileSync(join(dir, f))).buffer;
         cars.push(...(decodeTile(buf).cars ?? []));
@@ -111,13 +118,29 @@ describe('výslovná orientace parkovacích stání', () => {
       }
       expect(left).toBeGreaterThan(5);
       expect(right).toBeGreaterThan(5);
+    });
 
-      // Stejná cesta bez doložené šířky pásu: značka s orientací sama stará stání neruší.
+    it('opakovaný běh pipeline vytvoří totožné bajty dlaždic', () => {
+      const repeated = join(sharedRoot, 'second');
+      try {
+        build(fixture, repeated);
+        const dir = join(sharedOut, 'world');
+        for (const f of readdirSync(dir)) {
+          expect(readFileSync(join(dir, f)).equals(readFileSync(join(repeated, 'world', f))), f).toBe(true);
+        }
+      } finally { rmSync(repeated, { recursive: true, force: true }); }
+    });
+  });
+
+  preparedTest('bez šířky pásu značka s orientací neruší dosavadní stání', 1, function* () {
+    const root = mkdtempSync(join(tmpdir(), 'pl-parking-'));
+    try {
       const legacy = JSON.parse(readFileSync(fixture, 'utf8'));
       delete legacy.elements[0].tags['parking:both:width'];
       const osm = join(root, 'input.json'), old = join(root, 'old'), noBand = join(root, 'no-band');
       writeFileSync(osm, JSON.stringify(legacy));
       build(osm, noBand);
+      yield;
       delete legacy.elements[0].tags['parking:both:orientation'];
       delete legacy.elements[0].tags['parking:right:orientation'];
       writeFileSync(osm, JSON.stringify(legacy));

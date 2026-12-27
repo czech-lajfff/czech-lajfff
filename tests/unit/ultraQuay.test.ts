@@ -119,3 +119,16 @@ describe('souřadnice kamenů nábřeží', () => {
     expect(worst(row(build([paving(10400, 10420, -0.55, 6)]), 0)[2])).toBeLessThan(0.001);
   });
 });
+
+it('jen označené pásy nájezdu používají i v Ultra čtvercové kostky', () => {
+  const ramp = paving(100, 110, 0, 4.6, 0.62);
+  ramp.uv = ramp.uv.map((v, i) => i % 2 ? 2 * v : v);
+  const g = build([paving(90, 100, 0, 4.6), ramp]);
+  g.deleteAttribute("aQuay");
+  g.userData.quaySetts = [4];
+  quayMetres(g);
+  expect(row(g, 0)[3]).toBe(1);
+  expect(row(g, 4)[3]).toBe(3);
+  expect(row(g, 5)[0] - row(g, 4)[0]).toBeCloseTo(10);
+  expect(row(g, 6)[1] - row(g, 5)[1]).toBeCloseTo(4.6);
+});

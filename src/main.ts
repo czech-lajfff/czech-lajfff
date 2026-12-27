@@ -6,13 +6,13 @@ import { FORMAT_VERSION, decodeBase, decodeTerrain, unpackTerrain, unpackWorld }
 import { iprDigest } from './data/iprDigest';
 import { fitStartTerrain } from './world/startTerrain';
 import { levelStreetGround } from './world/streetLevels';
-import { takeMobileReturn } from './core/mobileReturn';
+import { peekMobileReturn, takeMobileReturn } from './core/mobileReturn';
 import type { Game } from './core/Game';
 import { finishStart } from './core/finishStart';
 import { loadStartupModules } from './core/startupModules';
 import { loadStart, startModule } from './core/startLoad';
 import { startProgress } from './core/startProgress';
-import { startErrorText } from './core/startError';
+import { MapDownloadError, mapDownloadFailed, startErrorText } from './core/startError';
 import { startFetchBuffer, startFetchJson, startFetchSupplement, startManifest } from './core/startResources';
 import { showMobileRecovery } from './ui/mobileRecovery';
 import { WorldStream } from './world/WorldStream';
@@ -59,14 +59,36 @@ const btn = document.getElementById('start-btn') as HTMLButtonElement;
 const retryBtn = document.getElementById('retry-btn') as HTMLButtonElement;
 /** zpráva se drží jako funkce, aby se po přepnutí jazyka dala přeložit znovu */
 let lastMsg: () => string = () => t('ui.loading');
+let mapFailure: MapDownloadError | undefined;
+function writeLoadingText(label: string): void {
+  text.textContent = label;
+  if (mapFailure) {
+    const detail = document.createElement('small');
+    detail.textContent = startErrorText(mapFailure.cause);
+    text.append(document.createElement('br'), detail);
+  }
+}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let pulse: Animation | undefined;
+reducedMotion.addEventListener('change', () => pulse?.cancel());
 const setP = startProgress((p, msg) => {
-  fill.style.width = `${Math.round(p * 1000) / 10}%`;
   lastMsg = msg;
-  text.textContent = msg();
+  const width = `${Math.round(p * 1000) / 10}%`;
+  const label = msg();
   // Poslední krok načítání bez detailů chyby a bez data uloženého postupu.
-  if (gameRef && p > 0) gameRef.loadingStep = p < 1 ? text.textContent : null;
-  if (p > 0 && p < 1) trail.add('load', text.textContent ?? '');
-});
+  if (gameRef && p > 0) gameRef.loadingStep = p < 1 ? label : null;
+  if (p > 0 && p < 1) trail.add('load', label);
+  if (fill.style.width === width && text.textContent === label) return;
+  fill.style.width = width;
+  writeLoadingText(label);
+  // Odklad běží na časové ose prohlížeče i při práci na hlavním vlákně.
+  pulse?.cancel();
+  if (p > 0 && p < 1 && !reducedMotion.matches) {
+    pulse = fill.animate?.([{ opacity: 1 }, { opacity: 0.55 }], {
+      delay: 3000, duration: 1100, direction: 'alternate', iterations: Infinity,
+    });
+  }
+}, () => reducedMotion.matches);
 
 // jazyk ještě před načtením hry: uložené nastavení, jinak jazyk prohlížeče; ?lang= jen pro ladění
 const browserLang = detectLanguage(typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []);
@@ -89,7 +111,7 @@ langButtons.forEach((b) => {
   };
 });
 markLang();
-onLanguageChange.push(() => { markLang(); if (document.getElementById('loading')) text.textContent = lastMsg(); });
+onLanguageChange.push(() => { markLang(); if (document.getElementById('loading')) writeLoadingText(lastMsg()); });
 
 const ensureStartLanguage = (lang: Lang) => loadStart(() => t('ui.load.file.language'), () => ensureLanguage(lang));
 
@@ -108,6 +130,7 @@ function startFailed(error: unknown): void {
   console.error(error);
   document.getElementById('loading')?.classList.remove('hidden', 'title-flight');
   document.getElementById('new-btn')?.remove();
+  mapFailure = error instanceof MapDownloadError ? error : undefined;
   setP(0, () => startErrorText(error));
   offerReload();
 }
@@ -124,7 +147,7 @@ async function boot() {
     const t0 = performance.now();
     setP(0.02, () => t('ui.load.download'));
     // malé soubory pro start; dlaždice světa se pak streamují podle pozice hráče
-    const manifest = await startManifest(data, () => t('ui.load.file.index'), () => setP(0.02, () => t('ui.dataVersionRetry')));
+    const manifest = await startManifest(data, () => t('ui.load.file.index'), () => setP(0.02, () => t('ui.dataVersionRetry'))).catch(mapDownloadFailed);
     if (manifest.version !== FORMAT_VERSION) {
       setP(0, () => t('ui.dataVersion', { found: String(manifest.version ?? '?'), expected: FORMAT_VERSION }));
       offerReload();
@@ -133,9 +156,9 @@ async function boot() {
     // Kóty střech (#1419) nejsou pro start nutné: svět na ně čeká jen omezenou dobu, pak platí výšky z OSM.
     const roofHeights = requestRoofHeights(data);
     const [terrainBuf, rawBaseBuf, transitBase, transitOsm, transitFerries, unlit, river, { Game, SPAWN }, modules, { loadHlavkuvIpr }] = await Promise.all([
-      startFetchBuffer(`${data}terrain.bin`, () => t('ui.load.file.terrain')),
-      startFetchBuffer(`${data}world/base.bin`, () => t('ui.load.file.base')),
-      startFetchJson<TransitData>(`${data}transit.json`, () => t('ui.load.file.transit')),
+      startFetchBuffer(`${data}terrain.bin`, () => t('ui.load.file.terrain')).catch(mapDownloadFailed),
+      startFetchBuffer(`${data}world/base.bin`, () => t('ui.load.file.base')).catch(mapDownloadFailed),
+      startFetchJson<TransitData>(`${data}transit.json`, () => t('ui.load.file.transit')).catch(mapDownloadFailed),
       startFetchSupplement(`${data}transit-osm.json`),
       startFetchSupplement(`${data}transit-ferries.json`),
       // parkové cesty bez osvětlení; bez souboru by lampy stály i podél nich
@@ -200,7 +223,13 @@ async function boot() {
       }
     }
     const [sx, sz] = save ? save.pos : toLocal(SPAWN.lat, SPAWN.lon);
-    await game.preload(sx, sz, (p, msg) => setP(0.1 + 0.9 * p, msg));
+    const normalEntry = titleEntry(location.search, navigator.webdriver);
+    const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
+    const mode = sessionMode(location.search);
+    // Značku spotřebujeme až po úspěšném načtení a opětovné kontrole slotu.
+    const restoring = game.touch && save && peekMobileReturn(checkSlot(), mode, discarded);
+    const panorama = !benchmark && !restoring && normalEntry === 'title';
+    await game.preload(sx, sz, (p, msg) => setP(0.1 + 0.9 * p, msg), panorama);
     game.loadStats.bootMs = performance.now() - t0;
     // na úvodní obrazovce už linka stojí; kdo klepne hned, má přednost a stahuje se až po prvních krocích
     setTimeout(() => { if (!game.started) ultraMode.release(); }, 3000);
@@ -220,9 +249,8 @@ async function boot() {
       startBenchmark(game);
       return;
     }
-    const restore = game.touch && slot && takeMobileReturn(slot, sessionMode(location.search),
-      (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true);
-    const entry = restore && save && !problem ? 'direct' : titleEntry(location.search, navigator.webdriver);
+    const restore = game.touch && slot && takeMobileReturn(slot, mode, discarded);
+    const entry = restoring && restore ? 'direct' : normalEntry;
     // Oznámení o Open-Meteo předchází první dotaz: napoprvé dotazy čekají na spuštění, kdo je zná, má počasí už v nabídce.
     const store = safeStorage(), weatherNote = document.getElementById('weather-note')!;
     const announcesWeather = () => !weatherNoticeSeen(store) && game.city.realWeather;
@@ -243,7 +271,7 @@ async function boot() {
     };
     let titleScreen: ReturnType<typeof showTitle> | undefined;
     btn.classList.remove('hidden');
-    const label = problem ? 'ui.playUnsaved' : save ? 'ui.continue' : entry === 'title' ? 'ui.newGame' : 'ui.play';
+    const label = problem ? 'ui.playUnsaved' : save ? 'ui.continue' : 'ui.play';
     btn.dataset.i18n = label;
     btn.textContent = t(label);
     if (problem) {

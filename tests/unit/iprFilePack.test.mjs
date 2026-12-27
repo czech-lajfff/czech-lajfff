@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert';
 import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -17,12 +18,22 @@ const buffer = bytes => Uint8Array.from(bytes).buffer;
 const tiles = readCatalogs().flatMap(g => g.manifest.tiles);
 const coords = file => file.match(/-?\d+/g).map(Number);
 
+// Obě kontroly čtou tutéž vydanou dlaždici. Dekodér dostává vlastní kopii.
+const inputs = new Map();
+function input(file) {
+  if (!inputs.has(file)) {
+    const disk = readFileSync(dir + file);
+    inputs.set(file, { disk, plain: Buffer.from(unpackIprFile(buffer(disk))) });
+  }
+  return inputs.get(file);
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 it('vydané soubory se rozbalí na bajty z katalogu a znovu zabalí shodně', () => {
   let packed = 0;
   for (const { file, bytes, sha256 } of tiles) {
-    const disk = readFileSync(dir + file), plain = Buffer.from(unpackIprFile(buffer(disk)));
+    const { disk, plain } = input(file);
     expect(plain.length, file).toBe(bytes);
     expect(sha(plain), file).toBe(sha256);
     expect(packIprFile(plain).equals(disk), file).toBe(true);
@@ -34,11 +45,12 @@ it('vydané soubory se rozbalí na bajty z katalogu a znovu zabalí shodně', ()
   expect(packed).toBeGreaterThan(30);
 });
 
-it('starý formát bez obalu dekóduje stejné plochy', () => {
-  for (const { file } of tiles) {
-    const disk = readFileSync(dir + file), [tx, tz] = coords(file.replace('.roofs', ''));
+it.each([0, 1, 2, 3])('starý formát bez obalu dekóduje stejné plochy, díl %i', part => {
+  for (let i = part; i < tiles.length; i += 4) {
+    const { file } = tiles[i];
+    const { disk, plain } = input(file), [tx, tz] = coords(file.replace('.roofs', ''));
     if (!isPackedIpr(buffer(disk))) continue;
-    expect(decodeIprTile(unpackIprFile(buffer(disk)), tx, tz)).toEqual(decodeIprTile(buffer(disk), tx, tz));
+    deepStrictEqual(decodeIprTile(buffer(plain), tx, tz), decodeIprTile(buffer(disk), tx, tz), file);
   }
 });
 

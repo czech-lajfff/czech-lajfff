@@ -52,10 +52,13 @@ export class Offences {
     this.elapsed = 0;
     const { x, z } = v.pos, { ways, edges } = g.d;
     const kmh = Math.abs(v.speed) * 3.6;
-    const surface = this.surfaceAt(x, z, v.pos.y);
-    if (Math.abs(surface.y - v.pos.y) > 1.5) { this.previous = null; this.active.clear(); this.speedLimit = null; return; }
-    const sameLayer = (e: number) => !!(edges.flags[e] & EDGE.BRIDGE) === surface.bridge;
-    const car = g.nearest(x, z, null, 18, e => sameLayer(e) && !!(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)));
+    // Pod zemí patří výška i hrana grafu stejné tunelové troubě.
+    const tube = v.bore?.id;
+    const floor = v.bore?.contact(x, z, 0);
+    const surface = v.bore ? (floor && !floor.hit ? { y: floor.y, bridge: false } : null) : this.surfaceAt(x, z, v.pos.y);
+    if (!surface || Math.abs(surface.y - v.pos.y) > 1.5) { this.previous = null; this.active.clear(); this.speedLimit = null; return; }
+    const sameLayer = (e: number) => g.d.tunnels?.get(e)?.tube === tube && !!(edges.flags[e] & EDGE.BRIDGE) === surface.bridge;
+    const car = g.nearest(x, z, null, 18, e => sameLayer(e) && !!(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)), tube);
     const carWay = car ? edges.way[car.edge] : -1;
     this.speedLimit = car ? roadLimitAtSample(car.dist, ways.w[carWay] / 2, v.pos.y, surface.y,
       sameLayer(car.edge), ways.limit[carWay]) : null;
@@ -67,7 +70,7 @@ export class Offences {
       return;
     }
     const onRoad = this.speedLimit !== null;
-    const zone = !onRoad && g.nearest(x, z, null, 12, e => sameLayer(e) && !(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) && ROAD_CLASSES[ways.cls[edges.way[e]]] === 'pedestrian');
+    const zone = !onRoad && !v.bore && g.nearest(x, z, null, 12, e => sameLayer(e) && !(edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) && ROAD_CLASSES[ways.cls[edges.way[e]]] === 'pedestrian');
     const p = zone && zone.dist < ways.w[edges.way[zone.edge]] / 2 ? zone : car;
     const prev = this.previous;
     this.previous = null;
@@ -79,7 +82,8 @@ export class Offences {
     const report = (kind: Offence) => {
       seen.add(kind);
       if (this.active.has(kind) && kind !== 'red') return;
-      const observed = this.cameraObserved?.(x, z, v.pos.y + 1.2) ?? false;
+      // Pouliční kamery nemají výhled skrz strop tunelu.
+      const observed = !v.bore && (this.cameraObserved?.(x, z, v.pos.y + 1.2) ?? false);
       const record = { ...sample, kind, kmh, limit, band, cameraObserved: observed, roadClass: ROAD_CLASSES[ways.cls[w]] };
       this.records.push(record);
       if (this.records.length > 100) this.records.shift();
@@ -94,7 +98,7 @@ export class Offences {
       for (const st of this.stops.get(prev.edge) ?? []) {
         if (crossedRed(prev, sample, st, this.signalAt)) report('red');
       }
-      if (this.leaving <= 0 && !onRoad && p.s > 0 && p.s < edges.len[edge]) {
+      if (!v.bore && this.leaving <= 0 && !onRoad && p.s > 0 && p.s < edges.len[edge]) {
         const near = (node: number, dist: number) => g.carDegree[node] >= 3 && dist < g.nodeWidth[node] / 2 + 1;
         const h = g.pointAt(edge, s).h;
         const lateral = -(x - p.x) * Math.cos(h) + (z - p.z) * Math.sin(h);

@@ -15,7 +15,7 @@ export function startWidth(stage: number, bytes: number): number {
   return Math.min(end, stage + bytes / 50_000_000);
 }
 
-export function startProgress(draw: (width: number, message: () => string) => void) {
+export function startProgress(draw: (width: number, message: () => string) => void, reducedMotion = () => false) {
   let width = 0, stage = 0, base = 0, bytes = 0, since = 0;
   let message = () => t('ui.loading');
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -23,8 +23,12 @@ export function startProgress(draw: (width: number, message: () => string) => vo
     const mb = Math.floor(bytes / 10_000) / 100;
     const label = message;
     width = Math.max(width, startWidth(stage, bytes - base));
-    draw(width, timer !== undefined && mb > 0 && performance.now() - since >= 3000
-      ? () => t('ui.load.received', { phase: label(), mb: fmtNum(mb, 2) }) : label);
+    const seconds = Math.floor((performance.now() - since) / 1000);
+    const downloading = stage === 0.02 || stage === 0.1;
+    const phase = downloading && mb > 0 && seconds >= 3
+      ? () => t('ui.load.received', { phase: label(), mb: fmtNum(mb, 2) }) : label;
+    draw(width, timer !== undefined && seconds >= 3 && reducedMotion()
+      ? () => `${phase()} · ${seconds} s` : phase);
   };
   return (p: number, msg: () => string) => {
     if (p !== stage) {
@@ -32,9 +36,11 @@ export function startProgress(draw: (width: number, message: () => string) => vo
       stage = p;
       base = bytes;
       since = performance.now();
-      if (p === 0.02 || p === 0.1) {
+      if (p > 0 && p < 1) {
         timer ??= setInterval(() => {
-          bytes = Math.max(bytes, receivedBytes(performance.getEntriesByType('resource') as PerformanceResourceTiming[]));
+          if (stage === 0.02 || stage === 0.1) {
+            bytes = Math.max(bytes, receivedBytes(performance.getEntriesByType('resource') as PerformanceResourceTiming[]));
+          }
           render();
         }, 500);
       } else {

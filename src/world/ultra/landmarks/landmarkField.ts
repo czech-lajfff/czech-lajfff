@@ -7,6 +7,7 @@ import { LOD_DIST, lodLevel } from '../../viewLod';
 import type { LandmarkRuntime, PlacedLandmark } from '../../Landmarks';
 import type { GroundGrid, LandmarkReply, LandmarkRequest } from './landmarkWorker';
 import { MODELS } from './models';
+import { releaseGeometryAfterUpload } from '../../../render/releaseBatch';
 import { unpack, type PackedModel } from './mason';
 import { cullRuns, Hands } from './runs';
 import { windowLight } from './windowLight';
@@ -149,6 +150,8 @@ export class LandmarkField {
       o.matrix.fromArray(p.matrix);
       l.parts.push({ name: p.name, mesh: o, rest: o.matrix.clone() });
     }
+    // ručičky hodin se přepisují, ty v paměti zůstanou
+    for (const m of [l.baseMesh, l.fineMesh, l.farMesh, ...l.parts.map((p) => p.mesh)]) if (m) releaseGeometryAfterUpload(m.geometry, group.name);
     l.triangles = model.triangles;
     this.root.add(group);
   }

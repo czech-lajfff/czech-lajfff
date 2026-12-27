@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
+import { describe, expect, it, vi } from 'vitest';
+import { worldNear } from '../lib/worldNear';
 import { at, crossings, distance, hits, mainBridge, role } from '../../tools/ipr-3d/stefanik.mjs';
+
+// mainBridge staví mosty celé Prahy, v CI přes 5 s. Tady stačí okolí osy mostu od nástupu po pravý břeh.
+vi.mock('../../src/world/Bridges.ts', async (original) => {
+  const module = await original();
+  return { ...module, Bridges: class extends module.Bridges {
+    constructor(world, terrain) { super(worldNear(world, { minX: 380, minZ: -870, maxX: 440, maxZ: -600 }), terrain); }
+  } };
+});
 
 describe('Štefánikův most – zaměření, nikoliv náhrada profilu', () => {
   it('měří šikmou desku i podhled, nikoliv svislé stěny nebo prodloužené roviny', () => {
@@ -29,8 +39,9 @@ describe('Štefánikův most – zaměření, nikoliv náhrada profilu', () => {
     expect(distance({ s: 147, u: -14 }, wall)).toBe(5);
   });
 
-  it('čte desku a hladinu z herních dat na stejném místě jako prohlížeč', () => {
+  preparedTest('čte desku a hladinu z herních dat na stejném místě jako prohlížeč', 1, function* () {
     const { bridges, terrain } = mainBridge();
+    yield;
     const p = at(143, 0);
     expect(terrain.isWater(...p)).toBe(true);
     expect(terrain.waterLevelAt(...p) + terrain.waterLevelAsl).toBeCloseTo(185.1);

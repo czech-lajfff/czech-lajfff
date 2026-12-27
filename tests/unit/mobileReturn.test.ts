@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markMobileReturn, takeMobileReturn } from '../../src/core/mobileReturn';
+import { markMobileReturn, peekMobileReturn, takeMobileReturn } from '../../src/core/mobileReturn';
 
 const slot = { raw: 'postup', courier: null };
 function memory() {
@@ -8,6 +8,15 @@ function memory() {
 }
 
 describe('Návrat k simulaci na mobilu', () => {
+  it('před načtením rozliší běžnou nabídku a návrat, při neúspěchu zachová značku', () => {
+    const store = memory();
+    expect(peekMobileReturn(slot, 'god', false, store)).toBe(false);
+    markMobileReturn(slot, 'god', true, store);
+    expect(peekMobileReturn(slot, 'god', false, store)).toBe(true);
+    expect(peekMobileReturn(slot, 'god', false, store)).toBe(true);
+    expect(takeMobileReturn(slot, 'god', false, store)).toBe(true);
+    expect(peekMobileReturn(slot, 'god', false, store)).toBe(false);
+  });
   it('po ztrátě grafiky dovolí návrat právě jednou', () => {
     const store = memory();
     expect(markMobileReturn(slot, 'god', true, store)).toBe(true);

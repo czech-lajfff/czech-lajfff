@@ -1,6 +1,10 @@
+import { preparedTest } from '../lib/preparedTest';
+import { tileNear } from '../lib/worldNear';
+import { deepStrictEqual } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { sampleHeight, surfaceHeight } from '../../src/world/heightfield';
 import { blendedHeight } from '../../src/world/regionHeight';
 import { levelStreetGround, packLevels, plantingHeight, STREET_LEVELS, streetHeights, streetTops, unpackLevels, type StreetNode } from '../../src/world/streetLevels';
@@ -10,7 +14,7 @@ import { BANK_CROWN, BANK_EDGE, buildRoadGround, KIND, STREET_FLOOR, type RoadTi
 import { raisedFaces } from '../../src/roads/raisedFaces';
 import { bankPieces, BANK_CAP, inStrip } from '../../src/roads/bankWall';
 import { RoadIndex } from '../../src/roads/workerRoads';
-import { cutMask, inStreetCut, packCut, streetNear, unpackCut } from '../../src/world/streetCut';
+import { CUT_BLOCK, cutMask, inStreetCut, packCut, streetNear, unpackCut } from '../../src/world/streetCut';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { streetCover } from '../../tools/lib/street-cover';
 import { streetGaps } from '../../tools/lib/street-gaps';
@@ -27,6 +31,15 @@ const levels = { upper: nodes, lower: [], under: new Set<number>(), low: new Set
 const road = (id: number, t: string, z: number, w: number) => ({ id, t, w, p: Float32Array.of(20, z, 180, z) });
 const input = (grid: ReturnType<typeof slope>, roads: unknown[]): RoadTileInput => ({ rect, roads, rails: [], way: () => undefined, junctions: new Map(), crossings: [], stops: [],
   height: (x: number, z: number) => surfaceHeight(grid, x, z), street: streetHeights(grid, rect, levels), grid }) as unknown as RoadTileInput;
+
+// Skutečný terén sdílejí kontroly nábřeží i jejich okolí. Obě mřížky jsou po přípravě jen pro čtení.
+function loadTerrain() {
+  const grid = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin')));
+  fitStartTerrain(grid, decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin'))));
+  return grid;
+}
+const before = loadTerrain(), now = loadTerrain();
+levelStreetGround(now);
 
 describe('výška ulic na nábřeží', () => {
   it('uzly projdou zabalením na centimetr a i s velkou mezerou v indexu', () => {
@@ -68,9 +81,7 @@ describe('výška ulic na nábřeží', () => {
   it('země v datech nikde nepřečnívá ulici a data nesou zdroj ČÚZK', () => {
     const json = JSON.parse(readFileSync('src/data/streetLevels.json', 'utf8'));
     expect(json.source).toMatch(/ČÚZK, CC BY 4.0/);
-    const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin')));
-    fitStartTerrain(terrain, decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin'))));
-    levelStreetGround(terrain);
+    const terrain = now;
     // uzel, kterého se ulice dotkne jen okrajem, smí být výš; na samotné ulici ale zem nesmí prorazit povrch
     let worst = -9, count = 0;
     for (const [tx, tz] of [[-1, -2], [-2, -1], [0, -2], [-2, -2]]) {
@@ -84,18 +95,18 @@ describe('výška ulic na nábřeží', () => {
     expect(count).toBeGreaterThan(60); expect(worst).toBeLessThan(0.05);
   });
 
-  it('data jsou spočtená ze stejného terénu, jaký má svět; po přestavbě terrain.bin pusť tools/build-street-levels.ts', () => {
+  preparedTest('data jsou spočtená ze stejného terénu, jaký má svět; po přestavbě terrain.bin pusť tools/build-street-levels.ts', 2, function* () {
     const { terrain } = JSON.parse(readFileSync('src/data/streetLevels.json', 'utf8'));
     expect(terrain).toBe(createHash('sha256').update(readFileSync('public/data/terrain.bin')).digest('hex'));
-    const t = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))), base = decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin'))), own = fittedNodes(t);
-    fitStartTerrain(t, base);
-    const before = Float32Array.from(t.heights);
-    levelStreetGround(t);
+    const raw = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin')));
+    yield;
+    const own = fittedNodes(raw);
+    yield;
     // ústí tunelů, předpolí mostu a kolejiště si nechají svou výšku a ulice na ni navazuje
     expect(own.size).toBeGreaterThan(200);
     // mřížka země se nemění, ulice má jen vlastní uzly a zářez
-    expect(t.heights).toEqual(before);
-    for (const { i, y } of STREET_LEVELS.upper) if (own.has(i)) expect(Math.abs(y - t.heights[i])).toBeLessThan(0.05);
+    deepStrictEqual(now.heights, before.heights);
+    for (const { i, y } of STREET_LEVELS.upper) if (own.has(i)) expect(Math.abs(y - now.heights[i])).toBeLessThan(0.05);
   });
 
   it('výška pod jednou cestou odpovídá povrchu ulice a cesta pod zdí ji nedostane', () => {
@@ -106,9 +117,7 @@ describe('výška ulic na nábřeží', () => {
   });
 
   it('chodník vybraných nábřeží je vždy v dosahu nápovědy, se kterou se chodec ptá na výšku', () => {
-    const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin')));
-    fitStartTerrain(terrain, decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin'))));
-    levelStreetGround(terrain);
+    const terrain = now;
     const top = streetTops(terrain);
     let count = 0, high = 0;
     for (const [tx, tz] of [[-1, -2], [-2, -1], [0, -2], [-2, -2], [-1, 3]]) {
@@ -214,23 +223,75 @@ describe('výška ulic na nábřeží', () => {
 
 /** skutečná data: srovnaná ulice nesmí pohnout s ničím vedle sebe */
 describe('okolí srovnaných ulic', () => {
-  const load = () => { const t = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))); fitStartTerrain(t, decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin')))); return t; };
-  const before = load(), now = load(); levelStreetGround(now);
   const TILES = [[-2, -1], [-2, -2], [-1, -2], [0, -2], [1, -2], [-2, 2], [-2, 3], [-1, 2], [-1, 3]];
-  const parts = TILES.flatMap(([tx, tz]) => { const h = streetHeights(now, { minX: tx * 500, minZ: tz * 500, maxX: tx * 500 + 500, maxZ: tz * 500 + 500 }); return decodeTile(readFileSync(`public/data/world/${tileFile(tx, tz)}`)).roads.filter((r) => !r.bridge && !r.tunnel).map((r) => ({ r, at: h?.(r.id) ?? ((x: number, z: number) => surfaceHeight(now, x, z)) })); });
+  const tileCache = new Map<string, ReturnType<typeof decodeTile> | null>();
+  const getOptionalTile = (tx: number, tz: number) => {
+    const k = `${tx},${tz}`, file = `public/data/world/${tileFile(tx, tz)}`;
+    let t = tileCache.get(k);
+    if (t === undefined) tileCache.set(k, t = existsSync(file) ? decodeTile(readFileSync(file)) : null);
+    return t;
+  };
+  const getTile = (tx: number, tz: number) => {
+    const t = getOptionalTile(tx, tz);
+    if (!t) throw new Error(`Dlaždice ${tx},${tz} chybí`);
+    return t;
+  };
+  let sharedRoadIndex: RoadIndex | undefined;
+  const getRoadIndex = () => sharedRoadIndex ??= new RoadIndex(readRoads('public/data/roads.bin'));
+  const parts = TILES.flatMap(([tx, tz]) => { const h = streetHeights(now, { minX: tx * 500, minZ: tz * 500, maxX: tx * 500 + 500, maxZ: tz * 500 + 500 }); return getTile(tx, tz).roads.filter((r) => !r.bridge && !r.tunnel).map((r) => ({ r, at: h?.(r.id) ?? ((x: number, z: number) => surfaceHeight(now, x, z)) })); });
+  // Sdílený index silnic a dlaždice pro kontroly okolí; při samostatném spuštění jednoho testu se vybuduje jen jednou.
+  beforeAll(() => {
+    getRoadIndex();
+    getTile(-2, -1);
+  });
 
-  it('zem chybí jen tam, kde ji zakryje nakreslená ulice nebo zídka, a nad ulici téměř nevyčnívá', () => {
-    const { area, holes, pokes, under, banks } = streetCover(now, new RoadIndex(readRoads('public/data/roads.bin')));
-    expect(area).toBeGreaterThan(5000); expect(banks).toBeGreaterThan(450);
-    expect(holes).toEqual([]);
-    // postava ani podlaha zářezu nestojí výš než nakreslená cesta
-    expect(under.filter((p) => p.over > 0.02)).toEqual([]);
-    expect(pokes.length / 4).toBeLessThan(40); // m² z asi 60 000 m² ulic, u křížení se stezkami
-  }, 60_000);
+  describe('nakreslené ulice kolem zářezu', () => {
+    // Stavba dlaždic je většina práce obou kontrol: každá se postaví jednou, ve vlastním kroku před nimi.
+    const at = (from: number, blocks: number) => { const out: number[] = []; for (let t = Math.floor(from / 500); t * 500 < from + blocks * CUT_BLOCK; t++) out.push(t); return out; };
+    const { x0, z0, bx, bz } = now.cut!, built = new Map<string, ReturnType<RoadIndex['build']>>();
+    const tile = getOptionalTile;
+    const tileGeo = (x: number, z: number) => { const g = built.get(`${x},${z}`); if (!g) throw new Error(`Dlaždice ${x},${z} není připravená`); return g; };
+    const drawn = { build: (own: { tx: number; tz: number }) => tileGeo(own.tx, own.tz) } as unknown as RoadIndex;
+    let index: RoadIndex;
+    beforeAll(() => { index = getRoadIndex(); });
+    for (const x of at(x0, bx)) for (const z of at(z0, bz)) beforeAll(async () => {
+      await setImmediate(); // mezi dlaždicemi se vyřídí zprávy Vitestu
+      const own = tile(x, z);
+      if (own) built.set(`${x},${z}`, index.build(own, now, undefined, [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => i || j ? tile(x + i, z + j)?.rails ?? [] : []))));
+    });
+
+    it('zem chybí jen tam, kde ji zakryje nakreslená ulice nebo zídka, a nad ulici téměř nevyčnívá', async () => {
+      // První setImmediate může proběhnout ještě v témže kole smyčky.
+      // Před nedělitelným streetCover musí proběhnout i příjem zpráv Vitestu.
+      await setImmediate();
+      await setImmediate();
+      const { area, holes, pokes, under, banks } = streetCover(now, drawn);
+      await setImmediate();
+      expect(area).toBeGreaterThan(5000); expect(banks).toBeGreaterThan(450);
+      expect(holes).toEqual([]);
+      // postava ani podlaha zářezu nestojí výš než nakreslená cesta
+      expect(under.filter((p) => p.over > 0.02)).toEqual([]);
+      expect(pokes.length / 4).toBeLessThan(40); // m² z asi 60 000 m² ulic, u křížení se stezkami
+    }, 60_000);
+
+    it('z ulice ani ze schodů u opěrné zdi není nikde vidět pod zem', async () => {
+      // schody do Letné, rampy pod Letnou, zeď u Štefánikova mostu, chodník u Kosárkova nábřeží, Palackého náměstí
+      for (const [x, z] of [[320, -900], [375, -905], [440, -930], [190, -870], [-740, -555], [-520, -665], [-490, 1560]]) {
+        await setImmediate();
+        const geo = [...new Set([-26, 58].flatMap((a) => [-26, 58].map((b) => `${Math.floor((x + a) / 500)},${Math.floor((z + b) / 500)}`)))].flatMap((k) => { const [a, b] = k.split(',').map(Number); return tileGeo(a, b); });
+        const { gaps, rays } = streetGaps(geo, now, { x0: x, z0: z, x1: x + 32, z1: z + 32 });
+        expect(rays).toBeGreaterThan(1000); expect(gaps.slice(0, 3), `${x};${z}`).toEqual([]);
+        if (x === 375) { // bez zdí by je test našel
+          const bare = geo.map((g) => g && { ...g, index: g.index.filter((_, i) => ((g.road[g.index[i - i % 3] * 4 + 3] >> 8) & 15) !== KIND.curb) });
+          expect(streetGaps(bare as typeof geo, now, { x0: x, z0: z, x1: x + 32, z1: z + 32 }).gaps.length).toBeGreaterThan(50);
+        }
+      }
+    }, 60_000);
+  });
 
   it('u odbočky na Klárově přechází zvýšený chodník do svahu bez kamenné koruny', () => {
-    const index = new RoadIndex(readRoads('public/data/roads.bin'));
-    const geo = index.build(decodeTile(readFileSync(`public/data/world/${tileFile(-2, -1)}`)), now);
+    const index = getRoadIndex();
+    const geo = index.build(getTile(-2, -1), now);
     let paving = 0;
     for (const g of geo) if (g) for (const i of g.index) {
       if (Math.hypot(g.position[3*i] + 845, g.position[3*i+2] + 445) > 2.5) continue;
@@ -241,45 +302,38 @@ describe('okolí srovnaných ulic', () => {
     expect(paving).toBeGreaterThan(0);
   });
 
-  it('z ulice ani ze schodů u opěrné zdi není nikde vidět pod zem', () => {
-    const index = new RoadIndex(readRoads('public/data/roads.bin')), read = (x: number, z: number) => decodeTile(readFileSync(`public/data/world/${tileFile(x, z)}`)), built = new Map<string, ReturnType<RoadIndex['build']>>();
-    const build = (x: number, z: number) => { const k = `${x},${z}`; let g = built.get(k); if (!g) built.set(k, g = index.build(read(x, z), now, undefined, [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => i || j ? read(x + i, z + j).rails : [])))); return g; };
-    // schody do Letné, rampy pod Letnou, zeď u Štefánikova mostu, chodník u Kosárkova nábřeží, Palackého náměstí
-    for (const [x, z] of [[320, -900], [375, -905], [440, -930], [190, -870], [-740, -555], [-520, -665], [-490, 1560]]) {
-      const geo = [...new Set([-26, 58].flatMap((a) => [-26, 58].map((b) => `${Math.floor((x + a) / 500)},${Math.floor((z + b) / 500)}`)))].flatMap((k) => { const [a, b] = k.split(',').map(Number); return build(a, b); });
-      const { gaps, rays } = streetGaps(geo, now, { x0: x, z0: z, x1: x + 32, z1: z + 32 });
-      expect(rays).toBeGreaterThan(1000); expect(gaps.slice(0, 3), `${x};${z}`).toEqual([]);
-      if (x === 375) { // bez zdí by je test našel
-        const bare = geo.map((g) => g && { ...g, index: g.index.filter((_, i) => ((g.road[g.index[i - i % 3] * 4 + 3] >> 8) & 15) !== KIND.curb) });
-        expect(streetGaps(bare as typeof geo, now, { x0: x, z0: z, x1: x + 32, z1: z + 32 }).gaps.length).toBeGreaterThan(50);
-      }
-    }
-  }, 60_000);
+  describe('vjezd na Klárově', () => {
+    let index: RoadIndex, tile: ReturnType<typeof decodeTile>;
+    beforeAll(() => {
+      index = getRoadIndex();
+      tile = tileNear(getTile(-2, -2), -724, -531.5);
+    }, 5000);
 
-  it('vjezd na Klárově navazuje bez schodu na kostky vedle asfaltu', () => {
-    const index = new RoadIndex(readRoads('public/data/roads.bin'));
-    const geo = index.build(decodeTile(readFileSync(`public/data/world/${tileFile(-2, -2)}`)), now);
-    let stones = 0, asphalt = 0;
-    for (const g of geo) if (g) for (const i of g.index) {
-      const x = g.position[3*i], z = g.position[3*i+2], code = g.road[4*i+3];
-      if (code >> 8 === KIND.sidewalk && (code & 7) === BANK_EDGE && Math.hypot(x + 724, z + 531.5) < 0.6) {
-        expect(code & 128).toBe(128);
-        stones++;
+    preparedTest('navazuje bez schodu na kostky vedle asfaltu', 1, function* () {
+      const geo = index.build(tile, now);
+      yield;
+      let stones = 0, asphalt = 0;
+      for (const g of geo) if (g) for (const i of g.index) {
+        const x = g.position[3*i], z = g.position[3*i+2], code = g.road[4*i+3];
+        if (code >> 8 === KIND.sidewalk && (code & 7) === BANK_EDGE && Math.hypot(x + 724, z + 531.5) < 0.6) {
+          expect(code & 128).toBe(128);
+          stones++;
+        }
+        if (code >> 8 === KIND.carriage && Math.hypot(x + 719.34, z + 529.69) < 0.1) {
+          expect(g.mask[i]).toBe(0);
+          asphalt++;
+        }
       }
-      if (code >> 8 === KIND.carriage && Math.hypot(x + 719.34, z + 529.69) < 0.1) {
-        expect(g.mask[i]).toBe(0);
-        asphalt++;
-      }
-    }
-    expect(stones).toBeGreaterThan(0);
-    expect(asphalt).toBeGreaterThan(0);
+      expect(stones).toBeGreaterThan(0);
+      expect(asphalt).toBeGreaterThan(0);
+    });
   });
 
   it('podlaha pod ulicí v zářezu nemění obrubníky ani volné konce cest v Ultra', () => {
-    const index = new RoadIndex(readRoads('public/data/roads.bin'));
+    const index = getRoadIndex();
     let floor = 0;
     for (const [x, z] of [[0, -2], [-2, -1]]) {
-      const geo = index.build(decodeTile(readFileSync(`public/data/world/${tileFile(x, z)}`)), now).filter((g) => !!g);
+      const geo = index.build(getTile(x, z), now).filter((g) => !!g);
       const curbs = (skip: boolean) => {
         const list = geo.map((g) => {
           const b = new BufferGeometry(), I = g.index.filter((_, i) => !skip || g.road[g.index[i - i % 3] * 4 + 3] !== STREET_FLOOR);
@@ -297,7 +351,7 @@ describe('okolí srovnaných ulic', () => {
   }, 60_000);
 
   it('povrch mimo ulici je stejný jako před srovnáním', () => {
-    expect(now.heights).toEqual(before.heights);
+    deepStrictEqual(now.heights, before.heights);
     const { cut } = now; let moved = 0;
     for (let x = cut!.x0; x < cut!.x0 + cut!.bx * 32; x += 3) for (let z = cut!.z0; z < cut!.z0 + cut!.bz * 32; z += 3) if (!inStreetCut(cut!, x, z) && surfaceHeight(now, x, z) !== surfaceHeight(before, x, z)) moved++;
     expect(moved).toBe(0);

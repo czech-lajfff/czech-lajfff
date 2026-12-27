@@ -63,7 +63,7 @@ export class CrashScene implements JobScene {
   private car(kind: 'car' | 'ambulance', z: number): Vehicle {
     const p = this.world(0, z), v = new Vehicle(kind, p.x, p.z, this.at.heading, kind === 'car' ? '#a8433a' : '#ffffff', true, kind === 'car' ? 'hatchback' : kind);
     v.queueOnly = true;
-    this.vehicles.addVehicle(v);
+    this.vehicles.addVehicle(v, this.ctx.collision.standAt(p.x, p.z));
     return v;
   }
 

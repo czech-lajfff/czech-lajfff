@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { clearSave, loadSave, sanitizeSave, SAVE_VERSION, writeSave } from '../../src/save/Save';
 import { sanitizeJobs } from '../../src/save/jobs';
 import { Courier } from '../../src/activities/Courier';
 import type { Places } from '../../src/activities/Places';
@@ -9,7 +10,7 @@ import type { VehicleManager } from '../../src/vehicles/Vehicles';
 import type { Phone } from '../../src/ui/Phone';
 import type { PeopleRenderer } from '../../src/people/PeopleRenderer';
 
-function accept(kind: 'van' | 'ebike', id = 5) {
+function accept(kind: 'van' | 'ebike' | 'car', id = 5) {
   const time = { abs: 1e9, seconds: 50_400, hours: 14, today: { wd: 3 }, day: 1 };
   const ctx = {
     scene: { add: vi.fn() }, outdoors: true, canTravel: true, player: { mode: 'vehicle', pos: { x: 0, y: 0, z: 0 }, avatar: { setCarry: vi.fn() } },
@@ -103,4 +104,98 @@ it('uložení hned po přijetí nákupu zachová dodávku i před prvním snímk
   const saved = sanitizeJobs(JSON.parse(JSON.stringify(courier.saveJob())));
   expect(saved.courierRun).toMatchObject({ loaded: false, done: 0, vehicle: { kind: 'van' } });
   expect(saved.courierRun?.stops).toHaveLength(3);
+});
+
+it.each([0, 1])('rozvoz autem po vyzvednutí a po %i předáních obnoví zbývající cíle', done => {
+  const { courier, missions } = accept('car');
+  Object.assign(missions.current, { clock: 115 });
+  courier.order!.stage = 'deliver';
+  if (done) {
+    courier['done'] = done;
+    courier.order = courier['pending'].shift()!;
+    courier.order.stage = 'deliver';
+  }
+  courier.order!.drop.address = { street: 'Dlouhá', number: '1' };
+  const saved = sanitizeJobs(JSON.parse(JSON.stringify(courier.saveJob())));
+  expect(saved.courierRun?.vehicle?.kind).toBe('car');
+  const next = accept('car');
+  next.courier.order = null;
+  const { x, z } = courier.order!.drop;
+  next.courier['addresses'] = new Map([['way/1', { id: 'way/1', x, z, street: 'Dlouhá', number: '1' }]]);
+  next.courier['places'].doors.push({ x: x + 3, z, buildingId: 1 } as never);
+  next.courier['ctx'].collision.freeSpot = (px, pz) => ({ x: px, z: pz });
+  next.courier.loadJob(saved);
+  expect(next.start.mock.lastCall![3]).toMatchObject({ step: done + 1, clock: 115 });
+  expect(next.stops()).toHaveLength(3 - done);
+  expect(next.courier.order!.wp).toMatchObject({ x: x + 3, z });
+  expect(next.courier['vehicles'].addVehicle).toHaveBeenCalledWith(expect.objectContaining({ kind: 'car', paid: true }), 0);
+});
+
+it('vlastní vůz se nezdvojí a bez něj se rozvoz bezpečně přeruší', () => {
+  const { courier, missions } = accept('car');
+  Object.assign(missions.current, { clock: 35 });
+  const car = courier['vehicles'].current!;
+  car.owned = true;
+  const saved = sanitizeJobs(JSON.parse(JSON.stringify(courier.saveJob())));
+  const next = accept('car');
+  next.courier.order = null;
+  next.courier.loadJob(saved);
+  expect(next.courier.order).toBeNull();
+  next.courier['vehicles'].vehicles.push(car);
+  next.courier.loadJob(saved);
+  expect(next.courier['ride']?.vehicle).toBe(car);
+  expect(next.courier['vehicles'].addVehicle).not.toHaveBeenCalled();
+  expect(next.courier.order!.drop.x).toBe(courier.order!.drop.x);
+});
+
+it('neznámé nebo neúplné auto nepřevádí rozvoz na pěší', () => {
+  const { courier, missions } = accept('car');
+  Object.assign(missions.current, { clock: 35 });
+  const run = courier.saveJob().courierRun!;
+  for (const vehicle of [{ ...run.vehicle, kind: 'plane' }, { ...run.vehicle, y: undefined }]) {
+    const jobs = sanitizeJobs({ courierRun: { ...run, vehicle } });
+    expect(jobs.courierRun).toBeUndefined();
+    expect(jobs.interrupted?.kind).toBe('courier');
+  }
+});
+
+it('přes uložení a načtení rozliší starou vlastní dodávku, cizí dodávku a sedan', () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const def = { pos: [120, -340] as [number, number], heading: 0, money: 1500 };
+  try {
+    for (const x of [0, 100, null]) {
+      const kind = x === null ? 'car' : 'van';
+      const { courier, missions, stops } = accept(kind);
+      if (kind === 'car') Object.assign(courier['vehicles'].current!, { carSpec: { body: 'sedan' } });
+      for (const stop of stops()) stop.stage = 'deliver';
+      Object.assign(missions.current, { clock: 115 });
+      const save = sanitizeSave({ v: SAVE_VERSION, ...def }, def)!;
+      save.jobs.courierRun = courier.saveJob().courierRun;
+      // Starší formát zapisoval i vlastní dodávku jako obyčejnou „van“.
+      if (x !== null) save.ownCar = { body: 'van', x, y: 0, z: 0, h: 0, ticket: false };
+      expect(writeSave(save)).toBe(true);
+      const restored = loadSave(def)!;
+      const next = accept(kind).courier;
+      next.order = null;
+      const fleet = next['vehicles'], own = fleet.current!;
+      if (restored.ownCar) {
+        Object.assign(own, { owned: true, payloadKg: 0 });
+        own.pos.x = restored.ownCar.x;
+        fleet.vehicles.push(own);
+      }
+      next.loadJob(restored.jobs);
+      if (x === null) expect(next['ride']?.vehicle.carSpec?.body).toBe('sedan');
+      else {
+        expect(next['van'] === own).toBe(x === 0);
+        expect(next['van']!.payloadKg).toBeGreaterThan(0);
+        expect(own.payloadKg > 0).toBe(x === 0);
+      }
+      expect(fleet.addVehicle).toHaveBeenCalledTimes(x === 0 ? 0 : 1);
+    }
+  } finally { clearSave(); vi.unstubAllGlobals(); }
 });

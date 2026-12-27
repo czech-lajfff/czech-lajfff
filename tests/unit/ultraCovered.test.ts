@@ -1,13 +1,17 @@
+import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import { Texture } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BODIES, CUT, archetypeIndex } from '../../src/people/archetypes';
 import { generatePerson, inHoodie, type PersonLook } from '../../src/people/generator';
 import { PART, STATE } from '../../src/people/rig';
 import { loadUltraBody, maskedGeometry, tankCover, trimmedGeometry, type TankCut } from '../../src/people/ultra/ultraAssets';
 import { BONE } from '../../src/player/avatarPose';
 import { ARMS, figureOf, look, type Posed } from '../lib/figure-view';
+
+// Souborem prochází jediný worker. Mezi výpočty musí převzít odpovědi Vitestu.
+afterEach(async () => { await setImmediate(); });
 
 vi.mock('../../src/people/ultra/ultraAssets', async (o) => ({ ...await o<typeof import('../../src/people/ultra/ultraAssets')>(), loadUltraTexture: async () => new Texture() }));
 beforeAll(() => {

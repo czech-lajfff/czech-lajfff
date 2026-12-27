@@ -101,9 +101,9 @@ describe('koryto Čertovky u Kampy', () => {
       expect(waterLevelOf(a, data, false, before)).toBeCloseTo(waterLevelOf(a, old, false), 1);
   });
 
-  it('mostky končí na dlažbě břehu bez schodu', () => {
+  describe('mostky končí na dlažbě břehu bez schodu', () => {
     const bridges = new Bridges(base, terrain, null);
-    for (const id of [27629454, 28702005, 28702063, 102252345, 102684606, 102684608]) {
+    it.each([27629454, 28702005, 28702063, 102252345, 102684606, 102684608])('mostek %i', id => {
       const { p } = base.bridges.find((b) => b.id === id)!, n = p.length;
       for (const [x, z, ix, iz] of [[p[0], p[1], p[2], p[3]], [p[n - 2], p[n - 1], p[n - 4], p[n - 3]]]) {
         const l = Math.hypot(x - ix, z - iz), qx = x + (x - ix) / l * 0.4, qz = z + (z - iz) / l * 0.4, deck = bridges.deckAt(qx, qz);
@@ -111,7 +111,7 @@ describe('koryto Čertovky u Kampy', () => {
         const y = typeof deck === 'number' ? deck : (deck as unknown as { y: number }).y;
         expect(Math.abs(y - terrain.heightAt(qx, qz)), `${id}`).toBeLessThan(0.7);
       }
-    }
+    });
   });
 
   it('zdi sahají od dlažby pod dno a okraj řezu kryje deska', () => {

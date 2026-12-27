@@ -4,6 +4,8 @@ import { modeRules, type GameMode } from '../core/gameMode';
 // Cenový výměr hl. m. Prahy č. 3/2026, čl. II (Cenový věstník MF 106/2026).
 export const TAXI = { start: 70, km: 42, minute: 7 } as const;
 
+export interface MeterState { metres: number; wait: number; charge: number; rough: number; crash: boolean }
+
 export class TaxiMeter {
   metres = 0;
   wait = 0;
@@ -12,6 +14,19 @@ export class TaxiMeter {
   private braking = false;
   rough = 0;
   crash = false;
+
+  constructor(saved?: MeterState) {
+    // Po návratu vůz stojí. Předchozí rychlost by způsobila falešný náraz.
+    if (saved) {
+      this.metres = saved.metres; this.wait = saved.wait; this.charge = saved.charge;
+      this.rough = saved.rough; this.crash = saved.crash;
+    }
+  }
+
+  snapshot(): MeterState {
+    const { metres, wait, charge, rough, crash } = this;
+    return { metres, wait, charge, rough, crash };
+  }
 
   sample(dt: number, metres: number, speed: number): void {
     if (dt <= 0) return;

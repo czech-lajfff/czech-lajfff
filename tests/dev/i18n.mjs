@@ -84,8 +84,8 @@ try {
     && card['simulation']?.disabled === 'true' && card['hero']?.disabled === 'false',
     'hlavní nabídka: anglické názvy a štítky stavů včetně zašedlých režimů');
   check(await g(() => document.querySelector('.title-kicker')?.textContent?.trim() === 'Real life mode'
-      && document.querySelector('#start-btn')?.textContent?.trim() === 'New start'),
-    'hlavní nabídka: kicker Real life mode a tlačítko New start');
+      && document.querySelector('#start-btn')?.textContent?.trim() === 'Start'),
+    'hlavní nabídka: kicker Real life mode a tlačítko Start');
   await page.locator('#lang-switch [data-lang="cs"]').click({ force: true });
   await page.waitForFunction(() => document.querySelector('#title-modes [data-mode="multiplayer"] .title-card-state')?.textContent === 'Ve verzi 2.0');
   check(await g(() => document.querySelector('#title-modes [data-mode="real-life"] .title-card-detail')?.textContent?.includes('skutečného času')

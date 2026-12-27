@@ -1,9 +1,10 @@
 import type { Game } from '../core/Game';
 import type { SaveData } from '../save/Save';
 import { locale, onLanguageChange, t } from '../i18n';
+import { ORLOJ } from '../activities/tripLogic';
 import { helpKeys } from './keyLabels';
 import {
-  advanceOnboarding, closedNow, currentOnboardingStep, initialOnboarding, reopenOnboarding,
+  advanceOnboarding, needsClockDirections, closedNow, currentOnboardingStep, initialOnboarding, reopenOnboarding,
   sanitizeOnboarding, skipOnboarding, type NightClosedPlace,
 } from './onboardingLogic';
 
@@ -14,6 +15,7 @@ export class Onboarding {
   private enabled = false;
   private startX = 0;
   private startZ = 0;
+  private directions = false;
   private phoneOpened = false;
   private tripOpened = false;
   private closed: NightClosedPlace[] = [];
@@ -84,7 +86,8 @@ export class Onboarding {
       moved, phoneOpened: this.phoneOpened, tripOpened: this.tripOpened, trip: trip.state, saved: false,
     });
     const changed = Math.floor(this.game.time.seconds / 60) !== this.closedAt && this.readNight();
-    if (changed || next !== this.state || this.card.hidden !== this.covered) {
+    const directions = needsClockDirections(currentOnboardingStep(next), player.pos, ORLOJ);
+    if (directions !== this.directions || changed || next !== this.state || this.card.hidden !== this.covered) {
       this.state = next;
       this.render();
     }
@@ -155,7 +158,8 @@ export class Onboarding {
     this.card.dataset.step = step;
     const short = t(step === 'photo' ? 'onboarding.fold.photo' : 'onboarding.fold');
     if (this.fold.textContent !== short) this.fold.textContent = short;
-    const instruction = t(`onboarding.step.${step}`, helpKeys(this.game.input.bindings));
+    this.directions = needsClockDirections(step, this.game.player.pos, ORLOJ);
+    const instruction = t(this.directions ? 'onboarding.clockDirections' : `onboarding.step.${step}`, helpKeys(this.game.input.bindings));
     if (this.instruction.textContent !== instruction) this.instruction.textContent = instruction;
     this.night.hidden = this.closed.length === 0;
     const places = new Intl.ListFormat(locale(), { type: 'conjunction' })

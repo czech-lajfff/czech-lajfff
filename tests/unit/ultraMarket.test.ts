@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { BatchedMesh, Box3, Group, PerspectiveCamera, Texture, Triangle, Vector3, type BufferGeometry } from 'three';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { BatchedMesh, Box3, Frustum, Group, Matrix4, PerspectiveCamera, Texture, Triangle, Vector3, type BufferAttribute, type BufferGeometry, type Mesh } from 'three';
+import { isReleased } from '../../src/render/releaseBatch';
 import { UltraMarket } from '../../src/city/ultra/christmasMarket';
-import { firstPart, HUT_LOOKS, marketShapes, packMarket, unpackMarket } from '../../src/city/ultra/marketGeometry';
+import { firstPart, HUT_LOOKS, marketShapes, packMarket, unpackMarket, type MarketPlan, type MarketShapes } from '../../src/city/ultra/marketGeometry';
 import { StepRunner, type Steps } from '../../src/city/ultra/ultraMarket';
 import { MeshStandardMaterial, ShaderLib, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { objectMaterial } from '../../src/city/ultra/ultraMaterials';
@@ -20,15 +21,11 @@ import type { MarketSite } from '../../src/world/Landmarks';
 const tris = (g: BufferGeometry) => g.index!.count / 3;
 const box = (g: BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox as Box3; };
 const look = HUT_LOOKS[0][0];
-/** celý trh najednou, jako po posledním kroku */
-const built = (...args: ConstructorParameters<typeof UltraMarket>) => {
-  const market = new UltraMarket(...args);
-  for (const wait of market.build(marketShapes(market.plan))) expect(wait).toBeUndefined();
-  return market;
-};
 const finite = (g: BufferGeometry) => Object.values(g.attributes).every((a) => Array.from(a.array).every(Number.isFinite));
 
 describe('vánoční trh Ultra', () => {
+  // Obě kontroly potřebují původní geometrii před přidáním vrstvy sněhu.
+  const openBar = buildSquare('obcerstveni').solid, shutBar = buildSquare('obcerstveni', false).solid;
   it('zavřený stánek i občerstvení mají spuštěné okenice, nic v nich nesvítí a jsou levnější než otevřené', () => {
     const size = (g: BufferGeometry) => g.index!.count, glows = (g: BufferGeometry) => { const a = g.getAttribute('aSurf'); for (let i = 0; i < a.count; i++) if (a.getW(i) > 0) return true; return false; };
     for (const coarse of [true, false]) {
@@ -36,17 +33,34 @@ describe('vánoční trh Ultra', () => {
       expect(glows(open)).toBe(true); expect(glows(shut)).toBe(false);
       expect(size(shut)).toBeLessThan(size(open));
     }
-    const open = buildSquare('obcerstveni').solid, shut = buildSquare('obcerstveni', false).solid;
+    const open = openBar, shut = shutBar;
     expect(glows(open)).toBe(true); expect(glows(shut)).toBe(false);
     expect(size(shut)).toBeLessThan(size(open));
   });
-  it('zavření nezmění nic nad okapem: šindele ani natočení ozdob nepřeskočí', () => {
+  describe('zavření nezmění nic nad okapem: šindele ani natočení ozdob nepřeskočí', () => {
     // vrcholy nad výškou `y` i s barvou a texturou; otevřený stánek jich má víc (závěs lampy), zavřený nesmí mít žádný jiný
-    const above = (g: BufferGeometry, y: number) => { const p = g.getAttribute('position'), a = Object.values(g.attributes), out = new Set<string>(); for (let i = 0; i < p.count; i++) if (p.getY(i) > y) out.add(a.map((q) => Array.from({ length: q.itemSize }, (_, k) => q.getComponent(i, k)).join()).join(';')); return out; };
+    const above = (g: BufferGeometry, y: number) => {
+      const p = g.getAttribute('position'), attributes = Object.values(g.attributes), out = new Set<string>();
+      // Jedno pole pro všechny vrcholy. Do klíče dál vstupuje každá složka každého atributu.
+      const values: (number | string)[] = [];
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > y) {
+        let n = 0;
+        for (const a of attributes) {
+          values[n++] = ';';
+          for (let k = 0; k < a.itemSize; k++) values[n++] = a.getComponent(i, k);
+        }
+        out.add(values.join());
+      }
+      return out;
+    };
     const moved = (open: BufferGeometry, shut: BufferGeometry, y: number) => { const was = above(open, y), now = [...above(shut, y)]; expect(now.length).toBeGreaterThan(100); return now.filter((v) => !was.has(v)).length; };
-    for (const coarse of [true, false]) for (const look of [HUT_LOOKS[0][0], HUT_LOOKS[3][0]])
+    it.each([true, false].flatMap(coarse => [0, 3].map(i => ({ coarse, i }))))('stánek $i, hrubý model $coarse', ({ coarse, i }) => {
+      const look = HUT_LOOKS[i][0];
       expect(moved(buildHut('svarak', look, 40, coarse).solid, buildHut('svarak', look, 40, coarse, false).solid, 2.45)).toBe(0);
-    expect(moved(buildSquare('obcerstveni').solid, buildSquare('obcerstveni', false).solid, 2.9)).toBe(0);
+    });
+    it('občerstvení', () => {
+      expect(moved(openBar, shutBar, 2.9)).toBe(0);
+    });
   });
   it('podoby stánků se liší a každá drží půdorys', () => {
     HUT_LOOKS.flat().forEach((l, i) => {
@@ -145,9 +159,23 @@ describe('vánoční trh Ultra', () => {
       expect(part.getAttribute(name).getX(part.index!.getX(i))).toBe(a.getX(g.index!.getX(i)));
     }
   });
-  it('stánky jsou ve třech dávkách a podrobnou podobu mají jen blízko kamery', () => {
+  // Obě kontroly používají stejné zadání pro worker, ale staví každá vlastní scénu.
+  function fullMarket() {
     const tex = new Texture(), site: MarketSite = { parent: new Group(), plain: new Group(), tree: new Vector3(), all: marketLayout(new Vector3(), [], () => 0), stalls: [], setFew: () => {}, setOpen: () => {}, ground: () => 0, ultra: null, shown: () => true, onShown: null };
-    const market = built(site, { addMapLights: () => {}, removeMapLights: () => {} }, { wood: tex, woodNormal: tex, fir: tex, firNormal: tex });
+    const market = new UltraMarket(site, { addMapLights: () => {}, removeMapLights: () => {} }, { wood: tex, woodNormal: tex, fir: tex, firNormal: tex });
+    return { market, site };
+  }
+  // Geometrii worker počítá pro obě scény jen jednou. Každá dostane
+  // vlastní objekty geometrie, protože během stavby dopočítává obálky.
+  const plan = fullMarket().market.plan;
+  const packed = packMarket(marketShapes(plan)).shapes;
+  function geometry(market: UltraMarket) {
+    expect(market.plan).toEqual(plan);
+    return unpackMarket(packed);
+  }
+  it('stánky jsou ve třech dávkách a podrobnou podobu mají jen blízko kamery', () => {
+    const { market } = fullMarket();
+    for (const wait of market.build(geometry(market))) expect(wait).toBeUndefined();
     const batches: BatchedMesh[] = [], camera = new PerspectiveCamera(), at = market.stalls[0];
     market.root!.traverse((o) => { if ((o as BatchedMesh).isBatchedMesh) batches.push(o as BatchedMesh); });
     expect(batches).toHaveLength(3);
@@ -160,13 +188,39 @@ describe('vánoční trh Ultra', () => {
       if (d < 17) expect(n).toBeGreaterThan(far[i]); else expect(n).toBe(far[i]);
     });
   });
+  it('po nahrání na kartu nic v paměti nezůstane a výběr stánků, otevírání i záběr fungují dál', () => {
+    const { market } = fullMarket(), camera = new PerspectiveCamera(), at = market.stalls[0];
+    for (const wait of market.build(geometry(market))) expect(wait).toBeUndefined();
+    const meshes = () => { const list: Mesh[] = []; market.root!.traverse((o) => { if ((o as Mesh).isMesh) list.push(o as Mesh); }); return list; };
+    const attributes = (m: Mesh) => [...Object.values(m.geometry.attributes), ...(m.geometry.index ? [m.geometry.index] : [])] as BufferAttribute[];
+    const upload = () => { for (const a of new Set(meshes().flatMap(attributes))) if (!isReleased(a)) a.onUploadCallback(); };
+    const look = () => {
+      const shapes = [0, 60].map((up) => {
+        camera.position.set(at.x, at.y + 2 + up, at.z); camera.updateMatrixWorld(); market.root!.update(camera);
+        return meshes().map((m) => { const b = m as unknown as BatchedMesh; return b.isBatchedMesh ? market.stalls.map((_, i) => b.getGeometryRangeAt(b.getGeometryIdAt(i))!.count) : m.geometry.index?.count ?? m.geometry.attributes.position.count; });
+      });
+      const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      return [shapes, meshes().map((m) => (m as unknown as BatchedMesh).isBatchedMesh || frustum.intersectsObject(m))];
+    };
+    const both = () => [true, false].map((open) => { market.setOpen(open); return look(); });
+    const before = both();
+    expect(before[0]).not.toEqual(before[1]);
+    for (const open of [true, false]) { market.setOpen(open); upload(); }
+    expect(both()).toEqual(before);
+    for (const open of [true, false]) { market.setOpen(open); expect(meshes().filter((m) => !attributes(m).every(isReleased)).map((m) => m.name)).toEqual([]); }
+  });
+  // Pro světla stačí jeden stánek, strom a celé náměstí. Geometrii připravíme stejně jako u plného trhu.
+  const stall = { x: 0, y: 0, z: 26, heading: 0, length: 2.5, width: 3.6, bottom: 0, top: 3.3 };
+  const singlePlan = { tree: { x: 0, y: 0, z: 0 }, stalls: [stall], places: squarePlaces(new Vector3(), () => 0) };
+  const singleShapes = marketShapes(singlePlan);
   it('světla v mapě lamp platí jen v sezóně, kdy je trh vidět', () => {
     const lights = new Map<string, number>(), parent = new Group(), tex = new Texture();
     const lamps = { addMapLights: (k: string, l: unknown[]) => { lights.set(k, l.length); }, removeMapLights: (k: string) => { lights.delete(k); } };
-    const stall = { x: 0, y: 0, z: 26, heading: 0, length: 2.5, width: 3.6, bottom: 0, top: 3.3 };
     const site: MarketSite = { parent, plain: new Group(), tree: new Vector3(), all: [stall], stalls: [], setFew: () => {}, setOpen: () => {}, ground: () => 0, ultra: null, shown: () => parent.visible, onShown: null };
     const season = (on: boolean) => { parent.visible = on; site.onShown?.(); };
-    const market = built(site, lamps, { wood: tex, woodNormal: tex, fir: tex, firNormal: tex });
+    const market = new UltraMarket(site, lamps, { wood: tex, woodNormal: tex, fir: tex, firNormal: tex });
+    expect(market.plan).toEqual(singlePlan);
+    for (const wait of market.build(singleShapes)) expect(wait).toBeUndefined();
     // zapnutí Ultra v létě (režim God): trh je připravený, ale nesvítí
     season(false);
     market.install();
@@ -224,7 +278,7 @@ describe('vánoční trh Ultra', () => {
     }
     expect(marketBusy(18, 0.5)).toBeLessThan(marketBusy(18));
   });
-  it('prodavači i zákazníci mají vlasy podle vah z demografie, zrzavých je jen pár procent', () => {
+  describe.sequential('prodavači i zákazníci mají vlasy podle vah z demografie, zrzavých je jen pár procent', () => {
     const HAIR = HAIR_YOUNG, SIDE = 26, GAP = 14;
     const stalls = Array.from({ length: SIDE * SIDE }, (_, i) => ({ x: (i % SIDE) * GAP, y: 0, z: Math.floor(i / SIDE) * GAP, heading: 0, length: 2.5, width: 3.6, bottom: 0, top: 3.3 }));
     const looks = new Map<number, PersonLook>(), sellers = new Set<number>(), at = { x: 0, z: 0 };
@@ -233,23 +287,36 @@ describe('vánoční trh Ultra', () => {
     const people = new Proxy({}, { get: (_, k) => k === 'add' ? (l: PersonLook) => { looks.set(next, l); return next++; }
       : k === 'setCounter' ? (id: number) => { sellers.add(id); } : () => undefined }) as MarketCrowdContext['people'];
     const crowd = new MarketCrowd({ people, dress: () => ({ temp: 2, month: 12 }), ground: () => 0, outdoors: () => true, player: () => at, time: () => ({ hours: 18, abs: 7e6, open: true }) }, stalls);
-    for (at.z = 0; at.z < SIDE * GAP; at.z += 35) for (at.x = 0; at.x < SIDE * GAP; at.x += 35) for (let n = 0; n < 40; n++) crowd.update(n ? 0 : 1, true);
-    for (const origin of ['local', 'centre'] as const) {
-      const group = [...looks].filter(([id, l]) => sellers.has(id) === (origin === 'local') && BODIES[l.body].kind === 'adult').map(([, l]) => l.palette);
-      // různí lidé, ne tytéž postavy založené znovu
-      expect(new Set(group.map(String)).size, origin).toBeGreaterThan(600);
-      HAIR.forEach((c, h) => {
-        const want = SKIN_WEIGHTS[origin].reduce((sum, w, tone) => sum + w * HAIR_WEIGHTS[tone][h] / 100, 0);
-        const got = group.filter((p) => p[PART.HAIR] === c).length / group.length * 100;
-        expect(Math.abs(got - want), `${origin} ${c.toString(16)} ${got}`).toBeLessThan(4);
-        if (c === 0x7a3a22) { expect(got).toBeGreaterThan(0.4); expect(got).toBeLessThan(3.5); }
-      });
-      // podrobná postava odstín jen ztmaví, z hnědé ani blond zrzavou neudělá
-      for (const p of group) {
-        const c = ultraHairColor(p[PART.HAIR], p[PART.SKIN]), ratio = (v: number) => ((v >> 16) & 255) / ((v >> 8) & 255);
-        if (p[PART.HAIR] !== 0x7a3a22 && p[PART.HAIR] !== p[PART.SKIN]) expect(ratio(c)).toBeLessThan(1.75);
+    // Jediný průchod náměstím. Při výběru samotné statistiky doplníme i chybějící řádky.
+    const rows = Math.ceil(SIDE * GAP / 35);
+    function through(end: number) {
+      for (; at.z < end * 35; at.z += 35) for (at.x = 0; at.x < SIDE * GAP; at.x += 35) {
+        for (let n = 0; n < 40; n++) crowd.update(n ? 0 : 1, true);
       }
     }
+    it.each(Array.from({ length: rows }, (_, i) => i + 1))('založení postav do řady %i', row => {
+      through(row);
+      expect(at.z).toBe(row * 35);
+    });
+    it('zastoupení barev u obou skupin a podrobných postav', () => {
+      through(rows);
+      for (const origin of ['local', 'centre'] as const) {
+        const group = [...looks].filter(([id, l]) => sellers.has(id) === (origin === 'local') && BODIES[l.body].kind === 'adult').map(([, l]) => l.palette);
+        // různí lidé, ne tytéž postavy založené znovu
+        expect(new Set(group.map(String)).size, origin).toBeGreaterThan(600);
+        HAIR.forEach((c, h) => {
+          const want = SKIN_WEIGHTS[origin].reduce((sum, w, tone) => sum + w * HAIR_WEIGHTS[tone][h] / 100, 0);
+          const got = group.filter((p) => p[PART.HAIR] === c).length / group.length * 100;
+          expect(Math.abs(got - want), `${origin} ${c.toString(16)} ${got}`).toBeLessThan(4);
+          if (c === 0x7a3a22) { expect(got).toBeGreaterThan(0.4); expect(got).toBeLessThan(3.5); }
+        });
+        // podrobná postava odstín jen ztmaví, z hnědé ani blond zrzavou neudělá
+        for (const p of group) {
+          const c = ultraHairColor(p[PART.HAIR], p[PART.SKIN]), ratio = (v: number) => ((v >> 16) & 255) / ((v >> 8) & 255);
+          if (p[PART.HAIR] !== 0x7a3a22 && p[PART.HAIR] !== p[PART.SKIN]) expect(ratio(c)).toBeLessThan(1.75);
+        }
+      }
+    });
   });
   it('oblohu si materiál počítá sám jen bez mapy odlesků a kov tlumí světlo lamp', () => {
     const m = objectMaterial(new Texture(), new Texture());
@@ -274,35 +341,42 @@ describe('vánoční trh Ultra', () => {
     expect(wood).toContain(0);
     expect(wood.every((w) => w === 0 || w === 1)).toBe(true);
   });
-  it('přenos z workeru zachová geometrii, obálky, koule, světla i žárovky', () => {
-    const tree = { x: 3, y: 1, z: -2 }, stalls = marketLayout(tree, [], () => 0), places = squarePlaces(tree, () => 0), plan = { tree, stalls, places };
-    const want = marketShapes(plan), { shapes, transfer } = packMarket(marketShapes(structuredClone(plan)));
-    // předané buffery se nekopírují a žádný se neopakuje
-    expect(new Set(transfer).size).toBe(transfer.length);
-    const got = unpackMarket(structuredClone(shapes, { transfer }));
-    const same = (a: BufferGeometry, b: BufferGeometry) => {
-      expect(Object.keys(a.attributes)).toEqual(Object.keys(b.attributes));
-      for (const [k, x] of [...Object.entries(a.attributes), ['index', a.index!] as const]) {
-        const y = k === 'index' ? b.index! : b.getAttribute(k);
-        expect([x.itemSize, x.normalized, x.array.constructor.name], k).toEqual([y.itemSize, y.normalized, y.array.constructor.name]);
-        expect(Buffer.compare(Buffer.from(x.array.buffer, x.array.byteOffset, x.array.byteLength), Buffer.from(y.array.buffer, y.array.byteOffset, y.array.byteLength)), k).toBe(0);
-      }
-      expect(a.boundingBox).toEqual(b.boundingBox);
-      expect(a.boundingSphere).toEqual(b.boundingSphere);
-    };
-    for (const k of ['foliage', 'solid', 'snow'] as const) same(got.tree[k], want.tree[k]);
-    for (const k of ['solids', 'greens', 'snows'] as const) want[k].forEach((l, i) => { same(got[k][i].near, l.near); same(got[k][i].far, l.far); });
-    want.squares.forEach((q, i) => { for (const k of ['solid', 'garland', 'cover'] as const) same(got.squares[i][k], q[k]); expect(got.squares[i].lights).toEqual(q.lights); });
-    expect(got.squares[0].lights.lamp).toBeInstanceOf(Vector3);
-    expect(got.looks).toEqual(want.looks);
-    expect(got.bulbs).toEqual(want.bulbs);
-    expect(got.tree.baubles.map((b) => [b.p.x, b.p.y, b.p.z, b.r, b.color])).toEqual(want.tree.baubles.map((b) => [b.p.x, b.p.y, b.p.z, b.r, b.color]));
-  }, 20_000);
+  describe('přenos z workeru', () => {
+    let plan: MarketPlan, want: MarketShapes;
+    beforeEach(() => {
+      const tree = { x: 3, y: 1, z: -2 };
+      plan = { tree, stalls: marketLayout(tree, [], () => 0), places: squarePlaces(tree, () => 0) };
+      want = marketShapes(plan);
+    }, 20_000);
+
+    it('zachová geometrii, obálky, koule, světla i žárovky', () => {
+      const { shapes, transfer } = packMarket(marketShapes(structuredClone(plan)));
+      // předané buffery se nekopírují a žádný se neopakuje
+      expect(new Set(transfer).size).toBe(transfer.length);
+      const got = unpackMarket(structuredClone(shapes, { transfer }));
+      const same = (a: BufferGeometry, b: BufferGeometry) => {
+        expect(Object.keys(a.attributes)).toEqual(Object.keys(b.attributes));
+        for (const [k, x] of [...Object.entries(a.attributes), ['index', a.index!] as const]) {
+          const y = k === 'index' ? b.index! : b.getAttribute(k);
+          expect([x.itemSize, x.normalized, x.array.constructor.name], k).toEqual([y.itemSize, y.normalized, y.array.constructor.name]);
+          expect(Buffer.compare(Buffer.from(x.array.buffer, x.array.byteOffset, x.array.byteLength), Buffer.from(y.array.buffer, y.array.byteOffset, y.array.byteLength)), k).toBe(0);
+        }
+        expect(a.boundingBox).toEqual(b.boundingBox);
+        expect(a.boundingSphere).toEqual(b.boundingSphere);
+      };
+      for (const k of ['foliage', 'solid', 'snow'] as const) same(got.tree[k], want.tree[k]);
+      for (const k of ['solids', 'greens', 'snows'] as const) want[k].forEach((l, i) => { same(got[k][i].near, l.near); same(got[k][i].far, l.far); });
+      want.squares.forEach((q, i) => { for (const k of ['solid', 'garland', 'cover'] as const) same(got.squares[i][k], q[k]); expect(got.squares[i].lights).toEqual(q.lights); });
+      expect(got.squares[0].lights.lamp).toBeInstanceOf(Vector3);
+      expect(got.looks).toEqual(want.looks);
+      expect(got.bulbs).toEqual(want.bulbs);
+      expect(got.tree.baubles.map((b) => [b.p.x, b.p.y, b.p.z, b.r, b.color])).toEqual(want.tree.baubles.map((b) => [b.p.x, b.p.y, b.p.z, b.r, b.color]));
+    }, 20_000);
+  });
   it('dokud se trh skládá, stojí běžný; ukáže se až celý', () => {
-    const tex = new Texture(), site: MarketSite = { parent: new Group(), plain: new Group(), tree: new Vector3(), all: marketLayout(new Vector3(), [], () => 0), stalls: [], setFew: () => {}, setOpen: () => {}, ground: () => 0, ultra: null, shown: () => true, onShown: null };
-    const market = new UltraMarket(site, { addMapLights: () => {}, removeMapLights: () => {} }, { wood: tex, woodNormal: tex, fir: tex, firNormal: tex });
+    const { market, site } = fullMarket();
     let steps = 0;
-    for (const _ of market.build(marketShapes(market.plan))) {
+    for (const _ of market.build(geometry(market))) {
       steps++;
       market.install();
       expect(market.root).toBeNull();

@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Lobkowiczký palác (#1411) nad vydanými daty: líc podle OSM, uzavřená střecha, osy oken a průjezd k východní bráně.
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -99,27 +100,44 @@ describe('Lobkowiczký palác', () => {
     for (const t of [0.4, l / 2, l - 0.4]) expect(collision.inside(...on(t, 0) as [number, number], at(...on(t, 0) as [number, number]) + 0.5)).toBe(false);
     expect(walk(on(l / 2, 0), on(l / 2, 5))).toBeGreaterThan(2);
   });
-  it('plášť Ultra stojí celý před hmotou a průjezd v něm zůstává volný', () => {
-    const material = new THREE.MeshBasicMaterial(), mesh = (name: string, p: ArrayLike<number>, index?: ArrayLike<number>) => {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Float32Array.from(p), 3)); if (index) g.setIndex(Array.from(index));
-      const m = new THREE.Mesh(g, material); m.name = name; return m;
-    };
-    const m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradLobkowicz.c; MODELS.hradLobkowicz.build(m, undefined as never); const { base, fine } = m.pack();
-    const list = [mesh('hmota', castleTriangles(LOBKOWICZ, false, rec.p)!.flatMap((t) => [...t.p])), ...[base!, fine!].map((g) => mesh('plášť', Array.from({ length: g.position.length / 3 }, (_, i) => { const [x, z] = toWorld(g.position[i * 3] + cu, g.position[i * 3 + 2] + cv); return [x, g.position[i * 3 + 1], z]; }).flat(), g.index))];
-    const first = (a: P2, b: P2, y: number, far: number) => { const o = new THREE.Vector3(...[toWorld(...a)].map(([x, z]) => [x, y, z])[0] as [number, number, number]), [x, z] = toWorld(...b); return new THREE.Raycaster(o, new THREE.Vector3(x - o.x, 0, z - o.z).normalize(), 0, far).intersectObjects(list)[0]; };
-    const [hall] = castleHalls(plan.walls, LOBKOWICZ_PASSAGES), holes = hall.ends.map((e) => e.at); let checked = 0;
-    for (const p of [[...LOB_SOUTH.west, ...LOB_SOUTH.risalit.slice(1)], LOB_SOUTH.east, LOB_NORTH.gate, LOB_NORTH.street] as P2[][]) for (let i = 0; i + 1 < p.length; i++) {
-      const [a, b] = [p[i], p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n: P2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
-      for (let s = 0.45; s < l - 0.4; s += 1.1) for (let y = 60.2; y < 72.8; y += 0.85) {
-        const q: P2 = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
-        if (holes.some((h) => Math.hypot(h[0] - q[0], h[1] - q[1]) < 2.2) && y < 62) continue;
-        const hit = first([q[0] + n[0] * 1.6, q[1] + n[1] * 1.6], q, y, 4);
-        expect(hit?.object.name, `${q.map((v) => v.toFixed(1))} výška ${y.toFixed(1)}`).toBe('plášť'); checked++;
+  describe('plášť Ultra stojí celý před hmotou a průjezd v něm zůstává volný', () => {
+    function prepare() {
+      const material = new THREE.MeshBasicMaterial(), mesh = (name: string, p: ArrayLike<number>, index?: ArrayLike<number>) => {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Float32Array.from(p), 3)); if (index) g.setIndex(Array.from(index));
+        const m = new THREE.Mesh(g, material); m.name = name; return m;
+      };
+      const m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradLobkowicz.c; MODELS.hradLobkowicz.build(m, undefined as never); const { base, fine } = m.pack();
+      const list = [mesh('hmota', castleTriangles(LOBKOWICZ, false, rec.p)!.flatMap((t) => [...t.p])), ...[base!, fine!].map((g) => mesh('plášť', Array.from({ length: g.position.length / 3 }, (_, i) => { const [x, z] = toWorld(g.position[i * 3] + cu, g.position[i * 3 + 2] + cv); return [x, g.position[i * 3 + 1], z]; }).flat(), g.index))];
+      const first = (a: P2, b: P2, y: number, far: number) => { const o = new THREE.Vector3(...[toWorld(...a)].map(([x, z]) => [x, y, z])[0] as [number, number, number]), [x, z] = toWorld(...b); return new THREE.Raycaster(o, new THREE.Vector3(x - o.x, 0, z - o.z).normalize(), 0, far).intersectObjects(list)[0]; };
+      const [hall] = castleHalls(plan.walls, LOBKOWICZ_PASSAGES), holes = hall.ends.map((e) => e.at);
+      const probes: { from: P2; q: P2; y: number }[] = [];
+      for (const p of [[...LOB_SOUTH.west, ...LOB_SOUTH.risalit.slice(1)], LOB_SOUTH.east, LOB_NORTH.gate, LOB_NORTH.street] as P2[][]) for (let i = 0; i + 1 < p.length; i++) {
+        const [a, b] = [p[i], p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n: P2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+        for (let s = 0.45; s < l - 0.4; s += 1.1) for (let y = 60.2; y < 72.8; y += 0.85) {
+          const q: P2 = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
+          if (holes.some((h) => Math.hypot(h[0] - q[0], h[1] - q[1]) < 2.2) && y < 62) continue;
+          probes.push({ from: [q[0] + n[0] * 1.6, q[1] + n[1] * 1.6], q, y });
+        }
       }
+      return { first, holes, probes };
     }
-    expect(checked).toBeGreaterThan(900);
-    const [f, g] = holes, l = Math.hypot(g[0] - f[0], g[1] - f[1]), d: P2 = [(g[0] - f[0]) / l, (g[1] - f[1]) / l];
-    for (const k of [-1.2, 0, 1.2]) for (const y of [58.6, 59.6]) expect(first([f[0] - d[0] * 1.5 - d[1] * k, f[1] - d[1] * 1.5 + d[0] * k], [g[0] - d[1] * k, g[1] + d[0] * k], y, l + 3), `osa ${k}, výška ${y}`).toBeUndefined();
+    let scene: ReturnType<typeof prepare>;
+    const parts = [0, 1, 2, 3, 4, 5];
+    for (const part of parts) preparedTest(`plášť, díl ${part}`, 1, function* () {
+      const { first, probes } = scene ??= prepare();
+      expect(probes.length).toBeGreaterThan(900);
+      for (let i = part; i < probes.length; i += parts.length) {
+        if (i === part + parts.length * Math.floor(probes.length / (2 * parts.length))) yield;
+        const { from, q, y } = probes[i];
+        const hit = first(from, q, y, 4);
+        expect(hit?.object.name, `${q.map((v) => v.toFixed(1))} výška ${y.toFixed(1)}`).toBe('plášť');
+      }
+    });
+    it('volná osa průjezdu', () => {
+      const { first, holes } = scene ??= prepare();
+      const [f, g] = holes, l = Math.hypot(g[0] - f[0], g[1] - f[1]), d: P2 = [(g[0] - f[0]) / l, (g[1] - f[1]) / l];
+      for (const k of [-1.2, 0, 1.2]) for (const y of [58.6, 59.6]) expect(first([f[0] - d[0] * 1.5 - d[1] * k, f[1] - d[1] * 1.5 + d[0] * k], [g[0] - d[1] * k, g[1] + d[0] * k], y, l + 3), `osa ${k}, výška ${y}`).toBeUndefined();
+    });
   });
 
   it('zeď do Jiřské má v hotové síti Ultra na spoji polí shodné body, lampy na ní v noci nenechají ostrou hranu', () => {

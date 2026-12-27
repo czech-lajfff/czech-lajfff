@@ -91,24 +91,45 @@ describe('Černá věž a východní brána', () => {
     }
     expect(Math.min(tower, gate, fore)).toBeGreaterThan(0);
   });
-  it('plášť Ultra stojí před hmotou i s okny a průjezd v něm zůstává volný', () => {
+  function towerScene() {
     const material = new THREE.MeshBasicMaterial(), m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradCernaVez.c; MODELS.hradCernaVez.build(m, undefined as never); const pack = m.pack();
-    expect(pack.base!.index.length / 3).toBeLessThan(3000); expect(pack.triangles).toBeLessThan(16000);
     const shell = [pack.base!, pack.fine!].map((g) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: g.position.length / 3 }, (_, i) => { const [x, z] = toWorld(g.position[i * 3] + cu, g.position[i * 3 + 2] + cv); return [x, g.position[i * 3 + 1], z]; }).flat(), 3)); o.setIndex(Array.from(g.index)); const q = new THREE.Mesh(o, material); q.name = 'plášť'; return q; });
     const list = [hull(), ...shell]; list[0].name = 'hmota';
     const first = (a: P2, b: P2, y: number, far: number) => { const [x0, z0] = toWorld(...a), [x, z] = toWorld(...b); return new THREE.Raycaster(new THREE.Vector3(x0, y, z0), new THREE.Vector3(x - x0, 0, z - z0).normalize(), 0, far).intersectObjects(list)[0]; };
+    return { pack, first };
+  }
+
+  describe('plášť Ultra stojí před hmotou i s okny a průjezd v něm zůstává volný', () => {
+    let built: ReturnType<typeof towerScene>;
+    const scene = () => built ??= towerScene();
     const [{ line }] = castleHallAxes(EAST_GATE), C = Math.cos(-0.36), S = Math.sin(-0.36), back = (x: number, z: number): P2 => [(x + 1500) * C + (z + 355) * S, -(x + 1500) * S + (z + 355) * C], f = back(line[0], line[1]), g = back(line[2], line[3]);
-    let checked = 0;
+    const rays: { from: P2; q: P2; y: number }[] = [];
     for (const [p, y0, y1] of [[[...TOWER_RING, TOWER_RING[0]], 75.5, 83.4], [FORE_WALL.slice(0, 3), 58, 67.6], [EAST_RING.slice(0, 3), 54.5, 60.2]] as [P2[], number, number][]) for (let i = 0; i + 1 < p.length; i++) {
       const [a, b] = [p[i], p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n: P2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
       for (let s = 0.5; s < l - 0.4; s += 0.7) for (let y = y0; y < y1; y += 0.6) {
         const q: P2 = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
         if ([f, g].some((h) => Math.hypot(h[0] - q[0], h[1] - q[1]) < 2) && y < 58.4) continue;
-        expect(first([q[0] + n[0] * 1.5, q[1] + n[1] * 1.5], q, y, 4)?.object.name, `${q.map((v) => v.toFixed(1))} výška ${y.toFixed(1)}`).toBe('plášť'); checked++;
+        rays.push({ from: [q[0] + n[0] * 1.5, q[1] + n[1] * 1.5], q, y });
       }
     }
-    expect(checked).toBeGreaterThan(900);
-    const l = Math.hypot(g[0] - f[0], g[1] - f[1]), d: P2 = [(g[0] - f[0]) / l, (g[1] - f[1]) / l];
-    for (const k of [-1.1, 0, 1.1]) for (const y of [55.2, 56]) expect(first([f[0] - d[0] * 1.5 - d[1] * k, f[1] - d[1] * 1.5 + d[0] * k], [g[0] - d[1] * k, g[1] + d[0] * k], y, l + 3), `osa ${k}, výška ${y}`).toBeUndefined();
+
+    it('dodrží rozpočet trojúhelníků a počet paprsků', () => {
+      const { pack } = scene();
+      expect(pack.base!.index.length / 3).toBeLessThan(3000);
+      expect(pack.triangles).toBeLessThan(16000);
+      expect(rays.length).toBeGreaterThan(900);
+    });
+    const size = 300;
+    it.each(Array.from({ length: Math.ceil(rays.length / size) }, (_, i) => i))('paprsky narazí nejprve na plášť, díl %i', part => {
+      const { first } = scene();
+      for (const { from, q, y } of rays.slice(part * size, (part + 1) * size)) {
+        expect(first(from, q, y, 4)?.object.name, `${q.map((v) => v.toFixed(1))} výška ${y.toFixed(1)}`).toBe('plášť');
+      }
+    });
+    it('průjezd zůstává volný', () => {
+      const { first } = scene();
+      const l = Math.hypot(g[0] - f[0], g[1] - f[1]), d: P2 = [(g[0] - f[0]) / l, (g[1] - f[1]) / l];
+      for (const k of [-1.1, 0, 1.1]) for (const y of [55.2, 56]) expect(first([f[0] - d[0] * 1.5 - d[1] * k, f[1] - d[1] * 1.5 + d[0] * k], [g[0] - d[1] * k, g[1] + d[0] * k], y, l + 3), `osa ${k}, výška ${y}`).toBeUndefined();
+    });
   });
 });

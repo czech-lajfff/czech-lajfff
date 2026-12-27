@@ -1,7 +1,8 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect } from 'vitest';
 import { pointInRing } from '../../src/core/util';
-import { decodeTile, unpackWorldSync } from '../../src/data/worldCodec.mjs';
+import { decodeTile } from '../../src/data/worldCodec.mjs';
 import type { RoadRec } from '../../src/data/types';
 import { packArcades, unpackArcades } from '../../src/world/arcades';
 import { markArcades, type PlacedBuilding } from '../../src/world/buildingGeometry';
@@ -25,28 +26,44 @@ const KNOWN = new Set([
 
 /** Kam nejdál po cestě `line` postava dojde (index bodu), když smí uhnout do strany. */
 function walk(line: [number, number][], free: (x: number, z: number) => boolean): number {
-  const G = 0.15, key = (i: number, j: number) => `${i},${j}`;
-  const near = (x: number, z: number) => { let best = -1, d = ASIDE; line.forEach(([a, b], k) => { const l = Math.hypot(a - x, b - z); if (l <= d) { d = l; best = k; } }); return best; };
-  const seen = new Set<string>(), queue: [number, number][] = [];
+  const G = 0.15;
+  const near = (x: number, z: number) => {
+    let best = -1, d = ASIDE;
+    for (let k = 0; k < line.length; k++) {
+      const dx = line[k][0] - x, dz = line[k][1] - z;
+      if (Math.abs(dx) > d || Math.abs(dz) > d) continue;
+      const l = Math.hypot(dx, dz);
+      if (l <= d) { d = l; best = k; }
+    }
+    return best;
+  };
+  const seen = new Set<number>(), qi: number[] = [], qj: number[] = [];
   let far = -1;
   const visit = (i: number, j: number, first = false) => {
-    if (seen.has(key(i, j))) return;
+    const id = (i + 131072) * 262144 + (j + 131072);
+    if (seen.has(id)) return;
     const k = near(i * G, j * G);
     // začátek: kdekoli v průřezu na začátku cesty
-    if (k < 0 || (first && k > 3) || !free(i * G, j * G)) return;
-    seen.add(key(i, j)); queue.push([i, j]); far = Math.max(far, k);
+    if (first && k > 3) return;
+    seen.add(id);
+    if (k < 0 || !free(i * G, j * G)) return;
+    qi.push(i); qj.push(j); far = Math.max(far, k);
   };
   const i0 = Math.round(line[0][0] / G), j0 = Math.round(line[0][1] / G), r = Math.ceil(ASIDE / G);
   for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) visit(i0 + i, j0 + j, true);
-  for (let q = 0; q < queue.length; q++) { const [i, j] = queue[q]; visit(i + 1, j); visit(i - 1, j); visit(i, j + 1); visit(i, j - 1); }
+  for (let q = 0; q < qi.length; q++) { const i = qi[q], j = qj[q]; visit(i + 1, j); visit(i - 1, j); visit(i, j + 1); visit(i, j - 1); }
   return far;
 }
 
-it('žádná cesta podloubím není přehrazená stěnou ani pilířem (skutečné dlaždice)', () => {
+preparedTest('žádná cesta podloubím není přehrazená stěnou ani pilířem (skutečné dlaždice)', 7, function* () {
   const houses = new Set<number>(), ways = new Set<number>();
   const blocked: string[] = [], known: string[] = [];
-  for (const file of readdirSync(WORLD).filter((f) => /^t_/.test(f))) {
-    const tile = decodeTile(unpackWorldSync(readFileSync(WORLD + file)));
+  const files = readdirSync(WORLD).filter((f) => /^t_/.test(f));
+  const terrain = { bbox: { minX: -6000, minZ: -6000, maxX: 6000, maxZ: 6000 }, heightAt: () => 0, water: { pool: () => 0, levels: [0] } };
+  const batch = Math.ceil(files.length / 8);
+  for (const [i, file] of files.entries()) {
+    if (i > 0 && i % batch === 0) yield;
+    const tile = decodeTile(readFileSync(WORLD + file));
     const roads = (tile.roads ?? []) as RoadRec[], arcs = roads.filter(isArcade);
     if (!arcs.length) continue;
     const placed = tile.buildings.map((rec) => ({ rec, base: 0, top: rec.h })) as PlacedBuilding[];
@@ -55,7 +72,6 @@ it('žádná cesta podloubím není přehrazená stěnou ani pilířem (skutečn
     const message = structuredClone(packArcades(placed));
     const infos = placed.map(({ rec, base, top }) => ({ rec, base, top })) as PlacedBuilding[];
     unpackArcades(infos, message);
-    const terrain = { bbox: { minX: -6000, minZ: -6000, maxX: 6000, maxZ: 6000 }, heightAt: () => 0, water: { pool: () => 0, levels: [0] } };
     const c = new Collision(terrain as never, { walls: [], deckAt: () => null } as never, roads.filter((r) => r.bp && !isArcade(r)).map((r) => r.p));
     c.addTile('t', infos as never, roads);
     for (const { rec, arcades } of infos) {

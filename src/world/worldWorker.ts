@@ -1,4 +1,8 @@
+import { florencTop } from './florencMuseumPlan';
+import { tollhouseOverview } from './tollhousePlan';
+import { BURGRAVE, BURGRAVE_RIDGE } from './vysehradBurgrave';
 import { PRACHARNA, POWDER_RIDGE } from './pracharna';
+import { WIEHL } from './wiehl';
 import { LAZANSKY } from './lazanskyPalace';
 import { footDatum, roofDatum } from './terminalFacade';
 import { inRailYard } from '../roads/railYards';
@@ -33,11 +37,12 @@ import { sampleHeight, WaterMask } from './heightfield';
 import { treeInUjezdCut } from './ujezdCut';
 import { CANAL_DEPTH, canalOf, groundBefore, inCanal, type Canal } from './canal';
 import { isOpenCanopy, setCanopyHeights } from './openCanopy';
+import { stationHeight } from './prubeznaStation';
 import { markCanopies } from './canopyMarks';
 import { facadeLevels, profiledEdges } from './iprFacadeLevels';
 import { markHouseParts } from './orielParts';
 import { isCastle } from './castle/castleMesh';
-import { canopyEave, customLodPlan, facadeRoofHeight, lodWingReserve, keepIprLedge, josefovCornice, KLAROV_CORNICE, TRZISTE_CORNICE, rytirskaCornice, buildingGrid, buildTileQuadrants, markFreeEdges, markShopEdges, markGableEdges, seatParts, markArcades, buildLodGeometry, buildLodQuadrants, packWalkableRoofFaces, simplifyLodList, LOD_MIN_AREA, type PlacedBuilding } from './buildingGeometry';
+import { frontageRoadGap, canopyEave, customLodPlan, facadeRoofHeight, lodWingReserve, keepIprLedge, josefovCornice, KLAROV_CORNICE, TRZISTE_CORNICE, rytirskaCornice, buildingGrid, buildTileQuadrants, markFreeEdges, markShopEdges, markGableEdges, seatParts, markArcades, buildLodGeometry, buildLodQuadrants, packWalkableRoofFaces, simplifyLodList, LOD_MIN_AREA, type PlacedBuilding } from './buildingGeometry';
 import { isArcade, isBuildingPassage } from './passageRoad';
 import { passagePlanner } from './passagePlan';
 import { packArcades } from './arcades';
@@ -186,6 +191,7 @@ const lodRoofMap = <T>(roofs: T | undefined) => roofs && wantLod() ? roofs : und
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 const height = (x: number, z: number) => sampleHeight(terrain, x, z);
+let stationFloor: ReturnType<typeof stationHeight> | undefined;
 /** terén před zvednutím břehů Čertovky: podle něj mají střechy své kóty */
 let heightBefore = height;
 let canal: Canal | null = null;
@@ -308,7 +314,7 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
   t.buildings.forEach((rec, i) => {
     const levels = buildingLevels(rec.p, rec.id);
     infos[i * 2] = levels.base;
-    const top = rec.id === PRACHARNA ? POWDER_RIDGE : levels.max + rec.h;
+    const top = rec.id === PRACHARNA ? POWDER_RIDGE : rec.id === BURGRAVE ? BURGRAVE_RIDGE : florencTop(rec.id) ?? levels.max + rec.h;
     infos[i * 2 + 1] = top;
     placed.push({ rec, streetHeight: height, waterAt: waterAt(rec.p), bedAt, base: levels.base, top, ...(isCityWall(rec) ? { wall: { height, passages } } : {}) });
   });
@@ -321,14 +327,18 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
     const weight = roadCrowdWeight(road.name, inHistoricCore((x0 + x1) * 0.5, (z0 + z1) * 0.5), road.p, shopCrowdPlaces);
     return { ...road, crowded: weight >= SHOP_FRONTAGE_WEIGHT };
   });
-  markShopEdges(placed, t.pois, passages, shopRoads);
   // Za střechou bez stěn je průčelí domu volné, mobiliář a tabulky se jí ale dál vyhýbají.
   const grid = buildingGrid(placed), walls = buildingGrid(placed, b => isOpenCanopy(b.rec));
-  markCanopies(t, placed, walls.inOther, throughways);
+  markShopEdges(placed, t.pois, passages, shopRoads, walls);
+  markCanopies(t, placed, walls.inOther, throughways, t.tx === 11 && t.tz === 5 ? stationFloor : undefined);
   markGableEdges(placed, t.roads, walls);
   seatParts(placed);
   markHouseParts(placed, (b) => isChurchBuilding(b) || isHiddenBuilding(b) || isCastle(b.id) || isCityWall(b));
   markFreeEdges(placed, walls);
+  const streets = t.roads.filter(r => r.name && !r.bridge && !r.tunnel && r.t !== 'service');
+  for (const b of placed) if (b.freeEdges?.size) {
+    b.streetFront = edge => Number.isFinite(frontageRoadGap(b, edge, streets, placed, walls.boxes, true));
+  }
   markArcades(placed, t.roads);
   for (const b of placed) {
     if (b.wall || b.arcades || b.rec.minH || b.rec.h < 4.2 || isChurchBuilding(b.rec) || isHiddenBuilding(b.rec)) continue;
@@ -636,7 +646,7 @@ function packShops(placed: PlacedBuilding[], shops: readonly RoomShop[]): Float3
 function packShutters(placed: PlacedBuilding[]): Float32Array {
   const out: number[] = [];
   for (const building of placed) {
-    if (!building.shopPoints?.size || building.rec.minH || building.rec.id === LAZANSKY) continue;
+    if (!building.shopPoints?.size || building.rec.minH || building.rec.id === LAZANSKY || building.rec.id === WIEHL) continue;
     const ring = building.rec.p, count = ring.length / 2;
     const runs = wallRuns(ring), winding = ringArea(ring) > 0 ? 1 : -1;
     const fronts = shopFrontsForRing(ring, runs, building.shopPoints, building.arcades ?? [], building.coveredPassages ?? [], building.shopFullRuns, building.passage?.opens[0]);
@@ -864,7 +874,9 @@ function paintDetail(id: number, rect: Rect, px: number): void {
 }
 
 function lodBuildings(lt: LodData['tiles'][number]) {
-  return lt.buildings.filter(b => !isHiddenBuilding(b)).map(b => {
+  const buildings = lt.tx === -2 && lt.tz === -1
+    ? lt.buildings.concat(tollhouseOverview(lt.buildings)) : lt.buildings;
+  return buildings.filter(b => !isHiddenBuilding(b)).map(b => {
     fitMalovankaBuilding(b);
     if (isCityWall(b)) return { b, base: 0, tx: lt.tx, tz: lt.tz };
     const { base, max } = buildingLevels(customLodPlan(b.id) ?? b.p, b.id);
@@ -1058,6 +1070,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         roadAttempt = Promise.resolve(null);
         void startRoadsLoad();
         break;
+      case 'stationFloor': stationFloor = stationHeight(m.faces); break;
       case 'roofHeights': setRoofHeights(m.heights); break;
       case 'tile':
         loadingTiles++;

@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { KIND } from '../../src/roads/roadGeometry';
 import { readFileSync } from 'node:fs';
@@ -152,9 +153,11 @@ it('podlaha u nábřeží nevyčnívá z výřezu k řece ani nad ulici',()=>{
   expect(high).toBeLessThan(6.6);
 });
 
-it('na obou předpolích spojuje dlažbu a vozovku průběžná obruba',()=>{
+preparedTest('na obou předpolích spojuje dlažbu a vozovku průběžná obruba', 2, function* () {
   const material=new MeshBasicMaterial();
-  const surfaces=new RoadIndex(readRoads()).build(tile,terrain).flatMap(g=>{
+  const index=new RoadIndex(readRoads());
+  yield;
+  const surfaces=index.build(tile,terrain).flatMap(g=>{
     if(!g) return [];
     const geometry=new BufferGeometry();
     geometry.setAttribute('position',new BufferAttribute(g.position,3));
@@ -162,6 +165,7 @@ it('na obou předpolích spojuje dlažbu a vozovku průběžná obruba',()=>{
     geometry.setIndex(new BufferAttribute(g.index,1));
     return [new Mesh(geometry,material)];
   });
+  yield;
   const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0));
   const sample=(x:number,z:number)=>{
     ray.ray.origin.set(x,15,z);

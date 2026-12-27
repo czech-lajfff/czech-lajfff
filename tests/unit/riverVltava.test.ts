@@ -49,13 +49,18 @@ function areaWithId(id: number) {
   return area;
 }
 
-function inRing(x: number, z: number, p: ArrayLike<number>) {
-  let inside = false;
+// Pro všechny buňky jednoho řádku platí stejné průsečíky s hranami.
+function inRow(z: number, p: ArrayLike<number>) {
+  const crossings: number[] = [];
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
     const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    if ((zi > z) !== (zj > z)) crossings.push(((xj - xi) * (z - zi)) / (zj - zi) + xi);
   }
-  return inside;
+  return (x: number) => {
+    let inside = false;
+    for (const edge of crossings) if (x < edge) inside = !inside;
+    return inside;
+  };
 }
 
 /** buňky masky vody uvnitř plochy OSM (se středem v polygonu, případně mimo díry) a jejich úsek */
@@ -72,12 +77,16 @@ function areaCells(id: number) {
   const iz0 = Math.max(0, Math.floor((minZ - river.bbox.minZ) / cell));
   const iz1 = Math.min(labeled.nz - 1, Math.ceil((maxZ - river.bbox.minZ) / cell));
   const cells: { i: number; x: number; z: number; label: number }[] = [];
-  for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-    const i = iz * labeled.nx + ix;
-    if (!mask[i]) continue;
-    const x = river.bbox.minX + (ix + 0.5) * cell, z = river.bbox.minZ + (iz + 0.5) * cell;
-    if (!inRing(x, z, area.p) || (area.holes ?? []).some((h) => inRing(x, z, h))) continue;
-    cells.push({ i, x, z, label: labeled.labels[i] });
+  for (let iz = iz0; iz <= iz1; iz++) {
+    const z = river.bbox.minZ + (iz + 0.5) * cell;
+    const inside = inRow(z, area.p), holes = (area.holes ?? []).map(h => inRow(z, h));
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const i = iz * labeled.nx + ix;
+      if (!mask[i]) continue;
+      const x = river.bbox.minX + (ix + 0.5) * cell;
+      if (!inside(x) || holes.some(h => h(x))) continue;
+      cells.push({ i, x, z, label: labeled.labels[i] });
+    }
   }
   return { area, cells };
 }

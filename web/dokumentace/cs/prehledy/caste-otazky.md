@@ -66,7 +66,7 @@ Zatím ne.
 
 ### Sledujete mě?
 
-Ne. Simulace nemá měření návštěvnosti ani reklamy a tvoji polohu nezjišťuje. Kam se připojuje, uvádí [Soukromí v simulaci](../data/soukromi.md).
+Tebe osobně ne. Na veřejné adrese počítáme návštěvy a měříme rychlost načítání službou Cloudflare Web Analytics, bez cookies. Simulace nemá reklamy a tvoji polohu nezjišťuje. Co přesně se odesílá a kam se připojuje, uvádí [Soukromí v simulaci](../data/soukromi.md).
 
 ### Odkud mapa pochází?
 

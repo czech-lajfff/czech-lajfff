@@ -98,7 +98,7 @@ describe('gotické věže místo OSM bloků (#45)', () => {
       expect(tris, `LOD ${lod}`).toBeLessThanOrEqual(budget);
     }
   });
-  it('kolize modelů: průjezdy bran volné pro auto (r 1 m), věže plné', () => {
+  it('kolize modelů: průjezdy bran volné pro auto (r 1 m)', () => {
     // průjezd v lokálním rámci: úsečka podél osy x ve výšce z = v
     const gates: [string, number, number][] = [['oldTownBridge', 0, 2.3], ['powder', 0.1, 3], ['lesserBridge', 9, 1.5]];
     for (const [key, v, slack] of gates) {
@@ -114,15 +114,14 @@ describe('gotické věže místo OSM bloků (#45)', () => {
         }
       }
     }
-    for (const key of Object.keys(TOWER_MODELS)) {
-      // sochy ve výklencích kaple stojí 6,6 m nad zemí a kolizi drží sama kaple
-      if (key === 'holyCrossSaints') continue;
-      const k = new TowerKit();
-      TOWER_MODELS[key](k);
-      // opěráky katedrály jsou jedna spojená geometrie
-      expect(k.group.children.length, key).toBeGreaterThan(key === 'vitusButtress' ? 0 : 5);
-      expect(k.walls.length, key).toBeGreaterThan(0);
-    }
+  });
+  // Sochy ve výklencích kaple stojí 6,6 m nad zemí a kolizi drží sama kaple.
+  it.each(Object.keys(TOWER_MODELS).filter(key => key !== 'holyCrossSaints'))('kolize modelů: %s má geometrii i stěny', key => {
+    const k = new TowerKit();
+    TOWER_MODELS[key](k);
+    // opěráky katedrály jsou jedna spojená geometrie
+    expect(k.group.children.length, key).toBeGreaterThan(key === 'vitusButtress' ? 0 : 5);
+    expect(k.walls.length, key).toBeGreaterThan(0);
   });
   it('Staroměstská radniční věž: doložených 69,5 m, okna jen výjimečně a rozpočet trojúhelníků', () => {
     // torzo křídla 462411198 kreslí model radnice; dům z OSM měl 49 trojúhelníků (stěny 17 hran a plochá střecha).
@@ -220,6 +219,11 @@ describe('gotické věže místo OSM bloků (#45)', () => {
       expect(openings.filter(o => o.position.z > 7.5)).toHaveLength(3);
     }
     const v = build('vitusMain', 0);
+    const piers = build('vitusButtress', 0);
+    // Před členěním III. nádvoří 4 272 + 800 trojúhelníků.
+    expect(v.tris + piers.tris).toBeLessThanOrEqual(4272 + 800 + 6000);
+    expect(piers.k.group.children).toHaveLength(1);
+    expect(piers.tris).toBe(2720);
     expect(v.box.max.y).toBeCloseTo(96.5, 1);
     // předsazená část v obrysu OSM tělesa (jižní líc z ≈ 16 m), renesanční patro a helmice v ose rámce
     expect(v.box.max.z).toBeLessThan(16.6);

@@ -14,6 +14,7 @@ import { hiddenCapEnd } from '../../src/world/roofCapRange';
 import { solarPosition } from '../../src/city/sun';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { sampleHeight } from '../../src/world/heightfield';
+import * as iprRoofModule from '../../src/world/iprRoof';
 import { Buildings } from '../../src/world/Buildings';
 import { iprLodReserve } from '../../src/world/workerProtocol';
 import { IPR_LOD_SLACK as SLACK } from './ipr-lod-growth.mjs';
@@ -28,6 +29,16 @@ import { pointInRing } from '../../src/core/util';
 import { addShopRooms, roomShops, ROOM_STEP } from '../../src/world/shopRooms';
 import { SHOP_PACK_MIN } from '../../src/world/shopFrontPlan';
 
+const { fitIprRoof } = iprRoofModule;
+const fitted = new Map();
+function fitOnce(rec, faces, base) {
+  let known = fitted.get(rec.id);
+  if (!known || !isDeepStrictEqual(known.input, [rec, faces, base])) {
+    known = { input: structuredClone([rec, faces, base]), roof: fitIprRoof(rec, faces, base) };
+    fitted.set(rec.id, known);
+  }
+  return structuredClone(known.roof);
+}
 const inputCache = new Map();
 const read = file => {
   let bytes = inputCache.get(file);
@@ -245,6 +256,7 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
     if (file === roof && state === 'hash') new Uint8Array(bytes)[0] ^= 1;
     return new Response(bytes);
   });
+  vi.spyOn(iprRoofModule, 'fitIprRoof').mockImplementation(fitOnce);
   await importWorldWorker();
   const send = data => {
     // Po vypršení testu neposílat další požadavky do následujícího scénáře.
@@ -317,10 +329,10 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
         '-3,-1': [[5651348, 21, [4, 6, 5]], [77397, 6, []], [29112562, 9, [33, 25, 53, 4, 1]]],
         '-2,0': [[36975861, 21, []]],
         '-2,-1': [[30872470, 13, []]],
-        '-3,0': [[29169102, 5, [6]], [29169206, 1, [10]], [29169152, 10, [6]], [29169107, 3, []], [30790254, 2, [2]], [5651356, 0, []], [69196, 20, [2]]],
-        '1,0': [[30751767, 13, [10]], [30094064, 7, []], [30751773, 12, [7]], [30774546, 0, [1]]],
-        '1,-1': [[179172296, 17, [9]], [158484394, 0, []], [179172308, 0, []]],
-        '-1,-1': [[30825681, 14, [3, 4]], [141898348, 5, [9, 13]], [27820478, 8, [4, 21]], [27820691, 14, [0]]],
+        '-3,0': [[29169102, 5, [5]], [29169206, 1, [9]], [29169152, 10, [6]], [29169107, 3, []], [30790254, 2, [3]], [5651356, 0, []], [69196, 20, [3]]],
+        '1,0': [[30751767, 13, [11]], [30094064, 7, []], [30751773, 12, [7]], [30774546, 0, [1]]],
+        '1,-1': [[179172296, 17, [10]], [158484394, 0, []], [179172308, 0, []]],
+        '-1,-1': [[30825681, 14, [3]], [141898348, 5, [9, 13]], [27820478, 8, [4, 21]], [27820691, 14, [0]]],
         '0,0': [[5117185, 29, [7, 0]], [173673094, 12, []], [173673013, 2, [8, 7]], [173673110, 1, [13, 11, 14]]],
       }[key] ?? [];
       for (const [id, count, shops] of additions) {
@@ -390,7 +402,7 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       if (estimated) await checkEstimatedRows(list.find(b => b.rec.id === estimated), hidden);
       const profiled = {
         '-5,0': [[34686709, []]],
-        '-3,0': [[29169102, [6]]],
+        '-3,0': [[29169102, [5]]],
         '1,-1': [[179172310, []]],
         '-3,-1': [[77397, []]],
         '0,1': [[31516049, []], [68416, [11]], [4265915, [1]]],
@@ -399,9 +411,9 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       }[key] ?? [];
       for (const [id, shops] of profiled) await checkLocalFacade(list.find(b => b.rec.id === id), hidden, shops);
       const lower = {
-        '0,1': [5912240, [8, 0]],
+        '0,1': [5912240, [0]],
         '1,-1': [31026728, []],
-        '0,0': [34114710, [5, 17, 1]],
+        '0,0': [34114710, [5, 18, 1]],
       }[key];
       if (lower) {
         const [id, shops] = lower;
@@ -451,7 +463,10 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       // D127 nad totožným osazením, bez průkazu zakrytí terénem.
       // D192: nový díl IPR na Kampě (−2/0) skryje ve 2. kvadrantu jednu společnou stěnu dříve než D127 (D127 −2).
       // P1B-01: nové střechy na `−5/0` upravují zakrytí party walls v prvním kvadrantu.
-      const saved = { '0,0': [0, 0, 0, 0], '-3,-1': [0, 0, 0, 0], '-4,-1': [0, 0, 0, 0], '-2,0': [30, 12, 12, 20], '-5,0': [16, 0, 0, 0], '-3,0': [48, 156, 4, 58], '1,0': [56, 40, 46, 8], '-1,-1': [24, 118, 36, 54] }[key];
+      // Výlohy přemístěné z hran zakrytých sousedem již nebrání odstranění společných stěn.
+      // D127 a dodatečné skrytí IPR se měří zvlášť. Např. u 30751767 se skryje šest
+      // trojúhelníků v IPR, u 394112278 dva už v D127 (oba v prvním kvadrantu 1/0).
+      const saved = { '0,0': [0, 0, 0, 0], '-3,-1': [0, 0, 0, 0], '-4,-1': [0, 0, 0, 0], '-2,0': [32, 12, 12, 20], '-5,0': [16, 0, 0, 0], '-3,0': [54, 162, 4, 60], '1,0': [58, 40, 46, 8], '-1,-1': [24, 118, 38, 54] }[key];
       if (saved) {
         const { PartyWalls } = await import('../../src/world/iprPartyWalls');
         // Do stěn, které soused úplně zakryl, worker otevírací doby nezapisuje (nekreslí se). Společné stěny se proto srovnávají
@@ -480,7 +495,7 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
         // Kampa (1445358119, 34686458; 68821) −2 a −2 v IPR i D127, Malá Strana (73771, 518317640, 518331056) −4, Nerudova
         // (481427407, 507345084, 510783306) −2 a −2, Hradčany (28650, 559166321, 1568419100) −4 a −4 a Nové Město (559083008, 559083023, 27124725) −2 a −2.
         // Domy u vody (floodWalls.ts): stěna s kamenným soklem je po pásech, část dvojic na Kampě se proto nepotká: −2 a −4 v D127, −7 v IPR.
-        const extra = { '0,0': [0, 0, 272, 0], '-1,-1': [24, 34, 52, 118], '-3,-1': [67, 42, 179, 315], '-4,-1': [55, 4, 111, 262], '-2,0': [52, 0, 6, 18], '-5,0': [38, 5, 0, 0], '-3,0': [86, 292, 4, 93], '1,0': [60, 62, 95, 60] }[key];
+        const extra = { '0,0': [0, 0, 320, 0], '-1,-1': [24, 42, 56, 129], '-3,-1': [67, 46, 189, 327], '-4,-1': [55, 4, 121, 268], '-2,0': [52, 0, 6, 18], '-5,0': [47, 5, 0, 0], '-3,0': [86, 312, 4, 93], '1,0': [66, 64, 95, 60] }[key];
         const spy = vi.spyOn(PartyWalls.prototype, 'reduce').mockImplementation(() => {});
         try {
           const full = buildPlain(list, hidden, x, z);
@@ -574,7 +589,12 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
           spy.mockRestore();
         }
       }
-      checkStrips(key, geo, buildTileQuadrants(plain, hidden, x, z), terrain, prior, unsorted);
+      // Plot Strakovy akademie je společný oběma scénám. Původní počty
+      // samotných domů dál ověřujeme zvlášť, bez plotu a bez terénních úprav.
+      const houses = buildTileQuadrants(plain, hidden, x, z);
+      const withFence = key === '-2,-1' || key === '-2,-2';
+      checkStrips(key, geo, withFence ? buildTileQuadrants(plain, hidden, x, z, undefined, terrain) : houses,
+        terrain, prior, unsorted, withFence ? houses : undefined);
       if (key === '-3,0') {
         // Svah u bývalého kostela sv. Prokopa. Zachovat výlohu a celé
         // první patro po původní okap včetně sklonu ulice a stěn ve dvoře.
@@ -733,13 +753,14 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
             pack.mockImplementation(historical((g, walls, mx, mz, q) => strips.packJosefovLevels(g, walls, mx, mz, q, 112, 160)));
             const issued = buildTileQuadrants(d85, hidden, x, z);
             // OSM bloky Vysoké a Pinkasovy synagogy nahrazené modelem se nekreslí.
-            expect([previous, old85, issued].map(g => cornerTriangles(g))).toEqual([19171, 19214, 19154]);
+            // Po přesunu výlohy 1207831683 se v síti bez terénu rozdělí společná stěna (+2).
+            expect([previous, old85, issued].map(g => cornerTriangles(g))).toEqual([19173, 19216, 19156]);
             const unadjusted = buildTileQuadrants(previousRows, hidden, x, z);
             pack.mockImplementation(historical(strips.packJosefovLevels));
             const d87 = buildTileQuadrants(previousRows, hidden, x, z);
             for (const q of [0, 1, 2]) expect(isDeepStrictEqual(d87[q], unadjusted[q])).toBe(true);
             expect(isDeepStrictEqual(oriented(d87[3]), oriented(unadjusted[3]))).toBe(true);
-            expect([unadjusted, d87].map(g => cornerTriangles(g))).toEqual([19192, 19255]);
+            expect([unadjusted, d87].map(g => cornerTriangles(g))).toEqual([19194, 19257]);
             pack.mockImplementation(current);
             // D137 na původní sadě bez spojování nad štíty. Potom stejné
             // rozšířené osazení s úsporou i bez ní v pohledu od Klárova.
@@ -754,25 +775,27 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
             // Portál bývalé pojišťovny 479284828 (insurancePortal.ts) má z dálky 244 trojúhelníků místo 61 (zblízka 2 116) a arkýř 497894034 78 místo 13:
             // v pohledu od nároží o 248 víc, s přesným ořezem střech IPR o 234 (portál 183, arkýř 51).
             // Portál Schierova domu 479284826 (schierPortal.ts) má z dálky o 210 víc než hladký hranol.
+            // S terénem odpadnou po přesunu výloh další společné stěny (−14 v D142,
+            // −21 od D164 včetně domu 30825681). Referenční základ D137 neměníme.
             const josefovBaseCorner = 17306;
             expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z), true)).toBe(19278);
-            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z, terrain), true)).toBe(19097);
+            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z, terrain), true)).toBe(19083);
             const d142 = d164.map(b => b.rec.id === 30825681 ? { ...b, iprRoof: undefined } : b);
-            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(19161);
-            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(19313);
+            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(19147);
+            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(19292);
             flat.mockImplementation(reduce);
-            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1738);
-            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1890);
+            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1724);
+            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1869);
             const issued165 = buildTileQuadrants(d171, hidden, x, z, terrain);
-            expect(cornerTriangles(issued165.map(g => ({ ...g, trimEnds: false })), true)).toBe(josefovBaseCorner + 1943);
-            expect(cornerTriangles(issued165, true)).toBe(josefovBaseCorner + 1895);
-            expect(cornerTriangles(buildTileQuadrants(list, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 2003);
+            expect(cornerTriangles(issued165.map(g => ({ ...g, trimEnds: false })), true)).toBe(josefovBaseCorner + 1922);
+            expect(cornerTriangles(issued165, true)).toBe(josefovBaseCorner + 1874);
+            expect(cornerTriangles(buildTileQuadrants(list, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1982);
           } finally {
             layers.mockRestore();
           }
           pack.mockImplementation(historical(strips.packJosefovLevels));
           const before = buildTileQuadrants(list, hidden, x, z, terrain);
-          expect(cornerTriangles(geo, true)).toBe(17316 + 1480); // arkýř přidá se střechami IPR 29 místo 65 (−36)
+          expect(cornerTriangles(geo, true)).toBe(17318 + 1457); // arkýř přidá se střechami IPR 29 místo 65 (−36)
           expect(isDeepStrictEqual(oriented(geo[1]), oriented(before[1]))).toBe(true);
           for (const q of [0, 2, 3]) expect(isDeepStrictEqual(d111[q], before[q])).toBe(true);
         } finally {
@@ -911,9 +934,9 @@ function checkPartyWalls(full, g, saved) {
 /** nejmenší počet trojúhelníků, který v pohledu ušetří starší úpravy proti stejné scéně bez nich: 'dlaždice;x kamery' */
 const LEAST_SAVED = { '-4,0;-1628': 3500, '-3,0;-1453.6': 1700, '-3,-1;-1520': 1450, '0,0;8': 360, '-1,-1;-530': 600, '-1,-1;-62': 1150, '1,0;486': 300 };
 
-function checkStrips(key, geo, fallback, terrain, oldStrips, unsorted) {
+function checkStrips(key, geo, fallback, terrain, oldStrips, unsorted, houses) {
   const [tx, tz] = key.split(',').map(Number);
-  const [active, plain, prior, original] = [geo, fallback, oldStrips, unsorted].map(quads => {
+  const [active, plain, prior, original, housesOnly] = [geo, fallback, oldStrips, unsorted, houses].map(quads => {
     if (!quads) return null;
     const scene = new Buildings(manifest);
     // Výběr blízkých detailů přepisuje konec indexu. Pro srovnání s workerem uchovej originál.
@@ -949,13 +972,17 @@ function checkStrips(key, geo, fallback, terrain, oldStrips, unsorted) {
     // Svatý Salvátor 462522668 nemá štít měšťanského domu (−64, #1345).
     // Kryjící se stěny: +12 (#1408). Střechy členitých domů po křídlech: −707 (#1419).
     // Portál bývalé pojišťovny 479284828 z dálky (+183) a arkýř domu 497894034 (+65, #1408). Portál Schierova domu 479284826 z dálky (+210, #1408).
-    if (key === '-1,-1' && x === -530) expect(off.triangles).toBe(17316);
+    if (key === '-1,-1' && x === -530) expect(off.triangles).toBe(17318);
     // Starší úspory (řazení pásů, společné stěny) musí pořád ubírat. Dřív to hlídala podmínka, že bez nich pohled překročí
     // mez 2 000. Po spojení úlomků střech (iprRoofFaces.ts) se pod mez vejde i bez nich, proto má každý pohled vlastní nejmenší úsporu:
     // naměřenou hodnotu (24. 12. 2026) sníženou nejvýš o desetinu, u 486 i o budoucí střechy po křídlech.
     const saved = prior && (y === 67 ? 3600 : LEAST_SAVED[`${key};${x}`]);
     if (saved) expect(draw(prior, frustum).triangles - on.triangles, `${key} z [${x},${y},${z}]: starší úspory`).toBeGreaterThanOrEqual(saved);
-    if (baseline) expect(off.triangles).toBe(baseline);
+    if (baseline) {
+      const reference = housesOnly ? draw(housesOnly, frustum) : off;
+      expect(reference.triangles).toBe(baseline);
+      expect(reference.calls).toBe(calls);
+    }
     expect(off.calls).toBe(calls);
     expect(on.calls).toBe(calls);
     expect.soft(on.triangles - off.triangles, `${key} z [${x},${y},${z}]`).toBeLessThanOrEqual(2000);

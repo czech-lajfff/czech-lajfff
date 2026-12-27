@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Záběr na kajaku a raftu: tempo, dráha listu vodou, ruce na žerdi a střídání stran.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -145,15 +146,19 @@ it('na kajaku je ruka od očí dál než okraj obrazu', () => {
   avatar.dispose();
 });
 
-it('žerď ani ruce na kajaku neprojdou trupem, límcem ani šprajdou', () => {
+preparedTest('žerď ani ruce na kajaku neprojdou trupem, límcem ani šprajdou', 2, function* () {
   const { root, paddle } = kayakModel();
   paddle!.removeFromParent(); root.updateMatrixWorld(true);
   // výšky lodi v mřížce po 1 cm
   const STEP = 0.01, NX = 81, NZ = 161, tops = new Float32Array(NX * NZ).fill(-Infinity), ray = new THREE.Raycaster(), from = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
-  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-    ray.set(from.set((i - 40) * STEP, 2, (j - 80) * STEP), down);
-    tops[i + j * NX] = ray.intersectObject(root, true)[0]?.point.y ?? -Infinity;
+  for (let i = 0; i < NX; i++) {
+    if (i === Math.floor(NX / 2)) yield;
+    for (let j = 0; j < NZ; j++) {
+      ray.set(from.set((i - 40) * STEP, 2, (j - 80) * STEP), down);
+      tops[i + j * NX] = ray.intersectObject(root, true)[0]?.point.y ?? -Infinity;
+    }
   }
+  yield;
   const top = (x: number, z: number) => { const i = Math.round(x / STEP) + 40, j = Math.round(z / STEP) + 80; return i < 0 || j < 0 || i >= NX || j >= NZ ? -Infinity : tops[i + j * NX]; };
   expect(top(0, 0.6)).toBeGreaterThan(0.2);
   for (const [name, drive] of Object.entries(KAYAK_DRIVES)) {

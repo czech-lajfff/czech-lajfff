@@ -6,6 +6,7 @@ import { withNightVariant } from './nightVariant';
 import { applySnow } from './surfaceWeather';
 import * as THREE from 'three';
 import { lerp, mulberry32, smoothstep } from '../core/util';
+import { castlePath } from './castleStairs';
 import type { GameCtx } from '../core/ctx';
 import type { Coords } from '../data/types';
 import type { LoadedTile } from './WorldStream';
@@ -40,7 +41,12 @@ export function vineyardRows(ring: ArrayLike<number>, angle: number, gap = ROW_G
     }
     cuts.sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; i += 2) {
-      const a = cuts[i] + 0.4, b = cuts[i + 1] - 0.4;
+      let a = cuts[i] + 0.4, b = cuts[i + 1] - 0.4;
+      // Svatováclavská vinice sahá až do schodů. Konce řádků ustoupí
+      // za zeď včetně římsy (40 cm) a poloviční šířky listí (30 cm).
+      const onStairs = (d: number) => castlePath.locate(d * c - row * s, d * s + row * c, .7);
+      while (b - a >= 1.5 && onStairs(a)) a += .1;
+      while (b - a >= 1.5 && onStairs(b)) b -= .1;
       if (b - a >= 1.5) out.push([a * c - row * s, a * s + row * c, b * c - row * s, b * s + row * c]);
     }
   }

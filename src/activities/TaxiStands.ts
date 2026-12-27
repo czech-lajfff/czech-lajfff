@@ -43,21 +43,22 @@ function taxiSignGeometry(): MergeMesh {
     .box(0.84, 0.46, 0.025, 0, 2.16, -0.073, '#174d84');
   const white = '#fff';
   // Blokové písmo TAXI je součástí společné geometrie mobiliáře, nikoli samostatná texturovaná dávka.
-  g.box(0.16, 0.035, 0.012, -0.29, 2.27, 0.092, white).box(0.035, 0.19, 0.012, -0.29, 2.16, 0.092, white);
-  g.box(0.035, 0.20, 0.012, -0.10, 2.16, 0.092, white, 0, 0, -0.28)
-    .box(0.035, 0.20, 0.012, -0.10, 2.16, 0.092, white, 0, 0, 0.28)
-    .box(0.12, 0.03, 0.012, -0.10, 2.13, 0.092, white);
-  g.box(0.035, 0.20, 0.012, 0.09, 2.16, 0.092, white, 0, 0, -0.62)
-    .box(0.035, 0.20, 0.012, 0.09, 2.16, 0.092, white, 0, 0, 0.62);
-  g.box(0.035, 0.20, 0.012, 0.29, 2.16, 0.092, white)
-    .box(0.08, 0.03, 0.012, 0.29, 2.26, 0.092, white)
-    .box(0.08, 0.03, 0.012, 0.29, 2.06, 0.092, white);
-  // Druhá strana je zrcadlená, aby TAXI zůstalo čitelné i z protisměru.
-  const back = (w: number, h: number, x: number, y: number, rz = 0) => g.box(w, h, 0.012, -x, y, -0.092, white, 0, 0, -rz);
-  back(0.16, 0.035, -0.29, 2.27); back(0.035, 0.19, -0.29, 2.16);
-  back(0.035, 0.20, -0.10, 2.16, -0.28); back(0.035, 0.20, -0.10, 2.16, 0.28); back(0.12, 0.03, -0.10, 2.13);
-  back(0.035, 0.20, 0.09, 2.16, -0.62); back(0.035, 0.20, 0.09, 2.16, 0.62);
-  back(0.035, 0.20, 0.29, 2.16); back(0.08, 0.03, 0.29, 2.26); back(0.08, 0.03, 0.29, 2.06);
+  for (const face of [1, -1]) {
+    // Na rubu obrátíme i náklon tahů, aby nápis šel z obou stran číst zleva.
+    const stroke = (w: number, h: number, x: number, y: number, rz = 0) =>
+      g.box(w, h, 0.012, face * x, y, face * 0.092, white, 0, 0, face * rz);
+    stroke(0.16, 0.035, -0.29, 2.26);
+    stroke(0.035, 0.2, -0.29, 2.15);
+    // Nohy A se stýkají u vrcholu a pod příčkou zůstávají oddělené.
+    stroke(0.035, 0.23, -0.132, 2.16, -0.3);
+    stroke(0.035, 0.23, -0.068, 2.16, 0.3);
+    stroke(0.09, 0.03, -0.1, 2.13);
+    stroke(0.035, 0.25, 0.09, 2.16, -0.56);
+    stroke(0.035, 0.25, 0.09, 2.16, 0.56);
+    stroke(0.035, 0.2, 0.29, 2.16);
+    stroke(0.08, 0.03, 0.29, 2.26);
+    stroke(0.08, 0.03, 0.29, 2.06);
+  }
   const indexed = g.build();
   const flat = indexed.toNonIndexed();
   const pos = (flat.getAttribute('position').array as Float32Array).slice();
@@ -134,7 +135,10 @@ export class TaxiStands implements MergeSource {
     if (this.postMeshes.has(stand.data.id) || !stand.layout?.slots[0]) return;
     const slot = stand.layout.slots[0], rx = Math.cos(slot.heading), rz = -Math.sin(slot.heading);
     let x = 0, z = 0, y = 0, found = false;
-    for (const offset of [2.0, 1.35, 2.6]) {
+    // V Maiselově vede pěší trasa 1,10 m za obrubníkem. Tabuli necháme u kraje
+    // chodníku, aby kolem sloupu zůstal průchod i s rezervou na šířku postavy.
+    const offsets = stand.data.id === 'franz-kafka' ? [1.6, 1.35, 2.6] : [2, 1.35, 2.6];
+    for (const offset of offsets) {
       x = slot.x + rx * offset; z = slot.z + rz * offset;
       y = this.ctx.collision.groundAt(x, z).y;
       if (!this.ctx.collision.inside(x, z, y + 1.2)) { found = true; break; }

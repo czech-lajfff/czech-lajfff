@@ -1,3 +1,6 @@
+import { smichovJoin, vytonBank } from './vytonBank';
+import { inPrubezna, prubeznaFloor } from './prubezna';
+import { inKosarek, kosarekSurface } from './kosarekBank';
 // Čistá logika výškového pole a masky vody (bez three.js): sdílí ji hlavní vlákno (Terrain) i worker světa.
 import type { TerrainData, AreaRec } from '../data/types';
 import { SparseRaster } from './sparseRaster.mjs';
@@ -11,6 +14,17 @@ type Rect = { minX: number; minZ: number; maxX: number; maxZ: number };
  */
 type HeightGrid = Pick<TerrainData, 'x0' | 'z0' | 'cell' | 'nx' | 'nz' | 'heights' | 'cut'>;
 export function sampleHeight(d: HeightGrid, x: number, z: number): number {
+  if (d.cell === 10 && x > -480 && x < -420 && z > 2220 && z < 2300) return vytonBank(x,z,rawSurface(d,x,z));
+  if (d.cell === 10 && inKosarek(x,z)) return kosarekSurface(d,x,z,rawSurface);
+  if (d.cell === 10 && x > -890 && x < -870 && z > 2370 && z < 2410) return smichovSurface(d, x, z);
+  return fieldHeight(d, x, z);
+}
+
+function smichovSurface(d: HeightGrid, x: number, z: number) {
+  return smichovJoin(x, z, rawSurface(d, x, z), fieldHeight(d, -880, 2386.55), fieldHeight(d, -880, 2391.13));
+}
+
+function fieldHeight(d: HeightGrid, x: number, z: number) {
   if (!d.cut) return bilinear(d, x, z);
   if (inStreetCut(d.cut, x, z)) return surfaceHeight(d.cut.grid, x, z);
   const near = streetNear(d.cut, x, z), y = near < 1 ? bilinear(d, x, z) : 0;
@@ -28,6 +42,12 @@ function bilinear(d: HeightGrid, x: number, z: number): number {
 
 /** Výška povrchu tak, jak ho kreslí GPU: trojúhelníky mřížky s úhlopříčkou (i, j)–(i+1, j+1); bilineární se od ní v ohybu liší. */
 export function surfaceHeight(t: HeightGrid, x: number, z: number): number {
+  if (t.cell === 10 && x > -480 && x < -420 && z > 2220 && z < 2300) return vytonBank(x,z,rawSurface(t,x,z));
+  if (t.cell === 10 && x > -890 && x < -870 && z > 2370 && z < 2410) return smichovSurface(t, x, z);
+  if (t.cell === 10 && inPrubezna(x,z)) return prubeznaFloor(x,z,rawSurface(t,x,z));
+  return t.cell === 10 && inKosarek(x,z) ? kosarekSurface(t,x,z,rawSurface) : rawSurface(t,x,z);
+}
+function rawSurface(t: HeightGrid, x: number, z: number): number {
   const d = t.cut && inStreetCut(t.cut, x, z) ? t.cut.grid : t;
   const fx = (x - d.x0) / d.cell, fz = (z - d.z0) / d.cell;
   const ix = Math.max(0, Math.min(d.nx - 2, Math.floor(fx)));

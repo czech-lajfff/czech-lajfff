@@ -202,11 +202,15 @@ export class Input {
   /** spotřebuje stisk, aby ho ve stejném snímku nepoužil další systém */
   consume(code: string): boolean { return !this.muted && this.pressedNow.delete(code); }
 
-  endFrame(): void {
-    this.muted = false;
-    this.pressedNow.clear();
+  discardLook(): void {
     this.mouseDX = 0;
     this.mouseDY = 0;
     this.wheel = 0;
+  }
+
+  endFrame(): void {
+    this.muted = false;
+    this.pressedNow.clear();
+    this.discardLook();
   }
 }

@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { worldNear } from '../lib/worldNear';
 import { readFileSync } from 'node:fs';
 import { Scene } from 'three';
 import { outsideRoad } from '../../src/city/rainCover';
@@ -36,8 +38,8 @@ function loadTile(tx: number, tz: number): LoadedTile {
 /** Staré Město kolem radnice */
 const tile = loadTile(-1, 0);
 
-function city(doorFronts: Float32Array | undefined, source = tile, neighbors: LoadedTile[] = []) {
-  const collision = new Collision(terrain, new Bridges(base, terrain), passages), t = { ...source, doorFronts };
+function city(doorFronts: Float32Array | undefined, source = tile, neighbors: LoadedTile[] = [], bridges = new Bridges(base, terrain)) {
+  const collision = new Collision(terrain, bridges, passages), t = { ...source, doorFronts };
   collision.addTile(t.key, t.infos, t.data.roads);
   const world = { tiles: new Map([[t.key, t]]), tilesNear: () => [t, ...neighbors], onTileLoaded: [] as ((t: LoadedTile) => void)[], onTileUnloaded: [], manifest: {} };
   const ctx = { scene: new Scene(), collision, world, player: { pos: { x: 0, y: 0, z: 0 }, mode: 'foot' } } as unknown as GameCtx;
@@ -110,18 +112,31 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
   });
 
   // Pro každý vstup prohledáváme okolí samostatně se stejným dosahem i krokem.
-  const parts = [0, 1, 2];
+  const parts = Array.from({ length: 12 }, (_, i) => i);
   it.each(parts)('dveře do uzavřeného dvora se přeskočí, i když jsou přes dům nejblíž, díl %i', (part) => {
     const doors = moved.filter((_, i) => i % parts.length === part);
     expect(doors.filter(d => !leaves(now.collision, d)).map(d => `${d.buildingId}`)).toEqual([]);
   });
 
-  it('hotel v domě 31556603 zůstane na straně do ulice, ne ve dvoře 400 m², kde se dá odejít 30 m', () => {
-    const vinohrady = loadTile(0, 2), old = city(undefined, vinohrady), moved = city(vinohrady.doorFronts, vinohrady);
+  // Vinohrady a Karlín používají stejné mosty, ale samostatné kolize a dveře.
+  const bridges = new Bridges(base, terrain);
+  describe('hotel v domě 31556603 zůstane na straně do ulice, ne ve dvoře 400 m², kde se dá odejít 30 m', () => {
+    const vinohrady = loadTile(0, 2);
     const hotel = (c: ReturnType<typeof city>) => c.places.doors.find(d => d.lodging?.id === 3617305073)!;
-    expect(leaves(moved.collision, { x: 387.9, z: 1367.5 }), 'dvůr je v datech uzavřený').toBe(false);
-    expect(Math.hypot(hotel(moved).x - 387.9, hotel(moved).z - 1367.5)).toBeGreaterThan(3);
-    expect(Math.hypot(hotel(moved).x - hotel(old).x, hotel(moved).z - hotel(old).z)).toBeLessThan(13);
+    let original: Door, updated: ReturnType<typeof city>;
+    const old = () => original ??= hotel(city(undefined, vinohrady, [], bridges));
+    const moved = () => updated ??= city(vinohrady.doorFronts, vinohrady, [], bridges);
+    it('hotel má vstup už bez nakreslených dveří', () => {
+      expect(old()).toBeDefined();
+    });
+    it('nový vstup zůstává u původního a mimo dvůr', () => {
+      const door = hotel(moved());
+      expect(Math.hypot(door.x - 387.9, door.z - 1367.5)).toBeGreaterThan(3);
+      expect(Math.hypot(door.x - old().x, door.z - old().z)).toBeLessThan(13);
+    });
+    it('dvůr je v datech uzavřený', () => {
+      expect(leaves(moved().collision, { x: 387.9, z: 1367.5 })).toBe(false);
+    });
   });
 
   /** vstup podniku podle čísla z OSM */
@@ -135,8 +150,9 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
     expect([d.type, d.name, d.buildingId]).toEqual([old.type, old.name, old.buildingId]);
   });
 
+  const karlin = loadTile(1, -1);
   it('podnik ze dvora neobsadí dveře, které patří sousedovi', () => {
-    const karlin = loadTile(1, -1), c = city(karlin.doorFronts, karlin), neighbour = byPoi(c, 3756012053), museum = byPoi(c, 5604764821);
+    const c = city(karlin.doorFronts, karlin, [], bridges), neighbour = byPoi(c, 3756012053), museum = byPoi(c, 5604764821);
     expect([neighbour.x, neighbour.z].map(v => +v.toFixed(1))).toEqual([949, -284.1]);
     expect(leaves(c.collision, museum)).toBe(true);
   });
@@ -154,9 +170,15 @@ describe('vstupy u nakreslených dveří na datech Starého Města', () => {
   });
 });
 
-it('když v Podolí silnice ze sousední dlaždice sahá až k domu, ponechá značku u dveří', () => {
-  const block = loadTile(-1, 6), north = loadTile(-1, 5);
-  const { places, collision } = city(block.doorFronts, block, [north]);
+preparedTest('když v Podolí silnice ze sousední dlaždice sahá až k domu, ponechá značku u dveří', 3, function* () {
+  const block = loadTile(-1, 6);
+  yield;
+  const north = loadTile(-1, 5);
+  yield;
+  // Mosty celé Prahy trvají v CI sekundy, dlaždice potřebuje jen svoje okolí.
+  const bridges = new Bridges(worldNear(base, block.rect), terrain);
+  yield;
+  const { places, collision } = city(block.doorFronts, block, [north], bridges);
   const door = places.doors.find(d => d.poi === 1165898941)!;
   expect(door.x).toBeCloseTo(-122.520, 2);
   expect(door.z).toBeCloseTo(2997.930, 2);

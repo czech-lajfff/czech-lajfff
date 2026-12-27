@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { RoadGraph } from '../../src/roads/RoadGraph';
@@ -39,34 +40,37 @@ describe('útěk ze srazu při razii', () => {
     expect(hitsCar(c, -5, 0, -3, 0)).toBe(false);
   });
 
-  it('na všech místech nikdo neprotne stojící auto ani nevběhne do ulice a utíká z místa pryč', () => {
-    for (const site of MEET_SITES) for (const seed of [4242, 7, 99]) {
-      const { cars, people, organiser } = layoutMeet({ site, from: 0, to: 6, cars: 9, seed }), all = [organiser, ...people];
-      const boxes = cars.map((c) => ({ x: c.x, z: c.z, h: c.h, length: BODY_SPECS[c.body].length, width: BODY_SPECS[c.body].width })), lanes: FleeLane[] = [];
+  for (const site of MEET_SITES) {
+    it(`${site.street} (${site.id}) – nikdo neprotne stojící auto ani nevběhne do ulice a utíká z místa pryč`, () => {
+      const lanes: FleeLane[] = [];
       for (const e of g.edgesNear(site.x, site.z, FLEE_R, (k) => (g.allowed(k, true, 'car') || g.allowed(k, false, 'car')) && g.className(k) !== 'service_minor'))
         g.forEachSeg(e, (ax, az, bx, bz) => { lanes.push({ ax, az, bx, bz, half: g.d.ways.w[g.wayOf(e)] / 2 }); });
-      const run = escapes(site, all, world({ cars: boxes, lanes })), routes = run.map((e) => e.route), ends = routes.map((r) => r.at(-1)!);
-      ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.z - b.z), `${site.street} ${seed} konce`).toBeGreaterThan(0.6)));
-      // za běhu od sebe drží aspoň 0,8 m, i od těch, kdo ještě nevyběhli
-      let tight = { gap: Infinity, who: '' };
-      for (let t = 0; t < 30; t += 0.05) {
-        const at = all.map((p, i) => runnerAt({ from: p, ...run[i] }, t));
-        for (let i = 0; i < at.length; i++) for (let k = i + 1; k < at.length; k++) {
-          const d = Math.hypot(at[i].x - at[k].x, at[i].z - at[k].z);
-          if (d < tight.gap && (t > run[i].start || t > run[k].start)) tight = { gap: d, who: `lidé ${i} a ${k} v ${t.toFixed(1)} s` };
+      for (const seed of [4242, 7, 99]) {
+        const { cars, people, organiser } = layoutMeet({ site, from: 0, to: 6, cars: 9, seed }), all = [organiser, ...people];
+        const boxes = cars.map((c) => ({ x: c.x, z: c.z, h: c.h, length: BODY_SPECS[c.body].length, width: BODY_SPECS[c.body].width }));
+        const run = escapes(site, all, world({ cars: boxes, lanes })), routes = run.map((e) => e.route), ends = routes.map((r) => r.at(-1)!);
+        ends.forEach((a, i) => ends.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.z - b.z), `${site.street} ${seed} konce`).toBeGreaterThan(0.6)));
+        // za běhu od sebe drží aspoň 0,8 m, i od těch, kdo ještě nevyběhli
+        let tight = { gap: Infinity, who: '' };
+        for (let t = 0; t < 30; t += 0.05) {
+          const at = all.map((p, i) => runnerAt({ from: p, ...run[i] }, t));
+          for (let i = 0; i < at.length; i++) for (let k = i + 1; k < at.length; k++) {
+            const d = Math.hypot(at[i].x - at[k].x, at[i].z - at[k].z);
+            if (d < tight.gap && (t > run[i].start || t > run[k].start)) tight = { gap: d, who: `lidé ${i} a ${k} v ${t.toFixed(1)} s` };
+          }
         }
+        expect(tight.gap, `${site.street} ${seed} ${tight.who}`).toBeGreaterThan(0.8);
+        for (const e of run) expect(e.start, `${site.street} ${seed} čekání`).toBeLessThan(6);
+        all.forEach((p, i) => {
+          const route = routes[i], end = route.at(-1)!, who = `${site.street} ${seed} člověk ${i}`;
+          expect(route.length, who).toBeGreaterThan(0);
+          for (const [a, b] of legs(p, route)) for (const c of boxes) expect(hitsCar(c, a.x, a.z, b.x, b.z), who).toBe(false);
+          for (const l of lanes) if (gap(l, p.x, p.z) > l.half + 0.5) expect(nearest(p, route, l), who).toBeGreaterThan(l.half - 0.5);
+          expect(Math.hypot(end.x - site.x, end.z - site.z), who).toBeGreaterThan(20);
+        });
       }
-      expect(tight.gap, `${site.street} ${seed} ${tight.who}`).toBeGreaterThan(0.8);
-      for (const e of run) expect(e.start, `${site.street} ${seed} čekání`).toBeLessThan(6);
-      all.forEach((p, i) => {
-        const route = routes[i], end = route.at(-1)!, who = `${site.street} ${seed} člověk ${i}`;
-        expect(route.length, who).toBeGreaterThan(0);
-        for (const [a, b] of legs(p, route)) for (const c of boxes) expect(hitsCar(c, a.x, a.z, b.x, b.z), who).toBe(false);
-        for (const l of lanes) if (gap(l, p.x, p.z) > l.half + 0.5) expect(nearest(p, route, l), who).toBeGreaterThan(l.half - 0.5);
-        expect(Math.hypot(end.x - site.x, end.z - site.z), who).toBeGreaterThan(20);
-      });
-    }
-  });
+    });
+  }
 
   it('zeď oběhne, a kdo stojí v ulici, ten z ní vyběhne', () => {
     const wall: FleeWall[] = [{ ax: -10, az: 5, bx: 10, bz: 5 }, { ax: 10, az: 5, bx: 10, bz: -5 }, { ax: -10, az: 5, bx: -10, bz: -5 }], p = { x: 0, z: 2 };
@@ -98,8 +102,9 @@ describe('útěk ze srazu při razii', () => {
     expect(run(false).out.size).toBe(0);
   });
 
-  it('člověk vedle hráče vyběhne na všech místech, i když ho hráč zprvu tísní', () => {
+  preparedTest('člověk vedle hráče vyběhne na všech místech, i když ho hráč zprvu tísní', MEET_SITES.length, function* () {
     for (const site of MEET_SITES) {
+      yield;
       const { cars, people, organiser } = layoutMeet({ site, from: 0, to: 6, cars: 12, seed: 4242 }), all = [organiser, ...people];
       const boxes = cars.map((c) => ({ x: c.x, z: c.z, h: c.h, length: BODY_SPECS[c.body].length, width: BODY_SPECS[c.body].width }));
       for (const who of [0, 4, 8]) if (all[who]) for (const a of [0, 2.1, 4.2]) {

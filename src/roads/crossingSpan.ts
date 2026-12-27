@@ -123,6 +123,38 @@ export function crossingSpan(p: ArrayLike<number>, roads: readonly Lane[], trim:
   return { zebra: sliceLine(p, a, b), walk };
 }
 
+/** Široká pěší zóna může běžet podél ulice. Zkrátíme jen její příčné ústí
+ * ve společném uzlu, ve kterém vozovka pokračuje na obě strany. */
+export function pedestrianEnds(line: ArrayLike<number>, roads: readonly Lane[], halfWidth: number): ArrayLike<number>[] {
+  const lanes = nearLanes(line, roads);
+  const reach = (i: number, step: number) => {
+    const x = line[i], z = line[i + 1], dx = line[i + step] - x, dz = line[i + step + 1] - z;
+    const length = Math.hypot(dx, dz);
+    if (!length) return 0;
+    let left = false, right = false, trim = 0;
+    for (const { p, hw } of lanes) {
+      for (const k of [0, 2]) {
+        if (p[k] !== x || p[k + 1] !== z) continue;
+        const u = p[2 - k] - x, v = p[3 - k] - z, scale = length * Math.hypot(u, v);
+        if (!scale) continue;
+        const cos = Math.abs(dx * u + dz * v) / scale;
+        if (cos > 0.35) return 0; // odchylka od kolmice přes 20°, včetně pokračování ulice
+        const sin = (dx * v - dz * u) / scale;
+        if (sin < 0) left = true; else right = true;
+        // I bližší roh dlažby musí skončit mimo jízdní pruh.
+        trim = Math.max(trim, (hw + halfWidth * cos) / Math.abs(sin));
+      }
+    }
+    // Směr platí jen po první vrchol. Za ním už může dlažba vést podél ulice.
+    return left && right ? Math.min(trim, length) : 0;
+  };
+  const start = reach(0, 2), end = reach(line.length - 2, -2);
+  if (!start && !end) return [line];
+  let length = 0;
+  for (let k = 2; k < line.length; k += 2) length += Math.hypot(line[k] - line[k - 2], line[k + 1] - line[k - 1]);
+  return length - start - end > 0.3 ? [sliceLine(line, start, length - end)] : [];
+}
+
 /** části pěší cesty mimo vozovky: napříč ulicí vede vozovka, dlažba chodníku by jí jinak prosvítala. Zbytky kratší než 0,3 m vynechá. */
 export function offRoads(p: ArrayLike<number>, roads: readonly Lane[]): number[][] {
   let total = 0;

@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -85,24 +86,45 @@ it('střecha nové haly je těsně pod vozovkou Wilsonovy po celé délce a neza
   expect(roofDatum(1, 10, 14)).toBe(14);
 });
 
-it.each(['LOD0', 'LOD1', 'LOD2', 'Ultra'])('dvorana je v %s shora zepředu i ze země zavřená: paprsek nejdřív nenarazí na rub střechy ani stěny', (level) => {
+/** Jen trojúhelníky, které může zasáhnout paprsek z oka do obdélníku od (x0, y0) do (x1, y1) v rovině z. Vynechá ty, jejichž
+ * všechny vrcholy leží vně téže stěny jehlanu z oka, takže zásahy se nezmění, jen se neprochází 88 tisíc trojúhelníků pro každý paprsek. */
+function inView(position: Float32Array, index: ArrayLike<number>, eye: Vector3, [x0, y0, x1, y1]: number[], z: number): Uint32Array {
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new Vector3(x, y, z).sub(eye));
+  const middle = new Vector3((x0 + x1) / 2, (y0 + y1) / 2, z).sub(eye);
+  const planes = corners.map((c, i) => { const n = c.clone().cross(corners[(i + 1) % 4]).normalize(); return n.dot(middle) < 0 ? n.negate() : n; });
+  const outside = (n: Vector3, i: number) => n.x * (position[3 * i] - eye.x) + n.y * (position[3 * i + 1] - eye.y) + n.z * (position[3 * i + 2] - eye.z) < 0;
+  const kept: number[] = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t], b = index[t + 1], c = index[t + 2];
+    if (!planes.some((n) => outside(n, a) && outside(n, b) && outside(n, c))) kept.push(a, b, c);
+  }
+  return new Uint32Array(kept);
+}
+
+it.each(['LOD0', 'LOD1', 'LOD2', 'Ultra'])('dvorana je v %s shora zepředu i ze země zavřená: paprsek nejdřív nenarazí na rub střechy ani stěny', async (level) => {
   const material = new MeshBasicMaterial({ side: DoubleSide }), meshes: Mesh[] = [];
+  let look = (_eye: Vector3) => {};
   if (level === 'Ultra') {
     const raw = inflateSync(readFileSync(`public/models/ultra/sochy-${MODELS.fantaStation.statues}.bin`)), m = new Mason(1);
     MODELS.fantaStation.build(m, parseStatues(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer)); const base = m.pack().base!;
-    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(base.position, 3)); g.setIndex(new BufferAttribute(base.index, 1)); meshes.push(new Mesh(g, material));
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(base.position, 3)); meshes.push(new Mesh(g, material));
+    look = (eye) => { g.setIndex(new BufferAttribute(inView(base.position, base.index, eye, [-13.1, 22.5, 13.1, 30.5], -9.5), 1)); };
   } else {
     const k = new TowerKit(); k.lod = +level.slice(3); TOWER_MODELS.fantaStation(k); k.group.updateMatrixWorld(true);
     k.group.traverse((o) => { if (o instanceof Mesh) { o.material = material; meshes.push(o); } });
   }
   const bad: string[] = [], ray = new Raycaster(), target = new Vector3(); let hits = 0;
-  for (const eye of [[0, 60, -106], [45, 60, -95], [0, 1.7, -136], [-50, 1.7, -120]]) for (let x = -13; x <= 13; x += 1.3) for (let y = 22.6; y <= 30.4; y += 0.6) {
-    const from = new Vector3(...eye); ray.set(from, target.set(x, y, -9.5).sub(from).normalize());
-    const all = ray.intersectObjects(meshes, false), hit = all[0]; if (!hit) continue;
-    hits++; if (hit.face!.normal.dot(ray.ray.direction) <= 1e-4) continue;
-    // otevřený rub tenké ozdoby je v pořádku, když hned za ním stojí líc; díra je, když je za rubem prázdno
-    const face = all.find((h) => h.face!.normal.dot(ray.ray.direction) <= 1e-4);
-    if (level !== 'Ultra' || !face || face.distance - hit.distance > 1) bad.push(`${eye} → ${hit.point.toArray().map((v) => v.toFixed(1))}, líc ${face ? (face.distance - hit.distance).toFixed(1) : 'žádný'}`);
+  for (const eye of [[0, 60, -106], [45, 60, -95], [0, 1.7, -136], [-50, 1.7, -120]]) {
+    await setImmediate();
+    look(new Vector3(...eye));
+  for (let x = -13; x <= 13; x += 1.3) for (let y = 22.6; y <= 30.4; y += 0.6) {
+      const from = new Vector3(...eye); ray.set(from, target.set(x, y, -9.5).sub(from).normalize());
+      const all = ray.intersectObjects(meshes, false), hit = all[0]; if (!hit) continue;
+      hits++; if (hit.face!.normal.dot(ray.ray.direction) <= 1e-4) continue;
+      // otevřený rub tenké ozdoby je v pořádku, když hned za ním stojí líc; díra je, když je za rubem prázdno
+      const face = all.find((h) => h.face!.normal.dot(ray.ray.direction) <= 1e-4);
+      if (level !== 'Ultra' || !face || face.distance - hit.distance > 1) bad.push(`${eye} → ${hit.point.toArray().map((v) => v.toFixed(1))}, líc ${face ? (face.distance - hit.distance).toFixed(1) : 'žádný'}`);
+    }
   }
   expect(hits).toBeGreaterThan(300); expect(bad).toEqual([]);
 }, 60_000);

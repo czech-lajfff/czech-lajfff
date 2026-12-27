@@ -83,3 +83,8 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
   #dialog:has(.metro-picker) { padding: var(--s3); }
   #dialog .opts.metro-picker button.metro-destination { padding-inline: var(--s2); }
 }
+
+/* Na nízké obrazovce široký dialog zakryje jen část údajů v rozích. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #hud:has(~ #dialog:not(.hidden)) :is(#hud-top-left, #hud-vitals) { visibility: hidden; }
+}

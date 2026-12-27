@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -24,7 +25,7 @@ function posed(g: THREE.BufferGeometry, skeleton: THREE.Skeleton): THREE.BufferG
 }
 
 describe('oděv pod šálou', () => {
-  it.each(BODIES.map((b, i) => [b.id, i] as const))('%s: límec ani klopy šálou neprorážejí', async (id, index) => {
+  for (const [index, { id }] of BODIES.entries()) preparedTest(`${id}: límec ani klopy šálou neprorážejí`, 4, async function* () {
     const body = await load(id), dims = bodyDims(index), k = dims.height / 1.78, sh = body.bones[BONE.L_UPPER_ARM][1], scarf = body.parts.get('scarf')!;
     const bones = makeBones(dims), rig = extendSkeleton(bones, body.bones), root = new THREE.Group(); root.add(bones[BONE.PELVIS]);
     const rest = scarf.geometry.getAttribute('position'), used = [...new Set<number>(Array.from(scarf.index))].filter((_, i) => i % 3 === 0);
@@ -41,6 +42,7 @@ describe('oděv pod šálou', () => {
       // vnitřní díl svršku leží o 2 cm hlouběji než předek, aby jím neprorážel
       expect(moved).toBeGreaterThan(0.005); expect(moved).toBeLessThan(0.045); expect(inner).toBeLessThan(0.065);
       for (const [x, y] of [[0, 0], [0.2, 0.6]]) {
+        yield;
         bones[BONE.HEAD].rotation.set(x, y, 0); root.updateMatrixWorld(true); rig.skeleton.update();
         const cloth = posed(s, rig.skeleton), cp = cloth.getAttribute('position'), cn = cloth.getAttribute('normal');
         const through = (q: THREE.BufferGeometry) => {
@@ -84,7 +86,7 @@ describe('klopy pod šálou', () => {
     expect(g.getAttribute('aMeta')).toBeUndefined();
     expect(tuckUnderScarf(g, body.parts.get('scarf')!, body.bones[BONE.L_UPPER_ARM][1], dims.height / 1.78).getAttribute('position').count).toBe(g.getAttribute('position').count);
   });
-  it.each(BODIES.map((b, i) => [b.id, i] as const))('%s: pod smyčkou nic nečouhá před předek', async (id, index) => {
+  for (const [index, { id }] of BODIES.entries()) preparedTest(`${id}: pod smyčkou nic nečouhá před předek`, 5, async function* () {
     const body = await load(id), k = bodyDims(index).height / 1.78, sh = body.bones[BONE.L_UPPER_ARM][1];
     // kolikrát zepředu leží klopa před předkem; okraj rozevření u středu stahuje k sobě shader
     const lapels = (g: THREE.BufferGeometry) => {
@@ -98,9 +100,13 @@ describe('klopy pod šálou', () => {
       }
       return n;
     };
+    yield;
     for (const name of ['jacket', 'coat']) {
-      const g = maskedGeometry(id, name, body.parts.get(name)!, 0), before = lapels(g), after = lapels(tuckUnderScarf(g, body.parts.get('scarf')!, sh, k));
+      const g = maskedGeometry(id, name, body.parts.get(name)!, 0), before = lapels(g);
+      yield;
+      const after = lapels(tuckUnderScarf(g, body.parts.get('scarf')!, sh, k));
       expect(before).toBeGreaterThan(5); expect(after, `${name}: ${before} → ${after}`).toBeLessThanOrEqual(before * 0.35);
+      yield;
     }
   });
 });

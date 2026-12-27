@@ -1,10 +1,14 @@
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { buildMunicipalHouse } from '../../src/interiors/municipalHouse';
 import { municipalPanes } from '../../src/interiors/ultra/roomMunicipal';
 import { buildRoom } from '../../src/interiors/ultra/ultraRoom';
 
+let built: ReturnType<typeof buildMunicipalHouse>, r: ReturnType<typeof buildRoom>;
+beforeAll(() => { built = buildMunicipalHouse(() => {}, false); }, 5000);
+beforeAll(() => { r = buildRoom('municipal', built.ultra!); }, 5000);
+
 it('Obecní dům v Ultra: platná geometrie, do výšky hráče jen na kolizích běžné podoby', () => {
-  const built = buildMunicipalHouse(() => {}, false), r = buildRoom('municipal', built.ultra!), wrong: string[] = [];
+  const wrong: string[] = [];
   const boxes = (built.collision as unknown as { boxes: { x0: number; x1: number; z0: number; z1: number }[] }).boxes;
   let triangles = 0;
   for (const b of [r.shell, r.solid, r.glass, r.lamps]) {
@@ -25,5 +29,5 @@ it('Obecní dům v Ultra: platná geometrie, do výšky hráče jen na kolizích
   console.log(triangles);
   expect(triangles).toBeLessThan(1_800_000);
   expect(r.lights.length).toBeLessThanOrEqual(8);
-  for (const g of municipalPanes()) for (const v of g.getAttribute('position').array) expect(Number.isFinite(v)).toBe(true);
+  for (const g of municipalPanes()) expect(g.getAttribute('position').array.every(Number.isFinite)).toBe(true);
 });

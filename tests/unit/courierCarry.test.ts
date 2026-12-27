@@ -1,7 +1,8 @@
+import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BAG_HANDLE, PARCEL_BOTTOM, courierParcel, layHandle, type ParcelKind } from '../../src/activities/courierBag';
 import { setUltraPeople } from '../../src/people/ultra/ultraFlag';
 import { FINGER_ENDS, ultraBone } from '../../src/people/ultra/ultraRig';
@@ -9,6 +10,9 @@ import { Courier } from '../../src/activities/Courier';
 import { BONE } from '../../src/player/avatarPose';
 import { BODIES, CUT, archetypeIndex } from '../../src/people/archetypes';
 import { Avatar, type AvatarOpts } from '../../src/player/Avatar';
+
+// Souborem prochází jediný worker. Mezi výpočty musí převzít odpovědi Vitestu.
+afterEach(async () => { await setImmediate(); });
 
 const settle = (a: Avatar, speed: number, frames = 60) => { for (let i = 0; i < frames; i++) a.animate(1 / 60, speed); a.root.updateMatrixWorld(true); };
 

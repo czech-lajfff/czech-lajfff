@@ -1,0 +1,13 @@
+{
+  "license": "CC BY 4.0",
+  "attribution": "datový podklad © IPR Praha",
+  "source": "https://www.arcgis.com/home/item.html?id=70975fc2999e4af7a0584b23be2c8e4d",
+  "modified": "BD3_Prah61.shp, odečet 26. 12. 2026. Kóty Bpv v metrech. Střed 9813–9824, západní křídlo 57004–57008, východní 57013–57017. Horní hrana atiky sjednocena podle nejvyššího rohu.",
+  "centreEave": 211.43,
+  "pediment": 213.91,
+  "backRidge": 213.50,
+  "wingEave": 207.26,
+  "attic": 208.20,
+  "west": [210.45,210.43],
+  "east": [209.95,209.99]
+}

@@ -47,3 +47,17 @@
   #bigmap-legend { top: auto; bottom: 34px; width: calc(100% - 16px); max-height: 30%; }
   #bigmap-attribution { max-width: 100%; }
 }
+
+/* Větší cíle na dotykové mapě. Místo pro ně bereme z mezer uvnitř legendy. */
+body.touch .map-nav-button { min-width: 44px; min-height: 44px; }
+body.touch #bigmap-legend summary { box-sizing: border-box; min-height: 44px; padding-block: 10px; }
+body.touch #bigmap-attribution-link { display: inline-flex; align-items: center; min-height: 44px; }
+body.touch #bigmap-attribution { padding-block: 0; }
+body.touch #bigmap-legend { padding-block: 6px; }
+body.touch #bigmap-legend h2 { margin-bottom: 2px; }
+body.touch #bigmap-legend details { margin-top: 0; }
+body.touch #bigmap-legend .map-keys { margin-top: 0; padding-top: 3px; }
+body.touch .map-nav { gap: 3px; }
+@media (max-width: 560px) and (orientation: portrait) {
+  body.touch #bigmap-legend { bottom: 52px; }
+}

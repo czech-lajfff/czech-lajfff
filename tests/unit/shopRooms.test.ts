@@ -1,4 +1,5 @@
 // Vnitřek a svícení výloh bez Ultra: otevírací doba nejbližšího podniku, kód v délce podél zdi a jeho čtení v shaderu.
+import { preparedTest } from '../lib/preparedTest';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import SHOP_HOURS from '../../src/data/shopHours.json';
@@ -95,10 +96,15 @@ describe('otevírací doba výloh bez Ultra', () => {
     expect(openRoomFronts({ ...front, rooms }, openRooms([4, 0]))).toEqual([]);
   });
 
-  it('data odpovídají dlaždicím a zavírací hodině z Ultra', () => {
+  preparedTest('data odpovídají dlaždicím a zavírací hodině z Ultra', 4, function* () {
     const table = loadShops(), lines = SHOP_HOURS as Record<string, string>;
+    yield;
+    const list = [...shopTiles()];
+    yield;
     let all = 0, near = 0, tiles = 0, late = 0;
-    for (const { key, pois: own } of shopTiles()) {
+    const third = Math.ceil(list.length / 3);
+    for (const [i, { key, pois: own }] of list.entries()) {
+      if (i && i % third === 0) yield;
       const line = tileLine(own, table), known = own.filter((p) => roomShops([p]).length);
       expect(lines[key] ?? '', key).toBe(line);
       if (line) tiles++;

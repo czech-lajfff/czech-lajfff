@@ -2,6 +2,8 @@
 // přechodů po dlaždicích a úseky vzdáleného nočního provozu (F5 A4).
 // Běží ve workeru silnic (roadsWorker.ts), aby po načtení roads.bin nezdržela snímek (#89); bez workeru
 // záložně na hlavním vlákně. Čistá logika bez three.js a DOM.
+import { closeCharlesGate } from '../world/charlesTerracePaths';
+import { fitUnderpassLinks } from './underpassLinks';
 import { fitLetnaTunnel, fitLetnaPathGraph } from './letnaPortal';
 import { decodeRoads, type RoadGraphData } from '../data/roadCodec.mjs';
 import type { RoadFiles } from './roadTimeout';
@@ -41,6 +43,8 @@ export function prepareRoads({ buf, levels }: RoadFiles): RoadsPrep {
   const d = decodeRoads(buf, levels);
   fitLetnaTunnel(d);
   fitLetnaPathGraph(d);
+  closeCharlesGate(d);
+  fitUnderpassLinks(d);
   const t1 = performance.now();
   const index = buildGraphIndex(d);
   const t2 = performance.now();

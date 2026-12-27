@@ -10,7 +10,7 @@ import { DUTY_TERMS, STATION_RADIUS, advanceDuty, callAttempted, dutyPay, newDut
 
 export type { DutyKind } from './serviceDutyLogic';
 
-export interface DutySlot { x: number; z: number; h: number }
+export interface DutySlot { x: number; y?: number; z: number; h: number }
 
 /** Složka, u které jde sloužit. Během služby neplatí za jednotlivé výjezdy a do kariéry je píše s `pay: 0`. */
 export interface DutyHost {

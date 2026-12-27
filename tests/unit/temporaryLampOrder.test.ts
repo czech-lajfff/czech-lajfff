@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Lampy kolem dočasných ploch nesmějí záviset na pořadí dlaždic ani na tom, zda už plocha stojí (stěny kluziště a trhu
 // přibudou, až když se hráč přiblíží). Skutečné dlaždice a skutečné kolize, bez budov.
 import { existsSync, readFileSync } from 'node:fs';
@@ -69,12 +70,13 @@ function layout(tiles: string[], walls: Seg[], wallsAt: number, reload?: string)
 }
 
 describe('lampy u dočasných ploch nezávisejí na pořadí načtení', () => {
-  it.each(places)('$name', ({ name, walls }) => {
+  for (const { name, walls } of places) preparedTest(`'${name}'`, 1, function* () {
     const tiles = tilesOf(name), reversed = [...tiles].reverse(), expected = layout(tiles, walls, -1);
     expect(expected.length).toBeGreaterThan(10);
     expect(layout(reversed, walls, -1)).toEqual(expected);
     expect(layout(tiles, walls, 0)).toEqual(expected);
     expect(layout(reversed, walls, 0)).toEqual(expected);
+    yield;
     // plocha stojí a sousední dlaždice se načte znovu
     for (const key of tiles) expect(layout(tiles, walls, tiles.length, key)).toEqual(expected);
     expect(expected.filter((p) => { const [x, z] = p.split(',').map(Number); return temporarySiteAt(x, z); })).toEqual([]);

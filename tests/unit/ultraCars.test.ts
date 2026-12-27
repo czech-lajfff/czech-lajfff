@@ -85,8 +85,8 @@ describe('karoserie Ultra', () => {
     }
   });
 
-  it.each(['near', 'mid', 'far'] as const)('značky vpředu i vzadu nic nezakrývá: %s', (level) => {
-    for (const body of SHELL_BODIES) {
+  function checkPlates(level: ShellLevel, bodies: readonly (typeof SHELL_BODIES)[number][]) {
+    for (const body of bodies) {
       const { position: p, index, aMat } = shell(body, level).solid, plate = (v: number) => (aMat[v] & 127) === MAT.PLATE;
       for (const dir of [1, -1]) {
         let y0 = Infinity, y1 = -Infinity, z = 0;
@@ -113,7 +113,9 @@ describe('karoserie Ultra', () => {
         expect(covered, `${body} ${dir > 0 ? 'vpředu' : 'vzadu'}`).toEqual([]);
       }
     }
-  });
+  }
+  it.each(SHELL_BODIES)('značky vpředu i vzadu nic nezakrývá: near, %s', body => checkPlates('near', [body]));
+  it.each(['mid', 'far'] as const)('značky vpředu i vzadu nic nezakrývá: %s', level => checkPlates(level, SHELL_BODIES));
 
   it('zadní svítilny jsou i ve středním modelu vidět zezadu', () => {
     for (const [body, s] of mid) {
@@ -169,13 +171,14 @@ describe('karoserie Ultra', () => {
     }
   });
 
-  it('podrobný model je platný a podstatně jemnější než střední', () => {
-    for (const body of ['ambulance', 'fire', 'police'] as const) {
-      const s = detailed.get(body)!, n = (s.solid.index.length + s.glass.index.length) / 3;
-      valid(s);
-      expect(n, body).toBeGreaterThan(30_000); expect(n, body).toBeLessThan(190_000);
-      expect(s.solid.aMat.includes(MAT.BEACON), body).toBe(true);
-    }
+  it.each(['ambulance', 'fire', 'police'] as const)('podrobný model %s je platný a drží rozpočet', body => {
+    const s = detailed.get(body)!, n = (s.solid.index.length + s.glass.index.length) / 3;
+    valid(s);
+    expect(n, body).toBeGreaterThan(30_000); expect(n, body).toBeLessThan(190_000);
+    expect(s.solid.aMat.includes(MAT.BEACON), body).toBe(true);
+  });
+
+  it('podrobný model kombi je platný a podstatně jemnější než střední', () => {
     const near = detailed.get('estate')!;
     valid(near);
     expect(near.solid.index.length).toBeGreaterThan(mid.get('estate')!.solid.index.length * 4);

@@ -181,6 +181,9 @@ export class Rink implements MergeSource {
     return on;
   }
 
+  /** kreslí se ledová plocha, která v Ultra zrcadlí? */
+  get iceVisible(): boolean { return this.ice.mesh.visible; }
+
   update(dt: number): void {
     const { ctx } = this.a, p = ctx.player.pos, cam = ctx.camera.position;
     const dist = Math.hypot(cam.x - this.center.x, cam.z - this.center.z);

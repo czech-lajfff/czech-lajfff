@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { TREE_KINDS } from '../../src/world/treeKinds';
 import { TREE_SHAPE } from '../../src/world/treeShapes';
@@ -93,14 +94,19 @@ describe('stromy Ultra', () => {
     }
   });
 
-  it('listnatá větvička nevyplní celé pole, jinak by karta z deseti metrů vypadala jako jeden obří list', () => {
-    const kinds = ['lipa', 'jirovec', 'platan', 'javor', 'dub', 'akat'] as const, a = drawTwigAtlas(kinds), n = TWIG_CELL >> 3;
-    for (const kind of kinds) {
-      const [cx, cy] = twigCell(kind);
-      let full = 0;
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (a.leaf[3][((cy * n + y) * (a.width >> 3) + cx * n + x) * 4 + 3] > 84) full++;
-      expect(full / n / n, kind).toBeLessThan(0.4);
-      expect(full / n / n, kind).toBeGreaterThan(0.2);
+  preparedTest('listnatá větvička nevyplní celé pole, jinak by karta z deseti metrů vypadala jako jeden obří list', 2, function* () {
+    const n = TWIG_CELL >> 3;
+    // každý druh má v atlasu vlastní pole, dvě trojice proto dají stejný obraz jako všech šest najednou
+    for (const kinds of [['lipa', 'jirovec', 'platan'], ['javor', 'dub', 'akat']] as const) {
+      const a = drawTwigAtlas(kinds);
+      yield;
+      for (const kind of kinds) {
+        const [cx, cy] = twigCell(kind);
+        let full = 0;
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (a.leaf[3][((cy * n + y) * (a.width >> 3) + cx * n + x) * 4 + 3] > 84) full++;
+        expect(full / n / n, kind).toBeLessThan(0.4);
+        expect(full / n / n, kind).toBeGreaterThan(0.2);
+      }
     }
   });
 

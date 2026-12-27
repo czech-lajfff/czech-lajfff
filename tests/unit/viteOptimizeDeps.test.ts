@@ -33,13 +33,30 @@ describe('předpřipravené závislosti vývojového serveru', () => {
       const e = () => import('e/sub.js'); export { f } from 'f';`)).toEqual(['a', 'e/sub.js', 'f']);
   });
 
-  it('seznam obsahuje každý balíček ze src, jinak by Vite uprostřed testu znovu načetl stránku', () => {
-    const used = new Set<string>();
-    for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
-      if (!/\.(ts|mjs)$/.test(file) || /\.(d|test)\.m?[tj]s$/.test(file)) continue; // testy leží i v src
-      for (const name of runtimePackages(readFileSync(resolve(src, file), 'utf8'), file)) used.add(name);
+  describe.sequential('seznam obsahuje každý balíček ze src, jinak by Vite uprostřed testu znovu načetl stránku', () => {
+    const parts = [0, 1, 2, 3, 4, 5, 6, 7];
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).sort();
+    const included = [...(config.optimizeDeps?.include ?? [])].sort();
+    const results = new Map<number, Set<string>>();
+    function packages(part: number) {
+      const cached = results.get(part);
+      if (cached) return cached;
+      const used = new Set<string>();
+      for (let i = part; i < files.length; i += parts.length) {
+        const file = files[i];
+        if (!/\.(ts|mjs)$/.test(file) || /\.(d|test)\.m?[tj]s$/.test(file)) continue; // testy leží i v src
+        for (const name of runtimePackages(readFileSync(resolve(src, file), 'utf8'), file)) used.add(name);
+      }
+      results.set(part, used);
+      return used;
     }
-    expect([...used].sort()).toEqual([...(config.optimizeDeps?.include ?? [])].sort());
+    it.each(parts)('importy v části %i', part => {
+      expect([...packages(part)].filter(name => !included.includes(name))).toEqual([]);
+    });
+    it('souhrn všech importů přesně odpovídá konfiguraci', () => {
+      const used = new Set(parts.flatMap(part => [...packages(part)]));
+      expect([...used].sort()).toEqual(included);
+    });
   });
 
   it('neprochází cizí stránky v tools', () => {

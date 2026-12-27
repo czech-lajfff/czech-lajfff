@@ -68,7 +68,9 @@ describe('Pražský hrad podle castlePlan.ts', () => {
     // Vikářská, Jiřská, Zlatá ulička
     for (const id of [28650, 628001627, 3367881, 26426932, 26426915, 1568419041]) expect(marked).not.toContain(id);
     expect(marked.filter((id) => palace(id) || CASTLE_PARTS.has(id))).toEqual([]);
-    for (const id of [92531, 440126187, 93075]) expect(marked).toContain(id);
+    // Terasa U Zlaté studně je ve 4. patře, původní výloha byla ve společné zdi s 92531.
+    expect(marked).not.toContain(440126187);
+    for (const id of [92531, 93075, 30765450]) expect(marked).toContain(id);
   });
   it('shader průčelí nepojmenuje proměnnou vyhrazeným slovem GLSL, jinak by se nepřeložily fasády celého města', () => {
     const reserved = 'long|short|double|half|fixed|unsigned|input|output|filter|common|partition|active|asm|class|union|enum|typedef|template|this|resource|goto|inline|noinline|public|static|extern|external|interface|superp|sizeof|cast|namespace|using|patch|sample|subroutine|coherent|volatile|restrict|readonly|writeonly|atomic_uint|attribute|varying|noperspective|hvec[234]|dvec[234]|fvec[234]|sampler3DRect|texture';
@@ -110,7 +112,11 @@ describe('Pražský hrad podle castlePlan.ts', () => {
       expect(tris.filter(t => t.p.includes(48) && t.p.includes(64.2))).toHaveLength(10);
       expect(tris.filter(t => t.p[1] === 68.9 && t.p[4] === 68.9 && t.p[7] === 68.9)).toHaveLength(4);
     }
-    expect(near.index.length / 3 - terraces.flat().length - gate - portico.length - balcony.length - chapel[0] - passage[0] - lobkowicz[0] - east[0] - halls).toBeLessThanOrEqual(771 + 18 * 18 + 30 + 56);
+    // Jiřská: 18 mříží po jedenácti pásech, 75 kvádrů, zeď a krycí deska (2 bloky) a zábradlí (7 bloků).
+    const street = castlePlates(PALACE_PARTS.get(28649)!().plates!).length;
+    expect(street).toBe(18 * 11 * 2 + 75 * 2);
+    expect(PALACE_PARTS.get(28649)!().blocks).toHaveLength(9);
+    expect(near.index.length / 3 - street - 90 - terraces.flat().length - gate - portico.length - balcony.length - chapel[0] - passage[0] - lobkowicz[0] - east[0] - halls).toBeLessThanOrEqual(771 + 18 * 18 + 30 + 56);
     const faces = placed.flatMap(({ rec }) => castleTriangles(rec.id, true, rec.p) ?? []);
     const stacks = faces.filter(t => t.p.includes(99.2) && t.p.includes(95.5));
     const attic = faces.filter(t => t.color === '#ebe2cc' && t.p.includes(79.3));
@@ -127,6 +133,7 @@ describe('Pražský hrad podle castlePlan.ts', () => {
       const ys = [...g.position].filter((_, i) => i % 3 === 1);
       expect(Math.max(...ys)).toBeCloseTo(148.9, 1);
       expect(ys.some((y) => Math.abs(y - 123.3) < 0.01)).toBe(true);
+      expect(ys.filter((y) => Math.abs(y - 116) < 0.01)).toHaveLength(16 * 4); // čtyři stěny každé fiály sdílejí špičku
     }
   });
 
@@ -147,7 +154,7 @@ describe('Pražský hrad podle castlePlan.ts', () => {
       const { walls, slopes } = part().far;
       for (const { p, top, front } of walls) {
         if (id === 28649 && top === 76.4) continue; // sloupy a zadní zeď končí pod deskou
-        if (front !== FRONT.south && front !== FRONT.ladies && front !== FRONT.plain && p[0][0] !== -167 && p[0][0] !== -114.5) continue;
+        if (front !== FRONT.south && front !== FRONT.ladies && front !== FRONT.ladiesStreet && front !== FRONT.plain && p[0][0] !== -167 && p[0][0] !== -114.5) continue;
         for (let i = 0; i + 1 < p.length; i++) for (let k = 0; k <= 8; k++) {
           const u = p[i][0] + (p[i + 1][0] - p[i][0]) * k / 8, v = p[i][1] + (p[i + 1][1] - p[i][1]) * k / 8;
           let best = Infinity;

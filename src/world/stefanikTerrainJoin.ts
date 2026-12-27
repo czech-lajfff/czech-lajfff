@@ -1,3 +1,6 @@
+import { smichovJoinArea, vytonBankArea } from './vytonBank';
+import { stationArea } from './prubezna';
+import { kosarekArea, terrainCell } from './kosarekBank';
 import { vysehradBankAreas, bankHeight, bankNormal, type BankPart } from './vysehradBank';
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute } from 'three';
 import type { TerrainData } from '../data/types';
@@ -31,34 +34,19 @@ const bridgeAreas = [
 ];
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + t * (b.x - a.x), z: a.z + t * (b.z - a.z) });
 
-// Stejný řez i u souseda přes úhlopříčku a přes hranici buňky DMR.
-function split(poly: Point[], cut: Cut) {
-  const left: Point[] = [], right: Point[] = [];
-  let a = poly.at(-1)!;
-  for (const b of poly) {
-    const da = cut(a), db = cut(b);
-    if (da * db < 0) {
-      const v = mix(a, b, da / (da - db));
-      left.push(v);
-      right.push(v);
-    }
-    if (db <= 0) left.push(b);
-    if (db >= 0) right.push(b);
-    a = b;
-  }
-  return [left, right].filter(p => p.length >= 3);
-}
-
-/** Části jediné sítě terénu u mostu a volitelně také u Vyšehradu. */
-function joinAreas(bank?: BankPart) {
+/** Části jediné sítě terénu u mostu a volitelně také na nábřeží. */
+function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna', vyton = false): typeof bridgeAreas {
+  if (vyton) return [...joinAreas(bank), vytonBankArea, smichovJoinArea];
+  if (bank === 'prubezna') return [stationArea];
   if (!bank) return bridgeAreas;
+  if (bank === 'kosarek') return [...bridgeAreas, kosarekArea];
   const [northBank,southBank] = vysehradBankAreas;
   return [...bridgeAreas,...(bank==='both' ? vysehradBankAreas : [bank==='north' ? northBank : southBank])];
 }
 
 /** Výšky terénu u mostu navazují na ulici i tam, kde leží nad zemí. */
-export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart) {
-  const areas = joinAreas(bank);
+export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart | 'kosarek' | 'prubezna', vyton = false) {
+  const areas = joinAreas(bank,vyton);
   if (d.cell !== step || d.x0 % step || d.z0 % step) throw Error('Jiná mřížka DMR.');
   const heightAt = (x: number, z: number) => sampleHeight(street, x, z);
   const { deckAt } = stefanikProfile({ waterLevelAsl: d.waterLevelAsl, heightAt });
@@ -128,10 +116,7 @@ export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart)
   }
   for (const { x0, x1, z0, z1, cuts } of areas) {
     for (let z = z0; z < z1; z += step) for (let x = x0; x < x1; x += step) {
-      const a = { x, z }, b = { x: x + step, z }, c = { x: x + step, z: z + step }, e = { x, z: z + step };
-      let fields = [[a, e, c], [a, c, b]];
-      for (const cut of cuts) fields = fields.flatMap(poly => split(poly, cut));
-      for (const poly of fields) fill(poly);
+      for (const poly of terrainCell(x,z,cuts)) fill(poly);
     }
   }
   const geo = new BufferGeometry();
@@ -143,6 +128,7 @@ export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart)
   const result = stefanikGround(geo, bank ? (x,z) => vysehradBankAreas.some(
     a => x>a.x0 && x<a.x1 && z>a.z0 && z<a.z1) : undefined);
   result.userData.bank = bank;
+  result.userData.vyton = vyton;
   if (bank) {
     const {position, normal} = result.attributes;
     for (let i=0;i<position.count;i++) {
@@ -159,7 +145,7 @@ export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart)
  * znamená hotovou pozici a normálu, viz smlouva s shaderem v dokumentaci.
  */
 export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: number, cz: number, scale: number) {
-  const areas = joinAreas(join.userData.bank);
+  const areas = joinAreas(join.userData.bank,join.userData.vyton);
   const pos = base.getAttribute('position'), patch = join.getAttribute('position');
   const src = base.index!.array;
   const ends = base.userData.levelEnd as number[];

@@ -174,9 +174,10 @@ export class SettingsMenu {
       const end = body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
       const passed = items.filter(({ section }) => section.offsetTop <= body.scrollTop + 40);
       const next = chosen?.button ?? (end ? items[items.length - 1] : passed[passed.length - 1] ?? items[0]).button;
-      if (next === current) return;
-      current = next;
-      for (const { button } of items) button.setAttribute('aria-current', String(button === current));
+      if (next !== current) {
+        current = next;
+        for (const { button } of items) button.setAttribute('aria-current', String(button === current));
+      } else if (!document.body.classList.contains('touch')) return;
       // na telefonu je rozcestník vodorovný a označený oddíl může být za okrajem
       const n = nav.getBoundingClientRect(), b = next.getBoundingClientRect();
       nav.scrollLeft += Math.min(0, b.left - n.left) || Math.max(0, b.right - n.right);

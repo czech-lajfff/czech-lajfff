@@ -1,4 +1,6 @@
 // Průchody Hradem nad vydanými daty: osy z OSM, skutečné otvory v hmotě i v plášti Ultra a uzavřená chodba mezi nimi.
+import { preparedTest } from '../lib/preparedTest';
+import { inStages } from '../lib/inStages';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import * as THREE from 'three';
@@ -69,8 +71,18 @@ describe('průchody Hradem', () => {
       for (const { at } of ends) expect(Math.abs((at[0] - a[0]) * (b[1] - a[1]) - (at[1] - a[1]) * (b[0] - a[0])) / l, `cesta ${way}`).toBeLessThan(0.8);
     }
   });
-  it.each(LEVELS)('zepředu je vidět skrz na druhé nádvoří (%s)', (_, list) => {
+  it.each(LEVELS)('z I. nádvoří je v ose Matyášovy brány vidět až přes druhý dvůr (%s)', (_, list) => {
+    const eye = new THREE.Vector3(-1645, 73.5, -248);
+    const hall = palaceHalls().find(h => h.way === 26426943)!;
+    const axis = world(hall.ends[0].at, eye.y).sub(eye);
+    const hit = cast(eye, axis, list);
+    // Od ústí na II. nádvoří zbývá k protějšímu křídlu přes 40 m.
+    expect(hit?.distance).toBeGreaterThan(axis.length() + 35);
+  });
+
+  for (const [level, list] of LEVELS) preparedTest(`zepředu je vidět skrz na druhé nádvoří (${level})`, palaceHalls().length * 3, function* () {
     for (const { way, ends: [p, q], crown } of palaceHalls()) for (const k of [-1.2, 0, 1.2]) for (const h of k ? [0.5, 1.7, 2.2] : [0.5, 1.7, 3]) for (const [s, e] of [[p, q], [q, p]]) {
+      if (h === 0.5 && s === p) yield;
       // rovnoběžně s chodbou od 3 m před otvorem po 3 m za druhým
       const d = [e.at[0] - s.at[0], e.at[1] - s.at[1]], l = Math.hypot(...d), n: P2 = [-d[1] / l * k, d[0] / l * k];
       const from = mix(s.at, e.at, -3 / l), to = mix(s.at, e.at, 1 + 3 / l), y = Math.max(s.floor, e.floor) + h;
@@ -79,8 +91,8 @@ describe('průchody Hradem', () => {
     }
   });
   // chodbu kreslí jen hmota, plášť Ultra na ní nic neotevírá
-  it('z chodby není vidět skrz zdi', () => {
-    for (const hall of palaceHalls()) for (const t of [0.04, 0.3, 0.5, 0.8, 0.96]) {
+  for (const t of [0.04, 0.3, 0.5, 0.8, 0.96]) {
+    it.each(palaceHalls())(`z chodby není vidět skrz zdi, poloha ${t}, cesta $way`, hall => {
       const { way, ends: [p, q], floor } = hall;
       const c = mix(p.at, q.at, t), eye = world(c, floor[0] + (floor[1] - floor[0]) * t + 1.7);
       for (let i = 0; i < 48; i++) for (const up of [0, 0.35, 0.8, 1.4]) {
@@ -92,8 +104,8 @@ describe('průchody Hradem', () => {
         });
         if (!out) expect(hit?.distance ?? Infinity, `cesta ${way}, místo ${t}, směr ${i} / ${up}`).toBeLessThan(40);
       }
-    }
-  });
+    });
+  }
   it('klenba nechá volnou výšku průchodu a boční stěny kolizí leží na stěnách chodby', () => {
     for (const h of palaceHalls()) {
       expect(h.crown - Math.max(...h.floor)).toBeGreaterThan(PASSAGE_H);
@@ -192,23 +204,32 @@ describe('průchody Hradem', () => {
     expect(strip.length).toBeGreaterThanOrEqual(18);
     expect(palaceHalls().flatMap((h) => h.ends).filter((e) => e.gate)).toHaveLength(1);
   });
-  it('do prostory za branou neproniká stínem slunce v koutech', () => {
+  const azimuths = [120, 160, 200, 240, 260];
+  inStages('do prostory za branou neproniká stínem slunce v koutech', azimuths.length, function* () {
     // stín vrhají líce odvrácené od slunce, paprsek ke slunci je potkává zepředu; posun podle normály a měkký okraj začátek paprsku odsunou, i pak musí narazit na zastínění
     const hall = palaceHalls().find((h) => h.doors.length)!, geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(castleTriangles(3367557, false, [])!.flatMap((t) => [...t.p]), 3));
     const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial()), ray = new THREE.Raycaster(), centre = world(mix(hall.ends[0].at, hall.ends[1].at, 0.5), 76);
     const shaded = (from: THREE.Vector3, sun: THREE.Vector3): boolean => { ray.set(from, sun); return ray.intersectObject(hull).length > 0; };
-    const suns = [120, 160, 200, 240, 260].flatMap((az) => [30, 60].map((el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); }));
+    const walls = hallFaces(hall).filter((f) => f.tone === 'wall');
     let tried = 0; const leaks: string[] = [];
-    for (const { p, toward } of hallFaces(hall).filter((f) => f.tone === 'wall')) {
-      const [a, b] = [p[0], p[1]], wide = Math.hypot(b[0] - a[0], b[1] - a[1]), top = Math.max(...p.map((q) => q[2])), pilaster = wide < 0.2;
-      // boky pilastrů po celé výšce a pruh koncových zdí těsně pod stropem
-      if (!pilaster && top !== ROOM.ceiling) continue;
-      const A = world([a[0], a[1]], 0), B = world([b[0], b[1]], 0), n = new THREE.Vector3(B.z - A.z, 0, A.x - B.x).normalize(), c = world([toward[0], toward[1]], 0);
-      if (n.dot(c.sub(A)) < 0) n.negate();
-      for (const y of pilaster ? [75, 77, 79.5] : [top - 0.12, top - 0.04]) for (const k of [0.2, 0.5, 0.8]) for (const sun of suns) {
-        const at = A.clone().lerp(B, k).setY(y); if (n.dot(sun) < 0.05 || at.distanceTo(centre) > 12 || !shaded(at.clone().addScaledVector(n, 0.01), sun)) continue;
-        tried++; if (!shaded(at.clone().addScaledVector(n, 0.12).addScaledVector(sun, 0.12), sun)) leaks.push(`${at.toArray().map((q) => q.toFixed(1))} ${pilaster ? 'pilastr' : 'strop'}`);
+    for (const [i, az] of azimuths.entries()) {
+      if (i) yield;
+      const azimuth = az * Math.PI / 180;
+      const suns = [30, 60].map((el) => {
+        const e = el * Math.PI / 180;
+        return new THREE.Vector3(Math.sin(azimuth) * Math.cos(e), Math.sin(e), -Math.cos(azimuth) * Math.cos(e));
+      });
+      for (const { p, toward } of walls) {
+        const [a, b] = [p[0], p[1]], wide = Math.hypot(b[0] - a[0], b[1] - a[1]), top = Math.max(...p.map((q) => q[2])), pilaster = wide < 0.2;
+        // boky pilastrů po celé výšce a pruh koncových zdí těsně pod stropem
+        if (!pilaster && top !== ROOM.ceiling) continue;
+        const A = world([a[0], a[1]], 0), B = world([b[0], b[1]], 0), n = new THREE.Vector3(B.z - A.z, 0, A.x - B.x).normalize(), c = world([toward[0], toward[1]], 0);
+        if (n.dot(c.sub(A)) < 0) n.negate();
+        for (const y of pilaster ? [75, 77, 79.5] : [top - 0.12, top - 0.04]) for (const k of [0.2, 0.5, 0.8]) for (const sun of suns) {
+          const at = A.clone().lerp(B, k).setY(y); if (n.dot(sun) < 0.05 || at.distanceTo(centre) > 12 || !shaded(at.clone().addScaledVector(n, 0.01), sun)) continue;
+          tried++; if (!shaded(at.clone().addScaledVector(n, 0.12).addScaledVector(sun, 0.12), sun)) leaks.push(`${at.toArray().map((q) => q.toFixed(1))} ${pilaster ? 'pilastr' : 'strop'}`);
+        }
       }
     }
     expect(tried).toBeGreaterThan(200); expect(leaks).toEqual([]);

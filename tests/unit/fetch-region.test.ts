@@ -98,8 +98,8 @@ describe('fetch-region offline nad fixtures/region', () => {
     try {
       const script = prepareRegion(tmp);
       // I kdyby se odebrání fetch porouchalo, místo sítě zůstane místní náhrada.
-      const mock = path.join(ROOT, 'tests/fixtures/pipeline/overpass-retry.mjs');
-      const run = spawnSync(process.execPath, ['--import', mock, '--import', noFetch, script, '--only=dem'],
+      const offline = path.join(ROOT, 'tests/fixtures/pipeline/offline-dem.mjs');
+      const run = spawnSync(process.execPath, ['--import', offline, script, '--only=dem'],
         { cwd: tmp, encoding: 'utf8' });
       expect(run.status).toBe(1);
       expect(run.stdout).toContain('[dem] ');

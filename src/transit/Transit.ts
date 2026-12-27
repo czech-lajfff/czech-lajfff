@@ -1,3 +1,4 @@
+import { across, inPrubezna } from '../world/prubezna';
 import type { DryRoom } from '../city/dryRoom';
 import { wakeBob } from '../city/wind';
 import { compactFallbackInstances } from '../core/multiDrawFallback';
@@ -46,12 +47,13 @@ import { SMICHOV_APPROACH } from '../world/lockSites';
 import { inUjezdCut } from '../world/ujezdCut';
 import { applySnow } from '../world/surfaceWeather';
 import { buildHistoric41Line } from './historicTramRoute';
+import { releaseGeometryAfterUpload } from '../render/releaseBatch';
 import {
   HISTORIC_41_FARE, HISTORIC_41_RUN_SECONDS, HISTORIC_41_STOPS,
   line41DayForMode, line41DeparturePrecision, line41DeparturesAtStop,
   line41Position, line41TripAt, line41WinterBreak,
 } from './historicTramSchedule';
-import { DECEL, drive, DWELL, stopsAlong, type CarKind } from './transitMotion';
+import { arrivalSeconds, DECEL, drive, DWELL, stopsAlong, type CarKind } from './transitMotion';
 import { roadBoxes, roadTrack } from './laneShift';
 import { tramTrack } from './tramTrack';
 import { seenByCamera } from '../core/inView';
@@ -201,6 +203,13 @@ export class Transit {
   private policeTrackPlans = new WeakMap<Polyline, { revision: number; s: number; distance: number; heading: number }>();
   wakeAt = (_x: number, _z: number) => 0;
   riding: Car | null = null;
+
+  /** Stejná podmínka pro tlačítko cestujícího a klávesu Tab. */
+  get canSkipStop(): boolean {
+    const car = this.riding;
+    return !!car && car.dwell <= 0 && car.next < car.line.stopS.length;
+  }
+
   workingFerry: Car | null = null;
   /** dvojice vozů na směně obsluhy; běžná simulace je po dobu směny nepřepisuje */
   workingFunicular: readonly [Car, Car] | null = null;
@@ -414,6 +423,7 @@ export class Transit {
     }
     this.wireBuckets.clear();
     this.statics.name = 'transit-static';
+    for (const m of this.statics.children as THREE.Mesh[]) releaseGeometryAfterUpload(m.geometry, `transit-static:${m.name || 'koleje'}`);
     this.group.add(this.statics);
     this.buildStopProps();
     this.signs = new LineSignAtlas(this.lines);
@@ -471,7 +481,7 @@ export class Transit {
     const c = new THREE.Color('#2b2b2b'), cb = new THREE.Color('#77706a');
     const offs: [number, number, THREE.Color, number][] = [[-gauge, 0.09, c, 0.06], [gauge, 0.09, c, 0.06]];
     if (ballast) offs.push([0, 1.9, cb, 0.03]);
-    for (const [railOff, w, col, dy] of offs) {
+    for (const [railOff, width, col, dy] of offs) {
       let joined = false, qx = 0, qy = 0, qz = 0;
       for (const at of axis) {
         if (!at) { joined = false; continue; }
@@ -480,6 +490,9 @@ export class Transit {
         const y = at.y + dy + (ballast && railOff !== 0 ? 0.06 : 0);
         if (joined) {
           const b = this.bucket(px, pz);
+          // Vlakové pásy jsou jednostranné. Od q k p začít na +n, aby obě
+          // plochy mířily vzhůru. Tramvajový svršek v ulicích kreslí RoadMeshes.
+          const w = ballast ? -width : width;
           b.pos.push(qx - nx * w, qy, qz - nz * w, qx + nx * w, qy, qz + nz * w, px + nx * w, y, pz + nz * w,
             qx - nx * w, qy, qz - nz * w, px + nx * w, y, pz + nz * w, px - nx * w, y, pz - nz * w);
           for (let k = 0; k < 6; k++) { b.nor.push(0, 1, 0); b.col.push(col.r, col.g, col.b); }
@@ -966,6 +979,7 @@ export class Transit {
         });
       },
       remove: (u) => { this.ultra = null; u.update([], camera.position, false, 0); scene.remove(u.cars.group); u.cars.hide(); for (const node of this.bodyOf.keys()) if (node.userData.funicularDoors) u.funicular(node, false); },
+      unload: (u) => u.cars.dispose(),
     });
   }
 
@@ -1447,7 +1461,8 @@ export class Transit {
       const chordBack = car.kind === 'funicular' ? sMid - inset : front - partLen;
       const [fx, fz] = track.sample(clamp(chordFront, 0, L));
       const [bx, bz] = track.sample(clamp(chordBack, 0, L));
-      const under = inRanges(tunnels, sMid), deep = under && (car === this.riding || car === roadVehicle) && car.kind !== 'train';
+      const street = (car.kind === 'tram' || car.kind === 'bus') && inPrubezna(x,z) && Math.abs(across(x,z)) < 14;
+      const under = !street && inRanges(tunnels, sMid), deep = under && (car === this.riding || car === roadVehicle) && car.kind !== 'train';
       // Silniční tunel, který svět má (Letenský), vůz projede po jeho vozovce; ostatní (Blanka) mine mimo dohled.
       const bore = under && car.kind !== 'train' ? transitBoreAt(this.ctx.vehicles?.bores, x, z)?.contact(x, z, 0) : undefined;
       mesh.visible = (!under && !car.veiled) || !!bore || deep;
@@ -1465,7 +1480,7 @@ export class Transit {
       }
       // Pod Štefánikovým mostem není tramvajová trať. Také nově
       // přidaný článek (dosud y=0) patří na horní úroveň.
-      const upper = car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
+      const upper = street ? this.ctx.collision.groundAt(x,z,50).y : car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
       const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3);
       if (k === 0) car.y = gy;
       mesh.position.set(x, gy, z);
@@ -1707,7 +1722,7 @@ export class Transit {
     for (const c of calls) if (!this.lineActive(c.line)) c.call.running = false;
     const eta = (line: Line, i: number) => {
       let best = Infinity;
-      for (const car of this.cars) if (car.line === line && !car.temp && car.next <= i && car.s <= line.stopS[i] + 1) best = Math.min(best, (line.stopS[i] - car.s) / 6.8 + (i - car.next) * 4);
+      for (const car of this.cars) if (car.line === line && !car.temp && car.next <= i && car.s <= line.stopS[i] + 1) best = Math.min(best, arrivalSeconds(car, i));
       return best;
     };
     // zastávka za začátkem uzavírky: vozy končí před ní
@@ -2004,7 +2019,7 @@ export class Transit {
       const st = car.line.variant.stops[car.stoppedAt];
       this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.getOff', { name: st?.name ?? t('transit.stopGeneric') }), onButton: t('transit.getOffShort'), dist: 0, action: () => this.exit(car) });
     }
-    if (input.pressed('Tab') && !input.uiOpen && car.dwell <= 0 && car.next < car.line.stopS.length) {
+    if (input.pressed('Tab') && !input.uiOpen && this.canSkipStop) {
       // přeskočit na další zastávku (hodiny běží dál podle skutečného času)
       const target = car.line.stopS[car.next];
       void this.ctx.fade(() => {

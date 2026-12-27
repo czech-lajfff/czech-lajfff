@@ -1,5 +1,6 @@
 // Plošný výpočet nad dlaždicemi města. Spouštět z kořene přes vite-node tests/dev/door-geometry.mjs.
 // Kontroluje statické překážky a ulice. Vstup, otevírací dobu a dodatečný mobiliář ověřuje doors-return.mjs.
+import { knownDoorRoad } from './lib/doorExceptions.mjs';
 import { nearestQuarter } from './lib/doorQuarters.mjs';
 import { Attractions, DOORS } from '../../src/attractions/Attractions';
 import { toLocal } from '../../src/geo/proj';
@@ -7,10 +8,11 @@ import { FANTA_HALL } from '../../src/interiors/fantaPlan';
 import { MALL_ENTRANCE } from '../../src/interiors/mallLayout';
 import { Scene, Vector3 } from 'three';
 import fs from 'node:fs';
+import { CellSet, walksOut } from '../../src/activities/placesDoor';
 import { Places } from '../../src/activities/Places';
 import { WorldStream } from '../../src/world/WorldStream';
 import { Buildings } from '../../src/world/Buildings';
-import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
+import { decodeBase, decodeTerrain, tileKey } from '../../src/data/worldCodec.mjs';
 import { Terrain } from '../../src/world/Terrain';
 import { Collision } from '../../src/world/Collision';
 import { Bridges } from '../../src/world/Bridges';
@@ -60,7 +62,7 @@ const passages = base.passages.filter(r => !isArcade(r) && !isRingTube(r.id));
 const collision = new Collision(terrain, new Bridges(base, terrain), passages.map(r => r.p), passages.map(r => r.w));
 const pos = new Vector3(), ctx = { world, collision, scene: new Scene(), player: { pos, mode: 'foot' } };
 const buildings = { manifest, tiles: world.tiles, infosNear: Buildings.prototype.infosNear };
-world.onTileLoaded.push(t => {
+world.onRequiredTileLoaded(t => {
   collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
   collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
   collision.setFooting(t.key, footingOf(t.render?.roads));
@@ -72,6 +74,7 @@ for (const [tx, tz] of manifest.list) {
   world.apply(m);
   while (world.applying.length)
     world.applyStep(world.applying[0]);
+  if (!world.tiles.has(tileKey(tx, tz))) throw Error(`Chybějí kolize dlaždice ${tx},${tz}`);
   if (++n % 25 === 0)
     console.log('Dlaždice', n);
 }
@@ -161,7 +164,18 @@ if (process.env.DOOR_REFERENCE) {
   }
   console.log('Posuny', JSON.stringify({ ...counts, removed: reference.size }));
 }
+// Výsledek výběru vstupu nepřebíráme. Po návratu může postava stát za zdí na jiné straně domu.
+function canWalkAway(at, y, courts, streets) {
+  const search = walksOut(places.stand, at.x, at.z, y, courts, streets);
+  for (;;) {
+    const step = search.next();
+    if (step.done) return step.value;
+  }
+}
+if (!doors.length || !places.doors.length) throw Error('Chybí dveře provozoven');
 for (const baseline of [true, false]) {
+  const courts = new CellSet(), streets = new CellSet();
+  let underBridge = 0, trapped = 0, known = 0;
   let total = 0, bad = 0, inRoad = 0, blocked = 0, distant = 0, wet = 0;
   for (const d of doors) {
     const { x, z } = d;
@@ -176,20 +190,30 @@ for (const baseline of [true, false]) {
     const at = entrance ? collision.freeSpot(entrance.x, entrance.z, .45, 6) ?? entrance
       : !baseline ? streetExitSpot(collision, target, world, { x, z })
       : target.heightHint === undefined ? target : interiorExitSpot(collision, target);
-    const road = roads.find(r => !outsideRoad(at, r.p, r.w / 2));
+    const onRoad = roads.filter(r => !outsideRoad(at, r.p, r.w / 2));
     const ground = collision.groundAt(at.x, at.z, at.heightHint);
     const wall = collision.inside(at.x, at.z, ground.y + .4) || collision.resolve(at.x, at.z, .35, ground.y).hit;
     const far = Math.hypot(at.x - x, at.z - z) > 3;
+    const soffit = collision.soffitAt(at.x, at.z, ground.y);
+    const stuck = !wall && !ground.water && !canWalkAway(at, ground.y, courts, streets);
     total++;
-    if (road || wall || far || ground.water) {
+    const unsafe = wall || far || ground.water || soffit !== undefined || stuck;
+    if (onRoad.length || unsafe) {
+      const expected = !unsafe && knownDoorRoad(d, onRoad);
+      if (expected) known++;
+      if (soffit !== undefined) underBridge++;
+      if (stuck) trapped++;
       bad++;
-      if (road) inRoad++;
+      if (onRoad.length) inRoad++;
       if (wall) blocked++;
       if (far) distant++;
       if (ground.water) wet++;
-      console.log('bad', JSON.stringify({ baseline, tile: d.tile, seed: d.seed, type: d.type, x, z, at, road: road?.id, wall, far, water: ground.water }));
+      console.log(expected ? 'known' : 'bad', JSON.stringify({
+        baseline, tile: d.tile, seed: d.seed, type: d.type, x, z, at, roads: onRoad.map(r => r.id),
+        wall, far, water: ground.water, soffit, stuck, front: d.tile ? places.drawnDoor(d) : undefined,
+      }));
     }
   }
-  console.log(JSON.stringify({ baseline, total, bad, inRoad, blocked, distant, wet }));
-  if (!baseline) process.exitCode = bad ? 1 : 0;
+  console.log(JSON.stringify({ baseline, total, bad, known, unexpected: bad - known, inRoad, blocked, distant, wet, underBridge, trapped }));
+  if (!baseline) process.exitCode = bad > known ? 1 : 0;
 }

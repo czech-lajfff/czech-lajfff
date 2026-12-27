@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StepRunner, type Steps } from '../../src/city/ultra/ultraMarket';
 import { inSlices, releaseParts, uploadParts } from '../../src/core/gradualBatch';
 import { FRAME_BYTES, SLOW_FRAME_BYTES, UploadBudget, uploadBudget } from '../../src/core/uploadBudget';
+import { isReleased, releaseGeometryAfterUpload } from '../../src/render/releaseBatch';
 import { uploadSteps } from '../../src/render/uploadSteps';
 
 /** náhrada vykreslovače: buffery nahrává stejným pořadím volání jako WebGLAttributes v three.js */
@@ -47,6 +48,16 @@ describe('nahrání geometrie po dílech', () => {
     expect(released).toHaveLength(3);
     expect(f.largest()).toBeLessThanOrEqual(512 * 1024);
     expect(f.gl.bufferData).toBe(before);
+  });
+
+  it('atribut společný dvěma geometriím se nahraje jednou, i když ho první z nich uvolní', () => {
+    const f = fakeRenderer(), shared = new THREE.BufferAttribute(new Float32Array(600_000).map((_, i) => i), 3), want = Buffer.from(shared.array.buffer.slice(0) as ArrayBuffer);
+    const own = [1, 2].map((v) => new THREE.BufferAttribute(new Float32Array(200_000).fill(v), 1));
+    const geometries = own.map((a) => { const g = new THREE.BufferGeometry().setAttribute('position', shared).setAttribute('extra', a); g.computeBoundingSphere(); releaseGeometryAfterUpload(g, 'zkouška'); return g; });
+    for (const wait of uploadSteps(f.renderer, geometries)) if (wait) uploadBudget.frame(++at);
+    expect([shared, ...own].every(isReleased)).toBe(true);
+    expect(Buffer.compare(Buffer.from(f.buffers.get(shared)!.data), want)).toBe(0);
+    own.forEach((a, i) => expect(new Float32Array(f.buffers.get(a)!.data.buffer)[199_999]).toBe(i + 1));
   });
 });
 

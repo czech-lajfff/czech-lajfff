@@ -12,12 +12,13 @@ import { SCREEN_DOOR } from '../../lodDither';
 import { nightOnly, withNightVariant } from '../../nightVariant';
 import { FENCE_SHADE } from '../../maiselFence';
 import { GLASS_GLSL } from '../../windowGlass';
-import { CASTLE_OFF_GLSL, FAR_FLOOD_GLSL, FLOOD_COLOR, GABLE_GLSL, LAMP_FALL_GLSL, NIGHT_PAINT_GLSL, UPLIGHT_GLSL, WARM_PLASTER_GLSL, floodUniforms } from '../../floodlight';
+import { CASTLE_OFF_GLSL, SKYLINE_VERTEX, FAR_FLOOD_GLSL, FLOOD_COLOR, GABLE_GLSL, LAMP_FALL_GLSL, NIGHT_PAINT_GLSL, UPLIGHT_GLSL, WARM_PLASTER_GLSL, floodUniforms } from '../../floodlight';
 import { duskUniform, lateUniform } from '../../../render/ultraLight';
 import { uPaneRough } from '../../../render/displaySpace';
 import { surfaceUniforms } from '../../surfaceWeather';
 import { printUniforms } from '../../groundTread';
 import { printGlsl } from '../printGlsl';
+import { uploadOnce } from '../../../render/uploadOnce';
 import { LIT_LOW } from './windowLight';
 
 /** pořadí odpovídá LAYER v mason.ts; [barva, normály, velikost dlaždice v m, průměrná lineární barva] */
@@ -85,7 +86,7 @@ export function stoneTextures(layers: readonly [Uint8Array, Uint8Array]): StoneT
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.needsUpdate = true;
-    return t;
+    return uploadOnce(t);
   });
   return { color, detail, means: SURFACES.map((s) => new THREE.Vector3(...s[3])) };
 }
@@ -489,11 +490,11 @@ export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farF
       uWindTime: surfaceUniforms.uWindTime, uWindVec: surfaceUniforms.uWindVec,
     });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>${VERTEX}`)
+      .replace('#include <common>', `#include <common>${VERTEX}${nightOnly(SKYLINE_VERTEX)}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z; vNoFlood = aKind.w;')}`);
+  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z; vNoFlood = aKind.w; vSkyline = skylineGain(vStoneP.xz, length(mvPosition.xyz));')}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>${FRAGMENT}${nightOnly(`uniform float uFloodNight; uniform vec2 uFloodUltra; uniform float uFloodBase; uniform float uFloodShare; uniform float uFloodFar; uniform vec3 uFloodHackColor; uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn; uniform float uLate; uniform float uDusk; uniform float uLit;${UPLIGHT_GLSL}${GABLE_GLSL}${LAMP_FALL_GLSL}${FAR_FLOOD_GLSL}${CASTLE_OFF_GLSL}${WARM_PLASTER_GLSL}${NIGHT_PAINT_GLSL}
+      .replace('#include <common>', `#include <common>${FRAGMENT}${nightOnly(`varying float vSkyline; varying vec3 vFloodTint; uniform float uFloodNight; uniform vec2 uFloodUltra; uniform float uFloodBase; uniform float uFloodShare; uniform float uFloodFar; uniform vec3 uFloodHackColor; uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn; uniform float uLate; uniform float uDusk; uniform float uLit;${UPLIGHT_GLSL}${GABLE_GLSL}${LAMP_FALL_GLSL}${FAR_FLOOD_GLSL}${CASTLE_OFF_GLSL}${WARM_PLASTER_GLSL}${NIGHT_PAINT_GLSL}
 ${lampFragmentGlsl()}`)}`)
       .replace('void main() {', `void main() {\nfloat vLodDoor = uDoor;\n${SCREEN_DOOR}`)
       .replace('#include <map_fragment>', SURFACE)
@@ -514,7 +515,7 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
   // Hrad svítí reflektory z dálky, stejně jako jeho hmoty za pláštěm (floodlight.ts); uplight() ve výšce 1e4 dá 0,86 × směry
   if (uFloodFar > 0.5) e = uplight(wn, 1e4) / 0.86 * (0.5 * uFloodFar + (1.1 - 0.5 * uFloodFar) * exp(-max(0.0, rise) / 26.0)) * stoneAo * smoothstep(-0.5, 3.0, max(0.0, rise));
   if (uFloodFar < -1.5) e = 0.7 * gableLight(wn, rise) * stoneAo * uplightCap(diffuseColor.rgb);
-  e *= floodFar(length(vViewPosition), uFloodUltra.x);
+  e *= vSkyline * floodFar(length(vViewPosition), uFloodUltra.x);
   // natřený kov se příznakem shade (plot před průčelím) nechytá ani reflektory
   if (int(floor(vKind.x * 255.0 + 0.5)) == ${KIND.paint} && vKind.z > 0.0) {
     e *= 1.0 - vKind.z;
@@ -526,7 +527,7 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
   vec2 hd = vStoneP.xz - uFloodHackA.xy;
   vec2 ho = max(abs(vec2(hd.x * uFloodHackA.z + hd.y * uFloodHackA.w, -hd.x * uFloodHackA.w + hd.y * uFloodHackA.z)) - uFloodHackB, 0.0);
   float hack = uFloodHackB.x > 0.0 ? uFloodHackOn * (1.0 - min(1.0, length(ho) / 3.0)) : 0.0;
-  vec3 lamp = mix(vec3(${FLOOD_COLOR.r.toFixed(3)}, ${FLOOD_COLOR.g.toFixed(3)}, ${FLOOD_COLOR.b.toFixed(3)}), uFloodHackColor, hack);
+  vec3 lamp = mix(vFloodTint, uFloodHackColor, hack);
   totalEmissiveRadiance += diffuseColor.rgb * lamp * warmPlaster(diffuseColor.rgb) * (e * uFloodShare * uFloodNight * mix(1.0, 0.55, metalnessFactor));
   totalEmissiveRadiance += (stoneGlow < 0.0 ? vec3(1.0, 0.8, 0.5) * (-1.6 * stoneGlow) : vec3(1.0, 0.62, 0.28) * (stoneGlow * uLit)) * uFloodNight;
   // Vodorovný sníh: světlo lamp po bodech místo po vrcholech. Teplý je jen kruh pod svítidlem, dál slábne a chladne.

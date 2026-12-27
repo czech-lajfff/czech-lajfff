@@ -28,7 +28,7 @@ const [vw, vh] = (process.env.VIEWPORT ?? (soft ? '800x450' : '1280x720')).split
 const page = await browser.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: soft ? 0.5 : 1 });
 await fixClock(page);
 const errors = [];
-collectDiagnostics(page, errors);
+collectDiagnostics(page, errors, { smokeBrowser: browser.browserType().name() });
 // Katalogy IPR načítá worker. Při chybě rozlišit čekání na odpověď,
 // přerušené tělo a požadavek přesahující do další navigace.
 let phase = 'start';

@@ -1,5 +1,4 @@
 // Kóty střech mezi hlavním vláknem a workerem světa (#1419): čekání, restart workeru, výpadek a stejná výška na obou stranách.
-import { workerMessageSignal } from '../offline/worker-message-signal.mjs';
 import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BaseData, BuildingRec, TerrainData, TileData, WorldManifest } from '../../src/data/types';
@@ -27,12 +26,26 @@ describe('worker', () => {
     vi.stubGlobal('crypto', webcrypto);
     vi.stubGlobal('fetch', vi.fn(async (url: string) => /t_0_-1/.test(url) ? new Response(tileBytes.slice(0)) : /lod/.test(url) ? new Response(lodBytes.slice(0)) : new Response(null, { status: 404 })));
     const posted: { t: string; [k: string]: any }[] = [];
-    const signal = workerMessageSignal();
-    vi.stubGlobal('self', { postMessage: (m: { t: string }) => { posted.push(m); signal.notify(); } });
+    const events = new EventTarget();
+    vi.stubGlobal('self', { postMessage: (m: { t: string }) => { posted.push(m); events.dispatchEvent(new Event('message')); } });
     await import('../../src/world/worldWorker');
     const send = (data: unknown) => (globalThis.self as unknown as { onmessage(e: unknown): void }).onmessage({ data });
     send({ t: 'init', dataUrl: '', manifest, terrain, terrainSha: null, base: base.slice(0), roofHeights });
-    return { posted, send, tileReady: () => signal.waitFor(() => posted.find(x => x.t === 'tile'), 3000, 'tile') };
+    // Čekáme na zprávu tile bez vlastní časové meze; platí limit celého testu.
+    const tileReady = () => {
+      const found = posted.find(x => x.t === 'tile');
+      if (found) return Promise.resolve(found);
+      return new Promise<{ t: string; [k: string]: any }>(resolve => {
+        const onMessage = () => queueMicrotask(() => {
+          const hit = posted.find(x => x.t === 'tile');
+          if (!hit) return;
+          events.removeEventListener('message', onMessage);
+          resolve(hit);
+        });
+        events.addEventListener('message', onMessage);
+      });
+    };
+    return { posted, send, tileReady };
   }
 
   it('dlaždice počká na kóty a střecha skončí ve známé výšce', async () => {

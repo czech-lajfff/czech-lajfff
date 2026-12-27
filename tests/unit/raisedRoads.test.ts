@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { tileNear } from '../lib/worldNear';
 // Výška ve hře odpovídá vykreslené vozovce i tam, kde se pod ní láme hrubá mřížka terénu (#1408).
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -45,15 +47,22 @@ describe('zvednuté silnice', () => {
 
   const DATA = 'public/data', load = () => { const t = decodeTerrain(readFileSync(`${DATA}/terrain.bin`)); fitStartTerrain(t, decodeBase(unpackWorldSync(readFileSync(`${DATA}/world/base.bin`)))); return t; };
   const before = load(), terrain = load(), index = new RoadIndex(readRoads(`${DATA}/roads.bin`)); levelStreetGround(terrain);
-  const build = (tx: number, tz: number) => {
+  /** dlaždice a koleje sousedů; stavba silnic je další krok */
+  const tileInput = (tx: number, tz: number) => {
     const read = (x: number, z: number) => { const file = `${DATA}/world/${tileFile(x, z)}`; return existsSync(file) ? decodeTile(readFileSync(file)) : null; };
-    const geo = index.build(read(tx, tz)!, terrain, undefined, [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i || j ? read(tx + i, tz + j)?.rails ?? [] : [])))), roads = new RaisedRoads(), raised = raisedOf(geo);
+    return { tile: read(tx, tz)!, edge: [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i || j ? read(tx + i, tz + j)?.rails ?? [] : []))) };
+  };
+  const build = (tx: number, tz: number, { tile, edge } = tileInput(tx, tz)) => {
+    const geo = index.build(tile, terrain, undefined, edge), roads = new RaisedRoads(), raised = raisedOf(geo);
     if (raised) roads.add('t', raised);
     return { geo, roads };
   };
 
-  it('na nábřeží Edvarda Beneše je vozovka nejvýš 3 cm od výšky ve hře', () => {
-    const { geo, roads } = build(-1, -2);
+  preparedTest('na nábřeží Edvarda Beneše je vozovka nejvýš 3 cm od výšky ve hře', 2, function* () {
+    const input = tileInput(-1, -2);
+    yield;
+    const { geo, roads } = build(-1, -2, input);
+    yield;
     let n = 0, far = 0, was = 0;
     for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
       const [a, b, c] = [g.index[t], g.index[t + 1], g.index[t + 2]], P = g.position;
@@ -70,13 +79,11 @@ describe('zvednuté silnice', () => {
     expect(far / n).toBeLessThan(0.002);
   });
 
-  it('jinde ve městě se výška pro kola a chodce nemění, na kraji pěšiny ve svahu proto nevznikne schod', () => {
-    for (const [x, z] of [[-2464, -454], [-1426, -496], [-451, -361], [1153, 173]]) {
-      const { roads } = build(Math.floor(x / 500), Math.floor(z / 500));
-      for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
-        expect(roads.at(x + a, z + b), `${x + a};${z + b}`).toBe(-Infinity);
-        expect(sampleHeight(terrain, x + a, z + b)).toBe(sampleHeight(before, x + a, z + b));
-      }
+  it.each([[-2464, -454], [-1426, -496], [-451, -361], [1153, 173]])('jinde ve městě se výška pro kola a chodce nemění, na kraji pěšiny ve svahu proto nevznikne schod (%i, %i)', (x, z) => {
+    const { roads } = build(Math.floor(x / 500), Math.floor(z / 500));
+    for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
+      expect(roads.at(x + a, z + b), `${x + a};${z + b}`).toBe(-Infinity);
+      expect(sampleHeight(terrain, x + a, z + b)).toBe(sampleHeight(before, x + a, z + b));
     }
   });
 
@@ -104,26 +111,27 @@ describe('zvednuté silnice', () => {
     expect(worst).toBeLessThan(0.2);
   });
 
-  it('stopčára vedle srovnané ulice leží na nakreslené ulici', () => {
-    for (const [px, pz] of [[785, -994], [-270, -536]]) {
-      const { geo } = build(Math.floor(px / 500), Math.floor(pz / 500)), lines: Float32Array[] = [], roads: Float32Array[] = [];
-      for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
-        const kind = (g.road[g.index[t] * 4 + 3] >> 8) & 15, list = kind === KIND.stopline ? lines : kind === KIND.curb || kind === KIND.stairRail ? undefined : roads;
-        if (!list) continue;
-        const p = new Float32Array(9); for (let k = 0; k < 3; k++) p.set(g.position.subarray(g.index[t + k] * 3, g.index[t + k] * 3 + 3), k * 3);
-        if (Math.hypot(p[0] - px, p[2] - pz) < 25) list.push(p);
-      }
-      let n = 0;
-      for (const p of lines) {
-        const [x, y, z] = [0, 1, 2].map((k) => (p[k] + p[k + 3] + p[k + 6]) / 3), under = [surfaceHeight(terrain, x, z), ...roads.map((q) => indexedRoofHeight(q, 0, x, z)).filter((h) => h !== undefined)]; // konec čáry přesahuje na zem
-        n++; expect(Math.min(...under.map((h) => Math.abs(h - y))), `${x.toFixed(1)};${z.toFixed(1)}`).toBeLessThan(0.15);
-      }
-      expect(n, `${px};${pz}`).toBeGreaterThan(1);
+  it.each([[785, -994], [-270, -536]])('stopčára vedle srovnané ulice leží na nakreslené ulici (%i, %i)', (px, pz) => {
+    const { geo } = build(Math.floor(px / 500), Math.floor(pz / 500)), lines: Float32Array[] = [], roads: Float32Array[] = [];
+    for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
+      const kind = (g.road[g.index[t] * 4 + 3] >> 8) & 15, list = kind === KIND.stopline ? lines : kind === KIND.curb || kind === KIND.stairRail ? undefined : roads;
+      if (!list) continue;
+      const p = new Float32Array(9); for (let k = 0; k < 3; k++) p.set(g.position.subarray(g.index[t + k] * 3, g.index[t + k] * 3 + 3), k * 3);
+      if (Math.hypot(p[0] - px, p[2] - pz) < 25) list.push(p);
     }
+    let n = 0;
+    for (const p of lines) {
+      const [x, y, z] = [0, 1, 2].map((k) => (p[k] + p[k + 3] + p[k + 6]) / 3), under = [surfaceHeight(terrain, x, z), ...roads.map((q) => indexedRoofHeight(q, 0, x, z)).filter((h) => h !== undefined)]; // konec čáry přesahuje na zem
+      n++; expect(Math.min(...under.map((h) => Math.abs(h - y))), `${x.toFixed(1)};${z.toFixed(1)}`).toBeLessThan(0.15);
+    }
+    expect(n, `${px};${pz}`).toBeGreaterThan(1);
   });
 
-  it('na schodech do Letné a na koruně opěrné zídky stojí postava na nakresleném povrchu', () => {
-    const { geo, roads } = build(0, -2), at = (x: number, z: number) => Math.max(sampleHeight(terrain, x, z), roads.at(x, z));
+  preparedTest('na schodech do Letné a na koruně opěrné zídky stojí postava na nakresleném povrchu', 2, function* () {
+    const input = tileInput(0, -2);
+    yield;
+    const { geo, roads } = build(0, -2, input), at = (x: number, z: number) => Math.max(sampleHeight(terrain, x, z), roads.at(x, z));
+    yield;
     let crowns = 0, sunk = 0;
     const steps = new Map<string, number>();
     for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
@@ -140,17 +148,16 @@ describe('zvednuté silnice', () => {
     for (const [key, y] of steps) { const [x, z] = key.split(';').map(Number); expect(Math.abs(y - at(x, z)), key).toBeLessThan(0.13); }
   });
 
-  it('lampy a mobiliář u paty opěrné zídky nestojí ve výšce její koruny', () => {
-    let crowns = 0;
-    for (const [x, z] of [[-527, -647], [-485.1, -657.1], [-487.6, -656.4]]) {
-      const tx = Math.floor(x / 500), tz = Math.floor(z / 500), { geo } = build(tx, tz), raised = raisedOf(geo)!;
-      const c = new Collision({ bbox: { minX: -9000, minZ: -9000, maxX: 9000, maxZ: 9000 }, heightAt: (a: number, b: number) => sampleHeight(terrain, a, b) } as never, { walls: [], deckAt: () => null } as never);
-      c.setRaisedRoads('t', raised, { minX: tx * 500, minZ: tz * 500, maxX: tx * 500 + 500, maxZ: tz * 500 + 500 });
-      const roads = new RaisedRoads(); roads.add('t', raised);
-      if ([[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => roads.at(x + a, z + b) > sampleHeight(terrain, x, z) + 0.4)) crowns++;
-      expect(Math.abs(c.standAt(x, z) - sampleHeight(terrain, x, z)), `${x};${z}`).toBeLessThan(0.15); // nejvýš odstup chodníku
-    }
-    expect(crowns).toBe(3); // koruna je opravdu vedle, jinak by test nic neověřil
+  for (const [x, z] of [[-527, -647], [-485.1, -657.1], [-487.6, -656.4]]) preparedTest(`lampy a mobiliář u paty opěrné zídky nestojí ve výšce její koruny (${x}, ${z})`, 2, function* () {
+    const tx = Math.floor(x / 500), tz = Math.floor(z / 500), input = tileInput(tx, tz);
+    yield;
+    const { geo } = build(tx, tz, { ...input, tile: tileNear(input.tile, x, z) }), raised = raisedOf(geo)!;
+    yield;
+    const c = new Collision({ bbox: { minX: -9000, minZ: -9000, maxX: 9000, maxZ: 9000 }, heightAt: (a: number, b: number) => sampleHeight(terrain, a, b) } as never, { walls: [], deckAt: () => null } as never);
+    c.setRaisedRoads('t', raised, { minX: tx * 500, minZ: tz * 500, maxX: tx * 500 + 500, maxZ: tz * 500 + 500 });
+    const roads = new RaisedRoads(); roads.add('t', raised);
+    expect([[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => roads.at(x + a, z + b) > sampleHeight(terrain, x, z) + 0.4)).toBe(true); // koruna je opravdu vedle každého ze tří bodů
+    expect(Math.abs(c.standAt(x, z) - sampleHeight(terrain, x, z)), `${x};${z}`).toBeLessThan(0.15); // nejvýš odstup chodníku
   });
 
   it('přechod u mostku na Kampu má pruhy jen na dlažbě modelu, ostatní přechody dlaždice zůstávají', () => {

@@ -4,7 +4,8 @@ import { guardLook, guardPhase, guardPlace, guardUniform, lightUniform } from '.
 import { archetypeIndex, CUT } from '../../src/people/archetypes';
 import { PART } from '../../src/people/rig';
 import { FRAME } from '../../src/world/castle/castlePlan';
-import { GATE, courtyardGate } from '../../src/world/castle/courtyardModels';
+import { sentryBox } from '../../src/world/castle/sentryBoxes';
+import { GATE, courtyardGate, sentryPosts } from '../../src/world/castle/courtyardModels';
 import { TowerKit } from '../../src/world/towerModels';
 
 it.each(['2026-07-12T10:00:00Z', '2026-12-10T11:00:00Z'])('poledne v Praze: %s', iso => {
@@ -14,8 +15,8 @@ it.each(['2026-07-12T10:00:00Z', '2026-12-10T11:00:00Z'])('poledne v Praze: %s',
 });
 it('hranice hodinových střídání a zkráceného průvodu', () => {
   const t = new GameTime(0);
-  for (const [s, phase] of [[32399,'off'],[32400,'change'],[32430,'watch'],[43199,'watch'],[43200,'noon'],
-    [43290,'watch'],[64800,'change'],[64830,'off']] as const) {
+  for (const [s, phase] of [[27000,'watch'],[32399,'watch'],[32400,'change'],[32430,'watch'],[43199,'watch'],[43200,'noon'],
+    [43290,'watch'],[64800,'change'],[64830,'watch'],[68400,'watch']] as const) {
     t.seconds = s; expect(guardPhase(t)).toBe(phase);
   }
 });
@@ -55,4 +56,18 @@ it.each([[2, 30], [8, 90]])('střídání s %i příchozími projde branou a nik
   // strážní stojí na náměstí po stranách brány, čelem od Hradu
   const [a, b] = [0, 1].map((i) => guardPlace(i, 0, 60, 30));
   expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeCloseTo(6.8, 1); expect(Math.sin(a.heading)).toBeLessThan(-0.8);
+});
+
+it('obě budky mají kolizi a vejdou se dohromady do 600 trojúhelníků', () => {
+  const k = new TowerKit();
+  courtyardGate(k);
+  let triangles = 0;
+  expect(sentryPosts).toHaveLength(2);
+  for (const { x, y, z, yaw } of sentryPosts) {
+    sentryBox(x, y, z, yaw, g => { triangles += (g.index?.count ?? g.getAttribute('position').count) / 3; });
+    expect(k.walls.some(({ p, top }) => top >= y + 2.5 && p.length === 8 &&
+      Math.hypot((p[0] + p[4]) / 2 - x, (p[1] + p[5]) / 2 - z) < .001)).toBe(true);
+  }
+  expect(triangles).toBeGreaterThan(0);
+  expect(triangles).toBeLessThanOrEqual(600);
 });

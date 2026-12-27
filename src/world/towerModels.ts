@@ -72,6 +72,7 @@ import { stUrsula } from './stUrsula';
 import { marianColumn } from './marianColumn';
 import { townHall } from './townHall';
 import { stoneBell } from './stoneBell';
+import { southTracery } from './castle/southTracery';
 import { cathedralButtresses } from './castle/cathedralButtress';
 import { grotto, vineyardPavilion } from './grebovka';
 
@@ -759,8 +760,11 @@ function vitusMainTower(k: TowerKit): void {
   k.parapet([-11.2, 15.3, -2.2, 15.3, -2.2, 11.5, 7.2, 11.5, 7.2, 15.7, 9.1, 15.7, 9.1, 8, -11.2, 8], 22, 23.2, 0.22, D);
   k.box(-6.7, 15.3, 9.2, 0.5, 21.3, 22, D);
   k.box(2.5, 11.5, 9.6, 0.5, 21.3, 22, D);
-  k.window(2.5, 11.45, 0, 1, 4.5, 3.2, 10);
-  k.window(-6.7, 15.25, 0, 1, 6, 1.8, 8);
+  if (!k.lod) southTracery(k);
+  else {
+    k.window(2.5, 11.45, 0, 1, 4.5, 3.2, 10);
+    k.window(-6.7, 15.25, 0, 1, 6, 1.8, 8);
+  }
   // gotická věž 22–53 m: jádro od lodi (z = −10) po jižní stěnu (z = 7,5)
   const zs = 7.5, zn = -10, zc = (zs + zn) / 2, dd = zs - zn, hw = 7.25;
   k.box(0, zc, hw * 2, dd, 21, 53, S);
@@ -784,8 +788,10 @@ function vitusMainTower(k: TowerKit): void {
     k.spire(x, zs + 0.6, 0.42, 4, 50.6, 53.6, D);
   }
   // jižní stěna: okno se zlatou mříží, pás kružeb s menšími hodinami, dvě mřížovaná okna a velký ciferník
-  k.window(0, zs, 0, 1, 24.4, 5.0, 9.8, D);
-  k.window(0, zs + 0.06, 0, 1, 25, 4.2, 9.2, GOLD, 0.9);
+  if (k.lod) {
+    k.window(0, zs, 0, 1, 24.4, 5.0, 9.8, D);
+    k.window(0, zs + 0.06, 0, 1, 25, 4.2, 9.2, GOLD, 0.9);
+  }
   k.box(0, zs + 0.05, 7.4, 0.12, 38.2, 41.8, D);
   k.clock(0, 40, zs + 0.11, 1.15);
   for (const x of [-1.05, 1.05]) k.window(x, zs, 0, 1, 42.4, 1.5, 3.4, '#7d6a3c', 0.9);

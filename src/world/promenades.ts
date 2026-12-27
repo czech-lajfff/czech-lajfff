@@ -155,6 +155,8 @@ export function promenadeTiles(
   return tiles;
 }
 
+// Sjezd OSM 27764053 a přilehlá náplavka. Čtyři kostky podél a dvě napříč v jedné textuře.
+const rampSetts = new Color(0x958476), lowerSetts = new Color(0x817e79), rampIron = new Color(0x3c5149);
 const greySetts = new Color(0x898c8b);
 const smichovSetts = new Color(0x797875);
 const paving = new Color(0xb2aaa0),
@@ -181,7 +183,7 @@ export function addPromenade(
   col: Collision,
   upperA: number,
   upperB: number,
-  quad: (q: Quad, color: Color, uv?: number[], detail?: boolean) => void,
+  quad: (q: Quad, color: Color, uv?: number[], detail?: boolean, setts?: boolean) => void,
   floor: (t: [P, P, P]) => void,
   walls: Seg[]
 ) {
@@ -201,8 +203,8 @@ export function addPromenade(
   const low = (t: number, d: number) =>
     lerp(lerp(A.outer, A.inner, (d + 1) / (w + 1)), lerp(B.outer, B.inner, (d + 1) / (w + 1)), t);
   const bed = (t: number) => lerp(A.wl, B.wl, t) - 0.65;
-  const surface = (q: Quad, color: Color, uv: number[]) => {
-    quad(q, color, uv);
+  const surface = (q: Quad, color: Color, uv: number[], setts: boolean) => {
+    quad(q, color, uv, false, setts);
     floor([q[0], q[1], q[2]]);
     floor([q[0], q[2], q[3]]);
   };
@@ -223,6 +225,7 @@ export function addPromenade(
     a.s / 4,
     edge(0),
   ]);
+  const rasinRamp = w === RASIN_WIDTH && s.access?.steps === 0;
   const band = (
     l: number,
     r: number,
@@ -233,24 +236,26 @@ export function addPromenade(
     scale: number
   ) => {
     const u = (t: number) => (a.s + len * t) / scale;
+    const setts = color === rampSetts || color === lowerSetts;
+    const across = setts ? scale / 2 : scale;
     surface([point(l, d, y(l, d)), point(r, d, y(r, d)), point(r, e, y(r, e)), point(l, e, y(l, e))], color, [
       u(l),
-      d / scale,
+      d / across,
       u(r),
-      d / scale,
+      d / across,
       u(r),
-      e / scale,
+      e / across,
       u(l),
-      e / scale,
-    ]);
+      e / across,
+    ], setts);
   };
   band(0, 1, -1, bank ? 0.8 : -0.55, bank ? edge : low, kerb, 2.4);
   if (bank) return;
   const smichov = smichovQuayProfile((a.z + b.z) / 2, w);
-  const pathColor = w === RASIN_WIDTH ? greySetts : smichov ? smichovSetts : paving;
+  const pathColor = rasinRamp ? lowerSetts : w === RASIN_WIDTH ? greySetts : smichov ? smichovSetts : paving;
   if (w === RASIN_WIDTH) mooredBoat(a, b, A.wl, quad, walls);
   const inner = w - Math.min(w * 0.55, s.access?.steps === 0 ? 4.6 : 2.2);
-  const paverScale = smichov ? 0.62 : 0.95;
+  const paverScale = smichov || rasinRamp ? 0.62 : 0.95;
   band(0, 1, -0.55, inner, low, pathColor, paverScale);
   if (!s.access) band(0, 1, inner, w, low, pathColor, paverScale);
   else {
@@ -268,7 +273,30 @@ export function addPromenade(
         f = frac((l + r) / 2);
       const h = (t: number, d: number) =>
         lerp(low(t, d), lerp(upperA, upperB, t), steps ? Math.floor(f * steps) / steps : frac(t));
-      band(l, r, inner, w, h, kerb, 1.3);
+      if (rasinRamp) {
+        band(l, r, inner, w, h, rampSetts, paverScale);
+        // Fotografie od paty sjezdu ukazuje zábradlí na hraně rampy, nikoli u hladiny.
+        // https://commons.wikimedia.org/wiki/File:Praha_-_Rašínovo_nábřeží_-_View_North.jpg
+        const at = (t: number, y: number) => point(t, inner, h(t, inner) + y);
+        const a0 = at(l, 0), b0 = at(r, 0);
+        const strip = (t: number, u: number, y: number, z: number, thickness: number, near = false) =>
+          quad([at(t, y), at(u, z), at(u, z + thickness), at(t, y + thickness)], rampIron, undefined, near);
+        strip(l, r, 0.96, 0.96, 0.065);
+        strip(l, r, 0.16, 0.16, 0.045);
+        const length = Math.hypot(b0[0] - a0[0], b0[2] - a0[2]);
+        const panels = Math.ceil(length / 1.6);
+        for (let j = 0; j < panels; j++) {
+          const t = lerp(l, r, j / panels), u = lerp(l, r, (j + 1) / panels);
+          strip(t, Math.min(u, t + (r - l) * 0.065 / length), 0, 0, 1.04);
+          strip(t, u, 0.19, 0.92, 0.04, true);
+          strip(t, u, 0.92, 0.19, 0.04, true);
+        }
+        // Poslední sloupek na konci celé řady (ostatní patří začátku dalšího dílu).
+        if (length && Math.min(Math.abs(b.s - toe), Math.abs(b.s - (head + Math.sign(head - toe) * 3))) < 0.001)
+          strip(Math.max(l, r - 0.065 / length), r, 0, 0, 1.04);
+        walls.push({ ax: a0[0], az: a0[2], bx: b0[0], bz: b0[2],
+          base: low(l, inner), endBase: low(r, inner), top: a0[1] + 1.025, topB: b0[1] + 1.025, slopedGuard: true, id: -1 });
+      } else band(l, r, inner, w, h, kerb, 1.3);
       const u = (t: number) => (a.s + len * t) / 3.15;
       quad(
         [

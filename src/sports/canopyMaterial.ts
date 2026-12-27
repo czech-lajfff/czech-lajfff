@@ -90,7 +90,8 @@ void RE_Direct_Canopy(const in IncidentLight directLight, const in vec3 geometry
   }
 }
 #undef RE_Direct
-#define RE_Direct RE_Direct_Canopy`);
+#define RE_Direct RE_Direct_Canopy
+#define SHADOW_BACK // světlo zezadu: stín i na odvrácené straně (core/cityLighting.ts)`);
   };
   mat.customProgramCacheKey = () => `vrchlik-${ultra ? 'ultra' : 'zaklad'}`;
   applyLampLight(mat, 'object');

@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Otevírací doba obchodů mimo potraviny: výběr z OSM, svátky a shoda dveří s výlohami.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -85,10 +86,13 @@ it('vydaná data: všechny zápisy se přečtou a dveře se shodnou s výlohami'
   expect(same / all).toBeGreaterThan(0.95);
 });
 
-it('bez Ultra svítí výloha po zavření dveří večer v průměru nejvýš čtvrt hodiny denně', () => {
+preparedTest('bez Ultra svítí výloha po zavření dveří večer v průměru nejvýš čtvrt hodiny denně', 3, function* () {
   const shops = readShopOpenings(file);
   let known = 0, late = 0;
-  for (const { key, pois } of shopTiles()) {
+  const tiles = [...shopTiles()];
+  yield;
+  for (const [index, { key, pois }] of tiles.entries()) {
+    if (index === Math.floor(tiles.length / 3) || index === Math.floor(2 * tiles.length / 3)) yield;
     const line = (ROOM_LINES as Record<string, string>)[key] ?? '';
     pois.filter((p) => roomShops([p]).length).forEach((p, i) => {
       const shop = shops.get(p.id);

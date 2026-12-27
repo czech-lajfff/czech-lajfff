@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { Raycaster, Vector3 } from 'three';
 import { readFileSync } from 'node:fs';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
@@ -63,11 +64,12 @@ describe('Čechův most a most Legií', () => {
   });
 });
 
-it('na společné mapě zachová obě ramena Hlávkova mostu i bez doplňku IPR', () => {
+preparedTest('na společné mapě zachová obě ramena Hlávkova mostu i bez doplňku IPR', 5, function* () {
   const base = decodeBase(readFileSync('public/data/world/base.bin'));
   const heights = decodeTerrain(readFileSync('public/data/terrain.bin'));
   const river: RiverData = readRiver();
   const terrain = new Terrain(heights, base.bbox, new RiverMask(base.water, river, base.bbox), 1);
+  yield;
   const names = new Set<string>([HLAVKUV, MANES, ...HISTORIC_DECKS.map(d => d.name)]);
   const bridges = new Bridges({
     ...base,
@@ -80,6 +82,7 @@ it('na společné mapě zachová obě ramena Hlávkova mostu i bez doplňku IPR'
   for (let k = 0; k < 3; k++) expect(plan.lamps.filter(l => l.station > ends[k] && l.station < ends[k + 1])).toHaveLength(4);
   for (const l of bridges.historicLamps) expect(Math.abs(bridges.deckAt(l.x, l.z)! - l.y)).toBeLessThan(1.5);
   expect(bridges.manesLamps).toHaveLength(10);
+  yield;
   const collision = new Collision(terrain, bridges);
   const f = MANES_FRAME;
   const height = (s: number) => {
@@ -103,6 +106,7 @@ it('na společné mapě zachová obě ramena Hlávkova mostu i bez doplňku IPR'
   for (const [x, z, asl] of [[1134, -725, 192.1], [1124 + 7 * 109 / 208, -1010, 192.75]]) {
     expect(bridges.deckAt(x, z)).toBeCloseTo(asl - heights.waterLevelAsl, 3);
   }
+  yield;
   for (const spec of HISTORIC_DECKS) {
     const [ax, az] = toLocal(spec.a[0], spec.a[1]), [bx, bz] = toLocal(spec.b[0], spec.b[1]);
     const level = terrain.waterLevelAt(ax + (bx - ax) / 4, az + (bz - az) / 4);
@@ -127,11 +131,14 @@ it('na společné mapě zachová obě ramena Hlávkova mostu i bez doplňku IPR'
     });
   }
 
+  yield;
   // Žádný pilíř ani opěra nevyčnívá nad vozovku a chodníky, ani na klesajících koncích mostu Legií.
   {
     const spec = HISTORIC_DECKS[1], plan2 = historicLayout(spec), [ax, az] = toLocal(...spec.a), f2 = deckFrame(ax, az, ...toLocal(...spec.b));
     const mesh = bridges.group.getObjectByName('bridges')!, ray = new Raycaster();
+    let end = false;
     for (let s = -2.9; s < f2.length + 2.5; s += s < 10 || s > f2.length - 40 ? 0.2 : 5) for (const o of [-7, -5.5, -3, 0, 3, 5.5, 7]) {
+      if (!end && s > f2.length - 40) { end = true; yield; }
       const x = ax + s * f2.ux + o * f2.uz, z = az + s * f2.uz - o * f2.ux, deck = bridges.deckAt(x, z);
       if (deck === null) continue;
       if (plan2.towers.some(t => Math.hypot(t.x - x, t.z - z) < 2.6)) continue;

@@ -1,3 +1,4 @@
+import { roadSurface } from './roadSurface';
 import { newYearZone } from '../attractions/newYearZone';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -380,7 +381,7 @@ export class FireCall implements PhoneApp, ServiceJob, DutyHost {
   private spawnTruck(at: DutySlot): Vehicle {
     const truck = new Vehicle('van', at.x, at.z, at.h, '#aa2525', true, 'fire');
     truck.paid = true;
-    this.vehicles.addVehicle(truck);
+    this.vehicles.addVehicle(truck, at.y);
     return truck;
   }
 
@@ -400,7 +401,7 @@ export class FireCall implements PhoneApp, ServiceJob, DutyHost {
     const graph = this.graph(), p = this.ctx.cityPos;
     // Cisternu přiveze kolega na volné místo u hráče; v pěší zóně na nejbližší ulici.
     const parked = from ?? this.vehicles.deliverySpot(), road = parked ? null : graph?.nearest(p.x, p.z, 'car', 300) ?? null;
-    const base = parked ?? (road && { x: road.x, z: road.z, h: graph!.pointAt(road.edge, road.s).h });
+    const base = parked ?? (road && { x: road.x, z: road.z, h: graph!.pointAt(road.edge, road.s).h, y: roadSurface(this.ctx.collision, graph!, road.edge, road).y });
     this.clearWreck();
     for (let i = 0; graph && base && i < SITE_TRIES; i++) {
       const site = pickIncident(graph, base, ++this.sequence, RANGE, q => newYearZone(this.ctx.time, q));
@@ -476,7 +477,7 @@ export class FireCall implements PhoneApp, ServiceJob, DutyHost {
   }
 
   /** Výjezd na dané místo; `start` ho vybírá podle semínka, scénářový test ho předá přímo. */
-  startAt(burning: FireKind, site: IncidentSite, base: Point & { h: number }): void {
+  startAt(burning: FireKind, site: IncidentSite, base: DutySlot): void {
     if (this.truck) return;
     if (newYearZone(this.ctx.time, site)) { this.reopen(); this.ctx.hud.notify(t('fire.crowd')); return; }
     if (this.carRoot.parent) this.removeCar();

@@ -9,6 +9,7 @@ import type { CarDamageState } from '../carDamage';
 import { EMERGENCY_LIVERY } from '../carGeometry';
 import { OPEN_TENDER } from '../carSpecs';
 import { applyCarDamageTexture } from '../carDamageShader';
+import { isReleased, releaseAfterUpload } from '../../render/releaseBatch';
 import { shadowDepth } from '../../world/colorBatch';
 import { SHELL_BODIES } from './carShell';
 import { carBodyMaterial, carGlassUltra } from './carMaterials';
@@ -146,13 +147,16 @@ export class UltraCars {
 
   /**
    * Připraví dávku ke kreslení: po částech ji nahraje na grafickou kartu, počká na `view` a přeloží shadery. Vrátí false,
-   * když ji mezitím `hide` vypnulo; volající ji pak do scény nesmí dát.
+   * když ji mezitím `hide` vypnulo; volající ji pak do scény nesmí dát. Nahraná pole zmizí z paměti, další zapnutí použije
+   * geometrii, která zůstala na kartě.
    */
   async show(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene, view?: Promise<void>, pause?: () => Promise<void>): Promise<boolean> {
     const mine = ++this.turn, live = () => this.turn === mine, gl = renderer.getContext() as WebGL2RenderingContext, { solid, glass } = this;
     const failed = (error: unknown) => console.warn(`Ultra: příprava dávky ${this.group.name}`, error);
-    // co se nenahraje tady, nahraje three.js; na odlesky a shadery se čeká i tak
-    await inSlices((function* () { yield; for (const m of [solid, glass]) yield* uploadParts(gl, m.geometry); })(), pause, undefined, live).catch(failed);
+    // co se nenahraje tady, nahraje three.js při prvním kreslení; na odlesky a shadery se čeká i tak
+    const waiting = [solid, glass].filter((m) => !isReleased(m.geometry.index!));
+    if (waiting.length) await inSlices((function* () { yield; for (const m of waiting) { yield* uploadParts(gl, m.geometry); releaseAfterUpload(m); } })(), pause, undefined, live).catch(failed);
+    if (live()) for (const m of waiting) releaseAfterUpload(m);
     try {
       if (live()) await view;
       if (live()) await this.prepare(renderer, camera, scene);
@@ -160,16 +164,16 @@ export class UltraCars {
     return live();
   }
 
-  /** uvolní dávku z paměti grafické karty; pole v paměti zůstanou pro další `show` */
-  hide(): void { this.turn++; for (const m of [this.solid, this.glass]) releaseParts(m.geometry); }
+  /** vypne dávku a přeruší nahrávání. Hotová geometrie zůstane na kartě pro brzké zapnutí, uvolní ji až `dispose` (`UltraFeature.unload`). */
+  hide(): void { this.turn++; }
 
   has(body: string): boolean { return this.geometry.has(`${body}|near`); }
   /** `reserve` = kolik míst musí po tomto zdroji zbýt ostatním */
   source(reserve = 0): UltraCarSource { return new UltraCarSource(this, reserve); }
-  /** velikost geometrií na GPU v bajtech (docs, testy) */
+  /** velikost geometrií na GPU v bajtech (docs, testy); platí i po uvolnění polí z paměti */
   get bytes(): number {
     let n = 0;
-    for (const m of [this.solid, this.glass]) { for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array.byteLength; n += m.geometry.index!.array.byteLength; }
+    for (const m of [this.solid, this.glass]) for (const a of [...Object.values(m.geometry.attributes), m.geometry.index!] as THREE.BufferAttribute[]) n += a.count * a.itemSize * a.array.BYTES_PER_ELEMENT;
     return n;
   }
 
@@ -241,7 +245,7 @@ export class UltraCars {
   dispose(): void {
     this.hide();
     this.group.removeFromParent();
-    for (const m of [this.solid, this.glass]) { m.dispose(); (m.material as THREE.Material).dispose(); }
+    for (const m of [this.solid, this.glass]) { releaseParts(m.geometry); m.dispose(); (m.material as THREE.Material).dispose(); }
     this.data.dispose();
   }
 

@@ -1,3 +1,4 @@
+import { lowerStreetLookup, underpassPaths } from './shortUnderpasses';
 // Výška ulic na nábřežích (data tools/build-street-levels.ts z DMR 5G). Mřížka terénu po 10 m neudrží vedle sebe rovnou ulici,
 // svah a zeď, proto má ulice vlastní uzly: kreslí se a jezdí se po nich. Mřížka země se nemění; kde by nad ulici vyčnívala, se pod
 // vozovkou a chodníkem nekreslí a platí výška `ground` (streetCut.ts).
@@ -47,7 +48,9 @@ export function unpackLevels(text: string): StreetNode[] {
 
 export const STREET_LEVELS: StreetLevels = { upper: [...unpackLevels(data.upper), ...unpackLevels(data.vysehrad.upper)], lower: unpackLevels(data.lower), under: new Set(data.under), low: new Set(data.low), joins: (data as { joins?: StreetJoin[] }).joins, cut: joinCuts(unpackCut(data.cut as Parameters<typeof unpackCut>[0]), unpackCut(data.vysehrad.cut as Parameters<typeof unpackCut>[0])),
   dig: new Set((data as { dig?: number[] }).dig), dug: (data as { dug?: number[] }).dug, patches: [...data.patches, ...(data.vysehrad.patches ?? [])],
-  paths: new Map((data.paths as [number, ...number[][]][]).map(([id, ...lines]) => [id, lines])) };
+  paths: underpassPaths(data.paths as [number, ...number[][]][]) };
+
+export const lowerStreetHint = lowerStreetLookup(STREET_LEVELS.paths!);
 
 /** Výška ulice za korunou nábřežní zdi: šířka náplavky, staničení břehu a výška, po trojicích. */
 export const STREET_WALLS: readonly number[] = (data as { walls?: number[] }).walls ?? [];

@@ -49,7 +49,8 @@ export function recordRating(book: RatingBook, kind: RatingKind, rating: Rating)
   const row = book[kind] ??= { completed: 0, stars: 0, pay: 0, tips: 0 };
   if (rating.cancelled) row.cancelled = (row.cancelled ?? 0) + 1;
   else row.completed++;
-  row.career = advanceCareer(row.career, row.completed, rating);
+  // Odvolané pronásledování se eviduje, ale do povýšení patří jen vyřešené případy.
+  if (kind !== 'police' || !rating.cancelled) row.career = advanceCareer(row.career, row.completed, rating);
   row.stars += rating.stars; row.pay += rating.pay; row.tips += rating.tip;
 }
 

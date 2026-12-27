@@ -5,7 +5,7 @@ import { stripCuller } from './buildingStrips';
 import { SHOP_ENTRANCE, SHOP_MAX_BAYS, SHOP_PACK_FULL_FLAG, SHOP_PACK_MIN, SHOP_PACK_TAG, SHOP_HOME, SHOP_WINDOW } from './shopFrontPlan';
 import { openRooms, shopNow } from './shopHours';
 import { LAZANSKY, palaceLights } from './lazanskyPalace';
-import { DINING_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
+import { DINING_PANE, MODEL_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
 import { hiddenCapEnd } from './roofCapRange';
 import { FlatRoofBatch } from './FlatRoofBatch';
 import { FLAT_COVER, type FlatBox } from './flatRoofs';
@@ -22,6 +22,7 @@ import { NOVA_SCENA_FACADE } from './novaScenaFacade';
 import { GLASS_DAY_GLSL, GLASS_GLSL, GLASS_VARIES, STREET_MIRROR_GLSL } from './windowGlass';
 import { CASTLE_DATUM, CASTLE_STREET_SCALE, CASTLE_FACADE, CASTLE_FAR, CASTLE_FAR_SURFACE } from './castle/castleFacade';
 import { nightOnly, withNightVariant } from './nightVariant';
+import { cascades } from '../render/nearShadow';
 import { FarSlotIndex, NearFacadeIndex } from './nearFacadeIndex';
 import * as THREE from 'three';
 import type { BuildingRec, PoiRec, WorldManifest } from '../data/types';
@@ -159,6 +160,11 @@ if (uFireActive + uFireSoot > 0.001 &&
 `;
 
 /** začátek větve obyčejných domů; Ultra před ni vkládá svou */
+const paneLighting = `      float r2 = fract(r * 7.31), r3 = fract(r * 13.7);
+      if (shopFront > 0.5) {
+        ${roomLit}
+      } else lit = step(1.0 - uLit.x, r) * isWin * (1.0 - frame) * (0.45 + 0.5 * r2);
+      litCol = mix(vec3(1.0, 0.74, 0.4), vec3(0.95, 0.88, 0.74), step(0.7, r3));`;
 const ORDINARY_WALLS = '} else if (vFac.y > 0.0) {';
 const PITCHED_ROOF = `} else if (vFac.y < 0.0 && vFac.z > ${f1(COVER.tile - 0.5)}) {\n`;
 
@@ -209,19 +215,24 @@ if (facadeCode < 0.0) {
 }
 float len = aFac.z;
 vShopPlan = 0u;
-float wallU = aFac.x;
+float wallU = aFac.x, wallV = aFac.y;
 if (len >= ${f1(SHOP_PACK_MIN)}) {
   uint data = floatBitsToUint(len) - ${SHOP_PACK_TAG}u;
   uint fullFrontage = data & ${SHOP_PACK_FULL_FLAG}u;
   len = float(data & 0xfffu) * 0.05;
   vShopPlan = ((data >> 12u) & 0xffffu) | 0x10000u | (fullFrontage != 0u ? 0x20000u : 0u);
   ${roomVertex}
+  if (aFac.y <= ${f1(MODEL_PANE)}) {
+    wallU = ${f1(MODEL_PANE)} - aFac.y;
+    wallV = -1.0;
+    len = ${f1(MODEL_PANE)};
+  }
 }
 float profile = max(0.0, floor(len / ${f1(PROFILE_FLAG)}));
 len -= profile * ${f1(PROFILE_FLAG)};
 float castleStreet = profile == ${f1(CASTLE_FACADE.code)} ? fract(facadeCode) : 0.0;
 facadeCode -= castleStreet;
-vFac = vec4(wallU, aFac.y, len, streetCode * 0.25);
+vFac = vec4(wallU, wallV, len, streetCode * 0.25);
 {
   float style = floor(facadeCode / ${f1(STYLE_FLAG)}), H = facadeCode - style * ${f1(STYLE_FLAG)};
   float bay = len > 0.6 ? len / max(1.0, floor(len / ${f1(BAY_W)} + ${BAY_ROUND})) : ${f1(BAY_W)};
@@ -438,11 +449,7 @@ ${ORDINARY_WALLS}
       float r = bh(vec3(bi, fl, len));
       // patra: podíl rozsvícených podle hodiny (uLit.x), jas a odstín okno od okna; výlohy podle otevírací doby podniku
       float shopFront = ground * shop;
-      float r2 = fract(r * 7.31), r3 = fract(r * 13.7);
-      if (shopFront > 0.5) {
-        ${roomLit}
-      } else lit = step(1.0 - uLit.x, r) * isWin * (1.0 - frame) * (0.45 + 0.5 * r2);
-      litCol = mix(vec3(1.0, 0.74, 0.4), vec3(0.95, 0.88, 0.74), step(0.7, r3));
+      ${paneLighting}
       diffuseColor.rgb = mix(diffuseColor.rgb, ${GLASS_DAY_GLSL} + ${GLASS_VARIES.toFixed(3)} * r, isWin * 0.92 * (1.0 - frame));
       if (officeFront < 0.5) gPane = vec3(bi + 0.5 * step(0.5, cellX), fl + 0.5 * step(2.15, cy), len);
       // rám: okna bílý nátěr, výlohy tmavší dřevo
@@ -551,6 +558,19 @@ ${ORDINARY_WALLS}
     }
   }
 }
+bool modelPane = vFac.y < 0.0 && abs(vFac.z - (${f1(MODEL_PANE)})) < 0.1;
+if (modelPane) {
+  // Obnovit krok snapFacade i u výkladců. Nepatrná chyba interpolace mění hash uvnitř tabule.
+  float bi = floor(vFac.x + 0.5), fl = floor(-vFac.y - 0.5), len = floor(vWal.z * 20.0 + 0.5) * 0.05;
+  gPane = vec3(bi, fl, len);
+  float r = bh(gPane);
+  glass = 1.0;
+  isWin = 1.0;
+  diffuseColor.rgb = ${GLASS_DAY_GLSL} + ${GLASS_VARIES.toFixed(3)} * r;
+  if (fl <= 4.0) diffuseColor.rgb += vec3(0.035, 0.05, 0.065);
+  ${nightOnly(`float shopFront = step(fl, 0.5), frame = 0.0;
+  ${paneLighting}`)}
+}
 if (vFac.y < 0.0 && abs(vFac.z - (${f1(DINING_PANE)})) < 0.1) {
   vec3 room = diningRoom(vec2(vFac.x, -1.0 - vFac.y), 1.0, 0.0);
   diffuseColor.rgb += room * 0.035;
@@ -560,7 +580,7 @@ if (vFac.y < 0.0 && abs(vFac.z - (${f1(DINING_PANE)})) < 0.1) {
 ${fireFacadeFragment}`)
       // Odraz se míchá až po osvětlení: sklo na zastíněném domě stále vidí světlý obzor.
       .replace('#include <opaque_fragment>', `#ifdef USE_FOG
-if (glass > 0.0 && vFac.y > 0.0) {
+if (glass > 0.0 && (vFac.y > 0.0 || modelPane)) {
   // geometryViewDir i normal jsou jednotkové ve stejném (kamerovém) prostoru.
   float night = 0.0;
   ${nightOnly('night = uNight;')}
@@ -572,7 +592,7 @@ if (glass > 0.0 && vFac.y > 0.0) {
   // Ultra: v okně je vidět obloha a protější domy
   outgoingLight = mix(outgoingLight, getIBLRadiance(geometryViewDir, paneN, max(0.04, uPaneRough)), reflection);
 #else
-  outgoingLight = mix(outgoingLight, streetMirror(reflect(-geometryViewDir, paneN), up, side, fogColor, vFac.y, night, gPane.x * 0.21), reflection);
+  outgoingLight = mix(outgoingLight, streetMirror(reflect(-geometryViewDir, paneN), up, side, fogColor, modelPane ? 1.5 + 2.0 * gPane.y : vFac.y, night, gPane.x * 0.21), reflection);
 #endif
 }
 #endif
@@ -793,11 +813,45 @@ interface TileBuildings {
   pois: readonly PoiRec[];
   meshes: THREE.Mesh[];
   /** Kvadranty s římsami, balkony a arkýři na konci indexu. */
-  details: { geo: THREE.BufferGeometry; box: THREE.Box3; start: number; near?: NearFacadeIndex; far?: FarSlotIndex }[];
+  details: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; box: THREE.Box3; start: number; near?: NearFacadeIndex; far?: FarSlotIndex }[];
   /** klenby a portály průjezdů, jen v Ultra */
   vaults?: THREE.Mesh;
   vaultLights?: boolean;
 }
+
+/** Jen kvadrant mýtnice. Druhá část stejného indexu obsahuje tělo s vloženými
+ * vrhači. Zvolíme řez uvnitř ořezu světla, aby se přidalo přesně 320 trojúhelníků.
+ * Dokud obě kaskády obsahují týž řez a index se nezměnil, GPU nic neposíláme. */
+function shadowInsert(geo: THREE.BufferGeometry, body: number, near: NearFacadeIndex) {
+  const size = near.fading.reduce((n,r) => n + (r.shadowCount ?? 0), 0);
+  if (!size) return;
+  const src = geo.index!.array, offset = src.length;
+  const data = src instanceof Uint16Array ? new Uint16Array(offset+body+size) : new Uint32Array(offset+body+size);
+  data.set(src);
+  const index = new THREE.BufferAttribute(data, 1);
+  geo.setIndex(index);
+  let cut = -1, version = -1;
+  return (range: { start: number; count: number }) => {
+    const end = range.start + range.count, n = near.shadowCount;
+    if (end < body) {
+      if (version !== index.version || cut < range.start || cut > end) {
+        cut = range.start + 3 * Math.floor(range.count / 6);
+        data.copyWithin(offset, 0, cut);
+        data.copyWithin(offset + cut, body, body + n);
+        data.copyWithin(offset + cut + n, cut, body);
+        index.addUpdateRange(offset, body + n);
+        index.needsUpdate = true;
+        version = index.version;
+      }
+      range.start += offset;
+    }
+    range.count += n;
+  };
+}
+
+const shadowFrustum = new THREE.Frustum(), shadowMatrix = new THREE.Matrix4();
+const fadingShadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+withDoor(fadingShadow);
 
 /**
  * Budovy po dlaždicích. LOD0 = plný detail (mesh na dlaždici, z workeru), LOD1 = zjednodušené bloky celého
@@ -991,6 +1045,18 @@ export class Buildings {
     for (const t of this.tiles.values()) for (const m of t.meshes) m.material = m.material === old ? set.fading : set.material;
   }
 
+  /** Při startu mimo město nemusí být načtený žádný kvadrant LOD0. */
+  shadowWarmup() {
+    const house = this.group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh && this.tileMeshes.has(o));
+    const geometry = house?.geometry ?? new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute([], 3))
+      .setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
+      .setAttribute('color', new THREE.Uint8BufferAttribute([], 3, true))
+      .setAttribute('aFac', new THREE.Float32BufferAttribute([], 4))
+      .setAttribute('lodDoor', new THREE.Int8BufferAttribute([], 1));
+    return { kind: 'mesh' as const, geometry, material: this.material, receiveShadow: true, depthMaterial: fadingShadow };
+  }
+
   /** Ořez dlaždice může vyprázdnit celý rozsah až v onBeforeRender nebo onBeforeShadow. */
   skipEmptyTileDraws(renderer: THREE.WebGLRenderer): void {
     ultraRenderer.current = renderer;
@@ -1081,9 +1147,18 @@ export class Buildings {
       mesh.matrixAutoUpdate = false;
       mesh.visible = false;
       meshes.push(mesh);
+      const near = g.detail && g.near && new NearFacadeIndex(g.near, g.index, g.detail.start);
+      const insert = near?.fading.length && g.detail ? shadowInsert(mesh.geometry, g.detail.start, near) : undefined;
+      const shadowBox = insert ? new THREE.Box3() : null;
+      if (shadowBox && near) {
+        const point = new THREE.Vector3();
+        for (const r of near.fading) for (let i = 0; i < (r.shadowCount ?? 0); i++) {
+          shadowBox.expandByPoint(point.fromArray(g.position, 3 * g.index[r.start + i]));
+        }
+      }
       if (g.detail) {
         const { start, box: b } = g.detail, range = mesh.geometry.drawRange;
-        details.push({ geo: mesh.geometry, start, near: g.near && new NearFacadeIndex(g.near, g.index), far: g.far && new FarSlotIndex(g.far, g.index), box: new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])) });
+        details.push({ mesh, geo: mesh.geometry, start, near, far: g.far && new FarSlotIndex(g.far, g.index), box: new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])) });
         range.count = start;
       }
       if (levels || g.detail || trim) {
@@ -1100,6 +1175,13 @@ export class Buildings {
             && depth.side === THREE.BackSide ? caps : 0;
           range.count = end - range.start;
           trim?.(light, mesh.matrixWorld, range);
+          // Poslední pás může ležet daleko od mýtnice. Rozhoduje její vlastní obálka.
+          if (near?.cast && shadowBox && range.count > 0 && light !== cascades.far?.camera) {
+            shadowMatrix.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse).multiply(mesh.matrixWorld);
+            if (shadowFrustum.setFromProjectionMatrix(shadowMatrix).intersectsBox(shadowBox)) {
+              insert!(range);
+            }
+          }
         };
         mesh.onAfterShadow = () => { range.start = 0; range.count = shown; };
       }
@@ -1279,12 +1361,15 @@ export class Buildings {
   }
 
   /** LOD0 do maxDist, za prolnutím pás LOD1 a dál siluety LOD2 a LOD3 až k mlze. */
-  updateLod(cam: THREE.Vector3, farDist = 3500, maxDist = Buildings.LOD0_DIST, drawDistance?: number, spectatorShare = 0, aboveGround = 0): void {
+  updateLod(cam: THREE.Vector3, farDist = 3500, maxDist = Buildings.LOD0_DIST, drawDistance?: number, spectatorShare = 0, aboveGround = 0, fov = 60): void {
     this.activeDoors.length = 0;
     this.doorEnd = maxDist;
     const near = new Map<string, number>();
     const flat: FlatBox[] = [];
     const roofs: RoofDetail[] = [];
+    // Úzký záběr z protějšího břehu promítne mýtnici stejně velkou jako
+    // běžný pohled zblízka. Ostatním fasádám zůstává původní dosah.
+    const zoomRadius = fov < 60 ? Math.min(240, 90 * Math.tan(Math.PI/6) / Math.tan(fov*Math.PI/360)) : 90;
     const roofDist = this.kit ? Buildings.ULTRA_ROOF_DIST : Buildings.DETAIL_DIST;
     for (const [key, t] of this.tiles) {
       const d = this.tileDist(t.tx, t.tz, cam);
@@ -1298,8 +1383,29 @@ export class Buildings {
       if (t.vaults) t.vaults.visible = vis && t.vaults.geometry.boundingBox!.distanceToPoint(cam) < Buildings.VAULT_DIST;
       for (const d of t.details) {
         const close = vis && d.box.distanceToPoint(cam) < Buildings.DETAIL_DIST;
+        let details = close;
+        if (d.near?.fading.length) {
+          d.near.cast = false;
+          d.mesh.customDepthMaterial = undefined;
+          if (!vis) { d.geo.drawRange.count = d.start; continue; }
+          for (const r of d.near.fading) {
+            const distance = Math.hypot(cam.x-r.x, cam.y-r.y, cam.z-r.z);
+            if (distance >= zoomRadius) continue;
+            details = true;
+            const fade = lodSteps(distance, zoomRadius, zoomRadius / 4);
+            // Všechna křídla sdílejí střed. Do 30 m běžný materiál nečte
+            // lodDoor, proto lze stejným atributem vytratit jen stín.
+            const shadow = r.shadowCount ? lodSteps(distance, 30, 8) : 16;
+            if (shadow < 16) {
+              d.near.cast = true;
+              if (shadow) d.mesh.customDepthMaterial = fadingShadow;
+            }
+            paintDoor(d.geo, r.fade![0], r.fade![1], shadow < 16 ? shadow : Math.max(steps, fade));
+            if (fade) d.mesh.material = this.fadingMaterial;
+          }
+        }
         const idx = d.geo.index!, swapped = vis && !!d.far?.select(cam, Buildings.DETAIL_DIST, idx.array as Uint32Array | Uint16Array, close);
-        const picked = close && !!d.near?.select(cam, Buildings.DETAIL_DIST, idx.array, !!this.kit) && d.near.count > 0;
+        const picked = details && !!d.near?.select(cam, Buildings.DETAIL_DIST, idx.array, !!this.kit, zoomRadius, close) && d.near.count > 0;
         if (swapped || picked) {
           // vždy celý proměnný obsah: dřívější změna se do GPU nemusela dostat, když dlaždice nebyla v záběru
           idx.clearUpdateRanges();
@@ -1307,7 +1413,7 @@ export class Buildings {
           for (const [start, count] of d.far?.runs ?? []) idx.addUpdateRange(start, count);
           idx.needsUpdate = true;
         }
-        if (!close || !d.near) { d.geo.drawRange.count = close ? Infinity : d.start; continue; }
+        if (!details || !d.near) { d.geo.drawRange.count = close ? Infinity : d.start; continue; }
         d.geo.drawRange.count = d.near.start + d.near.count;
       }
       if (vis) for (const q of t.flat) {

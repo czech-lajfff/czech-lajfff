@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Skupinky chodců (#1108): velikosti podle studie, složení podle generátoru, místa vedle sebe, děti jen s dospělým.
 import { describe, expect, it } from 'vitest';
 import { chatSpeakers } from '../../src/city/NpcChat';
@@ -33,13 +34,13 @@ describe('míjení na náměstí', () => {
 });
 
 describe('velikost skupin', () => {
-  it('podíl lidí ve skupinách odpovídá zadanému podílu', () => {
-    for (const share of Object.values(GROUP_SHARE)) {
-      const rnd = mulberry32(9);
-      let people = 0, together = 0;
-      for (let i = 0; i < 40_000; i++) { const n = groupSize(rnd(), share); people += n; if (n > 1) together += n; expect(n).toBeLessThanOrEqual(MAX_GROUP); }
-      expect(Math.abs(together / people - share), String(share)).toBeLessThan(0.025);
-    }
+  it.each(Object.entries(GROUP_SHARE))('podíl lidí ve skupinách odpovídá zadanému podílu, %s', (_, share) => {
+    const rnd = mulberry32(9);
+    let people = 0, together = 0;
+    for (let i = 0; i < 40_000; i++) { const n = groupSize(rnd(), share); people += n; if (n > 1) together += n; expect(n).toBeLessThanOrEqual(MAX_GROUP); }
+    expect(Math.abs(together / people - share), String(share)).toBeLessThan(0.025);
+  });
+  it('při nulovém podílu jde člověk sám', () => {
     expect(groupSize(0.99, 0)).toBe(1);
   });
   it('ráno se dojíždí spíš o samotě, v sobotu v centru se chodí ve skupinách', () => {
@@ -57,11 +58,12 @@ describe('velikost skupin', () => {
 
 describe('složení skupin', () => {
   const kindOf = (seed: number): BodyKind => (seed % 100 < 15 ? 'child' : seed % 100 < 35 ? 'senior' : 'adult');
-  it('nemění podíly věku z generátoru a dítě nikdy nejde samo', () => {
+  preparedTest('nemění podíly věku z generátoru a dítě nikdy nejde samo', 4, function* () {
     const rnd = mulberry32(4), count: Record<string, number> = { child: 0, senior: 0, adult: 0 };
     const pool = new SeedPool(() => Math.floor(rnd() * 1e9), kindOf);
     let total = 0;
     for (let i = 0; i < 20_000; i++) {
+      if (i % 5000 === 0) yield;
       const party = gatherGroup(pool, groupSize(rnd(), 0.55), 10, true);
       expect(party.length).toBeGreaterThan(0);
       expect(party[0].kind).not.toBe('child');

@@ -1,4 +1,5 @@
 // Cisterna u zásahu: otevřené dveře kabiny a vytažené rolety v Ultra i v běžné kvalitě.
+import { inStages } from '../lib/inStages';
 import { Box3, type BufferGeometry } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { carBodyGeometry } from '../../src/vehicles/carGeometry';
@@ -13,22 +14,26 @@ function doorReach(p: ArrayLike<number>): [number, number] {
   for (let i = 0; i < p.length; i += 3) if (p[i + 2] > spec.axleZ && p[i + 1] > 0.75 && p[i + 1] < 1.35) { left = Math.max(left, p[i]); right = Math.max(right, -p[i]); }
   return [left, right];
 }
-const finite = (a: ArrayLike<number>) => Array.from(a).every(Number.isFinite);
+function finite(a: ArrayLike<number>) {
+  for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return false;
+  return true;
+}
 
 describe('otevřená cisterna', () => {
-  it('v Ultra má dveře odklopené na obou stranách a drží strop trojúhelníků', () => {
-    for (const [level, extra] of [['near', 55_000], ['mid', 7_500], ['far', 1_200]] as [ShellLevel, number][]) {
-      const shut = packShell('fire', level), open = packShell(OPEN_TENDER, level);
-      expect(open.body).toBe(OPEN_TENDER);
-      expect(finite(open.solid.position) && finite(open.solid.normal) && finite(open.glass.position)).toBe(true);
-      const added = (open.solid.index.length - shut.solid.index.length) / 3;
-      expect(added, level).toBeGreaterThan(0); expect(added, level).toBeLessThan(extra);
-      const box = new Box3().setFromArray(open.solid.position), was = new Box3().setFromArray(shut.solid.position);
-      expect(box.min.y).toBeCloseTo(was.min.y, 2); expect(box.max.y).toBeCloseTo(was.max.y, 2);
-      const [l, r] = doorReach(open.solid.position);
-      // hrubý model z dálky nechává dveře zavřené
-      if (level !== 'far') for (const w of [l, r]) { expect(w, level).toBeGreaterThan(spec.width / 2 + 0.6); expect(w, level).toBeLessThan(spec.width / 2 + 1.5); }
-    }
+  const levels: [ShellLevel, number][] = [['near', 55_000], ['mid', 7_500], ['far', 1_200]];
+  for (const [level, extra] of levels) inStages(`${level} – v Ultra má dveře odklopené na obou stranách a drží strop trojúhelníků`, 2, function* () {
+    const shut = packShell('fire', level);
+    yield;
+    const open = packShell(OPEN_TENDER, level);
+    expect(open.body).toBe(OPEN_TENDER);
+    expect(finite(open.solid.position) && finite(open.solid.normal) && finite(open.glass.position)).toBe(true);
+    const added = (open.solid.index.length - shut.solid.index.length) / 3;
+    expect(added, level).toBeGreaterThan(0); expect(added, level).toBeLessThan(extra);
+    const box = new Box3().setFromArray(open.solid.position), was = new Box3().setFromArray(shut.solid.position);
+    expect(box.min.y).toBeCloseTo(was.min.y, 2); expect(box.max.y).toBeCloseTo(was.max.y, 2);
+    const [l, r] = doorReach(open.solid.position);
+    // hrubý model z dálky nechává dveře zavřené
+    if (level !== 'far') for (const w of [l, r]) { expect(w, level).toBeGreaterThan(spec.width / 2 + 0.6); expect(w, level).toBeLessThan(spec.width / 2 + 1.5); }
   });
 
   it('v běžné kvalitě se dveře odklápějí stejně a bez zásahu jsou zavřené', () => {

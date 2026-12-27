@@ -21,9 +21,15 @@ describe('hořící auto', () => {
   const visible = () => { const [solid, glass] = cars.group.children as unknown as { getVisibleAt(i: number): boolean; getMatrixAt(i: number, m: Matrix4): Matrix4 }[];
     return Array.from({ length: 8 }, (_, i) => i).filter((i) => solid.getVisibleAt(i)).map((i) => ({ glass: glass.getVisibleAt(i), at: new Vector3().setFromMatrixPosition(solid.getMatrixAt(i, new Matrix4())) })); };
 
+  const shells: ReturnType<typeof packShell>[] = [];
+  beforeEach(() => { shells.length = 0; }, 5000);
+  for (const level of ['near', 'mid', 'far'] as const) beforeEach(() => {
+    vi.stubGlobal('document', canvas);
+    try { shells.push(packShell('sedan', level)); } finally { vi.unstubAllGlobals(); }
+  }, 5000);
   beforeEach(() => {
     vi.stubGlobal('document', canvas);
-    try { cars = new UltraCars(packFleet((['near', 'mid', 'far'] as const).map((level) => packShell('sedan', level)))); } finally { vi.unstubAllGlobals(); }
+    try { cars = new UltraCars(packFleet(shells)); } finally { vi.unstubAllGlobals(); }
     ultra.cars = cars; drawn = [];
     const carRoot = new Group(); new Group().add(carRoot); carRoot.position.set(5, 1, -7); carRoot.rotation.y = 0.6;
     call = Object.assign(Object.create(FireCall.prototype), {

@@ -53,7 +53,7 @@ export class PoliceIntersection {
     private peds: Pedestrians,
     private maps: Maps,
     /** výplata a hvězdy za odřízený čas; v placené službě se platí jen celá služba */
-    private settle: (stars: number, seconds: number) => void,
+    private settle: (stars: number, seconds: number) => string,
   ) {
     this.radio = new DispatchRadio(ctx);
   }
@@ -362,10 +362,10 @@ export class PoliceIntersection {
     const conflicts = Math.max(0, this.conflicts() - this.initialConflicts);
     const rating = rateIntersectionFlow({ passages: this.passages, waitingSeconds: this.waitingSeconds, elapsedSeconds: this.elapsed, conflicts });
     this.release(false);
-    this.settle(rating.stars, this.worked);
+    const result = this.settle(rating.stars, this.worked);
     this.ctx.hud.notify(t('police.intersection.result', {
-      score: fmtNum(rating.score), stars: rating.stars, passages: fmtNum(Math.round(this.passages)), wait: fmtNum(Math.round(rating.averageWait)),
-    }), rating.score >= 70 ? 'good' : 'info', 7000);
+      score: fmtNum(rating.score), passages: fmtNum(Math.round(this.passages)), wait: fmtNum(Math.round(rating.averageWait)),
+    }) + result, rating.score >= 70 ? 'good' : 'info', 7000);
   }
 
   private release(_cancelled: boolean): void {

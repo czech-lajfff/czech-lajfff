@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Volný pohled z výšky (dron, balon, úvodní průlet): blízká rovina 1 m jen tam, kde kamera nemá nic blízko.
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
@@ -114,9 +115,10 @@ it('kamera dostane 1 m, kabina má přednost a zrcadlení řeky rovinu převezme
   expect(adjust()).toBe(NEAR);
 });
 
-it('obálky katedrály obsáhnou věnec kaplí, opěráky i fiály podoby v Ultra', () => {
+preparedTest('obálky katedrály obsáhnou věnec kaplí, opěráky i fiály podoby v Ultra', 1, function* () {
   const m = new Mason(0), [cu, cv] = CASTLE_ULTRA.hradKatedrala.c;
   cathedral(m);
+  yield;
   const { base, fine } = m.pack();
   let worst = -Infinity, points = 0;
   for (const g of [base, fine]) if (g) for (let i = 0; i < g.position.length; i += 3, points++) {

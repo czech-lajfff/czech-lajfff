@@ -291,3 +291,14 @@ describe('taxi v Real life', () => {
     expect(readOwnCar({ ...car, taxi: 1 })).not.toHaveProperty('taxi');
   });
 });
+
+it('rozvoz bez taxislužby ani konec načtené směny kratší než minutu nehlásí nulový čas', () => {
+  for (const worked of [undefined, 0, 5, 59]) {
+    const { w, make, run } = world(), duty = make();
+    w.busy = true;
+    duty.loadJob(sanitizeJobs(worked === undefined ? {} : { taxi: { shift: { ...newShift('firm'), worked, leftAt: w.abs } } }));
+    run(duty, null, 1);
+    expect(w.notices).toEqual([]);
+    expect(w.money).toBe(5000 + Math.round((worked ?? 0) * 194 / 3600));
+  }
+});

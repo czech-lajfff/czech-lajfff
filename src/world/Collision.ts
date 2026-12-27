@@ -1,4 +1,13 @@
-import { castleBalconySolids, castleGateSlab, castleHallAxes, castleHallWalls, GATE_BLOCK } from './castle/castleMesh';
+import { antoninBody, korunaDrum, museumFront, squareRise, wiehlFills, wiehlGables } from './landmarkWalls';
+import { isAntonin } from './antonin';
+import { KORUNA, KORUNA_EAVE } from './koruna';
+import { WIEHL, WIEHL_EAVE } from './wiehl';
+import { isFlorencMuseum, museumWalls } from './florencMuseumPlan';
+import { inPrubezna } from './prubezna';
+import { lowerStreetHint } from './streetLevels';
+import { landing, quaySteps, shed, southRail, southWall, tollhouse, tollhousePart, tollRect, tollWing } from './tollhousePlan';
+import { strakaFence, strakaFenceHeight } from './strakaGarden';
+import { blockSolid, castleBalconySolids, castleGateSlab, castleHallAxes, castleHallWalls, GATE_BLOCK } from './castle/castleMesh';
 import type { Bore } from '../roads/tunnels';
 import type { BuildingInfo } from './Buildings';
 import type { ModelBox } from './modelBox';
@@ -10,7 +19,10 @@ import { ARCADE_H, arcadeOpenings, arcadeSegments, linkTop } from './arcades';
 import { buildingBottom, containsBody, CUT_HALF, type Footprint } from './buildingContainment';
 import { isCityWall, wallOpenings, wallSegments, wallTop } from './cityWalls';
 import { PASSAGE_H, wallPieces } from './passageShape';
+import { gardenWall } from './castle/jirska';
+import { BURGRAVE_WALL, burgraveSolids, burgraveSteps } from './burgraveWall';
 import { LETNA_CHATEAU, letnaBayRing, letnaRect, letnaSteps } from './letnaSteps';
+import { ANTONIN_NAVE, cheeks, halfPillar, halfStep, landing as antoninLanding, pillars, portalRect, porch, steps } from './antoninPlan';
 import { isPetrinChurch, PETRIN_CHURCH, petrinSolids, petrinThreshold, threshold } from './petrinPlan';
 import { RaisedRoads, type RaisedFaces } from './raisedRoads';
 import { FootingMap, type Footing } from './footing';
@@ -18,6 +30,8 @@ import { bboxOf, GridIndex } from '../city/spatial';
 import { pointInRing, type Polyline } from '../core/util';
 import type { RoadRec } from '../data/types';
 import { isArcade } from './passageRoad';
+import { CASTLE_STAIR_WAY, buildCastleStairs, castlePath, castleWalls } from './castleStairs';
+import type { StairProfile, StairRange } from './stairPath';
 import { buildNusleStairs, nusleFloorAt, nusleRailSegments, nusleTileSpan, NUSLE_STAIR_WAY, type NusleProfile, type NusleRange } from './nusleStairs';
 import { buildRoofIndex, indexedRoofHeight, roofGrid } from './roofIndex';
 import { WADE_DEPTH } from './shoreWater';
@@ -38,6 +52,10 @@ export interface Seg {
    * rozmístění stálých věcí (lampy) ji s `fixedOnly` nevidí, jinak by výsledek závisel na pořadí načítání.
    */
   temporary?: boolean;
+  /** Zábradlí mostovky má po celé délce stejnou výšku nad šikmou deskou. */
+  deckGuard?: true;
+  /** Horní hrana kopíruje sklon sjezdu. Stěna zůstává překážkou pro kameru i pevné objekty. */
+  slopedGuard?: true;
 }
 export interface GripEdge extends Seg {}
 /** Slim obstacles that only vehicles collide with; pedestrian movement deliberately ignores this index. */
@@ -100,6 +118,8 @@ export class Collision {
   private floorCells = new Map<string, Set<number>>();
   private roofFaces = new Map<number, RoofChunk[]>();
   private roofFaceCells = new Map<string, Set<number>>();
+  private castleStairs?: StairProfile;
+  private readonly castleStairTiles = new Map<string, StairRange>();
   private nusle?: NusleProfile;
   private readonly nusleTiles = new Map<string, NusleRange>();
   private grid = new Map<number, Seg[]>();
@@ -118,6 +138,10 @@ export class Collision {
   /** silnice a chodníky nad terénem, který se pod nimi láme (raisedRoads.ts) */
   private readonly raisedRoads = new RaisedRoads();
   private readonly footing = new FootingMap();
+  private streetTerrain(x: number, z: number) {
+    return inPrubezna(x,z) ? this.terrain.drawnHeightAt(x,z) : this.terrain.heightAt(x,z);
+  }
+
   private height = (x: number, z: number) => this.terrain.heightAt(x, z);
   private passGrid = new Map<number, number[]>();
   /** cesty v úrovni terénu po dlaždicích a zdi vedle průchodů, které můžou otevřít */
@@ -147,6 +171,7 @@ export class Collision {
       if (row) row.push(edge); else this.parapets.set(k, [edge]);
     });
     // stěny mostů (pilíře Karlova mostu na Kampě, schodiště na Kampu)
+    for (const guard of bridges.deckGuards ?? []) this.addSeg(guard);
     for (const w of bridges.walls) this.addSeg({ ...w, id: -1 });
     for (const w of bridges.navigationWalls ?? []) this.addSeg({ ...w, id: -1 }, this.boatGrid);
   }
@@ -208,10 +233,64 @@ export class Collision {
           }
         }
       };
+      if (isFlorencMuseum(info.rec.id)) {
+        columns(museumWalls(info.rec.id, info.base));
+        museumFront(info.rec.id,push);
+        return;
+      }
+      if (info.rec.id === ANTONIN_NAVE) {
+        columns(cheeks.map(({ l, r, face, top }) => ({
+          p: portalRect(l,r,0,face), base: info.base, top: info.base+top,
+        })));
+        for (const { face, y } of steps) {
+          floor({ key, p: portalRect(-halfStep,halfStep,0,face), y: info.base+y, stair: true });
+        }
+        columns(pillars.map(s => ({
+          p: portalRect(s-halfPillar,s+halfPillar,porch-halfPillar,porch+halfPillar),
+          base: info.base+antoninLanding, top: info.base+5.7,
+        })));
+      }
+      if (isAntonin(info.rec.id)) {
+        columns([antoninBody(info.rec.id,info.base,push)]);
+        return;
+      }
+      // Zachovat členění přízemí z passagePlanner i při pozdním načtení střechy IPR.
+      if (info.rec.id === KORUNA) {
+        columns(korunaDrum(info.base));
+        info = { ...info, collisionTop: info.base + KORUNA_EAVE };
+      } else if (info.rec.id === WIEHL) {
+        wiehlGables(info.rec.p,WIEHL_EAVE,push);
+        info = { ...info, collisionTop: WIEHL_EAVE };
+      }
+      if (info.rec.id === BURGRAVE_WALL) {
+        columns(burgraveSolids);
+        for (const { p, y } of burgraveSteps) {
+          floor({ key, p, y, stair: true });
+          // Z boku nelze vstoupit do kamene pod úrovní stupně.
+          for (const [a,b] of [[0,6],[2,4]]) push({ ax: p[a], az: p[a+1], bx: p[b], bz: p[b+1], base: 57, top: y, id: -1 });
+        }
+      }
       if (isPetrinChurch(info.rec.id)) {
         columns(petrinSolids(info.rec.id, info.base));
         if (info.rec.id === PETRIN_CHURCH) {
           floor({ key, p: petrinThreshold(), y: info.base+threshold[5], stair: true });
+        }
+        return;
+      }
+      if (tollhousePart(info.rec.id)) {
+        const {l,r,b,eave} = tollWing(info.rec.id);
+        columns([{p:tollRect(l,r,b,0),base:-2.5,top:eave}]);
+        if (info.rec.id === tollhouse) {
+          const {l,r,b,f,y}=southWall, p=tollRect(l,r,b,f);
+          columns([{p,base:-2,top:y}]);
+          columns([{p:tollRect(southRail.l,southRail.r,southRail.b,southRail.f),base:y,top:southRail.y}]);
+          floor({key,p,y,stair:true});
+        }
+        if (info.rec.id === shed) {
+          columns([{p:tollRect(13,20.6,landing.b-.28,landing.b),base:-1,top:2.58}]);
+          for (const t of [landing,...quaySteps]) {
+            floor({key,p:tollRect(t.l-.005,t.r+.005,t.b-.005,t.f+.005),y:t.y,stair:true});
+          }
         }
         return;
       }
@@ -237,6 +316,8 @@ export class Collision {
         }
         return;
       }
+      // Ústav šlechtičen nese i zeď na protější straně Jiřské.
+      if (info.rec.id === 28649) columns(gardenWall.map(blockSolid));
       // balkon na III. nádvoří Hradu: OSM ho má jako plné budovy, prochází se pod ním
       const balcony = castleBalconySolids(info.rec.id);
       if (balcony) {
@@ -248,7 +329,9 @@ export class Collision {
         if (info.canopyPosts === null) return;
         const eave = info.collisionTop ?? info.top;
         floor({ key, y: eave, p: info.rec.p, holes: info.rec.holes, underside: eave - canopySlab(info.rec.p) });
-        columns(canopyColumns(info.rec, eave, this.height, info.canopyPosts ?? canopyPosts(info.rec, roads)));
+        const support = (x: number, z: number) =>
+          (inPrubezna(x, z) ? this.bridges.prubezna?.floorAt(x, z) : null) ?? this.height(x, z);
+        columns(canopyColumns(info.rec, eave, support, info.canopyPosts ?? canopyPosts(info.rec, roads)));
         return;
       }
       if (info.rec.id === GATE_BLOCK) return;
@@ -306,6 +389,7 @@ export class Collision {
             if (s1 - s0 < 1e-3) continue;
             const f0 = s0 / len, f1 = s1 / len;
             const s: Seg = { ax: ax + (bx - ax) * f0, az: az + (bz - az) * f0, bx: ax + (bx - ax) * f1, bz: az + (bz - az) * f1, base: raised ? info.base + ARCADE_H : bottom, top: info.collisionTop ?? info.top, id: info.rec.id };
+            if (info.rec.id === KORUNA && !ri && i >= 17 && i < 24) s.top += squareRise;
             if (info.passage) {
               // inside řeší celý půdorys bez parity úseček, protože se stěny změnily.
               s.id = -1;
@@ -340,6 +424,24 @@ export class Collision {
         for (const [ax, az, bx, bz] of walls) for (const s of this.cutByPassages({ ax, az, bx, bz, base: bottom, top: info.base + ARCADE_H, id: info.rec.id })) push(s);
       });
     });
+    if ((key === '-2,-1' || key === '-2,-2') && roads.some(r => r.id === 166153063)) {
+      for (const {ax,az,bx,bz,ay,by} of strakaFence(key === '-2,-2', this.height)) {
+        const seg = {ax,az,bx,bz,base:Math.min(ay,by)-.45,top:ay+strakaFenceHeight,topB:by+strakaFenceHeight,id:-1};
+        segs.push(seg);
+        this.addSeg(seg);
+      }
+    }
+    const castle = roads.find(r => r.id === CASTLE_STAIR_WAY && r.t === 'steps' && !r.bridge && !r.tunnel);
+    const part = castle && castlePath.tileSpan(castle.p);
+    if (part) {
+      this.castleStairs ??= buildCastleStairs(this.height);
+      this.castleStairTiles.set(key, part);
+      for (const wall of castleWalls(this.castleStairs, part)) {
+        const seg = { ...wall, id: -1 };
+        segs.push(seg);
+        this.addSeg(seg);
+      }
+    }
     const stairs = roads.find(r => r.id === NUSLE_STAIR_WAY && r.t === 'steps' && !r.bridge && !r.tunnel);
     const range = stairs && nusleTileSpan(stairs.p);
     if (range) {
@@ -355,6 +457,16 @@ export class Collision {
     this.notifyAdded(segs, infos);
   }
 
+  /** Vyměnit jen výplně nad okapem, až když renderer přijal danou LOD0. */
+  syncWiehl(key: string, near?: (import('./buildingGeometry').GeoArrays | null)[] | null): void {
+    const joins = near?.find(g => g?.wiehlJoins)?.wiehlJoins;
+    if (!joins || !this.tileSegs.has(key)) return;
+    const segs: Seg[] = [];
+    wiehlFills(joins, WIEHL_EAVE, s => segs.push(s));
+    if (segs.length) this.addSegs('wiehl:'+key, segs);
+    else if (this.tileSegs.has('wiehl:'+key)) this.removeTile('wiehl:'+key);
+  }
+
   /** další úsečky pod vlastním klíčem (mobiliář dlaždice); odstraní je removeTile(key) */
   addSegs(key: string, segs: Seg[]): void {
     this.removeTile(key);
@@ -368,7 +480,7 @@ export class Collision {
    * Koruna opěrné zídky vedle předmětu se nepočítá: stojí u její paty.
    */
   standAt(x: number, z: number): number {
-    let y = Math.max(this.terrain.heightAt(x, z), this.raisedRoads.at(x, z));
+    let y = Math.max(this.streetTerrain(x,z), this.raisedRoads.at(x, z));
     for (let k = 0; k < 4 && this.raisedRoads.at(x, z) === -Infinity; k++) y = Math.max(y, this.raisedRoads.at(x + EDGE_PROBE[k][0], z + EDGE_PROBE[k][1], Infinity, false));
     // Nájezd Karlova mostu leží až 3,6 m nad terénem; obecná mostovka by zvedla i mobiliář pod vysokými oblouky.
     const deck = this.bridges.charlesApproachDeckAt?.(x, z);
@@ -469,6 +581,7 @@ export class Collision {
   }
 
   removeTile(key: string): void {
+    if (this.tileSegs.has('wiehl:'+key)) this.removeTile('wiehl:'+key);
     this.raisedRoads.remove(key);
     this.footing.remove(key);
     this.groundWays.delete(key);
@@ -489,6 +602,7 @@ export class Collision {
       if (rest.length) this.roofFaces.set(k, rest); else this.roofFaces.delete(k);
     }
     this.roofFaceCells.delete(key);
+    this.castleStairTiles.delete(key);
     this.nusleTiles.delete(key);
     this.footprints.removeChunk(key);
   }
@@ -716,7 +830,7 @@ export class Collision {
         const arr = grid.get(iz * this.nx + ix);
         if (!arr) continue;
         for (const s of arr) {
-          if (fixedOnly && s.temporary) continue;
+          if (fixedOnly && (s.temporary || s.deckGuard)) continue;
           if (y > Math.max(s.top,s.topB ?? s.top) - 0.2 || y + h < Math.min(s.base, s.endBase ?? s.base)) continue;
           const dx = s.bx - s.ax, dz = s.bz - s.az;
           const l2 = dx * dx + dz * dz;
@@ -724,6 +838,7 @@ export class Collision {
           let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           if (s.endBase !== undefined && y + h < s.base + (s.endBase - s.base) * t) continue;
+          if ((s.deckGuard || s.slopedGuard) && y > s.top + ((s.topB ?? s.top) - s.top) * t - 0.2) continue;
           const px = s.ax + dx * t, pz = s.az + dz * t;
           // Při běhu po skutečném střešním plášti nesmí jeho obvodová stěna působit jako neprůchozí zeď;
           // stěna vyššího sousedního domu ale zastaví.
@@ -764,7 +879,7 @@ export class Collision {
   groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore) {
     const contact = bore?.contact(x, z, 0);
     if (contact && !contact.hit) return groundResult(out, contact.y);
-    let y = this.terrain.heightAt(x, z);
+    let y = this.streetTerrain(x,z);
     const open = this.trenchFloor?.(x, z) ?? this.portalFloor?.(x, z);
     if (open !== undefined) y = open;
     else {
@@ -789,7 +904,7 @@ export class Collision {
       const shore = this.terrain.water.shoreLevel?.(x, z);
       if (shore !== undefined) y = Math.max(y, shore - WADE_DEPTH);
     }
-    const street = this.raisedRoads.at(x, z, yHint);
+    const street = this.raisedRoads.at(x, z, yHint === -Infinity ? lowerStreetHint(x, z, yHint) : yHint);
     if (street > y) {
       // rastr vody má 4 m, okraj silnice na nábřeží do něj může zasahovat
       if (pool && street > level) return groundResult(out, street);
@@ -797,6 +912,10 @@ export class Collision {
     }
     const deck = this.bridges.deckAt(x, z);
     if (deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
+    if (this.castleStairs && this.castleStairTiles.size) {
+      const floor = castlePath.floorAt(this.castleStairs, x, z, this.castleStairTiles.values());
+      if (floor !== undefined) return groundResult(out, floor);
+    }
     const stair = this.nusle && this.nusleTiles.size ? nusleFloorAt(this.nusle, x, z, this.nusleTiles.values()) : undefined;
     if (stair !== undefined) return groundResult(out, stair);
     const ice = this.rinkFloorAt?.(x, z);
@@ -831,8 +950,8 @@ export class Collision {
    * Povrch ulice, když neznáme výšku člověka ani vozu: nábřeží a nízké mostky nad terénem platí, vysoký most nad hlavou ne.
    */
   streetAt(x: number, z: number): ReturnType<Collision['groundAt']> {
-    const any = this.groundAt(x, z), low = this.terrain.heightAt(x, z);
-    return any.bridge && any.y > low + STREET_DECK ? this.groundAt(x, z, low) : any;
+    const any = this.groundAt(x, z), low = this.streetTerrain(x,z);
+    return any.bridge && any.y > low + STREET_DECK ? this.groundAt(x, z, lowerStreetHint(x, z, low)) : any;
   }
 
   /**
@@ -855,7 +974,9 @@ export class Collision {
   /** Podhled mostu, který je nad tělem ve výšce `y` (deska do 1,2 m nad ním je podle `groundAt` zem). */
   soffitAt(x: number, z: number, y: number): number | undefined {
     const deck = this.bridges.deckAt(x, z);
-    return deck !== null && deck > y + 1.2 ? deck - DECK_SLAB : undefined;
+    if (deck === null || deck <= y + 1.2) return undefined;
+    if (inPrubezna(x,z)) return this.bridges.prubezna?.underside(x,z) ?? deck - DECK_SLAB;
+    return this.bridges.cech?.approachSoffit(x, z) ?? this.bridges.railSoffitAt?.(x, z) ?? deck - DECK_SLAB;
   }
 
   /** Nejvyšší skutečná střecha v bodě: IPR trojúhelník, OSM náhradní plocha nebo rovná deska. */
@@ -954,6 +1075,7 @@ export class Collision {
         if (length2 < 1e-6) continue;
         const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / length2));
         if (s.endBase !== undefined && y + 1.8 < s.base + (s.endBase - s.base) * t) continue;
+        if ((s.deckGuard || s.slopedGuard) && y > s.top + ((s.topB ?? s.top) - s.top) * t - 0.2) continue;
         const ox = x - (s.ax + dx * t), oz = z - (s.az + dz * t);
         if (ox * ox + oz * oz < r * r) return false;
       }
@@ -994,7 +1116,13 @@ export class Collision {
         // Pokud je střed vozu už na ose stěny, smí se od ní vzdálit. Další stěny stále blokují.
         if (t === null || t <= 1e-6) continue;
         const y = from.y + (to.y - from.y) * t;
-        if (y <= Math.max(s.top,s.topB ?? s.top) - 0.2 && y + 1.8 >= s.base) {
+        let base = s.base, top = Math.max(s.top, s.topB ?? s.top);
+        if (s.deckGuard || s.slopedGuard) {
+          const u = segParam(s.ax, s.az, s.bx, s.bz, from.x, from.z, to.x, to.z)!;
+          base += ((s.endBase ?? s.base) - s.base) * u;
+          top = s.top + ((s.topB ?? s.top) - s.top) * u;
+        }
+        if (y <= top - 0.2 && y + 1.8 >= base) {
           blocked = true;
           return;
         }
@@ -1020,7 +1148,8 @@ export class Collision {
     let best = len;
     const scan = (cx: number, cz: number) => {
       for (const s of this.grid.get(cz * this.nx + cx) ?? []) {
-        if (fixedOnly && s.temporary) continue;
+        // Parapet brání pohybu, ale nemění vějíř světla ani výhled kamery.
+        if (s.deckGuard || (fixedOnly && s.temporary)) continue;
         const ex = s.bx - s.ax, ez = s.bz - s.az;
         const den = dx * ez - dz * ex;
         if (Math.abs(den) < 1e-6) continue;
@@ -1082,7 +1211,7 @@ export class Collision {
     let best = Infinity;
     for (const cell of cells) {
       for (const grid of [this.grid, this.sightGrid]) for (const seg of grid.get(cell) ?? []) {
-        if (seen.has(seg)) continue;
+        if (seg.deckGuard || seen.has(seg)) continue;
         seen.add(seg);
         const ex = seg.bx - seg.ax, ez = seg.bz - seg.az;
         const den = dx * ez - dz * ex;

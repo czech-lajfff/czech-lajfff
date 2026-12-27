@@ -11,16 +11,18 @@ it('sv. Ludmila: obě věže v siluetě měří 60,5 m, jejich paty mají kolizi
     const k = new TowerKit();
     k.lod = lod;
     TOWER_MODELS.ludmila(k);
-    let tris = 0;
+    let tris = 0, pinnacles = 0;
     const tips: number[] = [];
     for (const mesh of k.group.children as Mesh[]) {
       const box = new Box3().setFromObject(mesh);
+      if (Math.abs(box.max.y - 45.4) < 0.01 && box.min.y > 42) pinnacles++;
       if (box.max.y > 60.2) {
         expect(box.max.y).toBeCloseTo(60.5);
         tips.push((box.min.z + box.max.z) / 2);
       }
       tris += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3;
     }
+    expect(pinnacles).toBe(8);
     expect(tips).toHaveLength(2);
     expect(Math.abs(tips[0] - tips[1])).toBeCloseTo(17.2);
     for (const z of tips) {
@@ -33,7 +35,7 @@ it('sv. Ludmila: obě věže v siluetě měří 60,5 m, jejich paty mají kolizi
     return tris;
   });
   console.log('sv. Ludmila: trojúhelníky LOD 0/1/2', counts.join(' / '));
-  expect(counts[0]).toBeLessThan(30_000);
+  expect(counts[0]).toBeLessThanOrEqual(4964 + 4000);
   expect(counts[1]).toBeLessThan(counts[0] / 2);
   expect(counts[2]).toBeLessThan(counts[1]);
 });

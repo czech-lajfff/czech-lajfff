@@ -1,3 +1,4 @@
+import { crowdReady, reportWaitFailure } from '../lib/wait-diagnostics.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
 // Snímky a čísla postav (F5 C6, kostra pro C1–C3 v docs/PLAN-F5.md): chodci (zblízka, sekvence chůze, řada
 // vzdáleností pro přechody LOD, deštníky), diváci (dav Silvestra), hráč ve všech stavech a NPC ve variantách.
@@ -271,8 +272,17 @@ try {
   // --- diváci: dav Silvestra (src/attractions/NewYear.ts), postavený ve 23:30 a nasvícený v poledne ---
   if (want('crowd')) {
     await setScene([2026, 12, 31], 23.5, 'clear');
-    const built = await page.waitForFunction(() => window.game.attractions.newYear.crowdsBuilt, null, { timeout: 30_000 }).then(() => true, () => false);
-    if (!built) console.log('CHYBA: dav Silvestra se nepostavil');
+    const since = performance.now();
+    let built = false;
+    try {
+      const ready = await page.waitForFunction(crowdReady, null, { timeout: 30_000 });
+      await ready.dispose();
+      built = true;
+    } catch (error) {
+      await reportWaitFailure(page, 'Dav Silvestra', since, error, true);
+      if (error.name !== 'TimeoutError') throw error;
+    }
+    if (!built) errors.push('dav Silvestra se nepostavil');
     else {
       await shot('crowd-night');
       // zmrazit NewYear (jinak by dav v poledne zrušil; dav dál peče a vybírá živé diváky) a přepnout na den kvůli světlu

@@ -132,8 +132,17 @@ function splitStefanik(input: RoadTileInput) {
   // Zídky a mezery mezi pásy u předmostí tvoří ulice z obou skupin dohromady.
   // Metrové výplně mezi pásy jinak prorůstají šikmým lícem přes kolejnice i zebru.
   const fill = [new Buf(), new Buf(), new Buf(), new Buf()];
+  // Pěšina končí v ose zebry. Dlažbu ukončit už u obruby, aby její
+  // šikmý roh nevyčníval do asfaltu. Pěší graf zůstává spojený.
+  const lower = roads.filter(r => !selected.includes(r)).map(r => {
+    if (r.id !== 39481033 || r.p.length !== 6 || Math.hypot(r.p[4] - 402, r.p[5] + 900.3) > 0.01) return r;
+    const p = r.p.slice();
+    p[4] = (p[2] + p[4]) / 2;
+    p[5] = (p[3] + p[5]) / 2;
+    return { ...r, p };
+  });
   const ground = buildRoadGround({ ...input, edgeRails,
-    deckFill: (rect, q) => cuts.some(c => intersects(rect, c.box)) ? fill[q] : undefined, closing: { roads, rails: curved }, roads: roads.filter(r => !selected.includes(r)),
+    deckFill: (rect, q) => cuts.some(c => intersects(rect, c.box)) ? fill[q] : undefined, closing: { roads, rails: curved }, roads: lower,
     rails: rails.filter(r => !tracks.includes(r) && !exits.includes(r)), stops: stops.filter(m => !near(m)), arrows: arrows.filter(a => !near(a)) });
   const upper = { ...input, edgeRails, closing: null, roads: selected, rails: tracks, stops: marks, arrows: turns, crossings: [], platforms: [] };
   const rest = buildRoadGround({ ...upper, rails: [...smooth, ...exits] });
@@ -172,7 +181,10 @@ function splitStefanik(input: RoadTileInput) {
   const ends = new Map<string, { line: Point[]; first: boolean; p: Point }[]>();
   for (const r of smooth) {
     const path = pointsOf(trackLine(r));
-    surface.asphalt.push({ path, width: 3 });
+    // Na východní zebře mezi okrajem lože a vozovkou zbývá asi 10 cm
+    // průhledného plátna. Na obou větvích v uzlu přetáhnout asfalt přes spáru.
+    const crossing = [path[0], path[path.length - 1]].some(([x, z]) => Math.hypot(x - 405.5, z + 888.4) < 0.01);
+    surface.asphalt.push({ path, width: crossing ? 3.4 : 3 });
     for (const side of [-1, 1]) {
       const line = offsetEdge(path, side * 0.7175);
       surface.rails.push(line);

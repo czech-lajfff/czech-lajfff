@@ -21,9 +21,13 @@ it('stánek: sníh leží souvisle na střeše, na zboží pod ní nepadá', () 
   const q = hut.solid.getAttribute('position'), cover = hut.solid.getAttribute('aCover');
   for (let i = 0; i < q.count; i++) if (q.getY(i) > 1.1 && q.getY(i) < 1.9 && Math.abs(q.getZ(i)) < 0.9 && Math.abs(q.getX(i)) < 1.4) expect(cover.getX(i)).toBe(1);
 });
-it('lavička a ostatní mobiliář, střed trhu a strom mají platnou pokrývku', () => {
-  for (const kind of FURN) { const g = snowCap(ultraFurniture(kind), { cell: 0.025, round: 0.06, depth: 0.075, floor: 0.2 }); finite(g); expect(tris(g), kind).toBeLessThan(30000); if (kind === 'bench') expect(tris(g)).toBeGreaterThan(500); }
-  for (const kind of SQUARE_KINDS) { const o = buildSquare(kind); finite(snowCap(o.solid, { cell: 0.05, floor: 1.9 })); finite(snowClumps(o.clumps)); expect(o.clumps.length).toBeGreaterThan(20); }
+it.each(FURN)('mobiliář %s má platnou pokrývku', kind => {
+  const g = snowCap(ultraFurniture(kind), { cell: 0.025, round: 0.06, depth: 0.075, floor: 0.2 }); finite(g); expect(tris(g), kind).toBeLessThan(30000); if (kind === 'bench') expect(tris(g)).toBeGreaterThan(500);
+});
+it.each(SQUARE_KINDS)('střed trhu %s má platnou pokrývku', kind => {
+  const o = buildSquare(kind); finite(snowCap(o.solid, { cell: 0.05, floor: 1.9 })); finite(snowClumps(o.clumps)); expect(o.clumps.length).toBeGreaterThan(20);
+});
+it('strom má platnou pokrývku', () => {
   const tree = buildTree(), snow = tree.foliage.getAttribute('aSnow').array;
   finite(tree.snow); finite(tree.foliage);
   // na větvích nerovnoměrně: část zasněžená, část zelená

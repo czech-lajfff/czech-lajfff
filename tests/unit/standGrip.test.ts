@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -50,21 +51,19 @@ describe('stojící ve voze se drží', () => {
     }
     expect(held / all).toBeGreaterThan(0.6);
   });
-  it('v tramvaji, autobusu i vlaku se většina má čeho držet a nestojí na sobě', () => {
-    for (const key of Object.keys(COACHES)) {
-      const places = coachPlaces(COACHES[key]);
-      let held = 0, all = 0;
-      for (const p of places) {
-        for (const o of places) if (o !== p) expect(Math.hypot(o.x - p.x, o.z - p.z), `${key} ${p.x} ${p.z}`).toBeGreaterThan(0.45);
-        for (const [id, body] of adults) {
-          all++;
-          const gap = p.grip && grab(body, p.grip);
-          if (gap === null) continue;
-          held++; expect(gap, `${key} ${id} ${p.x} ${p.z}`).toBeLessThan(0.06);
-        }
+  it.each(Object.keys(COACHES))('%s – většina má čeho držet a nestojí na sobě', key => {
+    const places = coachPlaces(COACHES[key]);
+    let held = 0, all = 0;
+    for (const p of places) {
+      for (const o of places) if (o !== p) expect(Math.hypot(o.x - p.x, o.z - p.z), `${key} ${p.x} ${p.z}`).toBeGreaterThan(0.45);
+      for (const [id, body] of adults) {
+        all++;
+        const gap = p.grip && grab(body, p.grip);
+        if (gap === null) continue;
+        held++; expect(gap, `${key} ${id} ${p.x} ${p.z}`).toBeLessThan(0.06);
       }
-      if (all) expect(held / all, key).toBeGreaterThan(COACHES[key].w > 2.7 ? 0.55 : 0.65);
     }
+    if (all) expect(held / all, key).toBeGreaterThan(COACHES[key].w > 2.7 ? 0.55 : 0.65);
   });
   it('kdo má madlo, tyč nebo opěradlo u sebe, ten na ně dosáhne, i menší žena', () => {
     const small = BODIES.findIndex((b) => b.id === 'senior-woman'), man = BODIES.findIndex((b) => b.id === 'man'), high: string[] = [];
@@ -91,16 +90,20 @@ describe('stojící ve voze se drží', () => {
     const rail = gripAfterTurn({ x: 0.2, z: 0, y: METRO_RAIL.y, bar: [0, 1] }, Math.PI / 2)!;
     expect(rail.x).toBeCloseTo(0); expect(rail.z).toBeCloseTo(0.2); expect(Math.abs(rail.bar![0])).toBeCloseTo(1);
   });
-  it('ruka na tyči u dveří nesahá na označovač ani na tlačítko', () => {
+  preparedTest('ruka na tyči u dveří nesahá na označovač ani na tlačítko', 1, function* () {
     let boxes = 0;
-    for (const key of Object.keys(COACHES)) for (const p of coachPlaces(COACHES[key])) {
-      if (!p.grip?.box) continue;
-      for (const [id, body] of [...BODIES.entries()].map(([i, b]) => [b.id, i] as const)) {
-        const { bones, hand } = pose(body, p.grip)!, at = `${key} ${id} ${p.x} ${p.z}`;
-        boxes++;
-        for (const n of [`${hand}_HAND`, `${hand}_FINGERS`] as const) {
-          const y = bones[ultraBone(n)].getWorldPosition(new THREE.Vector3()).y;
-          expect(Math.max(p.grip.box[0] - y, y - p.grip.box[1]), `${at} ${n}`).toBeGreaterThan(0.025);
+    const keys = Object.keys(COACHES);
+    for (const [i, key] of keys.entries()) {
+      if (i === Math.floor(keys.length / 2)) yield;
+      for (const p of coachPlaces(COACHES[key])) {
+        if (!p.grip?.box) continue;
+        for (const [id, body] of [...BODIES.entries()].map(([i, b]) => [b.id, i] as const)) {
+          const { bones, hand } = pose(body, p.grip)!, at = `${key} ${id} ${p.x} ${p.z}`;
+          boxes++;
+          for (const n of [`${hand}_HAND`, `${hand}_FINGERS`] as const) {
+            const y = bones[ultraBone(n)].getWorldPosition(new THREE.Vector3()).y;
+            expect(Math.max(p.grip.box[0] - y, y - p.grip.box[1]), `${at} ${n}`).toBeGreaterThan(0.025);
+          }
         }
       }
     }

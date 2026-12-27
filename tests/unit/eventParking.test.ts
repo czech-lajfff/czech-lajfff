@@ -77,7 +77,7 @@ it('přesune stejný vůz na nejbližší volné místo, až když nejsou vidět
   expect(fleet.relocateParked(car, () => true)).toBe(false);
   car.occupied = false;
   expect(fleet.relocateParked(car, () => true)).toBe(true);
-  expect(car.pos.toArray()).toEqual([45, 2, 0]);
+  expect(car.pos.toArray()).toEqual([45, 1, 0]);
   expect(car.slot).toBe('45');
   expect(fleet.version).toBe(2);
 });

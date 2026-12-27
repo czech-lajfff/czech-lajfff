@@ -232,6 +232,15 @@ export class CityColliders {
       if (this.walls.has(s)) continue;
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
       if (len < 0.3) continue;
+      if (s.deckGuard && s.endBase !== s.base) {
+        const ix = Math.floor(s.ax / CHUNK), iz = Math.floor(s.az / CHUNK);
+        const mesh = wallMesh([s], ix, iz, false)!;
+        const cd = R.ColliderDesc.trimesh(mesh.vertices, mesh.indices, R.TriMeshFlags.ORIENTED)
+          .setTranslation(...this.at((ix + 0.5) * CHUNK, 0, (iz + 0.5) * CHUNK))
+          .setFriction(this.wallFriction).setCollisionGroups(WALL_GROUPS);
+        this.walls.set(s, world.createCollider(cd, staticBody));
+        continue;
+      }
       const hy = Math.min(40, (s.top - s.base) / 2);
       const h = -Math.atan2(s.bz - s.az, s.bx - s.ax) / 2;
       const cd = R.ColliderDesc.cuboid(len / 2, hy, 0.2)

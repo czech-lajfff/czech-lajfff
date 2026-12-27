@@ -348,6 +348,8 @@ for (const t of [...TOWERS, PETRIN_TOWER, LEGII_HOUSES, ...FUNICULAR_HALLS, PROS
 
 /** true, když budovu skrýváme, protože ji nahrazuje vlastní model památky, přístřešek zastávky nebo zakotvená loď (MooredShips) */
 export function isHiddenBuilding(b: { id?: number; t?: string; p: ArrayLike<number>; h: number }): boolean {
+  // Násyp za Starým purkrabstvím kryje obvodová hradba ve vysehradRock.
+  if (b.id === 486836710 && Math.abs(b.p[0]+276)<24 && Math.abs(b.p[1]-2737)<9) return true;
   // Zbytky cimbuří u portálů Vyšehradského tunelu nejsou samostatné patrové domy.
   if ((b.id === 546612751 || b.id === 546612750) && Math.abs(b.p[0]+375)<10 && Math.abs(b.p[1]-2670)<20) return true;
   if (isMooredShip(b)) return true;

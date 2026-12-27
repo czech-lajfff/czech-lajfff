@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -173,8 +174,12 @@ it('obejde zároveň štít i markýzu, podloubí nekryje ani při změně výš
   expect(placeHouseNumbers([plaque], [withPassage])).toEqual([]);
 });
 
-it('offline build-world zapíše deterministický dodatek do správné dlaždice bez duplicit', () => {
-  const out = mkdtempSync(join(tmpdir(), 'pl-cisla-'));
+describe.sequential('offline build-world zapíše deterministický dodatek do správné dlaždice bez duplicit', () => {
+  let out;
+  beforeAll(() => {
+    out = mkdtempSync(join(tmpdir(), 'pl-cisla-'));
+    return () => rmSync(out, { recursive: true, force: true });
+  });
   const fx = 'tests/fixtures/pipeline';
   const build = (dir, withAddresses) => {
     execFileSync(process.execPath, ['tools/build-world.mjs', `--osm=${fx}/osm.json`, `--out=${out}/${dir}`,
@@ -182,10 +187,12 @@ it('offline build-world zapíše deterministický dodatek do správné dlaždice
     const world = `${out}/${dir}/world`;
     return readdirSync(world).filter(f => f.startsWith('t_')).map(f => readFileSync(`${world}/${f}`));
   };
-  try {
-    const a = build('a', true), b = build('b', true), old = build('old', false);
+  preparedTest('dvě sestavení s adresami mají shodné dlaždice a správné domy', 2, function* () {
+    const a = build('a', true);
+    yield;
+    const b = build('b', true);
+    yield;
     expect(a).toEqual(b);
-    expect(old.flatMap(bytes => decodeTile(bytes).houseNumbers ?? [])).toEqual([]);
     const addressed = a.map(decodeTile).flatMap(tile => (tile.houseNumbers ?? []).map(rec => ({ ...rec, id: tile.buildings[rec.building].id })));
     expect(addressed).toMatchObject([
       { id: 1001, red: '148', blue: '12a', y: 2.15 },
@@ -193,7 +200,11 @@ it('offline build-world zapíše deterministický dodatek do správné dlaždice
       { id: 1001, red: '12', blue: '3a', y: 2.15 },
       { id: 1002, red: '231', blue: '', y: 2.15 },
     ]);
-  } finally { rmSync(out, { recursive: true, force: true }); }
+  });
+  it('bez doplňku zůstanou dlaždice bez adres', () => {
+    const old = build('old', false);
+    expect(old.flatMap(bytes => decodeTile(bytes).houseNumbers ?? [])).toEqual([]);
+  });
 });
 
 it('po nahrazení přístřešku čerpací stanice ukazuje index adresy na následující dům', () => {

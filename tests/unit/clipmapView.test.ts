@@ -13,6 +13,9 @@ const setup = (cam: THREE.Camera) => {
 };
 const key = (a: ArrayLike<number>, t: number) => `${a[t]},${a[t + 1]},${a[t + 2]}`;
 
+const samples = [[0, 0], [1, 0], [0, 1], [1 / 3, 1 / 3], [0.5, 0.5], [0.5, 0], [0, 0.5]];
+const heights = [-60, 0, 39, 120, 400];
+
 /** žádný vynechaný trojúhelník nesmí být v záběru, ať má terén jakoukoli výšku */
 function holes(geo: THREE.BufferGeometry, cam: THREE.Camera, center: THREE.Vector2, scale: number): number {
   const { start, count } = geo.drawRange, idx = geo.index!.array, pos = geo.getAttribute('position'), drawn = new Set<string>();
@@ -22,10 +25,16 @@ function holes(geo: THREE.BufferGeometry, cam: THREE.Camera, center: THREE.Vecto
   for (let t = 0; t < END; t += 3) {
     if (drawn.has(key(idx, t))) continue;
     // vzorky uvnitř trojúhelníku v různých výškách
-    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1 / 3, 1 / 3], [0.5, 0.5], [0.5, 0], [0, 0.5]]) for (const y of [-60, 0, 39, 120, 400]) {
-      const at = (o: 'getX' | 'getZ') => pos[o](idx[t]) * (1 - u - v) + pos[o](idx[t + 1]) * u + pos[o](idx[t + 2]) * v;
-      p.set(at('getX') * scale + center.x, y, at('getZ') * scale + center.y);
-      if (f.containsPoint(p)) bad++;
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const ax = pos.getX(a), bx = pos.getX(b), cx = pos.getX(c);
+    const az = pos.getZ(a), bz = pos.getZ(b), cz = pos.getZ(c);
+    for (const [u, v] of samples) {
+      p.x = (ax * (1 - u - v) + bx * u + cx * v) * scale + center.x;
+      p.z = (az * (1 - u - v) + bz * u + cz * v) * scale + center.y;
+      for (const y of heights) {
+        p.y = y;
+        if (f.containsPoint(p)) bad++;
+      }
     }
   }
   return bad;

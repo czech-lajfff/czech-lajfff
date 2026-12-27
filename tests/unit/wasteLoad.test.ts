@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { HOPPER, hopperFloor, HOPPER_OVERHANG, hungBin, PACK_SECONDS, packerPose, WasteLoad, wasteLoad } from '../../src/activities/wasteLoad';
@@ -81,7 +82,7 @@ describe('násypka svozového vozu', () => {
     expect(load.fallen).toBe(all.length);
   });
 
-  it('kusy se nikde nepřemístí skokem, ani při lisování', () => {
+  preparedTest('kusy se nikde nepřemístí skokem, ani při lisování', 1, function* () {
     const load = filled('plastic');
     let last = new Map<unknown, { y: number; z: number }>();
     const check = () => {
@@ -95,6 +96,7 @@ describe('násypka svozového vozu', () => {
       last = now;
     };
     run(load, 0, BIN_TIP_SECONDS, check);
+    yield;
     load.release(); load.pack();
     for (let t = 0; t < PACK_SECONDS - 0.1; t += STEP) { load.update(STEP); check(); }
   });

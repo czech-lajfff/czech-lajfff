@@ -5,6 +5,7 @@ import type { GuideSave } from '../missions/guideLogic';
 import { readShift, type InspectorShift } from '../transit/inspectorLogic';
 import { readDuty, type Duty } from '../missions/serviceDutyLogic';
 import { readCourierRun, type CourierRun } from './courierRun';
+import { readTaxiRide, type TaxiRide } from './taxiRide';
 import { readTaxi, type TaxiSave } from '../activities/taxiDutyLogic';
 import { readEmployment, type Employment } from '../activities/workPlan';
 
@@ -27,6 +28,7 @@ export interface Jobs {
   courierRun?: CourierRun;
   /** průkaz a směna taxikáře v Real life (#198) */
   taxi?: TaxiSave;
+  taxiRide?: TaxiRide;
   /** stálý úvazek (#201) */
   employment?: Employment;
   /** rozdělaná placená služba hasičů, záchranky nebo policie */
@@ -59,7 +61,11 @@ export function sanitizeJobs(value: unknown, legacy: Record<string, unknown> = {
   const inspector = readShift(jobs.inspector), employment = readEmployment(jobs.employment), duty = readDuty(jobs.duty), courierRun = readCourierRun(jobs.courierRun), taxiDuty = readTaxi(jobs.taxi);
   // Novější uložení s rozvozem stopu přerušení neobsahují. Když rozvoz nejde přečíst, hráč se to dozví.
   if (!interrupted && jobs.courierRun != null && !courierRun) interrupted = { kind: 'courier', id: 'courier', step: 0 };
-  return { version: 1, ratings, ...(inspector ? { inspector } : {}), ...(employment ? { employment } : {}), ...(duty ? { duty } : {}), ...(courierRun ? { courierRun } : {}), ...(taxiDuty ? { taxi: taxiDuty } : {}), stats: { taxi: { completed: count(taxi.completed), earned: count(taxi.earned),
+  const taxiRide = !courierRun && !duty ? readTaxiRide(jobs.taxiRide) : undefined;
+  // Starší verze uvidí jen původní stopu přerušení. Při obnově jízdy ji nehlásíme.
+  if (taxiRide && interrupted?.kind === 'taxi') interrupted = null;
+  if (!interrupted && jobs.taxiRide != null && !taxiRide) interrupted = { kind: 'taxi', id: 'taxi', step: 0 };
+  return { version: 1, ratings, ...(taxiRide ? { taxiRide } : {}), ...(inspector ? { inspector } : {}), ...(employment ? { employment } : {}), ...(duty ? { duty } : {}), ...(courierRun ? { courierRun } : {}), ...(taxiDuty ? { taxi: taxiDuty } : {}), stats: { taxi: { completed: count(taxi.completed), earned: count(taxi.earned),
     lastStars: Math.min(5, count(taxi.lastStars)) },
     courier: courierStats(stats.courier ?? legacy.courier) }, interrupted };
 }

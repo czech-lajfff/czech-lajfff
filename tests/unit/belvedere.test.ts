@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -78,9 +79,10 @@ describe('Královská zahrada', () => {
     expect([0, 1, 2].map(upperNiche)).toEqual([true, false, true]);
   });
 
-  it('podrobný model Ultra nechává volný stejný vstup, dlažbu ve výšce kolize a stejný obrys střechy', () => {
+  preparedTest('podrobný model Ultra nechává volný stejný vstup, dlažbu ve výšce kolize a stejný obrys střechy', 1, function* () {
     const m = new Mason(6);
     MODELS.belvedere.build(m, new Map());
+    yield;
     const packed = m.pack(), k = new TowerKit();
     belvedere(k);
     let entry = 0, deck = 0, roof = 0;

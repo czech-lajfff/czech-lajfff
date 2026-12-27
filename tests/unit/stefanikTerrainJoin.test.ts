@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { BufferGeometry, Ray, Triangle, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -157,9 +158,10 @@ describe('Štefánikův most – spojení s kresleným terénem', () => {
     expect(original).toBeGreaterThan(0.5);
   });
 
-  it('při přechodu prstenců ani z výšky nepřidá patro, mezeru nebo posun podjezdů', () => {
+  preparedTest('při přechodu prstenců ani z výšky nepřidá patro, mezeru nebo posun podjezdů', 10, function* () {
     for (const [cx, cz, scale] of [[320, -800, 1], [480, -640, 1], [0, -960, 1], [-160, -1120, 1],
       [320, -800, 2], [-640, -800, 2], [-1120, -3200, 1], [2080, 960, 1], [-4000, 0, 2], [-5760, -3200, 1]]) {
+      yield;
       const g = stefanikClipmap(base, patch, cx, cz, scale);
       const tris = faces(g, cx, cz, scale), ray = cast(tris);
       continuous(tris);

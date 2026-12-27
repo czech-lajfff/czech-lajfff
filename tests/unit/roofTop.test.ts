@@ -7,6 +7,7 @@ import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport, facadeRo
 import { LADIES_TERRACES } from '../../src/world/castle/castlePlan';
 import { PORTICO } from '../../src/world/castle/porticoPlan';
 import { INSURANCE_PORTAL } from '../../src/world/insurancePortal';
+import { BURGRAVE } from '../../src/world/vysehradBurgrave';
 import { PRACHARNA } from '../../src/world/pracharna';
 import { PETRIN_CHURCH } from '../../src/world/petrinChurch';
 import { RICHTER_PORTICO } from '../../src/world/richterPortico';
@@ -71,7 +72,7 @@ it('po střeše, která si kvůli komínu nechá zuby obrysu, se chodí tam, kde
 describe('výšky a sklon střech v celém městě', () => {
   const terrain = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin'))), heights = publishedHeights();
   // Kopie téhož domu z různých dlaždic zůstanou v jednom dílu a v původním pořadí.
-  const groups = Array.from({ length: 6 }, () => [] as BuildingRec[]);
+  const groups = Array.from({ length: 48 }, () => [] as BuildingRec[]);
   const group = (id: number) => Math.abs(id) % groups.length;
   for (const f of readdirSync('public/data/world').filter((n) => /^t_/.test(n)))
     for (const rec of decodeTile(unpackWorldSync(readFileSync(`public/data/world/${f}`))).buildings)
@@ -81,11 +82,13 @@ describe('výšky a sklon střech v celém městě', () => {
   // balkonu a zlacené kartuše nad vchodem, do strmých střech proto nepatří. Tvar hlídají jejich testy.
   // U Prachárny měří obecný výběr také téměř svislý štít (89,91°). Čtyři plochy jejího sedla
   // včetně sklonu kontroluje vysehradRock.test.ts přímo proti pochozí střeše.
+  // U Starého purkrabství se do výběru dostanou štíty (89,36° a 88,66°).
+  // Sklon všech čtyř ploch sedla měří vysehradBurgrave.test.ts na hotovém modelu.
   // Sv. Vavřinec: nad 82° jsou dříky tří křížů (36 trojúhelníků) a lem lucerny kupole (16).
   // Sklon sedla a valby kontroluje petrinChurch.test.ts přímo na pochozích plochách.
   // Na Ústavu šlechtičen výběr podle výšky OSM zachytí šikmé boky soklů a reliéf gryfů a oválu.
   // Vodorovné desky arkýřů hlídá castleModel.test.ts, měděnou půlstřechu pod znakem portico.test.ts.
-  const roofless = new Set([PETRIN_CHURCH, PRACHARNA, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
+  const roofless = new Set([PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
     PORTICO, ...LADIES_TERRACES.map(([, , id]) => id)]);
   const steep = new Set<number>();
   const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);

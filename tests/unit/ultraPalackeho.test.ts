@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Palackého most v Ultra: těleso z vydaných dat bez vadných čísel, v obrysu běžného mostu, v rozpočtu a s líci ven.
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -86,21 +87,28 @@ describe('Palackého most v Ultra', () => {
     expect(hit([mid, 0, body.water], [mid, 0, 30])!.y).toBeCloseTo(crown, 1);
   });
 
-  it('zdivo pod mostovkou bere z lamp pětinu světla, zábradlí celé', () => {
-    const count = { under: 0, rail: 0 };
+  describe('zdivo pod mostovkou bere z lamp pětinu světla, zábradlí celé', () => {
+    // stín každého vrcholu pod mostovkou a na zábradlí; skupiny se připraví předem a testy je jen čtou
+    const PARTS = 8, under: number[] = [], rail: number[] = [];
     for (const g of [model.base!, model.fine!]) for (let i = 0; i < g.position.length / 3; i++) {
       const s = f.station(g.position[i * 3] + ox, g.position[i * 3 + 2] + oz), y = g.position[i * 3 + 1] - deckAt(s), shade = g.aKind[i * 4 + 2] / 255;
       // římsa arkýře drží výšku jeho středu, na rampě je tak až o 0,22 m níž než mostovka vedle
-      if (y < -0.75) { count.under++; expect(shade).toBeCloseTo(0.8, 2); }
-      if (y > 0.3) { count.rail++; expect(shade).toBe(0); }
+      if (y < -0.75) under.push(shade);
+      if (y > 0.3) rail.push(shade);
     }
-    expect(Math.min(count.under, count.rail)).toBeGreaterThan(10_000);
+    const part = (list: number[], k: number) => list.slice(Math.floor(list.length * k / PARTS), Math.floor(list.length * (k + 1) / PARTS));
+    it.each(Array.from({ length: PARTS }, (_, k) => k))('část %i', (k) => {
+      for (const shade of part(under, k)) expect(shade).toBeCloseTo(0.8, 2);
+      for (const shade of part(rail, k)) expect(shade).toBe(0);
+    });
+    it('obojího je dost', () => { expect(Math.min(under.length, rail.length)).toBeGreaterThan(10_000); });
   });
 
-  it('těleso běžného mostu se skryje a vrátí beze změny', () => {
+  preparedTest('těleso běžného mostu se skryje a vrátí beze změny', 2, function* () {
     const mesh = bridges.group.getObjectByName('bridges') as THREE.BatchedMesh, a = mesh.geometry.attributes.position.array as Float32Array, before = a.slice();
     bridges.showBody('charles', false);
     expect(a).toEqual(before);
+    yield;
     bridges.showBody('palackeho', false);
     let moved = 0;
     for (let i = 0; i < a.length; i++) if (a[i] !== before[i]) moved++;
@@ -111,6 +119,7 @@ describe('Palackého most v Ultra', () => {
       bridges.updateVisibility(from);
       expect(new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0), 0, 1).intersectObject(mesh, false)[0]?.point.y).toBeCloseTo(y, 0);
     }
+    yield;
     // opěry podrobný model nestaví: bok smíchovské i líc u náplavky musí zůstat vidět
     for (const [s, o, t] of [[230, 9, 230], [232, -9, 232], [236, 9, 236], [6, 2, 0.8]] as const) {
       const a = f.at(s, o), b = f.at(t, s === t ? 0 : o), y = body.water + 3, from = new THREE.Vector3(a.x, y, a.z);

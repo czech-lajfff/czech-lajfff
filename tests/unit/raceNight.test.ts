@@ -1,5 +1,6 @@
 // Celý noční závod bez prohlížeče: sraz, domluva, start, jízda, vyplacení a zásah policie (skutečný RaceNight,
 // skutečný silniční graf, náhradní scéna, provoz a peněženka).
+import { preparedTest } from '../lib/preparedTest';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { readRoads } from '../../tools/lib/road-files.mjs';
@@ -26,7 +27,7 @@ function setup(money = 5000) {
   const host = {
     ctx: {
       scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), player, canTravel: true, economy, save: vi.fn(() => true), peds: { list: [] },
-      collision: { groundAt: () => ({ y: 0, water: false }), feetAt: () => 0, segmentsNear: () => [] },
+      collision: { streetAt: () => ({ y: 0, water: false }), groundAt: () => ({ y: 0, water: false }), feetAt: () => 0, segmentsNear: () => [] },
       hud: { notify: (s: string) => { notes.push(s); }, dialog: (title: string, _html: string, options: never[]) => { dialogs.push({ title, options }); } },
     },
     vehicles: {
@@ -208,33 +209,31 @@ describe('noční sraz a závod', () => {
     expect(w.night.offer()).toBeNull();
   });
 
-  it('při razii lidé utíkají během, drží rozestupy a za koncem útěku zmizí', () => {
-    for (const dt of [1 / 60, 0.05]) {
-      const w = setup();
-      w.tick(900);
-      const size = w.night.debug.people, { setState, remove } = w.host.people, list = (w.night as unknown as { group: PeopleGroup }).group.list;
-      expect(size).toBeGreaterThan(5);
-      setState.mockClear();
-      w.night.raid(meet.site.id);
-      const ran = new Set<number>(), room: number[] = [];
-      for (let t = 0; t < 30; t += dt) {
-        w.night.update(dt, meet, true);
-        list.forEach((a, i) => {
-          if (a.state === STATE.RUN) ran.add(a.id);
-          for (const b of list.slice(i + 1)) if (a.state === STATE.RUN || b.state === STATE.RUN) room.push(Math.hypot(a.x - b.x, a.z - b.z));
-        });
-      }
-      expect(ran.size).toBe(size);
-      expect(Math.min(...room.slice(0, 50000))).toBeGreaterThan(0.8);
-      expect(room.every((d) => d > 0.8)).toBe(true);
-      expect(setState.mock.calls.some((c) => c[1] === STATE.WALK)).toBe(false);
-      expect(w.night.debug.people).toBe(0);
-      expect(remove).toHaveBeenCalledTimes(size);
+  it.each([1 / 60, 0.05])('při razii lidé utíkají během, drží rozestupy a za koncem útěku zmizí, krok %s', dt => {
+    const w = setup();
+    w.tick(900);
+    const size = w.night.debug.people, { setState, remove } = w.host.people, list = (w.night as unknown as { group: PeopleGroup }).group.list;
+    expect(size).toBeGreaterThan(5);
+    setState.mockClear();
+    w.night.raid(meet.site.id);
+    const ran = new Set<number>(), room: number[] = [];
+    for (let t = 0; t < 30; t += dt) {
+      w.night.update(dt, meet, true);
+      list.forEach((a, i) => {
+        if (a.state === STATE.RUN) ran.add(a.id);
+        for (const b of list.slice(i + 1)) if (a.state === STATE.RUN || b.state === STATE.RUN) room.push(Math.hypot(a.x - b.x, a.z - b.z));
+      });
     }
+    expect(ran.size).toBe(size);
+    expect(Math.min(...room.slice(0, 50000))).toBeGreaterThan(0.8);
+    expect(room.every((d) => d > 0.8)).toBe(true);
+    expect(setState.mock.calls.some((c) => c[1] === STATE.WALK)).toBe(false);
+    expect(w.night.debug.people).toBe(0);
+    expect(remove).toHaveBeenCalledTimes(size);
   });
 
-  it('běžící se hráči vyhnou aspoň o 0,8 m, i když jde mezi nimi nebo jim běží do cesty', () => {
-    for (const dt of [1 / 60, 0.05]) for (const [how, speed, r, side] of [['stojí', 0, 14, 0], ['jde', 1.5, 14, 0], ['do cesty', 1.5, 14, 0], ['do cesty', 4, 14, 0], ['do cesty', 4, 3, 2]] as const) {
+  for (const dt of [1 / 60, 0.05]) for (const [how, speed, r, side] of [['stojí', 0, 14, 0], ['jde', 1.5, 14, 0], ['do cesty', 1.5, 14, 0], ['do cesty', 4, 14, 0], ['do cesty', 4, 3, 2]] as const) {
+    preparedTest(`běžící se hráči vyhnou aspoň o 0,8 m, i když jde mezi nimi nebo jim běží do cesty, ${how} ${speed} m/s od ${r} m, krok ${dt}`, 3, function* () {
       const w = setup(), a = meet.site.h + side * (Math.PI / 2), me = w.player.pos;
       w.tick(1);
       const list = (w.night as unknown as { group: PeopleGroup }).group.list, size = list.length, ran = new Set<number>();
@@ -243,7 +242,9 @@ describe('noční sraz a závod', () => {
       const start = new Map(list.map((p) => [p.id, Math.hypot(p.x - me.x, p.z - me.z)]));
       w.night.raid(meet.site.id);
       let near = Infinity, who = `${how} ${speed} m/s od ${r} m strana ${side} dt ${dt.toFixed(3)}`, apart = Infinity;
+      let part = 0;
       for (let t = 0; t < 12; t += dt) {
+        if (t >= part * 4) { part++; yield; }
         let h = a + Math.PI + (Math.floor((t * speed) / 20) % 2) * Math.PI;
         if (how === 'do cesty') {
           const q = list.filter((p) => p.state === STATE.RUN).sort((p, n) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(n.x - me.x, n.z - me.z))[0];
@@ -262,8 +263,8 @@ describe('noční sraz a závod', () => {
       expect(near, who).toBeGreaterThan(0.8);
       expect(apart, `${who} mezi sebou`).toBeGreaterThan(0.8);
       expect(ran.size, who).toBe(size);
-    }
-  });
+    });
+  }
 
   it('když provoz policejní vůz nevyšle, zkusí to nejvýš čtyřikrát', () => {
     const w = setup();

@@ -4,7 +4,7 @@ import type { TransitData } from '../../src/data/types';
 import { metroOpen } from '../../src/transit/schedule';
 import {
   advanceOnboarding, completeOnboardingStep, currentOnboardingStep, initialOnboarding,
-  closedNow, nightStartHelp, ONBOARDING_STEPS, ONBOARDING_TRIP_STEPS, reopenOnboarding, sanitizeOnboarding,
+  closedNow, needsClockDirections, nightStartHelp, ONBOARDING_STEPS, ONBOARDING_TRIP_STEPS, reopenOnboarding, sanitizeOnboarding,
   skipOnboarding, type OnboardingFacts,
 } from '../../src/ui/onboardingLogic';
 
@@ -216,4 +216,14 @@ describe('noční start ve skutečném čase', () => {
     expect(nightStartHelp(newYear, 1.25 * 3600, releasedRoutes).closed).not.toContain('metro');
     expect(nightStartHelp(newYear, 2.5 * 3600 + 60, releasedRoutes).closed).toContain('metro');
   });
+});
+
+it('odchod od orloje mění jen pokyn u fotky, po návratu je opět vidět spoušť', () => {
+  const clock = [10, 20] as const;
+  const far = { x: 90, z: 81 };
+  expect(needsClockDirections('photo', far, clock)).toBe(true);
+  expect(needsClockDirections('photo', { x: 90, z: 80 }, clock)).toBe(false);
+  expect(needsClockDirections('photo', { x: 10, z: 20 }, clock)).toBe(false);
+  expect(needsClockDirections('bridge', far, clock)).toBe(false);
+  expect(needsClockDirections(null, far, clock)).toBe(false);
 });

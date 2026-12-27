@@ -83,47 +83,42 @@ function buildingAt(x: number, z: number): boolean {
   return false;
 }
 
-it('odvozuje legální místa na všech pěti stanovištích z grafu silnic', () => {
-  const layouts = TAXI_STANDS.map((stand) => {
-    const layout = deriveTaxiStandLayout(stand, graph, stops, (x, z, heading) => {
-      // Celé půdorysy vozů (čelo/záď i oba boky), ne jen jeden bod uprostřed.
-      const fx = Math.sin(heading), fz = Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
-      for (const along of [-2.2, 0, 2.2]) for (const across of [-0.8, 0.8])
-        if (buildingAt(x + fx * along + rx * across, z + fz * along + rz * across)) return true;
-      return false;
-    });
-    expect(layout, stand.id).not.toBeNull();
-    expect(layout!.slots.length, stand.id).toBeGreaterThan(0);
-    return { stand, layout: layout! };
-  });
-  for (const { stand, layout } of layouts) {
-    const width = roads.ways.w[roads.edges.way[layout.edge]];
-    for (const slot of layout.slots) {
-      expect(buildingAt(slot.x, slot.z), `${stand.id}: budova`).toBe(false);
-      const aheadX = Math.sin(slot.heading), aheadZ = Math.cos(slot.heading);
-      const rightX = Math.cos(slot.heading), rightZ = -Math.sin(slot.heading);
-      for (const along of [-2.2, 0, 2.2]) for (const across of [-0.8, 0.8]) {
-        expect(buildingAt(slot.x + aheadX * along + rightX * across, slot.z + aheadZ * along + rightZ * across), `${stand.id}: obrys auta`).toBe(false);
-      }
-      for (let n = 0; n < roads.nodes.x.length; n++) {
-        const crossing = !!(roads.nodes.flags[n] & NODE.CROSSING);
-        const junction = graph.carDegree[n] >= 3;
-        if (!crossing && !junction) continue;
-        const dx = roads.nodes.x[n] - slot.roadX, dz = roads.nodes.z[n] - slot.roadZ;
-        const along = dx * aheadX + dz * aheadZ;
-        const across = Math.abs(dx * rightX + dz * rightZ);
-        if (crossing && across < width / 2 + 1) expect(along <= -9.35 || along >= 9.35, `${stand.id}: přechod`).toBe(true);
-        if (junction) expect(Math.hypot(dx, dz), `${stand.id}: křižovatka`).toBeGreaterThanOrEqual(Math.max(8.5, graph.nodeWidth[n] / 2 + 2.35));
-      }
-      expect(stops.every((stop) => Math.hypot(stop.x - slot.x, stop.z - slot.z) >= 14), `${stand.id}: zastávka`).toBe(true);
-      expect((roads.ways.flags[roads.edges.way[slot.edge]] & WAY.TRAM) === 0, `${stand.id}: koleje`).toBe(true);
-      expect((roads.edges.flags[slot.edge] & (EDGE.CAR_F | EDGE.CAR_B)) !== 0).toBe(true);
-      for (const edge of graph.edgesNear(slot.x, slot.z, 3)) {
-        if (!(roads.ways.flags[roads.edges.way[edge]] & WAY.TRAM)) continue;
-        graph.forEachSeg(edge, (ax, az, bx, bz) => {
-          expect(segmentDistance(slot.x, slot.z, ax, az, bx, bz), `${stand.id}: kolej`).toBeGreaterThanOrEqual(1.26);
-        });
-      }
+it.each(TAXI_STANDS)('odvozuje legální místa na stanovišti $id z grafu silnic', stand => {
+  const layout = deriveTaxiStandLayout(stand, graph, stops, (x, z, heading) => {
+    // Celé půdorysy vozů (čelo/záď i oba boky), ne jen jeden bod uprostřed.
+    const fx = Math.sin(heading), fz = Math.cos(heading), rx = Math.cos(heading), rz = -Math.sin(heading);
+    for (const along of [-2.2, 0, 2.2]) for (const across of [-0.8, 0.8])
+      if (buildingAt(x + fx * along + rx * across, z + fz * along + rz * across)) return true;
+    return false;
+  })!;
+  expect(layout, stand.id).not.toBeNull();
+  expect(layout.slots.length, stand.id).toBeGreaterThan(0);
+  const width = roads.ways.w[roads.edges.way[layout.edge]];
+  for (const slot of layout.slots) {
+    expect(buildingAt(slot.x, slot.z), `${stand.id}: budova`).toBe(false);
+    const aheadX = Math.sin(slot.heading), aheadZ = Math.cos(slot.heading);
+    const rightX = Math.cos(slot.heading), rightZ = -Math.sin(slot.heading);
+    for (const along of [-2.2, 0, 2.2]) for (const across of [-0.8, 0.8]) {
+      expect(buildingAt(slot.x + aheadX * along + rightX * across, slot.z + aheadZ * along + rightZ * across), `${stand.id}: obrys auta`).toBe(false);
+    }
+    for (let n = 0; n < roads.nodes.x.length; n++) {
+      const crossing = !!(roads.nodes.flags[n] & NODE.CROSSING);
+      const junction = graph.carDegree[n] >= 3;
+      if (!crossing && !junction) continue;
+      const dx = roads.nodes.x[n] - slot.roadX, dz = roads.nodes.z[n] - slot.roadZ;
+      const along = dx * aheadX + dz * aheadZ;
+      const across = Math.abs(dx * rightX + dz * rightZ);
+      if (crossing && across < width / 2 + 1) expect(along <= -9.35 || along >= 9.35, `${stand.id}: přechod`).toBe(true);
+      if (junction) expect(Math.hypot(dx, dz), `${stand.id}: křižovatka`).toBeGreaterThanOrEqual(Math.max(8.5, graph.nodeWidth[n] / 2 + 2.35));
+    }
+    expect(stops.every((stop) => Math.hypot(stop.x - slot.x, stop.z - slot.z) >= 14), `${stand.id}: zastávka`).toBe(true);
+    expect((roads.ways.flags[roads.edges.way[slot.edge]] & WAY.TRAM) === 0, `${stand.id}: koleje`).toBe(true);
+    expect((roads.edges.flags[slot.edge] & (EDGE.CAR_F | EDGE.CAR_B)) !== 0).toBe(true);
+    for (const edge of graph.edgesNear(slot.x, slot.z, 3)) {
+      if (!(roads.ways.flags[roads.edges.way[edge]] & WAY.TRAM)) continue;
+      graph.forEachSeg(edge, (ax, az, bx, bz) => {
+        expect(segmentDistance(slot.x, slot.z, ax, az, bx, bz), `${stand.id}: kolej`).toBeGreaterThanOrEqual(1.26);
+      });
     }
   }
 });

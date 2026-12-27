@@ -368,9 +368,9 @@ describe('předloktí sedícího', () => {
     }
   });
 
-  it('při dýchání se loket posouvá plynule, neskáče', () => {
+  it.each([...BODIES.entries()])('%i – při dýchání se loket posouvá plynule, neskáče', (body, { id, kind }) => {
     const v = new THREE.Vector3(), last = [new THREE.Vector3(), new THREE.Vector3()];
-    for (const [body, { id, kind }] of BODIES.entries()) for (const part of ['tee', 'jacket']) for (const habit of ['bag', 'book', 'phone', 'lap', 'thighs'] as const) for (const sit of [undefined, 'back'] as const) {
+    for (const part of ['tee', 'jacket']) for (const habit of ['bag', 'book', 'phone', 'lap', 'thighs'] as const) for (const sit of [undefined, 'back'] as const) {
       const g = partGeometry(id, part);
       if (!g) continue;
       const d = bodyDims(body), bones = extendSkeleton(makeBones(d), rest(id)).bones, out = newPose(), hands = new RiderHands(0, kind === 'child', true, habit, false, trunkOf(g, d));

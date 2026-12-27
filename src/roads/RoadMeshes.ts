@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import type { WorldStream, LoadedTile } from '../world/WorldStream';
 import { laneSymbols } from './laneSymbols';
 import { lanePaintGlsl } from './lanePaintShader';
-import { COPING, COPING_TONE, KIND, LAYER_STEPS, WALL_FACE, type RoadGeo } from './roadGeometry';
+import { COPING, COPING_TONE, KIND, RAIL_BED_ONLY, LAYER_STEPS, WALL_FACE, type RoadGeo } from './roadGeometry';
 import { DrawnStreet, type DrawnFaces } from './drawnStreet';
 import { drawnSurface } from './drawnSurface';
 import { ROAD_REPAIR_FILL, ROAD_REPAIR_SEAM } from './roadRepair';
@@ -396,7 +396,7 @@ diffuseColor.rgb *= pow(vColor.rgb, vec3(2.2));
     }
   } else if (kind == 6) {
     // pás tramvajové trati (u = metry od osy koleje), rozchod 1 435 mm; z dálky (kolejnice pod pixel) jen průměrný tón
-    float au = abs(u);
+    float au = (code & ${RAIL_BED_ONLY}) != 0 ? 0.0 : abs(u);
     float near = 1.0 - smoothstep(0.03, 0.08, fu);
     if ((code & 1) != 0) {
       // Nízký drn překrývá pražce, ne hlavy kolejnic. Při patě kolejnice je úzká spára.

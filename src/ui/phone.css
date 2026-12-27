@@ -84,6 +84,8 @@
 #phone .phone-links button:last-child { border-bottom: 0; }
 #phone .phone-links button:hover { text-decoration: underline; }
 
+body.touch #phone .phone-back { width: 44px; height: 44px; }
+body.touch #phone .row :is([data-a="buy"], [data-a="ride"]) { min-height: max(44px, 2.5rem); }
 body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height: min(44rem, 100vh - 16px); }
 @media (max-height: 500px) {
   body.touch #phone { width: min(40rem, 100vw - 150px); border-radius: 1.75rem; }
@@ -115,5 +117,63 @@ body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height:
 @media (max-height: 900px) { #hud:has(~ #phone:not(.hidden)) #hud-vitals { visibility: hidden; } }
 /* na dotykové obrazovce telefon zabere střed: hodiny za jeho okrajem ani stav načítání přes obsah nepatří */
 body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
-/* čas ukazuje telefon sám */
-@media (max-height: 500px), (max-width: 600px) { body.touch #hud:has(~ #phone:not(.hidden)) #hud-top-left { visibility: hidden; } }
+/* Čas ukazuje telefon sám. Za jeho okrajem by zbyla jen část cedule místa. */
+@media (max-height: 500px), (max-width: 600px) { body.touch #hud:has(~ #phone:not(.hidden)) :is(#hud-top-left, #hud-place) { visibility: hidden; } }
+
+/* Vysoký tablet má nad telefonem místo pro původní hlášení. Na menší ploše
+   je pruh součástí záhlaví, jeho výška se s délkou zprávy nemění. */
+.phone-latest { display: none; }
+@media (orientation: portrait) and (width < 60rem) and (max-height: 60rem), (orientation: landscape) and (max-height: 500px) {
+  /* Ponechat jediný živý výpis přístupný čtečkám. */
+  body.touch #hud:has(~ #phone:not(.hidden)) > #hud-notify { opacity: 0; }
+  body.touch #phone.at-home .phone-news { display: none; }
+  body.touch #phone .phone-latest {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 3em;
+    margin: 0 0 12px;
+    padding-inline: var(--s3);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: var(--r2);
+    box-shadow: inset 3px 0 var(--accent);
+    font-size: .875rem;
+    line-height: 1.25;
+  }
+  body.touch #phone .phone-latest[data-kind=good] { box-shadow: inset 3px 0 var(--green); }
+  body.touch #phone .phone-latest[data-kind=bad] { box-shadow: inset 3px 0 var(--red); }
+  .phone-latest > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Pevná lišta má v toku vlastní výšku. Nechat nad ní místo i pro poslední řádek a jeho obrys. */
+@media (min-height: 501px) {
+  body.touch #phone.at-home .phone-groups { flex: none; padding-bottom: 12px; }
+  body.touch #phone.at-home .phone-body { scroll-padding-bottom: 8rem; }
+}
+
+/* Vedle telefonu širokého 22,5 rem je na tabletu místo pod hodinami. */
+@media (min-width: 60rem) and (min-height: 501px) {
+  body.touch #hud:has(~ #phone:not(.hidden)) > #hud-notify[role="log"] {
+    top: 6rem;
+    left: var(--edge);
+    right: auto;
+    transform: none;
+    align-items: flex-start;
+    max-width: min(24rem, 50vw - 11.25rem - var(--edge) - 12px);
+  }
+}
+
+/* Křížek je vedle hodin. Datum pod ním může využít celou šířku. */
+@media (orientation: portrait) and (max-width: 600px) {
+  body.touch #phone.at-home:not(.hidden) .phone-screen > h2 { padding-inline: 0; text-align: center; }
+  body.touch #phone.at-home .phone-clock { font-size: min(3.75rem, 21cqi); }
+}
+body.touch #phone[data-device=touch] [data-a=weather]:focus { outline: none; box-shadow: none; }
+body.touch #phone[data-device=gamepad] .app:focus { outline: 3px solid var(--text); outline-offset: 2px; }

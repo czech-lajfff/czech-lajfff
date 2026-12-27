@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
-import { KIND, roadGeoTransfer } from '../../src/roads/roadGeometry';
+import { KIND, RAIL_BED_ONLY, roadGeoTransfer } from '../../src/roads/roadGeometry';
 import { RoadIndex } from '../../src/roads/workerRoads';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
@@ -16,7 +16,9 @@ import { addCurbs } from '../../src/world/ultra/curbs';
 import { RoadMeshes } from '../../src/roads/RoadMeshes';
 import type { LoadedTile, WorldStream } from '../../src/world/WorldStream';
 import { fitStartTerrain } from '../../src/world/startTerrain';
-import { raisedOf } from '../../src/world/raisedRoads';
+import { Polyline } from '../../src/core/util';
+import { Player } from '../../src/player/Player';
+import { banksOf, raisedOf } from '../../src/world/raisedRoads';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { readRiver } from '../../tools/lib/river-files.mjs';
@@ -33,9 +35,44 @@ const bridges = new Bridges(local, terrain);
 const collision = new Collision(terrain, bridges);
 const { point } = stefanikAxis;
 // nábřeží Edvarda Beneše před mostem stojí nad zemí, jeho výšku dodá dlaždice silnic
-collision.setRaisedRoads('0,-2', raisedOf(new RoadIndex(readRoads('public/data/roads.bin')).build(decodeTile(read('world/t_0_-2.bin')), grid)), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+const northRoads = new RoadIndex(readRoads('public/data/roads.bin')).build(decodeTile(read('world/t_0_-2.bin')), grid);
+collision.setBanks('0,-2', banksOf(northRoads));
+collision.setRaisedRoads('0,-2', raisedOf(northRoads), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+
+// Tyto tři zkoušky používají tutéž geometrii workeru. Každá dostane vlastní kopii,
+// protože skutečný přenos do hlavního vlákna odpojí její buffery.
+const roadTile = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer)
+  .build(decodeTile(read('world/t_0_-2.bin')), grid);
 
 describe('Štefánikův most ve hře', () => {
+  it('pustí hráče i chodce přes nízký konec zídky na západě, vyšší líc je zastaví', () => {
+    // „Pěší západ“ ze stefanik-profile.mjs. Stejná stopa, řízení i časový krok.
+    const track = new Polyline([[286, -10], [251, -10.8], [55, -9.7], [-28, -10.4]].flatMap(([s, u]) => point(s, u)));
+    const player = new Player({
+      axis: (_: string, key: string) => Number(key === 'KeyW'), isDown: () => false, pressed: () => false, takeEdges: () => [],
+    } as never, collision);
+    try {
+      player.spawn(...track.sample(0));
+      for (let k = 0; k < 3300; k++) {
+        const { s } = track.project(player.pos.x, player.pos.z);
+        if (s >= track.length - 0.5) break;
+        const [tx, tz] = track.sample(s + 1);
+        player.update(0.05, Math.atan2(tx - player.pos.x, tz - player.pos.z));
+      }
+      const { s, d } = track.project(player.pos.x, player.pos.z);
+      expect(s).toBeGreaterThanOrEqual(track.length - 0.5);
+      expect(d).toBeLessThan(0.5);
+    } finally {
+      player.avatar.dispose();
+    }
+    for (const radius of [0.3, 0.35]) {
+      for (const [x, z] of [[375.03, -891.67], [375.06, -891.4]]) {
+        expect(collision.resolve(x, z, radius, collision.groundAt(x, z).y, 1.8).hit).toBe(false);
+      }
+      expect(collision.resolve(373, -890.55, radius, 12.06, 1.8).hit).toBe(true);
+    }
+  });
+
   it('osadí jednu desku i bez IPR3 a detailní dlaždice, nápověda ponechá podjezd a řeku dole', () => {
     expect(bridges.stefanik?.ids.size).toBe(23);
     expect(bridges.named.filter(r => r.name === 'Štefánikův most')).toHaveLength(6);
@@ -55,8 +92,9 @@ describe('Štefánikův most ve hře', () => {
       const p = point(s, 0), y = terrain.heightAt(...p);
       const low = collision.groundAt(...p, y);
       expect(low).toMatchObject({ bridge: false, water: false });
-      expect(Math.abs(low.y - y)).toBeLessThan(0.05); // vozovka na břehu nad zemí
-      expect(bridges.deckAt(...p)! - y).toBeGreaterThan(5);
+      // Na severu leží asfalt spojky nad terénem, na jihu přímo na něm.
+      expect(Math.abs(low.y - (s === 259.8 ? 5.82 : y))).toBeLessThan(0.05);
+      expect(bridges.deckAt(...p)! - low.y).toBeGreaterThan(5);
     }
     const p = point(147.83, 1.82);
     expect(collision.groundAt(...p, terrain.waterLevelAt(...p))).toMatchObject({ bridge: false, water: true });
@@ -83,8 +121,7 @@ describe('Štefánikův most ve hře', () => {
   });
 
   it('po přenosu nahradí jen ověřené pásy; při neúplném vstupu neodebere nic', () => {
-    const index = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer);
-    const raw = index.build(decodeTile(read('world/t_0_-2.bin')), grid);
+    const raw = structuredClone(roadTile);
     const list = structuredClone(raw, { transfer: roadGeoTransfer(raw) });
     const deck = bridges.stefanik!;
     expect(stefanikRoads(deck, list.slice(1))).toBeNull();
@@ -142,26 +179,39 @@ describe('Štefánikův most ve hře', () => {
   });
 
   it('na východě se oba kraje šesti hlav dotýkají pásu a bok vozovky zůstává pod zebrou', () => {
-    const index = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer);
     const deck = bridges.stefanik!;
-    const detail = stefanikRoads(deck, index.build(decodeTile(read('world/t_0_-2.bin')), grid))!;
+    const detail = stefanikRoads(deck, structuredClone(roadTile))!;
+    expect(detail.paint.asphalt.filter(l => l.width === 3.4 && l.path.some(([x,z]) =>
+      Math.hypot(x - 405.5, z + 888.4) < 0.01))).toHaveLength(2);
     const heads = stefanikRailHeads(detail.paint.rails, deck.deckAt);
     const ends: number[][] = [], strip: number[][] = [];
-    let wall = 0;
+    let wall = 0, beds = 0, path = 0;
     for (const [q, g] of detail.roads.entries()) {
       const firstHead = g.position.length - heads[q].position.length;
       for (let i = 0; i < g.position.length; i += 3) {
         const x = g.position[i], y = g.position[i+1], z = g.position[i+2];
         const code = g.road[i/3*4+3], u = g.road[i/3*4];
         if (code === (KIND.curb << 8 | 8) && u === -9 && Math.hypot(x - 406.26, z + 886.96) < 1) {
-          expect(y).toBeLessThanOrEqual(deck.deckAt(x, z)! + 0.001);
+          expect(y).toBeLessThanOrEqual(deck.deckAt(x, z)! - 0.079);
           wall++;
+        }
+        if (code >> 8 === KIND.footway && Math.hypot(x - 400.7, z + 900.3) < 1) {
+          expect(z).toBeLessThan(-900.7);
+          path++;
+        }
+        if (code === (KIND.tram << 8 | RAIL_BED_ONLY)) {
+          const d = stefanikAxis.lateral(x, z) - stefanikPlan.side;
+          expect(d).toBeGreaterThan(-0.001);
+          expect(d).toBeLessThan(3.001);
+          beds++;
         }
         if (code >> 8 !== KIND.tram || Math.abs(stefanikAxis.lateral(x, z) - stefanikPlan.side) > 0.0001) continue;
         (i >= firstHead ? ends : strip).push([x, y, z]);
       }
     }
     expect(wall).toBeGreaterThan(0);
+    expect(beds).toBeGreaterThan(0);
+    expect(path).toBeGreaterThan(0);
     expect(ends).toHaveLength(12);
     for (const [x,y,z] of ends) expect(strip.some(([a,b,c]) => Math.hypot(x-a,y-b,z-c) < 0.001)).toBe(true);
   });
@@ -178,8 +228,7 @@ describe('Štefánikův most ve hře', () => {
       const surface = new StefanikSurface(bridges.stefanik!, local), world = { onTileLoaded: [], onTileUnloaded: [], forEachTile: () => {} };
       const meshes = new RoadMeshes(world as unknown as WorldStream, surface);
       const rails = () => strokes.get(surface.mesh.material.map!.image as object) ?? 0;
-      const index = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer);
-      meshes['setRoads']({ key: '0,-2' } as LoadedTile, index.build(decodeTile(read('world/t_0_-2.bin')), grid));
+      meshes['setRoads']({ key: '0,-2' } as LoadedTile, structuredClone(roadTile));
       const visible = () => meshes.group.children.filter((m) => m.name === 'roads:0,-2' && m.visible).length;
       const [x, z] = point(250, 0);
       meshes.updateVisibility(new Vector3(x, 20, z));

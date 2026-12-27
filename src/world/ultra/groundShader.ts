@@ -1,7 +1,7 @@
 // Země Ultra (docs/ULTRA-POVRCHY.md): kostky, mozaika, dlaždice, asfalt, koleje a poklopy s hloubkou.
 // Síť silnic ani terénu se nemění. Vzor kamenů počítá shader (každý kámen má vlastní velikost, sklon a odstín, takže se
 // nic neopakuje), textury dodávají jen zrno. Pohled zblízka prochází výškovou mapou, dál se vzor průměruje podél pohledu.
-import { COPING, COPING_TONE, KIND, PLATFORM_TILES } from '../../roads/roadGeometry';
+import { CONTINUOUS_CURB, COPING, COPING_TONE, KIND, RAIL_BED_ONLY, PLATFORM_TILES } from '../../roads/roadGeometry';
 import { GROUND_MATERIAL } from '../groundMaterialMask';
 import { nightOnly } from '../nightVariant';
 import { mudCommon, roadSnow, snowCommon, snowRelief, snowRough, terrainSnow } from './snowShader';
@@ -381,7 +381,7 @@ const road = /* glsl */ `
     vec3 along = top ? vec3(gToWorld[1].x, 0.0, gToWorld[1].y) : normalize(vec3(wn.z, 0.0, -wn.x) + 1e-6);
     if (!top && dot(along.xz, rx.y * dwx + ry.y * dwy) < 0.0) along = -along;
     gN = normalize(wn - along * g.x - (top ? vec3(gToWorld[0].x, 0.0, gToWorld[0].y) : vec3(0.0, 1.0, 0.0)) * g.y); gRough = 0.72 + 0.2 * nm.z; gFilm = top ? 0.9 : 0.5;
-  } else if (kind == ${KIND.curb}) {
+  } else if (kind == ${KIND.curb} && code != ${CONTINUOUS_CURB}) {
     // žulový obrubník: metrové kusy, sražená hrana, svislé líc s vlastní normálou
     vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); vec3 wn = normalize((vec4(fn, 0.0) * viewMatrix).xyz);
     if (dot(wn, gEye) > 0.0) wn = -wn;
@@ -481,7 +481,7 @@ const road = /* glsl */ `
     }
     if (kind == ${KIND.stopline} || kind == ${KIND.arrow}) diffuseColor.rgb = was * mix(vec3(1.0), c, 0.55);
     if (kind == ${KIND.carriage} && !settSurface) ugLid(gLidP, gLidK, diffuseColor.rgb, base);
-    if (kind == ${KIND.tram}) {
+    if (kind == ${KIND.tram} && (code & ${RAIL_BED_ONLY}) == 0) {
       // kolejnice: leštěná pojížděná hlava, tmavý žlábek, rezavý okraj
       float au = abs(u), d = au - 0.7175;
       // šířka pixelu napříč kolejí; užší rozměr stopy (aaR) je při šikmém pohledu mnohem menší

@@ -4,7 +4,7 @@ import { bankPaintHeight } from './vysehradBank';
 // smyčku přes všechny vodní polygony pro každý pixel.
 import type { AreaRec, TerrainData } from '../data/types';
 import { pointInRing } from '../core/util';
-import { sampleHeight, waterLevelOf } from './heightfield';
+import { sampleHeight, surfaceHeight, waterLevelOf } from './heightfield';
 import { RiverMask, type RiverData } from './river';
 import { STREAM_ABOVE, streamLevel } from './streamLevel';
 import { rasterRings } from './riverPools.mjs';
@@ -67,7 +67,12 @@ export function groundWaterSampler(
   // rastr po 4 m úzký potok místy vynechá, pro stromy proto platí přesný obrys
   const streams = water.filter(a => streamLevel(a, terrain)).map(({ p }) => ({ p, box: ringBox(p) }));
   return {
-    heightAt: (x, z) => bankPaintHeight(x, z, sampleHeight(terrain, x, z)),
+    // Kosárkovo nábřeží a navazující břehy. Mezi rohy desetimetrové buňky
+    // může být bilineární výška přes metr pod viditelným trojúhelníkem.
+    // Barvu dna určuje kresba, pohyb a hladina dál používají vlastní výšky.
+    heightAt: (x, z) => bankPaintHeight(x, z,
+      x >= -700 && x <= -490 && z >= -560 && z <= -280
+        ? surfaceHeight(terrain, x, z) : sampleHeight(terrain, x, z)),
     sunk: (x, z) => {
       if (streams.some(({ p, box: b }) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && pointInRing(x, z, p))) return true;
       const pool = river.pool(x, z) || river.poolNear(x, z, 3);

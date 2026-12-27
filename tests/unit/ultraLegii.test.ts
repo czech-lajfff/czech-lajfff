@@ -26,6 +26,7 @@ const each = (f: (s: number, o: number, y: number) => void) => {
 };
 
 describe('most Legií v Ultra', () => {
+  const solid = [model.base!, model.fine!].map((g) => new THREE.Mesh(unpack(g), new THREE.MeshBasicMaterial()));
   it('má platná čísla a drží rozpočet', () => {
     for (const g of [model.base, model.fine] as PackedGeometry[]) {
       expect(g.position.every(Number.isFinite)).toBe(true);
@@ -53,7 +54,6 @@ describe('most Legií v Ultra', () => {
   });
 
   it('má líce ven: podhled, klenáky, poprsní zeď, zhlaví a bok pilíře', () => {
-    const solid = [model.base!, model.fine!].map((g) => new THREE.Mesh(unpack(g), new THREE.MeshBasicMaterial()));
     const hit = (a: THREE.Vector3, b: THREE.Vector3) => { const p = new THREE.Raycaster(a, b.clone().sub(a).normalize()).intersectObjects(solid)[0]!.point; return { s: p.x * ux + p.z * uz, o: Math.abs(p.x * uz - p.z * ux), y: p.y }; };
     const span = body.spans[1], mid = (span.a + span.b) / 2, pier = body.piers[1], end = span.a + 1.6;
     expect(hit(at(mid, 0, 1), at(mid, 0, 9)).y).toBeCloseTo(span.crown, 1);
@@ -67,10 +67,9 @@ describe('most Legií v Ultra', () => {
     }
   });
 
-  it('nemá škvíru mezi zhlavím a bokem pilíře', () => {
-    const solid = [model.base!, model.fine!].map((g) => new THREE.Mesh(unpack(g), new THREE.MeshBasicMaterial()));
+  it.each(body.piers.map((p, i) => ({ p, i })))('nemá škvíru mezi zhlavím a bokem pilíře $i', ({ p, i }) => {
     let gaps = 0;
-    for (const [i, p] of body.piers.entries()) for (const side of [-1, 1]) {
+    for (const side of [-1, 1]) {
       const span = side < 0 ? body.spans[i - 1] : body.spans[i];
       if (!span) continue;
       const spring = legiiArch(span.a, span.b, span.crown, span.rise, span.flat, side < 0 ? span.b : span.a).y;

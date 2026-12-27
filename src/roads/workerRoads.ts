@@ -1,3 +1,6 @@
+import { prubeznaSurface, stationWalks } from '../world/prubezna';
+import { fitUnderpassLinks } from './underpassLinks';
+import { underpassLink } from '../world/shortUnderpasses';
 import { tunnelSurface } from '../world/vysehradStreet';
 import { bankHeight } from '../world/vysehradBank';
 // Index silničního grafu pro worker světa: atributy cest podle OSM id, křižovatky, přechody a stopčáry
@@ -80,6 +83,7 @@ export class RoadIndex {
   private edgesByTile = new Map<number, number[]>();
 
   constructor(readonly d: RoadGraphData) {
+    fitUnderpassLinks(d);
     d.ways.id.forEach((id, i) => this.wayById.set(id, i));
     const N = d.nodes.x.length;
     ({ carDegree: this.carDegree, nodeWidth: this.nodeWidth } = nodeStats(d));
@@ -236,10 +240,14 @@ export class RoadIndex {
     const around = (s: { x: number; z: number }) => s.x > rect.minX - 40 && s.x < rect.maxX + 40 && s.z > rect.minZ - 40 && s.z < rect.maxZ + 40;
     const tramStops = [...this.tramStops.filter(around), ...stopsOnTramStrip(this.busStops.filter(around), t.roads, [...t.rails, ...edgeRails ?? []])];
     const banks: number[] = [];
+    const station = t.tx === 11 && t.tz === 5;
     const geo = buildRoadTile({
       banks,
-      rect, roads: t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
-      rails: t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls), stops,
+      rect, roads: t.roads.some(r => underpassLink(r.id))
+        ? t.roads.map(r => underpassLink(r.id) ? { ...r, tunnel: undefined } : r)
+        : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
+        : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
+      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls), stops,
       arrows: stops.flatMap(st => {
         const id = d.ways.id[d.edges.way[st.edge]];
         if (!t.roads.some(r => r.id === id && !r.tunnel && !r.bridge)) return [];

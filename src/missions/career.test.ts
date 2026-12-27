@@ -46,3 +46,11 @@ it('záchranářská náročnost a policejní pátrání odemykají podle vlastn
   for (let i = 0; i < 10; i++) recordRating(b, 'ambulance', { stars: 4, pay: 0, tip: 0 });
   expect(careerRank(b.ambulance)).toBe(3);
 });
+
+it('odvolané pronásledování se nezapočítá do pětice pro povýšení', () => {
+  const b: RatingBook = {};
+  for (let i = 0; i < 15; i++) recordRating(b, 'police', { stars: i < 11 ? 2 : 4, pay: 0, tip: 0 });
+  recordRating(b, 'police', { stars: 4, pay: 108, tip: 0, cancelled: true });
+  expect(b.police).toMatchObject({ completed: 15, cancelled: 1, pay: 108, career: { recent: [2,4,4,4,4] } });
+  expect(careerRank(b.police)).toBe(2);
+});

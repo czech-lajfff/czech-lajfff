@@ -7,7 +7,7 @@ import { STATE } from '../people/rig';
 import type { Traffic } from '../roads/Traffic';
 import type { RoadMissions } from './RoadMissions';
 import type { Transit } from '../transit/Transit';
-import { angleDelta, PARK } from '../roads/trafficLogic';
+import { angleDelta, MOVING, PARK } from '../roads/trafficLogic';
 import type { AiCar } from '../roads/trafficStore';
 import type { Maps } from '../ui/Maps';
 import { Vehicle, type VehicleManager } from '../vehicles/Vehicles';
@@ -22,6 +22,7 @@ import { PoliceIntersection } from './PoliceIntersection';
 import { PoliceAccident } from './PoliceAccident';
 import type { PeopleRenderer } from '../people/PeopleRenderer';
 import type { RoadGraph } from '../roads/RoadGraph';
+import { addImpact, cleanDrive, settleRating } from './rating';
 import { careerRank, policeSearchUnlocked } from './career';
 import { CHECK_CASES, judgeCheck, MAX_PAID_SECONDS, POLICE_HOURLY_RATE, policePay, roadsideCheck, type CheckDecision, type RoadsideCheck } from './roadsideCheck';
 import { wageLine } from '../activities/wage';
@@ -72,6 +73,12 @@ export class PoliceCheck implements ServiceJob, DutyHost {
   private check: RoadsideCheck | null = null;
   private checkSequence = 0;
   private mistakes = 0;
+  private loss = cleanDrive();
+
+  private resetTask(): void {
+    this.loss = cleanDrive();
+    this.mistakes = this.taskSeconds = 0;
+  }
   /** sekundy práce na běžícím úkonu; podle nich se vyplácí služební příjem */
   private taskSeconds = 0;
 
@@ -119,9 +126,11 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     this.radio = new DispatchRadio(ctx);
     this.intersection = new PoliceIntersection(ctx, traffic, transit, peds, maps, (stars, seconds) => this.settle(stars, seconds));
     this.accident = new PoliceAccident(ctx, traffic, peds, people, maps, fleet, graph, this.radio, () => this.patrolVehicle,
-      stars => { this.settle(stars); this.restorePatrolMarker(); });
-    fleet.onImpact.push(v => {
-      if (this.pursuit && v === this.patrolVehicle) this.pursuit.impact = true;
+      stars => { const result = this.settle(stars); this.restorePatrolMarker(); return result; });
+    fleet.onImpact.push((v, speed, property, impact) => {
+      if (!this.onCall || v !== this.patrolVehicle || v !== fleet.current || Math.abs(impact?.speedBefore ?? v.speed) <= MOVING) return;
+      addImpact(this.loss, speed, property);
+      if (this.pursuit) this.pursuit.impact = true;
     });
     fleet.onExitAttempt.push(v => {
       if (!this.pursuit || v !== this.patrolVehicle || this.pursuit.target.park === PARK.stopped) return true;
@@ -169,7 +178,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     if (this.target) this.traffic.releaseInspection(this.target);
     this.target = null;
     this.check = null;
-    this.mistakes = this.taskSeconds = 0;
+    this.resetTask();
     this.stage = 'docs';
     this.clearSearch();
     this.restorePatrolMarker();
@@ -190,7 +199,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     const car = new Vehicle('police', spot.x, spot.z, spot.h, '#ffffff', true);
     car.paid = true;
     car.slot = spot.slot ?? slotKey(spot.x, spot.z);
-    this.fleet.addVehicle(car);
+    this.fleet.addVehicle(car, spot.y);
     this.patrolVehicle = car;
     this.duty = true;
     this.patrolWaypoint = { x: spot.x, z: spot.z, label: t('police.vehicle'), keep: true };
@@ -220,6 +229,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     this.maps.setMissionPoint(PURSUIT_OWNER, null);
     this.pursuit = null;
     this.unwatchChase();
+    this.resetTask();
     this.ctx.hud.notify(t('police.pursuit.cancel'));
   }
 
@@ -246,6 +256,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     if (!target || !this.traffic.beginPursuit(target)) { this.ctx.hud.notify(t('police.pursuit.none')); return; }
     this.target = null;
     this.stage = 'docs';
+    this.resetTask();
     const direction = pursuitDirection(target.h);
     this.pursuit = { target, state: newPursuitState(), direction, backupRequested: false, backupJoined: false,
       impact: false, markerX: target.x, markerZ: target.z };
@@ -306,7 +317,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     const distance = Math.hypot(dx, dz);
     const ahead = dx * Math.sin(patrol.heading) + dz * Math.cos(patrol.heading);
     const aligned = Math.abs(angleDelta(patrol.heading, target.h)) < 0.8;
-    const inSight = distance <= PURSUIT.sightRange &&
+    const inSight = live && distance <= PURSUIT.sightRange &&
       this.ctx.collision.rayDistance(patrol.pos.x, patrol.pos.z, target.x, target.z, (patrol.pos.y + target.y) / 2 + 1.2) >= distance - 1.5;
     const visible = live && (inSight || pursuit.backupJoined);
     const gap = safePursuitGap(Math.max(0, patrol.speed));
@@ -316,6 +327,8 @@ export class PoliceCheck implements ServiceJob, DutyHost {
       dt, visible, safelyFollowing: following, unsafe,
       targetStopped: live && target.park === PARK.stopped, impact: pursuit.impact,
     });
+    // Jedna souvislá sekunda, nejvýš jednou i po opakovaném přiblížení.
+    if (pursuit.state.unsafe >= 1) this.loss.roughEvents = 1;
     pursuit.impact = false;
     if (visible && live) {
       const direction = pursuitDirection(target.h);
@@ -361,7 +374,12 @@ export class PoliceCheck implements ServiceJob, DutyHost {
       return;
     }
     this.target = null;
-    this.ctx.hud.notify(t(`police.pursuit.${reason}` as TKey), reason === 'risk' ? 'bad' : 'info', 7000);
+    const result = reason === 'risk' ? this.settle(5, this.taskSeconds, true) : '';
+    if (reason === 'lost') {
+      this.payTime(this.taskSeconds);
+      this.resetTask();
+    }
+    this.ctx.hud.notify(t(`police.pursuit.${reason}` as TKey) + result, reason === 'risk' ? 'bad' : 'info', 7000);
   }
 
   private clearSearch(): void {
@@ -369,6 +387,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     if (!search) return;
     search.target.missionHold = false;
     this.peds.releaseFavour(search.target, false);
+    this.resetTask();
     this.search = null;
     this.maps.setMissionPoint(SEARCH_OWNER, null);
     this.restorePatrolMarker();
@@ -402,6 +421,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     const candidate = chooseSearchPerson(this.peds.list, p, (Math.floor(this.ctx.time.abs) ^ ++this.searchSequence) >>> 0);
     if (!candidate) { this.ctx.hud.notify(t('police.search.none')); return; }
     const profile = describePerson(candidate.look);
+    this.resetTask();
     const search = this.search = { target: candidate, description: profile, lastSeen: { x: candidate.x, z: candidate.z } };
     candidate.missionHold = true;
     candidate.favourStep = () => {
@@ -423,6 +443,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     if (!this.duty || this.search || this.target || this.pursuit) return;
     if (this.maps.missionPoint && this.maps.missionPoint !== this.patrolWaypoint) { this.ctx.hud.notify(t('police.search.busy')); return; }
     if (this.patrolWaypoint) this.maps.setMissionPoint(PATROL_CAR_OWNER, null);
+    this.resetTask();
     this.intersection.dispatch();
     this.restorePatrolMarker();
   }
@@ -431,7 +452,7 @@ export class PoliceCheck implements ServiceJob, DutyHost {
     if (!this.duty || this.search || this.target || this.pursuit || this.intersection.busy) return;
     if (this.maps.missionPoint && this.maps.missionPoint !== this.patrolWaypoint) { this.ctx.hud.notify(t('police.search.busy')); return; }
     if (this.patrolWaypoint) this.maps.setMissionPoint(PATROL_CAR_OWNER, null);
-    this.taskSeconds = 0;
+    this.resetTask();
     if (!this.accident.dispatch()) { this.restorePatrolMarker(); this.ctx.hud.notify(t('police.accident.none')); }
   }
 
@@ -449,9 +470,9 @@ export class PoliceCheck implements ServiceJob, DutyHost {
       label: t('police.search.resolve'),
       action: () => {
         if (this.search !== search || !this.peds.list.includes(p) || !matchesDescription(search.description, p.look)) return;
-        this.settle(5);
+        const result = this.settle(5);
         this.clearSearch();
-        this.ctx.hud.notify(t('police.search.done'), 'good', 5500);
+        this.ctx.hud.notify(t('police.search.done') + result, 'good', 5500);
       },
     }]);
   }
@@ -521,20 +542,29 @@ export class PoliceCheck implements ServiceJob, DutyHost {
       if (!this.traffic.signalInspection(candidate)) { this.ctx.hud.notify(t('police.unsafe')); return; }
       this.target = candidate;
       this.check = roadsideCheck(++this.checkSequence);
-      this.taskSeconds = this.mistakes = 0;
+      this.resetTask();
       const seen = this.check.kind.stage === 'seen' ? this.check.kind.finding : null;
       this.ctx.hud.notify(seen ? t('police.waitSeen', { finding: t(seen) }) : t('police.wait'), 'info', 6000);
     } });
   }
 
-  /** Služební příjem za odpracovaný čas úkonu a záznam do kariéry; pokuty do výplaty nevstupují. */
-  private settle(stars: number, seconds = this.taskSeconds): void {
+  /** Služební příjem za odpracovaný čas úkonu, bez pokut. */
+  private payTime(seconds: number): number {
     // Ve službě se platí celý její čas najednou, ne jednotlivé úkony.
     const pay = this.paid ? 0 : policePay(seconds), wage = wageLine(Math.min(seconds, MAX_PAID_SECONDS), POLICE_HOURLY_RATE, pay);
-    this.solved = true;
-    this.taskSeconds = 0;
-    this.jobs.record('police', { stars, pay, tip: 0 });
     if (pay > 0) this.ctx.economy.earn(pay, `${t('police.title')} · ${wage}`);
+    return pay;
+  }
+
+  private settle(stars: number, seconds = this.taskSeconds, cancelled = false): string {
+    const pay = this.payTime(seconds);
+    const rating = settleRating({ stars, pay, protectedPay: pay, tip: 0, cancelled: cancelled || undefined }, this.loss);
+    this.solved = !cancelled;
+    this.jobs.record('police', rating);
+    const key = this.loss.impacts ? 'police.rating.impact' : this.loss.roughEvents ? 'police.rating.gap'
+      : stars < 5 ? 'police.rating.procedure' : 'police.rating.clean';
+    this.resetTask();
+    return ' ' + t(key, { stars: rating.stars });
   }
 
   private dialog(c: AiCar): void {
@@ -575,10 +605,10 @@ export class PoliceCheck implements ServiceJob, DutyHost {
       this.dialog(c);
       return;
     }
-    this.settle(Math.max(3, 5 - this.mistakes));
+    const result = this.settle(Math.max(3, 5 - this.mistakes));
     this.clear();
-    this.ctx.hud.notify(decision === 'fine' ? t('police.done.fine', { fine: formatKc(check.fine) })
-      : t(decision === 'warn' ? 'police.done.warn' : decision === 'report' ? 'police.done.report' : 'police.done'), 'good', 7000);
+    this.ctx.hud.notify((decision === 'fine' ? t('police.done.fine', { fine: formatKc(check.fine) })
+      : t(decision === 'warn' ? 'police.done.warn' : decision === 'report' ? 'police.done.report' : 'police.done')) + result, 'good', 7000);
   }
 
   panel(): OrderPanel | null {

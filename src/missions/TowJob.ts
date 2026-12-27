@@ -1,3 +1,4 @@
+import { roadSurface } from './roadSurface';
 import { playerLamps } from '../vehicles/carLampMesh';
 import { rollWheel } from '../vehicles/carLights';
 import * as THREE from 'three';
@@ -115,7 +116,7 @@ export class TowJob implements PhoneApp {
   }
 
   serialize(): TowSave {
-    const m = this.mission, truck = this.truck ? { ...pose(this.truck), tunnelId: this.truck.bore?.id } : this.pendingTruck;
+    const m = this.mission, truck = this.truck ? { ...pose(this.truck), y: this.truck.pos.y, tunnelId: this.truck.bore?.id } : this.pendingTruck;
     const active = m?.state === 'active' && this.target && truck;
     return { v: 1, completed: this.completed, lastSlot: this.lastSlot, job: active && m.step <= 1
       ? { target: this.target!, truck, step: m.step as 0 | 1, clock: m.clock, damage: m.damage, roughEvents: m.roughEvents }
@@ -153,7 +154,13 @@ export class TowJob implements PhoneApp {
     truck.externalModel = true;
     this.wheelRoll = 0;
     truck.paid = true;
-    this.vm.addVehicle(truck);
+    // Starý záznam nemá výšku. Na křížení pomůže směr vozu, jinak volíme ulici.
+    const { collision } = this.ctx, graph = this.graph();
+    const road = at.y === undefined && graph?.nearest(at.x, at.z, 'car', 10);
+    const y = at.y !== undefined ? collision.groundAt(at.x, at.z, at.y).y
+      : graph && road && Math.abs(Math.cos(graph.pointAt(road.edge, road.s).h - at.heading)) > 0.9
+        ? roadSurface(collision, graph, road.edge, at).y : collision.streetAt(at.x, at.z).y;
+    this.vm.addVehicle(truck, y);
     if (at.tunnelId !== undefined) this.vm.restoreParkedBore(truck, at.tunnelId);
     return truck;
   }
@@ -170,7 +177,7 @@ export class TowJob implements PhoneApp {
       const ahead = { x: n.x + Math.sin(s.heading) * forward, z: n.z + Math.cos(s.heading) * forward };
       const a = g.nearest(ahead.x, ahead.z, 'car', 1, e => e === n.edge);
       if (!a || !aligned({ ...a, heading: s.heading }, s)) continue;
-      const road = this.ctx.collision.groundAt(a.x, a.z);
+      const road = roadSurface(this.ctx.collision, g, a.edge, a);
       const car = this.ctx.collision.groundAt(s.x, s.z, road.y);
       // Vůz na svahu může být výš než kabina stojící o délku soupravy dál.
       if (road.water || car.water || Math.abs(car.y - road.y) > 1.8) continue;

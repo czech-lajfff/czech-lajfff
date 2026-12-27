@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { EDGE, ROAD_CLASSES, encodeRoads } from '../../src/data/roadCodec.mjs';
@@ -96,8 +97,9 @@ describe('worldWorker a silnice po výpadku', () => {
     vi.resetModules();
   }, 30_000);
 
-  it('po dočasné chybě roads.bin zkouší znovu a doplní pásy už načtené dlaždice', async () => {
+  preparedTest('po dočasné chybě roads.bin zkouší znovu a doplní pásy už načtené dlaždice', 2, async function* () {
     const { posted, handle, roadsCalls } = await setupWorker(() => new Response(null, { status: 503 }));
+    yield;
     await flush();
     // První pokus fetchRoads zkusí dvakrát; druhý po 400 ms skončí dočasnou chybou.
     handle({ t: 'tile', tx: 0, tz: -1 });
@@ -110,6 +112,7 @@ describe('worldWorker a silnice po výpadku', () => {
     expect(firstTile.roads).toBeNull();
     expect(vi.getTimerCount()).toBe(1); // čeká retryDelay(1) = 2 s
 
+    yield;
     // Po obnovení sítě (zde další pokus po retryDelay) se pásy pošlou pro už načtenou dlaždici.
     // Přepneme mock na úspěch: další pokus přečte skutečný graf.
     const realFetch = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
@@ -130,8 +133,9 @@ describe('worldWorker a silnice po výpadku', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('zpráva online okamžitě spustí nový pokus a úspěch zruší prodlevu', async () => {
+  preparedTest('zpráva online okamžitě spustí nový pokus a úspěch zruší prodlevu', 2, async function* () {
     const { posted, handle, fetchMock } = await setupWorker(() => new Response(null, { status: 503 }));
+    yield;
     await flush();
     handle({ t: 'tile', tx: 0, tz: -1 });
     await flush();
@@ -141,6 +145,7 @@ describe('worldWorker a silnice po výpadku', () => {
     // Dlaždice musí být načtená dřív než silnice, jinak by pásy dostala rovnou a zpráva roads by nepřišla.
     expect((await postedMessage(posted, 'tile')).roads).toBeNull();
     expect(vi.getTimerCount()).toBe(1);
+    yield;
     // Síť je zpět: online zkusí hned znovu, bez čekání na naplánovanou 2s prodlevu.
     (fetchMock as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
       if (url === 'roads.bin') return new Response(graphBytes.slice(0));

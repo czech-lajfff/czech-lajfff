@@ -16,17 +16,15 @@ import { buildFigure, LEVEL } from '../../src/people/figure';
 import { STATE } from '../../src/people/rig';
 
 describe('diváci podél trati', () => {
-  it('stojí ve skupinkách po 1–5, nikdo v druhém a míst je dost i pro start', () => {
-    for (let seed = 1; seed <= 20; seed++) {
-      const groups = spectatorGroups(SPECTATOR_REACH.start, mulberry32(seed)), all = groups.flat();
-      expect(all.length).toBeGreaterThan(SPECTATORS.start.near + SPECTATORS.start.far);
-      for (const g of groups) { expect(g.length).toBeGreaterThan(0); expect(g.length).toBeLessThanOrEqual(5); }
-      for (let i = 0; i < all.length; i++) {
-        expect(Math.abs(all[i].along)).toBeLessThanOrEqual(SPECTATOR_REACH.start + 0.1);
-        for (let j = 0; j < i; j++) if (all[i].side === all[j].side) expect(Math.hypot(all[i].along - all[j].along, all[i].out - all[j].out)).toBeGreaterThan(0.55);
-      }
-      expect(new Set(all.map((s) => s.side)).size).toBe(2);
+  it.each(Array.from({ length: 20 }, (_, i) => i + 1))('stojí ve skupinkách po 1–5, nikdo v druhém a míst je dost i pro start, semínko %i', seed => {
+    const groups = spectatorGroups(SPECTATOR_REACH.start, mulberry32(seed)), all = groups.flat();
+    expect(all.length).toBeGreaterThan(SPECTATORS.start.near + SPECTATORS.start.far);
+    for (const g of groups) { expect(g.length).toBeGreaterThan(0); expect(g.length).toBeLessThanOrEqual(5); }
+    for (let i = 0; i < all.length; i++) {
+      expect(Math.abs(all[i].along)).toBeLessThanOrEqual(SPECTATOR_REACH.start + 0.1);
+      for (let j = 0; j < i; j++) if (all[i].side === all[j].side) expect(Math.hypot(all[i].along - all[j].along, all[i].out - all[j].out)).toBeGreaterThan(0.55);
     }
+    expect(new Set(all.map((s) => s.side)).size).toBe(2);
   });
   it('část tleská a mává, většina se jen dívá', () => {
     const all = Array.from({ length: 20 }, (_, i) => spectatorGroups(60, mulberry32(i + 1))).flat(2);

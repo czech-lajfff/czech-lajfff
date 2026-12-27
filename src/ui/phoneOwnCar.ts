@@ -235,7 +235,7 @@ export class OwnCarApp implements PhoneApp {
       const spot = this.ctx.canTravel && !this.ctx.player.godMode && this.fleet.deliverySpot();
       if (!spot) this.ctx.hud.notify(t('own.noSpot'), 'bad');
       else if (!this.ctx.economy.spend(PRICES[value], this.label)) this.ctx.hud.notify(t('veh.noMoney'), 'bad');
-      else { this.spawn(value, spot.x, spot.z, spot.h); this.save(); }
+      else { this.spawn(value, spot.x, spot.z, spot.h, spot.y); this.save(); }
     } else if (action === 'ownPay' && this.ctx.canTravel && this.since !== undefined && !this.ticket && !parkingDue(this.since, this.now, false, this.zone)) {
       if (this.ctx.economy.spend(HOUR_PRICE[this.zone!], t('own.pay'))) { this.ticket = true; this.save(); }
       else this.ctx.hud.notify(t('veh.noMoney'), 'bad');

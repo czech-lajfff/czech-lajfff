@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 // Dolní ústí Letenského tunelu nad vydanými daty: vozovka navazuje na podlahu trouby bez strmé rampy.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -74,6 +75,29 @@ describe('dolní ústí Letenského tunelu', () => {
         expect(floor(x, z), `pata v zářezu ${x},${z}`).toBeUndefined();
       }
     }
+    const { position, section } = mesh.geometry.attributes;
+    // Obě boční zdi mají souvislé staničení pro vazbu kamenů. Obruba
+    // dosahuje od zábradlí až nad líc zdi, bez odkrytého asfaltu.
+    const masonry: number[] = [], concrete: number[] = [];
+    for (let i = 0; i < section.count; i++) {
+      if (section.getZ(i) === 3.75) masonry.push(i);
+      if (section.getZ(i) === 4) concrete.push(i);
+    }
+    for (let j = 0; j < 2; j++) {
+      let previous = -1;
+      for (const g of guards.slice(j * n, (j + 1) * n)) {
+        const dx = g.bx - g.ax, dz = g.bz - g.az, len = Math.hypot(dx, dz);
+        const inward = (j ? 1 : -1) / len;
+        const near = (i: number, offset: number) => Math.hypot(position.getX(i) - g.ax + dz * inward * offset,
+          position.getZ(i) - g.az - dx * inward * offset) < 0.04;
+        const wall = masonry.find(i => near(i, 0.48));
+        expect(wall).toBeDefined();
+        expect(section.getX(wall!)).toBeGreaterThan(previous);
+        previous = section.getX(wall!);
+        for (const offset of [0.50, -0.24]) expect(concrete.some(i => near(i, offset)
+          && Math.abs(position.getY(i) - (g.top - 1.1 + 0.12)) < 0.01)).toBe(true);
+      }
+    }
     expect(mesh.geometry.index!.count / 3).toBeLessThan(8000);
     mesh.geometry.dispose();
   });
@@ -110,9 +134,10 @@ describe('dolní ústí Letenského tunelu', () => {
     }
     expect(samples).toBeGreaterThan(100);
   });
-  it('cyklostezka nad průčelím klesá plynule, drží se mapy a graf chodců vede po ní', () => {
+  preparedTest('cyklostezka nad průčelím klesá plynule, drží se mapy a graf chodců vede po ní', 4, function* () {
     const load = () => decodeTile(unpackWorldSync(readFileSync(`public/data/world/${tileFile(0, -2)}`)));
     const old = load(), tile = load(), path = (t: typeof tile) => t.roads.find((r) => r.id === 1025620292)!.p;
+    yield;
     fitLetnaTile(tile);
     const a = path(old), b = path(tile), y: number[] = [];
     let turn = 0;
@@ -139,10 +164,13 @@ describe('dolní ústí Letenského tunelu', () => {
     let low = Infinity;
     for (const v of y) { low = Math.min(low, v); expect(v - low).toBeLessThan(1); }
     expect(turn).toBeLessThan(0.44);
+    yield;
     const raw = readRoads(), d = readRoads();
+    yield;
     fitLetnaPathGraph(d);
     expect(d.shape.filter((v, i) => v !== raw.shape[i])).toHaveLength(14);
     const changed = [...d.edges.len.keys()].filter((e) => d.edges.len[e] !== raw.edges.len[e]), graph = new RoadGraph(d);
+    yield;
     expect(changed.length).toBeGreaterThan(0);
     for (const e of changed) {
       let len = 0;

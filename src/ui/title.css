@@ -207,3 +207,11 @@ dialog.privacy {
 .privacy h2 { margin: 0; font-size: 1.375rem; }
 .privacy h3 { margin: 1rem 0 .25rem; color: var(--accent); font-size: 1rem; }
 .privacy p { margin: 0 0 .5rem; }
+
+/* Než dorazí vstupní modul, nemáme procenta. Při chybě už čekání nenaznačovat. */
+@media (prefers-reduced-motion: no-preference) {
+  #loading:has(#retry-btn.hidden) #loading-bar:has(#loading-fill:not([style])) {
+    animation: loading-wait 1.1s ease-in-out 3s infinite alternate;
+  }
+}
+@keyframes loading-wait { to { opacity: .55; } }

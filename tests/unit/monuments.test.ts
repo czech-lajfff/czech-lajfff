@@ -120,10 +120,10 @@ describe('pomníky (F5 B4)', () => {
     expect(saints.box.max.y).toBeLessThan(9.8);
   });
 
-  it('vstup do I. nádvoří Hradu: brána je průchozí, pilíře, mříže a stožáry ne, střední kvalita do 2 500 trojúhelníků', () => {
+  it('vstup do I. nádvoří Hradu: brána je průchozí, pilíře, mříže a stožáry ne, střední kvalita do 3 000 trojúhelníků', () => {
     const { k, tris, box } = build('courtyardGate', 0), [cu, cv] = GATE.c;
     console.info(`vstup I. nádvoří: ${[0, 1, 2].map((l) => build('courtyardGate', l).tris).join(' / ')} trojúhelníků`);
-    expect(tris).toBeLessThan(2500); expect(build('courtyardGate', 1).tris).toBeLessThan(tris * 0.6); expect(build('courtyardGate', 2).tris).toBeLessThan(400);
+    expect(tris).toBeLessThan(3000); expect(build('courtyardGate', 1).tris).toBeLessThan(tris * 0.6); expect(build('courtyardGate', 2).tris).toBeLessThan(400);
     expect(box.max.y).toBeCloseTo(97 - GATE.datum, 1);
     // nejkratší vzdálenost kolizních stěn od úsečky (u0, v0) → (u1, v1)
     const clear = (a: readonly number[], b: readonly number[]) => {

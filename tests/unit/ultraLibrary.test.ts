@@ -1,9 +1,11 @@
-import { expect, it } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
+import { expect } from 'vitest';
 import { KLEMENTINUM_HALL } from '../../src/interiors/klementinumPlan';
 import { buildRoom } from '../../src/interiors/ultra/ultraRoom';
 
-it('knihovní sál Klementina v Ultra: platná geometrie v rozměrech sálu, prostor návštěvníka je volný', () => {
+preparedTest('knihovní sál Klementina v Ultra: platná geometrie v rozměrech sálu, prostor návštěvníka je volný', 1, function* () {
   const { width: W, length: D, crownHeight: H } = KLEMENTINUM_HALL, r = buildRoom('library', { W, D, H, seed: 1722, tables: [] }), wrong: string[] = [];
+  yield;
   let triangles = 0;
   for (const b of [r.shell, r.solid, r.glass, r.lamps]) {
     triangles += b.triangles;

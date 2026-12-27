@@ -39,7 +39,10 @@ if ${passageGLSL(PASSAGE_PLASTER)} if (vWal.z > ${PASSAGE_DEPTH / 2}.0 && vWal.z
   uPassage = true;
   bool ashlar = vWal.z > ${((PORTAL_STONE.plain + PORTAL_STONE.ashlar) / 2 + 4).toFixed(1)};
   vec3 wn = normalize(vNormal) * mat3(viewMatrix);
-  vec2 axis = normalize(vec2(wn.z, -wn.x) + vec2(1e-5, 0.0));
+  // Na vodorovné římse nemá průmět normály směr. Normalizace chyby
+  // po převodu z kamery by mezi pixely otáčela texturu kolem počátku světa.
+  vec2 h = vec2(wn.z, -wn.x);
+  vec2 axis = dot(h, h) < 1e-4 ? vec2(1.0, 0.0) : normalize(h + vec2(1e-5, 0.0));
   float rise = vWal.z - (ashlar ? ${PORTAL_STONE.ashlar.toFixed(1)} : ${PORTAL_STONE.plain.toFixed(1)}), along = dot(vFireWorldXZ, axis);
   vec2 q = vec2(along, abs(wn.y) > 0.7 ? dot(vFireWorldXZ, vec2(-axis.y, axis.x)) : rise);
   uGx = dFdx(q); uGy = dFdy(q);
