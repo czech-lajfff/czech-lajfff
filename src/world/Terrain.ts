@@ -508,12 +508,17 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   // Záplata je součástí jediné sítě. Nikdy neupravovat CPU výšky pod mostem.
   private stefanik?: { base: THREE.BufferGeometry; join: THREE.BufferGeometry };
   private joinStreet?: TerrainData;
-  private withBank: Partial<Record<BankPart,THREE.BufferGeometry>> = {};
+  private withBank: Partial<Record<string,THREE.BufferGeometry>> = {};
   // Jen v dosahu podrobných cest. Vzdálené prstence u mostu kvůli břehu nedělíme.
   private localJoin(join: THREE.BufferGeometry, x: number, z: number) {
-    const part = bankPart(x,z,this.uniforms.uScale.value);
-    if (!part) return join;
-    return this.withBank[part] ??= stefanikTerrainJoin(this.data,this.joinStreet,part);
+    const scale = this.uniforms.uScale.value;
+    const part = scale === 1 && Math.abs(x-5920) <= 800 && Math.abs(z-2880) <= 800
+      ? 'prubezna' : scale === 1 && x >= -1120 && x <= -160 && z >= -960 && z <= 160
+      ? 'kosarek' : bankPart(x,z,scale);
+    const vyton = scale === 1 && ((Math.abs(x+450) < 510 && Math.abs(z-2260) < 510) || (Math.abs(x+880) < 510 && Math.abs(z-2390) < 510));
+    if (!part && !vyton) return join;
+    const key = vyton ? 'vyton-' + part : part!;
+    return this.withBank[key] ??= stefanikTerrainJoin(this.data,this.joinStreet,part,vyton);
   }
   private stefanikWires?: TerrainData;
   /** Výšky ulic u severního konce mostu jako čistá bilineární mřížka: na ní leží i dělí se trolej (tramOverhead.ts). */

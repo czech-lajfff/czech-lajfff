@@ -1,0 +1,15 @@
+{
+  "license": "CC BY 4.0",
+  "attribution": "datový podklad © IPR Praha",
+  "source": "https://www.arcgis.com/home/item.html?id=bd7430489e404729b49b1f549fc3a323",
+  "modified": "BD3_Prah71.shp, odečet 26. 12. 2026. Zjednodušené lomové body střechy v osách simulace [x, z, Bpv], plochy 9831–9866 a 70103–70119. Pata podle terénu pod obrysem.",
+  "foot": 195.75,
+  "prikopy": 220.32,
+  "square": 220.91,
+  "squareBreak": [[218.63,392.93,224.48],[192.87,365.04,224.48]],
+  "prikopyBreak": [[188.23,359.74,223.84],[203.09,342.30,223.84]],
+  "ridge": [[224.27,389.46,225.65],[198.67,362.49,225.64],[198.11,355.90,225.63],[203.90,349.14,225.55]],
+  "rear": [232.23,368.31,223.07],
+  "tower": [190.98,361.81,224.73],
+  "peak": 231.76
+}

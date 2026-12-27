@@ -1,3 +1,4 @@
+import { inStages } from '../lib/inStages';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeBase } from '../../src/data/worldCodec.mjs';
@@ -15,24 +16,27 @@ river.lockLevelAt = new LockWater(sites).levelAt;
 const edges = weirEdges(river), depth = depthOffWeirs(river, () => 3);
 
 describe('loď u jezu', () => {
-  it('zastaví s celým trupem před hranou i pod přepadem u každého jezu a dá se vycouvat', () => {
+  inStages('zastaví s celým trupem před hranou i pod přepadem u každého jezu a dá se vycouvat', 4, function* () {
     let n = 0;
-    for (const e of edges) {
-      const len = Math.hypot(e.bx - e.ax, e.bz - e.az);
-      if (len < 8) continue;
-      const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2, past = (x: number, z: number) => (x - mx) * e.nx + (z - mz) * e.nz;
-      for (const [kind, hull] of Object.entries(HULLS)) for (const side of [-1, 1]) {
-        const heading = Math.atan2(-side * e.nx, -side * e.nz), start = side < 0 ? -9 : weirRun(e.drop) + 10;
-        let at = { x: mx + e.nx * start, z: mz + e.nz * start, heading };
-        if (hullDepth(depth, at, hull) < DRAFT) continue; // na lomu jezu začíná pás sousední úsečky
-        const go = (way: number, steps: number) => { for (let i = 0; i < steps; i++) at = keepAfloat(depth, at, { x: at.x + Math.sin(heading) * 0.1 * way, z: at.z + Math.cos(heading) * 0.1 * way, heading }, hull); };
-        go(1, 150);
-        const bow = past(at.x + Math.sin(heading) * hull.fore, at.z + Math.cos(heading) * hull.fore), name = `${kind} ${side} ${mx.toFixed(0)},${mz.toFixed(0)}`;
-        if (side < 0) expect(bow, name).toBeLessThanOrEqual(-WEIR_ABOVE + 1e-6); else expect(bow, name).toBeGreaterThanOrEqual(weirRun(e.drop) + WEIR_BELOW - 1e-6);
-        const stop = past(at.x, at.z);
-        go(-1, 60);
-        expect(Math.abs(past(at.x, at.z)), name).toBeGreaterThan(Math.abs(stop) + 5);
-        n++;
+    for (let part = 0; part < 4; part++) {
+      if (part) yield;
+      for (const e of edges.filter((_, i) => i % 4 === part)) {
+        const len = Math.hypot(e.bx - e.ax, e.bz - e.az);
+        if (len < 8) continue;
+        const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2, past = (x: number, z: number) => (x - mx) * e.nx + (z - mz) * e.nz;
+        for (const [kind, hull] of Object.entries(HULLS)) for (const side of [-1, 1]) {
+          const heading = Math.atan2(-side * e.nx, -side * e.nz), start = side < 0 ? -9 : weirRun(e.drop) + 10;
+          let at = { x: mx + e.nx * start, z: mz + e.nz * start, heading };
+          if (hullDepth(depth, at, hull) < DRAFT) continue; // na lomu jezu začíná pás sousední úsečky
+          const go = (way: number, steps: number) => { for (let i = 0; i < steps; i++) at = keepAfloat(depth, at, { x: at.x + Math.sin(heading) * 0.1 * way, z: at.z + Math.cos(heading) * 0.1 * way, heading }, hull); };
+          go(1, 150);
+          const bow = past(at.x + Math.sin(heading) * hull.fore, at.z + Math.cos(heading) * hull.fore), name = `${kind} ${side} ${mx.toFixed(0)},${mz.toFixed(0)}`;
+          if (side < 0) expect(bow, name).toBeLessThanOrEqual(-WEIR_ABOVE + 1e-6); else expect(bow, name).toBeGreaterThanOrEqual(weirRun(e.drop) + WEIR_BELOW - 1e-6);
+          const stop = past(at.x, at.z);
+          go(-1, 60);
+          expect(Math.abs(past(at.x, at.z)), name).toBeGreaterThan(Math.abs(stop) + 5);
+          n++;
+        }
       }
     }
     expect(n).toBeGreaterThan(60);
@@ -45,20 +49,22 @@ describe('loď u jezu', () => {
     expect(at.z + HULLS.rowboat.fore).toBeLessThan(147 - weirRun(1.15) - WEIR_BELOW + 0.05);
   });
 
-  it('komorou propluje člun i veslice v týchž drahách jako bez pásu', () => {
+  describe('komorou propluje člun i veslice v týchž drahách jako bez pásu', () => {
     const wet = (x: number, z: number): number => (river.isWater(x, z) ? 3 : -1), banded = depthOffWeirs(river, wet);
-    for (const site of sites) for (const kind of ['boat', 'rowboat']) for (const gate of [site.upper, site.lower]) {
-      const [[ax, az], [bx, bz]] = gate, len = Math.hypot(bx - ax, bz - az), nx = (az - bz) / len, nz = (bx - ax) / len;
-      const lanes = (d: typeof wet) => [-1, 1].flatMap((way) => Array.from({ length: 11 }, (_, k) => {
-        const t = (k + 0.5) / 11, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-        let at = { x: x - nx * 14 * way, z: z - nz * 14 * way, heading: Math.atan2(nx * way, nz * way) };
-        for (let i = 0; i < 280; i++) at = keepAfloat(d, at, { ...at, x: at.x + nx * 0.1 * way, z: at.z + nz * 0.1 * way }, HULLS[kind]);
-        return ((at.x - x) * nx + (at.z - z) * nz) * way > 10;
-      }));
-      const free = lanes(wet);
-      expect(lanes(banded), `${site.kind} ${kind}`).toEqual(free);
-      expect(free.filter(Boolean).length, `${site.kind} ${kind}`).toBeGreaterThan(0);
-    }
+    it.each(sites.map((site, i) => ({ site, i })))('komora $i', ({ site }) => {
+      for (const kind of ['boat', 'rowboat']) for (const gate of [site.upper, site.lower]) {
+        const [[ax, az], [bx, bz]] = gate, len = Math.hypot(bx - ax, bz - az), nx = (az - bz) / len, nz = (bx - ax) / len;
+        const lanes = (d: typeof wet) => [-1, 1].flatMap((way) => Array.from({ length: 11 }, (_, k) => {
+          const t = (k + 0.5) / 11, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+          let at = { x: x - nx * 14 * way, z: z - nz * 14 * way, heading: Math.atan2(nx * way, nz * way) };
+          for (let i = 0; i < 280; i++) at = keepAfloat(d, at, { ...at, x: at.x + nx * 0.1 * way, z: at.z + nz * 0.1 * way }, HULLS[kind]);
+          return ((at.x - x) * nx + (at.z - z) * nz) * way > 10;
+        }));
+        const free = lanes(wet);
+        expect(lanes(banded), `${site.kind} ${kind}`).toEqual(free);
+        expect(free.filter(Boolean).length, `${site.kind} ${kind}`).toBeGreaterThan(0);
+      }
+    });
   });
 
   it('první dotaz za povodně pás natrvalo nezruší', () => {

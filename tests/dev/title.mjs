@@ -26,7 +26,7 @@ try {
   if (process.env.TITLE_BASELINE) {
     await page.screenshot({path:'test-results/title-before.jpg'});
   } else {
-    assert.equal(await start.textContent(),'Nový začátek');
+    assert.equal(await start.textContent(),'Spustit');
     const cards = page.locator('#title-modes .title-card');
     assert.equal(await cards.count(), 8, 'v registru se vykreslí všechny režimy jako karty');
     assert.equal(await page.locator('#title-modes').isVisible(), true, 'nabídka režimů je viditelná hned');
@@ -45,7 +45,12 @@ try {
       const { backdropFilter, backgroundColor } = getComputedStyle(el);
       return backdropFilter === 'none' && Number(backgroundColor.match(/[\d.]+/g)[3] ?? 1) >= .8;
     }), true, 'panel drží čitelnost vlastním podkladem, bez rozostření plátna');
-    assert.equal(await page.locator('.title-ready footer a').count(), 0, 'odkazy se bez adresy nezobrazují');
+    const expectedLinks = await page.evaluate(async () => {
+      const { links } = await import('/src/core/links.ts');
+      return [links.repo, links.site].map(url => new URL(url, location.href).href);
+    });
+    assert.deepEqual(await page.locator('.title-ready footer a').evaluateAll(nodes => nodes.map(a => a.href)),
+      expectedLinks, 'patička používá adresy projektu včetně výchozích');
     const modesButton = page.locator('[aria-controls="title-modes"]');
     await modesButton.click();
     await page.waitForFunction(() => window.game.audio.context?.state === 'running', null, {timeout:10000});

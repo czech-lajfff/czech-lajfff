@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { inStages } from '../lib/inStages';
 // Odlesk displejů pro ruce řidiče: poloha ve světě patří řízenému vozu a svítí jen v noci.
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
@@ -9,8 +11,11 @@ vi.mock('../../src/vehicles/ultra/carMaterials', () => ({
   carBodyMaterial: () => new THREE.MeshStandardMaterial(), carGlassUltra: () => new THREE.MeshStandardMaterial(),
 }));
 
-it('displeje svítí na ruce jen v řízeném voze v noci a jedou s ním', () => {
-  const shell = packShell('police', 'near'), cars = new UltraCars(packFleet([shell])), source = cars.source();
+preparedTest('displeje svítí na ruce jen v řízeném voze v noci a jedou s ním', 2, function* () {
+  const shell = packShell('police', 'near');
+  yield;
+  const cars = new UltraCars(packFleet([shell])), source = cars.source();
+  yield;
   const at = new THREE.Matrix4().makeRotationY(0.7).setPosition(100, 5, -40), paint = new THREE.Color();
   const draw = (lamps: object) => { cars.frame(); source.begin(); source.add('police', at, paint, 1, 1, 0, 0, undefined, { ...LAMPS_OFF, ...lamps }); source.end(); return screenWorld.value; };
   expect(draw({ head: 1 }).w).toBe(0);
@@ -22,8 +27,13 @@ it('displeje svítí na ruce jen v řízeném voze v noci a jedou s ním', () =>
   expect(draw({}).w).toBe(0);
 });
 
-it('provoz ani MHD nepřesune odlesk řízeného vozu', () => {
-  const shells = [packShell('police', 'near'), packShell('van', 'near')], cars = new UltraCars(packFleet(shells)), own = cars.source(), traffic = cars.source();
+inStages('provoz ani MHD nepřesune odlesk řízeného vozu', 2, function* () {
+  const police = packShell('police', 'near');
+  yield;
+  const shells = [police, packShell('van', 'near')];
+  yield;
+  const cars = new UltraCars(packFleet(shells)), own = cars.source(), traffic = cars.source();
+  yield;
   const paint = new THREE.Color(), night = { ...LAMPS_OFF, power: 1, head: 1 }, data = (cars as unknown as { data: THREE.DataTexture }).data.image;
   const centre = (id: number) => [...(data.data as Float32Array).slice((8 * data.width + id) * 4 + 2, (8 * data.width + id) * 4 + 4)];
   cars.frame(); own.begin(); traffic.begin();
@@ -37,7 +47,7 @@ it('provoz ani MHD nepřesune odlesk řízeného vozu', () => {
   const coach = new UltraCars(packFleet([{ ...shells[0], body: 'tram', screen: undefined }])), line = coach.source();
   coach.frame(); line.begin(); line.add('tram', new THREE.Matrix4(), paint, 1, 1, 0, 0, undefined, night);
   expect(screenWorld.value.equals(hands)).toBe(true);
-});
+}, { setupSteps: 2 });
 
 it('kabina pracovního vozu má vlastní dávku pro jediné auto a po použití se uvolní', () => {
   const cab = new UltraCars(packFleet([packCab('cab-tow')]), 'cab-tow', false, 1), source = cab.source(), scene = new THREE.Scene(), gone = new Set<object>(), freed = (e: { target: object }): void => { gone.add(e.target); };

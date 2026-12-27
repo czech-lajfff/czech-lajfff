@@ -92,15 +92,28 @@ async function visit(state: 'ok' | 'off' | '404' | 'hash' | 'incomplete') {
       return new Response(Uint8Array.from(read(url)));
     return new Response(null, { status: 404 });
   });
-  const worker = { postMessage: (m: FromWorker) => messages.push(m) };
+  const events = new EventTarget();
+  const worker = { postMessage: (m: FromWorker) => { messages.push(m); events.dispatchEvent(new Event('message')); } };
   vi.stubGlobal('self', worker);
   await import('../../src/world/worldWorker');
   const send = (data: ToWorker) => {
     expect(self).toBe(worker);
     self.onmessage!({ data } as MessageEvent);
   };
+  // Čekáme na zprávu workeru bez vlastní časové meze; platí limit celého testu.
   const next = async <T extends FromWorker['t']>(type: T) => {
-    const m = await vi.waitUntil(() => messages.shift(), { interval: 5, timeout: 3000 });
+    const m = messages.shift() ?? await new Promise<FromWorker>(resolve => {
+      let done = false;
+      const onMessage = () => queueMicrotask(() => {
+        if (done) return;
+        const value = messages.shift();
+        if (!value) return;
+        done = true;
+        events.removeEventListener('message', onMessage);
+        resolve(value);
+      });
+      events.addEventListener('message', onMessage);
+    });
     expect(m.t, 'message' in m ? m.message : undefined).toBe(type);
     return m as Extract<FromWorker, { t: T }>;
   };

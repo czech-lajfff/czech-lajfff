@@ -92,6 +92,9 @@ try {
       return JSON.parse(localStorage.getItem('prague-life-save'));
     });
     assert.equal(saved.jobs.interrupted.kind, 'taxi');
+    assert.equal(saved.jobs.taxiRide.step, 0);
+    // Starší pozice obsahovala jen stopu přerušení.
+    delete saved.jobs.taxiRide;
     await page.evaluate(() => {
       const g = window.game;
       // Voláme stejný vstup jako nabídka metra, bez vystoupení, které by samo ukončilo taxi.
@@ -115,16 +118,28 @@ try {
       const g = window.game;
       return [g.player.mode, g.missions.current, g.maps.missionPoint, g.economy.money];
     }), ['foot', null, null, saved.money]);
+    await page.addInitScript(() => {
+      window.emptyTaxiShift = false;
+      new MutationObserver(list => {
+        for (const m of list) for (const n of m.addedNodes)
+          if (/Směna skončila.*0\s+h 0\s+min/.test(n.textContent ?? '')) window.emptyTaxiShift = true;
+      }).observe(document, { childList: true, subtree: true });
+    });
     const reloadCourier = async () => {
       await page.reload();
       await startGame(page, { buttonTimeout: 240000 });
       await page.waitForFunction(() => window.game?.started && window.game.roads.courier.order);
+      await page.evaluate(() => window.game.waitSim(0.1));
+      assert.equal(await page.evaluate(() => window.emptyTaxiShift), false);
     };
-    const pickup = await page.evaluate(courierRun, { checkpoint: 'pickup' });
+    const pickup = await page.evaluate(courierRun, { checkpoint: 'pickup', own: true });
     assert.ok(pickup.remaining >= 2 && pickup.remaining <= 3);
     await reloadCourier();
+    await page.screenshot({ path: 'test-results/missions/kuryr-auto.png' });
     const first = await page.evaluate(courierRun, { checkpoint: 'first', ...pickup });
     assert.equal(first.remaining, pickup.remaining - 1);
+    await reloadCourier();
+    assert.equal(await page.evaluate(() => window.game.save()), true);
     await reloadCourier();
     const courier = await page.evaluate(courierRun, { checkpoint: 'finish', ...first });
     assert.equal(courier.count, first.remaining);

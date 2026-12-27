@@ -1,4 +1,4 @@
-import { charlesTaxiExit, taxiExit, TAXI_EXIT_REACH } from './taxiExit';
+import { charlesTaxiExit, taxiExit, TAXI_EXIT_REACH, TOWER_EXIT, TOWER_HEADING } from './taxiExit';
 import { poseLift } from '../vehicles/wheelGround';
 import { WALKER_GAUGE } from '../roads/walkGauge';
 import { onRoad } from '../transit/tramClearance';
@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import type { GameCtx } from '../core/ctx';
 import { LANDMARKS, isGameplayTarget, type Landmark } from '../data/landmarks';
 import { toLocal } from '../geo/proj';
-import type { VehicleManager, Vehicle } from '../vehicles/Vehicles';
+import type { TaxiRide } from '../save/taxiRide';
+import { type VehicleManager, Vehicle } from '../vehicles/Vehicles';
 import { PeopleGroup, type PlacedPerson } from '../people/PlacePeople';
 import type { PeopleRenderer } from '../people/PeopleRenderer';
 import type { DressWeather } from '../people/generator';
@@ -60,6 +61,7 @@ export class TaxiJob {
   private party: { p: PlacedPerson; seat: number }[] = [];
   private luggage: THREE.Mesh | null = null;
   private loading = 0;
+  private boardingSide?: -1 | 1;
   /** nabídky dispečinku pro aplikaci „Práce“ */
   readonly dispatch: Dispatched[] = [];
   private dispatchWait = 0;
@@ -225,9 +227,38 @@ export class TaxiJob {
       route: o.stops.map(s => s.lm.name).join(' → '), dist: fmtDist(o.metres), fare: formatKc(estimateFare(o.metres)) });
   }
 
-  private accept(o: Order, v: Vehicle): void {
-    let deadline = Infinity, crashesAtPickup = 0;
-    const timed = o.kind === 'hurry', own = this.duty.ownRide, agreed = estimateFare(o.metres);
+  private snapshot?: () => TaxiRide | undefined;
+
+  saveRide(): TaxiRide | undefined { return this.snapshot?.(); }
+
+  /** Telefon už načetl vlastní auto. V tunelu obnovuje vůz samotný tunel. */
+  restoreRide(ride: TaxiRide, tunnel = false): boolean {
+    const { vehicle: at } = ride;
+    if (this.customer || this.missions.busy() || !this.ctx.outdoors || !this.ctx.world.has(at.x, at.z) ||
+        (this.duty.real && this.duty.shift?.kind !== (at.own ? 'own' : 'firm'))) return false;
+    const own = this.duty.own;
+    if (at.own && (!own?.taxi || !own.car || own.car.kind !== 'car' || own.car === this.vm.strandedCar ||
+        Math.hypot(own.car.pos.x - at.x, own.car.pos.y - at.y, own.car.pos.z - at.z) > 5)) return false;
+    const v = at.own ? own!.car! : tunnel ? this.vm.current : new Vehicle('taxi', at.x, at.z, at.h, '#ffd000');
+    if (!v || (!at.own && v.kind !== 'taxi') || (tunnel ? this.vm.current !== v : !!this.vm.current)) return false;
+    if (!tunnel) {
+      if (!at.own) this.vm.addVehicle(v, at.y);
+      this.vm.enter(v);
+      if (this.vm.current !== v) {
+        if (!at.own) this.vm.removeVehicle(v);
+        return false;
+      }
+    }
+    const stops = ride.stops.map(({ x, z, name }) => ({ x, z, lm: { get name() { return ride.transfer ? t('taxi.veleslavin') : name; } } }));
+    this.accept({ pickup: ride.pickup, stops, metres: ride.metres, kind: ride.kind,
+      ...(ride.transfer ? { transferDrive: 0 } : {}) }, v, ride);
+    return !!this.customer;
+  }
+
+  private accept(o: Order, v: Vehicle, resume?: TaxiRide): void {
+    // Termín je v sekundách od přijetí. Hodiny jízdy mimo simulaci stojí.
+    let deadline = resume?.deadline ?? Infinity, crashesAtPickup = this.trafficCrashes();
+    const timed = o.kind === 'hurry', own = this.duty.ownRide, agreed = resume?.agreed ?? estimateFare(o.metres);
     let bill: TaxiBill | null = null, fare = 0;
     const started = this.missions.start('taxi', {
       objectives: [{ kind: 'goTo', at: { ...o.pickup, radius: PICKUP_RADIUS }, maxSpeed: 1 },
@@ -261,6 +292,7 @@ export class TaxiJob {
         return !this.duty.real ? r : { ...r, pay: bill?.kind === 'own' ? Math.max(0, r.pay - bill.cost) : 0 };
       },
       end: (m, payout) => {
+        this.snapshot = undefined;
         this.window.close();
         const c = this.customer, party = this.party;
         this.customer = this.dest = this.pickup = null;
@@ -302,25 +334,59 @@ export class TaxiJob {
           this.ctx.hud.notify(this.duty.line(bill), 'info', 9000);
         }
         this.ctx.hud.notify(label, 'good'); this.ctx.audio.coin();
+        // Mise, hodnocení, účet směny i peněženka už patří do stejného zápisu.
+        this.duty.save();
       },
-    });
+    }, resume && { step: resume.step, clock: resume.clock, ...resume.loss,
+      damage: resume.loss.vehicleDamage + resume.loss.propertyDamage });
     if (!started) return;
     this.offer = null;
     this.queue = null;
     this.delay = 4;
     this.ctx.hud.setMission('');
     this.pickup = o.pickup;
-    this.placed = !!o.standId; // na stanovišti čeká přímo u vozu
-    this.customer = this.group.spawn({ ...o.pickup, seed: Math.floor(this.rnd() * 1e9), state: STATE.WAVE });
+    this.boardingSide = resume?.boardingSide;
+    const atStand = resume?.atStand ?? !!o.standId;
+    this.placed = atStand; // na stanovišti čeká přímo u vozu
+    const seated = (i: number) => !!resume?.step || !!resume?.seated?.[i];
+    const seed = (i: number) => resume?.seeds[i] ?? Math.floor(this.rnd() * 1e9);
+    this.customer = this.group.spawn({ ...o.pickup, seed: seed(0), state: seated(0) ? STATE.SIT : STATE.WAVE });
     if (o.kind === 'family') {
       this.party = FAMILY.map(({ kind, seat }, i) => ({ seat, p: this.group.spawn({ x: o.pickup.x + 0.9 * (i + 1), z: o.pickup.z + 0.35 * (i + 1), kind,
-        seed: Math.floor(this.rnd() * 1e9), state: STATE.STAND }) }));
-      this.loading = LOAD_SECONDS;
-      this.placeLuggage({ x: o.pickup.x - 0.8, z: o.pickup.z + 0.3 }, 0);
-    } else if (this.luggage) this.luggage.visible = false; // kufry předchozí rodiny
+        seed: seed(i + 1), state: seated(i + 1) ? STATE.SIT : STATE.STAND }) }));
+      this.loading = resume?.loading ?? LOAD_SECONDS;
+      if (this.loading > 0) this.placeLuggage({ x: o.pickup.x - 0.8, z: o.pickup.z + 0.3 }, 0);
+    } else this.loading = 0;
     const i = this.dispatch.findIndex((d) => d.order === o);
     if (i >= 0) this.dispatch.splice(i, 1);
-    this.missions.radio.send(() => t('taxi.newOrder'));
+    this.meter = new TaxiMeter(resume?.meter);
+    if (resume?.step) {
+      this.dest = o.stops[resume.step - 1];
+      this.lastX = v.pos.x; this.lastZ = v.pos.z;
+      if (v.kind === 'taxi') this.window.open(v.model.root);
+    }
+    if (!this.loading && this.luggage) this.luggage.visible = false;
+    if (resume) {
+      if (seated(0)) this.sitIn(v, this.customer, 0.38);
+      this.party.forEach(({ p, seat }, i) => { if (seated(i + 1)) this.sitIn(v, p, seat); });
+    }
+    this.snapshot = () => {
+      const m = this.missions.current;
+      if (!m || m.kind !== 'taxi' || !this.customer || this.vm.current !== v) return;
+      const { step, clock, roughEvents, impacts, redLights, vehicleDamage, propertyDamage } = m;
+      const meter = this.meter.snapshot();
+      if (step && this.trafficCrashes() > crashesAtPickup) meter.crash = true;
+      return { kind: o.kind, pickup: { x: o.pickup.x, z: o.pickup.z },
+        stops: o.stops.map(s => ({ x: s.x, z: s.z, name: s.lm.name })), metres: o.metres, agreed,
+        transfer: o.transferDrive !== undefined, vehicle: { own, x: v.pos.x, y: v.pos.y, z: v.pos.z,
+          h: Math.atan2(Math.sin(v.heading), Math.cos(v.heading)) },
+        seeds: [this.customer.seed, ...this.party.map(q => q.p.seed)],
+        ...(!step ? { atStand, boardingSide: this.boardingSide, seated: [this.customer.state === STATE.SIT, ...this.party.map(q => q.p.state === STATE.SIT)] } : {}),
+        loading: !step && this.party.length ? Math.max(0, this.loading) : 0,
+        step, clock, ...(timed && step ? { deadline } : {}), meter,
+        loss: { roughEvents, impacts, redLights, vehicleDamage, propertyDamage } };
+    };
+    if (!resume) this.missions.radio.send(() => t('taxi.newOrder'));
   }
 
   /** smí tu stát člověk: ne na vozovce, v průjezdu tramvaje, pod stavbou ani v překážce */
@@ -346,7 +412,7 @@ export class TaxiJob {
     const move = (p: PlacedPerson, to: Point) => { p.x = to.x; p.z = to.z; p.y = collision.feetAt(to.x, to.z); };
     move(c, spot);
     this.party.forEach(({ p }, i) => { move(p, near(0.85 * (i ? -1 : 1), 0.35)); p.heading = Math.atan2(-nx, -nz); });
-    if (this.party.length) this.placeLuggage(near(1.7, 0.1), Math.atan2(-nx, -nz));
+    if (this.party.length && this.loading > 0) this.placeLuggage(near(1.7, 0.1), Math.atan2(-nx, -nz));
   }
 
   /** dva kufry a taška v jednom draw callu */
@@ -414,9 +480,13 @@ export class TaxiJob {
     const co = Math.cos(v.heading), si = Math.sin(v.heading);
     if (!this.dest) {
       if (!this.placed && distance2D(v.pos, this.pickup!) < 150) this.placeParty(c);
-      c.heading = Math.atan2(v.pos.x - c.x, v.pos.z - c.z);
+      for (const { p, seat } of this.party) if (p.state === STATE.SIT) this.sitIn(v, p, seat);
+      if (c.state === STATE.SIT) this.sitIn(v, c, 0.38);
+      else c.heading = Math.atan2(v.pos.x - c.x, v.pos.z - c.z);
       // zadní dveře na straně, kde zákazník čeká (kladné x vozu míří doleva)
-      const side = (c.x - v.pos.x) * co - (c.z - v.pos.z) * si > 0 ? 1.1 : -1.1;
+      // Po usazení už poloha zákazníka odpovídá sedadlu, ne straně nástupu.
+      const sign = this.boardingSide ?? ((c.x - v.pos.x) * co - (c.z - v.pos.z) * si > 0 ? 1 : -1);
+      const side = 1.1 * sign;
       const door = { x: v.pos.x + co * side - si * 0.6, z: v.pos.z - si * side - co * 0.6 };
       if (Math.abs(v.speed) < 1 && distance2D(c, door) < 8 && distance2D(v.pos, this.pickup!) < PICKUP_RADIUS) {
         // nejdřív zavazadla do kufru, pak nastoupí celá rodina
@@ -427,7 +497,8 @@ export class TaxiJob {
           if (distance2D(p, door) < 0.5) { p.target = null; this.group.setState(p, STATE.SIT); }
           else if (!p.target) this.group.walkTo(p, door.x, door.z, 1.6);
         }
-        if (distance2D(c, door) < 0.4) { c.target = null; this.group.setState(c, STATE.SIT); }
+        if (c.state === STATE.SIT) return;
+        if (distance2D(c, door) < 0.4) { this.boardingSide = sign; c.target = null; this.group.setState(c, STATE.SIT); }
         else this.group.walkTo(c, door.x, door.z, 1.8);
       } else if (c.target) {
         c.target = null; this.group.setState(c, STATE.WAVE);
@@ -586,7 +657,8 @@ export class TaxiJob {
     void this.ctx.fade(async () => {
       // Stržení až se samotným přesunem: pagehide během zatmívání nesmí uložit jízdné bez cesty.
       if (!this.ctx.outdoors || player.mode !== 'foot') return;
-      const exitX = x + 6, exitZ = z + 6;
+      const tower = lm.id === 'stm-vez';
+      const exitX = tower ? TOWER_EXIT.x : x + 6, exitZ = tower ? TOWER_EXIT.z : z + 6;
       // Volné místo ověřuj až s kolizemi v celém dosahu hledání; nouzové dlaždice nejsou bezpečný výstup.
       const releaseFocus = this.ctx.world.pinFocus(exitX, exitZ);
       try {
@@ -606,11 +678,12 @@ export class TaxiJob {
         ? charlesTaxiExit(collision.bridges.named.filter(b => b.name === 'Karlův most'), exitX, exitZ,
           (px, pz) => collision.groundAt(px, pz).bridge && !!collision.freeSpot(px, pz, .4, 0))
         : taxiExit(exitX, exitZ, tiles, (px, pz) =>
+          (!tower || Math.hypot(px - exitX, pz - exitZ) <= 3) &&
           (world.tramClear?.railDistance(px, pz) ?? Infinity) >= WALKER_GAUGE && !!collision.freeSpot(px, pz, .4, 0));
       if (!f) { this.ctx.hud.notify(t('taxi.travelFailed'), 'bad'); return; }
       if (!this.ctx.economy.canSpend(fare)) { tooExpensive(); return; }
       // Zaplať až po úspěšném přesunu. Když se zůstatek mezitím změnil, vrať hráče na původní místo.
-      try { player.spawn(f.x, f.z); }
+      try { player.spawn(f.x, f.z, tower ? TOWER_HEADING : undefined); }
       catch (error) {
         player.spawn(departure.x, departure.z, departure.heading, departure.y, departure.bore);
         throw error;
@@ -622,6 +695,7 @@ export class TaxiJob {
         tooExpensive();
         return;
       }
+      if (tower) this.ctx.rig.yaw = this.ctx.rig.followYaw = TOWER_HEADING;
       this.ctx.rig.target.copy(this.ctx.player.pos);
       this.ctx.rig.snap();
       this.ctx.hud.notify(t('taxi.arrived', { name: lm.name, fare: formatKc(fare) }), 'good');

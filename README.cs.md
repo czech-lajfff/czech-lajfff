@@ -7,7 +7,7 @@
 Virtuální simulace Česka. Začínáme Prahou.
 Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči.
 
-**[Vyzkoušet ranou alfu](https://app.czech-lajfff.rhiz3k.dev)** · [Web](https://czech-lajfff.rhiz3k.dev)
+**[Vyzkoušet ranou alfu](https://app.czech-lajfff.rhiz3k.dev)** · [Web](https://czech-lajfff.rhiz3k.dev) · [Video](https://youtu.be/mFDPo3Wb6Q0)
 
 ![Pražský hrad a Karlův most za soumraku, lampy se odrážejí ve Vltavě. Kvalita Ultra.](docs/screenshots/readme-hrad-karluv-most.jpg)
 

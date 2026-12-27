@@ -2,6 +2,7 @@
 // nahraje všechny naráz ve snímku, kdy se předmět poprvé ukáže.
 import * as THREE from 'three';
 import { uploadBudget } from '../core/uploadBudget';
+import { isReleased } from './releaseBatch';
 
 /** nejvýš tolik bajtů bufferu v jednom kroku */
 const CHUNK = 512 * 1024;
@@ -42,6 +43,8 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
   let sent = 0;
   /** nahraje připojený atribut: malý najednou, velký nejdřív jen založí a pak doplní po dílech */
   const upload = function* (a: THREE.BufferAttribute): Generator<Promise<unknown> | void, void> {
+    // atribut sdílený s předchozí geometrií už na kartě je a pole nemá
+    if (isReleased(a)) return;
     const { array } = a;
     if (sent >= uploadBudget.limit) { yield gpuDone(gl); sent = 0; }
     if (array.byteLength <= CHUNK) { yield* room(array.byteLength); sent += array.byteLength; draw(); yield; return; }

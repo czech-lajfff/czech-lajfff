@@ -8,6 +8,11 @@ import { onRoad } from '../transit/tramClearance';
 type Point = { x: number; z: number };
 export const TAXI_EXIT_REACH = 80;
 
+// Pěší osa 26937454 na Křižovnickém náměstí u příjezdu od Smetanova
+// nábřeží. Od chodníku je vidět průjezd věže, branka na severu je zavřená.
+export const TOWER_EXIT = { x: -506.8, z: 157.36 };
+export const TOWER_HEADING = Math.atan2(-550.56 - TOWER_EXIT.x, 147.88 - TOWER_EXIT.z);
+
 /** U nahrazených památek mají kolize jen stěny. I tam vyloučíme celý původní půdorys. */
 export function taxiExit(x: number, z: number, tiles: readonly Pick<TileData, 'buildings' | 'roads'>[],
   free: (x: number, z: number) => boolean): Point | null {

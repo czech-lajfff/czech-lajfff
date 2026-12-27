@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { worldNear } from '../lib/worldNear';
 import { GameTime } from '../../src/core/GameTime';
 import { readFileSync } from 'node:fs';
 import { Color, type Mesh, Scene, Vector3 } from 'three';
@@ -63,15 +65,21 @@ describe('kamenné nábřeží', () => {
     for (const z of [586, 587, 593, 594]) expect(collision.crownAt!(-599, z, 7), `${z}`).toBeCloseTo(7.08, 1);
   });
 
-  it('sloupky zábradlí jsou úzké i na vnější straně ohybu', () => {
+  preparedTest('sloupky zábradlí jsou úzké i na vnější straně ohybu', 3, function* () {
     const base = decodeBase(readFileSync('public/data/world/base.bin')), data = decodeTerrain(readFileSync('public/data/terrain.bin'));
+    yield;
+    // Zkouší se jediná dlaždice, výšku u ostatních mostů Prahy počítat nemusí.
+    const { bridges } = worldNear(base, { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+    const quays = fitQuays(data, base.water, bridges);
+    yield;
     const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
     const collision = {
       terrain: { heightAt: () => 1, waterLevelAt: () => 0 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 5 }),
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(),
     };
-    const system = new Embankments(world as unknown as WorldStream, new Scene(), collision as unknown as Collision, { addFixed: vi.fn(), removeChunk: vi.fn() } as unknown as StreetLamps, new GameTime(), fitQuays(data, base.water, base.bridges));
+    const system = new Embankments(world as unknown as WorldStream, new Scene(), collision as unknown as Collision, { addFixed: vi.fn(), removeChunk: vi.fn() } as unknown as StreetLamps, new GameTime(), quays);
     world.onTileLoaded[0]({ key: '0,-2' } as LoadedTile);
+    yield;
     const g = (system.group.children[0] as Mesh).geometry, p = g.attributes.position, c = g.attributes.color, iron = new Color(0x42544b);
     let posts = 0, widest = 0;
     for (let i = 0; i < p.count; i += 4) {

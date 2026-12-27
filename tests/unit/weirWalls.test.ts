@@ -1,6 +1,7 @@
+import { planBounds } from '../lib/planBounds';
 import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { pointInRing } from '../../src/core/util';
 import type { Collision } from '../../src/world/Collision';
@@ -217,34 +218,58 @@ describe('dělicí zdi komor a paty pilířů ve skutečných datech', () => {
     console.log(`zdi komor: ${walls.length}, ${all} m², terén nad korunou ${through} m²`);
     expect(through / all).toBeLessThan(0.02);
   });
-  it('mezi zdí a břehem netrčí z vody kužely dna a řez nesáhne na souš', () => {
+  function wallSurvey() {
     const all = [...weirs, ...walls], cut = wallCut(river, all)!, cuts = sites.map(lockCut), seen = new Set<string>();
-    /** vzdálenost k nejbližší zdi */
-    const gap = (x: number, z: number) => Math.min(...all.map(({ p }) => {
+    const bounds = all.map(w => planBounds(w.p));
+    /** Nejbližší zeď. Pro souš stačí rozhodnout, zda je do pěti metrů. */
+    const gap = (x: number, z: number, limit = Infinity) => {
       let d = Infinity;
-      for (let i = 0; i < p.length; i += 2) {
-        const ax = p[i], az = p[i + 1], dx = p[(i + 2) % p.length] - ax, dz = p[(i + 3) % p.length] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      for (const { p, x0, x1, z0, z1 } of bounds) {
+        const r = Math.min(limit, d);
+        if (x < x0 - r || x > x1 + r || z < z0 - r || z > z1 + r) continue;
+        for (let i = 0; i < p.length; i += 2) {
+          const ax = p[i], az = p[i + 1], dx = p[(i + 2) % p.length] - ax, dz = p[(i + 3) % p.length] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+        }
       }
       return d;
-    }));
-    const dry = (x: number, z: number) => !river.pool(x, z) && !at(x, z).length && gap(x, z) > 5;
+    };
+    const dry = (x: number, z: number) => !river.pool(x, z) && !at(x, z).length && gap(x, z, 5) > 5;
     let before = 0, after = 0, land = 0;
-    for (const w of walls) for (let i = 0; i < w.p.length; i += 2) for (let dx = -20; dx <= 20; dx++) for (let dz = -20; dz <= 20; dz++) {
-      const x = Math.round(w.p[i]) + dx, z = Math.round(w.p[i + 1]) + dz, k = `${x},${z}`, pool = river.pool(x, z);
-      if (seen.has(k) || at(x, z).length) continue;
-      seen.add(k);
-      if (dry(x, z)) { if (inWallCut(cut, x, z)) land++; continue; }
-      if (!pool || sampleHeight(data, x, z) < river.levels[pool] + 0.05) continue;
-      const d = gap(x, z); let shore = false;
-      // okraj břehu patří k souši, ne ke zdi (řez se drží o krok masky dál)
-      for (let j = 0; j < 16 && !shore; j++) for (const r of [d / 2, d, d + 4, d + 8]) if (dry(x + Math.cos(j * Math.PI / 8) * r, z + Math.sin(j * Math.PI / 8) * r)) { shore = true; break; }
-      if (shore) continue;
-      before++;
-      if (!inWallCut(cut, x, z) && !cuts.some((c) => inLockCut(c, x, z))) after++;
-    }
-    console.log(`kužely dna u zdí: ${before} → ${after} m², vyříznutá souš ${land} m²`);
-    expect(before).toBeGreaterThan(300); expect(after).toBeLessThan(before / 50); expect(land).toBe(0);
+    const scan = (group: typeof walls) => {
+      for (const w of group) for (let i = 0; i < w.p.length; i += 2) for (let dx = -20; dx <= 20; dx++) for (let dz = -20; dz <= 20; dz++) {
+        const x = Math.round(w.p[i]) + dx, z = Math.round(w.p[i + 1]) + dz, k = `${x},${z}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (at(x, z).length) continue;
+        const pool = river.pool(x, z);
+        if (!pool && gap(x, z, 5) > 5) { if (inWallCut(cut, x, z)) land++; continue; }
+        if (!pool || sampleHeight(data, x, z) < river.levels[pool] + 0.05) continue;
+        const d = gap(x, z); let shore = false;
+        // okraj břehu patří k souši, ne ke zdi (řez se drží o krok masky dál)
+        for (let j = 0; j < 16 && !shore; j++) for (const r of [d / 2, d, d + 4, d + 8]) if (dry(x + Math.cos(j * Math.PI / 8) * r, z + Math.sin(j * Math.PI / 8) * r)) { shore = true; break; }
+        if (shore) continue;
+        before++;
+        if (!inWallCut(cut, x, z) && !cuts.some((c) => inLockCut(c, x, z))) after++;
+      }
+    };
+    return { scan, counts: () => ({ before, after, land }) };
+  }
+
+  describe('okolí zdí komor', () => {
+    let survey: ReturnType<typeof wallSurvey>;
+    beforeAll(() => { survey = wallSurvey(); }, 5000);
+    // Jeden společný seznam bodů, aby se překryvy sousedních zdí počítaly jen jednou.
+    const batch = 4;
+    for (let i = 0; i < walls.length; i += batch) beforeAll(() => {
+      survey.scan(walls.slice(i, i + batch));
+    }, 5000);
+
+    it('mezi zdí a břehem netrčí z vody kužely dna a řez nesáhne na souš', () => {
+      const { before, after, land } = survey.counts();
+      console.log(`kužely dna u zdí: ${before} → ${after} m², vyříznutá souš ${land} m²`);
+      expect(before).toBeGreaterThan(300); expect(after).toBeLessThan(before / 50); expect(land).toBe(0);
+    });
   });
   it('kde se terén u zdí vynechává, zdi se kreslí i v nízké kvalitě', () => {
     const all = [...weirs, ...walls], cut = wallCut(river, all)!, locks = new RiverLocks([], { addSegs() {} } as unknown as Collision, {} as LockWater, all);

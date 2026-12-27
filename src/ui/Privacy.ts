@@ -18,7 +18,7 @@ export function showPrivacy(): void {
   paragraph(t('privacy.intro'));
   if (controller) paragraph(t('privacy.controller', { controller }));
   if (contact) paragraph(t('privacy.contact', { contact }));
-  for (const section of ['weather', 'local', 'hosting', 'voice', 'rights'] as const) {
+  for (const section of ['weather', 'local', 'hosting', 'analytics', 'voice', 'rights'] as const) {
     dialog.appendChild(document.createElement('h3')).textContent = t(`privacy.${section}.title`);
     paragraph(t(`privacy.${section}.body`));
   }

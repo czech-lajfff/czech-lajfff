@@ -38,11 +38,13 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
   };
   const breaks = [0, ...grade.map(([s]) => s).filter(s => s > 0 && s < length), length];
   const deck: number[] = [], asphalt: number[] = [], guards: DeckSeg[] = [];
-  const bottom = ([x, y, z]: Point): Point => [x, y - 0.6, z];
+  // Odhad tloušťky severního předmostí nad spodní vozovkou, ne kóta DI.
+  const thickness = (north: boolean) => north ? 0.25 : 0.6;
 
   // Řady od čela ven. Na severu sleduje říční hrana rozvětvení kolejí
   // a pak vede mezi horní vozovkou a ústím podjezdu na nábřeží.
   function approach(north: boolean, columns: number[][]) {
+    const bottom = ([x, y, z]: Point): Point => [x, y - thickness(north), z];
     const rows = columns.map(([u, edge]) => {
       const side = Math.abs(u);
       const fade = north ? clamp((80 - side) / 64) : clamp((40 - side) / 28);
@@ -120,5 +122,11 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
     if (s > length) return north(x, z, u);
     return Math.abs(u) <= hw ? height(s) : null;
   }
-  return { height, breaks, deck, asphalt, deckAt, guards };
+  function approachSoffit(x: number, z: number) {
+    const s = axis.station(x, z);
+    if (s >= 0 && s <= length) return null;
+    const top = deckAt(x, z);
+    return top === null ? null : top - thickness(s > length);
+  }
+  return { height, breaks, deck, asphalt, deckAt, approachSoffit, guards };
 }

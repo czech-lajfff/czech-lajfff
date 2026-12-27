@@ -1,5 +1,6 @@
+import { preparedTest } from '../lib/preparedTest';
 import { Mesh, Vector3 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OwnCarSave } from '../../src/vehicles/ownCar';
 import type { VehicleManager } from '../../src/vehicles/Vehicles';
 
@@ -50,6 +51,15 @@ async function makeApp(loadParkingZones: () => Promise<Zones>) {
   return { app, ctx, fleet, save };
 }
 
+// První překlad modulů vozidel trvá v CI skoro celou mez testu, proto běží předem po částech.
+for (const load of [
+  () => import('../../src/vehicles/cockpit'), () => import('../../src/vehicles/models'), () => import('../../src/vehicles/StreetParking'),
+  () => import('../../src/vehicles/Vehicles'), () => import('../../src/ui/phoneOwnCar'),
+]) beforeAll(async () => {
+  await load();
+  vi.resetModules();
+}, 5000);
+
 afterEach(() => {
   vi.doUnmock('../../src/vehicles/parkingZonesLoader');
   vi.restoreAllMocks();
@@ -57,6 +67,15 @@ afterEach(() => {
 });
 
 describe('vlastní auto při odloženém načtení parkovacích zón', () => {
+  it('při koupi převezme i výšku vybraného stání', async () => {
+    const { app, fleet } = await makeApp(async () => ZONES);
+    fleet.deliverySpot = () => ({ x: 120, z: -340, h: 0, y: 10.51 });
+    app.act('ownBuy', 'van');
+    app.act('ownConfirm');
+    await flush();
+    expect(app.serialize()?.y).toBe(10.51);
+  });
+
   it('do načtení zón serialize() vrátí původní uložené hodnoty i po selhání stahování', async () => {
     const first = deferred<Zones>();
     const second = deferred<Zones>();
@@ -139,7 +158,7 @@ describe('vlastní auto při odloženém načtení parkovacích zón', () => {
   });
 });
 
-it('odtažení při uzavírce zachová vůz a zneplatní starou zónu i po uložení', async () => {
+preparedTest('odtažení při uzavírce zachová vůz a zneplatní starou zónu i po uložení', 1, async function* () {
   const request = deferred<Zones>();
   const { app, ctx, fleet, save } = await makeApp(() => request.promise);
   const old: OwnCarSave = { body: 'estate', x: 120, z: -340, y: 0, h: 0, sinceAbs: 1, ticket: false };
@@ -159,6 +178,7 @@ it('odtažení při uzavírce zachová vůz a zneplatní starou zónu i po ulož
   const { readOwnCar } = await import('../../src/vehicles/ownCar');
   const moved = readOwnCar(app.serialize())!;
   expect(moved).toMatchObject({ body: 'estate', x: 220, relocated: true, sinceAbs: undefined });
+  yield;
   const next = await makeApp(async () => ZONES);
   const loaded = next.app.load(moved)!;
   next.ctx.time.abs += 86400;
@@ -193,11 +213,12 @@ it('lístek vyprší během uzavírky bez náhradního místa, po načtení a od
   expect(next.app.serialize()?.stranded).toBeUndefined();
 });
 
-it.each(['relocated', 'stranded'] as const)('zápis taxi přežije načtení i nové uložení vozu, který je %s', async (state) => {
+for (const state of ['relocated', 'stranded'] as const) preparedTest(`zápis taxi přežije načtení i nové uložení vozu, který je ${state}`, 1, async function* () {
   const { readOwnCar } = await import('../../src/vehicles/ownCar');
   const saved = { body: 'estate', x: 120, z: -340, y: 0, h: 0, ticket: false, [state]: true, taxi: true };
   let car = readOwnCar(saved)!;
   for (let i = 0; i < 2; i++) {
+    if (i === 1) yield;
     const { app } = await makeApp(async () => ZONES);
     const v = app.load(car)!;
     await flush();

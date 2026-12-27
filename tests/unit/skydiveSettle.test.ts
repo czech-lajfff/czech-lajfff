@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { inStages } from '../lib/inStages';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -39,11 +41,22 @@ const toggles = (scene: THREE.Scene) => {
   return out.map((v, i) => v.divideScalar(n[i]).applyMatrix4(mesh.matrixWorld));
 };
 
+// Původní časový krok i součet desetinných kroků jako v run(s).
+function* pack(j: ReturnType<typeof landed>, seconds: number, halves = false) {
+  let t = 0;
+  const count = halves ? 8 : 4;
+  for (let part = 1; part <= count; part++) {
+    const end = seconds * (part / count);
+    for (; t < end; t += 1 / 30) j.run(1 / 30);
+    if (end !== seconds) yield;
+  }
+}
+
 describe('po dosednutí seskoku', () => {
-  it('přilbu sundá před zvednutím vaku a má ji připnutou na batohu, vak se do něj stáhne plynule', () => {
+  inStages('přilbu sundá před zvednutím vaku a má ji připnutou na batohu, vak se do něj stáhne plynule', 4, function* () {
     const j = landed(), { avatar } = j.ctx.player, scene = j.ctx.scene; j.run(6);
     scene.add(avatar.root);
-    j.offer()!.action(); j.run(PACK_TIMES.closed + 4);
+    j.offer()!.action(); yield* pack(j, PACK_TIMES.closed + 4, true);
     const box = (name: string) => new THREE.Box3().setFromObject(scene.getObjectByName(name)!, true), mid = new THREE.Vector3(), size = new THREE.Vector3(), last = new THREE.Vector3(), big = new THREE.Vector3();
     let seen = 0, morph = 0;
     for (let i = 0; i < 400 && j.chute() !== null && j.ctx.player.workPose !== null || i < 5; i++) {
@@ -63,7 +76,7 @@ describe('po dosednutí seskoku', () => {
     expect(p).toBe(chest); expect(gear).toBeTruthy();
     const back = avatar.root.worldToLocal(box('carried-helmet').getCenter(mid)); expect(back.z).toBeLessThan(-0.3); expect(back.y).toBeGreaterThan(1);
     j.ctx.outdoors = false; j.run(0.1); expect(scene.getObjectByName('carried-helmet')).toBeUndefined();
-  });
+  }, { halves: true });
 
   it('drží poutka řidiček stažená u boků, dokud neodepne postroj nebo nevykročí', () => {
     const j = landed(), a = j.ctx.player.avatar;
@@ -88,38 +101,48 @@ describe('po dosednutí seskoku', () => {
     j.ctx.player.pos.x = LAID.away + 1; j.run(0.03); expect(j.chute()).toBe(false);
   });
 
-  it('skokan dojde k látce, vkleče ji shrne do vaku a odnese ho na zádech', () => {
+  inStages('skokan dojde k látce, vkleče ji shrne do vaku a odnese ho na zádech', 5, function* () {
     const j = landed(), p = j.ctx.player;
     j.run(1); expect(j.offer()).toBeNull();
     j.run(3.5); expect(j.offer()?.label).toBe('Sbalit padák');
     j.offer()!.action(); j.run(4);
     expect(p.pos.z).toBeCloseTo(PACK_AT, 0); expect(p.workPose).toBe('kneel'); expect(Math.abs(Math.cos(p.heading) + 1)).toBeLessThan(0.02);
-    j.run(PACK_TIMES.bag); expect([j.chute(), j.sack()]).toEqual([true, true]);
+    yield* pack(j, PACK_TIMES.bag, true); expect([j.chute(), j.sack()]).toEqual([true, true]);
+    yield;
     j.run(PACK_TIMES.done - PACK_TIMES.bag + 1);
     expect([j.chute(), j.sack(), j.worn(), p.workPose, p.lead]).toEqual([false, false, true, null, null]);
+    yield;
     j.run(5); expect(j.worn()).toBe(true); expect(j.offer()).toBeNull();
     p.mode = 'vehicle'; j.run(0.05); expect(j.worn()).toBe(false);
-  });
+  }, { halves: true });
 
-  it('pohyb balení přeruší, shrnutá látka zůstane a jde pokračovat, nebo odejít', () => {
+  preparedTest('pohyb balení přeruší, shrnutá látka zůstane a jde pokračovat, nebo odejít', 2, function* () {
     const j = landed(), p = j.ctx.player;
-    j.run(4.5); j.offer()!.action(); j.run(20); expect(j.offer()?.label).toBe('Přestat balit');
+    j.run(4.5); j.offer()!.action(); j.run(10);
+    yield;
+    j.run(10);
+    yield;
+    expect(j.offer()?.label).toBe('Přestat balit');
     j.keys.add('KeyW'); j.run(0.05); expect([p.workPose, p.lead, j.chute()]).toEqual([null, null, true]);
     j.keys.clear(); j.run(0.05); expect(j.offer()?.label).toBe('Dobalit padák');
     j.offer()!.action(); j.run(1); j.offer()!.action(); j.run(0.05); expect(p.workPose).toBeNull();
     p.pos.x += LAID.away + 3; j.run(0.05); expect(j.chute()).toBe(false);
   });
 
-  it('přerušené zvedání nechá vak ležet na zemi', () => {
+  inStages('přerušené zvedání nechá vak ležet na zemi', 4, function* () {
     const j = landed(), p = j.ctx.player, bag = () => j.ctx.scene.getObjectByName('parachute-sack')!;
     j.run(4.5); j.offer()!.action();
-    for (let i = 0; i < 4000 && !(j.sack() && bag().position.y > 200.3); i++) j.run(1 / 30);
+    let i = 0;
+    for (const end of [300, 600, 900, 1200, 1500, 1800, 2100, 4000]) {
+      for (; i < end && !(j.sack() && bag().position.y > 200.3); i++) j.run(1 / 30);
+      if (end !== 4000) yield;
+    }
     expect(bag().position.y).toBeGreaterThan(200.3);
     p.swimming = true; j.run(0.05);
     expect(j.sack()).toBe(true); expect(bag().position.y).toBeCloseTo(200, 2);
-  });
+  }, { halves: true });
 
-  it('instruktor po tandemu nezmizí: odepne cestujícího, vrchlík sbalí sám a odchází až po hráči', () => {
+  inStages('instruktor po tandemu nezmizí: odepne cestujícího, vrchlík sbalí sám a odchází až po hráči', 4, function* () {
     const j = landed(true), scene = j.ctx.scene, inner = j.jump as unknown as { instructor: { avatar: Avatar } | null }, pilot = inner.instructor!.avatar, before = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], v = new THREE.Vector3();
     const chest = () => pilot.bones[2].getWorldPosition(v), start = pilot.root.position.clone();
     expect(pilot.root.parent).toBe(scene); expect(start.z).toBeLessThan(-0.15); expect(start.z).toBeGreaterThan(-0.4);
@@ -128,15 +151,19 @@ describe('po dosednutí seskoku', () => {
     toggles(scene).forEach((at, side) => expect(at.distanceTo(pilot.palmPoint(side as 0 | 1))).toBeLessThan(0.05));
     expect(pilot.root.position.y).toBeCloseTo(200, 3); expect(j.worn()).toBe(true);
     let bag = 0, last = 0;
-    for (let i = 0; i < 30 * 95 && (j.chute() || j.sack()) || i < 40; i++) {
-      j.run(1 / 30); scene.updateMatrixWorld(true);
-      const now = [pilot.palmPoint(0).clone(), pilot.palmPoint(1).clone(), chest().clone()];
-      if (i) now.forEach((at, k) => expect(at.distanceTo(before[k]), `skok ${k} v čase ${(i / 30).toFixed(2)}`).toBeLessThan(k === 2 ? 0.12 : 0.24));
-      now.forEach((at, k) => before[k].copy(at));
-      expect(j.offer()).toBeNull(); if (i > 90) expect(j.ctx.player.workPose).toBeNull();
-      if (j.sack()) { bag++; last = i / 30; }
-      if (i === 40) { expect(j.ctx.player.workPose).toBe('sitSupport'); expect(pilot.bones[0].getWorldPosition(v).y).toBeLessThan(200.3); }
-      if (i === 90) expect(j.worn()).toBe(false);
+    let i = 0;
+    for (const end of [10, 20, 30, 40, 50, 60, 75, 95]) {
+      for (; i < 30 * end && (j.chute() || j.sack() || i < 40); i++) {
+        j.run(1 / 30); scene.updateMatrixWorld(true);
+        const now = [pilot.palmPoint(0).clone(), pilot.palmPoint(1).clone(), chest().clone()];
+        if (i) now.forEach((at, k) => expect(at.distanceTo(before[k]), `skok ${k} v čase ${(i / 30).toFixed(2)}`).toBeLessThan(k === 2 ? 0.12 : 0.24));
+        now.forEach((at, k) => before[k].copy(at));
+        expect(j.offer()).toBeNull(); if (i > 90) expect(j.ctx.player.workPose).toBeNull();
+        if (j.sack()) { bag++; last = i / 30; }
+        if (i === 40) { expect(j.ctx.player.workPose).toBe('sitSupport'); expect(pilot.bones[0].getWorldPosition(v).y).toBeLessThan(200.3); }
+        if (i === 90) expect(j.worn()).toBe(false);
+      }
+      if (end !== 95) yield;
     }
     expect(bag).toBeGreaterThan(100); expect(last).toBeLessThan(90); expect([j.chute(), j.sack()]).toEqual([false, false]);
     expect(pilot.root.parent).toBe(scene); expect(pilot.root.getObjectByName('body-gear')).toBeTruthy();
@@ -147,7 +174,7 @@ describe('po dosednutí seskoku', () => {
     // odejde-li hráč dřív, zmizí instruktor i s vrchlíkem; dovnitř s ním nejde
     const away = landed(true); away.run(4); away.ctx.player.pos.x = LAID.away + 1; away.run(0.05); expect([away.chute(), away.ctx.scene.getObjectByName('avatar')]).toEqual([false, undefined]);
     const inside = landed(true); inside.run(1); inside.ctx.outdoors = false; inside.run(0.05); expect([inside.chute(), inside.ctx.scene.getObjectByName('avatar')]).toEqual([false, undefined]);
-  });
+  }, { halves: true });
 
   it('do interiéru si postroj nevezme, ve vozidle ho odepne hned', () => {
     const inside = landed(); inside.run(1); inside.ctx.outdoors = false; inside.run(0.03);
@@ -163,15 +190,15 @@ describe('po dosednutí seskoku', () => {
     expect(readFileSync('src/vehicles/Vehicles.ts', 'utf8')).not.toContain('skydive.settle(');
   });
 
-  it('přilbu má od nástupu do letadla až do sbalení padáku', () => {
+  inStages('přilbu má od nástupu do letadla až do sbalení padáku', 4, function* () {
     const j = landed(), p = j.ctx.player;
     j.run(5); expect([j.worn(), j.helmet()]).toEqual([false, true]);
-    j.offer()!.action(); j.run(PACK_TIMES.done + 6); expect([j.worn(), j.helmet()]).toEqual([true, false]);
+    j.offer()!.action(); yield* pack(j, PACK_TIMES.done + 6, true); expect([j.worn(), j.helmet()]).toEqual([true, false]);
     p.mode = 'vehicle'; Object.assign(j.ctx, { gameMode: 'sports' });
     j.run(0.1); expect(j.helmet()).toBe(false); // jiné vozidlo
     j.jump.settle(0.03, true); expect(j.helmet()).toBe(true);
     j.jump.settle(0.03, false); expect(j.helmet()).toBe(false); // vystoupil
     const away = landed(); away.run(5); away.ctx.player.pos.x = LAID.away + 1; away.run(0.03);
     expect([away.chute(), away.helmet()]).toEqual([false, false]);
-  });
+  }, { halves: true });
 });

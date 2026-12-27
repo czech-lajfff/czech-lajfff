@@ -41,8 +41,8 @@ describe('sváteční masky', () => {
     expect(atBonfire(...toLocal(50.0838, 14.4077))).toBe(true); expect(atBonfire(0, 0)).toBe(false);
     expect(festiveParty([people[0]], { month: 5, day: 1, hour: 18, bonfire: true })).toEqual([null]);
   });
-  it('maska má svou barvu a pokrývku v každém počasí, tvář a tělo zůstávají', () => {
-    for (const p of people.slice(0, 400)) for (const c of ['mikulas', 'angel', 'devil', 'witch'] as const) for (const temp of [-8, 3, 16, 27]) {
+  it.each([0, 100, 200, 300])('maska má svou barvu a pokrývku v každém počasí, tvář a tělo zůstávají, od osoby %i', start => {
+    for (const p of people.slice(start, start + 100)) for (const c of ['mikulas', 'angel', 'devil', 'witch'] as const) for (const temp of [-8, 3, 16, 27]) {
       const w = { temp, month: temp < 0 ? 12 : temp > 20 ? 7 : 4 }, look = generatePerson(p.seed, w, undefined, 'local', c), plain = generatePerson(p.seed, w);
       expect(look.body).toBe(plain.body);
       expect(look.palette[PART.SKIN]).toBe(plain.palette[PART.SKIN]);

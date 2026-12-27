@@ -1,7 +1,8 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type BufferGeometry, type SkinnedMesh, Texture } from 'three';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, vi } from 'vitest';
 import { ARCHETYPES } from '../../src/people/archetypes';
 import { generatePerson, type PersonLook } from '../../src/people/generator';
 import { PART } from '../../src/people/rig';
@@ -25,8 +26,9 @@ const corners = (g: BufferGeometry, from = 0, to = g.getIndex()!.count): number[
   return ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].flatMap((n) => { const a = g.getAttribute(n); return Array.from({ length: a.itemSize }, (_, c) => a.getComponent(i, c)); });
 });
 
-it('spojená síť má tytéž trojúhelníky, váhy i výrazy jako díly a u každého vrcholu číslo dílu', async () => {
+preparedTest('spojená síť má tytéž trojúhelníky, váhy i výrazy jako díly a u každého vrcholu číslo dílu', 1, async function* () {
   const body = await loadUltraBody('woman');
+  yield;
   for (const [names, part] of [[['eyes', 'brows', 'lashes'], []], [['jeans', 'shoes'], []], [['scarf', 'cap'], [undefined, PART.HAIR]]] as [string[], (number | undefined)[]][]) {
     const list = names.map((n) => body.parts.get(n)!.geometry), g = mergeParts(list, part), meta = g.getAttribute('aMeta');
     expect(mergeParts(list, part)).toBe(g);
@@ -54,10 +56,11 @@ for (let seed = 1, jeans = 0; jeans < 12; seed++) {
   crowd.set(outfit.body, [...crowd.get(outfit.body) ?? [], person]);
 }
 
-it.each([...crowd])('oblečený člověk má nejvýš osm dílů a žádné zvlášť kreslené obočí ani boty pod nohavicemi: %s', async (_body, people) => {
-  for (const { seed, look: a, jeans } of people) {
+for (const [body, people] of crowd) preparedTest(`oblečený člověk má nejvýš osm dílů a žádné zvlášť kreslené obočí ani boty pod nohavicemi: ${body}`, 1, async function* () {
+  for (const [i, { seed, look: a, jeans }] of people.entries()) {
     const arch = ARCHETYPES[a.arch];
     const f = (await UltraFigure.create({ arch: a.arch, hair: undefined, palette: a.palette, swim: false, wear: a.wear }, makeBones(bodyDims(arch.body)), a.palette.map((c) => new Color(c)), bodyDims(arch.body), () => true))!;
+    if (i === 0) yield;
     const names: string[] = [];
     f.group.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) names.push(o.name); });
     expect(names).toContain('ultra-eyes'); expect(names).not.toContain('ultra-brows');

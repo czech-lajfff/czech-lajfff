@@ -14,7 +14,7 @@ import { DrowsyDriver } from '../player/fatigue';
 import { contactShade } from './contactShade';
 import { resetPose, seatOnWheels, wheelPose, type WheelPose } from './wheelGround';
 import { drawnSurface } from '../roads/drawnSurface';
-import { parkedLook, parkedPlate, slotKey } from './StreetParking';
+import { parkedLook, parkedPlate, parkingSupport, slotKey } from './StreetParking';
 import { plateSeed } from './plateSeed';
 import { BOAT_REACH, boatShells, openTenders, PLANE_REACH, planeShells, realisticPaint, registerUltraCars, ultraCars, ULTRA_REACH, workCabs } from './carUltra';
 import { ultraMode } from '../render/ultraMode';
@@ -82,6 +82,8 @@ export type VehicleKind = ServiceKind | 'car' | 'taxi' | 'van' | 'ebike' | 'carg
 export interface WaterCurrentSample { x: number; z: number; y?: number }
 
 export interface VehicleImpact {
+  /** Vlastní rychlost před reakcí na střet (m/s). Po odrazu už může vůz téměř stát. */
+  speedBefore?: number;
   /** Bod nárazu v lokálních herních souřadnicích. */
   location: { x: number; y: number; z: number };
   /** Přenesený impuls v kg·m/s, nikoli síla v newtonech. */
@@ -914,7 +916,7 @@ export class VehicleManager {
   }
 
   /** Nejbližší volné místo na načtené ulici; převzetí auta nikoho nepřemístí. */
-  deliverySpot(from?: Vehicle): ParkSpot | undefined {
+  deliverySpot(from?: Vehicle): (ParkSpot & { y: number }) | undefined {
     const p = from?.pos ?? this.ctx.cityPos;
     let best: ParkSpot | undefined, limit = Infinity;
     for (const s of this.parkSpots) {
@@ -925,7 +927,8 @@ export class VehicleManager {
       if (this.vehicles.some(v => v !== from && Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 6)) continue;
       best = s; limit = d;
     }
-    return best;
+    // Stání vznikají u obrubníku, i když nad ulicí vede most.
+    return best && { ...best, y: parkingSupport(this.ctx.collision, best.x, best.z, best.h).y };
   }
 
   /** Stání podél ulic v okolí, která nejsou vyhrazená ani uzavřená kvůli akci. */
@@ -968,10 +971,10 @@ export class VehicleManager {
       return false;
     }
     if (!unseen(x, y, z)) return false;
-    const ground = this.ctx.collision.groundAt(dest.x, dest.z, this.ctx.collision.standAt(dest.x, dest.z));
-    if (ground.water || !unseen(dest.x, ground.y, dest.z)) return false;
+    const ground = this.ctx.collision.groundAt(dest.x, dest.z, dest.y);
+    if (ground.water || !unseen(dest.x, dest.y, dest.z)) return false;
     this.heldCar = undefined;
-    v.pos.set(dest.x, ground.y, dest.z);
+    v.pos.set(dest.x, dest.y, dest.z);
     v.heading = dest.h;
     v.slot = dest.slot ?? slotKey(dest.x, dest.z);
     v.pitch = v.lean = 0;
@@ -1731,19 +1734,20 @@ export class VehicleManager {
       if (s.slot && s.slot === this.reservedSlot) continue;
       if (d < 60 || d > 280 || this.parkingClosed?.(s.x, s.z)) continue;
       if (this.vehicles.some((v) => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 6)) continue;
+      if (s.slot && this.parkingAvailable?.(s.slot) === false) continue;
+      let v: Vehicle;
       if (s.slot) {
-        if (this.parkingAvailable?.(s.slot) === false) continue;
         // místo podél ulice: stejné auto, jaké tam kreslí StreetParking
-        const look = parkedLook(s.x, s.z), v = new Vehicle('car', s.x, s.z, this.parkingHeading(s.x, s.z, s.h), look.color, false, look.body);
+        const look = parkedLook(s.x, s.z);
+        v = new Vehicle('car', s.x, s.z, this.parkingHeading(s.x, s.z, s.h), look.color, false, look.body);
         v.plateSeed = parkedPlate(s.x, s.z); // stejná značka, jakou auto mělo mezi zaparkovanými
         v.slot = s.slot;
-        this.addVehicle(v);
-        added++;
-        continue;
+      } else {
+        const kind: VehicleKind = this.rnd() < 0.12 ? 'van' : 'car';
+        const body = kind === 'car' ? passengerBody(this.rnd()) : undefined, paint = (c: string) => (ultraMode.active ? realisticPaint(s.x, s.z) : c);
+        v = new Vehicle(kind, s.x, s.z, this.parkingHeading(s.x, s.z, s.h + (this.rnd() < 0.5 ? Math.PI : 0)), paint(colors[Math.floor(this.rnd() * colors.length)]), false, body);
       }
-      const kind: VehicleKind = this.rnd() < 0.12 ? 'van' : 'car';
-      const body = kind === 'car' ? passengerBody(this.rnd()) : undefined, paint = (c: string) => (ultraMode.active ? realisticPaint(s.x, s.z) : c);
-      this.addVehicle(new Vehicle(kind, s.x, s.z, this.parkingHeading(s.x, s.z, s.h + (this.rnd() < 0.5 ? Math.PI : 0)), paint(colors[Math.floor(this.rnd() * colors.length)]), false, body));
+      this.addVehicle(v, parkingSupport(this.ctx.collision, s.x, s.z, s.h).y);
       added++;
     }
     return added;
@@ -2271,6 +2275,7 @@ export class VehicleManager {
       const boreContact = v.bore?.contact(nx, nz, s.radius);
       if (!boreContact) v.bore = undefined;
       player.bore = v.bore;
+      const speedBefore = v.speed;
       const res = boreContact ?? this.groundCollision(v, nx, nz, prevHeading);
       if (res.hit) {
         const collisionResult = 'impactSpeed' in res ? res : null;
@@ -2279,7 +2284,7 @@ export class VehicleManager {
           const nx = 'nx' in res ? -res.nx : undefined, nz = 'nz' in res ? -res.nz : undefined;
           this.impact(v, impact, 0.5, nx, nz, collisionResult?.contact ? {
             location: { x: collisionResult.contact.obstacleX, y: v.pos.y + 0.45, z: collisionResult.contact.obstacleZ },
-            force: collisionResult.force,
+            speedBefore, force: collisionResult.force,
             normal: { x: collisionResult.contact.nx, z: collisionResult.contact.nz },
           } : undefined);
         }

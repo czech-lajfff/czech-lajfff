@@ -234,39 +234,37 @@ describe('LandmarkBatches', () => {
 });
 
 describe('LOD gotických věží (#45)', () => {
-  it('hrubší úrovně mají méně trojúhelníků, stejnou siluetu a kolize', () => {
-    for (const [key, f] of Object.entries(TOWER_MODELS)) {
-      const kits = [0, 1, 2].map((lod) => { const k = new TowerKit(); k.lod = lod; f(k); return k; });
-      const t = kits.map((k) => tris(k.group));
-      expect(t[1], key).toBeLessThan(t[0] * 0.7);
-      expect(t[2], key).toBeLessThanOrEqual(t[1]);
-      const b0 = bounds(kits[0].group);
-      for (const k of kits.slice(1)) {
-        const b = bounds(k.group);
-        // Z dálky zůstanou křídla koleje z OSM, vlastní geometrie jen v obálce věže.
-        if (key === 'klementinum' && k.lod === 2) {
-          expect(b.max.y).toBeCloseTo(b0.max.y);
-          // vzdálená podoba má i vysazený ochoz, ne křídla koleje
-          expect(b.getSize(new THREE.Vector3()).x).toBeLessThan(10.1);
-          expect(b.getSize(new THREE.Vector3()).z).toBeLessThan(10.1);
-          continue;
-        }
-        // obálka do 0,6 m (makovice bez koule, parapet bez tloušťky stěny)
-        // Silueta konventu zachová výšku dvojvěží a rozsah křídel, nikoli vikýře ani přístavky.
-        if (key === 'strahovMonastery' && k.lod === 2) {
-          expect(b.max.y).toBeCloseTo(b0.max.y);
-          for (const ax of ['x', 'z'] as const) {
-            expect(Math.abs(b.min[ax] - b0.min[ax])).toBeLessThan(12);
-            expect(Math.abs(b.max[ax] - b0.max[ax])).toBeLessThan(12);
-          }
-          continue;
-        }
-        for (const ax of ['x', 'y', 'z'] as const) {
-          expect(Math.abs(b.min[ax] - b0.min[ax]), `${key} lod ${k.lod} min ${ax}`).toBeLessThan(0.6);
-          expect(Math.abs(b.max[ax] - b0.max[ax]), `${key} lod ${k.lod} max ${ax}`).toBeLessThan(0.6);
-        }
-        expect(k.walls, key).toEqual(kits[0].walls);
+  it.each(Object.entries(TOWER_MODELS))('%s – hrubší úrovně mají méně trojúhelníků, stejnou siluetu a kolize', (key, f) => {
+    const kits = [0, 1, 2].map((lod) => { const k = new TowerKit(); k.lod = lod; f(k); return k; });
+    const t = kits.map((k) => tris(k.group));
+    expect(t[1], key).toBeLessThan(t[0] * 0.7);
+    expect(t[2], key).toBeLessThanOrEqual(t[1]);
+    const b0 = bounds(kits[0].group);
+    for (const k of kits.slice(1)) {
+      const b = bounds(k.group);
+      // Z dálky zůstanou křídla koleje z OSM, vlastní geometrie jen v obálce věže.
+      if (key === 'klementinum' && k.lod === 2) {
+        expect(b.max.y).toBeCloseTo(b0.max.y);
+        // vzdálená podoba má i vysazený ochoz, ne křídla koleje
+        expect(b.getSize(new THREE.Vector3()).x).toBeLessThan(10.1);
+        expect(b.getSize(new THREE.Vector3()).z).toBeLessThan(10.1);
+        continue;
       }
+      // obálka do 0,6 m (makovice bez koule, parapet bez tloušťky stěny)
+      // Silueta konventu zachová výšku dvojvěží a rozsah křídel, nikoli vikýře ani přístavky.
+      if (key === 'strahovMonastery' && k.lod === 2) {
+        expect(b.max.y).toBeCloseTo(b0.max.y);
+        for (const ax of ['x', 'z'] as const) {
+          expect(Math.abs(b.min[ax] - b0.min[ax])).toBeLessThan(12);
+          expect(Math.abs(b.max[ax] - b0.max[ax])).toBeLessThan(12);
+        }
+        continue;
+      }
+      for (const ax of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(b.min[ax] - b0.min[ax]), `${key} lod ${k.lod} min ${ax}`).toBeLessThan(0.6);
+        expect(Math.abs(b.max[ax] - b0.max[ax]), `${key} lod ${k.lod} max ${ax}`).toBeLessThan(0.6);
+      }
+      expect(k.walls, key).toEqual(kits[0].walls);
     }
   });
 

@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -45,13 +46,15 @@ function outline(meshes: THREE.Mesh[], light: THREE.Vector3): Set<number> {
 }
 
 describe('stín podrobné postavy jednou sítí', () => {
-  it.each([[11, -2], [29, -2], [47, 4], [83, 27]])('osoba %i při %i °C: méně dílů, týž obrys ve stoji, v kroku i vsedě', async (seed, temp) => {
+  for (const [seed, temp] of [[11, -2], [29, -2], [47, 4], [83, 27]]) preparedTest(`osoba ${seed} při ${temp} °C: méně dílů, týž obrys ve stoji, v kroku i vsedě`, 5, async function* () {
     const { f, root, bones } = await person(seed, temp), light = new THREE.Vector3(3, 1.6, 2);
+    yield;
     const poses = { stoj: [0, 0], krok: [-0.5, 0.4], sed: [-1.5, -1.5] } as Record<string, number[]>;
     const at = (p: number[]) => { bones[BONE.L_THIGH].rotation.x = p[0]; bones[BONE.R_THIGH].rotation.x = p[1]; f.move({ look: null, dt: 0, speed: 0, state: p[0] < -1 ? 'sit' : 'air', phase: 0, root, ground: null, body: false, arms: false, plant: false, attention: false } as never); root.updateMatrixWorld(true); for (const b of f.bones) b.updateMatrixWorld(true); };
     const before: Record<string, { parts: number; triangles: number; shape: Set<number> }> = {};
-    for (const [name, p] of Object.entries(poses)) { at(p); const list = casters(root); before[name] = { parts: list.length, triangles: list.reduce((n, m) => n + m.geometry.getIndex()!.count / 3, 0), shape: outline(list, light) }; }
+    for (const [name, p] of Object.entries(poses)) { at(p); const list = casters(root); before[name] = { parts: list.length, triangles: list.reduce((n, m) => n + m.geometry.getIndex()!.count / 3, 0), shape: outline(list, light) }; yield; }
     atOnce(f.shadeSteps());
+    yield;
     for (const [name, p] of Object.entries(poses)) {
       at(p);
       const list = casters(root), shape = outline(list, light), old = before[name];

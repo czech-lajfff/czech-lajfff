@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { buildAnezskyConvent } from '../../src/interiors/anezskyConvent';
 import { CHURCH, conventChurch, conventCourt, conventMaterial } from '../../src/interiors/conventSimple';
@@ -185,16 +185,28 @@ it('sochy a desky: soubory do několika MB, každá socha ve skenech, platná s�
   expect(g.boundingBox!.min.y).toBeGreaterThan(0.8); expect(g.boundingBox!.max.y).toBeLessThan(3.4);
 });
 
-it('rajský dvůr se řídí ročním obdobím: v prosinci holý strom, v květnu květ, v září plody', () => {
-  const hall = (day: number) => { const b = new UltraBuilder(1); conventShell(b, 'hall', day); return b.triangles; };
-  const winter = hall(357), summer = hall(165);
-  expect(summer - winter).toBeGreaterThan(30_000);
-  expect(hall(258)).toBeGreaterThan(summer);
-  // holé větve mají stín z proužků nad trávníkem, olistěná koruna ho má v shaderu
-  const strips = (day: number) => { const b = new UltraBuilder(1); conventShell(b, 'hall', day); return b.idx.filter((i) => Math.abs(b.pos[i * 3 + 1] - TWIG_SHADE) < 1e-6).length; };
-  expect(strips(91)).toBeGreaterThan(1500); expect(strips(165)).toBe(0);
-  // nejbohatší dny: květ při rašení, plody, listí na zemi
-  for (const day of [115, 125, 230, 280, 305]) expect(hall(day), `den ${day}`).toBeLessThan(230_000);
+describe('rajský dvůr se řídí ročním obdobím: v prosinci holý strom, v květnu květ, v září plody', () => {
+  const hall = (day: number) => {
+    const b = new UltraBuilder(1);
+    conventShell(b, 'hall', day);
+    return b;
+  };
+  let summer: UltraBuilder;
+  const june = () => summer ??= hall(165);
+  it('olistění přidá oproti zimě přes 30 000 trojúhelníků', () => {
+    expect(june().triangles - hall(357).triangles).toBeGreaterThan(30_000);
+  });
+  it('plody přidají trojúhelníky i oproti olistěnému stromu', () => {
+    expect(hall(258).triangles).toBeGreaterThan(june().triangles);
+  });
+  it('holé větve mají stín z proužků nad trávníkem, olistěná koruna ho má v shaderu', () => {
+    const strips = (b: UltraBuilder) => b.idx.filter(i => Math.abs(b.pos[i * 3 + 1] - TWIG_SHADE) < 1e-6).length;
+    expect(strips(hall(91))).toBeGreaterThan(1500);
+    expect(strips(june())).toBe(0);
+  });
+  it.each([115, 125, 230, 280, 305])('rozpočet v nejbohatších dnech, den %i', day => {
+    expect(hall(day).triangles).toBeLessThan(230_000);
+  });
 });
 
 it('okvětní lístky leží pod stromem jen kolem začátku května a sníh zná výšku každého keře', () => {
@@ -228,11 +240,18 @@ it('listy a květy stromu mají obrys v textuře a skutečnou velikost, z dálky
   }
 });
 
-it('listí je samostatná síť jen v kvetoucím a olistěném dvoře a nemá víc trojúhelníků než dřívější čtverce', async () => {
-  const info = (await build()).ultra!, hall = (day: number) => buildRoom('convent', { ...info, day }, 'hall');
-  // počty dvora se čtverci místo listů ve verzi 83b1fd9a3
-  for (const [day, before] of [[115, 198917], [124, 206085], [165, 197709], [258, 203603], [305, 192565]]) { const r = hall(day); expect(r.leaves!.triangles).toBeGreaterThan(10_000); expect(r.shell.triangles + r.leaves!.triangles, `den ${day}`).toBeLessThanOrEqual(before); expect(Math.max(...r.leaves!.uv)).toBeLessThanOrEqual(1); }
-  const r = hall(96); expect(r.leaves!.triangles).toBe(0);
+describe('listí je samostatná síť jen v kvetoucím a olistěném dvoře', () => {
+  // Počty trojúhelníků dvora se čtverci místo listů ve verzi 83b1fd9a3.
+  it.each([[115, 198917], [124, 206085], [165, 197709], [258, 203603], [305, 192565]])('den %i nepřekročí původní rozpočet', async (day, before) => {
+    const r = buildRoom('convent', { ...(await build()).ultra!, day }, 'hall');
+    expect(r.leaves!.triangles).toBeGreaterThan(10_000);
+    expect(r.shell.triangles + r.leaves!.triangles).toBeLessThanOrEqual(before);
+    expect(Math.max(...r.leaves!.uv)).toBeLessThanOrEqual(1);
+  });
+  it('den 96 je bez listí', async () => {
+    const r = buildRoom('convent', { ...(await build()).ultra!, day: 96 }, 'hall');
+    expect(r.leaves!.triangles).toBe(0);
+  });
 });
 
 it('materiál listí vkládá obrys i prosvítání do shaderu místnosti', () => {

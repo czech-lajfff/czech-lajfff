@@ -1,5 +1,7 @@
 // Doplněk Ultra „fasády“: stáhne povrchy a předá Buildings.ts kusy shaderu (docs/ULTRA-POVRCHY.md).
 import type { IUniform } from 'three';
+import { dataPath } from '../../data/dataPath';
+import { decodeFetchJson, fetchIdleBytes } from '../../data/idleFetch';
 import { FACADE_SURFACES, SHUTTER_SLOT, facadeGlsl } from './facadeShader';
 import { arcadeTrim, nearArcades } from './arcadeTrim';
 import { ultraVaults } from './arcadeVaults';
@@ -28,9 +30,9 @@ export interface FacadeKit {
 }
 
 async function loadShops(): Promise<ShopTable> {
-  const res = await fetch(`${import.meta.env.BASE_URL}data/ultra/shops.json`);
+  const res = await fetchIdleBytes(`${dataPath}ultra/shops.json`, { idleMs: 4000, label: 'shops.json' });
   if (!res.ok) throw new Error(`shops.json: HTTP ${res.status}`);
-  return readShops(await res.json() as ShopFile);
+  return readShops(decodeFetchJson<ShopFile>(res.bytes!));
 }
 
 /** Bez seznamu provozoven mají výlohy obvyklou směs druhů; kvůli výpadku nesmí chybět celé fasády. */

@@ -11,6 +11,7 @@ import { HEDGE_KINDS, hedgeParts } from './hedge';
 import { BAND, kindIndex, treeUniforms, twigMaterial, woodMaterial } from './treeShaders';
 import type { TreeJob, TreeResult } from './treeWorker';
 import type { TwigAtlas } from './twigAtlas';
+import { uploadOnce } from '../../../render/uploadOnce';
 
 const ROOT = `${import.meta.env.BASE_URL}textures/ultra/`;
 const CELL = 512, LAYERS = 8;
@@ -57,7 +58,7 @@ async function layers(name: string, color: boolean): Promise<THREE.DataArrayText
   t.generateMipmaps = true;
   t.anisotropy = 8;
   t.needsUpdate = true;
-  return t;
+  return uploadOnce(t);
 }
 
 function twigTexture(name: string, a: TwigAtlas, data: Uint8Array[]): THREE.DataTexture {
@@ -69,7 +70,7 @@ function twigTexture(name: string, a: TwigAtlas, data: Uint8Array[]): THREE.Data
   t.magFilter = THREE.LinearFilter;
   t.anisotropy = 4;
   t.needsUpdate = true;
-  return t;
+  return uploadOnce(t);
 }
 
 /** vrcholy v kompaktních typech: 32 B místo 48 B */

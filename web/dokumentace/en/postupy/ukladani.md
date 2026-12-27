@@ -39,7 +39,7 @@ There is no way yet to move an ordinary save to another browser. You can downloa
 
 ## Start again
 
-On the start screen, choose **New start** and confirm. The new save replaces the old one in the same mode; the other modes are left alone.
+On the start screen, choose **Start fresh** and confirm. The new save replaces the old one in the same mode; the other modes are left alone.
 
 You can also delete a save from the phone: **Data → Delete saved progress**.
 

@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Soukromí v simulaci
 
-Simulace nemá účty, reklamy ani měření návštěvnosti. Tvůj postup, nastavení a fotografie zůstávají ve tvém prohlížeči.
+Simulace nemá účty ani reklamy a nepoužívá cookies. Tvůj postup, nastavení a fotografie zůstávají ve tvém prohlížeči.
 
 Stránka popisuje samotnou simulaci. Web projektu má vlastní informace o soukromí.
 
@@ -30,9 +30,12 @@ Nic z toho simulace nikam neposílá. Ani [hlášení chyby](../postupy/reseni-p
 | Kam | Proč | Co se dozví |
 |---|---|---|
 | Server, na kterém simulace běží | stažení programu, mapy a zvuků | IP adresu a běžné údaje, které prohlížeč posílá každému webu |
+| [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/), Cloudflare, Inc., USA | počet návštěv a rychlost načítání | navštívenou stránku, odkud návštěva přišla, časy načítání, běžné údaje o prohlížeči a při spojení IP adresu |
 | [Open-Meteo](https://open-meteo.com/) | skutečné počasí, nejvýš jednou za 15 minut, po chybě za 5 | IP adresu; dotaz je vždy na střed Prahy, tvoji skutečnou polohu ani místo v simulaci neposílá |
 
 Simulace nežádá o přístup k poloze, kameře ani mikrofonu.
+
+Návštěvnost měříme službou Cloudflare Web Analytics na veřejné adrese. Úplná data Cloudflare [drží 7 dní, potom vzorek asi 10 %](https://developers.cloudflare.com/web-analytics/faq/). V přehledu za posledních 6 měsíců vidíme počty návštěv podle stránky, odkazu, země, prohlížeče, systému a typu zařízení a časy načítání. Podle Cloudflare měření [nepoužívá cookies ani jiné úložiště v prohlížeči](https://www.cloudflare.com/web-analytics/) a [nesleduje jednotlivé lidi napříč weby](https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/). Právním důvodem je náš oprávněný zájem na tom vědět, kolik lidí přijde a jak rychle se stránky načítají. Měření můžeš zablokovat třeba rozšířením prohlížeče, simulace bude fungovat dál.
 
 Nechceš se k Open-Meteo připojovat? V **Nastavení → Počasí** zvol možnost **Podle klimatu**. Při první návštěvě tě na to simulace upozorní na úvodní obrazovce a před spuštěním žádný dotaz neodešle, takže máš čas volbu změnit. Při dalších návštěvách se počasí stahuje už při načítání. Tvoje volba platí i příště.
 

@@ -226,6 +226,7 @@ import { dayOfYear, groundSeason } from '../world/seasons';
 import { dropTreesThroughDecks } from '../world/bridgeEdges';
 import { lodWarmupMaterials } from './lodWarmup';
 import { warmupPrograms } from './shaderWarmup';
+import { prepareTitleBlocks } from './titleBlocks';
 import { PeopleRenderer } from '../people/PeopleRenderer';
 import { VehiclePeople } from '../people/VehiclePeople';
 import type { MallVisit } from '../interiors/MallVisit';
@@ -696,6 +697,7 @@ export class Game implements GameCtx {
     this.terrain.view.camera = this.camera;
     this.hasHlavkuvIpr = hlavkuv !== null;
     const bridges = new Bridges(world.base, this.terrain, hlavkuv);
+    if (bridges.prubezna) world.setStationFloor(bridges.prubezna.floorFaces);
     this.bridges = bridges;
     this.scene.add(bridges.group);
     this.buildings = new Buildings(world.manifest);
@@ -899,6 +901,7 @@ export class Game implements GameCtx {
     this.city.lamps.addFixed('manes', bridges.manesLamps);
     this.embankments.adopt(this.locks.weirs);
     this.city.lamps.addFixed('palackeho', bridges.palackehoLamps);
+    this.city.lamps.addPassageLights('vyton', bridges.vytonLamps);
     this.city.lamps.addFixed('funicular', this.transitSys.funicularLamps);
     // nástupiště nádraží: pod zastřešením svítidla (kreslí je Transit), na volných koncích stožáry
     this.city.lamps.addFixed('rail-platforms', RAIL_YARDS.flatMap((yard) => yard.platforms.flatMap((p) => p.lamps.map(([x, z, roof], i) => {
@@ -1055,6 +1058,9 @@ export class Game implements GameCtx {
     });
     registerTransportMuseum(this.attractions, this.places);
     const { rinks, newYear, fair } = this.attractions;
+    // stejná mez jako v shaderu země (Weather.ts), pod ní se odraz nezapisuje
+    const { uWet } = this.city.weather.groundUniforms;
+    this.view.reflective = () => uWet.value > 0.001 || rinks.some((rink) => rink.iceVisible);
     for (const rink of rinks) {
       this.furniture.addSource(rink);
       rink.onChange = () => this.peds.rerouteNear(rink.center.x, rink.center.z, 40);
@@ -1750,6 +1756,7 @@ export class Game implements GameCtx {
     w.onRequiredTileLoaded((t) => {
       this.buildings.addTile(t.key, t.tx, t.tz, t.infos, t.render?.geo ?? null, t.data.pois, t.shops);
       this.collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
+      this.collision.syncWiehl(t.key, t.render?.geo);
       this.collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
       this.collision.setFooting(t.key, footingOf(t.render?.roads));
       this.collision.setBanks(t.key, banksOf(t.render?.roads));
@@ -1781,7 +1788,12 @@ export class Game implements GameCtx {
     });
     w.onLodInit.push((n, _v, _i, levels) => this.buildings.initLod(n, levels));
     w.onLodTile.push((tx, tz, geo, far, reserveIpr) => this.buildings.addLodTile(tx, tz, geo, far, reserveIpr));
-    w.onIprUpgrade = (key, near, lod, mate) => { if (this.buildings.upgradeIpr(key, near, lod, mate)) this.cullTimer = 0; };
+    w.onIprUpgrade = (key, near, lod, mate) => {
+      if (!this.buildings.upgradeIpr(key, near, lod, mate)) return;
+      this.collision.syncWiehl(key, near);
+      if (mate) this.collision.syncWiehl(`${mate.tx},${mate.tz}`, mate.near);
+      this.cullTimer = 0;
+    };
     w.onFarWoods.push((woods) => this.farTrees.set(woods));
     w.onTileLoaded.push(() => this.farTrees.stale());
     w.onOverview.push((tex, rect) => { this.terrain.setOverview(tex, rect); if (this.maps?.bigOpen) this.maps.drawBig(); });
@@ -1840,7 +1852,7 @@ export class Game implements GameCtx {
   }
 
   /** načte dlaždice kolem bodu a detailní texturu země (před startem hry) */
-  async preload(x: number, z: number, onProgress: (p: number, msg: () => string) => void): Promise<void> {
+  async preload(x: number, z: number, onProgress: (p: number, msg: () => string) => void, panorama = false): Promise<void> {
     const t0 = performance.now();
     // u mostu se sochy stahují souběžně s dlaždicemi, aby se neměnily před očima; jinde až po načtení
     const statuesNear = this.landmarks.charlesStatues.some((s) => Math.hypot(s.x - x, s.z - z) < 400);
@@ -1872,11 +1884,13 @@ export class Game implements GameCtx {
     // si paměť (~85 MB) nechá, dokud nevzlétne
     if (!this.touch) this.terrain.preallocRegionTexture(this.renderer, REGION_TEX);
     // programy pro objekty, které se ukážou až později (vozidla, letadlo, světla, zástavba okolí)
+    // Vzdálené bloky může worker stavět souběžně s přípravou programů.
+    if (panorama) this.world.loadFar();
     onProgress(0.9, () => t('ui.load.warmup'));
     await this.view.ready;
     const tw = performance.now();
     const far = lodWarmupMaterials(this.buildings);
-    await warmupPrograms(this.renderer, this.scene, this.camera, [...this.airport.warmupMaterials, ...far]).catch(() => {});
+    await warmupPrograms(this.renderer, this.scene, this.camera, [...this.airport.warmupMaterials, ...far, this.buildings.shadowWarmup()]).catch(() => {});
     // druhá (denní, nebo noční) varianta domů, země a silnic: za soumraku se už jen vymění hotový program
     const variant = isNightVariant();
     setNightVariant(!variant);
@@ -1895,8 +1909,11 @@ export class Game implements GameCtx {
     this.loadStats.interiorWarmupMs = performance.now() - ti;
     // u mostu nezačínat se zjednodušenými sochami; na pomalé síti déle než 2 s nečekat
     if (statues) await Promise.race([statues, new Promise((r) => setTimeout(r, 2000))]);
+    if (panorama) {
+      onProgress(0.99, () => t('ui.load.panorama'));
+      await prepareTitleBlocks(this.world, performance.now() - t0);
+    } else this.world.loadFar();
     this.loadStats.preloadMs = performance.now() - t0;
-    this.world.loadFar();
     if (!statues) void this.loadStatues(false);
     // vzdálené bloky skládat už na úvodní obrazovce (ve hře by stály čas snímků po startu)
     const idleLod = () => {
@@ -2039,6 +2056,9 @@ export class Game implements GameCtx {
 
   /** Úvodní přehled používá existující vzdálené bloky, ne detail ulic. */
   titleLod(): void {
+    // Přehled přijde až po načtení detailu. V nabídce neběží frame(), který jinak
+    // nahrává textury země. Celý přehled 4096² RGBA se vejde do dávky jako při preloadu.
+    this.terrain.pumpUploads(this.renderer, 64 << 20);
     const p = this.camera.position;
     this.terrain.follow(p);
     this.terrain.setViewHeight(p.y);
@@ -2249,13 +2269,23 @@ export class Game implements GameCtx {
     this.god.afterLoad();
     this.missions.loadResumable(save?.jobs);
     this.updateMunicipalWear();
+    const ride = save?.jobs.taxiRide;
+    const missingTaxi = ride?.vehicle.own && (!ownCar || save?.ownCar?.stranded || save?.ownCar?.relocated);
+    const resumeTaxi = (tunnel: boolean) => {
+      if (ride && (missingTaxi || !this.taxi.restoreRide(ride, tunnel))) this.hud.notify(t('mission.interrupted'), 'info');
+    };
     if (save?.tunnel) {
       const { id, vehicle } = save.tunnel;
+      // Nástup do vlastního vozu může sám vyvolat zápis ještě před obnovou cestujících.
+      this.restoringTaxi = !!ride;
       void this.roads.ready.then(() => {
-        if (this.outdoorsOnFoot && Math.hypot(this.player.pos.x - sx, this.player.pos.z - sz) < 0.6)
+        if (this.outdoorsOnFoot && Math.hypot(this.player.pos.x - sx, this.player.pos.z - sz) < 0.6 &&
+            (!ride?.vehicle.own || (!missingTaxi && vehicle === 'car' && ownCar?.bore?.id === id &&
+              Math.hypot(ownCar.pos.x - sx, ownCar.pos.z - sz) < 0.1)))
           this.vehicles.restoreBore(id, vehicle, sx, sz, heading);
-      });
-    }
+        resumeTaxi(true);
+      }).finally(() => { this.restoringTaxi = false; });
+    } else resumeTaxi(false);
     this.safeSpot = { x: sx, y: this.player.pos.y, z: sz, heading };
     this.rig.yaw = heading;
     // nový postup začíná pohledem na celý orloj, ne do dlažby
@@ -2369,6 +2399,7 @@ export class Game implements GameCtx {
       this.clockDelta();
       this.manualFrameTime = performance.now();
       this.manualFrames = true;
+      this.arrivalUntil = 0;
     } else this.clockDelta();
     this.manualFrameTime += milliseconds;
     const result = this.guard.run(
@@ -2545,6 +2576,7 @@ export class Game implements GameCtx {
       if (!reduced) await this.attractions?.settleCrowd(1200);
     } finally {
       await new Promise((res) => setTimeout(res, reduced ? 0 : 120));
+      while (!reduced && this.outdoors && performance.now() < this.arrivalUntil) await new Promise((res) => setTimeout(res, 16));
       // v noci se obraz odkryje, až u hráče stojí lampy (nejvýš o 0,4 s později)
       const until = performance.now() + 400;
       while (this.sky.night > 0.02 && this.outdoors && this.city.lamps.missingNear(this.player.pos) && performance.now() < until) await new Promise((res) => setTimeout(res, 16));
@@ -2569,6 +2601,45 @@ export class Game implements GameCtx {
     );
   }
 
+  private streetX = NaN;
+  private streetZ = NaN;
+  private arrivalUntil = 0;
+  private walkersReady = false;
+  private carsReady = false;
+
+  /** První venkovní pohled po načtení, výstupu nebo skoku. Do té doby zůstává na plátně předchozí obraz. */
+  private preparingStreet(now: number): boolean {
+    if (!this.outdoors) {
+      this.streetX = NaN;
+      this.arrivalUntil = 0;
+      return false;
+    }
+    const p = this.player.pos;
+    if (!Number.isFinite(this.streetX) || (p.x - this.streetX) ** 2 + (p.z - this.streetZ) ** 2 > 100 ** 2) {
+      this.arrivalUntil = now + 1800;
+      this.walkersReady = this.carsReady = false;
+      this.city.pedestrianWeather();
+    }
+    this.streetX = p.x;
+    this.streetZ = p.z;
+    if (!this.arrivalUntil || now >= this.arrivalUntil || !this.world.has(p.x, p.z) || this.floodScenario.active) {
+      this.arrivalUntil = 0;
+      return false;
+    }
+    // Poslední dávku nepřičítat k prvnímu snímku s vykreslením.
+    if (this.walkersReady && this.carsReady) {
+      this.arrivalUntil = 0;
+      return false;
+    }
+    if (!this.world.travelReady(p.x, p.z, 110)) {
+      this.world.update(p.x, p.z, 2);
+      return true;
+    }
+    this.walkersReady ||= this.peds.prepareArrival();
+    this.carsReady ||= this.roads.traffic.prepareArrival(p);
+    return true;
+  }
+
   // ---------- smyčka ----------
   /** rafTime = časové razítko snímku z requestAnimationFrame (začátek vsync intervalu) */
   private frame(rafTime = performance.now(), elapsedOverride?: number): void {
@@ -2591,6 +2662,8 @@ export class Game implements GameCtx {
     // každý snímek, ne jen ty s nahráváním: řídká hlášení by jinak vypadala jako dlouhé snímky a pustila 16 MB najednou
     uploadBudget.frame(rafTime);
     this.lastCallbackAt = t0;
+    // I pohyb od poslední čekací dávky do odkrytí ulice patří ještě ke starému obrazu.
+    if (this.arrivalUntil) this.input.discardLook();
     this.syncTouch();
     if (this.loretaBells.playing) this.loretaBells.update(this.audio, this.paused ? 0 : this.loretaVolume);
     if (!this.floodScenario.active && this.input.pressed('KeyO') && !this.drone?.active && !this.paused && !this.input.uiOpen && !this.photo.cameraMode && this.outdoors && !this.fading) this.photoMode.open();
@@ -2599,6 +2672,16 @@ export class Game implements GameCtx {
     this.vehicles.setGuestView(this.photoMode.active || !!this.god.camera);
     if (this.photoMode.active) { updateSeeThrough(this.camera, null, [], dt); this.shopSigns.seeThrough(this.camera.position, null, dt); this.photoMode.frame(dt); this.input.endFrame(); return; }
     if (this.paused) { this.pausedFrame(); return; }
+    if (!this.manualFrames && this.preparingStreet(t0)) {
+      // Simulace dosud stisky nečetla. E a F vyhodnotí až nová sada nabídek v cíli.
+      this.input.discardLook();
+      if (this.offerKeys.e || this.offerKeys.f) {
+        this.offerKeys.e = this.offerKeys.f = false;
+        this.syncTouch();
+      }
+      this.lastCpu = performance.now() - t0;
+      return;
+    }
     this.simTime += dt;
     if (this.simWaits.length) this.resolveSimWaits();
     this.handleGlobalKeys();
@@ -2888,7 +2971,7 @@ export class Game implements GameCtx {
       const spectatorShare = (crowd?.liveCount ?? 0) / CROWD_LIVE.max;
       this.buildings.lodScale = this.lodBase * buildingBlockScale(airFrac, spectatorShare, dd);
       const detailRange = buildingDetailRange(dd, Buildings.LOD0_DIST, spectatorShare, this.world.lodDone ? airFrac : 1);
-      this.buildings.updateLod(this.camera.position, Math.min(10300, lodFar), detailRange, dd, spectatorShare, aboveGround);
+      this.buildings.updateLod(this.camera.position, Math.min(10300, lodFar), detailRange, dd, spectatorShare, aboveGround, this.camera.fov);
       this.shopSigns.update(this.world, this.camera.position);
       this.landmarks.updateLod(this.camera.position, this.lodBase * airFrac, this.camera.getWorldDirection(this.viewDir));
       this.transitSys.updateStatics(this.camera.position);
@@ -3189,6 +3272,7 @@ export class Game implements GameCtx {
   /** Dotyk hned podle mapy a UI, ať držená páčka po otevření mapy nevede postavu dál. */
   private syncTouch(): void {
     this.touch?.update({ ctx: this.touchContext(), canE: this.offerKeys.e, canF: this.offerKeys.f, textE: this.offerButtons.e, textF: this.offerButtons.f, canShoot: this.basketball.canShoot, canLand: this.airport.balloon.canRequestLanding,
+      canSkipStop: this.transitSys.canSkipStop,
       camera: this.photo.cameraMode, skating: this.player.skating, skiing: !!this.skiing?.motion, bmxSite: this.bmx.atSite, holdE: this.holdsE, canView: this.canSwitchView(), mapOpen: this.maps.bigOpen });
   }
 
@@ -3351,13 +3435,14 @@ export class Game implements GameCtx {
     this.saveDeleted = clearSave();
     this.autoSaveOff = true;
   }
+  private restoringTaxi = false;
   private saveFailNoted = false;
 
   /** uloží hru; mimo chůzi venku s polohou posledního místa pěšky venku pro načtení dlaždic */
   save(manual = false): boolean {
     // Pérákova zkušební relace a společná procházka jsou dočasné a nikdy nemění běžný slot.
     if (this.temporary) return true;
-    if (!this.started || this.activeRules.flood || (this.autoSaveOff && !manual)) return false;
+    if (!this.started || this.restoringTaxi || this.activeRules.flood || (this.autoSaveOff && !manual)) return false;
     const ok = manual && !this.activeRules.godMode ? this.trip.save((trip, money) => this.writeSave({ trip, money })) : this.writeSave();
     if (manual && ok) this.autoSaveOff = false;
     // automatické uložení selhalo (plné nebo vypnuté úložiště): upozornit jednou
@@ -3368,6 +3453,7 @@ export class Game implements GameCtx {
   private writeSave(reward?: { trip: ReturnType<Trip['serialize']>; money: number }): boolean {
     const fantaHall = this.places.saveFanta();
     const dock = this.ferryDriver.saveShore ?? this.transitSys.cruises.sightseeing.saveSpot;
+    const taxiRide = this.taxi.saveRide();
     const courierSpot = this.roads.courier.saveSpot();
     const serviceSpot = this.roads.maintenance.saveSpot() ?? this.tow.saveSpot() ?? courierSpot;
     const balloon = this.airport.balloon.serialize();
@@ -3384,6 +3470,9 @@ export class Game implements GameCtx {
       s = { x, z, heading, y: this.collision.groundAt(x, z, s.y).y };
     } else if (dock) {
       s = dock;
+    } else if (taxiRide) {
+      const { x, y, z, h } = taxiRide.vehicle;
+      s = { x, y, z, heading: h };
     } else if (serviceSpot) {
       s = serviceSpot;
     } else if ((bore || this.outdoorsOnFoot) && Number.isFinite(this.player.pos.x + this.player.pos.y + this.player.pos.z)) {
@@ -3400,7 +3489,7 @@ export class Game implements GameCtx {
       godClock: this.god.snapshot(),
       energy: savedEnergy, alcohol: this.alcohol, caffeine: compactCaffeine(this.caffeine, this.time.abs), snack: this.snack.save(),
       skydive: this.vehicles.skydive.progress,
-      jobs: this.missions.saveJobs(this.roads.courier.stats),
+      jobs: { ...this.missions.saveJobs(this.roads.courier.stats), ...(taxiRide ? { taxiRide } : {}) },
       walkingShift: this.jobs.shift,
       skills: this.player.skills,
       tunnel: bore && !courierSpot ? { id: bore.id, vehicle: kind === 'car' || kind === 'van' || kind === 'taxi' ? kind : undefined } : undefined,

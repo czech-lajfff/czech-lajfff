@@ -23,7 +23,7 @@ const FUNI_UJEZD: [number, number] = [-1275.3, 538.8];
 const FUNI_PETRIN: [number, number] = [-1767.6, 620.8];
 /** místo z katalogu památek (src/data/landmarks.ts) */
 const landmark = (id: string): [number, number] => { const l = LANDMARKS.find((q) => q.id === id)!; return toLocal(l.lat, l.lon) as [number, number]; };
-const ORLOJ = landmark('orloj');
+export const ORLOJ = landmark('orloj');
 const PETRIN_TOWER = landmark('petrin');
 
 export const TRIP_STEPS: readonly TripStep[] = [

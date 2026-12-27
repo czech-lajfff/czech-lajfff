@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { RoadGraph } from '../../src/roads/RoadGraph';
@@ -199,13 +200,15 @@ describe('řidič soupeře', () => {
     expect(at('careful')).toBeLessThan(at('risky') - 8);
   });
 
-  it('riskující občas havaruje, opatrný výrazně méně', () => {
+  preparedTest('riskující občas havaruje, opatrný výrazně méně', 1, function* () {
     const count = (p: Persona) => {
       let n = 0;
       for (let k = 1; k <= 40; k++) n += solo(circuit, p, 0.93, dry, mulberry32(k)).events.some((e) => e === 'crash' || e === 'hit') ? 1 : 0;
       return n;
     };
-    const risky = count('risky'), careful = count('careful');
+    const risky = count('risky');
+    yield;
+    const careful = count('careful');
     expect(risky).toBeGreaterThan(0);
     expect(risky).toBeLessThan(30);
     expect(careful).toBeLessThan(risky);

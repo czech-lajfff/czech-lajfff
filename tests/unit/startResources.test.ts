@@ -261,3 +261,19 @@ describe('soubory při startu hry', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('přeloží název nedostupného souboru i po vyčerpání pokusů', async () => {
+  vi.useFakeTimers();
+  try {
+    let name = 'terén';
+    const result = startFetchBuffer('terrain.bin', () => name, async () => new Response(null, { status: 503 }))
+      .catch((e: Error) => e);
+    await vi.runAllTimersAsync();
+    const error = await result;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('terén: HTTP 503');
+    name = 'terrain';
+    const { startErrorText } = await import('../../src/core/startError');
+    expect(startErrorText(error)).toContain('terrain: HTTP 503');
+  } finally { vi.useRealTimers(); }
+});

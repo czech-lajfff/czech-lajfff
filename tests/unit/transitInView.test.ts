@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import type { TransitData } from '../../src/data/types';
+import { tramTrack } from '../../src/transit/tramTrack';
+import { roadTrack } from '../../src/transit/laneShift';
+import { arrivalSeconds, stopsAlong } from '../../src/transit/transitMotion';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Polyline } from '../../src/core/util';
@@ -360,4 +365,37 @@ describe('vozy MHD v záběru kamery', () => {
     time.stepCalendar(10);
     expect(time.jumps).toBe(4);
   });
+});
+
+it('na volných trasách MHD odhad neroste, příjezd do 30 s od odhadu', () => {
+  const data = JSON.parse(readFileSync('public/data/transit.json', 'utf8')) as TransitData;
+  for (const kind of ['tram', 'bus'] as const) {
+    for (const short of kind === 'tram' ? ['9', '17', '22', '24'] : ['112', '135', '139', '175']) {
+      const route = data.routes.find(r => r.mode === kind && r.short === short)!;
+      const v = route.variants[0];
+      const track = new Polyline(kind === 'tram' ? tramTrack(route, v) : roadTrack(route, v));
+      const stopS = stopsAlong(track, v.stops);
+      const { tr, add, line, time } = street();
+      Object.assign(line, { track, stopS, route, variant: v });
+      const car = Object.assign(add(stopS[0], { next: 1, dwell: 7, stoppedAt: 0 }), { kind });
+      tr.spacing.add(car);
+      const estimates = stopS.map((_, i) => arrivalSeconds(car, i));
+      let previous = estimates[6], maxIncrease = 0;
+      for (let frame = 1; frame <= 24000 && car.next <= 6; frame++) {
+        const target = car.next;
+        time.advance(0.05);
+        tr.updateVehicles(0.05, { x: 0, z: 0 }, false);
+        if (car.next <= 6) {
+          const left = arrivalSeconds(car, 6);
+          maxIncrease = Math.max(maxIncrease, left - previous);
+          previous = left;
+        }
+        if (car.next !== target && [1, 3, 6].includes(target)) {
+          expect(Math.abs(estimates[target] - frame * 0.05), `linka ${short}, zastávka ${target}`).toBeLessThan(30);
+        }
+      }
+      expect(maxIncrease).toBeLessThan(1e-8);
+      expect(car.next).toBe(7);
+    }
+  }
 });

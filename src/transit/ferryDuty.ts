@@ -114,7 +114,8 @@ export function helm(speed: number, heading: number, throttle: number, steer: nu
 export function ferryShape(route: TransitRoute, variant: TransitVariant): number[] {
   const shape = variant.shape;
   if (route.id !== 'F-P5' || !route.synthetic || shape.length !== 8) return shape;
-  const passage = [[-528, 2290], [-530, 2276], [-532, 2272], [-532, 2264]];
+  // Dva prostřední body vedou osmimetrový trup s rezervou kolem východního pilíře na Výtoni.
+  const passage = [[-528, 2290], [-535, 2276], [-537, 2272], [-532, 2264]];
   const i = variant.dir === 0 ? 6 : 2;
   if (variant.dir === 1) passage.reverse();
   return [...shape.slice(0, i), ...passage.flat(), ...shape.slice(i)];

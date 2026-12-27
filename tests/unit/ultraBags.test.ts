@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -21,13 +22,17 @@ beforeAll(() => {
 });
 afterAll(() => vi.restoreAllMocks());
 
-it('taška se připraví po krocích s pauzami a postava pak dostane hotovou síť', async () => {
-  const body = await loadUltraBody('man'), dims = bodyDims(BODIES.findIndex((b) => b.id === 'man')), pauses = vi.spyOn(globalThis, 'setTimeout');
+preparedTest('taška se připraví po krocích s pauzami a postava pak dostane hotovou síť', 3, async function* () {
+  const body = await loadUltraBody('man'), dims = bodyDims(BODIES.findIndex((b) => b.id === 'man'));
+  yield;
+  const pauses = vi.spyOn(globalThis, 'setTimeout');
   await Promise.all([prepareBag('backpack', 'man', body, 'jacket', dims), prepareBag('backpack', 'man', body, 'jacket', dims)]);
   expect(pauses.mock.calls.length).toBeGreaterThan(1);
+  yield;
   pauses.mockClear();
   await prepareBag('backpack', 'man', body, 'jacket', dims);
   expect(pauses).not.toHaveBeenCalled();
+  yield;
   const wear = { ...generatePerson(1, { temp: 5 }).wear!, head: null, bag: 'backpack' as const };
   const geometry = () => (wearMeshes(wear, 'man', body, dims, 'jacket', { top: new Color(), bag: true })[0].mesh as Mesh).geometry;
   const g = geometry(), whole = bagGeometry('backpack', body, 'jacket', dims);
@@ -45,68 +50,65 @@ it('ořez ponožky nechá botu a tílko přijde o rukávy, ne o trup', async () 
   expect(u).toBeLessThan(t); expect(u).toBeGreaterThan(t * 0.5);
 });
 
-it('každý tvar čepice a kapuce sedí na hlavě a kožešina je vlastní díl', async () => {
-  for (const id of ['man', 'woman', 'senior-woman', 'boy']) {
-    const body = await loadUltraBody(id), dims = bodyDims(BODIES.findIndex((b) => b.id === id)), base = generatePerson(1, { temp: 5 }).wear!;
-    for (const head of ['pom', 'cap', 'hood', 'slouch', 'parka', 'beret', 'flatcap', 'trapper', 'headband'] as const) {
-      const list = wearMeshes({ ...base, head, bag: null, headColor: 0x3b3d42 }, id, body, dims, 'jacket', { top: new Color(), bag: false });
-      expect(list.map((l) => l.mesh.name)).toEqual(head === 'parka' || head === 'trapper' ? [`ultra-wear-${head}`, 'ultra-wear-fur'] : [`ultra-wear-${head}`]);
-      for (const { mesh } of list) {
-        const box = new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as BufferAttribute), size = box.max.clone().sub(box.min);
-        expect(Array.from(mesh.geometry.getAttribute('position').array).every(Number.isFinite)).toBe(true);
-        expect(size.x).toBeLessThan(0.36); expect(size.y).toBeLessThan(0.45); expect(size.z).toBeLessThan(0.4); expect(Math.abs(box.max.x + box.min.x)).toBeLessThan(0.05);
-        expect(mesh.geometry.getIndex()!.count / 3).toBeLessThan(16_000);
-      }
+it.each(['man', 'woman', 'senior-woman', 'boy'])('každý tvar čepice a kapuce sedí na hlavě a kožešina je vlastní díl (%s)', async id => {
+  const body = await loadUltraBody(id), dims = bodyDims(BODIES.findIndex((b) => b.id === id)), base = generatePerson(1, { temp: 5 }).wear!;
+  for (const head of ['pom', 'cap', 'hood', 'slouch', 'parka', 'beret', 'flatcap', 'trapper', 'headband'] as const) {
+    const list = wearMeshes({ ...base, head, bag: null, headColor: 0x3b3d42 }, id, body, dims, 'jacket', { top: new Color(), bag: false });
+    expect(list.map((l) => l.mesh.name)).toEqual(head === 'parka' || head === 'trapper' ? [`ultra-wear-${head}`, 'ultra-wear-fur'] : [`ultra-wear-${head}`]);
+    for (const { mesh } of list) {
+      const box = new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as BufferAttribute), size = box.max.clone().sub(box.min);
+      expect(Array.from(mesh.geometry.getAttribute('position').array).every(Number.isFinite)).toBe(true);
+      expect(size.x).toBeLessThan(0.36); expect(size.y).toBeLessThan(0.45); expect(size.z).toBeLessThan(0.4); expect(Math.abs(box.max.x + box.min.x)).toBeLessThan(0.05);
+      expect(mesh.geometry.getIndex()!.count / 3).toBeLessThan(16_000);
     }
   }
 });
 
-it('popruhy batohu přiléhají i s hranami ve stoji a při chůzi a končí uvnitř batohu', async () => {
+for (const [index, { id }] of BODIES.entries()) preparedTest(`popruhy batohu přiléhají i s hranami ve stoji a při chůzi a končí uvnitř batohu (${id})`, 4, async function* () {
   const strap = new Color('#b8b8b8'), v = new Vector3(), near = new Vector3(), up = new Vector3(), plane = new Plane(), m = new Matrix4(), ray = new Ray();
-  for (const [index, { id }] of BODIES.entries()) {
-    const body = await loadUltraBody(id), dims = bodyDims(index), k = dims.height / 1.78, chest = body.bones[BONE.CHEST], top = body.bones[BONE.L_UPPER_ARM][1] - chest[1];
-    const { bones } = extendSkeleton(makeBones(dims), body.bones), pose = newPose();
-    // −1 stoj, 0–3 fáze chůze; oděv v souřadnicích hrudníku, na kterém batoh visí
-    const phases = [-1, 0, 1, 2, 3].map((n) => {
-      if (n >= 0) {
-        pedPose(dims, index, { state: STATE.WALK, prev: STATE.WALK, blend: 1, phase: n * Math.PI / 2, amp: 1, hold: 0, cycle: 1.5, time: 0 }, pose);
-        bones.slice(0, pose.rot.length / 3).forEach((b, i) => b.rotation.set(pose.rot[i * 3], pose.rot[i * 3 + 1], pose.rot[i * 3 + 2]));
+  const body = await loadUltraBody(id), dims = bodyDims(index), k = dims.height / 1.78, chest = body.bones[BONE.CHEST], top = body.bones[BONE.L_UPPER_ARM][1] - chest[1];
+  const { bones } = extendSkeleton(makeBones(dims), body.bones), pose = newPose();
+  // −1 stoj, 0–3 fáze chůze; oděv v souřadnicích hrudníku, na kterém batoh visí
+  const phases = [-1, 0, 1, 2, 3].map((n) => {
+    if (n >= 0) {
+      pedPose(dims, index, { state: STATE.WALK, prev: STATE.WALK, blend: 1, phase: n * Math.PI / 2, amp: 1, hold: 0, cycle: 1.5, time: 0 }, pose);
+      bones.slice(0, pose.rot.length / 3).forEach((b, i) => b.rotation.set(pose.rot[i * 3], pose.rot[i * 3 + 1], pose.rot[i * 3 + 2]));
+    }
+    bones[0].updateMatrixWorld(true);
+    const inv = m.copy(bones[BONE.CHEST].matrixWorld).invert().clone();
+    return bones.map((b, i) => { const r = body.bones[i] ?? body.bones[ultraBone(i === bones.length - 1 ? 'R_FINGERTIPS' : 'L_FINGERTIPS')]; return new Matrix4().multiplyMatrices(inv, b.matrixWorld).multiply(new Matrix4().makeTranslation(-r[0], -r[1], -r[2])); });
+  });
+  for (const torso of ['tee', 'shirt', 'jacket', 'coat']) {
+    yield;
+    if (!body.parts.has(torso)) continue;
+    const g = body.parts.get(torso)!.geometry, p = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), order = g.getIndex()!, bag = bagGeometry('backpack', body, torso, dims), q = bag.getAttribute('position'), c = bag.getAttribute('color'), belt: number[] = [], shell: Triangle[] = [];
+    for (let i = 0; i < q.count; i++) if (Math.abs(c.getX(i) - strap.r) < 0.01) belt.push(i);
+    expect(belt.length % 5, 'pět sloupců: tři na povrchu a dva ohnuté k látce').toBe(0);
+    const at = (i: number) => new Vector3().fromBufferAttribute(q, i), face = bag.getIndex()!;
+    for (let i = 0; i < face.count; i += 3) if (c.getX(face.getX(i)) > 0.99) { const t = new Triangle(at(face.getX(i)), at(face.getX(i + 1)), at(face.getX(i + 2))); if (t.getArea() > 1e-9) shell.push(t); }
+    // oba konce obou popruhů: střed řady je aspoň centimetr pod stěnou (kvádr batohu je vypuklý)
+    for (const j of [2, belt.length / 2 - 3, belt.length / 2 + 2, belt.length - 3]) {
+      v.copy(at(belt[j]));
+      expect(Math.min(...shell.map((t) => -t.getPlane(plane).distanceToPoint(v))), `${id} ${torso} konec ${j}`).toBeGreaterThan(0.01);
+    }
+    for (const [n, mats] of phases.entries()) {
+      const skinned = Array.from({ length: p.count }, (_, i) => { const o = new Vector3(); for (let a = 0; a < 4; a++) if (sw.getComponent(i, a)) o.addScaledVector(near.fromBufferAttribute(p, i).applyMatrix4(mats[si.getComponent(i, a)]), sw.getComponent(i, a)); return o; }), cloth: { t: Triangle; box: Box3 }[] = [];
+      for (let i = 0; i < order.count; i += 3) { const t = new Triangle(skinned[order.getX(i)], skinned[order.getX(i + 1)], skinned[order.getX(i + 2)]); if (Math.max(t.a.y, t.b.y, t.c.y) > top - 0.16 * k) cloth.push({ t, box: new Box3().setFromPoints([t.a, t.b, t.c]) }); }
+      let far = 0, deep = 0;
+      for (const [j, i] of belt.entries()) {
+        if (j % 5 === 0 || j % 5 === 4 || at(i).y < top - 0.12 * k) continue;
+        v.copy(at(i));
+        if (shell.every((t) => t.getPlane(plane).distanceToPoint(v) < 0.025)) continue; // u batohu už popruh od zad odchází
+        let best = Infinity, cover = 0;
+        ray.set(v, up.set(v.x * 0.4, v.y - top + 0.1, v.z).normalize());
+        for (const { t, box } of cloth) { if (box.distanceToPoint(v) > Math.max(best, 0.03)) continue; /* dál, než co by výsledek změnilo */ best = Math.min(best, t.closestPointToPoint(v, near).distanceTo(v)); if (ray.intersectTriangle(t.a, t.b, t.c, false, near)) { const d = near.distanceTo(v); if (d < 0.03) cover = Math.max(cover, d); } }
+        far = Math.max(far, best); deep = Math.max(deep, cover);
       }
-      bones[0].updateMatrixWorld(true);
-      const inv = m.copy(bones[BONE.CHEST].matrixWorld).invert().clone();
-      return bones.map((b, i) => { const r = body.bones[i] ?? body.bones[ultraBone(i === bones.length - 1 ? 'R_FINGERTIPS' : 'L_FINGERTIPS')]; return new Matrix4().multiplyMatrices(inv, b.matrixWorld).multiply(new Matrix4().makeTranslation(-r[0], -r[1], -r[2])); });
-    });
-    for (const torso of ['tee', 'shirt', 'jacket', 'coat']) {
-      if (!body.parts.has(torso)) continue;
-      const g = body.parts.get(torso)!.geometry, p = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), order = g.getIndex()!, bag = bagGeometry('backpack', body, torso, dims), q = bag.getAttribute('position'), c = bag.getAttribute('color'), belt: number[] = [], shell: Triangle[] = [];
-      for (let i = 0; i < q.count; i++) if (Math.abs(c.getX(i) - strap.r) < 0.01) belt.push(i);
-      expect(belt.length % 5, 'pět sloupců: tři na povrchu a dva ohnuté k látce').toBe(0);
-      const at = (i: number) => new Vector3().fromBufferAttribute(q, i), face = bag.getIndex()!;
-      for (let i = 0; i < face.count; i += 3) if (c.getX(face.getX(i)) > 0.99) { const t = new Triangle(at(face.getX(i)), at(face.getX(i + 1)), at(face.getX(i + 2))); if (t.getArea() > 1e-9) shell.push(t); }
-      // oba konce obou popruhů: střed řady je aspoň centimetr pod stěnou (kvádr batohu je vypuklý)
-      for (const j of [2, belt.length / 2 - 3, belt.length / 2 + 2, belt.length - 3]) {
-        v.copy(at(belt[j]));
-        expect(Math.min(...shell.map((t) => -t.getPlane(plane).distanceToPoint(v))), `${id} ${torso} konec ${j}`).toBeGreaterThan(0.01);
-      }
-      for (const [n, mats] of phases.entries()) {
-        const skinned = Array.from({ length: p.count }, (_, i) => { const o = new Vector3(); for (let a = 0; a < 4; a++) if (sw.getComponent(i, a)) o.addScaledVector(near.fromBufferAttribute(p, i).applyMatrix4(mats[si.getComponent(i, a)]), sw.getComponent(i, a)); return o; }), cloth: Triangle[] = [];
-        for (let i = 0; i < order.count; i += 3) { const t = new Triangle(skinned[order.getX(i)], skinned[order.getX(i + 1)], skinned[order.getX(i + 2)]); if (Math.max(t.a.y, t.b.y, t.c.y) > top - 0.16 * k) cloth.push(t); }
-        let far = 0, deep = 0;
-        for (const [j, i] of belt.entries()) {
-          if (j % 5 === 0 || j % 5 === 4 || at(i).y < top - 0.12 * k) continue;
-          v.copy(at(i));
-          if (shell.every((t) => t.getPlane(plane).distanceToPoint(v) < 0.025)) continue; // u batohu už popruh od zad odchází
-          let best = Infinity, cover = 0;
-          ray.set(v, up.set(v.x * 0.4, v.y - top + 0.1, v.z).normalize());
-          for (const t of cloth) { best = Math.min(best, t.closestPointToPoint(v, near).distanceTo(v)); if (ray.intersectTriangle(t.a, t.b, t.c, false, near)) { const d = near.distanceTo(v); if (d < 0.03) cover = Math.max(cover, d); } }
-          far = Math.max(far, best); deep = Math.max(deep, cover);
-        }
-        expect(far, `${id} ${torso} fáze ${n} odstává`).toBeLessThan(n ? 0.025 : 0.015);
-        expect(deep, `${id} ${torso} fáze ${n} pod látkou`).toBeLessThan(0.001);
-      }
+      expect(far, `${id} ${torso} fáze ${n} odstává`).toBeLessThan(n ? 0.025 : 0.015);
+      expect(deep, `${id} ${torso} fáze ${n} pod látkou`).toBeLessThan(0.001);
     }
   }
-}, 20_000);
+});
 
 it('popruh brašny a tašky přes rameno leží na oděvu ve stoji i při chůzi a tašku drží', async () => {
   const v = new Vector3(), near = new Vector3(), n = new Vector3(), pose = newPose();

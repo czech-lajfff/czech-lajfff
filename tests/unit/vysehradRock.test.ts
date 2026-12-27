@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { buildLodGeometry, buildTileQuadrants, packWalkableRoofFaces } from '../../src/world/buildingGeometry';
 import { lodRoofs, lodWings, nearRoofs } from '../../src/world/roofDetail';
 import { fitIprRoof } from '../../src/world/iprRoof';
@@ -126,15 +127,17 @@ describe('Vyšehrad od řeky', () => {
     expect(terraceHeight(-332.1,2680.6,39.93)).toBe(39.93);
   });
 
-  it('vejde se i s dělením terénu do 450 trojúhelníků navíc v každém prstenci', () => {
+  preparedTest('vejde se i s dělením terénu do 450 trojúhelníků navíc v každém prstenci', 7, function* () {
     const d = decodeTerrain(readFileSync('public/data/terrain.bin'));
     const grid = buildClipmapGeometry(10,8), original = stefanikTerrainJoin(d);
-    const banks = {
-      north: stefanikTerrainJoin(d,d,'north'), south: stefanikTerrainJoin(d,d,'south'),
-      both: stefanikTerrainJoin(d,d,'both'),
-    };
+    yield;
+    const north = stefanikTerrainJoin(d,d,'north'), south = stefanikTerrainJoin(d,d,'south');
+    yield;
+    const banks = { north, south, both: stefanikTerrainJoin(d,d,'both') };
+    yield;
     const far = rockGeometry(2).attributes.position.count/3;
     for (let x=-640;x<=-160;x+=160) for (let z=2240;z<=3040;z+=160) {
+      if (z === 2240) yield;
       const part = bankPart(x,z,1)!;
       const before = stefanikClipmap(grid,original,x,z,1);
       const after = stefanikClipmap(grid,banks[part],x,z,1);

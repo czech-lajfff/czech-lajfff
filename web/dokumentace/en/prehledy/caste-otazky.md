@@ -66,7 +66,7 @@ Not yet.
 
 ### Do you track me?
 
-No. The simulation has no analytics or advertising and does not find out your location. [Privacy in the simulation](../data/soukromi.md) lists what it connects to.
+Not you personally. At the public address, we use Cloudflare Web Analytics to count visits and measure loading speed, without cookies. The simulation has no adverts and does not find out your location. [Privacy in the simulation](../data/soukromi.md) lists what is sent and what it connects to.
 
 ### Where does the map come from?
 

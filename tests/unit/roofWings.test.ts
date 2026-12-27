@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { decodeLod, decodeTerrain, decodeTile, encodeLod } from '../../src/data/worldCodec.mjs';
 import { UPPER_START } from '../../src/world/iprFacadeLevels';
+import { sampleHeight } from '../../src/world/heightfield';
 import { buildTileGeometry, facadeRoofHeight, simplifyLodList } from '../../src/world/buildingGeometry';
 import { publishedHeights, raise, roofAsl } from '../lib/roof-heights';
 
@@ -97,4 +98,34 @@ it('u šikmé střechy haly tržnice uzavírá zeď i pás od okapu po hřeben',
     for (const [x, y] of points) if (y <= eave + 0.001) ends.add(x);
   }
   expect(ends.size).toBe(2);
+});
+
+it('odsazená stěna má nad křídlem celá okna a pod nimi zůstává uzavřená', () => {
+  const terrain = decodeTerrain(read('terrain.bin'));
+  const found: number[] = [];
+  const heights = publishedHeights();
+  for (const f of readdirSync('public/data/world').filter(f => f.startsWith('t_'))) {
+    for (const b of decodeTile(read('world/' + f)).buildings.filter(b => cases.has(b.id))) {
+      const [low, high] = raise([b], terrain, heights);
+      const list = [low, high].map(rec => ({ rec,
+        base: Math.min(...Array.from({ length: rec.p.length / 2 }, (_, i) => sampleHeight(terrain, rec.p[2 * i], rec.p[2 * i + 1]))),
+        top: roofAsl(rec, terrain) - terrain.waterLevelAsl }));
+      const mesh = buildTileGeometry(list, () => false)!;
+      const ends = new Set<number>();
+      const foot = new Set<number>();
+      for (let i = 0; i < mesh.position.length / 3; i++) {
+        const [x, y, z] = mesh.position.subarray(3 * i, 3 * i + 3);
+        if (low.p.some((v, j) => j % 2 === 0 && v === x && low.p[j + 1] === z)) continue;
+        const j = high.p.findIndex((v, k) => k % 2 === 0 && v === x && high.p[k + 1] === z);
+        if (j < 0 || mesh.extra[4 * i + 2] <= 0) continue;
+        if (y < list[0].top - 0.01) foot.add(j);
+        if (Math.abs(y - list[0].top) < 0.001 && Math.abs(mesh.extra[4 * i + 1] - UPPER_START) < 0.001) ends.add(j);
+      }
+      if (!ends.size) continue;
+      expect(ends.size, String(b.id)).toBe(2);
+      for (const j of ends) expect(foot.has(j)).toBe(true);
+      found.push(b.id);
+    }
+  }
+  expect(found.sort()).toEqual([36737328, 44385206, 49357761, 49872523]);
 });

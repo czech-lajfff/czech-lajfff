@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -189,9 +190,11 @@ function peak({ a, b }: Wire) {
 }
 
 describe('Štefánikův most – všechny kontaktní dráty ve třech dlaždicích', () => {
-  it('ověří i vnitřky úseček, bez změny vrcholů na desce a při vstupu do profilu', () => {
+  preparedTest('ověří i vnitřky úseček, bez změny vrcholů na desce a při vstupu do profilu', 3, function* () {
     const f = fixture();
-    for (const tile of tiles) {
+    yield;
+    for (const [i, tile] of tiles.entries()) {
+      if (i > 0) yield;
       const { input, output } = f.add(tile);
       expect(output.length).toBeLessThanOrEqual(1.25 * input.length);
       expect(Math.max(...output.map(peak))).toBeLessThan(0.1);

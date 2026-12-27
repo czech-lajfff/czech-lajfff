@@ -83,6 +83,31 @@ describe('CityColliders', () => {
     }
   });
 
+  it.each([1, -1])('výstup přes šikmý parapet závisí na výšce v průsečíku (směr %s)', async (dir) => {
+    const { col } = await setup();
+    const a = 5 - 2 * dir, b = 5 + 2 * dir;
+    col.addSegs('most', [{ ...seg(5, -20 * dir, 5, 20 * dir, a, a + 1.24), endBase: b, topB: b + 1.24, deckGuard: true }]);
+    const blocked = (z: number, y: number) => col.blocksExit({ x: 4, y, z }, { x: 6, y, z });
+    expect(blocked(-18, 3.2)).toBe(true);
+    expect(blocked(-18, 5)).toBe(false);
+    expect(blocked(18, 3.2)).toBe(false);
+    expect(blocked(18, 6.8)).toBe(true);
+  });
+
+  it.each([true, false])('zábradlí sleduje sklon i přes hranici částí (části %s)', async (chunks) => {
+    const { city, core, col } = await setup();
+    city.chunksEnabled = chunks;
+    col.addSegs('most', [{ ...seg(5, -20, 5, 20, 3, 4.24), endBase: 7, topB: 8.24, deckGuard: true }]);
+    settle(city);
+    core.world!.step();
+    for (const z of [-18, -0.01, 0.01, 18]) {
+      expect(col.resolve(4.9, z, 0.35, 5 + z / 10).hit).toBe(true);
+      expect(col.resolve(4.9, z, 0.35, 6.5 + z / 10).hit).toBe(false);
+      const hit = core.world!.castRay(new RAPIER.Ray({ x: 5, y: 12, z }, { x: 0, y: -1, z: 0 }), 15, true)!;
+      expect(12 - hit.timeOfImpact).toBeCloseTo(6.24 + z / 10, 3);
+    }
+  });
+
   it.each([true, false])('předmět neproletí stěnou ani rychle (části %s)', async (chunks) => {
     const { city, core, col } = await setup();
     city.chunksEnabled = chunks;

@@ -1,3 +1,4 @@
+import { inStages } from '../lib/inStages';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Matrix4, Vector3 } from 'three';
@@ -185,30 +186,39 @@ describe('shoda CPU pózy se shaderem', () => {
   });
   // Každý třetí archetyp jako dosud, rozdělený střídavě mezi čtyři nezávislé případy.
   const parts = [0, 1, 2, 3];
-  it.each(parts)('všechny stavy a prolnutí: GLSL = poseVertexState (pozice, normála, sezení, natočení paží), díl %i', (part) => {
-    let n = 0, maxErr = 0;
-    const combos: [number, number, number][] = [];
-    for (let a = 0; a < STATE_COUNT; a++) for (let b = 0; b < STATE_COUNT; b++) combos.push([a, b, (a * 7 + b * 3) % 5 / 4]);
-    for (let ai = part * 3; ai < ARCHETYPES.length; ai += parts.length * 3) {
-      for (const level of LEVELS) {
-        const g = buildFigure(ai, level);
-        const pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
-        for (let i = ai % 11; i < pos.count; i += 11) {
-          for (const [sa, sb, t] of combos) {
-            const ph = 0.4 + sa * 1.3 + i * 0.01, amp = ((sb + 1) % 3) / 2;
-            const v = [pos.getX(i), pos.getY(i), pos.getZ(i)], vn = [nor.getX(i), nor.getY(i), nor.getZ(i)];
-            const p = { x: v[0], y: v[1], z: v[2] }, q = { x: vn[0], y: vn[1], z: vn[2] };
-            poseVertexState(PIVOTS, rig.getX(i), sa, sb, t, ph, amp, v, vn);
-            glslPose(rig.getX(i), sa * STATE_STRIDE + sb, t, ph, amp, p, q);
-            maxErr = Math.max(maxErr, Math.abs(p.x - v[0]), Math.abs(p.y - v[1]), Math.abs(p.z - v[2]), Math.abs(q.x - vn[0]), Math.abs(q.y - vn[1]), Math.abs(q.z - vn[2]));
-            n++;
+  for (const part of parts) {
+    const indices: number[] = [];
+    for (let ai = part * 3; ai < ARCHETYPES.length; ai += parts.length * 3) indices.push(ai);
+    // U nejpodrobnější úrovně oddělíme i jednotlivé archetypy. Počet i maximum zůstávají společné.
+    const groups = LEVELS.flatMap<{ level: Level; models: number[] }>(level => level === LEVEL.LOD0
+      ? indices.map(ai => ({ level, models: [ai] }))
+      : [{ level, models: indices }]);
+    inStages(`všechny stavy a prolnutí: GLSL = poseVertexState (pozice, normála, sezení, natočení paží), díl ${part}`, groups.length, function* () {
+      let n = 0, maxErr = 0;
+      const combos: [number, number, number][] = [];
+      for (let a = 0; a < STATE_COUNT; a++) for (let b = 0; b < STATE_COUNT; b++) combos.push([a, b, (a * 7 + b * 3) % 5 / 4]);
+      for (const [i, { level, models }] of groups.entries()) {
+        if (i) yield;
+        for (const ai of models) {
+          const g = buildFigure(ai, level);
+          const pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
+          for (let i = ai % 11; i < pos.count; i += 11) {
+            for (const [sa, sb, t] of combos) {
+              const ph = 0.4 + sa * 1.3 + i * 0.01, amp = ((sb + 1) % 3) / 2;
+              const v = [pos.getX(i), pos.getY(i), pos.getZ(i)], vn = [nor.getX(i), nor.getY(i), nor.getZ(i)];
+              const p = { x: v[0], y: v[1], z: v[2] }, q = { x: vn[0], y: vn[1], z: vn[2] };
+              poseVertexState(PIVOTS, rig.getX(i), sa, sb, t, ph, amp, v, vn);
+              glslPose(rig.getX(i), sa * STATE_STRIDE + sb, t, ph, amp, p, q);
+              maxErr = Math.max(maxErr, Math.abs(p.x - v[0]), Math.abs(p.y - v[1]), Math.abs(p.z - v[2]), Math.abs(q.x - vn[0]), Math.abs(q.y - vn[1]), Math.abs(q.z - vn[2]));
+              n++;
+            }
           }
         }
       }
-    }
-    expect(n).toBeGreaterThan(50000);
-    expect(maxErr).toBeLessThan(1e-9);
-  });
+      expect(n).toBeGreaterThan(50000);
+      expect(maxErr).toBeLessThan(1e-9);
+    });
+  }
   it('sportovní stavy: GLSL = CPU v celém průběhu a chodidla se nepropadají', () => {
     let maxErr = 0;
     const g = buildFigure(man, 0), pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;

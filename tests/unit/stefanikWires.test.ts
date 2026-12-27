@@ -1,6 +1,7 @@
 // Trolej u Štefánikova mostu ve skutečné hře: leží nad kreslenou ulicí a dělí se bez varování (#646, #1408).
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
 import type { GameCtx } from '../../src/core/ctx';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { RoadIndex } from '../../src/roads/workerRoads';
@@ -34,13 +35,18 @@ const raise = (t: LoadedTile) => collision.setRaisedRoads(t.key, raisedOf(roads.
 const IDS = [22897820, 30079447, 32548470, 416050990, 416050996, 1019203425, 1019203426, 9578182];
 const inJunction = (x: number, z: number) => x >= 210 && x <= 550 && z >= -940 && z <= -830;
 
-/** dlaždice se načtou ve zvoleném pořadí jako ve hře: nejdřív plochy ulic, pak trolej */
-function load(order: readonly LoadedTile[]) {
+/** dlaždice se načtou ve zvoleném pořadí jako ve hře: nejdřív plochy ulic, pak trolej; před každou skončí krok */
+function* loading(order: readonly LoadedTile[]) {
   const listeners: ((t: LoadedTile) => void)[] = [];
   const overhead = new TramOverhead({ terrain, collision, world: { onTileLoaded: listeners, onTileUnloaded: [], tilesNear: () => [], forEachTile: () => {} } } as unknown as GameCtx, stefanikApproaches(bridges.stefanik ? bridges : null));
   for (const t of tiles) collision.setRaisedRoads(t.key, null, { minX: 0, minZ: 0, maxX: 0, maxZ: 0 });
-  for (const t of order) { raise(t); for (const f of listeners) f(t); }
+  for (const t of order) { yield; raise(t); for (const f of listeners) f(t); }
   return overhead['tiles'] as Map<string, Wire[]>;
+}
+
+function load(order: readonly LoadedTile[]) {
+  const run = loading(order);
+  for (;;) { const step = run.next(); if (step.done) return step.value; }
 }
 
 describe('trolej u Štefánikova mostu', () => {
@@ -71,8 +77,9 @@ describe('trolej u Štefánikova mostu', () => {
     expect(worst, at).toBeLessThan(0.1);
   });
 
-  it('na švu dlaždic drží stejné konce v libovolném pořadí načtení', () => {
-    const back = load([...tiles].reverse());
+  preparedTest('na švu dlaždic drží stejné konce v libovolném pořadí načtení', 3, function* () {
+    const back = yield* loading([...tiles].reverse());
+    yield;
     for (const t of tiles) expect(back.get(t.key)).toEqual(wires.get(t.key));
   });
 });

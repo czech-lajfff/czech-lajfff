@@ -202,7 +202,7 @@ for (const [index, { tile: [tx, tz], buildings }] of batchPartitions[shard].entr
       bound = await load();
       expect([...bound.keys()]).toEqual(buildings.map(b => b.id));
       // Hřebeny jsou vlastností celé dlaždice. Počítej je jednou, ne znovu
-      // pro každý dům v každém z 48prvkových oddílů.
+      // pro každý dům v každém z oddílů po 12 domech.
       ridgeRoofs = fitRidgeRoofs(records, bound, r => levels(r.p).base);
       list = lod.buildings.map(b => {
         const { base, max } = levels(b.p);
@@ -219,7 +219,7 @@ for (const [index, { tile: [tx, tz], buildings }] of batchPartitions[shard].entr
 
     // Osazení hustých dlaždic dominuje času testu. Každá skupina má
     // vlastní limit 5 s, obě geometrie se dál ověřují nad celou dlaždicí.
-    const size = 48;
+    const size = 12;
     for (let start = 0; start < buildings.length; start += size) {
       beforeEach(() => {
         for (const { id } of buildings.slice(start, start + size)) {
@@ -240,7 +240,7 @@ for (const [index, { tile: [tx, tz], buildings }] of batchPartitions[shard].entr
       }, 5000);
     }
 
-    it('vazby, obě úrovně, návrat k OSM a obnova celé dlaždice', async () => {
+    function checkLod() {
       const original = buildLodGeometry(list, height, true, undefined, undefined, true);
       const neighbours = collectIprLodNeighbours(records, [...placed.values()].map(v => v.rec));
       const added = iprLodAdditions(lod, records, placed, lodIds);
@@ -275,15 +275,29 @@ for (const [index, { tile: [tx, tz], buildings }] of batchPartitions[shard].entr
       expect(geometry.index.array.subarray(0, far.index.length).every((v, i) => v === far.index[i])).toBe(true);
       expect(scene.upgradeIpr(key, undefined, original)).toBe(true);
       expect(scene.lodGroup.children).toHaveLength(1);
-      const farGrid = vertexGrid(far);
-      for (const [i, { id }] of buildings.entries()) {
+      return { far, farGrid: vertexGrid(far) };
+    }
+
+    // Sestavení a výměna LOD1 i hřebeny po skupinách domů mají každé vlastní mez 5 s.
+    // Hřebeny se dál ověřují proti téže geometrii celé dlaždice.
+    let prepared;
+    beforeEach(() => {
+      prepared = checkLod();
+      return () => { prepared = undefined; };
+    }, 5000);
+    for (let start = 0; start < buildings.length; start += size) beforeEach(() => {
+      const { far, farGrid } = prepared;
+      for (const [i, { id }] of buildings.slice(start, start + size).entries()) {
         if (isHiddenBuilding(recordsById.get(id)?.[0]) || isCastle(id)) continue;
-        const point = batchRidges[[tx, tz].join(',')][i];
+        const point = batchRidges[[tx, tz].join(',')][start + i];
         const near = buildTileGeometry([placed.get(id)], () => false);
         expect(contains(near, point) || lies(near, point), String(id)).toBe(true);
         // Dům celý uvnitř vyššího domu se v dálce nekreslí (#1408): jeho hřeben musí být uvnitř toho druhého, zakrytý shora i ze stran.
         expect(gridContains(farGrid, point) || buried(far, point), String(id)).toBe(true);
       }
+    }, 5000);
+
+    it('vazby, obě úrovně, návrat k OSM a obnova celé dlaždice', async () => {
       for (status of ['404', 'hash']) expect(await load()).toBeNull();
       status = 'ok';
       expect([...(await load()).keys()]).toEqual([...bound.keys()]);

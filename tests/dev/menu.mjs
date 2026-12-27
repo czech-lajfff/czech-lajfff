@@ -338,7 +338,7 @@ try {
   assert.equal(await page.locator('#title-modes-button').innerText(), 'Modes');
   assert.equal(await page.locator('#settings-btn').innerText(), 'Settings');
   assert.equal(await page.locator('#look-btn').innerText(), 'Character');
-  assert.equal(await page.locator('#start-btn').innerText(), 'New start');
+  assert.equal(await page.locator('#start-btn').innerText(), 'Start');
   assert.match(await page.locator('footer a').first().innerText(), /Source code/);
   assert.equal(await page.locator('footer a').first().locator('svg.title-repo-icon path').count(), 1, 'ikona GitHubu v en');
   assert.equal(await page.locator('footer a.title-site-link').innerText(), 'Official website');
@@ -348,7 +348,7 @@ try {
   assert.equal(await page.locator('#title-modes-button').innerText(), 'Režimy');
   assert.equal(await page.locator('#settings-btn').innerText(), 'Nastavení');
   assert.equal(await page.locator('#look-btn').innerText(), 'Vzhled postavy');
-  assert.equal(await page.locator('#start-btn').innerText(), 'Nový začátek');
+  assert.equal(await page.locator('#start-btn').innerText(), 'Spustit');
   assert.match(await page.locator('footer a').first().innerText(), /Zdrojový kód/);
   assert.equal(await page.locator('footer a').first().locator('svg.title-repo-icon path').count(), 1, 'ikona GitHubu v cs');
   ok('přepnutí jazyka cs/en přepíše karty, vysvětlení, tlačítka i odkazy a ikona zůstane');

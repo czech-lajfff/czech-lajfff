@@ -26,3 +26,18 @@ export function taxiOffers(from: { x: number; z: number }, landmarks: readonly L
     .filter((offer) => offer.km > 0.3)
     .sort((a, b) => a.km - b.km);
 }
+
+const tripNames = new Map([
+  ['orloj', 'Old Town Astronomical Clock'],
+  ['karluv-most', 'Charles Bridge'],
+  ['stm-vez', 'Old Town Bridge Tower'],
+  ['mm-vez', 'Lesser Town Bridge Tower'],
+  ['lanovka', 'Petřín funicular'],
+  ['petrin', 'Petřín Lookout Tower'],
+]);
+
+/** Místní název zůstává stejný jako na mapě i při hledání podle anglického Výletu. */
+export function taxiDestination(place: Pick<Landmark, 'id' | 'name'>, lang: string): string {
+  const name = lang === 'en' && tripNames.get(place.id);
+  return name ? `${name} (${place.name})` : place.name;
+}

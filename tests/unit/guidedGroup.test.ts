@@ -165,8 +165,8 @@ describe('skupina za průvodcem', () => {
     for (const w of t.group.walkers) expect(gap(w, t.guide)).toBeLessThan(4.5);
   });
 
-  it.each([60, 30, 20])('po výkladu na konci zdi se celá skupina sejde i na její druhé straně při %i snímcích za sekundu', (fps) => {
-    for (const off of [0.3, 0.5, 0.75, 1, 1.25, 1.6]) for (const past of [-0.6, 0.1, 0.5, 1.2]) for (const back of [true, false]) {
+  for (const fps of [60, 30, 20]) it.each([0.3, 0.5, 0.75, 1, 1.25, 1.6])(`po výkladu na konci zdi se celá skupina sejde i na její druhé straně při ${fps} snímcích za sekundu, odstup %f m`, off => {
+    for (const past of [-0.6, 0.1, 0.5, 1.2]) for (const back of [true, false]) {
       // tenká zeď z = off, končí v x = 10
       const settle = (x: number, z: number) => {
         const cx = Math.min(x, 10), dx = x - cx, dz = z - off, d = Math.hypot(dx, dz);

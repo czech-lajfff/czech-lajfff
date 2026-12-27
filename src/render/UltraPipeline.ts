@@ -530,13 +530,14 @@ void main() {
 /** ACES a sRGB doplní three.js podle nastavení rendereru; šum pod úrovní jednoho odstínu zabrání pruhům na obloze */
 const OUTPUT_FRAGMENT = /* glsl */ `
 varying vec2 vUv;
-uniform sampler2D tScene, tEye;
+uniform sampler2D tScene, tEye, tBloom; // tBloom = složená záře v poloviční velikosti
+uniform float uBloom; // 1 = přičíst záři
 uniform float uAdapt; // 0 = bez přizpůsobení (interiéry)
 uniform vec3 uBalance, uShadows, uLights;
 uniform vec4 uCurve; // S-křivka, sytost, ztmavení rohů, zjasnění tmavých ploch
 ${EYE_GAIN}
 void main() {
-  gl_FragColor = vec4(texture2D(tScene, vUv).rgb * uBalance * mix(1.0, eyeGainOf(tEye), uAdapt), 1.0);
+  gl_FragColor = vec4((texture2D(tScene, vUv).rgb + uBloom * texture2D(tBloom, vUv).rgb) * uBalance * mix(1.0, eyeGainOf(tEye), uAdapt), 1.0);
   vec2 corner = (vUv - 0.5) * vec2(1.1, 0.9);
   gl_FragColor.rgb *= 1.0 - uCurve.z * smoothstep(0.12, 0.62, dot(corner, corner) * 1.6);
   #include <tonemapping_fragment>
@@ -606,6 +607,10 @@ export class UltraPipeline {
   private readonly fogColor = new THREE.Color();
   private readonly texel = new THREE.Vector2();
   private passes = 0;
+  /** má něco ve scéně podíl odrazu (mokrá zem, led)? Bez něj průchod odrazů obraz jen opíše, a proto se vynechá. */
+  reflective = true;
+  /** shader odrazů je přeložený: první déšť pak kvůli němu nezasekne snímek */
+  private mirrorWarm = false;
 
   constructor(private renderer: THREE.WebGLRenderer, off: readonly UltraPart[] = []) {
     const { x: w, y: h } = renderer.getDrawingBufferSize(this.size);
@@ -619,6 +624,8 @@ export class UltraPipeline {
     this.shaded = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.shaded.texture.name = 'ultra:shaded';
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0, 0.55, 1);
+    // Poslední krok (přičtení k obrazu v plné velikosti) nahrazuje čtení ve výstupním shaderu, neviditelný materiál se nekreslí.
+    this.bloom.blendMaterial.visible = false;
     const tDepth = { value: depth };
     this.ao = pass(AO_FRAGMENT, { tDepth, uProjection: this.projection, uTexel: { value: this.texel } });
     this.blur = pass(BLUR_FRAGMENT, { tAo: { value: null }, uStep: { value: new THREE.Vector2() } });
@@ -636,7 +643,7 @@ export class UltraPipeline {
       uSunDir: { value: new THREE.Vector3() }, uSunLight: { value: new THREE.Color() }, uSkyLight: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uGlowDir: { value: new THREE.Vector3() }, uAir: { value: new THREE.Vector4() }, uTunnel: { value: 0 },
     });
     this.output = pass(OUTPUT_FRAGMENT, {
-      tScene: { value: this.hdr.texture }, tEye: { value: null }, uAdapt: { value: 0 }, uBalance: { value: new THREE.Vector3(1, 1, 1) }, uShadows: { value: new THREE.Vector3() },
+      tScene: { value: this.hdr.texture }, tEye: { value: null }, tBloom: { value: null }, uBloom: { value: 0 }, uAdapt: { value: 0 }, uBalance: { value: new THREE.Vector3(1, 1, 1) }, uShadows: { value: new THREE.Vector3() },
       uLights: { value: new THREE.Vector3() }, uCurve: { value: new THREE.Vector4(0, 1, 0, 0) },
     });
     this.meter = pass(METER_FRAGMENT, { tScene: { value: this.shaded.texture }, tLast: { value: null }, uEye: { value: new THREE.Vector4() } });
@@ -721,7 +728,12 @@ export class UltraPipeline {
       m.uRain.value = this.air?.rain ?? 0;
       // každý vynechaný průchod předá dál obraz předchozího
       let image = this.shaded;
-      if (tuning.mirror) { this.draw(this.mirror, this.mirrored); image = this.mirrored; }
+      // Bez oparu čte záře obraz v poloviční velikosti a shaded má na rozdíl od mirrored mipmapy, vzorek by se lišil.
+      if (tuning.mirror && (this.reflective || !tuning.air || !this.mirrorWarm)) {
+        this.draw(this.mirror, this.mirrored);
+        image = this.mirrored;
+        this.mirrorWarm = true;
+      }
       this.setAir();
       this.adapt(camera);
       if (tuning.air) {
@@ -730,7 +742,10 @@ export class UltraPipeline {
         image = this.hdr;
       }
       // Dlaždice fotostudia by záře na spojích nenavazovala, kreslí se proto bez ní.
-      if (tuning.bloom && !tuning.showAo && !camera.view?.enabled) {
+      const o = this.output.uniforms, glow = tuning.bloom && !tuning.showAo && !camera.view?.enabled;
+      o.uBloom.value = +glow;
+      o.tBloom.value = glow ? this.bloom.renderTargetsHorizontal[0].texture : null;
+      if (glow) {
         const n = this.night;
         this.bloom.threshold = 1.3 - 0.75 * n;
         this.bloom.strength = 0.14 + 0.2 * n;

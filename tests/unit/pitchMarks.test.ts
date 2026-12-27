@@ -27,18 +27,16 @@ const onQuarter = (p: PitchRec, x: number, z: number, w: number) => {
 };
 
 describe('ostré čáry hřišť', () => {
-  it('čtvrtina kreslí totéž co celé hřiště', () => {
-    for (const p of all) {
-      let wrong = 0, drawn = 0, n = 0;
-      for (let i = 0; i <= 90; i++) for (let j = 0; j <= 90; j++) {
-        const x = (i / 90 - 0.5) * p.width + 0.013, z = (j / 90 - 0.5) * p.length + 0.017, a = onFull(p, x, z, 0.2); n++;
-        if (a) drawn++;
-        if (a !== onQuarter(p, x, z, 0.2)) wrong++;
-      }
-      expect(drawn, p.sport).toBeGreaterThan(100);
-      // lišit se smí jen zaoblené konce čar a elipsa zmenšeného hřiště
-      expect(wrong / n, `${p.sport} ${p.length}`).toBeLessThan(0.004);
+  it.each(all)('čtvrtina kreslí totéž co celé hřiště ($sport, $length × $width)', p => {
+    let wrong = 0, drawn = 0, n = 0;
+    for (let i = 0; i <= 90; i++) for (let j = 0; j <= 90; j++) {
+      const x = (i / 90 - 0.5) * p.width + 0.013, z = (j / 90 - 0.5) * p.length + 0.017, a = onFull(p, x, z, 0.2); n++;
+      if (a) drawn++;
+      if (a !== onQuarter(p, x, z, 0.2)) wrong++;
     }
+    expect(drawn, p.sport).toBeGreaterThan(100);
+    // lišit se smí jen zaoblené konce čar a elipsa zmenšeného hřiště
+    expect(wrong / n, `${p.sport} ${p.length}`).toBeLessThan(0.004);
   });
 
   it('vybere nejbližší hřiště, dvakrát načtené jen jednou, a nepřeteče', () => {

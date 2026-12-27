@@ -3,7 +3,7 @@ import { importWorldWorker, isolatedWorkerSelf } from '../offline/import-world-w
 import { webcrypto } from 'node:crypto';
 import { iprDigest } from '../../src/data/ipr3d';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
 import { decodeLod, decodeTerrain, decodeTile, unpackTerrainSync } from '../../src/data/worldCodec.mjs';
 import { ARCADE_WALL, buildLodGeometry, buildTileQuadrants, markArcades, markFreeEdges } from '../../src/world/buildingGeometry';
@@ -378,77 +378,86 @@ describe.each([
     expect(buildLodGeometry(list, heightAt, true, undefined, neighbours)).toEqual(buildLodGeometry(list, heightAt, true));
   });
 
-  it('pomalý příchod IPR zachová pásy při výměně sítě i návratu, ostatní dočasné římsy nevydá', async ({ onTestFinished }) => {
-    let messages = [], ended = false;
-    const { worker, send: post, isCurrent } = isolatedWorkerSelf({ push: m => messages.push(m) });
-    vi.stubGlobal('crypto', webcrypto);
-    vi.stubGlobal('self', worker);
-    onTestFinished(() => { ended = true; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    vi.stubGlobal('fetch', async path => {
-      if (path === 'roads.bin') return new Response(null, { status: 404 });
-      if (path === 'ipr-3d/' + file) await gate;
-      return new Response(read(path));
-    });
-    // První požadavek vyprší před doručením BIN. Výpočet a výměna běží v reálném workeru.
-    // Náhradu smí spotřebovat jen vlastní worker, ne opožděný z předchozího scénáře.
-    const cache = await import('../../src/world/iprTileCache'), wait = cache.waitForIpr;
-    let skipped = false;
-    vi.spyOn(cache, 'waitForIpr').mockImplementation(first => {
-      if (skipped || !isCurrent()) return wait(first);
-      skipped = true;
-      return Promise.resolve();
-    });
-    await importWorldWorker();
-    const send = (t, options) => {
-      expect(ended).toBe(false);
-      post({ t, tx, tz, ...options });
-    };
-    const next = async type => {
-      const msg = await vi.waitUntil(() => messages.find(
-        m => m.t === type || /error$/i.test(m.t)), { timeout: 3000, interval: 5 });
-      expect(msg.t, msg.message).toBe(type);
-      messages = [];
-      return msg;
-    };
-    send('init', { dataUrl: '', terrain, terrainSha, base: read('world/base.bin'), manifest });
-    send('tile');
-    const first = await next('tile');
-    const index = detail.indexOf(house.rec);
-    const strips = Array.from({ length: first.ledges.length / 10 }, (_, i) => first.ledges.slice(10*i, 10*i+10));
-    const owned = strips.filter(s => s[0] === index);
-    const old = { ...house };
-    buildTileQuadrants([old], () => false, mx, mz);
-    expect(owned).toHaveLength(count);
-    expect(owned.flatMap(s => [...s.slice(1)])).toEqual(old.ledges.map(Math.fround));
-    expect(first.flats.includes(index)).toBe(false);
-    const selected = JSON.parse(readFileSync('src/data/iprBuildingTiles.json'))[file].map(o => o.id);
-    const permanent = rytirska ? [2850988, 30279219, 27859077, 30824387, 27859062] : key === '-1,-1' ? [27820694, 141898351] : [id];
-    const additions = {
-      '-3,-1': [5651348, 77397, 31543533, 30808710, 29168890, 26426952, 74162],
-      '-3,0': [518304500, 512579220, 30789603, 60020, 73769, 73783, 29169107, 30790254, 5651356, 69196, 30325707],
-      '-2,-1': [28269723, 511467471, 30872470],
-      '0,0': [2318351, 173673120, 128154, 34114711, 31776867, 27909063, 12549009, 5120077, 31776143, 5117185, 173673013, 173673110, 173673227, 927257805, 585128463],
-      '-1,-1': [27820566, 37086978, 37086992, 27820567, 27859076, 640315982, 37086981, 30825236, 37052860, 27820478, 67242, 27820691, 37052876, 30825681, 30123528, 27820693],
-      '-1,0': [2850989, 37086054, 27820578, 2318356, 173673070],
-      '0,1': [31516049, 68416, 4265915, 30158147, 27909228, 27851038, 30158144, 5912240, 27850912, 30247535, 30249558, 30745816],
-    };
-    permanent.push(...(additions[key] ?? []));
-    expect(strips.some(s => !permanent.includes(detail[s[0]].id) && selected.includes(detail[s[0]].id))).toBe(false);
-    release();
-    const { near } = await next('iprUpgrade');
-    expect(near[q].index.length).not.toBe(first.geo[q].index.length);
-    send('iprApplied', { key, ok: true });
-    send('drop');
-    send('tile');
-    const again = await next('tile');
-    expect(again.ledges).toEqual(first.ledges);
-    expect(again.arcades).toEqual(first.arcades);
-    expect(again.shops).toEqual(first.shops);
-    expect(again.passages).toEqual(first.passages);
-    expect(again.flats).toEqual(first.flats);
-    expect(again.geo[q].position.every((v, i) => v === near[q].position[i])).toBe(true);
-    expect(again.geo[q].position.length).toBe(near[q].position.length);
-  }, 15000);
+  describe('pomalý příchod IPR', () => {
+    let exchange;
+    beforeEach(async ({ onTestFinished }) => {
+      let messages = [], ended = false;
+      const { worker, send: post, isCurrent } = isolatedWorkerSelf({ push: m => messages.push(m) });
+      vi.stubGlobal('crypto', webcrypto);
+      vi.stubGlobal('self', worker);
+      onTestFinished(() => { ended = true; exchange = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      vi.stubGlobal('fetch', async path => {
+        if (path === 'roads.bin') return new Response(null, { status: 404 });
+        if (path === 'ipr-3d/' + file) await gate;
+        return new Response(read(path));
+      });
+      // První požadavek vyprší před doručením BIN. Výpočet a výměna běží v reálném workeru.
+      // Náhradu smí spotřebovat jen vlastní worker, ne opožděný z předchozího scénáře.
+      const cache = await import('../../src/world/iprTileCache'), wait = cache.waitForIpr;
+      let skipped = false;
+      vi.spyOn(cache, 'waitForIpr').mockImplementation(first => {
+        if (skipped || !isCurrent()) return wait(first);
+        skipped = true;
+        return Promise.resolve();
+      });
+      await importWorldWorker();
+      const send = (t, options) => {
+        expect(ended).toBe(false);
+        post({ t, tx, tz, ...options });
+      };
+      const next = async type => {
+        const msg = await vi.waitUntil(() => messages.find(
+          m => m.t === type || /error$/i.test(m.t)), { timeout: 3000, interval: 5 });
+        expect(msg.t, msg.message).toBe(type);
+        messages = [];
+        return msg;
+      };
+      send('init', { dataUrl: '', terrain, terrainSha, base: read('world/base.bin'), manifest });
+      send('tile');
+      const first = await next('tile');
+      const index = detail.indexOf(house.rec);
+      const strips = Array.from({ length: first.ledges.length / 10 }, (_, i) => first.ledges.slice(10*i, 10*i+10));
+      const owned = strips.filter(s => s[0] === index);
+      const old = { ...house };
+      buildTileQuadrants([old], () => false, mx, mz);
+      expect(owned).toHaveLength(count);
+      expect(owned.flatMap(s => [...s.slice(1)])).toEqual(old.ledges.map(Math.fround));
+      expect(first.flats.includes(index)).toBe(false);
+      const selected = JSON.parse(readFileSync('src/data/iprBuildingTiles.json'))[file].map(o => o.id);
+      const permanent = rytirska ? [2850988, 30279219, 27859077, 30824387, 27859062] : key === '-1,-1' ? [27820694, 141898351] : [id];
+      const additions = {
+        '-3,-1': [5651348, 77397, 31543533, 30808710, 29168890, 26426952, 74162],
+        '-3,0': [518304500, 512579220, 30789603, 60020, 73769, 73783, 29169107, 30790254, 5651356, 69196, 30325707],
+        '-2,-1': [28269723, 511467471, 30872470],
+        '0,0': [2318351, 173673120, 128154, 34114711, 31776867, 27909063, 12549009, 5120077, 31776143, 5117185, 173673013, 173673110, 173673227, 927257805, 585128463],
+        '-1,-1': [27820566, 37086978, 37086992, 27820567, 27859076, 640315982, 37086981, 30825236, 37052860, 27820478, 67242, 27820691, 37052876, 30825681, 30123528, 27820693],
+        '-1,0': [2850989, 37086054, 27820578, 2318356, 173673070],
+        '0,1': [31516049, 68416, 4265915, 30158147, 27909228, 27851038, 30158144, 5912240, 27850912, 30247535, 30249558, 30745816],
+      };
+      permanent.push(...(additions[key] ?? []));
+      expect(strips.some(s => !permanent.includes(detail[s[0]].id) && selected.includes(detail[s[0]].id))).toBe(false);
+      // Stejný worker čeká na BIN až do kontroly první podoby dlaždice.
+      exchange = { first, release, next, send };
+    }, 15000);
+
+    it('zachová pásy při výměně sítě i návratu, ostatní dočasné římsy nevydá', async () => {
+      const { first, release, next, send } = exchange;
+      release();
+      const { near } = await next('iprUpgrade');
+      expect(near[q].index.length).not.toBe(first.geo[q].index.length);
+      send('iprApplied', { key, ok: true });
+      send('drop');
+      send('tile');
+      const again = await next('tile');
+      expect(again.ledges).toEqual(first.ledges);
+      expect(again.arcades).toEqual(first.arcades);
+      expect(again.shops).toEqual(first.shops);
+      expect(again.passages).toEqual(first.passages);
+      expect(again.flats).toEqual(first.flats);
+      expect(again.geo[q].position.every((v, i) => v === near[q].position[i])).toBe(true);
+      expect(again.geo[q].position.length).toBe(near[q].position.length);
+    }, 15000);
+  });
 });

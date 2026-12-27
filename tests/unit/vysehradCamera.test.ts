@@ -1,3 +1,4 @@
+import { inStages } from '../lib/inStages';
 // Celá souprava sdílí výšku středu i přes zlomy podélného profilu.
 // Trasa GTFS bez přitažení k OSM, stejný 31m vůz na všech trasách.
 import { levelStreetGround } from '../../src/world/streetLevels';
@@ -18,7 +19,7 @@ import { vysehradRock } from '../../src/world/vysehradRock';
 vi.stubGlobal('matchMedia', () => ({ matches: false }));
 afterAll(() => vi.unstubAllGlobals());
 
-it('klenba neprotíná články a z vnější kamery je vidět střed tramvaje', () => {
+inStages('klenba neprotíná články a z vnější kamery je vidět střed tramvaje', 5, function* () {
   const d = decodeTerrain(readFileSync('public/data/terrain.bin'));
   levelStreetGround(d);
   const heightAt = (x: number, z: number) => sampleHeight(d, x, z);
@@ -29,12 +30,14 @@ it('klenba neprotíná články a z vnější kamery je vidět střed tramvaje',
   const routes: TransitRoute[] = JSON.parse(readFileSync('public/data/transit.json', 'utf8')).routes;
   const seen = new Set<string>(), plan = TRAM_SEATS.articulated;
   const fmt = (v: Vector3) => v.toArray().map(n => n.toFixed(2)).join(', ');
+  yield;
   for (const r of routes) {
     if (r.mode !== 'tram' || !['3','17','21','92'].includes(r.short)) continue;
     for (const v of r.variants) {
       const path = new Polyline(tramTrack(r,v)), { d: dist, s } = path.project(-365,2670);
       const key = r.short + '/' + v.dir;
       if (dist > 6 || seen.has(key)) continue;
+      if (seen.size && seen.size % 2 === 0) yield;
       seen.add(key);
       const clips: string[] = [], driver: string[] = [], passenger: string[] = [];
       for (let j = -12; j <= 12; j += 2) {

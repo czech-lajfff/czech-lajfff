@@ -3,7 +3,7 @@ import { PALACE_PARTS } from '../../src/world/castle/castlePlan';
 import { toWorld } from '../../src/world/castle/castleMesh';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { applyFloodlight, CASTLE_AREA, castleLit, floodFill, GABLE_LIGHT, floodUniforms, floodlightEffectRemaining, nearestFloodZonePoint, plasterGlow, setFloodlightColorEffect, setStreetLit, STREET_LIT, streetGlow, ultraFlood, updateFloodlightEffect, zoneMask } from '../../src/world/floodlight';
+import { applyFloodlight, CASTLE_AREA, SKYLINE_VERTEX, castleLit, floodFill, GABLE_LIGHT, floodUniforms, floodlightEffectRemaining, nearestFloodZonePoint, plasterGlow, setFloodlightColorEffect, setStreetLit, STREET_LIT, streetGlow, ultraFlood, updateFloodlightEffect, zoneMask } from '../../src/world/floodlight';
 import { FLOODLIT, type FloodZone } from '../../src/data/floodlit';
 import { statueFrames, statueZone, type DeckLine } from '../../src/world/charlesLayout';
 import { TOWERS, siteZone } from '../../src/world/landmarkRules';
@@ -17,6 +17,34 @@ import { toLocal } from '../../src/geo/proj';
 import { BBOX } from '../../tools/lib/proj.mjs';
 
 describe('noční nasvícení památek', () => {
+  it('z dálky zesílí jen reflektory Hradu a malostranské věže, bez skoku na hranici detailu', () => {
+    const ramp = (a: number, b: number, d: number) => {
+      const t = Math.max(0, Math.min(1, (d - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const expression = /return (1\.0 \+ tower[^;]+);/.exec(SKYLINE_VERTEX)![1];
+    const gain = new Function('tower', 'castle', 'dist', 'smoothstep', 'return ' + expression);
+    expect(gain(0, 0, 2000, ramp)).toBe(1);
+    expect(gain(1, 0, 100, ramp)).toBe(1);
+    expect(gain(1, 0, 350, ramp)).toBeGreaterThan(2);
+    expect(gain(0, 1, 250, ramp)).toBe(1);
+    expect(gain(0, 1, 1900, ramp)).toBeGreaterThan(gain(0, 1, 900, ramp));
+    for (const mode of ['buildings', 'blocks', 'landmarks'] as const) {
+      const m = new THREE.MeshStandardMaterial(); applyFloodlight(m, mode);
+      const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      m.onBeforeCompile(sh as never, null as never);
+      expect(sh.vertexShader).toContain('vSkyline = skylineGain(fw.xz, length(mvPosition.xyz))');
+      expect(sh.fragmentShader).toContain('vSkyline * floodFar(');
+    }
+  });
+
+  it('zlatý odstín katedrály zachová jas světla', () => {
+    const shift = /vFloodTint \+= vec3\(([^)]+)\)/.exec(SKYLINE_VERTEX)![1].split(',').map(Number);
+    expect(shift[0]).toBeGreaterThan(0);
+    expect(shift[2]).toBeLessThan(0);
+    expect(new THREE.Vector3(...shift).dot(new THREE.Vector3(0.2126, 0.7152, 0.0722))).toBeCloseTo(0, 5);
+  });
+
   it('maska zóny: uvnitř 1, za okrajem měkce k 0, natočení', () => {
     const z: FloodZone = { name: 't', x: 100, z: 50, angle: Math.PI / 2, hx: 20, hz: 5 };
     expect(zoneMask([z], 100, 50)).toBe(1);

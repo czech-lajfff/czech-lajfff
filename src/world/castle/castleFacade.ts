@@ -59,6 +59,9 @@ export const CASTLE_FACADE = {
     float aa = clamp(px * 0.6, 0.004, 0.4);
     vec3 row = vec3(0.0, 0.0, 0.0), white = vec3(0.93, 0.91, 0.85);
     float light = 0.0, shade = 0.0, arch = 0.0, halfRound = 0.0, lob = step(${f(FRONT.lobkowicz - 0.5)}, front) * step(front, ${f(FRONT.lobkowiczNorth + 0.5)});
+    float ladiesStreet = step(${f(FRONT.ladiesStreet - 0.5)}, front) * step(front, ${f(FRONT.ladiesGrilled + 0.5)});
+    float ladiesGrilled = step(${f(FRONT.ladiesGrilled - 0.5)}, front) * step(front, ${f(FRONT.ladiesGrilled + 0.5)});
+    if (ladiesStreet > 0.5) front = ${f(FRONT.ladies)};
     if (lob > 0.5) {
       if (front < ${f(FRONT.lobkowicz + 0.5)}) { ${rows(ROWS.lobkowicz)} } else { ${rows(ROWS.lobkowiczNorth)} }
       bool street = front > ${f(FRONT.lobkowicz + 0.5)}, west = vFac.z < 16.0;
@@ -98,7 +101,7 @@ export const CASTLE_FACADE = {
       light = 0.65 * wallZone * step(bay * 0.5 - 0.24, cx);
       light = max(light, 0.6 * wallZone * step(abs(y - 69.0), 0.14));
       float pedi = mod(bi, 2.0) < 0.5 ? 0.62 * (1.0 - cx) : 0.62 * sqrt(max(1.0 - cx * cx, 0.0));
-      float hood = step(cx, 1.0) * step(73.15, y) * step(y, 73.3 + pedi);
+      float hood = (1.0 - ladiesStreet) * step(cx, 1.0) * step(73.15, y) * step(y, 73.3 + pedi);
       light = max(light, hood);
       shade = max(shade, 0.5 * step(cx, 1.0) * step(abs(y - 73.08), 0.10));
       // šedý šikmý sokl a měděná římsa
@@ -262,7 +265,8 @@ export const CASTLE_FACADE = {
     glass = isWin * (1.0 - frame);
     diffuseColor.rgb = mix(diffuseColor.rgb, ${GLASS_DAY_GLSL} + ${f(GLASS_VARIES)} * rnd, glass * 0.96);
     gPane = vec3(bi + 0.5 * step(0.0, side), row.x + 0.5 * step(top * 0.34, dy), floor(vFac.z + 0.02));
-    diffuseColor.rgb = mix(diffuseColor.rgb, front > ${f(FRONT.gallery + 0.5)} ? vec3(0.40, 0.37, 0.32) : front > ${f(FRONT.ladies + 0.5)} && front < ${f(FRONT.ludvik + 0.5)} ? vec3(0.42, 0.36, 0.27) : arch > 0.5 || front > ${f(FRONT.ladies + 0.5)} ? vec3(0.23, 0.18, 0.14) : mix(white, vec3(0.20, 0.10, 0.05), lob), frame);
+    float darkGrid = ladiesGrilled * step(69.2, y) * step(y, 74.6);
+    diffuseColor.rgb = mix(diffuseColor.rgb, front > ${f(FRONT.gallery + 0.5)} ? vec3(0.40, 0.37, 0.32) : front > ${f(FRONT.ladies + 0.5)} && front < ${f(FRONT.ludvik + 0.5)} ? vec3(0.42, 0.36, 0.27) : arch > 0.5 || front > ${f(FRONT.ladies + 0.5)} ? vec3(0.23, 0.18, 0.14) : mix(mix(white, vec3(0.20, 0.10, 0.05), lob), vec3(0.14, 0.13, 0.12), darkGrid), frame);
     if (front > ${f(FRONT.cathedral + 0.5)} && front < ${f(FRONT.gate + 0.5)}) {
       // vchody předsíně: tma, dole vrata a v oblouku mříž; nejsou to skla
       float lattice = max(step(abs(fract(side / 0.32) - 0.5), 0.09), step(abs(fract(y / 0.32) - 0.5), 0.09)) * fine;

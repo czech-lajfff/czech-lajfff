@@ -1,3 +1,4 @@
+import { inStages } from '../lib/inStages';
 // Auta provozu v záběru kamery nevznikají ani nemizí a policejní kontrolu objíždějí volným protisměrem.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -53,13 +54,29 @@ function sim(vehicles: unknown[], cam: THREE.PerspectiveCamera, oneway = false, 
 }
 
 describe('stojící kamera v ulici', () => {
-  it('za 60 s se v záběru do 250 m žádné auto neobjeví ani nezmizí', () => {
+  it('před odkrytím připraví provoz po dávkách bez pohybu a nepřekročí strop', () => {
+    const cam = camera(100, 2, 8, 400, 0), { traffic } = sim([], cam);
+    traffic.maxCars = 14;
+    const time = traffic.t;
+    let done = false;
+    for (let i = 0; i < 60 && !done; i++) {
+      const before = traffic.count;
+      done = traffic.prepareArrival(cam.position);
+      expect(traffic.count - before).toBeLessThanOrEqual(6);
+    }
+    expect(done).toBe(true);
+    expect(traffic.count).toBeGreaterThan(0);
+    expect(traffic.count).toBeLessThanOrEqual(traffic.maxCars);
+    expect(traffic.t).toBe(time);
+  });
+  inStages('za 60 s se v záběru do 250 m žádné auto neobjeví ani nezmizí', 3, function* () {
     const cam = camera(100, 2, 8, 400, 0), { traffic, run } = sim([], cam);
     traffic.maxCars = 32;
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const seen = (p: THREE.Vector3) => frustum.containsPoint(p) && p.distanceTo(cam.position) < 250;
     let was = new Map<number, THREE.Vector3>(), pops = 0, passed = 0;
     run(30);
+    yield;
     const drop = () => {
       const now = new Map(traffic.cars.map((c) => [c.id, new THREE.Vector3(c.x, 1, c.z)]));
       if (was.size) {
@@ -69,6 +86,7 @@ describe('stojící kamera v ulici', () => {
       was = now;
     };
     run(30, drop);
+    yield;
     traffic.setGodDensity(0.1); // auta ubývají, ale ne před očima
     run(30, drop);
     expect(passed).toBeGreaterThan(1000);

@@ -5,6 +5,7 @@
 // slábne s výškou nad terénem (reflektory svítí zdola). Svítí od soumraku do svítání (uNight).
 import * as THREE from 'three';
 import { nightOnly, withNightVariant } from './nightVariant';
+import { siteZone } from './landmarkRules';
 import { FRAME } from './castle/castlePlan';
 import { BARE_WALL } from './castle/castleFacade';
 import { PASSAGE_PLASTER, passageGLSL } from './passageShape';
@@ -134,6 +135,27 @@ float floodZone(vec2 p, vec4 a, vec2 b) {
   vec2 o = max(abs(vec2(d.x * a.z + d.y * a.w, -d.x * a.w + d.y * a.z)) - b, 0.0);
   return 1.0 - min(1.0, length(o) / 3.0);
 }`;
+// V dálce splývají tmavá okna s omítkou a opar tlumí obrys Hradu. Zesílit jen
+// příspěvek reflektorů, nikoli okna, lampy nebo denní barvu. Na mostě je věž
+// už po několika stech metrech drobná. Oba modely používají stejný náběh.
+// Donald Judge, 25. 12. 2022, Commons: File:25.12.22_Prague_60_(52587334022).jpg.
+// Nad chladnějšími paláci je katedrála zlatá. Změna RGB má nulový jas podle Rec. 709.
+const cathedralShift = new THREE.Color(0.16, (0.0722 * 0.24 - 0.2126 * 0.16) / 0.7152, -0.24);
+const rgb = (c: THREE.Color) => `vec3(${c.toArray().map(v => v.toFixed(5)).join(', ')})`;
+export const SKYLINE_VERTEX = `${FLOOD_ZONE_GLSL}
+varying float vSkyline;
+varying vec3 vFloodTint;
+float skylineGain(vec2 p, float dist) {
+  vFloodTint = ${rgb(FLOOD_COLOR)};
+  if (dist <= 100.0) return 1.0;
+  float tower = floodZone(p, ${glslZone(siteZone('lesserBridge')!, 1)});
+  float castle = floodZone(p, ${glslZone(CASTLE_AREA)});
+  if (castle > 0.0 && dist > 250.0) {
+    vFloodTint += ${rgb(cathedralShift)} * floodZone(p, ${glslZone(cathedral, 4)}) * smoothstep(250.0, 1700.0, dist);
+  }
+  return 1.0 + tower * 2.4 * smoothstep(100.0, 360.0, dist)
+    + castle * (1.1 * smoothstep(250.0, 950.0, dist) + 4.0 * smoothstep(950.0, 1950.0, dist));
+}`;
 /** Kolik reflektorů svítí v bodě (x, z): po půlnoci (`off` = 1) zhasne jen areál Hradu, ostatní památky svítí dál. */
 export const CASTLE_OFF_GLSL = `${FLOOD_ZONE_GLSL}
 float castleOn(vec2 p, float off) { return 1.0 - off * floodZone(p, ${glslZone(CASTLE_AREA)}); }`;
@@ -254,7 +276,7 @@ export function applyFloodlight(mat: THREE.MeshStandardMaterial, mode: FloodMode
       .replace('#include <common>', '#include <common>' + nightOnly(`varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;${theatre ? ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable; uniform vec4 uFloodStreetA[${STREET_LIT.length}]; uniform vec2 uFloodStreetB[${STREET_LIT.length}];` : ''}${zoned ? `
 uniform vec4 uFloodA[${n}]; uniform vec2 uFloodB[${n}];` : `
 uniform vec4 uFloodDimA; uniform vec2 uFloodDimB; uniform vec2 uFloodUltra;`}
-uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;${FLOOD_ZONE_GLSL}`))
+uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;${SKYLINE_VERTEX}`))
       .replace('#include <project_vertex>', '#include <project_vertex>' + nightOnly(`{
   vFloodN = objectNormal;${theatre ? ' vFloodY = transformed.y;' : ''}
   vec4 fw = vec4(transformed, 1.0);
@@ -264,7 +286,8 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   #ifdef USE_INSTANCING
   fw = instanceMatrix * fw;
   #endif
-  fw = modelMatrix * fw;${zoned ? `
+  fw = modelMatrix * fw;
+  vSkyline = skylineGain(fw.xz, length(mvPosition.xyz));${zoned ? `
   float m = 0.0;
   // Na východě Hradu míří světlo pod římsu. Stínit jen příspěvek těchto dvou
   // zón před maximem, aby se ani v překryvu nezměnil jas okolních střech.
@@ -294,8 +317,7 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
     // holé kvádry Hradu (komíny, vikýře) nesou výšku v aFac.x, jinak by svítily víc než průčelí pod nimi
     const height = `(vFac.x > ${(BARE_WALL - 1).toFixed(1)} && abs(vFac.y + 1.0) < 0.001 && vFac.z < 0.25 ? vFac.x - ${BARE_WALL.toFixed(1)} : max(vFac.y, 0.0))`;
     const fade = mode === 'buildings' ? `mix(0.58, 0.26, smoothstep(0.0, 28.0, ${height}))` : mode === 'blocks' ? '(0.27 * (1.0 - 0.65 * lodWin))' : '0.5';
-    const warm = `vec3(${FLOOD_COLOR.r.toFixed(3)}, ${FLOOD_COLOR.g.toFixed(3)}, ${FLOOD_COLOR.b.toFixed(3)})`;
-    const warmHack = `mix(${warm}, uFloodHackColor, vFloodHack)`;
+    const warmHack = 'mix(vFloodTint, uFloodHackColor, vFloodHack)';
     // jen Ultra: jinde je uFloodUltra nulové a barva zůstává
     const plaster = '* mix(vec3(1.0), warmPlaster(diffuseColor.rgb), step(0.001, uFloodUltra.x))';
     const tint = theatre ? `(vFlood < 0.0 ? vec3(0.36, 0.82, 1.0) : ${warmHack})` : warmHack;
@@ -317,10 +339,10 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   }` : '';
     const gain = theatre ? 'abs(vFlood)' : zoned ? 'buildingFlood' : 'vFlood';
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>' + nightOnly('uniform float uFloodNight; uniform vec2 uFloodUltra; uniform vec3 uFloodHackColor; varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;' + FAR_FLOOD_GLSL + WARM_PLASTER_GLSL + (theatre ? NIGHT_PAINT_GLSL + ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable;${UPLIGHT_GLSL}${PLASTER_GLSL}${STREET_GLSL}` : '')))
+      .replace('#include <common>', '#include <common>' + nightOnly('varying float vSkyline; varying vec3 vFloodTint; uniform float uFloodNight; uniform vec2 uFloodUltra; uniform vec3 uFloodHackColor; varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;' + FAR_FLOOD_GLSL + WARM_PLASTER_GLSL + (theatre ? NIGHT_PAINT_GLSL + ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable;${UPLIGHT_GLSL}${PLASTER_GLSL}${STREET_GLSL}` : '')))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + nightOnly(theatre ? `{
   // z dálky sílí jen reflektory, ne pouliční lampy u památek bez nasvícení
-  float far = floodFar(length(vViewPosition), uFloodUltra.x);
+  float far = vSkyline * floodFar(length(vViewPosition), uFloodUltra.x);
   // modrá mříž Maiselovy synagogy stojí před průčelím, reflektory na ni nemíří a barva v šeru zešedne
   float coat = 1.0;
   #ifdef USE_COLOR
@@ -336,7 +358,7 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   float face = 1.0 - 0.7 * smoothstep(${mode === 'buildings' || mode === 'blocks' ? '0.35, 0.7' : '0.6, 0.9'}, vFloodN.y) - 0.4 * smoothstep(0.5, 0.9, -vFloodN.y);
   // reflektory stojí po stranách: sousední stěny téže budovy nejsou stejně jasné, hrany a pilíře mají kresbu
   face *= 0.7 + 0.3 * abs(dot(normalize(vFloodN.xz + 1e-4), vec2(0.82, 0.57)));
-${zoned ? '  // tmavší kámen (Národní divadlo) svítí silnější reflektory, bílá omítka Hradu se nepřepálí\n  face *= clamp(2.3 - 2.0 * dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.85, 1.9);\n' : ''}${mode === 'buildings' ? `  // do průchodů reflektory nesvítí, mají vlastní svítidla\n  if ${passageGLSL(PASSAGE_PLASTER)} face = 0.0;\n` : ''}${mode === 'buildings' ? '  // rozsvícené okno je i na nasvícené fasádě jasnější a teplejší než omítka kolem\n  lit *= 1.0 - 0.3 * buildingFlood; litCol.gb *= 1.0 - vec2(0.2, 0.4) * buildingFlood;\n' : ''}  totalEmissiveRadiance += diffuseColor.rgb * ${tint} ${plaster} * (${gain} * uFloodNight * face * ${fade} * ${strength.toFixed(3)} * floodFar(length(vViewPosition), uFloodUltra.x));
+${zoned ? '  // tmavší kámen (Národní divadlo) svítí silnější reflektory, bílá omítka Hradu se nepřepálí\n  face *= clamp(2.3 - 2.0 * dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.85, 1.9);\n' : ''}${mode === 'buildings' ? `  // do průchodů reflektory nesvítí, mají vlastní svítidla\n  if ${passageGLSL(PASSAGE_PLASTER)} face = 0.0;\n` : ''}${mode === 'buildings' ? '  // rozsvícené okno je i na nasvícené fasádě jasnější a teplejší než omítka kolem\n  lit *= 1.0 - 0.3 * buildingFlood; litCol.gb *= 1.0 - vec2(0.2, 0.4) * buildingFlood;\n' : ''}  totalEmissiveRadiance += diffuseColor.rgb * ${tint} ${plaster} * (${gain} * uFloodNight * face * ${fade} * ${strength.toFixed(3)} * vSkyline * floodFar(length(vViewPosition), uFloodUltra.x));
 }`));
   };
   mat.customProgramCacheKey = () => `${prevKey}|flood:${mode}:${strength}:${n}`;

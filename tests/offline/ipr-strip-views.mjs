@@ -48,11 +48,12 @@ export function stripViews(key, terrain) {
     // Všude kromě třetího pohledu bez hausbótu 1359911256 (−381), který kreslí MooredShips jako loď (#1585).
     // Strakova akademie v -2,-1: jen západní báň 754257849. 13 pásů × 16 stran × 2 + 14 za vrchlík + 2 × 18 za zakončení − 12 za původní stěny a jehlan = +454.
     // Průčelí téhož pavilonu +426: čtyři tělesa 40, oblouk 40, lem 20, pilíře a zábradlí 88, okna 2 × 14 a 5 × 42.
-    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 2782],
+    // Mýtnice u Železné lávky má ve třech pohledech jen 70 trojúhelníků těla (30 + 18 + 22), po ořezu tedy −22, −24 a −24 oproti původním domům.
+    [-784, sampleHeight(terrain, -784, -423) + 1.65, -423, [-755, 21, -406], 2760],
     // Stejná západní báň a průčelí 754257849 (+454 a +426), viz rozpis výše.
-    [-788, 34, -425, [-752, 25, -404], 4276],
+    [-788, 34, -425, [-752, 25, -404], 4252],
     // Pohled shora zahrnuje stejnou báň a průčelí 754257849 (+454 a +426).
-    [-725, 67, -434, [-755, 21, -408], 7142, 3],
+    [-725, 67, -434, [-755, 21, -408], 7118, 3],
     [-530, 34, 14, [-503, 14, -4], 229, 1],
   ] : key === '1,-2' ? [
     [846, sampleHeight(terrain, 846, -554) + 1.65, -554, [840, 19, -524], 1586, 2],
@@ -73,9 +74,10 @@ export function stripViews(key, terrain) {
     [-487, 38, 512, [-511, 22, 523], 4773], // tytéž domky mostu Legií (−36)
   ] : key === '-2,0' ? [
     [-893, 7.5, 107, [-929, 16, 131], 5480, 2],
-    [-970, 8, 151, [-940, 16, 131], 7478, 3],
+    // Dům 30619190 po přesunu výlohy z hrany 3 na hranu 2 přidá osm trojúhelníků ve druhém kvadrantu.
+    [-970, 8, 151, [-940, 16, 131], 7486, 3],
     [-899, 56, 167, [-938, 15, 134], 5190, 1],
-    [-530, 34, 14, [-503, 14, -4], 2219, 1],
+    [-530, 34, 14, [-503, 14, -4], 2227, 1],
   ] : key === '0,1' ? [
     [158, sampleHeight(terrain, 158, 737.5) + 1.65, 737.5, [160, 30, 722], 8039, 3],
   ] : key === '0,2' ? [
@@ -85,11 +87,12 @@ export function stripViews(key, terrain) {
   ] : key === '1,0' ? [
     [684, sampleHeight(terrain, 684, 184) + 1.65, 184, [684, 28, 168], 9607, 3],
     // Skleněné kopule haly 839316634–839316637 jsou oblé, 66 bodů obrysu po osmi trojúhelnících navíc (+528 ve třech pohledech, #1412).
-    [661, 38, 158, [686, 31, 159], 14618],
+    // Přesun výlohy z hrany 1 na hranu 2 u 559083029 přidá dva trojúhelníky ve čtvrtém kvadrantu.
+    [661, 38, 158, [686, 31, 159], 14620],
     [707, 38, 158, [682, 31, 159], 11553, 3],
-    [686, 43, 125, [688, 30, 144], 16455],
+    [686, 43, 125, [688, 30, 144], 16457],
     [679, 30, 170, [681, 29, 168.4], 9485, 2],
-    [486, 94, 139, [613, 24, 153], 14795],
+    [486, 94, 139, [613, 24, 153], 14797],
   ] : key === '1,-1' ? [
     // Totéž svatý Kliment 531165814 (−24).
     [545, sampleHeight(terrain, 545, -264) + 1.65, -264, [562, 15, -273], 13735],
@@ -121,12 +124,13 @@ export function stripViews(key, terrain) {
     [-1624, 79, -93, [-1636, 48, -132], 12688],
     [-1520, 60, -104, [-1459, 42, -145], 6209, 2],
   ] : key === '0,0' ? [
-    [8, sampleHeight(terrain, 8, 271) + 1.65, 271, [17, 18, 279], 9227],
+    // Palác Koruna 31776858 má vlastní model, 106 → 902 trojúhelníků (+796, #1412). Z obou míst je zakrytý, test ale počítá celý kvadrant.
+    [8, sampleHeight(terrain, 8, 271) + 1.65, 271, [17, 18, 279], 10023],
     // Bez bloků OSM, které nahradily modely na Staroměstském náměstí (Mariánský sloup, U Kamenného zvonu, radnice).
     // Podloubí v dlaždici (+18 a dům 927500646 +108, #1345), palác Pachtů 12549432 je průchod za plným průčelím (−166, #1595),
     // Prašná brána nahradila i zbylý díl 225234255 (−16, #1412).
     // Trčkovský dům 30825030 přidává 767 trojúhelníků. Týnská škola leží v sousední dlaždici (0,−1), zde bez přírůstku.
-    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 13748],
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 14544],
   ] : key === '-1,0' ? [
     // Totéž pro radnici v této dlaždici.
     // Portikus Richtrova domu (richterPortico.ts) místo dvou pilířků 479303837 a 479303855: dálková podoba přidá 166 až 170 trojúhelníků.
@@ -164,7 +168,9 @@ export function stripViews(key, terrain) {
     // Sedm soklů s arkýři Ústavu (#1411), každý 24 trojúhelníků. OSM 476905442 +11, 476905443 +8, 476905446 +14,
     // 476905448 +16, 476905450, 476905452 a 476905454 po +12 (celkem +85).
     // Portikus 629914929 (#1411): měděný lem, oblejší sloupy s volutami a znak se štítonoši z 469 na 1126 (+657).
-    [-1520, 60, -104, [-1459, 42, -145], 21122],
+    // V Jiřské přibylo 566 trojúhelníků za mříže (396), kamenné kvádry (150) a zeď s krycí deskou (20).
+    // Zábradlí nad zdí v Jiřské (28649): sedm bloků po deseti trojúhelnících (+70, 21 688 → 21 758), ostatní budovy dlaždice beze změny.
+    [-1520, 60, -104, [-1459, 42, -145], 21758],
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

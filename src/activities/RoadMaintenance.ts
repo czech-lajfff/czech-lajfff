@@ -101,10 +101,9 @@ export class RoadMaintenance {
   private activate(kind: MaintenanceKind, route: WorkRoute, pos: MaintenanceShift['truck'], spans: Span[][], clock: number): void {
     const limit = shiftLimit(route.meters, route.roadTime);
     const truck = new Vehicle('van', pos.x, pos.z, pos.h, MAINTENANCE_COLOR, true, undefined, kind);
-    this.vehicles.addVehicle(truck);
-    // Při obnově ještě nemusí být načtený povrch u vozu (hráč může být jinde).
+    // Už kontrola překážek při vložení musí proběhnout na úrovni vybrané vozovky.
+    this.vehicles.addVehicle(truck, pos.y);
     if (pos.tunnelId !== undefined) this.vehicles.restoreParkedBore(truck, pos.tunnelId);
-    else truck.pos.y = pos.y;
     const mode = modeFor(truck);
     const mission = MissionRunner.accept(MissionRunner.offer({
       id: ID, kind: 'maintenance', objectives: [{ kind: 'coverage', minimum: MIN_COVERAGE, maxSpeed: SUBMIT_SPEED }],

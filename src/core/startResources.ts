@@ -12,8 +12,10 @@ export const START_IDLE_MS = 10_000;
 export const SUPPLEMENT_IDLE_MS = 4_000;
 const SUPPLEMENT_ATTEMPTS = 2;
 
-function fetchError(label: NetworkLabel, status: number): Error {
-  return new Error(`${networkLabel(label)}: HTTP ${status}`);
+export class StartHttpError extends Error {
+  constructor(readonly label: NetworkLabel, readonly status: number) {
+    super(`${networkLabel(label)}: HTTP ${status}`);
+  }
 }
 
 function fetchBytes(url: string, label: NetworkLabel, cache: RequestCache | undefined, fetchImpl: FetchImpl, signal: AbortSignal, idleMs = START_IDLE_MS) {
@@ -24,7 +26,7 @@ function fetchBytes(url: string, label: NetworkLabel, cache: RequestCache | unde
 export function startFetchBuffer(url: string, label: NetworkLabel, fetchImpl: FetchImpl = fetch): Promise<ArrayBuffer> {
   return loadStart(label, async (signal) => {
     const result = await fetchBytes(url, label, undefined, fetchImpl, signal);
-    if (!result.ok) throw fetchError(label, result.status);
+    if (!result.ok) throw new StartHttpError(label, result.status);
     return result.bytes!;
   }, { timeoutMs: null });
 }
@@ -33,7 +35,7 @@ export function startFetchBuffer(url: string, label: NetworkLabel, fetchImpl: Fe
 export function startFetchJson<T>(url: string, label: NetworkLabel, cache: RequestCache = 'default', fetchImpl: FetchImpl = fetch): Promise<T> {
   return loadStart(label, async (signal) => {
     const result = await fetchBytes(url, label, cache, fetchImpl, signal);
-    if (!result.ok) throw fetchError(label, result.status);
+    if (!result.ok) throw new StartHttpError(label, result.status);
     return decodeFetchJson<T>(result.bytes!);
   }, { timeoutMs: null });
 }

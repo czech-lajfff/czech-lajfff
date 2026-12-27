@@ -57,7 +57,7 @@ There are separate volume controls for everything together, effects, city noise 
 ## Rules, weather and language
 
 - **Driving mode:** With fines or Free driving. This only affects Real life mode; see the [driving rules](../postupy/vozidla.md#fines-and-points).
-- **Weather source:** Real, as in Prague now or Based on climate. The second option [downloads nothing](../data/soukromi.md#what-the-simulation-connects-to).
+- **Weather source:** Real, as in Prague now or Based on climate. The second option [does not download the weather](../data/soukromi.md#what-the-simulation-connects-to).
 - **Interface language:** Czech or English. Public transport announcements and proper names stay in Czech.
 
 ## Restore the defaults

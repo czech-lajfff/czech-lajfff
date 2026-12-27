@@ -1,6 +1,9 @@
 // Čistá logika dopravní AI (bez three.js): model řidiče IDM, hustota provozu, volba odbočení, pruhy a přednost.
 import type { WeatherType } from '../city/weatherModel';
 
+/** Vozidlo jedoucí rychleji než tato mez (m/s) už nestojí. */
+export const MOVING = 0.5;
+
 /** parametry modelu IDM (Intelligent Driver Model) */
 export const IDM = { accel: 1.6, brake: 3.0, minGap: 2.2, headway: 1.3, delta: 4 };
 

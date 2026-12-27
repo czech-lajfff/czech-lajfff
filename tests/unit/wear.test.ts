@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { BODIES, cutParts } from '../../src/people/archetypes';
 import { COUNTRY_LOOKS, SLEEVE_TONES, bodyOf, distinguishNeighbours, generatePerson, type DressWeather, type PersonLook, type VisitorCountry } from '../../src/people/generator';
@@ -93,11 +94,13 @@ describe('osobní styl', () => {
     inside.forEach((l, i) => { const a = l.wear!, b = out[i].wear!; if (a.head) expect(b.head === 'hood' || b.head === 'parka' || b.head === a.head).toBe(true); if (a.scarf !== null) expect(a.scarf).toBe(b.scarf); });
     inside.forEach((l, i) => { expect(l.outfit.top).toBe(out[i].outfit.top); expect(l.palette[PART.TOP]).toBe(out[i].palette[PART.TOP]); expect(l.wear!.gloves).toBeNull(); });
   });
-  it('uvnitř se lidé oblékají podle ročního období venku: v zimě dlouhý rukáv a svetr, v létě beze změny', () => {
+  describe('uvnitř se lidé oblékají podle ročního období venku: v zimě dlouhý rukáv a svetr, v létě beze změny', () => {
     const room = (month: number, more: Partial<DressWeather> = {}, why?: Occasion) => crowd({ temp: 21, indoors: true, month, ...more }, 3000, why);
     const top = (l: PersonLook) => l.outfit.top, outer = (l: PersonLook) => top(l) === 'jacket' || top(l) === 'coat';
-    for (const month of [11, 12, 1, 2, 3]) {
-      const people = room(month);
+    let december: PersonLook[];
+    const winter = () => december ??= room(12);
+    it.each([11, 12, 1, 2, 3])('zimní oblečení v měsíci %i', month => {
+      const people = month === 12 ? winter() : room(month);
       for (const l of people) {
         expect(top(l)).not.toBe('tshirt'); expect(['shorts', 'dress']).not.toContain(l.outfit.bottom); expect(l.outfit.winter).toBe(false);
         expect(l.palette[PART.SLEEVE]).not.toBe(l.palette[PART.SKIN]); expect(l.palette[PART.SHIN]).not.toBe(l.palette[PART.SKIN]);
@@ -106,28 +109,33 @@ describe('osobní styl', () => {
       expect(share(people, (l) => top(l) === 'sweater')).toBeGreaterThan(0.35);
       expect(share(people, outer)).toBeGreaterThan(0.1); expect(share(people, outer)).toBeLessThan(0.25);
       expect(share(room(month, { staff: true }), outer)).toBe(0);
-    }
-    expect(share(room(7), (l) => top(l) === 'tshirt')).toBeGreaterThan(0.4);
-    expect(share(room(10), (l) => top(l) === 'tshirt')).toBeLessThan(0.2);
-    // stejný člověk; v kanceláři ani v pracovním ho měsíc nesvlékne, běžec v hale zůstává v tričku
-    const july = room(7); room(12).forEach((l, i) => expect([l.body, l.scale]).toEqual([july[i].body, july[i].scale]));
-    for (const why of ['office', 'work'] as const) expect(share(room(12, {}, why), (l) => top(l) === 'tshirt')).toBe(0);
-    expect(share(room(12, {}, 'run').filter((l) => l.wear!.occasion === 'run'), (l) => top(l) === 'tshirt')).toBe(1);
+    });
+    it('letní a podzimní oblečení, postava a úbor podle činnosti', () => {
+      const july = room(7);
+      expect(share(july, (l) => top(l) === 'tshirt')).toBeGreaterThan(0.4);
+      expect(share(room(10), (l) => top(l) === 'tshirt')).toBeLessThan(0.2);
+      // stejný člověk; v kanceláři ani v pracovním ho měsíc nesvlékne, běžec v hale zůstává v tričku
+      winter().forEach((l, i) => expect([l.body, l.scale]).toEqual([july[i].body, july[i].scale]));
+      for (const why of ['office', 'work'] as const) expect(share(room(12, {}, why), (l) => top(l) === 'tshirt')).toBe(0);
+      expect(share(room(12, {}, 'run').filter((l) => l.wear!.occasion === 'run'), (l) => top(l) === 'tshirt')).toBe(1);
+    });
   });
-  it('kdo za deště nemá deštník, má skoro vždy bundu s kapucí, i v zimě a jako jednoduchá postava', () => {
+  it.each([
+    { temp: 3, month: 12, rain: 0.6 }, { temp: 2, month: 1, rain: 0.5 },
+    { temp: 10, month: 10, rain: 0.8 }, { temp: 17, month: 6, rain: 0.8 },
+  ])('kdo za deště nemá deštník, má skoro vždy bundu s kapucí, i v zimě a jako jednoduchá postava (měsíc $month)', w => {
     const hooded = (l: PersonLook) => l.wear!.head === 'hood' || l.wear!.head === 'parka', formal = ['office', 'evening'];
-    for (const w of [{ temp: 3, month: 12, rain: 0.6 }, { temp: 2, month: 1, rain: 0.5 }, { temp: 10, month: 10, rain: 0.8 }, { temp: 17, month: 6, rain: 0.8 }]) {
-      const wet = crowd({ ...w, umbrella: false }), dry = crowd(w), held = crowd({ ...w, umbrella: true });
-      expect(share(wet, hooded)).toBeGreaterThan(0.85); expect(share(wet, hooded)).toBeLessThan(0.96);
-      expect(held).toEqual(dry); // kdo deštník má, vypadá jako dosud
-      for (const [i, l] of wet.entries()) {
-        expect([l.body, l.scale, l.palette[PART.SKIN], l.wear!.bag]).toEqual([dry[i].body, dry[i].scale, dry[i].palette[PART.SKIN], dry[i].wear!.bag]);
-        if (hooded(l)) { expect(l.palette[PART.ACCENT]).toBe(l.palette[PART.TOP]); expect(cutParts(l.cut).cap).toBe(true); }
-      }
-      for (const why of ['work', 'school'] as const) for (const l of crowd({ ...w, umbrella: false }, 600, why)) if (hooded(l)) expect(l.wear!.headColor).toBe(l.palette[PART.TOP]);
-      for (const why of formal as Occasion[]) for (const l of crowd({ ...w, umbrella: false }, 600, why)) if (l.outfit.top === 'coat') expect(hooded(l)).toBe(false);
+    const wet = crowd({ ...w, umbrella: false }), dry = crowd(w), held = crowd({ ...w, umbrella: true });
+    expect(share(wet, hooded)).toBeGreaterThan(0.85); expect(share(wet, hooded)).toBeLessThan(0.96);
+    expect(held).toEqual(dry); // kdo deštník má, vypadá jako dosud
+    for (const [i, l] of wet.entries()) {
+      expect([l.body, l.scale, l.palette[PART.SKIN], l.wear!.bag]).toEqual([dry[i].body, dry[i].scale, dry[i].palette[PART.SKIN], dry[i].wear!.bag]);
+      if (hooded(l)) { expect(l.palette[PART.ACCENT]).toBe(l.palette[PART.TOP]); expect(cutParts(l.cut).cap).toBe(true); }
     }
-    // v suchu, pod střechou a v horkém dešti se nic nemění
+    for (const why of ['work', 'school'] as const) for (const l of crowd({ ...w, umbrella: false }, 600, why)) if (hooded(l)) expect(l.wear!.headColor).toBe(l.palette[PART.TOP]);
+    for (const why of formal as Occasion[]) for (const l of crowd({ ...w, umbrella: false }, 600, why)) if (l.outfit.top === 'coat') expect(hooded(l)).toBe(false);
+  });
+  it('bez deštníku v suchu, pod střechou a v horkém dešti se nic nemění', () => {
     for (const w of [OCT, { ...OCT, rain: 0.8, sheltered: true }, { temp: 21, month: 12, rain: 0.8, indoors: true }]) expect(crowd({ ...w, umbrella: false }, 800)).toEqual(crowd(w, 800));
     expect(share(crowd({ temp: 29, month: 7, rain: 0.8, umbrella: false }), (l) => l.outfit.top === 'jacket')).toBeLessThan(0.1);
   });
@@ -194,11 +202,16 @@ describe('hosté podle země a podobné tváře', () => {
       expect(new Set(l.map((p) => p.palette[PART.SKIN])).size).toBeGreaterThan(3); expect(new Set(l.map((p) => p.palette[PART.HAIR])).size).toBeGreaterThan(4);
     }
   });
-  it('podobné tváře: tentýž člověk vždy, náhodná dvojice málokdy, oblečení nerozhoduje', () => {
+  preparedTest('podobné tváře: tentýž člověk vždy, náhodná dvojice málokdy, oblečení nerozhoduje', 4, function* () {
     const a = from().slice(0, 400);
+    yield;
     a.forEach((l, i) => expect(similarFaces(l, generatePerson(i, JAN, undefined, 'centre'))).toBe(true));
     let same = 0, n = 0;
-    for (let i = 0; i < a.length; i++) for (let j = 0; j < i; j++) { n++; if (similarFaces(a[i], a[j])) same++; expect(similarFaces(a[j], a[i])).toBe(similarFaces(a[i], a[j])); }
+    for (let i = 0; i < a.length; i++) {
+      // dvojic přibývá s druhou mocninou, tři díly jsou podobně velké
+      if (i === 0 || i === 230 || i === 325) yield;
+      for (let j = 0; j < i; j++) { n++; if (similarFaces(a[i], a[j])) same++; expect(similarFaces(a[j], a[i])).toBe(similarFaces(a[i], a[j])); }
+    }
     expect(same).toBeGreaterThan(0); expect(same / n).toBeLessThan(0.02);
   });
 });
@@ -258,18 +271,21 @@ describe('cestující v metru', () => {
 
 describe('pracovní oděvy', () => {
   const NOV = { temp: 7, month: 11 }, DEEP = { temp: -4, month: 1 };
-  it('jen dospělí, montérky mají jednu barvu, stavba a úklid reflexní pruhy', () => {
+  preparedTest('jen dospělí, montérky mají jednu barvu, stavba a úklid reflexní pruhy', 2, function* () {
     const seen = new Map<string, number>();
-    for (let seed = 0; seed < 3000; seed++) for (const w of [JUL, NOV, DEEP]) {
-      const p = generatePerson(seed, w, undefined, 'local', 'work'), trade = p.wear!.trade;
-      expect(trade !== undefined).toBe(BODIES[p.body].kind === 'adult');
-      if (!trade) { expect(p).toEqual(generatePerson(seed, w)); continue; }
-      seen.set(trade, (seen.get(trade) ?? 0) + 1);
-      expect(p.outfit.bottom).toBe('trousers'); expect(p.palette[PART.SHIN]).toBe(p.palette[PART.BOTTOM]);
-      expect(KITS[trade].top).toContain(p.palette[PART.TOP]);
-      if (trade === 'craft') expect(p.palette[PART.BOTTOM]).toBe(p.palette[PART.TOP]);
-      expect(tradeGear(p.wear)?.hivis).toBe(trade === 'builder' || trade === 'cleaner' ? 'vest' : undefined);
-      expect(generatePerson(seed, NOV, undefined, 'local', 'work').wear!.trade).toBe(trade);
+    for (let seed = 0; seed < 3000; seed++) {
+      if (seed === 1000 || seed === 2000) yield;
+      for (const w of [JUL, NOV, DEEP]) {
+        const p = generatePerson(seed, w, undefined, 'local', 'work'), trade = p.wear!.trade;
+        expect(trade !== undefined).toBe(BODIES[p.body].kind === 'adult');
+        if (!trade) { expect(p).toEqual(generatePerson(seed, w)); continue; }
+        seen.set(trade, (seen.get(trade) ?? 0) + 1);
+        expect(p.outfit.bottom).toBe('trousers'); expect(p.palette[PART.SHIN]).toBe(p.palette[PART.BOTTOM]);
+        expect(KITS[trade].top).toContain(p.palette[PART.TOP]);
+        if (trade === 'craft') expect(p.palette[PART.BOTTOM]).toBe(p.palette[PART.TOP]);
+        expect(tradeGear(p.wear)?.hivis).toBe(trade === 'builder' || trade === 'cleaner' ? 'vest' : undefined);
+        expect(generatePerson(seed, NOV, undefined, 'local', 'work').wear!.trade).toBe(trade);
+      }
     }
     expect([...seen.keys()].sort()).toEqual(['builder', 'cleaner', 'craft', 'kitchen']);
   });

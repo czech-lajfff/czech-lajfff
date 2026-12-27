@@ -1,3 +1,4 @@
+import { collectorGLSL } from '../../transit/tramWireHeight';
 // Povrchy vozidel Ultra v jednom shaderu: lak s čirou vrstvou a kovovými vločkami, sklo, chrom, guma, svítilny, SPZ.
 // Číslo materiálu nese vrchol (`aMat`), barvu laku a stav světel vůz. V laku a skle se zrcadlí obloha ze společné mapy
 // odlesků (docs/ULTRA.md) a před ní pomyslná ulice s okny, která se při jízdě posouvá; mapa sama domy kolem vozu nezná.
@@ -180,6 +181,7 @@ if (aWheel.w > 0.0) { int wi = int(getIndirectIndex(gl_DrawID)); carSc = texelFe
   if (aWheel.w < ${(1.5 / WHEEL_SCALE).toFixed(4)}) carSc.xy = texelFetch(uCarDamage, ivec2(wi, 8), 0).xy;
   objectNormal = carWheel(objectNormal, carSc); }`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
+${collectorGLSL}
 if (aWheel.w > ${(3.5 / WHEEL_SCALE).toFixed(4)}) {
   // dveře MHD: křídlo se nejdřív vysune z boku, pak odjede podél něj
   float open = texelFetch(uCarDamage, ivec2(int(getIndirectIndex(gl_DrawID)), 7), 0).w;

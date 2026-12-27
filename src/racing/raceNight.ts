@@ -1,5 +1,6 @@
 // Jeden noční sraz a závod ve scéně (#1144): auta a lidé na parkovišti, domluva, rošt, soupeři v provozu, výsledek.
 // Modul se stahuje až u srazu (NightRaces.ts). Soupeř je běžné `Vehicle`, takže ho vidí provoz i hráčovo auto.
+import { roadSurface } from '../missions/roadSurface';
 import { angleDiff, clamp, mulberry32 } from '../core/util';
 import type { Interaction } from '../core/ctx';
 import { fmtDist, fmtMoney, t, type TKey } from '../i18n';
@@ -39,7 +40,7 @@ const CAST: readonly { persona: Persona; body: CarBody; color: string }[] = [
 const POSES: Record<Pose, PersonState> = { stand: STATE.STAND, wait: STATE.WAIT, point: STATE.POINT, wave: STATE.WAVE };
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
-interface Deal { kind: RaceKind; tier: number; route: RaceRoute; track: RaceTrack; field: number; left: number }
+interface Deal { kind: RaceKind; tier: number; route: RaceRoute; track: RaceTrack; field: number; gridHeight: (p: { x: number; z: number }) => number; left: number }
 interface Rolling { v: Vehicle; r: Rival; id: string; x: number; z: number }
 interface Run {
   deal: Deal; id: string; st: RaceState; car: Vehicle; rolling: Rolling[]; rnd: () => number;
@@ -125,10 +126,10 @@ export class RaceNight {
     this.host.law().meetStarted({ id: meet.site.id, x: meet.site.x, z: meet.site.z, people: this.group.size });
   }
 
-  private spawnCar(x: number, z: number, h: number, color: string, body: CarBody): Vehicle {
+  private spawnCar(x: number, z: number, h: number, color: string, body: CarBody, y?: number): Vehicle {
     const v = new Vehicle('car', x, z, h, color, true, body);
     v.queueOnly = true;
-    this.host.vehicles.addVehicle(v);
+    this.host.vehicles.addVehicle(v, y);
     return v;
   }
 
@@ -315,11 +316,13 @@ export class RaceNight {
     if (!g || !route || this.busy || this.raided) return;
     const track = new RaceTrack(g, route), field = TIERS[tier].rivals + 1, slot = gridSlot(track, 0, field), at = track.at(slot.s, slot.lat);
     const p = this.host.ctx.player.pos;
-    this.deal = { kind, tier, route, track, field, left: 420 + Math.hypot(at.x - p.x, at.z - p.z) / 6 };
+    // Rošt leží na první hraně. Značka i všichni soupeři patří na její úroveň.
+    const gridHeight = (p: { x: number; z: number }) => roadSurface(this.host.ctx.collision, g, route.steps[0].edge, p).y;
+    this.deal = { kind, tier, route, track, field, gridHeight, left: 420 + Math.hypot(at.x - p.x, at.z - p.z) / 6 };
     // příští domluva nabídne jinou trasu
     this.routes.delete(kind);
     this.host.maps.setMissionPoint('nightRace', { x: at.x, z: at.z, keep: true, get label() { return t('nightRace.start'); } });
-    this.marker.showSlot(at.x, this.ground(at.x, at.z), at.z, at.h);
+    this.marker.showSlot(at.x, gridHeight(at), at.z, at.h);
     this.host.ctx.hud.notify(t('nightRace.dealt'), 'good', 7000);
   }
 
@@ -345,7 +348,7 @@ export class RaceNight {
       const w = this.host.surface();
       for (let i = 1; i < d.field; i++) {
         const c = CAST[(i - 1 + this.host.book.starts) % CAST.length], q = gridSlot(d.track, i, d.field), o = d.track.at(q.s, q.lat);
-        const v = this.spawnCar(o.x, o.z, o.h, c.color, c.body);
+        const v = this.spawnCar(o.x, o.z, o.h, c.color, c.body, d.gridHeight(o));
         v.wasDriven = v.engineOn = true;
         const r = newRival(d.track, v.carSpec!, c.persona, TIERS[d.tier].skill, q.lat, q.s, w);
         const roll = { v, r, id: `${c.persona}${i}`, x: o.x, z: o.z };

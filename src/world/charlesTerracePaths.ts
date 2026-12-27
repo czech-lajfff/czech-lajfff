@@ -1,3 +1,5 @@
+import { EDGE, type RoadGraphData } from '../data/roadCodec.mjs';
+import type { StairRun } from './charlesLayout';
 import type { RoadRec, TileData } from '../data/types';
 
 /** Jen pro běžný pás ve workeru. Západní konce obou pěšin, schody
@@ -20,10 +22,38 @@ export function fitCharlesTerracePaths(tile: Pick<TileData, 'tx' | 'tz' | 'roads
   }
 }
 
+// Pořadí ramen a podest ve stairRuns. OSM vede horní spojku opačným směrem.
+const kampaWays = [93486560, 494691191, 494691190, 93484478, 494691189, 494691188, 93484357];
+
 /** Pouze pro chodce. Nad vyříznutým svahem potřebují výšku desky
  * i na pěšinách, které v OSM nemají značku bridge. */
-export function charlesPedestrianPaths(key: string, roads: RoadRec[]): RoadRec[] {
+export function charlesPedestrianPaths(key: string, roads: RoadRec[], stairs?: readonly StairRun[]): RoadRec[] {
   if (key !== '-2,0') return roads;
-  return roads.map(r => r.id === 26937453 || r.id === 30824631 || r.id === 253791777 || r.id === 253791778
-    ? { ...r, bridge: 1 as const } : r);
+  return roads.map(r => {
+    // Model schodů je odsunutý od parapetu. Původní trasa by vedla pod vyšším ramenem.
+    const run = stairs?.[kampaWays.indexOf(r.id)];
+    if (run) {
+      const p = r.id === 93484357 ? [run.bx, run.bz, run.ax, run.az] : [run.ax, run.az, run.bx, run.bz];
+      return { ...r, p: new Float32Array(p), bridge: 1 as const };
+    }
+    if (r.id === 93486516 && stairs?.length) {
+      const p = r.p.slice();
+      p[0] = stairs[0].ax;
+      p[1] = stairs[0].az;
+      return { ...r, p };
+    }
+    return r.id === 26937453 || r.id === 30824631 || r.id === 253791777 || r.id === 253791778
+      ? { ...r, bridge: 1 as const } : r;
+  });
+}
+
+/** Branka v severní zdi je zavřená. Zbytek pěšiny 26937453 vede po vyhlídce. */
+export function closeCharlesGate({ ways, edges, nodes }: RoadGraphData) {
+  const way = ways.id.indexOf(26937453);
+  if (way < 0) return;
+  for (let e = 0; e < edges.way.length; e++) {
+    if (edges.way[e] !== way) continue;
+    const a = nodes.z[edges.a[e]], b = nodes.z[edges.b[e]];
+    if (Math.min(a, b) < 146.38 && Math.max(a, b) > 146.38) edges.flags[e] &= ~EDGE.FOOT;
+  }
 }

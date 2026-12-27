@@ -86,7 +86,29 @@ describe('kvalita nočních scénářů', () => {
   const base = 'http://localhost:5173/?lang=cs#start';
   const nightly = 'org/repo/.github/workflows/nightly.yml@refs/heads/main';
 
-  it('v nočním jobu nastaví medium a zachová výjimku pro atrakce', async () => {
+  it.each([
+    ['long-e2e', base, 'http://localhost:5173/?lang=cs&quality=medium#start'],
+    ['long-e2e', 'http://localhost:5173/?quality=low', 'http://localhost:5173/?quality=low'],
+    ['browser', base, base],
+  ])('atrakce otevřou v %s správnou adresu pro %s', async (job, url, expected) => {
+    vi.stubEnv('GITHUB_JOB', job);
+    vi.stubEnv('GITHUB_WORKFLOW_REF', nightly);
+    vi.stubEnv('GAME_URL', url);
+    vi.stubEnv('DEBUG', 'test'); // Bez prohlížeče nepotřebujeme dočasný soubor pro stderr.
+    const browser = await import('../lib/browser.mjs');
+    const stop = new Error('Zastaveno při navigaci');
+    const goto = vi.fn().mockRejectedValue(stop);
+    vi.spyOn(browser, 'launchBrowser').mockResolvedValue({ newPage: async () => ({ on() {}, goto }) });
+    vi.doMock('node:fs', () => ({ mkdirSync() {} }));
+    try {
+      await expect(import('../lib/attractions.mjs')).rejects.toBe(stop);
+      expect(goto).toHaveBeenCalledWith(expected);
+    } finally {
+      vi.doUnmock('node:fs');
+    }
+  });
+
+  it('v nočním běhu nastaví medium a zachová výslovnou volbu kvality', async () => {
     vi.stubEnv('GITHUB_JOB', 'long-e2e');
     vi.stubEnv('GITHUB_WORKFLOW_REF', nightly);
     vi.stubEnv('GAME_URL', base);

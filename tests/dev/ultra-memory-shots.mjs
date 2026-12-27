@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForPhotoReady } from '../lib/photo-ready.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 
@@ -47,10 +48,8 @@ try {
         g.setSettings(applyPreset(g.settings, q));
         await g.view.ready;
       }, quality);
-      await page.waitForFunction(q => {
-        const g = window.game, p = g.player.pos;
-        return g.view.ultra === (q === 'ultra') && !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.terrain.uploading;
-      }, quality);
+      await page.waitForFunction(q => window.game.view.ultra === (q === 'ultra'), quality);
+      await waitForPhotoReady(page, { timeoutMs: 120_000 * T });
       await page.evaluate(() => window.game.waitSim(0.3));
       paused = true;
       await pending;

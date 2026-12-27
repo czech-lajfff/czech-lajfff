@@ -79,6 +79,11 @@ try {
   if (process.env.POLICE_CHECK_SHOT) await page.screenshot({ path: process.env.POLICE_CHECK_SHOT });
   await page.getByRole('button', { name: /Uložit pokutu/ }).click();
   const wage = await page.evaluate(paid => ({ earned: window.game.economy.money - paid, pay: window.game.missions.ratings.police?.pay, stars: window.game.missions.ratings.police?.stars }), paid);
+  assert.equal(wage.stars, 4, 'Jeden chybný postup musí ubrat jednu hvězdu.');
+  if (process.env.POLICE_RESULT_SHOT) {
+    await page.getByText(/Hodnocení 4\/5 · chybný postup/).first().waitFor({ timeout: 20000 });
+    await page.screenshot({ path: process.env.POLICE_RESULT_SHOT });
+  }
   assert.ok(wage.earned === wage.pay && wage.earned < 200, 'Do výplaty patří mzda za čas, ne pokuta: ' + JSON.stringify(wage));
   assert.equal(await page.evaluate(() => window.game.missions.ratings.police?.completed), 1,
     'Dokončená silniční kontrola se musí zapsat do policejní kariéry.');

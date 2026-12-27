@@ -21,6 +21,7 @@ export interface TouchState {
   textF?: string;
   /** pilot může ještě zahájit dřívější přistání */
   canLand?: boolean;
+  canSkipStop?: boolean;
   /** míč u hráče, takže lze zahájit nabíjení střely */
   canShoot?: boolean;
   /** foťák zapnutý: 📷 vyfotí, ⏸ (Esc) foťák zavře, proto ukazuje ✕ */
@@ -113,8 +114,8 @@ const TOP: Btn[] = [
 ];
 
 /** Tlačítka, která jsou v daném stavu vidět. */
-export function visibleButtons(s: Pick<TouchState, 'ctx' | 'canView' | 'bmxSite' | 'canLand'>): string[] {
-  const offered: Record<string, boolean | undefined> = { view: s.canView, 'bmx-mount': s.bmxSite, balloonLand: s.canLand };
+export function visibleButtons(s: Pick<TouchState, 'ctx' | 'canView' | 'bmxSite' | 'canLand' | 'canSkipStop'>): string[] {
+  const offered: Record<string, boolean | undefined> = { view: s.canView, 'bmx-mount': s.bmxSite, balloonLand: s.canLand, skip: s.canSkipStop };
   return [...BUTTONS, ...TOP].filter((b) => b.ctx.includes(s.ctx) && (!(b.id in offered) || !!offered[b.id])).map((b) => b.id);
 }
 
@@ -216,6 +217,7 @@ export class TouchControls {
       e.preventDefault();
       e.stopPropagation();
       el.setPointerCapture?.(e.pointerId);
+      this.input.markDevice('touch');
       el.classList.add('down');
       if (b.toggle) {
         if (this.toggled.has(b.id)) this.toggled.delete(b.id); else this.toggled.add(b.id);
@@ -356,7 +358,7 @@ export class TouchControls {
       if (!play) { this.resetStick(); this.release(); this.looks.clear(); }
       this.sync();
     }
-    const offer = `${s.ctx}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}`;
+    const offer = `${s.ctx}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}|${!!s.canSkipStop}`;
     if (offer !== this.offer) {
       this.offer = offer;
       const visible = new Set(visibleButtons(s));

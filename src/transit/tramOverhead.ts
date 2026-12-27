@@ -11,7 +11,8 @@ import { railAxis, type Axis, type RailHit, type SeatMemory } from './tramSeat';
 import type { Polyline } from '../core/util';
 import { TramWireContinuity } from './tramWireContinuity';
 import { subdivideTerrainWire } from './tramWireSubdivision';
-import { CONTACT_HEIGHT } from './tramWireHeight';
+import { prubeznaTracks, inPrubezna } from '../world/prubezna';
+import { belowVyton, contactHeight } from './tramWireHeight';
 import { sampleHeight } from '../world/heightfield';
 import { retryDelay } from '../world/tileRetry';
 
@@ -135,11 +136,11 @@ export class TramOverhead {
     const lines: Wire[] = [];
     const grid = this.approaches && this.ctx.terrain.stefanikGrid;
     for (const rail of t.data.rails)
-      if (rail.t === 'tram' && (!rail.tunnel || vysehradWays.has(rail.id))) {
+      if (rail.t === 'tram' && (!rail.tunnel || vysehradWays.has(rail.id) || prubeznaTracks.has(rail.id))) {
         const p = rail.p,
           legii = legiiRails.has(rail.id),
           deck = this.approaches?.rail(rail),
-          height = (x: number, z: number) => (deck?.(x, z) ?? this.wireGround(x, z, legii || !!rail.bridge)) + CONTACT_HEIGHT;
+          height = (x: number, z: number) => (deck?.(x, z) ?? this.wireGround(x, z, legii || !!rail.bridge)) + contactHeight(x,z);
         let a: Point = [p[0], height(p[0], p[1]), p[1]];
         for (let i = 2; i < p.length; i += 2) {
           const x = p[i - 2],
@@ -147,7 +148,7 @@ export class TramOverhead {
             dx = p[i] - x,
             dz = p[i + 1] - z,
             // Tětiva dlouhá 10 m by přetáhla tramvaj přes zlom u mýtnice.
-            short = legii && (x < -930 || p[i] < -930 || x > -640 || p[i] > -640),
+            short = inPrubezna(x,z) || (Math.abs(x + 440) < 90 && Math.abs(z - 2256) < 90) || legii && (x < -930 || p[i] < -930 || x > -640 || p[i] > -640),
             steps = Math.ceil(Math.hypot(dx, dz) / (short ? 1 : STEP));
           for (let j = 1; j <= steps; j++) {
             const bx = x + (dx * j) / steps,
@@ -179,7 +180,8 @@ export class TramOverhead {
       const dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz;
       if (!l2 || (dx * sx + dz * sz) ** 2 < 0.7 * l2) continue;
       const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / l2));
-      const hit = { x: a[0] + t * dx, z: a[2] + t * dz, y: a[1] + (b[1] - a[1]) * t - CONTACT_HEIGHT };
+      const px = a[0] + t * dx, pz = a[2] + t * dz;
+      const hit = { x: px, z: pz, y: a[1] + (b[1] - a[1]) * t - contactHeight(px,pz) };
       if ((hit.x - x) ** 2 + (hit.z - z) ** 2 < 9 && Math.abs(hit.y - y) < 2.5) out.push(hit);
     }
     return out;
@@ -263,7 +265,9 @@ export class TramOverhead {
           bridge = !!(f & 8),
           deck = this.approaches?.support(t, m, i),
           y = deck?.(x, z) ?? this.wireGround(x, z, bridge),
-          top = y + CONTACT_HEIGHT;
+          top = y + contactHeight(x, z);
+        if (belowVyton(x,z)) continue;
+        if (inPrubezna(x,z) && this.ctx.collision.bridges?.prubezna?.underside(x,z) != null) continue;
         const near = (x - cam.x) ** 2 + (top - cam.y) ** 2 + (z - cam.z) ** 2 < (WIRE_FAR + MOVE) ** 2;
         const ox = bx + m[i + 2] / 10,
           oz = bz + m[i + 3] / 10;
@@ -292,7 +296,7 @@ export class TramOverhead {
         if (!(f & 4)) anchor(b, !!(f & 2));
         if (!near) continue;
         let c: Point = [x, top + 0.24, z],
-          o: Point = [ox, (deck?.(ox, oz) ?? this.wireGround(ox, oz, bridge)) + CONTACT_HEIGHT + 0.24, oz];
+          o: Point = [ox, (deck?.(ox, oz) ?? this.wireGround(ox, oz, bridge)) + contactHeight(ox,oz) + 0.24, oz];
         if ((a[0] - o[0]) ** 2 + (a[2] - o[2]) ** 2 < (a[0] - x) ** 2 + (a[2] - z) ** 2) [c, o] = [o, c];
         if (f & 4) {
           const base: Point = [a[0], c[1], a[2]];

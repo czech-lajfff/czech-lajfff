@@ -1,3 +1,4 @@
+import { beginWait, reportWaitFailure } from '../lib/wait-diagnostics.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
 // Test MHD a vlaků (větev E): přívoz v sezóně a hlášení mimo sezónu, trolejbus s vedením, noční tramvaj a zavřené
 // metro, vlak mezi dvěma nádražími s odjezdovou tabulí, vlak na koleji z OSM na jednokolejce i dvoukolejce (#116),
@@ -34,7 +35,15 @@ await page.evaluate(() => {
   g.hud.notify = (t, k, ms) => { window.__notes.push(t); n(t, k, ms); };
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
-const simWait = (seconds) => ev(s => window.game.waitSim(s), seconds);
+const simWait = async (seconds) => {
+  const since = performance.now();
+  try {
+    await ev(beginWait, seconds);
+  } catch (error) {
+    await reportWaitFailure(page, `waitSim(${seconds})`, since, error);
+    throw error;
+  }
+};
 const shot = (n) => captureScreenshot(page, { path: `${out}/transit-${n}.png` });
 const log = (...a) => console.log(...a);
 const fails = [];
@@ -184,13 +193,22 @@ await simWait(0.05);
 await shot('train-ride');
 const arrived = await ev(async () => {
   const g = window.game;
-  // jako hráč: Tab přeskočí jízdu na další zastávku
-  const deadline = performance.now() + 300_000;
-  while (g.transitSys.riding && performance.now() < deadline) {
-    const c = g.transitSys.riding;
-    if (!g.fading && c.dwell <= 0 && c.speed > 3) g.input.press('Tab');
-    await g.waitSim(0.05);
-  }
+  // Při pauze se waitSim nemusí vrátit. Jedna lhůta platí pro celou jízdu.
+  let timer;
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(true), 300_000); });
+  try {
+    while (g.transitSys.riding) {
+      const c = g.transitSys.riding;
+      // Jako hráč: Tab přeskočí jízdu na další zastávku.
+      if (!g.fading && c.dwell <= 0 && c.speed > 3) g.input.press('Tab');
+      if (await Promise.race([g.waitSim(0.05), limit])) {
+        const stop = c.line.variant.stops[c.stoppedAt >= 0 ? c.stoppedAt : c.next];
+        throw new Error('Vypršel čas jízdy vlakem: ' + JSON.stringify({
+          line: c.line.route.short, stop: stop?.name ?? null, speed: c.speed, dwell: c.dwell,
+        }));
+      }
+    }
+  } finally { clearTimeout(timer); }
   return { riding: !!g.transitSys.riding, mode: g.player.mode, pos: [Math.round(g.player.pos.x), Math.round(g.player.pos.z)], temp: g.transitSys.cars.filter((c) => c.temp).length };
 });
 const trainNotes = await notes();
@@ -270,7 +288,7 @@ check('provoz vidí řízenou tramvaj včetně délky soupravy', await ev(() => 
 /** ovládání přes klávesy: dveře, jízda, brzdění u další zastávky */
 const driveToNextStop = async () => {
   await page.keyboard.press('KeyE'); // otevřít dveře
-  await ev(() => window.game.waitSim(5.6));
+  await simWait(5.6);
   await page.keyboard.press('KeyE'); // zavřít
   await simWait(0.05);
   await page.keyboard.down('KeyW');

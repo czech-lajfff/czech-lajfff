@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { expect, it } from 'vitest';
 import { closestMeeting, pickOutfit, runnerPath } from '../../src/attractions/runnerOutfits';
 import { marathonRunnerMinute } from '../../src/attractions/marathonLogic';
@@ -70,6 +71,7 @@ it('stejné oblečení se v poli neopakuje do 10 m ani v protisměru, u obrátky
   expect(kms.length).toBeGreaterThan(8);
   let women = 0, all = 0, passes = 0, slowest = 0;
   for (const km of kms) for (const share of [0.15, 0.6]) {
+    await setImmediate();
     Object.assign(pos, m.positionAtKm(km));
     const minute = marathonRunnerMinute(km, share);
     const worn = new Map<number, number>();

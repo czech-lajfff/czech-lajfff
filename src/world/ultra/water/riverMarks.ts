@@ -36,6 +36,8 @@ export function piersInWater(walls: readonly WallSeg[], river: Pick<RiverMask, '
   return out;
 }
 
+/** nad skutečnými hodnotami (nejvýš asi 2,3), jen pojistka */
+const MARK_MAX = 8;
 const PIER_TAIL = 42, WEIR_TAIL = 80;
 
 const VERTEX = /* glsl */ `
@@ -88,7 +90,10 @@ void main() {
     float border = smoothstep(0.0, 15.0, ${WEIR_TAIL.toFixed(1)} - u);
     foam *= border; turb *= border; slope *= border;
   }
-  gl_FragColor = vec4(slope.x * vFlow + slope.y * vec2(-vFlow.y, vFlow.x), turb, foam);
+  // jediný neplatný bod by se sčítáním a mipmapami rozlil po mapě a vydržel by v ní do dalšího překreslení
+  highp vec4 mark = vec4(slope.x * vFlow + slope.y * vec2(-vFlow.y, vFlow.x), turb, foam);
+  bool valid = all(notEqual(floatBitsToUint(mark) & 0x7f800000u, uvec4(0x7f800000u)));
+  gl_FragColor = valid ? clamp(mark, -${MARK_MAX.toFixed(1)}, ${MARK_MAX.toFixed(1)}) : vec4(0.0);
 }`;
 
 export class RiverMarks {
@@ -144,11 +149,17 @@ export class RiverMarks {
     const texel = MARKS_SPAN / MARKS_SIZE;
     this.center.set(Math.round(x / texel) * texel, Math.round(z / texel) * texel);
     this.rect.set(this.center.x - MARKS_SPAN / 2, this.center.y - MARKS_SPAN / 2, 1 / MARKS_SPAN, 1 / MARKS_SPAN);
-    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha(), auto = renderer.autoClear;
+    // kreslí se sčítáním uprostřed cizího průchodu, starý obsah proto nesmí zůstat bez ohledu na jeho nastavení
+    renderer.autoClear = true;
     renderer.setClearColor(0x000000, 0);
-    renderer.setRenderTarget(this.target);
-    renderer.render(this.scene, this.camera);
-    renderer.setClearColor(color, alpha);
+    try {
+      renderer.setRenderTarget(this.target);
+      renderer.render(this.scene, this.camera);
+    } finally {
+      renderer.autoClear = auto;
+      renderer.setClearColor(color, alpha);
+    }
   }
 
   dispose(): void { this.target.dispose(); this.material.dispose(); this.geometry.dispose(); }

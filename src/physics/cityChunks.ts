@@ -46,18 +46,26 @@ export function clipToChunk(s: Seg, ix: number, iz: number): [number, number, nu
 // hranol: 0–3 spodek, 4–7 vršek; trojúhelníky proti směru hodin při pohledu zvenku
 const FACES = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 5, 1, 0, 4, 5, 1, 6, 2, 1, 5, 6, 2, 7, 3, 2, 6, 7, 3, 4, 0, 3, 7, 4];
 
-/** uzavřené hranoly stěn části v jedné síti vůči středu části; stejná tloušťka a výška jako dosavadní kvádry */
-export function wallMesh(segs: readonly Seg[], ix: number, iz: number): { vertices: Float32Array; indices: Uint32Array } | null {
+/** Hranoly vůči středu části. V okně nad mostem ponecháme celý díl bez ořezu. */
+export function wallMesh(segs: readonly Seg[], ix: number, iz: number, clip = true): { vertices: Float32Array; indices: Uint32Array } | null {
   const v: number[] = [], idx: number[] = [], mx = (ix + 0.5) * CHUNK, mz = (iz + 0.5) * CHUNK;
   for (const s of segs) {
     const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
     if (len < 0.3) continue;
-    const c = clipToChunk(s, ix, iz);
+    const c = clip ? clipToChunk(s, ix, iz) : [s.ax, s.az, s.bx, s.bz];
     if (!c) continue;
-    c[0] -= mx; c[1] -= mz; c[2] -= mx; c[3] -= mz;
+    const o = v.length / 3;
     const nx = (s.bz - s.az) / len * WALL_HALF, nz = -(s.bx - s.ax) / len * WALL_HALF;
-    const lo = s.base, hi = s.base + Math.max(0.02, Math.min(80, s.top - s.base)), o = v.length / 3;
-    for (const y of [lo, hi]) v.push(c[0] + nx, y, c[1] + nz, c[2] + nx, y, c[3] + nz, c[2] - nx, y, c[3] - nz, c[0] - nx, y, c[1] - nz);
+    // U šikmého zábradlí se o stejný podíl zkrátí i výškový profil.
+    const slope = s.deckGuard ? ((s.endBase ?? s.base) - s.base) / len : 0;
+    const dyA = slope && slope * Math.hypot(c[0] - s.ax, c[1] - s.az);
+    const dyB = slope && slope * Math.hypot(c[2] - s.ax, c[3] - s.az);
+    c[0] -= mx; c[1] -= mz; c[2] -= mx; c[3] -= mz;
+    const hi = s.base + Math.max(0.02, Math.min(80, s.top - s.base));
+    for (const y of [s.base, hi]) {
+      const a = y + dyA, b = y + dyB;
+      v.push(c[0] + nx, a, c[1] + nz, c[2] + nx, b, c[3] + nz, c[2] - nx, b, c[3] - nz, c[0] - nx, a, c[1] - nz);
+    }
     for (const i of FACES) idx.push(o + i);
   }
   return idx.length ? { vertices: Float32Array.from(v), indices: Uint32Array.from(idx) } : null;

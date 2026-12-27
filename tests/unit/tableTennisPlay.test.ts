@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FURN } from '../../src/city/furnitureModels';
@@ -57,9 +58,10 @@ describe('stolní tenis: pálka v ruce', () => {
     expect(size.z).toBeLessThan(0.03);
   });
 
-  it('list se míčku dotkne při podání i ve výměně, u hráče i soupeře', () => {
+  preparedTest('list se míčku dotkne při podání i ve výměně, u hráče i soupeře', 1, function* () {
     const touches = [[], []] as number[][];
     for (const level of [1, 2]) {
+      if (level === 2) yield;
       const m = tennisMatch(level);
       let hitter = m.game.ballState!.lastHitter, moving = false;
       for (let i = 0; i < 60 * 90 && m.game.active; i++) {

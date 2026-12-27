@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { preparedTest } from '../lib/preparedTest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,23 +97,32 @@ it('čáry a vybavení mají společný rámec, výšky a orientaci', () => {
   }
 });
 
-it('offline pipeline: stoly, relace, zamítnuté plochy, společný obdélník přes hranici dlaždice', () => {
+describe.sequential('offline pipeline: stoly, relace, zamítnuté plochy, společný obdélník přes hranici dlaždice', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const out = mkdtempSync(tmpdir() + '/prague-unit-pitch-');
-  try {
+  let out: string;
+  beforeAll(() => {
+    out = mkdtempSync(tmpdir() + '/prague-unit-pitch-');
+    return () => rmSync(out, { recursive: true, force: true });
+  });
+  const input = '--pitches=tests/fixtures/pipeline/osm-pitch-world-pitches.json';
+  const build = (...args: string[]) => {
     const dir = out + '/world';
-    const input = '--pitches=tests/fixtures/pipeline/osm-pitch-world-pitches.json';
-    const build = (...args: string[]) => {
-      execFileSync(process.execPath, ['tools/build-world.mjs', '--osm=tests/fixtures/pipeline/osm-pitch-world.json',
-        `--out=${out}`, '--bbox=50.083,14.411,50.09,14.419', ...args], { cwd: root, stdio: 'pipe' });
-      return readdirSync(dir).filter((f) => f.startsWith('t_')).sort().map((f) => readFileSync(dir + '/' + f));
-    };
+    execFileSync(process.execPath, ['tools/build-world.mjs', '--osm=tests/fixtures/pipeline/osm-pitch-world.json',
+      `--out=${out}`, '--bbox=50.083,14.411,50.09,14.419', ...args], { cwd: root, stdio: 'pipe' });
+    return readdirSync(dir).filter((f) => f.startsWith('t_')).sort().map((f) => readFileSync(dir + '/' + f));
+  };
+  it('bez doplňku', () => {
     const plain = build().map(decodeTile);
     expect(plain.flatMap((t) => t.areas).some((a) => a.pitch)).toBe(false);
     expect(plain.flatMap((t) => [...t.furn!])).toEqual([]);
+  });
+  it('odmítne jiné datum', () => {
     writeFileSync(out + '/wrong-date.json', '{"snapshot":"2026-12-02T00:00:00Z","elements":[]}');
     expect(() => build('--pitches=' + out + '/wrong-date.json')).toThrow('snímku 2026-12-01');
+  });
+  preparedTest('doplněk je opakovatelný a zachová geometrii i vybavení', 1, function* () {
     const first = build(input), tiles = first.map(decodeTile);
+    yield;
     expect(build(input)).toEqual(first);
     const areas = tiles.flatMap((t) => t.areas);
     const pieces = areas.filter((p) => p.id === 1001);
@@ -130,7 +140,7 @@ it('offline pipeline: stoly, relace, zamítnuté plochy, společný obdélník p
     });
     expect(tables).toEqual([-435, -441]); // doplněk nesmí přepsat uzel z osm.json; vedle uzlu není druhý stůl
     for (const [i, t] of tiles.entries()) expect(encodeTile(t)).toEqual(new Uint8Array(first[i]));
-  } finally { rmSync(out, { recursive: true, force: true }); }
+  });
 });
 
 it('stahovač požaduje historický snímek a ukládá stejné bajty bez ohledu na pořadí odpovědi', () => {

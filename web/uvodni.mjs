@@ -6,7 +6,7 @@ const odst = (a) => a.map((x) => `<p>${x}</p>`).join('');
 
 export function uvodni(t, s) {
   const u = t.uvod, doba = (d, on) => `<div class="stav" data-doba="${d}">${obr(`${d}-sirka`, [1000, 1600], 1600, 900, on ? u.alt : '', { naVysku: `${d}-vyska`, sizes: 'max(100vw, 178vh)', lazy: !on, priorita: on ? 'high' : 'low' })}${video(`${d}-sirka`, `${d}-vyska`)}</div>`;
-  const teaser = s.teaserYouTubeId ? `<section class="teaser kontejner" data-youtube="${esc(s.teaserYouTubeId)}"><div class="ramecek">${obr('strechy', [720, 1200], 1200, 675, '', { sizes: '(max-width: 800px) 100vw, 60vw' })}<button type="button">${t.video.tlacitko}</button></div><div><h2>${t.video.nadpis}</h2><p>${t.video.text}</p></div></section>` : '';
+  const teaser = s.teaserYouTubeId ? `<section class="teaser kontejner" data-youtube="${esc(s.teaserYouTubeId)}"><div><h2>${t.video.nadpis}</h2><p>${t.video.text}</p></div><div class="ramecek">${obr('hrad-most', [720, 1200, 1920], 1920, 1080, '', { sizes: '(max-width: 1216px) 100vw, 1088px' })}<button type="button"><span><svg viewBox="0 0 10 12" width="13" height="16" aria-hidden="true" focusable="false"><path d="M0 0 10 6 0 12z"/></svg>${t.video.tlacitko}</span></button></div></section>` : '';
   const obdobi = ['jaro', 'leto', 'podzim', 'zima'];
   return `<header class="uvod">
 <fieldset class="doba"><legend class="skryte">${u.prepinac}</legend><label><input type="radio" name="doba" value="den"><span>${u.den}</span></label><label><input type="radio" name="doba" value="soumrak" checked><span>${u.soumrak}</span></label></fieldset>
@@ -16,8 +16,8 @@ export function uvodni(t, s) {
 <button class="pohyb" type="button" hidden data-zastavit="${u.zastavit}" data-spustit="${u.spustit}">${u.zastavit}</button>
 </header>
 <main id="obsah" tabindex="-1">
-${s.spustitUrl ? `<section class="start"><div class="kontejner"><h2>${t.start.nadpis}</h2><ul>${t.start.body.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul></div></section>` : ''}
 ${teaser}
+${s.spustitUrl ? `<section class="start"><div class="kontejner"><h2>${t.start.nadpis}</h2><ul>${t.start.body.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul></div></section>` : ''}
 <section class="praha"><div class="slova"><h2>${t.praha.nadpis}</h2>${odst(t.praha.text)}</div>${obr('strechy', [720, 1200, 1920], 1920, 1080, t.praha.alt, { sizes: '(max-width: 800px) 100vw, 66vw' })}</section>
 <section class="mhd smycka">${obr('tramvaj', [720, 1280], 1280, 720, t.mhd.alt)}${video('tramvaj', '', true)}<div class="slova"><h2>${t.mhd.nadpis}</h2><p>${t.mhd.text}</p></div></section>
 <section class="jizda kontejner"><div class="slova"><h2>${t.jizda.nadpis}</h2><p>${t.jizda.text}</p></div><div class="vltava smycka">${obr('vltava', [720, 1280], 1280, 720, t.jizda.altVltava, { sizes: '(max-width: 800px) 100vw, 70vw' })}${video('vltava')}</div>${obr('let', [720, 1200], 1200, 675, t.jizda.altLet, { sizes: '(max-width: 800px) 100vw, 34vw', trida: 'let' })}</section>

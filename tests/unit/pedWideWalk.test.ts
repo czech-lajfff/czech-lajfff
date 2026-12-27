@@ -4,13 +4,13 @@ import { PAIR_LAT, squareSlot } from '../../src/city/pedGroupLogic';
 import { pedRig } from './support/pedRig';
 
 function walkers(road: Partial<RoadRec>) {
-  const { peds, inner } = pedRig(0, 20);
+  const { ctx, peds, inner } = pedRig(0, 20);
   peds.addChunk('0,0', [{ id: 4053134, t: 'footway', p: new Float32Array([-90, 0, 90, 0]), w: 4, ...road }], []);
   for (let i = 0; i < 250 && !peds.list.some(p => p.group?.members.length === 2); i++) peds.update(0.05);
   const pair = peds.list.find(p => p.group?.members.length === 2)?.group?.members;
   if (!pair) throw new Error('Nevznikla dvojice');
   inner.timer = 1e9;
-  return { peds, inner, pair };
+  return { ctx, peds, inner, pair };
 }
 
 describe('míjení na širokých pěších cestách', () => {
@@ -25,7 +25,53 @@ describe('míjení na širokých pěších cestách', () => {
     expect(b.lat + 0.35).toBeLessThan(road.w / 2);
     for (const p of pair) p.group = undefined;
     for (let i = 0; i < 40; i++) peds.update(0.05);
-    for (const p of pair) expect(p.lat).toBeCloseTo(squareSlot(p.seed).lat, 2);
+    for (const p of pair) {
+      if (road.w === 3.2) expect(p.lat).toBeCloseTo(squareSlot(p.seed).lat, 2);
+      else {
+        expect(p.lat).toBeGreaterThan(0.3);
+        expect(p.lat).toBeLessThanOrEqual(3.6);
+      }
+    }
+  });
+  it('na deseti metrech využije celou šířku, u konců a před překážkou se stáhne', () => {
+    const { ctx, peds, pair: [a] } = walkers({ w: 10 });
+    const pos = (s: number, seed: number) => peds['walkingLat'](a.path, seed, s, { x: s - 90, z: 0 }, 0, 1);
+    const seeds = Array.from({ length: 64 }, (_, k) => k);
+    expect(Math.max(...seeds.map(seed => pos(70, seed)))).toBeGreaterThan(3.4);
+    for (const seed of seeds) {
+      expect(pos(70, seed)).toBe(pos(80, seed));
+      expect(pos(0, seed)).toBe(squareSlot(seed).lat);
+      expect(pos(180, seed)).toBe(squareSlot(seed).lat);
+      for (let i = 1; i <= 90; i++) expect(Math.abs(pos(i / 10, seed) - pos((i - 1) / 10, seed))).toBeLessThan(0.06);
+    }
+    ctx.collision.rayDistance = () => 1.7;
+    for (const seed of seeds) expect(pos(70, seed)).toBeLessThanOrEqual(1.3);
+  });
+  it('v pravoúhlém lomu se ani nejvzdálenější chodec nevrací zpět', () => {
+    const { inner, peds, pair: [a] } = walkers({ w: 10, p: new Float32Array([-30, 0, 0, 0, 0, 30]) });
+    inner.peds = [a];
+    Object.assign(a, { seed: 19, group: undefined, dir: 1, latDir: 1, s: 14, lat: 3.446, x: -16, z: 3.446, speed: 1.5, pause: 0 });
+    for (let i = 0; i < 420; i++) {
+      const { x, z } = a;
+      peds.update(0.05);
+      expect(Math.hypot(a.x - x, a.z - z)).toBeLessThan(0.15);
+      if (a.s >= 28.5 && a.s <= 31.5) expect(a.x + a.z).toBeGreaterThan(x + z);
+    }
+    expect(a.z).toBeGreaterThan(12);
+    expect(a.x).toBeLessThan(-3);
+  });
+  it('na jedné stopě nevytvoří překryv různých skupin', () => {
+    const { peds, inner } = pedRig(0, 20);
+    peds.addChunk('0,0', Array.from({ length: 20 }, (_, id) => ({
+      id, t: 'pedestrian' as const, w: 10, p: new Float32Array([-20, 0, 20, 0]),
+    })), []);
+    inner.prebuild();
+    for (let i = 0; i < 6; i++) { inner.timer = 0; peds.update(0); }
+    expect(peds.list.length).toBeGreaterThan(25);
+    for (const [i, p] of peds.list.entries()) for (const q of peds.list.slice(i + 1)) {
+      if (p.group && p.group === q.group) continue;
+      expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(0.85 - 1e-6);
+    }
   });
   it.each([{ w: 2 }, { t: 'steps' }, { arc: 1 as const }, { tram: 1 as const }, { t: 'primary', w: 12 }])('úzká či sdílená trasa zůstane beze změny %o', road => {
     const { pair } = walkers(road);

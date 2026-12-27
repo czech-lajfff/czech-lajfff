@@ -5,7 +5,7 @@ describe('bridge underdeck profiles', () => {
   it('classifies all seven audited bridges by their structural family', () => {
     expect(Object.keys(BRIDGE_UNDERDECK_PROFILES)).toHaveLength(7);
     expect(bridgeUnderdeckProfile('Hlávkův most')?.structure).toBe('concrete-arch');
-    expect(bridgeUnderdeckProfile('Štefánikův most')?.structure).toBe('beam');
+    expect(bridgeUnderdeckProfile('Štefánikův most')?.structure).toBe('concrete-arch');
     expect(bridgeUnderdeckProfile('Čechův most')?.structure).toBe('steel-arch');
     expect(bridgeUnderdeckProfile('Mánesův most')?.structure).toBe('concrete-arch');
     expect(bridgeUnderdeckProfile('most Legií')?.structure).toBe('stone-arch');

@@ -176,7 +176,7 @@ describe('výstroj parašutisty', () => {
     for (let t = 1 / 30; t < PACK_TIMES.done; t += 1 / 30) {
       const p = packPose(t), now = spots.map(([x, z, c]) => gather(x, z, 0.12, c, p.packed)), far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
       if (far(p.left, last.left) > 0.12 || far(p.right, last.right) > 0.12) throw new Error(`ruka skočila v ${t.toFixed(2)} s`);
-      now.forEach((q, i) => { if (far(q, before[i]) > 0.12) throw new Error(`látka skočila v ${t.toFixed(2)} s u ${spots[i]}: ${before[i]} → ${q}`); expect(q[2]).toBeGreaterThan(0); });
+      now.forEach((q, i) => { if (far(q, before[i]) > 0.12) throw new Error(`látka skočila v ${t.toFixed(2)} s u ${spots[i]}: ${before[i]} → ${q}`); if (!(q[2] > 0)) throw new Error(`látka v ${t} s u ${spots[i]} má výšku ${q[2]}`); });
       if (p.sack && last.sack && far(p.sack, last.sack) > 0.09) throw new Error(`vak skočil v ${t.toFixed(2)} s`);
       for (const h of [p.left, p.right]) expect(h[1]).toBeGreaterThan(0.02);
       // při zvedání a přehození leží dlaně na povrchu vaku, ne v látce

@@ -21,6 +21,9 @@ vec2 cityDfg( vec2 p ) {
 const CASCADES = /* glsl */ `
 #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 2
 #define CASCADES
+#if ( defined( USE_CLEARCOAT ) || defined( USE_SHEEN ) ) && ! defined( SHADOW_BACK )
+#define SHADOW_BACK
+#endif
 // hloubka stínové kamery map 0 a 1 (UltraShadows, Sky): 1 až 600 m
 #define CASCADE_DEPTH 599.0
 float cascadeInside( vec3 c ) {
@@ -107,10 +110,16 @@ export function installCityLighting(): void {
 	radiance += mix( iblRadiance, vec3( dot( iblRadiance, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 0.74, 0.7, 0.65 ), matte );`);
 
   // Kaskády stínů (jen Ultra, render/UltraShadows.ts): první světlo svítí, další dvě nesou jen své stínové mapy.
+  // Plochu odvrácenou od Slunce násobí model povrchu nulou, stín (až 40 čtení map) se pro ni proto nehledá. `SHADOW_BACK` si
+  // definuje materiál, který světlo pouští i zezadu vlastním RE_Direct; lak a samet mají v osvětlení další členy.
   const cascades = lighting
     .replace(/#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS \)\s+directionalLightShadow = /, `#ifdef CASCADES
       #if UNROLLED_LOOP_INDEX == 0
-        directLight.color *= ( directLight.visible && receiveShadow ) ? getCascadeShadow() : 1.0;
+        #ifdef SHADOW_BACK
+          directLight.color *= ( directLight.visible && receiveShadow ) ? getCascadeShadow() : 1.0;
+        #else
+          if ( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) directLight.color *= getCascadeShadow();
+        #endif
       #endif
     #elif defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
       directionalLightShadow = `)

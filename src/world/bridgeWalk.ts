@@ -11,3 +11,6 @@ export function bridgeWalker(w: number): { walk: number; inner: number } {
   const inner = Math.max(0.8, w / 2 - 0.9), side = bridgeWalk(w);
   return { walk: side > 1 ? w / 2 + BRIDGE_WALKER : inner, inner };
 }
+
+/** Lávky na Výtoni nemají vlastní řadu pouličních stožárů. */
+export const vytonWalks = new Set([31729914, 31729915, 31729916, 31729917]);

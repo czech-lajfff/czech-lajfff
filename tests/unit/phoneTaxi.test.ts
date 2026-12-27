@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { LANDMARKS, isGameplayTarget, type Landmark } from '../../src/data/landmarks';
 import { toLatLon } from '../../src/geo/proj';
 import { fmtDist, setLanguage } from '../../src/i18n';
-import { taxiDistance, taxiOffers } from '../../src/ui/phoneTaxi';
+import { taxiDestination, taxiDistance, taxiOffers } from '../../src/ui/phoneTaxi';
 
 afterEach(() => setLanguage('cs'));
 
@@ -48,4 +48,18 @@ it('vzdálenost taxi formátuje přes fmtDist v obou jazycích', () => {
   setLanguage('en');
   expect(taxiDistance(0.4)).toBe(fmtDist(400));
   expect(taxiDistance(2.5)).toBe(fmtDist(2500));
+});
+
+it('anglické taxi doplňuje jména z Výletu a zachová názvy z mapy', () => {
+  const names = [
+    ['karluv-most', 'Charles Bridge'], ['orloj', 'Old Town Astronomical Clock'],
+    ['mm-vez', 'Lesser Town Bridge Tower'], ['stm-vez', 'Old Town Bridge Tower'],
+    ['petrin', 'Petřín Lookout Tower'], ['lanovka', 'Petřín funicular'],
+  ];
+  for (const [id, english] of names) {
+    const place = LANDMARKS.find(l => l.id === id)!;
+    expect(taxiDestination(place, 'cs')).toBe(place.name);
+    expect(taxiDestination(place, 'en')).toBe(`${english} (${place.name})`);
+  }
+  expect(taxiDestination({ id: 'tyn', name: 'Týnský chrám' }, 'en')).toBe('Týnský chrám');
 });

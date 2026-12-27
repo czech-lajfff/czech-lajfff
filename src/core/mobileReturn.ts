@@ -17,15 +17,20 @@ export function markMobileReturn(slot: Slot, mode: string, lost: boolean, store?
 }
 
 /** Nové otevření stránky ani obyčejné obnovení po skrytí nesmí samo spustit simulaci. */
-export function takeMobileReturn(slot: Slot, mode: string, discarded: boolean, store?: Store): boolean {
+export function peekMobileReturn(slot: Slot, mode: string, discarded: boolean, store?: Store): boolean {
   try {
     const target = store ?? sessionStorage;
     const mark = target.getItem(KEY);
-    target.removeItem(KEY);
     if (!mark || !slot.raw || slot.problem) return false;
     const data = snapshot(slot, mode);
     return mark === 'gpu:' + data || (discarded && mark === 'hidden:' + data);
   } catch { return false; }
+}
+
+export function takeMobileReturn(slot: Slot, mode: string, discarded: boolean, store?: Store): boolean {
+  const restore = peekMobileReturn(slot, mode, discarded, store);
+  try { (store ?? sessionStorage).removeItem(KEY); } catch { return false; }
+  return restore;
 }
 
 export function clearMobileReturn(): void {

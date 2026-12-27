@@ -1,3 +1,4 @@
+import { inStages } from '../lib/inStages';
 // Obsazenost křižovatky (F5 A2a, #51): čistá logika (src/roads/trafficLogic.ts) a simulace dopravní AI
 // (src/roads/Traffic.ts) na syntetických grafech: křížící se dráhy, do not block the box, přednost a provoz ze
 // všech vjezdů bez překrytí aut.
@@ -159,13 +160,14 @@ function cross(ew: string, ns: string, signals = false): Sim {
  * Provoz ze všech čtyř vjezdů po `seconds` s (nové auto na vjezdu, je-li místo, náhodné odbočení, na konci ramene
  * otočka): nejmenší odstup kapslí aut z různých vjezdů v okolí křižovatky, nejdelší čekání a počet průjezdů.
  */
-function run(s: Sim, seconds: number, gap = 5, apps = [1, 2, 3, 4].map((n) => s.edge(n, 0))): { minClear: number; maxWait: number; passed: number; minPassed: number } {
+function* run(s: Sim, seconds: number, gap = 5, apps = [1, 2, 3, 4].map((n) => s.edge(n, 0))) {
   const { traffic } = s;
   const from = new Map<Car, number>();
   const seen = new Set<Car>();
   const per = new Map<number, number>();
   let minClear = Infinity, maxWait = 0, passed = 0, next = 0;
   for (let i = 0; i < seconds * 60; i++) {
+    if (i && i % (15 * 60) === 0) yield;
     const t = i / 60;
     if (t >= next) {
       next = t + gap;
@@ -197,24 +199,24 @@ function run(s: Sim, seconds: number, gap = 5, apps = [1, 2, 3, 4].map((n) => s.
 describe('obsazenost křižovatky v provozu (simulace)', () => {
   // hustý provoz (nové auto na každém vjezdu po 5 s a auta vracející se z konců ramen): bez zaboru dráhy po delším
   // čekání by proud z jiných vjezdů auto vyhladověl; bez obsazenosti se auta v křižovatce překrývala (~−1,8 m)
-  it('neřízená křižovatka stejných silnic: provoz ze všech vjezdů bez překrytí a bez zablokování', () => {
-    const r = run(cross('residential', 'residential'), 150);
+  inStages('neřízená křižovatka stejných silnic: provoz ze všech vjezdů bez překrytí a bez zablokování', 10, function* () {
+    const r = yield* run(cross('residential', 'residential'), 150);
     expect(r.minClear).toBeGreaterThan(0);
     expect(r.passed).toBeGreaterThan(25);
     expect(r.minPassed).toBeGreaterThan(4);
     expect(r.maxWait).toBeLessThan(60);
   });
 
-  it('hlavní a vedlejší silnice: bez překrytí a bez zablokování', () => {
-    const r = run(cross('secondary', 'residential'), 150);
+  inStages('hlavní a vedlejší silnice: bez překrytí a bez zablokování', 10, function* () {
+    const r = yield* run(cross('secondary', 'residential'), 150);
     expect(r.minClear).toBeGreaterThan(0);
     expect(r.passed).toBeGreaterThan(25);
     // vedlejší silnice dává přednost hustému proudu po hlavní: projede méně aut a čeká dlouho (záměr, i bez obsazenosti)
     expect(r.minPassed).toBeGreaterThan(1);
   });
 
-  it('semafory: bez překrytí ani při vjezdu na žlutou a odbočování', () => {
-    const r = run(cross('secondary', 'tertiary', true), 150, 4);
+  inStages('semafory: bez překrytí ani při vjezdu na žlutou a odbočování', 10, function* () {
+    const r = yield* run(cross('secondary', 'tertiary', true), 150, 4);
     expect(r.minClear).toBeGreaterThan(0);
     expect(r.passed).toBeGreaterThan(25);
     expect(r.minPassed).toBeGreaterThan(4);
@@ -260,7 +262,7 @@ describe('obsazenost křižovatky v provozu (simulace)', () => {
     expect(crossCar.edge).toBe(edge(2, 0));
   });
 
-  it('dvojitá vozovka (dva uzly 9 m od sebe, plochy se překrývají): bez překrytí aut z různých vjezdů', () => {
+  inStages('dvojitá vozovka (dva uzly 9 m od sebe, plochy se překrývají): bez překrytí aut z různých vjezdů', 10, function* () {
     // vozovka na západ z = −4,5 (uzel 1 = A), na východ z = 4,5 (uzel 0 = B), příčná obousměrná silnice A ↔ B
     const ways = [
       { id: 1, cls: C('secondary'), lanes: 1, speed: 50, w: 4, flags: WAY.AI | WAY.ONEWAY, surf: 0, name: 0 },
@@ -279,7 +281,7 @@ describe('obsazenost křižovatky v provozu (simulace)', () => {
       { a: 6, b: 1, way: 1, flags: both, shape: [] }, { a: 7, b: 0, way: 1, flags: both, shape: [] },
     ];
     const s = sim({ names: ['Nábřeží', 'Příčná'], ways, nodes, edges });
-    const r = run(s, 150, 4, [s.edge(2, 1), s.edge(4, 0), s.edge(6, 1), s.edge(7, 0)]);
+    const r = yield* run(s, 150, 4, [s.edge(2, 1), s.edge(4, 0), s.edge(6, 1), s.edge(7, 0)]);
     expect(r.minClear).toBeGreaterThan(0);
     expect(r.passed).toBeGreaterThan(25);
   });

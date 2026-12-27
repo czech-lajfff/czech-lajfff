@@ -132,6 +132,14 @@ export function parkedGround(land: number, crownAt: Collision['quayCrownAt'], x:
   return Math.max(land, crownAt?.(x, z, land + CROWN_LIFT) ?? -Infinity);
 }
 
+/** Stejná čtyři kola pro zaparkované i přebírané auto. Kolize dlaždice vznikají ještě před kreslením vozovky. */
+export function parkingSupport(collision: Collision, x: number, z: number, h: number, drawn = true) {
+  return parkedSupport((px, pz) => {
+    const land = collision.standAt(px, pz);
+    return parkedGround(drawn ? drawnSurface.at(px, pz, land) : land, collision.quayCrownAt, px, pz);
+  }, x, z, h, BODY_SPECS[parkedLook(x, z).body]);
+}
+
 /** `y` = terén pro kolize; `top`, `pitch`, `roll` = posazení na nakreslený povrch, platí pro pásy silnic `stamp` (`seated` po autech) */
 interface TileCars { key: string; box: [number, number, number, number]; seated: Float64Array; version: number; cars: Float32Array; y: Float32Array; top: Float32Array; pitch: Float32Array; roll: Float32Array; stamp: number; excl: string }
 
@@ -161,16 +169,13 @@ export class StreetParking {
   private color = new THREE.Color();
   private pose = new THREE.Matrix4();
   private readonly angles = new THREE.Euler();
-  /** zem, ulice na nábřeží nebo koruna zdi; `groundAt` je pro kolize bez nakresleného povrchu */
-  private readonly heightAt = (x: number, z: number): number => parkedGround(drawnSurface.at(x, z, this.ctx.collision.standAt(x, z)), this.ctx.collision.quayCrownAt, x, z);
-  private readonly groundAt = (x: number, z: number): number => parkedGround(this.ctx.collision.standAt(x, z), this.ctx.collision.quayCrownAt, x, z);
   /** Auto stojí na vozovce a obrubníku, jak se právě kreslí; počítá se až v dosahu a znovu jen po výměně pásů. */
   private seat(t: TileCars, i: number): void {
     if (t.version !== drawnSurface.version) { t.version = drawnSurface.version; t.stamp = drawnSurface.stamp(...t.box); }
     const k = i / 3, a = t.cars;
     if (t.seated[k] === t.stamp) return;
     t.seated[k] = t.stamp;
-    const s = parkedSupport(this.heightAt, a[i], a[i + 1], a[i + 2], BODY_SPECS[parkedLook(a[i], a[i + 1]).body]);
+    const s = parkingSupport(this.ctx.collision, a[i], a[i + 1], a[i + 2]);
     t.top[k] = s.y; t.pitch[k] = s.pitch; t.roll[k] = s.roll;
   }
   private surface = 0;
@@ -293,7 +298,7 @@ export class StreetParking {
   /** výška pro kolize; posazení na nakreslený povrch dopočítá `seat` */
   private settle({ cars, y, seated }: TileCars, k: number): void {
     const x = cars[k * 3], z = cars[k * 3 + 1];
-    y[k] = parkedSupport(this.groundAt, x, z, cars[k * 3 + 2], BODY_SPECS[parkedLook(x, z).body]).y;
+    y[k] = parkingSupport(this.ctx.collision, x, z, cars[k * 3 + 2], false).y;
     seated[k] = -1;
   }
 

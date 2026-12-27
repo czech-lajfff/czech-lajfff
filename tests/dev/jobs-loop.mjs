@@ -19,7 +19,7 @@ try {
   page.on('console', m => { if (m.type() === 'error') { errors.push(m.text()); console.error('Chyba konzole:', m.text()); } });
   await fixClock(page, [2026, 6, 15, 11]);
   const url = new URL(process.env.GAME_URL ?? 'http://localhost:5174/');
-  url.searchParams.set('quality', 'low');
+  url.searchParams.set('quality', process.env.TEST_QUALITY ?? 'low');
   await page.goto(url.href);
   await checkRenderer(page);
   const ready = async () => {
@@ -95,12 +95,14 @@ try {
   assert.equal(taxiMid.interrupted?.kind, 'taxi');
   assert.ok(taxiMid.step >= 1 && taxiMid.step <= 4, `Krok taxi ${taxiMid.step}`);
   await reload();
-  const taxiCleared = await page.evaluate(() => {
+  const taxiRestored = await page.evaluate(() => {
     const g = window.game;
     return { money: g.economy.money, mission: g.missions.current?.kind ?? null, customer: !!g.taxi.customer,
       point: g.maps.missionPoint?.label ?? null, mode: g.player.mode };
   });
-  assert.deepEqual(taxiCleared, { money: taxiMid.before, mission: null, customer: false, point: null, mode: 'foot' });
+  assert.ok(taxiRestored.point);
+  assert.deepEqual(taxiRestored, { money: taxiMid.before, mission: 'taxi', customer: true, point: taxiRestored.point, mode: 'vehicle' });
+  await page.evaluate(() => { const g = window.game; g.vehicles.current.speed = 0; g.vehicles.tryExit(); });
 
   const taxiCancel = await page.evaluate(async () => {
     const g = window.game;

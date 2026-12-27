@@ -44,7 +44,8 @@ await go(...NERUDOVA, 20.5);
 // všechny lampy v okolí mají spočítaný dosah
 await page.waitForFunction(() => { const g = window.game, p = g.camera.position; return g.city.lamps.index.query(p.x, p.z, 150).every((l) => l.light.fan); }, null, { timeout: 30000 * T }).catch(() => {});
 await ev(() => window.game.waitSim(0.3));
-const light = await ev(() => {
+const light = await ev(async () => {
+  const { Polyline } = await import('/src/core/util.ts');
   const g = window.game, level = g.city.lamps.light.levels[0];
   const half = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
   const buf = new Uint16Array(4);
@@ -55,24 +56,46 @@ const light = await ev(() => {
   };
   const p = g.player.pos, lamps = g.city.lamps.index.query(p.x, p.z, 110);
   const foot = lamps.map((l) => at(l.light.x, l.light.z));
-  // osa vozovky po metru, 100 m do kopce; a body uvnitř domů
-  const fx = Math.sin(g.rig.yaw), fz = Math.cos(g.rig.yaw), street = [], inside = [];
-  for (let s = 0; s < 100; s += 2) street.push(at(p.x + fx * s, p.z + fz * s));
+  // Přímka podle natočení kamery po 70 m protíná domy na severní straně zatáčky.
+  const road = g.world.tiles.get('-4,-1').data.roads.find(r => r.id === 7649443);
+  const axis = new Polyline(road.p), start = axis.project(p.x, p.z).s;
+  if (start + 100 > axis.length) throw Error('Chybí úsek Nerudovy pro měření');
+  const street = [], inside = [];
+  for (let s = 0; s < 100; s += 2) {
+    const [x, z] = axis.sample(start + s);
+    street.push(at(x, z));
+  }
+  const [x0, z0] = axis.sample(start), [x1, z1] = axis.sample(start + 100);
   for (const l of lamps) for (let a = 0; a < 6.28; a += 0.39) for (const r of [12, 16]) {
     const x = l.x + Math.sin(a) * r, z = l.z + Math.cos(a) * r;
     if ([[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dz]) => g.collision.inside(x + dx, z + dz, g.terrain.heightAt(x + dx, z + dz) + 1))) inside.push(at(x, z));
   }
   const min = (a) => Math.min(...a), mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
-  return { lamps: lamps.length, foot: min(foot), street: [min(street), mean(street)], inside: inside.length ? mean(inside) : null, n: inside.length, slope: g.terrain.heightAt(p.x + fx * 100, p.z + fz * 100) - g.terrain.heightAt(p.x, p.z), stats: g.city.lamps.light.stats };
+  return { lamps: lamps.length, foot: min(foot), street: [min(street), mean(street)], inside: inside.length ? mean(inside) : null, n: inside.length, slope: g.terrain.heightAt(x1, z1) - g.terrain.heightAt(x0, z0), stats: g.city.lamps.light.stats };
 });
 console.log(JSON.stringify(light));
 check('pod každou lampou je světlo', light.lamps > 3 && light.foot > 0.3, `${light.lamps} lamp, nejméně ${light.foot.toFixed(2)}`);
-check('Nerudova je osvětlená po celé délce i ve svahu', light.slope > 3 && light.street[0] > 0.03, `stoupání ${light.slope.toFixed(1)} m, nejméně ${light.street[0].toFixed(2)}, průměr ${light.street[1].toFixed(2)}`);
+check('100 m Nerudovy je osvětlených i ve svahu', light.slope > 3 && light.street[0] > 0.03, `stoupání ${light.slope.toFixed(1)} m, nejméně ${light.street[0].toFixed(2)}, průměr ${light.street[1].toFixed(2)}`);
 if (light.n) check('za zdmi je tma', light.inside < light.street[1] * 0.35, light.inside.toFixed(3));
-const evening = await K();
+// uLampK.y je jas jedné otevřené výlohy. Otevírací doba mění úseky
+// v alfa kanálu mapy, proto porovnáme jejich světlo na stejném území.
+const shopLight = () => ev(() => {
+  const g = window.game, map = g.city.lamps.light, level = map.levels[0];
+  const size = level.px / 2, offset = (level.px - size) / 2;
+  const pixels = new Uint16Array(size * size * 4);
+  g.renderer.readRenderTargetPixels(level.rt, offset, offset, size, size, pixels);
+  let sum = 0;
+  for (let i = 3; i < pixels.length; i += 4) {
+    const h = pixels[i], e = h >> 10, f = h & 1023;
+    sum += e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024);
+  }
+  return { sum: sum * map.uniforms.uLampK.value.y, rect: level.rect.value.toArray() };
+});
+const evening = await shopLight();
 await go(...NERUDOVA, 23.5);
-const late = await K();
-check('výlohy po zavíračce zhasnou, lampy svítí dál', late[1] < evening[1] * 0.5 && late[0] > 0.9, `${evening[1].toFixed(2)} → ${late[1].toFixed(2)}`);
+const late = await shopLight();
+check('stejná oblast výloh', evening.rect.every((v, i) => v === late.rect[i]));
+check('po zavíračce výlohy svítí méně, lampy svítí dál', late.sum < evening.sum * 0.5 && (await K())[0] > 0.9, `${evening.sum.toFixed(2)} → ${late.sum.toFixed(2)}`);
 
 // auta: Karlovo náměstí, počkat na provoz
 await go(50.07665, 14.41935, 50.0742, 14.4187, 20.5);

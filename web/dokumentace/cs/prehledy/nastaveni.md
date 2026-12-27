@@ -57,7 +57,7 @@ Klávesy, myš i gamepad popisuje [Ovládání](ovladani.md). V nastavení změn
 ## Pravidla, počasí a jazyk
 
 - **Režim jízdy:** S pokutami, nebo Volná jízda. Týká se jen režimu Real life mode, podrobnosti jsou v [pravidlech jízdy](../postupy/vozidla.md#pokuty-a-body).
-- **Zdroj počasí:** Skutečné v Praze, nebo Podle klimatu. Druhá možnost [nic nestahuje](../data/soukromi.md#kam-se-simulace-pripojuje).
+- **Zdroj počasí:** Skutečné v Praze, nebo Podle klimatu. Druhá možnost [počasí nestahuje](../data/soukromi.md#kam-se-simulace-pripojuje).
 - **Jazyk rozhraní:** čeština, nebo angličtina. Hlášení v MHD a vlastní jména zůstávají česky.
 
 ## Vrať výchozí hodnoty

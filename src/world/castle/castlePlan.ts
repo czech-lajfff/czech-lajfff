@@ -7,6 +7,7 @@
 // Rámec: u podél hřbetu k východu, v kolmo k jihu (počátek FRAME), výška = nad hladinou Vltavy pod Staroměstským jezem.
 import { BLACK_TOWER, blackTower, EAST_GATE, eastGate, FOREWALL, forewall } from './blackTowerPlan';
 import { PORTICO, PORTICO_BACK, farPortico, portico } from './porticoPlan';
+import { gardenRailing, gardenWall, stoneCourses, street, streetAxes, STREET_GRILLED, windowGrilles } from './jirska';
 import { LOBKOWICZ, lobkowicz } from './lobkowiczPlan';
 
 export const FRAME = { x: -1500, z: -355, a: -0.36 } as const;
@@ -21,7 +22,7 @@ export type P2 = readonly [u: number, v: number];
 export type P3 = readonly [u: number, v: number, y: number];
 
 /** členění stěny ve shaderu (castleFacade.ts) */
-export const FRONT = { plain: 0, south: 1, court: 2, ladies: 3, ludvik: 4, vladislav: 5, church: 6, gallery: 7, cathedral: 8, gate: 9, lantern: 10, chapel: 11, gable: 12, aisle: 13, lobkowicz: 14, lobkowiczNorth: 15, /** lomové zdivo bez oken */ rubble: 16 } as const;
+export const FRONT = { plain: 0, south: 1, court: 2, ladies: 3, ludvik: 4, vladislav: 5, church: 6, gallery: 7, cathedral: 8, gate: 9, lantern: 10, chapel: 11, gable: 12, aisle: 13, lobkowicz: 14, lobkowiczNorth: 15, /** lomové zdivo bez oken */ rubble: 16, /** uliční stěna Ústavu do Jiřské bez frontonů (s bílými kříži) */ ladiesStreet: 17, /** uliční stěna Ústavu do Jiřské s mřížemi (bez frontonů i bílých křížů za mříží) */ ladiesGrilled: 18 } as const;
 export type Front = (typeof FRONT)[keyof typeof FRONT];
 
 /**
@@ -49,6 +50,7 @@ export interface CastlePart {
 }
 
 const CREAM = '#e9dfcc', YELLOW = '#eedcaa', SLATE = '#41464e', RED = '#a24c34', NEW_RED = '#b25534', OLD_RED = '#8f412f';
+const WEST_TILE = '#754638';
 const STONE = '#cdc2a9', SGRAFFITO = '#efe7d6', PLASTER = '#c9c9c6', GREEN = '#c9d2bb';
 // komíny mají tón omítky pod sebou: šedé jižní křídlo, teplejší Starý palác (sgrafito z dálky)
 const CHIMNEY = '#c4c2ba', OLD_CHIMNEY = '#cfc7b4';
@@ -193,8 +195,8 @@ function palace(): CastlePart {
     slate(at(88, [-62, 82], [-70, 77]), [[-57, 87.8, 97.2], [-55, 78, 95], [-59, 73, 92.5], [-56.2, 70.3, E], [-65, 68.6, 97.6], [-74.3, 70, E], [-77, 79, 97.2]]),
     slate([[-132, 73.3, E], [-126.5, 75, 97.7], [-123.5, 68.2, E]], [[-133, 80.6, 95.3], [-131, 81.5, 97.2], [-124, 78.6, 97.2]]),
     // západní křídlo mezi I. a II. nádvořím
-    red(at(E, [-149.2, -55.3], [-145, 4], [-144, 12.8], [-141.5, 30.4], [-135.3, 55.5], [-132, 73.3]), at(97.7, [-141, -53], [-136, 8], [-134, 23], [-128.6, 60.4], [-126.5, 75])),
-    red(at(E, [-123.5, 68.2], [-126.5, 23], [-132.3, -42]), at(97.7, [-126.5, 75], [-134, 23], [-136, 8], [-141, -53])),
+    red(at(E, [-149.2, -55.3], [-145, 4], [-144, 12.8], [-141.5, 30.4], [-135.3, 55.5], [-132, 73.3]), at(97.7, [-141, -53], [-136, 8], [-134, 23], [-128.6, 60.4], [-126.5, 75]), WEST_TILE),
+    red(at(E, [-123.5, 68.2], [-126.5, 23], [-132.3, -42]), at(97.7, [-126.5, 75], [-134, 23], [-136, 8], [-141, -53]), WEST_TILE),
     red(at(E, [-179.5, 11], [-176.3, 26.8]), [[-170.7, 16.5, 95.4]]),
     red(at(E, [-176.3, 26.8], [-163.4, 24]), [[-170.7, 16.5, 95.4]]),
     red(at(E, [-163.4, 24], [-164.5, 17]), [[-170.7, 16.5, 95.4]]),
@@ -360,7 +362,11 @@ function ladies(): CastlePart {
     wall(ladiesSouth, [16, 13, 11, 4]),
     wall([[154, 40], [155.5, 46], [159.5, 46], [161, 56.8]], [3, 1, 3]),
     wall([[303, 35.7], [301.4, 1.8]], [8], FRONT.plain),
-    wall([[301.4, 1.8], [289, 0.7], [261, 1.5], [251, 2.4], [222, 9.3], [195, 17.3], [154, 20.7], [147.5, 22.5]]),
+    ...streetAxes.map((axes, i): Wall => ({
+      p: [street[i], street[i + 1]], top: E, low: 48,
+      front: STREET_GRILLED.has(i) ? FRONT.ladiesGrilled : FRONT.ladiesStreet,
+      color: '#e5dfd0', axes: [axes],
+    })),
     inner([[170.2, 32], [198, 28.2], [199.2, 38], [171.5, 42], [170.2, 32]]),
     inner([[209.5, 24.8], [239, 18], [240, 29.5], [211.4, 36.2], [209.5, 24.8]]),
     inner([[265.7, 10], [286, 9.4], [286.5, 21.8], [266.6, 23.7], [265.7, 10]]),
@@ -395,7 +401,8 @@ function ladies(): CastlePart {
   ];
   const far: CastlePart['far'] = {
     walls: [wall([[161, 56.8], [303, 32.6]]), wall([[141.5, 39.5], [161, 56.8]]),
-      wall([[303, 32.6], [301.4, 1.8]], undefined, FRONT.plain), wall([[301.4, 1.8], [251, 2.4], [147.5, 22.5], [141.5, 39.5]])],
+      wall([[303, 32.6], [301.4, 1.8]], undefined, FRONT.plain),
+      { p: [[301.4, 1.8], [251, 2.4], [147.5, 22.5], [141.5, 39.5]], top: E, low: 48, front: FRONT.ladiesStreet, color: '#e5dfd0' }],
     slopes: [
       // Světlá atika a trojúhelný štít podle osy a rozměrů modelu Ultra.
       { eave: at(E, [161, 56.8], [303, 32.6]), ridge: at(E + 0.8, [161, 56.8], [303, 32.6]), color: '#ebe2cc', tile: false, gable: true },
@@ -412,7 +419,7 @@ function ladies(): CastlePart {
   const entrance = farPortico();
   far.walls.push(...entrance.walls);
   far.slopes.push(...entrance.slopes);
-  return { walls, slopes, blocks: [], far };
+  return { walls, slopes, blocks: [...gardenWall, ...gardenRailing], plates: [...windowGrilles(), ...stoneCourses()], far };
 }
 
 /** Kolize balkonu v rámci (u, v): obrys desky a sokly sloupů. Pod deskou se prochází ke dveřím. */

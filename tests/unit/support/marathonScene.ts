@@ -4,8 +4,11 @@ import { RoadGraph } from '../../../src/roads/RoadGraph';
 import { readRoads } from '../../../tools/lib/road-files.mjs';
 import route from '../../../src/data/marathonRoute.json';
 
+let cachedGraph: RoadGraph | undefined;
+const getGraph = () => cachedGraph ??= new RoadGraph(readRoads());
+
 export async function scene() {
-  const graph = new RoadGraph(readRoads());
+  const graph = getGraph();
   const pos = { x: 0, z: 0 };
   const lamp = { x: 0, y: 0, z: 0 };
   let id = 0;

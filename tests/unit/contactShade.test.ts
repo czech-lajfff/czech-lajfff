@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert';
 import { describe, expect, it } from 'vitest';
 import { CAR_GRID, ContactShade, WALL_ROW } from '../../src/vehicles/contactShade';
 import { wallBits } from '../../src/world/weirWalls';
@@ -44,7 +45,7 @@ describe('kontaktní stíny vozidel', () => {
       frame(s, n);
       const fresh = new ContactShade(); frame(fresh, n);
       const after = grid.image.data as Uint16Array;
-      expect(after).toEqual(fresh.uniforms.uCarGrid.value.image.data);
+      deepStrictEqual(after, fresh.uniforms.uCarGrid.value.image.data);
       const rows = new Set(grid.updateRanges.map((r) => r.start / 1024));
       expect(rows.size).toBeGreaterThan(0);
       for (let i = 0; i < after.length; i++) if (after[i] !== before[i]) expect(rows.has(Math.floor(i / 1024))).toBe(true);

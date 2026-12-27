@@ -14,6 +14,7 @@ import { sphereOf } from '../../core/batchCulling';
 import { shadowDepth } from '../../world/colorBatch';
 import { nearShadowBatch } from '../../render/nearShadow';
 import { SnowGroup, snowMaterial } from './ultraSnow';
+import { releaseAfterUpload, releaseGeometryAfterUpload } from '../../render/releaseBatch';
 import { uploadSteps } from '../../render/uploadSteps';
 import { ultraRenderer } from '../../world/ultra/prepare';
 
@@ -54,6 +55,7 @@ class Huts {
     for (const [l, shapes] of layers.entries()) {
       const all = shapes.flatMap((s) => [s.near, s.far, ...(s.shut ? [s.shut.near, s.shut.far] : [])]), sum = (n: (g: THREE.BufferGeometry) => number) => all.reduce((a, g) => a + n(g), 0);
       const mesh = new THREE.BatchedMesh(stalls.length, sum((g) => g.getAttribute('position').count), sum((g) => g.index!.count), materials[l]);
+      mesh.name = `ultra-market:stanky-${l}`;
       mesh.sortObjects = false;
       mesh.frustumCulled = false; // vybírá se po stáncích
       mesh.customDepthMaterial = shadowDepth.batched;
@@ -209,13 +211,19 @@ export class UltraMarket {
     root.name = 'ultra-market';
     yield;
     // obálky, které by jinak dopočítal až první snímek
-    for (const mesh of row.meshes) for (const id of row.idsOf(mesh)) { sphereOf(mesh, id); yield; }
+    // u sněhu s celočíselnou polohou `sphereOf` kvádr nepočítá, po uvolnění vrcholů by už nešel zjistit
+    const box = new THREE.Box3();
+    for (const mesh of row.meshes) for (const id of row.idsOf(mesh)) { sphereOf(mesh, id); yield; mesh.getBoundingBoxAt(id, box); yield; }
     for (const o of drawn(root)) {
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).computeBoundingSphere();
-      else if (!(o as THREE.BatchedMesh).isBatchedMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      if (!(o as THREE.BatchedMesh).isBatchedMesh && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       yield;
     }
-    if (ultraRenderer.current) yield* uploadSteps(ultraRenderer.current, [...drawn(root).map((o) => o.geometry), ...squares.flatMap((q) => (q.shut ? [q.shut] : []))], Object.values(tex));
+    // trh je hotový a dál se jen vybírá, co se kreslí: po nahrání na kartu data v paměti nikdo nečte
+    const shut = squares.flatMap((q) => (q.shut ? [q.shut] : []));
+    for (const g of shut) { if (!g.boundingSphere) g.computeBoundingSphere(); releaseGeometryAfterUpload(g, 'ultra-market:zavřeno'); yield; }
+    for (const o of drawn(root)) if ((o as THREE.BatchedMesh).isBatchedMesh) releaseAfterUpload(o as THREE.BatchedMesh); else releaseGeometryAfterUpload(o.geometry, 'ultra-market');
+    if (ultraRenderer.current) yield* uploadSteps(ultraRenderer.current, [...drawn(root).map((o) => o.geometry), ...shut], Object.values(tex));
     this.switchOpen = (open) => { row.setOpen(open); lit.userData.lamp.w = open ? HUT_LIGHTS.lampPower : 0; for (const swap of swaps) swap(open); };
     this.root = root;
     this.switchOpen(this.open);

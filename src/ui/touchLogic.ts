@@ -1,3 +1,5 @@
+import { escapeHtml } from './phoneHome';
+
 /** Kontext ovládání podle stavu hry (`tram` = řidič tramvaje). */
 export type TouchContext = 'hidden' | 'ui' | 'foot' | 'boxing' | 'table-tennis' | 'basketball' | 'climbing' | 'bmx' | 'board' | 'vehicle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane' | 'transit' | 'tram' | 'ferry' | 'skydive' | 'balloon' | 'drone' | 'ball' | 'ladder';
 
@@ -35,7 +37,8 @@ export interface TouchContextState {
 /** Kam patří text nabídky na E nebo F: na dotykové tlačítko, nebo do výzvy s klávesou. */
 export function offerText(offer: { label: string; onButton?: boolean | string } | undefined, touch: boolean, key: string): { prompt: string; button: string } {
   if (!offer) return { prompt: '', button: '' };
-  return touch && offer.onButton ? { prompt: '', button: offer.onButton === true ? offer.label : offer.onButton } : { prompt: `<kbd>${key}</kbd> ${offer.label}`, button: '' };
+  if (touch && offer.onButton) return { prompt: '', button: offer.onButton === true ? offer.label : offer.onButton };
+  return { prompt: `<kbd>${escapeHtml(key)}</kbd> ${escapeHtml(offer.label)}`, button: '' };
 }
 
 /** Kde klávesa V opravdu přepíná pohled; vstup skládá `Game.canSwitchView()`. */

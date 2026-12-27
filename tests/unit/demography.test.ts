@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { crowdOrigin } from '../../src/city/crowdPlaces';
@@ -42,25 +43,24 @@ describe('složení postav', () => {
     expect(Math.abs(share(all, (l) => BODIES[l.body].kind === 'child') - 15)).toBeLessThan(3);
     expect(Math.abs(share(all, (l) => BODIES[l.body].kind === 'senior') - 18)).toBeLessThan(4.5);
   });
-  it('blízká semínka nedávají nápadně stejné skupiny', () => {
-    for (const step of [1, 31, 67, 701, 7919, 8191]) {
-      let same = 0, uniform = 0;
-      const groups = 2000;
-      for (let g = 0; g < groups; g++) {
-        const group = Array.from({ length: 8 }, (_, i) => generatePerson(203 + g * 104_729 + i * step, { temp: 14 }));
-        const looks = group.map((l) => `${l.palette[PART.SKIN]}:${l.palette[PART.HAIR]}`);
-        if (new Set(looks).size < 4) uniform++;
-        for (let i = 1; i < 8; i++) if (tone(group[i]) === tone(group[i - 1])) same++;
-      }
-      // nezávislé losy: shoda sousedů = součet čtverců vah
-      const expected = SKIN_WEIGHTS.local.reduce((a, w) => a + (w / 100) ** 2, 0);
-      expect(Math.abs(same / (groups * 7) - expected), `krok ${step}`).toBeLessThan(0.03);
-      expect(uniform / groups, `krok ${step}`).toBeLessThan(0.02);
+  it.each([1, 31, 67, 701, 7919, 8191])('blízká semínka nedávají nápadně stejné skupiny, krok %i', step => {
+    let same = 0, uniform = 0;
+    const groups = 2000;
+    for (let g = 0; g < groups; g++) {
+      const group = Array.from({ length: 8 }, (_, i) => generatePerson(203 + g * 104_729 + i * step, { temp: 14 }));
+      const looks = group.map((l) => `${l.palette[PART.SKIN]}:${l.palette[PART.HAIR]}`);
+      if (new Set(looks).size < 4) uniform++;
+      for (let i = 1; i < 8; i++) if (tone(group[i]) === tone(group[i - 1])) same++;
     }
+    // nezávislé losy: shoda sousedů = součet čtverců vah
+    const expected = SKIN_WEIGHTS.local.reduce((a, w) => a + (w / 100) ** 2, 0);
+    expect(Math.abs(same / (groups * 7) - expected), `krok ${step}`).toBeLessThan(0.03);
+    expect(uniform / groups, `krok ${step}`).toBeLessThan(0.02);
   });
-  it('místo ani váhy nemění tělo, výšku, střih a barvy oblečení; při práci jsou jen dospělí', () => {
+  preparedTest('místo ani váhy nemění tělo, výšku, střih a barvy oblečení; při práci jsou jen dospělí', 4, function* () {
     const face = new Set<number>([PART.SKIN, PART.HAIR, PART.FACE]);
     for (let i = 0; i < 4000; i++) {
+      if (i % 1000 === 0) yield;
       const a = generatePerson(i, { temp: i % 35 - 5 }), b = generatePerson(i, { temp: i % 35 - 5 }, undefined, 'centre');
       expect([b.arch, b.scale, b.outfit]).toEqual([a.arch, a.scale, a.outfit]);
       // bez čepice má jednoduchá postava na jejím místě vlasy

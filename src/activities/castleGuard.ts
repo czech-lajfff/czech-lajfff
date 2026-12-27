@@ -10,11 +10,12 @@ import type { CastleUniform } from '../people/ultra/ultraGearLook';
 export type GuardPhase = 'off' | 'watch' | 'change' | 'noon';
 export function guardPhase(time: Pick<GameTime, 'hour' | 'seconds'>): GuardPhase {
   const hour = time.hour, elapsed = time.seconds % 3600;
-  if (hour < 9 || hour > 18) return 'off';
+  // Stojící dvojice je součástí brány i mimo program. Střídání běží jen v ohlášené hodiny.
+  if (hour < 9 || hour > 18) return 'watch';
   // Délka animace je herní zkratka. Poslední vystoupení začíná v 18:00.
   if (hour === 12 && elapsed < 90) return 'noon';
   if (elapsed < 30) return 'change';
-  return hour === 18 ? 'off' : 'watch';
+  return 'watch';
 }
 
 export function lightUniform(date: Date): boolean {
@@ -60,7 +61,7 @@ const U = (P0[0] + P1[0]) / 2, V = (P0[1] + P1[1]) / 2, TURN = FRAME.a - Math.at
 /** střed hlavní brány ve světě */
 export const GUARD_AT = { x: FRAME.x + U * CA - V * SA, z: FRAME.z + U * SA + V * CA } as const;
 /** strážní stojí na náměstí před pilíři brány */
-const POST = -3.1;
+const POST = -3.5;
 
 /**
  * Místo účastníka střídání `sec` sekund po celé: 0 a 1 stojí na stráži, `march` dalších přichází od Matyášovy brány a odchází,

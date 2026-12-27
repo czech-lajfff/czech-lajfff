@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
@@ -116,7 +117,7 @@ it('dynamická úsečka není budova, přesto zastaví freeSpot; po odebrání n
   expect(c.freeSpot(0, 0, .35, 0)).toEqual({ x: 0, z: 0 });
 });
 
-it('Praha 1: úplné obrysy s výškami proti nezávislé referenci', () => {
+preparedTest('Praha 1: úplné obrysy s výškami proti nezávislé referenci', 4, function* () {
   const dem = decodeTerrain(readFileSync('public/data/terrain.bin'));
   const height = (x: number, z: number) => sampleHeight(dem, x, z), c = world(height);
   const all: BuildingInfo[] = [];
@@ -133,6 +134,7 @@ it('Praha 1: úplné obrysy s výškami proti nezávislé referenci', () => {
   const errors = [];
   let inside = 0;
   for (const [cx, cz] of [[-965, 615], [-760, -400], [-20, 375], [10, 10]]) {
+    yield;
     for (let i = -10; i < 10; i++) for (let j = -10; j < 10; j++) {
       const x = cx + i * 4 + .137, z = cz + j * 4 + .253;
       for (const dy of [.5, 8, 20]) {

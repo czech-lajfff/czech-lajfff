@@ -1,4 +1,5 @@
 // Skrytí karty je řízené, ztráta WebGL a obnovení stránky skutečné. Nejde o zkoušku ukončení procesu Androidem.
+import { courierRun } from './lib/courier-run.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer, gameUrl, T } from '../lib/browser.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
@@ -27,7 +28,7 @@ try {
     await g.waitSim(0.5);
   });
   await hidden(true);
-  const pos = await page.evaluate(() => JSON.parse(localStorage.getItem('prague-life-save')).pos);
+  let pos = await page.evaluate(() => JSON.parse(localStorage.getItem('prague-life-save')).pos);
   const checkPosition = async () => {
     const [x, z] = await page.evaluate(() => [window.game.player.pos.x, window.game.player.pos.z]);
     assert.ok(Math.hypot(x - pos[0], z - pos[1]) < 0.5, 'návrat do půl metru od uloženého místa');
@@ -43,6 +44,8 @@ try {
   assert.equal(await page.evaluate(() => window.game.started), true, 'přímý návrat bez nabídky');
   await waitGameProgress(page);
   await checkPosition();
+  const pickup = await page.evaluate(courierRun, { checkpoint: 'pickup' });
+  pos = await page.evaluate(() => JSON.parse(localStorage.getItem('prague-life-save')).pos);
   // Další ztráta WebGL, tentokrát prohlížeč uvolní kartu ještě před návratem.
   await hidden(true);
   const savedAt = () => page.evaluate(() => JSON.parse(localStorage.getItem('prague-life-save')).savedAt);
@@ -61,6 +64,11 @@ try {
   await page.reload();
   await waitGameProgress(page, { timeout: 300_000 * T });
   await checkPosition();
+  await page.screenshot({ path: 'test-results/missions/kuryr-dotyk.png' });
+  const result = await page.evaluate(courierRun, { checkpoint: 'finish', ...pickup });
+  assert.equal(result.deliveries, pickup.remaining);
+  assert.equal(result.reward, result.expected);
+  assert.equal(result.active, false);
   await page.reload();
   await page.waitForSelector('#start-btn:not(.hidden)', { timeout: 300_000 * T });
   assert.equal(await page.evaluate(() => window.game.started), false);

@@ -12,7 +12,7 @@ export const TOW_LIMIT = 12 * 60;
 export const TOW_LOAD = 4;
 export const TOW_UNLOAD = 3.5;
 export const TOW_ID = 'tow-service';
-export interface TowPose extends Point { heading: number; tunnelId?: number }
+export interface TowPose extends Point { heading: number; y?: number; tunnelId?: number }
 export interface TowTarget extends TowPose { approach: Point }
 export const dist = distance2D;
 export const signedAngle = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
@@ -102,6 +102,7 @@ export function readTowSave(raw: unknown): TowSave {
     (j.step !== 0 && j.step !== 1) || !finite(j.clock) || j.clock < 0 || j.clock > TOW_LIMIT ||
     !finite(j.damage) || j.damage < 0 || j.damage > TOW_FEE || !finite(j.roughEvents) ||
     !Number.isSafeInteger(j.roughEvents) || j.roughEvents < 0 || j.roughEvents > TOW_LIMIT) return s;
+  if (obj(j.truck) && finite(j.truck.y)) truck.y = j.truck.y;
   if (obj(j.truck) && finite(j.truck.tunnelId) && Number.isSafeInteger(j.truck.tunnelId) && j.truck.tunnelId > 0) truck.tunnelId = j.truck.tunnelId;
   return { ...s, job: { target: { ...target, approach }, truck, step: j.step, clock: j.clock, damage: j.damage, roughEvents: j.roughEvents } };
 }

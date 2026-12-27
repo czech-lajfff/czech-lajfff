@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { webHeaders } from './cloudflare-package.mjs';
+import { analyticsHeaders, webHeaders } from './cloudflare-package.mjs';
 import { securityHeaders } from './lib/security-headers.mjs';
 
 const ZONE = 'rhiz3k.dev';
@@ -168,7 +168,7 @@ async function main() {
     });
     const subdomain = await api(`/accounts/:account/workers/scripts/${name}/subdomain`);
     if (subdomain.enabled || subdomain.previews_enabled) throw new Error('Worker má zapnutou adresu workers.dev nebo náhledy.');
-    const headers = worker === 'web' ? webHeaders(securityHeaders()) : securityHeaders();
+    const headers = worker === 'web' ? webHeaders(securityHeaders()) : analyticsHeaders(securityHeaders());
     // Nový certifikát vzniká minuty; další nasazení je vidět skoro hned.
     const end = Date.now() + (attached ? 3 : 30) * 60_000;
     for (;;) {

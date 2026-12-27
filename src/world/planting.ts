@@ -1,3 +1,4 @@
+import { inStrakaParterre, strakaBankTrees, strakaRowHeight, strakaTreeHeight } from './strakaGarden';
 // Osázení dlaždice (worker): stromy, keře a živé ploty z OSM a náhodné stromy v parcích, lesích, křovinách a na hřbitovech.
 // Čistá logika (test tests/unit/planting.test.ts), deterministická podle dlaždice.
 import type { AreaRec, TileData } from '../data/types';
@@ -9,6 +10,7 @@ import { TREE_SHAPE } from './treeShapes';
 import { plantFreeAt } from './temporarySites';
 import { inViewClearing } from './viewClearings';
 import { gardenCrowns } from './castle/gardenDistance';
+import { JIRSKA_YEW, JIRSKA_YEW_ROOM } from './castle/jirska';
 import { CUT_SLOPES } from './lawns';
 
 /**
@@ -157,12 +159,15 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
   const rnd = mulberry32(Math.floor(hash01(t.tx * 7919 + t.tz * 104729) * 2 ** 31) + 1234);
   const mats: number[] = [], infos: number[] = [];
   const nearWater = (x: number, z: number) => isWater(x + 9, z) || isWater(x - 9, z) || isWater(x, z + 9) || isWater(x, z - 9);
-  const put = (x: number, z: number, kind: number, h: number, omit = false, room = Infinity, random = rnd) => {
-    const { height: tall, radius } = TREE_SHAPE[TREE_KINDS[kind]], full = h / tall, a = random() * Math.PI * 2, wide = full * (0.9 + random() * 0.2);
+  const put = (x: number, z: number, kind: number, h: number, omit = false, room = Infinity, random = rnd, trimmedRow = false) => {
+    const { height: tall, radius } = TREE_SHAPE[TREE_KINDS[kind]], full = h / tall, a = random() * Math.PI * 2, wide = full * (trimmedRow ? 0.58 : 1) * (0.9 + random() * 0.2);
     // k fasádě se koruna zúží; nižší je také, ale ne ve stejném poměru: u domu strom roste do výšky
     const w = Math.min(wide, Math.max(room - 0.15, 1) / radius), s = w < wide ? Math.min(full, w * 1.5) : full, c = Math.cos(a) * w, si = Math.sin(a) * w;
     // Vynechat až po zamíchání a spotřebovat stejná náhodná čísla jako bez masky.
-    const variant = random();
+    // Tvarované koruny v zahradě používají nejtmavší jarní a letní odstín.
+    // Posun o celé násobky 1/57 zachová semínko větvení UltraTrees.
+    const v = random();
+    const variant = trimmedRow ? (v * 57 % 6) / 57 : v;
     if (omit) return;
     mats.push(c, 0, -si, 0, 0, s, 0, 0, si, 0, c, 0, x, height(x, z), z, 1);
     infos.push(kind, variant, s < full ? s * tall : h);
@@ -175,7 +180,11 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
     const kind = clipped ? KIND.kulovity : wild, shape = TREE_SHAPE[TREE_KINDS[kind]];
     const room = !clipped && x > OLD_TOWN[0] && z > OLD_TOWN[1] && x < OLD_TOWN[2] && z < OLD_TOWN[3] ? facadeGap(t, x, z, 8) : Infinity;
     const osm = t.treeInfo[i + 1];
-    put(x, z, kind, osm >= 2 || (osm > 0 && kind === KIND.ker) ? Math.min(osm, shape.height * 1.8) : clipped ? 5 + rnd() * 0.5 : shape.height * (shape.height < 8 ? 1 : SIZE[place]) * (0.85 + rnd() * 0.3), false, room);
+    const naturalHeight = osm >= 2 || (osm > 0 && kind === KIND.ker) ? Math.min(osm, shape.height * 1.8) : clipped ? 5 + rnd() * 0.5 : shape.height * (shape.height < 8 ? 1 : SIZE[place]) * (0.85 + rnd() * 0.3);
+    // Zachovat náhodnou řadu okolní výsadby i při vynechání starého bodu.
+    const trimmed = strakaRowHeight(x, z);
+    if (trimmed === undefined) put(x, z, kind, strakaTreeHeight(x, z, naturalHeight), false, room);
+    else put(x, z, KIND.jinan, trimmed, trimmed === 0, Infinity, rnd, true);
   }
   // živý plot: měřítko x = polovina délky, y = výška, z = polovina šířky
   for (let i = 0; i < t.hedges.length; i += 6) {
@@ -222,6 +231,16 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
       put(x, z, shrub ? KIND.ker : own() < 0.5 ? KIND.lipa : KIND.javor, h, false, room, own);
     }
   }
+  if (t.tx === -3 && t.tz === -1 && !sunk(JIRSKA_YEW[0], JIRSKA_YEW[1])) {
+    const own = mulberry32(28649);
+    put(JIRSKA_YEW[0], JIRSKA_YEW[1], KIND.tis, 3.8, false, JIRSKA_YEW_ROOM, own);
+  }
+  if (t.tx === -2 && t.tz === -1 && t.roads.some(r => r.id === 41382880)) {
+    const own = mulberry32(41382880);
+    for (const {x,z,h,kind,room} of strakaBankTrees) {
+      if (!sunk(x,z)) put(x,z,KIND[kind],h,false,room,own);
+    }
+  }
   // křoví na svazích patří k pevným: řídké by nechalo stráň holou
   const fixed = infos.length / 3;
   const spots: [number, number, number, number][] = [];
@@ -250,7 +269,7 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
   for (let i = 0; i < spots.length; i++) {
     const [x, z, kind, h] = spots[i];
     const shape = TREE_SHAPE[TREE_KINDS[kind]], s = h / shape.height;
-    const omit = inViewClearing(x, z) || sunk(x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
+    const omit = inViewClearing(x, z) || inStrakaParterre(x, z) || sunk(x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
       || play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inArea(x, z, a));
     if (omit) clearings.push(i);
     put(x, z, kind, h, omit);

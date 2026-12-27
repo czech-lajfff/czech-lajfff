@@ -49,7 +49,7 @@ try {
   assert.equal(await p.locator('#god-switch').count(), 0);
   const realSave = await slot(realKey);
   await selectMode('god', 'Božský režim');
-  assert.equal(await start().textContent(), 'Nový začátek'); // uložení běžné hry není nabízené
+  assert.equal(await start().textContent(), 'Spustit'); // uložení běžné hry není nabízené
   assert.equal(await p.locator('#new-btn').count(), 0);
   await startGame(p, { buttonTimeout: 30_000, ready: false });
   assert.ok(await p.evaluate(() => game.player.godMode));
@@ -140,7 +140,7 @@ try {
   await p.locator('#pause [data-act="title"]').click();
   await p.locator('#loading.title-ready').waitFor();
   assert.equal(await p.locator('.title-kicker').textContent(), 'Božský režim');
-  assert.equal(await start().textContent(), 'Nový začátek');
+  assert.equal(await start().textContent(), 'Spustit');
   assert.equal(await slot(godKey), null);
   assert.equal(await slot(realKey), beforeDelete);
   await selectMode('real-life', 'Real life mode');
@@ -151,7 +151,7 @@ try {
   await p.evaluate(() => { game.phone.act('resetYes'); game.openSettings(); });
   await p.locator('#settings [data-act="mode"]').click();
   await p.waitForFunction(() => document.querySelector('.title-kicker')?.textContent === 'Božský režim');
-  assert.equal(await start().textContent(), 'Nový začátek');
+  assert.equal(await start().textContent(), 'Spustit');
   assert.equal(await slot(realKey), null);
   assert.equal(await slot(godKey), null);
   assert.deepEqual(errors,[]);

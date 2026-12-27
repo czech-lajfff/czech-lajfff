@@ -1,4 +1,6 @@
+import { preparedTest } from '../lib/preparedTest';
 // Les v dálce: Petřín z Karlova mostu nesmí být holý kopec, ani když jsou jeho dlaždice mimo dosah stromů.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeOverview, decodeTerrain } from '../../src/data/worldCodec.mjs';
@@ -53,6 +55,9 @@ function plainWoods(size: number): { trees: number[]; blocks: number[] } {
   return { trees, blocks };
 }
 
+/** typ, délka a otisk bajtů každého pole: `toEqual` nad statisíci čísel trvá na vytíženém stroji sekundy */
+const prints = (w: object) => Object.fromEntries(Object.entries(w).map(([name, a]) => [name, `${a.constructor.name} ${a.length} ${createHash('sha256').update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)).digest('hex')}`]));
+
 describe('les v dálce', () => {
   it('rychlé osázení dá do bitu stejné koruny a bloky jako přímočaré', () => {
     const plain = plainWoods(500);
@@ -97,11 +102,12 @@ describe('les v dálce', () => {
     expect(keys(rest).some((key) => near.has(key))).toBe(false);
     expect(keys(all).every((key) => +key.split(',')[0] < 1)).toBe(true);
   });
-  it('zpráva workeru předá všechna pole lesa bez kopie a hlavní vlákno z ní vybere bloky', () => {
+  preparedTest('zpráva workeru předá všechna pole lesa bez kopie a hlavní vlákno z ní vybere bloky', 1, function* () {
     const sent = plantFar(areas, 500, height), arrays = Object.values(sent).length;
+    yield;
     const [message, transfer] = farWoodsMessage(sent), got = structuredClone(message, { transfer }) satisfies FromWorker;
     expect(got.t).toBe('farWoods');
-    expect(got.woods).toEqual(woods);
+    expect(prints(got.woods)).toEqual(prints(woods));
     expect(transfer.length).toBe(arrays);
     expect([sent.trees.length, sent.blocks.length]).toEqual([0, 0]);
     expect(farBlocks(got.woods, 500, bridge, petrin, () => false).length).toBeGreaterThan(5);

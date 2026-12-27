@@ -32,6 +32,7 @@ const state = (off) => page.evaluate(async (off) => {
   // úroveň přepočítává nabídka, stejně jako po klepnutí
   const { matchPreset } = await import('/src/settings/Settings.ts'), next = { ...g.settings, ultraOff: off };
   g.setSettings({ ...next, quality: matchPreset(next) });
+  g.view.reflective = () => true; // za sucha se průchod odrazů vynechává a počty by se mezi prvky lišily
   await g.view.ready;
   await ultraMode.settled();
   // dva celé snímky po změně

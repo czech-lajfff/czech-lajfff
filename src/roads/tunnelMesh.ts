@@ -239,6 +239,7 @@ export function tunnelMesh(
         }
       }
       const guards: BorePoint[][] = [];
+      const letna = bore.id === LETNA_COVER.id && !end && leads[0] > 0;
       for (const side of [-1, 1]) {
         const rail: BorePoint[] = [];
         const base = pos.length / 3;
@@ -260,7 +261,7 @@ export function tunnelMesh(
           // Kde je zem pod vozovkou (most před ústím), klesne zeď svisle až do země jako opěra a má jen úzkou korunu.
           const drop = Math.max(0, Math.min(1, (top - terrainHeight(x + nx * 1.15 * taper, z + nz * 1.15 * taper) - 0.5) * 2));
           const rim = (1.15 - 0.85 * drop) * taper, rimX = x + nx * rim, rimZ = z + nz * rim;
-          if (bore.id === LETNA_COVER.id && !end && leads[0]) {
+          if (letna) {
             // Nadpraží leží na nevyříznuté straně čela, i po zaokrouhlení souřadnic.
             const back = i === dense.length - 1 ? 0.3 : 0;
             const gx = x + nx * 0.48 + dx * back / len, gz = z + nz * 0.48 + dz * back / len;
@@ -270,8 +271,15 @@ export function tunnelMesh(
           const foot = taper < 1 ? bottom : Math.min(bottom, terrainHeight(x, z) - 0.4);
           for (const [px, y, pz] of [[x, foot, z], [x, top, z], [rimX, rimY, rimZ]]) {
             pos.push(px, y, pz);
-            col.push(0.44, 0.41, 0.37);
-            surface.push(0, y - p.y, 3, 0);
+            if (letna) {
+              // Pás zdiva sleduje spád vozovky. Bez staničení by se každá
+              // druhá řada vykreslila jako jediná dlouhá svislá spára.
+              col.push(0.42, 0.42, 0.405);
+              surface.push(distance, y - bottom, 3.75, 0);
+            } else {
+              col.push(0.44, 0.41, 0.37);
+              surface.push(0, y - p.y, 3, 0);
+            }
           }
           if (i && (taper || previousTaper)) {
             const k = base + 3 * i;
@@ -453,6 +461,17 @@ export function tunnelMesh(
           vec2 d=abs(fract(uv+0.5)-0.5);
           vec2 line=smoothstep(vec2(0.0),max(fwidth(uv),vec2(0.02)),d);
           diffuseColor.rgb*=0.80+0.20*min(line.x,line.y);
+        } else if (k > 3.5 && k < 3.875) {
+          // Nad Štolou: tři řady hrubého kamene pod hladkým betonem.
+          vec2 uv = vec2(s / 0.72, vSection.y / 0.35);
+          vec2 aa = max(fwidth(uv), vec2(0.01));
+          uv.x += 0.5 * mod(floor(uv.y), 2.0);
+          vec2 d = abs(fract(uv + 0.5) - 0.5);
+          vec2 joint = smoothstep(vec2(0.008, 0.017), vec2(0.008, 0.017) + aa, d);
+          float block = fract(sin(dot(floor(uv), vec2(17.37, 41.53))) * 453.7);
+          float detail = 1.0 - smoothstep(0.16, 0.5, max(aa.x, aa.y));
+          float tone = 0.79 + detail * (0.18 * (block - 0.5) - 0.22 * (1.0 - min(joint.x, joint.y)));
+          diffuseColor.rgb *= mix(vec3(1.0, 0.95, 0.89) * tone, vec3(1.0), smoothstep(2.98, 3.02, uv.y));
         }`;
     shader.fragmentShader =
       `uniform float uTunnelDay, uTunnelAhead; varying vec4 vSection;${wet ? '\n#define BRIDGE_SURFACE_WET\nvarying vec3 vBW;' : ''}\n` +

@@ -1,4 +1,4 @@
-Platí pro web {{nazev}} i pro samotnou simulaci. Ani jedno nemá účty, reklamy ani měření návštěvnosti a nepoužívá cookies.
+Platí pro web {{nazev}} i pro samotnou simulaci. Ani jedno nemá účty ani reklamy a nepoužívá cookies. Návštěvnost a rychlost načítání měříme službou Cloudflare Web Analytics.
 
 ## Kdo za data odpovídá
 
@@ -6,7 +6,7 @@ Správcem osobních údajů je {{spravce}}. Kontakt: {{kontaktSoukromi}}.
 
 ## Tento web
 
-Písma, obrázky i videosmyčky jsou uložené přímo tady, web nenačítá nic odjinud. Když zastavíš nebo spustíš pohyb, volba se uloží jen v tvém prohlížeči.{{videoSoukromi}}
+Písma, obrázky i videosmyčky jsou uložené přímo tady. Sám od sebe web odjinud načítá jen měřicí skript Cloudflare. Když zastavíš nebo spustíš pohyb, volba se uloží jen v tvém prohlížeči.{{videoSoukromi}}
 
 ## Co simulace ukládá v tvém prohlížeči
 
@@ -29,9 +29,12 @@ Tato data nikam neposíláme a nemáme k nim přístup. Zůstanou v prohlížeč
 | Kam | Proč | Co se dozví | Jak dlouho údaje drží |
 |---|---|---|---|
 | Server, na kterém běží web i simulace. Provozuje ho [Cloudflare, Inc.](https://www.cloudflare.com/privacypolicy/), USA | stažení stránek, programu, mapy a zvuků | IP adresu, čas, adresu souboru a běžné údaje o prohlížeči | podle pravidel Cloudflare; vlastní záznamy o návštěvách nevedeme |
+| [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/), Cloudflare, Inc., USA | počet návštěv a rychlost načítání | navštívenou stránku, odkud návštěva přišla, časy načítání, běžné údaje o prohlížeči a při spojení IP adresu | [úplná data 7 dní, potom vzorek asi 10 %; přehled je za posledních 6 měsíců](https://developers.cloudflare.com/web-analytics/faq/) |
 | [Open-Meteo](https://open-meteo.com/en/terms), OpenMeteo GmbH, Švýcarsko. Jen simulace | skutečné počasí, nejvýš jednou za 15 minut, po chybě za 5 | IP adresu, běžné údaje o prohlížeči a dotaz na střed Prahy; tvou polohu neposíláme | podle podmínek služby nejvýš 90 dní |
 
 Údaje o připojení jsou potřeba k doručení stránek a simulace a k ochraně serveru před chybami a zneužitím. Právním důvodem je náš oprávněný zájem na bezpečném provozu. Bez připojení se web ani simulace nenačtou. Údaje nepoužíváme k profilování ani k automatickému rozhodování.
+
+Návštěvnost měříme službou Cloudflare Web Analytics na veřejném webu i ve veřejné simulaci. V přehledu vidíme počty návštěv podle stránky, odkazu, země, prohlížeče, systému a typu zařízení a časy načítání. Podle Cloudflare měření [nepoužívá cookies ani jiné úložiště v prohlížeči](https://www.cloudflare.com/web-analytics/) a [nesleduje jednotlivé lidi napříč weby](https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/). Právním důvodem je náš oprávněný zájem na tom vědět, kolik lidí přijde a jak rychle se stránky načítají. Měření můžeš zablokovat třeba rozšířením prohlížeče, web i simulace budou fungovat dál.
 
 K počasí se připojovat nemusíš: v **Nastavení → Počasí** zvol **Podle klimatu**. Při první návštěvě tě na připojení upozorníme a dotaz odejde až po spuštění simulace. Při dalších návštěvách může odejít už v nabídce. Po vypnutí se další dotazy neposílají.
 
@@ -51,10 +54,10 @@ Uložený postup právě spuštěného režimu smažeš v telefonu v části **D
 
 U osobních údajů, které o tobě zpracováváme, můžeš žádat o přístup, opravu, výmaz nebo omezení zpracování. Kontakt: {{kontaktSoukromi}}. Stížnost můžeš podat u [Úřadu pro ochranu osobních údajů](https://uoou.gov.cz/).
 
-**Právo na námitku.** Proti zpracování údajů o připojení můžeš z důvodů, které se týkají tvé situace, kdykoli vznést námitku. Kontakt: {{kontaktSoukromi}}.
+**Právo na námitku.** Proti zpracování údajů o připojení a měření návštěvnosti můžeš z důvodů, které se týkají tvé situace, kdykoli vznést námitku. Kontakt: {{kontaktSoukromi}}.
 
 ## Nezávislý projekt
 
 {{nazev}} není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.
 
-Platí od 26. prosince 2026.
+Platí od 27. prosince 2026.

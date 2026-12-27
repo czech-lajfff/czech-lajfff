@@ -57,13 +57,16 @@ describe('tráva Ultra', () => {
     expect(at('road *= 1.0 - seasonTurf;')).toBeLessThan(at('snowMask = snowHere * mix(0.55, 1.0, green) * (1.0 - road * 0.6);'));
   });
 
-  it('výsek podle záběru nevynechá žádnou buňku, kterou kamera může vidět', () => {
-    const cam = new PerspectiveCamera(60, 16 / 9, 0.1, 100), p = new Vector3();
-    for (const r of GRASS_RINGS) {
-      const c = grassCells(r), all = c.cells.length;
-      expect(new Set(c.cells.map(String)).size).toBe(all);
+  for (const r of GRASS_RINGS) describe(`výsek od ${r.from} m nevynechá žádnou buňku, kterou kamera může vidět`, () => {
+    const heights = [0.4, 1.7, 9];
+    const c = grassCells(r), all = c.cells.length;
+    const counts = new Map<number, { drawn: number; views: number }>();
+    function check(height: number) {
+      const cached = counts.get(height);
+      if (cached) return cached;
+      const cam = new PerspectiveCamera(60, 16 / 9, 0.1, 100), p = new Vector3();
       let drawn = 0, views = 0;
-      for (const height of [0.4, 1.7, 9]) for (const pitch of [-1.4, -0.9, -0.5, 0, 0.4]) for (let k = 0; k < 12; k++) {
+      for (const pitch of [-1.4, -0.9, -0.5, 0, 0.4]) for (let k = 0; k < 12; k++) {
         const yaw = k * Math.PI / 6 + 0.1;
         cam.position.set(0, height, 0);
         cam.rotation.set(pitch, yaw, k % 3 === 2 ? 0.1 : 0, 'YXZ');
@@ -82,8 +85,19 @@ describe('tráva Ultra', () => {
           }
         });
       }
-      expect(drawn / views / all).toBeLessThan(r.from ? 0.36 : 0.56);
+      const result = { drawn, views };
+      counts.set(height, result);
+      return result;
     }
+    it.each(heights)('výška %s m', height => {
+      expect(check(height).views).toBe(12);
+    });
+    it('buňky jsou jedinečné a celkový podíl kreslených zůstává pod mezí', () => {
+      expect(new Set(c.cells.map(String)).size).toBe(all);
+      const results = heights.map(check);
+      const drawn = results.reduce((sum, r) => sum + r.drawn, 0), views = results.reduce((sum, r) => sum + r.views, 0);
+      expect(drawn / views / all).toBeLessThan(r.from ? 0.36 : 0.56);
+    });
   });
   it('pohled kolmo dolů kreslí celý kruh', () => {
     const cam = new PerspectiveCamera(60, 16 / 9, 0.1, 100);

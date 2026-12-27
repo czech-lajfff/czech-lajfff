@@ -718,10 +718,29 @@ export class StreetLamps {
         .filter(l => l.generatedBy < key),
     ] : [];
     const tram = this.tramClear;
-    return yield* layoutLampsSteps(roads, areas, {
+    const lamps = yield* layoutLampsSteps(roads, areas, {
       existing, blocked: this.blockedFor(key), around: this.roadsAround(key), unlit: this.darkPaths, deck: (x, z) => this.collision.bridges.deckAt(x, z) !== null,
       fit: tram ? (x, z, ox, oz, bridge) => tram.fit(x, z, ox, oz, LAMP_R, (px, pz) => !onRoad(roads, px, pz) && !tram.between(px, pz), bridge) : undefined,
     });
+    return lamps.filter(l => !this.hitsRailDeck(l, l.x, l.z));
+  }
+
+  /** Stejná zkouška pro původní polohu i případný posun při parkování. */
+  private hitsRailDeck(lamp: LampRec, x: number, z: number): boolean {
+    if (x < -883 || x > -147 || z < 2190 || z > 2400) return false;
+    const col = this.collision, modern = lamp.style === LampStyle.Modern;
+    const base = col.groundAt(x, z, lamp.bridge ? Infinity : col.standAt(x, z) + 0.5).y;
+    const top = base + (modern ? 8.15 : 5.16);
+    // Průmět celé hlavy (konec 1,83 m od osy), s rezervou pro šířku svítidla.
+    const dx = Math.sin(lamp.yaw), dz = Math.cos(lamp.yaw);
+    for (let i = modern ? -1 : -2; i <= (modern ? 10 : 2); i++) {
+      for (const side of [-0.36, 0, 0.36]) {
+        const px = x + dx * i * 0.19 + dz * side, pz = z + dz * i * 0.19 - dx * side;
+        const under = col.bridges?.railSoffitAt?.(px, pz);
+        if (under !== undefined && under <= top && (col.bridges.deckAt(px, pz) ?? -Infinity) > base) return true;
+      }
+    }
+    return false;
   }
 
   /** Index každého zdrojového pole sdílejí všechny sousední dlaždice. */
@@ -805,7 +824,7 @@ export class StreetLamps {
       const lanes = lanesAt, own = lanes(lamp.x, lamp.z);
       const result = relocateLampForParking(lamp, {
         parking, outward, tangent: [outward[1], -outward[0]],
-        valid: (x, z) => spaced(x, z, lamp) && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
+        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRailDeck(lamp, x, z) && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
       });
       if (result.lamp !== lamp) {
         const bucket = grid.get(cell(lamp.x, lamp.z))!; bucket.splice(bucket.indexOf(lamp), 1);
@@ -862,12 +881,12 @@ export class StreetLamps {
     this.changed();
   }
 
-  /** Svítidla průchodů jsou v geometrii domů; do existující lampové mapy přibude jen jejich světlo. */
-  addPassageLights(key: string, lamps: { x: number; z: number; y: number; h?: number; power?: number }[]): void {
+  /** Svítidlo je součástí domu nebo mostu. Přidává jen světlo a volitelnou záři, bez stožáru a odlesku. */
+  addPassageLights(key: string, lamps: { x: number; z: number; y: number; h?: number; power?: number; fan?: Float32Array; color?: LightSource['color']; halo?: number }[]): void {
     if (!lamps.length) return;
-    for (const { x, z, y, h = 2.3, power = 0.95 } of lamps) {
-      const light: LightSource = { x, z, h, power, color: [1, 0.81, 0.55], fan: null };
-      this.index.add(key, { x, z, y, style: LampStyle.Historic, yaw: 0, bridge: false, ceiling: true, light }, x, z);
+    for (const { x, z, y, h = 2.3, power = 0.95, fan = null, color = [1, 0.81, 0.55] as const, halo } of lamps) {
+      const light: LightSource = { x, z, h, power, color, fan };
+      this.index.add(key, { x, z, y, style: LampStyle.Historic, yaw: 0, bridge: false, ceiling: true, head: h, halo, light }, x, z);
     }
     this.total += lamps.length;
     this.changed();
@@ -1039,7 +1058,7 @@ export class StreetLamps {
     const cosCone = Math.cos((80 * Math.PI) / 180);
     this.detail?.begin();
     for (const l of list) {
-      if (l.ceiling) continue;
+      if (l.ceiling && !l.halo) continue;
       const dx = l.x - cam.x, dz = l.z - cam.z;
       const d2 = dx * dx + dz * dz;
       if (!topDown && d2 > 900 && (dx * fx + dz * fz) < cosCone * Math.sqrt(d2)) continue;
@@ -1057,7 +1076,7 @@ export class StreetLamps {
         const [hz, hy] = l.head === undefined ? HEAD[l.style] : [0, l.head];
         const hx = Math.sin(l.yaw) * hz, hzz = Math.cos(l.yaw) * hz;
         // lampy s odleskem drží na začátku: první z těch bez něj uhne na konec
-        const near = d2 < gloss2, i = near ? glossN++ : gn;
+        const near = !l.ceiling && d2 < gloss2, i = near ? glossN++ : gn;
         if (near && i < gn) for (const a of [base, head, par, colA]) a.copyAt(gn, a, i);
         base.setXYZ(i, l.x, l.y, l.z);
         head.setXYZ(i, hx, hy, hzz);

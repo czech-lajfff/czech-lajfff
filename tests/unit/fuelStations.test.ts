@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { inStages } from '../lib/inStages';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,9 +41,14 @@ it('nedomýšlí půdorys u POI a odmítá obrys nad chodníkem nebo pěší plo
   expect(r.solids.every(({ z }) => Math.abs(z) > 2.1)).toBe(true);
 });
 
-it('pipeline použije volitelný doplněk deterministicky a nemění nesouvisející dlaždice', () => {
-  const out = mkdtempSync(join(tmpdir(), 'pl-fuel-'));
-  try {
+describe.sequential('pipeline použije volitelný doplněk deterministicky a nemění nesouvisející dlaždice', () => {
+  let out: string;
+  beforeAll(() => {
+    out = mkdtempSync(join(tmpdir(), 'pl-fuel-'));
+    return () => rmSync(out, { recursive: true, force: true });
+  });
+
+  function original() {
     const fixture = 'tests/fixtures/pipeline';
     const osm = join(out, 'osm.json'), fuel = join(out, 'osm-fuel.json'), meta = join(out, 'osm-meta.json');
     const build = (...args: string[]) => execFileSync(process.execPath, ['tools/build-world.mjs', `--osm=${osm}`,
@@ -62,7 +68,16 @@ it('pipeline použije volitelný doplněk deterministicky a nemění nesouvisej�
     const unrelatedIndex = beforeTiles.findIndex((t) => t.buildings.some((b) => b.id === 206));
     const [ux, uz] = before.list[unrelatedIndex];
     const beforeFiles = files();
+    return { fixture, osm, fuel, meta, world, index, build, files, allTiles, before, beforeFiles, ux, uz };
+  }
+  let base: ReturnType<typeof original>;
+  const plain = () => base ??= original();
+  it('bez doplňku zachová původní body a budovy', () => {
+    plain();
+  });
 
+  function supplemented() {
+    const { fixture, fuel, world, index, build, files, allTiles, before, beforeFiles, ux, uz } = plain();
     copyFileSync(join(fixture, 'osm-fuel.json'), fuel);
     build();
     const manifest = readFileSync(index, 'utf8');
@@ -88,6 +103,17 @@ it('pipeline použije volitelný doplněk deterministicky a nemění nesouvisej�
     const points = tiles.flatMap((t) => t.pois).filter((p) => p.k === 'fuel');
     expect(points.map((p) => p.id).sort()).toEqual([112, 113, 114, 201]);
     expect(points.every((p) => !p.name)).toBe(true);
+    return afterFiles;
+  }
+  let added: ReturnType<typeof supplemented>;
+  const withFuel = () => added ??= supplemented();
+  it('doplněk upraví jen správné dlaždice a obě úrovně podrobnosti', () => {
+    withFuel();
+  });
+
+  inStages('obrácené pořadí dat, návrat bez doplňku a odmítnutí jiného data', 3, function* () {
+    const afterFiles = withFuel();
+    const { osm, fuel, meta, build, files, beforeFiles } = plain();
     const customFuel = join(out, 'vyrez.json');
     renameSync(fuel, customFuel);
     for (const file of [osm, customFuel]) {
@@ -97,11 +123,12 @@ it('pipeline použije volitelný doplněk deterministicky a nemění nesouvisej�
     }
     build(`--fuel=${customFuel}`);
     expect(files()).toEqual(afterFiles);
+    yield;
     build();
     expect(files()).toEqual(beforeFiles);
-
+    yield;
     writeFileSync(meta, JSON.stringify({ fetched: '2026-12-11T00:00:00Z' }));
     expect(() => build(`--fuel=${customFuel}`)).toThrow(/datum stažení hlavního výřezu neodpovídá/);
     expect(files()).toEqual(beforeFiles);
-  } finally { rmSync(out, { recursive: true, force: true }); }
+  });
 });

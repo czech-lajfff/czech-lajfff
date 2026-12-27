@@ -1,3 +1,5 @@
+import { inStages } from '../lib/inStages';
+import { areaOf, worldNear } from '../lib/worldNear';
 import * as THREE from 'three';
 import { beforeAll, expect, it } from 'vitest';
 import { deckRibbon } from '../../src/world/panelRail';
@@ -35,7 +37,9 @@ const loadBridges = () => Promise.all([
 let modules: Awaited<ReturnType<typeof loadBridges>>;
 beforeAll(async () => { modules = await loadBridges(); }, 5000);
 
-it('mostovky na Malovance jsou shora vidět ve výšce, po které se chodí', () => {
+const MALOVANKA = [30029792, 30029794, 135746862, 902428618, 913425026, 867873146, 52069165, 60808017, 39869547, 179961758];
+
+inStages('mostovky na Malovance jsou shora vidět ve výšce, po které se chodí', 3, function* () {
   const [
     { readFileSync },
     { decodeBase, decodeTerrain, unpackTerrainSync },
@@ -47,12 +51,19 @@ it('mostovky na Malovance jsou shora vidět ve výšce, po které se chodí', ()
   ] = modules;
   const world = decodeBase(readFileSync('public/data/world/base.bin')), grid = decodeTerrain(unpackTerrainSync(readFileSync('public/data/terrain.bin')));
   fitRingUnderpass(grid);
-  const bridges = new Bridges(world, new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1));
+  const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
+  yield;
+  const area = areaOf(world.bridges.filter(b => MALOVANKA.includes(b.id)).flatMap(b => [...b.p]));
+  const bridges = new Bridges(worldNear(world, area), terrain);
+  yield;
   bridges.group.updateMatrixWorld(true);
+  yield;
   const missing: string[] = [];
   let checked = 0;
-  for (const b of world.bridges as { id: number; p: ArrayLike<number> }[]) {
-    if (![30029792, 30029794, 135746862, 902428618, 913425026, 867873146, 52069165, 60808017, 39869547, 179961758].includes(b.id)) continue;
+  const spans = world.bridges as { id: number; p: ArrayLike<number> }[];
+  for (const [i, b] of spans.entries()) {
+    if (i === Math.floor(spans.length / 2)) yield;
+    if (!MALOVANKA.includes(b.id)) continue;
     const x = (b.p[0] + b.p[2]) / 2, z = (b.p[1] + b.p[3]) / 2, deck = bridges.deckAt(x, z);
     if (deck === null) continue;
     checked++;
@@ -61,4 +72,4 @@ it('mostovky na Malovance jsou shora vidět ve výšce, po které se chodí', ()
   }
   expect(checked).toBeGreaterThan(5);
   expect(missing).toEqual([]);
-});
+}, { setupSteps: 2 });

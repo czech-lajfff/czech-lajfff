@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { Matrix4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { UltraBuilder } from '../../src/city/ultra/ultraBuilder';
@@ -12,9 +13,10 @@ import * as THREE from 'three';
 const seats = (tables: readonly { x: number; z: number }[]) => tables.flatMap(({ x, z }) => [-0.5, 0.5].flatMap((dx) => [-1, 1].map((s) => ({ x: x + dx, z: z + s * 0.86, table: { x, z } }))));
 
 describe('hosté v místnostech Ultra', () => {
-  for (const type of ['pub', 'restaurant'] as const) it(`${type}: dítě má limonádu a u jeho stolu pijí alkohol jen dospělí na svém místě`, () => {
+  for (const type of ['pub', 'restaurant'] as const) preparedTest(`${type}: dítě má limonádu a u jeho stolu pijí alkohol jen dospělí na svém místě`, 4, function* () {
     let children = 0, alcohol = 0;
     for (const seed of [1, 7, 216, 977, 4242]) {
+      if (seed !== 1) yield;
       const { W, D, tables } = roomPlan(type, seed), all = seats(tables);
       const guests: Guest[] = all.filter((_, i) => (i * 7 + seed) % 4 !== 0).map(({ x, z }, i) => ({ x, z, child: (i + seed) % 3 === 0 }));
       const { drinks } = buildRoom(type, { W, D, H: 3.6, seed, tables, guests });

@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -31,12 +32,14 @@ describe('uložené vzhledy', () => {
     });
   });
 
-  it('náhled v editoru a postava ve městě se skládají ze stejného zadání', async () => {
+  preparedTest('náhled v editoru a postava ve městě se skládají ze stejného zadání', 3, async function* () {
     setUltraPeople(true);
     const asked: unknown[] = [];
     vi.spyOn(UltraFigure, 'create').mockImplementation(async (look, _bones, palette, dims) => { asked.push(plain({ look, palette, dims })); return null; });
     const next = async (n: number) => { await vi.waitFor(() => expect(asked).toHaveLength(n)); };
-    for (const s of read('tests/fixtures/saved-looks.json')) {
+    const saved = read('tests/fixtures/saved-looks.json'), quarter = Math.ceil(saved.length / 4);
+    for (const [i, s] of saved.entries()) {
+      if (i && i % quarter === 0) yield;
       asked.length = 0;
       const opts = avatarOpts(sanitizeLook(s.raw));
       const preview = new Avatar(opts);
@@ -51,7 +54,7 @@ describe('uložené vzhledy', () => {
     }
   });
 
-  it('dlouhé vlasy hráče sahají v Ultra stejně nízko jako dřív', async () => {
+  preparedTest('dlouhé vlasy hráče sahají v Ultra stejně nízko jako dřív', 1, async function* () {
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (this: GLTFLoader, url: string) { return this.parseAsync(new Uint8Array(readFileSync(`public/${url.slice(url.indexOf('people-ultra/'))}`)).buffer, ''); });
     vi.spyOn(THREE.TextureLoader.prototype, 'loadAsync').mockImplementation(async () => new THREE.Texture());
     const o = avatarOpts(sanitizeLook(read('tests/fixtures/saved-looks.json')[1].raw)), dims = bodyDims(ARCHETYPES[o.arch!].body);
@@ -64,6 +67,7 @@ describe('uložené vzhledy', () => {
       return y;
     };
     const mine = await low(o.detail!.face!.hairLength!), source = (await loadUltraBody('woman')).parts.get('hair-long')!.geometry.getAttribute('position');
+    yield;
     let was = Infinity;
     for (let i = 0; i < source.count; i++) was = Math.min(was, source.getY(i));
     expect(Math.abs(mine - was)).toBeLessThan(0.02);

@@ -1,8 +1,9 @@
 import { helpKeys } from './keyLabels';
 import { focusFirst } from './a11y';
-import { iconizeDom, iconSvg } from './icons';
+import { iconizeDom, iconSvg, setIconText } from './icons';
 import type { GameCtx } from '../core/ctx';
 import { modeRules } from '../core/gameMode';
+import { safeStorage } from '../settings/device';
 import { TICKETS } from '../activities/Economy';
 import { LANDMARKS } from '../data/landmarks';
 import type { PhotoPass, TaxiJob } from '../activities/Activities';
@@ -16,7 +17,7 @@ import { pragueClock } from '../core/GameTime';
 
 import { canRefreshView } from './viewLogic';
 import { escapeHtml, PHONE_GROUPS, phoneGroup, PhoneUsage } from './phoneHome';
-import { taxiDistance, taxiOffers } from './phoneTaxi';
+import { taxiDestination, taxiDistance, taxiOffers } from './phoneTaxi';
 import { photoPassDone, photoPassLandmarks } from './phonePhotos';
 
 /**
@@ -47,7 +48,7 @@ export class Phone {
   private suspended: { focus: HTMLElement | null; id: string; a: string | null; v: string | null; lang: string } | null = null;
   /** další aplikace (atrakce a eventy); tlačítka v jejich HTML používají data-a / data-v */
   readonly extraApps: PhoneApp[] = [];
-  private usage = new PhoneUsage(typeof localStorage === 'undefined' ? null : localStorage);
+  private usage = new PhoneUsage(safeStorage());
   /** pořadí v liště se během jednoho otevření nemění, aby aplikace neutíkaly pod prstem */
   private dock: string[] | null = null;
   /** aktuální obrazovka (pro překreslení po přepnutí jazyka) */
@@ -178,6 +179,23 @@ export class Phone {
     for (const el of this.el.querySelectorAll('.phone-time, .phone-clock')) el.textContent = time;
   }
 
+  private syncDevice(): void {
+    const { touchMode, controlDevice } = this.ctx.input;
+    if (touchMode && this.el.dataset.device !== controlDevice) this.el.dataset.device = controlDevice;
+  }
+
+  private noticeVersion = -1;
+  /** Kopie posledního hlášení i mimo domovskou obrazovku. Čtečce ho oznamuje jen HUD. */
+  private syncNotice(): void {
+    const { notices } = this.ctx.hud;
+    if (this.noticeVersion === notices.version) return;
+    this.noticeVersion = notices.version;
+    const strip = this.el.querySelector<HTMLElement>('.phone-latest')!;
+    const latest = notices.list[0];
+    strip.dataset.kind = latest?.kind ?? 'info';
+    setIconText(strip.querySelector('span')!, latest?.text ?? t('phone.notices.none'));
+  }
+
   private homeShown = '';
   private homeKey(): string {
     const w = this.city?.weather;
@@ -185,7 +203,10 @@ export class Phone {
   }
   /** Otevřená domovská obrazovka: zůstatek, počasí a oznámení se přepíší na místě, takže fokus i posun zůstanou. */
   syncHome(): void {
-    if (!this.open || !('a' in this.view) || this.view.a !== 'home') return;
+    if (!this.open) return;
+    this.syncDevice();
+    this.syncNotice();
+    if (!('a' in this.view) || this.view.a !== 'home') return;
     const key = this.homeKey();
     if (key === this.homeShown) return;
     this.homeShown = key;
@@ -217,11 +238,16 @@ export class Phone {
     this.shown = title;
     this.el.classList.toggle('at-home', !back);
     this.el.innerHTML = `<div class="phone-status" aria-hidden="true"><span class="phone-time">${this.ctx.time.format()}</span><span>${iconSvg('signal')}${iconSvg('battery')}</span></div>
-      <div class="phone-screen"><h2>${back ? `<button data-a="home" class="phone-back" aria-label="${t('phone.back')}">${iconSvg('back')}</button> ` : ''}${title}</h2><div class="phone-body">${body}</div></div>
+      <div class="phone-screen"><h2>${back ? `<button data-a="home" class="phone-back" aria-label="${t('phone.back')}">${iconSvg('back')}</button> ` : ''}${title}</h2>
+        <div class="phone-latest" aria-hidden="true"><span></span></div>
+        <div class="phone-body">${body}</div></div>
       <div class="phone-bar" aria-hidden="true"></div>`;
     // Překreslení téže obrazovky (nákup, posuvník) nesmí odskočit na začátek seznamu.
     if (same) this.el.querySelector('.phone-body')!.scrollTop = scroll;
     iconizeDom(this.el);
+    this.noticeVersion = -1;
+    this.syncDevice();
+    this.syncNotice();
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-a="ride"], [data-a="buy"]')) {
       b.setAttribute('aria-label', [...b.parentElement!.children].map(el => el.textContent?.trim()).join(' · '));
     }
@@ -286,7 +312,7 @@ export class Phone {
       case 'taxi': {
         const p = this.ctx.cityPos;
         const rows = taxiOffers(p, LANDMARKS)
-          .map((r) => `<div class="row"><span>${r.landmark.name}<br><small>${taxiDistance(r.km)}</small></span><button data-a="ride" data-v="${r.landmark.id}">${formatKc(r.fare)}</button></div>`).join('');
+          .map((r) => `<div class="row"><span>${escapeHtml(taxiDestination(r.landmark, getLanguage()))}<br><small>${taxiDistance(r.km)}</small></span><button data-a="ride" data-v="${r.landmark.id}">${formatKc(r.fare)}</button></div>`).join('');
         return this.render(t('phone.taxi.title'), `<p class="phone-lead">${t(modeRules[this.ctx.gameMode].taxiLicence ? 'phone.taxi.hintReal' : 'phone.taxi.hint')}</p>${rows}`);
       }
       case 'ride': { const lm = LANDMARKS.find((l) => l.id === v); if (lm) { this.toggle(false); this.taxi.ride(lm); } return; }

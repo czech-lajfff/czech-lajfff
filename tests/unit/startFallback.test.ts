@@ -72,3 +72,17 @@ it('časový limit modulu i nečinnosti sítě přeloží i bez staženého slov
     vi.useRealTimers();
   }
 });
+
+it('při výpadku mapy poradí v obou jazycích, při nedostatku paměti zachová původní radu', async () => {
+  const { setLanguage } = await import('../../src/i18n');
+  const { mapDownloadFailed, startErrorText } = await import('../../src/core/startError');
+  const failure = new Error('HTTP 503');
+  const wrapped = await Promise.reject(failure).catch(mapDownloadFailed).catch((e: Error) => e);
+  expect(wrapped.cause).toBe(failure);
+  setLanguage('cs');
+  expect(startErrorText(wrapped)).toContain('Zkontroluj připojení');
+  setLanguage('en');
+  expect(startErrorText(wrapped)).toContain('Check your connection');
+  const memory = new Error('out of memory');
+  expect(() => mapDownloadFailed(memory)).toThrow(memory);
+});

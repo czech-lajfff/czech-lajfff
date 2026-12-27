@@ -104,6 +104,9 @@ export const roomVertex = /* glsl */ `float roomCode = floor((aFac.x + 0.5) / ${
 /** Vlastní geometrie výkladce: aFac.z, jen se záporným v (u kostelů je v kladné).
  * aFac.xy = poloha za sklem (x, -1 - výška), aFac.w = index v ROOM_HOURS. */
 export const DINING_PANE = -701;
+/** Vlastní tabule. Patra mají z = MODEL_PANE a y = −číslo řady.
+ * Výloha používá běžný plán v z pro addShopRooms a y = MODEL_PANE − číslo pole. */
+export const MODEL_PANE = -702;
 export const diningRoomGLSL = /* glsl */ `vec3 diningRoom(vec2 back, float inside, float r) {
   vec3 room;
   float tx = abs(fract(back.x / 1.35 + 0.5 * floor(r * 2.0)) - 0.5) * 1.35, ty = back.y;

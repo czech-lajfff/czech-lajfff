@@ -1,7 +1,8 @@
+import { preparedTest } from '../lib/preparedTest';
 // Dva domy, kterým postupné sjednocování rovin vyčerpalo mez polygon-clippingu a stavba střechy trvala sekundy.
 import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, vi } from 'vitest';
 import polygon from 'polygon-clipping';
 import { buildingIprLoader, iprDigest } from '../../src/data/ipr3d';
 import { decodeTerrain, decodeTile, tileFile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
@@ -33,12 +34,13 @@ const tops = (mesh, x, z) => {
   return out;
 };
 
-it.each([[114543333, 9, 1, 76, 55, 31], [49732377, 2, 7, 29, 20, 6]])('dům %i: krytina zdálky bez děr, překryvů a posunu obrysu', async (id, tx, tz, near, far, farJoins) => {
+for (const [id, tx, tz, near, far, farJoins] of [[114543333, 9, 1, 76, 55, 31], [49732377, 2, 7, 29, 20, 6]]) preparedTest(`dům ${id}: krytina zdálky bez děr, překryvů a posunu obrysu`, 5, async function* () {
   const packed = unpackWorldSync(read('world/' + tileFile(tx, tz)));
   const faces = (await load(tx, tz, async () => iprDigest(packed))).get(id);
   const rec = decodeTile(packed).buildings.find(b => b.id === id);
   let base = Infinity;
   for (let i = 0; i < rec.p.length; i += 2) base = Math.min(base, sampleHeight(terrain, rec.p[i], rec.p[i + 1]));
+  yield;
   const union = vi.spyOn(polygon, 'union');
   const roof = fitIprRoof(rec, faces, base);
   // Žádné sjednocení nesmí skončit výjimkou po vyčerpání meze.
@@ -46,16 +48,23 @@ it.each([[114543333, 9, 1, 76, 55, 31], [49732377, 2, 7, 29, 20, 6]])('dům %i: 
   union.mockRestore();
   expect([roof.near.length, roof.far.length, roof.farJoins.length]).toEqual([near, far, farJoins]);
   const sum = mesh => mesh.reduce((s, t) => s + plan(t), 0);
+  yield;
   expect(sum(roof.far)).toBeCloseTo(sum(roof.near), 6);
   // V síti po 20 cm i metr za obrysem: tam, kde leží krytina zblízka, je i zdálky právě jedna a nejvýš o toleranci
   // sloučených rovin jinde; mimo obrys žádná.
   const xs = rec.p.filter((_, i) => i % 2 === 0), zs = rec.p.filter((_, i) => i % 2);
+  const columns = [];
+  for (let x = Math.min(...xs) - 1; x < Math.max(...xs) + 1; x += 0.2) columns.push(x);
+  const quarter = Math.ceil(columns.length / 4);
   let inside = 0;
-  for (let x = Math.min(...xs) - 1; x < Math.max(...xs) + 1; x += 0.2) for (let z = Math.min(...zs) - 1; z < Math.max(...zs) + 1; z += 0.2) {
-    const h = tops(roof.near, x, z), g = tops(roof.far, x, z);
-    if (!h || !g) continue;
-    if (g.length !== h.length || h.length > 1 || (h.length && Math.abs(h[0] - g[0]) > 0.08)) expect.fail(`[${x}, ${z}]: ${h} → ${g}`);
-    inside += h.length;
+  for (const [i, x] of columns.entries()) {
+    if (i && i % quarter === 0) yield;
+    for (let z = Math.min(...zs) - 1; z < Math.max(...zs) + 1; z += 0.2) {
+      const h = tops(roof.near, x, z), g = tops(roof.far, x, z);
+      if (!h || !g) continue;
+      if (g.length !== h.length || h.length > 1 || (h.length && Math.abs(h[0] - g[0]) > 0.08)) expect.fail(`[${x}, ${z}]: ${h} → ${g}`);
+      inside += h.length;
+    }
   }
   expect(inside).toBeGreaterThan(sum(roof.near) / 0.04 * 0.8);
 });

@@ -56,7 +56,7 @@ export class PoliceAccident {
 
   constructor(private readonly ctx: GameCtx, private readonly traffic: Traffic, private readonly peds: Pedestrians, private readonly people: PeopleRenderer,
     private readonly maps: Maps, private readonly fleet: VehicleManager, private readonly graph: () => RoadGraph | null, private readonly radio: DispatchRadio,
-    private readonly patrol: () => Vehicle | null, private readonly done: (stars: number) => void) {}
+    private readonly patrol: () => Vehicle | null, private readonly done: (stars: number) => string) {}
 
   get busy(): boolean { return !!this.job; }
   /** Stav pro testy. */
@@ -103,7 +103,7 @@ export class PoliceAccident {
       recordCarImpact(v.damage, v.carSpec!, 7, way * Math.sin(h), way * Math.cos(h), h);
       v.damage.hazards = true;
       v.model.setDamage?.();
-      this.fleet.addVehicle(v);
+      this.fleet.addVehicle(v, ctx.collision.streetAt(w.x, w.z).y);
       return v;
     });
     const y = ctx.collision.streetAt(a.site.x, a.site.z).y;
@@ -257,8 +257,8 @@ export class PoliceAccident {
 
   private finish(a: Accident): void {
     this.clear();
-    this.ctx.hud.notify(t('police.accident.done'), 'good', 6000);
-    this.done(accidentStars(a.mistakes, a.covered));
+    const result = this.done(accidentStars(a.mistakes, a.covered));
+    this.ctx.hud.notify(t('police.accident.done') + result, 'good', 6000);
   }
 
   /** Uklidí značení i svědky; zbylé vozy a jejich překážku v provozu odklidí až `sweep`. */

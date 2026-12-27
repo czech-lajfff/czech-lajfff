@@ -54,10 +54,21 @@ ${SWIM_RIPPLES}
 
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return texture2D(uNoise, (i + f + 0.5) / 256.0).r; }
 
+/** NaN ani Inf; pozná se podle bitů, porovnání s NaN smí překladač vynechat */
+bool finite(vec4 v) { return all(notEqual(floatBitsToUint(v) & 0x7f800000u, uvec4(0x7f800000u))); }
+
+/** Vadná jemná úroveň mapy (na některých kartách) by dala neplatný sklon a celá hladina by četla jediný bod zrcadla. */
+vec4 checkedTap(sampler2D map, vec2 uv, float bias) {
+  vec4 c = texture2D(map, uv, bias);
+  if (finite(c)) return c;
+  c = textureLod(map, uv, 2.0);
+  return finite(c) ? c : vec4(0.0);
+}
+
 /** sklon x, z a rozptyl sklonu, který se do pixelu nevešel; pootočení jen malé, aby vlny dál šly po větru */
 vec3 waveTap(sampler2D map, vec2 p, vec2 turn, float size, float amp) {
   // o půl úrovně ostřejší mipmapa: hřebeny jsou vidět i z mostu, na chvění je odraz příliš měkký
-  vec4 w = texture2D(map, vec2(turn.x * p.x - turn.y * p.y, turn.y * p.x + turn.x * p.y) / size, -0.6);
+  vec4 w = checkedTap(map, vec2(turn.x * p.x - turn.y * p.y, turn.y * p.x + turn.x * p.y) / size, -0.6);
   return vec3(amp * vec2(turn.x * w.x + turn.y * w.y, turn.x * w.y - turn.y * w.x), amp * amp * max(0.0, w.z - dot(w.xy, w.xy)));
 }
 
@@ -203,7 +214,7 @@ void main() {
   float wind = max(0.0, (uWave.z - 0.26) / 0.03);
   vec4 marks = vec4(0.0);
   vec2 mk = (p - uMarksRect.xy) * uMarksRect.zw, mb = smoothstep(vec2(0.0), vec2(0.06), mk) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - mk);
-  if (!pond && mb.x * mb.y > 0.0) marks = texture2D(uMarks, mk) * mb.x * mb.y;
+  if (!pond && mb.x * mb.y > 0.0) marks = checkedTap(uMarks, mk, 0.0) * mb.x * mb.y;
   float turb = clamp(marks.z, 0.0, 1.5);
   // poryvy běží s větrem: skvrny hladké a zčeřené vody od desítek do stovek metrů
   vec2 gp = p - uWave.xy * 0.8;

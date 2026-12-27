@@ -13,12 +13,16 @@ export interface UltraFeature<T = unknown> {
   apply: (data: T) => unknown;
   /** vrátí běžný vzhled; volá se při vypnutí Ultra. Data zůstanou v paměti pro další zapnutí. */
   remove?: (data: T) => void;
+  /** uvolní velká data, která jde znovu postavit; volá se `KEEP_MS` po vypnutí. Další zapnutí pak začne zase od `load`. */
+  unload?: (data: T) => void;
 }
 
-interface Entry { feature: UltraFeature; data: unknown; loaded: boolean; loading: Promise<void> | null; /** nasazený, ale ještě se připravuje */ showing: Promise<unknown> | null; applied: boolean; fails: number; retryAt: number; since: number }
+interface Entry { feature: UltraFeature; data: unknown; loaded: boolean; loading: Promise<void> | null; /** nasazený, ale ještě se připravuje */ showing: Promise<unknown> | null; applied: boolean; fails: number; retryAt: number; since: number; removedAt: number }
 
 /** odložené stahování delší než tohle (ms) už nezdržuje další doplňky; spojení se mohlo zaseknout bez chyby */
 export const STALL_MS = 60_000;
+/** vypnutý doplněk s `unload` drží data ještě takhle dlouho (ms): kdo úrovně jen porovnává, nečeká při návratu na novou stavbu */
+export const KEEP_MS = 120_000;
 
 /**
  * Pořadí a přibližná velikost (MB) dat při odloženém stahování: nejdřív to, co je kolem hráče vidět nejvíc.
@@ -87,7 +91,7 @@ export class UltraMode {
 
   /** přihlásí doplněk; vrácená funkce ho odebere */
   register<T>(feature: UltraFeature<T>): () => void {
-    const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, fails: 0, retryAt: 0, since: 0 };
+    const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, fails: 0, retryAt: 0, since: 0, removedAt: 0 };
     this.entries.add(e);
     this.sync(e);
     return () => { this.entries.delete(e); this.remove(e); };
@@ -100,8 +104,9 @@ export class UltraMode {
     for (const e of this.entries) this.sync(e);
   }
 
-  /** ze smyčky hry: zopakuje stahování, které selhalo */
+  /** ze smyčky hry: uvolní data dlouho vypnutých doplňků a zopakuje stahování, které selhalo */
   update(): void {
+    for (const e of this.entries) if (e.loaded && !e.applied && e.feature.unload && this.now() - e.removedAt >= KEEP_MS) this.unload(e);
     if (!this.on) return;
     if (this.queued) { this.pump(); return; }
     for (const e of this.entries) if (e.fails && !e.loading && this.now() >= e.retryAt) this.sync(e);
@@ -127,6 +132,7 @@ export class UltraMode {
     try {
       e.data = await e.feature.load();
       e.loaded = true;
+      e.removedAt = this.now();
       e.fails = 0;
     } catch (error) {
       e.fails++;
@@ -153,10 +159,17 @@ export class UltraMode {
     } catch (error) { failed(error); }
   }
 
+  private unload(e: Entry): void {
+    const { data } = e;
+    e.data = undefined; e.loaded = false;
+    try { e.feature.unload!(data); } catch (error) { console.error(`Ultra: ${e.feature.name}`, error); }
+  }
+
   private remove(e: Entry): void {
     if (!e.applied) return;
     e.applied = false;
     e.showing = null;
+    e.removedAt = this.now();
     try { e.feature.remove?.(e.data); } catch (error) { console.error(`Ultra: ${e.feature.name}`, error); }
   }
 }

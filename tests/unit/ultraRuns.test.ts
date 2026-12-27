@@ -40,7 +40,10 @@ describe('kreslení dlouhé památky po pásech', () => {
     const c = new PerspectiveCamera(100, 16 / 9, 0.1, 5000); c.position.set(-125, 3, -15); c.lookAt(100, 10, 0); c.updateMatrixWorld();
     const f = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)), g = model.fine!, all = visibleRange(runs.fine, box(g), f), [a, n] = visibleRange(runs.fine, box(g), f, -125, 60);
     expect(n).toBeGreaterThan(0); expect(n).toBeLessThan(all[1]);
-    for (let i = 0; i < g.index.length; i++) if (i < a || i >= a + n) expect(g.position[g.index[i] * 3]).toBeGreaterThan(-125 + 55);
+    for (let i = 0; i < g.index.length; i++) if (i < a || i >= a + n) {
+      const x = g.position[g.index[i] * 3];
+      if (!(x > -125 + 55)) expect.fail(`vrchol ${i} mimo výsek, x = ${x}`);
+    }
   });
   it('zblízka přidá Fantova budova nejvýš asi 150 tisíc trojúhelníků', () => {
     const near = { chodec: drawn([968.5, 1.7, 480.5], [990.5, 12, 473.5], 72), celek: drawn([943.6, 19, 463.8], [990, 17, 474.4], 56), detail: drawn([969, 18, 457], [994.4, 19, 464.4], 52) };

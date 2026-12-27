@@ -1,5 +1,6 @@
 // Čelní zdi Karlova mostu: kolmý paprsek mezi obloukem (nebo zemí) a římsou narazí do zdi i ve stycích pilířů,
 // oblouků a plného zdiva, a to v běžném i podrobném modelu; volný otvor oblouku nezastaví nic.
+import { inStages } from '../lib/inStages';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -36,7 +37,11 @@ class Faces {
   hit(o: THREE.Vector3, d: THREE.Vector3, reach: number): number {
     const ray = new THREE.Ray(o, d), v = [0, 1, 2].map(() => new THREE.Vector3()), q = new THREE.Vector3(), x1 = o.x + d.x * reach, seen = new Set<number>(); let best = Infinity;
     for (let k = Math.floor(Math.min(o.x, x1)); k <= Math.floor(Math.max(o.x, x1)); k++) for (const t of this.cells.get(k) ?? []) {
-      if (seen.has(t)) continue; seen.add(t);
+      // Vodorovný paprsek může zasáhnout jen trojúhelník ve své výšce.
+      const a = this.pos[t + 1], b = this.pos[t + 4], c = this.pos[t + 7];
+      if (!d.y && (o.y < Math.min(a, b, c) - 1e-6 || o.y > Math.max(a, b, c) + 1e-6)) continue;
+      if (seen.has(t)) continue;
+      seen.add(t);
       v.forEach((w, i) => w.fromArray(this.pos, t + i * 3)); if (ray.intersectTriangle(v[0], v[1], v[2], true, q)) best = Math.min(best, q.distanceTo(o));
     }
     return best;
@@ -55,17 +60,21 @@ const joints = [...arches.flatMap((a) => [a.s[0], a.s[a.s.length - 1]]), ...pier
 const stations = [...joints.flatMap((s) => [-0.6, -0.3, -0.06, 0.06, 0.3, 0.6].map((d) => s + d)), ...Array.from({ length: Math.floor(L / 2) }, (_, i) => i * 2 + 0.7)].filter((s) => s > 0.3 && s < L - 0.3).sort((a, b) => a - b);
 
 describe('čela Karlova mostu', () => {
-  for (const [name, faces] of [['běžný', plain], ['podrobný', ultra]] as const) it(`${name} model nemá mezi římsou a obloukem díru`, () => {
+  for (const [name, faces] of [['běžný', plain], ['podrobný', ultra]] as const) inStages(`${name} model nemá mezi římsou a obloukem díru`, 2, function* () {
     const holes: string[] = []; let rays = 0;
-    for (const side of [1, -1]) for (const s of stations) {
-      const q = line(s), low = arch(s), nx = -q.az * side, nz = q.ax * side, x = q.x + nx * hw, z = q.z + nz * hw;
-      const ground = terrain.isWater(x, z) ? terrain.waterLevelAt(x, z) : Math.max(terrain.heightAt(x, z), terrain.heightAt(q.x, q.z));
-      for (let y = low === null ? ground + 0.1 : low + 0.12; y < q.y - 0.36; y += 0.25) {
-        rays++; if (faces.hit(new THREE.Vector3(q.x + nx * (hw + 9), y, q.z + nz * (hw + 9)), new THREE.Vector3(-nx, 0, -nz), 9.4) > 9.4) holes.push(`strana ${side}, ${s.toFixed(2)} m, ${(y - q.y).toFixed(2)} m pod deskou`);
+    for (const side of [1, -1]) {
+      if (side === -1) yield;
+      for (const [i, s] of stations.entries()) {
+        if (i === Math.floor(stations.length / 2)) yield;
+        const q = line(s), low = arch(s), nx = -q.az * side, nz = q.ax * side, x = q.x + nx * hw, z = q.z + nz * hw;
+        const ground = terrain.isWater(x, z) ? terrain.waterLevelAt(x, z) : Math.max(terrain.heightAt(x, z), terrain.heightAt(q.x, q.z));
+        for (let y = low === null ? ground + 0.1 : low + 0.12; y < q.y - 0.36; y += 0.25) {
+          rays++; if (faces.hit(new THREE.Vector3(q.x + nx * (hw + 9), y, q.z + nz * (hw + 9)), new THREE.Vector3(-nx, 0, -nz), 9.4) > 9.4) holes.push(`strana ${side}, ${s.toFixed(2)} m, ${(y - q.y).toFixed(2)} m pod deskou`);
+        }
       }
     }
     expect(rays).toBeGreaterThan(5000); expect(holes).toEqual([]);
-  });
+  }, { halves: true });
   it('podrobný model nechává otvory oblouků volné jako běžný', () => {
     const blocked: string[] = [];
     for (const a of arches) for (const f of [0.15, 0.3, 0.5, 0.7, 0.85]) {

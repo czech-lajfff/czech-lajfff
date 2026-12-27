@@ -44,3 +44,10 @@ describe('rozložení dotykových tlačítek', () => {
     expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-top/);
   });
 });
+
+it('Další zastávka se ukáže až po odjezdu a při příjezdu zmizí', () => {
+  for (const canSkipStop of [false, true, false]) {
+    expect(visibleButtons({ ctx: 'transit', canSkipStop }).includes('skip')).toBe(canSkipStop);
+  }
+  expect(visibleButtons({ ctx: 'foot', canSkipStop: true })).not.toContain('skip');
+});

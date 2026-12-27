@@ -1,6 +1,7 @@
 // Pás trati leží na vozovce i tam, kde se vozovka nad hrubým terénem zvedá (nábřeží Edvarda Beneše, #1408).
+import { preparedTest } from '../lib/preparedTest';
 import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import { decodeTerrain, decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { KIND, terrainSurface } from '../../src/roads/roadGeometry';
 import { RoadIndex } from '../../src/roads/workerRoads';
@@ -13,8 +14,8 @@ const tileAt = (x: number, z: number) => {
   return existsSync(file) ? decodeTile(readFileSync(file)) : null;
 };
 
-/** podíl bodů kolejnic ve vozovce dlaždice, které zakryje asfalt, a podíl těch nad terénem zvednutým o víc než 0,2 m */
-function railsUnderRoad(tx: number, tz: number) {
+/** podíl bodů kolejnic ve vozovce dlaždice, které zakryje asfalt, a podíl těch nad terénem zvednutým o víc než 0,2 m; yield odděluje kroky přípravy */
+function* railsUnderRoad(tx: number, tz: number) {
   const tile = tileAt(tx, tz)!, edge = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => (i || j ? tileAt(tx + i, tz + j)?.rails ?? [] : [])));
   const points: { x: number; z: number; rail: number; road: number }[] = [], cells = new Map<string, typeof points>();
   for (const r of tile.rails) if (r.t === 'tram' && !r.bridge && !r.tunnel) for (let k = 0; k + 3 < r.p.length; k += 2) {
@@ -26,7 +27,12 @@ function railsUnderRoad(tx: number, tz: number) {
       cells.set(key, [...cells.get(key) ?? [], p]);
     }
   }
-  for (const g of new RoadIndex(readRoads(`${DATA}/roads.bin`)).build(tile, terrain, undefined, edge)) if (g) for (let t = 0; t < g.index.length; t += 3) {
+  yield;
+  const index = new RoadIndex(readRoads(`${DATA}/roads.bin`));
+  yield;
+  const geo = index.build(tile, terrain, undefined, edge);
+  yield;
+  for (const g of geo) if (g) for (let t = 0; t < g.index.length; t += 3) {
     const [a, b, c] = [g.index[t], g.index[t + 1], g.index[t + 2]], P = g.position, kind = (g.road[a * 4 + 3] >> 8) & 15;
     if (kind !== KIND.carriage && kind !== KIND.nonAsphalt && kind !== KIND.tram) continue;
     const xs = [P[a * 3], P[b * 3], P[c * 3]], zs = [P[a * 3 + 2], P[b * 3 + 2], P[c * 3 + 2]];
@@ -41,6 +47,7 @@ function railsUnderRoad(tx: number, tz: number) {
       }
     }
   }
+  yield;
   const both = points.filter((p) => p.rail > -Infinity && p.road > -Infinity);
   return {
     points: both.length,
@@ -51,8 +58,8 @@ function railsUnderRoad(tx: number, tz: number) {
 }
 
 describe('koleje na vozovce', () => {
-  it('na nábřeží Edvarda Beneše asfalt nezakryje kolejnice', () => {
-    const { points, hidden, raised } = railsUnderRoad(-1, -2);
+  preparedTest('na nábřeží Edvarda Beneše asfalt nezakryje kolejnice', 4, function* () {
+    const { points, hidden, raised } = yield* railsUnderRoad(-1, -2);
     expect(points).toBeGreaterThan(1500);
     expect(raised).toBeGreaterThan(0.03); // jinak by test nic neověřil
     expect(hidden).toBeLessThan(0.01);

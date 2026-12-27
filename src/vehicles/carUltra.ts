@@ -61,6 +61,7 @@ export function registerUltraCars(host: Host): void {
       });
     },
     remove: (c) => { cars = null; ready = false; host.scene.remove(c.group); c.hide(); workCabs.clear(); boatShells.clear(); planeShells.clear(); openTenders.clear(); },
+    unload: (c) => c.dispose(),
   });
 }
 

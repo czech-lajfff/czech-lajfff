@@ -52,8 +52,8 @@ export function adoptBatch(mesh: THREE.BatchedMesh, geometry: THREE.BufferGeomet
 
 /**
  * Nahraje pole geometrie na grafickou kartu po kusech. three.js je jinak pošle celá v prvním snímku. Hotové buffery
- * převezme jako `GLBufferAttribute`; pole v paměti zůstávají pro výběr instancí a náhradu `WEBGL_multi_draw`.
- * Geometrie se pak už nesmí měnit. Při ztrátě kontextu se atributy vrátí three.js, které je po obnově nahraje samo.
+ * převezme jako `GLBufferAttribute`; pole v paměti nechá, po dokončení je smí uvolnit `render/releaseBatch.ts`.
+ * Geometrie se pak už nesmí měnit. Při ztrátě kontextu se atributy vrátí three.js, které po obnově nahraje, co je ještě v paměti.
  * Nedokončené nahrávání po sobě buffery smaže, hotové uvolní `releaseParts`.
  */
 export function* uploadParts(gl: WebGL2RenderingContext, geometry: THREE.BufferGeometry): Generator<boolean> {
@@ -119,7 +119,7 @@ export function* uploadParts(gl: WebGL2RenderingContext, geometry: THREE.BufferG
 
 /**
  * Uvolní paměť grafické karty: buffery z `uploadParts` i ty, které po obnově kontextu založilo three.js, a s nimi VAO.
- * Pole v paměti zůstanou, geometrii jde znovu nahrát.
+ * Pole v paměti zůstanou, geometrii jde znovu nahrát (pokud už je neuvolnil `releaseAfterUpload`).
  */
 export function releaseParts(geometry: THREE.BufferGeometry): void {
   geometry.dispose();

@@ -1,4 +1,5 @@
 // II. nádvoří Hradu v Ultra: podrobná kašna, studna a sochy sedí v obrysu běžných modelů, jejichž kolize platí i v Ultra.
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import * as THREE from 'three';
@@ -16,16 +17,18 @@ const model = (key: string) => { const m = new Mason(2); MODELS[key].build(m, st
 const points = (...list: (PackedGeometry | null)[]): THREE.Vector3[] => list.flatMap((g) => (g ? Array.from({ length: g.position.length / 3 }, (_, i) => new THREE.Vector3().fromArray(g.position, i * 3)) : []));
 
 describe('II. nádvoří Hradu v Ultra', () => {
-  it('kašna a studna nepřesahují běžný model a jeho kolize', () => {
-    const f = points(model('kohlFountain').base, model('kohlFountain').fine);
+  preparedTest('kašna a studna nepřesahují běžný model a jeho kolize', 2, function* () {
+    const fountain = model('kohlFountain'), f = points(fountain.base, fountain.fine);
+    yield;
     expect(Math.max(...f.map((p) => Math.hypot(p.x, p.z)))).toBeLessThan(KOHL.steps * 1.035 + 0.06);
     // nad stupni nic nevyčnívá z nádrže o víc než výzdoba
     expect(Math.max(...f.filter((p) => p.y > 0.6).map((p) => Math.hypot(p.x, p.z)))).toBeLessThan(KOHL.basin + 0.45);
-    const w = points(model('castleWell').base, model('castleWell').fine);
+    yield;
+    const well = model('castleWell'), w = points(well.base, well.fine);
     expect(Math.max(...w.map((p) => Math.hypot(p.x, p.z)))).toBeLessThan(WELL.r + 0.5);
   });
   it('sv. Petr a Pavel stojí na římse, čelem do nádvoří a s nápisy nad výklenkem', () => {
-    const p = points(model('holyCrossSaints').base, model('holyCrossSaints').fine);
+    const saints = model('holyCrossSaints'), p = points(saints.base, saints.fine);
     expect(Math.min(...p.map((q) => q.y))).toBeGreaterThan(6.45);
     expect(Math.max(...p.map((q) => q.y))).toBeLessThan(CHAPEL.eave - CHAPEL.ground - 0.8); // pod hlavní římsou kaple
     // klíč v napřažené pravici je nejdál od zdi: směrem ven ze závěru (−z v rámci Hradu)

@@ -22,6 +22,7 @@ import { Bore, portalRoofAt } from '../../src/roads/tunnels';
 import { Traffic } from '../../src/roads/Traffic';
 import { inWaitCycle, waitReasonStep, newWaitReasonTime, type WaitReasonTime } from '../../src/roads/trafficWait';
 import { toLocal } from '../../src/geo/proj';
+import { waitSnapshot } from './lib/trafficWaitSnapshot';
 import { routeAfterStreaming } from './lib/trafficRig';
 import type { GameCtx } from '../../src/core/ctx';
 import type { VehicleManager } from '../../src/vehicles/Vehicles';
@@ -104,8 +105,9 @@ function runSpot(lat: number, lon: number, seed: number) {
   const free = new Map<number, number>(), freeWaited = new Set<number>();
   const info: string[] = [], cycleEvents: { t: number; id: number; edge: number; wait: number; block: number; overlaps: number; members: number[] }[] = [];
   const pairEdges: Record<number, number> = {};
-  let tunnelPairs = 0, overlaps = 0, vS = 0, vN = 0, ms = 0, near = 0, nearMain = 0, samples = 0, maxWait = 0, maxWaitCar: Car | null = null;
-  let maxWaitLocation: { id: number; edge: number } | null = null;
+  let tunnelPairs = 0, overlaps = 0, vS = 0, vN = 0, ms = 0, near = 0, nearMain = 0, samples = 0, maxWait = 0;
+  let waitChain: number[][] = [];
+  let maxWaitLocation: { id: number; edge: number; hold: number; boxBy: number } | null = null;
   // Každý cyklus je evidovaný podle množiny svých členů; uvolnění jednoho nesmí zastavit časování jiného.
   const activeCycles = new Map<string, { members: number[]; since: number }>();
   const releasedCycles = new Set<string>();
@@ -166,7 +168,11 @@ function runSpot(lat: number, lon: number, seed: number) {
     prevCycles = current; prevCycleOfCar = cycleOfCar;
     for (const c of cars) {
       vS += c.v; vN++;
-      if (c.wait > maxWait) { maxWait = c.wait; maxWaitCar = c; maxWaitLocation = { id: c.id, edge: c.edge }; }
+      if (c.wait > maxWait) {
+        maxWait = c.wait;
+        maxWaitLocation = { id: c.id, edge: c.edge, hold: c.hold, boxBy: c.boxBy };
+        if (DEBUG) waitChain = waitSnapshot(c, byId);
+      }
       if (c.wait > 60) waited60.add(c.id);
       if (c.wait === 0) free.delete(c.id);
       if (c.wait > 0 && c.hold !== 1 && c.hold !== 2 && c.hold !== 8) { const f = (free.get(c.id) ?? 0) + 1 / 60; free.set(c.id, f); if (f > 20) freeWaited.add(c.id); }
@@ -223,16 +229,8 @@ function runSpot(lat: number, lon: number, seed: number) {
     cycleUnreleased++;
     cycleBlocked += block; cycleMax = Math.max(cycleMax, block);
   }
-  const waitChain: number[][] = [];
-  const finalCars = tr.cars;
-  let chainCar: Car | undefined = maxWaitCar ?? undefined;
-  for (let k = 0; k < 6 && chainCar; k++) {
-    waitChain.push([chainCar.id, chainCar.edge, +chainCar.s.toFixed(1), +chainCar.v.toFixed(1), +chainCar.wait.toFixed(1), chainCar.hold, (chainCar as any).boxBy, chainCar.route[0]?.edge ?? -1]);
-    const boxBy = (chainCar as any).boxBy as number;
-    chainCar = boxBy ? finalCars.find(c => c.id === boxBy) : undefined;
-  }
-  const mergeWaiters = finalCars.filter(c => c.hold === 7).map(c => [c.id, c.edge, +c.s.toFixed(1), +c.wait.toFixed(1), (c as any).boxBy]);
-  return { overlaps, pairs: pairCd.size, tunnelPairs, pairEdges, wait20: waited.size, wait60: waited60.size, free20: freeWaited.size, why, vS, vN, ms, steps: SECONDS * 60, info, near, nearMain, samples, maxWait, maxWaitCar, maxWaitLocation, waitChain, mergeWaiters, boxCycles: tr.stats.boxCycles, cycleEvents, cycleBlocked, cycleMax, cycleUnreleased, cycleOverlaps };
+  const mergeWaiters = tr.cars.filter(c => c.hold === 7).map(c => [c.id, c.edge, +c.s.toFixed(1), +c.wait.toFixed(1), (c as any).boxBy]);
+  return { overlaps, pairs: pairCd.size, tunnelPairs, pairEdges, wait20: waited.size, wait60: waited60.size, free20: freeWaited.size, why, vS, vN, ms, steps: SECONDS * 60, info, near, nearMain, samples, maxWait, maxWaitLocation, waitChain, mergeWaiters, boxCycles: tr.stats.boxCycles, cycleEvents, cycleBlocked, cycleMax, cycleUnreleased, cycleOverlaps };
 }
 
 // Oddělené od A/B hustoty: stejné auto na rovné hraně, mění se pouze překážka.
@@ -280,8 +278,8 @@ for (const seed of SEEDS) {
     console.log(`dvojice\t${name}\t${seed}\t${r.pairs}\t${r.tunnelPairs}\t${r.wait20}\t${r.wait60}`);
     overlapBySpot.set(name, (overlapBySpot.get(name) ?? 0) + r.overlaps);
     if (DEBUG) {
-      const max = r.maxWaitCar;
-      console.log(`  ${name.padEnd(28)} překrytí ${r.overlaps}  wait>20 s ${r.wait20} ${JSON.stringify(r.why)}  nejdelší čekání ${r.maxWait.toFixed(1)} s (${max?.id ?? 0}, edge ${max?.edge ?? -1}, HOLD ${max?.hold ?? 0}, boxBy ${(max as any)?.boxBy ?? 0})  uvolněné cykly ${r.boxCycles}  blokace cyklu max ${r.cycleMax.toFixed(1)} s (celkem ${r.cycleBlocked.toFixed(1)} s)  cykly bez přesměrování ${r.cycleUnreleased}  kolize u cyklu ${r.cycleOverlaps}  do 150 m ${(r.near / r.samples).toFixed(1)} aut (hlavní ${(r.nearMain / Math.max(1, r.near) * 100).toFixed(0)} %)  v̄ ${(r.vS / r.vN * 3.6).toFixed(1)} km/h  update ⌀ ${(r.ms / r.steps).toFixed(3)} ms`);
+      const max = r.maxWaitLocation;
+      console.log(`  ${name.padEnd(28)} překrytí ${r.overlaps}  wait>20 s ${r.wait20} ${JSON.stringify(r.why)}  nejdelší čekání ${r.maxWait.toFixed(1)} s (${max?.id ?? 0}, edge ${max?.edge ?? -1}, HOLD ${max?.hold ?? 0}, boxBy ${max?.boxBy ?? 0})  uvolněné cykly ${r.boxCycles}  blokace cyklu max ${r.cycleMax.toFixed(1)} s (celkem ${r.cycleBlocked.toFixed(1)} s)  cykly bez přesměrování ${r.cycleUnreleased}  kolize u cyklu ${r.cycleOverlaps}  do 150 m ${(r.near / r.samples).toFixed(1)} aut (hlavní ${(r.nearMain / Math.max(1, r.near) * 100).toFixed(0)} %)  v̄ ${(r.vS / r.vN * 3.6).toFixed(1)} km/h  update ⌀ ${(r.ms / r.steps).toFixed(3)} ms`);
       console.log('    řetěz nejdelšího čekání', JSON.stringify(r.waitChain));
       console.log('    zúžení HOLD.merge na konci', JSON.stringify(r.mergeWaiters));
       for (const e of r.cycleEvents) console.log('    cyklus uvolněn', JSON.stringify(e));

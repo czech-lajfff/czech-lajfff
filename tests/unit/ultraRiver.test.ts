@@ -5,8 +5,9 @@ import { GLITTER_COLS, GLITTER_RANGE, GLITTER_ROWS, stampGlitter } from '../../s
 import { WAVE_TILES, peakLength, slopeVariance, tileWaves, waveSlopes, waveSpeed } from '../../src/world/ultra/water/waves';
 import { VisibleQuery, clipBelow, mirrorCamera } from '../../src/world/ultra/water/RiverMirror';
 import { weirEdges } from '../../src/world/river';
-import { piersInWater } from '../../src/world/ultra/water/riverMarks';
+import { RiverMarks, piersInWater } from '../../src/world/ultra/water/riverMarks';
 import { DEPTH_MAX, riverDepth } from '../../src/world/ultra/water/riverDepth';
+import { RIVER_FRAGMENT } from '../../src/world/ultra/water/riverShader';
 import { foamPattern } from '../../src/world/ultra/water/riverFoam';
 
 describe('vlny hladiny v Ultra', () => {
@@ -194,5 +195,40 @@ describe('odrazy lamp ve vlnách', () => {
   it('lampy 8 m od sebe na protějším břehu zůstanou oddělené', () => {
     const l = line(stamp([260, -4], [260, 4]), 180), peak = Math.max(...l);
     expect(l[200]).toBeLessThan(peak * 0.2);
+  });
+});
+
+describe('neplatné hodnoty v mapách hladiny (Smetanovo nábřeží 27. 12.)', () => {
+  /** náhrada vykreslovače: zapíše, v jakém stavu se mapa mazala a kreslila */
+  const fakeRenderer = () => {
+    const log: string[] = [];
+    const r = {
+      autoClear: false, clear: new THREE.Color(0x336699), alpha: 0.5, fail: false,
+      getClearColor: (c: THREE.Color) => c.copy(r.clear), getClearAlpha: () => r.alpha,
+      setClearColor: (c: THREE.ColorRepresentation, a: number) => { r.clear.set(c); r.alpha = a; },
+      setRenderTarget: () => { log.push('cíl'); },
+      render: () => { log.push(`mazání ${r.autoClear} barva ${r.clear.getHex()} ${r.alpha}`); if (r.fail) throw new Error('kreslení'); },
+    };
+    return { r, log, renderer: r as unknown as THREE.WebGLRenderer };
+  };
+  it('mapa stop se před kreslením vždy vymaže, i když má okolní průchod mazání vypnuté', () => {
+    const marks = new RiverMarks([], []), { r, log, renderer } = fakeRenderer();
+    marks.update(renderer, 10, 20);
+    expect(log).toEqual(['cíl', 'mazání true barva 0 0']);
+    expect([r.autoClear, r.clear.getHex(), r.alpha]).toEqual([false, 0x336699, 0.5]);
+    marks.update(renderer, 20, 20);
+    expect(log).toHaveLength(2); // v dosahu se nepřekresluje
+    r.fail = true;
+    expect(() => marks.update(renderer, 500, 20)).toThrow('kreslení');
+    expect([r.autoClear, r.clear.getHex(), r.alpha]).toEqual([false, 0x336699, 0.5]);
+    marks.dispose();
+  });
+  it('shader hladiny čte poloplovoucí mapy sklonu jen přes kontrolu platnosti', () => {
+    // neplatný sklon by celou plochu vybarvil jediným bodem zrcadla: ve dne hnědě, v noci černě
+    const body = RIVER_FRAGMENT.replace(/vec4 checkedTap\([\s\S]*?\n}/, '');
+    expect(body).not.toBe(RIVER_FRAGMENT);
+    expect(body).not.toMatch(/texture(2D|Lod)?\((uMarks|uWaves\d|map)\b/);
+    expect(body).toMatch(/checkedTap\(uMarks,/);
+    expect(body).toMatch(/checkedTap\(map,/);
   });
 });

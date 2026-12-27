@@ -1,4 +1,4 @@
-// Běžný model opěrného systému katedrály: pilíře s jehlany a šikmé oblouky. Zblízka 800 trojúhelníků místo 1 200 částí OSM
+// Běžný model opěrného systému katedrály: pilíře s jehlany a šikmé oblouky. Zblízka s členěnými fiálami
 // (cathedralPiers.ts), od LOD1 trojboké pilíře a oblouky (520), v dálce jen šikmé klíny (60). Obálka zůstává stejná.
 import * as THREE from 'three';
 import type { TowerKit } from '../towerModels';
@@ -21,7 +21,19 @@ export function cathedralButtresses(k: TowerKit): void {
       c.forEach(([x, z], i) => {
         const [x1, z1] = c[(i + 1) % c.length];
         quad(P(r + x, z, y0), P(r + x, z, y1), P(r + x1, z1, y1), P(r + x1, z1, y0));
-        pos.push(...P(r + x, z, y1), ...tip, ...P(r + x1, z1, y1));
+        if (k.lod) {
+          pos.push(...P(r + x, z, y1), ...tip, ...P(r + x1, z1, y1));
+          return;
+        }
+        // Předsazená římsa, ustupující dřík a druhá římsa u paty jehlanu.
+        let left = P(r+x,z,y1), right = P(r+x1,z1,y1);
+        for (const [rise,scale] of [[.22,1.22],[.47,1.22],[.78,.74],[2.25,.74],[2.45,.94],[2.7,.67]]) {
+          const l = P(r+x*scale,z*scale,y1+rise), h = P(r+x1*scale,z1*scale,y1+rise);
+          quad(left,l,h,right);
+          left = l;
+          right = h;
+        }
+        pos.push(...left, ...tip, ...right);
       });
     };
     const ri = Math.hypot(inner[0] - wall[0], inner[1] - wall[1]), t = choir ? 2 : 0;

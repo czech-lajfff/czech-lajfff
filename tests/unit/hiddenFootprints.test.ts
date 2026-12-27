@@ -1,5 +1,6 @@
+import { setImmediate } from 'node:timers/promises';
 // Model památky skrývá části budov z OSM (`ids`): jejich půdorys musí zakrýt sám, nebo jiný dům, jinak ve městě zůstane díra.
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { Mesh, Vector3 } from 'three';
@@ -138,28 +139,35 @@ const FREE: Record<number, [number, number, number, number]> = {
   456415617: [16, 16, 16, 0], 489754216: [0, 0, 0, 8], 489754219: [0, 0, 0, 24], // Státní opera: okraj zadní strany, portikus
 };
 
-it('půdorysy skrytých částí OSM zakrývá model nebo sousední dům ve všech úrovních i v kolizích', () => {
-  for (const key of REBUILT) {
-    const t = TOWERS.find((x) => x.key === key)!;
+// Každá památka je samostatný test: mez jedné už nezávisí na počtu ostatních. Ultra se počítá zvlášť.
+describe('půdorysy skrytých částí OSM zakrývá model nebo sousední dům ve všech úrovních i v kolizích', () => {
+  const site = (key: string) => TOWERS.find((x) => x.key === key)!;
+  it.each(REBUILT)('%s', async (key) => {
+    await setImmediate();
+    const t = site(key);
     expect(t, key).toBeDefined();
     [0, 1, 2, 3].forEach((n) => {
       const open = holes(t, n % 3, n === 3).filter((h) => h.m2 > (FREE[h.id]?.[n] ?? 0));
       expect(open, `${key}: ${n === 3 ? 'kolize' : `úroveň ${n}`}`).toEqual([]);
     });
-    const open = holes(t, ULTRA, false).filter((h) => h.m2 > (FREE[h.id]?.[0] ?? 0));
+  }, 10_000);
+  it.each(REBUILT)('%s v Ultra', async (key) => {
+    await setImmediate();
+    const open = holes(site(key), ULTRA, false).filter((h) => h.m2 > (FREE[h.id]?.[0] ?? 0));
     expect(open, `${key}: Ultra`).toEqual([]);
-  }
-}, 60000);
+  }, 10_000);
+});
 
 // Ostatní památky mají volná místa daná běžným modelem, Ultra je nesmí zvětšit (1 m² = mřížka u šikmých hran).
-it('Ultra model ostatních památek nenechává v půdorysu větší díru než model zblízka', () => {
+describe('Ultra model ostatních památek nenechává v půdorysu větší díru než model zblízka', () => {
   const rest = TOWERS.filter((t) => t.ids.length && MODELS[t.key] && !REBUILT.includes(t.key));
-  expect(rest.length).toBeGreaterThan(20);
-  for (const t of rest) {
+  it('je jich přes dvacet', () => expect(rest.length).toBeGreaterThan(20));
+  it.each(rest.map((t) => [t.key, t] as const))('%s', async (_, t) => {
+    await setImmediate();
     const near = new Map(holes(t, 0, false).map((h) => [h.id, h.m2]));
     expect(holes(t, ULTRA, false).filter((h) => h.m2 > (near.get(h.id) ?? 0) + 1), t.key).toEqual([]);
-  }
-}, 60000);
+  }, 10_000);
+});
 
 it('mezera vedle průčelí sv. Mikuláše na Malé Straně je zavřená a střecha spojovacího křídla nepřesahuje korunu lodi', () => {
   const t = TOWERS.find((x) => x.key === 'mikulas')!, { a, c } = t, k = new TowerKit(); TOWER_MODELS.mikulas(k);

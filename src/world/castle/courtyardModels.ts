@@ -1,6 +1,7 @@
 // II. nádvoří Pražského hradu: barokní Kohlova (Leopoldova) kašna (F. de la Torre, sochy H. Kohl, 1686) a studna s kovanou
 // klecí (kolem 1700). Obrysy podle OSM (hladina 317359892, otvory v dlažbě plochy 3367923), výšky podle fotografií
 // (docs/ultra-hrad.md). Erb a císařská iniciála na nádrži se vynechávají.
+import { sentryBox } from './sentryBoxes';
 import * as THREE from 'three';
 import { SENIOR, WARRIOR_BROAD, figure, figureGeometry, rod, statuePose, type Fig } from '../monumentModels';
 import type { TowerKit } from '../towerModels';
@@ -124,6 +125,12 @@ export const GATE = {
   spans: ['vrata', 'mriz', 'mriz', 'brana', 'mriz', 'mriz', 'vrata'],
   poles: [[-166.5, 43.6], [-164.0, 55.9]],
 } as const;
+/** Před oběma pilíři zůstává mezi budkou a strážným prostor pro předání služby. */
+export const sentryPosts = GATE.piers.slice(3, 5).map(({ p, y }) => {
+  const a = GATE.piers[3].p, b = GATE.piers[4].p;
+  const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+  return { x: p[0] - GATE.c[0] - 2 * Math.cos(yaw), z: p[1] - GATE.c[1] + 2 * Math.sin(yaw), y: y - GATE.datum, yaw };
+});
 /** natočení pilíře: čelem k náměstí, krajní podél pavilonů */
 export function pierYaw(i: number): number {
   if (i === 0 || i === GATE.piers.length - 1) return -1.37;
@@ -151,10 +158,11 @@ export function courtyardGate(k: TowerKit): void {
     k.wall(quad(x, z, w + 0.2, w + 0.2, yaw), top);
     if (lod > 1) return;
     const at = (a: number, b: number): [number, number] => [x + a * Math.cos(yaw) + b * Math.sin(yaw), z - a * Math.sin(yaw) + b * Math.cos(yaw)];
+    // Nad hlavicí čtyřmetrového pilíře vystupuje vítěz o 3,66 m, jako v podrobném modelu.
     if (id === 'kyj' || id === 'dyka') {
       const e = id === 'kyj' ? 1 : -1, [ax, az] = at(0.12 * e, -0.35), [bx, bz] = at(-0.18 * e, 0.42);
-      k.add(figureGeometry({ arch: WARRIOR_BROAD, s: 1.4, x: ax, y: top, z: az, ry: yaw, pose: statuePose({ la: e > 0 ? [-0.7, -0.6] : [-2.7, -0.4], ra: e > 0 ? [-2.7, -0.4] : [-0.7, -0.6], ll: [-0.5, 0.5], rl: [0.25, 0.1], yaw: [0.2 * e, 0.1] }) }, lod ? 2 : 1), FIG);
-      k.add(figureGeometry({ arch: WARRIOR_BROAD, s: 1.1, x: bx, y: top - 0.25, z: bz, ry: yaw + 0.5 * e, pose: statuePose({ la: [-1.6, -0.8], ra: [-1.2, -1.0], ll: [-1.3, 1.5], rl: [-1.1, 1.4], sit: 0.55 }) }, 2), FIG);
+      k.add(figureGeometry({ arch: WARRIOR_BROAD, s: 1.7, x: ax, y: top, z: az, ry: yaw, pose: statuePose({ la: e > 0 ? [-0.7, -0.6] : [-2.7, -0.4], ra: e > 0 ? [-2.7, -0.4] : [-0.7, -0.6], ll: [-0.5, 0.5], rl: [0.25, 0.1], yaw: [0.2 * e, 0.1] }) }, lod ? 2 : 1), FIG);
+      k.add(figureGeometry({ arch: WARRIOR_BROAD, s: 1.28, x: bx, y: top - 0.25, z: bz, ry: yaw + 0.5 * e, pose: statuePose({ la: [-1.6, -0.8], ra: [-1.2, -1.0], ll: [-1.3, 1.5], rl: [-1.1, 1.4], sit: 0.55 }) }, 2), FIG);
     } else if (id === 'orel') {
       blob(x, top + 0.5, z, 0.26, 0.5, 0.3, yaw); for (const e of [-1, 1]) { const [bx, bz] = at(0.5 * e, -0.05); blob(bx, top + 0.62, bz, 0.42, 0.42, 0.12, yaw); }
     } else {
@@ -183,6 +191,10 @@ export function courtyardGate(k: TowerKit): void {
       const A = (t: number) => P(s.len * t, y0 + 3.3 + 1.15 * Math.sin(Math.PI * t) + r); rod(k, A(j / n), A((j + 1) / n), 0.05, r ? GILT : BLACK, 3);
     }
   });
+  for (const { x, y, z, yaw } of sentryPosts) {
+    k.wall(quad(x, z, 1, 1.14, yaw), y + 2.68);
+    if (lod < 2) sentryBox(x, y, z, yaw, (g, color) => k.add(g, color), lod === 1);
+  }
   for (const [u, v] of GATE.poles) {
     const x = u - cu, z = v - cv, y = (t: number) => t - GATE.datum;
     k.box(x, z, 1.1, 1.1, -k.under, y(72.35), CAP); k.wall(quad(x, z, 1.1, 1.1, 0), y(72.35)); k.wall(quad(x, z, 0.44, 0.44, 0), y(97));

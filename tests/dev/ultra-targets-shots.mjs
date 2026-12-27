@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForPhotoReady } from '../lib/photo-ready.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 
@@ -24,6 +25,7 @@ try {
   console.log(await checkRenderer(page));
   await startGame(page, { input: 'keyboard' });
   await clearWeather(page);
+  await waitForPhotoReady(page, { timeoutMs: 120_000 * T });
   await page.evaluate(async () => {
     const g = window.game;
     await g.view.ready;

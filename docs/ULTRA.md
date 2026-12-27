@@ -93,13 +93,13 @@ V Ultra kreslí `UltraPipeline.ts` (pro okno Š × V v pixelech plátna):
 | zastínění koutů (GTAO, 2 řezy × 2 strany × 6 vzorků) | 1 | Š × V, RGBA16F |
 | rozostření zastínění | 2 | Š × V, RGBA16F |
 | zastínění na scénu | 1 | Š × V, RGBA16F s mipmapami |
-| zrcadlení na mokré zemi (nejvýš 48 kroků po hloubce, 5 půlení, na odraz 21 čtení obrazu a 21 čtení hloubky) | 1 | Š × V, RGBA16F |
+| zrcadlení na mokré zemi (nejvýš 48 kroků po hloubce, 5 půlení, na odraz 21 čtení obrazu a 21 čtení hloubky); jen když něco zrcadlí | 0–1 | Š × V, RGBA16F |
 | vzduch: opar a paprsky Slunce (28 úseků paprsku, 2 stínové mapy) | 1 | Š × V, RGBA16F |
 | změřený jas obrazu pro přizpůsobení (48 vzorků z hrubé mipmapy) | 1 | 2 × 1 × 1, RGBA16F |
-| záře (`UnrealBloomPass`: výběr světlých míst, 5 úrovní po 2 směrech, složení, přičtení) | 13 | Š/2 až Š/32, RGBA16F |
-| ACES, sRGB, barevné ladění, jemný šum proti pruhům | 1 | plátno |
+| záře (`UnrealBloomPass`: výběr světlých míst, 5 úrovní po 2 směrech, složení) | 12 | Š/2 až Š/32, RGBA16F |
+| přičtení záře, ACES, sRGB, barevné ladění, jemný šum proti pruhům | 1 | plátno |
 
-Celkem 21 průchodů navíc. Při 1920 × 1080 zabírají cíle zhruba 325 MB: scéna s MSAA 4× asi 100 MB
+Celkem 20 průchodů navíc, za sucha 19. Při 1920 × 1080 zabírají cíle zhruba 325 MB: scéna s MSAA 4× asi 100 MB
 barvy, 33 MB hloubky a 25 MB výsledku po sloučení, zbytek HDR obraz, zastínění a záře (spočteno z velikostí a formátů).
 Čas GPU na samostatné kartě **změřený není**, vývojový počítač ani cloud ji nemají. `game.view.info` vypíše skutečné
 velikosti cílů a počet průchodů.
@@ -187,6 +187,8 @@ Kaluže a mokrá zem navíc zrcadlí to, co je v obraze (domy, stromy, auta, roz
 `−16 × podíl odrazu` a barvu vynásobí `1 − podíl odrazu`, průchod zrcadlení odraz doplní; co v obraze není, vezme z mapy
 oblohy a z průměrné barvy domů v horní části obrazu (šest sloupců, `MIRROR_VERTEX` je počítá ve vrcholech, ať u krajů nejsou pruhy a nic neblikne). Kladná alfa znamená povrch bez zrcadlení, takže běžné, průhledné ani přičítané plochy nic měnit nemusí. Vltava má vlastní zrcadlo (viz *Vltava*).
 
+- Průchod běží, jen když `SceneView.reflective` hlásí mokrou zem (`uWet` nad 0,001) nebo viditelné kluziště (`Game.ts`).
+  **Nový povrch, který zapisuje zápornou alfu, tam musíš přidat**, jinak za sucha zčerná. Hlídá to `ultraTargets.test.ts`.
 - `wetFresnel.ts` drží podíl odrazu podle sklonu pohledu. Stejný výraz musí použít materiál i průchod, z jejich poměru
   se pozná kaluž (ostré zrcadlo) od vlhkého povrchu (rozmazaný odraz).
 - Vlhký povrch odraz protáhne svisle (`spread`, 21 vzorků, každý čte obraz i hloubku). Lampy a výlohy jsou ve hře slabší než ve skutečnosti,
@@ -518,10 +520,11 @@ frontě, vůz při zásahu). Brzdová se rozsvítí jen při brzdění. Kola se 
 - **Geometrie na GPU: dávka aut 160 MB** (rozpis níže), k ní textura znaků SPZ 624 × 80 (0,2 MB) a textura údajů o autech 128 × 7 (14 kB).
 - **Draw cally**: všechna podrobná auta kreslí 1 dávka karoserií a 1 dávka skel, ve stínech další 1.
 - **Zapnutí bez zaseknutí** (`gradualBatch.ts`): modely spojí do polí dávky už worker, hlavní vlákno je jen převezme
-  (`adoptBatch`) a na grafickou kartu nahrává nejvýš 2 MB za snímek (`uploadParts`). Do té doby kreslí běžná auta. Po ztrátě
-  kontextu nahraje pole znovu three.js. Dávka má 160 MB, z toho 88 % nejpodrobnější stupeň 13 karoserií.
-- **Vypnutí Ultra** uvolní na grafické kartě dávku aut (160 MB) i MHD (291 MB, `UltraCars.hide`, `releaseParts`), a to i uprostřed
-  nahrávání. Hotová pole zůstanou v paměti počítače, další zapnutí je jen znovu nahraje po částech (`UltraCars.show`).
+  (`adoptBatch`) a na grafickou kartu nahrává nejvýš 2 MB za snímek (`uploadParts`). Do té doby kreslí běžná auta. Nahraná
+  pole pak zmizí z paměti stránky (`render/releaseBatch.ts`, měření); po ztrátě kontextu se stránka načítá znovu. Dávka má 160 MB, z toho 88 % nejpodrobnější stupeň 13 karoserií.
+- **Vypnutí Ultra**: dávka aut (160 MB) i MHD (326 MB) zůstane 2 minuty (`KEEP_MS` v `ultraMode.ts`) jen na grafické kartě, brzké
+  zapnutí tedy nic nenahrává. Pak ji `unload` zahodí i tam a při dalším zapnutí ji worker postaví znovu, mezitím jezdí běžné vozy.
+  Rozdělané nahrávání se vypnutím přeruší, jeho data počkají v paměti (`UltraCars.hide`, `releaseParts`).
 - **Odraz oblohy** bere `carEnv` v `carMaterials.ts` z mapy odlesků (`getIBLRadiance`) a před ni staví pomyslnou ulici
   s okny, která se při jízdě posouvá v laku. Vestavěný lesk z mapy (`lights_fragment_maps`) shadery aut vynechávají,
   aby se obloha nezapočetla dvakrát.

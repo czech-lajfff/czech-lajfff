@@ -1,3 +1,4 @@
+import { preparedTest } from '../lib/preparedTest';
 import { readFileSync } from 'node:fs';
 import { Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -88,15 +89,17 @@ describe('půdorysy komor', () => {
   });
 });
 
-it('na skutečné mapě navazuje hladina masky i meshe na obou stranách všech otevřených vrat', () => {
+preparedTest('na skutečné mapě navazuje hladina masky i meshe na obou stranách všech otevřených vrat', 2, function* () {
   const data: RiverData = readRiver();
   const { water } = decodeBase(readFileSync('public/data/world/base.bin'));
   const mask = new RiverMask(water, data, data.bbox);
   const sites = lockSites(mask);
   const { mesh, lockWater } = createWater(water, undefined, mask, undefined, sites);
+  yield;
   const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
   expect(sites).toHaveLength(4);
   for (const [i, site] of sites.entries()) {
+    if (i === 2) yield;
     for (const end of ['upper', 'lower'] as const) {
       const elapsed = end === 'lower' ? 90 : lockSeconds(site.kind, true) - 30;
       const state = lockCycle(site.kind, elapsed, true);

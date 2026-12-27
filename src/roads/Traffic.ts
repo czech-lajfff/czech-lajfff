@@ -1,9 +1,11 @@
+import { across, inPrubezna } from '../world/prubezna';
 import { seenByCamera, VIEW_GUARD } from '../core/inView';
 import { ultraMode } from '../render/ultraMode';
 import { realisticPaint } from '../vehicles/carUltra';
 import { isServiceKind } from '../vehicles/beacons';
 import { closureExit } from './closureExit';
 import { mergeLateral, previewMerges, previewOrphanRamps, type PreviewMerge } from './previewTraffic';
+import { underpassHint } from '../world/shortUnderpasses';
 import { tunnelFloor } from './tunnels';
 import { crossedStop } from '../missions/rating';
 import { tramHasPriority } from '../transit/tramSignals';
@@ -31,7 +33,7 @@ import {
   MOBIL, OVERTAKE_NO_ZONE, OVERTAKE_BUSY_LOOK, PARK, PARK_BLINK, PARK_SHIFT,
   IZS, emergencyInterval, emergencyRoad, isUturn, uturnPoint, UTURN_SHIFT_ZONE, emergencyRedSpeed, EXIT, exitRole, yieldRole, yieldShift, rescueRightShift, izsLat, transitThreat,
   policeControlsCrossing, policeControlsNode, policeVehicleMayProceed, type PoliceTrafficControl,
-  BOX, newBoxPath, boxPathPush, pathsConflict, pathHit, boxDecideDist, boxCanStop, boxEntry, boxCanRepickCycle, fitsBetweenStopLines,
+  MOVING, BOX, newBoxPath, boxPathPush, pathsConflict, pathHit, boxDecideDist, boxCanStop, boxEntry, boxCanRepickCycle, fitsBetweenStopLines,
   canPassWasteTruck, wastePassDistance, WASTE_PASS_LOOK, WASTE_PASS_SPEED,
   type BoxPath, type YieldRole, type XAhead, type RouteStep, type LaneTarget, type NearCar, type Leader, type Follower, type OvertakeScene, type OncomingGap,
 } from './trafficLogic';
@@ -115,8 +117,6 @@ const newSiren = (car: AiCar | null): SirenSource => ({ car, x: 0, y: 0, z: 0, h
 const SKID = { from: -4.5, range: 3.5, minSpeed: 4 };
 /** místo na jedno auto na krátkém okruhu včetně křižovatek na něm (m) */
 const RING_SPACE = 12;
-/** od této rychlosti (m/s) neobsazené vozidlo jede samo, pomalejší je odstavené */
-const MOVING = 0.5;
 /** nejblíž samostatně jedoucímu vozidlu smí vzniknout nové auto (m) */
 const SPAWN_CLEAR = 110;
 /**
@@ -676,7 +676,13 @@ export class Traffic {
     return e !== this.closedEdge && (leaving || !this.eventClosedEdges.has(e)) && !this.incidents.closed.has(e) && !this.previewOrphans.has(e) && (g.d.ways.flags[g.d.edges.way[e]] & WAY.AI) !== 0 && (g.d.edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) !== 0;
   }
 
-  private spawnDespawn(g: RoadGraph, p: Pick<THREE.Vector3, 'x' | 'z'>): void {
+  /** Jedna běžná dávka aut bez pohybu, dokud ještě není vidět nová ulice. */
+  prepareArrival(p: Pick<THREE.Vector3, 'x' | 'z'>): boolean {
+    if (!this.enabled || !this.graph) return true;
+    return this.spawnDespawn(this.graph, p, true);
+  }
+
+  private spawnDespawn(g: RoadGraph, p: Pick<THREE.Vector3, 'x' | 'z'>, arriving = false): boolean {
     // odstranit vzdálená auta a auta na nenačtených dlaždicích
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
@@ -711,7 +717,7 @@ export class Traffic {
       }
       if (this.cars.length <= target) this.reconcileDensity = false;
     }
-    if (this.cars.length >= target) return;
+    if (this.cars.length >= target) return true;
     const now = performance.now();
     if (now - this.candAt > 3000 || Math.hypot(p.x - this.candPos.x, p.z - this.candPos.z) > 80) {
       this.candAt = now; this.candPos = { x: p.x, z: p.z };
@@ -725,7 +731,7 @@ export class Traffic {
         return (acc += spawnWeight(g.className(e), len) * (Math.hypot(this.pt.x - p.x, this.pt.z - p.z) < SPAWN_NEAR ? 1 : SPAWN_FAR_W));
       });
     }
-    if (!this.candidates.length) return;
+    if (!this.candidates.length) return true;
     const cum = this.candCum, total = cum[cum.length - 1];
     for (let tries = 0; tries < 6 && this.cars.length < target; tries++) {
       const u = this.rnd() * total;
@@ -743,9 +749,9 @@ export class Traffic {
       if (this.inBox(g, e, forward, s, 5.2)) continue;
       g.pointAt(e, forward ? s : len - s, this.pt);
       const d = Math.hypot(this.pt.x - p.x, this.pt.z - p.z);
-      if (d < SPAWN_MIN || d > SPAWN_MAX || !this.tileLoaded(this.pt.x, this.pt.z)) continue;
+      if (d < (arriving ? 35 : SPAWN_MIN) || d > SPAWN_MAX || !this.tileLoaded(this.pt.x, this.pt.z)) continue;
       // ne v záběru kamery (auto by se objevilo z ničeho)
-      if (this.placeSeen(g, e, forward, s)) continue;
+      if (!arriving && this.placeSeen(g, e, forward, s)) continue;
       // ani těsně před samostatně jedoucí vozidlo (soupeř v závodě by nestihl zabrzdit)
       if (this.parkedObstacles.some((v) => Math.abs(v.speed) > MOVING && Math.hypot(v.pos.x - this.pt.x, v.pos.z - this.pt.z) < SPAWN_CLEAR)) continue;
       const lanes = lanesPerDirection(g.d.ways.lanes[g.d.edges.way[e]], this.oneway(g, e));
@@ -755,19 +761,28 @@ export class Traffic {
       const spec = this.rnd() < VAN_SHARE ? CAR_SPECS.van : this.rnd() < 0.06 ? CAR_SPECS.taxi : BODY_SPECS[passengerBody(this.rnd())];
       const speed = g.d.ways.speed[g.d.edges.way[e]] / 3.6;
       const car = this.makeCar(g, spec, e, forward, s, speed * 0.7, lane, this.paintOf(spec, s), driverFactor(this.rnd(), this.rnd()));
-      car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.ctx.collision.groundAt(car.x, car.z, 1e9).y;
+      car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.spawnGround(g, car.edge, car.x, car.z);
       this.stats.spawned++;
     }
+    return this.cars.length >= target;
   }
 
   /** vidí kamera auto? Vozy v záběru nemizí. */
   private seen(c: AiCar): boolean { return seenByCamera(this.ctx.camera, c.x, c.y, c.z, this.ctx.collision); }
 
+  // Při založení auta ještě nemáme výšku z minulého kroku. Spodní
+  // patro pod mostem proto vybíráme podle cesty v dopravním grafu.
+  private spawnGround(g: RoadGraph, edge: number, x: number, z: number) {
+    if (inPrubezna(x,z) && Math.abs(across(x,z)) < 14) return this.ctx.collision.groundAt(x,z,50).y;
+    const hint = underpassHint(g.d.ways.id[g.d.edges.way[edge]]);
+    return this.ctx.collision.groundAt(x, z, hint).y;
+  }
+
   /** vidí kamera místo `s` na hraně (v `this.pt`), kde by auto vzniklo? */
   private placeSeen(g: RoadGraph, e: number, forward: boolean, s: number): boolean {
     const { x, z } = this.pt, cam = this.ctx.camera.position;
     if (Math.hypot(x - cam.x, z - cam.z) > VIEW_GUARD) return false;
-    return seenByCamera(this.ctx.camera, x, tunnelFloor(g.d, e, forward, s) ?? this.ctx.collision.groundAt(x, z, 1e9).y, z, this.ctx.collision);
+    return seenByCamera(this.ctx.camera, x, tunnelFloor(g.d, e, forward, s) ?? this.spawnGround(g, e, x, z), z, this.ctx.collision);
   }
 
   /** odebere auto (zánik vozidla IZS vypne sirénu v updateSiren) */
@@ -1762,7 +1777,7 @@ export class Traffic {
     const car = this.makeCar(g, spec, at.edge, forward, s, 0, 0, izs || o.body === 'wasteTruck' ? '#ffffff' : this.paintOf(spec, s), drive);
     car.izs = izs;
     car.parkAt = Infinity;
-    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.ctx.collision.groundAt(car.x, car.z, 1e9).y;
+    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.spawnGround(g, car.edge, car.x, car.z);
     const job: DriveJob = { owner: o.owner, car, state: 'driving', left: plan.rest[0] + len - s, lights, target: o.to, to,
       toForward: plan.toForward, plan: plan.steps, rest: plan.rest, retryAt: 0 };
     car.job = job;
@@ -2792,7 +2807,7 @@ export class Traffic {
     // rovnou vrátit trasu s preferencí širších silnic (makeCar ji plánoval jako běžnému autu)
     while (car.route.length) this.stepPool.push(car.route.pop()!);
     this.extendRoute(g, car);
-    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.ctx.collision.groundAt(car.x, car.z, 1e9).y;
+    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.spawnGround(g, car.edge, car.x, car.z);
     this.izsCar = car;
     this.stats.emergencies++;
     return car;
@@ -3154,7 +3169,7 @@ export class Traffic {
     const g = this.graph;
     if (!g || edge === this.closedEdge || this.eventClosedEdges.has(edge)) return null;
     const car = this.makeCar(g, kind in CAR_SPECS ? CAR_SPECS[kind as CarKind] : BODY_SPECS[kind as CarBody], edge, forward, s, v, Math.min(lane, this.lanesOf(g, edge) - 1), '#2980b9');
-    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.ctx.collision.groundAt(car.x, car.z, 1e9).y;
+    car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.spawnGround(g, car.edge, car.x, car.z);
     return car;
   }
 

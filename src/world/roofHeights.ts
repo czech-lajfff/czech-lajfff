@@ -1,11 +1,20 @@
 // Výšky budov z IPR (#1419, docs/VYSKY-IPR.md): kóty jsou mimo dlaždice (jiná licence než OSM) a na výšku nad
 // terénem se převedou až za běhu, hned po dekódování dlaždice nebo LOD.
+import centreIds from '../data/centreRoofsLinks.json';
+import centreLevels from '../data/centreRoofs.json';
 import slopeIds from '../data/slopeRoofsLinks.json';
 import slopeLevels from '../data/slopeRoofs.json';
 import { measuredWing } from './roofWings';
 import { babaEstimate } from '../data/babaColony';
 import { joinRoofColours, type RoofColour } from '../data/roofColoursFile.mjs';
 import { joinRoofHeights } from '../data/roofHeightsFile.mjs';
+
+// Pouze jednoznačné obrysy. Vydané kóty mají dál přednost.
+const centre = new Map<number, readonly [number, number]>();
+for (const key of Object.keys(centreIds) as (keyof typeof centreIds)[]) {
+  const [asl, rise] = centreLevels[key];
+  centre.set(centreIds[key], [asl, rise]);
+}
 
 /** ID cesty nebo relace OSM → kóta střechy v m n. m. (null = neznámá), výška střechy nad okapem v m (0 = plochá, null = neznámá) a barva krytiny */
 export type RoofHeights = ReadonlyMap<number, readonly [asl: number | null, rise: number | null, colour?: RoofColour]>;
@@ -43,7 +52,8 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
   let changed = 0;
   if (!heights?.size) return changed;
   for (const b of buildings) {
-    const roof = heights.get(b.id), colour = roof?.[2];
+    const published = heights.get(b.id), colour = published?.[2];
+    const roof = published?.[0] == null ? centre.get(b.id) ?? published : published;
     if (colour) b.roofColour = colour;
     if (!roof || roof[0] === null) {
       const slope = slopes.get(b.id);
@@ -53,6 +63,17 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
           b.h = h;
           b.fixedTop = true;
           b.rise = 0;
+          changed++;
+        }
+        continue;
+      }
+      // Nároží čp. 1787, IPR Praha Prah62, objekt 101996. Nízký dvůr leží mimo obrys.
+      if (b.id === 34119273) {
+        const h = Math.round((256.51 - waterLevelAsl - highFoot(b.p, height)) * 10) / 10;
+        if (h > 1 && h <= 6553.5) {
+          b.h = h;
+          b.fixedTop = true;
+          b.rise = 5.15;
           changed++;
         }
         continue;

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BUS_COLORS, busGeometry, historicTramGeometry, trainCarGeometry, tramGeometry, TRAM_TYPES, trolleybusGeometry, type TramKind } from '../../src/transit/models';
 import { commuterCar } from '../../src/transit/commuterTrain';
 import { bodyLamps, coachLamps, lampBeam, type LampSpot, type LampSpots } from '../../src/transit/transitLamps';
-import { COACH_PARTS, type CoachKind } from '../../src/vehicles/ultra/coachTypes';
+import { COACH_PARTS } from '../../src/vehicles/ultra/coachTypes';
 import { packCoach, packFleet, partOf } from '../../src/vehicles/ultra/shellPack';
 
 const slopes = [0, 0.09, -0.12];
@@ -38,12 +38,11 @@ describe('záře vozů MHD', () => {
   it('příměstské vlaky', () => {
     for (const f of ['doubleDeck', 'singleDeck'] as const) { check(f, bodyLamps(commuterCar(f, 'head', 0)), ['head']); check(f, bodyLamps(commuterCar(f, 'tail', 0)), ['tail']); }
   });
-  it('podrobné modely v Ultra', () => {
-    for (const [kind, parts] of Object.entries(COACH_PARTS) as unknown as [CoachKind, { key: string }[]][]) {
-      const head = coachLamps(packCoach(parts[0].key, 'mid').solid), tail = coachLamps(packCoach(parts[parts.length - 1].key, 'mid').solid);
-      if (!/-(mid|tail)$/.test(kind)) check(kind, head, ['head']);
-      if (!/-(head|mid)$/.test(kind)) check(kind, tail, ['tail']);
-    }
+  it.each(Object.entries(COACH_PARTS))('podrobné modely v Ultra – %s', (kind, parts) => {
+    const head = coachLamps(packCoach(parts[0].key, 'mid').solid);
+    const tail = parts.length === 1 ? head : coachLamps(packCoach(parts[parts.length - 1].key, 'mid').solid);
+    if (!/-(mid|tail)$/.test(kind)) check(kind, head, ['head']);
+    if (!/-(head|mid)$/.test(kind)) check(kind, tail, ['tail']);
   });
   it('svítilny ze sloučené dávky jsou stejné jako z jednotlivých článků', () => {
     const shells = [...new Set(Object.values(COACH_PARTS).flatMap((p) => p.map((q) => q.key)))].slice(0, 4).flatMap((k) => (['far', 'mid'] as const).map((l) => packCoach(k, l))), fleet = packFleet(shells);

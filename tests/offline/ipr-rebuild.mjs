@@ -47,12 +47,12 @@ function houseHeights(root) {
   return [of(decodeTile(read(dir, 'world', tile)).buildings), of(decodeLod(read(dir, 'world/lod.bin')).tiles.flatMap(t => t.buildings))];
 }
 
-export function checkPreviousIprPublication() {
+export function previousIprChecks() {
   const base = 'origin/main';
   try {
     execFileSync('git', ['rev-parse', '--verify', `${base}^{commit}`], { cwd: repo, stdio: 'ignore' });
   } catch {
-    return;
+    return [];
   }
   const prior = execFileSync('git', ['ls-tree', '-r', '--name-only', base, 'public/data/ipr-3d'], {
     cwd: repo, encoding: 'utf8',
@@ -63,13 +63,13 @@ export function checkPreviousIprPublication() {
   for (const file of prior.filter(path => path.endsWith('.bin'))) {
     assert(!changed.has(file), `Změnil se vydaný BIN ${file}.`);
   }
-  for (const file of prior.filter(path => /\/manifest(?:\.p[0-9a-z-]+)?\.json$/.test(path))) {
+  return prior.filter(path => /\/manifest(?:\.p[0-9a-z-]+)?\.json$/.test(path)).map(file => () => {
     const previous = JSON.parse(execFileSync('git', ['show', `${base}:${file}`], { cwd: repo, encoding: 'utf8' }));
     const current = json(repo, file);
     const { converter: _previousConverter, ...previousFields } = previous;
     const { converter: _currentConverter, ...currentFields } = current;
     assert.deepEqual(currentFields, previousFields, `${file}: změnilo se jiné pole než otisk převodníku.`);
-  }
+  });
 }
 
 function terrainInfo(dir) {
@@ -110,14 +110,18 @@ function checkIpr(dir, buildings, bridges, manifest, links, part, terrain = terr
   }
 }
 
-export function checkPublishedCatalogs() {
+/** kontrola po krocích, každý má v tests/unit/ipr-rebuild.test.mjs vlastní mez */
+export function* publishedCatalogSteps() {
   checkPipeline(repo);
+  yield;
   const dir = world(repo);
   const { registry, inputs, paths } = batchCatalog();
   const converter = hashPipeline(repo, 'tools/build-ipr-3d.mjs', ['package-lock.json', ...paths]).pipelineHash;
+  yield;
   const buildings = json(repo, 'src/data/iprBuildingTiles.json');
   assert.deepEqual(buildings, registry, 'IPR: výběr dávek neodpovídá registru');
   const groups = readCatalogs();
+  yield;
   const listedInputs = {};
   for (const { part, manifest, links } of groups) {
     assert.equal(manifest.attribution, ATTRIBUTION);
@@ -162,11 +166,15 @@ export function checkPublishedCatalogs() {
   assert.deepEqual(listedInputs, inputs, 'IPR: vstupy nejsou pokryté manifesty oddílů');
 }
 
-export function checkPublishedTiles() {
+export function checkPublishedCatalogs() {
+  for (const step of publishedCatalogSteps()) void step;
+}
+
+export function publishedTileChecks() {
   // Všechny vydané oddíly porovnáváme se stejným terénem. Při přestavbě se čte znovu.
   const dir = world(repo), terrain = terrainInfo(dir);
   const buildings = json(repo, 'src/data/iprBuildingTiles.json');
-  for (const { part, manifest, links, names } of readCatalogs()) {
+  return readCatalogs().map(({ part, manifest, links, names }) => () => {
     const group = Object.fromEntries(Object.entries(buildings).filter(([file]) => parts[file] === part));
     checkIpr(dir, group, part ? [] : json(repo, 'src/data/iprBridgeTiles.json'), manifest, links, part, terrain);
     let total = 0;
@@ -176,13 +184,13 @@ export function checkPublishedTiles() {
       total += size;
     }
     assert(total <= 48 * 1024, names[0]);
-  }
+  });
 }
 
 export function checkPublished() {
   checkPublishedCatalogs();
-  checkPublishedTiles();
-  checkPreviousIprPublication();
+  for (const check of publishedTileChecks()) check();
+  for (const check of previousIprChecks()) check();
 }
 
 // Od tohoto místa jen syntetická data. Jedna budova, voda, jez a vstup do metra.
@@ -241,7 +249,10 @@ function fingerprints(dir) {
   return files;
 }
 
-function build(root, { height = 21.5, raise = 0, move = false } = {}) {
+/** mez jednoho kroku; zaseknutý nástroj se ukončí o vteřinu dřív, jinak by blokoval i Vitest */
+export const REBUILD_LIMIT = 10_000;
+/** jedna sestava; každé yield je za spuštěním jednoho nástroje */
+function* build(root, { height = 21.5, raise = 0, move = false } = {}) {
   const dir = world(root);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -263,17 +274,21 @@ function build(root, { height = 21.5, raise = 0, move = false } = {}) {
   writeFileSync(join(root, WORLD_TERRAIN), new Uint8Array(encodeTerrain({
     nx: 2, nz: 2, x0: -1000, z0: -500, cell: 1000, waterLevelAsl: 185, heights: [0, 0, 0, 0],
   })));
-  const run = (tool, ...args) => execFileSync(process.execPath, ['tools/' + tool, bbox, '--out=' + data, ...args], { cwd: root });
+  const run = (tool, ...args) => execFileSync(process.execPath, ['tools/' + tool, bbox, '--out=' + data, ...args],
+    { cwd: root, timeout: REBUILD_LIMIT - 1000, killSignal: 'SIGKILL' });
   const buildWorld = () => run('build-world.mjs', '--osm=osm.json', '--terrain=' + WORLD_TERRAIN, '--surfaces=' + WORLD_SURFACES);
   buildWorld();
+  yield;
   const first = read(dir, base);
   assert.equal(decodeBase(first).water.length, 1);
   run('build-terrain.mjs', '--dem-asc=dem.asc', '--river=' + join(fixture, 'river.json'), '--weirs=osm.json');
+  yield;
   const river = readRiver(dir);
   assert.equal(river.pools.length, 2);
   assert.equal(river.datum, decodeTerrain(read(dir, 'terrain.bin')).waterLevelAsl);
   assert.throws(() => checkPipeline(root), /Zastaralý world\/pipeline\.json/);
   buildWorld();
+  yield;
   assert(first.equals(read(dir, base)), 'Druhý průchod změnil vstup terénu');
   checkPipeline(root);
   const heights = houseHeights(root);
@@ -283,11 +298,13 @@ function build(root, { height = 21.5, raise = 0, move = false } = {}) {
   return { heights, manifest, links, files: fingerprints(dir) };
 }
 
-function synthetic(a, b) {
+function* synthetic(a, b) {
   prepare(a);
   prepare(b);
-  const ref = build(a);
-  assert.deepEqual(build(b), ref, 'Dva čisté výstupy se liší');
+  yield;
+  const ref = yield* build(a);
+  yield;
+  assert.deepEqual(yield* build(b), ref, 'Dva čisté výstupy se liší');
   assert.deepEqual(ref.heights, [21.5, 21.5]);
   log('Syntetická data: shoda A/B', ref.heights, ref.files);
   rmSync(join(world(b), pipeline));
@@ -299,7 +316,8 @@ function synthetic(a, b) {
     ['Terén +2 m', { raise: 2 }, 0, [pipeline, 'terrain.bin', 'ipr-3d/manifest.json'], /IPR: terrain.bin/],
     ['Posun vstupu', { move: true }, 0, [base, links], /IPR: world\/base.bin/],
   ]) {
-    const result = build(b, change);
+    yield;
+    const result = yield* build(b, change);
     const paths = new Set([...Object.keys(ref.files), ...Object.keys(result.files)]);
     const diff = [...paths].filter(file => result.files[file] !== ref.files[file]);
     assert.deepEqual(diff.sort(), changed.sort(), label);
@@ -310,14 +328,17 @@ function synthetic(a, b) {
     assert.deepEqual(fingerprints(world(b)), result.files, 'Neúplná obnova: ' + label);
     log(label, result.heights, '– stará vazba odmítnuta, nové SHA-256:', Object.fromEntries(diff.map(f => [f, result.files[f]])));
   }
-  assert.deepEqual(build(b), ref, 'Návrat k původním vstupům neobnovil výstup');
+  yield;
+  assert.deepEqual(yield* build(b), ref, 'Návrat k původním vstupům neobnovil výstup');
   log('Obnova: shoda všech souborů včetně otisků.');
 }
 
-export function checkRebuild() {
+/** 6 sestav po 3 krocích a krok před každou z nich */
+export const REBUILD_STEPS = 24;
+export function* rebuildSteps() {
   const tmp = mkdtempSync(join(tmpdir(), 'pl-ipr-'));
   try {
-    synthetic(join(tmp, 'a'), join(tmp, 'b'));
+    yield* synthetic(join(tmp, 'a'), join(tmp, 'b'));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -325,5 +346,5 @@ export function checkRebuild() {
 
 if (main) {
   checkPublished();
-  checkRebuild();
+  for (const step of rebuildSteps()) void step;
 }

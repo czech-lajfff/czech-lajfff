@@ -28,7 +28,7 @@ The language follows your browser. To change it, use the **Čeština / English**
 
 A note on the start screen tells you that the actual weather comes from a service called Open-Meteo. If you would rather not use it, [turn it off](../data/soukromi.md#what-the-simulation-connects-to) before you start.
 
-**Real life mode** is selected for you. It follows the actual time and weather in Prague. Leave it as it is for now and click **New start**.
+**Real life mode** is selected for you. It follows the actual time and weather in Prague. Leave it as it is for now and click **Start fresh**.
 
 The camera flies over the city to your character. Press any key or click to skip the flight. It does not play at low graphics quality, or if your system is set to reduce motion.
 
@@ -54,7 +54,7 @@ Press **P** to open your phone. **Trip** has a ready-made walk around the centre
 
 The simulation saves itself every minute and when you close the page. To save at any time, press **Esc** and choose **Save progress**.
 
-Next time, choose **Continue** on the start screen. **New start** starts from the beginning and replaces your saved position, so it asks you first.
+Next time, choose **Continue** on the start screen. **Start fresh** starts from the beginning and replaces your saved position, so it asks you first.
 
 Your saved position stays in this browser only. You will lose it if you clear your site data or use a private window. See [Saving](../postupy/ukladani.md) for details.
 

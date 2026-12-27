@@ -1,3 +1,5 @@
+import { preparedTest } from '../lib/preparedTest';
+import { areaOf, worldNear } from '../lib/worldNear';
 import { readFileSync } from 'node:fs';
 import { Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -111,7 +113,7 @@ describe('Jiráskův most · pravobřežní předmostí', () => {
     expect(ray(-550, 1305, terrain.heightAt(-550, 1305), 1)).toBeCloseTo(bridges.deckAt(-550, 1305)! - 1.4, 3);
   });
 
-  it('při neúplných nebo změněných datech nechá původní pásy i na opačné rampě', () => {
+  preparedTest('při neúplných nebo změněných datech nechá původní pásy i na opačné rampě', 2, function* () {
     const changed = { ...world, bridges: world.bridges.map(w => w.id === 133330978 ? { ...w, w: 3 } : w) };
     const missing = { ...world, bridges: world.bridges.filter(w => w.id !== 133330974) };
     expect(prepareJiraskuv(changed, terrain)).toBeNull();
@@ -119,7 +121,10 @@ describe('Jiráskův most · pravobřežní předmostí', () => {
     const wrongGround = Object.create(terrain) as Terrain;
     wrongGround.heightAt = () => 0;
     expect(prepareJiraskuv(world, wrongGround)).toBeNull();
-    const fallback = new Bridges(changed, terrain);
+    yield;
+    // Mosty celé Prahy trvají v CI kolem 5 s, náhradní pásy potřebují jen okolí obou předmostí.
+    const fallback = new Bridges(worldNear(changed, areaOf([...[...drive, ...walk].flatMap(route).flat(), -642, 1313])), terrain);
+    yield;
     expect(fallback.deckAt(-642, 1313)! + grid.waterLevelAsl).toBeCloseTo(194.2, 2);
     const step = (b: Bridges) => {
       const heights = route([172911472, 1059824988]).map(([x, z]) => b.deckAt(x, z)!);

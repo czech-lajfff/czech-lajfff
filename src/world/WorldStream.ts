@@ -1,3 +1,4 @@
+import { placeStationShelter } from './prubezna';
 import { withoutStationGates } from '../vehicles/stationGates';
 import { withoutTunnelParking } from './vysehradStreet';
 import type { RoofDetail } from './roofDetail';
@@ -181,6 +182,12 @@ export class WorldStream {
     });
   }
 
+  private stationFloor?: Float32Array;
+  setStationFloor(faces: Float32Array): void {
+    this.stationFloor = faces;
+    this.send({ t: 'stationFloor', faces });
+  }
+
   private startWorker(): void {
     const w = this.worker = new Worker(new URL('./worldWorker.ts', import.meta.url), { type: 'module' });
     let missed = 0;
@@ -188,6 +195,7 @@ export class WorldStream {
     w.onerror = (e) => { e.preventDefault(); this.restart(e.message); };
     w.onmessageerror = () => this.restart('messageerror');
     this.send(this.init);
+    if (this.stationFloor) this.setStationFloor(this.stationFloor);
     for (const tile of this.tiles.values()) if (!this.placeholders.has(tile.key)) this.send({ t: 'restore', data: tile.data });
     if (this.roofView) this.send({ t: 'roofView', ...this.roofView });
     if (this.farRequested && !this.stats.farMs) this.send({ t: 'far', overviewPx: this.farPx });
@@ -471,6 +479,9 @@ export class WorldStream {
   /** vzdálené LOD1 bloky jsou všechny složené (worker je postavil a fronta je prázdná) */
   get lodDone(): boolean { return this.stats.farMs > 0 && !this.lodQueue.length; }
 
+  /** Nabídka na opakovaný pokus nečeká, worker jej dál provede na pozadí. */
+  get lodFailed(): boolean { return this.farFails > 0; }
+
   // Po poslední dlaždici LOD může být připraveno víc výměn současně.
   // Využij jen zbytek streamBudget, vždy ale potvrď aspoň jednu hotovou
   // výměnu (včetně případné druhé poloviny střechy), aby worker nestál.
@@ -578,6 +589,7 @@ export class WorldStream {
   }
 
   private install(tile: LoadedTile): void {
+    if (tile.tx === 11 && tile.tz === 5 && tile.data.furn) placeStationShelter(tile.data.furn);
     this.tiles.set(tile.key, tile);
     this.version++;
     this.stats.loaded++;

@@ -80,11 +80,15 @@ export class SceneView {
   /** 0 = den, 1 = noc (`Game.applyViewLighting`) */
   night = 0;
 
+  /** zrcadlí teď něco venku (mokrá zem, led)? Nový lesklý povrch, který zapisuje zápornou alfu, sem musí přibýt (docs/ULTRA.md). */
+  reflective: () => boolean = () => true;
+
   render(scene: Scene, camera: Camera): void {
     if (!this.live) { this.renderer.render(scene, camera); return; }
     this.world!.update();
     this.pipeline!.night = this.night;
     this.pipeline!.sky = scene.environment;
+    this.pipeline!.reflective = this.reflective();
     const restore = scene.environment ? this.world!.light() : null;
     this.pipeline!.air = scene.environment ? this.world!.air() : null;
     this.pipeline!.ambient = scene.environment ? this.world!.ambient : (scene.userData.ambient as number | undefined) ?? 0;

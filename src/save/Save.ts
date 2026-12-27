@@ -173,6 +173,11 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
     raw = { ...migrations[v](raw, legacyCourier), v: v + 1 };
   }
   const jobs = sanitizeJobs(raw.jobs, raw);
+  const ownCar = readOwnCar(raw.ownCar), ride = jobs.courierRun?.vehicle;
+  // Starší rozvoz neodlišoval vlastní dodávku. Porovnáme obě uložené polohy
+  // ještě předtím, než se vůz při načtení případně odsune od překážky.
+  if (ride?.kind === 'van' && ownCar?.body === 'van' &&
+      Math.hypot(ride.x - ownCar.x, ride.y - ownCar.y, ride.z - ownCar.z) < 0.1) ride.kind = 'ownVan';
   const p = raw.pos;
   const posOk = Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) && p[0] >= minX && p[0] <= maxX && p[1] >= minZ && p[1] <= maxZ;
   const pos: [number, number] = posOk ? [p[0] as number, p[1] as number] : [...def.pos];
@@ -221,7 +226,7 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
     alcohol: raw.alcohol === undefined ? undefined : readAlcohol(raw.alcohol),
     ...(raw.caffeine === undefined ? {} : { caffeine: readCaffeine(raw.caffeine) }),
     ...(readSnack(raw.snack) ? { snack: readSnack(raw.snack) } : {}),
-    ownCar: readOwnCar(raw.ownCar),
+    ownCar,
     skills: sanitizeSkills(raw.skills),
     ferry: raw.ferry === undefined ? undefined : readFerryStats(raw.ferry),
     skydive: readSkydive(raw.skydive),

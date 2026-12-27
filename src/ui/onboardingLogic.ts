@@ -132,3 +132,8 @@ export function closedNow(day: Day, seconds: number, routes?: TransitData['route
   const help = nightStartHelp(day, seconds, routes);
   return help.night || help.allClosed ? help.closed : [];
 }
+
+/** Daleko od orloje je užitečnější cesta zpět než popis spouště fotoaparátu. */
+export function needsClockDirections(step: OnboardingStep | null, pos: { x: number; z: number }, clock: readonly [number, number]): boolean {
+  return step === 'photo' && Math.hypot(pos.x - clock[0], pos.z - clock[1]) > 100;
+}

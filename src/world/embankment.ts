@@ -211,6 +211,7 @@ export const UV_WRAP = 460;
 /** Jeden indexový buffer. Úseky zdi a koruny jsou na začátku, kovová výplň a sloupky na konci. */
 function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
+  const setts: number[] = [];
   const walls: Seg[] = [], lights: { x: number; y: number; z: number; style: LampStyle; yaw: number }[] = [];
   const quad = (p: [P, P, P, P], color: THREE.Color, indices = idx, tex?: number[]) => {
     const i = pos.length / 3;
@@ -254,7 +255,10 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     const A = section(span.a, profileA, w), B = section(span.b, profileB, w);
     const wallA = A.y, wallB = B.y;
     if (span.apron) { A.y = gateLevel(span.a, A.y, gates); B.y = gateLevel(span.b, B.y, gates); }
-    addPromenade(span, col, A.y, B.y, (q, c, uv, near) => quad(q, c, near ? detail : idx, uv), floor, walls);
+    addPromenade(span, col, A.y, B.y, (q, c, uv, near, cobbled) => {
+      if (cobbled) setts.push(pos.length / 3);
+      quad(q, c, near ? detail : idx, uv);
+    }, floor, walls);
     if (span.island) continue;
     const a = inset(span.a, profileA.front), b = inset(span.b, profileB.front);
     const point = (t: number, d: number, h: number): P => [a.x + (b.x - a.x) * t + (a.nx + (b.nx - a.nx) * t) * d,
@@ -371,6 +375,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (setts.length) g.userData.quaySetts = setts;
   g.setIndex(idx.concat(detail)); g.computeVertexNormals(); g.computeBoundingBox();
   return { g, coarse: idx.length, walls, lights };
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { addPromenade, quayProfile, vaultWall, type Span } from '../../src/world/promenades';
-import type { Collision, Seg } from '../../src/world/Collision';
+import { Collision, type Seg } from '../../src/world/Collision';
 
 const vertex = (z: number) => ({ x: -545, z, nx: 1, nz: 0, s: z });
 const span = (l: number, r: number): Span => ({ a: vertex(l), b: vertex(r), width: 13 });
@@ -64,4 +64,37 @@ it('klenba přechází přes spoj dílů beze švu v ostění i výplni', () => 
   const shared = edge(seam - 4, seam);
   expect(shared.size).toBeGreaterThan(3);
   expect(edge(seam, seam + 4)).toEqual(shared);
+});
+
+it('říční hrana sjezdu má zábradlí ve sklonu rampy, dolní náplavka zůstává otevřená', () => {
+  const col = { terrain: { waterLevelAt: () => 2.45, heightAt: () => 3 } } as unknown as Collision;
+  const walls: Seg[] = [], paving: number[][] = [], rails: number[][] = [];
+  const s = { ...span(1800, 1810), access: { toe: 1880, head: 1769, steps: 0 } };
+  addPromenade(s, col, 8, 8, (q, _c, uv, _near, setts) => {
+    if (setts) paving.push(uv!);
+    if (!uv && q.every(([x]) => Math.abs(x + 536.6) < 0.001)) rails.push(...q);
+  }, () => {}, walls);
+  expect(paving).toHaveLength(2);
+  for (const uv of paving) expect(10 / (uv[2] - uv[0]) / 4).toBeCloseTo(0.155);
+  expect(4.6 / (paving[1][5] - paving[1][1]) / 2).toBeCloseTo(0.155);
+  expect(walls).toHaveLength(1);
+  const [guard] = walls;
+  expect(guard.ax).toBeCloseTo(-536.6);
+  expect(guard.topB!).toBeLessThan(guard.top);
+  const scene = new Collision({
+    bbox: { minX: -600, minZ: 1700, maxX: -400, maxZ: 1900 }, heightAt: () => 3, water: { pool: () => 0 },
+  } as never, { walls: [], deckAt: () => null } as never);
+  scene.addSegs('sjezd', walls);
+  const y = guard.topB! + 0.04, x = guard.ax + 0.1;
+  for (const [z, hit] of [[1800.1, true], [1809.9, false]] as const) {
+    expect(scene.resolve(x, z, 0.35, y).hit).toBe(hit);
+    expect(scene.resolve(x, z, 0.35, y, 1.8, undefined, false, true).hit).toBe(hit);
+    expect(scene.blocksExit({ x: x - 1, y, z }, { x: x + 1, y, z })).toBe(hit);
+    const query = scene.walkClearSteps(x, z, 0.35, y);
+    let result = query.next();
+    while (!result.done) result = query.next();
+    expect(result.value).toBe(!hit);
+  }
+  for (const [z, y] of [[1800, guard.top], [1810, guard.topB!]])
+    expect(rails.some(p => p[2] === z && Math.abs(p[1] - y) < 0.001)).toBe(true);
 });

@@ -1,6 +1,7 @@
 // Povrchy úrovně Ultra (docs/ULTRA-POVRCHY.md): dvojice polí textur, vrstva = jeden materiál.
 // a = barva (sRGB), b = normála x, y (OpenGL) a drsnost. Stahují se jen v Ultra.
 import * as THREE from 'three';
+import { uploadOnce } from '../../render/uploadOnce';
 
 const ROOT = `${import.meta.env.BASE_URL}textures/ultra/`;
 
@@ -32,7 +33,7 @@ function arrayTexture(name: string, layers: Uint8ClampedArray[], size: number, c
   t.generateMipmaps = true;
   t.anisotropy = 8;
   t.needsUpdate = true;
-  return t;
+  return uploadOnce(t);
 }
 const load = (names: readonly string[], map: 'a' | 'b', size: number): Promise<Uint8ClampedArray[]> => Promise.all(names.map((n) => pixels(`${n}-${map}`, size)));
 

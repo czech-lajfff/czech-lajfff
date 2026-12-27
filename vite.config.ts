@@ -83,11 +83,15 @@ function buildMetaPlugin(): Plugin {
       if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
       const commit = /^[0-9a-f]{7,40}/.exec(sha)?.[0].slice(0, 12) ?? '';
       // Náhradní obrazovka musí fungovat i bez jediného načteného modulu.
-      const keys = ['ui.tagline', 'ui.credits', 'ui.outdoorFitnessCredits', 'ui.load.retry', 'ui.load.moduleFailed'];
+      const keys = ['ui.tagline', 'ui.load.retry', 'ui.load.moduleFailed'];
       const subset = (dict: typeof bootCs) => Object.fromEntries(keys.map(k => [k, dict[k]]));
       const messages = JSON.stringify({ cs: subset(bootCs), en: subset(bootEn) }).replace(/</g, '\\u003c');
+      // Odkazy připravíme z vlastních slovníků už při sestavení. Při změně jazyka se jen zkopírují uzly.
+      const credits = Object.entries({ cs: bootCs, en: bootEn }).flatMap(([lang, dict]) =>
+        ['ui.credits', 'ui.outdoorFitnessCredits'].map(key =>
+          `<template id="failure-${lang}-${key}">${dict[key]}</template>`)).join('\n');
       return {
-        html: html.replace(/(<script id="failure-texts" type="application\/json">)null/, (_, tag) => tag + messages),
+        html: html.replace(/(<script id="failure-texts" type="application\/json">)null/i, (_, tag) => credits + '\n' + tag + messages),
         tags: [
           { tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' },
           ...(tag ? [{ tag: 'meta', attrs: { name: 'release', content: tag }, injectTo: 'head' as const }] : []),

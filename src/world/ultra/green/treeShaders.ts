@@ -234,7 +234,8 @@ void RE_Direct_Leaf(const in IncidentLight directLight, const in vec3 geometryPo
   reflectedLight.directDiffuse += directLight.color * leafThrough * (back + 0.7 * glow) * RECIPROCAL_PI;
 }
 #undef RE_Direct
-#define RE_Direct RE_Direct_Leaf`;
+#define RE_Direct RE_Direct_Leaf
+#define SHADOW_BACK // světlo zezadu: stín i na odvrácené straně (core/cityLighting.ts)`;
 
 /**
  * `bare` = holé větvičky bez listů. Kreslí se průhledně a bez hloubky: větvička tenčí než bod obrazu by jinak do hloubky zapsala

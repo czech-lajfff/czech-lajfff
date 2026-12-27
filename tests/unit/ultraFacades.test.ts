@@ -10,7 +10,7 @@ import { FACADE_SURFACES, SHUTTER_SLOT, facadeGlsl } from '../../src/world/ultra
 // textury se v testu nestahují, jde o složení shaderu
 vi.mock('../../src/world/ultra/surfaceArrays', () => ({ loadSurfaceArrays: async () => ({ a: new THREE.DataArrayTexture(), b: new THREE.DataArrayTexture() }) }));
 
-vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ids: [], codes: [] }) }));
+vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ids: [], codes: [] })));
 
 const manifest = { tileSize: 500 } as WorldManifest;
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
@@ -65,6 +65,22 @@ describe('fasády Ultra', () => {
       expect((await table).size).toBe(0);
       expect(fail).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); vi.stubGlobal('fetch', before); warn.mockRestore(); }
+  });
+
+  it('ani spojení bez odpovědi nezablokuje náhradní výlohy', async () => {
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', vi.fn((_url, options) => {
+      signals.push(options.signal);
+      return new Promise(() => {});
+    }));
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const table = shopsOrNone();
+      await vi.runAllTimersAsync();
+      expect((await table).size).toBe(0);
+      expect(signals.map(s => s.aborted)).toEqual([true, true]);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); warn.mockRestore(); }
   });
 
   it('kusy GLSL mají vyvážené závorky a vrstvy textur v rozsahu pole', () => {

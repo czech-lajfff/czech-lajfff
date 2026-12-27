@@ -27,6 +27,10 @@ function loop(points: [number, number][]): Polyline {
   return new Polyline(spline.getPoints(points.length * 12).flatMap(p => [p.x, p.z]));
 }
 
+export function cruisePaths() {
+  return { vltava: loop(CHART.vltava), modern: loop(CHART.modern) };
+}
+
 function smokeMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, alphaHash: true });
   mat.onBeforeCompile = shader => {
@@ -46,7 +50,7 @@ export class Cruises {
   readonly batch = new ColorBatch(smokeMaterial(), {
     name: 'transit-cruises', instances: 12, vertices: 12288, castShadow: false, receiveShadow: false,
   });
-  private readonly paths = { vltava: loop(CHART.vltava), modern: loop(CHART.modern) };
+  private readonly paths = cruisePaths();
   private readonly geos = new Map<CruiseKind, number[]>();
   private readonly models = KINDS.map(kind => ({
     kind, hull: -1, wheel: -1, lod: 2, sailed: 0,

@@ -1,7 +1,8 @@
+import { preparedTest } from '../lib/preparedTest';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { workerMessageSignal } from '../offline/worker-message-signal.mjs';
 import { createHash, webcrypto } from 'node:crypto';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { encodeBase, encodeLod, encodeOverview, encodeTile, unpackWorldSync } from '../../src/data/worldCodec.mjs';
 import type { WorldManifest } from '../../src/data/types';
 import type { GeoArrays } from '../../src/world/buildingGeometry';
@@ -73,6 +74,18 @@ async function worker(fault?: 404 | 503 | 'lod', roofHeights?: 'wait') {
     base: encodeBase({ bbox, water: [], bridges: [], bridgeRails: [], passages: [], subwayEntrances: [] }).buffer as ArrayBuffer });
   return { send, next, requests, messages };
 }
+
+// První import přeloží worker se všemi závislostmi, v CI déle než celá mez testu. Největší skupiny modulů se proto přeloží
+// předem, každá ve svém kroku; další importy (po `vi.resetModules`) už berou přeložené moduly.
+for (const load of [
+  () => import('../../src/city/furniturePlacer'), () => import('../../src/roads/workerRoads'), () => import('../../src/world/shopRooms'),
+  () => import('../../src/world/planting'), () => import('../../src/world/iprRoof'), () => import('../../src/world/worldWorker'),
+]) beforeAll(async () => {
+  vi.stubGlobal('self', { postMessage() {} });
+  await load();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+}, 5000);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -181,7 +194,7 @@ it('kóta střechy i střecha IPR dorazí pozdě: dům má nejdřív výšku z k
   expect(upgrade.near!.some(measured)).toBe(true);
 }, 15000);
 
-it('dlaždice přepnutá za běhu na nízký detail střech má v dálce stejnou výšku, okap i barvu jako postavená rovnou (#1419)', async () => {
+preparedTest('dlaždice přepnutá za běhu na nízký detail střech má v dálce stejnou výšku, okap i barvu jako postavená rovnou (#1419)', 1, async function* () {
   // Formát uložené dlaždice nese jen zaokrouhlenou výšku a obrys, okap i barva se musí doplnit z kót.
   const heights = new Map([[101, [199.1, 3, 'green']]]) as unknown as Extract<ToWorker, { t: 'roofHeights' }>['heights'];
   const low = { t: 'roofView', level: 'low', x: 1e5, z: 1e5 } as const;
@@ -191,6 +204,7 @@ it('dlaždice přepnutá za běhu na nízký detail střech má v dálce stejnou
   direct.send(far);
   const { geo } = (await direct.next('lodTiles')).list.find(t => t.tx === 1)!;
   expect(measured(geo)).toBe(false);
+  yield;
   vi.resetModules();
   const swapped = await worker(undefined, 'wait');
   swapped.send({ t: 'roofHeights', heights });

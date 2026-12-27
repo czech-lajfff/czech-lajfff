@@ -1,6 +1,7 @@
+import { deepStrictEqual } from 'node:assert';
 // Okolí ústí Strahovského tunelu a Mrázovky: silnice a mosty před zářezem, ulice a pěší cesty nad troubou.
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { readRiver } from '../../tools/lib/river-files.mjs';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { decodeBase, decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
@@ -172,7 +173,8 @@ it('terén se mění jen v uzlech pod mosty k Mrázovce a na Malovance', () => {
   const node = ([x, z]: readonly number[]) => Math.round((z - raw.z0) / raw.cell) * raw.nx + Math.round((x - raw.x0) / raw.cell);
   const mrazovka = RING_UNDERPASS.map(node), malovanka = MALOVANKA_UNDERPASS.map(node);
   expect(new Set([...mrazovka, ...malovanka]).size).toBe(RING_UNDERPASS.length + MALOVANKA_UNDERPASS.length);
-  const changed = [...raw.heights.keys()].filter((k) => raw.heights[k] !== fitted.heights[k]);
+  const changed: number[] = [];
+  for (let k = 0; k < raw.heights.length; k++) if (raw.heights[k] !== fitted.heights[k]) changed.push(k);
   expect(changed.filter((k) => !mrazovka.includes(k) && !malovanka.includes(k))).toEqual([]);
   for (const k of mrazovka) {
     expect(raw.heights[k] - fitted.heights[k]).toBeGreaterThan(0);
@@ -180,7 +182,7 @@ it('terén se mění jen v uzlech pod mosty k Mrázovce a na Malovance', () => {
   }
   const once = fitted.heights.slice();
   fitRingUnderpass(fitted);
-  expect(fitted.heights).toEqual(once);
+  deepStrictEqual(fitted.heights, once);
 });
 
 it('mimo zářezy a podjezd zůstává zem přesně podle terrain.bin', () => {
@@ -414,12 +416,19 @@ it('lampy na ploše u Malovanky stojí na chodníku, ne ve vozovce', () => {
   }
 });
 
-it('ulice na ploše u Malovanky má povrch a obrubníky ze silniční sítě ve výšce plochy, přechody bez značení zebru nemají', () => {
-  const index = new RoadIndex(readRoads()), area = new Map<number, number>(), step = new Map<number, number[]>(), surface = plateSurface(height);
-  for (const tz of [-1, 0]) {
+describe('silniční síť na Malovance', () => {
+  let index: RoadIndex;
+  const geometry: ReturnType<RoadIndex['build']> = [];
+  beforeAll(() => { index = new RoadIndex(readRoads()); }, 5000);
+  for (const tz of [-1, 0]) beforeAll(() => {
     const tile = decodeTile(unpackWorldSync(readFileSync(`public/data/world/t_-6_${tz}.bin`)));
     fitRingTile(tile);
-    for (const g of index.build(tile, fitted)) for (let t = 0; g && t < g.index.length; t += 3) {
+    geometry.push(...index.build(tile, fitted));
+  }, 5000);
+
+  it('ulice na ploše u Malovanky má povrch a obrubníky ze silniční sítě ve výšce plochy, přechody bez značení zebru nemají', () => {
+    const area = new Map<number, number>(), step = new Map<number, number[]>(), surface = plateSurface(height);
+    for (const g of geometry) for (let t = 0; g && t < g.index.length; t += 3) {
       const [a, b, c] = [0, 1, 2].map((k) => { const i = g.index[t + k]; return [g.position[i * 3], g.position[i * 3 + 1], g.position[i * 3 + 2]]; });
       const x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3, z = (a[2] + b[2] + c[2]) / 3;
       const deck = onMalovankaPlate(x, z) ? surface(x, z) : null;
@@ -430,16 +439,16 @@ it('ulice na ploše u Malovanky má povrch a obrubníky ze silniční sítě ve 
       if (!step.has(kind)) step.set(kind, []);
       step.get(kind)!.push(y - deck);
     }
-  }
-  const range = (k: number) => [Math.min(...step.get(k)!), Math.max(...step.get(k)!)];
-  expect(area.get(KIND.footway)).toBeGreaterThan(400);
-  expect(area.get(KIND.carriage)).toBeGreaterThan(250);
-  // oba přechody na desce jsou podle OSM bez značení (na cestě nebo na uzlu crossing=unmarked) a na ortofotu ČÚZK zebra není
-  expect(area.has(KIND.zebra)).toBe(false);
-  expect(step.has(KIND.curb)).toBe(true);
-  // vozovka nikde neklesne pod dlažbu a nevznáší se nad ní
-  expect(range(KIND.carriage)[0]).toBeGreaterThan(0.02);
-  expect(range(KIND.carriage)[1]).toBeLessThan(0.1);
+    const range = (k: number) => [Math.min(...step.get(k)!), Math.max(...step.get(k)!)];
+    expect(area.get(KIND.footway)).toBeGreaterThan(400);
+    expect(area.get(KIND.carriage)).toBeGreaterThan(250);
+    // oba přechody na desce jsou podle OSM bez značení (na cestě nebo na uzlu crossing=unmarked) a na ortofotu ČÚZK zebra není
+    expect(area.has(KIND.zebra)).toBe(false);
+    expect(step.has(KIND.curb)).toBe(true);
+    // vozovka nikde neklesne pod dlažbu a nevznáší se nad ní
+    expect(range(KIND.carriage)[0]).toBeGreaterThan(0.02);
+    expect(range(KIND.carriage)[1]).toBeLessThan(0.1);
+  });
 });
 
 it('zábradlí na ploše u Malovanky tvoří průběžné linie, konce se potkávají v jednom bodě', () => {

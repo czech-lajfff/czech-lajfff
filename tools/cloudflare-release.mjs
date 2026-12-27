@@ -68,7 +68,7 @@ export function report(files, plan = 'free') {
 }
 
 /** Složka simulace z /srv obrazu. Vrací obsah version.json. */
-export function release(source, out, { previous = [], paid = false } = {}) {
+export function release(source, out, { previous = [], paid = false, headers = securityHeaders() } = {}) {
   if (existsSync(out)) throw new Error(`${out} už existuje; smažte ho, ať se nesmíchají dvě vydání.`);
 
   const copied = new Map();
@@ -84,7 +84,7 @@ export function release(source, out, { previous = [], paid = false } = {}) {
   const version = JSON.parse(readFileSync(join(out, 'version.json'), 'utf8'));
   const fingerprints = [...new Set([...copied.keys()].map((p) => /^data\/([a-f0-9]{64})\//.exec(p)?.[1]).filter(Boolean))];
   if (!fingerprints.length) throw new Error('Chybí data pod otiskem; použijte /srv z obrazu, ne samotný Vite build.');
-  writeFileSync(join(out, '_headers'), headersFile(securityHeaders(), fingerprints));
+  writeFileSync(join(out, '_headers'), headersFile(headers, fingerprints));
 
   console.log(`verze ${version.version} (${version.commit}), verzí dat: ${fingerprints.length}`);
   report([...copied].map(([path, size]) => ({ path, size })), paid ? 'paid' : 'free');

@@ -1,9 +1,10 @@
+import * as wiehl from '../../src/world/wiehl';
 import { checkPalaceParts, palaceEdges } from './ipr-palace-walls';
 import { EXACT_ROOFS, joinRoofFaces } from '../../src/world/iprRoofFaces';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Ray, Vector3 } from 'three';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { tileScope } from './ipr-scope.mjs';
 import { checkMeshValue } from '../lib/ipr-mesh';
 import { pointInRing, ringArea } from '../../src/core/util';
@@ -135,6 +136,34 @@ function checkRisers(risers: IprRoof['risers'], surface: IprRoof['near'], paired
   }
 }
 
+// Pod výzdobou Wiehlova domu jsou celé nosné zdi. Pro sondy na hraně
+// půdorysu vyjmeme jen indexy přidané oběma dekorativními funkcemi.
+function checkWiehlParts(build: () => GeoArrays, far: boolean): GeoArrays {
+  const { wiehlFront, wiehlRoof } = wiehl;
+  const ranges: [number, number][] = [];
+  const offset = (gb: object) => (gb as { i: number }).i;
+  const front = vi.spyOn(wiehl, 'wiehlFront').mockImplementation((...args) => {
+    const start = offset(args[0]);
+    wiehlFront(...args);
+    ranges.push([start, offset(args[0])]);
+  });
+  const roof = vi.spyOn(wiehl, 'wiehlRoof').mockImplementation((...args) => {
+    const start = offset(args[0]);
+    wiehlRoof(...args);
+    ranges.push([start, offset(args[0])]);
+  });
+  try {
+    const g = build();
+    expect(front.mock.calls.map(args => args[3])).toEqual(far ? [] : [0, 2, 3]);
+    expect(roof).toHaveBeenCalledTimes(1);
+    for (const [a,b] of ranges) expect(b).toBeGreaterThan(a);
+    return { ...g, index: g.index.filter((_, i) => !ranges.some(([a,b]) => i >= a && i < b)) };
+  } finally {
+    front.mockRestore();
+    roof.mockRestore();
+  }
+}
+
 // Kontrolujeme indexy hotové dávky, ne jen normály z fitIprRoof. Obsah lichoběžníků
 // počítáme nezávisle z obou výšek, aby test neprošel ani s vynechanou půlkou štítu.
 function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean, paired = false, windowMask = false, neighbours: BuildingRec[] = []) {
@@ -143,7 +172,7 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
     ? buildLodGeometry([{ b: rec, base, tx: -2, tz: -1 }], undefined, true, new Map([[rec.id, info]]))!
     : buildTileGeometry([info], () => false)!;
   const palace = rec.id === 303388;
-  const g = palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
+  const g = rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
   const inside = (x: number, z: number) => pointInRing(x, z, rec.p) && !rec.holes?.some(h => pointInRing(x, z, h));
   const joins = far ? roof.farJoins : roof.joins;
   const risers = far ? roof.farRisers : roof.risers;
@@ -265,7 +294,8 @@ function testTile(file: string, rows: { id: number; slot: number }[], bytes?: Ar
     const rec = buildingById.get(id);
     // Hmoty Hradu (#1411) mají vlastní zdi i střechu z castle/, worker jim střechu IPR nedává.
     // Prachárna má vlastní zdi na měřených okapech, ne na obrysu OSM. Obě LOD hlídá vysehradRock.test.ts.
-    return !!rec && !isHiddenBuilding(rec) && !isCastle(id) && id !== PRACHARNA;
+    // 49810585 má vlastní sedlo IPR s přesahem a podhledem. Uzavření obou LOD hlídá vysehradBurgrave.test.ts.
+    return !!rec && !isHiddenBuilding(rec) && !isCastle(id) && id !== PRACHARNA && id !== 49810585;
   });
   const measured = decodeIprTile(bytes ?? data('ipr-3d/' + iprBuildingFile(tx, tz, bridgeTiles)), tx, tz);
   const baseAt = ({ p }: Pick<BuildingRec, 'p'>) => {

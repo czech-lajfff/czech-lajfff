@@ -106,7 +106,7 @@ it('přidělí všech 170 dlaždic s budovami OSM v pořadí od centra', () => {
       expect(catalogParts[file], file).toBe(owner.section);
     } else {
       for (const stream of streams) {
-        expect(slot < stream.slots[0] || slot > stream.slots[1], `${file}: slot ${slot} × ${stream.stream}`).toBe(true);
+        if (!(slot < stream.slots[0] || slot > stream.slots[1])) throw new Error(`${file}: slot ${slot} × ${stream.stream}`);
       }
     }
   }

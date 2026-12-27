@@ -89,6 +89,10 @@ export function packStreet(facade: number, rise: number): number {
  * U Minuty, malby Štorchova domu podle Mikoláše Alše (1897). Hra kreslí obecný vzor, ne konkrétní výjevy.
  */
 export const FACADE_HOUSES = new Map<number, { style: FacadeStyle; color: string; roof?: string }>([
+  // Václavské náměstí u pasáže Rokoko. I přes typ industrial má průčelí běžná patra.
+  // https://commons.wikimedia.org/wiki/File:2017-06-03_Václavské_náměstí,_Praha.jpg
+  [27850909, { style: 0, color: '#c4aa8d' }],
+  [34119273, { style: 2, color: '#e5d6bd' }], // náměstí I. P. Pavlova 1
   [303388, { style: 2, color: '#dfd1b3' }], // Palác Lažanských
   [15317893, { style: 4, color: '#d8d0bd' }], // Schwarzenberský palác
   [295829, { style: 5, color: '#dccfb2' }], // Martinický palác
@@ -96,6 +100,12 @@ export const FACADE_HOUSES = new Map<number, { style: FacadeStyle; color: string
   [34114711, { style: 6, color: '#e9e1cd' }], // Štorchův dům
   // České muzeum hudby (kostel sv. Máří Magdalény přestavěný v 19. století): okrové pilastry mezi osami, valba z tašek; OSM má roof:shape=many
   [28921026, { style: 3, color: '#d9c9a3', roof: 'hipped' }],
+  // Jiřská (západ → východ), ověřeno na BugWarp (20, 21, 23, 25, 26) (2025-05-19) a panoramio (16) (2010)
+  [1568419041, { style: 0, color: '#cfb083' }], // teplá okrová západně od kamenné zdi
+  [26426933, { style: 4, color: '#c7baa6' }], // sgrafitové kvádrování (bez letopočtů)
+  [26426934, { style: 0, color: '#e3dac5' }], // krémově bílý barokní dům
+  [26426932, { style: 0, color: '#a5463c' }], // cihlově červený dům se světlými šambránami
+  [26426929, { style: 1, color: '#a3a19a' }], // světle šedý nárožní dům s bosovanými nárožími
 ]);
 /** malba je jen na průčelí s arkýřem, ostatní stěny mají štuk stylu 1 */
 export const PAINTED_STYLE = 6;
@@ -161,6 +171,8 @@ function compactPitchedWorkshop(b: { t?: string; h: number; minH?: number; holes
 /** Volba pláště LOD0 nezávisle na tvaru střechy a vzhledu vzdálených bloků. */
 export function cladStyle(b: Parameters<typeof facadeStyle>[0] & { holes?: ArrayLike<unknown>; built?: string; roof?: string; rm?: string },
   kind: BuildingClass, roofShape: string, area: number): FacadeStyle {
+  const known = FACADE_HOUSES.get(b.id);
+  if (known) return known.style;
   if (kind === 'panel') return PANEL_STYLE;
   if (kind === 'office') return OFFICE_STYLE;
   // Samotný obchod není hala: požadujeme nízkou samostatnou velkoplošnou prodejnu.

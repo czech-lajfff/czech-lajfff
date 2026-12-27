@@ -1,8 +1,10 @@
+import { preparedTest } from '../lib/preparedTest';
+import { setImmediate } from 'node:timers/promises';
 // Podrobné památky Ultra: každý model se postaví z vydaných dat, je bez vadných čísel, drží půdorys a rozpočet.
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { SIDES, streetPlan } from '../../src/world/municipalPlan';
 import { wallFrame } from '../../src/world/ultra/landmarks/palace';
 import { TOWERS } from '../../src/world/landmarkRules';
@@ -13,6 +15,9 @@ import { surfaceUniforms } from '../../src/world/surfaceWeather';
 import { KIND, Mason, STAINED_ROUGH, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
 import { MODELS } from '../../src/world/ultra/landmarks/models';
 import { parseStatues, type Statues } from '../../src/world/ultra/landmarks/statues';
+
+// Souborem prochází jediný worker. Mezi výpočty musí převzít odpovědi Vitestu.
+afterEach(async () => { await setImmediate(); });
 
 const sets = new Map<string, Statues>();
 function statues(set?: string): Statues {
@@ -87,10 +92,12 @@ describe('podrobné památky Ultra', () => {
       expect(overhang(key, p), 'přesah přes obálku, viz ULTRA_REACH v modelBox.ts').toBeLessThan(2);
     }, 30_000);
   }
-  it('municipalHouse nemá bronzové sousoší procházející štítem u Prašné brány', () => {
+  preparedTest('municipalHouse nemá bronzové sousoší procházející štítem u Prašné brány', 2, function* () {
     const m = new Mason(2), model = MODELS.municipalHouse;
     model.build(m, statues(model.statues));
+    yield;
     const { base, fine, far } = m.pack(), side = SIDES[8];
+    yield;
     const local = wallFrame(side.a, side.b).m.invert(), centre = streetPlan(side).gables[0];
     const v = new THREE.Vector3();
     for (const g of [base, fine, far]) {
@@ -106,14 +113,16 @@ describe('podrobné památky Ultra', () => {
     const m = new Mason(2); MODELS.holyCrossSaints.build(m, statues(MODELS.holyCrossSaints.statues));
     expect(overhang('holyCrossSaints', m.pack())).toBeLessThan(2);
   });
-  it('kresbu vitráže má jen sklo katedrály, ne koule lamp se stejnou drsností; druhy povrchu mají každý své číslo', () => {
+  it('druhy povrchu mají každý své číslo', () => {
     expect(new Set(Object.values(KIND)).size).toBe(Object.keys(KIND).length);
-    for (const key of ['stationHall', 'maiselSynagogue', 'nationalMuseum', 'rudolfinum'] as const) {
-      const m = new Mason(3); MODELS[key].build(m, statues(MODELS[key].statues));
-      const { base, fine } = m.pack();
-      for (const g of [base, fine]) if (g) for (let v = 0; v < g.aKind.length / 4; v++) {
-        if (g.aKind[v * 4] === KIND.glass && Math.abs(g.aSurf[v * 4 + 2] / 255 - STAINED_ROUGH) < 0.02) expect.fail(`${key}: vrchol ${v}`);
-      }
+  });
+  const unglazed = ['stationHall', 'maiselSynagogue', 'nationalMuseum', 'rudolfinum'] as const;
+  for (const key of unglazed) preparedTest(`${key} – kresbu vitráže má jen sklo katedrály, ne koule lamp se stejnou drsností`, 1, function* () {
+    const m = new Mason(3); MODELS[key].build(m, statues(MODELS[key].statues));
+    yield;
+    const { base, fine } = m.pack();
+    for (const g of [base, fine]) if (g) for (let v = 0; v < g.aKind.length / 4; v++) {
+      if (g.aKind[v * 4] === KIND.glass && Math.abs(g.aSurf[v * 4 + 2] / 255 - STAINED_ROUGH) < 0.02) expect.fail(`${key}: vrchol ${v}`);
     }
   });
   it('zastínění lamp podle kamene platí až po výpočtu jejich světla', () => {
