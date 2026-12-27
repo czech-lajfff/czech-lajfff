@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RepaintTexture } from '../render/repaintTexture';
 import type { BaseData } from '../data/types';
-import type { RoadGeo } from '../roads/roadGeometry';
+import { KIND, type RoadGeo } from '../roads/roadGeometry';
 import { applyLampLight } from './lampLight';
 import { applyRoadwaySnow } from './surfaceWeather';
 import { ultraCover } from './ultra/bridgeSwitch';
@@ -19,6 +19,18 @@ function texture(paint: SurfacePaint, resolution = 1) {
   return map;
 }
 
+/** Zídky pásů, které stojí nad zemí, by na desce trčely z vozovky: kryt je níž než ulice před ním.
+ * Koruna smí sahat nejvýš k desce, tedy 4 cm pod líc. */
+function wallsUnderDeck(g: RoadGeo, deckAt: (x: number, z: number) => number | null): RoadGeo {
+  for (let i = 0; i < g.mask.length; i++) {
+    const code = g.road[4 * i + 3];
+    if (code >> 8 !== KIND.curb || !(code & 8)) continue;
+    const y = deckAt(g.position[3 * i], g.position[3 * i + 2]);
+    if (y !== null && g.position[3 * i + 1] > y) g.position[3 * i + 1] = y;
+  }
+  return g;
+}
+
 /** Dokončit až nad skutečně osazeným lícem a shodnou sítí země.
  * Při chybě není změněn žádný z původních kvadrantů. */
 export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
@@ -29,7 +41,8 @@ export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
   const cut = quads.map(q => q.cut && stefanikRefuge(q.cut, paint.rails));
   const upper = stefanikApproach(bridge.join, bridge.faces.position, cut, bridge.deckAt);
   const heads = stefanikRailHeads(paint.rails, bridge.deckAt);
-  const roads = quads.map(({ g, vertices, indices }, i) => joinRoads(joinRoads(g, upper[i], vertices, indices), heads[i]));
+  const roads = quads.map(({ g, vertices, indices }, i) =>
+    wallsUnderDeck(joinRoads(joinRoads(g, upper[i], vertices, indices), heads[i]), bridge.deckAt));
   return { roads, paint };
 }
 

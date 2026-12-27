@@ -34,12 +34,12 @@ import { TramClearance } from './transit/tramClearance';
 import { titleFlightAllowed } from './ui/titleTransition';
 import { aliasMode, resolveMode, sessionMode, titleEntry } from './core/gameMode';
 import { installKeyboardNavigation } from './ui/a11y';
+import { chooseQuality } from './ui/QualityChoice';
 import { deferUltra } from './core/slowNetwork';
 import { endedRuns } from './settings/startRuns';
 import { ultraMode } from './render/ultraMode';
 import { watchErrors } from './core/diagnostics';
 import { ask, trail } from './core/trail';
-import { fixWorld, isBenchmark } from './benchmark/world';
 import { getBrowserSupport, showBrowserSupport } from './ui/browserSupportNotice';
 
 declare global {
@@ -49,9 +49,6 @@ declare global {
 }
 
 watchErrors();
-/** jednorázová stránka benchmarku: stálé datum i náhoda, postup se nenačte ani neuloží */
-const benchmark = isBenchmark(location.search);
-if (benchmark) fixWorld();
 installKeyboardNavigation();
 const fill = document.getElementById('loading-fill') as HTMLDivElement;
 const text = document.getElementById('loading-text')!;
@@ -155,7 +152,7 @@ async function boot() {
     }
     // Kóty střech (#1419) nejsou pro start nutné: svět na ně čeká jen omezenou dobu, pak platí výšky z OSM.
     const roofHeights = requestRoofHeights(data);
-    const [terrainBuf, rawBaseBuf, transitBase, transitOsm, transitFerries, unlit, river, { Game, SPAWN }, modules, { loadHlavkuvIpr }] = await Promise.all([
+    const [terrainBuf, rawBaseBuf, transitBase, transitOsm, transitFerries, unlit, river, { Game, SPAWN, startHeading, startPitch }, modules, { loadHlavkuvIpr }] = await Promise.all([
       startFetchBuffer(`${data}terrain.bin`, () => t('ui.load.file.terrain')).catch(mapDownloadFailed),
       startFetchBuffer(`${data}world/base.bin`, () => t('ui.load.file.base')).catch(mapDownloadFailed),
       startFetchJson<TransitData>(`${data}transit.json`, () => t('ui.load.file.transit')).catch(mapDownloadFailed),
@@ -189,18 +186,15 @@ async function boot() {
     const launch = resolveMode(location.search);
     const heroTrial = (aliasMode(location.search) ?? launch)?.rules.heroTrial ?? false;
     const gameMode = launch?.id === 'sports' ? 'sports' : 'real-life';
-    // Pomalé připojení: nejdřív základ, data Ultra až po něm. Benchmark měří jen úplnou Ultra, proto nic neodkládá.
-    if (!benchmark && deferUltra(location.search, performance.getEntriesByType('resource') as PerformanceResourceTiming[])) ultraMode.hold();
+    // Pomalé připojení: nejdřív základ, data Ultra až po něm.
+    if (deferUltra(location.search, performance.getEntriesByType('resource') as PerformanceResourceTiming[])) ultraMode.hold();
     const ended = await endedRuns(safeStorage());
     const game = new Game(modules, world, terrain, quays, transit, document.getElementById('app')!, { canvas, context }, browserLang, river, hlavkuv,
       gameMode, heroTrial, ended);
     window.game = game;
     gameRef = game;
     // Prototyp společné procházky (#1226): bez ?spolu= se nic z něj nestáhne. Musí být hotový před startem, protože vypíná ukládání.
-    if (benchmark) {
-      game.makeTemporary(() => t('bench.title'));
-      game.city.realWeather = false;
-    } else if (new URLSearchParams(location.search).has('spolu')) (await import('./multiplayer/client')).walkTogether(game);
+    if (new URLSearchParams(location.search).has('spolu')) (await import('./multiplayer/client')).walkTogether(game);
     game.onReturnToTitle = url => {
       game.setPaused(false);
       document.getElementById('hud')?.classList.add('hidden');
@@ -210,7 +204,7 @@ async function boot() {
     if (pendingLang) game.setSettings({ ...game.settings, language: pendingLang });
     onSaveCleared.push(ok => game.hud.notify(t(ok ? 'ui.deleteDone' : 'ui.deleteFailed'), ok ? 'info' : 'bad', 8000));
     // Pérákův prototyp je dočasná ukázka: běžný slot se ani nenačte, natož aby se přepsal.
-    let save = heroTrial || benchmark ? null : Game.loadSave();
+    let save = heroTrial ? null : Game.loadSave();
     game.missions.ratings = save?.jobs.ratings ?? {};
     if (save) save = await game.prepareReturn(save, () => setP(0.1, () => t('auto.working')));
     let regionUnavailable = false;
@@ -228,12 +222,12 @@ async function boot() {
     const mode = sessionMode(location.search);
     // Značku spotřebujeme až po úspěšném načtení a opětovné kontrole slotu.
     const restoring = game.touch && save && peekMobileReturn(checkSlot(), mode, discarded);
-    const panorama = !benchmark && !restoring && normalEntry === 'title';
+    const panorama = !restoring && normalEntry === 'title';
     await game.preload(sx, sz, (p, msg) => setP(0.1 + 0.9 * p, msg), panorama);
     game.loadStats.bootMs = performance.now() - t0;
     // na úvodní obrazovce už linka stojí; kdo klepne hned, má přednost a stahuje se až po prvních krocích
     setTimeout(() => { if (!game.started) ultraMode.release(); }, 3000);
-    const slot = heroTrial || benchmark ? null : checkSlot();
+    const slot = heroTrial ? null : checkSlot();
     const problem = slot?.problem ?? null;
     setP(1, () => {
       if (problem) return t(`ui.saveProblem.${problem}`);
@@ -242,13 +236,6 @@ async function boot() {
     });
     // „Hotovo“ nepřináší v nové hře další informaci; u uložené hry a chyby zůstává datum či varování viditelné.
     if (!save && !problem) text.hidden = true;
-    if (benchmark) {
-      const { startBenchmark } = await import('./benchmark/Benchmark');
-      game.start(null);
-      document.getElementById('loading')!.remove();
-      startBenchmark(game);
-      return;
-    }
     const restore = game.touch && slot && takeMobileReturn(slot, mode, discarded);
     const entry = restoring && restore ? 'direct' : normalEntry;
     // Oznámení o Open-Meteo předchází první dotaz: napoprvé dotazy čekají na spuštění, kdo je zná, má počasí už v nabídce.
@@ -269,6 +256,7 @@ async function boot() {
         setTimeout(() => game.city.allowWeatherRequests(), 12_000);
       } else game.city.allowWeatherRequests();
     };
+    if (game.askQuality) await chooseQuality(game);
     let titleScreen: ReturnType<typeof showTitle> | undefined;
     btn.classList.remove('hidden');
     const label = problem ? 'ui.playUnsaved' : save ? 'ui.continue' : 'ui.play';
@@ -315,7 +303,7 @@ async function boot() {
       btn.disabled = true;
       if (entry !== 'direct') releaseWeather();
       const [x, z] = s ? s.pos : toLocal(SPAWN.lat, SPAWN.lon);
-      if (!problem && titleScreen) await titleScreen.flyToPlayer({ x, z, heading: s?.heading ?? SPAWN.heading, height: s?.height, pitch: s ? undefined : SPAWN.pitch });
+      if (!problem && titleScreen) await titleScreen.flyToPlayer({ x, z, heading: s?.heading ?? startHeading(innerWidth, innerHeight), height: s?.height, pitch: s ? undefined : startPitch(innerWidth, innerHeight) });
       titleScreen?.close();
       titleScreen = undefined;
       if (s && regionUnavailable) game.hud.notify(t('air.resumeFailed'), 'bad');

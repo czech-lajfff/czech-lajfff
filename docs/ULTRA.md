@@ -63,7 +63,7 @@ Podrobné památky (stavebnice, sochy, povrchy, cena) popisuje [ULTRA-PAMATKY.md
 
 `src/core/autoQuality.ts` za běhu ubírá a vrací detaily, aby se drželo aspoň 30 FPS. Zapíná se v panelu FPS nebo v nastavení grafiky a uložené nastavení nemění: po vypnutí platí přesně to, co tam bylo. Okno trvá 1 s a hodnotí se 75. percentilem doby snímku, takže jednotlivé záseky nic neberou. Dvě okna nad 33,8 ms (nebo jedno nad 50 ms) uberou stupeň, 30 oken pod 27 ms ho vrátí, při velké rezervě (pod 22 ms) stačí 10 oken; po nepovedeném návratu se čekání zdvojnásobí. Když procesor potřebuje na snímek přes 28 ms, ubírá se nejdřív to, co šetří procesor. Stupně (`AUTO_STEPS`): odrazy, zastínění koutů, rozlišení, lidé a auta, dohled, stíny, záře, vyhlazování, nižší rozlišení, stromy. Modely, fasády a textury se za běhu nemění.
 
-Mezi spuštěními si Auto pamatuje stupeň (klíč `prague-life-auto`, `src/core/autoMemory.ts`); po nové verzi nebo na jiném hardwaru začíná znovu. Když je na dně a 30 s pod 30 FPS, hned přejde na úsporný základ (a začne z něj i příště); nepomůže-li ani ten dalších 30 s, jednou nabídne Vysokou. Úsporný základ: jemné stíny, ulice, mraky, voda, stromy, tráva, lidé, auta a vozy MHD z Ultry se vypnou (po dalším spuštění se ani nenačtou) a textura okolí z výšky má po dalším spuštění stranu 2048 místo nastavené. Po třech bězích s velkou rezervou se zkusí zase plný základ. Uložené nastavení se nikdy nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
+Mezi spuštěními si Auto pamatuje stupeň (klíč `prague-life-auto`, `src/core/autoMemory.ts`); po nové verzi nebo na jiném hardwaru začíná znovu. Když je na dně a 30 s pod 30 FPS, hned přejde na úsporný základ (a začne z něj i příště); nepomůže-li ani ten dalších 30 s, jednou nabídne Vysokou. Úsporný základ: jemné stíny, ulice, mraky, voda, stromy, tráva, lidé, auta a vozy MHD z Ultry se vypnou (po dalším spuštění se ani nenačtou) textura okolí z výšky má po dalším spuštění stranu 2048 místo nastavené, textury materiálů (fasády, země, kámen památek) stranu 512 místo 1024 a stínová mapa nejvýš 2048 místo 4096. Po třech bězích s velkou rezervou se zkusí zase plný základ. V úsporném základu, a když už Auto nemá co ubrat, se venkovní stíny kreslí jen každý druhý snímek a výška pod nohama chodců se neměří každý snímek. Uložené nastavení se nikdy nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
 
 ## Vypínání po jednom
 
@@ -100,15 +100,20 @@ V Ultra kreslí `UltraPipeline.ts` (pro okno Š × V v pixelech plátna):
 | rozostření zastínění | 2 | Š × V, RGBA16F |
 | zastínění na scénu | 1 | Š × V, RGBA16F s mipmapami |
 | zrcadlení na mokré zemi (nejvýš 48 kroků po hloubce, 5 půlení, na odraz 21 čtení obrazu a 21 čtení hloubky); jen když něco zrcadlí | 0–1 | Š × V, RGBA16F |
-| vzduch: opar a paprsky Slunce (28 úseků paprsku, 2 stínové mapy) | 1 | Š × V, RGBA16F |
+| vzduch: opar a paprsky Slunce (28 úseků paprsku, 2 stínové mapy); v poloviční velikosti, do cíle záře | 0–1 | Š/2 × V/2, RGBA16F |
+| opar na obraz (váží čtyři poloviční výsledky podle vzdálenosti) | 1 | Š × V, RGBA16F |
 | změřený jas obrazu pro přizpůsobení (48 vzorků z hrubé mipmapy) | 1 | 2 × 1 × 1, RGBA16F |
-| záře (`UnrealBloomPass`: výběr světlých míst, 5 úrovní po 2 směrech, složení) | 12 | Š/2 až Š/32, RGBA16F |
+| záře (`UnrealBloomPass`: výběr světlých míst, 5 úrovní po 2 směrech, složení); výběr sdílí cíl s první úrovní | 12 | Š/2 až Š/32, RGBA16F |
 | přičtení záře, ACES, sRGB, barevné ladění, jemný šum proti pruhům | 1 | plátno |
 
-Celkem 20 průchodů navíc, za sucha 19. Při 1920 × 1080 zabírají cíle zhruba 325 MB: scéna s MSAA 4× asi 100 MB
+Celkem 21 průchodů navíc, za sucha 20. Při 1920 × 1080 zabírají cíle zhruba 325 MB: scéna s MSAA 4× asi 100 MB
 barvy, 33 MB hloubky a 25 MB výsledku po sloučení, zbytek HDR obraz, zastínění a záře (spočteno z velikostí a formátů).
 Čas GPU na samostatné kartě **změřený není**, vývojový počítač ani cloud ji nemají. `game.view.info` vypíše skutečné
 velikosti cílů a počet průchodů.
+
+Úspory, které obraz nemění: rozostření zastínění vynechá body dál než 600 m (zastínění končí na 420 m; ukázka `showAo`
+rozostřuje všechno), opar bez přímého příspěvku (noc, plný déšť nebo sníh) nečte stínové mapy (až 28 čtení na bod)
+a v interiérech a metru se nepočítá.
 
 Zastínění počítá polohu i normály z hloubky. Scénu proto nekreslí podruhé a nezávisí na materiálech, `BatchedMesh`,
 nočních variantách (`withNightVariant`) ani na náhradě `WEBGL_multi_draw`. three.js r188 má GTAO jen pro WebGPU,

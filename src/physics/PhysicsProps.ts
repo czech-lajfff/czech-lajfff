@@ -247,7 +247,7 @@ export class PhysicsProps {
     const node = (i: number, j: number) => {
       const k = `${i},${j}`;
       let v = nodes.get(k);
-      if (v === undefined) nodes.set(k, v = col.groundAt(i * cell, j * cell, col.groundAt(i * cell, j * cell).y + STREET_RISE).y);
+      if (v === undefined) nodes.set(k, v = col.floorsAbove(i * cell, j * cell, STREET_RISE));
       return v;
     };
     const mesh = (x: number, z: number) => {

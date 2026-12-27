@@ -3,10 +3,11 @@
 import { fmtNum, t } from '../i18n';
 import { partName } from '../settings/graphicsParts';
 import type { DeviceInfo, GraphicsSettings, QualityChoice } from '../settings/Settings';
-import type { Goal } from './advice';
 import type { Summary } from './stats';
 
 export const REPORT_VERSION = 1;
+/** cíl FPS; `max` = nejvyšší, co displej zvládne */
+export type Goal = 30 | 60 | 'max';
 type Row = Pick<Summary, 'fps' | 'low1' | 'p50' | 'p95' | 'p99' | 'cpu' | 'gpu'>;
 
 export interface Outcome {

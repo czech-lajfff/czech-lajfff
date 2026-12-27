@@ -24,7 +24,7 @@ export function writeRuianRoofs(file, rows) {
   write(file, {
     version, license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', attribution: 'datový podklad © IPR Praha',
     source: 'https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290',
-    modified: 'Upraveno: 98. percentil převládající střechy uvnitř obrysu, u ploché střechy její hlavní plocha, v rastru absolutních výšek budov 1 m, zaokrouhleno na 0,1 m; rise = výška střechy nad okapem (0 = plochá); odečet 23. 12. 2026',
+    modified: 'Upraveno: 98. percentil převládající střechy uvnitř obrysu, u ploché střechy její hlavní plocha (kde žádná nepřevládá, medián), v rastru absolutních výšek budov 1 m, zaokrouhleno na 0,1 m; rise = výška střechy nad okapem (0 = plochá); odečet 23. 12. 2026',
   }, { asl, rise });
   write(linksOf(file), {
     version, license: 'ODbL 1.0', licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/', attribution: '© přispěvatelé OpenStreetMap',

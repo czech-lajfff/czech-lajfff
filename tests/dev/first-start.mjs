@@ -142,11 +142,16 @@ try {
         await page.evaluate(() => window.game.photo.taken.add('orloj'));
         await step('phone');
         await take('phone');
+        await page.keyboard.press('c');
+        // P ve stejném snímku jako C by otevřel telefon dřív než foťák
+        await page.waitForFunction(() => window.game.photo.cameraMode, null, { timeout });
         await page.keyboard.press('p');
       }
       await expect(page.locator('#phone')).toBeVisible({ timeout });
       await step(mobile ? 'photo' : 'trip');
       await expect(card).toBeHidden();
+      // otevřený telefon zavře foťák
+      expect(await page.evaluate(() => window.game.photo.cameraMode)).toBe(false);
       await page.locator('#phone [data-a="trip"]').click();
       await step(next.trip);
       await page.locator('#phone [data-a="home"]').click();

@@ -8,7 +8,7 @@ import { FpsCounter, SLOW_LONG_MS, type FpsState } from './fpsLogic';
 import { iconSvg } from './icons';
 import './fpsMeter.css';
 
-type Context = Pick<Game, 'autoEconomy' | 'input' | 'openBenchmark' | 'openSettings' | 'panelChanged' | 'paused' | 'photo' | 'photoMode' | 'settings' | 'setSettings' | 'started' | 'telemetry' | 'touch' | 'view'>;
+type Context = Pick<Game, 'autoEconomy' | 'input' | 'openSettings' | 'panelChanged' | 'paused' | 'photo' | 'photoMode' | 'settings' | 'setSettings' | 'started' | 'telemetry' | 'touch' | 'view'>;
 
 /** Po přepnutí úrovně ještě dobíhá příprava; do průměru se počítají až snímky po ní. */
 const SETTLE_FRAMES = 60;
@@ -124,7 +124,6 @@ export class FpsMeter {
       <div class="fps-levels" role="group" aria-labelledby="fps-quality"><button type="button" data-level="auto">${t('set.q.auto')}</button>${[...QUALITIES].reverse().map(level).join('')}${level('custom')}</div>
       <p class="fps-note" role="status"></p>
       <button type="button" class="fps-bench" data-act="saver" hidden>${t('fps.saver')}</button>
-      <button type="button" class="fps-bench" data-act="benchmark">${t('bench.button')}</button>
       <footer><button type="button" data-act="undo">${t('fps.undo')}</button><button type="button" data-act="details">${t('fps.details')}</button></footer>`;
     const details = () => { this.toggle(false, false); this.game.openSettings(true); };
     this.panel.querySelectorAll<HTMLElement>('[data-level]').forEach((b) => {
@@ -137,7 +136,6 @@ export class FpsMeter {
     act('undo', () => { this.undo(); focusFirst(this.panel); });
     act('details', details);
     act('saver', () => { this.set('high'); focusFirst(this.panel); });
-    act('benchmark', () => this.game.openBenchmark());
     this.sync();
     this.stats();
   }
@@ -166,10 +164,9 @@ export class FpsMeter {
     out('avg', ms(s.avgMs));
     out('p95', ms(s.p95Ms));
     const note = this.panel.querySelector('.fps-note')!, slow = this.counter.slowMs >= SLOW_LONG_MS && !preparing;
-    this.panel.querySelector<HTMLElement>('[data-act="benchmark"]')!.classList.toggle('fps-wanted', slow);
     const loading = ultraMode.progress;
     this.panel.querySelector<HTMLElement>('[data-act="saver"]')!.hidden = loading === null || !saveData();
-    // úsporný start musí být vidět i na pomalém stroji; na benchmark upozorní zvýrazněné tlačítko
+    // úsporný start musí být vidět i na pomalém stroji
     const economy = settings.autoQuality && this.game.autoEconomy;
     const text = loading !== null ? t('fps.loadingUltra', { p: fmtPct(loading) }) : preparing ? t('fps.preparing') : economy ? t('set.auto.economy') : slow ? t('fps.slowLong') : measuring ? t('fps.measuring')
       : settings.autoQuality ? t('set.auto.note')

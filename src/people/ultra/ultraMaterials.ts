@@ -350,7 +350,10 @@ function frontVertex(sh: { vertexShader: string; uniforms: Uniforms }, wear: Wea
     .replace('#include <begin_vertex>', `#include <begin_vertex>
   { vec3 turned = normal; frontShift(position, normal, aMeta.x, aMeta.w, transformed, turned); }${lit ? `\n  vFrontX = transformed.x; vLapel = abs(aMeta.x - ${PART.DETAIL}.0) < 0.5 ? aMeta.w : 0.0; vCoat = uAvatarPal[${PART.TOP}];` : ''}`);
   if (lit) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-  if (uLapels > 0.5) { vec3 moved = position; frontShift(position, normal, aMeta.x, aMeta.w, moved, objectNormal); objectNormal = normalize(objectNormal); }`);
+  if (uLapels > 0.5) { vec3 moved = position; frontShift(position, normal, aMeta.x, aMeta.w, moved, objectNormal); objectNormal = normalize(objectNormal);
+    // boční hrana předku a klop u rozevření hledí ke středu a od oblohy svítila šedomodře: normála se přikloní dopředu
+    if (position.z > 0.0 && (abs(aMeta.x - ${PART.TOP}.0) < 0.5 || (abs(aMeta.x - ${PART.DETAIL}.0) < 0.5 && aMeta.w > 0.5)))
+      objectNormal = normalize(mix(objectNormal, vec3(0.0, 0.0, 1.0), 0.85 * smoothstep(0.3, 0.8, (position.x < 0.0 ? 1.0 : -1.0) * objectNormal.x) * (1.0 - smoothstep(0.08, 0.11, abs(position.x) / uWearAt.x)))); }`);
 }
 /** Zapnutý svršek na procesoru (vodorovný posun předku a klop z `FRONT_SHIFT`), aby na něm ležel popruh tašky. Shodu s shaderem hlídá test. */
 export function closedFront(g: THREE.BufferGeometry, shoulder: number, k: number): THREE.BufferGeometry {
@@ -886,7 +889,10 @@ ${TANK_CUT}  float hemAt = min(ty < 0.2 ? cutArm : 1.0, min(cutNeck, ty < scoop 
   // seprané a prošlapané plochy ztrácejí sytost, tmavé švy ji drží
   vec3 pc = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) + 0.05, clamp(dl - 1.1, 0.0, 0.45));
   diffuseColor.rgb *= pc * dl * mix(0.9, 1.08, ${boots ? `boot ? texture2D(uBootTile, vNormalMapUv * ${BOOT.weave}.0).a : ` : ''}texture2D(uTile, vNormalMapUv * uTileK.x).a);
-  if (!gl_FrontFacing) { diffuseColor.rgb *= ${opts.seat && !opts.seat.legs ? '0.85; ultraAo = 1.0' : opts.lightBack ? '0.7; ultraAo = 1.0' : '0.45'}; }`)
+  if (!gl_FrontFacing) {
+    // rub klop a předku u rozevření má skoro barvu líce, jinak by podél okraje svítil hnědý proužek
+    ${wear ? `if (uLapels > 0.5 && vRest.z > 0.0 && abs(vFrontX) < 0.1 * uWearAt.x) { diffuseColor.rgb *= 0.85; ultraAo = 1.0; } else ` : ''}{ diffuseColor.rgb *= ${opts.seat && !opts.seat.legs ? '0.85; ultraAo = 1.0' : opts.lightBack ? '0.7; ultraAo = 1.0' : '0.45'}; }
+  }`)
       .replace('#include <roughnessmap_fragment>', (welly ? 'float roughnessFactor = mix(roughness, 0.3, rubber);' : '#include <roughnessmap_fragment>') + (boots ? '\n  if (boot) roughnessFactor = uBootR;' : ''))
       .replace('#include <normal_fragment_maps>', (boots ? `
   if (boot) {${NORMAL_DETAIL(`${BOOT.weave}.0`, `${BOOT.bump}`, 'uBootTile').replace('texture2D(normalMap', 'texture2D(uBootN')}

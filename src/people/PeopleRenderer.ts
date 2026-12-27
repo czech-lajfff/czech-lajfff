@@ -22,7 +22,7 @@ import { CABIN_GLSL } from './cabinGlsl';
 import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
 import { groundShadow } from '../render/groundedShadow';
-import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZE, POSE_GLSL, STATE, STATE_STRIDE, UNPACK_GLSL, PIVOTS_PER_ARCH, POSE_PARAMS, poseParams, poseVertexAngles, poseVertexState, type PersonState } from './rig';
+import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZE, POSE_GLSL, STATE, STATE_STRIDE, UNPACK_GLSL, PIVOTS_PER_ARCH, POSE_PARAMS, poseParams, poseVertexAngles, poseVertexState, type PersonState, LIP_TINT } from './rig';
 import { ARCHETYPES, BODIES, cutParts, proportions, CARRY_HAND, HOLD_HAND, PIVOTS, REST_HAND, reducedArchetype, shoulderHeight, type HairStyle } from './archetypes';
 import { buildFigure, type Lod } from './figure';
 import { roundFigure } from './limbJoints';
@@ -156,7 +156,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
       tone = ${paint('0')}.x;
       vCloth = position.y / tall; vBib = vec3(position.x / tall, 9.0, position.z / tall);
     }
-    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - aRig.z); }`)
+    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - aRig.z);
+    if (fract(aRig.y) > 0.1) { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); } }`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = peopleP;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + CLOTH_GLSL + SWIM_GLSL)

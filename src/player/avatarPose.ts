@@ -11,6 +11,7 @@
 // ostatní kosti XYZ (odtažení kolem z uvnitř, kývání kolem x navenek).
 import { BOXING_PUNCH_SECONDS } from '../interiors/boxingLogic';
 import { lerp, smoothstep } from '../core/util';
+import { headFront } from '../people/headShape';
 import type { HandGrip } from './crewPose';
 import type { PaddleRig } from './paddlePose';
 import type { SupGrip } from '../vehicles/supPaddle';
@@ -99,7 +100,7 @@ export function avatarDims(p: DimsSource): AvatarDims {
   return {
     height: p.height,
     hipY: p.hipY, hipX: p.hipX, kneeY: p.kneeY, ankleY: p.ankleY,
-    beltY: p.beltY, waistY: p.waistY, chestY: p.chestY, neckY: p.shoulderY + p.height * 0.022, chinY: p.chinY, lipZ: p.headZ + p.headR * 0.73,
+    beltY: p.beltY, waistY: p.waistY, chestY: p.chestY, neckY: p.shoulderY + p.height * 0.022, chinY: p.chinY, lipZ: headFront(p, 0, p.chinY + p.height * 0.024),
     shoulderY: p.shoulderY, shoulderX: p.shoulderX, armTilt: p.armTilt, upperArm: p.upperArm, forearm: p.forearm, handLen: p.handLen,
     // bota C1a: kvádr délky footLen posunutý o 0,27 délky dopředu (pata −0,23, špička +0,77)
     toeZ: p.footLen * 0.77, heelZ: -p.footLen * 0.23, ballZ: p.footLen * 0.5,

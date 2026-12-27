@@ -25,3 +25,18 @@ it('Výlet uzná jen platnou jízdenku na lanovku a odmění ji právě jednou',
   trip.update(1);
   expect(economy.money).toBe(paid + 50);
 });
+
+it('během průvodce prvním spuštěním neradí Výlet další krok, po jeho skončení ano', () => {
+  let guide = true;
+  const hud = { notify: vi.fn() }, economy = new Economy(hud, new GameTime());
+  const trip = new Trip({
+    economy, hud, player: { pos: { x: 0, y: 0, z: 0 }, godMode: false, swimming: false },
+    photo: { taken: new Set(['orloj']) }, canTravel: () => true, getWaypoint: () => null, setWaypoint: () => {},
+    guideShown: () => guide,
+  });
+  trip.complete('ticket');
+  expect(hud.notify.mock.calls.filter(([text]) => String(text).startsWith('🧭'))).toEqual([]);
+  guide = false;
+  trip.complete('orloj');
+  expect(hud.notify.mock.calls.filter(([text]) => String(text).startsWith('🧭'))).toHaveLength(1);
+});

@@ -241,7 +241,12 @@ function* bagSteps(kind: Bag, body: UltraBodyData, torso: string, dims: AvatarDi
     yield;
     // popruh vychází z obou horních rohů tašky
     const corner = (side: 1 | -1) => new THREE.Vector3(side * W * 0.44, H * 0.4, 0).applyMatrix4(m);
-    yield* strap(s, [corner(-1), on(belt + 0.13 * k, 24), on(shoulder - 0.2 * k, 4), face(-0.54 * wide, shoulder - 0.08 * k, 1), crest(-0.56 * wide), face(-0.55 * wide, shoulder - 0.035 * k, -1), face(-0.54 * wide, shoulder - 0.08 * k, -1), face(-0.32 * wide, shoulder - 0.14 * k, -1), on(shoulder - 0.2 * k, 182), on(belt + 0.15 * k, 138), on(belt + 0.08 * k, 112), corner(1)], 0.028 * k, '#c4c4c4', z0, cast, 66, true);
+    // popruh je napnutý: zepředu jde od ramene k tašce rovně
+    const hipEnd = corner(-1), top = new THREE.Vector2(-0.55 * wide, shoulder - 0.03 * k);
+    const front = [0.2, 0.4, 0.6, 0.8].map((t) => { const y = hipEnd.y + (top.y - hipEnd.y) * t; return face(hipEnd.x + (top.x - hipEnd.x) * t, y, 1); });
+    // vzadu stejně: od ramene rovně k boku, teprve tam se stočí dopředu
+    const back = [0.2, 0.4, 0.6, 0.8, 1].map((t) => face(top.x + (0.62 * wide - top.x) * t, top.y - 0.03 * k + (belt + 0.14 * k - top.y + 0.03 * k) * t, -1));
+    yield* strap(s, [hipEnd, ...front, face(top.x, shoulder - 0.05 * k, 1), crest(-0.56 * wide), face(-0.55 * wide, shoulder - 0.035 * k, -1), ...back, on(belt + 0.08 * k, 112), corner(1)], 0.028 * k, '#c4c4c4', z0, cast, 66, true);
   } else {
     // taška přes levé rameno drží za bokem, aby ruka při chůzi prošla kolem
     const az = 142, W = 0.28 * k, H = 0.24 * k, m = hang(az, belt + 0.02 * k, W, H, 0.08 * k), x = 0.72 * wide, end = (side: 1 | -1) => new THREE.Vector3(side * W * 0.34, H * 0.44, 0).applyMatrix4(m);

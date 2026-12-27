@@ -21,7 +21,7 @@ const jointOf = (code: number): number => { const c = Math.floor(code + 0.01); r
 function ball(p: Proportions, i: number, l: Limb): THREE.BufferGeometry {
   const arm = i < 2, r = arm ? p.armR * 0.9 : p.legR * 0.76;
   const profile = Array.from({ length: 3 }, (_, k) => new THREE.Vector2(r * Math.cos(k * Math.PI / 4), r * Math.sin(k * Math.PI / 4)));
-  const g = new THREE.LatheGeometry(profile, arm ? 5 : 6), pos = g.attributes.position, index = g.index!, kept: number[] = [];
+  const g = new THREE.LatheGeometry(profile, 6), pos = g.attributes.position, index = g.index!, kept: number[] = [];
   // u vrcholu má každá výseč jeden trojúhelník nulový
   const pole = (v: number) => pos.getY(v) > r * 0.999;
   for (let k = 0; k < index.count; k += 3) {

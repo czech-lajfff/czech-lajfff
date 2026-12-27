@@ -8,6 +8,7 @@ import { treeSeasonTexture, type TreeDetail, type TreeRef, type TreeRings } from
 import { LEVELS, VARIANTS, type KindMeshes, type TreeMeshData } from './treeMesh';
 import { FlowerBeds, type BedSource } from './flowerBeds';
 import { HEDGE_KINDS, hedgeParts } from './hedge';
+import { coarseShadows } from './coarseShadows';
 import { BAND, kindIndex, treeUniforms, twigMaterial, woodMaterial } from './treeShaders';
 import type { TreeJob, TreeResult } from './treeWorker';
 import type { TwigAtlas } from './twigAtlas';
@@ -93,6 +94,8 @@ class Batch {
   private vertices = 0;
   private indices = 0;
   private room: [number, number];
+  /** dvojice podrobná a hrubší geometrie pro stíny */
+  private readonly coarse: number[] = [];
 
   constructor(name: string, m: { mat: THREE.Material; depth: THREE.Material }, cap: number) {
     this.room = [120_000, 240_000];
@@ -104,8 +107,15 @@ class Batch {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 0.5;
     this.mesh.visible = false;
+    coarseShadows(this.mesh, this.coarse);
   }
-  add(d: TreeMeshData): number {
+  /** úrovně jednoho stromu od nejpodrobnější */
+  addLevels(levels: TreeMeshData[]): number[] {
+    const ids = levels.map((l) => this.add(l));
+    this.coarse.push(ids[0], ids[1]);
+    return ids;
+  }
+  private add(d: TreeMeshData): number {
     const v = d.position.length / 3, i = d.index.length, [rv, ri] = this.room;
     if (this.vertices + v > rv || this.indices + i > ri) {
       this.room = [Math.max(this.vertices + v, Math.ceil(rv * 1.6)), Math.max(this.indices + i, Math.ceil(ri * 1.6))];
@@ -204,14 +214,14 @@ export class UltraTrees implements TreeDetail {
 
   private receive(m: KindMeshes): void {
     if (this.kinds.has(TREE_KINDS.indexOf(m.kind))) return;
-    this.kinds.set(TREE_KINDS.indexOf(m.kind), { wood: m.wood.map((v) => v.map((l) => this.wood.add(l))), twig: m.twig, leafy: null, bare: null });
+    this.kinds.set(TREE_KINDS.indexOf(m.kind), { wood: m.wood.map((v) => this.wood.addLevels(v)), twig: m.twig, leafy: null, bare: null });
     this.wanted.delete(m.kind);
     if (this.on) this.ctx.rings.refresh();
   }
 
   private twig(model: { twig: TreeMeshData[][]; leafy: number[][] | null; bare: number[][] | null }, bare: boolean): number[][] {
     const batch = bare ? this.bare : this.twigs;
-    return model[bare ? 'bare' : 'leafy'] ??= model.twig.map((v) => v.map((l) => batch.add(l)));
+    return model[bare ? 'bare' : 'leafy'] ??= model.twig.map((v) => batch.addLevels(v));
   }
 
   /** bez listů i květů (řádky: seasons.ts, seasonTable) */

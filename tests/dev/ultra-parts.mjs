@@ -12,7 +12,7 @@ const browser = await launchBrowser();
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failed = true; };
 /** průchody obrazu, které vypnutím ubudou; ostatní prvky mění scénu, ne obraz */
-const PASSES = { ao: 3, reflections: 1, air: 1, bloom: 1, grade: 1 };
+const PASSES = { ao: 3, reflections: 1, air: 2, bloom: 1, grade: 1 };
 
 const page = await (await browser.newContext({ locale: 'cs-CZ', viewport: { width: 320, height: 180 } })).newPage();
 page.setDefaultTimeout(120_000 * T);

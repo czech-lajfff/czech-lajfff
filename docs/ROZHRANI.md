@@ -72,7 +72,7 @@ Vlevo hra před změnou, vpravo po ní (softwarové vykreslení, střední kvali
 - Dostupné režimy jsou v jedné řadě a vždy na očích. Připravované se rozbalí tlačítkem „Připravované režimy“, takže se nabídka vejde do 1280 × 720 bez posouvání. Panel drží kontrast sám, bez rozostření plátna.
 - Nastavení má vlevo rozcestník oddílů, který jen posouvá společný seznam; pořadí pro klávesnici a čtečky zůstává jedno.
 - Kvalitu vybírají jen čtyři náhledy, doporučená úroveň je označená. Efekty Ultra, stíny, střechy a posuvníky jsou pod tlačítkem „Podrobné nastavení grafiky“; po ruční změně to nabídka napíše pod náhledy. Hledání nahoře prochází celé podrobné nastavení bez ohledu na diakritiku a při změně jednoho prvku se seznam nepřekreslí.
-- U každé volby grafiky je náročnost (malá, střední, velká, odhad v `graphicsParts.ts`). Po benchmarku ji u prvků Ultra nahradí změřené ms na snímek na tomto zařízení (`prague-life-benchmark` v localStorage) a nejvýš pět nejdražších prvků (od 0,5 ms) se přesune nahoru do skupiny „Nejnáročnější na tomto zařízení“.
+- U každé volby grafiky je náročnost (malá, střední, velká, odhad v `graphicsParts.ts`).
 - Na telefonu má patička nastavení jeden řádek: Zavřít a Další, které otevře Výchozí hodnoty a Božský režim.
 - Náhledy kvality jsou skutečné snímky simulace z jednoho místa. Po větší změně grafiky je obnoví `node tests/dev/quality-previews.mjs src/ui/previews`.
 - Snímky před a po pořizuje `tests/dev/menu-shots.mjs`: den, noc, 1920×1080, telefon.

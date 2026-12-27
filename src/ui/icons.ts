@@ -103,6 +103,9 @@ const PATHS = {
   // editor postavy
   undo: 'M8.5 4.5 4 9l4.5 4.5M4 9h10.2a5.3 5.3 0 0 1 0 10.6H10',
   redo: 'M15.5 4.5 20 9l-4.5 4.5M20 9H9.8a5.3 5.3 0 0 0 0 10.6H14',
+  // otočení postavy: oběh kolem svislé osy, ať se neplete se zpět a znovu
+  turnLeft: 'M4 12a8 8 0 1 0 8-8c-2.3 0-4.4.9-6 2.4l-2 2M4 3.5v5h5',
+  turnRight: 'M20 12a8 8 0 1 1-8-8c2.3 0 4.4.9 6 2.4l2 2M20 3.5v5h-5',
 } as const;
 export type IconName = keyof typeof PATHS;
 export const ICON_NAMES = Object.keys(PATHS) as IconName[];

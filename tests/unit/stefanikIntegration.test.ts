@@ -178,6 +178,22 @@ describe('Štefánikův most ve hře', () => {
     expect(heads).toBeLessThan(4000);
   });
 
+  it('žádná kamenná zídka netrčí z krytu mostu', () => {
+    const deck = bridges.stefanik!;
+    const detail = stefanikRoads(deck, structuredClone(roadTile))!;
+    let walls = 0;
+    for (const g of detail.roads) for (let i = 0; i < g.mask.length; i++) {
+      const code = g.road[4 * i + 3];
+      if (code >> 8 !== KIND.curb || !(code & 8)) continue;
+      const y = deck.deckAt(g.position[3 * i], g.position[3 * i + 2]);
+      if (y === null) continue;
+      walls++;
+      // líc leží 4 cm nad deskou
+      expect(g.position[3 * i + 1]).toBeLessThanOrEqual(y + 1e-4);
+    }
+    expect(walls).toBeGreaterThan(20);
+  });
+
   it('na východě se oba kraje šesti hlav dotýkají pásu a bok vozovky zůstává pod zebrou', () => {
     const deck = bridges.stefanik!;
     const detail = stefanikRoads(deck, structuredClone(roadTile))!;

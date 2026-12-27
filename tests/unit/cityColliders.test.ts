@@ -177,6 +177,47 @@ describe('CityColliders', () => {
     expect(core.world!.colliders.len()).toBe(city.count);
   });
 
+  it('okno se po posunu staví po krocích, dosavadní platí až do výměny', async () => {
+    const { city, core, col } = await setup({ height: slope });
+    city.chunksEnabled = false;
+    col.addSegs('dum', Array.from({ length: 150 }, (_, i) => seg(20 + (i % 15), 10 + Math.floor(i / 15), 20.5 + (i % 15), 10 + Math.floor(i / 15))));
+    city.update(0, 0, 0, 2);
+    expect(core.world!.colliders.len()).toBe(151); // první okno hned celé
+    col.addSegs('novy', Array.from({ length: 150 }, (_, i) => seg(-30 + (i % 15), 10 + Math.floor(i / 15), -29.5 + (i % 15), 10 + Math.floor(i / 15))));
+    const ground = vi.spyOn(col, 'groundAt');
+    let frames = 0;
+    for (; city.center.x !== 11; frames++) {
+      ground.mockClear();
+      expect(frames).toBeLessThan(20);
+      city.update(11, 0, 0, 2);
+      expect(ground.mock.calls.length).toBeLessThanOrEqual(125);
+    }
+    expect(frames).toBe(8);
+    expect(core.world!.colliders.len()).toBe(city.count);
+    core.world!.step();
+    expect(core.world!.castRay(new RAPIER.Ray({ x: -29.75, y: 1, z: 5 }, { x: 0, y: 0, z: 1 }), 15, true)).not.toBeNull();
+    city.update(300, 0, 0, 2); // teleport: hned
+    expect(city.center.x).toBe(300);
+    expect(core.world!.colliders.len()).toBe(city.count);
+  });
+
+  it('před mostem platí části, dokud okno není celé', async () => {
+    const { city, core } = await setup({ deck: (x) => x > 130 && x < 140 ? 6 : null });
+    settle(city);
+    let x = 0, waited = 0;
+    while (city.stats.mode === 'chunks') {
+      city.update(x += 0.33, 0, 0, 2);
+      if ((city as unknown as { pending: unknown }).pending) waited++;
+      // zem pod hráčem je v enginu po celou dobu přestavby
+      core.world!.step();
+      expect(core.world!.castRay(new RAPIER.Ray({ x, y: 30, z: 0 }, { x: 0, y: -1, z: 0 }), 60, true)).not.toBeNull();
+      expect(x).toBeLessThan(120);
+    }
+    expect(waited).toBeGreaterThan(3);
+    settle(city); // zpátky u částí nic rozestavěného nezbylo
+    expect([city.stats.mode, core.world!.colliders.len()]).toEqual(['chunks', city.count]);
+  });
+
   it('vypínač uklidí části a dlouhá jízda nehromadí kolidery', async () => {
     const { city, core, col } = await setup();
     col.addSegs('ulice', Array.from({ length: 80 }, (_, i) => seg(i * 10 - 400, 12, i * 10 - 392, 12)));

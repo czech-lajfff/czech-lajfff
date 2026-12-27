@@ -71,7 +71,6 @@ const VOLUMES: { key: keyof Settings['volume']; label: TKey }[] = [
  */
 export class SettingsMenu {
   switchMode?: () => void;
-  benchmark?: () => void;
   godMode = false;
   private el = overlay('settings');
   private binding: Action = 'KeyW';
@@ -213,7 +212,6 @@ export class SettingsMenu {
         <p class="menu-hint">${t('set.auto.note')}</p>
         <p class="menu-hint" id="set-quality-custom" role="status" ${s.quality === 'custom' ? '' : 'hidden'}>${t('set.q.custom.note')}</p>
         ${toggle('showFps', 'set.showFps')}
-        ${this.benchmark ? `<button class="secondary" id="set-benchmark">${t('bench.button')}</button>` : ''}
         <button class="secondary" id="set-graphics-more" aria-controls="set-graphics-details" aria-expanded="${this.graphicsMore}">${t('set.graphicsMore')}</button>
         <div id="set-graphics-details" ${this.graphicsMore ? '' : 'hidden'}>
         ${findHtml()}
@@ -333,8 +331,6 @@ export class SettingsMenu {
     this.el.querySelectorAll<HTMLElement>('[data-quality]').forEach((b) => {
       b.onclick = () => this.set({ quality: b.dataset.quality as Quality }, true);
     });
-    const bench = this.el.querySelector<HTMLElement>('#set-benchmark');
-    if (bench) bench.onclick = () => this.benchmark?.();
     const more = this.el.querySelector<HTMLElement>('#set-graphics-more')!;
     more.onclick = () => {
       this.graphicsMore = !this.graphicsMore;

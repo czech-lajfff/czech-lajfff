@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { roadHazard } from '../../src/city/pedHazard';
 import {
-  FOOT_ROADS, runnerHours, SIDEWALK_ROADS, TRANSIT_CROSS_BAND, TRANSIT_MARGIN, vehicleBlocksCrossing,
-} from '../../src/city/pedLogic';
+  FOOT_ROADS, runnerHours, SIDEWALK_ROADS, TRANSIT_CROSS_BAND, TRANSIT_MARGIN, vehicleBlocksCrossing, groundHolds, steppedPath } from '../../src/city/pedLogic';
 
 describe('čas pražských běžců v parcích', () => {
   it('běžci se objevují jen během ranního a podvečerního běžeckého okna místního času', () => {
@@ -62,4 +61,17 @@ describe('pedLogic vehicleBlocksCrossing', () => {
     expect(TRANSIT_CROSS_BAND).toBe(2.5);
     expect(TRANSIT_MARGIN).toBe(1.5);
   });
+});
+
+it('slabý stroj drží změřenou výšku chodce, jen dokud se nepohne, nikdo ji nepřepíše a neuplyne pár snímků', () => {
+  const ped = { id: 0, x: 0, y: 2, z: 0, gx: 0, gy: 2, gz: 0 };
+  expect(groundHolds(ped, 0.2, 0, 1)).toBe(true);
+  expect(groundHolds(ped, 0.3, 0, 1)).toBe(false);
+  expect(groundHolds(ped, 0, 0, 15)).toBe(false);
+  expect(groundHolds({ ...ped, y: 3 }, 0, 0, 1)).toBe(false);
+  expect(groundHolds({ id: 0, x: 0, y: 2, z: 0 }, 0, 0, 1)).toBe(false);
+});
+
+it('na schodech a mostech se výška chodce měří vždy', () => {
+  expect([steppedPath(false, 'steps'), steppedPath(true, 'footway'), steppedPath(false, 'footway'), steppedPath(false, undefined)]).toEqual([true, true, false, false]);
 });

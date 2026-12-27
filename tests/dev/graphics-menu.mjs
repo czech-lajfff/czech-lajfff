@@ -43,11 +43,6 @@ for (const [name, options] of [['pc', { viewport: { width: 1280, height: 720 } }
   check(!small, `${name}: řádky mají aspoň 44 px`);
   const demands = () => page.locator('.set-demand:visible').allTextContents();
   check((await demands()).length === total + 13 && (await demands()).every((x) => x.startsWith('Náročnost')), `${name}: náročnost u každé volby`);
-  await page.evaluate(() => { localStorage.setItem('prague-life-benchmark', '{"parts":{"ao":2.34,"grade":0,"trees":3.1,"people":0.7,"bloom":0.2}}'); window.game.openSettings(true); });
-  check((await demands()).filter((x) => x.includes('Na tomto zařízení')).length === 5, `${name}: po benchmarku změřené ms`);
-  check(await visible() === total && (await page.locator('#set-parts fieldset').first().locator('[data-part]').evaluateAll((b) => b.map((x) => x.dataset.part).join())) === 'trees,ao,people', `${name}: nejnáročnější prvky jsou nahoře`);
-  await page.evaluate(() => document.getElementById('set-parts').scrollIntoView());
-  await page.screenshot({ path: `${out}/${name}-ms.png` });
   await page.selectOption('#set-sharpness', '4');
   await page.selectOption('#set-lamp-detail', 'medium');
   await page.fill('[data-k="shadowRange"]', '150');

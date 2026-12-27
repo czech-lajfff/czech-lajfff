@@ -48,8 +48,8 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
 #perf-prompt div { display: flex; flex-wrap: wrap; gap: 8px; }
 #perf-prompt button { min-height: 40px; padding: 5px 14px; border: 0; border-radius: var(--r2); background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; }
 #perf-prompt button[hidden] { display: none; }
-/* po náhlém konci je hlavní volbou benchmark, ne návrat k úrovni, která nejspíš spadla */
-#perf-prompt :is([data-perf=lower], [data-perf=lower][hidden] ~ [data-perf=benchmark]) { background: var(--accent); color: var(--ink); font-weight: 600; }
+/* po náhlém konci je hlavní volbou ponechání nižší úrovně, ne návrat k té, která nejspíš spadla */
+#perf-prompt :is([data-perf=lower], [data-perf=lower][hidden] ~ [data-perf=keep]) { background: var(--accent); color: var(--ink); font-weight: 600; }
 
 /* Metro: cíl i vyhledávání zůstávají na místě při procházení stanic. */
 #dialog:has(.metro-picker) { width: min(34rem, 100vw - 24px); max-height: min(46rem, 90dvh); bottom: 5dvh; padding: var(--s4); }
