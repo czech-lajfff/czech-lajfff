@@ -20,6 +20,7 @@ import { printUniforms } from '../../groundTread';
 import { printGlsl } from '../printGlsl';
 import { uploadOnce } from '../../../render/uploadOnce';
 import { LIT_LOW } from './windowLight';
+import { ULTRA_TEXTURE_PX } from '../textureSize';
 
 /** pořadí odpovídá LAYER v mason.ts; [barva, normály, velikost dlaždice v m, průměrná lineární barva] */
 const SURFACES: readonly [string, string, number, [number, number, number]][] = [
@@ -31,10 +32,12 @@ const SURFACES: readonly [string, string, number, [number, number, number]][] = 
   ['prkna', 'prkna-n', 1.9, [0.12, 0.076, 0.05]],
 ];
 
+const SIZE = ULTRA_TEXTURE_PX;
+
 export interface StoneTextures { color: THREE.DataArrayTexture; detail: THREE.DataArrayTexture; means: THREE.Vector3[] }
 
 /** dekódované vrstvy pole textur (ve workeru, aby hra neškubla) */
-export async function decodeLayers(root: string, column: 0 | 1, SIZE: number): Promise<Uint8Array> {
+export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Array> {
   const row = SIZE * 4, data = new Uint8Array(SIZE * row * SURFACES.length), ctx = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
   const images = await Promise.all(SURFACES.map(async (s) => {
     const res = await fetch(`${root}textures/ultra/${s[column]}.webp`);
@@ -76,9 +79,8 @@ export async function decodeLayers(root: string, column: 0 | 1, SIZE: number): P
 }
 
 export function stoneTextures(layers: readonly [Uint8Array, Uint8Array]): StoneTextures {
-  const size = Math.sqrt(layers[0].length / 4 / SURFACES.length);
   const [color, detail] = layers.map((data, column) => {
-    const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, size, size, SURFACES.length);
+    const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, SIZE, SIZE, SURFACES.length);
     t.name = `ultra-landmarks-${column ? 'detail' : 'color'}`;
     t.colorSpace = column ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;

@@ -96,7 +96,7 @@ export function stallMaterial(look: StallLook): THREE.MeshStandardMaterial {
 
 /**
  * Fyzika drobných objektů (popelnice, kužely, lavičky, bedny, stánky) přes Rapier. Knihovna i wasm jsou
- * samostatný chunk mimo hlavní bundle; načtou se až po prvním herním snímku.
+ * samostatný chunk mimo hlavní bundle; stahují se na konci načítání (`warmUp`).
  * Objekty se kreslí instancovaně (1 draw call na druh, jen do DRAW_R). Kolem hráče jsou statické kolidery:
  * terén a stěny budov z kolizní mřížky (CityColliders), svět, načtení a krok drží PhysicsWorld. Hráč a vozidlo
  * jsou kinematická tělesa (objekty odstrkují, samy se nezastaví – vozidla mají dál arkádovou fyziku).
@@ -127,6 +127,8 @@ export class PhysicsProps {
   private drawTimer = 0;
   private hitTimer = 0;
   private updatedAt = -Infinity;
+  /** za kolik vteřin hry obnovit okno kolizí postavené při načítání; 0 = není co */
+  private warm = 0;
   enabled = true;
   readonly stats = { loadMs: 0, active: 0, awake: 0, statics: 0, stepMs: 0, drawn: 0, cityMs: 0 };
 
@@ -285,6 +287,19 @@ export class PhysicsProps {
   /** líné načtení Rapieru (dynamický import → samostatný chunk s wasm); souběžná volání sdílejí jeden běh */
   loadAfterFrame(): Promise<void> { return this.core.load(); }
 
+  /**
+   * Při načítání: Rapier, kolize kolem startu a první krok, ať nepadnou do prvního snímku hry. Když hra začne
+   * dřív, než se stáhne, proběhne to jako dřív za hry.
+   */
+  async warmUp(x: number, z: number): Promise<void> {
+    await this.core.load();
+    if (this.updatedAt > -Infinity || !this.enabled || !this.core.world) return;
+    this.core.follow(x, z);
+    this.city.update(x, this.ctx.collision.groundAt(x, z).y, z, 0);
+    this.core.world.step();
+    this.warm = 1;
+  }
+
   get ready(): boolean { return !!this.world; }
   get activePedRagdolls(): number { return this.pedestrianFalls.size; }
 
@@ -410,6 +425,8 @@ export class PhysicsProps {
     const velocity = p.fallVelocity;
     p.fallVelocity = null;
     if (!this.enabled) return;
+    // zaparkovaná auta a část mobiliáře přibudou až za hry, uložená poloha může být i na střeše
+    if (this.warm > 0 && (this.warm -= dt) <= 0) this.city.refresh();
     this.core.retry(dt);
     this.stats.loadMs = this.core.loadMs;
     if (velocity && p.mode === 'foot' && p.moveState === 'hardLand' && !this.fall) {

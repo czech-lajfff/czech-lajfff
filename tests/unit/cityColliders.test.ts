@@ -201,6 +201,20 @@ describe('CityColliders', () => {
     expect(core.world!.colliders.len()).toBe(city.count);
   });
 
+  it('po refresh se okno obnoví po krocích i bez posunu', async () => {
+    const { city, core, col } = await setup();
+    city.chunksEnabled = false;
+    city.update(0, 0, 0, 2);
+    col.addSegs('auto', [seg(5, 5, 9, 5)]);
+    city.update(0, 0, 0, 2);
+    expect(core.world!.colliders.len()).toBe(1);
+    city.refresh();
+    let frames = 0;
+    do { city.update(0, 0, 0, 2); frames++; } while (core.world!.colliders.len() < 2 && frames < 20);
+    expect(frames).toBeGreaterThan(3);
+    expect(core.world!.colliders.len()).toBe(city.count);
+  });
+
   it('před mostem platí části, dokud okno není celé', async () => {
     const { city, core } = await setup({ deck: (x) => x > 130 && x < 140 ? 6 : null });
     settle(city);

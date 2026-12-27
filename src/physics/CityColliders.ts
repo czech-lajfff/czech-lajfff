@@ -70,6 +70,8 @@ export class CityColliders {
   private urgent = true;
   /** hráč je nad ulicí (střecha, pád) */
   private above = false;
+  /** okno se má obnovit i bez posunu (`refresh`) */
+  private stale = false;
 
   constructor(private physics: PhysicsWorld, private collision: () => Collision) {}
 
@@ -99,6 +101,9 @@ export class CityColliders {
       if (c.ix * CHUNK <= maxX && (c.ix + 1) * CHUNK >= minX && c.iz * CHUNK <= maxZ && (c.iz + 1) * CHUNK >= minZ) fn(c);
     }
   }
+
+  /** příští okno se sestaví znovu i bez posunu: od minula přibyly stěny nebo jiná výška hráče */
+  refresh(): void { this.stale = true; }
 
   /** zajistí kolidery kolem bodu; budgetMs = kolik času smí snímek věnovat další části */
   update(x: number, y: number, z: number, budgetMs: number): void {
@@ -250,7 +255,8 @@ export class CityColliders {
     let job = this.pending;
     if (job && (now || Math.hypot(cx - job.x, cz - job.z) > LATE)) { this.dropPending(); job = null; }
     if (!job) {
-      if (this.ground && Math.hypot(cx - this.center.x, cz - this.center.z) <= 10) return true;
+      if (!this.stale && this.ground && Math.hypot(cx - this.center.x, cz - this.center.z) <= 10) return true;
+      this.stale = false;
       job = this.pending = { x: cx, z: cz, yHint: y + 2, heights: new Float32Array(SAMPLES * SAMPLES), row: 0, segs: null, at: 0, fresh: new Map() };
     }
     do if (this.windowStep(job)) return true; while (now);

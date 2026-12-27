@@ -1,0 +1,14 @@
+/* Průlet: obraz zůstává volný, během měření je dole jen úzký pruh. */
+#flight { z-index: 30; }
+.flight-panel { width: min(32rem, 100%); color-scheme: dark; }
+.flight-panel p { margin: 0 0 .75rem; line-height: 1.45; }
+.flight-panel .menu-buttons { justify-content: flex-start; align-items: center; flex-wrap: wrap; }
+/* během letu jen nízký proužek v rohu */
+.flight-live { align-items: flex-end; justify-content: flex-start; padding: 12px; background: none; }
+.flight-live .flight-panel { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px .75rem; width: min(24rem, 100%); padding: .5rem .75rem; }
+.flight-live .flight-scene { margin: 0; font-size: .9375rem; }
+.flight-live .flight-fps { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.menu-panel.flight-panel button.flight-skip { min-height: 2.75rem; padding: 4px .75rem; font-size: .875rem; }
+.flight-live progress { grid-column: 1 / -1; display: block; width: 100%; height: .25rem; accent-color: var(--accent); }
+.flight-panel progress { display: block; width: 100%; accent-color: var(--accent); }
+.flight-wait { margin: 0; text-align: center; }

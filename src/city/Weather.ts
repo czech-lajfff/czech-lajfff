@@ -306,10 +306,21 @@ export class Weather {
     this.groundUniforms.uSnowCover.value = this.snowCover;
   }
 
-  /** Náhled trvá jen po dobu synchronního vykreslení; save ani živá předpověď ho neuvidí. */
-  withPhotoPreview(type: WeatherType | null, draw: () => void): void {
+  /** dnešní stav počasí; vrácená funkce ho obnoví (náhled ve foťáku, průlet) */
+  snapshot(): () => void {
     const { forced, forceHistory, scenario, wet, snowCover, sunEase, sunVisible, nightNow, kind } = this;
     const params = { ...this.p };
+    return () => {
+      Object.assign(this, { forced, forceHistory, scenario, wet, snowCover, sunEase, sunVisible, nightNow, kind });
+      Object.assign(this.p, params);
+      this.groundUniforms.uWet.value = wet;
+      this.groundUniforms.uSnowCover.value = snowCover;
+    };
+  }
+
+  /** Náhled trvá jen po dobu synchronního vykreslení; save ani živá předpověď ho neuvidí. */
+  withPhotoPreview(type: WeatherType | null, draw: () => void): void {
+    const restore = this.snapshot();
     try {
       if (type) { this.force(type); this.kind = type; }
       this.sunEase = 1;
@@ -317,10 +328,7 @@ export class Weather {
       this.groundUniforms.uSnowCover.value = this.snowCover;
       draw();
     } finally {
-      Object.assign(this, { forced, forceHistory, scenario, wet, snowCover, sunEase, sunVisible, nightNow, kind });
-      Object.assign(this.p, params);
-      this.groundUniforms.uWet.value = wet;
-      this.groundUniforms.uSnowCover.value = snowCover;
+      restore();
     }
   }
 
