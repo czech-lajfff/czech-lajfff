@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { expect } from 'vitest';
-import { bodyOf, looseHair } from '../../src/people/ultra/ultraAssets';
+import { bodyOf, edgedHair, looseHair } from '../../src/people/ultra/ultraAssets';
 import { ultraBone } from '../../src/people/ultra/ultraRig';
 import { preparedTest } from '../lib/preparedTest';
 
@@ -11,13 +11,15 @@ import { preparedTest } from '../lib/preparedTest';
 const RIBBON = { ultra: 16, light: 10 } as const;
 const CASES = [['ultra', 'woman'], ['ultra', 'woman-bob'], ['ultra', 'senior-woman'], ['ultra', 'girl'], ['light', 'woman']] as const;
 
-for (const [kind, id] of CASES) preparedTest(`volné vlásky se nevznášejí nad temenem: ${kind} ${id}`, 2, async function* () {
+for (const [kind, id] of CASES) preparedTest(`volné vlásky se nevznášejí nad temenem: ${kind} ${id}`, kind === 'light' ? 2 : 3, async function* () {
   const file = new Uint8Array(readFileSync(`public/people-${kind}/${id}.glb`)).buffer;
   await setImmediate();
   const body = bodyOf(await new GLTFLoader().parseAsync(file, '')), eye = body.bones[ultraBone('L_EYE')], skin = body.parts.get('skin')!;
-  for (const style of ['bob', 'long']) {
+  // culík jen v plné podobě: zjednodušený vlásky nemá
+  for (const style of kind === 'light' ? ['bob', 'long'] : ['bob', 'long', 'ponytail']) {
     yield;
-    const part = body.parts.get(`hair-${style}`)!, g = looseHair(kind === 'light' ? `light:${id}` : id, `hair-${style}`, part, 0, skin, eye, eye[1] - 0.1);
+    const part = body.parts.get(`hair-${style}`)!, key = kind === 'light' ? `light:${id}` : id;
+    const g = style === 'ponytail' ? edgedHair(key, `hair-${style}`, part, 0, eye, skin, eye[1] - 0.1) : looseHair(key, `hair-${style}`, part, 0, skin, eye, eye[1] - 0.1);
     const p = g.getAttribute('position'), base = part.geometry.getAttribute('position').count, per = RIBBON[kind], head = new THREE.Vector3(0, eye[1] + 0.02, eye[2] - 0.08);
     expect((p.count - base) % per).toBe(0);
     // vlásků zůstává dost, ať obrys není hladký jako přilba

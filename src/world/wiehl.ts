@@ -96,7 +96,7 @@ export function wiehlFront(gb: PortalMesh, base: number, p: ArrayLike<number>, i
   }, base, p, a);
   const h = eave - base, square = i === 3, n = square ? 4 : i === 0 ? 6 : 2;
   const bay = 2 * half / n;
-  const window = (x: number, y: number, r: number, height: number, d: number, arch = false) => {
+  const window = (x: number, y: number, r: number, height: number, d: number, arch = false, middle = true) => {
     const opening = (w: number, down: number, depth: number, color: Color) => {
       gb.setColor(color);
       const top = y + height - (arch ? r : down);
@@ -114,7 +114,7 @@ export function wiehlFront(gb: PortalMesh, base: number, p: ArrayLike<number>, i
     opening(r-0.15, 0.13, d+0.03, pane);
     row = 0;
     gb.setColor(stone);
-    flat(x-0.045, x+0.045, y+0.12, y+height-0.16, d+0.055);
+    if (middle) flat(x-0.045, x+0.045, y+0.12, y+height-0.16, d+0.055);
     flat(x-r+0.12, x+r-0.12, y+height*0.68, y+height*0.68+0.08, d+0.06);
   };
   const door = (s0: number, s1: number) => {
@@ -166,10 +166,52 @@ export function wiehlFront(gb: PortalMesh, base: number, p: ArrayLike<number>, i
   for (const [lo, hi] of wiehlShopSpans(length, i, openings)) {
     window((lo + hi) / 2, 0.15, (hi - lo) / 2, 0.19 * h, 0.075);
   }
-  for (let j = 0; j < n; j++) {
+  /** Balkon nad římsou: deska na dvou krakorcích a zábradlí, železná mříž nebo kamenné kuželky. */
+  const balcony = (w: number, y: number, depth: number, iron: boolean) => {
+    gb.setColor(trim);
+    box(-w, w, y-0.16, y, 0, depth);
+    for (const s of [-1, 1]) box(s*(w-0.35)-0.12, s*(w-0.35)+0.12, y-0.55, y-0.16, 0, depth*0.6);
+    gb.setColor(iron ? metal : trim);
+    const post = iron ? 0.018 : 0.055, step = iron ? 0.17 : 0.3, count = Math.floor((2*w-0.1) / step);
+    for (let k = 0; k <= count; k++) {
+      const s = -w+0.05 + k*(2*w-0.1)/count;
+      flat(s-post, s+post, y, y+0.9, depth-0.03);
+    }
+    box(-w, w, y+0.9, y+0.98, depth-0.08, depth);
+    for (const s of [-1, 1]) box(s*w-0.04, s*w+0.04, y+0.9, y+0.98, 0, depth-0.08);
+    if (iron) flat(-w, w, y+0.42, y+0.47, depth-0.02);
+  };
+  /** Bosované nároží od patra po korunní římsu: střídavě delší a kratší kvádry. */
+  const quoins = (side: -1 | 1) => {
+    gb.setColor(trim);
+    const from = 0.44*h+0.08, rows = Math.floor((0.975*h-0.15 - from) / 0.42), step = (0.975*h-0.15 - from) / rows;
+    for (let k = 0; k < rows; k++) {
+      const s = side*(half - (k % 2 ? 0.5 : 0.75));
+      box(Math.min(s, side*half), Math.max(s, side*half), from+k*step, from+(k+1)*step-0.05, 0, 0.07);
+    }
+  };
+  // Krátké křídlo do Vodičkovy hned za rohem má jedinou osu: balkon s mříží nad přízemím, dvě patra s trojdílným oknem
+  // mezi malbami, ve 4. patře okno s kamenným balkonem a po obou stranách bosáž (fotografie Wikimedia Commons).
+  const narrow = i === 2;
+  if (narrow) {
+    window(0, 0.215*h, 1.35, 0.2*h, 0.08, true);
+    balcony(1.95, 0.21*h+0.08, 0.8, true);
+    for (const y of [0.47, 0.65]) {
+      window(0, y*h, 1.15, 0.139*h, 0.06, false, false); // trojdílné: místo středové dvě příčky
+      gb.setColor(stone);
+      for (const side of [-1, 1]) flat(side*0.42-0.04, side*0.42+0.04, y*h+0.12, y*h+0.139*h-0.16, 0.115);
+      // Sgrafito tlumené hnědookrové: stejná barva jako příčky a okolní pole.
+      for (const side of [-1, 1]) flat(Math.min(side*1.4, side*(half-0.9)), Math.max(side*1.4, side*(half-0.9)), y*h-0.1, (y+0.139)*h+0.1, 0.024);
+    }
+    window(0, 0.82*h, 0.75, 0.135*h, 0.06);
+    balcony(1.3, 0.81*h+0.07, 0.6, false);
+    quoins(-1); quoins(1);
+  }
+  if (square) quoins(1);
+  for (let j = 0; !narrow && j < n; j++) {
     const x = -half + bay*(j+0.5);
     const oriel = square && j === n-1;
-    window(x, 0.23*h, 0.43*bay, 0.18*h, 0.08, (square && j > 0) || (i === 2 && j === 0));
+    window(x, 0.23*h, 0.43*bay, 0.18*h, 0.08, square && j > 0);
     gb.setColor(j % 2 ? stone : ochre);
     flat(x-0.475*bay, x-0.33*bay, 0.455*h, 0.795*h, 0.024);
     if (oriel) {

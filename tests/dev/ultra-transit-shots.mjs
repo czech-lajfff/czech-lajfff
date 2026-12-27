@@ -84,6 +84,9 @@ for (const kind of kinds) for (const state of states) for (const name of views) 
     const L = g.city.lamps, busy = () => L.queue.size || L.initialQueue.size || L.parkingQueue.size || L.job || (L.on.value > 0.02 && L.unlit?.length !== 0);
     for (let k = 0; k < 3000 && busy(); k++) await new Promise((r) => setTimeout(r, 100));
     await g.waitSim(0.5);
+    // podrobný model druhu vozu se staví až u kamery (transit/nearCoaches.ts); před snímkem na něj počkat
+    for (let k = 0; k < 1200 && g.transitSys.ultra?.near?.pending; k++) await new Promise((r) => setTimeout(r, 100));
+    await g.waitSim(0.3);
     await window.__shot();
     const r = g.renderer.info.render;
     return { line: car.line.route.short, x: Math.round(fx), z: Math.round(fz), calls: r.calls, triangles: r.triangles };

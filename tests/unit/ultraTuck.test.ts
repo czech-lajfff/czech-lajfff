@@ -196,9 +196,10 @@ describe('klopy bundy a kabátu', () => {
     // popruh má 2–3 mm a drží centimetr nad křivkou látky, víc by pod ním byla vidět mezera
     expect(shut[Math.floor(shut.length * 0.9)]).toBeLessThan(0.016);
   });
-  it.each(BODIES.map((b, i) => [b.id, i] as const))('%s: startovní číslo leží na předku a klopách souvisle', async (id, index) => {
+  for (const [index, { id }] of BODIES.entries()) preparedTest(`${id}: startovní číslo leží na předku a klopách souvisle`, 2, async function* () {
     const body = await load(id), k = bodyDims(index).height / 1.78, sh = body.bones[BONE.L_UPPER_ARM][1];
     for (const name of ['jacket', 'coat']) {
+      yield;
       const [now, old] = [true, false].map((lapels) => {
         const g = body.parts.get(name)!.geometry, meta = g.getAttribute('aMeta'), q = shiftedFront(g, { closed: 1, lapels, gap: frontGap(g, sh, k), k, shoulder: sh }), p = q.getAttribute('position');
         q.setIndex([...g.getIndex()!.array].filter((_, i, all) => { const c = i - i % 3; return [0, 1, 2].every((e) => p.getZ(all[c + e]) > 0 && Math.abs(p.getX(all[c + e])) < 0.2 * k && sh - p.getY(all[c + e]) < 0.45 * k); }));

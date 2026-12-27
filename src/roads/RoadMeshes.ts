@@ -436,9 +436,11 @@ diffuseColor.rgb *= pow(vColor.rgb, vec3(2.2));
         // asfalt: zálivka podél kolejnic
         diffuseColor.rgb *= (0.975 + 0.32 * aggregate(vRW, footprint)) * (1.0 - 0.12 * rline(au - 1.0, 0.025, fu) * near);
       }
-      // žlábkové kolejnice: žlábek a hlava
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025), rline(au - 0.6675, 0.017, fu) * near * 0.9);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.28), rline(au - 0.7175, 0.033, fu) * mix(0.35, 1.0, near));
+      // žlábkové kolejnice: žlábek a hlava. V kostkách (bit 128) by hlava s dálkou zanikla mezi kameny a v noci úplně,
+      // proto je tam žlábek širší a zůstává i v dálce a hlava je světlejší.
+      bool inSett = (code & 128) != 0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025), rline(au - 0.6675, inSett ? 0.024 : 0.017, fu) * (inSett ? mix(0.5, 0.9, near) : near * 0.9));
+      diffuseColor.rgb = mix(diffuseColor.rgb, inSett ? vec3(0.44, 0.43, 0.41) : vec3(0.3, 0.29, 0.28), rline(au - 0.7175, 0.033, fu) * mix(inSett ? 0.65 : 0.35, 1.0, near));
     }
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.79, 0.75), clamp(paint, 0.0, 1.0) * 0.92);

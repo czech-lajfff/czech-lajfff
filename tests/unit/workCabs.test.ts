@@ -1,4 +1,5 @@
 // Plné kabiny pracovních vozů v Ultra: řidič sedí uvnitř, vidí ven a původní model do kabiny nezasahuje.
+import { carInfo } from './carInfo';
 import { preparedTest } from '../lib/preparedTest';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -19,7 +20,7 @@ describe.each(WORK_CAB_KEYS)('kabina %s', (key) => {
   const hit = (m: THREE.Mesh, x: number, y: number, z: number, from = eye) => new THREE.Raycaster(from, new THREE.Vector3(x, y, z).normalize()).intersectObject(m)[0];
 
   it('má přístroje, displej a volant před řidičem', () => {
-    const mats = new Set(Array.from(packed.solid.aMat, (m) => m & 127));
+    const mats = new Set(Array.from(carInfo(packed.solid.aInfo, 0), (m) => m & 127));
     for (const m of [MAT.GAUGE, MAT.SCREEN, MAT.WHEEL_WRAP, MAT.SEAT]) expect(mats.has(m)).toBe(true);
     expect(packed.screen![2]).toBeGreaterThan(eye.z);
     expect(packed.screen![1]).toBeLessThan(eye.y);

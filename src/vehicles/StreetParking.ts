@@ -61,7 +61,7 @@ export const slotKey = (x: number, z: number): string => `${Math.round(x * 10)},
 interface CarMesh { pos: Float32Array; nrm: Float32Array; col: Float32Array; paint: Float32Array; verts: number }
 
 /** hrubý model na dálku: spodek karoserie v laku a tmavší kabina (24 trojúhelníků bez kol) */
-function farCar(body: CarBody): THREE.BufferGeometry {
+function boxCar(body: CarBody): THREE.BufferGeometry {
   const s = BODY_SPECS[body], L = s.length, W = s.width, H = s.height;
   // Spodní kvádr sahá až k vozovce; předchozí posun H * .18 nechával celý LOD2 model viset bez kol ve vzduchu.
   const low = new THREE.BoxGeometry(W, H * 0.63, L * 0.98); low.translate(0, H * 0.315, 0);
@@ -87,13 +87,62 @@ function farCar(body: CarBody): THREE.BufferGeometry {
   return g;
 }
 
+type P = readonly [number, number, number];
+
+/**
+ * Hrubý model na dálku v Ultra: boční profil karoserie (kapota, sklo, střecha), prosklená zúžená kabina a tmavý spodek
+ * místo kol; 30 trojúhelníků, se stupněm kufru 32. Přídí míří k +z.
+ */
+function profileCar(body: CarBody): THREE.BufferGeometry {
+  const spec = BODY_SPECS[body], s = spec.shape, h = spec.length / 2, w = spec.width / 2;
+  const zW = h - s.hood, zT = zW - s.screen;
+  // krátký převis pod zadním oknem splývá se zádí (bez plošky na kufru)
+  const trunk = s.rearBase > 0.3, zB = trunk ? -h + s.rearBase : -h, zR = Math.max(zB, -h + s.rearTop);
+  const top = w - s.taper, under = w - 0.1, end = h - 0.3;
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], paint: number[] = [];
+  const a = new THREE.Vector3(), n = new THREE.Vector3();
+  /** konvexní plocha, vrcholy proti směru hodin při pohledu zvenku; `tone` < 1 = nelakovaná */
+  const face = (tone: number, ...p: P[]): void => {
+    n.set(...p[1]).sub(a.set(...p[0])).cross(new THREE.Vector3(...p[2]).sub(a)).normalize();
+    for (let i = 2; i < p.length; i++) for (const v of [p[0], p[i - 1], p[i]]) {
+      pos.push(...v); nrm.push(n.x, n.y, n.z); col.push(tone, tone, tone); paint.push(tone === 1 ? 1 : 0);
+    }
+  };
+  const GLASS = 0.09, DARK = 0.025;
+  for (const k of [1, -1]) {
+    const x = k * w;
+    const side: P[] = [[x, s.sill, h], [x, s.sill, -h], [x, s.belt, -h], [x, s.belt, zW], [x, s.nose, h]];
+    face(1, ...(k > 0 ? side : side.reverse()));
+    const glass: P[] = [[x, s.belt, zW], [x, s.belt, zB], [k * top, s.roof, zR], [k * top, s.roof, zT]];
+    face(GLASS, ...(k > 0 ? glass : glass.reverse()));
+    const skirt: P[] = [[k * under, 0, end], [k * under, 0, -end], [k * under, s.sill, -end], [k * under, s.sill, end]];
+    face(DARK, ...(k > 0 ? skirt : skirt.reverse()));
+  }
+  face(1, [-w, s.sill, h], [w, s.sill, h], [w, s.nose, h], [-w, s.nose, h]);
+  face(1, [-w, s.nose, h], [w, s.nose, h], [w, s.belt, zW], [-w, s.belt, zW]);
+  face(1, [w, s.sill, -h], [-w, s.sill, -h], [-w, s.belt, -h], [w, s.belt, -h]);
+  if (trunk) face(1, [w, s.belt, -h], [-w, s.belt, -h], [-w, s.belt, zB], [w, s.belt, zB]);
+  face(GLASS, [-w, s.belt, zW], [w, s.belt, zW], [top, s.roof, zT], [-top, s.roof, zT]);
+  face(1, [-top, s.roof, zT], [top, s.roof, zT], [top, s.roof, zR], [-top, s.roof, zR]);
+  face(GLASS, [w, s.belt, zB], [-w, s.belt, zB], [-top, s.roof, zR], [top, s.roof, zR]);
+  face(DARK, [-under, 0, end], [under, 0, end], [under, s.sill, end], [-under, s.sill, end]);
+  face(DARK, [under, 0, -end], [-under, 0, -end], [-under, s.sill, -end], [under, s.sill, -end]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aPaint', new THREE.Float32BufferAttribute(paint, 1));
+  return g;
+}
+
 const meshCache = new Map<string, CarMesh>();
-/** neindexované vrcholy karoserie (lod 0 = LOD1 s kulatými koly, lod 1 = LOD1 dávky aut, lod 2 = kvádr) s maskou laku */
+/** neindexované vrcholy karoserie (lod 0 = LOD1 s kulatými koly, lod 1 = LOD1 dávky aut, lod 2 = hrubý model: v Ultra profil auta, jinak dva kvádry) s maskou laku */
 export function parkedCarMesh(body: CarBody, lod: 0 | 1 | 2): CarMesh {
-  const key = `${body}|${lod}`;
+  const ultra = lod === 2 && ultraMode.active;
+  const key = `${body}|${lod}${ultra ? '|u' : ''}`;
   let m = meshCache.get(key);
   if (!m) {
-    const src = lod === 2 ? farCar(body) : lod ? carBatchGeometry(body, 1) : parkedNearGeometry(body);
+    const src = lod === 2 ? (ultra ? profileCar(body) : boxCar(body)) : lod ? carBatchGeometry(body, 1) : parkedNearGeometry(body);
     const g = src.index ? src.toNonIndexed() : src;
     if (!g.attributes.normal) g.computeVertexNormals();
     m = {

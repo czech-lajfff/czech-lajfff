@@ -4,7 +4,7 @@ import type { GraphicsSettings } from '../settings/Settings';
 import { readParts, type UltraPart } from '../settings/graphicsParts';
 
 export const AUTO_KEY = 'prague-life-auto';
-/** prvky Ultra, které se v úsporném základu vůbec nenačtou; za běhu je Auto nepřepíná (stahují a překládají) */
+/** prvky Ultra vypnuté v úsporném základu (při živém přechodu se odpojí, po dalším spuštění se nenačtou); Auto je po jednom nepřepíná (stahují a překládají) */
 export const ECONOMY_PARTS: readonly UltraPart[] = ['fineShadows', 'street', 'clouds', 'water', 'trees', 'grass', 'people', 'cars', 'transit'];
 /** po tolika bězích s velkou rezervou se znovu zkusí plný základ */
 export const GOOD_RUNS = 3;

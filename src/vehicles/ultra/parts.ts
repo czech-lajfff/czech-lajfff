@@ -1,4 +1,4 @@
-// Sběr dílů vozidla Ultra do jedné geometrie. Každý vrchol nese číslo materiálu (`aMat`), vzhled k němu dopočítá
+// Sběr dílů vozidla Ultra do jedné geometrie. Každý vrchol nese číslo materiálu (`aInfo.x`), vzhled k němu dopočítá
 // jediný shader (carMaterials.ts), takže celé auto je jeden draw call a skla druhý.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -14,7 +14,7 @@ export const MAT = {
   BEACON: 51, BEACON_ON: 52, SIGNAL_LIME: 53, SIGNAL_RED: 54, SIGNAL_GREEN: 55, SHUTTER: 56, DASH: 57, LEATHER: 58, WHEEL_WRAP: 59, BACKLIT: 60, NAV: 61,
   /** spára karoserie v laku; z dálky přejde do barvy laku, GAP zůstává černý */ SEAM: 62,
 } as const;
-/** příznak v `aMat`: díl vnitřku auta, světlo do něj jde jen okny */
+/** příznak v čísle materiálu: díl vnitřku auta, světlo do něj jde jen okny */
 export const INNER = 128;
 export type MatId = (typeof MAT)[keyof typeof MAT];
 
@@ -30,9 +30,10 @@ class Sink {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
-    g.setAttribute('aMat', new THREE.BufferAttribute(new Uint8Array(this.mat), 1));
-    g.setAttribute('aLamp', new THREE.BufferAttribute(new Uint8Array(this.lamp), 1));
-    g.setAttribute('aWindow', new THREE.BufferAttribute(new Uint8Array(this.win), 1));
+    // materiál, svítilna a okno v jednom atributu s krokem 4 B: bajtové atributy by ANGLE na Macu kopíroval po jednom
+    const info = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) { info[i * 4] = this.mat[i]; info[i * 4 + 1] = this.lamp[i]; info[i * 4 + 2] = this.win[i]; }
+    g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4));
     if (this.slides) g.setAttribute('aSlide', new THREE.BufferAttribute(new Float32Array(this.slide), 3));
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
     g.computeBoundingBox(); g.computeBoundingSphere();

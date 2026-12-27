@@ -1,3 +1,4 @@
+import { carInfo } from './carInfo';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Avatar } from '../../src/player/Avatar';
@@ -56,7 +57,7 @@ describe('letadlo Ultra', () => {
     for (const level of ['near', 'mid', 'far'] as const) {
       const m = packPlane(PLANE_KEY, level).solid;
       for (const [l, mat] of [[red, MAT.NAV], [green, MAT.NAV], [tail, MAT.HEAD]] as const) {
-        const near = Array.from(m.aMat.keys()).filter((i) => (m.aMat[i] & 127) === mat).map((i) => Math.hypot(...l.at.map((c, k) => c - m.position[i * 3 + k])));
+        const near = Array.from(carInfo(m.aInfo, 0).keys()).filter((i) => (m.aInfo[i * 4] & 127) === mat).map((i) => Math.hypot(...l.at.map((c, k) => c - m.position[i * 3 + k])));
         expect(Math.min(...near), level).toBeLessThan(0.12);
       }
     }

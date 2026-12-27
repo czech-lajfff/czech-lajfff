@@ -21,19 +21,21 @@ export type ShellLevel = keyof typeof DETAIL;
 /** `aWheel` = střed kola (m / WHEEL_SCALE, celá čísla), čtvrtá složka: 0 karoserie, 1 zadní kolo, 2 řízené kolo, volant (`HUB_CODE` + polovina sklonu věnce, tedy 2,5–3,5), 4 křídlo dveří (posun místo středu) */
 export const WHEEL_SCALE = 8, HUB_CODE = 2.6;
 export interface PackedMesh {
-  position: Float32Array; normal: Int16Array; uv: Float32Array; aMat: Uint8Array; aLamp: Uint8Array; aWindow: Uint8Array; aWheel: Int16Array;
+  position: Float32Array; normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 */ aInfo: Uint8Array; aWheel: Int16Array;
   index: Uint32Array;
 }
-export interface PackedShell { body: string; level: ShellLevel; solid: PackedMesh; glass: PackedMesh; /** těžiště přístrojů a displeje, jen podrobný model */ screen?: [number, number, number] }
+/** `solid` / `glass` = z modelu jen neprůhledné díly, nebo jen skla; druhá část je prázdná */
+export type ShellPart = 'solid' | 'glass';
+export interface PackedShell { only?: ShellPart; body: string; level: ShellLevel; solid: PackedMesh; glass: PackedMesh; /** těžiště přístrojů a displeje, jen podrobný model */ screen?: [number, number, number] }
 /** modely spojené do polí jedné dávky; pořadí modelů drží `models` */
 export interface PackedBatch { mesh: PackedMesh; parts: BatchPart[] }
-export interface PackedFleet { models: Pick<PackedShell, 'body' | 'level' | 'screen'>[]; solid: PackedBatch; glass: PackedBatch }
+export interface PackedFleet { models: Pick<PackedShell, 'body' | 'level' | 'screen' | 'only'>[]; solid: PackedBatch; glass: PackedBatch }
 
 /** odkud v noci svítí displeje na desku */
 function screenCentre(m: PackedMesh): [number, number, number] | undefined {
   const c: [number, number, number] = [0, 0, 0];
   let n = 0;
-  for (let i = 0; i < m.aMat.length; i++) if ((m.aMat[i] & 127) === MAT.GAUGE || (m.aMat[i] & 127) === MAT.SCREEN) { for (let k = 0; k < 3; k++) c[k] += m.position[i * 3 + k]; n++; }
+  for (let i = 0; i * 4 < m.aInfo.length; i++) if ((m.aInfo[i * 4] & 127) === MAT.GAUGE || (m.aInfo[i * 4] & 127) === MAT.SCREEN) { for (let k = 0; k < 3; k++) c[k] += m.position[i * 3 + k]; n++; }
   return n ? [c[0] / n, c[1] / n, c[2] / n] : undefined;
 }
 
@@ -45,7 +47,7 @@ function join(parts: readonly Placed[]): PackedMesh {
   for (const { geo } of parts) { nv += geo.getAttribute('position').count; ni += geo.index!.count; }
   const out: PackedMesh = {
     position: new Float32Array(nv * 3), normal: new Int16Array(nv * 4), uv: new Float32Array(nv * 2),
-    aMat: new Uint8Array(nv), aLamp: new Uint8Array(nv), aWindow: new Uint8Array(nv), aWheel: new Int16Array(nv * 4), index: new Uint32Array(ni),
+    aInfo: new Uint8Array(nv * 4), aWheel: new Int16Array(nv * 4), index: new Uint32Array(ni),
   };
   let v = 0, k = 0;
   for (const { geo, at = [0, 0, 0], flip = false, steer, hub, tilt = 0 } of parts) {
@@ -61,12 +63,17 @@ function join(parts: readonly Placed[]): PackedMesh {
     const slide = geo.getAttribute('aSlide')?.array;
     if (slide) for (let i = 0; i < count; i++) if (slide[i * 3] || slide[i * 3 + 2]) for (let c = 0; c < 4; c++) out.aWheel[(v + i) * 4 + c] = Math.round((c < 3 ? slide[i * 3 + c] : 4) / WHEEL_SCALE * Q);
     out.uv.set(geo.getAttribute('uv').array, v * 2);
-    for (const a of ['aMat', 'aLamp', 'aWindow'] as const) out[a].set(geo.getAttribute(a).array, v);
+    out.aInfo.set(geo.getAttribute('aInfo').array, v * 4);
     const idx = geo.index!.array;
     for (let i = 0; i < idx.length; i++) out.index[k + i] = idx[i] + v;
     v += count; k += idx.length;
   }
   return out;
+}
+
+/** model, ze kterého zůstane jen část `only` */
+export function keepPart(shell: PackedShell, only?: ShellPart): PackedShell {
+  return only ? { ...shell, only, [only === 'solid' ? 'glass' : 'solid']: join([]) } : shell;
 }
 
 export function packShell(key: CarBody | typeof OPEN_TENDER, level: ShellLevel): PackedShell {
@@ -150,9 +157,7 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     position: joinAttribute('position', new Float32Array(nv * 3)),
     normal: joinAttribute('normal', new Int16Array(nv * 4)),
     uv: joinAttribute('uv', new Float32Array(nv * 2)),
-    aMat: joinAttribute('aMat', new Uint8Array(nv)),
-    aLamp: joinAttribute('aLamp', new Uint8Array(nv)),
-    aWindow: joinAttribute('aWindow', new Uint8Array(nv)),
+    aInfo: joinAttribute('aInfo', new Uint8Array(nv * 4)),
     aWheel: joinAttribute('aWheel', new Int16Array(nv * 4)),
     index,
   };
@@ -162,16 +167,16 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
 /** Spojí karoserie a skla. Jen worker předává výhradně vlastní, nesdílené modely k odpojení. */
 export function packFleet(shells: readonly PackedShell[], consume = false): PackedFleet {
   return {
-    models: shells.map(({ body, level, screen }) => ({ body, level, screen })),
+    models: shells.map(({ body, level, screen, only }) => ({ body, level, screen, only })),
     solid: joinBatch(shells.map((s) => s.solid), consume),
     glass: joinBatch(shells.map((s) => s.glass), consume),
   };
 }
 
 /** body a materiály jednoho modelu ze sloučené dávky */
-export function partOf({ mesh, parts }: PackedBatch, i: number): Pick<PackedMesh, 'position' | 'aMat'> {
+export function partOf({ mesh, parts }: PackedBatch, i: number): Pick<PackedMesh, 'position' | 'aInfo'> {
   const from = parts[i].vertexStart, to = from + parts[i].vertexCount;
-  return { position: mesh.position.subarray(from * 3, to * 3), aMat: mesh.aMat.subarray(from, to) };
+  return { position: mesh.position.subarray(from * 3, to * 3), aInfo: mesh.aInfo.subarray(from * 4, to * 4) };
 }
 
 export function unpackMesh(m: PackedMesh): THREE.BufferGeometry {
@@ -179,9 +184,7 @@ export function unpackMesh(m: PackedMesh): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
-  g.setAttribute('aMat', new THREE.BufferAttribute(m.aMat, 1));
-  g.setAttribute('aLamp', new THREE.BufferAttribute(m.aLamp, 1));
-  g.setAttribute('aWindow', new THREE.BufferAttribute(m.aWindow, 1));
+  g.setAttribute('aInfo', new THREE.BufferAttribute(m.aInfo, 4));
   g.setAttribute('aWheel', new THREE.BufferAttribute(m.aWheel, 4, true));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   return g;

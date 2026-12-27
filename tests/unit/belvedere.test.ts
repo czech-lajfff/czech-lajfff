@@ -1,4 +1,3 @@
-import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -11,6 +10,10 @@ import { TowerKit } from '../../src/world/towerModels';
 import { TOWERS } from '../../src/world/landmarkRules';
 import { Mason } from '../../src/world/ultra/landmarks/mason';
 import { MODELS } from '../../src/world/ultra/landmarks/models';
+
+// Stavba modelu je nedělitelná a na pomalém runneru trvá kolem čtyř sekund, proto patří k načtení souboru.
+const m = new Mason(6);
+MODELS.belvedere.build(m, new Map());
 
 describe('Královská zahrada', () => {
   it('ochoz má 36 samostatných patek; mezi nimi a jádrem nechává průchod', () => {
@@ -79,10 +82,7 @@ describe('Královská zahrada', () => {
     expect([0, 1, 2].map(upperNiche)).toEqual([true, false, true]);
   });
 
-  preparedTest('podrobný model Ultra nechává volný stejný vstup, dlažbu ve výšce kolize a stejný obrys střechy', 1, function* () {
-    const m = new Mason(6);
-    MODELS.belvedere.build(m, new Map());
-    yield;
+  it('podrobný model Ultra nechává volný stejný vstup, dlažbu ve výšce kolize a stejný obrys střechy', () => {
     const packed = m.pack(), k = new TowerKit();
     belvedere(k);
     let entry = 0, deck = 0, roof = 0;

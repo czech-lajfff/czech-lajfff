@@ -35,7 +35,7 @@ export interface PrintSources {
   /** vozidlo, které hráč řídí po zemi */
   driven: () => (DrivenBody & { key: unknown; /** svítí světlomety */ lit?: boolean }) | null;
   /** všechny vykreslované postavy (`PeopleRenderer.slots`): chodci, výpravy, fronty, trh, sedící i diváci */
-  people: () => { n: number; ids: ArrayLike<number>; x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; heading: ArrayLike<number>; scale: ArrayLike<number>; arch: ArrayLike<number>; state: ArrayLike<number>; hidden: ArrayLike<number>; riders: { has(id: number): boolean } };
+  people: () => { n: number; ids: ArrayLike<number>; x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; heading: ArrayLike<number>; scale: ArrayLike<number>; arch: ArrayLike<number>; state: ArrayLike<number>; hidden: ArrayLike<number>; aboard?: ArrayLike<number>; riders: { has(id: number): boolean } };
   dogs: () => readonly (Body & { id: number; step: number; paw: number })[];
   cars: () => readonly { id: number; x: number; y: number; z: number; h: number; spec: { axleZ: number; track: number; wheelWidth: number } }[];
   height: (x: number, z: number) => number;
@@ -202,7 +202,7 @@ export class GroundPrints {
     if (dt > 0) {
       stir.wind.x = wind.windX; stir.wind.z = wind.windZ;
       const s = src.people(), p = src.player();
-      stir.breathe(this.now, eye, { n: s.n, ids: s.ids, x: s.x, y: s.y, z: s.z, heading: s.heading, state: s.state, riders: s.riders, hidden: s.hidden, size: (id) => bodySize(s.arch[id], s.scale[id]) }, w, SEATED);
+      stir.breathe(this.now, eye, { n: s.n, ids: s.ids, x: s.x, y: s.y, z: s.z, heading: s.heading, state: s.state, riders: s.riders, aboard: s.aboard, hidden: s.hidden, size: (id) => bodySize(s.arch[id], s.scale[id]) }, w, SEATED);
       if (p) {
         const pace = Math.min(4, Math.hypot(p.x - this.walked.x, p.z - this.walked.z) / dt);
         this.walked.x = p.x; this.walked.z = p.z;

@@ -1,4 +1,5 @@
 // Karoserie Ultra (src/vehicles/ultra): rozměry a kotvy z CarSpec, čistá síť, rozložení laků.
+import { carInfo } from './carInfo';
 import { Color, Matrix4, ShaderLib, type WebGLRenderer, PerspectiveCamera } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
@@ -23,22 +24,22 @@ function valid(s: PackedShell): void {
     const n = m.position.length / 3;
     expect(m.position.every(Number.isFinite)).toBe(true);
     expect(m.index.every((i) => i < n)).toBe(true);
-    expect(m.aMat.every((v) => (v & 127) <= Math.max(...Object.values(MAT)))).toBe(true);
+    expect(carInfo(m.aInfo, 0).every((v) => (v & 127) <= Math.max(...Object.values(MAT)))).toBe(true);
   }
 }
 
 describe('karoserie Ultra', () => {
   it('spáry mají vlastní materiál a jsou jen na autech zblízka', () => {
-    const count = (s: PackedShell): number => s.solid.aMat.reduce((n, v) => n + ((v & 127) === MAT.SEAM ? 1 : 0), 0);
+    const count = (s: PackedShell): number => carInfo(s.solid.aInfo, 0).reduce((n, v) => n + ((v & 127) === MAT.SEAM ? 1 : 0), 0);
     expect(count(detailed.get('sedan')!)).toBeGreaterThan(100); expect(count(mid.get('sedan')!)).toBe(0);
   });
 
   it('spára kapoty jde podél čelního skla a uprostřed se neláme dopředu', () => {
     for (const body of SHELL_BODIES.filter((b) => b !== 'fire')) {
       const m = detailed.get(body)!.solid, { shape, length, width } = BODY_SPECS[body], glass = length / 2 - shape.hood, rear: number[] = [];
-      for (let i = 0; i < m.aMat.length; i++) {
+      for (let i = 0; i < m.position.length / 3; i++) {
         const [x, y, z] = [Math.abs(m.position[i * 3]), m.position[i * 3 + 1], m.position[i * 3 + 2]], k = Math.floor(x / 0.1);
-        if ((m.aMat[i] & 127) === MAT.SEAM && z > glass - 0.1 && y > shape.hoodFront - 0.05 && x < width / 2 * 0.6) rear[k] = Math.min(rear[k] ?? Infinity, z - glass);
+        if ((m.aInfo[i * 4] & 127) === MAT.SEAM && z > glass - 0.1 && y > shape.hoodFront - 0.05 && x < width / 2 * 0.6) rear[k] = Math.min(rear[k] ?? Infinity, z - glass);
       }
       for (const v of rear) expect(Math.abs(v), body).toBeLessThan(0.09);
     }
@@ -49,7 +50,7 @@ describe('karoserie Ultra', () => {
       const m = detailed.get(body)!.solid, wrong: string[] = []; let inStripe = 0;
       for (let i = 0; i < m.index.length; i += 3) {
         const v = [m.index[i], m.index[i + 1], m.index[i + 2]];
-        if ((m.aMat[v[0]] & 127) !== MAT.SEAM) continue;
+        if ((m.aInfo[v[0] * 4] & 127) !== MAT.SEAM) continue;
         const [x, y, z] = [0, 1, 2].map((k) => (m.position[v[0] * 3 + k] + m.position[v[1] * 3 + k] + m.position[v[2] * 3 + k]) / 3);
         expect(new Set(v.map((n) => m.uv[n * 2])).size).toBe(1);
         if (Math.abs(x) < 0.7 || z < -1 || z > 1.7) continue;
@@ -79,7 +80,7 @@ describe('karoserie Ultra', () => {
       const { head, tail } = BODY_SPECS[body].lights, p = s.solid.position;
       [...head, ...tail].forEach(([x, y, z], i) => {
         let best = Infinity;
-        for (let v = 0; v < s.solid.aLamp.length; v++) if (s.solid.aLamp[v] === i + 1) best = Math.min(best, Math.hypot(p[v * 3] - x, p[v * 3 + 1] - y, p[v * 3 + 2] - z));
+        for (let v = 0; v < s.solid.position.length / 3; v++) if (s.solid.aInfo[v * 4 + 1] === i + 1) best = Math.min(best, Math.hypot(p[v * 3] - x, p[v * 3 + 1] - y, p[v * 3 + 2] - z));
         expect(best, `${body} svítilna ${i}`).toBeLessThan(0.3);
       });
     }
@@ -87,7 +88,7 @@ describe('karoserie Ultra', () => {
 
   function checkPlates(level: ShellLevel, bodies: readonly (typeof SHELL_BODIES)[number][]) {
     for (const body of bodies) {
-      const { position: p, index, aMat } = shell(body, level).solid, plate = (v: number) => (aMat[v] & 127) === MAT.PLATE;
+      const { position: p, index, aInfo } = shell(body, level).solid, aMat = carInfo(aInfo, 0), plate = (v: number) => (aMat[v] & 127) === MAT.PLATE;
       for (const dir of [1, -1]) {
         let y0 = Infinity, y1 = -Infinity, z = 0;
         for (let v = 0; v < aMat.length; v++) if (plate(v) && p[v * 3 + 2] * dir > 0) { y0 = Math.min(y0, p[v * 3 + 1]); y1 = Math.max(y1, p[v * 3 + 1]); z = p[v * 3 + 2]; }
@@ -119,7 +120,7 @@ describe('karoserie Ultra', () => {
 
   it('zadní svítilny jsou i ve středním modelu vidět zezadu', () => {
     for (const [body, s] of mid) {
-      const { position: p, index, aMat } = s.solid, lit: number[] = [MAT.TAIL, MAT.BRAKE, MAT.BLINK];
+      const { position: p, index } = s.solid, aMat = carInfo(s.solid.aInfo, 0), lit: number[] = [MAT.TAIL, MAT.BRAKE, MAT.BLINK];
       let area = 0;
       for (let t = 0; t < index.length; t += 3) {
         const [a, b, c] = [index[t] * 3, index[t + 1] * 3, index[t + 2] * 3];
@@ -132,7 +133,7 @@ describe('karoserie Ultra', () => {
 
   it('okna mají druh pro rozbití a kola střed z CarSpec', () => {
     for (const [body, s] of mid) {
-      expect([...new Set(s.glass.aWindow)].filter(Boolean).sort((a, b) => a - b), body).toEqual(body === 'fire' ? [1, 4, 8] : [1, 2, 4, 8]);
+      expect([...new Set(carInfo(s.glass.aInfo, 2))].filter(Boolean).sort((a, b) => a - b), body).toEqual(body === 'fire' ? [1, 4, 8] : [1, 2, 4, 8]);
       const spec = BODY_SPECS[body], w = s.solid.aWheel, hubs = new Set<string>();
       for (let i = 0; i < w.length; i += 4) if (w[i + 3]) hubs.add(`${Math.sign(w[i])}|${Math.round(w[i + 2] / 32767 * WHEEL_SCALE * 100) / 100}|${Math.round(w[i + 3] / 32767 * WHEEL_SCALE)}`);
       const z = Math.round(spec.axleZ * 100) / 100;
@@ -145,7 +146,7 @@ describe('karoserie Ultra', () => {
       const { solid: s } = shell('ambulance', level), half = BODY_SPECS.ambulance.length / 2, area = new Map<number, number>();
       let beacons = 0;
       for (let t = 0; t < s.index.length; t += 3) {
-        const v = [0, 1, 2].map((k) => s.index[t + k]), [a, b, c] = v.map((i) => [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]), mat = s.aMat[v[0]];
+        const v = [0, 1, 2].map((k) => s.index[t + k]), [a, b, c] = v.map((i) => [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]), mat = s.aInfo[v[0] * 4];
         if (Math.min(-a[2], -b[2], -c[2]) < half - 0.25) continue;
         if (mat === MAT.BEACON) { beacons |= a[0] > 0 ? 1 : 2; continue; }
         area.set(mat, (area.get(mat) ?? 0) + Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2);
@@ -162,7 +163,7 @@ describe('karoserie Ultra', () => {
       const { solid: s } = shell('responseVan', level), half = BODY_SPECS.responseVan.length / 2;
       let lime = 0, blue = 0, beacons = 0;
       for (let t = 0; t < s.index.length; t += 3) {
-        const [a, b, c] = [0, 1, 2].map((k) => { const i = s.index[t + k]; return [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]; }), mat = s.aMat[s.index[t]];
+        const [a, b, c] = [0, 1, 2].map((k) => { const i = s.index[t + k]; return [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]]; }), mat = s.aInfo[s.index[t] * 4];
         if (Math.min(-a[2], -b[2], -c[2]) < half - 0.25) continue;
         const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
         if (mat === MAT.BEACON) beacons |= a[0] > 0 ? 1 : 2; else if (mat === MAT.SIGNAL_LIME) lime += area; else if (mat === MAT.LAK_BLUE) blue += area;
@@ -175,7 +176,7 @@ describe('karoserie Ultra', () => {
     const s = detailed.get(body)!, n = (s.solid.index.length + s.glass.index.length) / 3;
     valid(s);
     expect(n, body).toBeGreaterThan(30_000); expect(n, body).toBeLessThan(190_000);
-    expect(s.solid.aMat.includes(MAT.BEACON), body).toBe(true);
+    expect(carInfo(s.solid.aInfo, 0).includes(MAT.BEACON), body).toBe(true);
   });
 
   it('podrobný model kombi je platný a podstatně jemnější než střední', () => {
@@ -192,9 +193,9 @@ describe('kabina řidiče Ultra', () => {
     for (const body of ['police', 'ambulance', 'responseVan', 'fire', 'estate'] as const) {
       const { solid: s } = detailed.get(body)!, c = BODY_SPECS[body].cockpit, eye = c.camera;
       let gauges = 0, topY = -Infinity, topZ = 0, tilt = 0;
-      for (let i = 0; i < s.aMat.length; i++) {
+      for (let i = 0; i < s.position.length / 3; i++) {
         const [x, y, z] = [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]];
-        if (s.aMat[i] === MAT.GAUGE + INNER) {
+        if (s.aInfo[i * 4] === MAT.GAUGE + INNER) {
           gauges++;
           const [nx, ny, nz] = [s.normal[i * 4], s.normal[i * 4 + 1], s.normal[i * 4 + 2]];
           expect(((eye[0] - x) * nx + (eye[1] - y) * ny + (eye[2] - z) * nz) / 32767 / Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z), body).toBeGreaterThan(0.75);

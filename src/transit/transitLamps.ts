@@ -41,8 +41,8 @@ export function bodyLamps(g: THREE.BufferGeometry): LampSpots {
 }
 
 /** svítilny podrobného článku v Ultra podle materiálu ploch */
-export function coachLamps(m: Pick<PackedMesh, 'position' | 'aMat'>): LampSpots {
-  const pos = new THREE.BufferAttribute(m.position, 3), of = (id: number) => (i: number) => m.aMat[i] === id;
+export function coachLamps(m: Pick<PackedMesh, 'position' | 'aInfo'>): LampSpots {
+  const pos = new THREE.BufferAttribute(m.position, 3), of = (id: number) => (i: number) => m.aInfo[i * 4] === id;
   return { head: lampSpot(pos, 1, of(MAT.HEAD)), tail: lampSpot(pos, -1, of(MAT.TAIL)) };
 }
 

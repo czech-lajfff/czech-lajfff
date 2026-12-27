@@ -23,10 +23,10 @@ const FLAT: Partial<Record<keyof typeof MAT, string>> = {
   LEATHER: '#3a3633', FLOOR: '#4a4d50', RUBBER: '#1b1c1e', GAP: '#0c0d0e', TRIM_SOFT: '#5a5c60', TRIM_DARK: '#34363a', DASH: '#2c2e31', SIGNAL_RED: '#d0241a', SIGNAL_GREEN: '#128a4a', REFLECTOR: '#b01812', HEAD: '#dfe3e6',
 };
 function flat(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const id = g.getAttribute('aMat'), c = new Float32Array(id.count * 3), names = new Map(Object.entries(MAT).map(([k, v]) => [v as number, k as keyof typeof MAT])), color = new THREE.Color();
+  const id = g.getAttribute('aInfo'), c = new Float32Array(id.count * 3), names = new Map(Object.entries(MAT).map(([k, v]) => [v as number, k as keyof typeof MAT])), color = new THREE.Color();
   for (let i = 0; i < id.count; i++) color.set(FLAT[names.get(id.getX(i) % INNER)!] ?? '#2a2c2f').toArray(c, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  for (const k of ['aMat', 'aLamp', 'aWindow', 'uv']) g.deleteAttribute(k);
+  for (const k of ['aInfo', 'uv']) g.deleteAttribute(k);
   return g;
 }
 
@@ -242,7 +242,7 @@ export class HelicopterModel {
     const body = solid(shell.body, 'helicopter-body');
     this.head = solid(shell.head, 'helicopter-head'); this.head.position.set(...MAIN_ROTOR.at); this.head.rotation.y = Math.PI / 2;
     this.blades = solid(shell.blades, 'helicopter-blades');
-    if (!fine) shell.glass.deleteAttribute('aMat');
+    if (!fine) shell.glass.deleteAttribute('aInfo');
     const pane = fine ? airborne(carGlassUltra(this.look), this.cabin, this.altitude) : new THREE.MeshStandardMaterial({ color: '#9fb8c4', transparent: true, opacity: 0.2, roughness: 0.1, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const glass = new THREE.Mesh(shell.glass, pane); glass.name = 'helicopter-glass'; glass.renderOrder = 1;
     this.disc = new THREE.Mesh(discGeometry(fine ? 56 : 32), discMaterial(this.turn, fine)); this.disc.name = 'helicopter-disc'; this.disc.renderOrder = 2; this.disc.visible = false;

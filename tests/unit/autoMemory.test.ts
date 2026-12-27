@@ -33,6 +33,18 @@ describe('paměť režimu Auto', () => {
     expect(goodRun(m)).toMatchObject({ economy: false, good: 0 });
   });
 
+  it('po zlevnění základu se dno posuzuje znovu', () => {
+    const q = new AutoQuality();
+    run(q, 60, 150);
+    expect(q.stuck).toBe(true);
+    q.rebase();
+    expect(q.stuck).toBe(false);
+    run(q, 60, 20);
+    expect(q.stuck).toBe(false);
+    run(q, 60, 30);
+    expect(q.stuck).toBe(true);
+  });
+
   it('obnoví stupeň, pozná dno i rezervu', () => {
     const q = new AutoQuality();
     q.restore([3, 3, 99, 0]);

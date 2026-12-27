@@ -1,14 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mezititulky, nacti, odkazIssues, rozdel } from '../../web/novinky.mjs';
 
 const en = '# Early alpha – 27 December 2026\n\n**Fixes**\n- One.\n', cs = '# Raná alfa – 27. prosince 2026\n\n**Opravy**\n- Jedna.\n';
 
 describe('novinky na webu', () => {
-  it('všechny dny v repozitáři mají oba jazyky a správné datum, nejnovější první', () => {
-    const dny = nacti(fileURLToPath(new URL('../../web/novinky', import.meta.url))).map((d) => d.den);
-    expect(dny.length).toBeGreaterThan(0);
-    expect(dny).toEqual([...dny].sort().reverse());
+  it('všechna vydání v repozitáři mají oba jazyky a správné datum, nejnovější první', () => {
+    const vydani = nacti(fileURLToPath(new URL('../../web/novinky', import.meta.url)));
+    expect(vydani.length).toBeGreaterThan(0);
+    for (const v of vydani) expect([v.cs.telo, v.en.telo].every(Boolean)).toBe(true);
+  });
+
+  it('řadí podle dne a pořadí čísla, ne podle abecedy názvů', () => {
+    const slozka = mkdtempSync(join(tmpdir(), 'novinky-'));
+    try {
+      for (const id of ['2026-12-26', '2026-12-27', '2026-12-27-10', '2026-12-27-2']) {
+        const [rok, , den, cislo] = id.split('-'), pripona = cislo ? ` (${cislo})` : '';
+        writeFileSync(join(slozka, `${id}.md`), `# ${Number(den)} December ${rok}${pripona}\n\nText.\n\n---\n\n# ${Number(den)}. prosince ${rok}${pripona}\n\nText.\n`);
+      }
+      expect(nacti(slozka).map((v) => v.id)).toEqual(['2026-12-27-10', '2026-12-27-2', '2026-12-27', '2026-12-26']);
+    } finally {
+      rmSync(slozka, { recursive: true, force: true });
+    }
+  });
+
+  it('další vydání dne má vlastní kotvu a pořadí v nadpisu', () => {
+    const druhe = (t) => t.replace(/(2026)\n/, '$1 (2)\n');
+    expect(rozdel('2026-12-27-2.md', `${druhe(en)}\n---\n${druhe(cs)}`)).toMatchObject({ id: '2026-12-27-2', den: '2026-12-27', poradi: 2 });
+    expect(rozdel('2026-12-27.md', `${en}\n---\n${cs}`)).toMatchObject({ id: '2026-12-27', poradi: 1 });
+    expect(() => rozdel('2026-12-27-2.md', `${en}\n---\n${cs}`)).toThrow(/má končit datem/);
+    expect(() => rozdel('2026-12-27.md', `${druhe(en)}\n---\n${druhe(cs)}`)).toThrow(/má končit datem/);
+    expect(() => rozdel('2026-12-27-1.md', `${en}\n---\n${cs}`)).toThrow(/RRRR-MM-DD/);
   });
 
   it('jazyk pozná podle data v nadpisu, na pořadí nezáleží', () => {

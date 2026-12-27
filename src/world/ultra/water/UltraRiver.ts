@@ -1,6 +1,8 @@
 // Hladina v úrovni Ultra: vlny podle větru, zrcadlový obraz města, pěna u jezů a pilířů, brázdy, déšť (docs/ULTRA.md).
 // Vymění jen materiál vody; geometrie, hladiny mezi jezy a uniformy zůstávají z createWater. Všechny pomocné průchody
-// se kreslí těsně před hladinou v `onBeforeRender`, hra o nich nemusí vědět.
+// se kreslí hned po stínech, ještě před vymazáním cíle scény, takže se cíl uprostřed scény nepřepíná (na čipech Apple
+// by se celý ukládal a znovu načítal). V prvním snímku s vodou se kreslí postaru, těsně před hladinou. Hra o nich
+// nemusí vědět.
 import * as THREE from 'three';
 import type { UltraWaterContext } from './ultraWater';
 import { reuseTitleMirror } from './titleMirror';
@@ -31,6 +33,14 @@ export class UltraRiver {
   private readonly sun = new THREE.Color();
   private readonly fixed: number;
   private level = 0;
+  /** scéna, ve které se hladina kreslí; jiné (interiéry, metro) se nechávají být */
+  private scene: THREE.Scene | null = null;
+  private shadowMap: THREE.WebGLShadowMap | null = null;
+  private unhook = (): void => {};
+  /** kamera, pro kterou se hladina kreslila v minulém snímku: jen pro ni se mapy kreslí před scénou */
+  private drawnFor: THREE.Camera | null = null;
+  /** kamera, pro kterou už jsou mapy v tomto snímku hotové */
+  private preparedFor: THREE.Camera | null = null;
 
   constructor(private ctx: UltraWaterContext) {
     const { water, terrain, bridges } = ctx, depth = riverDepth(terrain.water, (x, z) => terrain.floorAt(x, z), (x, z) => terrain.quayAt(x, z), (x, z) => terrain.charlesWaterCut(x, z));
@@ -77,7 +87,14 @@ export class UltraRiver {
     this.saved = { material: mesh.material, receiveShadow: mesh.receiveShadow, onBeforeRender: mesh.onBeforeRender, onAfterRender: mesh.onAfterRender };
     mesh.material = this.material;
     mesh.receiveShadow = true;
-    mesh.onBeforeRender = (renderer, scene, camera) => this.prepare(renderer, scene, camera);
+    mesh.onBeforeRender = (renderer, scene, camera) => {
+      if (this.busy) return;
+      this.hook(renderer, scene as THREE.Scene);
+      if (this.preparedFor !== camera) this.prepare(renderer, scene, camera);
+      this.preparedFor = null;
+      this.drawnFor = camera;
+      this.visible.begin(renderer.getContext() as WebGL2RenderingContext);
+    };
     mesh.onAfterRender = (renderer) => { if (!this.busy) this.visible.end(renderer.getContext() as WebGL2RenderingContext); };
   }
 
@@ -85,7 +102,39 @@ export class UltraRiver {
     if (!this.saved) return;
     Object.assign(this.ctx.water.mesh, this.saved);
     this.saved = null;
+    this.unhook();
+    this.scene = this.shadowMap = this.drawnFor = this.preparedFor = null;
     this.visible.reset();
+  }
+
+  /**
+   * three.js kreslí stíny hned po sestavení seznamu a teprve potom maže cíl scény. Mapy a zrcadlo se proto kreslí
+   * za stíny: ty jsou z hlavní kamery jako dřív a žádný stav rendereru se přes snímek nepřenáší.
+   */
+  private hook(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    this.scene = scene;
+    const map = renderer.shadowMap;
+    if (this.shadowMap === map) return;
+    this.unhook();
+    this.shadowMap = map;
+    const own = map.render;
+    let live = true;
+    const wrapped: typeof own = (...args) => {
+      own.apply(map, args);
+      if (live && !this.busy) this.prepareAhead(renderer, args[1] as THREE.Scene, args[2]);
+    };
+    map.render = wrapped;
+    // zabalil-li vykreslení mezitím ještě někdo, zůstane tenhle obal v řetězu jako prázdné propuštění, i po novém zapnutí
+    this.unhook = () => { live = false; if (map.render === wrapped) map.render = own; };
+  }
+
+  private prepareAhead(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    if (scene !== this.scene) return;
+    const again = this.drawnFor === camera;
+    this.drawnFor = this.preparedFor = null;
+    if (!again) return;
+    this.prepare(renderer, scene, camera);
+    this.preparedFor = camera;
   }
 
   /** hladina, na kterou se kamera dívá nejblíž; mezi jezy leží každá jinak vysoko */
@@ -115,8 +164,7 @@ export class UltraRiver {
   }
 
   private prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
-    if (this.busy) return;
-    const u = this.uniforms, info = u.uMirrorInfo.value as THREE.Vector3, gl = renderer.getContext() as WebGL2RenderingContext;
+    const u = this.uniforms, info = u.uMirrorInfo.value as THREE.Vector3;
     this.visible.look(camera.matrixWorld);
     if (this.visible.visible) {
       this.busy = true;
@@ -151,6 +199,5 @@ export class UltraRiver {
         this.busy = false;
       }
     }
-    this.visible.begin(gl);
   }
 }

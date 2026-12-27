@@ -8,6 +8,9 @@ import { roadHazard, type RoadHazard } from '../city/pedHazard';
 import { modeRules } from '../core/gameMode';
 import { besideCar } from './besideCar';
 import { brakeOn, litIndicator, rollWheel } from './carLights';
+import { arcadeMark, markSurface, wheelMark } from './tireMarksLogic';
+import type { TireMarks } from './tireMarks';
+import { loadLate } from '../core/loadLate';
 import { BeaconGlow } from './beaconGlow';
 import { isServiceKind, beaconSides, beaconY, playerBeacon, type ServiceKind } from './beacons';
 import { DrowsyDriver } from '../player/fatigue';
@@ -1191,6 +1194,7 @@ export class VehicleManager {
     this.nextPlaneTip(dt);
     if (this.heldCar && !this.strandedCar) this.heldCar = undefined;
     this.damageDebris.mesh.visible = this.damageDebris.clusters > 0;
+    if (this.tireMarks?.count && this.snowCover > 0.08) this.tireMarks.clear();
     this.horn = false;
     this.hornCooldown = Math.max(0, this.hornCooldown - dt);
     const held = this.hornPad >= 0 && !!navigator.getGamepads?.()[this.hornPad]?.buttons[VehicleManager.HORN_BUTTON]?.pressed;
@@ -2086,6 +2090,36 @@ export class VehicleManager {
     for (const f of this.onExit) f(v);
   }
 
+  /** stopy pneumatik; modul se stahuje až s prvním smykem */
+  private tireMarks?: TireMarks;
+  private tireMarksLoading = false;
+
+  private skid(v: Vehicle, pedal: number, handbrake: boolean, own: PlayerCar | null): void {
+    const c = v.carSpec!, surface = markSurface(this.roadSurfaceAt(v.pos.x, v.pos.z), this.roadWet, this.snowCover);
+    const sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+    // pořadí kol jako v CarWheels: přední +x, −x, zadní +x, −x
+    for (let i = 0; i < 4; i++) {
+      const front = i < 2, w = own?.wheels.wheels[i];
+      const strength = surface * (w ? wheelMark(w.contact, w.slip, w.angle, v.speed) : arcadeMark(v.speed, pedal, handbrake, front));
+      if (strength > 0 && !this.tireMarks) return this.loadTireMarks();
+      if (!this.tireMarks) continue;
+      const lx = i % 2 ? -c.track : c.track, lz = front ? c.axleZ : -c.axleZ, x = v.pos.x + cos * lx + sin * lz, z = v.pos.z - sin * lx + cos * lz;
+      // vozovka se kreslí nad zemí a mostovkou, po kterých jedou kola: výška z trojúhelníků pásů, jako u posazení kol
+      const y = strength > 0 ? drawnSurface.at(x, z, this.ctx.collision.groundAt(x, z, v.pos.y + 0.3).y) + 0.012 : 0;
+      this.tireMarks.add(i, x, y, z, c.wheelWidth, strength);
+    }
+  }
+
+  private loadTireMarks(): void {
+    if (this.tireMarksLoading) return;
+    this.tireMarksLoading = true;
+    loadLate(() => import('./tireMarks')).then(
+      ({ TireMarks }) => { this.tireMarks = new TireMarks(this.ctx.scene); },
+      // další pokus až za chvíli, jinak by se při smyku opakoval každý snímek
+      (error) => { setTimeout(() => { this.tireMarksLoading = false; }, 30_000); console.warn('Stopy pneumatik se nenačetly.', error); },
+    );
+  }
+
   private drive(v: Vehicle, dt: number, slowing: boolean): void {
     if (v.kind === 'plane') return this.fly(v, dt);
     if (v.controlsLocked) return;
@@ -2319,6 +2353,7 @@ export class VehicleManager {
       const gy = boreContact?.y ?? collision.groundAt(nx, nz, v.pos.y).y;
       if (isBicycle(v.kind) && thr > 0 && v.speed > 0 && !handbrake)
         player.train('cycle', Math.min(v.speed * dt, Math.hypot(nx - v.pos.x, nz - v.pos.z)));
+      if (v.carSpec && !v.bore) this.skid(v, thr, handbrake, own);
       // Tlumení jen při klesání: při výjezdu do svahu by jinak kola zajížděla pod povrch.
       v.pos.set(nx, Math.max(gy, damp(v.pos.y, gy, 20, dt)), nz);
       const two = isTwoWheeler(v.kind);

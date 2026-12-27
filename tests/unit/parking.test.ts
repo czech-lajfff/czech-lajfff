@@ -1,9 +1,10 @@
 // Zaparkovaná auta podél ulic (#213): strany podle tagů OSM a pravidla, místa podél ulice, vzhled a model na dálku.
 import { readFileSync } from 'node:fs';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // @ts-expect-error pipeline je čisté JS bez typů
 import { parkingSides, parkingSlots, PARK_STEP } from '../../tools/lib/parking.mjs';
 import { decodeTile, encodeTile } from '../../src/data/worldCodec.mjs';
+import { ultraMode } from '../../src/render/ultraMode';
 import { parkedLook, parkedCarMesh, slotKey, slotsDiffer } from '../../src/vehicles/StreetParking';
 import { CAR_BODIES, BODY_SPECS } from '../../src/vehicles/carSpecs';
 
@@ -89,6 +90,29 @@ describe('stání: data a modely', () => {
       const low = (m: typeof near) => { let y = Infinity; for (let i = 1; i < m.pos.length; i += 3) y = Math.min(y, m.pos[i]); return y; };
       expect(low(wheels), b).toBeCloseTo(low(near), 4);
     }
+  });
+  it('model na dálku v Ultra: profil auta s nejvýš 32 trojúhelníky, plošky ven, tmavý spodek až na zem', () => {
+    vi.spyOn(ultraMode, 'active', 'get').mockReturnValue(true);
+    try {
+      for (const b of CAR_BODIES) {
+        const far = parkedCarMesh(b, 2), s = BODY_SPECS[b];
+        expect(far.verts / 3, b).toBeLessThanOrEqual(32);
+        let minY = Infinity, maxY = 0, maxX = 0, maxZ = 0, painted = 0;
+        for (let v = 0; v < far.verts; v++) {
+          const [x, y, z] = [far.pos[v * 3], far.pos[v * 3 + 1], far.pos[v * 3 + 2]];
+          minY = Math.min(minY, y); maxY = Math.max(maxY, y); maxX = Math.max(maxX, Math.abs(x)); maxZ = Math.max(maxZ, Math.abs(z));
+          painted += far.paint[v];
+          // normála míří od osy auta: bok do strany, čelo a záď podél osy, vršek nahoru
+          const out = far.nrm[v * 3] * x + far.nrm[v * 3 + 1] * (y - s.shape.sill / 2) + far.nrm[v * 3 + 2] * z;
+          expect(out, `${b} vrchol ${v}`).toBeGreaterThan(0);
+        }
+        expect(minY, b).toBeCloseTo(0, 3);
+        expect(maxY, b).toBeCloseTo(s.shape.roof, 3);
+        expect(maxX, b).toBeCloseTo(s.width / 2, 3);
+        expect(maxZ, b).toBeCloseTo(s.length / 2, 3);
+        expect(painted, b).toBeGreaterThan(0);
+      }
+    } finally { vi.restoreAllMocks(); }
   });
   it('model na dálku: 24 trojúhelníků, rozměry karoserie, lak jen na spodku', () => {
     for (const b of CAR_BODIES) {

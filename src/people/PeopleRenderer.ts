@@ -497,11 +497,11 @@ export class PeopleRenderer {
     if (this.source.has(id)) this.writePalette(id, this.source.get(id)!);
   }
 
-  // Při pevném sedu ve voze je kanál amplitudy kroku volný. Záporně v něm předáme záklon.
+  // Při pevném sedu ve voze je kanál amplitudy kroku volný. Záporně v něm předáme záklon, pod −1 sklon stehen (`SIT_LEGS`).
   private poseAmp(id: number): number {
     const s = this.slots;
     return s.state[id] === STATE.SIT && s.blend[id] === 1 && (s.aboard[id] || this.riders)
-      ? -seatLean(ARCHETYPES[s.arch[id]].body, s.scale[id], !!this.riders) : s.amp[id];
+      ? -seatLean(ARCHETYPES[s.arch[id]].body, s.scale[id], !!this.riders) : s.state[id] === STATE.SIT && s.legs[id] || s.amp[id];
   }
 
   /** poloha (na zemi pod postavou; při sezení pod pánví) a natočení (0 = obličej na +z) */
@@ -556,6 +556,9 @@ export class PeopleRenderer {
     this.slots.phase[id] = phase;
     this.slots.amp[id] = amp;
   }
+
+  /** sklon stehen sedícího ve voze (`seatLegs`), 0 = obyčejný sed; krok ho nepřepíše a platí, dokud sedí */
+  setSeatLegs(id: number, amp: number): void { this.slots.legs[id] = amp; }
 
   /** stav (chůze, běh, stání, čekání, sezení, tleskání) s prolnutím za `fade` s */
   setState(id: number, state: PersonState, fade = STATE_FADE): void {

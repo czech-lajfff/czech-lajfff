@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetMs, finished, holds, ladder, nextAdvice, recommend, settleAdvice, targetFps, worthMeasuringParts, type AdviceIn, type Measured } from '../../src/benchmark/advice';
+import { budgetMs, finished, holds, ladder, nextAdvice, recommend, settleAdvice, targetFps, worthMeasuringParts, type AdviceIn, type Measured, suggestAuto } from '../../src/benchmark/advice';
 import { browserName, gpuName, issueUrl, MAX_URL, memoryStep, reportData, reportText, systemName, type Outcome } from '../../src/benchmark/report';
 import { combine, drift, loadMs, refreshRate, summarize, type Summary } from '../../src/benchmark/stats';
 import { demandOf, heaviest, PART_IDS, readCosts, saveCosts } from '../../src/settings/graphicsParts';
@@ -282,5 +282,22 @@ describe('hlášení', () => {
     expect(url.length).toBeLessThan(MAX_URL);
     expect(url).toMatch(/^https:\/\/github\.com\/x\/y\/issues\/new\?template=benchmark\.yml/);
     expect(issueUrl('https://github.com/x/y', d, 'x'.repeat(9000)).filled).toBe(false);
+  });
+});
+
+describe('nabídka režimu Auto', () => {
+  const of = (goal: 30 | 60 | 'max', fps: number, held = true, unsteady = false): boolean => suggestAuto({ goal, held, unsteady, route: { fps } });
+  it('MacBook Neo ji nedostane: Vysoká 47 i Střední 54,6 mají nad 30 FPS rezervu', () => {
+    expect(of(30, NEO_LEVELS.high.fps)).toBe(false);
+    expect(of(60, NEO_LEVELS.medium.fps, false)).toBe(false);
+  });
+  it('slabý stroj bez rezervy ji dostane při každém cíli', () => {
+    for (const goal of [30, 60, 'max'] as const) expect(of(goal, 24, false)).toBe(true);
+    expect(of(30, 33)).toBe(true);
+  });
+  it('při cíli 30 i po nedrženém nebo kolísavém měření', () => {
+    expect(of(30, 45, false)).toBe(true);
+    expect(of(30, 45, true, true)).toBe(true);
+    expect(of(60, 90, true, true)).toBe(false);
   });
 });

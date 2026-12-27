@@ -18,14 +18,14 @@ it('ve workeru odpojí každý atribut před spojením dalšího, výstup i meze
   });
   let actual;
   try { actual = packFleet(shells, true); } finally { spy.mockRestore(); }
-  expect(live).toHaveLength(16);
+  expect(live).toHaveLength(12);
   expect(bytes()).toBe(0);
   expect(actual.models).toEqual(expected.models);
   let i = 0, output = 0, peak = 0;
   for (const kind of ['solid', 'glass'] as const) {
     expect(actual[kind].parts).toEqual(expected[kind].parts);
     const a = actual[kind].mesh, b = expected[kind].mesh;
-    for (const name of ['index', 'position', 'normal', 'uv', 'aMat', 'aLamp', 'aWindow', 'aWheel'] as const) {
+    for (const name of ['index', 'position', 'normal', 'uv', 'aInfo', 'aWheel'] as const) {
       expect(a[name].constructor).toBe(b[name].constructor);
       expect(Buffer.compare(Buffer.from(a[name].buffer as ArrayBuffer), Buffer.from(b[name].buffer as ArrayBuffer))).toBe(0);
       output += a[name].byteLength;

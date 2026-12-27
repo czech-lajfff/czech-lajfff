@@ -34,7 +34,7 @@ export default {
     ],
     databaze: 'Upravenou databázi OpenStreetMap pošleme zdarma na vyžádání:', autor: 'Autor: {{autor}}', kontakt: 'Kontakt:', soukromi: 'Soukromí', novinky: 'Novinky', stav: 'Stav projektu', dokumentace: 'Dokumentace', kod: 'Zdrojový kód', nabidka: 'Odkazy',
   },
-  novinky: { titulek: 'Novinky', popis: 'Co se den po dni mění v rané alfě virtuální simulace Česka.', uvod: 'Co se v rané alfě změnilo, den po dni. Novinky můžeš odebírat i přes', zpet: 'Zpět na úvodní stránku' },
+  novinky: { titulek: 'Novinky', popis: 'Co se vydání po vydání mění v rané alfě virtuální simulace Česka.', uvod: 'Co se v rané alfě změnilo, vydání po vydání. Novinky můžeš odebírat i přes', zpet: 'Zpět na úvodní stránku' },
   stav: {
     titulek: 'Stav projektu', popis: 'Kolik budov Prahy už v simulaci stojí, po městských částech, a jak projekt vzniká: tokeny, modely a dny.',
     uvod: 'Kolik z Prahy už v simulaci stojí a kolik práce za tím je.', platiK: 'Stav:', zpet: 'Zpět na úvodní stránku',

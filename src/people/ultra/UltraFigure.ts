@@ -20,7 +20,7 @@ import { mergeParts } from './ultraMerge';
 import { ShadeMesh, shadePart, simplify, type ShadePart } from './ultraShade';
 import { hoodiePart, hoodieSteps } from './ultraHoodie';
 import { robeMesh } from './ultraRobe';
-import { isLight, LIGHT, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHair, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
+import { isLight, LIGHT, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHairSteps, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
 import { garmentMask, ultraHairColor, ultraOutfit, type Garment, type UltraOutfit } from './ultraLook';
 import { CASTLE_COLORS, blankNormal, clothMaterial, fadeMaterial, featureMaterial, frontGap, lapelTip, guardMaterial, hairMaterial, hangDepth, seatDepth, shellMaterial, skinMaterial, tankDepth, trimMaterial, type SkirtLegs, type WearCut, type Bands, type BeardCut, type ClothStyle } from './ultraMaterials';
 import { beltHeight, UltraGearMeshes } from './ultraGear';
@@ -213,7 +213,7 @@ function shapes({ outfit: o, body }: Loaded, dims: AvatarDims, look: UltraLookIn
   const steps = function* (name: string, part: UltraPart, hide: number): Generator<void, THREE.BufferGeometry> {
     if (name.startsWith('hair-') && fur) return yield* furSteps(o.body, name, part, hide, body.parts.get('skin')!, eye);
     if (name === `hair-${o.hair}` && pulled) return edgedHair(o.body, name, part, hide, eye, body.parts.get('skin')!, dims.chinY);
-    if (name === `hair-${o.hair}` && loose) return looseHair(o.body, name, part, hide, body.parts.get('skin')!, eye, dims.chinY);
+    if (name === `hair-${o.hair}` && loose) return yield* looseHairSteps(o.body, name, part, hide, body.parts.get('skin')!, eye, dims.chinY);
     if (name === 'skin') return yield* o.bald ? maskedSteps(o.body, name, part, hide, uncovered) : hairySkinSteps(o.body, body, `hair-${o.hair}`, hide, eye, uncovered);
     return yield* trimmedSteps(o.body, name, part, hide, name === 'shoes' && low !== undefined ? low : Infinity, name === 'tee' ? tank : undefined);
   };

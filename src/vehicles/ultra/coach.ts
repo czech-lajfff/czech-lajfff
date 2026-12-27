@@ -277,7 +277,7 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
   }
 
   // ---------- výřezy pro podvozky a kola, laky po výšce ----------
-  const arches = [...(c.bogies ?? []).map((z) => [z, 1.18, c.sill + (c.look === 'band' ? 0.1 : 0.2)]), ...(c.axles ?? []).map(([z]) => [z, 0.6, 1.08])];
+  const arches = [...(c.bogies ?? []).map((z) => [z, 1.18, Math.min(c.sill + (c.look === 'band' ? 0.1 : 0.2), c.floor < 0.5 ? c.floor - 0.02 : Infinity)]), ...(c.axles ?? []).map(([z]) => [z, 0.6, 1.08])];
   for (const [patch, side] of paints) {
     let p = patch;
     const put = (part: Patch, mat: MatId) => (side ? P.patch(S, part, mat, {}, false, side as 1 | -1) : P.patch(S, part, mat));
@@ -411,16 +411,17 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
 
   function running(): void {
     for (const z of c.bogies ?? []) {
-      const gauge = 0.7175, r = c.w > 2.7 ? 0.42 : 0.31, base = c.w > 2.7 ? 1.2 : 0.92;
+      // nízkopodlažní vůz: kola i rám se musí vejít pod podlahu, jinak v kabině vyčnívají jako černé kotouče
+      const full = c.w > 2.7 ? 0.42 : 0.31, r = c.floor < 0.5 ? Math.min(full, (c.floor - 0.04) / 2) : full, gauge = 0.7175, base = c.w > 2.7 ? 1.2 : 0.92;
       for (const s of [-1, 1]) {
         for (const k of [-1, 1]) {
           const w = new THREE.CylinderGeometry(r, r, 0.12, bare ? 8 : fine ? 36 : 14); w.rotateZ(Math.PI / 2); w.translate(s * (gauge + 0.03), r, z + k * base); P.add(w, MAT.STEEL);
           if (bare) continue;
-          const f = new THREE.CylinderGeometry(r + 0.028, r + 0.028, 0.03, fine ? 36 : 14); f.rotateZ(Math.PI / 2); f.translate(s * (gauge - 0.04), r, z + k * base); P.add(f, MAT.UNDER);
+          const f = new THREE.CylinderGeometry(r + (r < full ? 0.022 : 0.028), r + (r < full ? 0.022 : 0.028), 0.03, fine ? 36 : 14); f.rotateZ(Math.PI / 2); f.translate(s * (gauge - 0.04), r, z + k * base); P.add(f, MAT.UNDER);
           const hub = new THREE.CylinderGeometry(0.1, 0.12, 0.09, 14); hub.rotateZ(Math.PI / 2); hub.translate(s * (gauge + 0.12), r, z + k * base); P.add(hub, MAT.UNDER);
         }
         P.box([0.13, 0.16, base * 2 + 0.75], [s * (gauge + 0.2), r + 0.06, z], MAT.UNDER, { r: 0.03, seg: fine ? 2 : 0 });
-        if (fine) for (const k of [-0.32, 0.32]) { const spring = new THREE.CylinderGeometry(0.075, 0.075, 0.2, 12); spring.translate(s * (gauge + 0.2), r + 0.22, z + k); P.add(spring, MAT.STEEL); }
+        if (fine && r + 0.32 < c.floor) for (const k of [-0.32, 0.32]) { const spring = new THREE.CylinderGeometry(0.075, 0.075, 0.2, 12); spring.translate(s * (gauge + 0.2), r + 0.22, z + k); P.add(spring, MAT.STEEL); }
       }
       P.box([1.3, 0.26, base * 1.4], [0, r + 0.08, z], MAT.UNDER, { seg: 0 });
       // kolejnicová brzda

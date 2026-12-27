@@ -189,7 +189,7 @@ export class LookMenu {
           <button type="button" class="secondary" data-act="random">${t('look.random')}</button>
           <button type="button" class="secondary" data-act="saved">${t('look.saved')}</button>
         </span>
-        <button type="button" data-act="close">${t(document.documentElement.classList.contains('touch') ? 'look.done.touch' : 'look.done')}</button>
+        <button type="button" data-act="close">${t(document.body.classList.contains('touch') ? 'look.done.touch' : 'look.done')}</button>
       </div>
     </div>`;
     // canvas náhledu přežije překreslení (renderer se nevytváří znovu)

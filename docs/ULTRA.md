@@ -63,7 +63,7 @@ Podrobné památky (stavebnice, sochy, povrchy, cena) popisuje [ULTRA-PAMATKY.md
 
 `src/core/autoQuality.ts` za běhu ubírá a vrací detaily, aby se drželo aspoň 30 FPS. Zapíná se v panelu FPS nebo v nastavení grafiky a uložené nastavení nemění: po vypnutí platí přesně to, co tam bylo. Okno trvá 1 s a hodnotí se 75. percentilem doby snímku, takže jednotlivé záseky nic neberou. Dvě okna nad 33,8 ms (nebo jedno nad 50 ms) uberou stupeň, 30 oken pod 27 ms ho vrátí, při velké rezervě (pod 22 ms) stačí 10 oken; po nepovedeném návratu se čekání zdvojnásobí. Když procesor potřebuje na snímek přes 28 ms, ubírá se nejdřív to, co šetří procesor. Stupně (`AUTO_STEPS`): odrazy, zastínění koutů, rozlišení, lidé a auta, dohled, stíny, záře, vyhlazování, nižší rozlišení, stromy. Modely, fasády a textury se za běhu nemění.
 
-Mezi spuštěními si Auto pamatuje stupeň (klíč `prague-life-auto`, `src/core/autoMemory.ts`); po nové verzi nebo na jiném hardwaru začíná znovu. Když je na dně a 30 s pod 30 FPS, jednou nabídne Vysokou a příští spuštění začne z úsporného základu: jemné stíny, ulice, mraky, voda, stromy, tráva, lidé, auta a vozy MHD z Ultry se nenačtou. Po třech bězích s velkou rezervou se zkusí zase plný základ. Uložené nastavení se nikdy nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
+Mezi spuštěními si Auto pamatuje stupeň (klíč `prague-life-auto`, `src/core/autoMemory.ts`); po nové verzi nebo na jiném hardwaru začíná znovu. Když je na dně a 30 s pod 30 FPS, hned přejde na úsporný základ (a začne z něj i příště); nepomůže-li ani ten dalších 30 s, jednou nabídne Vysokou. Úsporný základ: jemné stíny, ulice, mraky, voda, stromy, tráva, lidé, auta a vozy MHD z Ultry se vypnou (po dalším spuštění se ani nenačtou) a textura okolí z výšky má po dalším spuštění stranu 2048 místo nastavené. Po třech bězích s velkou rezervou se zkusí zase plný základ. Uložené nastavení se nikdy nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
 
 ## Vypínání po jednom
 
@@ -522,6 +522,9 @@ Kolo a nákladní kolo mají stojánek dole jen při stání, za jízdy je sklop
 Zaparkovaná auta kolem kamery mají v nízké, střední i vysoké úrovni kulatá kola s disky místo hranatých (`PARK_WHEELS_M` ve `StreetParking.ts`,
 nejméně do 12 m, o 180 trojúhelníků víc na auto a bez dalšího draw callu).
 
+Dál než 40 m (`PARK_NEAR_M`; plný model Ultra má do svého dosahu přednost) má zaparkované auto v Ultra místo dvou kvádrů boční profil své karoserie (kapota, šikmé sklo, střecha, záď)
+s tmavými okny a spodkem: 30 až 32 trojúhelníků místo 24, stejná sloučená geometrie. Ostatní úrovně mají dál dva kvádry.
+
 Světla dostane i vůz bez hráče, který má rychlost nad 0,3 m/s nebo `engineOn = true` (soupeř nočního závodu, taxík ve
 frontě, vůz při zásahu). Brzdová se rozsvítí jen při brzdění. Kola se mu točí podle ujeté dráhy ve všech kvalitách.
 
@@ -645,6 +648,12 @@ Fotorežim a volná kamera letadlo zase zmenší na skutečnou velikost (`setGue
 Na dotyku a gamepadu se pohled zatím nepřepíná.
 
 ## Vozy MHD
+
+Podrobný model (do 13 m od kamery) se staví jen pro druhy vozů, které jsou do 50 m, každý druh do vlastní dávky, a po 30 s
+bez takového vozu se zahodí (`transit/nearCoaches.ts`); než je hotový, kreslí se střední model. Všechny druhy naráz by na
+kartě zabraly asi 260 MB, jeden až dva druhy 25–90 MB.
+Skla všech úrovní, i podrobná (asi 25 MB), zůstávají v základní dávce: průhledné plochy se řadí zezadu dopředu jen uvnitř
+jedné dávky, a proto dávky po druzích kreslí jen neprůhledné díly.
 
 Doplněk `mhd` (`src/transit/UltraTransit.ts`, `src/vehicles/ultra/coach.ts`, rozměry v `coachTypes.ts`) kreslí tramvaje,
 autobusy, trolejbusy, vlaky a historickou soupravu po článcích. Článkové vozy se lámou podle koleje, v zastávce otevírají

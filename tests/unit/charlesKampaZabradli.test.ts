@@ -61,9 +61,10 @@ function heightOnLines(lines: Bridges['kampaRailLines'], x: number, z: number) {
   return { d: best, y };
 }
 
-preparedTest('Zábradlí schodů na Kampu leží na fotografovaných čarách a vejde se do rozpočtu', 2, function* () {
-  const { world, terrain } = loadTerrain();
-  yield;
+// Terén s korytem se na pomalém runneru připravuje přes pět sekund, proto patří k načtení souboru.
+const { world, terrain } = loadTerrain();
+
+preparedTest('Zábradlí schodů na Kampu leží na fotografovaných čarách a vejde se do rozpočtu', 1, function* () {
   const bridges = new Bridges(charlesNear(world), terrain);
   yield;
   const runs = bridges.kampaStairs;

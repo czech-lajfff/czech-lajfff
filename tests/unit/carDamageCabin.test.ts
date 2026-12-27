@@ -1,4 +1,5 @@
 // Po nárazu zůstává vnitřek auta Ultra na místě: ruce řidiče se drží volantu, který promáčklina jinak posune k němu.
+import { carInfo } from './carInfo';
 import { ShaderLib, type BatchedMesh, type MeshStandardMaterial } from 'three';
 import { expect, it, vi } from 'vitest';
 import { INNER } from '../../src/vehicles/ultra/parts';
@@ -7,7 +8,7 @@ import { UltraCars } from '../../src/vehicles/ultra/UltraCars';
 vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({ width: 1 }) }) }) });
 
 it('promáčklina vynechá díly vnitřku a volant mezi ně patří', () => {
-  const shell = packShell('ambulance', 'near'), cars = new UltraCars(packFleet([shell])), { aMat, aWheel } = shell.solid;
+  const shell = packShell('ambulance', 'near'), cars = new UltraCars(packFleet([shell])), { aInfo, aWheel } = shell.solid, aMat = carInfo(aInfo, 0);
   for (const mesh of cars.group.children as BatchedMesh[]) {
     const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
     const material = mesh.material as MeshStandardMaterial;

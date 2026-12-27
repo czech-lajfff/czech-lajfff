@@ -346,9 +346,9 @@ export const frontUniforms = (wear?: WearCut): Uniforms => ({
 /** posune předek ve vertex shaderu obrazu (`lit`: i normála a `vFrontX`) nebo stínu */
 function frontVertex(sh: { vertexShader: string; uniforms: Uniforms }, wear: WearCut, lit: boolean): void {
   if (!lit) Object.assign(sh.uniforms, frontUniforms(wear));
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${FRONT_SHIFT}${lit ? '\nvarying float vFrontX;' : '\nattribute vec4 aMeta;'}`)
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${FRONT_SHIFT}${lit ? '\nvarying float vFrontX;\nvarying float vLapel;\nvarying vec3 vCoat;' : '\nattribute vec4 aMeta;'}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-  { vec3 turned = normal; frontShift(position, normal, aMeta.x, aMeta.w, transformed, turned); }${lit ? '\n  vFrontX = transformed.x;' : ''}`);
+  { vec3 turned = normal; frontShift(position, normal, aMeta.x, aMeta.w, transformed, turned); }${lit ? `\n  vFrontX = transformed.x; vLapel = abs(aMeta.x - ${PART.DETAIL}.0) < 0.5 ? aMeta.w : 0.0; vCoat = uAvatarPal[${PART.TOP}];` : ''}`);
   if (lit) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
   if (uLapels > 0.5) { vec3 moved = position; frontShift(position, normal, aMeta.x, aMeta.w, moved, objectNormal); objectNormal = normalize(objectNormal); }`);
 }
@@ -375,6 +375,8 @@ uniform vec2 uWearAt;
 uniform float uClosed;
 uniform float uLapels;
 varying float vFrontX;
+varying float vLapel;
+varying vec3 vCoat;
 float relief = 0.0;
 // pruhy 0/1 s podílem duty; tenčí než bod obrazu splynou do průměru
 float wearBars(float a, float duty) {
@@ -407,6 +409,8 @@ const WEAR_COLOR = `{
       }
     }
     // Obě vrstvy se spočítají všude a podmínka vybere: derivace v pruzích by pod ní nebyly na okraji klop definované.
+    // límec s klopami (viz markLapels) patří bundě nebo kabátu, ne košili pod nimi
+    if (inner && vLapel > 0.5) { inner = false; base = vCoat; dl = mix(dl, 1.0, 0.5); }
     vec3 outer = base;
     float worn = dl;
     if (uWear.y > -0.5) {
@@ -644,6 +648,16 @@ void skirtPanel(inout vec3 p, vec3 hip, vec3 along, float len, vec3 far, float h
   p.y = mix(p.y, min(p.y, hip.y + along.y * min(s, len) - 0.6 * far.x), hangs);
 }`;
 /**
+ * Látka sukně vsedě leží na sedáku ve výšce `seat`. Na sedadle vyšším, než je sed postavy, klesají stehna ke kolenům
+ * pod jeho rovinu: mez pak klesá s nimi, jinak by lem zůstal nahoře a stehna by jím prošla.
+ */
+export const SKIRT_SEAT = `
+void skirtSeat(inout vec3 p, vec3 hip, vec3 along, float len, float seat, float sits) {
+  float s = (p.x - hip.x) * along.x + (p.y - hip.y) * along.y + (p.z - hip.z) * along.z;
+  float low = seat + min(0.0, along.y) * clamp(s, 0.0, len);
+  p.y = mix(p.y, max(p.y, low - 0.05 * (low - p.y)), sits);
+}`;
+/**
  * Sukně při kroku je napnutá: vpředu i vzadu vede rovně od jednoho stehna k druhému. `x`, `z` = místo v klidové póze, `ahead` =
  * o kolik je v jeho výšce levé stehno před pravým, `leg` = osa nohy, `thick` = poloměr stehna (m). `share` = podíl levého a pravého stehna.
  * Čím delší krok, tím víc se látka opírá o vnitřní stranu přední nohy a od zadní odstává; vzadu naopak.
@@ -703,7 +717,11 @@ const LAP_HEM = `
         skirtPanel(transformed, hipOwn, alongOwn, uSkirtLen, uSkirtFar, aHang * sits * upright);
       #endif
       float seat = (bindMatrixInverse * getBoneMatrix(${BONE.PELVIS}.0) * bindMatrix * vec4(0.0, uSeat.x, uSeat.y, 1.0)).y - uSeat.z + 0.014;
-      transformed.y = mix(transformed.y, max(transformed.y, seat - 0.05 * (seat - transformed.y)), sits);
+      #ifdef SKIRT_LEGS
+        skirtSeat(transformed, hipOwn, alongOwn, uSkirtLen, seat, sits);
+      #else
+        transformed.y = mix(transformed.y, max(transformed.y, seat - 0.05 * (seat - transformed.y)), sits);
+      #endif
     }
   }
 #endif`;
@@ -724,7 +742,7 @@ function seatVertex(sh: { vertexShader: string; uniforms: Record<string, THREE.I
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uSeat;\nuniform float uSeatSide;');
   if (seat.legs) {
     sh.uniforms.uSkirtLen = { value: seat.legs.len }; sh.uniforms.uSkirtNear = { value: new THREE.Vector3(...seat.legs.near) }; sh.uniforms.uSkirtFar = { value: new THREE.Vector3(...seat.legs.far) };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#define SKIRT_LEGS\nuniform float uSkirtLen;\nuniform vec3 uSkirtNear;\nuniform vec3 uSkirtFar;\nattribute float aHang;' + SKIRT_DRAPE + SKIRT_PANEL + SKIRT_TAUT)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#define SKIRT_LEGS\nuniform float uSkirtLen;\nuniform vec3 uSkirtNear;\nuniform vec3 uSkirtFar;\nattribute float aHang;' + SKIRT_DRAPE + SKIRT_PANEL + SKIRT_SEAT + SKIRT_TAUT)
       .replace('#include <skinbase_vertex>', TAUT_BONES).replace('#include <skinnormal_vertex>', reweigh('tautWeight', 'skinnormal_vertex')).replace('#include <skinning_vertex>', reweigh('tautWeight', 'skinning_vertex'));
   }
   const at = lap ? LAP_BACK : seat.legs ? reweigh('tautWeight', 'skinning_vertex') : '#include <skinning_vertex>';

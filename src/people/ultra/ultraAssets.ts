@@ -9,7 +9,7 @@ import { roundBust } from './ultraBust';
 import { bodyCaches, disposeWith } from './ultraBuild';
 import { fitHead } from './ultraGear';
 import { garmentMask } from './ultraLook';
-import { INNER_HAIR, withStrands } from './ultraHairStrands';
+import { INNER_HAIR, strandSteps, withStrands } from './ultraHairStrands';
 import { splitFingertips } from './ultraFingers';
 import { joinCoat } from './ultraCoat';
 import { evenShares, setWeights } from './ultraWeights';
@@ -602,20 +602,36 @@ export function* hairySkinSteps(body: string, data: UltraBodyData, hair: string,
 /**
  * Rozpuštěné vlasy: okraj kolem obličeje i konce prořídnou po vláscích a přibudou volné prameny (ultraHairStrands.ts).
  */
-export function looseHair(body: string, name: string, part: UltraPart, mask: number, skin: UltraPart, eye: readonly number[], chin: number): THREE.BufferGeometry {
+export const looseHair = (...a: Parameters<typeof looseHairSteps>): THREE.BufferGeometry => atOnce(looseHairSteps(...a));
+export function* looseHairSteps(body: string, name: string, part: UltraPart, mask: number, skin: UltraPart, eye: readonly number[], chin: number): Generator<void, THREE.BufferGeometry> {
   const key = `${body}:${name}:${mask}:loose`;
   const cached = variants.get(key);
   if (cached) return cached;
   const src = maskedGeometry(body, name, part, mask);
+  yield;
   const at = src.getAttribute('position'), edge = hairEdge(at, src.getIndex()!.array, eye, true);
   // v řidší síti by okraje pramenů na temeni prořídly přes celý velký trojúhelník: nahoře zůstávají plné
   if (isLight(body)) for (let i = 0; i < at.count; i++) if (at.getY(i) > eye[1] + 0.07 && at.getZ(i) < eye[2] - 0.055) edge[i] = 255;
   // jinde by přes ten trojúhelník prosvítalo čelo jako řada teček: okraj u obličeje je plný, řídnou jen konce pod bradou
   if (isLight(body)) for (let i = 0; i < edge.length; i++) edge[i] = Math.max(edge[i], at.getY(i) > chin ? INNER_HAIR : 140);
-  const g = withStrands(src, edge, fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), name === 'hair-bob', isLight(body));
+  yield;
+  const g = yield* strandSteps(src, edge, fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), name === 'hair-bob', isLight(body));
+  // mezitím mohl stejný účes dokončit někdo jiný
+  const other = variants.get(key);
+  if (other) return other;
+  if (!isLight(body)) solidCrown(g, at, eye);
   g.userData.shared = true;
   variants.set(key, g);
   return g;
+}
+/** jak hluboko pod vrcholem účesu (m) se prameny neředí */
+const CROWN_SOLID = 0.02;
+/** na temeni se prameny scházejí okraji a pod nimi není další vrstva: proříděné tam dělaly tmavou díru */
+function solidCrown(g: THREE.BufferGeometry, hair: Points & { count: number }, eye: readonly number[]): void {
+  const edge = g.getAttribute('aEdge');
+  let top = -Infinity;
+  for (let i = 0; i < hair.count; i++) top = Math.max(top, hair.getY(i));
+  for (let i = 0; i < hair.count; i++) if (hair.getY(i) > top - CROWN_SOLID && hair.getZ(i) < eye[2] - 0.055) edge.setX(i, INNER_HAIR / 255);
 }
 /**
  * Stažené vlasy: `aEdge` roste od hranice u obličeje dovnitř (200 = plné vlasy), shader tam účes prořídne po vláscích, aby

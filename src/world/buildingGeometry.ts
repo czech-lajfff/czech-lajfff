@@ -993,8 +993,9 @@ function addOriel(gb: Builder, ax: number, az: number, bx: number, bz: number, n
   const S = (u: number, d: number, y: number, x: number, yy: number, z: number) => V(u, d, y, x, yy, z, u + d, y - base, ARCADE_WALL);
   gb.setColor(tmpG.copy(facade).lerp(WHITE, 0.3));
   // čelo s okny a boky (bez oken)
-  const w = snapFacade(W), v0 = y0 - base, v1 = y1 - base;
-  facingQuad(gb, V(0, ORIEL_D, y0, nx, 0, nz, 0, v0, w, pack), V(W, ORIEL_D, y0, nx, 0, nz, W, v0, w, pack), V(W, ORIEL_D, y1, nx, 0, nz, W, v1, w, pack), V(0, ORIEL_D, y1, nx, 0, nz, 0, v1, w, pack), nx, 0, nz);
+  // Shader střední kvality kreslí okna jen na zdi od MIN_WINDOW_WALL, užší čelo proto rozpočítá jedno okno na tuto délku.
+  const w = Math.max(MIN_WINDOW_WALL, snapFacade(W)), v0 = y0 - base, v1 = y1 - base;
+  facingQuad(gb, V(0, ORIEL_D, y0, nx, 0, nz, 0, v0, w, pack), V(W, ORIEL_D, y0, nx, 0, nz, w, v0, w, pack), V(W, ORIEL_D, y1, nx, 0, nz, w, v1, w, pack), V(0, ORIEL_D, y1, nx, 0, nz, 0, v1, w, pack), nx, 0, nz);
   for (const [u, s] of [[0, -1], [W, 1]]) {
     const sx = ex * s, sz = ez * s;
     facingQuad(gb, S(u, 0, y0, sx, 0, sz), S(u, ORIEL_D, y0, sx, 0, sz), S(u, ORIEL_D, y1, sx, 0, sz), S(u, 0, y1, sx, 0, sz), sx, 0, sz);

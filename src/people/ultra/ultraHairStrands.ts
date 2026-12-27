@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../core/util';
 import { BONE } from '../../player/avatarPose';
 import type { HeadFit } from './ultraGear';
+import { atOnce } from './ultraPace';
 
 interface Strand { /** natočení stužky kolem vlastní osy */ roll: number; at: (k: number) => THREE.Vector3; out: THREE.Vector3; width: number; /** jak velkou část šířky stužky vlásek vyplní */ fill: number }
 const FULL = { hairs: 60, steps: 7 }, LIGHT = { hairs: 14, steps: 4 }, PULLED = { hairs: 30, steps: 7 };
@@ -44,7 +45,9 @@ function overHair(pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
 }
 
 /** účes doplněný o stužky; `edge` = okraj účesu (0) až plné vlasy (255) z `hairEdge` */
-export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: HeadFit, bob: boolean, light = false, /** vlasy stažené dozadu: bez vln a jen pár vlásků */ pulled = false): THREE.BufferGeometry {
+export const withStrands = (...a: Parameters<typeof strandSteps>): THREE.BufferGeometry => atOnce(strandSteps(...a));
+/** po částech: na stavbu jednoho účesu je toho moc na jeden snímek */
+export function* strandSteps(src: THREE.BufferGeometry, edge: Uint8Array, fit: HeadFit, bob: boolean, light = false, /** vlasy stažené dozadu: bez vln a jen pár vlásků */ pulled = false): Generator<void, THREE.BufferGeometry> {
   const { hairs, steps: STEPS } = light ? LIGHT : pulled ? PULLED : FULL;
   const pos = src.getAttribute('position'), nor = src.getAttribute('normal'), index = src.getIndex()!.array, r = mulberry32(bob ? 77 : 41);
   const list: Strand[] = [], v = new THREE.Vector3(), n = new THREE.Vector3(), down = new THREE.Vector3(), u = fit.eyeX;
@@ -60,12 +63,14 @@ export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: He
     if (pulled) down.set((r() - 0.5) * 0.8, 0.5, -1); else down.set(r() - 0.5, -1.1, (r() - 0.65) * 1.2); down.addScaledVector(n, -down.dot(n));
     if (down.lengthSq() < 0.02) continue;
     down.normalize();
-    const from = v.clone(), dir = down.clone(), out = n.clone(), len = (0.03 + 0.045 * r()) * (pulled ? 0.6 : 1), lift = 0.001 + 0.006 * r() ** 2, round = len * len * 5;
+    const from = v.clone(), dir = down.clone(), out = n.clone(), len = (0.03 + 0.045 * r()) * (pulled ? 0.6 : 1), lift = (0.001 + 0.006 * r() ** 2) * (pulled ? 0.2 : 1), round = len * len * (pulled ? 9 : 5);
     const hair: Strand = { roll: (r() - 0.5) * 0.9, at: (k) => from.clone().addScaledVector(dir, len * k).addScaledVector(out, lift * Math.sin(Math.PI * Math.min(1, k * 0.8)) - round * k * k), out, width: 0.005, fill: 0.14 + 0.1 * r() };
     if (pulled || onHair(v) && onHair(hair.at(0.55)) && onHair(hair.at(1))) list.push(hair); // žádný nesmí sjet z účesu na čelo
   }
+  yield;
   // na temeni by z vlásku s mizejícími konci zbyl oblouk vznášející se nad hlavou; vynechává se až tady, ať ostatní zůstanou, kde byly
   if (!pulled) { const above = overHair(pos, index, head); for (let q = list.length - 1; q >= 0; q--) if (above(list[q])) list.splice(q, 1); }
+  yield;
   // prameny u spánků: od vlasové hranice před ucho; čelem ani přes tvář nevedou, vypadaly by tam jako škrábance
   const angle = (i: number) => Math.atan2(Math.abs(pos.getX(i)), pos.getZ(i) - fit.z);
   const front = used.filter((i) => edge[i] === 0 && pos.getY(i) > fit.eye + 0.01 && angle(i) > 0.85 && angle(i) < 1.25);
@@ -82,6 +87,7 @@ export function withStrands(src: THREE.BufferGeometry, edge: Uint8Array, fit: He
     // pramen, který by vedl přes čelo nebo tvář, se vynechá
     if ([0, 0.3, 0.55, 0.8, 1].every((k) => onHair(strand.at(k)))) list.push(strand);
   }
+  yield;
   const per = (STEPS + 1) * 2, base = pos.count, count = base + list.length * per, g = new THREE.BufferGeometry();
   const grown = new Map<string, THREE.BufferAttribute>();
   for (const [k, a] of Object.entries(src.attributes)) {

@@ -65,9 +65,23 @@ describe('vozy MHD Ultra', () => {
       expect(driverX(c), key).toBe(c.axles ? 0.55 : 0);
       if (!c.axles) continue;
       const m = packCoach(key, 'near').solid, wheel = [Infinity, -Infinity];
-      for (let i = 0; i < m.aMat.length; i++) if (m.aMat[i] === MAT.TRIM_SOFT && m.position[i * 3 + 2] > c.half - 1 && m.position[i * 3 + 2] < c.half - 0.5 && Math.abs(m.position[i * 3]) < 0.9) { wheel[0] = Math.min(wheel[0], m.position[i * 3]); wheel[1] = Math.max(wheel[1], m.position[i * 3]); }
+      for (let i = 0; i < m.position.length / 3; i++) if (m.aInfo[i * 4] === MAT.TRIM_SOFT && m.position[i * 3 + 2] > c.half - 1 && m.position[i * 3 + 2] < c.half - 0.5 && Math.abs(m.position[i * 3]) < 0.9) { wheel[0] = Math.min(wheel[0], m.position[i * 3]); wheel[1] = Math.max(wheel[1], m.position[i * 3]); }
       expect((wheel[0] + wheel[1]) / 2, `${key}: osa volantu`).toBeCloseTo(driverX(c), 1);
       for (const p of [...coachSeats(c, true), ...coachPlaces(c)]) expect(p.z, key).toBeLessThan(c.half - 1.7);
+    }
+  }, 60_000);
+
+  it('nízkopodlažní tramvaj: podvozek nevyčnívá nad podlahu kabiny', () => {
+    const low = Object.entries(COACHES).filter(([, c]) => c.bogies?.length && c.floor < 0.5);
+    expect(low.length).toBeGreaterThan(0);
+    for (const [key, c] of low) {
+      const m = packCoach(key, 'mid').solid;
+      let top = 0;
+      for (let i = 0; i < m.position.length / 3; i++) {
+        const x = Math.abs(m.position[i * 3]), z = m.position[i * 3 + 2];
+        if ((m.aInfo[i * 4] & 127) === MAT.UNDER && x < 1.05 && c.bogies!.some((b) => Math.abs(z - b) < 1.4)) top = Math.max(top, m.position[i * 3 + 1] < 1 ? m.position[i * 3 + 1] : 0);
+      }
+      expect(top, key).toBeLessThanOrEqual(c.floor + 0.001);
     }
   }, 60_000);
 
@@ -76,7 +90,7 @@ describe('vozy MHD Ultra', () => {
       if (!parts || !COACHES[parts[0].key].axles) continue;
       const first = parts[0].key, last = parts[parts.length - 1].key, ink = (key: string, end: 1 | -1) => {
         const m = packCoach(key, 'mid').solid, found = new Set<number>();
-        for (let i = 0; i < m.aMat.length; i++) if (m.position[i * 3 + 2] * end > COACHES[key].half - 0.6) found.add(m.aMat[i]);
+        for (let i = 0; i < m.position.length / 3; i++) if (m.position[i * 3 + 2] * end > COACHES[key].half - 0.6) found.add(m.aInfo[i * 4]);
         return found;
       };
       expect(ink(first, 1).has(MAT.PLATE), `${kind} vpředu`).toBe(true);

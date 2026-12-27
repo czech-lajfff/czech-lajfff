@@ -459,8 +459,9 @@ export function stateAngle(state: number, limb: number, k: number, phase: number
       return 0.28 * Math.sin(p * 1.4);
     }
     if (state === STATE.SIT || state === STATE.DRIVE) {
-      if (k > 0.5) return 1.5;
-      return -1.5;
+      const legs = state === STATE.SIT && amp < -1 ? amp + SIT_LEGS : 0;
+      if (k > 0.5) return 1.5 - legs;
+      return legs - 1.5;
     }
     if (state === STATE.DOWN) {
       if (k > 0.5) return 0.72;
@@ -503,7 +504,7 @@ export function stateAngle(state: number, limb: number, k: number, phase: number
   }
   if (state === STATE.SIT) {
     if (k > 1.5) return 0.35;
-    if (k > 0.5) return -0.89;
+    if (k > 0.5) return -0.89 + (amp < -1 ? amp + SIT_LEGS : 0);
     return -0.21 - 0.01 * Math.sin(phase);
   }
   if (state === STATE.DOWN) {
@@ -652,7 +653,7 @@ export function poseParams(table: ArrayLike<number>, body: number, pose: Pose, o
     out[limb * 2] = linkAngle(link, limb, 0)!; out[limb * 2 + 1] = linkAngle(link, limb, 1)!; out[8 + limb] = linkAngle(link, limb, 2)!;
   }
   out[12] = blendSit(prev, cur, t);
-  out[27] = cur === STATE.SIT ? Math.min(amp, 0) : 0;
+  out[27] = cur === STATE.SIT && amp > -1 ? Math.min(amp, 0) : 0;
   out[26] = link || st.hold || st.carry ? 0 : (prev === STATE.SIT ? 1 - t : 0) + (cur === STATE.SIT ? t : 0);
   out[13] = bodyLean(prev, cur, t, ph);
   const drop = bodyDrop(prev, cur, t, ph);
@@ -849,6 +850,12 @@ function rotXZ(v: number[], cx: number, cz: number, a: number): void {
 export function seatHeight(table: ArrayLike<number>, body: number, scale = 1): number {
   return table[(body * PIVOTS_PER_ARCH + 2) * 4 + 2] * 0.85 * scale;
 }
+
+/**
+ * Sezení ve voze (STATE.SIT) nese v amplitudě kroku buď záklon trupu (−1 až 0), nebo sklon stehen t (rad) jako t − SIT_LEGS:
+ * holeně zůstanou svislé, ruce klesnou se stehny a chodidla se dostanou na podlahu i na sedadle vyšším nebo nižším, než je sed postavy.
+ */
+export const SIT_LEGS = 2;
 
 /** amplituda kyčle při chůzi (rad; `stateAngle`, STATE.WALK) */
 export const WALK_HIP = 0.45;
@@ -1156,8 +1163,9 @@ float peopleStateAngle(float st, float limb, float k, float ph, float amp, float
       return 0.28 * sin(p * 1.4);
     }
     if (st == ${glslNum(STATE.SIT)} || st == ${glslNum(STATE.DRIVE)}) {
-      if (k > 0.5) return 1.5;
-      return -1.5;
+      float legs = (st == ${glslNum(STATE.SIT)} && amp < -1.0) ? amp + ${glslNum(SIT_LEGS)} : 0.0;
+      if (k > 0.5) return 1.5 - legs;
+      return legs - 1.5;
     }
     if (st == ${glslNum(STATE.DOWN)}) {
       if (k > 0.5) return 0.72;
@@ -1200,7 +1208,7 @@ float peopleStateAngle(float st, float limb, float k, float ph, float amp, float
   }
   if (st == ${glslNum(STATE.SIT)}) {
     if (k > 1.5) return 0.35;
-    if (k > 0.5) return -0.89;
+    if (k > 0.5) return -0.89 + (amp < -1.0 ? amp + ${glslNum(SIT_LEGS)} : 0.0);
     return -0.21 - 0.01 * sin(ph);
   }
   if (st == ${glslNum(STATE.DOWN)}) {
@@ -1422,7 +1430,7 @@ void peoplePose(float code, float sc, float t, float ph, float amp, inout vec3 p
     p.y += fold * max(0.0, lg.x + over * (lg.x - lg.z) * front - p.y);
   }
   p.y = p.y - sit * (lg.x - lg.z);
-  if (sb == ${glslNum(STATE.SIT)} && amp < 0.0) p.z += amp * clamp(p.y - lg.z, 0.0, 0.44 * lg.x);
+  if (sb == ${glslNum(STATE.SIT)} && amp < 0.0 && amp > -1.0) p.z += amp * clamp(p.y - lg.z, 0.0, 0.44 * lg.x);
   if (sport > 0.0) {
     float roll = wa * peopleRoll(sa, ph, amp) + wb * peopleRoll(sb, ph, amp);
     peopleRotXY(p, lg.x, roll);

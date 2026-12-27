@@ -104,7 +104,7 @@ it('chodec dá sanitce přednost podle přepínače majáku nezávisle na sirén
 
 it('záře v Ultra sedí na rampě podrobného modelu', () => {
   for (const body of ['ambulance', 'police', 'fire', 'responseVan'] as const) {
-    const spec = BODY_SPECS[body], g = carShell(spec, DETAIL.far).body, p = g.attributes.position, mat = g.attributes.aMat;
+    const spec = BODY_SPECS[body], g = carShell(spec, DETAIL.far).body, p = g.attributes.position, mat = g.attributes.aInfo;
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < p.count; i++) if (mat.getX(i) === MAT.BEACON && Math.abs(p.getZ(i) - spec.beacon!.z) < 0.2) {
       lo = Math.min(lo, p.getY(i)); hi = Math.max(hi, p.getY(i));

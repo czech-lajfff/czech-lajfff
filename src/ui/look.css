@@ -42,7 +42,9 @@ body:has(#look-menu:not(.hidden)) .credits { visibility: hidden; }
 .menu-panel .look-uniform-option.on { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
 .menu-panel .look-uniform-option:disabled { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .look-uniform-option small { color: var(--muted); font-size: .8125rem; line-height: 1.3; font-weight: 400; }
-.look-panel .menu-hint { grid-area: 4 / 1 / 5 / 3; margin: .75rem 0 0; }
+/* nápověda k otáčení; upozornění `.look-plain` mezi volbami se na telefonu skrývat nesmí */
+.look-panel > .menu-hint { grid-area: 4 / 1 / 5 / 3; margin: .75rem 0 0; }
+.look-plain { margin: 0 0 .75rem; }
 .look-panel .menu-buttons { grid-area: 5 / 1 / 6 / 3; margin-top: .75rem; }
 .look-left { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-left [aria-disabled=true] { opacity: .5; cursor: default; }
@@ -58,7 +60,7 @@ body:has(#look-menu:not(.hidden)) .credits { visibility: hidden; }
   .look-tabs { gap: 2px; }
   .menu-panel .look-tabs button { padding-inline: 4px; font-size: .875rem; }
   .look-controls { grid-area: 4 / 1; }
-  .look-panel .menu-hint { display: none; }
+  .look-panel > .menu-hint { display: none; }
   .look-panel .menu-buttons { grid-area: 5 / 1; margin-top: .5rem; gap: 6px; }
   .look-panel .menu-buttons [data-act=close] { flex: 1 0 100%; }
   .look-panel .look-left { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
@@ -66,7 +68,7 @@ body:has(#look-menu:not(.hidden)) .credits { visibility: hidden; }
 }
 @media (max-height: 500px) {
   .look-panel h2 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
-  .look-panel .menu-hint { display: none; }
+  .look-panel > .menu-hint { display: none; }
   .look-tabs { gap: 2px; margin-bottom: .375rem; }
   .menu-panel .look-tabs button { padding-inline: 4px; font-size: .875rem; }
   .look-panel .menu-buttons { margin-top: .5rem; }

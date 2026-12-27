@@ -27,8 +27,14 @@ carFlags = texelFetch(uCarDamage, ivec2(carDamageId, 2), 0);`
     : 'carDent = uCarDent; carNormal = uCarNormal; carFlags = uCarFlags;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
+// Ultra má svítilnu a okno spolu s materiálem v aInfo (ultra/carMaterials.ts)
+#ifdef CAR_INFO
+#define aLamp aInfo.y
+#define aWindow aInfo.z
+#else
 attribute float aLamp;
 attribute float aWindow;
+#endif
 varying float vCarLampBroken;
 varying float vCarBrokenMask;
 varying float vCarSoot;
