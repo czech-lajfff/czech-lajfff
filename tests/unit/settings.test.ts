@@ -199,3 +199,13 @@ describe('nastavení: úložiště', () => {
     expect(loadSettings(null, 'medium').quality).toBe('medium');
   });
 });
+
+describe('přehledové textury', () => {
+  it('Nízká 2048, ostatní úrovně 4096; uložit jde jen 2048 nebo 4096', () => {
+    for (const [q, p] of Object.entries(QUALITY_PRESETS)) expect(p.farTexturePx).toBe(q === 'low' ? 2048 : 4096);
+    // starší uložená Nízká položku nemá a dostane ji z předvolby
+    expect(migrateSettings({ v: SETTINGS_VERSION, quality: 'low' }).farTexturePx).toBe(2048);
+    expect(migrateSettings({ farTexturePx: 2048 }).farTexturePx).toBe(2048);
+    expect(migrateSettings({ farTexturePx: 1234 }).farTexturePx).toBe(4096);
+  });
+});

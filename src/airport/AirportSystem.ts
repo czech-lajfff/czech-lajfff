@@ -57,7 +57,7 @@ export class AirportSystem {
     airportPartSteps: typeof import('./airportGeometry').airportPartSteps;
   } | null = null;
 
-  constructor(private ctx: GameCtx, private vehicles: VehicleManager, private dataUrl: string, private cityTerrain: TerrainData, cityBuildings: Buildings, private interiors: Interiors, private setWaypoint: (w: Waypoint | null) => void, getBalloonWeather: () => BalloonWeather) {
+  constructor(private ctx: GameCtx, private vehicles: VehicleManager, private dataUrl: string, private cityTerrain: TerrainData, cityBuildings: Buildings, private interiors: Interiors, private setWaypoint: (w: Waypoint | null) => void, getBalloonWeather: () => BalloonWeather, regionTexturePx?: number) {
     const waterLevelAsl = cityTerrain.waterLevelAsl;
     this.farMat = regionFarMaterial(cityBuildings.night);
     this.region = new Region(ctx.terrain, dataUrl, async () => {
@@ -68,7 +68,7 @@ export class AirportSystem {
       ctx.scene.add(buildings.group);
       this.buildings = buildings;
       this.graphics = { Airport, airportPartSteps };
-    });
+    }, regionTexturePx);
     this.hud = new FlightHud(waterLevelAsl);
     this.balloon = new BalloonRide(ctx, vehicles, getBalloonWeather);
     this.region.onReady.push(() => this.onRegion());

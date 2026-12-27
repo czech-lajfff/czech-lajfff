@@ -783,9 +783,12 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     this.uploads.push({ target, data: new Uint8Array(bytes), px, row: 0, channels, done: () => done(target.texture) });
   }
 
+  /** vlastní místo v `texCache`: přehled ve 2048 px by jinak psal do textury detailu okolí */
+  private static readonly OVERVIEW_SLOT = 5;
+
   setOverview(tex: GroundTex, rect: Rect): void {
     this.overviewPx = tex.px;
-    this.queueUpload(tex.rgba, tex.px, 0, (t) => {
+    this.queueUpload(tex.rgba, tex.px, Terrain.OVERVIEW_SLOT, (t) => {
       this.uniforms.uOverview.value = t;
       (this.uniforms.uOvRect.value as THREE.Vector4).set(rect.minX, rect.minZ, rect.maxX - rect.minX, rect.maxZ - rect.minZ);
     });
@@ -795,7 +798,7 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
 
   /** domaluje čtverec přehledu od bodu [x, y]; mipmapy se přepočtou až po posledním */
   patchOverview({ rgba, px, x, y, last }: { rgba: ArrayBuffer; px: number; x: number; y: number; last: boolean }): void {
-    this.patches.push({ target: this.stripTexture(this.overviewPx, 0), data: new Uint8Array(rgba), px, row: 0, channels: 4, x, y, last });
+    this.patches.push({ target: this.stripTexture(this.overviewPx, Terrain.OVERVIEW_SLOT), data: new Uint8Array(rgba), px, row: 0, channels: 4, x, y, last });
   }
   private overviewPx = 0;
 

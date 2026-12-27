@@ -59,6 +59,10 @@ ultraMode.register({
 
 Podrobné památky (stavebnice, sochy, povrchy, cena) popisuje [ULTRA-PAMATKY.md](ULTRA-PAMATKY.md).
 
+## Režim Auto (30 FPS)
+
+`src/core/autoQuality.ts` za běhu ubírá a vrací detaily, aby se drželo aspoň 30 FPS. Zapíná se v panelu FPS nebo v nastavení grafiky a uložené nastavení nemění: po vypnutí platí přesně to, co tam bylo. Okno trvá 1 s a hodnotí se 75. percentilem doby snímku, takže jednotlivé záseky nic neberou. Dvě okna nad 33,8 ms (nebo jedno nad 50 ms) uberou stupeň, 30 oken pod 27 ms ho vrátí, při velké rezervě (pod 22 ms) stačí 10 oken; po nepovedeném návratu se čekání zdvojnásobí. Když procesor potřebuje na snímek přes 28 ms, ubírá se nejdřív to, co šetří procesor. Stupně (`AUTO_STEPS`): odrazy, zastínění koutů, rozlišení, lidé a auta, dohled, stíny, záře, vyhlazování, nižší rozlišení, stromy. Modely, fasády a textury se za běhu nemění. Na slabém zařízení zatím nic z toho nikdo nezměřil.
+
 ## Vypínání po jednom
 
 Každý prvek Ultra je v registru `ULTRA_PARTS` (`src/settings/graphicsParts.ts`): skupina, odhad ceny (0–3) a zda se změna

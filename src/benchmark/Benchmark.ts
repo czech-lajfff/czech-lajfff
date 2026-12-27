@@ -93,7 +93,7 @@ class Benchmark {
     this.on('start', () => { void this.run(); });
     this.on('back', this.leave);
     this.on('safe', () => {
-      saveSettings(safeStorage(), { ...applyPreset(this.original, safe!.quality), language: this.game.settings.language, qualityChosen: true });
+      saveSettings(safeStorage(), { ...applyPreset(this.original, safe!.quality), language: this.game.settings.language, qualityChosen: true, autoQuality: false });
       saveFalls(safeStorage(), NO_FALLS);
       this.leave();
     });
@@ -161,7 +161,7 @@ class Benchmark {
       <button class="secondary" data-act="report">${t('bench.report')}</button></div>`);
     this.on('apply', () => {
       const off = PART_IDS.filter((id) => o.graphics.ultraOff.includes(id));
-      saveSettings(safeStorage(), { ...this.original, language: this.game.settings.language, ...o.graphics, ultraOff: off, quality: o.quality, qualityChosen: true, fpsLimit: o.goal === 30 ? 30 : 0 });
+      saveSettings(safeStorage(), { ...this.original, language: this.game.settings.language, ...o.graphics, ultraOff: off, quality: o.quality, qualityChosen: true, autoQuality: false, fpsLimit: o.goal === 30 ? 30 : 0 });
       saveFalls(safeStorage(), NO_FALLS);
       this.leave();
     });

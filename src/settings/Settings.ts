@@ -61,7 +61,12 @@ export interface GraphicsSettings {
   ultraEffects: boolean;
   /** prvky Ultra, které si člověk vypnul (graphicsParts.ts); bez `ultraEffects` nic neznamená */
   ultraOff: readonly UltraPart[];
+  /** strana přehledové textury města a textury okolí; 2048 šetří 128 MB na kartě a zem v dálce je nepatrně měkčí (Nízká a režim Výkon) */
+  farTexturePx: FarTexturePx;
 }
+
+export const FAR_TEXTURE_SIZES = [2048, 4096] as const;
+export type FarTexturePx = typeof FAR_TEXTURE_SIZES[number];
 
 export interface Volumes {
   master: number;
@@ -80,6 +85,8 @@ export interface Settings extends GraphicsSettings {
   showFps: boolean;
   /** nejvýš snímků za sekundu, 0 = bez omezení; nepatří k předvolbám kvality */
   fpsLimit: FpsLimit;
+  /** režim „Auto (30 FPS)“: za běhu ubírá a vrací detaily (core/autoQuality.ts), uložená grafika se tím nemění */
+  autoQuality: boolean;
   /** opt-in, non-lethal fist fights in the streets; never enabled by default */
   streetFights: boolean;
   fov: number;
@@ -117,11 +124,11 @@ export interface Settings extends GraphicsSettings {
 }
 
 export const QUALITY_PRESETS: Record<Quality, GraphicsSettings> = {
-  low: { shadows: false, shadowMapSize: 1024, shadowRange: 90, textureSharpness: 16, lampDetail: 'low', pixelRatio: 1, drawDistance: 1000, treeDensity: 0.4, pedDensity: 0.35, trafficCars: 18, streetRange: 1, particles: 0.4, autoResolution: false, roofDetail: 'low', ultraEffects: false, ultraOff: [] },
-  medium: { shadows: true, shadowMapSize: 1024, shadowRange: 90, textureSharpness: 16, lampDetail: 'medium', pixelRatio: 1, drawDistance: 1400, treeDensity: 0.75, pedDensity: 0.7, trafficCars: 32, streetRange: 1, particles: 0.7, autoResolution: false, roofDetail: 'medium', ultraEffects: false, ultraOff: [] },
-  high: { shadows: true, shadowMapSize: 2048, shadowRange: 90, textureSharpness: 16, lampDetail: 'high', pixelRatio: 1.5, drawDistance: 1800, treeDensity: 1, pedDensity: 1, trafficCars: 44, streetRange: 1, particles: 1, autoResolution: false, roofDetail: 'high', ultraEffects: false, ultraOff: [] },
+  low: { shadows: false, shadowMapSize: 1024, shadowRange: 90, textureSharpness: 16, lampDetail: 'low', pixelRatio: 1, drawDistance: 1000, treeDensity: 0.4, pedDensity: 0.35, trafficCars: 18, streetRange: 1, particles: 0.4, autoResolution: false, roofDetail: 'low', ultraEffects: false, ultraOff: [], farTexturePx: 2048 },
+  medium: { shadows: true, shadowMapSize: 1024, shadowRange: 90, textureSharpness: 16, lampDetail: 'medium', pixelRatio: 1, drawDistance: 1400, treeDensity: 0.75, pedDensity: 0.7, trafficCars: 32, streetRange: 1, particles: 0.7, autoResolution: false, roofDetail: 'medium', ultraEffects: false, ultraOff: [], farTexturePx: 4096 },
+  high: { shadows: true, shadowMapSize: 2048, shadowRange: 90, textureSharpness: 16, lampDetail: 'high', pixelRatio: 1.5, drawDistance: 1800, treeDensity: 1, pedDensity: 1, trafficCars: 44, streetRange: 1, particles: 1, autoResolution: false, roofDetail: 'high', ultraEffects: false, ultraOff: [], farTexturePx: 4096 },
   // jen pro samostatné grafické karty, rozpočty z CLAUDE.md se na ni nevztahují
-  ultra: { shadows: true, shadowMapSize: 4096, shadowRange: 90, textureSharpness: 16, lampDetail: 'high', pixelRatio: 1.5, drawDistance: 2200, treeDensity: 1, pedDensity: 1, trafficCars: 44, streetRange: 1, particles: 1, autoResolution: true, roofDetail: 'high', ultraEffects: true, ultraOff: [] },
+  ultra: { shadows: true, shadowMapSize: 4096, shadowRange: 90, textureSharpness: 16, lampDetail: 'high', pixelRatio: 1.5, drawDistance: 2200, treeDensity: 1, pedDensity: 1, trafficCars: 44, streetRange: 1, particles: 1, autoResolution: true, roofDetail: 'high', ultraEffects: true, ultraOff: [], farTexturePx: 4096 },
 };
 
 /** Kreslí se s efekty a daty Ultra? Platí i pro vlastní nastavení odvozené z Ultra. */
@@ -146,6 +153,7 @@ export function defaultSettings(quality: Quality = 'high', language: Language = 
     qualityChosen: false,
     showFps: true,
     fpsLimit: 0,
+    autoQuality: false,
     streetFights: false,
     ...QUALITY_PRESETS[quality],
     fov: 62,
@@ -186,8 +194,8 @@ export function resetSettings(cur: Settings, quality: Quality): Settings {
 
 /** Jen volba kvality a grafické položky, aby šla změna vrátit bez zásahu do zbytku nastavení. */
 export function graphicsOf(s: Settings): GraphicsSettings & Pick<Settings, 'quality' | 'qualityChosen'> {
-  const { shadows, shadowMapSize, shadowRange, textureSharpness, lampDetail, pixelRatio, drawDistance, treeDensity, pedDensity, trafficCars, streetRange, particles, autoResolution, roofDetail, ultraEffects, ultraOff, quality, qualityChosen } = s;
-  return { shadows, shadowMapSize, shadowRange, textureSharpness, lampDetail, pixelRatio, drawDistance, treeDensity, pedDensity, trafficCars, streetRange, particles, autoResolution, roofDetail, ultraEffects, ultraOff, quality, qualityChosen };
+  const { shadows, shadowMapSize, shadowRange, textureSharpness, lampDetail, pixelRatio, drawDistance, treeDensity, pedDensity, trafficCars, streetRange, particles, autoResolution, roofDetail, ultraEffects, ultraOff, farTexturePx, quality, qualityChosen } = s;
+  return { shadows, shadowMapSize, shadowRange, textureSharpness, lampDetail, pixelRatio, drawDistance, treeDensity, pedDensity, trafficCars, streetRange, particles, autoResolution, roofDetail, ultraEffects, ultraOff, farTexturePx, quality, qualityChosen };
 }
 
 /** Odpovídá grafika přesně některé předvolbě? */
@@ -302,6 +310,7 @@ export function migrateSettings(raw: unknown, fallback: Quality = 'high'): Setti
     qualityChosen: bool(r.qualityChosen, r.quality !== undefined && quality === r.quality),
     showFps: bool(r.showFps, true),
     fpsLimit: (FPS_LIMITS as readonly unknown[]).includes(r.fpsLimit) ? (r.fpsLimit as FpsLimit) : 0,
+    autoQuality: bool(r.autoQuality, false),
     streetFights: bool(r.streetFights, false),
     shadows: bool(r.shadows, base.shadows),
     shadowMapSize: (SHADOW_SIZES as readonly number[]).includes(r.shadowMapSize as number) ? (r.shadowMapSize as ShadowSize) : base.shadowMapSize,
@@ -323,6 +332,7 @@ export function migrateSettings(raw: unknown, fallback: Quality = 'high'): Setti
     // starší vlastní nastavení položku nemá a nesmí ji dostat jen proto, že počítač má herní kartu
     ultraEffects: bool(r.ultraEffects, quality === 'ultra'),
     ultraOff: readParts(r.ultraOff),
+    farTexturePx: (FAR_TEXTURE_SIZES as readonly unknown[]).includes(r.farTexturePx) ? (r.farTexturePx as FarTexturePx) : base.farTexturePx,
     fov: num(r.fov, def.fov, LIMITS.fov),
     mouseSensitivity: num(r.mouseSensitivity, def.mouseSensitivity, LIMITS.mouseSensitivity),
     bindings: readBindings(r.bindings),

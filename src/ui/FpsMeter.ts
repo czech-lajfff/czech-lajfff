@@ -1,6 +1,6 @@
 import type { Game } from '../core/Game';
 import { fmtNum, fmtPct, onLanguageChange, t, type TKey } from '../i18n';
-import { applyPreset, graphicsOf, isUltra, QUALITIES, type Quality } from '../settings/Settings';
+import { applyPreset, graphicsOf, isUltra, QUALITIES, type Quality, type Settings } from '../settings/Settings';
 import { saveData } from '../core/slowNetwork';
 import { ultraMode } from '../render/ultraMode';
 import { focusFirst } from './a11y';
@@ -26,7 +26,7 @@ export class FpsMeter {
   private readonly counter = new FpsCounter();
   private state: FpsState | null = null;
   private fps = 0;
-  private before: ReturnType<typeof graphicsOf> | null = null;
+  private before: (ReturnType<typeof graphicsOf> & Pick<Settings, 'autoQuality'>) | null = null;
   private settle = 0;
   /** první snímek po návratu na kartu zahrnuje i dobu, kdy byla skrytá */
   private returned = false;
@@ -58,7 +58,7 @@ export class FpsMeter {
     if (hide && !this.open) return;
     if (this.settle && !(isUltra(game.settings) && !game.view.ultra) && --this.settle === 0) game.telemetry.reset();
     if (this.returned) { this.returned = false; this.counter.reset(); return; }
-    this.counter.limit = game.settings.fpsLimit;
+    this.counter.limit = game.settings.autoQuality && game.settings.fpsLimit < 60 ? 0 : game.settings.fpsLimit;
     const sample = this.counter.add(ms);
     // příprava Ultra po startu a po přepnutí se do dlouhého zpomalení nepočítá
     if (this.settle || (isUltra(game.settings) && !game.view.ultra)) this.counter.slowMs = 0;
@@ -79,7 +79,7 @@ export class FpsMeter {
     this.panel.hidden = !on;
     this.button.setAttribute('aria-expanded', String(on));
     if (on) {
-      this.before = graphicsOf(this.game.settings);
+      this.before = { ...graphicsOf(this.game.settings), autoQuality: this.game.settings.autoQuality };
       this.render();
     } else (document.activeElement as HTMLElement | null)?.blur();
     this.game.panelChanged();
@@ -89,8 +89,16 @@ export class FpsMeter {
 
   private set(q: Quality): void {
     const { game } = this;
-    if (game.settings.quality === q) return;
-    game.setSettings({ ...applyPreset(game.settings, q), qualityChosen: true });
+    if (game.settings.quality === q && !game.settings.autoQuality) return;
+    game.setSettings({ ...applyPreset(game.settings, q), qualityChosen: true, autoQuality: false });
+    this.changed();
+  }
+
+  /** Auto jen začne ubírat a vracet detaily; uložená úroveň zůstává, po vypnutí platí přesně ona */
+  private setAuto(): void {
+    const { game } = this;
+    if (game.settings.autoQuality) return;
+    game.setSettings({ ...game.settings, autoQuality: true });
     this.changed();
   }
 
@@ -113,16 +121,16 @@ export class FpsMeter {
       <p class="fps-now"><b data-out="fps"></b> <span class="fps-unit" data-out="unit"></span> <span class="fps-state" data-out="state"></span></p>
       <dl>${row('avg', 'fps.avg')}${row('p95', 'fps.p95')}</dl>
       <h3 id="fps-quality">${t('fps.quality')}</h3>
-      <div class="fps-levels" role="group" aria-labelledby="fps-quality">${[...QUALITIES].reverse().map(level).join('')}${level('custom')}</div>
+      <div class="fps-levels" role="group" aria-labelledby="fps-quality"><button type="button" data-level="auto">${t('set.q.auto')}</button>${[...QUALITIES].reverse().map(level).join('')}${level('custom')}</div>
       <p class="fps-note" role="status"></p>
       <button type="button" class="fps-bench" data-act="saver" hidden>${t('fps.saver')}</button>
       <button type="button" class="fps-bench" data-act="benchmark">${t('bench.button')}</button>
       <footer><button type="button" data-act="undo">${t('fps.undo')}</button><button type="button" data-act="details">${t('fps.details')}</button></footer>`;
     const details = () => { this.toggle(false, false); this.game.openSettings(true); };
     this.panel.querySelectorAll<HTMLElement>('[data-level]').forEach((b) => {
-      const q = b.dataset.level as Quality | 'custom';
+      const q = b.dataset.level as Quality | 'custom' | 'auto';
       // vlastní úroveň se skládá v podrobném nastavení
-      b.onclick = () => (q === 'custom' ? details() : this.set(q));
+      b.onclick = () => (q === 'custom' ? details() : q === 'auto' ? this.setAuto() : this.set(q));
     });
     const act = (name: string, run: () => void) => { this.panel.querySelector<HTMLElement>(`[data-act="${name}"]`)!.onclick = run; };
     act('close', () => this.toggle(false));
@@ -135,8 +143,9 @@ export class FpsMeter {
   }
 
   private sync(): void {
-    const now = graphicsOf(this.game.settings);
-    this.panel.querySelectorAll<HTMLElement>('[data-level]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.level === now.quality)));
+    const now = { ...graphicsOf(this.game.settings), autoQuality: this.game.settings.autoQuality };
+    const pressed = now.autoQuality ? 'auto' : now.quality;
+    this.panel.querySelectorAll<HTMLElement>('[data-level]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.level === pressed)));
     const before = this.before;
     this.panel.querySelector<HTMLButtonElement>('[data-act="undo"]')!.hidden = !before
       || (Object.keys(before) as (keyof typeof before)[]).every((k) => k === 'qualityChosen' || before[k] === now[k]);

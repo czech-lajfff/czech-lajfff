@@ -103,7 +103,7 @@ export class PerfPrompt {
     this.offer = this.fall = null;
     this.el.hidden = true;
     if (lower && offer && offer.from === this.game.settings.quality) {
-      this.game.setSettings({ ...applyPreset(this.game.settings, offer.to), qualityChosen: true });
+      this.game.setSettings({ ...applyPreset(this.game.settings, offer.to), qualityChosen: true, autoQuality: false });
     }
   }
 }
