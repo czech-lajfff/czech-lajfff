@@ -13,16 +13,16 @@ const STOPS: readonly [string, TKey][] = [['metro', 'map.key.metro'], ['tram', '
 export function legendKeys(palette: AccessiblePalette | null, ink: string): LegendKey[] {
   const target = (mission: boolean) => (g: CanvasRenderingContext2D) => {
     const m = targetMarker(palette, mission);
-    marker(g, 0, 0, 9, m.fill, m.sign, m.shape, ink);
+    marker(g, 0, 0, 9, m.fill, m.sign, m.shape, ink, 0, 0);
   };
   const place = palette ? UI_MUTED : MAP.place;
   return [
     { label: 'map.key.player', draw: g => playerArrow(g, 0, 0, Math.PI, ink) },
     { label: 'map.key.goal', draw: target(false) },
     { label: 'map.key.mission', draw: target(true) },
-    { label: 'map.key.taken', draw: g => marker(g, 0, 0, 8, palette?.done ?? MAP.taken, '✓', 'disc', ink) },
-    ...PLACES.map(([kind, label]) => ({ label, draw: (g: CanvasRenderingContext2D) => marker(g, 0, 0, 8, place, KIND_ICON[kind], 'disc', ink) })),
-    ...STOPS.map(([mode, label]) => ({ label, draw: (g: CanvasRenderingContext2D) => marker(g, 0, 0, 7, palette ? UI_MUTED : MAP.stop, STOP_SIGN[mode], 'square', ink) })),
+    { label: 'map.key.taken', draw: g => marker(g, 0, 0, 8, palette?.done ?? MAP.taken, '✓', 'disc', ink, 0, 0) },
+    ...PLACES.map(([kind, label]) => ({ label, draw: (g: CanvasRenderingContext2D) => marker(g, 0, 0, 8, place, KIND_ICON[kind], 'disc', ink, 0, 0) })),
+    ...STOPS.map(([mode, label]) => ({ label, draw: (g: CanvasRenderingContext2D) => marker(g, 0, 0, 7, palette ? UI_MUTED : MAP.stop, STOP_SIGN[mode], 'square', ink, 0, 0) })),
   ];
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accessiblePalette } from '../../src/ui/a11yPalette';
-import { MAP, NORTH_R, northDistance, outlineLabel, STOP_SIGN, targetMarker } from '../../src/ui/mapSymbols';
+import { MAP, marker, NORTH_R, northDistance, outlineLabel, STOP_SIGN, targetMarker } from '../../src/ui/mapSymbols';
 
 // Matice Machado, Oliveira a Fernandes (2009), plná závažnost v lineárním RGB.
 const vision = {
@@ -106,5 +106,48 @@ describe('sever na minimapě', () => {
     const marks = [{ x: 0, y: -48, r: 7 }, { x: 0, y: -34, r: 8 }], d = northDistance(116, marks);
     expect(d).toBeLessThan(46);
     for (const m of marks) expect(Math.hypot(m.x, m.y + d)).toBeGreaterThanOrEqual(m.r + NORTH_R);
+  });
+});
+
+describe('mezipaměť značek marker', () => {
+  it('bez document vykreslí vektorovou cestu a se stubem znovupoužije sprite přes drawImage', () => {
+    const ops: string[] = [];
+    const mockCtx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 0, font: '', textAlign: '', textBaseline: '',
+      save() { ops.push('save'); },
+      restore() { ops.push('restore'); },
+      translate() { ops.push('translate'); },
+      rotate() { ops.push('rotate'); },
+      beginPath() { ops.push('beginPath'); },
+      rect() { ops.push('rect'); },
+      moveTo() {}, lineTo() {}, closePath() {}, arc() {},
+      fill() { ops.push('fill'); },
+      stroke() { ops.push('stroke'); },
+      fillText() { ops.push('fillText'); },
+      setTransform() {},
+      drawImage() { ops.push('drawImage'); },
+    } as unknown as CanvasRenderingContext2D;
+
+    marker(mockCtx, 10, 20, 7, MAP.stop, 'T', 'square', MAP.ink, 0, 1);
+    expect(ops).toContain('fillText');
+    expect(ops).not.toContain('drawImage');
+
+    let created = 0;
+    const origDoc = globalThis.document;
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: () => { created++; return { width: 0, height: 0, getContext: () => mockCtx }; },
+    };
+    try {
+      ops.length = 0;
+      marker(mockCtx, 10, 20, 7, MAP.stop, 'T', 'square', MAP.ink, 0, 2);
+      expect(created).toBe(1);
+      expect(ops.at(-1)).toBe('drawImage');
+      ops.length = 0;
+      marker(mockCtx, 30, 40, 7, MAP.stop, 'T', 'square', MAP.ink, 0.5, 2);
+      expect(created).toBe(1);
+      expect(ops).toEqual(['save', 'translate', 'rotate', 'drawImage', 'restore']);
+    } finally {
+      (globalThis as unknown as { document: unknown }).document = origDoc;
+    }
   });
 });

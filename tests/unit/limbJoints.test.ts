@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ARCHETYPES, BODIES, PIVOTS, proportions } from '../../src/people/archetypes';
 import { LEVEL, TRI_CAP, buildFigure, triangles } from '../../src/people/figure';
 import { roundFigure } from '../../src/people/limbJoints';
+import { compactGeometry } from '../../src/people/peopleGeometry';
 import { figureGeometries } from '../../src/people/PeopleRenderer';
 import { JOINT, JOINT_STRIDE, PART, STATE, poseParams, poseVertexAngles } from '../../src/people/rig';
 
@@ -62,7 +63,7 @@ describe('zaoblené lokty a kolena chodců', () => {
     figureGeometries().forEach((levels, i) => {
       expect(triangles(levels[0])).toBe(triangles(roundFigure(i)));
       for (const l of [1, 2] as const) {
-        const g = buildFigure(i, l);
+        const g = compactGeometry(buildFigure(i, l));
         expect([...levels[l].attributes.position.array]).toEqual([...g.attributes.position.array]);
         expect([...levels[l].index!.array]).toEqual([...g.index!.array]);
       }

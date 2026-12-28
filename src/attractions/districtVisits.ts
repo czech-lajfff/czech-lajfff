@@ -21,8 +21,9 @@ export function openDistrictVisit(a: Attractions, id: DistrictId, x: number, z: 
       ctx.hud.notify(t('district.entryChanged'), 'info');
       return;
     }
-    if (price && !a.hasTicket(id) && !a.buyTicket(id, price, place.name)) return;
-    a.deps.interiors.enter(id, place.name, x, z, 1);
+    const pay = !price || a.hasTicket(id) ? undefined : a.ticketOnEntry(id, price, place.name);
+    if (pay === null) return;
+    a.deps.interiors.enter(id, place.name, x, z, 1, undefined, { afterEnter: pay });
   };
   const ticket = t(`district.${id}.ticket`);
   const details = price ? t('attr.priceTxt', { price: formatKc(price), ticket }) : ticket;

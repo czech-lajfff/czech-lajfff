@@ -22,9 +22,12 @@ export function openCasemates(a: Attractions, x: number, z: number): void {
       }
       const now = casematesTour(a.day, a.hour);
       if (!near() || today !== a.today || !now.boarding || now.start !== tour.start) return;
-      if (!ctx.economy.spend(CASEMATES_PRICE, t('cas.name'))) { ctx.hud.notify(t('attr.noMoney'), 'bad'); return; }
-      ctx.audio.coin();
-      a.deps.interiors.enter('casemates', t('cas.name'), x, z, 1);
+      if (!ctx.economy.canSpend(CASEMATES_PRICE)) { ctx.hud.notify(t('attr.noMoney'), 'bad'); return; }
+      // Vstupné až uvnitř: po nezdařené přípravě prostor hráč neplatí.
+      a.deps.interiors.enter('casemates', t('cas.name'), x, z, 1, undefined, { afterEnter: () => {
+        ctx.economy.spend(CASEMATES_PRICE, t('cas.name'), true);
+        ctx.audio.coin();
+      } });
     },
   }] : []);
 }

@@ -39,8 +39,8 @@ export function chooseQuality(game: Game): Promise<boolean> {
       el.remove();
       done(false);
     };
-    // klávesy na kartách nepatří simulaci pod nimi
-    el.addEventListener('keydown', (e) => e.stopPropagation());
+    // klávesy na kartách nepatří simulaci pod nimi; Tab a šipky ale musí dojít k ovládání dialogů (ui/a11y.ts)
+    el.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && !e.key.startsWith('Arrow')) e.stopPropagation(); });
     onLanguageChange.push(() => { if (!picked) render(); });
     render();
     el.classList.remove('hidden');

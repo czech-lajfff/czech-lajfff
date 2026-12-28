@@ -1,39 +1,39 @@
 {
- "platiK": "2026-12-27",
- "platiKCas": "2026-12-27T13:18+01:00",
+ "platiK": "2026-12-28",
+ "platiKCas": "2026-12-28T13:16+01:00",
  "tokeny": {
-  "celkem": 86436878045,
-  "vstup": 567459127,
-  "zMezipameti": 84977822036,
-  "zapisDoMezipameti": 655966390,
-  "vystup": 235630492,
-  "podilZMezipametiProcent": 98.31
+  "celkem": 90049172108,
+  "vstup": 587929830,
+  "zMezipameti": 88505310058,
+  "zapisDoMezipameti": 710759788,
+  "vystup": 245172432,
+  "podilZMezipametiProcent": 98.29
  },
  "poskytovatele": [
   {
    "nazev": "OpenAI",
-   "tokeny": 49312693299,
-   "procent": 57.05
+   "tokeny": 49778181312,
+   "procent": 55.28
   },
   {
    "nazev": "Anthropic",
-   "tokeny": 28789014795,
-   "procent": 33.31
+   "tokeny": 31642599515,
+   "procent": 35.14
   },
   {
    "nazev": "DeepSeek",
    "tokeny": 6583022014,
-   "procent": 7.62
+   "procent": 7.31
   },
   {
    "nazev": "Google",
-   "tokeny": 1510285817,
-   "procent": 1.75
+   "tokeny": 1803507147,
+   "procent": 2.0
   },
   {
    "nazev": "Ostatní",
    "tokeny": 241862120,
-   "procent": 0.28
+   "procent": 0.27
   }
  ],
  "modely": [
@@ -41,79 +41,79 @@
    "nazev": "GPT-6 Luna",
    "poskytovatel": "OpenAI",
    "tokeny": 26316192418,
-   "procent": 30.45
+   "procent": 29.22
   },
   {
    "nazev": "Claude Opus 5.6",
    "poskytovatel": "Anthropic",
-   "tokeny": 21803225172,
-   "procent": 25.22
+   "tokeny": 21908238054,
+   "procent": 24.33
   },
   {
    "nazev": "GPT-6.3 Astra",
    "poskytovatel": "OpenAI",
-   "tokeny": 13968768658,
-   "procent": 16.16
+   "tokeny": 13975084547,
+   "procent": 15.52
   },
   {
    "nazev": "Claude Opus 5.5",
    "poskytovatel": "Anthropic",
-   "tokeny": 6730011584,
-   "procent": 7.79
+   "tokeny": 6732452819,
+   "procent": 7.48
   },
   {
    "nazev": "DeepSeek V4.1 Flash",
    "poskytovatel": "DeepSeek",
    "tokeny": 6405611303,
-   "procent": 7.41
+   "procent": 7.11
+  },
+  {
+   "nazev": "GPT-6.2 Sol",
+   "poskytovatel": "OpenAI",
+   "tokeny": 4802319100,
+   "procent": 5.33
   },
   {
    "nazev": "GPT-6.1 Terra",
    "poskytovatel": "OpenAI",
    "tokeny": 4605806439,
-   "procent": 5.33
+   "procent": 5.11
   },
   {
-   "nazev": "GPT-6.2 Sol",
-   "poskytovatel": "OpenAI",
-   "tokeny": 4343146976,
-   "procent": 5.02
+   "nazev": "Claude Sonnet 5.6",
+   "poskytovatel": "Anthropic",
+   "tokeny": 2868248674,
+   "procent": 3.19
   },
   {
    "nazev": "Gemini 4 Neon",
    "poskytovatel": "Google",
    "tokeny": 994426079,
-   "procent": 1.15
+   "procent": 1.1
   },
   {
    "nazev": "Gemini 4 Helium",
    "poskytovatel": "Google",
-   "tokeny": 494992962,
-   "procent": 0.57
+   "tokeny": 788214292,
+   "procent": 0.88
   },
   {
    "nazev": "Muse Ember 1.1",
    "poskytovatel": "Ostatní",
    "tokeny": 241862120,
-   "procent": 0.28
+   "procent": 0.27
   },
   {
    "nazev": "DeepSeek V4 Pro",
    "poskytovatel": "DeepSeek",
    "tokeny": 177410711,
-   "procent": 0.21
-  },
-  {
-   "nazev": "Claude Sonnet 5.6",
-   "poskytovatel": "Anthropic",
-   "tokeny": 122443743,
-   "procent": 0.14
+   "procent": 0.2
   },
   {
    "nazev": "Claude Fable 5.2",
    "poskytovatel": "Anthropic",
    "tokeny": 112452729,
-   "procent": 0.13
+   "procent": 0.12
   },
   {
    "nazev": "Ostatní",
@@ -125,7 +125,7 @@
   {
    "nazev": "Ostatní",
    "poskytovatel": "Anthropic",
-   "tokeny": 20881567,
+   "tokeny": 21207239,
    "pocetModelu": 2,
    "procent": 0.02
   },
@@ -233,7 +233,7 @@
   },
   {
    "den": "2026-12-23",
-   "tokeny": 4018050158
+   "tokeny": 4014488125
   },
   {
    "den": "2026-12-24",
@@ -249,10 +249,14 @@
   },
   {
    "den": "2026-12-27",
-   "tokeny": 911281060
+   "tokeny": 2246618015
+  },
+  {
+   "den": "2026-12-28",
+   "tokeny": 2280519141
   }
  ],
- "dnyVyvoje": 28,
+ "dnyVyvoje": 29,
  "rekordniDen": {
   "den": "2026-12-18",
   "tokeny": 20398712822
@@ -267,20 +271,20 @@
   "Dny jsou v UTC, poslední den není celý."
  ],
  "projekt": {
-  "sloucenePR": 1454,
-  "tokenyNaPR": 59447646,
-  "radkyKodu": 715030,
-  "radkySimulace": 315235,
-  "radkyTestu": 299904,
-  "radkyNastroju": 99891,
-  "testy": 34710
+  "sloucenePR": 1480,
+  "tokenyNaPR": 60844035,
+  "radkyKodu": 722994,
+  "radkySimulace": 318417,
+  "radkyTestu": 304557,
+  "radkyNastroju": 100020,
+  "testy": 35070
  },
  "ci": {
-  "od": "2026-12-26",
-  "do": "2026-12-27",
+  "od": "2026-12-27",
+  "do": "2026-12-28",
   "uspesnych": 65,
-  "neuspesnych": 13,
-  "uspesnostProcent": 83.3,
-  "medianMinut": 7.0
+  "neuspesnych": 2,
+  "uspesnostProcent": 97.0,
+  "medianMinut": 7.2
  }
 }

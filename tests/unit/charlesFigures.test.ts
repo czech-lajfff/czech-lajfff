@@ -66,8 +66,22 @@ describe('sochy Karlova mostu v běžných kvalitách', () => {
     expect(shown(0).some(Boolean)).toBe(false);
     expect(entries[4].slots.every((s) => !s.inst[0] || s.inst[0].batch.mesh.getVisibleAt(s.inst[0].id))).toBe(true);
     expect(entries[4].slots.some((s) => s.inst[1] && s.inst[1].batch.mesh.getVisibleAt(s.inst[1].id))).toBe(false);
-    const visible = b.all.reduce((n, v) => { for (let i = 0; i < v.mesh.instanceCount; i++) if (v.mesh.getVisibleAt(i)) n++; return n; }, 0);
+    // smazané instance nechávají v číslování díry a getVisibleAt na nich hází výjimku, proto jen platné
+    const live = b.all.flatMap((v) => (v.mesh as unknown as { _instanceInfo: { active: boolean; visible: boolean }[] })._instanceInfo.filter((i) => i.active));
+    expect(live.length).toBe(entries.reduce((n, e) => n + e.slots.reduce((m, s) => m + s.inst.filter(Boolean).length, 0), 0)); // nic navíc po starých
+    const visible = live.filter((i) => i.visible).length;
     expect(visible).toBe(entries.slice(1).reduce((n, e) => n + e.slots.filter((s) => s.inst[0]).length, 0)); // staré postavy zmizely
+  });
+  it('ořezání dávky nechá místo vyhrazené pro sochy, které teprve přijdou', () => {
+    const group = new THREE.Group(), b = new LandmarkBatches(group), entries = CHARLES_STATUES.map((st, i) => {
+      const kits = [0, 1, 2].map((lod) => build(st, lod).kit.group); kits[0].position.set(i * 10, 5, 0);
+      return b.add(kits[0], kits.slice(1));
+    });
+    b.reserve(figureSize(figures));
+    b.trim(); // druhé načtení („Nová hra“) dřív, než se sochy vymění
+    const before = b.all.map((v) => v.mesh.geometry.attributes.position);
+    CHARLES_STATUES.forEach((st, i) => { const kits = [0, 1, 2].map((lod) => build(st, lod, figures.get(st.id)).kit.group); kits[0].position.set(i * 10, 5, 0); b.replace(entries[i], kits[0], kits.slice(1)); });
+    expect(b.all.every((v, i) => v.mesh.geometry.attributes.position === before[i])).toBe(true);
   });
   it('blízká socha před kamerou se nevymění, za zády nebo z dálky ano', () => {
     const cam = new THREE.Vector3(0, 6, 0), north = new THREE.Vector3(0, 0, -1), at = (x: number, z: number) => new THREE.Vector3(x, 8, z);

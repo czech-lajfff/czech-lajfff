@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyPreset, defaultSettings, graphicsOf, loadSettings, saveSettings, type KeyValueStore, type Quality, type Settings } from '../../src/settings/Settings';
 import { UltraMode } from '../../src/render/ultraMode';
-import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, saferLevel, settingsToSave, START_KEY, START_PROOF_MS, StartGuard } from '../../src/settings/startGuard';
+import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, saferLevel, settingsToSave, START_KEY, START_PROOF_MS, StartGuard, unsavedLowering } from '../../src/settings/startGuard';
+import { choiceSettings } from '../../src/settings/startChoice';
 
 const memStore = (value = ''): KeyValueStore => {
   const data: Record<string, string> = { [START_KEY]: value };
@@ -176,5 +177,26 @@ describe('snížení po nepovedeném startu', () => {
     second.prove();
     second.close();
     expect(launch(store).settings()).toMatchObject({ quality: 'ultra', qualityChosen: false, muted: false });
+  });
+  it('nový hráč před volbou grafiky jde po každém nepovedeném startu níž, než byla předvolba', () => {
+    const store = memStore();
+    // jako Game: předvolba Výkon, pak pojistka; dokud hráč nevybere, nic se neukládá
+    const boot = () => {
+      const preset = choiceSettings(defaultSettings('ultra'), 'performance', 'high', false);
+      const guard = new StartGuard(store), lowered = lowerAfterFailure(preset, guard.previousFailure(), 'high');
+      const lowering = lowered && unsavedLowering(lowered, preset), s = lowering?.settings ?? preset;
+      guard.begin(guardedLevel(s), isTemporary(s, lowering) ? guardedLevel({ ...s, ...lowering.own }) : null);
+      return { s, lowering, guard };
+    };
+    const first = boot();
+    expect(first.s.quality).toBe('high');
+    first.guard.fail();
+    const second = boot();
+    expect(second.s).toMatchObject({ quality: 'medium', autoQuality: true, qualityChosen: false });
+    second.guard.fail();
+    expect(boot().s.quality).toBe('low');
+    // volba člověka se uloží, i když je to snížená úroveň
+    const picked = choiceSettings(second.s, 'performance', 'medium', true);
+    expect(settingsToSave(picked, second.lowering)).toBe(picked);
   });
 });

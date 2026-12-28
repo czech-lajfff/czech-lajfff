@@ -108,6 +108,10 @@ const stand = (f: Face, x: number, z: number, y: number): [number, number, numbe
 export function czernin(k: TowerKit): void {
   const near = !k.lod; k.wall(MASS.flat(), Y.cornice);
   for (let i = 1; i < 9; i++) if (i !== 1 && i !== 8 && i !== 5) { const a = PORCH[i - 1], b = PORCH[i]; k.wall([a[0], a[1], b[0], b[1], b[0], b[1] - 0.6, a[0], a[1] - 0.6], BALCONY.y0); }
+  // Pilíře a boční portály vystupují před líc stěny, bez vlastní kolize by do nich chodec zašel.
+  const bastion = (x: number, half: number, z: number, top: number): void => { k.wall([x - half, FRONT, x + half, FRONT, x + half, z, x - half, z], top); };
+  for (const x of COLUMNS) bastion(x, PIER.w / 2, PIER.z, Y.boss);
+  for (const i of SIDE_PORTALS) bastion(axis(i), PORTAL.half + 0.15, PORTAL.z, BALCONY.y0);
   for (const f of FACES) {
     const deep = f.y0 < 0 ? f.y0 === Y.garden && f.kind !== 'front' ? -Math.max(9, k.under) : -k.under : f.y0, F = frame(f);
     plane(k, F, f.len / 2, deep, f.top, f.len, 0, near ? f.kind === 'court' ? plain : wall : mean); windows(k, f);

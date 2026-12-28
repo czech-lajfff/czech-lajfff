@@ -21,10 +21,12 @@ function museum(g: CanvasRenderingContext2D, r: number, ink: string): void {
   g.fillRect(-.62 * r, .42 * r, 1.24 * r, .18 * r);
 }
 
-export function marker(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string,
-  sign: string, shape: MapShape, ink: string, rotation = 0): void {
-  g.save();
-  g.translate(x, y); g.rotate(rotation);
+const SPRITE_LIMIT = 128;
+type MarkerSprite = { canvas: HTMLCanvasElement; half: number };
+const markerSprites = new Map<string, MarkerSprite>();
+
+function drawMarkerVector(g: CanvasRenderingContext2D, r: number, fill: string,
+  sign: string, shape: MapShape, ink: string): void {
   g.fillStyle = fill; g.strokeStyle = ink; g.lineWidth = 2;
   g.beginPath();
   if (shape === 'square') g.rect(-r, -r, 2 * r, 2 * r);
@@ -36,6 +38,48 @@ export function marker(g: CanvasRenderingContext2D, x: number, y: number, r: num
     g.fillStyle = ink; g.font = `bold ${Math.round(r * 1.5)}px system-ui`;
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sign, 0, 0, 2 * r - 1);
   }
+}
+
+function getMarkerSprite(r: number, fill: string, sign: string, shape: MapShape, ink: string, scale: number): MarkerSprite | null {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const key = `${r}|${fill}|${sign}|${shape}|${ink}|${scale}`;
+  const cached = markerSprites.get(key);
+  if (cached) return cached;
+  const half = Math.ceil(r + 2);
+  const px = Math.ceil(half * 2 * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = px; canvas.height = px;
+  const sg = canvas.getContext('2d');
+  if (!sg) return null;
+  sg.setTransform(scale, 0, 0, scale, half * scale, half * scale);
+  drawMarkerVector(sg, r, fill, sign, shape, ink);
+  if (markerSprites.size >= SPRITE_LIMIT) markerSprites.clear();
+  const sprite: MarkerSprite = { canvas, half };
+  markerSprites.set(key, sprite);
+  return sprite;
+}
+
+export function marker(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string,
+  sign: string, shape: MapShape, ink: string, rotation = 0, dpr?: number): void {
+  const tf = dpr === undefined && typeof g.getTransform === 'function' ? g.getTransform() : undefined;
+  const rawScale = dpr ?? (tf ? Math.hypot(tf.a, tf.b) : 0);
+  const scale = rawScale > 0 ? Math.min(3, Math.max(2, Math.ceil(rawScale * 2) / 2)) : 0;
+  const sprite = scale > 0 ? getMarkerSprite(r, fill, sign, shape, ink, scale) : null;
+  if (sprite) {
+    const size = sprite.half * 2;
+    if (rotation) {
+      g.save();
+      g.translate(x, y); g.rotate(rotation);
+      g.drawImage(sprite.canvas, -sprite.half, -sprite.half, size, size);
+      g.restore();
+    } else {
+      g.drawImage(sprite.canvas, x - sprite.half, y - sprite.half, size, size);
+    }
+    return;
+  }
+  g.save();
+  g.translate(x, y); g.rotate(rotation);
+  drawMarkerVector(g, r, fill, sign, shape, ink);
   g.restore();
 }
 

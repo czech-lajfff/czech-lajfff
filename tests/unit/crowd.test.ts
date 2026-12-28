@@ -695,3 +695,19 @@ it('úsporný dav má mimo Ultra podrobnější jen lidi do 20 m v záběru, v U
   expect(run().near).toBe(0); close();
   disposeObject(c);
 });
+
+it('dávka davu nemá nevyužité vrcholy a běžnému davu stačí počáteční kapacita', () => {
+  const sp: CrowdSpot[] = Array.from({ length: 300 }, (_, i) => [i % 20, 0, -8 - Math.floor(i / 20), 0]), cam = new THREE.PerspectiveCamera();
+  cam.updateMatrixWorld(true);
+  const c = new Crowd(sp, mulberry32(5), { company: true, cheer: true }), priv = c as unknown as { mesh: THREE.BatchedMesh; variant: Map<number, number>; maxVertices: number; maxIndices: number };
+  const before = [priv.maxVertices, priv.maxIndices];
+  c.prepareCheer(); bakeAll(c, cam);
+  expect([priv.maxVertices, priv.maxIndices]).toEqual(before);
+  const index = priv.mesh.geometry.index!;
+  for (const id of priv.variant.values()) {
+    const r = priv.mesh.getGeometryRangeAt(id)!, used = new Set<number>();
+    for (let k = r.indexStart!; k < r.indexStart! + r.indexCount!; k++) used.add(index.getX(k));
+    expect(used.size).toBe(r.vertexCount);
+  }
+  disposeObject(c);
+});

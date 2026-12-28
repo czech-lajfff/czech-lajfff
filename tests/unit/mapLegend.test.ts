@@ -39,4 +39,26 @@ describe('vysvětlivky mapy', () => {
     expect(html.match(/<li>/g)).toHaveLength(keys.length);
     expect(html.match(/aria-hidden="true"/g)).toHaveLength(keys.length);
   });
+  it('kreslí přímo bez mezipaměti i při dostupném document a getTransform', () => {
+    const prevDoc = globalThis.document;
+    let drawImages = 0, transforms = 0;
+    const signs: string[] = [], fills: string[] = [];
+    const g = new Proxy({ fillStyle: '' } as Record<string, unknown>, {
+      get: (o, k) => k === 'fillText' ? (s: string) => signs.push(s)
+        : k === 'fill' ? () => fills.push(String(o.fillStyle))
+        : k === 'drawImage' ? () => { drawImages++; }
+        : k === 'getTransform' ? () => { transforms++; return { a: 3, b: 0 }; }
+        : o[k as string] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => g }) } as unknown as Document;
+    try {
+      legendKeys(null, MAP.ink).forEach(key => key.draw(g));
+    } finally {
+      globalThis.document = prevDoc;
+    }
+    expect(drawImages).toBe(0);
+    expect(transforms).toBe(0);
+    expect(signs).toContain(STOP_SIGN.metro);
+    expect(fills).toContain(MAP.place);
+  });
 });

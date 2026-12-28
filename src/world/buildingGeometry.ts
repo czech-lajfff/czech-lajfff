@@ -562,6 +562,25 @@ const GABLE_STREET_W: Readonly<Record<string, number>> = { primary: 12, secondar
 const GABLE_SHARE = 0.5;
 /** podíl domů v historickém centru s arkýřem (bez podloubí na téže hraně) */
 const ORIEL_SHARE = 0.12;
+/** Domy s vysokými podlažími: výška patra v metrech. Obecné členění po 3,3 m by kreslilo víc řad.
+ *  7645354: Profesní dům na Malostranském náměstí má k horní části náměstí čtyři řady (fotografie u FACADE_HOUSES). */
+const TALL_STOREYS: ReadonlyMap<number, number> = new Map([[7645354, 5.5]]);
+/** Obdélníky [x0, z0, x1, z1], kde u téhož domu parter nemá okna ani portály: za modrým domkem na východní straně
+ *  by nad jeho střechou vyčníval oblouk dveří. */
+const BLIND_PARTERS: ReadonlyMap<number, readonly [number, number, number, number]> = new Map([[7645354, [-1264, -82, -1258, -73]]]);
+/** o tolik výš než počátek řad leží chodník, aby z parteru vykukovaly jen vršky portálů */
+const BURIED_PARTER = 3;
+
+/** úsek [t0, t1] hrany (podíly 0–1) uvnitř obdélníku, nebo null */
+function insideBox(ax: number, az: number, bx: number, bz: number, [x0, z0, x1, z1]: readonly [number, number, number, number]): [number, number] | null {
+  let t0 = 0, t1 = 1;
+  for (const [a, d, lo, hi] of [[ax, bx - ax, x0, x1], [az, bz - az, z0, z1]]) {
+    if (Math.abs(d) < 1e-9) { if (a < lo || a > hi) return null; continue; }
+    const u = (lo - a) / d, v = (hi - a) / d;
+    t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+  }
+  return t1 > t0 ? [t0, t1] : null;
+}
 /** Schierův dům na Staroměstském náměstí: na fotografii průčelí losovaný arkýř vedle portálu není */
 const NO_ORIEL = 34113021;
 const GRID = 32;
@@ -696,7 +715,7 @@ export function markGableEdges(placed: PlacedBuilding[], roads: { p: ArrayLike<n
     const shape = buildingStyle(rec).roofShape;
     if (shape !== 'hipped' && shape !== 'gabled') return;
     const gable = hash01(rec.id * 3 + 11) <= GABLE_SHARE;
-    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== WIEHL && rec.id !== NO_ORIEL && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
+    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== WIEHL && rec.id !== NO_ORIEL && !TALL_STOREYS.has(rec.id) && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
     if (gable || oriel) cand.push({ bi, gable, oriel });
   });
   if (!cand.length) return;
@@ -2356,6 +2375,34 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
             gb.vert(x1, y, z1, nx, 0, nz, len, FACADE_CUT, w, upper),
             gb.vert(x1, eave, z1, nx, 0, nz, len, v1 - rise, w, upper),
             gb.vert(x0, eave, z0, nx, 0, nz, 0, v1 - rise, w, upper), nx, 0, nz);
+          continue;
+        }
+        const storey = !ri && !raised && from === undefined ? TALL_STOREYS.get(rec.id) : undefined;
+        if (storey) {
+          // Patra se počítají od okapu, řady jsou proto vodorovné i ve svahu a na nižší straně jich je víc.
+          const height = Math.round((eave - info.base) / storey) * FLOOR_H, scale = FLOOR_H / storey;
+          const v = (y: number) => height - (eave - y) * scale;
+          const code = packFacade(height, wallRunStyle(style, runLen, false, false));
+          const ground = info.streetHeight ? (info.streetHeight(ax, az) + info.streetHeight(bx, bz)) / 2 : info.base;
+          const split = eave - (height - PARTER_H) / scale, buried = ground - (eave - height / scale) > BURIED_PARTER;
+          const band = (from: number, to: number, lo0: number, lo1: number, hi: number, width: number): void => {
+            const qx0 = ax + (bx - ax) * from / len, qz0 = az + (bz - az) * from / len;
+            const qx1 = ax + (bx - ax) * to / len, qz1 = az + (bz - az) * to / len;
+            facingQuad(gb,
+              gb.vert(qx0, lo0, qz0, nx, 0, nz, u0 + from, v(lo0), width, code),
+              gb.vert(qx1, lo1, qz1, nx, 0, nz, u0 + to, v(lo1), width, code),
+              gb.vert(qx1, hi, qz1, nx, 0, nz, u0 + to, v(hi), width, code),
+              gb.vert(qx0, hi, qz0, nx, 0, nz, u0 + from, v(hi), width, code), nx, 0, nz);
+          };
+          band(s0, s1, split, split, eave, w);
+          const box = BLIND_PARTERS.get(rec.id), hidden = box ? insideBox(ax, az, bx, bz, box) : null;
+          const cuts = [s0, ...(hidden ? hidden.map((t) => Math.min(s1, Math.max(s0, t * len))) : []), s1];
+          for (let k = 1; k < cuts.length; k++) {
+            if (cuts[k] - cuts[k - 1] < 1e-3) continue;
+            const mid = (cuts[k] + cuts[k - 1]) / 2 / len, blind = buried || (hidden !== null && mid > hidden[0] && mid < hidden[1]);
+            const low = (at: number): number => h0 + (h1 - h0) * (at - s0) / (s1 - s0);
+            band(cuts[k - 1], cuts[k], low(cuts[k - 1]), low(cuts[k]), split, blind ? 0 : w);
+          }
           continue;
         }
         const divided = crown?.walls.has(i);

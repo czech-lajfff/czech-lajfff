@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captureGpuLoss, bugReport, ultraFallText, ErrorLog, MAX_ERRORS, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
+import { captureGpuLoss, bugReport, ultraFallText, ErrorLog, MAX_ERRORS, qualityLine, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
 import { releaseTag } from '../../src/core/release';
 import pkg from '../../package.json';
 import { StartGuard, nextStart, NO_FALLS } from '../../src/settings/startGuard';
@@ -194,4 +194,10 @@ describe('formulář chyby', () => {
     expect(new URL(github.url).searchParams.has('evidence')).toBe(false);
     expect(text).toContain('19' + 'ř'.repeat(220));
   });
+});
+
+it('hlášení nese v režimu Auto i použité stupně', () => {
+  expect(qualityLine('low', false, [10])).toBe('low');
+  expect(qualityLine('low', true, [10, 11, 13])).toBe('low, auto [10, 11, 13]');
+  expect(qualityLine('ultra', true, [])).toBe('ultra, auto []');
 });

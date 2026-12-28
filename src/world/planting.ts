@@ -8,6 +8,7 @@ import { slopeAt, STEEP_SLOPE, type HeightFn } from './woodland';
 import type { TreeArrays } from './workerProtocol';
 import { TREE_SHAPE } from './treeShapes';
 import { plantFreeAt } from './temporarySites';
+import { inTileSpill } from './tileSpill';
 import { inViewClearing } from './viewClearings';
 import { gardenCrowns } from './castle/gardenDistance';
 import { JIRSKA_YEW, JIRSKA_YEW_ROOM } from './castle/jirska';
@@ -287,7 +288,7 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
   for (let i = 0; i < spots.length; i++) {
     const [x, z, kind, h] = spots[i];
     const shape = TREE_SHAPE[TREE_KINDS[kind]], s = h / shape.height;
-    const omit = inViewClearing(x, z) || inStrakaParterre(x, z) || sunk(x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
+    const omit = inViewClearing(x, z) || inStrakaParterre(x, z) || sunk(x, z) || inTileSpill(t.tx, t.tz, x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
       || play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inArea(x, z, a));
     if (omit) clearings.push(i);
     put(x, z, kind, h, omit);

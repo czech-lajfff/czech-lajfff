@@ -27,7 +27,7 @@ function run() {
   let hooks!: OrderHooks;
   const missions = { ratings, current: { id: 'courier:1' }, busy: () => false, start: (_k: string, _s: unknown, h: OrderHooks) => { hooks = h; return true; }, refreshTarget: vi.fn(), expire: vi.fn(), radio: { send: vi.fn() } };
   const courier = new Courier(ctx, { current: { kind: 'van', pos: { x: 0, y: 0, z: 0 }, heading: 0 }, vehicles: [] } as unknown as VehicleManager, phone as unknown as Phone, vi.fn(),
-    missions as unknown as RoadMissions, () => ({ routeXZ: () => ({ length: 900 }) }) as unknown as RoadGraph, {} as PeopleRenderer, { doors: [] } as unknown as Places);
+    missions as unknown as RoadMissions, () => ({ routeXZ: () => ({ length: 900 }) }) as unknown as RoadGraph, {} as PeopleRenderer, { doors: [], settled: () => true } as unknown as Places);
   const place = (x: number, z: number, label: string) => ({ x, z, label });
   courier.accept({ id: 5, shop: place(100, 0, 'Výdej'), drop: place(600, 0, 'A'), extra: [place(900, 500, 'B'), place(-800, 200, 'C')], groceries: true, basket: false });
   const inner = courier as unknown as { result: unknown };

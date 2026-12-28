@@ -26,4 +26,21 @@ describe('kolejové pásy v úsporném zápisu', () => {
     const stride = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => a.itemSize * (a.array as Int8Array).BYTES_PER_ELEMENT;
     expect([p, n, c].map((a) => stride(a))).toEqual([12, 4, 8]);
   });
+
+  it('shodné vrcholy sousedních dílků uloží jednou a index dá tytéž trojúhelníky', () => {
+    const b = { pos: [] as number[], nor: [] as number[], col: [] as number[] };
+    for (let k = 0; k < 20; k++) {
+      // dva trojúhelníky na dílek, konec dílku je začátkem dalšího
+      for (const [x, z] of [[-1, k], [1, k], [1, k + 1], [-1, k], [1, k + 1], [-1, k + 1]]) {
+        b.pos.push(x, 0.5, z);
+        b.nor.push(0, 1, 0);
+        b.col.push(0.25, 0.25, 0.25);
+      }
+    }
+    const g = trackGeometry(b), p = g.getAttribute('position'), i = g.index!;
+    expect(p.count).toBe(42);
+    expect(i.count).toBe(120);
+    expect(i.array).toBeInstanceOf(Uint16Array);
+    expect([...i.array].flatMap((v) => [p.getX(v), p.getY(v), p.getZ(v)])).toEqual(b.pos);
+  });
 });

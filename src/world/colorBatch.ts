@@ -33,11 +33,19 @@ export class ColorBatch {
   private geometries = 0;
   private maxVertices: number;
   private maxIndices: number;
+  private readonly initial: readonly [vertices: number, indices: number];
+  /** násobek kapacity při zaplnění; po `trim` menší, ať rezerva zase nenaroste na dvojnásobek */
+  private growth = 2;
+  /** místo smazaných geometrií, které uvolní až `trim` */
+  private dead: [vertices: number, indices: number] = [0, 0];
+  /** vyhrazené a ještě neobsazené vrcholy a indexy (`reserve`); `trim` je neodřízne */
+  private pending = [0, 0];
 
   constructor(material: THREE.Material, opts: { name: string; instances?: number; vertices?: number; indices?: number; castShadow?: boolean; receiveShadow?: boolean }) {
     const inst = opts.instances ?? 64, vert = opts.vertices ?? 16384, idx = opts.indices ?? vert * 2;
     this.mesh = new THREE.BatchedMesh(inst, vert, idx, material);
     this.maxVertices = vert; this.maxIndices = idx;
+    this.initial = [vert, idx];
     this.mesh.name = opts.name;
     this.mesh.castShadow = opts.castShadow ?? true;
     this.mesh.receiveShadow = opts.receiveShadow ?? true;
@@ -51,6 +59,7 @@ export class ColorBatch {
 
   /** připraví místo pro geometrii, která přijde za běhu: zvětšení dávky by ji nahrálo do karty celou znovu */
   reserve(vertices: number, indices: number): void {
+    this.pending[0] += vertices; this.pending[1] += indices;
     const v = this.vertices + vertices, i = this.indices + indices;
     if (v <= this.maxVertices && i <= this.maxIndices) return;
     this.maxVertices = Math.max(this.maxVertices, v); this.maxIndices = Math.max(this.maxIndices, i);
@@ -63,11 +72,12 @@ export class ColorBatch {
     const v = g.attributes.position.count, i = g.index!.count;
     const m = this.mesh;
     if (this.vertices + v > this.maxVertices || this.indices + i > this.maxIndices) {
-      this.maxVertices = Math.max(this.maxVertices * 2, this.vertices + v);
-      this.maxIndices = Math.max(this.maxIndices * 2, this.indices + i);
+      this.maxVertices = Math.max(Math.ceil(this.maxVertices * this.growth), this.vertices + v);
+      this.maxIndices = Math.max(Math.ceil(this.maxIndices * this.growth), this.indices + i);
       m.setGeometrySize(this.maxVertices, this.maxIndices);
     }
     this.vertices += v; this.indices += i; this.geometries++;
+    this.pending[0] = Math.max(0, this.pending[0] - v); this.pending[1] = Math.max(0, this.pending[1] - i);
     return m.addGeometry(g);
   }
 
@@ -85,6 +95,33 @@ export class ColorBatch {
   deleteInstance(id: number): void {
     this.mesh.deleteInstance(id);
     this.instances = Math.max(0, this.instances - 1);
+  }
+
+  /** smaže geometrii i s jejími instancemi (`instances` = kolik jich má); místo uvolní až `trim` */
+  deleteGeometry(geometryId: number, instances = 1): void {
+    const range = this.mesh.getGeometryRangeAt(geometryId)!;
+    this.dead[0] += range.reservedVertexCount; this.dead[1] += range.reservedIndexCount;
+    this.mesh.deleteGeometry(geometryId);
+    this.instances = Math.max(0, this.instances - instances);
+    this.geometries--;
+  }
+
+  /**
+   * Zmenší buffery na obsazené místo s rezervou `slack`, nejméně na počáteční velikost: po zdvojnásobování zůstává až
+   * polovina prázdná, v paměti procesoru i karty. Kopíruje celou dávku, volá se za načítací obrazovkou.
+   */
+  trim(slack = 1 / 16): void {
+    if (this.dead[0] || this.dead[1]) {
+      this.mesh.optimize();
+      this.vertices -= this.dead[0]; this.indices -= this.dead[1];
+      this.dead = [0, 0];
+    }
+    this.growth = 1.25;
+    const fit = (used: number, floor: number, now: number) => Math.min(now, Math.max(floor, Math.ceil(used * (1 + slack))));
+    const v = fit(this.vertices + this.pending[0], this.initial[0], this.maxVertices), i = fit(this.indices + this.pending[1], this.initial[1], this.maxIndices);
+    if (v === this.maxVertices && i === this.maxIndices) return;
+    this.maxVertices = v; this.maxIndices = i;
+    this.mesh.setGeometrySize(v, i);
   }
 
   /** geometrie + instance najednou */

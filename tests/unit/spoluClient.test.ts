@@ -213,7 +213,7 @@ describe('aplikace skupiny a dočasná relace', () => {
     try {
       Object.assign(game, {
         telemetry: { frames: { stats: vi.fn() } }, renderer: { setAnimationLoop: vi.fn() },
-        audio: { stopEngine: vi.fn(), stopSirens: vi.fn() }, input: { unlock: vi.fn() },
+        audio: { stopEngine: vi.fn(), stopSirens: vi.fn() }, input: { unlock: vi.fn() }, reveal: vi.fn(), // reveal() sahá na document, ten v Node není
       });
       game['crash']('gpu');
       // neúplná simulace hlášení nesestaví, obrazovka pádu se s prostým odkazem ukáže i tak

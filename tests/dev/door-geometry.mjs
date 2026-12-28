@@ -80,6 +80,7 @@ for (const [tx, tz] of manifest.list) {
 }
 console.log('Načteno dlaždic', n);
 const places = new Places(ctx, { custom: new Map() }, buildings, world);
+places.checkRadius = Infinity; // ověřuje se celá dlaždice, i mimo dosah od jejího středu
 
 // Měříme jen práci generátoru, bez čekání na další snímek.
 // Při porovnávání poloh dokončíme rozpracované hledání bez přerušení časovým

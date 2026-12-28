@@ -170,7 +170,9 @@ export function stripViews(key, terrain) {
     // Portikus 629914929 (#1411): měděný lem, oblejší sloupy s volutami a znak se štítonoši z 469 na 1126 (+657).
     // V Jiřské přibylo 566 trojúhelníků za mříže (396), kamenné kvádry (150) a zeď s krycí deskou (20).
     // Zábradlí nad zdí v Jiřské (28649): sedm bloků po deseti trojúhelnících (+70, 21 688 → 21 758), ostatní budovy dlaždice beze změny.
-    [-1520, 60, -104, [-1459, 42, -145], 21758],
+    // Domek 26426936 pod Lobkowiczkým palácem ukončený v hřebeni IPR má nižší stěny (−8).
+    // Profesní dům 7645354 na Malostranském náměstí (čtyři řady oken, portály a parter): obrys OSM +136.
+    [-1520, 60, -104, [-1459, 42, -145], 21886],
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

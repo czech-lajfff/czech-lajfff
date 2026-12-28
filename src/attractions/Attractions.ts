@@ -249,6 +249,12 @@ export class Attractions {
     return true;
   }
 
+  /** Vstupenka do interiéru: peníze ověří hned, ale koupi provede až vrácená funkce po vstupu. null = na vstup nemá. */
+  ticketOnEntry(key: string, price: number, label: string, days = 1, through?: Day): (() => void) | null {
+    if (!this.ctx.economy.canSpend(price)) { this.ctx.hud.notify(t('attr.noMoney'), 'bad'); return null; }
+    return () => { this.buyTicket(key, price, label, days, through); };
+  }
+
   // ---------- smyčka (jen v exteriéru) ----------
   update(dt: number): void {
     const p = this.ctx.player.pos;
@@ -386,7 +392,7 @@ export class Attractions {
     const p = this.ctx.player;
     const from = { x: p.pos.x, z: p.pos.z, heightHint: p.pos.y, heading: p.heading + Math.PI };
     const owned = !tower && (price === 0 || this.hasTicket(key));
-    const enter = () => {
+    const enter = (afterEnter?: () => void) => {
       if (d.interior) {
         // Klášter a místa v Holešovicích mají vlastní provozní kalendář; návštěva se při zavření ukončí stejně jako původní muzeum.
         const hours = d.venue === 'anezsky' || isHolesoviceVisit(d.venue) ? v.hours(this.day, this.hour) : null;
@@ -395,7 +401,7 @@ export class Attractions {
           read: () => ({ now: this.ctx.time.day * 86400 + this.ctx.time.seconds, open: this.isOpen(d.venue) }),
         };
         this.deps.interiors.enter(d.interior, v.name, x, z, 1, undefined,
-          { visit: { from, ...(timed ? { hours: timed } : {}) } });
+          { visit: { from, ...(timed ? { hours: timed } : {}) }, afterEnter });
       } else if (tower) {
         // Model ochozu má plný objem; oko patří těsně před jeho jihovýchodní líc, ne dovnitř stěny.
         this.deps.places.showViewpoint(v.name, -1490.4, -345.2, 56, Math.PI * 16 / 180);
@@ -417,8 +423,15 @@ export class Attractions {
         if (tower) {
           if (!this.ctx.economy.spend(price, ticket)) { this.ctx.hud.notify(t('attr.noMoney'), 'bad'); return; }
           this.ctx.audio.coin();
-        } else if (price > 0 && !this.hasTicket(key) &&
-          !this.buyTicket(key, price, ticket, v.singleEntry ? 0 : key === 'hrad' ? 2 : 1, key === 'josefov' ? josefovTicketUntil(this.day) : undefined)) return;
+        } else if (price > 0 && !this.hasTicket(key)) {
+          const terms = [key, price, ticket, v.singleEntry ? 0 : key === 'hrad' ? 2 : 1, key === 'josefov' ? josefovTicketUntil(this.day) : undefined] as const;
+          if (d.interior) {
+            const pay = this.ticketOnEntry(...terms);
+            if (pay) enter(pay);
+            return;
+          }
+          if (!this.buyTicket(...terms)) return;
+        }
         enter();
       };
       if (owned && d.interior) opts.push({ label: t('attr.enter'), action: activate });

@@ -48,7 +48,7 @@ interface SnapBuilding { id: number; p: ArrayLike<number>; x0: number; z0: numbe
 /** dveře u nejbližší stěny: poloha, rozměr obálky a id budovy, obrys pro hledání dosažitelné strany */
 interface Snap { x: number; z: number; footprint: [number, number]; id: number; p: ArrayLike<number>; raised: boolean }
 /** dveře, jejichž přístup se ověřuje kolizí: snap a bod POI pro hledání jiné strany, id pro diagnostiku */
-interface DoorCheck { door: Door; s: Snap; x: number; z: number; id: number; queued: boolean; /** první přichycení k domu */ snap: Snap; /** vstup už stojí u nakreslených dveří, dům žádné volné nemá, nebo má zaměřenou polohu (podniky s vlastním vstupem, památky) */ aligned?: boolean; /** dům stojí celý ve dvoře: 'waits' čeká, až mají své dveře sousedé, 'gate' smí k uličnímu domu */ court?: 'waits' | 'gate'; /** rozpracované hledání místa */ job?: Generator<void, Spot | null> }
+interface DoorCheck { door: Door; s: Snap; x: number; z: number; id: number; queued: boolean; /** první přichycení k domu */ snap: Snap; /** vstup už stojí u nakreslených dveří, dům žádné volné nemá, nebo má zaměřenou polohu (podniky s vlastním vstupem, památky) */ aligned?: boolean; /** dům stojí celý ve dvoře: 'waits' čeká, až mají své dveře sousedé, 'gate' smí k uličnímu domu */ court?: 'waits' | 'gate'; /** rozpracované hledání místa */ job?: Generator<void, Spot | null>; /** někdo na dveře čeká: ověří se přednostně i mimo dosah */ wanted?: boolean; /** čeká na ně brána u dveří v dosahu: ověří se i mimo něj */ blocks?: boolean }
 interface Spot { x: number; z: number; front?: DrawnDoor }
 const doorCell = (d: Spot) => `${Math.floor(d.x / 40)},${Math.floor(d.z / 40)}`;
 /** zdroj dveří: až se načte sousední dlaždice, může být nejbližší dům v ní */
@@ -71,6 +71,8 @@ const GATE_REACH = 60;
 const DOOR_STEPS = [DOOR_STEP, 0.45];
 /** čas na ověřování dveří v jednom snímku (ms) */
 const CHECK_BUDGET_MS = 1;
+/** Dveře se ověřují jen do této vzdálenosti od hráče (m); ostatní počkají, až se přiblíží. */
+const CHECK_RADIUS = 200;
 /** name = vlastní jméno (OSM, památka); bez něj se zobrazí přeložený typ interiéru */
 export interface Door { gallery?: boolean; buildingId?: number; lodging?: Property; x: number; z: number; type: InteriorType | typeof FANTA_HALL | typeof MUNICIPAL_INTERIOR; name: string | null; seed: number; /** ID bodu v OSM; `seed` se může u dvou míst shodovat */ poi?: number; footprint?: readonly [number, number]; landmark?: Landmark; tile: string; venue?: VenueEntrance }
 
@@ -176,8 +178,29 @@ export class Places {
    * budovy. Dveře, ke kterým se dá přijít, zůstávají přesně na místě. Jinak vnější strana nejbližších stěn
    * podle vinutí obrysu, pak volné místo podél obrysu, obojí ověřené kolizí. null = nic volného.
    */
-  /** Počet dveří čekajících na ověření přístupu (testy čekají na 0). */
-  get pendingDoorChecks(): number { return this.checks.length + this.inCourt.length; }
+  /** Dosah ověřování od hráče; testy a diagnostika si ho smějí zvětšit. */
+  checkRadius = CHECK_RADIUS;
+
+  /** Počet dveří v dosahu hráče čekajících na ověření přístupu (testy čekají na 0). */
+  get pendingDoorChecks(): number {
+    let n = 0;
+    for (const list of [this.checks, this.inCourt]) for (const c of list) if (this.inReach(c)) n++;
+    return n;
+  }
+
+  /** Poloha dveří je konečná: nejsou ve frontě k ověření. */
+  settled(door: Door): boolean { return !this.placement.get(door)?.queued; }
+
+  /** Dveře, na které míří zakázka: ověří se hned, ať je hráč kdekoli. */
+  verify(door: Door): void {
+    const c = this.placement.get(door);
+    if (c?.queued) c.wanted = true;
+  }
+
+  private inReach(c: DoorCheck): boolean {
+    const { x, z } = this.ctx.player.pos;
+    return c.wanted || c.blocks || (c.x - x) ** 2 + (c.z - z) ** 2 <= this.checkRadius ** 2;
+  }
 
   private queueCheck(c: DoorCheck): void {
     c.job = undefined; // kolize se změnila, rozpracované hledání začne znovu
@@ -196,7 +219,15 @@ export class Places {
     // jeden čekající za snímek; další na řadě se zkusí příště
     const waiting = this.inCourt.shift();
     if (waiting) {
-      if (this.checks.some(o => Math.hypot(o.x - waiting.x, o.z - waiting.z) < GATE_REACH + ALIGN_REACH)) this.inCourt.push(waiting);
+      let blocked = false;
+      const needed = this.inReach(waiting);
+      for (const o of this.checks) if (Math.hypot(o.x - waiting.x, o.z - waiting.z) < GATE_REACH + ALIGN_REACH) {
+        blocked = true;
+        // bez sousedů mimo dosah by čekající brána neskončila
+        if (waiting.wanted) o.wanted = true;
+        else if (needed) o.blocks = true;
+      }
+      if (blocked) this.inCourt.push(waiting);
       else { waiting.court = 'gate'; this.checks.push(waiting); }
     }
     if (!this.checks.length) return;
@@ -204,7 +235,7 @@ export class Places {
     while (this.checks.length && performance.now() < end) {
       const last = this.checks.length - 1;
       // Jednou za snímek i u rozpracovaného hledání: velký dvůr nesmí zdržet dveře, ke kterým hráč mezitím došel.
-      if (!chosen) this.nearestCheckTo(last);
+      if (!chosen && !this.nearestCheckTo(last)) break; // v dosahu už nic nečeká
       chosen = true;
       const c = this.checks[last];
       let spot: Spot | null = c.door;
@@ -218,7 +249,7 @@ export class Places {
       c.job = undefined;
       if (spot && c.court === 'waits') { this.inCourt.push(c); continue; }
       c.court = undefined;
-      c.queued = false;
+      c.queued = c.wanted = c.blocks = false;
       if (spot === c.door) continue;
       // Jen dotčená buňka: stavět po každém přesunu mřížku všech dveří znovu trvalo déle než celé ověření.
       const from = c.door, at = this.doors.indexOf(from), cell = this.grid.get(doorCell(from))!, camp = this.campDoors.indexOf(from);
@@ -386,15 +417,19 @@ export class Places {
     return false;
   }
 
-  /** Na místo `last` přesune kontrolu nejblíž hráči: u něj musí dveře sedět první, na vzdálené je času dost. */
-  private nearestCheckTo(last: number): void {
+  /** Na místo `last` přesune kontrolu nejblíž hráči: u něj musí dveře sedět první. false = v dosahu už nic nečeká. */
+  private nearestCheckTo(last: number): boolean {
     const { checks } = this, { x, z } = this.ctx.player.pos;
-    let best = last, bd = Infinity;
+    let best = -1, bd = Infinity;
     for (let i = 0; i <= last; i++) {
-      const d = (checks[i].x - x) ** 2 + (checks[i].z - z) ** 2;
+      const c = checks[i];
+      if (!this.inReach(c)) continue;
+      const d = c.wanted ? -1 : (c.x - x) ** 2 + (c.z - z) ** 2;
       if (d < bd) { bd = d; best = i; }
     }
+    if (best < 0) return false;
     [checks[best], checks[last]] = [checks[last], checks[best]];
+    return true;
   }
 
   /**
@@ -611,6 +646,9 @@ export class Places {
       if (tileKey(...tileOf(entrance.x, entrance.z)) === key) this.missionDoors.delete(entrance.osm);
     }
     for (const d of this.placement.keys()) if (d.tile === key) this.placement.delete(d);
+    // vzdálené kontroly zpracování nevyprázdní, bez tohohle by s dlaždicemi jen přibývaly
+    this.checks = this.checks.filter((c) => c.door.tile !== key);
+    this.inCourt = this.inCourt.filter((c) => c.door.tile !== key);
     const keep = this.doors.filter((d) => d.tile !== key);
     if (keep.length === this.doors.length) return;
     this.doors.length = 0;
@@ -712,7 +750,7 @@ export class Places {
           const nm = d.landmark?.id === 'nm';
           const name = t(nm ? 'museum.nm' : d.gallery ? 'museum.gallery' : 'interior.museum');
           const near = () => Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < 2.2;
-          const enter = () => {
+          const enter = (afterEnter?: () => void) => {
             // Stejné místo návratu jako u běžných dveří, i když je značka uvnitř obrysu.
             const { x, y, z } = player.pos;
             const day = this.ctx.time.today;
@@ -721,7 +759,7 @@ export class Places {
             const closesAt = Date.UTC(day.y, day.m - 1, day.d, hours.close) / 1000;
             this.interiors.enter('museum', name, d.x, d.z, d.seed, d.footprint, { visit: {
               from: { x, z, heightHint: y, heading: player.heading + Math.PI }, hours: { door: d, closesAt },
-            } });
+            }, afterEnter });
           };
           this.ctx.offerInteraction({
             key: 'KeyE', label: t(nm || d.gallery ? 'museum.desk' : 'museum.info'), dist,
@@ -829,10 +867,14 @@ export class Places {
           return;
         }
         const ticket = t('klementinum.tourTicket');
-        if (!ctx.economy.spend(KLEMENTINUM_TOUR_PRICE, ticket)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
-        ctx.audio.coin();
+        if (!ctx.economy.canSpend(KLEMENTINUM_TOUR_PRICE)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
+        // Peníze se strhnou až uvnitř: když se sál nepodaří připravit, prohlídka nic nestojí.
         this.interiors.enter(KLEMENTINUM_LIBRARY, t('klementinum.name'), door.x, door.z, door.seed, undefined, {
-          afterEnter: () => ctx.hud.notify(t('klementinum.viewingNote'), 'info', 6500),
+          afterEnter: () => {
+            ctx.economy.spend(KLEMENTINUM_TOUR_PRICE, ticket, true);
+            ctx.audio.coin();
+            ctx.hud.notify(t('klementinum.viewingNote'), 'info', 6500);
+          },
         });
       },
     });

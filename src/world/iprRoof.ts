@@ -1,5 +1,6 @@
 import { triangulateBuildingShape } from './buildingTriangulation';
 import { cutShell } from './iprShell';
+import { clipPanel } from './iprClip';
 import { divideRidge } from './iprRidge';
 import { originalWing } from './buildingGeometry';
 import { IPR_LOW_EAVE } from './facade';
@@ -54,7 +55,7 @@ function patchOf(points: Triangle, footprint: Polygon): Plane[] {
   const height = (x: number, z: number) => ay - (nx * (x - ax) + nz * (z - az)) / ny;
   const projected = points.map(([x, , z]): Pair => [x, z]);
   const source = [[...projected, projected[0]]];
-  const shape = polygon.intersection(footprint, source);
+  const shape = clipPanel(footprint, source[0]);
   return shape.length ? [{ shape, height, source }] : [];
 }
 
@@ -187,6 +188,9 @@ function mergePlanes(patches: Plane[], tolerance: number, retryUnion: (members: 
   return groups;
 }
 
+/** Vlastní kopie pro druhou úroveň: pozdější úpravy sítí a kodér zpráv počítají s oddělenými objekty. */
+const copyJoin = <T extends Join>(j: T): T => ({ ...j, a: [...j.a] as RoofPoint, b: [...j.b] as RoofPoint });
+
 /** Na každé hraně OSM vybereme skutečný průnik s horní rovinou střechy. Lomy se přenesou i do LOD1. */
 function joinsFor(footprint: Polygon, patches: Patch[], shortEdges: boolean | readonly number[] = false, sharedCut = false): Join[] {
   const surfaces = patches.map(p => ({ ...p, original: 'source' in p, edges: outlines(p.shape) }));
@@ -318,6 +322,9 @@ function risersFor(patches: Patch[]): Riser[] {
   const surfaces = patches.map(p => ({ p, polygons: p.shape.map(shape => ({ shape, ...probeBounds(shape[0]) })) }));
   // Hrany podle levého okraje obalu: sousedy stačí hledat do pravého okraje hrany. Pořadí řezů nevadí, dál se řadí.
   const sorted = [...edges].sort((p, q) => p.minX - q.minX);
+  // obaly v jednom poli: porovnávají se každý s každým
+  const box = new Float64Array(sorted.length * 4);
+  sorted.forEach((e, i) => { box[4 * i] = e.minX; box[4 * i + 1] = e.maxX; box[4 * i + 2] = e.minZ; box[4 * i + 3] = e.maxZ; });
   const seen = new Set<string>();
   const surface = (x: number, z: number) => {
     let result: Patch | undefined, top = -Infinity;
@@ -335,9 +342,11 @@ function risersFor(patches: Patch[]): Riser[] {
     if (len < 0.05) return [];
     const nx = dz / len, nz = -dx / len;
     const cuts = [0, 1];
-    for (const other of sorted) {
-      if (other.minX > edge.maxX) break;
-      if (other.maxX < edge.minX || other.maxZ < edge.minZ || other.minZ > edge.maxZ) continue;
+    const { minX, maxX, minZ, maxZ } = edge;
+    for (let i = 0; i < box.length; i += 4) {
+      if (box[i] > maxX) break;
+      if (box[i + 1] < minX || box[i + 3] < minZ || box[i + 2] > maxZ) continue;
+      const other = sorted[i / 4];
       intersectEdge(a, b, other.points[0], other.points[1], cuts);
     }
     cuts.sort((u, v) => u - v);
@@ -345,7 +354,7 @@ function risersFor(patches: Patch[]): Riser[] {
     return cuts.slice(1).flatMap((t, i) => {
       const s = cuts[i], span = (t - s) * len;
       if (span < 0.03) return [];
-      const p = at(s), q = at(t), key = [keyOf(p), keyOf(q)].sort().join('/');
+      const p = at(s), q = at(t), u = keyOf(p), v = keyOf(q), key = u < v ? u + '/' + v : v + '/' + u;
       if (seen.has(key)) return [];
       seen.add(key);
       const [x, z] = at((s + t) / 2), e = probeDistance(span);
@@ -746,6 +755,8 @@ function fitRoof(rec: BuildingRec, faces: IprFace[], base: number): IprRoof | nu
       // Jen v dotčené skupině znovu slučovat výhradně shodné roviny.
       const merged = envelope.flatMap(g => g.movesEdge ? mergePlanes(g.members, PLANE_EPS, retryUnion, order) : [g]);
       const nearPatches = [...planes, ...filler], farPatches = [...merged, ...filler];
+      // Bez sloučené roviny jsou obě úrovně z týchž obrysů: napojení a stupně stačí spočítat jednou.
+      const unmerged = merged.length === planes.length && merged.every((g, i) => g.shape === planes[i].shape);
       const strip = triangulate(filler);
       const near = [...triangulate(planes), ...strip], far = [...triangulate(merged), ...strip];
       const sharedCut = rec.id === 86194;
@@ -755,14 +766,14 @@ function fitRoof(rec: BuildingRec, faces: IprFace[], base: number): IprRoof | nu
         rec.id === 75095 || rec.id === 2318356 ||
         rec.id === 173673070 || rec.id === 30789603 || rec.id === 585682844 || rec.id === 85310 || rec.id === 27859062 || rec.id === 27859068;
       const joins = joinsFor(footprint, nearPatches, shortEdges, sharedCut);
-      const farJoins = joinsFor(footprint, farPatches, shortEdges, sharedCut);
+      const farJoins = unmerged ? joins.map(copyJoin) : joinsFor(footprint, farPatches, shortEdges, sharedCut);
       // Dělení fasády a výplní je společné oběma LOD. Zpřesnění svahů
       // nesmí posunout okap ani změnit mez výšky nad terénem.
       const eaveJoins = envelope.some(g => g.movesEdge) ? joinsFor(footprint, [...envelope, ...filler]) : [];
       const eave = Math.min(...[...joins, ...farJoins, ...eaveJoins].flatMap(({ a, b }) => [a[1], b[1]]));
       if (!near.length || !far.length || !Number.isFinite(eave) || eave < base + IPR_LOW_EAVE ||
         seamWidth > (covered < IPR_COVER ? IPR_BAND_SEAM : 5)) return null;
-      const risers = risersFor(nearPatches), farRisers = risersFor(farPatches);
+      const risers = risersFor(nearPatches), farRisers = unmerged ? risers.map(copyJoin) : risersFor(farPatches);
       const roof = { eave, near, far, details, joins, farJoins, risers, farRisers, seamWidth };
       const sides = fillerSides(roof, strip, footprint);
       for (const side of sides) supportStep(roof, strip, side);

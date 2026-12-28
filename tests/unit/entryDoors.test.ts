@@ -45,6 +45,7 @@ function city(doorFronts: Float32Array | undefined, source = tile, neighbors: Lo
   const ctx = { scene: new Scene(), collision, world, player: { pos: { x: 0, y: 0, z: 0 }, mode: 'foot' } } as unknown as GameCtx;
   const places = new Places(ctx, { custom: new Map() } as unknown as Interiors, { infosNear: () => t.infos } as unknown as Buildings, world as unknown as WorldStream);
   const moves: [Door | null, Door][] = [];
+  places.checkRadius = Infinity;
   places.onDoorMoved.push((from, to) => moves.push([from, to]));
   for (const load of world.onTileLoaded) load(t);
   for (let i = 0; places.pendingDoorChecks && i < 100_000; i++) (places as unknown as { processChecks(): void }).processChecks();

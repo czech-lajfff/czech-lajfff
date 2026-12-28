@@ -11,7 +11,7 @@ it('malé stavby ve svahu mají i v dálce střechu nad dolní patou', () => {
   const ground = (x: number, z: number) => sampleHeight(terrain, x, z);
   const lod = decodeLod(read('world/lod.bin')).tiles.flatMap(t => t.buildings);
   for (const [id, tx, tz, asl] of [
-    [32118956, -3, -1, 222.1], [440126187, -3, -1, 226.6], [696129004, -3, -1, 0],
+    [26426936, -3, -1, 233], [32118956, -3, -1, 222.1], [440126187, -3, -1, 226.6], [696129004, -3, -1, 0],
     [49772007, -7, 3, 257.8], [71329353, -11, -1, 348.2], [111441151, 4, 7, 222],
   ]) {
     const tile = decodeTile(unpackWorldSync(read(`world/t_${tx}_${tz}.bin`)));

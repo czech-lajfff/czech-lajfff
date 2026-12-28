@@ -273,7 +273,7 @@ export class Maps {
     }
     const north = this.north = northDistance(S, goals);
     // metro, zastávky, památky
-    this.drawMarkers(g, (x, z) => [(x - p.x) * k, (z - p.z) * k], true, S, palette, ink, [], { x: p.x, z: p.z, r: reach + 1 });
+    this.drawMarkers(g, (x, z) => [(x - p.x) * k, (z - p.z) * k], true, S, palette, ink, [], { x: p.x, z: p.z, r: reach + 1 }, undefined, undefined, dpr);
     g.restore();
     // hráč (šipka nahoru = směr postavy vůči kameře)
     g.save();
@@ -289,7 +289,7 @@ export class Maps {
       const mission = this.waypointIsMission, target = targetMarker(palette, mission);
       g.fillStyle = target.fill; g.strokeStyle = ink; g.lineWidth = 2;
       g.beginPath(); g.moveTo(0, -S / 2 + 4); g.lineTo(6, -S / 2 + 16); g.lineTo(-6, -S / 2 + 16); g.closePath(); g.fill(); g.stroke();
-      if (palette || mission) marker(g, 0, -S / 2 + (palette ? 25 : 23), palette ? 7 : 8, target.fill, target.sign, target.shape, ink, ang);
+      if (palette || mission) marker(g, 0, -S / 2 + (palette ? 25 : 23), palette ? 7 : 8, target.fill, target.sign, target.shape, ink, ang, dpr);
       g.restore();
     }
     g.fillStyle = '#fff'; g.font = '700 13px Signika, system-ui'; g.textAlign = 'center';
@@ -303,7 +303,7 @@ export class Maps {
 
   private drawMarkers(g: CanvasRenderingContext2D, toS: (x: number, z: number) => [number, number], mini: boolean, size: number,
     palette: AccessiblePalette | null, ink: string, taken: LabelBox[] = [], area: { x: number; z: number; r: number } | null = null,
-    view?: { w: number; h: number }, holds?: ReadonlyMap<Waypoint, LabelBox>): void {
+    view?: { w: number; h: number }, holds?: ReadonlyMap<Waypoint, LabelBox>, dpr?: number): void {
     // minimapa se kreslí každý snímek: body mimo výřez vynechat dřív, než se přepočítají
     const skip = (x: number, z: number) => area !== null && (Math.abs(x - area.x) > area.r || Math.abs(z - area.z) > area.r);
     // Z dálky se značky nepřekrývají: metro a památky v pořadí katalogu, zbytek se ukáže po přiblížení.
@@ -316,7 +316,8 @@ export class Maps {
       return true;
     };
     const rotation = mini ? -(Math.PI + this.ctx.rig.yaw) : 0;
-    const visible = (x: number, y: number) => mini ? x * x + y * y < (size / 2) ** 2 && Math.hypot(x, y + this.north) >= small + NORTH_R : !!view && x >= -10 && y >= -10 && x <= view.w + 10 && y <= view.h + 10;
+    const half2 = (size / 2) ** 2, minNorth2 = (small + NORTH_R) ** 2;
+    const visible = (x: number, y: number) => mini ? x * x + y * y < half2 && x * x + (y + this.north) ** 2 >= minNorth2 : !!view && x >= -10 && y >= -10 && x <= view.w + 10 && y <= view.h + 10;
     const names: [string, number, number][] = [];
     const label = (name: string, x: number, y: number) => { names.push([name, x, y]); };
     const cover = mini ? [] : this.chromeBoxes();
@@ -346,7 +347,7 @@ export class Maps {
       if (skip(stop.x, stop.z)) continue;
       const [x, y] = toS(stop.x, stop.z);
       if (!visible(x, y)) continue;
-      marker(g, x, y, 7, stopFill, STOP_SIGN[stop.mode] ?? 'B', 'square', ink, rotation);
+      marker(g, x, y, 7, stopFill, STOP_SIGN[stop.mode] ?? 'B', 'square', ink, rotation, dpr);
       if (!mini) this.bigMarkers.push({ stop, radius: 7 });
     }
     for (const [stations, sign] of [[this.ctx.transit.metroStations, 'M'], [this.ctx.transit.railStations ?? [], 'S']] as const) {
@@ -355,7 +356,7 @@ export class Maps {
         const [x, y] = toS(st.x, st.z);
         if (!visible(x, y)) continue;
         if (!fits(x, y)) continue;
-        marker(g, x, y, small, stopFill, sign, 'square', ink, rotation);
+        marker(g, x, y, small, stopFill, sign, 'square', ink, rotation, dpr);
         if (!mini) this.bigMarkers.push({ stop: st, radius: small });
         if (!mini && this.view.zoom >= 3.5) label(sign === 'M' ? st.name + ' · ' + st.lines.join('/') : st.name, x, y);
       }
@@ -368,7 +369,7 @@ export class Maps {
       const done = this.landmarkFilter(lm.id);
       if (!fits(x, y)) continue;
       marker(g, x, y, small, done ? palette?.done ?? MAP.taken : palette ? UI_MUTED : MAP.place,
-        done ? '✓' : KIND_ICON[lm.kind] ?? '•', 'disc', ink, rotation);
+        done ? '✓' : KIND_ICON[lm.kind] ?? '•', 'disc', ink, rotation, dpr);
       if (!mini) this.bigMarkers.push({ landmark: at, radius: small });
       if (!mini && this.view.zoom >= 5) label(lm.name, x, y);
     }
@@ -387,7 +388,7 @@ export class Maps {
       if (!point) continue;
       const [x, y] = toS(point.x, point.z);
       const target = targetMarker(palette, this.isMissionTarget(point));
-      marker(g, x, y, 11, target.fill, target.sign, target.shape, ink, rotation);
+      marker(g, x, y, 11, target.fill, target.sign, target.shape, ink, rotation, dpr);
       const text = point.mapLabel ?? point.label;
       // u služby už je jeden popisek; druhý delší by ho překryl a u kraje by se ořízl
       if (!mini && text && !(this.view.zoom >= 5 && this.services.covers(point))) drawLabel(text, x, y, true, holds?.get(point));

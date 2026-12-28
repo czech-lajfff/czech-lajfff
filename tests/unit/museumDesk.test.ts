@@ -18,13 +18,13 @@ function setup(overrides: { today?: { y: number; m: number; d: number; wd: numbe
       hours: overrides.hours ?? 12,
       abs: overrides.abs ?? 100000,
     },
-    economy: { spend },
+    economy: { spend, canSpend: () => overrides.spendResult ?? true },
     hud: { dialog, notify },
     audio: { coin },
   };
   const ctx = raw as unknown as GameCtx;
   const near = vi.fn(() => true);
-  const enter = vi.fn();
+  const enter = vi.fn((afterEnter?: () => void) => afterEnter?.());
   const options = (): DialogOption[] => dialog.mock.calls[dialog.mock.calls.length - 1][2];
   const body = (): string => dialog.mock.calls[dialog.mock.calls.length - 1][1];
   return { raw, ctx, dialog, notify, coin, spend, near, enter, options, body };
@@ -189,6 +189,24 @@ describe('MuseumDesk', () => {
     expect(free.spend).not.toHaveBeenCalled();
     expect(free.coin).not.toHaveBeenCalled();
     expect(free.enter).toHaveBeenCalledTimes(1);
+  });
+
+  it('po nezdařeném vstupu galerie nic nestrhne a vstupenka do muzea zůstane', () => {
+    const gallery = setup();
+    gallery.enter.mockImplementation(() => {});
+    galleryDesk(gallery.ctx, gallery.near, gallery.enter);
+    gallery.options()[0].action();
+    expect(gallery.enter).toHaveBeenCalledTimes(1);
+    expect(gallery.spend).not.toHaveBeenCalled();
+    expect(gallery.coin).not.toHaveBeenCalled();
+
+    const museum = setup();
+    museum.enter.mockImplementation(() => {});
+    const desk = new MuseumDesk(museum.ctx);
+    desk.pass = validPass(museum.raw.time.abs);
+    desk.open(museum.near, museum.enter);
+    museum.options()[0].action();
+    expect(desk.pass).not.toBeNull();
   });
 
   it('galerie v pondělí a po zavírací době nenabídne vstup; neúspěšná platba a změna ceny vstup zastaví', () => {

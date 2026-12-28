@@ -293,9 +293,16 @@ export class LampMap {
     this.levels.forEach((l, i) => { if (level === undefined || level === i) l.dirty = true; });
   }
 
-  /** ve dne mapy nikdo nečte (uLampK je nula): uvolní je, po setmění je `update` založí a nakreslí znovu */
+  /**
+   * Ve dne mapy nikdo nečte (uLampK je nula): uvolní je i s buffery vějířů a výloh na kartě (asi 1,6 MB),
+   * po setmění je `update` založí a nakreslí znovu.
+   */
   release(renderer: THREE.WebGLRenderer): void {
-    for (const { rt } of this.levels) if (renderer.properties.has(rt)) rt.dispose();
+    for (const { rt, fans, shops } of this.levels) if (renderer.properties.has(rt)) {
+      rt.dispose();
+      fans.geometry.dispose();
+      shops.geometry.dispose();
+    }
   }
 
   /** překreslí nejvýš jednu úroveň, jejíž střed se posunul nebo jejíž světla se změnila; vrací true, když kreslila */

@@ -119,6 +119,9 @@ body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height:
 body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
 /* Čas ukazuje telefon sám. Za jeho okrajem by zbyla jen část cedule místa. */
 @media (max-height: 500px), (max-width: 600px) { body.touch #hud:has(~ #phone:not(.hidden)) :is(#hud-top-left, #hud-place) { visibility: hidden; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #hud:has(~ #phone:not(.hidden)) #minimap { visibility: hidden; }
+}
 
 /* Vysoký tablet má nad telefonem místo pro původní hlášení. Na menší ploše
    je pruh součástí záhlaví, jeho výška se s délkou zprávy nemění. */

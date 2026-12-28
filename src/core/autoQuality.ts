@@ -96,6 +96,20 @@ const PROBATION = 15;
 /** po změně se tolik oken neměří: přestavují se cíle vykreslování a lidé s auty ubývají */
 const SETTLE_WINDOWS = 3;
 
+/** příznak pomalého snímku zhasne až po tolika oknech v řadě s prací procesoru pod `CALM_CPU_MS` */
+const STRAIN_OFF_WINDOWS = 10;
+/** pod touto prací procesoru je rezerva i bez střídání výpočtů (to samo čas procesoru snižuje, mez je proto pod CPU_BOUND_MS) */
+const CALM_CPU_MS = 20;
+
+/**
+ * Displej omezený na 30 Hz (úsporný režim telefonu) rychlé okno nikdy nedá a ubrané stupně by se nevrátily. Po tolika
+ * oknech v řadě kolem 30 FPS s volným procesorem (× `backoff`) se proto jeden stupeň zkusí vrátit. Od brzdící karty to
+ * poznat nejde: tam pokus selže a další přijde nejdřív za dvojnásobek.
+ */
+const CAPPED_WINDOWS = 120;
+/** okno od této doby snímku může být strop 30 Hz (perioda 33,3 ms); kratší snímek stropem není */
+const CAPPED_MS = 32;
+
 const p75 = (values: number[]): number => values.sort((a, b) => a - b)[Math.floor(values.length * 0.75)];
 
 /**
@@ -118,7 +132,12 @@ export class AutoQuality {
   private settle = 0;
   private bottom = 0;
   private free = 0;
+  private capped = 0;
+  private strain = false;
+  private eased = 0;
 
+  /** snímek dlouho brzdí procesor (core/slowFrame.ts); zhasíná se zpožděním, aby nekmital */
+  get strained(): boolean { return this.strain; }
   get level(): number { return this.taken.length; }
   /** je na dně a 30 s pod 30 FPS */
   get stuck(): boolean { return this.bottom >= STUCK_WINDOWS; }
@@ -140,7 +159,8 @@ export class AutoQuality {
   reset(): void {
     this.hold();
     this.taken.length = 0;
-    this.slow = this.slowRun = this.calm = this.ample = this.bottom = this.free = 0;
+    this.slow = this.slowRun = this.calm = this.ample = this.bottom = this.free = this.eased = this.capped = 0;
+    this.strain = false;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
@@ -162,9 +182,12 @@ export class AutoQuality {
     this.hold();
     if (this.settle > 0) { this.settle--; return false; }
     this.sinceRaise++;
+    this.eased = cpu < CALM_CPU_MS ? this.eased + 1 : 0;
+    if (this.eased >= STRAIN_OFF_WINDOWS) this.strain = false;
     if (cost > SLOW_MS) {
-      this.calm = this.ample = this.free = 0;
-      this.slowRun++;
+      this.calm = this.ample = this.free = this.capped = 0;
+      // jediné pomalé okno může být zásek; rozhodují dvě v řadě
+      if (++this.slowRun >= SLOW_WINDOWS && cpu > CPU_BOUND_MS) this.strain = true;
       if (++this.slow < SLOW_WINDOWS && frame <= VERY_SLOW_MS) return false;
       const side = cpu > CPU_BOUND_MS ? 'cpu' : 'gpu', before = this.taken.length;
       // vytížený procesor sám rozlišení neubere: snímek musí být zřetelně delší než jeho práce
@@ -186,17 +209,25 @@ export class AutoQuality {
     }
     this.slow = this.slowRun = this.bottom = 0;
     this.free = !this.taken.length && cost < AMPLE_MS ? this.free + 1 : 0;
-    if (cost >= FAST_MS) { this.calm = this.ample = 0; return false; }
-    this.calm++;
-    this.ample = cost < AMPLE_MS ? this.ample + 1 : 0;
-    if (!this.taken.length || (this.calm < CALM_WINDOWS * this.backoff && this.ample < AMPLE_WINDOWS * this.backoff)) return false;
+    let raise: boolean;
+    if (cost >= FAST_MS) {
+      this.calm = this.ample = 0;
+      this.capped = cost >= CAPPED_MS && cpu < CALM_CPU_MS ? this.capped + 1 : 0;
+      raise = this.capped >= CAPPED_WINDOWS * this.backoff;
+    } else {
+      this.capped = 0;
+      this.calm++;
+      this.ample = cost < AMPLE_MS ? this.ample + 1 : 0;
+      raise = this.calm >= CALM_WINDOWS * this.backoff || this.ample >= AMPLE_WINDOWS * this.backoff;
+    }
+    if (!raise || !this.taken.length) return false;
     this.sinceRaise = 0;
     this.taken.pop();
     return this.changed();
   }
 
   private changed(): true {
-    this.slow = this.calm = this.ample = 0;
+    this.slow = this.calm = this.ample = this.capped = 0;
     this.settle = SETTLE_WINDOWS;
     return true;
   }

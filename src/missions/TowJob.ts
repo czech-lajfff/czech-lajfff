@@ -22,6 +22,7 @@ import { vehicleExit } from '../vehicles/vehicleExit';
 import { Vehicle, type VehicleManager } from '../vehicles/Vehicles';
 import { MissionRunner, type Mission, type Point } from './MissionRunner';
 import { distance2D } from '../core/util';
+import type { RoadMissions } from './RoadMissions';
 import {
   aligned, BED_Y, CARGO_Z, deliveryZone, DROP_Z, rateTow, readTowSave, relative, resumeTow, stop, TOW_DEPOT, TOW_FEE, TOW_HEADING, TOW_ID, TOW_LOAD, TOW_UNLOAD,
   towMission, winch, type TowPose, type TowSave, type TowTarget,
@@ -69,8 +70,15 @@ export class TowJob implements PhoneApp {
 
   get isActive(): boolean { return !!this.mission || !!this.animation; }
 
+  // Jediná práce najednou (`ResumableJob`); zakázku ukládá `serialize` zvlášť.
+  get active(): boolean { return this.isActive; }
+  get title(): string { return this.label; }
+  panel(): null { return null; }
+  loadJob(): void {}
+  saveJob(): Record<string, never> { return {}; }
+
   constructor(private ctx: GameCtx, private vm: VehicleManager, private parking: StreetParking,
-    private graph: () => RoadGraph | null, private maps: Maps) {
+    private graph: () => RoadGraph | null, private maps: Maps, private jobs: Pick<RoadMissions, 'refuseSecond'>) {
     this.lamps.mesh.matrixAutoUpdate = false;
     this.lamps.mesh.visible = false;
     this.ctx.scene.add(this.lamps.mesh);
@@ -190,6 +198,7 @@ export class TowJob implements PhoneApp {
   private accept(): void {
     const graph = this.graph();
     if (!graph || !this.truck || this.vm.current !== this.truck || this.mission || !stop(this.truck.speed)) return;
+    if (this.jobs.refuseSecond(this)) return;
     const target = this.pickTarget(graph);
     if (!target) { this.ctx.hud.notify(t('tow.noOffer'), 'bad'); return; }
     this.target = target;

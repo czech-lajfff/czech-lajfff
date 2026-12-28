@@ -34,8 +34,9 @@ function openMuseum(a: Attractions, door: Door): void {
     // Stav se může změnit i během otevřeného dialogu.
     if (!ctx.canTravel) return;
     if (!status().open) { ctx.hud.notify(status().text, 'info'); return; }
-    if (!hasTicket() && !a.buyTicket(ID, TRANSPORT_MUSEUM.adult, ticket)) return;
-    a.deps.interiors.enter(ID, name, door.x, door.z, door.seed);
+    const pay = hasTicket() ? undefined : a.ticketOnEntry(ID, TRANSPORT_MUSEUM.adult, ticket);
+    if (pay === null) return;
+    a.deps.interiors.enter(ID, name, door.x, door.z, door.seed, undefined, { afterEnter: pay });
   };
   ctx.hud.dialog(name, `<p>${st.text}</p><p>${t('attr.priceTxt', { price, ticket })}${owned ? t('attr.ticketOwned') : ''}</p>
     <p><strong>${t('mhdMuseum.line')}</strong> · ${line41Info(a.day, a.hour, modeRules[ctx.gameMode].documentedActivities)}</p><p>${t('mhdMuseum.lineBoardHint')}</p>`,

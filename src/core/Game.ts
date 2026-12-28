@@ -58,6 +58,7 @@ import { groundFigure } from '../render/groundedShadow';
 import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
 import { AutoQuality, autoGraphics } from './autoQuality';
+import { slowFrame } from './slowFrame';
 import { economyGraphics, goodRun, readAutoMemory, writeAutoMemory, type AutoMemory } from './autoMemory';
 import { LampRush, rushBudget } from '../city/lampRush';
 import { uploadBudget } from './uploadBudget';
@@ -165,7 +166,7 @@ import { LANDMARKS } from '../data/landmarks';
 import { crashKind, FrameGuard } from './frameGuard';
 import { showCrash } from '../ui/CrashScreen';
 import { closeReport, showReport } from '../ui/ReportScreen';
-import { bugReport, buildId, captureGpuLoss, errorLog, releaseId, ultraFallText } from './diagnostics';
+import { bugReport, buildId, captureGpuLoss, errorLog, qualityLine, releaseId, ultraFallText } from './diagnostics';
 import { deviceText, trail } from './trail';
 import { links } from './links';
 import { phoneCareer } from '../ui/phoneCareer';
@@ -205,7 +206,7 @@ import { Weather as CityWeather } from '../city/Weather';
 import { applyAccessibleColors } from '../ui/a11yColors';
 import { endedMobileRun, recoveryChoice, deferRecovery, takeDeferred } from './mobileRecovery';
 import { identifyBrowser } from '../settings/browserSupport';
-import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, nextStart, NO_FALLS, settingsToSave, StartGuard, type Lowering } from '../settings/startGuard';
+import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, nextStart, NO_FALLS, settingsToSave, StartGuard, unsavedLowering, type Lowering } from '../settings/startGuard';
 import { newRunKey, readFalls, runLock, runStore, saveFalls, takeFailure } from '../settings/startRuns';
 import { type Settings, type Quality, applyPreset, detectQuality, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf, SETTINGS_KEY } from '../settings/Settings';
 import { choiceSettings, performanceBase } from '../settings/startChoice';
@@ -663,12 +664,13 @@ export class Game implements GameCtx {
     const override = parseQualityParam(location.search);
     this.settings = mobile ? loadMobileSettings(safeStorage(), mobile, override, browserLang)
       : loadSettings(safeStorage(), this.defaultQuality, override, browserLang);
-    this.lowerFailedStart(recommended, !!mobile);
     // Nový hráč (bez nastavení i uloženého postupu) si grafiku vybere; předvolený je Výkon. Automatické testy jen s ?choice=1.
-    this.performanceBase = performanceBase(recommended);
     this.askQuality = !heroTrial && !override && (!navigator.webdriver || new URLSearchParams(location.search).has('choice'))
       && safeStorage()?.getItem(SETTINGS_KEY) == null && !Game.loadSave();
-    if (this.askQuality) this.settings = choiceSettings(this.settings, 'performance', this.performanceBase, false);
+    if (this.askQuality) this.settings = choiceSettings(this.settings, 'performance', performanceBase(recommended), false);
+    // Až po předvolbě: nový hráč po nepovedeném startu neběží na výchozí úrovni, ale na té pod Výkonem.
+    this.lowerFailedStart(recommended, !!mobile);
+    this.performanceBase = (this.askQuality && this.loweredStart?.to) || performanceBase(recommended);
     // ?lang= jen pro ladění a testy (neukládá se, dokud hráč nastavení nezmění)
     const langParam = parseLangParam(location.search);
     if (langParam) this.settings = { ...this.settings, language: langParam };
@@ -739,6 +741,7 @@ export class Game implements GameCtx {
     this.bridges = bridges;
     this.scene.add(bridges.group);
     this.buildings = new Buildings(world.manifest);
+    this.buildings.releaseLodIndex = !this.multiDrawFallback.active;
     this.buildings.skipEmptyTileDraws(this.renderer);
     this.scene.add(this.buildings.group, this.buildings.lodGroup, this.shopSigns.mesh);
     // podloubí stěny nevyřezává (budova má v přízemí otvory, world/arcades.ts), ostatní průchody ano; trouby okruhu vedou pod domy
@@ -1444,7 +1447,8 @@ export class Game implements GameCtx {
     this.running = new RunningRoutes(this, this.sport, this.maps, () => this.togglePhone(false));
     this.phone.extraApps.push(this.running.app);
     this.phone.extraApps.push(phoneJobs(this, this.missions, this.roads.courier, this.vehicles, this.maps, this.inspector, this.employment, this.taxi, this.duty, () => this.togglePhone(false)));
-    this.tow = new TowJob(this, this.vehicles, this.parking, () => this.roads.graph, this.maps);
+    this.tow = new TowJob(this, this.vehicles, this.parking, () => this.roads.graph, this.maps, this.missions);
+    this.missions.registerResumable(this.tow);
     this.phone.extraApps.push(this.tow);
     this.skateboard = new Skateboard(this, this.roads.meshes.group, {
       snow: () => this.city.weather.snowCover,
@@ -1952,6 +1956,8 @@ export class Game implements GameCtx {
     if (!panorama) await Promise.race([physics, new Promise((r) => setTimeout(r, 500))]);
     this.loadStats.physicsMs = performance.now() - tf;
     this.loadStats.preloadMs = performance.now() - t0;
+    this.landmarks.batches.trim();
+    this.bridges.landmarkBatch.trim();
     if (!statues) void this.loadStatues(false);
     // vzdálené bloky skládat už na úvodní obrazovce (ve hře by stály čas snímků po startu)
     const idleLod = () => {
@@ -2175,6 +2181,7 @@ export class Game implements GameCtx {
   /** Po selhání startu odpojí posluchače, aby rozepsaná hra při obnovení stránky nepřepsala uložení ani polohu. */
   abortStart(): void {
     this.started = false;
+    this.reveal();
     this.startAbort.abort();
   }
 
@@ -2336,6 +2343,8 @@ export class Game implements GameCtx {
     this.rig.snap();
     this.airport.balloon.load(save?.balloon);
     this.hud.show();
+    // Do prvního snímku je na plátně ještě záběr z úvodní obrazovky a HUD má jen náhradní hodnoty.
+    document.body.classList.add('awaiting-frame');
     this.hud.setMoney(this.economy.money);
     this.audio.resume();
     this.audio.samples.enabled = true;
@@ -2343,7 +2352,7 @@ export class Game implements GameCtx {
     if (this.ultraFell) {
       const { hold } = this.ultraFell, { to, own } = this.loweredStart!;
       this.perfPrompt.tellFall(() => ultraFallText(to, hold), to as Exclude<Quality, 'ultra'>, () => this.setSettings({ ...this.settings, ...own!, qualityChosen: true }));
-    } else if (this.loweredStart && !this.loweredStart.own?.ultraEffects) {
+    } else if (this.loweredStart && !this.loweredStart.own?.ultraEffects && this.settings.quality === this.loweredStart.to) {
       const { from, to } = this.loweredStart;
       this.hud.notify(t('fps.lowered', { from: t(`set.q.${from}`), to: t(`set.q.${to}`) }), 'info', 14_000);
     }
@@ -2365,7 +2374,9 @@ export class Game implements GameCtx {
       // Při obnově jiného interiéru počká zápis splátky na konec přechodu, aby neztratil polohu uvnitř.
       if (!this.fading) this.flats.restoreRoom(!!save?.flat?.inside);
     }
-    this.renderer.setAnimationLoop((t) => { if (this.limiter.skip(t)) return; if (this.crashIfContextLost()) return; if (this.guard.run(() => this.frame(t), (e) => { console.error('snímek:', e); errorLog.add(e); }) === 'crash') this.crash(crashKind(this.contextLost())); });
+    // První volání smyčky snímek vynechá: prohlížeč tak stihne vykreslit hlášku o příchodu, než ho první snímek zdrží.
+    let held = false;
+    this.renderer.setAnimationLoop((t) => { if (!held) { held = true; return; } if (this.limiter.skip(t)) return; if (this.crashIfContextLost()) return; if (this.guard.run(() => this.frame(t), (e) => { console.error('snímek:', e); errorLog.add(e); }) === 'crash') this.crash(crashKind(this.contextLost())); });
     const back = this.autoReturn;
     this.autoReturn = undefined;
     if (back?.note) this.hud.notify(t(back.note), 'info', 8000);
@@ -2571,6 +2582,7 @@ export class Game implements GameCtx {
   private crash(kind: 'error' | 'gpu'): void {
     if (this.crashed) return;
     this.crashed = true;
+    this.reveal();
     if (kind === 'error') this.startGuard?.fail(true);
     this.startGuard?.stop();
     errorLog.add(`crash: ${kind}`);
@@ -2599,7 +2611,7 @@ export class Game implements GameCtx {
   private makeReport(kind?: 'error' | 'gpu') {
     const { calls, triangles, geometries, textures } = this.telemetrySnapshot();
     return bugReport({
-      build: buildId(), release: releaseId(), device: deviceText(), trail: trail.items, browser: navigator.userAgent, gpu: this.gpu, quality: this.settings.quality,
+      build: buildId(), release: releaseId(), device: deviceText(), trail: trail.items, browser: navigator.userAgent, gpu: this.gpu, quality: qualityLine(this.settings.quality, this.settings.autoQuality, this.autoQuality.taken),
       loss: this.gpuLoss, frames: this.framesBeforeStop, render: { calls, triangles, geometries, textures }, errors: errorLog.items,
     }, kind);
   }
@@ -2676,6 +2688,11 @@ export class Game implements GameCtx {
   private walkersReady = false;
   private carsReady = false;
 
+  /** HUD a dotyk skryté od startu (ui/hud.css) se ukážou. */
+  private reveal(): void {
+    document.body.classList.remove('awaiting-frame');
+  }
+
   /** První venkovní pohled po načtení, výstupu nebo skoku. Do té doby zůstává na plátně předchozí obraz. */
   private preparingStreet(now: number): boolean {
     if (!this.outdoors) {
@@ -2736,11 +2753,11 @@ export class Game implements GameCtx {
     this.syncTouch();
     if (this.loretaBells.playing) this.loretaBells.update(this.audio, this.paused ? 0 : this.loretaVolume);
     if (!this.floodScenario.active && this.input.pressed('KeyO') && !this.drone?.active && !this.paused && !this.input.uiOpen && !this.photo.cameraMode && this.outdoors && !this.fading) this.photoMode.open();
-    if (this.god.frame()) { this.peds.chat.hide(); this.input.endFrame(); return; }
+    if (this.god.frame()) { this.reveal(); this.peds.chat.hide(); this.input.endFrame(); return; }
     if (this.paused || this.photoMode.active) this.soundCaptionHud.hide();
     this.vehicles.setGuestView(this.photoMode.active || !!this.god.camera);
-    if (this.photoMode.active) { this.peds.chat.hide(); updateSeeThrough(this.camera, null, [], dt); this.shopSigns.seeThrough(this.camera.position, null, dt); this.photoMode.frame(dt); this.input.endFrame(); return; }
-    if (this.paused) { this.peds.chat.hide(); this.pausedFrame(); return; }
+    if (this.photoMode.active) { this.reveal(); this.peds.chat.hide(); updateSeeThrough(this.camera, null, [], dt); this.shopSigns.seeThrough(this.camera.position, null, dt); this.photoMode.frame(dt); this.input.endFrame(); return; }
+    if (this.paused) { this.reveal(); this.peds.chat.hide(); this.pausedFrame(); return; }
     if (!this.manualFrames && this.preparingStreet(t0)) {
       // Simulace dosud stisky nečetla. E a F vyhodnotí až nová sada nabídek v cíli.
       this.input.discardLook();
@@ -2945,6 +2962,8 @@ export class Game implements GameCtx {
     this.rig.update(dt, reduceMotion ? 0 : this.player.drunk);
     this.vehicles.tiltPilotView(this.camera);
     this.stepBoarding(dt);
+    // dron, volná kamera a režisér benchmarku řídí tutéž kameru; posun záběru pro postavu u zdi jim nepatří
+    if (this.drone?.active || this.god.camera || this.director) this.rig.clearLens();
     this.drone?.update(dt);
     // dron fotí v témže snímku, kdy hráč stiskne spoušť; další snímek rozlišení vrátí adaptResolution
     if (this.drone?.photoPending && (this.autoScale || this.settings.autoQuality) && !this.fullForPhoto) this.applyResolution();
@@ -3090,6 +3109,8 @@ export class Game implements GameCtx {
     }
     this.soundCaptionHud.update(this.camera, this.outdoors, performance.now());
     this.updateHud();
+    // Až tady, ne po prvním volání: dokud se chystá ulice, snímek nic nekreslí a na plátně je starý záběr.
+    this.reveal();
     this.peds.chat.render(this.outdoorsOnFoot && !this.paused && !this.input.uiOpen && !this.fading);
     this.input.endFrame();
     if (this.outdoorsOnFoot && Number.isFinite(this.player.pos.x + this.player.pos.y + this.player.pos.z)) this.safeSpot = { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z, heading: this.player.heading };
@@ -3150,6 +3171,7 @@ export class Game implements GameCtx {
 
   private firstRender = true;
   private lastCpu = 0;
+  private strained = false;
   /** CPU snímku bez streamingu (klouzavý průměr, core/workBudget.ts) a streaming tohoto snímku */
   private baseCpu = 6;
   private streamMs = 0;
@@ -3644,6 +3666,9 @@ export class Game implements GameCtx {
 
   /** Jednou za snímek v režimu Auto. Načítání, pauza, focení a první vteřiny po přesunu se neměří. */
   private adaptQuality(ms: number): void {
+    // zapisuje se jen změna, ať si test může příznak vynutit
+    const strained = this.settings.autoQuality && !this.photographing && this.autoQuality.strained;
+    if (strained !== this.strained) slowFrame.active = this.strained = strained;
     if (!this.settings.autoQuality) return;
     if (this.autoUltra !== isUltra(this.settings)) { this.autoUltra = !this.autoUltra; this.autoQuality.forgetSpare(); }
     if (this.photographing !== this.fullForPhoto) { this.applyResolution(); this.autoQuality.hold(); return; }
@@ -3785,9 +3810,9 @@ export class Game implements GameCtx {
     saveFalls(store, falls);
     if (!lowered) return;
     if (failure && lowered.own?.ultraEffects) this.ultraFell = { hold: !!falls.hold };
-    this.loweredStart = lowered;
+    this.loweredStart = this.askQuality ? unsavedLowering(lowered, this.settings) : lowered;
     this.settings = lowered.settings;
-    if (!lowered.own) this.storeSettings();
+    if (!this.loweredStart.own) this.storeSettings();
   }
 
   /** uloží nastavení; grafiku sníženou jen pro toto spuštění nahradí uloženou volbou hráče */

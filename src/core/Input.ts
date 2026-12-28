@@ -30,6 +30,8 @@ export class Input {
   mouseDX = 0;
   mouseDY = 0;
   wheel = 0;
+  /** na dotyku: prst leží v poli pro rozhlížení, i když se zrovna nehýbe */
+  lookHeld = false;
   locked = false;
   private intentionalUnlock = false;
   /** UI (mapa, telefon, dialog) potlačí herní vstup */

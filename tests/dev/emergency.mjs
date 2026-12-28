@@ -64,9 +64,15 @@ const scenario = (x0, z0, minLanes) => page.evaluate(async ({ x0, z0, minLanes }
   const px = best.x + rx * 14, pz = best.z + rz * 14;
   g.time.seconds = 13 * 3600; g.city.weather.force('clear', 24, true);
   g.player.spawn(px, pz, 0); g.rig.target.copy(g.player.pos); g.rig.snap();
-  const deadline = performance.now() + 20_000;
-  while (!g.world.travelReady(px, pz, 500) && performance.now() < deadline) await g.waitSim(0.05);
-  if (!g.world.travelReady(px, pz, 500)) throw new Error('Dlaždice u stopčáry nejsou načtené');
+  // na pomalém stroji se dlaždice načítají dlouho: selhat, až když se 30 s nic nezmění (nejdéle za 5 minut)
+  const start = performance.now();
+  let seen = '', changed = start;
+  while (!g.world.travelReady(px, pz, 500)) {
+    const w = g.world, key = `${w.tiles.size}/${w.applying.length}/${w.placeholders.size}/${w.applying[0]?.next}/${w.ready.length}`, now = performance.now();
+    if (key !== seen) { seen = key; changed = now; }
+    if (now - changed > 30_000 || now - start > 300_000) throw new Error(`Dlaždice u stopčáry nejsou načtené (${key} po ${Math.round((now - start) / 1000)} s)`);
+    await g.waitSim(0.05);
+  }
   await g.waitSim(0.05);
   return { stop: { edge: best.edge, forward: best.forward, s: best.s, node: best.node, x: best.x, z: best.z, h: best.h }, lanes: lanesOf(best.edge), cls: gr.className(best.edge), px, pz };
 }, { x0, z0, minLanes });

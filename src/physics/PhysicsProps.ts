@@ -793,5 +793,16 @@ export class PhysicsProps {
   }
 
   /** skryje / ukáže objekty (interiéry, metro) */
-  setVisible(on: boolean): void { if (!on) this.releaseHeld(0); for (const m of [...this.meshes.values(), ...this.nearStalls.values()]) m.visible = on; }
+  setVisible(on: boolean): void {
+    if (!on) { this.releaseHeld(0); this.endFall(); }
+    for (const m of [...this.meshes.values(), ...this.nearStalls.values()]) m.visible = on;
+  }
+
+  /** V interiéru a metru se fyzika nekrokuje: rozběhnutý pád postavy by nikdy neskončil a hráč by se nehnul. */
+  private endFall(): void {
+    if (!this.fall) return;
+    this.fall.dispose(); this.fall = null;
+    this.ctx.player.ragdollActive = false;
+    this.ctx.player.avatar.beginStanding();
+  }
 }

@@ -289,7 +289,7 @@ describe('kamera zády těsně u zdi', () => {
     rig.pitch = 0.25; rig.target.set(0, 0, 0); rig.snap();
     for (let i = 0; i < 60; i++) rig.update(1 / 60);
     const cam = (rig as unknown as { camera: THREE.PerspectiveCamera }).camera;
-    return { cam, near: cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(cam.near).add(cam.position) };
+    return { rig, cam, near: cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(cam.near).add(cam.position) };
   };
   it('blízká rovina zůstane před zdí i s menším odstupem, než je nejkratší rameno', () => {
     for (const gap of [0.36, 0.5, 0.7, 0.9, 1.5]) expect(wallAt(-gap).near.z, `zeď ${gap} m za zády`).toBeGreaterThan(-gap);
@@ -305,6 +305,45 @@ describe('kamera zády těsně u zdi', () => {
       cam.updateMatrixWorld();
       const head = new THREE.Vector3(0, 1.6, 0).project(cam);
       expect(Math.abs(head.x), `zeď ${gap} m za zády`).toBeLessThan(0.6);
+    }
+  });
+  it('na výšku posune u zdi záběr, aby hlava byla nad tlačítky; sklon se nemění a na šířku se neposouvá', () => {
+    const { rig, cam: portrait } = wallAt(-0.36, 390 / 844), wide = wallAt(-0.36).cam;
+    portrait.updateMatrixWorld();
+    expect(new THREE.Vector3(0, 1.7, 0).project(portrait).y).toBeGreaterThan(-0.5);
+    expect(portrait.view?.enabled).toBe(true);
+    expect(portrait.aspect).toBeCloseTo(390 / 844);
+    expect(portrait.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(wide.getWorldDirection(new THREE.Vector3()).y, 6);
+    expect(wide.view?.enabled ?? false).toBe(false);
+    // fotorežim a volná kamera posun nepřeberou
+    expect(rig.photoCamera().view?.enabled ?? false).toBe(false);
+    // normální chůze na výšku: hlava je uprostřed, záběr se neposouvá
+    expect(wallAt(-30, 390 / 844).cam.view?.enabled ?? false).toBe(false);
+  });
+  it('na výšku se posun záběru nemění skokem: ke zdi, otočka u zdi a zpět', () => {
+    for (const aspect of [390 / 844, 0.6, 0.75, 0.9, 0.999]) for (const pitch of [0.25, 0.7]) {
+      const c = collision();
+      c.addSegs('zeď', [{ ax: -40, az: 0, bx: 40, bz: 0, base: 0, top: 15, id: -1 }]);
+      const { rig } = makeRig(c);
+      const cam = (rig as unknown as { camera: THREE.PerspectiveCamera }).camera;
+      cam.aspect = aspect; cam.updateProjectionMatrix();
+      rig.pitch = pitch; rig.target.set(0, 0, 8); rig.snap(); rig.update(0);
+      let z = 8, shift = 0, jump = 0, most = 0;
+      const frame = () => {
+        rig.target.set(0, 0, z); rig.update(1 / 60);
+        const next = cam.view?.enabled ? cam.view.offsetY : 0;
+        jump = Math.max(jump, Math.abs(next - shift)); most = Math.max(most, next); shift = next;
+      };
+      while (z > 0.36) { z -= 1.5 / 60; frame(); }
+      for (let i = 0; i < 90; i++) frame();
+      for (let k = 1; k <= 240; k++) { rig.yaw = k * Math.PI / 120; frame(); }
+      for (let i = 0; i < 90; i++) frame();
+      while (z < 8) { z += 1.5 / 60; frame(); }
+      for (let i = 0; i < 90; i++) frame();
+      // nejvýš 1,2 % výšky obrazu za snímek (na 844 px asi 10 px), bez vyhlazení to bylo 2,9 %
+      expect(jump, `poměr ${aspect.toFixed(2)}, sklon ${pitch}`).toBeLessThan(0.012);
+      expect(shift, 'daleko od zdi zmizí').toBe(0);
+      if (aspect < 0.5 && pitch === 0.25) expect(most).toBeGreaterThan(0.1);
     }
   });
   it('u šikmé zdi za zády zůstane před ní i roh obrazu', () => {

@@ -5,9 +5,9 @@ import type { TowerKit } from './towerModels';
 import { frame } from './nationalTheatrePlan';
 import { fill, plane, put, type Frame } from './newTownHall';
 import { quads } from './nationalTheatre';
-import { CENTER, ATTIC, CELLAR, CHIMNEYS, COURT, COVE, DOOR, DORMERS, GABLES, GATE, LINK, LODGE, ROOF, SOLIDS, STABLE, STABLE_ROOF, TERRACE, WALLS, Y, blockBase, blocks, courtFloor, coveMesh, gableHalf, gablePilasters, rowsClear, type Gable, type P3, type Wall, type XZ } from './schwarzenbergPlan';
+import { CENTER, ATTIC, BLOCK, CELLAR, CHIMNEYS, COURT, COVE, DOOR, DORMERS, GABLES, GATE, LINK, LODGE, ROOF, SOLIDS, STABLE, STABLE_ROOF, TERRACE, WALLS, Y, blockBase, blocks, courtFloor, coveMesh, gableHalf, gablePilasters, rowsClear, type Gable, type P3, type Wall, type XZ } from './schwarzenbergPlan';
 
-const light = '#d0c8b7', mean = '#b7ad9c', dark = '#756c60', vine = '#938a7c', cove = '#847b6e', stone = '#b39f7f', glass = '#3a2d26', slate = '#5d6166', gablec = '#9e9081', cornice = '#887d70', vase = '#4b443b', ashlar = '#d5ccb9', ochre = '#c8b592', tiles = '#b5573a', wood = '#6b4027', paving = '#a9a294';
+const light = '#d0c8b7', mean = '#b7ad9c', dark = '#948979', vine = '#938a7c', cove = '#847b6e', stone = '#b39f7f', glass = '#3a2d26', slate = '#5d6166', gablec = '#9e9081', cornice = '#887d70', vase = '#4b443b', ashlar = '#d5ccb9', ochre = '#c8b592', tiles = '#b5573a', wood = '#6b4027', paving = '#a9a294';
 
 /** rámec stěny: počátek v bodě a; místní x = −s */
 type Base = Frame & { len: number };
@@ -17,8 +17,11 @@ const tris = (k: TowerKit, v: number[], c: string): void => { if (!v.length) ret
 const poly = (k: TowerKit, list: P3[][], c: string): void => tris(k, list.flatMap((q) => (q.length === 3 ? [q] : [[q[0], q[1], q[2]], [q[0], q[2], q[3]]])).flat(2), c);
 /** tmavé půlky psaníček v rovině stěny */
 function sgraffito(k: TowerKit, f: Base, len: number, y0: number, y1: number, clear: number[][], s0 = 0): void {
-  const v: number[] = [];
-  for (const [a, b, y] of blocks(len, y0, y1, clear)) v.push(...point(f, -s0 - b + 0.07, y + 0.08, 0.03), ...point(f, -s0 - a - 0.07, y + 0.08, 0.03), ...point(f, -s0 - a - (b - a) * 0.45, y + 0.46, 0.03));
+  const v: number[] = [], h = (y1 - y0) / Math.max(1, Math.round((y1 - y0) / BLOCK.h));
+  for (const [a, b, y] of blocks(len, y0, y1, clear)) {
+    const x0 = -s0 - b + 0.09, x1 = -s0 - a - 0.09;
+    v.push(...point(f, x0, y + 0.07, 0.03), ...point(f, x1, y + 0.07, 0.03), ...point(f, (x0 + x1) * 0.5, y + h * 0.5, 0.03));
+  }
   tris(k, v, dark);
 }
 const arch = (w: number, h: number, n: number): XZ[] => [[-w / 2, 0], [w / 2, 0], ...Array.from({ length: n + 1 }, (_, i): XZ => [w / 2 * Math.cos(Math.PI * i / n), h - w / 2 + w / 2 * Math.sin(Math.PI * i / n)])];

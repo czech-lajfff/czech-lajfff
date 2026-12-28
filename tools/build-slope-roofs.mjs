@@ -46,6 +46,9 @@ for (const { id, type, tags: t } of json(process.argv[2]).elements) {
   if (roofAsl && high + h - roofAsl >= 6.6) rows.push([id, roofAsl]);
   else if (small && !roofSamples(raster, ring).roof.length) rows.push([id, null]);
 }
+// Domek v zahradách pod Lobkowiczkým palácem (#1412). Má model IPR (objekt 70724, hřeben 233,0 m n. m.), takže ho
+// výběr výše vynechá, ale OSM nemá výšku a v nízké kvalitě by na dálku trčel o 13 m nad hřeben jako věž.
+rows.push([26426936, 233]);
 rows.sort((a, b) => a[0] - b[0]);
 for (const [i, suffix] of ['Links', ''].entries())
   writeFileSync(`src/data/slopeRoofs${suffix}.json`, JSON.stringify(rows.map(r => r[i])) + '\n');

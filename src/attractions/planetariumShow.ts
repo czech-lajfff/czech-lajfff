@@ -26,11 +26,12 @@ export function planetariumDesk(a: Attractions, x: number, z: number): void {
     (show || st.open) ? [{ label: t(paid ? 'museum.enter' : 'museum.buyEnter', { price: formatKc(price) }), action: async () => {
       if (!near() || !await a.prepareInterior('planetarium') || !near()) return;
       if (show !== current() || (!show && !status().open) || paid !== a.hasTicket('planetarium')) { planetariumDesk(a, x, z); return; }
-      if (!paid && !ctx.economy.spend(price, t('show.planetarium'))) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
-      a.tickets.delete('planetarium');
-      if (!paid) ctx.audio.coin();
+      if (!paid && !ctx.economy.canSpend(price)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
       const startsAt = show ? ctx.time.abs + show.start - ctx.time.seconds : undefined;
       interiors.enter('planetarium', t('show.planetarium'), x, z, 1, undefined, { afterEnter: scene => {
+        // Peníze i starší lístek se spotřebují až uvnitř sálu.
+        if (!paid) { ctx.economy.spend(price, t('show.planetarium'), true); ctx.audio.coin(); }
+        a.tickets.delete('planetarium');
         const stars = scene.getObjectByName('planetarium:stars') as Points<BufferGeometry, PointsMaterial>;
         const dome = scene.getObjectByName('planetarium:dome') as Mesh<BufferGeometry, MeshBasicMaterial>;
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

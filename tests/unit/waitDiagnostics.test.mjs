@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { beginWait, crowdReady, waitState } from '../lib/wait-diagnostics.mjs';
+import { beginWait, crowdSettled, waitState } from '../lib/wait-diagnostics.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -16,9 +16,9 @@ it('změří průchody rendereru a při převlékání nezapočte variantu dvakr
   vi.stubGlobal('document', { visibilityState: 'visible' });
   expect(beginWait()).toBe(0.4);
   expect(game.waitSim).not.toHaveBeenCalled();
-  expect(crowdReady()).toBe(false);
+  expect(crowdSettled(30_000)).toBe(false);
   game.renderer.info.render.frame += 3;
-  expect(crowdReady()).toBe(false);
+  expect(crowdSettled(30_000)).toBe(false);
   expect(waitState(true)).toMatchObject({
     rendered: 3, lastFrameMs: 340, paused: true, pauseMenu: true, contextLost: false,
     crowd: { done: 1, total: 3, queued: 2 },
@@ -26,6 +26,23 @@ it('změří průchody rendereru a při převlékání nezapočte variantu dvakr
   beginWait(0.05);
   expect(game.waitSim).toHaveBeenCalledTimes(1);
   expect(game.waitSim).toHaveBeenCalledWith(0.05);
+});
+
+it('na dav čeká, dokud přibývá, a skončí až po době beze změny', () => {
+  const crowd = { variant: new Map(), queue: [1, 2, 3] };
+  const newYear = { crowdsBuilt: false, crowd };
+  vi.stubGlobal('window', { game: { renderer: { info: { render: { frame: 0 } } }, simTime: 0, attractions: { newYear } } });
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  expect(crowdSettled(30_000)).toBe(false);
+  now.mockReturnValue(30_000);
+  crowd.queue.pop();
+  expect(crowdSettled(30_000)).toBe(false);
+  now.mockReturnValue(60_000);
+  expect(crowdSettled(30_000)).toBe(false);
+  now.mockReturnValue(60_001);
+  expect(crowdSettled(30_000)).toBe('stalled');
+  newYear.crowdsBuilt = true;
+  expect(crowdSettled(30_000)).toBe('built');
 });
 
 it('při ztrátě stránky zachová původní chybu i při selhání diagnostiky', async () => {

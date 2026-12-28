@@ -131,18 +131,18 @@ export function ludmila(k: TowerKit) {
     }
     disc(k, -28.22, 0, 18, 0.66, stone);
   }
-  k.hipRoof(-28.05, 0, 0.7, 11.4, 0.7, 22, 32.4, stone);
+  k.hipRoof(-28.05, 0, 0.7, 11.4, 0.7, 22, 32.4, brick);
   for (const z of [-2, 0, 2]) k.window(-28.42, z, -1, 0, 23, 1.05, 3 - Math.abs(z) * 0.5, glass);
-  k.box(-28.65, 0, 1.5, 8, 2.8, 10.5, stone);
-  k.hipRoof(-28.65, 0, 1.55, 8.2, 1.55, 10.5, 14.4, stone);
+  k.box(-28.65, 0, 1.5, 8, 2.8, 10.5, towerStone);
+  k.hipRoof(-28.65, 0, 1.55, 8.2, 1.55, 10.5, 14.4, towerStone);
   k.window(-29.44, 0, -1, 0, 2.8, 6, 5.2, ledge);
   k.window(-29.56, 0, -1, 0, 2.8, 4.9, 4.9, glass);
-  k.box(-29.7, 0, 0.22, 0.28, 2.8, 8.1, stone);
+  k.box(-29.7, 0, 0.22, 0.28, 2.8, 8.1, towerStone);
   if (!k.lod) {
     // Vrchní hrotitý tympanon a dřevěné dveřní výplně mezi kamennými sloupky.
     for (const side of [-1, 1]) {
       k.box(-29.72, side * 1.12, 0.14, 1.85, 2.85, 6.65, '#584437');
-      for (const dz of [2.67, 3.14]) k.prism(-29.52, side * dz, 0.18, 8, 2.85, 7.8, stone);
+      for (const dz of [2.67, 3.14]) k.prism(-29.52, side * dz, 0.18, 8, 2.85, 7.8, towerStone);
     }
     k.box(-29.76, 0, 0.2, 4.8, 6.65, 6.95, ledge);
   }

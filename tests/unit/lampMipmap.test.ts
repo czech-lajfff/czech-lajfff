@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { FAR_REDRAW_MS, LampMap } from '../../src/world/lampLight';
 
@@ -71,6 +71,19 @@ describe('mipmapy světla ulic', () => {
     expect(update(FAR_REDRAW_MS + 1, 1000)).toBe(true);
     expect(update(FAR_REDRAW_MS + 2, 1000)).toBe(true);
     expect(calls).toEqual(['kresba lamp-map-0', 'kresba lamp-map-1']);
+  });
+
+  it('uvolnění zahodí i buffery vějířů a výloh, jen dokud mapy existují', () => {
+    const { map, renderer, update } = fixture();
+    update();
+    update();
+    const freed = vi.spyOn(THREE.InstancedBufferGeometry.prototype, 'dispose');
+    map.release(renderer as unknown as THREE.WebGLRenderer);
+    expect(freed).toHaveBeenCalledTimes(4);
+    renderer.properties.clear();
+    map.release(renderer as unknown as THREE.WebGLRenderer);
+    expect(freed).toHaveBeenCalledTimes(4);
+    freed.mockRestore();
   });
 
   it('po obnově kontextu připraví oba cíle i bez pohybu kamery', () => {

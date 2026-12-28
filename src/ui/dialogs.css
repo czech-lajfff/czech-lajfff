@@ -27,6 +27,7 @@ body.touch #dialog:not(.hidden) > h2 { display: flex; align-items: center; overf
 #dialog .opts button:first-child:nth-last-child(2) { background: var(--accent); color: var(--ink); font-weight: 600; }
 #dialog .opts button:first-child:nth-last-child(2):hover { background: #ffdca0; }
 .opt-key { flex: none; min-width: 1.5rem; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+body.touch #dialog .opt-key { display: none; }
 #dialog .opts button:first-child:nth-last-child(2) .opt-key { color: inherit; }
 .calm-motion #dialog button { transition: none; }
 @media (max-height: 500px) {
@@ -87,4 +88,8 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
 /* Na nízké obrazovce široký dialog zakryje jen část údajů v rozích. */
 @media (orientation: landscape) and (max-height: 500px) {
   body.touch #hud:has(~ #dialog:not(.hidden)) :is(#hud-top-left, #hud-vitals) { visibility: hidden; }
+}
+/* Vysoký dialog na úzkém displeji může překrýt část karty s hodinami. */
+@media (orientation: portrait) and (max-width: 600px) {
+  body.touch #hud:has(~ #dialog:not(.hidden)) #hud-now { visibility: hidden; }
 }

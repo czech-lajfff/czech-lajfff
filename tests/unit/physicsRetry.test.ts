@@ -219,3 +219,21 @@ describe('PhysicsProps: načtení Rapieru a opakování', () => {
     expect(physics.startPedestrianFall({} as never, 0, 0, 0, 0, { x: 0, y: 0, z: 0 })).toBeNull();
   });
 });
+
+describe('PhysicsProps: pád postavy při odchodu z ulice', () => {
+  it('v interiéru a v metru pád skončí, jinak by se postava už nehnula', () => {
+    const physics = makePhysics();
+    const { player } = (physics as unknown as { ctx: { player: { ragdollActive: boolean; avatar: { beginStanding?: () => void } } } }).ctx;
+    const dispose = vi.fn(), stand = vi.fn();
+    player.avatar.beginStanding = stand;
+    player.ragdollActive = true;
+    (physics as unknown as { fall: { dispose(): void } }).fall = { dispose };
+    physics.setVisible(true);
+    expect(player.ragdollActive).toBe(true);
+    physics.setVisible(false);
+    physics.setVisible(false);
+    expect(player.ragdollActive).toBe(false);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(stand).toHaveBeenCalledTimes(1);
+  });
+});
