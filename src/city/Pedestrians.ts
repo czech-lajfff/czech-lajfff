@@ -34,7 +34,7 @@ import { Closures, fleeFromAside, KEEP_CLEAR, MAX_WATCHING, spanAt, stepClosure,
 import {
   SIDEWALK_ROADS, FOOT_ROADS, offsetRuns, walkerClear, walkerSpot, pedTarget, packsUmbrella, pedUmbrella, runnerHours, polyArea, squareWeight, squareLoops,
   tramThreat, vehicleBlocksCrossing, transitBodyHit, signalEntry, holdForQueue, projectOnPolyline, cutPolyline, curveChords,
-  densityCullCandidates, touristDestination, touristLuggageTrip, type LodgingTravelSite, type TransitBody, type TransitTravelSite, groundHolds, steppedPath,
+  densityCullCandidates, touristDestination, touristLuggageTrip, type LodgingTravelSite, type TransitBody, type TransitTravelSite, groundNear, mustMeasure,
 } from './pedLogic';
 import { DogWalks } from './dogWalks';
 import { inHistoricCore } from './lampLayout';
@@ -146,10 +146,19 @@ interface StreetFight {
   reported: boolean;
 }
 
+/** o kolik smí chodec popojít po široké cestě, než se znovu spočítá jeho stopa (paprsek k překážkám), a po kolika snímcích tak jako tak */
+const LAT_REUSE = 0.2, LAT_REFRESH = 30;
+/** totéž pro odsunutí od zdí a zábradlí u chodců dál od kamery */
+const PUSH_REUSE = 0.2, PUSH_REFRESH = 15;
+
 export interface Ped extends Attention {
   id: number;
   /** kde a jaká byla naposledy změřená výška pod nohama (`groundHolds`) */
   gx?: number; gy?: number; gz?: number;
+  /** naposledy spočítaná stopa na široké cestě (`walkingLat`) a pro co platí */
+  latKept?: { path: PedPath; s: number; dir: number; closures: number; lat: number };
+  /** naposledy spočítané odsunutí od překážek: kde a o kolik (`pushedOut`) */
+  push?: { x: number; z: number; dx: number; dz: number };
   /** pocitová teplota, na kterou je oblečený */
   worn: number;
   origin: CrowdOrigin;
@@ -762,6 +771,31 @@ export class Pedestrians {
       if (ways.id[mid] < id) lo = mid + 1; else hi = mid;
     }
     return ways.id[lo] === id ? ways.flags[lo] : 0;
+  }
+
+  /** Výška pod nohama: zblízka v každém snímku, dál a na slabém stroji až po popojití (`groundHolds`). */
+  private footY(ped: Ped, x: number, z: number): void {
+    const { path } = ped;
+    if (mustMeasure(ped, x, z, this.groundFrame, path.bridge, path.src.road?.t === 'steps', groundNear(x, z, this.ctx.camera.position), this.coarseGround)) {
+      ped.y = ped.gy = this.groundY(path, x, z); ped.gx = x; ped.gz = z;
+    }
+  }
+
+  private keptLat(ped: Ped, at: { x: number; z: number }, nx: number, nz: number): number {
+    const { path, s, dir } = ped, closures = this.closures.size ? this.closures.version : -1, k = ped.latKept;
+    if (k && k.path === path && k.dir === dir && k.closures === closures && Math.abs(s - k.s) <= LAT_REUSE && (this.groundFrame + ped.id) % LAT_REFRESH) return k.lat;
+    const lat = this.walkingLat(path, ped.seed, s, at, nx, nz);
+    ped.latKept = { path, s, dir, closures, lat };
+    return lat;
+  }
+
+  /** Odsunutí od zdí a zábradlí: zblízka v každém snímku, dál až po popojití. */
+  private pushedOut(ped: Ped, x: number, z: number): { x: number; z: number } {
+    const k = ped.push, held = this.coarseGround || !groundNear(x, z, this.ctx.camera.position);
+    if (held && k && (this.groundFrame + ped.id) % PUSH_REFRESH && (x - k.x) ** 2 + (z - k.z) ** 2 <= PUSH_REUSE ** 2) return { x: x + k.dx, z: z + k.dz };
+    const r = this.ctx.collision.resolve(x, z, 0.35, ped.y, 1.8);
+    ped.push = { x, z, dx: r.x - x, dz: r.z - z };
+    return r;
   }
 
   /** Podrážky na nakresleném povrchu: chodník, přechod i vozovka mají vlastní odstup od země. */
@@ -1423,7 +1457,7 @@ export class Pedestrians {
       const nx = -tz / tl, nz = tx / tl;
       if (ped.latDir !== undefined && ped.latDir !== ped.dir) ped.lat = -ped.lat;
       ped.latDir = ped.dir;
-      const own = slot ? slot.lat : path.wide ? this.walkingLat(path, ped.seed, ped.s, sp, nx, nz) : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
+      const own = slot ? slot.lat : path.wide ? this.keptLat(ped, sp, nx, nz) : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
       // úhyb od hráče: na stranu odvrácenou od hráče
       let dodge = 0;
       if (ped.side !== 0) {
@@ -1454,7 +1488,7 @@ export class Pedestrians {
         x = r.x; z = r.z;
       }
       if (Math.abs(ped.lat) > 0.9 || ((path.wide || (group && Math.abs(ped.lat) > 0.6)) && (x - pp.x) ** 2 + (z - pp.z) ** 2 < 70 ** 2)) {
-        const r = collision.resolve(x, z, 0.35, ped.y, 1.8);
+        const r = this.pushedOut(ped, x, z);
         // vedle vedoucího se nevejde: chvíli jde za ním
         if (lead && !standing && Math.hypot(r.x - x, r.z - z) > 0.25) ped.narrow = this.now + 1.5;
         x = r.x; z = r.z;
@@ -1462,7 +1496,7 @@ export class Pedestrians {
       const v = moving ? routeSpeed : 0;
       ped.vx = (tx / tl) * v; ped.vz = (tz / tl) * v;
       ped.x = x; ped.z = z;
-      if (!this.coarseGround || steppedPath(path.bridge, path.src.road?.t) || !groundHolds(ped, x, z, this.groundFrame)) { ped.y = ped.gy = this.groundY(path, x, z); ped.gx = x; ped.gz = z; }
+      this.footY(ped, x, z);
       ped.state = response?.kind === 'flee' || (moving && (jogging || (lead !== null && routeSpeed > 2.2))) ? STATE.RUN : moving ? STATE.WALK : STATE.STAND;
       ped.h = look ? Math.atan2(look.x - x, look.z - z) : standing && !moving ? this.facing(ped, group!) : Math.atan2(tx, tz);
       // gesta a držení za ruku jen v Ultra (rozhodnutí o rozpočtu), nižší kvality stojí a chodí jako dřív
@@ -2262,7 +2296,7 @@ export class Pedestrians {
         const step = Math.min(d, 1.2 * dt);
         ped.x += (gx / d) * step; ped.z += (gz / d) * step;
         ped.vx = (gx / d) * 1.2; ped.vz = (gz / d) * 1.2;
-        ped.y = this.groundY(ped.path, ped.x, ped.z);
+        this.footY(ped, ped.x, ped.z);
         ped.h = Math.atan2(gx, gz); ped.state = STATE.WALK;
         return;
       }
@@ -2281,7 +2315,7 @@ export class Pedestrians {
     const v = x.walking && !held ? x.speed : 0;
     ped.vx = (dx / dl) * v; ped.vz = (dz / dl) * v;
     ped.x = px; ped.z = pz;
-    ped.y = this.groundY(ped.path, px, pz);
+    this.footY(ped, px, pz);
     ped.h = Math.atan2(dx, dz);
     ped.state = v > 0 ? STATE.WALK : STATE.WAIT;
   }

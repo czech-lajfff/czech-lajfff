@@ -2,10 +2,10 @@
   "name": "prague-life",
   "private": true,
   "version": "0.1.0",
-  "release": "alpha-2026-12-28",
+  "release": "alpha-2026-12-28-2",
   "type": "module",
   "engines": {
-    "node": ">=18.19"
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
   "scripts": {
     "dev": "vite",
@@ -44,13 +44,13 @@
   "devDependencies": {
     "@playwright/test": "1.56.1",
     "@types/earcut": "3.0.0",
-    "@types/node": "18.19.130",
+    "@types/node": "20.19.43",
     "@types/three": "0.187.0",
     "geotiff": "2.1.3",
     "polygon-clipping": "0.15.7",
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vite-node": "3.2.4",
-    "vitest": "3.2.7"
+    "vitest": "4.1.12"
   }
 }

@@ -464,6 +464,9 @@ export function createTreeTile(t: TreeArrays): THREE.Group {
   return g;
 }
 
+/** nejdelší ověřování výhledu na bloky lesa v jednom volání (ms): na slabém stroji dělalo dlouhé snímky */
+const FAR_LOOK_MS = 1;
+
 /** míst po 6 m, než se zakrytý blok lesa přestane kreslit */
 const FAR_LINGER = 8;
 
@@ -483,7 +486,7 @@ export class FarTrees {
   private next = 0;
   private yaw = 0;
   private real: ((key: string) => boolean) | null = null;
-  constructor(private size: number) {
+  constructor(private size: number, private clock: () => number = () => performance.now()) {
     const m = this.mesh = new THREE.InstancedMesh(farTreeGeo, TILE.mat, WOODS_CAP);
     m.name = 'far-woods';
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(WOODS_CAP * 3), 3);
@@ -510,9 +513,12 @@ export class FarTrees {
     this.eye.copy(cam.position);
     // jen pár bloků na jedno volání, nejdřív ty v záběru, potom dokola ostatní v dosahu
     let work = 8;
-    const look = (k: number) => {
+    const until = this.clock() + FAR_LOOK_MS;
+    const look = (k: number, must = false) => {
       // blok nově v dosahu se ověří hned, jinak by do té doby problikl
       if (this.spots.get(k) === spot || work <= (this.free.has(k) ? 0 : -8)) return;
+      // neověřený blok se zatím kreslí (je-li zakrytý, není ho vidět)
+      if (!must && work < 8 && this.clock() > until) return;
       work--;
       this.spots.set(k, spot);
       const now = farFree(f, k, cam.position, blocked), gone = now ? 0 : (this.gone.get(k) ?? 0) + 1;
@@ -521,9 +527,10 @@ export class FarTrees {
       if (now || gone >= FAR_LINGER || !this.free.get(k)) this.free.set(k, now);
     };
     this.list(cam, look);
-    for (let n = f.blocks.length / BLOCK_STRIDE; n > 0 && work > 0; n--) {
+    // kruh má na každé volání jeden blok jistý, i když čas vyčerpaly bloky v záběru
+    for (let n = f.blocks.length / BLOCK_STRIDE, first = work; n > 0 && work > 0 && (work === first || this.clock() <= until); n--) {
       const k = this.next = (this.next + BLOCK_STRIDE) % f.blocks.length, edge = this.size / 2;
-      if (Math.hypot((f.blocks[k] + 0.5) * edge - x, (f.blocks[k + 1] + 0.5) * edge - z) < FAR_REACH) look(k);
+      if (Math.hypot((f.blocks[k] + 0.5) * edge - x, (f.blocks[k + 1] + 0.5) * edge - z) < FAR_REACH) look(k, work === first);
       else { this.free.delete(k); this.spots.delete(k); this.gone.delete(k); }
     }
     this.need = farNeed(this.free.values(), this.need);

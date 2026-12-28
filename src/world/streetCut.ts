@@ -87,6 +87,12 @@ export function cutTexels(c: CutMask): { data: Uint16Array; bitsAt: number } {
 /** GLSL: `cutTexel(k)` čte texel číslo k; uCutAt = roh a první texel indexu a bitů, uCutN = počet bloků. */
 export const STREET_CUT_GLSL = `
 uniform vec4 uCutAt; uniform vec2 uCutN; uniform float uCutFar;
+uniform vec4 uRoadTiles;
+bool roadReady(vec2 p) {
+  ivec2 t = ivec2(floor(p / uRoadTiles.z) - uRoadTiles.xy);
+  if (t.x < 0 || t.x > 2 || t.y < 0 || t.y > 2) return false;
+  return (int(uRoadTiles.w) & (1 << (3*t.y + t.x))) != 0;
+}
 int cutBlock(ivec2 c) {
   ivec2 b = c >> 5;
   if (c.x < 0 || c.y < 0 || b.x >= int(uCutN.x) || b.y >= int(uCutN.y)) return 0;

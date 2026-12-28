@@ -17,7 +17,7 @@ import {
   TITLE_FLIGHT_DURATION_MS, titleFlightAllowed, titleFlightPosition, titleFlightProgress, titlePanoramaHeight,
 } from './titleTransition';
 import { version } from '../../package.json';
-import { TITLE_FOCUS } from '../core/titleScene';
+import { TITLE_FOCUS, titleDrawReady } from '../core/titleScene';
 import './title.css';
 
 interface PlayerStart {
@@ -243,6 +243,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   // Direct ?mode= starts use the same panorama, even though the menu itself is hidden.
   renderTitleFrame(g, seconds, 0);
   g.renderer.setAnimationLoop(now => {
+    if (g.crashIfContextLost()) return;
     if (document.hidden) return;
     if (currentSettings !== g.settings || language !== getLanguage()) {
       currentSettings = g.settings;
@@ -436,6 +437,7 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
     window.addEventListener('touchstart', stopEvent, { capture: true, passive: false });
 
     g.renderer.setAnimationLoop(now => {
+      if (g.crashIfContextLost()) return;
       const elapsed = Math.max(0, now - begin);
       const dt = Math.min((now - last) / 1000, 0.25);
       last = now;
@@ -446,6 +448,8 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
   });
 }
 
+let titleUploadWaitAt = 0;
+
 function renderSceneFrame(g: Game, dt: number): void {
   const camera = g.camera;
   const height = Math.max(0, camera.position.y - g.terrain.heightAt(camera.position.x, camera.position.z));
@@ -455,6 +459,9 @@ function renderSceneFrame(g: Game, dt: number): void {
   g.updateTitleLife(dt);
   g.applyViewLighting(camera, g.time.hours, dt);
   g.titleLod();
+  if (!titleUploadWaitAt) titleUploadWaitAt = performance.now();
+  // Čekat jen před prvním snímkem. Pozdější nahrávání (přehled, záplaty) kreslení nezastaví: textura se vymění až po dokončení.
+  if (!g.titleFrameAt && !titleDrawReady(g.terrain.uploading, g.terrain.patching, performance.now() - titleUploadWaitAt)) return;
   g.titleFrameAt = performance.now();
   trail.frame(g.titleFrameAt);
   g.view.render(g.scene, camera);

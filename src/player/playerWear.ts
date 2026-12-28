@@ -200,6 +200,19 @@ export function withBottom(l: PlayerLook, bottom: Bottom): PlayerLook {
   const cut = s.cut === 'skirt' ? 'casual' : s.cut;
   return bottom === 'shorts' ? { ...s, cut, legs: 'bare' } : { ...s, cut, legs: 'covered', trousers: bottom };
 }
+/** spodní díl, který bunda nebo kabát jen dočasně vyměnily; `trousers` a `legs` = stav hned po výměně */
+export interface HiddenBottom { bottom: Bottom; bare: PlayerLook['legs']; legs: PlayerLook['legs']; trousers: PlayerLook['trousers'] }
+/** Výměna svršku v editoru: vyzkoušení bundy nebo kabátu nepřipraví o sukni ani kraťasy. Vlastní volba spodku má přednost. */
+export function changeTop(l: PlayerLook, top: Top, hidden?: HiddenBottom): { look: PlayerLook; hidden?: HiddenBottom } {
+  const before = outfitOf(l), look = withTop(l, top), after = outfitOf(look);
+  const kept = hidden && before.outer && l.legs === hidden.legs && l.trousers === hidden.trousers ? hidden : undefined;
+  if (kept && bottomsFor(look).includes(kept.bottom)) {
+    const back = withBottom(look, kept.bottom);
+    return { look: isSkirt(kept.bottom) ? { ...back, legs: kept.bare } : back };
+  }
+  if (kept) return { look, hidden: kept };
+  return before.bottom === after.bottom ? { look } : { look, hidden: { bottom: before.bottom, bare: l.legs, legs: look.legs, trousers: look.trousers } };
+}
 /** kapuce patří jen k šusťákové a péřové bundě */
 export function headsFor(l: PlayerLook): (typeof HEADS)[number][] {
   const { fabric } = outfitOf(l), hood = fabric === 'shell' || fabric === 'puffer';

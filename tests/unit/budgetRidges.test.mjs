@@ -5,6 +5,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { iprDigest } from '../../src/data/ipr3d';
 import { decodeTerrain, tileFile, unpackTerrainSync } from '../../src/data/worldCodec.mjs';
+import { packLodPositions } from '../../src/world/Buildings';
 import { isCastle } from '../../src/world/castle/castleMesh';
 import { makeHasRidge, RIDGE_TOLERANCE } from '../dev/lib/ipr-ridge.mjs';
 import { inspectIpr } from '../lib/budgetTiles.mjs';
@@ -62,7 +63,29 @@ it('vynechává právě domy z registru, které kreslí hmota Hradu', () => {
   expect(Object.values(registry).flat().map(e => e.id).filter(isCastle).sort()).toEqual([...castleRoofs].sort());
 });
 
+/** Totéž pro blok LOD: stejná geometrie s pozicemi zabalenými do Int16, jak ji drží dávka. */
+function checkLod(key, geos) {
+  const position = [], index = [];
+  for (const g of geos) {
+    const base = position.length / 3;
+    for (const v of g.position) position.push(v);
+    for (const i of g.index) index.push(base + i);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(position), 3));
+  geometry.setIndex(new BufferAttribute(Uint32Array.from(index), 1));
+  packLodPositions(geometry);
+  const range = { vertexStart: 0, vertexCount: position.length / 3, indexStart: 0, indexCount: index.length };
+  const mesh = { geometry, getGeometryIdAt: () => 0, getGeometryRangeAt: () => range };
+  vi.stubGlobal('window', { iprHasRidge: makeHasRidge(RIDGE_TOLERANCE), game: { buildings: { lod: [mesh], lodTiles: [{ key, ids: [0] }], tiles: new Map() } } });
+  return inspectIpr({ [key]: centreRidges[key] }).roofs[key].lod;
+}
+
 describe.each(keys)('hřebeny IPR v podrobné dlaždici %s', key => {
+  it('najde i v bloku LOD s pozicemi Int16, v OSM ne', () => {
+    expect(checkLod(key, near.get(key))).toBe(true);
+    expect(checkLod(key, osm.get(key))).toBe(false);
+  });
   it('najde na nakreslené střeše', () => expect(check(key, near.get(key))).toBe(true));
   it('nenajde na střechách z OSM', () => expect(check(key, osm.get(key))).toBe(false));
   it('nenajde po posunu střech o 20 cm dolů ani bez krytiny u jednoho hřebene', () => {

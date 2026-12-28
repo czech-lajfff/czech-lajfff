@@ -667,7 +667,14 @@ function makeLodMaterial(nightUniform: { value: number }, litUniform: { value: T
     sh.uniforms.uLit = litUniform;
     sh.uniforms.uSurfaceAtlas = { value: atlas };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vRoofRise;' + nightOnly('varying vec3 vLodP; varying vec3 vLodN; varying float vLodEave;'))
+      .replace('#include <common>', '#include <common>\nattribute vec4 aTile; varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vRoofRise;' + nightOnly('varying vec3 vLodP; varying vec3 vLodN; varying float vLodEave;'))
+      // Pozice v metrech z celých čísel (packLodPositions); dál ve shaderu už jen `lodPosition`.
+      .replace('void main() {', `void main() {
+float lodCode = aTile.w + 32768.0;
+float lodCellX = floor(lodCode / 256.0);
+vec3 lodOrigin = vec3(lodCellX - 128.0, 0.0, lodCode - lodCellX * 256.0 - 128.0) * ${f1(LOD_CELL)};
+vec3 lodPosition = (lodOrigin * ${f1(LOD_STEPS)} + aTile.xyz) / ${f1(LOD_STEPS)};
+#define position lodPosition`)
       // Spojený pás fasády s výplní nese kótu okapu ve svislé složce normály
       // (LOD_EAVE_BIAS). Před osvětlením, stíny a sněhem ji vrátíme na 0.
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -770,6 +777,52 @@ export function geometryFromArrays(g: GeoArrays, extraName: string | null = 'aFa
   return geo;
 }
 
+/** Pozice bloků LOD: celá čísla po 1/32 m, 8 místo 12 B na vrchol. Počítají se
+ * od středu geometrie zaokrouhleného na 256 m; mřížka je tak společná celému
+ * městu a týž bod vyjde v sousedních dlaždicích stejně (bez spár). Čtvrtá složka
+ * nese kód toho středu (dosah ±32 km); shader ji čte jako `aTile`, druhé jméno
+ * téhož atributu. Matice instancí se nemění, náhrada WEBGL_multi_draw tak dál
+ * skládá jedno kreslení. */
+// Dosah ±1 024 m od středu: nejširší blok v datech má 930 m (test lodPositions).
+const LOD_STEPS = 32, LOD_CELL = 256;
+
+export function packLodPositions(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const position = geo.getAttribute('position'), values = new Int16Array(position.count * 4);
+  // Bloky z workeru mají obal už z `geometryFromArrays`; přímé čtení pole a zápis bez
+  // pomocných objektů šetří polovinu času `addLodTile` (tisíce vrcholů na dlaždici).
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox!;
+  const cx = Math.round((min.x + max.x) / 2 / LOD_CELL) || 0, cz = Math.round((min.z + max.z) / 2 / LOD_CELL) || 0;
+  const ox = cx * LOD_CELL * LOD_STEPS, oz = cz * LOD_CELL * LOD_STEPS;
+  const code = (cx + 128) * 256 + (cz + 128) - 32768;
+  const source = position.array;
+  for (let i = 0, p = 0, o = 0; i < position.count; i++, p += 3, o += 4) {
+    const x = Math.round(source[p] * LOD_STEPS) - ox, y = Math.round(source[p + 1] * LOD_STEPS);
+    const z = Math.round(source[p + 2] * LOD_STEPS) - oz;
+    if (x > 32767 || x < -32767 || y > 32767 || y < -32767 || z > 32767 || z < -32767) throw new Error('Vrchol bloku LOD mimo rozsah Int16.');
+    values[o] = x;
+    values[o + 1] = y;
+    values[o + 2] = z;
+    values[o + 3] = code;
+  }
+  const packed = new THREE.BufferAttribute(values, 4);
+  return geo.setAttribute('position', packed).setAttribute('aTile', packed);
+}
+
+/** Vloží blok do dávky (`replace`: na místo dřívější geometrie). Obaly musejí
+ * být v metrech: dávka by je jinak počítala z celých čísel. */
+function putLodBlock(m: THREE.BatchedMesh, geom: THREE.BufferGeometry, reserve?: LodReserve, replace?: number): number {
+  let id = replace ?? -1;
+  if (id >= 0) m.setGeometryAt(id, geom);
+  else id = reserve ? m.addGeometry(geom, reserve.vertices, reserve.indices) : m.addGeometry(geom);
+  // Dávka si při prvním bloku založila pro `aTile` vlastní pole; sdílí ho s pozicí.
+  m.geometry.setAttribute('aTile', m.geometry.getAttribute('position'));
+  const info = (m as unknown as { _geometryInfo: { boundingBox: THREE.Box3 | null; boundingSphere: THREE.Sphere | null }[] })._geometryInfo[id];
+  info.boundingBox = geom.boundingBox!.clone();
+  info.boundingSphere = geom.boundingSphere!.clone();
+  return id;
+}
+
 function lodGeometry(g: GeoArrays, lod1: boolean): THREE.BufferGeometry {
   const geo = geometryFromArrays(g, null);
   if (lod1) {
@@ -797,11 +850,11 @@ function lodGeometry(g: GeoArrays, lod1: boolean): THREE.BufferGeometry {
  * zástupce pro předpřípravu shaderů musejí mít stejný formát. */
 export function packLodNormals(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   if (typeof (globalThis as { Float16Array?: unknown }).Float16Array !== 'function') return geo;
-  const normal = geo.getAttribute('normal'), packed = new Float32Array(normal.count * 4);
-  for (let i = 0; i < normal.count; i++) {
-    packed[i * 4] = normal.getX(i);
-    packed[i * 4 + 1] = normal.getY(i);
-    packed[i * 4 + 2] = normal.getZ(i);
+  const normal = geo.getAttribute('normal'), packed = new Float32Array(normal.count * 4), source = normal.array;
+  for (let i = 0, p = 0, o = 0; i < normal.count; i++, p += 3, o += 4) {
+    packed[o] = source[p];
+    packed[o + 1] = source[p + 1];
+    packed[o + 2] = source[p + 2];
   }
   return geo.setAttribute('normal', new THREE.Float16BufferAttribute(packed, 4));
 }
@@ -1276,9 +1329,9 @@ export class Buildings {
       for (const g of parts) {
         if (!g) continue;
         const geom = this.dressed(lodGeometry(g, l === 0));
-        const slot = l === 0 && reserveIpr
-          ? m.addGeometry(geom, g.position.length / 3 + reserveIpr.vertices, g.index.length + reserveIpr.indices)
-          : m.addGeometry(geom);
+        const slot = putLodBlock(m, packLodPositions(geom), l === 0 && reserveIpr
+          ? { vertices: g.position.length / 3 + reserveIpr.vertices, indices: g.index.length + reserveIpr.indices }
+          : undefined);
         const id = m.addInstance(slot);
         m.setVisibleAt(id, false);
         if (l === 0) ids[0] = id;
@@ -1334,9 +1387,10 @@ export class Buildings {
       throw new Error(`LOD1 ${key} z IPR se nevejde do rezervy dávky ` +
         `(${count}/${size.reservedVertexCount} vrcholů, ${lod.index.length}/${size.reservedIndexCount} indexů).`);
     }
-    const visible = mesh.getVisibleAt(instance), geometry = this.dressed(lodGeometry(lod, true));
+    const visible = mesh.getVisibleAt(instance);
+    const geometry = packLodPositions(this.dressed(lodGeometry(lod, true)));
     return () => {
-      mesh.setGeometryAt(id, geometry);
+      putLodBlock(mesh, geometry, undefined, id);
       tile.start = size.vertexStart;
       tile.count = count;
       this.showBlock(tile, visible, steps);

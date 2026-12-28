@@ -94,6 +94,8 @@ export function stallMaterial(look: StallLook): THREE.MeshStandardMaterial {
   return mat;
 }
 
+interface Placing { tile: LoadedTile; list: Prop[]; spots: { p: ReturnType<typeof placeProps>[number]; spawnId: string; at: { y: number } }[]; next: number; until: number }
+
 /**
  * Fyzika drobných objektů (popelnice, kužely, lavičky, bedny, stánky) přes Rapier. Knihovna i wasm jsou
  * samostatný chunk mimo hlavní bundle; stahují se na konci načítání (`warmUp`).
@@ -105,6 +107,8 @@ export function stallMaterial(look: StallLook): THREE.MeshStandardMaterial {
 export class PhysicsProps {
   readonly props: Prop[] = [];
   private byTile = new Map<string, Prop[]>();
+  /** dlaždice s předměty, které ještě nevznikly */
+  private placing: Placing[] = [];
   // Stabilní pořadí placeProps rozpozná obsazené místo i po novém načtení původu.
   private liveSpawns = new Set<string>();
   private awaitingTile = new Set<Prop>();
@@ -212,36 +216,66 @@ export class PhysicsProps {
     if (this.byTile.has(t.key)) return;
     this.city.invalidate(t.rect.minX, t.rect.minZ, t.rect.maxX, t.rect.maxZ);
     const list: Prop[] = [];
-    for (const [i, p] of placeProps(t.tx, t.tz, t.rect, t.data.roads, t.data.pois, t.data.areas, 140, osmFurniture(t.data.furn), t.data.furn).entries()) {
-      const spawnId = t.key + ':' + i;
-      if (this.liveSpawns.has(spawnId)) continue;
-      const spec = PROP_SPECS[p.kind];
-      const col = this.ctx.collision, at = { ...col.groundAt(p.x, p.z, 1e9) };
-      if (at.water || at.bridge) continue;
-      // ne do zdí: kruh objektu nesmí narážet do stěn budov
-      if (col.resolve(p.x, p.z, spec.radius, at.y + 0.3, 1).hit) continue;
-      const g = TOPPLES.has(p.kind) ? this.level(p, at.y, t.data.roads, list) : at;
-      if (!g) continue;
-      const prop: Prop = {
-        kind: p.kind, spawnId, tile: t.key, x: p.x, z: p.z, active: false, idle: 0, near: false, body: null, home: null,
-        pos: new THREE.Vector3(p.x, g.y + spec.half[1], p.z),
-        quat: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.h),
-      };
-      if (p.stall) prop.stall = { ...p.stall, x: p.x, y: g.y, z: p.z, h: p.h };
-      // volné předměty (míč, vozík, balík) se rozjet smějí
-      if (!isLoose(p.kind) && !this.freed) prop.home = { pos: prop.pos.clone(), quat: prop.quat.clone() };
-      this.liveSpawns.add(spawnId);
-      list.push(prop);
-      this.props.push(prop);
-    }
     this.byTile.set(t.key, list);
-    // Předmět mohl před načtením sousední dlaždice dojet a usnout.
-    for (const q of this.awaitingTile) this.transferOwner(q);
-    this.drawTimer = 0;
+    // Kde předmět vůbec smí stát, se rozhodne hned: mobiliář dlaždice (posluchači po fyzice) by výsledek změnil.
+    const col = this.ctx.collision, spots: Placing['spots'] = [];
+    placeProps(t.tx, t.tz, t.rect, t.data.roads, t.data.pois, t.data.areas, 140, osmFurniture(t.data.furn), t.data.furn).forEach((p, i) => {
+      const spawnId = t.key + ':' + i;
+      if (this.liveSpawns.has(spawnId)) return;
+      const at = { ...col.groundAt(p.x, p.z, 1e9) };
+      if (at.water || at.bridge) return;
+      // ne do zdí: kruh objektu nesmí narážet do stěn budov
+      if (col.resolve(p.x, p.z, PROP_SPECS[p.kind].radius, at.y + 0.3, 1).hit) return;
+      spots.push({ p, spawnId, at });
+    });
+    this.placing.push({ tile: t, list, spots, next: 0, until: col.mark() });
+    // Při načítání vzniknou hned. Za hry po krocích (`update`): hledání rovného místa stálo na pomalém procesoru desítky ms v jednom snímku.
+    if (this.updatedAt === -Infinity) this.place(Infinity);
+  }
+
+  /** vytvoří čekající předměty; po překročení `budgetMs` pokračuje v dalším snímku, aspoň jeden krok udělá vždy */
+  private place(budgetMs: number): void {
+    const until = performance.now() + budgetMs;
+    while (this.placing.length) {
+      // Po skoku čeká víc dlaždic naráz: nejdřív ta, u které hráč stojí.
+      if (!this.placing[0].next) this.placing.sort((a, b) => this.distanceTo(a.tile) - this.distanceTo(b.tile));
+      const job = this.placing[0];
+      if (job.next < job.spots.length) this.placeOne(job, job.next++);
+      else {
+        this.placing.shift();
+        // Předmět mohl před načtením sousední dlaždice dojet a usnout.
+        for (const q of this.awaitingTile) this.transferOwner(q);
+        this.drawTimer = 0;
+      }
+      if (performance.now() >= until) return;
+    }
+  }
+
+  private distanceTo({ rect: r }: LoadedTile): number {
+    const p = this.ctx.player.pos;
+    return Math.hypot(Math.max(r.minX - p.x, 0, p.x - r.maxX), Math.max(r.minZ - p.z, 0, p.z - r.maxZ));
+  }
+
+  private placeOne({ tile: t, list, spots, until }: Placing, i: number): void {
+    const { p, spawnId, at } = spots[i];
+    const spec = PROP_SPECS[p.kind];
+    const g = TOPPLES.has(p.kind) ? this.level(p, at.y, t.data.roads, list, until) : at;
+    if (!g) return;
+    const prop: Prop = {
+      kind: p.kind, spawnId, tile: t.key, x: p.x, z: p.z, active: false, idle: 0, near: false, body: null, home: null,
+      pos: new THREE.Vector3(p.x, g.y + spec.half[1], p.z),
+      quat: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.h),
+    };
+    if (p.stall) prop.stall = { ...p.stall, x: p.x, y: g.y, z: p.z, h: p.h };
+    // volné předměty (míč, vozík, balík) se rozjet smějí
+    if (!isLoose(p.kind) && !this.freed) prop.home = { pos: prop.pos.clone(), quat: prop.quat.clone() };
+    this.liveSpawns.add(spawnId);
+    list.push(prop);
+    this.props.push(prop);
   }
 
   /** Posune předmět ze svahu na nejbližší rovné místo mimo vozovku a vrátí jeho výšku; null = není kam. */
-  private level(p: { kind: PropKind; x: number; z: number }, y: number, roads: LoadedTile['data']['roads'], placed: readonly Prop[]): { y: number } | null {
+  private level(p: { kind: PropKind; x: number; z: number }, y: number, roads: LoadedTile['data']['roads'], placed: readonly Prop[], until: number): { y: number } | null {
     const col = this.ctx.collision, { half, radius } = PROP_SPECS[p.kind];
     const height = (x: number, z: number) => col.groundAt(x, z, y + 1).y, r = Math.max(0.6, half[0]);
     // engine má zem v řídké mřížce (CityColliders): na hraně svahu je jinde než terén a předmět by z ní sjel
@@ -256,12 +290,14 @@ export class PhysicsProps {
       const i = Math.floor(x / cell), j = Math.floor(z / cell), u = x / cell - i, v = z / cell - j;
       return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
     };
-    const stands = (x: number, z: number) => isLevel(height, x, z, r) && isLevel(mesh, x, z, r) && Math.abs(mesh(x, z) - height(x, z)) < MESH_GAP;
-    const spot = levelSpot(stands, p.x, p.z, (x, z) => {
+    const stands = (x: number, z: number) => Math.abs(mesh(x, z) - height(x, z)) < MESH_GAP && isLevel(height, x, z, r) && isLevel(mesh, x, z, r);
+    const free = (x: number, z: number) => {
       const g = col.groundAt(x, z, y + 1);
-      return !g.water && !g.bridge && !onRoad(roads, x, z, radius) && !col.resolve(x, z, radius, g.y + 0.3, 1).hit
+      return !g.water && !g.bridge && !onRoad(roads, x, z, radius) && !col.resolve(x, z, radius, g.y + 0.3, 1, undefined, false, false, until).hit
         && !placed.some((q) => Math.hypot(q.x - x, q.z - z) < radius + PROP_SPECS[q.kind].radius);
-    });
+    };
+    // Levné kontroly napřed: sklon se měří jen tam, kam předmět smí (výsledek je stejný, hledání kratší).
+    const spot = levelSpot((x, z) => ((x === p.x && z === p.z) || free(x, z)) && stands(x, z), p.x, p.z, () => true);
     if (!spot) return null;
     if (spot.x === p.x && spot.z === p.z) return { y };
     p.x = spot.x; p.z = spot.z;
@@ -272,6 +308,7 @@ export class PhysicsProps {
     const list = this.byTile.get(t.key);
     if (!list) return;
     const set = new Set(list);
+    this.placing = this.placing.filter((job) => job.list !== list);
     if (this.held && set.has(this.held)) this.held = null;
     for (const p of list) {
       this.awaitingTile.delete(p);
@@ -425,6 +462,7 @@ export class PhysicsProps {
     const velocity = p.fallVelocity;
     p.fallVelocity = null;
     if (!this.enabled) return;
+    if (this.placing.length) this.place(budgetMs);
     // zaparkovaná auta a část mobiliáře přibudou až za hry, uložená poloha může být i na střeše
     if (this.warm > 0 && (this.warm -= dt) <= 0) this.city.refresh();
     this.core.retry(dt);

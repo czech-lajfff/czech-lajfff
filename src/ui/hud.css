@@ -382,6 +382,10 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
     & #hud-vitals #hud-wanted-mini:not([hidden]) { display: inline; grid-column: 1; }
   }
 }
+/* stolní tenis na výšku: údaje by zakryly hlavu soupeře i na 360 px a při větším písmu; skóre zůstane vlevo */
+@media (max-width: 600px) and (min-height: 501px) {
+  body.touch:has(#touch[data-ctx=table-tennis]) #hud #hud-vitals { display: none; }
+}
 @media (max-width: 359px) and (min-height: 501px) {
   #touch:not([data-ctx=ui]) .touch-top { right: 6px; gap: 2px; }
   body.touch #hud-top-left { left: 6px; }

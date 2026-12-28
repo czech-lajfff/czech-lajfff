@@ -280,10 +280,12 @@ describe('odsazení a sklonění kamery u zdí', () => {
 });
 
 describe('kamera zády těsně u zdi', () => {
-  const wallAt = (z: number) => {
+  const wallAt = (z: number, aspect = 16 / 9) => {
     const c = collision();
     c.addSegs('zeď', [{ ax: -20, az: z, bx: 20, bz: z, base: 0, top: 15, id: -1 }]);
     const { rig } = makeRig(c);
+    const lens = (rig as unknown as { camera: THREE.PerspectiveCamera }).camera;
+    lens.aspect = aspect; lens.updateProjectionMatrix();
     rig.pitch = 0.25; rig.target.set(0, 0, 0); rig.snap();
     for (let i = 0; i < 60; i++) rig.update(1 / 60);
     const cam = (rig as unknown as { camera: THREE.PerspectiveCamera }).camera;
@@ -296,6 +298,14 @@ describe('kamera zády těsně u zdi', () => {
     const { cam } = wallAt(-0.36), forward = cam.getWorldDirection(new THREE.Vector3());
     expect(cam.position.y).toBeGreaterThan(2);
     expect(forward.z).toBeGreaterThan(0.7);
+  });
+  it('na výšku drží postavu u zdi v obraze: odsazení přes rameno se zmenší podle šířky záběru', () => {
+    for (const gap of [0.36, 0.9, 1.5, 2.5]) {
+      const { cam } = wallAt(-gap, 390 / 844);
+      cam.updateMatrixWorld();
+      const head = new THREE.Vector3(0, 1.6, 0).project(cam);
+      expect(Math.abs(head.x), `zeď ${gap} m za zády`).toBeLessThan(0.6);
+    }
   });
   it('u šikmé zdi za zády zůstane před ní i roh obrazu', () => {
     // zeď pod 45° za postavou: dál od osy pohledu je blíž než v ose

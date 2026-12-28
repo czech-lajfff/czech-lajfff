@@ -95,4 +95,47 @@ describe('předměty na svém místě', () => {
     const dry = added(1).filter((p) => p.kind === 'bin'); expect(dry.length).toBeGreaterThan(0);
     expect(dry.every((p) => p.home !== null)).toBe(true);
   });
+  it('za hry se nová dlaždice rozmístí po krocích a stejně jako naráz', async () => {
+    const tile = { key: '1,0', tx: 1, tz: 0, rect: { minX: 500, minZ: 0, maxX: 1000, maxZ: 500 }, data: { roads: [{ id: 1, p: new Float32Array([505, 200, 980, 200]), w: 8, t: 'residential' }], pois: [], areas: [], furn: undefined } };
+    type Inner = { addTile(t: unknown): void; removeTile(t: unknown): void; props: { tile: string; spawnId: string; x: number; z: number }[]; placing: unknown[] };
+    const placed = (i: Inner) => i.props.filter((p) => p.tile === '1,0').map((p) => [p.spawnId, p.x, p.z]);
+    const now = await city(true), atOnce = now.physics as unknown as Inner;
+    atOnce.addTile(tile);
+    expect(placed(atOnce).length).toBeGreaterThan(3);
+    const later = await city(true), stepped = later.physics as unknown as Inner;
+    later.run(1 / 60);
+    stepped.addTile(tile);
+    expect(placed(stepped)).toEqual([]);
+    let frames = 0;
+    for (; stepped.placing.length && frames < 200; frames++) later.physics.update(1 / 60, 0);
+    expect(frames).toBeGreaterThan(5); // bez rozpočtu jeden krok za snímek
+    expect(placed(stepped)).toEqual(placed(atOnce));
+    // dlaždice, která zmizí dřív, než se rozmístí, po sobě nic nenechá
+    stepped.removeTile(tile); stepped.addTile(tile); later.physics.update(1 / 60, 0); later.physics.update(1 / 60, 0); stepped.removeTile(tile);
+    expect([placed(stepped), stepped.placing.length]).toEqual([[], 0]);
+    stepped.addTile(tile); for (let i = 0; i < 200; i++) later.physics.update(1 / 60, 0);
+    expect(placed(stepped)).toEqual(placed(atOnce));
+    // ze dvou čekajících dlaždic přijde první ta u hráče
+    const far = { ...tile, key: '4,0', tx: 4, rect: { minX: 2000, minZ: 0, maxX: 2500, maxZ: 500 }, data: { ...tile.data, roads: [{ id: 2, p: new Float32Array([2005, 200, 2480, 200]), w: 8, t: 'residential' }] } };
+    stepped.removeTile(tile); stepped.addTile(far); stepped.addTile(tile);
+    later.physics.update(1 / 60, 0); later.physics.update(1 / 60, 0);
+    expect(placed(stepped).length).toBeGreaterThan(0);
+    expect(stepped.props.some((p) => p.tile === '4,0')).toBe(false);
+  });
+  it('mobiliář přidaný po načtení dlaždice nezmění, které předměty vzniknou', async () => {
+    const tile = { key: '1,0', tx: 1, tz: 0, rect: { minX: 0, minZ: 0, maxX: 500, maxZ: 500 }, data: { roads: [{ id: 1, p: new Float32Array([5, 200, 480, 200]), w: 8, t: 'residential' }], pois: [], areas: [], furn: undefined } };
+    type Inner = { addTile(t: unknown): void; props: { tile: string; spawnId: string; x: number; z: number }[]; placing: unknown[]; ctx: GameCtx };
+    const placed = (i: Inner) => i.props.filter((p) => p.tile === '1,0').map((p) => [p.spawnId, p.x, p.z]);
+    const probe = (await city(true)).physics as unknown as Inner; probe.addTile(tile);
+    const run = async (stepped: boolean) => {
+      const c = await city(true), i = c.physics as unknown as Inner;
+      if (stepped) c.run(1 / 60);
+      i.addTile(tile);
+      // jako lavička téže dlaždice: její posluchač běží až po fyzice; hrana těsně vedle každého předmětu
+      i.ctx.collision.addSegs('1,0', probe.props.filter((p) => p.tile === '1,0').map((q) => ({ ax: q.x - 0.3, az: q.z + 0.1, bx: q.x + 0.3, bz: q.z + 0.1, base: -1000, top: 1000, id: -1 })));
+      for (let k = 0; k < 300 && i.placing.length; k++) c.physics.update(1 / 60, 0);
+      return placed(i);
+    };
+    expect(await run(true)).toEqual(await run(false));
+  });
 });

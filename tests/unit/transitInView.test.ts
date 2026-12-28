@@ -399,3 +399,16 @@ it('na volných trasách MHD odhad neroste, příjezd do 30 s od odhadu', () => 
     }
   }
 });
+
+describe('vozy MHD mimo dohled', () => {
+  it('s řidším krokem ujedou stejný kus cesty jako s krokem v každém snímku', () => {
+    const ride = (far: boolean) => {
+      const s = street({ to: 3000 }), cars = [100, 600, 1100, 1600].map((at) => s.add(at));
+      if (far) s.tr.place = (c: { placed?: boolean }) => { c.placed = false; };
+      s.run(40);
+      return cars.map((c) => c.s);
+    };
+    const near = ride(false), far = ride(true);
+    far.forEach((s, i) => expect(Math.abs(s - near[i])).toBeLessThan(3));
+  });
+});

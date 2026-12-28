@@ -9,7 +9,8 @@ const geometry = () => new THREE.BufferGeometry()
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('zabalí normály bloků do 8 B na vrchol a zachová kóty v délce i ve složce', () => {
+// Node 18 nemá Float16Array, tam normály zůstávají ve Float32 (druhý test).
+it.skipIf(typeof (globalThis as { Float16Array?: unknown }).Float16Array !== 'function')('zabalí normály bloků do 8 B na vrchol a zachová kóty v délce i ve složce', () => {
   const normal = packLodNormals(geometry()).getAttribute('normal') as THREE.BufferAttribute;
   expect([normal.itemSize, normal.array.byteLength, normal.array.constructor.name]).toEqual([4, 24, 'Float16Array']);
   for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) {

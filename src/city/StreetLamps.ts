@@ -15,6 +15,7 @@ import { applySeeThrough, SEE_GONE, seeGoneUniforms } from '../world/seeThrough'
 import type { Obstacle } from '../world/wholeFade';
 import { lampBlinkOn } from './lampHackLogic';
 import { temporarySiteAt } from '../world/temporarySites';
+import { inWallensteinLoggia } from '../world/wallensteinGarden';
 import { pointInArea } from '../world/Terrain';
 import { tunnelCeilingLights } from '../world/vysehradTunnel';
 
@@ -687,6 +688,8 @@ export class StreetLamps {
     return (x: number, z: number, cx: number, cz: number, bridge = false) => {
       // na mostě stojí lampa na mostovce: voda pod ní nevadí a překážky se hledají ve výšce mostovky
       if (!bridge && (col.terrain.isWater(x, z) || col.terrain.isPortalCut(x, z))) return true;
+      // pod zastřešenou lodžií Valdštejnské saly terreny nemá stát pouliční lampa
+      if (!bridge && inWallensteinLoggia(x, z)) return true;
       // kluziště, pouť ani vánoční trh nesmějí mít lampu uvnitř; celý rok, aby se lampy po sezóně nestěhovaly
       if (!bridge && temporarySiteAt(x, z, 0.4)) return true;
       if (!bridge && play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInArea(x, z, a))) return true;
@@ -959,7 +962,8 @@ export class StreetLamps {
   }
 
   private allMapLights(x: number, z: number, r: number): MapLight[] {
-    return this.mapLights.query(x, z, r, this.index.query(x, z, r), false);
+    // Lampy jsou v indexu jako body, každá tedy jen v jedné buňce a hlídat opakování není potřeba.
+    return this.mapLights.query(x, z, r, this.index.query(x, z, r, [], false), false);
   }
 
   private invalidateMapLights(): void {
@@ -975,7 +979,11 @@ export class StreetLamps {
     const lit = this.on.value > 0.02 && outdoors;
     // Mokré odlesky se kreslí jen uvnitř vodních map povrchu; mokro nesmí plošně přidávat jas lamp.
     lampUniforms.uLampK.value.set(lit ? this.on.value : 0, lit ? this.on.value * this.shopLit : 0, 0);
-    if (!lit) return;
+    if (!lit) {
+      // jen ve dne (lampy úplně zhasnuté), v interiéru v noci mapy zůstanou
+      if (this.on.value === 0) this.light.release(renderer);
+      return;
+    }
     if (!this.unlit || Math.hypot(cam.x - this.litAt.x, cam.z - this.litAt.y) > 60) {
       this.litAt.set(cam.x, cam.z);
       const d = ({ light: { x, z } }: MapLight) => (x - cam.x) ** 2 + (z - cam.z) ** 2;
@@ -1003,7 +1011,7 @@ export class StreetLamps {
       if (this.farLights && r > 1000) for (const l of this.farLights(x, z)) lights.push(l);
       return lights;
     }, (x, z, r) => {
-      const fronts = this.shops.query(x, z, r), glow = this.shopGlow;
+      const fronts = this.shops.query(x, z, r, [], false), glow = this.shopGlow;
       return glow ? fronts.flatMap((f) => glow.open(f)) : fronts;
     });
   }
@@ -1047,7 +1055,7 @@ export class StreetLamps {
     const poleR = high > 240 ? 0 : q.poles + Math.min(400, high * 0.6);
     const glowR = q.glow + Math.min(1600, high * 2.5);
     const glossR = q.gloss;
-    const list = this.index.query(cam.x, cam.z, lit ? glowR : poleR);
+    const list = this.index.query(cam.x, cam.z, lit ? glowR : poleR, [], false);
     const m = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
     const counts = [0, 0];
     const g = this.glowGeo;

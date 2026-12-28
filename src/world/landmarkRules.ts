@@ -432,6 +432,10 @@ export function isBaroqueChurch(b: ChurchBuilding): boolean {
 /** Rámec Valdštejnské zahrady: metry od 50,090° N, 14,405° E (OSM, x východ, z jih). */
 export const WALLENSTEIN_ORIGIN = toLocal(50.090, 14.405);
 
+/** OSM vodní plochy Venušiny (419693393, čtverec r ≈ 4,1 m přesahující kruhový lem r = 3,0 m) a Herkulovy kašny (419693392,
+ * max r = 2,70 m vs. horní okraj r = 2,65 m); jejich hladinu kreslí přímo `createWallensteinGarden`. */
+export const WALLENSTEIN_FOUNTAIN_WATER: ReadonlySet<number> = new Set([419693393, 419693392]);
+
 /** Zvětralý pískovec sv. Víta, nikoli světlá omítka palácových křídel (pohled 08).
  * LOD bloky nemají jméno; tři hlavní hmoty lodi v nich poznáme podle OSM ID. */
 export const VITUS_STONE = '#8f8370';

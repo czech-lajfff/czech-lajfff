@@ -11,7 +11,7 @@ import { dogCoat } from './dogCoats';
 import { DogPose, dogHeight, dogStride, stepDogMotion } from './dogPose';
 import { DOG_BONES, dogForm } from './dogRig';
 import type { NearDog, UltraDogs } from './ultraDogs';
-import { projectOnPolyline } from './pedLogic';
+import { groundHolds, groundNear, projectOnPolyline } from './pedLogic';
 import { leashDip, leashRing } from './dogLeash';
 import { cleanupPose, inDogRun, PICK_UP, stepDogRun, type Dog, type DogMark as Mark, type DogRun } from './dogLogic';
 import type { Ped } from './Pedestrians';
@@ -145,6 +145,7 @@ export class Dogs {
     }).catch((error: unknown) => { this.ultraWait = 30; console.warn('Podrobní psi se nenačetli', error); }).finally(() => { this.ultraLoading = false; });
   }
 
+  private frame = 0;
   private readonly at: Hand = { x: 0, y: 0, z: 0 };
   private readonly palm: Hand = { x: 0, y: 0, z: 0 };
   private readonly from = new Vector3();
@@ -153,9 +154,12 @@ export class Dogs {
   private show(p: Ped, dt: number, x0: number, z0: number, far: boolean, lead: boolean): number {
     const d = p.dog!, form = dogForm(d.shape), m = d.motion, coat = dogCoat(d.shape, d.coat), flat = p.path.bridge || p.xing;
     const c = Math.cos(d.h), s = Math.sin(d.h), ground = (x: number, z: number) => (flat ? p.y : this.ctx.collision.feetAt(x, z, p.y + 0.5));
-    const y = ground(d.x, d.z), reach = form.bones[0][2];
+    // zdálky stačí výška po popojití a rovné tlapky: obrubník pod psem tam není vidět
+    const near = groundNear(d.x, d.z, this.ctx.camera.position), reach = form.bones[0][2];
+    let y = d.y;
+    if (flat || near || !groundHolds(d, d.x, d.z, this.frame + p.id)) { y = d.gy = ground(d.x, d.z); d.gx = d.x; d.gz = d.z; }
     // obrubník: přední a zadní tlapky stojí každé na svém
-    const front = Math.max(-0.2, Math.min(0.2, ground(d.x + s * reach, d.z + c * reach) - y)), back = Math.max(-0.2, Math.min(0.2, ground(d.x - s * reach * 1.4, d.z - c * reach * 1.4) - y)), k = 1 - Math.exp(-14 * dt);
+    const front = near ? Math.max(-0.2, Math.min(0.2, ground(d.x + s * reach, d.z + c * reach) - y)) : 0, back = near ? Math.max(-0.2, Math.min(0.2, ground(d.x - s * reach * 1.4, d.z - c * reach * 1.4) - y)) : 0, k = 1 - Math.exp(-14 * dt);
     m.front += (front - m.front) * k; m.back += (back - m.back) * k;
     stepDogMotion(m, d.shape, Math.hypot(d.x - x0, d.z - z0), dt, d.sniff > 0 && !d.petted, d.sits && !d.play, !!d.play || !!d.petted);
     this.pose.solve(form, m);
@@ -183,6 +187,7 @@ export class Dogs {
 
   update(peds: readonly Ped[], dt: number, rain: number, temp: number) {
     dt = Math.max(0, dt);
+    this.frame++;
     this.syncUltra(dt);
     const { camera, player } = this.ctx,
       pos = player.pos;

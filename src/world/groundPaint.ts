@@ -19,6 +19,7 @@ import { GARDEN_SURFACES, gardenPath, gardenSurface, tintColor } from './gardens
 import { mulberry32, pointInRing } from '../core/util';
 import { groundSurfaceStyle, GROUND_SURFACE_COLORS } from './groundSurface';
 import { GROUND_MATERIAL, type GroundMaterialMask } from './groundMaterialMask';
+import { WALLENSTEIN_FOUNTAIN_WATER } from './landmarkRules';
 
 // Umělý trávník je tlumeně šedozelený a zůstává pod prahem `seasonGreen` v Terrain.ts: nemá růst ani v zimě žloutnout jako živá tráva.
 export const AREA_COLORS: Record<string, string> = {
@@ -174,7 +175,7 @@ export function paintGround(g: Ctx2D, rect: Rect, S: number, L: PaintLayers): vo
   // kde OSM nemá jemnější polygon chodníku.
   const plazas = L.areas.filter((a) => a.k === 'plaza' && hit(a.p, m));
   const areas = L.areas.filter((a) => a.k !== 'plaza' && hit(a.p, m)).sort((a, b) => AREA_ORDER.indexOf(kind(a)) - AREA_ORDER.indexOf(kind(b)));
-  const waterAreas = areas.filter(a => a.k === 'water');
+  const waterAreas = areas.filter(a => a.k === 'water' && !WALLENSTEIN_FOUNTAIN_WATER.has(a.id));
   const fills = new Map<string, string | CanvasPattern>();
   const fill = (k: string) => {
     let v = fills.get(k);

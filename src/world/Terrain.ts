@@ -2,7 +2,8 @@ import { gardenTerraces } from './castle/gardenDistance';
 import { bankHeight, terraceHeight, bankPart, type BankPart } from './vysehradBank';
 import { portalClipGlsl } from '../roads/portalClip';
 import { stefanikClipmap, stefanikTerrainJoin } from './stefanikTerrainJoin';
-import { cutTexels, STREET_CUT_GLSL } from './streetCut';
+import { tileKey } from '../data/worldCodec.mjs';
+import { cutTexels, inStreetCut, STREET_CUT_GLSL } from './streetCut';
 import { landingAt, plantingHeight, streetField, streetTops, wireField } from './streetLevels';
 import { ClipmapView } from './clipmapView';
 import { addGroundPatch } from './groundPatch';
@@ -68,6 +69,7 @@ export class Terrain {
   readonly water: RiverMask;
   private heightTex: THREE.DataTexture;
   private uniforms: Record<string, THREE.IUniform>;
+  private roadTiles?: { size: number; ready: (key: string) => boolean; missing: (key: string) => boolean; raw: TerrainData };
   private portalCuts: number[][] = [];
   /** bitmapy pro mapy (přehled celého města a detailní okno) */
   overview: { bitmap: ImageBitmap; rect: Rect } | null = null;
@@ -103,7 +105,7 @@ export class Terrain {
       uCutAt: { value: new THREE.Vector4() },
       uCutN: { value: new THREE.Vector2() },
       /** dál od kamery se silnice nekreslí a ulici zastupuje malovaný terén (m) */
-      uCutFar: { value: 0 },
+      uCutFar: { value: 0 }, uRoadTiles: { value: new THREE.Vector4(0, 0, 1, 0) },
       uQuayRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       /** jižní pata Staroměstské mostecké věže: úseky zdi, před nimiž se svah do Vltavy nekreslí */
       uFoot: { value: Array.from({ length: CHARLES_FOOT }, () => new THREE.Vector4()) },
@@ -260,7 +262,7 @@ int groundMaterialAt(vec2 uv) {
 `)
         // svah před lícem nábřežní zdi (quayCut.ts); terén se kreslí poslední, takže časný test hloubky zůstává
         .replace('#include <clipping_planes_fragment>', `if (distance(vWPos, cameraPosition) < uQuayFar && (vQuay.x < 0.0 && vWPos.y > vQuay.y - ${QUAY_UNDER} || inLock(vWPos.xz))) discard;
-if (distance(vWPos.xz, cameraPosition.xz) < uCutFar && inStreetCut(vWPos.xz)) discard;
+if (distance(vWPos.xz, cameraPosition.xz) < uCutFar && inStreetCut(vWPos.xz) && roadReady(vWPos.xz)) discard;
 if (inCharlesFoot(vWPos.xz, vWPos.y)) discard;
 #include <clipping_planes_fragment>`)
         .replace('#include <map_fragment>', `if (inCanalCut(vWPos.xz)) discard;
@@ -648,8 +650,29 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   /** V úvodním panoramatu zdi přibývají s dlaždicemi a na okraji chybějí; místo mezery tam zůstává svah. */
   cutAtQuays(on: boolean): void { this.uniforms.uQuayFar.value = on ? QUAY_FAR : 0; }
 
-  /** Do jaké vzdálenosti se kreslí silnice: jen tam smí pod ulicí v zářezu terén chybět. */
-  cutUnderRoads(far: number): void { this.uniforms.uCutFar.value = far; }
+  /** Podklad bez zářezu pro dobu, kdy worker ještě nedodal vozovku. */
+  setRoadTiles(size: number, ready: (key: string) => boolean, missing = (key: string) => !ready(key)): void {
+    this.roadTiles = { size, ready, missing, raw: { ...this.data, cut: undefined } };
+  }
+
+  /** Dosah vozovek je kratší než strana dlaždice. Každý soused se může načíst samostatně. */
+  cutUnderRoads(cam: THREE.Vector3, far: number): void {
+    const tiles = this.roadTiles;
+    let mask = 0;
+    if (tiles && far) {
+      const { size, ready } = tiles, tx = Math.floor(cam.x / size) - 1, tz = Math.floor(cam.z / size) - 1;
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++)
+        if (ready(tileKey(tx + i, tz + j))) mask |= 1 << (3 * j + i);
+      this.uniforms.uRoadTiles.value.set(tx, tz, size, mask);
+    }
+    this.uniforms.uCutFar.value = mask ? far : 0;
+  }
+
+  private groundGrid(x: number, z: number): TerrainData {
+    const t = this.roadTiles;
+    return t && this.data.cut && inStreetCut(this.data.cut, x, z) && t.missing(tileKey(Math.floor(x / t.size), Math.floor(z / t.size)))
+      ? t.raw : this.data;
+  }
 
   private tops?: ReturnType<typeof streetTops>;
   /** výška ulice pod cestou `id` (OSM), která na nábřeží neleží na zemi */
@@ -843,16 +866,19 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
 
   heightAt(x: number, z: number): number {
     if (this.canal && inCanal(this.canal, x, z)) return this.waterLevelNear(x, z) - CANAL_DEPTH;
+    const grid = this.groundGrid(x, z);
+    if (grid !== this.data) return terraceHeight(x,z,bankHeight(x, z, terrainSurface(grid, x, z)));
     return terraceHeight(x,z,bankHeight(x, z, this.region ? blendedHeight(this.data, this.region, x, z) : sampleHeight(this.data, x, z)));
   }
 
   /** Terén, jak ho kreslí GPU poblíž kamery (trojúhelníky mřížky), pokud v bodě platí `ground` z kolizí; jinak null. V korytě Čertovky je síť vyříznutá, platí dno z kolizí. */
   drawnAt(x: number, z: number, ground: number): number | null {
     if (this.canal && inCanal(this.canal, x, z)) return null;
+    if (this.groundGrid(x, z) !== this.data) return Math.abs(this.heightAt(x, z) - ground) < 1e-3 ? ground : null;
     return Math.abs(this.heightAt(x, z) - ground) < 1e-3 ? ground + terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.data, x, z))) - terraceHeight(x,z,bankHeight(x, z, sampleHeight(this.data, x, z))) : null;
   }
   /** výška kreslených trojúhelníků v městské mřížce; od plynulé `heightAt` se mezi vzorky liší o centimetry až desítky centimetrů */
-  drawnHeightAt(x: number, z: number): number { return this.canal && inCanal(this.canal, x, z) ? this.heightAt(x, z) : terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.data, x, z))); }
+  drawnHeightAt(x: number, z: number): number { return this.canal && inCanal(this.canal, x, z) ? this.heightAt(x, z) : terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.groundGrid(x, z), x, z))); }
 
   // ---------- okolí Prahy (Region.ts) ----------
   /** výšky okolí (null = nenačteno) */

@@ -102,7 +102,12 @@ try {
   await touchPage.waitForSelector('#start-btn:not(.hidden)', { timeout: 180_000 });
   await startGame(touchPage);
   await clearWeather(touchPage);
-  await touchPage.evaluate(() => { window.game.city.weather.wet = 0; window.game.city.weather.snowCover = 0; });
+  await touchPage.evaluate(() => {
+    window.game.city.weather.wet = 0;
+    window.game.city.weather.snowCover = 0;
+    // Bez stálých údajů by je po 14 s schoval glance a návrat panelu po zápase by nic neověřil.
+    window.game.settings.hudFull = true;
+  });
   await touchPage.evaluate(([x, z]) => window.game.player.spawn(x, z), [x, z]);
   await touchPage.waitForFunction(([x, z]) => window.game.world.isAreaLoaded(x, z, 80), [x, z], { timeout: 60_000 * T });
   const touchTable = await touchPage.evaluate(([x, z]) => [...window.game.tableTennis.tables.values()]
@@ -116,10 +121,20 @@ try {
   await touchPage.waitForFunction(() => window.game.touch?.root.dataset.ctx === 'table-tennis', null, { timeout: 5_000 * T });
   assert.equal(await touchPage.locator('[data-touch="tt-hit"]').isVisible(), true);
   assert.equal(await touchPage.locator('[data-touch="tt-hit"]').innerText(), 'Pálka');
+  // Na výšku 360 × 740 panel s jízdenkou, energií a penězi jinak leží na hlavě soupeře (#1620).
+  await touchPage.setViewportSize({ width: 360, height: 740 });
+  await touchPage.waitForFunction(() => window.game.touch?.root.dataset.ctx === 'table-tennis', null, { timeout: 5_000 * T });
+  assert.equal(await touchPage.locator('#hud-vitals').isVisible(), false);
+  // Na výšku oznámení skóre na chvíli schová; musí samo zmizet a skóre se vrátit.
+  await touchPage.waitForFunction(() => !document.querySelector('#hud-notify > .notify'), null, { timeout: 10_000 * T });
+  await touchPage.waitForSelector('#hud-mission', { state: 'visible', timeout: 10_000 * T });
+  assert.match(await touchPage.locator('#hud-mission').innerText(), /Stolní tenis/);
   await touchPage.locator('[data-touch="e"]').tap();
   await touchPage.waitForFunction(() => window.game.tableTennis.ballState?.vy > 2, null, { timeout: 5_000 * T });
   await touchPage.locator('[data-touch="f"]').tap();
   await touchPage.waitForFunction(() => !window.game.tableTennis.active, null, { timeout: 10_000 * T });
+  await touchPage.waitForFunction(() => window.game.touch?.root.dataset.ctx !== 'table-tennis', null, { timeout: 5_000 * T });
+  await touchPage.waitForSelector('#hud-vitals', { state: 'visible', timeout: 10_000 * T });
   assert.deepEqual(errors, []);
   console.log(`✓ Stolní tenis na OSM ${table.x.toFixed(1)}, ${table.z.toFixed(1)}: výběr AI, pálky, podání a let míčku; klávesnice, gamepad, myš i dotyk; bez chyb v konzoli`);
 } finally {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { packLodNormals, type Buildings } from '../world/Buildings';
+import { packLodNormals, packLodPositions, type Buildings } from '../world/Buildings';
 import type { WarmupMaterial } from './shaderWarmup';
 
 /** Bloky vzniknou až po loadFar. Pro každý režim světla potřebují tři programy:
@@ -7,11 +7,11 @@ import type { WarmupMaterial } from './shaderWarmup';
  * Počet složek barvy mění klíč programu i při stejném materiálu. */
 export function lodWarmupMaterials(buildings: Buildings): WarmupMaterial[] {
   // Stejné atributy jako v Buildings.lodGeometry; trojúhelník doplní shaderWarmup.
-  const lod1 = packLodNormals(new THREE.BufferGeometry()
+  const lod1 = packLodPositions(packLodNormals(new THREE.BufferGeometry()
     .setAttribute('position', new THREE.Float32BufferAttribute([], 3))
     .setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
     .setAttribute('color', new THREE.Uint8BufferAttribute([], 4, true))
-    .setAttribute('lodDoor', new THREE.Int8BufferAttribute([], 1)));
+    .setAttribute('lodDoor', new THREE.Int8BufferAttribute([], 1))));
   return [
     { material: buildings.lodMaterial, kind: 'batched', receiveShadow: true },
     { material: buildings.lodMaterial, kind: 'batched', receiveShadow: true, geometry: lod1 },

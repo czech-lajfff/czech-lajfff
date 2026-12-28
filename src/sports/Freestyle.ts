@@ -74,7 +74,7 @@ export class Freestyle {
 
   private draw(): void {
     const c = this.combo, on = c.tricks >= MIN_TRICKS || (c.active && this.board.motion !== null);
-    this.el.hidden = !on;
+    if (this.el.hidden === on) this.el.hidden = !on;
     if (!on) { this.shown = ''; return; }
     const text = t('freestyle.combo', { trick: t(`freestyle.trick.${c.last as FreestyleTrick}` as TKey), points: fmtNum(c.points), n: c.multiplier });
     if (text !== this.shown) this.text.textContent = this.shown = text;

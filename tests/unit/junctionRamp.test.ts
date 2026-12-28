@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
-import { BANK_CROWN, KIND, TRAM_LIFT } from '../../src/roads/roadGeometry';
+import { BANK_CROWN, KIND, RAIL_STEADY, TRAM_LIFT } from '../../src/roads/roadGeometry';
 import { RoadIndex } from '../../src/roads/workerRoads';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround, streetHeights } from '../../src/world/streetLevels';
@@ -82,6 +82,18 @@ describe('rampa u kolejí pod Štefánikovým mostem', () => {
       const drawn = height(x, z), game = Math.max(sampleHeight(grid, x, z), roads.at(x, z));
       expect(Math.abs(drawn - game), `${x};${z.toFixed(1)}`).toBeLessThan(0.2);
     }
+  });
+
+  it('pásy připojené mostem drží v shaderu rovinu, ostatní ne', () => {
+    let steady = 0;
+    for (const [q, g] of drawnWest.entries()) for (let t = 0; t < g.index.length; t++) {
+      const code = g.road[4 * g.index[t] + 3];
+      if (code >> 8 !== KIND.tram) continue;
+      const appended = t >= built[q]!.stefanik!.indices;
+      expect(!!(code & RAIL_STEADY)).toBe(appended);
+      if (appended) steady++;
+    }
+    expect(steady).toBeGreaterThan(0);
   });
 
   it('do tělesa kolejí nezasahuje', () => {

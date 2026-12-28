@@ -14,7 +14,7 @@ Na konci budeš mít simulaci spuštěnou u sebe a uvidíš v ní vlastní změn
 
 ## Co budeš potřebovat
 
-- [Node.js](https://nodejs.org/) 18.19 nebo novější
+- [Node.js](https://nodejs.org/) 20.19+, 22.13+ nebo 24+
 - [Git](https://git-scm.com/)
 - prohlížeč s WebGL 2: Chrome, Edge, Firefox nebo Safari
 

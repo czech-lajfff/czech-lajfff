@@ -74,12 +74,17 @@ try {
       const { mesh, range } = window.iprLodBlock(key);
       const p = mesh.geometry.attributes.position, n = mesh.geometry.attributes.normal;
       const groups = new Map();
+      // pozice bloků: Int16 po 1/32 m od středu zakódovaného v `w` (packLodPositions)
+      const xyz = i => {
+        const code = p.getW(i) + 32768, cx = Math.floor(code / 256);
+        return [(cx - 128) * 256 + p.getX(i) / 32, p.getY(i) / 32, (code - cx * 256 - 128) * 256 + p.getZ(i) / 32];
+      };
       for (let i = range.vertexStart; i < range.vertexStart + range.vertexCount; i++) {
         if (!(n.getY(i) > 2)) continue;
-        const nx = n.getX(i), nz = n.getZ(i);
-        const k = `${nx.toFixed(3)},${nz.toFixed(3)},${n.getY(i)},${(nx * p.getX(i) + nz * p.getZ(i)).toFixed(1)}`;
+        const nx = n.getX(i), nz = n.getZ(i), [x, y, z] = xyz(i);
+        const k = `${nx.toFixed(3)},${nz.toFixed(3)},${n.getY(i)},${(nx * x + nz * z).toFixed(1)}`;
         const g = groups.get(k) ?? { nx, nz, eave: n.getY(i), lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
-        [p.getX(i), p.getY(i), p.getZ(i)].forEach((v, a) => { g.lo[a] = Math.min(g.lo[a], v); g.hi[a] = Math.max(g.hi[a], v); });
+        [x, y, z].forEach((v, a) => { g.lo[a] = Math.min(g.lo[a], v); g.hi[a] = Math.max(g.hi[a], v); });
         groups.set(k, g);
       }
       return [...groups.values()]

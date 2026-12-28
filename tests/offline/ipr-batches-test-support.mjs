@@ -24,6 +24,16 @@ import { partitionRoundRobin } from './test-shards.mjs';
 import { workerMessageSignal } from './worker-message-signal.mjs';
 import { importWorldWorker, isolatedWorkerSelf } from './import-world-worker.mjs';
 
+// Pozice bloků LOD jsou v Int16 po 1/32 m od středu zakódovaného v `w` (packLodPositions); dekóduje je
+// shader bloků. Srovnávají se v metrech, nejvýš o půl kroku.
+const LOD_TOLERANCE = 1 / 64 + 1e-6;
+const lodMetres = (a, i) => {
+  const vertex = Math.floor(i / 3), axis = i % 3;
+  if (axis === 1) return a.getY(vertex) / 32;
+  const code = a.getW(vertex) + 32768, cx = Math.floor(code / 256);
+  return ((axis ? code - cx * 256 : cx) - 128) * 256 + a.getComponent(vertex, axis) / 32;
+};
+
 const checked = tileScope('tests/offline/ipr-batches-test-support.mjs');
 const inputCache = new Map();
 const read = file => {
@@ -270,8 +280,7 @@ for (const [index, { tile: [tx, tz], buildings }] of batchPartitions[shard].entr
       expect(scene.upgradeIpr(key, undefined, far)).toBe(true);
       expect(scene.lodGroup.children).toHaveLength(1);
       const batch = scene.lodGroup.children[0], geometry = batch.geometry;
-      const positions = geometry.attributes.position.array;
-      expect(positions.subarray(0, far.position.length).every((v, i) => v === far.position[i])).toBe(true);
+      expect(far.position.every((v, i) => Math.abs(lodMetres(geometry.attributes.position, i) - v) <= LOD_TOLERANCE)).toBe(true);
       expect(geometry.index.array.subarray(0, far.index.length).every((v, i) => v === far.index[i])).toBe(true);
       expect(scene.upgradeIpr(key, undefined, original)).toBe(true);
       expect(scene.lodGroup.children).toHaveLength(1);

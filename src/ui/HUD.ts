@@ -374,8 +374,8 @@ export class HUD {
     const hold = panel.hold === null ? '' : t('mission.hold', { key: panel.holdKey, pct: panel.hold });
     for (const [el, text] of [[this.orderTitle, panel.title], [this.orderStep, panel.step],
       [this.orderDetails, hold ? panel.details + ' · ' + hold : panel.details]] as const) if (el.textContent !== text) el.textContent = text;
-    this.orderHold.hidden = panel.hold === null;
-    if (panel.hold !== null) {
+    if (this.orderHold.hidden !== (panel.hold === null)) this.orderHold.hidden = panel.hold === null;
+    if (panel.hold !== null && (this.orderHold.value !== panel.hold || this.orderHold.getAttribute('aria-label') !== hold)) {
       this.orderHold.max = 100;
       this.orderHold.value = panel.hold;
       this.orderHold.setAttribute('aria-label', hold);
@@ -395,7 +395,7 @@ export class HUD {
       || [this.running, this.exercise, this.wantedEl, this.fight, this.basketballEl, $('hud-sport')].some(el => !el.hidden);
   }
   setRunning(s: string | null): void {
-    this.running.hidden = s === null;
+    if (this.running.hidden !== (s === null)) this.running.hidden = s === null;
     if (s !== null && this.running.textContent !== s) this.running.textContent = s;
   }
   setSpeed(kmh: number | null, limit: number | null = null): void {
@@ -405,8 +405,9 @@ export class HUD {
       this.speedLimitLabel.textContent = t('hud.speedLimit');
     }
     if (kmh === null) {
-      this.speedometer.classList.add('hidden');
-      this.speedLimit.classList.add('hidden');
+      // volá se každý snímek: třídy se zapisují, jen když se opravdu mění
+      if (!this.speedometer.classList.contains('hidden')) this.speedometer.classList.add('hidden');
+      if (!this.speedLimit.classList.contains('hidden')) this.speedLimit.classList.add('hidden');
       this.speedRounded = Number.NaN;
       this.limitShown = null;
       this.speedLang = lang;
@@ -432,6 +433,7 @@ export class HUD {
   /** Panel utkání vzniká jen během hry; veškerý jeho text dodává lokalizovaná sportovní vrstva. */
   setBasketball(panel: BasketballHudPanel | null): void {
     if (!panel) {
+      if (this.basketballEl.hidden) return;
       this.basketballEl.hidden = true;
       this.el.classList.remove('basketball-active', 'basketball-aim');
       this.basketballCharge = -1;

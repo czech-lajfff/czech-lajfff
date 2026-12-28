@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import type { WorldStream, LoadedTile } from '../world/WorldStream';
 import { laneSymbols } from './laneSymbols';
 import { lanePaintGlsl } from './lanePaintShader';
-import { COPING, COPING_TONE, KIND, RAIL_BED_ONLY, LAYER_STEPS, WALL_FACE, type RoadGeo } from './roadGeometry';
+import { COPING, COPING_TONE, KIND, RAIL_BED_ONLY, RAIL_STEADY, LAYER_STEPS, WALL_FACE, type RoadGeo } from './roadGeometry';
 import { DrawnStreet, type DrawnFaces } from './drawnStreet';
 import { drawnSurface } from './drawnSurface';
 import { ROAD_REPAIR_FILL, ROAD_REPAIR_SEAM } from './roadRepair';
@@ -31,6 +31,10 @@ export class RoadMeshes {
   readonly group = new THREE.Group();
   readonly material: THREE.MeshStandardMaterial;
   private tiles = new Map<string, THREE.Mesh[]>();
+  hasRoads(key: string): boolean { return !!this.tiles.get(key)?.length; }
+  /** načtené dlaždice, jejichž pásy silnic nedorazily; ostatní nenačtené mezi ně nepatří */
+  private readonly missing = new Set<string>();
+  lacksRoads(key: string): boolean { return this.missing.has(key); }
   private hasPortalCuts = false;
   /** dlaždice, kde konec cesty čeká na načtení sousedů (jen Ultra) */
   private waiting = new Set<string>();
@@ -86,7 +90,7 @@ export class RoadMeshes {
   private setRoads(t: LoadedTile, roads: (RoadGeo | null)[] | null | undefined): void {
     this.removeTile(t.key);
     let list = roads;
-    if (!list) return;
+    if (!list) { this.missing.add(t.key); return; }
     if (t.key === '0,-2' && this.stefanik) {
       try { list = this.stefanik.load(list); }
       catch (e) { console.warn('Štefánikův most – ponechán základní kryt:', e); }
@@ -111,6 +115,7 @@ export class RoadMeshes {
 
   private removeTile(key: string): void {
     if (key === '0,-2') this.stefanik?.unload();
+    this.missing.delete(key);
     drawnSurface.remove(key);
     const list = this.tiles.get(key);
     if (!list) return;
@@ -204,6 +209,7 @@ else if (rlift > 0.0) rlift += rfar * 0.024; // nejvyšší vozovka se zvedne o 
 if (rlift > 0.0) {
   vec3 rvd = rmv / rdist;
   float rsg = max(abs(dot(rvd, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))), 0.02);
+  if (rkind == ${KIND.tram} && (int(aRoad.w + 0.5) & ${RAIL_STEADY}) != 0) rsg = max(rsg, min(1.5 / rdist, 1.0)); // viz RAIL_STEADY
   rmv -= rvd * min(rlift / rsg, 0.25 * rdist);
 }
 // do dálky přitáhnout k kameře (hrubší úrovně terénu leží výš než jemná síť)

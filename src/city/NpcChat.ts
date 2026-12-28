@@ -42,6 +42,7 @@ export class NpcChat {
   private nextScan = 0;
   private now = 0;
   private root: HTMLDivElement | null = null;
+  private readonly bubbles: { el: HTMLDivElement; text: HTMLSpanElement; gloss: HTMLElement; shown: string }[] = [];
   private readonly point = new Vector3();
   constructor(private readonly ctx: GameCtx, private readonly load: () => Promise<Texts> = () => loadLate(() => import('./chatTexts'))) {}
 
@@ -118,25 +119,32 @@ export class NpcChat {
 
   hide(): void { if (this.root?.firstChild) this.root.replaceChildren(); }
 
+  /** Titulky se mezi snímky nezahazují: stavět je znovu by stálo přepočet stylů a rozložení. */
   render(visible: boolean): void {
-    this.hide();
+    const count = this.place(visible);
+    // co zbylo od minula (titulek navíc, nic ke zobrazení) zmizí
+    while (this.root && this.root.children.length > count) this.root.lastElementChild!.remove();
+  }
+
+  /** Umístí titulky do prvních míst vrstvy a vrátí jejich počet. */
+  private place(visible: boolean): number {
     const mode = this.ctx.settings.ambientChat;
-    if (visible === false || mode === 'off' || !this.active.length || this.ctx.hud.dialogOpen) return;
+    if (visible === false || mode === 'off' || !this.active.length || this.ctx.hud.dialogOpen) return 0;
     const prompt = document.querySelector('#hud-prompt.show');
     const notice = document.querySelector('#hud-notify')?.children.length ?? 0;
-    if (notice > 0) return;
+    if (notice > 0) return 0;
     const p = this.ctx.player.pos;
     const nearest = this.active.filter((talk) => talk.exchange !== SILENT)
       .map((talk) => ({ talk, distance: Math.hypot(talk.x - p.x, talk.y - p.y, talk.z - p.z) }))
       .filter((item) => item.distance <= 12).sort((a, b) => a.distance - b.distance).slice(0, 2);
-    if (nearest.length === 0) return;
+    if (nearest.length === 0) return 0;
     if (this.root === null) {
       this.root = document.createElement('div');
       this.root.id = 'npc-chat'; this.root.setAttribute('aria-live', 'off');
       document.body.append(this.root);
     }
     const touch = document.body.classList.contains('touch');
-    let below: DOMRect | null = null;
+    let below: DOMRect | null = null, count = 0;
     for (const { talk } of nearest) {
       const index = this.line(talk), ped = talk.speakers[index % talk.speakers.length];
       this.point.set(ped.x, ped.y + ped.look.height + 0.35, ped.z).project(this.ctx.camera);
@@ -145,29 +153,42 @@ export class NpcChat {
       const y = (1 - this.point.y) * 50;
       // výzva k akci (u lidí skoro pořád „Oslovit chodce“) má svůj pruh, na počítači dole a na dotyku nahoře
       if (prompt && Math.abs(x - 50) < 30 && (touch ? y < 28 : y > 74)) continue;
-      const line = document.createElement('div');
-      line.className = 'npc-chat-line';
-      const text = document.createElement('span');
-      text.lang = LANG_TAG[talk.group.language]; text.dir = textDirection(talk.group.language);
-      text.textContent = talk.exchange.lines[index];
-      line.append(text);
-      if (mode === 'translated' && talk.exchange.gloss) {
-        const gloss = document.createElement('small');
-        gloss.textContent = talk.exchange.gloss[index];
-        line.append(gloss);
-      }
+      const line = this.bubble(count, talk, index, mode === 'translated' ? talk.exchange.gloss?.[index] : undefined);
       line.style.left = `${x}%`; line.style.top = `${y}%`;
-      this.root.append(line);
       // druhý titulek se posune o skutečnou výšku: delší repliky s překladem mají i čtyři řádky
-      if (nearest.length < 2) continue;
+      if (nearest.length < 2) { count++; continue; }
       const box = line.getBoundingClientRect(), up = below ? captionLift(box, below) : 0;
       if (up > 0) {
         const top = box.top - up;
         // nahoře už není místo, nebo je tam na dotyku výzva: raději jeden čitelný titulek
-        if (top < 0 || (prompt && touch && Math.abs(x - 50) < 30 && box.bottom - up < innerHeight * 0.28)) { line.remove(); continue; }
+        if (top < 0 || (prompt && touch && Math.abs(x - 50) < 30 && box.bottom - up < innerHeight * 0.28)) continue;
         line.style.top = `${box.bottom - up}px`;
       }
       below = box;
+      count++;
     }
+    return count;
+  }
+
+  /** Titulek na daném místě vrstvy; obsah se přepíše, jen když se změnil. */
+  private bubble(slot: number, talk: Conversation, index: number, translated: string | undefined): HTMLElement {
+    let bubble = this.bubbles[slot];
+    if (!bubble) {
+      const el = document.createElement('div');
+      el.className = 'npc-chat-line';
+      const text = document.createElement('span');
+      el.append(text);
+      bubble = this.bubbles[slot] = { el, text, gloss: document.createElement('small'), shown: '' };
+    }
+    const { el, text, gloss } = bubble, language = talk.group.language;
+    const shown = JSON.stringify([language, talk.exchange.lines[index], translated]);
+    if (shown !== bubble.shown) {
+      bubble.shown = shown;
+      text.lang = LANG_TAG[language]; text.dir = textDirection(language);
+      text.textContent = talk.exchange.lines[index];
+      if (translated) { gloss.textContent = translated; el.append(gloss); } else gloss.remove();
+    }
+    if (this.root!.children[slot] !== el) this.root!.insertBefore(el, this.root!.children[slot] ?? null);
+    return el;
   }
 }

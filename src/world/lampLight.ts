@@ -15,6 +15,11 @@ export const RAYS = 32;
 /** rozměr (m) a rozlišení úrovní */
 const LEVELS = [{ size: 512, px: 1024, step: 32 }, { size: 4096, px: 1024, step: 256 }];
 const MAX_LAMPS = [900, 9000], MAX_SHOPS = [700, 4000];
+/**
+ * Vzdálená úroveň (dotaz na světla do 3 km a buffery pro tisíce lamp) se po změně lamp nepřekresluje častěji (ms):
+ * za jízdy ji špiní každá dlaždice a dávka vějířů. Po posunu kamery a po obnově kontextu se kreslí hned.
+ */
+export const FAR_REDRAW_MS = 1000;
 
 export interface LightSource {
   /** poloha hlavy lampy nad zemí */
@@ -268,7 +273,7 @@ export class LampMap {
     const fans = new THREE.Mesh(fanGeometry(MAX_LAMPS[i]), fanMaterial(rect)), shops = new THREE.Mesh(shopGeometry(MAX_SHOPS[i]), shopMaterial(rect));
     fans.frustumCulled = shops.frustumCulled = false;
     scene.add(fans, shops);
-    return { ...l, rt, rect, scene, fans, shops, cx: Infinity, cz: Infinity, dirty: true };
+    return { ...l, rt, rect, scene, fans, shops, cx: Infinity, cz: Infinity, dirty: true, at: -Infinity };
   });
   private camera = new THREE.Camera();
   /** pro testy v prohlížeči (window.game) */
@@ -288,13 +293,19 @@ export class LampMap {
     this.levels.forEach((l, i) => { if (level === undefined || level === i) l.dirty = true; });
   }
 
+  /** ve dne mapy nikdo nečte (uLampK je nula): uvolní je, po setmění je `update` založí a nakreslí znovu */
+  release(renderer: THREE.WebGLRenderer): void {
+    for (const { rt } of this.levels) if (renderer.properties.has(rt)) rt.dispose();
+  }
+
   /** překreslí nejvýš jednu úroveň, jejíž střed se posunul nebo jejíž světla se změnila; vrací true, když kreslila */
-  update(renderer: THREE.WebGLRenderer, cam: { x: number; z: number }, lights: (x: number, z: number, r: number) => LightSource[], shops: (x: number, z: number, r: number) => ShopFront[]): boolean {
+  update(renderer: THREE.WebGLRenderer, cam: { x: number; z: number }, lights: (x: number, z: number, r: number) => LightSource[], shops: (x: number, z: number, r: number) => ShopFront[], now = performance.now()): boolean {
     for (const [i, l] of this.levels.entries()) {
       const cx = Math.round(cam.x / l.step) * l.step, cz = Math.round(cam.z / l.step) * l.step;
       // Po obnově kontextu three zahodí GPU cíle, i když se světla ani kamera nepohnuly.
       if (!renderer.properties.has(l.rt)) {
         l.dirty = true;
+        l.at = -Infinity;
         // three r180 alokuje cíl přes texImage2D(null). Teprve render vyčistí a naplní základ;
         // generateMipmap po něm vytvoří celý řetězec. Při alokaci by četl neinicializovaná data.
         l.rt.texture.generateMipmaps = false;
@@ -304,7 +315,8 @@ export class LampMap {
           l.rt.texture.generateMipmaps = true;
         }
       }
-      if (!l.dirty && Math.abs(cam.x - l.cx) <= l.step * 0.75 && Math.abs(cam.z - l.cz) <= l.step * 0.75) continue;
+      const moved = Math.abs(cam.x - l.cx) > l.step * 0.75 || Math.abs(cam.z - l.cz) > l.step * 0.75;
+      if (!moved && (!l.dirty || (i > 0 && now - l.at < FAR_REDRAW_MS))) continue;
       l.rect.value.set(cx - l.size / 2, cz - l.size / 2, 1 / l.size);
       this.fill(l, i, lights(cx, cz, l.size * 0.71 + 34), shops(cx, cz, l.size * 0.71 + 6));
       const target = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear;
@@ -314,7 +326,7 @@ export class LampMap {
         renderer.setClearColor(0, 0);
         renderer.autoClear = true;
         renderer.render(l.scene, this.camera);
-        Object.assign(l, { cx, cz, dirty: false });
+        Object.assign(l, { cx, cz, dirty: false, at: now });
       } finally {
         renderer.autoClear = auto;
         renderer.setRenderTarget(target);

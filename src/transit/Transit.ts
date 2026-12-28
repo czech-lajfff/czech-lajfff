@@ -76,6 +76,10 @@ const RAIL_OFFSET = RAIL_OFFSET_DEFAULT;
 const IN_SIGHT = 150;
 /** první vteřiny, kdy se ulice plní (s); jak blízko hráče vůz nezmizí ani za zády (m); jak daleko se ruší vůz, ze kterého hráč vystoupil (m) */
 const FILL = 3, BESIDE = 30, LEFT = 300;
+/** vozy mimo dohled (nenakreslené) se posouvají jen každý FAR_EVERY. snímek, s nasčítaným časem */
+const FAR_EVERY = 4;
+/** levné odmítnutí vzdáleného bodu před `Math.hypot`: zastávek jsou stovky a ptáme se každý snímek */
+const beyond = (a: { x: number; z: number }, p: { x: number; z: number }, r: number): boolean => Math.abs(a.x - p.x) > r || Math.abs(a.z - p.z) > r;
 /** jak dlouho začátek trasy v záběru počká na to, až se hráč odvrátí (s) */
 const START_WAIT = 30;
 
@@ -130,6 +134,8 @@ export interface Car {
   y: number;
   /** výška `y` navazuje na předchozí zobrazenou polohu; po skrytí se dohledá znovu */
   placed?: boolean;
+  /** čas, o který se vůz mimo dohled ještě neposunul (s) */
+  lag?: number;
   /** další vozy soupravy (vlak, dvojice krátkých tramvají), pozice podél koleje za čelem */
   extra?: THREE.Object3D[];
   /** dočasný vůz pro jízdu hráče; po výstupu jede dál a zmizí, až když ho není vidět */
@@ -183,6 +189,27 @@ const SeenKind = { tram: 0, train: 1, platform: 2 } as const;
 type SeenKind = typeof SeenKind[keyof typeof SeenKind];
 
 /** Tramvaje, trolejbusy, autobusy, vlaky a přívozy po trasách z GTFS, lanovka na Petřín, zastávky, nástup a jízda. */
+/**
+ * Dlaždice kolejových pásů v úsporném zápisu (24 B na vrchol místo 36): normála v Int8, barva v Uint16. Obě mají čtyři
+ * složky, aby byl krok násobkem čtyř (ANGLE na Metalu jiné kroky převádí do další kopie); alfa je 1.
+ */
+export function trackGeometry(b: { pos: number[]; nor: number[]; col: number[] }): THREE.BufferGeometry {
+  const n = b.pos.length / 3, normal = new Int8Array(n * 4), color = new Uint16Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      normal[i * 4 + k] = Math.round(b.nor[i * 3 + k] * 127);
+      color[i * 4 + k] = Math.round(b.col[i * 3 + k] * 65535);
+    }
+    color[i * 4 + 3] = 65535;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+  g.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
+  g.computeBoundingSphere();
+  return g;
+}
+
 export class Transit {
   readonly group = new THREE.Group();
   readonly overhead: TramOverhead;
@@ -377,13 +404,12 @@ export class Transit {
     // sdílí vcMat bez receiveShadow (smíšené receiveShadow na jednom materiálu = přepočet programu při každém draw)
     const railMat = vcMat.clone();
     applyLampLight(railMat, 'ground');
+    // barva se čtyřmi složkami dává jiný program, pásy proto nesmí sdílet materiál s halami
+    const trackMat = vcMat.clone();
+    applyLampLight(trackMat, 'ground');
     for (const [, b] of this.railBuckets) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
-      g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, railMat);
+      const g = trackGeometry(b);
+      const m = new THREE.Mesh(g, trackMat);
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       this.statics.add(m);
@@ -1158,6 +1184,7 @@ export class Transit {
     const control = this.policeControl(), terminal = this.terminalJunction();
     this.statusTimer -= dt;
     if (timeJumped || this.statusTimer <= 0) { this.statusTimer = 0.5; this.lineOn.clear(); }
+    this.frame++;
     for (let ci = this.cars.length - 1; ci >= 0; ci--) {
       const car = this.cars[ci];
       if (car === this.workingFerry || this.workingFunicular?.includes(car)) continue;
@@ -1165,7 +1192,12 @@ export class Transit {
       if (!this.enabled && car !== this.riding && car !== this.controlledRoadVehicle) { this.withdraw(car); continue; }
       if (car.historic) { this.updateHistoricCar(car, dt, p, timeJumped); continue; }
       const line = car.line;
-      if (car.since !== undefined) car.since += dt;
+      // vozů je po městě několik set a nakreslených jen hrstka: ostatním stačí řidší krok
+      let step = dt + (car.lag ?? 0);
+      car.lag = 0;
+      if (!car.placed && car !== this.riding && car !== this.controlledRoadVehicle && !car.temp && !this.filling &&
+          car.kind !== 'funicular' && car.kind !== 'ferry' && (ci + this.frame) % FAR_EVERY) { car.lag = step; continue; }
+      if (car.since !== undefined) car.since += step;
       if (car === this.controlledRoadVehicle) { this.spacing.add(car); this.place(car, p); continue; }
       const L = line.track.length;
       const kind = car.kind;
@@ -1174,15 +1206,15 @@ export class Transit {
       if (!active && kind !== 'funicular' && kind !== 'ferry' && (timeJumped || !this.shown(car))) { this.withdraw(car); continue; }
       if (car.temp && car !== this.riding) {
         if (!line.track.within(car.s, p.x, p.z, LEFT) && !this.shown(car)) { this.removeCar(car); continue; }
-        if (car.lateral) car.lateral -= clamp(car.lateral, -1, 1) * Math.min(1, car.speed * dt * 0.1);
+        if (car.lateral) car.lateral -= clamp(car.lateral, -1, 1) * Math.min(1, car.speed * step * 0.1);
       }
-      if (kind !== 'funicular' && kind !== 'ferry' && !this.enters(car, dt)) { this.hide(car); continue; }
+      if (kind !== 'funicular' && kind !== 'ferry' && !this.enters(car, step)) { this.hide(car); continue; }
       // Rozjetý spoj dokončí směr běžným krokem včetně zastávek. Na konečné počká
       // bez přepnutí na protisměr (jeho počátek v GTFS nemusí přesně lícovat).
       if (!active && (car.s === 0 || car.s >= L)) {
         car.speed = 0;
       } else if (car.dwell > 0) {
-        car.dwell -= dt;
+        car.dwell -= step;
         if (car.dwell <= 0) {
           car.stoppedAt = -1;
           if (car === this.riding) this.departed(car);
@@ -1211,12 +1243,12 @@ export class Transit {
         } else car.veiled = false;
         if (this.closure.active && road) {
           const end = closureStop(this.closure.ranges(line.track), line.stopS, car);
-          if (end.ended && this.endEarly(car, dt)) continue;
+          if (end.ended && this.endEarly(car, step)) continue;
           hold = Math.min(hold, end.hold);
         }
-        const back = this.spacing.backs(car, dt);
+        const back = this.spacing.backs(car, step);
         if (back) { car.s -= back; car.speed = 0; this.place(car, p); continue; }
-        const event = drive(car, dt, hold, this.spacing.queued(car));
+        const event = drive(car, step, hold, this.spacing.queued(car));
         if (event === 'stop' && car === this.riding) this.announce(car);
         else if (event === 'end') {
           // konec výřezu: lanovka a přívoz se otočí, ostatní začnou znovu, až bude na začátku trasy volno
@@ -1364,6 +1396,7 @@ export class Transit {
 
   private age = 0;
   private filling = true;
+  private frame = 0;
   private lastClockJumps = NaN;
   private pointSeen(p: { x: number; y: number; z: number }): boolean { return seenByCamera(this.ctx.camera, p.x, p.y, p.z, this.ctx.collision); }
   /** byl by vůz na svém místě trasy v záběru kamery? Ptá se na čelo, střed a záď */
@@ -1708,11 +1741,13 @@ export class Transit {
   private offerInfo(): void {
     const p = this.ctx.player.pos;
     for (const f of this.ferryStops) {
+      if (beyond(f, p, 12)) continue;
       const d = Math.hypot(f.x - p.x, f.z - p.z);
       if (d > 12) continue;
       this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.ferryTimetable', { line: f.route.short }), dist: d + 2, action: () => this.ferryInfo(f.route, f.name) });
     }
     for (const r of this.railPoints) {
+      if (beyond(r, p, 25)) continue;
       const d = Math.hypot(r.x - p.x, r.z - p.z);
       if (d > 25) continue;
       this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.trainBoard', { station: r.st.name }), dist: d + 1, action: () => this.openBoard(r.st) });
@@ -1720,14 +1755,16 @@ export class Transit {
     }
     const sec = this.ctx.time.seconds;
     if (sec > 23 * 3600 || sec < 5 * 3600 || isChristmasEveNight(this.date, sec)) for (const n of this.nightStops) {
+      if (beyond(n, p, 20)) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
       if (d < 20) this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.nightBoard', { stop: n.name }), dist: d + 1, action: () => this.nightBoard(n.name) });
     }
     // označník: odjezdy denních i nočních linek, i když už dnes nic nejede
     let at: (typeof this.stops)[number] | null = null, near = 5;
     for (const st of this.stops) {
+      if (!st.calls.length || beyond(st, p, 25)) continue;
       let d = Math.hypot(st.x - p.x, st.z - p.z);
-      if (!st.calls.length || d > 25) continue;
+      if (d > 25) continue;
       const pole = this.poles.get(`${st.x},${st.z}`);
       if (pole) d = Math.min(d, Math.hypot(pole.x - p.x, pole.z - p.z));
       if (d < near) { near = d; at = st; }

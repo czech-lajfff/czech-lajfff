@@ -36,7 +36,7 @@ import { streetPalette } from './streetColors';
 import { KNIT, type Wear } from './wear';
 import type { RiderPole } from './ultra/ultraRiders';
 import { avatarDims, BONE, type AvatarDims } from '../player/avatarPose';
-import { bodyBalls, NearView, NEAR_REACH, nearSolid, nearStep, type BodyBall } from './nearFade';
+import { bodyBalls, lensSolid, NearView, NEAR_REACH, nearSolid, nearStep, type BodyBall } from './nearFade';
 import { PeopleSlots, STATE_FADE, type PeopleLodConfig } from './peopleSlots';
 
 /** vzhled postavy (`PersonLook` z generátoru) */
@@ -730,6 +730,8 @@ export class PeopleRenderer {
   setHidden(id: number, hidden: boolean): void { this.slots.hidden[id] = hidden ? 1 : 0; }
 
   private readonly nearView = new NearView();
+  /** bod, na který míří kamera zvenku (hráč nebo jeho vůz); kdo jde těsně před objektivem, plynule se rozplyne */
+  lens: THREE.Vector3 | null = null;
   /** plnost postavy u kamery 0–1; předměty v rukou kreslené zvlášť se podle ní mají schovat s ní */
   nearOf(id: number): number { return this.slots.near[id] * this.slots.show[id]; }
   /** `whole` = u kamery se nerozplývá (hráč s ní právě mluví) */
@@ -744,12 +746,23 @@ export class PeopleRenderer {
   private fadeNear(dt: number, camera: THREE.Camera): void {
     const s = this.slots, view = this.nearView;
     if (!view.set(camera as THREE.PerspectiveCamera)) return;
+    const eye = camera.getWorldPosition(_cam), lens = this.lens;
+    const lx = lens ? lens.x - eye.x : 0, lz = lens ? lens.z - eye.z : 0, focus = Math.hypot(lx, lz);
     for (let i = 0; i < s.n; i++) {
       const id = s.ids[i], flat = FLAT.has(s.state[id]) || FLAT.has(s.prev[id]) && s.blend[id] < 1;
       const close = s.dist[i] < 3 && !s.whole.has(id) && view.flat(s.x[id], s.z[id]) < (flat ? NEAR_REACH.lying : NEAR_REACH.up);
-      if (!close && s.near[id] === 1) { this.leaving.delete(id); continue; }
-      const want = close ? nearSolid(this.nearGap(id), s.aboard[id] > 0 || SEATED.has(s.state[id])) : 1, soft = this.leaving.has(id);
-      const near = nearStep(s.near[id], want, dt, soft);
+      const still = s.aboard[id] > 0 || SEATED.has(s.state[id]);
+      let through = 1;
+      if (focus > 0 && !still && !flat && !s.whole.has(id)) {
+        const dx = s.x[id] - eye.x, dz = s.z[id] - eye.z;
+        // shora nebo zdola se měří k nejbližšímu bodu postavy od chodidel po temeno
+        const dy = Math.max(0, s.y[id] - eye.y, eye.y - s.y[id] - 1.8 * s.scale[id]);
+        through = lensSolid((dx * lx + dz * lz) / focus, Math.hypot(dx, dy, dz), focus);
+      }
+      if (!close && through === 1 && s.near[id] === 1) { this.leaving.delete(id); continue; }
+      const cut = close ? nearSolid(this.nearGap(id), still) : 1, want = Math.min(cut, through);
+      // před objektivem mizí postupně; co by řízla blízká rovina, zmizí hned
+      const soft = this.leaving.has(id), near = nearStep(s.near[id], want, dt, soft || through < cut);
       if (soft && near === want) this.leaving.delete(id);
       if (near === s.near[id]) continue;
       s.near[id] = near;

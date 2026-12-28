@@ -1,5 +1,5 @@
-// Stav projektu: /stav/ a /en/status/ z data/stav-budovy.json a data/stav-tokeny.json. Nová čísla = nové soubory, v kódu se nic nemění.
-// Chybějící soubor nebo součet, který nesedí, sestavení zastaví. Grafy jsou SVG bez vložených stylů (CSP); každé číslo je i textem.
+// Stav projektu: /stav/ a /en/status/ z data/stav-budovy.json, data/stav-tokeny.json a data/stav-pamet.json. Nová čísla = nové soubory, v kódu se nic nemění.
+// Chybějící soubor (kromě paměti: bez ní se jen nezobrazí oddíl) nebo součet, který nesedí, sestavení zastaví. Grafy jsou SVG bez vložených stylů (CSP); každé číslo je i textem.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { esc, ram } from './sablona.mjs';
@@ -46,13 +46,29 @@ export function overTokeny(d) {
   return d;
 }
 
+/** Zkontroluje měření paměti v Ultra a vrátí je. */
+export function overPamet(d) {
+  const e = (co) => { throw new Error(`stav-pamet.json: ${co}`); };
+  const den = (x) => /^\d{4}-\d\d-\d\d$/.test(x ?? '') && new Date(x).toJSON?.()?.slice(0, 10) === x;
+  for (const k of ['puvodni', 'dnes']) {
+    const m = d[k] ?? {};
+    if (!/^[0-9a-f]{7,40}$/.test(m.sha ?? '')) e(`${k}: chybí sha`);
+    if (!den(m.datum)) e(`${k}: datum není datum`);
+    if (![m.ramMB, m.vramMB].every((x) => Number.isFinite(x) && x > 0)) e(`${k}: paměť musí být kladné číslo`);
+  }
+  if (!den(d.platiK)) e('platiK není datum');
+  if (d.puvodni.datum > d.dnes.datum || d.dnes.datum > d.platiK) e('data nejdou po sobě');
+  return d;
+}
+
 export function nactiStav(slozka) {
   const cti = (f) => {
     if (!existsSync(join(slozka, f))) throw new Error(`Stav projektu: chybí ${join(slozka, f)}`);
     return JSON.parse(readFileSync(join(slozka, f), 'utf8'));
   };
   const budovy = overBudovy(cti('stav-budovy.json')), tokeny = overTokeny(cti('stav-tokeny.json'));
-  return { budovy, tokeny, plochaProcent: Math.round((100 * budovy.praha.podrobnaPlochaKm2) / budovy.praha.plochaKm2) };
+  const pamet = existsSync(join(slozka, 'stav-pamet.json')) ? overPamet(cti('stav-pamet.json')) : null;
+  return { budovy, tokeny, pamet, plochaProcent: Math.round((100 * budovy.praha.podrobnaPlochaKm2) / budovy.praha.plochaKm2) };
 }
 
 /** Čísla v jazyce stránky. Podíl na desetinu dolů, aby 99,97 % nevypadalo jako celek; nepatrný nenulový podíl je „< 0,1 %“. */
@@ -76,6 +92,26 @@ export function cisla(jazyk) {
 /** Vodorovný pruh; části jsou podíly 0–1 od nejširší. */
 const pruh = (...casti) => `<svg class="pruh" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">${casti.map((x) => `<rect width="${(1000 * x).toFixed(1)}" height="10"/>`).join('')}</svg>`;
 
+/** Oddíl o paměti v Ultra. Rozdíly a procenta se počítají z naměřených čísel, nárůst se ukáže jako nárůst. */
+function pametUltra(p, v, c, stavK) {
+  const mb = (x) => `${c.n(x, 1)}\u00a0MB`;
+  // na desetiny MB, ať rozdíl sedí s vypsanými čísly
+  const mereni = (a, b) => { const x = Math.round(10 * a), y = Math.round(10 * b); return { bylo: x / 10, je: y / 10, rozdil: (y - x) / 10 }; };
+  const znamenko = (r) => (r.rozdil ? (r.rozdil < 0 ? '\u2212' : '+') : '');
+  const procenta = (r) => `${znamenko(r)}${c.podil(Math.abs(r.rozdil), r.bylo)}`;
+  const slovy = (r) => (r.rozdil ? (r.rozdil < 0 ? v.ubrano : v.pribylo)(mb(Math.abs(r.rozdil))) : v.beze);
+  const radky = [['ramMB', v.ram], ['vramMB', v.vram]].map(([k, nazev]) => [nazev, mereni(p.puvodni[k], p.dnes[k])]);
+  // „dnes“ bez data by po další změně simulace neplatilo
+  const kdy = ` (${c.datum(p.dnes.datum).replace(/\s+\d{4}$/, '').replace(/ /g, '\u00a0')})`;
+  const spolu = mereni(...['puvodni', 'dnes'].map((k) => p[k].ramMB + p[k].vramMB));
+  return `<section><h2>${v.titulek}</h2>${stavK(p.platiK)}
+<div class="hlavni"><p><b>${mb(Math.abs(spolu.rozdil))}</b> ${(spolu.rozdil > 0 ? v.celkemVic : spolu.rozdil < 0 ? v.celkemMene : v.celkemStejne)(c.podil(Math.abs(spolu.rozdil), spolu.bylo), mb(spolu.bylo), mb(spolu.je))}</p></div>
+<ul class="legenda"><li class="strecha">${v.legendaDnes}${kdy}</li>${radky.some(([, r]) => r.rozdil < 0) ? `<li class="zbyva">${v.legendaUbrano}</li>` : ''}</ul>
+${tabulka(v.tabulka, [v.pamet, v.zmena, { nazev: v.puvodne, za: '\u2192' }, { nazev: `${v.dnes}${kdy}`, za: '\u00b7' }, v.rozdil], radky.map(([nazev, r]) => [nazev, `${pruh(Math.min(1, r.je / r.bylo))} <b>${procenta(r)}</b>`, mb(r.bylo), mb(r.je), slovy(r)]))}
+<p class="platnost">${v.mereno(c.datum(p.puvodni.datum), c.datum(p.dnes.datum))} ${v.pozn}</p></section>
+`;
+}
+
 /** Tabulka, která se na úzkém displeji složí: jméno a podíl, pruh a pod ním jeden řádek s čísly.
  * Sloupec je název, nebo { nazev, za, jenSiroka }: „za“ jsou slova za číslem jen pro oči, čtečka má místo nich název sloupce. */
 function tabulka(popis, zadani, radky) {
@@ -86,7 +122,7 @@ ${radky.map(([prvni, ...dalsi]) => `<tr role="row"><th role="rowheader" scope="r
 }
 
 export function stav({ data, s, texty, verze, zapis }) {
-  const { budovy: { praha, casti, svet, platiK }, tokeny: k } = data;
+  const { budovy: { praha, casti, svet, platiK }, tokeny: k, pamet } = data;
   for (const [t, druhy] of [[texty.cs, texty.en], [texty.en, texty.cs]]) {
     const v = t.stav, c = cisla(t.jazyk), jmeno = (x) => (x === OSTATNI ? v.ostatni : esc(x)), poradi = (a) => [...a].sort((x, y) => (x.nazev === OSTATNI) - (y.nazev === OSTATNI) || y.tokeny - x.tokeny);
     const stavK = (den) => `<p class="platnost">${v.platiK} <time datetime="${den}">${c.datum(den)}</time></p>`;
@@ -106,7 +142,7 @@ ${tabulka(v.castiTabulka, [v.cast, v.postavenoPodil, { nazev: v.postavenych, za:
 <p class="platnost">${v.pocitani}</p>
 ${nezacate.length ? `<details><summary>${v.nezacate} (${nezacate.length})</summary><p>${v.nezacateText}</p><ul class="nezacate">${nezacate.map((x) => `<li>${esc(x.nazev)}: ${v.zatimNe(c.n(x.budovy))}</li>`).join('')}</ul></details>` : ''}</section>
 <section><h2>${v.svet}</h2>${stavK(platiK)}${dlazdice([[v.stupen, v.stupenText], ...svet.map((x) => [`${c.n(x.hodnota, 1)}${x.jednotka ? `\u00a0${esc(x.jednotka)}` : ''}`, esc(x[t.jazyk]), x.zCelku ? pruh(x.hodnota / x.zCelku) : ''])])}${svet.some((x) => x.zCelku) ? `<p class="platnost">${v.vlastniSeznam}</p>` : ''}</section>
-<section><h2>${v.vznik}</h2>${stavK(k.platiK)}<p>${v.vznikText}</p>
+${pamet ? pametUltra(pamet, v.pametUltra, c, stavK) : ''}<section><h2>${v.vznik}</h2>${stavK(k.platiK)}<p>${v.vznikText}</p>
 ${dlazdice([[c.velke(celkem), v.tokenuCelkem(c.podil(k.tokeny.zMezipameti, celkem))], ...(k.tokeny.vystup ? [[c.velke(k.tokeny.vystup), v.vystup]] : []), [c.n(k.dny.length), v.dnu], [c.velke(rekord.tokeny), `${v.rekord} ${c.datum(rekord.den)}`], [c.n(modelu), v.modelu], [c.n(k.projekt.sloucenePR), v.pr], [c.n(k.projekt.radkyKodu), v.radky], [c.n(k.projekt.testy), v.testy]])}
 ${k.nezmereno?.length ? `<p>${v.nezmereno(esc(k.nezmereno.join(', ')))}</p>` : ''}
 <h3>${v.poskytovatele}</h3>${podily(v.poskytovateleTabulka, v.poskytovatel, k.poskytovatele, (x) => jmeno(x.nazev))}

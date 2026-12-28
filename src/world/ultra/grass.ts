@@ -231,9 +231,12 @@ export class Grass {
 
   /** každý snímek: posun mřížky; mimo zeleň a z výšky se nekreslí nic */
   update(cam: THREE.Vector3, painted: Painted | null): void {
-    GRASS_RINGS.forEach((r, i) => this.ground.at[i].set(Math.floor(cam.x / r.step), Math.floor(cam.z / r.step)));
+    for (let i = 0; i < GRASS_RINGS.length; i++) {
+      const s = GRASS_RINGS[i].step;
+      this.ground.at[i].set(Math.floor(cam.x / s), Math.floor(cam.z / s));
+    }
     if (painted !== this.painted) { this.painted = painted; this.green = painted && this.scan(painted); }
-    this.group.visible = this.ready && cam.y - this.heightAt(cam.x, cam.z) < GRASS_MAX_HEIGHT && this.near(cam.x, cam.z);
+    this.group.visible = this.ready && !!this.green && cam.y - this.heightAt(cam.x, cam.z) < GRASS_MAX_HEIGHT && this.near(cam.x, cam.z);
   }
 
   dispose(): void {

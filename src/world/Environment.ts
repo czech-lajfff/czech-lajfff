@@ -403,6 +403,8 @@ const SHADOW_HALF = 90;
 
 /** Obloha, slunce, mlha, den a noc. */
 export class Sky {
+  /** Auto na slabém stroji: stíny schované bez vypnutí castShadow (to by přeložilo programy všech materiálů) */
+  shadowsHidden = false;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly dome: THREE.Mesh;
@@ -675,7 +677,7 @@ export class Sky {
     snapShadow(this.shadowCenter, focus, this.lightDir, (2 * this.shadowRange) / this.sun.shadow.mapSize.x);
     // bez přímého světla (noc bez Měsíce) stínový průchod odpadá; castShadow se nepřepíná, změnilo by to programy všech materiálů
     // stejně tak vysoko nad městem, kde stíny z 90 m kolem letadla nahradí zastínění země (groundShade.ts)
-    this.sun.shadow.intensity = shadowStrength(height);
+    this.sun.shadow.intensity = this.shadowsHidden ? 0 : shadowStrength(height);
     this.sun.shadow.autoUpdate = (this.sun.intensity > 0 && this.sun.shadow.intensity > 0) || !this.sun.shadow.map;
     this.sun.position.copy(this.shadowCenter).addScaledVector(this.lightDir, 300);
     this.sun.target.position.copy(this.shadowCenter);

@@ -48,6 +48,7 @@ it('dávka naroste až s kulatými koly a jen v LOD0', () => {
   expect(round).toBeGreaterThan(near + 10_000); expect(round).toBeLessThan(near + 45_000);
   expect(batch.bodyAt(0)).toEqual({ body: 'wasteTruck', lod: 0 });
   expect(draw(0)).toBe(round); expect(vertices()).toBe(grown);
+  expect(batch.glassMesh.geometry.groups.map((g) => g.materialIndex)).toEqual([0, 1]); // i po zvětšení dávky
   batch.round = false;
   expect(draw(0)).toBe(near);
 });

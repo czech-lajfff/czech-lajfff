@@ -15,7 +15,7 @@ describe('žebřík režimu Auto', () => {
     const all: number[] = [];
     for (let i = nextStep(ultra, all, 'gpu'); i !== null; i = nextStep(ultra, all, 'gpu')) all.push(i);
     expect(all.length).toBeGreaterThan(8);
-    expect(autoGraphics(ultra, all)).toMatchObject({ pixelRatio: 0.6, shadowMapSize: 2048, drawDistance: 1400, pedDensity: 0.5, trafficCars: 24 });
+    expect(autoGraphics(ultra, all)).toMatchObject({ pixelRatio: 0.5, shadowMapSize: 2048, drawDistance: 1400, pedDensity: 0.5, trafficCars: 24 });
     expect(autoGraphics(ultra, [])).toEqual(ultra);
     expect(ultra.ultraOff).toEqual([]);
   });
@@ -25,6 +25,63 @@ describe('žebřík režimu Auto', () => {
     const taken: number[] = [];
     const step = nextStep(QUALITY_PRESETS.high, taken, 'gpu', 1)!;
     expect(AUTO_STEPS[step].cut(autoGraphics(QUALITY_PRESETS.high, [], 1))).toMatchObject({ shadowRange: 60 });
+  });
+});
+
+describe('slabý stroj se základem Nízká', () => {
+  const low = QUALITY_PRESETS.low;
+
+  it('každý stupeň, který se použije, něco opravdu ubere', () => {
+    const taken: number[] = [];
+    for (let i = nextStep(low, taken, 'gpu', 1); i !== null; i = nextStep(low, taken, 'gpu', 1)) {
+      expect(autoGraphics(low, [...taken, i], 1)).not.toEqual(autoGraphics(low, taken, 1));
+      taken.push(i);
+    }
+    // na Nízké zbývá jen rozlišení: 0,8, 0,6 a 0,5
+    expect(taken.length).toBe(3);
+    expect(autoGraphics(low, taken, 1)).toEqual({ ...low, pixelRatio: 0.5 });
+  });
+
+  it('rozlišení ubírá jen tehdy, když snímek čeká na kartu', () => {
+    const run = (ms: number, cpu: number) => {
+      const q = new AutoQuality();
+      for (let t = 0; t < 120_000; t += ms) q.add(ms, cpu, low, 1);
+      return autoGraphics(low, q.taken, 1).pixelRatio;
+    };
+    // jen procesor: snímek je jen o zaokrouhlení na obnovu monitoru delší než jeho práce
+    expect(run(50, 40)).toBe(1);
+    // jen karta
+    expect(run(70, 10)).toBe(0.5);
+    // obojí pomalé
+    expect(run(120, 45)).toBe(0.5);
+  });
+
+  it('jeden zásek mezi snímky po 33 ms rozlišení neubere', () => {
+    const q = new AutoQuality();
+    const run = (ms: number, length: number) => { for (let t = 0; t < length; t += ms) q.add(ms, 24, low, 1); };
+    run(33.4, 10_000);
+    run(66, 1000);
+    run(33.4, 10_000);
+    expect(q.level).toBe(0);
+    // trvalé zpomalení na kartě ubere dál
+    run(66, 4000);
+    expect(q.level).toBeGreaterThan(0);
+  });
+
+  it('na trvale pomalém stroji se rozlišení ubírá ve svém pořadí i se základem Vysoká a Ultra', () => {
+    for (const [base, first, second] of [[QUALITY_PRESETS.high, [2, 3], [2, 3, 6, 10]], [QUALITY_PRESETS.ultra, [0, 1], [0, 1, 2, 3]]] as const) {
+      const q = new AutoQuality(), seen: number[][] = [];
+      for (let t = 0; t < 30_000 && seen.length < 2; t += 66) if (q.add(66, 10, base)) seen.push([...q.taken]);
+      expect(seen).toEqual([first, second]);
+    }
+  });
+
+  it('čím pomalejší okno, tím víc stupňů naráz', () => {
+    for (const [ms, steps] of [[40, 1], [70, 2], [160, 3]]) {
+      const q = new AutoQuality();
+      for (let t = 0; t < 20_000 && !q.level; t += ms) q.add(ms, 10, low, 1);
+      expect(q.level).toBe(steps);
+    }
   });
 });
 
@@ -112,4 +169,20 @@ describe('uložení režimu Auto', () => {
     const on = { ...defaultSettings('ultra'), autoQuality: true };
     expect(migrateSettings(JSON.parse(JSON.stringify(on)))).toMatchObject({ autoQuality: true, quality: 'ultra', pixelRatio: 1.5 });
   });
+});
+
+it('stíny se vypnou, až nezbyde žádný jiný stupeň', () => {
+  for (const side of ['cpu', 'gpu'] as const) {
+    const taken: number[] = [];
+    for (let i = nextStep(QUALITY_PRESETS.high, taken, side, 2, true); i !== null; i = nextStep(QUALITY_PRESETS.high, taken, side, 2, true)) taken.push(i);
+    expect(taken.length).toBeGreaterThan(5);
+    expect(taken.at(-1)).toBe(AUTO_STEPS.length - 1);
+  }
+});
+
+it('poslední stupeň vypne stíny, a to jen jednou', () => {
+  const last = AUTO_STEPS.length - 1;
+  const off = AUTO_STEPS[last].cut(QUALITY_PRESETS.high);
+  expect(off.shadows).toBe(false);
+  expect(AUTO_STEPS[last].cut(off)).toBe(off);
 });

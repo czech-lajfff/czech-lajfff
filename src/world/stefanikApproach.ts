@@ -235,6 +235,8 @@ export function stefanikApproach(join: BufferGeometry, cover: Float32Array, cut:
 /** Ještě mimo obě záplaty #654: držet jemný krok nad pokračováním
  * vybraných pásů až k jejich konci, ne měnit výšku těchto cest při SNAP.
  * Obálky na mřížce DMR, odvozené z trojúhelníků po ořezu #656. */
+export const STEFANIK_APPROACH_BOX = { x0: 160, x1: 520, z0: -920, z1: -480 } as const;
+
 export function refineStefanikApproach(x: number, z: number, size: number) {
   if (size <= 10) return false;
   const overlaps = (a: number, b: number, c: number, d: number) =>

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
-import { KIND, RAIL_BED_ONLY, roadGeoTransfer } from '../../src/roads/roadGeometry';
+import { KIND, RAIL_BED_ONLY, RAIL_STEADY, roadGeoTransfer } from '../../src/roads/roadGeometry';
 import { RoadIndex } from '../../src/roads/workerRoads';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
@@ -215,7 +215,7 @@ describe('Štefánikův most ve hře', () => {
           expect(z).toBeLessThan(-900.7);
           path++;
         }
-        if (code === (KIND.tram << 8 | RAIL_BED_ONLY)) {
+        if (code === (KIND.tram << 8 | RAIL_BED_ONLY | RAIL_STEADY)) {
           const d = stefanikAxis.lateral(x, z) - stefanikPlan.side;
           expect(d).toBeGreaterThan(-0.001);
           expect(d).toBeLessThan(3.001);

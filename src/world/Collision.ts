@@ -40,6 +40,8 @@ import { WADE_DEPTH } from './shoreWater';
 /** nejvýš tolik metrů nad terénem je mostovka ještě ulice, ne most nad ní */
 const STREET_DECK = 2.2;
 const CELL = 16;
+/** do kolika buněk obdélníku paprsku se hledá přímo; delší šikmý paprsek jde po vzorcích */
+const RAY_BOX_CELLS = 12;
 
 function groundResult(out: { y: number; water: boolean; bridge: boolean; level: number }, y: number, water = false, bridge = false, level = y) {
   out.y = y; out.water = water; out.bridge = bridge; out.level = level;
@@ -48,6 +50,10 @@ function groundResult(out: { y: number; water: boolean; bridge: boolean; level: 
 
 export interface Seg {
   ax: number; az: number; bx: number; bz: number; base: number; top: number; topB?: number; id: number; endBase?: number;
+  /** pracovní značky `segmentsNear` a kolizí částí: místo množin, které by vznikaly každý snímek */
+  seen?: number; synced?: number;
+  /** pořadí zápisu do kolizí (`mark`) */
+  order?: number;
   /**
    * Stěna dočasné plochy (kluziště, trh, zahrádka), která se staví až podle data a vzdálenosti hráče. Hráče zastaví, ale
    * rozmístění stálých věcí (lampy) ji s `fixedOnly` nevidí, jinak by výsledek závisel na pořadí načítání.
@@ -107,6 +113,9 @@ const DECK_SLAB = 1.4;
  * 2.5D kolize: obrysy budov jako úsečky v prostorové mřížce, výška povrchu = terén / mosty.
  * Úsečky se přidávají a odebírají po dlaždicích (addTile / removeTile) podle streamingu světa.
  */
+/** pořadové číslo dotazu `segmentsNear`, společné pro všechny instance */
+let segQuery = 0;
+
 export class Collision {
   tramView?: (x:number,y:number,z:number,eye:number,arm:number,yaw:number,pitch:number)=>{eye:number;arm:number;pitch:number}|undefined;
   sportSurface?: (x: number, z: number) => number | undefined;
@@ -129,6 +138,7 @@ export class Collision {
   private vehicleGrid = new GridIndex<VehicleObstacle>(CELL);
   private boatGrid = new Map<number, Seg[]>();
   private tileSegs = new Map<string, Seg[]>();
+  private segCount = 0;
   /** stěny, které chodci a vozidla nemají (nad průchodem, zvednutá patra), ale kamera a dron jimi projít nesmějí */
   private sightGrid = new Map<number, Seg[]>();
   private sightSegs = new Map<string, Seg[]>();
@@ -136,7 +146,7 @@ export class Collision {
    * Posluchači přidané kolize s obálkou nových stěn a obrysů (minX, minZ, maxX, maxZ). Kdo umístil něco podle
    * volného místa (dveře Places), ověří to znovu: sousední dlaždice, zahrádky i mobiliář přibývají později.
    */
-  readonly onAdded: ((minX: number, minZ: number, maxX: number, maxZ: number) => void)[] = [];
+  readonly onAdded: ((minX: number, minZ: number, maxX: number, maxZ: number, moving?: boolean) => void)[] = [];
   private footprints = new GridIndex<Footprint>(CELL);
   /** silnice a chodníky nad terénem, který se pod nimi láme (raisedRoads.ts) */
   private readonly raisedRoads = new RaisedRoads();
@@ -475,11 +485,12 @@ export class Collision {
   }
 
   /** další úsečky pod vlastním klíčem (mobiliář dlaždice); odstraní je removeTile(key) */
-  addSegs(key: string, segs: Seg[]): void {
+  /** `moving` = překážka, která se posouvá snímek po snímku (loď): kdo hlídá jen stálé překážky, ji přeskočí */
+  addSegs(key: string, segs: Seg[], moving = false): void {
     this.removeTile(key);
     for (const s of segs) this.addSeg(s);
     this.tileSegs.set(key, segs);
-    this.notifyAdded(segs);
+    this.notifyAdded(segs, [], moving);
   }
 
   /**
@@ -561,7 +572,7 @@ export class Collision {
     return this.vehicleGrid.query(x, z, radius).filter(o => y + height > o.base && y < o.top);
   }
 
-  private notifyAdded(segs: readonly Seg[], infos: readonly BuildingInfo[] = []): void {
+  private notifyAdded(segs: readonly Seg[], infos: readonly BuildingInfo[] = [], moving = false): void {
     if (!this.onAdded.length) return;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const s of segs) {
@@ -573,7 +584,7 @@ export class Collision {
       if (p[i + 1] < z0) z0 = p[i + 1]; if (p[i + 1] > z1) z1 = p[i + 1];
     }
     if (x0 > x1) return;
-    for (const cb of this.onAdded) cb(x0, z0, x1, z1);
+    for (const cb of this.onAdded) cb(x0, z0, x1, z1, moving);
   }
 
   private dropSegs(grid: Map<number, Seg[]>, segs: readonly Seg[]): void {
@@ -696,7 +707,11 @@ export class Collision {
     this.footprints.add(key, { info: { rec, base: bottom, top }, bottom }, ...bboxOf(rec.p));
   }
 
+  /** značka stavu kolizí: `resolve(…, until)` pak nevidí stěny přidané později */
+  mark(): number { return this.segCount; }
+
   addSeg(s: Seg, grid = this.grid): void {
+    s.order ??= ++this.segCount;
     this.forCells(s.ax, s.az, s.bx, s.bz, (k) => {
       let arr = grid.get(k);
       if (!arr) { arr = []; grid.set(k, arr); }
@@ -706,12 +721,12 @@ export class Collision {
 
   /** stěny v okolí bodu (statické kolidery pro fyziku objektů); každá úsečka nejvýš jednou */
   segmentsNear(x: number, z: number, r: number, out: Seg[] = []): Seg[] {
-    const seen = new Set<Seg>();
+    const mark = ++segQuery;
     const ix0 = Math.floor((x - r - this.minX) / CELL), ix1 = Math.floor((x + r - this.minX) / CELL);
     const iz0 = Math.floor((z - r - this.minZ) / CELL), iz1 = Math.floor((z + r - this.minZ) / CELL);
     for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
       const arr = this.grid.get(iz * this.nx + ix);
-      if (arr) for (const s of arr) if (!seen.has(s)) { seen.add(s); out.push(s); }
+      if (arr) for (const s of arr) if (s.seen !== mark) { s.seen = mark; out.push(s); }
     }
     return out;
   }
@@ -799,8 +814,8 @@ export class Collision {
   get segmentCount(): number { let n = 0; for (const s of this.tileSegs.values()) n += s.length; return n; }
 
   /** Vytlačí kruh (x,z,r) ze stěn. Vrací opravenou pozici a normálu nárazu (nebo null). */
-  resolve(x: number, z: number, r: number, y: number, h = 1.8, out?: { x: number; z: number; hit: boolean; nx: number; nz: number }, roofAware = false, fixedOnly = false) {
-    return this.resolveIn(this.grid, x, z, r, y, h, out, roofAware, fixedOnly);
+  resolve(x: number, z: number, r: number, y: number, h = 1.8, out?: { x: number; z: number; hit: boolean; nx: number; nz: number }, roofAware = false, fixedOnly = false, until = Infinity) {
+    return this.resolveIn(this.grid, x, z, r, y, h, out, roofAware, fixedOnly, until);
   }
 
   /** Kolize s pilíři a světlostí historických kleneb. Výška od hladiny zahrnuje houpání. */
@@ -829,7 +844,7 @@ export class Collision {
     return false;
   }
 
-  private resolveIn(grid: Map<number, Seg[]>, x: number, z: number, r: number, y: number, h: number, out = { x: 0, z: 0, hit: false, nx: 0, nz: 0 }, roofAware = false, fixedOnly = false) {
+  private resolveIn(grid: Map<number, Seg[]>, x: number, z: number, r: number, y: number, h: number, out = { x: 0, z: 0, hit: false, nx: 0, nz: 0 }, roofAware = false, fixedOnly = false, until = Infinity) {
     let hit = false, hnx = 0, hnz = 0;
     const roof = roofAware && grid === this.grid ? this.buildingSurfaceNear(x, z, r + 0.45) : undefined;
     const walkingOnRoof = roof !== undefined && roof > this.terrain.heightAt(x, z) + 1 && y >= roof - 0.12;
@@ -841,7 +856,7 @@ export class Collision {
         const arr = grid.get(iz * this.nx + ix);
         if (!arr) continue;
         for (const s of arr) {
-          if (fixedOnly && (s.temporary || s.deckGuard)) continue;
+          if (s.order! > until || (fixedOnly && (s.temporary || s.deckGuard))) continue;
           if (y > Math.max(s.top,s.topB ?? s.top) - 0.2 || y + h < Math.min(s.base, s.endBase ?? s.base)) continue;
           const dx = s.bx - s.ax, dz = s.bz - s.az;
           const l2 = dx * dx + dz * dz;
@@ -1171,14 +1186,18 @@ export class Collision {
   /** Zakrývá výhled z oka na vzdálený bod terén nebo zdi domů? Domy jen v načteném okolí, dál rozhoduje terén. */
   viewBlocked(x: number, y: number, z: number, tx: number, ty: number, tz: number): boolean {
     const l = Math.hypot(tx - x, tz - z), near = Math.min(1, 900 / l), n = Math.floor(l / 40);
-    if (this.rayDistance(x, z, x + (tx - x) * near, z + (tz - z) * near, y, true, y + (ty - y) * near) < l * near - 0.01) return true;
+    const reach = l * near - 0.01;
+    if (this.rayDistance(x, z, x + (tx - x) * near, z + (tz - z) * near, y, true, y + (ty - y) * near, reach) < reach) return true;
     // u oka a u cíle se nehlídá: tam by rozhodoval svah, na kterém stojí
     for (let k = 1; k < n; k++) { const t = k / n; if (this.terrain.heightAt(x + (tx - x) * t, z + (tz - z) * t) > y + (ty - y) * t + 2) return true; }
     return false;
   }
 
-  /** Paprsek kamery vs. stěny (2D) — vrátí zkrácenou vzdálenost. */
-  rayDistance(x0: number, z0: number, x1: number, z1: number, y: number, fixedOnly = false, y1 = y): number {
+  /**
+   * Paprsek kamery vs. stěny (2D) — vrátí zkrácenou vzdálenost. `enough`: stačí vědět, že něco stojí blíž; první
+   * takový zásah se vrátí hned (nemusí být nejbližší), zbytek dráhy se neprochází.
+   */
+  rayDistance(x0: number, z0: number, x1: number, z1: number, y: number, fixedOnly = false, y1 = y, enough = -1): number {
     const dx = x1 - x0, dz = z1 - z0;
     const len = Math.hypot(dx, dz);
     if (len < 0.01) return len;
@@ -1213,6 +1232,7 @@ export class Collision {
     const maxSteps = Math.abs(endIx - ix) + Math.abs(endIz - iz) + 1;
     for (let step = 0; step < maxSteps; step++) {
       scan(ix, iz);
+      if (best < enough) return best;
       if (ix === endIx && iz === endIz) break;
       if (tMaxX > 1 && tMaxZ > 1) break;
       if (tMaxX < tMaxZ) { ix += stepX; tMaxX += tDeltaX; }
@@ -1234,38 +1254,53 @@ export class Collision {
     const dx = x1 - x0, dz = z1 - z0, dy = y1 - y0;
     const len3 = Math.hypot(dx, dy, dz);
     if (len3 < 1e-8) return null;
-    const seen = new Set<Seg>();
-    // Sample at half a grid cell, then visit neighbouring cells. Unlike the full bounding rectangle, this stays
-    // linear for a long diagonal arm; the one-cell margin still covers every cell touched between samples.
-    const cells = new Set<number>();
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / (CELL / 2)));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const cx = Math.floor((x0 + dx * t - this.minX) / CELL);
-      const cz = Math.floor((z0 + dz * t - this.minZ) / CELL);
-      for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) cells.add((cz + oz) * this.nx + cx + ox);
-    }
+    // Zásah leží v obdélníku paprsku i zdi a `addSeg` zeď zapsal do všech buněk jejího obdélníku: krátkému paprsku
+    // kamery (většina volání, několikrát za snímek) stačí buňky jeho obdélníku, bez přechodných množin.
+    const ix0 = Math.floor((Math.min(x0, x1) - 1e-6 - this.minX) / CELL), ix1 = Math.floor((Math.max(x0, x1) + 1e-6 - this.minX) / CELL);
+    const iz0 = Math.floor((Math.min(z0, z1) - 1e-6 - this.minZ) / CELL), iz1 = Math.floor((Math.max(z0, z1) + 1e-6 - this.minZ) / CELL);
     let best = Infinity;
-    for (const cell of cells) {
-      for (const grid of [this.grid, this.sightGrid]) for (const seg of grid.get(cell) ?? []) {
-        if (seg.deckGuard || seen.has(seg)) continue;
-        seen.add(seg);
+    if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) <= RAY_BOX_CELLS) {
+      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) best = this.rayCell(iz * this.nx + ix, x0, y0, z0, dx, dy, dz, best);
+    } else {
+      // Sample at half a grid cell, then visit neighbouring cells. Unlike the full bounding rectangle, this stays
+      // linear for a long diagonal arm; the one-cell margin still covers every cell touched between samples.
+      const cells = new Set<number>();
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / (CELL / 2)));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const cx = Math.floor((x0 + dx * t - this.minX) / CELL);
+        const cz = Math.floor((z0 + dz * t - this.minZ) / CELL);
+        for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) cells.add((cz + oz) * this.nx + cx + ox);
+      }
+      for (const cell of cells) best = this.rayCell(cell, x0, y0, z0, dx, dy, dz, best);
+    }
+    best *= len3;
+    best = Math.min(best, this.railDeckHit(x0, y0, z0, x1, y1, z1) ?? Infinity);
+    return best === Infinity ? null : best;
+  }
+
+  /** Nejbližší zásah zdí buňky jako podíl paprsku (nejvýš `best`); zeď z více buněk smí projít znovu, výsledek se nemění. */
+  private rayCell(cell: number, x0: number, y0: number, z0: number, dx: number, dy: number, dz: number, best: number): number {
+    for (let g = 0; g < 2; g++) {
+      const segs = (g ? this.sightGrid : this.grid).get(cell);
+      if (!segs) continue;
+      for (const seg of segs) {
+        if (seg.deckGuard) continue;
         const ex = seg.bx - seg.ax, ez = seg.bz - seg.az;
         const den = dx * ez - dz * ex;
         if (Math.abs(den) < 1e-9) continue;
         const ax = seg.ax - x0, az = seg.az - z0;
         const t = (ax * ez - az * ex) / den;
+        if (t < 0 || t > 1 || t >= best) continue;
         const u = (ax * dz - az * dx) / den;
-        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        if (u < 0 || u > 1) continue;
         const y = y0 + dy * t;
         const base = seg.base + ((seg.endBase ?? seg.base) - seg.base) * u;
         const top = seg.top + ((seg.topB ?? seg.top) - seg.top) * u;
-        if (y < base || y > top) continue;
-        best = Math.min(best, t * len3);
+        if (y >= base && y <= top) best = t;
       }
     }
-    best = Math.min(best, this.railDeckHit(x0, y0, z0, x1, y1, z1) ?? Infinity);
-    return best === Infinity ? null : best;
+    return best;
   }
 
   /** Vzdálenost, ve které paprsek vejde do mostovky nebo plošiny lanovky. Začátek uvnitř desky se nepočítá. */

@@ -25,9 +25,12 @@ export interface ShadePart {
   front?: boolean;
 }
 
-interface Simple { position: Float32Array; bones: Uint8Array | null; weights: Uint8Array | null; /** normála a druh látky: 1 předek, 2 vnitřní díl, 3 klopa */ front: Int8Array | null; index: Uint32Array }
+interface Simple { position: Float32Array; bones: Uint8Array | null; weights: Uint8Array | null; /** normála a druh látky: 1 předek, 2 vnitřní díl, 3 klopa */ front: Int8Array | null; index: Uint16Array | Uint32Array}
 const simple = [new WeakMap<THREE.BufferGeometry, Simple>(), new WeakMap<THREE.BufferGeometry, Simple>()];
 let cached = 0;
+/** vrcholy zjednodušeného dílu: varianty lišící se jen vynechanými trojúhelníky je mají společné */
+interface Verts extends Omit<Simple, 'index'> { to: Uint32Array; from: readonly unknown[] }
+const shared = [new WeakMap<object, Verts>(), new WeakMap<object, Verts>()];
 
 /** V každé buňce mřížky nechá jeden vrchol a zahodí trojúhelníky bez plochy. Vrcholy různých kostí se nespojují, nohy by se slepily. */
 export function simplify(g: THREE.BufferGeometry, front = false, cell = CELL): Simple {
@@ -37,31 +40,38 @@ export function simplify(g: THREE.BufferGeometry, front = false, cell = CELL): S
   const meta = g.getAttribute('aMeta'), normal = g.getAttribute('normal');
   // klopa a předek se posouvají různě, jeden vrchol mít nesmějí
   const kind = (i: number) => { const part = Math.round(meta.getX(i)); return part === PART.TOP ? 1 : part === PART.DETAIL ? (meta.getW(i) > 0.5 ? 3 : 2) : 0; };
-  const to = new Uint32Array(p.count), keep: number[] = [], seen = new Map<number, number>();
-  for (let i = 0; i < p.count; i++) {
-    let bone = 0, most = -1;
-    if (si) for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > most) { most = w; bone = si.getComponent(i, c); } }
-    // ±3 m po 12 mm = 9 bitů na osu
-    const at = (v: number) => (Math.floor(v / cell) + 256) & 511;
-    const key = (((front ? kind(i) * 256 : 0) + bone) * 512 + at(p.getX(i))) * 512 * 512 + at(p.getY(i)) * 512 + at(p.getZ(i));
-    let n = seen.get(key);
-    if (n === undefined) { seen.set(key, n = keep.length); keep.push(i); }
-    to[i] = n;
+  const from = [si, sw, meta, normal, cell];
+  let verts = shared[+front].get(p);
+  if (!verts || verts.from.some((x, i) => x !== from[i])) {
+    const to = new Uint32Array(p.count), keep: number[] = [], seen = new Map<number, number>();
+    for (let i = 0; i < p.count; i++) {
+      let bone = 0, most = -1;
+      if (si) for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > most) { most = w; bone = si.getComponent(i, c); } }
+      // ±3 m po 12 mm = 9 bitů na osu
+      const at = (v: number) => (Math.floor(v / cell) + 256) & 511;
+      const key = (((front ? kind(i) * 256 : 0) + bone) * 512 + at(p.getX(i))) * 512 * 512 + at(p.getY(i)) * 512 + at(p.getZ(i));
+      let n = seen.get(key);
+      if (n === undefined) { seen.set(key, n = keep.length); keep.push(i); }
+      to[i] = n;
+    }
+    const position = new Float32Array(keep.length * 3), bones = si ? new Uint8Array(keep.length * 4) : null, weights = si ? new Uint8Array(keep.length * 4) : null, cut = front ? new Int8Array(keep.length * 4) : null;
+    keep.forEach((v, i) => {
+      position[i * 3] = p.getX(v); position[i * 3 + 1] = p.getY(v); position[i * 3 + 2] = p.getZ(v);
+      if (bones) for (let c = 0; c < 4; c++) { bones[i * 4 + c] = si.getComponent(v, c); weights![i * 4 + c] = Math.round(sw.getComponent(v, c) * 255); }
+      if (cut) { for (let c = 0; c < 3; c++) cut[i * 4 + c] = Math.round(normal.getComponent(v, c) * 127); cut[i * 4 + 3] = kind(v); }
+    });
+    shared[+front].set(p, verts = { position, bones, weights, front: cut, to, from });
+    cached += position.byteLength + to.byteLength + keep.length * ((si ? 8 : 0) + (front ? 4 : 0));
   }
+  const { to, position, bones, weights } = verts;
   const index: number[] = [], count = src ? src.count : p.count;
   for (let i = 0; i < count; i += 3) {
     const a = to[src ? src.getX(i) : i], b = to[src ? src.getX(i + 1) : i + 1], c = to[src ? src.getX(i + 2) : i + 2];
     if (a !== b && b !== c && a !== c) index.push(a, b, c);
   }
-  const position = new Float32Array(keep.length * 3), bones = si ? new Uint8Array(keep.length * 4) : null, weights = si ? new Uint8Array(keep.length * 4) : null, cut = front ? new Int8Array(keep.length * 4) : null;
-  keep.forEach((v, i) => {
-    position[i * 3] = p.getX(v); position[i * 3 + 1] = p.getY(v); position[i * 3 + 2] = p.getZ(v);
-    if (bones) for (let c = 0; c < 4; c++) { bones[i * 4 + c] = si.getComponent(v, c); weights![i * 4 + c] = Math.round(sw.getComponent(v, c) * 255); }
-    if (cut) { for (let c = 0; c < 3; c++) cut[i * 4 + c] = Math.round(normal.getComponent(v, c) * 127); cut[i * 4 + 3] = kind(v); }
-  });
-  const out = { position, bones, weights, front: cut, index: Uint32Array.from(index) };
+  const out = { position, bones, weights, front: verts.front, index: position.length > 65535 * 3 ? Uint32Array.from(index) : Uint16Array.from(index) };
   simple[+front].set(g, out);
-  cached += position.byteLength + out.index.byteLength + keep.length * ((si ? 8 : 0) + (front ? 4 : 0));
+  cached += out.index.byteLength;
   return out;
 }
 

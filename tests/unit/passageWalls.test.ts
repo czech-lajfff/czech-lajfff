@@ -54,7 +54,7 @@ describe('zeď domu s průchodem', () => {
   });
   it('cesta z později načtené dlaždice zeď otevře taky', () => {
     const c = build({ p: line(20), w: 2.5 }); expect(strayed(c, line(32), 1)).toBeGreaterThan(5);
-    const seen: number[][] = []; c.onAdded.push((...box) => seen.push(box));
+    const seen: number[][] = []; c.onAdded.push((x0, z0, x1, z1) => seen.push([x0, z0, x1, z1]));
     c.addTile('vedle', [], [{ id: 2, t: 'service', w: 4, p: line(32) }] as never); expect(strayed(c, line(32), 1)).toBeLessThan(0.1); expect(strayed(c, line(27), 0.35)).toBeGreaterThan(5);
     // fyzika a východy se o otevřené zdi dozvědí, i když nová dlaždice žádný dům nemá
     for (const z of [0, 10]) expect(seen.some(([x0, z0, x1, z1]) => x0 <= 32 && x1 >= 32 && z0 <= z && z1 >= z)).toBe(true);

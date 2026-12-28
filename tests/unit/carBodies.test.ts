@@ -336,7 +336,12 @@ describe('dávka aut', () => {
       + triCount(carBatchOpaqueGeometry('fire', 1)) + triCount(carBatchGlassGeometry('fire', 1)),
     );
     expect(b.glassMesh.visible).toBe(true);
-    expect(b.glassMesh.material).toMatchObject({ transparent: true, depthWrite: false, opacity: 0.3 });
+    // zadní a přední strany zvlášť: DoubleSide by three.js kreslil nadvakrát a pokaždé znovu hledal program
+    expect(b.glassMesh.material).toMatchObject([
+      { side: THREE.BackSide, transparent: true, depthWrite: false, opacity: 0.3 },
+      { side: THREE.FrontSide, transparent: true, depthWrite: false, opacity: 0.3 },
+    ]);
+    expect(b.glassMesh.geometry.groups.map((g) => g.materialIndex)).toEqual([0, 1]);
     expect(b.bodyAt(0)).toEqual({ body: 'sedan', lod: 0 });
     expect(b.bodyAt(1)).toEqual({ body: 'suv', lod: 1 });
     expect(b.mesh.getVisibleAt(3)).toBe(false);

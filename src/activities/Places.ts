@@ -138,7 +138,8 @@ export class Places {
     world.onTileLoaded.push((t) => this.addTile(t));
     world.onTileUnloaded.push((t) => this.removeTile(t.key));
     // Kolize přibývá i po založení dveří (sousední dlaždice, zahrádky, mobiliář): dveře v jejím dosahu ověř znovu.
-    ctx.collision.onAdded.push((x0, z0, x1, z1) => { this.forgetWalks(); this.recheckArea(x0, z0, x1, z1); });
+    // Plující loď hlásí změnu v každém snímku: ke dveřím se přes vodu nechodí a hledání by začínalo pořád znovu.
+    ctx.collision.onAdded.push((x0, z0, x1, z1, moving) => { if (moving) return; this.forgetWalks(); this.recheckArea(x0, z0, x1, z1); });
     ctx.scene.add(this.doorMarkers.mesh);
   }
 

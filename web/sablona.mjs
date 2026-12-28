@@ -2,7 +2,15 @@
 /** Navenek jde o simulaci, viz PLAN.md. Sestavení i test novinek berou seznam odsud. */
 const zakazane = /(?<![\p{L}\p{N}])(hra|hry|hru|hrou|hře|her|hráč\p{L}*|hern\p{L}+|hrát|game\w*|player\w*|play|plays|playing)(?![\p{L}\p{N}])/iu;
 /** První zakázané slovo ve viditelném textu stránky (bez značek, atributy jen u meta a img), jinak null. */
-export const zakazaneSlovo = (html) => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<(?!meta|img)[^>]+>/g, ' ').match(zakazane)?.[0] ?? null;
+export const zakazaneSlovo = (html) => {
+  // Části: blok skriptu nebo stylu (přeskočí se), značka (hledá se jen v meta a img) a text.
+  for (const [, , znacka, text] of html.matchAll(/<(script|style)[\s\S]*?<\/\1>|(<[^>]+>)|([^<]+|<)/g)) {
+    const cast = text ?? (/^<(meta|img)/.test(znacka ?? '') ? znacka : '');
+    const nalez = cast.match(zakazane);
+    if (nalez) return nalez[0];
+  }
+  return null;
+};
 
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
