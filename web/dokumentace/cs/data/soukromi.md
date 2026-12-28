@@ -10,7 +10,7 @@ overeno: 2026-12-23
 
 Simulace nemá účty ani reklamy a nepoužívá cookies. Tvůj postup, nastavení a fotografie zůstávají ve tvém prohlížeči.
 
-Stránka popisuje samotnou simulaci. Web projektu má vlastní informace o soukromí.
+Stránka popisuje samotnou simulaci. Web projektu má [vlastní informace o soukromí](https://czech-lajfff.rhiz3k.dev/soukromi/).
 
 ## Co se ukládá v prohlížeči
 

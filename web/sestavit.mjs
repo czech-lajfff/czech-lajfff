@@ -35,7 +35,7 @@ const verze = createHash('sha256').update(cti('web.css') + cti('web.js')).digest
 /** Doplní {{značky}}, neznámá značka sestavení zastaví. */
 function dopln(html, jazyk) {
   const t = texty[jazyk], kod = s.repozitarVerejny && s.repozitar ? t.vznik.kod.replace('{{odkazKod}}', `<a href="${esc(s.repozitar)}">${t.vznik.kodOdkaz}</a>`) : t.vznik.kodBrzy;
-  const pole = { zdrojovyKod: kod, stazeni: s.prvniSpusteni[jazyk], nazev: s.nazev.join(' '), 'nazev.1': s.nazev[0], 'nazev.2': s.nazev[1], podtitul: s.podtitul[jazyk], autor: `<a href="${s.autor.web}">${s.autor.jmeno}</a>`, podrobnaPlochaPrahyProcent: s.podrobnaPlochaPrahyProcent };
+  const pole = { zdrojovyKod: kod, nazev: s.nazev.join(' '), 'nazev.1': s.nazev[0], 'nazev.2': s.nazev[1], podtitul: s.podtitul[jazyk], autor: `<a href="${s.autor.web}">${s.autor.jmeno}</a>`, podrobnaPlochaPrahyProcent: s.podrobnaPlochaPrahyProcent };
   return html.replace(/\{\{([^}]+)\}\}/g, (m, k) => { if (!(k in pole)) throw new Error(`Neznámá značka ${m}`); return pole[k]; });
 }
 /** `hlidat: false` má dokumentace: cituje skutečné popisky tlačítek a vlastní text hlídá její kontrola.mjs. */
@@ -90,7 +90,7 @@ for (const [t, d] of [[cs, en], [en, cs]]) {
   zapis(t.soukromiUrl, ram({ t, s, verze, titulek: `${p.titulek} · {{nazev}}`, popis: p.popis, cesta: t.soukromiUrl, druha: d.soukromiUrl, telo: `<main id="obsah" class="text" tabindex="-1"><h1>${p.titulek}</h1>${text}<p><a href="${t.koren}">${p.zpet}</a></p></main>` }), t.jazyk);
 }
 // 404.html vrací hosting pro neexistující adresu, proto jsou na jedné stránce oba jazyky
-zapis('404.html', ram({ t: cs, s, verze, titulek: `${cs.nenalezeno.titulek} · {{nazev}}`, popis: cs.nenalezeno.text, cesta: cs.koren, druha: en.koren, telo: `<main id="obsah" class="text" tabindex="-1"><h1>${cs.nenalezeno.titulek}</h1><p>${cs.nenalezeno.text} <a href="${cs.koren}">${cs.nenalezeno.odkaz}</a></p><div lang="en"><h2>${en.nenalezeno.titulek}</h2><p>${en.nenalezeno.text} <a href="${en.koren}">${en.nenalezeno.odkaz}</a></p></div></main>` }), 'cs');
+zapis('404.html', ram({ t: cs, s, verze, titulek: `${cs.nenalezeno.titulek} · {{nazev}}`, popis: cs.nenalezeno.text, cesta: cs.koren, druha: en.koren, skryta: true, telo: `<main id="obsah" class="text" tabindex="-1"><h1>${cs.nenalezeno.titulek}</h1><p>${cs.nenalezeno.text} <a href="${cs.koren}">${cs.nenalezeno.odkaz}</a></p><div lang="en"><h2>${en.nenalezeno.titulek}</h2><p>${en.nenalezeno.text} <a href="${en.koren}">${en.nenalezeno.odkaz}</a></p></div></main>` }), 'cs');
 stranky.push({ cs: cs.koren, en: en.koren }, { cs: cs.soukromiUrl, en: en.soukromiUrl });
 
 if (s.novinkyHotove) stranky.push(novinky({ dny, md: new MarkdownIt({ html: false }), s, texty, verze, zapis, zapisSoubor: (f, text) => writeFileSync(join(vystup, f), text) }));

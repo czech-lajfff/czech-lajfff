@@ -55,6 +55,7 @@ export class Zoo {
   private chairT = 0;
   /** jízda lanovkou: průběh 0..1, směr */
   private ride: { s: number; up: boolean } | null = null;
+  private fare = 0;
   private readonly speciesList = [...new Set(ENCLOSURES.map((e) => e.sp))];
   /** návštěvníci u výběhů (C2c), postavy ve sdíleném `game.people` */
   readonly visitors: ZooVisitors | null = null;
@@ -260,7 +261,10 @@ export class Zoo {
       <p>${t('zoo.prices', { adult: formatKc(ZOO_PRICES.adult), child: formatKc(ZOO_PRICES.child), family: formatKc(ZOO_PRICES.family) })}${owned ? t('zoo.ticketOwned') : ''}</p>
       <p>${t('zoo.lift', { info: lift ? t('zoo.liftInfo', { from: hhmm(lift.open), to: hhmm(lift.close), price: formatKc(CHAIRLIFT_PRICE) }) : t('attr.noRunToday') })}${sealionsClosed(day) ? t('zoo.sealionsClosed') : ''}</p>
       <p style="font-size:13px"><b>${t('zoo.feedings')}</b><br>${feeds}</p>`;
-    const opts = open && !owned ? [{ label: t('zoo.buy', { price: formatKc(ZOO_PRICES.adult) }), action: () => { if (a.buyTicket('zoo', ZOO_PRICES.adult, t('zoo.ticketLog'))) a.ctx.hud.notify(t('zoo.welcome', helpKeys(a.ctx.input.bindings)), 'info', 6000); } }] : [];
+    const opts = open && !owned ? [{ label: t('zoo.buy', { price: formatKc(ZOO_PRICES.adult) }), action: () => {
+      // Dialog mohl zůstat otevřený přes zavíračku.
+      if (!this.isOpen()) { this.cashDesk(); return; }
+      if (a.buyTicket('zoo', ZOO_PRICES.adult, t('zoo.ticketLog'))) a.ctx.hud.notify(t('zoo.welcome', helpKeys(a.ctx.input.bindings)), 'info', 6000); } }] : [];
     a.ctx.hud.dialog(t('zoo.deskTitle'), html, opts);
   }
 
@@ -345,6 +349,13 @@ export class Zoo {
     ch.instanceMatrix.needsUpdate = true;
   }
 
+  /** pád simulace během jízdy lanovkou: jízdné zpět (jen jednou) */
+  refund(): void {
+    if (!this.ride || !this.fare) return;
+    this.a.ctx.economy.earn(this.fare, t('ui.crashRefund'));
+    this.fare = 0;
+  }
+
   private startRide(up: boolean): void {
     const a = this.a, hrs = chairliftHours(a.day);
     if (!hrs) { a.ctx.hud.notify(t('zoo.liftNotToday'), 'bad', 5000); return; }
@@ -355,6 +366,7 @@ export class Zoo {
     // s jde vždy od A k B; jízda nahoru = od nižší stanice
     const fromA = up === lowA;
     this.ride = { s: fromA ? 0 : 1, up: fromA };
+    this.fare = CHAIRLIFT_PRICE;
     a.ctx.player.mode = 'cutscene';
     a.ctx.rig.setMode(7, 1.2, false);
     a.ctx.hud.notify(t(up ? 'zoo.liftRideUp' : 'zoo.liftRideDown'), 'info', 4000);

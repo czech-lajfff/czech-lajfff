@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import type { WorldStream, LoadedTile } from '../world/WorldStream';
 import { laneSymbols } from './laneSymbols';
 import { lanePaintGlsl } from './lanePaintShader';
-import { COPING, COPING_TONE, KIND, RAIL_BED_ONLY, RAIL_STEADY, LAYER_STEPS, WALL_FACE, type RoadGeo } from './roadGeometry';
+import { COPING, COPING_TONE, KIND, RAIL_BED_ONLY, RAIL_STEADY, LAYER_STEPS, SMOOTH_WALL, WALL_FACE, type RoadGeo } from './roadGeometry';
 import { DrawnStreet, type DrawnFaces } from './drawnStreet';
 import { drawnSurface } from './drawnSurface';
 import { ROAD_REPAIR_FILL, ROAD_REPAIR_SEAM } from './roadRepair';
@@ -377,7 +377,7 @@ diffuseColor.rgb *= pow(vColor.rgb, vec3(2.2));
     diffuseColor.rgb = vec3(0.71, 0.70, 0.66) * (0.95 + 0.16 * aggregate(vRW, footprint));
   } else if (kind == ${KIND.mosaic}) {
     ${mosaicGlsl}
-  } else if (kind == ${KIND.curb} && (code & 8) != 0) {
+  } else if (kind == ${KIND.curb} && (code & 8) != 0 && !${SMOOTH_WALL}) {
     // opěrná zeď: kvádry v řádcích a krycí desky jako u zdí Čertovky (canalMesh.ts), zdálky průměrný tón
     bool top = u > -0.5, slab = u > -1.0 - ${COPING};
     vec2 size = slab ? vec2(1.2, 40.0) : vec2(1.1, 0.5), p = vec2(v, slab ? 20.0 : vRoadY), q = p / size;

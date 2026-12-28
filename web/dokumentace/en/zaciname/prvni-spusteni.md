@@ -3,7 +3,7 @@ titulek: Getting started
 popis: From opening the simulation in your browser to your first walk through Prague and a saved position.
 druh: návod
 adresa: getting-started
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Getting started
@@ -30,7 +30,9 @@ A note on the start screen tells you that the actual weather comes from a servic
 
 **Real life mode** is selected for you. It follows the actual time and weather in Prague. Leave it as it is for now and click **Start fresh**.
 
-The camera flies over the city to your character. Press any key or click to skip the flight. It does not play at low graphics quality, or if your system is set to reduce motion.
+On your first visit, you are also asked to choose a graphics option (**Performance**, **High** or **Ultra**), or you can take a short flight with **Try it (30 s)**. Performance turns on **Auto (30 FPS)**.
+
+The camera flies over the city to your character. Press any key, click or tap to skip the flight. It does not play at low graphics quality, or if your system is set to reduce motion.
 
 ## 3. Look around and start walking
 

@@ -158,9 +158,27 @@ function westFront(k: TowerKit): void {
   panel(k, [x, 0], n, 0.08, arch(3, head, 4.1, n8), '#46362a');
   if (k.lod === 0) panel(k, [x, 0], n, 0.05, [[-1.2, 6.2], [1.2, 6.2], [0.7, 6.9], [0.6, 7.5], [0, 7.9], [-0.6, 7.5], [-0.7, 6.9]], STONE);
   if (k.lod === 0) for (const u of [-1.8, 1.8]) panel(k, [x, 0], n, 0.05, [[u - 0.2, 6.2], [u + 0.2, 6.2], [u, 8]], STONE);
-  // Obraz nad portálem jen jako zlaté pole v modrošedém rámu, předlohu nekopírujeme.
-  panel(k, [x, 0], n, 0.05, quad(-1.9, 1.9, 10, 14.3), '#59636b');
+  // Zjednodušená mozaika nad portálem (volné dílo Viktora Foerstera, 1911: File:Panna-Marie-Sněžná-Mosaic-Prague2011a.jpg, Public domain).
+  panel(k, [x, 0], n, 0.05, quad(-1.9, 1.9, 10, 14.3), '#879296');
+  panel(k, [x, 0], n, 0.065, quad(-1.55, 1.55, 10.35, 13.95), '#497a52');
   panel(k, [x, 0], n, 0.08, quad(-1.4, 1.4, 10.5, 13.8), GOLD);
+  if (k.lod === 0) {
+    // ozdobné střídání zelených a vínových polí v šedém rámu
+    for (const [u, y, col] of [
+      [-1.72, 10.22, '#3f7349'], [-1.72, 11.4, '#8c3e3a'], [-1.72, 12.85, '#3f7349'], [-1.72, 14.08, '#8c3e3a'],
+      [1.72, 10.22, '#8c3e3a'], [1.72, 11.4, '#3f7349'], [1.72, 12.85, '#8c3e3a'], [1.72, 14.08, '#3f7349'],
+      [-0.6, 14.12, '#3f7349'], [0.6, 14.12, '#8c3e3a'], [-0.6, 10.18, '#8c3e3a'], [0.6, 10.18, '#3f7349'],
+    ] as [number, number, string][]) panel(k, [x, 0], n, 0.072, quad(u - 0.12, u + 0.12, y - 0.12, y + 0.12), col);
+    const disc = (u: number, y: number, r: number, o: number, col: string) =>
+      k.add(new THREE.CircleGeometry(r, 8).rotateY(Math.atan2(n[0], n[1])).translate(x + n[0] * o, y, u), col);
+    disc(-0.02, 12.92, 0.56, 0.095, '#e2c872');
+    disc(0.46, 12.35, 0.34, 0.098, '#e2c872');
+    panel(k, [x, 0], n, 0.102, [[-0.58, 10.52], [0.58, 10.52], [0.52, 12.0], [0.22, 13.1], [-0.26, 13.1], [-0.52, 12.15]], '#3f739a');
+    panel(k, [x, 0], n, 0.108, [[-0.36, 10.52], [0.34, 10.52], [0.24, 11.7], [-0.28, 11.7]], '#9c594c');
+    panel(k, [x, 0], n, 0.112, [[0.18, 10.95], [0.68, 10.95], [0.66, 12.1], [0.24, 12.1]], '#b88c99');
+    disc(-0.02, 12.82, 0.19, 0.116, '#d8bca0');
+    disc(0.46, 12.35, 0.14, 0.118, '#d8bca0');
+  }
   for (const u of [-5.1, 5.1]) {
     panel(k, [x, u], n, 0.05, quad(-0.85, 0.85, 5, 6.8), DARK);
     panel(k, [x, u], n, 0.05, arch(2, 10.4, 13.5, n8), STONE);

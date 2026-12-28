@@ -15,7 +15,7 @@ import { BeaconGlow } from './beaconGlow';
 import { isServiceKind, beaconSides, beaconY, playerBeacon, type ServiceKind } from './beacons';
 import { DrowsyDriver } from '../player/fatigue';
 import { contactShade } from './contactShade';
-import { resetPose, seatOnWheels, wheelPose, type WheelPose } from './wheelGround';
+import { PARK_MAX_TILT, resetPose, seatOnWheels, wheelPose, type WheelPose } from './wheelGround';
 import { drawnSurface } from '../roads/drawnSurface';
 import { parkedLook, parkedPlate, parkingSupport, slotKey } from './StreetParking';
 import { plateSeed } from './plateSeed';
@@ -196,6 +196,8 @@ export class Vehicle {
   readonly carSpec: CarSpec | null;
   readonly model: VehicleModel;
   readonly cockpit: THREE.Mesh | null;
+  /** skla auta; hledá se jen jednou, hledání jménem každý snímek u všech vozidel stálo víc než zbytek smyčky */
+  readonly glass: THREE.Object3D | undefined;
   readonly pos = new THREE.Vector3();
   heading = 0;
   speed = 0;
@@ -326,6 +328,7 @@ export class Vehicle {
     this.model.root.name = 'vehicle:' + kind;
     // zaparkované vozidlo kreslí jen sloučeného zástupce (1 draw call); auta kreslí společná dávka (VehicleManager)
     this.parts = this.model.root.children.filter(part => part !== this.cockpit);
+    this.glass = this.carSpec ? this.model.root.getObjectByName('car-glass') : undefined;
     this.proxy = this.carSpec ? null : bakeProxy(this.model, proxyKey(kind, raft ? 'raft' : '', color));
     if (this.proxy) this.model.root.add(this.proxy);
     this.setDetailed(false);
@@ -1094,7 +1097,9 @@ export class VehicleManager {
     // auto s vlastní fyzikou má náklon země i zdvih kol v sobě
     if (this.physicalCar?.vehicle === v) { resetPose(v.tilt); return; }
     const at = v.pos, t = seatOnWheels(v.tilt, at.x, at.y, at.z, v.heading, v.carSpec!.axleZ, v.carSpec!.track,
-      (x, z) => this.ctx.collision.groundAt(x, z, at.y + 0.6, undefined, v.bore).y);
+      (x, z) => this.ctx.collision.groundAt(x, z, at.y + 0.6, undefined, v.bore).y,
+      // stejná mez jako u zaparkovaných: auto po převzetí ve svahu neposkočí
+      drawnSurface, Math.atan(PARK_MAX_TILT));
     // náklon kolem středu na zemi: pos = at + směr · náklon · směr⁻¹ · (pos − at)
     const yaw = YAW_Q.setFromAxisAngle(UP, v.heading), back = BACK_Q.copy(yaw).invert();
     yaw.multiply(t.q).multiply(back);
@@ -1223,8 +1228,7 @@ export class VehicleManager {
       v.showFine(!!shells && v.model.root.visible && Math.hypot(d, cam.y - v.pos.y) < (v.isFine ? BIKE_FINE + 3 : BIKE_FINE));
       if (v.cockpit) v.cockpit.visible = v === this.current && this.ctx.rig.firstPerson && !v.hasShell;
       v.showSeats(v === this.current && v.isDetailed && !this.ctx.rig.firstPerson && !v.hasShell);
-      const glass = v.model.root.getObjectByName('car-glass');
-      if (glass && v.carSpec) glass.visible = v.isDetailed && !v.hasShell && showCarGlass(v === this.current, this.ctx.rig.firstPerson);
+      if (v.glass) v.glass.visible = v.isDetailed && !v.hasShell && showCarGlass(v === this.current, this.ctx.rig.firstPerson);
       if (v.owned) v.showSticker(d < STICKER_RANGE, !!shells?.has(v.carSpec!.body));
       if (!v.isDetailed && !v.externalModel && v.model.updateLamps) v.model.lights![0].visible = false;
     }

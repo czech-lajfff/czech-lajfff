@@ -550,6 +550,11 @@ frontě, vůz při zásahu). Brzdová se rozsvítí jen při brzdění. Kola se 
 - **Vypnutí Ultra**: dávka aut (160 MB) i MHD (326 MB) zůstane 2 minuty (`KEEP_MS` v `ultraMode.ts`) jen na grafické kartě, brzké
   zapnutí tedy nic nenahrává. Pak ji `unload` zahodí i tam a při dalším zapnutí ji worker postaví znovu, mezitím jezdí běžné vozy.
   Rozdělané nahrávání se vypnutím přeruší, jeho data počkají v paměti (`UltraCars.hide`, `releaseParts`).
+- **Postavy po vypnutí Ultra**: po stejné době `releaseUltraGpu` (`ultraAssets.ts`) uvolní z grafické karty textury a sítě
+  postav. Stažené soubory, obrázky i pole vrcholů zůstávají v paměti stránky, další zapnutí je jen znovu nahraje.
+  Zjednodušenou postavu hráče (`people-light`) nechává být (`tests/unit/ultraRelease.test.ts`).
+  Vlasy položené na oděv (`ultraHairLay.ts`) mají kombinací tisíce: nenošených se drží nejvýš 64 (`SPARE_HAIR`). Na 3 000
+  lidí v Node tak geometrie postav narostla na 44 MB atributů a 25 MB indexů, bez stropu na 74 a 27 MB.
 - **Odraz oblohy** bere `carEnv` v `carMaterials.ts` z mapy odlesků (`getIBLRadiance`) a před ni staví pomyslnou ulici
   s okny, která se při jízdě posouvá v laku. Vestavěný lesk z mapy (`lights_fragment_maps`) shadery aut vynechávají,
   aby se obloha nezapočetla dvakrát.

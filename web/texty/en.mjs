@@ -2,11 +2,11 @@
 export default {
   jazyk: 'en', locale: 'en_GB', koren: '/en/', soukromiUrl: '/en/privacy/', dokumentaceUrl: '/en/docs/', novinkyUrl: '/en/news/', stavUrl: '/en/status/',
   titulek: '{{nazev}}: a virtual simulation of the Czech Republic',
-  popis: 'A virtual simulation of the Czech Republic that runs in your browser, built on real map data. It starts in Prague, with trams based on real timetables and the city’s own time and weather. The early alpha is free and needs no account.',
+  popis: 'A virtual simulation of the Czech Republic in your browser, on real map data. Prague first: timetabled trams, real time and weather. Free early alpha, no account.',
   preskocit: 'Skip to content', druhyJazyk: 'Česky', domu: 'Home page',
   sdileni: 'Charles Bridge and Prague Castle at dusk in the simulation, with street lamps reflected in the Vltava.',
   uvod: { brzy: 'Coming soon', alfa: 'Launch the early alpha', zdarma: 'In your browser, free, no account needed.', novinky: 'What’s new', stav: 'Project status', prepinac: 'Charles Bridge in the simulation', den: 'Day', soumrak: 'Dusk', zastavit: 'Pause motion', spustit: 'Resume motion', alt: 'Charles Bridge under snow in the simulation, with the Old Town Bridge Tower at the far end.' },
-  start: { nadpis: 'Before you start', body: [['{{stazeni}}', 'to download the first time.'], ['A computer with a graphics card', 'works best. Phones are experimental for now.'], ['Expect bugs.', 'This is an early alpha and it changes every day.']] },
+  start: { nadpis: 'Before you start', body: [['City data', 'is downloaded on first launch.'], ['A computer with a graphics card', 'works best. Phones are experimental for now.'], ['Expect bugs.', 'This is an early alpha and it changes every day.']] },
   video: { nadpis: 'Prague in your browser', text: 'The video loads from YouTube only after you click.', tlacitko: 'Watch the video' },
   praha: { nadpis: 'Prague comes first', text: ['Streets, houses, hills and the river come from open maps and survey data. Walk from Vyšehrad to Troja, and if you know the city, you’ll know the way.', 'It’s a computer reconstruction: the city is laid out as it is on the map, but not every house is accurate in every detail.'], alt: 'View over the roofs of the Old Town to the Old Town Hall tower and the Týn Church.' },
   mhd: { nadpis: 'Public transport based on real timetables', text: 'Trams, buses, the metro, trains, ferries and the Petřín funicular. The metro shuts for the night, and the night trams meet at Lazarská.', alt: 'A cobbled street in the evening after rain, with a tram approaching in the distance.' },
@@ -25,7 +25,7 @@ export default {
     seznam: [
       ['Map', '© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright', 'ODbL 1.0', 'https://opendatacommons.org/licenses/odbl/1-0/'],
       ['Terrain and gardens', 'ČÚZK, 2026, DMR 5G and RÚIAN', 'https://cuzk.gov.cz', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
-      ['3D roofs, bridges and garden trees', 'data source © IPR Praha (“datový podklad © IPR Praha”)', 'https://geoportalpraha.cz', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
+      ['3D roofs, bridges and garden trees', 'data base © IPR Praha (“datový podklad © IPR Praha”)', 'https://geoportalpraha.cz', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
       ['Timetables', '© ROPID / Prague Integrated Transport (PID)', 'https://pid.cz/o-systemu/opendata/', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
       ['Surrounding land cover', '© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium', 'https://esa-worldcover.org', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
       ['Surrounding terrain', 'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved', 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'],

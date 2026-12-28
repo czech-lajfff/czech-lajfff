@@ -31,6 +31,9 @@ export function vysehradChurch(k: TowerKit): void {
   for (const a of ANNEX) k.wall(rect((a.x0 + a.x1) / 2, (a.z + a.in) / 2, (a.x1 - a.x0) / 2, Math.abs(a.z - a.in) / 2).flat(), ANNEX_Y.eave);
   for (const z of TOWERS_Z) k.wall(rect(TOWER_X, z, HX, HZ).flat(), Y.top);
   k.wall(STAIR.flat(), 11);
+  // opěráky průčelí vystupují před věže
+  const [, out, width] = STEPS[0];
+  for (const z of TOWERS_Z) for (const e of [-1, 1]) k.wall(rect(TOWER_FRONT - out / 2, z + e * (HZ - 0.62), out / 2, width / 2).flat(), STEPS[STEPS.length - 1][0]);
 }
 
 /** lodě, závěr, přístavky a střechy */

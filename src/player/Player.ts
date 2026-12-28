@@ -186,6 +186,7 @@ export class Player {
     this.fightPose = null; this.fightPoseLeft = this.fightPoseDuration = 0;
     this.airGravity = DEFAULT_AIR_GRAVITY;
     this.avatar.setSwimKit(false);
+    this.avatar.snapPose();
     this.actionQueued = false; this.accumulated = 0;
     this.basketballAction = null; this.basketballPhase = 0; this.sportMove = null;
     this.injuryLeft = 0; this.moveState = 'idle'; this.remaining = 0; this.launchY = -Infinity; this.climb = null; this.vault = null; this.grip = null;

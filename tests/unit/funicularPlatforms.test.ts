@@ -249,6 +249,8 @@ it('kolej pod lávkou zůstane na terénu a nevyleze na mostovku', () => {
   expect((Transit.prototype as unknown as { funicularGround(this: unknown, x: number, z: number): number }).funicularGround.call({ ctx }, 0, 0)).toBe(10.1);
 });
 
+const { clearExitTimer } = Transit.prototype as unknown as { clearExitTimer(): void };
+
 it('horní stanice Petřín po výstupu z obou nástupišť otočí pohled ke schodům a ceduli Východ, ostatní stanice drží původní směr', () => {
   const petrin = stations.get('Petřín')!;
   const upX = -Math.sin(petrin.pose.heading), upZ = -Math.cos(petrin.pose.heading);
@@ -303,6 +305,8 @@ it.each(['tram', 'bus'] as const)('skutečný výstup z %s mimo tunel proběhne 
     underground: false,
     rideTunnel: { hide() {} },
     onRide: [],
+    exitTimer: null,
+    clearExitTimer,
   };
   expect(() => Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0])).not.toThrow();
   expect(player.mode).toBe('foot');
@@ -354,6 +358,8 @@ it('výstup z lanovky na Petříně přesune cíl kamery na hráče před rig.sn
     underground: false,
     rideTunnel: { hide() {} },
     onRide: [],
+    exitTimer: null,
+    clearExitTimer,
   };
   Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0]);
   expect(targetAtSnap).not.toBeNull();

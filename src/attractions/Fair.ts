@@ -67,6 +67,7 @@ export class Fair {
   private readonly coasterScale = new THREE.Vector3(1, 1, 1);
   private readonly coasterEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly coasterRotation = new THREE.Quaternion();
+  private fare = 0;
   private riding: { ride: Ride; t: number; len: number; previousYaw: number; previousPitch: number; horse: number; gondola: number; ending?: boolean } | null = null;
   private synth: Synth | null = null;
   private announced = '';
@@ -335,6 +336,13 @@ export class Fair {
     }
   }
 
+  /** pád simulace během jízdy: peníze zpět (jen jednou) */
+  refund(): void {
+    if (!this.riding || !this.fare) return;
+    this.a.ctx.economy.earn(this.fare, t('ui.crashRefund'));
+    this.fare = 0;
+  }
+
   startRide(r: Ride): void {
     const a = this.a;
     if (!a.ctx.canTravel || this.riding) return;
@@ -346,6 +354,7 @@ export class Fair {
       if (!a.ctx.economy.spend(r.price, t('fair.log', { name: rideName(r) }))) { a.ctx.hud.notify(t('attr.noMoney'), 'bad'); return; }
       this.riding = { ride: r, t: 0, len: r.id === 'wheel' ? FAIR_WHEEL_RIDE_SECONDS : r.id === 'coaster' ? FAIR_COASTER_RIDE_SECONDS : r.id === 'carousel' ? FAIR_CAROUSEL_RIDE_SECONDS : FAIR_SWING_RIDE_SECONDS, horse: 0, gondola: 0,
         previousYaw: a.ctx.rig.yaw, previousPitch: a.ctx.rig.pitch };
+      this.fare = r.price;
       if (r.id === 'coaster') {
         this.coasterProgress = 0;
         this.positionCoasterTrain(0);

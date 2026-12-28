@@ -3,7 +3,7 @@
   const root = document.documentElement, tl = document.querySelector('.pohyb'), videa = [...document.querySelectorAll('video[data-sirka]')];
   const cti = () => { try { return localStorage.getItem('pohyb'); } catch { return null; } };
   const site = navigator.connection, m = (q) => matchMedia(q);
-  const omezeny = m('(prefers-reduced-motion: reduce)'), uspora = m('(prefers-reduced-data: reduce)'), vyska = m('(orientation: portrait)');
+  const omezeny = m('(prefers-reduced-motion: reduce)'), uspora = m('(prefers-reduced-data: reduce)'), vyska = m('(orientation: portrait)'), uzko = m('(max-width: 800px)');
   const vychozi = () => !(omezeny.matches || uspora.matches || site?.saveData || /2g|3g/.test(site?.effectiveType ?? ''));
   const volba = () => { const v = cti(); return v ? v === 'ano' : vychozi(); };
   let pohyb = volba(), nacteno = document.readyState === 'complete';
@@ -11,7 +11,7 @@
   const TYPY = { av1: 'video/mp4; codecs="av01.0.08M.10"', h264: 'video/mp4; codecs="avc1.640028"' };
 
   function zdroj(v) {
-    const n = vyska.matches && v.dataset.vyska ? v.dataset.vyska : v.dataset.sirka;
+    const n = vyska.matches && v.dataset.vyska ? v.dataset.vyska : (uzko.matches && v.dataset.uzke) || v.dataset.sirka;
     if (v.dataset.ma === n) return;
     v.dataset.ma = n;
     v.classList.remove('hraje');
@@ -71,6 +71,7 @@
   document.querySelectorAll('input[name=doba]').forEach((i) => i.addEventListener('change', srovnej));
   for (const q of [omezeny, uspora]) q.addEventListener('change', () => { pohyb = volba(); srovnej(); });
   vyska.addEventListener('change', srovnej);
+  uzko.addEventListener('change', srovnej);
   document.addEventListener('visibilitychange', srovnej);
   addEventListener('load', () => { nacteno = true; srovnej(); });
   srovnej();

@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { UltraFigure, type UltraLookInput } from '../../src/people/ultra/UltraFigure';
-import { bodyOf, hairySkin, lidRims, looseHair } from '../../src/people/ultra/ultraAssets';
+import { LIGHT_BODIES, bodyOf, hairySkin, lidRims, looseHair } from '../../src/people/ultra/ultraAssets';
 import { ultraBone } from '../../src/people/ultra/ultraRig';
 import { BONE } from '../../src/player/avatarPose';
 import { BODIES } from '../../src/people/archetypes';
 import { garmentMask } from '../../src/people/ultra/ultraLook';
 import { PLAIN_FACE } from '../../src/people/features';
 import { Avatar } from '../../src/player/Avatar';
-import { DEFAULT_LOOK, HAIR_STYLES, lookArch, lookPalette, type PlayerLook } from '../../src/player/playerLook';
+import { DEFAULT_LOOK, HAIR_STYLES, PLAYER_BODIES, lookArch, lookPalette, type PlayerLook } from '../../src/player/playerLook';
 
 const used = new Set<string>();
 const file = (url: string): string => { const f = `public/${url.slice(url.indexOf('people-'))}`; used.add(f); return f; };
@@ -26,6 +26,13 @@ async function figure(over: Partial<PlayerLook>, light = true, more: Partial<Ult
 }
 
 describe('zjednodušená podrobná postava hráče', () => {
+  it('tělo bez zjednodušených dat odmítne jako chybějící díl a nic nestahuje', async () => {
+    used.clear();
+    expect(LIGHT_BODIES).toEqual(readdirSync('public/people-light').filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4)).sort());
+    for (const body of PLAYER_BODIES.filter((b) => !LIGHT_BODIES.includes(b))) await expect(figure({ body }), body).rejects.toMatchObject({ name: 'MissingPart' });
+    expect([...used]).toEqual([]);
+  });
+
   it('se všemi účesy se vejde do 8 000 trojúhelníků a 5 volání a nevrhá stín', async () => {
     for (const body of ['man', 'woman']) for (const hair of HAIR_STYLES) for (const legs of ['covered', 'bare'] as const) {
       const { meshes, triangles } = await figure({ body, hair, legs }), name = `${body} ${hair} ${legs}`;

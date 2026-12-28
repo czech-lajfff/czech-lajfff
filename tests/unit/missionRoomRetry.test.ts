@@ -13,7 +13,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve()
 function setup(load: () => Promise<MissionRoomsModule>, options: { deferFade?: boolean } = {}) {
   const player = {
     pos: new Vector3(1, 0, 0), heading: 0, mode: 'foot',
-    avatar: { root: new Group() },
+    avatar: { root: new Group(), snapPose() {} },
     collision: null as unknown as GameCtx['collision'],
     sync() {}, spawn: vi.fn(),
   };

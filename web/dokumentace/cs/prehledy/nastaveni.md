@@ -3,7 +3,7 @@ titulek: Nastavení a přístupnost
 popis: Co najdeš v nastavení a jak si obraz, zvuk a ovládání přizpůsobit svým potřebám.
 druh: přehled
 adresa: nastaveni
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Nastavení a přístupnost
@@ -14,11 +14,11 @@ Nastavení otevřeš na úvodní obrazovce, z pauzy (**Esc → Nastavení**) neb
 
 | Potřebuji | Položka | Část nastavení |
 |---|---|---|
-| větší text | Větší písmo | Ovládání |
+| větší text | Větší písmo | Zobrazení a přístupnost |
 | výraznější rozhraní | Vysoký kontrast rozhraní | Zobrazení a přístupnost |
 | barvy, které rozliším | Paleta pro poruchy barvocitu | Zobrazení a přístupnost |
-| klidnější obraz | Omezit pohyb kamery | Ovládání |
-| obraz bez projevů únavy | Omezit projevy únavy v obraze | Ovládání |
+| klidnější obraz | Omezit pohyb kamery | Zobrazení a přístupnost |
+| obraz bez projevů únavy | Omezit projevy únavy v obraze | Zobrazení a přístupnost |
 | vidět důležité zvuky jako text | Titulky důležitých zvuků | Zvuk |
 | mít údaje stále na očích | Všechny údaje na obrazovce stále | Zobrazení a přístupnost |
 | jiné klávesy | Přemapovat akci | Ovládání |

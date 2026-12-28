@@ -7,6 +7,7 @@ import { trimMaterial } from './ultraMaterials';
 import { atOnce } from './ultraPace';
 import { ultraBone } from './ultraRig';
 import { smoothstep } from '../../core/util';
+import { bodyCaches } from './ultraBuild';
 
 export type GlassesKind = 'round' | 'square' | 'wire' | 'sun';
 /** šířka a výška očnice a tloušťka obruby v násobcích poloviční rozteče očí, hranatost, barva, kov */
@@ -17,6 +18,7 @@ const FRAMES: Record<GlassesKind, { w: number; h: number; t: number; p: number; 
   sun: { w: 0.77, h: 0.68, t: 0.06, p: 2.8, color: '#17171a', metal: 0 },
 };
 const cache = new Map<string, THREE.BufferGeometry>(), steps = new Map<string, number>();
+bodyCaches.push(cache);
 /** střed očnice od osy obličeje: brýle širší než rozteč očí nechávají místo kořeni nosu */
 const CENTER = 1.08;
 const power = (v: number, p: number): number => Math.sign(v) * Math.abs(v) ** (2 / p);

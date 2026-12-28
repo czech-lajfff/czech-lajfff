@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RoadRec, AreaRec } from '../data/types';
 import type { Collision } from '../world/Collision';
+import { slabDepth, strakonickaLampArea } from '../world/strakonicka';
 import { onRoad, RAIL_OVERHANG, type TramClearance } from '../transit/tramClearance';
 import { facadeBounce, gasLit, lampNeighbourKeys, layoutLampsSteps, relocateLampForParking, LampStyle, type LampRec } from './lampLayout';
 import { PARKING_HALF_LENGTH, PARKING_HALF_WIDTH, ParkingIndex } from '../vehicles/parkingObstacles';
@@ -725,7 +726,23 @@ export class StreetLamps {
       existing, blocked: this.blockedFor(key), around: this.roadsAround(key), unlit: this.darkPaths, deck: (x, z) => this.collision.bridges.deckAt(x, z) !== null,
       fit: tram ? (x, z, ox, oz, bridge) => tram.fit(x, z, ox, oz, LAMP_R, (px, pz) => !onRoad(roads, px, pz) && !tram.between(px, pz), bridge) : undefined,
     });
-    return lamps.filter(l => !this.hitsRailDeck(l, l.x, l.z));
+    return lamps.filter(l => !this.hitsRailDeck(l, l.x, l.z) && !this.hitsStrakonickaDeck(l, l.x, l.z));
+  }
+
+  private hitsStrakonickaDeck(lamp: LampRec, x: number, z: number): boolean {
+    if (lamp.bridge || !strakonickaLampArea(x, z)) return false;
+    const col = this.collision;
+    const base = col.groundAt(x, z, col.standAt(x, z) + 0.5).y;
+    const top = base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
+    const dx = Math.sin(lamp.yaw), dz = Math.cos(lamp.yaw);
+    // Patka i vyložené svítidlo musejí zůstat pod deskou.
+    for (const distance of [0, 0.6, 1.2, 1.83]) {
+      const px = x + dx * distance, pz = z + dz * distance;
+      const deck = col.bridges.deckAt(px, pz);
+      if (deck === null || deck <= base + 0.25) continue;
+      if ((col.bridges.railSoffitAt(px, pz) ?? deck - slabDepth) <= top) return true;
+    }
+    return false;
   }
 
   /** Stejná zkouška pro původní polohu i případný posun při parkování. */
@@ -827,7 +844,8 @@ export class StreetLamps {
       const lanes = lanesAt, own = lanes(lamp.x, lamp.z);
       const result = relocateLampForParking(lamp, {
         parking, outward, tangent: [outward[1], -outward[0]],
-        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRailDeck(lamp, x, z) && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
+        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRailDeck(lamp, x, z) && !this.hitsStrakonickaDeck(lamp, x, z)
+          && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
       });
       if (result.lamp !== lamp) {
         const bucket = grid.get(cell(lamp.x, lamp.z))!; bucket.splice(bucket.indexOf(lamp), 1);

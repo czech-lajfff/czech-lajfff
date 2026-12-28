@@ -7,7 +7,7 @@ import {
 } from './rudolfinumPlan';
 
 const stone = '#c4bbaa', rustic = '#b5ad9c', trim = '#cec6b5', shaft = '#afa695', glass = '#3d4247', dark = '#46352d', band = '#898173', relief = '#958c7d', granite = '#a19b90';
-const copper = '#7fb09a', lead = '#6d7478', pane = '#7f97a3', bronze = '#5d564b', iron = '#33363a', wreath = '#7a673f', gold = '#d3a94a';
+const copper = '#7fb09a', lead = '#6d7478', pane = '#7f97a3', bronze = '#5d564b', iron = '#33363a', pedestal = '#625e57', wreath = '#7a673f', gold = '#d3a94a';
 const flatten = (p: XZ[]): number[] => p.flat();
 const lerp = (p: XZ[], q: XZ[], t: number): XZ[] => p.map(([x, z], i) => [x + (q[i][0] - x) * t, z + (q[i][1] - z) * t]);
 /** vodorovná plocha obrysu */
@@ -107,8 +107,8 @@ function forecourt(k: TowerKit): void {
     cone(k, e * s.plinth, 50.2, Y.string + 0.3, k.lod ? 7.5 : 6, 0.95, k.lod ? 0 : 0.55, k.lod ? 4 : 5, bronze); if (!k.lod) { cone(k, e * s.plinth, 49.9, 6, 7, 0.5, 0.3, 5, bronze); cone(k, e * s.plinth, 49.9, 6.9, 7.5, 0.24, 0.1, 5, bronze); }
   }
   for (const [x, z] of LAMPS) {
-    if (k.lod) { cone(k, x, z, low, 3.4, 1.1, 0.9, 3, iron); cone(k, x, z, 3.4, 11.4, 0.55, 0.5, 3, shaft); cone(k, x, z, 4.1, 4.65, 0.4, 1.9, 3, wreath); cone(k, x, z, 11.4, Y.lamp, 0.6, 0, 3, bronze); continue; }
-    k.box(x, z, 1.7, 1.7, low, 3.4, iron); k.prism(x, z, 0.45, 8, 3.4, 10.6, shaft, 0.36); k.prism(x, z, 0.4, 6, 10.6, 11.4, shaft, 0.75);
+    if (k.lod) { cone(k, x, z, low, 3.4, 1.1, 0.9, 3, pedestal); cone(k, x, z, 3.4, 11.4, 0.55, 0.5, 3, shaft); cone(k, x, z, 4.1, 4.65, 0.4, 1.9, 3, wreath); cone(k, x, z, 11.4, Y.lamp, 0.6, 0, 3, bronze); continue; }
+    k.box(x, z, 1.7, 1.7, low, 3.4, pedestal); k.prism(x, z, 0.45, 8, 3.4, 10.6, shaft, 0.36); k.prism(x, z, 0.4, 6, 10.6, 11.4, shaft, 0.75);
     k.prism(x, z, 0.45, 8, 4.1, 4.65, wreath, 1.9);
     for (let i = 0; i < 10; i++) { const low = i < 6, a = i / (low ? 6 : 4) * Math.PI * 2, q = low ? 1.65 : 0.85, y = low ? 4.75 : 5.7; cone(k, x + Math.sin(a) * q, z + Math.cos(a) * q, y, y + 0.55, 0.15, 0.27, 3, '#e6dcc0'); }
     figure(k, x, z, 11.4, Y.lamp - 11.4); quads(k, [[x - 0.2, 12.9, z - 0.1, x - 1.1, 14, z - 0.5, x - 0.9, 12.9, z - 0.5, x - 0.2, 12.4, z - 0.1], [x + 0.2, 12.4, z - 0.1, x + 0.9, 12.9, z - 0.5, x + 1.1, 14, z - 0.5, x + 0.2, 12.9, z - 0.1]], bronze);

@@ -3,7 +3,7 @@ titulek: První spuštění
 popis: Od otevření simulace v prohlížeči k první procházce Prahou a uložení.
 druh: návod
 adresa: prvni-spusteni
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # První spuštění
@@ -30,7 +30,9 @@ Na úvodní obrazovce uvidíš oznámení, že se skutečné počasí stahuje ze
 
 Předem je vybraný režim **Real life mode**, ve kterém platí skutečný pražský čas i počasí. Pro začátek ho nech být a klikni na **Nový začátek**.
 
-Kamera přeletí nad městem k tvé postavě. Přelet přeskočíš libovolnou klávesou nebo kliknutím. Při nízké kvalitě grafiky nebo s omezenými animacemi v systému se nepřehraje vůbec.
+Při první návštěvě se ještě zobrazí volba grafiky (**Výkon**, **Vysoká** nebo **Ultra**), případně krátký průlet tlačítkem **Vyzkoušet (30 s)**. Výkon zapne režim **Auto (30 FPS)**.
+
+Kamera přeletí nad městem k tvé postavě. Přelet přeskočíš libovolnou klávesou, kliknutím nebo klepnutím. Při nízké kvalitě grafiky nebo s omezenými animacemi v systému se nepřehraje vůbec.
 
 ## 3. Rozhlédni se a jdi
 

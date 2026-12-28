@@ -3,7 +3,7 @@ titulek: Saving
 popis: When the simulation saves, where your data is kept, what deletes it and what to do when saving fails.
 druh: postup
 adresa: saving
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Saving
@@ -25,7 +25,7 @@ Time does not stop. A 30-minute ticket lasts 30 minutes, even if you close the p
 
 ## Each mode has its own save
 
-Real life mode, God mode and Sports and challenges never overwrite one another. Settings, appearance and the photo album are shared. Only God mode also remembers an appearance of its own.
+Real life mode, God mode and Sports and challenges never overwrite one another. Settings, appearance and the photo album are shared. Only God mode also remembers an appearance of its own. Temporary sessions, such as the Pérák trial or the 2002 flood, never change your ordinary save.
 
 ## Where your data is
 
@@ -53,10 +53,10 @@ The simulation would rather save nothing than overwrite data it cannot read. The
 
 | Message | What to do |
 |---|---|
-| Your saved progress has changed in another tab. This tab won’t overwrite it. | Continue in one tab only. Close this one, or choose **Load again**. |
+| Your saved progress has changed in another tab. This tab won’t overwrite it; load it again or reload the page for the latest state. | Continue in one tab only. Close this one, or choose **Load again**. |
 | Storage is unavailable. Allow access in your browser and try loading again. | Allow this site to store data in your browser, then choose **Load again**. |
-| You need a newer version to load this saved progress. This version will not overwrite it. | Reload the page to get the latest version. |
-| Some or all of your saved progress is unreadable. The original data is protected. | Choose **Download original data** and keep the file. You can then **Delete and start again**. |
-| Your progress couldn’t be saved. Check your browser storage and open the pause menu to see if the save is protected. | Free up space on your disk or in the browser’s storage and save again. |
+| You need a newer version to load this saved progress. This version will not overwrite it. Reload the page to get the latest version. | Reload the page to get the latest version. |
+| Some or all of your saved progress is unreadable. The original data is protected from being overwritten. | Choose **Download original data** and keep the file. You can then **Delete and start again**. |
+| Your progress wasn’t saved. Check free space in your browser and open the pause menu to see if the save is protected. | Free up space on your disk or in the browser’s storage and save again. |
 
 **Continue without saving** lets you in, but your progress from this visit will be lost. A downloaded file cannot be loaded back in yet; keep it as a backup and to attach to a bug report.

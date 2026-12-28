@@ -17,6 +17,7 @@ import { shadowDepth } from '../world/colorBatch';
 import { footSegs } from '../city/StreetFurniture';
 import { BODY_SPECS, passengerBody, type CarBody, type CarSpec } from './carSpecs';
 import { contactShade } from './contactShade';
+import { PARK_MAX_TILT } from './wheelGround';
 import { drawnSurface } from '../roads/drawnSurface';
 import { carBatchGeometry, parkedNearGeometry } from './carBatch';
 import { MOVING_RESERVE, realisticPaint, ultraCars, ULTRA_REACH } from './carUltra';
@@ -158,6 +159,7 @@ export function parkedCarMesh(body: CarBody, lod: 0 | 1 | 2): CarMesh {
 export interface StreetSlot { x: number; z: number; heading: number }
 
 /** `excl` = klíče volných míst, bez kterých je v kolizi dlaždice (aby se zbytečně nepřestavovala) */
+export { PARK_MAX_TILT };
 /** Rovina opory stojícího auta podle středu obou náprav a obou boků. */
 export function parkedSupport(
   height: (x: number, z: number) => number, x: number, z: number, h: number, spec: Pick<CarSpec, 'axleZ' | 'track'>,
@@ -166,7 +168,8 @@ export function parkedSupport(
   const at = (u: number, v: number) => height(x + u * c + v * s, z - u * s + v * c);
   const fl = at(spec.track, spec.axleZ), fr = at(-spec.track, spec.axleZ);
   const rl = at(spec.track, -spec.axleZ), rr = at(-spec.track, -spec.axleZ);
-  const grad = (d: number) => THREE.MathUtils.clamp(d, -0.3, 0.3);
+  // mez 0,6: při 0,3 zůstávala na strmých kreslených ulicích kola i půl metru ve vzduchu
+  const grad = (d: number) => THREE.MathUtils.clamp(d, -PARK_MAX_TILT, PARK_MAX_TILT);
   return {
     y: (fl + fr + rl + rr) * 0.25,
     pitch: -Math.atan(grad((fl + fr - rl - rr) / (4 * spec.axleZ))),

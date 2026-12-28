@@ -8,6 +8,7 @@ import type { SportGhost } from '../save/sportRecords';
 import type { SportSession } from './SportSession';
 import { RUNNING_ROUTES, buildRunningCourse, pointOnRunningPath, runningProgress, type RunningCourse } from './runningLogic';
 import { fmtDist, fmtNum, t } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 
 const START_RADIUS = 4.5;
 const PREVIEW_RADIUS = 90;
@@ -172,7 +173,7 @@ export class RunningRoutes {
         ${course ? `<div class="row"><button data-a="running:mark" data-v="${definition.id}">${t('running.mark')}</button><button data-a="running:begin" data-v="${definition.id}" ${this.active ? 'disabled' : ''}>${t('running.begin')}</button></div>` : ''}</section>`;
     }).join('');
     const active = this.activeCourse ? `<p>${escape(t('running.active', { route: t(this.activeCourse.title) }))}</p><button data-a="running:cancel">${t('running.cancel')}</button>` : '';
-    return [t('running.title'), `<p>${t('running.hint')}</p>${active}${rows}<p class="run-controls">${t('running.controls')}</p>`];
+    return [t('running.title'), `<p>${t('running.hint')}</p>${active}${rows}<p class="run-controls">${t('running.controls', helpKeys(this.ctx.input.bindings))}</p>`];
   }
 
   private act(action: string, value?: string): [string, string] | void {

@@ -1967,13 +1967,17 @@ export class Transit {
   }
 
   private chooseDestination(st: RailStation, dep: number, line: Line, from: number): void {
+    const canBoard = () => this.enabled && this.ctx.outdoors && !this.riding && this.ctx.player.mode === 'foot';
     const stops = line.variant.stops;
     const opts: { label: string; action: () => void }[] = [];
     for (let i = from + 1; i < stops.length && opts.length < 8; i++) {
       const dt = (stops[i].t ?? 0) - (stops[from].t ?? 0);
-      opts.push({ label: `${stops[i].name}${dt > 0 ? ` · ${Math.round(dt / 60)} min` : ''}`, action: () => this.rideTrain(dep, line, from, i) });
+      opts.push({ label: `${stops[i].name}${dt > 0 ? ` · ${Math.round(dt / 60)} min` : ''}`, action: () => { if (canBoard()) this.rideTrain(dep, line, from, i); } });
     }
-    setTimeout(() => this.ctx.hud.dialog(`${line.route.short} → ${line.variant.headsign}`, t('transit.trainWhere', { time: fmtTime(dep), station: st.name }), opts), 0);
+    setTimeout(() => {
+      if (!canBoard()) return;
+      this.ctx.hud.dialog(`${line.route.short} → ${line.variant.headsign}`, t('transit.trainWhere', { time: fmtTime(dep), station: st.name }), opts);
+    }, 0);
   }
 
   /** nástup do vlaku z tabule: čekání na odjezd se přeskočí, vlak stojí u nástupiště */
@@ -2022,6 +2026,7 @@ export class Transit {
       return;
     }
     this.riding = car;
+    this.clearExitTimer();
     if (this.inside === null) this.footView = rig.firstPerson;
     this.inside = true;
     this.seatTurned = false;
@@ -2043,6 +2048,11 @@ export class Transit {
     for (const f of this.onRide) f(car);
   }
 
+  private exitTimer: ReturnType<typeof setTimeout> | null = null;
+  private clearExitTimer(): void {
+    if (this.exitTimer !== null) { clearTimeout(this.exitTimer); this.exitTimer = null; }
+  }
+
   private announce(car: Car): void {
     const st = car.line.variant.stops[car.stoppedAt];
     if (!st) return;
@@ -2052,7 +2062,11 @@ export class Transit {
     this.ctx.audio.announce(st.name, key, params);
     if (car.exitAt !== undefined && car.stoppedAt === car.exitAt) {
       this.ctx.hud.notify(t('transit.destination', { name: st.name }), 'good', 3000);
-      setTimeout(() => { if (this.riding === car) this.exit(car); }, 1500);
+      this.clearExitTimer();
+      this.exitTimer = setTimeout(() => {
+        this.exitTimer = null;
+        if (this.riding === car && car.exitAt !== undefined && car.stoppedAt === car.exitAt) this.exit(car);
+      }, 1500);
     }
   }
 
@@ -2270,6 +2284,8 @@ export class Transit {
     const exitHeading = 'heading' in spot && typeof spot.heading === 'number' ? spot.heading : undefined;
     const h = exitHeading ?? baseHeading;
     this.riding = this.attending = null;
+    this.clearExitTimer();
+    car.exitAt = undefined;
     this.early.car = null;
     player.mode = 'foot';
     player.setVisible(true);

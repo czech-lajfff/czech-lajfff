@@ -97,6 +97,8 @@ export class StreetChase {
         this.cancel(true);
         return;
       }
+      // Časomíru může zrušit i tlačítko v telefonu; bez ní by se výhra ohlásila jako prohra.
+      if (!this.ctx.sport.active) { this.cancel(false); return; }
       this.tick(s, Math.min(0.05, Math.max(0, dt)));
       if (this.state) this.ctx.offerInteraction({ key: 'KeyF', label: t('chase.cancel'), dist: -Infinity, action: () => this.cancel(false) });
       return;

@@ -207,6 +207,12 @@ const POLES: ReadonlySet<AvatarState | null> = new Set<AvatarState>(['horse', 'p
 export class Avatar {
   readonly root = new THREE.Group();
   private _mesh!: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  /** Po teleportu a vstupu do interiéru: další póza platí hned, nedoznívá vstávání ani prolnutí z předchozí (plavání, skok). */
+  snapPose(): void {
+    this.standingFrom = this.pedestrianRecovery = this.released = this.armsFrom = null;
+    this.state = null; this.fresh = true; this.fadeT = this.fade; this.boxingGap = Infinity;
+  }
+
   private standingFrom: { pelvis: THREE.Vector3; rotations: THREE.Quaternion[]; time: number } | null = null;
   beginStanding(): void {
     this.standingFrom = { pelvis: this.bones[0].position.clone(), rotations: this.bones.map(b => b.quaternion.clone()), time: 0 };

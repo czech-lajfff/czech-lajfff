@@ -28,6 +28,7 @@ import { STATE } from '../people/rig';
 import { formatKc, mulberry32 } from '../core/util';
 import { addCancelled, addDelivery, courierRatings, courierStats } from '../save/courierStats';
 import { t, fmtNum } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 import { nearestStops, deliveryLeg, mealTemperature, doorstepResult, averageRating, formatClock, SHOP_LABEL, courierDemand, courierOfferSeed, courierPreparationSeconds, courierBikeInWalkingZone, basketOpen, basketShare, type CourierDemand, type CourierDemandWeather } from './courierLogic';
 import { dayClock, deliveryWindows, unloading, vanTravel } from './deliveryWindows';
 import { planStops, timeline, type PlannedStop } from './stopPlan';
@@ -273,7 +274,7 @@ export class Courier implements ResumableJob {
   }
 
   private hint(o: Order) {
-    if (o.stage === 'pickup') return this.prepLeft > 0 ? t('courier.preparing', { place:o.shop.label, time: formatClock(this.prepLeft) }) : t(o.groceries ? 'courier.load' : o.basket ? 'courier.loadBasket' : 'courier.loadFoot');
+    if (o.stage === 'pickup') return this.prepLeft > 0 ? t('courier.preparing', { place:o.shop.label, time: formatClock(this.prepLeft) }) : t(o.groceries ? 'courier.load' : o.basket ? 'courier.loadBasket' : 'courier.loadFoot', helpKeys(this.ctx.input.bindings));
     if (o.basket) return t('courier.walkBasket');
     if (!o.groceries) return t('courier.walk', { temp: mealTemperature(o.age, true, o.ambientC) });
     if (o.window && this.early(o)) return t('courier.early', { window: this.windowText(o.window) });

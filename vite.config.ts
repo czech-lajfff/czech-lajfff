@@ -49,6 +49,7 @@ const lateModules = [
   '/people/ultra/UltraFigure.ts',
   '/player/Skiing.ts',
   '/people/ultra/UltraCrowd.ts',
+  '/people/ultra/ultraCrew.ts',
   '/racing/raceNight.ts',
   '/render/UltraPipeline.ts',
   '/render/UltraWorld.ts',

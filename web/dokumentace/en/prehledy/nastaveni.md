@@ -3,7 +3,7 @@ titulek: Settings and accessibility
 popis: What the settings contain and how to adapt the picture, sound and controls to your needs.
 druh: přehled
 adresa: settings
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Settings and accessibility
@@ -14,11 +14,11 @@ Open the settings from the start screen, from the pause menu (**Esc → Settings
 
 | I need | Setting | Section |
 |---|---|---|
-| larger text | Larger text | Controls |
+| larger text | Larger text | Display and accessibility |
 | a bolder interface | High-contrast interface | Display and accessibility |
 | colours I can tell apart | Colour vision palette | Display and accessibility |
-| a calmer picture | Reduce camera motion | Controls |
-| no signs of tiredness on screen | Reduce visual fatigue effects | Controls |
+| a calmer picture | Reduce camera motion | Display and accessibility |
+| no signs of tiredness on screen | Reduce visual fatigue effects | Display and accessibility |
 | to see important sounds as text | Captions for important sounds | Sound |
 | information always on screen | Always show all on-screen information | Display and accessibility |
 | different keys | Remap action | Controls |

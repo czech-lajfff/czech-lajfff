@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { DroneMode } from '../../src/drone/DroneMode';
 import { toLocal } from '../../src/geo/proj';
 import { droneZoneAt, droneZoneDistance } from '../../src/drone/zones';
 import { DRONE_SIGNAL, droneSignal, smoothSignal } from '../../src/drone/signal';
@@ -209,5 +210,60 @@ describe('FPV', () => {
     expect(Math.abs(a.position.z - b.position.z)).toBeLessThan(0.2);
     expect(acroYaw(createAcro(still, still, 1.2))).toBeCloseTo(1.2);
     expect(stickCurve(1, 0.6)).toBe(1); expect(stickCurve(0.5, 0.6)).toBeLessThan(0.5);
+  });
+});
+
+describe('časovač návratu dronu', () => {
+  it('zastaralý časovač z leave(true) nesmí ukončit nový let ani volat rig.snap pod jiným zatměním', () => {
+    vi.useFakeTimers();
+    const prevDoc = globalThis.document;
+    const classes = new Set<string>();
+    const fade = { classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c) } };
+    globalThis.document = { getElementById: (id: string) => (id === 'fade' ? fade : null) } as unknown as Document;
+    try {
+      const snaps = vi.fn();
+      const disposedA = vi.fn(), disposedB = vi.fn();
+      const g = {
+        fading: false,
+        player: { pos: new THREE.Vector3() },
+        world: { isAreaLoaded: () => true },
+        rig: { snap: snaps },
+      };
+      const proto = DroneMode.prototype as unknown as {
+        leave(far: boolean): void;
+        clearLeaveTimer(): void;
+      };
+      const self = {
+        g,
+        flight: { dispose: disposedA } as unknown,
+        plan: null, photoDue: false, leaving: false, calm: false,
+        leaveTimer: null as ReturnType<typeof setTimeout> | null,
+        remote: { removeFromParent() {} },
+        hud: { remove() {} },
+        syncParked() {},
+        clearLeaveTimer: proto.clearLeaveTimer,
+      };
+      // 1) Zahájíme leave(true), ale než uplyne 360 ms, začne jiný let.
+      proto.leave.call(self, true);
+      expect(classes.has('on')).toBe(true);
+      const flightB = { dispose: disposedB };
+      self.flight = flightB;
+      vi.advanceTimersByTime(400);
+      expect(disposedA).not.toHaveBeenCalled();
+      expect(disposedB).not.toHaveBeenCalled();
+      expect(self.flight).toBe(flightB);
+      expect(snaps).not.toHaveBeenCalled();
+      expect(self.leaving).toBe(false);
+
+      // 2) Zahájíme leave(true) a během čekání spustí hra vlastní zatmění (g.fading = true).
+      proto.leave.call(self, true);
+      g.fading = true;
+      vi.advanceTimersByTime(400);
+      expect(disposedB).toHaveBeenCalledTimes(1);
+      expect(snaps).not.toHaveBeenCalled();
+    } finally {
+      globalThis.document = prevDoc;
+      vi.useRealTimers();
+    }
   });
 });

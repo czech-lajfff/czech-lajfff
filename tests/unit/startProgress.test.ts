@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { receivedBytes, startProgress, startWidth } from '../../src/core/startProgress';
+import { receivedBytes, stallHint, startProgress, startWidth } from '../../src/core/startProgress';
 
 it('počítá přijatá těla bez hlaviček, mezipaměti a opakovaného ověření', () => {
   expect(receivedBytes([0, 300, 1500].map(transferSize => ({ transferSize, encodedBodySize: 1200 })))).toBe(1200);
@@ -42,4 +42,33 @@ it('při omezeném pohybu počítá sekundy i bez přenosů a po dokončení sko
     update(1, () => 'Hotovo');
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.restoreAllMocks(); vi.useRealTimers(); }
+});
+
+it('nehybné stahování přizná a po dalším postupu hlášku zase skryje', () => {
+  vi.useFakeTimers();
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+  try {
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([]);
+    const draw = vi.fn(), label = () => draw.mock.lastCall?.[1]() as string;
+    const update = startProgress(draw);
+    update(0.02, () => 'Mapa');
+    vi.advanceTimersByTime(19_500);
+    expect(label()).toBe('Mapa');
+    vi.advanceTimersByTime(1000);
+    expect(label()).toBe('Mapa · Trvá to déle než obvykle, zkontroluj připojení.');
+    update(0.2, () => 'Dlaždice');
+    expect(label()).toBe('Dlaždice');
+    vi.stubGlobal('navigator', { onLine: false });
+    vi.advanceTimersByTime(3000);
+    expect(label()).toBe('Dlaždice · Zařízení je offline, zkontroluj připojení.');
+    update(1, () => 'Hotovo');
+    expect(label()).toBe('Hotovo');
+  } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); }
+});
+
+it('o připojení nemluví, když se už jen počítá', () => {
+  expect(stallHint(0.775, 60_000, true)).toBeNull();
+  expect(stallHint(0.91, 60_000, false)).toBeNull();
+  expect(stallHint(0, 60_000, false)).toBeNull();
+  expect(stallHint(0.1, 2000, false)).toBeNull();
 });

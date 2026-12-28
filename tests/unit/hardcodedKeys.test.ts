@@ -15,12 +15,6 @@ it.each(['cs', 'en'] as const)('fotografování používá nastavené klávesy (
 });
 
 it('slovníky nepřidávají napevno psané přemapovatelné klávesy', () => {
-  // Starší pokyny mimo tento zásah. Při opravě lze položku vyřadit i samostatně.
-  const known = new Set([
-    'air.landedHint', 'air.runwayClear', 'boxing.control', 'courier.loadBasket', 'courier.loadFoot',
-    'flight.hint.flaps', 'flight.hint.gear', 'flight.hint.high', 'mhdMuseum.lineBoardHint', 'parkour.intro',
-    'phone.taxi.hint', 'running.controls', 'tram.shiftStart', 'trip.hint',
-  ]);
   const found = new Set<string>();
   const letters = new Set(actions.filter(a => a.startsWith('Key')).map(a => a.slice(3)));
   for (const dict of [cs, en]) for (const [key, value] of Object.entries(dict)) {
@@ -28,9 +22,20 @@ it('slovníky nepřidávají napevno psané přemapovatelné klávesy', () => {
     for (const text of typeof value === 'string' ? [value] : Object.values(value)) {
       if (typeof text !== 'string') continue;
       for (const m of text.matchAll(/(?:[Pp]ress |[Ss]tiskni |[Kk]lávesou |<kbd>|\()([A-Z])(?![\p{L}\p{N}])/gu)) {
-        if (letters.has(m[1]) && !known.has(key)) found.add(key);
+        if (letters.has(m[1])) found.add(key);
       }
     }
   }
   expect([...found].sort()).toEqual([]);
+});
+
+it.each(['cs', 'en'] as const)('dřívější výjimky ukazují přemapované klávesy (%s)', lang => {
+  const dict = lang === 'cs' ? cs : en;
+  const keys = helpKeys({ KeyE: 'KeyU', KeyF: 'KeyY', KeyG: 'KeyZ', KeyW: 'KeyI' });
+  for (const key of ['courier.loadBasket', 'courier.loadFoot', 'mhdMuseum.lineBoardHint', 'parkour.intro', 'running.controls', 'tram.shiftStart']) {
+    expect(translate(dict, key, { ...keys, line: '22', headsign: 'X' }, lang), key).toMatch(/\bU\b/);
+  }
+  for (const key of ['air.landedHint', 'phone.taxi.hint']) expect(translate(dict, key, keys, lang), key).toContain('(Y)');
+  expect(translate(dict, 'flight.hint.gear', keys, lang)).toContain('(Z)');
+  expect(translate(dict, 'flight.hint.high', keys, lang)).toContain('(I)');
 });

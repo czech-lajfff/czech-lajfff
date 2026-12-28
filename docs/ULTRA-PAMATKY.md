@@ -55,7 +55,7 @@ je podle fotografií, které v repozitáři nejsou.
 Všechno je v `src/world/ultra/landmarks/`. Do základního balíčku patří jen přihláška `ultraLandmarks.ts`.
 
 - `landmarkField.ts` vybírá památky podle vzdálenosti: staví se od 950 m, kreslí do 700 m, zahodí se za 1 700 m. Drobná
-  výzdoba je vidět do 260 m, stín hmoty do 420 m, stín výzdoby do 70 m. Dál platí běžný model i jeho zástupce, takže
+  výzdoba (většina trojúhelníků) se staví až 150 m před svým dosahem (za jízdy a letu dřív, o 4 s cesty) a zahodí se o 150 m dál. Je vidět do 260 m, stín hmoty do 420 m, stín výzdoby do 70 m. Dál platí běžný model i jeho zástupce, takže
   silueta z dálky je stejná. Oba modely se prolínají šestnácti stupni bez průhlednosti.
 - Jižní průčelí Hradu (`castle.ts`) běžný model nenahrazuje: je to plášť těsně před zástavbou, s dosahem 1 000 m. V noci mu zůstává světlo reflektorů z dálky (`farFlood`) a stálá záře vybraných oken (`LIT_CASTLE`), aby ladil s hmotami za sebou.
 - `landmarkWorker.ts` dekóduje textury, stáhne sochy a postaví geometrii mimo hlavní vlákno. Po chybě se žádost opakuje

@@ -927,6 +927,9 @@ const shadowFrustum = new THREE.Frustum(), shadowMatrix = new THREE.Matrix4();
 const fadingShadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
 withDoor(fadingShadow);
 
+/** meze úsporného dohledu (`Buildings.economy`); siluety končí dál až v mlze, jinak by shora chybělo město */
+const ECONOMY = { detail: 300, blocks: 0.6 };
+
 /**
  * Budovy po dlaždicích. LOD0 = plný detail (mesh na dlaždici, z workeru), LOD1 = zjednodušené bloky celého
  * města v jednom BatchedMesh (instance = dlaždice), až na pozdní náhrady větší než původní slot.
@@ -1320,6 +1323,7 @@ export class Buildings {
       this.lodGroup.add(m);
       return m;
     });
+    this.lodTotal = tiles;
   }
 
   /** `reserveIpr`: místo pro pozdější výměnu LOD1 z IPR ve slotu dávky (worker, `iprLodReserve`). */
@@ -1453,8 +1457,19 @@ export class Buildings {
     if (this.lod) this.lod[0].material = fading ? this.fadingLodMaterial : this.lodMaterial;
   }
 
+  /** Úsporný dohled domů pro slabý stroj (stupeň režimu Auto): podrobné domy do 300 m a hrubší bloky
+   * blíž. Přepíná se za běhu, nic se nestahuje ani nepřekládá; projeví se od dalšího `updateLod`. */
+  economy = false;
+  /** kolik bloků má `initLod`; úsporný dohled platí až s nimi, jinak by za 300 m chyběly domy bez bloku */
+  private lodTotal = 0;
+
   /** LOD0 do maxDist, za prolnutím pás LOD1 a dál siluety LOD2 a LOD3 až k mlze. */
   updateLod(cam: THREE.Vector3, farDist = 3500, maxDist = Buildings.LOD0_DIST, drawDistance?: number, spectatorShare = 0, aboveGround = 0, fov = 60): void {
+    let blockScale = this.lodScale;
+    if (this.economy && this.lodTotal && this.lodTiles.length >= this.lodTotal) {
+      maxDist = Math.min(maxDist, ECONOMY.detail);
+      blockScale *= ECONOMY.blocks;
+    }
     this.activeDoors.length = 0;
     this.doorEnd = maxDist;
     const near = new Map<string, number>();
@@ -1526,7 +1541,7 @@ export class Buildings {
     if (!this.lod) return;
     let n = 0, fading = false;
     this.lodCounts.fill(0);
-    const distances = buildingBlockDistances(this.lodScale, maxDist, drawDistance, spectatorShare);
+    const distances = buildingBlockDistances(blockScale, maxDist, drawDistance, spectatorShare);
     const coarseFrom = coarseBlockDistance(distances[1], drawDistance, !!this.kit, aboveGround);
     for (const l of this.lodTiles) {
       const d = this.tileDist(l.tx, l.tz, cam);

@@ -2,6 +2,7 @@
 import { poseLift, type WheelPose } from '../vehicles/wheelGround';
 import { EMERGENCY_SPECS, type CarSpec } from '../vehicles/carSpecs';
 import { PARK } from '../roads/trafficLogic';
+import { loadLate } from '../core/loadLate';
 import { deepWinter, generateDriver, generatePerson, generateWorker, underRoof, type DressWeather, type PersonLook } from './generator';
 import type { PeopleRenderer } from './PeopleRenderer';
 import { STATE } from './rig';
@@ -78,7 +79,7 @@ export class VehiclePeople {
     if (this.ultra) { this.ultra = null; this.clearCrews(); return; }
     if (performance.now() < this.ultraRetry) return;
     this.ultraRetry = performance.now() + 10_000;
-    void import('./ultra/ultraCrew').then((m) => { if (ultraPeople() && !this.ultra) { this.clearCrews(); this.ultra = m; } })
+    void loadLate(() => import('./ultra/ultraCrew')).then((m) => { if (ultraPeople() && !this.ultra) { this.clearCrews(); this.ultra = m; } })
       .catch((error: unknown) => console.warn('Posádky Ultra se nenačetly', error));
   }
 

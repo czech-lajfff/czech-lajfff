@@ -1,3 +1,5 @@
+import { embankmentHeight } from './strakonickaRamp';
+import { inStrakonicka } from './strakonicka';
 import { isVinohradyTheatre, theatreWalls } from './vinohradyPlan';
 import { antoninBody, korunaDrum, museumFront, squareRise, wiehlFills, wiehlGables } from './landmarkWalls';
 import { isAntonin } from './antonin';
@@ -152,7 +154,8 @@ export class Collision {
   private readonly raisedRoads = new RaisedRoads();
   private readonly footing = new FootingMap();
   private streetTerrain(x: number, z: number) {
-    return inPrubezna(x,z) ? this.terrain.drawnHeightAt(x,z) : this.terrain.heightAt(x,z);
+    if (inPrubezna(x,z) || inStrakonicka(x,z)) return this.terrain.drawnHeightAt(x,z);
+    return embankmentHeight(x, z, this.terrain.heightAt(x, z));
   }
 
   private height = (x: number, z: number) => this.terrain.heightAt(x, z);

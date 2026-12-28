@@ -32,6 +32,7 @@ export class BoatRace {
   private boat: Vehicle | null = null;
   /** stav závodu */
   state: 'idle' | 'countdown' | 'racing' | 'finished' = 'idle';
+  private fee = 0;
   private t = 0;
   private next = 0;
   private finishOrder: string[] = [];
@@ -143,12 +144,20 @@ export class BoatRace {
       c.forEach((p, i) => this.buoys!.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, this.level + 0.6, p.z)));
       a.ctx.scene.add(this.buoys);
       this.state = 'countdown';
+      this.fee = RACE_FEE;
       this.t = -3;
       this.next = 0;
       this.finishOrder = [];
       a.deps.setWaypoint({ x: c[0].x, z: c[0].z, keep: true, ownMission: true, get label() { return t('race.buoy', { n: 1 }); } });
     });
     return true;
+  }
+
+  /** pád simulace uprostřed závodu: startovné zpět (jen jednou) */
+  refund(): void {
+    if (!this.fee || (this.state !== 'countdown' && this.state !== 'racing')) return;
+    this.a.ctx.economy.earn(this.fee, t('ui.crashRefund'));
+    this.fee = 0;
   }
 
   private cleanup(): void {

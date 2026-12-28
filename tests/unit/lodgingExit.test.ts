@@ -20,7 +20,7 @@ function setup(kind: LodgingKind = 'hotel') {
     buildingSurfaceNear: vi.fn((): number | undefined => undefined),
   };
   const player = {
-    pos: new Vector3(-2276.468, 101.68, 40.788), heading: 2.1, mode: 'foot', avatar: { root: new Group() },
+    pos: new Vector3(-2276.468, 101.68, 40.788), heading: 2.1, mode: 'foot', avatar: { root: new Group(), snapPose() {} },
     collision, sync() {}, spawn: vi.fn(),
   };
   const spend = vi.fn(() => true), dialog = vi.fn(), navigate = vi.fn();

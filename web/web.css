@@ -103,6 +103,10 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 .okno picture { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .9s ease, visibility .9s; }
 .okno img { height: 100%; object-fit: cover; object-position: 50% 60%; }
 .obdobi:has([value=jaro]:checked) .jaro, .obdobi:has([value=leto]:checked) .leto, .obdobi:has([value=podzim]:checked) .podzim, .obdobi:has([value=zima]:checked) .zima { opacity: 1; visibility: visible; }
+/* Skryté snímky se nestahují: líný obrázek bez boxu prohlížeč nenačte. Na přepínač stačí najet, doskočit nebo ťuknout. */
+.okno picture, .uvod .stav[data-doba=den] picture { display: none; }
+.obdobi:has(.prepinac:hover, .prepinac:focus-within) .okno picture, .obdobi:has([value=jaro]:checked) .jaro, .obdobi:has([value=leto]:checked) .leto, .obdobi:has([value=podzim]:checked) .podzim, .obdobi:has([value=zima]:checked) .zima { display: block; }
+.uvod:has(.doba:hover, .doba:focus-within, [value=den]:checked) .stav[data-doba=den] picture { display: block; }
 
 .mapa { background: var(--smalt); color: #fff; }
 .mapa .kontejner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(24px, 4vw, 72px); align-items: center; padding-block: clamp(56px, 8vw, 120px); }
@@ -181,7 +185,7 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 
 .dokumentace { display: grid; grid-template-columns: 17rem minmax(0, 1fr); max-width: 1520px; margin-inline: auto; }
 .dokumentace nav { padding: clamp(40px, 7vw, 96px) 0 40px var(--okraj); font-size: 1.05rem; }
-.dokumentace nav h2 { margin-top: 1.4rem; font-size: 1.05rem; letter-spacing: 0; }
+.dokumentace nav .skupina { margin-top: 1.4rem; font-weight: 700; line-height: 1.04; }
 .dokumentace nav a { display: inline-block; padding: 5px 0; text-decoration: none; }
 .dokumentace nav a:hover { text-decoration: underline; }
 .dokumentace nav [aria-current] { font-weight: 700; text-decoration: underline; text-decoration-color: var(--smalt); text-decoration-thickness: 3px; }
@@ -276,6 +280,11 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 @media (forced-colors: active) {
   .pruh, .legenda li::before { border: 1px solid CanvasText; forced-color-adjust: none; }
 }
+/* Úzký telefon: dlouhý příkaz se posouvá uvnitř bloku a cesta k souboru se zalomí, stránka do strany neujíždí */
+.text pre { overflow-x: auto; }
+.text :is(p, li) code { overflow-wrap: anywhere; }
+/* Odkazy v seznamech a zdrojích mají cíl dotyku aspoň 24 px */
+.text li a, .zdroje a { padding-block: 2px; }
 .text .overeno { margin-top: 3em; font-size: 1rem; color: #4a5268; }
 @media (max-width: 800px) {
   .dokumentace { grid-template-columns: minmax(0, 1fr); }

@@ -10,7 +10,7 @@ overeno: 2026-12-23
 
 The simulation has no accounts or adverts and does not use cookies. Your progress, settings and photos stay in your browser.
 
-This page is about the simulation itself. The project website has its own privacy information.
+This page is about the simulation itself. The project website has its [own privacy information](https://czech-lajfff.rhiz3k.dev/en/privacy/).
 
 ## What is stored in your browser
 

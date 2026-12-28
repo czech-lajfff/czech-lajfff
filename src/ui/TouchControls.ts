@@ -73,7 +73,7 @@ const BUTTONS: Btn[] = [
   { id: 'shoot', label: '🏀', key: 'basketball.shoot', code: 'KeyF', hold: true, ctx: ['basketball'], cls: 'big' },
   { id: 'kick', label: '⚽', key: 'ball.kick', code: 'KeyF', hold: true, ctx: ['ball'], cls: 'big' },
   // fotoaparát: spoušť v dosahu palce, ostatní tlačítka při focení ustoupí
-  { id: 'shutter', label: '📷', code: 'KeyC', ctx: ['foot', 'boxing', 'bmx', 'board', 'transit'], cls: 'big' },
+  { id: 'shutter', label: '📷', aria: 'touch.shutter', code: 'KeyC', ctx: ['foot', 'boxing', 'bmx', 'board', 'transit'], cls: 'big' },
   // vozidlo
   { id: 'gas', label: 'Plyn', key: 'touch.gas', code: 'KeyW', hold: true, ctx: ['vehicle', 'tram'], cls: 'big' },
   { id: 'brake', label: 'Brzda', key: 'touch.brake', code: 'KeyS', hold: true, ctx: ['vehicle', 'tram', 'skydive'] },
@@ -99,18 +99,20 @@ const BUTTONS: Btn[] = [
   { id: 'droneHome', label: 'Domů', key: 'touch.droneHome', code: 'KeyG', ctx: ['drone'] },
   { id: 'droneLand', label: 'Přistát', key: 'touch.droneLand', code: 'KeyR', ctx: ['drone'] },
   { id: 'droneSport', label: 'Sport', key: 'touch.droneSport', code: 'KeyX', ctx: ['drone'] },
+  // cvičení v cele: rytmus, ukončuje ✕
+  { id: 'beat', label: 'Rytmus', key: 'law.cellExercise.beat', code: 'Space', ctx: ['cell-exercise'], cls: 'big' },
   // MHD
   { id: 'skip', label: 'Další zastávka', key: 'touch.skip', code: 'Tab', ctx: ['transit'] },
 ];
 /** ve vozidle a na lodi se nefotí, tam ovládání zůstává celé */
 const SHUTTER = BUTTONS.find(b => b.id === 'shutter')!;
 const TOP: Btn[] = [
-  { id: 'phone', label: '📱', code: 'KeyP', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
-  { id: 'map', label: '🗺️', code: 'KeyM', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
-  { id: 'camera', label: '📷', code: 'KeyC', ctx: ['foot', 'boxing', 'bmx', 'board', 'transit', 'drone'] },
+  { id: 'phone', label: '📱', aria: 'phone.title', code: 'KeyP', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
+  { id: 'map', label: '🗺️', aria: 'phone.app.map', code: 'KeyM', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
+  { id: 'camera', label: '📷', aria: 'touch.camera', code: 'KeyC', ctx: ['foot', 'boxing', 'bmx', 'board', 'transit', 'drone'] },
   { id: 'view', label: '👁️', aria: 'touch.view', code: 'KeyV', ctx: ['foot', 'boxing', 'bmx', 'board', 'vehicle', 'kayak', 'rowboat', 'transit', 'tram', 'drone', 'ball', 'ladder'] },
-  { id: 'pause', label: '⏸', code: 'Escape', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
-  { id: 'close', label: '✕', code: 'Escape', ctx: ['ui'] },
+  { id: 'pause', label: '⏸', aria: 'touch.pause', code: 'Escape', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
+  { id: 'close', label: '✕', aria: 'fps.close', code: 'Escape', ctx: ['ui', 'cell-exercise'] },
 ];
 
 /** Tlačítka, která jsou v daném stavu vidět. */
@@ -218,7 +220,7 @@ export class TouchControls {
       const el = this.buttons.get(b.id);
       if (el && b.key) el.textContent = t(b.id === 'jump' && this.skating ? 'touch.brake'
         : b.id === 'run' && this.skiing ? 'ski.touch.doublePole' : b.key);
-      if (el && b.aria) el.setAttribute('aria-label', t(b.aria));
+      if (el && b.aria) el.setAttribute('aria-label', t(b.id === 'pause' && this.camera ? 'touch.cameraClose' : b.aria));
     }
   }
 
@@ -380,7 +382,7 @@ export class TouchControls {
       this.play = play;
       this.root.classList.toggle('hidden', s.ctx === 'hidden');
       this.root.dataset.ctx = s.ctx;
-      const noStick = !play || s.ctx === 'transit' || s.ctx === 'tram' || s.ctx === 'balloon';
+      const noStick = !play || s.ctx === 'transit' || s.ctx === 'tram' || s.ctx === 'balloon' || s.ctx === 'cell-exercise';
       this.stickZone.classList.toggle('hidden', noStick);
       this.lookZone.classList.toggle('hidden', !play);
       // co zmizí pod prstem, nemusí dostat pointerup: pustí se tady
@@ -410,7 +412,9 @@ export class TouchControls {
     const cam = !!s.camera;
     if (cam !== this.camera) {
       this.camera = cam;
-      setIconText(this.buttons.get('pause')!, cam ? '✕' : '⏸');
+      const pause = this.buttons.get('pause')!;
+      setIconText(pause, cam ? '✕' : '⏸');
+      pause.setAttribute('aria-label', t(cam ? 'touch.cameraClose' : 'touch.pause'));
       this.buttons.get('camera')!.classList.toggle('ready', cam);
     }
     const shooting = cam && SHUTTER.ctx.includes(s.ctx);

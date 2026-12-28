@@ -34,6 +34,8 @@ We do not send this data anywhere and cannot access it. It stays in your browser
 
 Connection data is needed to deliver the pages and the simulation and to protect the server against faults and abuse. The legal basis is our legitimate interest in running the service securely. Neither the website nor the simulation can load without a connection. We do not use the data for profiling or automated decisions.
 
+The data Cloudflare receives is transferred to the USA under the EU–US [Data Privacy Framework](https://www.dataprivacyframework.gov/participant/5666), in which Cloudflare is certified, and if that certification lapsed, under the standard contractual clauses in its [data processing addendum](https://www.cloudflare.com/cloudflare-customer-dpa/).
+
 We use Cloudflare Web Analytics on the public website and in the public simulation. It shows us how many visits there were by page, referring link, country, browser, operating system and device type, and how long pages took to load. According to Cloudflare, it [uses no cookies or other browser storage](https://www.cloudflare.com/web-analytics/) and [does not track individual people across websites](https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/). The legal basis is our legitimate interest in knowing how many people visit and how quickly pages load. You can block it, for example with a browser extension, and the website and the simulation will still work.
 
 You do not have to connect to the weather service: under **Settings → Weather**, choose **Based on climate**. On your first visit we tell you about the connection, and the request is sent only after you start the simulation. On later visits it may be sent while you are still in the menu. Once you turn it off, no more are sent.
@@ -60,4 +62,4 @@ For personal data we process about you, you can ask for access, correction, eras
 
 {{nazev}} is not an official project of the City of Prague, the Prague Public Transit Company (DPP), Prague Integrated Transport (PID), its organiser ROPID, the Czech state or any other institution that appears in the simulation. None of them has approved or endorsed the project. Their names are used only to identify real places and services. Names and trade marks belong to their owners.
 
-Effective from 27 December 2026.
+Effective from 28 December 2026.

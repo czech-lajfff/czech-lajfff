@@ -506,5 +506,10 @@ export class TrojaSlalom {
   }
 
   serialize(): number | null { return this.best; }
-  load(value: unknown): void { if (typeof value === 'number' && Number.isFinite(value) && value >= 0) this.best = value; }
+  serializeRaft(): number | null { return this.raftBest; }
+  load(value: unknown, raft?: unknown): void {
+    const time = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    if (time(value)) this.best = value;
+    if (time(raft)) this.raftBest = raft;
+  }
 }

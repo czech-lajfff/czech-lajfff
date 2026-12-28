@@ -313,7 +313,7 @@ export class Phone {
         const p = this.ctx.cityPos;
         const rows = taxiOffers(p, LANDMARKS)
           .map((r) => `<div class="row"><span>${escapeHtml(taxiDestination(r.landmark, getLanguage()))}<br><small>${taxiDistance(r.km)}</small></span><button data-a="ride" data-v="${r.landmark.id}">${formatKc(r.fare)}</button></div>`).join('');
-        return this.render(t('phone.taxi.title'), `<p class="phone-lead">${t(modeRules[this.ctx.gameMode].taxiLicence ? 'phone.taxi.hintReal' : 'phone.taxi.hint')}</p>${rows}`);
+        return this.render(t('phone.taxi.title'), `<p class="phone-lead">${t(modeRules[this.ctx.gameMode].taxiLicence ? 'phone.taxi.hintReal' : 'phone.taxi.hint', helpKeys(this.ctx.input.bindings))}</p>${rows}`);
       }
       case 'ride': { const lm = LANDMARKS.find((l) => l.id === v); if (lm) { this.toggle(false); this.taxi.ride(lm); } return; }
       case 'drone': this.toggle(false); return this.actions.drone();

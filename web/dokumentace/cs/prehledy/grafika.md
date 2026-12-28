@@ -3,7 +3,7 @@ titulek: Úrovně grafiky
 popis: Co mění jednotlivé úrovně kvality, která se zvolí sama a na jaký počítač se hodí.
 druh: přehled
 adresa: grafika
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Úrovně grafiky
@@ -52,9 +52,16 @@ Ultra kromě vyšších čísel stáhne i podrobnější podklady: památky, aut
 
 Podrobný vzhled vypneš a zapneš i samostatně položkou **Efekty Ultra**.
 
-## Jak se úroveň zvolí sama
+## Režim Auto (30 FPS) a Automatické rozlišení
 
-Při prvním spuštění se simulace podívá, co o tvém počítači prohlížeč prozradí. Pravidla platí odshora, první splněné rozhodne:
+- **Auto (30 FPS):** Snaží se držet aspoň 30 snímků za sekundu: když nestíhá, ubírá detaily, a když má rezervu, vrací je. Zvolená úroveň se tím nemění. Na slabším zařízení použije úspornější základ bez nejnáročnějších prvků Ultra. Zapneš ho v nastavení i v panelu **Výkon a kvalita** (**L** nebo číslo FPS u hodin).
+- **Automatické rozlišení:** Když grafika nestíhá cílové tempo, rozlišení může dočasně klesnout až na 60 %. Neplatí při zapnutém režimu Auto (30 FPS), který si rozlišení řídí sám.
+
+## Jak se úroveň doporučuje a volí
+
+Při prvním spuštění si vybereš mezi **Výkon** (zapne **Auto (30 FPS)** nad doporučenou úrovní, nejvýš Vysoká), **Vysoká** a **Ultra**, nebo můžeš zkusit průlet tlačítkem **Vyzkoušet (30 s)**. Dokud nevybereš, je předvolený **Výkon**.
+
+Doporučená úroveň se odhadne podle toho, co o tvém počítači prohlížeč prozradí. Pravidla platí odshora, první splněné rozhodne:
 
 | Co prohlížeč hlásí | Zvolená úroveň |
 |---|---|
@@ -73,7 +80,7 @@ Odhad se může splést, proto ho klidně změň:
 - **Firefox** název karty zaokrouhluje, takže Ultra sám nezvolí.
 - **Safari na Macu** neprozradí, jaký čip v počítači je. Každý Mac proto dostane úroveň Střední, i když zvládne víc.
 
-Úroveň vybraná pro tvůj počítač má u náhledu poznámku **Doporučeno pro toto zařízení**. Tvoji vlastní volbu simulace nikdy sama nezmění, nejvýš ti při opakovaném zpomalení nabídne nižší.
+Úroveň vybraná pro tvůj počítač má u náhledu poznámku **Doporučeno pro toto zařízení**. Zvolenou úroveň simulace běžně sama nemění: při opakovaném zpomalení nabídne nižší, a pokud předchozí spuštění spadlo nebo přišlo o grafiku, může příště přejít na nižší úroveň a nabídnout návrat.
 
 ## Vlastní nastavení
 

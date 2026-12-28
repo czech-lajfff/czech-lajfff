@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { disposeWith } from './ultraBuild';
 import { BONE } from '../../player/avatarPose';
 import { endShift } from './ultraHairStrands';
 import { atOnce, paced } from './ultraPace';
@@ -13,6 +12,38 @@ const COLLARED: ReadonlySet<string> = new Set(['coat', 'jacket', 'shirt']);
 export const endsOnCollar = (hair: string, torso: string): boolean => hair === 'bob' && COLLARED.has(torso);
 
 const laid = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();
+
+/**
+ * Kolik položených účesů zůstává, když je nikdo nenosí. Kombinací svršku, šály, límce a tašky jsou tisíce, takže by jinak
+ * v paměti přibývaly po celou dobu hraní. Zahozený se při další potřebě spočítá znovu po kouscích.
+ */
+export const SPARE_HAIR = 64;
+const worn = new WeakMap<THREE.BufferGeometry, number>();
+const forget = new WeakMap<THREE.BufferGeometry, () => void>();
+/** nenošené účesy od nejdéle odloženého */
+const idle = new Set<THREE.BufferGeometry>();
+function rest(g: THREE.BufferGeometry): void {
+  idle.add(g);
+  for (const old of idle) {
+    if (idle.size <= SPARE_HAIR) break;
+    idle.delete(old);
+    forget.get(old)!();
+  }
+}
+/** postava si vzala položené vlasy; vrácená funkce je zase odloží. Jiné geometrie se netýká. */
+export function wearHair(g: THREE.BufferGeometry): () => void {
+  if (!forget.has(g)) return () => {};
+  worn.set(g, (worn.get(g) ?? 0) + 1);
+  idle.delete(g);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = worn.get(g)! - 1;
+    worn.set(g, left);
+    if (!left) rest(g);
+  };
+}
 /** pole mřížky, mezera nad oděvem a tloušťka, na kterou se smáčknou prameny zpod látky (m) */
 const CELL = 0.01, CLEAR = 0.004, THICK = 0.016;
 /** nejmenší vzdálenost vnitřní vrstvy vlasů od vnější (m) */
@@ -360,6 +391,9 @@ function* laySteps(hair: THREE.BufferGeometry, bed: readonly HairBed[], k: numbe
   g.setIndex(index);
   g.userData.shared = true;
   known.set(key, g);
-  disposeWith(hair, g);
+  const drop = () => g.dispose(), kept = known;
+  hair.addEventListener('dispose', drop);
+  forget.set(g, () => { kept.delete(key); hair.removeEventListener('dispose', drop); g.dispose(); });
+  rest(g);
   return g;
 }

@@ -59,6 +59,7 @@ import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
 import { AutoQuality, autoGraphics } from './autoQuality';
 import { slowFrame } from './slowFrame';
+import { uploadGeometry } from '../render/uploadSteps';
 import { economyGraphics, goodRun, readAutoMemory, writeAutoMemory, type AutoMemory } from './autoMemory';
 import { LampRush, rushBudget } from '../city/lampRush';
 import { uploadBudget } from './uploadBudget';
@@ -158,6 +159,7 @@ import { FENCE, fenceLamps } from '../world/maiselFence';
 import { HERO_CHARGE_SECONDS, springImpulse } from '../player/heroMotion';
 import { LoretaBells, loretaGain, loretaPlays } from '../audio/loreta';
 import { AudioFx } from '../audio/AudioFx';
+import { keepAudio } from '../audio/keepAudio';
 import { DroneSound } from '../audio/DroneSound';
 import { hasRoof } from '../city/soundscape';
 import { SoundCaptionHud } from '../ui/a11ySoundHud';
@@ -452,6 +454,7 @@ export class Game implements GameCtx {
   private readyPeople: (ms: number) => Promise<void>;
   /** podrobné památky, jen v Ultra (world/ultra/landmarks) */
   readonly ultraLandmarks: UltraLandmarks;
+  private readonly landmarkDir = new THREE.Vector3();
   readonly beerGardens: BeerGardens;
   readonly riverBeach: RiverBeach;
   readonly winterPark: WinterPark;
@@ -999,7 +1002,8 @@ export class Game implements GameCtx {
     this.marketCollision = this.landmarks.market && new MarketCollision(this.collision, this.landmarks.market, () => { const { x, z } = this.landmarks.market!.tree; this.peds.rerouteSquare(x, z); });
     this.ultraLandmarks = registerUltraLandmarks({
       landmarks: this.landmarks, prepare: (o) => this.renderer.compileAsync(o, this.camera, this.scene),
-      view: () => ({ camera: this.camera.position, hours: this.time.hours, day: this.time.today, wet: this.city.weather.wet, ice: pondIce(this.city.weather.temp, this.city.weather.snowCover) }),
+      upload: (g) => uploadGeometry(this.renderer, g),
+      view: () => ({ camera: this.camera.position, dir: this.camera.getWorldDirection(this.landmarkDir), hours: this.time.hours, day: this.time.today, wet: this.city.weather.wet, ice: pondIce(this.city.weather.temp, this.city.weather.snowCover) }),
     });
     this.updateUltraMarket = registerUltraMarket(this.landmarks.market, this.city.lamps, (o) => this.renderer.compileAsync(o, this.camera, this.scene), {
       people: this.people, dress: () => this.peds.dress, ground: (x, z) => this.collision.feetAt(x, z), outdoors: () => this.outdoors, player: () => this.player.pos, queue: MARKET_QUEUE, reserve: (n) => { this.peds.reserved = n; },
@@ -1021,9 +1025,11 @@ export class Game implements GameCtx {
     ultraMode.register({
       name: 'postavy', part: 'people',
       // nejčastější tělo předem; další si dav stáhne podle lidí kolem hráče
-      load: () => loadLate(() => import('../people/ultra/ultraAssets')).then((m) => m.loadUltraBody('man')),
+      load: () => loadLate(() => import('../people/ultra/ultraAssets')).then(async (m) => { await m.loadUltraBody('man'); return m; }),
       apply: () => setUltraPeople(true),
       remove: () => setUltraPeople(false),
+      // po KEEP_MS bez Ultra: textury a sítě postav pryč z grafické karty, stažená data zůstávají
+      unload: (m) => m.releaseUltraGpu(),
     });
     this.interiors.crowd = new InteriorCrowd(this.renderer, this.scene, () => ({ temp: 21, month: this.time.today.m, indoors: true }), this.multiDrawFallback.active);
     // Dokud se režim hry nevybírá, výchozí hra používá reálné hodiny.
@@ -1687,6 +1693,7 @@ export class Game implements GameCtx {
       watching: () => this.autoWatch.active,
       watch: () => this.toggleAutoWatch(),
     }, this.heroTrial);
+    keepAudio(this.audio, () => this.started && !this.crashed, signal);
     // skrytá karta: snímky stojí (requestAnimationFrame), siréna by zněla dál
     document.addEventListener('visibilitychange', () => {
       this.startGuard?.away(document.hidden);
@@ -1696,7 +1703,7 @@ export class Game implements GameCtx {
         this.audio.stopSirens();
         this.audio.stopIncidentSounds();
         this.saveOnHide();
-      } else if (this.touch) {
+      } else if (this.touch && this.started) {
         clearMobileReturn();
         if (this.resumeAfterLoss) {
           this.resumeAfterLoss = false;
@@ -2470,7 +2477,8 @@ export class Game implements GameCtx {
   private saveOnHide(): void {
     if (this.crashed) return;
     const saved = this.save();
-    if (this.touch && !this.temporary) this.markHiddenSave(saved === true);
+    // během načítání se ještě nic neukládá: značku přímého návratu má spotřebovat až start
+    if (this.touch && !this.temporary && this.started) this.markHiddenSave(saved === true);
   }
 
   private markHiddenSave(saved: boolean): void {
@@ -2590,6 +2598,8 @@ export class Game implements GameCtx {
     this.renderer.setAnimationLoop(null);
     this.audio.stopEngine();
     this.audio.stopSirens();
+    this.audio.stopIncidentSounds();
+    if (this.started && !this.temporary) try { this.refundInterrupted(); } catch (e) { console.error('vrácení peněz při pádu:', e); }
     let saved: boolean | null = null;
     if (this.started && !this.temporary) try { saved = this.save(); } catch (e) { saved = false; console.error('uložení při pádu:', e); }
     this.input.uiOpen = true;
@@ -2606,6 +2616,15 @@ export class Game implements GameCtx {
     const failed = this.startGuard?.previousFailure() ?? null;
     const lowerTo = this.gpuLoss?.mayLower ? lowerAfterFailure(this.ownSettings, failed, this.defaultQuality)?.to ?? null : null;
     showCrash(kind, saved, () => this.openReport(report), report, lowerTo);
+  }
+
+  /** zaplacené a právě běžící věci se po obnovení stránky neobnoví: peníze vrátit před uložením */
+  private refundInterrupted(): void {
+    this.races?.refund();
+    this.attractions.race.refund();
+    this.attractions.fair.refund();
+    this.attractions.zoo.refund();
+    this.transitSys.cruises.sightseeing.refund();
   }
 
   private makeReport(kind?: 'error' | 'gpu') {
@@ -2890,7 +2909,7 @@ export class Game implements GameCtx {
         this.attractions.update(dt);
       }
       this.updateBeams(dt);
-    }
+    } else this.attractions.fountain.muffle();
     if (!idle) {
       this.mall.update(dt);
       this.missions.update(dt, this.time.step);
@@ -3377,7 +3396,9 @@ export class Game implements GameCtx {
 
   /** Dotyk hned podle mapy a UI, ať držená páčka po otevření mapy nevede postavu dál. */
   private syncTouch(): void {
-    this.touch?.update({ ctx: this.touchContext(), canE: this.offerKeys.e, canF: this.offerKeys.f, textE: this.offerButtons.e, textF: this.offerButtons.f, canShoot: this.basketball.canShoot, canLand: this.airport.balloon.canRequestLanding,
+    // Cvičení v cele zamyká hráče jako scénku; dotyk ale potřebuje tlačítko na rytmus (gamepad beze změny).
+    const ctx = this.touchContext();
+    this.touch?.update({ ctx: ctx === 'ui' && this.cellExercise?.active && !this.input.uiOpen ? 'cell-exercise' : ctx, canE: this.offerKeys.e, canF: this.offerKeys.f, textE: this.offerButtons.e, textF: this.offerButtons.f, canShoot: this.basketball.canShoot, canLand: this.airport.balloon.canRequestLanding,
       canSkipStop: this.transitSys.canSkipStop,
       camera: this.photo.cameraMode, skating: this.player.skating, skiing: !!this.skiing?.motion, bmxSite: this.bmx.atSite, holdE: this.holdsE, canView: this.canSwitchView(), mapOpen: this.maps.bigOpen });
   }
@@ -3960,6 +3981,7 @@ export class Game implements GameCtx {
     this.lodBase = lodScale(g.drawDistance);
     // střechy IPR podle nastavení (#886); worker přestaví jen dotčené dlaždice
     this.world.roofDetail = g.roofDetail;
+    this.buildings.economy = !!g.houseEconomy;
     this.city.lamps.quality = g.lampDetail;
     this.city.weather.particleDensity = g.particles;
     // hustota stromů: zkrácení počtu instancí v každém chunku

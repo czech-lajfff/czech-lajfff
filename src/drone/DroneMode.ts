@@ -415,26 +415,47 @@ export class DroneMode {
     this.leave(false);
   }
 
+  private leaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private clearLeaveTimer(): void {
+    if (this.leaveTimer !== null) { clearTimeout(this.leaveTimer); this.leaveTimer = null; }
+  }
+
   /** Vrátí pohled k postavě; z dálky přes zatmění, než se její okolí načte. */
   private leave(far: boolean): void {
-    const end = () => {
+    this.clearLeaveTimer();
+    const flight = this.flight;
+    const end = (deferred = false) => {
+      if (this.flight !== flight) return;
       this.flight?.dispose(); this.flight = null;
       this.plan = null; this.photoDue = false;
       this.remote.removeFromParent(); this.hud.remove();
       this.syncParked();
-      this.g.rig.snap();
+      if (!deferred || !this.g.fading) this.g.rig.snap();
     };
     const fade = document.getElementById('fade');
     // Probíhá-li jiné zatmění (vstup do domu, metro), pohled se přepne pod ním a obrazovka zůstane na něm.
-    if (!far || !fade || this.g.fading) { end(); return; }
+    if (!far || !fade || this.g.fading) {
+      if (this.leaving && !this.g.fading) fade?.classList.remove('on');
+      this.leaving = false;
+      end();
+      return;
+    }
     this.leaving = true;
     fade.classList.add('on');
-    setTimeout(() => {
-      end();
+    this.leaveTimer = setTimeout(() => {
+      this.leaveTimer = null;
+      if (this.flight !== flight) {
+        if (!this.g.fading) fade.classList.remove('on');
+        this.leaving = false;
+        return;
+      }
+      end(true);
       const until = performance.now() + 4000, p = this.g.player.pos;
       const wait = () => {
-        if (this.g.world.isAreaLoaded(p.x, p.z, 300) || performance.now() > until) { if (!this.g.fading) fade.classList.remove('on'); this.leaving = false; }
-        else setTimeout(wait, 100);
+        if (this.g.world.isAreaLoaded(p.x, p.z, 300) || performance.now() > until) {
+          if (!this.g.fading) fade.classList.remove('on');
+          this.leaving = false;
+        } else this.leaveTimer = setTimeout(() => { this.leaveTimer = null; wait(); }, 100);
       };
       wait();
     }, this.calm ? 0 : 360);

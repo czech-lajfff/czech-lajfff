@@ -16,6 +16,7 @@ import type { AirportParts } from './airportGeometry';
 import { lightMaterial, regionFarMaterial } from './regionMaterials';
 import type { WarmupMaterial } from '../core/shaderWarmup';
 import { FlightHud } from '../ui/FlightHud';
+import { helpKeys } from '../ui/keyLabels';
 import { AIRPORT_ARRIVAL, CITY_STOPS, travelPrice, travelLabel, type TravelMode } from './travel';
 import { toLocal } from '../geo/proj';
 import { formatKc } from '../core/util';
@@ -69,7 +70,7 @@ export class AirportSystem {
       this.buildings = buildings;
       this.graphics = { Airport, airportPartSteps };
     }, regionTexturePx);
-    this.hud = new FlightHud(waterLevelAsl);
+    this.hud = new FlightHud(waterLevelAsl, () => helpKeys(ctx.input.bindings));
     this.balloon = new BalloonRide(ctx, vehicles, getBalloonWeather);
     this.region.onReady.push(() => this.onRegion());
   }

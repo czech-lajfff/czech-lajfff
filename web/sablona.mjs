@@ -22,9 +22,11 @@ export function obr(nazev, sirky, w, h, alt, { sizes = '100vw', lazy = true, tri
 }
 
 const odkaz = (url, text) => `<a href="${esc(url)}">${text}</a>`;
+/** Povinné doložky v angličtině čte odečítač anglicky i na české stránce. */
+const cizi = (kdo) => (/^(produced using|© ESA WorldCover)/.test(kdo) ? `<span lang="en">${esc(kdo)}</span>` : esc(kdo));
 
 /** Celá stránka. `druha` je adresa téže stránky v druhém jazyce, `uvod` vynechá hlavičku (úvodní stránka má vlastní). */
-export function ram({ t, s, verze, titulek, popis, cesta, druha, telo, uvod = false, hlava = '' }) {
+export function ram({ t, s, verze, titulek, popis, cesta, druha, telo, uvod = false, hlava = '', skryta = false }) {
   const cs = t.jazyk === 'cs' ? cesta : druha, en = t.jazyk === 'cs' ? druha : cesta;
   const p = t.paticka, kontakt = odkaz(s.kontakt.url, esc(t.jazyk === 'cs' ? s.kontakt.popis : s.kontakt.popisEn));
   const jazyk = `<a class="jazyk" href="${druha}" lang="${t.jazyk === 'cs' ? 'en' : 'cs'}" hreflang="${t.jazyk === 'cs' ? 'en' : 'cs'}">${t.druhyJazyk}</a>`;
@@ -35,11 +37,11 @@ export function ram({ t, s, verze, titulek, popis, cesta, druha, telo, uvod = fa
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(titulek)}</title>
 <meta name="description" content="${esc(popis)}">
-${s.zverejneno ? '' : '<meta name="robots" content="noindex">\n'}<link rel="canonical" href="${s.web}${cesta}">
+${s.zverejneno && !skryta ? '' : '<meta name="robots" content="noindex">\n'}${skryta ? '' : `<link rel="canonical" href="${s.web}${cesta}">
 <link rel="alternate" hreflang="cs" href="${s.web}${cs}">
 <link rel="alternate" hreflang="en" href="${s.web}${en}">
 <link rel="alternate" hreflang="x-default" href="${s.web}${en}">
-<meta property="og:type" content="website">
+`}<meta property="og:type" content="website">
 <meta property="og:site_name" content="{{nazev}}">
 <meta property="og:title" content="${esc(titulek)}">
 <meta property="og:description" content="${esc(popis)}">
@@ -66,7 +68,7 @@ ${uvod ? '' : `<header class="lista"><a class="znacka" href="${t.koren}">{{nazev
 <div class="podpis"><p class="znacka">{{nazev}}</p><p>${p.autor}</p><p>${p.kontakt} ${kontakt}</p>
 <nav aria-label="${p.nabidka}"><ul>${s.dokumentaceHotova ? `<li>${odkaz(t.dokumentaceUrl, p.dokumentace)}</li>` : ''}${s.novinkyHotove ? `<li>${odkaz(t.novinkyUrl, p.novinky)}</li>` : ''}<li>${odkaz(t.stavUrl, p.stav)}</li><li>${odkaz(t.soukromiUrl, p.soukromi)}</li>${s.repozitarVerejny && s.repozitar ? `<li>${odkaz(s.repozitar, p.kod)}</li>` : ''}</ul></nav></div>
 <section id="zdroje"><h2>${p.zdroje}</h2>
-<ul class="zdroje">${p.seznam.map(([co, kdo, url, lic, licUrl]) => `<li><b>${co}:</b> ${url ? odkaz(url, esc(kdo)) : esc(kdo)}${lic ? `, ${odkaz(licUrl, lic)}` : ''}</li>`).join('')}</ul>
+<ul class="zdroje">${p.seznam.map(([co, kdo, url, lic, licUrl]) => `<li><b>${co}:</b> ${url ? odkaz(url, cizi(kdo)) : cizi(kdo)}${lic ? `, ${odkaz(licUrl, lic)}` : ''}</li>`).join('')}</ul>
 <p>${p.upraveno}</p><p>${p.databaze} ${kontakt}.</p></section>
 </div>
 </footer>

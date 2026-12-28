@@ -3,7 +3,7 @@ titulek: Quick start for developers
 popis: From downloading the project to your first visible change.
 druh: návod
 adresa: quick-start
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Quick start for developers
@@ -14,7 +14,7 @@ By the end, you will have the simulation running on your own computer with a cha
 
 ## What you need
 
-- [Node.js](https://nodejs.org/) 20.19+, 22.13+ or 24+
+- [Node.js](https://nodejs.org/) 24 (the version our checks use; 22.13 or later 22.x and 20.19 or later 20.x also work)
 - [Git](https://git-scm.com/)
 - a browser with WebGL 2: Chrome, Edge, Firefox or Safari
 

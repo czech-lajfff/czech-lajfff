@@ -22,15 +22,18 @@ export function resetPose(p: WheelPose): void {
 export const poseLift = (p: Pick<WheelPose, 'dy' | 'pitch' | 'roll'> | null | undefined, x: number, z: number): number => p ? p.dy - z * Math.sin(p.pitch) + x * Math.sin(p.roll) : 0;
 
 const euler = new Euler(), held = (v: number, m: number): number => Math.min(m, Math.max(-m, v));
+/** největší sklon (stoupání na metr), který auto ve stání i po převzetí přebírá ze země */
+export const PARK_MAX_TILT = 0.6;
 /** dráha, po které vozidlo doběhne na jinou výšku (nájezd na obrubník, začátek vozovky) */
 const RISE = 0.3;
 
 /**
  * Posadí vozidlo na povrch pod koly: `base` je půl rozvoru, `track` půl rozchodu (0 = jednostopé).
  * Změna výšky dobíhá podle ujeté dráhy, stojící vozidlo se nehýbe. `ground` vrací výšku z kolizí.
+ * `max` = mez náklonu podélného i příčného (rad); bez ní platí mírnější meze jedoucího provozu.
  */
 export function seatOnWheels(p: WheelPose, x: number, y: number, z: number, h: number, base: number, track: number,
-  ground: (x: number, z: number) => number, surface: Pick<typeof drawnSurface, 'at' | 'version'> = drawnSurface): WheelPose {
+  ground: (x: number, z: number) => number, surface: Pick<typeof drawnSurface, 'at' | 'version'> = drawnSurface, max?: number): WheelPose {
   const moved = Math.hypot(x - p.x, z - p.z) + Math.abs(h - p.h) * base;
   if (moved < 1e-3 && Math.abs(y - p.y) < 1e-3 && p.version === surface.version) return p;
   const s = Math.sin(h), c = Math.cos(h);
@@ -38,10 +41,10 @@ export function seatOnWheels(p: WheelPose, x: number, y: number, z: number, h: n
   let front = at(track, base), back = at(track, -base), roll = 0;
   if (track) {
     const fr = at(-track, base), br = at(-track, -base);
-    roll = held(Math.atan2(front + back - fr - br, 4 * track), 0.15);
+    roll = held(Math.atan2(front + back - fr - br, 4 * track), max ?? 0.15);
     front = (front + fr) / 2; back = (back + br) / 2;
   }
-  const pitch = -held(Math.atan2(front - back, 2 * base), 0.3), dy = held((front + back) / 2 - y, 0.3);
+  const pitch = -held(Math.atan2(front - back, 2 * base), max ?? 0.3), dy = held((front + back) / 2 - y, 0.3);
   // nové vozidlo, přemístění a stojící vozidlo, pod kterým se teprve načetla silnice, dosedne hned
   const k = !(moved < 3) || moved < 1e-3 ? 1 : 1 - Math.exp(-moved / RISE);
   p.pitch += (pitch - p.pitch) * k; p.roll += (roll - p.roll) * k; p.dy += (dy - p.dy) * k;

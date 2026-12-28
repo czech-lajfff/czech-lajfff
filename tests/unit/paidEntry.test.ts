@@ -7,7 +7,7 @@ import { MUNICIPAL_DOOR, MUNICIPAL_INTERIOR, MunicipalVisit } from '../../src/in
 
 function setup() {
   const collision = { resolve: (x: number, z: number) => ({ x, z }), groundAt: () => ({ y: 0 }) };
-  const player = { collision, pos: new Vector3(), heading: 0, mode: 'foot', avatar: { root: new Group() }, sync() {}, spawn() {} };
+  const player = { collision, pos: new Vector3(), heading: 0, mode: 'foot', avatar: { root: new Group(), snapPose() {} }, sync() {}, spawn() {} };
   let transition = Promise.resolve();
   let action = () => {};
   const economy = { money: 1500, canSpend(n: number) { return this.money >= n; },

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import type { GameCtx } from '../core/ctx';
 import { mulberry32, formatKc } from '../core/util';
 import { t, type TKey } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 import { part, mergeParts } from '../attractions/common';
 import { serviceRoute, type InteriorCast, type OccupancyKind, type CastSeat, type CastSpot } from './interiorPeople';
 import { roomLight, roomMaterial, stainedGlass, windowMaterial, updateWindowSky, windowTint } from './roomMaterials';
@@ -378,6 +379,7 @@ export class Interiors {
       ctx.player.collision = collision as never;
       ctx.rig.collision = collision;
       scene.add(ctx.player.avatar.root);
+      ctx.player.avatar.snapPose();
       ctx.player.mode = 'foot';
       ctx.player.pos.set(at.x, 0, at.z);
       ctx.player.heading = heading;
@@ -504,7 +506,7 @@ export class Interiors {
     if (this.bout?.phase === 'round' && this.boxingActors) {
       const opponent = this.boxingActors.opponent.root.position;
       const distance = Math.hypot(opponent.x-p.x, opponent.z-p.z);
-      const label = t('boxing.control', { round:this.bout.round, time:Math.ceil(this.bout.remaining),
+      const label = t('boxing.control', { ...helpKeys(this.ctx.input.bindings), round:this.bout.round, time:Math.ceil(this.bout.remaining),
         score:`${this.bout.playerPoints}:${this.bout.opponentPoints}`, target:t(`boxing.zone.${this.opponentOpen}`) });
       if (distance < 3.4) {
         this.ctx.offerInteraction({ key:'KeyE', dist:distance, label:`${label} · ${t('boxing.move.jab')}`, action:() => this.performPunch('jab') });

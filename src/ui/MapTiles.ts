@@ -7,6 +7,8 @@ import type { MapReply, MapRequest } from './mapWorker';
 export const CACHE = 72;
 /** dlaždice navíc kolem velkého výřezu, aby posun tam a zpět nekreslil znovu */
 const SPARE = 24;
+/** se zavřenou velkou mapou stačí minimapa a pár posledních; dlaždice je 512 × 512, tedy asi 1 MiB */
+export const CACHE_CLOSED = 24;
 const IN_FLIGHT = 2;
 type ToScreen = (x: number, z: number) => [number, number];
 
@@ -61,10 +63,15 @@ export class MapTiles {
     this.pump();
   }
 
-  /** Vyhodí nejstarší dlaždice nad mez, nikdy však ty, které jsou právě vidět: ty by se hned žádaly znovu. */
+  /**
+   * Vyhodí nejstarší dlaždice nad mez, nikdy však ty, které jsou právě vidět: ty by se hned žádaly znovu.
+   * Se zavřenou velkou mapou je mez nižší a drží se i hrubý přehled.
+   */
   private trim(): void {
-    const wanted = new Set([...this.wanted.mini, ...this.wanted.big].map(tile => tileKey(this.theme, tile)));
-    const limit = Math.max(CACHE, wanted.size + SPARE);
+    const open = this.wanted.big.length > 0;
+    const keep = open ? [] : tilesIn(this.world, MAX_LEVEL, this.world);
+    const wanted = new Set([...this.wanted.mini, ...this.wanted.big, ...keep].map(tile => tileKey(this.theme, tile)));
+    const limit = open ? Math.max(CACHE, wanted.size + SPARE) : Math.max(CACHE_CLOSED, wanted.size);
     for (const [key, bitmap] of this.cache) {
       if (this.cache.size <= limit) break;
       if (wanted.has(key)) continue;
@@ -110,6 +117,6 @@ export class MapTiles {
     this.pump();
     return full;
   }
-  /** Zavřená velká mapa: paměť se vrátí na běžnou mez. */
+  /** Zavřená velká mapa: paměť se uvolní; hrubý přehled zůstane, ať se po otevření hned něco ukáže. */
   close(layer: 'big'): void { this.wanted[layer] = []; this.trim(); }
 }

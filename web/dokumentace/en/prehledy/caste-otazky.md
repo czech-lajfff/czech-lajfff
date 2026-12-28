@@ -3,7 +3,7 @@ titulek: Frequently asked questions
 popis: Short answers to the questions visitors ask most.
 druh: přehled
 adresa: faq
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Frequently asked questions
@@ -16,7 +16,7 @@ No. The simulation runs in your browser and has no accounts. [Getting started](.
 
 ### Will it run on my computer?
 
-You need an up-to-date browser with hardware acceleration. The quality is chosen for you and you can lower it; see [Graphics quality](grafika.md).
+You need an up-to-date browser with hardware acceleration. On your first visit you choose **Performance** (**Auto (30 FPS)**), **High** or **Ultra**, and you can change the quality at any time; see [Graphics quality](grafika.md).
 
 ### Does it work on a phone?
 

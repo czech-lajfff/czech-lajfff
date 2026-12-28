@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Places, Door } from '../activities/Places';
 import { formatKc } from '../core/util';
 import { t } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 import type { BuiltInterior } from '../interiors/Interiors';
 import type { Attractions } from './Attractions';
 import { hhmm, venueStatus } from './calendar';
@@ -39,7 +40,7 @@ function openMuseum(a: Attractions, door: Door): void {
     a.deps.interiors.enter(ID, name, door.x, door.z, door.seed, undefined, { afterEnter: pay });
   };
   ctx.hud.dialog(name, `<p>${st.text}</p><p>${t('attr.priceTxt', { price, ticket })}${owned ? t('attr.ticketOwned') : ''}</p>
-    <p><strong>${t('mhdMuseum.line')}</strong> · ${line41Info(a.day, a.hour, modeRules[ctx.gameMode].documentedActivities)}</p><p>${t('mhdMuseum.lineBoardHint')}</p>`,
+    <p><strong>${t('mhdMuseum.line')}</strong> · ${line41Info(a.day, a.hour, modeRules[ctx.gameMode].documentedActivities)}</p><p>${t('mhdMuseum.lineBoardHint', helpKeys(ctx.input.bindings))}</p>`,
     st.open ? [{ label: owned ? t('attr.enter') : t('attr.buyEnter', { price }), action: enter }] : []);
 }
 

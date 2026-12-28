@@ -11,6 +11,9 @@ import { BallPitches, closedReason, footballSizes, type BallPitch, type PlayCond
 
 interface Source extends GameCtx { readonly people: PeopleRenderer; readonly physics: PhysicsProps }
 
+/** o kolik metrů se hráč smí pohnout, než se zápas po stažení už nespustí */
+const WALKED_AWAY = 8;
+
 export class BallSports {
   readonly pitches = new BallPitches();
   match: BallMatch | null = null;
@@ -43,6 +46,8 @@ export class BallSports {
   after(dt: number): void {
     const m = this.match;
     if (!m) return;
+    // Časomíru zrušil telefon: zápas by dohrál bez zapsaného výsledku.
+    if (!m.finished && !this.g.sport.active) { this.stop(true); return; }
     m.update(dt);
     const why = closedReason(m.pitch.sport, this.conditions(m.pitch.rec.x, m.pitch.rec.z));
     if (why && !m.finished) { this.g.hud.notify(t(`ball.closed.${why}.info`), 'bad'); this.stop(false); }
@@ -67,9 +72,12 @@ export class BallSports {
   async start(pitch: BallPitch, spec: BallMatchSpec): Promise<boolean> {
     if (this.match || this.loading) return false;
     this.loading = true;
+    const { x, z } = this.g.player.pos;
     try {
       const [{ BallMatch }] = await Promise.all([loadLate(() => import('./BallMatch')), this.g.physics.loadAfterFrame()]);
-      if (!this.g.canTravel || !this.pitches.has(pitch)) return false;
+      // Během prvního stahování mohl hráč odejít nebo začít jinou činnost.
+      const p = this.g.player.pos;
+      if (!this.g.canTravel || !this.pitches.has(pitch) || this.g.sport.active || Math.hypot(p.x - x, p.z - z) > WALKED_AWAY) return false;
       this.match = BallMatch.start(this.g, pitch, spec, this.dress());
       if (!this.match) this.g.hud.notify(t('basketball.physicsLoading'), 'info');
       return this.match !== null;

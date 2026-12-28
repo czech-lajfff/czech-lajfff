@@ -1,3 +1,5 @@
+import { rampApproach } from '../world/strakonickaRamp';
+import { upperWays, lowerWays, lowerProfile, upperHeight, slabDepth } from '../world/strakonicka';
 // Geometrie silnic dlaždice (běží ve workeru světa, bez three.js): vozovky, chodníky s obrubníky, pěší cesty,
 // tramvajové pásy, přechody a stopčáry jako pásy těsně nad terénem. Vodorovné značení kreslí shader
 // (src/roads/RoadMeshes.ts) podle atributů aRoad = (příčná poloha u, podélná v, polovina šířky, kód) a aMask.
@@ -311,12 +313,14 @@ function strip(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[
  * −1 − hloubka pod korunou; líc bez krycí desky má stálé u hluboko pod ní.
  */
 const STONE_WALL = roadCode(0, true, 0, false, false, KIND.curb), FACE = 1, PLAIN_FACE = -9;
+const CONCRETE_WALL = STONE_WALL | 16, CONCRETE_WALL_COLOR = hex('#858789');
+export const SMOOTH_WALL = `(kind == ${KIND.curb} && (code & 24) == 24)`;
 /** GLSL: svislý líc kamenné zdi. Déšť ani sníh na něm nedrží; potřebuje `kind`, `code` a znaménko `vRoad.x`, ne jeho velikost. */
 export const WALL_FACE = `(kind == ${KIND.curb} && (code & 8) != 0 && vRoad.x < -0.5)`;
 /** nejmenší výška ulice nad zemí, od které se její bok zavře zídkou (m), a hloubka zídky pod zemí */
 const DROP = 0.15, WALL_FOOT = 0.4, FILL_LIFT = 0.03;
 /** Bok ulice, která stojí nad zemí (nábřeží): svislá zídka od okraje pásu do země. */
-function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[], hw: number, lift: number, top: (x: number, z: number) => number, ground: (x: number, z: number) => number, dug = false, road?: RoadRec): void {
+function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[], hw: number, lift: number, top: (x: number, z: number) => number, ground: (x: number, z: number) => number, dug = false, road?: RoadRec, concrete = false, banks?: number[]): void {
   // cesta zářezem stojí nad ulicí, od které stoupá, ne nad zemí těsně pod sebou
   const low = dug ? smp.reduce((y, q) => Math.min(y, top(q.x, q.z)), Infinity) : Infinity;
   for (const sg of [-1, 1]) for (let k = 0; k + 1 < smp.length; k++) {
@@ -327,7 +331,10 @@ function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sam
     const ends = [a, b].map((q) => { const x = q.x + q.rx * width * sg * q.m, z = q.z + q.rz * width * sg * q.m; return { x, z, s: q.s, y: top(x, z) + lift, g: Math.min(low, ground(x, z)) }; });
     if (ends.every((e) => e.y - lift - e.g < DROP)) continue;
     const buf = bufs[quad((a.x + b.x) / 2, (a.z + b.z) / 2)];
-    const [p, q] = ends.map((e) => [buf.v(e.x, e.y, e.z, C.wall, PLAIN_FACE, e.s, width, STONE_WALL, 1), buf.v(e.x, Math.min(e.g, e.y) - WALL_FOOT, e.z, C.wall, PLAIN_FACE, e.s, width, STONE_WALL, 1)]);
+    const color = concrete ? CONCRETE_WALL_COLOR : C.wall, code = concrete ? CONCRETE_WALL : STONE_WALL;
+    const [p, q] = ends.map((e) => [buf.v(e.x, e.y, e.z, color, PLAIN_FACE, e.s, width, code, 1), buf.v(e.x, Math.min(e.g, e.y) - WALL_FOOT, e.z, color, PLAIN_FACE, e.s, width, code, 1)]);
+    const [u, v] = ends;
+    banks?.push(u.x, u.z, v.x, v.z, Math.min(u.g, v.g) - WALL_FOOT, u.y, v.y);
     // přední stranou ven od ulice
     buf.idx.push(p[0], q[0], p[1], p[1], q[0], q[1]);
   }
@@ -1231,6 +1238,9 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
   };
   /** výška, na které cesta leží: plocha u Malovanky, předpolí Čechova mostu, ulice na nábřeží, jinak zem */
   const heightOf = (r: RoadRec): ((x: number, z: number) => number) => {
+    const approach = rampApproach(r.id);
+    if (approach) return (x,z) => approach(x,z,inp.height(x,z));
+    if (upperWays.has(r.id)) return (x,z) => upperHeight(z,inp.height(x,z));
     if (r.plate) return onPlate!;
     const flat = levelOf(r.id);
     if (r.t === 'steps' && inp.street) return stairsUp(r, flat);
@@ -1262,6 +1272,7 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
   // mosty a tunely mají vlastní geometrii s kolmým koncem
   const own = new Set(inp.roads.filter((r) => (r.bridge && !r.plate) || r.tunnel).map((r) => r.id));
   const joins = own.size && inp.joins ? new Map([...inp.joins].filter(([, list]) => !list.some((w) => own.has(w.id)))) : inp.joins;
+  const underpassWays = inp.roads.filter(r => lowerWays.has(r.id));
   // plocha navazuje na zem ve výšce, kterou má v kolizích i v mostech (Terrain.heightAt)
   const land = inp.grid && { ...inp.grid, waterLevelAsl: 0 }, plateGround = land ? (x: number, z: number) => sampleHeight(land, x, z) : inp.height;
   const onPlate = inp.roads.some((r) => r.plate) ? plateSurface(plateGround) : undefined;
@@ -1341,7 +1352,40 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
       const markMask = (s: number) => (r.id === KLAROV_DRIVE || inIntervals(s, mIv) ? 0 : 1);
       // Na hraně dlaždic leží vedle výhybky dlouhý úsek nábřeží s příčným sklonem.
       const quay = r.id === 135704733;
-      const smp = samplePolyline(r.p, breaks, H, r.plate || quay ? 1.6 : 12, 0.025, endJoins(r.p, r.id, joins));
+      const upperStrip = upperWays.has(r.id);
+      if (upperStrip) {
+        // Zahuštění jen kolem podjezdu, navazující úsek 11096206 pokračuje dalších 380 m.
+        let station = 0;
+        for (let k = 2; k < r.p.length; k += 2) {
+          const len = Math.hypot(r.p[k] - r.p[k-2], r.p[k+1] - r.p[k-1]);
+          for (let s = 2; s < len; s += 2) {
+            const z = r.p[k-1] + (r.p[k+1] - r.p[k-1]) * s / len;
+            if (z > 4986 && z < 5074) breaks.push(station + s);
+          }
+          station += len;
+        }
+      }
+      const lowerStrip = lowerWays.has(r.id);
+      const miters = endJoins(r.p, r.id, joins);
+      if (lowerStrip) {
+        // Poloha pod deskou mění layer, ale spodní vozovka v uzlu pokračuje v téže výšce.
+        for (const [end, i] of [0, r.p.length - 2].entries()) {
+          for (const next of underpassWays) {
+            if (next === r) continue;
+            const j = [0, next.p.length - 2].find(j => next.p[j] === r.p[i] && next.p[j + 1] === r.p[i + 1]);
+            if (j === undefined) continue;
+            const k = j === 0 ? 2 : j - 2;
+            miters[end] = { id: next.id, dx: next.p[k] - next.p[j], dz: next.p[k + 1] - next.p[j + 1] };
+            break;
+          }
+        }
+      }
+      const smp = samplePolyline(r.p, breaks, H, r.plate || quay || rampApproach(r.id) || lowerStrip ? 1.6 : 12, 0.025, miters);
+      if (lowerStrip) {
+        const tail = smp[smp.length - 1];
+        tail.x = r.p[r.p.length - 2];
+        tail.z = r.p[r.p.length - 1];
+      }
       joinPortal(r.id, smp);
       const frontage = VELETRZNI_FRONTAGE.has(r.id);
       // Auta stojí částečně vně typového hw; zábrana ani nový obrubník jim nesmí procházet bokem.
@@ -1381,7 +1425,40 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
         b.mask[i] = 0;
         for (let k = 0; k < 3; k++) b.col[3*i+k] = C.tram[k];
       }
-      if (raisedWay) {
+      if (upperStrip) {
+        // Pod mostovkou uzavřít jen bok desky, mimo průjezd líc náspu až na zem.
+        const foot = (x:number,z:number) => {
+          const ground = inp.height(x,z);
+          if (z < 5008 || z > 5040 || lowerProfile(x,z).distance > 6) return ground;
+          return H(x,z) - slabDepth + WALL_FOOT;
+        };
+        sideWalls(bufs, quad, smp, hw, lift, H, foot, false, undefined, true);
+        // Podhled má opačné pořadí vrcholů než asfalt.
+        for (let i = 1; i < smp.length; i++) {
+          const a = smp[i-1], b = smp[i];
+          if (Math.min(a.z, b.z) > 5040 || Math.max(a.z, b.z) < 5008) continue;
+          const buf = bufs[quad(a.x, a.z)];
+          const v = (s: Sample, u: number) => {
+            const x = s.x + s.rx * u * s.m, z = s.z + s.rz * u * s.m;
+            return buf.v(x, H(x,z) - slabDepth, z, CONCRETE_WALL_COLOR, PLAIN_FACE, s.s, hw, CONCRETE_WALL, 1);
+          };
+          const p = v(a,-hw), q = v(a,hw), r = v(b,-hw), t = v(b,hw);
+          buf.idx.push(p,r,q,q,r,t);
+        }
+      } else if (rampApproach(r.id)) {
+        sideWalls(bufs, quad, smp, hw, lift, H, inp.height, false, r, false, inp.banks);
+        // Opěra na straně mostu zavře prostor mezi bočními zdmi pod deskou.
+        const end = r.id === 4087940 ? 1 : -1;
+        const a = smp[end === 1 ? smp.length - 1 : 0], buf = bufs[quad(a.x, a.z)];
+        const [u,v] = [-end,end].map(side => {
+          const x = a.x + side*a.rx*hw*a.m, z = a.z + side*a.rz*hw*a.m;
+          const vertex = (y: number) => buf.v(x, y, z, C.wall, PLAIN_FACE, a.s, hw, STONE_WALL, 1);
+          const base = inp.height(x,z) - WALL_FOOT, top = H(x,z) + lift;
+          return { x, z, base, top, hi: vertex(top), lo: vertex(base) };
+        });
+        buf.idx.push(u.hi, v.hi, u.lo, u.lo, v.hi, v.lo);
+        inp.banks?.push(u.x, u.z, v.x, v.z, Math.min(u.base, v.base), u.top, v.top);
+      } else if (raisedWay) {
         // Bok severní vozovky vede pod výhybkou. Dlouhá tětiva by vystoupila
         // nad trať, zatímco protější chodník má zachovat původní profil.
         const wall = r.id === 1118724581 ? samplePolyline(r.p, breaks, H, 1.6, 0.025, endJoins(r.p, r.id, joins)) : smp;

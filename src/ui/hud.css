@@ -247,7 +247,7 @@ body.touch #hud-prompt:has(.prompt-note) { left: var(--edge); transform: none; m
 body.touch #hud:has(> #hud-prompt.show .prompt-note) :is(#hud-mission, #hud-date) { display: none; }
 body.touch #hud-police-control { bottom: 76px; width: min(700px, calc(100vw - 18px)); padding: 8px; }
 body.touch #hud-police-control button { min-height: 48px; }
-body.touch #hud-exercise { bottom: 92px; font-size: .9375rem; }
+body.touch #hud-exercise { bottom: 92px; font-size: .9375rem; white-space: normal; width: max-content; max-width: calc(100vw - 24px); text-align: center; }
 body.touch #hud-basketball { top: 108px; max-width: min(420px, 70vw); padding: 5px 10px; gap: 1px; }
 /* tlačítka jsou popsaná; delší návod by na dotyku zakryl koš */
 body.touch #hud-basketball small { display: none; }
@@ -257,6 +257,10 @@ body.touch #hud-combo:not([hidden]) { top: 150px; font-size: .875rem; }
 body.touch #hud:has(> #hud-sport:not([hidden])) #hud-notify { top: 152px; }
 body.touch #hud-run { top: 76px; max-width: min(490px, 56vw); font-size: .8125rem; }
 body.touch .hero-hud { bottom: 238px; }
+/* Na šířku by panel nad páčkou vyjel nad obraz: patří pod hodiny, širší a nižší. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch .hero-hud { top: 62px; bottom: auto; width: min(34rem, calc(100vw - 260px)); }
+}
 body.touch #hud-speedometer { right: auto; left: 50%; bottom: var(--edge); transform: translateX(-50%); }
 /* vpravo dole jsou tlačítka: jízda MHD vlevo, joystick se při ní nekreslí */
 body.touch #hud-ride { right: auto; left: var(--edge); width: min(300px, 46vw); }

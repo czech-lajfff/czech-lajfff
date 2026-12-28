@@ -63,6 +63,8 @@ export interface GraphicsSettings {
   ultraOff: readonly UltraPart[];
   /** strana přehledové textury města a textury okolí; 2048 šetří 128 MB na kartě a zem v dálce je nepatrně měkčí (Nízká a režim Výkon) */
   farTexturePx: FarTexturePx;
+  /** zjednodušené domy v dálce; nastavuje jen režim Auto, neukládá se a žádná předvolba ho nemá */
+  houseEconomy?: boolean;
 }
 
 export const FAR_TEXTURE_SIZES = [2048, 4096] as const;

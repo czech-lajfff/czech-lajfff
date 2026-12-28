@@ -11,7 +11,7 @@ import { PART } from '../rig';
 import { COVERS_HAIR, type Wear } from '../wear';
 import { shapedBody } from './ultraBuild';
 import { prepareTuck, tuckUnderScarf } from './ultraTuck';
-import { endsOnCollar, layHair, prepareHair, type HairBed } from './ultraHairLay';
+import { endsOnCollar, layHair, prepareHair, wearHair, type HairBed } from './ultraHairLay';
 import { headAngle, skullOutline } from './ultraPillow';
 import { layScarf, prepareScarf } from './ultraScarf';
 import { bagOf, bandOf, headWearSteps, isBand, prepareBag, wearMeshes } from './ultraWear';
@@ -20,7 +20,7 @@ import { mergeParts } from './ultraMerge';
 import { ShadeMesh, shadePart, simplify, type ShadePart } from './ultraShade';
 import { hoodiePart, hoodieSteps } from './ultraHoodie';
 import { robeMesh } from './ultraRobe';
-import { isLight, LIGHT, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHairSteps, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
+import { isLight, LIGHT, LIGHT_BODIES, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHairSteps, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
 import { garmentMask, ultraHairColor, ultraOutfit, type Garment, type UltraOutfit } from './ultraLook';
 import { CASTLE_COLORS, blankNormal, clothMaterial, fadeMaterial, featureMaterial, frontGap, lapelTip, guardMaterial, hairMaterial, hangDepth, seatDepth, shellMaterial, skinMaterial, tankDepth, trimMaterial, type SkirtLegs, type WearCut, type Bands, type BeardCut, type ClothStyle } from './ultraMaterials';
 import { beltHeight, UltraGearMeshes } from './ultraGear';
@@ -111,7 +111,11 @@ async function load(look: UltraLookInput): Promise<Loaded> {
   if (outfit.hair === 'bun' && (look.gear?.head === 'fire' || look.gear?.head === 'helmet')) outfit.hair = 'short';
   // k uniformě patří košile
   if (look.gear?.uniform || look.gear?.hivis) outfit.garments = outfit.garments.map((g) => (g === 'hoodie' ? 'shirt' : g));
-  if (look.light) outfit.body = LIGHT + outfit.body;
+  if (look.light) {
+    // bez téhle kontroly by se pro ostatní těla žádal neexistující soubor
+    if (!LIGHT_BODIES.includes(outfit.body)) throw new MissingPart(`Zjednodušená postava nemá tělo ${outfit.body}`);
+    outfit.body = LIGHT + outfit.body;
+  }
   const light = !!look.light, base = await loadUltraBody(outfit.body);
   const missing = light && [...outfit.garments, ...(outfit.scarf ? ['scarf'] : [])].find((g) => !base.parts.has(g === 'hoodie' ? 'shirt' : g));
   if (missing) throw new MissingPart(`Zjednodušená postava nemá díl ${missing}`);
@@ -348,6 +352,8 @@ export class UltraFigure {
   private readonly skirt: boolean;
 
   private readonly release: () => void;
+  /** odloží položené vlasy (ultraHairLay.ts) */
+  private hairDown = () => {};
 
   private constructor(private readonly game: readonly THREE.Bone[], private readonly palette: THREE.Color[], data: Loaded, private readonly dims: AvatarDims, look: UltraLookInput) {
     this.group.name = 'avatar-ultra';
@@ -403,7 +409,7 @@ export class UltraFigure {
     add('eyes', featureMaterial(head, { eye: tex.get('eye')!, brows: tex.get(`brows-${sex}`)!, lashes: tex.get('lashes')! }, new THREE.Color(look.eyes ?? irisColor(look.palette)), looks.eye, (o.female ? 0.17 : o.senior ? 0.09 : 0.12) + 0.08 * face.brows, face.browDensity, this.lashes), false, 0, s.features());
     if (!o.bald) add(`hair-${o.hair}`, hairMaterial(head, tex.get(hairTexture(o.hair))!, fur ? 'fur' : 'strands', covered ? body.bones[ultraBone('L_EYE')] : undefined, hairTexture(o.hair) === 'hair-ponytail' ? 0 : 1, pulled || loose, { eye: body.bones[ultraBone('L_EYE')], volume: covered ? 0.6 : face.volume, recede: face.recede, crown: face.crown, wet: look.wetHair, ear: earOutline(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), side: skullSide(body.parts.get('skin')!.geometry.getAttribute('position'), body.bones[ultraBone('L_EYE')]), band: wear && isBand(wear.head) && !look.gear?.head && !look.gear?.castle ? bandOf(wear.head, body, dims) : undefined, sparse: isLight(o.body) }, o.hair !== 'long' ? 0 : look.face?.hairLength ? 0.5 : 1), !fur, mask);
     const lying = hairFit(data, s, look, dims), hair = lying && this.meshes.find((m) => m.name === `ultra-hair-${o.hair}`);
-    if (hair) hair.geometry = layHair(...lying);
+    if (hair) this.hairDown = wearHair(hair.geometry = layHair(...lying));
     // bez kalhot je ponožka v barvě nohy nebo punčocháčů
     const legs = look.palette[PART.SHIN] === look.palette[PART.SKIN], sock = wear && legs ? wear.socks : null;
     // textura ponožky je světlejší než kůže
@@ -739,6 +745,7 @@ export class UltraFigure {
 
   dispose(): void {
     this.release();
+    this.hairDown();
     this.setFirstPerson(false);
     this.group.removeFromParent();
     for (const m of this.meshes) (m.material as THREE.Material).dispose();

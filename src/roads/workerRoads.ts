@@ -246,6 +246,7 @@ export class RoadIndex {
       banks,
       rect, roads: t.roads.some(r => underpassLink(r.id))
         ? t.roads.map(r => underpassLink(r.id) ? { ...r, tunnel: undefined } : r)
+        : t.tx === -3 && t.tz === 10 ? t.roads.map(r => r.id === 866324379 ? { ...r, tunnel: undefined } : r.id === 1327951157 ? { ...r, bridge: undefined } : r)
         : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
       rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls), stops,

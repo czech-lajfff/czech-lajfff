@@ -5,7 +5,7 @@ import { fill, plane, put, type Frame } from './newTownHall';
 import { quads } from './nationalTheatre';
 import { BACK, BLOCK, C, CHARIOTS, COLUMN, COLUMNS, FACES, FLY, FRONT, GABLE, GABLES, GENIUS, HALL_GABLE, LAMPS, MASS, PEDIMENT, PORCH, ROOFS, STAGE_ROOF, STEPS, VENT, Y, on, up, type Face, type P3, type Win, type XZ } from './stateOperaPlan';
 
-const wall = '#cbc1b0', trim = '#d7cdbb', ground = '#b6ac9b', mean = '#c2b8a7', shaft = '#aa9c89', glass = '#3b3a3b', wood = '#4a2c26', metal = '#a9aca2', rust = '#a8705a', bronze = '#3d3b37', relief = '#e5e1d6', grey = '#a49c8e', step = '#b4ada0';
+const wall = '#cbc1b0', trim = '#d7cdbb', ground = '#b6ac9b', mean = '#c2b8a7', shaft = '#c7bca8', capital = '#cfc5b2', glass = '#3b3a3b', wood = '#4a2c26', metal = '#a9aca2', rust = '#a8705a', bronze = '#3d3b37', relief = '#e2ddd2', reliefHi = '#ece8df', tymp = '#8c8477', nicheBg = '#6d665b', grey = '#a49c8e', step = '#b4ada0';
 const frame = (f: Face): Frame => ({ x: f.at[0], z: f.at[1], yaw: f.yaw });
 export const poly = (k: TowerKit, list: P3[][], c: string): void => {
   const v = list.map(up).flatMap((q) => (q.length === 3 ? [q] : [[q[0], q[1], q[2]], [q[0], q[2], q[3]]])).flat(2), g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); k.add(g, c);
@@ -26,11 +26,16 @@ function windows(k: TowerKit, f: Face): void {
   const F = frame(f), near = !k.lod;
   for (const w of f.wins) {
     if (k.lod > 1 && (w.h < 1.9 || f.kind === 'side' && w.y < 4)) continue;
-    const c = w.door ? wood : glass;
+    const niche = w.hood === 'frame' && w.top === 'oval';
+    const c = w.door ? wood : niche ? nicheBg : glass;
     if (!near) { if (w.top === 'arch' && k.lod < 2) fill(k, F, shape(w, 0, 3), w.x, 0.06, c); else plane(k, F, w.x, w.y, w.y + w.h, w.w, 0.06, c); if (k.lod < 2 && (w.hood === 'aedicule' || w.hood === 'tri')) fill(k, F, [[-w.w * 0.95, w.y + w.h + 0.5], [w.w * 0.95, w.y + w.h + 0.5], [0, w.y + w.h + 1.2]], w.x, 0.12, trim); continue; }
     fill(k, F, shape(w, w.hood === 'rays' ? 0.5 : 0.2, 6), w.x, 0.05, w.hood === 'rays' ? wall : trim);
     fill(k, F, shape(w, 0, 6), w.x, 0.09, c);
-    if (w.door) { plane(k, F, w.x, w.y + 0.5, w.y + w.h * 0.45, w.w * 0.66, 0.11, glass); fill(k, F, shape({ ...w, y: w.y + w.h * 0.6, h: w.h * 0.36, w: w.w * 0.8 }, 0, 6), w.x, 0.11, glass); }
+    if (niche) {
+      put(F, k.add(new THREE.BoxGeometry(0.32, 0.14, 0.14), relief), w.x, w.y + 0.19, 0.15);
+      put(F, k.add(new THREE.CylinderGeometry(0.28, 0.14, 0.34, 6), reliefHi), w.x, w.y + 0.42, 0.15);
+      put(F, k.add(new THREE.SphereGeometry(0.18, 7, 5), reliefHi), w.x, w.y + 0.78, 0.16);
+    } else if (w.door) { plane(k, F, w.x, w.y + 0.5, w.y + w.h * 0.45, w.w * 0.66, 0.11, glass); fill(k, F, shape({ ...w, y: w.y + w.h * 0.6, h: w.h * 0.36, w: w.w * 0.8 }, 0, 6), w.x, 0.11, glass); }
     else { plane(k, F, w.x, w.y, w.y + w.h, 0.08, 0.11, wood); if (w.h > 1.8) plane(k, F, w.x, w.y + w.h * 0.62, w.y + w.h * 0.62 + 0.08, w.w, 0.11, wood); }
     const t = w.y + w.h, box = (x: number, y0: number, y1: number, bw: number, d: number) => put(F, k.add(new THREE.BoxGeometry(bw, y1 - y0, d), trim), w.x + x, (y0 + y1) / 2, d / 2);
     if (w.hood === 'aedicule') {
@@ -84,11 +89,35 @@ function portico(k: TowerKit): void {
   const q = PEDIMENT, F: Frame = { x: C, z: q.z, yaw: 0 }, n = near ? 12 : k.lod > 1 ? 4 : 6, c = COLUMN;
   for (const x of COLUMNS) {
     k.add(new THREE.CylinderGeometry(c.r * 0.86, c.r, c.top - c.base - 0.95, n, 1, true).translate(x, (c.top - 0.95 + c.base) / 2, FRONT.columns), shaft); if (k.lod > 1) continue;
-    k.add(new THREE.CylinderGeometry(c.r * 1.45, c.r * 0.85, 0.95, near ? 8 : 4, 1, true).rotateY(near ? Math.PI / 8 : Math.PI / 4).translate(x, c.top - 0.47, FRONT.columns), grey); if (near) k.box(x, FRONT.columns, 1.15, 1.15, c.base, c.base + 0.3, shaft);
+    k.add(new THREE.CylinderGeometry(c.r * 1.45, c.r * 0.85, 0.95, near ? 8 : 4, 1, true).rotateY(near ? Math.PI / 8 : Math.PI / 4).translate(x, c.top - 0.47, FRONT.columns), capital); if (near) k.box(x, FRONT.columns, 1.15, 1.15, c.base, c.base + 0.3, shaft);
   }
   for (const e of [-1, 1]) k.box(C + e * 6.65, (z0 + FRONT.columns + 0.65) / 2, 3.4, FRONT.columns + 0.65 - z0, -k.under, c.base, near ? wall : mean);
   k.box(C, (z0 + q.z) / 2, 2 * q.body, q.z - z0, Y.frieze, q.y - 0.55, near ? wall : mean); k.box(C, (z0 + q.z) / 2 + 0.3, 2 * q.half, q.z - z0 + 0.6, q.y - 0.55, q.y, trim);
-  fill(k, F, [[-q.half, q.y], [q.half, q.y], [0, q.apex]], 0, 0.02, near ? wall : mean); if (k.lod < 2) fill(k, F, near ? [[-6.4, 18.12], [6.4, 18.12], [3.6, 18.9], [1.6, 19.5], [0.2, 20.2], [-1, 20.15], [-1.9, 19.3], [-4, 18.85]] : [[-6.2, 18.12], [6.2, 18.12], [0, 20.1]], 0, 0.1, relief);
+  fill(k, F, [[-q.half, q.y], [q.half, q.y], [0, q.apex]], 0, 0.02, near ? tymp : mean);
+  if (near) {
+    // Spojitý vysoký reliéf podle skutečné obrysové siluety sousoší ve štítu + vystouplá druhá vrstva středových postav.
+    const ridge: XZ[] = [
+      [-6.8, 0.06], [6.8, 0.06], [6.4, 0.28], [5.4, 0.46], [4.7, 0.78], [4.1, 0.74], [3.5, 0.52],
+      [2.85, 1.05], [2.4, 1.08], [1.95, 1.28], [1.4, 1.48], [0.95, 1.4], [0.55, 1.85], [0.1, 2.08],
+      [-0.45, 2.22], [-0.95, 2.15], [-1.35, 1.72], [-1.75, 1.45], [-2.15, 1.62], [-2.55, 1.32],
+      [-3.15, 0.92], [-3.7, 1.15], [-4.25, 1.08], [-4.8, 0.76], [-5.4, 0.62], [-6.1, 0.35],
+    ];
+    const baseShape = new THREE.Shape(ridge.map(([x, y]) => new THREE.Vector2(x, q.y + y)));
+    put(F, k.add(new THREE.ExtrudeGeometry(baseShape, { depth: 0.16, bevelEnabled: false }), relief), 0, 0, 0.03);
+    const core: XZ[] = [
+      [-4.6, 0.16], [4.5, 0.16], [3.8, 0.52], [2.5, 0.95], [1.3, 1.3], [0.25, 1.82],
+      [-0.55, 2.02], [-1.15, 1.78], [-1.85, 1.28], [-2.9, 0.88], [-3.9, 0.82],
+    ];
+    const coreShape = new THREE.Shape(core.map(([x, y]) => new THREE.Vector2(x, q.y + y)));
+    put(F, k.add(new THREE.ExtrudeGeometry(coreShape, { depth: 0.12, bevelEnabled: false }), reliefHi), 0, 0, 0.17);
+    put(F, k.add(new THREE.BoxGeometry(13.8, 0.16, 0.24), relief), 0, q.y + 0.08, 0.14);
+    for (const [x, y, rx, ry] of [
+      [-4.6, 0.58, 0.5, 0.26], [-2.75, 0.86, 0.52, 0.32], [-0.85, 1.48, 0.58, 0.44],
+      [0.35, 1.32, 0.52, 0.38], [1.95, 0.98, 0.55, 0.32], [4.2, 0.55, 0.55, 0.26],
+    ] as const) {
+      put(F, k.add(new THREE.SphereGeometry(1, 6, 4).scale(rx, ry, 0.16), reliefHi), x, q.y + y, 0.24);
+    }
+  } else if (k.lod < 2) fill(k, F, [[-6.2, 18.12], [6.2, 18.12], [0, 20.1]], 0, 0.1, relief);
   const z1 = q.z + 0.62, y = q.y, a = q.apex + 0.1; poly(k, [[[C - q.half, y, z1], [C, a, z1], [C, a, q.back], [C - q.half, y, q.back]], [[C, a, z1], [C + q.half, y, z1], [C + q.half, y, q.back], [C, a, q.back]]], metal);
   quads(k, [[C - q.half, y - 0.05, z1, C, a - 0.42, z1, C, a, z1, C - q.half, y + 0.05, z1], [C, a - 0.42, z1, C + q.half, y - 0.05, z1, C + q.half, y + 0.05, z1, C, a, z1]], trim);
   quads(k, [[C, a - 0.4, q.z, C, a - 0.4, z1, C - q.half, y - 0.03, z1, C - q.half, y - 0.03, q.z], [C + q.half, y - 0.03, q.z, C + q.half, y - 0.03, z1, C, a - 0.4, z1, C, a - 0.4, q.z]], mean);

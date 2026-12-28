@@ -7,7 +7,7 @@ import { frame, outset, type XZ } from './nationalTheatrePlan';
 import { AEDICULE, ANNEX, AXES, CASA, CHURCH, COURT, COURT_EAVES, FENCE, GABLE, OUTER, PAVILION, SAINTS, TOWER, TURRETS, TWINS, WEST, roofs } from './loretaPlan';
 import { rect4 } from './klementinumPlan';
 
-const field = '#ecdaa6', cream = '#f1e5c4', ochre = '#dcbe80', roof = '#8c4a38', copper = '#74a896', dark = '#3b4c46', glass = '#3a3a38', figure = '#5f594f', gold = '#d4ab46', stone = '#b3a084', rail = '#857b6c', plaster = '#e6dcc6';
+const field = '#efebdd', cream = '#f4f1e6', ochre = '#dcbe80', roof = '#8c4a38', copper = '#74a896', dark = '#3b4c46', glass = '#3a3a38', figure = '#5f594f', gold = '#d4ab46', stone = '#b3a084', rail = '#857b6c', plaster = '#e6dcc6';
 const at3 = (p: XZ, y: number): number[] => [p[0], y, p[1]];
 
 /** osmiboká plášťová stěna; `r` je vzdálenost ploch od osy */
@@ -40,13 +40,24 @@ function west(k: TowerKit): void {
   // volutový štít před věží
   { const G = GABLE, z = W.mid + 0.2, half: XZ[] = far ? [[G.wing, W.eaves], [G.half, 12.6], [G.half, G.cornice], [0, G.top]] : [[G.wing, W.eaves], [G.wing, 11.6], [3.4, 11.9], [2.75, 12.9], [G.half + 0.1, G.cornice], [G.half * 0.62, G.arch - 0.1], [0, G.top]]; const line = [...half, ...half.slice(0, -1).reverse().map(([x, y]): XZ => [-x, y])]; k.add(new THREE.ShapeGeometry(new THREE.Shape(line.map(([x, y]) => new THREE.Vector2(x, y)))).translate(cx, 0, z), cream);
     quads(k, line.slice(1).map((q, i) => { const p = line[i]; return [cx + p[0], p[1], z, cx + p[0], p[1], z - 1.2, cx + q[0], q[1], z - 1.2, cx + q[0], q[1], z]; }), ochre);
-    if (!far) { for (const e of [-1, 1]) { flat(cx + e * 1.95, W.attic, G.cap, 0.65, z + 0.08, ochre); if (near) { k.box(cx + e * 1.9, z - 0.2, 1.05, 0.9, G.cap + 0.1, G.cornice, ochre); k.add(new THREE.CircleGeometry(0.62, 9).translate(cx + e * (G.wing - 0.75), 11.6, z + 0.06), ochre); } } if (near) k.add(new THREE.ShapeGeometry(new THREE.Shape([[-1.35, 11.1], [1.35, 11.1], [1.35, 13.4], [0.9, 14.3], [0, 14.6], [-0.9, 14.3], [-1.35, 13.4]].map(([x, y]) => new THREE.Vector2(x, y)))).translate(cx, 0, z + 0.05), field); } }
+    if (!far) { for (const e of [-1, 1]) { flat(cx + e * 1.95, W.attic, G.cap, 0.65, z + 0.08, ochre); if (near) { k.box(cx + e * 1.9, z - 0.2, 1.05, 0.9, G.cap + 0.1, G.cornice, ochre); k.add(new THREE.CircleGeometry(0.62, 9).translate(cx + e * (G.wing - 0.75), 11.6, z + 0.06), ochre); } } if (near) { const panel: XZ[] = [[-1.35, 11.1], [1.35, 11.1], [1.35, 13.4], [0.9, 14.3], [0, 14.6], [-0.9, 14.3], [-1.35, 13.4]], rim: XZ[] = [[-1.55, 10.9], [1.55, 10.9], [1.55, 13.46], [1.03, 14.46], [0, 14.82], [-1.03, 14.46], [-1.55, 13.46]]; // prstenec s otvorem: dvě vrstvy 2 cm nad sebou by z dálky problikávaly
+      const points = (line: XZ[]): THREE.Vector2[] => line.map(([x, y]) => new THREE.Vector2(x, y)), frameShape = new THREE.Shape(points(rim)); frameShape.holes.push(new THREE.Path(points(panel))); k.add(new THREE.ShapeGeometry(frameShape).translate(cx, 0, z + 0.06), ochre); } } }
   // střední část je bílá se žlutými pilastry a poli oken, pavilony opačně
   if (!far) flat(cx, WEST.plinth, W.cornice, 2 * PAVILION.inner, W.mid + 0.02, cream);
   if (near) { flat(cx, low, W.plinth, 2 * PAVILION.inner, W.mid + 0.025, stone); for (const e of [-1, 1]) flat(cx + e * (PAVILION.inner + PAVILION.outer) / 2, low, W.plinth, PAVILION.outer - PAVILION.inner, W.front + 0.02, stone); }
   // hlavní římsa a atika
   for (const [x, w, z] of [[cx, 2 * PAVILION.inner, W.mid], ...[-1, 1].map((e) => [cx + e * (PAVILION.inner + PAVILION.outer) / 2, PAVILION.outer - PAVILION.inner, W.front])]) { k.box(x, z - 0.35, w + (x === cx ? 0 : 0.7), 1.8, W.cornice, W.eaves, ochre); if (x !== cx && !far) k.box(x, z - 0.35, w, 0.8, W.eaves, W.attic, cream); }
   if (far) return;
+  // nárožní pole ambitu vedle pavilonů: výklenek se sousoším na soklu a nad ním půlkruhové okno
+  for (const [x0, x1] of [[-27.8, cx - PAVILION.outer], [cx + PAVILION.outer, 28.1]]) {
+    const x = (x0 + x1) / 2, z = W.side, half = (r: number, y: number, o: number, colour: string): void => { k.add(new THREE.CircleGeometry(r, near ? 12 : 6, 0, Math.PI).translate(x, y, z + o), colour); };
+    k.box(x, z - 0.35, x1 - x0, 0.9, W.cornice, W.eaves, ochre);
+    // rámy jako prstence bez překryvu: vrstvy 2 cm nad sebou z dálky problikávaly
+    const niche = (r: number, y0: number): THREE.Vector2[] => [[-r, y0], [r, y0], ...Array.from({ length: (near ? 8 : 4) + 1 }, (_, i) => { const a = i * Math.PI / (near ? 8 : 4); return [r * Math.cos(a), 5.4 + r * Math.sin(a)]; })].map(([u, v]) => new THREE.Vector2(u, v));
+    const arch = new THREE.Shape(niche(1.4, 2.6)); arch.holes.push(new THREE.Path(niche(1.15, 2.75))); k.add(new THREE.ShapeGeometry(arch).translate(x, 0, z + 0.05), ochre);
+    k.add(new THREE.RingGeometry(1, 1.25, near ? 12 : 6, 1, 0, Math.PI).translate(x, 7.3, z + 0.05), ochre); half(1, 7.3, 0.05, glass);
+    k.box(x, z + 0.4, 1.8, 0.8, low, 2.6, stone); saint(x, 2.6, z + 0.45, 2.5); if (near) { flat(x, low, W.plinth, x1 - x0, z + 0.02, stone); for (const s of [-1, 1]) saint(x + s * 0.65, 2.6, z + 0.5, 1.6); }
+  }
   for (const e of [-1, 1]) {
     for (const s of SAINTS) { const p = s > PAVILION.inner, z = p ? W.front - 0.35 : W.mid - 0.1, y = p ? W.attic : W.attic + 0.1; if (!p) k.box(cx + e * s, z, 0.9, 0.7, W.eaves, y, cream); saint(cx + e * s, y, z, 1.95); }
     for (const [list, z] of [[AXES.pavilion, W.front], [AXES.mid, W.mid]] as const) for (const s of list) { const x = cx + e * s; if (near) { flat(x, 2.85, 5.35, 1.3, z + 0.03, ochre); flat(x, 7.55, 8.8, 1.3, z + 0.03, ochre); flat(x, 5.45, 5.75, 1.5, z + 0.1, ochre); if (z === W.mid) { flat(x, W.plinth, 9.3, 1.75, z + 0.025, field); flat(x, 6.3, 7.3, 1.15, z + 0.03, cream); } } flat(x, 3, 5.2, 1.0, z + 0.06, glass); flat(x, 7.8, 8.6, 1.0, z + 0.06, glass); }
@@ -66,6 +77,12 @@ export function loreta(k: TowerKit): void {
   for (const [a, b, h] of [[[-27.8, -8.2], [28.1, WEST.front], WEST.eaves], [[-26.3, -42.6], [-20.7, -8], 9.7], [[22, -42.6], [27.1, -7.6], 9.7], [[-20.8, -42.6], [-6, -31.4], 9.7], [[7.5, -42.6], [22.1, -31], 9.7], ...ANNEX, [[S.x0, S.z0], [S.x1, S.z1], S.eaves]] as [XZ, XZ, number][]) k.wall(rect4(a[0], b[0], a[1], b[1]).flat(), h);
   k.wall(CHURCH.plan.flat(), CHURCH.eaves);
   for (const [a, b] of FENCE.runs) k.wall(rect4(a, b, FENCE.z - 0.25, FENCE.z + 0.25).flat(), k.ground((a + b) / 2, FENCE.z) + 1);
+  // sloupky brány v balustrádě, sokly soch a sloupy portálu vystupují před hmotu průčelí
+  for (const e of [-1, 1]) {
+    const gate = WEST.axis + e * FENCE.gate;
+    k.wall(rect4(gate - 0.35, gate + 0.35, FENCE.z - 0.35, FENCE.z + 0.35).flat(), k.ground(gate, FENCE.z) + 1);
+    for (const [from, to, front, h] of [[1.08, 2.22, 3.7, 5.6], [4.95, 5.85, 3.7, 3.3]]) k.wall(rect4(WEST.axis + e * from, WEST.axis + e * to, WEST.front, front).flat(), h);
+  }
   // stěny ambitu
   quads(k, OUTER.map(([a, b, h, e]) => [...at3(a, low), ...at3(a, h), ...at3(b, e ?? h), ...at3(b, low)]), cream); quads(k, COURT.map(([a, b]) => [...at3(a, low), ...at3(a, COURT_EAVES), ...at3(b, COURT_EAVES), ...at3(b, low)]), plaster);
   for (const [a, b, h] of ANNEX) k.box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[0] - a[0], b[1] - a[1], low, h, plaster);
@@ -82,7 +99,7 @@ export function loreta(k: TowerKit): void {
   // hlavní věž
   { const p = rect4(T.x - T.half, T.x + T.half, T.z - T.half, T.z + T.half); skirt(k, p, WEST.eaves, p, T.ledge, cream); k.box(T.x, T.z, 2 * T.half + (far ? 0 : 0.4), 2 * T.half + (far ? 0 : 0.4), T.ledge - (far ? 0 : 0.3), T.ledge + 0.05, ochre); octa(k, T.x, T.z, T.r, T.ledge, T.r, T.eaves, cream);
     octa(k, T.x, T.z, T.r, T.eaves - 0.6, T.r + 0.55, T.eaves + 0.05, ochre); if (!far) octa(k, T.x, T.z, T.r + 0.18, T.ring - 0.15, T.r + 0.05, T.ring + 0.2, ochre);
-    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, put = (g: THREE.BufferGeometry, y: number, r: number, colour: string): void => { const m = k.add(g, colour); m.rotation.y = a; m.position.set(T.x + r * Math.sin(a), y, T.z + r * Math.cos(a)); }; put(new THREE.PlaneGeometry(1.05, T.spring + 0.5 - T.sill), (T.sill + T.spring + 0.5) / 2, T.r + 0.05, glass); if (far) continue; if (i % 2 === 0) { put(new THREE.CircleGeometry(T.clockR, near ? 14 : 7), T.clock, T.r + 0.06, '#262a2e'); if (near) { put(new THREE.RingGeometry(T.clockR, T.clockR + 0.14, 14), T.clock, T.r + 0.05, gold); put(new THREE.PlaneGeometry(0.1, 1.0).translate(0, 0.35, 0), T.clock, T.r + 0.09, gold); put(new THREE.CircleGeometry(0.5, 8), 17.2, T.half + 0.05, glass); } } else if (near) k.add(new THREE.ConeGeometry(0.42, 2.7, 4, 1, true).rotateY(Math.PI / 4).translate(T.x + Math.sign(Math.sin(a)) * (T.half - 0.4), T.ledge + 1.4, T.z + Math.sign(Math.cos(a)) * (T.half - 0.4)), ochre); }
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, put = (g: THREE.BufferGeometry, y: number, r: number, colour: string): void => { const m = k.add(g, colour); m.rotation.y = a; m.position.set(T.x + r * Math.sin(a), y, T.z + r * Math.cos(a)); }; put(new THREE.PlaneGeometry(1.05, T.spring + 0.5 - T.sill), (T.sill + T.spring + 0.5) / 2, T.r + 0.05, glass); if (far) continue; if (i % 2 === 0) { put(new THREE.CircleGeometry(T.clockR, near ? 14 : 7), T.clock, T.r + 0.06, '#262a2e'); put(new THREE.RingGeometry(T.clockR - 0.04, T.clockR + 0.16, near ? 14 : 7), T.clock, T.r + 0.11, gold); put(new THREE.PlaneGeometry(0.1, 1.0).translate(0, 0.38, 0), T.clock, T.r + 0.14, gold); put(new THREE.PlaneGeometry(0.14, 0.7).translate(0, 0.25, 0).rotateZ(-Math.PI * 0.6), T.clock, T.r + 0.14, gold); if (near) { for (let h = 0; h < 12; h++) put(new THREE.PlaneGeometry(0.11, 0.27).translate(0, T.clockR - 0.24, 0).rotateZ(-h * Math.PI / 6), T.clock, T.r + 0.11, gold); put(new THREE.CircleGeometry(0.5, 8), 17.2, T.half + 0.05, glass); } } else if (near) k.add(new THREE.ConeGeometry(0.42, 2.7, 4, 1, true).rotateY(Math.PI / 4).translate(T.x + Math.sign(Math.sin(a)) * (T.half - 0.4), T.ledge + 1.4, T.z + Math.sign(Math.cos(a)) * (T.half - 0.4)), ochre); }
     crown(k, T.x, T.z, T.dome, T.lantern, T.cap, T.ball, T.star, 0.36); if (near) { octa(k, T.x, T.z, 1.05, 28.35, 1.45, 28.65, dark); octa(k, T.x, T.z, 1.0, 30.25, 1.5, 30.55, dark); k.add(new THREE.CircleGeometry(0.72, 8).translate(T.x, 30.7, T.z + 1.62), gold); } }
   west(k);
   // balustráda s andílky
