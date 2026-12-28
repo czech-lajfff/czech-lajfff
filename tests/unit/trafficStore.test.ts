@@ -10,7 +10,7 @@ it('odebrání zachová pole a pořadí aut, vrátí jejich kroky a rezervace a 
   const a = spawn(), b = spawn(), c = spawn();
   const st = { edge: 2, forward: true, turn: 0, len: 20, lanes: 1, junction: true };
   const r = { car: b, node: 1, app: 1, exit: 2, lane: 0, off: 0, nodeOdo: 5, half: 3,
-    on: true, claim: false, locked: false, path: newBoxPath() };
+    on: true, claim: false, room: false, locked: false, path: newBoxPath() };
   b.route.push(st); b.res.push(r);
   const steps: RouteStep[] = [], reservations: BoxRes[] = [];
   expect(store.removeAt(1, steps, reservations)).toBe(b);

@@ -2163,7 +2163,9 @@ export class Traffic {
     }
     const canStop = boxCanStop(front, c.v);
     const mode = boxEntry(front, stopGap, span, c.len);
-    if (mode !== 'go' && (canStop || mode === 'held')) {
+    // Dlouho bez místa za křižovatkou (volné místo vždy dřív zaplní plynulejší rameno): zabrat si ho
+    const starved = mode === 'block' && canStop && c.wait >= BOX.roomClaimAfter && front < 6;
+    if (mode !== 'go' && (canStop || mode === 'held') && !starved) {
       // zastaví před křižovatkou: rezervace uvolnit (ostatní smí jet); když už nezastaví, vjede s rezervací
       this.pruneRes(c, true);
       // čeká na místo za křižovatkou: vůz, kvůli kterému (řetěz čekání, pojistka proti zacyklení)
@@ -2189,7 +2191,7 @@ export class Traffic {
         return;
       }
     }
-    if (fittedRed < Infinity) lead(fittedRed, 0, HOLD.red);
+    if (fittedRed < Infinity && !starved) lead(fittedRed, 0, HOLD.red);
     // dráhy uzlů řetězu (rezervovaná dráha platí, dokud auto nezmění pruh nebo výjezd; pak rozhodne znovu)
     const off = Math.round((c.latOffset + c.latYield) * 10) / 10;
     let lane = c.lane, same = !!head?.on;
@@ -2198,8 +2200,8 @@ export class Traffic {
       const app = this.laneKey(k.appE, k.appF), exitKey = this.laneKey(k.exit.edge, k.exit.forward);
       let r = this.resAt(c, k.node);
       if (!r) {
-        r = this.resPool.pop() ?? { car: c, node: -1, app: -1, exit: -1, lane: -1, off: 0, nodeOdo: 0, half: 0, on: false, claim: false, locked: false, path: newBoxPath() };
-        r.car = c; r.node = -1; r.on = false; r.claim = false; r.locked = false;
+        r = this.resPool.pop() ?? { car: c, node: -1, app: -1, exit: -1, lane: -1, off: 0, nodeOdo: 0, half: 0, on: false, claim: false, room: false, locked: false, path: newBoxPath() };
+        r.car = c; r.node = -1; r.on = false; r.claim = false; r.room = false; r.locked = false;
         c.res.push(r);
       }
       if (r.node !== k.node || r.app !== app || r.exit !== exitKey || r.lane !== lane || Math.abs(r.off - off) > 0.3) {
@@ -2212,6 +2214,14 @@ export class Traffic {
       k.r = r;
       lane += this.addedLanes(k.appE, k.exit.edge);
     }
+    if (starved) {
+      this.pruneRes(c);
+      for (const k of chain) { const r = k.r!; if (r.on) continue; r.claim = r.room = true; this.boxAddOnce(r); }
+      lead(front - 0.5, 0, stopWhy || HOLD.box, stopCar);
+      this.stats.boxBlocks++;
+      return;
+    }
+    for (const k of chain) k.r!.room = false;
     if (same) { this.pruneRes(c); return; }
     // změna pruhu nebo výjezdu s rezervací: znovu rozhodnout (nerezervované dráhy mimo řetěz zahodit)
     this.pruneRes(c, true);
@@ -2452,6 +2462,8 @@ export class Traffic {
     for (const o of list) {
       const oc = o.car;
       if (oc === c || o.node !== node || (!o.on && (!o.claim || inside))) continue;
+      // zábor místa za křižovatkou zdrží jen ty, kdo o stejný výjezd soupeří; křížící proud jede dál
+      if (!o.on && o.room && o.exit !== r.exit) continue;
       // stejný vjezd do stejného pruhu nebo výjezdu: pořadí řeší IDM a řazení do pruhů (zip před zúžením by jinak
       // čekal na rezervaci a naopak); z jiného pruhu do jiného výjezdu se dráhy hlídají
       if (same) { if (o.app >= 0 && o.app === r.app && (o.lane === r.lane || o.exit === r.exit)) continue; }

@@ -43,7 +43,7 @@ export function jubileeSynagogue(k: TowerKit) {
   k.box(0, -1.6, 7.3, 28.4, 14.3, 18.9, cream);
   roof(7.7, -15.9, 12.7, 18.9, 20.6);
   k.box(0, -19.1, 21.1, 7.4, LEDGE, 14.3, cream);
-  k.box(0, 15.7, 20.6, 7, LEDGE, 17.4, cream);
+  k.box(0, 15.7, 19.9, 7, LEDGE, 17.4, cream); // schovaná v hmotě věží, boky dost hluboko pod jejich lícem
 
   /** Vroubkovaná koruna: řada obloučků nad římsou od (x0, y0) k (x1, y1). */
   const crest = (x0: number, y0: number, x1: number, y1: number, z: number, step = k.lod ? 1.1 : 0.62) => {
@@ -82,23 +82,24 @@ export function jubileeSynagogue(k: TowerKit) {
     }
   };
 
-  const stripes: number[][] = [];
+  // pruhy a okna drží od stěny odstup, který hloubka na vzdálenost dané úrovně ještě rozliší
+  const stripes: number[][] = [], band = k.lod ? 0.2 : 0.035, lift = k.lod ? 0.38 : 0.035;
   for (const sign of [-1, 1]) {
     const x = sign * 8.15, x0 = x - 2.18, x1 = x + 2.18, inner = sign < 0 ? x1 : x0;
     k.box(x, 17, 4.35, 11.4, LEDGE, 16, masonry);
     if (k.lod < 2) {
       for (let y = 0.65; y < 15; y += 1.13) {
-        stripes.push([x0, FRONT + 0.015, x1, FRONT + 0.015, y, y + 0.56]);
+        stripes.push([x0, FRONT + band, x1, FRONT + band, y, y + 0.56]);
         // vnitřní bok věže před ustoupeným středem
-        if (y > LEDGE) stripes.push(sign < 0 ? [inner + 0.015, FRONT, inner + 0.015, FACE, y, y + 0.56] : [inner - 0.015, FACE, inner - 0.015, FRONT, y, y + 0.56]);
-        const face = y > LEDGE ? FACE + 0.015 : 21.58; // přízemí drží obrys OSM
+        if (y > LEDGE) stripes.push(sign < 0 ? [inner + band, FRONT, inner + band, FACE, y, y + 0.56] : [inner - band, FACE, inner - band, FRONT, y, y + 0.56]);
+        const face = y > LEDGE ? FACE + band : 21.58 + band - 0.015; // přízemí drží obrys OSM
         stripes.push(sign < 0 ? [-5.95, face, -3.75, face, y, y + 0.56] : [3.75, face, 5.95, face, y, y + 0.56]);
       }
-      windows(x, FRONT + 0.04, 2);
-      windows(sign * 4.85, FACE + 0.04, 1);
+      windows(x, FRONT + 0.04 + lift, 2);
+      windows(sign * 4.85, FACE + 0.04 + lift, 1);
       // Vstup pod obloukem mezi dvěma předstupujícími sloupy.
-      panel(x, 1.8, FRONT + 0.05, 2.1, 3.6, wood); ring(x, 3.95, FRONT + 0.05, 0, 1.05, deep, 0, Math.PI, 8);
-      panel(x, 3.75, FRONT + 0.06, 2.3, 0.4, cream);
+      panel(x, 1.8, FRONT + 0.05 + lift, 2.1, 3.6, wood); ring(x, 3.95, FRONT + 0.05 + lift, 0, 1.05, deep, 0, Math.PI, 8);
+      panel(x, 3.75, FRONT + 0.06 + lift, 2.3, 0.4, cream);
     }
     for (const dx of k.lod < 2 ? [-1.78, 1.78] : []) {
       if (k.lod < 2) {
@@ -161,11 +162,13 @@ export function jubileeSynagogue(k: TowerKit) {
     ...curve.slice(2, -2).reverse(), [half + 0.05, foot + 0.2]];
   flat(frame, FACE + 0.02, olive);
   ring(0, cy, FACE + 0.04, r, R, blue, start, span);
-  panel(0, 9.8, BACK + 0.01, 6.6, 11, blue);
+  // vrstvy v nise drží od její zadní stěny i od sebe odstup, který hloubka na vzdálenost dané úrovně rozliší
+  const recess = BACK + (k.lod ? 0.23 : 0.03);
+  panel(0, 9.8, recess + 0.01, 6.6, 11, blue);
   // Rozeta: terakotový terč s hexagramem.
-  ring(0, 10.3, BACK + 0.05, 0, 1.95, rust); ring(0, 10.3, BACK + 0.08, 0, 0.5, '#9fb0b4', 0, 2 * Math.PI, 6);
+  ring(0, 10.3, recess + 0.05, 0, 1.95, rust); ring(0, 10.3, recess + 0.08, 0, 0.5, '#9fb0b4', 0, 2 * Math.PI, 6);
   if (k.lod === 2) { tablets(); return; }
-  ring(0, 10.3, BACK + 0.09, 1.78, 2.02, gold);
+  ring(0, 10.3, recess + 0.09, 1.78, 2.02, gold);
   // Římsa štítu: vlys s obloučky pod vroubkovanou korunou.
   for (let i = 0; i + 1 < gable.length; i++) {
     const [ax, ay] = gable[i], [bx, by] = gable[i + 1];
@@ -179,14 +182,14 @@ export function jubileeSynagogue(k: TowerKit) {
   }
   tablets();
   // Trojice oken pod klikatou římsou na zadní stěně výklenku.
-  flat([[-3.2, LEDGE], [3.2, LEDGE], [3.2, 7.6], [2, 8.5], [1, 7.7], [0, 8.5], [-1, 7.7], [-2, 8.5], [-3.2, 7.6]], BACK + 0.12, pink);
+  flat([[-3.2, LEDGE], [3.2, LEDGE], [3.2, 7.6], [2, 8.5], [1, 7.7], [0, 8.5], [-1, 7.7], [-2, 8.5], [-3.2, 7.6]], recess + 0.12, pink);
   for (const x of [-1.95, 0, 1.95]) {
-    panel(x, 6.45, BACK + 0.15, 0.95, 1.5, glass); ring(x, 7.15, BACK + 0.15, 0, 0.48, glass, 0, Math.PI, 5); ring(x, 7.15, BACK + 0.17, 0.48, 0.72, cream, 0, Math.PI, 6);
+    panel(x, 6.45, recess + 0.15, 0.95, 1.5, glass); ring(x, 7.15, recess + 0.15, 0, 0.48, glass, 0, Math.PI, 5); ring(x, 7.15, recess + 0.17, 0.48, 0.72, cream, 0, Math.PI, 6);
   }
   for (let i = 0; i < 6 && k.lod === 0; i++) {
     const a = i * Math.PI / 3 + Math.PI / 2, b = a + 2 * Math.PI / 3, dx = Math.cos(b) - Math.cos(a), dy = Math.sin(b) - Math.sin(a);
     k.add(new THREE.PlaneGeometry(1.6 * Math.hypot(dx, dy), 0.13).rotateZ(Math.atan2(dy, dx))
-      .translate(0.8 * (Math.cos(a) + Math.cos(b)), 10.3 + 0.8 * (Math.sin(a) + Math.sin(b)), BACK + 0.11), gold);
+      .translate(0.8 * (Math.cos(a) + Math.cos(b)), 10.3 + 0.8 * (Math.sin(a) + Math.sin(b)), recess + 0.11), gold);
   }
   // Přízemí: tři podkovy na sloupech, modrozlatý pás a balkon s hvězdami v poli.
   for (const x of [-2.3, 0, 2.3]) {

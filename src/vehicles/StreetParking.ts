@@ -202,6 +202,20 @@ function reach(cars: ArrayLike<number>): [number, number, number, number] {
   return [b[0] - 3, b[1] - 3, b[2] + 3, b[3] + 3];
 }
 
+/** poloha místa z jeho klíče */
+const spotOf = (key: string): [number, number] => { const i = key.indexOf(','); return [+key.slice(0, i) / 10, +key.slice(i + 1) / 10]; };
+/** leží některý bod do `m` metrů od obdélníku aut dlaždice? */
+const touches = ({ box: [x0, z0, x1, z1] }: TileCars, points: readonly (readonly [number, number])[], m = 0): boolean =>
+  points.some(([x, z]) => x >= x0 - m && x <= x1 + m && z >= z0 - m && z <= z1 + m);
+
+/** laky jako lineární barvy: převod řetězce při každé přestavbě stál přes desetinu jejího času */
+const PAINTS = new Map<string, THREE.Color>();
+const paintOf = (css: string): THREE.Color => {
+  let c = PAINTS.get(css);
+  if (!c) PAINTS.set(css, c = new THREE.Color(css));
+  return c;
+};
+
 export class StreetParking {
   readonly mesh: THREE.Mesh;
   private geo = new THREE.BufferGeometry();
@@ -401,7 +415,10 @@ export class StreetParking {
     if (keys.size) {
       const ids = new Set<number>();
       for (const k of keys) ids.add(idOf(k));
+      // míst je v načteném okolí přes deset tisíc; prochází se jen dlaždice, u kterých nějaké vozidlo je
+      const spots = [...keys].map(spotOf);
       for (const t of this.tiles.values()) {
+        if (!touches(t, spots)) continue;
         const a = t.cars;
         for (let i = 0; i < a.length; i += 3) if (ids.has(slotId(a[i], a[i + 1]))) {
           const x = a[i], z = a[i + 1], h = a[i + 2], spec = BODY_SPECS[parkedLook(x, z).body];
@@ -416,7 +433,9 @@ export class StreetParking {
           const l = grid.get(c); if (l) l.push(k); else grid.set(c, [k]);
         }
       }
+      const around = used.map(({ x, z }) => [x, z] as const);
       for (const t of this.tiles.values()) {
+        if (!touches(t, around, 10)) continue;
         const a = t.cars;
         for (let i = 0; i < a.length; i += 3) {
           const l = grid.get(cell(a[i], a[i + 1]));
@@ -437,7 +456,9 @@ export class StreetParking {
     this.freed = freed;
     const freedIds = new Set<number>();
     for (const k of freed) freedIds.add(idOf(k));
+    const freedSpots = [...freed].map(spotOf);
     for (const t of this.tiles.values()) {
+      if (!t.excl && !touches(t, freedSpots)) continue;
       const a = t.cars, excl: string[] = [];
       if (freed.size) for (let i = 0; i < a.length; i += 3) if (freedIds.has(slotId(a[i], a[i + 1]))) excl.push(slotKey(a[i], a[i + 1]));
       if (excl.join(';') !== t.excl) this.setCollision(t, freed);
@@ -557,7 +578,7 @@ export class StreetParking {
           this.seat(t, i);
           const y = t.top[i / 3];
           this.pose.makeRotationFromEuler(this.angles.set(t.pitch[i / 3], a[i + 2], t.roll[i / 3], 'YXZ')).setPosition(a[i], y, a[i + 1]);
-          if (source.add(look.body, this.pose, this.color.set(look.color), Infinity, parkedPlate(a[i], a[i + 1]))) {
+          if (source.add(look.body, this.pose, this.color.copy(paintOf(look.color)), Infinity, parkedPlate(a[i], a[i + 1]))) {
             this.close.push({ x: a[i], y, z: a[i + 1], body: look.body });
             closeAt.push(a[i + 2]);
             continue;
@@ -587,7 +608,7 @@ export class StreetParking {
       const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = rotation.setFromMatrix4(matrix.makeRotationFromEuler(angles)).elements;
       const look = parkedLook(x, z);
       contactShade.add(x, y, z, h, BODY_SPECS[look.body]);
-      this.color.set(look.color);
+      this.color.copy(paintOf(look.color));
       const pr = this.color.r, pg = this.color.g, pb = this.color.b;
       const mp = m.pos, mn = m.nrm, mc = m.col, paint = m.paint;
       for (let v = 0, w = 0; v < m.verts * 3; v += 3, w++) {

@@ -34,7 +34,7 @@ import type { GroundProbe } from './ultra/ultraMotion';
 import { personFeatures, simplePalette } from './features';
 import { linear } from './okLab';
 import { streetPalette } from './streetColors';
-import { KNIT, type Wear } from './wear';
+import { KNIT, type HeadWear, type Wear } from './wear';
 import type { RiderPole } from './ultra/ultraRiders';
 import { avatarDims, BONE, type AvatarDims } from '../player/avatarPose';
 import { bodyBalls, lensSolid, NearView, NEAR_REACH, nearSolid, nearStep, type BodyBall } from './nearFade';
@@ -182,21 +182,22 @@ function dataTexture(width: number, height: number): THREE.DataTexture {
   return t;
 }
 
-let figureCache: THREE.BufferGeometry[][] | null = null;
+const figureCache: THREE.BufferGeometry[][] = [];
 /**
- * Zdrojové geometrie archetypů [archetyp][LOD] (sdílené všemi vykreslovači, např. venku a v interiéru; BatchedMesh
- * si data zkopíruje). Stavba trvá desítky ms, proto jednou za běh.
+ * Zdrojové geometrie archetypu [LOD] (sdílené všemi vykreslovači, např. venku a v interiéru; BatchedMesh si data
+ * zkopíruje). Stavba všech trvá stovky ms, proto jednou za běh a masky až při prvním použití.
  */
-export function figureGeometries(): THREE.BufferGeometry[][] {
-  if (!figureCache) {
-    figureCache = ARCHETYPES.map((_, i) => ([0, 1, 2] as Lod[]).map((l) => {
-      const g = compactGeometry(l ? buildFigure(i, l) : roundFigure(i));
-      g.userData.shared = true;
-      return g;
-    }));
-  }
-  return figureCache;
+function figureRow(arch: number): THREE.BufferGeometry[] {
+  return figureCache[arch] ??= ([0, 1, 2] as Lod[]).map((l) => {
+    const g = compactGeometry(l ? buildFigure(arch, l) : roundFigure(arch));
+    g.userData.shared = true;
+    return g;
+  });
 }
+/** všechny archetypy [archetyp][LOD] */
+export const figureGeometries = (): THREE.BufferGeometry[][] => ARCHETYPES.map((_, a) => figureRow(a));
+/** maska (Mikuláš, anděl, čert, čarodějnice): většinu roku ji nikdo nemá */
+const costume = (arch: number): boolean => !!cutParts(ARCHETYPES[arch].cut).tall;
 
 let roundCache: THREE.BufferGeometry[][] | null = null;
 /** jen Ultra: tvarované ruce, u lidí v čepici i zaoblená čepice a tlumená barva [archetyp][LOD] */
@@ -221,7 +222,7 @@ const STYLE_ROOM = 18000;
 export function dressedFigure(arch: number, lod: Lod, hair?: HairStyle): THREE.BufferGeometry {
   // nejhrubší úroveň má vlasy jen pod zimní čepicí, viz `styledFigure`
   const own = hair && (lod < 2 || cutParts(ARCHETYPES[arch].cut).cap) ? buildFigure(arch, lod, hair, true) : null;
-  const g = withExtras(arch, own ?? roundCapGeometries()[arch][lod] ?? figureGeometries()[arch][lod], roundShape(arch), lod === 2);
+  const g = withExtras(arch, own ?? roundCapGeometries()[arch][lod] ?? figureRow(arch)[lod], roundShape(arch), lod === 2);
   own?.dispose();
   return compactGeometry(g);
 }
@@ -395,7 +396,7 @@ export class PeopleRenderer {
     });
     this.fadeDepth = fading; this.material = main; this.nearMaterial = close; this.depthMaterial = depth;
 
-    const geos = figureGeometries();
+    const geos = ARCHETYPES.map((_, a) => (costume(a) ? [] : figureRow(a)));
     let v = 0, idx = 0;
     const unique = new Map(geos.flat().map((g) => [geometryKey(g), g]));
     for (const g of unique.values()) { v += g.attributes.position.count; idx += g.index!.count; }
@@ -840,6 +841,8 @@ export class PeopleRenderer {
   /** Ultra má zaoblené čepice i u jednoduchých postav; ostatní úrovně drží původní geometrii */
   private setRoundCaps(on: boolean): void {
     if (on && !this.roundGeo) {
+      // Ultra staví zaoblené sítě všech archetypů najednou, masky proto doplní i tady
+      for (let a = 0; a < ARCHETYPES.length; a++) this.addCostume(a);
       const own = this.styles.map((q) => styledFigure(q.arch, q.hair, true)), sets = roundCapGeometries().concat(own);
       this.room(sets.flat(), 0);
       const added = sets.map((row) => row.map((q) => this.pool.add(q)));
@@ -867,11 +870,32 @@ export class PeopleRenderer {
   }
 
   /**
+   * Postaví nejvýš jednu dosud chybějící masku s pokrývkou hlavy z `heads`; vrací, jestli stavěl. První maska každého druhu
+   * trvá jednotky až desítky ms a celá parta přichází najednou, proto se v den masek chystají po jedné za snímek.
+   */
+  prepareCostume(heads: readonly HeadWear[]): boolean {
+    if (!heads.length) return false;
+    const next = ARCHETYPES.findIndex((a, i) => !this.plainGeo[i].length && heads.includes(cutParts(a.cut).tall!));
+    if (next >= 0) this.addCostume(next);
+    return next >= 0;
+  }
+
+  /** doplní do dávky masku, kterou konstruktor vynechal (řádek se plní na místě, aby platil i pro `geo`) */
+  private addCostume(arch: number): void {
+    const row = this.plainGeo[arch];
+    if (row.length) return;
+    const all = figureRow(arch), source = ([0, 1, 2] as Lod[]).map((l) => (this.fewer ? reducedArchetype(arch, l) : arch));
+    this.room(all.filter((_, l) => source[l] === arch), STYLE_ROOM);
+    row.push(...source.map((a, l) => (a === arch ? this.pool.add(all[l]) : this.plainGeo[a][l])));
+  }
+
+  /**
    * Řádek geometrií člověka: jednoduchá postava má stejný účes jako podrobná (`personFeatures`), jinak by se při přiblížení
    * v Ultra změnil. Bez WEBGL_multi_draw (`fewerGeometries`) zůstává účes těla, každá další geometrie by byla draw call.
    */
   private rowFor(look: PersonAppearance): number {
     const arch = look.arch, own = BODIES[ARCHETYPES[arch].body].hair;
+    this.addCostume(arch);
     if (this.fewer || look.palette[PART.HAIR] === look.palette[PART.SKIN]) return arch;
     const { hair } = personFeatures(arch, look.scale, look.palette, look.wear);
     if (hair === own) return arch;

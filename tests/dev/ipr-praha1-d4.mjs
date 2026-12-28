@@ -34,13 +34,14 @@ async function inspect(page, { key, active }) {
       const ray = new Ray(center.clone().addScaledVector(direction, -.5), direction);
       let front = 0, back = 0;
       for (const [geometry, first, n] of parts) {
-        const { position } = geometry.attributes, index = geometry.index.array;
+        const position = window.iprLodView(geometry.attributes.position), index = geometry.index.array;
+        const limit = position === geometry.attributes.position ? 1e-6 : 9e-4; // blok LOD: krok 1/32 m
         for (let i = first; i < first + n; i += 3) {
           a.fromBufferAttribute(position, index[i]);
           v.fromBufferAttribute(position, index[i + 1]);
           w.fromBufferAttribute(position, index[i + 2]);
-          if (ray.intersectTriangle(a, v, w, true, hit) && hit.distanceToSquared(center) < 1e-6) front++;
-          if (ray.intersectTriangle(a, w, v, true, hit) && hit.distanceToSquared(center) < 1e-6) back++;
+          if (ray.intersectTriangle(a, v, w, true, hit) && hit.distanceToSquared(center) < limit) front++;
+          if (ray.intersectTriangle(a, w, v, true, hit) && hit.distanceToSquared(center) < limit) back++;
         }
       }
       return { front, back };

@@ -149,6 +149,8 @@ export interface BoxRes {
   on: boolean;
   /** auto před křižovatkou čeká déle než BOX.claimAfter: auta z jiných vjezdů, která čekají kratší dobu, ho pustí */
   claim: boolean;
+  /** zábor kvůli místu za křižovatkou (BOX.roomClaimAfter): zdrží jen auta se stejným výjezdem */
+  room: boolean;
   /** rezervovaná spolu s bližší křižovatkou řetězu (blízké uzly): platí do odjezdu, auto mezi uzly znovu nerozhoduje */
   locked: boolean;
   path: BoxPath;

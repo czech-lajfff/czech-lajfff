@@ -352,7 +352,8 @@ export function piecePool(mask: RiverMask, poly: number[], segs: number[][]): nu
   for (const s of segs) {
     const [ax, az, bx, bz] = s;
     const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-    if (l2 < 1e-9) continue;
+    // Rozhoduje jen úsečka blíž než 9 m: vzdálenější se vyřadí podle obdélníku, bez počítání vzdálenosti.
+    if (l2 < 1e-9 || (ax < bx ? cx < ax - 9 || cx > bx + 9 : cx < bx - 9 || cx > ax + 9) || (az < bz ? cz < az - 9 || cz > bz + 9 : cz < bz - 9 || cz > az + 9)) continue;
     const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / l2));
     const d = Math.hypot(cx - ax - dx * t, cz - az - dz * t);
     if (d < best) { best = d; bs = s; }

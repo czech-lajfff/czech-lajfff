@@ -1,0 +1,47 @@
+/**
+ * Krátké sjezdy, které v uzlu OSM navazují na mostovku, ale obecný výškový profil je tam posadil na zem
+ * (schod 2 až 5 m). Jejich konec se zvedne na desku, která v uzlu už stojí. Stavějí se proto až po ostatních
+ * úsecích. Hodnota: uzel a volitelně dosah v metrech od něj, kde začíná cesta pod sjezdem; dál se profil nemění,
+ * jinak by ji deska zahradila.
+ */
+export const DECK_JOINS = new Map<number, readonly [x: number, z: number, reach?: number]>([
+  // Barrandovský most: Modřanská a pěšina pod sjezdy
+  [26226904, [-964, 5478, 34]],
+  [4087937, [-1062, 5272, 36]],
+  [26226911, [-1061, 5315]],
+  // most Barikádníků: pod sjezdem a cyklostezkou vede cesta (a dál Povltavská)
+  [209267110, [1723, -2968, 34]],
+  [4595182, [1732, -2956]],
+  [144072824, [1714, -2996, 11]],
+]);
+
+type Join = readonly [x: number, z: number, reach?: number];
+
+/** konec lomené čáry `p` u uzlu spoje: 0 první, 1 poslední vrchol, jinak undefined */
+function joinEnd(p: ArrayLike<number>, [x, z]: Join): 0 | 1 | undefined {
+  const n = p.length / 2, a = Math.hypot(p[0] - x, p[1] - z), b = Math.hypot(p[2 * n - 2] - x, p[2 * n - 1] - z);
+  return Math.min(a, b) > 2 ? undefined : a <= b ? 0 : 1;
+}
+
+/** vzdálenost od začátku čáry, ve které musí mít profil vrchol, aby se zvednutí nepřelilo za dosah */
+export function joinBreak(p: ArrayLike<number>, length: number, join: Join): number | undefined {
+  const end = joinEnd(p, join), reach = join[2];
+  return end === undefined || reach === undefined || reach >= length ? undefined : end ? length - reach : reach;
+}
+
+/** upraví výšky vrcholů `p` tak, aby konec u uzlu navázal na desku v tomto místě; `cum` = vzdálenosti po ose */
+export function joinDeck(p: ArrayLike<number>, cum: number[], heights: number[], join: Join,
+  deckAt: (x: number, z: number) => number | null): void {
+  const n = heights.length, end = joinEnd(p, join), length = cum[n - 1];
+  if (end === undefined || !length) return;
+  const at = end ? n - 1 : 0, target = deckAt(p[2 * at], p[2 * at + 1]);
+  if (target === null) return;
+  const reach = Math.min(join[2] ?? length, length);
+  const from = cum.map((s) => Math.abs(s - cum[at]));
+  // výška, na kterou zvednutí plynule dosedne
+  let anchor = heights[n - 1 - at];
+  for (let i = 1; i < n; i++) if ((from[i - 1] - reach) * (from[i] - reach) <= 0 && from[i] !== from[i - 1])
+    anchor = heights[i - 1] + (heights[i] - heights[i - 1]) * (reach - from[i - 1]) / (from[i] - from[i - 1]);
+  for (let i = 0; i < n; i++) if (from[i] <= reach + 1e-6)
+    heights[i] = Math.max(heights[i], target + (anchor - target) * from[i] / reach);
+}

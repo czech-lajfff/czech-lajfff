@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planeCrashSpot, vehicleExit } from '../../src/vehicles/vehicleExit';
+import { drivenSaveSpot, planeCrashSpot, vehicleExit } from '../../src/vehicles/vehicleExit';
 import { Collision } from '../../src/world/Collision';
 
 const pos = { x: 0, y: 7, z: 0 };
@@ -73,5 +73,20 @@ describe('havárie letadla', () => {
       freeSpot: () => null,
     }, 7, 8);
     expect(spot).toEqual({ x: 7, z: 8, swimY: -1 });
+  });
+});
+
+describe('uložení za jízdy vlastním autem', () => {
+  const car = { owned: true, pos: { x: 100, y: 7, z: -50 }, heading: 0, spec: { radius: 1 } };
+
+  it('uloží hráče vedle vozu, ne na místě nástupu', () => {
+    expect(drivenSaveSpot(empty, car)).toEqual({ x: 102, y: 7, z: -50, heading: 0 });
+  });
+
+  it('cizí vůz, chůze, voda ani místo bez výstupu polohu nemění', () => {
+    expect(drivenSaveSpot(empty, { ...car, owned: false })).toBeUndefined();
+    expect(drivenSaveSpot(empty, null)).toBeUndefined();
+    expect(drivenSaveSpot({ ...empty, groundAt: () => wet }, car)).toBeUndefined();
+    expect(drivenSaveSpot({ ...empty, resolve: () => ({ ...clear, hit: true }) }, car)).toBeUndefined();
   });
 });

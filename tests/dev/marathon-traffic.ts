@@ -23,7 +23,7 @@ for (const [name, km, minute] of [['Podolí', 21.1, 623], ['nábřeží E. Bene�
       const ctx = {
         scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
         world: { onTileLoaded: [], onTileUnloaded: [], tiles: { has: () => true, keys: () => [][Symbol.iterator](), get: () => ({}) } },
-        time: { hour: 10, minute: 0 }, collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0 }, player: { pos: new THREE.Vector3(p.x, 0, p.z), mode: 'none' },
+        terrain: { isPortalCut: () => false }, time: { hour: 10, minute: 0 }, collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0 }, player: { pos: new THREE.Vector3(p.x, 0, p.z), mode: 'none' },
         audio: { context: null, muted: false, volumes: { effects: 1 }, siren: () => {}, stopSiren: () => {} }, hud: { notify: () => {} },
       } as unknown as GameCtx;
       ctx.camera.position.set(p.x, 2, p.z);

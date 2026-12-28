@@ -12,6 +12,7 @@ import { esc, ram, zakazaneSlovo } from './sablona.mjs';
 import { uvodni } from './uvodni.mjs';
 import { nacti, novinky } from './novinky.mjs';
 import { nactiStav, stav } from './stav.mjs';
+import { nactiPodobne, podobne } from './podobne.mjs';
 
 const tady = dirname(fileURLToPath(import.meta.url));
 const vystup = resolve(process.argv.slice(2).find((x) => !x.startsWith('--')) ?? join(tady, 'vystup'));
@@ -30,6 +31,7 @@ s.novinkyHotove = dny.length > 0;
 const cislaStavu = nactiStav(resolve(process.env.STAV ?? join(tady, 'data')));
 s.podrobnaPlochaPrahyProcent = cislaStavu.plochaProcent;
 const cti = (f) => readFileSync(join(tady, f), 'utf8');
+const projekty = nactiPodobne(join(tady, 'data/podobne-projekty.json'));
 const verze = createHash('sha256').update(cti('web.css') + cti('web.js')).digest('hex').slice(0, 8);
 
 /** Doplní {{značky}}, neznámá značka sestavení zastaví. */
@@ -95,6 +97,7 @@ stranky.push({ cs: cs.koren, en: en.koren }, { cs: cs.soukromiUrl, en: en.soukro
 
 if (s.novinkyHotove) stranky.push(novinky({ dny, md: new MarkdownIt({ html: false }), s, texty, verze, zapis, zapisSoubor: (f, text) => writeFileSync(join(vystup, f), text) }));
 stranky.push(stav({ data: cislaStavu, s, texty, verze, zapis }));
+stranky.push(podobne({ data: projekty, s, texty, verze, zapis }));
 if (s.dokumentaceHotova) stranky.push(...(await import('./dokumentace-prevod.mjs')).dokumentace({ zdroj, koren: join(tady, '..'), s, texty: { cs, en }, verze, zapis }));
 
 const alt = (d) => `<xhtml:link rel="alternate" hreflang="cs" href="${s.web}${d.cs}"/><xhtml:link rel="alternate" hreflang="en" href="${s.web}${d.en}"/>`;

@@ -1,0 +1,276 @@
+{
+  "skupiny": [
+    {
+      "id": "cesko",
+      "nazev": {
+        "cs": "České a pražské projekty",
+        "en": "Czech & Prague projects"
+      },
+      "projekty": [
+        {
+          "nazev": "Streets of Prague",
+          "popis": {
+            "cs": "Celá 3D Praha v prohlížeči jako retro městská akce z ptačí perspektivy (i pohled z ulice a VR) z dat IPR Praha a DTM, Three.js/WebGPU, open source (AGPL-3.0).",
+            "en": "Full 3D Prague driving sandbox in a top-down retro city action style (plus street view and VR) built from IPR Praha & DTM data in Three.js/WebGPU (AGPL-3.0)."
+          },
+          "odkazy": {
+            "web": "https://streetsofprague.com",
+            "hrat": "https://play.streetsofprague.com",
+            "github": "https://github.com/jonasjancarik/streets-of-prague"
+          }
+        },
+        {
+          "nazev": "Prague by Bike",
+          "popis": {
+            "cs": "3D centrum Prahy v prohlížeči z otevřených dat města — jízda na kole přes Karlův most a ulice s tramvajemi podle jízdního řádu.",
+            "en": "Browser 3D central Prague cycling experience built from open city data, featuring Charles Bridge, facades, and scheduled trams."
+          },
+          "odkazy": {
+            "web": "https://prague-by-bike.pages.dev/"
+          }
+        },
+        {
+          "nazev": "GTA Praha",
+          "popis": {
+            "cs": "Otevřená 3D Praha z dat IPR Praha a OSM na open-source enginu Worldhood (chůze, auto, kolo, koloběžka).",
+            "en": "Open 3D Prague built from IPR Praha and OSM data on the open-source Worldhood engine (walking, driving, cycling, scooter)."
+          },
+          "odkazy": {
+            "web": "https://gtapraha.online/"
+          }
+        },
+        {
+          "nazev": "HrejBrno 2",
+          "popis": {
+            "cs": "520 km² Brna a okolí v Three.js/WebGPU z 3D modelu města, ČÚZK a OSM se šalinami podle jízdních řádů IDS JMK a 39 misemi.",
+            "en": "520 km² of Brno and surroundings in Three.js/WebGPU from city 3D models, ČÚZK and OSM, with IDS JMK trams and 39 missions."
+          },
+          "odkazy": {
+            "web": "https://www.hrejbrno.cz/"
+          }
+        },
+        {
+          "nazev": "BRNO: City Stories",
+          "popis": {
+            "cs": "Veřejná alfa 3D Brna (432 km²) ve WebGL s volným pohybem, řízením, reálným počasím, dopravou i podporou VR.",
+            "en": "Public WebGL alpha of 3D Brno (432 km²) with free roam, driving, live weather, traffic, and VR support."
+          },
+          "odkazy": {
+            "web": "https://ing-karl-brno-city-stories.docile-mite-4340.chatgpt.site/"
+          }
+        },
+        {
+          "nazev": "Tiny Prague",
+          "popis": {
+            "cs": "Low-poly 3D WebGL mapa celé Prahy s živými polohami PID (včetně metra v reálné hloubce) z dat OSM, ČÚZK a PID.",
+            "en": "Low-poly 3D WebGL map of all of Prague with live PID transit positions (including metro at real depth) from OSM, ČÚZK and PID."
+          },
+          "odkazy": {
+            "web": "https://tinyprague.cz/"
+          }
+        },
+        {
+          "nazev": "Urbevia — Praha",
+          "popis": {
+            "cs": "3D mapa pražského metra, tramvají a lanovek podle jízdních řádů.",
+            "en": "3D map of Prague's metro, trams, and funiculars running on live timetables."
+          },
+          "odkazy": {
+            "web": "https://urbevia.com/en/czech-republic/prague"
+          }
+        },
+        {
+          "nazev": "Tatra T3 — pražské tramvaje",
+          "popis": {
+            "cs": "Open-source (AGPL-3.0) simulátor řízení tramvaje Tatra T3 v 3D Praze v Three.js z dat OSM, IPR Praha, ČÚZK a PID GTFS.",
+            "en": "Open-source (AGPL-3.0) Tatra T3 tram driving simulator in 3D Prague built with Three.js from OSM, IPR Praha, ČÚZK and PID GTFS."
+          },
+          "odkazy": {
+            "web": "https://sim.8b.cz/"
+          }
+        },
+        {
+          "nazev": "Den na magistrále",
+          "popis": {
+            "cs": "3D centrum Prahy (Muzeum až Nuselský most) v Three.js/WebGL 2 s dopravou ze simulace SUMO a tramvajemi z PID.",
+            "en": "3D central Prague (Muzeum to Nuselský Bridge) in Three.js/WebGL 2 with SUMO traffic simulation and PID trams."
+          },
+          "odkazy": {
+            "web": "https://lukascervenka1.github.io/Praha-semafory/"
+          }
+        },
+        {
+          "nazev": "Simulátor ostravské tramvaje",
+          "popis": {
+            "cs": "3D simulátor tramvajové sítě DPO v Ostravě postavený v Three.js.",
+            "en": "3D simulator of Ostrava's DPO tram network built in Three.js."
+          },
+          "odkazy": {
+            "web": "https://jancizrman.github.io/ostrava-tram-sim/"
+          }
+        },
+        {
+          "nazev": "Stín nad Starým Městem",
+          "popis": {
+            "cs": "3D prohlížečová hra v centru Prahy z dat OSM, IPR Praha, ROPID/PID a Open-Meteo, i pro více hráčů.",
+            "en": "Browser 3D game in central Prague built from OSM, IPR Praha, ROPID/PID and Open-Meteo, including multiplayer."
+          },
+          "odkazy": {
+            "web": "https://pavelvedral1994-crypto.github.io/praha-hra-web/"
+          }
+        },
+        {
+          "nazev": "Slop Pardubice",
+          "popis": {
+            "cs": "Centrum Pardubic v Three.js/WebGPU (MIT; chůze, kolo, auto, let) inspirované Slop New York.",
+            "en": "Downtown Pardubice in Three.js/WebGPU (MIT; walk, bike, drive, fly), inspired by Slop New York."
+          },
+          "odkazy": {
+            "web": "https://selakavon.github.io/slop-pardubice/"
+          }
+        }
+      ]
+    },
+    {
+      "id": "svet",
+      "nazev": {
+        "cs": "Zahraniční 3D světy",
+        "en": "International 3D city worlds"
+      },
+      "projekty": [
+        {
+          "nazev": "Ride a bike through New York",
+          "popis": {
+            "cs": "3D jízda na kole po Manhattanu v prohlížeči, která odstartovala prosincovou vlnu 3D měst.",
+            "en": "Browser 3D bike ride through Manhattan that sparked the December wave of 3D city worlds."
+          },
+          "odkazy": {
+            "web": "https://bikenyc.netlify.app/"
+          }
+        },
+        {
+          "nazev": "Ride Around SF",
+          "popis": {
+            "cs": "3D San Francisco v prohlížeči na koloběžce nebo pěšky s přivoláním robotaxi a záznamem GPX.",
+            "en": "3D San Francisco on scooter or on foot, with robotaxi rides and GPX route recording."
+          },
+          "odkazy": {
+            "web": "https://ridearoundsf.com/"
+          }
+        },
+        {
+          "nazev": "Slop New York",
+          "popis": {
+            "cs": "3D Manhattan v Three.js/WebGPU, který rozjel komunitní vlnu „slop cities“.",
+            "en": "3D Manhattan in Three.js/WebGPU that kicked off the community \"slop cities\" wave."
+          },
+          "odkazy": {
+            "web": "https://mrdoob.github.io/slop-newyork/"
+          }
+        },
+        {
+          "nazev": "Volan",
+          "popis": {
+            "cs": "Simulátor jízdy po reálných silnicích celého Slovinska s živým počasím.",
+            "en": "Driving simulator across the real road network of all of Slovenia with live weather."
+          },
+          "odkazy": {
+            "web": "https://volan.xtrslab.com/"
+          }
+        },
+        {
+          "nazev": "3DCITY.LIVE",
+          "popis": {
+            "cs": "3D města Cáchy, Düsseldorf a Utrecht z otevřených dat s živým počasím a reálnými jízdními řády.",
+            "en": "3D Aachen, Düsseldorf, and Utrecht built from open data with live weather and transit timetables."
+          },
+          "odkazy": {
+            "web": "https://3dcity.live/"
+          }
+        },
+        {
+          "nazev": "Worldhood",
+          "popis": {
+            "cs": "Open-source 3D městské hřiště pro Helsinky, Espoo a Tampere (na jeho enginu stojí i GTA Praha).",
+            "en": "Open-source 3D city playground for Helsinki, Espoo, and Tampere (the engine behind GTA Praha)."
+          },
+          "odkazy": {
+            "web": "https://worldhood.org/"
+          }
+        },
+        {
+          "nazev": "Jerusalem 3D",
+          "popis": {
+            "cs": "3D Jeruzalém v Three.js z otevřených dat — průzkum na kole nebo v letu.",
+            "en": "3D Jerusalem in Three.js from open data — explore by bike or flying."
+          },
+          "odkazy": {
+            "web": "https://jerusalem3d.com/"
+          }
+        },
+        {
+          "nazev": "Ride Around Singapore",
+          "popis": {
+            "cs": "Open-source jízda na kole 3D Singapurem v prohlížeči.",
+            "en": "Open-source 3D cycling experience through Singapore in the browser."
+          },
+          "odkazy": {
+            "web": "https://singaride.com/"
+          }
+        }
+      ]
+    },
+    {
+      "id": "katalogy",
+      "nazev": {
+        "cs": "Katalogy a komunitní mapy",
+        "en": "Directories & community maps"
+      },
+      "projekty": [
+        {
+          "nazev": "roamhere.org",
+          "popis": {
+            "cs": "Otevřená světová mapa a katalog prohlížečových 3D měst.",
+            "en": "Open world map and directory of browser-based 3D cities."
+          },
+          "odkazy": {
+            "web": "https://roamhere.org/",
+            "github": "https://github.com/ivo/roamhere"
+          }
+        },
+        {
+          "nazev": "World Sims (terrablocks.de)",
+          "popis": {
+            "cs": "Katalog prohlížečových 3D simulací reálných měst z celého světa (Czech LajFFF už je zapsaný).",
+            "en": "Directory of real-world browser 3D city simulations worldwide (Czech LajFFF is listed here)."
+          },
+          "odkazy": {
+            "web": "https://terrablocks.de/worldsims",
+            "karta": "https://terrablocks.de/worldsims/sim/3a35b02b5c6d1921"
+          }
+        },
+        {
+          "nazev": "Awesome Slop Cities",
+          "popis": {
+            "cs": "Komunitní seznam a mapa prohlížečových 3D měst s náhledy.",
+            "en": "Community-curated list and map of browser 3D cities with screenshots."
+          },
+          "odkazy": {
+            "web": "https://zz85.github.io/slop-cities/",
+            "github": "https://github.com/zz85/slop-cities"
+          }
+        },
+        {
+          "nazev": "Town Portals",
+          "popis": {
+            "cs": "Experiment propojující jednotlivé prohlížečové 3D světy portály mezi městy.",
+            "en": "Experiment connecting individual browser 3D city worlds via cross-city portals."
+          },
+          "odkazy": {
+            "github": "https://github.com/wzs/town-portals"
+          }
+        }
+      ]
+    }
+  ]
+}

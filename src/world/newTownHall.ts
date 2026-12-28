@@ -12,12 +12,14 @@ const wood = '#453b34', dark = '#2c2723', glass = '#3a3f45', grille = '#c9c8c2',
 export interface Frame { x: number; z: number; yaw: number }
 
 const box = (x: number, z: number, hx: number, hz: number): XZ[] => [[x - hx, z - hz], [x + hx, z - hz], [x + hx, z + hz], [x - hx, z + hz]];
+/** hrubší úrovně se kreslí stovky metrů daleko, kde hloubka nerozliší ani 20 cm: díly před stěnou tam odstoupí dál (pod půl pixelu) */
+const clear = (k: TowerKit, out: number): number => (k.lod && out >= 0.02 ? out + 0.2 : out);
 /** díl v rovině stěny: x doprava, y nahoru, z ven */
 export const put = (f: Frame, m: THREE.Mesh, u = 0, y = 0, out = 0): void => {
   m.rotation.y = f.yaw; m.position.set(f.x + u * Math.cos(f.yaw) + out * Math.sin(f.yaw), y, f.z - u * Math.sin(f.yaw) + out * Math.cos(f.yaw));
 };
-export const plane = (k: TowerKit, f: Frame, u: number, y0: number, y1: number, w: number, out: number, c: string): void => put(f, k.add(new THREE.PlaneGeometry(w, y1 - y0), c), u, (y0 + y1) / 2, out);
-export const fill = (k: TowerKit, f: Frame, path: XZ[], u: number, out: number, c: string): void => put(f, k.add(new THREE.ShapeGeometry(new THREE.Shape(path.map(([x, y]) => new THREE.Vector2(x, y)))), c), u, 0, out);
+export const plane = (k: TowerKit, f: Frame, u: number, y0: number, y1: number, w: number, out: number, c: string): void => put(f, k.add(new THREE.PlaneGeometry(w, y1 - y0), c), u, (y0 + y1) / 2, clear(k, out));
+export const fill = (k: TowerKit, f: Frame, path: XZ[], u: number, out: number, c: string): void => put(f, k.add(new THREE.ShapeGeometry(new THREE.Shape(path.map(([x, y]) => new THREE.Vector2(x, y)))), c), u, 0, clear(k, out));
 /** jehlany a báně: prstence [poloměr, výška] */
 function rings(k: TowerKit, x: number, z: number, list: [number, number][], n: number, c: string, metal = 0): void {
   for (let i = 0; i + 1 < list.length; i++) k.add(new THREE.CylinderGeometry(list[i + 1][0], list[i][0], list[i + 1][1] - list[i][1], n, 1, true).rotateY(Math.PI / n).translate(x, (list[i][1] + list[i + 1][1]) / 2, z), c, metal);

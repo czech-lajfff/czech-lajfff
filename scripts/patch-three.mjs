@@ -23,8 +23,21 @@ export const MORPH_PATCHES = [
   ['morphTextures.delete( geometry );', 'morphTextures.delete( morphKey );'],
 ];
 
+/** Poloviční čísla bez Float16Array leží v `HalfArray` (src/world/halfArray.ts); three by je jinak nahrál jako celá. */
+export const HALF_PATCHES = [
+  [`type = gl.HALF_FLOAT;
+
+		} else if ( array instanceof Uint16Array ) {`, `type = gl.HALF_FLOAT;
+
+		} else if ( array.isHalfArray ) {
+
+			type = gl.HALF_FLOAT; // HalfArray
+
+		} else if ( array instanceof Uint16Array ) {`],
+];
+
 /** provede úpravy; už upravený zdroj nechá, neznámou verzi nebo jiný tvar zdroje nepustí potichu */
-export function patchThree(code, version, patches = [...EXTENSION_PATCHES, ...MORPH_PATCHES]) {
+export function patchThree(code, version, patches = [...EXTENSION_PATCHES, ...MORPH_PATCHES, ...HALF_PATCHES]) {
   if (version !== THREE_VERSION) throw new Error(`Úpravy three jsou ověřené pro ${THREE_VERSION}, nainstalovaná je ${version}: zkontroluj scripts/patch-three.mjs.`);
   for (const [from, to] of patches) {
     if (code.includes(to) && !code.includes(from)) continue; // opakovaný npm install

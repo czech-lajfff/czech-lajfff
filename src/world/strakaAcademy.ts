@@ -1,4 +1,5 @@
 // Strakova akademie, Václav Roštlapil. Pohled z Letné a ze zahrady viz docs/visuals/dalka-dominanty.md.
+import { NIGHT_MODEL_PANE } from './shopRooms';
 import { Color } from 'three';
 import { strakaFront } from './strakaFront';
 import { COVER } from './roofDetails';
@@ -20,7 +21,8 @@ function shell(g: PortalMesh, base: number, tile?: [number, number]): PortalMesh
   return {
     setColor: c => g.setColor(c),
     tri: (a, b, c) => g.tri(a, b, c),
-    vert: (x, y, z, nx, ny, nz) => tile ? g.vert(x, y, z, nx, ny, nz, ...tile, 1)
+    vert: (x, y, z, nx, ny, nz, u, v, code, span) => tile ? g.vert(x, y, z, nx, ny, nz, ...tile, 1)
+      : code === NIGHT_MODEL_PANE ? g.vert(x,y,z,nx,ny,nz,u,v,code,span)
       : g.vert(x, y, z, nx, ny, nz, x * nz - z * nx, y - base, 0),
   };
 }

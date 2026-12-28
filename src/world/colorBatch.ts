@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { halfAttribute } from './halfArray';
 
 /**
  * Sdílené depth materiály stínového průchodu podle druhu objektu. Bez nich three.js kreslí všechny vrhače stínu
@@ -54,7 +55,7 @@ export class ColorBatch {
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.customDepthMaterial = shadowDepth.batched;
-    if (HALF) this.mesh.userData.packedColor = true;
+    this.mesh.userData.packedColor = true;
   }
 
   /** připraví místo pro geometrii, která přijde za běhu: zvětšení dávky by ji nahrálo do karty celou znovu */
@@ -134,9 +135,6 @@ export class ColorBatch {
   setGeometry(id: number, geometryId: number): void { if (this.mesh.getGeometryIdAt(id) !== geometryId) this.mesh.setGeometryIdAt(id, geometryId); }
 }
 
-/** Float16Array mají prohlížeče od roku 2025; bez něj zůstávají barvy ve Float32. */
-const HALF = typeof (globalThis as { Float16Array?: unknown }).Float16Array === 'function';
-
 /**
  * three.js překládá jiný program pro barvu se čtyřmi složkami (USE_COLOR_ALPHA). Prázdná dávka barvu ještě nemá,
  * přeložila by se bez alfy a s první geometrií znovu za běhu. Po dobu `compile` proto dostane zástupný atribut.
@@ -171,15 +169,15 @@ export function packGeometry(geo: THREE.BufferGeometry, color?: THREE.Color): TH
   const normal = new THREE.BufferAttribute(new Int8Array(n * 4), 4, true);
   for (let i = 0; i < n; i++) setNormal(normal, i, source.getX(i), source.getY(i), source.getZ(i));
   out.setAttribute('normal', normal);
-  const size = HALF ? 4 : 3, values = new Float32Array(n * size), col = geo.attributes.color;
+  const values = new Float32Array(n * 4), col = geo.attributes.color;
   for (let i = 0; i < n; i++) {
-    const o = i * size;
+    const o = i * 4;
     values[o] = color ? color.r : col ? col.getX(i) : 1;
     values[o + 1] = color ? color.g : col ? col.getY(i) : 1;
     values[o + 2] = color ? color.b : col ? col.getZ(i) : 1;
-    if (HALF) values[o + 3] = 1;
+    values[o + 3] = 1;
   }
-  out.setAttribute('color', HALF ? new THREE.Float16BufferAttribute(values, 4) : new THREE.BufferAttribute(values, 3));
+  out.setAttribute('color', halfAttribute(values, 4));
   if (geo.index) out.setIndex(geo.index);
   else out.setIndex(Array.from({ length: n }, (_, i) => i));
   return out;

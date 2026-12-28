@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { Ray, Vector3 } from 'three';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const url = gameUrl();
 url.searchParams.set('quality', 'medium');
@@ -50,7 +51,7 @@ async function snapshot(page) {
       }));
       const lod = b.lod[0], id = b.lodTiles.find(l => l.key === key).ids[0];
       const r = lod.getGeometryRangeAt(lod.getGeometryIdAt(id));
-      const p = lod.geometry.attributes.position.array.subarray(3*r.vertexStart, 3*(r.vertexStart+r.vertexCount));
+      const p = window.iprLodSlice(lod.geometry.attributes.position, r.vertexStart, r.vertexCount);
       const idx = lod.geometry.index.array.subarray(r.indexStart, r.indexStart+r.indexCount);
       result[key] = [near, await inspect([[p, Uint32Array.from(idx, i => i-r.vertexStart)]])];
     }
@@ -134,6 +135,7 @@ async function check(mode) {
   const active = full || retry;
   const small = { width: 480, height: 270 };
   const page = await browser.newPage({ viewport: full ? { width: 1280, height: 720 } : small, locale: 'cs-CZ' });
+  await installIprLodProbe(page);
   const errors = [], expected = new Set(), requests = [0,0];
   const until = (fn,arg) => page.waitForFunction(fn,arg,{ timeout: 55_000*T });
   page.on('pageerror', e => errors.push(e.message));

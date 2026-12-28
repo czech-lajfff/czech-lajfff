@@ -12,6 +12,7 @@ import { bindSkatepark } from '../world/SkateparkLayer';
 import { WasteJob } from '../activities/wasteJob';
 import { loadServices } from '../data/services';
 import { litIndicator } from '../vehicles/carLights';
+import { drivenSaveSpot } from '../vehicles/vehicleExit';
 import { FireCall } from '../missions/FireCall';
 import { ServiceDuty, type DutyKind } from '../missions/ServiceDuty';
 import { signOnStance } from '../missions/signOnStance';
@@ -1375,7 +1376,7 @@ export class Game implements GameCtx {
         return hits.length ? Math.max(0, (length - hits[0].distance - 0.15) / length) : 1;
       };
     }
-    this.city.lamps.waitForPortals(this.roads.ready);
+    this.city.lamps.waitForPortals(this.roads.settled(), this.roads.ready);
     this.rig.cameraObstacles = (x, z, radius) => {
       const out = this.parking.cameraObstaclesNear(x, z, radius);
       const near = (px: number, pz: number, reach: number) => (px - x) ** 2 + (pz - z) ** 2 <= reach * reach;
@@ -1496,7 +1497,7 @@ export class Game implements GameCtx {
     this.duty.register(this.police);
     this.phone.extraApps.push({ id: 'police', icon: '🚓', get label() { return t('police.title'); }, open: () => this.openPhoneDialog((onClose) => this.police.menu(onClose)) });
     this.custody = new PoliceCustody(this, this.interiors, this.jobs, this.loadServices,
-      () => this.roads.ready, () => this.roads.graph, () => this.save(), edge => this.roads.traffic.eventClosed(edge), () => this.working);
+      () => this.roads.settled(), () => this.roads.graph, () => this.save(), edge => this.roads.traffic.eventClosed(edge), () => this.working);
     this.arrestPatrol = new ArrestPatrolScene(this, () => {
       const wanted = this.wanted.state;
       return this.custody.reportStreetFight({ wantedLevel: wanted.level, role: wanted.incidentRole, offence: wanted.kind, fled: this.arrestPatrol.fled,
@@ -2221,7 +2222,7 @@ export class Game implements GameCtx {
       heading = save.heading;
       this.roads.courier.stats = save.jobs.stats.courier;
       this.missions.taxiStats = save.jobs.stats.taxi;
-      if (save.jobs.interrupted) this.hud.notify(t('mission.interrupted'), 'info');
+      if (save.jobs.interrupted) this.hud.notify(t('mission.interrupted'), 'info', 9000);
       this.places.lucky = save.lucky;
       this.economy.money = save.money;
       this.economy.log.splice(0, this.economy.log.length, ...(save.wallet ?? []));
@@ -2328,13 +2329,13 @@ export class Game implements GameCtx {
     const ride = save?.jobs.taxiRide;
     const missingTaxi = ride?.vehicle.own && (!ownCar || save?.ownCar?.stranded || save?.ownCar?.relocated);
     const resumeTaxi = (tunnel: boolean) => {
-      if (ride && (missingTaxi || !this.taxi.restoreRide(ride, tunnel))) this.hud.notify(t('mission.interrupted'), 'info');
+      if (ride && (missingTaxi || !this.taxi.restoreRide(ride, tunnel))) this.hud.notify(t('mission.interrupted'), 'info', 9000);
     };
     if (save?.tunnel) {
       const { id, vehicle } = save.tunnel;
       // Nástup do vlastního vozu může sám vyvolat zápis ještě před obnovou cestujících.
       this.restoringTaxi = !!ride;
-      void this.roads.ready.then(() => {
+      void this.roads.settled().then(() => {
         if (this.outdoorsOnFoot && Math.hypot(this.player.pos.x - sx, this.player.pos.z - sz) < 0.6 &&
             (!ride?.vehicle.own || (!missingTaxi && vehicle === 'car' && ownCar?.bore?.id === id &&
               Math.hypot(ownCar.pos.x - sx, ownCar.pos.z - sz) < 0.1)))
@@ -2422,7 +2423,7 @@ export class Game implements GameCtx {
 
   private async autoWorld(): Promise<AutoWorld | null> {
     const [graph, food] = await Promise.all([
-      this.roads.ready.catch(() => null),
+      this.roads.settled(),
       fetch(dataPath + 'food-places.json').then(r => r.ok ? r.json() : null).then(readFoodPlaces).catch(() => null),
     ]);
     return graph && food ? { graph, food, transit: this.transit } : null;
@@ -3590,6 +3591,7 @@ export class Game implements GameCtx {
     const current = this.vehicles.current;
     const kind = current?.maintenance || current?.externalModel ? undefined : current?.kind;
     let s = this.safeSpot;
+    const driven = this.outdoors && !bore ? drivenSaveSpot(this.collision, current) : undefined;
     if (balloon) {
       const { x, z } = balloon.state;
       s = { x, z, heading: balloon.heading, y: this.terrain.heightAt(x, z) };
@@ -3603,6 +3605,8 @@ export class Game implements GameCtx {
       s = { x, y, z, heading: h };
     } else if (serviceSpot) {
       s = serviceSpot;
+    } else if (driven) {
+      s = driven;
     } else if ((bore || this.outdoorsOnFoot) && Number.isFinite(this.player.pos.x + this.player.pos.y + this.player.pos.z)) {
       const { pos: { x, y, z }, heading } = this.player;
       s = { x, y, z, heading };
@@ -3858,8 +3862,12 @@ export class Game implements GameCtx {
     this.settingsMenu.close();
     // zavřená karta uprostřed letu nepřijde o postup: během něj se neukládá
     this.save();
-    const { startFlight } = await import('../benchmark/flight');
-    startFlight(this);
+    try {
+      const { startFlight } = await loadLate(() => import('../benchmark/flight'));
+      startFlight(this);
+    } catch {
+      this.hud.notify(t('ui.lateLoadFailed'), 'bad');
+    }
   }
 
   /** stav před průletem; vrácená funkce obnoví polohu, čas, počasí i nastavení */

@@ -673,6 +673,16 @@ export function iprCollisionTop(roof: IprRoof, osmTop: number): number | undefin
   return top > osmTop + 0.05 ? top : undefined;
 }
 
+/**
+ * Táž mez z neosazených zaměřených ploch, když se usazení vynechá (nízký detail): vrchol krytiny
+ * usazení nezvyšuje, liší se nejvýš o okraj ořízlý mimo obrys OSM.
+ */
+export function iprSurveyTop(faces: IprFace[], osmTop: number): number | undefined {
+  let top = -Infinity;
+  for (const f of faces) if (f.kind === 1) for (const p of f.points) top = Math.max(top, p[1]);
+  return top > osmTop + 0.05 ? top : undefined;
+}
+
 /** Udrží zaměřené plochy uvnitř obrysu OSM. Zbylý pás krytiny dosadí podle nejbližšího okraje. */
 export function fitIprRoof(rec: BuildingRec, faces: IprFace[], base: number): IprRoof | null {
   const roof = fitRoof(rec, faces, base);

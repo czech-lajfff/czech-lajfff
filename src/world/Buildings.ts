@@ -5,7 +5,7 @@ import { stripCuller } from './buildingStrips';
 import { SHOP_ENTRANCE, SHOP_MAX_BAYS, SHOP_PACK_FULL_FLAG, SHOP_PACK_MIN, SHOP_PACK_TAG, SHOP_HOME, SHOP_WINDOW } from './shopFrontPlan';
 import { openRooms, shopNow } from './shopHours';
 import { LAZANSKY, palaceLights } from './lazanskyPalace';
-import { DINING_PANE, MODEL_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
+import { DINING_PANE, MODEL_PANE, NIGHT_MODEL_PANE, SOFT_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
 import { hiddenCapEnd } from './roofCapRange';
 import { FlatRoofBatch } from './FlatRoofBatch';
 import { releaseUploadedAttribute } from '../render/releaseBatch';
@@ -563,6 +563,10 @@ ${ORDINARY_WALLS}
   }
 }
 bool modelPane = vFac.y < 0.0 && abs(vFac.z - (${f1(MODEL_PANE)})) < 0.1;
+bool nightModelPane = false;
+${nightOnly(`
+nightModelPane = vFac.y < 0.0 && abs(vFac.z - (${f1(NIGHT_MODEL_PANE)})) < 0.1;
+modelPane = modelPane || nightModelPane;`)}
 if (modelPane) {
   // Obnovit krok snapFacade i u výkladců. Nepatrná chyba interpolace mění hash uvnitř tabule.
   float bi = floor(vFac.x + 0.5), fl = floor(-vFac.y - 0.5), len = floor(vWal.z * 20.0 + 0.5) * 0.05;
@@ -570,10 +574,19 @@ if (modelPane) {
   float r = bh(gPane);
   glass = 1.0;
   isWin = 1.0;
-  diffuseColor.rgb = ${GLASS_DAY_GLSL} + ${GLASS_VARIES.toFixed(3)} * r;
-  if (fl <= 4.0) diffuseColor.rgb += vec3(0.035, 0.05, 0.065);
+  if (!nightModelPane) {
+    diffuseColor.rgb = ${GLASS_DAY_GLSL} + ${GLASS_VARIES.toFixed(3)} * r;
+    if (fl <= 4.0) diffuseColor.rgb += vec3(0.035, 0.05, 0.065);
+  }
   ${nightOnly(`float shopFront = step(fl, 0.5), frame = 0.0;
-  ${paneLighting}`)}
+  ${paneLighting}
+  // kasárna: rozsvícená nejvýš asi třetina, teple a tlumeně, ať je vidět rám i příčky; výklady v přízemí ještě slaběji.
+  // gRoom = 2 nechá sklu denní tmavou barvu, takže svítí jen záře.
+  if (nightModelPane && bi > ${f1(SOFT_PANE - 0.5)}) {
+    lit = step(1.0 - min(uLit.x, 0.3), r) * (fl < 1.5 ? 0.12 : 0.28 + 0.1 * r2);
+    litCol = fl < 1.5 ? vec3(1.0, 0.55, 0.22) : vec3(1.0, 0.62, 0.27);
+    if (lit > 0.0) gRoom = 2.0;
+  }`)}
 }
 if (vFac.y < 0.0 && abs(vFac.z - (${f1(DINING_PANE)})) < 0.1) {
   vec3 room = diningRoom(vec2(vFac.x, -1.0 - vFac.y), 1.0, 0.0);
@@ -592,6 +605,7 @@ if (glass > 0.0 && (vFac.y > 0.0 || modelPane)) {
   vec2 tilt = paneTilt(gPane);
   vec3 paneN = normalize(normal + side * tilt.x + up * tilt.y);
   float reflection = glass * glassMirror(night, 1.0 - saturate(abs(dot(paneN, geometryViewDir))));
+  if (modelPane && gRoom > 1.5) reflection *= 0.3; // tlumené okno kasáren: odraz oblohy by záři vybělil
 #ifdef USE_ENVMAP
   // Ultra: v okně je vidět obloha a protější domy
   outgoingLight = mix(outgoingLight, getIBLRadiance(geometryViewDir, paneN, max(0.04, uPaneRough)), reflection);

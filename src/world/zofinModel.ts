@@ -20,6 +20,8 @@ class Facades {
     const poly = (p: Point[], d: number, col: string) => {
       let out = this.colors.get(col);
       if (!out) this.colors.set(col, out = []);
+      // v hrubších úrovních hloubka na dálku centimetry nerozliší, díly před stěnou odstoupí dál
+      if (this.k.lod && d >= 0.02) d += 0.2;
       // Všechny útvary jsou konvexní, body jdou v rovině líce proti směru hodinových ručiček.
       const put = ([u, y]: Point) => out.push(x + u * c + d * s, y, z - u * s + d * c);
       for (let i = 1; i < p.length - 1; i++) { put(p[0]); put(p[i]); put(p[i + 1]); }
@@ -36,11 +38,11 @@ class Facades {
       if (this.k.lod) { panel(u, w, y, y + h, 0.045, GLASS); return; }
       const shape = arched ? arch : panel;
       shape(u, w + 0.31, y - 0.1, y + h + 0.18, 0.045, CREAM);
-      shape(u, w, y, y + h, 0.06, GLASS);
+      shape(u, w, y, y + h, 0.085, GLASS);
       panel(u, w + 0.43, y - 0.17, y - 0.06, 0.10, CREAM);
-      panel(u, 0.085, y, y + h - 0.045, 0.075, FRAME);
-      panel(u, w, y + h * 0.66, y + h * 0.66 + 0.075, 0.075, FRAME);
-      if (h > 3.5) for (const sign of [-1, 1]) panel(u + sign * w * 0.26, 0.06, y, y + h - w * 0.49, 0.075, FRAME);
+      panel(u, 0.085, y, y + h - 0.045, 0.12, FRAME);
+      panel(u, w, y + h * 0.66, y + h * 0.66 + 0.075, 0.12, FRAME);
+      if (h > 3.5) for (const sign of [-1, 1]) panel(u + sign * w * 0.26, 0.06, y, y + h - w * 0.49, 0.12, FRAME);
     };
     return { panel, poly, window };
   }

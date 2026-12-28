@@ -94,9 +94,12 @@ try {
       // Oba konce hřebene IPR 84959 v geometrii workeru i po výměně většího bloku.
       const key = '-1,0', { mesh, range } = window.iprLodBlock(key);
       for (const [rx, rz] of [[-263.4, 341.2], [-259, 356]]) {
-        const has = (p, start = 0, count = p.count) => {
+        const has = (raw, start = 0, count = raw.count) => {
+          const p = window.iprLodView(raw);
+          // blok LOD ukládá vrcholy po 1/32 m: odchylka nejvýš půl kroku v každé ose
+          const limit = p === raw ? .001 : .028;
           for (let i = start; i < start + count; i++)
-            if (Math.hypot(p.getX(i) - rx, p.getY(i) - 16.3, p.getZ(i) - rz) < .001) return true;
+            if (Math.hypot(p.getX(i) - rx, p.getY(i) - 16.3, p.getZ(i) - rz) < limit) return true;
           return false;
         };
         if (!g.buildings.tiles.get(key).meshes.some(m => has(m.geometry.attributes.position))

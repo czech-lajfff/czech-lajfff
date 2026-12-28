@@ -1,3 +1,4 @@
+import { NIGHT_MODEL_PANE } from '../../src/world/shopRooms';
 import { PASSAGE_PLASTER } from '../../src/world/passageShape';
 import { letnaPoint as pt } from '../../src/world/letnaSteps';
 import { Collision } from '../../src/world/Collision';
@@ -23,7 +24,7 @@ it('vyhlídka Letenského zámečku vystupuje nad štít i v přehledu', () => {
     expect(Math.max(...heights)).toBeCloseTo(base + 15.59);
     expect(heights.some(y => Math.abs(y - base - 12.88) < .001)).toBe(true);
   }
-  expect(near.extra.every((v, i) => v === [...PASSAGE_PLASTER, 0, 0][i % 4])).toBe(true);
+  expect(near.extra.every((v, i) => near.extra[i - i % 4 + 2] === NIGHT_MODEL_PANE || v === [...PASSAGE_PLASTER, 0, 0][i % 4])).toBe(true);
   expect(far.extra.every((v, i) => v === [0, -2, 1, 0][i % 4])).toBe(true);
   expect(far.index.length).toBeLessThan(near.index.length);
 });

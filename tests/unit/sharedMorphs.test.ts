@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { EXTENSION_PATCHES, MORPH_PATCHES, patchThree, THREE_VERSION } from '../../scripts/patch-three.mjs';
+import { EXTENSION_PATCHES, HALF_PATCHES, MORPH_PATCHES, patchThree, THREE_VERSION } from '../../scripts/patch-three.mjs';
 
 type Update = (object: unknown, geometry: THREE.BufferGeometry, program: unknown) => void;
 
@@ -51,7 +51,7 @@ describe('sdílená textura morfů', () => {
     expect(version).toBe(THREE_VERSION);
     expect(JSON.parse(readFileSync('package.json', 'utf8')).dependencies.three).toBe(THREE_VERSION);
     const built = patchThree(readFileSync('node_modules/three/build/three.module.js', 'utf8'), version);
-    for (const [, to] of [...EXTENSION_PATCHES, ...MORPH_PATCHES]) expect(built).toContain(to);
+    for (const [, to] of [...EXTENSION_PATCHES, ...MORPH_PATCHES, ...HALF_PATCHES]) expect(built).toContain(to);
     expect(patchThree(built, version)).toBe(built);
   });
 

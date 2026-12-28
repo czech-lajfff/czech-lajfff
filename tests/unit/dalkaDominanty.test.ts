@@ -1,3 +1,4 @@
+import { NIGHT_MODEL_PANE } from '../../src/world/shopRooms';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
@@ -37,7 +38,7 @@ it('tři báně Strakovy akademie mají i v přehledu stejný plášť bez oken 
     const far = buildLodGeometry(simplifyLodList([{ b: rec, base: 6, tx: -2, tz }], 400))!;
     expect(near.position.slice(0, far.position.length)).toEqual(far.position);
     expect(near.color.slice(0, far.color.length)).toEqual(far.color);
-    expect(near.extra.every((v, i) => i % 4 !== 2 || v === 0 || v === COVER.copper)).toBe(true);
+    expect(near.extra.every((v, i) => i % 4 !== 2 || v === 0 || v === COVER.copper || v === NIGHT_MODEL_PANE)).toBe(true);
     expect(far.extra.every((v, i) => v === [-2, tz, 1, 0][i % 4])).toBe(true);
     const support = buildWalkableRoofSupport(info)!;
     expect(Math.max(...support.filter((_, i) => i % 3 === 1))).toBeCloseTo(height + 6);

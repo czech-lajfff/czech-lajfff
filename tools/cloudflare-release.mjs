@@ -35,9 +35,13 @@ export function headersFile(headers, fingerprints) {
     '/assets/*',
     immutable,
     ...fingerprints.flatMap((f) => [`/data/${f}/*`, immutable]),
+    // Cloudflare komprimuje jen vyjmenované typy a model/gltf-binary mezi nimi není. application/wasm je binární
+    // typ ze seznamu; GLTFLoader čte bajty a na typ se nedívá.
+    '/*.glb',
+    '  Content-Type: application/wasm',
     '',
   ].join('\n');
-  const rules = 2 + fingerprints.length;
+  const rules = 3 + fingerprints.length;
   if (rules > LIMITS.headerRules) throw new Error(`_headers má ${rules} pravidel, limit je ${LIMITS.headerRules}.`);
   const long = text.split('\n').find((line) => line.length > LIMITS.headerLine);
   if (long) throw new Error(`Řádek _headers má ${long.length} znaků, limit je ${LIMITS.headerLine}.`);

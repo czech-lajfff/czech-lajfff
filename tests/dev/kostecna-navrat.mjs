@@ -7,6 +7,7 @@ import { decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const file = 't_-1_-1.bin', key = '-1,-1';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -85,7 +86,7 @@ async function snapshot({ key,wall }) {
       const index = Uint32Array.from(m.index.array.subarray(first,first+length),i => i-start);
       if (index.some(i => i >= count)) throw Error('Index mimo rozsah.');
       const slice = a => a.array.slice(start*a.itemSize,(start+count)*a.itemSize);
-      const position = slice(m.attributes.position), mesh = { position,index };
+      const position = window.iprLodSlice(m.attributes.position, start, count), mesh = { position,index };
       hashes.push(await Promise.all([position,index,slice(m.attributes.normal),slice(m.attributes.color)].map(digest)));
       const faces = triangles(mesh);
       const result = gableSection(mesh,wall);
@@ -239,6 +240,7 @@ async function run() {
       url.searchParams.set('quality','medium');
       if (forced) url.searchParams.set('multidraw','0');
       const page = await browser.newPage({ viewport: { width:1280,height:720 },locale:'cs-CZ' });
+      await installIprLodProbe(page);
       const slot = ['31','32'].includes(name) ? Number(name) : null;
       const body = slot ? withoutSlot(bytes,slot) : Buffer.from(bytes);
       if (name === 'hash') body[body.length-1] ^= 1;

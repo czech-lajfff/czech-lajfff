@@ -17,13 +17,17 @@ const FROM = 'public/people-ultra', TO = 'public/people-light';
 const BODIES = ['man', 'woman'];
 /** cíl trojúhelníků dílu; kůže se počítá po skrytí toho, co zakrývá letní oblečení */
 const TARGET: Record<string, number> = {
-  skin: 3000, eyes: 200, brows: 48, lashes: 120, tee: 1100, jeans: 700, shorts: 380, skirt: 500, shoes: 900,
+  skin: 3000, eyes: 200, brows: 48, lashes: 120, tee: 1100, jeans: 700, shorts: 380, skirt: 500, shoes: 850,
   'hair-short': 1000, 'hair-crop': 900, 'hair-long': 1700, 'hair-bob': 1700, 'hair-ponytail': 1900, 'hair-bun': 1610,
 };
 /** celá kůže i s tím, co letní oblečení skryje (kreslí se v plavkách) */
 const MOST: Record<string, number> = { man: 3648, woman: 3788 };
 /** tvář a ruce jsou blízko kamery: odchylka tvaru se tam počítá tolikrát větší; lebku zakrývají vlasy */
-const FACE = 5, SCALP = 2.6, HAND = 1.6, NECK = 2.4;
+const FACE = 5, SCALP = 2.6, HAND = 1.6, NECK = 2.4, ELBOW = 3;
+/** ruce se zjednodušují zvlášť: ve společném rozpočtu kůže na ně zbylo tak málo, že prsty byly zubaté */
+const HAND_TRIS = 500;
+/** kolik z rozpočtu kůže připadalo na obě ruce před oddělením: zbytek těla zůstává stejně jemný */
+const HANDS_BEFORE = 340;
 const WEIGHT = { normal: 0.25, uv: 1, bone: 0.35, morph: 3, meta: 1 };
 
 type Attr = THREE.BufferAttribute;
@@ -34,6 +38,27 @@ function face(p: Attr, i: number, eye: readonly number[]): number {
   const s = THREE.MathUtils.smoothstep, y = p.getY(i) - eye[1];
   const ear = s(Math.abs(p.getX(i)), 0.066, 0.074) * s(y, -0.08, -0.06) * (1 - s(y, 0.03, 0.05));
   return Math.max(0.6 * ear, s(p.getZ(i), eye[2] - 0.05, eye[2] - 0.01) * s(y, -0.13, -0.1) * (1 - s(y, 0.025, 0.06)));
+}
+
+/**
+ * Loket se ohýbá: co je v klidu rovná paže s dlouhými trojúhelníky, je v ohybu zub. Kůže paže se proto u kloubu
+ * počítá zvětšená; zvětšení plynule slábne, skoková hranice sama dělala na předloktí hrany.
+ */
+function elbow(g: THREE.BufferGeometry, body: UltraBodyData, pos: Float32Array): void {
+  const p = attr(g, 'position')!, bone = attr(g, 'skinIndex')!, share = attr(g, 'skinWeight')!, v = new THREE.Vector3(), j = new THREE.Vector3(), w = new THREE.Vector3();
+  for (const side of ['L', 'R'] as const) {
+    const arm = new Set<number>([BONE[`${side}_UPPER_ARM`], BONE[`${side}_FOREARM`]]);
+    j.fromArray(body.bones[BONE[`${side}_FOREARM`]]);
+    for (let i = 0; i < p.count; i++) {
+      let a = 0;
+      for (let c = 0; c < 4; c++) if (arm.has(bone.getComponent(i, c))) a += share.getComponent(i, c);
+      const d = v.fromBufferAttribute(p, i).distanceTo(j);
+      if (a === 0 || d >= 0.35) continue;
+      const k = (ELBOW - 1) * Math.min(1, a) * (1 - THREE.MathUtils.smoothstep(d, 0.05, 0.35));
+      v.sub(j).multiplyScalar(k);
+      w.fromArray(pos, i * 3).add(v).toArray(pos, i * 3);
+    }
+  }
 }
 
 /** poloha pro výpočet chyby: hlava zvětšená od krku, ruce od zápěstí */
@@ -107,20 +132,62 @@ function neckline(g: THREE.BufferGeometry, index: number[], eye: readonly number
   return Uint8Array.from({ length: p.count }, (_, i) => (rim.has(at(i)) && p.getY(i) > eye[1] - 0.3 && Math.abs(p.getX(i)) < 0.13 ? 1 : 0));
 }
 
+/**
+ * Vlasy bez proužků: síť účesu je z několika dlouhých pramenů a z některých po zjednodušení zbyl jen pruh široký pár
+ * milimetrů, který vedle tváře trčí a kreslí se jako samostatná čára. Vypouští se celý pramen, ne jednotlivé trojúhelníky.
+ */
+function loose(g: THREE.BufferGeometry, index: number[]): number[] {
+  const p = attr(g, 'position')!, at = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i), key = (i: number) => at(i).toArray().map((x) => Math.round(x * 1e5)).join();
+  const up = new Map<string, string>(), root = (k: string): string => { const q = up.get(k); if (q === undefined) return k; const r = root(q); up.set(k, r); return r; };
+  for (let t = 0; t < index.length; t += 3) for (const c of [1, 2]) { const a = root(key(index[t])), b = root(key(index[t + c])); if (a !== b) up.set(b, a); }
+  const strands = new Map<string, number[]>();
+  for (let t = 0; t < index.length; t += 3) { const k = root(key(index[t])); strands.set(k, [...(strands.get(k) ?? []), t]); }
+  const out: number[] = [];
+  for (const list of strands.values()) {
+    // střední šířka = dvojnásobek plochy lomeno délkou okraje
+    let area = 0, rim = 0;
+    const edges = new Map<string, [number, number, number]>();
+    for (const t of list) {
+      const [a, b, c] = [at(index[t]), at(index[t + 1]), at(index[t + 2])];
+      area += b.sub(a).cross(c.sub(a)).length() / 2;
+      for (let e = 0; e < 3; e++) { const i = index[t + e], j = index[t + (e + 1) % 3], k = [key(i), key(j)].sort().join('|'), had = edges.get(k); edges.set(k, [i, j, had ? had[2] + 1 : 1]); }
+    }
+    for (const [i, j, n] of edges.values()) if (n === 1) rim += at(i).distanceTo(at(j));
+    if (!(2 * area / rim < 0.006)) for (const t of list) out.push(index[t], index[t + 1], index[t + 2]);
+  }
+  return out;
+}
+
+/** Kůže rozdělená na pravou ruku, levou ruku a zbytek; vrcholy na švu zůstávají, ať se díly po zjednodušení nerozejdou.
+ * Šev je 3 cm nad zápěstím: přímo v zápěstí se v póze ukazoval jako schod. */
+function splitHands(g: THREE.BufferGeometry, index: Uint32Array, body: UltraBodyData, fixed: Uint8Array): { tris: Uint32Array[]; rest: Uint32Array; lock: Uint8Array } {
+  const p = attr(g, 'position')!, sides = (['L_HAND', 'R_HAND'] as const).map((n) => body.bones[ultraBone(n)]), out: number[][] = [[], [], []];
+  const side = (i: number) => sides.findIndex((h) => Math.sign(h[0]) === Math.sign(p.getX(i)) && p.getY(i) < h[1] + 0.03 && Math.abs(p.getX(i)) > Math.abs(h[0]) - 0.07);
+  for (let t = 0; t < index.length; t += 3) { const [a, b, c] = [side(index[t]), side(index[t + 1]), side(index[t + 2])]; out[a >= 0 && a === b && b === c ? a : 2].push(index[t], index[t + 1], index[t + 2]); }
+  const key = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e5)).join(), sets = out.map((l) => new Set(l.map(key)));
+  const lock = Uint8Array.from({ length: p.count }, (_, i) => (fixed[i] || sets.filter((s) => s.has(key(i))).length > 1 ? 1 : 0));
+  return { tris: [Uint32Array.from(out[0]), Uint32Array.from(out[1])], rest: Uint32Array.from(out[2]), lock };
+}
+
 const SUMMER = garmentMask(['tee', 'jeans', 'shoes']);
 function simplify(name: string, part: UltraPart, body: UltraBodyData, most: number): number[] {
   const g = part.geometry, hang = attr(g, 'aHang');
   // díl pod lemem sukně přidá až načtení (`hangSkirtPanel`)
   const own = !hang ? Array.from(part.index) : Array.from(part.index).filter((_, i, all) => [0, 1, 2].every((c) => hang.getX(all[i - (i % 3) + c]) === 0));
-  const index = Uint32Array.from(own), pos = warped(g, body), f = features(g, MeshoptSimplifier.getScale(pos, 3), body.bones[ultraBone('L_EYE')]), want = TARGET[name];
+  const pos = warped(g, body);
+  if (name === 'skin') elbow(g, body, pos);
+  const index = Uint32Array.from(own), f = features(g, MeshoptSimplifier.getScale(pos, 3), body.bones[ultraBone('L_EYE')]), want = TARGET[name];
   const fixed = name === 'skin' ? openings(g, own, body.bones[ultraBone('L_EYE')]) : name === 'tee' ? neckline(g, own, body.bones[ultraBone('L_EYE')]) : name === 'skirt' ? hem(g) : /^hair-(long|bob|ponytail|bun)$/.test(name) ? crown(g, own, body.bones[ultraBone('L_EYE')]) : null;
   if (fixed && process.env.VYPIS) console.log(name, 'zamčeno', fixed.reduce((n, v) => n + v, 0));
-  const run = (triangles: number) => Array.from(MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, f.data, f.stride, f.weights, fixed, Math.floor(triangles) * 3, 1, name === 'skin' ? ['Regularize'] : [])[0]);
-  if (name !== 'skin') return run(want);
+  const reduce = (from: Uint32Array, lock: Uint8Array | null, triangles: number) => Array.from(MeshoptSimplifier.simplifyWithAttributes(from, pos, 3, f.data, f.stride, f.weights, lock, Math.floor(triangles) * 3, 1, name === 'skin' ? ['Regularize'] : [])[0]);
+  if (name !== 'skin') return reduce(index, fixed, want);
+  const hands = splitHands(g, index, body, fixed!), arms = hands.tris.flatMap((t) => reduce(t, hands.lock, HAND_TRIS));
+  const run = (triangles: number) => reduce(hands.rest, hands.lock, triangles);
   const seen = (idx: number[]) => { const h = new THREE.BufferGeometry(); h.setAttribute('aMeta', g.getAttribute('aMeta')); h.setAttribute('position', g.getAttribute('position')); h.setAttribute('skinIndex', g.getAttribute('skinIndex')); h.setAttribute('skinWeight', g.getAttribute('skinWeight')); return maskedGeometry(`light${Math.random()}`, 'skin', { geometry: h, index: idx }, SUMMER).getIndex()!.count / 3; };
-  let low = want, high = index.length / 3, best = run(low);
-  for (let k = 0; k < 10; k++) { const mid = (low + high) / 2, idx = run(mid); if (seen(idx) <= want && idx.length / 3 <= most) { best = idx; low = mid; } else high = mid; }
-  return best;
+  const rest = want - HANDS_BEFORE;
+  let low = rest, high = hands.rest.length / 3, best = run(low);
+  for (let k = 0; k < 10; k++) { const mid = (low + high) / 2, idx = run(mid); if (seen(idx) <= rest && idx.length / 3 <= most - HANDS_BEFORE) { best = idx; low = mid; } else high = mid; }
+  return best.concat(arms);
 }
 
 /**
@@ -272,7 +339,8 @@ for (const id of list) {
   markShade(body.parts.get('skin')!.geometry, body.parts.get('skin')!.index, body.bones[ultraBone('L_EYE')]);
   for (const [name, part] of body.parts) {
     if (!(name in TARGET)) continue;
-    light.parts.set(name, { ...part, index: simplify(name, part, body, MOST[id] ?? Infinity) });
+    const index = simplify(name, part, body, MOST[id] ?? Infinity);
+    light.parts.set(name, { ...part, index: /^hair-(long|bob)$/.test(name) ? loose(part.geometry, index) : index });
   }
   const tight = clearSleeve(light);
   if (tight) console.log(id, 'rukáv: těsná místa', tight);

@@ -468,6 +468,24 @@ describe('obsazenost křižovatky v provozu (simulace)', () => {
     for (let i = 0; i < 60 * 8; i++) traffic.update(1 / 60);
     expect(car.edge).toBe(edge(1, 0));
   });
+
+  it('dlouho bez místa za křižovatkou: auto si ho zabere jen proti autům se stejným výjezdem (#1620)', () => {
+    const { traffic, g, edge } = cross('secondary', 'residential');
+    for (let k = 0; k < 3; k++) traffic.spawnAt(edge(1, 0), false, 9 + k * 7, 0, 0)!.stunned = 1e9;
+    const car = traffic.spawnAt(edge(3, 0), true, 100, 10, 0)!;
+    car.route.length = 0;
+    car.route.push({ edge: edge(1, 0), forward: false, turn: 0, len: 150, lanes: 1, junction: true });
+    for (let i = 0; i < 60 * 20; i++) traffic.update(1 / 60);
+    expect(car.res.some((r) => r.claim)).toBe(false);
+    for (let i = 0; i < 60 * 25; i++) traffic.update(1 / 60);
+    const claim = car.res.find((r) => r.claim)!;
+    expect(claim).toMatchObject({ on: false, room: true });
+    expect(car.edge).toBe(edge(3, 0));
+    const other = traffic.spawnAt(edge(4, 0), true, 60, 0, 0)!;
+    const rival = (exit: number) => ({ ...claim, car: other, app: claim.app + 2, exit, claim: false, room: false });
+    expect(traffic['blockerAt'](rival(claim.exit), claim.node, false, false)).toBe(car);
+    expect(traffic['blockerAt'](rival(claim.exit + 2), claim.node, false, false)).toBeNull();
+  });
 });
 
 describe('vyklizení křižovatky při zásahu terminálu', () => {

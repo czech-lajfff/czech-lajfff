@@ -93,7 +93,7 @@ else {
           const ray = new Ray(new Vector3(839.412819 - .979178*d, 60, -527.032283 + .203002*d), new Vector3(0, -1, 0));
           let y = -Infinity;
           for (const [mesh, start, count] of parts) {
-            const pos = mesh.attributes.position, idx = mesh.index.array;
+            const pos = window.iprLodView(mesh.attributes.position), idx = mesh.index.array;
             for (let i = start; i < start + count; i += 3) {
               a.fromBufferAttribute(pos, idx[i]);
               v.fromBufferAttribute(pos, idx[i+1]);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
@@ -45,7 +46,7 @@ function indexed(key) {
     return true;
   };
   const read = (g, start = 0, count = g.index.count) => {
-    const pos = g.attributes.position, rows = [];
+    const pos = window.iprLodView(g.attributes.position), rows = [];
     for (let i = start; i < start + count; i += 3) {
       const ids = g.index.array.subarray(i, i + 3);
       if (!ids.every(k => inside(pos.getX(k), pos.getY(k), pos.getZ(k)))) continue;
@@ -242,7 +243,9 @@ if (mode === 'obnova') {
   mkdirSync(out, { recursive: true });
   const browser = await launchBrowser();
   try {
-    await recover(await browser.newPage({ viewport: { width: 1280, height: 720 } }));
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await installIprLodProbe(page);
+    await recover(page);
   } finally {
     await browser.close();
   }

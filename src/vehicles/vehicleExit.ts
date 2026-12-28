@@ -56,6 +56,16 @@ export function vehicleExit(collision: ExitCollision, pos: Position, heading: nu
   return search() ?? (collision.inside(from.x, from.z, from.y + 0.5) ? search(true) : null);
 }
 
+/**
+ * Kde uložit hráče, který právě řídí vlastní auto: vedle něj, jako po výstupu. Vůz se ukládá tam, kam dojel;
+ * bez tohohle by se po načtení objevil hráč na místě nástupu a auto zůstalo daleko od něj.
+ */
+export function drivenSaveSpot(collision: ExitCollision, v: { owned?: boolean; pos: Position; heading: number; spec: { radius: number } } | null | undefined) {
+  if (!v?.owned) return;
+  const p = vehicleExit(collision, v.pos, v.heading, v.spec.radius, false);
+  return p && !p.swim ? { x: p.x, y: p.yHint, z: p.z, heading: v.heading } : undefined;
+}
+
 /** Kam po havárii letadla: do vody pod ním, jinak na nejbližší volnou zem (ne do domu, do kterého narazilo). */
 export function planeCrashSpot(collision: Pick<Collision, 'groundAt' | 'inside' | 'resolve' | 'freeSpot'>, x: number, z: number) {
   const g = collision.groundAt(x, z, 1e9), y = g.level - 1;

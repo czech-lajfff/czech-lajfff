@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const opt = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 const read = path => JSON.parse(readFileSync(path));
@@ -90,7 +91,7 @@ async function geometry(key) {
   const id = b.lodTiles.find(t => t.key === key).ids[0];
   const range = lod.getGeometryRangeAt(lod.getGeometryIdAt(id));
   const { vertexStart: v, vertexCount: vertices, indexStart: i, indexCount: indices } = range;
-  const pos = lod.geometry.getAttribute('position').array.slice(v * 3, (v + vertices) * 3);
+  const pos = window.iprLodSlice(lod.geometry.getAttribute('position'), v, vertices);
   const local = Uint32Array.from(lod.geometry.index.array.subarray(i, i + indices), j => j - v);
   return { near, far: [await hash(pos), await hash(local)], vertices, indices };
 }
@@ -128,6 +129,7 @@ function frame({ key, camera, steps }) {
 
 async function measure(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await installIprLodProbe(page);
   const name = [variant, fault].filter(Boolean).join('-');
   const result = { browser: describe(browser), statuses: [], geometry: [], frames: {} };
   const baseline = variant !== 'A' && read(join(out, 'A.json'));

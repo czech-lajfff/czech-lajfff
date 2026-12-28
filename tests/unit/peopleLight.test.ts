@@ -33,10 +33,10 @@ describe('zjednodušená podrobná postava hráče', () => {
     expect([...used]).toEqual([]);
   });
 
-  it('se všemi účesy se vejde do 8 000 trojúhelníků a 5 volání a nevrhá stín', async () => {
+  it('se všemi účesy se vejde do 8 500 trojúhelníků a 5 volání a nevrhá stín', async () => {
     for (const body of ['man', 'woman']) for (const hair of HAIR_STYLES) for (const legs of ['covered', 'bare'] as const) {
       const { meshes, triangles } = await figure({ body, hair, legs }), name = `${body} ${hair} ${legs}`;
-      expect(triangles, name).toBeLessThanOrEqual(8000);
+      expect(triangles, name).toBeLessThanOrEqual(8500);
       expect(meshes.length, name).toBeLessThanOrEqual(5);
       expect(meshes.some((m) => m.castShadow), name).toBe(false);
     }
@@ -65,6 +65,44 @@ describe('zjednodušená podrobná postava hráče', () => {
       expect(light.b.min.distanceTo(full.b.min)).toBeLessThan(0.012); expect(light.b.max.distanceTo(full.b.max)).toBeLessThan(0.012);
       expect(light.morph).toHaveLength(full.morph.length);
       full.morph.forEach((d, i) => expect(light.morph[i]).toBeGreaterThan(d * 0.8));
+    }
+  }, 60_000);
+
+  it('ohnutý loket drží tvar Ultra', async () => {
+    for (const id of ['woman', 'man']) {
+      const read = async (dir: string) => bodyOf(await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(`public/${dir}/${id}.glb`)).buffer, ''));
+      const full = await read('people-ultra'), light = await read('people-light');
+      for (const side of ['L', 'R'] as const) {
+        const joint = new THREE.Vector3().fromArray(full.bones[BONE[`${side}_FOREARM`]]), bend = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -110 * Math.PI / 180);
+        // trojúhelníky paže v klidu (pro výběr míst) a po ohnutí předloktí
+        const arm = (b: typeof full, far: number) => {
+          const part = b.parts.get('skin')!, p = part.geometry.getAttribute('position'), bone = part.geometry.getAttribute('skinIndex'), share = part.geometry.getAttribute('skinWeight'), out: { rest: THREE.Vector3[]; bent: THREE.Triangle }[] = [];
+          for (let t = 0; t < part.index.length; t += 3) {
+            const rest = [0, 1, 2].map((c) => new THREE.Vector3().fromBufferAttribute(p, part.index[t + c]));
+            if (!rest.some((v) => v.distanceTo(joint) < far)) continue;
+            const [x, y, z] = rest.map((v, c) => {
+              const i = part.index[t + c];
+              let w = 0, all = 0;
+              for (let k = 0; k < 4; k++) { const n = bone.getComponent(i, k), s = share.getComponent(i, k); all += s; if (n === BONE[`${side}_FOREARM`] || n === ultraBone(`${side}_HAND`)) w += s; }
+              return v.clone().lerp(v.clone().sub(joint).applyQuaternion(bend).add(joint), w / all);
+            });
+            out.push({ rest, bent: new THREE.Triangle(x, y, z) });
+          }
+          return out;
+        };
+        const want = arm(full, 0.25), at = new THREE.Vector3(), still = new THREE.Vector3(), near = new THREE.Vector3();
+        let off = 0, all = 0;
+        for (const { rest, bent } of arm(light, 0.2)) for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4 - a; b++) {
+          const k = [a / 4, b / 4, (4 - a - b) / 4];
+          still.set(0, 0, 0); rest.forEach((v, c) => still.addScaledVector(v, k[c]));
+          if (still.distanceTo(joint) > 0.07) continue;
+          at.set(0, 0, 0).addScaledVector(bent.a, k[0]).addScaledVector(bent.b, k[1]).addScaledVector(bent.c, k[2]);
+          all++;
+          if (!want.some((w) => w.bent.closestPointToPoint(at, near).distanceToSquared(at) < 0.004 ** 2)) off++;
+        }
+        expect(all, `${id} ${side}`).toBeGreaterThan(20);
+        expect(off / all, `${id} ${side}`).toBeLessThan(0.1);
+      }
     }
   }, 60_000);
 

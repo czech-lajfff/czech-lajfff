@@ -36,7 +36,7 @@ async function snapshot(key) {
   async function inspect(parts) {
     const hits = cuts.map(() => []), hashes = [];
     for (const [geometry, start, count, first, length] of parts) {
-      const p = geometry.attributes.position.array.slice(start*3, (start+count)*3);
+      const p = window.iprLodSlice(geometry.attributes.position, start, count);
       const idx = Uint32Array.from(geometry.index.array.subarray(first, first+length), i => i-start);
       if (idx.some(i => i >= count)) throw Error('Index mimo rozsah geometrie.');
       for (let i = 0; i < idx.length; i += 3) {

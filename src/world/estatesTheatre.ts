@@ -64,7 +64,7 @@ function openings(k: TowerKit, f: Face): void {
     const w = WIN[kind], low = w.y < 1, h = w.y + w.h, wide = f.part === 'curve' ? 1.85 : w.w + 0.75;
     if (near && !low) { put(plane(wide, w.h + 0.75), t, w.y + w.h / 2 + 0.12, 0.05, ivory); put(plane(wide + 0.25, 0.2), t, h + 0.6, 0.16, ivory); }
     const pane = 'top' in w && near ? outline(w, 0, 3) : plane(w.w, w.h).translate(0, w.h / 2, 0);
-    put(pane, t, w.y, 0.08, kind === 'door' ? green : kind === 'sideGate' ? shade : glass);
+    put(pane, t, w.y, k.lod ? 0.28 : 0.08, kind === 'door' ? green : kind === 'sideGate' ? shade : glass);
     if (near && !low) { put(plane(0.1, w.h), t, w.y + w.h / 2, 0.11, bar); put(plane(w.w, 0.1), t, w.y + w.h * 0.62, 0.11, bar); }
   }
   if (k.lod > 1) return;
@@ -88,7 +88,7 @@ export { MARKET_BAYS };
 /** zadní průčelí na Ovocný trh: tři vjezdy, čtyři okenní osy, dva sloupy mezi pilastry, vlys s reliéfem */
 function market(k: TowerKit): void {
   const near = !k.lod, zOf = (x: number): number => Math.abs(x) < 6.3 ? -38.3 : -37.7;
-  const put = (g: THREE.BufferGeometry, x: number, y: number, out: number, colour: string): void => { k.add(g.rotateY(Math.PI).translate(x, y, zOf(x) - out), colour); };
+  const put = (g: THREE.BufferGeometry, x: number, y: number, out: number, colour: string): void => { k.add(g.rotateY(Math.PI).translate(x, y, zOf(x) - out - (k.lod && out >= 0.05 ? 0.2 : 0)), colour); };
   for (const x of MARKET_BAYS.portals) put(near ? outline({ y: 0, w: 1.95, h: 3.8, top: 'round' }, 0, 3) : plane(1.95, 3.8).translate(0, 1.9, 0), x, 0.35, 0.06, green);
   for (const x of MARKET_BAYS.windows) {
     if (near) { put(outline({ y: 0, w: 1.75, h: 3.3, top: 'round' }, 0.25, 3), x, 9.9, 0.05, ivory); put(plane(2.2, 3), x, 7.5, 0.05, ivory); k.box(x, zOf(x) - 0.2, 2.2, 0.4, 9.55, 9.75, ivory); put(plane(1.9, 0.8), x, 10.2, 0.42, iron); }

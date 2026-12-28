@@ -215,3 +215,16 @@ preparedTest('dlaždice přepnutá za běhu na nízký detail střech má v dál
   expect(lod!.position).toEqual(geo.position);
   expect(lod!.color).toEqual(geo.color);
 });
+
+it('nízký detail vynechá usazení v dálce, po zvýšení ho vyžádá, vedlejší oddíl ne', async () => {
+  const { send, next, requests } = await worker();
+  send({ t: 'roofView', level: 'low', x: 0, z: 0 });
+  send(far);
+  await next('farDone');
+  const measuredFiles = () => requests.filter(f => f === 'ipr-3d/t_1_-2.bin' || f === roof);
+  expect(measuredFiles()).toEqual([]);
+  send({ t: 'roofView', level: 'medium', x: 0, z: 0 });
+  expect((await next('iprUpgrade')).lod).toBeDefined();
+  expect(measuredFiles()).toEqual(['ipr-3d/t_1_-2.bin']);
+  expect(requests).not.toContain(catalog);
+});

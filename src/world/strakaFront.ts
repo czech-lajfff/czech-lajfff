@@ -8,7 +8,7 @@ const glass = new Color('#394047'), slate = new Color('#595b62'), iron = new Col
 
 export function strakaFront(g: PortalMesh, base: number, x: number, z: number, dx: number, dz: number,
   main: boolean, simple: boolean): void {
-  const { quad, block, flat, box, lathe } = portalParts(g, base, [x - dx, z - dz], [x + dx, z + dz]);
+  const { quad, block, flat, box, lathe, pane } = portalParts(g, base, [x - dx, z - dz], [x + dx, z + dz]);
   const face: P = [0, 0, 1];
   function solid(w: number, lo: number, hi: number, back: number, front: number): void {
     block(-w, w, lo, hi, back, front);
@@ -21,8 +21,10 @@ export function strakaFront(g: PortalMesh, base: number, x: number, z: number, d
   function windowAt(s: number, y: number, w: number, height: number, d: number, round = false): void {
     const spring = y + height - (round ? w : 0);
     g.setColor(glass);
-    flat(s-w, s+w, y, spring, d);
-    if (round) arch(s, spring, w, d, 0);
+    pane(Math.round((s+32)*10), 2+Math.round(y), Math.hypot(dx,dz)*2, () => {
+      flat(s-w, s+w, y, spring, d);
+      if (round) arch(s, spring, w, d, 0);
+    });
     g.setColor(light);
     for (const sign of [-1, 1]) flat(s+sign*w-.07, s+sign*w+.07, y, spring, d+.025);
     if (round) arch(s, spring, w+.12, d+.025, w);

@@ -363,11 +363,21 @@ export class PoliceCustody {
     this.enterStation(site, true, stage === 'decision');
   }
 
+  /** Dveře, kterými člověk mezitím vešel, převoz nezruší: nejdřív se z nich vyjde. */
+  private async leaveOtherInterior(): Promise<void> {
+    while (this.interiors.busy && this.interiors.current?.type !== 'police-station') {
+      if (this.interiors.scene) await this.interiors.exit();
+      else await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+
   private async restoreAtStation(active: CustodyCase): Promise<void> {
     const sites = await this.policeSites();
     const site = sites.find(candidate => candidate.id === active.stationId) ?? nearestPoliceSite(sites, this.ctx.cityPos);
     if (this.state.active?.id !== active.id) return;
     if (!site) { this.cancelUnavailableStation(active.id); return; }
+    await this.leaveOtherInterior();
+    if (this.state.active?.id !== active.id) return;
     const now = Date.now();
     const current = expireCustodyState(this.state, now);
     const currentCase = current.active;

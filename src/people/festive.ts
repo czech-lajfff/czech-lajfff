@@ -45,6 +45,13 @@ export const BONFIRES: readonly (readonly [number, number, number])[] = ([[50.08
 export const atBonfire = (x: number, z: number): boolean => BONFIRES.some(([a, b, r]) => Math.hypot(a - x, b - z) < r);
 const roll = (seed: number, salt: number): number => { const r = mulberry32(Math.imul(seed ^ salt, 0x9e3779b1)); r(); return r(); };
 
+/** co na hlavě mají masky, které ten den chodí po ulici (`festiveParty`); vykreslovač je podle toho postaví předem */
+export function costumeHeads(month: number, day: number): readonly HeadWear[] {
+  if (month === 12 && day === 5) return MIKULAS_HEADS;
+  return month === 4 && day === 30 ? WITCH_HEADS : NO_HEADS;
+}
+const MIKULAS_HEADS: readonly HeadWear[] = ['mitre', 'halo', 'horns'], WITCH_HEADS: readonly HeadWear[] = ['witch'], NO_HEADS: readonly HeadWear[] = [];
+
 /**
  * Masky party: pro každého maska, nebo null. Mikulášská parta jde bez dětí a vždy celá: Mikuláš, anděl a čert, každý jednou. Na čarodějnice se každý oblékne sám za sebe.
  */

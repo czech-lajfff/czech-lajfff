@@ -17,6 +17,7 @@ export const porchRing = (d: number): number[] => IGNAC_PORCH.flatMap(([x, z], i
 export function svIgnac(k: TowerKit): void {
   const { aisle, eaves, ridge, belfry, tower } = IGNAC_HEIGHTS;
   const detail = k.lod === 0;
+  const pane = detail ? 0.07 : 0.25; // odstup oken od stěny, aby se o hloubku na dálku nepraly
   const rect = (x0: number, x1: number, z0: number, z1: number) => [x0,z0, x1,z0, x1,z1, x0,z1];
   const box = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, color: string) =>
     k.box((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, y0, y1, color);
@@ -177,9 +178,9 @@ export function svIgnac(k: TowerKit): void {
     const yaw = side === -1 ? Math.PI : 0, run = side === -1 ? -13.1 : 3.6, edge = side === -1 ? -18.25 : 9.05;
     for (const x of [-19.6, -11.7, -3.8, 4.1, 12, 19.9]) {
       if (detail && side < 0) rounded(x, edge + side * 0.03, 12.6, 2.9, 4.6, yaw, trim);
-      rounded(x, edge + side * 0.05, 12.85, 2.35, 4.15, yaw, glass);
-      if (side < 0) rounded(x, edge + side * 0.05, 7.1, 2.1, 3.4, yaw, glass);
-      k.add(new THREE.CircleGeometry(0.62, 6).scale(1, 0.76, 1).rotateY(yaw).translate(x, 26.75, run + side * 0.06), glass);
+      rounded(x, edge + side * pane, 12.85, 2.35, 4.15, yaw, glass);
+      if (side < 0) rounded(x, edge + side * pane, 7.1, 2.1, 3.4, yaw, glass);
+      k.add(new THREE.CircleGeometry(0.62, 6).scale(1, 0.76, 1).rotateY(yaw).translate(x, 26.75, run + side * (pane + 0.01)), glass);
       if (detail && side < 0 && x < 19) k.box(x + 3.95, edge, 2, 0.4, 14.9, 16.5, trim);
     }
     k.box(-0.9, edge, 47.8, 0.9, 18, 18.7, trim);

@@ -42,12 +42,12 @@ const SERVICE: ReadonlySet<CarSpec['body']> = new Set<CarSpec['body']>(['police'
 export const professionalDriver = (body: CarSpec['body']): boolean => SERVICE.has(body) || body === 'taxi' || body === 'van';
 interface Candidate { source: object; spec: CarSpec; x: number; y: number; z: number; h: number; seed: number; d2: number; tilt?: SeatPose | null }
 interface Occupant { id: number; look: PersonLook; seat: VehicleSeat }
-interface CarOccupants { people: Occupant[] }
+interface CarOccupants { people: Occupant[]; /** číslo posledního snímku, ve kterém auto patřilo k nejbližším */ frame: number }
 
 export class VehiclePeople {
   private worn = NaN;
   private readonly records = new Map<object, CarOccupants>();
-  private readonly nearby = new Set<object>();
+  private frame = 0;
   private readonly pool: Candidate[] = Array.from({ length: MAX_SOURCES }, () => ({ source: {}, spec: null as unknown as CarSpec, x: 0, y: 0, z: 0, h: 0, seed: 0, d2: 0 }));
   private readonly selected: Candidate[] = [];
   private poolCount = 0;
@@ -68,7 +68,6 @@ export class VehiclePeople {
       for (const p of record.people) this.renderer.remove(p.id);
     }
     this.records.clear();
-    this.nearby.clear();
     this.poolCount = this.selectedCount = 0;
     for (const candidate of this.pool) candidate.source = NO_SOURCE;
   }
@@ -90,45 +89,31 @@ export class VehiclePeople {
     if (dress.jumped && needsRedress(this.worn, dress)) this.clearCrews();
     this.syncUltra();
     this.poolCount = this.selectedCount = 0;
-    this.nearby.clear();
-    const r2 = MAX_DISTANCE * MAX_DISTANCE;
-    const add = (source: object, spec: CarSpec, x: number, y: number, z: number, heading: number,
-      seed: number, d2: number, tilt?: SeatPose | null) => {
-      if (d2 > r2 || this.poolCount >= this.pool.length) return;
-      const c = this.pool[this.poolCount++];
-      c.source = source; c.spec = spec; c.x = x; c.y = y; c.z = z; c.h = heading; c.seed = seed; c.d2 = d2; c.tilt = tilt;
-      let at = this.selectedCount;
-      if (at === MAX_CARS && d2 >= this.selected[at - 1].d2) return;
-      if (at < MAX_CARS) this.selectedCount++;
-      else at--;
-      while (at > 0 && this.selected[at - 1].d2 > d2) {
-        if (at < MAX_CARS) this.selected[at] = this.selected[at - 1];
-        at--;
-      }
-      this.selected[at] = c;
-    };
+    this.frame++;
 
-    for (const v of vehicles) {
+    // běží každý snímek: bez uzávěrů, iterátorů a záznamů, které by se musely uklízet
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
       const spec = v.carSpec;
       if (!spec || v.externalModel || v.maintenance ||
         !shouldHaveVehicleCrew({ playerControlled: v === current, parked: v.parked })) continue;
       const { x, y, z } = v.pos, d2 = (x - camera.x) ** 2 + (y - camera.y) ** 2 + (z - camera.z) ** 2;
       const base = v.home ?? v.pos;
-      add(v, spec, x, y, z, v.heading, vehiclePeopleSeed(base.x, base.z, spec.body, v.id ?? 0), d2, v.tilt);
+      this.offer(v, spec, x, y, z, v.heading, vehiclePeopleSeed(base.x, base.z, spec.body, v.id ?? 0), d2, v.tilt);
     }
-    for (const c of traffic) {
+    for (let i = 0; i < traffic.length; i++) {
+      const c = traffic[i];
       const responding = c.izs !== null;
       const parked = c.park === PARK.stopped || c.park === PARK.waiting;
       if (!shouldHaveVehicleCrew({ playerControlled: false, parked, responding })) continue;
       const spec = c.izs ? EMERGENCY_SPECS[c.izs] : c.spec;
       const d2 = (c.x - camera.x) ** 2 + (c.y - camera.y) ** 2 + (c.z - camera.z) ** 2;
       // jen podle ID: táž posádka, i když auto na chvíli vypadne z nejbližších
-      add(c, spec, c.x, c.y, c.z, c.h, vehiclePeopleSeed(0, 0, spec.body, c.id), d2, c.tilt);
+      this.offer(c, spec, c.x, c.y, c.z, c.h, vehiclePeopleSeed(0, 0, spec.body, c.id), d2, c.tilt);
     }
 
     for (let i = 0; i < this.selectedCount; i++) {
       const c = this.selected[i];
-      this.nearby.add(c.source);
       let record = this.records.get(c.source);
       if (!record) {
         this.worn = wornFor(dress);
@@ -145,21 +130,42 @@ export class VehiclePeople {
           if (ultra) this.renderer.setCrewSeat(id, ultra.crewSeat(c.spec, seat, vehicleSeatY(c.spec, look), gear));
           return { seat, look, id };
         });
-        record = { people };
+        record = { people, frame: this.frame };
         this.records.set(c.source, record);
       }
+      record.frame = this.frame;
       const co = Math.cos(c.h), si = Math.sin(c.h);
-      for (const p of record.people) {
+      for (let j = 0; j < record.people.length; j++) {
+        const p = record.people[j];
         const lx = p.seat.x, lz = p.seat.z;
         this.renderer.setTransform(p.id, c.x + co * lx + si * lz, c.y + poseLift(c.tilt, lx, lz) + vehicleSeatY(c.spec, p.look),
           c.z - si * lx + co * lz, c.h);
       }
     }
-    for (const [source, record] of this.records) if (!this.nearby.has(source)) {
-      for (const p of record.people) this.renderer.remove(p.id);
-      this.records.delete(source);
-    }
+    this.records.forEach(this.dropGone);
     // Odešlá auta ani jejich objekty nesmějí zůstat v pomocném fondu do dalšího snímku.
-    for (const candidate of this.pool) candidate.source = NO_SOURCE;
+    for (let i = 0; i < this.poolCount; i++) this.pool[i].source = NO_SOURCE;
   }
+
+  /** zapíše auto do fondu a udrží `selected` seřazené podle vzdálenosti */
+  private offer(source: object, spec: CarSpec, x: number, y: number, z: number, heading: number, seed: number, d2: number, tilt?: SeatPose | null): void {
+    if (d2 > MAX_DISTANCE * MAX_DISTANCE || this.poolCount >= this.pool.length) return;
+    const c = this.pool[this.poolCount++];
+    c.source = source; c.spec = spec; c.x = x; c.y = y; c.z = z; c.h = heading; c.seed = seed; c.d2 = d2; c.tilt = tilt;
+    let at = this.selectedCount;
+    if (at === MAX_CARS && d2 >= this.selected[at - 1].d2) return;
+    if (at < MAX_CARS) this.selectedCount++;
+    else at--;
+    while (at > 0 && this.selected[at - 1].d2 > d2) {
+      if (at < MAX_CARS) this.selected[at] = this.selected[at - 1];
+      at--;
+    }
+    this.selected[at] = c;
+  }
+
+  private readonly dropGone = (record: CarOccupants, source: object): void => {
+    if (record.frame === this.frame) return;
+    for (const p of record.people) this.renderer.remove(p.id);
+    this.records.delete(source);
+  };
 }
