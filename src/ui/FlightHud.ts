@@ -2,6 +2,7 @@ import type { Vehicle } from '../vehicles/Vehicles';
 import type { IlsReading } from '../airport/landing';
 import { FLAP_LABELS, stallSpeed, approachSpeed } from '../vehicles/flightModel';
 import { t, fmtPct, fmtNum } from '../i18n';
+import { helpKeys } from './keyLabels';
 
 /**
  * Přístroje letadla na HUD: rychlost, výška, stoupání, plyn, klapky, podvozek, brzdy a přistávací vodítko
@@ -19,7 +20,7 @@ export class FlightHud {
   private shown = false;
   private last = 0;
 
-  constructor(private waterLevelAsl: number) {
+  constructor(private waterLevelAsl: number, private keys: () => Record<string, string> = () => helpKeys({})) {
     this.el = document.createElement('div');
     this.el.id = 'flight-hud';
     this.el.className = 'hidden';
@@ -61,10 +62,10 @@ export class FlightHud {
       this.gs.style.top = `${50 + gy * 46}%`;
       if (v.airborne && ils.dist > 0) {
         if (Math.abs(ils.locDeg) > 0.7) hints.push(t(ils.locDeg > 0 ? 'flight.hint.left' : 'flight.hint.right'));
-        if (ils.gsDeg > 0.5) hints.push(t('flight.hint.high'));
+        if (ils.gsDeg > 0.5) hints.push(t('flight.hint.high', this.keys()));
         else if (ils.gsDeg < -0.5) hints.push(t('flight.hint.low'));
-        if (ils.dist < 7000 && !v.gearDown) hints.push(t('flight.hint.gear'));
-        if (ils.dist < 6000 && v.flaps < 2) hints.push(t('flight.hint.flaps'));
+        if (ils.dist < 7000 && !v.gearDown) hints.push(t('flight.hint.gear', this.keys()));
+        if (ils.dist < 6000 && v.flaps < 2) hints.push(t('flight.hint.flaps', this.keys()));
         if (spd > approachSpeed(v.flaps) + 10 && ils.dist < 6000) hints.push(t('flight.hint.fast', { kmh: Math.round(approachSpeed(v.flaps) * 3.6) }));
       }
     } else this.ils.classList.add('hidden');

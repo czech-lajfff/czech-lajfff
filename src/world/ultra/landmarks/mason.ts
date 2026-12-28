@@ -34,7 +34,14 @@ const _nm = new THREE.Matrix3(), _col = new THREE.Color();
 class Buffer {
   pos = new Float32Array(3 * 4096); nor = new Int8Array(4 * 4096); col = new Uint8Array(4 * 4096); surf = new Uint8Array(4 * 4096); kind = new Uint8Array(4 * 4096); uv = new Float32Array(2 * 4096);
   n = 0;
+  /** část se do zásilky nedostane: vrcholy se jen počítají, neukládají ani nesvařují */
+  constructor(readonly mute = false) {
+    if (mute) this.pos = this.uv = new Float32Array(0);
+    if (mute) this.nor = new Int8Array(0);
+    if (mute) this.col = this.surf = this.kind = new Uint8Array(0);
+  }
   room(k: number): void {
+    if (this.mute) return;
     let cap = this.pos.length / 3;
     if (this.n + k <= cap) return;
     while (cap < this.n + k) cap *= 2;
@@ -44,7 +51,7 @@ class Buffer {
   /** svaří shodné vrcholy sousedních trojúhelníků (3–6× méně paměti) */
   pack(): PackedGeometry | null {
     const n = this.n;
-    if (!n) return null;
+    if (!n || this.mute) return null;
     const size = 2 ** Math.ceil(Math.log2(n * 1.5)), table = new Int32Array(size).fill(-1), index = new Uint32Array(n);
     const nor = new Int32Array(this.nor.buffer), col = new Int32Array(this.col.buffer), surf = new Int32Array(this.surf.buffer), kind = new Int32Array(this.kind.buffer);
     const pi = new Int32Array(this.pos.buffer), ui = new Int32Array(this.uv.buffer);
@@ -74,7 +81,7 @@ class Buffer {
 export interface PackedGeometry { position: Float32Array; normal: Int8Array; color: Uint8Array; aSurf: Uint8Array; aKind: Uint8Array; aTex: Float32Array; index: Uint16Array | Uint32Array }
 /** pohyblivý díl: klidová poloha v rámci památky a geometrie kolem jeho osy */
 export interface PackedPart { name: string; matrix: number[]; geometry: PackedGeometry }
-export interface PackedModel { runs?: { base: Runs | null; fine: Runs | null }; base: PackedGeometry | null; fine: PackedGeometry | null; far: PackedGeometry | null; parts: PackedPart[]; triangles: number }
+export interface PackedModel { runs?: { base: Runs | null; fine: Runs | null }; base: PackedGeometry | null; fine: PackedGeometry | null; far: PackedGeometry | null; parts: PackedPart[]; triangles: number; /** model má drobnou výzdobu, i když v této zásilce není */ detail?: boolean }
 
 export function unpack(p: PackedGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -93,8 +100,8 @@ const _mid = new THREE.Vector3();
 const u8 = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
 
 export class Mason {
-  private readonly buffers = { base: new Buffer(), fine: new Buffer(), far: new Buffer() };
-  private out = this.buffers.base;
+  private readonly buffers: Record<'base' | 'fine' | 'far', Buffer>;
+  private out: Buffer;
   private noFlood = 0;
   /** Část společného modelu mimo dosah reflektorů. Čtvrtá složka aKind je volná. */
   withoutFlood(f: () => void): void {
@@ -105,7 +112,11 @@ export class Mason {
   /** hrubší listy fiál a oblouků (20 místo 64 trojúhelníků) pro stavby se stovkami fiál viděné z odstupu */
   coarse = false;
   /** hloubka částí od země pod patou */
-  constructor(readonly under = 3, readonly ground: (x: number, z: number) => number = () => 0) {}
+  /** `want`: stojící hmota bez drobné výzdoby (`mass`), nebo jen výzdoba (`fine`); bez něj celý model */
+  constructor(readonly under = 3, readonly ground: (x: number, z: number) => number = () => 0, private readonly want?: 'mass' | 'fine') {
+    this.buffers = { base: new Buffer(want === 'fine'), fine: new Buffer(want === 'mass'), far: new Buffer(want === 'fine') };
+    this.out = this.buffers.base;
+  }
 
   /** díly z `f` patří do drobné výzdoby */
   fine(f: () => void): void { if (this.out !== this.buffers.base) { f(); return; } this.out = this.buffers.fine; f(); this.out = this.buffers.base; }
@@ -114,12 +125,12 @@ export class Mason {
   private readonly parts: { name: string; matrix: THREE.Matrix4; buffer: Buffer }[] = [];
   /** pohyblivý díl: `f` kreslí v souřadnicích dílu, `matrix` je jeho klidová poloha v rámci památky */
   part(name: string, matrix: THREE.Matrix4, f: () => void): void {
-    const o = this.out, buffer = this.out = new Buffer();
+    const o = this.out, buffer = this.out = new Buffer(this.want === 'fine');
     this.parts.push({ name, matrix, buffer }); f(); this.out = o;
   }
   pack(): PackedModel {
     const triangles = this.triangles;
-    return { triangles, base: this.buffers.base.pack(), fine: this.buffers.fine.pack(), far: this.buffers.far.pack(), parts: this.parts.flatMap((p) => { const geometry = p.buffer.pack(); return geometry ? [{ name: p.name, matrix: p.matrix.toArray(), geometry }] : []; }) };
+    return { triangles, detail: this.buffers.fine.n > 0, base: this.buffers.base.pack(), fine: this.buffers.fine.pack(), far: this.buffers.far.pack(), parts: this.parts.flatMap((p) => { const geometry = p.buffer.pack(); return geometry ? [{ name: p.name, matrix: p.matrix.toArray(), geometry }] : []; }) };
   }
   get triangles(): number { return (this.buffers.base.n + this.buffers.fine.n + this.parts.reduce((s, p) => s + p.buffer.n, 0)) / 3; }
 
@@ -130,6 +141,7 @@ export class Mason {
     _n.subVectors(b, a).cross(_t.subVectors(c, a));
     const l = _n.length();
     if (l < 1e-9) return;
+    if (o.mute) { o.n += 3; return; }
     _n.divideScalar(l);
     // u vodorovně podél plochy, v po spádnici
     if (Math.abs(_n.y) > 0.999) _t.set(1, 0, 0); else _t.set(_n.z, 0, -_n.x).normalize();

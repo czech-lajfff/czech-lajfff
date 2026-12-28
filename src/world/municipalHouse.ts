@@ -146,11 +146,34 @@ function portal(k: TowerKit): void {
   }
   g.add(...k.group.children.slice(start)); g.position.set(GATE.x, 0, GATE.z); g.rotation.y = GATE.yaw; k.group.add(g);
 }
-/** skleněná zástěna markýzy mezi sloupy s obloukem vchodu (v osách vstupu) a dva modré vitrážové pásy */
+/** zástěna markýzy mezi žulovými sloupy v rovině z = 4,3: sklo v tmavě zeleném železném rámu napojeném na sloupy i balkon */
 function screen(k: TowerKit): void {
-  const right: XZ[] = [[0, 6.1], [0.9, 5.9], [1.6, 5.3], [1.8, 4.35], [3.75, 4.35], [3.75, 6.5], [2.4, 7.5], [0, 7.5]];
-  for (const back of [0, 1]) for (const e of [-1, 1]) k.add(new THREE.ShapeGeometry(new THREE.Shape(right.map(([x, y]) => new THREE.Vector2(e * x, y)))).rotateY(back * Math.PI).translate(0, 0, 4.5), '#86a096');
-  for (const e of [-1, 1]) k.add(new THREE.PlaneGeometry(0.55, 3.5).translate(e * 2.2, 6.2, 4.54), '#47699a');
+  const z = PORTAL.column[1], bY = Y.balcony - 1.1; // z = 4,3, spodek balkonu y = 8,45
+  const right: XZ[] = [[0, 6.25], [0.95, 6.0], [1.65, 5.35], [1.92, 4.35], [4.15, 4.35], [4.15, 6.65], [2.45, 7.65], [0, 7.65]];
+  for (const [back, dz] of [[0, 0.02], [1, -0.02]] as const) for (const e of [-1, 1])
+    k.add(new THREE.ShapeGeometry(new THREE.Shape(right.map(([x, y]) => new THREE.Vector2(e * x, y)))).rotateY(back * Math.PI).translate(0, 0, z + dz), '#86a096');
+  // vodorovné rámy a napojení na oba žulové sloupy (x = ±4,3)
+  k.box(0, z, 8.5, 0.16, bY - 0.1, bY + 0.08, iron);
+  k.box(0, z, 8.4, 0.14, 6.22, 6.44, iron);
+  for (const e of [-1, 1]) {
+    k.box(e * 3.08, z, 2.38, 0.14, 4.28, 4.44, iron);
+    k.box(e * 3.85, z, 0.56, 0.14, 4.28, bY + 0.06, iron);
+    // hlavní svislé pilíře po stranách oblouku nahoru k balkonu a pod zástěnou zúžené visící konzoly (vchod zůstává volný)
+    k.add(new THREE.CylinderGeometry(0.2, 0.04, 0.65, 6).translate(e * 2.05, 4.025, z), iron);
+    k.box(e * 2.05, z, 0.42, 0.18, 4.3, bY + 0.06, iron);
+    for (const [y0, y1, col] of [[4.65, 5.95, '#6e8c84'], [6.6, 7.45, '#6e8c84']] as const)
+      for (const dz of [-0.1, 0.1]) k.add(new THREE.PlaneGeometry(0.24, y1 - y0).rotateY(dz < 0 ? Math.PI : 0).translate(e * 2.05, (y0 + y1) / 2, z + dz), col);
+    for (const dz of [-0.1, 0.1]) {
+      k.add(new THREE.CircleGeometry(0.14, 8).rotateY(dz < 0 ? Math.PI : 0).translate(e * 2.05, 7.82, z + dz), stucco);
+      k.add(new THREE.PlaneGeometry(0.26, 0.12).rotateY(dz < 0 ? Math.PI : 0).translate(e * 2.05, 6.33, z + dz), gold);
+    }
+    // šikmá vzpěra od sloupu k hornímu nosníku balkonu
+    k.add(new THREE.BoxGeometry(0.12, 2.25, 0.12).rotateZ(e * 0.45).translate(e * 3.35, 7.45, z), iron);
+  }
+  // železný lem oblouku nad vchodem (zepředu i zezadu)
+  for (const [back, dz] of [[0, 0.04], [1, -0.04]] as const)
+    k.add(new THREE.RingGeometry(1.86, 2.04, 12, 1, 0, Math.PI).rotateY(back * Math.PI).translate(0, 4.35, z + dz), iron);
+  k.add(new THREE.CircleGeometry(0.22, 8).translate(0, 6.33, z + 0.09), bronze);
 }
 /** barevná skica mozaiky: krajina, jezdec, trůnící postava, strom a skupiny po stranách (m od středu a od paty) */
 const MOSAIC: [XZ[], string][] = [

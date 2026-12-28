@@ -325,6 +325,58 @@ describe('obsazenost křižovatky v provozu (simulace)', () => {
     expect(car.edge).toBe(edge(1, 0));
   });
 
+  it('trasa končící v křižovatce se doplní včas: auto o vjezdu rozhodne a před obsazenou křižovatkou zastaví (#1620)', () => {
+    // západní vjezd: dlouhá hrana 3 → 5 (117 m) a krátká spojka 5 → 0 (9 m); trasa sahá přes ROUTE_AHEAD,
+    // ale jen do křižovatky: bez doplnění by auto výjezd poznalo až na spojce, kdy už nezastaví
+    const nodes = [{ x: 0, z: 0, flags: 0 }, { x: 150, z: 0, flags: 0 }, { x: 0, z: 150, flags: 0 }, { x: -126, z: 0, flags: 0 }, { x: 0, z: -150, flags: 0 }, { x: -9, z: 0, flags: 0 }];
+    const ways = [
+      { id: 1, cls: C('secondary'), lanes: 2, speed: 50, w: 8, flags: WAY.AI, surf: 0, name: 0 },
+      { id: 2, cls: C('residential'), lanes: 2, speed: 50, w: 8, flags: WAY.AI, surf: 0, name: 1 },
+    ];
+    const both = EDGE.CAR_F | EDGE.CAR_B;
+    const e = (a: number, b: number, way: number) => ({ a, b, way, flags: both, shape: [] as number[] });
+    const { traffic, g, edge } = sim({ names: ['Hlavní', 'Příčná'], ways, nodes, edges: [e(1, 0, 0), e(2, 0, 1), e(3, 5, 0), e(4, 0, 1), e(5, 0, 0)] });
+    const blocker = traffic.spawnAt(edge(2, 0), true, 148, 0, 0)!; // z jihu, čelo za středem
+    blocker.stunned = 1e9;
+    const car = traffic.spawnAt(edge(3, 5), true, 20, 10, 0)!;
+    car.route.length = 0;
+    car.route.push({ edge: edge(5, 0), forward: true, turn: 0, len: g.d.edges.len[edge(5, 0)], lanes: 1, junction: true });
+    for (let i = 0; i < 60 * 25; i++) { traffic.update(1 / 60); expect(clearance(car, blocker)).toBeGreaterThan(0); }
+    // stojí s čelem před okrajem křižovatky (poloviční šířka 4 m)
+    expect(-car.x - car.len / 2).toBeGreaterThan(4);
+    expect(car.v).toBeLessThan(0.3);
+    expect(car.hold).toBe(HOLD.box);
+    expect(traffic.stats.boxForced).toBe(0);
+  });
+
+  it('auto na slepém konci jednosměrky nehledá trasu znovu v každém snímku (#1620)', () => {
+    const nodes = [{ x: 0, z: 0, flags: 0 }, { x: -150, z: 0, flags: 0 }];
+    const ways = [{ id: 1, cls: C('residential'), lanes: 1, speed: 50, w: 4, flags: WAY.AI | WAY.ONEWAY, surf: 0, name: 0 }];
+    const { traffic, edge } = sim({ names: ['Slepá'], ways, nodes, edges: [{ a: 1, b: 0, way: 0, flags: EDGE.CAR_F, shape: [] }] });
+    const car = traffic.spawnAt(edge(1, 0), true, 130, 5, 0)!;
+    expect(car.route.length).toBe(0);
+    const pick = vi.spyOn(traffic as unknown as { pickStep: () => unknown }, 'pickStep');
+    for (let i = 0; i < 60 * 5; i++) traffic.update(1 / 60);
+    expect(traffic.cars).toContain(car);
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('cyklus se uvolní i u společného výjezdu, drží-li stojící vůz z kolony jen dráhu v dalším uzlu řetězu (#1620)', () => {
+    const { traffic, g, edge } = cross('residential', 'residential');
+    const a = traffic.spawnAt(edge(3, 0), true, 130, 0, 0)!;
+    const b = traffic.spawnAt(edge(2, 0), true, 100, 0, 0)!;
+    b.boxBy = a.id;
+    const path = () => { const p = newBoxPath(); p.r = 0.96; for (let u = -6; u <= 6; u += BOX.step) boxPathPush(p, 0, u, u); return p; };
+    const res = (car: Car, app: number, nodeOdo: number, locked: boolean) => ({ car, node: 0, app, exit: 7, lane: 0, off: 0, nodeOdo, half: 4, on: true, claim: false, locked, path: path() } as unknown as (typeof a.res)[number]);
+    const own = res(a, 1, a.odo + 6, false), far = res(b, 2, b.odo + 28, true);
+    traffic['boxes'].set(0, [far]);
+    traffic['byId'].set(a.id, a).set(b.id, b);
+    const blocker = () => traffic['boxBlocker'](g, own, true, true);
+    expect(blocker()).toBeNull();
+    far.locked = false;
+    expect(blocker()).toBe(b);
+  });
+
   it('po přesměrování cyklu nesmí auto změnit pruh, dokud záď nevyklidí rezervovaný uzel', () => {
     // Dva blízké uzly 1 (0,0) a 2 (16,0) spojené 16 m hranou se dvěma pruhy; za uzlem 2 je východ
     // rovně na 5 (66,0), odkud se jen odbočuje vpravo na 6 (66,50), takže nová trasa hned žádá pravý pruh.

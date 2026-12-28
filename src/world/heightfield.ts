@@ -1,3 +1,4 @@
+import { inStrakonicka, lowerGround } from './strakonicka';
 import { smichovJoin, vytonBank } from './vytonBank';
 import { inPrubezna, prubeznaFloor } from './prubezna';
 import { inKosarek, kosarekSurface } from './kosarekBank';
@@ -44,6 +45,7 @@ function bilinear(d: HeightGrid, x: number, z: number): number {
 export function surfaceHeight(t: HeightGrid, x: number, z: number): number {
   if (t.cell === 10 && x > -480 && x < -420 && z > 2220 && z < 2300) return vytonBank(x,z,rawSurface(t,x,z));
   if (t.cell === 10 && x > -890 && x < -870 && z > 2370 && z < 2410) return smichovSurface(t, x, z);
+  if (t.cell === 10 && inStrakonicka(x,z)) return lowerGround(x,z,rawSurface(t,x,z));
   if (t.cell === 10 && inPrubezna(x,z)) return prubeznaFloor(x,z,rawSurface(t,x,z));
   return t.cell === 10 && inKosarek(x,z) ? kosarekSurface(t,x,z,rawSurface) : rawSurface(t,x,z);
 }

@@ -3,7 +3,7 @@ titulek: Rychlý start pro vývojáře
 popis: Od stažení projektu k první viditelné změně.
 druh: návod
 adresa: rychly-start
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Rychlý start pro vývojáře
@@ -14,7 +14,7 @@ Na konci budeš mít simulaci spuštěnou u sebe a uvidíš v ní vlastní změn
 
 ## Co budeš potřebovat
 
-- [Node.js](https://nodejs.org/) 20.19+, 22.13+ nebo 24+
+- [Node.js](https://nodejs.org/) 24 (stejnou verzi používají naše kontroly; funguje i 22.13 a novější 22.x nebo 20.19 a novější 20.x)
 - [Git](https://git-scm.com/)
 - prohlížeč s WebGL 2: Chrome, Edge, Firefox nebo Safari
 

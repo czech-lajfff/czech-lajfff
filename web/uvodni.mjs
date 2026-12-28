@@ -1,7 +1,8 @@
 // Úvodní stránka, varianta A (most). Bez spustitUrl ukáže místo tlačítka „Již brzy“.
 import { esc, obr } from './sablona.mjs';
 // `jednou`: záběr s jedoucí kamerou nejde navázat, přehraje se jednou a zůstane stát na posledním snímku
-const video = (sirka, vyska = '', jednou = false) => `<video muted${jednou ? '' : ' loop'} playsinline preload="none" tabindex="-1" aria-hidden="true" data-sirka="${sirka}"${vyska ? ` data-vyska="${vyska}"` : ''}></video>`;
+// `uzke`: menší kopie záběru na šířku pro úzký displej
+const video = (sirka, vyska = '', jednou = false, uzke = '') => `<video muted${jednou ? '' : ' loop'} playsinline preload="none" tabindex="-1" aria-hidden="true" data-sirka="${sirka}"${vyska ? ` data-vyska="${vyska}"` : ''}${uzke ? ` data-uzke="${uzke}"` : ''}></video>`;
 const odst = (a) => a.map((x) => `<p>${x}</p>`).join('');
 
 export function uvodni(t, s) {
@@ -19,8 +20,8 @@ export function uvodni(t, s) {
 ${teaser}
 ${s.spustitUrl ? `<section class="start"><div class="kontejner"><h2>${t.start.nadpis}</h2><ul>${t.start.body.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul></div></section>` : ''}
 <section class="praha"><div class="slova"><h2>${t.praha.nadpis}</h2>${odst(t.praha.text)}</div>${obr('strechy', [720, 1200, 1920], 1920, 1080, t.praha.alt, { sizes: '(max-width: 800px) 100vw, 66vw' })}</section>
-<section class="mhd smycka">${obr('tramvaj', [720, 1280], 1280, 720, t.mhd.alt)}${video('tramvaj', '', true)}<div class="slova"><h2>${t.mhd.nadpis}</h2><p>${t.mhd.text}</p></div></section>
-<section class="jizda kontejner"><div class="slova"><h2>${t.jizda.nadpis}</h2><p>${t.jizda.text}</p></div><div class="vltava smycka">${obr('vltava', [720, 1280], 1280, 720, t.jizda.altVltava, { sizes: '(max-width: 800px) 100vw, 70vw' })}${video('vltava')}</div>${obr('let', [720, 1200], 1200, 675, t.jizda.altLet, { sizes: '(max-width: 800px) 100vw, 34vw', trida: 'let' })}</section>
+<section class="mhd smycka">${obr('tramvaj', [720, 1280], 1280, 720, t.mhd.alt)}${video('tramvaj', '', true, 'tramvaj-uzka')}<div class="slova"><h2>${t.mhd.nadpis}</h2><p>${t.mhd.text}</p></div></section>
+<section class="jizda kontejner"><div class="slova"><h2>${t.jizda.nadpis}</h2><p>${t.jizda.text}</p></div><div class="vltava smycka">${obr('vltava', [720, 1280], 1280, 720, t.jizda.altVltava, { sizes: '(max-width: 800px) 100vw, 70vw' })}${video('vltava', '', false, 'vltava-uzka')}</div>${obr('let', [720, 1200], 1200, 675, t.jizda.altLet, { sizes: '(max-width: 800px) 100vw, 34vw', trida: 'let' })}</section>
 <section class="trojice kontejner"><article class="orloj">${obr('orloj', [600, 900], 900, 1080, t.pamatky.alt, { sizes: '(max-width: 800px) 100vw, 44vw' })}<h2>${t.pamatky.nadpis}</h2><p>${t.pamatky.text}</p></article><article>${obr('bourka', [720, 1200], 1200, 675, t.pocasi.alt, { sizes: '(max-width: 800px) 100vw, 50vw' })}<h2>${t.pocasi.nadpis}</h2><p>${t.pocasi.text}</p></article><article>${obr('auto', [720, 1200], 1200, 675, t.prace.alt, { sizes: '(max-width: 800px) 100vw, 50vw' })}<h2>${t.prace.nadpis}</h2><p>${t.prace.text}</p></article></section>
 <section class="obdobi"><div class="kontejner"><h2>${t.obdobi.nadpis}</h2><p>${t.obdobi.text}</p><fieldset class="prepinac"><legend class="skryte">${t.obdobi.prepinac}</legend>${obdobi.map((o) => `<label><input type="radio" name="obdobi" value="${o}"${o === 'zima' ? ' checked' : ''}><span>${t.obdobi[o]}</span></label>`).join('')}</fieldset></div><div class="okno">${obdobi.map((o) => obr(o, [800, 1600], 1600, 900, `${t.obdobi[o]}`, { trida: o })).join('')}</div></section>
 <section class="mapa"><div class="kontejner"><div class="slova"><h2>${t.mapa.nadpis}</h2><p class="cislo"><b>${t.mapa.cislo}</b> ${t.mapa.cisloText}</p>${odst(t.mapa.text)}<ul class="klic"><li class="podrobne">${t.mapa.podrobne}</li><li class="okoli">${t.mapa.okoli}</li></ul></div><figure><img src="/obrazky/pokryti.svg" width="1746" height="1330" alt="${esc(t.mapa.alt)}" loading="lazy" decoding="async"><figcaption>${t.mapa.zdroj}</figcaption></figure></div></section>

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { DrawnSurface } from '../../src/roads/drawnSurface';
 import { carriageLift, KIND } from '../../src/roads/roadGeometry';
 import { SIDEWALK_LIFT } from '../../src/roads/surfaceLevels';
-import { poseLift, resetPose, seatOnWheels, wheelPose } from '../../src/vehicles/wheelGround';
+import { PARK_MAX_TILT, poseLift, resetPose, seatOnWheels, wheelPose } from '../../src/vehicles/wheelGround';
+import { parkedSupport } from '../../src/vehicles/StreetParking';
 import { wheelSpots } from '../../src/vehicles/carGeometry';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { bikeModel, cargoBikeModel, scooterModel } from '../../src/vehicles/models';
@@ -122,4 +123,14 @@ it('místo ve voze drží na nakloněné karoserii, po převzetí fyzikou se pos
   }
   resetPose(p);
   expect([p.dy, p.pitch, p.roll, p.q.w]).toEqual([0, 0, 0, 1]);
+});
+
+it('ve strmém svahu po směru i napříč sedí převzaté auto stejně jako zaparkované', () => {
+  const spec = BODY_SPECS.sedan, surface = { at: (_x: number, _z: number, g: number) => g, version: 1 };
+  for (const ground of [(_x: number, z: number) => 0.5 * z, (x: number) => 0.5 * x]) for (const h of [0, Math.PI / 2]) {
+    const parked = parkedSupport(ground, 0, 0, h, spec);
+    const p = seatOnWheels(wheelPose(), 0, parked.y, 0, h, spec.axleZ, spec.track, ground, surface, Math.atan(PARK_MAX_TILT));
+    expect(p.pitch).toBeCloseTo(parked.pitch, 6);
+    expect(p.roll).toBeCloseTo(parked.roll, 6);
+  }
 });

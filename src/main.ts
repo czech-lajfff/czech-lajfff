@@ -285,7 +285,7 @@ async function boot() {
         n.disabled = btn.disabled = true;
         const [nx, nz] = toLocal(SPAWN.lat, SPAWN.lon);
         try {
-          await game.preload(nx, nz, (p, msg) => setP(p, msg));
+          await game.preload(nx, nz, (p, msg) => setP(0.1 + 0.9 * p, msg));
         } catch (error) {
           console.warn('Novou hru nelze připravit:', error);
           setP(1, () => t('ui.newGameLoadError'));

@@ -15,8 +15,21 @@ export function startWidth(stage: number, bytes: number): number {
   return Math.min(end, stage + bytes / 50_000_000);
 }
 
+/** Tak dlouho bez jakéhokoli postupu je na čase říct, že se nejspíš čeká na síť. */
+export const START_STALL_MS = 20_000;
+/** Bez připojení stačí krátká chvíle; to, co je v mezipaměti, se do té doby načte. */
+export const START_OFFLINE_MS = 3_000;
+
+/** Upozornění k nehybnému proužku. Stahování, kód a dlaždice leží pod 0,775; malování mapy a příprava
+ * vykreslování už jen počítají, tam by hláška o připojení klamala. */
+export function stallHint(stage: number, quietMs: number, online: boolean): 'ui.load.offline' | 'ui.load.stalled' | null {
+  if (!(stage > 0 && stage < 0.775)) return null;
+  if (!online) return quietMs >= START_OFFLINE_MS ? 'ui.load.offline' : null;
+  return quietMs >= START_STALL_MS ? 'ui.load.stalled' : null;
+}
+
 export function startProgress(draw: (width: number, message: () => string) => void, reducedMotion = () => false) {
-  let width = 0, stage = 0, base = 0, bytes = 0, since = 0;
+  let width = 0, stage = 0, base = 0, bytes = 0, since = 0, moved = 0;
   let message = () => t('ui.loading');
   let timer: ReturnType<typeof setInterval> | undefined;
   const render = () => {
@@ -27,19 +40,23 @@ export function startProgress(draw: (width: number, message: () => string) => vo
     const downloading = stage === 0.02 || stage === 0.1;
     const phase = downloading && mb > 0 && seconds >= 3
       ? () => t('ui.load.received', { phase: label(), mb: fmtNum(mb, 2) }) : label;
-    draw(width, timer !== undefined && seconds >= 3 && reducedMotion()
-      ? () => `${phase()} · ${seconds} s` : phase);
+    const timed = timer !== undefined && seconds >= 3 && reducedMotion()
+      ? () => `${phase()} · ${seconds} s` : phase;
+    const hint = timer === undefined ? null
+      : stallHint(stage, performance.now() - moved, typeof navigator === 'undefined' || navigator.onLine !== false);
+    draw(width, hint ? () => t(hint, { phase: timed() }) : timed);
   };
   return (p: number, msg: () => string) => {
     if (p !== stage) {
       if (p === 0 || stage === 1) width = 0;
       stage = p;
       base = bytes;
-      since = performance.now();
+      since = moved = performance.now();
       if (p > 0 && p < 1) {
         timer ??= setInterval(() => {
           if (stage === 0.02 || stage === 0.1) {
-            bytes = Math.max(bytes, receivedBytes(performance.getEntriesByType('resource') as PerformanceResourceTiming[]));
+            const received = receivedBytes(performance.getEntriesByType('resource') as PerformanceResourceTiming[]);
+            if (received > bytes) { bytes = received; moved = performance.now(); }
           }
           render();
         }, 500);

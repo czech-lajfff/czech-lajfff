@@ -41,6 +41,7 @@ export class Sightseeing {
   private dock: Dock | null = null;
   private firstPerson = false;
   private shorePitch = 0;
+  private fare = 0;
   private dockedFor = 0;
   private deckX = 0;
   private deckZ = 0;
@@ -62,6 +63,13 @@ export class Sightseeing {
     return canTravel && !input.uiOpen && !player.godMode && player.onGround && !player.swimming && this.distance() <= PIER_REACH;
   }
 
+  /** pád simulace během plavby: jízdné zpět (jen jednou); molo pro uložení zůstává */
+  refund(): void {
+    if (!this.voyage || !this.fare) return;
+    this.ctx.economy.earn(this.fare, t('ui.crashRefund'));
+    this.fare = 0;
+  }
+
   private board(sailing: Sailing): void {
     const { time, player, rig, economy, hud, audio, collision } = this.ctx;
     if (this.voyage || !this.canBoard()) return;
@@ -77,6 +85,7 @@ export class Sightseeing {
     this.shorePitch = rig.pitch;
     this.deckX = 0; this.deckZ = 0;
     this.shipHeading = sightseeingPose(0)[2];
+    this.fare = now.price;
     this.voyage = { phase: 'boarding', departureAt: time.abs + now.departure - time.seconds, duration: now.duration };
     player.mode = 'cutscene';
     player.vel.set(0, 0, 0);

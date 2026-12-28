@@ -16,7 +16,7 @@ function setup(type: Door['type']) {
     resolve: vi.fn((x: number, z: number) => ({ x, z })),
   };
   const player = {
-    pos: new Vector3(9, 4, 20), heading: .5, mode: 'foot', avatar: { root: new Group() },
+    pos: new Vector3(9, 4, 20), heading: .5, mode: 'foot', avatar: { root: new Group(), snapPose() {} },
     collision, sync() {}, spawn: vi.fn(),
   };
   let action: () => void, transition = Promise.resolve();

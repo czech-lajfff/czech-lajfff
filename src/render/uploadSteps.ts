@@ -1,6 +1,7 @@
 // Nahrání velkých geometrií a textur na grafickou kartu po krocích, dřív než je první snímek potřebuje. three.js je jinak
 // nahraje všechny naráz ve snímku, kdy se předmět poprvé ukáže.
 import * as THREE from 'three';
+import { inSlices } from '../core/gradualBatch';
 import { uploadBudget } from '../core/uploadBudget';
 import { isReleased } from './releaseBatch';
 
@@ -101,4 +102,35 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     probe.setIndex(null);
     probe.dispose(); material.dispose(); target.dispose();
   }
+}
+
+/**
+ * Zapíše geometrii do evidence three.js ještě bez atributů, takže se nic nenahraje. Bez zápisu `dispose()` nesmaže
+ * z karty nic, dokud se geometrie aspoň jednou sama nedostane do kreslení; se zápisem smaže to, co na kartě v tu chvíli
+ * je, i po nahrávání přerušeném uprostřed, a zbytek se kvůli úklidu neposílá.
+ */
+export function registerGeometry(renderer: THREE.WebGLRenderer, geometry: THREE.BufferGeometry): void {
+  const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), scene = new THREE.Scene(), material = new THREE.MeshBasicMaterial({ visible: false });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const before = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel(), { attributes, index } = geometry;
+  try {
+    geometry.attributes = {};
+    geometry.index = null;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, new THREE.Camera());
+  } finally {
+    geometry.attributes = attributes;
+    geometry.index = index;
+    renderer.setRenderTarget(before, face, mip);
+    material.dispose(); target.dispose();
+  }
+}
+
+/** Nahraje geometrii po krocích tak, aby ji `dispose()` smazal z karty i po chybě uprostřed; po chybě ji zahoď. */
+export async function uploadGeometry(renderer: THREE.WebGLRenderer, geometry: THREE.BufferGeometry, pause?: () => Promise<void>): Promise<void> {
+  registerGeometry(renderer, geometry);
+  await inSlices(uploadSteps(renderer, [geometry]), pause);
 }

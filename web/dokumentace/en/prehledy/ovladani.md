@@ -3,7 +3,7 @@ titulek: Controls
 popis: Keyboard, mouse, touch and gamepad reference.
 druh: přehled
 adresa: controls
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Controls
@@ -34,6 +34,7 @@ If the pointer stays visible over the picture, hold the left button and drag to 
 | H | help (horn when in a car) |
 | C | camera; press again or click to take a photo |
 | O | photo mode with a free camera, outdoors only |
+| L | Performance and quality |
 | 1–9 | answer in a dialogue |
 | Esc | close a window or the camera, otherwise pause |
 
@@ -48,6 +49,7 @@ If the pointer stays visible over the picture, hold the left button and drag to 
 | V | driver’s view in a car |
 | H | horn in a car |
 | , / . | left / right indicator in a car; press the same key to cancel |
+| U | main beam in a car (Ultra, at night only) |
 | J / K | beacons / siren in a service vehicle |
 
 On a paddleboard, **V** switches between kneeling and standing, and Space drops you into the water.
@@ -90,7 +92,7 @@ When driving a tram: **W** drives, **S** brakes, **Space** is the emergency brak
 
 Go to **Esc → Settings → Controls**. Choose an action under **Remap action** and its new key just below. If the key is already taken, the two swap. Mouse sensitivity and the inverted vertical axis are in the same place.
 
-You cannot change B, N, I, O, Z, the indicators, Esc or the number keys.
+You cannot change B, N, I, O, L, Z, the indicators, Esc or the number keys.
 
 ## Phone and tablet
 
@@ -123,10 +125,12 @@ Any gamepad that the browser reports with the standard layout will work. Press a
 | X | action (E) | action (E) | – |
 | Y | phone | phone | phone |
 | LB / RB | – | – | rudder |
-| D-pad | move through menus; on foot, down for the skateboard | – | up for flaps, down for landing gear |
+| D-pad | move through menus; on foot, up for BMX and down for the skateboard | – | up for flaps, down for landing gear |
 | Start | pause | pause | pause |
 | Select | next stop on public transport | – | – |
 
 The map and camera have no gamepad button of their own. Open the map from the phone.
 
-On a BMX: D-pad up or down mounts and dismounts, LB holds a wheelie, X, RB and D-pad right are tricks, and clicking the left stick pumps.
+On a BMX: D-pad up or down mounts and dismounts, LB holds a wheelie, X, RB and D-pad right are tricks, and clicking the left stick pumps. On a skateboard or scooter: when stopped, D-pad up swaps the board for a scooter and back, down gets off, and X and RB are tricks. On a paddleboard, D-pad up switches between kneeling and standing.
+
+With the drone: left stick moves, right stick looks around, RT/LT rise and descend, A toggles auto, B lands, X takes a photo, Y opens the phone, LB toggles sport mode, D-pad up switches view, down returns home, left/right zoom, and Start pauses.

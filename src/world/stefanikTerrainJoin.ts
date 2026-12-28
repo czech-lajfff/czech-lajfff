@@ -1,3 +1,4 @@
+import { strakonickaArea } from './strakonicka';
 import { smichovJoinArea, vytonBankArea } from './vytonBank';
 import { stationArea } from './prubezna';
 import { kosarekArea, terrainCell } from './kosarekBank';
@@ -35,8 +36,9 @@ const bridgeAreas = [
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + t * (b.x - a.x), z: a.z + t * (b.z - a.z) });
 
 /** Části jediné sítě terénu u mostu a volitelně také na nábřeží. */
-function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna', vyton = false): typeof bridgeAreas {
+function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna' | 'strakonicka', vyton = false): typeof bridgeAreas {
   if (vyton) return [...joinAreas(bank), vytonBankArea, smichovJoinArea];
+  if (bank === 'strakonicka') return [strakonickaArea];
   if (bank === 'prubezna') return [stationArea];
   if (!bank) return bridgeAreas;
   if (bank === 'kosarek') return [...bridgeAreas, kosarekArea];
@@ -45,7 +47,7 @@ function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna', vyton = false): typ
 }
 
 /** Výšky terénu u mostu navazují na ulici i tam, kde leží nad zemí. */
-export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart | 'kosarek' | 'prubezna', vyton = false) {
+export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart | 'kosarek' | 'prubezna' | 'strakonicka', vyton = false) {
   const areas = joinAreas(bank,vyton);
   if (d.cell !== step || d.x0 % step || d.z0 % step) throw Error('Jiná mřížka DMR.');
   const heightAt = (x: number, z: number) => sampleHeight(street, x, z);
@@ -145,6 +147,17 @@ export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart 
  * znamená hotovou pozici a normálu, viz smlouva s shaderem v dokumentaci.
  */
 export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: number, cz: number, scale: number) {
+  const steps = stefanikClipmapSteps(base, join, cx, cz, scale);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** Totéž po kouscích: mezi dvěma `next()` zlomek práce (viz clipmapAhead.ts). */
+export function* stefanikClipmapSteps(base: BufferGeometry, join: BufferGeometry, cx: number, cz: number, scale: number): Generator<void, BufferGeometry> {
+  // Jednotka = jeden prohlédnutý čtverec, rozdělený čtverec jich stojí víc.
+  let work = 0;
+  const due = (units: number) => (work += units) >= 3000 && !(work = 0);
   const areas = joinAreas(join.userData.bank,join.userData.vyton);
   const pos = base.getAttribute('position'), patch = join.getAttribute('position');
   const posArr = pos.array as ArrayLike<number>, patchArr = patch.array as ArrayLike<number>;
@@ -215,6 +228,7 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
   // Pořadí dvojic (a,d,c a a,c,b) i konce prstenců dává buildClipmapGeometry.
   const replaced = new Set<number>();
   for (let i = 0; i < src.length; i += 6) {
+    if (due(1)) yield;
     const i0 = src[i] * 3, i2 = src[i + 2] * 3;
     const a = cx + scale * posArr[i0], b = cz + scale * posArr[i0 + 2], size = cx + scale * posArr[i2] - a;
     if (a >= ux1 || a + size <= ux0 || b >= uz1 || b + size <= uz0) continue;
@@ -263,12 +277,16 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const k of cols.keys()) { if (k < minX) minX = k; if (k > maxX) maxX = k; }
   for (const k of rows.keys()) { if (k < minZ) minZ = k; if (k > maxZ) maxZ = k; }
-  for (const cell of cells) square(cell);
+  for (const cell of cells) {
+    if (due(16)) yield;
+    square(cell);
+  }
   // Upravená část se vejde do všech aktivních rozsahů (5–8 úrovní).
   // Zachovat bloky indexů vzdálených polí, negenerovat je po trojicích.
   const keep = new Uint16Array(src.length);
   let count = 0, start = 0;
   for (let i = 0; i < src.length; i += 6) {
+    if (due(1)) yield;
     const a = src[i], c = src[i + 2];
     const ia = a * 3, ic = c * 3;
     if (cx + scale * posArr[ia] <= maxX && cx + scale * posArr[ic] >= minX
@@ -276,12 +294,16 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
       keep.set(src.subarray(start, i), count);
       count += i - start;
       start = i + 6;
-      if (!replaced.has(i)) square([a, src[i + 1], c, src[i + 5]]);
+      if (!replaced.has(i)) {
+        work += 15;
+        square([a, src[i + 1], c, src[i + 5]]);
+      }
     }
     if (i + 6 === ends[levelEnd.length]) levelEnd.push(count + i + 6 - start);
   }
   keep.set(src.subarray(start), count);
   if (points.length + posCount > 65535) throw Error('Příliš velká clipmapa.');
+  yield;
   const indices = new Uint16Array(index.length + levelEnd[7]);
   indices.set(index);
   indices.set(keep.subarray(0, levelEnd[7]), index.length);

@@ -1,7 +1,7 @@
 import { escapeHtml } from './phoneHome';
 
 /** Kontext ovládání podle stavu hry (`tram` = řidič tramvaje). */
-export type TouchContext = 'hidden' | 'ui' | 'foot' | 'boxing' | 'table-tennis' | 'basketball' | 'climbing' | 'bmx' | 'board' | 'vehicle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane' | 'transit' | 'tram' | 'ferry' | 'skydive' | 'balloon' | 'drone' | 'ball' | 'ladder';
+export type TouchContext = 'hidden' | 'ui' | 'foot' | 'boxing' | 'table-tennis' | 'basketball' | 'climbing' | 'bmx' | 'board' | 'vehicle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane' | 'transit' | 'tram' | 'ferry' | 'skydive' | 'balloon' | 'drone' | 'ball' | 'ladder' | 'cell-exercise';
 
 export type TouchPlayerMode = 'foot' | 'vehicle' | 'transit' | 'interior' | 'cutscene' | 'skydive' | 'climbing';
 

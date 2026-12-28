@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CACHE, MapTiles } from '../../src/ui/MapTiles';
+import { CACHE, CACHE_CLOSED, MapTiles } from '../../src/ui/MapTiles';
 import type { MapRect } from '../../src/ui/mapGrid';
 import type { MapReply, MapRequest } from '../../src/ui/mapWorker';
 
@@ -67,17 +67,30 @@ describe('dlaždice velké mapy', () => {
     expect(requests).toHaveLength(before);
   });
 
-  it('po zavření velké mapy se paměť vrátí na běžnou mez a minimapa zůstane', () => {
+  it('po zavření velké mapy se paměť uvolní, minimapa i hrubý přehled zůstanou', () => {
     const map = open(3840, 2160, 330 / 512);
     map.draw(0, 0, 220, 220, 'mini');
     map.draw();
     FakeWorker.last.drain();
     expect(map.size()).toBeGreaterThan(CACHE);
     map.tiles.close('big');
-    expect(map.size()).toBe(CACHE);
+    expect(map.size()).toBe(CACHE_CLOSED);
+    const cached = [...(map.tiles as unknown as { cache: Map<string, unknown> }).cache.keys()];
+    expect(cached.filter(key => key.startsWith('day/4/'))).toHaveLength(4);
     const before = FakeWorker.last.requests.length;
     expect(map.draw(0, 0, 220, 220, 'mini')).toBe(true);
     expect(FakeWorker.last.requests).toHaveLength(before);
+
+    // chůze s minimapou mez znovu nezvedne a přehled nevyhodí
+    closed.mockClear();
+    for (let x = -5000; x <= 5000; x += 500) {
+      map.tiles.onTile = () => { map.draw(x, 0, 220, 220, 'mini'); };
+      map.draw(x, 0, 220, 220, 'mini');
+      FakeWorker.last.drain();
+      expect(map.size()).toBeLessThanOrEqual(CACHE_CLOSED);
+    }
+    expect(closed).toHaveBeenCalled();
+    expect(closed.mock.calls.filter(([key]) => String(key).startsWith('day/4/'))).toHaveLength(0);
   });
 
   it('posun po městě paměť nezvětšuje bez konce a viditelné dlaždice nechá', () => {

@@ -6,7 +6,7 @@ import { BONE } from '../../player/avatarPose';
 import { PART } from '../rig';
 import { Surface } from './ultraGuard';
 import { roundBust } from './ultraBust';
-import { bodyCaches, disposeWith } from './ultraBuild';
+import { bodyCaches, disposeWith, releaseBuilds } from './ultraBuild';
 import { fitHead } from './ultraGear';
 import { garmentMask } from './ultraLook';
 import { INNER_HAIR, strandSteps, withStrands } from './ultraHairStrands';
@@ -25,6 +25,8 @@ const ROOT = `${import.meta.env.BASE_URL}people-ultra/`;
 /** Zjednodušená těla pro hráče mimo Ultra (tools/people-light): id těla s touto předponou bere data z public/people-light. */
 export const LIGHT = 'light:';
 export const isLight = (body: string): boolean => body.startsWith(LIGHT);
+/** těla, která `public/people-light` má (tools/people-light/build.ts); ostatní zůstávají jednoduchá */
+export const LIGHT_BODIES: readonly string[] = ['man', 'woman'];
 const LIGHT_ROOT = `${import.meta.env.BASE_URL}people-light/`;
 
 export interface UltraPart {
@@ -362,6 +364,16 @@ export function loadUltraTexture(name: string, color = false, light = false): Pr
     p.catch(() => textures.delete(key));
   }
   return p;
+}
+
+/**
+ * Po delším vypnutí Ultra uvolní z grafické karty textury a sítě podrobných postav (#1712). Stažené soubory, obrázky
+ * i pole vrcholů zůstávají, takže další zapnutí nic nestahuje ani nepočítá. Zjednodušenou postavu hráče nechá být.
+ */
+export function releaseUltraGpu(): void {
+  for (const [key, p] of textures) if (!isLight(key)) void p.then((t) => t.dispose(), () => {});
+  for (const [id, p] of bodies) if (!isLight(id)) void p.then((body) => { for (const part of body.parts.values()) part.geometry.dispose(); }, () => {});
+  releaseBuilds(isLight);
 }
 
 const variants = new Map<string, THREE.BufferGeometry>();

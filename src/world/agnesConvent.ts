@@ -6,7 +6,7 @@ import { quads } from './nationalTheatre';
 import type { TowerKit } from './towerModels';
 
 const WALL = { opuka: '#a99878', brick: '#8c4c36', plaster: '#cdbfa3', modern: '#d2b9a0', house: '#d8c49a' } as const;
-const NEW = '#c4603a', OLD = '#a04f38', STONE = '#bba884', DARK = '#33343a', PALE = '#c9b592', COPPER = '#6f9c86', EDGE = '#4b4a45', QUOIN = '#85765e', GOLD = '#c9a24a';
+const NEW = '#c4603a', OLD = '#a04f38', STONE = '#bba884', DARK = '#33343a', PALE = '#c9b592', COPPER = '#6f9c86', EDGE = '#4b4a45', OPUKA_B = '#968567', BRICK_B = '#763f2c', CAP = '#6e6456', QUOIN = '#85765e', GOLD = '#c9a24a';
 const flatten = (p: P3[]): number[] => (p.length === 3 ? [...p, p[2]] : p).flat();
 
 export function agnesConvent(k: TowerKit): void {
@@ -42,8 +42,8 @@ export function agnesConvent(k: TowerKit): void {
   for (const b of BUTTRESSES) {
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw), P = (x: number, y: number, z: number): P3 => [b.x + x * c + z * s, y, b.z - x * s + z * c], a = b.w / 2, d = b.d, f = -k.under, h = b.cap === 'gable' ? b.top - 0.9 : b.top - 1.4;
     const back = b.cap === 'gable' ? h : b.top;
-    put(WALL.opuka, [P(-a, f, d), P(a, f, d), P(a, h, d), P(-a, h, d)].flat(), [P(a, f, d), P(a, f, -0.4), P(a, back, -0.4), P(a, h, d)].flat(), [P(-a, f, -0.4), P(-a, f, d), P(-a, h, d), P(-a, back, -0.4)].flat());
-    if (b.cap === 'gable') { put(WALL.opuka, flatten([P(-a, h, d), P(a, h, d), P(0, b.top, d)])); put(EDGE, [P(a + 0.08, h - 0.1, d), P(a + 0.08, h - 0.1, -0.4), P(0, b.top + 0.1, -0.4), P(0, b.top + 0.1, d)].flat(), [P(-a - 0.08, h - 0.1, -0.4), P(-a - 0.08, h - 0.1, d), P(0, b.top + 0.1, d), P(0, b.top + 0.1, -0.4)].flat()); } else put(EDGE, [P(-a - 0.05, h, d + 0.06), P(a + 0.05, h, d + 0.06), P(a + 0.05, b.top, 0), P(-a - 0.05, b.top, 0)].flat());
+    put(OPUKA_B, [P(-a, f, d), P(a, f, d), P(a, h, d), P(-a, h, d)].flat(), [P(a, f, d), P(a, f, -0.4), P(a, back, -0.4), P(a, h, d)].flat(), [P(-a, f, -0.4), P(-a, f, d), P(-a, h, d), P(-a, back, -0.4)].flat());
+    if (b.cap === 'gable') { put(OPUKA_B, flatten([P(-a, h, d), P(a, h, d), P(0, b.top, d)])); put(CAP, [P(a + 0.08, h - 0.1, d), P(a + 0.08, h - 0.1, -0.4), P(0, b.top + 0.1, -0.4), P(0, b.top + 0.1, d)].flat(), [P(-a - 0.08, h - 0.1, -0.4), P(-a - 0.08, h - 0.1, d), P(0, b.top + 0.1, d), P(0, b.top + 0.1, -0.4)].flat()); } else put(CAP, [P(-a - 0.05, h, d + 0.06), P(a + 0.05, h, d + 0.06), P(a + 0.05, b.top, 0), P(-a - 0.05, b.top, 0)].flat());
     k.wall([P(-a, 0, d), P(a, 0, d), P(a, 0, 0), P(-a, 0, 0)].flatMap((p) => [p[0], p[2]]), h);
   }
   { const { x, w, z0, z1, high, low } = FLYER, a = x - w / 2, b = x + w / 2, f = -k.under;
@@ -52,10 +52,10 @@ export function agnesConvent(k: TowerKit): void {
   const e = HALLS.clares.plan[1][0], { w: bw, d0, d1, y0, y1 } = BRICK_BUTTRESS;
   for (const z of BRICK_BUTTRESSES) {
     const a = z + bw / 2, b = z - bw / 2, f = -k.under, low = y0 - 1.1;
-    if (near) put(WALL.brick, [e + d0, f, a, e + d0, f, b, e + d0, low, b, e + d0, low, a], [e + d0, f, b, e, f, b, e, y0, b, e + d0, low, b], [e, f, a, e + d0, f, a, e + d0, low, a, e, y0, a]);
-    put(WALL.brick, [e + d1, near ? y0 - 0.5 : f, a, e + d1, near ? y0 - 0.5 : f, b, e + d1, y1 - 1, b, e + d1, y1 - 1, a], [e + d1, near ? y0 - 0.5 : f, b, e, near ? y0 - 0.5 : f, b, e, y1, b, e + d1, y1 - 1, b], [e, near ? y0 - 0.5 : f, a, e + d1, near ? y0 - 0.5 : f, a, e + d1, y1 - 1, a, e, y1, a]);
+    if (near) put(BRICK_B, [e + d0, f, a, e + d0, f, b, e + d0, low, b, e + d0, low, a], [e + d0, f, b, e, f, b, e, y0, b, e + d0, low, b], [e, f, a, e + d0, f, a, e + d0, low, a, e, y0, a]);
+    put(BRICK_B, [e + d1, near ? y0 - 0.5 : f, a, e + d1, near ? y0 - 0.5 : f, b, e + d1, y1 - 1, b, e + d1, y1 - 1, a], [e + d1, near ? y0 - 0.5 : f, b, e, near ? y0 - 0.5 : f, b, e, y1, b, e + d1, y1 - 1, b], [e, near ? y0 - 0.5 : f, a, e + d1, near ? y0 - 0.5 : f, a, e + d1, y1 - 1, a, e, y1, a]);
     if (near) put(OLD, [e + d0 + 0.08, low, a + 0.06, e + d0 + 0.08, low, b - 0.06, e + d1, y0 - 0.35, b - 0.06, e + d1, y0 - 0.35, a + 0.06]);
-    put(near ? EDGE : WALL.brick, [e + d1 + 0.05, y1 - 1, a, e + d1 + 0.05, y1 - 1, b, e, y1, b, e, y1, a]);
+    put(near ? CAP : BRICK_B, [e + d1 + 0.05, y1 - 1, a, e + d1 + 0.05, y1 - 1, b, e, y1, b, e, y1, a]);
     k.wall([e + d0, a, e + d0, b, e, b, e, a], y0 - 1);
   }
   // bílá opuková podezdívka cihlového křídla a tmavší pata Salvátora

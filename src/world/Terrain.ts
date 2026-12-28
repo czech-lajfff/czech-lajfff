@@ -1,7 +1,8 @@
 import { gardenTerraces } from './castle/gardenDistance';
 import { bankHeight, terraceHeight, bankPart, type BankPart } from './vysehradBank';
 import { portalClipGlsl } from '../roads/portalClip';
-import { stefanikClipmap, stefanikTerrainJoin } from './stefanikTerrainJoin';
+import { stefanikClipmap, stefanikClipmapSteps, stefanikTerrainJoin } from './stefanikTerrainJoin';
+import { Ahead, nextCentre } from './clipmapAhead';
 import { tileKey } from '../data/worldCodec.mjs';
 import { cutTexels, inStreetCut, STREET_CUT_GLSL } from './streetCut';
 import { landingAt, plantingHeight, streetField, streetTops, wireField } from './streetLevels';
@@ -514,7 +515,8 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   // Jen v dosahu podrobných cest. Vzdálené prstence u mostu kvůli břehu nedělíme.
   private localJoin(join: THREE.BufferGeometry, x: number, z: number) {
     const scale = this.uniforms.uScale.value;
-    const part = scale === 1 && Math.abs(x-5920) <= 800 && Math.abs(z-2880) <= 800
+    const part = scale === 1 && Math.abs(x+1050) <= 800 && Math.abs(z-5040) <= 800
+      ? 'strakonicka' : scale === 1 && Math.abs(x-5920) <= 800 && Math.abs(z-2880) <= 800
       ? 'prubezna' : scale === 1 && x >= -1120 && x <= -160 && z >= -960 && z <= 160
       ? 'kosarek' : bankPart(x,z,scale);
     const vyton = scale === 1 && ((Math.abs(x+450) < 510 && Math.abs(z-2260) < 510) || (Math.abs(x+880) < 510 && Math.abs(z-2390) < 510));
@@ -548,6 +550,7 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   /** travnatý zásyp nad ústím tunelu (plochy z `letnaCoverFaces`), součást téže sítě: stejný povrch a žádný draw call navíc */
   setPortalCover(faces: number[][][]): void {
     this.cover = faces;
+    this.ahead.clear();
     this.moveStefanik(this.mesh.position.x, this.mesh.position.z);
   }
   /** daleko od mostu je síť společná (`base`), tam zásyp není vidět */
@@ -555,10 +558,31 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     return this.cover && geo !== base ? addGroundPatch(geo, this.cover, cx, cz, this.uniforms.uScale.value) : geo;
   }
 
+  private ahead = new Ahead<THREE.BufferGeometry>();
+  private lastCam?: { x: number; z: number };
+  /** kousek sítě pro krok, ke kterému se kamera blíží */
+  private prepareStefanik(cam: THREE.Vector3): void {
+    const last = this.lastCam;
+    this.lastCam = { x: cam.x, z: cam.z };
+    if (!this.stefanik || !last) return;
+    const { x: cx, z: cz } = this.mesh.position;
+    const next = nextCentre(cam.x, cam.z, cam.x - last.x, cam.z - last.z, cx, cz, Terrain.SNAP);
+    if (!next) return;
+    const { base, join } = this.stefanik, scale = this.uniforms.uScale.value;
+    this.ahead.step(next.x + ',' + next.z + ',' + scale, () => this.gridSteps(base, join, next.x, next.z, scale));
+  }
+  private *gridSteps(base: THREE.BufferGeometry, join: THREE.BufferGeometry, x: number, z: number, scale: number) {
+    const grid = yield* stefanikClipmapSteps(base, this.localJoin(join, x, z), x, z, scale);
+    yield;
+    return this.withCover(grid, base, x, z);
+  }
+
   private moveStefanik(cx: number, cz: number) {
     if (!this.stefanik) return;
     const { base, join } = this.stefanik, old = this.mesh.geometry;
-    const grid = this.withCover(stefanikClipmap(base, this.localJoin(join, cx, cz), cx, cz, this.uniforms.uScale.value), base, cx, cz);
+    const scale = this.uniforms.uScale.value;
+    const grid = this.ahead.take(cx + ',' + cz + ',' + scale)
+      ?? this.withCover(stefanikClipmap(base, this.localJoin(join, cx, cz), cx, cz, scale), base, cx, cz);
     // daleko od mostu je síť pořád stejná, nebalit a nenahrávat ji znovu
     if (grid !== base || !this.onBase) this.mesh.geometry = ClipmapView.wrap(grid);
     this.onBase = grid === base;
@@ -718,6 +742,7 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     const S = Terrain.SNAP;
     const cx = Math.round(cam.x / S) * S, cz = Math.round(cam.z / S) * S;
     if (this.mesh.position.x !== cx || this.mesh.position.z !== cz) this.moveStefanik(cx, cz);
+    else this.prepareStefanik(cam);
     (this.uniforms.uCenter.value as THREE.Vector2).set(cx, cz);
     this.mesh.position.set(cx, 0, cz);
     this.grass?.update(cam, this.detail);

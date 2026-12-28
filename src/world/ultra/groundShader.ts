@@ -1,7 +1,7 @@
 // Země Ultra (docs/ULTRA-POVRCHY.md): kostky, mozaika, dlaždice, asfalt, koleje a poklopy s hloubkou.
 // Síť silnic ani terénu se nemění. Vzor kamenů počítá shader (každý kámen má vlastní velikost, sklon a odstín, takže se
 // nic neopakuje), textury dodávají jen zrno. Pohled zblízka prochází výškovou mapou, dál se vzor průměruje podél pohledu.
-import { CONTINUOUS_CURB, COPING, COPING_TONE, KIND, RAIL_BED_ONLY, PLATFORM_TILES } from '../../roads/roadGeometry';
+import { CONTINUOUS_CURB, COPING, COPING_TONE, KIND, RAIL_BED_ONLY, PLATFORM_TILES, SMOOTH_WALL } from '../../roads/roadGeometry';
 import { GROUND_MATERIAL } from '../groundMaterialMask';
 import { nightOnly } from '../nightVariant';
 import { mudCommon, roadSnow, snowCommon, snowRelief, snowRough, terrainSnow } from './snowShader';
@@ -358,6 +358,10 @@ const road = /* glsl */ `
     } else { surf = 1; wear = track; if (kind == ${KIND.carriage}) mul = worn; }
     // prach a voda u obrubníku
     if (kind == ${KIND.carriage}) mul *= 1.0 - 0.30 * (1.0 - smoothstep(0.05, 0.55, edgeD + 0.25 * ugNoise(vRW * 2.3))) * vMask;
+  } else if (${SMOOTH_WALL}) {
+    diffuseColor.rgb = roadBase;
+    gRough = 0.85;
+    own = false;
   } else if (kind == ${KIND.curb} && (code & 8) != 0) {
     // opěrná zeď: kvádry a krycí desky jako nábřežní zdi (quay.ts); v = metry podél zdi, u viz STONE_WALL v roadGeometry.ts
     bool top = u > -0.5, slab = u > -1.0 - ${COPING};

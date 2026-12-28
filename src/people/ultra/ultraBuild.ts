@@ -128,6 +128,12 @@ export function shapedBody(id: string, data: UltraBodyData, build = 0): BodyLeas
   return { id: key, body: entry.body, release() { if (held) { held = false; entry.users--; trim(); } } };
 }
 
+/** Obraz všech geometrií na grafické kartě se uvolní (`releaseUltraGpu`); data v JS zůstávají a three.js je při dalším kreslení nahraje znovu. */
+export function releaseBuilds(keep: (key: string) => boolean): void {
+  for (const cache of bodyCaches) for (const [key, v] of cache) if (!keep(key)) free(v);
+  for (const [key, { body }] of shaped) if (!keep(key)) for (const part of body.parts.values()) part.geometry.dispose();
+}
+
 function trim(): void {
   const idle = [...shaped].filter(([, e]) => !e.users);
   for (const [key, { body }] of idle.slice(0, Math.max(0, idle.length - SPARE))) {

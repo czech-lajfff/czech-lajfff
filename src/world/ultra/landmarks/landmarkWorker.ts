@@ -7,7 +7,7 @@ import { decodeLayers } from './stone';
 
 /** výšky terénu kolem paty v mřížce po `step` m (bilineárně) */
 export interface GroundGrid { x: number; z: number; nx: number; nz: number; step: number; h: Float32Array }
-export type LandmarkRequest = { id: number; root: string; textures: true } | { id: number; root: string; key: string; under: number; ground: GroundGrid; data?: unknown };
+export type LandmarkRequest = { id: number; root: string; textures: true } | { id: number; root: string; key: string; under: number; ground: GroundGrid; data?: unknown; want?: 'mass' | 'fine' };
 export type LandmarkReply = { id: number; error: string } | { id: number; layers: [Uint8Array, Uint8Array] } | { id: number; model: PackedModel };
 
 const sets = new Map<string, Promise<Statues>>();
@@ -30,7 +30,7 @@ scope.onmessage = async ({ data }) => {
       scope.postMessage({ id: data.id, layers }, layers.map((l) => l.buffer as ArrayBuffer));
       return;
     }
-    const spec = MODELS[data.key], m = new Mason(data.under, sample(data.ground));
+    const spec = MODELS[data.key], m = new Mason(data.under, sample(data.ground), data.want);
     spec.build(m, spec.statues ? await statues(data.root, spec.statues) : new Map(), data.data);
     const model = m.pack(), transfer = new Set<ArrayBuffer>();
     if (spec.runs) model.runs = { base: model.base && sortRuns(model.base, spec.runs), fine: model.fine && sortRuns(model.fine, spec.runs) };

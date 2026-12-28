@@ -12,6 +12,7 @@ import { parkingIntersectsCircle, PARKING_HALF_LENGTH, PARKING_HALF_WIDTH, type 
 import { inHistoricCore } from './historicCore';
 export { inHistoricCore } from './historicCore';
 import { foreignRoadway, prepareLanes, roadwaysAt } from './foreignRoadway';
+import { lowerWays, onUpperRoad, strakonickaLampArea, upperWays } from '../world/strakonicka';
 
 export const LampStyle = { Historic: 0, Modern: 1 } as const;
 export type LampStyle = (typeof LampStyle)[keyof typeof LampStyle];
@@ -251,6 +252,25 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
     x = dm(x); z = dm(z);
     return (foreign(own, x, z) || (!own?.bridge && !own?.tunnel && carriageways(x, z, 0.5).length > 0)) && !KEPT_LAMPS.has(`${x},${z}`);
   };
+  const localRoads = tiles.some(tile => tile.some(r => lowerWays.has(r.id) || r.id === 26226907))
+    ? tiles.flatMap(tile => tile.filter(r => DRIVEN.test(r.t)
+      && r.p.some((x, i) => i % 2 === 0 && strakonickaLampArea(x, r.p[i + 1]))))
+    : [];
+  const placeRoadLamp = (lamp: LampRec, source: RoadRec): boolean => {
+    const { x, z } = lamp;
+    if (strakonickaLampArea(x, z)) {
+      const elevated = upperWays.has(source.id) && onUpperRoad(x, z);
+      if (elevated) lamp.bridge = true;
+      if (localRoads.some(r => {
+        const sameLevel = elevated ? upperWays.has(r.id)
+          : lamp.bridge ? r.id === source.id || (r.bridge && !upperWays.has(r.id) && r.layer === source.layer)
+          : !r.bridge && !(upperWays.has(r.id) && onUpperRoad(x, z));
+        return sameLevel && toAxis(r.p, x, z) < r.w / 2 + 0.13;
+      })) return false;
+    }
+    put(lamp);
+    return true;
+  };
 
   /** místa u silnic (délka od začátku osy), kam se lampa nevešla */
   const failed: { r: RoadRec; s: number; side: number }[] = [];
@@ -320,8 +340,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
             const historic = inHistoricCore(x, z) && !MAJOR.has(r.t);
             const l: LampRec = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, style: historic ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(-nx * side, -nz * side) };
             if (r.bridge) l.bridge = true;
-            put(l);
-            return true;
+            if (placeRoadLamp(l, r)) return true;
           }
           return false;
         };
@@ -334,8 +353,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
             const spot = fit(x, z, nx * side, nz * side, true);
             if (opts.deck(x + nx * 0.4 * side, z + nz * 0.4 * side) || !spot || Math.hypot(spot.x - x, spot.z - z) > 0.05 || near(x, z, SPARE_DIST)
               || roads.some((q) => q !== r && q.bridge && !q.tunnel && DRIVEN.test(q.t) && toAxis(q.p, x, z) < q.w / 2)) return false;
-            put({ x, z, style: LampStyle.Modern, yaw: Math.atan2(-nx * side, -nz * side), bridge: true });
-            return true;
+            if (placeRoadLamp({ x, z, style: LampStyle.Modern, yaw: Math.atan2(-nx * side, -nz * side), bridge: true }, r)) return true;
           }
           return false;
         };
@@ -388,8 +406,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
       const { x, z } = spot;
       if (dark.some((q) => inRing(q.p, x, z)) || blocked(x, z, a.cx, a.cz)) return 'no';
       if (carriageways(dm(x), dm(z)).length) return 'lane';
-      put({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, style: inHistoricCore(x, z) && !MAJOR.has(r.t) ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(-a.nx * k, -a.nz * k) });
-      return 'ok';
+      return placeRoadLamp({ x: dm(x), z: dm(z), style: inHistoricCore(x, z) && !MAJOR.has(r.t) ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(-a.nx * k, -a.nz * k) }, r) ? 'ok' : 'lane';
     };
     const search = () => {
       for (let d = 0; d <= ALONG; d += 4) for (const g of d ? [d, -d] : [0]) {

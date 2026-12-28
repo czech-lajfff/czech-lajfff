@@ -148,7 +148,7 @@ export class TramDriver {
       this.place(sh);
       rig.target.copy(mesh.position);
       rig.snap();
-      hud.notify(t('tram.shiftStart', { line: line.route.short, headsign: line.variant.headsign }), 'info', 7000);
+      hud.notify(t('tram.shiftStart', { ...helpKeys(this.ctx.input.bindings), line: line.route.short, headsign: line.variant.headsign }), 'info', 7000);
     });
   }
 

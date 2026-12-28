@@ -18,6 +18,7 @@ const RACE_LENGTH = 84;
 const RACE_GATES = [16, 38, 60, 84] as const;
 const COURSE_HALF_WIDTH = 5.2;
 const ENTRY_FEE = 0; // Free admission in the sourced 2026 season.
+const LEFT_WATER = 3;
 const INTERACTION_RADIUS = 3.2;
 const DIVE_ROUTE_ID = 'stvanice-dive';
 const SWIM_ROUTE_ID = 'stvanice-swim';
@@ -37,6 +38,8 @@ interface DiveState {
 
 interface RaceState {
   elapsed: number;
+  /** souvislá doba mimo vodu; po LEFT_WATER s je závod vzdaný */
+  dry: number;
   readonly level: number;
   readonly opponents: OpponentState[];
 }
@@ -265,7 +268,7 @@ export class WaterSports {
     if (!this.session.start(route)) return;
     const [, flowX] = riverFlow(RACE_START_X, RACE_Z);
     this.currentAlong = Math.max(-0.4, Math.min(0.4, flowX * 0.4));
-    this.race = { elapsed: 0, level: water.level, opponents: SWIM_OPPONENTS.map((o) => ({ fitness: o.fitness, distance: 0, stamina: 1, finishAt: null })) };
+    this.race = { elapsed: 0, dry: 0, level: water.level, opponents: SWIM_OPPONENTS.map((o) => ({ fitness: o.fitness, distance: 0, stamina: 1, finishAt: null })) };
     this.lastSplash = null;
     this.ctx.hud.notify(t('waterSports.raceStart'), 'good');
   }
@@ -337,6 +340,16 @@ export class WaterSports {
       if (this.visual) this.visual.swimmers.group.visible = false;
       this.ctx.hud.setMission('');
       if (current?.state !== 'failed') this.session.cancel();
+      return;
+    }
+    // Bez tohoto by po vylezení z vody závod neskončil a blokoval další činnosti.
+    race.dry = this.ctx.player.swimming ? 0 : race.dry + Math.max(0, dt);
+    if (current?.state === 'active' && race.dry > LEFT_WATER) {
+      this.race = null;
+      if (this.visual) this.visual.swimmers.group.visible = false;
+      this.ctx.hud.setMission('');
+      this.session.cancel();
+      this.ctx.hud.notify(t('waterSports.raceLeft'), 'info');
       return;
     }
     if (current?.state === 'done') {

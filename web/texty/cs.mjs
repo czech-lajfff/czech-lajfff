@@ -2,11 +2,11 @@
 export default {
   jazyk: 'cs', locale: 'cs_CZ', koren: '/', soukromiUrl: '/soukromi/', dokumentaceUrl: '/dokumentace/', novinkyUrl: '/novinky/', stavUrl: '/stav/',
   titulek: '{{nazev}}: virtuální simulace Česka',
-  popis: 'Virtuální simulace Česka přímo v prohlížeči, postavená na skutečné mapě. Začíná v Praze: tramvaje podle jízdních řádů, skutečný čas i počasí. Raná alfa je zdarma a bez účtu.',
+  popis: 'Virtuální simulace Česka v prohlížeči na skutečné mapě. Začíná v Praze: tramvaje podle jízdních řádů, skutečný čas i počasí. Raná alfa zdarma a bez účtu.',
   preskocit: 'Přejít na obsah', druhyJazyk: 'English', domu: 'Úvodní stránka',
   sdileni: 'Karlův most a Pražský hrad za soumraku v simulaci, na Vltavě se odrážejí lampy.',
   uvod: { brzy: 'Již brzy', alfa: 'Spustit ranou alfu', zdarma: 'V prohlížeči, zdarma a bez účtu.', novinky: 'Co je nového', stav: 'Stav projektu', prepinac: 'Karlův most v simulaci', den: 'Den', soumrak: 'Soumrak', zastavit: 'Zastavit pohyb', spustit: 'Spustit pohyb', alt: 'Zasněžený Karlův most v simulaci, na konci Staroměstská mostecká věž.' },
-  start: { nadpis: 'Než simulaci spustíš', body: [['{{stazeni}}', 'se stáhne při prvním spuštění.'], ['Počítač s grafickou kartou', 'je nejlepší volba. Na telefonu běží zatím jen zkušebně.'], ['Počítej s chybami.', 'Je to raná alfa a mění se každý den.']] },
+  start: { nadpis: 'Než simulaci spustíš', body: [['Data města', 'se stáhnou při prvním spuštění.'], ['Počítač s grafickou kartou', 'je nejlepší volba. Na telefonu běží zatím jen zkušebně.'], ['Počítej s chybami.', 'Je to raná alfa a mění se každý den.']] },
   video: { nadpis: 'Praha v prohlížeči', text: 'Video se načte z YouTube až po kliknutí.', tlacitko: 'Přehrát video' },
   praha: { nadpis: 'Nejdřív Praha', text: ['Ulice, domy, terén i řeka vycházejí z otevřených map a měření. Projdeš se z Vyšehradu až do Troje a cestou se vyznáš.', 'Je to počítačová rekonstrukce: rozložení města odpovídá mapě, ale každý dům do detailu přesný není.'], alt: 'Pohled přes střechy Starého Města na věž Staroměstské radnice a Týnský chrám.' },
   mhd: { nadpis: 'MHD podle jízdních řádů', text: 'Tramvaje, autobusy, metro, vlaky, přívozy i lanovka na Petřín. V noci metro nejezdí a na Lazarské se potkávají noční tramvaje.', alt: 'Večerní dlážděná ulice po dešti, v dálce přijíždí tramvaj.' },

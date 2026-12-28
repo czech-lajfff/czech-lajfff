@@ -15,7 +15,8 @@ const atMost = (values: Partial<Pick<GraphicsSettings, 'pixelRatio' | 'drawDista
 export type AutoSide = 'gpu' | 'cpu';
 /** `pixels` = šetří jen kartu (rozlišení): použije se, jen když snímek na kartu opravdu čeká */
 /** `last` = použije se, až nezbyde žádný jiný stupeň ani jedné strany */
-export interface AutoStep { side: AutoSide; cut: Cut; pixels?: boolean; last?: boolean }
+/** `sticky` = změnu je vidět v dálce: vrací se až po `STICKY_PATIENCE`× delším klidu, ať se nepřepíná sem a tam */
+export interface AutoStep { side: AutoSide; cut: Cut; pixels?: boolean; last?: boolean; sticky?: boolean }
 
 /**
  * Stupně od nejméně viditelného. Jen to, co jde přepnout za běhu bez stahování a překladu shaderů (podrobné modely,
@@ -42,6 +43,8 @@ export const AUTO_STEPS: readonly AutoStep[] = [
   // úplně nakonec, až nezbyde žádný jiný stupeň: stíny zmizí a jejich průchod se nekreslí (Game.applyGraphics,
   // bez překladu shaderů)
   { side: 'cpu', last: true, cut: (g) => (g.shadows ? { ...g, shadows: false } : g) },
+  // domy se v dálce zjednoduší (world/Buildings.ts `economy`); šetří jen kartu, proto jen když na ni snímek čeká
+  { side: 'gpu', pixels: true, sticky: true, cut: (g) => (g.houseEconomy ? g : { ...g, houseEconomy: true }) },
 ];
 
 const same = (a: GraphicsSettings, b: GraphicsSettings): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -107,6 +110,7 @@ const CALM_CPU_MS = 20;
  * poznat nejde: tam pokus selže a další přijde nejdřív za dvojnásobek.
  */
 const CAPPED_WINDOWS = 120;
+const STICKY_PATIENCE = 3;
 /** okno od této doby snímku může být strop 30 Hz (perioda 33,3 ms); kratší snímek stropem není */
 const CAPPED_MS = 32;
 
@@ -218,7 +222,8 @@ export class AutoQuality {
       this.capped = 0;
       this.calm++;
       this.ample = cost < AMPLE_MS ? this.ample + 1 : 0;
-      raise = this.calm >= CALM_WINDOWS * this.backoff || this.ample >= AMPLE_WINDOWS * this.backoff;
+      const patience = this.backoff * (AUTO_STEPS[this.taken[this.taken.length - 1]]?.sticky ? STICKY_PATIENCE : 1);
+      raise = this.calm >= CALM_WINDOWS * patience || this.ample >= AMPLE_WINDOWS * patience;
     }
     if (!raise || !this.taken.length) return false;
     this.sinceRaise = 0;

@@ -4,6 +4,7 @@ import type { GameCtx, Interaction } from '../core/ctx';
 import type { SportPosition, SportRoute } from '../missions/sportRun';
 import type { PhoneApp } from '../ui/Phone';
 import { fmtNum, onLanguageChange, t, type TKey } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 import { SportSession } from './SportSession';
 import { FIXED_PARKOUR_COURSES, buildFixedParkourCourse, gateAtPosition, type BuiltParkourCourse } from './parkourCourses';
 import { decodeParkourCourse, encodeParkourCourse, PARKOUR_CODE_MAX_GATES, PARKOUR_CODE_MAX_LENGTH, validateParkourNetwork, type ParkourCourseCode } from './parkourCode';
@@ -195,7 +196,7 @@ export class ParkourTrails {
     const customBest = decoded?.ok ? records[decoded.id] : undefined;
     const code = safeText(rawCode);
     const status = this.status ? t(this.status.key, this.status.params) : '';
-    return `<p class="parkour-intro">${t('parkour.intro')}</p>
+    return `<p class="parkour-intro">${t('parkour.intro', helpKeys(this.ctx.input.bindings))}</p>
       <h3>${t('parkour.courses')}</h3>${rows}
       ${this.scores()}
       <h3>${t('parkour.editor')}</h3><p class="parkour-muted">${draftStatus}</p>

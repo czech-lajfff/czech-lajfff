@@ -118,3 +118,13 @@ describe('kinematika BMX', () => {
     expect(replay(60)).toEqual(replay(120));
   });
 });
+
+it('pomalým šlapáním se zdí projet nedá', () => {
+  // jako `Collision.resolve`: zásah jen do 0,27 m od zdi na z = 3
+  const wall: BmxWorld = { ...flat, blocked: (_x, z) => Math.abs(z - 3) < 0.27 };
+  for (const start of [2, 2.6]) {
+    const m = new BmxMotion(0, 0, start, 0);
+    for (let i = 0; i < 60 * 30; i++) m.step({ ...neutral, pedal: i % 30 < 20 }, wall);
+    expect(m.z).toBeLessThanOrEqual(2.73);
+  }
+});

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RoadMaintenance } from '../../src/activities/RoadMaintenance';
 import { GameTime } from '../../src/core/GameTime';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
-import { parkedGround, parkedLook, parkedSupport } from '../../src/vehicles/StreetParking';
+import { PARK_MAX_TILT, parkedGround, parkedLook, parkedSupport } from '../../src/vehicles/StreetParking';
 import { Embankments, fitQuays } from '../../src/world/embankment';
 import { fitSmichovQuayTerrain } from '../../src/world/smichovQuayProfile';
 import type { TileListener } from '../../src/world/WorldStream';
@@ -95,4 +95,11 @@ describe('přistavené, sdílené i přemístěné auto stojí na stejné korun�
     expect.soft(car.pos.y).toBeCloseTo(drawn, 5);
     expect.soft(unseen).toHaveBeenLastCalledWith(spot.x, drawn, spot.z);
   });
+});
+
+it('na strmé ulici stojí všechna kola na zemi, nad mezí se náklon zastaví', () => {
+  const spec = { axleZ: 1.3, track: 0.75 };
+  const steep = parkedSupport((x) => x * 0.5, 0, 0, 0, spec);
+  expect(Math.tan(steep.roll)).toBeCloseTo(0.5);
+  expect(Math.tan(parkedSupport((x) => x * 0.9, 0, 0, 0, spec).roll)).toBeCloseTo(PARK_MAX_TILT);
 });

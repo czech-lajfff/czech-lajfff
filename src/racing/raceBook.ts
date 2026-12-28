@@ -105,6 +105,12 @@ export function repChange(r: RaceResult): number {
 export const openRace = (b: RaceBook, stake: number): RaceBook =>
   ({ ...b, starts: b.starts + 1, balance: b.balance - stake, open: { stake } });
 
+/** Závod přerušený pádem simulace: jako by nezačal. Vrací vklad k vrácení. */
+export function voidRace(b: RaceBook): { book: RaceBook; stake: number } {
+  if (!b.open) return { book: b, stake: 0 };
+  return { book: { ...b, starts: Math.max(0, b.starts - 1), balance: b.balance + b.open.stake, open: null }, stake: b.open.stake };
+}
+
 export interface Settlement { book: RaceBook; prize: number; rep: number; record: boolean }
 
 /** Vypořádá otevřený závod právě jednou. Bez otevřené sázky nic nevyplatí. */

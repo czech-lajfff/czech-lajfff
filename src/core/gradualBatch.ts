@@ -21,13 +21,20 @@ const nextFrame = () => new Promise<void>((done) => {
 });
 
 /**
- * Provede kroky tak, aby souvislá práce nepřesáhla `SLICE_MS`; krok s hodnotou `true` snímek ukončí vždy. Když `live`
+ * Provede kroky tak, aby souvislá práce nepřesáhla `SLICE_MS`; krok s hodnotou `true` snímek ukončí vždy, krok se slibem po jeho splnění. Když `live`
  * po pauze vrátí false, práci opustí (generátor po sobě uklidí ve `finally`). Vlastní `pause` ve hře musí hlásit nový snímek
  * přes `uploadBudget.frame`, jinak se rozpočet nahrávání neobnoví.
  */
 export async function inSlices(steps: Iterable<unknown>, pause: () => Promise<void> = nextFrame, now: () => number = () => performance.now(), live: () => boolean = () => true): Promise<void> {
   let from = now();
-  for (const end of steps) if (end === true || now() - from >= Math.max(SLICE_MS, Math.min(uploadBudget.slow, 1000) / 10)) { await pause(); if (!live()) return; from = now(); }
+  for (const end of steps) {
+    // slib (překlad shaderu, dokončení práce karty) se dočká a ukončí snímek, jako `StepRunner` trhu
+    if (end instanceof Promise) await end.catch(() => {});
+    else if (end !== true && now() - from < Math.max(SLICE_MS, Math.min(uploadBudget.slow, 1000) / 10)) continue;
+    await pause();
+    if (!live()) return;
+    from = now();
+  }
 }
 
 /** co po `uploadParts` zbývá uvolnit */

@@ -3,7 +3,7 @@ titulek: Ovládání
 popis: Přehled kláves, myši, dotyku a gamepadu.
 druh: přehled
 adresa: ovladani
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Ovládání
@@ -34,6 +34,7 @@ Když se kurzor v obraze neskryje, otáčej pohledem tažením se stisknutým le
 | H | nápověda (v autě klakson) |
 | C | foťák; dalším stiskem nebo kliknutím vyfotíš |
 | O | fotorežim s volnou kamerou, jen venku |
+| L | Výkon a kvalita |
 | 1–9 | odpověď v dialogu |
 | Esc | zavřít okno nebo foťák, jinak pauza |
 
@@ -48,6 +49,7 @@ Když se kurzor v obraze neskryje, otáčej pohledem tažením se stisknutým le
 | V | v autě pohled řidiče |
 | H | v autě klakson |
 | , / . | v autě levý / pravý blinkr, stejnou klávesou ho vypneš |
+| U | dálková světla v autě (jen v Ultra za tmy) |
 | J / K | majáky / siréna ve služebním voze |
 
 Na paddleboardu si klávesou **V** klekneš nebo stoupneš a mezerníkem skočíš do vody.
@@ -90,7 +92,7 @@ Když řídíš tramvaj: **W** jízda, **S** brzda, **mezerník** nouzová brzda
 
 Otevři **Esc → Nastavení → Ovládání**. V poli **Přemapovat akci** vyber činnost a pod ním novou klávesu. Pokud ji už něco používá, obě se prohodí. Na stejném místě změníš citlivost myši a obrátíš svislou osu.
 
-Změnit nejde B, N, I, O, Z, blinkry, Esc a číslice.
+Změnit nejde B, N, I, O, L, Z, blinkry, Esc a číslice.
 
 ## Telefon a tablet
 
@@ -123,10 +125,12 @@ Funguje gamepad, který prohlížeč hlásí ve standardním rozložení. Po př
 | X | akce (E) | akce (E) | – |
 | Y | telefon | telefon | telefon |
 | LB / RB | – | – | směrovka |
-| Směrový kříž | v nabídce pohyb, pěšky dolů skateboard | – | nahoru klapky, dolů podvozek |
+| Směrový kříž | v nabídce pohyb, pěšky nahoru BMX a dolů skateboard | – | nahoru klapky, dolů podvozek |
 | Start | pauza | pauza | pauza |
 | Select | v MHD další zastávka | – | – |
 
 Mapa a foťák na gamepadu vlastní tlačítko nemají. Mapu otevřeš přes telefon.
 
-Na BMX: kříž nahoru nebo dolů nasedne a sesedne, LB drží jízdu po zadním, X, RB a kříž doprava jsou triky, stisk levé páčky pumpuje.
+Na BMX: kříž nahoru nebo dolů nasedne a sesedne, LB drží jízdu po zadním, X, RB a kříž doprava jsou triky, stisk levé páčky pumpuje. Na prkně a koloběžce: v klidu kříž nahoru vymění prkno za koloběžku a zpět, dolů sesedne, X a RB jsou triky. Na paddleboardu přepne kříž nahoru klek a stoj.
+
+V dronu: levá páčka pohyb, pravá rozhlížení, RT/LT nahoru a dolů, A automat, B přistát, X fotka, Y telefon, LB sport, kříž nahoru pohled, dolů návrat domů, vlevo/vpravo přiblížení, Start pauza.

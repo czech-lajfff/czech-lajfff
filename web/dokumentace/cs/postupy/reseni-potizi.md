@@ -3,7 +3,7 @@ titulek: Řešení potíží
 popis: Co dělat, když se simulace nespustí, trhá se, mlčí nebo hlásí problém s uložením.
 druh: postup
 adresa: reseni-potizi
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Řešení potíží
@@ -22,7 +22,7 @@ Prohlížeč neumožnil kreslit přes WebGL 2.
 
 ### Načítání skončilo chybou
 
-Pod ukazatelem zůstal text, který začíná „Chyba při načítání“. Některý soubor s mapou se nestáhl.
+Pod ukazatelem zůstal text, který začíná „Chyba při načítání“. Nestáhl se některý soubor s mapou nebo kód simulace.
 
 1. Zkontroluj připojení.
 2. Stiskni **Zkusit znovu**. Stránka se načte znovu a uložený postup zůstane.
@@ -33,7 +33,7 @@ Prohlížeč má v mezipaměti starší soubory. Obnov stránku bez mezipaměti:
 
 ## Obraz se trhá
 
-Když se obraz opakovaně zpomaluje, může se objevit nabídka **Snížit kvalitu**. Přijde nejvýš jednou za návštěvu. Kvalitu můžeš snížit kdykoli i sám:
+Když se obraz opakovaně zpomaluje, může se objevit nabídka **Snížit kvalitu**. Přijde nejvýš jednou za návštěvu. Pomoci může režim **Auto (30 FPS)** nebo nižší úroveň; obojí přepneš i přes číslo FPS u hodin (**L**, panel **Výkon a kvalita**):
 
 1. Stiskni **Esc** a otevři **Nastavení**.
 2. V části **Grafika** klikni na náhled o stupeň nižší kvality.
@@ -76,11 +76,11 @@ Bez připojení k Open-Meteo se počasí losuje podle pražského klimatu.
 
 ## Něco se pokazilo
 
-Simulace narazila na chybu nebo prohlížeč přišel o grafickou kartu, často po uspání počítače. Zpráva zároveň řekne, jestli se poslední stav uložil. Stiskni **Obnovit stránku**.
+Simulace narazila na chybu nebo prohlížeč přišel o grafickou kartu, často po uspání počítače. Zpráva zároveň řekne, jestli se poslední stav uložil. Stiskni **Obnovit stránku**; po pádu z vyšší úrovně může tlačítko místo toho nabídnout pokračování v nižší úrovni (například **Pokračovat ve Vysoké**).
 
 Když se to opakuje, sniž kvalitu a zavři ostatní náročné karty a programy.
 
-Tlačítko **Nahlásit chybu** je na této obrazovce i v pauze (**Esc**). Ukáže celý text hlášení, který si můžeš zkopírovat nebo stáhnout. Obsahuje verzi simulace, prohlížeč, grafickou kartu, kvalitu, rychlost kreslení a poslední chyby. Tvoje místo, fotky ani uložený postup v něm nejsou. **Nic se neodešle samo** a adresu pro hlášení zatím nemáme.
+Tlačítko **Nahlásit chybu** je na této obrazovce i v pauze (**Esc**). Ukáže celý text hlášení, který si můžeš zkopírovat nebo stáhnout. Obsahuje značku vydání (pokud ji stránka má), verzi a commit simulace, prohlížeč, grafickou kartu, zvolenou kvalitu (v režimu Auto i použité stupně), případné údaje prohlížeče o paměti a procesoru, počet snímků za sekundu, počty kreslení, průběh kroků před problémem a posledních až 20 chyb očištěných od adres, cest, e-mailů a čísel, která by mohla prozradit místo. Při ztrátě grafiky přidá také fázi (a krok načítání), stavovou zprávu WebGL, velikost plátna a měřítko rozlišení, stav karty, stáří posledního snímku, počet úvodních snímků a zda byla použita náhradní úroveň. Tvoje poloha, fotky ani uložený postup v něm nejsou. **Samo se nic neodešle.** Odkaz **Otevřít formulář na GitHubu** (na chybové obrazovce **Vytvořit hlášení na GitHubu**) otevře formulář na GitHubu. Základní údaje z hlášení jsou přímo v adrese odkazu, takže je GitHub dostane už při otevření; texty chyb a stavová zpráva WebGL v ní nejsou. Hlášení se zveřejní pod tvým účtem, až když formulář odešleš.
 
 ## Uložení nefunguje
 

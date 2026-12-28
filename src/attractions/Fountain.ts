@@ -228,6 +228,9 @@ export class Fountain {
     }
   }
 
+  /** uvnitř budovy se update() nevolá, hudba by hrála dál naposledy nastavenou hlasitostí */
+  muffle(): void { this.synth?.setVolume(0); }
+
   /** choreografie: vlny, pulzy a crescendo podle času show, barvy po oddílech */
   private choreograph(dt: number): void {
     const sh = this.show!;

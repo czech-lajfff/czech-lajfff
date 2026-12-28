@@ -162,10 +162,8 @@ export class BmxMotion {
 
     if (world.blocked(nx, nz, ny)) {
       if (this.speed > 2.4 || this.phase === 'air') { this.fall(); return; }
+      // zůstat před překážkou: posun do ní by ji při pomalém šlapání po milimetrech prošel
       this.speed = 0;
-      this.x = nx;
-      this.z = nz;
-      this.y = floor.y;
       return;
     }
 

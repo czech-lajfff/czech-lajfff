@@ -69,6 +69,9 @@ export function dokumentace({ zdroj, koren, s, texty, verze, zapis }) {
       });
       md.renderer.rules.table_open = () => '<div class="tabulka" tabindex="0"><table>\n';
       md.renderer.rules.table_close = () => '</table></div>\n';
+      // Dlouhý příkaz se na úzkém displeji posouvá uvnitř bloku; musí jít posunout i klávesnicí
+      const blok = md.renderer.rules.fence;
+      md.renderer.rules.fence = (...args) => blok(...args).replace(/^<pre/, '<pre tabindex="0"');
       p.html = md.render(p.telo);
     }
     POPISKY[j].hotove = stranky;
@@ -79,7 +82,7 @@ export function dokumentace({ zdroj, koren, s, texty, verze, zapis }) {
     const odkaz = (x, p) => `<li><a href="${x.url}"${x === p ? ' aria-current="page"' : ''}>${esc(x.titulek)}</a></li>`;
     for (const p of vse) {
       if (!(p.skupina in P.skupiny) && p.skupina !== '.') throw new Error(`Dokumentace: složka ${p.skupina} nemá název v nabídce`);
-      const nabidka = `<ul>${vse.filter((x) => x.skupina === '.').map((x) => odkaz(x, p)).join('')}</ul>${Object.entries(P.skupiny).map(([k, n]) => { const c = vse.filter((x) => x.skupina === k); return c.length ? `<h2>${n}</h2><ul>${c.map((x) => odkaz(x, p)).join('')}</ul>` : ''; }).join('')}`;
+      const nabidka = `<ul>${vse.filter((x) => x.skupina === '.').map((x) => odkaz(x, p)).join('')}</ul>${Object.entries(P.skupiny).map(([k, n]) => { const c = vse.filter((x) => x.skupina === k); return c.length ? `<p class="skupina" id="skupina-${k}">${n}</p><ul aria-labelledby="skupina-${k}">${c.map((x) => odkaz(x, p)).join('')}</ul>` : ''; }).join('')}`;
       const datum = new Intl.DateTimeFormat(j === 'cs' ? 'cs-CZ' : 'en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(p.overeno));
       const telo = `<div class="dokumentace"><nav aria-label="${P.stranky}"><details><summary>${P.obsah}</summary>${nabidka}</details></nav><main id="obsah" class="text" tabindex="-1">${p.html}<p class="overeno">${P.overeno}: <time datetime="${p.overeno}">${datum}</time></p></main></div>`;
       zapis(p.url, ram({ t, s, verze, titulek: p.url === t.dokumentaceUrl ? `${p.titulek} · {{nazev}}` : `${p.titulek} · ${P.obsah} {{nazev}}`, popis: p.popis, cesta: p.url, druha: dvojice.get(p.klic)[j === 'cs' ? 'en' : 'cs'], telo }), j, false);

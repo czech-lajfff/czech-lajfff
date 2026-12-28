@@ -3,7 +3,7 @@ titulek: Časté otázky
 popis: Krátké odpovědi na to, na co se návštěvníci ptají nejčastěji.
 druh: přehled
 adresa: caste-otazky
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Časté otázky
@@ -16,7 +16,7 @@ Ne. Simulace běží v prohlížeči a účet nemá. Jak začít, ukazuje [Prvn�
 
 ### Půjde mi to na mém počítači?
 
-Potřebuješ aktuální prohlížeč a hardwarovou akceleraci. Kvalita se zvolí sama a můžeš ji snížit, viz [Úrovně grafiky](grafika.md).
+Potřebuješ aktuální prohlížeč a hardwarovou akceleraci. Při prvním spuštění si vybereš **Výkon** (režim **Auto (30 FPS)**), **Vysoká** nebo **Ultra** a kvalitu můžeš kdykoli změnit, viz [Úrovně grafiky](grafika.md).
 
 ### Funguje to na telefonu?
 

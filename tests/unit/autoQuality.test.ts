@@ -37,9 +37,9 @@ describe('slabý stroj se základem Nízká', () => {
       expect(autoGraphics(low, [...taken, i], 1)).not.toEqual(autoGraphics(low, taken, 1));
       taken.push(i);
     }
-    // na Nízké zbývá jen rozlišení: 0,8, 0,6 a 0,5
-    expect(taken.length).toBe(3);
-    expect(autoGraphics(low, taken, 1)).toEqual({ ...low, pixelRatio: 0.5 });
+    // na Nízké zbývá jen rozlišení (0,8, 0,6 a 0,5) a úsporné domy
+    expect(taken.length).toBe(4);
+    expect(autoGraphics(low, taken, 1)).toEqual({ ...low, pixelRatio: 0.5, houseEconomy: true });
   });
 
   it('rozlišení ubírá jen tehdy, když snímek čeká na kartu', () => {
@@ -155,6 +155,24 @@ describe('řízení režimu Auto', () => {
     gaps.slice(1).forEach((g, i) => expect(g).toBeGreaterThan(gaps[i] * 1.5));
   });
 
+  it('úsporné domy jsou poslední stupeň karty, jen když na ni snímek čeká, a vracejí se s trojnásobnou trpělivostí', () => {
+    const houses = AUTO_STEPS.findIndex((s) => s.sticky), low = QUALITY_PRESETS.low;
+    const busy = new AutoQuality();
+    run(busy, 16, 5, 10, low);
+    run(busy, 90, 120, 80, low);
+    expect(busy.taken).not.toContain(houses);
+    const q = new AutoQuality();
+    run(q, 16, 5, 10, low);
+    run(q, 90, 60, 10, low);
+    expect(q.taken[q.taken.length - 1]).toBe(houses);
+    const level = q.level;
+    run(q, 16, 25, 10, low);
+    expect(q.level).toBe(level);
+    run(q, 16, 15, 10, low);
+    expect(q.level).toBeLessThan(level);
+    expect(q.taken).not.toContain(houses);
+  });
+
   it('po zapnutí první okna neměří', () => {
     const q = new AutoQuality();
     q.reset();
@@ -225,12 +243,12 @@ it('stíny se vypnou, až nezbyde žádný jiný stupeň', () => {
     const taken: number[] = [];
     for (let i = nextStep(QUALITY_PRESETS.high, taken, side, 2, true); i !== null; i = nextStep(QUALITY_PRESETS.high, taken, side, 2, true)) taken.push(i);
     expect(taken.length).toBeGreaterThan(5);
-    expect(taken.at(-1)).toBe(AUTO_STEPS.length - 1);
+    expect(taken.at(-1)).toBe(AUTO_STEPS.findIndex((s) => s.last));
   }
 });
 
 it('poslední stupeň vypne stíny, a to jen jednou', () => {
-  const last = AUTO_STEPS.length - 1;
+  const last = AUTO_STEPS.findIndex((s) => s.last);
   const off = AUTO_STEPS[last].cut(QUALITY_PRESETS.high);
   expect(off.shadows).toBe(false);
   expect(AUTO_STEPS[last].cut(off)).toBe(off);

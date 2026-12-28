@@ -1,3 +1,4 @@
+import { lowerWays } from '../world/strakonicka';
 import { across, inPrubezna } from '../world/prubezna';
 import { seenByCamera, VIEW_GUARD } from '../core/inView';
 import { ultraMode } from '../render/ultraMode';
@@ -774,7 +775,8 @@ export class Traffic {
   // patro pod mostem proto vybíráme podle cesty v dopravním grafu.
   private spawnGround(g: RoadGraph, edge: number, x: number, z: number) {
     if (inPrubezna(x,z) && Math.abs(across(x,z)) < 14) return this.ctx.collision.groundAt(x,z,50).y;
-    const hint = underpassHint(g.d.ways.id[g.d.edges.way[edge]]);
+    const id = g.d.ways.id[g.d.edges.way[edge]];
+    const hint = lowerWays.has(id) ? 0 : underpassHint(id);
     return this.ctx.collision.groundAt(x, z, hint).y;
   }
 
@@ -2079,7 +2081,16 @@ export class Traffic {
     const chain = this.chain;
     chain.length = 0;
     c.boxBy = 0;
-    if (!this.nextJunction(g, c, rem, decide + c.len / 2 + 20) || !this.jx.exit) { this.pruneRes(c); return; }
+    // trasa se jinak doplňuje jen na přechodu hran: na dlouhé hraně by končila v křižovatce, auto by neznalo
+    // výjezd a o vjezdu by rozhodlo až u ní, kdy už nezastaví (známý slepý konec znovu nehledat, losovalo by se)
+    const look = decide + c.len / 2 + 20;
+    let end = rem;
+    for (const st of c.route) end += st.len;
+    if (end <= look) {
+      const last = c.route[c.route.length - 1];
+      if (!this.deadEnds.has(this.laneKey(last ? last.edge : c.edge, last ? last.forward : c.forward))) this.extendRoute(g, c);
+    }
+    if (!this.nextJunction(g, c, rem, look) || !this.jx.exit) { this.pruneRes(c); return; }
     const J = this.jx;
     const half = this.boxHalf(J.node);
     const front = J.dist - half - c.len / 2;
@@ -2451,7 +2462,8 @@ export class Traffic {
         const u = oc.odo - o.nodeOdo;
         // Před společným výjezdem se auta z různých vjezdů ještě nesledují v IDM. I stojící
         // vůz může mezitím znovu vyjet, proto mu při uvolnění cyklu ponecháme celou dráhu.
-        const bodyOnly = body && o.exit !== r.exit && oc.v < 0.3 && this.waitsFor(oc, c);
+        // Dráha v dalším uzlu řetězu (locked) se pustí i u společného výjezdu: k uzlu vůz nedojede, dokud nepojede c.
+        const bodyOnly = body && (o.exit !== r.exit || o.locked) && oc.v < 0.3 && this.waitsFor(oc, c);
         if (pathsConflict(r.path, -Infinity, o.path, u - oc.len / 2 - 0.3, BOX.margin, bodyOnly ? u + oc.len / 2 + 0.3 : Infinity)) return oc;
         continue;
       }

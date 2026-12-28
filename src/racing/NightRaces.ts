@@ -11,7 +11,7 @@ import type { Maps } from '../ui/Maps';
 import type { PhoneApp } from '../ui/Phone';
 import type { Vehicle, VehicleManager } from '../vehicles/Vehicles';
 import { retryDelay } from '../world/tileRetry';
-import { emptyRaceBook, readRaceBook, type RaceBook } from './raceBook';
+import { emptyRaceBook, readRaceBook, voidRace, type RaceBook } from './raceBook';
 import type { RaceLaw } from './raceLaw';
 import { meetsNow, type Meet } from './raceMeet';
 import type { RaceNight } from './raceNight';
@@ -69,6 +69,13 @@ export class NightRaces implements RaceHost, PhoneApp {
 
   load(raw: unknown): void { this.book = readRaceBook(raw); }
   /** nic neprozrazuje do savu, dokud hráč závody nepotká */
+  /** pád simulace uprostřed závodu: vklad zpět */
+  refund(): void {
+    const { book, stake } = voidRace(this.book);
+    this.book = book;
+    this.ctx.economy.earn(stake, t('ui.crashRefund'));
+  }
+
   serialize(): RaceBook | undefined { return this.book.known || this.book.starts ? this.book : undefined; }
   known(): void { if (!this.book.known) this.book = { ...this.book, known: true }; }
 

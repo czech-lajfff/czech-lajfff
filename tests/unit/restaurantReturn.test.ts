@@ -20,7 +20,7 @@ function setup() {
     { bbox: { minX: 0, minZ: 0, maxX: 500 }, heightAt: () => 4, water: { pool: () => 0 } } as unknown as Terrain,
     { walls: [], deckAt: () => 10 } as unknown as Bridges);
   const spawn = vi.fn(), player = {
-    collision, pos: new Vector3(9, 4, 20), heading: .5, mode: 'foot', avatar: { root: new Group() }, sync() {}, spawn,
+    collision, pos: new Vector3(9, 4, 20), heading: .5, mode: 'foot', avatar: { root: new Group(), snapPose() {} }, sync() {}, spawn,
   };
   let action: () => void, transition = Promise.resolve();
   const ctx = {

@@ -34,6 +34,8 @@ Tato data nikam neposíláme a nemáme k nim přístup. Zůstanou v prohlížeč
 
 Údaje o připojení jsou potřeba k doručení stránek a simulace a k ochraně serveru před chybami a zneužitím. Právním důvodem je náš oprávněný zájem na bezpečném provozu. Bez připojení se web ani simulace nenačtou. Údaje nepoužíváme k profilování ani k automatickému rozhodování.
 
+Údaje, které dostává Cloudflare, se do USA předávají na základě rámce pro ochranu údajů mezi EU a USA ([Data Privacy Framework](https://www.dataprivacyframework.gov/participant/5666)), v němž je Cloudflare certifikovaný, a kdyby certifikace přestala platit, podle standardních smluvních doložek z jeho [smlouvy o zpracování údajů](https://www.cloudflare.com/cloudflare-customer-dpa/).
+
 Návštěvnost měříme službou Cloudflare Web Analytics na veřejném webu i ve veřejné simulaci. V přehledu vidíme počty návštěv podle stránky, odkazu, země, prohlížeče, systému a typu zařízení a časy načítání. Podle Cloudflare měření [nepoužívá cookies ani jiné úložiště v prohlížeči](https://www.cloudflare.com/web-analytics/) a [nesleduje jednotlivé lidi napříč weby](https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/). Právním důvodem je náš oprávněný zájem na tom vědět, kolik lidí přijde a jak rychle se stránky načítají. Měření můžeš zablokovat třeba rozšířením prohlížeče, web i simulace budou fungovat dál.
 
 K počasí se připojovat nemusíš: v **Nastavení → Počasí** zvol **Podle klimatu**. Při první návštěvě tě na připojení upozorníme a dotaz odejde až po spuštění simulace. Při dalších návštěvách může odejít už v nabídce. Po vypnutí se další dotazy neposílají.
@@ -60,4 +62,4 @@ U osobních údajů, které o tobě zpracováváme, můžeš žádat o přístup
 
 {{nazev}} není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.
 
-Platí od 27. prosince 2026.
+Platí od 28. prosince 2026.

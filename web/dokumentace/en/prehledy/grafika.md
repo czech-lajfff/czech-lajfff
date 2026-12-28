@@ -3,7 +3,7 @@ titulek: Graphics quality
 popis: What each quality level changes, which one is chosen for you and what kind of computer it suits.
 druh: přehled
 adresa: graphics
-overeno: 2026-12-23
+overeno: 2026-12-28
 ---
 
 # Graphics quality
@@ -52,9 +52,16 @@ Besides higher numbers, Ultra downloads more detailed landmarks, cars and public
 
 You can turn the detailed look on or off separately with **Ultra effects**.
 
-## How the level is chosen for you
+## Auto (30 FPS) and Automatic resolution
 
-On your first visit, the simulation looks at what the browser reveals about your computer. The rules run from the top, and the first match decides:
+- **Auto (30 FPS):** Aims for at least 30 frames per second: lowers detail when the frame rate drops and restores it when there is headroom. Your chosen level stays as it is. On a slower device it uses a lighter base without the most demanding Ultra features. Turn it on in Settings or in the **Performance and quality** panel (**L** or the FPS number next to the clock).
+- **Automatic resolution:** If the graphics cannot keep up with the target frame rate, the resolution can temporarily drop to 60%. This does not apply in Auto (30 FPS) mode, which manages resolution itself.
+
+## How the level is recommended and chosen
+
+On your first visit, you choose between **Performance** (turns on **Auto (30 FPS)** on top of the recommended level, at most High), **High** and **Ultra**, or try a flight with **Try it (30 s)**. Until you choose, **Performance** is preselected.
+
+The recommended level is estimated from what the browser reveals about your computer. The rules run from the top, and the first match decides:
 
 | What the browser reports | Level chosen |
 |---|---|
@@ -73,7 +80,7 @@ The guess can be wrong, so feel free to change it:
 - **Firefox** rounds the name of the card, so it never chooses Ultra by itself.
 - **Safari on a Mac** does not reveal which chip the computer has. Every Mac therefore gets Medium, even if it can do better.
 
-The preview of the level chosen for you is marked **Recommended for this device**. The simulation never changes a level you picked yourself; at most, it offers a lower one if it keeps slowing down.
+The preview of the level chosen for you is marked **Recommended for this device**. The simulation does not normally change the level you picked: if it keeps slowing down it offers a lower one, and if the previous run crashed or lost the graphics card it may step down on the next launch and offer to restore it.
 
 ## Your own settings
 

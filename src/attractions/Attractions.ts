@@ -92,7 +92,7 @@ export interface AttractionDeps {
   setWaypoint: (w: Waypoint | null) => void;
 }
 
-export interface AttractionsSave { tickets?: Record<string, number>; zoo?: ZooSave; lennon?: LennonSave; raceBest?: number | null; slalomBest?: number | null; rinkUntil?: number; letnaRinkUntil?: number }
+export interface AttractionsSave { tickets?: Record<string, number>; zoo?: ZooSave; lennon?: LennonSave; raceBest?: number | null; slalomBest?: number | null; slalomRaftBest?: number | null; rinkUntil?: number; letnaRinkUntil?: number }
 
 interface VenueDoor {
   venue: VenueId;
@@ -509,7 +509,7 @@ export class Attractions {
 
   // ---------- save ----------
   serialize(): AttractionsSave {
-    return { tickets: Object.fromEntries(this.tickets), zoo: this.zoo.serialize(), lennon: this.lennon.serialize(), raceBest: this.race.best, slalomBest: this.slalom.serialize(), rinkUntil: this.rink.until, letnaRinkUntil: this.rinks[1].until };
+    return { tickets: Object.fromEntries(this.tickets), zoo: this.zoo.serialize(), lennon: this.lennon.serialize(), raceBest: this.race.best, slalomBest: this.slalom.serialize(), slalomRaftBest: this.slalom.serializeRaft(), rinkUntil: this.rink.until, letnaRinkUntil: this.rinks[1].until };
   }
 
   load(d: unknown): void {
@@ -521,7 +521,7 @@ export class Attractions {
     if (Number.isFinite(s.rinkUntil)) this.rink.until = s.rinkUntil!;
     if (Number.isFinite(s.letnaRinkUntil)) this.rinks[1].until = s.letnaRinkUntil!;
     if (typeof s.raceBest === 'number') this.race.best = s.raceBest;
-    this.slalom.load(s.slalomBest);
+    this.slalom.load(s.slalomBest, s.slalomRaftBest);
   }
 
   /** je vchod do místa právě otevřený (testy, mapa) */

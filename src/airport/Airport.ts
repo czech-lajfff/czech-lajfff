@@ -18,6 +18,7 @@ import { terminalInterior, TERMINAL_INTERIOR } from './terminalInterior';
 import type { Interiors } from '../interiors/Interiors';
 import type { Waypoint } from '../activities/Activities';
 import { t } from '../i18n';
+import { helpKeys } from '../ui/keyLabels';
 
 /** odbavovací plocha mezi prsty Terminálu 1/2: dveře na letištní straně jsou na obrysu terminálu nejblíž tomuto bodu */
 const AIRSIDE_REF = { lat: 50.109257, lon: 14.266756 };
@@ -288,7 +289,7 @@ export class Airport {
         this.guided = true;
         this.wasAirborne = false;
         this.guideToTerminal();
-        hud.notify(t('air.landedHint'), 'info', 9000);
+        hud.notify(t('air.landedHint', helpKeys(this.ctx.input.bindings)), 'info', 9000);
       }
       return;
     }
@@ -381,7 +382,7 @@ export class Airport {
     void this.ctx.fade(() => {
       player.spawn(v.pos.x + 4, v.pos.z);
       this.vehicles.enter(v);
-      if (this.vehicles.current === v) hud.notify(t('air.runwayClear'), 'info', 9000);
+      if (this.vehicles.current === v) hud.notify(t('air.runwayClear', helpKeys(this.ctx.input.bindings)), 'info', 9000);
     });
   }
 }

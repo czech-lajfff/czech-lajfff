@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Transit } from '../../src/transit/Transit';
 import { transitBoreAt, transitShoreExit, transitVehicleExit, transitWalkExit } from '../../src/transit/transitExit';
 
 const dry = { y: 7, bridge: false, water: false, level: 7 };
@@ -67,5 +68,86 @@ describe('výstup z MHD', () => {
     expect(transitShoreExit(collision, 0, 0)).toEqual({ x: 5, z: 6, yHint: 7, swim: false });
     expect(freeSpot).toHaveBeenCalledTimes(2);
     expect(transitShoreExit({ ...empty, freeSpot: () => ({ x: 0, z: 0 }), groundAt: () => wet }, 0, 0)).toBeNull();
+  });
+
+  it('ruční výstup a znovunastoupení zruší naplánovaný automatický výstup a smaže exitAt', () => {
+    vi.useFakeTimers();
+    try {
+      const car = {
+        kind: 'tram', stoppedAt: 1, exitAt: 1,
+        mesh: { position: { x: 0, y: 7, z: 0 }, rotation: { y: 0 } },
+        line: { variant: { stops: [{ name: 'A', x: 0, z: 0 }, { name: 'B', x: 10, z: 0 }] } },
+      };
+      const pos = { copy() {} };
+      const ctx = {
+        player: { mode: 'transit', pos, setVisible() {}, spawn() {} },
+        rig: { setMode() {}, firstPersonSeat: false, followPitch: 0, firstPerson: false, target: pos, yaw: 0, pitch: 0, snap() {} },
+        collision: empty,
+        world: { tiles: new Map() },
+        vehicles: { bores: [] },
+        hud: { notify() {} },
+        audio: { announce() {} },
+      };
+      const proto = Transit.prototype as unknown as {
+        announce(c: typeof car): void;
+        exit(c: typeof car): void;
+        clearExitTimer(): void;
+      };
+      const self = {
+        ctx, riding: car as typeof car | null, attending: null, inside: true, seatNode: null,
+        footView: false, underground: false, early: { car: null }, onRide: [],
+        rideTunnel: { hide() {} },
+        exitTimer: null as ReturnType<typeof setTimeout> | null,
+        clearExitTimer: proto.clearExitTimer,
+        exit: proto.exit,
+      };
+      // 1) Příjezd na exitAt -> ruční výstup za 500 ms -> znovunastoupení -> starý časovač nesmí vyhodit.
+      proto.announce.call(self, car);
+      vi.advanceTimersByTime(500);
+      self.exit.call(self, car);
+      expect(self.riding).toBeNull();
+      expect(car.exitAt).toBeUndefined();
+      self.riding = car;
+      vi.advanceTimersByTime(2000);
+      expect(self.riding).toBe(car);
+
+      // 2) Bez ručního výstupu automatický výstup po 1500 ms proběhne a smaže exitAt.
+      car.exitAt = 1;
+      proto.announce.call(self, car);
+      vi.advanceTimersByTime(1500);
+      expect(self.riding).toBeNull();
+      expect(car.exitAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('odložený dialog cílové stanice vlaku se neotevře ani nenastoupí po opuštění pěšího režimu venku', () => {
+    vi.useFakeTimers();
+    try {
+      const dialog = vi.fn();
+      const rideTrain = vi.fn();
+      const ctx = { outdoors: true, player: { mode: 'foot' }, hud: { dialog } };
+      const self = { enabled: true, riding: null as unknown, ctx, rideTrain };
+      const choose = (Transit.prototype as unknown as { chooseDestination(st: unknown, dep: number, line: unknown, from: number): void }).chooseDestination;
+      const line = { route: { short: 'S1' }, variant: { headsign: 'B', stops: [{ name: 'A', t: 0 }, { name: 'B', t: 60 }] } };
+
+      // 1) Hráč mezitím vejde do interiéru / přestane být venku -> dialog se vůbec neotevře.
+      choose.call(self, { name: 'A' }, 0, line, 0);
+      ctx.outdoors = false;
+      vi.runAllTimers();
+      expect(dialog).not.toHaveBeenCalled();
+
+      // 2) Dialog se otevře venku, ale hráč poté vstoupí do auta -> klik na cíl vlak nespustí.
+      ctx.outdoors = true;
+      choose.call(self, { name: 'A' }, 0, line, 0);
+      vi.runAllTimers();
+      expect(dialog).toHaveBeenCalledTimes(1);
+      ctx.player.mode = 'vehicle';
+      (dialog.mock.calls[0][2] as { action(): void }[])[0].action();
+      expect(rideTrain).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
