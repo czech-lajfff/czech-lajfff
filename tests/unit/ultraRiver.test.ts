@@ -9,7 +9,7 @@ import { RiverMarks, piersInWater } from '../../src/world/ultra/water/riverMarks
 import { DEPTH_MAX, riverDepth } from '../../src/world/ultra/water/riverDepth';
 import { RIVER_FRAGMENT } from '../../src/world/ultra/water/riverShader';
 import { foamPattern } from '../../src/world/ultra/water/riverFoam';
-import { UltraRiver } from '../../src/world/ultra/water/UltraRiver';
+import { MIRROR_IDLE_MS, UltraRiver } from '../../src/world/ultra/water/UltraRiver';
 
 describe('vlny hladiny v Ultra', () => {
   it('dlaždice navazuje a vlny mají skutečnou rychlost', () => {
@@ -234,15 +234,30 @@ describe('neplatné hodnoty v mapách hladiny (Smetanovo nábřeží 27. 12.)', 
   });
 });
 
+describe('uvolnění map hladiny', () => {
+  it('po uvolnění se stopy nakreslí znovu i na stejném místě', () => {
+    const marks = new RiverMarks([], []);
+    let drawn = 0;
+    const renderer = { getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => {}, setRenderTarget: () => {}, render: () => { drawn++; }, autoClear: true } as unknown as THREE.WebGLRenderer;
+    marks.update(renderer, 0, 0);
+    marks.update(renderer, 0, 0);
+    expect(drawn).toBe(1);
+    marks.release();
+    marks.update(renderer, 0, 0);
+    expect(drawn).toBe(2);
+  });
+});
+
 describe('mapy hladiny před scénou', () => {
   // Napodobenina pořadí `WebGLRenderer.render`: vynulování počítadel, stíny, vymazání cíle, objekty.
   const setup = () => {
     const log: string[] = [];
     const shadowMap = { render: (..._a: unknown[]) => { log.push('stíny'); } };
-    const renderer = { shadowMap, getContext: () => ({}) } as unknown as THREE.WebGLRenderer;
+    const renderer = { shadowMap, info: { autoReset: true }, getRenderTarget: () => null, setRenderTarget: () => {}, getContext: () => ({ createQuery: () => null }) } as unknown as THREE.WebGLRenderer;
     const scene = new THREE.Scene(), mesh = new THREE.Mesh(), camera = new THREE.PerspectiveCamera(), own = shadowMap.render;
     const river = Object.assign(Object.create(UltraRiver.prototype) as object, {
-      ctx: { water: { mesh } }, busy: false, saved: null, scene: null, shadowMap: null, unhook: () => {}, drawnFor: null, preparedFor: null,
+      ctx: { water: { mesh } }, busy: false, mirrorAt: 0, uniforms: { uMirrorInfo: { value: new THREE.Vector3() } },
+      mirror: { release: () => { log.push('zrcadlo uvolněno'); } }, waves: { release: () => {} }, marks: { release: () => {} }, saved: null, scene: null, shadowMap: null, unhook: () => {}, drawnFor: null, preparedFor: null,
       visible: { begin: () => {}, end: () => {}, reset: () => {} },
       prepare: () => { log.push('mapy a zrcadlo'); },
     }) as unknown as UltraRiver;
@@ -255,8 +270,50 @@ describe('mapy hladiny před scénou', () => {
       if (water) (mesh.onBeforeRender as (...a: unknown[]) => void)(renderer, world, view);
       return log.join(', ');
     };
-    return { river, frame, shadowMap, own };
+    return { river, frame, shadowMap, own, log };
   };
+
+  it('zrcadlo dlouho bez hladiny vrátí paměť, vypnutí ji vrátí hned', () => {
+    const { river, frame, log } = setup();
+    const state = river as unknown as { uniforms: { uMirrorInfo: { value: THREE.Vector3 } }; mirrorAt: number };
+    frame();
+    frame({ water: false });
+    state.uniforms.uMirrorInfo.value.x = 1;
+    state.mirrorAt = performance.now();
+    expect(frame({ water: false })).toBe('stíny, cíl scény');
+    state.mirrorAt = performance.now() - MIRROR_IDLE_MS - 1;
+    expect(frame({ water: false })).toBe('stíny, zrcadlo uvolněno, cíl scény');
+    expect(state.uniforms.uMirrorInfo.value.x).toBe(0);
+    expect(frame({ water: false })).toBe('stíny, cíl scény');
+    log.length = 0;
+    river.uninstall();
+    expect(log).toEqual(['zrcadlo uvolněno']);
+  });
+
+  it('hladina za domy zrcadlo po uvolnění znovu nezaloží', () => {
+    const { river, frame, log } = setup();
+    const state = river as unknown as Record<string, unknown> & { uniforms: Record<string, { value: unknown }>; mirrorAt: number; visible: VisibleQuery };
+    // skutečné prepare i dotaz na viditelnost, jen kreslení je napodobené
+    delete state.prepare;
+    Object.assign(state.uniforms, { uWave: { value: new THREE.Vector4() }, uWaveDir: { value: new THREE.Vector2() }, uTime: { value: 0 }, uRain: { value: 0 }, uRiverLamp: { value: 0 } });
+    const mirror = { stats: { calls: 0, triangles: 0 }, target: { height: 100 }, render: () => { log.push('zrcadlo'); }, release: () => { log.push('zrcadlo uvolněno'); } };
+    state.mirror = mirror;
+    state.visible = new VisibleQuery();
+    Object.assign(state, { nearestLevel: () => 0, hideLights: () => {}, hidden: [], sun: new THREE.Color(), dir: new THREE.Vector3() });
+    Object.assign(state.ctx as object, { rain: () => 0, sky: { skyUniforms: { uSunCol: { value: new THREE.Color() } } } });
+    Object.assign(state.waves as object, { render: () => {} });
+    Object.assign(state.marks as object, { update: () => {} });
+    const view = new THREE.PerspectiveCamera();
+    view.position.y = 10;
+    view.updateMatrixWorld();
+    frame({ view });
+    expect(frame({ view })).toContain('zrcadlo');
+    state.visible.visible = false;
+    state.mirrorAt = performance.now() - MIRROR_IDLE_MS - 1;
+    expect(frame({ view })).toContain('zrcadlo uvolněno');
+    for (let i = 0; i < 3; i++) expect(frame({ view })).toBe('stíny, cíl scény');
+    expect((state.uniforms.uMirrorInfo.value as THREE.Vector3).x).toBe(0);
+  });
 
   it('první snímek s vodou kreslí postaru, další mezi stíny a cílem scény', () => {
     const { frame } = setup();

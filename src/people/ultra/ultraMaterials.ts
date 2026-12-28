@@ -354,6 +354,13 @@ function frontVertex(sh: { vertexShader: string; uniforms: Uniforms }, wear: Wea
     // boční hrana předku a klop u rozevření hledí ke středu a od oblohy svítila šedomodře: normála se přikloní dopředu
     if (position.z > 0.0 && (abs(aMeta.x - ${PART.TOP}.0) < 0.5 || (abs(aMeta.x - ${PART.DETAIL}.0) < 0.5 && aMeta.w > 0.5)))
       objectNormal = normalize(mix(objectNormal, vec3(0.0, 0.0, 1.0), 0.85 * smoothstep(0.3, 0.8, (position.x < 0.0 ? 1.0 : -1.0) * objectNormal.x) * (1.0 - smoothstep(0.08, 0.11, abs(position.x) / uWearAt.x)))); }`);
+  // Košile pod rozepnutým kabátem a bundou: okraj předku na ni kreslil tmavou linku stínu. Stín čte o kus blíž ke světlu;
+  // větší `normalBias` světla by vzal i stín pod bradou na kůži.
+  if (lit) sh.vertexShader = sh.vertexShader.replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+  if (uLapels > 0.5 && uClosed < 0.5 && position.z > 0.0 && abs(aMeta.x - ${PART.DETAIL}.0) < 0.5 && aMeta.w < 0.5)
+    worldPosition.xyz += inverseTransformDirection(transformedNormal, viewMatrix) * 0.012;
+#endif
+#include <shadowmap_vertex>`);
 }
 /** Zapnutý svršek na procesoru (vodorovný posun předku a klop z `FRONT_SHIFT`), aby na něm ležel popruh tašky. Shodu s shaderem hlídá test. */
 export function closedFront(g: THREE.BufferGeometry, shoulder: number, k: number): THREE.BufferGeometry {

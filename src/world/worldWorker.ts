@@ -1,3 +1,4 @@
+import { theatreTop } from './vinohradyPlan';
 import { florencTop } from './florencMuseumPlan';
 import { tollhouseOverview } from './tollhousePlan';
 import { BURGRAVE, BURGRAVE_RIDGE } from './vysehradBurgrave';
@@ -314,7 +315,7 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
   t.buildings.forEach((rec, i) => {
     const levels = buildingLevels(rec.p, rec.id);
     infos[i * 2] = levels.base;
-    const top = rec.id === PRACHARNA ? POWDER_RIDGE : rec.id === BURGRAVE ? BURGRAVE_RIDGE : florencTop(rec.id) ?? levels.max + rec.h;
+    const top = rec.id === PRACHARNA ? POWDER_RIDGE : rec.id === BURGRAVE ? BURGRAVE_RIDGE : florencTop(rec.id) ?? theatreTop(rec.id,rec.p) ?? levels.max + rec.h;
     infos[i * 2 + 1] = top;
     placed.push({ rec, streetHeight: height, waterAt: waterAt(rec.p), bedAt, base: levels.base, top, ...(isCityWall(rec) ? { wall: { height, passages } } : {}) });
   });

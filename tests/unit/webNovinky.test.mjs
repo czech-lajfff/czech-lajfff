@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mezititulky, nacti, odkazIssues, rozdel } from '../../web/novinky.mjs';
+import { esc, zakazaneSlovo } from '../../web/sablona.mjs';
 
 const en = '# Early alpha – 27 December 2026\n\n**Fixes**\n- One.\n', cs = '# Raná alfa – 27. prosince 2026\n\n**Opravy**\n- Jedna.\n';
 
@@ -12,6 +13,43 @@ describe('novinky na webu', () => {
     const vydani = nacti(fileURLToPath(new URL('../../web/novinky', import.meta.url)));
     expect(vydani.length).toBeGreaterThan(0);
     for (const v of vydani) expect([v.cs.telo, v.en.telo].every(Boolean)).toBe(true);
+  });
+
+  // Sestavení webu tahle slova odmítne až při nasazení. MarkdownIt je závislostí jen webu (nová závislost v kořeni by
+  // zneplatnila otisk převodníku IPR), proto se hledá ve zdroji: bez adres odkazů, s rozloženými číselnými entitami.
+  // Referenční definice je jen celý řádek „[x]: adresa "popisek"“ za prázdným řádkem nebo jinou definicí; jinak je to viditelný text.
+  const definice = /^ {0,3}\[[^\]]+\]:[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$/;
+  const bezDefinic = (md) => {
+    let smiByt = true;
+    return md.split('\n').filter((r) => {
+      if (smiByt && definice.test(r)) return false;
+      smiByt = !r.trim();
+      return true;
+    }).join('\n');
+  };
+  const znak = (kod) => (kod > 0 && kod <= 0x10ffff && (kod < 0xd800 || kod > 0xdfff) ? String.fromCodePoint(kod) : '\ufffd');
+  const viditelne = (md) => bezDefinic(md).replace(/\]\((?:[^()]|\([^()]*\))*\)/g, ']').replace(/\]\[[^\]]*\]/g, ']')
+    .replace(/&#(x[0-9a-f]+|\d+);/gi, (_, k) => znak(Number(k[0].toLowerCase() === 'x' ? `0${k}` : k)));
+  // Titulek má v šabloně vlastní značku, tělo začíná zvlášť (definice na jeho prvním řádku platí).
+  const slovo = (titulek, telo) => zakazaneSlovo(esc(titulek)) ?? zakazaneSlovo(esc(viditelne(telo)));
+
+  it('žádné vydání neobsahuje slova, která sestavení webu zakazuje', () => {
+    const nalezy = nacti(fileURLToPath(new URL('../../web/novinky', import.meta.url))).flatMap((v) => ['cs', 'en'].flatMap((j) => {
+      const nalez = slovo(v[j].titulek, v[j].telo);
+      return nalez ? [`${v.id} ${j}: ${nalez}`] : [];
+    }));
+    expect(nalezy).toEqual([]);
+  });
+
+  it('zakázané slovo hledá v textu, ne v adresách odkazů', () => {
+    expect(slovo('Novinky', 'Nové &#104;ry')).toBe('hry');
+    expect(slovo('Novinky', 'Volba <game>')).toBe('game');
+    expect(slovo('Nová hra', 'Text.')).toBe('hra');
+    expect(slovo('Novinky', '[ref]: https://example.test/game\n\n[Podrobnosti][ref]')).toBeNull();
+    expect(slovo('Novinky', '[Poznámka]: new game here')).toBe('game');
+    expect(slovo('Novinky', 'Text\n[Poznámka]: game')).toBe('game');
+    expect(slovo('Novinky', 'Ukázka: &#1114112; a &#x110000;')).toBeNull();
+    expect(slovo('Novinky', '[Podrobnosti][ref] a [video](https://example.test/play)\n\n[ref]: https://example.test/game')).toBeNull();
   });
 
   it('řadí podle dne a pořadí čísla, ne podle abecedy názvů', () => {
@@ -52,7 +90,7 @@ describe('novinky na webu', () => {
     expect(ven.map((k) => k.attrs?.[0][1] ?? k.content ?? k.type)).toEqual(['https://example.org/report', 'Issues', 'link_close', 'Issues', ' a v ', 'https://g/issues', 'Issues', 'link_close', '.']);
   });
 
-  // Tokeny jako z MarkdownIt, který je závislostí jen webu a v testech simulace chybí; „**“ otevírá nebo zavírá tučné písmo.
+  // Ručně složené tokeny jako z MarkdownIt; „**“ otevírá nebo zavírá tučné písmo.
   it.each([
     ['celý tučný', ['**', 'Opravy', '**'], 'Opravy'],
     ['s odkazem na konci', ['', '**', 'Nové ', '<a>', 'odkazy', '</a>', '**', ''], 'Nové <a>odkazy</a>'],

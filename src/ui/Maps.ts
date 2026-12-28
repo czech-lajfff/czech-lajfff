@@ -229,6 +229,9 @@ export class Maps {
     this.tiles.draw(g, toS, s, dpr, view, this.theme, layer);
   }
 
+  /** slabý stroj (Auto na dně): minimapa se překreslí nejvýš pětkrát za sekundu */
+  coarseMini = false;
+
   drawMini(): void {
     const palette = this.palette, ink = this.mapInk;
     const p = this.ctx.cityPos;
@@ -237,7 +240,7 @@ export class Maps {
     // Stojící hráč: stačí překreslit při změně, nové dlaždici a dvakrát za sekundu kvůli trase a uzavírkám.
     const now = performance.now(), wp = this.waypoint;
     const stamp = `${p.x.toFixed(1)},${p.z.toFixed(1)},${yaw.toFixed(3)},${heading.toFixed(2)},${this.tiles.version},${wp?.x},${wp?.z}`;
-    if (stamp === this.miniStamp && now - this.miniAt < 500) return;
+    if (now - this.miniAt < (stamp === this.miniStamp ? 500 : this.coarseMini ? 200 : 0)) return;
     this.miniStamp = stamp;
     this.miniAt = now;
     if (!this.miniSize || now - this.miniSizeAt > 1000) {

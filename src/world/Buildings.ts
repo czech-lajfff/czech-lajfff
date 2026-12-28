@@ -787,7 +787,23 @@ function lodGeometry(g: GeoArrays, lod1: boolean): THREE.BufferGeometry {
     geo.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
     if (normal) geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   }
-  return geo;
+  return packLodNormals(geo);
+}
+
+/** Normály bloků LOD v polovičních číslech, 8 místo 12 B na vrchol (čtvrtá
+ * složka jen zarovnává na 4 B). Int8 nestačí: délka normály střechy a její
+ * svislá složka u stěny nesou kóty v metrech (roofSnowVertex, LOD_EAVE_BIAS);
+ * poloviční číslo je zaokrouhlí nejvýš o 6 cm do 256. Všechny bloky i jejich
+ * zástupce pro předpřípravu shaderů musejí mít stejný formát. */
+export function packLodNormals(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (typeof (globalThis as { Float16Array?: unknown }).Float16Array !== 'function') return geo;
+  const normal = geo.getAttribute('normal'), packed = new Float32Array(normal.count * 4);
+  for (let i = 0; i < normal.count; i++) {
+    packed[i * 4] = normal.getX(i);
+    packed[i * 4 + 1] = normal.getY(i);
+    packed[i * 4 + 2] = normal.getZ(i);
+  }
+  return geo.setAttribute('normal', new THREE.Float16BufferAttribute(packed, 4));
 }
 
 // Nesouhlasící počty by ve sdílených bufferech mohly přepsat začátek

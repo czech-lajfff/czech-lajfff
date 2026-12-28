@@ -21,7 +21,7 @@ export type ShellLevel = keyof typeof DETAIL;
 /** `aWheel` = střed kola (m / WHEEL_SCALE, celá čísla), čtvrtá složka: 0 karoserie, 1 zadní kolo, 2 řízené kolo, volant (`HUB_CODE` + polovina sklonu věnce, tedy 2,5–3,5), 4 křídlo dveří (posun místo středu) */
 export const WHEEL_SCALE = 8, HUB_CODE = 2.6;
 export interface PackedMesh {
-  position: Float32Array; normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 (na kartě řádek `wheelTable`) */ aInfo: Uint8Array; aWheel: Int16Array;
+  position: Float32Array; /** po dvou: osmistěnný zápis (`octNormal`), shader ho rozbalí */ normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 (na kartě řádek `wheelTable`) */ aInfo: Uint8Array; aWheel: Int16Array;
   index: Uint32Array;
 }
 /** `solid` / `glass` = z modelu jen neprůhledné díly, nebo jen skla; druhá část je prázdná */
@@ -40,13 +40,28 @@ function screenCentre(m: PackedMesh): [number, number, number] | undefined {
 }
 
 const Q = 32767;
+/** jednotková normála do dvou Int16: promítne se na osmistěn a spodní polovina se přeloží do rohů čtverce */
+export function octNormal(x: number, y: number, z: number, out: Int16Array, o: number): void {
+  const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
+  let u = x / l, v = y / l;
+  if (z < 0) { const a = u; u = (1 - Math.abs(v)) * (a < 0 ? -1 : 1); v = (1 - Math.abs(a)) * (v < 0 ? -1 : 1); }
+  out[o * 2] = Math.round(u * Q); out[o * 2 + 1] = Math.round(v * Q);
+}
+/** opak `octNormal`; totéž dělá `carOct` v shaderu dávky (carMaterials.ts) */
+export function octDecode(n: Int16Array, o: number): [number, number, number] {
+  let x = n[o * 2] / Q, y = n[o * 2 + 1] / Q;
+  const z = 1 - Math.abs(x) - Math.abs(y), t = Math.max(-z, 0);
+  x += x >= 0 ? -t : t; y += y >= 0 ? -t : t;
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}
 interface Placed { geo: THREE.BufferGeometry; at?: readonly [number, number, number]; flip?: boolean; steer?: boolean; /** volant kolem středu `hub` */ hub?: readonly [number, number, number]; /** sklon věnce, jede v poslední složce (`HUB_CODE`) */ tilt?: number }
 
 function join(parts: readonly Placed[]): PackedMesh {
   let nv = 0, ni = 0;
   for (const { geo } of parts) { nv += geo.getAttribute('position').count; ni += geo.index!.count; }
   const out: PackedMesh = {
-    position: new Float32Array(nv * 3), normal: new Int16Array(nv * 4), uv: new Float32Array(nv * 2),
+    position: new Float32Array(nv * 3), normal: new Int16Array(nv * 2), uv: new Float32Array(nv * 2),
     aInfo: new Uint8Array(nv * 4), aWheel: new Int16Array(nv * 4), index: new Uint32Array(ni),
   };
   let v = 0, k = 0;
@@ -56,7 +71,7 @@ function join(parts: readonly Placed[]): PackedMesh {
       const o = v + i;
       // kolo na druhé straně je otočené o 180° kolem svislé osy
       out.position[o * 3] = p[i * 3] * s + at[0]; out.position[o * 3 + 1] = p[i * 3 + 1] + at[1]; out.position[o * 3 + 2] = p[i * 3 + 2] * s + at[2];
-      out.normal[o * 4] = n[i * 3] * s * Q; out.normal[o * 4 + 1] = n[i * 3 + 1] * Q; out.normal[o * 4 + 2] = n[i * 3 + 2] * s * Q;
+      octNormal(n[i * 3] * s, n[i * 3 + 1], n[i * 3 + 2] * s, out.normal, o);
       if (hub) for (let c = 0; c < 4; c++) out.aWheel[o * 4 + c] = Math.round((c < 3 ? hub[c] : HUB_CODE + tilt / 2) / WHEEL_SCALE * Q);
       else if (steer !== undefined) for (let c = 0; c < 4; c++) out.aWheel[o * 4 + c] = Math.round((c < 3 ? at[c] / WHEEL_SCALE : (steer ? 2 : 1) / WHEEL_SCALE) * Q);
     }
@@ -155,7 +170,7 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
   };
   const mesh: PackedMesh = {
     position: joinAttribute('position', new Float32Array(nv * 3)),
-    normal: joinAttribute('normal', new Int16Array(nv * 4)),
+    normal: joinAttribute('normal', new Int16Array(nv * 2)),
     uv: joinAttribute('uv', new Float32Array(nv * 2)),
     aInfo: joinAttribute('aInfo', new Uint8Array(nv * 4)),
     aWheel: joinAttribute('aWheel', new Int16Array(nv * 4)),
@@ -214,7 +229,7 @@ export function unpackMesh(m: PackedMesh): THREE.BufferGeometry {
   indexWheels(m);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 4, true));
+  g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 2, true));
   g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
   g.setAttribute('aInfo', new THREE.BufferAttribute(m.aInfo, 4));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));

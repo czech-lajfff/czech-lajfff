@@ -8,5 +8,15 @@
 .menu-panel .choice-lang button { background: none; color: var(--muted); font-weight: 400; }
 .menu-panel .choice-lang button[aria-pressed=true] { background: var(--surface-2); color: inherit; }
 .menu-panel .choice-try { width: 100%; margin-top: var(--s3); background: none; box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+/* telefon na šířku: karty vedle sebe, ať se volba vejde bez posouvání */
+@media (orientation: landscape) and (max-height: 500px) {
+  #quality-choice .choice-panel { width: min(46rem, 100%); padding: .75rem 1rem; }
+  #quality-choice .choice-panel h2 { margin-bottom: .5rem; font-size: 1.375rem; }
+  #quality-choice .choice-list { grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+  #quality-choice .choice-list button { align-content: start; padding: .5rem .625rem; }
+  #quality-choice .choice-list button span { font-size: .8125rem; line-height: 1.3; }
+  #quality-choice .choice-try { margin-top: var(--s2); }
+  #quality-choice .menu-hint { margin: var(--s1) 0 0; }
+}
 /* průlet: HUD a ovládání se skryjí už od volby, styl průletu se načte až později */
 .benchmarking #hud, .benchmarking #touch, .benchmarking #perf-prompt, .benchmarking #fps-panel, .benchmarking #subtitles, .benchmarking #stream-status, .benchmarking #first-start, .benchmarking #hud-notify { display: none; }

@@ -1,3 +1,4 @@
+import { isVinohradyTheatre, theatreWalls } from './vinohradyPlan';
 import { antoninBody, korunaDrum, museumFront, squareRise, wiehlFills, wiehlGables } from './landmarkWalls';
 import { isAntonin } from './antonin';
 import { KORUNA, KORUNA_EAVE } from './koruna';
@@ -235,6 +236,10 @@ export class Collision {
           }
         }
       };
+      if (isVinohradyTheatre(info.rec.id)) {
+        columns(theatreWalls(info.rec.id, info.base));
+        return;
+      }
       if (isFlorencMuseum(info.rec.id)) {
         columns(museumWalls(info.rec.id, info.base));
         museumFront(info.rec.id,push);

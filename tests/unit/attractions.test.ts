@@ -158,6 +158,14 @@ describe('sezónní eventy', () => {
     expect(signalRange(2026)).toMatchObject({ from: D(2026, 10, 15), to: D(2026, 10, 18), estimated: false });
     expect(signalActive(D(2026, 10, 16), 20)).toBe(true);
     expect(signalActive(D(2026, 10, 16), 12)).toBe(false);
+    expect(signalActive(D(2026, 10, 16), 18.99)).toBe(false);
+    expect(signalActive(D(2026, 10, 16), 19)).toBe(true);
+    expect(signalActive(D(2026, 10, 16), 22.99)).toBe(true);
+    expect(signalActive(D(2026, 10, 16), 23)).toBe(true);
+    expect(signalActive(D(2026, 10, 16), 23.5)).toBe(true);
+    expect(signalActive(D(2026, 10, 16), 23.99)).toBe(true);
+    expect(signalActive(D(2026, 10, 18), 23.5)).toBe(true);
+    expect(signalActive(D(2026, 10, 19), 0)).toBe(false);
     expect(signalActive(D(2026, 10, 20), 20)).toBe(false);
     expect(signalRange(2027)).toEqual({ from: D(2027, 10, 14), to: D(2027, 10, 17), estimated: false });
     const e = signalRange(2028);

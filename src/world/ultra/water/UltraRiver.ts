@@ -16,6 +16,9 @@ import { RIVER_FRAGMENT, RIVER_VERTEX } from './riverShader';
 import { WaveField } from './waves';
 import { surfaceUniforms } from '../../surfaceWeather';
 
+/** po takové době bez hladiny v záběru zrcadlo vrátí paměť (ms) */
+export const MIRROR_IDLE_MS = 60_000;
+
 export class UltraRiver {
   /** stejná síť s novým materiálem, jen pro překlad shaderu předem */
   readonly sample: THREE.Mesh;
@@ -33,6 +36,8 @@ export class UltraRiver {
   private readonly sun = new THREE.Color();
   private readonly fixed: number;
   private level = 0;
+  /** kdy zrcadlo naposledy posloužilo (performance.now) */
+  private mirrorAt = 0;
   /** scéna, ve které se hladina kreslí; jiné (interiéry, metro) se nechávají být */
   private scene: THREE.Scene | null = null;
   private shadowMap: THREE.WebGLShadowMap | null = null;
@@ -104,7 +109,19 @@ export class UltraRiver {
     this.saved = null;
     this.unhook();
     this.scene = this.shadowMap = this.drawnFor = this.preparedFor = null;
-    this.visible.reset();
+    this.releaseMirror();
+    // vypnutá voda (i úsporným základem režimu Auto) na kartě nic nedrží
+    this.waves.release();
+    this.marks.release();
+  }
+
+  /**
+   * Zrcadlo je největší cíl vody (asi 50 MB): kdo je dlouho od řeky, ho nedrží. Dotaz na viditelnost běží dál: hladina
+   * je jedna síť přes celé město a kreslí se i za domy, po vynulování by se zrcadlo hned založilo znovu.
+   */
+  private releaseMirror(): void {
+    this.mirror.release();
+    (this.uniforms.uMirrorInfo.value as THREE.Vector3).x = 0;
   }
 
   /**
@@ -121,7 +138,9 @@ export class UltraRiver {
     let live = true;
     const wrapped: typeof own = (...args) => {
       own.apply(map, args);
-      if (live && !this.busy) this.prepareAhead(renderer, args[1] as THREE.Scene, args[2]);
+      if (!live || this.busy) return;
+      this.prepareAhead(renderer, args[1] as THREE.Scene, args[2]);
+      if ((this.uniforms.uMirrorInfo.value as THREE.Vector3).x === 1 && performance.now() - this.mirrorAt > MIRROR_IDLE_MS) this.releaseMirror();
     };
     map.render = wrapped;
     // zabalil-li vykreslení mezitím ještě někdo, zůstane tenhle obal v řetězu jako prázdné propuštění, i po novém zapnutí
@@ -179,6 +198,7 @@ export class UltraRiver {
         if (u.uRiverLamp.value > 0.01) this.glitter.update(this.dir.set(eye[12], eye[13], eye[14]), this.ctx.terrain, this.ctx.lamps);
         const level = this.nearestLevel(camera);
         if (eye[13] > level + 0.05 && camera instanceof THREE.PerspectiveCamera) {
+          this.mirrorAt = performance.now();
           if (reuseTitleMirror.has(camera) && info.x === 1) {
             this.mirror.stats.calls = this.mirror.stats.triangles = 0;
           } else {

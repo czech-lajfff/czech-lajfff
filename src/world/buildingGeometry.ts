@@ -1,3 +1,5 @@
+import { isVinohradyTheatre } from './vinohradyPlan';
+import { vinohradyTheatre } from './vinohradyTheatre';
 import { florencMuseum } from './florencMuseum';
 import { isFlorencMuseum } from './florencMuseumPlan';
 import { KORUNA, KORUNA_EAVE, KORUNA_PLAN, korunaRoof, korunaStone } from './koruna';
@@ -1062,7 +1064,7 @@ function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): v
   // Worker může při dokončení IPR sestavit stejnou dlaždici znovu ještě před odesláním.
   if (info.rec.id === LETNA_CHATEAU || tollhousePart(info.rec.id)) return;
   info.ledges = undefined;
-  if (isFlorencMuseum(info.rec.id) || isAntonin(info.rec.id) || isCastle(info.rec.id) || strakaDome(info.rec) || isPetrinChurch(info.rec.id)) return;
+  if (isVinohradyTheatre(info.rec.id) || isFlorencMuseum(info.rec.id) || isAntonin(info.rec.id) || isCastle(info.rec.id) || strakaDome(info.rec) || isPetrinChurch(info.rec.id)) return;
   if (info.iprRoof && info.rec.id !== KOLOWRAT && info.rec.id !== HERZOG && !keepCornice) return;
   if (info.wall) {
     if (info.rec.name !== CRENELLATED) return;
@@ -1403,7 +1405,7 @@ function addFacadeDetails(gb: Builder, info: PlacedBuilding, ranges: NearRange[]
     return;
   }
   const { rec } = info;
-  if (isFlorencMuseum(rec.id) || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || rec.id === PRACHARNA || strakaDome(rec) || isPetrinChurch(rec.id)) return;
+  if (isVinohradyTheatre(rec.id) || isFlorencMuseum(rec.id) || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || rec.id === PRACHARNA || strakaDome(rec) || isPetrinChurch(rec.id)) return;
   const portal = PORTALS.get(rec.id)?.add, at = portal && portalAt(info);
   if (portal && at) {
     const start = gb.i;
@@ -2090,6 +2092,7 @@ function recessedWingWall(p: ArrayLike<number>, low: ArrayLike<number>, i: numbe
 function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false, reduceEaves = false, profiles = false,
   eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>, lower?: PlacedBuilding): void {
   const { rec } = info;
+  if (isVinohradyTheatre(rec.id)) return vinohradyTheatre(gb, rec.id);
   if (isFlorencMuseum(rec.id)) return florencMuseum(gb, rec.id);
   if (isAntonin(rec.id)) return antonin(gb, rec.id, info.base);
   if (tollhousePart(rec.id)) return drawTollhouse(gb, rec.id, undefined, gb.far ? 'body' : 'all');
@@ -2528,9 +2531,10 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
 /** Pochozí trojúhelníky náhradní krytiny z OSM. IPR střechy dodá packWalkableRoofFaces přímo z modelu. */
 export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | null {
   const { rec } = info;
-  if (isFlorencMuseum(rec.id) || rec.id === KORUNA || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || strakaDome(rec) || isPetrinChurch(rec.id) || rec.id === LETNA_CHATEAU || tollhousePart(rec.id)) {
+  if (isVinohradyTheatre(rec.id) || isFlorencMuseum(rec.id) || rec.id === KORUNA || isAntonin(rec.id) || rec.id === BURGRAVE_WALL || strakaDome(rec) || isPetrinChurch(rec.id) || rec.id === LETNA_CHATEAU || tollhousePart(rec.id)) {
     const roof = new Builder(true);
-    if (isFlorencMuseum(rec.id)) florencMuseum(roof, rec.id, undefined, true);
+    if (isVinohradyTheatre(rec.id)) vinohradyTheatre(roof, rec.id, undefined, true);
+    else if (isFlorencMuseum(rec.id)) florencMuseum(roof, rec.id, undefined, true);
     else if (rec.id === KORUNA) korunaRoof(roof, info.base, undefined, true);
     else if (rec.id === BURGRAVE_WALL) burgraveWall(roof, rec.p, info.base, info.top);
     else if (tollhousePart(rec.id)) drawTollhouse(roof, rec.id, undefined, 'roof');
@@ -3089,6 +3093,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
+    if (isVinohradyTheatre(b.id)) { vinohradyTheatre(gb, b.id, [tx,tz]); continue; }
     if (isFlorencMuseum(b.id)) { florencMuseum(gb, b.id, [tx,tz]); continue; }
     if (isAntonin(b.id)) { antonin(gb, b.id, base, [tx, tz]); continue; }
     if (b.id === BURGRAVE) { burgrave(gb, b.p, base, [tx,tz]); continue; }
@@ -3267,7 +3272,7 @@ export function simplifyLodList<T extends { b: LodBuilding }>(list: T[], minArea
   for (const it of list) {
     const p = it.b.p;
     // Zachovat i za prahem plošného filtru báně akademie a siluetu sv. Vavřince.
-    if (isFlorencMuseum(it.b.id) || isAntonin(it.b.id) || strakaDome(it.b) || it.b.id === PETRIN_CHURCH) { out.push(it); continue; }
+    if (isVinohradyTheatre(it.b.id) || isFlorencMuseum(it.b.id) || isAntonin(it.b.id) || strakaDome(it.b) || it.b.id === PETRIN_CHURCH) { out.push(it); continue; }
     // Obdélník místo křídla by zasáhl do druhé části. Zachovat i malé dvorní části.
     if (it.b.fixedTop && hasLowerWing(it.b.id)) { out.push(it); continue; }
     // Tenké desky musejí zůstat čitelné i v LOD2, nejen velká společná střecha. Přístřešek zastávky už tam vidět není.

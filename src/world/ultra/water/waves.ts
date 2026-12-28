@@ -119,6 +119,12 @@ export class WaveField {
     });
   }
 
+  /** vrátí paměť na kartě; další `render` cíle založí a spočítá znovu */
+  release(): void {
+    for (const t of this.targets) t.dispose();
+    this.at = NaN;
+  }
+
   dispose(): void {
     for (const t of this.targets) t.dispose();
     this.material.dispose();

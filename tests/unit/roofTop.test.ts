@@ -11,6 +11,7 @@ import { BURGRAVE } from '../../src/world/vysehradBurgrave';
 import { PRACHARNA } from '../../src/world/pracharna';
 import { PETRIN_CHURCH } from '../../src/world/petrinChurch';
 import { RICHTER_PORTICO } from '../../src/world/richterPortico';
+import { THEATRE } from '../../src/world/vinohradyPlan';
 import { SCHIER_PORTAL } from '../../src/world/schierPortal';
 import { publishedHeights, raise } from '../lib/roof-heights';
 
@@ -88,7 +89,9 @@ describe('výšky a sklon střech v celém městě', () => {
   // Sklon sedla a valby kontroluje petrinChurch.test.ts přímo na pochozích plochách.
   // Na Ústavu šlechtičen výběr podle výšky OSM zachytí šikmé boky soklů a reliéf gryfů a oválu.
   // Vodorovné desky arkýřů hlídá castleModel.test.ts, měděnou půlstřechu pod znakem portico.test.ts.
-  const roofless = new Set([PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
+  // Divadlo má jeden vlastní model s absolutními kótami. Výška z OSM tu pustí do výběru i dekorace.
+  // Sklon jeho střech proto měříme přímo z pochozích trojúhelníků.
+  const skipGenericSlope = new Set([THEATRE, PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
     PORTICO, ...LADIES_TERRACES.map(([, , id]) => id)]);
   const steep = new Set<number>();
   const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);
@@ -98,7 +101,7 @@ describe('výšky a sklon střech v celém městě', () => {
       const known = heights.has(rec.id), first = !all.has(rec.id);
       all.add(rec.id);
       if (!known) {
-        if (first && !roofless.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep.add(rec.id);
+        if (first && !skipGenericSlope.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep.add(rec.id);
         continue;
       }
       const osm = top(rec);

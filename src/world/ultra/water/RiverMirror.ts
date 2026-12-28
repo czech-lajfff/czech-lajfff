@@ -80,6 +80,9 @@ export class RiverMirror {
 
   constructor() { this.target.texture.name = 'ultra:zrcadlo řeky (scéna)'; this.clean.texture.name = 'ultra:zrcadlo řeky'; }
 
+  /** vrátí paměť na kartě; další `render` cíle založí znovu */
+  release(): void { this.target.setSize(4, 4); this.clean.setSize(4, 4); }
+
   /** `hidden` se po dobu kreslení schová; stíny a uniformy scény zůstávají z hlavního průchodu */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, level: number, hidden: readonly THREE.Object3D[]): void {
     const { x, y } = renderer.getDrawingBufferSize(this.size);

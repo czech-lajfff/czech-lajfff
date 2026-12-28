@@ -46,6 +46,7 @@ export class ColorBatch {
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.customDepthMaterial = shadowDepth.batched;
+    if (HALF) this.mesh.userData.packedColor = true;
   }
 
   /** připraví místo pro geometrii, která přijde za běhu: zvětšení dávky by ji nahrálo do karty celou znovu */
@@ -58,7 +59,7 @@ export class ColorBatch {
 
   /** přidá geometrii (bez instance); vrací id geometrie */
   addGeometry(geo: THREE.BufferGeometry, color?: THREE.Color): number {
-    const g = prepare(geo, color);
+    const g = packGeometry(geo, color);
     const v = g.attributes.position.count, i = g.index!.count;
     const m = this.mesh;
     if (this.vertices + v > this.maxVertices || this.indices + i > this.maxIndices) {
@@ -96,26 +97,59 @@ export class ColorBatch {
   setGeometry(id: number, geometryId: number): void { if (this.mesh.getGeometryIdAt(id) !== geometryId) this.mesh.setGeometryIdAt(id, geometryId); }
 }
 
-/** kopie geometrie jen s position/normal/color a indexem */
-function prepare(geo: THREE.BufferGeometry, color?: THREE.Color): THREE.BufferGeometry {
+/** Float16Array mají prohlížeče od roku 2025; bez něj zůstávají barvy ve Float32. */
+const HALF = typeof (globalThis as { Float16Array?: unknown }).Float16Array === 'function';
+
+/**
+ * three.js překládá jiný program pro barvu se čtyřmi složkami (USE_COLOR_ALPHA). Prázdná dávka barvu ještě nemá,
+ * přeložila by se bez alfy a s první geometrií znovu za běhu. Po dobu `compile` proto dostane zástupný atribut.
+ */
+export function withBatchColors<T>(scene: THREE.Object3D, compile: () => T): T {
+  const color = new THREE.BufferAttribute(new Float32Array(12), 4), set: THREE.BufferGeometry[] = [];
+  scene.traverse((o) => {
+    const g = (o as THREE.Mesh).geometry;
+    if (!o.userData.packedColor || g.attributes.color) return;
+    g.setAttribute('color', color); set.push(g);
+  });
+  try { return compile(); } finally { for (const g of set) g.deleteAttribute('color'); }
+}
+
+/**
+ * Kopie geometrie ve formátu dávky (position/normal/color, pomocné atributy a index). Vrchol má místo 36 B jen 24 B:
+ * normála jsou čtyři normalizované bajty a barva čtyři half floaty (záporné hodnoty a hodnoty nad 1 nesou značky
+ * pro shadery, proto ne celá čísla). Oba atributy mají šířku po čtyřech bajtech, jinak si je ovladač překopíruje.
+ */
+export function packGeometry(geo: THREE.BufferGeometry, color?: THREE.Color): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   const n = geo.attributes.position.count;
   for (const attr of ['lodDoor', 'landmarkSurface', 'aFinish']) {
     if (geo.attributes[attr]) out.setAttribute(attr, geo.attributes[attr]);
   }
   out.setAttribute('position', geo.attributes.position);
-  if (geo.attributes.normal) out.setAttribute('normal', geo.attributes.normal);
-  else { out.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); out.computeVertexNormals(); }
-  let col = geo.attributes.color as THREE.BufferAttribute | undefined;
-  if (color || !col || col.itemSize !== 3 || col.normalized) {
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      if (color) { arr[i * 3] = color.r; arr[i * 3 + 1] = color.g; arr[i * 3 + 2] = color.b; } else if (col) { arr[i * 3] = col.getX(i); arr[i * 3 + 1] = col.getY(i); arr[i * 3 + 2] = col.getZ(i); } else arr.fill(1, i * 3, i * 3 + 3);
-    }
-    col = new THREE.BufferAttribute(arr, 3);
+  let source = geo.attributes.normal;
+  if (!source) {
+    const t = new THREE.BufferGeometry().setAttribute('position', geo.attributes.position);
+    t.setIndex(geo.index); t.computeVertexNormals(); source = t.attributes.normal;
   }
-  out.setAttribute('color', col);
+  const normal = new THREE.BufferAttribute(new Int8Array(n * 4), 4, true);
+  for (let i = 0; i < n; i++) setNormal(normal, i, source.getX(i), source.getY(i), source.getZ(i));
+  out.setAttribute('normal', normal);
+  const size = HALF ? 4 : 3, values = new Float32Array(n * size), col = geo.attributes.color;
+  for (let i = 0; i < n; i++) {
+    const o = i * size;
+    values[o] = color ? color.r : col ? col.getX(i) : 1;
+    values[o + 1] = color ? color.g : col ? col.getY(i) : 1;
+    values[o + 2] = color ? color.b : col ? col.getZ(i) : 1;
+    if (HALF) values[o + 3] = 1;
+  }
+  out.setAttribute('color', HALF ? new THREE.Float16BufferAttribute(values, 4) : new THREE.BufferAttribute(values, 3));
   if (geo.index) out.setIndex(geo.index);
   else out.setIndex(Array.from({ length: n }, (_, i) => i));
   return out;
+}
+
+/** jednotková normála do bajtového atributu (delší by se ořízla a změnila směr) */
+export function setNormal(a: THREE.BufferAttribute, i: number, x: number, y: number, z: number): void {
+  const l = Math.hypot(x, y, z) || 1;
+  a.setXYZ(i, x / l, y / l, z / l);
 }

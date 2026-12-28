@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withBatchColors } from '../world/colorBatch';
 
 /** materiál, jehož mesh vznikne až za běhu (např. dávka zástavby okolí po načtení) */
 export interface WarmupMaterial {
@@ -68,7 +69,7 @@ export function warmupPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   scene.add(tmp);
   let done: Promise<unknown>;
   try {
-    done = Promise.all([renderer.compileAsync(scene, camera), warmupDepthPrograms(renderer, scene, camera)]);
+    done = Promise.all([withBatchColors(scene, () => renderer.compileAsync(scene, camera)), warmupDepthPrograms(renderer, scene, camera)]);
   } finally {
     scene.remove(tmp);
     for (const o of visibilityChanges) o.visible = !o.visible;
