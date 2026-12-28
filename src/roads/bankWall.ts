@@ -41,7 +41,10 @@ export function streetStrips({ roads, rails, way, street }: { roads: readonly Ro
 /** Leží bod v pásu? `more` = rozšíření (m). */
 export function inStrip({ p, left, right }: Pick<StreetStrip, 'p' | 'left' | 'right'>, x: number, z: number, more = 0): boolean {
   for (let k = 0; k + 3 < p.length; k += 2) {
-    const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], l2 = dx * dx + dz * dz; if (!l2) continue;
+    // úsek dál než nejširší dosah: nejbližší bod leží v jeho obdélníku, vzdálenost se nemusí počítat
+    const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3], w = (left > right ? left : right) + more + 1e-6;
+    if ((ax < bx ? x < ax - w || x > bx + w : x < bx - w || x > ax + w) || (az < bz ? z < az - w || z > bz + w : z < bz - w || z > az + w)) continue;
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz; if (!l2) continue;
     const u = Math.max(0, Math.min(1, ((x - p[k]) * dx + (z - p[k + 1]) * dz) / l2)), ex = x - p[k] - dx * u, ez = z - p[k + 1] - dz * u;
     if (Math.hypot(ex, ez) <= (ez * dx - ex * dz > 0 ? right : left) + more) return true;
   }

@@ -14,6 +14,21 @@ export const NEAR_RETURN = 4;
 /** dál od oka (vodorovně, m) na jehlan nedosáhne ani natažená paže; ležící tělo je delší */
 export const NEAR_REACH = { up: 1.25, lying: 2.5 } as const;
 
+/** Kolemjdoucí mezi okem a tím, na co kamera míří: dál od oka než `max` m nebo `share` té vzdálenosti je celý, pod `gone` z meze pryč. */
+export const LENS_FADE = { max: 2.4, share: 0.55, gone: 0.6 } as const;
+
+/**
+ * Cílová plnost postavy před objektivem. `ahead` = o kolik je před okem ve směru k cíli (vodorovně), `dist` = jak daleko od oka (i na výšku),
+ * `focus` = vodorovná vzdálenost oka od cíle. Z očí a ve fotoaparátu je cíl u oka, takže se nerozplývá nikdo, a kdo stojí
+ * vedle hráče, zůstává celý i s kamerou přitaženou ke zdi.
+ */
+export function lensSolid(ahead: number, dist: number, focus: number): number {
+  const limit = Math.min(LENS_FADE.max, LENS_FADE.share * focus);
+  if (ahead <= 0 || dist >= limit) return 1;
+  const from = limit * LENS_FADE.gone, t = Math.max(0, (dist - from) / (limit - from));
+  return t * t * (3 - 2 * t);
+}
+
 /** koule na těle v klidové póze: kost, střed (souřadnice postavy) a poloměr */
 export interface BodyBall { bone: number; x: number; y: number; z: number; r: number }
 

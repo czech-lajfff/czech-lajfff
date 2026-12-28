@@ -92,6 +92,7 @@ import { registerUltraMarket } from '../city/ultra/ultraMarket';
 import { registerUltraLandmarks, type UltraLandmarks } from '../world/ultra/landmarks/ultraLandmarks';
 import { registerUltraStreet } from '../city/ultra/ultraStreet';
 import { createWater, Sky, distanceCull } from '../world/Environment';
+import { WALLENSTEIN_FOUNTAIN_WATER } from '../world/landmarkRules';
 import { registerUltraFarLamps } from '../render/UltraFarLamps';
 import { registerUltraWater } from '../world/ultra/water/ultraWater';
 import { registerUltraGreen } from '../world/ultra/green/ultraGreen';
@@ -161,7 +162,7 @@ import { hasRoof } from '../city/soundscape';
 import { SoundCaptionHud } from '../ui/a11ySoundHud';
 import { toLocal } from '../geo/proj';
 import { LANDMARKS } from '../data/landmarks';
-import { FrameGuard } from './frameGuard';
+import { crashKind, FrameGuard } from './frameGuard';
 import { showCrash } from '../ui/CrashScreen';
 import { closeReport, showReport } from '../ui/ReportScreen';
 import { bugReport, buildId, captureGpuLoss, errorLog, releaseId, ultraFallText } from './diagnostics';
@@ -204,7 +205,7 @@ import { Weather as CityWeather } from '../city/Weather';
 import { applyAccessibleColors } from '../ui/a11yColors';
 import { endedMobileRun, recoveryChoice, deferRecovery, takeDeferred } from './mobileRecovery';
 import { identifyBrowser } from '../settings/browserSupport';
-import { guardedLevel, isTemporary, levelReady, nextStart, NO_FALLS, settingsToSave, StartGuard, type Lowering } from '../settings/startGuard';
+import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, nextStart, NO_FALLS, settingsToSave, StartGuard, type Lowering } from '../settings/startGuard';
 import { newRunKey, readFalls, runLock, runStore, saveFalls, takeFailure } from '../settings/startRuns';
 import { type Settings, type Quality, applyPreset, detectQuality, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf, SETTINGS_KEY } from '../settings/Settings';
 import { choiceSettings, performanceBase } from '../settings/startChoice';
@@ -280,10 +281,11 @@ import { parseLangParam } from '../i18n/core';
 import { orlojShows } from '../world/orlojLogic';
 import { vehicleLights } from '../world/skyLight';
 import { floodUniforms, updateFloodlightEffect } from '../world/floodlight';
+import { leanShadowMaps } from '../world/leanShadow';
 import { updateShopShutter } from '../world/shopShutters';
 import { isNightVariant, setNightVariant } from '../world/nightVariant';
 import { detailDue, detailOwed } from './groundDetail';
-import { TITLE_FOCUS, TITLE_TILE_RADIUS, titleStreamDue, titleUnloadRadius } from './titleScene';
+import { TITLE_FOCUS, TITLE_TILE_RADIUS, TITLE_UPLOAD_BYTES, titleStreamDue, titleUnloadRadius } from './titleScene';
 import { AutoLifeApp } from '../auto/AutoLifeApp';
 import { AutoWatch } from '../auto/AutoWatch';
 import { autoBlocked, returnFromAbsence, type AutoWorld } from '../auto/autoReturn';
@@ -320,6 +322,9 @@ const HERO_LOOK: PlayerLook = {
 
 /** cíl z mapy u dveří končí do tolika metrů od nich */
 const DOOR_ARRIVAL = 3;
+
+/** nejdelší čekání Auta na stavbu okolí, než začne měřit (ms) */
+const AUTO_BUILD_MS = 8000;
 
 export class Game implements GameCtx {
   /** Dron (#1094) se načítá až z telefonu nebo když ho save nechal ležet ve městě. */
@@ -539,6 +544,7 @@ export class Game implements GameCtx {
   readonly autoQuality = new AutoQuality();
   private autoHeld = 0;
   private autoWait = 0;
+  private autoBuild = 0;
   private shadowOdd = false;
   private shadowSkip = false;
   private autoMemory!: AutoMemory;
@@ -686,6 +692,7 @@ export class Game implements GameCtx {
         if (!this.view?.composing) this.shadowRender.calls = this.shadowRender.triangles = 0;
         return;
       }
+      leanShadowMaps(this.renderer, args[0]);
       const render = this.renderer.info.render, calls = render.calls, triangles = render.triangles;
       shadowRender(...args);
       if (this.view?.composing) return;
@@ -738,7 +745,8 @@ export class Game implements GameCtx {
     const passages = world.base.passages.filter((r) => !isArcade(r) && !isRingTube(r.id));
     this.collision = new Collision(this.terrain, bridges, passages.map((r) => r.p), passages.map((r) => r.w));
     cutQuays(quays, this.terrain, bridges);
-    this.water = createWater(world.base.water, (a) => streamLevel(a, terrainData) ?? levels.get(a) ?? 0, riverMask, {
+    const gardenWater = world.base.water.filter((a) => !WALLENSTEIN_FOUNTAIN_WATER.has(a.id));
+    this.water = createWater(gardenWater, (a) => streamLevel(a, terrainData) ?? levels.get(a) ?? 0, riverMask, {
       floorAt: (x, z) => this.terrain.charlesShoreFloorAt(x, z), deckAt: (x, z) => bridges.deckAt(x, z), walledAt: walledShore, quayAt: (x, z) => this.terrain.quayAt(x, z), keepShoreAt: (x, z) => this.terrain.keepCharlesShore(x, z), cutAt: (x, z) => this.terrain.charlesWaterCut(x, z),
     }, locks);
     this.locks = new RiverLocks(locks, this.collision, this.water.lockWater, weirs);
@@ -1597,15 +1605,7 @@ export class Game implements GameCtx {
     // textury nahrané po částech by po obnovení kontextu chyběly, proto obnovit celou stránku
     this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
       if (this.crashed) return;
-      const { width, height } = this.renderer.domElement;
-      this.gpuLoss = captureGpuLoss({
-        started: this.started, interior: !!this.interiors.scene || !!this.metro.scene,
-        flight: this.titleFlight, loadingStep: this.loadingStep, hidden: document.hidden,
-        lastFrameAt: Math.max(this.titleFrameAt, this.lastCallbackAt), titleFrames: this.titleFrames,
-        width, height, pixelRatio: this.renderer.getPixelRatio(), scale: this.fullForPhoto ? 1 : this.resolution.scale,
-        fallback: this.loweredStart?.own ? isTemporary(this.settings, this.loweredStart)
-          : this.loweredStart?.to === this.settings.quality,
-      }, event, this.startGuard);
+      this.noteGpuLoss(event);
       this.crash('gpu');
     }, { signal });
     window.addEventListener('beforeunload', (e) => {
@@ -1712,7 +1712,7 @@ export class Game implements GameCtx {
     }, () => ({
       tram: careerRank(this.missions.ratings.tram), ambulance: careerRank(this.missions.ratings.ambulance),
       police: careerRank(this.missions.ratings.police),
-    }), { get: () => this.settings.outfits, set: (outfits) => { this.settings = { ...this.settings, outfits }; this.storeSettings(); } }, () => this.player.worn);
+    }), { get: () => this.settings.outfits, set: (outfits) => { this.settings = { ...this.settings, outfits }; this.storeSettings(); } }, () => this.player.worn, () => this.settingsStored);
     const lb = document.getElementById('look-btn');
     if (lb) { lb.classList.remove('hidden'); lb.onclick = () => this.openLook(); }
     this.applySettings();
@@ -1903,11 +1903,11 @@ export class Game implements GameCtx {
     this.buildings.updateLod(new THREE.Vector3(x, 2, z));
     onProgress(0.75, () => t('ui.load.paint'));
     if (this.airport.inCity(x, z)) void this.updateDetail(x, z, true);
-    // před startem nahrát texturu naráz (smyčka ještě neběží)
+    // před startem nahrát texturu po dílech (smyčka ještě neběží)
     // Skončit dřív než 15s pojistka požadavku workeru; pozdní odpověď se může použít za hry.
     const deadline = performance.now() + 12000;
     while ((this.terrain.uploading || this.detail.busy) && performance.now() < deadline) {
-      this.terrain.pumpUploads(this.renderer, 64 << 20);
+      this.terrain.pumpUploads(this.renderer, TITLE_UPLOAD_BYTES);
       await new Promise((r) => setTimeout(r, 16));
     }
     if (this.terrain.uploading || this.detail.busy) console.warn('Čas pro načtení detailu okolí vypršel; hra pokračuje.');
@@ -2095,8 +2095,8 @@ export class Game implements GameCtx {
   /** Úvodní přehled používá existující vzdálené bloky, ne detail ulic. */
   titleLod(): void {
     // Přehled přijde až po načtení detailu. V nabídce neběží frame(), který jinak
-    // nahrává textury země. Celý přehled 4096² RGBA se vejde do dávky jako při preloadu.
-    this.terrain.pumpUploads(this.renderer, 64 << 20);
+    // nahrává textury země. Díly jsou stejné jako ve snímku hry, ať první úloha úvodu nenahraje desítky MB naráz.
+    this.terrain.pumpUploads(this.renderer, TITLE_UPLOAD_BYTES);
     const p = this.camera.position;
     this.terrain.follow(p);
     this.terrain.setViewHeight(p.y);
@@ -2365,7 +2365,7 @@ export class Game implements GameCtx {
       // Při obnově jiného interiéru počká zápis splátky na konec přechodu, aby neztratil polohu uvnitř.
       if (!this.fading) this.flats.restoreRoom(!!save?.flat?.inside);
     }
-    this.renderer.setAnimationLoop((t) => { if (this.limiter.skip(t)) return; if (this.guard.run(() => this.frame(t), (e) => { console.error('snímek:', e); errorLog.add(e); }) === 'crash') this.crash('error'); });
+    this.renderer.setAnimationLoop((t) => { if (this.limiter.skip(t)) return; if (this.crashIfContextLost()) return; if (this.guard.run(() => this.frame(t), (e) => { console.error('snímek:', e); errorLog.add(e); }) === 'crash') this.crash(crashKind(this.contextLost())); });
     const back = this.autoReturn;
     this.autoReturn = undefined;
     if (back?.note) this.hud.notify(t(back.note), 'info', 8000);
@@ -2444,11 +2444,12 @@ export class Game implements GameCtx {
       this.arrivalUntil = 0;
     } else this.clockDelta();
     this.manualFrameTime += milliseconds;
+    if (this.crashIfContextLost()) return this.lastCpu;
     const result = this.guard.run(
       () => this.frame(this.manualFrameTime, milliseconds / 1000),
       (error) => { console.error('snímek:', error); errorLog.add(error); },
     );
-    if (result === 'crash') this.crash('error');
+    if (result === 'crash') this.crash(crashKind(this.contextLost()));
     return this.lastCpu;
   }
 
@@ -2468,6 +2469,29 @@ export class Game implements GameCtx {
 
   private crashed = false;
   private gpuLoss?: ReturnType<typeof captureGpuLoss>;
+  /** three.js `loseContext` ztratí kontext hned, `webglcontextlost` přijde až v další úloze. */
+  private contextLost(): boolean {
+    try { return this.renderer.getContext().isContextLost(); } catch { return false; }
+  }
+  private noteGpuLoss(event: Event): void {
+    if (this.gpuLoss) return;
+    const { width, height } = this.renderer.domElement;
+    this.gpuLoss = captureGpuLoss({
+      started: this.started, interior: !!this.interiors.scene || !!this.metro.scene,
+      flight: this.titleFlight, loadingStep: this.loadingStep, hidden: document.hidden,
+      lastFrameAt: Math.max(this.titleFrameAt, this.lastCallbackAt), titleFrames: this.titleFrames,
+      width, height, pixelRatio: this.renderer.getPixelRatio(), scale: this.fullForPhoto ? 1 : this.resolution.scale,
+      fallback: this.loweredStart?.own ? isTemporary(this.settings, this.loweredStart)
+        : this.loweredStart?.to === this.settings.quality,
+    }, event, this.startGuard);
+  }
+  /** Nečekat na událost: jinak 30 chybných snímků ukáže obecnou chybu místo ztráty grafiky. */
+  crashIfContextLost(): boolean {
+    if (!this.contextLost()) return false;
+    this.noteGpuLoss(new Event('webglcontextlost'));
+    this.crash('gpu');
+    return true;
+  }
   private trailQuality = '';
   loadingStep: string | null = t('ui.load.build');
   titleFrameAt = 0;
@@ -2567,7 +2591,9 @@ export class Game implements GameCtx {
     let report: ReturnType<typeof bugReport>;
     try { report = this.makeReport(kind); }
     catch (e) { console.error('hlášení:', e); report = { text: `crash: ${kind}\n${links.bug}`, release: '', github: { url: links.bug, filled: false } }; }
-    showCrash(kind, saved, () => this.openReport(report), report, this.gpuLoss?.mayLower);
+    const failed = this.startGuard?.previousFailure() ?? null;
+    const lowerTo = this.gpuLoss?.mayLower ? lowerAfterFailure(this.ownSettings, failed, this.defaultQuality)?.to ?? null : null;
+    showCrash(kind, saved, () => this.openReport(report), report, lowerTo);
   }
 
   private makeReport(kind?: 'error' | 'gpu') {
@@ -2686,7 +2712,6 @@ export class Game implements GameCtx {
   // ---------- smyčka ----------
   /** rafTime = časové razítko snímku z requestAnimationFrame (začátek vsync intervalu) */
   private frame(rafTime = performance.now(), elapsedOverride?: number): void {
-    this.peds.chat.hide();
     const elapsed = elapsedOverride ?? this.clockDelta(), dt = Math.min(0.05, elapsed);
     const t0 = performance.now();
     trail.frame(t0);
@@ -2711,11 +2736,11 @@ export class Game implements GameCtx {
     this.syncTouch();
     if (this.loretaBells.playing) this.loretaBells.update(this.audio, this.paused ? 0 : this.loretaVolume);
     if (!this.floodScenario.active && this.input.pressed('KeyO') && !this.drone?.active && !this.paused && !this.input.uiOpen && !this.photo.cameraMode && this.outdoors && !this.fading) this.photoMode.open();
-    if (this.god.frame()) { this.input.endFrame(); return; }
+    if (this.god.frame()) { this.peds.chat.hide(); this.input.endFrame(); return; }
     if (this.paused || this.photoMode.active) this.soundCaptionHud.hide();
     this.vehicles.setGuestView(this.photoMode.active || !!this.god.camera);
-    if (this.photoMode.active) { updateSeeThrough(this.camera, null, [], dt); this.shopSigns.seeThrough(this.camera.position, null, dt); this.photoMode.frame(dt); this.input.endFrame(); return; }
-    if (this.paused) { this.pausedFrame(); return; }
+    if (this.photoMode.active) { this.peds.chat.hide(); updateSeeThrough(this.camera, null, [], dt); this.shopSigns.seeThrough(this.camera.position, null, dt); this.photoMode.frame(dt); this.input.endFrame(); return; }
+    if (this.paused) { this.peds.chat.hide(); this.pausedFrame(); return; }
     if (!this.manualFrames && this.preparingStreet(t0)) {
       // Simulace dosud stisky nečetla. E a F vyhodnotí až nová sada nabídek v cíli.
       this.input.discardLook();
@@ -2723,6 +2748,7 @@ export class Game implements GameCtx {
         this.offerKeys.e = this.offerKeys.f = false;
         this.syncTouch();
       }
+      this.peds.chat.hide();
       this.lastCpu = performance.now() - t0;
       return;
     }
@@ -2978,7 +3004,7 @@ export class Game implements GameCtx {
     this.landmarks.update(dt, this.time.hours, this.time.date, this.player.pos);
     this.vineyards.update(this.camera.position, this.lodBase);
     this.weddings.update(dt); this.queues.update(dt); this.stallSellers.update(dt);
-    if (!inInterior && !inMetro && !this.floodScenario.active) { this.people.update(dt, this.camera); this.peds.view.followHands(); }
+    if (!inInterior && !inMetro && !this.floodScenario.active) { this.people.lens = this.rig.target; this.people.update(dt, this.camera); this.peds.view.followHands(); }
     this.shadeFeet();
     this.interiors.crowd?.update(dt, this.camera, inInterior);
     this.audio.setAmbient(inInterior || inMetro ? 0.02 : 0.05);
@@ -3625,11 +3651,13 @@ export class Game implements GameCtx {
     if (Math.hypot(x - this.autoFrom.x, z - this.autoFrom.z) > 100) this.autoHeld = 3000;
     this.autoFrom = { x, z };
     this.autoHeld -= ms;
+    // na stavbu vzdálených bloků se čeká jen chvíli: na slabém stroji trvá desítky sekund
+    this.autoBuild = this.world.lodPending > 0 ? this.autoBuild + (this.started && !this.paused ? ms : 0) : 0;
     // na Ultru se čeká, jen dokud se opravdu připravuje, a nejvýš minutu (zaseknuté stahování)
     const loading = isUltra(this.settings) && (this.view.preparing || ultraMode.loading);
     this.autoWait = !loading ? 0 : this.started && !this.paused ? this.autoWait + ms : this.autoWait;
     if (this.autoHeld > 0 || !this.started || this.paused || this.fading || this.photographing || document.hidden
-      || this.world.lodPending > 0 || (loading && this.autoWait < 60_000)) { this.autoQuality.hold(); return; }
+      || (this.world.lodPending > 0 && this.autoBuild < AUTO_BUILD_MS) || (loading && this.autoWait < 60_000)) { this.autoQuality.hold(); return; }
     // režim Boha drží vlastní posuvník chodců nad tím, co stupeň nastavil
     const changed = this.autoQuality.add(ms, this.lastCpu, this.autoBase, window.devicePixelRatio);
     if (changed) { this.applyGraphics(); this.god.onSettingsChanged(); }
@@ -3763,7 +3791,9 @@ export class Game implements GameCtx {
   }
 
   /** uloží nastavení; grafiku sníženou jen pro toto spuštění nahradí uloženou volbou hráče */
-  private storeSettings(): void { if (!this.askQuality && !this.director) saveSettings(safeStorage(), this.ownSettings); }
+  private storeSettings(): void { if (!this.askQuality && !this.director) this.settingsStored = saveSettings(safeStorage(), this.ownSettings); }
+  /** poslední zápis nastavení prošel; editor vzhledu jinak varuje, že se podoba ztratí */
+  private settingsStored = true;
   /** nastavení hráče bez dočasného snížení */
   get ownSettings(): Settings { return settingsToSave(this.settings, this.loweredStart); }
 
@@ -3877,7 +3907,10 @@ export class Game implements GameCtx {
   /** grafická část nastavení; v režimu Auto se volá i za běhu při každém stupni */
   private applyGraphics(): void {
     const s = this.settings, g = this.graphics;
-    this.renderer.shadowMap.enabled = g.shadows;
+    // Stíny, které vypnulo jen Auto, se schovají silou 0: stínový průchod odpadne a shadery se nepřekládají.
+    const hidden = !g.shadows && s.shadows;
+    this.renderer.shadowMap.enabled = g.shadows || hidden;
+    this.sky.shadowsHidden = hidden;
     this.applyResolution();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.view.setUltra(isUltra(s), () => ({
@@ -3889,10 +3922,11 @@ export class Game implements GameCtx {
     }), g.ultraOff);
     ultraMode.set(isUltra(s), g.ultraOff);
     const sun = this.sky.sun;
-    sun.castShadow = g.shadows;
+    sun.castShadow = g.shadows || hidden;
     this.sky.setShadowRange(g.shadowRange);
     this.sharpness.set(g.textureSharpness);
-    if (sun.shadow.mapSize.x !== g.shadowMapSize) {
+    // bez stínů mapu hned uvolníme, po zapnutí vznikne znovu
+    if (!g.shadows || sun.shadow.mapSize.x !== g.shadowMapSize) {
       sun.shadow.mapSize.set(g.shadowMapSize, g.shadowMapSize);
       sun.shadow.map?.dispose();
       sun.shadow.map = null;

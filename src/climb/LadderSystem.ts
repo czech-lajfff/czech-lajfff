@@ -7,6 +7,7 @@ import { helpKeys } from '../ui/keyLabels';
 import type { MergeMesh, MergeSource } from '../city/StreetFurniture';
 import type { BuildingInfo } from '../world/Buildings';
 import type { Seg } from '../world/Collision';
+import type { RoadRec } from '../data/types';
 import { tileKey } from '../data/worldCodec.mjs';
 import { planClimbables, SCAFFOLD_BAY, SCAFFOLD_DEPTH, shareOf, STREET_REACH, type Climbable, type ClimbKind, type PlanProbe } from './climbPlan';
 import { climbModel } from './climbModels';
@@ -25,13 +26,32 @@ interface BuildingsNear { infosNear(x: number, z: number, r: number): BuildingIn
 
 /** cesty, ke kterým dům neobrací průčelí */
 const NOT_STREETS = new Set(['service', 'footway', 'path', 'cycleway', 'steps', 'track', 'bridleway', 'corridor']);
-function nearLine(p: ArrayLike<number>, x: number, z: number, r: number): boolean {
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
-    const t = clamp(((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    if (Math.hypot(x - p[i] - t * dx, z - p[i + 1] - t * dz) < r) return true;
+const ROAD_CELL = 32;
+interface RoadSeg { ax: number; az: number; dx: number; dz: number; invLen2: number; r2: number }
+interface RoadGrid { len: number; cells: Map<number, RoadSeg[]> }
+const roadCellKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+function buildRoadGrid(roads: readonly RoadRec[]): RoadGrid {
+  const cells = new Map<number, RoadSeg[]>();
+  for (const r of roads) {
+    if (r.tunnel || r.bridge || NOT_STREETS.has(r.t) || r.w <= 0) continue;
+    const p = r.p, rad = r.w / 2, r2 = rad * rad;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+      const dx = bx - ax, dz = bz - az;
+      const seg: RoadSeg = { ax, az, dx, dz, invLen2: 1 / (dx * dx + dz * dz || 1), r2 };
+      const x0 = Math.floor((Math.min(ax, bx) - rad) / ROAD_CELL);
+      const x1 = Math.floor((Math.max(ax, bx) + rad) / ROAD_CELL);
+      const z0 = Math.floor((Math.min(az, bz) - rad) / ROAD_CELL);
+      const z1 = Math.floor((Math.max(az, bz) + rad) / ROAD_CELL);
+      for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+        const k = roadCellKey(cx, cz);
+        let bucket = cells.get(k);
+        if (!bucket) { bucket = []; cells.set(k, bucket); }
+        bucket.push(seg);
+      }
+    }
   }
-  return false;
+  return { len: roads.length, cells };
 }
 
 export class LadderSystem implements MergeSource {
@@ -39,6 +59,7 @@ export class LadderSystem implements MergeSource {
   /** háček pro zvuk: dohmat ruky na příčku nebo svod */
   onRung: ((at: { x: number; y: number; z: number }, material: 'metal' | 'wood') => void) | null = null;
   private planned = new WeakMap<BuildingInfo, Site[]>();
+  private roadGrids = new WeakMap<readonly RoadRec[], RoadGrid>();
   private sites: Site[] = [];
   private queue: BuildingInfo[] = [];
   private pendingDraw = false;
@@ -106,10 +127,11 @@ export class LadderSystem implements MergeSource {
 
   private scan(): void {
     const cam = this.ctx.camera.position;
-    if (Math.hypot(cam.x - this.center.x, cam.z - this.center.z) > RESCAN_M) {
+    const dcx = cam.x - this.center.x, dcz = cam.z - this.center.z;
+    if (dcx * dcx + dcz * dcz > RESCAN_M * RESCAN_M) {
       this.center = { x: cam.x, z: cam.z };
       this.queue = [];
-      this.sites = this.fixed.filter(({ c }) => Math.hypot(c.x - cam.x, c.z - cam.z) < SCAN);
+      this.sites = this.fixed.filter(({ c }) => (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < SCAN * SCAN);
       for (const info of this.buildings.infosNear(cam.x, cam.z, SCAN)) {
         const p = info.rec.p;
         if (Math.abs(p[0] - cam.x) > SCAN || Math.abs(p[1] - cam.z) > SCAN) continue;
@@ -137,15 +159,41 @@ export class LadderSystem implements MergeSource {
   /** Dům u okraje dlaždice počká na sousední: bez jejích ulic by žebřík mohl skončit na průčelí. Načtení dlaždice hledání zopakuje. */
   private streetsReady(p: ArrayLike<number>): boolean {
     const { world } = this.ctx, size = world.manifest.tileSize;
-    for (let i = 0; i < p.length; i += 2) for (const dx of [-STREET_REACH, STREET_REACH]) for (const dz of [-STREET_REACH, STREET_REACH]) {
-      const x = p[i] + dx, z = p[i + 1] + dz;
-      if (world.has(x, z) && !world.tiles.has(tileKey(Math.floor(x / size), Math.floor(z / size)))) return false;
+    let last = NaN, seen: Set<number> | null = null;
+    for (let i = 0; i < p.length; i += 2) {
+      const px = p[i], pz = p[i + 1];
+      for (const dx of [-STREET_REACH, STREET_REACH]) for (const dz of [-STREET_REACH, STREET_REACH]) {
+        const x = px + dx, z = pz + dz;
+        const tx = Math.floor(x / size), tz = Math.floor(z / size);
+        const k = roadCellKey(tx, tz);
+        if (k === last || seen?.has(k)) continue;
+        if (world.has(x, z)) {
+          if (!world.tiles.has(tileKey(tx, tz))) return false;
+          if (Number.isNaN(last)) last = k;
+          else (seen ??= new Set()).add(k);
+        }
+      }
     }
     return true;
   }
   private onStreet(x: number, z: number): boolean {
     const size = this.ctx.world.manifest.tileSize, tile = this.ctx.world.tiles.get(tileKey(Math.floor(x / size), Math.floor(z / size)));
-    return !!tile?.data.roads.some((r) => !r.tunnel && !r.bridge && !NOT_STREETS.has(r.t) && nearLine(r.p, x, z, r.w / 2));
+    if (!tile) return false;
+    const roads = tile.data.roads;
+    let grid = this.roadGrids.get(roads);
+    if (!grid || grid.len !== roads.length) {
+      grid = buildRoadGrid(roads);
+      this.roadGrids.set(roads, grid);
+    }
+    const bucket = grid.cells.get(roadCellKey(Math.floor(x / ROAD_CELL), Math.floor(z / ROAD_CELL)));
+    if (!bucket) return false;
+    for (let i = 0; i < bucket.length; i++) {
+      const s = bucket[i];
+      const t = clamp(((x - s.ax) * s.dx + (z - s.az) * s.dz) * s.invLen2, 0, 1);
+      const ex = x - s.ax - t * s.dx, ez = z - s.az - t * s.dz;
+      if (ex * ex + ez * ez < s.r2) return true;
+    }
+    return false;
   }
   /** Okap, žebřík ani lešení domu nestojí ve vodě: z průčelí do řeky by vedly přes okna až pod hladinu. */
   private overWater(c: Climbable): boolean {

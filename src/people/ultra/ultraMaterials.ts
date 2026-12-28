@@ -408,9 +408,10 @@ const WEAR_COLOR = `{
         // překřížená léga a řada celých knoflíků od konce klop; u lemu se kabát rozevírá a zapnutý už není
         // s klopami leží první knoflík těsně pod jejich špičkou a jen na předku, na vnitřním dílu ve výstřihu by z něj zbyl černý klínek
         float row = uLapels > 0.5 ? y - (uLapels - 1.0) - 0.0125 + 0.0575 : y, sewn = uLapels > 0.5 ? step(0.0, row) * step(abs(vPart - ${PART.TOP}.0), 0.5) : step(0.115, y);
-        float edge = abs(vFrontX - 0.034 * uWearAt.x), bt = length(vec2(vFrontX, (fract(row / 0.115) - 0.5) * 0.115)) / 0.0105, bw = px / 0.0105;
+        // knoflíky jen na horní polovině (x > 0, viz frontShift), o kus od středu: na obou by se u lemu kreslily dva přes sebe
+        float edge = abs(vFrontX - 0.034 * uWearAt.x), bt = length(vec2(vFrontX - 0.0045 * uWearAt.x, (fract(row / 0.115) - 0.5) * 0.115)) / 0.0105, bw = px / 0.0105;
         base *= 1.0 - 0.6 * front * min(1.0, 0.0022 / px) * (1.0 - smoothstep(0.001, 0.0022 + px, edge));
-        base = mix(base, wearTone(base) * 0.6, front * sewn * step(y, 0.575) * (1.0 - smoothstep(1.0 - bw, 1.0 + bw, bt)));
+        base = mix(base, wearTone(base) * 0.6, front * sewn * step(0.0, vRest.x) * step(y, 0.575) * (1.0 - smoothstep(1.0 - bw, 1.0 + bw, bt)));
       } else {
         // zip s krycí lištou
         float ax = abs(vFrontX), teeth = 0.55 + 0.45 * wearBars(y / 0.004, 0.5);

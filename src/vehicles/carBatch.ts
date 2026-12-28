@@ -208,8 +208,15 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
       };
       mat.customProgramCacheKey = () => key + '|kola';
     }
-    const glassMat = cloneCarMaterial(carGlassMaterial(base));
-    applyCarDamageTexture(glassMat, this.damageData);
+    // Sklo je oboustranné a průhledné: s DoubleSide ho three.js kreslí nadvakrát a u obou průchodů přepne stranu
+    // s needsUpdate, takže každý snímek dvakrát hledá program. Dva stálé materiály nad skupinami geometrie
+    // kreslí totéž ve stejném pořadí (nejdřív zadní, pak přední strany) bez hledání.
+    const glassMats = [THREE.BackSide, THREE.FrontSide].map((side) => {
+      const m = cloneCarMaterial(carGlassMaterial(base));
+      m.side = side;
+      applyCarDamageTexture(m, this.damageData);
+      return m;
+    });
     this.size = { vertices: nv, indices: ni };
     this.glassSize = { vertices: gnv, indices: gni };
     this.mesh = new THREE.BatchedMesh(capacity, nv, ni, mat);
@@ -220,13 +227,14 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
       this.geoIds.set(key, id);
       this.geoTris.set(id, triCount(g));
     }
-    this.glassMesh = new THREE.BatchedMesh(capacity, gnv, gni, glassMat);
+    this.glassMesh = new THREE.BatchedMesh(capacity, gnv, gni, glassMats as unknown as THREE.Material); // typ zná jen jeden materiál, skupiny umí
     compactFallbackInstances(this.glassMesh);
     for (const [key, g] of glassGeos) {
       const id = this.glassMesh.addGeometry(g);
       this.glassGeoIds.set(key, id);
       this.glassTris.set(this.geoIds.get(key)!, triCount(g));
     }
+    this.splitGlassSides();
     const first = this.geoIds.get(`${bodies[0]}|1`)!;
     const firstGlass = this.glassGeoIds.get(`${bodies[0]}|1`)!;
     const white = new THREE.Color(1, 1, 1);
@@ -254,6 +262,13 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
     this.glassMesh.castShadow = false;
     this.glassMesh.receiveShadow = false;
     this.glassMesh.matrixAutoUpdate = false;
+  }
+
+  private splitGlassSides(): void {
+    const g = this.glassMesh.geometry;
+    g.clearGroups();
+    g.addGroup(0, Infinity, 0);
+    g.addGroup(0, Infinity, 1);
   }
 
   /** id geometrie karoserie a LOD v dávce */
@@ -289,6 +304,7 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
       fillAttributes(panes);
       panesSize.vertices += panes.attributes.position.count; panesSize.indices += panes.index!.count;
       this.glassMesh.setGeometrySize(panesSize.vertices, panesSize.indices);
+      this.splitGlassSides(); // zvětšená dávka má novou geometrii bez skupin
       this.glassGeoIds.set(name, this.glassMesh.addGeometry(panes));
       this.glassTris.set(id, triCount(panes));
       panes.dispose();

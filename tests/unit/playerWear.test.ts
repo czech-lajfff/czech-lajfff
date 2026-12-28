@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cutsFor, DEFAULT_LOOK, hairFor, lookArch, lookPalette, PLAYER_BODIES, randomLook, sameLook, sanitizeLook, TOP_COLORS, wornLook, type PlayerLook } from '../../src/player/playerLook';
 import { BEARDS, bottomsFor, footwearFor, hasPieces, HEADS, headsFor, outfitOf, patternsFor, PIECE_KEYS, playerFace, playerWear, sharedPieces, topColorsFor, TOPS, withBottom,
-  bareHead, withPieces, withTop } from '../../src/player/playerWear';
+  bareHead, changeTop, withPieces, withTop, type HiddenBottom, type Top } from '../../src/player/playerWear';
 import { heightCm, readTraits, stature, TRAITS, withTrait, writeTraits } from '../../src/player/playerTraits';
 import { LookHistory } from '../../src/player/lookHistory';
 import { wearCareerUniform } from '../../src/player/careerUniforms';
@@ -267,5 +267,32 @@ describe('kroky zpět a záběry', () => {
     expect(patternsFor(l)).toEqual([]); expect(sharedPieces(l).pattern).toBeUndefined(); expect(sharedPieces(l).fabric).toBe('sweat');
     const back = playerWear(withTop(l, 'shirt'))!;
     expect(back.fabric).toBe('cotton'); expect(back.hoodie).toBeUndefined();
+  });
+});
+
+describe('vyzkoušení bundy nebo kabátu v editoru', () => {
+  const woman = PLAYER_BODIES.find((id) => bottomsFor(withTop(base({ body: id }), 'tee')).includes('midi'))!;
+  const tee = withTop(base({ body: woman }), 'tee');
+  const tries = (start: PlayerLook, ...tops: Top[]) => tops.reduce<{ look: PlayerLook; hidden?: HiddenBottom }>((s, top) => changeTop(s.look, top, s.hidden), { look: start });
+
+  it('vrátí sukni i s holýma nohama a kraťasy po kabátu', () => {
+    for (const legs of ['bare', 'covered'] as const) {
+      const skirt = { ...withBottom(tee, 'midi'), legs };
+      const back = tries(skirt, 'denim', 'coat', 'tee');
+      expect(outfitOf(back.look)).toMatchObject({ bottom: 'midi', bare: legs === 'bare' });
+      expect(back.hidden).toBeUndefined();
+    }
+    const shorts = withBottom(tee, 'shorts');
+    expect(outfitOf(tries(shorts, 'coat', 'tee').look).bottom).toBe('shorts');
+    // bunda ke kraťasům jde, takže se vrátí už po kabátu
+    expect(outfitOf(tries(shorts, 'coat', 'denim').look).bottom).toBe('shorts');
+  });
+
+  it('vlastní volbu spodku pod bundou nepřepíše', () => {
+    const jacket = tries(withBottom(tee, 'midi'), 'denim');
+    const own = withBottom(jacket.look, 'chino');
+    expect(outfitOf(changeTop(own, 'tee', jacket.hidden).look).bottom).toBe('chino');
+    // bez schovaného spodku se svršek mění jako dřív
+    expect(changeTop(jacket.look, 'tee').look).toEqual(withTop(jacket.look, 'tee'));
   });
 });

@@ -171,6 +171,9 @@ export function plantingHeight(t: Grid, roads: readonly Pick<RoadRec, 'id' | 'p'
   return near.length ? (x, z) => {
     let y = ground(x, z);
     for (const { p, r, h } of near) for (let k = 0; k + 3 < p.length; k += 2) {
+      // strom mimo obdélník úseku rozšířený o dosah: levnější než vzdálenost, volá se po desetitisících
+      const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3], m = r + 1e-6;
+      if ((ax < bx ? x < ax - m || x > bx + m : x < bx - m || x > ax + m) || (az < bz ? z < az - m || z > bz + m : z < bz - m || z > az + m)) continue;
       const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], u = Math.max(0, Math.min(1, ((x - p[k]) * dx + (z - p[k + 1]) * dz) / (dx * dx + dz * dz || 1)));
       if (Math.hypot(p[k] + dx * u - x, p[k + 1] + dz * u - z) < r) { y = Math.max(y, h(x, z)); break; }
     }

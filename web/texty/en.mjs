@@ -47,6 +47,13 @@ export default {
     cast: 'District', postavenoPodil: 'Built', postavenych: 'Buildings built', vsech: 'All buildings', seStrechou: 'With the real roof', zPostavenych: 'Share of those built',
     zaPostavene: 'of', zaVsech: 'buildings,', zaStrechy: 'with the real roof', zaTokeny: 'tokens',
     nezacate: 'Not started yet', nezacateText: 'No buildings stand in detail in these districts yet, only simplified surroundings.', zatimNe: (x) => `not yet (${x} buildings)`, pocitani: 'Each building is counted once, and only within the boundaries of Prague, based on OpenStreetMap.', vlastniSeznam: 'The lists of the 100 and 1,000 best-known places and landmarks are our own.',
+    pametUltra: {
+      titulek: 'Memory in Ultra', tabulka: 'Memory at Ultra quality, originally and today', pamet: 'Memory', ram: 'Page memory (RAM)', vram: 'Graphics memory (VRAM)',
+      zmena: 'Today compared with originally', puvodne: 'Originally', dnes: 'Today', rozdil: 'Difference', ubrano: (x) => `${x} less`, pribylo: (x) => `${x} more`, beze: 'no change',
+      celkemMene: (p, a, b) => `less memory altogether, which is ${p}: from ${a} to ${b}.`, celkemVic: (p, a, b) => `more memory altogether, which is ${p}: from ${a} to ${b}.`, celkemStejne: (p, a) => `no change altogether, still ${a}.`,
+      legendaDnes: 'used today', legendaUbrano: 'saved', mereno: (a, b) => `Measured on ${a} (originally) and ${b} (today).`,
+      pozn: 'Both at Ultra quality at 1280 × 720 right after start-up, in the same place; graphics memory is the calculated size of the uploaded data, not a figure from the driver, so your task manager may show a different number.',
+    },
     svet: 'The world in numbers', stupen: 'Early alpha', stupenText: 'is the current stage. The Beta will come once all of Prague is covered in detail.',
     vznik: 'How it’s made', vznikText: 'One author designs and directs the project, and AI agents write most of the code. A token is a small piece of text, roughly part of a word, that a model reads or writes.',
     tokenuCelkem: (p) => `tokens in total, ${p} of them read from cache: the model reads text again that it has already processed`, vystup: 'tokens written by the models themselves', utc: 'Each day starts at midnight UTC.', dnu: 'days since the start', rekord: 'tokens on the record day,', modelu: 'models with measured usage', pr: 'merged changes (pull requests)', radky: 'lines of code, including tests and tools', testy: 'automated tests',

@@ -94,6 +94,7 @@ export class RoadSystem {
     }
     drawnSurface.terrain = (x, z, ground) => ctx.terrain.drawnAt(x, z, ground);
     this.meshes = new RoadMeshes(ctx.world, cover);
+    ctx.terrain.setRoadTiles(ctx.world.manifest.tileSize, (key) => this.meshes.hasRoads(key), (key) => this.meshes.lacksRoads(key));
     ctx.scene.add(this.meshes.group);
     ctx.terrain.shadeRoads(this.meshes.material);
     deps.groundWeather?.(this.meshes.material);
@@ -308,7 +309,7 @@ export class RoadSystem {
     this.traffic.shadows = q === 'high' && s.shadows;
   }
 
-  updateCull(cam: THREE.Vector3): void { this.ctx.terrain.cutUnderRoads(this.meshes.updateVisibility(cam));
+  updateCull(cam: THREE.Vector3): void { this.ctx.terrain.cutUnderRoads(cam, this.meshes.updateVisibility(cam));
     if (this.tunnelModels.length) this.daylight.value = 1 - (this.deps.night?.() ?? 0);
     let cut=false;
     for(const {bores,mesh} of this.tunnelModels) {

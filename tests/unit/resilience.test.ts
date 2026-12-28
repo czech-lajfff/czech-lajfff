@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RETRY_MAX_MS, RestartLimit, TileRetry, retryDelay } from '../../src/world/tileRetry';
-import { FrameGuard, MAX_FAILED_FRAMES } from '../../src/core/frameGuard';
+import { crashKind, FrameGuard, MAX_FAILED_FRAMES } from '../../src/core/frameGuard';
 
 describe('opakování dlaždic', () => {
   it('prodleva roste na nejvýš minutu', () => {
@@ -98,5 +98,10 @@ describe('chyba ve snímku', () => {
     expect(g.run(() => {}, (e) => log.push(e))).toBe('ok');
     expect(g.run(() => { throw undefined; }, (e) => log.push(e))).toBe('skipped');
     expect(log).toEqual(['text', undefined]);
+  });
+
+  it('po ztrátě kontextu je pád ztráta grafiky, i když událost ještě nedorazila (#1712)', () => {
+    expect(crashKind(true)).toBe('gpu');
+    expect(crashKind(false)).toBe('error');
   });
 });

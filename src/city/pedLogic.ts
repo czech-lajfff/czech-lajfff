@@ -438,18 +438,31 @@ export function vehicleBlocksCrossing(y: number, x: { pts: readonly number[]; le
 /** nosí v tašce skládací deštník? (náš odhad, asi každý osmý) */
 export const packsUmbrella = (seed: number): boolean => hash01((seed % 65521) + 40009) < 0.12;
 
-/** o kolik smí chodec popojít, než se na slabém stroji znovu měří výška pod nohama (m) */
+/** o kolik smí postava popojít, než se znovu měří výška pod nohama (m) */
 const GROUND_REUSE = 0.25;
+/** na mostě popojde méně: i ručně profilované schody mívá bez označení `steps` (m) */
+const BRIDGE_REUSE = 0.12;
 /** a po kolika snímcích se změří tak jako tak (i u stojícího: mezitím se mohla načíst dlaždice) */
 const GROUND_REFRESH = 15;
 
-/** Na schodech (i ručně profilovaných na mostech) se výška měří vždy: i malý posun překročí hranu stupně. */
-export const steppedPath = (bridge: boolean, roadType: string | undefined): boolean => bridge || roadType === 'steps';
+/** do téhle vzdálenosti od kamery se výška měří v každém snímku (jen slabý stroj ji podrží i tady) */
+const GROUND_EXACT = 12;
+
+export const groundNear = (x: number, z: number, cam: { x: number; z: number }): boolean => (x - cam.x) ** 2 + (z - cam.z) ** 2 < GROUND_EXACT ** 2;
+
 
 /** naposledy změřená výška: místo a hodnota */
-export interface GroundMemo { id: number; x: number; y: number; z: number; gx?: number; gy?: number; gz?: number }
+export interface GroundMemo { id?: number; x: number; y: number; z: number; gx?: number; gy?: number; gz?: number }
 
 /** Platí ještě změřená výška? Jen když ji mezitím nepřepsal nikdo jiný. */
-export function groundHolds(ped: GroundMemo, x: number, z: number, frame: number): boolean {
-  return ped.y === ped.gy && (frame + ped.id) % GROUND_REFRESH !== 0 && (x - ped.gx!) ** 2 + (z - ped.gz!) ** 2 <= GROUND_REUSE ** 2;
+export function groundHolds(ped: GroundMemo, x: number, z: number, frame: number, reach = GROUND_REUSE): boolean {
+  return ped.y === ped.gy && (frame + (ped.id ?? 0)) % GROUND_REFRESH !== 0 && (x - ped.gx!) ** 2 + (z - ped.gz!) ** 2 <= reach ** 2;
+}
+
+/**
+ * Musí se výška pod nohama změřit? Na schodech vždy, zblízka také (slabý stroj ji podrží i tady, jen ne na mostě),
+ * jinak až po popojití nebo po několika snímcích.
+ */
+export function mustMeasure(ped: GroundMemo, x: number, z: number, frame: number, bridge: boolean, steps: boolean, near: boolean, weak: boolean): boolean {
+  return steps || near && (!weak || bridge) || !groundHolds(ped, x, z, frame, bridge ? BRIDGE_REUSE : GROUND_REUSE);
 }

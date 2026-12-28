@@ -123,7 +123,8 @@ export function inspectIpr(ridges) {
     const [x, y, z] = point, p = geometry.attributes.position;
     const start = range?.vertexStart ?? 0, end = start + (range?.vertexCount ?? p.count);
     for (let i = start; i < end; i++) {
-      if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < .18 && Math.abs(p.getY(i) - y) < .08) return true;
+      const [vx, vy, vz] = window.iprHasRidge.xyz(p, i);
+      if (Math.hypot(vx - x, vz - z) < .18 && Math.abs(vy - y) < .08) return true;
     }
     return window.iprHasRidge(geometry, range, point);
   };

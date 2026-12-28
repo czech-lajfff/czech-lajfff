@@ -13,26 +13,35 @@ const atMost = (values: Partial<Pick<GraphicsSettings, 'pixelRatio' | 'drawDista
 
 /** která strana stupněm ušetří hlavně: grafická karta, nebo procesor */
 export type AutoSide = 'gpu' | 'cpu';
-export interface AutoStep { side: AutoSide; cut: Cut }
+/** `pixels` = šetří jen kartu (rozlišení): použije se, jen když snímek na kartu opravdu čeká */
+/** `last` = použije se, až nezbyde žádný jiný stupeň ani jedné strany */
+export interface AutoStep { side: AutoSide; cut: Cut; pixels?: boolean; last?: boolean }
 
 /**
  * Stupně od nejméně viditelného. Jen to, co jde přepnout za běhu bez stahování a překladu shaderů (podrobné modely,
- * fasády a textury se tu nemění). Stromy jsou poslední: mizejí naráz.
+ * fasády a textury se tu nemění). Stromy jsou pozdě: mizejí naráz.
  */
 export const AUTO_STEPS: readonly AutoStep[] = [
   { side: 'gpu', cut: off('reflections') },
   { side: 'gpu', cut: off('ao') },
-  { side: 'gpu', cut: atMost({ pixelRatio: 1.25 }) },
-  { side: 'gpu', cut: atMost({ pixelRatio: 1 }) },
+  { side: 'gpu', pixels: true, cut: atMost({ pixelRatio: 1.25 }) },
+  { side: 'gpu', pixels: true, cut: atMost({ pixelRatio: 1 }) },
   { side: 'cpu', cut: atMost({ pedDensity: 0.5, trafficCars: 24, particles: 0.5 }) },
   { side: 'cpu', cut: atMost({ drawDistance: 1800 }) },
-  { side: 'gpu', cut: atMost({ shadowMapSize: 2048, shadowRange: 60 }) },
+  // bez stínů (Nízká) by šlo o stupeň, který nic neudělá
+  { side: 'gpu', cut: (g) => (g.shadows ? atMost({ shadowMapSize: 2048, shadowRange: 60 })(g) : g) },
   { side: 'cpu', cut: atMost({ drawDistance: 1400 }) },
   { side: 'gpu', cut: off('bloom') },
   { side: 'gpu', cut: off('antialias') },
-  { side: 'gpu', cut: atMost({ pixelRatio: 0.8 }) },
-  { side: 'gpu', cut: atMost({ pixelRatio: 0.6 }) },
+  { side: 'gpu', pixels: true, cut: atMost({ pixelRatio: 0.8 }) },
+  { side: 'gpu', pixels: true, cut: atMost({ pixelRatio: 0.6 }) },
   { side: 'cpu', cut: atMost({ treeDensity: 0.75 }) },
+  // Pro slabou kartu (hlavně se základem Nízká). Pořadí se nesmí měnit: paměť Auta ukládá čísla stupňů.
+  // Méně lidí, aut, stromů ani kratší dohled procesoru pod Nízkou měřitelně nepomáhají, proto tu nejsou.
+  { side: 'gpu', pixels: true, cut: atMost({ pixelRatio: 0.5 }) },
+  // úplně nakonec, až nezbyde žádný jiný stupeň: stíny zmizí a jejich průchod se nekreslí (Game.applyGraphics,
+  // bez překladu shaderů)
+  { side: 'cpu', last: true, cut: (g) => (g.shadows ? { ...g, shadows: false } : g) },
 ];
 
 const same = (a: GraphicsSettings, b: GraphicsSettings): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -45,11 +54,15 @@ const withRatio = (base: GraphicsSettings, deviceRatio: number): GraphicsSetting
 export const autoGraphics = (base: GraphicsSettings, taken: readonly number[], deviceRatio = 2): GraphicsSettings =>
   taken.reduce((g, i) => AUTO_STEPS[i].cut(g), withRatio(base, deviceRatio));
 
-/** první ještě nepoužitý stupeň dané strany, který něco změní; když tam žádný není, stupeň druhé strany */
-export function nextStep(base: GraphicsSettings, taken: readonly number[], side: AutoSide, deviceRatio = 2): number | null {
+/**
+ * První ještě nepoužitý stupeň dané strany, který něco změní; když tam žádný není, stupeň druhé strany.
+ * `waits` = snímek čeká na kartu, takže má smysl ubrat rozlišení.
+ */
+export function nextStep(base: GraphicsSettings, taken: readonly number[], side: AutoSide, deviceRatio = 2, waits = side === 'gpu'): number | null {
   const now = autoGraphics(base, taken, deviceRatio);
-  for (const want of [side, side === 'gpu' ? 'cpu' : 'gpu']) {
-    const i = AUTO_STEPS.findIndex((s, i) => s.side === want && !taken.includes(i) && !same(s.cut(now), now));
+  const other = side === 'gpu' ? 'cpu' : 'gpu';
+  for (const [want, last] of [[side, false], [other, false], [side, true], [other, true]] as const) {
+    const i = AUTO_STEPS.findIndex((s, i) => s.side === want && !!s.last === last && (!s.pixels || waits) && !taken.includes(i) && !same(s.cut(now), now));
     if (i >= 0) return i;
   }
   return null;
@@ -63,6 +76,10 @@ export const VERY_SLOW_MS = 50;
 export const FAST_MS = 27;
 /** pod touto dobou je rezerva velká a detail se vrací dřív */
 export const AMPLE_MS = 22;
+/** o tolik musí být snímek delší než práce procesoru, aby se při vytíženém procesoru ubíralo i rozlišení */
+export const GPU_WAIT_MS = 20;
+/** takhle pomalé okno ubere tři stupně naráz (dva už od VERY_SLOW_MS) */
+export const CRAWL_MS = 100;
 /** nad tímto časem procesoru na snímek se ubírá nejdřív to, co šetří procesor */
 export const CPU_BOUND_MS = 28;
 const WINDOW_MS = 1000, MIN_FRAMES = 8, GAP_MS = 1000;
@@ -92,6 +109,8 @@ export class AutoQuality {
   private busy: number[] = [];
   private total = 0;
   private slow = 0;
+  /** pomalá okna v řadě; na rozdíl od `slow` je změna stupně nenuluje */
+  private slowRun = 0;
   private calm = 0;
   private ample = 0;
   private backoff = 1;
@@ -121,7 +140,7 @@ export class AutoQuality {
   reset(): void {
     this.hold();
     this.taken.length = 0;
-    this.slow = this.calm = this.ample = this.bottom = this.free = 0;
+    this.slow = this.slowRun = this.calm = this.ample = this.bottom = this.free = 0;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
@@ -145,16 +164,27 @@ export class AutoQuality {
     this.sinceRaise++;
     if (cost > SLOW_MS) {
       this.calm = this.ample = this.free = 0;
+      this.slowRun++;
       if (++this.slow < SLOW_WINDOWS && frame <= VERY_SLOW_MS) return false;
-      const step = nextStep(base, this.taken, cpu > CPU_BOUND_MS ? 'cpu' : 'gpu', deviceRatio);
-      if (step === null) { this.bottom++; return false; }
+      const side = cpu > CPU_BOUND_MS ? 'cpu' : 'gpu', before = this.taken.length;
+      // vytížený procesor sám rozlišení neubere: snímek musí být zřetelně delší než jeho práce
+      const waits = side === 'gpu' || frame - cpu > GPU_WAIT_MS;
+      let held = false;
+      for (let n = frame > CRAWL_MS ? 3 : frame > VERY_SLOW_MS ? 2 : 1; n > 0; n--) {
+        const step = nextStep(base, this.taken, side, deviceRatio, waits);
+        if (step === null) break;
+        // jediné pomalé okno (zásek při stavbě okolí) rozlišení nebere: rozmazaný obraz by při rovných 30 FPS neměl
+        // jak přijít zpátky. Počká se na druhé, aby pořadí stupňů zůstalo
+        if (AUTO_STEPS[step].pixels && this.slowRun < SLOW_WINDOWS) { held = true; break; }
+        this.taken.push(step);
+      }
+      if (this.taken.length === before) { if (!held) this.bottom++; return false; }
       this.bottom = 0;
       if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
       this.sinceRaise = Infinity;
-      this.taken.push(step);
       return this.changed();
     }
-    this.slow = this.bottom = 0;
+    this.slow = this.slowRun = this.bottom = 0;
     this.free = !this.taken.length && cost < AMPLE_MS ? this.free + 1 : 0;
     if (cost >= FAST_MS) { this.calm = this.ample = 0; return false; }
     this.calm++;

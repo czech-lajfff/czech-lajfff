@@ -49,11 +49,15 @@ describe('car collision damage', () => {
     for (const animate of [false, true]) {
       const batch = new CarBatch('test', 1, animate, [], ['hatchback']);
       const mat = batch.mesh.material as MeshStandardMaterial;
-      const glassMat = batch.glassMesh.material as MeshStandardMaterial;
+      const [glassMat, frontGlass] = batch.glassMesh.material as unknown as MeshStandardMaterial[];
       const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
       const glassShader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
       mat.onBeforeCompile(shader as never, null as never);
       glassMat.onBeforeCompile(glassShader as never, null as never);
+      const frontShader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
+      frontGlass.onBeforeCompile(frontShader as never, null as never);
+      expect(frontShader).toEqual(glassShader);
+      expect(frontGlass.customProgramCacheKey()).toBe(glassMat.customProgramCacheKey());
       expect(shader.vertexShader).toContain('attribute float aPaint');
       expect(shader.vertexShader).toContain('uniform sampler2D uCarDamage');
       expect(shader.fragmentShader).toContain('vCarReflection');

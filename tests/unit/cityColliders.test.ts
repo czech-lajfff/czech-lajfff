@@ -155,6 +155,19 @@ describe('CityColliders', () => {
     expect(core.world!.colliders.len() - base).toBeLessThanOrEqual(3);
   });
 
+  it('pohyblivá překážka (loď) nevynutí nové výšky země, stálá stěna ano', async () => {
+    const { city, col } = await setup();
+    settle(city, 32, 0, 32);
+    const ground = vi.spyOn(col, 'groundAt');
+    col.addSegs('loď', [seg(5, 20, 9, 20)], true);
+    settle(city, 43, 0, 32);
+    expect(ground.mock.calls.length).toBeLessThan(260); // jen výška pod hráčem
+    ground.mockClear();
+    col.addSegs('stánek', [seg(5, 20, 9, 20)]);
+    settle(city, 32, 0, 32);
+    expect(ground.mock.calls.length).toBeGreaterThan(22 * 22);
+  });
+
   it('po výměně dlaždice se výšky vezmou znovu', async () => {
     let h = 0;
     const { city, core } = await setup({ height: () => h });

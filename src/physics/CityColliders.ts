@@ -49,6 +49,8 @@ interface Chunk {
 /** rozestavěné okno kolem bodu `x`, `z`; nové stěny čekají na výměnu vypnuté */
 interface WindowJob { x: number; z: number; yHint: number; heights: Float32Array; row: number; segs: Seg[] | null; at: number; fresh: Map<Seg, RCollider> }
 
+let syncMark = 0;
+
 export class CityColliders {
   /** false = všude původní okno kolem hráče */
   chunksEnabled = true;
@@ -112,7 +114,8 @@ export class CityColliders {
     const col = this.collision();
     if (!this.hooked) {
       this.hooked = true;
-      col.onAdded?.push((x0, z0, x1, z1) => this.within(x0, z0, x1, z1, (c) => { c.stale = true; }));
+      // Plující loď hlásí změnu v každém snímku: fyzika na vodě nic nemá a části u řeky by se stavěly pořád znovu.
+      col.onAdded?.push((x0, z0, x1, z1, moving) => { if (!moving) this.within(x0, z0, x1, z1, (c) => { c.stale = true; }); });
     }
     const usable = this.pump(col, x, y, z, budgetMs);
     if (!usable) {
@@ -199,17 +202,21 @@ export class CityColliders {
 
   /** srovná stěny části s kolizní mřížkou nejvýš jednou dávkou; vrací, jestli zbývá práce */
   private syncWalls(col: Collision, c: Chunk): boolean {
-    const now = new Set(segsOf(col, c.ix, c.iz)), added = new Set(now);
+    // `now`: v části je, ale v žádné dávce; `now + 1`: v části i v dávce
+    const near = segsOf(col, c.ix, c.iz), now = (syncMark += 2);
+    for (const s of near) s.synced = now;
     let gone: Batch | undefined, room: Batch | undefined, more = false;
     for (const b of c.walls) {
       let stale = false;
-      for (const s of b.segs) { added.delete(s); if (!now.has(s)) stale = true; }
+      for (const s of b.segs) { if (s.synced === now) s.synced = now + 1; else if (s.synced !== now + 1) stale = true; }
       if (stale) { if (gone) more = true; else gone = b; } else if (b.segs.length < WALLS) room = b;
     }
-    if (!gone && !added.size) return false;
+    const fresh: Seg[] = [];
+    for (const s of near) if (s.synced === now) fresh.push(s);
+    if (!gone && !fresh.length) return false;
     let batch = gone ?? room;
     if (!batch) c.walls.push(batch = { segs: [], collider: null });
-    const { R, world } = this.physics, fresh = [...added], keep = batch.segs.filter((s) => now.has(s));
+    const { R, world } = this.physics, keep = batch.segs.filter((s) => s.synced === now + 1);
     batch.segs = [...keep, ...fresh.slice(0, WALLS - keep.length)];
     more ||= batch.segs.length - keep.length < fresh.length;
     if (batch.collider) world!.removeCollider(batch.collider, false);

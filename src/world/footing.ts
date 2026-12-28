@@ -14,8 +14,14 @@ export const footingOf = (roads?: readonly (RoadGeo | null)[] | null): Footing |
 /** `cells`: odstup v centimetrech (0 až 31) po řádcích, N × N */
 export function packFooting(x0: number, z0: number, cells: Uint8Array): Footing {
   const rows = new Uint32Array(N + 1), runs: number[] = [];
+  // čtveřice stejných buněk naráz: čtyři miliony buněk dlaždice jsou z velké části prázdné
+  const words = cells.byteOffset % 4 ? null : new Uint32Array(cells.buffer, cells.byteOffset, cells.length >> 2);
   for (let j = 0; j < N; j++) {
-    for (let i = 0, last = 0, at = j * N; i < N; i++, at++) { const c = cells[at]; if (c !== last) { last = c; runs.push(i << 5 | c); } }
+    for (let i = 0, last = 0, at = j * N; i < N; i++, at++) {
+      if (words && !(at & 3)) while (i + 4 <= N && words[at >> 2] === last * 0x01010101) { i += 4; at += 4; }
+      if (i >= N) break;
+      const c = cells[at]; if (c !== last) { last = c; runs.push(i << 5 | c); }
+    }
     rows[j + 1] = runs.length;
   }
   return { x0, z0, rows, runs: Uint16Array.from(runs) };

@@ -1,7 +1,6 @@
 // Stěny domů ve vodě (#1408): dveře, výloha a okna přízemí pod hladinou se nekreslí, spodek zdi je kamenný sokl.
 // Rozhoduje skutečná hladina před každou osou průčelí, hladina ani břeh se nemění.
 import type { AreaRec } from '../data/types';
-import { pointInRing } from '../core/util';
 import { bayCount, packStreet, parterOpenings, PARTER_H, SHOP_WINDOW, snapFacade, STREET_FLAG, streetRise, WINDOW } from './facade';
 
 /** hladina vody v bodě, jen uvnitř vodní plochy */
@@ -32,6 +31,28 @@ const NEAR = 2.5;
 /** o kolik smí chodník podél soklu stoupnout, než sokl v ose mezi okny odskočí (m) */
 const LEDGE = 0.6;
 
+const BAND = 16;
+/** totéž co `pointInRing`, hrany jsou ale rozdělené do pásů podle z: dotaz projde jen ty, které mohou bod protnout */
+function bandedRing(p: ArrayLike<number>): (x: number, z: number) => boolean {
+  const bands = new Map<number, number[]>();
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const from = Math.floor(Math.min(p[i + 1], p[j + 1]) / BAND), to = Math.floor(Math.max(p[i + 1], p[j + 1]) / BAND);
+    for (let k = from; k <= to; k++) {
+      const list = bands.get(k);
+      if (list) list.push(p[i], p[i + 1], p[j], p[j + 1]); else bands.set(k, [p[i], p[i + 1], p[j], p[j + 1]]);
+    }
+  }
+  return (x, z) => {
+    const e = bands.get(Math.floor(z / BAND));
+    let inside = false;
+    if (e) for (let k = 0; k < e.length; k += 4) {
+      const xi = e[k], zi = e[k + 1], xj = e[k + 2], zj = e[k + 3];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+}
+
 /** Pro dlaždici vybere domy u vody; ostatní hladinu vůbec nehledají. */
 export function waterNearHouses(water: readonly AreaRec[], levelAt: WaterAt, minX: number, minZ: number, size: number): (p: ArrayLike<number>) => WaterAt | undefined {
   // domy sahají i přes hranici dlaždice
@@ -48,7 +69,22 @@ export function waterNearHouses(water: readonly AreaRec[], levelAt: WaterAt, min
       if (px <= x1 && qx >= x0 && pz <= z1 && qz >= z0) edges.push(px, pz, qx, qz);
     }
   }
-  const inside = (x: number, z: number): boolean => areas.some((a) => pointInRing(x, z, a.p) && !a.holes?.some((h) => pointInRing(x, z, h)));
+  // obrysy řeky mají tisíce vrcholů: bod mimo obdélník plochy se neprochází
+  const boxes = areas.map((a) => {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < a.p.length; i += 2) { b[0] = Math.min(b[0], a.p[i]); b[1] = Math.min(b[1], a.p[i + 1]); b[2] = Math.max(b[2], a.p[i]); b[3] = Math.max(b[3], a.p[i + 1]); }
+    return b;
+  });
+  const rings = new Map<ArrayLike<number>, (x: number, z: number) => boolean>();
+  const within = (p: ArrayLike<number>, x: number, z: number): boolean => {
+    let test = rings.get(p);
+    if (!test) rings.set(p, test = bandedRing(p));
+    return test(x, z);
+  };
+  const inside = (x: number, z: number): boolean => areas.some((a, i) => {
+    const b = boxes[i];
+    return x >= b[0] - 1e-6 && x <= b[2] + 1e-6 && z >= b[1] && z <= b[3] && within(a.p, x, z) && !a.holes?.some((h) => within(h, x, z));
+  });
   const at: WaterAt = (x, z) => inside(x, z) ? levelAt(x, z) : undefined;
   return (p) => {
     if (!areas.length) return undefined;

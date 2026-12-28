@@ -17,6 +17,8 @@ const CAMERA_MIN_ARM = 0.85;
 const WALL_ARM = 0.1, OVER_HEAD = 0.75, OVER_AHEAD = 3;
 /** do jaké délky ramene se kontrolují rohy blízké roviny a s jakou rezervou před zdí (m) */
 const CORNER_ARM = 2.5, CORNER_ROOM = 0.04;
+/** odsazení přes rameno nejvýš tento podíl poloviny šířky záběru u postavy, jinak na výšku u zdi vyjede z obrazu */
+const SHOULDER_SHARE = 0.5;
 /** Přitažená kamera se od HEAD_FAR k HEAD_NEAR (m od osy postavy) zvedne HEAD_LIFT nad oči, aby neskončila v hlavě. */
 const HEAD_FAR = 0.8, HEAD_NEAR = 0.45, HEAD_LIFT = 0.65;
 const NEAR_CORNERS = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
@@ -720,7 +722,8 @@ export class CameraRig {
       this.shoulder = clamp(this.shoulder, -Math.max(0, left - 0.12), Math.max(0, right - 0.12));
     }
     this.shoulder = this.settle ? want : damp(this.shoulder, want, 2.5, dt);
-    return this.shoulder;
+    const max = SHOULDER_SHARE * this.arm.arm * Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect;
+    return clamp(this.shoulder, -max, max);
   }
 
   /** Zeď nad průchodem (podloubí, průjezd) i se štítem by z výšky zakryla cestu; kamera se pod ni předem skloní. */

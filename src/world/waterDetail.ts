@@ -36,6 +36,21 @@ export type WaterSurvey = {
 };
 type Mask = { labels: Uint8Array; nx: number; nz: number; cell: number; bbox: { minX: number; minZ: number }; levels: Float32Array };
 
+const NEAR = 2;
+/** Rozšíří jedničky o `r` políček do čtverce (dva průchody po osách). */
+function dilate(mask: Uint8Array, width: number, height: number, r: number): Uint8Array {
+  const rows = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    if (!mask[j * width + i]) continue;
+    rows.fill(1, j * width + Math.max(0, i - r), j * width + Math.min(width, i + r + 1));
+  }
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    if (!rows[j * width + i]) continue;
+    for (let y = Math.max(0, j - r); y < Math.min(height, j + r + 1); y++) out[y * width + i] = 1;
+  }
+  return out;
+}
+
 /** Statická dvoukanálová mapa: relativní mělčina a zakrytí oblohy mostovkou. Jen obdélník řeky,
  * jeden texel na 2 × 2 buňky masky (8 m); interpolaci na GPU zajistí lineární filtr. */
 export function waterAtlas(mask?: Mask, survey?: WaterSurvey) {
@@ -43,18 +58,24 @@ export function waterAtlas(mask?: Mask, survey?: WaterSurvey) {
   if (!mask || !survey) return empty;
   const { labels, nx, nz } = mask;
   let left = nx, right = -1, top = nz, bottom = -1;
+  // bloky 2 × 2 s vodou; obdélník řeky je z velké části souš, kterou shader nikdy nečte
+  const tw = Math.ceil(nx / 2), th = Math.ceil(nz / 2), wet = new Uint8Array(tw * th);
   for (let j = 0; j < nz; j += 2) for (let i = 0; i < nx; i += 2) {
     // Do atlasu patří celý blok, i když voda protíná jen jeho lichý řádek či sloupec.
     const k = j * nx + i;
     if (!(labels[k] || (i + 1 < nx && labels[k + 1]) ||
           (j + 1 < nz && (labels[k + nx] || (i + 1 < nx && labels[k + nx + 1]))))) continue;
+    wet[(j / 2) * tw + i / 2] = 1;
     left = Math.min(i, left); right = Math.max(i, right); top = Math.min(j, top); bottom = Math.max(j, bottom);
   }
   if (right < left) return empty;
   const width = (right - left) / 2 + 1, height = (bottom - top) / 2 + 1;
   const cell = mask.cell * 2, data = new Uint8Array(width * height * 2);
   const x = mask.bbox.minX + left * mask.cell, z = mask.bbox.minZ + top * mask.cell;
+  // počítá se jen do NEAR texelů (16 m) kolem bloků s vodou; hodnota filtrované textury tak k nule doběhne do 20 m
+  const near = dilate(wet, tw, th, NEAR);
   for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    if (!near[(top / 2 + j) * tw + left / 2 + i]) continue;
     const k = (j * width + i) * 2;
     for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) {
       const col = left + i * 2 + a, row = top + j * 2 + b;

@@ -7,6 +7,7 @@ import type { PedDraw, PedPose } from './PedRender';
 import { needsRedress, outOfView, wornFor } from '../people/wardrobe';
 import type { Closures } from './closures';
 import { pairGlance, partnerOf, sightPoint } from './guidedGroup';
+import { groundNear, mustMeasure } from './pedLogic';
 import { TOUR_ROUTES, tourCount, tourDelay, tourPhase, tourPose, tourShows, partySize } from './tourGroups';
 
 function walker(seed: number, guide: boolean, weather: DressWeather) {
@@ -14,7 +15,7 @@ function walker(seed: number, guide: boolean, weather: DressWeather) {
   let look = generatePerson(seed, dress, undefined, 'centre', guide ? 'everyday' : 'tourist');
   let lookSeed = seed;
   while (guide && BODIES[look.body].kind === 'child') look = generatePerson(++lookSeed, dress, undefined, 'centre', guide ? 'everyday' : 'tourist');
-  return { x: 0, y: 0, z: 0, h: 0, state: STATE.STAND as PersonState, draw: null as PedDraw | null,
+  return { x: 0, y: 0, z: 0, gx: 0, gy: NaN, gz: 0, h: 0, state: STATE.STAND as PersonState, draw: null as PedDraw | null,
     seed, umbrella: false, guide, gaze: undefined as PedPose | undefined, gazeAt: undefined as PedPose['gazeAt'], umbrellaColor: 5, look };
 }
 
@@ -27,6 +28,7 @@ export class TourWalkers {
   private worn = new Map<number, number>();
   private shut: boolean[] = [];
   private shutVersion = -1;
+  private frame = 0;
 
   /** Výprava se nevydá na okruh, který vede přes uzavírku; rozejitá se ztratí, až ji nikdo nevidí. */
   private routeShut(k: number, closures: Closures | null): boolean {
@@ -40,6 +42,7 @@ export class TourWalkers {
 
   update(ctx: GameCtx, dress: DressWeather | null, rain: number, closures: Closures | null = null) {
     this.visible.length = 0;
+    this.frame++;
     const { m, d } = ctx.time.today, hour = ctx.time.hour;
     const n = tourCount(hour, m, rain);
     const pos = ctx.player.pos;
@@ -88,7 +91,10 @@ export class TourWalkers {
       for (let i = 0; i < party.length; i++) {
         const p = party[i], q = i ? tourPose(r, phase, i, party.length) : lead;
         p.x = q.x; p.z = q.z; p.h = q.h;
-        p.y = ctx.collision.feetAt(q.x, q.z, r.bridge ? Infinity : ctx.collision.standAt(q.x, q.z) + 0.5);
+        if (mustMeasure(p, q.x, q.z, this.frame + i, r.bridge, false, groundNear(q.x, q.z, ctx.camera.position), false)) {
+          p.y = p.gy = ctx.collision.feetAt(q.x, q.z, r.bridge ? Infinity : ctx.collision.standAt(q.x, q.z) + 0.5);
+          p.gx = q.x; p.gz = q.z;
+        }
         const shows = !q.walking && tourShows(phase, i ? tourDelay(i) : 0);
         p.state = q.walking ? STATE.WALK : i ? STATE.STAND : shows ? STATE.POINT : STATE.TALK;
         p.gazeAt = shows ? sight : undefined;

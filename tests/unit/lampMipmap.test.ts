@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { LampMap } from '../../src/world/lampLight';
+import { FAR_REDRAW_MS, LampMap } from '../../src/world/lampLight';
 
 // Jako v three r180: setRenderTarget sám inicializuje neznámý cíl, render
 // znovu čte generateMipmaps po vykreslení. Obnova kontextu zahodí properties.
@@ -37,7 +37,7 @@ function fixture() {
       calls.push('kresba ' + target!.texture.name);
     },
   };
-  const update = () => map.update(renderer as unknown as THREE.WebGLRenderer, { x: 0, z: 0 }, () => [], () => []);
+  const update = (now?: number, x = 0) => map.update(renderer as unknown as THREE.WebGLRenderer, { x, z: 0 }, () => [], () => [], now);
   return { map, renderer, calls, update };
 }
 
@@ -50,11 +50,27 @@ describe('mipmapy světla ulic', () => {
     }
     expect(update()).toBe(false);
     map.invalidate(1);
-    expect(update()).toBe(true);
+    expect(update(performance.now() + FAR_REDRAW_MS)).toBe(true);
     expect(update()).toBe(false);
     expect(calls).toEqual(['kresba lamp-map-1']);
     expect(renderer.getRenderTarget()).toBeNull();
     expect(renderer.autoClear).toBe(false);
+  });
+
+  it('vzdálenou mapu po změně světel nepřekresluje častěji než jednou za sekundu, po posunu kamery hned', () => {
+    const { map, calls, update } = fixture();
+    update(0);
+    update(0);
+    calls.length = 0;
+    map.invalidate();
+    expect(update(100)).toBe(true);
+    expect(update(200)).toBe(false);
+    expect(calls.splice(0)).toEqual(['kresba lamp-map-0']);
+    expect(update(FAR_REDRAW_MS)).toBe(true);
+    expect(calls.splice(0)).toEqual(['kresba lamp-map-1']);
+    expect(update(FAR_REDRAW_MS + 1, 1000)).toBe(true);
+    expect(update(FAR_REDRAW_MS + 2, 1000)).toBe(true);
+    expect(calls).toEqual(['kresba lamp-map-0', 'kresba lamp-map-1']);
   });
 
   it('po obnově kontextu připraví oba cíle i bez pohybu kamery', () => {

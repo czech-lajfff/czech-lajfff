@@ -58,11 +58,19 @@ function painting(p: Parts, n: number, x: number, h: number, z: number) {
   }
 }
 
+/** Zastřešená lodžie Valdštejnské saly terreny (sdílený půdorys podlahy i vyloučení pouličních lamp). */
+export const SALA_TERRENA = { x: 80, z: 10.5, width: 9, length: 32, front: 84, rear: 76 } as const;
+export function inWallensteinLoggia(x: number, z: number): boolean {
+  const [ox, oz] = WALLENSTEIN_ORIGIN;
+  return Math.abs(x - (ox + SALA_TERRENA.x)) <= SALA_TERRENA.width / 2
+    && Math.abs(z - (oz + SALA_TERRENA.z)) <= SALA_TERRENA.length / 2;
+}
+
 function loggia(p: Parts, y: number) {
   // Tři otevřené půlkruhové arkády. Čelo směřuje k východu; hloubka kleneb
   // a tmavší kazety odliší lodžii od sousedního paláce, jehož půdorys zachováváme.
-  const cz = 10.5, front = 84, rear = 76;
-  p.box(80, y + .14, cz, 9, .28, 32, stone);
+  const { x: lx, z: cz, width, length, front, rear } = SALA_TERRENA;
+  p.box(lx, y + .14, cz, width, .28, length, stone);
   p.box(rear + .5, y + 6.6, cz, 1, 13.2, 32, rose);
   for (const z of [-15, 15]) p.box(80, y + 7, cz + z, 8, 14, 1.3, cream);
   for (const z of [-15, -5, 5, 15]) {

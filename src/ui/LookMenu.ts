@@ -7,7 +7,7 @@ import {
 } from '../player/playerLook';
 import {
   BAG_COLORS, BAGS, BEARDS, bottomsFor, EYE_COLORS, footwearFor, FRONTS, GLASSES, headsFor, KNIT_COLORS, outfitOf, patternsFor, SOCK_COLORS, SOCKS,
-  bareHead, STRAW_COLORS, topColorsFor, TOPS, UNDER_COLORS, UNDERS, withBottom, withPieces, withTop, type Bottom, type PlayerPieces, type Top,
+  bareHead, STRAW_COLORS, topColorsFor, TOPS, UNDER_COLORS, UNDERS, withBottom, withPieces, changeTop, type Bottom, type HiddenBottom, type PlayerPieces, type Top,
 } from '../player/playerWear';
 import { OUTFITS, saveOutfit, wearOutfit, type OutfitId, type Outfits } from '../player/outfits';
 import { LookHistory } from '../player/lookHistory';
@@ -59,13 +59,17 @@ export class LookMenu {
   private stripObserver?: ResizeObserver;
   /** barvu vlasů vybral hráč: změna těla ji nechá */
   private ownHair = false;
+  /** sukně nebo kraťasy, které zakryla vyzkoušená bunda */
+  private hidden?: HiddenBottom;
   /** poslední poloha posuvníku, která ještě není na postavě: podrobná postava se nestaví při každém pohybu */
   private pending: { row: Row; value: string; timer: number } | null = null;
 
   constructor(private get: () => PlayerLook, private set: (l: PlayerLook) => void, private careerRanks: () => UniformRanks,
     private wardrobe: { get: () => Outfits | undefined; set: (o: Outfits) => void },
     /** co má postava venku na sobě (v zimě se výchozí vzhled obléká jinak, než ukazuje editor) */
-    private worn: () => PlayerLook = get) {
+    private worn: () => PlayerLook = get,
+    /** prošel poslední zápis do úložiště? */
+    private stored: () => boolean = () => true) {
     // klepnutí jinam nesmí předběhnout poslední pohyb posuvníku
     this.el.addEventListener('click', () => this.flush(), true);
   }
@@ -80,6 +84,7 @@ export class LookMenu {
     const current = this.get(), look = reconcileCareerUniform(current, ranks);
     if (look !== current) this.set(look);
     this.history = new LookHistory(look);
+    this.hidden = undefined;
     this.ownHair ||= look.hairColor !== DEFAULT_LOOK.hairColor && look.hairColor !== SENIOR_HAIR;
     this.render();
     this.el.classList.remove('hidden');
@@ -149,20 +154,28 @@ export class LookMenu {
     const before = this.get(), next = sanitizeLook(p.row.set(p.value));
     this.history.push(before, next, p.row.key, performance.now());
     this.set(next);
+    this.sayStored();
     this.preview?.update(this.posed(next), this.careerRanks());
     this.syncActions();
   }
 
+  /** celá jiná podoba: schovaný spodek patřil té předchozí */
+  private replace(l: PlayerLook): void {
+    this.hidden = undefined;
+    this.change(l);
+  }
+
   private step(way: 'undo' | 'redo'): void {
     this.flush();
+    this.hidden = undefined;
     const l = this.history[way](this.get());
     // uložená hodnost se mezitím mohla změnit
     if (l) this.wear(reconcileCareerUniform(l, this.careerRanks()));
   }
 
   private wear(l: PlayerLook): void {
-    this.say('');
     this.set(l);
+    this.sayStored();
     this.preview?.update(this.posed(l), this.careerRanks());
     this.renderControls();
     this.syncActions();
@@ -207,7 +220,7 @@ export class LookMenu {
     const view = this.preview;
     const act: Record<string, () => void> = {
       undo: () => this.step('undo'), redo: () => this.step('redo'),
-      random: () => { this.ownHair = true; this.change(randomLook()); }, saved: () => this.change(this.history.saved), close: () => this.close(),
+      random: () => { this.ownHair = true; this.replace(randomLook()); }, saved: () => this.replace(this.history.saved), close: () => this.close(),
       'turn-left': () => view.turnBy(-Math.PI / 4), 'turn-right': () => view.turnBy(Math.PI / 4), 'zoom-in': () => view.zoomBy(0.8), 'zoom-out': () => view.zoomBy(1.25),
     };
     this.el.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => { b.onclick = act[b.dataset.act!]; });
@@ -261,6 +274,9 @@ export class LookMenu {
     if (el) el.textContent = text;
   }
 
+  /** po zápisu: potvrzení, nebo varování, že prohlížeč nic neuložil */
+  private sayStored(ok = ''): void { this.say(this.stored() ? ok : t('look.notStored')); }
+
   private showBusy(on: boolean): void {
     if (on === this.waiting) return;
     this.waiting = on;
@@ -311,7 +327,7 @@ export class LookMenu {
     };
     const opt = <T extends string>(v: string) => (v === 'none' ? undefined : v as T);
     switch (this.tab) {
-      case 'body': return [{ rows: [pick('body', 'look.body', 'body', 'body', PLAYER_BODIES, l.body, (v) => withBody(this.get(), v, this.ownHair)), ...slide('stature', 'body', (_n, p) => t('look.cm', { n: fmtNum(heightCm(p)) })), ...slide('build', 'body', (n) => t(n < -3 ? 'look.build.slim' : n > 3 ? 'look.build.strong' : 'look.build.medium'))] }];
+      case 'body': return [{ rows: [pick('body', 'look.body', 'body', 'body', PLAYER_BODIES, l.body, (v) => { this.hidden = undefined; return withBody(this.get(), v, this.ownHair); }), ...slide('stature', 'body', (_n, p) => t('look.cm', { n: fmtNum(heightCm(p)) })), ...slide('build', 'body', (n) => t(n < -3 ? 'look.build.slim' : n > 3 ? 'look.build.strong' : 'look.build.medium'))] }];
       case 'face': return [{ rows: [
         tint('skin', 'look.color.skin', 'face', SKIN_TONES, l.skin, (skin) => ({ ...this.get(), skin })),
         tint('eyes', 'look.color.eyes', 'face', EYE_COLORS.includes(iris) ? EYE_COLORS : [...EYE_COLORS, iris], l.eyes ?? iris, (eyes) => ({ ...this.get(), eyes })),
@@ -330,7 +346,7 @@ export class LookMenu {
         const patterns = patternsFor(l), skirt = l.cut === 'skirt', under = o.outer && !o.closed;
         return [
           { title: 'look.section.top', rows: [
-            pick('kind', 'look.kind', 'top', 'top', TOPS, o.top, (v) => own((p) => withTop(p, v as Top))),
+            pick('kind', 'look.kind', 'top', 'top', TOPS, o.top, (v) => own((p) => { const next = changeTop(p, v as Top, this.hidden); this.hidden = next.hidden; return next.look; })),
             tint('top', 'look.color', 'top', topColorsFor(l, TOP_COLORS), l.top, (top) => own((p) => ({ ...p, top }))),
             ...(patterns.length ? [pick('pattern', 'look.pattern', 'top', 'pattern', patterns, o.pattern, (v) => piece({ pattern: v as PlayerPieces['pattern'] }))] : []),
             ...(o.outer ? [pick('front', 'look.front', 'top', 'front', FRONTS, o.closed ? 'closed' : 'open', (v) => piece({ front: v as PlayerPieces['front'] }))] : []),
@@ -341,7 +357,7 @@ export class LookMenu {
             ...(o.under.kind === 'turtleneck' ? [] : [pick('underPattern', 'look.pattern', 'top', 'pattern', ['plain', 'stripe', 'check'], o.under.pattern, (v) => piece({ under: o.under.kind, underPattern: v as PlayerPieces['underPattern'] }))]),
           ] }] : []),
           { title: 'look.section.bottom', rows: [
-            pick('bottomKind', 'look.kind', 'legs', 'bottom', bottomsFor(l), o.bottom, (v) => own((p) => withBottom(p, v as Bottom))),
+            pick('bottomKind', 'look.kind', 'legs', 'bottom', bottomsFor(l), o.bottom, (v) => own((p) => { this.hidden = undefined; return withBottom(p, v as Bottom); })),
             tint('bottom', 'look.color', 'legs', BOTTOM_COLORS, l.bottom, (bottom) => own((p) => ({ ...p, bottom }))),
             ...(skirt ? [pick('legs', 'look.tights', 'legs', 'tights', ['covered', 'bare'], l.legs, (v) => own((p) => ({ ...p, legs: v as PlayerLook['legs'] })))] : []),
           ] },
@@ -407,23 +423,23 @@ export class LookMenu {
     if (plain) plain.onclick = () => { const t = readTraits(this.get().traits); this.change({ ...this.get(), traits: withTrait(withTrait(undefined, 'stature', t.stature), 'build', t.build) }); };
     box.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((b) => {
       const id = b.dataset.outfit as OutfitId;
-      b.onclick = () => { this.change(wearOutfit(this.get(), id, this.wardrobe.get())); this.preview?.focus('body'); };
+      b.onclick = () => { this.replace(wearOutfit(this.get(), id, this.wardrobe.get())); this.preview?.focus('body'); };
     });
     box.querySelectorAll<HTMLButtonElement>('[data-store]').forEach((b) => {
       const id = b.dataset.store as OutfitId;
       b.onclick = () => {
         this.wardrobe.set(saveOutfit(this.wardrobe.get(), id, this.get()));
         this.renderControls();
-        this.say(t('look.outfit.stored', { name: t(`look.outfit.${id}`) }));
+        this.sayStored(t('look.outfit.stored', { name: t(`look.outfit.${id}`) }));
       };
     });
     const reset = box.querySelector<HTMLButtonElement>('[data-k="default"]');
-    if (reset) reset.onclick = () => { this.ownHair = false; this.change({ ...DEFAULT_LOOK }); };
+    if (reset) reset.onclick = () => { this.ownHair = false; this.replace({ ...DEFAULT_LOOK }); };
     box.querySelectorAll<HTMLButtonElement>('[data-uniform]').forEach((button) => {
       button.onclick = () => {
         const id = button.dataset.uniform;
-        if (id === 'civilian') this.change(personalClothes(this.get()));
-        else if (CAREER_UNIFORMS.includes(id as CareerUniform) && careerUniformUnlocked(id as CareerUniform, this.careerRanks())) this.change(wearCareerUniform(this.get(), id as CareerUniform));
+        if (id === 'civilian') this.replace(personalClothes(this.get()));
+        else if (CAREER_UNIFORMS.includes(id as CareerUniform) && careerUniformUnlocked(id as CareerUniform, this.careerRanks())) this.replace(wearCareerUniform(this.get(), id as CareerUniform));
         this.preview?.focus('body');
       };
     });

@@ -28,24 +28,33 @@ export function makeHasRidge(tolerance) {
     const denom = 1 / (va + vb + vc), v = vb * denom, w = vc * denom;
     return [1 - v - w, v, w];
   };
-  return (geometry, range, point) => {
+  // Vrchol v metrech. Bloky LOD mají pozice jako Int16 po 1/32 m od středu, jehož kód nese čtvrtá
+  // složka (`packLodPositions`); shader je čte stejně.
+  const xyz = (p, i) => {
+    if (p.itemSize !== 4 || !(p.array instanceof Int16Array)) return [p.getX(i), p.getY(i), p.getZ(i)];
+    const code = p.getW(i) + 32768, cx = Math.floor(code / 256);
+    return [(cx - 128) * 256 + p.getX(i) / 32, p.getY(i) / 32, (code - cx * 256 - 128) * 256 + p.getZ(i) / 32];
+  };
+  const hasRidge = (geometry, range, point) => {
     const [x, y, z] = point.map(Math.fround);
     const p = geometry.attributes.position, index = geometry.index;
     const start = range?.indexStart ?? 0, end = start + (range?.indexCount ?? index.count);
     for (let i = start; i + 2 < end; i += 3) {
-      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-      const xz = v.map(k => [p.getX(k), p.getZ(k)]);
+      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)].map(k => xyz(p, k));
+      const xz = v.map(k => [k[0], k[2]]);
       // Svislé líce nemají v průmětu plochu: hřeben leží na krytině.
       const twice = (xz[1][0] - xz[0][0]) * (xz[2][1] - xz[0][1]) - (xz[2][0] - xz[0][0]) * (xz[1][1] - xz[0][1]);
       if (Math.abs(twice) < 1e-9) continue;
       const [u, s, t] = closest(x, z, ...xz);
       const cx = u * xz[0][0] + s * xz[1][0] + t * xz[2][0], cz = u * xz[0][1] + s * xz[1][1] + t * xz[2][1];
       if (Math.hypot(cx - x, cz - z) > tolerance) continue;
-      const cy = u * p.getY(v[0]) + s * p.getY(v[1]) + t * p.getY(v[2]);
+      const cy = u * v[0][1] + s * v[1][1] + t * v[2][1];
       if (Math.abs(cy - y) <= tolerance) return true;
     }
     return false;
   };
+  hasRidge.xyz = xyz;
+  return hasRidge;
 }
 
 export function installRidgeProbe(page) {

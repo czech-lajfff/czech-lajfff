@@ -87,8 +87,26 @@ export class PlantMask {
     }
   }
   addPoly(p: ArrayLike<number>): void {
-    const [a, b, c, d] = bounds(p);
-    this.fill(a, b, c, d, (x, z) => pointInRing(x, z, p));
+    const [a, b, c, d] = bounds(p), cell = this.cell, n = this.n, xs: number[] = [];
+    const lo = (v: number, o: number) => Math.max(0, Math.floor((v - o) / cell)), hi = (v: number, o: number) => Math.min(n - 1, Math.floor((v - o) / cell));
+    const i0 = lo(a, this.x0), i1 = hi(c, this.x0);
+    // jako pointInRing ve středech buněk, průsečíky řádku se ale spočítají jen jednou
+    for (let j = lo(b, this.z0), j1 = hi(d, this.z0); j <= j1; j++) {
+      const z = this.z0 + (j + 0.5) * cell;
+      xs.length = 0;
+      for (let i = 0, k = p.length - 2; i < p.length; k = i, i += 2) {
+        const xi = p[i], zi = p[i + 1], xk = p[k], zk = p[k + 1];
+        if ((zi > z) !== (zk > z)) xs.push(((xk - xi) * (z - zi)) / (zk - zi) + xi);
+      }
+      if (!xs.length) continue;
+      for (let i = i0; i <= i1; i++) {
+        if (this.cells[j * n + i]) continue;
+        const x = this.x0 + (i + 0.5) * cell;
+        let inside = false;
+        for (let q = 0; q < xs.length; q++) if (x < xs[q]) inside = !inside;
+        if (inside) this.cells[j * n + i] = 1;
+      }
+    }
   }
 }
 

@@ -116,7 +116,7 @@ export class Cruises {
       if (active) {
         const old = ship.colliderAt;
         if (!old || old.x !== x || old.y !== y || old.z !== z || old.heading !== heading) {
-          collision.addSegs(ship.key, cruiseSegments(ship.outline, x, y, z, heading));
+          collision.addSegs(ship.key, cruiseSegments(ship.outline, x, y, z, heading), true);
           ship.colliderAt = { x, y, z, heading };
         }
       } else if (ship.colliderAt) {

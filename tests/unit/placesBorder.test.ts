@@ -98,3 +98,26 @@ describe('dveře u hranice dlaždic', () => {
     expect(load(['4,4', '5,4'], true)).toEqual({ doors: 0, unreachable: [11, 12, 13] });
   });
 });
+
+describe('změna kolizí od lodí', () => {
+  it('pohyblivý trup nezařadí dveře k ověření a pevné dveře botelu nemění', () => {
+    TILES['9,4'] = { x: 9, buildings: [box(3, 4700, 2200, 4720, 2220)], pois: [
+      { id: 21, k: 'pub', x: 4702, z: 2222 }, { id: 22, k: 'botel', x: 4760, z: 2210 },
+    ] };
+    const places = build(['9,4']);
+    const notify = (moving: boolean) => {
+      for (const cb of (places as unknown as { ctx: GameCtx }).ctx.collision.onAdded) cb(4600, 2100, 4800, 2300, moving);
+    };
+    while (places.pendingDoorChecks) places.update(0);
+    const botel = () => places.doors.find((d) => d.poi === 22)!;
+    const before = { ...botel() };
+    expect(before).toMatchObject({ x: 4760, z: 2210 });
+    notify(true);
+    expect(places.pendingDoorChecks).toBe(0);
+    notify(false);
+    expect(places.pendingDoorChecks).toBe(1); // jen dveře hospody, botel se neověřuje
+    while (places.pendingDoorChecks) places.update(0);
+    expect(botel()).toEqual(before);
+    delete TILES['9,4'];
+  });
+});

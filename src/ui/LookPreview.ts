@@ -9,6 +9,7 @@ import type { UniformRanks } from '../player/careerUniforms';
 import type { PlayerLook } from '../player/playerLook';
 import { lightPlayer, releaseLightPlayer, ultraPeople } from '../people/ultra/ultraFlag';
 import { lampUniforms } from '../world/lampLight';
+import { trackDisposeListeners } from '../render/disposeListeners';
 import { LOOK_SHOTS, shotDistance, shotSide, turnTo, ZOOM, type LookFocus } from './lookView';
 
 /** má náhled podrobnou postavu? */
@@ -29,6 +30,8 @@ export class LookPreview {
   private raf = 0;
   private last = 0;
   private lost = false;
+  /** co si renderer pověsil na sdílené geometrie postav; se ztraceným kontextem se to zahodí */
+  private readonly listeners = trackDisposeListeners();
   private preparing: Avatar | null = null;
   private orderedAt = 0;
   private aim: LookFocus = 'body';
@@ -60,7 +63,7 @@ export class LookPreview {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 40).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.4 }));
     floor.receiveShadow = true;
     this.scene.add(new THREE.HemisphereLight(0xdfe9f6, 0x5a5048, 1.05), this.key, this.key.target, fill, rim, floor);
-    canvas.addEventListener('webglcontextlost', () => { this.lost = true; this.room = null; if (this.raf) setTimeout(() => this.restore()); });
+    canvas.addEventListener('webglcontextlost', () => { this.lost = true; this.room = null; this.listeners.release(); if (this.raf) setTimeout(() => this.restore()); });
     canvas.addEventListener('webglcontextrestored', () => {
       this.lost = false;
       // editor se zavřel dřív, než se kontext stihl obnovit
@@ -146,7 +149,7 @@ export class LookPreview {
       this.scene.add(next.root);
       this.busy(false);
     };
-    this.renderer.compileAsync(next.root, this.camera, this.scene).then(show, show);
+    this.listeners.run(() => this.renderer.compileAsync(next.root, this.camera, this.scene)).then(show, show);
   }
 
   private readonly frame = (now: number): void => {
@@ -160,7 +163,7 @@ export class LookPreview {
     // odlesky jen v Ultra, stejně jako ve městě
     if (ultraPeople() && !this.room) {
       const pmrem = new THREE.PMREMGenerator(this.renderer), room = new RoomEnvironment();
-      this.room = pmrem.fromScene(room, 0.04);
+      this.room = this.listeners.run(() => pmrem.fromScene(room, 0.04));
       room.dispose(); pmrem.dispose();
       this.scene.environmentIntensity = 0.45;
     }
@@ -183,7 +186,7 @@ export class LookPreview {
     // pouliční lampy a výlohy patří do města, náhled má vlastní světlo
     const lamps = lampUniforms.uLampK.value, city = lamps.clone();
     lamps.set(0, 0, 0);
-    this.renderer.render(this.scene, this.camera);
+    this.listeners.run(() => this.renderer.render(this.scene, this.camera));
     lamps.copy(city);
   };
 
@@ -199,5 +202,6 @@ export class LookPreview {
     this.room?.dispose();
     this.room = null;
     if (!this.lost) this.renderer.forceContextLoss();
+    this.listeners.release();
   }
 }

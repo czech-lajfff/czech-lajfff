@@ -72,7 +72,7 @@ it('výměna přesně do rezervy zůstane v dávce, nepřepíše sousedy a přev
   const before = batch.geometry, children = calls();
   const neighbours = [0, 2].map(i => batch.getGeometryRangeAt(batch.getGeometryIdAt(i))!);
   const positions = before.attributes.position.array, outside = (r: { vertexStart: number; vertexCount: number }) =>
-    positions.slice(3 * r.vertexStart, 3 * (r.vertexStart + r.vertexCount));
+    positions.slice(4 * r.vertexStart, 4 * (r.vertexStart + r.vertexCount));
   const kept = neighbours.map(outside);
   const full = geometry(3 + IPR_LOD_RESERVE.vertices, 3 + IPR_LOD_RESERVE.indices);
   full.extra[2] = 1;

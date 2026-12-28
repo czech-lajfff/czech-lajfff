@@ -14,6 +14,7 @@ const OPEN_TRACKS: readonly (readonly [number, number, number, number])[] = [
 const REACH = 7;
 /** nejdál od sebe jsou osy dvojice kolejí (m), nejmenší kosinus úhlu mezi nimi a krok hledání podél koleje */
 const PAIR = 4.8, PARALLEL = 0.96, STEP = 4;
+const NEAR = PAIR + 2;
 
 export function openTrack(x: number, z: number): boolean {
   return OPEN_TRACKS.some(([ax, az, bx, bz]) => {
@@ -27,7 +28,10 @@ export function besideTrack(others: readonly ArrayLike<number>[], x: number, z: 
   let best: { x: number; z: number; d: number } | null = null;
   const l = Math.hypot(dx, dz) || 1, rx = -dz / l * side, rz = dx / l * side;
   for (const p of others) for (let i = 2; i < p.length; i += 2) {
-    const ax = p[i - 2], az = p[i - 1], ex = p[i] - ax, ez = p[i + 1] - az, el = Math.hypot(ex, ez);
+    const ax = p[i - 2], az = p[i - 1], bx = p[i], bz = p[i + 1];
+    // průsečík leží nejvýš PAIR od bodu (s rezervou na přesah konců úseku), vzdálenější úsek přeskočit
+    if ((ax < bx ? x < ax - NEAR || x > bx + NEAR : x < bx - NEAR || x > ax + NEAR) || (az < bz ? z < az - NEAR || z > bz + NEAR : z < bz - NEAR || z > az + NEAR)) continue;
+    const ex = bx - ax, ez = bz - az, el = Math.hypot(ex, ez);
     if (!el || Math.abs(ex * dx + ez * dz) < PARALLEL * el * l) continue;
     // průsečík kolmice s druhou kolejí; na navazujících dílech téže koleje je vzdálenost nulová
     const den = rx * ez - rz * ex;

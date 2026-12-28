@@ -263,6 +263,8 @@ export function dogProfile(seed: number, chance: number) {
     z: NaN,
     y: 0,
     h: 0,
+    /** kde a jaká byla naposledy změřená výška (`groundHolds`) */
+    gx: 0, gy: NaN, gz: 0,
     /** kam se natáčí */
     heading: 0,
     sniff: 0,

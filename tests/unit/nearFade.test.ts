@@ -2,7 +2,7 @@ import { setImmediate as yieldToWorker } from 'node:timers/promises';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES, BODIES, CUT } from '../../src/people/archetypes';
-import { bodyBalls, NEAR_FADE, NearView, nearSolid, nearStep } from '../../src/people/nearFade';
+import { bodyBalls, LENS_FADE, lensSolid, NEAR_FADE, NearView, nearSolid, nearStep } from '../../src/people/nearFade';
 import { figureGeometries, PeopleRenderer } from '../../src/people/PeopleRenderer';
 import { PeopleSlots } from '../../src/people/peopleSlots';
 import { UltraCrowd } from '../../src/people/ultra/UltraCrowd';
@@ -178,5 +178,37 @@ describe('rozplynutí postav u kamery', () => {
     expect(nearStep(0, 1, 0.1)).toBeCloseTo(0.4);
     expect(nearSolid(NEAR_FADE.walk[0], false)).toBe(0);
     expect(nearSolid(NEAR_FADE.walk[0], true)).toBeGreaterThan(0);
+  });
+});
+
+describe('kolemjdoucí mezi kamerou a hráčem', () => {
+  it('těsně před objektivem zmizí, dál zůstane celý', () => {
+    expect(lensSolid(1, 1, 6)).toBe(0);
+    expect(lensSolid(1.9, 1.9, 6)).toBeGreaterThan(0);
+    expect(lensSolid(1.9, 1.9, 6)).toBeLessThan(1);
+    expect(lensSolid(LENS_FADE.max, LENS_FADE.max, 6)).toBe(1);
+  });
+  it('za kamerou, z očí ani vedle hráče u zdi se nerozplývá', () => {
+    expect(lensSolid(-1, 1, 6)).toBe(1);
+    expect(lensSolid(0.5, 0.5, 0)).toBe(1);
+    expect(lensSolid(1.5, 1.5, 1.8)).toBe(1);
+  });
+  it('chodec hluboko pod kamerou zůstane, i když je vodorovně těsně před ní', () => {
+    const people = crowd(), camera = eye(9, 0, -1.2), id = people.add({ arch: 0, scale: 1, palette }, 0, 0, -1.2, 0);
+    people.lens = new THREE.Vector3(0, 0, -6);
+    for (let i = 0; i < 10; i++) people.update(0.05, camera);
+    expect(people.nearOf(id)).toBe(1);
+  });
+  it('postava před objektivem se rozplyne postupně a po odchodu se vrátí', () => {
+    const people = crowd(), camera = eye(1.7), id = people.add({ arch: 0, scale: 1, palette }, 0, 0, -1.2, 0);
+    people.lens = new THREE.Vector3(0, 0, -6);
+    people.update(0.05, camera);
+    expect(people.nearOf(id)).toBeGreaterThan(0);
+    expect(people.nearOf(id)).toBeLessThan(1);
+    for (let i = 0; i < 10; i++) people.update(0.05, camera);
+    expect(people.nearOf(id)).toBe(0);
+    people.lens = null;
+    for (let i = 0; i < 10; i++) people.update(0.05, camera);
+    expect(people.nearOf(id)).toBe(1);
   });
 });

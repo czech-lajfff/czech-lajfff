@@ -5,7 +5,7 @@ import { vysehradBankAreas, bankHeight, bankNormal, type BankPart } from './vyse
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute } from 'three';
 import type { TerrainData } from '../data/types';
 import { terrainSurface } from '../roads/roadGeometry';
-import { refineStefanikApproach, stefanikFan, stefanikGround } from './stefanikApproach';
+import { refineStefanikApproach, STEFANIK_APPROACH_BOX, stefanikFan, stefanikGround } from './stefanikApproach';
 import { sampleHeight } from './heightfield';
 import { stefanikAxis, stefanikPlan as plan, stefanikProfile } from './stefanikProfile';
 
@@ -147,33 +147,42 @@ export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart 
 export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: number, cz: number, scale: number) {
   const areas = joinAreas(join.userData.bank,join.userData.vyton);
   const pos = base.getAttribute('position'), patch = join.getAttribute('position');
+  const posArr = pos.array as ArrayLike<number>, patchArr = patch.array as ArrayLike<number>;
+  const posCount = pos.count, patchCount = patch.count;
   const src = base.index!.array;
   const ends = base.userData.levelEnd as number[];
   if (!Number.isInteger(cx / 160) || !Number.isInteger(cz / 160) || (scale !== 1 && scale !== 2)
-      || ends?.length !== 8 || pos.getX(src[2]) - pos.getX(src[0]) !== step) throw Error('Jiná clipmapa.');
+      || ends?.length !== 8 || posArr[src[2] * 3] - posArr[src[0] * 3] !== step) throw Error('Jiná clipmapa.');
   // Za dohledem mostů i při letu, s rezervou na SNAP a poloměr dávky.
   if (Math.max(Math.abs(cx - 400), Math.abs(cz + 750)) > 7000) return base;
   const index: number[] = [], levelEnd: number[] = [];
-  const x = (i: number) => i < pos.count ? cx + scale * pos.getX(i) : points[i - pos.count].x;
-  const z = (i: number) => i < pos.count ? cz + scale * pos.getZ(i) : points[i - pos.count].z;
+  const x = (i: number) => i < posCount ? cx + scale * posArr[i * 3] : points[i - posCount].x;
+  const z = (i: number) => i < posCount ? cz + scale * posArr[i * 3 + 2] : points[i - posCount].z;
   const points: Point[] = [];
-  const ids = new Map<string, number>();
+  const idsByZ = new Map<number, Map<number, number>>();
   const rows = new Map<number, number[]>(), cols = new Map<number, number[]>();
-  function add(x: number, z: number) {
-    const key = x + ':' + z;
-    let id = ids.get(key);
+  function idOf(px: number, pz: number): number | undefined {
+    return idsByZ.get(pz)?.get(px);
+  }
+  function add(px: number, pz: number) {
+    let rowIds = idsByZ.get(pz);
+    let id = rowIds?.get(px);
     if (id !== undefined) return id;
-    id = pos.count + points.length;
-    points.push({ x, z });
-    ids.set(key, id);
-    if (!rows.has(z)) rows.set(z, []);
-    if (!cols.has(x)) cols.set(x, []);
-    rows.get(z)!.push(id);
-    cols.get(x)!.push(id);
+    id = posCount + points.length;
+    points.push({ x: px, z: pz });
+    if (!rowIds) { rowIds = new Map(); idsByZ.set(pz, rowIds); }
+    rowIds.set(px, id);
+    let row = rows.get(pz);
+    if (!row) { row = []; rows.set(pz, row); }
+    let col = cols.get(px);
+    if (!col) { col = []; cols.set(px, col); }
+    row.push(id);
+    col.push(id);
     return id;
   }
-  for (let i = 0; i < patch.count; i++) add(patch.getX(i), patch.getZ(i));
-  for (const i of join.index!.array) index.push(pos.count + i);
+  for (let i = 0; i < patchCount; i++) add(patchArr[i * 3], patchArr[i * 3 + 2]);
+  const joinIdx = join.index!.array;
+  for (let i = 0; i < joinIdx.length; i++) index.push(posCount + joinIdx[i]);
 
   // Rozpůlit jen hrubá pole přes obvod obdélníků. Nad řekou nepřeklenout
   // oba vysoké břehy jedinou stěnou ani z nejvzdálenějšího prstence.
@@ -193,10 +202,22 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
     return refineStefanikApproach(a, b, size) || areas.some(p => a < p.x1 && a + size > p.x0 && b < p.z1 && b + size > p.z0)
       || (size > 40 && a < 450 && a + size > 370 && b < -650 && b + size > -850);
   }
+  // Obal všech aktivních oblastí (včetně mostu a nájezdů) pro rychlé přeskočení vzdálených polí.
+  let ux0: number = STEFANIK_APPROACH_BOX.x0, ux1: number = STEFANIK_APPROACH_BOX.x1;
+  let uz0: number = STEFANIK_APPROACH_BOX.z0, uz1: number = STEFANIK_APPROACH_BOX.z1;
+  for (let i = 0; i < areas.length; i++) {
+    const p = areas[i];
+    if (p.x0 < ux0) ux0 = p.x0;
+    if (p.x1 > ux1) ux1 = p.x1;
+    if (p.z0 < uz0) uz0 = p.z0;
+    if (p.z1 > uz1) uz1 = p.z1;
+  }
   // Pořadí dvojic (a,d,c a a,c,b) i konce prstenců dává buildClipmapGeometry.
   const replaced = new Set<number>();
   for (let i = 0; i < src.length; i += 6) {
-    const a = x(src[i]), b = z(src[i]), size = x(src[i + 2]) - a;
+    const i0 = src[i] * 3, i2 = src[i + 2] * 3;
+    const a = cx + scale * posArr[i0], b = cz + scale * posArr[i0 + 2], size = cx + scale * posArr[i2] - a;
+    if (a >= ux1 || a + size <= ux0 || b >= uz1 || b + size <= uz0) continue;
     if (overlaps(a, b, size)) {
       refine(a, b, size);
       replaced.add(i);
@@ -211,9 +232,10 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
     let edgeStart = 0;
     for (let i = 0; i < 4; i++) {
       const u = corners[i], v = corners[(i + 1) % 4];
-      ring.push(ids.get(x(u) + ':' + z(u)) ?? u);
-      const vertical = x(u) === x(v);
-      const line = vertical ? cols.get(x(u)) : rows.get(z(u));
+      const ux = x(u), uz = z(u);
+      ring.push(idOf(ux, uz) ?? u);
+      const vertical = ux === x(v);
+      const line = vertical ? cols.get(ux) : rows.get(uz);
       if (!line) continue;
       const at = vertical ? z : x;
       const dir = Math.sign(at(v) - at(u));
@@ -238,8 +260,9 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
       stefanikFan(ring, x, z, index);
     }
   }
-  const minX = Math.min(...cols.keys()), maxX = Math.max(...cols.keys());
-  const minZ = Math.min(...rows.keys()), maxZ = Math.max(...rows.keys());
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const k of cols.keys()) { if (k < minX) minX = k; if (k > maxX) maxX = k; }
+  for (const k of rows.keys()) { if (k < minZ) minZ = k; if (k > maxZ) maxZ = k; }
   for (const cell of cells) square(cell);
   // Upravená část se vejde do všech aktivních rozsahů (5–8 úrovní).
   // Zachovat bloky indexů vzdálených polí, negenerovat je po trojicích.
@@ -247,7 +270,9 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
   let count = 0, start = 0;
   for (let i = 0; i < src.length; i += 6) {
     const a = src[i], c = src[i + 2];
-    if (x(a) <= maxX && x(c) >= minX && z(a) <= maxZ && z(c) >= minZ) {
+    const ia = a * 3, ic = c * 3;
+    if (cx + scale * posArr[ia] <= maxX && cx + scale * posArr[ic] >= minX
+        && cz + scale * posArr[ia + 2] <= maxZ && cz + scale * posArr[ic + 2] >= minZ) {
       keep.set(src.subarray(start, i), count);
       count += i - start;
       start = i + 6;
@@ -256,22 +281,30 @@ export function stefanikClipmap(base: BufferGeometry, join: BufferGeometry, cx: 
     if (i + 6 === ends[levelEnd.length]) levelEnd.push(count + i + 6 - start);
   }
   keep.set(src.subarray(start), count);
-  if (points.length + pos.count > 65535) throw Error('Příliš velká clipmapa.');
+  if (points.length + posCount > 65535) throw Error('Příliš velká clipmapa.');
   const indices = new Uint16Array(index.length + levelEnd[7]);
   indices.set(index);
   indices.set(keep.subarray(0, levelEnd[7]), index.length);
 
   const geo = new BufferGeometry();
+  const invScale = 1 / scale, morphZ = step / scale;
   for (const name of ['position', 'normal', 'aMorph']) {
-    const attr = new Float32BufferAttribute((pos.count + points.length) * 3, 3);
-    attr.array.set(base.getAttribute(name).array);
-    if (name === 'normal') attr.array.set(join.getAttribute(name).array, pos.count * 3);
-    else points.forEach((p, i) => {
-      const j = pos.count + i;
-      const fixed = i < patch.count;
-      if (name === 'position') attr.setXYZ(j, (p.x - cx) / scale, fixed ? patch.getY(i) : 0, (p.z - cz) / scale);
-      if (name === 'aMorph') attr.setXYZ(j, 0, 0, fixed ? -1 : step / scale);
-    });
+    const attr = new Float32BufferAttribute((posCount + points.length) * 3, 3);
+    const out = attr.array as Float32Array;
+    out.set(base.getAttribute(name).array);
+    if (name === 'normal') out.set(join.getAttribute(name).array, posCount * 3);
+    else if (name === 'position') {
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i], o = (posCount + i) * 3;
+        out[o] = (p.x - cx) * invScale;
+        out[o + 1] = i < patchCount ? patchArr[i * 3 + 1] : 0;
+        out[o + 2] = (p.z - cz) * invScale;
+      }
+    } else {
+      for (let i = 0; i < points.length; i++) {
+        out[(posCount + i) * 3 + 2] = i < patchCount ? -1 : morphZ;
+      }
+    }
     geo.setAttribute(name, attr);
   }
   geo.setIndex(new BufferAttribute(indices, 1));

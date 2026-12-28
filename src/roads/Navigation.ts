@@ -131,16 +131,18 @@ void main(){
     return 'foot';
   }
 
+  private hidePanel(): void { if (!this.panel.classList.contains('hidden')) this.panel.classList.add('hidden'); }
+
   update(dt: number): void {
     this.time.value += dt;
     const wp = this.maps.waypoint;
     const g = this.graph();
     if (wp !== this.target) { this.target = wp; this.failedFor = null; this.route = null; if (wp) this.plan('new'); }
     if (!wp) { this.clear(); return; }
-    if (wp.quiet) { this.offTime = 0; this.line.visible = false; this.lastPanel = ''; this.panel.classList.add('hidden'); return; }
+    if (wp.quiet) { this.offTime = 0; this.line.visible = false; this.lastPanel = ''; this.hidePanel(); return; }
     const pm = this.ctx.player.mode;
     // v MHD navigace čeká, po výstupu se trasa přepočítá
-    if (pm === 'transit' || pm === 'cutscene' || pm === 'interior') { this.wasTransit = true; this.line.visible = false; this.panel.classList.add('hidden'); return; }
+    if (pm === 'transit' || pm === 'cutscene' || pm === 'interior') { this.wasTransit = true; this.line.visible = false; this.hidePanel(); return; }
     if (this.wasTransit) { this.wasTransit = false; if (this.pref === 'transit') this.pref = 'auto'; this.plan('mode'); }
     if (!this.route && g && (!wp.walk || this.mode) && this.failedFor !== wp) this.plan('new');
     const mode = this.currentMode();

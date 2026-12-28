@@ -51,16 +51,21 @@ try {
     // uložení, zvuk, mapa a nastavení nejsou obrazovky telefonu
     if (['save', 'sound'].includes(id)) continue;
     const n = errors.length;
-    const r = await ev(async (a) => {
+    const home = await ev(async (a) => {
       const g = window.game;
       if (!g.phone.open) g.phone.toggle(true);
       else document.querySelector('#phone [data-a="home"]')?.click();
       const home = document.getElementById('phone').innerHTML;
       document.querySelector(`#phone .app[data-a="${a}"]`)?.click();
-      await new Promise((done) => setTimeout(done, 150));
-      const shown = !g.phone.open || document.getElementById('phone').innerHTML !== home;
-      return shown;
+      return home;
     }, id);
+    // Dron se načítá až po klepnutí: po 150 ms ještě nemusí být dialog, telefon už je zavřený.
+    const r = await until((homeHtml) => {
+      const g = window.game, phone = document.getElementById('phone');
+      if (g.hud.dialogOpen || g.maps.bigOpen || g.paused) return true;
+      if (!g.phone.open) return g.input.uiOpen;
+      return phone.innerHTML !== homeHtml;
+    }, home, 8);
     // mapa, nastavení a dialogy z telefonu se zavírají klávesou Esc jako u hráče
     for (let i = 0; i < 5 && await ev(() => !window.game.phone.open && (window.game.input.uiOpen || window.game.paused)); i++) {
       await page.keyboard.press('Escape');

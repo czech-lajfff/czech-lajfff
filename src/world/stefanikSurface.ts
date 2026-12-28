@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RepaintTexture } from '../render/repaintTexture';
 import type { BaseData } from '../data/types';
-import { KIND, type RoadGeo } from '../roads/roadGeometry';
+import { KIND, RAIL_STEADY, type RoadGeo } from '../roads/roadGeometry';
 import { applyLampLight } from './lampLight';
 import { applyRoadwaySnow } from './surfaceWeather';
 import { ultraCover } from './ultra/bridgeSwitch';
@@ -31,6 +31,11 @@ function wallsUnderDeck(g: RoadGeo, deckAt: (x: number, z: number) => number | n
   return g;
 }
 
+function steadyRails<T extends RoadGeo | null>(g: T): T {
+  if (g) for (let i = 3; i < g.road.length; i += 4) if (g.road[i] >> 8 === KIND.tram) g.road[i] |= RAIL_STEADY;
+  return g;
+}
+
 /** Dokončit až nad skutečně osazeným lícem a shodnou sítí země.
  * Při chybě není změněn žádný z původních kvadrantů. */
 export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
@@ -42,7 +47,7 @@ export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
   const upper = stefanikApproach(bridge.join, bridge.faces.position, cut, bridge.deckAt);
   const heads = stefanikRailHeads(paint.rails, bridge.deckAt);
   const roads = quads.map(({ g, vertices, indices }, i) =>
-    wallsUnderDeck(joinRoads(joinRoads(g, upper[i], vertices, indices), heads[i]), bridge.deckAt));
+    wallsUnderDeck(joinRoads(joinRoads(g, steadyRails(upper[i]), vertices, indices), steadyRails(heads[i])), bridge.deckAt));
   return { roads, paint };
 }
 

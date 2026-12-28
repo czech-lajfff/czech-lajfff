@@ -109,6 +109,10 @@ export const KIND = { carriage: 0, sidewalk: 1, curb: 2, footway: 3, zebra: 4, s
 export const FIXED_ZEBRA = 1;
 /** Tramvajový pás s vlastní geometrií hlav. Pod ocelí zůstane jen povrch lože. */
 export const RAIL_BED_ONLY = 2;
+/** Pás trati v překryté rozvětvce ve svahu (napojení Štefánikova mostu). Shader počítá s okem nejméně 1,5 m nad ním:
+ * posun podle skutečného sklonu pohledu se tam vrchol od vrcholu liší o metry a pásy téže roviny se v hloubce rozejdou
+ * (schod v kolejích). Jinde zůstává plný posun, na Chotkově by jinak prorazila dlažba chodníku. */
+export const RAIL_STEADY = 8;
 /** nástupiště nádraží: chodník s tímto „počtem pruhů“ má v Ultra betonové dlaždice místo mozaiky */
 export const PLATFORM_TILES = 1;
 /** koruna opěrné zídky: obrubník s tímto „počtem pruhů“, podle něj ji `raisedFaces.ts` pozná */

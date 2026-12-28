@@ -17,3 +17,8 @@ export class FrameGuard {
     }
   }
 }
+
+/** Ztráta kontextu přijde jako událost až po `loseContext`. Do té doby snímky hází a bez této volby by pád vypadal jako chyba kódu. */
+export function crashKind(contextLost: boolean): 'gpu' | 'error' {
+  return contextLost ? 'gpu' : 'error';
+}

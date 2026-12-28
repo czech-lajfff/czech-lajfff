@@ -14,10 +14,13 @@
 //   --quality=medium kvalita hry v parametru adresy (výchozí = automatická podle zařízení)
 //   --defer=0|1      stahovat data Ultra hned (0), nebo až po základu (1); výchozí = podle změřené rychlosti
 //   --viewport=1280x720
+//   --cpu=4          zpomalit procesor stránky (CDP), slabý stroj
+//   --mobile         dotykový telefon (412×860, DPR 2)
+//   --choice         jako nový návštěvník: volba kvality, klepnutí na Výkon
 //   --profiles=unlimited,20mbps,5mbps
 //   --out=FILE       zapsat JSON i do souboru
 //   --verbose        průběh měření na stderr (stdout zůstává jen JSON)
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -43,6 +46,9 @@ const VIEWPORT = (() => {
   if (!Number.isFinite(width) || !Number.isFinite(height)) throw new Error('Neplatný --viewport, čekám ŠxV.');
   return { width, height };
 })();
+const CPU = Math.max(1, Number(arg('cpu', '1')) || 1);
+const MOBILE = hasFlag('mobile');
+const CHOICE = hasFlag('choice');
 const OUT = arg('out', arg('json', ''));
 const URL_OVERRIDE = arg('url', process.env.GAME_URL ?? '');
 const SKIP_BUILD = hasFlag('skip-build');
@@ -178,6 +184,11 @@ function capturePageMarks(moveThreshold) {
   let clicked = false;
   const checkTitle = () => {
     if (clicked) return true;
+    const choice = document.querySelector('#quality-choice [data-choice="performance"]');
+    if (choice) {
+      marks.marks.choiceMs ??= now();
+      choice.click();
+    }
     const button = document.querySelector('#start-btn');
     const loading = document.querySelector('#loading');
     const list = document.querySelector('#title-modes');
@@ -258,6 +269,18 @@ function capturePageMarks(moveThreshold) {
   }, true);
 }
 
+// jen prohlížeč spuštěný tímto skriptem (potomci procesu): cizí okna se nepočítají, ať je to Chromium, nebo Chrome
+function chromiumRssMB() {
+  try {
+    const rows = execFileSync('ps', ['-eo', 'pid=,ppid=,rss=,comm='], { encoding: 'utf8', maxBuffer: 1 << 24 })
+      .trim().split('\n').map((row) => row.trim().split(/\s+/));
+    const mine = new Set([String(process.pid)]);
+    for (let size = 0; size !== mine.size;) { size = mine.size; for (const [pid, ppid] of rows) if (mine.has(ppid)) mine.add(pid); }
+    const own = rows.filter(([pid, , , ...comm]) => mine.has(pid) && /chrom|headless/i.test(comm.join(' ')));
+    return own.length ? round(own.reduce((sum, [, , rss]) => sum + Number(rss), 0) / 1024) : null;
+  } catch { return null; }
+}
+
 async function captureRenderer(page) {
   let line = '';
   const original = console.log;
@@ -268,8 +291,8 @@ async function captureRenderer(page) {
 
 async function measureRun(browser, index, profile, baseUrl) {
   const context = await browser.newContext({
-    viewport: VIEWPORT, locale: 'cs-CZ', serviceWorkers: 'block', reducedMotion: 'no-preference',
-    colorScheme: 'no-preference',
+    viewport: MOBILE ? { width: 412, height: 860 } : VIEWPORT, locale: 'cs-CZ', serviceWorkers: 'block', reducedMotion: 'no-preference',
+    colorScheme: 'no-preference', ...(MOBILE ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}),
   });
   const page = await context.newPage();
   const errors = [];
@@ -331,6 +354,8 @@ async function measureRun(browser, index, profile, baseUrl) {
   // Nový kontext má prázdnou cache; pro jistotu ji ještě vyčisti. Během běhu zůstává cache zapnutá
   // (opakované požadavky jsou vidět jako malé odpovědi), stejně jako u skutečného prvního načtení.
   await cdp.send('Network.clearBrowserCache').catch(() => {});
+  if (CPU > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
+  await cdp.send('Performance.enable');
   const throttling = profile.throttling;
   if (throttling) {
     await cdp.send('Network.emulateNetworkConditions', {
@@ -354,6 +379,7 @@ async function measureRun(browser, index, profile, baseUrl) {
   url.searchParams.set('lang', 'cs');
   if (QUALITY) url.searchParams.set('quality', QUALITY);
   if (DEFER) url.searchParams.set('defer', DEFER);
+  if (CHOICE) url.searchParams.set('choice', '1');
 
   let renderer = null;
   try {
@@ -364,6 +390,9 @@ async function measureRun(browser, index, profile, baseUrl) {
     await page.keyboard.down('KeyW');
     await page.waitForFunction(() => window.__cold?.marks?.firstControllableMs != null, null, { timeout: TIMEOUT_MS, polling: 10 });
     await page.keyboard.up('KeyW');
+    // halda jen hlavního vlákna; RSS = součet procesů Chromia (Linux), na Mese včetně bufferů kreslení
+    const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+    const memory = { jsHeapUsedMB: round(metrics.JSHeapUsedSize / 1e6), rssMB: chromiumRssMB() };
     await delay(50); // doběhnout doručení událostí requestfinished z posledních snímků
 
     const pageData = await page.evaluate(() => {
@@ -482,7 +511,9 @@ async function measureRun(browser, index, profile, baseUrl) {
       gameMode: pageData.gameMode,
       errors,
       renderer,
+      memory,
       marks: {
+        choiceMs: round(marks.choiceMs),
         fcpMs: round(marks.fcpMs),
         titleReadyMs: round(titleReadyMs),
         clickMs: round(clickMs),
@@ -529,7 +560,7 @@ function summarizeProfile(list, profileDef) {
   if (!list.length) return { id: profileDef.id, label: profileDef.label, throttling: profileDef.throttling, runs: 0 };
   const medianOf = (getter) => stat(list.map(getter));
   const resourceKeys = [
-    'fcpMs', 'titleReadyMs', 'clickMs', 'gameCreatedMs', 'gameStartCalledMs', 'gameStartReturnedMs',
+    'fcpMs', 'choiceMs', 'titleReadyMs', 'clickMs', 'gameCreatedMs', 'gameStartCalledMs', 'gameStartReturnedMs',
     'firstFrameMs', 'wDownMs', 'firstControllableMs',
   ];
   const timingKeys = ['titleReadyMs', 'titleReadyToClickMs', 'clickToFirstFrameMs', 'clickToControlMs', 'firstFrameToControlMs', 'wLatencyMs', 'firstFrameMs', 'firstControllableMs'];
@@ -568,6 +599,7 @@ function summarizeProfile(list, profileDef) {
     label: profileDef.label,
     throttling: profileDef.throttling,
     runs: list.length,
+    memory: { jsHeapUsedMB: medianOf((run) => run.memory.jsHeapUsedMB), rssMB: medianOf((run) => run.memory.rssMB) },
     marks: Object.fromEntries(resourceKeys.map((key) => [key, medianOf((run) => run.marks[key] ?? null)])),
     timings: Object.fromEntries(timingKeys.map((key) => [key, medianOf((run) => run.timings[key])])),
     loadStats: Object.fromEntries(loadKeys.map((key) => [key, medianOf((run) => run.loadStats[key])])),

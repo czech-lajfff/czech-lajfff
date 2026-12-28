@@ -366,6 +366,33 @@ export function loadUltraTexture(name: string, color = false, light = false): Pr
 
 const variants = new Map<string, THREE.BufferGeometry>();
 bodyCaches.push(variants);
+
+type AnyAttribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+/** stejný obsah atributu: tentýž objekt, nebo stejný typ, tvar a bajty */
+function sameData(a: AnyAttribute | null, b: AnyAttribute | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || (b as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) return false;
+  const x = a.array, y = b.array;
+  if (a.itemSize !== b.itemSize || a.normalized !== b.normalized || x.constructor !== y.constructor || x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) if (!Object.is(x[i], y[i])) return false;
+  return true;
+}
+function sameGeometry(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
+  const names = Object.keys(a.attributes), morphs = a.morphAttributes.position, other = b.morphAttributes.position;
+  return a.getIndex()!.count === b.getIndex()!.count && names.length === Object.keys(b.attributes).length && a.morphTargetsRelative === b.morphTargetsRelative
+    && morphs?.length === other?.length && (morphs ?? []).every((m, i) => m === other![i])
+    && names.every((n) => sameData(a.getAttribute(n), b.getAttribute(n) ?? null)) && sameData(a.getIndex(), b.getIndex());
+}
+/**
+ * Uloží variantu dílu pod `key`. Různé masky a účesy často vyjdou na tutéž síť (džínám je jedno, jaké je tričko): pak se vrátí
+ * hotová geometrie téhož těla, aby v paměti nebyla podruhé i se svou texturou morfů, stínovým dílem a spojenými sítěmi.
+ */
+function keepVariant(body: string, key: string, g: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const [k, other] of variants) if (k.startsWith(`${body}:`) && sameGeometry(g, other)) { variants.set(key, other); return other; }
+  g.userData.shared = true;
+  variants.set(key, g);
+  return g;
+}
 const HAND_BONES = new Set<number>([...(['L_FINGERS', 'R_FINGERS', 'L_FINGERTIPS', 'R_FINGERTIPS', 'L_THUMB', 'R_THUMB'] as const).map(ultraBone), ...FINGER_ENDS]);
 const ARM_BONES = new Set<number>([BONE.L_UPPER_ARM, BONE.L_FOREARM, BONE.R_UPPER_ARM, BONE.R_FOREARM, ultraBone('L_ELBOW_HALF'), ultraBone('R_ELBOW_HALF')]);
 const SHOES_BIT = garmentMask(['shoes']), TEE_BIT = garmentMask(['tee']), SHIRT_BIT = garmentMask(['shirt']), HAT_BIT = garmentMask(['hat']);
@@ -418,9 +445,7 @@ export function* maskedSteps(body: string, name: string, part: UltraPart, mask: 
     const other = variants.get(key); // mezitím ji mohla dokončit jiná postava
     if (other) return other;
   }
-  g.userData.shared = true;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 
 /** Vlasy pod kloboukem: trojúhelník na okraji zůstává celý a jeho horní rohy by prošly krempou, proto se stáhnou do výšky, kde vlasy pod kloboukem mizí. */
@@ -568,9 +593,7 @@ export function* trimmedSteps(body: string, name: string, part: UltraPart, mask:
     g.setAttribute('aCut', new THREE.BufferAttribute(shape, 4));
   }
   if (tank?.skin) yield* layStraps(g, tank, tank.skin.geometry, new Set(idx));
-  g.userData.shared = true;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 
 /**
@@ -592,11 +615,9 @@ export function* hairySkinSteps(body: string, data: UltraBodyData, hair: string,
   if (isLight(body)) g.setAttribute('position', underHair(p, src.getAttribute('normal'), cover));
   g.morphAttributes = src.morphAttributes; g.morphTargetsRelative = src.morphTargetsRelative;
   g.setIndex(src.getIndex());
-  g.userData.shared = true;
   const other = variants.get(key);
   if (other) return other;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 
 /**
@@ -620,9 +641,7 @@ export function* looseHairSteps(body: string, name: string, part: UltraPart, mas
   const other = variants.get(key);
   if (other) return other;
   if (!isLight(body)) solidCrown(g, at, eye);
-  g.userData.shared = true;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 /** jak hluboko pod vrcholem účesu (m) se prameny neředí */
 const CROWN_SOLID = 0.02;
@@ -652,9 +671,7 @@ export function edgedHair(body: string, name: string, part: UltraPart, mask: num
     g.setIndex(Array.from(src.getIndex()!.array).filter((i, k, all) => cap.kind[all[k - k % 3]] >= 0));
     g = withStrands(g, Uint8Array.from(cap.soft, (d) => Math.round(INNER_HAIR * Math.min(1, d / EDGE_REACH))), fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), false, false, true);
   }
-  g.userData.shared = true;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 /** okraj sítě = hrana jediného trojúhelníku; vrcholy se stejnou polohou se berou jako jeden (švy textury okrajem nejsou); `all` = i pod očima a vzadu */
 export function hairEdge(p: Points, index: ArrayLike<number>, eye: readonly number[], all = false): Uint8Array {
@@ -764,11 +781,9 @@ export function* furSteps(body: string, name: string, part: UltraPart, mask: num
   }
   g.setAttribute('aShell', new THREE.BufferAttribute(shell, 1));
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  g.userData.shared = true;
   const other = variants.get(key); // mezitím ji mohl dopočítat někdo jiný
   if (other) return other;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 
 const BEARD_SHELLS = 5;
@@ -797,11 +812,9 @@ export function* beardSteps(body: string, skin: UltraPart, eye: readonly number[
   g.setAttribute('aShell', new THREE.BufferAttribute(shell, 1));
   g.setAttribute('aHair', new THREE.BufferAttribute(new Uint8Array(n * BEARD_SHELLS), 1, true));
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  g.userData.shared = true;
   const other = variants.get(key);
   if (other) return other;
-  variants.set(key, g);
-  return g;
+  return keepVariant(body, key, g);
 }
 
 export function farFurGeometry(near: THREE.BufferGeometry): THREE.BufferGeometry {

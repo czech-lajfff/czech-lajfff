@@ -387,8 +387,10 @@ export function loadSettings(store: KeyValueStore | null, detected: Quality, ove
   return override ? applyPreset(s, override) : s;
 }
 
-export function saveSettings(store: KeyValueStore | null, s: Settings): void {
-  try { store?.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* soukromé okno apod. */ }
+/** `false` = prohlížeč nic neuložil (plné nebo zakázané úložiště) */
+export function saveSettings(store: KeyValueStore | null, s: Settings): boolean {
+  if (!store) return false;
+  try { store.setItem(SETTINGS_KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 
 export function parseQualityParam(search: string): Quality | null {

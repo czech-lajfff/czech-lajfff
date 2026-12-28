@@ -29,6 +29,16 @@ describe('tráva Ultra', () => {
     expect([...greenCells(rgba)]).toEqual([1, 1, 0, 0, 0, 0]);
   });
 
+  // Trávu shader pozná jen podle barvy (stébla i období), proto tu je výčet podle druhu plochy: změna barvy ani nový druh
+  // tak nemůže potichu přidat nebo ubrat živou trávu (#1604).
+  it('živou trávou jsou barvou právě travnaté druhy ploch', () => {
+    const living = ['park', 'grass', 'forest', 'cemetery', 'pitch', 'vineyard', 'orchard', 'scrub', 'allotments', 'povrch:grass'];
+    const colors = [...Object.entries(AREA_COLORS), ...Object.entries(GROUND_SURFACE_COLORS).map(([k, h]) => [`povrch:${k}`, h]), ['ground', GROUND_COLOR], ['path', PATH_COLOR]];
+    const rgba = colors.flatMap(([, h]) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(255));
+    const green = greenCells(rgba);
+    expect(colors.filter((_, i) => green[i]).map(([k]) => k).sort()).toEqual(living.sort());
+  });
+
   it('plný sníh pozná umělý trávník a nic jiného v malované zemi', () => {
     const lin = (h: string) => [1, 3, 5].map((i) => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     const away = (h: string) => Math.hypot(...lin(h).map((c, i) => c - TURF_LINEAR[i]));

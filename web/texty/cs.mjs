@@ -47,6 +47,13 @@ export default {
     cast: 'Část', postavenoPodil: 'Postaveno', postavenych: 'Postavených budov', vsech: 'Všech budov', seStrechou: 'Se skutečnou střechou', zPostavenych: 'Podíl z postavených',
     zaPostavene: 'z', zaVsech: 'budov,', zaStrechy: 'se skutečnou střechou', zaTokeny: 'tokenů',
     nezacate: 'Zatím nezačaté', nezacateText: 'V těchto částech zatím žádná budova podrobně nestojí, jen zjednodušené okolí.', zatimNe: (x) => `zatím ne (${x} budov)`, pocitani: 'Každou budovu tu počítáme jednou a jen uvnitř hranic Prahy, podle OpenStreetMap.', vlastniSeznam: 'Stovka i tisícovka nejznámějších míst a památek je náš vlastní seznam.',
+    pametUltra: {
+      titulek: 'Paměť v Ultra', tabulka: 'Paměť v kvalitě Ultra, původně a dnes', pamet: 'Paměť', ram: 'Paměť stránky (RAM)', vram: 'Grafická paměť (VRAM)',
+      zmena: 'Dnes oproti původnímu', puvodne: 'Původně', dnes: 'Dnes', rozdil: 'Rozdíl', ubrano: (x) => `ubráno ${x}`, pribylo: (x) => `přibylo ${x}`, beze: 'beze změny',
+      celkemMene: (p, a, b) => `paměti ubráno dohromady, to je ${p}: z\u00a0${a} na ${b}.`, celkemVic: (p, a, b) => `paměti dohromady přibylo, to je ${p}: z\u00a0${a} na ${b}.`, celkemStejne: (p, a) => `dohromady beze změny, stále ${a}.`,
+      legendaDnes: 'zabírá dnes', legendaUbrano: 'ubráno', mereno: (a, b) => `Měřeno ${a.replace(' ', '\u00a0')} (původně) a ${b.replace(' ', '\u00a0')} (dnes).`,
+      pozn: 'Vždy v kvalitě Ultra při 1280\u00a0×\u00a0720 hned po startu na stejném místě; grafická paměť je spočtená velikost nahraných dat, ne údaj ovladače, takže správce úloh může ukázat jiné číslo.',
+    },
     svet: 'Svět v číslech', stupen: 'Raná alfa', stupenText: 'je současný stupeň. Beta přijde, až bude podrobně celá Praha.',
     vznik: 'Jak to vzniká', vznikText: 'Projekt vymýšlí a řídí jeden autor, většinu kódu píšou AI agenti. Token je kousek textu, zhruba část slova, který model přečte nebo napíše.',
     tokenuCelkem: (p) => `tokenů celkem, z toho ${p} je čtení z mezipaměti: model znovu čte text, který už jednou zpracoval`, vystup: 'tokenů modely samy napsaly', utc: 'Den začíná o půlnoci světového času (UTC).', dnu: 'dnů od začátku', rekord: 'tokenů má rekordní den', modelu: 'modelů se změřenou spotřebou', pr: 'sloučených změn (pull requestů)', radky: 'řádků kódu i s testy a nástroji', testy: 'automatických testů',

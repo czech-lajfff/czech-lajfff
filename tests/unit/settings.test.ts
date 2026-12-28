@@ -1,3 +1,5 @@
+import { saveOutfit } from '../../src/player/outfits';
+import { sanitizeLook } from '../../src/player/playerLook';
 import { describe, it, expect } from 'vitest';
 import {
   defaultSettings, migrateSettings, loadSettings, saveSettings, applyPreset, matchPreset, detectQuality, initialQuality, graphicsOf,
@@ -192,10 +194,20 @@ describe('nastavení: úložiště', () => {
     expect(o.quality).toBe('low');
     expect(st.data[SETTINGS_KEY]).toBe('{nope');
   });
+  it('plné úložiště: zápis to ohlásí a starý vzhled i šatník zůstanou', () => {
+    const st = memStore(), look = sanitizeLook({ top: 0x123456 });
+    expect(saveSettings(st, { ...defaultSettings(), look, outfits: saveOutfit(undefined, 'work', look) })).toBe(true);
+    const full: KeyValueStore = { getItem: (k) => st.getItem(k), setItem() { throw new DOMException('full', 'QuotaExceededError'); } };
+    expect(saveSettings(full, { ...defaultSettings(), look: sanitizeLook({ top: 0x654321 }) })).toBe(false);
+    const kept = loadSettings(full, 'medium');
+    expect(kept.look?.top).toBe(0x123456);
+    expect(kept.outfits?.work?.top).toBe(0x123456);
+  });
   it('úložiště, které hází výjimky (soukromé okno)', () => {
     const bad: KeyValueStore = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
     expect(loadSettings(bad, 'low')).toEqual(defaultSettings('low'));
-    expect(() => saveSettings(bad, defaultSettings())).not.toThrow();
+    expect(saveSettings(bad, defaultSettings())).toBe(false);
+    expect(saveSettings(null, defaultSettings())).toBe(false);
     expect(loadSettings(null, 'medium').quality).toBe('medium');
   });
 });

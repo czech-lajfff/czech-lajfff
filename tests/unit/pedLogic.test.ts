@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { roadHazard } from '../../src/city/pedHazard';
 import {
-  FOOT_ROADS, runnerHours, SIDEWALK_ROADS, TRANSIT_CROSS_BAND, TRANSIT_MARGIN, vehicleBlocksCrossing, groundHolds, steppedPath } from '../../src/city/pedLogic';
+  FOOT_ROADS, runnerHours, SIDEWALK_ROADS, TRANSIT_CROSS_BAND, TRANSIT_MARGIN, vehicleBlocksCrossing, groundHolds, groundNear, mustMeasure } from '../../src/city/pedLogic';
 
 describe('čas pražských běžců v parcích', () => {
   it('běžci se objevují jen během ranního a podvečerního běžeckého okna místního času', () => {
@@ -72,6 +72,14 @@ it('slabý stroj drží změřenou výšku chodce, jen dokud se nepohne, nikdo j
   expect(groundHolds({ id: 0, x: 0, y: 2, z: 0 }, 0, 0, 1)).toBe(false);
 });
 
-it('na schodech a mostech se výška chodce měří vždy', () => {
-  expect([steppedPath(false, 'steps'), steppedPath(true, 'footway'), steppedPath(false, 'footway'), steppedPath(false, undefined)]).toEqual([true, true, false, false]);
+it('na schodech se výška měří vždy, zblízka také, dál a na mostě jen po kratším popojití', () => {
+  const ped = { id: 1, x: 0, y: 2, z: 0, gx: 0, gy: 2, gz: 0 };
+  const must = (x: number, bridge: boolean, steps: boolean, near: boolean, weak = false) => mustMeasure(ped, x, 0, 1, bridge, steps, near, weak);
+  expect([must(0, false, true, false), must(0, false, false, true), must(0, false, false, true, true), must(0, true, false, true, true)]).toEqual([true, true, false, true]);
+  expect([must(0.2, false, false, false), must(0.2, true, false, false), must(0.1, true, false, false)]).toEqual([false, true, false]);
+});
+
+it('výška zblízka se měří v každém snímku, od 12 m od kamery ne', () => {
+  expect(groundNear(11.9, 0, { x: 0, z: 0 })).toBe(true);
+  expect(groundNear(0, 12.1, { x: 0, z: 0 })).toBe(false);
 });

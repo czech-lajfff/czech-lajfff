@@ -1,13 +1,22 @@
 import { t, type TKey } from '../i18n';
 import type { bugReport } from '../core/diagnostics';
+import type { Quality } from '../settings/Settings';
 import { overlay } from './Menus';
 
+/** Text hlavního tlačítka: po ztrátě grafiky nabídne pokračování v nižší úrovni, u Ultra ve Vysoké. */
+export function crashPrimaryText(lowerTo: Quality | null): string {
+  if (lowerTo === 'high') return t('crash.high');
+  if (lowerTo) return t('crash.continue', { to: t(`set.q.${lowerTo}`) });
+  return t('crash.reload');
+}
+
 /** Hra nemůže pokračovat (opakovaná chyba ve snímku, pád workeru světa, ztráta grafiky): vysvětlení a obnovení stránky.
- * `saved` null = simulace ještě nezačala nebo je relace dočasná. */
-export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: () => void, data: ReturnType<typeof bugReport>, mayLower = false): void {
+ * `saved` null = simulace ještě nezačala nebo je relace dočasná. `lowerTo` = úroveň příštího startu, jinak jen obnovení. */
+export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: () => void, data: ReturnType<typeof bugReport>, lowerTo: Quality | null = null): void {
   const el = overlay('crash');
   const text: TKey = kind === 'gpu' ? 'crash.gpu' : 'crash.error';
-  el.innerHTML = `<div class="menu-panel"><h2>${t('crash.title')}</h2><p>${t(text)}${mayLower ? ' ' + t('crash.lower') : ''}</p>${saved === null ? '' : `<p>${t(saved ? 'crash.saved' : 'crash.notSaved')}</p>`}<div class="menu-buttons"><button id="crash-reload">${t('crash.reload')}</button><button class="secondary" id="crash-report">${t('report.button')}</button></div>
+  const mayLower = !!lowerTo;
+  el.innerHTML = `<div class="menu-panel"><h2>${t('crash.title')}</h2><p>${t(text)}${mayLower ? ' ' + t('crash.lower') : ''}</p>${saved === null ? '' : `<p>${t(saved ? 'crash.saved' : 'crash.notSaved')}</p>`}<div class="menu-buttons"><button id="crash-reload">${crashPrimaryText(lowerTo)}</button><button class="secondary" id="crash-report">${t('report.button')}</button></div>
     <a id="crash-github" target="_blank" rel="noopener">${t('crash.github')}</a>
     <p class="menu-hint" role="status">${t(data.github.filled ? 'crash.prefill' : 'crash.paste')}</p>
     ${data.release ? `<p class="menu-hint" id="crash-release">${t('report.release')}: ${data.release}</p>` : ''}</div>`;
