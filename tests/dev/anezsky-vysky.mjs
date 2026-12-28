@@ -181,7 +181,7 @@ async function panes([key, active]) {
       const names = level ? ['position', 'normal', 'color'] : ['position', 'normal', 'color', 'aFac'];
       const arrays = names.map(() => []);
       for (const [geom, start, count] of list) {
-        const { position: p, normal } = geom.attributes;
+        const p = window.iprLodView(geom.attributes.position), { normal } = geom.attributes;
         for (let j = start; j < start + count; j += 3) {
           const vertices = [0, 1, 2].map(k => geom.index.getX(j + k));
           if (
@@ -198,7 +198,9 @@ async function panes([key, active]) {
           });
         }
       }
-      names.forEach((name, k) => geo.setAttribute(name, new Float32BufferAttribute(arrays[k], name === 'aFac' ? 4 : 3)));
+      names.forEach((name, k) => geo.setAttribute(name, new Float32BufferAttribute(arrays[k], list[0][0].attributes[name].itemSize)));
+      // materiál bloků LOD čte pozice (i se středem ve `w`) z `aTile`
+      if (level) geo.setAttribute('aTile', geo.attributes.position);
       const scene = new Scene();
       scene.add(new Mesh(geo, mask));
       const target = new WebGLRenderTarget(1280, 720),

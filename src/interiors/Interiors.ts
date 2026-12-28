@@ -112,6 +112,10 @@ export class Interiors {
   private readonly windowLights = new WeakMap<THREE.Scene, THREE.DirectionalLight>();
   private exitPos: InteriorExit & { door?: { x: number; z: number } } = { x: 0, z: 0, heading: 0 };
   private savedCollision: unknown = null;
+  /** Interiér se připravuje, scéna ještě není nasazená. */
+  private entering = false;
+  /** Jsme v interiéru nebo se do něj právě vstupuje: další vstup by se odmítl. */
+  get busy(): boolean { return !!this.scene || this.entering; }
   current: { type: InteriorType | string; name: string } | null = null;
   onDress?: () => void;
   onExercise?: (station: ExerciseStation, seconds: number) => void;
@@ -280,6 +284,10 @@ export class Interiors {
   private enterWithBuilder(type: string, name: string, doorX: number, doorZ: number, seed: number,
     footprint?: readonly [number, number], builder?: InteriorBuilder, arrival?: InteriorArrival,
     canEnter?: () => boolean): void {
+    // Vnořený ani souběžný vstup žádný volající nepotřebuje a příprava druhé místnosti by té první vzala
+    // sdílené hosty a podrobné vybavení. Odmítá se proto dřív, než se cokoli postaví.
+    if (this.scene || this.entering) return;
+    this.entering = true;
     const ctx = this.ctx;
     let built: BuiltInterior | null = null;
     let preparing: Promise<BuiltInterior> | null = null;
@@ -318,6 +326,7 @@ export class Interiors {
         ctx.hud.notify(t('ui.lateLoadFailed'), 'bad');
         return null;
       });
+      this.entering = false;
       if (!prepared) return;
       // Mise mohla skončit během stahování nebo zatmívání: scénu nesmíme nasadit.
       if (canEnter && !canEnter()) { this.discardPrepared(prepared); return; }
@@ -391,7 +400,10 @@ export class Interiors {
       ctx.hud.notify(`${name}`, 'info', 2500);
       this.onChange?.(scene);
       arrival?.afterEnter?.(scene);
-    }, ready).catch(error => console.error('Příprava interiéru selhala', error));
+    }, ready).catch(error => {
+      this.entering = false;
+      console.error('Příprava interiéru selhala', error);
+    });
   }
 
   /**
@@ -411,6 +423,8 @@ export class Interiors {
     const { heading } = to ?? this.exitPos;
     const entry = this.exitPos;
     return ctx.fade(() => {
+      // Mimo interiér (i druhý odchod během zatmívání) není co vracet ani uvolňovat.
+      if (!this.scene) return;
       ctx.player.collision = this.savedCollision as never;
       ctx.rig.collision = this.savedCollision as never;
       ctx.scene.add(ctx.player.avatar.root);
@@ -431,10 +445,13 @@ export class Interiors {
       this.cityView = null;
       this.ultraRooms.leave();
       // sdílené geometrie a materiály (userData.shared, např. vykreslovač postav) uvolňuje jen jejich vlastník
-      if (this.scene) disposeInteriorScene(this.scene);
+      disposeInteriorScene(this.scene);
       this.set = null;
       this.bout = null;
       this.boutWorkSeconds = 0;
+      // Rozdané údery a doznívající série nesmí doběhnout při další návštěvě.
+      this.pendingPlayerHit = this.pendingOpponentHit = this.pendingTrainingHit = null;
+      this.trainingFinishAt = 0;
       if (this.boxingActors) {
         ctx.player.avatar.setBoxingGloves(null);
         ctx.player.avatar.setBoxingHeadguard(null);

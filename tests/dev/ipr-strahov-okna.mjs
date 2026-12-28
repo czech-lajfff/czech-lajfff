@@ -212,23 +212,24 @@ async function recovery() {
         const b = g.buildings, t = b.lodTiles.find(t => t.key === key), m = b.lod?.[0], near = b.tiles.get(key);
         if (!m || !near || !t || !g.world.isAreaLoaded(-2170.6, 160.7, 600) || !g.world.lodDone || g.world.pendingApply || g.world.iprQueue.size || g.terrain.uploading) return;
         const { id, range, mesh } = window.iprLodBlock(key);
-        const ridge = (p, start, n) => {
+        const ridge = (raw, start, n) => {
+          const p = window.iprLodView(raw);
           for (let i = start; i < start + n; i++) {
             if (Math.hypot(p.getX(i) + 2172.7, p.getZ(i) - 165.4, p.getY(i) - 112.3) < .16) return true;
           }
           return false;
         };
-        const { position, color } = mesh.geometry.attributes;
+        const position = window.iprLodView(mesh.geometry.attributes.position), { color } = mesh.geometry.attributes;
         const { vertexStart: s, vertexCount: n } = range;
         // Rozšířená dlaždice má i další fasády. Čtyři původní rohy obrysu D6
         // musí po obnově dál nést právě 16 příznaků stejné řady.
         const corners = [[-2174.5, 158.3], [-2168.8, 165.5], [-2174, 169.5], [-2179.5, 162.5]];
         const alpha = color.array.subarray(s * 4, (s + n) * 4).filter((_, i) => i % 4 === 3);
         const marked = alpha.filter((a, i) => a === 160 && corners.some(([x, z]) =>
-          Math.hypot(position.getX(s + i) - x, position.getZ(s + i) - z) < .01)).length;
+          Math.hypot(position.getX(s + i) - x, position.getZ(s + i) - z) < .025)).length;
         return { id, worker: g.world.worker === worker, bytes: m.geometry.attributes.color.array.byteLength,
           near: near.meshes.some(m => ridge(m.geometry.attributes.position, 0, m.geometry.attributes.position.count)),
-          far: ridge(position, s, n), blind: alpha.filter(a => a === 0).length,
+          far: ridge(mesh.geometry.attributes.position, s, n), blind: alpha.filter(a => a === 0).length,
           marked };
       };
     }, key);

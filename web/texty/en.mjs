@@ -1,12 +1,12 @@
 // English copy. The name, tagline, author and addresses come from nastaveni.json via sestavit.mjs ({{…}}).
 export default {
-  jazyk: 'en', locale: 'en_GB', koren: '/en/', soukromiUrl: '/en/privacy/', dokumentaceUrl: '/en/docs/', novinkyUrl: '/en/news/', stavUrl: '/en/status/',
+  jazyk: 'en', locale: 'en_GB', koren: '/en/', soukromiUrl: '/en/privacy/', dokumentaceUrl: '/en/docs/', novinkyUrl: '/en/news/', stavUrl: '/en/status/', podobneUrl: '/en/similar-projects/',
   titulek: '{{nazev}}: a virtual simulation of the Czech Republic',
   popis: 'A virtual simulation of the Czech Republic in your browser, on real map data. Prague first: timetabled trams, real time and weather. Free early alpha, no account.',
   preskocit: 'Skip to content', druhyJazyk: 'Česky', domu: 'Home page',
   sdileni: 'Charles Bridge and Prague Castle at dusk in the simulation, with street lamps reflected in the Vltava.',
   uvod: { brzy: 'Coming soon', alfa: 'Launch the early alpha', zdarma: 'In your browser, free, no account needed.', novinky: 'What’s new', stav: 'Project status', prepinac: 'Charles Bridge in the simulation', den: 'Day', soumrak: 'Dusk', zastavit: 'Pause motion', spustit: 'Resume motion', alt: 'Charles Bridge under snow in the simulation, with the Old Town Bridge Tower at the far end.' },
-  start: { nadpis: 'Before you start', body: [['City data', 'is downloaded on first launch.'], ['A computer with a graphics card', 'works best. Phones are experimental for now.'], ['Expect bugs.', 'This is an early alpha and it changes every day.']] },
+  start: { nadpis: 'Before you start', body: [['About 10 MB', 'is downloaded before launch on a phone; more of the city downloads as you explore.'], ['A computer with a graphics card', 'works best. Phones are experimental for now.'], ['Expect bugs.', 'This is an early alpha and it changes every day.']] },
   video: { nadpis: 'Prague in your browser', text: 'The video loads from YouTube only after you click.', tlacitko: 'Watch the video' },
   praha: { nadpis: 'Prague comes first', text: ['Streets, houses, hills and the river come from open maps and survey data. Walk from Vyšehrad to Troja, and if you know the city, you’ll know the way.', 'It’s a computer reconstruction: the city is laid out as it is on the map, but not every house is accurate in every detail.'], alt: 'View over the roofs of the Old Town to the Old Town Hall tower and the Týn Church.' },
   mhd: { nadpis: 'Public transport based on real timetables', text: 'Trams, buses, the metro, trains, ferries and the Petřín funicular. The metro shuts for the night, and the night trams meet at Lazarská.', alt: 'A cobbled street in the evening after rain, with a tram approaching in the distance.' },
@@ -32,7 +32,7 @@ export default {
       ['Weather', 'Open-Meteo', 'https://open-meteo.com', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
       ['Typefaces', 'Signika and Prague Plaque', null, 'SIL OFL 1.1', '/pisma/signika-OFL.txt'],
     ],
-    databaze: 'The modified OpenStreetMap database is available free of charge on request:', autor: 'Made by {{autor}}', kontakt: 'Contact:', soukromi: 'Privacy', novinky: 'What’s new', stav: 'Project status', dokumentace: 'Documentation', kod: 'Source code', nabidka: 'Links',
+    databaze: 'The modified OpenStreetMap database is available free of charge on request:', autor: 'Made by {{autor}}', kontakt: 'Contact:', soukromi: 'Privacy', novinky: 'What’s new', stav: 'Project status', dokumentace: 'Documentation', podobne: 'Similar projects', kod: 'Source code', nabidka: 'Links',
   },
   novinky: { titulek: 'What’s new', popis: 'Release-by-release changes in the early alpha of the virtual simulation of the Czech Republic.', uvod: 'What has changed in the early alpha, release by release. You can also follow the changes by', zpet: 'Back to the home page' },
   stav: {
@@ -61,6 +61,12 @@ export default {
     poskytovatele: 'By provider', poskytovateleTabulka: 'Tokens by model provider', poskytovatel: 'Provider', modely: 'By model', modelyTabulka: 'Tokens by model', model: 'Model',
     dny: 'Tokens by day', dnyTabulka: 'Figures by day', den: 'Day', nejvic: 'Most in one day', neuplny: 'incomplete day',
     grafPopis: (od, po, den, x) => `Column chart of tokens by day, ${od} to ${po}. The highest is ${den}: ${x}. Exact figures are in the table below the chart.`,
+  },
+  podobne: {
+    titulek: 'Similar projects', popis: 'Browser-based 3D city simulations built from open data, in Czechia and worldwide, and directories that collect them.',
+    uvod: 'Czech LajFFF is part of a wider wave of 3D cities built from open data that run right in the browser. Here are other projects from Czechia and the world, and the directories that collect them.',
+    upozorneni: 'This list links to independent third-party projects. We are not responsible for their content, availability, or privacy practices. Project names and any trademarks belong to their respective owners and imply no affiliation or endorsement. If you are an author and would like an entry updated or removed—or want to suggest another project—email {email}.', email: 'czech-lajfff@rhiz3k.dev', zpet: 'Back to the home page',
+    odkazy: { web: 'Website', hrat: 'Play', github: 'GitHub', karta: 'Czech LajFFF entry' },
   },
   soukromi: { titulek: 'Privacy', popis: 'What data the website and the simulation process, what stays in your browser and how to delete it.', video: ' If you watch the video, your browser connects to YouTube and its rules apply.', zpet: 'Back to the home page' },
 };

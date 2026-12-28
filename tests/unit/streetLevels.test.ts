@@ -142,6 +142,27 @@ describe('výška ulic na nábřeží', () => {
     expect(plantingHeight(grid, [road(9, 'residential', 50, 12)], rect, ground, levels)).toBe(ground);
   });
 
+  it('mřížka úseků pod stromy dává totéž co průchod všemi úseky (lomené a křížící se ulice)', () => {
+    const grid = slope(); levelStreetGround(grid, levels);
+    const ground = (x: number, z: number) => surfaceHeight(grid, x, z), street = streetHeights(grid, rect, levels)!;
+    let seed = 7;
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const roads = Array.from({ length: 12 }, (_, i) => ({ id: 1, p: new Float32Array(Array.from({ length: 10 }, () => rnd() * 160 - 20)), w: 3 + i }));
+    const at = plantingHeight(grid, roads, rect, ground, levels);
+    let raised = 0;
+    for (let n = 0; n < 4000; n++) {
+      const x = rnd() * 200 - 40, z = rnd() * 200 - 40;
+      let want = ground(x, z);
+      for (const { id, p, w } of roads) for (let k = 0; k + 3 < p.length; k += 2) {
+        const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], u = Math.max(0, Math.min(1, ((x - p[k]) * dx + (z - p[k + 1]) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(p[k] + dx * u - x, p[k + 1] + dz * u - z) < w / 2 + 2.5) { want = Math.max(want, street(id)!(x, z)); break; }
+      }
+      if (want !== ground(x, z)) raised++;
+      expect(at(x, z), `${x}, ${z}`).toBe(want);
+    }
+    expect(raised).toBeGreaterThan(100);
+  });
+
   it('za mostem ulice začíná ve výšce mostovky a do konce náběhu klesne na svou', () => {
     const grid = slope(), h = streetHeights(grid, rect, { ...levels, joins: [[60, 50, 1, 0, 20.4, 15, 9]] })!(1)!;
     expect(h(60, 50)).toBeCloseTo(20.4); expect(h(60, 56)).toBeCloseTo(20.4); expect(h(75, 50)).toBeCloseTo(20); expect(h(90, 50)).toBeCloseTo(20);

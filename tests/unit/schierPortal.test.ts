@@ -1,3 +1,4 @@
+import { NIGHT_MODEL_PANE } from '../../src/world/shopRooms';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
@@ -28,8 +29,8 @@ it('líce trojúhelníků souhlasí s normálami a nikde nejsou okna obytného d
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     expect(n[0] * N[a] + n[1] * N[a + 1] + n[2] * N[a + 2]).toBeGreaterThan(-1e-5);
   }
-  // kov a sklo nula, kámen natočení k boku; značka průchodu bez oken platí do 0,5
-  for (let i = 2; i < g.extra.length; i += 4) { expect(g.extra[i]).toBeGreaterThanOrEqual(0); expect(g.extra[i]).toBeLessThanOrEqual(g.extra[i + 1] ? PORTAL_SIDE + 1e-6 : 0); }
+  // Sklo balkonových dveří má vlastní kód, kov nulu a kámen natočení k boku.
+  for (let i = 2; i < g.extra.length; i += 4) { if (g.extra[i] === NIGHT_MODEL_PANE) continue; expect(g.extra[i]).toBeGreaterThanOrEqual(0); expect(g.extra[i]).toBeLessThanOrEqual(g.extra[i + 1] ? PORTAL_SIDE + 1e-6 : 0); }
 });
 
 it('kroužky mříže se kreslí jednou: v Ultra jemnější, jinde jednodušší', () => {

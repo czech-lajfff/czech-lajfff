@@ -135,10 +135,10 @@ async function measure({ sections, views }) {
       const end = lod ? start+range.indexCount : Math.min(index.count, start+drawRange.count);
       for (let i = start; i < end; i += 3) {
         const ids = [index.getX(i), index.getX(i+1), index.getX(i+2)];
-        const p = attributes.position;
+        const p = window.iprLodView(attributes.position);
         if (!ids.every(j => p.getX(j) > -2171 && p.getX(j) < -2121 && p.getZ(j) > -381 && p.getZ(j) < -371)) continue;
         indices.push(...ids);
-        const attrs = [p, attributes.normal];
+        const attrs = [attributes.position, attributes.normal];
         if (!lod) attrs.push(attributes.aFac);
         faces[lod].push(ids.flatMap(j => attrs.flatMap(a => Array.from(a.array.subarray(j*a.itemSize, (j+1)*a.itemSize)))));
       }

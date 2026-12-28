@@ -1,12 +1,12 @@
 // České texty webu. Název, podtitul, autor a adresy doplní sestavit.mjs z nastaveni.json ({{…}}).
 export default {
-  jazyk: 'cs', locale: 'cs_CZ', koren: '/', soukromiUrl: '/soukromi/', dokumentaceUrl: '/dokumentace/', novinkyUrl: '/novinky/', stavUrl: '/stav/',
+  jazyk: 'cs', locale: 'cs_CZ', koren: '/', soukromiUrl: '/soukromi/', dokumentaceUrl: '/dokumentace/', novinkyUrl: '/novinky/', stavUrl: '/stav/', podobneUrl: '/podobne-projekty/',
   titulek: '{{nazev}}: virtuální simulace Česka',
   popis: 'Virtuální simulace Česka v prohlížeči na skutečné mapě. Začíná v Praze: tramvaje podle jízdních řádů, skutečný čas i počasí. Raná alfa zdarma a bez účtu.',
   preskocit: 'Přejít na obsah', druhyJazyk: 'English', domu: 'Úvodní stránka',
   sdileni: 'Karlův most a Pražský hrad za soumraku v simulaci, na Vltavě se odrážejí lampy.',
   uvod: { brzy: 'Již brzy', alfa: 'Spustit ranou alfu', zdarma: 'V prohlížeči, zdarma a bez účtu.', novinky: 'Co je nového', stav: 'Stav projektu', prepinac: 'Karlův most v simulaci', den: 'Den', soumrak: 'Soumrak', zastavit: 'Zastavit pohyb', spustit: 'Spustit pohyb', alt: 'Zasněžený Karlův most v simulaci, na konci Staroměstská mostecká věž.' },
-  start: { nadpis: 'Než simulaci spustíš', body: [['Data města', 'se stáhnou při prvním spuštění.'], ['Počítač s grafickou kartou', 'je nejlepší volba. Na telefonu běží zatím jen zkušebně.'], ['Počítej s chybami.', 'Je to raná alfa a mění se každý den.']] },
+  start: { nadpis: 'Než simulaci spustíš', body: [['Asi 10 MB', 'se na telefonu stáhne před spuštěním, další části města se stahují cestou.'], ['Počítač s grafickou kartou', 'je nejlepší volba. Na telefonu běží zatím jen zkušebně.'], ['Počítej s chybami.', 'Je to raná alfa a mění se každý den.']] },
   video: { nadpis: 'Praha v prohlížeči', text: 'Video se načte z YouTube až po kliknutí.', tlacitko: 'Přehrát video' },
   praha: { nadpis: 'Nejdřív Praha', text: ['Ulice, domy, terén i řeka vycházejí z otevřených map a měření. Projdeš se z Vyšehradu až do Troje a cestou se vyznáš.', 'Je to počítačová rekonstrukce: rozložení města odpovídá mapě, ale každý dům do detailu přesný není.'], alt: 'Pohled přes střechy Starého Města na věž Staroměstské radnice a Týnský chrám.' },
   mhd: { nadpis: 'MHD podle jízdních řádů', text: 'Tramvaje, autobusy, metro, vlaky, přívozy i lanovka na Petřín. V noci metro nejezdí a na Lazarské se potkávají noční tramvaje.', alt: 'Večerní dlážděná ulice po dešti, v dálce přijíždí tramvaj.' },
@@ -32,7 +32,7 @@ export default {
       ['Počasí', 'Open-Meteo', 'https://open-meteo.com', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
       ['Písma', 'Signika a Prague Plaque', null, 'SIL OFL 1.1', '/pisma/signika-OFL.txt'],
     ],
-    databaze: 'Upravenou databázi OpenStreetMap pošleme zdarma na vyžádání:', autor: 'Autor: {{autor}}', kontakt: 'Kontakt:', soukromi: 'Soukromí', novinky: 'Novinky', stav: 'Stav projektu', dokumentace: 'Dokumentace', kod: 'Zdrojový kód', nabidka: 'Odkazy',
+    databaze: 'Upravenou databázi OpenStreetMap pošleme zdarma na vyžádání:', autor: 'Autor: {{autor}}', kontakt: 'Kontakt:', soukromi: 'Soukromí', novinky: 'Novinky', stav: 'Stav projektu', dokumentace: 'Dokumentace', podobne: 'Podobné projekty', kod: 'Zdrojový kód', nabidka: 'Odkazy',
   },
   novinky: { titulek: 'Novinky', popis: 'Co se vydání po vydání mění v rané alfě virtuální simulace Česka.', uvod: 'Co se v rané alfě změnilo, vydání po vydání. Novinky můžeš odebírat i přes', zpet: 'Zpět na úvodní stránku' },
   stav: {
@@ -61,6 +61,12 @@ export default {
     poskytovatele: 'Podle poskytovatelů', poskytovateleTabulka: 'Tokeny podle poskytovatelů modelů', poskytovatel: 'Poskytovatel', modely: 'Podle modelů', modelyTabulka: 'Tokeny podle modelů', model: 'Model',
     dny: 'Tokeny po dnech', dnyTabulka: 'Čísla po dnech', den: 'Den', nejvic: 'Nejvíc za den', neuplny: 'neúplný den',
     grafPopis: (od, po, den, x) => `Sloupcový graf tokenů po dnech, ${od} až ${po}. Nejvíc ${den}: ${x}. Přesná čísla jsou v tabulce pod grafem.`,
+  },
+  podobne: {
+    titulek: 'Podobné projekty', popis: 'Prohlížečové 3D simulace měst z otevřených dat v Česku i ve světě a katalogy, které je sbírají.',
+    uvod: 'Czech LajFFF je součástí širší vlny 3D měst, která z otevřených dat vznikají přímo v prohlížeči. Tady jsou další projekty z Česka i ze světa a katalogy, které je sbírají.',
+    upozorneni: 'Tento přehled obsahuje odkazy na nezávislé projekty třetích stran. Za jejich obsah, dostupnost ani zpracování údajů neodpovídáme. Názvy projektů a případné ochranné známky patří jejich vlastníkům a neznamenají žádné spojení ani schválení. Jste autorem uvedeného projektu a přejete si záznam upravit nebo odstranit, případně víte o dalším projektu? Napište na {email}.', email: 'czech-lajfff@rhiz3k.dev', zpet: 'Zpět na úvodní stránku',
+    odkazy: { web: 'Web', hrat: 'Hrát', github: 'GitHub', karta: 'Karta Czech LajFFF' },
   },
   soukromi: { titulek: 'Soukromí', popis: 'Jaké údaje zpracovává web a simulace, co zůstává v prohlížeči a jak data smazat.', video: ' Když pustíš video, spojí se prohlížeč s YouTube a platí jeho pravidla.', zpet: 'Zpět na úvodní stránku' },
 };

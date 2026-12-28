@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const views = [
   ['02-seifertova', 50.08478, 14.44749, 50.08471, 14.44758, 30386870, '3,0', 20, 24, 1888.35, 318.85],
@@ -17,6 +18,7 @@ mkdirSync(out, { recursive: true });
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ', timezoneId: 'Europe/Prague' });
+  await installIprLodProbe(page);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -130,7 +132,7 @@ try {
       }, { key, lv }, { timeout: 20000 * T });
       const farPeak = await page.evaluate(({ key, cx, cz, lv }) => {
         const g = window.game, tile = g.buildings.lodTiles.find(t => t.key === key);
-        const mesh = g.buildings.lod[lv - 1], p = mesh.geometry.attributes.position;
+        const mesh = g.buildings.lod[lv - 1], p = window.iprLodView(mesh.geometry.attributes.position);
         const r = mesh.getGeometryRangeAt(mesh.getGeometryIdAt(tile.ids[lv - 1]));
         let axis = -Infinity;
         for (let i = r.vertexStart; i < r.vertexStart + r.vertexCount; i++) {

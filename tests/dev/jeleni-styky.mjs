@@ -35,10 +35,11 @@ async function inspect(page, { key }) {
         let front = 0, both = 0;
         const hit = new Vector3();
         for (const [g, start, count] of batch) {
-          const point = i => new Vector3().fromBufferAttribute(g.attributes.position, g.index.getX(i));
+          const position = window.iprLodView(g.attributes.position);
+          const point = i => new Vector3().fromBufferAttribute(position, g.index.getX(i));
           for (let i = start; i < start + count; i += 3) {
             const a = point(i), b = point(i + 1), c = point(i + 2);
-            if (!ray.intersectTriangle(a, b, c, false, hit) || hit.distanceTo(centre) > .001) continue;
+            if (!ray.intersectTriangle(a, b, c, false, hit) || hit.distanceTo(centre) > (batch === far ? .03 : .001)) continue; // blok LOD: krok 1/32 m
             both++;
             if (ray.intersectTriangle(a, b, c, true, hit)) front++;
           }

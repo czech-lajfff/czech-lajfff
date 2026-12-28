@@ -37,10 +37,11 @@ export function groundWaterSampler(
     return { minX, minZ, maxX, maxZ };
   };
   const holes = water.flatMap(a => a.holes ?? []).map(p => ({ p, ...ringBox(p) }));
-  const HOLE_CELL = 64, holeBuckets = new Map<string, typeof holes>();
+  // číselný klíč: `waterLevelAt` se ptá za každý pixel vody a řetězec by se alokoval pokaždé
+  const HOLE_CELL = 64, holeBuckets = new Map<number, typeof holes>(), holeKey = (ix: number, iz: number) => ix * 65536 + iz;
   for (const hole of holes) for (let ix = Math.floor(hole.minX / HOLE_CELL); ix <= Math.floor(hole.maxX / HOLE_CELL); ix++)
     for (let iz = Math.floor(hole.minZ / HOLE_CELL); iz <= Math.floor(hole.maxZ / HOLE_CELL); iz++) {
-      const key = `${ix},${iz}`, bucket = holeBuckets.get(key) ?? [];
+      const key = holeKey(ix, iz), bucket = holeBuckets.get(key) ?? [];
       bucket.push(hole);
       holeBuckets.set(key, bucket);
     }
@@ -84,8 +85,7 @@ export function groundWaterSampler(
     },
     waterLevelAt: (x, z) => {
       // Ostrovy a jiné díry v ploše vody nesmějí převzít hladinu sousedního toku.
-      const holeKey = `${Math.floor(x / HOLE_CELL)},${Math.floor(z / HOLE_CELL)}`;
-      if (holeBuckets.get(holeKey)?.some(h => x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ && pointInRing(x, z, h.p))) return undefined;
+      if (holeBuckets.get(holeKey(Math.floor(x / HOLE_CELL), Math.floor(z / HOLE_CELL)))?.some(h => x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ && pointInRing(x, z, h.p))) return undefined;
       const pool = river.pool(x, z) || river.poolNear(x, z, 1);
       if (pool) return river.levelAt(x, z, pool);
       const ix = Math.floor((x - grid.minX) / cell), iz = Math.floor((z - grid.minZ) / cell);

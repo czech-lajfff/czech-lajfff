@@ -29,7 +29,7 @@ function measure(key) {
     return [[-109.35,-194.22], [-108.8,-193.9]].map(([x,z]) => {
       const hits = [];
       for (const [mesh, first, count] of parts) {
-        const pos = mesh.attributes.position;
+        const pos = window.iprLodView(mesh.attributes.position);
         for (let i = first; i < first + count; i += 3) {
           const a = mesh.index.getX(i), b = mesh.index.getX(i+1), c = mesh.index.getX(i+2);
           const area = (j,k) => (pos.getX(j)-x)*(pos.getZ(k)-z) - (pos.getX(k)-x)*(pos.getZ(j)-z);

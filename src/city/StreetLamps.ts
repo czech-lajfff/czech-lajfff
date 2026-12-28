@@ -471,10 +471,24 @@ export class StreetLamps {
   private waitingForPortals = false;
 
   /** První dlaždice mohou přijít dřív než silniční graf s vymezením nájezdů. */
-  waitForPortals(roadsReady: Promise<unknown>): void {
+  waitForPortals(settled: Promise<unknown>, ready: Promise<unknown> = settled): void {
     this.waitingForPortals = true;
     const resume = () => { this.waitingForPortals = false; };
-    void roadsReady.then(resume, resume);
+    void settled.then((graph) => {
+      resume();
+      // graf po výpadku sítě: lampy mezitím stály bez zářezů u portálů
+      if (graph === null) void ready.then((late) => { if (late) this.relayout(); });
+    }, resume);
+  }
+
+  /** Rozmístí všechny dlaždice znovu; staré lampy svítí, dokud je nové nenahradí. */
+  private relayout(): void {
+    for (const [key, chunk] of this.chunks) {
+      chunk.lamps = chunk.baseLamps = undefined; // i nezměněná poloha může mít novou výšku
+      chunk.collisions.clear();
+      this.enqueue(key);
+      this.scheduleParking(key);
+    }
   }
 
   /** roste s každou dlaždicí, které lampy přibyly nebo zmizely */

@@ -26,7 +26,9 @@ export function pedRig(x: number, z: number, { hour = 13, seed = 77 } = {}) {
     time: { hours: hour, today: { y: 2026, m: 6, d: 16, wd: 2 }, abs: 0 }, wanted: { state: { level: 0 } },
     offerInteraction: () => {}, hud: { notify: () => {} },
   } as unknown as GameCtx;
-  const peds = new Pedestrians(ctx, { prepareLook() {} } as unknown as PeopleRenderer);
+  // náhrada vykreslovače: jen to, co chodci volají bez kreslení (`view.write` je nahrazené níž)
+  const people: Pick<PeopleRenderer, 'prepareLook' | 'prepareCostume'> = { prepareLook() {}, prepareCostume: () => false };
+  const peds = new Pedestrians(ctx, people as PeopleRenderer);
   const inner = peds as unknown as Inner;
   peds.view.write = () => {};
   peds.chat.update = () => {};

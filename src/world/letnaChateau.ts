@@ -1,4 +1,5 @@
 // Letenský zámeček. Osy v obrysu OSM, průčelí k jihu. Fotografie viz docs/visuals/letensky-zamecek.md.
+import { NIGHT_MODEL_PANE } from './shopRooms';
 import { Color } from 'three';
 import { PASSAGE_PLASTER } from './passageShape';
 import { portalParts, type P, type PortalMesh } from './portalParts';
@@ -12,10 +13,11 @@ export function letnaChateau(g: PortalMesh, base: number, tile?: [number, number
   const mesh: PortalMesh = {
     setColor: c => g.setColor(c),
     tri: (a,b,c) => g.tri(a,b,c),
-    vert: (x,y,z,nx,ny,nz) => tile ? g.vert(x,y,z,nx,ny,nz,...tile,1)
+    vert: (x,y,z,nx,ny,nz,u,v,code,span) => tile ? g.vert(x,y,z,nx,ny,nz,...tile,1)
+      : code === NIGHT_MODEL_PANE ? g.vert(x,y,z,nx,ny,nz,u,v,code,span)
       : g.vert(x,y,z,nx,ny,nz,...PASSAGE_PLASTER,0,0),
   };
-  const { quad, block, box, flat, lathe } = portalParts(mesh,base,letnaPoint(-10,0),letnaPoint(10,0));
+  const { quad, block, box, flat, lathe, pane } = portalParts(mesh,base,letnaPoint(-10,0),letnaPoint(10,0));
   const face: P = [0,0,1];
   function solid(l: number, r: number, lo: number, hi: number, back: number, front: number, underside = false) {
     if (underside) box(l,r,lo,hi,back,front);
@@ -101,8 +103,10 @@ export function letnaChateau(g: PortalMesh, base: number, tile?: [number, number
   if (tile) return;
   function windowAt(x: number, d: number, y: number, w: number, h: number, round = false) {
     g.setColor(glass);
-    flat(x-w,x+w,y,y+h,d);
-    if (round) arch(x,y+h,w,d,false);
+    pane((x+15)*10, 2+Math.round(y), 20, () => {
+      flat(x-w,x+w,y,y+h,d);
+      if (round) arch(x,y+h,w,d,false);
+    });
     g.setColor(ivory);
     for (const u of [-w,0,w]) flat(x+u-.05,x+u+.05,y,y+h,d+.04);
     flat(x-w-.09,x+w+.09,y-.1,y,d+.06);
@@ -125,10 +129,10 @@ export function letnaChateau(g: PortalMesh, base: number, tile?: [number, number
     const p = (s: number, y: number, d = 2.73): P => [-11.67+x*d-z*s,y,-.32+z*d+x*s];
     const arc = (i: number,r: number) => p(r*Math.cos(i*Math.PI/8),7.31+r*Math.sin(i*Math.PI/8));
     g.setColor(glass);
-    quad(p(-.71,4.29),p(.71,4.29),p(.71,7.31),p(-.71,7.31),out);
+    pane(k, 4, 17, () => quad(p(-.71,4.29),p(.71,4.29),p(.71,7.31),p(-.71,7.31),out));
     for (let i=0;i<8;i++) {
       g.setColor(glass);
-      quad(arc(i,.71),arc(i+1,.71),p(0,7.31),p(0,7.31),out);
+      pane(k, 4, 17, () => quad(arc(i,.71),arc(i+1,.71),p(0,7.31),p(0,7.31),out));
       g.setColor(ivory);
       quad(arc(i,.71),arc(i+1,.71),arc(i+1,.84),arc(i,.84),out);
     }
@@ -154,17 +158,23 @@ export function letnaChateau(g: PortalMesh, base: number, tile?: [number, number
   g.setColor(glass);
   for (const sign of [-1,1]) {
     const x = sign > 0 ? 13.36 : 8.94;
-    for (const d of [3.36,5.18]) quad([x,11.04,d-.56],[x,11.04,d+.56],[x,14,d+.56],[x,14,d-.56],[sign,0,0]);
+    for (const d of [3.36,5.18]) {
+      pane((d+sign*2)*10, 6, 14, () =>
+        quad([x,11.04,d-.56],[x,11.04,d+.56],[x,14,d+.56],[x,14,d-.56],[sign,0,0]));
+    }
     const s = 11.15+sign*.89;
-    quad([s-.55,11.04,2],[s+.55,11.04,2],[s+.55,14,2],[s-.55,14,2],[0,0,-1]);
+    pane(s*10, 6, 12, () => quad([s-.55,11.04,2],[s+.55,11.04,2],[s+.55,14,2],[s-.55,14,2],[0,0,-1]));
   }
   for (const x of [-9.58,-7.1,-4.62,-.47,3.13,6.73,11.15]) {
     const d = x < -2 ? -6.92 : -6.23;
-    for (const [y,h] of [[.84,1.63],[4.29,3.81]]) quad([x-.74,y,d],[x+.74,y,d],[x+.74,y+h,d],[x-.74,y+h,d],[0,0,-1]);
+    for (const [y,h] of [[.84,1.63],[4.29,3.81]]) {
+      pane((x+15)*10, 2+Math.round(y), 22, () =>
+        quad([x-.74,y,d],[x+.74,y,d],[x+.74,y+h,d],[x-.74,y+h,d],[0,0,-1]));
+    }
   }
   for (const d of [-4.3,-1.52,1.22,4.27]) {
     const x = d > 1.9 ? 13.52 : 13.25;
-    quad([x,4.29,d-.75],[x,4.29,d+.75],[x,8.1,d+.75],[x,8.1,d-.75],[1,0,0]);
+    pane((d+5)*10, 4, 19, () => quad([x,4.29,d-.75],[x,4.29,d+.75],[x,8.1,d+.75],[x,8.1,d-.75],[1,0,0]));
   }
   g.setColor(shade);
   for (const sign of [-1,1]) {

@@ -82,7 +82,8 @@ try {
       const b = window.game.buildings, key = '-1,0', near = b.tiles.get(key).meshes;
       const { mesh, range } = window.iprLodBlock(key);
       const hits = points.map(([x, y, z]) => {
-        function has(p, start = 0, count = p.count) {
+        function has(raw, start = 0, count = raw.count) {
+          const p = window.iprLodView(raw);
           for (let i = start; i < start + count; i++) {
             if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < .18 && Math.abs(p.getY(i) - y) < .08) return true;
           }

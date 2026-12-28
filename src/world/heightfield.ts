@@ -6,6 +6,7 @@ import { inKosarek, kosarekSurface } from './kosarekBank';
 import type { TerrainData, AreaRec } from '../data/types';
 import { SparseRaster } from './sparseRaster.mjs';
 import { inStreetCut, streetNear } from './streetCut';
+import { rasterRings } from './riverPools.mjs';
 
 type Rect = { minX: number; minZ: number; maxX: number; maxZ: number };
 
@@ -80,29 +81,7 @@ export class WaterMask {
   }
 
   private raster(a: AreaRec): void {
-    const C = this.cell, X0 = this.bbox.minX, Z0 = this.bbox.minZ;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (let i = 0; i < a.p.length; i += 2) { x0 = Math.min(x0, a.p[i]); x1 = Math.max(x1, a.p[i]); z0 = Math.min(z0, a.p[i + 1]); z1 = Math.max(z1, a.p[i + 1]); }
-    const ix0 = Math.max(0, Math.floor((x0 - X0) / C)), ix1 = Math.min(this.nx - 1, Math.ceil((x1 - X0) / C));
-    const iz0 = Math.max(0, Math.floor((z0 - Z0) / C)), iz1 = Math.min(this.nz - 1, Math.ceil((z1 - Z0) / C));
-    const rings = [a.p, ...(a.holes ?? [])];
-    const xs: number[] = [];
-    for (let iz = iz0; iz <= iz1; iz++) {
-      const z = Z0 + (iz + 0.5) * C;
-      xs.length = 0;
-      for (const r of rings) {
-        for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-          const zi = r[i + 1], zj = r[j + 1];
-          if ((zi > z) !== (zj > z)) xs.push(r[i] + ((z - zi) / (zj - zi)) * (r[j] - r[i]));
-        }
-      }
-      xs.sort((p, q) => p - q);
-      for (let k = 0; k + 1 < xs.length; k += 2) {
-        const a0 = Math.max(ix0, Math.ceil((xs[k] - X0) / C - 0.5));
-        const a1 = Math.min(ix1, Math.floor((xs[k + 1] - X0) / C - 0.5));
-        for (let ix = a0; ix <= a1; ix++) this.grid.put(ix, iz, 1);
-      }
-    }
+    rasterRings([a.p, ...(a.holes ?? [])], this.bbox, this.cell, this.nx, this.nz, (i) => this.grid.set(i, 1));
   }
 }
 

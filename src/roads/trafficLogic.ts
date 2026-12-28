@@ -747,7 +747,7 @@ export function transitThreat(dist: number, vr: number, half: number): boolean {
  * po kolika sekundách čekání před obsazenou křižovatkou si auto dráhu zabere (auta, která ještě pohodlně zastaví
  * a čekají kratší dobu, ho pustí: proud z jiného vjezdu ho nevyhladoví).
  */
-export const BOX = { step: 1.5, margin: 0.5, extra: 1, minHalf: 3, decideBrake: 3.5, decideMin: 5.5, hardBrake: 6, maxPts: 64, room: 2.5, claimAfter: 5, cycleRepickMin: 1, maxLink: 12 };
+export const BOX = { step: 1.5, margin: 0.5, extra: 1, minHalf: 3, decideBrake: 3.5, decideMin: 5.5, hardBrake: 6, maxPts: 64, room: 2.5, claimAfter: 5, roomClaimAfter: 30, cycleRepickMin: 1, maxLink: 12 };
 
 /** Cyklus může změnit výjezd, dokud střed auta zůstává alespoň metr před uzlem. */
 export function boxCanRepickCycle(distToNode: number): boolean {

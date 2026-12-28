@@ -1,4 +1,5 @@
 // Mýtnice u Železné lávky. Pohled z řeky a původ viz LICENSE-DATA.md.
+import { NIGHT_MODEL_PANE } from './shopRooms';
 import { Color } from 'three';
 import { hash01 } from '../core/util';
 import { COVER } from './roofDetails';
@@ -17,6 +18,7 @@ export function drawTollhouse(g:PortalMesh,id:number,tile?:[number,number],part:
     setColor:c=>g.setColor(c),tri:(a,b,c)=>g.tri(a,b,c),
     vert(x,y,z,nx,ny,nz,u,v,side,mark) {
       if(tile) return g.vert(x,y,z,nx,ny,nz,...tile,1);
+      if(side===NIGHT_MODEL_PANE) return g.vert(x,y,z,nx,ny,nz,u,v,side,mark);
       if(material==='tiles') {
         const slope=Math.hypot(nx,nz);
         return g.vert(x,y,z,nx,ny,nz,(x*nz-z*nx)/slope,-1-(y-eave)/slope,COVER.tile,-1-(y-eave));
@@ -25,7 +27,7 @@ export function drawTollhouse(g:PortalMesh,id:number,tile?:[number,number],part:
       return g.vert(x,y,z,nx,ny,nz,u,v,side,material==='plaster' ? y-floorY+1 : mark);
     },
   };
-  const {quad,flat,surface} = portalParts(mesh,0,tollPoint(-1,0),tollPoint(1,0));
+  const {quad,flat,surface,pane} = portalParts(mesh,0,tollPoint(-1,0),tollPoint(1,0));
   const mid=id===shed ? b : b/2;
   const ridge=eave+rise;
   function solid(a:number,c:number,lo:number,hi:number,back:number,front:number,top=true,left=true,right=true) {
@@ -156,12 +158,14 @@ export function drawTollhouse(g:PortalMesh,id:number,tile?:[number,number],part:
     panel(frame,0,depth+.04);
     g.setColor(glass);
     const cols=w>1?4:2;
-    for(let i=0;i<cols;i++) {
-      const left=a+i*w/cols+.025,right=a+(i+1)*w/cols-.025,z=depth+.08;
-      flat(left,right,y+.04,y+h*.69,z);
-      const crown=(x:number):P=>[x,y+h-.04+(below ? .125*(1-((x-s)*2/w)**2) : 0),z];
-      quad([left,y+h*.69+.04,z],[right,y+h*.69+.04,z],crown(right),crown(left),[0,0,1]);
-    }
+    pane(Math.round(s*10), below ? 2 : 4, r-l, () => {
+      for(let i=0;i<cols;i++) {
+        const left=a+i*w/cols+.025,right=a+(i+1)*w/cols-.025,z=depth+.08;
+        flat(left,right,y+.04,y+h*.69,z);
+        const crown=(x:number):P=>[x,y+h-.04+(below ? .125*(1-((x-s)*2/w)**2) : 0),z];
+        quad([left,y+h*.69+.04,z],[right,y+h*.69+.04,z],crown(right),crown(left),[0,0,1]);
+      }
+    });
   }
   g.setColor(timber);
   flat(l,r,floorY,floorY+.17,.03);

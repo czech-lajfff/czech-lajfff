@@ -89,6 +89,7 @@ export class GodMode {
     this.panel.setAttribute('aria-labelledby', 'god-heading');
     this.panel.onkeydown = e => e.stopPropagation();
     this.panel.oncancel = e => { e.preventDefault(); if (!this.travel) this.close(); };
+    this.panel.addEventListener('close', () => this.reopenWhileTravelling());
     document.body.append(this.badge, this.panel);
     onLanguageChange.push(() => {
       this.badge.textContent = t('god.panel');
@@ -187,6 +188,11 @@ export class GodMode {
       name: vehicle.label,
       distance: fmtDist(Math.hypot(vehicle.pos.x - this.g.player.pos.x, vehicle.pos.z - this.g.player.pos.z)),
     }) : t('god.spawnFailed'));
+  }
+
+  /** Druhý Esc zavře dialog i přes preventDefault; rozběhnutý přesun by pak zůstal viset se zablokovaným vstupem. */
+  private reopenWhileTravelling(): void {
+    if (this.travel && !this.panel.open) this.panel.showModal();
   }
 
   private close(): void {

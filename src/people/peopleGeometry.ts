@@ -14,28 +14,50 @@ function hash(h: number, data: ArrayLike<number>, shift = 0): number {
  * Obaly zůstanou původní. Atributy musí být Float32. Vstup uvolní.
  */
 export function compactGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const names = Object.keys(g.attributes), from = names.map((n) => g.getAttribute(n) as THREE.BufferAttribute), raw = from.map((a) => words(a.array as Float32Array));
-  const count = from[0].count, index = g.index!, moved = new Int32Array(count).fill(-1), kept: number[] = [], seen = new Map<number, number[]>();
-  const same = (a: number, b: number) => from.every((at, k) => { for (let c = 0; c < at.itemSize; c++) if (raw[k][a * at.itemSize + c] !== raw[k][b * at.itemSize + c]) return false; return true; });
-  const out = new Array<number>(index.count);
-  for (let i = 0; i < index.count; i++) {
-    const v = index.getX(i);
+  // běží pro každou postavu při startu: bez dočasných polí a uzávěrů na vrchol
+  const names = Object.keys(g.attributes), from = names.map((n) => g.getAttribute(n) as THREE.BufferAttribute);
+  const count = from[0].count, stride = from.reduce((n, a) => n + a.itemSize, 0);
+  /** všechny atributy vrcholu za sebou jako celá slova */
+  const vertex = new Uint32Array(count * stride);
+  for (let k = 0, o = 0; k < from.length; o += from[k++].itemSize) {
+    const s = from[k].itemSize, raw = words(from[k].array as Float32Array);
+    for (let v = 0; v < count; v++) for (let c = 0; c < s; c++) vertex[v * stride + o + c] = raw[v * s + c];
+  }
+  const index = g.index!.array, moved = new Int32Array(count).fill(-1), kept = new Int32Array(count), out = new Uint32Array(index.length);
+  /** otevřená hašovací tabulka: číslo ponechaného vrcholu + 1 */
+  let size = 16;
+  while (size < count * 2) size *= 2;
+  const table = new Int32Array(size);
+  let n = 0;
+  for (let i = 0; i < index.length; i++) {
+    const v = index[i];
     if (moved[v] < 0) {
+      const at = v * stride;
       let h = 0x811c9dc5;
-      from.forEach((at, k) => { h = hash(h, raw[k].subarray(v * at.itemSize, (v + 1) * at.itemSize)); });
-      const list = seen.get(h) ?? [], twin = list.find((q) => same(kept[q], v));
-      if (twin !== undefined) moved[v] = twin;
-      else { moved[v] = kept.length; list.push(kept.length); seen.set(h, list); kept.push(v); }
+      for (let c = 0; c < stride; c++) h = Math.imul(h ^ vertex[at + c], 16777619);
+      // dolní bity slov z desetinných čísel bývají nulové, bez promíchání by se hromadily
+      h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+      let slot = (h ^ (h >>> 15)) & (size - 1);
+      for (;;) {
+        const q = table[slot] - 1;
+        if (q < 0) { table[slot] = n + 1; kept[n] = v; moved[v] = n++; break; }
+        const twin = kept[q] * stride;
+        let c = 0;
+        while (c < stride && vertex[twin + c] === vertex[at + c]) c++;
+        if (c === stride) { moved[v] = q; break; }
+        slot = (slot + 1) & (size - 1);
+      }
     }
     out[i] = moved[v];
   }
   const to = new THREE.BufferGeometry();
-  from.forEach((at, k) => {
-    const s = at.itemSize, data = new Float32Array(kept.length * s), target = words(data);
-    kept.forEach((v, q) => target.set(raw[k].subarray(v * s, (v + 1) * s), q * s));
+  for (let k = 0, o = 0; k < from.length; o += from[k++].itemSize) {
+    const s = from[k].itemSize, data = new Float32Array(n * s), target = words(data);
+    for (let q = 0; q < n; q++) for (let c = 0; c < s; c++) target[q * s + c] = vertex[kept[q] * stride + o + c];
     to.setAttribute(names[k], new THREE.BufferAttribute(data, s));
-  });
-  to.setIndex(out);
+  }
+  // stejná šířka indexu, jakou vybere `setIndex` pro obyčejné pole
+  to.setIndex(new THREE.BufferAttribute(n > 65535 ? out : new Uint16Array(out), 1));
   g.computeBoundingBox(); if (!g.boundingSphere) g.computeBoundingSphere();
   to.boundingBox = g.boundingBox!.clone(); to.boundingSphere = g.boundingSphere!.clone();
   to.userData = g.userData;

@@ -63,7 +63,7 @@ async function snapshot(page) {
       const meshes = b.tiles.get(key).meshes;
       const { mesh: batch, range } = window.iprLodBlock(key);
       const read = async (g, start = 0, count = g.attributes.position.count, first = 0, length = g.index.count) => {
-        const pos = g.attributes.position.array.subarray(start * 3, (start + count) * 3);
+        const pos = window.iprLodSlice(g.attributes.position, start, count);
         const indices = Uint32Array.from(g.index.array.subarray(first, first + length), i => i - start);
         const ridge = indices.some(i => Math.hypot(pos[i * 3] - x, pos[i * 3 + 2] - z) < .18 && Math.abs(pos[i * 3 + 1] - y) < .08);
         return { pos: await sha(pos), index: await sha(indices), ridge };

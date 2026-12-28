@@ -46,7 +46,7 @@ function openings(k: TowerKit, s: Side): void {
     const w: Win = WIN[kind], back = w.y > Y.floor ? s.recess : 0, solid = kind === 'niche' || kind === 'relief' || kind === 'medal';
     if (k.lod && (solid || kind === 'cellar')) continue;
     if (!k.lod && kind !== 'cellar' && !solid) put(k.add(outline(w, 0.24, 3), trim), t, w.y, (kind === 'door' ? 0.17 : 0.05) - back);
-    put(k.add(k.lod ? simple(w) : outline(w, 0, 4), solid ? relief : kind === 'door' || kind === 'side' ? dark : glass), t, w.y, (kind === 'door' ? 0.2 : 0.09) - back);
+    put(k.add(k.lod ? simple(w) : outline(w, 0, 4), solid ? relief : kind === 'door' || kind === 'side' ? dark : glass), t, w.y, (kind === 'door' ? 0.2 : 0.09) + (k.lod ? 0.2 : 0) - back);
     if (k.lod) continue;
     if (kind === 'niche') { put(k.prism(0, 0, 0.34, 5, 0, 2.2, statue, 0.24), t, w.y, 0.25); continue; }
     if (solid) continue;
@@ -101,7 +101,7 @@ function tower(k: TowerKit): void {
     if (k.lod > 1) { put(k.add(new THREE.PlaneGeometry(11.5, 3.6), band), c, 40.6, 0.08); continue; }
     for (const x of TOWER_BAYS) {
       if (!k.lod) put(k.add(outline(WIN.tower, 0.26, 4), trim), c + x, WIN.tower.y, 0.05);
-      put(k.add(outline(WIN.tower, 0, k.lod ? 2 : 5), glass), c + x, WIN.tower.y, 0.09);
+      put(k.add(outline(WIN.tower, 0, k.lod ? 2 : 5), glass), c + x, WIN.tower.y, k.lod ? 0.29 : 0.09);
     }
     if (k.lod) continue;
     for (const x of [-2.12, 2.12]) put(k.add(new THREE.CylinderGeometry(0.34, 0.38, Y.towerOrder - Y.towerSill, 6, 1, true), trim), c + x, (Y.towerOrder + Y.towerSill) / 2, 0.25);

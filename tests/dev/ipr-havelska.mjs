@@ -7,6 +7,7 @@ import { checkRenderer, describe, engine, launchBrowser, T } from '../lib/browse
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { iprRidges } from '../lib/ipr-ridges.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const forced = process.argv.includes('--no-multidraw');
 const out = process.env.HAVELSKA_OUT ?? 'test-results/ipr-havelska/' + engine + (forced ? '-nahrada' : '');
@@ -47,7 +48,7 @@ async function snapshot(ridges) {
     const read = async (g, range, detail) => {
       const { vertexStart: v, vertexCount: n, indexStart: i, indexCount: k } = range ??
         { vertexStart: 0, vertexCount: g.attributes.position.count, indexStart: 0, indexCount: g.index.count };
-      const p = g.attributes.position.array.slice(3 * v, 3 * (v + n));
+      const p = window.iprLodSlice(g.attributes.position, v, n);
       const idx = Uint32Array.from(g.index.array.subarray(i, i + k), j => j - v);
       if (idx.some(j => j >= n)) throw Error('Index mimo rozsah ' + key);
       // Konec indexu fasád je pracovní paměť. Měřit zvlášť skutečný
@@ -207,6 +208,7 @@ async function walk(page, { door, shop }) {
 
 async function run(browser, name) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
+  await installIprLodProbe(page);
   const errors = [], requests = [];
   const url = new URL(name === 'A' ? process.env.MAIN_URL : process.env.GAME_URL);
   url.searchParams.set('title', '0');

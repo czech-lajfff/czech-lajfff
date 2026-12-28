@@ -5,6 +5,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 // Historické sestavy před zobecněním návratu po E používaly značku dveří.
 const markerExit = process.argv.includes('--pred-navratem');
@@ -24,6 +25,7 @@ const browser = await launchBrowser({ longRun: true });
 try {
   console.log(describe(browser), { linked, contours, far, missing, markerExit });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
+  await installIprLodProbe(page);
   const errors = [];
   let loaded = 0, blocked = 0;
   page.on('pageerror', e => errors.push(e.message));
@@ -111,7 +113,8 @@ try {
       const range = lod.getGeometryRangeAt(lod.getGeometryIdAt(entry.ids[0]));
       const near = b.tiles.get(key).meshes;
       const ridges = [[-41.1, 29.5, 376], [-33.7, 29.6, 367.6]].map(([x, y, z]) => {
-        function has(p, start = 0, count = p.count) {
+        function has(raw, start = 0, count = raw.count) {
+          const p = window.iprLodView(raw);
           for (let i = start; i < start + count; i++) {
             if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < .18 && Math.abs(p.getY(i) - y) < .08) return true;
           }

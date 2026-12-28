@@ -7,6 +7,7 @@ import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../l
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { iprRidges } from '../lib/ipr-ridges.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const opt = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 const read = path => JSON.parse(readFileSync(path));
@@ -77,6 +78,7 @@ if (process.argv.includes('--serve')) {
 
 async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
+  await installIprLodProbe(page);
   const errors = [], statuses = [];
   let injected = false;
   page.on('pageerror', e => errors.push(e.message));
@@ -181,7 +183,7 @@ async function snapshot({ key, doors, iprRidges }) {
   const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     v => v.toString(16).padStart(2, '0')).join('');
   const range = k => lod.getGeometryRangeAt(lod.getGeometryIdAt(b.lodTiles.find(q => q.key === k).ids[0]));
-  const { position, color } = lod.geometry.attributes;
+  const position = window.iprLodView(lod.geometry.attributes.position), { color } = lod.geometry.attributes;
   for (const [k, points] of Object.entries(iprRidges)) {
     const r = range(k);
     for (const [x, y, z] of points) {
@@ -203,7 +205,7 @@ async function snapshot({ key, doors, iprRidges }) {
     if (suffix) index.set(suffix.source, suffix.start);
     return [await sha(geo.attributes.position.array), await sha(index)];
   }));
-  const far = [await sha(position.array.subarray(3*v, 3*(v+vertices))),
+  const far = [await sha(window.iprLodSlice(lod.geometry.attributes.position, v, vertices)),
     await sha(Uint32Array.from(lod.geometry.index.array.subarray(i, i+indices), id => id-v))];
   const { hash01 } = await import('/src/core/util.ts');
   const path = [[585.6,-304.65], [593.8,-312.9], [597,-315], [604,-319.7]].map(([x,z]) =>

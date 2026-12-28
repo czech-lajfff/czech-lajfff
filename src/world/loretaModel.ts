@@ -23,7 +23,7 @@ function crown(k: TowerKit, x: number, z: number, dome: XZ[], lantern: [number, 
 
 /** západní průčelí */
 function west(k: TowerKit): void {
-  const W = WEST, near = !k.lod, far = k.lod > 1, low = -k.under, cx = W.axis;
+  const W = WEST, near = !k.lod, far = k.lod > 1, low = -k.under, cx = W.axis, pane = near ? 0.115 : 0.25;
   const flat = (x: number, y0: number, y1: number, w: number, z: number, colour: string): void => { k.add(new THREE.PlaneGeometry(w, y1 - y0).translate(x, (y0 + y1) / 2, z), colour); };
   const saint = (x: number, y: number, z: number, h: number): void => { const c = (r0: number, r1: number, y0: number, y1: number, n: number): void => { k.add(new THREE.CylinderGeometry(r1, r0, y1 - y0, n, 1, true).translate(x, (y0 + y1) / 2, z), figure); }; if (!near) { c(0.42, 0.16, y, y + h, 3); return; } c(0.4, 0.27, y, y + h * 0.8, 5); c(0.2, 0.1, y + h * 0.78, y + h, 4); };
   // hmota: střední část a předsazené pavilony
@@ -33,7 +33,7 @@ function west(k: TowerKit): void {
     // edikula s oknem a křídly
     const A = AEDICULE, x = cx + e * A.x, z = W.front; k.box(x, z - 0.8, 2 * A.half, 1.6, W.eaves, A.cornice, cream); k.box(x, z - 0.7, 2 * A.half + 0.7, 2.1, A.cornice, A.top, ochre); saint(x, A.statue, z - 0.7, 1.9);
     if (!far) {
-      flat(x, A.sill, A.window, 1.35, z + 0.05, glass); if (near) { flat(x, A.sill - 0.2, A.window + 0.3, 1.8, z + 0.03, ochre); for (const s of [-1, 1]) { flat(x + s * 1.75, W.attic, A.cornice, 0.75, z + 0.06, ochre); k.box(x + s * 1.75, z - 0.6, 0.95, 1.5, A.top, A.scroll, ochre); } }
+      flat(x, A.sill, A.window, 1.35, z + pane, glass); if (near) { flat(x, A.sill - 0.2, A.window + 0.3, 1.8, z + 0.075, ochre); for (const s of [-1, 1]) { flat(x + s * 1.75, W.attic, A.cornice, 0.75, z + 0.06, ochre); k.box(x + s * 1.75, z - 0.6, 0.95, 1.5, A.top, A.scroll, ochre); } }
       for (const s of [-1, 1]) { const a = [x + s * A.half, x + s * (A.half + A.wing * 0.42), x + s * (A.half + A.wing - 1.2)], y = W.attic, q = [[a[0], y, z - 0.3], [a[2], y, z - 0.3], [a[1], y + 1.1, z - 0.3], [a[0], y + 2.9, z - 0.3]].map((v) => [...v]); quads(k, [(s > 0 ? q : [...q].reverse()).flat(), (s > 0 ? [...q].reverse() : q).flatMap(([u, v, o]) => [u, v, o - 0.5])], stone); }
     }
   }
@@ -44,7 +44,7 @@ function west(k: TowerKit): void {
       const points = (line: XZ[]): THREE.Vector2[] => line.map(([x, y]) => new THREE.Vector2(x, y)), frameShape = new THREE.Shape(points(rim)); frameShape.holes.push(new THREE.Path(points(panel))); k.add(new THREE.ShapeGeometry(frameShape).translate(cx, 0, z + 0.06), ochre); } } }
   // střední část je bílá se žlutými pilastry a poli oken, pavilony opačně
   if (!far) flat(cx, WEST.plinth, W.cornice, 2 * PAVILION.inner, W.mid + 0.02, cream);
-  if (near) { flat(cx, low, W.plinth, 2 * PAVILION.inner, W.mid + 0.025, stone); for (const e of [-1, 1]) flat(cx + e * (PAVILION.inner + PAVILION.outer) / 2, low, W.plinth, PAVILION.outer - PAVILION.inner, W.front + 0.02, stone); }
+  if (near) { flat(cx, low, W.plinth, 2 * PAVILION.inner, W.mid + 0.06, stone); for (const e of [-1, 1]) flat(cx + e * (PAVILION.inner + PAVILION.outer) / 2, low, W.plinth, PAVILION.outer - PAVILION.inner, W.front + 0.04, stone); }
   // hlavní římsa a atika
   for (const [x, w, z] of [[cx, 2 * PAVILION.inner, W.mid], ...[-1, 1].map((e) => [cx + e * (PAVILION.inner + PAVILION.outer) / 2, PAVILION.outer - PAVILION.inner, W.front])]) { k.box(x, z - 0.35, w + (x === cx ? 0 : 0.7), 1.8, W.cornice, W.eaves, ochre); if (x !== cx && !far) k.box(x, z - 0.35, w, 0.8, W.eaves, W.attic, cream); }
   if (far) return;
@@ -56,14 +56,14 @@ function west(k: TowerKit): void {
     const niche = (r: number, y0: number): THREE.Vector2[] => [[-r, y0], [r, y0], ...Array.from({ length: (near ? 8 : 4) + 1 }, (_, i) => { const a = i * Math.PI / (near ? 8 : 4); return [r * Math.cos(a), 5.4 + r * Math.sin(a)]; })].map(([u, v]) => new THREE.Vector2(u, v));
     const arch = new THREE.Shape(niche(1.4, 2.6)); arch.holes.push(new THREE.Path(niche(1.15, 2.75))); k.add(new THREE.ShapeGeometry(arch).translate(x, 0, z + 0.05), ochre);
     k.add(new THREE.RingGeometry(1, 1.25, near ? 12 : 6, 1, 0, Math.PI).translate(x, 7.3, z + 0.05), ochre); half(1, 7.3, 0.05, glass);
-    k.box(x, z + 0.4, 1.8, 0.8, low, 2.6, stone); saint(x, 2.6, z + 0.45, 2.5); if (near) { flat(x, low, W.plinth, x1 - x0, z + 0.02, stone); for (const s of [-1, 1]) saint(x + s * 0.65, 2.6, z + 0.5, 1.6); }
+    k.box(x, z + 0.4, 1.8, 0.8, low, 2.6, stone); saint(x, 2.6, z + 0.45, 2.5); if (near) { flat(x, low, W.plinth, x1 - x0, z + 0.04, stone); for (const s of [-1, 1]) saint(x + s * 0.65, 2.6, z + 0.5, 1.6); }
   }
   for (const e of [-1, 1]) {
     for (const s of SAINTS) { const p = s > PAVILION.inner, z = p ? W.front - 0.35 : W.mid - 0.1, y = p ? W.attic : W.attic + 0.1; if (!p) k.box(cx + e * s, z, 0.9, 0.7, W.eaves, y, cream); saint(cx + e * s, y, z, 1.95); }
-    for (const [list, z] of [[AXES.pavilion, W.front], [AXES.mid, W.mid]] as const) for (const s of list) { const x = cx + e * s; if (near) { flat(x, 2.85, 5.35, 1.3, z + 0.03, ochre); flat(x, 7.55, 8.8, 1.3, z + 0.03, ochre); flat(x, 5.45, 5.75, 1.5, z + 0.1, ochre); if (z === W.mid) { flat(x, W.plinth, 9.3, 1.75, z + 0.025, field); flat(x, 6.3, 7.3, 1.15, z + 0.03, cream); } } flat(x, 3, 5.2, 1.0, z + 0.06, glass); flat(x, 7.8, 8.6, 1.0, z + 0.06, glass); }
+    for (const [list, z] of [[AXES.pavilion, W.front], [AXES.mid, W.mid]] as const) for (const s of list) { const x = cx + e * s; if (near) { flat(x, 2.85, 5.35, 1.3, z + 0.075, ochre); flat(x, 7.55, 8.8, 1.3, z + 0.075, ochre); flat(x, 5.45, 5.75, 1.5, z + 0.1, ochre); if (z === W.mid) { flat(x, W.plinth, 9.3, 1.75, z + 0.035, field); flat(x, 6.3, 7.3, 1.15, z + 0.075, cream); } } flat(x, 3, 5.2, 1.0, z + pane, glass); flat(x, 7.8, 8.6, 1.0, z + pane, glass); }
     for (const [list, z] of [[AXES.pavilionPilasters, W.front], [AXES.midPilasters, W.mid]] as const) for (const s of list) { const x = cx + e * s, c = z === W.mid ? field : cream; if (near) { k.box(x, z, 0.95, 0.36, W.plinth, W.cornice, c); k.box(x, z, 1.15, 0.6, 8.8, 9.1, ochre); } else flat(x, low, W.cornice, 0.95, z + 0.06, c); }
     // boční vchody a okna nad nimi
-    { const x = cx + e * AXES.door, z = W.mid; flat(x, 0.35, 3.5, 1.35, z + 0.06, '#6b2f2c'); flat(x, 3.75, 5.2, 1.35, z + 0.06, glass); flat(x, 7.8, 8.6, 1.0, z + 0.06, glass); if (near) { flat(x, 0.2, 5.4, 1.75, z + 0.03, stone); saint(cx + e * 5.4, 3.3, z + 0.75, 2.1); k.box(cx + e * 5.4, z + 0.75, 0.9, 0.9, low, 3.3, stone); } }
+    { const x = cx + e * AXES.door, z = W.mid; flat(x, 0.35, 3.5, 1.35, z + pane + 0.01, '#6b2f2c'); flat(x, 3.75, 5.2, 1.35, z + pane, glass); flat(x, 7.8, 8.6, 1.0, z + pane, glass); if (near) { flat(x, 0.2, 5.4, 1.75, z + 0.075, stone); saint(cx + e * 5.4, 3.3, z + 0.75, 2.1); k.box(cx + e * 5.4, z + 0.75, 0.9, 0.9, low, 3.3, stone); } }
     // sloupy portálu
     if (near) for (const s of [1.35, 1.95]) k.box(cx + e * s, W.mid + 0.55 + (1.95 - s) * 0.3, 0.55, 0.9, low, 5.6, stone); else k.box(cx + e * 1.65, W.mid + 0.55, 1.1, 0.9, low, 5.6, stone);
     if (near) saint(cx + e * 1.95, 6.6, W.mid + 0.9, 2.1);

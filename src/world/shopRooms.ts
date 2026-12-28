@@ -107,6 +107,10 @@ export const DINING_PANE = -701;
 /** Vlastní tabule. Patra mají z = MODEL_PANE a y = −číslo řady.
  * Výloha používá běžný plán v z pro addShopRooms a y = MODEL_PANE − číslo pole. */
 export const MODEL_PANE = -702;
+/** Ručně barvené sklo, které má používat společné svícení jen v noční variantě. */
+export const NIGHT_MODEL_PANE = -704;
+/** Sloupec noční tabule od této hodnoty: velké řadové průčelí svítí tlumeně a jen zčásti (Buildings.ts). */
+export const SOFT_PANE = 1000;
 export const diningRoomGLSL = /* glsl */ `vec3 diningRoom(vec2 back, float inside, float r) {
   vec3 room;
   float tx = abs(fract(back.x / 1.35 + 0.5 * floor(r * 2.0)) - 0.5) * 1.35, ty = back.y;

@@ -97,7 +97,7 @@ async function snapshot(page, key) {
     const near = b.tiles.get(key).meshes.map(({ geometry: m }) => [
       m.attributes.position.array.slice(), m.index.array.slice(0, m.drawRange.count),
     ]);
-    const far = [block.geometry.attributes.position.array.slice(r.vertexStart * 3, (r.vertexStart + r.vertexCount) * 3),
+    const far = [window.iprLodSlice(block.geometry.attributes.position, r.vertexStart, r.vertexCount),
       Uint32Array.from(block.geometry.index.array.subarray(r.indexStart, r.indexStart + r.indexCount), j => j - r.vertexStart)];
     return { blind, vertices: r.vertexCount, indices: r.indexCount,
       hashes: await Promise.all([...near.flat(), ...far].map(digest)) };

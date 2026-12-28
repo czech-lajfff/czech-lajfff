@@ -100,7 +100,8 @@ try {
           if (!instance) return;
           const { mesh } = instance.batch;
           const { vertexStart, vertexCount } = mesh.getGeometryRangeAt(instance.geo);
-          const range = [vertexStart * 3, (vertexStart + vertexCount) * 3];
+          const size = mesh.geometry.attributes.color.itemSize;
+          const range = [vertexStart * size, (vertexStart + vertexCount) * size];
           const defines = mesh.material.defines;
           if (!('NIGHT_VARIANT' in defines) || ('NIGHT_ON' in defines) !== (hour !== 13)) {
             throw new Error(`${name}: chybná denní/noční varianta dávky.`);

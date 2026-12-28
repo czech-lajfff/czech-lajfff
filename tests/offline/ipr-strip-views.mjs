@@ -95,7 +95,8 @@ export function stripViews(key, terrain) {
     [486, 94, 139, [613, 24, 153], 14797],
   ] : key === '1,-1' ? [
     // Totéž svatý Kliment 531165814 (−24).
-    [545, sampleHeight(terrain, 545, -264) + 1.65, -264, [562, 15, -273], 13735],
+    // Oblouková okna, římsy a parter kasáren 386450646 přidaly 1 584 trojúhelníků, průčelí a štít sv. Josefa 651982787 dalších 40.
+    [545, sampleHeight(terrain, 545, -264) + 1.65, -264, [562, 15, -273], 15359],
   ] : key === '1,1' ? [
     // Státní opera (#1412): model nahradil 489758872 a jeho deset částí se společnými stěnami (−83).
     [812, sampleHeight(terrain, 812, 554) + 1.65, 554, [789, 37, 573], 7694],

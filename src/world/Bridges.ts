@@ -35,6 +35,7 @@ import { HLAVKUV, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSu
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
 import { prepareJiraskuv } from './jiraskuvBridge';
+import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
 import { kampaVault } from './iprCharlesProfile';
 import { KAMPA_GLSL, KAMPA_PAVING } from './kampaPaving';
 import { isKampaNorth, KAMPA_NORTH, KAMPA_RAIL, kampaNorth } from './kampaNorth';
@@ -970,7 +971,9 @@ export class Bridges {
     }
     // Obnovované cesty zpracujeme po původních, aby se stávající profily
     // ani jejich nájezdy nepřepočítávaly.
-    const routes = items.map((it, way) => ({ it, way, restoring: false }));
+    const routes = items.map((it, way) => ({ it, way, restoring: false }))
+      // sjezdy, které se dorovnávají na sousední desku, až po ní
+      .sort((a, b) => Number(DECK_JOINS.has(a.it.id)) - Number(DECK_JOINS.has(b.it.id)));
     const river = world.water.find(w => w.id === 19221) ?? null; // Vltava včetně břehů ostrovů
     const dockSite: GangwaySite = {
       bank: (x, z) => {
@@ -1257,6 +1260,9 @@ export class Bridges {
       const tunnelEnd = ringDeckEnd(it.id);
       if (malovankaDeckAxis(it.id, it.p)) for (let d = 6; d < L; d += 6) at.push(d);
       if (tunnelEnd !== undefined) for (let d = 3; d < Math.min(RING_DECK_RANGE, L); d += 3) at.push(tunnelEnd ? L - d : d);
+      const join = DECK_JOINS.get(it.id);
+      const joinAt = join && joinBreak(p, L, join);
+      if (joinAt !== undefined) at.push(joinAt);
       if (at.length) {
         p = insertAlong(p, cum, at);
         n = p.length / 2;
@@ -1365,6 +1371,7 @@ export class Bridges {
         }
       }
       stvanicka.applyProfile(it.id, p, cum, hs, heights);
+      if (join) joinDeck(p, cum, heights, join, (x, z) => this.deckAt(x, z));
       // Nevytvářet samostatné krátké desky nad terénem: volný konec musí buď dosedat na břeh,
       // nebo se skutečně napojit na jinou mostovku. Nepodepřená OSM fragmentace se zahodí.
       const floatingEnd = !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {

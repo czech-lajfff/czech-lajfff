@@ -106,7 +106,8 @@ try {
     const b = window.game.buildings;
     const near = b.tiles.get(key).meshes;
     const { mesh: lod, range } = window.iprLodBlock(key);
-    const hits = (p, start, count) => {
+    const hits = (raw, start, count) => {
+      const p = window.iprLodView(raw);
       let n = 0;
       for (let i = start; i < start + count; i++) {
         if (Math.hypot(p.getX(i) + 1646.2, p.getZ(i) + 117.3) < 0.18 && Math.abs(p.getY(i) - 57.6) < 0.08) n++;

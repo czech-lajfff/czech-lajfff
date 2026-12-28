@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 
@@ -82,6 +83,7 @@ async function recovery() {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await installIprLodProbe(page);
     const errors = [];
     let requests = 0;
     page.on('pageerror', e => errors.push(e.message));
@@ -116,7 +118,8 @@ async function recovery() {
           const meshes = b.tiles.get(key).meshes;
           const lod = b.lod[0], id = b.lodTiles.find(t => t.key === key).ids[0];
           const range = lod.getGeometryRangeAt(lod.getGeometryIdAt(id));
-          function hit(ridge, p, start, count) {
+          function hit(ridge, raw, start, count) {
+            const p = window.iprLodView(raw);
             for (let i = start; i < start + count; i++) {
               if (Math.hypot(p.getX(i) - ridge[0], p.getY(i) - ridge[1], p.getZ(i) - ridge[2]) < .08) return true;
             }

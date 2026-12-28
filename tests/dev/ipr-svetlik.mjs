@@ -8,6 +8,7 @@ import { batch } from '../../tools/ipr-3d/candidates/p1-narodni.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
+import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 
 const arg = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 const { before, trial } = JSON.parse(readFileSync(arg('geometry')));
@@ -33,7 +34,7 @@ function inspect({ key, id }) {
     });
   }
   function select(mesh, start = 0, count = mesh.geometry.index.count) {
-    const { index, attributes: { position: p } } = mesh.geometry;
+    const { index } = mesh.geometry, p = window.iprLodView(mesh.geometry.attributes.position);
     const result = [];
     for (let i = start; i < start + count; i += 3) {
       const points = [0, 1, 2].map(j => index.getX(i+j)).map(k => [p.getX(k), p.getY(k), p.getZ(k)]);
@@ -107,6 +108,7 @@ function render({ key, view: [, eye, target] }) {
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await installIprLodProbe(page);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

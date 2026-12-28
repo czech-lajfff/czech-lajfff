@@ -34,7 +34,8 @@ function windows(k: TowerKit, f: Face): void {
     if (w.kind === 'ear') { if (near) fill(k, F, [[-r - 0.55, w.y - 0.4], [r + 0.55, w.y - 0.4], [r + 0.3, w.y + 0.7], [r + 0.3, t - 1.5], [r + 0.55, t - 1.2], [r + 0.4, t - 0.4], [0.5, t + 0.4], [0.45, t + 0.75], [-0.45, t + 0.75], [-0.5, t + 0.4], [-r - 0.4, t - 0.4], [-r - 0.55, t - 1.2], [-r - 0.3, t - 1.5], [-r - 0.3, w.y + 0.7]], w.x, 0.04, trim); }
     else fill(k, F, near ? [[-r - 0.4, w.y - 0.4], [r + 0.4, w.y - 0.4], [r + 0.4, t - 0.6], [r + 0.62, t], [r + 0.55, t + 0.55], [0.6, t + 1], [-0.6, t + 1], [-r - 0.55, t + 0.55], [-r - 0.62, t], [-r - 0.4, t - 0.6]] : [[-r - 0.4, w.y - 0.4], [r + 0.4, w.y - 0.4], [r + 0.5, t + 0.6], [-r - 0.5, t + 0.6]], w.x, 0.05, frameColour);
     if (w.kind === 'red' && near) slab(k, F, w.x, w.w + 1.3, t + 0.5, t + 0.68, 0, 0.32, red);
-    if (w.kind === 'red' && w.y < 9 || w.kind === 'blind') plane(k, F, w.x, w.y, t, w.w, 0.08, c); else fill(k, F, arch(r, t - r, w.y, n), w.x, 0.08, c);
+    const out = k.lod ? 0.25 : 0.09; // v hrubší úrovni dál od rámu, jinak se vrstvy na dálku perou o hloubku
+    if (w.kind === 'red' && w.y < 9 || w.kind === 'blind') plane(k, F, w.x, w.y, t, w.w, out, c); else fill(k, F, arch(r, t - r, w.y, n), w.x, out, c);
     if (near && c === glass) { plane(k, F, w.x, w.y, t - 0.1, 0.07, 0.11, black); for (const e of [0.33, 0.64]) plane(k, F, w.x, w.y + w.h * e, w.y + w.h * e + 0.07, w.w, 0.11, black); }
   }
 }

@@ -29,7 +29,9 @@ import { RoadMaintenance } from '../activities/RoadMaintenance';
 import { Courier } from '../activities/Courier';
 import { ultraGround } from '../world/ultra/groundPatch';
 import { prepareRoads, unpackRoadsPrep, type RoadsPrep, type RoadsPrepMsg } from './roadsPrep';
-import { fetchRoadFiles, ROAD_WORKER_MS } from './roadTimeout';
+import { fetchRoadFiles, isTemporaryRoadError, ROAD_WORKER_MS } from './roadTimeout';
+import { RoadsDownloadError, retryRoads } from './roadRetry';
+import { retryDelay } from '../world/tileRetry';
 import type { RoadsWorkerProgress, RoadsWorkerReply } from './roadsWorker';
 import { fmtDate, fmtMoney, t, type TKey } from '../i18n';
 import type { Offence } from './trafficOffences';
@@ -115,7 +117,14 @@ export class RoadSystem {
     const query = new URLSearchParams(location.search);
     const file = query.has('okruh-preview') ? 'roads-okruh.bin' : 'roads.bin';
     const url = new URL(`${dataPath}${file}`, location.href).href;
-    this.ready = loadRoads(url, this.loadPerf)
+    const roadsFailed = () => this.ctx.hud.notify(t('ui.roadsFailed'), 'bad', 8000);
+    const download = retryRoads(() => loadRoads(url, this.loadPerf), (fails) => {
+      console.warn(`silniční graf se nestáhl, další pokus za ${retryDelay(fails)} ms`);
+      // hned, po čtvrtém (asi 15 s, hráč už bývá ve městě) a pak po každém pátém: hláška z načítání by jinak utekla
+      if (fails === 4 || fails % 5 === 1) roadsFailed();
+    });
+    this.downloadFailed = download.failed;
+    this.ready = download.done
       .then(async (m) => {
         // na hlavním vlákně jen obalení hotových polí, rozdělené do úloh v různých snímcích (#89)
         const lp = this.loadPerf;
@@ -205,7 +214,14 @@ export class RoadSystem {
         deps.vehicles.setParkingHeading((x, z, h) => parkingDirection(g, x, z, h));
         return g;
       })
-      .catch((e) => { console.warn('silniční graf:', (e as Error).message); return null; });
+      .catch((e) => { console.warn('silniční graf:', (e as Error).message); this.ctx.hud.notify(t('ui.roadsBroken'), 'bad', 8000); return null; });
+  }
+
+  private readonly downloadFailed: Promise<null>;
+
+  /** Graf, nebo null hned po prvním neúspěchu (`ready` čeká i na obnovu sítě). */
+  settled(): Promise<RoadGraph | null> {
+    return Promise.race([this.ready, this.downloadFailed]);
   }
 
   /**
@@ -369,9 +385,11 @@ async function loadRoads(url: string, perf: RoadSystem['loadPerf']): Promise<Roa
     perf.via = 'worker';
     return m.prep;
   }
-  if (!m.fallback) throw new Error(m.error);
+  if (!m.fallback) throw m.temporary ? new RoadsDownloadError(m.error) : new Error(m.error);
   console.warn('worker silnic:', m.error, '(příprava na hlavním vlákně)');
-  const files = await fetchRoadFiles(url);
+  const files = await fetchRoadFiles(url).catch((error: unknown) => {
+    throw isTemporaryRoadError(error) ? new RoadsDownloadError(String(error)) : error;
+  });
   perf.via = 'main';
   return prepareRoads(files);
 }

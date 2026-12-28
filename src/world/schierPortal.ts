@@ -25,7 +25,7 @@ const bow = (s: number): number => 0.58 + 0.26 * (1 - (s / BOW) ** 2);
 const LIP = 0.24;
 
 export function addSchierPortal(gb: PortalMesh, base: number, part: PortalPart): void {
-  const { surface, quad, box, lathe, block, shaft, flat } = portalParts(gb, base, A, B);
+  const { surface, quad, box, lathe, block, shaft, flat, pane: modelPane } = portalParts(gb, base, A, B);
   const arc = (t: number, r = R): [number, number] => [-r * Math.cos(t * Math.PI), SPRING + r * Math.sin(t * Math.PI)];
   /** svislý pás čela mezi dvěma polohami, o `over` před zdivem */
   const strip = (s0: number, s1: number, y0: number, y1: number, over = 0) =>
@@ -195,7 +195,8 @@ export function addSchierPortal(gb: PortalMesh, base: number, part: PortalPart):
   gb.setColor(PLASTER); surface('plain');
   for (const f of [-1, 1]) box(Math.min(f * DOOR, f * (DOOR - 0.2)), Math.max(f * DOOR, f * (DOOR - 0.2)), SLAB, DOOR_TOP - 0.22, 0, DOOR_OUT, false);
   box(-DOOR, DOOR, DOOR_TOP - 0.22, DOOR_TOP, 0, DOOR_OUT); box(-DOOR - 0.06, DOOR + 0.06, DOOR_TOP, DOOR_TOP + 0.08, 0, DOOR_OUT + 0.08);
-  gb.setColor(GLASS); surface(); flat(-DOOR + 0.2, DOOR - 0.2, SLAB, DOOR_TOP - 0.22, DOOR_OUT - 0.07);
+  gb.setColor(GLASS); surface();
+  modelPane(1, 4, 2*DOOR, () => flat(-DOOR + 0.2, DOOR - 0.2, SLAB, DOOR_TOP - 0.22, DOOR_OUT - 0.07));
   gb.setColor(SASH);
   const pane = (s0: number, s1: number, y0: number, y1: number) => box(s0, s1, y0, y1, DOOR_OUT - 0.07, DOOR_OUT - 0.03, false);
   pane(-0.035, 0.035, SLAB, DOOR_TOP - 0.22); pane(-0.52, 0.52, SLAB, SLAB + 0.35); pane(-0.52, 0.52, DOOR_TOP - 0.9, DOOR_TOP - 0.82);

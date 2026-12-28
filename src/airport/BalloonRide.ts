@@ -62,6 +62,14 @@ interface Flight {
   heading: number;
   landingTarget: LandingSpot | null;
   landingSearch: number;
+  /** u okraje mapy se nenašlo nic volného; pilot se vrací dovnitř, dokud místo nenajde */
+  inward?: boolean;
+}
+
+/** bod 500 m od okraje směrem do středu mapy; dost daleko, aby koš cestou neklesal */
+function towardCentre(from: { x: number; z: number }, b: BalloonBounds): LandingSpot {
+  const dx = (b.minX + b.maxX) / 2 - from.x, dz = (b.minZ + b.maxZ) / 2 - from.z, d = Math.hypot(dx, dz) || 1;
+  return { x: from.x + dx / d * 500, z: from.z + dz / d * 500 };
 }
 
 /** Herní balón: pilot řídí výšku, koš nese vítr a přistává na volném místě před hranicí mapy. */
@@ -416,8 +424,12 @@ export class BalloonRide {
       const target = flight.landingTarget;
       if (this.isSafeLandingSpot(before.x, before.z)) flight.landingTarget = { x: before.x, z: before.z };
       else if (!target || Math.hypot(target.x - before.x, target.z - before.z) > 80 || !this.isSafeLandingSpot(target.x, target.z)) {
-        flight.landingTarget = this.findLandingTarget(before.x, before.z, wind.x, wind.y, wind.z)
-          ?? this.findOpenSpotNear(before.x, before.z, Math.min(160, Math.max(48, balloonSecondsToMapEdge(state, wind.x, wind.y, wind.z, bounds) * Math.max(0.1, wind.z))));
+        const edge = balloonSecondsToMapEdge(state, wind.x, wind.y, wind.z, bounds);
+        const found = this.findLandingTarget(before.x, before.z, wind.x, wind.y, wind.z)
+          ?? this.findOpenSpotNear(before.x, before.z, Math.min(160, Math.max(48, edge * Math.max(0.1, wind.z))));
+        // Přitisknutý k okraji by balon bez volné plochy v dosahu stál na místě, dokud se nezmění vítr.
+        flight.inward ||= !found && edge <= 1;
+        flight.landingTarget = found ?? (flight.inward ? towardCentre(before, bounds) : null);
       }
     }
     flight.state = stepBalloonApproach(before, state, flight.landingTarget, dt, wind.z);

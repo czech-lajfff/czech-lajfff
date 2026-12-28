@@ -57,7 +57,8 @@ try {
     const { mesh: lod, range } = window.iprLodBlock(key);
     const meshes = b.tiles.get(key).meshes;
     const ridges = [[-972.4, 33.6, 621.3], [-970.3, 33.6, 668.5]].map(([x, y, z]) => {
-      const has = (p, start = 0, count = p.count) => {
+      const has = (raw, start = 0, count = raw.count) => {
+        const p = window.iprLodView(raw);
         for (let i = start; i < start + count; i++) {
           if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < .18 && Math.abs(p.getY(i) - y) < .08) return true;
         }

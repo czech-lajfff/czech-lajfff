@@ -32,16 +32,32 @@ export function rasterRings(rings, bbox, cell, nx, nz, fn) {
   }
   const ix0 = Math.max(0, Math.floor((x0 - X0) / cell)), ix1 = Math.min(nx - 1, Math.ceil((x1 - X0) / cell));
   const iz0 = Math.max(0, Math.floor((z0 - Z0) / cell)), iz1 = Math.min(nz - 1, Math.ceil((z1 - Z0) / cell));
-  const xs = [];
+  // Hrany podle prvního řádku, kterého se týkají (s rezervou řádku; přesnou podmínku ověří smyčka). Řádek pak
+  // prochází jen hrany ve své výšce: řeka má tisíce vrcholů a tisíce řádků.
+  const starts = [];
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const zi = r[i + 1], zj = r[j + 1];
+      if (zi === zj) continue;
+      const first = Math.max(iz0, Math.floor((Math.min(zi, zj) - Z0) / cell - 0.5));
+      const last = Math.min(iz1, Math.ceil((Math.max(zi, zj) - Z0) / cell - 0.5));
+      if (first <= last) (starts[first - iz0] ??= []).push({ x: r[i], z: zi, xj: r[j], zj, last });
+    }
+  }
+  const xs = [], active = [];
   for (let iz = iz0; iz <= iz1; iz++) {
     const z = Z0 + (iz + 0.5) * cell;
     xs.length = 0;
-    for (const r of rings) {
-      for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-        const zi = r[i + 1], zj = r[j + 1];
-        if ((zi > z) !== (zj > z)) xs.push(r[i] + ((z - zi) / (zj - zi)) * (r[j] - r[i]));
-      }
+    const added = starts[iz - iz0];
+    if (added) for (const e of added) active.push(e);
+    let kept = 0;
+    for (let n = 0; n < active.length; n++) {
+      const e = active[n];
+      if (e.last < iz) continue;
+      active[kept++] = e;
+      if ((e.z > z) !== (e.zj > z)) xs.push(e.x + ((z - e.z) / (e.zj - e.z)) * (e.xj - e.x));
     }
+    active.length = kept;
     xs.sort((p, q) => p - q);
     for (let k = 0; k + 1 < xs.length; k += 2) {
       const a0 = Math.max(ix0, Math.ceil((xs[k] - X0) / cell - 0.5));

@@ -49,7 +49,7 @@ import { bodyOf, distinguishNeighbours, generatePerson, raiseHood, type CrowdOri
 import { needsRedress, outOfView, wornFor } from '../people/wardrobe';
 import { COVERS_HAIR, WET, type Occasion } from '../people/wear';
 import { pedOccasion } from './occasions';
-import { MARKET_SQUARES, atBonfire, festiveParty } from '../people/festive';
+import { MARKET_SQUARES, atBonfire, costumeHeads, festiveParty } from '../people/festive';
 import { seasonalCarry, type Carried } from './seasonalCarry';
 import { STATE, type PersonState } from '../people/rig';
 import { ultraPeople } from '../people/ultra/ultraFlag';
@@ -1272,6 +1272,7 @@ export class Pedestrians {
     if (this.timer <= 0 && this.dress) { this.timer = this.dress.jumped ? 0.3 : 1.5; this.redress(); this.spawnTick(); }
     if (this.rebuildQueue.length) this.rebuildStep();
     else if (this.pending.length) this.prebuild();
+    else if (this.view.people.prepareCostume(costumeHeads(this.ctx.time.today.m, this.ctx.time.today.d))) { /* jedna maska za snímek */ }
     else if (this.dress && this.sampled < HAIR_SAMPLES) this.view.people.prepareLook(generatePerson(this.sampled++ * 7919 + 13, this.dress, undefined, this.sampled % 2 ? 'local' : 'centre'));
     const { player, collision } = this.ctx;
     const pp = player.pos;

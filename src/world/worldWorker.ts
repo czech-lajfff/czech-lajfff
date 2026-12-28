@@ -1,5 +1,6 @@
 import { theatreTop } from './vinohradyPlan';
 import { florencTop } from './florencMuseumPlan';
+import { josephAnnex } from './republicSquare';
 import { tollhouseOverview } from './tollhousePlan';
 import { BURGRAVE, BURGRAVE_RIDGE } from './vysehradBurgrave';
 import { PRACHARNA, POWDER_RIDGE } from './pracharna';
@@ -64,7 +65,7 @@ import { farWoodsMessage, plantFar } from './farWoods';
 import { plantTile, treesAshore } from './planting';
 import { plantingHeight } from './streetLevels';
 import { geoTransfer, iprLodReserve, type ToWorker, type FromWorker, type GroundTex, type TileExtras } from './workerProtocol';
-import { fitIprRoof, fitRidgeRoofs, iprCollisionTop } from './iprRoof';
+import { fitIprRoof, fitRidgeRoofs, iprCollisionTop, iprSurveyTop } from './iprRoof';
 import { iprLodAdditions, lodBuildingIds } from './iprLodAdditions';
 import { MARKET_STEP, validMarket, JOSEFOV_STEP, JOSEFOV_BLOCK, NERUDOVA_COURT, courtFootprints, validCourts } from './iprLodGroups';
 import { collectIprLodNeighbours, DORFLER, HERZOG, KOLOWRAT, VACLAVSKE } from './iprLodSeams';
@@ -135,6 +136,8 @@ async function tileRails(key: string): Promise<RailRec[]> {
 const dropped = new Set<string>();
 const incompatibleIpr = new Set<string>();
 let ipr: IprTileCache<Map<number, PlacedBuilding>>;
+/** Zaměřené plochy dlaždice bez usazení (`buildingIprLoader` s otiskem podkladu OSM). */
+let iprFaces: (tx: number, tz: number) => Promise<Map<number, IprFace[]> | null>;
 /** Koleje sousedů, do kterých přesahují silnice dlaždice: nezávisle na pořadí načítání, jen z dlaždic s tramvají. */
 async function loadEdgeRails(t: TileData): Promise<void> {
   const wanted = edgeTileKeys(t.roads, t.tx, t.tz, manifest.tileSize).filter((key) => tramTiles.has(key) && worldTileKeys.has(key));
@@ -184,6 +187,13 @@ const roofDist = (tx: number, tz: number) =>
   roofPos ? tileDistance(tx, tz, manifest.tileSize, roofPos.x, roofPos.z) : Infinity;
 const wantNear = (tx: number, tz: number, current = false) => nearRoofs(roofLevel, roofDist(tx, tz), current);
 const wantLod = () => lodRoofs(roofLevel);
+/**
+ * Usazení střech IPR je drahé (hlavní část startu na telefonu): nízký detail ho vyžádá jen dlaždicím,
+ * které je budou kreslit; společná střecha potřebuje obě poloviny.
+ */
+const wantFit = (tx: number, tz: number) => !roofPos || wantNear(tx, tz) || wantLod() || !!memberOf(tx, tz);
+/** dlaždice, jejichž usazení nízký detail vynechal (jiné se po zvýšení detailu nevyžadují) */
+const skippedFit = new Set<string>();
 /** střechy IPR pro LOD0 podle detailu (undefined = náhradní geometrie z OSM) */
 const nearRoofMap = <T>(tx: number, tz: number, roofs: T | undefined, current?: boolean) =>
   roofs && wantNear(tx, tz, current) ? roofs : undefined;
@@ -213,6 +223,7 @@ function setRoofHeights(heights: RoofHeights | null | 'wait'): void {
 function withRoofHeights<T extends { id: number; h: number; p: ArrayLike<number>; fixedTop?: true; rise?: number; roofColour?: RoofColour }>(buildings: T[]): T[] {
   applyRoofHeights(buildings, roofHeights, terrain.waterLevelAsl, heightBefore);
   setCanopyHeights(buildings);
+  for (const b of buildings) if (josephAnnex(b)) b.h = 10.5;
   return buildings;
 }
 
@@ -482,12 +493,14 @@ function setupIpr(terrainSha: string | null): void {
   courtOutlines = undefined;
   lodIds = undefined;
   const load = buildingIprLoader(dataUrl, terrain.waterLevelAsl, terrainSha);
+  iprFaces = (tx, tz) => load(tx, tz, async () => {
+    const file = tileFile(tx, tz);
+    if (!iprSources.has(file)) await readIprTile(file);
+    return iprSources.get(file)!.sha;
+  });
   ipr = new IprTileCache(async (tx, tz) => {
     const file = tileFile(tx, tz);
-    const selected = await load(tx, tz, async () => {
-      if (!iprSources.has(file)) await readIprTile(file);
-      return iprSources.get(file)!.sha;
-    });
+    const selected = await iprFaces(tx, tz);
     if (!selected) return null;
     const result = new Map<number, PlacedBuilding>();
     const records = iprSources.get(file)!.buildings;
@@ -585,6 +598,7 @@ function refreshIprGeometry(tx: number, tz: number, roofs: Map<number, PlacedBui
  */
 function syncRoofDetail(): void {
   if (!ipr || !manifest) return;
+  requestSkippedRoofs();
   for (const key of new Set([...nearIpr.keys(), ...lodWinged.keys()])) {
     if (roofStuck.has(key)) { roofRecheck.delete(key); continue; }
     if (pendingIpr.has(key) || roofSwaps >= ROOF_SWAPS) { roofDirty = true; continue; }
@@ -616,6 +630,16 @@ function syncRoofDetail(): void {
       resolve();
       afterRoofSwap();
     } });
+  }
+}
+
+/** Usazení vynechané nízkým detailem dopočítat po přiblížení nebo zvýšení detailu; dorazí jako pozdní IPR. */
+function requestSkippedRoofs(): void {
+  for (const key of skippedFit) {
+    const [tx, tz] = key.split(',').map(Number);
+    if (!(wantLod() || (tiles.has(key) && wantNear(tx, tz)))) continue;
+    skippedFit.delete(key);
+    if (!ipr.hasRequested(tx, tz) && !incompatibleIpr.has(key)) void ipr.request(tx, tz);
   }
 }
 
@@ -721,7 +745,11 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     const { infos, placed, signs, occupied } = placeBuildings(t);
     const houseNumbers = t.houseNumbers && placeHouseNumbers(t.houseNumbers, placed, { signs, occupied });
     // Pomalé čtení jiné dlaždice může obsadit frontu IPR i po načtení místního podkladu.
-    if (withIpr) await waitForIpr(ipr.request(tx, tz));
+    // Bez usazení (nízký detail, dlaždice v dálce) stačí zaměřené plochy pro výšku kolizí.
+    let survey: Map<number, IprFace[]> | null = null;
+    if (withIpr && !wantFit(tx, tz)) skippedFit.add(key);
+    if (withIpr) await waitForIpr(wantFit(tx, tz) ? ipr.request(tx, tz)
+      : iprFaces(tx, tz).then(faces => { survey = faces; }, () => {}));
     // Při prvním přiblížení může být LOD1 právě na cestě do scény.
     // Nestavět v tom případě LOD0 dvakrát, počkat níže na potvrzení výměny.
     const roofs = source?.compatible ? ipr.get(tx, tz) : undefined;
@@ -813,7 +841,10 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     placed.forEach((b, i) => {
       const roof = latest?.get(b.rec.id)?.iprRoof;
       // střecha bez stěn: podlaha i sloupky v kolizích končí na okapu, ne na hřebeni
-      const top = b.canopyPosts ? canopyEave({ ...b, iprRoof: roof }) : roof && iprCollisionTop(roof, infos[i * 2 + 1]);
+      const faces = roof || isCastle(b.rec.id) || isHiddenBuilding(b.rec) || isChurchBuilding(b.rec) || b.rec.minH
+        ? undefined : (survey as Map<number, IprFace[]> | null)?.get(b.rec.id);
+      const top = b.canopyPosts ? canopyEave({ ...b, iprRoof: roof })
+        : roof ? iprCollisionTop(roof, infos[i * 2 + 1]) : faces && iprSurveyTop(faces, infos[i * 2 + 1]);
       if (top !== undefined) raised.push(i, top);
     });
     const iprTops = raised.length ? Float32Array.from(raised) : undefined;
@@ -939,7 +970,9 @@ async function loadFar(overviewPx: number): Promise<void> {
   // Vedlejší oddíl smí otevřít až loadTile, nikoliv přehled celého města.
   const surveys = lod.tiles.filter(({ tx, tz }) => {
     const file = tileFile(tx, tz);
-    return isIprBuildingTile(file) && !Object.hasOwn(catalogParts, file);
+    if (!isIprBuildingTile(file) || Object.hasOwn(catalogParts, file)) return false;
+    if (!wantFit(tx, tz)) skippedFit.add(tileKey(tx, tz));
+    return wantFit(tx, tz);
   });
   const firstSurveys = Promise.all(surveys.map(({ tx, tz }) => ipr.request(tx, tz)));
   // přehledová textura celého města, zahrady přijdou až po startu

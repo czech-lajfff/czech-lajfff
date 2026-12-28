@@ -21,6 +21,9 @@ function block(k: TowerKit, x: number, z: number, w: number, d: number, top: num
   k.box(x, z, w + 0.6, d + 0.6, top - 0.65, top, ivory);
 }
 
+/** v hrubší úrovni hloubka na dálku centimetry nerozliší, okna tam od stěny odstoupí dál */
+const lift = (k: TowerKit): number => (k.lod ? 0.2 : 0);
+
 // Jednostranný profil v líci průčelí. U lunety má svislé ostění i půlkruhový záklenek.
 function panel(k: TowerKit, x: number, z: number, y: number, w: number, h: number, colour: string) {
   const shape = new THREE.Shape();
@@ -29,10 +32,10 @@ function panel(k: TowerKit, x: number, z: number, y: number, w: number, h: numbe
   shape.lineTo(w / 2, h);
   shape.absarc(0, h, w / 2, 0, Math.PI, false);
   shape.closePath();
-  k.add(new THREE.ShapeGeometry(shape, k.lod ? (w > 3 ? 5 : 4) : w > 3 ? 12 : 9).rotateY(Math.PI).translate(x, y, z), colour);
+  k.add(new THREE.ShapeGeometry(shape, k.lod ? (w > 3 ? 5 : 4) : w > 3 ? 12 : 9).rotateY(Math.PI).translate(x, y, z - lift(k)), colour);
 }
 
-const rear = (k: TowerKit, x: number, z: number, y: number, w: number, h: number): void => { k.add(new THREE.PlaneGeometry(w, h).translate(x, y + h / 2, z), glass); };
+const rear = (k: TowerKit, x: number, z: number, y: number, w: number, h: number): void => { k.add(new THREE.PlaneGeometry(w, h).translate(x, y + h / 2, z + lift(k)), glass); };
 
 /** Kruhová dvorana za štítem s rizalitem ke kolejím podle modelu IPR a leteckých snímků: tambur s pásem oken, vpředu uťatý průčelím, a taškový kužel až ke štítu. */
 export const DOME = { z: -3.3, r: 14, eave: 22.5, over: 14.6, top: 30, cut: -9.5, wing: 6.3, wingEave: 16.9, wingRidge: 19.6, back: 13.9 } as const;
@@ -54,7 +57,7 @@ function dome(k: TowerKit, gable: number): void {
   for (let i = 0; i < n; i++) {
     const a = T[i], b = T[i + 1], band = (o: number[], q: number, y0: number, y1: number, m = 0) => { const s = a + (b - a) * m, e = b - (b - a) * m; o.push(...P(s, q, y0), ...P(s, q, y1), ...P(e, q, y1), ...P(s, q, y0), ...P(e, q, y1), ...P(e, q, y0)); };
     band(drum, r, 11.9, eave); band(drum, over - 0.15, eave - 0.5, eave);
-    if (k.lod < 2) band(panes, r + 0.06, 19.7, 21.3, 0.12);
+    if (k.lod < 2) band(panes, r + 0.06 + lift(k), 19.7, 21.3, 0.12);
     cone.push(...P(a, over, eave), ...P(a, 0, top), ...P(b, over, eave));
   }
   const rim = domeFront(gable, k.lod ? 1 : 2, k.lod === 2 ? 2 : 4), H = (q: number) => top - (top - eave) * q / over;
@@ -112,7 +115,7 @@ export function fantaStation(k: TowerKit) {
           // zadní strana ke kolejím; přízemí kryje střecha 1. nástupiště
           for (const y of low ? [9.6] : [9.6, 13.6, 17.8]) rear(k, x + u, z + d / 2 + 0.05, y, 1.5, 2.3);
         }
-      if (k.lod < 2 && !low) for (let v = -9; v <= 9; v += 4.5) for (const y of [3, 9.6, 13.6, 17.8]) k.add(new THREE.PlaneGeometry(1.5, 2.3).rotateY(sign * Math.PI / 2).translate(x + sign * (w / 2 + 0.05), y + 1.15, v), glass);
+      if (k.lod < 2 && !low) for (let v = -9; v <= 9; v += 4.5) for (const y of [3, 9.6, 13.6, 17.8]) k.add(new THREE.PlaneGeometry(1.5, 2.3).rotateY(sign * Math.PI / 2).translate(x + sign * (w / 2 + 0.05 + lift(k)), y + 1.15, v), glass);
     }
     // střešní nástavba uprostřed pavilonu a nárožní věž se stanem
     k.box(sign * 88.2, 0.6, 9.6, 8.8, 27, 29.9, ivory);
@@ -144,8 +147,8 @@ export function fantaStation(k: TowerKit) {
   );
   k.box(0, front + 0.4, 3.2, 0.7, 25, 28.5, ivory);
   panel(k, 0, front - 0.08, 5.6, 22.7, 3.8, ivory);
-  panel(k, 0, front - 0.12, 5.8, 22, 3.5, stone);
-  panel(k, 0, front - 0.17, 6.2, 17.8, 3.2, glass);
+  panel(k, 0, front - (k.lod ? 0.32 : 0.12), 5.8, 22, 3.5, stone);
+  panel(k, 0, front - (k.lod ? 0.55 : 0.17), 6.2, 17.8, 3.2, glass);
   if (k.lod < 2) {
     // Radiální spáry archivolty, jemné vodorovné příčle a hlavice baldachýnu.
     if (!k.lod) {
@@ -167,7 +170,7 @@ export function fantaStation(k: TowerKit) {
     }
     for (let i = -2; i <= 2; i++) {
       const x = i * 3.5;
-      k.box(x, front - 0.24, 0.26, 0.14, 6.2, 9.4 + Math.sqrt(8.9 ** 2 - x * x), copper);
+      k.box(x, front - (k.lod ? 0.8 : 0.24), 0.26, 0.14, 6.2, 9.4 + Math.sqrt(8.9 ** 2 - x * x), copper);
       k.box(x, front - 0.02, 2.9, 0.45, 0, 5.6, glass);
     }
     for (const e of [-1, 1]) {

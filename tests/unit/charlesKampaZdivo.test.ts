@@ -11,6 +11,7 @@ import { nearestOnDeck, type StairRun } from '../../src/world/charlesLayout';
 import { readRiver } from '../../tools/lib/river-files.mjs';
 import { preparedTest } from '../lib/preparedTest';
 import { areaOf, worldNear } from '../lib/worldNear';
+import { readComponent } from '../../src/world/halfArray';
 
 const WALL = new THREE.Color('#70665a'), PAVING = new THREE.Color('#a39b90'), TREAD = new THREE.Color('#6e655a');
 
@@ -49,7 +50,8 @@ function hitFace(mesh: THREE.BatchedMesh, from: THREE.Vector3, dir: THREE.Vector
 
 function faceColor(mesh: THREE.BatchedMesh, hit: THREE.Intersection) {
   const color = mesh.geometry.getAttribute('color');
-  return new THREE.Color(color.getX(hit.face!.a), color.getY(hit.face!.a), color.getZ(hit.face!.a));
+  const [r, g, b] = [0, 1, 2].map((k) => readComponent(color, hit.face!.a, k));
+  return new THREE.Color(r, g, b);
 }
 
 function hitColor(mesh: THREE.BatchedMesh, from: THREE.Vector3, dir: THREE.Vector3) {

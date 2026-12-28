@@ -168,18 +168,35 @@ const VERGE = 2.5;
 /** Výška, na které stojí strom: u ulice nad zemí její povrch, jinde zem. */
 export function plantingHeight(t: Grid, roads: readonly Pick<RoadRec, 'id' | 'p' | 'w' | 'bridge' | 'tunnel'>[], rect: { minX: number; minZ: number; maxX: number; maxZ: number }, ground: (x: number, z: number) => number, levels = STREET_LEVELS): (x: number, z: number) => number {
   const street = streetHeights(t, rect, levels), near = street ? roads.flatMap(({ id, p, w, bridge, tunnel }) => { const h = !bridge && !tunnel && !ownHeight(id, levels) && street(id); return h ? [{ p, r: w / 2 + VERGE, h }] : []; }) : [];
-  return near.length ? (x, z) => {
-    let y = ground(x, z);
-    for (const { p, r, h } of near) for (let k = 0; k + 3 < p.length; k += 2) {
-      // strom mimo obdélník úseku rozšířený o dosah: levnější než vzdálenost, volá se po desetitisících
-      const ax = p[k], az = p[k + 1], bx = p[k + 2], bz = p[k + 3], m = r + 1e-6;
-      if ((ax < bx ? x < ax - m || x > bx + m : x < bx - m || x > ax + m) || (az < bz ? z < az - m || z > bz + m : z < bz - m || z > az + m)) continue;
+  if (!near.length) return ground;
+  // Volá se po desetitisících (sklon v parku = 4 dotazy na bod): úseky v mřížce, dotaz projde jen ty ve své buňce.
+  const cells = new Map<number, number[]>(), cell = (v: number) => Math.floor(v / PLANT_CELL), key = (i: number, j: number) => i * 65536 + j;
+  near.forEach(({ p, r }, road) => {
+    const m = r + 1e-6;
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const i1 = cell(Math.max(p[k], p[k + 2]) + m), j1 = cell(Math.max(p[k + 1], p[k + 3]) + m);
+      for (let i = cell(Math.min(p[k], p[k + 2]) - m); i <= i1; i++) for (let j = cell(Math.min(p[k + 1], p[k + 3]) - m); j <= j1; j++) {
+        let list = cells.get(key(i, j));
+        if (!list) cells.set(key(i, j), list = []);
+        list.push(road, k);
+      }
+    }
+  });
+  return (x, z) => {
+    let y = ground(x, z), hit = -1;
+    const list = cells.get(key(cell(x), cell(z)));
+    if (list) for (let n = 0; n < list.length; n += 2) {
+      // z každé cesty stačí první zasažený úsek; úseky jedné cesty jdou v seznamu za sebou
+      if (list[n] === hit) continue;
+      const { p, r, h } = near[list[n]], k = list[n + 1];
       const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], u = Math.max(0, Math.min(1, ((x - p[k]) * dx + (z - p[k + 1]) * dz) / (dx * dx + dz * dz || 1)));
-      if (Math.hypot(p[k] + dx * u - x, p[k + 1] + dz * u - z) < r) { y = Math.max(y, h(x, z)); break; }
+      if (Math.hypot(p[k] + dx * u - x, p[k + 1] + dz * u - z) < r) { y = Math.max(y, h(x, z)); hit = list[n]; }
     }
     return y;
-  } : ground;
+  };
 }
+/** buňka mřížky úseků pro `plantingHeight` (m) */
+const PLANT_CELL = 16;
 
 /** Výřez terénu, na jehož uzlech leží ulice: podle něj navazuje předmostí Štefánikova mostu, které je vlastní deskou. */
 export function streetField(t: TerrainData, rect: { minX: number; minZ: number; maxX: number; maxZ: number }, nodes = STREET_LEVELS.upper): TerrainData {

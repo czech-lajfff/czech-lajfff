@@ -69,4 +69,26 @@ describe('custody restoration', () => {
     // přednost: F „začít rvačku“ s chodcem blíž než dveře vstup nepřebije
     expect(offerInteraction.mock.calls.map(([o]) => [o.key, o.priority])).toEqual([['KeyF', true]]);
   });
+  it.each(['už stojí uvnitř', 'interiér se teprve připravuje'])('převoz po načtení nezmizí, když člověk vešel do dveří (%s)', async (kind) => {
+    const active = createCustodyCase({ wantedLevel: 4, severity: 'serious' }, empty, Date.now());
+    const site = { kind: 'police' as const, id: active.stationId ?? 'p', name: 'stanice', x: 0, z: 0, door: [0, 0], drive: [0, 0] };
+    const interiors = {
+      scene: kind === 'už stojí uvnitř' ? {} : null as object | null,
+      current: null as { type: string } | null,
+      entering: kind !== 'už stojí uvnitř',
+      get busy() { return !!this.scene || this.entering; },
+      exit: vi.fn(async () => { interiors.scene = null; }),
+      enter: vi.fn(() => { expect(interiors.busy).toBe(false); }),
+    };
+    const w = instance(); Object.assign(w.custody, { state: { ...empty, active }, interiors, policeSites: async () => [site] });
+    expect(w.custody.restoreAfterLoad()).toBe(true);
+    if (interiors.entering) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(interiors.enter).not.toHaveBeenCalled();
+      Object.assign(interiors, { entering: false, scene: {} });
+    }
+    await vi.waitFor(() => expect(interiors.enter).toHaveBeenCalledOnce());
+    expect(interiors.exit).toHaveBeenCalledOnce();
+    expect(interiors.enter.mock.calls[0]![0 as never]).toBe('police-station');
+  });
 });

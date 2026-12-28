@@ -219,6 +219,16 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 .novinky h3 { margin-top: 1.3em; }
 .novinky h3 + ul { margin-top: .35em; }
 .novinky .zpet { margin-top: 3em; }
+.text .projekty, .text .odkazy-projektu { list-style: none; padding: 0; }
+.text .projekty > li { margin-top: 1.6rem; padding-top: 1.1rem; border-top: 1px solid #c3cad8; }
+.projekty { overflow-wrap: anywhere; }
+.text .upozorneni { margin-top: 2.4rem; padding-top: 1.2rem; border-top: 1px solid #c3cad8; }
+.text .projekty h3 { margin: 0; }
+.projekty p { margin: .35rem 0 0; }
+.text .odkazy-projektu { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0 0; }
+.text .odkazy-projektu li { margin: 0; }
+.text .odkazy-projektu a { display: block; padding: .3rem .9rem; border: 2px solid var(--inkoust); border-radius: 99px; text-decoration: none; font-weight: 600; }
+.text .odkazy-projektu a:hover { background: var(--inkoust); color: var(--snih); }
 .prehled { --cela: #1c2547; --jednodussi: #7484bd; --zbytek: #d3d9e6; max-width: calc(62rem + 2 * var(--okraj)); }
 .prehled .zpet { margin-top: 3em; }
 .prehled section { margin-top: clamp(48px, 7vw, 88px); }

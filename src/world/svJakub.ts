@@ -87,7 +87,7 @@ function opening(k: TowerKit, x: number, z: number, y: number, w: number, h: num
     k.add(new THREE.ShapeGeometry(shape).translate(0, base, offset).rotateY(turn).translate(x, y, z), tint);
   };
   if (k.lod === 0) panel(w + 0.34, h + 0.32, rise + 0.08, -0.13, 0.035, LIGHT);
-  panel(w, h, rise, 0, 0.055, color);
+  panel(w, h, rise, 0, k.lod ? 0.255 : 0.075, color);
 }
 
 /** Kruhové okno v kamenném prstenci; turn otáčí líc z +z. */
@@ -96,7 +96,7 @@ function oculus(k: TowerKit, x: number, z: number, y: number, r: number, turn: n
   const disc = (radius: number, offset: number, tint: string) => k.add(new THREE.CircleGeometry(radius, k.lod ? 6 : 10)
     .scale(1.18, 1, 1).translate(0, 0, offset).rotateY(turn).translate(x, y, z), tint);
   if (k.lod === 0) disc(r + 0.3, 0.05, LIGHT);
-  disc(r, 0.08, DARK);
+  disc(r, k.lod ? 0.28 : 0.09, DARK);
 }
 
 /** Lomená slepá arkáda: plochý stín v líci stěny. */

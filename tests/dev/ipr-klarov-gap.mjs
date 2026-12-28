@@ -54,7 +54,7 @@ try {
     // Svislý paprsek přes přivrácené horní trojúhelníky. Stěna svislý paprsek
     // nekryje ani v testu, ani z horní kamery.
     function roofAt(geometry, start, end, x, z) {
-      const { position: p } = geometry.attributes;
+      const p = window.iprLodView(geometry.attributes.position);
       const ix = geometry.index.array;
       let top = null;
       for (let i = start; i < end; i += 3) {
@@ -77,7 +77,8 @@ try {
       const absolute = y => y === null ? null : y + terrain.waterLevelAsl;
       return { x, z, lod0: absolute(surfaces.length ? Math.max(...surfaces) : null), lod1: absolute(far) };
     });
-    function has(p, start, count, [x, y, z]) {
+    function has(raw, start, count, [x, y, z]) {
+      const p = window.iprLodView(raw);
       for (let i = start; i < start + count; i++) {
         if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < .18 && Math.abs(p.getY(i) - y) < .08) return true;
       }
@@ -92,7 +93,7 @@ try {
     // U čísla 567 vykáže řez přesně v rovině OSM hrany nekrytou výšku,
     // ačkoli ji zakrývá přivrácená geometrie v těsném okolí téže hrany.
     const { Ray, Vector3 } = await import('/node_modules/.vite/deps/three.js');
-    const { position } = mesh.geometry.attributes;
+    const position = window.iprLodView(mesh.geometry.attributes.position);
     const index = mesh.geometry.index.array;
     const direction = new Vector3(.6124594363, 0, .7905020170);
     const origin = new Vector3(), v0 = new Vector3(), v1 = new Vector3(), v2 = new Vector3(), hit = new Vector3();
