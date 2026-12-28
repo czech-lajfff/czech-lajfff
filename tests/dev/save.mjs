@@ -47,22 +47,28 @@ const boot = async () => {
   await ev(() => { window.notes = []; window.game.hud.notify = text => window.notes.push(text); });
   return { label, newOffered: !!fresh };
 };
+// Hra čte klávesy až v dalším snímku. Na pomalém stroji by čekající stisk otevřel nebo zavřel telefon
+// až po následujícím kroku, proto po každém stisku počkat na výsledný stav.
+const phoneKey = async (open) => {
+  await page.keyboard.press('KeyP');
+  await page.waitForFunction((open) => window.game.phone.open === open, open);
+};
 const savePhone = async () => {
-  await page.keyboard.press('KeyP');
+  await phoneKey(true);
   await page.click('[data-a="save"]');
-  await page.keyboard.press('KeyP');
+  await phoneKey(false);
 };
 
 const askReset = async () => {
   await ev(() => { window.notes = []; });
-  await page.keyboard.press('KeyP');
+  await phoneKey(true);
   await page.click('[data-a="credits"]');
   await page.click('[data-a="reset"]');
 };
 const resetPhone = async () => {
   await askReset();
   await page.click('[data-a="resetYes"]');
-  await page.keyboard.press('KeyP');
+  await phoneKey(false);
 };
 const heldSave = () => ev(() => localStorage.getItem('prague-life-save'));
 
@@ -170,7 +176,7 @@ const kept = await heldSave();
 check('otázka před smazáním: výchozí volba je nemazat', kept !== null && await ev(() => document.activeElement?.dataset.a === 'credits'));
 await page.keyboard.press('Enter');
 check('zrušení uložení zachová', await heldSave() === kept && !!await page.$('#phone [data-a="reset"]'));
-await page.keyboard.press('KeyP');
+await phoneKey(false);
 check('gamepad: A na výchozí volbě nemaže, B se vrátí domů', await ev(async () => {
   const { padNavigate } = await import('/src/ui/a11y.ts');
   const g = window.game, el = document.querySelector('#phone'), before = localStorage.getItem('prague-life-save');
@@ -185,7 +191,7 @@ check('gamepad: A na výchozí volbě nemaže, B se vrátí domů', await ev(asy
 await askReset();
 await page.keyboard.press('ArrowRight');
 await page.keyboard.press('Enter');
-await page.keyboard.press('KeyP');
+await phoneKey(false);
 check('potvrzen úspěšný výmaz', await ev(() => window.notes.some(n => n.includes('postup smazán'))));
 await reload();
 const s2 = { label: await page.textContent('#start-btn'), saved: await ev(() => localStorage.getItem('prague-life-save')) };

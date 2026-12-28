@@ -3,6 +3,12 @@
  * (foot | car | transit | flight | indoor). Plochy jsou bez obrysu a stejně tmavé, čitelné na světlém nebi i v noci.
  */
 #hud { position: fixed; inset: 0; pointer-events: none; --edge: 1.125rem; --map: 13.25rem; }
+/* od startu do prvního snímku simulace (core/Game.ts) */
+body.awaiting-frame :is(#hud, #touch) { visibility: hidden; }
+/* Hláška jen při dlouhém čekání: opacity běží v kompozitoru i se zaseknutým hlavním vláknem (setTimeout by nepomohl). */
+#arriving { display: none; position: fixed; left: 50%; bottom: calc(var(--edge, 1.125rem) + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 7px 14px 8px; border-radius: var(--r2); background: var(--panel); color: var(--text); font-size: 1rem; white-space: nowrap; pointer-events: none; z-index: 4; }
+body.awaiting-frame #arriving { display: block; animation: arriving .15s ease-in .4s both; }
+@keyframes arriving { from { opacity: 0; } to { opacity: 1; } }
 #hud [hidden] { display: none; }
 #hud-top-left { position: absolute; top: var(--edge); left: var(--edge); display: grid; gap: var(--s2); justify-items: start; }
 #hud-top-right { position: absolute; top: var(--edge); right: var(--edge); display: grid; gap: var(--s2); justify-items: end; max-width: 21.25rem; text-align: end; }

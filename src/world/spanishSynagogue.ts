@@ -5,7 +5,7 @@ import type { Plane } from './josefovPlan';
 import { mass } from './josefovSynagogues';
 
 const plaster = '#eae4d8', stone = '#dcd4c5', sill = '#8f887c', ochre = '#d9ae78', bronze = '#5c5750', shaft = '#8e8379';
-const glass = '#33332f', copperRoof = '#73857e', copper = '#6e9a80';
+const glass = '#4a4c47', copperRoof = '#73857e', copper = '#6e9a80';
 const BODY: readonly (readonly [readonly number[], readonly Plane[]])[] = [
   [[-5.75, 11.4, -5.5, -11.3, 5.25, -11.4, 5.75, -7.6, 5.75, 11.4], [[-5.75, 11.4, -5.5, -11.3, 18.9, 0.7], [5.75, 11.4, 5.75, -11.4, 18.9, 0.7], [5.75, 10.7, -5.75, 10.7, 18.9, 0.69]]],
   [[-11.1, 5.5, -11.05, -5.65, -5.4, -5.7, -5.4, 5.5], [[-11.1, 5.5, -5.4, 5.5, 15.5, 0.5], [-11.05, -5.65, -5.4, -5.7, 15.4, 0.5]]],
@@ -131,6 +131,13 @@ export function spanishSynagogue(k: TowerKit): void {
   if (!k.lod) {
     // cimbuří bočního pole a obou nižších křídel, sdružené okno vyššího křídla a portál nižšího
     merlons(-11.0, 5.6, -11.0, 11.6, 15.6); merlons(-15, 10.75, -11.1, 10.95, 11.3); merlons(-15.02, 4.8, -15.02, 10.7, 11.3); merlons(-19.2, 11, -15, 11.1, 5.9); merlons(-19.25, 4.9, -19.25, 11, 5.9);
+    // líce vyššího levého křídla: sokl se stejným pásem stone jako hlavní průčelí, tenká římsa stone pod cimbuřím a menší přízemní okno
+    const wx0 = -14.99, wz0 = 10.64, wx1 = -11.07, wz1 = 10.89, wLen = Math.hypot(wx1 - wx0, wz1 - wz0), wYaw = -Math.atan2(wz1 - wz0, wx1 - wx0);
+    const wX = (wx0 + wx1) / 2, wZ = (wz0 + wz1) / 2, wNx = -(wz1 - wz0) / wLen, wNz = (wx1 - wx0) / wLen;
+    const wBand = (y: number, h: number, color: string, off = 0.03) => k.add(new THREE.PlaneGeometry(wLen, h).rotateY(wYaw).translate(wX + wNx * off, y, wZ + wNz * off), color);
+    const wLedge = (y0: number, y1: number, color: string, proj: number) => k.add(new THREE.BoxGeometry(wLen, y1 - y0, proj * 2).rotateY(wYaw).translate(wX, (y0 + y1) / 2, wZ), color);
+    wBand(0.8, 1.06, stone); wLedge(1.46, 1.62, stone, 0.13); wLedge(11.08, 11.28, stone, 0.1);
+    windowAt(-13, 1.78, 10.86, 0.57, 2.06);
     panel(-13, 8.7, 10.9, 1.9, 2.1, stone); for (const o of [-0.42, 0.42]) windowAt(-13 + o, 7.9, 10.93, 0.27, 1);
     windowAt(-17.1, 0.1, 11.06, 0.95, 2.5, 0, ochre);
   }

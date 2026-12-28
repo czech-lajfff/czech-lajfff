@@ -27,12 +27,12 @@ it('nástup není možný před časem, po pěti minutách ani o polední přest
 describe('koupení prohlídky celou cestou z dialogu', () => {
   const purchase = async (date: Day, hour: number) => {
     const x = 100, z = 200;
-    const dialog = vi.fn(), spend = vi.fn(() => true), enter = vi.fn(), notify = vi.fn(), coin = vi.fn();
+    const dialog = vi.fn(), spend = vi.fn(() => true), enter = vi.fn((...args: unknown[]) => (args[6] as { afterEnter(): void }).afterEnter()), notify = vi.fn(), coin = vi.fn();
     const ctx = {
       canTravel: true,
       player: { pos: { x, z } },
       hud: { dialog, notify },
-      economy: { spend },
+      economy: { spend, canSpend: () => true },
       audio: { coin },
       deps: { interiors: { enter } },
     };
@@ -48,8 +48,8 @@ describe('koupení prohlídky celou cestou z dialogu', () => {
     const options = dialog.mock.calls[0][2] as Array<{ label: string; action: () => Promise<void> }>;
     expect(options).toHaveLength(1);
     await options[0].action();
-    expect(spend).toHaveBeenCalledWith(CASEMATES_PRICE, t('cas.name'));
-    expect(enter).toHaveBeenCalledWith('casemates', t('cas.name'), x, z, 1);
+    expect(spend).toHaveBeenCalledWith(CASEMATES_PRICE, t('cas.name'), true);
+    expect(enter).toHaveBeenCalledWith('casemates', t('cas.name'), x, z, 1, undefined, expect.anything());
     expect(notify).not.toHaveBeenCalled();
     expect(coin).toHaveBeenCalledTimes(1);
   };

@@ -8,7 +8,7 @@ export class MuseumDesk {
 
   constructor(private readonly ctx: GameCtx) {}
 
-  open(near: () => boolean, enter: () => void): void {
+  open(near: () => boolean, enter: (afterEnter?: () => void) => void): void {
     const { ctx } = this;
     const hours = museumHours(ctx.time.today);
     const freeDay = () => museumFreeDay(ctx.gameMode, ctx.time.today);
@@ -32,8 +32,8 @@ export class MuseumDesk {
     if (current === 'pass' || current === 'free') opts.push({ label: t('museum.enter'), action: () => {
       if (!allowed()) return;
       if (admission() !== current) { this.open(near, enter); return; }
-      if (current === 'pass') this.pass = null;
-      enter();
+      // Vstupenka se spotřebuje až uvnitř.
+      enter(current === 'pass' ? () => { this.pass = null; } : undefined);
     } });
     ctx.hud.dialog(t('museum.nm'), `<p>${t(current !== 'closed' ? 'museum.open' : hours ? 'museum.closed' : 'museum.holiday')}</p>
       <p>${t(freeDay() ? 'museum.freeDay' : 'museum.offer', { price })}</p>${owns() ? `<p>${t('museum.owned')}</p>` : ''}`, opts);
@@ -41,7 +41,7 @@ export class MuseumDesk {
 }
 
 /** Jednorázová vstupenka z místní pokladny se použije hned u dveří. */
-export function galleryDesk(ctx: GameCtx, near: () => boolean, enter: () => void): void {
+export function galleryDesk(ctx: GameCtx, near: () => boolean, enter: (afterEnter?: () => void) => void): void {
   if (!ctx.canTravel || !near()) return;
   const admission = () => {
     const a = galleryAdmission(ctx.time.today);
@@ -54,8 +54,11 @@ export function galleryDesk(ctx: GameCtx, near: () => boolean, enter: () => void
       if (!ctx.canTravel || !near()) return;
       const current = admission();
       if (!current || current.price !== a.price) { galleryDesk(ctx, near, enter); return; }
-      if (current.price && !ctx.economy.spend(current.price, t('museum.galleryTicket'))) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
-      if (current.price) ctx.audio.coin();
-      enter();
+      if (current.price && !ctx.economy.canSpend(current.price)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
+      // Vstupné až uvnitř: po nezdařené přípravě galerie hráč neplatí.
+      enter(current.price ? () => {
+        ctx.economy.spend(current.price, t('museum.galleryTicket'), true);
+        ctx.audio.coin();
+      } : undefined);
     } }] : []);
 }

@@ -67,6 +67,12 @@ export function lowerAfterFailure(s: Settings, failure: StartRecord | null, reco
   return { settings: { ...applyPreset(s, to), qualityChosen: false }, from: failure.level === to ? current : failure.level, to, own: once ? graphicsOf(s) : null };
 }
 
+/**
+ * Nový hráč si grafiku ještě nevybral a nic se neukládá, takže snížení je vždy jen náhrada za předvolbu: záznam startu si
+ * ji ponese v `own` a spadne-li i náhrada, příště se jde ještě níž místo zpátky na předvolbu.
+ */
+export const unsavedLowering = (l: Lowering, preset: Settings): Lowering => ({ ...l, own: l.own ?? graphicsOf(preset) });
+
 /** náhlé konce v Ultra a úroveň, která místo ní zůstává, dokud ji člověk znovu nezapne */
 export interface Falls { times: readonly number[]; hold: Quality | null }
 export const NO_FALLS: Falls = { times: [], hold: null };

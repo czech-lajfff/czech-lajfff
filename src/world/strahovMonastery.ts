@@ -182,10 +182,16 @@ export function strahovMonastery(k: TowerKit): void {
   { const C = CHAPEL; profile(k, C.x, C.z, near ? C.dome : [C.dome[0], C.dome[1], C.dome[3], C.dome[4]], green, near ? 8 : 6); octa(k, C.x, C.z, C.lantern[0], C.lantern[1], C.lantern[0], C.lantern[2], near ? stone : green, near ? 8 : 4); profile(k, C.x, C.z, near ? C.cap : [C.cap[0], C.cap[4]], green, near ? 8 : 4); if (near) tip(k, C.x, C.z, C.ball, C.tip, 0.2); }
 }
 
+/** dvory a kouty sevřené zdmi (x0, z0, x1, z1 v rámci kláštera): rajský dvůr, druhý dvůr a dvě kapsy u křídel (#1620) */
+const SEALED = [[-28.5, -5.5, 0.5, 22.5], [-62.5, -1.5, -45.5, 20.5], [-62.5, -16.5, -55.5, -10.5], [51.5, 12.5, 60.5, 28.5]];
+
 // Samotné úsečky nezabrání návratu dovnitř křídla přes freeSpot. Místo nich
 // zaregistrujeme tytéž uzavřené obrysy i s vnitřkem. Průjezd a oba dvory zůstanou volné.
 export function addStrahovCollision(collision: Collision, site: TowerSite, kit: TowerKit, origin: number) {
   const [x, z] = site.c, c = Math.cos(site.a), s = Math.sin(site.a);
+  for (const [x0, z0, x1, z1] of SEALED) {
+    collision.addSealed([[x0, z0], [x1, z0], [x1, z1], [x0, z1]].flatMap(([u, v]) => [x + u * c - v * s, z + u * s + v * c]));
+  }
   collision.addTile(site.key, kit.walls.map(({ p, top }) => {
     const ring = new Float32Array(p.length);
     for (let i = 0; i < p.length; i += 2) {

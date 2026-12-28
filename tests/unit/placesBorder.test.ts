@@ -29,6 +29,7 @@ function build(order: string[], blocked = false, moves?: [Door | null, Door, boo
   const ctx = { collision, world: { tiles: new Map() }, scene: new Scene(), player: { pos: new Vector3(), mode: 'foot' } } as unknown as GameCtx;
   const places = new Places(ctx, { custom: new Map() } as unknown as Interiors, buildings as unknown as Buildings,
     { manifest: {}, onTileLoaded: added, onTileUnloaded: [] } as unknown as WorldStream);
+  places.checkRadius = Infinity; // hráč stojí v počátku, dveře dlaždic jsou kilometry daleko
   places.onDoorMoved.push((from, to) => moves?.push([from, to, places.doors.includes(to) && !places.doors.includes(from!)]));
   for (const key of order) {
     loaded.push(key);
@@ -119,5 +120,51 @@ describe('změna kolizí od lodí', () => {
     while (places.pendingDoorChecks) places.update(0);
     expect(botel()).toEqual(before);
     delete TILES['9,4'];
+  });
+});
+
+describe('ověřování dveří jen v okolí hráče', () => {
+  const tile = () => {
+    TILES['9,4'] = { x: 9, buildings: [box(3, 4700, 2200, 4720, 2220)], pois: [{ id: 21, k: 'pub', x: 4702, z: 2222 }] };
+    const places = build(['9,4']);
+    places.checkRadius = 200;
+    delete TILES['9,4'];
+    const pos = (places as unknown as { ctx: GameCtx }).ctx.player.pos;
+    return { places, pos, door: () => places.doors.find((d) => d.poi === 21)! };
+  };
+  it('vzdálené dveře čekají a po rychlém přesunu se ověří hned', () => {
+    const { places, pos, door } = tile();
+    for (let i = 0; i < 10; i++) places.update(1 / 60);
+    expect(places.settled(door())).toBe(false);
+    expect(places.pendingDoorChecks).toBe(0);
+    pos.set(door().x + 20, 0, door().z); // mimo dosah interakce, o hodiny se test nestará
+    expect(places.pendingDoorChecks).toBe(1);
+    for (let i = 0; i < 20 && !places.settled(door()); i++) places.update(1 / 60); // 1 ms na snímek
+    expect(places.settled(door())).toBe(true);
+  });
+  it('vrtulník najde dveře ověřené dřív, než k nim doletí', () => {
+    const { places, pos, door } = tile();
+    const { x, z } = door();
+    let distance = 600;
+    for (; distance > 20 && !places.settled(door()); distance--) { // 60 m/s při 60 snímcích
+      pos.set(x - distance, 0, z);
+      places.update(1 / 60);
+    }
+    expect(distance).toBeGreaterThan(150);
+  });
+  it('vyžádané dveře se ověří i mimo dosah', () => {
+    const { places, door } = tile();
+    places.verify(door());
+    expect(places.pendingDoorChecks).toBe(1);
+    for (let i = 0; i < 20 && !places.settled(door()); i++) places.update(1 / 60); // 1 ms na snímek
+    expect(places.settled(door())).toBe(true);
+  });
+  it('uvolněná dlaždice si své kontroly odnese', () => {
+    const { places } = tile();
+    const inner = places as unknown as { checks: unknown[]; inCourt: unknown[]; removeTile(key: string): void };
+    expect(inner.checks.length).toBe(1);
+    inner.removeTile('9,4');
+    expect(inner.checks.length + inner.inCourt.length).toBe(0);
+    expect(places.doors).toEqual([]);
   });
 });

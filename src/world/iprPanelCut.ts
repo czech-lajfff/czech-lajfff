@@ -152,8 +152,9 @@ function append(mesh: Triangle[], path: Path, height: (p: Pair) => number, facad
 }
 
 export function roofNormal([a, b, c]: Triangle): RoofPoint {
-  const u = b.map((v, i) => v - a[i]), v = c.map((w, i) => w - a[i]);
-  return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  // rozepsané po složkách: volá se statisíckrát, map by pokaždé zakládal pole i funkci
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
 }
 
 export interface Wing {

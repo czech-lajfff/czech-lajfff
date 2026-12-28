@@ -357,11 +357,17 @@ export class LandmarkBatches {
     for (const kind of Object.keys(size) as SurfaceKind[]) this.batch(kind).reserve(...size[kind]);
   }
 
+  /** po načtení: dávky na skutečnou velikost (ColorBatch.trim) */
+  trim(): void {
+    for (const b of this.all) b.trim();
+    for (const b of this.linked) b.trim();
+  }
+
   /** vymění geometrii nehybné památky za jinou se stejnými úrovněmi; záznam (viditelnost, předání do Ultra) zůstává */
   replace(e: LandmarkEntry, obj: THREE.Object3D, lods: THREE.Object3D[]): void {
     const next = this.add(obj, lods);
     this.withLod.splice(this.withLod.indexOf(next), 1);
-    for (const s of e.slots) for (const li of s.inst) if (li) li.batch.setVisible(li.id, false);
+    for (const s of e.slots) for (const li of s.inst) if (li) li.batch.deleteGeometry(li.geo);
     e.slots.splice(0, e.slots.length, ...next.slots);
     (e as { radius: number }).radius = next.radius;
     e.center.copy(next.center);
@@ -753,6 +759,9 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
       else for (const wall of k.walls) {
         const p = wall.p, n = p.length / 2;
         const wx = (i: number) => x + p[i * 2] * c - p[i * 2 + 1] * s, wz = (i: number) => z + p[i * 2] * s + p[i * 2 + 1] * c;
+        // Vnitřek zdí je hmota jako u domu, jinak by ho hledání volného místa nabídlo k výstupu (#1620).
+        const ring = Array.from({ length: n }, (_, i) => [wx(i), wz(i)]).flat();
+        collision.addSolidFootprint(`landmark:${t.key}`, ring, origin - k.under, origin + wall.top);
         for (let i = 0; i < n; i++) {
           // Společnou hranu kaple už dodává východní část z dlaždice.
           if (t.key === 'betlemskaKaple' && i === CHAPEL_JOIN) continue;

@@ -189,23 +189,40 @@ const SeenKind = { tram: 0, train: 1, platform: 2 } as const;
 type SeenKind = typeof SeenKind[keyof typeof SeenKind];
 
 /** Tramvaje, trolejbusy, autobusy, vlaky a přívozy po trasách z GTFS, lanovka na Petřín, zastávky, nástup a jízda. */
+/** jak daleko zpět se hledá stejný vrchol: navazující dílek pásu ho má nejvýš o dva trojúhelníky dřív */
+const RECENT = 8;
+
 /**
  * Dlaždice kolejových pásů v úsporném zápisu (24 B na vrchol místo 36): normála v Int8, barva v Uint16. Obě mají čtyři
- * složky, aby byl krok násobkem čtyř (ANGLE na Metalu jiné kroky převádí do další kopie); alfa je 1.
+ * složky, aby byl krok násobkem čtyř (ANGLE na Metalu jiné kroky převádí do další kopie); alfa je 1. Shodné vrcholy
+ * sousedních trojúhelníků jsou uložené jednou a trojúhelníky na ně ukazují indexem: karta kreslí totéž v polovině paměti.
  */
 export function trackGeometry(b: { pos: number[]; nor: number[]; col: number[] }): THREE.BufferGeometry {
-  const n = b.pos.length / 3, normal = new Int8Array(n * 4), color = new Uint16Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    for (let k = 0; k < 3; k++) {
-      normal[i * 4 + k] = Math.round(b.nor[i * 3 + k] * 127);
-      color[i * 4 + k] = Math.round(b.col[i * 3 + k] * 65535);
+  const { pos, nor, col } = b, n = pos.length / 3;
+  const position = new Float32Array(n * 3), normal = new Int8Array(n * 4), color = new Uint16Array(n * 4), index = new Uint32Array(n);
+  let count = 0;
+  for (let i = 0, v = 0; i < n; i++, v += 3) {
+    const x = Math.fround(pos[v]), y = Math.fround(pos[v + 1]), z = Math.fround(pos[v + 2]);
+    const r = Math.round(col[v] * 65535), gr = Math.round(col[v + 1] * 65535), bl = Math.round(col[v + 2] * 65535);
+    const nx = Math.round(nor[v] * 127), ny = Math.round(nor[v + 1] * 127), nz = Math.round(nor[v + 2] * 127);
+    let same = -1;
+    for (let j = count - 1, end = Math.max(0, count - RECENT); j >= end; j--) {
+      const p = j * 3, q = j * 4;
+      if (position[p + 2] === z && position[p] === x && position[p + 1] === y && color[q] === r && color[q + 1] === gr && color[q + 2] === bl &&
+          normal[q] === nx && normal[q + 1] === ny && normal[q + 2] === nz) { same = j; break; }
     }
-    color[i * 4 + 3] = 65535;
+    if (same >= 0) { index[i] = same; continue; }
+    const p = count * 3, q = count * 4;
+    position[p] = x; position[p + 1] = y; position[p + 2] = z;
+    color[q] = r; color[q + 1] = gr; color[q + 2] = bl; color[q + 3] = 65535;
+    normal[q] = nx; normal[q + 1] = ny; normal[q + 2] = nz;
+    index[i] = count++;
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
-  g.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
+  g.setAttribute('position', new THREE.BufferAttribute(position.slice(0, count * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal.slice(0, count * 4), 4, true));
+  g.setAttribute('color', new THREE.BufferAttribute(color.slice(0, count * 4), 4, true));
+  g.setIndex(new THREE.BufferAttribute(count > 65535 ? index : new Uint16Array(index), 1));
   g.computeBoundingSphere();
   return g;
 }
@@ -2323,6 +2340,8 @@ class LineSignAtlas {
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    // Atlas se kreslí jednou: po nahrání na kartu je plátno (kolem 20 MB) zbytečné. Po ztrátě kontextu se stránka načítá znovu.
+    tex.onUpdate = () => { canvas.width = canvas.height = 0; };
     this.material = new THREE.MeshBasicMaterial({ map: tex });
   }
 

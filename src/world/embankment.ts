@@ -19,7 +19,7 @@ import { ultraMode } from '../render/ultraMode';
 import { loadLate } from '../core/loadLate';
 import { quayField } from './quayCut';
 import { PALACKEHO_FRAME } from './palackehoLayout';
-import { linesNear, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
+import { hasLinesNear, linesNear, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
 import { CROWN_ABOVE, liftQuayStreet, quayCrown, quayRuns, RAMP, streetWall, type Crown } from './quayCrown';
 import type { AreaRec, TerrainData } from '../data/types';
 import { pointInRing } from '../core/util';
@@ -210,6 +210,8 @@ function smichovWall(
 /** Celý počet opakování textury, který je v každém měřítku nábřeží i násobkem délky kamene v Ultra (1,15 a 0,92 m): vzhled se zkrácením nezmění. */
 export const UV_WRAP = 460;
 
+const DEFAULT_UV = [.1, .2, .1, .2, .1, .2, .1, .2];
+
 /** Jeden indexový buffer. Úseky zdi a koruny jsou na začátku, kovová výplň a sloupky na konci. */
 function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
@@ -217,10 +219,18 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
   const walls: Seg[] = [], lights: { x: number; y: number; z: number; style: LampStyle; yaw: number }[] = [];
   const quad = (p: [P, P, P, P], color: THREE.Color, indices = idx, tex?: number[]) => {
     const i = pos.length / 3;
-    for (const v of p) { pos.push(...v); colors.push(color.r, color.g, color.b); }
+    const p0 = p[0], p1 = p[1], p2 = p[2], p3 = p[3];
+    const cr = color.r, cg = color.g, cb = color.b;
+    pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
+    colors.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
     // staničení má tisíce opakování a ve 32 bitech by z něj na pixel zbylo pár kroků, proto se zkrátí o násobek UV_WRAP
-    const t = tex ?? [.1, .2, .1, .2, .1, .2, .1, .2], u = Math.floor(Math.min(t[0], t[2], t[4], t[6]) / UV_WRAP) * UV_WRAP;
-    for (let k = 0; k < 8; k += 2) uv.push(t[k] - u, t[k + 1]);
+    const t = tex ?? DEFAULT_UV;
+    const u0 = t[0], u1 = t[2], u2 = t[4], u3 = t[6];
+    let minU = u0 < u1 ? u0 : u1;
+    if (u2 < minU) minU = u2;
+    if (u3 < minU) minU = u3;
+    const u = Math.floor(minU / UV_WRAP) * UV_WRAP;
+    uv.push(u0 - u, t[1], u1 - u, t[3], u2 - u, t[5], u3 - u, t[7]);
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   };
   const face = new THREE.Color(0x918675), cap = new THREE.Color(0xab9f8c), iron = new THREE.Color(0x42544b);
@@ -416,11 +426,17 @@ export class Embankments {
   private rebuild: (key: string) => void = () => {};
   private cell(x: number, z: number) { return x * 65536 + z; }
   private addFloor(tri: Triangle, key: string, cells: Set<number>) {
-    const xs = tri.map(p => Math.floor(p[0] / 16)), zs = tri.map(p => Math.floor(p[2] / 16));
-    for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let z = Math.min(...zs); z <= Math.max(...zs); z++) {
+    const x0 = Math.floor(tri[0][0] / 16), x1 = Math.floor(tri[1][0] / 16), x2 = Math.floor(tri[2][0] / 16);
+    const z0 = Math.floor(tri[0][2] / 16), z1 = Math.floor(tri[1][2] / 16), z2 = Math.floor(tri[2][2] / 16);
+    const minX = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+    const maxX = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+    const minZ = z0 < z1 ? (z0 < z2 ? z0 : z2) : (z1 < z2 ? z1 : z2);
+    const maxZ = z0 > z1 ? (z0 > z2 ? z0 : z2) : (z1 > z2 ? z1 : z2);
+    for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
       const cell = this.cell(x, z); cells.add(cell);
-      if (!this.floors.has(cell)) this.floors.set(cell, []);
-      this.floors.get(cell)!.push({ key, tri });
+      let bucket = this.floors.get(cell);
+      if (!bucket) { bucket = []; this.floors.set(cell, bucket); }
+      bucket.push({ key, tri });
     }
   }
   readonly group = new THREE.Group();
@@ -447,7 +463,12 @@ export class Embankments {
       remove: () => this.use(null),
     });
     const gates = col.bridges.quayGates ?? [], frames = gateFrames(tiles.values(), gates);
-    const around = (key: string) => { const [x, z] = key.split(',').map(Number); return Array.from({ length: 9 }, (_, i) => tileKey(x - 1 + i % 3, z - 1 + Math.floor(i / 3))); };
+    const around = (key: string) => {
+      const c = key.indexOf(','), x = Number(key.slice(0, c)), z = Number(key.slice(c + 1));
+      const out: string[] = [];
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) out.push(tileKey(x + dx, z + dz));
+      return out;
+    };
     const build = (key: string, spans: Span[]) => {
       const cells = new Set<number>(), streets = around(key).flatMap((k) => this.streets.get(k) ?? []);
       const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, tri => this.addFloor(tri, key, cells));
@@ -472,7 +493,7 @@ export class Embankments {
       if (spans) { build(key, spans); this.life.load(key, spans); }
       // hotový soused neznal ulice této dlaždice: přestaví se, jen když k jeho zdi dosáhnou
       if (lines?.length) for (const k of around(key)) {
-        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => linesNear([lines], a, b, width).length)) this.stale.add(k);
+        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([lines], a, b, width))) this.stale.add(k);
       }
     });
     this.rebuild = (key) => { drop(key); build(key, tiles.get(key)!); };

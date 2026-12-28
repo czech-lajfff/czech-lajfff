@@ -142,6 +142,10 @@ export interface ReportInput {
   errors: readonly LoggedError[];
 }
 
+/** Úroveň do hlášení; v režimu Auto i s použitými stupni (čísla podle AUTO_STEPS), bez nich nejde poznat, co se kreslilo. */
+export const qualityLine = (quality: string, auto: boolean, taken: readonly number[]): string =>
+  auto ? `${quality}, auto [${taken.join(', ')}]` : quality;
+
 export function buildId(doc: Document = document): string {
   return doc.querySelector<HTMLMetaElement>('meta[name="build"]')?.content ?? '';
 }

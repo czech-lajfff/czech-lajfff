@@ -20,7 +20,7 @@ function accept(kind: 'van' | 'ebike' | 'car', id = 5) {
   const start = vi.fn((_kind: string, _offer: { limit: number }, _hooks?: unknown, _resume?: Record<string, number>) => true);
   const missions = { ratings: {}, current: { id: 'courier:1' }, busy: () => false, start, refreshTarget: vi.fn(), expire: vi.fn(), radio: { send: vi.fn() } };
   const courier = new Courier(ctx, { current: { kind, pos: { x: 0, y: 0, z: 0 }, heading: 0 }, vehicles: [], addVehicle: vi.fn() } as unknown as VehicleManager, phone as unknown as Phone, vi.fn(),
-    missions as unknown as RoadMissions, () => ({ routeXZ: () => ({ length: 900 }) }) as unknown as RoadGraph, {} as PeopleRenderer, { doors: [] } as unknown as Places);
+    missions as unknown as RoadMissions, () => ({ routeXZ: () => ({ length: 900 }) }) as unknown as RoadGraph, {} as PeopleRenderer, { doors: [], settled: () => true } as unknown as Places);
   const place = (x: number, z: number, label: string) => ({ x, z, label }), groceries = kind === 'van';
   courier.accept({ id, shop: place(100, 0, 'Výdej'), drop: place(600, 0, 'A'), extra: [place(900, 500, 'B'), place(-800, 200, 'C')], groceries, basket: false });
   const stops = () => [courier.order!, ...(courier as unknown as { pending: NonNullable<Courier['order']>[] }).pending];

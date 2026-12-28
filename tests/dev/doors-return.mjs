@@ -134,6 +134,7 @@ try {
       // Bez vykreslování lze mezi snímky zpracovat více kroků stejné fronty.
       g.world.update(cx, cz, 30);
       const until = performance.now() + 30;
+      g.places.checkRadius = Infinity;
       while (g.places.pendingDoorChecks && performance.now() < until) g.places.processChecks();
       return g.world.tiles.has(key) && g.world.isAreaLoaded(cx, cz, 600) && g.world.pendingApply === 0 &&
         g.world.lodDone && g.buildings.tiles.has(key) && !g.terrain.uploading && !g.places.pendingDoorChecks;
@@ -207,6 +208,7 @@ try {
       // Bez vykreslování lze mezi snímky zpracovat více kroků stejné fronty.
       g.world.update(x, z, 30);
       const until = performance.now() + 30;
+      g.places.checkRadius = Infinity;
       while (g.places.pendingDoorChecks && performance.now() < until) g.places.processChecks();
       return g.world.tiles.has(key) && g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 &&
         g.world.lodDone && g.buildings.tiles.has(key) && !g.terrain.uploading && !g.places.pendingDoorChecks;

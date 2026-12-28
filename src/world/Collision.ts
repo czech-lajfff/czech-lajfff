@@ -707,6 +707,10 @@ export class Collision {
     this.footprints.add(key, { info: { rec, base: bottom, top }, bottom }, ...bboxOf(rec.p));
   }
 
+  /** uzavřené dvory: chodit se v nich dá, ale nevede z nich cesta ven, proto nejsou cílem přemístění */
+  private sealed: ArrayLike<number>[] = [];
+  addSealed(ring: ArrayLike<number>): void { this.sealed.push(ring); }
+
   /** značka stavu kolizí: `resolve(…, until)` pak nevidí stěny přidané později */
   mark(): number { return this.segCount; }
 
@@ -1142,7 +1146,8 @@ export class Collision {
       const { y, water } = this.groundAt(px, pz);
       // inside v úrovni těla (+0,5 m): pod nízkou částí budovy (podloubí, viadukt, spodní hrana 2 m nad zemí) by hráč
       // stál hlavou v konstrukci
-      return !water && !this.inside(px, pz, y + 0.5) && !this.resolve(px, pz, r, y).hit;
+      return !water && !this.inside(px, pz, y + 0.5) && !this.sealed.some((ring) => pointInRing(px, pz, ring))
+        && !this.resolve(px, pz, r, y).hit;
     };
     if (ok(x, z)) return { x, z };
     for (let d = 2; d <= maxR; d += 2) {

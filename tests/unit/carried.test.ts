@@ -11,6 +11,7 @@ import { plainColor } from '../../src/people/bib';
 import { JOINT, JOINT_STRIDE, PART, PALETTE_SIZE, STATE } from '../../src/people/rig';
 import { setUltraPeople } from '../../src/people/ultra/ultraFlag';
 import { linear } from '../../src/people/okLab';
+import { RIG_SCALE } from '../../src/people/peopleGeometry';
 
 const summer = { temp: 27, month: 7 };
 const tourists = Array.from({ length: 1500 }, (_, i) => generatePerson(i + 1, summer, undefined, 'local', 'tourist'));
@@ -145,7 +146,7 @@ describe('taška, pokrývka hlavy a vzor jednoduché postavy v Ultra', () => {
     // síť čte přímo z dávky: vrcholy vlasů v kresleném rozsahu
     const hairOf = (geometry: number) => {
       const { vertexStart: from, vertexCount: n } = people.mesh.getGeometryRangeAt(geometry)!, { position, aRig } = people.mesh.geometry.attributes, out: number[] = [];
-      for (let i = from; i < from + n; i++) if (Math.round(aRig.getY(i)) === PART.HAIR) out.push(position.getX(i), position.getY(i), position.getZ(i));
+      for (let i = from; i < from + n; i++) if (Math.round(aRig.getY(i) / RIG_SCALE[1]) === PART.HAIR) out.push(position.getX(i), position.getY(i), position.getZ(i));
       return out;
     };
     try {

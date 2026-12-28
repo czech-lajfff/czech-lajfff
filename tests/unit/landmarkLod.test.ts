@@ -26,6 +26,28 @@ describe('LandmarkBatches', () => {
 
   const inst = (e: LandmarkEntry, b: ColorBatch, level = 0) => e.slots.find((s) => s.inst[0]?.batch === b || s.inst[level]?.batch === b)!.inst[level]!;
 
+  it('po oříznutí zabírá dávka jen obsazené místo, smazaná geometrie místo uvolní a další přidání projde', () => {
+    const batch = new ColorBatch(new THREE.MeshStandardMaterial({ vertexColors: true }), { name: 't', vertices: 32 });
+    const box = () => new THREE.BoxGeometry(1, 1, 1);
+    const ids = Array.from({ length: 6 }, (_, i) => batch.addGeometry(box().translate(i * 3, 0, 0)));
+    ids.forEach((g) => batch.addInstance(g));
+    const size = () => batch.mesh.geometry.attributes.position.count;
+    expect(size()).toBe(256);
+    batch.trim();
+    expect(size()).toBe(Math.ceil(6 * 24 * (1 + 1 / 16)));
+    batch.deleteGeometry(ids[0]);
+    batch.trim();
+    expect(size()).toBe(Math.ceil(5 * 24 * (1 + 1 / 16)));
+    // poslední kvádr se po zhuštění posunul na místo smazaného, jeho vrcholy zůstaly
+    const last = batch.mesh.getBoundingBoxAt(ids[5], new THREE.Box3())!;
+    const range = batch.mesh.getGeometryRangeAt(ids[5])!;
+    expect(range.vertexStart).toBe(4 * 24);
+    expect(batch.mesh.geometry.attributes.position.getX(range.vertexStart)).toBeGreaterThanOrEqual(last.min.x);
+    expect(batch.mesh.geometry.attributes.position.getX(range.vertexStart)).toBeLessThanOrEqual(last.max.x);
+    for (let i = 0; i < 4; i++) batch.add(box());
+    expect(size()).toBeLessThan(2 * 9 * 24);
+  });
+
   it('geometrie ve světových souřadnicích, statická instance s jednotkovou maticí', () => {
     const b = new LandmarkBatches(new THREE.Group());
     const obj = model(true);

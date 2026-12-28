@@ -20,6 +20,18 @@ type Uploaded = BufferAttribute & { isGLBufferAttribute?: boolean };
 /** je pole atributu už jen na kartě? */
 export const isReleased = (a: BufferAttribute): boolean => gone.has(a.array);
 
+/**
+ * Totéž pro jeden atribut, do kterého se už nezapisuje a který karta nejspíš už má: malý dílčí zápis donutí three.js
+ * ohlásit nahrání (volá `onUpload` i po `updateBuffer`), potom se pole uvolní. Dosud nenahraný atribut se uvolní po
+ * prvním nahrání celý.
+ */
+export function releaseUploadedAttribute(a: BufferAttribute, name: string): void {
+  if (isReleased(a)) return;
+  a.onUpload(() => { if (!isReleased(a)) a.array = placeholder(a.array as TypedArray, name); });
+  a.addUpdateRange(0, a.itemSize);
+  a.needsUpdate = true;
+}
+
 /** co už na kartu nahrálo `uploadParts`, uvolní hned; zbytek, až ho nahraje three.js při prvním kreslení */
 function free(geometry: BufferGeometry, owner: string): void {
   const attributes = Object.entries(geometry.attributes) as [string, Uploaded][];

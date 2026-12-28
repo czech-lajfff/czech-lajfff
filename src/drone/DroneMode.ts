@@ -136,17 +136,22 @@ export class DroneMode {
   private offerDrone(): void {
     const { rent, buy, loss } = DRONE_PRICES;
     this.g.hud.dialog(t('drone.offer.title'), `<p>${t('drone.offer.body', { loss: formatKc(loss) })}</p><p>${t('drone.rules')}</p>`, [
-      { label: t('drone.offer.rent', { price: formatKc(rent) }), action: () => {
-        if (!this.pay(rent, 'drone.fee.rent')) return;
-        this.garage.rentUntil = this.now + DRONE_RENT_SECONDS; this.garage.packs = [1, 1, 1];
-        this.launch(null); this.g.save();
-      } },
-      { label: t('drone.offer.buy', { price: formatKc(buy) }), action: () => {
-        if (!this.pay(buy, 'drone.fee.buy')) return;
-        this.garage.owned = true; this.garage.packs = [1, 1, 1];
-        this.launch(null); this.g.save();
-      } },
+      { label: t('drone.offer.rent', { price: formatKc(rent) }), action: () =>
+        this.takeOffAndPay(rent, 'drone.fee.rent', () => { this.garage.rentUntil = this.now + DRONE_RENT_SECONDS; }) },
+      { label: t('drone.offer.buy', { price: formatKc(buy) }), action: () =>
+        this.takeOffAndPay(buy, 'drone.fee.buy', () => { this.garage.owned = true; }) },
     ]);
+  }
+
+  /** Nájem i koupě se účtují až po vzletu: když dron nevzlétne, nezmění se peníze ani sklad. */
+  private takeOffAndPay(price: number, label: TKey, acquire: () => void): void {
+    if (!this.free && !this.g.economy.canSpend(price)) { this.g.hud.notify(t('drone.noMoney', { price: formatKc(price) }), 'bad'); return; }
+    const packs = this.garage.packs;
+    this.garage.packs = [1, 1, 1];
+    if (!this.launch(null)) { this.garage.packs = packs; return; }
+    this.pay(price, label);
+    acquire();
+    this.g.save();
   }
 
   private offerRepair(): void {
@@ -188,9 +193,10 @@ export class DroneMode {
     return null;
   }
 
-  private launch(from: DroneVector | null): void {
-    const g = this.g, fail = (key: TKey, params?: Record<string, string>) => g.hud.notify(t(key, params), 'bad', 6000);
-    if (this.flight || this.leaving) return;
+  /** Vrací, jestli dron skutečně vzlétl. */
+  private launch(from: DroneVector | null): boolean {
+    const g = this.g, fail = (key: TKey, params?: Record<string, string>): false => { g.hud.notify(t(key, params), 'bad', 6000); return false; };
+    if (this.flight || this.leaving) return false;
     if (!g.canTravel) return fail('drone.takeoff.outdoors');
     chargePacks(this.garage, this.now);
     this.pack = bestPack(this.garage);
@@ -218,6 +224,7 @@ export class DroneMode {
     this.onSound?.('start', start);
     const { rain, snow } = g.city.weather.p;
     if (rain > 0.15 || snow > 0.15) g.hud.notify(t('drone.wet'), 'info', 6000);
+    return true;
   }
 
   /** Před ostatními systémy: vezme vstup hráče a zbytek snímku před nimi schová. */

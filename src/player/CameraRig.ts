@@ -19,6 +19,8 @@ const WALL_ARM = 0.1, OVER_HEAD = 0.75, OVER_AHEAD = 3;
 const CORNER_ARM = 2.5, CORNER_ROOM = 0.04;
 /** odsazení přes rameno nejvýš tento podíl poloviny šířky záběru u postavy, jinak na výšku u zdi vyjede z obrazu */
 const SHOULDER_SHARE = 0.5;
+/** na výšku nemá hlava klesnout pod tuhle výšku obrazu (−1 dole, 0 střed), jinak ji zakryjí dotyková tlačítka */
+const HEAD_ON_SCREEN = -0.45, LENS_MAX = 0.25;
 /** Přitažená kamera se od HEAD_FAR k HEAD_NEAR (m od osy postavy) zvedne HEAD_LIFT nad oči, aby neskončila v hlavě. */
 const HEAD_FAR = 0.8, HEAD_NEAR = 0.45, HEAD_LIFT = 0.65;
 const NEAR_CORNERS = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
@@ -113,6 +115,8 @@ export class CameraRig {
   private dropWish = 0;
   /** první snímek po `snap()` je hned v ustálené poloze: `snap()` a `update(0)` dají přesné místo, kde kamera zůstane */
   private settle = true;
+  /** posun středu záběru ve výškách obrazu (`stepLens`) */
+  private lens = 0;
   private ahead: ArmForecast[] = [];
   private aheadOld = false;
   /** Game: pěšky se kamera dívá přes rameno; v ostatních režimech míří na střed. */
@@ -293,8 +297,10 @@ export class CameraRig {
 
   update(dt: number, level = 0): void {
     this.clock += dt;
+    const settled = this.settle;
     this.place(dt, level);
-    if (this.stepShot(dt)) return;
+    if (this.stepShot(dt)) { this.clearLens(); return; }
+    this.stepLens(dt, settled);
     // vzdálený pohled bezpečnostní kamery s hráčem neotřásá
     if (this.reducedMotion || this.remoteView) { this.shake = restShake(); return; }
     this.shake = stepShake(this.shake, dt);
@@ -302,6 +308,31 @@ export class CameraRig {
     if (dip) this.camera.position.y = Math.max(this.camera.position.y - (this.eyes ? dip * 0.6 : dip), Math.min(this.camera.position.y, this.surface + OVER_WATER_MIN));
     // jen natočení: poloha se nárazem nezmění, takže kamera neprojde zdí
     if (yaw || pitch || roll) { this.camera.rotateY(yaw); this.camera.rotateX(pitch); this.camera.rotateZ(roll); }
+  }
+
+  /** Posune střed záběru (ne sklon) tak, aby na výšku zůstala hlava nad tlačítky: hlavně u zdi, kde je kamera těsně nad ní. */
+  /** jiný pohled než za postavou: posun hned zruší a po návratu se rozjede od nuly */
+  clearLens(): void {
+    this.lens = 0;
+    this.camera.clearViewOffset();
+  }
+
+  private stepLens(dt: number, settled: boolean): void {
+    const { camera } = this, narrow = clamp((1 - camera.aspect) / 0.4, 0, 1);
+    let want = 0;
+    if (narrow && this.motionMode === 'foot' && !this.eyes && !this.remoteView) {
+      camera.updateMatrixWorld();
+      const head = this.view.copy(this.target);
+      head.y += this.height;
+      head.applyMatrix4(camera.matrixWorldInverse);
+      const screen = head.y / (-head.z * Math.tan(camera.fov * Math.PI / 360));
+      if (head.z < 0) want = clamp((HEAD_ON_SCREEN - screen) / 2, 0, LENS_MAX) * narrow;
+    }
+    // cíl se u zdi mění skokem (rameno se zkracuje hned), posun za ním jde plynule; pohled z očí a z bezpečnostní kamery je střih
+    const shift = this.lens = settled || this.eyes || this.remoteView ? want : damp(this.lens, want, 6, dt);
+    // šířka plného obrazu = poměr stran, jinak by ho `setViewOffset` přepsal
+    if (shift > 0.001) camera.setViewOffset(camera.aspect, 1, 0, shift, camera.aspect, 1);
+    else if (camera.view?.enabled) camera.clearViewOffset();
   }
 
   private place(dt: number, level: number): void {
@@ -330,7 +361,8 @@ export class CameraRig {
       this.pitch = clamp(this.pitch + inp.mouseDY * 0.0022 * this.sensitivity * (this.invertY ? -1 : 1), -0.9, 1.35);
       if (inp.wheel && !this.photo) this.targetDistance = clamp(this.targetDistance + inp.wheel * 1.2, 2.5, 60);
     }
-    if (Math.abs(inp.mouseDX) + Math.abs(inp.mouseDY) > 0) this.idle = 0; else this.idle += dt;
+    // držený prst je rozhlížení, i když stojí: kamera se za vůz vrací až po puštění
+    if (inp.lookHeld || Math.abs(inp.mouseDX) + Math.abs(inp.mouseDY) > 0) this.idle = 0; else this.idle += dt;
     if (this.follow && this.idle > 1.2) {
       const strength = this.driving ? followStrength(this.idle, Math.hypot(this.targetSpeed.x, this.targetSpeed.z)) : 1;
       this.yaw += angleDiff(this.yaw, this.followYaw + this.drive.lead + this.drive.lag) * (1 - Math.exp(-FOLLOW_TURN * strength * dt));
@@ -787,6 +819,8 @@ export class CameraRig {
   photoCamera(): THREE.PerspectiveCamera {
     const camera = this.camera.clone();
     camera.rotation.reorder('YXZ');
+    // fotorežim i volná kamera míří na střed; export fotky navíc `setViewOffset` používá na dlaždice
+    camera.clearViewOffset();
     return camera;
   }
 

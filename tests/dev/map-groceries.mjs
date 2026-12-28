@@ -26,6 +26,7 @@ try {
   // ověření dveří jede po 1 ms na snímek; bez GPU by trvalo minuty, proto se fronta zpracuje najednou
   await page.evaluate(async () => {
     const p = window.game.places;
+    p.checkRadius = Infinity;
     for (let end = performance.now() + 60_000; p.pendingDoorChecks && performance.now() < end;) {
       for (let i = 0; i < 50; i++) p.processChecks();
       await new Promise(r => setTimeout(r));

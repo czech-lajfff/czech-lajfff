@@ -1,4 +1,4 @@
-import { crowdReady, reportWaitFailure } from '../lib/wait-diagnostics.mjs';
+import { crowdSettled, reportWaitFailure } from '../lib/wait-diagnostics.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
 // Snímky a čísla postav (F5 C6, kostra pro C1–C3 v docs/PLAN-F5.md): chodci (zblízka, sekvence chůze, řada
 // vzdáleností pro přechody LOD, deštníky), diváci (dav Silvestra), hráč ve všech stavech a NPC ve variantách.
@@ -282,9 +282,10 @@ try {
     const since = performance.now();
     let built = false;
     try {
-      const ready = await page.waitForFunction(crowdReady, null, { timeout: 30_000 });
-      await ready.dispose();
-      built = true;
+      const settled = await page.waitForFunction(crowdSettled, 30_000, { timeout: 300_000 });
+      built = await settled.jsonValue() === 'built';
+      await settled.dispose();
+      if (!built) await reportWaitFailure(page, 'Dav Silvestra', since, new Error('30 s nepřibylo'), true);
     } catch (error) {
       await reportWaitFailure(page, 'Dav Silvestra', since, error, true);
       if (error.name !== 'TimeoutError') throw error;

@@ -28,6 +28,7 @@
 // - Úklid: materiál je sdílený (`userData.shared`), BatchedMesh uvolní `disposeObject` (geometrie i textury),
 //   živé postavy vrátí `dispose` (volá ho `disposeObject` přes `userData.onDispose`).
 import * as THREE from 'three';
+import { compactGeometry } from '../people/peopleGeometry';
 import { LEVEL, posedFigure } from '../people/figure';
 import { BODIES, PIVOTS, handHoldOffset } from '../people/archetypes';
 import { needsRedress, wornFor } from '../people/wardrobe';
@@ -112,7 +113,7 @@ function posed(arch: number, code: number, tier: number, round: boolean, kinds =
   const key = `${arch}:${code}:${tier}:${round}:${kinds}`;
   let g = posedCache.get(key);
   if (!g) {
-    g = posedFigure(arch, LEVEL_OF[tier], poseOf(code), { keepRig: true, round, ...(kinds && { dress: (q) => withExtras(arch, q, roundShape(arch), tier !== TIER_NEAR, kinds) }) });
+    g = compactGeometry(posedFigure(arch, LEVEL_OF[tier], poseOf(code), { keepRig: true, round, ...(kinds && { dress: (q) => withExtras(arch, q, roundShape(arch), tier !== TIER_NEAR, kinds) }) }));
     g.userData.shared = true;
     posedCache.set(key, g);
   }
@@ -360,11 +361,11 @@ export class Crowd extends THREE.Group {
     this.cellPartial = new Uint8Array(this.cells.length);
     this.inView = new Uint8Array(n).fill(1);
 
-    // statická úroveň má do 48 trojúhelníků, vrcholů kvůli plochým normálám do ~150; LOD1 do 250 trojúhelníků
-    // a ~550 vrcholů (kapacita roste sama)
+    // statická úroveň má do 48 trojúhelníků a kvůli plochým normálám do ~150 vrcholů; LOD1 do 250 trojúhelníků
+    // a po zhuštění kolem 270 vrcholů (kapacita roste sama)
     const totalVariants = common.length + this.cheerVariants.length;
-    this.maxVertices = Math.max(256, totalVariants * 700);
-    this.maxIndices = Math.max(256, totalVariants * 900);
+    this.maxVertices = Math.max(256, totalVariants * (this.noMid ? 150 : 440));
+    this.maxIndices = Math.max(256, totalVariants * (this.noMid ? 150 : 900));
     const mesh = (this.mesh = new THREE.BatchedMesh(Math.max(1, n), this.maxVertices, this.maxIndices, crowdMaterial(ultraPeople())));
     mesh.name = 'crowd-static';
     mesh.sortObjects = false;

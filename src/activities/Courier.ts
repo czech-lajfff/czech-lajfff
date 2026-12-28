@@ -123,6 +123,9 @@ export class Courier implements ResumableJob {
   private lastAbs = 0;
   private checkDoorAt = 0;
   private readonly restored = new WeakSet<Order>();
+  /** dveře, podle kterých cíl vznikl a ještě nebyly ověřené; `tile` a `poi` je poznají i po přesunu a novém načtení */
+  private readonly dropDoors = new WeakMap<Place, { tile: string; poi: number; x: number; z: number }>();
+  private followAt = 0;
   private bag?: ReturnType<typeof courierParcel>;
   private backpack?: THREE.Mesh;
   private hand = new THREE.Vector3();
@@ -400,7 +403,9 @@ export class Courier implements ResumableJob {
           const address = row && Math.hypot(d.x - row.x, d.z - row.z) < 70
             && g.nearest(d.x, d.z, groceries ? 'car' : null, groceries ? 28 : 60, e => g.nameOf(e) === row.street) ? row : null;
           // Adresu uzamkneme při vzniku nabídky; pozdní doplnění katalogu nesmí změnit rozjetou zakázku.
-          drops.push(doorstep(spot.x, spot.z, address ? { street: address.street, number: address.number } : { street: g.nameOf(street.edge)! }));
+          const drop = doorstep(spot.x, spot.z, address ? { street: address.street, number: address.number } : { street: g.nameOf(street.edge)! });
+          if (d.poi !== undefined) this.dropDoors.set(drop, { tile: d.tile, poi: d.poi, x: d.x, z: d.z });
+          drops.push(drop);
         }
       }
       if (drops.length >= 2) {
@@ -458,6 +463,8 @@ export class Courier implements ResumableJob {
     // Příprava probíhá souběžně s cestou k výdeji, v rámci rezervy první zastávky.
     const [first] = orders;
     if (!this.begin(orders)) return;
+    this.followAt = 0;
+    for (const order of orders) this.followDoor(order);
     this.van = o.groceries ? this.vehicles.current : null;
     this.rememberRide(); // uložit lze i před prvním krokem simulace
     this.emptyPayloadKg = this.van?.payloadKg ?? 0;
@@ -556,6 +563,32 @@ export class Courier implements ResumableJob {
         x: r.x, y: r.y, z: r.z, h: Math.atan2(Math.sin(r.h), Math.cos(r.h)) } } : {}) } };
   }
 
+  /**
+   * Vzdálené dveře se ověřují až na vyžádání: přijatý cíl se za nimi posune. Když k nim nevede cesta,
+   * předá se zásilka na ulici před domem.
+   */
+  private followDoor(o: Order): void {
+    const from = this.dropDoors.get(o.drop);
+    if (!from || (o === this.order && (this.customer !== null || this.doorbellPressed || this.doorOpenLeft > 0))) return;
+    const door = this.places.doors.find((d) => d.tile === from.tile && d.poi === from.poi);
+    let point: { x: number; z: number } | null | undefined;
+    if (door) {
+      if (!this.places.settled(door)) { this.places.verify(door); return; }
+      if (door.x !== from.x || door.z !== from.z) point = this.ctx.collision.freeSpot(door.x, door.z, 0.35, 4);
+    } else if (this.places.unreachable.get(from.tile)?.includes(from.poi)) point = this.graph()?.nearest(o.drop.x, o.drop.z, null, 60);
+    else return; // dlaždice není načtená
+    this.dropDoors.delete(o.drop);
+    if (point) this.moveDrop(o, point.x, point.z);
+  }
+
+  private moveDrop(o: Order, x: number, z: number): void {
+    o.drop = doorstep(x, z, o.drop.address!);
+    if (o.stage !== 'deliver') return;
+    o.wp.x = x;
+    o.wp.z = z;
+    if (o === this.order && this.missionId) this.missions.refreshTarget(this.missionId);
+  }
+
   /** Dlaždice i adresář mohou dorazit až cestou. Bez shody čísla a ulice zůstává původní bod. */
   private alignDrop(o: Order): void {
     const { address, x, z } = o.drop;
@@ -575,14 +608,8 @@ export class Courier implements ResumableJob {
     if (!door) return;
     const point = this.ctx.collision.freeSpot(door.x, door.z, 0.35, 4);
     if (!point) return;
-    if (!this.places.pendingDoorChecks) this.restored.delete(o);
-    if (point.x === x && point.z === z) return;
-    o.drop = doorstep(point.x, point.z, address);
-    if (o.stage === 'deliver') {
-      o.wp.x = point.x;
-      o.wp.z = point.z;
-      if (o === this.order && this.missionId) this.missions.refreshTarget(this.missionId);
-    }
+    if (!this.places.pendingDoorChecks && this.places.settled(door)) this.restored.delete(o);
+    if (point.x !== x || point.z !== z) this.moveDrop(o, point.x, point.z);
   }
 
   loadJob(jobs?: Jobs): void {
@@ -861,6 +888,10 @@ export class Courier implements ResumableJob {
       this.zoneWarned = false;
     }
     const speed = Math.abs(v?.speed ?? 0);
+    if (clock >= this.followAt) {
+      this.followAt = clock + 1;
+      for (const order of [o, ...this.pending]) this.followDoor(order);
+    }
     if (this.restored.has(o) && clock >= this.checkDoorAt && this.customer === null && !this.doorbellPressed && this.doorOpenLeft <= 0) {
       this.checkDoorAt = clock + 1;
       if (Math.hypot(p.x - o.drop.x, p.z - o.drop.z) < 200) this.alignDrop(o);

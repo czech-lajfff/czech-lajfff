@@ -100,6 +100,9 @@ export const FACADE_HOUSES = new Map<number, { style: FacadeStyle; color: string
   [34114711, { style: 6, color: '#e9e1cd' }], // Štorchův dům
   // České muzeum hudby (kostel sv. Máří Magdalény přestavěný v 19. století): okrové pilastry mezi osami, valba z tašek; OSM má roof:shape=many
   [28921026, { style: 3, color: '#d9c9a3', roof: 'hipped' }],
+  // Profesní dům vlevo od sv. Mikuláše: bílá omítka s rovnými nadokenními římsami (výška patra TALL_STOREYS)
+  // https://commons.wikimedia.org/wiki/File:Prag_St.Nikolaus_Kleinseite.jpg
+  [7645354, { style: 1, color: '#e9e6de' }],
   // Jiřská (západ → východ), ověřeno na BugWarp (20, 21, 23, 25, 26) (2025-05-19) a panoramio (16) (2010)
   [1568419041, { style: 0, color: '#cfb083' }], // teplá okrová západně od kamenné zdi
   [26426933, { style: 4, color: '#c7baa6' }], // sgrafitové kvádrování (bez letopočtů)

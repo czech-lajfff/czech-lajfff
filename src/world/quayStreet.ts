@@ -25,31 +25,60 @@ export function streetLines({ roads = [], rails = [] }: Partial<Pick<TileData, '
 /** Jen úsečky, které mohou zasáhnout korunu mezi `a` a `b`; `front` = vzdálenost líce od břehu (šířka náplavky). */
 export function linesNear(lines: Iterable<StreetLines>, a: Vertex, b: Vertex, front = 0): number[] {
   // normála je v ohybu delší než metr
-  const reach = NEAR + front * 1.25, x0 = Math.min(a.x, b.x) - reach, x1 = Math.max(a.x, b.x) + reach, z0 = Math.min(a.z, b.z) - reach, z1 = Math.max(a.z, b.z) + reach, out: number[] = [];
+  const reach = NEAR + front * 1.25;
+  const x0 = (a.x < b.x ? a.x : b.x) - reach, x1 = (a.x > b.x ? a.x : b.x) + reach;
+  const z0 = (a.z < b.z ? a.z : b.z) - reach, z1 = (a.z > b.z ? a.z : b.z) + reach;
+  const out: number[] = [];
   for (const l of lines) for (let i = 0; i < l.length; i += 5) {
-    if (Math.max(l[i], l[i + 2]) < x0 || Math.min(l[i], l[i + 2]) > x1 || Math.max(l[i + 1], l[i + 3]) < z0 || Math.min(l[i + 1], l[i + 3]) > z1) continue;
-    out.push(l[i], l[i + 1], l[i + 2], l[i + 3], l[i + 4]);
+    const ax = l[i], az = l[i + 1], bx = l[i + 2], bz = l[i + 3];
+    if ((ax > bx ? ax : bx) < x0 || (ax < bx ? ax : bx) > x1 || (az > bz ? az : bz) < z0 || (az < bz ? az : bz) > z1) continue;
+    out.push(ax, az, bx, bz, l[i + 4]);
   }
   return out;
+}
+
+/** Rychlý test bez alokace, zda alespoň jedna úsečka zasahuje okolí koruny mezi `a` a `b`. */
+export function hasLinesNear(lines: Iterable<StreetLines>, a: Vertex, b: Vertex, front = 0): boolean {
+  const reach = NEAR + front * 1.25;
+  const x0 = (a.x < b.x ? a.x : b.x) - reach, x1 = (a.x > b.x ? a.x : b.x) + reach;
+  const z0 = (a.z < b.z ? a.z : b.z) - reach, z1 = (a.z > b.z ? a.z : b.z) + reach;
+  for (const l of lines) for (let i = 0; i < l.length; i += 5) {
+    const ax = l[i], az = l[i + 1], bx = l[i + 2], bz = l[i + 3];
+    if ((ax > bx ? ax : bx) >= x0 && (ax < bx ? ax : bx) <= x1 && (az > bz ? az : bz) >= z0 && (az < bz ? az : bz) <= z1) return true;
+  }
+  return false;
 }
 
 /** Vzdálenost okraje nejbližší vozovky nebo koleje od břehu (podél normály); co vede před lícem nebo ke zdi kolmo, se nepočítá. */
 export function streetEdge(v: Vertex, front: number, lines: ArrayLike<number>, reach = front + REACH + 4): number {
   let edge = Infinity;
+  const vx = v.x, vz = v.z, nx = v.nx, nz = v.nz;
+  const nLen = Math.max(1, Math.sqrt(nx * nx + nz * nz));
   for (let i = 0; i < lines.length; i += 5) {
-    const ax = lines[i], az = lines[i + 1], dx = lines[i + 2] - ax, dz = lines[i + 3] - az, l2 = dx * dx + dz * dz || 1, half = lines[i + 4];
-    // nejbližší bod osy k bodu na normále: vzdálenost od ní a poloha podél normály
-    const at = (d: number): [number, number] => {
-      const x = v.x + v.nx * d, z = v.z + v.nz * d, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), qx = ax + dx * t, qz = az + dz * t;
-      return [Math.hypot(x - qx, z - qz), (qx - v.x) * v.nx + (qz - v.z) * v.nz];
-    };
-    const [off, along] = at(front);
-    if (off < half) { if (along > front + 0.5) edge = Math.min(edge, front); continue; }
+    const ax = lines[i], az = lines[i + 1], dx = lines[i + 2] - ax, dz = lines[i + 3] - az;
+    const invL2 = 1 / (dx * dx + dz * dz || 1), half = lines[i + 4];
+    // nejbližší bod osy k bodu na normále na vzdálenosti `front`
+    let x = vx + nx * front, z = vz + nz * front;
+    let t = ((x - ax) * dx + (z - az) * dz) * invL2;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    let qx = ax + dx * t, qz = az + dz * t;
+    let ex = x - qx, ez = z - qz;
+    const off = Math.sqrt(ex * ex + ez * ez);
+    if (off < half) {
+      if ((qx - vx) * nx + (qz - vz) * nz > front + 0.5 && front < edge) edge = front;
+      continue;
+    }
     // vzdálenost se po metru normály změní nejvýš o metr, krok proto okraj nepřeskočí
-    for (let d = front; d < Math.min(edge, reach);) {
-      const gap = at(d)[0] - half;
+    const limit = edge < reach ? edge : reach;
+    for (let d = front; d < limit;) {
+      x = vx + nx * d; z = vz + nz * d;
+      t = ((x - ax) * dx + (z - az) * dz) * invL2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      ex = x - (ax + dx * t); ez = z - (az + dz * t);
+      const gap = Math.sqrt(ex * ex + ez * ez) - half;
       if (gap < 0.02) { edge = d; break; }
-      d += Math.max(0.02, gap / Math.max(1, Math.hypot(v.nx, v.nz)));
+      const step = gap / nLen;
+      d += step > 0.02 ? step : 0.02;
     }
   }
   return edge;

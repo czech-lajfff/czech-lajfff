@@ -10,6 +10,7 @@ import { turned, volute } from './ornament';
 import { V, block, tr, wallFrame } from './palace';
 
 const LIGHT: Stone = { color: '#d5cdbc', layer: LAYER.stucco, rough: 0.94, soot: 0.08 }, DARK: Stone = { color: '#6d6459', kind: KIND.paint, rough: 0.95 }, LINE: Stone = { color: '#82796c', kind: KIND.paint, rough: 0.95 }, VINE: Stone = { color: '#d5cdbc', kind: KIND.paint, rough: 0.95 };
+const ENV_DARK: Stone = { color: '#877d6f', kind: KIND.paint, rough: 0.95 }, ENV_TOP: Stone = { color: '#aba190', kind: KIND.paint, rough: 0.95 }, ENV_LINE: Stone = { color: '#978d7e', kind: KIND.paint, rough: 0.95 };
 const FIELD: Stone = { color: '#736a5e', layer: LAYER.stucco, rough: 0.95 }, STONE: Stone = { color: '#b3a07f', soot: 0.16 }, PLINTH: Stone = { color: '#a49379', soot: 0.3 }, VASE: Stone = { color: '#5a5145', soot: 0.5 }, GABLE: Stone = { color: '#ab9e8e', layer: LAYER.stucco, soot: 0.12 }, CORNICE: Stone = { color: '#b9ac9a', soot: 0.24 };
 const SLATE: Stone = { color: '#6a6e74', layer: LAYER.slate, rough: 0.7 }, LEAD: Stone = { color: '#6b7075', rough: 0.55, metal: 0.35 }, WOOD: Stone = { color: '#6e4329', layer: LAYER.wood, rough: 0.6 }, DOORS: Stone = { color: '#7b4a2a', layer: LAYER.wood, rough: 0.62 }, SHADE: Stone = { color: '#1d1916', kind: KIND.paint };
 const OCHRE: Stone = { color: '#cbb994', layer: LAYER.stucco, soot: 0.14 }, TILES: Stone = { color: '#b9583a', layer: LAYER.tile, rough: 0.86 }, PAVING: Stone = { color: '#b3aca0', kind: KIND.ashlar, rough: 0.9 };
@@ -45,15 +46,25 @@ function frieze(m: Mason, f: M4, x0: number, x1: number, y0: number, y1: number,
   m.fine(() => { const map = flatMap(f, z + EPS), g = 0.07; vines(m, map, x0 + 0.05, x1 - 0.05, y0 + g, y1 - g, VINE); for (const y of [y0 + 0.02, y1 - 0.055]) ribbon(m, map, [[x0, y + 0.02], [x1, y + 0.02]], 0.035, VINE); });
 }
 
-/** psaníčko: linka rámu, tmavá spodní půlka a šrafovaný hrot */
+/** psaníčko: jemná linka rámu, tlumená spodní a světlejší horní plocha a lehký motiv v pravém trojúhelníku */
 function envelopes(m: Mason, f: M4, len: number, y0: number, y1: number, clear: number[][], s0 = 0): void {
-  const map = flatMap(f), rows = Math.max(1, Math.round((y1 - y0) / BLOCK.h)), h = (y1 - y0) / rows, list = blocks(len, y0, y1, clear), tri = (a: P2, b: P2, c: P2) => m.tri(map(...a), map(...b), map(...c), DARK);
-  for (const [s, e, y] of list) { const x0 = -s0 - e + 0.09, x1 = -s0 - s - 0.09, w = x1 - x0; tri([x0, y + 0.09], [x1, y + 0.09], [x0 + w * 0.56, y + h * 0.66]); }
+  const map = flatMap(f), rows = Math.max(1, Math.round((y1 - y0) / BLOCK.h)), h = (y1 - y0) / rows, list = blocks(len, y0, y1, clear);
+  const tri = (a: P2, b: P2, c: P2, s: Stone) => m.tri(map(...a), map(...b), map(...c), s);
+  for (const [s, e, y] of list) {
+    const x0 = -s0 - e + 0.08, x1 = -s0 - s - 0.08;
+    tri([x0, y + 0.08], [x1, y + 0.08], [(x0 + x1) * 0.5, y + h * 0.5], ENV_DARK);
+  }
   m.fine(() => {
     for (const [s, e, y] of list) {
-      const a = -s0 - e + 0.035, b = -s0 - s - 0.035, lo = y + 0.035, hi = y + h - 0.035, t = 0.03, x0 = a + 0.055, w = b - a - 0.11;
-      for (const [p, q, r, v] of [[a, b, lo, lo + t], [a, b, hi - t, hi], [a, a + t, lo, hi], [b - t, b, lo, hi]]) m.quad(map(p, r), map(q, r), map(q, v), map(p, v), LINE);
-      for (let i = 0; i < 4; i++) { const u = 0.6 + i * 0.09, x = x0 + w * u, e = (q: number) => y + 0.09 + (h * 0.66 - 0.09) * (1 - (q - 0.56) / 0.44); tri([x, e(u) - 0.02], [x + w * 0.045, e(u + 0.045) - 0.02], [x + w * 0.1, e(u) + h * 0.07]); }
+      const a = -s0 - e + 0.035, b = -s0 - s - 0.035, lo = y + 0.035, hi = y + h - 0.035, t = 0.026;
+      for (const [p, q, r, v] of [[a, b, lo, lo + t], [a, b, hi - t, hi], [a, a + t, lo, hi], [b - t, b, lo, hi]])
+        m.quad(map(p, r), map(q, r), map(q, v), map(p, v), ENV_LINE);
+      const x0 = -s0 - e + 0.08, x1 = -s0 - s - 0.08, cx = (x0 + x1) * 0.5, cy = y + h * 0.5, loIn = y + 0.08, hiIn = y + h - 0.08;
+      const rw = x1 - cx, hh = hiIn - cy;
+      tri([x0, hiIn], [cx, cy], [x1, hiIn], ENV_TOP);
+      tri([cx + rw * 0.08, cy], [x1 - rw * 0.06, cy - 0.014], [x1 - rw * 0.06, cy + 0.014], ENV_LINE);
+      tri([cx + rw * 0.34, cy + 0.006], [cx + rw * 0.72, cy + hh * 0.4], [cx + rw * 0.56, cy + hh * 0.42], ENV_LINE);
+      tri([cx + rw * 0.34, cy - 0.006], [cx + rw * 0.56, cy - hh * 0.42], [cx + rw * 0.72, cy - hh * 0.4], ENV_LINE);
     }
   });
 }

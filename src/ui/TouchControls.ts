@@ -195,6 +195,21 @@ export class TouchControls {
     applyI18n(document);
     this.bindStick();
     this.bindLook();
+    // Po přepnutí aplikace nemusí `pointerup` vůbec přijít a po otočení displeje neplatí zapamatované souřadnice.
+    window.addEventListener('blur', () => this.letGo());
+    window.addEventListener('orientationchange', () => this.letGo());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.letGo(); });
+  }
+
+  /** Pustí všechny prsty. Zapnutý běh zůstává, je to přepínač. */
+  private letGo(): void {
+    this.input.cancel('Space'); // nabitý skok se ruší, neodskočí
+    this.resetStick();
+    this.release();
+    this.looks.clear();
+    this.input.lookHeld = false;
+    this.pinchDist = 0;
+    this.sync();
   }
 
   /** po přepnutí jazyka přepíše popisky tlačítek */
@@ -264,6 +279,7 @@ export class TouchControls {
     };
     z.addEventListener('pointerup', end);
     z.addEventListener('pointercancel', end);
+    z.addEventListener('lostpointercapture', end);
   }
 
   /** Vrátí páčku do klidu: i když mapa vynuluje stickId dřív, než přijde pointerup. */
@@ -291,6 +307,7 @@ export class TouchControls {
       e.preventDefault();
       z.setPointerCapture?.(e.pointerId);
       this.looks.set(e.pointerId, [e.clientX, e.clientY]);
+      this.input.lookHeld = true;
       this.pinchDist = this.currentPinch();
     });
     z.addEventListener('pointermove', (e) => {
@@ -304,9 +321,14 @@ export class TouchControls {
         if (this.pinchDist && Math.abs(d - this.pinchDist) > 24) { this.input.zoom(d < this.pinchDist ? 1 : -1); this.pinchDist = d; }
       }
     });
-    const end = (e: PointerEvent) => { this.looks.delete(e.pointerId); this.pinchDist = this.currentPinch(); };
+    const end = (e: PointerEvent) => {
+      this.looks.delete(e.pointerId);
+      this.input.lookHeld = this.looks.size > 0;
+      this.pinchDist = this.currentPinch();
+    };
     z.addEventListener('pointerup', end);
     z.addEventListener('pointercancel', end);
+    z.addEventListener('lostpointercapture', end);
   }
 
   private currentPinch(): number {
@@ -345,6 +367,11 @@ export class TouchControls {
     for (const el of this.buttons.values()) el.classList.remove('down');
   }
 
+  /** Držené tlačítko, které v novém kontextu není, se pustí; jinak by po návratu drželo samo. */
+  private releaseOutside(ctx: TouchContext): void {
+    for (const b of BUTTONS) if (!b.ctx.includes(ctx) && this.held.delete(b.id)) this.buttons.get(b.id)!.classList.remove('down');
+  }
+
   /** Volá se každý snímek: přepne sadu tlačítek podle stavu hry. */
   update(s: TouchState): void {
     const play = touchPlayActive(s.ctx, !!s.mapOpen);
@@ -353,9 +380,13 @@ export class TouchControls {
       this.play = play;
       this.root.classList.toggle('hidden', s.ctx === 'hidden');
       this.root.dataset.ctx = s.ctx;
-      this.stickZone.classList.toggle('hidden', !play || s.ctx === 'transit' || s.ctx === 'tram' || s.ctx === 'balloon');
+      const noStick = !play || s.ctx === 'transit' || s.ctx === 'tram' || s.ctx === 'balloon';
+      this.stickZone.classList.toggle('hidden', noStick);
       this.lookZone.classList.toggle('hidden', !play);
-      if (!play) { this.resetStick(); this.release(); this.looks.clear(); }
+      // co zmizí pod prstem, nemusí dostat pointerup: pustí se tady
+      if (noStick) this.resetStick();
+      if (!play) { this.release(); this.looks.clear(); this.input.lookHeld = false; }
+      else this.releaseOutside(s.ctx);
       this.sync();
     }
     const offer = `${s.ctx}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}|${!!s.canSkipStop}`;

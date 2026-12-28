@@ -86,6 +86,7 @@ try {
       return result;
     };
     // Ověřování přístupu po snímcích (větev s opravou): doba jednoho snímku fronty.
+    places.checkRadius = Infinity; // celé dlaždice, nejen okolí hráče
     const processChecks = places.processChecks;
     window.__placesDoorCheckMs = [];
     if (processChecks) places.processChecks = function () {

@@ -7,6 +7,7 @@ import { buildFigure, TRI_CAP, triangles } from '../../src/people/figure';
 import { generatePerson, HAIR_YOUNG } from '../../src/people/generator';
 import { roundFigure } from '../../src/people/limbJoints';
 import { PAINT_TEXELS } from '../../src/people/carried';
+import { compactGeometry } from '../../src/people/peopleGeometry';
 import { PeopleRenderer } from '../../src/people/PeopleRenderer';
 import { PALETTE_SIZE, PART } from '../../src/people/rig';
 import { cutsFor, lookArch, PLAYER_BODIES, sanitizeLook } from '../../src/player/playerLook';
@@ -46,7 +47,7 @@ describe('účes jednoduché postavy', () => {
     people.update(0, cam);
     looks.forEach((l, i) => {
       const bald = l.palette[PART.HAIR] === l.palette[PART.SKIN], hair = bald ? undefined : personFeatures(l.arch, l.scale, l.palette, l.wear).hair;
-      const lods = [roundFigure(l.arch, hair), buildFigure(l.arch, 1, hair), buildFigure(l.arch, 2)].map((g) => g.attributes.position.count);
+      const lods = [roundFigure(l.arch, hair), buildFigure(l.arch, 1, hair), buildFigure(l.arch, 2)].map((g) => compactGeometry(g).attributes.position.count);
       expect(lods, `${i} ${hair}`).toContain(drawn(people, ids[i]));
     });
     people.dispose();

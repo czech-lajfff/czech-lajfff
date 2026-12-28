@@ -366,6 +366,7 @@ export function playerCameraPose(g: Game, start: PlayerStart): CameraPose {
   g.rig.snap();
   g.rig.update(0);
   const player = captureCamera(camera);
+  g.rig.clearLens();
   camera.position.copy(panorama.position);
   camera.quaternion.copy(panorama.quaternion);
   camera.updateMatrixWorld();

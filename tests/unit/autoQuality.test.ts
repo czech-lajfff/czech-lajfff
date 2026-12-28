@@ -106,6 +106,55 @@ describe('řízení režimu Auto', () => {
     expect(q.level).toBe(low);
   });
 
+  it('příznak pomalého snímku: jen když dlouho brzdí procesor, zhasne až po klidu', () => {
+    const q = new AutoQuality();
+    run(q, 16, 20);
+    run(q, 50, 1.1, 45);
+    expect(q.strained).toBe(false);
+    run(q, 50, 6, 45);
+    expect(q.strained).toBe(true);
+    // střídání výpočtů procesoru uleví, ale ne na bezpečnou rezervu
+    run(q, 30, 60, 25);
+    expect(q.strained).toBe(true);
+    run(q, 16, 25, 10);
+    expect(q.strained).toBe(false);
+    run(q, 50, 20, 10);
+    expect(q.strained).toBe(false);
+    run(q, 50, 8, 45);
+    expect(q.strained).toBe(true);
+    q.reset();
+    expect(q.strained).toBe(false);
+  });
+  it('na displeji s 30 Hz se ubrané stupně po chvíli zkusí vrátit', () => {
+    const q = new AutoQuality();
+    run(q, 16, 5);
+    run(q, 50, 8, 10);
+    const taken = q.level;
+    expect(taken).toBeGreaterThan(0);
+    run(q, 33.4, 100, 8);
+    expect(q.level).toBe(taken);
+    run(q, 33.4, 60 + 140 * taken, 8);
+    expect(q.level).toBe(0);
+  });
+
+  it('brzdí-li kolem 30 FPS karta, pokusy o návrat řídnou', () => {
+    const q = new AutoQuality();
+    run(q, 16, 5);
+    run(q, 50, 8, 10);
+    const base = q.level, raised: number[] = [];
+    // vrácený stupeň vždy shodí snímek pod 30 FPS
+    for (let t = 0, last = base; t < 1200; t += q.level < base ? 0.05 : 0.0334) {
+      const ms = q.level < base ? 50 : 33.4;
+      q.add(ms, 8, ultra);
+      if (q.level < last) raised.push(t);
+      last = q.level;
+    }
+    const gaps = raised.slice(1).map((t, i) => t - raised[i]);
+    expect(raised.length).toBeGreaterThan(1);
+    expect(raised.length).toBeLessThanOrEqual(4);
+    gaps.slice(1).forEach((g, i) => expect(g).toBeGreaterThan(gaps[i] * 1.5));
+  });
+
   it('po zapnutí první okna neměří', () => {
     const q = new AutoQuality();
     q.reset();

@@ -23,6 +23,7 @@ import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
 import { groundShadow } from '../render/groundedShadow';
 import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZE, POSE_GLSL, STATE, STATE_STRIDE, UNPACK_GLSL, PIVOTS_PER_ARCH, POSE_PARAMS, poseParams, poseVertexAngles, poseVertexState, type PersonState, LIP_TINT } from './rig';
+import { GeometryPool, compactGeometry, geometryKey, RIG_SCALE } from './peopleGeometry';
 import { ARCHETYPES, BODIES, cutParts, proportions, CARRY_HAND, HOLD_HAND, PIVOTS, REST_HAND, reducedArchetype, shoulderHeight, type HairStyle } from './archetypes';
 import { buildFigure, type Lod } from './figure';
 import { roundFigure } from './limbJoints';
@@ -95,6 +96,7 @@ function inject(sh: Shader, depth: boolean, near = false): void {
   sh.vertexShader = sh.vertexShader
     .replace('#include <batching_pars_vertex>', `#include <batching_pars_vertex>
 attribute vec3 aRig;
+#define RIG (aRig / vec3(${RIG_SCALE.map((v) => v.toFixed(1)).join(', ')}))
 uniform vec4 uPeoplePivots[${PIVOT_COUNT}];
 uniform highp sampler2D uPeopleDyn;
 uniform highp sampler2D uPeoplePal;
@@ -112,8 +114,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   { ${prelude}
     vec3 nn = vec3(0.0, 1.0, 0.0);
-    peoplePose(aRig.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
-    if (aRig.y > ${PALETTE_SIZE - 0.5} && !extraShown(int(aRig.y + 0.5), int(${paint('3')}.w + 0.5))) transformed = vec3(0.0);${near ? `
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
+    if (RIG.y > ${PALETTE_SIZE - 0.5} && !extraShown(int(RIG.y + 0.5), int(${paint('3')}.w + 0.5))) transformed = vec3(0.0);${near ? `
     vShow = 1.0 - floor((cabin + 0.5) / ${(CABIN_STEPS + 1) * (NEAR_STEPS + 1)}.0) / ${NEAR_STEPS}.0;` : ''} }`);
     if (near) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vShow;').replace('#include <clipping_planes_fragment>', thin('vShow'));
     return;
@@ -122,8 +124,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
   vec3 peopleP = position;
   { ${prelude}
-    peoplePose(aRig.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
-    int part = int(aRig.y + 0.5);
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
+    int part = int(RIG.y + 0.5);
     bool more = part >= ${PALETTE_SIZE}, sleeve = part == ${PART.SLEEVE};
     vec4 pal = ${paint('min(part / 4, 3)')};
     int k = more ? (part < ${EXTRA.CAP} ? 0 : 1) : part - (part / 4) * 4;
@@ -133,7 +135,7 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     else if (sleeve || part == ${PART.TOP} || part == ${PART.BOTTOM} || part == ${PART.DETAIL}) {
       vec4 ext = ${paint('3')};
       int cloth = int(ext.w + 0.5) >= ${TRUNKS_CODE} ? ${CLOTH.TRUNKS} : int(ext.w + 0.5) % 8;
-      float shoulder = uPeoplePivots[int(aRig.x) / ${JOINT_STRIDE} * ${PIVOTS_PER_ARCH}].x;
+      float shoulder = uPeoplePivots[int(RIG.x) / ${JOINT_STRIDE} * ${PIVOTS_PER_ARCH}].x;
       vCloth = (shoulder - position.y) / (shoulder * ${SHOULDER_K.toFixed(5)});
       if (part == ${PART.DETAIL} && cloth >= ${CLOTH.FITTED}) peopleP = vec3(0.0); // plavky nemají opasek
       if (part != ${PART.BOTTOM} && part != ${PART.DETAIL} && cloth > 0 && cloth < ${CLOTH.FITTED} && (!sleeve || cloth >= ${CLOTH.KNIT_STRIPE})) vMark = vec4(peopleUnpack(ext.z), float(cloth));
@@ -145,7 +147,7 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     ${near ? `gone -= ${NEAR_STEPS + 1}.0 * floor((gone + 0.5) / ${NEAR_STEPS + 1}.0); vNear = 1.0 - gone / ${NEAR_STEPS}.0;` : ''}
     float tone = k == 0 ? pal.x : k == 1 ? pal.y : k == 2 ? pal.z : pal.w;
     // záporná barva kůže = tílko: rameno a nadloktí jsou holé, i když v síti patří ke svršku
-    float joint = floor(mod(aRig.x + 0.01, ${JOINT_STRIDE}.0));
+    float joint = floor(mod(RIG.x + 0.01, ${JOINT_STRIDE}.0));
     if (part == ${PART.TOP} && pal.x < 0.0 && (joint == ${JOINT.L_UPPER_ARM}.0 || joint == ${JOINT.R_UPPER_ARM}.0)) { tone = -pal.x - 1.0; vMark = vec4(0.0); }
     if (part == ${PART.SKIN} && tone < 0.0) tone = -tone - 1.0;
     // záporná barva svršku = startovní číslo (bib.ts); ostatním vyjde souřadnice mimo jeho plochu
@@ -156,8 +158,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
       tone = ${paint('0')}.x;
       vCloth = position.y / tall; vBib = vec3(position.x / tall, 9.0, position.z / tall);
     }
-    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - aRig.z);
-    if (fract(aRig.y) > 0.1) { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); } }`)
+    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - RIG.z);
+    if (fract(RIG.y) > 0.1) { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); } }`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = peopleP;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + CLOTH_GLSL + SWIM_GLSL)
@@ -188,7 +190,7 @@ let figureCache: THREE.BufferGeometry[][] | null = null;
 export function figureGeometries(): THREE.BufferGeometry[][] {
   if (!figureCache) {
     figureCache = ARCHETYPES.map((_, i) => ([0, 1, 2] as Lod[]).map((l) => {
-      const g = l ? buildFigure(i, l) : roundFigure(i);
+      const g = compactGeometry(l ? buildFigure(i, l) : roundFigure(i));
       g.userData.shared = true;
       return g;
     }));
@@ -200,7 +202,7 @@ let roundCache: THREE.BufferGeometry[][] | null = null;
 /** jen Ultra: tvarované ruce, u lidí v čepici i zaoblená čepice a tlumená barva [archetyp][LOD] */
 function roundCapGeometries(): THREE.BufferGeometry[][] {
   return roundCache ??= ARCHETYPES.map((a, i) => ((cutParts(a.cut).cap ? [0, 1, 2] : [0, 1]) as Lod[]).map((l) => {
-    const g = buildFigure(i, l, undefined, true);
+    const g = compactGeometry(buildFigure(i, l, undefined, true));
     g.userData.shared = true;
     return g;
   }));
@@ -210,18 +212,18 @@ function roundCapGeometries(): THREE.BufferGeometry[][] {
 export const roundShape = (arch: number): THREE.BufferGeometry => roundCapGeometries()[arch][0];
 /** archetyp s jiným účesem [LOD]; LOD2 vlasy nemá, zůstává společný (zaoblená čepice ho má vlastní) */
 function styledFigure(arch: number, hair: HairStyle, round: boolean): THREE.BufferGeometry[] {
-  if (!round) return [roundFigure(arch, hair), buildFigure(arch, 1, hair)];
-  return ((cutParts(ARCHETYPES[arch].cut).cap ? [0, 1, 2] : [0, 1]) as Lod[]).map((l) => buildFigure(arch, l, hair, true));
+  if (!round) return [roundFigure(arch, hair), buildFigure(arch, 1, hair)].map(compactGeometry);
+  return ((cutParts(ARCHETYPES[arch].cut).cap ? [0, 1, 2] : [0, 1]) as Lod[]).map((l) => compactGeometry(buildFigure(arch, l, hair, true)));
 }
-/** o kolik vrcholů se dávka zvětší, když se varianta účesu nevejde (asi 1 MB) */
-const STYLE_ROOM = 24000;
+/** o kolik vrcholů se dávka zvětší, když se varianta účesu nevejde (asi 0,75 MB, kolem dvaceti variant) */
+const STYLE_ROOM = 18000;
 /** jen Ultra: archetyp (s účesem `hair`, má-li jiný než tělo) i s taškami a pokrývkami hlavy, které shader ukáže jen tomu, kdo je má */
 export function dressedFigure(arch: number, lod: Lod, hair?: HairStyle): THREE.BufferGeometry {
   // nejhrubší úroveň má vlasy jen pod zimní čepicí, viz `styledFigure`
   const own = hair && (lod < 2 || cutParts(ARCHETYPES[arch].cut).cap) ? buildFigure(arch, lod, hair, true) : null;
   const g = withExtras(arch, own ?? roundCapGeometries()[arch][lod] ?? figureGeometries()[arch][lod], roundShape(arch), lod === 2);
   own?.dispose();
-  return g;
+  return compactGeometry(g);
 }
 
 /** barva pletené čepice a šály jednoduché postavy v Ultra: jako u podrobné bez křiklavého tónu */
@@ -311,6 +313,7 @@ export class PeopleRenderer {
   /** id geometrie v BatchedMesh [archetyp][LOD] */
   private geo: number[][] = [];
   /** tytéž tabulky pro běžnou a zaoblenou čepici; druhá vznikne až v Ultra */
+  private readonly pool: GeometryPool;
   private plainGeo: number[][] = [];
   private roundGeo: number[][] | null = null;
   /** jen Ultra: táž podoba podle řádku s taškami a pokrývkami hlavy (`carried.ts`) */
@@ -394,7 +397,8 @@ export class PeopleRenderer {
 
     const geos = figureGeometries();
     let v = 0, idx = 0;
-    for (const row of geos) for (const g of row) { v += g.attributes.position.count; idx += g.index!.count; }
+    const unique = new Map(geos.flat().map((g) => [geometryKey(g), g]));
+    for (const g of unique.values()) { v += g.attributes.position.count; idx += g.index!.count; }
     const mesh = (this.mesh = new THREE.BatchedMesh(cap, v, idx, main));
     mesh.name = opts.name ?? 'people';
     mesh.sortObjects = false;
@@ -410,7 +414,7 @@ export class PeopleRenderer {
     mesh.userData.shared = true;
     // nikdy se nekreslí: předkompilace scény prochází i skryté objekty, takže varianta u kamery nezdrží první snímek
     const spare = this.spare = new THREE.BatchedMesh(1, geos[0][2].attributes.position.count, geos[0][2].index!.count, close);
-    spare.addInstance(spare.addGeometry(geos[0][2]));
+    spare.addInstance(new GeometryPool(spare).add(geos[0][2]));
     spare.name = 'people-near-warmup';
     spare.visible = spare.frustumCulled = spare.matrixAutoUpdate = false;
     spare.receiveShadow = mesh.receiveShadow;
@@ -418,7 +422,8 @@ export class PeopleRenderer {
     spare.userData.shared = spare.geometry.userData.shared = true;
     mesh.add(spare);
     // obalová koule geometrie (zvětšená o BOUNDS_PAD v buildFigure) se při addGeometry zkopíruje
-    for (const row of geos) this.geo.push(row.map((g) => mesh.addGeometry(g)));
+    this.pool = new GeometryPool(mesh);
+    for (const row of geos) this.geo.push(row.map((g) => this.pool.add(g)));
     if (opts.fewerGeometries) this.geo = this.geo.map((row, a) => row.map((_, l) => this.geo[reducedArchetype(a, l)][l]));
     this.plainGeo = this.geo;
     this.fewer = !!opts.fewerGeometries;
@@ -837,7 +842,7 @@ export class PeopleRenderer {
     if (on && !this.roundGeo) {
       const own = this.styles.map((q) => styledFigure(q.arch, q.hair, true)), sets = roundCapGeometries().concat(own);
       this.room(sets.flat(), 0);
-      const added = sets.map((row) => row.map((q) => this.mesh.addGeometry(q)));
+      const added = sets.map((row) => row.map((q) => this.pool.add(q)));
       for (const g of own.flat()) g.dispose();
       this.roundGeo = this.plainGeo.map((row, a) => row.map((id, l) => added[this.fewer ? reducedArchetype(a, l) : a][l] ?? id));
     }
@@ -853,11 +858,11 @@ export class PeopleRenderer {
   }
 
   /** místo v dávce pro další geometrie; `spare` = kolik vrcholů přidat navíc, aby se celá dávka nenahrávala s každou zvlášť */
-  private room(list: readonly THREE.BufferGeometry[], spare: number): void {
-    const mesh = this.mesh, g = mesh.geometry;
+  private room(all: readonly THREE.BufferGeometry[], spare: number): void {
+    const list = this.pool.missing(all), mesh = this.mesh, g = mesh.geometry;
     const v = list.reduce((n, q) => n + q.attributes.position.count, 0), i = list.reduce((n, q) => n + q.index!.count, 0);
     if (mesh.unusedVertexCount >= v && mesh.unusedIndexCount >= i) return;
-    mesh.setGeometrySize(g.attributes.position.count + v + spare, g.index!.count + i + spare * 2);
+    mesh.setGeometrySize(g.attributes.position.count + v + spare, g.index!.count + i + spare * 3); // zhuštěná postava má necelé 3 indexy na vrchol
     mesh.geometry.userData.shared = true;
   }
 
@@ -874,7 +879,7 @@ export class PeopleRenderer {
     if (known !== undefined) return known;
     const plain = styledFigure(arch, hair, false), round = this.roundGeo ? styledFigure(arch, hair, true) : [];
     this.room([...plain, ...round], round.length ? STYLE_ROOM * 3 : STYLE_ROOM); // v Ultra se staví dvě sady
-    const add = (list: THREE.BufferGeometry[], base: number[]) => base.map((id, l) => (list[l] ? this.mesh.addGeometry(list[l]) : id));
+    const add = (list: THREE.BufferGeometry[], base: number[]) => base.map((id, l) => (list[l] ? this.pool.add(list[l]) : id));
     const row = this.plainGeo.length, ids = add(plain, this.plainGeo[arch]);
     this.plainGeo.push(ids);
     this.roundGeo?.push(add(round, ids));
@@ -894,7 +899,7 @@ export class PeopleRenderer {
       return key;
     });
     this.room(fresh, STYLE_ROOM);
-    fresh.forEach((g, i) => { this.dressedIds.set(keys[i], this.mesh.addGeometry(g)); g.dispose(); });
+    fresh.forEach((g, i) => { this.dressedIds.set(keys[i], this.pool.add(g)); g.dispose(); });
     this.dressed.set(row, ids.map((key) => this.dressedIds.get(key)!));
     const s = this.slots;
     for (let i = 0; i < s.n; i++) { const id = s.ids[i]; if (this.row[id] === row && this.extras.has(id)) this.mesh.setGeometryIdAt(id, this.shape(id, this.shownLod[id])); }

@@ -8,6 +8,7 @@ import { LAZANSKY, palaceLights } from './lazanskyPalace';
 import { DINING_PANE, MODEL_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
 import { hiddenCapEnd } from './roofCapRange';
 import { FlatRoofBatch } from './FlatRoofBatch';
+import { releaseUploadedAttribute } from '../render/releaseBatch';
 import { FLAT_COVER, type FlatBox } from './flatRoofs';
 import type { PassagePlan } from './passageShape';
 import { roofFragment } from './roofShade';
@@ -963,6 +964,9 @@ export class Buildings {
   private doorEnd = 0;
   private readonly coarseReady = new Set<string>();
   private lodTiles: LodTile[] = [];
+  private lodExpected = 0;
+  /** indexy vzdálených bloků smí pryč jen tam, kde je neskládá náhrada `WEBGL_multi_draw` (nastaví Game) */
+  releaseLodIndex = false;
   /** násobek prahů LOD2/LOD3 (viewLod.lodScale podle dohledu) */
   lodScale = 1;
   private lodCounts = [0, 0, 0];
@@ -1303,6 +1307,7 @@ export class Buildings {
   /** alokace LOD1–LOD3 (velikosti po úrovních spočítá worker) */
   initLod(tiles: number, levels: { vertices: number; indices: number }[]): void {
     if (this.lod) return;
+    this.lodExpected = tiles;
     this.lod = levels.map((lv, l) => {
       const m = new THREE.BatchedMesh(tiles * (l === 0 ? 1 : 4), Math.max(1, lv.vertices), Math.max(1, lv.indices), this.lodMaterial);
       m.name = `lod-blocks:${l + 1}`;
@@ -1342,6 +1347,20 @@ export class Buildings {
     const r = this.lod[0].getGeometryRangeAt(this.lod[0].getGeometryIdAt(ids[0]))!;
     this.coarseReady.add(`${tx},${tz}`);
     this.lodTiles.push({ key: `${tx},${tz}`, tx, tz, ids, start: r.vertexStart, count: r.vertexCount, level: 2 });
+    if (this.lodTiles.length === this.lodExpected) this.releaseFarCopies();
+  }
+
+  /**
+   * Do bloků LOD2 a LOD3 se po poslední dlaždici nezapisují vrcholy ani indexy (barvy a prolnutí vchodů ano), jejich
+   * kopie v paměti stránky proto po nahrání na kartu zahodit. LOD1 zůstává: vyměňuje ho IPR.
+   */
+  private releaseFarCopies(): void {
+    for (const m of this.lod!.slice(1)) {
+      if (!m.geometry.index) continue;
+      releaseUploadedAttribute(m.geometry.getAttribute('position') as THREE.BufferAttribute, `${m.name}.position`);
+      releaseUploadedAttribute(m.geometry.getAttribute('normal') as THREE.BufferAttribute, `${m.name}.normal`);
+      if (this.releaseLodIndex) releaseUploadedAttribute(m.geometry.index, `${m.name}.index`);
+    }
   }
 
   /** Připravit oba modely před odebráním původních. Chybu hlásí WorldStream

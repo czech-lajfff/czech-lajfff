@@ -25,6 +25,8 @@ export class MunicipalVisit {
   private group: PlacedPerson[] = [];
   private unlockMayor?: () => void;
   private cue?: ReturnType<typeof municipalStop>['cue'];
+  /** vstup na prohlídku už se od pokladny zkoušel */
+  private tried = false;
 
   constructor(private ctx: GameCtx, private interiors: Interiors) {}
 
@@ -73,11 +75,15 @@ export class MunicipalVisit {
     if (concert) opts.push({ label: t('show.concertBuy', { price: formatKc(concert.price) }), action: () => {
       const current = concertOffer(this.ctx.gameMode, 'smetana', dateKey(time.today), time.seconds);
       if (!this.atDesk() || this.ticket || !sameConcert(concert, current)) { this.openDesk(); return; }
-      if (!economy.spend(concert.price, t('show.concert'))) { hud.notify(t('places.noMoney'), 'bad'); return; }
-      audio.coin();
+      if (!economy.canSpend(concert.price)) { hud.notify(t('places.noMoney'), 'bad'); return; }
       const startsAt = time.abs + concert.start - time.seconds;
       this.interiors.enter(MUNICIPAL_INTERIOR, t('municipal.name'), MUNICIPAL_DOOR.x, MUNICIPAL_DOOR.z, 0, undefined, {
-        afterEnter: scene => this.interiors.startConcert(scene, { x: 0, y: .6, z: 2.4, pitch: -.34 }, startsAt),
+        afterEnter: scene => {
+          // Vstupné až uvnitř: po nezdařené přípravě sálu hráč neplatí.
+          economy.spend(concert.price, t('show.concert'), true);
+          audio.coin();
+          this.interiors.startConcert(scene, { x: 0, y: .6, z: 2.4, pitch: -.34 }, startsAt);
+        },
       });
     } });
     if (desk && next && quoted) opts.push({ label: t('municipal.buy', { price: formatKc(price) }), action: () => {
@@ -86,6 +92,7 @@ export class MunicipalVisit {
           municipalTicket(time.abs, time.seconds, next).start !== quoted.start) return;
       if (!economy.spend(price, t('municipal.name'))) { hud.notify(t('places.noMoney'), 'bad'); return; }
       this.ticket = quoted;
+      this.tried = false;
       audio.coin();
       hud.notify(t('municipal.wait'), 'good', 7000);
     } });
@@ -108,8 +115,8 @@ export class MunicipalVisit {
     ].map(p => `<p>${p}</p>`).join('') + concertDetails, opts);
   }
 
-  private enter(): void {
-    this.interiors.enter(MUNICIPAL_INTERIOR, t('municipal.name'), MUNICIPAL_DOOR.x, MUNICIPAL_DOOR.z, 0);
+  private enter(afterEnter?: () => void): void {
+    this.interiors.enter(MUNICIPAL_INTERIOR, t('municipal.name'), MUNICIPAL_DOOR.x, MUNICIPAL_DOOR.z, 0, undefined, { afterEnter });
   }
 
   private close(finished: boolean): void {
@@ -155,9 +162,12 @@ export class MunicipalVisit {
     if (!this.ticket || fading) return;
     const { hud, time, input, player } = this.ctx;
     const phase = municipalPhase(this.ticket, time.abs);
-    if (phase === 'boarding' && !input.uiOpen && this.atDesk()) {
-      this.ticket.admitted = true;
-      this.enter();
+    // Po nezdařeném vstupu to prohlídka zkusí znovu, až hráč od pokladny odejde a vrátí se.
+    if (Math.hypot(player.pos.x - MUNICIPAL_DOOR.x, player.pos.z - MUNICIPAL_DOOR.z) >= 2.2) this.tried = false;
+    if (phase === 'boarding' && !this.tried && !input.uiOpen && this.atDesk()) {
+      this.tried = true;
+      const ticket = this.ticket;
+      this.enter(() => { ticket.admitted = true; });
       return;
     }
     if (phase === 'missed') {
