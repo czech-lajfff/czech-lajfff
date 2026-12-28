@@ -152,6 +152,12 @@ attribute vec4 aInfo;
 flat varying int vMat; varying vec2 vCarUv; varying vec3 vCarW; varying vec3 vCarP; flat varying float vCarSide; flat varying vec3 vPaint; flat varying vec4 vLampA; flat varying vec4 vLampB; flat varying vec4 vCarX; flat varying vec2 vCarDir; flat varying float vInner; flat varying vec2 vScreen;
 ${look ? 'uniform vec3 uPaint; uniform vec4 uLampA; uniform vec4 uLampB;' : `uniform highp sampler2D uWheels;
 #define aWheel texelFetch(uWheels, ivec2(int(aInfo.w + 0.5), 0), 0)
+// normála dávky je osmistěnná ve dvou složkách (octNormal v shellPack.ts)
+vec3 carOct(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y)); float t = max(-n.z, 0.0);
+  n.x += n.x >= 0.0 ? -t : t; n.y += n.y >= 0.0 ? -t : t;
+  return normalize(n);
+}
 vec3 carWheel(vec3 v, vec4 sc) {
   if (aWheel.w > ${(3.5 / WHEEL_SCALE).toFixed(4)}) return v;
   if (aWheel.w > ${(2.5 / WHEEL_SCALE).toFixed(4)}) {
@@ -178,6 +184,7 @@ vec3 carWheel(vec3 v, vec4 sc) {
   // kola: otočení a rejd z textury, střed kola z atributu
   sh.vertexShader = sh.vertexShader
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+objectNormal = carOct(normal.xy);
 vec4 carSc;
 if (aWheel.w > 0.0) { int wi = int(getIndirectIndex(gl_DrawID)); carSc = texelFetch(uCarDamage, ivec2(wi, 3), 0);
   // neřízená kola mají vlastní otočení (zablokovaná nebo prokluzující zadní náprava)

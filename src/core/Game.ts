@@ -2821,6 +2821,7 @@ export class Game implements GameCtx {
         this.taxi.update(dt);
       }
       this.peds.coarseGround = this.autoWeak;
+      this.maps.coarseMini = this.autoWeak;
       this.peds.update(dt, this.vehicles.roadHazard, this.vehicles.horn);
       this.streetChase?.update(dt);
       this.cabinPeople.update(this.transitSys.cars, this.camera.position, this.time.hours, this.peds.dress, this.stopPeople.cabinLoad, !!this.attractions.newYear.crowd, isWeekendOrHoliday(this.time.date));

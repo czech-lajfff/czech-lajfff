@@ -162,5 +162,8 @@ export class RiverMarks {
     }
   }
 
+  /** vrátí paměť na kartě; další `update` mapu založí a nakreslí znovu */
+  release(): void { this.target.dispose(); this.center.set(Infinity, 0); }
+
   dispose(): void { this.target.dispose(); this.material.dispose(); this.geometry.dispose(); }
 }

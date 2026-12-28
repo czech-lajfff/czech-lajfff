@@ -6,7 +6,7 @@ import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { SHELL_BODIES } from '../../src/vehicles/ultra/carShell';
 import { carBodyMaterial, carGlassUltra } from '../../src/vehicles/ultra/carMaterials';
 import { INNER, MAT } from '../../src/vehicles/ultra/parts';
-import { packFleet, packShell, HUB_CODE, WHEEL_SCALE, type PackedShell, type ShellLevel } from '../../src/vehicles/ultra/shellPack';
+import { packFleet, packShell, octDecode, HUB_CODE, WHEEL_SCALE, type PackedShell, type ShellLevel } from '../../src/vehicles/ultra/shellPack';
 import { convex, Surface } from '../../src/vehicles/ultra/meshCutter';
 import { MOVING_RESERVE, realisticPaint } from '../../src/vehicles/carUltra';
 import { LAMPS_OFF, UltraCars } from '../../src/vehicles/ultra/UltraCars';
@@ -197,8 +197,8 @@ describe('kabina řidiče Ultra', () => {
         const [x, y, z] = [s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2]];
         if (s.aInfo[i * 4] === MAT.GAUGE + INNER) {
           gauges++;
-          const [nx, ny, nz] = [s.normal[i * 4], s.normal[i * 4 + 1], s.normal[i * 4 + 2]];
-          expect(((eye[0] - x) * nx + (eye[1] - y) * ny + (eye[2] - z) * nz) / 32767 / Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z), body).toBeGreaterThan(0.75);
+          const [nx, ny, nz] = octDecode(s.normal, i);
+          expect(((eye[0] - x) * nx + (eye[1] - y) * ny + (eye[2] - z) * nz) / Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z), body).toBeGreaterThan(0.75);
           expect(ny, body).toBeGreaterThan(0);
         }
         const w = s.aWheel[i * 4 + 3] / 32767 * WHEEL_SCALE;

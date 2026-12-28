@@ -67,7 +67,9 @@ it('při výměně dlaždice zachová dávku, RGB a prolnutí, po návratu obnov
       const ny = data.normal[3 * i + 1];
       const rise = data.extra[4 * i + 3];
       const normalY = rise < 0 ? Math.fround(ny * (rise - 3)) : ny;
-      expect(batch.geometry.attributes.normal.getY(i)).toBe(band ? BAND : normalY);
+      // Normály bloků jsou v polovičních číslech (packLodNormals).
+      const want = band ? BAND : normalY;
+      expect(Math.abs(batch.geometry.attributes.normal.getY(i) - want)).toBeLessThanOrEqual(Math.abs(want) / 2048 + 1e-7);
     }
   }
 });

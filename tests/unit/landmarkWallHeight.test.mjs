@@ -1,3 +1,4 @@
+import { THEATRE, blocks, upperStage, lantern, pylons, point } from '../../src/world/vinohradyPlan';
 import { florencTop } from '../../src/world/florencMuseumPlan';
 import { expect, it } from 'vitest';
 import { buildTileGeometry, buildTileQuadrants } from '../../src/world/buildingGeometry';
@@ -38,7 +39,7 @@ function model(tile,id,ipr=false) {
     info.collisionTop=iprCollisionTop(roof,top);
     expect(roof.eave).toBeCloseTo(35.83436,4);
   }
-  const collision=new Collision({bbox:{minX:0,minZ:-1500,maxX:1500,maxZ:1000},heightAt:height,water:{pool:()=>0,levels:[0]}},{walls:[],deckAt:()=>null});
+  const collision=new Collision({bbox:{minX:0,minZ:-1500,maxX:1500,maxZ:1500},heightAt:height,water:{pool:()=>0,levels:[0]}},{walls:[],deckAt:()=>null});
   collision.addTile(tile,[info],[]);
   const geometry=id===WIEHL ? buildTileQuadrants([{...info}],()=>false,250,750) : [buildTileGeometry([{...info}],()=>false)];
   collision.syncWiehl(tile,geometry);
@@ -177,4 +178,23 @@ it('Wiehl – pozdní příchod IPR, snížení detailu, návrat a uvolnění dl
   expect(hit()).toBe(true);
   collision.removeTile(key);
   expect(hit()).toBe(false);
+});
+
+it('Divadlo na Vinohradech – okraje zdí a nástavců podle svislých ploch',()=>{
+  const {edge}=model('2_2',THEATRE);
+  for(const p of [...blocks,upperStage,lantern,...pylons]) {
+    const {l,r,front,back,eave}=p;
+    const ring=[[l,front],[r,front],[r,back],[l,back]];
+    for(let i=0;i<4;i++) {
+      const [x,z]=ring[i],[u,v]=ring[(i+1)%4];
+      for(const f of [.2,.5,.8]) {
+        const s=x+(u-x)*f,d=z+(v-z)*f;
+        // Na styku traktů se zvenku kreslí jen vyšší stěna.
+        if(blocks.includes(p) && blocks.some(q=>q!==p && q.eave>=eave &&
+          s>=q.l && s<=q.r && d>=q.back && d<=q.front)) continue;
+        if(front===0 && eave<263 && pylons.some(q=>s>=q.l && s<=q.r && d===0)) continue;
+        edge(point(x,z),point(u,v),eave-terrain.waterLevelAsl,f,.01);
+      }
+    }
+  }
 });

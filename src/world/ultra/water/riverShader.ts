@@ -170,6 +170,14 @@ float nearness(vec3 r, float len) {
 }
 
 vec3 mirrorAt(vec3 r, float reach, float lod) {
+  // po uvolnění zrcadla přijde odpověď dotazu o snímek dva později: do té doby obloha místo prázdné textury
+  if (uMirrorInfo.x < 0.5) {
+    vec3 open = ambientLightColor;
+#if NUM_HEMI_LIGHTS > 0
+    open += hemisphereLights[0].skyColor;
+#endif
+    return open * RECIPROCAL_PI;
+  }
   vec4 c = uMirrorMatrix * vec4(vW + r * reach, 1.0);
   vec2 uv = clamp(c.xy / max(c.w, 0.01), 0.002, 0.998);
   return min(textureLod(uMirror, uv, lod).rgb, mix(3.0, 30.0, uFloodNight)); // ve dne by jediné rozsvícené světlo auta udělalo rudou skvrnu

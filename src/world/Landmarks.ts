@@ -15,7 +15,7 @@ import type { WorldStream } from './WorldStream';
 import { placeJosefovCemetery } from './josefovCemetery';
 import { cemeteryLayout, CEMETERY_CENTER } from './josefovCemeteryLayout';
 import { charlesUltraData, mergeGeos } from './Bridges';
-import { ColorBatch } from './colorBatch';
+import { ColorBatch, packGeometry, setNormal } from './colorBatch';
 import { addDoor, doorDepth, paintDoor, withDoor } from './lodDither';
 import { addLandmarkSurface, withAshlar, withGlassSnow, withLandmarkSurface } from './landmarkSurface';
 import { LOD_DIST, LOD_BAND, lodLevel, lodSteps } from './viewLod';
@@ -328,15 +328,8 @@ export class LandmarkBatches {
         const li: LevelInstance = { batch, id, geo };
         if (name && this.compact) {
           li.rest = merged;
-          const w = (li.work = new THREE.BufferGeometry());
-          w.setAttribute('position', merged.attributes.position.clone());
-          w.setAttribute('normal', merged.attributes.normal.clone());
-          w.setAttribute('color', merged.attributes.color);
-          if (!shared) {
-            w.setAttribute('lodDoor', merged.attributes.lodDoor);
-            w.setAttribute('landmarkSurface', merged.attributes.landmarkSurface);
-          }
-          w.setIndex(merged.index);
+          // pracovní kopie ve formátu dávky; polohy a normály do ní přepisuje bakePart
+          li.work = packGeometry(merged).setAttribute('position', merged.attributes.position.clone());
         }
         slot.inst.push(li);
       });
@@ -482,7 +475,7 @@ function bakePart(li: LevelInstance, w: THREE.Matrix4): void {
   const rest = li.rest!, work = li.work!;
   const rp = rest.attributes.position.array as Float32Array, rn = rest.attributes.normal.array as Float32Array;
   const wp = work.attributes.position as THREE.BufferAttribute, wn = work.attributes.normal as THREE.BufferAttribute;
-  const P = wp.array as Float32Array, N = wn.array as Float32Array, e = w.elements;
+  const P = wp.array as Float32Array, e = w.elements;
   const n = normalMatrix.getNormalMatrix(w).elements;
   for (let i = 0; i < rp.length; i += 3) {
     const x = rp[i], y = rp[i + 1], z = rp[i + 2];
@@ -490,9 +483,7 @@ function bakePart(li: LevelInstance, w: THREE.Matrix4): void {
     P[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
     P[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
     const a = rn[i], b = rn[i + 1], c = rn[i + 2];
-    N[i] = n[0] * a + n[3] * b + n[6] * c;
-    N[i + 1] = n[1] * a + n[4] * b + n[7] * c;
-    N[i + 2] = n[2] * a + n[5] * b + n[8] * c;
+    setNormal(wn, i / 3, n[0] * a + n[3] * b + n[6] * c, n[1] * a + n[4] * b + n[7] * c, n[2] * a + n[5] * b + n[8] * c);
   }
   wp.needsUpdate = true; wn.needsUpdate = true;
   li.batch.mesh.setGeometryAt(li.geo, work);

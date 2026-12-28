@@ -10,7 +10,7 @@ if (!root) throw new Error('Použití: node tools/content-times.mjs <složka>');
 let n = 0;
 for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
   if (!entry.isFile()) continue;
-  const path = join(entry.path, entry.name);
+  const path = join(entry.parentPath ?? entry.path, entry.name);
   // Celé sekundy mezi lety 1970 a 2004: vrstvy obrazu zlomky zahodí a budoucí čas by Caddy neposlal.
   // Čas 0 a 1 Caddy považuje za neznámý.
   const seconds = 2 + createHash('sha256').update(readFileSync(path)).digest().readUInt32BE(0) % 2 ** 30;

@@ -1,0 +1,22 @@
+{
+  "license": "CC BY 4.0",
+  "attribution": "datový podklad © IPR Praha",
+  "source": "https://www.arcgis.com/home/item.html?id=06d5d09af2d040249bba6b38c4813c3c",
+  "modified": "BD3_Prah62.shp, odečet 26. 12. 2026. Reprezentativní kóty Bpv v metrech zaokrouhlené na centimetry. Průčelí a sál 52160–52183, křídla 96892 a 96912, provaziště 96928–96932 a 96956–96959, zadní trakt 96944, světlík 96964–96965, nárožní nástavby 96985–96992 a 96993–97000.",
+  "west": 256.67,
+  "east": 258.07,
+  "eave": 260.93,
+  "ridge": 262.91,
+  "westMansardShoulder": 264.75,
+  "westMansardTop": 265.68,
+  "eastMansardShoulder": 264.56,
+  "eastMansardTop": 265.60,
+  "lanternEave": 264.69,
+  "lanternRidge": 265.72,
+  "stageEave": 267.95,
+  "stageShoulder": 271.45,
+  "stageUpperEave": 274.87,
+  "stageRidge": 276.58,
+  "rearEave": 257.20,
+  "rearRidge": 261.40
+}

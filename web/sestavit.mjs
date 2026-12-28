@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
 import cs from './texty/cs.mjs';
 import en from './texty/en.mjs';
-import { esc, ram } from './sablona.mjs';
+import { esc, ram, zakazaneSlovo } from './sablona.mjs';
 import { uvodni } from './uvodni.mjs';
 import { nacti, novinky } from './novinky.mjs';
 import { nactiStav, stav } from './stav.mjs';
@@ -38,13 +38,10 @@ function dopln(html, jazyk) {
   const pole = { zdrojovyKod: kod, stazeni: s.prvniSpusteni[jazyk], nazev: s.nazev.join(' '), 'nazev.1': s.nazev[0], 'nazev.2': s.nazev[1], podtitul: s.podtitul[jazyk], autor: `<a href="${s.autor.web}">${s.autor.jmeno}</a>`, podrobnaPlochaPrahyProcent: s.podrobnaPlochaPrahyProcent };
   return html.replace(/\{\{([^}]+)\}\}/g, (m, k) => { if (!(k in pole)) throw new Error(`Neznámá značka ${m}`); return pole[k]; });
 }
-// Navenek jde o simulaci, viz PLAN.md.
-const zakazane = /(?<![\p{L}\p{N}])(hra|hry|hru|hrou|hře|her|hráč\p{L}*|hern\p{L}+|hrát|game\w*|player\w*|play|plays|playing)(?![\p{L}\p{N}])/iu;
 /** `hlidat: false` má dokumentace: cituje skutečné popisky tlačítek a vlastní text hlídá její kontrola.mjs. */
 function zapis(cesta, html, jazyk, hlidat = true) {
-  const h = dopln(html, jazyk), viditelne = h.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<(?!meta|img)[^>]+>/g, ' ');
-  const z = viditelne.match(zakazane);
-  if (hlidat && z) throw new Error(`${cesta}: zakázané slovo „${z[0]}“`);
+  const h = dopln(html, jazyk), z = zakazaneSlovo(h);
+  if (hlidat && z) throw new Error(`${cesta}: zakázané slovo „${z}“`);
   const f = join(vystup, cesta, cesta.endsWith('/') ? 'index.html' : '');
   mkdirSync(dirname(f), { recursive: true });
   writeFileSync(f, h);

@@ -503,7 +503,7 @@ export function matejskaHours(day: Day): (Hours & { entry: number }) | null {
 
 /**
  * Signal Festival: 2026 15.–18. 10. (https://www.signalfestival.com, https://www.praha1.cz/?p=211144).
- * Ročník 2027 oznámen 19. 10. 2026 (14.–17. 10.). Pro další roky odhad = třetí čtvrtek v říjnu až neděle. Projekce večer, ve hře 19–23 h (orientačně).
+ * Ročník 2027 oznámen 19. 10. 2026 (14.–17. 10.). Pro další roky odhad = třetí čtvrtek v říjnu až neděle. Projekce 19.00–24.00 (https://www.signalfestival.com/en/faq/).
  */
 const SIGNAL_KNOWN: Record<number, [Day, Day]> = {
   2026: [{ y: 2026, m: 10, d: 15 }, { y: 2026, m: 10, d: 18 }],
@@ -518,7 +518,7 @@ export function signalRange(y: number): { from: Day; to: Day; estimated: boolean
 }
 export const signalActive = (day: Day, hour: number): boolean => {
   const r = signalRange(day.y);
-  return inRange(day, r.from, r.to) && hour >= 19 && hour < 23;
+  return inRange(day, r.from, r.to) && hour >= 19 && hour < 24;
 };
 
 /** Pražský maraton: ročník 2026 se běžel v neděli 3. května (https://www.runczech.com/en/events/vodafone-prague-marathon-2026).
