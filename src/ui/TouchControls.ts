@@ -22,6 +22,8 @@ export interface TouchState {
   /** pilot může ještě zahájit dřívější přistání */
   canLand?: boolean;
   canSkipStop?: boolean;
+  /** taxikář má nabídku jízdy, kterou může odmítnout */
+  canDecline?: boolean;
   /** míč u hráče, takže lze zahájit nabíjení střely */
   canShoot?: boolean;
   /** foťák zapnutý: 📷 vyfotí, ⏸ (Esc) foťák zavře, proto ukazuje ✕ */
@@ -30,6 +32,8 @@ export interface TouchState {
   canView?: boolean;
   /** hráč stojí na sportovišti, kde jde nasednout na BMX */
   bmxSite?: boolean;
+  /** `false`: prkno tu nejde použít (interiér, plavání, brusle), tlačítko se schová */
+  canBoard?: boolean;
   /** velká mapa je otevřená: páčka i akční tlačítka se schovají a držení se pustí */
   mapOpen?: boolean;
 }
@@ -101,6 +105,7 @@ const BUTTONS: Btn[] = [
   { id: 'droneSport', label: 'Sport', key: 'touch.droneSport', code: 'KeyX', ctx: ['drone'] },
   // cvičení v cele: rytmus, ukončuje ✕
   { id: 'beat', label: 'Rytmus', key: 'law.cellExercise.beat', code: 'Space', ctx: ['cell-exercise'], cls: 'big' },
+  { id: 'decline', label: 'Odmítnout', key: 'taxi.touchDecline', code: 'KeyN', ctx: ['vehicle'], cls: 'act' },
   // MHD
   { id: 'skip', label: 'Další zastávka', key: 'touch.skip', code: 'Tab', ctx: ['transit'] },
 ];
@@ -115,9 +120,17 @@ const TOP: Btn[] = [
   { id: 'close', label: '✕', aria: 'fps.close', code: 'Escape', ctx: ['ui', 'cell-exercise'] },
 ];
 
+/**
+ * Co posílá ✕: nad telefonem KeyP (zavře ho celý), protože Esc v jeho aplikaci jen vrací o krok zpět
+ * a na to má telefon vlastní šipku. Dialog a velká mapa leží nad telefonem, ty zavírá Esc.
+ */
+export function closeCode(shown: (selector: string) => boolean): 'KeyP' | 'Escape' {
+  return shown('#phone:not(.hidden)') && !shown('#dialog:not(.hidden)') && !shown('#bigmap:not(.hidden)') ? 'KeyP' : 'Escape';
+}
+
 /** Tlačítka, která jsou v daném stavu vidět. */
-export function visibleButtons(s: Pick<TouchState, 'ctx' | 'canView' | 'bmxSite' | 'canLand' | 'canSkipStop'>): string[] {
-  const offered: Record<string, boolean | undefined> = { view: s.canView, 'bmx-mount': s.bmxSite, balloonLand: s.canLand, skip: s.canSkipStop };
+export function visibleButtons(s: Pick<TouchState, 'ctx' | 'canView' | 'canBoard' | 'bmxSite' | 'canLand' | 'canSkipStop' | 'canDecline'>): string[] {
+  const offered: Record<string, boolean | undefined> = { view: s.canView, board: s.canBoard !== false, 'bmx-mount': s.bmxSite, balloonLand: s.canLand, skip: s.canSkipStop, decline: s.canDecline };
   return [...BUTTONS, ...TOP].filter((b) => b.ctx.includes(s.ctx) && (!(b.id in offered) || !!offered[b.id])).map((b) => b.id);
 }
 
@@ -245,7 +258,7 @@ export class TouchControls {
         this.sync();
       }
       // i držená tlačítka posílají stisk (Space/F/E reagují na pressed)
-      this.input.press(b.code);
+      this.input.press(b.id === 'close' ? closeCode((selector) => !!document.querySelector(selector)) : b.code);
     });
     const up = () => {
       el.classList.remove('down');
@@ -391,7 +404,7 @@ export class TouchControls {
       else this.releaseOutside(s.ctx);
       this.sync();
     }
-    const offer = `${s.ctx}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}|${!!s.canSkipStop}`;
+    const offer = `${s.ctx}|${s.canBoard !== false}|${!!s.canView}|${!!s.bmxSite}|${!!s.canLand}|${!!s.canSkipStop}|${!!s.canDecline}`;
     if (offer !== this.offer) {
       this.offer = offer;
       const visible = new Set(visibleButtons(s));
@@ -408,7 +421,7 @@ export class TouchControls {
       this.buttons.get('run')!.textContent = t(skiing ? 'ski.touch.doublePole' : 'touch.run');
     }
     // Na běžkách se neskáče ani nenasedá na prkno.
-    if (s.ctx === 'foot') for (const id of ['jump', 'board']) this.buttons.get(id)!.classList.toggle('hidden', skiing);
+    if (s.ctx === 'foot') for (const id of ['jump', 'board']) this.buttons.get(id)!.classList.toggle('hidden', skiing || (id === 'board' && s.canBoard === false));
     const cam = !!s.camera;
     if (cam !== this.camera) {
       this.camera = cam;

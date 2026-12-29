@@ -5,7 +5,7 @@ import { getLanguage } from '../i18n';
 import type { Ped } from './Pedestrians';
 import type { ChatCast } from './chatCzech';
 import { LANG_TAG, textDirection } from './chatLanguage';
-import { captionLift, chatTopics, chatWeather, chooseExchange, type ChatContext, type ChatTopic, type UsedExchange } from './chatLogic';
+import { captionPlace, chatTopics, chatWeather, chooseExchange, type ChatContext, type ChatTopic, type UsedExchange } from './chatLogic';
 import { groupTogether, type PedGroup } from './pedGroups';
 
 type Texts = typeof import('./chatTexts');
@@ -16,6 +16,8 @@ export interface Conversation {
   x: number; y: number; z: number;
 }
 const MAX_TALKS = 16;
+/** Plochy na obrazovce, přes které se titulek neklade (dotykové zóny přes půl displeje mezi ně nepatří). */
+const PANELS = '#hud > :not(#hud-crosshair, #hud-top-left, #hud-top-right, #hud-captions, #hud-captions-live), #hud-top-left > *, #hud-top-right > *, #hud-captions > *, #stream-status, #touch .touch-stick-base, #touch .touch-btn';
 const HEAR_RANGE = 40;
 /** Stojící skupina gestikuluje i dál, než kam je ji slyšet. */
 const SEE_RANGE = 90;
@@ -141,30 +143,33 @@ export class NpcChat {
     if (this.root === null) {
       this.root = document.createElement('div');
       this.root.id = 'npc-chat'; this.root.setAttribute('aria-live', 'off');
-      document.body.append(this.root);
+      // před panely HUD v dokumentu a bez vlastního z-indexu: panel, který vyskočí mezi snímky, zůstane navrchu
+      const hud = document.querySelector('#hud');
+      if (hud) hud.before(this.root);
+      else document.body.append(this.root);
     }
     const touch = document.body.classList.contains('touch');
-    let below: DOMRect | null = null, count = 0;
+    // checkVisibility chybí v Safari před 17.4; tam se skrytý panel s rozměry bere jako obsazené místo
+    const panels = [...document.querySelectorAll(PANELS)].filter((el) => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    const view = { width: innerWidth, height: innerHeight };
+    let count = 0;
     for (const { talk } of nearest) {
       const index = this.line(talk), ped = talk.speakers[index % talk.speakers.length];
       this.point.set(ped.x, ped.y + ped.look.height + 0.35, ped.z).project(this.ctx.camera);
       if (this.point.z < -1 || this.point.z > 1 || Math.abs(this.point.x) > 0.9 || Math.abs(this.point.y) > 0.75) continue;
-      const x = (this.point.x + 1) * 50;
-      const y = (1 - this.point.y) * 50;
+      const x = (this.point.x + 1) / 2 * view.width;
+      const y = (1 - this.point.y) / 2 * view.height;
       // výzva k akci (u lidí skoro pořád „Oslovit chodce“) má svůj pruh, na počítači dole a na dotyku nahoře
-      if (prompt && Math.abs(x - 50) < 30 && (touch ? y < 28 : y > 74)) continue;
+      if (prompt && Math.abs(x / view.width - 0.5) < 0.3 && (touch ? y < view.height * 0.28 : y > view.height * 0.74)) continue;
       const line = this.bubble(count, talk, index, mode === 'translated' ? talk.exchange.gloss?.[index] : undefined);
-      line.style.left = `${x}%`; line.style.top = `${y}%`;
-      // druhý titulek se posune o skutečnou výšku: delší repliky s překladem mají i čtyři řádky
-      if (nearest.length < 2) { count++; continue; }
-      const box = line.getBoundingClientRect(), up = below ? captionLift(box, below) : 0;
-      if (up > 0) {
-        const top = box.top - up;
-        // nahoře už není místo, nebo je tam na dotyku výzva: raději jeden čitelný titulek
-        if (top < 0 || (prompt && touch && Math.abs(x - 50) < 30 && box.bottom - up < innerHeight * 0.28)) continue;
-        line.style.top = `${box.bottom - up}px`;
-      }
-      below = box;
+      // bod je uprostřed spodní hrany titulku; mimo panely a celý na obrazovce: pod panel, jinak vedle, jinak nikde
+      const width = line.offsetWidth, height = line.offsetHeight;
+      const box = { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y };
+      const move = captionPlace(box, panels, view);
+      if (!move) continue;
+      line.style.left = `${x + move.dx}px`; line.style.top = `${y + move.dy}px`;
+      // další titulek se vyhne i tomuhle
+      panels.push({ left: box.left + move.dx, right: box.right + move.dx, top: box.top + move.dy, bottom: box.bottom + move.dy } as DOMRect);
       count++;
     }
     return count;

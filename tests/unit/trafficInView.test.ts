@@ -94,6 +94,22 @@ describe('stojící kamera v ulici', () => {
   });
 });
 
+describe('uzavírka po skoku času', () => {
+  it('auta ze zavřené ulice po skoku zmizí, bez skoku dojedou', () => {
+    const cam = camera(100, 2, 8, 400, 0), { traffic, main, run } = sim([], cam);
+    traffic.maxCars = 32;
+    run(20);
+    const onMain = () => traffic.cars.filter((c) => c.edge === main).length;
+    expect(onMain()).toBeGreaterThan(0);
+    traffic.setEventClosures([main]);
+    run(0.05);
+    expect(onMain()).toBeGreaterThan(0);
+    (traffic['ctx'].time as unknown as { jumps: number }).jumps = 1;
+    run(0.05);
+    expect(onMain()).toBe(0);
+  });
+});
+
 describe('nový výjezd složek před kamerou', () => {
   it('předchozí vůz zhasne a jede dál jako běžný; zmizí hned, jak není v záběru', () => {
     const cam = camera(100, 2, 8, 400, 0), { traffic, main, run } = sim([], cam);

@@ -11,6 +11,7 @@ import { captureScreenshot } from '../lib/screenshot.mjs';
 // Použití: GAME_URL=http://localhost:5173/ node tests/dev/people.mjs [--shots=test-results/people]
 //          [--only=peds,lod,walk,umbrellas,crowd,player,ride,fp,npc,taxi]
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
+import { waitInSim } from '../lib/sim-wait.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal, toLatLon } from '../../tools/lib/proj.mjs';
@@ -171,7 +172,7 @@ try {
 
   // --- chodci: přehled, zblízka, řada vzdáleností (LOD), sekvence chůze ---
   if (want('peds') || want('lod') || want('walk')) {
-    await page.waitForFunction(() => window.game.city.peds.count > 20, null, { timeout: 20_000 }).catch(() => {});
+    await waitInSim(page, () => window.game.city.peds.count > 20, { sim: 20 });
     out.peds = await ev(() => {
       const g = window.game, peds = g.city.peds, pp = window.__pp, s = g.people.slots;
       const lod = [0, 0, 0];
@@ -263,7 +264,7 @@ try {
   // --- deštníky ---
   if (want('umbrellas')) {
     await setScene(DAY, 12, 'rain');
-    await page.waitForFunction(() => window.game.city.peds.view.umbrellas.count > 0, null, { timeout: 10_000 }).catch(() => {});
+    await waitInSim(page, () => window.game.city.peds.view.umbrellas.count > 0, { sim: 10 });
     out.umbrellas = await ev(() => window.game.city.peds.view.umbrellas.count);
     const ped = await pickPed(true);
     if (ped) {
@@ -292,6 +293,7 @@ try {
     }
     if (!built) errors.push('dav Silvestra se nepostavil');
     else {
+      console.log(`dav Silvestra postavený za ${Math.round((performance.now() - since) / 1000)} s`);
       await shot('crowd-night');
       // zmrazit NewYear (jinak by dav v poledne zrušil; dav dál peče a vybírá živé diváky) a přepnout na den kvůli světlu
       await ev(() => { const ny = window.game.attractions.newYear; ny.update = (dt) => ny.a.tickCrowd(ny.crowd, dt); });
@@ -356,7 +358,7 @@ try {
     // sedící diváci: tribuna Křižíkovy fontány během show (src/attractions/Fountain.ts)
     await placeAt(...FOUNTAIN);
     await ev(() => window.game.attractions.fountain.startShow());
-    const seated = await page.waitForFunction(() => window.game.attractions.fountain.crowd?.ready, null, { timeout: 30_000 }).then(() => true, () => false);
+    const seated = await waitInSim(page, () => !!window.game.attractions.fountain.crowd?.ready, { sim: 30 });
     if (!seated) console.log('CHYBA: diváci na tribuně fontány se nepostavili');
     else {
       const f = await ev(() => {
@@ -487,7 +489,7 @@ try {
       return st.lower;
     });
     // Sedačky musí existovat a být promítnuté ve snímku, místo pevné prodlevy.
-    await page.waitForFunction(() => window.game.attractions.zoo.built && window.game.attractions.zoo.chairs, null, { timeout: 90_000 });
+    assert(await waitInSim(page, () => !!(window.game.attractions.zoo.built && window.game.attractions.zoo.chairs), { sim: 90 }), 'lanovka v zoo se nepostavila');
     await frames(2);
     await waitGround({ x: lift.x + 3, z: lift.z });
     // jízda nahoru jako po stisku E u dolní stanice (Zoo.startRide)

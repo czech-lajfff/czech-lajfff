@@ -96,7 +96,7 @@ const historic = buildHistoric41Line(lines);
 const collision = new Collision(terrain, bridges, base.passages.filter((r) => !r.arc).map((r) => r.p));
 type Rails = { railBuckets: Map<string, { pos: number[] }>; railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast?: boolean): void };
 const rails = (m: typeof transitNow) => {
-  const t = Object.assign(Object.create(m.Transit.prototype), { ctx: { collision }, railSeen: new Set(), railBuckets: new Map() }) as Rails;
+  const t = Object.assign(Object.create(m.Transit.prototype), { ctx: { collision }, railSeen: [new Map(), new Map(), new Map()], railBuckets: new Map() }) as Rails;
   for (const l of lines) if (l.route.mode === 'tram') t.railGeometry(l.track, 0.72, 5); else t.railGeometry(l.track, 0.75, 6, l.variant.tunnels, true);
   t.railGeometry(historic.track, 0.72, 5);
   // koleje na mostech v kolejišti nádraží (jako Transit po načtení)

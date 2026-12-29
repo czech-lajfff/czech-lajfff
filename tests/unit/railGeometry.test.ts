@@ -8,7 +8,7 @@ function strips(points: number[], bridge = false, train = true) {
     bridges: { stefanikDeckAt: () => null },
     groundAt: (x: number) => ({ y: 10 + x / 100, bridge }),
   };
-  const transit = Object.assign(Object.create(Transit.prototype), { ctx: { collision }, railBuckets, railSeen: new Set() });
+  const transit = Object.assign(Object.create(Transit.prototype), { ctx: { collision }, railBuckets, railSeen: [new Map(), new Map(), new Map()] });
   transit.railGeometry(new Polyline(points), train ? 0.75 : 0.72, train ? 6 : 5, undefined, train);
   return [...railBuckets.values()].flatMap(b => b.pos);
 }

@@ -17,7 +17,7 @@ function fakeRenderer(sent: (bytes: number) => void = () => {}, texture: () => v
     if (!known) { gl.bufferData(0, a.array as unknown as ArrayBufferView); a.onUploadCallback(); buffers.set(a, { data: made!, version: a.version }); return; }
     if (known.version >= a.version) return;
     const bytes = a.array.BYTES_PER_ELEMENT;
-    for (const r of a.updateRanges) { known.data.set(new Uint8Array(a.array.buffer, a.array.byteOffset + r.start * bytes, r.count * bytes), r.start * bytes); largest = Math.max(largest, r.count * bytes); sent(r.count * bytes); }
+    for (const r of a.updateRanges.length ? a.updateRanges : [{ start: 0, count: a.array.length }]) { known.data.set(new Uint8Array(a.array.buffer, a.array.byteOffset + r.start * bytes, r.count * bytes), r.start * bytes); largest = Math.max(largest, r.count * bytes); sent(r.count * bytes); }
     a.clearUpdateRanges(); known.version = a.version;
     a.onUploadCallback(); // three.js ho volá i po částečném nahrání
   };
@@ -48,6 +48,29 @@ describe('nahrání geometrie po dílech', () => {
     expect(released).toHaveLength(3);
     expect(f.largest()).toBeLessThanOrEqual(512 * 1024);
     expect(f.gl.bufferData).toBe(before);
+  });
+
+  it('po přerušení uprostřed nahraje příští kreslení celý buffer', () => {
+    const f = fakeRenderer(), big = new THREE.BufferAttribute(new Float32Array(600_000).map((_, i) => i), 3), want = Buffer.from(big.array.buffer.slice(0) as ArrayBuffer);
+    const g = new THREE.BufferGeometry().setAttribute('position', big), steps = uploadSteps(f.renderer, [g]);
+    for (let i = 0; i < 6; i++) if (steps.next().value) uploadBudget.frame(++at);
+    steps.return();
+    expect(Buffer.compare(Buffer.from(f.buffers.get(big)!.data), want)).not.toBe(0);
+    const scene = new THREE.Scene().add(new THREE.Mesh(g, new THREE.MeshBasicMaterial()));
+    f.renderer.render(scene, new THREE.Camera());
+    expect(Buffer.compare(Buffer.from(f.buffers.get(big)!.data), want)).toBe(0);
+  });
+
+  it.each(['s rozsahem', 'bez rozsahů'])('zápis do už nahraného místa během nahrávání se neztratí (%s)', (how) => {
+    const f = fakeRenderer(), big = new THREE.BufferAttribute(new Float32Array(600_000), 1);
+    let steps = 0;
+    for (const wait of uploadSteps(f.renderer, [new THREE.BufferGeometry().setAttribute('position', big)])) {
+      if (wait) uploadBudget.frame(++at);
+      // po několika dílech přepíše začátek pole někdo jiný (streaming do BatchedMesh)
+      if (++steps === 8) { (big.array as Float32Array)[0] = 7; if (how === 's rozsahem') big.addUpdateRange(0, 1); big.needsUpdate = true; }
+    }
+    expect(steps).toBeGreaterThan(8);
+    expect(new Float32Array(f.buffers.get(big)!.data.buffer)[0]).toBe(7);
   });
 
   it('atribut společný dvěma geometriím se nahraje jednou, i když ho první z nich uvolní', () => {

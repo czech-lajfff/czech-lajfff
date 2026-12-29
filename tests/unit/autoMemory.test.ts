@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUTO_KEY, economyGraphics, goodRun, readAutoMemory, writeAutoMemory, freshMemory } from '../../src/core/autoMemory';
+import { AUTO_KEY, economyGraphics, forgetSteps, goodRun, rememberSteps, readAutoMemory, writeAutoMemory, freshMemory, relearnSteps, resumeSteps } from '../../src/core/autoMemory';
 import { AutoQuality } from '../../src/core/autoQuality';
 import { QUALITY_PRESETS } from '../../src/settings/Settings';
 
@@ -32,6 +32,44 @@ describe('paměť režimu Auto', () => {
     m = goodRun(goodRun(m));
     expect(m.economy).toBe(true);
     expect(goodRun(m)).toMatchObject({ economy: false, good: 0 });
+  });
+
+  it('vypnutí Auta zapomene stupně, úsporný základ zůstane', () => {
+    const memory = { ...freshMemory('m'), taken: [0, 2], economy: true };
+    expect(forgetSteps(memory)).toEqual({ ...memory, taken: [] });
+    expect(forgetSteps(freshMemory('m'))).toEqual(freshMemory('m'));
+    const same = freshMemory('m');
+    expect(forgetSteps(same)).toBe(same);
+  });
+
+  it('ubrané stupně si pamatuje až ustálené, vrácené hned', () => {
+    const memory = { ...freshMemory('m'), taken: [0, 1] };
+    expect(rememberSteps(memory, [0, 1], false, true)).toBe(memory);
+    expect(rememberSteps(memory, [0, 1, 4], true, false)).toBe(memory);
+    expect(rememberSteps(memory, [0, 1, 4], false, true).taken).toEqual([0, 1, 4]);
+    expect(rememberSteps(memory, [0], true, false).taken).toEqual([0]);
+    // prázdný seznam po resetu (průlet benchmarku) se hned nezapisuje
+    expect(rememberSteps(memory, [], false, false)).toBe(memory);
+  });
+
+  it('po průletu pokračuje s naučenými stupni a po ustálení je nepřepíše', () => {
+    const memory = { ...freshMemory('m'), taken: [0, 1] };
+    const q = new AutoQuality();
+    q.restore(memory.taken);
+    q.reset();
+    resumeSteps(q, memory);
+    expect(q.taken).toEqual([0, 1]);
+    for (let t = 0; t < 30_000; t += 30) q.add(30, 10, QUALITY_PRESETS.ultra);
+    expect(q.settled).toBe(true);
+    expect(rememberSteps(memory, q.taken, false, q.settled)).toBe(memory);
+  });
+
+  it('po použití doporučení se učí znovu i po obnově naučených stupňů', () => {
+    const memory = { ...freshMemory('m'), taken: [0, 1], economy: true };
+    const q = new AutoQuality();
+    resumeSteps(q, memory);
+    expect(relearnSteps(q, memory)).toEqual(freshMemory('m'));
+    expect(q.taken).toEqual([]);
   });
 
   it('po zlevnění základu se dno posuzuje znovu', () => {

@@ -105,6 +105,8 @@ export class WorldStream {
   readonly onTileExtras: ((tile: LoadedTile) => void)[] = [];
   /** true = některé dlaždice v okolí se opakovaně nedaří načíst, false = už jsou načtené */
   onTrouble: ((failing: boolean) => void) | null = null;
+  /** doplňky cíle přesunu, na které počká `waitForTravel` */
+  travelExtra?: (x: number, z: number) => Promise<unknown> | undefined;
   /** worker světa spadl (nebo se vůbec nenačetl): město se dál načítat nebude */
   onFatal: ((message: string) => void) | null = null;
   onStatus: ((state: 'slow' | 'empty' | null) => void) | null = null;

@@ -131,6 +131,9 @@ const PARK_CLASSES = new Set(['primary', 'secondary', 'tertiary', 'unclassified'
 /** jak daleko po trase auto hledá místo k zastavení (m) */
 const PARK_LOOK = 120;
 
+/** jak dlouho po skoku času se čistí zavřené ulice (s); uzavírka se přepočítá až v dalších snímcích */
+const JUMP_CLEAR = 5;
+
 /**
  * Dopravní AI: auta jezdí po silničním grafu vpravo v pruzích (IDM odstup), zastavují na semaforech
  * (fáze podle řadiče křižovatky), v neřízených křižovatkách dávají přednost (hlavní silnice, zprava),
@@ -142,6 +145,9 @@ export class Traffic {
   readonly cars = this.store.cars;
   get closedEdge(): number { return this.store.closedEdge; }
   private readonly eventClosedEdges = new Set<number>();
+  private clockJumps: number | null = null;
+  /** po skoku času zbývá tolik sekund, kdy auta na zavřených ulicích zmizí (závod se objeví naráz) */
+  private jumpClear = 0;
   get eventClosedCount(): number { return this.eventClosedEdges.size; }
   eventClosed(edge: number): boolean { return this.eventClosedEdges.has(edge); }
 
@@ -647,6 +653,9 @@ export class Traffic {
 
   private updateView(dt: number, focus: Pick<THREE.Vector3, 'x' | 'z'>, titlePanorama: boolean): void {
     this.t += dt;
+    const jumps = this.ctx.time.jumps ?? 0;
+    this.jumpClear = this.clockJumps !== null && jumps !== this.clockJumps ? JUMP_CLEAR : this.jumpClear - dt;
+    this.clockJumps = jumps;
     this.stepTerminalSignal();
     const g = this.graph;
     if (!g || !this.enabled) { this.sirenOff(); this.render(focus, titlePanorama); return; }
@@ -688,6 +697,7 @@ export class Traffic {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       if (c.job) continue; // o voze mise rozhoduje mise
+      if (this.jumpClear > 0 && this.eventClosedEdges.has(c.edge)) { this.removeCar(i); this.stats.despawned++; continue; }
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       // Posluchač dlaždice není podmínkou jízdy: doplnit prázdnou frontu podle aktuálního grafu
       // ještě před vyhodnocením uvíznutí. Skutečné slepé konce nemají co opakovaně hledat.

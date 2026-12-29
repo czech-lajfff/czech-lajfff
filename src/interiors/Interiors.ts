@@ -1084,10 +1084,17 @@ export class Interiors {
                 if (concert ? !sameConcert(show as ReturnType<typeof concertOffer>, latest as ReturnType<typeof concertOffer>) : show !== latest) {
                   ctx.hud.notify(t('show.noOffer'), 'info'); return;
                 }
-                if (!ctx.economy.spend(price, t(concert ? 'show.concert' : 'item.show'))) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
-                const startsAt = show ? ctx.time.abs + show.start - ctx.time.seconds : undefined;
-                ctx.audio.coin();
+                if (!ctx.economy.canSpend(price)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
                 void ctx.fade(() => {
+                  // Během zatmívání může hráč odejít, sál zavřít nebo se změnit nabídka představení.
+                  if (!canUseOpenInterior(ctx, this, scene) || this.performance.active) return;
+                  const afterFade = current();
+                  if (concert ? !sameConcert(show as ReturnType<typeof concertOffer>, afterFade as ReturnType<typeof concertOffer>) : show !== afterFade) {
+                    ctx.hud.notify(t('show.noOffer'), 'info'); return;
+                  }
+                  if (!ctx.economy.spend(price, t(concert ? 'show.concert' : 'item.show'))) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
+                  const startsAt = afterFade ? ctx.time.abs + afterFade.start - ctx.time.seconds : undefined;
+                  ctx.audio.coin();
                   if (concert) {
                     this.startConcert(scene, { x: 0, y: SEAT, z: -D / 2 + 19.1, pitch: -.11 }, startsAt ?? ctx.time.abs);
                   } else {

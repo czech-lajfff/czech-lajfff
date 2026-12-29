@@ -682,7 +682,7 @@ function makeLodMaterial(nightUniform: { value: number }, litUniform: { value: T
     sh.uniforms.uLit = litUniform;
     sh.uniforms.uSurfaceAtlas = { value: atlas };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aTile; varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vRoofRise;' + nightOnly('varying vec3 vLodP; varying vec3 vLodN; varying float vLodEave;'))
+      .replace('#include <common>', '#include <common>\nattribute vec4 aTile; attribute vec4 aNormal; varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vRoofRise;' + nightOnly('varying vec3 vLodP; varying vec3 vLodN; varying float vLodEave;'))
       // Pozice v metrech z celých čísel (packLodPositions); dál ve shaderu už jen `lodPosition`.
       .replace('void main() {', `void main() {
 float lodCode = aTile.w + 32768.0;
@@ -690,12 +690,18 @@ float lodCellX = floor(lodCode / 256.0);
 vec3 lodOrigin = vec3(lodCellX - 128.0, 0.0, lodCode - lodCellX * 256.0 - 128.0) * ${f1(LOD_CELL)};
 vec3 lodPosition = (lodOrigin * ${f1(LOD_STEPS)} + aTile.xyz) / ${f1(LOD_STEPS)};
 #define position lodPosition`)
-      // Spojený pás fasády s výplní nese kótu okapu ve svislé složce normály
-      // (LOD_EAVE_BIAS). Před osvětlením, stíny a sněhem ji vrátíme na 0.
+      // Značky čtvrté složky normály (packLodNormals): převýšení šikmé střechy pro sníh, kóta okapu spojeného
+      // pásu fasády s výplní. Osvětlení, stíny a sníh dostanou obyčejnou normálu.
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-${roofSnowVertex}
+vRoofRise = -1.0;
 float lodEave = 1e9;
-if (objectNormal.y > 2.0) { lodEave = objectNormal.y - ${f1(LOD_EAVE_BIAS)}; objectNormal.y = 0.0; }`)
+float lodW = floor(aNormal.w * 127.0 + 0.5);
+if (lodW > 0.0) vRoofRise = (lodW - 1.0) * ${LOD_RISE_STEP.toFixed(2)};
+else if (lodW < 0.0) {
+  lodEave = ((floor(objectNormal.y * 127.0 + 0.5) + 127.0) * 127.0 - lodW - 1.0) * ${LOD_EAVE_STEP.toFixed(3)} + ${f1(LOD_EAVE_FLOOR)};
+  objectNormal.y = 0.0;
+}
+objectNormal = normalize(objectNormal);`)
       // geometrie bloků je ve světových souřadnicích
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfacePos = position; vSurfaceNormal = objectNormal;' + nightOnly('vLodP = position; vLodN = objectNormal; vLodEave = lodEave;'));
     sh.fragmentShader = sh.fragmentShader
@@ -832,6 +838,7 @@ function putLodBlock(m: THREE.BatchedMesh, geom: THREE.BufferGeometry, reserve?:
   else id = reserve ? m.addGeometry(geom, reserve.vertices, reserve.indices) : m.addGeometry(geom);
   // Dávka si při prvním bloku založila pro `aTile` vlastní pole; sdílí ho s pozicí.
   m.geometry.setAttribute('aTile', m.geometry.getAttribute('position'));
+  m.geometry.setAttribute('aNormal', m.geometry.getAttribute('normal'));
   const info = (m as unknown as { _geometryInfo: { boundingBox: THREE.Box3 | null; boundingSphere: THREE.Sphere | null }[] })._geometryInfo[id];
   info.boundingBox = geom.boundingBox!.clone();
   info.boundingSphere = geom.boundingSphere!.clone();
@@ -858,20 +865,39 @@ function lodGeometry(g: GeoArrays, lod1: boolean): THREE.BufferGeometry {
   return packLodNormals(geo);
 }
 
-/** Normály bloků LOD v polovičních číslech, 8 místo 12 B na vrchol (čtvrtá
- * složka jen zarovnává na 4 B). Int8 nestačí: délka normály střechy a její
- * svislá složka u stěny nesou kóty v metrech (roofSnowVertex, LOD_EAVE_BIAS);
- * poloviční číslo je zaokrouhlí nejvýš o 6 cm do 256. Všechny bloky i jejich
- * zástupce pro předpřípravu shaderů musejí mít stejný formát. */
+/** Normály bloků LOD v Int8, 4 místo 12 B na vrchol (na kartě dřív 8 B, poloviční čísla). Kóty v metrech, které
+ * `geometryFromArrays` a `lodGeometry` ukládají do délky a svislé složky normály, se do jedné normály v Int8
+ * nevejdou, proto dostávají vlastní místo (shader je čte jako `aNormal`, druhé jméno téhož atributu):
+ * - čtvrtá složka 0: obyčejná normála,
+ * - kladná: šikmá střecha, 1 + převýšení nad okapem po `LOD_RISE_STEP`,
+ * - záporná: stěna s kótou okapu (LOD_EAVE_BIAS), normála je vodorovná a její svislá složka nese horní část kóty.
+ * Všechny bloky i jejich zástupce pro předpřípravu shaderů musejí mít stejný formát. */
+export const LOD_RISE_STEP = 0.2, LOD_EAVE_STEP = 0.02;
+/** kóty okapu jsou od hladiny u Staroměstského jezu a po proudu klesají pod nulu (Troja −9 m) */
+export const LOD_EAVE_FLOOR = -40;
+
 export function packLodNormals(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  if (typeof (globalThis as { Float16Array?: unknown }).Float16Array !== 'function') return geo;
-  const normal = geo.getAttribute('normal'), packed = new Float32Array(normal.count * 4), source = normal.array;
+  const normal = geo.getAttribute('normal'), values = new Int8Array(normal.count * 4), source = normal.array;
   for (let i = 0, p = 0, o = 0; i < normal.count; i++, p += 3, o += 4) {
-    packed[o] = source[p];
-    packed[o + 1] = source[p + 1];
-    packed[o + 2] = source[p + 2];
+    let x = source[p], y = source[p + 1], z = source[p + 2], w = 0;
+    if (y < -1.1) {
+      const length = Math.hypot(x, y, z);
+      w = 1 + Math.min(126, Math.round(Math.max(0, length - 4) / LOD_RISE_STEP));
+      x /= length; y /= -length; z /= length;
+    }
+    const eave = y > 2;
+    if (eave) {
+      const code = Math.min(255 * 127 - 1, Math.max(0, Math.round((y - LOD_EAVE_BIAS - LOD_EAVE_FLOOR) / LOD_EAVE_STEP)));
+      y = Math.floor(code / 127) - 127;
+      w = -1 - (code % 127);
+    }
+    values[o] = Math.round(x * 127);
+    values[o + 1] = eave ? y : Math.round(y * 127);
+    values[o + 2] = Math.round(z * 127);
+    values[o + 3] = w;
   }
-  return geo.setAttribute('normal', new THREE.Float16BufferAttribute(packed, 4));
+  const packed = new THREE.BufferAttribute(values, 4, true);
+  return geo.setAttribute('normal', packed).setAttribute('aNormal', packed);
 }
 
 // Nesouhlasící počty by ve sdílených bufferech mohly přepsat začátek

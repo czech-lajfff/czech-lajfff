@@ -298,6 +298,7 @@ export const cs = {
   'report.quality': 'Kvalita',
   'report.frames': 'Snímky',
   'report.render': 'Vykreslení',
+  'report.screen': 'Rozlišení obrazu a poměr pixelů (kreslený / displej)',
   'report.errors': 'Chyby',
   'report.noErrors': 'žádné',
   'report.withheld': 'Texty chyb jsou jen v celém hlášení. Vlož ho prosím místo tohoto textu.',
@@ -748,6 +749,7 @@ export const cs = {
   'trip.step.orloj.touch': 'Vyfoť Staroměstský orloj (📷)',
   'trip.step.bridge': 'Přejdi Karlův most k Malostranské mostecké věži',
   'trip.step.tram': 'Jeď tramvají z Malostranského náměstí na Újezd, bez přeskakování zastávek',
+  'trip.step.tram.lines': 'Jeď tramvají {lines} z Malostranského náměstí na Újezd, bez přeskakování zastávek',
   'trip.step.funicular': 'Vyjeď lanovkou z Újezdu na Petřín, bez přeskakování zastávek',
   'trip.step.petrin': 'Vyfoť Petřínskou rozhlednu ({KeyC}), na vrchol vede 299 schodů ({KeyE})',
   'trip.step.petrin.touch': 'Vyfoť Petřínskou rozhlednu (📷). U vchodu můžeš tlačítkem E vstoupit. Na vrchol vede 299 schodů.',
@@ -757,7 +759,7 @@ export const cs = {
   'trip.log': 'Výlet po Praze',
   'trip.next': '🧭 Výlet, další krok: {step}',
   'trip.finished': '🧭 Výlet po Praze je za tebou! Bonus {bonus}.',
-  'trip.skipped': '🧭 Přeskočením zastávky se tahle jízda do Výletu nepočítá. Nastup znovu na zastávce {stop} a dojeď až do cíle.',
+  'trip.skipped': '🧭 Po přeskočení zastávky se jízda do Výletu nepočítá. Nastup znovu: {stop}.',
   'trip.allDone': 'Výlet je hotový. Prahu teď můžeš objevovat po svém.',
   'trip.hint': '🧭 Tip: v telefonu ({KeyP}) tě aplikace Výlet provede Prahou.',
   'trip.hint.touch': '🧭 Tip: v telefonu (📱) tě aplikace Výlet provede Prahou.',
@@ -840,6 +842,7 @@ export const cs = {
 <b>Letadlo:</b> Plyn +/−, joystick k sobě nos nahoru, od sebe dolů, do stran náklon. Směr ←/→ ovládá směrovku, Klapky a Podvozek přepínají polohu, Brzda brzdí na zemi. Na přistání sleduj ILS na HUD a světla PAPI (2 bílá + 2 červená = správný sestup)<br>
 <b>Letiště:</b> v telefonu ✈️ (trolejbus 59, Airport Express, taxi), pronájem letadla u přepážky<br>
 <b>MHD:</b> na zastávce klepni na nabídku nástupu. Za jízdy se zobrazí „Další zastávka“, po zastavení „Vystoupit“. 👁️ přepne pohled ze sedadla a zvenku.<br>
+<b>Dron:</b> joystick letí, tažení otáčí kameru, Nahoru/Dolů mění výšku, 👁️ pohled a FPV, 📷 fotka, Automat automatický let, Domů návrat, Přistát přistání, Sport sportovní režim<br>
 <b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): Plyn, Brzda, Nouzová brzda, E dveře, F konec směny<br>
 <b>Vlaky a přívozy:</b> E u nástupiště otevře odjezdovou tabuli, E u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské<br>
 <b>📷</b> foťák (fotopas, další ťuknutí vyfotí) · <b>🗺️</b> mapa · <b>📱</b> telefon · <b>👁️</b> první osoba · <b>⏸</b> pauza · <b>✕</b> zavřít<br>
@@ -1001,7 +1004,7 @@ export const en: Mirror<typeof cs> = {
   'fps.ms': '{n} ms',
   'fps.measuring': 'Measuring…',
   'fps.loadingUltra': 'Downloading Ultra details, {p}',
-  'fps.saver': 'Save data: High',
+  'fps.saver': 'Data saver: High',
   'fps.preparing': 'Preparing Ultra effects…',
   'fps.quality': 'Graphics quality',
   'fps.ultra.all': 'everything on',
@@ -1270,6 +1273,7 @@ export const en: Mirror<typeof cs> = {
   'report.quality': 'Quality',
   'report.frames': 'Frames',
   'report.render': 'Rendering',
+  'report.screen': 'Image resolution and pixel ratio (rendered / display)',
   'report.errors': 'Errors',
   'report.noErrors': 'none',
   'report.withheld': 'Error messages are only in the full report; please paste it in place of this text.',
@@ -1715,6 +1719,7 @@ export const en: Mirror<typeof cs> = {
   'trip.step.orloj.touch': 'Photograph the Old Town Astronomical Clock (📷)',
   'trip.step.bridge': 'Cross Charles Bridge (Karlův most) to the Lesser Town Bridge Tower',
   'trip.step.tram': 'Take a tram from Malostranské náměstí to Újezd without skipping stops',
+  'trip.step.tram.lines': 'Take tram {lines} from Malostranské náměstí to Újezd without skipping stops',
   'trip.step.funicular': 'Ride the funicular from Újezd up Petřín without skipping stops',
   'trip.step.petrin': 'Photograph Petřín Lookout Tower ({KeyC}); 299 steps lead to the top ({KeyE})',
   'trip.step.petrin.touch': 'Photograph Petřín Lookout Tower (📷). Tap E at the entrance. There are 299 steps to the top.',
@@ -1724,7 +1729,7 @@ export const en: Mirror<typeof cs> = {
   'trip.log': 'Prague Trip',
   'trip.next': '🧭 Trip, next step: {step}',
   'trip.finished': '🧭 You’ve completed the Prague Trip! Bonus {bonus}.',
-  'trip.skipped': '🧭 You skipped a stop, so this ride doesn’t count towards the Trip. Board again at {stop} and ride all the way.',
+  'trip.skipped': '🧭 You skipped a stop, so this ride doesn’t count. Board again at {stop}.',
   'trip.allDone': 'Trip complete. Now explore Prague your own way.',
   'trip.hint': '🧭 Tip: the Trip app on your phone ({KeyP}) will guide you through Prague.',
   'trip.hint.touch': '🧭 Tip: the Trip app on your phone (📱) will guide you through Prague.',
@@ -1807,6 +1812,7 @@ export const en: Mirror<typeof cs> = {
 <b>Aeroplane:</b> Throttle +/−, pull the joystick back for nose up, push it forward for nose down, sideways to roll. Hold Yaw ←/→ for the rudder, tap Flaps or Gear to change position, use Brake on the ground. When landing, follow the ILS on the HUD and the PAPI lights (2 white + 2 red = correct glide path)<br>
 <b>Airport:</b> ✈️ on the phone (trolleybus 59, Airport Express, taxi); hire a plane at the desk<br>
 <b>Public transport:</b> tap the boarding prompt at the stop. Use “Next stop” while moving and “Get off” when stopped. Tap 👁️ to switch between the seat and outside view.<br>
+<b>Drone:</b> joystick to fly, drag to turn, Up/Down for height, 👁️ view and FPV, 📷 photo, Auto for automatic flight, Home to return, Land to set it down, Sport for sport mode<br>
 <b>Tram driver</b> (phone or the Vozovna … stop): Gas, Brake, Emergency brake, E doors, F end of shift<br>
 <b>Trains and ferries:</b> E on a platform opens the departure board, E at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská<br>
 <b>📷</b> camera (photo pass; tap again to take a photo) · <b>🗺️</b> map · <b>📱</b> phone · <b>👁️</b> first person · <b>⏸</b> pause · <b>✕</b> close<br>

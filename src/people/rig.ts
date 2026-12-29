@@ -54,9 +54,9 @@ export const POSE_ANGLES = 8;
 /**
  * Parametry pózy: 0–7 úhly kloubů (končetina × [kořen, střed], jako `walkAngles`), 8–11 natočení končetiny
  * (paže dovnitř kolem svislé osy ramene, nohy bruslaře do strany), 12 sezení 0–1, 13 náklon, 14 otočení na bok a 15 snížení při pádu,
- * 16 předklon v podřepu 0–1, 17 předklon trupu, 18 náklon celého těla do strany (kladně vpravo), 19 zdvih ve výškách kyčle, 20 položení sukně a spodku kabátu na stehna 0–1, 21–22 ohyb levého a pravého kotníku, 23–24 rozevření nohou plavce a 25 záklon jeho hlavy, 26 otočení volných dlaní na stehna.
+ * 16 předklon v podřepu 0–1, 17 předklon trupu, 18 náklon celého těla do strany (kladně vpravo), 19 zdvih ve výškách kyčle, 20 položení sukně a spodku kabátu na stehna 0–1, 21–22 ohyb levého a pravého kotníku, 23–24 rozevření nohou plavce a 25 záklon jeho hlavy, 26 otočení volných dlaní na stehna, 27 záklon opřeného trupu, 28 podíl chůze nebo běhu (lem sukně a kabátu jde za stehny).
  */
-export const POSE_PARAMS = 28;
+export const POSE_PARAMS = 29;
 
 // Stejný pokyn levou paží jako ve fotorežimu. Dávková kostra nemá samostatný kloub hlavy.
 const [pointShoulder, pointElbow] = POINT_ARM_ANGLES;
@@ -125,6 +125,11 @@ const smooth01 = (x: number) => { const c = Math.min(1, Math.max(0, x)); return 
 const LAP = { turn: 1.5, from: 0.7, flat: 0.45, over: 0.23, edge: 0.1, front: 0.3 } as const;
 /** lem sukně vsedě (kód kloubu s `SKIRT_LEG`): o `slim` užší, o `flat` hloubky plošší, o `drop` délky stehna níž a mezi koleny ještě o `dip` prověšený; `mid` je šířka průvěsu */
 const HEM = { slim: 0.4, flat: 0.25, drop: 0.09, dip: 0.11, mid: 0.2 } as const;
+/**
+ * Sukně a spodek kabátu za chůze a běhu: lem jde za stehnem na své straně, jinak by z něj noha vystoupila. Váha roste
+ * od `from` délky stehna pod kyčlí (pas, pánev ani bunda se nehýbou) a je plná o `span` níž.
+ */
+const STRIDE_HEM = { from: 0.25, span: 0.45 } as const;
 /** hloubka předklonu 0–1 z fáze: dolů do 0,4, u země do 0,6, zpět do 1 */
 export function bendDepth(phase: number): number { return smooth01(phase / 0.4) * smooth01((1 - phase) / 0.4); }
 /** zdvih ruky při řeči: `cos` vůči středu gesta, plynulý náběh i doběh */
@@ -676,6 +681,7 @@ export function poseParams(table: ArrayLike<number>, body: number, pose: Pose, o
   const swim = (prev === STATE.SWIM ? 1 - t : 0) + (cur === STATE.SWIM ? t : 0);
   out[23] = swim && swim * swimAngle(2, 2, ph, amp); out[24] = swim && swim * swimAngle(3, 2, ph, amp); out[25] = swim && swim * swimHead(ph, amp);
   for (const limb of [2, 3]) out[19 + limb] = blendAngle(prev, cur, t, limb, 3, ph, amp, clap);
+  out[28] = (gaitOf(prev) ? 1 - t : 0) + (gaitOf(cur) ? t : 0);
   return out;
 }
 
@@ -758,6 +764,17 @@ export function poseVertexAngles(table: ArrayLike<number>, code: number, params:
     // pánev klesne a couvne tak, aby špičky zůstaly na místě
     p[1] -= T * (1 - Math.cos(thigh)) + S * (1 - Math.cos(shin)) - 0.35 * S * Math.sin(shin);
     p[2] -= T * Math.sin(thigh) - S * Math.sin(shin);
+  }
+  if (joint === 0 && at(28)) {
+    const depth = (table[lg] - p[1]) / (table[lg] - table[lg + 2]);
+    const w = at(28) * Math.min(1, Math.max(0, (depth - STRIDE_HEM.from) / STRIDE_HEM.span));
+    if (w) {
+      // levé stehno (končetina 2) je na straně +x; uprostřed průměr obou
+      const side = Math.min(1, Math.max(-1, p[0] / table[(arch * PIVOTS_PER_ARCH + 4) * 4 + 2]));
+      const left = at(4), right = at(6), swing = w * (right + (left - right) * (0.5 + 0.5 * side));
+      rot(p, table[lg], 0, swing);
+      rot(n, 0, 0, swing);
+    }
   }
   const under = joint === 0 && at(20) ? (table[lg] - p[1]) / (table[lg] - table[lg + 2]) : -1;
   const lap = at(20) * Math.min(1, Math.max(0, under / LAP.from)), fold = at(20) * Math.min(1, Math.max(0, under / LAP.edge + 1));
@@ -1404,6 +1421,20 @@ void peoplePose(float code, float sc, float t, float ph, float amp, inout vec3 p
     }
     p.y -= up * (1.0 - cos(thigh)) + lg.z * (1.0 - cos(shin)) - 0.35 * lg.z * sin(shin);
     p.z -= up * sin(thigh) - lg.z * sin(shin);
+  }
+  float gait = (sa == 1.0 || sa == 2.0 || sa == ${glslNum(STATE.DRIBBLE)} ? 1.0 - t : 0.0)
+    + (sb == 1.0 || sb == 2.0 || sb == ${glslNum(STATE.DRIBBLE)} ? t : 0.0);
+  if (joint < 0.5 && gait > 0.0) {
+    float depth = (lg.x - p.y) / (lg.x - lg.z);
+    float w = gait * min(1.0, max(0.0, (depth - ${glslNum(STRIDE_HEM.from)}) / ${glslNum(STRIDE_HEM.span)}));
+    if (w > 0.0) {
+      float side = min(1.0, max(-1.0, p.x / ex.z));
+      float left = peopleLimb(hold, sa, sb, t, 2.0, 0.0, ph, amp, ex.y);
+      float right = peopleLimb(hold, sa, sb, t, 3.0, 0.0, ph, amp, ex.y);
+      float swing = w * (right + (left - right) * (0.5 + 0.5 * side));
+      peopleRotYZ(p, lg.x, 0.0, swing);
+      peopleRotYZ(n, 0.0, 0.0, swing);
+    }
   }
   float under = joint < 0.5 ? (lg.x - p.y) / (lg.x - lg.z) : -1.0;
   float lap = sit * min(1.0, max(0.0, under / ${glslNum(LAP.from)}));

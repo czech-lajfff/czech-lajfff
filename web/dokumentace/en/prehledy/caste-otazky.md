@@ -1,6 +1,6 @@
 ---
 titulek: Frequently asked questions
-popis: Short answers to the questions visitors ask most.
+popis: Short answers to the questions visitors ask most about the simulation.
 druh: přehled
 adresa: faq
 overeno: 2026-12-28

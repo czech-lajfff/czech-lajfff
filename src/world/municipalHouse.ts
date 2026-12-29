@@ -1,6 +1,7 @@
 // Obecní dům v nízké až vysoké úrovni. Půdorys, střechy a osy jsou v municipalPlan.ts (sdílí je Ultra).
 import * as THREE from 'three';
 import type { TowerKit } from './towerModels';
+import { LIT_GLOBE, LIT_HALL, LIT_SHOP } from './nightGlass';
 import { quads, skirt } from './nationalTheatre';
 import { frame, outset, type XZ } from './nationalTheatrePlan';
 import { BAY, DOME, GATE, PLAIN_ROWS, PLAN, PORTAL, SIDES, STREET_ROWS, streetPlan, TOWER, Y, gate, roofs, type Side, type Skin } from './municipalPlan';
@@ -27,11 +28,11 @@ const wallPut = (s: Side): Put => { const { u, v, yaw } = frame(s.a, s.b); retur
 function gala(k: TowerKit, s: Side): void {
   const put = wallPut(s), n = s.bays.length, near = !k.lod, wide = s.kind === 'pavilion' && s.len > 10 ? 4.2 : BAY.w, step = n > 1 ? s.bays[1] - s.bays[0] : s.len;
   const flat = (t: number, y0: number, y1: number, w: number, out: number, colour: string): void => { put(k.add(new THREE.PlaneGeometry(w, y1 - y0), colour), t, (y0 + y1) / 2, out); };
-  for (const t of s.bays) {
-    flat(t, 0.5, Y.shop, BAY.shop, 0.06, glass);
+  for (const [i, t] of s.bays.entries()) {
+    flat(t, 0.5, Y.shop, BAY.shop, 0.06, LIT_SHOP);
     const h = Y.arch - Y.window;
     if (near) put(k.add(arch(wide + 0.55, h + 0.28, (wide + 0.55) / 2, 4), trim), t, Y.window, 0.05);
-    put(k.add(arch(wide, h, wide / 2, near ? 5 : 2), glass), t, Y.window, 0.1);
+    put(k.add(arch(wide, h, wide / 2, near ? 5 : 2), i % 2 ? glass : LIT_HALL), t, Y.window, 0.1);
     if (!near) continue;
     for (const e of [-1, 1]) { flat(t + e * 0.62, Y.window, Y.arch - 0.3, 0.12, 0.13, wood); flat(t + e * 0.55, 0.5, Y.shop, 0.1, 0.1, bronze); }
     flat(t, 12.1, 12.6, wide, 0.14, wood); flat(t, 5.3, 5.5, BAY.shop, 0.1, bronze);
@@ -72,7 +73,7 @@ function street(k: TowerKit, s: Side): void {
     for (const [row, [y, h]] of STREET_ROWS.entries()) {
       const w = row ? plan.width : plan.shop;
       if (!k.lod) panel(t, y - 0.14, w + 0.28, h + 0.28, 0.04, row ? trim : wood);
-      panel(t, y, w, h, 0.08, row ? glass : pane);
+      panel(t, y, w, h, 0.08, !row ? LIT_SHOP : (i + row) % 4 ? glass : LIT_HALL);
       if (!k.lod) {
         panel(t, y, 0.09, h, 0.11, wood);
         panel(t, y + h * 0.77, w, 0.1, 0.12, wood);
@@ -137,11 +138,11 @@ function portal(k: TowerKit): void {
   const edge = oval(0), band = (p: XZ[], y0: number, y1: number, colour: string, both = false): void => { quads(k, p.slice(1).map((q, i) => [...at3(p[i], y1), ...at3(q, y1), ...at3(q, y0), ...at3(p[i], y0)]), colour); if (both) quads(k, p.slice(1).map((q, i) => [...at3(p[i], y0), ...at3(q, y0), ...at3(q, y1), ...at3(p[i], y1)]), colour); };
   band(edge, Y.balcony - 1.1, Y.balcony, iron); lid(k, edge, Y.balcony, iron); if (k.lod < 2) lid(k, edge, Y.balcony - 1.1, bronze, true);
   if (near) { band(edge, Y.rail - 0.1, Y.rail, iron, true); band(edge, Y.balcony + 0.35, Y.balcony + 0.7, gold, true); for (let i = 0; i <= m; i += 2) cone(k, edge[i][0], edge[i][1], Y.balcony, Y.rail, 0.05, 0.05, 3, iron); }
-  for (const e of [-1, 1]) { const x = e * column[0], z = column[1]; cone(k, x, z, low, Y.balcony - 0.6, 0.5, 0.44, near ? 10 : 6 - k.lod, granite); if (k.lod > 1) { cone(k, x, z + 0.3, Y.balcony, 13.9, 0.5, 0.5, 3, bronze); continue; } cone(k, x, z + 0.2, Y.balcony - 0.6, 12.4, 0.62, 0.4, near ? 7 : 4, bronze); const b = k.add(new THREE.IcosahedronGeometry(0.72, near ? 1 : 0), near ? '#a9b7b2' : bronze); b.position.set(x, 13.1, z + 0.2); }
+  for (const e of [-1, 1]) { const x = e * column[0], z = column[1]; cone(k, x, z, low, Y.balcony - 0.6, 0.5, 0.44, near ? 10 : 6 - k.lod, granite); if (k.lod > 1) { cone(k, x, z + 0.3, Y.balcony, 13.9, 0.5, 0.5, 3, bronze); continue; } cone(k, x, z + 0.2, Y.balcony - 0.6, 12.4, 0.62, 0.4, near ? 7 : 4, bronze); const b = k.add(new THREE.IcosahedronGeometry(0.72, near ? 1 : 0), near ? LIT_GLOBE : bronze); b.position.set(x, 13.1, z + 0.2); }
   if (k.lod < 2) {
     // vstup se skleněnou markýzou a okna nad ním
-    for (const x of [-3, 0, 3]) flat(x, 0.1, 6.4, 2.5, -recess + 0.05, glass);
-    k.add(arch(2.7, 5.2, 1.35, near ? 6 : 3).translate(0, Y.window, -recess + 0.06), glass); for (const e of [-1, 1]) flat(e * 3, Y.window, 12.9, 1.5, -recess + 0.06, glass);
+    for (const x of [-3, 0, 3]) flat(x, 0.1, 6.4, 2.5, -recess + 0.05, LIT_SHOP);
+    k.add(arch(2.7, 5.2, 1.35, near ? 6 : 3).translate(0, Y.window, -recess + 0.06), LIT_HALL); for (const e of [-1, 1]) flat(e * 3, Y.window, 12.9, 1.5, -recess + 0.06, LIT_HALL);
     if (near) { for (const e of [-1, 1]) { k.add(new THREE.CircleGeometry(0.75, 10).translate(e * 3, 14.3, -recess + 0.06), stucco); k.add(new THREE.CircleGeometry(0.8, 8).translate(e * pylon, 17, 0.4), stucco); } screen(k); for (let i = -3; i <= 3; i++) if (i) flat(i * 1.05, 16.1, 16.9, 0.5, -recess + 0.06, i % 2 ? '#4a628a' : gold); }
   }
   g.add(...k.group.children.slice(start)); g.position.set(GATE.x, 0, GATE.z); g.rotation.y = GATE.yaw; k.group.add(g);

@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { Bridges } from '../../src/world/Bridges';
 import { DECK_JOINS } from '../../src/world/deckJoins';
+import { onUnderPath } from '../../src/world/underPaths';
 import { RiverMask } from '../../src/world/river';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
@@ -40,7 +41,7 @@ function fromNode(id: number): number[] {
 describe('sjezdy navazují na mostovku bez schodu', () => {
   for (const id of DECK_JOINS.keys()) it(`úsek ${id}`, () => {
     const heights = fromNode(id);
-    for (let i = 1; i < Math.min(heights.length, 40); i++) expect(Math.abs(heights[i] - heights[i - 1])).toBeLessThan(0.5);
+    for (let i = 1; i < Math.min(heights.length, 100); i++) expect(Math.abs(heights[i] - heights[i - 1])).toBeLessThan(0.5);
   });
 });
 
@@ -71,7 +72,8 @@ describe('sjezdy nezahradí cesty pod sebou', () => {
     for (const c of crossings(ways.find((w) => w.id === id)!)) {
       const was = before.deckAt(c.x, c.z)!, now = bridges.deckAt(c.x, c.z)!, ground = terrain.heightAt(c.x, c.z);
       // buď zůstane zhruba v úrovni (nejvýš obrubník), nebo se pod ní dá projet
-      expect(now - was < 0.3 || now - ground > 2.2, `cesta ${c.id} u ${c.x.toFixed(0)},${c.z.toFixed(0)}: terén ${ground.toFixed(2)}, deska ${was.toFixed(2)} → ${now.toFixed(2)}`).toBe(true);
+      // vypsaná pěšina projde i pod nižší deskou (viz underPaths)
+      expect(now - was < 0.3 || now - ground > 2.2 || (onUnderPath(c.x, c.z) && now - ground > 1.2), `cesta ${c.id} u ${c.x.toFixed(0)},${c.z.toFixed(0)}: terén ${ground.toFixed(2)}, deska ${was.toFixed(2)} → ${now.toFixed(2)}`).toBe(true);
     }
   });
 });

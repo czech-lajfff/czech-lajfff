@@ -152,6 +152,15 @@ export class Phone {
     else focusFirst(this.el);
   }
 
+  /** Poslední aplikace otevřená z domovské obrazovky: po návratu na ni padne fokus. */
+  private from = '';
+  /** Esc v aplikaci vrací o krok, na domovskou obrazovku; false = už tam telefon je (nebo je zavřený). */
+  back(): boolean {
+    if (!this.open || this.el.classList.contains('at-home')) return false;
+    this.act('home');
+    return true;
+  }
+
   private closeCurrentApp(): void {
     if (!('app' in this.view)) return;
     const active = this.view.app;
@@ -176,6 +185,7 @@ export class Phone {
   /** Hodiny ve stavovém řádku; volá se jen při změně minuty. */
   setTime(time: string): void {
     if (!this.open) return;
+    this.homeDom = '';
     for (const el of this.el.querySelectorAll('.phone-time, .phone-clock')) el.textContent = time;
   }
 
@@ -210,6 +220,7 @@ export class Phone {
     const key = this.homeKey();
     if (key === this.homeShown) return;
     this.homeShown = key;
+    this.homeDom = '';
     for (const [selector, html] of [['[data-a=weather]', this.weatherTile()], ['[data-a=wallet]', this.walletTile()], ['.phone-news', this.news(2)]] as const) {
       const el = this.el.querySelector<HTMLElement>(selector)!;
       el.innerHTML = html;
@@ -230,6 +241,8 @@ export class Phone {
   }
   private badge(): string { return String(this.ctx.hud.notices.unseen || ''); }
 
+  /** Zdroj domovské obrazovky, která v prvku ještě stojí beze změn; prázdný = postavit znovu. */
+  private homeDom = '';
   private render(title: string, body: string, back = true): void {
     const active = this.el.querySelector<HTMLElement>('[data-a]:focus');
     const focusA = active?.dataset.a, focusV = active?.dataset.v;
@@ -237,27 +250,33 @@ export class Phone {
     const scroll = this.el.querySelector('.phone-body')?.scrollTop ?? 0, same = this.shown === title;
     this.shown = title;
     this.el.classList.toggle('at-home', !back);
-    this.el.innerHTML = `<div class="phone-status" aria-hidden="true"><span class="phone-time">${this.ctx.time.format()}</span><span>${iconSvg('signal')}${iconSvg('battery')}</span></div>
+    const html = `<div class="phone-status" aria-hidden="true"><span class="phone-time">${this.ctx.time.format()}</span><span>${iconSvg('signal')}${iconSvg('battery')}</span></div>
       <div class="phone-screen"><h2>${back ? `<button data-a="home" class="phone-back" aria-label="${t('phone.back')}">${iconSvg('back')}</button> ` : ''}${title}</h2>
         <div class="phone-latest" aria-hidden="true"><span></span></div>
         <div class="phone-body">${body}</div></div>
       <div class="phone-bar" aria-hidden="true"></div>`;
-    // Překreslení téže obrazovky (nákup, posuvník) nesmí odskočit na začátek seznamu.
-    if (same) this.el.querySelector('.phone-body')!.scrollTop = scroll;
-    iconizeDom(this.el);
+    // Znovu otevřený telefon s nezměněnou domovskou obrazovkou ji nestaví znovu: na slabém telefonu to stálo
+    // největší část odezvy.
+    if (back || html !== this.homeDom) {
+      this.homeDom = back ? '' : html;
+      this.el.innerHTML = html;
+      // Překreslení téže obrazovky (nákup, posuvník) nesmí odskočit na začátek seznamu.
+      if (same) this.el.querySelector('.phone-body')!.scrollTop = scroll;
+      iconizeDom(this.el);
+      for (const b of this.el.querySelectorAll<HTMLElement>('[data-a="ride"], [data-a="buy"]')) {
+        b.setAttribute('aria-label', [...b.parentElement!.children].map(el => el.textContent?.trim()).join(' · '));
+      }
+      this.el.querySelectorAll<HTMLElement>('[data-a]').forEach((el) => {
+        if (el instanceof HTMLInputElement && el.type === 'range') {
+          el.oninput = () => this.act(el.dataset.a!, el.value, true);
+        } else {
+          el.onclick = () => this.act(el.dataset.a!, el.dataset.v);
+        }
+      });
+    }
     this.noticeVersion = -1;
     this.syncDevice();
     this.syncNotice();
-    for (const b of this.el.querySelectorAll<HTMLElement>('[data-a="ride"], [data-a="buy"]')) {
-      b.setAttribute('aria-label', [...b.parentElement!.children].map(el => el.textContent?.trim()).join(' · '));
-    }
-    this.el.querySelectorAll<HTMLElement>('[data-a]').forEach((el) => {
-      if (el instanceof HTMLInputElement && el.type === 'range') {
-        el.oninput = () => this.act(el.dataset.a!, el.value, true);
-      } else {
-        el.onclick = () => this.act(el.dataset.a!, el.dataset.v);
-      }
-    });
     const nextFocus = focusA && [...this.el.querySelectorAll<HTMLElement>('[data-a]')]
       .find((el) => el.dataset.a === focusA && el.dataset.v === focusV);
     if (nextFocus) nextFocus.focus(); else focusFirst(this.el);
@@ -296,10 +315,10 @@ export class Phone {
   private act(a: string, v?: string, live = false): void {
     const { economy } = this.ctx;
     // počítá se jen otevření z domovské obrazovky, ne tlačítka uvnitř aplikací
-    if (!live && 'a' in this.view && this.view.a === 'home' && a !== 'home') this.usage.opened(a);
+    if (!live && 'a' in this.view && this.view.a === 'home' && a !== 'home') { this.usage.opened(a); this.from = a; }
     if (canRefreshView(a)) this.view = { a, v };
     switch (a) {
-      case 'home': return this.home();
+      case 'home': this.home(); this.el.querySelector<HTMLElement>(`[data-a="${this.from}"]`)?.focus(); return;
       case 'tickets':
         return this.render(t('phone.tickets.title'), `<p>${economy.ticketLabel()}</p>` + TICKETS.map((tk) => `<label class="row"><span>${t(tk.label)}</span><button data-a="buy" data-v="${tk.kind}">${formatKc(tk.price)}</button></label>`).join('') +
           `<p class="phone-note">${t('phone.tickets.note')}</p>`);

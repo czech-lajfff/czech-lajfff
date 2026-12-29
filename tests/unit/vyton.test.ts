@@ -250,7 +250,7 @@ it('vykreslí štěrk i obě kolejnice lícem nahoru v obou směrech', () => {
     const transit = Object.assign(Object.create(Transit.prototype), {
       ctx: { collision },
       railBuckets,
-      railSeen: new Set(),
+      railSeen: [new Map(), new Map(), new Map()],
     });
     const path = [-655, -460].map((x) => [x, vytonSection(x).z + dir * 2]);
     if (dir < 0) path.reverse();

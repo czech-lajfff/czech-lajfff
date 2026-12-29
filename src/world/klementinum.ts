@@ -56,6 +56,18 @@ function frontage(k: TowerKit, ax: number, az: number, bx: number, bz: number, d
       k.box(px, 0.12, 0.85, 0.55, 14.6, 15.1, trim);
     }
   }
+  if (k.lod === 1) {
+    // Bez rámů a příček: jedna tabule za okno ve stejné barvě, aby průčelí při výměně nezesvětlalo.
+    const vertices: number[] = [];
+    for (let i = 0; i < bays; i++) {
+      const l = len * ((i + 0.5) / bays - 0.5) - 0.65, r = l + 1.3;
+      for (const y of [1.4, 6.4, 11.3]) vertices.push(l,y+0.15,0.26, r,y+0.15,0.26, r,y+2.3,0.26, l,y+0.15,0.26, r,y+2.3,0.26, l,y+2.3,0.26);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    g.computeVertexNormals();
+    k.add(g, '#818483');
+  }
   const base = k.ground(u, v);
   // Worker kotví horní hranu celé koleje k nejvyššímu vrcholu obrysu (jihozápadní roh).
   // Bez dorovnání by nad římsou v Karlově vyčníval ještě pruh původní fasády.

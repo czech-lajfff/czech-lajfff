@@ -18,6 +18,9 @@ import {
 } from './titleTransition';
 import { version } from '../../package.json';
 import { TITLE_FOCUS, titleDrawReady } from '../core/titleScene';
+import { StepRunner } from '../city/ultra/ultraMarket';
+import { uploadSteps } from '../render/uploadSteps';
+import { drawnGeometries } from '../render/drawnGeometries';
 import './title.css';
 
 interface PlayerStart {
@@ -286,6 +289,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     root.removeEventListener('click', activateTitleAudio);
     root.removeEventListener('keydown', activateTitleAudio);
     g.renderer.setAnimationLoop(null);
+    stopTitleUpload();
     g.endTitleStream();
     restoreLayers();
   };
@@ -450,6 +454,23 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
 }
 
 let titleUploadWaitAt = 0;
+/** nahrání geometrie před prvním snímkem v Ultra: null = ještě nezačalo */
+let titleUpload: 'running' | 'done' | null = null;
+let stopTitleUpload = (): void => {};
+
+/** Ultra: geometrii prvního snímku pošle kartě po částech (dřív ~130 MB v jediné úloze, #1712). true = lze kreslit. */
+function titleGeometryReady(g: Game, camera: THREE.Camera): boolean {
+  if (g.titleFrameAt || !g.view.ultra || titleUpload === 'done') return true;
+  if (!titleUpload) {
+    titleUpload = 'running';
+    // po přerušení nebo chybě se kreslí tak jako tak, zbytek nahraje three.js
+    const runner = new StepRunner(), steps = uploadSteps(g.renderer, drawnGeometries(g.scene, camera));
+    const done = (): void => { titleUpload = 'done'; };
+    stopTitleUpload = () => { if (titleUpload !== 'running') return; runner.pause(); steps.return(); };
+    runner.run(steps, done, done);
+  }
+  return false;
+}
 
 function renderSceneFrame(g: Game, dt: number): void {
   const camera = g.camera;
@@ -463,6 +484,7 @@ function renderSceneFrame(g: Game, dt: number): void {
   if (!titleUploadWaitAt) titleUploadWaitAt = performance.now();
   // Čekat jen před prvním snímkem. Pozdější nahrávání (přehled, záplaty) kreslení nezastaví: textura se vymění až po dokončení.
   if (!g.titleFrameAt && !titleDrawReady(g.terrain.uploading, g.terrain.patching, performance.now() - titleUploadWaitAt)) return;
+  if (!titleGeometryReady(g, camera)) return;
   g.titleFrameAt = performance.now();
   trail.frame(g.titleFrameAt);
   g.view.render(g.scene, camera);

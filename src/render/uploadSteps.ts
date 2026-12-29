@@ -52,11 +52,14 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     // three.js hlásí `onUpload` po založení bufferu i po každém dílu; kdo v něm pole uvolňuje, vzal by ho dřív, než se nahraje celé
     const uploaded = a.onUploadCallback;
     a.onUploadCallback = () => {};
+    let complete = false;
     try {
       const own = Object.getOwnPropertyDescriptor(gl, 'bufferData'), bufferData = gl.bufferData;
       // buffer té velikosti bez dat; obsah doplní částečné nahrání (updateRanges), které three.js umí samo
       gl.bufferData = ((to: number, data: unknown, ...rest: unknown[]) => Reflect.apply(bufferData, gl, [to, data === array ? array.byteLength : data, ...rest])) as typeof gl.bufferData;
       try { draw(); } finally { if (own) Object.defineProperty(gl, 'bufferData', own); else delete (gl as Partial<WebGLRenderingContext>).bufferData; }
+      // podle verze se pozná, že mezi díly do pole zapsal někdo jiný
+      let version = a.version;
       yield;
       const count = Math.floor(CHUNK / array.BYTES_PER_ELEMENT);
       for (let start = 0; start < array.length; start += count) {
@@ -64,13 +67,21 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
         const part = Math.min(count, array.length - start);
         yield* room(part * array.BYTES_PER_ELEMENT);
         sent += CHUNK;
-        a.clearUpdateRanges();
-        a.addUpdateRange(start, part);
-        a.needsUpdate = true;
+        // změna celého pole bez rozsahů: s naším rozsahem by ji three.js nenahrál, pošle se tedy všechno naráz
+        const whole = a.version !== version && !a.updateRanges.length;
+        // cizí rozsahy se nemažou: three.js je nahraje s naším dílem a smaže sám
+        if (!whole) { a.addUpdateRange(start, part); a.needsUpdate = true; }
         draw();
+        version = a.version;
         yield;
+        if (whole) break;
       }
-    } finally { a.onUploadCallback = uploaded; }
+      complete = true;
+    } finally {
+      a.onUploadCallback = uploaded;
+      // přerušeno nebo chyba: buffer je na kartě jen zčásti a three.js ho má za aktuální, příští kreslení ho musí nahrát celý
+      if (!complete) { a.clearUpdateRanges(); a.needsUpdate = true; }
+    }
     a.onUploadCallback();
   };
   try {

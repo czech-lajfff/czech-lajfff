@@ -1,7 +1,6 @@
 // Asi 30sekundový filmový průlet v otevřené simulaci: tři záběry ve Vysoké, živé FPS a doporučení. Po skončení se vrátí
 // poloha, čas, počasí i nastavení (Game.beginFlight); nové načtení nepotřebuje.
 import type { Game } from '../core/Game';
-import { freshMemory, writeAutoMemory } from '../core/autoMemory';
 import { buildId } from '../core/diagnostics';
 import { links } from '../core/links';
 import type { WeatherType } from '../city/weatherModel';
@@ -118,6 +117,8 @@ class Flight {
       this.restore();
       this.game.director = null;
       this.game.askQuality = false;
+      // až po obnově, která naučené stupně relaci vrátila
+      if (apply?.autoQuality) this.game.relearnAuto();
       if (apply) this.game.setSettings({ ...apply, language: this.game.settings.language });
       afterPaint(() => this.close());
     });
@@ -282,8 +283,6 @@ class Flight {
       <button class="secondary" data-act="keep">${t('flight.keep')}</button><button class="secondary" data-act="report">${t('flight.report')}</button></div>`);
     const chosen = choiceSettings(this.original, pick, game.performanceBase, true);
     this.on('apply', () => {
-      // stupně z dřívějška patří k jinému základu, Auto se s doporučením učí znovu
-      if (chosen.autoQuality) writeAutoMemory(safeStorage(), freshMemory(''));
       saveFalls(safeStorage(), NO_FALLS);
       this.finish(chosen);
     });

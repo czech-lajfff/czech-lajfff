@@ -30,6 +30,7 @@ import { busTunnels, tunnelVeil } from './busTunnels';
 import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
 import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
 import { trainTrack } from './railPaths';
+import { VytonBridge, vytonZone, type Zone } from './vytonTrains';
 import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/railYards';
 import { RAIL_OFFSET_DEFAULT } from './railOffset.mjs';
 import { stefanikApproaches } from '../world/stefanikApproaches';
@@ -192,6 +193,16 @@ type SeenKind = typeof SeenKind[keyof typeof SeenKind];
 /** jak daleko zpět se hledá stejný vrchol: navazující dílek pásu ho má nejvýš o dva trojúhelníky dřív */
 const RECENT = 8;
 
+/** Další zastávky spojů odjíždějících ze zastávky v pořadí bez duplicit. */
+export function stopDirection(calls: readonly { line: Pick<Line, 'variant'>; i: number }[]): string[] {
+  const dirs: string[] = [];
+  for (const { line, i } of calls) {
+    const next = line.variant.stops[i + 1]?.name;
+    if (next && !dirs.includes(next)) dirs.push(next);
+  }
+  return dirs;
+}
+
 /**
  * Dlaždice kolejových pásů v úsporném zápisu (24 B na vrchol místo 36): normála v Int8, barva v Uint16. Obě mají čtyři
  * složky, aby byl krok násobkem čtyř (ANGLE na Metalu jiné kroky převádí do další kopie); alfa je 1. Shodné vrcholy
@@ -236,6 +247,8 @@ export class Transit {
   readonly cars: Car[] = [];
   /** odstupy vozů na společných zastávkách, souběhu linek a kříženích */
   readonly spacing = new TransitSpacing<Spaced>();
+  private readonly vytonBridge = new VytonBridge<Car>((car) => this.spacing.has(car));
+  private readonly vytonZones = new WeakMap<Polyline, Zone | null>();
   /** uzavírka trati závodu: linky končí na poslední zastávce před ní */
   readonly closure = new EventClosure();
   /** odkud se hráč dívá: v dohledu vozy skrz sebe nikdy neprojedou */
@@ -341,6 +354,8 @@ export class Transit {
     this.group.add(this.overhead.group);
     this.group.add(this.bodies.mesh, this.trainBodies.mesh);
     ctx.scene.add(this.group);
+    // zastávky podle jména: hledání v celém seznamu rostlo s druhou mocninou jejich počtu
+    const named = new Map<string, Transit['stops']>();
     for (const route of ctx.transit.routes) {
       const kind = KIND_OF[route.mode];
       if (!kind) continue;
@@ -366,8 +381,8 @@ export class Transit {
           const [rx, rz] = rightOf(th), side = kind === 'ferry' ? 0 : STOP_SIDE;
           const sx = tx + rx * side, sz = tz + rz * side;
           // každý směr má vlastní zastávku u svého okraje (sloučí se jen linky jedoucí stejným směrem)
-          let st = this.stops.find((q) => q.name === s.name && Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
-          if (!st) { st = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: route.mode, calls: [] }; this.stops.push(st); }
+          let st = named.get(s.name)?.find((q) => Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
+          if (!st) { st = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: route.mode, calls: [] }; this.addStop(named, st); }
           st.lines.add(route.short);
           if (kind === 'tram' || kind === 'bus' || kind === 'trolleybus') st.calls.push({ line, i });
           if (kind === 'ferry' && !this.ferryStops.some((f) => f.route === route && f.name === s.name)) this.ferryStops.push({ route, name: s.name, x: s.x, z: s.z });
@@ -383,10 +398,10 @@ export class Transit {
     this.historicLine.variant.stops.forEach((s, i) => {
       const [tx, tz, th] = this.historicLine.track.sample(this.historicLine.stopS[i]);
       const [rx, rz] = rightOf(th), sx = tx + rx * STOP_SIDE, sz = tz + rz * STOP_SIDE;
-      let stop = this.stops.find(q => q.name === s.name && Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
+      let stop = named.get(s.name)?.find(q => Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
       if (!stop) {
         stop = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: 'tram', calls: [] };
-        this.stops.push(stop);
+        this.addStop(named, stop);
       }
       stop.lines.add(this.historicLine.route.short);
     });
@@ -458,6 +473,8 @@ export class Transit {
       this.statics.add(m);
     }
     this.railBuckets.clear();
+    this.lastBucket = undefined;
+    for (const columns of this.railSeen) columns.clear();
     // trolejové vedení: sloučené čáry po dlaždicích (1 draw call na dlaždici)
     const wireMat = new THREE.LineBasicMaterial({ color: '#1d1d1d' });
     for (const [, pos] of this.wireBuckets) {
@@ -478,30 +495,46 @@ export class Transit {
     this.spawnVehicles();
   }
 
-  private railSeen = new Set<number>();
+  private addStop(named: Map<string, Transit['stops']>, stop: Transit['stops'][number]): void {
+    this.stops.push(stop);
+    const same = named.get(stop.name);
+    if (same) same.push(stop); else named.set(stop.name, [stop]);
+  }
+
+  /** pro každý druh: sloupec → řada buněk 3 m → bity dvanácti směrů; malá celá čísla se hledají rychleji než složený klíč */
+  private railSeen = [0, 1, 2].map(() => new Map<number, Map<number, number>>());
   private railBuckets = new Map<string, { pos: number[]; nor: number[]; col: number[] }>();
   private wireBuckets = new Map<string, number[]>();
   /** statická geometrie (koleje, zastávky, vedení) po dlaždicích; viditelnost řídí updateStatics */
   readonly statics = new THREE.Group();
+  private lastBucket?: { i: number; j: number; b: { pos: number[]; nor: number[]; col: number[] } };
   private bucket(x: number, z: number) {
-    const k = `${Math.floor(x / 500)},${Math.floor(z / 500)}`;
+    const i = Math.floor(x / 500), j = Math.floor(z / 500), last = this.lastBucket;
+    // pásy jdou po trase, sousední dílky patří skoro vždy do téže dlaždice: klíč se neskládá pro každý zvlášť
+    if (last && last.i === i && last.j === j) return last.b;
+    const k = `${i},${j}`;
     let b = this.railBuckets.get(k);
     if (!b) { b = { pos: [], nor: [], col: [] }; this.railBuckets.set(k, b); }
+    this.lastBucket = { i, j, b };
     return b;
   }
   private pushGeo(g: THREE.BufferGeometry, x: number, z: number): void {
     const b = this.bucket(x, z);
-    b.pos.push(...(g.attributes.position.array as Float32Array));
-    b.nor.push(...(g.attributes.normal.array as Float32Array));
-    b.col.push(...(g.attributes.color.array as Float32Array));
+    // smyčkou: rozbalení typovaného pole do argumentů je při startu znát
+    for (const [to, name] of [[b.pos, 'position'], [b.nor, 'normal'], [b.col, 'color']] as const) {
+      const from = g.attributes[name].array as Float32Array;
+      for (let i = 0; i < from.length; i++) to.push(from[i]);
+    }
   }
   /** Bod už prošla jiná linka stejného druhu ve stejném směru; klíč jako číslo, tisíce vzorků při startu neskládají text. */
   private seen(kind: SeenKind, x: number, z: number, h: number): boolean {
-    const cell = (v: number) => Math.round(v / 3) + 0x80000;
-    const turn = Math.round(((h + Math.PI) / (Math.PI * 2)) * 12) % 12;
-    const key = ((cell(x) * 0x100000 + cell(z)) * 12 + turn) * 4 + kind;
-    if (this.railSeen.has(key)) return true;
-    this.railSeen.add(key);
+    const turn = 1 << (Math.round(((h + Math.PI) / (Math.PI * 2)) * 12) % 12);
+    const cx = Math.round(x / 3), cz = Math.round(z / 3), columns = this.railSeen[kind];
+    let column = columns.get(cx);
+    if (!column) columns.set(cx, column = new Map());
+    const bits = column.get(cz) ?? 0;
+    if (bits & turn) return true;
+    column.set(cz, bits | turn);
     return false;
   }
   private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false): void {
@@ -1263,9 +1296,19 @@ export class Transit {
           if (end.ended && this.endEarly(car, step)) continue;
           hold = Math.min(hold, end.hold);
         }
+        let limit = Infinity;
+        if (kind === 'train') {
+          let zone = this.vytonZones.get(line.track);
+          if (zone === undefined) this.vytonZones.set(line.track, zone = vytonZone(line.track));
+          if (zone) {
+            const bridge = this.vytonBridge.limit(car, zone);
+            limit = bridge.speed;
+            hold = Math.min(hold, bridge.hold);
+          }
+        }
         const back = this.spacing.backs(car, step);
         if (back) { car.s -= back; car.speed = 0; this.place(car, p); continue; }
-        const event = drive(car, step, hold, this.spacing.queued(car));
+        const event = drive(car, step, hold, this.spacing.queued(car), limit);
         if (event === 'stop' && car === this.riding) this.announce(car);
         else if (event === 'end') {
           // konec výřezu: lanovka a přívoz se otočí, ostatní začnou znovu, až bude na začátku trasy volno
@@ -1786,7 +1829,12 @@ export class Transit {
       if (pole) d = Math.min(d, Math.hypot(pole.x - p.x, pole.z - p.z));
       if (d < near) { near = d; at = st; }
     }
-    if (at) { const st = at; this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.stopBoard', { stop: st.name }), dist: near + 2, action: () => this.stopBoard(st) }); }
+    if (at) {
+      const st = at;
+      const dirs = stopDirection(st.calls);
+      const label = dirs.length === 1 ? t('transit.stopBoardDir', { stop: st.name, dir: dirs[0] }) : t('transit.stopBoard', { stop: st.name });
+      this.ctx.offerInteraction({ key: 'KeyE', label, dist: near + 2, action: () => this.stopBoard(st) });
+    }
     else this.offerHistoricTimetable();
   }
 
@@ -1795,6 +1843,7 @@ export class Transit {
     const sec = this.ctx.time.seconds, calls = st.calls.filter(({ line, i }) => i < line.variant.stops.length - 1)
       .map(({ line, i }) => ({ line, i, call: stopCall(line.route, line.variant, i, this.date, sec) }));
     for (const c of calls) if (!this.lineActive(c.line)) c.call.running = false;
+    const dirs = stopDirection(calls);
     const eta = (line: Line, i: number) => {
       let best = Infinity;
       for (const car of this.cars) if (car.line === line && !car.temp && car.next <= i && car.s <= line.stopS[i] + 1) best = Math.min(best, arrivalSeconds(car, i));
@@ -1815,7 +1864,8 @@ export class Transit {
     const k = this.historicLine.stopS.findIndex((s) => { const [x, z] = this.historicLine.track.sample(s); return Math.hypot(x - st.x, z - st.z) < 12; });
     const opts = k < 0 ? [] : [{ label: t('transit.historic41.timetablePrompt', { stop: st.name }), action: () => this.openHistoricTimetable(k) }];
     const ticket = t(this.ctx.economy.hasValidTicket() ? 'transit.ticketValidPrague' : 'transit.noTicketHint');
-    this.ctx.hud.dialog(t('transit.departuresTitle', { station: st.name }), `${text ? `<p><b>${text}</b></p>` : ''}<table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums">${rows.map((r) => r.html).join('')}</table><small>${ticket}</small>`, opts);
+    const dir = dirs.length ? `<p class="stop-dir"><small>${t('transit.stopDirection', { dir: dirs.slice(0, 3).join(', ') })}</small></p>` : '';
+    this.ctx.hud.dialog(t('transit.departuresTitle', { station: st.name }), `${dir}${text ? `<p><b>${text}</b></p>` : ''}<table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums">${rows.map((r) => r.html).join('')}</table><small>${ticket}</small>`, opts);
   }
 
   private offerHistoricTimetable(): void {
@@ -2035,6 +2085,8 @@ export class Transit {
     // pohled zvenku (V): kamera za koncem vozu a šikmo k němu, ne nad střechou
     const open = this.rideKind(car) === null;
     rig.setMode(open ? 14 : car.kind === 'train' ? 34 : Math.max(14, car.length / 2 + 10), open ? 3 : 1.6, true);
+    // v úzké ulici se kamera zvedne nad vlastní tramvaj nebo autobus, místo aby do nich zajela
+    rig.ownLength = car.kind === 'tram' || car.kind === 'bus' ? car.length : 0;
     this.inspected = false;
     const v = car.line.variant;
     const w = car.historic ? t('transit.historic41.vehicle')

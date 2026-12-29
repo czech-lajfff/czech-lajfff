@@ -1,6 +1,6 @@
 ---
 titulek: Controls
-popis: Keyboard, mouse, touch and gamepad reference.
+popis: Keyboard, mouse, touch and gamepad controls for walking, driving and flying.
 druh: přehled
 adresa: controls
 overeno: 2026-12-28

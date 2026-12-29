@@ -13,6 +13,7 @@ import { loadStartupModules } from './core/startupModules';
 import { loadStart, startModule } from './core/startLoad';
 import { startProgress } from './core/startProgress';
 import { MapDownloadError, mapDownloadFailed, startErrorText } from './core/startError';
+import { networkFailure, retryPlan } from './core/startRetry';
 import { startFetchBuffer, startFetchJson, startFetchSupplement, startManifest } from './core/startResources';
 import { showMobileRecovery } from './ui/mobileRecovery';
 import { WorldStream } from './world/WorldStream';
@@ -77,6 +78,8 @@ const setP = startProgress((p, msg) => {
   // Poslední krok načítání bez detailů chyby a bez data uloženého postupu.
   if (gameRef && p > 0) gameRef.loadingStep = p < 1 ? label : null;
   if (p > 0 && p < 1) trail.add('load', label);
+  // Přejezd proužku kreslí kompozitor, takže běží i ve chvíli, kdy hlavní vlákno staví svět a procenta stojí.
+  fill.parentElement?.classList.toggle('busy', p > 0 && p < 1);
   if (fill.style.width === width && text.textContent === label) return;
   fill.style.width = width;
   writeLoadingText(label);
@@ -122,9 +125,27 @@ function offerReload(): void {
   retryBtn.classList.remove('hidden');
   retryBtn.focus();
 }
-retryBtn.onclick = () => location.reload();
+retryBtn.onclick = () => retryStart();
+
+/** poslední chyba startu, dokud nabízíme nový pokus */
+let failure: { error: unknown; network: boolean } | undefined;
+function retryStart(): void {
+  if (!failure) { location.reload(); return; }
+  const { error } = failure;
+  const plan = retryPlan(error, !!gameRef, navigator.onLine !== false);
+  if (plan === 'wait') { setP(0, () => t('ui.load.offline', { phase: startErrorText(error) })); return; }
+  failure = undefined;
+  if (plan === 'reload') { location.reload(); return; }
+  mapFailure = undefined;
+  text.removeAttribute('role');
+  retryBtn.classList.add('hidden');
+  void boot();
+}
+// Vrátila se síť: start po síťové chybě se rozjede sám.
+addEventListener('online', () => { if (failure?.network) retryStart(); });
 
 function startFailed(error: unknown): void {
+  failure = { error, network: networkFailure(error, navigator.onLine !== false) };
   text.hidden = false;
   console.error(error);
   document.getElementById('loading')?.classList.remove('hidden', 'title-flight');
@@ -139,9 +160,11 @@ async function boot() {
     const canvas = document.createElement('canvas');
     let context: WebGL2RenderingContext | null = null;
     // Tentýž kontext převezme renderer hry. Na Firefoxu by ztráta pomocného kontextu vyvolala varování.
-    try { context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' }); }
+    // alpha: false: stromy s alphaToCoverage by jinak nechaly v plátně alfu pod 1 a v uložených fotkách by zbělaly
+    try { context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); }
     catch { /* nedostupný kontext */ }
-    showBrowserSupport(getBrowserSupport(context));
+    // při novém pokusu na téže stránce už upozornění stojí
+    if (document.getElementById('browser-support')?.hidden !== false) showBrowserSupport(getBrowserSupport(context));
     if (!context) return;
     const t0 = performance.now();
     setP(0.02, () => t('ui.load.download'));

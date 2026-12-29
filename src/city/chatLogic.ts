@@ -85,8 +85,19 @@ export function chooseExchange(ids: readonly string[], memory: readonly UsedExch
 }
 
 export interface CaptionBox { left: number; right: number; top: number; bottom: number }
-/** O kolik px posunout titulek nahoru, aby nezakryl ten, který už stojí (0 = nepřekrývají se). */
-export function captionLift(box: CaptionBox, standing: CaptionBox, gap = 6): number {
-  const apart = box.right + gap <= standing.left || standing.right + gap <= box.left || box.bottom + gap <= standing.top || standing.bottom + gap <= box.top;
-  return apart ? 0 : box.bottom - standing.top + gap;
+/**
+ * Místo pro titulek mimo panely: kde je, jinak pod panelem, jinak vedle něj. Vrací posun levého horního
+ * rohu, nebo null, když se celý titulek nikam nevejde.
+ */
+export function captionPlace(box: CaptionBox, panels: readonly CaptionBox[], view: { width: number; height: number }, gap = 6): { dx: number; dy: number } | null {
+  const width = box.right - box.left, height = box.bottom - box.top;
+  const free = (left: number, top: number) => left >= 0 && top >= 0 && left + width <= view.width && top + height <= view.height &&
+    panels.every((p) => left + width <= p.left || p.right <= left || top + height <= p.top || p.bottom <= top);
+  const inside = (value: number, size: number) => Math.min(Math.max(value, gap), size - gap);
+  const x = inside(box.left, view.width - width), y = inside(box.top, view.height - height);
+  if (free(x, y)) return { dx: x - box.left, dy: y - box.top };
+  const hits = panels.filter((p) => x < p.right && p.left < x + width && y < p.bottom && p.top < y + height);
+  const spots = [...hits.map((p) => [x, p.bottom + gap]), ...hits.flatMap((p) => [[p.right + gap, y], [p.left - gap - width, y]])];
+  const found = spots.find(([left, top]) => free(left, top));
+  return found ? { dx: found[0] - box.left, dy: found[1] - box.top } : null;
 }

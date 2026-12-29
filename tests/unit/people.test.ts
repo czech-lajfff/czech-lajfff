@@ -178,6 +178,22 @@ describe('shoda CPU pózy se shaderem', () => {
     expect(n).toBeGreaterThan(10000);
     expect(maxErr).toBeLessThan(1e-9);
   });
+  it('lem sukně a kabátu: GLSL = CPU i za běhu a při zastavení z chůze', () => {
+    let maxErr = 0;
+    for (let ai = 0; ai < ARCHETYPES.length; ai++) {
+      const cut = cutParts(ARCHETYPES[ai].cut);
+      if (!cut.coat && !cut.skirt) continue;
+      const g = buildFigure(ai, 0), pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
+      for (let i = 0; i < pos.count; i++) for (const [prev, cur, t] of [[STATE.RUN, STATE.RUN, 1], [STATE.WALK, STATE.STAND, 0.4]]) {
+        const v = [pos.getX(i), pos.getY(i), pos.getZ(i)], vn = [nor.getX(i), nor.getY(i), nor.getZ(i)];
+        const p = { x: v[0], y: v[1], z: v[2] }, q = { x: vn[0], y: vn[1], z: vn[2] };
+        poseVertexState(PIVOTS, rig.getX(i), prev, cur, t, 1.3, 1, v, vn);
+        glslPose(rig.getX(i), prev * STATE_STRIDE + cur, t, 1.3, 1, p, q);
+        maxErr = Math.max(maxErr, Math.abs(p.x - v[0]), Math.abs(p.y - v[1]), Math.abs(p.z - v[2]), Math.abs(q.z - vn[2]));
+      }
+    }
+    expect(maxErr).toBeLessThan(1e-9);
+  });
   it('chůze vrchol skutečně hýbe (test nesrovnává dvě klidové pózy)', () => {
     const p = proportions(BODIES[man]);
     const v = { x: p.hipX, y: p.ankleY, z: 0 }, n = { x: 0, y: 0, z: 1 };

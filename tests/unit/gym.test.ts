@@ -31,13 +31,14 @@ it('série ani načtení uložené série neobnoví rezervu adaptace', () => {
   expect(result).toMatchObject({ fitness:10000, strength:10, decayAt:691200001, recoveredAt:86400001 });
 });
 
-it('u dveří účtuje až při potvrzení z dosahu a bez peněz neotevře', () => {
+it('u dveří účtuje až po úspěšném vstupu, při odmítnutí nebo bez peněz neúčtuje', () => {
   const pos = { x: 1, y: 2, z: 0 };
-  const spend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const canSpend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const spend = vi.fn().mockReturnValue(true);
   let confirm!: () => void;
   const ctx = {
     player: { pos, heading: 0 }, time: new GameTime(36000), canTravel: true,
-    economy: { spend }, hud: { notify: vi.fn() },
+    economy: { canSpend, spend }, hud: { notify: vi.fn() },
     offerInteraction(i: Interaction) { confirm = i.action; },
   } as unknown as GameCtx;
   const enter = vi.fn();
@@ -45,15 +46,21 @@ it('u dveří účtuje až při potvrzení z dosahu a bez peněz neotevře', () 
   offerOpeningDoor(ctx, rooms, { type: 'gym', x: 0, z: 0, seed: 1, tile: '0,0', name: null }, 'Gym', 1);
   pos.x = 5;
   confirm();
+  expect(canSpend).not.toHaveBeenCalled();
   expect(spend).not.toHaveBeenCalled();
   pos.x = 1;
   confirm();
+  expect(canSpend).toHaveBeenCalledWith(200);
+  expect(spend).not.toHaveBeenCalled();
   expect(enter).not.toHaveBeenCalled();
   confirm();
-  expect(spend).toHaveBeenCalledTimes(2);
-  expect(spend).toHaveBeenLastCalledWith(200, 'Gym');
   expect(enter).toHaveBeenCalledOnce();
-  expect(enter.mock.calls[0][6].visit.from).toMatchObject({ x: 1, z: 0, heightHint: 2 });
+  expect(spend).not.toHaveBeenCalled();
+  const arrival = enter.mock.calls[0][6];
+  expect(arrival.visit.from).toMatchObject({ x: 1, z: 0, heightHint: 2 });
+  arrival.afterEnter();
+  expect(spend).toHaveBeenCalledTimes(1);
+  expect(spend).toHaveBeenLastCalledWith(200, 'Gym', true);
 });
 
 it('tréninkový klub má běžný pražský ranní a víkendový provoz', () => {

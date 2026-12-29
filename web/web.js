@@ -82,7 +82,10 @@
 
   // Video teaseru: s YouTube se prohlížeč spojí až po kliknutí.
   const y = document.querySelector('[data-youtube]');
-  y?.querySelector('button').addEventListener('click', () => {
+  y?.querySelector('a').addEventListener('click', (e) => {
+    // bez skriptu je to obyčejný odkaz na YouTube; do nového panelu ho otevře prohlížeč sám
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
     const f = document.createElement('iframe');
     f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(y.dataset.youtube)}?autoplay=1`;
     f.allow = 'autoplay; fullscreen; encrypted-media'; f.title = y.querySelector('h2').textContent;

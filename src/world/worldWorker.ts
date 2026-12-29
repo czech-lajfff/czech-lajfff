@@ -130,7 +130,10 @@ async function neighbourTrees(t: TileData): Promise<Float32Array[]> {
 let furniture: FurniturePlacer | null = null;
 async function tileRails(key: string): Promise<RailRec[]> {
   const loaded = tiles.get(key), [tx, tz] = key.split(',').map(Number);
-  return loaded ? loaded.rails : curveTracks(decodeTile(await unpackWorld(await fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, 'force-cache'))).rails);
+  if (loaded) return loaded.rails;
+  // Kopie bodů: `p` je pohled do společného pole souřadnic dlaždice a mezipaměť kolejí by ho držela celé.
+  return curveTracks(decodeTile(await unpackWorld(await fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, 'force-cache'))).rails)
+    .map((r) => ({ ...r, p: r.p.slice() }));
 }
 
 const dropped = new Set<string>();

@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { furnitureKind, osmDirection, placeFurniture, placeShelter, shelterUnits, SegIndex, SHELTER_SETBACK } from '../../tools/lib/furniture.mjs';
 import { FURN_KINDS } from '../../src/data/worldCodec.mjs';
 import { FURN, FURN_FOOT, furnitureGeometry, furnitureMeshes } from '../../src/city/furnitureModels';
+import { fullModelRadius, FURN_NEAR_M, REBUILD_M } from '../../src/city/StreetFurniture';
 import { footSegs } from '../../src/city/StreetFurniture';
 import { osmFurniture } from '../../src/physics/propLogic';
 import { triCount } from '../../src/vehicles/colorGeo';
@@ -162,5 +163,21 @@ describe('mobiliář: kolize a modely', () => {
     expect(osmFurniture(new Float32Array([0, 0, 0, 0, 1, 1, 2, 0]))).toEqual({ bench: true, bin: false });
     expect(osmFurniture(new Float32Array([0, 0, 1, 0]))).toEqual({ bench: false, bin: true });
     expect(osmFurniture(undefined)).toEqual({ bench: false, bin: false });
+  });
+});
+
+describe('zblízka celý mobiliář', () => {
+  it('lavičky, koše, stojany, pítka a stoly mají plný model do 20 m od kamery i těsně před přestavbou', () => {
+    for (const k of ['bench', 'waste_basket', 'bicycle_parking', 'drinking_water', 'picnic_table', 'table_tennis'] as const)
+      expect(fullModelRadius(k) - REBUILD_M).toBeGreaterThanOrEqual(20);
+    expect(fullModelRadius('bollard')).toBe(FURN_NEAR_M);
+  });
+
+  it('opěradlo hrubé lavičky navazuje na sedák', () => {
+    const p = furnitureGeometry('bench', 1).getAttribute('position');
+    let low = Infinity;
+    // sedák je kvádr od země do 0,48 m, ostatní vrcholy patří opěradlu
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 1e-3 && Math.abs(p.getY(i) - 0.48) > 1e-3) low = Math.min(low, p.getY(i));
+    expect(low).toBeLessThanOrEqual(0.48);
   });
 });

@@ -1,5 +1,6 @@
 export const cs = {
   'god.flyHint': 'Pohyb: WASD, výška: E/Q. Rozhlížení: tažení nebo šipky. Dosah 180 m od postavy.',
+  'god.flyHint.touch': 'Pohyb a výška: podrž tlačítka níže. Rozhlížení: táhni po obraze. Dosah 180 m od postavy.',
   'god.up': 'Nahoru', 'god.down': 'Dolů',
   'god.back': 'Předchozí místo', 'god.panel': 'Božský režim (F2)',
   'god.title': 'Božský režim', 'god.entry': 'Božský režim · vlastní uložení, bez odměn',
@@ -41,6 +42,7 @@ export const cs = {
 };
 export const en: Record<keyof typeof cs, string> = {
   'god.flyHint': 'Move with WASD, climb or descend with E/Q. Drag or use arrow keys to look around. Range: 180 m from your character.',
+  'god.flyHint.touch': 'Move and change height by holding the buttons below. Drag to look around. Range: 180 m from your character.',
   'god.up': 'Up', 'god.down': 'Down',
   'god.back': 'Previous location', 'god.panel': 'God mode (F2)',
   'god.title': 'God mode', 'god.entry': 'God mode · separate save, no rewards',

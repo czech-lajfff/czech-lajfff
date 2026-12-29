@@ -31,7 +31,8 @@ it('změří průchody rendereru a při převlékání nezapočte variantu dvakr
 it('na dav čeká, dokud přibývá, a skončí až po době beze změny', () => {
   const crowd = { variant: new Map(), queue: [1, 2, 3] };
   const newYear = { crowdsBuilt: false, crowd };
-  vi.stubGlobal('window', { game: { renderer: { info: { render: { frame: 0 } } }, simTime: 0, attractions: { newYear } } });
+  const render = { frame: 0 };
+  vi.stubGlobal('window', { game: { renderer: { info: { render } }, simTime: 0, attractions: { newYear } } });
   const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
   expect(crowdSettled(30_000)).toBe(false);
   now.mockReturnValue(30_000);
@@ -40,6 +41,10 @@ it('na dav čeká, dokud přibývá, a skončí až po době beze změny', () =>
   now.mockReturnValue(60_000);
   expect(crowdSettled(30_000)).toBe(false);
   now.mockReturnValue(60_001);
+  // doba uplynula, ale stroj skoro nekreslil: ještě nestojí
+  render.frame = 29;
+  expect(crowdSettled(30_000)).toBe(false);
+  render.frame = 30;
   expect(crowdSettled(30_000)).toBe('stalled');
   newYear.crowdsBuilt = true;
   expect(crowdSettled(30_000)).toBe('built');

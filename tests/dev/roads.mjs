@@ -121,8 +121,8 @@ const foot = await page.evaluate(async ({ vx, vz }) => {
   const p0 = n.stats.plans;
   g.setWaypoint({ x: vx, z: vz, label: 'Václavské náměstí' });
   // plánuje až snímek hry: počkat na něj (první snímky po startu bývají se softwarovým WebGL dlouhé)
-  const deadline = performance.now() + 20_000;
-  while (n.stats.plans === p0 && performance.now() < deadline) await g.waitSim(0.02);
+  const deadline = g.simTime + 20;
+  while (n.stats.plans === p0 && g.simTime < deadline) await g.waitSim(0.02);
   const r = n.route;
   const res = { mode: n.mode, len: r?.length ?? 0, maneuvers: n.maneuvers.length, ms: n.stats.lastMs, panel: document.getElementById('nav-panel')?.textContent ?? '' };
   // chůze po trase (teleport po 5 m)
@@ -144,16 +144,16 @@ const car = await page.evaluate(async ({ cx, cz }) => {
   const g = window.game, n = g.roads.nav, vm = g.vehicles;
   g.player.spawn(cx, cz);
   // zaparkované auto z okolí (taxi by spustilo práci taxikáře s vlastním cílem)
-  const vehicleDeadline = performance.now() + 10_000;
-  while (!vm.vehicles.some(v => v.kind === 'car') && performance.now() < vehicleDeadline) await g.waitSim(0.02);
+  const vehicleDeadline = g.simTime + 10;
+  while (!vm.vehicles.some(v => v.kind === 'car') && g.simTime < vehicleDeadline) await g.waitSim(0.02);
   const v = vm.vehicles.find((x) => x.kind === 'car');
   if (!v) return { mode: null, len: 0, carOnly: false, before: 0, after: 0, spoken: ['žádné auto'] };
   v.pos.set(cx, g.collision.groundAt(cx, cz, 1e9).y, cz);
   vm.enter(v);
   const p0 = n.stats.plans;
   g.setWaypoint({ x: cx + 900, z: cz - 700, label: 'Cíl autem' });
-  const deadline = performance.now() + 20_000;
-  while (n.stats.plans === p0 && performance.now() < deadline) await g.waitSim(0.02);
+  const deadline = g.simTime + 20;
+  while (n.stats.plans === p0 && g.simTime < deadline) await g.waitSim(0.02);
   const r = n.route;
   const carOnly = r ? r.steps.every((st) => g.roads.graph.allowed(st.edge, st.forward, 'car')) : false;
   const before = n.stats.reroutes;
@@ -270,8 +270,8 @@ const cour = await page.evaluate(async ({ ox, oz }) => {
   const g = window.game, c = g.roads.courier;
   const money0 = g.economy.money;
   g.player.spawn(ox, oz);
-  const deadline = performance.now() + 2500;
-  while (!g.world.travelReady(ox, oz) && performance.now() < deadline) await g.waitSim(0.02);
+  const deadline = g.simTime + 2.5;
+  while (!g.world.travelReady(ox, oz) && g.simTime < deadline) await g.waitSim(0.02);
   c.makeOffers();
   if (!c.offers.length) return { accepted: false };
   c.accept(c.offers[0]);

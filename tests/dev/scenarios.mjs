@@ -12,7 +12,7 @@ import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { firefox, webkit } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { engine, launchBrowser, soft, scenarioUrl } from '../lib/browser.mjs';
-import { waitForSim } from '../lib/sim-wait.mjs';
+import { waitForSim, waitInSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/scenarios';
 mkdirSync(out, { recursive: true });
@@ -147,7 +147,7 @@ await settle();
     await key('KeyN');
     check('2a. odmítnutí bez cestujícího', await ev(() => !window.game.taxi.offer && !window.game.taxi.customer));
     if (queue) await ev(() => { const g = window.game; for (let i = 0; i < 8 && !g.taxi.offer; i++) g.taxi.update(1800); });
-    await page.waitForFunction(() => window.game.taxi.offer, null, { timeout: 90000 });
+    if (!await waitInSim(page, () => !!window.game.taxi.offer, { sim: 90 })) throw new Error('Taxi nedostalo další nabídku do 90 s simulace');
     await key('KeyE');
     // dojezd k zákazníkovi a do cíle: vůz se přesune na místo (řízení po ulicích ověřuje roads.mjs)
     const pick = await ev(() => { const j = window.game.taxi; const c = j?.customer; return c ? { x: c.x, z: c.z } : null; });
@@ -187,19 +187,15 @@ await settle();
 {
   await ev(() => { const g = window.game; g.economy.tickets = []; g.player.spawn(-30, 0, 0); });
   await settle();
-  const tram = await page.waitForFunction(() => {
+  // tramvaj stojí ve stanici jen chvíli a jezdí v simulovaném čase
+  const boarded = await waitInSim(page, () => {
     const g = window.game;
     const car = g.transitSys.cars.find(c => c.kind === 'tram' && c.dwell > 3);
     if (!car) return false;
     g.player.spawn(car.mesh.position.x, car.mesh.position.z);
     g.transitSys.board(car);
     return car.line.route.short;
-  }, null, { timeout: 30000 }).catch(error => {
-    if (error.name !== 'TimeoutError') throw error;
-    return null;
-  });
-  const boarded = await tram?.jsonValue();
-  await tram?.dispose();
+  }, { sim: 30 });
   check('3a. nástup do tramvaje bez jízdenky', !!boarded, `linka ${boarded}`);
   if (boarded) {
     const m0 = (await st()).money, n0 = await noteCount();

@@ -15,6 +15,7 @@ class FakeElement {
   set textContent(value: string) { this.content = value; this.writes++; }
   get firstChild() { return this.children[0] ?? null; }
   get lastElementChild() { return this.children[this.children.length - 1] ?? null; }
+  offsetWidth = 200; offsetHeight = 40;
   setAttribute(): void {}
   append(child: FakeElement): void { this.insertBefore(child, null); }
   insertBefore(child: FakeElement, before: FakeElement | null): void {
@@ -30,13 +31,14 @@ class FakeElement {
   getBoundingClientRect() { return { top: 100, bottom: 140, left: 100, right: 300, width: 200, height: 40 }; }
 }
 
-const scene = () => {
+const scene = (hud: unknown = null, panels: unknown[] = []) => {
   const body = new FakeElement();
   created = 0;
   vi.stubGlobal('document', {
-    createElement: () => { created++; return new FakeElement(); }, querySelector: () => null,
+    createElement: () => { created++; return new FakeElement(); }, querySelector: (selector: string) => selector === '#hud' ? hud : null, querySelectorAll: () => panels,
     body: Object.assign(body, { classList: { contains: () => false } }),
   });
+  vi.stubGlobal('innerWidth', 1280);
   vi.stubGlobal('innerHeight', 720);
   const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 100);
   camera.position.set(0, 1.7, 8);
@@ -52,6 +54,21 @@ const scene = () => {
 
 describe('titulky rozhovorů', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('vrstvu vloží před HUD, aby ji panely překryly', () => {
+    const before = vi.fn();
+    const { chat, talk } = scene({ before });
+    chat.active.push(talk(0));
+    chat.render(true);
+    expect(before).toHaveBeenCalledOnce();
+  });
+
+  it('funguje i tam, kde panel neumí checkVisibility', () => {
+    const { chat, talk, layer } = scene(null, [{ getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 40, width: 100, height: 40 }) }]);
+    chat.active.push(talk(0));
+    chat.render(true);
+    expect(layer().children).toHaveLength(1);
+  });
 
   it('v dalším snímku použije tytéž prvky a text přepíše jen s novou replikou', () => {
     const { chat, talk, layer } = scene();

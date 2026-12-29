@@ -72,3 +72,21 @@ it('o připojení nemluví, když se už jen počítá', () => {
   expect(stallHint(0, 60_000, false)).toBeNull();
   expect(stallHint(0.1, 2000, false)).toBeNull();
 });
+
+it('čas, kdy stálo hlavní vlákno, nepočítá jako čekání na síť', () => {
+  vi.useFakeTimers();
+  let blocked = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + blocked);
+  try {
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([]);
+    const draw = vi.fn(), label = () => draw.mock.lastCall?.[1]() as string;
+    const update = startProgress(draw);
+    update(0.1, () => 'Stavím');
+    vi.advanceTimersByTime(1000);
+    blocked = 25_000;
+    vi.advanceTimersByTime(500);
+    expect(label()).toBe('Stavím');
+    vi.advanceTimersByTime(21_000);
+    expect(label()).toContain('Trvá to déle');
+  } finally { vi.restoreAllMocks(); vi.useRealTimers(); }
+});

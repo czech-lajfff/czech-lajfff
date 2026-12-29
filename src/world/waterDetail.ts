@@ -25,6 +25,8 @@ export function riverFlow(x: number, z: number): [number, number, number] {
 
 export type WaterSurvey = {
   floorAt(x: number, z: number): number; deckAt(x: number, z: number): number | null;
+  /** výška kreslených trojúhelníků terénu; na ní leží stojatá voda ve svahu */
+  drawnHeightAt?(x: number, z: number): number;
   /** zeď, náplavka nebo obruba na břehu (island = břeh ostrova) */
   walledAt?(x: number, z: number, island: boolean): boolean;
   /** vzdálenost od řezu terénu u nábřežní zdi (quayCut.ts), před ním je záporná */

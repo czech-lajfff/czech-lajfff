@@ -97,6 +97,44 @@ describe('řízení režimu Auto', () => {
     expect(q.level).toBe(0);
   });
 
+  it('po přechodu na nižší předvolbu nevrací naprázdno stupně, které nic nedělají', () => {
+    const low = QUALITY_PRESETS.low;
+    const q = new AutoQuality();
+    // zbytek z Ultry: odrazy a okluze Nízká nemá, rozlišení ano
+    q.restore([0, 1, 10, 11]);
+    expect(autoGraphics(low, q.taken).pixelRatio).toBe(0.6);
+    run(q, 16.7, 15, 10, low);
+    expect(q.taken).toEqual([0, 1, 10]);
+    run(q, 16.7, 15, 10, low);
+    expect(q.taken).toEqual([]);
+    expect(autoGraphics(low, q.taken).pixelRatio).toBe(1);
+  });
+
+  it('po návratu z pozadí pár vteřin neměří a staré pomalé okno nepočítá', () => {
+    const q = new AutoQuality();
+    run(q, 16, 5);
+    run(q, 45, 1.1);
+    expect(q.level).toBe(0);
+    q.wake();
+    // nahrávání po probuzení: dlouhé i pomalé snímky
+    run(q, 3000, 3);
+    run(q, 400, 1.2);
+    run(q, 45, 6);
+    expect(q.level).toBe(0);
+    run(q, 45, 6);
+    expect(q.level).toBeGreaterThan(0);
+  });
+
+  it('ustálené je až po řadě oken beze změny', () => {
+    const q = new AutoQuality();
+    run(q, 16, 5);
+    run(q, 50, 8);
+    expect(q.level).toBeGreaterThan(0);
+    expect(q.settled).toBe(false);
+    run(q, 33.4, 30);
+    expect(q.settled).toBe(true);
+  });
+
   it('30 FPS drží a kolem nich nekmitá', () => {
     const q = new AutoQuality();
     expect(run(q, 33.4, 120)).toBe(0);

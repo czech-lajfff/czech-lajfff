@@ -438,10 +438,13 @@ export function vehicleBlocksCrossing(y: number, x: { pts: readonly number[]; le
 /** nosí v tašce skládací deštník? (náš odhad, asi každý osmý) */
 export const packsUmbrella = (seed: number): boolean => hash01((seed % 65521) + 40009) < 0.12;
 
-/** o kolik smí postava popojít, než se znovu měří výška pod nohama (m) */
-const GROUND_REUSE = 0.25;
-/** na mostě popojde méně: i ručně profilované schody mívá bez označení `steps` (m) */
-const BRIDGE_REUSE = 0.12;
+/**
+ * o kolik smí postava popojít, než se znovu měří výška pod nohama (m): na hranách chodníků a svazích pak nohy od země
+ * dělí nejvýš 8 cm (`tests/dev/ped-ground.ts`; s 25 cm to bylo až 15 cm)
+ */
+const GROUND_REUSE = 0.12;
+/** slabý stroj v režimu Auto popojde dál; na mostě ne, i ručně profilované schody tam bývají bez označení `steps` (m) */
+const WEAK_REUSE = 0.25;
 /** a po kolika snímcích se změří tak jako tak (i u stojícího: mezitím se mohla načíst dlaždice) */
 const GROUND_REFRESH = 15;
 
@@ -464,5 +467,5 @@ export function groundHolds(ped: GroundMemo, x: number, z: number, frame: number
  * jinak až po popojití nebo po několika snímcích.
  */
 export function mustMeasure(ped: GroundMemo, x: number, z: number, frame: number, bridge: boolean, steps: boolean, near: boolean, weak: boolean): boolean {
-  return steps || near && (!weak || bridge) || !groundHolds(ped, x, z, frame, bridge ? BRIDGE_REUSE : GROUND_REUSE);
+  return steps || near && (!weak || bridge) || !groundHolds(ped, x, z, frame, weak && !bridge ? WEAK_REUSE : GROUND_REUSE);
 }

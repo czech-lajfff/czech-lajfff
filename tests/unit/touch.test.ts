@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { stickVector, visibleButtons } from '../../src/ui/TouchControls';
+import { closeCode, stickVector, visibleButtons } from '../../src/ui/TouchControls';
 
 describe('dotykový joystick', () => {
   it('mrtvá zóna, kruhové omezení a směr', () => {
@@ -36,6 +36,10 @@ describe('rozložení dotykových tlačítek', () => {
     expect(visibleButtons({ ctx: 'balloon' })).not.toContain('balloonLand');
     expect(visibleButtons({ ctx: 'balloon', canLand: true })).toContain('balloonLand');
   });
+  it('prkno se nenabízí tam, kde nejde použít', () => {
+    expect(visibleButtons({ ctx: 'foot' })).toContain('board');
+    expect(visibleButtons({ ctx: 'foot', canBoard: false })).not.toContain('board');
+  });
   it('otevřená mapa schová páčku i akční tlačítka a po zavření je nechá CSS vrátit', () => {
     const css = readFileSync('src/ui/map.css', 'utf8');
     expect(css).toMatch(/#bigmap:not\(\.hidden\) ~ #touch \.touch-stick-zone/);
@@ -50,4 +54,15 @@ it('Další zastávka se ukáže až po odjezdu a při příjezdu zmizí', () =>
     expect(visibleButtons({ ctx: 'transit', canSkipStop }).includes('skip')).toBe(canSkipStop);
   }
   expect(visibleButtons({ ctx: 'foot', canSkipStop: true })).not.toContain('skip');
+});
+
+describe('dotykové ✕', () => {
+  const shown = (...ids: string[]) => (selector: string) => ids.some((id) => selector === `#${id}:not(.hidden)`);
+  it('telefon zavře celý (KeyP), dialog a mapu nad ním jen Esc', () => {
+    expect(closeCode(shown('phone'))).toBe('KeyP');
+    expect(closeCode(shown('phone', 'dialog'))).toBe('Escape');
+    expect(closeCode(shown('phone', 'bigmap'))).toBe('Escape');
+    expect(closeCode(shown('dialog'))).toBe('Escape');
+    expect(closeCode(shown())).toBe('Escape');
+  });
 });

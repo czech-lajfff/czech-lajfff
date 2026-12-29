@@ -109,4 +109,41 @@ describe('vstup do interiéru a odchod z něj', () => {
     await rooms.exit();
     expect(rooms).toMatchObject({ pendingPlayerHit: null, pendingOpponentHit: null, pendingTrainingHit: null, trainingFinishAt: 0 });
   });
+
+  it('nákup divadla neúčtuje a nespustí představení, když hráč během zatmívání odejde', async () => {
+    let runFade!: () => unknown;
+    let items: { label: string; action: () => void }[] = [];
+    const canSpend = vi.fn(() => true);
+    const spend = vi.fn(() => true);
+    const coin = vi.fn();
+    const start = vi.fn();
+    const ctx = {
+      gameMode: 'sports',
+      player: { mode: 'foot', stamina: 1 },
+      time: { hours: 18, seconds: 18 * 3600, abs: 18 * 3600, today: { y: 2026, m: 12, d: 20, wd: 0 } },
+      economy: { canSpend, spend },
+      audio: { coin },
+      hud: { notify: vi.fn(), dialog: (_t: string, _b: string, opts: typeof items) => { items = opts; } },
+      fade: (cb: () => unknown) => { runFade = cb; return Promise.resolve(); },
+    };
+    const rooms = Object.assign(Object.create(Interiors.prototype), {
+      ctx, windowLights: new WeakMap(), performance: { active: false, start }, scene: null,
+    }) as Interiors;
+    const built = (rooms as unknown as {
+      build(type: string, name: string, seed: number): { scene: THREE.Scene; spots: { x: number; z: number; action: () => void }[] };
+    }).build('theatre', 'Divadlo', 1);
+    rooms.scene = built.scene;
+    expect(built.spots).toHaveLength(2);
+    built.spots[1].action();
+    expect(items.length).toBeGreaterThan(0);
+    items[0].action();
+    expect(canSpend).toHaveBeenCalledOnce();
+    expect(spend).not.toHaveBeenCalled();
+    expect(coin).not.toHaveBeenCalled();
+    rooms.scene = null;
+    await runFade();
+    expect(spend).not.toHaveBeenCalled();
+    expect(coin).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { TOWERS } from '../../src/world/landmarkRules';
 import { ORLOJ } from '../../src/world/orlojModel';
 import { dialHint, projectedDialHint } from '../../src/activities/orlojPhoto';
@@ -70,4 +70,24 @@ it('v úzkém okně 640×360 karta v horním rohu ciferník nezakrývá, plná �
   // rámeček hledáčku drží inset 40 px a leží pod kartou průvodce i hodinami
   expect(css).toMatch(/#hud\.camera > #hud-top-left, #hud\.camera > #hud-top-right \{[^}]*z-index: 1;/);
   expect(css).toMatch(/#hud\.camera::after \{[^}]*inset: 40px;[^}]*border: 2px solid var\(--paper\);[^}]*z-index: 0;/);
+});
+
+it('ciferník za zády neotočí radu zrcadlově', () => {
+  const site = TOWERS.find(s => s.key === 'orloj')!;
+  const model = { site, origin: 5 };
+  const { c: [x, z], a } = site;
+  const camera = new PerspectiveCamera(65, 360 / 740, 0.1, 1000);
+  const box = { top: 0, left: 0, width: 360, height: 740 };
+  const border = { top: 40, left: 40, right: 320, bottom: 700 };
+  const d = 18, eye = [x - d * Math.sin(a), z + d * Math.cos(a)] as const;
+  const turned = (angle: number) => {
+    camera.position.set(eye[0], 6.7, eye[1]);
+    camera.lookAt(x, model.origin + ORLOJ.dialY, z);
+    camera.rotateOnWorldAxis(new Vector3(0, 1, 0), angle);
+    camera.updateMatrixWorld();
+    return projectedDialHint(camera, model, box, border, []);
+  };
+  // kladný úhel kolem svislé osy = otočení doleva, cíl je pak vpravo
+  expect(turned(2.6)).toBe('right');
+  expect(turned(-2.6)).toBe('left');
 });

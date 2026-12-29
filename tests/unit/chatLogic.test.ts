@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VISITOR_ORIGINS, VISITOR_SHARE_TOTAL } from '../../src/data/visitorOrigins';
-import { advanceChat, captionLift, chatTopics, chatWeather, chooseExchange, chooseVisitorOrigin, createChatGroup, touristProbability, type ChatContext } from '../../src/city/chatLogic';
+import { advanceChat, captionPlace, chatTopics, chatWeather, chooseExchange, chooseVisitorOrigin, createChatGroup, touristProbability, type ChatContext } from '../../src/city/chatLogic';
 import { generatePerson, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { temperatureAt } from '../../src/city/weatherModel';
 
@@ -93,15 +93,25 @@ describe('výběr původu a rozhovorů', () => {
   });
 });
 
-describe('titulky dvou rozhovorů', () => {
+describe('místo titulku mimo panely', () => {
   const box = (left: number, top: number, w: number, h: number) => ({ left, right: left + w, top, bottom: top + h });
-  it('druhý ustoupí o skutečnou výšku i u čtyřřádkové repliky', () => {
-    const standing = box(400, 300, 260, 96), next = box(450, 290, 260, 96), up = captionLift(next, standing);
-    expect(next.bottom - up).toBeLessThan(standing.top);
-    expect(captionLift({ ...next, top: next.top - up, bottom: next.bottom - up }, standing)).toBe(0);
+  const view = { width: 360, height: 740 };
+  const placed = (b: ReturnType<typeof box>, panels: ReturnType<typeof box>[]) => {
+    const move = captionPlace(b, panels, view);
+    return move && box(b.left + move.dx, b.top + move.dy, b.right - b.left, b.bottom - b.top);
+  };
+  it('volné místo nemění a od kraje titulek přisune dovnitř', () => {
+    expect(captionPlace(box(100, 300, 160, 60), [], view)).toEqual({ dx: 0, dy: 0 });
+    expect(placed(box(-40, -10, 160, 60), [])).toEqual(box(6, 6, 160, 60));
   });
-  it('vedle sebe a nad sebou zůstanou, kde jsou', () => {
-    expect(captionLift(box(700, 300, 200, 50), box(400, 300, 260, 96))).toBe(0);
-    expect(captionLift(box(400, 200, 260, 90), box(400, 300, 260, 96))).toBe(0);
+  it('nejdřív ustoupí pod panel, pak vedle něj', () => {
+    const panel = box(0, 0, 360, 200);
+    expect(placed(box(100, 160, 160, 60), [panel])).toEqual(box(100, 206, 160, 60));
+    const tall = box(200, 0, 160, 740);
+    expect(placed(box(150, 300, 160, 60), [tall])).toEqual(box(34, 300, 160, 60));
+  });
+  it('kam se celý nevejde, tam není', () => {
+    expect(captionPlace(box(100, 300, 160, 60), [box(0, 0, 360, 740)], view)).toBeNull();
+    expect(captionPlace(box(0, 300, 400, 60), [], view)).toBeNull();
   });
 });

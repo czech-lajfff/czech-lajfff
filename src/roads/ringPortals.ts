@@ -87,6 +87,12 @@ export function fitMalovankaBuilding<T extends { id: number; h: number }>(b: T):
 /** Trouby okruhu; druhá trouba začíná na Malovance samostatným úsekem OSM. */
 export const isRingTube = (id: number): boolean => id === 366668408 || RING_PORTALS.some((p) => p.tube === id);
 
+/** obdélník kolem všech sjezdů; mimo něj se `rampFloorAt` nemusí ptát na výšku terénu */
+const RAMP_BOX = RING_RAMP_CUTS.reduce((b, [ax, az, bx, bz, r]) => [
+  Math.min(b[0], ax - r, bx - r), Math.min(b[1], az - r, bz - r), Math.max(b[2], ax + r, bx + r), Math.max(b[3], az + r, bz + r),
+], [Infinity, Infinity, -Infinity, -Infinity]);
+export const inRampArea = (x: number, z: number) => x >= RAMP_BOX[0] && z >= RAMP_BOX[1] && x <= RAMP_BOX[2] && z <= RAMP_BOX[3];
+
 /** Podlaha zářezu rampy, kde by jinak kolize vedly po odříznutém svahu (`ground` = výška terénu). */
 export function rampFloorAt(x: number, z: number, ground: number): number | undefined {
   for (const [ax, az, bx, bz, r, , , ya, yb] of RING_RAMP_CUTS) {

@@ -205,10 +205,10 @@ describe('taxi v Real life', () => {
     d.loadJob(old);
     expect(d.permitted).toBe(true);
     expect(w.money).toBe(5000);
-    expect(w.notices.filter((n) => n.includes('Taxi se změnilo'))).toHaveLength(1);
+    expect(w.notices.filter((n) => n.includes('Ve služebním taxi teď dostáváš'))).toHaveLength(1);
     const again = make(); again.loadJob(sanitizeJobs(JSON.parse(JSON.stringify({ ...old, ...d.saveJob() }))));
     expect(again.permitted).toBe(true);
-    expect(w.notices.filter((n) => n.includes('Taxi se změnilo'))).toHaveLength(1);
+    expect(w.notices.filter((n) => n.includes('Ve služebním taxi teď dostáváš'))).toHaveLength(1);
     const fresh = make(); fresh.loadJob(sanitizeJobs({}));
     expect(fresh.permitted).toBe(false);
   });
@@ -225,7 +225,7 @@ describe('taxi v Real life', () => {
     expect(d.shift).toBeNull();
     expect(d.bill).toBeNull();
     expect(d.permitted).toBe(true);
-    expect(w.notices.filter((n) => n.includes('Taxi se změnilo'))).toHaveLength(1);
+    expect(w.notices.filter((n) => n.includes('Ve služebním taxi teď dostáváš'))).toHaveLength(1);
     run(d, null, 1200); // po starém uložení stojí hráč vedle vozu, nic se nedopočítá
     expect(w.money).toBe(4321);
     expect(w.missions.taxiStats).toEqual(taxi);
@@ -233,7 +233,7 @@ describe('taxi v Real life', () => {
     const again = make();
     again.loadJob(sanitizeJobs(JSON.parse(JSON.stringify({ stats: { taxi }, interrupted: null, ...d.saveJob() }))));
     expect(again.permitted).toBe(true);
-    expect(w.notices.filter((n) => n.includes('Taxi se změnilo'))).toHaveLength(1);
+    expect(w.notices.filter((n) => n.includes('Ve služebním taxi teď dostáváš'))).toHaveLength(1);
   });
 
   it('vlastní vůz: zápis, tržba celá, náklady za všechny kilometry včetně jízdy bez zákazníka', () => {

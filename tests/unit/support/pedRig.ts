@@ -1,6 +1,5 @@
 // Chodci bez prohlížeče: skutečná třída Pedestrians nad zadaným grafem a zdroji, rovný terén bez budov a bez vykreslení.
 import * as THREE from 'three';
-import { vi } from 'vitest';
 import { mulberry32 } from '../../../src/core/util';
 import { Pedestrians, type Ped, type PedRoads } from '../../../src/city/Pedestrians';
 import type { GameCtx } from '../../../src/core/ctx';
@@ -47,8 +46,10 @@ export function pedRig(x: number, z: number, { hour = 13, seed = 77 } = {}) {
 function buildAtOnce(inner: Inner, step: 'prebuild' | 'rebuildStep'): void {
   const run = inner[step].bind(inner);
   inner[step] = () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    try { run(); } finally { clock.mockRestore(); }
+    // ne `vi.spyOn` a `mockRestore`: to by testu zrušilo jeho vlastní umělé hodiny a vrátilo skutečné
+    const previous = performance.now;
+    performance.now = () => 0;
+    try { run(); } finally { performance.now = previous; }
   };
 }
 

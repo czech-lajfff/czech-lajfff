@@ -24,6 +24,7 @@ import { svJakub } from './svJakub';
 import { mergeGeos } from './Bridges';
 import { TOWERS, VITUS_STONE } from './landmarkRules';
 import { WATER_TOWER_MODELS } from './waterTowers';
+import { galleryOpenings, judithGable, judithWalls, lesserBridgeFront } from './lesserBridgeTower';
 import { bridgeTowerFront } from './bridgeTowerFront';
 import { loreta } from './loretaModel';
 import { estatesTheatre } from './estatesTheatre';
@@ -461,7 +462,8 @@ function remapHeights(k: TowerKit, steps: [number, number][]): void {
   });
 }
 
-const BRIDGE_STONE = '#a89a82', BRIDGE_DARK = '#857865';
+/** malostranské věže mají na fotografiích zčernalejší pískovec */
+const LESSER_STONE = '#8c7d68', LESSER_DARK = '#6a5d4d';
 
 /** jednotlivé věže: kolize v `walls`, model v `group` (lokální rámec věže) */
 export const TOWER_MODELS: Record<string, (k: TowerKit) => void> = {
@@ -495,29 +497,32 @@ export const TOWER_MODELS: Record<string, (k: TowerKit) => void> = {
   // věží a Juditinou věží (průjezd z = 6,4–11,6 m v rámci věže) s pilíři 0–8 m
   lesserBridge(k) {
     bridgeTower(k, { w: 10, d: 10.41, body: 26, gTop: 29, gw: 11.11, gd: 11.51, roof: { w: 7.14, d: 6.93, top: 46, ridge: 1.8 },
-      turret: { r: 1.0, y0: 25, top: 36 }, wall: BRIDGE_STONE, dark: BRIDGE_DARK, win: [12, 18.5] });
-    k.box(0, 5.8, 9.95, 1.2, -k.under, 8, BRIDGE_STONE);
-    k.box(0, 12.25, 9.95, 1.3, -k.under, 8, BRIDGE_STONE);
+      turret: { r: 1.0, y0: 25, top: 39 }, wall: LESSER_STONE, dark: LESSER_DARK, win: [12, 18.5] }, lesserBridgeFront);
+    galleryOpenings(k, 11.11, 11.51, 26.6); // v parapetu ochozu (26,3–27,6 m)
+    k.box(0, 5.8, 9.95, 1.2, -k.under, 8, LESSER_STONE);
+    k.box(0, 12.25, 9.95, 1.3, -k.under, 8, LESSER_STONE);
     k.wall(rect(0, 5.8, 9.95, 1.2), 8);
     k.wall(rect(0, 12.25, 9.95, 1.3), 8);
-    k.arch(0, 9.95, 6.4, 11.6, 5.3, 7.7, 8, BRIDGE_STONE);
-    k.box(0, 8.8, 9.95, 8.4, 8, 12, BRIDGE_STONE);
-    k.box(0, 8.8, 10.2, 8.6, 7.8, 8.2, BRIDGE_DARK);
+    k.arch(0, 9.95, 6.4, 11.6, 5.3, 7.7, 8, LESSER_STONE);
+    k.box(0, 8.8, 9.95, 8.4, 8, 12, LESSER_STONE);
+    k.box(0, 8.8, 10.2, 8.6, 7.8, 8.2, LESSER_DARK);
     // cimbuří na obou průčelích brány
-    for (const sx of [-1, 1]) for (let z = 5.4; z <= 12.3; z += 1.7) k.box(sx * 4.8, z, 0.35, 0.85, 12, 13, BRIDGE_STONE);
+    for (const sx of [-1, 1]) for (let z = 5.4; z <= 12.3; z += 1.7) k.box(sx * 4.8, z, 0.35, 0.85, 12, 13, LESSER_STONE);
   },
   // Juditina věž (románská, 2. pol. 12. st.): OSM tělo 0–17 m a valbová střecha 15–29 m
   judith(k) {
     const body = [-3.7, -6.25, -3.8, -5.75, -0.2, -5.35, 3.1, -5.55, 3.1, -6.25, 4.5, -6.05, 4.8, 5.55, -4.7, 5.65, -5.3, -6.35];
-    k.poly(body, -k.under, 17, '#9a8c74');
+    k.poly(body, -k.under, 17, '#9a8c70');
     k.wall(body, 17);
-    k.poly(grow(body, 0.15), 16.4, 17, BRIDGE_DARK);
-    k.box(0, 0, 9.9, 0.1, 6, 6.1, BRIDGE_DARK);
-    for (const y of [9, 13]) for (const x of [-2.2, 2.2]) k.window(x, 5.62, 0, 1, y, 0.7, 1.4);
-    for (const y of [9, 13]) for (const z of [-2.5, 2.5]) k.window(4.68 + z * 0.026, z, 1, 0, y, 0.7, 1.4);
+    k.poly(grow(body, 0.15), 16.4, 17, LESSER_DARK);
+    k.box(0, 0, 9.9, 0.1, 6, 6.1, LESSER_DARK);
+    judithWalls(k, grow(body, 0.04));
+    // podbití: střecha přesahuje zeď a bez spodní plochy je zdola vidět obloha
+    k.box(-0.25, -0.35, 10.4, 12.3, 16.94, 17, LESSER_DARK);
     k.hipRoof(-0.25, -0.35, 10.4, 12.3, 4.6, 17, 29, SLATE, true);
-    k.finial(-0.25, -0.35 - 2.3, 28.9, 0.9);
-    k.finial(-0.25, -0.35 + 2.3, 28.9, 0.9);
+    k.finial(-0.25, -0.35 - 2.3, 32.2, 0.9);
+    k.finial(-0.25, -0.35 + 2.3, 32.2, 0.9);
+    judithGable(k);
   },
   // Prašná brána (Matěj Rejsek, 1475; novogotická úprava Josefa Mockera, 1878–1886), viz powderTower.ts
   powder: powderTower,

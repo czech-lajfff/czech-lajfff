@@ -2,7 +2,7 @@ import { parkingDirection } from './parkingDirection';
 import { QUALITY_PRESETS, type Settings } from '../settings/Settings';
 import { LETNA_LEAD } from './letnaPortal';
 import { applyPortalCoverProfiles, Bore, LETNA_COVER, letnaCoverFaces, portalFloorAt, portalRoofAt, setPortalLead } from './tunnels';
-import { fitRingTunnels, rampFloorAt, RING_RAMP_CUTS } from './ringPortals';
+import { fitRingTunnels, inRampArea, rampFloorAt, RING_RAMP_CUTS } from './ringPortals';
 import { letnaCuts, portalCuts, tunnelMesh } from './tunnelMesh';
 import { dataPath } from '../data/dataPath';
 import type * as THREE from 'three';
@@ -154,8 +154,6 @@ export class RoadSystem {
         await nextFrame();
         step(() => this.traffic.setGraph(g, p.traffic, false));
         this.offences.setStops(p.traffic.stops);
-        // úseky proudů světel (připravené ve workeru); výšky dopočítá NightTraffic.update po částech
-        step(() => this.nightTraffic.setGraph(p.far));
         // 4) přechody už načtených dlaždic (při pomalém načtení grafu jich je i přes dvacet, ~1 ms na dlaždici)
         // po snímcích s rozpočtem ~1 ms; nové dlaždice index přidá sám. Chodci čtou přechody až po ready.
         const world = this.ctx.world, keys = [...world.tiles.keys()];
@@ -204,12 +202,15 @@ export class RoadSystem {
           }
           ctx.collision.portalRoof = portalRoofAt(deps.vehicles.bores);
           const cutFloor = portalFloorAt(deps.vehicles.bores), ramps = deps.vehicles.bores.some((b) => b.leads[0]);
-          ctx.collision.portalFloor = (x, z) => cutFloor(x, z) ?? (ramps ? rampFloorAt(x, z, ctx.terrain.heightAt(x, z)) : undefined);
+          ctx.collision.portalFloor = (x, z) => cutFloor(x, z) ?? (ramps && inRampArea(x, z) ? rampFloorAt(x, z, ctx.terrain.heightAt(x, z)) : undefined);
           ctx.terrain.setPortalCuts([...cuts, ...roadCuts, ...ramps ? RING_RAMP_CUTS : []]);
           this.meshes.setPortalCuts(roadCuts);
           ctx.collision.bridges.setTunnelPortalCuts(bridgeCuts, terrainHeight);
           ctx.rig.activeBore = () => ctx.player.bore;
         }
+        // úseky proudů světel (připravené ve workeru); výšky dopočítá NightTraffic.update po částech,
+        // proto až po zářezech před tunely (collision.portalFloor)
+        step(() => this.nightTraffic.setGraph(p.far));
         this.graph = g;
         deps.vehicles.setParkingHeading((x, z, h) => parkingDirection(g, x, z, h));
         return g;

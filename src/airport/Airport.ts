@@ -376,10 +376,12 @@ export class Airport {
 
   rentPlane(): void {
     const v = this.rental;
-    if (!v) return;
+    if (!v || !this.ctx.outdoors || this.ctx.player.mode !== 'foot') return;
     const { player, hud } = this.ctx;
-    this.resetRental();
     void this.ctx.fade(() => {
+      // Během zatmívání mohl hráč nastoupit jinam, vstoupit do interiéru nebo být zadržen.
+      if (!this.ctx.outdoors || player.mode !== 'foot' || v.occupied) return;
+      this.resetRental();
       player.spawn(v.pos.x + 4, v.pos.z);
       this.vehicles.enter(v);
       if (this.vehicles.current === v) hud.notify(t('air.runwayClear', helpKeys(this.ctx.input.bindings)), 'info', 9000);

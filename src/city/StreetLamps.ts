@@ -16,6 +16,7 @@ import { applySeeThrough, SEE_GONE, seeGoneUniforms } from '../world/seeThrough'
 import type { Obstacle } from '../world/wholeFade';
 import { lampBlinkOn } from './lampHackLogic';
 import { temporarySiteAt } from '../world/temporarySites';
+import { ENTRANCE_LIGHTS, inEntrance } from './entranceZones';
 import { inWallensteinLoggia } from '../world/wallensteinGarden';
 import { pointInArea } from '../world/Terrain';
 import { tunnelCeilingLights } from '../world/vysehradTunnel';
@@ -514,6 +515,8 @@ export class StreetLamps {
     const previous = this.chunks.get(key);
     this.chunks.set(key, { roads, areas, bounds, lamps: previous?.lamps, baseLamps: previous?.baseLamps, collisions: new Map(),
       play: areas.filter((a) => a.k.startsWith('pitch') || a.k === 'playground').map((a) => ({ a, b: bboxOf(a.p) })) });
+    const canopy = ENTRANCE_LIGHTS.filter((l) => `${Math.floor(l.x / TILE_SIZE)},${Math.floor(l.z / TILE_SIZE)}` === key);
+    if (canopy.length) this.addMapLights('vchod:' + key, canopy.map((l) => ({ y: this.collision.terrain.heightAt(l.x, l.z), first: true, light: { ...l, fan: null } })));
     if (key === TUNNEL_TILE) {
       this.addMapLights('vysehrad-tunel:' + key, tunnelCeilingLights.map((l) => ({
         y: l.y, ceiling: true, first: true,
@@ -705,6 +708,8 @@ export class StreetLamps {
       if (!bridge && (col.terrain.isWater(x, z) || col.terrain.isPortalCut(x, z))) return true;
       // pod zastřešenou lodžií Valdštejnské saly terreny nemá stát pouliční lampa
       if (!bridge && inWallensteinLoggia(x, z)) return true;
+      // vchody nahrazených památek zůstávají volné
+      if (!bridge && inEntrance(x, z)) return true;
       // kluziště, pouť ani vánoční trh nesmějí mít lampu uvnitř; celý rok, aby se lampy po sezóně nestěhovaly
       if (!bridge && temporarySiteAt(x, z, 0.4)) return true;
       if (!bridge && play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInArea(x, z, a))) return true;
@@ -943,6 +948,7 @@ export class StreetLamps {
     this.removeLamps(key);
     this.removeMapLights('bounce:' + key);
     this.removeMapLights('vysehrad-tunel:' + key);
+    this.removeMapLights('vchod:' + key);
     this.shops.removeChunk(key);
     this.changed();
   }

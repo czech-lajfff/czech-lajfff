@@ -57,7 +57,7 @@ export class StepRunner {
     const frame = Math.min(...this.gaps), end = from + (frame > SLOW_FRAME_MS ? frame / 10 : STEP_MS);
     do {
       let r: IteratorResult<Promise<unknown> | void, void>;
-      try { r = steps.next(); } catch (error) { this.steps = null; this.pause(); console.error('Ultra: vánoční trh', error); return; }
+      try { r = steps.next(); } catch (error) { this.steps = null; this.pause(); console.error('Ultra: nahrávání po částech', error); return; }
       if (r.done) { const then = this.then; this.steps = null; this.halt(); then?.(); return; }
       if (r.value) {
         this.waiting = true;
