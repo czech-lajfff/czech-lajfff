@@ -1,4 +1,7 @@
+import { resumeUntil } from '../../core/GameTime';
+
 // Jedna zakázka je krátký okruh z delší směny, nikoli odměna za celé odpoledne.
+
 const MARKET_COUNTER = [-22.2, 303.7] as const;
 export const JOBS = {
   stall: { rate: 150, hours: 4.5, seconds: 30, route: [
@@ -44,6 +47,11 @@ export function readShift(raw: unknown): Shift | null {
     !(work === null || (typeof work === 'number' && Number.isFinite(work) && work >= 0 && work < JOBS[job].seconds)) ||
     (communityService !== undefined && communityService !== true) || (communityService === true && job !== 'upkeep')) return null;
   return { job, done, elapsed, until, work, ...(communityService === true ? { communityService: true as const } : {}) };
+}
+/** Starší save měl konec směny v čase od začátku hry; jízdenkám se zbývající doba už převádí stejně. */
+export function resumeWalkingShift(raw: unknown, saved: { day: number; seconds: number }, now: number): Shift | null {
+  const shift = readShift(raw);
+  return shift && { ...shift, until: resumeUntil(shift.until, saved, now) };
 }
 export function settlement(s: Pick<Shift, 'job' | 'elapsed' | 'done' | 'communityService'>) {
   const count = JOBS[s.job].route.length;

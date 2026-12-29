@@ -4,6 +4,7 @@
 //   [--quality=ultra|high|medium|low] [--states=den,soumrak,noc,dest] [--date=2026-12-22] [--puvodni]; bez GPU PW_GL=mesa pod xvfb-run
 import { toLatLon } from '../../tools/lib/proj.mjs';
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = arg('quality', 'ultra'), date = arg('date', '2026-12-22'), out = pos[0] ?? `test-results/voda/${quality}`;
 const states = [
@@ -31,7 +32,7 @@ await shootViews({
       await page.waitForFunction(() => window.game.view.ultra, null, { timeout: 600000 });
       if (!process.argv.includes('--puvodni')) await page.waitForFunction(() => window.game.water.mesh.material.name === 'ultra:voda', null, { timeout: 600000 });
     }
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.waitForFunction(() => { const l = window.game.city.lamps; return !(l.on.value > 0.02) || l.unlit?.length === 0; }, null, { timeout: 240000 });
   },
   out, only: pos[1]?.split(','), moving: true, settle: 4,

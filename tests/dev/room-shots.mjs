@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { arg, pos } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = arg('quality', 'ultra'), out = pos[0] ?? `test-results/mistnosti/${quality}`, types = (pos[1] ?? 'pub,restaurant,cafe').split(',');
 const views = arg('views', 'vchod,stul,vycep,stena').split(','), states = arg('states', 'den,vecer').split(',');
@@ -113,10 +114,10 @@ try {
       if (view.endsWith('-en')) await page.evaluate(async () => { const { ensureLanguage, setLanguage } = await import('/src/i18n/index.ts'); await ensureLanguage('en'); setLanguage('en'); });
       // i nulu: sníh z předchozí doby by jinak ležel i v květnu
       await page.evaluate((v) => { window.game.city.weather.snowCover = v; }, snow);
-      await page.evaluate(() => window.game.waitSim(0.6));
+      await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
       // softwarové kreslení: simulace běží v malém okně, jen snímek je v plném
       await page.setViewportSize({ width: 1280, height: 720 });
-      await page.evaluate(() => window.game.waitSim(0.05));
+      await waitForSim(page, 0.05, Math.max(30_000, (0.05) * 6000));
       await page.screenshot({ path: `${out}/${type.replaceAll(/[:@ ]/g, '_')}-${view}-${state.replaceAll(/[:+]/g, '_')}.jpg`, type: 'jpeg', quality: 94, timeout: 300000 });
       if (view.endsWith('-en')) await page.evaluate(async () => (await import('/src/i18n/index.ts')).setLanguage('cs'));
       const info = await page.evaluate(() => {

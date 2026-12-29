@@ -1,9 +1,9 @@
 import { EAST, EAST_GATE, EAST_RING, FOREWALL, TOWER_RING } from '../../src/world/castle/blackTowerPlan';
-import { PALACE_PARTS } from '../../src/world/castle/castlePlan';
-import { toWorld } from '../../src/world/castle/castleMesh';
+import { FRAME, PALACE_PARTS } from '../../src/world/castle/castlePlan';
+import { castleTriangles, toWorld } from '../../src/world/castle/castleMesh';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { applyFloodlight, CASTLE_AREA, SKYLINE_VERTEX, castleLit, floodFill, GABLE_LIGHT, floodUniforms, floodlightEffectRemaining, nearestFloodZonePoint, plasterGlow, setFloodlightColorEffect, setStreetLit, STREET_LIT, streetGlow, ultraFlood, updateFloodlightEffect, zoneMask } from '../../src/world/floodlight';
+import { applyFloodlight, CASTLE_AREA, SKYLINE_VERTEX, castleLit, floodFill, GABLE_LIGHT, floodUniforms, floodlightEffectRemaining, nearestFloodZonePoint, plasterGlow, setFloodlightColorEffect, setStreetLit, STATUE_LAMP, statueLampGain, STREET_LIT, streetGlow, ultraFlood, updateFloodlightEffect, zoneMask } from '../../src/world/floodlight';
 import { FLOODLIT, type FloodZone } from '../../src/data/floodlit';
 import { statueFrames, statueZone, type DeckLine } from '../../src/world/charlesLayout';
 import { TOWERS, siteZone } from '../../src/world/landmarkRules';
@@ -36,6 +36,50 @@ describe('noční nasvícení památek', () => {
       expect(sh.vertexShader).toContain('vSkyline = skylineGain(fw.xz, length(mvPosition.xyz))');
       expect(sh.fragmentShader).toContain('vSkyline * floodFar(');
     }
+  });
+
+  it('z dálky ztlumí horní stěny lodi a silněji střechu, věže nechá svítit', () => {
+    const glsl = /float cathedralNaveShade\([^)]*\) \{([^}]+)\}/.exec(SKYLINE_VERTEX)![1];
+    // Funkce je skalární po převodu do souřadnic Hradu. Ověřit přímo výraz v shaderu.
+    const shade = new Function('p', 'uv', 'up', 'dist', 'smoothstep', 'mix', 'abs', 'distance', 'vec2',
+      glsl.replace(/^\s*vec2 .*;$/gm, '').replace(/\b(float|bool) /g, 'const '));
+    const ramp = (a: number, b: number, d: number) => {
+      const t = Math.max(0, Math.min(1, (d - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const gain = (x: number, y: number, z: number, up: number, dist: number): number => {
+      const c = Math.cos(FRAME.a), s = Math.sin(FRAME.a), dx = x - FRAME.x, dz = z - FRAME.z;
+      return shade({ y }, { x: dx * c + dz * s, y: dz * c - dx * s }, up, dist, ramp,
+        (a: number, b: number, t: number) => a + (b - a) * t, Math.abs,
+        (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y),
+        (x: number, y: number) => ({ x, y }));
+    };
+    for (const id of [565398669, 565398673, 279536188]) for (const far of [false, true]) {
+      const tris = castleTriangles(id, far, [])!;
+      const roofs = tris.filter(t => t.eave === 110.6 && t.n[1] > 0.30);
+      expect(roofs.length).toBeGreaterThan(0);
+      for (const t of roofs) for (let i = 0; i < 9; i += 3) {
+        const [x, y, z] = t.p.slice(i, i + 3);
+        expect(gain(x, y, z, t.n[1], 200)).toBe(1);
+        expect(gain(x, y, z, t.n[1], 900)).toBeCloseTo(0.23);
+      }
+    }
+    const [x, z] = toWorld(40, -7.9);
+    expect(gain(x, 105, z, 0, 900)).toBeCloseTo(0.65);
+    expect(gain(x, 85, z, 0, 900)).toBe(1);
+    for (const t of TOWERS.filter(t => ['vitusNorth', 'vitusSouth', 'vitusMain'].includes(t.key))) {
+      expect(gain(t.c[0], 115, t.c[1], 0, 900)).toBe(1);
+    }
+    for (const [id, far] of [[243800050, false], [565398673, true]] as const) {
+      // Sanktusník zblízka vlastní díl, v dálce součást chóru. Spodní vrcholy jsou pod hřebenem.
+      const drumBottom = castleTriangles(id, far, [])!.flatMap(t =>
+        [0, 3, 6].map(i => t.p.slice(i, i + 3)).filter(([, y]) => y === 118));
+      expect(drumBottom.length).toBeGreaterThan(0);
+      for (const [x, y, z] of drumBottom) expect(gain(x, y, z, 0, 900)).toBe(1);
+    }
+    const [u, v] = toWorld(21.5, -13);
+    expect(gain(u, 123.3, v, 0.42, 900)).toBeCloseTo(0.23);
+    expect(gain(u, 134, v, 0.4, 900)).toBe(1);
   });
 
   it('zlatý odstín katedrály zachová jas světla', () => {
@@ -193,6 +237,30 @@ describe('noční nasvícení památek', () => {
     // Týnský chrám (věže stojí u západního průčelí, ~ 50.08755 N, 14.42240 E)
     const [tx, tz] = toLocal(50.08755, 14.4224);
     expect(zoneMask(FLOODLIT.filter((q) => q.name === 'Týnský chrám'), tx, tz)).toBe(1);
+  });
+
+  it('sochy na mostě chytí lucernu ze strany a zespodu, vršek zůstane tmavší', () => {
+    const toward = { x: 1, z: 0 };
+    const side = statueLampGain({ x: 1, y: 0, z: 0 }, toward);
+    const away = statueLampGain({ x: -1, y: 0, z: 0 }, toward);
+    const under = statueLampGain({ x: 0, y: -1, z: 0 }, toward);
+    const crown = statueLampGain({ x: 0, y: 1, z: 0 }, toward);
+    expect(side).toBeGreaterThan(away);
+    expect(under).toBeGreaterThan(crown);
+    expect(crown).toBeGreaterThan(0.04);
+    expect(crown).toBeLessThan(away);
+    expect(side).toBeLessThan(1);
+    expect(STATUE_LAMP.gain).toBeGreaterThan(1);
+    expect(STATUE_LAMP.floor).toBeGreaterThan(0.1);
+    const m = new THREE.MeshStandardMaterial(); applyFloodlight(m, 'landmarks');
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    m.onBeforeCompile(sh as never, null as never);
+    expect(sh.vertexShader).toContain('vFloodDim = floodZone(fw.xz, uFloodDimA, uFloodDimB)');
+    expect(sh.fragmentShader).toContain('statueLampGlow(diffuseColor.rgb, vFloodN, vFloodP)');
+    expect(sh.fragmentShader).toContain('vec3 statueLampGlow(');
+    expect(sh.fragmentShader).toMatch(/(^|\n)#define LAMP_FETCH/);
+    const day = sh.fragmentShader.split('#if defined(NIGHT_ON) || !defined(NIGHT_VARIANT)').map((part, i) => (i ? part.slice(part.lastIndexOf('#endif') + 6) : part)).join('');
+    expect(day).not.toMatch(/statueLamp|lampAt|vFloodDim/);
   });
 
   it('zóna ztlumení kryje sochy na parapetech, ne místa za krajními sochami (mostecké věže)', () => {

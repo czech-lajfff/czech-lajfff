@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/divadlo-nocni-rimsy';
 const only = process.argv.find(a => a.startsWith('--only='))?.slice(7).split(',');
@@ -63,7 +64,7 @@ try {
       return w.stats.farMs > 0 && w.isAreaLoaded(p.x, p.z, 450) &&
         !w.lodPending && !w.pendingApply && !g.terrain.uploading;
     }, null, { timeout: 60_000 * T });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
 
     // Z jednoho stavu scény vykreslíme skutečný shader dvakrát. Měníme pouze znaménka barev
     // v dávce, tedy profil, ne albedo. A/B bez časového posunu aut, stínů, vody či počasí.

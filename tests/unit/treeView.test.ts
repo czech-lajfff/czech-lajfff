@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { mulberry32 } from '../../src/core/util';
-import { MOVE, TreeView, TURN } from '../../src/world/treeView';
+import { MOVE, SKEW, TreeView, TURN } from '../../src/world/treeView';
 import { createTreeTile, isBare, lowTreeGeo, partTreeGeo, setTreeSeason, treeGeo, TREE_PART, TreeRings } from '../../src/world/trees';
 import { TREE_KINDS } from '../../src/world/treeKinds';
 
@@ -51,6 +51,35 @@ describe('výběr stromů v záběru', () => {
     expect(v.covers(eye(0, 2, 0, 0, 0, 40))).toBe(true);
     expect(v.covers(eye(0, 2, 0, 0, 0, 75))).toBe(false);
     expect(v.covers(new THREE.OrthographicCamera())).toBe(false);
+  });
+  it('po posunu středu záběru výběr znovu sestaví, i když se kamera nehne', () => {
+    const v = new TreeView(), c = eye(0, 80, 0, 0, -0.05);
+    c.aspect = 412 / 915;
+    c.updateProjectionMatrix();
+    v.set(c);
+    expect(v.covers(c)).toBe(true);
+    c.setViewOffset(c.aspect, 1, 0, 0.25, c.aspect, 1);
+    expect(v.covers(c)).toBe(false);
+    v.set(c);
+    expect(v.covers(c)).toBe(true);
+    c.clearViewOffset();
+    expect(v.covers(c)).toBe(false);
+  });
+  it('při plynulém posunu záběru výběr nepřepočítá každý snímek', () => {
+    const v = new TreeView(), c = eye(0, 80, 0, 0, -0.05);
+    c.aspect = 412 / 915;
+    c.updateProjectionMatrix();
+    v.set(c);
+    let lens = 0, rebuilds = 0;
+    for (let i = 0; i < 90; i++) {
+      lens += (0.25 - lens) * (1 - Math.exp(-6 / 60));
+      if (lens > 0.001) c.setViewOffset(c.aspect, 1, 0, lens, c.aspect, 1);
+      else c.clearViewOffset();
+      if (!v.covers(c)) { rebuilds++; v.set(c); }
+    }
+    expect(rebuilds).toBeGreaterThan(0);
+    expect(rebuilds).toBeLessThan(12);
+    expect(SKEW).toBeGreaterThan(0.05);
   });
 });
 

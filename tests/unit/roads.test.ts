@@ -292,8 +292,12 @@ describe('navigace', () => {
     expect(spokenDistance(2100)).toBe('2 kilometry');
     expect(spokenDistance(1600)).toBe('1,5 kilometru');
     expect(spokenDistance(7000)).toBe('7 kilometrů');
-    expect(formatDistance(2340)).toBe('2,3 km');
-    expect(formatDistance(347)).toBe('350 m');
+    expect(formatDistance(2340)).toBe('2,3\u00a0km');
+    expect(formatDistance(347)).toBe('350\u00a0m');
+    expect(formatDistance(40)).toBe('40\u00a0m');
+    expect(formatDistance(994)).toBe('990\u00a0m');
+    expect(formatDistance(995)).toBe('1000\u00a0m');
+    expect(formatDistance(1000)).toBe('1,0\u00a0km');
   });
 });
 
@@ -526,13 +530,13 @@ const NAV_POINTS = [0, 0, 100, 0, 100, 100];
 const NAV_CUM = [0, 100, 200];
 
 describe('panel posledního úseku', () => {
-  it.each([['cs', 'Cíl', '1\u00a0min'], ['en', 'Destination', '1 min']] as const)('%s: vzdálenost do cíle je jen jednou', (lang, target, time) => {
+  it.each([['cs', 'Cíl', '1\u00a0min'], ['en', 'Destination', '1\u00a0min']] as const)('%s: vzdálenost do cíle je jen jednou', (lang, target, time) => {
     expect(lastLegHtml('Potraviny', 'pěšky', 11, 1, lang)).toBe(
-      `<span class="nav-more">${target}: Potraviny<br></span><small><span class="nav-more">pěšky · </span><b>10 m</b><span class="nav-more"> · ${time}</span></small>`);
+      `<span class="nav-more">${target}: Potraviny<br></span><small><span class="nav-more">pěšky · </span><b>10\u00a0m</b><span class="nav-more"> · ${time}</span></small>`);
   });
   it('na malém displeji, kde se .nav-more schová, zůstane vzdálenost', () => {
     const compact = lastLegHtml('Potraviny', 'pěšky', 11, 1, 'cs').replace(/<span class="nav-more">.*?<\/span>/g, '');
-    expect(compact).toBe('<small><b>10 m</b></small>');
+    expect(compact).toBe('<small><b>10\u00a0m</b></small>');
   });
 });
 

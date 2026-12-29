@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/people-ultra-street', only = arg('only')?.split(',');
@@ -52,7 +53,7 @@ for (const [name, s] of Object.entries(SHOTS)) {
     g.player.spawn(x, z, 0); g.rig.snap();
   }, { s, x, z });
   await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing && !window.game.world.lodPending, { x, z }, { timeout: 180_000 * T });
-  await page.evaluate(() => window.game.waitSim(12));
+  await waitForSim(page, 12, Math.max(30_000, (12) * 6000));
   const near = await page.evaluate(() => {
     const g = window.game, S = g.people.slots, list = [];
     g.renderer.setAnimationLoop(null);

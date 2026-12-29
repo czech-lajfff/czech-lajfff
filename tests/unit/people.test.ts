@@ -11,7 +11,7 @@ import {
 import { SEAT_BACKS, seatLean } from '../../src/people/seatBack';
 import { footSlide } from '../dev/gait.mjs';
 import { ARCHETYPES, BODIES, CUT, HEIGHT_RANGE, HOLD_HAND, REST_HAND, handHoldOffset, shoulderHeight, PIVOTS, strideOf, archetypeIndex, cutParts, proportions, type Cut } from '../../src/people/archetypes';
-import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, posedFigure, triangles, type Level } from '../../src/people/figure';
+import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, posedFigure, triangles, type Level, HANDS } from '../../src/people/figure';
 import { generatePerson, lookIsConsistent, shoeSoleColor, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { PEOPLE_LOD, PeopleSlots } from '../../src/people/peopleSlots';
 import { IDLE_RATE, LIPS, type PersonState } from '../../src/people/rig';
@@ -335,7 +335,7 @@ describe('shoda CPU pózy se shaderem', () => {
       const pos = g.attributes.position, rig = g.attributes.aRig;
       let best = Infinity;
       for (let i = 0; i < pos.count; i++) {
-        if (decodeJoint(rig.getX(i)).joint !== JOINT.R_FOREARM || rig.getY(i) !== PART.SKIN) continue;
+        if (decodeJoint(rig.getX(i)).joint !== JOINT.R_FOREARM || Math.round(rig.getY(i)) !== PART.SKIN) continue;
         best = Math.min(best, Math.hypot(pos.getX(i) - x, pos.getY(i) - y, pos.getZ(i) - z));
       }
       expect(best).toBeLessThan(p.handLen * 0.6);
@@ -426,8 +426,8 @@ describe('stavy postavy', () => {
     return { g, pts, nErr, bb: g.boundingBox! };
   };
   const hands = (f: ReturnType<typeof posed>) => ({
-    l: f.pts((j, part) => j === JOINT.L_FOREARM && part === PART.SKIN),
-    r: f.pts((j, part) => j === JOINT.R_FOREARM && part === PART.SKIN),
+    l: f.pts((j, part) => j === JOINT.L_FOREARM && Math.round(part) === PART.SKIN),
+    r: f.pts((j, part) => j === JOINT.R_FOREARM && Math.round(part) === PART.SKIN),
   });
   const minX = (ps: number[][]) => Math.min(...ps.map((p) => p[0]));
   const maxX = (ps: number[][]) => Math.max(...ps.map((p) => p[0]));
@@ -1025,10 +1025,10 @@ describe('balení barev', () => {
 });
 
 
-it('ústa mají díl očí se zlomkem, podle kterého shadery berou tón rtů z kůže', () => {
-  const g = buildFigure(0, 0), rig = g.attributes.aRig, lips: number[] = [];
-  for (let i = 0; i < rig.count; i++) if (rig.getY(i) % 1 !== 0) lips.push(rig.getY(i));
-  expect(lips.length).toBeGreaterThan(0);
-  expect(new Set(lips)).toEqual(new Set([LIPS]));
+it('ústa mají díl očí se zlomkem, podle kterého shadery berou tón rtů z kůže; dlaně díl kůže se zlomkem', () => {
+  const g = buildFigure(0, 0), rig = g.attributes.aRig, odd: number[] = [];
+  for (let i = 0; i < rig.count; i++) if (rig.getY(i) % 1 !== 0) odd.push(rig.getY(i));
+  expect(new Set(odd)).toEqual(new Set([LIPS, HANDS]));
   expect(Math.round(LIPS)).toBe(PART.FACE);
+  expect(Math.round(HANDS)).toBe(PART.SKIN);
 });

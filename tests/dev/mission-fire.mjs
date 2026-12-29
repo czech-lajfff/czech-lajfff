@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { installFire } from './lib/fire-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 async function startHouseCall(hour) {
   const g = window.game;
@@ -484,7 +485,7 @@ try {
       if (m.truck || m.housePlan || g.fires.light || g.fires.work) throw Error('Uzavření výjezdu nechalo zásah běžet');
       if (g.buildings.fireFacadeUniforms.soot.value < 0.99 || !m.wet?.mesh.visible) throw Error('Po zásahu nezůstala ohořelá okna a mokrá zem');
     });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     await page.screenshot({ path: dir + '/dum-noc-po-odjezdu.jpg' });
 
     console.log('Dům v noci: druhý výjezd.');

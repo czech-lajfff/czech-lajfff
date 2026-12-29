@@ -4,6 +4,7 @@
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launchBrowser, checkRenderer, describe, engine, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const raft = process.argv.includes('--raft');
 const out = process.argv.find(a => a.startsWith('--out='))?.slice(6) ?? 'test-results/troja-slalom';
@@ -103,7 +104,7 @@ const sendTouch = (type) => page.evaluate(({ type, x, y }) => {
   }));
 }, { type, x: box.x + box.width / 2, y: box.y + box.height / 2 });
 await sendTouch('pointerdown');
-await page.evaluate(() => window.game.waitSim(1.1)); // simulovaný čas: pomalé vykreslování by za 1,1 s loď nerozjelo
+await waitForSim(page, 1.1, Math.max(30_000, (1.1) * 6000)); // simulovaný čas: pomalé vykreslování by za 1,1 s loď nerozjelo
 await sendTouch('pointerup');
 const moved = await page.evaluate(before => {
   const v = window.game.vehicles.current;
@@ -111,7 +112,7 @@ const moved = await page.evaluate(before => {
 }, before);
 if (moved.distance < 0.35 || moved.speed <= 0) throw new Error('Dotykový záběr nepohnul kajakem: ' + JSON.stringify(moved));
 await page.keyboard.down('KeyW');
-await page.evaluate(() => window.game.waitSim(3));
+await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
 // Pádlo za jízdy: v každém snímku dlaně na žerdi, list se noří a vynořuje (kajak střídá obě strany), tempo podle skutečnosti.
 const handCheck = await page.evaluate(async () => {
   const g = window.game, v = g.vehicles.current, a = g.player.avatar, stroke = v.paddling.stroke, V = g.camera.position;

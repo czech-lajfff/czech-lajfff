@@ -493,10 +493,9 @@ try {
   await visual.waitForSelector('#loading.title-ready #title-modes');
   await visual.evaluate(() => document.fonts.ready.then(() => true));
   // Aktivně posouvej proud dlaždic i LOD (i kdyby byla titulní smyčka zpomalená) a čekej na hotovou scénu.
-  await visual.waitForFunction(async () => {
+  await visual.waitForFunction(() => {
     const g = window.game;
-    const graph = await g.roads.ready;
-    if (!graph) throw new Error('Silniční graf se nenačetl');
+    if (!g.roads.graph) return false;
     g.world.update(-720, 0, 30);
     g.world.pumpLod(12);
     return g.world.lodDone && g.world.missingAround(-720, 0, 500).missing === 0;

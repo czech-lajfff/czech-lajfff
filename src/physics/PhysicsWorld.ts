@@ -149,7 +149,7 @@ export class PhysicsWorld {
 
   /** provede pevné kroky za uplynulý čas a vrátí jejich počet */
   step(dt: number): number {
-    if (!this.world) return 0;
+    if (!this.world || !Number.isFinite(dt) || dt <= 0) return 0;
     this.acc = Math.min(this.acc + dt, MAX_STEPS * PHYSICS_STEP);
     const t0 = performance.now();
     let steps = 0;

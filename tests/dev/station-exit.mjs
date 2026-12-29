@@ -8,6 +8,7 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { setQuality } from './lib/quality.mjs';
 import { exitPath, gap, turnRadius } from './lib/station-path.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const dir = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/station-exit', quality = arg('quality', 'medium');
@@ -84,7 +85,8 @@ try {
     assert.ok(path.length / 2 <= 25, `Vůz objíždí ${path.length / 2} m, výjezd před vraty nepoužije`);
     await shot(`${name}-pred`, scene.drive, side.x * 12 - side.z * 9, 26, side.z * 12 + side.x * 9);
     await shot(`${name}-z-dalky`, scene.drive, side.x * 90 - side.z * 60, 170, side.z * 90 + side.x * 60);
-    await page.evaluate(async () => { const g = window.game, t = window.truck; g.vehicles.enter(t); t.beacons = t.siren = true; await g.waitSim(2); });
+    await page.evaluate(() => { const g = window.game, t = window.truck; g.vehicles.enter(t); t.beacons = t.siren = true; });
+    await waitForSim(page, 2, 30_000);
     let near = Infinity, waited = 0, sim = 0, awaited = new Set(), at = 0, lights = true, least = Infinity, half = false, done = false, pose;
     for (; sim < 100 && !done; sim += 0.1) {
       const stop = awaited.size > 0;
@@ -119,7 +121,9 @@ try {
     assert.ok(near > 0, 'Vůz se dotkl auta v provozu');
     assert.equal(pose.dent, 0, 'Vůz při výjezdu narazil');
     assert.ok(least >= 0.5, `Nejmenší mezera při výjezdu ${least.toFixed(2)} m`);
-    await page.evaluate(async () => { const g = window.game; g.vehicles.tryExit(); await g.waitSim(1); g.duty.finish(); });
+    await page.evaluate(() => { window.game.vehicles.tryExit(); });
+    await waitForSim(page, 1, 30_000);
+    await page.evaluate(() => { window.game.duty.finish(); });
     await page.waitForFunction(() => !window.game.duty.state, null, { timeout: 30000 });
     await page.evaluate(() => window.game.hud.closeDialog());
   }

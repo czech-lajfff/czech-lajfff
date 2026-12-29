@@ -19,7 +19,7 @@ export const RULES = [
   [/^src\/activities\/(groceryHours|openingDoors|openingText)\.ts$/, ['tests/dev/map-groceries.mjs']],
   [/^src\/ui\/((Maps|mapGrid|mapSymbols|mapLegend)\.ts|map\.css)$/, ['tests/dev/map-services.mjs', 'tests/dev/map-groceries.mjs']],
   [/^src\/ui\/mapServices\.ts$/, ['tests/dev/map-services.mjs']],
-  [/^src\/(ui\/((LookMenu|LookPreview|lookView)\.ts|look\.css)|player\/(lookHistory|playerLook)\.ts)$/, ['tests/dev/look.mjs', 'tests/dev/look-editor.mjs']],
+  [/^src\/(ui\/((LookMenu|LookPreview|lookView)\.ts|look\.css)|player\/(lookHistory|playerLook)\.ts)$/, ['tests/dev/look.mjs', 'tests/dev/look-editor.mjs', 'tests/dev/look-phone.mjs']],
   [/^src\/(main\.ts|core\/Game\.ts|ui\/(TitleScreen|titleModes|titleTransition)\.ts)$/, ['tests/dev/title.mjs', 'tests/dev/title-flight.mjs']],
   [/^src\/modes\/god/, ['tests/dev/godmode.mjs']],
   [/^src\/(modes\/god|roads\/(Traffic|trafficLogic|RoadSystem)|transit\/Transit|city\/Pedestrians)/, ['tests/dev/god-traffic.mjs']],

@@ -12,6 +12,7 @@ export function registerUltraLandmarks(ctx: FieldContext): UltraLandmarks {
     load: async () => (await import('./landmarkField')).LandmarkField.load(ctx),
     apply: (field) => { live = field; surfaceUniforms.uSnowSteep.value = 0.8; field.install(); },
     remove: (field) => { live = null; surfaceUniforms.uSnowSteep.value = 0; field.uninstall(); },
+    unload: (field) => { live = null; surfaceUniforms.uSnowSteep.value = 0; field.dispose(); },
   });
   return { update: (dt) => live?.update(dt), get fading() { return live?.fading ?? false; }, get pending() { return ultraMode.has('landmarks') && (live?.pending ?? true); }, get waiting() { return live?.waiting ?? ['data']; }, get stats() { return live?.stats ?? {}; } };
 }

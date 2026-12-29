@@ -34,7 +34,7 @@ function street({ from = 0, to = 600, eye = [8, 300], look = [0, 0], player = ey
       world: { tiles: new Map() },
       collision: { groundAt: () => ({ y: 0 }), inside: () => false, resolve: () => ({ hit: false }), freeSpot: (x: number, z: number) => ({ x, z }), blocksExit: () => false },
     },
-    cars: [], lines: [line], focus: { x: 0, z: 0 }, closure: new EventClosure(), spacing: new TransitSpacing(), lineOn: new Map(), statusTimer: 1, enabled: true, age: 0, filling: true,
+    cars: [], lines: [line], poles: new Map(), focus: { x: 0, z: 0 }, closure: new EventClosure(), spacing: new TransitSpacing(), lineOn: new Map(), statusTimer: 1, enabled: true, age: 0, filling: true,
     lastClockJumps: NaN, onRide: [], early: { car: null }, rideTunnel: { hide: vi.fn() }, inside: null, footView: false, seatNode: null, attending: null, underground: false,
     overhead: { clock: 0 }, leftTram: null, ghost: null, ghostBody: null, riding: null, controlledRoadVehicle: null, cruises: { update: vi.fn() }, terminalTrackPlans: new Map(), policeTrackPlans: new Map(), group: { remove: vi.fn() }, bodyOf: new Map(),
     policeControl: () => null, terminalJunction: () => null, updateLockBoat: vi.fn(), syncBodies: vi.fn(), lineActive: () => on.active,

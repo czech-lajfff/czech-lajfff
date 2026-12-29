@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const quality = arg('quality', 'medium'), siteIndex = Number(arg('site', 4)), out = 'test-results/night-race';
@@ -60,10 +61,10 @@ try {
     g.rig.yaw = s.h + Math.PI;
     return s;
   }, siteIndex);
-  if (!only) await page.evaluate(() => window.game.waitSim(2)); // první snímky dopočítají světlo lamp a okolí
+  if (!only) await waitForSim(page, 2, Math.max(30_000, (2) * 6000)); // první snímky dopočítají světlo lamp a okolí
   await draw(false);
   await wait(() => window.game.races.scene?.debug.layout && window.game.races.scene.debug.routes.size === 3 && !window.game.world.pending?.size);
-  await page.evaluate(() => window.game.waitSim(6));
+  await waitForSim(page, 6, Math.max(30_000, (6) * 6000));
   await shot('sraz');
   await draw(true);
   const meet = await page.evaluate(async () => {
@@ -81,7 +82,7 @@ try {
     g.player.spawn(c.x + Math.sin(c.h) * 4.2 + Math.cos(c.h) * 1.6, c.z + Math.cos(c.h) * 4.2 - Math.sin(c.h) * 1.6, c.h + Math.PI);
     g.rig.yaw = c.h + Math.PI;
   });
-  await page.evaluate(() => window.game.waitSim(2));
+  await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   await shot('kapota');
   if (only) {
     assert.deepEqual(errors, [], 'konzole bez chyb');
@@ -197,7 +198,7 @@ try {
   // po vyřízení řízení je hráč volný a nic po závodě nezůstane
   for (let i = 0; i < 4 && await page.evaluate(() => window.game.custody.hasPendingCase); i++) {
     await page.locator('#dialog button').first().click();
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   }
   assert.deepEqual(await page.evaluate(() => [window.game.custody.hasPendingCase, window.game.wanted.state.level, window.game.races.law().status()]), [false, 0, 'clear']);
 

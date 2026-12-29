@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const full = process.argv.includes('--uplne');
 const tile = '-2,1', saveKey = 'prague-life-save';
@@ -67,7 +68,7 @@ try {
     } finally {
       await page.keyboard.up('KeyW');
     }
-    await page.evaluate(() => window.game.waitSim(.6));
+    await waitForSim(page, .6, Math.max(30_000, (.6) * 6000));
     const remaining = await page.evaluate(({ target: [x, z], tile }) => {
       const g = window.game, p = g.player.pos;
       if (g.world.tiles.get(tile).data.buildings.some(b => window.probe.pointInRing(p.x, p.z, b.p)))
@@ -109,7 +110,7 @@ try {
 
   async function outside(from, heading, closing = false) {
     await until(() => window.game.canTravel && window.game.player.onGround);
-    await page.evaluate(() => window.game.waitSim(.15));
+    await waitForSim(page, .15, Math.max(30_000, (.15) * 6000));
     const at = await page.evaluate(({ tile, saveKey, closing }) => {
       const g = window.game, { pos: { x, y, z }, heading } = g.player;
       if (g.player.collision !== g.collision || g.world.tiles.get(tile).data.buildings.some(b => window.probe.pointInRing(x, z, b.p)))

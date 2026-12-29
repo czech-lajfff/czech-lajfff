@@ -1,3 +1,4 @@
+import { waitForSim } from '../../lib/sim-wait.mjs';
 // Trojúhelníky a volání jedné dlaždice IPR v hlavním průchodu, zvlášť LOD0 (dlaždice) a LOD1 (blok
 // v dávce). Mez dávky platí pro každou úroveň zvlášť: max(ΔLOD0, ΔLOD1) ≤ 2 000 (varianta B,
 // docs/IPR-3D-PRAHA2.md). Počítá se rozdíl snímků: vše, bez LOD0, bez LOD0 i LOD1.
@@ -64,13 +65,13 @@ export async function crossfadeView(page, [tx, tz], { altitude = 250, settle }) 
   }, [cx, eyeY, z, look]);
   await place(tz * 500 + 650);
   await settle(cx, tz * 500 + 650);
-  await page.evaluate(() => window.game.waitSim(.3));
+  await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
   const end = await page.evaluate(() => window.game.buildings.doorEnd);
   const dy = Math.max(0, eyeY - 30), target = end - HALF_BAND;
   if (target <= dy) throw new Error(`Výška ${altitude} m je nad koncem LOD0 ${end} m.`);
   const ez = tz * 500 + 500 + Math.sqrt(target ** 2 - dy ** 2);
   await place(ez);
   await settle(cx, ez);
-  await page.evaluate(() => window.game.waitSim(.4));
+  await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
   return [cx, eyeY, ez].map(v => Math.round(v));
 }

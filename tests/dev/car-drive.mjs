@@ -3,6 +3,7 @@
 // GAME_URL=http://localhost:5174/ node tests/dev/car-drive.mjs [--arcade] [--tunnel] [--shots=složka]
 import { launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arcade = process.argv.includes('--arcade'), shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
 const browser = await launchBrowser({ longRun: false }), errors = [], fails = [];
@@ -16,7 +17,7 @@ await page.goto(url.href);
 await startGame(page, { buttonTimeout: 300_000 });
 await page.waitForFunction(() => window.game.physics.ready && window.game.roads.graph && window.game.vehicles.bores.length);
 const check = (ok, text) => { console.log(`${ok ? 'OK ' : 'CHYBA'} ${text}`); if (!ok) fails.push(text); };
-const sim = (s) => page.evaluate((t) => window.game.waitSim(t), s);
+const sim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000));
 const state = () => page.evaluate(() => {
   const g = window.game, v = g.vehicles.current ?? window.car, own = g.vehicles.physicalCar;
   return { x: v.pos.x, y: v.pos.y, z: v.pos.z, h: v.heading, speed: v.speed, pitch: v.pitch, lean: v.lean, own: !!own, slide: own?.wheels.slide ?? 0, mode: g.player.mode,
@@ -122,7 +123,10 @@ if (process.argv.includes('--tunnel')) for (const back of [false, true]) {
   check(r.done && r.inside > 50 && r.high < 0.4 && r.tilt < 12, `tunel ${back ? 'zpět' : 'tam'}: ${r.total.toFixed(0)} m za ${r.t.toFixed(0)} s, od podlahy nejvýš ${r.high.toFixed(2)} m, náklon ${r.tilt.toFixed(1)}°`);
 }
 await hold(['Space'], 4);
-await page.evaluate(async () => { window.car.speed = 0; await window.game.waitSim(0.2); window.game.vehicles.tryExit(); await window.game.waitSim(0.3); });
+await page.evaluate(() => { window.car.speed = 0; });
+await waitForSim(page, 0.2, 30_000);
+await page.evaluate(() => { window.game.vehicles.tryExit(); });
+await waitForSim(page, 0.3, 30_000);
 a = await state(); check(a.mode === 'foot' && !a.own, 'vystoupení, těleso auta zmizelo'); check(Math.abs(a.y - a.ground) < 0.06, 'zaparkované auto stojí na zemi');
 await browser.close();
 check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));

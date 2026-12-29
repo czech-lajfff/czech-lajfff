@@ -31,6 +31,8 @@ export interface GameCtx {
   collision: Collision;
   /** Tunely; výstup z vozidla v nich nesmí skončit na povrchu. */
   readonly vehicles?: { readonly bores: readonly Bore[] };
+  advanceDoorTraffic?(dt: number, door: { x: number; z: number }): void;
+  readonly parking?: Pick<import("../vehicles/StreetParking").StreetParking, "cameraObstaclesNear">;
   terrain: Terrain;
   player: Player;
   rig: CameraRig;

@@ -5,6 +5,7 @@ import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { mkdirSync } from 'node:fs';
 import { toLocal, BBOX } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // ID, poloha očí (lat/lon), azimut od severu (°), sklon dolů (°), výška nad terénem (m).
 const views = [
@@ -62,7 +63,7 @@ try {
       const { missing, total } = g.world.missingAround(p.x, p.z);
       return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading && !g.detail.busy;
     }, null, { timeout: 60000 * T });
-    await page.evaluate(() => window.game.waitSim(8));
+    await waitForSim(page, 8, Math.max(30_000, (8) * 6000));
     const sample = await page.evaluate((baseline) => {
       const g = window.game, r = g.renderer, l = g.landmarks;
       const { live, today, hour } = g.time;

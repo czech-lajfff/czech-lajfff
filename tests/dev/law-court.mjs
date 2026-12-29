@@ -6,6 +6,7 @@ import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { checkQuality, clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { setDrawing } from '../lib/drawing.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = process.env.LAW_QUALITY ?? 'low';
 const output = process.env.LAW_SHOT_DIR ?? 'test-results/law';
@@ -34,7 +35,8 @@ try {
   await page.waitForFunction(() => window.game?.started, null, { timeout: 240000 });
   await checkQuality(page, quality);
   await clearWeather(page);
-  await page.evaluate(async () => { await game.roads.ready; await game.waitSim(4); });
+  await page.waitForFunction(() => !!game.roads.graph, null, { timeout: 240000 });
+  await waitForSim(page, 4, 60_000);
   await setDrawing(page, false);
 
   // Softwarové WebGL běží mnohem pomaleji než hodiny: menší okno a lidé, kteří hráče stále vidí, ať pátrání nevychladne.

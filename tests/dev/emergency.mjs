@@ -14,6 +14,7 @@ import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, scenarioUrl } from '../lib/browser.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const shots = arg('shots', 'test-results/emergency');
@@ -33,7 +34,7 @@ await page.waitForFunction(() => !!window.game?.roads?.graph, null, { timeout: 1
 await page.evaluate(() => { const g = window.game; g.roads.nav.voice = false; g.roads.traffic.maxCars = 24; g.audio.resume(); g.roads.traffic.emergencyAt = Infinity; });
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failed = true; };
-const simWait = (sec) => page.evaluate(s => window.game.waitSim(s), sec);
+const simWait = (sec) => waitForSim(page, sec, 180_000);
 
 const SPOTS = [
   { name: 'Rašínovo nábřeží', lat: 50.07150, lon: 14.41420 },
@@ -45,7 +46,10 @@ const SPOTS = [
  * Stopčára semaforu na silnici tertiary a širší do 900 m od bodu, aspoň 70 m od začátku hrany (IZS startuje na téže
  * hraně nejvýš 110 m za stopčárou), s požadovaným počtem pruhů ve směru. Hráč stojí mimo vozovku vedle stopčáry.
  */
-const scenario = (x0, z0, minLanes) => page.evaluate(async ({ x0, z0, minLanes }) => {
+const scenario = (x0, z0, minLanes) => runInPage(page, ({ id, x0, z0, minLanes }) => {
+  window.__pageJob.start(id);
+  (async () => {
+  try {
   const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
   const lanesOf = (e) => { const f = d.edges.flags[e], oneway = (f & 3) !== 3, l = d.ways.lanes[d.edges.way[e]]; return oneway ? Math.max(1, l) : Math.max(1, Math.floor(Math.max(1, l) / 2)); };
   const big = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
@@ -58,7 +62,7 @@ const scenario = (x0, z0, minLanes) => page.evaluate(async ({ x0, z0, minLanes }
     if (sPos < 70 || !big.has(gr.className(e)) || lanesOf(e) < minLanes) continue;
     best = st; bd = dd;
   }
-  if (!best) return null;
+  if (!best) { window.__pageJob.ok(id, null); return; }
   // hráč 14 m vpravo od stopčáry (mimo vozovku), kamera proti přijíždějícím autům
   const rx = -Math.cos(best.h), rz = Math.sin(best.h);
   const px = best.x + rx * 14, pz = best.z + rz * 14;
@@ -74,11 +78,16 @@ const scenario = (x0, z0, minLanes) => page.evaluate(async ({ x0, z0, minLanes }
     await g.waitSim(0.05);
   }
   await g.waitSim(0.05);
-  return { loadS: Math.round((performance.now() - start) / 100) / 10, stop: { edge: best.edge, forward: best.forward, s: best.s, node: best.node, x: best.x, z: best.z, h: best.h }, lanes: lanesOf(best.edge), cls: gr.className(best.edge), px, pz };
-}, { x0, z0, minLanes });
+  window.__pageJob.ok(id, { loadS: Math.round((performance.now() - start) / 100) / 10, stop: { edge: best.edge, forward: best.forward, s: best.s, node: best.node, x: best.x, z: best.z, h: best.h }, lanes: lanesOf(best.edge), cls: gr.className(best.edge), px, pz });
+  } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, { x0, z0, minLanes }, 300_000);
 
 /** kolona na červenou, sanitka za ní; měří průjezd */
-const runPass = (sc, kind) => page.evaluate(async ({ sc, kind }) => {
+const runPass = (sc, kind) => runInPage(page, ({ id, sc, kind }) => {
+  window.__pageJob.start(id);
+  (async () => {
+  try {
   const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
   const st = tr.stops.find((s) => s.edge === sc.stop.edge && s.forward === sc.stop.forward && s.node === sc.stop.node);
   const e = st.edge, len = d.edges.len[e], sPos = st.forward ? st.s : len - st.s;
@@ -95,7 +104,7 @@ const runPass = (sc, kind) => page.evaluate(async ({ sc, kind }) => {
   g.rig.yaw = Math.atan2(-fx, -fz) + 0.5; g.rig.pitch = 0.12;
   const peds0 = { ...(g.peds.stats ?? {}) }, ts0 = { ...tr.stats };
   const amb = tr.spawnEmergency(kind, { edge: e, forward: st.forward, s: Math.max(5, sPos - 110), v: 11 });
-  if (!amb) return { error: 'spawn' };
+  if (!amb) { window.__pageJob.ok(id, { error: 'spawn' }); return; }
   const acc = { overlaps: 0, izsOverlaps: 0, info: [], passedOnRed: false, redJump: 0, vLine: 0, sirenMax: 0, playing: false, izsVisible: false, beacons: 0, maxLat: 0, minLat: 0, time: 0, alongside: false };
   const caps = (c, k) => [c.x + Math.sin(c.h) * k * c.spec.capsuleHalf, c.z + Math.cos(c.h) * k * c.spec.capsuleHalf];
   const pairCd = new Map();
@@ -133,8 +142,10 @@ const runPass = (sc, kind) => page.evaluate(async ({ sc, kind }) => {
     if (done || now - t0 >= 30 || !tr.cars.includes(amb)) break;
   }
   const ps = g.peds.stats ?? {};
-  return { ...acc, kind: amb.izs, redRuns: tr.stats.izsRedRuns - ts0.izsRedRuns, waits: tr.stats.izsWaits - ts0.izsWaits, crashes: tr.stats.crashes - ts0.crashes, pedHits: (ps.pedHits ?? 0) - (peds0.pedHits ?? 0), tramHits: (ps.tramHits ?? 0) - (peds0.tramHits ?? 0), upd: g.roads.perf.avgMs };
-}, { sc, kind });
+  window.__pageJob.ok(id, { ...acc, kind: amb.izs, redRuns: tr.stats.izsRedRuns - ts0.izsRedRuns, waits: tr.stats.izsWaits - ts0.izsWaits, crashes: tr.stats.crashes - ts0.crashes, pedHits: (ps.pedHits ?? 0) - (peds0.pedHits ?? 0), tramHits: (ps.tramHits ?? 0) - (peds0.tramHits ?? 0), upd: g.roads.perf.avgMs });
+  } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, { sc, kind }, 300_000);
 
 /**
  * Kamera k vozidlu IZS: provoz se zastaví (světla dál blikají), hráč (skrytý) stojí `ahead` m před vozidlem
@@ -168,20 +179,23 @@ const shotLit = async (file) => {
 
 /** snímek ve chvíli, kdy sanitka míjí kolonu (spustí se souběžně s runPass); hráč zpět na původní místo */
 const shootAlongside = async (file) => {
-  const alongside = await page.evaluate(async () => {
-    const g = window.game, tr = g.roads.traffic;
-    // runPass nejdřív čeká na červenou (až 2 × 60 s simulace).
-    const spawnedBy = g.simTime + 120;
-    while (!tr.izsCar && g.simTime < spawnedBy) await g.waitSim(0.1);
-    const deadline = g.simTime + 15;
-    while (g.simTime < deadline) {
-      const z = tr.izsCar;
-      if (!z) return false;
-      if (tr.cars.some(c => c !== z && c.edge === z.edge && c.yieldRole === 1 && c.s > z.s + 2 && c.s < z.s + 14)) return true;
-      await g.waitSim(0.05);
-    }
-    return false;
-  });
+  const alongside = await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    (async () => {
+      const g = window.game, tr = g.roads.traffic;
+      // runPass nejdřív čeká na červenou (až 2 × 60 s simulace).
+      const spawnedBy = g.simTime + 120;
+      while (!tr.izsCar && g.simTime < spawnedBy) await g.waitSim(0.1);
+      const deadline = g.simTime + 15;
+      while (g.simTime < deadline) {
+        const z = tr.izsCar;
+        if (!z) { window.__pageJob.ok(id, false); return; }
+        if (tr.cars.some(c => c !== z && c.edge === z.edge && c.yieldRole === 1 && c.s > z.s + 2 && c.s < z.s + 14)) { window.__pageJob.ok(id, true); return; }
+        await g.waitSim(0.05);
+      }
+      window.__pageJob.ok(id, false);
+    })().catch((error) => window.__pageJob.fail(id, error));
+  }, undefined, 300_000);
   if (!alongside) return false;
   const back = await page.evaluate(() => ({ x: window.game.player.pos.x, z: window.game.player.pos.z }));
   await aimAtIzs(14, 0.5, 0.32, 6);
@@ -280,18 +294,21 @@ if (lastSc) {
 
 // ---------- snímky majáků a barevnosti (noc a den) ----------
 for (const [when, hour] of [['night', 22], ['day', 13]]) for (const kind of ['ambulance', 'fire', 'police']) {
-  const ok = await page.evaluate(async ({ kind, hour }) => {
-    const g = window.game, tr = g.roads.traffic, gr = g.roads.graph;
-    g.time.seconds = hour * 3600;
-    const p = g.player.pos;
-    const e = gr.edgesNear(p.x, p.z, 150, (e) => (gr.d.edges.flags[e] & 1) !== 0 && gr.d.edges.len[e] > 40)[0];
-    if (e === undefined) return null;
-    const z = tr.spawnEmergency(kind, { edge: e, forward: true, s: 20, v: 0 });
-    z.stunned = 1e9;
-    tr['izsNotified'] = z.id; // bez hlášky v HUD na snímku
-    await g.waitSim(0.05);
-    return true;
-  }, { kind, hour });
+  const ok = await runInPage(page, ({ id, kind, hour }) => {
+    window.__pageJob.start(id);
+    (async () => {
+      const g = window.game, tr = g.roads.traffic, gr = g.roads.graph;
+      g.time.seconds = hour * 3600;
+      const p = g.player.pos;
+      const e = gr.edgesNear(p.x, p.z, 150, (e) => (gr.d.edges.flags[e] & 1) !== 0 && gr.d.edges.len[e] > 40)[0];
+      if (e === undefined) { window.__pageJob.ok(id, null); return; }
+      const z = tr.spawnEmergency(kind, { edge: e, forward: true, s: 20, v: 0 });
+      z.stunned = 1e9;
+      tr['izsNotified'] = z.id; // bez hlášky v HUD na snímku
+      await g.waitSim(0.05);
+      window.__pageJob.ok(id, true);
+    })().catch((error) => window.__pageJob.fail(id, error));
+  }, { kind, hour }, 60_000);
   if (!ok) { console.log(`snímek ${kind}: silnice nenalezena`); continue; }
   await aimAtIzs(9, 2.5, 0.15, 4);
   await simWait(0.05);
@@ -303,7 +320,7 @@ for (const [when, hour] of [['night', 22], ['day', 13]]) for (const kind of ['am
 // ---------- metro (naposled: jízda přesune hráče) ----------
 {
   check(await parkIzs(), 'IZS u hráče (metro)');
-  await page.evaluate(() => window.game.waitSim(0.6));
+  await simWait(0.6);
   await page.evaluate(() => {
     const g = window.game; const st = g.transit.metroStations;
     const a = st.find((s) => s.name === 'Staroměstská') ?? st[0], z = st.find((s) => s.name === 'Muzeum') ?? st[1];

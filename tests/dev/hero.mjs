@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { launchBrowser, checkRenderer, engine } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 const out = process.argv.slice(2).find(arg => !/^https?:/.test(arg)) ?? 'test-results/hero';
@@ -49,7 +50,7 @@ try {
     };
   });
 
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   const start = await page.evaluate(() => {
     const g = window.game;
     return {
@@ -73,7 +74,7 @@ try {
       rig.targetDistance = rig.distance = 3.8;
       rig.pitch = 0.12;
     }, turn);
-    await page.evaluate(() => window.game.waitSim(0.35));
+    await waitForSim(page, 0.35, Math.max(30_000, (0.35) * 6000));
     await page.screenshot({ path: `${out}/vystroj-${view}-${engine}.png` });
   }
   await page.evaluate(() => { const r = window.game.rig; r.targetDistance = r.distance = 6; r.pitch = 0.25; });
@@ -159,7 +160,7 @@ try {
   }, { route, heading });
   // Přesun je příprava scénáře, nikoli součást skoku; kamera po snapu
   // musí dostat čas vybrat volný výhled před začátkem nabíjení.
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
 
   const cameraFrames = [];
   const capture = async (label, count, seconds) => {
@@ -252,9 +253,9 @@ try {
     g.city.weather.windNow = 4;
   }, { route, heading: towardSquare });
   await page.keyboard.down('Space');
-  await page.evaluate(() => window.game.waitSim(1.05));
+  await waitForSim(page, 1.05, Math.max(30_000, (1.05) * 6000));
   await page.keyboard.up('Space');
-  await page.evaluate(() => window.game.waitSim(0.12));
+  await waitForSim(page, 0.12, Math.max(30_000, (0.12) * 6000));
   await page.keyboard.down('Space');
   const glide = await page.evaluate(async () => {
     const g = window.game, p = g.player, started = g.simTime;

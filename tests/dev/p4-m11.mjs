@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
+import { runInPage } from '../lib/sim-wait.mjs';
 
 const cases = new Map([
   ['4,10', {
@@ -69,20 +70,31 @@ const tile = tileArg.split(',').map(Number);
 const inspect = async (page, { key, active }) => {
   if (!active) return undefined;
   // Z odpovědi BIN worker ještě musí vytvořit a do WorldStream vložit geometrii IPR.
-  await page.waitForFunction(async ({ key, expected }) => {
-    const g = window.game, world = g?.world, tile = g?.buildings.tiles.get(key);
-    if (!world || !tile || world.iprQueue.size || world.pendingApply || !world.stats.iprUpgrades) return false;
-    if (!expected) return true;
-    const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
-      value => value.toString(16).padStart(2, '0')).join('');
-    const near = await Promise.all(tile.meshes.map(async mesh => {
-      const array = mesh.geometry.index.array, detail = tile.details.find(row => row.geo === mesh.geometry)?.near;
-      let indices = array;
-      if (detail) { indices = array.slice(); indices.set(detail.source, detail.start); }
-      return [await sha(mesh.geometry.attributes.position.array), await sha(indices)];
-    }));
-    return JSON.stringify(near) !== JSON.stringify(expected);
-  }, { key, expected: baseline?.shape?.near }, { timeout: 60_000 });
+  await runInPage(page, ({ id, key, expected }) => {
+    window.__pageJob.start(id);
+    (async () => {
+      try {
+        const deadline = Date.now() + 60_000;
+        const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+          value => value.toString(16).padStart(2, '0')).join('');
+        for (;;) {
+          const g = window.game, world = g?.world, tile = g?.buildings.tiles.get(key);
+          if (world && tile && !world.iprQueue.size && !world.pendingApply && world.stats.iprUpgrades) {
+            if (!expected) { window.__pageJob.ok(id, true); return; }
+            const near = await Promise.all(tile.meshes.map(async mesh => {
+              const array = mesh.geometry.index.array, detail = tile.details.find(row => row.geo === mesh.geometry)?.near;
+              let indices = array;
+              if (detail) { indices = array.slice(); indices.set(detail.source, detail.start); }
+              return [await sha(mesh.geometry.attributes.position.array), await sha(indices)];
+            }));
+            if (JSON.stringify(near) !== JSON.stringify(expected)) { window.__pageJob.ok(id, true); return; }
+          }
+          if (Date.now() > deadline) throw new Error('IPR dlaždice se nedokončila');
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      } catch (error) { window.__pageJob.fail(id, error); }
+    })();
+  }, { key, expected: baseline?.shape?.near }, 70_000);
   return page.evaluate(key => ({ iprUpgrades: window.game.world.stats.iprUpgrades,
     iprQueue: window.game.world.iprQueue.size, tileLoaded: window.game.world.tiles.has(key) }), key);
 };

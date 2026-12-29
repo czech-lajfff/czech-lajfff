@@ -2,6 +2,7 @@
 // GAME_URL=http://localhost:5174/ node tests/dev/plane-bank.mjs [složka pro snímky a video]
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const out = process.argv[2], size = { width: 960, height: 540 };
 const browser = await launchBrowser(), errors = [];
 const context = await browser.newContext({ viewport: size, ...(out && { recordVideo: { dir: out, size } }) });
@@ -22,8 +23,8 @@ for (const source of ['klávesy', 'dotyk', 'gamepad']) for (const [key, side] of
   });
   const press = (value) => source === 'klávesy' ? page.keyboard[value ? 'down' : 'up'](key)
     : page.evaluate(([s, k, v]) => window.game.input[s === 'dotyk' ? 'setVirtual' : 'setPad'](k, v), [source, key, value]);
-  await press(1); await page.evaluate(() => window.game.waitSim(0.25)); await press(0);
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await press(1); await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000)); await press(0);
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
   if (out && source === 'klávesy') await page.screenshot({ path: `${out}/letadlo-${key}.png` });
   const r = await page.evaluate(() => {
     const v = window.plane, axis = (x, y, z) => v.pos.clone().set(x, y, z).applyQuaternion(v.quat);

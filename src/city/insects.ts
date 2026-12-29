@@ -81,6 +81,7 @@ export class Insects {
   }
 
   addChunk(key: string, areas: AreaRec[], furn?: Float32Array) {
+    this.removeChunk(key);
     for (const a of areas) {
       const [x0, z0, x1, z1] = bboxOf(a.p);
       if (a.k === 'flowerbed' || a.k === 'grass') {

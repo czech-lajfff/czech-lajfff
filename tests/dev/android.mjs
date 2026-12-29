@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, gameUrl, T } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/android', before = process.argv[3] === 'pred';
 mkdirSync(out, { recursive: true });
@@ -44,7 +45,7 @@ try {
     for (const [orientation, w, h] of [['vyska', width, height], ['sirka', height, width]]) {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h && !!window.game.touch, [w, h]);
-      await page.evaluate(() => window.game.waitSim(0.5));
+      await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
       await page.screenshot({ path: `${out}/${name}-${orientation}.png` });
       for (const id of ['map', 'pause']) {
         const button = page.locator(`[data-touch="${id}"]`);

@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = 'test-results/museum-langweil';
 mkdirSync(out, { recursive: true });
@@ -62,7 +63,7 @@ try {
       game.camera.lookAt(0, 1.2, -3.25);
     };
   });
-  await page.evaluate(() => game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   await page.screenshot({ path: `${out}/interier.jpg` });
   await page.evaluate(() => {
     game.rig.update = () => {
@@ -70,7 +71,7 @@ try {
       game.camera.lookAt(0, 1.25, -3.25);
     };
   });
-  await page.evaluate(() => game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   const modelStats = await page.evaluate(() => {
     const game = window.game;
     const model = game.interiors.scene?.getObjectByName('museum:langweil-model');

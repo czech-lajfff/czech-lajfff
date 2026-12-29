@@ -127,7 +127,14 @@ export class CarWheels {
       const cs = Math.cos(w.steer), sn = Math.sin(w.steer);
       let dx = fx * cs + ax * sn, dy = fy * cs + ay * sn, dz = fz * cs + az * sn;
       const dn = dx * nx + dy * ny + dz * nz; dx -= dn * nx; dy -= dn * ny; dz -= dn * nz;
-      const dl = 1 / Math.hypot(dx, dy, dz); dx *= dl; dy *= dl; dz *= dl;
+      const dLen = Math.hypot(dx, dy, dz);
+      if (dLen < 1e-6) {
+        w.slip = 0; w.angle = 0;
+        const N = F * dt;
+        body.applyImpulseAtPoint({ x: nx * N, y: ny * N, z: nz * N }, { x: p.x + rx, y: p.y + ry, z: p.z + rz }, true);
+        continue;
+      }
+      const dl = 1 / dLen; dx *= dl; dy *= dl; dz *= dl;
       const sx = ny * dz - nz * dy, sy = nz * dx - nx * dz, sz = nx * dy - ny * dx;
       let vl = vx * dx + vy * dy + vz * dz, vt = vx * sx + vy * sy + vz * sz, Jl = 0, Jt = 0;
       const vl0 = vl, peak = hit.grip.peak * m.grip, slide = hit.grip.slide * m.grip, limit = 0.97 * (w.front ? peak : rearPeak) * F * R;

@@ -8,6 +8,7 @@ import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { firefox, webkit } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { engine, launchBrowser, soft } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'test-results/real-weather';
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
@@ -47,7 +48,7 @@ async function open({ when = null, reply = null, query = '?weather=real', offlin
   const g = {
     page, errs, calls, startMs: Date.now() - t0,
     ev: (fn, arg) => page.evaluate(fn, arg),
-    sim: (s) => page.evaluate((s) => window.game.waitSim(s), s),
+    sim: (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000) * T),
     state: () => page.evaluate(() => {
       const w = window.game.city.weather;
       return { real: !!w.sample, kind: w.kind, p: { ...w.p }, temp: w.temp, wet: w.wet, snow: w.snowCover, dir: [w.windDir.x, w.windDir.y], view: window.game.scene.fog.far, cloudTh: window.game.sky.skyUniforms.uCover.value, sun: w.sunVisible, hemi: window.game.sky.hemi.intensity, hud: document.getElementById('hud-weather').textContent, date: window.game.time.today };

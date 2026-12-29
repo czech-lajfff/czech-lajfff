@@ -1,3 +1,4 @@
+import { availableExit, clearExit, doorExits, occupiedExit, prepareExits, type ExitPoint } from './doorExit';
 import { streetExitSpot } from './interiorExit';
 import { bindOpeningVisit, canUseOpenInterior, type OpeningVisit } from '../activities/openingDoors';
 import { InteriorCollision, type Box } from './InteriorCollision';
@@ -110,6 +111,8 @@ export class Interiors {
   private customUpdate?: BuiltInterior['update'];
   private customDispose?: BuiltInterior['dispose'];
   private readonly windowLights = new WeakMap<THREE.Scene, THREE.DirectionalLight>();
+  private outside?: Promise<ExitPoint[]>;
+  private exiting?: Promise<void>;
   private exitPos: InteriorExit & { door?: { x: number; z: number } } = { x: 0, z: 0, heading: 0 };
   private savedCollision: unknown = null;
   /** Interiér se připravuje, scéna ještě není nasazená. */
@@ -320,7 +323,7 @@ export class Interiors {
       const w = this.crowd.warmup(b.scene, ctx.camera, [ctx.player.avatar.root]);
       this.warming = w;
       await w.catch(() => {});
-    });
+    }).catch(() => {});
     ctx.fade(async () => {
       const prepared = await prepare().catch(() => {
         ctx.hud.notify(t('ui.lateLoadFailed'), 'bad');
@@ -371,6 +374,9 @@ export class Interiors {
       }
       this.customLight = updateLight;
       this.scene = scene;
+      this.outside = from && typeof ctx.world?.tilesNear === 'function'
+        ? prepareExits(doorExits(ctx.collision, ctx.world, { x: doorX, z: doorZ }, from), () => this.scene === scene)
+        : undefined;
       this.spots = spots;
       this.customUpdate = prepared.update;
       this.customDispose = prepared.dispose;
@@ -419,12 +425,42 @@ export class Interiors {
 
   /** výstup ven; `to` = jiné místo než dveře, kterými hráč vešel (např. druhý východ terminálu) */
   exit(to?: InteriorExit): Promise<void> {
+    return this.leave(to, true);
+  }
+
+  /** Přesun do jiného interiéru naváže na případný běžící odchod a nečeká na provoz před dveřmi. */
+  async exitForTransfer(): Promise<void> {
+    const scene = this.scene;
+    if (this.exiting) await this.exiting;
+    if (this.scene === scene) await this.leave(undefined, false);
+  }
+
+  private leave(to: InteriorExit | undefined, waitForDoor: boolean): Promise<void> {
+    if (this.exiting) return this.exiting;
+    if (!this.scene) return Promise.resolve();
     const ctx = this.ctx;
     const { heading } = to ?? this.exitPos;
     const entry = this.exitPos;
-    return ctx.fade(() => {
-      // Mimo interiér (i druhý odchod během zatmívání) není co vracet ani uvolňovat.
+    this.exiting = ctx.fade(async () => {
       if (!this.scene) return;
+      let at = to;
+      if (waitForDoor && !at && this.outside && entry.door && entry.heightHint !== undefined) {
+        const from = { ...entry, heightHint: entry.heightHint };
+        const door = entry.door;
+        const points = await this.outside;
+        const chosen = await availableExit(points, p => clearExit(ctx.collision, from, p) &&
+          !occupiedExit(p, ctx.parking?.cameraObstaclesNear(p.x, p.z, 1, true) ?? []) &&
+          !occupiedExit(p, ctx.rig.cameraObstacles?.(p.x, p.z, 1) ?? []),
+          dt => ctx.advanceDoorTraffic?.(dt, door));
+        if (!chosen) {
+          ctx.hud.notify(t('veh.noExit'), 'info');
+          const scene = this.scene;
+          this.outside = prepareExits(doorExits(ctx.collision, ctx.world, entry.door, from), () => this.scene === scene);
+          return;
+        }
+        at = { ...chosen, heading: chosen.heading ?? heading };
+      }
+      this.outside = undefined;
       ctx.player.collision = this.savedCollision as never;
       ctx.rig.collision = this.savedCollision as never;
       ctx.scene.add(ctx.player.avatar.root);
@@ -465,13 +501,16 @@ export class Interiors {
       // Za návštěvy mohla přibýt překážka (zahrádka). Nejprve lokální korekce jako při chůzi;
       // teprve když výsledek zůstane v kolizi, najde se blízké volné místo na stejné vrstvě.
       // Výslovný cíl má přednost.
-      const at = to ?? streetExitSpot(ctx.collision, entry, ctx.world, entry.door);
-      ctx.player.spawn(at.x, at.z, heading, at.heightHint);
+      const exit = at ?? streetExitSpot(ctx.collision, entry, ctx.world, entry.door);
+      ctx.player.spawn(exit.x, exit.z, at?.heading ?? heading, exit.heightHint);
       ctx.rig.setMode(6, 1.7, false);
       ctx.rig.target.copy(ctx.player.pos);
       ctx.rig.snap();
       this.onChange?.(null);
+    }).finally(() => {
+      this.exiting = undefined;
     });
+    return this.exiting;
   }
 
   update(cloud = 0, elevation = (this.ctx.time.hours - 6) * Math.PI / 12, dt = 0): void {

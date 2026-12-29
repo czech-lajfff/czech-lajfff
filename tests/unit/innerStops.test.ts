@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY, type RoadGraphInput } from '../../src/data/roadCodec.mjs';
 import { nodeStats, prepareSignals, signalStops } from '../../src/roads/signals';
-import { innerLanes } from '../../src/roads/innerStops';
+import { innerLanes, signalJunctions } from '../../src/roads/innerStops';
 import { newBoxPath, boxPathPush, pathHit } from '../../src/roads/trafficLogic';
 
 const cls = ROAD_CLASSES.indexOf('secondary'), TWO = EDGE.CAR_F | EDGE.CAR_B, SF = EDGE.CAR_F | EDGE.SIG_B;
@@ -64,6 +64,22 @@ describe('vnitřní stopčáry', () => {
   it('příprava semaforů předá směry uvnitř křižovatky dopravě', () => {
     const d = decodeRoads(encodeRoads(dual(12)));
     expect(prepareSignals(d).inner.size).toBe(1);
+  });
+
+  it('nezacyklí se na smyčce hran nulové délky stupně 2', () => {
+    const input: RoadGraphInput = {
+      names: [''], ways: [{ id: 1, cls, lanes: 1, speed: 50, w: 7, flags: WAY.AI, surf: 0, name: 0 }],
+      nodes: [{ x: 0, z: 0, flags: 0 }, { x: 0, z: 0, flags: 0 }, { x: 0, z: 0, flags: 0 }],
+      edges: [
+        { a: 0, b: 1, way: 0, flags: TWO | EDGE.SIG_B, shape: [] },
+        { a: 1, b: 2, way: 0, flags: TWO, shape: [] },
+        { a: 2, b: 0, way: 0, flags: TWO, shape: [] },
+      ],
+    };
+    const d = decodeRoads(encodeRoads(input)), { carDegree, nodeWidth } = nodeStats(d);
+    expect(() => innerLanes(d, carDegree, nodeWidth)).not.toThrow();
+    const g = { d, adjStart: new Uint32Array([0, 2, 4, 6]), adjEdge: new Uint32Array([0, 2, 0, 1, 1, 2]) };
+    expect(() => signalJunctions(g, carDegree, [{ edge: 0, node: 1 }])).not.toThrow();
   });
 });
 

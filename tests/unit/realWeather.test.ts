@@ -115,6 +115,16 @@ describe('převod skutečného počasí na hru', () => {
     expect(sampleAt(down, 900)!.dir).toBeCloseTo(5, 10);
     expect(sampleAt(down, 2700)!.dir).toBeCloseTo(355, 10);
   });
+
+  it('sampleAt při stejném čase sousedních vzorků nevrátí NaN', () => {
+    const base = { temp: 12, cloud: 0.5, rain: 0, snow: 0, depth: 0, vis: 20000, wind: 4, gust: 6, dir: 90, code: 0 };
+    const r = { fetchedAt: 0, samples: [{ ...base, t: 1000 }, { ...base, t: 1000, temp: 15 }] };
+    const s = sampleAt(r, 1000)!;
+    expect(s).not.toBeNull();
+    expect(Number.isFinite(s.temp)).toBe(true);
+    expect(Number.isFinite(s.dir)).toBe(true);
+    expect(s.temp).toBe(12);
+  });
 });
 
 describe('počasí ve hře podle skutečných dat', () => {

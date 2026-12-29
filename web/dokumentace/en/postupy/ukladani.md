@@ -56,7 +56,7 @@ The simulation would rather save nothing than overwrite data it cannot read. The
 | Your saved progress has changed in another tab. This tab won’t overwrite it; load it again or reload the page for the latest state. | Continue in one tab only. Close this one, or choose **Load again**. |
 | Storage is unavailable. Allow access in your browser and try loading again. | Allow this site to store data in your browser, then choose **Load again**. |
 | You need a newer version to load this saved progress. This version will not overwrite it. Reload the page to get the latest version. | Reload the page to get the latest version. |
-| Some or all of your saved progress is unreadable. The original data is protected from being overwritten. | Choose **Download original data** and keep the file. You can then **Delete and start again**. |
+| Some or all of your saved progress is unreadable. The original data is protected from being overwritten. Try loading it again. If that doesn’t help, download a copy if one is available, then delete the progress on the title screen and start again. | Choose **Download original data** and keep the file. You can then **Delete and start again**. |
 | Your progress wasn’t saved. Check free space in your browser and open the pause menu to see if the save is protected. | Free up space on your disk or in the browser’s storage and save again. |
 
 **Continue without saving** lets you in, but your progress from this visit will be lost. A downloaded file cannot be loaded back in yet; keep it as a backup and to attach to a bug report.

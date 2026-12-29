@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { toLatLon } from '../../tools/lib/proj.mjs';
 import { shootViews, pos } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const target = toLatLon(167, 499.5);
 const baseline = process.argv.includes('--baseline');
@@ -31,7 +32,7 @@ await shootViews({
         g.camera.lookAt(x + Math.sin(yaw) * 10, y - Math.tan(pitch) * 10, z + Math.cos(yaw) * 10);
       };
     }, pitch);
-    await page.evaluate(() => window.game.waitSim(0.35));
+    await waitForSim(page, 0.35, Math.max(30_000, (0.35) * 6000));
     if (baseline) return;
     if (near) await page.waitForFunction(() => {
       const l = window.game.landmarks;

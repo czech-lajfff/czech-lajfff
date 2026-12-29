@@ -3,6 +3,7 @@
 //   [--sim=6] sekund simulace před snímkem; bez GPU PW_GL=mesa pod xvfb-run. Na konci počty otisků (jen s mapou stop).
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
 import { toLatLon as toGeo, toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 if (!process.argv.some((a) => a.startsWith('--quality='))) process.argv.push('--quality=ultra');
 const date = '2026-12-24', out = pos[0] ?? 'test-results/stopy';
@@ -52,7 +53,7 @@ await shootViews({
     });
     const snow = () => page.evaluate((v) => { const w = window.game.city.weather; w.snowCover = v[0]; w.wet = v[1]; }, [state.snow, state.wet ?? 0]);
     await snow();
-    await page.evaluate((s) => window.game.waitSim(s), Number(arg('sim', 6)));
+    await waitForSim(page, Number(arg('sim', 6)), 60_000);
     step('simulace');
     await page.waitForFunction(() => { const l = window.game.city.lamps; return !(l.on.value > 0.02) || l.unlit?.length === 0; }, null, { timeout: 1200000 });
     await snow(); step('lampy');

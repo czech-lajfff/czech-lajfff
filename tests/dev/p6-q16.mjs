@@ -6,6 +6,7 @@ import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const CASES = new Map([
   ['-5,-10', {
@@ -106,7 +107,7 @@ if (process.argv.includes('--fade-only')) {
       return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
         g.buildings.tiles.has(key) && !g.world.iprQueue.size && !g.terrain.uploading;
     }, [cx, cz, key], { timeout: 90_000 * T });
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     // Nízký pohled 40 m nad terénem udrží vyvýšené dlaždice v dosahu pásu prolnutí.
     const altitude = 40;
     const settle = (x, z) => page.waitForFunction(([x, z, key]) => {

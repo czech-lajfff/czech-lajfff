@@ -8,6 +8,7 @@ import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { iprRidges } from '../lib/ipr-ridges.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const forced = process.argv.includes('--no-multidraw');
 const out = process.env.HAVELSKA_OUT ?? 'test-results/ipr-havelska/' + engine + (forced ? '-nahrada' : '');
@@ -35,7 +36,7 @@ async function visit(page, point) {
     g.rig.snap();
   }, point);
   await waitForBudgetTiles(page);
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
 }
 
 // U sdílené dávky jen aktivní rozsah bez rezervy a bez posunu indexů.
@@ -130,7 +131,7 @@ async function shots(page, name) {
   const result = {};
   for (const hour of [13, 23]) {
     await page.evaluate(hour => { window.game.time.seconds = hour * 3600; }, hour);
-    await page.evaluate(() => window.game.waitSim(.5));
+    await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
     for (const [view, eye, target] of views) {
       for (const level of ['detail', 'blok', 'prolnuti']) {
         const label = [view, hour, level].join('-');
@@ -195,7 +196,7 @@ async function walk(page, { door, shop }) {
   // Samostatný pěší příchod k opravenému obchodu D4 a odchod do ulice.
   await visit(page, [-37, 382]);
   await step(page, [-43, 388.5]);
-  await page.evaluate(() => window.game.waitSim(.5));
+  await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   const d4 = await enter(page, shop);
   assert.ok(d4.free && !d4.inside);
   await step(page, [-37, 382]);

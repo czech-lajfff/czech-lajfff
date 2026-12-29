@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = k => process.argv.find(a => a.startsWith('--' + k + '='))?.split('=')[1];
 const b = await launchBrowser();
@@ -59,7 +60,7 @@ try {
     };
     const press = async key => {
       await page.keyboard.press(key);
-      await page.evaluate(() => window.game.waitSim(0.1));
+      await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
     };
     await setup('ball');
     await press('KeyE');

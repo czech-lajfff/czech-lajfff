@@ -1,11 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
-import { waitInSim } from '../lib/sim-wait.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runInPage, waitInSim } from '../lib/sim-wait.mjs';
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** Stránka, jejíž simulace se za každé čekání posune o `step` sekund a hodiny o sekundu. */
 function fakePage(step) {
-  const game = { simTime: 10 };
+  const game = {
+    simTime: 10,
+    renderer: { info: { render: { frame: 1 } }, getContext: () => ({ isContextLost: () => false }) },
+    paused: false, pauseMenu: {}, photoMode: {}, settingsMenu: {}, lookMenu: {},
+    telemetry: { frames: { dts: [] } }, lastFrameAt: 0,
+  };
   let clock = 0;
   vi.stubGlobal('window', { game });
+  vi.stubGlobal('document', { visibilityState: 'visible' });
   return {
     game,
     now: () => clock,
@@ -32,5 +40,25 @@ describe('waitInSim', () => {
     const page = fakePage(0);
     expect(await waitInSim(page, () => false, { sim: 5, stall: 3000, now: page.now })).toBe(false);
     expect(page.now()).toBe(3000);
+  });
+});
+
+describe('runInPage', () => {
+  it('vrátí výsledek async práce bez čekání na příslib evaluate', async () => {
+    const page = fakePage(0);
+    const value = await runInPage(page, ({ id, n }) => {
+      window.__pageJob.start(id);
+      Promise.resolve().then(() => window.__pageJob.ok(id, n + 1));
+    }, { n: 4 }, 1000);
+    expect(value).toBe(5);
+  });
+
+  it('předá chybu z práce ve stránce', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = fakePage(0);
+    await expect(runInPage(page, ({ id }) => {
+      window.__pageJob.start(id);
+      Promise.resolve().then(() => window.__pageJob.fail(id, new Error('rozbité')));
+    }, undefined, 1000)).rejects.toThrow('rozbité');
   });
 });

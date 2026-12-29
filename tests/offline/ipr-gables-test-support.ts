@@ -1,4 +1,5 @@
 import * as wiehl from '../../src/world/wiehl';
+import * as smetana from '../../src/world/smetanaMuseum';
 import { checkPalaceParts, palaceEdges } from './ipr-palace-walls';
 import { EXACT_ROOFS, joinRoofFaces } from '../../src/world/iprRoofFaces';
 import { createHash } from 'node:crypto';
@@ -164,6 +165,34 @@ function checkWiehlParts(build: () => GeoArrays, far: boolean): GeoArrays {
   }
 }
 
+// Pod výzdobou Muzea Bedřicha Smetany zůstávají celé nosné zdi. Pro sondy
+// na hraně půdorysu vyjmeme jen indexy přidané průčelím a štíty.
+function checkSmetanaParts(build: () => GeoArrays, far: boolean): GeoArrays {
+  const { smetanaFront, smetanaRoof } = smetana;
+  const ranges: [number, number][] = [];
+  const offset = (gb: object) => (gb as { i: number }).i;
+  const front = vi.spyOn(smetana, 'smetanaFront').mockImplementation((...args) => {
+    const start = offset(args[0]);
+    smetanaFront(...args);
+    ranges.push([start, offset(args[0])]);
+  });
+  const roof = vi.spyOn(smetana, 'smetanaRoof').mockImplementation((...args) => {
+    const start = offset(args[0]);
+    smetanaRoof(...args);
+    ranges.push([start, offset(args[0])]);
+  });
+  try {
+    const g = build();
+    expect(front.mock.calls.map(args => args[3])).toEqual(far ? [] : [0, 1, 2, 3]);
+    expect(roof).toHaveBeenCalledTimes(1);
+    for (const [a, b] of ranges) expect(b).toBeGreaterThan(a);
+    return { ...g, index: g.index.filter((_, i) => !ranges.some(([a, b]) => i >= a && i < b)) };
+  } finally {
+    front.mockRestore();
+    roof.mockRestore();
+  }
+}
+
 // Kontrolujeme indexy hotové dávky, ne jen normály z fitIprRoof. Obsah lichoběžníků
 // počítáme nezávisle z obou výšek, aby test neprošel ani s vynechanou půlkou štítu.
 function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean, paired = false, windowMask = false, neighbours: BuildingRec[] = []) {
@@ -172,7 +201,7 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
     ? buildLodGeometry([{ b: rec, base, tx: -2, tz: -1 }], undefined, true, new Map([[rec.id, info]]))!
     : buildTileGeometry([info], () => false)!;
   const palace = rec.id === 303388;
-  const g = rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
+  const g = rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : rec.id === smetana.SMETANA ? checkSmetanaParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
   const inside = (x: number, z: number) => pointInRing(x, z, rec.p) && !rec.holes?.some(h => pointInRing(x, z, h));
   const joins = far ? roof.farJoins : roof.joins;
   const risers = far ? roof.farRisers : roof.risers;

@@ -30,7 +30,7 @@ export async function figureOf(look: PersonLook, hair: HairStyle = 'crop') {
   const f = (await UltraFigure.create({ arch: look.arch, hair, palette: look.palette, swim: false, wear: look.wear!, gear: {} }, bones, look.palette.map((c) => new Color(c)), dims, () => true))!;
   const body = await loadUltraBody(BODIES[ARCHETYPES[look.arch].body].id), hip = body.bones[BONE.L_THIGH], thick = skirtLegs(body).near[0];
   root.add(bones[0], f.group);
-  const out = newPose(), v = new Vector3(), n = new Vector3();
+  const out = newPose(), v = new Vector3(), n = new Vector3(), local = new Vector3();
   return {
     dims, figure: f,
     /** póza chodce ve fázi kroku; vrátí díly, které jméno propustí */
@@ -54,8 +54,8 @@ export async function figureOf(look: PersonLook, hair: HairStyle = 'crop') {
           for (let i = 0; i < p.count; i++) { taut(share, p.getX(i), p.getZ(i), ahead * Math.max(0, hip[1] - p.getY(i)), hip[0], thick); const limb = plain.getX(i) + plain.getY(i); weight.setXY(i, share.x * limb, share.y * limb); }
         }
         for (let i = 0; i < p.count; i++) {
-          v.fromBufferAttribute(p, i).toArray(rest, i * 3); mesh.applyBoneTransform(i, v); v.toArray(at, i * 3);
-          n.fromBufferAttribute(q, i).multiplyScalar(1e-3).add(new Vector3().fromBufferAttribute(p, i)); mesh.applyBoneTransform(i, n); n.sub(v).normalize().toArray(normal, i * 3);
+          local.fromBufferAttribute(p, i).toArray(rest, i * 3); mesh.applyBoneTransform(i, v.copy(local)); v.toArray(at, i * 3);
+          n.fromBufferAttribute(q, i).multiplyScalar(1e-3).add(local); mesh.applyBoneTransform(i, n); n.sub(v).normalize().toArray(normal, i * 3);
           for (let c = 0; c < 4; c++) if (ARMS.has(bone.getComponent(i, c))) arm[i] += weight.getComponent(i, c);
         }
         const cut = g.getAttribute('aCut');
@@ -77,12 +77,21 @@ export function look(parts: readonly Posed[], { turn, from, to, step }: View, is
   const seen: Seen = { cols, rows, part: new Int16Array(size).fill(-1), depth: new Float32Array(size).fill(-Infinity), shade: new Float32Array(size), arm: new Float32Array(size), cloth: new Float32Array(size).fill(-Infinity) };
   parts.forEach((part, id) => {
     const { at, normal, index, rest, arm } = part, cloth = isCloth(part.name), tank = part.name === 'ultra-tee' ? cut : undefined;
-    const X = (i: number) => (at[i * 3] * c - at[i * 3 + 2] * s + 0.7) / step, Y = (i: number) => (at[i * 3 + 1] - from) / step, Z = (i: number) => at[i * 3] * s + at[i * 3 + 2] * c;
+    // Vrchol se promítá jednou za pohled, i když ho sdílí více trojúhelníků.
+    const x = new Float64Array(at.length / 3), y = new Float64Array(x.length), zAt = new Float64Array(x.length);
+    for (let i = 0; i < x.length; i++) {
+      x[i] = (at[i * 3] * c - at[i * 3 + 2] * s + 0.7) / step;
+      y[i] = (at[i * 3 + 1] - from) / step;
+      zAt[i] = at[i * 3] * s + at[i * 3 + 2] * c;
+    }
     for (let t = 0; t < index.length; t += 3) {
-      const a = index[t], b = index[t + 1], e = index[t + 2], ax = X(a), ay = Y(a), bx = X(b), by = Y(b), ex = X(e), ey = Y(e), area = (bx - ax) * (ey - ay) - (ex - ax) * (by - ay);
+      const a = index[t], b = index[t + 1], e = index[t + 2], ax = x[a], ay = y[a], bx = x[b], by = y[b], ex = x[e], ey = y[e], area = (bx - ax) * (ey - ay) - (ex - ax) * (by - ay);
       if (area <= 1e-9) continue; // odvrácené
-      const az = Z(a), bz = Z(b), ez = Z(e);
-      for (let r = Math.max(0, Math.ceil(Math.min(ay, by, ey))); r <= Math.min(rows - 1, Math.max(ay, by, ey)); r++) for (let l = Math.max(0, Math.ceil(Math.min(ax, bx, ex))); l <= Math.min(cols - 1, Math.max(ax, bx, ex)); l++) {
+      const az = zAt[a], bz = zAt[b], ez = zAt[e];
+      const rowEnd = Math.min(rows - 1, Math.max(ay, by, ey));
+      const colStart = Math.max(0, Math.ceil(Math.min(ax, bx, ex)));
+      const colEnd = Math.min(cols - 1, Math.max(ax, bx, ex));
+      for (let r = Math.max(0, Math.ceil(Math.min(ay, by, ey))); r <= rowEnd; r++) for (let l = colStart; l <= colEnd; l++) {
         const u = ((l - ax) * (ey - ay) - (ex - ax) * (r - ay)) / area, w = ((bx - ax) * (r - ay) - (l - ax) * (by - ay)) / area, q = 1 - u - w;
         if (u < 0 || w < 0 || q < 0) continue;
         const mix = (f: ArrayLike<number>, k: number, n: number) => f[a * n + k] * q + f[b * n + k] * u + f[e * n + k] * w;

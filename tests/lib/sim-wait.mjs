@@ -1,16 +1,26 @@
 import { beginWait, reportWaitFailure } from './wait-diagnostics.mjs';
+
+const sleep = (page, ms) => (page.waitForTimeout ? page.waitForTimeout(ms) : new Promise((resolve) => setTimeout(resolve, ms)));
+
 // Počítá se výhradně herní čas; limit ve skutečném čase je chyba testu, ne dokončený krok.
+// Stav se čte dotazováním a příslib `waitSim` se přes protokol nedrží. Běh 15× starý a 15× nový
+// pomocník s vynuceným úklidem paměti chybu „Promise was collected“ nevyvolal, takže není doložené,
+// že ji tato změna odstraní.
 export async function waitForSim(page, seconds, timeout) {
   const since = performance.now();
   let start;
   try {
     start = await page.evaluate(beginWait);
-    const reached = await page.waitForFunction(
-      (end) => window.game.simTime >= end,
-      start + seconds,
-      { timeout },
-    );
-    await reached.dispose();
+    const end = start + seconds;
+    for (;;) {
+      const now = await page.evaluate(() => window.game.simTime);
+      if (now >= end) return;
+      if (performance.now() - since >= timeout) {
+        const error = Object.assign(new Error('Timeout'), { name: 'TimeoutError' });
+        throw error;
+      }
+      await sleep(page, 50);
+    }
   } catch (error) {
     await reportWaitFailure(page, `waitForSim(${seconds})`, since, error);
     if (start === undefined || error.name !== 'TimeoutError') throw error;
@@ -34,6 +44,48 @@ export async function waitInSim(page, condition, { sim, arg, stall = 60_000, pol
     if (time - start >= sim) return false;
     if (time !== last) { last = time; moved = now(); }
     else if (now() - moved >= stall) return false;
-    await page.waitForTimeout(polling);
+    await sleep(page, polling);
+  }
+}
+
+let nextJob = 1;
+
+/** Běží ve stránce: připraví slot úlohy, bez `eval` kvůli CSP. */
+function installPageJobs() {
+  if (window.__pageJob) return;
+  window.__pageJob = {
+    start(id) { (window.__pageJobs ??= {})[id] = { done: false }; },
+    ok(id, value) { window.__pageJobs[id] = { done: true, ok: true, value }; },
+    fail(id, error) { window.__pageJobs[id] = { done: true, ok: false, error: String(error?.message ?? error) }; },
+  };
+}
+
+/**
+ * Spustí práci ve stránce a výsledek čte dotazováním. `start` musí být synchronní: uvnitř zavolá
+ * `__pageJob.start(id)`, spustí async práci a skončí; výsledek zapíše `__pageJob.ok` / `__pageJob.fail`.
+ * Playwright tak nedrží příslib přes protokol.
+ */
+export async function runInPage(page, start, arg, timeout = 180_000) {
+  const id = nextJob++;
+  const since = performance.now();
+  try {
+    await page.evaluate(installPageJobs);
+    const payload = arg === undefined ? { id } : { id, ...arg };
+    await page.evaluate(start, payload);
+    for (;;) {
+      const job = await page.evaluate((jobId) => window.__pageJobs?.[jobId] ?? null, id);
+      if (job?.done) {
+        await page.evaluate((jobId) => { delete window.__pageJobs[jobId]; }, id);
+        if (!job.ok) throw new Error(job.error);
+        return job.value;
+      }
+      if (performance.now() - since >= timeout) {
+        throw Object.assign(new Error(`runInPage timed out after ${timeout} ms`), { name: 'TimeoutError' });
+      }
+      await sleep(page, 50);
+    }
+  } catch (error) {
+    await reportWaitFailure(page, 'runInPage', since, error);
+    throw error;
   }
 }

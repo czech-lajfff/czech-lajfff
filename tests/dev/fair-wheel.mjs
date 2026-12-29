@@ -1,6 +1,7 @@
 // Ruské kolo, řetízkový kolotoč a stánky Matějské pouti: jediné dávky, cestující, jízda v gondole i na sedačce, zábrany,
 // noční světla a pohledy zblízka. Použití: GAME_URL=http://localhost:5173/ node tests/dev/fair-wheel.mjs [výstup] [--quality=medium|ultra]
 import { openFair } from './lib/fair-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const { page, check, until, shot, settle, cam, run, finish } = await openFair('fair-wheel', [375, -2233]);
 const W = await page.evaluate(() => { const p = window.game.attractions.fair.wheel.object.position; return [p.x, p.y, p.z]; });
@@ -30,7 +31,7 @@ await settle(); await shot('gondola-den');
 
 // jízda v gondole
 await page.evaluate(() => { window.shotCam = null; const f = window.game.attractions.fair; f.startRide(f.rides[0]); });
-await until(() => window.game.attractions.fair.rideActive); await run(2); await page.evaluate(() => window.game.waitSim(0.1));
+await until(() => window.game.attractions.fair.rideActive); await run(2); await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
 const seat = () => page.evaluate(() => { const g = window.game, f = g.attractions.fair, eye = f.wheel.eye(f.riding.gondola, g.camera.position.clone()); return { gap: eye.distanceTo(g.camera.position), y: g.camera.position.y - f.wheel.object.position.y, first: g.rig.firstPerson, spent: 5000 - g.economy.money, leave: g.offers.some((o) => o.key === 'KeyF') }; });
 const s = await seat();
 check('hráč sedí v nejnižší gondole', s.first && s.gap < 0.15 && s.y < 5, `${s.y.toFixed(1)} m nad zemí, odchylka ${s.gap.toFixed(3)} m`);
@@ -53,7 +54,7 @@ await night(true); await settle(); await shot('retizky-noc'); await night(false)
 const chase = (o, f, up, pick) => page.evaluate(([o, f, up, pick]) => { window.shotCam = () => { const F = window.game.attractions.fair, w = F.swing, p = w.object.position.clone(), h = w.seat(pick ?? F.riding.horse, p), rx = -Math.cos(h), rz = Math.sin(h), fx = Math.sin(h), fz = Math.cos(h); return [[p.x + rx * o + fx * f, p.y + up, p.z + rz * o + fz * f], [p.x, p.y + 0.35, p.z]]; }; }, [o, f, up, pick]);
 await chase(1.3, 2.6, 0.7, 1); await settle(); await shot('sedacka-den');
 await page.evaluate(() => { const g = window.game, f = g.attractions.fair; g.economy.money = 5000; window.shotCam = null; f.startRide(f.rides[2]); });
-await until(() => window.game.attractions.fair.rideActive); await run(12); await page.evaluate(() => window.game.waitSim(0.1));
+await until(() => window.game.attractions.fair.rideActive); await run(12); await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
 const fly = await page.evaluate(() => { const g = window.game, f = g.attractions.fair, p = g.player.pos.clone(); f.swing.seat(f.riding.horse, p); const root = g.player.avatar.root; return { gap: root.position.distanceTo(p), tilt: root.rotation.z, lean: f.swing.lean(f.riding.horse), visible: root.visible, spent: 5000 - g.economy.money }; });
 check('hráč sedí na odkloněné sedačce', fly.visible && fly.gap < 0.02 && fly.lean > 0.5 && Math.abs(fly.tilt + fly.lean) < 0.01 && fly.spent === 100, `${(fly.lean * 57.3).toFixed(0)}°, odchylka ${fly.gap.toFixed(3)} m`);
 await settle(); await shot('jizda-retizky-den');

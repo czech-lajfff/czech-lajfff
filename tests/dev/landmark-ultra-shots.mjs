@@ -3,6 +3,7 @@
 //   [--quality=ultra|high] [--states=den,soumrak,noc,dest,snih] [--date=2026-06-15]; bez GPU PW_GL=mesa pod xvfb-run
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
 import { toLatLon, toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // knihovna má výchozí střední kvalitu, tyto záběry Ultra
 if (!process.argv.some((a) => a.startsWith('--quality='))) process.argv.push('--quality=ultra');
@@ -408,7 +409,7 @@ await shootViews({
     await page.waitForFunction(() => { const g = window.game, p = g.player.pos; return g.world.missingAround(p.x, p.z).missing === 0 && g.world.lodPending === 0 && !g.terrain.uploading; }, null, { timeout: 600000 });
     // vějíře lamp naráz: po 1 ms na snímek by bez GPU trvaly desítky minut
     await page.evaluate(() => { const l = window.game.city.lamps; if (l.updateLight.fast) return; const f = l.updateLight, all = function (r, c, o, _, fire) { f.call(this, r, c, o, 1e9, fire); }; all.fast = true; l.updateLight = all; });
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     // rozmístění a stíny lamp naráz: po snímcích by to bez GPU trvalo desítky minut
     await page.evaluate(() => { const g = window.game, l = g.city.lamps; l.pump(60000); l.updateLight(g.renderer, g.camera.position, true, 120000); });
     await page.waitForFunction(() => { const l = window.game.city.lamps; return !(l.on.value > 0.02) || l.unlit?.length === 0; }, null, { timeout: 1200000 });

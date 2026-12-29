@@ -4,6 +4,7 @@ import { giveTaxiPermit } from '../lib/taxi-permit.mjs';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser(), out = 'test-results/taxi';
 mkdirSync(out, { recursive: true });
 try {
@@ -48,7 +49,7 @@ try {
   await page.waitForFunction(() => { const g = window.game, p = g.player.pos;
     return !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.terrain.uploading;
   }, null, { timeout: 120000 });
-  await page.evaluate(() => window.game.waitSim(.8));
+  await waitForSim(page, .8, Math.max(30_000, (.8) * 6000));
   await page.screenshot({path: out + '/' + (old ? 'pred' : 'po') + '.jpg', quality: 91 });
   const counts = await page.evaluate(() => {
     const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;
@@ -60,7 +61,7 @@ try {
   if (!old) {
     const before = await page.evaluate(() => window.game.taxi.meter.metres);
     await page.keyboard.down('KeyW');
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     await page.keyboard.up('KeyW');
     assert.ok(await page.evaluate(() => window.game.taxi.meter.metres) > before + 1);
     const result = await page.evaluate(() => {

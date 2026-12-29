@@ -54,7 +54,7 @@ import {
   line41DayForMode, line41DeparturePrecision, line41DeparturesAtStop,
   line41Position, line41TripAt, line41WinterBreak,
 } from './historicTramSchedule';
-import { arrivalSeconds, DECEL, drive, DWELL, stopsAlong, type CarKind } from './transitMotion';
+import { arrivalSeconds, DECEL, drive, DWELL, shouldHoldTramDoors, stopsAlong, TRAM_HOLD_DIST, TRAM_HOLD_EXTRA_SECONDS, type CarKind } from './transitMotion';
 import { roadBoxes, roadTrack } from './laneShift';
 import { tramTrack } from './tramTrack';
 import { seenByCamera } from '../core/inView';
@@ -116,6 +116,10 @@ export interface Car {
   /** hráč řídí z kabiny: přední článek má v noci zhasnuté světlo, aby byla vidět trať */
   cabView?: boolean;
   dwell: number;
+  /** Tramvaj na této zastávce už jednou podržela dveře (zabrání opakovanému prodloužení). */
+  heldStop?: boolean;
+  /** Zbývající část extra podržení dveří (s), kterou lze zrušit při příjezdu dalšího vozu. */
+  heldExtra?: number;
   /** index další zastávky */
   next: number;
   mesh: THREE.Object3D;
@@ -248,6 +252,7 @@ export class Transit {
   /** odstupy vozů na společných zastávkách, souběhu linek a kříženích */
   readonly spacing = new TransitSpacing<Spaced>();
   private readonly vytonBridge = new VytonBridge<Car>((car) => this.spacing.has(car));
+  private prevPlayerPos: { x: number; z: number } | null = null;
   private readonly vytonZones = new WeakMap<Polyline, Zone | null>();
   /** uzavírka trati závodu: linky končí na poslední zastávce před ní */
   readonly closure = new EventClosure();
@@ -986,7 +991,7 @@ export class Transit {
       if (!v) continue;
       node.updateMatrix();
       batch.setMatrix(id, node.matrix);
-      const d = Math.hypot(node.position.x - cam.x, node.position.y - cam.y, node.position.z - cam.z);
+      const d = Math.sqrt((node.position.x - cam.x) ** 2 + (node.position.y - cam.y) ** 2 + (node.position.z - cam.z) ** 2);
       const farBody = far !== undefined && d > LOD_DIST.vehicles[0] * scale ? far : undefined;
       node.userData.detailedBody = farBody === undefined && d <= near * scale;
       const ride = node === this.seatNode && this.riding && !shell;
@@ -1264,9 +1269,18 @@ export class Transit {
       if (!active && (car.s === 0 || car.s >= L)) {
         car.speed = 0;
       } else if (car.dwell > 0) {
+        if (car.heldExtra && car.heldExtra > 0 && this.spacing.holding(car)) {
+          car.dwell = Math.max(0, car.dwell - car.heldExtra);
+          car.heldExtra = 0;
+        } else if (!car.heldStop && car.kind === 'tram' && !car.temp && !car.historic && car !== this.riding && car.dwell <= 3 && !titlePanorama && this.ctx.player.mode === 'foot') {
+          this.maybeHoldTramDoors(car, p, dt);
+        }
+        if (car.heldExtra && car.heldExtra > 0) car.heldExtra = Math.max(0, car.heldExtra - step);
         car.dwell -= step;
         if (car.dwell <= 0) {
           car.stoppedAt = -1;
+          car.heldStop = false;
+          car.heldExtra = 0;
           if (car === this.riding) this.departed(car);
         }
       } else {
@@ -1309,7 +1323,11 @@ export class Transit {
         const back = this.spacing.backs(car, step);
         if (back) { car.s -= back; car.speed = 0; this.place(car, p); continue; }
         const event = drive(car, step, hold, this.spacing.queued(car), limit);
-        if (event === 'stop' && car === this.riding) this.announce(car);
+        if (event === 'stop') {
+          car.heldStop = false;
+          car.heldExtra = 0;
+          if (car === this.riding) this.announce(car);
+        }
         else if (event === 'end') {
           // konec výřezu: lanovka a přívoz se otočí, ostatní začnou znovu, až bude na začátku trasy volno
           if (!active || (car !== this.riding && kind !== 'funicular' && kind !== 'ferry' && this.shown(car))) { car.s = L; car.speed = 0; continue; }
@@ -1326,6 +1344,7 @@ export class Transit {
     this.updateLockBoat();
     this.syncBodies();
     this.cruises.update(dt);
+    this.prevPlayerPos = { x: p.x, z: p.z };
     if (!titlePanorama && this.riding) this.updateRide(dt);
     else if (!titlePanorama && this.ctx.player.mode === 'foot') { this.offerBoarding(); this.offerInfo(); }
   }
@@ -1786,11 +1805,44 @@ export class Transit {
     }
   }
 
+  private maybeHoldTramDoors(car: Car, p: { x: number; z: number }, dt: number): void {
+    const pole = this.stopPolePos(car);
+    if (!pole) return;
+    const playerDist = Math.hypot(pole[0] - p.x, pole[1] - p.z);
+    if (playerDist > TRAM_HOLD_DIST) return;
+    const prev = this.prevPlayerPos;
+    const moved = prev ? Math.hypot(p.x - prev.x, p.z - prev.z) : 0;
+    const prevDist = prev ? Math.hypot(pole[0] - prev.x, pole[1] - prev.z) : playerDist;
+    const standingOrApproaching = moved <= 0.25 * Math.max(dt, 0.001) || playerDist < prevDist - 0.05 * Math.max(dt, 0.001);
+    if (!shouldHoldTramDoors({
+      kind: car.kind,
+      dwell: car.dwell,
+      heldThisStop: !!car.heldStop,
+      riding: car === this.riding,
+      playerOnFoot: this.ctx.player.mode === 'foot',
+      playerDist,
+      standingOrApproaching,
+      blockedBehind: this.spacing.holding(car),
+    })) return;
+    car.dwell += TRAM_HOLD_EXTRA_SECONDS;
+    car.heldStop = true;
+    car.heldExtra = TRAM_HOLD_EXTRA_SECONDS;
+  }
+
+  private stopPolePos(car: Car): [number, number] | null {
+    if (car.stoppedAt < 0 || car.stoppedAt >= car.line.stopS.length) return null;
+    const [tx, tz, th] = car.line.track.sample(car.line.stopS[car.stoppedAt]);
+    const [rx, rz] = rightOf(th);
+    const sx = tx + rx * STOP_SIDE, sz = tz + rz * STOP_SIDE;
+    const pole = this.poles.get(`${sx},${sz}`);
+    return pole ? [pole.x, pole.z] : [sx, sz];
+  }
+
   /** vzdálenost hráče k vozu (u soupravy, vlaku a dvojice tramvají k nejbližšímu bodu soupravy) */
   private distToCar(car: Car, x: number, z: number): number {
     if (!car.extra) return Math.hypot(car.mesh.position.x - x, car.mesh.position.z - z);
     let best = Infinity;
-    for (let s = car.s; s >= car.s - car.length; s -= 8) {
+    for (let s = car.s; s >= car.s - car.length; s -= 4) {
       const [tx, tz] = car.line.track.sample(s);
       best = Math.min(best, Math.hypot(tx - x, tz - z));
     }

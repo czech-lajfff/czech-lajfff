@@ -1,3 +1,4 @@
+import { passageDoors } from './passageDoor';
 import { roadsNearDoor } from './doorRoads';
 import { offerCatalogTower } from '../attractions/catalogTowers';
 import * as THREE from 'three';
@@ -38,7 +39,7 @@ import { galleryDesk, MuseumDesk } from './museumDesk';
 import { DOOR, DoorMarkers } from './doorMarker';
 import { outsideRoad } from '../city/rainCover';
 import { DOOR_STEP, doorsOfBuilding, nearestDrawnDoor, type DrawnDoor } from '../world/doorFronts';
-import { canReachPlaceDoor, canReachTower, CellSet, doorCandidates, thresholdAt, WALK_OUT, walksOut } from './placesDoor';
+import { canReachPlaceDoor, canReachTower, CellSet, doorCandidates, exteriorSideCandidates, thresholdAt, WALK_OUT, walksOut } from './placesDoor';
 
 /** číselný klíč buňky mřížky (souřadnice buněk 50 m jsou v rozsahu ±1000) */
 const cellKey = (gx: number, gz: number) => (gx + 32768) * 65536 + (gz + 32768);
@@ -221,7 +222,7 @@ export class Places {
     if (waiting) {
       let blocked = false;
       const needed = this.inReach(waiting);
-      for (const o of this.checks) if (Math.hypot(o.x - waiting.x, o.z - waiting.z) < GATE_REACH + ALIGN_REACH) {
+      for (const o of this.checks) if (Math.sqrt((o.x - waiting.x) ** 2 + (o.z - waiting.z) ** 2) < GATE_REACH + ALIGN_REACH) {
         blocked = true;
         // bez sousedů mimo dosah by čekající brána neskončila
         if (waiting.wanted) o.wanted = true;
@@ -269,6 +270,30 @@ export class Places {
    * Nakreslené dveře jdou první, u většiny vstupů se tak současné místo vůbec neprohledává.
    */
   private *findSpot(c: DoorCheck): Generator<void, Spot | null> {
+    if (!c.door.venue && !c.door.landmark) {
+      // Uliční vstup z OSM 11077640202, propojený s pěší cestou ve dvoře.
+      const [x, z] = c.id === 2824688153 ? toLocal(50.0880228, 14.3987228) : [c.x, c.z];
+      // POI ve Vršovické leží u společné zdi. Vstup patří k jižní fasádě domu,
+      // v němž bod leží, nikoli k náhodně bližší hraně souseda.
+      const building = c.id === 4184392618 && this.buildings.infosNear(x, z, 20)
+        .find(b => b.rec.id === 49731025 && pointInRing(x, z, b.rec.p));
+      const options = building
+        ? exteriorSideCandidates(building.rec.p, x, z, { offset: .7, maxCandidates: 100 }).filter(p => p.nz > .9)
+        : c.id === 2824688153 ? [{ x, z }] : c.door.type === 'boxing'
+        ? doorCandidates(c.s.p, x, z, { offset: .7, maxSides: 200, maxOutlineSamples: 600, outlineSpacing: 1 })
+          .sort((a,b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+        : this.passageOptions(c);
+      for (const p of options) {
+        yield;
+        if (!(yield* this.standsClear(p.x, p.z))) continue;
+        if (!(yield* walksOut(this.stand, p.x, p.z, this.ctx.collision.groundAt(p.x, p.z).y, this.courts, this.streets))) continue;
+        if (this.nearDoors(p.x, p.z).some(o => o !== c.door && Math.hypot(o.x - p.x, o.z - p.z) < DOOR_SPACING)) continue;
+        if (building) c.door.buildingId = building.rec.id;
+        else if ('id' in p && typeof p.id === 'number') c.door.buildingId = p.id;
+        c.door.name = null;
+        return p;
+      }
+    }
     const drawn = yield* this.drawnSpot(c, c.door);
     if (drawn) { c.aligned = true; return yield* this.sidewalk(c, drawn); }
     const spot = yield* this.reachableSpot(c);
@@ -277,6 +302,20 @@ export class Places {
     c.aligned ||= !!this.tileOfBuilding(c.s.id, c.door);
     const at = other ?? spot;
     return at && c.court !== 'waits' ? yield* this.sidewalk(c, at) : at;
+  }
+
+  private passageBuildings = new WeakMap<LoadedTile, LoadedTile['infos']>();
+
+  private passageOptions(c: DoorCheck): Spot[] {
+    const buildings = this.ctx.world.tilesNear(c.x, c.z, 80).flatMap(tile => {
+      let list = this.passageBuildings.get(tile);
+      if (!list) {
+        list = tile.infos.filter(b => b.passage);
+        this.passageBuildings.set(tile, list);
+      }
+      return list;
+    });
+    return passageDoors(c, buildings);
   }
 
   /** V uličce bez chodníku hledáme přístup podél fasády téhož domu. Vstup s volným
@@ -521,6 +560,7 @@ export class Places {
     const add = (x: number, z: number, place: DoorSource['place']) => { sources.push({ x, z, place, placed: place(grid) }); };
     for (const poi of pois) {
       if (DISTRICT_MUSEUM_POIS.has(poi.id)) continue;
+      if (poi.id === 14008416763) continue; // občerstvení v patře je uvnitř centra (mall.fastFood)
       if (poi.id === 6006888109) continue; // kavárna pod kupolí je už součástí sálu
       if (poi.id === 993541537) continue; // Veletržní palác má vlastní pokladnu.
       if (poi.id === SPANISH_SYNAGOGUE_MUSEUM_POI) continue;
@@ -540,8 +580,9 @@ export class Places {
           ? { id: poi.id, kind: poi.k, ...(rating && { stars: rating.stars, starsSource: rating.source }) } : undefined;
         const training = type === 'gym' || type === 'boxing';
         // POI leží uvnitř obrysu: umísti značku na průchozí stranu stěny.
-        const trainingDoor = training ? this.ctx.collision.freeSpot(s.x, s.z, .45, 12) : null;
-        if (training && !trainingDoor) return null;
+        const fixedTraining = training && poi.k !== 'boxing';
+        const trainingDoor = fixedTraining ? this.ctx.collision.freeSpot(s.x, s.z, .45, 12) : null;
+        if (fixedTraining && !trainingDoor) return null;
         // U nového apartmánu je uzel uvnitř obrysu domu; ke kódu i při odchodu musí jít stát venku.
         const apartmentDoor = poi.k === 'apartment' ? this.ctx.collision.freeSpot(poi.x, poi.z, .45, 14) : null;
         if (poi.k === 'apartment' && !apartmentDoor) return null;
@@ -727,6 +768,7 @@ export class Places {
     for (const d of near) {
       const dist = Math.hypot(d.x - p.x, d.z - p.z);
       if (dist >= DOOR.far) break;
+      if (this.placement.get(d)?.queued) continue;
       const thresholdY = thresholdAt(collision, d.x, d.z, p.y);
       this.doorMarkers.add(d.x, thresholdY, d.z, dist, this.drawnDoor(d));
       if (canReachPlaceDoor(dist, p.y, thresholdY)) {

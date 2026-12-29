@@ -71,7 +71,7 @@ try {
     await phone.getByRole('button', { name: 'Práce', exact: true }).click();
     const jobs = await phone.innerText();
     assert.match(jobs, /Nabídky práce/);
-    assert.doesNotMatch(jobs, /Rozdělaná mise/, 'bez rozdělané práce se sekce neukazuje');
+    assert.doesNotMatch(jobs, /Aktivní práce/, 'bez rozdělané práce se sekce neukazuje');
     await phone.locator('[data-a="courier"]').click();
     await phone.locator('[data-a="ap:courier:accept"]').first().click();
     assert.equal(await page.evaluate(() => window.game.missions.current.kind), 'courier');

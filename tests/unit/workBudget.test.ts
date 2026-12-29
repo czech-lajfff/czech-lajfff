@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBudget, CPU_TARGET, heavyStepOk, nextBaseCpu, nextPeriod, streamBudget, workLeft } from '../../src/core/workBudget';
+import { buildBudget, CPU_TARGET, heavyStepOk, nextBaseCpu, nextPeriod, runBudgetedSteps, streamBudget, workLeft } from '../../src/core/workBudget';
 
 describe('workBudget', () => {
   it('rychlý prohlížeč má plný rozpočet streamingu, pomalý menší, nejméně 1 ms', () => {
@@ -163,5 +163,39 @@ describe('workBudget: extrémní doby snímku', () => {
     for (let i = 0; i < 100; i++) b = nextBaseCpu(b, 10, 0);
     expect(b).toBeGreaterThan(9);
     expect(b).toBeLessThan(11);
+  });
+});
+
+describe('runBudgetedSteps', () => {
+  function prepare(cap: number) {
+    let time = 0, walkers = 0, cars = 0;
+    const callbacks: number[] = [], order: string[] = [];
+    while (walkers < 5 || cars < 3) {
+      const start = time;
+      runBudgetedSteps(() => {
+        if (walkers < 5) { order.push('chodec ' + ++walkers); time += 1; }
+        if (cars < 3) { order.push('auto ' + ++cars); time += 1; }
+        return walkers === 5 && cars === 3;
+      }, start, cap, () => time);
+      callbacks.push(time - start);
+    }
+    return {callbacks, order};
+  }
+  it('zachová pořadí a skončí po dokončení ve stejném stavu jako po jednom kroku', () => {
+    const single = prepare(0), batched = prepare(4);
+    expect(batched.order).toEqual(single.order);
+    expect(batched.callbacks).toEqual([4, 3, 1]);
+    expect(single.callbacks).toEqual([2, 2, 2, 1, 1]);
+  });
+  it('počítá spotřebovaný čas snímku a provede první krok i bez rezervy', () => {
+    let time = 7, calls = 0;
+    runBudgetedSteps(() => { calls++; time += 2; return false; }, 0, 8, () => time);
+    expect(calls).toBe(1);
+    expect(time).toBe(9);
+  });
+  it('omezí počet pokusů i při zastavené časomíře', () => {
+    let calls = 0;
+    runBudgetedSteps(() => { calls++; return false; }, 0, 8, () => 0);
+    expect(calls).toBe(8);
   });
 });

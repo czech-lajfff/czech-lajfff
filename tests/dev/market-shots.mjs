@@ -3,6 +3,7 @@
 //   [--quality=ultra|high] [--states=den,soumrak,noc,snih-den,snih-soumrak] [--snow=0.8 pokrývka] [--klid=4 simulované vteřiny před snímkem]
 //   [--obsluha=0,6,10: prodavači v těchto vteřinách obsluhy]; bez GPU PW_GL=mesa pod xvfb-run
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const date = arg('date', '2026-12-22'), out = pos[0] ?? `test-results/trh/${arg('quality', 'ultra')}`;
 const states = [{ label: 'den', date, hour: 12.5 }, { label: 'soumrak', date, hour: 16.3 }, { label: 'noc', date, hour: 19 },
@@ -62,8 +63,9 @@ await shootViews({
     // trh se v Ultra skládá po krocích, do té doby stojí běžný
     await page.waitForFunction(() => window.game.settings.quality !== 'ultra' || window.game.scene.getObjectByName('ultra-market'), null, { timeout: 180_000 });
     // skok hodin mezi stavy nechá sníh podle teploty odtát, pokrývka se proto nastaví až po něm
-    await page.evaluate(async (snow) => { await window.game.waitSim(0.1); if (snow) window.game.city.weather.snowCover = snow; }, state.snow ?? 0);
-    await page.evaluate((s) => window.game.waitSim(s), Number(arg('klid', '4')));
+    await waitForSim(page, 0.1, 30_000);
+    await page.evaluate((snow) => { if (snow) window.game.city.weather.snowCover = snow; }, state.snow ?? 0);
+    await waitForSim(page, Number(arg('klid', '4')), 60_000);
     // vějíře paprsků lamp hra počítá po snímcích
     await page.evaluate(() => { const g = window.game; for (let i = 0; i < 2; i++) g.city.lamps.updateLight(g.renderer, g.camera.position, true, 1e9); });
     if (state.beat !== undefined) {

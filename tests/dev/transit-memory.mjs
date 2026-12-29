@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { checkRenderer, describe, gameUrl, launchBrowser, soft } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -109,7 +110,7 @@ try {
       const g = window.game, w = g.world;
       return w.isAreaLoaded(x, z, w.loadRadius) && w.pendingApply === 0 && w.lodDone;
     }, spot, { timeout: 180_000 * T });
-    await page.evaluate((seconds) => window.game.waitSim(seconds), settle);
+    await waitForSim(page, settle, Math.max(30_000, (settle) * 6000) * T);
   };
 
   const snapshot = () => page.evaluate(() => {
@@ -228,7 +229,7 @@ try {
       const g = window.game;
       return !!g.metro.scene && !!g.metro.ride && g.player.mode === 'cutscene' && !g.fading;
     }, null, { timeout: 60_000 * T });
-    await page.evaluate(() => window.game.waitSim(0.15)); // scéna se vykreslí včetně instancovaných sítí
+    await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000) * T); // scéna se vykreslí včetně instancovaných sítí
     await page.evaluate(() => window.game.metro.update(60)); // dokončí cutscénu stejnou cestou jako čas
     await page.waitForFunction(() => {
       const g = window.game;
@@ -241,7 +242,7 @@ try {
       window.__i18n.setLanguage('en');
       window.__i18n.setLanguage('cs');
     });
-    await page.evaluate(() => window.game.waitSim(0.05));
+    await waitForSim(page, 0.05, Math.max(30_000, (0.05) * 6000) * T);
     const data = await snapshot();
     return { train, metro };
   };

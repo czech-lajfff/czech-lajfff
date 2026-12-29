@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VISITOR_ORIGINS, VISITOR_SHARE_TOTAL } from '../../src/data/visitorOrigins';
-import { advanceChat, captionPlace, chatTopics, chatWeather, chooseExchange, chooseVisitorOrigin, createChatGroup, touristProbability, type ChatContext } from '../../src/city/chatLogic';
+import { advanceChat, captionPlace, captionSideOf, chatTopics, chatWeather, chooseExchange, chooseVisitorOrigin, createChatGroup, touristProbability, type ChatContext } from '../../src/city/chatLogic';
 import { generatePerson, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { temperatureAt } from '../../src/city/weatherModel';
 
@@ -113,5 +113,55 @@ describe('místo titulku mimo panely', () => {
   it('kam se celý nevejde, tam není', () => {
     expect(captionPlace(box(100, 300, 160, 60), [box(0, 0, 360, 740)], view)).toBeNull();
     expect(captionPlace(box(0, 300, 400, 60), [], view)).toBeNull();
+  });
+  it('postavu nepřekryje: uhne vedle hlavy, i když panel tlačí titulek dolů', () => {
+    const clear = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
+      a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+    const speaker = box(150, 300, 60, 180);
+    const overHead = box(110, 250, 140, 90);
+    const beside = captionPlace(overHead, [], view, 6, speaker);
+    expect(beside).not.toBeNull();
+    expect(clear(box(overHead.left + beside!.dx, overHead.top + beside!.dy, 140, 90), speaker)).toBe(true);
+    const panel = box(12, 80, 200, 150);
+    const underPanel = box(110, 200, 140, 90);
+    const moved = captionPlace(underPanel, [panel], view, 6, speaker);
+    expect(moved).not.toBeNull();
+    const placed = box(underPanel.left + moved!.dx, underPanel.top + moved!.dy, 140, 90);
+    expect(clear(placed, panel)).toBe(true);
+    expect(clear(placed, speaker)).toBe(true);
+  });
+  it('hráče nepřekryje, i když mluvčí stojí před ním', () => {
+    const clear = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
+      a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+    const speaker = box(168, 210, 36, 90);
+    const player = box(140, 280, 80, 220);
+    const overHead = box(118, 250, 140, 90);
+    const moved = captionPlace(overHead, [], view, 6, speaker, player);
+    expect(moved).not.toBeNull();
+    const placedBox = box(overHead.left + moved!.dx, overHead.top + moved!.dy, 140, 90);
+    expect(clear(placedBox, speaker)).toBe(true);
+    expect(clear(placedBox, player)).toBe(true);
+  });
+  it('během věty drží stranu, dokud současná nezakryje hlavu', () => {
+    const wide = { width: 800, height: 360 };
+    const at = (b: ReturnType<typeof box>, speaker: ReturnType<typeof box>, prefer?: 'left' | 'right' | null) => {
+      const move = captionPlace(b, [], wide, 6, speaker, null, prefer);
+      return move && box(b.left + move.dx, b.top + move.dy, b.right - b.left, b.bottom - b.top);
+    };
+    const nearEdge = box(640, 140, 40, 160);
+    const overEdge = box(560, 80, 140, 70);
+    const first = at(overEdge, nearEdge);
+    expect(first).not.toBeNull();
+    expect(captionSideOf(first!, nearEdge)).toBe('left');
+    const stepped = box(600, 140, 40, 160);
+    const overStepped = box(520, 80, 140, 70);
+    const jumped = at(overStepped, stepped);
+    expect(captionSideOf(jumped!, stepped)).toBe('right');
+    const held = at(overStepped, stepped, 'left');
+    expect(captionSideOf(held!, stepped)).toBe('left');
+    const blocked = captionPlace(overStepped, [box(0, 60, 460, 200)], wide, 6, stepped, null, 'left');
+    expect(blocked).not.toBeNull();
+    const switched = box(overStepped.left + blocked!.dx, overStepped.top + blocked!.dy, 140, 70);
+    expect(captionSideOf(switched, stepped)).toBe('right');
   });
 });

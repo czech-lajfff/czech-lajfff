@@ -36,7 +36,7 @@ export function installKeyboardNavigation(): void {
     const current = document.activeElement as HTMLElement;
     const i = items.indexOf(current);
     // Šipky v nativním formulářovém prvku mění hodnotu, nikoliv fokus.
-    if (e.key !== 'Tab' && current.matches('input, select, textarea')) return;
+    if (e.key !== 'Tab' && current?.matches('input, select, textarea')) return;
     const step = e.shiftKey || e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
     if (e.key === 'Tab' && i >= 0 && i + step >= 0 && i + step < items.length) return;
     e.preventDefault();

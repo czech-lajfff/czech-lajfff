@@ -12,7 +12,7 @@ import { SCREEN_DOOR } from '../../lodDither';
 import { nightOnly, withNightVariant } from '../../nightVariant';
 import { FENCE_SHADE } from '../../maiselFence';
 import { GLASS_GLSL } from '../../windowGlass';
-import { CASTLE_OFF_GLSL, SKYLINE_VERTEX, FAR_FLOOD_GLSL, FLOOD_COLOR, GABLE_GLSL, LAMP_FALL_GLSL, NIGHT_PAINT_GLSL, UPLIGHT_GLSL, WARM_PLASTER_GLSL, floodUniforms } from '../../floodlight';
+import { CASTLE_OFF_GLSL, SKYLINE_VERTEX, FAR_FLOOD_GLSL, FLOOD_COLOR, GABLE_GLSL, LAMP_FALL_GLSL, NIGHT_PAINT_GLSL, STATUE_LAMP_GLSL, UPLIGHT_GLSL, WARM_PLASTER_GLSL, floodUniforms } from '../../floodlight';
 import { duskUniform, lateUniform } from '../../../render/ultraLight';
 import { uPaneRough } from '../../../render/displaySpace';
 import { surfaceUniforms } from '../../surfaceWeather';
@@ -480,8 +480,9 @@ export interface StoneMaterial { material: THREE.MeshStandardMaterial; door: { v
  * `flood` = podíl nočního nasvícení reflektory (sochy na mostě jsou siluety, svítí na ně jen lucerny)
  * `farFlood` = reflektory z dálky (Hrad): jas s výškou ubývá pomalu (1,1 u paty, nahoře polovina hodnoty) a svislé stěny mají z lamp stálý malý díl;
  * 'street' = památka bez reflektorů, lampy ji osvětlí jen u země jako ostatní domy; 'gable' = navíc slabší reflektor na východní štít
+ * `statueLamp` = sochy Karlova mostu: totéž světlo luceren jako u běžné dávky (floodlight.ts), ne obecné světlo předmětů
  */
-export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farFlood: boolean | number | 'street' | 'gable' = 0): StoneMaterial {
+export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farFlood: boolean | number | 'street' | 'gable' = 0, statueLamp = false): StoneMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   const door = { value: 0 }, flood = { value: base }, share = { value: floodShare }, far = { value: farFlood === 'street' ? -1 : farFlood === 'gable' ? -2 : Number(farFlood) }, lit = { value: LIT_LOW };
   withNightVariant(m);
@@ -495,10 +496,10 @@ export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farF
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>${VERTEX}${nightOnly(SKYLINE_VERTEX)}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z; vNoFlood = aKind.w; vSkyline = skylineGain(vStoneP.xz, length(mvPosition.xyz));')}`);
+  vSurf = aSurf; vKind = vec4(aKind.xyz, atan(modelMatrix[0].z, modelMatrix[0].x)); vTex = aTex; vStoneP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStoneN = mat3(modelMatrix) * objectNormal;${nightOnly('vLampL *= 1.0 - aKind.z; vNoFlood = aKind.w; vSkyline = skylineGain(vStoneP.xz, length(mvPosition.xyz)); vSkyline *= cathedralNaveShade(vStoneP, normalize(vStoneN).y, length(mvPosition.xyz));')}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>${FRAGMENT}${nightOnly(`varying float vSkyline; varying vec3 vFloodTint; uniform float uFloodNight; uniform vec2 uFloodUltra; uniform float uFloodBase; uniform float uFloodShare; uniform float uFloodFar; uniform vec3 uFloodHackColor; uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn; uniform float uLate; uniform float uDusk; uniform float uLit;${UPLIGHT_GLSL}${GABLE_GLSL}${LAMP_FALL_GLSL}${FAR_FLOOD_GLSL}${CASTLE_OFF_GLSL}${WARM_PLASTER_GLSL}${NIGHT_PAINT_GLSL}
-${lampFragmentGlsl()}`)}`)
+${lampFragmentGlsl()}${statueLamp ? '\n' + STATUE_LAMP_GLSL : ''}`)}`)
       .replace('void main() {', `void main() {\nfloat vLodDoor = uDoor;\n${SCREEN_DOOR}`)
       .replace('#include <map_fragment>', SURFACE)
       .replace('#include <color_fragment>', '')
@@ -563,14 +564,17 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
    reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, mirrorWall * e * RECIPROCAL_PI * mirrorF, stoneMirror);
  }`);
   };
-  m.customProgramCacheKey = () => 'ultra-landmark';
+  m.customProgramCacheKey = () => statueLamp ? 'ultra-landmark-statue' : 'ultra-landmark';
   applyLampLight(m, 'object');
   // lampy osvětlí patu stavby, ne štít v patnácti metrech; sochy na mostě stojí mezi lucernami a útlum nemají
   // Hrad stojí na svahu a výšku nad dlažbou nezná: jeho svislé stěny mají z lamp stálý díl, jinak nad každou svítí pruh až k římse
   const lamps = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     lamps.call(m, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('totalEmissiveRadiance += diffuseColor.rgb * vLampL;', `float stoneLamp = vNoFlood > 0.5 ? 1.0 : uFloodFar > 0.5 ? mix(0.3, 1.0, smoothstep(0.3, 0.8, vStoneN.y)) : uFloodShare < 0.99 && uFloodFar > -0.5 ? 1.0 : lampFall(vStoneP.y - uFloodBase, diffuseColor.rgb, vStoneN.y) * mix(0.5, 1.0, stoneAo);
+    sh.fragmentShader = sh.fragmentShader.replace('totalEmissiveRadiance += diffuseColor.rgb * vLampL;', statueLamp
+      ? `float stoneLamp = 1.0;
+  if (uLampK.x + uLampK.y > 0.001) totalEmissiveRadiance += statueLampGlow(diffuseColor.rgb, vStoneN, vStoneP.xz) * uFloodNight;`
+      : `float stoneLamp = vNoFlood > 0.5 ? 1.0 : uFloodFar > 0.5 ? mix(0.3, 1.0, smoothstep(0.3, 0.8, vStoneN.y)) : uFloodShare < 0.99 && uFloodFar > -0.5 ? 1.0 : lampFall(vStoneP.y - uFloodBase, diffuseColor.rgb, vStoneN.y) * mix(0.5, 1.0, stoneAo);
   totalEmissiveRadiance += diffuseColor.rgb * vLampL * warmPlaster(diffuseColor.rgb) * stoneLamp;`);
   };
   return { material: m, door, lit };

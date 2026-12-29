@@ -246,9 +246,9 @@ export class GodMode {
       <section class="god-world-settings" aria-labelledby="god-world-heading">
         <h3 id="god-world-heading">${t('god.world')}</h3>
         <label class="god-density"><span>${t('god.trafficDensity')} <output id="god-traffic-value">${this.trafficDensityPct} %</output></span>
-          <input id="god-traffic-density" type="range" min="0" max="${maxDensity}" step="10" value="${this.trafficDensityPct}" aria-label="${t('god.trafficDensity')}"></label>
+          <input id="god-traffic-density" type="range" min="0" max="${maxDensity}" step="10" value="${this.trafficDensityPct}" aria-label="${t('god.trafficDensity')}" aria-valuetext="${this.trafficDensityPct} %"></label>
         <label class="god-density"><span>${t('god.pedestrianDensity')} <output id="god-pedestrian-value">${this.pedestrianDensityPct} %</output></span>
-          <input id="god-pedestrian-density" type="range" min="0" max="${maxDensity}" step="10" value="${this.pedestrianDensityPct}" aria-label="${t('god.pedestrianDensity')}"></label>
+          <input id="god-pedestrian-density" type="range" min="0" max="${maxDensity}" step="10" value="${this.pedestrianDensityPct}" aria-label="${t('god.pedestrianDensity')}" aria-valuetext="${this.pedestrianDensityPct} %"></label>
         <p class="god-limit" id="god-density-limit">${t('god.densityLimit', { quality, percent: maxDensity, cars: g.roads.traffic.maxCars, pedestrians: g.peds.densityLimit })}</p>
         <label><input id="god-green-wave" type="checkbox" ${this.greenWave ? 'checked' : ''}>${t('god.greenWave')}</label>
         <p class="god-limit">${t('god.greenWaveInfo', { speed: 50 })}</p>
@@ -263,7 +263,7 @@ export class GodMode {
         <optgroup label="${t('god.carCatalog')}">${GOD_CAR_BODIES.map(body => `<option value="body:${body}">${t(`god.body.${body}`)}</option>`).join('')}</optgroup>
         <optgroup label="${t('god.otherVehicles')}">${GOD_SPECIAL_VEHICLES.map(kind => `<option value="${kind}">${t(`veh.${kind}`)}</option>`).join('')}</optgroup>
       </select></label> <button id="god-summon">${t('god.summon')}</button></fieldset>
-      <p>${t('god.map')}</p><canvas width="460" height="340"></canvas>
+      <p>${t('god.map')}</p><canvas width="460" height="340" role="img" aria-label="${t('god.map')}"></canvas>
       <p><select id="god-place" aria-label="${t('god.place')}"></select> <button id="god-go">${t('god.place')}</button>
       <button id="god-back" ${this.previous ? '' : 'disabled'}>${t('god.back')}</button></p>
       <output id="god-status" role="status"></output><p><button id="god-cancel" hidden>${t('god.cancel')}</button>
@@ -277,12 +277,14 @@ export class GodMode {
       this.trafficDensityPct = trafficDensity.valueAsNumber;
       this.g.roads.traffic.setGodDensity(this.trafficDensityPct / 100);
       this.panel.querySelector<HTMLOutputElement>('#god-traffic-value')!.value = `${this.trafficDensityPct} %`;
+      trafficDensity.setAttribute('aria-valuetext', `${this.trafficDensityPct} %`);
     };
     pedestrianDensity.oninput = () => {
       this.pedestrianDensityPct = pedestrianDensity.valueAsNumber;
       const base = Math.max(0, Math.min(1, g.graphics.pedDensity));
       g.peds.density = base * this.pedestrianDensityPct / 100;
       this.panel.querySelector<HTMLOutputElement>('#god-pedestrian-value')!.value = `${this.pedestrianDensityPct} %`;
+      pedestrianDensity.setAttribute('aria-valuetext', `${this.pedestrianDensityPct} %`);
     };
     el('green-wave').onchange = () => { this.greenWave = el('green-wave').checked; g.roads.traffic.setGreenWave(this.greenWave); };
     el('transit-enabled').onchange = () => { this.transitEnabled = el('transit-enabled').checked; g.transitSys.setEnabled(this.transitEnabled); };

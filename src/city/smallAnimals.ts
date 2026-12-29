@@ -231,6 +231,7 @@ export class SmallAnimals {
     return site;
   }
   addChunk(key: string, buildings: BuildingRec[], areas: AreaRec[] = [], trees?: TreeArrays | null) {
+    this.removeChunk(key);
     const [tx, tz] = key.split(',').map(Number);
     const tileSeed = Math.imul(tx | 0, 73856093) ^ Math.imul(tz | 0, 19349663) ^ 0x739c;
     for (const [x, z] of SQUIRREL_PARKS) {

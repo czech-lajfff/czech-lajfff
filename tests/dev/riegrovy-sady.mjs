@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // ID, poloha očí (lat/lon), azimut od severu (°), sklon dolů (°), výška nad terénem (m).
 const views = [
@@ -73,7 +74,7 @@ try {
         const { missing, total } = g.world.missingAround(p.x, p.z);
         return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading && !g.detail.busy;
       }, null, { timeout: 60000 * T });
-      await page.evaluate(() => window.game.waitSim(0.7));
+      await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
       const sample = await page.evaluate(({ sampleX, sampleZ, baseline }) => {
         const g = window.game, r = g.renderer, p = g.camera.position;
         const dir = g.camera.getWorldDirection(p.clone());

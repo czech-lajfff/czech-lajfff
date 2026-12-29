@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeView, fitLabel, labelSpot, levelFor, MAX_LEVEL, MIN_LEVEL, overlaps, parentTile, placeLabel, placeTargetLabel, quietSpotChecks, tilesIn, type LabelBox, type MapView } from './mapGrid';
+import { easeView, fitLabel, labelSpot, levelFor, MAX_LEVEL, MIN_LEVEL, miniView, overlaps, parentTile, placeLabel, placeTargetLabel, quietSpotChecks, tileMetres, tilesIn, type LabelBox, type MapView } from './mapGrid';
 
 const world = { minX: -6000, minZ: -5400, maxX: 6140, maxZ: 5990 };
 describe('dlaždice mapy', () => {
@@ -16,6 +16,22 @@ describe('dlaždice mapy', () => {
     expect(tilesIn({ minX: 9000, minZ: 0, maxX: 9900, maxZ: 900 }, 0, world)).toHaveLength(0);
   });
   it('rodič záporných dlaždic', () => expect(parentTile({ level: 0, i: -1, j: -3 })).toEqual({ level: 1, i: -1, j: -2 }));
+  it('výřez minimapy pokryjí dlaždice při běžné, větší, 200% i telefonní šířce', () => {
+    const x = 28.94, z = 2.54, reach = 130;
+    const view = miniView(x, z, reach);
+    // šířka plátna mění jen měřítko; poloměr výřezu zůstává 130 m
+    for (const size of [92, 116, 208, 261, 416]) {
+      for (const dpr of [1, 2]) {
+        const level = levelFor(size / 260 * dpr), tiles = tilesIn(view, level, world), m = tileMetres(level);
+        for (let n = 0; n < 24; n++) {
+          const ang = n / 24 * Math.PI * 2;
+          const px = x + Math.cos(ang) * reach * .999, pz = z + Math.sin(ang) * reach * .999;
+          expect(tiles.some(t => px >= t.i * m && px < (t.i + 1) * m && pz >= t.j * m && pz < (t.j + 1) * m), `${size} px, dpr ${dpr}`).toBe(true);
+        }
+        expect(tiles.some(t => x >= t.i * m && x < (t.i + 1) * m && z >= t.j * m && z < (t.j + 1) * m)).toBe(true);
+      }
+    }
+  });
 });
 describe('plynulé přiblížení', () => {
   it('dojede do cíle a bod pod kurzorem nehne', () => {

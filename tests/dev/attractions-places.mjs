@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { page, ev, shot, ok, T, wait, until, go, press, notes, clearNotes, want, finish } from '../lib/attractions.mjs';
+import { page, ev, evAsync, shot, ok, T, wait, until, go, press, notes, clearNotes, want, finish } from '../lib/attractions.mjs';
 
 // ---------- Zoo ----------
 if (want('zoo')) {
@@ -24,15 +24,18 @@ await wait(2500);
 const zooInfo = await ev(() => ({ animals: window.game.attractions.zoo.animalCount(), inside: window.game.player.pos.x }));
 ok('zoo: zvířata postavená', zooInfo.animals >= 40, `${zooInfo.animals} zvířat`);
 // vyfotit nejbližší zvíře
-const photo = await ev(async () => {
-  const g = window.game, z = g.attractions.zoo;
-  const an = z.animals.slice().sort((a, b) => Math.hypot(a.x - g.player.pos.x, a.z - g.player.pos.z) - Math.hypot(b.x - g.player.pos.x, b.z - g.player.pos.z))[0];
-  g.rig.yaw = Math.atan2(an.x - g.player.pos.x, an.z - g.player.pos.z);
-  g.rig.pitch = 0.05;
-  await new Promise((r) => setTimeout(r, 400));
-  g.camera.lookAt(an.x, g.collision.groundAt(an.x, an.z).y + 1, an.z);
-  g.photo.shoot();
-  return { sp: an.sp, pass: [...z.pass] };
+const photo = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    const g = window.game, z = g.attractions.zoo;
+    const an = z.animals.slice().sort((a, b) => Math.hypot(a.x - g.player.pos.x, a.z - g.player.pos.z) - Math.hypot(b.x - g.player.pos.x, b.z - g.player.pos.z))[0];
+    g.rig.yaw = Math.atan2(an.x - g.player.pos.x, an.z - g.player.pos.z);
+    g.rig.pitch = 0.05;
+    await new Promise((r) => setTimeout(r, 400));
+    g.camera.lookAt(an.x, g.collision.groundAt(an.x, an.z).y + 1, an.z);
+    g.photo.shoot();
+    window.__pageJob.ok(id, { sp: an.sp, pass: [...z.pass] });
+  })().catch((error) => window.__pageJob.fail(id, error));
 });
 ok('zoo: fotopas Zoo', photo.pass.length >= 1, JSON.stringify(photo));
 await wait(800);
@@ -77,13 +80,16 @@ await ev(() => { window.game.rig.firstPerson = false; });
 // ---------- Zlatá ulička ----------
 if (want('zlata')) {
 // vchod do Zlaté uličky (bod z OSM), počkat na dlaždice, pak k vchodu
-const door = await ev(async () => {
-  const g = window.game;
-  const { toLocal } = await import('/src/geo/proj.ts');
-  g.time.setDate(2026, 12, 1); g.time.seconds = 11 * 3600;
-  const [x, z] = toLocal(50.09206, 14.40427);
-  g.player.spawn(x + 3, z + 3);
-  return { x, z };
+const door = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    const g = window.game;
+    const { toLocal } = await import('/src/geo/proj.ts');
+    g.time.setDate(2026, 12, 1); g.time.seconds = 11 * 3600;
+    const [x, z] = toLocal(50.09206, 14.40427);
+    g.player.spawn(x + 3, z + 3);
+    window.__pageJob.ok(id, { x, z });
+  })().catch((error) => window.__pageJob.fail(id, error));
 });
 await until((d) => window.game.world.isAreaLoaded(d.x, d.z, 60), door, 60000);
 await wait(1200);
@@ -117,12 +123,16 @@ for (const [type, name] of [['ntm', 'Národní technické muzeum'], ['strahov', 
 
 // ---------- Lennonova zeď ----------
 if (want('lennon')) {
-await ev(async () => {
-  const g = window.game;
-  const { toLocal } = await import('/src/geo/proj.ts');
-  const [x, z] = toLocal(50.0864, 14.40685);
-  g.time.seconds = 13 * 3600;
-  g.player.spawn(x, z);
+await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    const g = window.game;
+    const { toLocal } = await import('/src/geo/proj.ts');
+    const [x, z] = toLocal(50.0864, 14.40685);
+    g.time.seconds = 13 * 3600;
+    g.player.spawn(x, z);
+    window.__pageJob.ok(id, true);
+  })().catch((error) => window.__pageJob.fail(id, error));
 });
 await until(() => window.game.attractions.lennon.built, null, 60000);
 const panel = await ev(() => { const p = window.game.attractions.lennon.panel; return { x: p.x, z: p.z }; });

@@ -125,6 +125,7 @@ export class Pigeons {
   private add(key: string, site: Site) { this.sites.add(key, site, site.x, site.z); }
 
   addChunk(key: string, areas: AreaRec[], roads: RoadRec[]) {
+    this.removeChunk(key);
     for (const r of roads) {
       if (!r.bridge || (r.t !== 'footway' && r.t !== 'pedestrian') || r.name === 'Karlův most') continue;
       // Lávky: jen dost dlouhý přímý úsek. Plochy pro dosednutí tvoří úzký pás podél osy.

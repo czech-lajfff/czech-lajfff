@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const day = [2026, 10, 2];
 const url = gameUrl();
@@ -78,7 +79,7 @@ try {
         .some(s => s.inst.some(i => i && i.batch.mesh.getVisibleAt(i.id))));
       return ready && w.stats.farMs > 0 && w.isAreaLoaded(x, z, 600) && w.pendingApply === 0 && w.lodPending === 0 && !g.terrain.uploading;
     }, [key, label, baseline], { timeout: 60_000 * T });
-    await page.evaluate(() => window.game.waitSim(0.65));
+    await waitForSim(page, 0.65, Math.max(30_000, (0.65) * 6000));
     const metrics = await page.evaluate(() => {
       const g = window.game, r = g.renderer;
       r.setAnimationLoop(null);

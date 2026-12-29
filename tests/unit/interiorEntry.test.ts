@@ -94,7 +94,10 @@ describe('vstup do interiéru a odchod z něj', () => {
     expect(onChange).not.toHaveBeenCalled();
     enter('a', room().builder);
     await settle();
-    await rooms.exit();
+    const first = rooms.exit();
+    const second = rooms.exit();
+    expect(second).toBe(first);
+    await Promise.all([first, second]);
     await rooms.exit();
     expect(player.collision).toBe(city);
     expect(rig.collision).toBe(city);

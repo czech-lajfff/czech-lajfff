@@ -49,6 +49,22 @@ export function workLeft(baseCpu: number, streamed: number, max: number): number
   return Math.max(0.5, Math.min(max, CPU_TARGET - baseCpu - streamed));
 }
 
+/** Nedělitelná dávka má zaručený první krok. Další musí mít rezervu pro dosud nejdražší krok. */
+export function runBudgetedSteps(step: () => boolean, frameStart: number, capMs: number, now = () => performance.now()): void {
+  let at = now();
+  const elapsed = at - frameStart;
+  const end = Math.min(frameStart + capMs, at + workLeft(elapsed, 0, capMs));
+  let reserve = 0.25;
+  // Dává smysl i bez hotových vstupních dat nebo s hrubým rozlišením časovače.
+  for (let i = 0; i < 8; i++) {
+    if (step()) return;
+    const after = now();
+    reserve = Math.max(reserve, after - at);
+    if (after + reserve > end) return;
+    at = after;
+  }
+}
+
 /** klouzavý průměr CPU snímku bez streamingu */
 export function nextBaseCpu(prev: number, cpu: number, streamed: number): number {
   return prev * 0.9 + Math.max(0, cpu - streamed) * 0.1;

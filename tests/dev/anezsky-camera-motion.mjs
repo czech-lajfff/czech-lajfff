@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 const out = opt('out') ?? 'test-results/anezsky-motion';
@@ -266,7 +267,7 @@ try {
     return g.world.isAreaLoaded(135, -561, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
       g.buildings.tiles.get('0,-2')?.meshes.some(m => m.visible) && !g.terrain.uploading;
   });
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   const { rows, shots } = JSON.parse(await page.evaluate(measure, bytes ? JSON.parse(bytes) : null));
   const prefix = out + '/' + engine;
   writeFileSync(prefix + '.jsonl', rows.map(r => JSON.stringify(r) + '\n').join(''));

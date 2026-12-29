@@ -27,6 +27,8 @@ export class UltraRiver {
   readonly marks: RiverMarks;
   private readonly waves = new WaveField();
   private readonly glitter = new LampGlitter();
+  private readonly depthMap: THREE.DataTexture;
+  private readonly foam: THREE.DataTexture;
   private readonly material: THREE.ShaderMaterial;
   private readonly uniforms: Record<string, THREE.IUniform>;
   private saved: Pick<THREE.Mesh, 'material' | 'receiveShadow' | 'onBeforeRender' | 'onAfterRender'> | null = null;
@@ -49,11 +51,11 @@ export class UltraRiver {
 
   constructor(private ctx: UltraWaterContext) {
     const { water, terrain, bridges } = ctx, depth = riverDepth(terrain.water, (x, z) => terrain.floorAt(x, z), (x, z) => terrain.quayAt(x, z), (x, z) => terrain.charlesWaterCut(x, z));
-    const depthMap = new THREE.DataTexture(depth.data, depth.width, depth.height, THREE.RedFormat);
+    const depthMap = this.depthMap = new THREE.DataTexture(depth.data, depth.width, depth.height, THREE.RedFormat);
     depthMap.minFilter = depthMap.magFilter = THREE.LinearFilter;
     depthMap.unpackAlignment = 1;
     depthMap.needsUpdate = true;
-    const foam = new THREE.DataTexture(foamPattern(), FOAM_SIZE, FOAM_SIZE, THREE.RedFormat);
+    const foam = this.foam = new THREE.DataTexture(foamPattern(), FOAM_SIZE, FOAM_SIZE, THREE.RedFormat);
     foam.wrapS = foam.wrapT = THREE.RepeatWrapping;
     foam.minFilter = THREE.LinearMipmapLinearFilter;
     foam.magFilter = THREE.LinearFilter;
@@ -88,6 +90,9 @@ export class UltraRiver {
 
   install(): void {
     if (this.saved) return;
+    if (this.depthMap) this.depthMap.needsUpdate = true;
+    if (this.foam) this.foam.needsUpdate = true;
+    if (this.glitter) this.glitter.texture.needsUpdate = true;
     const { mesh } = this.ctx.water;
     this.saved = { material: mesh.material, receiveShadow: mesh.receiveShadow, onBeforeRender: mesh.onBeforeRender, onAfterRender: mesh.onAfterRender };
     mesh.material = this.material;
@@ -113,6 +118,9 @@ export class UltraRiver {
     // vypnutá voda (i úsporným základem režimu Auto) na kartě nic nedrží
     this.waves.release();
     this.marks.release();
+    this.depthMap?.dispose();
+    this.foam?.dispose();
+    this.glitter?.texture.dispose();
   }
 
   /**

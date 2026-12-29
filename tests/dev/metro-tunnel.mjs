@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { gameUrl, launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results';
 mkdirSync(out, { recursive: true });
@@ -155,7 +156,7 @@ try {
   await capture('metro-odjezd');
   await capture('metro-linka-A');
 
-  await page.evaluate(async ({ seconds }) => window.game.waitSim(seconds), { seconds: Math.max(0.1, start.duration * 0.4 - start.elapsed - 0.15) });
+  await waitForSim(page, Math.max(0.1, start.duration * 0.4 - start.elapsed - 0.15), 60_000);
   const middle = await sceneState();
   assert.ok(middle.camera[2] < start.camera[2] - start.distance * 0.35, `kamera neprojela tunelem: ${start.camera[2]} → ${middle.camera[2]}`);
   assert.ok(Math.abs((middle.carriage[2] - start.carriage[2]) - (middle.camera[2] - start.camera[2])) < 0.03, 'skupina vozu se neposouvá spolu s kamerou');
@@ -164,7 +165,7 @@ try {
   await capture('metro-tunel-z-okna');
 
   const stationProgress = start.duration * 0.86;
-  await page.evaluate(async (seconds) => window.game.waitSim(seconds), Math.max(0.1, stationProgress - middle.elapsed - 0.2));
+  await waitForSim(page, Math.max(0.1, stationProgress - middle.elapsed - 0.2), 60_000);
   const approach = await sceneState();
   await checkBudget(approach);
   const stationLuma = await capture('metro-vjezd-do-stanice');
@@ -184,7 +185,7 @@ try {
   assert.ok(approach.sections.columns.every(({ x, z }) =>
     approach.sections.stations.some(([a, b]) => z >= a && z <= b) && Math.abs(x) < 5.06),
   'sloup stojí za stěnou nebo mimo nástupiště');
-  await page.evaluate(async (seconds) => window.game.waitSim(seconds), Math.max(0.1, start.duration - approach.elapsed + 0.2));
+  await waitForSim(page, Math.max(0.1, start.duration - approach.elapsed + 0.2), 60_000);
   await page.waitForFunction(() => window.game.player.mode === 'foot' && !window.game.metro.scene, null, { timeout: 60_000 });
   assert.equal(await page.evaluate(() => window.game.metro.passengerPeople.count), 0, 'po jízdě zůstali cestující v dávce');
   assert.equal(await page.evaluate(() => window.__metroTunnelGeometryDisposed), true, 'geometrie tubusu se po jízdě neuvolnila');
@@ -209,7 +210,7 @@ try {
     assert.ok(state.passengers >= 6, `ve voze linky ${line} chybí cestující`);
     await checkBudget(state);
     await capture(`metro-linka-${line}`);
-    await page.evaluate(async (seconds) => window.game.waitSim(seconds), state.duration + 0.2);
+    await waitForSim(page, state.duration + 0.2, 60_000);
     await page.waitForFunction(() => window.game.player.mode === 'foot' && !window.game.metro.scene, null, { timeout: 60_000 });
   }
 

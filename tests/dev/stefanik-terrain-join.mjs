@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const changed = process.argv.includes('--b');
 assert.notEqual(changed, process.argv.includes('--a'), 'Vyber kopii --a nebo --b podle docs/IPR-STEFANIK-TEREN.md');
@@ -257,7 +258,7 @@ async function run(outage) {
       const g = window.game;
       g.rig.update = () => { g.camera.position.set(x, y, z); g.camera.lookAt(a, b, c); };
     }, view);
-    await page.evaluate(() => window.game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     if (!outage) await page.screenshot({ path: out + '/' + name + '.png' });
     const { images, ...m } = await page.evaluate(measure, !outage);
     images.forEach((data, i) => writeFileSync(out + '/' + name + '-' + ['jih', 'sever', 'kamera'][i] + '.png', Buffer.from(data, 'base64')));

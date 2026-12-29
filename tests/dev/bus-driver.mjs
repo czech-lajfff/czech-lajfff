@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser({longRun:true});
 try {
@@ -45,7 +46,7 @@ try {
         return [...g.stopPeople.active.values()].some(a => a.car === g.transitSys.controlledRoadVehicle);
       });
       await page.keyboard.down(bindings.KeyW);
-      await page.evaluate(() => window.game.waitSim(.3));
+      await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
       await page.keyboard.up(bindings.KeyW);
       assert.equal(await page.evaluate(() => window.game.transitSys.controlledRoadVehicle.speed),0);
     }

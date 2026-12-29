@@ -1073,6 +1073,12 @@ export class Buildings {
         });
       },
       remove: () => { this.useMaterials(plain); this.dress(null); },
+      unload: (kit) => {
+        (kit.uniforms.uSurfA.value as THREE.Texture).dispose();
+        (kit.uniforms.uSurfB.value as THREE.Texture).dispose();
+        if (!ultra) return;
+        ultra.material.dispose(); ultra.fading.dispose(); ultra = undefined;
+      },
     });
   }
 

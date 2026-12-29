@@ -38,6 +38,7 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
     name, part: 'ground', load,
     apply: (p) => { patch = p; void warm().then((ok) => { if (ok && ultraMode.has('ground')) toggle(true); }); },
     remove: () => toggle(false),
+    unload: () => { patch = null; toggle(false); void loadLate(() => import('./ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy mostů se nepodařilo uvolnit.', error); }); },
   });
 }
 

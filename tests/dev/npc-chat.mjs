@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { clearWeather } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const url = process.env.GAME_URL ?? 'http://localhost:5173/', shots = process.env.NPC_CHAT_SHOTS;
 const ultra = process.env.NPC_CHAT_ULTRA === '1';
@@ -74,7 +75,7 @@ try {
   // u začátku (ulička u náměstí) chodí do 40 m jen pár lidí, řeči se poslouchají přímo na Staroměstském náměstí
   await page.evaluate(() => game.player.spawn(8, 8, 0));
   for (let i = 0; ; i++) {
-    await page.evaluate(() => game.waitSim(3));
+    await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
     const state = await page.evaluate(() => ({ people: game.peds.list.length, groups: new Set(game.peds.list.map((p) => p.group).filter(Boolean)).size,
       talks: game.peds.chat.active.length, spoken: game.peds.chat.active.filter((t) => t.exchange.id).length }));
     if (state.people > 40 && state.spoken) break;
@@ -89,7 +90,7 @@ try {
     if (at) {
       await page.evaluate(([x, z]) => game.player.spawn(x, z, 0), at);
       await page.waitForFunction(() => game.stream?.settled ?? true, null, { timeout: 120000 }).catch(() => {});
-      for (let i = 0; i < 20 && await page.evaluate(() => game.peds.list.length) < 30; i++) await page.evaluate(() => game.waitSim(3));
+      for (let i = 0; i < 20 && await page.evaluate(() => game.peds.list.length) < 30; i++) await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
     }
     results.push({ place, ...await page.evaluate(watch, seconds) });
     console.log('npc-chat, sledování:', JSON.stringify(results[results.length - 1]));
@@ -98,7 +99,8 @@ try {
 
 
   // zpátky do historického jádra, kde je hovorů nejvíc
-  await page.evaluate(() => { game.player.spawn(0, 20, 0); return game.waitSim(12); });
+  await page.evaluate(() => { game.player.spawn(0, 20, 0); });
+  await waitForSim(page, 12, 90_000);
   // zblízka: kamera u nejbližšího rozhovoru, titulky a překlad
   const texts = [], missed = {};
   for (let i = 0; i < 40 && texts.length < 8; i++) {
@@ -112,7 +114,7 @@ try {
       game.rig.setRemoteView({ x: cx, y: talk.y + 1.9, z: cz, yaw: Math.atan2(talk.x - cx, talk.z - cz), pitch: 0.08 });
       return { language: talk.group.language, id: talk.exchange.id };
     });
-    await page.evaluate(() => game.waitSim(0.7));
+    await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
     if (!at) { missed.noTalk = (missed.noTalk ?? 0) + 1; continue; }
     const lines = await page.locator('.npc-chat-line').evaluateAll((nodes) => nodes.map((n) => {
       const r = n.getBoundingClientRect(), span = n.querySelector('span');

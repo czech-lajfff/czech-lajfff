@@ -98,6 +98,15 @@ export class LandmarkField {
     for (const l of this.live.values()) { if (l.ready) this.plain(l); l.mask = 16; l.near = false; }
   }
 
+  /** po delším vypnutí Ultra zahodí pole kamene i worker; další zapnutí je složí znovu */
+  dispose(): void {
+    this.uninstall();
+    for (const l of [...this.live.values()]) this.drop(l);
+    this.textures.color.dispose();
+    this.textures.detail.dispose();
+    this.worker.terminate();
+  }
+
   /** památky v dosahu, které ještě nestojí (snímky a testy); těsně pod hranicí se kreslí běžný model, na ten se nečeká */
   get waiting(): string[] {
     if (!this.on) return [];
@@ -190,7 +199,7 @@ export class LandmarkField {
 
   private stone(l: Live): StoneMaterial {
     const spec = MODELS[l.key];
-    return stoneMaterial(this.textures, l.at.origin - (spec.floodDrop ?? 0), spec.flood, spec.farFlood);
+    return stoneMaterial(this.textures, l.at.origin - (spec.floodDrop ?? 0), spec.flood, spec.farFlood, spec.statueLamp === true);
   }
 
   private mesh(p: NonNullable<PackedModel['base']>, m: StoneMaterial): THREE.Mesh {

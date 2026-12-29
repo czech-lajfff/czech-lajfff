@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const url = process.env.GAME_URL ?? 'http://localhost:5173/';
 const out = 'test-results/covered-scene';
@@ -18,7 +19,7 @@ try {
   await page.route(/api\.open-meteo\.com/, (r) => r.abort());
   await page.goto(`${url}?quality=low&lang=cs`);
   await startGame(page, { input: 'touch', buttonTimeout: 600_000, timeout: 600_000 });
-  await page.evaluate(() => window.game.waitSim(6));
+  await waitForSim(page, 6, Math.max(30_000, (6) * 6000));
   const frames = () => page.evaluate(() => window.game.renderer.info.render.frame);
   /** medián intervalu 40 snímků prohlížeče */
   const interval = () => page.evaluate(() => new Promise((resolve) => {
@@ -57,7 +58,7 @@ try {
   if (!timingOnly) {
     await open();
     const [f0, s0] = await page.evaluate(() => [window.game.renderer.info.render.frame, window.game.simTime]);
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     const [f1, s1] = await page.evaluate(() => [window.game.renderer.info.render.frame, window.game.simTime]);
     assert.equal(f1, f0, 'pod mapou se kreslilo');
     assert.ok(s1 - s0 >= 1, 'pod mapou stojí simulace');

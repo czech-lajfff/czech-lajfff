@@ -6,6 +6,27 @@ export const MAX_V: Record<CarKind, number> = { tram: 11, funicular: 3.5, bus: 1
 export const ACCEL: Record<CarKind, number> = { tram: 1.4, funicular: 0.6, bus: 1.4, trolleybus: 1.4, ferry: 0.4, train: 0.7 };
 export const DECEL: Record<CarKind, number> = { tram: 1.2, funicular: 0.6, bus: 1.3, trolleybus: 1.3, ferry: 0.35, train: 0.9 };
 export const DWELL: Record<CarKind, number> = { tram: 14, funicular: 25, bus: 14, trolleybus: 14, ferry: 40, train: 25 };
+/** Nejdelší celková doba stání tramvaje při jednom podržení dveří pro pěšího hráče u zastávky (s). */
+export const TRAM_HOLD_MAX_SECONDS = 20;
+/** Extra čas podržení dveří nad běžné stání tramvaje (s). */
+export const TRAM_HOLD_EXTRA_SECONDS = TRAM_HOLD_MAX_SECONDS - DWELL.tram;
+/** Vzdálenost pěšího hráče od označníku, kdy tramvaj jednou podrží dveře (m). */
+export const TRAM_HOLD_DIST = 15;
+
+export function shouldHoldTramDoors(state: {
+  kind: CarKind;
+  dwell: number;
+  heldThisStop: boolean;
+  riding: boolean;
+  playerOnFoot: boolean;
+  playerDist: number;
+  standingOrApproaching: boolean;
+  blockedBehind: boolean;
+}): boolean {
+  if (state.kind !== 'tram' || state.heldThisStop || state.riding || !state.playerOnFoot) return false;
+  if (state.blockedBehind || state.dwell <= 0 || state.dwell > 3) return false;
+  return state.playerDist <= TRAM_HOLD_DIST && state.standingOrApproaching;
+}
 
 export interface Mover {
   line: { track: Polyline; stopS: number[] };

@@ -8,6 +8,7 @@ import { collectDiagnostics } from '../lib/console.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, soft, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const { startServer } = await import('../../server/spolu/server.mjs').catch((e) => {
   if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
@@ -134,7 +135,7 @@ async function follow(watcher, mover, ms) {
 }
 const settled = async (watcher, mover) => {
   // nejdřív doběhne ten, kdo šel (na pomalém stroji simulace zaostává za hodinami), pak obraz u druhého
-  await mover.page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(mover.page, 1, Math.max(30_000, (1) * 6000));
   await mover.page.waitForTimeout(1500);
   const at = await mover.page.evaluate(() => window.game.player.pos.toArray());
   const seen = await watcher.page.evaluate(() => { const p = [...window.spolu.people.values()][0]?.pose; return p && [p.x, p.y, p.z]; });

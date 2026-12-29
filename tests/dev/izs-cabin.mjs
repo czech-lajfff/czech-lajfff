@@ -8,6 +8,7 @@ import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { arg, pos } from './lib/fixed-views.mjs';
 import { installQuiet } from './lib/quiet.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = arg('quality', 'ultra'), out = pos[0] ?? `test-results/izs-cabin/${quality}`, [ax, az] = toLocal(50.07777, 14.442);
 mkdirSync(out, { recursive: true });
@@ -105,7 +106,8 @@ for (const body of arg('body', 'police,ambulance,responseVan,fire').split(',')) 
   await shot(`${body}-poskozeni`);
   assert.ok(crash.hit, `${body}: náraz nezanechal poškození`); assert.ok(crash.left && crash.away > 0.8 && crash.away < 6, `${body}: F nevystoupí vedle vozu (${JSON.stringify(crash)})`);
   console.log(body, `náraz poškodil vůz, výstup ${crash.away.toFixed(1)} m od středu`);
-  await page.evaluate(async () => { const g = window.game; g.rig.update = window.__rig; g.vehicles.removeVehicle(window.__car); await g.waitSim(0.3); });
+  await page.evaluate(() => { const g = window.game; g.rig.update = window.__rig; g.vehicles.removeVehicle(window.__car); });
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
 }
 await browser.close();
 if (errors.length) { console.error([...new Set(errors)].slice(0, 6).join('\n').slice(0, 5000)); process.exit(1); }

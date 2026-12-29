@@ -46,4 +46,24 @@ describe('chystání sítě terénu dopředu', () => {
     ahead.clear();
     expect(ahead.take('c')).toBeUndefined();
   });
+
+  it('hotový výsledek uvolní, když ho jiný klíč nebo clear zahodí, a take ho předá volajícímu', () => {
+    const released: number[] = [];
+    const ahead = new Ahead<number>((n) => released.push(n));
+    function* job(n: number) { yield; return n; }
+    ahead.step('a', () => job(1));
+    ahead.step('a', () => job(1));
+    expect(ahead.take('a')).toBe(1);
+    expect(released).toEqual([]);
+    ahead.step('b', () => job(2));
+    ahead.step('b', () => job(2));
+    ahead.step('c', () => job(3));
+    expect(released).toEqual([2]);
+    ahead.step('c', () => job(3));
+    ahead.clear();
+    expect(released).toEqual([2, 3]);
+    ahead.step('d', () => job(4));
+    ahead.clear();
+    expect(released).toEqual([2, 3]);
+  });
 });

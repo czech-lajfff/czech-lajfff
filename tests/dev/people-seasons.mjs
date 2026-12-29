@@ -5,6 +5,7 @@ import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { checkQuality } from '../lib/quality.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/people-seasons', only = arg('only')?.split(','), sky = arg('weather') ?? 'clear';
@@ -43,7 +44,7 @@ const go = async (date, x, z, sim) => {
     g.player.spawn(x, z, 0); g.rig.snap();
   }, { date, x, z, sky });
   await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing && !window.game.world.lodPending, { x, z }, { timeout: 180_000 * T });
-  await page.evaluate((sim) => window.game.waitSim(sim), sim);
+  await waitForSim(page, sim, Math.max(30_000, (sim) * 6000));
 };
 await page.evaluate(() => {
   // chodci v záběru: 4 až 14 m před kamerou, nikdo těsně před objektivem

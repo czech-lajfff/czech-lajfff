@@ -15,7 +15,7 @@ import { toLocal } from '../geo/proj';
 import type { Waypoint } from '../activities/Activities';
 import type { RoadGraph } from '../roads/RoadGraph';
 import { dataPath } from '../data/dataPath';
-import { easeView, fitLabel, markerCovered, markerInView, placeLabel, placeTargetLabel, wrapLabel, type LabelBox, type MapAnchor, type MapRect } from './mapGrid';
+import { easeView, fitLabel, markerCovered, markerInView, miniView, placeLabel, placeTargetLabel, wrapLabel, type LabelBox, type MapAnchor, type MapRect } from './mapGrid';
 import { MAP_COLORS, type MapTheme } from './mapStyle';
 import { MapLabels } from './mapLabels';
 import { MapTiles } from './MapTiles';
@@ -31,6 +31,9 @@ const pixelRatio = (max: number): number => Math.min(max, window.devicePixelRati
 export class Maps {
   private mini = document.getElementById('minimap') as HTMLCanvasElement;
   private mg = this.mini.getContext('2d')!;
+  /** Podklad minimapy bez natočení: otočené dlaždice nechávají pruh podkladu. */
+  private miniBase = document.createElement('canvas');
+  private miniBg = this.miniBase.getContext('2d')!;
   private bigWrap = document.getElementById('bigmap')!;
   private big = document.getElementById('bigmap-canvas') as HTMLCanvasElement;
   private bg = this.big.getContext('2d')!;
@@ -253,6 +256,20 @@ export class Maps {
     const speed = this.ctx.player.speed;
     const metersAcross = 260 + Math.min(500, speed * 14);
     const k = S / metersAcross; // px na metr
+    const reach = metersAcross / 2;
+    const toS = (x: number, z: number): [number, number] => [(x - p.x) * k, (z - p.z) * k];
+    // Výřez v metrech nezávisí na šířce plátna; větší písmo jen zvětší pixely.
+    const view = miniView(p.x, p.z, reach);
+    const px = this.mini.width;
+    if (this.miniBase.width !== px) this.miniBase.width = this.miniBase.height = px;
+    const bg = this.miniBg;
+    bg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bg.fillStyle = MAP_COLORS[this.theme].ground;
+    bg.fillRect(0, 0, S, S);
+    bg.save();
+    bg.translate(S / 2, S / 2);
+    this.drawBase(bg, toS, k, dpr, view, 'mini');
+    bg.restore();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.save();
     g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.clip();
@@ -261,9 +278,8 @@ export class Maps {
     g.translate(S / 2, S / 2);
     // kamera se dívá ve směru yaw (x=sin, z=cos); na minimapě chceme směr pohledu nahoru
     g.rotate(Math.PI + yaw);
-    const reach = metersAcross / 2;
-    this.drawBase(g, (x, z) => [(x - p.x) * k, (z - p.z) * k], k, dpr, { minX: p.x - reach, minZ: p.z - reach, maxX: p.x + reach, maxZ: p.z + reach }, 'mini');
-    for (const o of this.overlays) o(g, (x, z) => [(x - p.x) * k, (z - p.z) * k], k, true);
+    g.drawImage(this.miniBase, -S / 2, -S / 2, S, S);
+    for (const o of this.overlays) o(g, toS, k, true);
     // Sever ustoupí cíli ke středu, metro, zastávky a památky pod ním se vynechají.
     const goals: { x: number; y: number; r: number }[] = [];
     for (const point of [this.personalPoint, this.missionPoint]) if (point) goals.push({ x: (point.x - p.x) * k, y: (point.z - p.z) * k, r: 11 });
@@ -273,7 +289,7 @@ export class Maps {
     }
     const north = this.north = northDistance(S, goals);
     // metro, zastávky, památky
-    this.drawMarkers(g, (x, z) => [(x - p.x) * k, (z - p.z) * k], true, S, palette, ink, [], { x: p.x, z: p.z, r: reach + 1 }, undefined, undefined, dpr);
+    this.drawMarkers(g, toS, true, S, palette, ink, [], { x: p.x, z: p.z, r: reach + 1 }, undefined, undefined, dpr);
     g.restore();
     // hráč (šipka nahoru = směr postavy vůči kameře)
     g.save();

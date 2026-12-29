@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const tiles = [[-6, -9], [-8, -8], [-7, -9], [-9, -8]];
 const terrain = decodeTerrain(readFileSync(new URL('../../public/data/terrain.bin', import.meta.url)));
@@ -70,7 +71,7 @@ for (const tile of tiles.filter(tile => !wanted || wanted.has(key(tile)))) {
         const g = window.game;
         return g.world.pendingApply === 0 && g.world.lodDone && !g.world.iprQueue.size && !g.terrain.uploading;
       }, null, { timeout: 90_000 });
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       const state = await page.evaluate(() => ({
         iprQueue: window.game.world.iprQueue.size,
         iprUpgrades: window.game.world.stats.iprUpgrades,

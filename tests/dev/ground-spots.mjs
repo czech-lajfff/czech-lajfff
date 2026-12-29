@@ -9,6 +9,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, soft } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const T = soft ? 4 : 1;
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'test-results/ground-spots';
@@ -60,7 +61,7 @@ for (const [name, lat, lon, tLat, tLon, pitch, dist] of VIEWS) {
     }
   }, [x, z, yaw, pitch, dist, closeRoad]);
   await page.waitForFunction(() => { const g = window.game, p = g.player.pos; return g.world.missingAround(p.x, p.z).missing === 0 && !g.terrain.uploading; }, null, { timeout: 90000 * T }).catch(() => {});
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000) * T);
   // I zblízka musí být pod šipkami měřitelný terén. Po skrytí vozovky
   // se musí objevit uvnitř její masky, jinak by nula průniků nic neověřila.
   const positiveControl = name === VIEWS[0][0] || closeRoad;

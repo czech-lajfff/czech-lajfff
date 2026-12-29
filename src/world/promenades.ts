@@ -69,8 +69,10 @@ export const between = (a: Vertex, b: Vertex, t: number): Vertex => ({
 });
 /** Vysoká nábřežní zeď v centru. */
 export function selected(x: number, z: number) {
-  // Pravý břeh: Alšovo a Dvořákovo, potom Smetanovo až Rašínovo. Mezerou jsou staroměstské mlýny.
+  // Pravý břeh: Alšovo a Dvořákovo, obě strany Novotného lávky (Vltava i náhon, po severní roh muzea), potom Smetanovo až Rašínovo.
   return (z >= -665 && z < 40 && x >= -560 && x <= 346 && z > -0.22 * x - 680)
+    // Novotného lávka: souvislý obvod poloostrova (Vltava, sever pod mostem i náhon); muzeum (z = 199..231) i jez zůstávají mimo.
+    || (z >= 138 && z < 199 && x > -616 && x < -594)
     || (z >= 286 && z < 2300 && x > -633 && x < -430)
     || (z >= 2300 && z < 2390 && x > -472 + (z - 2300) * 0.15 && x < -430) // k železničnímu mostu; šev obrysu napříč řekou ne
     || (z > 675 && z < 1680 && x < -730 && x > -960) // Janáčkovo
@@ -351,7 +353,9 @@ export function quayProfile(v: Vertex, width: number) {
   // DMR vyhlazuje téměř svislou stěnu. Líc patří k patě svahu, zadní
   // hrana koruny k ulici; konce úseku plynule navazují na starý profil.
   const blend = width === RASIN_WIDTH ? Math.max(0, Math.min(1, (v.z - 1617) / 14, (1767 - v.z) / 20)) : 0;
-  return { front: width - blend, back: width + 7, rise: 1.8 * blend, smichov };
+  // Na úzkém poloostrově Novotného lávky (šířka 7,7–11,2 m) se protější koruny překryjí při hloubce 6,2 m.
+  const back = !width && v.x > -616 && v.x < -594 && v.z >= 138 && v.z < 199 ? 6.2 : width + 7;
+  return { front: width - blend, back, rise: 1.8 * blend, smichov };
 }
 
 type Paint = (q: Quad, color: Color, uv?: number[]) => void;

@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const touch = process.argv.includes('--touch');
@@ -83,7 +84,7 @@ try {
     }, target);
     for (const open of [false, true]) {
       await page.evaluate(open => window.fixedJumpShot(open), open);
-      await page.evaluate(() => window.game.waitSim(1.0));
+      await waitForSim(page, 1.0, Math.max(30_000, (1.0) * 6000));
       const name = open ? 'vrchlik' : 'pad';
       await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 90 });
       const budget = await page.evaluate(() => {

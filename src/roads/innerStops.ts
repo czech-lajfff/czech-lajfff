@@ -45,7 +45,11 @@ export function innerLanes(d: RoadGraphData, carDegree: ArrayLike<number>, nodeW
   /** má vjezd do křižovatky semafor, nebo vede z jiné křižovatky téhož shluku? */
   const controlled = (e: number, f: boolean): boolean => {
     let dist = 0;
+    const seen = new Set<number>();
     for (;;) {
+      const k = laneKeyOf(e, f);
+      if (seen.has(k)) return false;
+      seen.add(k);
       if (signal(e, f)) return true;
       dist += L[e];
       const n = start(e, f);
@@ -58,6 +62,7 @@ export function innerLanes(d: RoadGraphData, carDegree: ArrayLike<number>, nodeW
   };
   const out = new Set<number>();
   const path: number[] = [];
+  const seen = new Set<number>();
   for (let e0 = 0; e0 < A.length; e0++) {
     if (!(F[e0] & (SIG_A | SIG_B)) || !car(e0)) continue;
     for (let k = 0; k < 2; k++) {
@@ -68,21 +73,31 @@ export function innerLanes(d: RoadGraphData, carDegree: ArrayLike<number>, nodeW
       const n0 = end(e0, f0);
       // spojka k další křižovatce shluku (přechod na výjezdu ji nemá)
       let e = e0, f = f0, n = n0, dist = 0;
+      seen.clear();
+      seen.add(laneKeyOf(e, f));
       while (carDegree[n] === 2 && dist <= AHEAD_MAX) {
         const p = through(n, e, 1);
         if (!p) break;
+        const pk = laneKeyOf(p.e, p.f);
+        if (seen.has(pk)) break;
+        seen.add(pk);
         e = p.e; f = p.f; dist += L[e]; n = end(e, f);
-        path.push(laneKeyOf(e, f));
+        path.push(pk);
       }
       if (carDegree[n] < 3 || dist > AHEAD_MAX) path.length = 1;
       const offset = carDegree[n0] >= 3 ? nodeWidth[n0] / 2 + 1.5 : 0;
       // křižovatka před stopčárou
       e = e0; f = f0; dist = L[e];
+      seen.clear();
+      seen.add(laneKeyOf(e, f));
       while (carDegree[start(e, f)] === 2 && dist < LINK_MAX) {
         const p = through(start(e, f), e, -1);
         if (!p || signal(p.e, p.f)) break;
+        const pk = laneKeyOf(p.e, p.f);
+        if (seen.has(pk)) break;
+        seen.add(pk);
         e = p.e; f = p.f; dist += L[e];
-        path.push(laneKeyOf(e, f));
+        path.push(pk);
       }
       const from = start(e, f);
       if (carDegree[from] < 3 || from === n0) continue;
@@ -109,13 +124,15 @@ export function signalJunctions(g: { d: RoadGraphData; adjStart: ArrayLike<numbe
   const out = new Set<number>();
   for (const st of stops) {
     let e = st.edge, n = st.node, dist = 0;
+    const seen = new Set<number>([e]);
     while (carDegree[n] === 2 && dist < LINK_MAX) {
       let next = -1;
       for (let k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) {
         const o = g.adjEdge[k];
         if (o !== e && F[o] & (A[o] === n ? CAR_F : CAR_B)) { next = o; break; }
       }
-      if (next < 0) break;
+      if (next < 0 || seen.has(next)) break;
+      seen.add(next);
       e = next; dist += L[e]; n = A[e] === n ? B[e] : A[e];
     }
     if (carDegree[n] >= 3) out.add(n);

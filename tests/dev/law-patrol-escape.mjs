@@ -6,6 +6,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { setupBrawl } from '../lib/brawl-setup.mjs';
 import { setDrawing } from '../lib/drawing.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const output = process.env.LAW_SHOT_DIR ?? '/var/tmp/law-patrol';
 mkdirSync(output, { recursive: true });
@@ -21,15 +22,16 @@ try {
   await startGame(page, { buttonTimeout: 240000 });
   await page.waitForFunction(() => window.game?.started, null, { timeout: 240000 });
   await clearWeather(page);
-  await page.evaluate(async () => { game.peds.density = 1; await game.waitSim(8); });
+  await page.evaluate(() => { game.peds.density = 1; });
+    await waitForSim(page, 8, Math.max(30_000, (8) * 6000));
   const setup = await setupBrawl(page);
   assert.equal(setup.ok, true, JSON.stringify(setup));
   await page.evaluate(() => game.openSettings());
   await page.locator('[data-toggle="streetFights"]').check();
   await page.locator('#settings [data-act="close"]').click();
-  await page.evaluate(() => game.waitSim(0.2));
+  await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000));
   await page.keyboard.press('f');
-  await page.evaluate(() => game.waitSim(0.3));
+  await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
   const incident = await page.evaluate(() => ({ role: game.peds.fight?.role, state: game.wanted.state }));
   assert.equal(incident.role, 'initiator');
   assert.ok(incident.state.incidentIds.length, 'rvačka musí mít skutečné ID');
@@ -40,7 +42,7 @@ try {
   await setDrawing(page, false); // při čekání se jen počítá, kreslí se pro snímky
   let first = null;
   for (let i = 0; i < 120; i++) {
-    await page.evaluate(() => game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     first = await page.evaluate(() => { const p = game.scene.getObjectByName('arrest-patrol'); return p ? Math.hypot(p.position.x - game.player.pos.x, p.position.z - game.player.pos.z) : null; });
     if (first !== null) break;
     if (i % 20 === 19) console.log(`Čekání na hlídku ${(i + 1) / 2} s`);
@@ -59,7 +61,7 @@ try {
     game.player.spawn(pos.x + dx / length * 100, pos.z + dz / length * 100, 0);
   });
   for (let i = 0; i < 20; i++) {
-    await page.evaluate(() => game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     if (await page.evaluate(() => !game.scene.getObjectByName('arrest-patrol'))) break;
   }
   assert.ok(await page.evaluate(() => window.patrolPhases.includes('leaving')), 'hlídka musí přejít do fáze odchodu');

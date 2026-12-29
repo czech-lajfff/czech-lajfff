@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const base = process.env.MHD_MUSEUM_BASE === '1';
 const url = new URL(process.env.GAME_URL ?? 'http://localhost:5174/');
@@ -37,7 +38,7 @@ try {
     const g = window.game, p = g.player.pos;
     return g.world.isAreaLoaded(p.x, p.z, 450) && !g.world.lodPending && !g.world.pendingApply;
   }, null, { timeout: 120_000 });
-  await page.evaluate(() => window.game.waitSim(0.7));
+  await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
   const shot = (name) => page.screenshot({ path: `${out}/${name}.jpg`, quality: 92 });
   await shot(base ? 'main' : 'vchod');
 
@@ -50,7 +51,7 @@ try {
         g.camera.lookAt(0, 2.25, z - 10.3);
       };
     });
-    await page.evaluate(() => window.game.waitSim(0.7));
+    await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
     await shot(name);
   };
   if (!base) {

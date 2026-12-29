@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, engine } from '../lib/browser.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const out = process.env.SHOT_DIR ?? 'test-results/fauna-insects';
@@ -26,7 +27,7 @@ async function waitWorld(x, z) {
     const g = window.game;
     return g.world.missingAround(x, z).missing === 0 && !g.terrain.uploading && g.world.lodPending === 0;
   }, [x, z], { timeout: 120_000 });
-  await page.evaluate(() => window.game.waitSim(2.2));
+  await waitForSim(page, 2.2, Math.max(30_000, (2.2) * 6000));
 }
 
 async function setScene({ x, z, month, day, hour, temp = 23, lookX = x, lookZ = z, cameraOffset = [2.4, -3.2] }) {

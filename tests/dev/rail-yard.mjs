@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), quality = process.argv.find((a) => a.startsWith('--quality='))?.slice(10) ?? 'medium';
 const out = args[0] ?? 'test-results/rail-yard'; mkdirSync(out, { recursive: true });
@@ -43,7 +44,15 @@ for (const name of (args[1] ?? Object.keys(VIEWS).join()).split(',')) {
     return { linka: l.route.short, stojiNa: l.track.sample(l.stopS[i]).map((v) => +v.toFixed(1)), vuz: !!car };
   }, { c: at(cam[0], cam[1]), t: at(aim[0], aim[1]), h: [cam[2], aim[2]], line, hour });
   await page.waitForFunction(() => { const g = window.game, p = g.player.pos; return !g.world.missingAround(p.x, p.z).missing && !g.terrain.uploading && g.world.pendingApply === 0; }, null, { timeout: 240000 });
-  await page.evaluate(async () => { const g = window.game; g.city.lamps.pump(Infinity); const { ultraMode } = await import('/src/render/ultraMode.ts'); if (ultraMode.active) await ultraMode.settled(); await g.waitSim(1); });
+  await page.evaluate(() => { window.game.city.lamps.pump(Infinity); });
+  await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    import('/src/render/ultraMode.ts').then(async ({ ultraMode }) => {
+      if (ultraMode.active) await ultraMode.settled();
+      window.__pageJob.ok(id, true);
+    }, (error) => window.__pageJob.fail(id, error));
+  });
+  await waitForSim(page, 1, 60_000);
   await page.waitForTimeout(1500);
   // příchozí po jednom za sekundu, ať je na snímku celá cesta od podchodu (jinak chodí jednotlivě po desítkách sekund)
   if (name === 'podchod') await page.evaluate(async ([x, z]) => {

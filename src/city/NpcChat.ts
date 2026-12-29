@@ -5,7 +5,7 @@ import { getLanguage } from '../i18n';
 import type { Ped } from './Pedestrians';
 import type { ChatCast } from './chatCzech';
 import { LANG_TAG, textDirection } from './chatLanguage';
-import { captionPlace, chatTopics, chatWeather, chooseExchange, type ChatContext, type ChatTopic, type UsedExchange } from './chatLogic';
+import { captionPlace, captionSideOf, chatTopics, chatWeather, chooseExchange, type CaptionSide, type ChatContext, type ChatTopic, type UsedExchange } from './chatLogic';
 import { groupTogether, type PedGroup } from './pedGroups';
 
 type Texts = typeof import('./chatTexts');
@@ -14,6 +14,8 @@ export interface Conversation {
   group: PedGroup; speakers: readonly Ped[]; exchange: Exchange; started: number; ends: readonly number[];
   /** Místo rozhovoru; čte ho i zvuk (tlumený hovor skupiny). */
   x: number; y: number; z: number;
+  /** Strana titulku v právě zobrazené větě; mění se, až když současná zakryje hlavu. */
+  captionSide?: CaptionSide | null; captionLine?: number; captionSpeaker?: Ped;
 }
 const MAX_TALKS = 16;
 /** Plochy na obrazovce, přes které se titulek neklade (dotykové zóny přes půl displeje mezi ně nepatří). */
@@ -162,17 +164,44 @@ export class NpcChat {
       // výzva k akci (u lidí skoro pořád „Oslovit chodce“) má svůj pruh, na počítači dole a na dotyku nahoře
       if (prompt && Math.abs(x / view.width - 0.5) < 0.3 && (touch ? y < view.height * 0.28 : y > view.height * 0.74)) continue;
       const line = this.bubble(count, talk, index, mode === 'translated' ? talk.exchange.gloss?.[index] : undefined);
-      // bod je uprostřed spodní hrany titulku; mimo panely a celý na obrazovce: pod panel, jinak vedle, jinak nikde
+      // bod je uprostřed spodní hrany titulku; mimo panely, mimo postavu a celý na obrazovce
       const width = line.offsetWidth, height = line.offsetHeight;
       const box = { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y };
-      const move = captionPlace(box, panels, view);
+      const speaker = this.bodyBox(ped.x, ped.y, ped.z, ped.look.height, view);
+      const player = this.playerBox(view);
+      if (talk.captionLine !== index || talk.captionSpeaker !== ped) {
+        talk.captionSide = null; talk.captionLine = index; talk.captionSpeaker = ped;
+      }
+      const move = captionPlace(box, panels, view, 6, speaker, player, talk.captionSide);
       if (!move) continue;
       line.style.left = `${x + move.dx}px`; line.style.top = `${y + move.dy}px`;
-      // další titulek se vyhne i tomuhle
+      if (speaker) talk.captionSide = captionSideOf({ left: box.left + move.dx, right: box.right + move.dx, top: box.top + move.dy, bottom: box.bottom + move.dy }, speaker);
+      // další titulek se vyhne i tomuhle, mluvčímu a hráči
       panels.push({ left: box.left + move.dx, right: box.right + move.dx, top: box.top + move.dy, bottom: box.bottom + move.dy } as DOMRect);
+      if (speaker) panels.push(speaker as DOMRect);
+      if (player) panels.push(player as DOMRect);
       count++;
     }
     return count;
+  }
+
+  /** Obraz hráče od paty k temeni; titulek nesmí ležet na jeho hlavě, i když mluvčí stojí před ním. */
+  private playerBox(view: { width: number; height: number }): { left: number; right: number; top: number; bottom: number } | null {
+    const p = this.ctx.player.pos, height = this.ctx.player.avatar?.height ?? 1.75;
+    return this.bodyBox(p.x, p.y, p.z, height, view);
+  }
+
+  /** Obraz postavy od paty k temeni; titulek se jí vyhne, i když uhýbá panelu. */
+  private bodyBox(x: number, y: number, z: number, height: number, view: { width: number; height: number }): { left: number; right: number; top: number; bottom: number } | null {
+    this.point.set(x, y, z).project(this.ctx.camera);
+    if (this.point.z < -1 || this.point.z > 1) return null;
+    const feetX = (this.point.x + 1) / 2 * view.width, feetY = (1 - this.point.y) / 2 * view.height;
+    this.point.set(x, y + height, z).project(this.ctx.camera);
+    const headX = (this.point.x + 1) / 2 * view.width, headY = (1 - this.point.y) / 2 * view.height;
+    const top = Math.min(feetY, headY), bottom = Math.max(feetY, headY);
+    const tall = Math.max(24, bottom - top), wide = Math.max(28, tall * 0.42);
+    const cx = (feetX + headX) / 2;
+    return { left: cx - wide / 2, right: cx + wide / 2, top: top - 4, bottom: bottom + 4 };
   }
 
   /** Titulek na daném místě vrstvy; obsah se přepíše, jen když se změnil. */

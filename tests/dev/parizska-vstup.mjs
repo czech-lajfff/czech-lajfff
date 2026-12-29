@@ -6,6 +6,7 @@ import { decodeTile } from '../../src/data/worldCodec.mjs';
 import { analyse, front, side, reach } from '../../tools/ipr-3d/parizska-vstup.mjs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const combined = process.argv.includes('--kombinace');
 const dir = process.argv.find(a => a.startsWith('--out='))?.slice(6) ?? 'test-results/parizska-vstup';
@@ -127,7 +128,7 @@ try {
       game.rig.snap();
     },[x,z]);
     await ready();
-    await page.evaluate(() => window.game.waitSim(.5));
+    await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   };
   await start();
   await spawn([-120,-213.3]); // chodník Široké
@@ -173,7 +174,7 @@ try {
     await page.evaluate(steer,target);
     await page.keyboard.down('KeyW');
     try { await until(steer,target); } finally { await page.keyboard.up('KeyW'); }
-    await page.evaluate(() => window.game.waitSim(.65));
+    await waitForSim(page, .65, Math.max(30_000, (.65) * 6000));
     const at = await state();
     console.log('W',target,at.pos);
     assert.ok(at.free && distance(at.pos,target) < .4);
@@ -193,10 +194,10 @@ try {
     await page.keyboard.down('KeyW');
     try { await until(() => window.game.offers.some(o => o.label === 'Odejít ven' && o.dist < .35)); }
     finally { await page.keyboard.up('KeyW'); }
-    await page.evaluate(() => window.game.waitSim(.5));
+    await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
     await page.keyboard.press('KeyE');
     await until(() => window.game.canTravel && window.game.player.onGround);
-    await page.evaluate(() => window.game.waitSim(.2));
+    await waitForSim(page, .2, Math.max(30_000, (.2) * 6000));
     const at = await state();
     console.log('Návrat',at);
     assert.equal(at.heading,from.heading+Math.PI);
@@ -215,7 +216,7 @@ try {
     if ([d.x,d.z].some((v,i) => Math.floor(v/40) !== Math.floor(trial[i]/40))) throw Error('Jiná buňka dveří');
     [d.x,d.z] = trial;
   },g);
-  await page.evaluate(() => window.game.waitSim(.2));
+  await waitForSim(page, .2, Math.max(30_000, (.2) * 6000));
   const view = await shot('pokus',street,g.trial);
   assert.equal(view.ray,view.length);
   assert.deepEqual(view.matrix,views.parizska.matrix);

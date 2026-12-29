@@ -3,6 +3,7 @@
 // Použití: GAME_URL=http://localhost:5174/ node tests/dev/ultra-shots.mjs [výstupní složka] [filtr míst]
 //   [--show-ao=1 = jen zastínění koutů] [--quality=ultra] [--date=2026-10-10] [--states=rano,den,vecer,soumrak,noc,dest,noc-dest,po-desti]; bez GPU PW_GL=mesa pod xvfb-run
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const date = arg('date', '2026-10-10'), out = pos[0] ?? `test-results/ultra/${arg('quality', 'ultra')}`;
 const states = [
@@ -23,7 +24,7 @@ await shootViews({
     await page.evaluate(() => { const g = window.game, t = g.roads.traffic;
       window.clearNear ??= setInterval(() => { for (let i = t.cars.length - 1; i >= 0; i--) if (Math.hypot(t.cars[i].x - g.player.pos.x, t.cars[i].z - g.player.pos.z) < 16) t.removeCar(i); }, 30); });
     // mapa světla lamp se po skoku kamery nebo času dopočítává po částech
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.waitForFunction(() => { const l = window.game.city.lamps; return !(l.on.value > 0.02) || l.unlit?.length === 0; }, null, { timeout: 600000 });
   },
   out, only: pos[1]?.split(','), moving: true, settle: 6,

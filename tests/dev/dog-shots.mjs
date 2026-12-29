@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const [out = 'test-results/dogs', mode = 'ultra', only = 'bok,zepredu,hlavy,mali,krok,sed,cichani,dalka'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const b = await launchBrowser();
@@ -45,7 +46,7 @@ try {
   let first = true;
   for (const w of only.split(',')) {
     let info = await pose(w);
-    if (first && mode !== 'medium') { await page.waitForFunction(() => window.game.peds.dogs.ultra?.size > 0, null, { timeout: 60000 }); await page.evaluate(() => window.game.waitSim(0.6)); info = await pose(w); }
+    if (first && mode !== 'medium') { await page.waitForFunction(() => window.game.peds.dogs.ultra?.size > 0, null, { timeout: 60000 }); await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000)); info = await pose(w); }
     first = false;
     await page.screenshot({ path: `${out}/psi-${w}-${mode}.png` });
     console.log(w, JSON.stringify(info));

@@ -8,6 +8,7 @@ import { checkQuality } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { arg, pos } from './lib/fixed-views.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = arg('quality', 'medium');
 const out = pos[0] ?? `test-results/gemini-vzhled/${quality}`;
@@ -136,7 +137,7 @@ for (const v of selected) {
   }, null, { timeout: 300000 * T }).catch(() => console.log(`! ${v.id}: načítání okolí nedoběhlo do limitu`));
 
   // Krátká simulace, aby se aktualizovalo roční období, stíny a detailní textura země
-  await page.evaluate(() => window.game.waitSim(0.6));
+  await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000) * T);
 
   await page.waitForFunction(() => {
     const g = window.game, d = g.detail, r = g.detailRect(), p = g.player.pos;
@@ -177,7 +178,7 @@ for (const v of selected) {
   if (inside) console.log(`⚠ ${v.id}: kamera stojí uvnitř domu!`);
 
   await page.setViewportSize(full);
-  await page.evaluate(() => window.game.waitSim(0.15));
+  await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000) * T);
 
   const file = `${v.id}.jpg`;
   const img = await page.screenshot({ path: join(out, file), type: 'jpeg', quality: 92, timeout: 900000 });

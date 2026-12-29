@@ -2,6 +2,7 @@
 // Použití: GAME_URL=http://localhost:5177/ node tests/dev/props.mjs [--shots=test-results]
 import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const shots = (process.argv.find((a) => a.startsWith('--shots=')) ?? '').slice(8);
 const b = await launchBrowser();
@@ -65,10 +66,10 @@ const load = await page.evaluate(() => ({ ms: Math.round(window.game.physics.sta
 console.log('Rapier načten za', load.ms, 'ms, chunky:', chunks.join(', '));
 await page.keyboard.down('KeyW');
 // simulovaný čas: v softwarovém kreslení běží hra pomaleji než hodiny a auto by k bedně nedojelo
-await page.evaluate(() => window.game.waitSim(5));
+await waitForSim(page, 5, Math.max(30_000, (5) * 6000));
 await page.keyboard.up('KeyW');
 await page.keyboard.down('Space');
-await page.evaluate(() => window.game.waitSim(1));
+await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
 if (shots) await page.screenshot({ path: `${shots}/props-boxes.png` });
 await page.keyboard.up('Space');
 const res = await page.evaluate(() => {
@@ -110,13 +111,13 @@ const bin = await page.evaluate(() => {
   return null;
 });
 if (bin) {
-  await page.evaluate(() => window.game.waitSim(0.3));
+  await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await page.evaluate(() => window.game.waitSim(1.8));
+  await waitForSim(page, 1.8, Math.max(30_000, (1.8) * 6000));
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
-  await page.evaluate(() => window.game.waitSim(0.6));
+  await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
   if (shots) await page.screenshot({ path: `${shots}/props-bin.png` });
   pushed = await page.evaluate(() => +window.__bin.pos.distanceTo(window.__bin0).toFixed(2));
   console.log('popelnice nebo bedna posunuta o', pushed, 'm');

@@ -56,7 +56,7 @@ Simulace raději neuloží nic, než aby přepsala data, kterým nerozumí. Podl
 | Uložený postup se změnil v jiné kartě. Tato karta ho nepřepíše; pro aktuální stav postup načti znovu nebo obnov stránku. | Pokračuj jen v jedné kartě. Tuhle zavři, nebo zvol **Načíst znovu**. |
 | Úložiště není dostupné. Povol přístup v prohlížeči a zkus postup načíst znovu. | Povol v prohlížeči ukládání dat pro tuto stránku a zvol **Načíst znovu**. |
 | K načtení uloženého postupu potřebuješ novější verzi. Tato verze ho nepřepíše. Obnov stránku, ať se načte nejnovější verze. | Obnov stránku, aby se načetla nejnovější verze. |
-| Uložený postup nelze úplně přečíst. Původní data jsou chráněná před přepsáním. | Zvol **Stáhnout původní data** a soubor si nech. Potom můžeš **Smazat a začít znovu**. |
+| Uložený postup nelze úplně přečíst. Původní data jsou chráněná před přepsáním. Zkus postup načíst znovu. Když to nepomůže, stáhni si kopii, pokud je dostupná, a na úvodní obrazovce postup smaž a začni znovu. | Zvol **Stáhnout původní data** a soubor si nech. Potom můžeš **Smazat a začít znovu**. |
 | Postup se neuložil. Zkontroluj volné místo v prohlížeči a v nabídce pauzy ověř, zda není pozice chráněná. | Uvolni místo na disku nebo v úložišti prohlížeče a ulož znovu. |
 
 Tlačítko **Pokračovat bez ukládání** tě pustí dovnitř, ale pokrok z této návštěvy se ztratí. Stažený soubor zatím nejde nahrát zpátky, slouží jako záloha a pro hlášení chyby.

@@ -7,6 +7,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
 const url = new URL(process.env.GAME_URL ?? 'http://localhost:5173/');
@@ -116,7 +117,7 @@ for (const view of VIEWS) {
     await setLevel(level);
     await settle();
     await page.evaluate(() => { const w = window.game.city.weather; w.snowCover = 0; w.wet = 0; });
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.screenshot({ path: `${out}/${name}-${level}.png` });
     const info = await page.evaluate(() => { const r = window.game.renderer.info.render; return { calls: r.calls, tris: r.triangles }; });
     tris[level] = { ...(await buildingTris()), ...info };
@@ -126,7 +127,7 @@ for (const view of VIEWS) {
   // Přepnutí zpět za běhu musí vrátit stejnou geometrii jako první průchod.
   await setLevel('high');
   await settle();
-  await page.evaluate(() => window.game.waitSim(0.3));
+  await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
   const back = await buildingTris();
   const backCalls = await page.evaluate(() => window.game.renderer.info.render.calls);
   rows.push({ view: name, level: 'high-back', ...back, calls: backCalls });

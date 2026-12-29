@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.env.PALMOVKA_BASELINE === '1';
 const out = process.env.PALMOVKA_SHOTS;
@@ -51,7 +52,7 @@ try {
       const { missing, total } = g.world.missingAround(p.x, p.z);
       return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading && !g.detail.busy;
     }, null, { timeout: 60000 * T });
-    await page.evaluate(() => window.game.waitSim(2));
+    await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   }
 
   await camera(...toLocal(50.104861, 14.477250), 275);

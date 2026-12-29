@@ -7,7 +7,7 @@ import { archNorth, archSouth, stairStart, stairWidth, stairX, stairY, terraceAr
 import { settToneGlsl, settToneTexture } from './settTone';
 import { sightseeingRoute } from '../transit/Sightseeing';
 import { CHARLES_FOOT_END, CHARLES_FOOT_SIDE1, simplifyFootLine } from './charlesFootCut';
-import { bridgeWalk, vytonWalks } from './bridgeWalk';
+import { bridgeWalk, handrailLitWalks, vytonWalks } from './bridgeWalk';
 import { MALOVANKA_PLATES, plateFloor, plateGrid, plateOutline } from '../roads/malovankaPlates';
 import { deckRibbon, joinRails, PANEL_RAIL_COLOR, panelRail, type RailPiece } from './panelRail';
 import { isMalovankaDeck, isMrazovkaDeck, MALOVANKA_MERGED, MALOVANKA_SLABS, malovankaDeckAxis, malovankaDeckHeights, ringDeckEnd, ringDeckSlab, ringDeckY, RING_DECK_RANGE } from '../roads/ringPortals';
@@ -17,7 +17,7 @@ import { stefanikBanks, stefanikDirection, stefanikPiers, stefanikVaults } from 
 import { STEFANIK_THICKNESS } from './stefanikDeck';
 import { prepareStefanik } from './stefanikBridge';
 import { applyContactShade } from '../vehicles/contactShade';
-import { applyLampLight } from './lampLight';
+import { applyLampLight, RAYS } from './lampLight';
 import * as THREE from 'three';
 import type { BaseData } from '../data/types';
 import type { Terrain } from './Terrain';
@@ -29,6 +29,7 @@ import { toLocal } from '../geo/proj';
 import type { GripEdge, Seg } from './Collision';
 import { CERTOVKA_BRIDGE, certovkaBridgeProfile } from './certovkaBridge';
 import { bankApproach, bridgeClearance, deckFrame, deckMeetsGround, dropEdge, floatingDeckHeight, floatingLanding, FLOATING_FREEBOARD, outerEdge, portWaterSide, stairFloor, stairTreads, subSeg, type DeckSeg as EdgeSeg } from './bridgeEdges';
+import { addHighwayGuard, addNusleFence, isHighwayRail, isNusleRail, NUSLE_TOP } from './roadBridgeRail';
 import { quayCrossing, type QuayGate } from './promenades';
 import { planGangways, type Gangway, type GangwaySite } from './gangways';
 import { HLAVKUV, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
@@ -666,6 +667,8 @@ export class Bridges {
 
   /** paty lamp v arkýřích Palackého mostu; stožár i světlo kreslí StreetLamps */
   readonly vytonLamps: ReturnType<typeof vytonLights> = [];
+  /** tlumená noční světla v madlech/sloupcích Štvanické a Trojské lávky (bez stožáru a záře, jen lampLight) */
+  readonly footbridgeLamps: { x: number; z: number; y: number; h: number; power: number; fan: Float32Array; color: readonly [number, number, number] }[] = [];
   readonly palackehoLamps: ReturnType<typeof buildPalackehoBridge>['lamps'] = [];
   readonly manesLamps: ReturnType<typeof buildManesBridge>['lamps'] = [];
 
@@ -968,7 +971,7 @@ export class Bridges {
         asphaltGeo.push(part.geometry(true));
       }
       this.walls.push(...wilsonova.walls);
-      for (const guard of wilsonova.guards) railGeo.push(sideWall(guard, 0, 1, 0.08));
+      for (const guard of wilsonova.guards) addHighwayGuard(railGeo, guard, 0);
     }
     // Obnovované cesty zpracujeme po původních, aby se stávající profily
     // ani jejich nájezdy nepřepočítávaly.
@@ -1082,6 +1085,9 @@ export class Bridges {
       if (n < 2) continue;
       const portServiceRoad = it.id === 916606235;
       const hlavkuvWestWalk = it.id === 34186384;
+      // Jižní konec Trojského mostu: OSM 173751818 sdílí uzel s cyklostezkou, proto ho endCount
+      // nebere jako volný konec a deska zůstane 4,5 m nad ulicí Pod Lisem (#1757).
+      const trojaSouthJoin = it.id === 173751818 || it.id === 262281980 || it.id === 305974710 || it.id === 305974720;
       const kampaNorthRoute = it.id === KAMPA_NORTH || (n === 2 && isKampaNorth({
         ax: p[0], az: p[1], bx: p[2], bz: p[3], ha: 0, hb: 0, hw: it.w / 2,
       } as EdgeSeg));
@@ -1215,7 +1221,7 @@ export class Bridges {
       const street = (e: number, f: number): number | null => {
         const side = e === 0 ? 0 : 1;
         const endBank = kampaNorthRoute ? land[e] : physicalBank(p[e * 2], p[e * 2 + 1]);
-        if (!overWater || !endBank || (endCount.get(endKey(p[e * 2], p[e * 2 + 1])) !== 1 && !approachEnds[side])) return null;
+        if (!overWater || !endBank || (!trojaSouthJoin && endCount.get(endKey(p[e * 2], p[e * 2 + 1])) !== 1 && !approachEnds[side])) return null;
         const dx = p[e * 2] - p[f * 2], dz = p[e * 2 + 1] - p[f * 2 + 1], l = Math.hypot(dx, dz) || 1;
         const bx = p[e * 2] + (dx / l) * 6, bz = p[e * 2 + 1] + (dz / l) * 6;
         const outerBank = kampaNorthRoute ? !terrain.isWater(bx, bz) : physicalBank(bx, bz);
@@ -1524,6 +1530,7 @@ export class Bridges {
             else if (!isCharles && i === 0) surface.push(deckRibbon(p, heights, hw, slabDepth));
           }
           if (it.road && !isCharles) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false });
+          if (handrailLitWalks.has(it.id) && !it.steps) this.footbridgeLamps.push(...footbridgeLights(seg));
           if (it.tram) lanes.push({ seg, tram: true });
           if (!it.rail) {
             // zábradlí / kamenný parapet; kromě Karlova mostu až po položení všech desek (níže)
@@ -1614,9 +1621,10 @@ export class Bridges {
       return { plate, grid, floor: plateFloor(plate, grid) };
     });
     const plateAt = (x: number, z: number) => plates.reduce<number | null>((y, p) => y ?? p.floor(x, z), null);
-    for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of isMalovankaDeck(items[seg.way ?? -1]?.id ?? 0) ? dropEdge(seg, side, near, (x, z) => terrain.heightAt(x, z), plateAt) : outerEdge(seg, side, near)) {
+    for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of isMalovankaDeck(items[seg.way ?? -1]?.id ?? 0) ? dropEdge(seg, side, near, (x, z) => terrain.heightAt(x, z), plateAt) : outerEdge(seg, side, near, (o) => (items[o.way ?? -1]?.road ?? 0) / 2)) {
       const s = subSeg(seg, t0, t1), off = (seg.hw - 0.25) * side;
       const roadId = seg.way === undefined ? undefined : items[seg.way]?.id;
+      const roadName = seg.way === undefined ? undefined : items[seg.way]?.name;
       if (roadId === 916606235 && !portWaterSide(s, side, (x, z) => terrain.isWater(x, z))) continue;
       // plné tmavé zábradlí by v noci vedle osvětlené vozovky bylo jen černým pruhem
       if (isMalovankaDeck(roadId ?? 0) || isMrazovkaDeck(roadId ?? 0)) {
@@ -1624,8 +1632,21 @@ export class Bridges {
         fence.push({ ax: s.ax + uz * off, az: s.az - ux * off, ha: s.ha, bx: s.bx + uz * off, bz: s.bz - ux * off, hb: s.hb });
         continue;
       }
-      this.parapet(s, off + side * (stone ? 0.25 : 0.04), stone ? 1.1 : 1);
-      if (roadId === 916606235) {
+      const nusle = isNusleRail(roadName, roadId), highway = isHighwayRail(roadName);
+      this.parapet(s, off + side * (stone && !highway ? 0.25 : 0.04), nusle ? 2.7 : stone && !highway ? 1.1 : 1);
+      if (nusle) {
+        addNusleFence(railGeo, s, off);
+        const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
+        this.deckGuards.push({
+          ax: s.ax + uz * off, az: s.az - ux * off, bx: s.bx + uz * off, bz: s.bz - ux * off,
+          base: s.ha, endBase: s.hb, top: s.ha + NUSLE_TOP, topB: s.hb + NUSLE_TOP, id: -1, deckGuard: true,
+        });
+      } else if (highway) {
+        addHighwayGuard(railGeo, s, off, (x, z, base) => {
+          const other = this.deckAt(x, z);
+          return other !== null && other > base + 0.05 && other > (s.ha + s.hb) / 2 + 0.08;
+        });
+      } else if (roadId === 916606235) {
         addOpenBridgeRail(railGeo, s, off);
       } else if (stone && roadId === 34186384) {
         const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
@@ -4000,7 +4021,28 @@ function topStrip(s: DeckSeg, off: number, w: number, up: number, heightAt?: (x:
 /** Nejdelší dopočtený nájezd mostu, jehož volný konec leží nad vodou (m). */
 const LONGEST_APPROACH = 60;
 const STVANICE_RAMP_DECKS = new Set([115327088, 1080841062, 144074228, 262418373]);
-const OPEN_BRIDGE_RAILS = new Set([...vytonWalks, ...STVANICE_RAMP_DECKS, 476970516, 102252345, 38254384, 48056114, 475918302, 38104801, 904269245]);
+const OPEN_BRIDGE_RAILS = new Set([...vytonWalks, ...handrailLitWalks, ...STVANICE_RAMP_DECKS, 476970516, 102252345, 38254384, 48056114, 475918302, 38104801, 904269245]);
+
+/**
+ * Tlumené noční světlo paluby pro Štvanickou a Trojskou lávku přes `lampLight` (bez viditelných stožárů a koulí).
+ * Elipsovitý vějíř kopíruje osu mostovky, aby osvětlil palubu, zábradlí i chodce, ne řeku ani park vedle.
+ */
+function footbridgeLights(s: DeckSeg) {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz);
+  if (len < 0.5) return [];
+  const ux = dx / len, uz = dz / len, across = s.hw + 0.8, along = 12, h = 3.5;
+  const fan = new Float32Array(RAYS);
+  for (let i = 0; i < RAYS; i++) {
+    const a = (i / RAYS) * Math.PI * 2, rx = Math.sin(a), rz = Math.cos(a);
+    const par = ux * rx + uz * rz, perp = -uz * rx + ux * rz;
+    fan[i] = 1 / Math.hypot(perp / across, par / along);
+  }
+  const n = Math.max(1, Math.round(len / 10));
+  return Array.from({ length: n }, (_, i) => {
+    const t = (i + 0.5) / n;
+    return { x: s.ax + dx * t, z: s.az + dz * t, y: s.ha + (s.hb - s.ha) * t, h, power: 0.34, fan, color: [1.0, 0.86, 0.66] as const };
+  });
+}
 
 function addOpenBridgeRail(out: THREE.BufferGeometry[], seg: DeckSeg, offset: number, spacing = 1.8): void {
   const { ax, az, bx, bz, ha, hb } = seg;

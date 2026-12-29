@@ -8,6 +8,7 @@ import { tileFile } from '../../src/data/worldCodec.mjs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 assert.ok(process.env.MAIN_URL && process.env.GAME_URL, 'Zadej MAIN_URL a GAME_URL pro pokusnou kopii.');
 const forced = process.argv.includes('--no-multidraw');
@@ -49,7 +50,7 @@ async function visit(page, point) {
     g.rig.snap();
   }, point);
   await waitForBudgetTiles(page);
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
 }
 
 // Otisky obou vrstev, u sdíleného BatchedMesh bez absolutního posunu indexů.

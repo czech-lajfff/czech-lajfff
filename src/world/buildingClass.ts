@@ -16,6 +16,8 @@ interface Evidence {
 export function classifyBuilding(b: Evidence, area: number): BuildingClass {
   const documented = modernFacadeProfile(b.id)?.kind;
   if (documented) return documented;
+  // Novodobý obchodní blok u Moráně. Použije stejný plášť jako běžné kanceláře.
+  if (b.id === 31574112) return 'office';
   // The world tile stores start_date in the compact `built` field. Keep the
   // source-tag spelling for pure tests and offline callers as well.
   const type = b.t ?? 'yes', arch = b['building:architecture'], distance = Math.hypot(b.p[0], b.p[1]);

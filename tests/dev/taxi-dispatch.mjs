@@ -7,6 +7,7 @@ import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { fullShot, setBlind } from '../lib/blind-run.mjs';
 import { hudOverlaps } from '../lib/hud-overlap.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.SHOT_DIR ?? 'test-results/taxi-dispatch';
 mkdirSync(out, { recursive: true });
@@ -77,7 +78,7 @@ try {
   await shot('ridic-zezadu', [0, 1.9, -5.5], [0, 1, 0], 40);
   await shot('nastup-zepredu', [-4.6, 1.7, 4.2], [-1.6, 0.8, -0.6]);
   await shot('nastup-zezadu', [-4.4, 1.9, -5], [-1.6, 0.7, -0.4]);
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   assert.ok(await page.evaluate(() => {
     const g = window.game, v = g.vehicles.current, s = Math.sin(v.heading), c = Math.cos(v.heading);
     return [g.taxi.customer, ...g.taxi.party.map(q => q.p)].every(p => (p.x - v.pos.x) * c - (p.z - v.pos.z) * s < 0);
@@ -85,7 +86,7 @@ try {
   await fullShot(page, `${out}/${quality}-zavazadla.jpg`, blind);
   assert.deepEqual(await hudOverlaps(page), [], 'nástup: panely se překrývají');
   await wait(() => !!window.game.taxi.dest);
-  await page.evaluate(() => window.game.waitSim(0.2)); // cíl se mění až po kroku taxi, posadí se v dalším snímku
+  await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000)); // cíl se mění až po kroku taxi, posadí se v dalším snímku
   const seated = await page.evaluate(() => {
     const g = window.game, v = g.vehicles.current;
     return { luggage: g.taxi.luggage.visible, near: [g.taxi.customer, ...g.taxi.party.map(q => q.p)].map(p => Math.hypot(p.x - v.pos.x, p.z - v.pos.z)) };
@@ -101,7 +102,7 @@ try {
   await page.evaluate(() => { window.game.taxi.stopBefore = window.game.taxi.dest; });
   await jump('dest');
   await wait(() => !window.game.missions.current);
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
   assert.ok(await page.evaluate(() => window.game.taxi.luggage.visible), 'kufry stojí na chodníku');
   await shot('vystup', [-4.6, 1.7, 3.2], [-1.6, 0.8, -1]);
   assert.deepEqual(await page.evaluate(before => { const g = window.game, s = g.taxi.duty.shift; return [s.rides, g.economy.money - before - s.tips]; }, money), [1, 0], 'jízda patří do směny, řidiči zůstane spropitné');
@@ -112,7 +113,7 @@ try {
     return { customer: !!g.taxi.customer, luggage: g.taxi.luggage.visible };
   });
   assert.deepEqual(next, { customer: true, luggage: false }, 'kufry zmizí s další zakázkou');
-  await page.evaluate(() => window.game.waitSim(7));
+  await waitForSim(page, 7, Math.max(30_000, (7) * 6000));
   assert.deepEqual(await page.evaluate(() => [window.game.taxi.group.size, window.game.taxi.luggage.visible]), [1, false], 'z rodiny nikdo nezůstane');
   assert.deepEqual(errors, []);
   console.log('Dispečink: výběr v telefonu, rodina se zavazadly, výstup a výplata v pořádku.');

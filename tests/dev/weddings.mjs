@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline'), dir = 'test-results/weddings';
 mkdirSync(dir, { recursive: true });
@@ -36,7 +37,7 @@ try {
       document.querySelectorAll('#hud, #minimap, .hud').forEach(e => e.style.visibility = 'hidden');
     }, [day, hour, eye, target]);
     await page.waitForFunction(([x,z]) => { const g = window.game; return !g.world.missingAround(x,z).missing && !g.world.lodPending && !g.terrain.uploading; }, eye, { timeout: 180000 });
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     if (!baseline && view === 'trh') await page.waitForFunction(() => {
       const row = window.game.queues.group.list;
       return row.length === 4 && row.every(p => p.target === null);
@@ -72,17 +73,19 @@ try {
         return list.length === 4 && list.every(p => Math.abs(p.z + 2.22) < .1) && Math.abs(list[0].x - list[3].x - 3) < .01;
       }), 'čtyři čekající před pultem vánoční boudy');
     }
-    await page.evaluate(async () => { const g = window.game; g.time.seconds = 2 * 3600; await g.waitSim(1); });
+    await page.evaluate(() => { const g = window.game; g.time.seconds = 2 * 3600; });
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     assert.ok(await page.evaluate(() => !window.game.weddings.group.size && !window.game.queues.group.size));
     if (view === 'trh') {
       // U prvního průvodu je trh ještě zavřený. Změna času dál platí i bez dalšího odbití.
-      await page.evaluate(async () => {
+      await page.evaluate(() => {
         const g = window.game, q = g.landmarks.orlojPos;
         g.player.spawn(q.x + 3, q.z + 8, 0); g.time.seconds = (7 * 60 + 59) * 60;
-        await g.waitSim(1);
       });
+      await waitForSim(page, 1, 30_000);
       assert.equal(await page.evaluate(() => window.game.queues.group.size), 5);
-      await page.evaluate(async () => { const g = window.game; g.time.seconds += 240; await g.waitSim(1); });
+      await page.evaluate(() => { const g = window.game; g.time.seconds += 240; });
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
       assert.equal(await page.evaluate(() => window.game.queues.group.size), 0);
     }
     await page.close();

@@ -12,6 +12,7 @@ import { iprCatalogFiles } from '../../../src/data/iprCatalogParts.mjs';
 import { tileFile } from '../../../src/data/worldCodec.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../../lib/browser.mjs';
 import { clearWeather, fixClock, estimatedOpenings } from '../../lib/fixed-scene.mjs';
+import { waitForSim } from '../../lib/sim-wait.mjs';
 
 const opt = (key, fallback) => process.argv.find(a => a.startsWith(`--${key}=`))?.split('=')[1] ?? fallback;
 let sharedBrowser;
@@ -141,7 +142,7 @@ export async function checkIprBuildingBatch({
         return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
           keys.every(k => g.buildings.tiles.has(k)) && !g.terrain.uploading;
       }, [eye[0], eye[2], [key, ...previousRidges.map(([key]) => key)]]);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       if (!fallback && !noMulti) await page.screenshot({ path: `${out}/${name}-${view}.jpg`, type: 'jpeg', quality: 87 });
       counts[view] = await countTile(page, key);
     }

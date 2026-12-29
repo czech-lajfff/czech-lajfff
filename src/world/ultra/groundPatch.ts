@@ -88,6 +88,7 @@ export function ultraGround(mat: THREE.MeshStandardMaterial, geometry: Target['g
     load: () => loadLate(() => import('./ultraGround')).then((m) => m.loadGroundKit()),
     apply: (k) => { kit = k; void warm().then((ok) => { if (!ok) giveUpGround(); if (ultraMode.has('ground')) toggle(true); }); },
     remove: () => toggle(false),
+    unload: () => { kit = null; void loadLate(() => import('./ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy země se nepodařilo uvolnit.', error); }); },
   });
 }
 

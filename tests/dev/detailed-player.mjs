@@ -5,6 +5,7 @@
 // Použití: GAME_URL=http://localhost:5173/ node tests/dev/detailed-player.mjs [--runs=5] [--seconds=8]
 import { startGame } from '../lib/start-game.mjs';
 import { T, checkRenderer, describe, launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k, d) => Number(process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d);
 const RUNS = arg('runs', 5), SECONDS = arg('seconds', 8);
@@ -42,8 +43,8 @@ for (let run = 0; run < RUNS; run++) for (const variant of run % 2 ? ['B', 'A'] 
   await startGame(page);
   const started = await page.evaluate(() => performance.now());
   if (variant === 'B') await page.waitForFunction(() => window.__m.shown !== null, null, { timeout: 90_000 * T });
-  else await page.evaluate((s) => window.game.waitSim(s), 6);
-  await page.evaluate((s) => window.game.waitSim(s), SECONDS);
+  else await waitForSim(page, 6, Math.max(30_000, (6) * 6000));
+  await waitForSim(page, SECONDS, Math.max(30_000, (SECONDS) * 6000));
   const r = await page.evaluate((started) => {
     const M = window.__m, g = window.game;
     globalThis.gc?.();

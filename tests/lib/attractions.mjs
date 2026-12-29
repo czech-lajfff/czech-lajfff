@@ -2,6 +2,7 @@ import { captureScreenshot } from './screenshot.mjs';
 import { startGame } from './start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, soft, scenarioUrl } from './browser.mjs';
+import { runInPage, waitForSim } from './sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results';
 mkdirSync(out, { recursive: true });
@@ -20,13 +21,14 @@ await page.evaluate(() => {
   g.hud.notify = (t, k, ms) => { window.__notes.push(t); n(t, k, ms); };
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
+const evAsync = (start, arg, timeout = 180_000 * T) => runInPage(page, start, arg, timeout);
 const shot = (n) => captureScreenshot(page, { path: `${out}/attr-${n}.png` });
 const log = (...a) => console.log(...a);
 const results = {};
 const ok = (name, cond, info = '') => { results[name] = !!cond; log(cond ? '✔' : '✘', name, info); };
 const T = soft ? 5 : 1;
-/** čekání v simulovaném čase (SwiftShader má 3–8 FPS), pojistka v reálném čase, když simulace stojí (dialog, pauza) */
-const wait = (ms) => ev(([s, limit]) => Promise.race([window.game.waitSim(s), new Promise((r) => setTimeout(r, limit))]), [ms / 1000, Math.max(1000, ms * 3) * T]);
+/** čekání v simulovaném čase (SwiftShader má 3–8 FPS); stav se čte dotazováním, bez příslibu přes protokol */
+const wait = (ms) => waitForSim(page, ms / 1000, Math.max(1000, ms * 3) * T);
 const until = (fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { timeout, polling: 200 }).then(() => true, () => false);
 /** teleport: datum, čas, pozice, natočení kamery */
 const go = (o) => ev((o) => {
@@ -52,7 +54,7 @@ const want = (k) => {
   return true;
 };
 
-export { page, ev, shot, log, ok, T, wait, until, go, press, notes, clearNotes, want };
+export { page, ev, evAsync, shot, log, ok, T, wait, until, go, press, notes, clearNotes, want };
 
 export async function finish() {
   if (!selected) errs.push(`Žádný scénář atrakcí neodpovídá ONLY=${ONLY.join(',')}`);

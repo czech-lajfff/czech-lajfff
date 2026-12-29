@@ -240,6 +240,7 @@ export class Attractions {
   hasTicket(key: string): boolean { return (this.tickets.get(key) ?? 0) >= this.today; }
   /** koupí vstupenku platnou `days` dní (0 = jednorázový vstup bez opakovaného použití); vrací false, když nejsou peníze */
   buyTicket(key: string, price: number, label: string, days = 1, through?: Day): boolean {
+    if (days > 0 && this.hasTicket(key)) return true;
     if (price > 0 && !this.ctx.economy.spend(price, label)) { this.ctx.hud.notify(t('attr.noMoney'), 'bad'); return false; }
     if (days > 0) {
       const until = new Date(this.day.y, this.day.m - 1, this.day.d + days - 1);

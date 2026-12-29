@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const out = arg('out') ?? 'test-results/paddle-crafts';
@@ -14,7 +15,7 @@ const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, has
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-const waitSim = (s) => page.evaluate((seconds) => window.game.waitSim(seconds), s);
+const waitSim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000));
 const shot = async (name) => { await waitSim(0.15); await page.screenshot({ path: `${out}/${name}.png` }); };
 const helpMatchesDevice = (help, device) => device === 'touch'
   ? /joystick/i.test(help) && !/gamepad|spouště|W\/S|keyboard|kláves/i.test(help)

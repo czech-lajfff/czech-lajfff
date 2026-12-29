@@ -61,8 +61,18 @@ export function liveLanes(d: RoadGraphData, net: CarNet = carNet(d)): Uint8Array
   return new Uint8Array(S).fill(1);
 }
 
-/** délka okruhu jednosměrek kolem jednoho bloku nebo ostrůvku (m); kratší je jedna křižovatka, tu řeší rezervace */
-const RING_MIN = 50, RING_MAX = 130;
+/** délka okruhu jednosměrek kolem jednoho bloku nebo ostrůvku (m); kratší je shluk uzlů jedné křižovatky */
+const RING_MIN = 20, RING_MAX = 130;
+/** místo na jedno auto na krátkém okruhu včetně křižovatek na něm (m) */
+export const RING_SPACE = 12;
+
+/**
+ * Kolik aut smí na okruh vjet zvenčí. U okruhů od 50 m zůstává rezerva dvou míst jako dřív;
+ * kratší okruh (např. 28 m u Národní) by při stejné rezervě nepustil nikoho, proto aspoň jedno auto.
+ */
+export function ringCapacity(len: number): number {
+  return Math.max(1, Math.floor(len / RING_SPACE) - 2);
+}
 
 export interface TrafficRings {
   /** okruh, na kterém hrana leží (−1 = žádný) */
@@ -72,8 +82,8 @@ export interface TrafficRings {
 }
 
 /**
- * Krátké okruhy jednosměrek (kruhový objezd, objíždění bloku). Když se okruh zaplní, každé auto čeká na místo za
- * nejbližší křižovatkou a nikdo nevyjede; dopravní AI proto na něj nepustí víc aut, než se vejde s rezervou.
+ * Krátké okruhy jednosměrek (kruhový objezd, objíždění bloku, i malý blok pod 50 m). Když se okruh zaplní, každé auto
+ * čeká na místo za nejbližší křižovatkou a nikdo nevyjede; dopravní AI proto na něj nepustí víc aut, než se vejde.
  */
 export function trafficRings(d: RoadGraphData, net: CarNet = carNet(d)): TrafficRings {
   const A = d.edges.a, B = d.edges.b, L = d.edges.len, E = A.length, N = d.nodes.x.length, { kind, first, list } = net;

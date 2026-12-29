@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/ultra-defer', short = process.argv[3] === 'postup';
 mkdirSync(out, { recursive: true });
@@ -64,7 +65,8 @@ async function run(name, defer) {
   if (defer) console.log(`  ${name}: vše nasazené ${((Date.now() - opened) / 1000).toFixed(0)} s od začátku videa`);
   const video = page.video(), close = async () => { await context.close(); if (video) await video.saveAs(`${out}/vymena.webm`); };
   if (short) {
-    await page.evaluate(async () => { while (window.game.ultraLandmarks?.pending) await new Promise((r) => setTimeout(r, 200)); await window.game.waitSim(1); });
+    await page.waitForFunction(() => !window.game.ultraLandmarks?.pending, null, { timeout: 180_000 * T });
+    await waitForSim(page, 1, 60_000 * T);
     await page.screenshot({ path: `${out}/po-vymene.png` });
     return { programs, close };
   }

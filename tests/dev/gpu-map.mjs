@@ -7,6 +7,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (n, v) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? v, quality = arg('quality', 'ultra'), MB = 1048576;
 const far = Number(arg('far', 0));
@@ -50,7 +51,7 @@ try {
   if (quality === 'ultra') await waitForUltra(page, { timeoutMs: 400_000 * T });
   // fronty se vyprazdňují po snímcích: bez čekání by je softwarové kreslení nechalo plné
   await page.waitForFunction(() => { const g = window.game; return !g.world.lodPending && !g.terrain.uploading && !g.terrain.patching; }, null, { timeout: 600_000 });
-  await page.evaluate(() => window.game.waitSim(5));
+  await waitForSim(page, 5, Math.max(30_000, (5) * 6000));
   const cdp = await page.context().newCDPSession(page);
   for (let i = 0; i < 3; i++) { await cdp.send('HeapProfiler.collectGarbage'); await page.waitForTimeout(800); }
   const heap = await cdp.send('Runtime.getHeapUsage');

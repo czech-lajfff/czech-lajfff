@@ -2,6 +2,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser();
 try {
   const page = await b.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
@@ -117,7 +118,7 @@ try {
       });
     });
     if (process.env.DOG_CLEAN_SHOT) await page.screenshot({ path: process.env.DOG_CLEAN_SHOT });
-    await page.evaluate(() => window.game.waitSim(3.5));
+    await waitForSim(page, 3.5, Math.max(30_000, (3.5) * 6000));
     const after = await page.evaluate(() => { const p = window.testOwner; return { bag: p.dog.bag, clean: !!p.dog.clean, state: p.state, back: Math.hypot(p.x - window.cleanupState.x, p.z - window.cleanupState.z) }; });
     console.log('Úklid:', JSON.stringify({ cleanup, after }));
     assert.equal(cleanup.bent, !!process.env.DOG_ULTRA, 'předklon je jen v Ultra');

@@ -195,7 +195,7 @@ try {
     setLanguage('en');
     return [t('law.stationName'), t('law.court.title'), t('law.communityServiceStart')];
   });
-  assert.deepEqual(english, ['Police station', 'Summary proceedings', 'Your clean-up shift, ordered at the hearing, is starting.']);
+  assert.deepEqual(english, ['Police station', 'Summary proceedings', 'Your community service, ordered at the hearing, is starting.']);
   await page.evaluate(async () => (await import('/src/i18n/index.ts')).setLanguage('cs'));
 
   assert.deepEqual(errors, [], `chyby v konzoli: ${errors.join(' | ')}`);

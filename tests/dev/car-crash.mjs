@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
@@ -59,7 +60,7 @@ await page.evaluate(async () => {
 });
 console.log('ulice', JSON.stringify(await page.evaluate(() => window.street)));
 let b;
-const scene = (...a) => page.evaluate((x) => window.scene(...x), a), sim = (s) => page.evaluate((t) => window.game.waitSim(t), s), state = () => page.evaluate(() => window.state());
+const scene = (...a) => page.evaluate((x) => window.scene(...x), a), sim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000)), state = () => page.evaluate(() => window.state());
 const report = (name, s) => console.log(name, JSON.stringify(s));
 
 if (!onlySide) {

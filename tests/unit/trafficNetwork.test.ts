@@ -1,7 +1,7 @@
 // Průjezdná síť dopravní AI (#219): jednosměrka bez pokračování a kus ulice bez cesty zpět se neberou.
 import { describe, it, expect } from 'vitest';
 import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY } from '../../src/data/roadCodec.mjs';
-import { liveLanes, trafficRings } from '../../src/roads/trafficNetwork';
+import { liveLanes, ringCapacity, trafficRings } from '../../src/roads/trafficNetwork';
 
 const TWO = EDGE.CAR_F | EDGE.CAR_B;
 
@@ -61,5 +61,21 @@ describe('krátké okruhy jednosměrek', () => {
     expect([...small.of]).toEqual([0, 0, 0, 0, -1]);
     expect(small.len[0]).toBeCloseTo(80, 0);
     expect(ring(60).len.length).toBe(0);
+  });
+  it('najde i okruh kratší než 50 m kolem malého bloku', () => {
+    const nodes = [[0, 0], [7, 0], [7, 7], [0, 7], [-100, 0]].map(([x, z]) => ({ x, z, flags: 0 }));
+    const edges = [[0, 1], [1, 2], [2, 3], [3, 0]].map(([a, b]) => ({ a, b, way: 0, flags: EDGE.CAR_F as number, shape: [] as number[] }));
+    edges.push({ a: 4, b: 0, way: 0, flags: TWO, shape: [] });
+    const way = { id: 1, cls: ROAD_CLASSES.indexOf('residential'), lanes: 1, speed: 30, w: 6, flags: WAY.AI, surf: 0, name: 0 };
+    const found = trafficRings(decodeRoads(encodeRoads({ names: [''], ways: [way], nodes, edges: edges.sort((p, q) => p.a - q.a) })));
+    expect(found.len.length).toBe(1);
+    expect(found.len[0]).toBeCloseTo(28, 0);
+    expect([...found.of]).toEqual([0, 0, 0, 0, -1]);
+  });
+  it('na okruhu kratším než 50 m nechá aspoň jedno auto, delší kapacitu nemění', () => {
+    expect(ringCapacity(28.5)).toBe(1);
+    expect(ringCapacity(50)).toBe(2);
+    expect(ringCapacity(80)).toBe(4);
+    expect(ringCapacity(130)).toBe(8);
   });
 });

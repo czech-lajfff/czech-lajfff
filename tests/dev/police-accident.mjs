@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const dir = process.argv[2] ?? 'test-results/nehoda-policie';
 mkdirSync(dir, { recursive: true });
@@ -51,7 +52,8 @@ try {
     };
   });
   const shot = async (name, ...view) => {
-    await page.evaluate(async v => { window.look(...v); await window.game.waitSim(0.4); }, view);
+    await page.evaluate(v => { window.look(...v); }, view);
+    await waitForSim(page, 0.4, 30_000);
     await page.screenshot({ path: `${dir}/${name}.jpg` });
     await page.evaluate(() => { delete window.game.rig.update; });
   };

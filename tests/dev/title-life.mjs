@@ -18,7 +18,7 @@ try {
   await checkRenderer(page);
   await page.waitForSelector('#start-btn:not(.hidden)', { timeout: 180000 * T });
   await clearWeather(page);
-  await page.waitForFunction(async () => {
+  await page.waitForFunction(() => {
     const g = window.game;
     return !!g.roads.graph && g.world.missingAround(-720, 0, 500).missing === 0;
   }, null, { timeout: 180000 * T });

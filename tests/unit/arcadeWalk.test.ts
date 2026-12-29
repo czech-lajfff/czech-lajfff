@@ -14,15 +14,8 @@ const WORLD = 'public/data/world/';
 const BODY = 0.35;
 /** Osa cesty v OSM vede místy těsně u pilíře; postava ho smí obejít nejvýš o tolik metrů. */
 const ASIDE = 1.5;
-/** „dům cesta“, kde průchod nevede: důvod u každé položky. Seznam se smí jen zkracovat. */
-const KNOWN = new Set([
-  // cesta pokračuje do souseda, který podloubí nemá (U Tří kominíčků, tři domy s výškou 4,3 m, Šternberský palác)
-  '27859040 1214756460', '173673103 132068442', '173673132 132068442', '30927935 484954258', '74163 136122213',
-  // cesta v OSM končí uvnitř domu za zadní stěnou
-  '30323556 1170982751',
-  // osa v OSM končí 0,2 m za lícem zadní stěny
-  '4444474 34114704',
-]);
+/** „dům cesta“, kde průchod nevede. Seznam se smí jen zkracovat; po otevření příčných podloubí je prázdný. */
+const KNOWN = new Set<string>();
 
 /** Kam nejdál po cestě `line` postava dojde (index bodu), když smí uhnout do strany. */
 function walk(line: [number, number][], free: (x: number, z: number) => boolean): number {
@@ -72,7 +65,8 @@ preparedTest('žádná cesta podloubím není přehrazená stěnou ani pilířem
     const message = structuredClone(packArcades(placed));
     const infos = placed.map(({ rec, base, top }) => ({ rec, base, top })) as PlacedBuilding[];
     unpackArcades(infos, message);
-    const c = new Collision(terrain as never, { walls: [], deckAt: () => null } as never, roads.filter((r) => r.bp && !isArcade(r)).map((r) => r.p));
+    const cuts = roads.filter((r) => r.bp);
+    const c = new Collision(terrain as never, { walls: [], deckAt: () => null } as never, cuts.map((r) => r.p), cuts.map((r) => r.w), cuts.map(isArcade));
     c.addTile('t', infos as never, roads);
     for (const { rec, arcades } of infos) {
       if (!arcades?.length) continue;

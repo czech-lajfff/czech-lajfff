@@ -1,4 +1,5 @@
 // Pravidla, které OSM budovy nahrazují vlastní modely památek (sdílí Landmarks, kolize i worker světa).
+import { CLAM_DATUM, CLAM_FRAME } from './clamGallasPlan';
 import { toLocal } from '../geo/proj';
 import { pointInRing } from '../core/util';
 import { BUTTRESS_SITE } from './castle/cathedralPiers';
@@ -217,6 +218,8 @@ export const TOWERS: TowerSite[] = [
   // Kostel Nejsvětějšího Salvátora u Karlova mostu: rámec v ose lodi, průčelí na −x.
   { key: 'salvator', name: 'Nejsvětější Salvátor', ref: 420533162, c: [-465.09, 150.06], a: 0.0407, w: 32.91, d: 22.98, datum: 5.4,
     ids: [420533160, 420533161, 420533162, 420533163, 334314630, 334314631, 1269006776], reach: 60 },
+  // Uliční křídlo do Husovy: rámec v přímce líce křídel, +z do ulice. Tělo z OSM (2318358) zůstává.
+  { key: 'clamGallas', name: 'Clam-Gallasův palác', c: CLAM_FRAME.c, a: CLAM_FRAME.a, datum: CLAM_DATUM, w: 52, d: 12, ids: [], detailScale: 0.4, noProxy: true },
   // Rámec konventu 6268801 v ose hlavní lodi. Nízké přístavky a sousední sv. Roch zůstávají.
   { key: 'strahovMonastery', name: 'Strahovský klášter', ref: 6268801, c: [-2262.07, 136.52], a: -0.19, w: 153.4, d: 118.9, datum: 104.78,
     ids: [6268801, 34638497, 455093460, 455093461, 489603274, 489603275, 489603276, 489603277, 641487690] },

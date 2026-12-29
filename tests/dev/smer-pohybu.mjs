@@ -7,6 +7,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/smer-pohybu';
 mkdirSync(out, { recursive: true });
@@ -48,7 +49,7 @@ try {
     await down();
     try {
       for (let i = 0; i < 5; i++) {
-        await page.evaluate(() => window.game.waitSim(0.25));
+        await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
         await page.screenshot({ path: `${out}/${String(shot++).padStart(3, '0')}.jpg`, type: 'jpeg', quality: 85 });
       }
     } finally { await up(); }

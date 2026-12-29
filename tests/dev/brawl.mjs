@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const url = process.env.GAME_URL ?? 'http://localhost:5173/';
 const shot = process.env.BRAWL_SHOT ?? 'test-results/brawl/witnessed.png';
@@ -37,11 +38,11 @@ try {
 
   const setup = await setupBrawl(page);
   assert.equal(setup.ok, true, `could not place a visible fight and witness: ${JSON.stringify(setup)}`);
-  await page.evaluate(() => window.game.waitSim(0.25));
+  await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
   assert.doesNotMatch(await page.locator('#hud-prompt').textContent(), /Udeřit pěstí/,
     'disabled setting offers no street attack');
   await page.keyboard.press('f');
-  await page.evaluate(() => window.game.waitSim(0.2));
+  await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000));
   assert.equal(await page.evaluate(() => window.game.peds.fight), null, 'disabled setting cannot start a fight');
   assert.equal(await page.evaluate(() => window.game.wanted.state.level), 0, 'disabled setting creates no wanted alert');
 
@@ -52,11 +53,11 @@ try {
   await switchAgain.check();
   assert.equal(await page.evaluate(() => window.game.settings.streetFights), true);
   await page.locator('#settings [data-act="close"]').click();
-  await page.evaluate(() => window.game.waitSim(0.2));
+  await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000));
   assert.match(await page.locator('#hud-prompt').textContent(), /Udeřit pěstí/);
 
   await page.keyboard.press('f');
-  await page.evaluate(() => window.game.waitSim(0.18));
+  await waitForSim(page, 0.18, Math.max(30_000, (0.18) * 6000));
   const event = await page.evaluate(() => {
     const g = window.game, fight = g.peds.fight;
     const save = JSON.parse(localStorage.getItem('prague-life-save') ?? 'null');
@@ -84,7 +85,7 @@ try {
 
   await page.evaluate(() => window.game.setSettings({ ...window.game.settings, language: 'en' }));
   assert.match(await page.locator('#hud-fight').textContent(), /You started it/);
-  await page.evaluate(() => window.game.waitSim(0.1)); // nabídka kláves se překreslí s dalším snímkem
+  await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000)); // nabídka kláves se překreslí s dalším snímkem
   assert.match(await page.locator('#hud-prompt').textContent(), /Punch/);
   await page.evaluate(() => window.game.setSettings({ ...window.game.settings, language: 'cs' }));
 
@@ -120,19 +121,20 @@ try {
   });
   assert.equal(defence?.role, 'defender');
   assert.match(defence?.text ?? '', /Bráníš se/);
-  await page.evaluate(() => { window.game.player.stamina = 1; return window.game.waitSim(0.1); });
+  await page.evaluate(() => { window.game.player.stamina = 1; });
+  await waitForSim(page, 0.1, 30_000);
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press('f');
-    if (i < 2) await page.evaluate(() => window.game.waitSim(0.9));
+    if (i < 2) await waitForSim(page, 0.9, Math.max(30_000, (0.9) * 6000));
   }
-  await page.evaluate(() => window.game.waitSim(0.1));
+  await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
   const down = await page.evaluate(() => {
     const fight = window.game.peds.fight;
     return { mode: fight?.mode, state: fight?.target.state, level: window.game.wanted.state.level };
   });
   assert.equal(down.mode, 'down', 'a depleted opponent enters a brief, non-lethal fall');
   assert.equal(down.state, 11, 'the opponent is visibly down rather than removed');
-  await page.evaluate(() => window.game.waitSim(3.1));
+  await waitForSim(page, 3.1, Math.max(30_000, (3.1) * 6000));
   assert.equal(await page.evaluate(() => window.game.peds.fight), null, 'the opponent gets up and leaves');
 
   assert.deepEqual(errors, []);

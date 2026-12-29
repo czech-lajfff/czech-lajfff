@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, gameUrl, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const b = await launchBrowser();
 try {
@@ -48,16 +49,16 @@ try {
     await page.locator('#hud-prompt.show').filter({ hasText: 'Oslovit chodce' }).waitFor();
     await page.keyboard.press('KeyE');
     await page.waitForFunction(() => window.game.photo.cameraMode && window.game.talk.group?.length === 2);
-    await page.evaluate(() => window.game.waitSim(0.4));
+    await waitForSim(page, 0.4, Math.max(30_000, (0.4) * 6000));
   }
   if (process.env.TALK_SHOT) await page.screenshot({path: process.env.TALK_SHOT});
   if (!process.env.TALK_BASE) {
     await page.evaluate(() => { const g = window.game; window.goodView = g.rig.update; g.rig.update = () => g.camera.lookAt(-200, 30, 8); });
-    await page.evaluate(() => window.game.waitSim(0.1));
+    await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
     await page.keyboard.press('KeyC');
     await page.getByText('Ještě jednu prosím', {exact:false}).waitFor();
     await page.evaluate(() => { window.game.rig.update = window.goodView; });
-    await page.evaluate(() => window.game.waitSim(0.1));
+    await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
     await page.keyboard.press('KeyC');
     await page.getByText('Konečně máme z výletu', {exact:false}).waitFor();
     assert.equal(await page.evaluate(() => window.game.photo.cameraMode), false);

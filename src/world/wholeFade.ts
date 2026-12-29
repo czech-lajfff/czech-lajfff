@@ -27,9 +27,9 @@ function crownRadius(c: NonNullable<Obstacle['crown']>, t: number): number {
 
 /** Stojí kmen nebo koruna u kamery či mezi ní a postavou? */
 export function obstacleCovers(o: Obstacle, eye: Point, feet: Point, pad = 0): boolean {
-  const dx = feet.x - eye.x, dy = feet.y + CHEST - eye.y, dz = feet.z - eye.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) * END / STEP));
+  const dx = feet.x - eye.x, dy = feet.y + CHEST - eye.y, dz = feet.z - eye.z, n = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * END / STEP));
   for (let i = 0; i <= n; i++) {
-    const t = i / n * END, h = eye.y + dy * t - o.y, d = Math.hypot(eye.x + dx * t - o.x, eye.z + dz * t - o.z);
+    const t = i / n * END, h = eye.y + dy * t - o.y, d = Math.sqrt((eye.x + dx * t - o.x) ** 2 + (eye.z + dz * t - o.z) ** 2);
     if (h < -pad || h > o.height + pad) continue;
     if (d < o.trunk + CLEAR_EYE + (CLEAR_BODY - CLEAR_EYE) * t + pad) return true;
     const c = o.crown;

@@ -1,6 +1,5 @@
 import { captureScreenshot } from '../lib/screenshot.mjs';
 import { startGame } from '../lib/start-game.mjs';
-import { courierRun } from './lib/courier-run.mjs';
 // Ověření silnic v prohlížeči: GPS navigace pěšky a autem (trasa, pokyny, přepočet), provoz na křižovatce
 // se semafory (zastaví na červenou, rozjede se na zelenou), troubení a náraz do AI auta, kurýrní zakázka na e-kole.
 // Simulace se čeká v simulovaném čase (`game.waitSim`), takže výsledek nezávisí na FPS (i SwiftShader v cloudu / CI).
@@ -8,13 +7,13 @@ import { courierRun } from './lib/courier-run.mjs';
 //          (PW_SWIFTSHADER=1 = softwarový WebGL, VIEWPORT=640x360 = menší okno)
 import { previewOkruh } from '../../tools/preview-okruh.mjs';
 import { blankaBores, ringBores } from '../../tools/lib/ringTunnels.mjs';
-import { driveRing } from './lib/ring-drive.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, scenarioUrl } from '../lib/browser.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const shots = (process.argv.find((a) => a.startsWith('--shots=')) ?? '--shots=test-results/roads').slice(8);
 mkdirSync(shots, { recursive: true });
@@ -57,7 +56,8 @@ if (!okruh && (previewRequested || await page.evaluate(ids => {
 await page.evaluate(() => { const g = window.game; g.time.seconds = 12 * 3600; g.roads.nav.voice = false; localStorage.removeItem('prague-life-courier'); });
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✓' : '✗'} ${name}${info ? ' — ' + info : ''}`); if (!ok) failed++; };
-const simWait = (seconds) => page.evaluate(s => window.game.waitSim(s), seconds);
+const simWait = (seconds) => waitForSim(page, seconds, Math.max(10_000, seconds * 6000));
+const evAsync = (start, arg, timeout = 180_000) => runInPage(page, start, arg, timeout);
 const shot = (name) => captureScreenshot(page, { path: `${shots}/${name}.png` });
 
 if (okruh) {
@@ -106,7 +106,13 @@ if (okruh) {
         throw Error('Navigace Holešovice–Smíchov nejede Blankou a Strahovem: ' + JSON.stringify(ways));
       console.log('Holešovice–Smíchov a zpět:', ways);
     }
-    console.log('Průjezd tunelem (navigace, AI a hráč):', await page.evaluate(driveRing, ids));
+    console.log('Průjezd tunelem (navigace, AI a hráč):', await evAsync(({ id, ids }) => {
+      window.__pageJob.start(id);
+      import('/tests/dev/lib/ring-drive.mjs').then((m) => m.driveRing(ids)).then(
+        (value) => window.__pageJob.ok(id, value),
+        (error) => window.__pageJob.fail(id, error),
+      );
+    }, { ids }));
   } finally {
     await browser.close();
   }
@@ -116,7 +122,11 @@ if (okruh) {
 
 // ---------- navigace pěšky ----------
 const [vx, vz] = toLocal(50.0810, 14.4280); // Václavské náměstí
-const foot = await page.evaluate(async ({ vx, vz }) => {
+const foot = await evAsync(({ id, vx, vz }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async ({ vx, vz }) => {
   const g = window.game, n = g.roads.nav;
   const p0 = n.stats.plans;
   g.setWaypoint({ x: vx, z: vz, label: 'Václavské náměstí' });
@@ -134,13 +144,20 @@ const foot = await page.evaluate(async ({ vx, vz }) => {
     await g.waitSim(0.02);
   }
   return { ...res, spoken: n.stats.spoken.slice(), cleared: !g.maps.waypoint };
+})({ vx, vz }));
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
 }, { vx, vz });
 check('navigace pěšky: trasa po síti pro pěší', foot.mode === 'foot' && foot.len > 800 && foot.len < 2500, `${Math.round(foot.len)} m, A* ${foot.ms.toFixed(0)} ms, manévrů ${foot.maneuvers}`);
 check('navigace pěšky: panel a hlasové pokyny', foot.panel.includes('pěšky') && foot.spoken.some((t) => /odbočte|držte se/i.test(t)) && foot.spoken.includes('Jste v cíli.'), foot.spoken.join(' | '));
 
 // ---------- navigace autem + přepočet ----------
 const [cx, cz] = toLocal(50.0755, 14.4300); // Vinohrady, Legerova
-const car = await page.evaluate(async ({ cx, cz }) => {
+const car = await evAsync(({ id, cx, cz }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async ({ cx, cz }) => {
   const g = window.game, n = g.roads.nav, vm = g.vehicles;
   g.player.spawn(cx, cz);
   // zaparkované auto z okolí (taxi by spustilo práci taxikáře s vlastním cílem)
@@ -163,6 +180,9 @@ const car = await page.evaluate(async ({ cx, cz }) => {
   await g.waitSim(2.5);
   const after = n.stats.reroutes;
   return { mode: n.mode, len: r?.length ?? 0, carOnly, before, after, spoken: n.stats.spoken.slice(-2) };
+})({ cx, cz }));
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
 }, { cx, cz });
 check('navigace autem: jen průjezdné směry (jednosměrky)', car.mode === 'car' && car.len > 500 && car.carOnly, `${Math.round(car.len)} m`);
 check('navigace autem: přepočet po sjetí z trasy', car.after > car.before && car.spoken.includes('Přepočítávám trasu.'), car.spoken.join(' | '));
@@ -172,7 +192,11 @@ await page.evaluate(() => { const g = window.game; g.setWaypoint(null); g.vehicl
 
 // ---------- semafor: stop na červenou, jízda na zelenou ----------
 const [kx, kz] = toLocal(50.0776, 14.4196); // Karlovo náměstí
-const sig = await page.evaluate(async ({ kx, kz }) => {
+const sig = await evAsync(({ id, kx, kz }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async ({ kx, kz }) => {
   const g = window.game, tr = g.roads.traffic, gr = g.roads.graph;
   g.player.spawn(kx + 30, kz + 30);
   await g.waitSim(0.05);
@@ -198,10 +222,17 @@ const sig = await page.evaluate(async ({ kx, kz }) => {
   g.player.spawn(c.x - Math.sin(st.h) * 6, c.z - Math.cos(st.h) * 6, st.h);
   await g.waitSim(0.05);
   return { red, edge: st.edge, sStop, len, base };
+})({ kx, kz }));
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
 }, { kx, kz });
 await shot('signal-red');
 check('semafor: auto stojí na červenou před stopčárou', sig.red.color === 'red' && sig.red.edge === sig.edge && sig.red.v < 0.5 && sig.red.s < sig.sStop && sig.red.s > sig.sStop - 15, JSON.stringify(sig.red));
-const green = await page.evaluate(async () => {
+const green = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async () => {
   const g = window.game, tr = g.roads.traffic;
   const c = tr.cars[0];
   const st = tr.stops.filter((s) => s.edge === c.edge && s.forward === c.forward)[0];
@@ -211,11 +242,18 @@ const green = await page.evaluate(async () => {
   const e0 = c.edge, s0 = c.s;
   await g.waitSim(6);
   return { moved: c.edge !== e0 || c.s > s0 + 10, v: c.v, color: tr.colorOf(st) };
-});
+})());
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined);
 check('semafor: na zelenou se auto rozjede přes křižovatku', green.moved, JSON.stringify(green));
 
 // ---------- troubení a náraz ----------
-const honk = await page.evaluate(async () => {
+const honk = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async () => {
   const g = window.game, tr = g.roads.traffic, gr = g.roads.graph;
   const p = g.player.pos;
   // rovná dlouhá hrana pro AI v okolí bez semaforu: auto na začátku, hráč 30 m před ním v pruhu
@@ -230,9 +268,16 @@ const honk = await page.evaluate(async () => {
   await g.waitSim(9);
   const d = Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z);
   return { honks: tr.stats.honks - h0, v: c.v, d };
-});
+})());
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined);
 check('provoz: auto zabrzdí před hráčem a zatroubí', honk.honks > 0 && honk.v < 1 && honk.d > 2.5, JSON.stringify(honk));
-const crash = await page.evaluate(async () => {
+const crash = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async () => {
   const g = window.game, tr = g.roads.traffic, vm = g.vehicles;
   const c = tr.cars[0];
   const v = vm.vehicles.find((x) => x.kind === 'taxi' && !x.queueOnly);
@@ -248,11 +293,18 @@ const crash = await page.evaluate(async () => {
   const res = { crashes: tr.stats.crashes - k0, speed: v.speed };
   v.speed = 0; vm.tryExit();
   return res;
-});
+})());
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined);
 check('provoz: náraz hráčova vozidla do AI auta', crash.crashes > 0, JSON.stringify(crash));
 
 // ---------- provoz kolem hráče ----------
-const live = await page.evaluate(async ({ kx, kz }) => {
+const live = await evAsync(({ id, kx, kz }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async ({ kx, kz }) => {
   const g = window.game, tr = g.roads.traffic;
   tr.maxCars = 24; tr.cars.length = 0;
   g.player.spawn(kx + 30, kz + 30);
@@ -260,13 +312,20 @@ const live = await page.evaluate(async ({ kx, kz }) => {
   await g.waitSim(12);
   const far = tr.cars.filter((c) => Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z) > 440).length;
   return { n: tr.count, far, stats: tr.stats };
+})({ kx, kz }));
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
 }, { kx, kz });
 await shot('traffic');
 check('provoz: auta kolem hráče na načtených dlaždicích', live.n >= 6 && live.far === 0, JSON.stringify(live));
 
 // ---------- kurýr ----------
 const [ox, oz] = toLocal(50.0830, 14.4230);
-const cour = await page.evaluate(async ({ ox, oz }) => {
+const cour = await evAsync(({ id, ox, oz }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      window.__pageJob.ok(id, await (async ({ ox, oz }) => {
   const g = window.game, c = g.roads.courier;
   const money0 = g.economy.money;
   g.player.spawn(ox, oz);
@@ -280,9 +339,18 @@ const cour = await page.evaluate(async ({ ox, oz }) => {
   const n = 1 + c.pending.length;
   c.cancel();
   return { accepted: true, n, paid: g.economy.money - money0 };
+})({ ox, oz }));
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
 }, { ox, oz });
 check('kurýr: nabídka dávky pěšky, zrušení bez výplaty', cour.accepted && cour.n >= 2 && cour.paid === 0, JSON.stringify(cour));
-const delivered = await page.evaluate(courierRun);
+const delivered = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  import('/tests/dev/lib/courier-run.mjs').then((m) => m.courierRun()).then(
+    (value) => window.__pageJob.ok(id, value),
+    (error) => window.__pageJob.fail(id, error),
+  );
+});
 check('kurýr: vyzvednutí, doručení, odměna a hodnocení', delivered.stage === 'deliver' && !delivered.active &&
   delivered.count >= 2 && delivered.deliveries === delivered.count && delivered.reward > 0 &&
   delivered.stars >= 4 && delivered.limit > 60, JSON.stringify(delivered));
@@ -299,7 +367,13 @@ if (!okruh) {
     (span) => span.tube))].sort((a, b) => a - b));
   if (JSON.stringify(found) !== JSON.stringify(expected))
     throw Error('Vydaná data neobsahují Letenský tunel, Strahovský tunel a Mrázovku: ' + JSON.stringify(found));
-  console.log('Vydané Strahovské a mrázovské trouby (AI a hráč):', await page.evaluate(driveRing, ringBores.map(([id]) => id)));
+  console.log('Vydané Strahovské a mrázovské trouby (AI a hráč):', await evAsync(({ id, ids }) => {
+    window.__pageJob.start(id);
+    import('/tests/dev/lib/ring-drive.mjs').then((m) => m.driveRing(ids)).then(
+      (value) => window.__pageJob.ok(id, value),
+      (error) => window.__pageJob.fail(id, error),
+    );
+  }, { ids: ringBores.map(([tube]) => tube) }));
 }
 check('bez chyb v konzoli', errors.length === 0, errors.slice(0, 5).join(' | '));
 await browser.close();

@@ -5,6 +5,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { setQuality } from './lib/quality.mjs';
+import { runInPage } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const dir = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/station-spots';
@@ -44,7 +45,17 @@ try {
     console.log(id, JSON.stringify(r, (_, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v));
     await page.screenshot({ path: `${dir}/${quality}-${r.kind}-${id.replace(/\W/g, '')}.jpg` });
     if (!r.started || !(r.moved < 1)) bad.push(id);
-    await page.evaluate(async () => { const g = window.game; g.rig.update = window.rigUpdate ?? g.rig.update; g.duty.finish(); for (let i = 0; i < 20 && g.duty.state; i++) await g.waitSim(0.5); g.hud.closeDialog(); });
+    await runInPage(page, ({ id }) => {
+      window.__pageJob.start(id);
+      (async () => {
+        try {
+          const g = window.game; g.rig.update = window.rigUpdate ?? g.rig.update; g.duty.finish();
+          for (let i = 0; i < 20 && g.duty.state; i++) await g.waitSim(0.5);
+          g.hud.closeDialog();
+          window.__pageJob.ok(id, true);
+        } catch (error) { window.__pageJob.fail(id, error); }
+      })();
+    });
   }
   assert.deepEqual(bad, [], 'Vůz se u stanice nepřistavil na vybrané místo');
 } finally {

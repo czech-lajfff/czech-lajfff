@@ -16,9 +16,20 @@ export function nextCentre(x: number, z: number, vx: number, vz: number, cx: num
 export class Ahead<T> {
   private job?: { key: string; steps: Generator<void, T>; done?: { value: T } };
 
+  /** `release` uvolní hotový výsledek, který už nikdo nepřevezme (jiný klíč, `clear`). */
+  constructor(private readonly release?: (value: T) => void) {}
+
+  /** Zahodí rozdělanou i hotovou práci; hotový výsledek předá `release`. */
+  private drop(): void {
+    const done = this.job?.done;
+    this.job = undefined;
+    if (done) this.release?.(done.value);
+  }
+
   /** Jeden kousek práce pro `key`; jiný klíč rozdělanou práci zahodí. */
   step(key: string, start: () => Generator<void, T>): void {
-    if (this.job?.key !== key) this.job = { key, steps: start() };
+    if (this.job?.key !== key) this.drop();
+    if (!this.job) this.job = { key, steps: start() };
     const job = this.job;
     if (job.done) return;
     const r = job.steps.next();
@@ -36,5 +47,5 @@ export class Ahead<T> {
     return r.value;
   }
 
-  clear(): void { this.job = undefined; }
+  clear(): void { this.drop(); }
 }

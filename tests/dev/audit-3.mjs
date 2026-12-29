@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { toLocal, BBOX } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // ID, poloha očí (lat/lon), azimut od severu (°), sklon dolů (°), výška nad terénem (m).
 const views = [
@@ -71,7 +72,7 @@ try {
       const { missing, total } = g.world.missingAround(p.x, p.z);
       return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading && !g.detail.busy;
     }, null, { timeout: 60000 * T });
-    await page.evaluate(() => window.game.waitSim(8));
+    await waitForSim(page, 8, Math.max(30_000, (8) * 6000));
     await page.screenshot({ path: `${out}/${id}.jpg`, type: 'jpeg', quality: 87 });
     const sample = await page.evaluate(() => {
       const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;

@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const browser = await launchBrowser();
@@ -100,7 +101,7 @@ try {
     g.city.skyBirds.update(0.02, false, activity);
     return { birds: g.city.skyBirds.birds, instances: g.city.skyBirds.mesh.count, visible: g.city.skyBirds.mesh.visible, activity: activity.bat };
   }, [...stromovka]);
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   if (process.env.FAUNA_BAT_SHOT) await page.screenshot({ path: process.env.FAUNA_BAT_SHOT });
 
   if (!baseline) {

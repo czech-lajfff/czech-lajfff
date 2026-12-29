@@ -8,6 +8,7 @@ import { launchBrowser, checkRenderer, T, soft } from '../lib/browser.mjs';
 import { installEms } from './lib/ems-run.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { courierRun } from './lib/courier-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 try {
@@ -54,7 +55,7 @@ try {
       g.hud.closeDialog();
       g.offers = [];
     }, soft);
-    await page.evaluate(() => window.game.waitSim(0.1));
+    await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
   };
   await ready();
 

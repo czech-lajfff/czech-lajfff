@@ -3,6 +3,7 @@
 // Použití: GAME_URL=http://localhost:5174/ node tests/dev/petrin-rozhledna-shots.mjs [výstup] [--quality=medium|ultra] [--states=den,noc,snih,vecernotevreno] [--only=...] [--check-walk=1] [--check-viewpoint=1]
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
 import { toLatLon } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const date = arg('date', '2026-08-17');
 const wanted = arg('states', 'den').split(',');
@@ -75,7 +76,7 @@ await shootViews({
       g.camera.updateProjectionMatrix();
       g.rig.update = () => { g.camera.position.set(...eye); g.camera.lookAt(...target); };
     }, CAMERAS[name]);
-    await page.evaluate(() => window.game.waitSim(0.35));
+    await waitForSim(page, 0.35, Math.max(30_000, (0.35) * 6000));
     if (name === 'petrin-pata' && arg('check-walk', '') === '1') {
       const report = await page.evaluate(async () => {
         const g = window.game;

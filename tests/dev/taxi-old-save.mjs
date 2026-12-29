@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { setBlind } from '../lib/blind-run.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const KEY = 'prague-life-save';
 const browser = await launchBrowser({ longRun: true }), errors = [];
@@ -29,7 +30,7 @@ try {
     await startGame(page, { buttonTimeout: 240_000 });
     await page.waitForFunction(() => window.game.roads.graph && window.game.places.doors.length > 10, null, { timeout: 180_000 });
     await setBlind(page, true);
-    await page.evaluate(() => window.game.waitSim(2));
+    await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   };
   const state = (page) => page.evaluate(() => {
     const g = window.game, count = s => window.__notices.filter(n => n.includes(s)).length;

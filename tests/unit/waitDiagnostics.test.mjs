@@ -54,36 +54,45 @@ it('při ztrátě stránky zachová původní chybu i při selhání diagnostiky
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const error = new Error('Execution context was destroyed');
   const page = {
-    evaluate: vi.fn().mockResolvedValueOnce(0.4).mockRejectedValueOnce(new Error('Page closed')),
-    waitForFunction: vi.fn().mockRejectedValue(error),
+    evaluate: vi.fn().mockResolvedValueOnce(0.4).mockRejectedValueOnce(error).mockRejectedValueOnce(new Error('Page closed')),
+    waitForTimeout: vi.fn(),
   };
   await expect(waitForSim(page, 0.8, 50_000)).rejects.toBe(error);
   expect(log).toHaveBeenCalledWith(expect.stringContaining('waitForSim(0.8)'), error);
-  expect(page.waitForFunction).toHaveBeenCalledTimes(1);
+  expect(page.waitForTimeout).not.toHaveBeenCalled();
 });
 
 it('při vypršení zachová časovou mez a vypíše stav stránky', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const error = Object.assign(new Error('Timeout'), { name: 'TimeoutError' });
   const state = { rendered: 2, paused: true };
+  let calls = 0;
   const page = {
-    evaluate: vi.fn().mockResolvedValueOnce(0.4).mockResolvedValueOnce(state),
-    waitForFunction: vi.fn().mockRejectedValue(error),
+    evaluate: vi.fn(async () => {
+      calls++;
+      if (calls === 1) return 0.4;
+      if (calls === 2) return 0.4;
+      return state;
+    }),
+    waitForTimeout: vi.fn(async () => {}),
   };
-  await expect(waitForSim(page, 0.8, 50_000)).rejects.toMatchObject({ cause: error });
-  expect(page.waitForFunction.mock.calls[0][2]).toEqual({ timeout: 50_000 });
+  await expect(waitForSim(page, 0.8, 0)).rejects.toMatchObject({ cause: { name: 'TimeoutError' } });
   expect(log).toHaveBeenCalledWith('waitForSim(0.8)', state);
 });
 
 it('neodpovídající stránka nezadrží původní chybu čekání', async () => {
   vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const error = Object.assign(new Error('Timeout'), { name: 'TimeoutError' });
+  let calls = 0;
   const page = {
-    evaluate: vi.fn().mockResolvedValueOnce(2).mockReturnValueOnce(new Promise(() => {})),
-    waitForFunction: vi.fn().mockRejectedValue(error),
+    evaluate: vi.fn(() => {
+      calls++;
+      if (calls === 1) return Promise.resolve(2);
+      if (calls === 2) return Promise.resolve(2);
+      return new Promise(() => {});
+    }),
+    waitForTimeout: vi.fn(async () => {}),
   };
-  const failed = expect(waitForSim(page, 0.8, 50_000)).rejects.toMatchObject({ cause: error });
+  const failed = expect(waitForSim(page, 0.8, 0)).rejects.toMatchObject({ cause: { name: 'TimeoutError' } });
   await vi.advanceTimersByTimeAsync(1000);
   await failed;
   expect(vi.getTimerCount()).toBe(0);

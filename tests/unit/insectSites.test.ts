@@ -40,3 +40,23 @@ it('můry nekrouží u svítidel průchodů, jejich výška je jen pro mapu svě
   lamps.addFixed('ulice', [{ x: 5, z: 0, y: 72 }]);
   expect(lamps.nearbyHeads(0, 0)).toHaveLength(1);
 });
+it('opakované přidání stejné dlaždice hmyzu nezdvojí místa', () => {
+  const camera = new THREE.PerspectiveCamera(),
+    scene = new THREE.Scene();
+  const lamps = { on: { value: 0 }, nearbyHeads: () => [] };
+  const insects = new Insects(
+    { scene, camera, terrain: { heightAt: () => 0, isWater: () => false } } as unknown as GameCtx,
+    lamps as unknown as StreetLamps,
+  );
+  const bed = [{ id: 1, k: 'flowerbed' as const, p: new Float32Array([-2, -2, 2, -2, 2, 2, -2, 2]) }];
+  const summer = faunaCalendar({ month: 6, day: 12, hour: 14, elevation: 60, rain: 0, snow: 0, temp: 23, wind: 0 });
+  insects.addChunk('z', bed);
+  insects.update(0.25, summer, false);
+  const first = insects.mesh.geometry.drawRange.count;
+  insects.addChunk('z', bed);
+  insects.update(0.25, summer, false);
+  expect(insects.mesh.geometry.drawRange.count).toBe(first);
+  insects.removeChunk('z');
+  insects.update(0.25, summer, false);
+  expect(insects.mesh.visible).toBe(false);
+});

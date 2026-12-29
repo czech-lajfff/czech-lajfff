@@ -245,6 +245,21 @@ export class UltraTrees implements TreeDetail {
     this.ctx.rings.refresh();
   }
 
+  /** po delším vypnutí Ultra: textury i dávky pryč z karty, další zapnutí je složí znovu */
+  dispose(): void {
+    this.uninstall();
+    this.worker?.terminate(); this.worker = null;
+    for (const b of [this.wood, this.twigs, this.bare]) {
+      b.mesh.dispose();
+      (b.mesh.material as THREE.Material).dispose();
+      b.mesh.customDepthMaterial?.dispose();
+    }
+    for (const key of ['uBark', 'uBarkN', 'uTwigWood', 'uTwigLeaf'] as const) {
+      treeUniforms[key].value?.dispose();
+      treeUniforms[key].value = null;
+    }
+  }
+
   /** stromy od nejbližšího; vrací ty, které zůstanou prstencům (co se nevejde, druhy na cestě) */
   take(found: TreeRef[]): TreeRef[] {
     const rest: TreeRef[] = [], { matrix, info, part } = this;

@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'test-results/landmark-shadows';
@@ -46,7 +47,7 @@ for (const [i, [key, dx, up, dz, month, hour]] of views.entries()) {
   }, { key, dx, up, dz, month, hour });
   if (!found) { errors.push(`chybí památka ${key}`); continue; }
   await waitForBudgetTiles(page);
-  await page.evaluate(() => window.game.waitSim(1.2));
+  await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
   const r = await page.evaluate(async (key) => {
     const g = window.game, { renderer: r, landmarks: { batches } } = g, gl = r.getContext(), { width: w, height: h } = r.domElement;
     const shot = (full) => {

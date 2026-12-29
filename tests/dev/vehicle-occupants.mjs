@@ -2,6 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6);
 if (out) mkdirSync(out, { recursive: true });
@@ -94,7 +95,7 @@ const firstPerson = await page.evaluate(() => {
   vm.enter(v);
   return { body: v.carSpec.body, offset: [...v.carSpec.cockpit.camera], detailed: v.isDetailed };
 });
-await page.evaluate(() => window.game.waitSim(0.6));
+await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
 const exteriorDriver = await page.evaluate(() => {
   const g = window.game, v = g.vehicles.current;
   const head = g.player.avatar.bones[3].getWorldPosition(g.camera.position.clone());

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const base = !!process.env.MAZE_BASE, quality = process.env.MAZE_QUALITY ?? 'medium', out = quality === 'medium' ? 'test-results/maze' : `test-results/maze-${quality}`;
 mkdirSync(out, { recursive: true });
@@ -37,7 +38,7 @@ try {
       g.rig.update = () => { g.camera.position.set(x, y, z); g.camera.lookAt(tx, ty, tz); };
       document.querySelector('#hud').style.visibility = 'hidden';
     }, coords);
-    await page.evaluate(() => window.game.waitSim(.25));
+    await waitForSim(page, .25, Math.max(30_000, (.25) * 6000));
     await page.screenshot({ path: out + '/' + name + '.jpg', quality: 90 });
     console.log(name, await page.evaluate(() => {
       const g = window.game; delete g.rig.update;
@@ -45,7 +46,7 @@ try {
       const { calls, triangles } = g.renderer.info.render; return { calls, triangles };
     }));
   };
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
   const [x, z] = door;
   const y = await page.evaluate(() => window.game.player.pos.y);
   await shot(base ? 'pred' : 'po', [x + 3, y + 1.9, z + 11, x, y + 2.7, z]);
@@ -78,7 +79,7 @@ try {
           throw Error('Neprůchodná cesta k ' + [x, z]);
         } finally { g.input.setVirtual('KeyW', 0); p.vel.set(0, 0, 0); }
       }, [x, z]);
-      await page.evaluate(() => window.game.waitSim(.18));
+      await waitForSim(page, .18, Math.max(30_000, (.18) * 6000));
     };
     // poloviční kosti obrazu (jen Ultra) musí sledovat jeho vlastní kostru, i když se hráč hýbe
     const reflection = () => page.evaluate(() => {
@@ -105,7 +106,7 @@ try {
       for (const [name, z] of [['krok-1', -3], ['krok-2', -4.5], ['krok-3', -6.5]]) {
         await walk(1.6, z);
         await page.evaluate(() => { const g = window.game; g.player.heading = 0; g.input.setVirtual('KeyW', 1); });
-        await page.evaluate(() => window.game.waitSim(.35));
+        await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
         await checkReflection(name);
         const p = await page.evaluate(() => { const g = window.game, { x, z } = g.player.pos; g.input.setVirtual('KeyW', 0); return [x, z]; });
         await shot(name, [p[0] - 2.4, 1.6, p[1] - 1.6, 3.4, 1.05, p[1] + .4]);

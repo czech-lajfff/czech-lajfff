@@ -2,6 +2,7 @@
 // Použití: GAME_URL=http://localhost:5174/ node tests/dev/flight.mjs <složka>
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/flight';
 mkdirSync(out, { recursive: true });
@@ -45,7 +46,7 @@ for (const [name, options] of [['pc', { viewport: { width: 1280, height: 720 } }
   await page.keyboard.press('Escape');
   await page.click('#flight [data-act="apply"]');
   await page.waitForSelector('#flight', { state: 'detached' });
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   const after = await page.evaluate(() => ({ same: window.flightMark === 1, stored: !!localStorage.getItem('prague-life-settings'), chosen: window.game.settings.qualityChosen, live: window.game.time.live, director: !!window.game.director, paused: window.game.paused }));
   check(after.same && after.stored && after.chosen && after.live && !after.director && !after.paused, `${name}: po Použít běží dál bez nového načtení (${JSON.stringify(after)})`);
   await page.screenshot({ path: `${out}/${name}-po.png` });

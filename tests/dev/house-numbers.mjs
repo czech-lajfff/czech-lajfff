@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const tmp = mkdtempSync(join(tmpdir(), 'pl-house-browser-'));
@@ -125,7 +126,7 @@ try {
     }, { ...view, night: hour === 23 }, { timeout: 30_000 * T });
     if (!baseline) assert.deepEqual(await checkOpenings(), { shop: true, oldHit: true, platesClear: true, separate: true },
       'původní kotva zasahuje do výlohy, obě dvojice tabulek musejí ležet na téže stěně mimo otvory');
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.screenshot({ path: `${out}/${label}.jpg`, type: 'jpeg', quality: 90 });
   }
   if (!baseline) {

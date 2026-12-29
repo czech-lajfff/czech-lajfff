@@ -163,6 +163,9 @@ export class AutoQuality {
     this.slow = this.slowRun = 0;
   }
 
+  /** otočení displeje: změna plátna na pár vteřin prodlouží snímky, stupeň se kvůli tomu nesmí ubrat */
+  orient(): void { this.wake(); }
+
   /** rezerva nasbíraná v jiném režimu (s Ultrou × bez) se nepočítá */
   forgetSpare(): void { this.hold(); this.free = 0; }
 

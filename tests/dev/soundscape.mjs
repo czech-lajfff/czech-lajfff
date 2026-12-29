@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/soundscape';
 const seconds = Number(process.argv.find(a => a.startsWith('--seconds='))?.slice(10) ?? 8);
@@ -108,7 +109,7 @@ try {
     }, p);
     // Dlaždice, nahrávky a náběh hlasitosti: čekání podle času zvuku, nikoli FPS.
     if (!recordOnly) await page.waitForFunction((loops) => loops.every(id => window.game.audio.samples.loaded.includes(id)), p.loops, { timeout: 90_000 * T, polling: 300 });
-    await page.evaluate(() => window.game.waitSim(3));
+    await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
     await page.waitForFunction((until) => window.__audio.currentTime > until, await page.evaluate(() => window.__audio.currentTime + 9), { timeout: 120_000 });
     const rec = await page.evaluate((s) => window.__record(s), seconds);
     writeFileSync(`${out}/${p.name}.wav`, wav(rec.data.map(d => { const b = Buffer.from(d, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }), rec.rate));

@@ -133,6 +133,11 @@ describe('i18n: formáty', () => {
     expect(norm(formatDistance(2340, 'cs'))).toBe('2,3 km');
     expect(norm(formatDistance(2340, 'en'))).toBe('2.3 km');
     expect(norm(formatDistance(347, 'en'))).toBe('347 m');
+    expect(formatDistance(40, 'cs')).toBe(`40${NBSP}m`);
+    expect(formatDistance(40, 'en')).toBe(`40${NBSP}m`);
+    expect(formatDistance(2300, 'cs')).toBe(`2,3${NBSP}km`);
+    expect(formatMoney(1200, 'cs')).toBe(`1${NBSP}200${NBSP}Kč`);
+    expect(formatPercent(0.5, 'cs')).toBe(`50${NBSP}%`);
   });
   it('navigace mluví jazykem rozhraní', () => {
     const m: Maneuver = { type: 'right', s: 100, x: 0, z: 0, street: 'Národní' };
@@ -143,7 +148,12 @@ describe('i18n: formáty', () => {
     expect(spokenDistance(1600, 'en')).toBe('1.5 kilometres');
     expect(spokenDistance(1000, 'en')).toBe('1 kilometre');
     expect(spokenDistance(1600, 'cs')).toBe('1,5 kilometru');
-    expect(navDistance(2340, 'en')).toBe('2.3 km');
+    expect(navDistance(2340, 'en')).toBe(`2.3${NBSP}km`);
+    expect(navDistance(40, 'cs')).toBe(`40${NBSP}m`);
+    expect(navDistance(40, 'en')).toBe(`40${NBSP}m`);
+    expect(navDistance(995, 'cs')).toBe(`1000${NBSP}m`);
+    expect(navDistance(995, 'en')).toBe(`1000${NBSP}m`);
+    expect(navDistance(1000, 'cs')).toBe(`1,0${NBSP}km`);
   });
 });
 

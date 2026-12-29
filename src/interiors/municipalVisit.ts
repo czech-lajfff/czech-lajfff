@@ -27,6 +27,8 @@ export class MunicipalVisit {
   private cue?: ReturnType<typeof municipalStop>['cue'];
   /** vstup na prohlídku už se od pokladny zkoušel */
   private tried = false;
+  private closing = false;
+  private exitFailed = false;
 
   constructor(private ctx: GameCtx, private interiors: Interiors) {}
 
@@ -120,16 +122,30 @@ export class MunicipalVisit {
   }
 
   private close(finished: boolean): void {
-    this.ticket = undefined;
-    this.group = [];
-    this.unlockMayor = undefined;
-    this.cue = undefined;
+    if (this.closing) return;
+    this.closing = true;
     this.ctx.hud.closeDialog();
-    this.ctx.hud.notify(t(finished ? 'municipal.finished' : 'municipal.abandoned'), 'info', 6500);
-    void this.interiors.exit();
+    void this.interiors.exit().then(() => {
+      this.closing = false;
+      if (this.interiors.current?.type === MUNICIPAL_INTERIOR) {
+        this.exitFailed = true;
+        return;
+      }
+      this.exitFailed = false;
+      this.ticket = undefined;
+      this.group = [];
+      this.unlockMayor = undefined;
+      this.cue = undefined;
+      this.ctx.hud.notify(t(finished ? 'municipal.finished' : 'municipal.abandoned'), 'info', 6500);
+    }, () => {
+      this.closing = false;
+      if (this.interiors.current?.type === MUNICIPAL_INTERIOR) this.exitFailed = true;
+    });
   }
 
   build(exit?: () => Promise<void>) {
+    this.exitFailed = false;
+    this.closing = false;
     const crowd = this.interiors.crowd;
     const touring = !!this.ticket;
     const elapsed = touring ? this.ctx.time.abs - this.ticket!.start : 0;
@@ -176,7 +192,7 @@ export class MunicipalVisit {
       return;
     }
     if (this.interiors.current?.type !== MUNICIPAL_INTERIOR) return;
-    if (phase === 'finished') { this.close(true); return; }
+    if (phase === 'finished') { if (!this.exitFailed) this.close(true); return; }
 
     const elapsed = time.abs - this.ticket.start;
     const stop = municipalStop(elapsed);

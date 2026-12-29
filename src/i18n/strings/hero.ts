@@ -28,7 +28,7 @@ export const cs = {
   'hero.hud.glide': 'Kabát rozvinutý · A/D řídí směr, vítr snáší hrdinku',
   'hero.hud.glide.touch': 'Kabát rozvinutý · páčka řídí směr, vítr snáší hrdinku',
   'hero.trial.started': 'Zkušební hlídka: vlastní kostým, skok a plachtění. Tato relace se neukládá.',
-  'hero.trial.noSave': 'Pérákova zkouška je dočasná. Civilní uložení zůstává beze změny.',
+  'hero.trial.noSave': 'Pérákova zkouška je dočasná. Civilní uložený postup zůstává beze změny.',
 } as const;
 
 export const en: Mirror<typeof cs> = {

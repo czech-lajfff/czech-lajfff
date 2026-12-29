@@ -249,7 +249,7 @@ export class WaterSports {
     this.dive = { elapsed: 0, rotation: 0, assessment: null };
     this.flexTime = 0.48;
     this.lastSplash = null;
-    this.ctx.hud.notify(t(this.ctx.input.touchMode ? 'waterSports.diveHelpTouch' : 'waterSports.diveHelp'), 'info', 2500);
+    this.ctx.hud.notify(t('waterSports.diveHelp'), 'info', 2500);
     return true;
   }
 

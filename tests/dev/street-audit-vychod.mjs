@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { toLocal, BBOX } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // [ID, čtvrť · místo, šířka, délka, azimut od severu]. V tabulce lze místa doplňovat bez
 // zásahu do měření; OSM odkazy a souřadnice jsou současně v docs/visuals/street-audit-vychod.md.
@@ -106,7 +107,7 @@ for (let start = 0; start < active.length; start += 5) {
           throw new Error(`${id}: oko by bylo ve vodě nebo uvnitř budovy; opravte souřadnice kamery.`);
         }
       }, { x, z, id });
-      await page.evaluate(() => window.game.waitSim(3));
+      await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
       const sample = await page.evaluate(({ state, date }) => {
         const g = window.game, r = g.renderer;
         if (g.time.today.y !== Number(date.slice(0, 4)) || g.time.today.m !== Number(date.slice(5, 7)) ||

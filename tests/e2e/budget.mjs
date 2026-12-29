@@ -23,6 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { toLatLon, toLocal } from '../../tools/lib/proj.mjs';
 import { capsFor, checkScene, formatCheck } from './sceneBudget.mjs';
 import { checkRenderer, describe, launchBrowser, soft, T } from '../lib/browser.mjs';
+import { runInPage } from '../lib/sim-wait.mjs';
 
 const url = new URL(process.env.GAME_URL ?? process.argv.find((a) => /^https?:/.test(a)) ?? 'http://localhost:5173/');
 url.searchParams.set('quality', 'medium');
@@ -184,10 +185,8 @@ const placeAt = async (lat, lon) => {
       if (m.current !== v) throw new Error('Nepodařilo se nastoupit do služebního vozu');
       g.input.press('KeyJ');
     }, { x, z, service });
-    await page.waitForFunction(async () => {
-      const { playerBeacon } = await import('/src/vehicles/beacons.ts');
-      return window.game.vehicles.current?.beacons && playerBeacon.value.w > 0;
-    }, null, { timeout: 15_000 * T });
+    await page.evaluate(() => import('/src/vehicles/beacons.ts').then((m) => { window.__playerBeacon = m.playerBeacon; }));
+    await page.waitForFunction(() => window.game.vehicles.current?.beacons && window.__playerBeacon.value.w > 0, null, { timeout: 15_000 * T });
   }
   // Ve hře se lampy rozmisťují po krocích, v přetíženém snímku jen po jednom, a každá nová dlaždice přepočítá i sousední.
   // Na pomalém stroji CI to trvalo přes čtyři minuty. Rozpočet měří hotovou scénu, proto frontu dokončí najednou.
@@ -202,24 +201,30 @@ const placeAt = async (lat, lon) => {
 };
 
 async function boardTaxi() {
-  await page.evaluate(async () => {
-    const g = window.game;
-    const graph = await g.roads.ready;
-    if (!graph) throw Error('Chybí silniční graf');
-    const p = g.player.pos, v = g.vehicles.vehicles.find(v => v.kind === 'taxi' && !v.queueOnly);
-    const { LANDMARKS } = await import('/src/data/landmarks.ts');
-    const pos = v.pos.clone(), heading = v.heading;
-    window.__returnTaxi = () => {
-      v.speed = 0; v.vel.set(0, 0, 0);
-      g.vehicles.tryExit();
-      v.pos.copy(pos); v.heading = heading;
-    };
-    v.pos.copy(p); v.heading = 0; v.speed = 0; v.vel.set(0, 0, 0);
-    g.vehicles.enter(v);
-    // Pevné stanoviště benchmarku, ale nástup a vznik pasažéra zajišťuje běžný adaptér taxi.
-    g.taxi.accept({ pickup: { x: p.x + 2.5, z: p.z - .6 },
-      stops: [{ x: p.x + 500, z: p.z, lm: LANDMARKS[0] }], metres: 800 }, v);
-  });
+  await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    (async () => {
+      try {
+        const g = window.game;
+        const graph = await g.roads.ready;
+        if (!graph) throw Error('Chybí silniční graf');
+        const p = g.player.pos, v = g.vehicles.vehicles.find(v => v.kind === 'taxi' && !v.queueOnly);
+        const { LANDMARKS } = await import('/src/data/landmarks.ts');
+        const pos = v.pos.clone(), heading = v.heading;
+        window.__returnTaxi = () => {
+          v.speed = 0; v.vel.set(0, 0, 0);
+          g.vehicles.tryExit();
+          v.pos.copy(pos); v.heading = heading;
+        };
+        v.pos.copy(p); v.heading = 0; v.speed = 0; v.vel.set(0, 0, 0);
+        g.vehicles.enter(v);
+        // Pevné stanoviště benchmarku, ale nástup a vznik pasažéra zajišťuje běžný adaptér taxi.
+        g.taxi.accept({ pickup: { x: p.x + 2.5, z: p.z - .6 },
+          stops: [{ x: p.x + 500, z: p.z, lm: LANDMARKS[0] }], metres: 800 }, v);
+        window.__pageJob.ok(id, true);
+      } catch (error) { window.__pageJob.fail(id, error); }
+    })();
+  }, undefined, 60_000 * T);
   await page.waitForFunction(() => {
     const g = window.game;
     return g.missions.current?.kind === 'taxi' && g.missions.current.step === 1 && g.taxi.customer?.state === 4;

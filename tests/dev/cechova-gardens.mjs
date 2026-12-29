@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const renderOnly = process.argv.includes('--render-only');
@@ -43,7 +44,7 @@ try {
     const g = window.game, p = g.camera.position, { missing, total } = g.world.missingAround(p.x, p.z);
     return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading && !g.detail.busy;
   }, null, { timeout: 60000 * T });
-  await page.evaluate(() => window.game.waitSim(3));
+  await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
   const stats = await page.evaluate(async baseline => {
     const g = window.game, info = g.renderer.info.render, mesh = g.furniture.mesh;
     const before = mesh.onBeforeRender, after = mesh.onAfterRender, batch = { calls: 0, tris: 0 };

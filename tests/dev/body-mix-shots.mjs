@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const dir = process.env.SHOT_DIR ?? 'test-results/body-mix';
 mkdirSync(dir, { recursive: true });
 const browser = await launchBrowser();
@@ -38,7 +39,8 @@ try {
     if (!process.env.REFERENCE) assert.equal(body, expected);
     await page.waitForFunction(() => { const g = window.game, p = g.player.pos; return !g.world.missingAround(p.x,p.z).missing && !g.world.lodPending; });
     for (const h of [13,23]) {
-      await page.evaluate(async h => { const g = window.game; g.time.seconds = h * 3600; await g.waitSim(1.5); }, h);
+      await page.evaluate(h => { const g = window.game; g.time.seconds = h * 3600; }, h);
+      await waitForSim(page, 1.5, 30_000);
       await page.screenshot({path: `${dir}/${expected}-${h}.jpg`, quality: 92});
     }
     console.log(r, body);

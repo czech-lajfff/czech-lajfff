@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const before = process.argv.includes('--before');
 const out = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? 'test-results/water-sports';
@@ -63,7 +64,7 @@ try {
       await page.evaluate(() => { window.game.pauseMenu.open = false; });
     }
   };
-  const step = (dt) => page.evaluate(dt => window.game.waitSim(dt), dt);
+  const step = (dt) => waitForSim(page, dt, Math.max(30_000, dt * 6000));
 
   await place(board.x, board.z + (before ? 0 : 5.48), Math.PI, 22);
   const boardState = await page.evaluate(async (before) => {

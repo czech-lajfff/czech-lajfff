@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (key, fallback) => process.argv.find(value => value.startsWith(`--${key}=`))?.slice(key.length + 3) ?? fallback;
 const out = arg('out', 'test-results/p2-n08-flight');
@@ -48,7 +49,7 @@ try {
     const g = window.game;
     return g.world.tiles.has('1,4') && g.buildings.tiles.has('1,4') && g.world.pendingApply === 0 && g.world.lodDone;
   }, null, { timeout: 120_000 * T });
-  await page.evaluate(() => window.game.waitSim(.5));
+  await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   const counts = await page.evaluate(() => {
     const g = window.game, renderer = g.renderer;
     renderer.render(g.scene, g.camera);

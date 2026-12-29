@@ -262,8 +262,9 @@ export class Zoo {
       <p>${t('zoo.lift', { info: lift ? t('zoo.liftInfo', { from: hhmm(lift.open), to: hhmm(lift.close), price: formatKc(CHAIRLIFT_PRICE) }) : t('attr.noRunToday') })}${sealionsClosed(day) ? t('zoo.sealionsClosed') : ''}</p>
       <p style="font-size:13px"><b>${t('zoo.feedings')}</b><br>${feeds}</p>`;
     const opts = open && !owned ? [{ label: t('zoo.buy', { price: formatKc(ZOO_PRICES.adult) }), action: () => {
-      // Dialog mohl zůstat otevřený přes zavíračku.
+      // Dialog mohl zůstat otevřený přes zavíračku, nebo už vstupenku mezitím koupil.
       if (!this.isOpen()) { this.cashDesk(); return; }
+      if (a.hasTicket('zoo')) return;
       if (a.buyTicket('zoo', ZOO_PRICES.adult, t('zoo.ticketLog'))) a.ctx.hud.notify(t('zoo.welcome', helpKeys(a.ctx.input.bindings)), 'info', 6000); } }] : [];
     a.ctx.hud.dialog(t('zoo.deskTitle'), html, opts);
   }

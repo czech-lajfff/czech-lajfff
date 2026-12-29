@@ -9,6 +9,7 @@ import { dirname } from 'node:path';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const START = [5500, 5500];
 const reserve = JSON.parse(readFileSync(new URL('../../src/data/iprLodReserve.json', import.meta.url)));
@@ -79,7 +80,7 @@ for (const tile of tiles) {
   }, [x, z]);
   await until(([x, z]) => window.game.world.isAreaLoaded(x, z, 500) && window.game.world.pendingApply === 0, [x, z]);
   await until(() => window.game.world.iprQueue.size === 0, null, 30);
-  await page.evaluate(() => window.game.waitSim(.3));
+  await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
   const row = await page.evaluate(k => {
     const b = window.game.buildings;
     const entry = b.lodTiles.find(t => t.key === k);

@@ -6,6 +6,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const quality = arg('quality', 'medium'), site = +arg('site', 4), escape = arg('jen', '') !== 'policie', out = 'test-results/night-raid';
@@ -40,10 +41,10 @@ try {
     g.player.spawn(s.x + Math.sin(s.h) * 15, s.z + Math.cos(s.h) * 15, s.h + Math.PI);
     g.rig.yaw = s.h + Math.PI;
   }, site);
-  await page.evaluate(() => window.game.waitSim(2));
+  await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   await draw(false);
   await page.waitForFunction(() => window.game.races.scene?.debug.layout && !window.game.world.pending?.size, null, { timeout: 120000, polling: 250 });
-  await page.evaluate(() => window.game.waitSim(6));
+  await waitForSim(page, 6, Math.max(30_000, (6) * 6000));
   const look = () => page.evaluate(() => window.game.races.scene.group.list.map((p) => ({ state: p.state, phase: p.phase, x: p.x, z: p.z })));
   const inCar = (list) => page.evaluate(async (people) => {
     const { hitsCar } = await import('/src/racing/raceFlee.ts');
@@ -59,10 +60,10 @@ try {
   const nearMe = () => page.evaluate(() => { const g = window.game, { pos } = g.player; return Math.min(...g.races.scene.group.list.filter((p) => p.state === 2).map((p) => Math.hypot(p.x - pos.x, p.z - pos.z))); });
   let summary = null;
   if (escape) {
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     await shot('utek-1');
     const first = await look();
-    await page.evaluate(() => window.game.waitSim(1.6));
+    await waitForSim(page, 1.6, Math.max(30_000, (1.6) * 6000));
     await shot('utek-2');
     const second = await look(), miss = await nearMe();
     for (const list of [first, second]) {
@@ -81,7 +82,7 @@ try {
   const police = () => page.evaluate(() => { const d = window.game.races.scene?.patrol?.car; return d ? { state: d.state, beacons: d.car.beacons, x: d.car.x, z: d.car.z } : null; });
   let car = null;
   for (let s = 0; s < 90 && car?.state !== 'arrived'; s++) {
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     car = await police();
   }
   assert.ok(car?.state === 'arrived', 'policejní vůz přijel');
@@ -97,7 +98,7 @@ try {
     g.rig.yaw = q.a + Math.PI;
     g.roads.traffic.view.beaconPhase = 0.05;
   }, car);
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   if (quality === 'ultra') { await draw(true); assert.deepEqual(await waitForUltra(page), [], 'Ultra je celá'); }
   await shot('policie');
   console.log('útěk', JSON.stringify({ lidi: before.length, ...summary, policie: car }));

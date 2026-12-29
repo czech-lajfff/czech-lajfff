@@ -36,7 +36,7 @@ export const PED_SIGNAL_SHIFT = 2.2;
 /** nejkratší hrana, na kterou se dává P4 / IP4b / B2 (kratší jsou spojky uvnitř křižovatek) */
 export const MIN_EDGE = 12;
 /** značky téhož druhu blíž než toto se nezdvojují (m) */
-const DEDUP = 4;
+export const DEDUP = 4;
 
 /** místo pro sloupek: (ox, oz) = směr od silnice, r = poloměr toho, co na něm je; bridge = stojí na mostě; null = není kam, vynechat */
 export type SignFit = (x: number, z: number, ox: number, oz: number, r: number, bridge?: boolean) => Spot | null;

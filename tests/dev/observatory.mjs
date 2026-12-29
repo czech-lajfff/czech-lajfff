@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser(), out = 'test-results/observatory';
 mkdirSync(out,{recursive:true});
 try {
@@ -43,7 +44,7 @@ try {
     await page.waitForFunction(()=>window.game.interiors.current?.type==='observatory');
     assert.equal(await page.evaluate(()=>window.game.economy.money),880);
     await page.evaluate(()=>{ const g=window.game; g.rig.firstPerson=true; g.rig.update=()=>{g.camera.position.set(-2.8,1.8,3.3);g.camera.lookAt(.2,2.4,0);}; });
-    await page.evaluate(()=>window.game.waitSim(.8)); await shot('kopule');
+    await waitForSim(page, .8, Math.max(30_000, (.8) * 6000)); await shot('kopule');
     await page.evaluate(()=>{const g=window.game;g.player.pos.set(-1.55,0,.5);g.player.sync();});
     await offer('okuláru'); await dialog.getByRole('button',{name:/Měsíc/}).click();
     assert.match(await dialog.innerText(),/Osvětlená část:/);

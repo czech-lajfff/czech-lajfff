@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const before = process.argv.includes('--pred');
 const tile = '0,-2', key = 'prague-life-save';
@@ -82,12 +83,12 @@ try {
     await page.evaluate(steer, target);
     await page.keyboard.down('KeyW');
     try {
-      if (blocked) await page.evaluate(() => window.game.waitSim(.8));
+      if (blocked) await waitForSim(page, .8, Math.max(30_000, (.8) * 6000));
       else await until(steer, target);
     } finally {
       await page.keyboard.up('KeyW');
     }
-    await page.evaluate(() => window.game.waitSim(.8));
+    await waitForSim(page, .8, Math.max(30_000, (.8) * 6000));
     const at = await outside();
     if (blocked) assert.ok(at.inside && distance(at, target) > 1, JSON.stringify(at));
     else {
@@ -160,11 +161,11 @@ try {
         } finally {
           await page.keyboard.up('KeyW');
         }
-        await page.evaluate(() => window.game.waitSim(.5));
+        await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
         await page.keyboard.press('KeyE');
       }
       await until(() => window.game.canTravel && window.game.player.onGround);
-      await page.evaluate(() => window.game.waitSim(.2));
+      await waitForSim(page, .2, Math.max(30_000, (.2) * 6000));
       const at = await outside(), blocked = before && mode === 'E';
       console.log(site.id, mode, { from, at });
       if (blocked) assert.ok(at.inside && !at.free && distance(at, from.marker) < .02);

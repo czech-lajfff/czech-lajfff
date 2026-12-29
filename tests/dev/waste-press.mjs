@@ -8,6 +8,7 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { installDrawLayers } from '../lib/draw-layers.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { setQuality } from './lib/quality.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const dir = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/waste-press';
@@ -97,7 +98,7 @@ try {
   const seen = {};
   for (const [name, t, view] of shots) {
     seen[name] = await page.evaluate(([t, view]) => { window.press.look(view); return window.press.to(t); }, [t, view]);
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.screenshot({ path: `${dir}/${quality}-${kind}-${name}.jpg`, quality: 88, timeout: 120000 }); // softwarové Ultra kreslí snímek i přes půl minuty
     console.log(name, JSON.stringify(seen[name]));
     if (quality === 'ultra') continue;

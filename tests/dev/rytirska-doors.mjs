@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // Historické sestavy před zobecněním návratu po E používaly značku dveří.
 const markerExit = process.argv.includes('--pred-navratem');
@@ -157,7 +158,7 @@ try {
     });
     for (const coarse of [!far, far]) {
       await setLevel(coarse);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       await checkLevel(coarse);
       await page.screenshot({ path: out + '/rytirska-lod' + Number(coarse) + '.jpg', quality: 92 });
     }
@@ -179,7 +180,7 @@ try {
     } finally {
       await page.keyboard.up('KeyW');
     }
-    await page.evaluate(() => window.game.waitSim(.6));
+    await waitForSim(page, .6, Math.max(30_000, (.6) * 6000));
     const [px, y, pz] = await page.evaluate(() => window.game.player.pos.toArray());
     console.log('Pěšky', 'LOD' + Number(far), [px, y, pz]);
     assert.ok(Math.hypot(x - px, z - pz) < .5);

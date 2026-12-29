@@ -27,9 +27,9 @@ await shootViews({
     resolveAtlasResponse({ status: response.status(), bytes: (await response.body()).byteLength });
   }) : undefined,
   prepareView: verifyAtlas ? async (page, name) => {
-    await page.waitForFunction(async () => {
-      const { surfaceAtlasTexture } = await import('/src/world/surfaceAtlas.ts');
-      const image = surfaceAtlasTexture().image;
+    await page.evaluate(() => import('/src/world/surfaceAtlas.ts').then((m) => { window.__surfaceAtlas = m; }));
+    await page.waitForFunction(() => {
+      const image = window.__surfaceAtlas.surfaceAtlasTexture().image;
       return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 780 && image.naturalHeight === 260;
     }, null, { timeout: 30_000 });
     if (name === 'karlova') {

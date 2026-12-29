@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const shots = process.argv.find((arg) => arg.startsWith('--shots='))?.slice(8);
@@ -129,7 +130,7 @@ try {
     assert.equal(result.wall.state, result.stateValue, JSON.stringify(result.wall));
     assert(result.wall.beforeWall && result.wall.clear, JSON.stringify(result.wall));
     console.log('Úhyb, strčení a zeď:', { dodge: result.dodge, contact: result.contact, wall: result.wall });
-    await page.evaluate(() => window.game.waitSim(0.4));
+    await waitForSim(page, 0.4, Math.max(30_000, (0.4) * 6000));
   }
   if (shots) await page.screenshot({ path: `${shots}/${baseline ? 'main' : 'vysledek'}.png`, timeout: 30_000 * T });
   assert.deepEqual(errors, []);

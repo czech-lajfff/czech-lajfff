@@ -27,7 +27,7 @@ import { generatePerson } from '../people/generator';
 import { STATE } from '../people/rig';
 import { formatKc, mulberry32 } from '../core/util';
 import { addCancelled, addDelivery, courierRatings, courierStats } from '../save/courierStats';
-import { t, fmtNum } from '../i18n';
+import { t, fmtDist, fmtNum } from '../i18n';
 import { helpKeys } from '../ui/keyLabels';
 import { nearestStops, deliveryLeg, mealTemperature, doorstepResult, averageRating, formatClock, SHOP_LABEL, courierDemand, courierOfferSeed, courierPreparationSeconds, courierBikeInWalkingZone, basketOpen, basketShare, type CourierDemand, type CourierDemandWeather } from './courierLogic';
 import { dayClock, deliveryWindows, unloading, vanTravel } from './deliveryWindows';
@@ -310,7 +310,7 @@ export class Courier implements ResumableJob {
           },
         });
         this.ctx.hud.notify(t(kind === 'van' ? 'courier.nearestVan' : kind === 'cargoBike' ? 'courier.nearestCargoBike' : 'courier.nearestBike', {
-          dist: `${Math.round(distance)} m`, depot: t(depotKey),
+          dist: fmtDist(distance), depot: t(depotKey),
         }));
       } else this.ctx.hud.notify(t(kind === 'van' ? 'courier.noVan' : kind === 'cargoBike' ? 'courier.noCargoBike' : 'courier.noBike'), 'bad');
       return this.screen();

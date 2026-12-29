@@ -6,6 +6,7 @@ import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/brows
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { atLimit, describeSamplers, describeUniforms, keepShaders, mostUniforms, overLimit, SAMPLER_LIMIT, samplerReport, UNIFORM_LIMIT } from '../lib/samplers.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const quality = arg('quality', 'ultra'), from = Number(arg('from', 15)), out = arg('out'), json = arg('json'), only = arg('only', '');
@@ -62,7 +63,7 @@ try {
     if (out) {
       mkdirSync(out, { recursive: true });
       await page.setViewportSize({ width: 1280, height: 720 });
-      await page.evaluate(() => window.game.waitSim(0.05));
+      await waitForSim(page, 0.05, Math.max(30_000, (0.05) * 6000));
       await page.screenshot({ path: `${out}/${place}-${name.replace(', ', '-')}.jpg`, type: 'jpeg', quality: 92 });
       await page.setViewportSize({ width: 320, height: 180 });
     }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = (k, fallback) => process.argv.find(a => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? fallback;
 const mode = opt('mode', 'branch'), out = opt('out', 'test-results/certovka-bridge');
@@ -185,7 +186,7 @@ try {
       g.player.avatar.root.visible = false;
       document.querySelectorAll('#hud,#minimap,.hud').forEach(e => { e.style.visibility = 'hidden'; });
     }, [eye, look]);
-    await page.evaluate(() => window.game.waitSim(.5));
+    await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
     counts[view] = await page.evaluate(() => {
       const g = window.game, r = g.renderer, bridge = g.collision.bridges.group, auto = r.shadowMap.autoUpdate;
       const moving = [g.people.mesh, g.peds.view.umbrellas, g.roads.traffic.view.group, g.transitSys.group,

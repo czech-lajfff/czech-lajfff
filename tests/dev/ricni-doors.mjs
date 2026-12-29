@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const key = '-2,1', date = [2026, 6, 15], out = process.env.RICNI_OUT;
 const roofs = process.argv.includes('--strechy'), missing = process.argv.includes('--vypadek');
@@ -122,7 +123,7 @@ try {
     } finally {
       await page.keyboard.up('KeyW');
     }
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     return page.evaluate(async ([x, z]) => {
       const { pointInRing } = await import('/src/core/util.ts');
       const g = window.game, p = g.player.pos;
@@ -155,7 +156,7 @@ try {
         const g = window.game;
         g.rig.update = () => { g.camera.position.set(...eye); g.camera.lookAt(...look); };
       }, [eye, look]);
-      await page.evaluate(() => window.game.waitSim(.5));
+      await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
       await page.screenshot({ path: out + '/' + name + '.jpg', quality: 92 });
     }
     await page.evaluate(() => { delete window.game.rig.update; });

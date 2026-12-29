@@ -5,6 +5,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { hudOverlaps } from '../lib/hud-overlap.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.SHOT_DIR ?? 'test-results/inspector-hud', quality = process.env.QUALITY ?? 'medium';
 mkdirSync(out, { recursive: true });
@@ -51,7 +52,7 @@ try {
           c.group = kind === 'coupon' ? 'adult' : 'teen';
           c.doc = kind === 'age' ? { kind, born: now - 4000 * day } : kind === 'coupon' ? { kind, from: now - 20 * day, to: now + 10 * day } : { kind };
         }, [kind, day]);
-        await page.evaluate(() => window.game.waitSim(0.6));
+        await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
         const name = `${phone ? 'telefon' : 'pc'}-${lang}-${kind}`;
         const seen = await page.evaluate(() => {
           const box = e => e.getBoundingClientRect(), prompt = document.getElementById('hud-prompt'), a = box(prompt), note = prompt.querySelector('.prompt-note');

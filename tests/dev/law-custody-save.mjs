@@ -6,6 +6,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { clearWeather } from '../lib/fixed-scene.mjs';
 import { startBrawl } from '../lib/brawl-setup.mjs';
 import { setDrawing } from '../lib/drawing.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const output = process.env.LAW_SHOT_DIR ?? '/var/tmp/law-patrol';
 mkdirSync(output, { recursive: true });
@@ -21,11 +22,12 @@ try {
   await startGame(page, { buttonTimeout: 240000 });
   await page.waitForFunction(() => window.game?.started, null, { timeout: 240000 });
   await clearWeather(page);
-  await page.evaluate(async () => { game.peds.density = 1; await game.waitSim(8); });
+  await page.evaluate(() => { game.peds.density = 1; });
+    await waitForSim(page, 8, Math.max(30_000, (8) * 6000));
   await page.evaluate(() => game.openSettings());
   await page.locator('[data-toggle="streetFights"]').check();
   await page.locator('#settings [data-act="close"]').click();
-  await page.evaluate(() => game.waitSim(0.2));
+  await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000));
   await setDrawing(page, false); // při čekání se jen počítá, kreslí se pro snímky
   const incident = await startBrawl(page);
   assert.equal(incident.role, 'initiator');
@@ -38,7 +40,7 @@ try {
   }
   let first = null;
   for (let i = 0; i < 120; i++) {
-    await page.evaluate(() => game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     first = await page.evaluate(() => { const p = game.scene.getObjectByName('arrest-patrol'); return p ? Math.hypot(p.position.x - game.player.pos.x, p.position.z - game.player.pos.z) : null; });
     if (first !== null) break;
     if (i % 20 === 19) console.log(`Čekání na hlídku ${(i + 1) / 2} s`);
@@ -50,7 +52,7 @@ try {
   await setDrawing(page, false);
   let distance = first, bestDistance = first, lastProgress = null;
   for (let i = 0; i < 200 && distance > 1.5; i++) {
-    await page.evaluate(() => game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     const state = await page.evaluate(() => {
       const p = game.scene.getObjectByName('arrest-patrol'), patrol = game.arrestPatrol;
       return { distance: p ? Math.hypot(p.position.x - game.player.pos.x, p.position.z - game.player.pos.z) : null,
@@ -71,7 +73,7 @@ try {
   await setDrawing(page, true);
   await page.screenshot({ path: join(output, '2-zadrzeni.png') });
   await setDrawing(page, false);
-  for (let i = 0; i < 20 && !(await page.evaluate(() => game.custody.isDetained)); i++) await page.evaluate(() => game.waitSim(0.5));
+  for (let i = 0; i < 20 && !(await page.evaluate(() => game.custody.isDetained)); i++) await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   assert.equal(await page.evaluate(() => game.custody.isDetained), true);
   await page.waitForFunction(() => !!game.custody.currentState.active?.stationId, null, { timeout: 60000 });
   await page.evaluate(() => game.custody.update(120));

@@ -608,8 +608,11 @@ export class PhysicsProps {
     if (owner === q.tile) { this.awaitingTile.delete(q); return; }
     const next = this.byTile.get(owner);
     if (!next) { this.awaitingTile.add(q); return; }
-    const old = this.byTile.get(q.tile)!;
-    old.splice(old.indexOf(q), 1);
+    const old = this.byTile.get(q.tile);
+    if (old) {
+      const idx = old.indexOf(q);
+      if (idx >= 0) old.splice(idx, 1);
+    }
     next.push(q);
     q.tile = owner;
     this.awaitingTile.delete(q);
