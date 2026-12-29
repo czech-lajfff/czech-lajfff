@@ -30,6 +30,18 @@ const T = soft ? 5 : 1;
 /** čekání v simulovaném čase (SwiftShader má 3–8 FPS); stav se čte dotazováním, bez příslibu přes protokol */
 const wait = (ms) => waitForSim(page, ms / 1000, Math.max(1000, ms * 3) * T);
 const until = (fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { timeout, polling: 200 }).then(() => true, () => false);
+// Po přesunu se dostavuje okolí. Celá půlsekunda simulace patří do přípravy místa,
+// na Mese může během načítání jednotlivý snímek zabrat několik sekund.
+export const waitAtBooth = (site, timeout) => evAsync(({ id, site }) => {
+  window.__pageJob.run(id, async () => {
+    const g = window.game, attraction = g.attractions[site];
+    const ready = () => attraction.built && g.world.travelReady(attraction.booth.x, attraction.booth.z);
+    while (!ready()) await g.waitSim(0.05);
+    await g.waitSim(0.5);
+    if (!ready()) throw new Error(`Pokladna ${site} po načtení zmizela`);
+  });
+}, { site }, timeout);
+
 /** teleport: datum, čas, pozice, natočení kamery */
 const go = (o) => ev((o) => {
   const g = window.game;

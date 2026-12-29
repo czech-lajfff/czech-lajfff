@@ -134,20 +134,24 @@ describe('podrobná postava (Ultra) s taškou', () => {
     return a;
   }
   /** vrcholy postavy vůči uchu; u každého kost s největší vahou */
-  const strongest = new WeakMap<THREE.BufferAttribute | THREE.InterleavedBufferAttribute, Uint16Array>();
-  function mainBones(index: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, weight: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Uint16Array {
-    let out = strongest.get(index);
-    if (!out) {
-      out = new Uint16Array(index.count);
-      for (let i = 0; i < index.count; i++) {
-        let k = 0;
-        for (let j = 1; j < 4; j++) if (weight.getComponent(i, j) > weight.getComponent(i, k)) k = j;
-        out[i] = index.getComponent(i, k);
+  type Attribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  // V jedné postavě jsou vazby vrcholů na kosti stejné pro všechny snímky.
+  // Ponecháme pořadí sčítání i volbu první kosti při rovnosti vah.
+  function influences(index: Attribute, weight: Attribute) {
+    const main = new Uint16Array(index.count), start = new Uint32Array(index.count + 1);
+    const bones: number[] = [], weights: number[] = [];
+    for (let i = 0; i < index.count; i++) {
+      let best = -Infinity;
+      for (let j = 0; j < 4; j++) {
+        const w = weight.getComponent(i, j), bone = index.getComponent(i, j);
+        if (w > best) { main[i] = bone; best = w; }
+        if (w) { bones.push(bone); weights.push(w); }
       }
-      strongest.set(index, out);
+      start[i + 1] = bones.length;
     }
-    return out;
+    return { main, start, bones, weights, index, weight };
   }
+  const bindings = new WeakMap<THREE.SkinnedMesh, ReturnType<typeof influences>>();
   function vertices(a: Avatar, each: (v: THREE.Vector3, bone: number) => void): void {
     a.root.updateMatrixWorld(true);
     const grip = a.carryPoint(), v = new THREE.Vector3();
@@ -156,7 +160,13 @@ describe('podrobná postava (Ultra) s taškou', () => {
       if (!m.isSkinnedMesh) return;
       const index = m.geometry.attributes.skinIndex, weight = m.geometry.attributes.skinWeight;
       m.skeleton.update();
-      const main = mainBones(index, weight), all = m.skeleton.boneMatrices!, pos = m.geometry.attributes.position, morphed = m.morphTargetInfluences?.some(x => x !== 0);
+      let binding = bindings.get(m);
+      if (!binding || binding.index !== index || binding.weight !== weight) {
+        binding = influences(index, weight);
+        bindings.set(m, binding);
+      }
+      const { main, start, bones, weights } = binding;
+      const all = m.skeleton.boneMatrices!, pos = m.geometry.attributes.position, morphed = m.morphTargetInfluences?.some(x => x !== 0);
       // Matice jsou afinní: přepočet vrcholu do světa nepotřebuje dělení homogenní souřadnicí.
       const mats = m.skeleton.bones.map((_, b) => new THREE.Matrix4().fromArray(all, b * 16)
         .premultiply(m.bindMatrixInverse).premultiply(m.matrixWorld).multiply(m.bindMatrix).elements);
@@ -164,10 +174,8 @@ describe('podrobná postava (Ultra) s taškou', () => {
         if (morphed) { each(m.localToWorld(m.getVertexPosition(i, v)).sub(grip), main[i]); continue; }
         const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
         v.set(0, 0, 0);
-        for (let j = 0; j < 4; j++) {
-          const w = weight.getComponent(i, j);
-          if (!w) continue;
-          const e = mats[index.getComponent(i, j)];
+        for (let j = start[i]; j < start[i + 1]; j++) {
+          const w = weights[j], e = mats[bones[j]];
           v.x += (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
           v.y += (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
           v.z += (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;

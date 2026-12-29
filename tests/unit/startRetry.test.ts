@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { networkFailure, retryPlan } from '../../src/core/startRetry';
-import { MapDownloadError } from '../../src/core/startError';
+import { StartHttpError } from '../../src/core/startResources';
+import { MapDownloadError, mapDownloadFailed } from '../../src/core/startError';
 import { NetworkTimeoutError } from '../../src/data/networkDeadline';
 
 describe('nový pokus po nepovedeném startu', () => {
@@ -13,6 +14,16 @@ describe('nový pokus po nepovedeném startu', () => {
     expect(retryPlan(map, false, true)).toBe('restart');
     expect(retryPlan(map, true, true)).toBe('reload');
     expect(retryPlan(new Error('import'), false, true)).toBe('reload');
+  });
+  it.each([404, 410])('po odstranění dat starého vydání (HTTP %i) potřebuje novou stránku', async status => {
+    const error = await Promise.reject(new StartHttpError('terrain.bin', status)).catch(mapDownloadFailed).catch(e => e);
+    expect(error).toBeInstanceOf(MapDownloadError);
+    expect(retryPlan(error, false, false)).toBe('wait');
+    expect(retryPlan(error, false, true)).toBe('reload');
+  });
+  it('dočasný výpadek serveru zachová opakování na stejné stránce', () => {
+    const error = new MapDownloadError('x', { cause: new StartHttpError('index.json', 503) });
+    expect(retryPlan(error, false, true)).toBe('restart');
   });
   it('po návratu sítě se sám opakuje jen síťový pád', () => {
     expect(networkFailure(map, true)).toBe(true);

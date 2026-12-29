@@ -25,6 +25,17 @@ export class PhotoPass {
   /** genuine first-time photo event for achievements and calendar challenges */
   onTaken?: (id: string) => void;
   cameraMode = false;
+  private lastHint = '';
+
+  private clearHint(): void {
+    if (this.lastHint) this.ctx.hud.dismissNotice(this.lastHint);
+    this.lastHint = '';
+  }
+
+  private advise(text: string): void {
+    this.lastHint = text;
+    this.ctx.hud.notify(text, 'info');
+  }
   /** Snímek v kapesní scéně může zastoupit fotografii fasády stejné památky. */
   interiorSubject?: (camera: THREE.PerspectiveCamera) => string | null;
   /** venkovní cíle fotek (např. zvířata v Zoo); vrací true, když snímek zpracovaly */
@@ -33,6 +44,7 @@ export class PhotoPass {
 
   /** `null` = bez hlášky, úkol už na obrazovce je */
   toggle(hint?: string | null): void {
+    this.clearHint();
     this.cameraMode = !this.cameraMode;
     this.ctx.hud.setCameraMode(this.cameraMode);
     if (this.cameraMode && hint !== null) this.ctx.hud.notify(hint ?? t('photo.cameraOn', helpKeys(this.ctx.input.bindings)), 'info', hint ? 8500 : 3500);
@@ -40,6 +52,7 @@ export class PhotoPass {
 
   shoot(): void {
     const { camera, collision, hud, audio, economy } = this.ctx;
+    this.clearHint();
     audio.shutter();
     let best: { lm: Landmark; score: number } | null = null;
     // Uvnitř nepoužívej venkovní kolize ani cíle v lokálních souřadnicích interiéru.
@@ -69,14 +82,14 @@ export class PhotoPass {
     if (!subject || !isGameplayTarget(subject)) {
       // Pod orlojem se míří těsně vedle: místo „žádný cíl“ se poradí, kam foťák otočit.
       const hint = this.ctx.outdoors && !this.taken.has('orloj') ? this.nearOrlojHint(camera) : null;
-      hud.notify(t(hint ? `photo.orloj.${hint}` : 'photo.nothing'), 'info'); return;
+      this.advise(t(hint ? `photo.orloj.${hint}` : 'photo.nothing')); return;
     }
     if (this.taken.has(subject.id)) { hud.notify(t('photo.already', { name: subject.name }), 'info'); return; }
     if (subject.id === 'orloj' && this.ctx.outdoors) {
       const model = this.landmarks?.placed.get('orloj');
-      if (!model) { hud.notify(t('photo.orloj.loading'), 'info'); return; }
+      if (!model) { this.advise(t('photo.orloj.loading')); return; }
       const hint = orlojPhotoHint(camera, model);
-      if (hint) { hud.notify(t(`photo.orloj.${hint}`), 'info'); return; }
+      if (hint) { this.advise(t(`photo.orloj.${hint}`)); return; }
     }
     this.taken.add(subject.id);
     this.onTaken?.(subject.id);

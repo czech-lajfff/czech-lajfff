@@ -77,6 +77,8 @@ export interface BuildingInfo {
   canopyPosts?: number[][] | null;
   /** podloubí v přízemí (z workeru, world/arcades.ts): kolize pod fasádou propustí */
   arcades?: ArcadeSpan[];
+  /** výška ulice pro zvednuté podloubí; Ultra klenba ji bere stejně jako kresba */
+  streetHeight?: (x: number, z: number) => number;
   passage?: PassagePlan;
 }
 
@@ -480,7 +482,7 @@ ${ORDINARY_WALLS}
         // lizény mezi osami
         if (style > 2.5) stucco = max(stucco, step(bay * 0.5 - 0.17, cx) * 0.8);
       }
-      if (style > 0.5 && broad > 0.0 && gable < 0.5) {
+      if (style > 0.5 && broad > 0.0 && gable < 0.5 && len >= 0.6) {
         // bosáž: nároží (styl 1, pás 0,55/0,8 m), nebo celé přízemí (styl 2) se spárami po 0,42 m
         float e = min(u, len - u), row = floor(v / 0.42);
         float quoin = step(style, 1.5) * step(e, 0.55 + 0.25 * mod(row, 2.0));
@@ -836,6 +838,14 @@ function putLodBlock(m: THREE.BatchedMesh, geom: THREE.BufferGeometry, reserve?:
   let id = replace ?? -1;
   if (id >= 0) m.setGeometryAt(id, geom);
   else id = reserve ? m.addGeometry(geom, reserve.vertices, reserve.indices) : m.addGeometry(geom);
+  // První bufferData odešle celé pole, ale three.js po něm nechá rozsahy všech dlaždic.
+  // Při první výměně IPR by se proto znovu poslala celá Praha.
+  if (id === 0 && replace === undefined) {
+    for (const a of [...Object.values(m.geometry.attributes), m.geometry.index!]) {
+      const attr = a as THREE.BufferAttribute;
+      attr.onUpload(() => attr.clearUpdateRanges());
+    }
+  }
   // Dávka si při prvním bloku založila pro `aTile` vlastní pole; sdílí ho s pozicí.
   m.geometry.setAttribute('aTile', m.geometry.getAttribute('position'));
   m.geometry.setAttribute('aNormal', m.geometry.getAttribute('normal'));

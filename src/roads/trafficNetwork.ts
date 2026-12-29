@@ -51,14 +51,14 @@ export function liveLanes(d: RoadGraphData, net: CarNet = carNet(d)): Uint8Array
     return tail;
   };
   // hlavní síť: směr, ze kterého i na který vede cesta z většiny města (pasti mají dopředu jen pár hran)
+  const seen = new Uint8Array(S);
   if (total >= MIN_NETWORK) for (let i = 0, s = 0; i < SEEDS; i++) {
     s = Math.floor((i + 0.5) / SEEDS * S);
     while (s < S && !runs[s]) s++;
-    if (s >= S || spread(s, true, new Uint8Array(S)) < total / 2) continue;
-    const live = new Uint8Array(S);
-    if (spread(s, false, live) >= total / 2) return live;
+    if (s >= S || spread(s, true, seen.fill(0)) < total / 2) continue;
+    if (spread(s, false, seen.fill(0)) >= total / 2) return seen;
   }
-  return new Uint8Array(S).fill(1);
+  return seen.fill(1);
 }
 
 /** délka okruhu jednosměrek kolem jednoho bloku nebo ostrůvku (m); kratší je shluk uzlů jedné křižovatky */
@@ -76,7 +76,7 @@ export function ringCapacity(len: number): number {
 
 export interface TrafficRings {
   /** okruh, na kterém hrana leží (−1 = žádný) */
-  of: Int32Array;
+  of: Int16Array | Int32Array;
   /** délka okruhů (m) */
   len: Float32Array;
 }
@@ -130,5 +130,6 @@ export function trafficRings(d: RoadGraphData, net: CarNet = carNet(d)): Traffic
     of[e0] = id;
     for (let n = goal; n !== stop;) { const e = via[n]; if (of[e] < 0) of[e] = id; n = start[e]; }
   }
-  return { of, len: Float32Array.from(len) };
+  // −1 je vyhrazená pro hrany mimo okruh. Větší mapě ponecháme celý rozsah.
+  return { of: len.length <= 32768 ? new Int16Array(of) : of, len: Float32Array.from(len) };
 }

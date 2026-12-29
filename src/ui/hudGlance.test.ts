@@ -80,3 +80,16 @@ describe('jízda MHD', () => {
     expect(lightLine('neznámá')).toBe(false);
   });
 });
+
+it('stálá tabulka vydrží, na křižovatce počká a mimo ulici zmizí', () => {
+  const p = new PlaceSign();
+  expect(p.update('Karlova', 0, true)).toBeNull();
+  expect(p.update('Karlova', 1800, true)).toBe('Karlova');
+  expect(p.update('Husova', 9000, true)).toBe('Karlova');
+  expect(p.update('Husova', 10799, true)).toBe('Karlova');
+  expect(p.update('Husova', 10800, true)).toBe('Husova');
+  expect(p.update('Husova', 22000, false)).toBeNull();
+  expect(p.update('Husova', 22001, true)).toBe('Husova');
+  expect(p.update(undefined, 23000, true)).toBeNull();
+  expect(p.update('Husova', 24000, true)).toBeNull();
+});

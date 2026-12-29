@@ -132,7 +132,11 @@ export class UltraFarLamps {
       if (!l) {
         l = [];
         const c = this.cells.get(key) ?? [];
-        for (let i = 0; i < c.length; i += 2) l.push({ x: c[i], z: c[i + 1], h: HEAD, power: 0.75, color: COLORS[kindAt(c[i], c[i + 1])], fan: null });
+        for (let i = 0; i < c.length; i += 2) {
+          const x = c[i], z = c[i + 1], deck = this.d.deckAt(x, z);
+          const layer = deck === null ? undefined : deck - this.d.heightAt(x, z) > 1 ? 'bridge' : 'both';
+          l.push({ x, z, h: HEAD, power: 0.75, color: COLORS[kindAt(x, z)], fan: null, layer });
+        }
         this.lights.set(key, l);
       }
       for (const s of l) if (Math.abs(s.x - x) <= MAP_HALF && Math.abs(s.z - z) <= MAP_HALF) out.push(s);

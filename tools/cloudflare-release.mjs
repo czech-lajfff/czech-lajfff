@@ -70,6 +70,46 @@ export function checkLimits(files, plan = 'free') {
 export const list = (root) => readdirSync(root, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile()).map((e) => relative(root, join(e.parentPath ?? e.path, e.name)).replaceAll('\\', '/')).sort();
 
+/** Nová verze a nejvýše dvě předchozí. Sdílená cesta zabere místo jen jednou.
+ * Nejnovější předchozí je povinná i při návratu. Když se nevejde, vydání zastavíme. */
+export function planHistory(current, live, count, plan = 'free') {
+  const history = [], missing = new Map();
+  const previous = live.commit;
+  if (live.history !== undefined && !Array.isArray(live.history)) throw new Error('neplatná historie vydání');
+  for (const entry of [live, ...(live.history ?? [])]) {
+    if (history.length === 2) break;
+    const { commit, files } = entry;
+    if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/.test(commit) || !files || typeof files !== 'object' || Array.isArray(files) || !Object.keys(files).length) {
+      throw new Error('neplatný seznam souborů vydání');
+    }
+    const extra = new Map();
+    for (const [path, hash] of Object.entries(files)) {
+      if (!isReleased(path, true) || /[\\?#%]/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) {
+        throw new Error(`neplatná cesta ${path}`);
+      }
+      if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) throw new Error(`neplatný otisk ${path}`);
+      const known = current.files[path] ?? missing.get(path);
+      if (known && known !== hash) throw new Error(`různý obsah neměnné cesty ${path}`);
+      if (!known) extra.set(path, hash);
+    }
+    // I stejný commit může při jiných parametrech sestavení vytvořit jiné moduly.
+    if ([current, ...history].some(other => other.commit === commit &&
+      Object.keys(other.files).length === Object.keys(files).length &&
+      Object.entries(files).every(([path, hash]) => other.files[path] === hash))) continue;
+    const next = [...history, { commit, files }];
+    const bytes = Buffer.byteLength(JSON.stringify({ ...current, previous, history: next }));
+    // count zahrnuje i soubory bez otisku a generované soubory balíku.
+    if (count + missing.size + extra.size > LIMITS[plan].stop || bytes > LIMITS.fileBytes) {
+      if (entry === live) throw new Error('Běžící vydání se nevejde do balíku. Nic se nenasadí.');
+      console.log(`Pro nedostatek místa vynechávám starší vydání ${commit}.`);
+      break;
+    }
+    history.push({ commit, files });
+    for (const [path, hash] of extra) missing.set(path, hash);
+  }
+  return { history, missing };
+}
+
 /** Vypíše souhrn a varování, při překročení limitu skončí chybou. */
 export function report(files, plan = 'free') {
   const { errors, warnings } = checkLimits(files, plan);
@@ -81,7 +121,7 @@ export function report(files, plan = 'free') {
 }
 
 /** Složka simulace z /srv obrazu. Vrací obsah version.json. */
-export function release(source, out, { previous = [], paid = false, headers = securityHeaders() } = {}) {
+export function release(source, out, { previous = [], paid = false, headers = securityHeaders(), manifest } = {}) {
   if (existsSync(out)) throw new Error(`${out} už existuje; smažte ho, ať se nesmíchají dvě vydání.`);
 
   const copied = new Map();
@@ -99,6 +139,11 @@ export function release(source, out, { previous = [], paid = false, headers = se
   if (!fingerprints.length) throw new Error('Chybí data pod otiskem; použijte /srv z obrazu, ne samotný Vite build.');
   writeFileSync(join(out, '_headers'), headersFile(headers, fingerprints));
 
+  if (manifest) {
+    writeFileSync(join(out, 'soubory.json'), JSON.stringify(manifest));
+    copied.set('soubory.json', statSync(join(out, 'soubory.json')).size);
+  }
+  copied.set('_headers', statSync(join(out, '_headers')).size);
   console.log(`verze ${version.version} (${version.commit}), verzí dat: ${fingerprints.length}`);
   report([...copied].map(([path, size]) => ({ path, size })), paid ? 'paid' : 'free');
   return version;

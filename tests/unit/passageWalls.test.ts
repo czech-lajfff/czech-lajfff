@@ -69,27 +69,44 @@ describe('zeď domu s průchodem', () => {
 });
 
 describe('průchody a průjezdy skutečného města', () => {
-  const base = decodeBase(Uint8Array.from(readFileSync(`${WORLD}base.bin`)).buffer), passages = base.passages, plan = passagePlanner(base.passages.filter(isBuildingPassage), () => 0);
+  const base = decodeBase(Uint8Array.from(readFileSync(`${WORLD}base.bin`)).buffer), passages = base.passages;
+  const cuts = passages.filter(isBuildingPassage), arcades = passages.filter(isArcade), otherPassages = passages.filter((r) => !isArcade(r));
+  const plan = passagePlanner(cuts, () => 0);
+  const files = readdirSync(WORLD);
+  const frontFiles = files.filter((f) => /^t_-?[0-3]_-?[0-3]\.bin$/.test(f));
+  const drive = passages.filter((r) => !FOOT.has(r.t) && !r.layer && !r.bridge);
+  const driveKeys = new Set(drive.flatMap((r) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => tileFile(Math.floor((r.p[0] + i * 60) / 500), Math.floor((r.p[1] + j * 60) / 500))))));
+  const driveFiles = files.filter((f) => driveKeys.has(f));
+  const tiles = new Map<string, { roads: RoadRec[]; placed: PlacedBuilding[] }>();
+  for (const file of new Set([...frontFiles, ...driveFiles])) {
+    const t = decodeTile(unpackWorldSync(readFileSync(WORLD + file)));
+    const placed = t.buildings.map((rec) => ({ rec, base: rec.minH ?? 0, top: rec.h })) as PlacedBuilding[];
+    markCanopies(t, placed, buildingGrid(placed, (b) => isOpenCanopy(b.rec)).inOther, otherPassages);
+    markArcades(placed, t.roads);
+    for (const b of placed) {
+      if (b.arcades || b.rec.minH || b.rec.h < 4.2) continue;
+      const crossing = arcades.filter((r) => arcadeCrossesBuilding(b.rec, r));
+      b.passage = (crossing.length ? passagePlanner([...cuts, ...crossing], () => 0) : plan)([b.rec.p, ...(b.rec.holes ?? [])]);
+    }
+    tiles.set(file, { roads: t.roads, placed });
+  }
   function* load(files: string[]) {
     const c = city(passages), roads: RoadRec[] = [], houses: PlacedBuilding[] = [];
     for (const [i, file] of files.entries()) {
       if (i && i % Math.ceil(files.length / 3) === 0) yield;
-      const t = decodeTile(unpackWorldSync(readFileSync(WORLD + file))), placed = t.buildings.map((rec) => ({ rec, base: rec.minH ?? 0, top: rec.h })) as PlacedBuilding[];
-      markCanopies(t, placed, buildingGrid(placed, (b) => isOpenCanopy(b.rec)).inOther, passages.filter((r) => !isArcade(r)));
-      markArcades(placed, t.roads);
-      for (const b of placed) {
-        if (b.arcades || b.rec.minH || b.rec.h < 4.2) continue;
-        const crossing = passages.filter((r) => isArcade(r) && arcadeCrossesBuilding(b.rec, r));
-        b.passage = (crossing.length ? passagePlanner([...passages.filter(isBuildingPassage), ...crossing], () => 0) : plan)([b.rec.p, ...(b.rec.holes ?? [])]);
-      }
-      c.addTile(file, placed as never, t.roads); roads.push(...t.roads); houses.push(...placed);
+      const tile = tiles.get(file)!;
+      // Kolize upravují podloubí ve svých záznamech. Každý průchod potřebuje vlastní.
+      const placed = tile.placed.map((b) => ({ ...b }));
+      c.addTile(file, placed as never, tile.roads);
+      roads.push(...tile.roads);
+      houses.push(...placed);
     }
     yield;
     return { c, roads, houses };
   }
 
   inStages('průčelími městských domů s průchodem se mimo otvory neprojde pěšky, na kole ani autem', 4, function* () {
-    const { c, roads, houses } = yield* load(readdirSync(WORLD).filter((f) => /^t_-?[0-3]_-?[0-3]\.bin$/.test(f)));
+    const { c, roads, houses } = yield* load(frontFiles);
     const paths = passages.map(r => planBounds(r.p)), ways = [...paths, ...roads.map(r => planBounds(r.p))];
     const near = (x: number, z: number) => ways.some(({ p, x0, z0, x1, z1 }) => {
       if (x < x0 - 9 || x > x1 + 9 || z < z0 - 9 || z > z1 + 9) return false;
@@ -127,8 +144,7 @@ describe('průchody a průjezdy skutečného města', () => {
     expect(probes).toBeGreaterThan(300); expect(open).toEqual([]);
   });
   inStages('auto projede všemi průjezdy a ulicemi v jejich dlaždicích', 4, function* () {
-    const drive = passages.filter((r) => !FOOT.has(r.t) && !r.layer && !r.bridge), tiles = new Set(drive.flatMap((r) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => tileFile(Math.floor((r.p[0] + i * 60) / 500), Math.floor((r.p[1] + j * 60) / 500))))));
-    const { c } = yield* load(readdirSync(WORLD).filter((f) => tiles.has(f)));
+    const { c } = yield* load(driveFiles);
     expect(drive.length).toBeGreaterThan(150);
     const stuck = drive.filter((r) => strayed(c, r.p, 1) > 1.5).map((r) => r.id);
     // 1546224526 vede v OSM přesně po společné zdi dvou domů, neprojela ani dřív

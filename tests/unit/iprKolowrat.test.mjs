@@ -94,10 +94,12 @@ describe.each([
         return triangles.sort();
       };
       const prior = lower(old.g);
-      // Podloubí: 258 původních a 4 nové, vnější boky dvou krajních pilířů (#1575).
-      // Od a2f44bc966 (#1408) o 2 víc: levá boční stěna domu je šikmá, zadní stěna podloubí k ní proto
-      // dosahuje holým doplňkem širokým 3,2 cm; dřív tu byla mezera. Na pravém konci se o 3,7 cm zkrátila.
-      expect(prior).toHaveLength(slot === 4344 ? 14 : slot === 4343 ? 18 : slot === 4342 ? 28 : 264);
+      // Rytířská 2850988 po rozdělení podloubí na pole. Proti původním 264
+      // přibylo po 10 na líci a rubu pěti dělených pilířů (74 → 84 na každé straně).
+      // Řezy mezi výlohami dělí klenbu (24 → 36) a zadní stěnu (2 → 12). Dva trojúhelníky
+      // doplňku u šikmé zdi (3,2 cm) zůstávají před prvním řezem výloh.
+      // Ostění a boky zůstaly na 88, celkem 306.
+      expect(prior).toHaveLength(slot === 4344 ? 14 : slot === 4343 ? 18 : slot === 4342 ? 28 : 306);
       expect(lower(active.g)).toEqual(prior);
     }
     let walls = 0, masonry = 0;

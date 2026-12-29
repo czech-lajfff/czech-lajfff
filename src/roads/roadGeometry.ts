@@ -1387,6 +1387,14 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
         tail.z = r.p[r.p.length - 1];
       }
       joinPortal(r.id, smp);
+      // Dlážděné zakončení Templové od čela vozovky k průchodu V Templu.
+      // Pod užšími pěšími pásy necháme centimetr odstupu, aby povrchy neblikaly.
+      if (r.id === 215492982) {
+        const end = smp[smp.length - 1], paving = samplePolyline([end.x, end.z, 325.9, 0.3], [], H);
+        const rise = FOOTWAY_LIFT - 0.01;
+        strip(bufs, quad, paving, [{ u: -3.2, lift: rise }, { u: 3.2, lift: rise }], C.settWalk, 3.2,
+          roadCode(0, false, 0, false, true, KIND.footway), H);
+      }
       const frontage = VELETRZNI_FRONTAGE.has(r.id);
       // Auta stojí částečně vně typového hw; zábrana ani nový obrubník jim nesmí procházet bokem.
       const shoulder = frontage && r.pkR ? 1.3 : 0;
@@ -1565,7 +1573,27 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
           for (let k = 2; k < ids.length; k++) b.idx.push(ids[0], ids[k - 1], ids[k]);
         }
       }
-      const smp = samplePolyline(p, [], H, 20, 0.05);
+      // Na jižním ústí podchodu na Klárově mají oba pásy stejnou šířku,
+      // ale různý směr. Společný řez odstraní klín odkrytého podkladu.
+      const ends: (WayJoin | undefined)[] = [];
+      const south = r.id === 1150751902;
+      if (south || r.id === 28701759) {
+        const next = footways.find(w => w.id === (south ? 28701759 : 1150751902));
+        if (next) {
+          const other = simplifyLine(next.p, 0.35);
+          const i = south ? p.length - 2 : 0, j = south ? 0 : other.length - 2;
+          const k = j + (south ? 2 : -2);
+          if (p[i] === other[j] && p[i + 1] === other[j + 1]) {
+            ends[south ? 1 : 0] = { id: next.id, dx: other[k] - p[i], dz: other[k + 1] - p[i + 1] };
+          }
+        }
+      }
+      const smp = samplePolyline(p, [], H, 20, 0.05, ends);
+      // Vzorkování zaokrouhluje délku na centimetry, uzel musí být přesný.
+      if (ends[1]) {
+        const last = smp[smp.length - 1];
+        last.x = p[p.length - 2]; last.z = p[p.length - 1];
+      }
       strip(bufs, quad, smp, [{ u: -hw, lift }, { u: hw, lift }], color, hw, code, H);
       if (raisedWay || (cls === 'steps' && H !== inp.height)) sideWalls(bufs, quad, smp, hw, lift - 0.02, H, inp.height, digPath(r.id));
     }

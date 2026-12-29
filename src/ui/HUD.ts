@@ -261,6 +261,15 @@ export class HUD {
       this.basketballPowerLabel, this.basketballPower, this.basketballControls);
     this.el.appendChild(this.basketballEl);
     onLanguageChange.push(() => {
+      // I klíč pro sloučení opakované zprávy musí odpovídat novému jazyku.
+      const visible = [...this.shownNotices.values()];
+      this.shownNotices.clear();
+      for (const shown of visible) {
+        const text = shown.notice.text;
+        if (this.shownNotices.has(text)) { shown.el.remove(); continue; }
+        setIconText(shown.el.lastElementChild as HTMLElement, text);
+        this.shownNotices.set(text, shown);
+      }
       this.setHelpKeys(this.helpBindings);
       this.wantedStamp = '';
       if (this.wantedSnapshot) this.setWanted(this.wantedSnapshot);
@@ -294,7 +303,11 @@ export class HUD {
   setPlace(name: string | null): void {
     if (name === this.placeName) return;
     this.placeName = name;
-    if (name) this.placeEl.textContent = name;
+    if (name && document.body.classList.contains('touch')) {
+      this.placeEl.textContent = name.replace(/náměstí/iu, word => word.slice(0, 3) + '.');
+      this.placeEl.setAttribute('role', 'status');
+      this.placeEl.setAttribute('aria-label', name);
+    } else if (name) this.placeEl.textContent = name;
     this.placeEl.hidden = !name;
   }
 
@@ -585,7 +598,15 @@ export class HUD {
     this.notices.add(text, kind, this.clock.textContent ?? '');
     const shown = this.shownNotices.get(text);
     if (shown?.el.isConnected) { shown.until = performance.now() + ms; return; }
-    this.noticeQueue.add({ text, kind, ms });
+    const entry = this.notices.list[0];
+    this.noticeQueue.add({ get text() { return entry.text; }, kind, ms });
+    this.pumpNotices();
+  }
+
+  /** Zruší zastaralou radu i při čekání ve frontě. Historie telefonu zůstane. */
+  dismissNotice(text: string): void {
+    this.noticeQueue.remove(text);
+    this.shownNotices.get(text)?.el.remove();
     this.pumpNotices();
   }
 
@@ -605,9 +626,13 @@ export class HUD {
     }
     const most = this.phone.matches && document.body.classList.contains('touch') ? 1 : undefined;
     for (let next = this.noticeQueue.next(this.shownNotices.size, most); next; next = this.noticeQueue.next(this.shownNotices.size, most)) {
+      // Čekající zpráva se po překladu může shodovat s už viditelnou.
+      const text = next.text;
+      const shown = this.shownNotices.get(text);
+      if (shown) { shown.until = Math.max(shown.until, now + next.ms); continue; }
       const el = this.noticeElement(next);
       this.notifyBox.append(el);
-      this.shownNotices.set(next.text, { el, since: now, until: now + next.ms, notice: next });
+      this.shownNotices.set(text, { el, since: now, until: now + next.ms, notice: next });
     }
     if (this.shownNotices.size && !this.noticeTimer) {
       this.noticeTimer = window.setInterval(() => this.pumpNotices(), 200);

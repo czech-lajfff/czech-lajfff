@@ -1,3 +1,4 @@
+import { miniMeters } from '../settings/miniZoom';
 import { entranceWaypoint } from '../missions/entranceAccess';
 import { MapServices } from './mapServices';
 import { nearestMapHit, transitTarget, type MapHit } from './mapTransitTarget';
@@ -101,6 +102,7 @@ export class Maps {
   private labels = new MapLabels();
   private miniStamp = '';
   private miniAt = 0;
+  invalidateMini(): void { this.miniAt = -Infinity; }
   private miniSize = 0;
   private miniSizeAt = 0;
   /** noc a silniční síť dodá Game; bez nich je mapa denní a bez názvů ulic */
@@ -254,7 +256,7 @@ export class Maps {
     }
     const g = this.mg, S = this.miniSize, dpr = this.mini.width / S;
     const speed = this.ctx.player.speed;
-    const metersAcross = 260 + Math.min(500, speed * 14);
+    const metersAcross = miniMeters(this.ctx.settings.miniZoom, speed);
     const k = S / metersAcross; // px na metr
     const reach = metersAcross / 2;
     const toS = (x: number, z: number): [number, number] => [(x - p.x) * k, (z - p.z) * k];

@@ -3,7 +3,7 @@ import { actions, physical, type Bindings } from '../settings/bindings';
 
 export function keyLabel(code: string): string {
   if (code === 'Space') return t('set.space');
-  return ({ArrowUp:'↑', ArrowDown:'↓', ArrowLeft:'←', ArrowRight:'→', ShiftLeft:'⇧ L', ShiftRight:'⇧ R'} as Record<string,string>)[code] ?? code.replace(/^Key/, '');
+  return ({Equal:'+', Minus:'−', ArrowUp:'↑', ArrowDown:'↓', ArrowLeft:'←', ArrowRight:'→', ShiftLeft:'⇧ L', ShiftRight:'⇧ R'} as Record<string,string>)[code] ?? code.replace(/^Key/, '');
 }
 
 export const helpKeys = (bindings: Bindings) =>

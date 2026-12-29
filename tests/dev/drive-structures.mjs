@@ -43,7 +43,8 @@ await page.evaluate(() => {
   g.onboarding.skip?.(); g.time.setDate(2026, 12, 15); g.city.weather.force('clear', 999, true); g.economy.money = 1e6;
 });
 
-await page.evaluate(() => {
+await page.evaluate(async () => {
+  const { routeProgress } = await import('/tests/lib/route-progress.mjs');
   const g = window.game, clamp = (v) => Math.max(-1, Math.min(1, v));
   const P = window.__pilot = {
     events: [], route: null, i: 0, lane: 0, slow: 0, prev: null, t: 0, below: 0, hit: 0, done: false, name: '',
@@ -60,29 +61,23 @@ await page.evaluate(() => {
     const t = Math.max(0, Math.min(1, (s - r.cum[i]) / (r.cum[i + 1] - r.cum[i] || 1))), a = 2 * i;
     return { x: r.points[a] + (r.points[a + 2] - r.points[a]) * t, z: r.points[a + 1] + (r.points[a + 3] - r.points[a + 1]) * t };
   }
-  function progress(v) {
-    const r = P.route;
-    let best = 1e9, s = 0, idx = P.i;
-    for (let i = Math.max(0, P.i - 2); i < r.cum.length - 1 && r.cum[i] < r.cum[P.i] + 80; i++) {
-      const ax = r.points[2 * i], az = r.points[2 * i + 1], dx = r.points[2 * i + 2] - ax, dz = r.points[2 * i + 3] - az, l2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((v.pos.x - ax) * dx + (v.pos.z - az) * dz) / l2)), d = Math.hypot(v.pos.x - ax - dx * t, v.pos.z - az - dz * t);
-      if (d < best) { best = d; s = r.cum[i] + Math.sqrt(l2) * t; idx = i; }
-    }
-    P.i = idx;
-    return { s, off: best };
-  }
   function drive(dt) {
     const v = g.vehicles.current;
-    if (!v || !P.route) return release();
+    if (!v || !P.route || P.done) return release();
     P.t += dt;
-    const { s, off } = progress(v), r = P.route, speed = Math.abs(v.speed);
+    const r = P.route, speed = Math.abs(v.speed);
+    const { s, off, index } = routeProgress(r, P.i, v.pos);
+    P.i = index;
     if (P.prev) {
       const step = Math.hypot(v.pos.x - P.prev.x, v.pos.z - P.prev.z);
+      const dy = v.pos.y - P.prev.y;
+      P.minDy = Math.min(P.minDy, dy);
+      P.maxDy = Math.max(P.maxDy, dy);
       if (step > Math.max(4, speed * dt * 3)) P.log('skok', { m: +step.toFixed(1) });
-      if (Math.abs(v.pos.y - P.prev.y) > 0.8 + step) P.log('skok-vysky', { m: +(v.pos.y - P.prev.y).toFixed(2) });
+      if (Math.abs(dy) > 0.8 + step) P.log('skok-vysky', { m: +dy.toFixed(2) });
     }
     P.prev = { x: v.pos.x, y: v.pos.y, z: v.pos.z };
-    const ground = g.collision.groundAt(v.pos.x, v.pos.z, v.pos.y + 0.8);
+    const ground = g.collision.groundAt(v.pos.x, v.pos.z, v.pos.y);
     const under = !!v.bore || !!r.underground?.has(P.i);
     const below = !under && ground.y - v.pos.y > 0.5;
     P.below = below || v.pos.y < -15 ? P.below + dt : 0;
@@ -104,7 +99,7 @@ await page.evaluate(() => {
       const profil = [];
       for (let k = -2; k <= 10; k += 1) {
         const x = v.pos.x + Math.sin(v.heading) * k, z = v.pos.z + Math.cos(v.heading) * k;
-        const atg = g.collision.groundAt(x, z, v.pos.y + 0.8), top = g.collision.groundAt(x, z, 1e9);
+        const atg = g.collision.groundAt(x, z, v.pos.y), top = g.collision.groundAt(x, z, 1e9);
         profil.push([k, +atg.y.toFixed(2), +top.y.toFixed(2), atg.bridge ? 'm' : '', v.bore ? 't' : ''].join(' ').trim());
       }
       const wall = g.collision.resolve(v.pos.x + Math.sin(v.heading) * 2.2, v.pos.z + Math.cos(v.heading) * 2.2, 1.1, v.pos.y, 1.6);
@@ -150,6 +145,7 @@ const place = (from, to, lane) => page.evaluate(([from, to, lane]) => {
   v.pos.set(x, y, z); v.heading = heading; v.speed = 0; v.pitch = v.lean = 0;
   g.player.pos.set(x, y, z);
   const P = window.__pilot;
+  P.minDy = P.maxDy = 0;
   P.route = r; P.i = 0; P.lane = lane; P.prev = null; P.t = 0; P.slow = 0; P.hit = 0; P.done = false; P.below = 0; P.offLogged = false;
   P.name = `${from[0]},${from[1]}→${to[0]},${to[1]} pruh ${lane}`;
   return { ok: true, delka: +r.length.toFixed(0), start: [+x.toFixed(1), +y.toFixed(2), +z.toFixed(1)], tunel: !!r.underground };
@@ -163,7 +159,7 @@ const probe = () => page.evaluate(() => {
     while (i < r.cum.length - 2 && r.cum[i + 1] < s) i++;
     const t = Math.max(0, Math.min(1, (s - r.cum[i]) / (r.cum[i + 1] - r.cum[i] || 1))), a = 2 * i;
     const x = r.points[a] + (r.points[a + 2] - r.points[a]) * t, z = r.points[a + 1] + (r.points[a + 3] - r.points[a + 1]) * t;
-    const top = g.collision.groundAt(x, z, 1e9), mid = g.collision.groundAt(x, z, top.y + 0.8);
+    const top = g.collision.groundAt(x, z, 1e9), mid = g.collision.groundAt(x, z, top.y);
     samples.push({ s: +s.toFixed(0), x: +x.toFixed(1), z: +z.toFixed(1), y: +mid.y.toFixed(2), top: +top.y.toFixed(2), most: !!mid.bridge });
   }
   const drops = [];
@@ -218,11 +214,14 @@ const probe = () => page.evaluate(() => {
         }
         await page.evaluate(() => { window.__pilot.release(); window.__pilot.route = null; });
         await page.screenshot({ path: `${out}/${tag}-konec.png` });
-        const end = await page.evaluate(() => ({ events: window.__pilot.events, done: window.__pilot.done, t: window.__pilot.t }));
+        const end = await page.evaluate(() => {
+          const { events, done, t, minDy, maxDy } = window.__pilot;
+          return { events, done, t, minDy, maxDy };
+        });
         const bad = end.events.filter((e) => !['presun', 'zastaveni'].includes(e.type));
         const vysledek = !end.done ? 'nedojel' : bad.length ? 'nalezy' : 'ok';
         console.log('  KONEC', tag, vysledek, JSON.stringify({ t: +end.t.toFixed(0), nalezy: bad.length, delka: placed.delka }));
-        runs.push({ tag, name: st.name, dir: dir ? 'zpet' : 'tam', lane, ...placed, sondy, events: end.events, vysledek, t: +end.t.toFixed(1) });
+        runs.push({ tag, name: st.name, dir: dir ? 'zpet' : 'tam', lane, ...placed, sondy, minDy: end.minDy, maxDy: end.maxDy, events: end.events, vysledek, t: +end.t.toFixed(1) });
       }
     }
   }

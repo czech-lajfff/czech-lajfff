@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cascades, insideNear, nearShadowBatch, nearShadowOnly, singleShadow } from '../../src/render/nearShadow';
+import { cascades, insideNear, nearShadowBatch, nearShadowOnly, singleShadow, skipParkedShadows } from '../../src/render/nearShadow';
 
 /** podrobná mapa 40 m a mapa 90 m kolem počátku, Slunce šikmo */
 function lights() {
@@ -87,4 +87,35 @@ describe('stíny jen v podrobné mapě', () => {
     run(near);
     expect(seen).toEqual([true, true, false]);
   });
+});
+
+it('stín parkování vynechá jen pokryté místo a po jeho vrácení provozu ho opět kreslí', () => {
+  const { mid } = lights(), far = mid.clone(), mesh = new THREE.BatchedMesh(4, 100, 300, new THREE.MeshBasicMaterial());
+  far.shadow.updateMatrices(far);
+  cascades.far = far.shadow;
+  cascades.midCoverage.set(new THREE.Vector3(), 10);
+  const g = mesh.addGeometry(new THREE.BoxGeometry()), slots = [mesh.addInstance(g), mesh.addInstance(g)];
+  mesh.setMatrixAt(slots[1], new THREE.Matrix4().makeTranslation(10, 0, 0));
+  mesh.addInstance(g); // provoz ve stejné oblasti
+  const off = mesh.addInstance(g);
+  mesh.setVisibleAt(off, false);
+  slots.push(off);
+  skipParkedShadows(mesh, slots);
+  const count = (light: THREE.DirectionalLight) => {
+    mesh.onBeforeShadow({} as THREE.WebGLRenderer, new THREE.Scene(), mid.shadow.camera, light.shadow.camera, mesh.geometry, mesh.material as THREE.Material, null as never);
+    return (mesh as unknown as { _multiDrawCount: number })._multiDrawCount;
+  };
+  try {
+    expect(count(far)).toBe(2);
+    expect(mesh.getVisibleAt(slots[0])).toBe(true);
+    expect(mesh.getVisibleAt(off)).toBe(false);
+    expect(count(mid)).toBe(3);
+    slots.length = 0;
+    expect(count(far)).toBe(3);
+  } finally {
+    cascades.midCoverage.makeEmpty();
+    mesh.dispose();
+    far.dispose();
+    mid.dispose();
+  }
 });

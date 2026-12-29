@@ -9,11 +9,11 @@ import { roundBust } from './ultraBust';
 import { bodyCaches, disposeWith, releaseBuilds } from './ultraBuild';
 import { fitHead } from './ultraGear';
 import { garmentMask } from './ultraLook';
-import { INNER_HAIR, strandSteps, withStrands } from './ultraHairStrands';
+import { INNER_HAIR, strandSteps } from './ultraHairStrands';
 import { splitFingertips } from './ultraFingers';
 import { joinCoat } from './ultraCoat';
 import { evenShares, setWeights } from './ultraWeights';
-import { bendNape, EDGE_REACH, fullBun, lowerHairline, pulledCap, rimCover } from './ultraBun';
+import { bendNape, EDGE_REACH, fullBun, lowerHairlineSteps, pulledCapSteps, rimCoverSteps } from './ultraBun';
 import { FINGER_ENDS, ULTRA_BONES, ultraBone } from './ultraRig';
 import { Nearest } from './ultraNearest';
 import { atOnce, paced } from './ultraPace';
@@ -313,7 +313,7 @@ function* bodySteps(gltf: Pick<GLTF, 'asset' | 'scene'>): Generator<void, UltraB
     return { bones: extras.bones, palm: extras.palm, across: extras.across, parts };
   }
   if (skirt) { flattenSkirtFront(skirt.geometry); const index = hangSkirtPanel(skirt.geometry, refineSkirtFront(skirt.geometry, skirt.index)); tautSkirt(skirt.geometry, extras.bones[BONE.L_THIGH][0]); skirt.index = index; skirt.geometry.setIndex(index); }
-  for (const name of PULLED) { const part = parts.get(name); yield; if (part) { lowerHairline(part, parts.get('skin')!.geometry, extras.bones[ultraBone('L_EYE')]); yield; bendNape(part, parts.get('skin')!.geometry, extras.bones[ultraBone('L_EYE')]); } }
+  for (const name of PULLED) { const part = parts.get(name); yield; if (part) { yield* lowerHairlineSteps(part, parts.get('skin')!.geometry, extras.bones[ultraBone('L_EYE')]); yield; bendNape(part, parts.get('skin')!.geometry, extras.bones[ultraBone('L_EYE')]); } }
   const scarf = parts.get('scarf');
   if (scarf) { const index = closeEnds(scarf); scarf.index = index; scarf.geometry.setIndex(index); }
   const jacket = parts.get('jacket');
@@ -443,6 +443,7 @@ export function* maskedSteps(body: string, name: string, part: UltraPart, mask: 
   const finger = (i: number) => share(i, HAND_BONES) > 0.5, arm = (i: number) => share(i, ARM_BONES);
   const hidden = (i: number) => ((meta.getY(i) | (meta.getZ(i) << 8)) & (bare ? mask & ~((pos.getY(i) > bare.shoes ? SHOES_BIT : 0) | (bare.tank && (pos.getY(i) > bare.tank.shoulder[1] - TANK_STRAPS * bare.tank.k || tankCover(bare.tank, pos.getX(i), pos.getY(i), pos.getZ(i), arm(i)) < TANK_EDGE * bare.tank.k) ? TEE_BIT : 0) | (pos.getY(i) < (bare.hem ?? -Infinity) ? SHIRT_BIT : 0)) : mask)) !== 0 && !finger(i);
   for (let i = 0; i < src.length; i += 3) {
+    if (i % 6144 === 6141) yield;
     if (hidden(src[i]) && hidden(src[i + 1]) && hidden(src[i + 2])) continue;
     keep.push(src[i], src[i + 1], src[i + 2]);
   }
@@ -452,12 +453,8 @@ export function* maskedSteps(body: string, name: string, part: UltraPart, mask: 
   g.morphTargetsRelative = part.geometry.morphTargetsRelative;
   g.setIndex(keep);
   if (name.startsWith('hair-') && mask & HAT_BIT) g.setAttribute('position', underBrim(pos, meta, keep));
-  if (bare?.tank) {
-    g.setAttribute('position', yield* underTank(body, g, keep, bare.tank, arm));
-    const other = variants.get(key); // mezitím ji mohla dokončit jiná postava
-    if (other) return other;
-  }
-  return keepVariant(body, key, g);
+  if (bare?.tank) g.setAttribute('position', yield* underTank(body, g, keep, bare.tank, arm));
+  return variants.get(key) ?? keepVariant(body, key, g);
 }
 
 /** Vlasy pod kloboukem: trojúhelník na okraji zůstává celý a jeho horní rohy by prošly krempou, proto se stáhnou do výšky, kde vlasy pod kloboukem mizí. */
@@ -620,7 +617,7 @@ export function* hairySkinSteps(body: string, data: UltraBodyData, hair: string,
   const src = yield* maskedSteps(body, 'skin', data.parts.get('skin')!, mask, bare), p = src.getAttribute('position'), own = data.parts.get(hair)!, h = isLight(body) ? spread(own) : own.geometry.getAttribute('position');
   yield;
   // zakrytí lebky závisí jen na účesu, ne na oděvu
-  const cover = covers.get(`${body}:${hair}`) ?? (yield* coverSteps(p, h, eye, PULLED.includes(hair) && !isLight(body) ? rimCover(own, eye) : undefined)), attr = new THREE.BufferAttribute(cover, 1, true), g = new THREE.BufferGeometry();
+  const cover = covers.get(`${body}:${hair}`) ?? (yield* coverSteps(p, h, eye, PULLED.includes(hair) && !isLight(body) ? yield* rimCoverSteps(own, eye) : undefined)), attr = new THREE.BufferAttribute(cover, 1, true), g = new THREE.BufferGeometry();
   covers.set(`${body}:${hair}`, cover);
   for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, a);
   g.setAttribute('aHair', attr);
@@ -668,22 +665,25 @@ function solidCrown(g: THREE.BufferGeometry, hair: Points & { count: number }, e
  * Stažené vlasy: `aEdge` roste od hranice u obličeje dovnitř (200 = plné vlasy), shader tam účes prořídne po vláscích, aby
  * nekončil ostrou zubatou linií. Barvu pod okrajem drží `aHair` na kůži. `aCap` odliší vlasy na hlavě od culíku a drdolu.
  */
-export function edgedHair(body: string, name: string, part: UltraPart, mask: number, eye: readonly number[], skin: UltraPart, chin: number): THREE.BufferGeometry {
+export const edgedHair = (...a: Parameters<typeof edgedHairSteps>): THREE.BufferGeometry => atOnce(edgedHairSteps(...a));
+export function* edgedHairSteps(body: string, name: string, part: UltraPart, mask: number, eye: readonly number[], skin: UltraPart, chin: number): Generator<void, THREE.BufferGeometry> {
   const key = `${body}:${name}:${mask}:edge`;
   const cached = variants.get(key);
   if (cached) return cached;
-  const src = maskedGeometry(body, name, part, mask);
+  const src = yield* maskedSteps(body, name, part, mask);
+  yield;
   let g = new THREE.BufferGeometry();
   for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, a);
   g.setIndex(src.getIndex());
   if (isLight(body)) g.setAttribute('aEdge', new THREE.BufferAttribute(hairEdge(src.getAttribute('position'), src.getIndex()!.array, eye).map((v) => Math.min(v, INNER_HAIR)), 1, true));
   else {
-    const cap = pulledCap(part, eye);
+    const cap = yield* pulledCapSteps(part, eye);
     g.setAttribute('aCap', new THREE.BufferAttribute(cap.kind, 1));
     g.setIndex(Array.from(src.getIndex()!.array).filter((i, k, all) => cap.kind[all[k - k % 3]] >= 0));
-    g = withStrands(g, Uint8Array.from(cap.soft, (d) => Math.round(INNER_HAIR * Math.min(1, d / EDGE_REACH))), fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), false, false, true);
+    yield;
+    g = yield* strandSteps(g, Uint8Array.from(cap.soft, (d) => Math.round(INNER_HAIR * Math.min(1, d / EDGE_REACH))), fitHead(skin.geometry.getAttribute('position') as THREE.BufferAttribute, eye, chin), false, false, true);
   }
-  return keepVariant(body, key, g);
+  return variants.get(key) ?? keepVariant(body, key, g);
 }
 /** okraj sítě = hrana jediného trojúhelníku; vrcholy se stejnou polohou se berou jako jeden (švy textury okrajem nejsou); `all` = i pod očima a vzadu */
 export function hairEdge(p: Points, index: ArrayLike<number>, eye: readonly number[], all = false): Uint8Array {
@@ -731,8 +731,10 @@ function* coverSteps(skin: Points, hair: Points, eye: readonly number[], rim?: (
   const out = new Uint8Array(skin.count), step = THREE.MathUtils.smoothstep, ear = earOutline(skin, eye);
   yield;
   const side = skullSide(skin, eye);
+  let until = performance.now() + 0.6;
   for (let i = 0; i < skin.count; i++) {
-    if (i % 512 === 0) yield;
+    // Vrchol u hranice účesu vyžaduje hledání v okolí, většinu těla přeskočíme.
+    if (i % 16 === 0 && performance.now() >= until) { yield; until = performance.now() + 0.6; }
     const x = skin.getX(i), y = skin.getY(i), z = skin.getZ(i), up = y - eye[1], back = eye[2] - z;
     // ucho je holé: vlasy by na něm udělaly tmavé tečky a čepice by ho stáhla k hlavě
     if (up < -0.11 || Math.abs(x) > 0.12 || ear && onEar(ear, x, y, z, side)) continue;

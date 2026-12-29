@@ -507,7 +507,8 @@ export class Marathon {
     if (key === this.scheduleKey) return;
     const closed = new Set<number>();
     for (const p of this.edgePassages ?? []) if (marathonRoadClosed(day, hour, p.km)) closed.add(p.edge);
-    this.a.deps.setEventRoadClosures(closed);
+    // První mapa i doplnění spojek mohou přijít až po načtení trasy uprostřed závodu.
+    this.a.deps.setEventRoadClosures(closed, !this.scheduleKey);
     this.a.deps.setTransitClosure?.({ points: this.track.points, closed: (km) => marathonRoadClosed(day, hour, km), key });
     this.syncWalkClosures(minute);
     this.scheduleKey = key;

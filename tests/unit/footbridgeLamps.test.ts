@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { Color, type BatchedMesh } from 'three';
+import { readComponent } from '../../src/world/halfArray';
 import { layoutLamps } from '../../src/city/lampLayout';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { Bridges } from '../../src/world/Bridges';
@@ -25,14 +27,31 @@ it('Štvanická a Trojská lávka nemají uvnitř mostovky vysoké pouliční st
   console.log('Lamps on handrail-lit footbridges:', counts.join(', '));
 });
 
-it('Štvanická a Trojská lávka mají noční zdroje světla bez stožáru a bez svítící koule', () => {
+const bridges = (() => {
   const data = decodeTerrain(readFileSync('public/data/terrain.bin'));
   const terrain = new Terrain(data, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-  const bridges = new Bridges(base, terrain);
+  return new Bridges(base, terrain);
+})();
+
+it('Štvanická lávka svítí jen na horním líci, Trojská dál používá mapu lamp', () => {
   const lamps = bridges.footbridgeLamps;
   const stvanicka = lamps.filter((l) => l.x > 1680 && l.x < 1800 && l.z > -1200 && l.z < -880);
   const trojska = lamps.filter((l) => l.x > -350 && l.x < -315 && l.z > -3130 && l.z < -2850);
-  expect(stvanicka.length, 'zdroje světla Štvanická lávka').toBeGreaterThanOrEqual(20);
+  expect(stvanicka, 'do mapy terénu nesmí přijít světlo madel').toHaveLength(0);
+  const batch = bridges.group.children.find(o => (o as BatchedMesh).isBatchedMesh) as BatchedMesh;
+  const { position, normal, color } = batch.geometry.attributes;
+  const deck = new Color('#8a8378');
+  let marked = 0;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i);
+    if (x < 1680 || x > 1800 || z < -1200 || z > -880) continue;
+    if (Math.abs(readComponent(color, i, 0) - deck.r - 1 / 512) > 0.0002 ||
+        Math.abs(readComponent(color, i, 1) - deck.g) > 0.0002 ||
+        Math.abs(readComponent(color, i, 2) - deck.b) > 0.0002) continue;
+    expect(normal.getY(i)).toBeGreaterThan(0.7);
+    marked++;
+  }
+  expect(marked).toBeGreaterThan(80);
   expect(trojska.length, 'zdroje světla Trojská lávka').toBeGreaterThanOrEqual(20);
   for (const l of lamps) {
     expect(l.h).toBeGreaterThan(0);

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeVersion, checkOwnership, checkPrevious, createApi, takeFiles } from '../../tools/cloudflare-deploy.mjs';
 import { APP_URL, fetchLive, webHeaders, webProblems } from '../../tools/cloudflare-package.mjs';
+import { LIMITS, planHistory } from '../../tools/cloudflare-release.mjs';
 import { securityHeaders } from '../../tools/lib/security-headers.mjs';
 
 const NAME = 'czech-lajfff', HOST = 'czech-lajfff.rhiz3k.dev';
@@ -215,6 +216,44 @@ describe('web pro Cloudflare', () => {
     expect(web['Content-Security-Policy'].match(/[^;]*blob:[^;]*/g)).toEqual([" media-src 'self' blob:"]);
   });
 
+  it('zabalí tři po sobě jdoucí vydání, při čtvrtém odstraní i starý otisk z hlaviček', () => {
+    const root = mkdtempSync(join(tmpdir(), 'vydani-cloudflare-'));
+    const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+    const tile = id => `data/${id.repeat(64)}/world/t_0_0.bin`;
+    const chunk = id => `assets/late-${id.repeat(8)}.js`;
+    try {
+      for (const [path, text] of Object.entries(good)) put(`web/${path}`, text);
+      put('site.mjs', `
+        import { readFileSync } from 'node:fs';
+        globalThis.fetch = async url => new Response(readFileSync(process.env.TEST_SITE + url.pathname));
+      `);
+      let previous = '';
+      for (const id of 'abcd') {
+        put(`${id}/version.json`, JSON.stringify({ commit: id.repeat(40), version: id }));
+        put(`${id}/${tile(id)}`, id);
+        put(`${id}/${chunk(id)}`, id);
+        const out = join(root, 'out-' + id);
+        const run = spawnSync(process.execPath, ['--import', join(root, 'site.mjs'), 'tools/cloudflare-package.mjs',
+          join(root, id), join(root, 'web'), out, ...(previous ? ['--live=https://a.test'] : [])],
+        { encoding: 'utf8', env: { ...process.env, TEST_SITE: previous } });
+        expect(run.status, run.stderr).toBe(0);
+        previous = join(out, 'simulace/soubory');
+        const manifest = JSON.parse(readFileSync(join(previous, 'soubory.json'), 'utf8'));
+        const ids = 'abcd'.slice(0, 'abcd'.indexOf(id)).slice(-2).split('').reverse();
+        expect(manifest.previous).toBe(ids[0]?.repeat(40) ?? null);
+        expect(manifest.history.map(entry => entry.commit)).toEqual(ids.map(key => key.repeat(40)));
+        expect(Object.keys(manifest.files).sort()).toEqual([chunk(id), tile(id)]);
+        const headers = readFileSync(join(previous, '_headers'), 'utf8');
+        for (const key of 'abcd') {
+          const included = key === id || ids.includes(key);
+          expect(existsSync(join(previous, tile(key)))).toBe(included);
+          expect(existsSync(join(previous, chunk(key)))).toBe(included);
+          expect(headers.includes(key.repeat(64))).toBe(included);
+        }
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('měřicí skript Cloudflare povolí jen na veřejných adresách a do stránek nic nepřidá', () => {
     const root = mkdtempSync(join(tmpdir(), 'baleni-cloudflare-'));
     const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
@@ -248,6 +287,7 @@ describe('neměnné soubory běžící verze', () => {
     ? new Response(files[url.pathname.slice(1)], { headers: { server } }) : new Response('', { status: files.status ?? 404, headers: { server } }));
   const commit = 'c'.repeat(40), manifest = (files) => JSON.stringify({ commit, files });
   const hash = createHash('sha256').update(data).digest('hex');
+  const current = { commit: 'd'.repeat(40), files: {} };
   let dir;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'nasazeni-test-'));
@@ -258,14 +298,72 @@ describe('neměnné soubory běžící verze', () => {
 
   it('stáhne jen to, co nová verze nemá', async () => {
     const get = site({ 'soubory.json': manifest({ [path]: hash }), [path]: data });
-    expect(await fetchLive(base, dir, () => false, get)).toEqual({ commit, count: 1 });
+    expect(await fetchLive(base, dir, current, 3, get)).toEqual({ commit, count: 1, history: [{ commit, files: { [path]: hash } }] });
     expect(readFileSync(join(dir, path), 'utf8')).toBe(data);
-    expect(await fetchLive(base, dir, () => true, get)).toEqual({ commit, count: 0 });
+    expect(await fetchLive(base, dir, { ...current, files: { [path]: hash } }, 4, get)).toEqual({ commit, count: 0, history: [{ commit, files: { [path]: hash } }] });
+  });
+
+  const a = { commit: 'a'.repeat(40), files: { 'assets/old-aaaaaaaa.js': hash, [path]: hash } };
+  const b = { commit: 'b'.repeat(40), files: { 'assets/late-bbbbbbbb.js': hash, [path]: hash } };
+  const c = { commit, files: { 'assets/new-cccccccc.js': hash } };
+
+  it('po třech vydáních zůstanou dvě předchozí, čtvrté už nejstarší nepřebírá', async () => {
+    const second = { ...b, history: planHistory(b, a, 5).history };
+    const get = vi.fn(site({ 'soubory.json': JSON.stringify(second), [path]: data,
+      'assets/late-bbbbbbbb.js': data, 'assets/old-aaaaaaaa.js': data }));
+    const third = await fetchLive(base, dir, c, 4, get);
+    expect(third).toEqual({ commit: b.commit, count: 3, history: [b, a] });
+    expect(get).toHaveBeenCalledTimes(4); // seznam a tři soubory včetně jediné kopie roads.bin
+    const fourth = planHistory(current, { ...c, history: third.history }, 3);
+    expect(fourth.history).toEqual([c, b]);
+    expect(fourth.missing.has('assets/old-aaaaaaaa.js')).toBe(false);
+    expect(fourth.missing.has(path)).toBe(true);
+  });
+
+  it('na hranici započte společný soubor jednou, pak vyřadí jen nejstarší vydání', () => {
+    const live = { ...b, history: [a] }, stop = LIMITS.free.stop;
+    expect(planHistory(c, live, stop - 3).history).toEqual([b, a]);
+    const reduced = planHistory(c, live, stop - 2);
+    expect(reduced.history).toEqual([b]);
+    expect([...reduced.missing.keys()]).toEqual(Object.keys(b.files));
+    expect(() => planHistory(c, live, stop - 1)).toThrow('nevejde');
+  });
+
+  it('dvě sestavení stejného commitu mohou mít odlišné moduly', () => {
+    const rebuilt = { ...a, files: { 'assets/other-11111111.js': hash, [path]: hash } };
+    const second = planHistory(rebuilt, a, 5);
+    const third = planHistory(b, { ...rebuilt, history: second.history }, 5);
+    expect(third.history).toEqual([rebuilt, a]);
+    expect([...third.missing.keys()]).toEqual(['assets/other-11111111.js', 'assets/old-aaaaaaaa.js']);
+  });
+
+  it('při opakování téhož balíku je běžící verze už zahrnutá a starší jsou volitelné', () => {
+    const live = { ...c, history: [b, a] };
+    expect(planHistory(c, live, 4).history).toEqual([b, a]);
+    expect(planHistory(c, live, LIMITS.free.stop)).toEqual({ history: [], missing: new Map() });
+  });
+
+  it('při návratu ke staršímu sestavení zachová soubory právě běžící verze', () => {
+    const rollback = planHistory(a, { ...b, history: [a] }, 5);
+    expect(rollback.history).toEqual([b]);
+    expect([...rollback.missing.keys()]).toEqual(['assets/late-bbbbbbbb.js']);
+  });
+
+  it('chybějící soubor staršího vydání zastaví přípravu, vyřazený se nestahuje', async () => {
+    const get = site({ 'soubory.json': JSON.stringify({ ...b, history: [a] }), [path]: data, 'assets/late-bbbbbbbb.js': data });
+    await expect(fetchLive(base, dir, c, 4, get)).rejects.toThrow('stav 404');
+    expect((await fetchLive(base, dir, c, LIMITS.free.stop - 2, get)).history).toEqual([b]);
+  });
+
+  it('odmítne konflikt otisků a neplatnou cestu ve starší verzi', () => {
+    for (const files of [{ [path]: '0'.repeat(64) }, { [path + '/../jiný']: hash }]) {
+      expect(() => planHistory(c, { ...b, history: [{ ...a, files }] }, 4)).toThrow(/různý obsah|neplatná cesta/);
+    }
   });
 
   it('první nasazení jen ve vyjmenovaných stavech, výpadek je chyba', async () => {
     const down = (code) => async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code } }); };
-    const load = (get) => fetchLive(base, dir, () => false, get);
+    const load = (get) => fetchLive(base, dir, current, 3, get);
     for (const get of [site({}, 'jiny'), down('ENOTFOUND'), down('DEPTH_ZERO_SELF_SIGNED_CERT')]) expect(await load(get)).toBeNull();
     const timeout = async () => { throw new DOMException('timeout', 'TimeoutError'); };
     for (const get of [site({}), site({ status: 503 }, 'jiny'), down('ECONNRESET'), down('EAI_AGAIN'), timeout, site({ 'soubory.json': '<html>' }), site({ 'soubory.json': '{}' }), site({ 'soubory.json': manifest([]) }), site({ 'soubory.json': manifest({}) })]) {
@@ -274,10 +372,10 @@ describe('neměnné soubory běžící verze', () => {
   });
 
   it('odmítne jiný obsah, chybějící soubor i cestu mimo neměnné soubory', async () => {
-    await expect(fetchLive(base, dir, () => false, site({ 'soubory.json': manifest({ [path]: hash }), [path]: 'jiné' }))).rejects.toThrow('neodpovídá');
-    await expect(fetchLive(base, dir, () => false, site({ 'soubory.json': manifest({ [path]: hash }) }))).rejects.toThrow('stav 404');
+    await expect(fetchLive(base, dir, current, 3, site({ 'soubory.json': manifest({ [path]: hash }), [path]: 'jiné' }))).rejects.toThrow('neodpovídá');
+    await expect(fetchLive(base, dir, current, 3, site({ 'soubory.json': manifest({ [path]: hash }) }))).rejects.toThrow('stav 404');
     for (const bad of [`data/${'a'.repeat(64)}/../../x`, 'index.html']) {
-      await expect(fetchLive(base, dir, () => false, site({ 'soubory.json': manifest({ [bad]: hash }) }))).rejects.toThrow('neplatná cesta');
+      await expect(fetchLive(base, dir, current, 3, site({ 'soubory.json': manifest({ [bad]: hash }) }))).rejects.toThrow('neplatná cesta');
     }
   });
 });

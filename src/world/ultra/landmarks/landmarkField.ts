@@ -11,7 +11,7 @@ import { releaseGeometryAfterUpload } from '../../../render/releaseBatch';
 import { unpack, type PackedModel } from './mason';
 import { cullRuns, Hands } from './runs';
 import { windowLight } from './windowLight';
-import { stoneMaterial, stoneTextures, stoneUniforms, type StoneMaterial, type StoneTextures } from './stone';
+import { stoneMaterial, stoneTextures, stoneTexturesReady, stoneUniforms, type StoneMaterial, type StoneTextures } from './stone';
 
 /** podrobný model po tuto vzdálenost od obalové koule (m), drobná výzdoba, stíny hmoty a výzdoby; stavba s předstihem */
 const NEAR = 700, BAND = 80, FINE = 260, FINE_BAND = 40, SHADOW = 420, FINE_SHADOW = 70, BUILD = 950, DROP = 1700;
@@ -79,7 +79,10 @@ export class LandmarkField {
     const worker = new Worker(new URL('./landmarkWorker.ts', import.meta.url), { type: 'module' }), field = new LandmarkField(ctx, worker);
     try {
       const r = await field.ask({ id: 0, root: field.assets, textures: true });
-      if ('layers' in r) field.textures = stoneTextures(r.layers);
+      if ('layers' in r) {
+        field.textures = stoneTextures(r.layers);
+        await stoneTexturesReady(field.textures);
+      }
       return field;
     } catch (error) { worker.terminate(); throw error; }
   }

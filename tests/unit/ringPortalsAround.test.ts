@@ -1,3 +1,4 @@
+import { Polyline } from '../../src/core/util';
 import { deepStrictEqual } from 'node:assert';
 // Okolí ústí Strahovského tunelu a Mrázovky: silnice a mosty před zářezem, ulice a pěší cesty nad troubou.
 import { readFileSync } from 'node:fs';
@@ -509,4 +510,15 @@ it('středisko Malovanka stojí ve svahu nad troubou, nevisí nad zářezem', ()
   const crossing = world.passages.filter((r) => [4700781, 366668408].includes(r.id));
   expect(crossing).toHaveLength(2);
   expect(crossing.every((r) => isRingTube(r.id))).toBe(true);
+});
+
+it('na Malovance uvolní lampa lávku, pokud má bezpečné místo vedle vozovky', () => {
+  const tile = decodeTile(unpackWorldSync(readFileSync('public/data/world/t_-6_0.bin')));
+  fitRingTile(tile);
+  const lamps = layoutLamps(tile.roads, tile.areas);
+  const path = new Polyline(Array.from(tile.roads.find(r => r.id === 1416949441)!.p));
+  const nearby = lamps.filter(l => Math.hypot(l.x + 2833.5, l.z - 16) < 4.2);
+  expect(nearby).toHaveLength(1);
+  expect(path.project(nearby[0].x, nearby[0].z).d).toBeGreaterThan(2);
+  expect(lamps).toContainEqual(expect.objectContaining({ x: -2838.6, z: 4.5 }));
 });

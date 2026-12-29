@@ -1,7 +1,9 @@
 // Pěšina pod smíchovským koncem Jiráskova mostu: chodec projde po zemi a na desku ho nevynese.
+import { walk as walkPath, walker } from '../lib/bridgeWalk';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
+import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
+import { Polyline } from '../../src/core/util';
 import { Player } from '../../src/player/Player';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
@@ -13,14 +15,14 @@ import { Terrain } from '../../src/world/Terrain';
 import { readRiver } from '../../tools/lib/river-files.mjs';
 
 const read = (file: string) => readFileSync('public/data/' + file);
-let terrain: Terrain, collision: Collision, bridges: Bridges, ways: { id: number; p: ArrayLike<number> }[];
+const base = decodeBase(read('world/base.bin'));
+let terrain: Terrain, collision: Collision, bridges: Bridges;
 beforeAll(() => {
-  const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
+  const grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base); levelStreetGround(grid);
   terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
   bridges = new Bridges(base, terrain);
   collision = new Collision(terrain, bridges, [], []);
-  ways = base.bridges;
 });
 
 /** chůze s klávesou vpřed od `from` k `to`; vrací největší výšku nad terénem a zbývající vzdálenost */
@@ -70,33 +72,36 @@ describe('sjezd 4087937 z Barrandovského mostu', () => {
 });
 
 describe('kdo na pěšinu přijde po desce, nepropadne', () => {
-  it('po všech mostních úsecích, které koridory pěšin protínají', () => {
-    let walked = 0;
-    for (const way of ways) {
-      const pts = Array.from({ length: way.p.length / 2 }, (_, i) => [way.p[2 * i], way.p[2 * i + 1]] as const);
-      const crosses = pts.slice(1).some(([x, z], i) => Array.from({ length: 41 }, (_, k) => k / 40)
-        .some((t) => onUnderPath(pts[i][0] + (x - pts[i][0]) * t, pts[i][1] + (z - pts[i][1]) * t)));
-      if (!crosses) continue;
-      for (const line of [pts, [...pts].reverse()]) {
-        const from = line[0];
-        // jen úseky, kde se začíná na desce mimo pěšinu
-        const start = bridges.deckAt(from[0], from[1]);
-        if (start === null || onUnderPath(from[0], from[1])) continue;
-        const player = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'), isDown: () => false,
-          pressed: () => false, takeEdges: () => [] } as never, collision);
-        player.spawn(from[0], from[1], 0, start);
-        let next = 1;
-        for (let k = 0; k < 6000 && next < line.length; k++) {
-          const [tx, tz] = line[next];
-          if (Math.hypot(player.pos.x - tx, player.pos.z - tz) < 0.6) { next++; continue; }
-          player.update(1 / 60, Math.atan2(tx - player.pos.x, tz - player.pos.z));
-          // pravidlo se na něj nikdy nevztáhne, chodí tedy stejně jako bez pěšin
-          expect((player as unknown as { underDeck?: boolean }).underDeck, `úsek ${way.id} u ${player.pos.x.toFixed(1)},${player.pos.z.toFixed(1)}`).not.toBe(true);
-        }
-        walked++;
+  const crossings = base.bridges.flatMap(({ id, p }) => {
+    const pts = Array.from({ length: p.length / 2 }, (_, i) => [p[2 * i], p[2 * i + 1]] as const);
+    const crosses = pts.slice(1).some(([x, z], i) => Array.from({ length: 41 }, (_, k) => k / 40)
+      .some((t) => onUnderPath(pts[i][0] + (x - pts[i][0]) * t, pts[i][1] + (z - pts[i][1]) * t)));
+    return crosses ? [{ id, dir: 'tam', line: pts }, { id, dir: 'zpět', line: [...pts].reverse() }] : [];
+  });
+
+  // Jen směry, kde se začíná na desce mimo pěšinu.
+  const startHeight = ([x, z]: readonly [number, number]) => onUnderPath(x, z) ? null : bridges.deckAt(x, z);
+
+  it('ověřuje více než čtyři průchody s nástupem na desce', () => {
+    expect(crossings.filter(({ line }) => startHeight(line[0]) !== null).length).toBeGreaterThan(4);
+  });
+
+  it.for(crossings)('projde po desce úseku $id ($dir)', ({ id, line }, { skip }) => {
+    const from = line[0], start = startHeight(from);
+    if (start === null) return skip();
+    const player = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'), isDown: () => false,
+      pressed: () => false, takeEdges: () => [] } as never, collision);
+    player.spawn(from[0], from[1], 0, start);
+    let next = 1;
+    for (let k = 0; k < 6000 && next < line.length; k++) {
+      const [tx, tz] = line[next];
+      if (Math.hypot(player.pos.x - tx, player.pos.z - tz) < 0.6) { next++; continue; }
+      player.update(1 / 60, Math.atan2(tx - player.pos.x, tz - player.pos.z));
+      // Pravidlo se na něj nikdy nevztáhne, chodí tedy stejně jako bez pěšin.
+      if ((player as unknown as { underDeck?: boolean }).underDeck === true) {
+        throw new Error(`Chodec pod deskou na úseku ${id} u ${player.pos.x.toFixed(1)},${player.pos.z.toFixed(1)}`);
       }
     }
-    expect(walked).toBeGreaterThan(4);
   });
 });
 
@@ -112,4 +117,142 @@ describe('přesun mimo chůzi (prkno, kolo)', () => {
     for (let k = 0; k < 30; k++) player.update(1 / 60, 0);
     expect(player.pos.y).toBeCloseTo(deck, 1);
   });
+});
+
+it('ochrana spodní pěšiny u Mrázovky nezasahuje do příčného chodníku 1425089757', () => {
+  expect(onUnderPath(-1621.13, 1751.25)).toBe(false);
+  expect(onUnderPath(-1623.2, 1765.7)).toBe(true);
+});
+
+describe('pěšiny křížící více mostovek', () => {
+  for (const [id, points] of [
+    [148597347, [-1620.5, 1751.4, -1623.2, 1765.7, -1629.5, 1809.9, -1649.3, 1805.5]],
+    [171552908, [4125.4, 3489.5, 4167.7, 3470.5, 4176.1, 3456.2]],
+    [1499123225, [-1838.8, 5777.3, -1834.6, 5770.8, -1830.3, 5750.6, -1825.2, 5728.7, -1818.4, 5717]],
+  ] as const) {
+    it.each([1, -1])(`pěšina ${id} zůstane pod mosty ve směru %i`, (dir) => {
+      const line = new Polyline([...points]);
+      const player = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'),
+        isDown: () => false, pressed: () => false, takeEdges: () => [] } as never, collision);
+      const [x, z] = line.sample(dir > 0 ? 0 : line.length);
+      player.spawn(x, z, 0, terrain.heightAt(x, z));
+      let left = line.length, above = 0;
+      for (let k = 0; k < 1200 && left > 0.2; k++) {
+        const p = player.pos;
+        const { s } = line.project(p.x, p.z);
+        left = dir > 0 ? line.length - s : s;
+        const [tx, tz] = line.sample(s + dir * 0.5);
+        player.update(0.05, Math.atan2(tx - p.x, tz - p.z));
+        above = Math.max(above, p.y - terrain.heightAt(p.x, p.z));
+      }
+      expect(left).toBeLessThanOrEqual(0.2);
+      expect(above).toBeLessThan(0.5);
+    });
+  }
+});
+
+describe('Valčíkova – dolní pěšina 53804188 od schodů podél horního chodníku', () => {
+  const corner = [2556.7, -3386.8] as const;
+  const stairs = [2573.8, -3396.9] as const;
+  it('od schodů až za okraj lávky zůstane chodec na zemi', () => {
+    const player = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'),
+      isDown: () => false, pressed: () => false, takeEdges: () => [] } as never, collision);
+    player.spawn(...stairs, 0, collision.streetAt(...stairs).y);
+    for (const [x, z] of [corner, [2546, -3376.6]]) {
+      let left = Infinity;
+      for (let k = 0; k < 300 && left > 0.2; k++) {
+        const p = player.pos;
+        player.update(0.05, Math.atan2(x - p.x, z - p.z));
+        expect(Math.abs(p.y - terrain.heightAt(p.x, p.z))).toBeLessThan(0.5);
+        left = Math.hypot(x - p.x, z - p.z);
+      }
+      expect(left).toBeLessThanOrEqual(0.2);
+    }
+  });
+  it('horní chodník 458069646 zůstane průchozí', () => {
+    let y = bridges.deckAt(2572.1, -3397.7)!;
+    for (let i = 0; i <= 200; i++) {
+      const g = collision.groundAt(2572.1 - 17.4 * i / 200, -3397.7 + 10.7 * i / 200, y);
+      expect(g.bridge).toBe(true);
+      expect(Math.abs(g.y - y)).toBeLessThan(0.1);
+      y = g.y;
+    }
+  });
+});
+
+describe('kryté schody 303049011 nad chodníkem 303049010', () => {
+  it('sonda na spodním nástupu začne na chodníku a vystoupá na lávku', () => {
+    const tile = decodeTile(read('world/t_-1_5.bin'));
+    const way = tile.roads.find((r: { id: number }) => r.id === 303049011)!;
+    const line = new Polyline(Array.from<number>(way.p));
+    const player = walker(collision);
+    const result = walkPath(player, { id: way.id, line, bridge: !!way.bridge, lo: 0, hi: line.length }, 1);
+    expect(result.events).toEqual([]);
+    expect(player.pos.y).toBeCloseTo(bridges.deckAt(-100.4, 2788.1)!, 0);
+  });
+
+  it.each([
+    { dir: 1, stairs: false }, { dir: -1, stairs: false },
+    { dir: 1, stairs: true }, { dir: -1, stairs: true },
+  ])('plynulý průchod, schody $stairs, směr $dir', ({ dir, stairs }) => {
+    const line = new Polyline(stairs
+      ? [-97, 2789.3, -97, 2793.5, -100.6, 2793.2, -100.4, 2788.1]
+      : [-99.6, 2797.8, -100, 2789.5, -97, 2789.3]);
+    const p = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'),
+      isDown: () => false, pressed: () => false, takeEdges: () => [] } as never, collision);
+    const [x, z] = line.sample(dir > 0 ? 0 : line.length);
+    p.spawn(x, z, 0, stairs && dir < 0 ? Infinity : collision.streetAt(x, z).y);
+    let left = line.length;
+    for (let k = 0; k < 200 && left > 0.2; k++) {
+      const { s } = line.project(p.pos.x, p.pos.z);
+      left = dir > 0 ? line.length - s : s;
+      const [tx, tz] = line.sample(s + dir * 0.5);
+      const y = p.pos.y;
+      p.update(0.05, Math.atan2(tx - p.pos.x, tz - p.pos.z));
+      expect(Math.abs(p.pos.y - y)).toBeLessThan(0.35);
+      if (!stairs) expect(Math.abs(p.pos.y - terrain.heightAt(p.pos.x, p.pos.z))).toBeLessThan(0.5);
+    }
+    expect(left).toBeLessThanOrEqual(0.2);
+    if (stairs && dir > 0) expect(p.pos.y).toBeCloseTo(bridges.deckAt(-100.4, 2788.1)!, 0);
+  });
+  it('obě ramena stoupají a pod horním je místo pro chodce', () => {
+    const start = collision.streetAt(-97, 2789.3).y;
+    const turn = bridges.deckAt(-97, 2793.5)!;
+    const top = bridges.deckAt(-100.4, 2788.1)!;
+    expect(turn).toBeGreaterThan(start);
+    expect(top).toBeGreaterThan(turn);
+    expect(bridges.deckAt(-100, 2790)! - terrain.heightAt(-100, 2790)).toBeGreaterThan(3.4);
+  });
+});
+
+it('z lávky 303049012 nelze projít zábradlím na spodní nástup schodů', () => {
+  const p = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'),
+    isDown: () => false, pressed: () => false, takeEdges: () => [] } as never, collision);
+  p.spawn(-100.4, 2788.1);
+  const y = bridges.deckAt(-100.4, 2788.1)!;
+  for (let k = 0; k < 30; k++) p.update(0.05, Math.PI / 2);
+  expect(p.pos.x).toBeGreaterThan(-97.5);
+  for (let k = 0; k < 35; k++) p.update(0.05, 0);
+  expect(p.pos.y).toBeCloseTo(y, 1);
+  expect(p.pos.z).toBeLessThan(2789.4);
+  // Zpět na podestu a do otvoru nad horním ramenem.
+  for (let k = 0; k < 32; k++) p.update(0.05, Math.atan2(-100.4 - p.pos.x, 2788.1 - p.pos.z));
+  expect(p.pos.x).toBeCloseTo(-100.4, 0);
+  expect(p.pos.y).toBeCloseTo(y, 1);
+  for (let k = 0; k < 23; k++) p.update(0.05, 0);
+  expect(p.pos.z).toBeGreaterThan(2790);
+  expect(p.pos.y).toBeLessThan(y - 0.25);
+  expect(p.pos.y).toBeGreaterThan(y - 1.5);
+});
+
+it('na pokračování spirály ze Spořilova se nastupuje na rampu i pod horním ramenem', () => {
+  const tile = decodeTile(read('world/t_7_10.bin'));
+  const way = tile.roads.find((r: { id: number }) => r.id === 491566180)!;
+  const route = new Polyline(Array.from(way.p));
+  const [x, z] = route.sample(0);
+  expect(collision.streetAt(x, z).y).toBeCloseTo(74.94, 1);
+  expect(collision.streetAt(3741.1, 5328.6).y).toBeCloseTo(74.62, 1);
+  expect(bridges.deckAt(3741.1, 5328.6)).toBeGreaterThan(78);
+  const path = { id: 491566180, line: route, bridge: false, lo: 0, hi: route.length };
+  for (const dir of [1, -1]) expect(walkPath(walker(collision), path, dir).events).toEqual([]);
 });

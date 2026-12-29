@@ -123,6 +123,7 @@ const SPAWN_CLEAR = 110;
  * aspoň `ahead` m vpředu; `beside` = tak hluboko vedle sebe už se jen dojede, `link` = nejdelší spojka k rozdvojení (m)
  */
 const UNKNOWN = 255;
+const NO_STOPS: readonly SignalStop[] = [];
 const FORK = { angle: 0.7, reach: 18, near: 14, ahead: 1.5, beside: -1.5, link: 10 };
 /** třídy silnic, kde taxi a dodávky zastavují u okraje */
 const PARK_CLASSES = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street']);
@@ -150,14 +151,17 @@ export class Traffic {
   eventClosed(edge: number): boolean { return this.eventClosedEdges.has(edge); }
 
   /** Do not spawn traffic or plan new routes onto temporary event roads. Existing cars clear their current edge. */
-  setEventClosures(edges: Iterable<number>): void {
+  setEventClosures(edges: Iterable<number>, initial = false): void {
     const next = new Set(edges);
     if (next.size === this.eventClosedEdges.size && [...next].every((e) => this.eventClosedEdges.has(e))) return;
     this.eventClosedEdges.clear();
     for (const e of next) this.eventClosedEdges.add(e);
     this.candAt = -Infinity;
     this.deadEnds.clear(); // kam se nedalo jet přes uzavírku, se po ní zase dá
-    for (const car of this.cars) {
+    // Při opožděném načtení už na trati běží závod. Při běžném posunu uzavírky auta dojedou.
+    for (let i = this.cars.length - 1; i >= 0; i--) {
+      const car = this.cars[i];
+      if (initial && !car.job && next.has(car.edge)) { this.removeCar(i); this.stats.despawned++; continue; }
       // Cars already on a closing street may finish that block, but discard a route that would enter another one.
       const blocked = car.route.findIndex((step) => this.eventClosedEdges.has(step.edge));
       if (blocked >= 0) car.route.length = blocked;
@@ -314,7 +318,7 @@ export class Traffic {
   private resPool: BoxRes[] = [];
   /** sousední křižovatky, jejichž plocha se s plochou uzlu překrývá (OSM: dvojité vozovky, složité křižovatky) */
   private boxNear = new Map<number, number[]>();
-  /** ostrá rozdvojení u konců hran podle klíče pruhu (forkZone) */
+  /** ostrá rozdvojení u konců hran podle čísla hrany (forkZone) */
   private forkZones = new Uint8Array(0);
   /** první křižovatka před autem (nextJunction): uzel, vzdálenost středu auta k jejímu středu, vjezd, výjezd a jeho index v trase */
   private jx = { node: -1, dist: 0, appE: -1, appF: true, exit: null as RouteStep | null, idx: 0 };
@@ -364,7 +368,7 @@ export class Traffic {
     this.previewMerge = previewMerges(g, blanka);
     this.previewOrphans = previewOrphanRamps(g, blanka);
     this.boxNear.clear();
-    this.forkZones = new Uint8Array(2 * g.edgeCount).fill(UNKNOWN);
+    this.forkZones = new Uint8Array(g.edgeCount).fill(UNKNOWN);
     this.byLane.resize(2 * g.edgeCount); this.inJunction.resize(g.nodeCount);
     this.deadEnds.clear();
     this.signalOverride = null;
@@ -902,7 +906,12 @@ export class Traffic {
       const exits = cands.map((c) => closureExit(g, c.edge, c.forward, (e, leaving) => this.aiEdge(g, e, leaving))), nearest = Math.min(...exits);
       if (nearest < Infinity) cands.splice(0, cands.length, cands[exits.indexOf(nearest)]);
     }
-    const i = chooseNext(cands, sample ?? this.rnd());
+    const roll = sample ?? this.rnd();
+    let i = chooseNext(cands, roll);
+    if (cands.length > 1 && !want && !izs && this.forcedReturn(g, cands[i].edge, cands[i].forward)) {
+      const through = cands.filter(c => Math.abs(c.turn) <= 150 * Math.PI / 180 && !this.forcedReturn(g, c.edge, c.forward));
+      if (through.length) i = cands.indexOf(through[chooseNext(through, roll)]);
+    }
     let edge: number, forward: boolean, turn: number;
     if (i < 0) {
       // slepá ulice: otočka
@@ -910,6 +919,28 @@ export class Traffic {
       edge = e0; forward = !f0; turn = Math.PI;
     } else ({ edge, forward, turn } = cands[i]);
     return this.makeStep(g, node, edge, forward, turn);
+  }
+
+  /** Krátká spojka končí křižovatkou, kam ze všech ostatních ramen auta jen přijíždějí.
+   * Otočka zpět by stála proti proudu, který potřebuje vyklidit původní křižovatku. */
+  private forcedReturn(g: RoadGraph, edge: number, forward: boolean): boolean {
+    const d = g.d.edges;
+    let dist = d.len[edge];
+    for (let i = 0; i < ROUTE_MAX && dist < 2 * BOX.maxLink; i++) {
+      if (!g.allowed(edge, !forward, 'car')) return false;
+      const n = this.endNode(g, edge, forward);
+      let next = -1;
+      for (let k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) {
+        const e = g.adjEdge[k];
+        if (e === edge || !this.aiEdge(g, e) || !g.allowed(e, d.a[e] === n, 'car')) continue;
+        if (this.carDegree[n] >= 3 || next >= 0) return false;
+        next = e;
+      }
+      if (next < 0) return this.carDegree[n] >= 3;
+      edge = next; forward = d.a[edge] === n;
+      dist += d.len[edge];
+    }
+    return false;
   }
 
   /** krok trasy z uzlu `node` na hranu */
@@ -1097,7 +1128,19 @@ export class Traffic {
     const own = this.byLane.get(this.laneKey(c.edge, c.forward));
     for (const o of own) {
       if (o === c || o.s <= c.s) continue;
-      if (c.siren ? !this.izsBlocked(c, o) : !this.sharesLane(c, o, lanesHere) && (this.parked(o) || Math.abs(o.lat - c.lat) >= LANE_SEP)) continue;
+      if (c.siren) {
+        if (!this.izsBlocked(c, o)) continue;
+      } else if (!this.sharesLane(c, o, lanesHere)) {
+        if (this.parked(o)) continue;
+        if (Math.abs(o.lat - c.lat) >= LANE_SEP) {
+          // Na krátké spojce při zániku více pruhů není prostor na postupný zip. Rozjetý vůz těsně před
+          // hranicí už sleduj jako vedoucí, jinak ho IDM uvidí až po přejezdu uzlu.
+          const merging = nx && len <= BOX.maxLink && nx.lanes + 1 < lanesHere && len - o.s < o.len && o.v > 0.3 &&
+            o.route[0]?.edge === nx.edge && o.route[0].forward === nx.forward &&
+            Math.min(c.lane, o.lane) >= nx.lanes - 1;
+          if (!merging) continue;
+        }
+      }
       lcGap = o.s - c.s - (o.len + c.len) / 2; lc = o;
       lead(lcGap, o.v, o.hold, o); found = true; break;
     }
@@ -1135,7 +1178,7 @@ export class Traffic {
       stopD = d;
       if (d >= -1.5 && !policeVehicleMayProceed(manual, this.endHeading(g, c.edge, c.forward, true), d, c.v, IDM.brake))
         lead(d, 0, HOLD.red);
-    } else for (const st of this.stopsByEdge.get(c.edge) ?? []) {
+    } else for (const st of this.stopsByEdge.get(c.edge) ?? NO_STOPS) {
       if (st.forward !== c.forward) continue;
       const terminal = this.terminalOverrideFor(st.ctrl);
       const sPos = c.forward ? st.s : len - st.s;
@@ -1322,7 +1365,7 @@ export class Traffic {
       this.t >= c.mobilAt && this.t - c.laneAt >= LANE_CHANGE_TIME + LANE_COOLDOWN) {
       c.mobilAt = this.t + MOBIL.period[0] + this.rnd() * (MOBIL.period[1] - MOBIL.period[0]);
       // stopčára i na začátku příští hrany (semaforový přechod bez křižovatky)
-      if (nx && rem < OVERTAKE_NO_ZONE) for (const st of this.stopsByEdge.get(nx.edge) ?? []) {
+      if (nx && rem < OVERTAKE_NO_ZONE) for (const st of this.stopsByEdge.get(nx.edge) ?? NO_STOPS) {
         if (st.forward === nx.forward) stopD = Math.min(stopD, rem + (nx.forward ? st.s : nx.len - st.s) - c.len / 2);
       }
       const sc = this.scene;
@@ -1403,7 +1446,10 @@ export class Traffic {
     }
     // příčný regulátor: střed pruhu (rampa přejetí) + dorovnání + posun (k okraji při zastavení, rychlostí 0,8 m/s)
     if (c.laneT < 1) c.laneT = Math.min(1, c.laneT + dt / LANE_CHANGE_TIME);
-    c.latAlign = damp(c.latAlign, 0, 2.5, dt);
+    const aligned = damp(c.latAlign, 0, 2.5, dt);
+    // Jen během souběžného rozjezdu omez posun doleva na 3 m/s.
+    const inwardLimit = c.latAlign - 3 * dt;
+    c.latAlign = aligned < inwardLimit && c.s < c.len && this.turningBeside(c) ? inwardLimit : aligned;
     // před otočkou ve slepé ulici k ose silnice: vůz se otočí v šířce vozovky, ne přes chodník (#109)
     const toUturn = R.length && isUturn(R[0], c.edge, c.forward) && c.park === PARK.none ? uturnPoint(L, c.len) - c.s : Infinity;
     if (c.park !== PARK.none || c.job || c.latOffset !== 0 || toUturn < UTURN_SHIFT_ZONE) {
@@ -1512,6 +1558,20 @@ export class Traffic {
         this.stats.crashes++; this.ctx.audio.crash();
       }
     }
+  }
+
+  /** Při zúžení za uzlem nesmí pravý pruh skočit do auta, které vedle něj ještě odbočuje. */
+  private turningBeside(c: AiCar): boolean {
+    for (const r of c.res) {
+      if (!r.on || r.exit !== this.laneKey(c.edge, c.forward)) continue;
+      const list = this.boxes.get(r.node);
+      if (!list) continue;
+      for (const other of list) {
+        if (other.on && other.car !== c && other.app === r.app && other.lane > r.lane &&
+          other.exit !== r.exit && Math.abs(other.car.odo - other.nodeOdo) < other.car.len) return true;
+      }
+    }
+    return false;
   }
 
   /** střed pruhu auta na jeho hraně; během přejetí plynule mezi výchozím a cílovým pruhem */
@@ -2056,15 +2116,15 @@ export class Traffic {
     const t = R.indexOf(exitStep);
     if (t < 0) return null;
     const stopOn = (edge: number, forward: boolean): SignalStop | null => {
-      for (const s of this.stopsByEdge.get(edge) ?? []) if (s.forward === forward) return s;
+      for (const s of this.stopsByEdge.get(edge) ?? NO_STOPS) if (s.forward === forward) return s;
       return null;
     };
-    let start = g.d.edges.len[c.edge] - c.s;
-    const starts: number[] = [];
-    for (let i = 0; i < t; i++) { starts.push(start); start += R[i].len; }
     for (let i = t - 1; i >= 0; i--) {
       const step = R[i], st = stopOn(step.edge, step.forward);
-      if (st) return { stop: st, dist: starts[i] + (step.forward ? st.s : step.len - st.s) };
+      if (!st) continue;
+      let start = g.d.edges.len[c.edge] - c.s;
+      for (let j = 0; j < i; j++) start += R[j].len;
+      return { stop: st, dist: start + (step.forward ? st.s : step.len - st.s) };
     }
     const own = stopOn(c.edge, c.forward);
     if (!own) return null;
@@ -2148,7 +2208,7 @@ export class Traffic {
       let own: { stop: SignalStop; dist: number } | null | undefined, from = k.dist;
       for (let i = k.idx; i < c.route.length && from - k.dist < EXIT_LOOK; i++) {
         const step = c.route[i];
-        for (const st of this.stopsByEdge.get(step.edge) ?? []) {
+        for (const st of this.stopsByEdge.get(step.edge) ?? NO_STOPS) {
           if (st.forward !== step.forward) continue;
           const terminal = this.terminalOverrideFor(st.ctrl);
           if (terminal?.phase === 'active' && terminal.action === 'flash') continue;
@@ -2310,8 +2370,9 @@ export class Traffic {
 
   /** leží u začátku (1) nebo konce (2) hrany ve směru jízdy ostré rozdvojení? I přes krátkou spojku s průběžnými uzly. */
   private forkZone(g: RoadGraph, e0: number, f0: boolean): number {
-    const key = this.laneKey(e0, f0), known = this.forkZones[key];
-    if (known !== UNKNOWN) return known;
+    // Ukládáme oba konce podle orientace grafu, v protisměru si vymění role.
+    const known = this.forkZones[e0];
+    if (known !== UNKNOWN) return f0 ? known : ((known & 1) << 1) | (known >> 1);
     const d = g.d.edges;
     const near = (e: number, n: number): boolean => {
       for (let dist = 0; ; ) {
@@ -2328,10 +2389,9 @@ export class Traffic {
         e = next; n = d.a[e] === n ? d.b[e] : d.a[e];
       }
     };
-    const a = f0 ? d.a[e0] : d.b[e0], b = f0 ? d.b[e0] : d.a[e0];
-    const zone = (near(e0, a) ? 1 : 0) + (near(e0, b) ? 2 : 0);
-    this.forkZones[key] = zone;
-    return zone;
+    const zone = (near(e0, d.a[e0]) ? 1 : 0) + (near(e0, d.b[e0]) ? 2 : 0);
+    this.forkZones[e0] = zone;
+    return f0 ? zone : ((zone & 1) << 1) | (zone >> 1);
   }
 
   /** dráha auta přes uzel (rezervovaná i nerezervovaná) */
@@ -2993,7 +3053,7 @@ export class Traffic {
     let dEnd = 0, junc = next >= R.length;
     for (let i = next; i < R.length; i++) { if (R[i].junction) { junc = true; break; } dEnd += R[i].len; if (dEnd > 60) break; }
     ban(junc ? len + dEnd - OVERTAKE_NO_ZONE - 12 : len - 5, 1e9);
-    for (const st of this.stopsByEdge.get(e) ?? []) {
+    for (const st of this.stopsByEdge.get(e) ?? NO_STOPS) {
       if (st.forward !== fwd) continue;
       const p = fwd ? st.s : len - st.s;
       ban(p - OVERTAKE_NO_ZONE - 10, p + 6);

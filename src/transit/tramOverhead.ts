@@ -1,3 +1,4 @@
+import { trojaStreetRails } from '../world/trojaApproach';
 import { vysehradWays } from '../world/vysehradStreet';
 // Jedna trolej na kolej OSM (nikoli na každou linku GTFS). Dlaždice poskytují tvar
 // koleje; polohy podpěr a fasádních kotev připraví tools/build-tram-supports.mjs.
@@ -138,8 +139,9 @@ export class TramOverhead {
     for (const rail of t.data.rails)
       if (rail.t === 'tram' && (!rail.tunnel || vysehradWays.has(rail.id) || prubeznaTracks.has(rail.id))) {
         const p = rail.p,
+          troja = trojaStreetRails.get(rail.id),
           legii = legiiRails.has(rail.id),
-          deck = this.approaches?.rail(rail),
+          deck = troja ? (x: number, z: number) => this.ctx.collision.bridges.trojaTramAt(x, z) : this.approaches?.rail(rail),
           height = (x: number, z: number) => (deck?.(x, z) ?? this.wireGround(x, z, legii || !!rail.bridge)) + contactHeight(x,z);
         let a: Point = [p[0], height(p[0], p[1]), p[1]];
         for (let i = 2; i < p.length; i += 2) {
@@ -148,7 +150,8 @@ export class TramOverhead {
             dx = p[i] - x,
             dz = p[i + 1] - z,
             // Tětiva dlouhá 10 m by přetáhla tramvaj přes zlom u mýtnice.
-            short = inPrubezna(x,z) || (Math.abs(x + 440) < 90 && Math.abs(z - 2256) < 90) || legii && (x < -930 || p[i] < -930 || x > -640 || p[i] > -640),
+            short = (troja === 'start' && i === 2) || (troja === 'end' && i === p.length - 2) ||
+              inPrubezna(x,z) || (Math.abs(x + 440) < 90 && Math.abs(z - 2256) < 90) || legii && (x < -930 || p[i] < -930 || x > -640 || p[i] > -640),
             steps = Math.ceil(Math.hypot(dx, dz) / (short ? 1 : STEP));
           for (let j = 1; j <= steps; j++) {
             const bx = x + (dx * j) / steps,
@@ -263,7 +266,8 @@ export class TramOverhead {
         if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > (POLE_FAR + MOVE) ** 2) continue;
         const f = m[i + 8],
           bridge = !!(f & 8),
-          deck = this.approaches?.support(t, m, i),
+          deck = this.approaches?.support(t, m, i) ?? (this.ctx.collision?.bridges?.trojaTramAt?.(x, z) != null
+            ? (px: number, pz: number) => this.ctx.collision.bridges.trojaTramAt(px, pz) : undefined),
           y = deck?.(x, z) ?? this.wireGround(x, z, bridge),
           top = y + contactHeight(x, z);
         if (belowVyton(x,z)) continue;
@@ -280,6 +284,12 @@ export class TramOverhead {
             if (lamp) {
               p[0] = lamp.x; p[2] = lamp.z;
               if (!deck && !bridge) foot = this.height(p[0], p[2], false);
+            }
+            // První příčník Mánesova mostu stojí oběma konci mimo desku,
+            // na svazích podchodu. Zapustit celou patku, výšku drátu ponechat.
+            if (bridge && x === -704.5 && z === -251.9) {
+              for (const dx of [-0.15, 0, 0.15]) for (const dz of [-0.15, 0, 0.15])
+                foot = Math.min(foot, this.ctx.terrain.drawnHeightAt(p[0] + dx, p[2] + dz) - 0.05);
             }
             this.rod([p[0], foot, p[2]], p, lamp ? 0.15 : 0.13, this.shaftColor); // společný sloup obalí tenčí dřík lampy
             // jen Ultra: objímka na konci stožáru a dva odstupňované kusy, kterými přechází do tenčího dříku lampy

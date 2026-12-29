@@ -56,3 +56,16 @@ it('index aut: pole se recyklují, prázdný klíč nic nevrací a řazení je p
   expect(index.get(1)).toBe(first);
   expect(index.get(2)).toHaveLength(0);
 });
+
+it('index aut zachová i více než 255 obsazených klíčů a další krok je použije jinde', () => {
+  const index = new CarIndex();
+  index.resize(700);
+  for (let id = 0; id < 300; id++) index.add(id, { id } as AiCar);
+  for (let id = 0; id < 300; id++) expect(index.get(id)[0].id).toBe(id);
+  const first = index.get(0);
+  index.clear();
+  index.add(699, { id: 700 } as AiCar);
+  expect(index.get(699)).toBe(first);
+  expect(index.get(0)).toHaveLength(0);
+  expect(index.get(255)).toHaveLength(0);
+});

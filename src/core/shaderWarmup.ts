@@ -108,7 +108,8 @@ const SHADOW_SIDE: Record<number, THREE.Side> = { [THREE.FrontSide]: THREE.BackS
  * postavy, vozidla). Klíč programu ve stínovém průchodu se liší od hlavního průchodu: render target stínové mapy
  * (lineární barevný prostor, bez tone mappingu), scéna bez mlhy a strana materiálu převrácená (FrontSide → BackSide).
  * Proto se zástupné objekty (stejný druh meshe, stejné příznaky barev instancí, stejné atributy geometrie) kompilují
- * do dočasného render targetu, se světly scény a s vypnutou mlhou. Skinned meshe a morph textury přeskakuje.
+ * do dočasného render targetu, se světly scény a s vypnutou mlhou. Morph textury instancí přeskakuje.
+ * SkinnedMesh hráče má vlastní depth materiál; bez něj se stínový program přeloží až při odkrytí postavy v úvodním letu.
  */
 export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
   const tmp = new THREE.Scene();
@@ -117,8 +118,8 @@ export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
     const dm = mesh.customDepthMaterial;
-    if (!dm || !o.castShadow || !mesh.isMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
-    const im = o as THREE.InstancedMesh, bm = o as THREE.BatchedMesh;
+    if (!dm || !o.castShadow || !mesh.isMesh) return;
+    const im = o as THREE.InstancedMesh, bm = o as THREE.BatchedMesh, sm = o as THREE.SkinnedMesh;
     if (im.isInstancedMesh && im.morphTexture) return;
     const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
     // stejné úpravy jako WebGLShadowMap.getDepthMaterial
@@ -126,7 +127,7 @@ export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.
     const d = dm as THREE.MeshDepthMaterial;
     d.alphaMap = mat.alphaMap ?? null; d.alphaTest = mat.alphaToCoverage ? 0.5 : mat.alphaTest; d.map = mat.map ?? null;
     const batchColor = bm.isBatchedMesh && !!(bm as THREE.BatchedMesh & { _colorsTexture: unknown })._colorsTexture;
-    const kind = bm.isBatchedMesh ? 'batched' : im.isInstancedMesh ? 'instanced' : 'mesh';
+    const kind = bm.isBatchedMesh ? 'batched' : im.isInstancedMesh ? 'instanced' : sm.isSkinnedMesh ? 'skinned' : 'mesh';
     const attrs = Object.entries(mesh.geometry.attributes).map(([k, a]) => `${k}${a.itemSize}`).sort().join(',');
     const key = `${dm.uuid}|${dm.side}|${kind}|${batchColor || !!im.instanceColor}|${attrs}`;
     if (seen.has(key)) return;
@@ -142,6 +143,10 @@ export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.
     } else if (im.isInstancedMesh) {
       const p = new THREE.InstancedMesh(mesh.geometry, dm, 1);
       if (im.instanceColor) p.setColorAt(0, new THREE.Color(1, 1, 1));
+      proxy = p;
+    } else if (sm.isSkinnedMesh) {
+      const p = new THREE.SkinnedMesh(mesh.geometry, dm);
+      p.bind(sm.skeleton, sm.bindMatrix);
       proxy = p;
     } else proxy = new THREE.Mesh(mesh.geometry, dm);
     proxy.frustumCulled = false;

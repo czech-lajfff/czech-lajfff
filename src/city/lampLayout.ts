@@ -176,6 +176,8 @@ export interface LayoutOptions {
   blocked?: (x: number, z: number, cx: number, cz: number, bridge?: boolean) => boolean;
   /** leží bod na mostovce? */
   deck?: (x: number, z: number) => boolean;
+  /** Průnik stožáru do vozovky v jiném patře nebo v napojení mostu. */
+  hitsRoad?: (lamp: LampRec, x: number, z: number, groundLane: boolean) => boolean;
   /** místo mimo průjezdný profil tramvají, (ox, oz) = směr od silnice; null = není kam */
   fit?: (x: number, z: number, ox: number, oz: number, bridge: boolean) => { x: number; z: number } | null;
   /** id cest bez veřejného osvětlení: nedostanou žádnou lampu */
@@ -256,7 +258,17 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
     ? tiles.flatMap(tile => tile.filter(r => DRIVEN.test(r.t)
       && r.p.some((x, i) => i % 2 === 0 && strakonickaLampArea(x, r.p[i + 1]))))
     : [];
+  const hitsRoad = (lamp: LampRec, x: number, z: number) =>
+    opts.hitsRoad?.(lamp, x, z, !!lamp.bridge && carriageways(x, z, 0.5).some(id => id > 0));
+  // Stožár spodní silnice může projít skrz lávku. Posouváme ho po
+  // obrubě spodní silnice až za parapet, nikoliv do chodníku nahoře.
+  const walks = tiles.flatMap(tile => tile.filter(r => r.bridge && r.w < 6 && /^(cycleway|footway|path)$/.test(r.t)));
+  const belowWalk = (x: number, z: number) => walks.some(r => toAxis(r.p, x, z) < r.w / 2 + bridgeWalk(r.w) + .25);
   const placeRoadLamp = (lamp: LampRec, source: RoadRec): boolean => {
+    // Na pokračování mostovky K Barrandovu jsou stojany nad svahem.
+    if ((source.id === 1276552595 || source.id === 962420209 || source.id === 59450704 ||
+         source.id === 753289524 || source.id === 926289766 || source.id === 926293978) &&
+        opts.deck?.(lamp.x, lamp.z)) lamp.bridge = true;
     const { x, z } = lamp;
     if (strakonickaLampArea(x, z)) {
       const elevated = upperWays.has(source.id) && onUpperRoad(x, z);
@@ -268,8 +280,27 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
         return sameLevel && toAxis(r.p, x, z) < r.w / 2 + 0.13;
       })) return false;
     }
-    put(lamp);
-    return true;
+    if (!hitsRoad(lamp, x, z)) {
+      put(lamp);
+      return true;
+    }
+    // Po obrubě ven z podjezdu. Na mostě vyzkoušíme i prostor k zábradlí.
+    const nx = -Math.sin(lamp.yaw), nz = -Math.cos(lamp.yaw);
+    for (let d = 0; d <= ALONG; d += 2) for (const shift of d ? [d, -d] : [0]) {
+      for (const out of lamp.bridge ? [0, 0.8, 1.5] : [0]) {
+        const px = dm(x + nz * shift + nx * out), pz = dm(z - nx * shift + nz * out);
+        if (near(px, pz, ROAD_RULES[source.t].minDist) || hitsRoad(lamp, px, pz) || inLane(source, px, pz)) continue;
+        if (opts.deck && !!lamp.bridge !== opts.deck(px, pz)) continue;
+        const spot = fit(px, pz, nx, nz, !!lamp.bridge);
+        if (!spot || Math.hypot(spot.x - px, spot.z - pz) > 0.05) continue;
+        const offset = toAxis(source.p, px, pz);
+        if (offset > source.w / 2 + 2 || (DRIVEN.test(source.t) && offset < source.w / 2 - 0.1)) continue;
+        if (dark.some(a => inRing(a.p, px, pz)) || blocked(px, pz, px - nx * offset, pz - nz * offset, lamp.bridge)) continue;
+        put({ ...lamp, x: px, z: pz });
+        return true;
+      }
+    }
+    return false;
   };
 
   /** místa u silnic (délka od začátku osy), kam se lampa nevešla */
@@ -296,6 +327,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
       const deck = !!r.bridge && r.name !== 'Karlův most';
       for (let k = 0; k < n; k++) {
         const s = ((k + 0.5) / n) * len;
+        const vltavska = r.id === 40706224 && deck && k === n - 1;
         let i = 1;
         while (i < cum.length - 1 && cum[i] < s) i++;
         const t0 = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
@@ -314,7 +346,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
           // ulice na souvislé ploše u Malovanky má chodníky vedle vozovky jako na zemi. Na mostě stojí lampa u zábradlí na chodníku
           // mostovky, ne v jízdním pruhu; ten zbývá jen tam, kde vlastní model mostu chodník vedle osy nemá.
           const plate = onMalovankaPlate(cx, cz), over = !!r.bridge && !plate, driven = deck && over && DRIVEN.test(r.t), side0 = bridgeWalk(w);
-          const offs = driven ? [w / 2 + (side0 > 1 ? BRIDGE_LAMP : 0.15), w / 2 + 0.3, w / 2 - 0.4] : strict ? [Math.max(rule.offset(w), w / 2 + 0.3)] : over ? [w / 2 - 0.4] : [rule.offset(w), Math.max(0.6, w / 2 - 0.4)];
+          const offs = vltavska ? [w / 2 - 0.08] : driven ? [w / 2 + (side0 > 1 ? BRIDGE_LAMP : 0.15), w / 2 + 0.3, w / 2 - 0.4] : strict ? [Math.max(rule.offset(w), w / 2 + 0.3)] : over ? [w / 2 - 0.4] : [rule.offset(w), Math.max(0.6, w / 2 - 0.4)];
           let beside = false;
           for (const o of offs) {
             // vedlejší jízdní pás směrově dělené silnice osvětlí lampa na vnější straně
@@ -340,6 +372,18 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
             const historic = inHistoricCore(x, z) && !MAJOR.has(r.t);
             const l: LampRec = { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, style: historic ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(-nx * side, -nz * side) };
             if (r.bridge) l.bridge = true;
+            if (!over && DRIVEN.test(r.t) && belowWalk(l.x, l.z)) {
+              for (const step of [2, -2, 3, -3, 4, -4]) {
+                const along = (cx - ax) * ux + (cz - az) * uz + step;
+                if (along < 0 || along > dl) continue;
+                const px = dm(l.x + ux * step), pz = dm(l.z + uz * step);
+                if (belowWalk(px, pz) || ((strict || plate) && carriageways(px, pz).length) || inLane(r, px, pz) || near(px, pz, minDist)
+                  || dark.some(a => inRing(a.p, px, pz)) || blocked(px, pz, cx + ux * step, cz + uz * step, false)) continue;
+                const moved = fit(px, pz, nx * side, nz * side, false);
+                if (moved && Math.hypot(moved.x - px, moved.z - pz) < .05 && placeRoadLamp({ ...l, x: px, z: pz }, r)) return true;
+              }
+              if (!plate) continue;
+            }
             if (placeRoadLamp(l, r)) return true;
           }
           return false;
@@ -365,6 +409,13 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
         }
         for (const side of sides) {
           crossed = false;
+          // U Vltavské je vedle sjezdu místo chodníku schodiště 144074224.
+          // Levý stožár poslední dvojice posuň po hraně desky před schody,
+          // aby od protější lampy zůstal odstup alespoň 10 m.
+          if (vltavska && side === -1) {
+            place(cx - ux * 7.7, cz - uz * 7.7, side, rule.minDist);
+            continue;
+          }
           if (place(cx, cz, side, rule.minDist) || r.bridge) continue;
           if (!(STREETS.has(t) || crossed)) { failed.push({ r, s, side }); continue; }
           // stěna, voda nebo cizí vozovka na vybraném místě: v úzké ulici zkusit druhou stranu a pár metrů podél osy
@@ -405,6 +456,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
       if (!spot || near(spot.x, spot.z, SPARE_DIST)) return 'no';
       const { x, z } = spot;
       if (dark.some((q) => inRing(q.p, x, z)) || blocked(x, z, a.cx, a.cz)) return 'no';
+      if (!onMalovankaPlate(a.cx, a.cz) && DRIVEN.test(r.t) && belowWalk(dm(x), dm(z))) return 'no';
       if (carriageways(dm(x), dm(z)).length) return 'lane';
       return placeRoadLamp({ x: dm(x), z: dm(z), style: inHistoricCore(x, z) && !MAJOR.has(r.t) ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(-a.nx * k, -a.nz * k) }, r) ? 'ok' : 'lane';
     };
@@ -438,7 +490,8 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
         const t0 = (k + 0.5) / n;
         const x = ax + (bx - ax) * t0 + nx * 3, z = az + (bz - az) * t0 + nz * 3;
         if (near(x, z, 12) || blocked(x, z, x + nx * 6, z + nz * 6) || inLane(null, x, z)) continue;
-        put({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, style: inHistoricCore(x, z) ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(nx, nz) });
+        const lamp = { x: dm(x), z: dm(z), style: inHistoricCore(x, z) ? LampStyle.Historic : LampStyle.Modern, yaw: Math.atan2(nx, nz) };
+        if (!hitsRoad(lamp, lamp.x, lamp.z)) put(lamp);
       }
     }
     yield;

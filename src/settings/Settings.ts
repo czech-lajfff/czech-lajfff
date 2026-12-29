@@ -106,6 +106,8 @@ export interface Settings extends GraphicsSettings {
   highContrast: boolean;
   /** peníze, energie, jízdenka a datum na HUD stále; jinak jen když jsou potřeba */
   hudFull: boolean;
+  streetAlways: boolean;
+  miniZoom: import('./miniZoom').MiniZoom;
   muted: boolean;
   volume: Volumes;
   soundCaptions: boolean;
@@ -170,6 +172,8 @@ export function defaultSettings(quality: Quality = 'high', language: Language = 
     colorVision: 'off',
     highContrast: false,
     hudFull: false,
+    streetAlways: true,
+    miniZoom: 0,
     muted: false,
     volume: { master: 0.8, effects: 1, ambient: 1, voice: 1 },
     soundCaptions: false,
@@ -346,6 +350,8 @@ export function migrateSettings(raw: unknown, fallback: Quality = 'high'): Setti
     colorVision: parseColorVision(r.colorVision),
     highContrast: bool(r.highContrast, def.highContrast),
     hudFull: bool(r.hudFull, false),
+    streetAlways: bool(r.streetAlways, true),
+    miniZoom: r.miniZoom === -1 || r.miniZoom === 1 ? r.miniZoom : 0,
     muted: bool(r.muted, false),
     invertY: bool(r.invertY, def.invertY),
     volume: {

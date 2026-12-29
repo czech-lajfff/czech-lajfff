@@ -1,5 +1,8 @@
+import { barrandovGround } from './barrandovGround';
+import { trojaGround, trojaBridgeStop } from './trojaGround';
 import { prubeznaSurface, stationWalks } from '../world/prubezna';
 import { fitUnderpassLinks } from './underpassLinks';
+import { fitNarrowGraph } from './narrowStreets';
 import { underpassLink } from '../world/shortUnderpasses';
 import { tunnelSurface } from '../world/vysehradStreet';
 import { bankHeight } from '../world/vysehradBank';
@@ -84,6 +87,7 @@ export class RoadIndex {
   private edgesByTile = new Map<number, number[]>();
 
   constructor(readonly d: RoadGraphData) {
+    fitNarrowGraph(d);
     fitUnderpassLinks(d);
     d.ways.id.forEach((id, i) => this.wayById.set(id, i));
     const N = d.nodes.x.length;
@@ -247,9 +251,12 @@ export class RoadIndex {
       rect, roads: t.roads.some(r => underpassLink(r.id))
         ? t.roads.map(r => underpassLink(r.id) ? { ...r, tunnel: undefined } : r)
         : t.tx === -3 && t.tz === 10 ? t.roads.map(r => r.id === 866324379 ? { ...r, tunnel: undefined } : r.id === 1327951157 ? { ...r, bridge: undefined } : r)
+        : t.tx === -4 && t.tz === 11 ? t.roads.map(barrandovGround)
+        : t.tx === 2 && t.tz === -6 ? t.roads.map(trojaGround)
         : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
-      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls), stops,
+      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
+      stops: t.tx === 2 && t.tz === -6 ? stops.filter(s => !trojaBridgeStop(s)) : stops,
       arrows: stops.flatMap(st => {
         const id = d.ways.id[d.edges.way[st.edge]];
         if (!t.roads.some(r => r.id === id && !r.tunnel && !r.bridge)) return [];

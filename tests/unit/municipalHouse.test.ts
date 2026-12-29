@@ -1,6 +1,7 @@
-import { CELETNA, PLAN, SIDES, Y, roofs, streetPlan } from '../../src/world/municipalPlan';
+import { CELETNA, GATE, gate, PLAN, SIDES, Y, roofs, streetPlan } from '../../src/world/municipalPlan';
 import { expect, it } from 'vitest';
-import type { Mesh } from 'three';
+import { Raycaster, Vector3, type Mesh, type MeshStandardMaterial } from 'three';
+import { LIT_SHOP } from '../../src/world/nightGlass';
 import { readFileSync } from 'node:fs';
 import { decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { isHiddenBuilding, TOWERS } from '../../src/world/landmarkRules';
@@ -75,4 +76,24 @@ it('patky konzol leží na zdivu mezi okny a vikýře nechávají místo štít�
   const { gables, dormers } = streetPlan(SIDES[8]);
   expect(dormers).toHaveLength(5);
   for (const t of dormers) for (const g of gables) expect(Math.abs(t - g)).toBeGreaterThan(2.2 + 0.58);
+});
+
+it('u všech tří vstupů odděluje svítící skla křídel a nadsvětlíků tmavý rám', () => {
+  const kit = new TowerKit();
+  municipalHouse(kit);
+  kit.group.updateMatrixWorld(true);
+  const inward = new Vector3(-GATE.n[0], 0, -GATE.n[1]);
+  const colour = (u: number, y: number) => {
+    const [x, z] = gate(u, 0);
+    const ray = new Raycaster(new Vector3(x, y, z), inward, 0, 1);
+    const hit = ray.intersectObject(kit.group)[0].object as Mesh;
+    return '#' + (hit.material as MeshStandardMaterial).color.getHexString();
+  };
+  for (const x of [-3, 0, 3]) {
+    for (const y of [1.6, 4, 5.7]) {
+      expect(colour(x, y)).toBe('#54302b');
+      for (const e of [-1, 1]) expect(colour(x + e * 0.57, y)).toBe(LIT_SHOP);
+    }
+    for (const y of [0.4, 2.78, 5.08]) expect(colour(x + 0.57, y)).toBe('#54302b');
+  }
 });

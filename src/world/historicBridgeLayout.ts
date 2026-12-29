@@ -67,13 +67,15 @@ export function historicLayout(spec: typeof HISTORIC_DECKS[number]): HistoricLay
       const g = point(guardian), h = point(hydra);
       return { station: (g.station + h.station) / 2, guardian: g, hydra: h };
     });
+    // Východní chodník 311105556 leží 6,8–7,0 m od osy. Sokly široké
+    // 54 cm patří k okraji desky, staničení z OSM zůstane zachované.
+    const lampOffset = spec.hw - 0.3;
     const lamps = CECH_LAMPS.map(anchor => {
       const p = point(anchor), offset = f.offset(p.x, p.z);
-      // Ustoupit z jízdního pásu modelu tam, kde OSM značí stožár na hraně obrubníku.
-      return at(p.station, Math.sign(offset) * Math.max(6.7, Math.min(7.85, Math.abs(offset))));
+      return at(p.station, offset < 0 ? -lampOffset : Math.max(6.7, Math.min(lampOffset, offset)));
     });
     // Všech dvanáct kandelábrů: v každém poli dvě dvojice proti sobě, tři dvojice z OSM a tři z fotografie.
-    for (const s of CECH_PHOTO_PAIRS) lamps.push(at(s, 7.85), at(s, -6.7));
+    for (const s of CECH_PHOTO_PAIRS) lamps.push(at(s, lampOffset), at(s, -lampOffset));
     return { towers: VICTORIES.map(point), heads, lamps, piers: heads.map(h => h.station) };
   }
   // Malostranské domky v rozích obrysu, u divadla na krajním říčním pilíři (budovy OSM 1295684794

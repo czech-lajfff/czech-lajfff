@@ -18,6 +18,7 @@ import { uPaneRough } from '../../../render/displaySpace';
 import { surfaceUniforms } from '../../surfaceWeather';
 import { printUniforms } from '../../groundTread';
 import { printGlsl } from '../printGlsl';
+import { queueArrayUpload } from '../../../render/arrayUpload';
 import { uploadOnce } from '../../../render/uploadOnce';
 import { LIT_LOW } from './windowLight';
 import { ULTRA_TEXTURE_PX } from '../textureSize';
@@ -39,18 +40,18 @@ export interface StoneTextures { color: THREE.DataArrayTexture; detail: THREE.Da
 /** dekódované vrstvy pole textur (ve workeru, aby hra neškubla) */
 export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Array> {
   const row = SIZE * 4, data = new Uint8Array(SIZE * row * SURFACES.length), ctx = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
-  const images = await Promise.all(SURFACES.map(async (s) => {
+  // Každá vrstva vlastní svůj obrázek i při výpadku jiné vrstvy. Od kreslení po čtení není žádné await.
+  await Promise.all(SURFACES.map(async (s, l) => {
     const res = await fetch(`${root}textures/ultra/${s[column]}.webp`);
     if (!res.ok) throw new Error(`${s[column]}: HTTP ${res.status}`);
-    return createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: SIZE, resizeHeight: SIZE });
-  }));
-  images.forEach((image, l) => {
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.drawImage(image, 0, 0);
-    image.close();
+    const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: SIZE, resizeHeight: SIZE });
+    try {
+      ctx.clearRect(0, 0, SIZE, SIZE);
+      ctx.drawImage(image, 0, 0);
+    } finally { image.close(); }
     const src = ctx.getImageData(0, 0, SIZE, SIZE).data;
     for (let y = 0; y < SIZE; y++) data.set(src.subarray(y * row, (y + 1) * row), (l * SIZE + SIZE - 1 - y) * row);
-  });
+  }));
   // Dvě poloviny vlysu do volné alfy mapy štuku. Normály a drsnost v RGB zůstanou stejné.
   // Začátek podle Správy Pražského hradu, https://www.hrad.cz/file/edee/2017/05/8_tereziansky_ustav_slechticen_portikus.pdf
   // Závěr za FIERI FECIT v přepisu chybí, viz https://commons.wikimedia.org/wiki/File:20190203_MariaTheresa_3507_(46539401385).jpg
@@ -93,6 +94,9 @@ export function stoneTextures(layers: readonly [Uint8Array, Uint8Array]): StoneT
   });
   return { color, detail, means: SURFACES.map((s) => new THREE.Vector3(...s[3])) };
 }
+
+/** počká, až jsou obě pole kamene na kartě; landmarkField volá před instalací */
+export const stoneTexturesReady = (tex: StoneTextures): Promise<unknown> => queueArrayUpload(tex.color, tex.detail);
 
 /** společné pro všechny památky: mokrý povrch, led na nádržích 0–1 a čas proudu vody */
 export const stoneUniforms = { uStoneWet: { value: 0 }, uStoneIce: { value: 0 }, uJetTime: surfaceUniforms.uWindTime };
@@ -565,7 +569,7 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
  }`);
   };
   m.customProgramCacheKey = () => statueLamp ? 'ultra-landmark-statue' : 'ultra-landmark';
-  applyLampLight(m, 'object');
+  applyLampLight(m, statueLamp ? 'statue' : 'object');
   // lampy osvětlí patu stavby, ne štít v patnácti metrech; sochy na mostě stojí mezi lucernami a útlum nemají
   // Hrad stojí na svahu a výšku nad dlažbou nezná: jeho svislé stěny mají z lamp stálý díl, jinak nad každou svítí pruh až k římse
   const lamps = m.onBeforeCompile;

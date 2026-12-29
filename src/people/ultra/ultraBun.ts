@@ -1,6 +1,7 @@
 // Stažené vlasy Ultra (čistá logika nad vrcholy): plný drdol místo otevřené skořápky z dat, vlasová hranice o kus níž na čele
 // a vzdálenost od ní, podle které shader okraj zjemní.
 import * as THREE from 'three';
+import { atOnce } from './ultraPace';
 import { Nearest } from './ultraNearest';
 import type { Points } from './ultraScalp';
 
@@ -99,27 +100,55 @@ function sortPieces(at: Float64Array, pieces: readonly number[][], eye: readonly
   return { main, kind, tail };
 }
 /** hlavní kus stažených vlasů a jeho okraj u obličeje */
-export function pulledCap({ geometry, index }: Hair, eye: readonly number[]): PulledCap {
+export const pulledCap = (hair: Hair, eye: readonly number[]): PulledCap => atOnce(capSteps(hair, eye));
+
+// Při úpravě čela se vrcholy ještě posouvají. Sdílíme až výsledek pro hotový účes.
+type CapData = Omit<PulledCap, 'rim'>;
+let capBytes = 0;
+let caps = new WeakMap<THREE.BufferGeometry, { eye: readonly number[]; index: Hair['index']; cap: CapData }>();
+export function* pulledCapSteps(hair: Hair, eye: readonly number[]): Generator<void, CapData> {
+  const cached = caps.get(hair.geometry);
+  if (cached?.eye === eye && cached.index === hair.index) return cached.cap;
+  const { far, kind, soft } = yield* capSteps(hair, eye);
+  const ready = caps.get(hair.geometry);
+  if (ready?.eye === eye && ready.index === hair.index) return ready.cap;
+  const cap = { far, kind, soft };
+  // Počítáme i mezitím uvolněné účesy. Zbytek do 1 MB necháme na režii mapy.
+  const bytes = far.byteLength + kind.byteLength + soft.byteLength;
+  if (bytes > 750_000) return cap;
+  if (capBytes + bytes > 750_000) { caps = new WeakMap(); capBytes = 0; }
+  capBytes += bytes;
+  caps.set(hair.geometry, { eye, index: hair.index, cap });
+  return cap;
+}
+
+function* capSteps({ geometry, index }: Hair, eye: readonly number[]): Generator<void, PulledCap> {
   const p = geometry.getAttribute('position'), at = coords(p), n = p.count, u = eye[0], { main, kind, tail } = sortPieces(at, hairPieces(p, index), eye), on = new Uint8Array(n);
+  yield;
   for (const i of main) on[i] = 1;
   // vrcholy ve stejném místě mají jedno číslo, hrana je dvojice čísel
   const places = new Map<number, number>(), place = new Int32Array(n), uses = new Map<number, [number, number, number]>();
   for (let i = 0; i < n; i++) { const k = packed(Math.round(at[i * 3] * 1e4), Math.round(at[i * 3 + 1] * 1e4), Math.round(at[i * 3 + 2] * 1e4)); let id = places.get(k); if (id === undefined) places.set(k, id = places.size); place[i] = id; }
   for (let i = 0; i < index.length; i++) {
+    if (i % 2048 === 0) yield;
     const a = index[i], b = index[i - (i % 3) + ((i + 1) % 3)];
     if (!on[a]) continue;
     const k = Math.min(place[a], place[b]) * n + Math.max(place[a], place[b]), e = uses.get(k);
     if (e) e[2]++; else uses.set(k, [a, b, 1]);
   }
   const rim: number[] = [], nape: number[] = [], face = (i: number) => at[i * 3 + 2] > eye[2] - 0.08 && at[i * 3 + 1] > eye[1] - 0.03, low = (i: number) => at[i * 3 + 2] < eye[2] - 2.6 * u && at[i * 3 + 1] < eye[1] - 0.6 * u;
+  let edges = 0;
   for (const [a, b, count] of uses.values()) {
+    if (++edges % 1024 === 0) yield;
     const line = count > 1 ? null : face(a) && face(b) ? rim : low(a) && low(b) ? nape : null;
     if (!line) continue;
     const steps = Math.max(1, Math.ceil(Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]) / 0.002));
     for (let s = 0; s <= steps; s++) for (const c of [0, 1, 2]) line.push(at[a * 3 + c] + (at[b * 3 + c] - at[a * 3 + c]) * (s / steps));
   }
   const far = new Float32Array(n).fill(1), soft = new Float32Array(n).fill(1), front = Float64Array.from(rim), back = Float64Array.from(nape);
-  for (let i = 0; i < n; i++) if (kind[i] > 0.5) {
+  for (let i = 0; i < n; i++) {
+    if (i % 128 === 0) yield;
+    if (kind[i] <= 0.5) continue;
     const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2];
     far[i] = Math.sqrt(nearest(front, x, y, z)); soft[i] = Math.min(far[i], Math.sqrt(nearest(back, x, y, z)));
   }
@@ -130,12 +159,13 @@ export function pulledCap({ geometry, index }: Hair, eye: readonly number[]): Pu
 /** o kolik níž sahá síť vlasů uprostřed čela, v polovičních roztečích očí (dospělí 1,7 cm): data mají čelo příliš vysoké a asi 5 mm okraje ubere řídnutí po vláscích */
 const LOWER = 0.56;
 /** posune vlasovou hranici po kůži dolů k obličeji; dál než 4,5 cm od okraje se účes nehne */
-export function lowerHairline(hair: Hair, skin: THREE.BufferGeometry, eye: readonly number[]): void {
-  const p = hair.geometry.getAttribute('position'), { far, kind } = pulledCap(hair, eye), u = eye[0], q = skin.getAttribute('position'), n = skin.getAttribute('normal'), head: number[] = [];
+export function* lowerHairlineSteps(hair: Hair, skin: THREE.BufferGeometry, eye: readonly number[]): Generator<void> {
+  const p = hair.geometry.getAttribute('position'), { far, kind } = yield* capSteps(hair, eye), u = eye[0], q = skin.getAttribute('position'), n = skin.getAttribute('normal'), head: number[] = [];
   for (let i = 0; i < q.count; i++) if (q.getY(i) > eye[1] - 0.05 && Math.abs(q.getX(i)) < 0.11) head.push(i);
   const near = new Nearest(q, head), v = new THREE.Vector3(), up = new THREE.Vector3(), dir = new THREE.Vector3();
   const above = () => { near.find(v.x, v.y, v.z, 3); up.set(0, 0, 0); let h = 0, sum = 0; for (let k = 0; k < near.count; k++) { const s = near.index[k], w = 1 / (near.square[k] + 1e-6), nx = n.getX(s), ny = n.getY(s), nz = n.getZ(s); up.x += nx * w; up.y += ny * w; up.z += nz * w; h += w * ((v.x - q.getX(s)) * nx + (v.y - q.getY(s)) * ny + (v.z - q.getZ(s)) * nz); sum += w; } up.normalize(); return h / sum; };
   for (let i = 0; i < p.count; i++) {
+    if (i % 256 === 0) yield;
     if (kind[i] < 0.5 || far[i] > 0.045) continue;
     v.fromBufferAttribute(p as THREE.BufferAttribute, i);
     const by = LOWER * u * (1 - THREE.MathUtils.smoothstep(far[i], 0.004, 0.045)) * THREE.MathUtils.lerp(0.12, 1, THREE.MathUtils.smoothstep((v.z - eye[2]) / u, -2.9, -0.7)), clear = Math.max(0.001, above());
@@ -157,14 +187,17 @@ export function bendNape({ geometry, index }: Hair, skin: THREE.BufferGeometry, 
 }
 
 /** zakrytí kůže u obličeje podle hranice účesu (0–1), jinde `null`: barva pod vlasy končí s nimi a na čele nevytvoří pruh */
-export function rimCover({ geometry, index }: Hair, eye: readonly number[]): (x: number, y: number, z: number) => number | null {
-  const p = geometry.getAttribute('position'), cap = pulledCap({ geometry, index }, eye), at: number[] = [], far: number[] = [];
+export function* rimCoverSteps(hair: Hair, eye: readonly number[]): Generator<void, (x: number, y: number, z: number) => number | null> {
+  const { geometry, index } = hair;
+  const p = geometry.getAttribute('position'), cap = yield* pulledCapSteps(hair, eye), at: number[] = [], far: number[] = [];
   for (let i = 0; i < index.length; i += 3) {
+    if (i % 192 === 0) yield;
     const t = [index[i], index[i + 1], index[i + 2]];
     if (cap.kind[t[0]] !== 1 || t.every((j) => p.getZ(j) < eye[2] - 0.13)) continue;
     const size = Math.max(...t.map((j, k) => Math.hypot(...[0, 1, 2].map((c) => p.getComponent(j, c) - p.getComponent(t[(k + 1) % 3], c))))), m = Math.max(1, Math.ceil(size / 0.005));
     for (let a = 0; a <= m; a++) for (let b = 0; b <= m - a; b++) { const w = [a / m, b / m, (m - a - b) / m]; for (const c of [0, 1, 2]) at.push(t.reduce((s, j, k) => s + p.getComponent(j, c) * w[k], 0)); far.push(t.reduce((s, j, k) => s + cap.far[j] * w[k], 0)); }
   }
+  yield;
   const points: Points = { count: far.length, getX: (i) => at[i * 3], getY: (i) => at[i * 3 + 1], getZ: (i) => at[i * 3 + 2] }, near = new Nearest(points, far.keys());
   return (x, y, z) => {
     if (y < eye[1] - 0.03 || z < eye[2] - 0.115) return null;

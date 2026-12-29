@@ -372,12 +372,12 @@ export class GodCharacters {
   private walk(actor: Actor, target: { x: number; z: number }, speed: number, stop: number,
                radius: number, height: number, dt: number): number {
     const step = stepFollower(actor, target, speed, stop, dt);
-    const floor = this.g.collision.groundAt(actor.x, actor.z, Infinity).y;
+    const floor = this.g.collision.groundAt(actor.x, actor.z, actor.y).y;
     const resolved = this.g.collision.resolve(step.x, step.z, radius, floor, height);
     const x = resolved.hit ? resolved.x : step.x, z = resolved.hit ? resolved.z : step.z;
     const distance = Math.hypot(x - actor.x, z - actor.z);
     actor.x = x; actor.z = z;
-    actor.y = this.g.collision.groundAt(x, z, Infinity).y;
+    actor.y = this.g.collision.groundAt(x, z, floor).y;
     if (distance > 0.002) actor.heading = step.heading;
     return distance;
   }

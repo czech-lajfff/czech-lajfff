@@ -1,5 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { cross, triangulate } from '../roads/platformProfile';
 import { stefanikAxis, stefanikPlan as plan, type stefanikProfile } from './stefanikProfile';
+import { stefanikLanding } from './stefanikLanding';
 
 // Herní tloušťka jako u obecných mostů, nikoli plášť ani klenby IPR.
 export const STEFANIK_THICKNESS = 1.4;
@@ -41,7 +43,18 @@ function footprint() {
   const strip = (a: number, b: number, left: number, right = left) => [
     { s: a, u: -left }, { s: a, u: left }, { s: b, u: right }, { s: b, u: -right },
   ];
-  const fields = [strip(south, southFull, halfWidth), strip(southFull, widen, halfWidth), strip(widen, wide, halfWidth, headWidth)];
+  const outside = ({ s, u }: Point) => u - halfWidth - (s - widen) / (wide - widen) * (headWidth - halfWidth);
+  const landing = triangulate(stefanikLanding).flatMap(points => {
+    // Líc čeká pravotočivé pořadí staničení a příčného odsazení.
+    if (cross(points[0], points[1], points[2]) > 0) points.reverse();
+    const stations = points.map(([x, z]) => ({ s: stefanikAxis.station(x, z), u: stefanikAxis.lateral(x, z) }));
+    return cut([stations], outside).filter(p => p.every(v => outside(v) >= -1e-8));
+  });
+  let approach = [strip(widen, wide, halfWidth, headWidth), ...landing];
+  // Společné vrcholy na líci podesty a desky. Vnitřní hrana pak nedostane bok.
+  const seams = landing.flat().filter(p => Math.abs(outside(p)) < 1e-8).map(p => p.s);
+  for (const seam of new Set(seams)) approach = cut(approach, p => p.s - seam);
+  const fields = [strip(south, southFull, halfWidth), strip(southFull, widen, halfWidth), ...approach];
   // Na západě omezuje nástup s = wide, na východě až r = bank.
   const head: Point[][] = [];
   const columns = [-side, -sideFull, -headWidth, headWidth, sideFull, side];

@@ -13,6 +13,15 @@ const outer = (l: PersonLook) => l.outfit.top === 'jacket' || l.outfit.top === '
 const share = (w: DressWeather, f: (l: PersonLook) => boolean) => { let n = 0; for (let i = 0; i < 4000; i++) if (f(generatePerson(i, w))) n++; return n / 40; };
 
 describe('oblečení podle teploty', () => {
+  it('při červnovém ochlazení na nulu nezůstane úředník v košili', () => {
+    const hot = { temp: 25, month: 6 }, cold = { temp: 0, month: 6 };
+    expect(needsRedress(wornFor(hot), cold)).toBe(true);
+    // Semínko 29 losuje v chladu svetr. Společenský střih ho dřív změnil na košili.
+    for (const why of ['office', 'evening'] as const) {
+      expect(outer(generatePerson(29, cold, undefined, 'local', why))).toBe(true);
+    }
+    expect(needsRedress(wornFor(cold), cold)).toBe(false);
+  });
   it('v mrazu mají všichni bundu nebo kabát, v 10 °C většina, v 25 °C nikdo', () => {
     const frost = { temp: 0, month: 1 }, cool = { temp: 10, month: 10 }, hot = { temp: 25, month: 6 };
     expect(share(frost, outer)).toBeGreaterThan(97);

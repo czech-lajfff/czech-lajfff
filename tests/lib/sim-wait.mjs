@@ -54,15 +54,22 @@ let nextJob = 1;
 function installPageJobs() {
   if (window.__pageJob) return;
   window.__pageJob = {
+    // Práce i její příslib zůstanou ve stránce. Do protokolu se vrátí jen undefined.
+    run(id, work) {
+      this.start(id);
+      const pending = work();
+      window.__pageJobs[id].pending = pending;
+      pending.then(value => this.ok(id, value), error => this.fail(id, error));
+    },
     start(id) { (window.__pageJobs ??= {})[id] = { done: false }; },
-    ok(id, value) { window.__pageJobs[id] = { done: true, ok: true, value }; },
-    fail(id, error) { window.__pageJobs[id] = { done: true, ok: false, error: String(error?.message ?? error) }; },
+    ok(id, value) { if (window.__pageJobs[id]) window.__pageJobs[id] = { done: true, ok: true, value }; },
+    fail(id, error) { if (window.__pageJobs[id]) window.__pageJobs[id] = { done: true, ok: false, error: String(error?.message ?? error) }; },
   };
 }
 
 /**
  * Spustí práci ve stránce a výsledek čte dotazováním. `start` musí být synchronní: uvnitř zavolá
- * `__pageJob.start(id)`, spustí async práci a skončí; výsledek zapíše `__pageJob.ok` / `__pageJob.fail`.
+ * `window.__pageJob.run(id, async () => …)`, které samo zapíše výsledek nebo chybu.
  * Playwright tak nedrží příslib přes protokol.
  */
 export async function runInPage(page, start, arg, timeout = 180_000) {
@@ -70,12 +77,17 @@ export async function runInPage(page, start, arg, timeout = 180_000) {
   const since = performance.now();
   try {
     await page.evaluate(installPageJobs);
-    const payload = arg === undefined ? { id } : { id, ...arg };
+    const payload = arg === undefined ? { id } : { ...arg, id };
     await page.evaluate(start, payload);
     for (;;) {
-      const job = await page.evaluate((jobId) => window.__pageJobs?.[jobId] ?? null, id);
-      if (job?.done) {
-        await page.evaluate((jobId) => { delete window.__pageJobs[jobId]; }, id);
+      const job = await page.evaluate((jobId) => {
+        const state = window.__pageJobs?.[jobId];
+        if (!state) throw new Error(`Úloha ${jobId} ve stránce chybí`);
+        if (!state.done) return null;
+        delete window.__pageJobs[jobId];
+        return state;
+      }, id);
+      if (job) {
         if (!job.ok) throw new Error(job.error);
         return job.value;
       }
@@ -85,6 +97,8 @@ export async function runInPage(page, start, arg, timeout = 180_000) {
       await sleep(page, 50);
     }
   } catch (error) {
+    // Pozdní výsledek po vypršení nesmí slot obnovit ani překrýt původní chybu.
+    void page.evaluate(jobId => { delete window.__pageJobs?.[jobId]; }, id).catch(() => {});
     await reportWaitFailure(page, 'runInPage', since, error);
     throw error;
   }

@@ -1,5 +1,6 @@
 // English copy. The name, tagline, author and addresses come from nastaveni.json via sestavit.mjs ({{…}}).
 export default {
+  grafikaUrl: '/en/graphics-comparison/', grafika: 'Graphics comparison',
   jazyk: 'en', locale: 'en_GB', koren: '/en/', soukromiUrl: '/en/privacy/', dokumentaceUrl: '/en/docs/', novinkyUrl: '/en/news/', stavUrl: '/en/status/', podobneUrl: '/en/similar-projects/',
   titulek: '{{nazev}}: a virtual simulation of the Czech Republic',
   popis: 'A virtual simulation of the Czech Republic in your browser, on real map data. Prague first: timetabled trams, real time and weather. Free early alpha, no account.',

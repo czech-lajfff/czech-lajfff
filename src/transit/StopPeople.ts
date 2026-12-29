@@ -259,7 +259,9 @@ export class StopPeople {
       w.stuck = !at;
       if (!at) { w.p.target = null; this.group.setState(w.p, STATE.WAIT); continue; }
       taken.push(at);
-      this.group.walkTo(w.p, at.x, at.z, 1.3, STATE.WAIT, shut ? Math.atan2(w.sx - at.x, w.sz - at.z) : w.sh);
+      // Při ústupu i návratu se drž stejného patra jako při hledání místa.
+      this.group.walkTo(w.p, at.x, at.z, 1.3, STATE.WAIT, shut ? Math.atan2(w.sx - at.x, w.sz - at.z) : w.sh,
+        (x, z) => this.ctx.collision.feetAt(x, z, w.p.y));
     }
   }
 
@@ -269,7 +271,7 @@ export class StopPeople {
     if (!c) return null;
     for (let k = 0; k <= 12; k++) {
       const along = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.7;
-      const q = c.pushOut(w.sx + pl.dx * along, w.sz + pl.dz * along, bridge, KEEP_CLEAR), g = collision.groundAt(q.x, q.z);
+      const q = c.pushOut(w.sx + pl.dx * along, w.sz + pl.dz * along, bridge, KEEP_CLEAR), g = collision.groundAt(q.x, q.z, y);
       if (!c.open(q.x, q.z, bridge) || taken.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 0.6)) continue;
       if (Math.abs(g.y - y) > 1 || g.bridge !== bridge || (!bridge && terrain.isWater(q.x, q.z)) || collision.inside(q.x, q.z, g.y + 0.5)) continue;
       const d = Math.hypot(q.x - x, q.z - z);

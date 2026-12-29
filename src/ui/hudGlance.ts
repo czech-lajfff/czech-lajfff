@@ -64,16 +64,21 @@ export class PlaceSign {
   private seen = new Map<string, number>();
   private until = 0;
 
-  update(name: string | undefined, now: number): string | null {
-    const n = name ?? '';
+  update(name: string | undefined, now: number, always = false): string | null {
+    if (!name) {
+      this.candidate = this.current = '';
+      this.until = 0;
+      return null;
+    }
+    const n = name;
     if (n !== this.candidate) { this.candidate = n; this.since = now; }
-    if (n && n !== this.current && now - this.since >= 1_800) {
+    if (n !== this.current && now - this.since >= 1_800) {
       this.current = n;
-      if (now - (this.seen.get(n) ?? -Infinity) > 120_000) this.until = now + 5_000;
+      this.until = now - (this.seen.get(n) ?? -Infinity) > 120_000 ? now + 5_000 : 0;
       this.seen.set(n, now);
       if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value!);
     }
-    return now < this.until ? this.current : null;
+    return this.current && (always || now < this.until) ? this.current : null;
   }
 }
 

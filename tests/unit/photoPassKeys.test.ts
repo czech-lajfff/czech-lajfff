@@ -48,5 +48,26 @@ it.each(['cs', 'en'] as const)('Výlet, dolní řádek a telefon ukazují novou 
   expect(t('phone.photos.hint', keys)).toContain('<kbd>Y</kbd>');
   setTouchUi(true);
   expect(trip.page()[1]).not.toContain('(Y)');
-  expect(trip.page()[1]).toContain('📷');
+  expect(trip.page()[1]).toContain('<span class="trip-camera">(📷)</span>');
+});
+
+it('před oznámením úspěchu odvolá radu z neúspěšného záběru', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', { getElementById: () => ({ style: {}, classList: { add: vi.fn() } }) });
+  try {
+    const hud = { notify: vi.fn(), dismissNotice: vi.fn() };
+    const pass = new PhotoPass({
+      outdoors: false, hud, audio: { shutter: vi.fn(), coin: vi.fn() }, economy: { earn: vi.fn() },
+    } as unknown as GameCtx);
+    pass.shoot();
+    expect(hud.notify).toHaveBeenCalledWith(t('photo.nothing'), 'info');
+    pass.interiorSubject = () => 'orloj';
+    pass.onTaken = () => expect(hud.dismissNotice).toHaveBeenCalledWith(t('photo.nothing'));
+    pass.shoot();
+    expect(pass.taken.has('orloj')).toBe(true);
+    expect(hud.dismissNotice).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

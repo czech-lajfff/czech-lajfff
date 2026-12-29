@@ -71,7 +71,7 @@ export class StefanikSurface {
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     const [x, z] = stefanikAxis.point(0, 0), [ex, ez] = stefanikAxis.point(1, 0);
     applyRoadwaySnow(mat, { x, z, ux: ex - x, uz: ez - z, turn: stefanikPlan.widen + 8 }); // bez toho by křižovatka byla souvisle bílá a hrana sítě u Letenského tunelu ostrá
-    applyLampLight(mat, 'deck');
+    applyLampLight(mat, 'bridge');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.name = 'stefanik-surface';
     this.mesh.receiveShadow = true;

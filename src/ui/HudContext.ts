@@ -1,8 +1,22 @@
+import type { RoadGraph } from '../roads/RoadGraph';
 import type { Game } from '../core/Game';
 import { t } from '../i18n';
 import { PlaceSign, upcomingStops, type HudMode } from './hudGlance';
 
 const EVERY_MS = 250;
+
+/** Samostatně zakreslený chodník často nemá vlastní název. K vozovce patří
+ * jen u obrubníku, dál v parku už název sousední ulice neukazujeme. */
+export function streetAt(graph: RoadGraph, x: number, z: number): string | undefined {
+  const edge = graph.nearest(x, z, null, 24);
+  if (!edge) return;
+  const name = graph.nameOf(edge.edge);
+  if (name) return name;
+  const kind = graph.className(edge.edge);
+  if (kind !== 'footway' && kind !== 'crossing') return;
+  const road = graph.nearest(x, z, null, 16, e => graph.nameOf(e) !== undefined);
+  if (road && road.dist <= graph.d.ways.w[graph.wayOf(road.edge)] / 2 + 4) return graph.nameOf(road.edge);
+}
 
 /** Čtyřikrát za sekundu zjistí, co HUD v této chvíli potřebuje: podobu, ulici, jízdu MHD a viditelnost údajů. */
 export class HudContext {
@@ -42,8 +56,7 @@ export class HudContext {
 
   private place(now: number, mode: HudMode): void {
     const graph = mode === 'foot' || mode === 'car' ? this.g.roads.graph : null, p = this.g.cityPos;
-    const edge = graph?.nearest(p.x, p.z, null, 24, e => graph.nameOf(e) !== undefined);
-    this.g.hud.setPlace(this.sign.update(edge ? graph!.nameOf(edge.edge) : undefined, now));
+    this.g.hud.setPlace(this.sign.update(graph ? streetAt(graph, p.x, p.z) : undefined, now, this.g.settings.streetAlways));
   }
 
   private ride(): void {

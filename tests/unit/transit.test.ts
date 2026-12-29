@@ -328,9 +328,9 @@ describe('vstupy metra: jen blízké (#115)', () => {
 
 describe('vozidlo MHD na mostě', () => {
   // most ve výšce 10 m (x 0–100), pod ním dno řeky v x 20–80, jinak nábřeží ve výšce 6 m; vůz už polohu má
-  const placed = (x: number, y: number, flood = false) => {
-    const mesh = () => ({ visible: true, position: { x: 0, y, z: 0, set(px: number, py: number, pz: number) { Object.assign(this, { x: px, y: py, z: pz }); } },
-      rotation: { set() { /* natočení test nesleduje */ } } });
+  const placed = (x: number, y: number, flood = false, camX = x) => {
+    const mesh = () => ({ visible: true, userData: {} as { roadSeat?: unknown }, position: { x: 0, y, z: 0, set(px: number, py: number, pz: number) { Object.assign(this, { x: px, y: py, z: pz }); } },
+      rotation: { x: 0, set(pitch: number) { this.x = pitch; } } });
     const car = { kind: 'bus', s: x, y, placed: true, mesh: mesh(), extra: [mesh()], partLen: 4, gap: 0,
       line: { variant: { tunnels: [] }, track: { length: 100, sample: (s: number) => [s, 0, 0], within: (s: number, px: number, pz: number, r: number) => Math.hypot(s - px, pz) < r } } };
     const groundAt = (gx: number, _z: number, hint = Infinity) => {
@@ -340,18 +340,34 @@ describe('vozidlo MHD na mostě', () => {
     };
     const terrain = { water: { pool: (gx: number) => +(gx > 20 && gx < 80) } };
     const place = (Transit.prototype as unknown as { place(this: unknown, c: unknown, p: unknown): void }).place;
-    place.call({ floorAt: (Transit.prototype as unknown as { floorAt: unknown }).floorAt, ctx: { terrain, collision: { groundAt, bridges: {} } } }, car, { x, z: 0 });
-    return [car.y, ...[car.mesh, ...car.extra].map((m) => m.position.y)];
+    const host = {
+      floorAt: (Transit.prototype as unknown as { floorAt: (x: number, z: number, near: number) => number }).floorAt,
+      roadHeight: (x: number, z: number, near: number) => host.floorAt.call(host, x, z, near),
+      riding: null, ctx: { terrain, collision: { groundAt, bridges: {} }, camera: { position: { x: camX, y: 12, z: 0 } } },
+    };
+    place.call(host, car, { x, z: 0 });
+    return { y: [car.y, ...[car.mesh, ...car.extra].map((m) => m.position.y)], pitch: car.mesh.rotation.x, seated: !!car.mesh.userData.roadSeat };
   };
   it('poprvé zobrazené uprostřed mostu stojí na mostovce, ne na dně', () => {
-    expect(placed(50, 0)).toEqual([10, 10, 10]);
+    expect(placed(50, 0).y).toEqual([10, 10, 10]);
   });
   it('po příjezdu z ulice zůstane na mostovce', () => {
-    expect(placed(50, 8)).toEqual([10, 10, 10]);
+    expect(placed(50, 8).y).toEqual([10, 10, 10]);
   });
   it('na nábřeží pod mostem zůstane pod mostem', () => {
-    expect(placed(15, 5)).toEqual([6, 6, 6]);
-    expect(placed(15, 5, true)).toEqual([6, 6, 6]);
+    expect(placed(15, 5).y).toEqual([6, 6, 6]);
+    expect(placed(15, 5, true).y).toEqual([6, 6, 6]);
+  });
+  it('blízko kamery se autobus posadí a na mostovce drží výšku', () => {
+    const near = placed(50, 8, false, 50);
+    expect(near.y).toEqual([10, 10, 10]);
+    expect(near.seated).toBe(true);
+  });
+  it('za 60 m od kamery zůstane vůz bez posazení a na mostovce', () => {
+    const far = placed(50, 8, false, 50 + 61);
+    expect(far.y).toEqual([10, 10, 10]);
+    expect(far.seated).toBe(false);
+    expect(far.pitch).toBe(0);
   });
 });
 

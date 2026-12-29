@@ -1,3 +1,5 @@
+import { barrandovDown, barrandovUp } from './iprBarrandov';
+import { fitRoadEnds } from './roadEnds';
 import { invalidateKosarekSurface } from './kosarekBank';
 // Úpravy výškové mřížky před startem: volají se před vytvořením workeru, takže stejnou výšku dostane povrch, kolize i silnice.
 // Stejné pořadí používá i tools/build-street-levels.ts, jinak by výšky ulic vyšly z jiné země, než jakou má svět.
@@ -12,7 +14,7 @@ import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
 
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
-const before = [fitSmichovQuayTerrain, fitBrickGateTerrain], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards];
+const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova];
 
 export function fitStartTerrain(terrain: TerrainData, base: Pick<BaseData, 'water' | 'bridges'>, walls: readonly number[] = STREET_WALLS): Quays {
   for (const fit of before) fit(terrain);
@@ -29,4 +31,54 @@ export function fittedNodes(terrain: TerrainData): Set<number> {
   for (const fit of [...before, ...after]) fit(t);
   for (let i = 0; i < t.heights.length; i++) if (Math.abs(t.heights[i] - terrain.heights[i]) > 0.005) nodes.add(i);
   return nodes;
+}
+
+// Západní břeh Střeleckého ostrova. Uzel ve Vltavě před schody
+// má ve zjednodušené mřížce 1,90 m, hladina zdrže je tu jen 1,15 m.
+// Stáhneme ho těsně pod vodu, sousední uzly parku zůstávají na místě.
+function fitStreleckyBank(t: TerrainData): void {
+  const x = (-840 - t.x0) / t.cell, z = (540 - t.z0) / t.cell;
+  if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || z < 0 || x >= t.nx || z >= t.nz) return;
+  const i = z * t.nx + x;
+  t.heights[i] = Math.min(t.heights[i], 1.05);
+}
+
+// Jižní spojka nad Záběhlickou. Na jižní opěře zasahuje svah za
+// krajnicí do pravého pruhu. Pokračuj v podélném profilu osy až ke kraji.
+function fitJizniShoulder(t: TerrainData): void {
+  if (t.cell !== 10) return;
+  const col = (4180 - t.x0) / t.cell;
+  if (!Number.isInteger(col) || col < 2 || col >= t.nx) return;
+  for (const z of [3590, 3600]) {
+    const row: number = (z - t.z0) / t.cell;
+    if (!Number.isInteger(row) || row < 0 || row >= t.nz) continue;
+    const i = row * t.nx + col;
+    t.heights[i] = t.heights[i - 1] = t.heights[i - 2];
+  }
+}
+
+// Východní opěry K Barrandovu. Před křižovatkou už musí být skutečná
+// ulice i s ostrůvky a přechodem. Rovina je napříč čelem vodorovná.
+function fitHabrova(t: TerrainData) {
+  if (t.cell !== 10) return;
+  // Západní chodník přechází do pěšiny 135167614 ještě na opěře.
+  for (const x of [-1870, -1860, -1850]) for (const z of [5740, 5750, 5760]) {
+    const col = (x - t.x0) / 10, row = (z - t.z0) / 10;
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
+    t.heights[row * t.nx + col] = barrandovUp[18] - 0.0585 * (x + 1847.6) + 0.008 * (z - 5750.6);
+  }
+  for (let x = -1630; x <= -1520; x += 10) for (let z = 5620; z <= 5700; z += 10) {
+    const col = (x - t.x0) / 10, row = (z - t.z0) / 10;
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
+    const s = 0.9 * (x + 1616.8) - 0.436 * (z - 5691.3);
+    const d = 0.436 * (x + 1616.8) + 0.9 * (z - 5691.3);
+    const u = 0.864 * (x + 1569.3) - 0.504 * (z - 5653);
+    const v = 0.504 * (x + 1569.3) + 0.864 * (z - 5653);
+    const i = row * t.nx + col;
+    if (s >= -13 && s <= 80 && Math.abs(d) <= 16 && (v > 8 || u < -14)) {
+      t.heights[i] = barrandovDown[14] - 0.01 - 0.057 * s;
+    } else if (u >= -14 && u <= 55 && Math.abs(v) <= 17) {
+      t.heights[i] = barrandovUp[0] - 0.01 - 0.0648 * u;
+    }
+  }
 }

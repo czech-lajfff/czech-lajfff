@@ -259,7 +259,12 @@ export function generatePerson(seed: number, weather: DressWeather, kind?: BodyK
   // kdo nemá deštník, jde do deště v bundě s kapucí
   if (weather.umbrella === false && rain > WET && t < 22 && !weather.sheltered && !weather.indoors && !formal) top = 'jacket';
   if (running) top = deep || t < 13 || rain > 0.5 ? 'jacket' : 'tshirt';
-  else if (formal) top = top === 'tshirt' || top === 'sweater' && B.female === false ? 'shirt' : top === 'jacket' && t < 12 ? 'coat' : top;
+  else if (formal) {
+    // Pod 9 °C chooseTop košili venku nepovoluje ani místo pánského svetru.
+    if (top === 'sweater' && !B.female) top = !season && t < 9 ? 'coat' : 'shirt';
+    else if (top === 'tshirt') top = 'shirt';
+    else if (top === 'jacket' && t < 12) top = 'coat';
+  }
   if (trade) top = season ? 'shirt' : t < 14 && trade !== 'kitchen' || t < 6 ? 'jacket' : t < 19 || trade !== 'craft' ? 'shirt' : 'tshirt'; // vesta jen přes dlouhý rukáv
   if (why === 'school' && top === 'tshirt') top = 'shirt';
   // Mikuláš a čert v kabátu, anděl a čarodějnice ve svetru a sukni, kluk v bundě

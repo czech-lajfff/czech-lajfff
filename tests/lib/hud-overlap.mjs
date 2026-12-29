@@ -15,16 +15,17 @@ export function overlapping(boxes, slack = 1) {
 export async function hudOverlaps(page, { stick = false } = {}) {
   const boxes = await page.evaluate(stick => {
     const groups = '#hud-top-left, #hud-top-right, #hud-notify, #hud-captions';
-    const panels = [...document.querySelectorAll('#hud > *')].flatMap(e => e.matches(groups) ? [...e.children] : [e])
+    const panels = [...document.querySelectorAll('#hud > *')].flatMap(e => e.matches(groups + ', body:not(.touch) #mini-frame') ? [...e.children] : [e])
       .filter(e => !e.matches('#hud-crosshair, #hud-captions-live'));
-    panels.push(...document.querySelectorAll(`#stream-status, #touch button${stick ? ', .touch-stick-base' : ''}`));
+    panels.push(...document.querySelectorAll(`body.touch #hud-place, #stream-status, #touch button${stick ? ', .touch-stick-base' : ''}`));
     return panels.filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && (e.textContent.trim() || e.matches('canvas, .touch-stick-base') || e.querySelector('canvas, svg')))
       .map(e => { const b = e.getBoundingClientRect(); return { name: e.id || e.dataset.touch || e.className || e.textContent.trim().slice(0, 30), left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })
       .filter(b => b.right - b.left > 2 && b.bottom - b.top > 2);
   }, stick);
   const { width, height } = page.viewportSize();
   const outside = stick ? boxes.filter(b => b.left < -1 || b.top < -1 || b.right > width + 1 || b.bottom > height + 1).map(b => `${b.name} × displej`) : [];
-  return [...overlapping(boxes), ...outside];
+  // Na telefonu je tabulka součástí spodního lemu minimapy (rozsah hlídá minimap-zoom).
+  return [...overlapping(boxes).filter(pair => pair !== 'mini-frame × hud-place'), ...outside];
 }
 
 /** Nabídky E a F, u kterých klávesa nestojí na řádku se začátkem svého textu, zalomený text sahá pod klávesu, nebo které pod sebou nejsou zarovnané vlevo s mezerou 4–6 px. */

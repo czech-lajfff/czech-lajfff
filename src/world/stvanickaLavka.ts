@@ -10,12 +10,13 @@ export const northBank = 1109599005;
 export const southBank = 1094085137;
 export const island = 1020334256;
 export const north = 1020334254;
+export const litDecks = new Set([northBank, southBank, island, north]);
 // Odbočka má šířku 4,1 m. V celé ploše překryvu se musí shodovat
 // i výšky uvnitř pásu, jinak při přepnutí desek vznikne druhý schod.
 export const landing = 3;
 
 export function applyProfile(id: number, points: number[], s: number[], ground: number[], heights: number[]) {
-  if (id !== northBank && id !== southBank && id !== island && id !== north) return;
+  if (!litDecks.has(id)) return;
   const last = s.length - 1;
   const length = s[last];
   for (let i = 0; i <= last; i++) {

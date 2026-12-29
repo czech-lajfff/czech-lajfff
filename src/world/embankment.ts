@@ -17,6 +17,7 @@ import { applyLampLight } from './lampLight';
 import { applySnow } from './surfaceWeather';
 import { ultraMode } from '../render/ultraMode';
 import { loadLate } from '../core/loadLate';
+import { inStefanikLanding } from './stefanikLanding';
 import { quayField } from './quayCut';
 import { PALACKEHO_FRAME } from './palackehoLayout';
 import { hasLinesNear, linesNear, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
@@ -159,7 +160,13 @@ function clearance({ a, b, width = 0, fenced }: Span, crown: Crown, bridges: Col
   if (openTo(between(a, b, 0.5))) return -Infinity;
   for (const t of [0, 0.5, 1]) {
     const v = between(a, b, t), { front, back, rise } = quayProfile(v, width), y = crown(v.s, width) + CROWN_ABOVE + rise;
-    for (const d of [front, (front + back) / 2, back]) least = Math.min(least, (bridges.deckAt(v.x + v.nx * d, v.z + v.nz * d) ?? Infinity) - y);
+    for (const d of [front, (front + back) / 2, back]) {
+      const x = v.x + v.nx * d, z = v.z + v.nz * d;
+      // Konzola podesty přesahuje nad dlažbu. Není to nájezd, kvůli kterému by se
+      // měla odříznout celá koruna od schodů až k řece.
+      if (bridges.stefanik && inStefanikLanding(x, z)) continue;
+      least = Math.min(least, (bridges.deckAt(x, z) ?? Infinity) - y);
+    }
   }
   return least;
 }
@@ -315,13 +322,24 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     quad([point(0, -.12, -.24), point(1, -.12, -.24), point(1, -.12, 0), point(0, -.12, 0)], cap);
     // Zadní hrana jde podél vozovky a kolejí; body po 2 m, ale rovná hrana zůstane jedním čtyřúhelníkem.
     const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front)), rows = Math.max(1, Math.ceil((span.b.s - span.a.s) / 2)), smichov = !!(profileA.smichov || profileB.smichov);
-    const rear = (t: number): P => {
+    const streetPoint = (t: number): P => {
       const v = between(span.a, span.b, t), front = profileA.front + (profileB.front - profileA.front) * t, usual = A.back + (B.back - A.back) * t;
       // nad klenbami u Palackého náměstí je líc o 1,8 m výš než ulice: ke kraji vozovky by koruna spadla jako zeď, svažuje se proto na plnou šířku
       const high = Math.min(1, (profileA.rise + (profileB.rise - profileA.rise) * t) / .6), edge = streetBack(front, usual, near.length ? streetEdge(v, front, near) : Infinity, !w && !smichov);
       const back = edge + (usual - edge) * high, x = v.x + v.nx * back, z = v.z + v.nz * back;
       if (Math.abs(back - usual) < 0.01) return [x, A.backY + (B.backY - A.backY) * t, z];
       return [x, Math.max(A.level + (B.level - A.level) * t + 1.35, Math.max(col.groundAt(x, z, -Infinity).y, street(v.s, w)) + CROWN_ABOVE), z];
+    };
+    const rear = (t: number): P => {
+      const q = streetPoint(t);
+      if (!col.bridges.stefanik || q[0] < 397 || q[0] > 414 || q[2] < -870 || q[2] > -857) return q;
+      // Mezi nábřežím a řekou musí zbýt místo na obrátku schodů. Rub zdi
+      // ustoupí podél hrany podesty a u obou konců se vrátí k chodníku.
+      const p = point(t, -.12, 0), limit = -857.7 - 0.15 * (q[0] - 404);
+      const blend = Math.min(1, (q[0] - 397) / 3, (414 - q[0]) / 3);
+      if (q[2] >= limit || p[2] <= limit) return q;
+      const k = blend * (limit - q[2]) / (p[2] - q[2]);
+      return [q[0] + k * (p[0] - q[0]), q[1] + blend * (Math.min(q[1], 9.8) - q[1]), q[2] + k * (p[2] - q[2])];
     };
     const back = Array.from({ length: rows + 1 }, (_, i) => rear(i / rows));
     const straight = back.every((p, i) => p.every((y, k) => Math.abs(y - (back[0][k] + (back[rows][k] - back[0][k]) * i / rows)) < 0.1));
@@ -343,6 +361,37 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, reach = gates.map((g) => Math.hypot(g.x - mx, g.z - mz));
     const f = (span.apron && frames[reach.indexOf(Math.min(...reach))]) || pavingFrame(span), inland = Math.sign(a.nx * f.tz - a.nz * f.tx);
     const joints = ([x, , z]: P) => { const dx = x - f.x, dz = z - f.z; return [(f.s + dx * f.tx + dz * f.tz) / 4, (dx * f.tz - dz * f.tx) * inland * 5 / 7]; };
+    // Za odsazeným rubem u schodů zůstává původní terén. Dlažba spodní
+    // úrovně sahá jen mezi novou a původní hranu zdi, s vlastní pochozí plochou.
+    if (col.bridges.stefanik && smx > 390 && smx < 421 && smz > -870 && smz < -845) {
+      // Na z = −860 se láme mřížka břehu. Dlouhá dlaždice napříč
+      // přes hranu by zůstala pod trávou. Řez patří i na rub zdi v obou rozích.
+      const ridge = -860;
+      const base = (x: number, z: number): P => [x, col.terrain.drawnHeightAt(x, z) + CROWN_ABOVE, z];
+      const row = (wall: P, street: P) => {
+        const [x, , z] = wall, [u, , v] = street;
+        const bend = z > ridge && v < ridge ? base(x + (u - x) * (z - ridge) / (z - v), ridge) : base(x, z);
+        return [base(x, z), bend, base(u, v)];
+      };
+      const strip = [];
+      for (let i = 0; i <= rows; i++) {
+        const wall = back[i], street = streetPoint(i / rows);
+        if (i && (wall[2] - ridge) * (back[i - 1][2] - ridge) < 0) {
+          const t = (ridge - back[i - 1][2]) / (wall[2] - back[i - 1][2]);
+          const cut = (a: P, b: P): P => [a[0] + t * (b[0] - a[0]), 0, a[2] + t * (b[2] - a[2])];
+          strip.push(row(cut(back[i - 1], wall), cut(streetPoint((i - 1) / rows), street)));
+        }
+        strip.push(row(wall, street));
+      }
+      for (let i = 1; i < strip.length; i++) for (let j = 0; j < 2; j++) {
+        const l = strip[i - 1], r = strip[i], p = l[j], s = r[j], o = r[j + 1], q = l[j + 1];
+        if (s[2] === o[2] && p[2] === q[2]) continue;
+        const top: [P, P, P, P] = [p, s, o, q];
+        quad(top, cap, idx, top.flatMap(joints));
+        if (s[2] !== o[2]) floor([p, s, o]);
+        if (p[2] !== q[2]) floor([p, o, q]);
+      }
+    }
     /** pás koruny mezi t a u; u průchodu klesá dlažba k ulici po řadách */
     const lay = (t: number, u: number) => {
       const cuts = [t, ...(straight ? [] : back.map((_, i) => i / rows).filter((c) => c > t + 1e-6 && c < u - 1e-6)), u];

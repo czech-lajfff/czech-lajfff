@@ -78,6 +78,9 @@ export class Trip {
     return { done: [...state.done], ...(this.crossing ? { crossing: { ...this.crossing } } : {}), ...(guided ? { guided: true as const } : {}) };
   }
 
+  /** Stejné linky jako v telefonu, jen ve směru na Újezd. */
+  get tramLines(): readonly string[] | undefined { return cachedTramInfo(this.d.transit)?.lines; }
+
   get next(): TripStep | null { return nextStep(this.state); }
 
   /** Události nástupu a výstupu, včetně nástupu i výstupu před následujícím snímkem. */
@@ -178,11 +181,15 @@ export class Trip {
       : '';
     const rows = TRIP_STEPS.map((s) => {
       const done = this.state.done.includes(s.id), cur = s === nx;
+      // Po převodu na SVG se může pravá závorka od ikony oddělit.
+      const label = stepLabel(s.id, this.d.input, this.d.transit).replace('(📷)', '<span class="trip-camera">$&</span>');
       const extra = s.id === 'tram' ? tramDirs : '';
-      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${stepLabel(s.id, this.d.input, this.d.transit)}${extra}</span><span>${formatKc(s.reward)}</span></div>`;
+      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${label}${extra}</span><span>${formatKc(s.reward)}</span></div>`;
     }).join('');
     // Na telefonu je tlačítko nad seznamem kroků, aby bylo vidět i na šířku bez posouvání.
-    const nav = nx?.target ? `<button class="trip-nav" data-a="trip-nav">${t('trip.navigate')}</button>` : '';
+    const nav = nx?.id === 'ticket'
+      ? `<button class="trip-nav" data-a="tickets">${t('phone.tickets.title')}</button>`
+      : nx?.target ? `<button class="trip-nav" data-a="trip-nav">${t('trip.navigate')}</button>` : '';
     const foot = nx ? '' : `<p class="phone-note">${t('trip.allDone')}</p>`;
     return [t('trip.title'), `<p class="phone-lead">${t('trip.intro', { bonus: formatKc(TRIP_BONUS) })}</p>${nav}${rows}${foot}`];
   }

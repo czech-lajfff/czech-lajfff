@@ -131,6 +131,22 @@ try {
         restored(await look(page), before, id);
       }
     }
+    // Po fotce orloje ještě v hledáčku není ikona telefonu.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => {
+      const g = window.game;
+      g.onboarding.state = { ...g.onboarding.state, done: ['controls'] };
+      g.photo.toggle(null);
+      g.photo.taken.add('orloj');
+    });
+    await expect(card).toHaveAttribute('data-step', 'phone', { timeout });
+    await expect(fold).toHaveText(lang === 'cs' ? 'Zavři foťák' : 'Close the camera', { timeout });
+    await expect(page.locator('[data-touch=phone]')).toBeHidden();
+    await fold.tap();
+    await expect(text).toContainText('✕');
+    await page.locator('[data-touch=pause]').tap();
+    await expect(page.locator('[data-touch=phone]')).toBeVisible({ timeout });
+    await expect(text).toContainText(lang === 'cs' ? 'Výlet' : 'Trip', { timeout });
     assert.deepEqual(diagnostics, [], `${lang}: chyby nebo varování v konzoli`);
     console.log(`✓ ${lang}: 320, 360 a 390 px, i větší písmo, konzole bez chyb`);
     await context.close();

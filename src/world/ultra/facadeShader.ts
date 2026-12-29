@@ -6,6 +6,7 @@
 import { BAY_W, FLOOR_H, GABLE_STYLE, MIN_PORTAL_WALL, PANEL_STYLE, PARTER_H, parterAxisGLSL } from '../facade';
 import { GABLE_CURVED, GABLE_DECOR, GABLE_PACK } from './gableFrames';
 import { nightOnly } from '../nightVariant';
+import { museumPlaster } from './smetanaSgraffito';
 import { passagePlaster, portalStone } from './passagePlaster';
 import { PASSAGE_DEPTH, PASSAGE_H } from '../passageShape';
 import { roofBranch, roofCommon } from './roofShader';
@@ -1287,6 +1288,6 @@ if (isnan(dot(outgoingLight, vec3(1.0)))) outgoingLight = vec3(0.0);
 
 /** kusy GLSL, které Buildings.ts vloží do své kopie materiálu domů */
 export const facadeGlsl = {
-  common: common + facadeOwn + roofCommon, roof: roofBranch(L.render), setup: facadeSetup, branch: facadeBranch, overlay: facadeOverlay + passagePlaster(L.plaster) + portalStone(L.stone),
+  common: common + facadeOwn + roofCommon, roof: roofBranch(L.render), setup: facadeSetup, branch: facadeBranch, overlay: facadeOverlay + museumPlaster(L.plaster) + passagePlaster(L.plaster) + portalStone(L.stone),
   normal: facadeNormal, light: facadeLight, reflection: facadeReflection,
 };

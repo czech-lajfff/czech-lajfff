@@ -1,6 +1,7 @@
 // Povrchy úrovně Ultra (docs/ULTRA-POVRCHY.md): dvojice polí textur, vrstva = jeden materiál.
 // a = barva (sRGB), b = normála x, y (OpenGL) a drsnost. Stahují se jen v Ultra.
 import * as THREE from 'three';
+import { queueArrayUpload } from '../../render/arrayUpload';
 import { uploadOnce } from '../../render/uploadOnce';
 import { ULTRA_TEXTURE_PX } from './textureSize';
 
@@ -11,12 +12,13 @@ async function pixels(file: string, size: number): Promise<Uint8ClampedArray> {
   if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
   // bez převodu barev a bez násobení alfou: normály a drsnost jsou čísla, ne barvy
   const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: size, resizeHeight: size });
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(image, 0, 0);
-  image.close();
-  return ctx.getImageData(0, 0, size, size).data;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(image, 0, 0);
+    return ctx.getImageData(0, 0, size, size).data;
+  } finally { image.close(); }
 }
 
 function arrayTexture(name: string, layers: Uint8ClampedArray[], size: number, colorSpace: string): THREE.DataArrayTexture {
@@ -41,13 +43,18 @@ const load = (names: readonly string[], map: 'a' | 'b', size: number): Promise<U
 /** všechny vrstvy v jediném poli (nejdřív barvy, pak normály) pro shadery na hranici 16 textur; barvu převádí shader */
 export async function loadSurfaceStack(names: readonly string[], size = ULTRA_TEXTURE_PX): Promise<THREE.DataArrayTexture> {
   const [a, b] = await Promise.all([load(names, 'a', size), load(names, 'b', size)]);
-  return arrayTexture('ultra-surfaces-stack', [...a, ...b], size, THREE.NoColorSpace);
+  const texture = arrayTexture('ultra-surfaces-stack', [...a, ...b], size, THREE.NoColorSpace);
+  await queueArrayUpload(texture);
+  return texture;
 }
 
 export interface SurfaceArrays { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture }
 
 /** `names` = pořadí vrstev; textura se v metrech opakuje podle shaderu */
-export async function loadSurfaceArrays(names: readonly string[], size = ULTRA_TEXTURE_PX): Promise<SurfaceArrays> {
+export async function loadSurfaceArrays(names: readonly string[], size = ULTRA_TEXTURE_PX, paint?: (pixels: Uint8ClampedArray[], size: number) => void): Promise<SurfaceArrays> {
   const [a, b] = await Promise.all([load(names, 'a', size), load(names, 'b', size)]);
-  return { a: arrayTexture('ultra-surfaces-a', a, size, THREE.SRGBColorSpace), b: arrayTexture('ultra-surfaces-b', b, size, THREE.NoColorSpace) };
+  paint?.(a, size);
+  const arrays = { a: arrayTexture('ultra-surfaces-a', a, size, THREE.SRGBColorSpace), b: arrayTexture('ultra-surfaces-b', b, size, THREE.NoColorSpace) };
+  await queueArrayUpload(arrays.a, arrays.b);
+  return arrays;
 }

@@ -13,6 +13,8 @@ function release(level: object, name: string): void {
 export function uploadOnce<T extends DataTexture | DataArrayTexture>(texture: T): T {
   const name = texture.name || 'textura';
   texture.onUpdate = () => {
+    // pole Ultra se nahrává po vrstvách: data musí zůstat, dokud neodejde poslední
+    if (texture.userData.sliceUpload) return;
     texture.onUpdate = null;
     release(texture.image as object, name);
     for (const level of texture.mipmaps ?? []) release(level as object, name);

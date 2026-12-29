@@ -79,7 +79,7 @@ export interface AttractionDeps {
   /** silniční graf a dočasné uzavírky pro organizované akce */
   roadGraph: () => RoadGraph | null;
   setEventParkingClosures?: (edges: Set<number>) => void;
-  setEventRoadClosures: (edges: Iterable<number>) => void;
+  setEventRoadClosures: (edges: Iterable<number>, initial?: boolean) => void;
   /** trať závodu pro MHD: linky na zavřené části končí před ní */
   setTransitClosure?: (course: Course | null) => void;
   lampsNear?: (x: number, z: number, radius: number) => readonly { x: number; y: number; z: number }[];

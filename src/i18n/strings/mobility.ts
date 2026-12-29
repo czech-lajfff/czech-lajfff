@@ -1217,7 +1217,7 @@ export const en: Mirror<typeof cs> = {
   'freestyle.trick.tailwhip': 'Tailwhip',
   'skate.fall': 'Bailed.',
   'skate.help.touch': 'Board: push the stick forward to kick, back to brake. Tap jump to ollie. In the air, try Trick 1 (kickflip) or Trick 2 (shove-it). Land along an edge to grind.',
-  'skate.board': 'Board',
+  'skate.board': 'Skate',
   'inline.mount': 'Put on inline skates · Troja',
   'inline.remove': 'Take off inline skates',
   'inline.weatherClosed': 'The inline trail is slippery',

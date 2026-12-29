@@ -141,7 +141,16 @@ function portal(k: TowerKit): void {
   for (const e of [-1, 1]) { const x = e * column[0], z = column[1]; cone(k, x, z, low, Y.balcony - 0.6, 0.5, 0.44, near ? 10 : 6 - k.lod, granite); if (k.lod > 1) { cone(k, x, z + 0.3, Y.balcony, 13.9, 0.5, 0.5, 3, bronze); continue; } cone(k, x, z + 0.2, Y.balcony - 0.6, 12.4, 0.62, 0.4, near ? 7 : 4, bronze); const b = k.add(new THREE.IcosahedronGeometry(0.72, near ? 1 : 0), near ? LIT_GLOBE : bronze); b.position.set(x, 13.1, z + 0.2); }
   if (k.lod < 2) {
     // vstup se skleněnou markýzou a okna nad ním
-    for (const x of [-3, 0, 3]) flat(x, 0.1, 6.4, 2.5, -recess + 0.05, LIT_SHOP);
+    for (const x of [-3, 0, 3]) {
+      if (!near) { flat(x, 0.1, 6.4, 2.5, -recess + 0.05, LIT_SHOP); continue; }
+      // Stejné dělení jako v Ultra: plný spodek, dvě křídla a dvě řady nadsvětlíků.
+      flat(x, 0.1, 6.4, 2.5, -recess + 0.05, wood);
+      for (const e of [-1, 1]) {
+        for (const [bottom, top] of [[0.8, 2.7], [2.86, 5], [5.16, 6.28]]) {
+          flat(x + e * 0.575, bottom, top, 1.01, -recess + 0.08, LIT_SHOP);
+        }
+      }
+    }
     k.add(arch(2.7, 5.2, 1.35, near ? 6 : 3).translate(0, Y.window, -recess + 0.06), LIT_HALL); for (const e of [-1, 1]) flat(e * 3, Y.window, 12.9, 1.5, -recess + 0.06, LIT_HALL);
     if (near) { for (const e of [-1, 1]) { k.add(new THREE.CircleGeometry(0.75, 10).translate(e * 3, 14.3, -recess + 0.06), stucco); k.add(new THREE.CircleGeometry(0.8, 8).translate(e * pylon, 17, 0.4), stucco); } screen(k); for (let i = -3; i <= 3; i++) if (i) flat(i * 1.05, 16.1, 16.9, 0.5, -recess + 0.06, i % 2 ? '#4a628a' : gold); }
   }

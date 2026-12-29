@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { buildClipmapGeometry } from '../../src/world/Terrain';
 import { AHEAD_MARGIN, Ahead, nextCentre } from '../../src/world/clipmapAhead';
 import { stefanikClipmap, stefanikClipmapSteps, stefanikTerrainJoin } from '../../src/world/stefanikTerrainJoin';
+
+const dmr = decodeTerrain(readFileSync('public/data/terrain.bin'));
+const base = buildClipmapGeometry(10, 8), join = stefanikTerrainJoin(dmr);
 
 describe('chystání sítě terénu dopředu', () => {
   it('chystá jen krok, ke kterému se kamera blíží', () => {
@@ -16,20 +20,26 @@ describe('chystání sítě terénu dopředu', () => {
   });
 
   it('po kouscích dá stejnou síť jako stavba naráz', () => {
-    const dmr = decodeTerrain(readFileSync('public/data/terrain.bin'));
-    const base = buildClipmapGeometry(10, 8), join = stefanikTerrainJoin(dmr);
     const ahead = new Ahead<ReturnType<typeof stefanikClipmap>>();
     let started = 0, steps = 0;
-    const start = () => { started++; return stefanikClipmapSteps(base, join, 320, -800, 1); };
-    const counted = stefanikClipmapSteps(base, join, 320, -800, 1);
-    while (!counted.next().done) steps++;
-    expect(steps).toBeGreaterThan(5);
+    const start = () => {
+      started++;
+      return (function* () {
+        const job = stefanikClipmapSteps(base, join, 320, -800, 1);
+        for (let result = job.next(); ; result = job.next()) {
+          if (result.done) return result.value;
+          steps++;
+          yield;
+        }
+      })();
+    };
     for (let i = 0; i < 3; i++) ahead.step('a', start);
     const got = ahead.take('a')!, want = stefanikClipmap(base, join, 320, -800, 1);
+    expect(steps).toBeGreaterThan(5);
     expect(started).toBe(1);
     for (const name of ['position', 'normal', 'aMorph'])
-      expect(got.getAttribute(name).array).toEqual(want.getAttribute(name).array);
-    expect(got.index!.array).toEqual(want.index!.array);
+      expect(isDeepStrictEqual(got.getAttribute(name).array, want.getAttribute(name).array), name).toBe(true);
+    expect(isDeepStrictEqual(got.index!.array, want.index!.array), 'index').toBe(true);
     expect(got.userData.levelEnd).toEqual(want.userData.levelEnd);
     expect(ahead.take('a')).toBeUndefined();
   });

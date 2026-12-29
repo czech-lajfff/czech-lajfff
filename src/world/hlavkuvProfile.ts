@@ -67,7 +67,16 @@ const NORTH_EXITS = new Map<number, readonly (readonly [number, number])[]>([
   [1342128679, [[1124, 192.35], [1135, 192.35], [1164, 191.95]]],
 ]);
 
+export const HLAVKUV_WALK = 628811876;
+export const HLAVKUV_RAMP = 28159873;
+// Jižní spára navazuje na mostovku. Do zlomu v −1131,1 vycházíme z DI a ZPS 500186.
+// Poslední dva body jsou přizpůsobené stávající desce nájezdu a hernímu terénu.
+// DI 1000414312062 a 1000414311502 a společný uzel OSM potvrzují úrovňový přechod.
+const NORTH_WALK = [[1107.9, 192.44], [1114.2, 192.09], [1127, 192.31], [1131.1, 192.32],
+  [1148.8, 191.38], [1152, 190.16]] as const;
+
 export function hlavkuvNorthExit(id: number, x: number, z: number, datum: number): number | undefined {
+  if (id === HLAVKUV_WALK) return elevation(-z, NORTH_WALK) - datum;
   // Pěší spoj přes oba rozbíhající se pásy, totožné kóty v uzlech aut a tramvají.
   if (id === 1342128681) return elevation(x, [[1137.4, 191.95], [1144.7, 190.93], [1156.7, 188.4]]) - datum;
   const knots = NORTH_EXITS.get(id);

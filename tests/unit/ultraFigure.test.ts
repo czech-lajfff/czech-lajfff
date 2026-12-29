@@ -1,7 +1,8 @@
+import { rayBands } from '../lib/rayBands';
 import { preparedTest } from '../lib/preparedTest';
 import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
-import { type BufferGeometry, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Ray, Raycaster, SkinnedMesh, Texture, Triangle, Vector3 } from 'three';
+import { Box3, type BufferGeometry, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Ray, Raycaster, SkinnedMesh, Texture, Triangle, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ARCHETYPES, BODIES, PIVOTS } from '../../src/people/archetypes';
@@ -209,11 +210,12 @@ it.each(BODIES)('cíp šály leží vleže na oděvu: ani nad ním netrčí, ani
     const g = layScarf(part.geometry, cloth, shoulder, k), p = g.getAttribute('position'), gap = g.getAttribute('aGap');
     expect(layScarf(part.geometry, cloth, shoulder, k), at).toBe(g);
     const mesh = new Mesh(cloth, new MeshBasicMaterial({ side: DoubleSide })), ray = new Raycaster(), high: number[] = [];
+    const clothHit = rayBands([mesh]);
     for (let i = 0; i < p.count; i++) {
       if (p.getY(i) > shoulder) { expect(gap.getX(i), `${at} smyčka`).toBe(0); continue; }
       if (p.getY(i) > shoulder - 0.07 * k || p.getZ(i) < 0.05 * k || i % 3) continue;
       ray.set(new Vector3(p.getX(i), p.getY(i), 1), new Vector3(0, 0, -1));
-      const hit = ray.intersectObject(mesh)[0];
+      const hit = clothHit(ray);
       if (hit) high.push(p.getZ(i) - gap.getX(i) - hit.point.z);
     }
     expect(high.length, at).toBeGreaterThan(20);
@@ -374,7 +376,22 @@ describe('sed v sukni', () => {
     yield;
     // pohled zepředu z výšky očí sedícího a z půl metru nad zemí: paprsek mezi koleny nesmí doletět hluboko pod sukni
     const knee = at(bones[BONE.L_SHIN]), k = dims.height / 1.67, ray = new Ray(), hit = new Vector3();
-    const first = (from: number, to: number) => { let z = -Infinity; for (let i = from; i < to; i++) if (ray.intersectTriangle(tris[i].a, tris[i].b, tris[i].c, false, hit)) z = Math.max(z, hit.z); return z; };
+    // Sousední trojúhelníky sítě mají obvykle blízké souřadnice.
+    // Obal skupiny dovolí přeskočit jen ty, které paprsek jistě mine.
+    const groups: { faces: Triangle[]; box: Box3 }[] = [];
+    for (let i = 0; i < tris.length; i += 32) {
+      const faces = tris.slice(i, i + 32), box = new Box3();
+      for (const t of faces) box.expandByPoint(t.a).expandByPoint(t.b).expandByPoint(t.c);
+      groups.push({ faces, box: box.expandByScalar(1e-9) });
+    }
+    const first = () => {
+      let z = -Infinity;
+      for (const { faces, box } of groups) {
+        if (!ray.intersectsBox(box)) continue;
+        for (const t of faces) if (ray.intersectTriangle(t.a, t.b, t.c, false, hit)) z = Math.max(z, hit.z);
+      }
+      return z;
+    };
     const map: string[] = [];
     let deep = 0, n = 0;
     for (const eye of [seat + 0.45 * dims.height, 0.5]) for (let y = 0.13; y >= -0.05; y -= 0.0075) {
@@ -382,7 +399,7 @@ describe('sed v sukni', () => {
       let row = '';
       for (let x = -0.09; x <= 0.0901; x += 0.0075) {
         ray.origin.set(0, eye, knee.z + 2.5); ray.direction.set(x * k, knee.y + y * k, knee.z).sub(ray.origin).normalize();
-        const z = first(0, tris.length); n++;
+        const z = first(); n++;
         let under = false;
         if (z > -Infinity && z < knee.z - 0.55 * legs.len) {
           // kousek za lemem je nad paprskem látka: vlétl pod sukni, ne přes klín na břicho

@@ -585,3 +585,13 @@ describe('navLogic pointAtS, headingAt a announceDistances', () => {
     for (const icon of icons) expect(icon.length).toBeGreaterThan(0);
   });
 });
+
+it('A* po vyčerpání značek nezdědí uzavřené uzly ani směry staré trasy', () => {
+  const g = new RoadGraph(decodeRoads(encodeRoads(grid())));
+  const route = () => g.routeXZ(0, 0, 200, 200, 'car');
+  const first = route();
+  expect(first).not.toBeNull();
+  (g as unknown as { curStamp: number }).curStamp = 0x3fff;
+  expect(route()).toEqual(first);
+  expect(g.routeXZ(200, 200, 0, 0, 'car')).not.toBeNull();
+});

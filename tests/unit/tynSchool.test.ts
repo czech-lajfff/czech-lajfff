@@ -109,3 +109,10 @@ it('omítka, římsy i makovice nesou pro lampy skutečnou výšku nad patou šk
   }
   expect([...rows]).toEqual(expect.arrayContaining([3,5,8,11,13,15]));
 });
+
+it('šest úzkých parapetů školy má pod okny vodorovnou horní plochu', () => {
+  let top = 0;
+  for (let i = 1; i < near.position.length; i += 3)
+    if (Math.abs(near.position[i] - 4.74) < 0.001 && near.normal[i] > 0.99) top++;
+  expect(top).toBe(6 * 4);
+});

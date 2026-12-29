@@ -1,5 +1,10 @@
 /** úsek desky mostu: osa a → b, výšky na koncích, poloviční šířka, most (pořadí cesty z OSM) a druh provozu */
-export interface DeckSeg { ax: number; az: number; bx: number; bz: number; ha: number; hb: number; hw: number; way?: number; rail?: boolean }
+export interface DeckSeg {
+  ax: number; az: number; bx: number; bz: number; ha: number; hb: number; hw: number; way?: number; rail?: boolean;
+  /** výšky rohů napříč; kladná strana je (uz, −ux). Bez nich je konec napříč vodorovný. */
+  haL?: number; haR?: number; hbL?: number; hbR?: number;
+  id?: number;
+}
 
 
 /** Přístavní cesta: zábradlí jen u boku, za nímž je voda. */

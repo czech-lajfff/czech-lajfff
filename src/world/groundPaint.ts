@@ -1,3 +1,5 @@
+import { barrandovGround } from '../roads/barrandovGround';
+import { trojaGround } from '../roads/trojaGround';
 import { kosarekGrass, kosarekStone, tollBankGrass, tollBankStone } from './kosarekBank';
 import { tunnelPaving } from './vysehradStreet';
 import { bastionLawn } from './vysehradBank';
@@ -73,6 +75,9 @@ export function areaMaterial(a: AreaRec): number {
   const surface = groundSurfaceStyle(a);
   return surface && surface !== 'grass' ? GROUND_MATERIAL[surface] : GROUND_MATERIAL.none;
 }
+// Dvůr 30323556. Zeleň z katastru přesahuje přes vnitřní líc prvního pilíře.
+// Pruh mezi 0,2 a 1,4 m za průčelím končí uvnitř pilíře, před ním zůstává tráva.
+const ARCADE_PAVING = [1340.48, 541.98, 1341.66, 542.20, 1342.03, 540.24, 1340.85, 540.02];
 const PATTERNS = new Set(['allotments', 'brownfield', 'construction', 'railway', 'parking_gravel', 'industrial', 'parking']);
 const AREA_ORDER = ['industrial', 'brownfield', 'construction', 'railway', 'allotments', 'square', 'grass', 'park', 'cemetery', 'orchard', 'forest', 'scrub', 'vineyard', 'parking_gravel', 'parking', 'pitch', 'pitch_turf', 'pitch_clay', 'pitch_hard', 'pitch_sand', 'pitch_rubber', 'playground', 'flowerbed', 'water'];
 const MAJOR = new Set(['busway', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link', 'unclassified', 'residential', 'service', 'living_street']);
@@ -199,6 +204,12 @@ export function paintGround(g: Ctx2D, rect: Rect, S: number, L: PaintLayers): vo
   }
   for (const a of L.gardenShapes ?? []) { g.beginPath(); pathPoly(a.p); g.fillStyle = tintColor(a.tint); g.fill(); }
   if (L.gardens) paintGardens(g, L.gardens, L.buildings.filter((p) => hit(p, 4)), (p) => hit(p, 0), tx, tz, sx, pathPoly, mask);
+  if (mask && hit(ARCADE_PAVING, 0) && L.roads.some((r) => r.arc && r.id === 1170982752)) {
+    g.beginPath(); pathPoly(ARCADE_PAVING);
+    g.fillStyle = GROUND_SURFACE_COLORS.paving;
+    g.fill();
+    mask.polygon(ARCADE_PAVING, [], GROUND_MATERIAL.paving);
+  }
   let canopy: CanvasPattern | string | undefined, orchard: CanvasPattern | string | undefined;
   const marked = new Map<string, AreaRec[]>();
   for (const a of areas) {
@@ -266,7 +277,7 @@ export function paintGround(g: Ctx2D, rect: Rect, S: number, L: PaintLayers): vo
     mask?.polygon(ring, [], GROUND_MATERIAL.none);
     g.beginPath(); pathPoly(ring); g.fillStyle = '#aaa294'; g.fill();
   }
-  const roads = L.roads.filter((r) => !r.tunnel && !r.bridge && hit(r.p, m));
+  const roads = L.roads.filter(r => !r.tunnel && !r.bridge && r.id !== 926293978 && hit(r.p, m)).map(barrandovGround).map(trojaGround);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   const stroke = (p: ArrayLike<number>, w: number, color: string) => {

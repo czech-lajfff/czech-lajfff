@@ -20,3 +20,11 @@
 }
 /* průlet: HUD a ovládání se skryjí už od volby, styl průletu se načte až později */
 .benchmarking #hud, .benchmarking #touch, .benchmarking #perf-prompt, .benchmarking #fps-panel, .benchmarking #subtitles, .benchmarking #stream-status, .benchmarking #first-start, .benchmarking #hud-notify { display: none; }
+
+body.touch #quality-choice { container: phone-choice / size; }
+@container phone-choice (max-width: 15rem) or (max-height: 14rem) {
+  #quality-choice .choice-panel { padding: 12px; overflow-wrap: anywhere; }
+  #quality-choice .choice-list { grid-template-columns: minmax(0, 1fr); }
+  #quality-choice button { padding-inline: 10px; overflow-wrap: anywhere; }
+  #quality-choice .choice-lang { flex-wrap: wrap; }
+}

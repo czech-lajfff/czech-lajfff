@@ -83,6 +83,7 @@ describe('Trip.page', () => {
       { kind: 'tram', short: '12', headsign: 'Sídliště Barrandov', stops: [M, J, U], active: true },
     ];
     const { trip, getWp } = makeTrip(() => lines);
+    expect(trip.tramLines).toEqual(['12', '20']);
     trip.load({ done: ['ticket'] });
     for (const [lang, expected] of [
       ['cs', 'Jeď tramvají 12, 20 z Malostranského náměstí na Újezd'],
@@ -103,6 +104,7 @@ describe('Trip.page', () => {
 
   it('bez dat z Transit použije původní obecný text kroku tramvaje', () => {
     const { trip } = makeTrip(() => []);
+    expect(trip.tramLines).toBeUndefined();
     expect(trip.page()[1]).toContain('Jeď tramvají z Malostranského náměstí na Újezd');
   });
 });
@@ -127,7 +129,20 @@ describe('CSS prvních kroků na telefonu', () => {
     expect(style).not.toContain('body.touch #hud:has(#first-start:not([hidden])) :is(#hud-mission, #nav-panel) { display: none; }');
     expect(style).toContain('body.touch #hud:has(#first-start:not([hidden])) #hud-mission { display: none; }');
     expect(style).toContain('top: max(228px, var(--stack) + var(--prompt-h, 0px) + var(--nav-h, 0px));');
-    expect(hud).toContain('top: max(324px, var(--stack) + var(--prompt-h, 0px) + var(--nav-h, 0px));');
+    expect(hud).toContain('top: max(324px, var(--vitals-top) + var(--vitals-h, 0px), var(--stack) + var(--prompt-h, 0px) + var(--nav-h, 0px));');
     expect(phone).toContain('#phone .trip-nav');
   });
+});
+
+it.each(['cs', 'en'] as const)('Výlet otevře Jízdenky přímo, jen dokud chybí jízdenka (%s)', lang => {
+  setLanguage(lang);
+  setTouchUi(true);
+  const { trip } = makeTrip();
+  trip.load({ done: ['orloj'] });
+  const html = trip.page()[1];
+  expect(html).toContain(`data-a="tickets">${lang === 'cs' ? 'Jízdenky PID' : 'PID tickets'}</button>`);
+  expect(html.indexOf('data-a="tickets"')).toBeLessThan(html.indexOf('class="row'));
+  trip.load({ done: ['orloj', 'ticket'] });
+  expect(trip.page()[1]).not.toContain('data-a="tickets"');
+  expect(trip.page()[1]).toContain('data-a="trip-nav"');
 });

@@ -21,6 +21,9 @@ import { TITLE_FOCUS, titleDrawReady } from '../core/titleScene';
 import { StepRunner } from '../city/ultra/ultraMarket';
 import { uploadSteps } from '../render/uploadSteps';
 import { drawnGeometries } from '../render/drawnGeometries';
+import { pumpArrayUploads } from '../render/arrayUpload';
+import { uploadBudget } from '../core/uploadBudget';
+import { ultraMode } from '../render/ultraMode';
 import './title.css';
 
 interface PlayerStart {
@@ -404,6 +407,7 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
       window.removeEventListener('keydown', stopEvent, true);
       window.removeEventListener('pointerdown', stopEvent, true);
       window.removeEventListener('touchstart', stopEvent, true);
+      earlyBuffers?.return(); earlyBuffers = undefined;
       g.titleFlight = false;
       skip.remove();
       root?.classList.remove('title-flight');
@@ -454,6 +458,7 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
 }
 
 let titleUploadWaitAt = 0;
+let earlyBuffers: ReturnType<typeof uploadSteps> | undefined;
 /** nahrání geometrie před prvním snímkem v Ultra: null = ještě nezačalo */
 let titleUpload: 'running' | 'done' | null = null;
 let stopTitleUpload = (): void => {};
@@ -475,6 +480,10 @@ function titleGeometryReady(g: Game, camera: THREE.Camera): boolean {
 }
 
 function renderSceneFrame(g: Game, dt: number): void {
+  // Game.frame na úvodní obrazovce neběží; bez pumpy by pole Ultra čekala na Start a ultraMode.loading by zůstalo
+  uploadBudget.frame(performance.now());
+  pumpArrayUploads();
+  ultraMode.update();
   const camera = g.camera;
   const height = Math.max(0, camera.position.y - g.terrain.heightAt(camera.position.x, camera.position.z));
   g.time.update(dt);
@@ -485,7 +494,15 @@ function renderSceneFrame(g: Game, dt: number): void {
   g.titleLod();
   if (!titleUploadWaitAt) titleUploadWaitAt = performance.now();
   // Čekat jen před prvním snímkem. Pozdější nahrávání (přehled, záplaty) kreslení nezastaví: textura se vymění až po dokončení.
-  if (!g.titleFrameAt && !titleDrawReady(g.terrain.uploading, g.terrain.patching, performance.now() - titleUploadWaitAt)) return;
+  if (!g.titleFrameAt && !titleDrawReady(g.terrain.uploading, g.terrain.patching, performance.now() - titleUploadWaitAt)) {
+    if (g.settings.quality === 'medium') {
+      // Jeden celý atribut za snímek. Na první kreslení se nečeká, zbytek nahraje three.js.
+      earlyBuffers ??= uploadSteps(g.renderer, drawnGeometries(g.scene, camera), [], true);
+      earlyBuffers.next();
+    }
+    return;
+  }
+  if (earlyBuffers) { earlyBuffers.return(); earlyBuffers = undefined; }
   if (!titleGeometryReady(g, camera)) return;
   g.titleFrameAt = performance.now();
   trail.frame(g.titleFrameAt);

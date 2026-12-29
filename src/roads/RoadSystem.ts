@@ -90,12 +90,13 @@ export class RoadSystem {
       // zůstává na mostě i po uvolnění dlaždice se značením.
       cover = new StefanikSurface(stefanik, ctx.world.base);
       ctx.collision.bridges.group.add(cover.mesh);
+      ctx.collision.setRaisedRoads('stefanik:stairs', stefanik.stairs.raised, { minX: 401, minZ: -867, maxX: 410, maxZ: -857 });
       ctx.collision.addSegs('stefanik:guards', stefanik.guards.map(({ ax, az, bx, bz, ha, hb }) => ({
-        ax, az, bx, bz, id: -1, base: ha, endBase: hb, top: Math.max(ha, hb) + 1.1,
+        ax, az, bx, bz, id: -1, base: ha, endBase: hb, top: ha + 1.1, topB: hb + 1.1, slopedGuard: true,
       })));
     }
     drawnSurface.terrain = (x, z, ground) => ctx.terrain.drawnAt(x, z, ground);
-    this.meshes = new RoadMeshes(ctx.world, cover);
+    this.meshes = new RoadMeshes(ctx.world, cover, ctx.collision.bridges.roadBands);
     ctx.terrain.setRoadTiles(ctx.world.manifest.tileSize, (key) => this.meshes.hasRoads(key), (key) => this.meshes.lacksRoads(key));
     ctx.scene.add(this.meshes.group);
     ctx.terrain.shadeRoads(this.meshes.material);

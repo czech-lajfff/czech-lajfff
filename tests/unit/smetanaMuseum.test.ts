@@ -24,7 +24,7 @@ it('Muzeum Bedřicha Smetany: rozpočet trojúhelníků, noční okna, bez NaN a
   const tris = g.index.length / 3;
   console.log(`Smetana LOD0 tris: ${tris}`);
   expect(tris).toBeGreaterThan(200);
-  expect(tris).toBeLessThanOrEqual(6000);
+  expect(tris).toBeLessThanOrEqual(2000);
   for (let i = 0; i < g.position.length; i++) expect(Number.isFinite(g.position[i])).toBe(true);
 
   let nightVerts = 0;

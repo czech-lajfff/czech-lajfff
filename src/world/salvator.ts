@@ -31,7 +31,17 @@ function facade(k: TowerKit): void {
     k.add(new THREE.ShapeGeometry(shape, n), plaster);
     // boky portiku, ostění oblouků a strop
     quads(k, [[F.half, low, 0, F.half, low, z1, F.half, F.cornice, z1, F.half, F.cornice, 0], [-F.half, low, z1, -F.half, low, 0, -F.half, F.cornice, 0, -F.half, F.cornice, z1]], plaster);
-    for (const a of F.arches) { const pts = arch(a.w, a.spring, low, n).getPoints(n).slice(1, -1); quads(k, pts.slice(1).map((q, i) => { const p = pts[i]; return [a.s + p.x, p.y, 0, a.s + q.x, q.y, 0, a.s + q.x, q.y, z1, a.s + p.x, p.y, z1]; }), trim); }
+    // V závětří portiku je méně oblohového světla než na průčelí.
+    // Zadní omítka zůstává za portály a okny, před stěnou lodi.
+    flat(0, low, F.order + 0.1, 2 * F.half, z1, '#786f60');
+    for (const a of F.arches) {
+      // Vynechat práh, zachovat poslední úsek zpět k patě levého ostění.
+      const pts = arch(a.w, a.spring, low, n).getPoints(n).slice(1);
+      quads(k, pts.slice(1).map((q, i) => {
+        const p = pts[i];
+        return [a.s + p.x, p.y, 0, a.s + q.x, q.y, 0, a.s + q.x, q.y, z1, a.s + p.x, p.y, z1];
+      }), '#938774');
+    }
     // kladí s římsou a balustráda
     k.box(0, 0.05 + z1 / 2, F.half * 2 + 0.3, -z1 + 0.4, F.order + 0.1, F.cornice - 0.4, trim); k.box(0, 0.1 + z1 / 2, F.half * 2 + 1.2, -z1 + 1.1, F.cornice - 0.4, F.parapet, trim);
     k.box(0, -0.1, F.half * 2, 0.4, F.parapet, F.rail, near ? stucco : trim);

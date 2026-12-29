@@ -26,7 +26,7 @@ function* room(bytes: number): Generator<Promise<unknown>, void> { while (!uploa
  * Krok = díl atributu nebo indexu, nebo celá textura. three.js si buffery pamatuje podle atributu, proto je nahraje i pomocný předmět,
  * ke kterému je atribut na chvíli připojený; skutečný předmět je pak už jen použije. Nic se nekreslí.
  */
-export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly THREE.BufferGeometry[], textures: readonly THREE.Texture[] = []): Generator<Promise<unknown> | void, void> {
+export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly THREE.BufferGeometry[], textures: readonly THREE.Texture[] = [], wholeAttributes = false): Generator<Promise<unknown> | void, void> {
   const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), scene = new THREE.Scene(), camera = new THREE.Camera();
   const probe = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), material = new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false });
   // index se nahraje až při volání kreslení, to má proto nulovou délku
@@ -47,6 +47,9 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     // atribut sdílený s předchozí geometrií už na kartě je a pole nemá
     if (isReleased(a)) return;
     const { array } = a;
+    // Při čekání na terén je čas jen na několik snímků. Celý atribut lze kdykoliv
+    // opustit bez neúplného bufferu a opakovaného nahrávání při prvním kreslení.
+    if (wholeAttributes) { draw(); yield; return; }
     if (sent >= uploadBudget.limit) { yield gpuDone(gl); sent = 0; }
     if (array.byteLength <= CHUNK) { yield* room(array.byteLength); sent += array.byteLength; draw(); yield; return; }
     // three.js hlásí `onUpload` po založení bufferu i po každém dílu; kdo v něm pole uvolňuje, vzal by ho dřív, než se nahraje celé
@@ -85,21 +88,29 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     a.onUploadCallback();
   };
   try {
-    yield inTarget(() => renderer.compileAsync(scene, camera)).catch(() => {});
-    // první použití programu se ptá karty na výsledek překladu, i to až s prázdnou frontou
-    yield gpuDone(gl);
-    yield* room(probe.attributes.position.array.byteLength);
-    draw();
-    yield;
+    if (!wholeAttributes) {
+      yield inTarget(() => renderer.compileAsync(scene, camera)).catch(() => {});
+      // první použití programu se ptá karty na výsledek překladu, i to až s prázdnou frontou
+      yield gpuDone(gl);
+      yield* room(probe.attributes.position.array.byteLength);
+      draw();
+      yield;
+    }
+    const seen = wholeAttributes ? new Set<THREE.BufferAttribute>() : null;
     for (const g of geometries) {
       // k atributům stačí neviditelný materiál: three.js je nahraje, ale nic nekreslí
       material.visible = false;
       for (const a of Object.values(g.attributes)) {
+        if (seen) {
+          const attr = a as THREE.BufferAttribute;
+          if (seen.has(attr) || isReleased(attr) || attr.array.byteLength < CHUNK) continue;
+          seen.add(attr);
+        }
         probe.setAttribute('upload', a);
         yield* upload(a as THREE.BufferAttribute);
       }
       probe.deleteAttribute('upload');
-      if (!g.index) continue;
+      if (!g.index || (wholeAttributes && (isReleased(g.index) || g.index.array.byteLength < CHUNK))) continue;
       material.visible = true;
       probe.setIndex(g.index);
       yield* upload(g.index);

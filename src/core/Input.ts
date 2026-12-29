@@ -5,7 +5,7 @@ export type ControlDevice = 'keyboard' | 'gamepad' | 'touch';
 export type InputEdge = 'press' | 'release' | 'cancel';
 
 /** klávesy, které platí i při sledování samostatného života */
-const PILOT_KEYS = /^(Escape|Enter|NumpadEnter|KeyM|KeyP|KeyV|F3|Digit\d)$/;
+const PILOT_KEYS = /^(Escape|Enter|NumpadEnter|KeyM|Equal|Minus|KeyP|KeyV|F3|Digit\d)$/;
 
 // Klávesnice + myš (pointer lock) + virtuální vstup (dotykové ovládání). Stav "pressed" platí jeden snímek.
 export class Input {
@@ -47,8 +47,10 @@ export class Input {
 
   constructor(private el: HTMLElement) {
     window.addEventListener('keydown', (e) => {
+      const modified = e.ctrlKey || e.metaKey || e.altKey;
+      if (modified && ['Equal', 'Minus'].includes(keyboardCode(e))) return;
       if (!e.repeat) this.markDevice('keyboard');
-      const code = logical(this.bindings, e.code);
+      const code = logical(this.bindings, keyboardCode(e));
       const panel = keyboardPanel();
       if (panel || this.uiOpen) {
         // Pouze zkratky otevřeného UI, nikdy herní pohyb ani preventDefault.
@@ -58,13 +60,16 @@ export class Input {
       }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
+      // Česká + a − jsou na jiných pozicích. Číslice pro dialog a řízení křižovatky zachováme.
+      if (!modified && e.key === '+' && !this.bindings.Equal) this.pressedNow.add('Equal');
+      if (!modified && e.key === '-' && !this.bindings.Minus) this.pressedNow.add('Minus');
       const before = this.rawHeld(code);
       this.down.add(code);
       this.pressedNow.add(code);
       if (code === 'Space' && !before) this.edges.push({ code, edge: 'press' });
     });
     window.addEventListener('keyup', (e) => {
-      const code = logical(this.bindings, e.code), before = this.rawHeld(code);
+      const code = logical(this.bindings, keyboardCode(e)), before = this.rawHeld(code);
       this.down.delete(code);
       if (code === 'Space' && before && !this.rawHeld(code)) this.edges.push({ code, edge: 'release' });
     });
@@ -215,4 +220,11 @@ export class Input {
     this.pressedNow.clear();
     this.discardLook();
   }
+}
+
+// Numerická dvojice sleduje přemapování hlavních kláves.
+function keyboardCode(e: KeyboardEvent): string {
+  if (e.code === 'NumpadAdd') return 'Equal';
+  if (e.code === 'NumpadSubtract') return 'Minus';
+  return e.code;
 }

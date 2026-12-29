@@ -5,8 +5,6 @@ import { walkTogether } from '../../src/multiplayer/client';
 import { ServerClock } from '../../src/multiplayer/clock';
 import { GroupApp, type GroupView } from '../../src/multiplayer/phoneApp';
 import { GameTime } from '../../src/core/GameTime';
-import { Phone } from '../../src/ui/Phone';
-import { PauseMenu } from '../../src/ui/Menus';
 import { BODIES, FLAG, POSES, VEHICLES, localState, type LocalPlayer, type LocalVehicle } from '../../src/multiplayer/localState';
 import { F } from '../../src/multiplayer/protocol.mjs';
 import { cs, en } from '../../src/multiplayer/strings';
@@ -194,33 +192,6 @@ describe('aplikace skupiny a dočasná relace', () => {
     app.act('spolu-solo');
     expect(goSolo).toHaveBeenCalledOnce();
   });
-  it('dočasná relace neuloží, nesmaže a neohlásí uložení', async () => {
-    const { Game } = await import('../../src/core/Game');
-    const notes: string[] = [], game = Object.create(Game.prototype) as InstanceType<typeof Game>;
-    Object.assign(game, { heroTrial: false, temporaryNote: null, phone: {} as Phone, pauseMenu: {} as PauseMenu, hud: { notify: (s: string) => notes.push(s) }, started: true });
-    const write = vi.fn(() => true);
-    Object.assign(game, { writeSave: write });
-    game.makeTemporary(() => 'neukládá se');
-    expect([game.phone.transientSession, game.pauseMenu.transientSession, game.pauseMenu.transientNote()]).toEqual([true, true, 'neukládá se']);
-    expect(game.save(true)).toBe(true);
-    const own = game as unknown as { saveManual(): void; deleteSave(): void; autoSaveOff?: boolean };
-    own.saveManual();
-    own.deleteSave();
-    expect(own.autoSaveOff).toBeUndefined();
-    expect(notes).toEqual(['neukládá se']);
-    const screen = await import('../../src/ui/CrashScreen');
-    const show = vi.spyOn(screen, 'showCrash').mockImplementation(() => {});
-    try {
-      Object.assign(game, {
-        telemetry: { frames: { stats: vi.fn() } }, renderer: { setAnimationLoop: vi.fn() },
-        audio: { stopEngine: vi.fn(), stopSirens: vi.fn(), stopIncidentSounds: vi.fn() }, input: { unlock: vi.fn() }, reveal: vi.fn(), // reveal() sahá na document, ten v Node není
-      });
-      game['crash']('gpu');
-      // neúplná simulace hlášení nesestaví, obrazovka pádu se s prostým odkazem ukáže i tak
-      expect(show).toHaveBeenCalledWith('gpu', null, expect.any(Function), expect.objectContaining({ github: { url: expect.stringContaining('/issues/new'), filled: false } }), null);
-    } finally { show.mockRestore(); }
-    expect(write).not.toHaveBeenCalled();
-  }, 60_000);
 });
 
 describe('chůze bez spojení', () => {

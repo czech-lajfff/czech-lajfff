@@ -18,6 +18,17 @@ const drain = (lamps: StreetLamps) => { for (let i = 0; lamps.pending && i < 500
 const spots = (lamps: StreetLamps, key: string) => lamps['chunks'].get(key)!.lamps!.map((l) => [l.x, l.z]);
 
 describe('lampy mimo cizí vozovku', () => {
+  it('posune stožár podél obruby mimo horní vozovku a zachová počet lamp', () => {
+    const own = road(1, [4000, 3000, 4032, 3000], { t: 'primary' });
+    const before = layoutLamps([own], []);
+    const after = layoutLamps([own], [], { hitsRoad: (_, x) => Math.abs(x - 4016) < 5 });
+    expect(before).toHaveLength(2);
+    expect(after).toHaveLength(2);
+    for (const l of after) {
+      expect(Math.abs(l.x - 4016)).toBe(6);
+      expect(Math.abs(l.z - 3000)).toBeCloseTo(5.7);
+    }
+  });
   it('pozná vozovku jiné silnice i přes hranici mřížky, vlastní, most a tunel ne', () => {
     const own = road(1, [0, 0, 200, 0]), other = road(2, [0, 9, 200, 9]);
     const inLane = foreignRoadway([[own, other, road(3, [0, 40, 200, 40], { bridge: true } as never), road(4, [0, 60, 200, 60], { tunnel: true } as never), road(5, [0, 80, 200, 80], { t: 'pedestrian' } as never)]]);

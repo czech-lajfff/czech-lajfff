@@ -1,3 +1,4 @@
+import { joinRoads } from '../world/stefanikRoadSurface';
 import { GroundTread } from '../world/groundTread';
 import { ultraMode } from '../render/ultraMode';
 import { portalClipGlsl } from './portalClip';
@@ -49,7 +50,8 @@ export class RoadMeshes {
   /** ostré čáry hřišť, jen pro Ultra */
   private readonly pitches = new PitchMarks();
 
-  constructor(private readonly world: WorldStream, private readonly stefanik?: StefanikSurface) {
+  constructor(private readonly world: WorldStream, private readonly stefanik?: StefanikSurface,
+    private readonly bands?: ReadonlyMap<string, readonly { quad: number; geo: RoadGeo }[]>) {
     this.group.name = 'roads';
     this.material = roadMaterial();
     ultraGround(this.material, () => [...this.tiles.values()].flat()[0]?.geometry, () => this.group.parent);
@@ -94,6 +96,15 @@ export class RoadMeshes {
     if (t.key === '0,-2' && this.stefanik) {
       try { list = this.stefanik.load(list); }
       catch (e) { console.warn('Štefánikův most – ponechán základní kryt:', e); }
+    }
+    const bands = this.bands?.get(t.key);
+    if (bands?.length) {
+      // Původní pásy z workeru musí přežít opětovné načtení beze změny.
+      list = list.slice();
+      for (const { quad, geo } of bands) {
+        const base = list[quad];
+        if (base) list[quad] = { ...base, ...joinRoads(base, geo) };
+      }
     }
     drawnSurface.set(t.key, list.filter(g => !!g));
     const meshes: THREE.Mesh[] = [];

@@ -46,7 +46,7 @@ export function trckaFront(gb: PortalMesh, base: number, p: ArrayLike<number>, p
     const rx = p[26]-p[24], rz = p[27]-p[25];
     const shift = main ? 0 : 1-5.19/Math.hypot(rx,rz);
     const sx = rx*shift, sz = rz*shift;
-    const { flat, quad, half } = portalParts(mesh,base,[p[i+2]+sx,p[i+3]+sz],[p[i]+sx,p[i+1]+sz]);
+    const { flat, quad, half, box } = portalParts(mesh,base,[p[i+2]+sx,p[i+3]+sz],[p[i]+sx,p[i+1]+sz]);
     const panel = (c: Color,l: number,h: number,y: number,top: number,d: number) => {
       gb.setColor(c);
       flat(l,h,y,top,d);
@@ -134,7 +134,13 @@ export function trckaFront(gb: PortalMesh, base: number, p: ArrayLike<number>, p
         const a = light(-1,0), b = light(1,0), c = light(1,1), d = light(-1,1);
         gb.tri(a,b,c); gb.tri(a,c,d);
         if (row === 4) continue;
-        panel(border,x-0.98,x+0.98,y-0.22,y-0.08,0.11);
+        gb.setColor(border);
+        box(x-0.98,x+0.98,y-0.22,y-0.08,0.04,0.24);
+        // Světlá výplň pod prvním patrem pokračuje i na ustupujícím křídle.
+        if (row === 1) {
+          panel(trim,x-0.86,x+0.86,3.8,4.86,0.06);
+          panel(trckaPlaster,x-0.68,x+0.68,3.94,4.72,0.08);
+        }
         for (let j = 0; j < 4; j++) {
           const pt = (m: number,up: number): P =>
             [x+(m-2)*0.48,y+h+0.24+0.24*Math.sin(m*Math.PI/4)+up,0.13];

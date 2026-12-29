@@ -85,14 +85,17 @@ try {
     const avatarGeo = g.player.avatar.mesh.geometry, avatarPart = avatarGeo.getAttribute('aPart');
     const avatarParts = new Set(Array.from({ length: avatarPart.count }, (_, i) => Math.round(avatarPart.getX(i))));
     return { people, mesh: { name: g.people.mesh.name, batched: g.people.mesh.isBatchedMesh }, paletteSize: PALETTE_SIZE,
-      avatar: { tris: triangles(avatarGeo), details: [PART.FACE, PART.DETAIL, PART.SOLE].map((p) => avatarParts.has(p)) },
+      avatar: { tris: triangles(avatarGeo), details: [PART.FACE, PART.DETAIL, PART.SOLE].map((p) => avatarParts.has(p)), detailed: !!g.player.avatar.detailed, arch: g.player.avatar.arch },
       positions: people.map((p) => [g.people.slots.x[p.id], g.people.slots.y[p.id], g.people.slots.z[p.id]]),
       summerShorts: specs[0].look.outfit.bottom, summerSkirt: specs[1].look.outfit.bottom, winter: specs[2].look.outfit.winter };
   }, { x, z });
   const checkGeometry = (data) => {
     assert.equal(data.paletteSize, 12, 'paleta 12 barev pro postavy i hráče');
     assert.equal(data.mesh.batched, true, 'chodci zůstávají v jediném BatchedMesh');
-    assert.ok(data.avatar.tris <= 800 && data.avatar.details.every(Boolean), 'hráč používá tutéž geometrii detailů');
+    // Strop 800 platí pro síť bez rukou (avatar.test.ts). Hráč má prsty: simpleHand.test.ts dovolí nejvýš 60 trojúhelníků na ruku, tedy 920.
+    // 28. 12. 2026 na S15: low, medium i high daly stejných 839 (výchozí man/coat-winter, podrobný hráč vypnutý). Chodci LOD0 zůstávají na 800.
+    assert.equal(data.avatar.detailed, false, 'podrobný hráč zůstává na medium vypnutý');
+    assert.ok(data.avatar.tris <= 920 && data.avatar.details.every(Boolean), `hráč používá tutéž geometrii detailů (${data.avatar.tris} trojúhelníků)`);
     assert.deepEqual(data.people.map((p) => p.palette), [12, 12, 12]);
     assert.deepEqual(data.people.map((p) => p.parts), [[true, true, true], [true, true, true], [true, true, true]]);
     assert.ok(data.people.every((p) => p.tris <= 800), 'LOD0 pod stropem 800 trojúhelníků');
@@ -118,7 +121,7 @@ try {
   });
   assert.deepEqual(lod, { near: [0, 0, 0], far: [1, 1, 1], returnNear: [0, 0, 0] }, 'LOD0 do 12 m, LOD1 dál a návrat bez záměny geometrie');
   assert.deepEqual(errors, [], errors.join('\n'));
-  console.log(`✓ obličej, ruce, lemování a podrážky: ${JSON.stringify(setup.people.map(({ label, outfit, tris, parts }) => ({ label, outfit, tris, parts })))}; LOD ${JSON.stringify(lod)}; bez chyb v konzoli`);
+  console.log(`✓ obličej, ruce, lemování a podrážky: hráč ${setup.avatar.tris} trojúhelníků, ${JSON.stringify(setup.people.map(({ label, outfit, tris, parts }) => ({ label, outfit, tris, parts })))}; LOD ${JSON.stringify(lod)}; bez chyb v konzoli`);
 } finally {
   await browser.close();
 }

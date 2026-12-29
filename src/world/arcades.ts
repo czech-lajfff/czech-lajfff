@@ -6,6 +6,11 @@ import { pointInRing, ringArea } from '../core/util';
 
 /** výška podloubí nad terénem (m) = přízemí ve shaderu fasády (okna pater nad ním zůstanou) */
 export const ARCADE_H = 3.6;
+/** nejmenší světlá výška podloubí (m); ARCADE_H je vyšší, proto stačí hlídat vejde-li se celé patro */
+export const ARCADE_CLEAR = 2.6;
+/** pokles paty proti chodníku, od kterého se podloubí zvedá na ulici (m) */
+export const ARCADE_SINK = 0.5;
+type HeightAt = (x: number, z: number) => number;
 /** šířka pilíře mezi oblouky (m) */
 export const ARCADE_PIER = 0.9;
 /** cesta nejvýš tolik metrů za fasádou (osa); průchody skrz dům vedou dál nebo napříč */
@@ -456,6 +461,113 @@ export function arcadeBays(L: number): { centers: number[]; half: number } {
 /** budovy, které mohou mít podloubí: nízké a střední domy bez kostelů a částí nad zemí */
 export function arcadeCandidate(rec: { h: number; minH?: number }): boolean {
   return (rec.minH ?? 0) <= 0 && rec.h >= 6;
+}
+
+function arcadePoint(p: ArrayLike<number>, edge: number, t: number): [number, number] {
+  const n = p.length / 2, j = (edge + 1) % n;
+  const ax = p[edge * 2], az = p[edge * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
+  const len = Math.hypot(bx - ax, bz - az) || 1, f = t / len;
+  return [ax + (bx - ax) * f, az + (bz - az) * f];
+}
+
+/** Největší převýšení chodníku nad patou domu podél úseku podloubí. */
+export function arcadeSink(p: ArrayLike<number>, s: ArcadeSpan, base: number, heightAt: HeightAt): number {
+  let sink = 0;
+  for (let t = s.t0; t <= s.t1 + 1e-6; t += 0.5) {
+    const [x, z] = arcadePoint(p, s.edge, Math.min(t, s.t1));
+    sink = Math.max(sink, heightAt(x, z) - base);
+  }
+  return sink;
+}
+
+/**
+ * Pata podloubí v metrech od začátku úseku. Pokles do 0,5 m nechá původní `base`.
+ * Na delší hraně ve sklonu drží výšku po polích mezi pilíři.
+ */
+export function arcadeFloorAt(p: ArrayLike<number>, s: ArcadeSpan, u: number, base: number, heightAt?: HeightAt): number {
+  if (!heightAt || arcadeSink(p, s, base, heightAt) <= ARCADE_SINK) return base;
+  const L = s.t1 - s.t0, { centers } = arcadeBays(L);
+  let bay = centers[0] ?? L / 2, best = Infinity;
+  for (const c of centers) { const d = Math.abs(c - u); if (d < best) { best = d; bay = c; } }
+  const [x, z] = arcadePoint(p, s.edge, s.t0 + bay);
+  return Math.max(base, heightAt(x, z));
+}
+
+/** Výškový krok zadní stěny jen v plném zdivu mezi otvory. Otvor zůstane celý v jednom úseku. */
+export function arcadeRearCuts(L: number, openings: readonly { u0: number; u1: number }[]): number[] {
+  const cuts = [0];
+  for (const bound of arcadeBayBounds(L).slice(1, -1)) {
+    const hit = openings.find((o) => bound > o.u0 + 0.02 && bound < o.u1 - 0.02);
+    let at = bound;
+    if (hit) {
+      const left = hit.u0 - 0.06, right = hit.u1 + 0.06;
+      at = Math.abs(bound - left) <= Math.abs(right - bound) ? left : right;
+      if (openings.some((o) => at > o.u0 + 0.02 && at < o.u1 - 0.02)) continue;
+    }
+    if (at > cuts[cuts.length - 1] + 0.08 && at < L - 0.08) cuts.push(at);
+  }
+  cuts.push(L);
+  return cuts;
+}
+
+/** Zbývající výška skla prvního okna nad zdí, která začíná ve výšce `v0` nad patou. `eave` je okap nad patou. */
+export function arcadeWindowLeft(v0: number, eave: number): { left: number; full: number; rowTop: number } {
+  const floors = Math.max(1, Math.floor((eave - 3.3) / 3.3 + 0.503));
+  const fh = eave > 1.5 ? (eave - 3.3) / floors : 3.3;
+  const scale = 3.3 / Math.min(fh, 3.9);
+  const fl = v0 < 3.3 ? 0 : 1 + Math.floor((v0 - 3.3) / Math.max(fh, 1.4));
+  if (fl < 1) return { left: 1.9, full: 1.9, rowTop: v0 };
+  const base = 3.3 + (fl - 1) * fh;
+  const cy0 = (Math.max(v0, base) - base) * scale;
+  const glass0 = 0.85, glass1 = 2.75;
+  const left = Math.max(0, glass1 - Math.max(cy0, glass0)) / scale;
+  const full = (glass1 - glass0) / scale;
+  const rowTop = Math.max(v0 + 0.45, base + 3.45 / scale);
+  return { left, full, rowTop };
+}
+
+/** Poloviční šířka okna i s rámem a parapetem v shaderu fasády. */
+export const ARCADE_WINDOW_HALF = 0.88;
+
+/** Nejvyšší koruna podloubí pod oknem. `u0` a `u1` jsou metry od začátku hrany. */
+export function arcadeWindowCut(p: ArrayLike<number>, s: ArcadeSpan, base: number, heightAt: HeightAt | undefined, u0: number, u1: number): number {
+  const a = Math.max(s.t0, u0), b = Math.min(s.t1, u1);
+  if (b <= a) return arcadeFloorAt(p, s, (s.t0 + s.t1) / 2 - s.t0, base, heightAt) + ARCADE_H;
+  let top = base;
+  const steps = Math.max(1, Math.ceil((b - a) / 0.05));
+  for (let k = 0; k <= steps; k++) {
+    const u = a + (b - a) * k / steps;
+    top = Math.max(top, arcadeFloorAt(p, s, u - s.t0, base, heightAt) + ARCADE_H);
+  }
+  return top;
+}
+
+/** Hranice polí podloubí v metrech od začátku úseku, včetně 0 a délky. */
+export function arcadeBayBounds(L: number): number[] {
+  const { centers } = arcadeBays(L);
+  return [0, ...centers.slice(0, -1).map((c, k) => (c + centers[k + 1]) / 2), L];
+}
+
+/** Nejvyšší pata polí podloubí. Podle ní se hlídá, že se zvednuté podloubí vejde pod okap. */
+export function arcadeMaxFloor(p: ArrayLike<number>, s: ArcadeSpan, base: number, heightAt?: HeightAt): number {
+  if (!heightAt || arcadeSink(p, s, base, heightAt) <= ARCADE_SINK) return base;
+  let floor = base;
+  for (const c of arcadeBays(s.t1 - s.t0).centers) floor = Math.max(floor, arcadeFloorAt(p, s, c, base, heightAt));
+  return floor;
+}
+
+/** Podloubí se vejde pod okap a nechá světlost aspoň ARCADE_CLEAR. */
+export function arcadeFits(p: ArrayLike<number>, s: ArcadeSpan, base: number, eave: number, heightAt?: HeightAt): boolean {
+  if (!heightAt || arcadeSink(p, s, base, heightAt) <= ARCADE_SINK) return true;
+  const floor = arcadeMaxFloor(p, s, base, heightAt);
+  return floor + ARCADE_CLEAR <= eave - 0.05 && floor + ARCADE_H <= eave + 0.05;
+}
+
+/** Na hraně, kam se zvednuté podloubí nevejde, zůstane běžné průčelí. */
+export function fitBuildingArcades(info: { rec: { p: ArrayLike<number> }; base: number; top: number; streetHeight?: HeightAt; arcades?: ArcadeSpan[]; iprRoof?: { eave: number } }): void {
+  if (!info.arcades?.length || !info.streetHeight) return;
+  const eave = info.iprRoof?.eave ?? info.top;
+  info.arcades = info.arcades.filter((s) => arcadeFits(info.rec.p, s, info.base, eave, info.streetHeight));
 }
 
 /** Cesta podloubí kříží obrys domu napříč a otvor podloubí to místo nepokrývá. */

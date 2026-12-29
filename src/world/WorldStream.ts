@@ -1,8 +1,10 @@
+import { tileCacheMode } from '../data/dataPath';
 import { placeStationShelter } from './prubezna';
 import { withoutStationGates } from '../vehicles/stationGates';
 import { withoutTunnelParking } from './vysehradStreet';
 import type { RoofDetail } from './roofDetail';
 import { fitLetnaTile } from '../roads/letnaPortal';
+import { fitNarrowTile } from '../roads/narrowStreets';
 import { fitRingTile } from '../roads/ringPortals';
 import { fitKnownBuildings } from './knownBuildings';
 import type { HouseNumberPlate } from './houseNumberLayout';
@@ -15,6 +17,7 @@ import { curveTracks } from '../roads/trackCurve';
 import { squareFurniture } from '../city/squareFurniture';
 import type { BuildingInfo } from './Buildings';
 import { unpackArcades } from './arcades';
+import { sampleHeight } from './heightfield';
 import type { GeoArrays } from './buildingGeometry';
 import type { Rect } from './groundPaint';
 import type { FarWoods } from './farWoods';
@@ -530,7 +533,7 @@ export class WorldStream {
     const fallback = this.tiles.get(key);
     const td = performance.now();
     const data = this.withRoofHeights(decodeTile(m.bytes));
-    fitLetnaTile(data); fitRingTile(data);
+    fitLetnaTile(data); fitNarrowTile(data); fitRingTile(data);
     fitKnownBuildings(data.buildings);
     data.rails = curveTracks(data.rails); // stejné osy jako trať z workeru: podle nich vede trolej a jede tramvaj
     // mobiliář už umístil worker, který zná i koleje sousedních dlaždic (nezávisí na pořadí načítání)
@@ -548,7 +551,8 @@ export class WorldStream {
     data.fences = m.fences;
     data.gardenTrees = m.gardenTrees;
     this.stats.decodeMs += performance.now() - td;
-    const infos: BuildingInfo[] = data.buildings.map((rec, i) => ({ rec, base: m.infos[i * 2], top: m.infos[i * 2 + 1] }));
+    const streetHeight = (x: number, z: number) => sampleHeight(this.init.terrain, x, z);
+    const infos: BuildingInfo[] = data.buildings.map((rec, i) => ({ rec, base: m.infos[i * 2], top: m.infos[i * 2 + 1], streetHeight }));
     // podloubí spočítal worker spolu s geometrií (stejné úseky pro kolize)
     for (const i of m.flats ?? []) infos[i].flatTop = true;
     const tops = m.iprTops;
@@ -723,13 +727,13 @@ export class WorldStream {
     let pending = this.readTileCache.get(key);
     if (!pending) {
       const url = new URL(`world/${tileFile(tx, tz)}`, this.dataBaseUrl);
-      pending = fetch(url, { cache: 'force-cache' }).then((response) => {
+      pending = fetch(url, { cache: tileCacheMode(this.dataBaseUrl.href) }).then((response) => {
         if (!response.ok) throw new Error(`Museum source tile ${key} failed to load (HTTP ${response.status}).`);
         return response.arrayBuffer();
       }).then(unpackWorld).then(async (bytes) => {
         await this.roofHeights;
         const tile = decodeTile(bytes);
-        fitLetnaTile(tile); fitRingTile(tile);
+        fitLetnaTile(tile); fitNarrowTile(tile); fitRingTile(tile);
         fitKnownBuildings(tile.buildings);
         tile.rails = curveTracks(tile.rails);
         if (tile.tx !== tx || tile.tz !== tz) throw new Error(`Museum source tile ${key} contains tile ${tile.tx},${tile.tz}.`);

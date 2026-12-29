@@ -147,6 +147,8 @@ export const TOWERS: TowerSite[] = [
   // Pomník mistra Jana Husa: v OSM jen uzel sochy 8798184462 (height 8, min_height 4), žádná budova; rámec ve středu
   // uzlu, osa z podle schodů za pomníkem (cesta 405440205), w × d = rozměr podstavce (25 × 15,6 m)
   { key: 'hus', coarseShadow: true, name: 'Pomník mistra Jana Husa', c: [-12.52, -25.15], a: -0.327, w: 25, d: 15.6, ids: [], onGround: true },
+  { key: 'trinityColumn', name: 'Sloup Nejsvětější Trojice', ref: 94117986, c: [-1347.9, -89.3], a: 0, w: 7.8, d: 6.8,
+    ids: [94117986, 482512400, 482512402], onGround: true, noProxy: true },
   // Mariánský sloup: OSM má podstavec 815041625 (`building=yes`, height 0,5) s náhradní výškou 6–10 m a části 815041620
   // až 815041622, vznikal z nich bílý domek s okny. Všechny nahrazuje model v marianColumn.ts, −z čelem k Pařížské.
   { key: 'marianColumn', name: 'Mariánský sloup', ref: 815041625, c: [1.78, 14.70], a: -0.3176, w: 7.37, d: 7.65,

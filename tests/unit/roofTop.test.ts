@@ -1,6 +1,8 @@
 // Dům se známou kótou v ní vždy skončí (#1419): v detailu, v LOD, při chůzi a pro všechny vydané kóty.
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
+import { TUSCAN } from '../../src/world/tuscanPalace';
+import { ARCHBISHOP } from '../../src/world/archbishopPalace';
 import { decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
 import type { BuildingRec } from '../../src/data/types';
 import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport, facadeRoofHeight, type PlacedBuilding } from '../../src/world/buildingGeometry';
@@ -91,8 +93,26 @@ describe('výšky a sklon střech v celém městě', () => {
   // Vodorovné desky arkýřů hlídá castleModel.test.ts, měděnou půlstřechu pod znakem portico.test.ts.
   // Divadlo má jeden vlastní model s absolutními kótami. Výška z OSM tu pustí do výběru i dekorace.
   // Sklon jeho střech proto měříme přímo z pochozích trojúhelníků.
-  const skipGenericSlope = new Set([THEATRE, PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
+  // Arcibiskupský palác: nad výšku z OSM sahají svislé boky ozdob a štítu průčelí. Střecha se nemění.
+  // Toskánský palác: výběr podle výšky OSM zachytí 24 trojúhelníků dříků u obou portálů
+  // (89,45°). Sklon každé plochy střechy měříme přímo na pochozí geometrii.
+  const skipGenericSlope = new Set([TUSCAN, ARCHBISHOP, THEATRE, PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
     PORTICO, ...LADIES_TERRACES.map(([, , id]) => id)]);
+  it('Toskánský palác má nad oběma portály střechu bez strmých ploch', () => {
+    const rec = groups[group(TUSCAN)].find(r => r.id === TUSCAN)!;
+    const roof = buildWalkableRoofSupport(placed(rec))!;
+    expect(roof).toHaveLength(59 * 9);
+    expect(topOf(roof)).toBeCloseTo(rec.h, 2);
+    for (let i = 0; i < roof.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = roof.subarray(i, i + 9);
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cx - ax, vy = cy - ay, vz = cz - az;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const slope = Math.atan2(Math.hypot(nx, nz), Math.abs(ny)) * 180 / Math.PI;
+      expect(slope, `trojúhelník ${i / 9}`).toBeLessThanOrEqual(82);
+    }
+  });
+
   const steep = new Set<number>();
   const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);
   it.each(groups.map((_, i) => i))('žádný z domů s vydanou kótou není dál od skutečnosti než s výškou z OSM, díl %i', (part) => {

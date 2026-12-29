@@ -38,6 +38,7 @@ import { TramOverhead } from './tramOverhead';
 import { TROLLEY, boomRanges, boomsUp } from './trolleyWires';
 import { seatSections, TRAM_SEATS, type SeatPlan } from './tramSeat';
 import { JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
+import { ARTIC_FRONT_MID, ARTIC_JOINT, ARTIC_REAR_MID, ROAD_SEAT_FADE, ROAD_SEAT_REACH, fadeRoadSeat, roadSeat, roadUsesSections, seatRoad, type RoadSeat } from './roadSeat';
 import { Cruises } from './Cruises';
 import { StopProps } from './stopProps';
 import { FERRY_CLEARANCE, ferryDepartures, ferryShape } from './ferryDuty';
@@ -83,6 +84,17 @@ const FAR_EVERY = 4;
 const beyond = (a: { x: number; z: number }, p: { x: number; z: number }, r: number): boolean => Math.abs(a.x - p.x) > r || Math.abs(a.z - p.z) > r;
 /** jak dlouho začátek trasy v záběru počká na to, až se hráč odvrátí (s) */
 const START_WAIT = 30;
+
+/** Výchozí zastávka: u běžné linky začátek trasy, u linky 41 až za nájezdem. */
+export function watchedStartS(stopS0: number | undefined): number {
+  return stopS0 !== undefined && stopS0 > 1 ? stopS0 : 0;
+}
+
+/** Sledovaný vůz na výchozí zastávce smí po START_WAIT přijet i v záběru. */
+export function watchedStartReleased(s: number, startS: number, watchedFor: number, nearStart: boolean, startWait = START_WAIT): boolean {
+  const atStart = startS > 1 ? Math.abs(s - startS) < 1 : s < 1;
+  return atStart && watchedFor > startWait && nearStart;
+}
 
 export type { CarKind } from './transitMotion';
 /** vůz MHD pro provoz aut a chodce (roadBodies): střed a směr soupravy, kolej s čelem, zbývající stání (s) */
@@ -816,6 +828,18 @@ export class Transit {
   private bodyOf = new Map<THREE.Object3D, { batch: ColorBatch; id: number; near: number; far?: number; g: [number, number]; parts?: number[]; split?: [number[], number[]] }>();
   /** články karoserií v dávce (LOD0 a LOD1) pro vozy v oblouku */
   private splitGeo = new Map<BodyGeo, [number[], number[]]>();
+  /** kloubový autobus a trolejbus: přední článek po kloub, zadní od kloubu */
+  private static readonly ROAD_PLAN: SeatPlan = { half: 8.9, jacobs: false, sections: [
+    { z0: -2, z1: 8.9, bogies: [6.2, 0.4] }, { z0: -8.9, z1: -2, bogies: [-6.2] },
+  ] };
+  private splitRoad(geo: BodyGeo): [number[], number[]] {
+    let ids = this.splitGeo.get(geo);
+    if (!ids) {
+      const make = (g: THREE.BufferGeometry) => splitBody(g, Transit.ROAD_PLAN, JOINT).map((part) => { const id = this.bodies.addGeometry(part); part.dispose(); return id; });
+      this.splitGeo.set(geo, ids = [make(geo.lod0), make(geo.lod1)]);
+    }
+    return ids;
+  }
   private splitOf(geo: BodyGeo, plan: SeatPlan): [number[], number[]] {
     let ids = this.splitGeo.get(geo);
     if (!ids) {
@@ -839,7 +863,7 @@ export class Transit {
       if (up === !!car.booms) continue;
       car.booms = up;
       const b = this.bodyOf.get(car.mesh), geo = up ? this.trolleyGeo : this.trolleyDownGeo;
-      if (b) b.g = [this.geoId(b.batch, geo.lod0), this.geoId(b.batch, geo.lod1)];
+      if (b) { b.g = [this.geoId(b.batch, geo.lod0), this.geoId(b.batch, geo.lod1)]; b.split = this.splitRoad(geo); }
     }
   }
 
@@ -876,6 +900,7 @@ export class Transit {
     }
     if (kind !== 'train') {
       const length = (kind === 'trolleybus' || longBus) ? 17.8 : kind === 'ferry' ? 4 : 12;
+      if (kind === 'trolleybus' || longBus) this.bodyOf.get(mesh)!.split = this.splitRoad(geo);
       return { mesh, length, partLen: length, gap: 0 };
     }
     const extra: THREE.Object3D[] = [];
@@ -985,8 +1010,10 @@ export class Transit {
       const v = vis && node.visible;
       const fine = !!ultra && !!node.userData.funicularDoors && ultra.funicular(node, v && node.position.distanceToSquared(cam) < 90 * 90);
       const shell = v && (fine || !!ultra?.draws(node)), bent = v && !shell && !!split && !!seatOf(node)?.bent;
-      batch.setVisible(id, v && !shell && !bent);
-      if (!bent && body.parts) for (const p of body.parts) batch.setVisible(p, false);
+      const road = v && !shell && !bent ? node.userData.roadSeat as RoadSeat | undefined : undefined;
+      const artic = !!road?.artic && !!split;
+      batch.setVisible(id, v && !shell && !bent && !artic);
+      if (!bent && !artic && body.parts) for (const p of body.parts) batch.setVisible(p, false);
       node.userData.detailedBody = false;
       if (!v) continue;
       node.updateMatrix();
@@ -998,6 +1025,7 @@ export class Transit {
       if (!ride && this.ridePlaces && node.userData.rideCabin === this.ridePlaces) node.userData.rideCabin = this.ridePlaces = null;
       const inside = ride ? this.rideBody(node, batch) : null;
       if (bent) this.drawSections(body.parts ??= split[0].map((g0) => batch.addInstance(g0)), inside?.parts ?? split[node.userData.detailedBody ? 0 : 1], node);
+      else if (artic && road && split) this.drawRoadSections(body.parts ??= split[0].map((g0) => batch.addInstance(g0)), split[node.userData.detailedBody ? 0 : 1], road);
       else batch.setGeometry(id, inside?.id ?? farBody ?? g[node.userData.detailedBody ? 0 : 1]);
       const sign = node.children[0];
       if (sign) {
@@ -1019,6 +1047,24 @@ export class Transit {
     });
   }
   private readonly sectionAt = new THREE.Matrix4();
+  private readonly roadEuler = new THREE.Euler();
+  private readonly roadQuat = new THREE.Quaternion();
+  private readonly roadScale = new THREE.Vector3(1, 1, 1);
+  private readonly roadPos = new THREE.Vector3();
+  private readonly roadLamp = { x: 0, y: 0, z: 0 };
+
+  /** články kloubového autobusu: každý má vlastní výšku a sklon, bez nové matice ve snímku */
+  private drawRoadSections(parts: readonly number[], geometry: readonly number[], seat: RoadSeat): void {
+    for (let i = 0; i < parts.length; i++) {
+      const p = seat.sections[i];
+      this.roadEuler.set(p.pitch, p.h, 0, 'YXZ');
+      this.roadQuat.setFromEuler(this.roadEuler);
+      this.sectionAt.compose(this.roadPos.set(p.x, p.y, p.z), this.roadQuat, this.roadScale);
+      this.bodies.setMatrix(parts[i], this.sectionAt);
+      this.bodies.setGeometry(parts[i], geometry[i]);
+      this.bodies.setVisible(parts[i], true);
+    }
+  }
 
   /** cedule linky je dítětem celého vozu, v oblouku ale patří na čelo prvního článku */
   private signOnSection(sign: THREE.Object3D, node: THREE.Object3D, bent: boolean): void {
@@ -1195,11 +1241,13 @@ export class Transit {
     car.historicRunStart = trip.departure;
     if (newRun) { car.late = 0; this.spacing.remove(car); }
     // za vozem před sebou počká a ztrátu pak pomalu dohání
-    let late = Math.max(0, (car.late ?? 0) - dt * 0.1);
+    // Při zastavených hodinách nesmí čekání posunout vůz před začátek spoje.
+    const delay = Math.min(trip.elapsed, car.late ?? 0);
+    let late = Math.max(0, delay - dt * 0.1);
     let state = line41Position(car.line.stopS, trip.elapsed - late);
     if (state && !this.spacing.has(car)) car.s = state.s;
     const waits = this.spacing.has(car) ? state && state.s > Math.max(car.s, this.spacing.hold(car)) : !this.spacing.free(car) || this.watchedEntry(car, dt);
-    if (waits) { late = (car.late ?? 0) + dt; state = line41Position(car.line.stopS, trip.elapsed - late); }
+    if (waits) { late = Math.min(trip.elapsed, delay + dt); state = line41Position(car.line.stopS, trip.elapsed - late); }
     car.late = late;
     if (waits && !this.spacing.has(car)) { this.hide(car); return; }
     // okružní jízda přes zavřenou trať závodu se nejede
@@ -1499,7 +1547,11 @@ export class Transit {
   private watchedEntry(car: Car, dt: number): boolean {
     if (this.filling || !this.carSeen(car)) { car.watchedFor = 0; return false; }
     car.watchedFor = (car.watchedFor ?? 0) + dt;
-    return !(car.s < 1 && car.watchedFor > START_WAIT && car.line.track.within(0, this.focus.x, this.focus.z, 60));
+    const startS = car.line.historic ? watchedStartS(car.line.stopS[0]) : 0;
+    const atStart = car.line.historic
+      ? watchedStartReleased(car.s, startS, car.watchedFor, car.line.track.within(startS, this.focus.x, this.focus.z, 60))
+      : car.s < 1 && car.watchedFor > START_WAIT && car.line.track.within(0, this.focus.x, this.focus.z, 60);
+    return !atStart;
   }
 
   /** je vůz v dohledu hráče? */
@@ -1555,6 +1607,8 @@ export class Transit {
     const i = this.cars.indexOf(car);
     if (i >= 0) this.cars.splice(i, 1);
   }
+
+  private readonly roadHeight = (x: number, z: number, near: number) => this.floorAt(x, z, near);
 
   /** podlaha pro vozidlo poblíž výšky `near`; nad korytem jede vždy po mostě, zaplavená ulice pod mostem korytem není */
   private floorAt(x: number, z: number, near: number): number {
@@ -1621,6 +1675,27 @@ export class Transit {
       }
       if (car.kind === 'tram') {
         this.seatTram(mesh, car.historic ? TRAM_SEATS[k ? 'historicTrailer' : 'historicMotor'] : TRAM_SEATS[car.tram ?? 'articulated'], track, sMid, heading);
+        offset += partLen + gap;
+        continue;
+      }
+      if (car.kind === 'bus' || car.kind === 'trolleybus') {
+        const cam = this.ctx.camera.position;
+        const dist = Math.hypot(mesh.position.x - cam.x, mesh.position.z - cam.z);
+        if (dist < ROAD_SEAT_REACH) {
+          const artic = car.partLen > 13;
+          const sections = roadUsesSections(artic, car === this.riding, ultraMode.active);
+          const seat = (mesh.userData.roadSeat as RoadSeat | undefined) ?? (mesh.userData.roadSeat = roadSeat(artic, !sections && artic));
+          seat.artic = sections;
+          seat.rigid = !sections && artic;
+          seatRoad(seat, mesh.position.x, gy, mesh.position.z, heading, this.roadHeight);
+          const fade = dist <= ROAD_SEAT_FADE ? 1 : (ROAD_SEAT_REACH - dist) / (ROAD_SEAT_REACH - ROAD_SEAT_FADE);
+          fadeRoadSeat(seat, fade, mesh.position.x, gy, mesh.position.z, heading);
+          mesh.position.y = seat.sections[0].y - Math.sin(seat.sections[0].pitch) * (sections ? -ARTIC_FRONT_MID : 0);
+          mesh.rotation.set(seat.sections[0].pitch, heading, 0, 'YXZ');
+        } else {
+          mesh.userData.roadSeat = undefined;
+          mesh.rotation.set(0, heading, 0);
+        }
         offset += partLen + gap;
         continue;
       }
@@ -1711,8 +1786,19 @@ export class Transit {
       }
       // vlak bez vlastních koncových světel má stejná svítidla na obou koncích
       spot ??= { x: 0.85, y: 1.15, z: (end === 'head' ? 1 : -1) * (car.partLen / 2 + 1) };
-      node.updateMatrix();
-      const b = lampBeam(spot, as, fine?.matrix ?? m.copy(node.matrix), node.position.y, slope(node.position.x, node.position.y, node.position.z, node.rotation.y), brake);
+      const road = end === 'tail' ? car.mesh.userData.roadSeat as RoadSeat | undefined : undefined;
+      if (road?.artic) {
+        const rear = road.sections[1];
+        this.roadEuler.set(rear.pitch, rear.h, 0, 'YXZ');
+        this.roadQuat.setFromEuler(this.roadEuler);
+        m.compose(this.roadPos.set(rear.x, rear.y, rear.z), this.roadQuat, this.roadScale);
+        this.roadLamp.x = spot.x; this.roadLamp.y = spot.y; this.roadLamp.z = spot.z - ARTIC_REAR_MID;
+        spot = this.roadLamp;
+      } else {
+        node.updateMatrix();
+        m.copy(node.matrix);
+      }
+      const b = lampBeam(spot, as, fine?.matrix ?? m, road?.artic ? road.sections[1].y : node.position.y, slope(node.position.x, node.position.y, node.position.z, node.rotation.y), brake);
       b.wide = car.kind === 'bus' || car.kind === 'trolleybus';
       add(b);
     }
@@ -2313,6 +2399,15 @@ export class Transit {
       const place: RideCabin = (index, seed, standing, out) => {
         const { x, z } = seats[(index * 7 + seed) % seats.length];
         const px = standing ? Math.sign(x) * 0.22 : x, pz = z + (standing ? 0.4 : RIDE_SEAT.ahead);
+        const road = node.userData.roadSeat as RoadSeat | undefined;
+        if (road?.artic && pz < ARTIC_JOINT) {
+          const rear = road.sections[1];
+          this.roadEuler.set(rear.pitch, rear.h, 0, 'YXZ');
+          this.roadQuat.setFromEuler(this.roadEuler);
+          this.sectionAt.compose(this.roadPos.set(rear.x, rear.y, rear.z), this.roadQuat, this.roadScale);
+          out.set(px, s.floor, pz - ARTIC_REAR_MID).applyMatrix4(this.sectionAt);
+          return rear.h;
+        }
         node.localToWorld(out.set(px, s.floor, pz));
         return seatOf(node)?.place(px, pz, out) ?? node.rotation.y;
       };
@@ -2337,7 +2432,7 @@ export class Transit {
   /** bod na koleji (vlak v tunelu je skrytý) */
   private trackPos(car: Car): THREE.Vector3 {
     const [x, z] = car.line.track.sample(car.s - TRAIN_CAR / 2);
-    return this.tmp.set(x, this.ctx.collision.groundAt(x, z).y, z);
+    return this.tmp.set(x, this.ctx.collision.groundAt(x, z, car.placed ? car.y : undefined).y, z);
   }
 
   /** Dveře nejblíž bodu na zemi u vozu a směr ven; null u vozů bez dveří nebo když je hráč jinde u soupravy. */

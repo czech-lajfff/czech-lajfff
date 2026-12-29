@@ -10,6 +10,8 @@ overeno: 2026-12-28
 
 Kvalitu změníš v **Esc → Nastavení → Grafika**. Vybíráš ze čtyř náhledů stejného místa. Změna se projeví hned, bez obnovení stránky.
 
+Srovnání grafiky
+
 
 
 ## Která je pro tebe

@@ -189,10 +189,15 @@ describe('podrobné postavy', () => {
     }
     for (const kind of RIDES) for (const g of gaps(rideSeats(rideSpec(kind)).map(({ x, z }) => ({ x, y: 0, z })))) expect(g, kind).toBeGreaterThan(0.86 - 1e-6);
   });
-  it.each(BODIES.map((b, body) => [b.id, body] as const))('%s: v létě i v zimě na obou krajích výšky', async (_id, body) => {
-    const child = BODIES[body].kind === 'child', cuts = [...new Set(BODIES[body].cuts.filter((c) => c <= CUT.COAT_WINTER))].filter((c) => c === CUT.CASUAL || c === CUT.SKIRT || c === CUT.JACKET_WINTER || c === CUT.COAT_WINTER);
-    let n = 0;
-    for (const cut of cuts) for (const k of BODIES[body].scale) for (const kind of ['coach', 'metro'] as const) {
+  const outfits = BODIES.flatMap((b, body) => {
+    const cuts = [...new Set(b.cuts.filter((c) => c <= CUT.COAT_WINTER))].filter((c) => c === CUT.CASUAL || c === CUT.SKIRT || c === CUT.JACKET_WINTER || c === CUT.COAT_WINTER);
+    return cuts.map((cut, i) => ({ id: b.id, body, cut, offset: i * b.scale.length * 2 }));
+  });
+  it.each(outfits)('$id: střih $cut na obou krajích výšky', async ({ body, cut, offset }) => {
+    const child = BODIES[body].kind === 'child';
+    // Cyklus póz i šířka těla pokračují od stejného místa jako v průchodu všemi střihy.
+    let n = offset;
+    for (const k of BODIES[body].scale) for (const kind of ['coach', 'metro'] as const) {
       const style = STYLES[n++ % STYLES.length];
       const r = await sitDown(body, cut, k, kind, style, n % 3 ? 1 : 0), tag = `střih ${cut} × ${k} ${kind} ${style}: ${JSON.stringify(r)}`;
       expect(r.back, tag).toBeLessThan(0.01);

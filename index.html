@@ -22,14 +22,14 @@
             var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
             var first = '';
             for (var i = 0; i < list.length; i++) if (list[i]) { first = list[i]; break; }
-            lang = /^(cs|sk)/i.test(first) ? 'cs' : 'en';
+            lang = !first || /^(cs|sk)/i.test(first) ? 'cs' : 'en';
           }
           var messages = JSON.parse(document.getElementById('failure-texts').textContent);
           var buttons = document.querySelectorAll('#lang-switch [data-lang]');
           function render() {
             function t(key) { return messages[lang][key]; }
             document.documentElement.lang = lang;
-            text.textContent = t('ui.load.moduleFailed');
+            text.textContent = t(failed ? 'ui.load.moduleFailed' : 'ui.loading');
             retry.textContent = t('ui.load.retry');
             document.querySelector('#loading .sub').textContent = t('ui.tagline');
             document.querySelectorAll('#loading [data-i18n-html]').forEach(function (el) {
@@ -42,6 +42,8 @@
               button.setAttribute('aria-pressed', String(active));
             });
           }
+          render();
+          if (!failed) return true;
           buttons.forEach(function (button) {
             button.onclick = function () {
               lang = button.dataset.lang;
@@ -51,7 +53,6 @@
               history.replaceState(history.state, '', url.href);
             };
           });
-          render();
           var start = document.getElementById('start-btn');
           if (start) start.classList.add('hidden');
           retry.disabled = false;
@@ -60,6 +61,10 @@
           if (document.activeElement === document.body) retry.focus();
           return true;
         }
+        // Po načtení značek, ještě před spuštěním modulů. Posluchač chyb musí být v hlavičce.
+        document.addEventListener('loading-ready', function () {
+          try { show(); } catch (e) { /* Ponech statický úvod. Hlavní modul má vlastní překlady. */ }
+        }, { once: true });
         function fail() {
           if (failed) return;
           failed = true;
@@ -127,7 +132,11 @@
           <small id="hud-wanted-state"></small>
         </div>
       </div>
-      <canvas id="minimap" width="220" height="220"></canvas>
+      <div id="mini-frame">
+        <canvas id="minimap" width="220" height="220"></canvas>
+        <div id="hud-place" hidden></div>
+        <button type="button" id="mini-zoom" data-i18n-aria="hud.miniZoom"></button>
+      </div>
       <div id="hud-speedometer" class="hidden" data-i18n-aria="hud.speedometer">
         <div class="hud-speed-readout"><span id="hud-speed"></span><span id="hud-speed-unit" data-i18n="hud.speedUnit"></span></div>
         <div id="hud-speed-limit" class="hidden">
@@ -135,7 +144,6 @@
           <span id="hud-speed-limit-label" data-i18n="hud.speedLimit"></span>
         </div>
       </div>
-      <div id="hud-place" aria-hidden="true" hidden></div>
       <section id="hud-ride" hidden>
         <div id="hud-ride-line"></div>
         <div id="hud-ride-to"></div>
@@ -181,7 +189,7 @@
     <div id="loading">
       <div class="loading-inner">
         <h1>Czech LajFFF</h1>
-        <p class="sub" data-i18n="ui.tagline">Virtuální simulace Česka. Začínáme Prahou.</p>
+        <p class="sub" data-i18n="ui.tagline"></p>
         <noscript>
           <p>Simulace potřebuje JavaScript a WebGL 2. Zapni JavaScript a načti stránku znovu. <a href="https://czech-lajfff.rhiz3k.dev/">Web projektu</a></p>
           <p lang="en">The simulation needs JavaScript and WebGL 2. Turn on JavaScript and reload the page. <a href="https://czech-lajfff.rhiz3k.dev/en/">Project website</a></p>
@@ -198,6 +206,7 @@
         <p class="credits"><span data-i18n-html="ui.credits">Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL) · GTFS a rozpis přívozů © <a href="https://pid.cz/o-systemu/opendata/" target="_blank" rel="noopener">ROPID / PID</a> (CC BY 4.0, upraveno) · Terén (DMR 5G) a zahrady (RÚIAN, 2026) © ČÚZK (CC BY 4.0, upraveno), okolí Copernicus DEM © DLR / Airbus · Krajinný pokryv © ESA WorldCover 2021 (CC BY 4.0) · Počasí © <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Výšky budov: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · 3D střechy a vybrané mosty v Praze: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Stromy v zahradách: <a href="https://www.arcgis.com/home/item.html?id=a6120ef1652e4df2b1202c1a8ad4e0c7" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Poloha a přístup ke Skateparku Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> · Historické průtoky Vltavy © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">ČHMÚ</a> (CC BY 4.0) · Zakázané prostory pro drony: Úřad pro civilní letectví (zjednodušeno)<br>Czech LajFFF není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.</span> · <span data-i18n-html="ui.outdoorFitnessCredits">Venkovní posilovny: polohy © přispěvatelé OpenStreetMap (ODbL); vybavení podle přehledů <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prahy 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prahy 2</a> a <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Přibližná poloha u hřiště U Draka: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.</span></p>
       </div>
     </div>
+    <script>document.dispatchEvent(new Event('loading-ready'));</script>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

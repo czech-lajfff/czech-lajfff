@@ -196,7 +196,7 @@ export class SettingsMenu {
     const restore = rememberFocus(this.el);
     const scroll = this.el.querySelector('.set-body')?.scrollTop ?? 0;
     const s = this.get();
-    const toggle = (key: 'largeText' | 'muted' | 'cameraShots' | 'reducedMotion' | 'reduceFatigueEffects' | 'soundCaptions' | 'streetFights' | 'hudFull' | 'showFps' | 'autoResolution' | 'autoQuality', label: TKey) => `<label class="set-row"><span>${t(label)}</span><input type="checkbox" data-toggle="${key}" ${s[key] ? 'checked' : ''}></label>`;
+    const toggle = (key: 'largeText' | 'muted' | 'cameraShots' | 'reducedMotion' | 'reduceFatigueEffects' | 'soundCaptions' | 'streetFights' | 'streetAlways' | 'hudFull' | 'showFps' | 'autoResolution' | 'autoQuality', label: TKey) => `<label class="set-row"><span>${t(label)}</span><input type="checkbox" data-toggle="${key}" ${s[key] ? 'checked' : ''}></label>`;
     const slider = (sl: Slider) => `<label class="set-row"><span>${t(sl.label)}${optionDemand(sl.key)}</span>
       <input type="range" data-k="${sl.key}" min="${sl.min}" max="${sl.max}" step="${sl.step}" value="${s[sl.key]}">
       <output data-out="${sl.key}">${sl.fmt(s[sl.key])}</output></label>`;
@@ -300,6 +300,7 @@ export class SettingsMenu {
         ${toggle('reducedMotion', 'set.reduced')}
         ${toggle('reduceFatigueEffects', 'set.reduceFatigueEffects')}
         ${toggle('hudFull', 'set.hudFull')}
+        ${toggle('streetAlways', 'set.streetAlways')}
       </section>
       </div>
       <nav class="set-nav" aria-label="${t('set.sections')}"></nav>

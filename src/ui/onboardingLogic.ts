@@ -7,7 +7,7 @@ import { isNightPeriod, metroOpen } from '../transit/schedule';
 import type { TripState, TripStepId } from '../activities/tripLogic';
 
 /** Orloj je na začátku přímo v záběru, proto jde fotka hned za ovládáním. */
-export const ONBOARDING_STEPS = ['controls', 'photo', 'phone', 'trip', 'ticket', 'bridge', 'save'] as const;
+export const ONBOARDING_STEPS = ['controls', 'photo', 'phone', 'trip', 'ticket', 'bridge', 'tram', 'save'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** Krok průvodce splněný krokem Výletu po Praze (odměny a navigaci řeší Trip). */
@@ -15,6 +15,7 @@ export const ONBOARDING_TRIP_STEPS: Readonly<Partial<Record<OnboardingStep, Trip
   ticket: 'ticket',
   photo: 'orloj',
   bridge: 'bridge',
+  tram: 'tram',
 };
 
 export interface OnboardingState {
@@ -51,6 +52,8 @@ export function sanitizeOnboarding(raw: unknown): OnboardingState {
   const present = new Set<string>(
     Array.isArray(source.done) ? source.done.filter((step): step is string => typeof step === 'string') : [],
   );
+  // Dřívější průvodce končil po mostě. Hotovou nápovědu už znovu neotvíráme.
+  if (ONBOARDING_STEPS.every(step => step === 'tram' || present.has(step))) present.add('tram');
   return { v: 1, skipped, done: ONBOARDING_STEPS.filter(step => present.has(step)) };
 }
 
@@ -71,7 +74,10 @@ export function advanceOnboarding(state: OnboardingState, facts: OnboardingFacts
   for (const [step, tripStep] of Object.entries(ONBOARDING_TRIP_STEPS) as [OnboardingStep, TripStepId][]) {
     if (facts.trip.done.includes(tripStep)) done.add(step);
   }
-  if (facts.saved || facts.trip.done.includes('save')) done.add('save');
+  // Výlet uchová i dřívější uložení. Bez jízdy by se takový stav při načtení
+  // nedal odlišit od dokončeného průvodce ve starých pozicích.
+  if (!done.has('tram')) done.delete('save');
+  else if (facts.saved || facts.trip.done.includes('save')) done.add('save');
   const next = ONBOARDING_STEPS.filter(step => done.has(step));
   if (next.length === state.done.length && next.every((step, i) => step === state.done[i])) return state;
   return { ...state, done: next };

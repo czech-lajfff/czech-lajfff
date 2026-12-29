@@ -8,6 +8,8 @@ const ID = new Set(ids);
 // Obě jsou průchozí obchodní pasáže s tunnel=building_passage.
 ID.add(50046085);
 ID.add(31573711);
+// Západní průchod Arcibiskupského paláce. Jen úsek chodníku mezi hranami 13 a 15.
+ID.add(170330460);
 /**
  * `covered=arcade` v OSM, ale ve skutečnosti chodba za plným průčelím: palác Pachtů z Rájova má do Celetné okna s mřížemi
  * a vstupy jen na koncích domu.

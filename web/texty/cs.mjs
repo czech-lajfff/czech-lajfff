@@ -1,5 +1,6 @@
 // České texty webu. Název, podtitul, autor a adresy doplní sestavit.mjs z nastaveni.json ({{…}}).
 export default {
+  grafikaUrl: '/srovnani-grafiky/', grafika: 'Srovnání grafiky',
   jazyk: 'cs', locale: 'cs_CZ', koren: '/', soukromiUrl: '/soukromi/', dokumentaceUrl: '/dokumentace/', novinkyUrl: '/novinky/', stavUrl: '/stav/', podobneUrl: '/podobne-projekty/',
   titulek: '{{nazev}}: virtuální simulace Česka',
   popis: 'Virtuální simulace Česka v prohlížeči na skutečné mapě. Začíná v Praze: tramvaje podle jízdních řádů, skutečný čas i počasí. Raná alfa zdarma a bez účtu.',

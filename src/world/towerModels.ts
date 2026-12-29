@@ -71,6 +71,7 @@ import { pannaMarieSnezna } from './pannaMarieSnezna';
 import { brevnovMargaret } from './brevnovMargaret';
 import { emauzy } from './emauzy';
 import { stUrsula } from './stUrsula';
+import { trinityColumn } from './trinityColumn';
 import { marianColumn } from './marianColumn';
 import { townHall } from './townHall';
 import { stoneBell } from './stoneBell';
@@ -572,6 +573,7 @@ export const TOWER_MODELS: Record<string, (k: TowerKit) => void> = {
   zofin,
   stGeorge, jindrisskaTower,
   marianColumn,
+  trinityColumn,
 };
 
 /**

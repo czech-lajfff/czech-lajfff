@@ -254,6 +254,11 @@ export function energyDrainEnabled(mode: GameMode, godMode = false): boolean {
   return !godMode && modeRules[mode].energyDrain;
 }
 
+/** Dopočet Auto Life po načtení: God má základní gameMode real-life, Pérák a Sporty ne. */
+export function autoCatchUpAllowed(mode: GameMode, heroTrial = false): boolean {
+  return !heroTrial && modeRules[mode].autoLife;
+}
+
 /** Povodeň spuštěná z telefonu dočasně přebírá pravidla, původní slot zůstává stejný. */
 export function sessionRules(base: GameMode, god: boolean, hero: boolean, flood: boolean): ModeRules {
   return modeRules[flood ? 'flood' : god ? 'god' : hero ? 'hero' : base];

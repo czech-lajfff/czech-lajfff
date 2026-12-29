@@ -38,9 +38,23 @@ const trackTriangles = (geo: (RoadGeo | null)[]): number[][] => geo.flatMap((q) 
 });
 /** nejvyšší místo pásu trati v bodě */
 function trackTop(tris: number[][]): (x: number, z: number) => number {
+  // Pro každý vzorek boku stačí pásy kolejí v jeho buňce. Přesah 30 cm
+  // odpovídá původnímu filtru obálky, přesný výpočet výšky zůstává stejný.
+  const cell = (v: number) => Math.floor(v / 16);
+  const cells = new Map<string, number[][]>();
+  for (const t of tris) {
+    const minX = cell(Math.min(t[0], t[3], t[6]) - 0.3), maxX = cell(Math.max(t[0], t[3], t[6]) + 0.3);
+    const minZ = cell(Math.min(t[2], t[5], t[8]) - 0.3), maxZ = cell(Math.max(t[2], t[5], t[8]) + 0.3);
+    for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+      const key = `${x},${z}`;
+      let list = cells.get(key);
+      if (!list) cells.set(key, list = []);
+      list.push(t);
+    }
+  }
   return (x, z) => {
     let best = -Infinity;
-    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of tris) {
+    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of cells.get(`${cell(x)},${cell(z)}`) ?? []) {
       if (Math.min(ax, bx, cx) > x + 0.3 || Math.max(ax, bx, cx) < x - 0.3 || Math.min(az, bz, cz) > z + 0.3 || Math.max(az, bz, cz) < z - 0.3) continue;
       const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), u = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / d, v = ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / d;
       if (u > -0.05 && v > -0.05 && u + v < 1.05) best = Math.max(best, ay + u * (by - ay) + v * (cy - ay));
@@ -205,6 +219,8 @@ describe('geometrie ostrůvku', () => {
 describe('skutečná data Prahy', () => {
   // Obě kontroly čtou stejné silnice a uhlazené koleje.
   const tiles = new Map<string, TileData>();
+  let roadData: ReturnType<typeof readRoads> | undefined;
+  const cityRoads = () => roadData ??= readRoads();
   function cityTiles() {
     if (tiles.size) return tiles;
     for (const f of readdirSync('public/data/world')) {
@@ -218,7 +234,7 @@ describe('skutečná data Prahy', () => {
     // Mapa výšek pro nohy chodců je samostatný výstup až z hotové geometrie. Tady měříme jen její průmět do x,z.
     const map = vi.spyOn(footing, 'footingMap').mockReturnValue(null);
     onTestFinished(() => { map.mockRestore(); });
-    const terrain = decodeTerrain(readFileSync('public/data/terrain.bin')), index = new RoadIndex(readRoads());
+    const terrain = decodeTerrain(readFileSync('public/data/terrain.bin')), index = new RoadIndex(cityRoads());
     fitStartTerrain(terrain, decodeBase(readFileSync('public/data/world/base.bin'))); levelStreetGround(terrain); // zem jako ve hře
     const transit = JSON.parse(readFileSync('public/data/transit.json', 'utf8')) as TransitData;
     index.busStops = transit.routes.filter((r) => r.mode === 'bus').flatMap((r) => r.variants.flatMap((v) => v.stops));
@@ -270,7 +286,7 @@ describe('skutečná data Prahy', () => {
 
   it('trasy chodců podél silnic i plochy chodníků na mostech jsou mimo průjezd', async () => {
     const buf = readFileSync('public/data/world/base.bin'), base = decodeBase(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) as ArrayBuffer);
-    const tram = new TramClearance([]), ways = readRoads().ways, flags = new Map([...ways.id].map((id, i) => [id, ways.flags[i]]));
+    const tram = new TramClearance([]), ways = cityRoads().ways, flags = new Map([...ways.id].map((id, i) => [id, ways.flags[i]]));
     const roads = [...base.bridges], rails: TileData['rails'] = [...base.bridgeRails];
     for (const [key, t] of cityTiles()) {
       await setImmediate();
@@ -281,8 +297,8 @@ describe('skutečná data Prahy', () => {
     let walked = 0, bad = 0, before = 0;
     const spots: string[] = [];
     let sections = 0;
-    for (const r of roads) if (SIDEWALK_ROADS.has(r.t) && !r.tunnel) for (const side of [1, -1] as const) {
-      if (++sections % 512 === 0) await setImmediate();
+    for (const r of roads) if (SIDEWALK_ROADS.has(r.t) && !r.tunnel) {
+      if (++sections % 256 === 0) await setImmediate();
       const bridge = !!r.bridge, axes = bridge ? deck : ground, want = bridge ? bridgeWalker(r.w).walk : r.w / 2 + 1.1;
       // jen ulice u kolejí
       let near = false;
@@ -298,13 +314,15 @@ describe('skutečná data Prahy', () => {
         }
         return n;
       };
-      const runs = offsetRuns(r.p, side, 5, (cx, cz, nx, nz) => walkerSpot(tram, r, bridge, !!((flags.get(r.id) ?? 0) & 1), want, cx, cz, nx, nz), 10, (ax, az, bx, bz) => walkerClear(tram, bridge, ax, az, bx, bz));
-      before += hits(offsetRuns(r.p, side, 5, () => want)); bad += hits(runs, spots);
-      for (const p of runs) walked += p.length / 2;
+      for (const side of [1, -1] as const) {
+        const runs = offsetRuns(r.p, side, 5, (cx, cz, nx, nz) => walkerSpot(tram, r, bridge, !!((flags.get(r.id) ?? 0) & 1), want, cx, cz, nx, nz), 10, (ax, az, bx, bz) => walkerClear(tram, bridge, ax, az, bx, bz));
+        before += hits(offsetRuns(r.p, side, 5, () => want)); bad += hits(runs, spots);
+        for (const p of runs) walked += p.length / 2;
+      }
     }
     // chodník na mostě je vlastní cesta z OSM; příčné přechody přes koleje se nepočítají
-    const crosses = (r: { p: ArrayLike<number> }) => rails.some((q) => {
-      if (!q.bridge) return false;
+    const bridgeRails = rails.filter((q) => q.bridge);
+    const crosses = (r: { p: ArrayLike<number> }) => bridgeRails.some((q) => {
       const side = (ax: number, az: number, bx: number, bz: number, x: number, z: number) => Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
       for (let i = 2; i < r.p.length; i += 2) for (let k = 2; k < q.p.length; k += 2) {
         const a = [r.p[i - 2], r.p[i - 1], r.p[i], r.p[i + 1]] as const, b = [q.p[k - 2], q.p[k - 1], q.p[k], q.p[k + 1]] as const;

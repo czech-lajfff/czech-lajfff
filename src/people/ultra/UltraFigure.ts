@@ -20,7 +20,7 @@ import { mergeParts } from './ultraMerge';
 import { ShadeMesh, shadePart, simplify, type ShadePart } from './ultraShade';
 import { hoodiePart, hoodieSteps } from './ultraHoodie';
 import { robeMesh } from './ultraRobe';
-import { isLight, LIGHT, LIGHT_BODIES, beardGeometry, beardSteps, edgedHair, farFurGeometry, furSteps, hairySkinSteps, looseHairSteps, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
+import { isLight, LIGHT, LIGHT_BODIES, beardGeometry, beardSteps, edgedHairSteps, farFurGeometry, furSteps, hairySkinSteps, looseHairSteps, loadUltraBody, loadUltraTexture, maskedGeometry, maskedSteps, skinAboveShoe, trimmedSteps, type TankCut, type UltraBodyData, type UltraPart } from './ultraAssets';
 import { garmentMask, ultraHairColor, ultraOutfit, type Garment, type UltraOutfit } from './ultraLook';
 import { CASTLE_COLORS, blankNormal, clothMaterial, fadeMaterial, featureMaterial, frontGap, lapelTip, guardMaterial, hairMaterial, hangDepth, seatDepth, shellMaterial, skinMaterial, tankDepth, trimMaterial, type SkirtLegs, type WearCut, type Bands, type BeardCut, type ClothStyle } from './ultraMaterials';
 import { beltHeight, UltraGearMeshes } from './ultraGear';
@@ -216,7 +216,7 @@ function shapes({ outfit: o, body }: Loaded, dims: AvatarDims, look: UltraLookIn
   const covered = (mask & garmentMask(['cap', 'hat'])) !== 0 || look.gear?.head !== undefined || look.gear?.castle !== undefined, fur = FUR.has(`hair-${o.hair}`), pulled = !covered && hairTexture(o.hair) === 'hair-ponytail', loose = !covered && (o.hair === 'long' || o.hair === 'bob');
   const steps = function* (name: string, part: UltraPart, hide: number): Generator<void, THREE.BufferGeometry> {
     if (name.startsWith('hair-') && fur) return yield* furSteps(o.body, name, part, hide, body.parts.get('skin')!, eye);
-    if (name === `hair-${o.hair}` && pulled) return edgedHair(o.body, name, part, hide, eye, body.parts.get('skin')!, dims.chinY);
+    if (name === `hair-${o.hair}` && pulled) return yield* edgedHairSteps(o.body, name, part, hide, eye, body.parts.get('skin')!, dims.chinY);
     if (name === `hair-${o.hair}` && loose) return yield* looseHairSteps(o.body, name, part, hide, body.parts.get('skin')!, eye, dims.chinY);
     if (name === 'skin') return yield* o.bald ? maskedSteps(o.body, name, part, hide, uncovered) : hairySkinSteps(o.body, body, `hair-${o.hair}`, hide, eye, uncovered);
     return yield* trimmedSteps(o.body, name, part, hide, name === 'shoes' && low !== undefined ? low : Infinity, name === 'tee' ? tank : undefined);
@@ -241,7 +241,7 @@ function* shapeSteps(data: Loaded, dims: AvatarDims, look: UltraLookInput, torso
   if (s.knit) { s.wool(); yield; }
   if (s.worn.includes('skirt')) { skirtLegs(body); yield; }
   yield* s.steps('skin', skin, hide); yield;
-  if (hair && !o.bald) { maskedGeometry(o.body, `hair-${o.hair}`, hair, s.mask); yield; yield* s.steps(`hair-${o.hair}`, hair, s.mask); yield; }
+  if (hair && !o.bald) { yield* maskedSteps(o.body, `hair-${o.hair}`, hair, s.mask); yield; yield* s.steps(`hair-${o.hair}`, hair, s.mask); yield; }
   if (look.face && look.face.beard > 0.5 && !isLight(o.body)) { yield* beardSteps(o.body, skin, eye); yield; }
   if (look.wear?.head && !look.gear?.castle && !look.gear?.head) { yield* headWearSteps(look.wear.head, o.body, body, dims, o.bald ? undefined : o.hair); yield; }
   if (look.face?.glasses && !look.gear?.head && !look.gear?.castle) { yield* glassesSteps(look.face.glasses, body, look.face); yield; }
@@ -560,6 +560,8 @@ export class UltraFigure {
     let figure: UltraFigure | null = null;
     try {
       // stejná geometrie, jakou si vezme konstruktor
+      if (data.outfit.scarf && data.body.parts.has('scarf')) await paced(maskedSteps(data.outfit.body, 'scarf', data.body.parts.get('scarf')!, 0), order);
+      if (data.outfit.scarf && torso) await paced(maskedSteps(data.outfit.body, torso, data.body.parts.get(torso)!, 0), order);
       if (data.outfit.scarf && torso) await prepareTuck(maskedGeometry(data.outfit.body, torso, data.body.parts.get(torso)!, 0), data.body.parts.get('scarf')!, data.body.bones[BONE.L_UPPER_ARM][1], dims.height / 1.78, order);
       const { outfit: o, body } = data, scarf = o.scarf ? body.parts.get('scarf') : undefined, shoulder = body.bones[BONE.L_UPPER_ARM][1], k = dims.height / 1.78;
       await paced(shapeSteps(data, dims, look, torso), order);

@@ -103,7 +103,7 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
       const first = pos.length / 3;
       for (let i = 0; i < 8; i += 2) { pos.push(quad[i], river.levels[pool], quad[i + 1]); foam.push(0); pools.push(pool); }
       shoreFirst[shore.add(quad, pool)] = first;
-    }, survey.walledAt, (quad, pool) => { rim.add(quad, pool); });
+    }, survey.walledAt, (quad, pool) => { rim.add(quad, pool); }, survey.drawnHeightAt);
     river.shoreAt = shore.pool;
     river.rimAt = rim.pool;
   }

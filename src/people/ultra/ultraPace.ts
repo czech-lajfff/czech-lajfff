@@ -1,3 +1,5 @@
+import { runBudgetedSteps } from '../../core/workBudget';
+
 // Společný rytmus přípravy postav: výpočty desítek lidí najednou se střídají po malých kouscích a mezi nimi se vždy
 // dostane ke slovu snímek. Kdo počítá, zavolá mezi kousky `await turn()`.
 
@@ -40,7 +42,11 @@ export async function paced<T>(steps: Generator<void, T>, order = 0, done: () =>
   for (;;) {
     await turn(order);
     if (done()) return undefined;
-    const until = performance.now() + 1;
-    do { const r = steps.next(); if (r.done) return r.value; } while (performance.now() < until);
+    let result: IteratorResult<void, T> | undefined;
+    runBudgetedSteps(() => {
+      result = steps.next();
+      return !!result.done;
+    }, performance.now(), 1);
+    if (result?.done) return result.value;
   }
 }

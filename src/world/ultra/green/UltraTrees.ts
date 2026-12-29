@@ -12,6 +12,7 @@ import { coarseShadows } from './coarseShadows';
 import { BAND, kindIndex, treeUniforms, twigMaterial, woodMaterial } from './treeShaders';
 import type { TreeJob, TreeResult } from './treeWorker';
 import type { TwigAtlas } from './twigAtlas';
+import { queueArrayUpload } from '../../../render/arrayUpload';
 import { uploadOnce } from '../../../render/uploadOnce';
 
 const ROOT = `${import.meta.env.BASE_URL}textures/ultra/`;
@@ -96,6 +97,7 @@ class Batch {
   private room: [number, number];
   /** dvojice podrobná a hrubší geometrie pro stíny */
   private readonly coarse: number[] = [];
+  private readonly distant: number[] = [];
 
   constructor(name: string, m: { mat: THREE.Material; depth: THREE.Material }, cap: number) {
     this.room = [120_000, 240_000];
@@ -107,12 +109,13 @@ class Batch {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 0.5;
     this.mesh.visible = false;
-    coarseShadows(this.mesh, this.coarse);
+    coarseShadows(this.mesh, this.coarse, this.distant);
   }
   /** úrovně jednoho stromu od nejpodrobnější */
   addLevels(levels: TreeMeshData[]): number[] {
     const ids = levels.map((l) => this.add(l));
     this.coarse.push(ids[0], ids[1]);
+    this.distant.push(ids[0], ids[2], ids[1], ids[2]);
     return ids;
   }
   private add(d: TreeMeshData): number {
@@ -176,8 +179,18 @@ export class UltraTrees implements TreeDetail {
 
   /** kůra ze souborů a atlas větviček z workeru */
   async load(): Promise<this> {
+    try { return await this.prepare(); }
+    catch (error) {
+      // Neúspěšnou instanci ultraMode nepřevezme, takže by její worker přežil i další pokus.
+      this.dispose();
+      throw error;
+    }
+  }
+
+  private async prepare(): Promise<this> {
     const [bark, barkN, atlas, first] = await Promise.all([layers('kura', true), layers('kura-n', false), this.ask({ t: 'atlas' }), this.ask({ t: 'kind', kind: 'lipa' })]);
     if (atlas.t !== 'atlas' || first.t !== 'kind') throw new Error('odpověď workeru');
+    await queueArrayUpload(bark, barkN);
     treeUniforms.uBark.value = bark; treeUniforms.uBarkN.value = barkN;
     treeUniforms.uTwigWood.value = twigTexture('větvičky', atlas.atlas, atlas.atlas.wood); treeUniforms.uTwigLeaf.value = twigTexture('listy', atlas.atlas, atlas.atlas.leaf);
     // prázdnou dávku nejde předem přeložit

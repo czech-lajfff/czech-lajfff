@@ -85,6 +85,8 @@ export class SkyBirds {
         if (part < 3.) transformed.y += abs(transformed.x)*.58*sin(flightTime*24.+instanceMatrix[3].x*.24);`);
     };
     this.mesh = new THREE.InstancedMesh(g, mat, this.parts.count);
+    // Už při předkompilaci potřebujeme variantu s barvami instancí, i když ještě žádný pták neletí.
+    this.mesh.setColorAt(0, new THREE.Color());
     this.mesh.name = 'Ptáci a netopýři';
     this.mesh.count = 0; this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -107,7 +107,7 @@ function road() {
 }
 
 /** materiály stavěné uvnitř objektu: vezmou se ze sítí, které objekt vytvoří (ShaderMaterial se neskládá z knihovny) */
-function fromObject(root: THREE.Object3D): THREE.Material[] {
+function objectMaterials(root: THREE.Object3D): THREE.Material[] {
   const found = new Set<THREE.Material>();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -115,8 +115,13 @@ function fromObject(root: THREE.Object3D): THREE.Material[] {
       if (m && !(m as THREE.ShaderMaterial).isShaderMaterial) found.add(m);
     }
   });
-  expect(found.size).toBeGreaterThan(0);
   return [...found];
+}
+
+function fromObject(root: THREE.Object3D): THREE.Material[] {
+  const materials = objectMaterials(root);
+  expect(materials.length).toBeGreaterThan(0);
+  return materials;
 }
 
 /** náhrada kolizí: každá metoda nic nedělá */
@@ -139,6 +144,23 @@ function city() {
   const base = decodeBase(data('world/base.bin')), dmr = decodeTerrain(data('terrain.bin'));
   return { base, dmr, river: new RiverMask(base.water, readRiver(), base.bbox) };
 }
+
+// Mosty se staví při načtení souboru. Jejich registrace by při zkoušce
+// silnice v Ultra začaly stahovat textury, proto je po stavbě odebereme.
+const bridgeMaterials = (() => {
+  const registrations = vi.spyOn(ultraMode, 'register');
+  try {
+    const { base, dmr, river } = city(), height = (x: number, z: number) => sampleHeight(dmr, x, z);
+    const terrain = { bbox: base.bbox, water: river, data: dmr, streetTop: () => undefined, heightAt: height, bankAt: height,
+      isWater: (x: number, z: number) => river.isWater(x, z), waterLevelAt: (x: number, z: number) => river.levelAt(x, z), waterLevelAsl: dmr.waterLevelAsl };
+    const bridges = new Bridges(base, terrain as unknown as Terrain);
+    applyGroundWeather(bridges.weatherMaterial, weather as never, false); // jako CityLife, jen mokro
+    return objectMaterials(bridges.group);
+  } finally {
+    for (const result of registrations.mock.results) if (result.type === 'return') result.value();
+    registrations.mockRestore();
+  }
+})();
 
 const OBJECTS: Record<string, () => THREE.Material[]> = {
   buildings: () => { const b = buildings(); return [b.material, b.lodMaterial]; },
@@ -163,12 +185,8 @@ const OBJECTS: Record<string, () => THREE.Material[]> = {
     return fromObject(ofGroup(t));
   },
   bridges: () => {
-    const { base, dmr, river } = city(), height = (x: number, z: number) => sampleHeight(dmr, x, z);
-    const terrain = { bbox: base.bbox, water: river, data: dmr, streetTop: () => undefined, heightAt: height, bankAt: height,
-      isWater: (x: number, z: number) => river.isWater(x, z), waterLevelAt: (x: number, z: number) => river.levelAt(x, z), waterLevelAsl: dmr.waterLevelAsl };
-    const bridges = new Bridges(base, terrain as unknown as Terrain);
-    applyGroundWeather(bridges.weatherMaterial, weather as never, false); // jako CityLife, jen mokro
-    return fromObject(bridges.group);
+    expect(bridgeMaterials.length).toBeGreaterThan(0);
+    return bridgeMaterials;
   },
   vineyards: () => [(new Vineyards({ world: { onTileLoaded: [], onTileUnloaded: [], forEachTile() {} }, time: { onDay: [], onHour: [], date: new Date(2026, 5, 1), day: 150 }, scene: new THREE.Scene(), outdoors: new THREE.Scene() } as never) as unknown as { material: THREE.Material }).material],
 };

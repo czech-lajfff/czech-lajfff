@@ -88,3 +88,28 @@ describe('tramvajové vedení po kolejích OSM', () => {
     ultraMode.set(false); oh.update(cam); expect(poles.count).toBe(plain);
   });
 });
+
+it('patky příčníku na Klárově sahají na obě strany podchodu, závěs zůstává nahoře', () => {
+  const tile = { key: '-2,-1', tx: -2, tz: -1, data: { rails: [] } } as unknown as LoadedTile;
+  const ground = (_x: number, z: number) => z < -250 ? 3 : 1;
+  const ctx = {
+    terrain: { heightAt: ground, drawnHeightAt: ground }, collision: { groundAt: () => ({ y: 3.26 }) },
+    world: { onTileLoaded: [], onTileUnloaded: [], forEachTile: (f: (t: LoadedTile) => void) => f(tile), tilesNear: () => [tile] },
+  } as unknown as GameCtx;
+  const oh = new TramOverhead(ctx);
+  oh.update(new Vector3(-701, 2, -253));
+  const poles = oh.group.getObjectByName('tram-wire-supports') as InstancedMesh;
+  const matrix = new Matrix4();
+  for (const [x, z] of [[-700.6, -262.8], [-706.8, -244]]) {
+    let found = false;
+    for (let i = 0; i < poles.count; i++) {
+      poles.getMatrixAt(i, matrix);
+      const m = matrix.elements;
+      if (Math.hypot(m[12] - x, m[14] - z) > 0.01 || m[5] < 3) continue;
+      expect(m[13] - m[5] / 2).toBeLessThanOrEqual(ground(x,z));
+      expect(m[13] + m[5] / 2).toBeCloseTo(3.26 + CONTACT_HEIGHT + 1.15, 3);
+      found = true;
+    }
+    expect(found).toBe(true);
+  }
+});

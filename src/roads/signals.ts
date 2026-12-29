@@ -1,8 +1,9 @@
 // Semafory: stopčáry z grafu (hrany s příznakem SIG_A / SIG_B), sdružení do řadičů křižovatek a jednoduché fáze.
 // Čistá logika bez three.js; sdílí ji worker světa (vodorovné značení) i dopravní AI.
 import { CAR, carNet, type CarNet } from './carNet';
-import { innerLanes, laneKeyOf } from './innerStops';
-import { EDGE, NODE, type RoadGraphData } from '../data/roadCodec.mjs';
+import { innerLanes, laneKeyOf, signalOffsetOnEdge } from './innerStops';
+export { stopOffset } from './innerStops';
+import { EDGE, type RoadGraphData } from '../data/roadCodec.mjs';
 
 const { CAR_F, CAR_B, SIG_A, SIG_B } = EDGE;
 
@@ -109,14 +110,6 @@ export function edgePointAt(d: RoadGraphData, e: number, s: number): { x: number
 }
 
 /**
- * posun (s) stopčáry před uzlem: u křižovatky za poloměr nejširší silnice, u semaforového přechodu před zebrou
- * (zóna přechodu 2 m a 1 m rezerva), jinak přímo v uzlu
- */
-export function stopOffset(carDegree: number, nodeWidth: number, crossing = false): number {
-  return carDegree >= 3 ? nodeWidth / 2 + 1.5 : crossing ? 3 : 0.5;
-}
-
-/**
  * Stopčáry všech semaforů grafu (nebo jen vybraných hran) sdružené do řadičů (uzly do 45 m od sebe
  * patří k jedné křižovatce). Skupina fází podle osy směru jízdy vůči první stopčáře řadiče. Vnitřní stopčáry
  * křižovatek (`inner`, viz innerStops.ts) vynechá až po přidělení řadičů a skupin, takže fáze ostatních nezmění.
@@ -143,7 +136,7 @@ function edgeStops(d: RoadGraphData, carDegree: ArrayLike<number>, nodeWidth: Ar
     if (!(f & (forward ? SIG_B : SIG_A))) continue;
     if (!(f & (forward ? CAR_F : CAR_B))) continue;
     const node = forward ? d.edges.b[e] : d.edges.a[e];
-    const off = Math.min(len * 0.8, stopOffset(carDegree[node], nodeWidth[node], (d.nodes.flags[node] & NODE.CROSSING) !== 0));
+    const off = signalOffsetOnEdge(d, node, len, carDegree[node], nodeWidth[node]);
     const s = forward ? len - off : off;
     const p = edgePointAt(d, e, s);
     const h = forward ? p.h : p.h > 0 ? p.h - Math.PI : p.h + Math.PI;

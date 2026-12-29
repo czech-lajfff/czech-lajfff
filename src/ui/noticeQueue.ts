@@ -25,6 +25,11 @@ export class NoticeQueue {
     else this.waiting.splice(at, 0, notice);
   }
 
+  remove(text: string): void {
+    const index = this.waiting.findIndex(n => n.text === text);
+    if (index >= 0) this.waiting.splice(index, 1);
+  }
+
   /** Další oznámení, je-li na obrazovce místo; telefon jich najednou ukáže méně. */
   next(visible: number, most = NOTICE_VISIBLE): QueuedNotice | null {
     return visible < most ? this.waiting.shift() ?? null : null;
