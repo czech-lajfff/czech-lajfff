@@ -131,16 +131,28 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
   // dyn = (fáze, amplituda, předchozí × STATE_STRIDE + aktuální stav + HOLD_FLAG × (drží + 3 × LINK), prolnutí + 2 × světlo kabiny v CABIN_STEPS dílech + 2 × (CABIN_STEPS + 1) × (rozplynutí v NEAR_STEPS dílech + (NEAR_STEPS + 1) × díly, které chybí i stínu))
   // texel `n` palety postavy; čtvrtý drží tašku, pokrývku hlavy a vzor (carried.ts)
   const paint = (n: string) => `texelFetch(uPeoplePal, ivec2((pid * ${PAINT_TEXELS} + ${n}) % ${DYN_W * PAINT_TEXELS}, pid / ${DYN_W}), 0)`;
+  // Zlomek celočíselného kódu stavů nese polovinu sklonu rampy (±0,325).
+  // Podrážka sleduje rovinu pod ní, k bokům se posun plynule vytratí.
+  const incline = (point: string, normal: string) => `
+    if (grade != 0.0) {
+      float hip = uPeoplePivots[int(RIG.x) / ${JOINT_STRIDE} * ${PIVOTS_PER_ARCH} + 2].x;
+      float tilt = grade * (1.0 - smoothstep(0.15 * hip, hip, position.y));
+      ${point}.y += tilt * ${point}.z;
+      ${normal}.z -= tilt * ${normal}.y;
+    }`;
   const prelude = `
     int pid = int(getIndirectIndex(gl_DrawID));
     vec4 dyn = texelFetch(uPeopleDyn, ivec2(pid % ${DYN_W}, pid / ${DYN_W}), 0);
+    float stateCode = floor(dyn.z + 0.5);
+    float grade = 2.0 * (dyn.z - stateCode);
+    dyn.z = stateCode;
     float cabin = floor(dyn.w * 0.5); dyn.w -= 2.0 * cabin;`;
   if (depth) {
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   { ${prelude}
     vec3 nn = vec3(0.0, 1.0, 0.0);
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(transformed, nn, ${paint('3')}.xy);
-    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);${incline('transformed', 'nn')}
     if (RIG.y > ${PALETTE_SIZE - 0.5} && !extraShown(int(RIG.y + 0.5), int(${paint('3')}.w + 0.5))) transformed = vec3(0.0);${near ? `
     vShow = 1.0 - floor((cabin + 0.5) / ${(CABIN_STEPS + 1) * (NEAR_STEPS + 1)}.0) / ${NEAR_STEPS}.0;` : ''} }`);
     if (near) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vShow;').replace('#include <clipping_planes_fragment>', thin('vShow'));
@@ -151,7 +163,7 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
   vec3 peopleP = position;
   { ${prelude}
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(peopleP, objectNormal, ${paint('3')}.xy);
-    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);${incline('peopleP', 'objectNormal')}
     int part = int(RIG.y + 0.5);
     bool more = part >= ${PALETTE_SIZE}, sleeve = part == ${PART.SLEEVE};
     vec4 pal = ${paint('min(part / 4, 3)')};
@@ -538,6 +550,7 @@ export class PeopleRenderer {
   // Při pevném sedu ve voze je kanál amplitudy kroku volný. Záporně v něm předáme záklon, pod −1 sklon stehen (`SIT_LEGS`).
   private poseAmp(id: number): number {
     const s = this.slots;
+    if (s.blend[id] < 1 && s.stopAmp[id]) return s.stopAmp[id];
     return s.state[id] === STATE.SIT && s.blend[id] === 1 && (s.aboard[id] || this.riders)
       ? -seatLean(ARCHETYPES[s.arch[id]].body, s.scale[id], !!this.riders) : s.state[id] === STATE.SIT && s.legs[id] || s.amp[id];
   }
@@ -685,7 +698,7 @@ export class PeopleRenderer {
 
   /** pokles těla při chůzi a běhu (m při měřítku 1), aby předmět zůstal v ruce */
   private stepDip(id: number): number {
-    const s = this.slots, t = s.blend[id], dip = (state: number) => gaitDip(state, s.phase[id], s.amp[id]);
+    const s = this.slots, t = s.blend[id], amp = this.poseAmp(id), dip = (state: number) => gaitDip(state, s.phase[id], amp);
     return ((1 - t) * dip(s.prev[id]) + t * dip(s.state[id])) * PIVOTS[(ARCHETYPES[s.arch[id]].body * PIVOTS_PER_ARCH + 2) * 4];
   }
 
@@ -765,7 +778,7 @@ export class PeopleRenderer {
         if (lod !== to) { this.swapIds.push(id); this.swapLod.push(lod); this.swapTo.push(to); }
       }
       const o = id * 4;
-      d[o] = s.phase[id]; d[o + 1] = this.poseAmp(id); d[o + 2] = s.prev[id] * STATE_STRIDE + s.state[id] + HOLD_FLAG * (this.holdOf(id) + 3 * s.link[id]); d[o + 3] = s.blend[id] + 2 * (Math.round(s.cabin[id] * CABIN_STEPS) + (CABIN_STEPS + 1) * (Math.ceil((1 - solid) * NEAR_STEPS) + (NEAR_STEPS + 1) * Math.ceil((1 - show) * NEAR_STEPS)));
+      d[o] = s.phase[id]; d[o + 1] = this.poseAmp(id); d[o + 2] = s.prev[id] * STATE_STRIDE + s.state[id] + HOLD_FLAG * (this.holdOf(id) + 3 * s.link[id]) + 0.5 * s.slope[id]; d[o + 3] = s.blend[id] + 2 * (Math.round(s.cabin[id] * CABIN_STEPS) + (CABIN_STEPS + 1) * (Math.ceil((1 - solid) * NEAR_STEPS) + (NEAR_STEPS + 1) * Math.ceil((1 - show) * NEAR_STEPS)));
     }
     this.dyn.needsUpdate = true;
     mesh.material = close ? this.nearMaterial : this.material;

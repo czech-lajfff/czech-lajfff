@@ -53,6 +53,7 @@ import { classifyBuilding, SURVEYED_PITCH } from './buildingClass';
 import { addInsurancePortal, INSURANCE_CENTRE, INSURANCE_PORTAL } from './insurancePortal';
 import { addRichterPortico, RICHTER_CENTRE, RICHTER_PORTICO } from './richterPortico';
 import { addSchierPortal, SCHIER_CENTRE, SCHIER_PORTAL } from './schierPortal';
+import { addSaxonPortal, SAXON_CENTRE, SAXON_PORTAL } from './saxonPortal';
 import { GLASS_DOME_FACADE, TERMINAL_HALL_ID } from './terminalFacade';
 import { BABA_VILLAS } from '../data/babaColony';
 import { STATION_VENT_FACADE } from './stationVentsFacade';
@@ -1463,6 +1464,7 @@ const PORTALS = new Map<number, { add: typeof addRichterPortico; at: { x: number
   [INSURANCE_PORTAL, { add: addInsurancePortal, at: INSURANCE_CENTRE }],
   [RICHTER_PORTICO[0], { add: addRichterPortico, at: RICHTER_CENTRE }],
   [SCHIER_PORTAL, { add: addSchierPortal, at: SCHIER_CENTRE, rings: true }],
+  [SAXON_PORTAL, { add: addSaxonPortal, at: SAXON_CENTRE }],
 ]);
 const isPortal = (id: number): boolean => PORTALS.has(id) || RICHTER_PORTICO.includes(id);
 const portalAt = ({ rec, base }: PlacedBuilding): { x: number; y: number; z: number } => { const c = PORTALS.get(rec.id)!.at; return { x: c.x, y: base + c.y, z: c.z }; };
@@ -3341,6 +3343,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
+    if (b.id === CLAM_GALLAS) clamGallasPanes(gb, CLAM_GLASS, MODEL_PANE, [tx, tz]);
     if (isVinohradyTheatre(b.id)) { vinohradyTheatre(gb, b.id, [tx,tz]); continue; }
     if (isFlorencMuseum(b.id)) { florencMuseum(gb, b.id, [tx,tz]); continue; }
     if (isAntonin(b.id)) { antonin(gb, b.id, base, [tx, tz]); continue; }

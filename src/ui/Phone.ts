@@ -321,9 +321,12 @@ export class Phone {
     if (canRefreshView(a)) this.view = { a, v };
     switch (a) {
       case 'home': this.home(); this.el.querySelector<HTMLElement>(`[data-a="${this.from}"]`)?.focus(); return;
-      case 'tickets':
-        return this.render(t('phone.tickets.title'), `<p>${economy.ticketLabel()}</p>` + TICKETS.map((tk) => `<label class="row"><span>${t(tk.label)}</span><button data-a="buy" data-v="${tk.kind}">${formatKc(tk.price)}</button></label>`).join('') +
+      case 'tickets': {
+        const trip = economy.hasValidTicket() && this.extraApps.some(app => app.id === 'trip' && (app.visible?.() ?? true))
+          ? `<button class="trip-nav" data-a="trip">${t('phone.tickets.trip')}</button>` : '';
+        return this.render(t('phone.tickets.title'), `<p>${economy.ticketLabel()}</p>${trip}` + TICKETS.map((tk) => `<label class="row"><span>${t(tk.label)}</span><button data-a="buy" data-v="${tk.kind}">${formatKc(tk.price)}</button></label>`).join('') +
           `<p class="phone-note">${t('phone.tickets.note')}</p>`);
+      }
       case 'buy': economy.buyTicket(v as '30' | '90' | '24h'); return this.act('tickets');
       case 'photos': {
         const targets = photoPassLandmarks();

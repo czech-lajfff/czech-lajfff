@@ -47,3 +47,38 @@ describe('příprava postav po kouskách', () => {
     expect(atOnce(work('c', log, 3))).toBe('c');
   });
 });
+
+describe('výpadek výsledku kroku při přípravě Ultra', () => {
+  it('po chybějícím výsledku yield dokončí postavu bez opakování práce', async () => {
+    const log: string[] = [];
+    function* prepare() {
+      log.push('tělo'); yield;
+      log.push('vlasy'); yield;
+      return 'postava';
+    }
+    const steps = prepare(), next = steps.next.bind(steps);
+    let first = true;
+    steps.next = () => {
+      const result = next();
+      if (first) { first = false; return undefined as never; }
+      return result;
+    };
+    expect(await paced(steps)).toBe('postava');
+    expect(log).toEqual(['tělo', 'vlasy']);
+  });
+
+  it('nezamění ztracenou návratovou hodnotu za úspěšnou přípravu', async () => {
+    const steps = (function* () { return 'tělo'; })(), next = steps.next.bind(steps);
+    steps.next = () => { steps.next = next; next(); return undefined as never; };
+    await expect(paced(steps)).rejects.toThrow('Ultra');
+  });
+
+  it('opakovaný výpadek oznámí a nezablokuje další postavy', async () => {
+    const broken = (function* () { yield; })();
+    let calls = 0;
+    broken.next = () => { calls++; return undefined as never; };
+    await expect(paced(broken)).rejects.toThrow('Ultra');
+    expect(calls).toBe(2);
+    expect(await paced((function* () { return 7; })())).toBe(7);
+  });
+});

@@ -1,5 +1,6 @@
 import type { DeckSeg } from './bridgeEdges';
 import { floatingDeckHeight } from './bridgeEdges';
+import { JANACKOVO_BRIDGE_BACK } from './janackovoStairs';
 
 /**
  * Přístavní můstky: krátké lávky z OSM, které vedou z břehu na plovoucí plošinu nebo k botelu. Druhý břeh nemají,
@@ -126,13 +127,24 @@ export function planGangway(it: GangwayRoute, halfWidth: number, site: GangwaySi
     const start = join(p[0], p[1], p[2], p[3]);
     if (start.d > 0) p.unshift(start.x, start.z);
   }
+  let endWall = false;
   if (across) {
     const n = p.length, l = Math.hypot(p[n - 2] - p[n - 4], p[n - 1] - p[n - 3]) || 1;
-    const end = shore(p[n - 2], p[n - 1], (p[n - 2] - p[n - 4]) / l, (p[n - 1] - p[n - 3]) / l, site);
-    if (end && end.d > 0) p.push(end.x, end.z);
+    const ux = (p[n - 2] - p[n - 4]) / l, uz = (p[n - 1] - p[n - 3]) / l;
+    const wall = site.quay?.(p[n - 4], p[n - 3], p[n - 2] + ux * BANK_REACH, p[n - 1] + uz * BANK_REACH);
+    if (wall?.wall) {
+      // Lávka pod korunou zdi nesmí projít skrz kamenné nábřeží; končí v okraji spodní kamenné podesty na líci zdi.
+      const back = JANACKOVO_BRIDGE_BACK / Math.max(0.5, wall.cross ?? 1);
+      const d = wall.t * (l + BANK_REACH) - back;
+      p.splice(n - 2, 2, p[n - 4] + ux * d, p[n - 3] + uz * d);
+      endWall = true;
+    } else {
+      const end = shore(p[n - 2], p[n - 1], ux, uz, site);
+      if (end && end.d > 0) p.push(end.x, end.z);
+    }
   }
   const n = p.length;
-  const exit = across ? landHeight(p[n - 2], p[n - 1]) : floatingDeckHeight(level);
+  const exit = across && !endWall ? landHeight(p[n - 2], p[n - 1]) : floatingDeckHeight(level);
   if (quay && !AT_SHIP.has(it.id)) {
     // Ke koruně vysoké zdi by krátký můstek stoupal příliš prudce: ponton leží o kousek dál od ní.
     const more = Math.min(LONGER, (quay.y - exit) / GANGWAY_SLOPE - routeLength(p));

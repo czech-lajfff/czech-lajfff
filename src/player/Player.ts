@@ -1,5 +1,5 @@
 import { buoyancy, floatDepth, MIN_SWIM_SPEED, reachableBank, RIVER_CURRENT_SPEED, swimDrain } from './swim';
-import { onUnderPath } from '../world/underPaths';
+import { onUnderPath, onStvanicePath, onStvaniceExit } from '../world/underPaths';
 import { riverFlow } from '../world/waterDetail';
 import type { Bore, TunnelContact } from '../roads/tunnels';
 import { walkSpeed, staminaCap, recovery, yawnPose } from './fatigue';
@@ -487,12 +487,15 @@ export class Player {
     }
     let ny = this.pos.y + this.vel.y * dt;
     const hint = this.swimming ? this.waterLevel + 0.1 : this.pos.y;
-    if (!onUnderPath(nx, nz) || this.underAt.distanceToSquared(this.pos) > 1) this.underDeck = undefined;
-    if (onUnderPath(nx, nz)) {
+    const underPath = onUnderPath(nx, nz);
+    if (!underPath || this.underAt.distanceToSquared(this.pos) > 1) this.underDeck = undefined;
+    if (underPath) {
       this.underAt.copy(this.pos);
       if (this.underDeck === undefined) {
         const here = this.collision.groundAt(this.pos.x, this.pos.z, this.pos.y);
-        this.underDeck = !(here.bridge && this.pos.y > here.y - 0.2);
+        this.underDeck = !(here.bridge && this.pos.y > here.y - 0.2) ||
+          (onStvaniceExit(nx, nz) && this.pos.x - nx > 2 * Math.abs(this.pos.z - nz)) ||
+          (nx > 1136 && onStvanicePath(nx, nz) && Math.abs(here.y - this.collision.terrain.heightAt(nx, nz)) < 0.15);
       }
     }
     const ground = (x: number, z: number, bore?: Bore) => this.collision.groundAt(x, z, hint, undefined, bore, undefined, this.underDeck);

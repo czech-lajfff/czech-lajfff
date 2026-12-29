@@ -39,13 +39,22 @@ export function atOnce<T>(steps: Generator<void, T>): T {
 
 /** projde kroky výpočtu po kouscích nejvýš asi 1 ms; `done` = výsledek mezitím vznikl jinde */
 export async function paced<T>(steps: Generator<void, T>, order = 0, done: () => boolean = () => false): Promise<T | undefined> {
+  let missing = false;
   for (;;) {
     await turn(order);
     if (done()) return undefined;
     let result: IteratorResult<void, T> | undefined;
     runBudgetedSteps(() => {
-      result = steps.next();
-      return !!result.done;
+      const step = steps.next();
+      // Holé yield má vrátit objekt s done=false. Po výpadku zkusíme další
+      // krok v novém řezu. Dokončený generátor už ztracenou hodnotu nevrátí.
+      if (missing && (!step || (step.done && step.value === undefined))) {
+        throw new Error('Ultra: nelze ověřit dokončení přípravy postavy');
+      }
+      missing = !step;
+      if (!step) return true;
+      if (step.done) result = step;
+      return !!step.done;
     }, performance.now(), 1);
     if (result?.done) return result.value;
   }

@@ -380,6 +380,29 @@ export interface KeyValueStore {
   setItem(k: string, v: string): void;
 }
 
+/** Je v úložišti čitelné nastavení s platnou verzí a volbou kvality? Poškozený JSON, neznámá verze i chybějící kvalita → false. */
+export function hasSavedSettings(store: KeyValueStore | null): boolean {
+  if (!store) return false;
+  try {
+    const text = store.getItem(SETTINGS_KEY);
+    if (!text) return false;
+    const parsed: unknown = JSON.parse(text);
+    if (!isObj(parsed)) return false;
+    let r: Raw = parsed;
+    let v = typeof r.v === 'number' && Number.isInteger(r.v) ? r.v : 0;
+    if (v < 0 || v > SETTINGS_VERSION) return false;
+    while (v < SETTINGS_VERSION) {
+      const m = MIGRATIONS[v];
+      if (!m) return false;
+      r = m(r);
+      v++;
+    }
+    return ([...QUALITIES, 'custom'] as readonly unknown[]).includes(r.quality);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Načte nastavení. Bez uloženého záznamu použije kvalitu z detekce a jazyk prohlížeče (`browserLanguage`).
  * `override` (např. z URL `?quality=low`) se jen aplikuje, neukládá se.

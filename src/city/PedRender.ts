@@ -55,7 +55,7 @@ export interface PedPose {
   draw: PedDraw | null;
 }
 
-export interface PedDraw { id: number; phase: number; heading: number; x: number; z: number; stamp: number; amp: number; stride: number; short?: number; look?: PersonLook;
+export interface PedDraw { id: number; phase: number; heading: number; x: number; z: number; stamp: number; amp: number; stride: number; short?: number; grade?: number; look?: PersonLook;
   /** poslední gesto hovoru a s kým je postava spojená rukama (záporné = pravou) */
   gesture?: PersonState; link?: number;
   /** rozplynul se těsně u kamery; věci v jeho ruce (i vodítko a sáček v `dogs.ts`) se nekreslí */
@@ -243,7 +243,7 @@ export class PedRender {
       const p = i < singles ? peds[i] : tours[i - singles];
       if (p.fall?.handle?.active) continue;
       let d = p.draw;
-      const fresh = !d || d.id < 0;
+      const fresh = !d || d.id < 0, walking = isGait(p.state);
       if (!d || d.id < 0) {
         const id = people.add(p.look, p.x, p.y, p.z, p.h, p.state);
         d = p.draw = { id, heading: p.h, x: p.x, z: p.z, stamp: f, look: p.look, short: 1, ...walkingGait(p.seed, p.look.arch, p.look.scale, inNarrowSkirt(p.look)) };
@@ -252,12 +252,25 @@ export class PedRender {
         if (d.look !== p.look) { d.look = p.look; people.setLook(d.id, p.look); ({ stride: d.stride, amp: d.amp } = walkingGait(p.seed, p.look.arch, p.look.scale, inNarrowSkirt(p.look))); }
         // fáze kroku podle ujeté dráhy (bez klouzání chodidel)
         const step = Math.hypot(p.x - d.x, p.z - d.z);
-        // schody jsou hladká rampa a postava má jednu výšku: s krátkým krokem jsou boty u ní
+        // Kratší krok platí pro rampu i jednotlivé stupně.
         const want = p.path?.src.road?.t === 'steps' ? STAIR_STEP : 1;
         let short = d.short ?? 1, stride = d.stride;
+        // U modelovaných stupňů je změna výšky na hraně skok, nikoli sklon nášlapu.
+        if (want !== 1 || short !== 1) {
+          const slots = people.slots;
+          if (want === 1 || step > MAX_STEP) slots.slope[d.id] = d.grade = 0;
+          else if (step > 0.001) {
+            const rise = Math.fround(p.y) - slots.y[d.id], grade = rise / step;
+            // Při dlouhém kroku může i hrana vypadat jako rampa. Větší změnu výšky
+            // proto uznáme až po dvou podobných sklonech za sebou.
+            const next = Math.abs(grade) > 0.65 ? 0 : grade;
+            slots.slope[d.id] = Math.abs(rise) > 0.04 && Math.abs(next - (d.grade ?? 0)) > 0.05 ? 0 : next;
+            d.grade = next;
+          }
+        }
         if (short !== want) d.short = short = fresh || Math.abs(want - short) < 0.01 ? want : short + (want - short) * Math.min(1, dt * 5);
         if (short !== 1) stride *= Math.sin(WALK_HIP * d.amp * short) / Math.sin(WALK_HIP * d.amp);
-        if (isGait(p.state)) d.phase = advancePhase(d.phase, Math.min(step, MAX_STEP), p.look.height, stride * gaitStride(p.state));
+        if (walking) d.phase = advancePhase(d.phase, Math.min(step, MAX_STEP), p.look.height, stride * gaitStride(p.state));
         const glance = p.startle && p.state === STATE.WALK;
         const h = glance ? p.h + Math.max(-0.75, Math.min(0.75,
           wrapPi(Math.atan2(p.startle!.x - p.x, p.startle!.z - p.z) - p.h))) : p.h;
@@ -266,7 +279,7 @@ export class PedRender {
       }
       d.stamp = f;
       const id = d.id;
-      if (p.posePhase !== undefined && !isGait(p.state)) d.phase = p.posePhase;
+      if (p.posePhase !== undefined && !walking) d.phase = p.posePhase;
       const talking = p.state === STATE.TALK || p.state === STATE.LISTEN || p.state === STATE.FOLDED;
       // gesta hovoru posouvá čas ve vykreslovači; každý začíná jinde, aby skupina nemávala jako jeden muž
       if (talking) d.phase = d.gesture === p.state ? people.slots.phase[id] : ((p.seed >>> 5) % 628) / 100;
@@ -277,10 +290,10 @@ export class PedRender {
       const bag = !!p.luggage || BAGS.has(p.look.wear?.bag ?? 'none'), kept = !umbrella && this.keeps(d.canopy, id, p.state, bag, phone || !!p.greeting);
       // čekání s předmětem v ruce = pohled do telefonu, pod deštníkem se kouká před sebe
       people.setState(id, (umbrella || kept) && p.state === STATE.WAIT ? STATE.STAND : p.state);
-      people.setGait(id, d.phase, isGait(p.state) ? d.amp * (d.short ?? 1) : 0);
+      people.setGait(id, d.phase, walking ? d.amp * (d.short ?? 1) : 0);
       const staff = p.look.wear?.costume === 'mikulas' && !phone && !umbrella && !OFF_FEET.has(p.state) && staffs < this.crosiers.instanceMatrix.count;
       // průvodce zvedá ruku jen za chůze, při výkladu jí gestikuluje
-      const hold = (!!p.guide && isGait(p.state)) || phone || umbrella || staff;
+      const hold = (!!p.guide && walking) || phone || umbrella || staff;
       const low = kept && !hold && !p.greeting ? this.lowering(d.canopy, bag) : undefined;
       people.setHold(id, hold || !!p.greeting || low !== undefined, low);
       people.setWhole(id, (p.talkLeft ?? 0) > 0);
@@ -306,7 +319,7 @@ export class PedRender {
         this.umbrellas.setColorAt(un, this.col.set(UMBRELLA_COLORS[p.umbrellaColor]));
         umbCol = true;
       }
-      if (kept) { this.putFolded(un++, id, d.heading, p.look.height, d.canopy, bag, isGait(p.state) ? Math.sin(d.phase) * 0.09 : 0); continue; }
+      if (kept) { this.putFolded(un++, id, d.heading, p.look.height, d.canopy, bag, walking ? Math.sin(d.phase) * 0.09 : 0); continue; }
       this.putUmbrella(un++, id, d.heading, p.look.height, p.guide && !isGait(p.state) ? 0.65 : UMBRELLA_TILT, open, snap ? undefined : d.canopy, dt, dx * dx + dz * dz < DODGE_DIST * DODGE_DIST, p);
     }
     // lidé ve frontách a na zastávkách: stejné dávky deštníků a telefonů

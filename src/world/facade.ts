@@ -296,10 +296,12 @@ export const shopOpeningsGLSL = `
       if (isDoor > 0.5) frame = max(frame, max(step(v, 0.58), step(abs(cx - 0.45), 0.025) * step(abs(v - 1.1), 0.18)));
       // Narrow mezzanine panes repeat with shop modules, not with randomly spaced upper-floor windows.
       float mezzHalf = shopFull > 0.5 ? min(3.6, bay * 0.38) : min(0.58, bay * 0.27);
-      shopMezz = step(3.08, v) * step(v, 3.46) * step(cx, mezzHalf) * wall * (1.0 - shopFull);
+      // Na štukové fasádě leží v tomto pásu kordonová římsa (3,30–3,55 m).
+      // Rozhoduje styl i v dálce, kde už samotná římsa mizí.
+      shopMezz = step(3.08, v) * step(v, 3.46) * step(cx, mezzHalf) * wall * (1.0 - shopFull) * step(style, 0.5);
       shopMezzFrame = max(max(1.0 - step(0.045, abs(v - 3.42)),
         1.0 - step(0.045, abs(v - 3.08))), 1.0 - step(0.04, cx));
-      shopMezzFrame *= step(3.08, v) * step(v, 3.46) * step(cx, mezzHalf) * wall * (1.0 - shopFull);
+      shopMezzFrame *= shopMezz;
       // A wider reveal keeps piers legible between the continuous shop windows.
       frame = max(frame, step(cx, bay * 0.5) * step(halfW + 0.10, cx) * step(sill, v) * step(v, ${f(SHOP_TOP)}));`;
 

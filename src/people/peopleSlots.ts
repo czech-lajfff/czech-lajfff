@@ -56,6 +56,8 @@ export class PeopleSlots {
   /** fáze kroku (chůze, běh, zapisuje volající) nebo čas stavu (ostatní stavy, posouvá `step`) */
   phase = new Float32Array(0);
   amp = new Float32Array(0);
+  stopAmp = new Float32Array(0);
+  slope = new Float32Array(0);
   state = new Uint8Array(0);
   prev = new Uint8Array(0);
   /** prolnutí z `prev` do `state` 0–1 */
@@ -144,7 +146,7 @@ export class PeopleSlots {
     };
     this.active = g(this.active); this.arch = g(this.arch);
     this.x = g(this.x); this.y = g(this.y); this.z = g(this.z); this.heading = g(this.heading); this.scale = g(this.scale);
-    this.phase = g(this.phase); this.amp = g(this.amp); this.state = g(this.state); this.prev = g(this.prev);
+    this.phase = g(this.phase); this.amp = g(this.amp); this.stopAmp = g(this.stopAmp); this.slope = g(this.slope); this.state = g(this.state); this.prev = g(this.prev);
     this.blend = g(this.blend); this.legs = g(this.legs); this.blendRate = g(this.blendRate); this.hold = g(this.hold); this.lower = g(this.lower); this.grip = g(this.grip); this.cabin = g(this.cabin); this.aboard = g(this.aboard); this.near = g(this.near, 1); this.show = g(this.show, 1); this.hidden = g(this.hidden); this.link = g(this.link); this.slot = g(this.slot, -1);
     this.ids = g(this.ids); this.dist = g(this.dist); this.lod = g(this.lod); this.caster = g(this.caster); this.visible = g(this.visible);
     this.cap = cap;
@@ -157,7 +159,7 @@ export class PeopleSlots {
     this.active[id] = 1;
     this.arch[id] = arch; this.scale[id] = scale;
     this.x[id] = this.y[id] = this.z[id] = this.heading[id] = 0;
-    this.phase[id] = 0; this.amp[id] = 0;
+    this.phase[id] = 0; this.amp[id] = this.stopAmp[id] = this.slope[id] = 0;
     this.state[id] = this.prev[id] = state;
     this.blend[id] = 1; this.blendRate[id] = this.legs[id] = 0; this.hold[id] = this.grip[id] = this.lower[id] = 0; this.cabin[id] = this.aboard[id] = 0; this.near[id] = this.show[id] = 1; this.link[id] = this.hidden[id] = 0;
     const i = this.n++;
@@ -190,6 +192,8 @@ export class PeopleSlots {
   /** změna stavu s prolnutím za `fade` s (0 = hned); prolnutí, které ještě běží, začne znovu od nového stavu */
   setState(id: number, state: number, fade = STATE_FADE): void {
     if (this.state[id] === state) return;
+    // PedRender po zastavení vynuluje nový krok, předchozí ale ještě dobíhá.
+    this.stopAmp[id] = (state === STATE.STAND || state === STATE.WAIT) && isGait(this.state[id]) ? this.amp[id] : 0;
     this.prev[id] = this.state[id];
     this.state[id] = state;
     if (fade > 0) { this.blend[id] = 0; this.blendRate[id] = 1 / fade; } else this.blend[id] = 1;

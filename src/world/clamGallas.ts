@@ -18,11 +18,20 @@ function pane(list: number[][], w: ClamWindow, du: number, y0: number, y1: numbe
   list.push([x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0]);
 }
 
-/** ostění, parapet, nadokenní římsa a příčle; z dálky jen tmavá tabule aspoň 33 cm před zdí */
+/** ostění, parapet, nadokenní římsa a příčle; sklo v obou vzdálenostech dodává síť budov */
 function windows(k: TowerKit): void {
-  const panes: number[][] = [], frames: number[][] = [], bars: number[][] = [];
+  const frames: number[][] = [], bars: number[][] = [];
   for (const w of CLAM_WINDOWS) {
-    if (k.lod) { pane(panes, w, 0, w.y0, w.y1, w.w, 0.38); continue; }
+    if (!w.side && w.y0 === 11.4) {
+      // Nad portály a krajními osami segment, mezi nimi lomený fronton.
+      const curved = w.w > 2 || Math.abs(w.u) === 16.2 || Math.abs(w.u) === 8.6;
+      const n = curved ? 4 : 2, span = w.w + 1.15;
+      const rise = (t: number) => w.y1 + .6 + .6 * (1 - (curved ? t*t : Math.abs(t)));
+      for (let j = 0; j < n; j++) {
+        const a = 2*j/n-1, b = 2*(j+1)/n-1, l = w.u+a*span/2, r = w.u+b*span/2, z = w.face+.24;
+        frames.push([l,rise(a),z, r,rise(b),z, r,rise(b)+.19,z, l,rise(a)+.19,z]);
+      }
+    }
     pane(frames, w, 0, w.y0 - 0.25, w.y1 + 0.25, w.w + 0.55, 0.07);
     pane(frames, w, 0, w.y1 + 0.42, w.y1 + 0.62, w.w + 0.9, 0.12);
     pane(frames, w, 0, w.y0 - 0.38, w.y0 - 0.2, w.w + 0.8, 0.12);
@@ -30,7 +39,7 @@ function windows(k: TowerKit): void {
     pane(bars, w, 0, w.y0 + (w.y1 - w.y0) * 0.66, w.y0 + (w.y1 - w.y0) * 0.66 + 0.09, w.w, 0.19);
     pane(bars, w, 0, w.y0 - 0.08, w.y1 + 0.08, w.w + 0.16, 0.11); // dřevěný rám za sklem
   }
-  if (panes.length) quads(k, panes, glass);
+
   if (frames.length) quads(k, frames, trim);
   if (bars.length) quads(k, bars, wood);
 }
@@ -56,9 +65,9 @@ function rustication(k: TowerKit): void {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** paže: čtyřboká trubka mezi dvěma body, konce přesahují, ať v kloubech nezeje mezera */
+/** paže: trojboká trubka mezi dvěma body, konce přesahují, ať v kloubech nezeje mezera */
 function limb(k: TowerKit, a: THREE.Vector3, b: THREE.Vector3, r: number): void {
-  const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r * 0.85, r, d.length() + r, 4, 1, true);
+  const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r * 0.85, r, d.length() + r, 3, 1, true);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()));
   k.add(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), statue);
 }
@@ -73,7 +82,7 @@ function torso(k: TowerKit, x: number, z: number, y: number, profile: [number, n
 function atlas(k: TowerKit, x: number): void {
   const z = RISALIT + 0.36, v = (dx: number, y: number): THREE.Vector3 => new THREE.Vector3(x + dx, y, z + 0.05);
   torso(k, x, z, 0, [[0.2, 1.6], [0.3, 2.65], [0.22, 3], [0.44, 3.55], [0.4, 3.8], [0.1, 3.95]], 4);
-  k.add(new THREE.SphereGeometry(0.22, 6, 3).scale(1, 1.15, 1).translate(x, 4.08, z + 0.14), statue);
+  k.add(new THREE.SphereGeometry(0.22, 5, 3).scale(1, 1.15, 1).translate(x, 4.08, z + 0.14), statue);
   for (const e of [-1, 1]) {
     limb(k, v(e * 0.3, 3.7), v(e * 0.5, 4.12), 0.14);
     limb(k, v(e * 0.5, 4.12), v(e * 0.26, 4.64), 0.12);
@@ -110,10 +119,36 @@ function doorway(k: TowerKit, x: number): void {
   k.add(new THREE.RingGeometry(half, half + 0.25, 8, 1, 0, Math.PI).translate(x, spring, z + 0.19), trim);
 }
 
+/** Reliéf nad vraty. Vnější zkosení vybíhá z římsy, za lemem je zapuštěné pole. */
+function cartouche(k: TowerKit, x: number): void {
+  const edge = [[0,-.69],[.54,-.27],[.65,.27],[.35,.61],[-.35,.61],[-.65,.27],[-.54,-.27]];
+  const ring = (scale: number, depth: number) => edge.map(([u,v]) => [x+u*scale,6.08+v*scale,RISALIT+depth]);
+  const back = ring(1,.74), rim = ring(.88,.885), field = ring(.66,.83);
+  const bevel = (a: number[][], b: number[][]) => a.map((p,i) => {
+    const j = (i+1)%a.length;
+    return [...p,...a[j],...b[j],...b[i]];
+  });
+  quads(k,bevel(back,rim),trim);
+  quads(k,bevel(rim,field),statue);
+  const face = field.flatMap((p,i) => [...p,...field[(i+1)%field.length],x,6.08,RISALIT+.86]);
+  const g = new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(face,3));
+  g.computeVertexNormals();
+  k.add(g,plinth);
+}
+
 /** portál s polokruhovými vraty a dvojicemi atlantů po stranách */
 function portal(k: TowerKit, x: number): void {
   doorway(k, x);
   slab(k, x, RISALIT + 0.35, 7, 0.9, 5.6, 6.1, trim);
+  if (!k.lod) {
+    // Šestiboké tělo s hladkými normálami, zúžením nad patkou a vytaženým hrdlem.
+    const profile = [[.38,0],[.19,.25],[.48,.67],[.29,1.02],[.41,1.17]];
+    for (const side of [-1,1]) {
+      const vase = new THREE.LatheGeometry(profile.map(([r,h]) => new THREE.Vector2(r,h)),6);
+      k.add(vase.scale(1,1,.8).translate(x+side*2.6,6.1,RISALIT+.38),trim);
+    }
+    cartouche(k,x);
+  }
   for (const e of [-1, 1]) { // dvojice atlantů na společném soklu s hlavicí
     const mid = x + e * 2.6;
     slab(k, mid, RISALIT + 0.3, 1.65, 0.7, -k.under, 1.6, plinth);
@@ -123,13 +158,20 @@ function portal(k: TowerKit, x: number): void {
   }
 }
 
-/** socha na atice: zblízka roucho, ramena, hlava a zdvižená paže, z dálky jehlan */
+/** socha na atice: zblízka roucho, ramena, hlava a zdvižená paže, v LOD1 silueta s hlavou */
 function figure(k: TowerKit, x: number, z: number, y: number): void {
-  if (k.lod) { k.spire(x, z, 0.42, 4, y, y + 1.9, statue); return; }
-  const e = x > 0 ? 1 : -1;
+  if (k.lod === 2) { k.spire(x, z, 0.42, 4, y, y + 1.9, statue); return; }
+  if (k.lod === 1) {
+    // Objem i při pohledu ze dvora: trojboké roucho a čtyřstěn hlavy.
+    k.add(new THREE.CylinderGeometry(.24,.43,1.56,3,1,true).translate(x,y+.78,z),statue);
+    k.add(new THREE.TetrahedronGeometry(.32).translate(x,y+1.71,z),statue);
+    return;
+  }
+  const outer = Math.abs(x) > 24 || Math.abs(x) === 15;
+  const e = (x > 0 ? 1 : -1) * (outer ? -1 : 1);
   torso(k, x, z, y, [[0.36, 0], [0.2, 0.8], [0.32, 1.33], [0.07, 1.55]], 3);
-  k.add(new THREE.SphereGeometry(0.2, 6, 3).scale(1, 1.15, 1).translate(x, y + 1.68, z + 0.05), statue);
-  limb(k, new THREE.Vector3(x + e * 0.15, y + 1.22, z + 0.08), new THREE.Vector3(x + e * 0.62, y + 1.82, z + 0.08), 0.11);
+  k.add(new THREE.OctahedronGeometry(0.2).scale(1, 1.15, 1).translate(x, y + 1.68, z + 0.05), statue);
+  limb(k, new THREE.Vector3(x + e * 0.15, y + 1.22, z + 0.08), new THREE.Vector3(x + e * 0.62, y + (outer ? 1.04 : x === 0 ? 1.82 : 1.57), z + (outer ? 0.31 : 0.08)), 0.11);
 }
 
 export function clamGallas(k: TowerKit): void {
@@ -155,8 +197,7 @@ export function clamGallas(k: TowerKit): void {
   figure(k, 0, RISALIT - 0.3, APEX - 0.1); // vrchol siluety i z dálky
   if (k.lod === 2) return;
 
-  windows(k);
-  if (!k.lod) rustication(k);
+  if (!k.lod) { windows(k); rustication(k); }
   for (const x of PORTALS) portal(k, x);
   // římsy nad přízemím a pod hlavním patrem, hlavní římsa a balustráda křídel
   for (const e of [-1, 1]) {

@@ -77,7 +77,7 @@ body.awaiting-frame #arriving { display: block; animation: arriving .15s ease-in
 @media (width > 700px) { body:not(.touch) #hud-prompt { max-width: max(18rem, 100vw - 2 * (var(--edge) + var(--map) + 10px)); } }
 /* klávesa drží se svým textem; co se nevejde vedle sebe, stojí pod sebou zarovnané vlevo */
 /* druhý řádek začíná pod textem, ne pod klávesou; mezi klávesami pod sebou je 5 px, o které je nižší okraj výzvy */
-#hud-prompt .offer { display: inline-block; margin-block: 2.5px; padding-inline-start: 1.85em; text-indent: -1.85em; }
+#hud-prompt .offer { display: inline-block; white-space: pre-line; margin-block: 2.5px; padding-inline-start: 1.85em; text-indent: -1.85em; }
 #hud-prompt .offer kbd { text-indent: 0; }
 #hud-prompt .offer:not(:last-child) { margin-inline-end: .75em; }
 #hud-prompt:has(.offer):not(:has(.prompt-note)) { padding-block: 6.5px 7.5px; }

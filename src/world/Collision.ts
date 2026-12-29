@@ -994,7 +994,7 @@ export class Collision {
     // maska sahá místy pár metrů na svah břehu: co se kreslí nad hladinou nebo do pasu pod ní, je pro postavu pevná zem
     if (pool && !afloat && !cut && this.terrain.water.lockLevelAt?.(x, z) === undefined && y > this.terrain.water.levels[pool] - WADE_DEPTH && !(this.terrain.quayAt?.(x, z) < 0)) pool = 0;
     const flood = pool ? null : this.floodAt?.(x, z) ?? null;
-    const water = pool > 0 || !!flood;
+    let water = pool > 0 || !!flood;
     const level = pool ? this.terrain.water.levelAt(x, z, pool) : flood?.level ?? y;
     // River bed is lowered below its surface; flooded land keeps its surveyed terrain elevation.
     if (pool) y = Math.min(y, level - 2.5);
@@ -1004,8 +1004,8 @@ export class Collision {
     }
     const street = this.raisedRoads.at(x, z, yHint === -Infinity ? lowerStreetHint(x, z, yHint) : yHint);
     if (street > y) {
-      // rastr vody má 4 m, okraj silnice na nábřeží do něj může zasahovat
-      if (pool && street > level) return groundResult(out, street);
+      // rastr vody má 4 m, okraj silnice na nábřeží do něj může zasahovat; dál ale nesmíme přeskočit most ani korunu zdi nad ní
+      if (pool && street > level) water = false;
       y = street;
     }
     // vyšší patro platí, jen když je u nohou: kdo jde po cestě pod mostem, zůstane dole
