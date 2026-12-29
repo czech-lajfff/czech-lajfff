@@ -298,9 +298,8 @@ import { isNightVariant, setNightVariant } from '../world/nightVariant';
 import { detailDue, detailOwed } from './groundDetail';
 import { TITLE_FOCUS, TITLE_TILE_RADIUS, TITLE_UPLOAD_BYTES, titleStreamDue, titleUnloadRadius } from './titleScene';
 import { AutoLifeApp } from '../auto/AutoLifeApp';
-import { AutoWatch } from '../auto/AutoWatch';
+import { AutoWatch, fetchFoodPlaces } from '../auto/AutoWatch';
 import { autoBlocked, returnFromAbsence, type AutoWorld } from '../auto/autoReturn';
-import { readFoodPlaces } from '../auto/autoWorld';
 import { DEFAULT_PREFS, type AutoPrefs } from '../auto/autoDay';
 import { autoDiaryHtml } from '../auto/autoDiary';
 import { appendAutoDiary, markAutoDiaryRead, type AutoDiaryEntry, type AutoSaveState } from '../auto/autoSave';
@@ -2499,7 +2498,7 @@ export class Game implements GameCtx {
   private async autoWorld(): Promise<AutoWorld | null> {
     const [graph, food] = await Promise.all([
       this.roads.settled(),
-      fetch(dataPath + 'food-places.json').then(r => r.ok ? r.json() : null).then(readFoodPlaces).catch(() => null),
+      fetchFoodPlaces(dataPath + 'food-places.json'),
     ]);
     return graph && food ? { graph, food, transit: this.transit } : null;
   }

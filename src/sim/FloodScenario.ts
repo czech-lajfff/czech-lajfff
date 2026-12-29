@@ -7,6 +7,7 @@ import type { PhoneApp } from '../ui/Phone';
 import { floodPoolLevels, interpolateFlow } from './floodStage';
 import type { FloodGridResult } from './floodModel';
 import { FloodLayer } from '../world/FloodLayer';
+import { retryDelay } from '../world/tileRetry';
 import type { RiverMask } from '../world/river';
 import type { createWater } from '../world/Environment';
 import type { WeatherSave } from '../city/Weather';
@@ -44,6 +45,9 @@ export class FloodScenario {
   private nextRequestId = 0;
   private latestRequestId = 0;
   private pending: PendingFlood | null = null;
+  private lastRequest: PendingFlood | null = null;
+  private workerFails = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private previousPosition: SavedPosition | null = null;
   private previousCamera: SavedCamera | null = null;
   private previousClock: SavedClock | null = null;
@@ -132,13 +136,12 @@ export class FloodScenario {
     worker.onmessage = (event: MessageEvent<{ t: string; id?: number; result?: FloodGridResult; message?: string }>) => {
       const message = event.data;
       if (message.t === 'error') {
-        this.workerBusy = false;
-        this.panelStatus = t('flood2002.workerError');
-        this.renderPanel();
+        this.restartWorker();
         return;
       }
       if (message.t !== 'result' || message.id === undefined || !message.result) return;
       this.workerBusy = false;
+      this.workerFails = 0;
       if (message.id === this.latestRequestId && this.active) {
         this.result = message.result;
         this.layer?.apply(message.result);
@@ -153,10 +156,25 @@ export class FloodScenario {
     };
     worker.onerror = (event) => {
       event.preventDefault();
-      this.workerBusy = false;
-      this.panelStatus = t('flood2002.workerError');
-      this.renderPanel();
+      this.restartWorker();
     };
+  }
+
+  private restartWorker(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.workerBusy = false;
+    this.panelStatus = t('flood2002.workerError');
+    this.renderPanel();
+    if (!this.active || this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.active) return;
+      this.installWorker();
+      const request = this.pending ?? this.lastRequest;
+      this.pending = null;
+      if (request) this.sendFlood(request);
+    }, retryDelay(++this.workerFails));
   }
 
   /** Called by the frame loop; the worker handles the expensive 4 m flood fill off-thread. */
@@ -179,7 +197,8 @@ export class FloodScenario {
     this.water.setRiverLevels(levels);
     const request = { id: ++this.nextRequestId, levels: Array.from(levels) };
     this.latestRequestId = request.id;
-    if (this.workerBusy) this.pending = request;
+    this.lastRequest = request;
+    if (this.workerBusy || !this.worker) this.pending = request;
     else this.sendFlood(request);
     this.updateReadout();
   }
@@ -246,6 +265,9 @@ export class FloodScenario {
     this.active = false;
     this.hidePanel();
     this.pending = null;
+    this.lastRequest = null;
+    this.workerFails = 0;
+    if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
     this.worker?.terminate();
     this.worker = null;
     this.workerBusy = false;

@@ -21,10 +21,10 @@ export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir
     edge = undefined;
     const [x, z, h] = line.sample(best);
     if (report) {
-      // Na Karlově a Čechově mostě vede streetAt na spodní náplavku.
+      // Na Karlově, Čechově a mostě Legií vede streetAt na spodní náplavku.
       // Pro horní chodníky použijeme stejné vazby jako kresba silnic.
       // Spojka 1249854717 vede na horní tramvajové nástupiště 141493877.
-      const upper = id === 132415117 || id === 1249854717 || cechApproaches.has(id) || player.collision.bridges?.cech?.ids.has(id);
+      const upper = id === 132415117 || id === 1249854717 || id === 250682927 || id === 250682929 || cechApproaches.has(id) || player.collision.bridges?.cech?.ids.has(id);
       const hint = upper ? player.collision.bridges.deckAt(x, z) : undefined;
       player.spawn(x, z, h + (dir < 0 ? Math.PI : 0), hint ?? player.collision.streetAt(x, z).y);
       return;

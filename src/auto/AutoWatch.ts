@@ -12,7 +12,20 @@ import { DOOR_METERS, LOST_METERS, runLoop, steer, tripGoal, type Goal } from '.
 import { autoBlocked, beginAuto, joinEntries, personFacts, settleAuto, summarize, SUMMARY_FROM_MS, type AutoStart, type AutoWorld } from './autoReturn';
 import type { AutoDiaryEntry, AutoSaveState } from './autoSave';
 import type { Spot, Trip } from './autoTravel';
-import { graphWalk } from './autoWorld';
+import { decodeFetchJson, fetchIdleBytes } from '../data/idleFetch';
+import { graphWalk, readFoodPlaces } from './autoWorld';
+
+/** Lhůta nečinnosti při stahování food-places.json (včetně čtení těla). */
+export const FOOD_IDLE_MS = 10_000;
+
+export async function fetchFoodPlaces(url: string, idleMs = FOOD_IDLE_MS, fetchImpl?: typeof fetch): Promise<ReturnType<typeof readFoodPlaces>> {
+  try {
+    const res = await fetchIdleBytes(url, { idleMs, label: 'food-places.json', fetchImpl });
+    return res.ok && res.bytes ? readFoodPlaces(decodeFetchJson<unknown>(res.bytes)) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Jak často se účtuje čas; plán se mění jen na hranici bloků. */
 const STEP_MS = 1000;

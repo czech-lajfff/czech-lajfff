@@ -220,6 +220,7 @@ export class UltraTrees implements TreeDetail {
       e.preventDefault();
       w.terminate();
       this.worker = null;
+      this.wanted.clear();
       this.retry = performance.now() + retryDelay(++this.fails);
     };
     return w;

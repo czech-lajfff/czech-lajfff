@@ -28,10 +28,12 @@ import { setCanopyHeights } from './openCanopy';
 import type { RoadGeo } from '../roads/roadGeometry';
 import type { RiverData } from './river';
 import { TileRetry, RestartLimit, retryDelay } from './tileRetry';
+import { fetchIdleBytes } from '../data/idleFetch';
 import { clearRailway, separateBenches } from '../city/furnitureFoot';
 import type { TramClearance } from '../transit/tramClearance';
 import type { CrowdSpot } from '../city/crowdPlaces';
 
+const MUSEUM_TILE_IDLE_MS = 15_000;
 const islandsOf = (roads?: (RoadGeo | null)[] | null) => roads?.find((g) => g?.islands)?.islands;
 
 /** Načtená dlaždice světa (data jsou platná, dokud nepřijde onTileUnloaded). */
@@ -727,9 +729,13 @@ export class WorldStream {
     let pending = this.readTileCache.get(key);
     if (!pending) {
       const url = new URL(`world/${tileFile(tx, tz)}`, this.dataBaseUrl);
-      pending = fetch(url, { cache: tileCacheMode(this.dataBaseUrl.href) }).then((response) => {
-        if (!response.ok) throw new Error(`Museum source tile ${key} failed to load (HTTP ${response.status}).`);
-        return response.arrayBuffer();
+      pending = fetchIdleBytes(url.href, {
+        idleMs: MUSEUM_TILE_IDLE_MS,
+        label: `Museum source tile ${key}`,
+        cache: tileCacheMode(this.dataBaseUrl.href),
+      }).then((response) => {
+        if (!response.ok || !response.bytes) throw new Error(`Museum source tile ${key} failed to load (HTTP ${response.status}).`);
+        return response.bytes;
       }).then(unpackWorld).then(async (bytes) => {
         await this.roofHeights;
         const tile = decodeTile(bytes);

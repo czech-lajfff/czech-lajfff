@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeVersion, checkOwnership, checkPrevious, createApi, takeFiles } from '../../tools/cloudflare-deploy.mjs';
 import { APP_URL, fetchLive, webHeaders, webProblems } from '../../tools/cloudflare-package.mjs';
-import { LIMITS, planHistory } from '../../tools/cloudflare-release.mjs';
+import { LIMITS, headersFile, isReleased, planHistory } from '../../tools/cloudflare-release.mjs';
 import { securityHeaders } from '../../tools/lib/security-headers.mjs';
 
 const NAME = 'czech-lajfff', HOST = 'czech-lajfff.rhiz3k.dev';
@@ -239,7 +239,7 @@ describe('web pro Cloudflare', () => {
         expect(run.status, run.stderr).toBe(0);
         previous = join(out, 'simulace/soubory');
         const manifest = JSON.parse(readFileSync(join(previous, 'soubory.json'), 'utf8'));
-        const ids = 'abcd'.slice(0, 'abcd'.indexOf(id)).slice(-2).split('').reverse();
+        const ids = 'abcd'.slice(0, 'abcd'.indexOf(id)).slice(-8).split('').reverse();
         expect(manifest.previous).toBe(ids[0]?.repeat(40) ?? null);
         expect(manifest.history.map(entry => entry.commit)).toEqual(ids.map(key => key.repeat(40)));
         expect(Object.keys(manifest.files).sort()).toEqual([chunk(id), tile(id)]);
@@ -307,7 +307,48 @@ describe('neměnné soubory běžící verze', () => {
   const b = { commit: 'b'.repeat(40), files: { 'assets/late-bbbbbbbb.js': hash, [path]: hash } };
   const c = { commit, files: { 'assets/new-cccccccc.js': hash } };
 
-  it('po třech vydáních zůstanou dvě předchozí, čtvrté už nejstarší nepřebírá', async () => {
+  it('ponechá nejvýš osm předchozích vydání, deváté vynechá a zastaví se na mezi souborů', () => {
+    const entries = Array.from({ length: 10 }, (_, i) => ({
+      commit: i.toString(16).repeat(40),
+      files: { [`assets/v${i}-${i.toString(16).repeat(8)}.js`]: hash, [path]: hash },
+    }));
+    let live = entries[0];
+    for (let i = 1; i <= 9; i++) {
+      const planned = planHistory(entries[i], live, 5);
+      live = { ...entries[i], history: planned.history };
+    }
+    // 9 předchozích (0..8) pro vydání 9 → zůstane osm nejnovějších (8..1), nejstarší (0) se vynechá.
+    expect(live.history.map((e) => e.commit)).toEqual(entries.slice(1, 9).reverse().map((e) => e.commit));
+    expect(planHistory(entries[9], { ...entries[8], history: entries.slice(0, 8).reverse() }, 5).missing.has('assets/v0-00000000.js')).toBe(false);
+
+    // Na mezi stop vyřadí deváté/osmého… a když se nevejde nejnovější předchozí, vydání zastaví.
+    const stop = LIMITS.free.stop;
+    const prevLive = { ...entries[8], history: entries.slice(1, 8).reverse() };
+    expect(planHistory(entries[9], prevLive, stop - 8).history).toHaveLength(8);
+    expect(planHistory(entries[9], prevLive, stop - 7).history).toHaveLength(7);
+    expect(() => planHistory(entries[9], prevLive, stop)).toThrow('nevejde');
+  });
+
+  it('otisk dat vynechá LICENSE-DATA.md: jiný text licencí dá stejný otisk, jiná data jiný', () => {
+    const root = mkdtempSync(join(tmpdir(), 'otisk-dat-'));
+    try {
+      mkdirSync(join(root, 'world'), { recursive: true });
+      writeFileSync(join(root, 'world/a.bin'), 'data-1');
+      writeFileSync(join(root, 'LICENSE-DATA.md'), 'licence-1');
+      const cmd = "find . -type f ! -path './LICENSE-DATA.md' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --zero | sha256sum | cut -d' ' -f1";
+      const fp = () => spawnSync('bash', ['-lc', cmd], { cwd: root, encoding: 'utf8' }).stdout.trim();
+      const h1 = fp();
+      writeFileSync(join(root, 'LICENSE-DATA.md'), 'licence-2-zmenena');
+      expect(fp()).toBe(h1);
+      writeFileSync(join(root, 'world/a.bin'), 'data-2');
+      expect(fp()).not.toBe(h1);
+      expect(isReleased('data/LICENSE-DATA.md', false)).toBe(true);
+      expect(isReleased('data/LICENSE-DATA.md', true)).toBe(false);
+      expect(headersFile(securityHeaders(), [h1])).not.toContain('LICENSE-DATA.md');
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('po třech vydáních zůstanou všechna předchozí až do osmi', async () => {
     const second = { ...b, history: planHistory(b, a, 5).history };
     const get = vi.fn(site({ 'soubory.json': JSON.stringify(second), [path]: data,
       'assets/late-bbbbbbbb.js': data, 'assets/old-aaaaaaaa.js': data }));
@@ -315,8 +356,8 @@ describe('neměnné soubory běžící verze', () => {
     expect(third).toEqual({ commit: b.commit, count: 3, history: [b, a] });
     expect(get).toHaveBeenCalledTimes(4); // seznam a tři soubory včetně jediné kopie roads.bin
     const fourth = planHistory(current, { ...c, history: third.history }, 3);
-    expect(fourth.history).toEqual([c, b]);
-    expect(fourth.missing.has('assets/old-aaaaaaaa.js')).toBe(false);
+    expect(fourth.history).toEqual([c, b, a]);
+    expect(fourth.missing.has('assets/old-aaaaaaaa.js')).toBe(true);
     expect(fourth.missing.has(path)).toBe(true);
   });
 

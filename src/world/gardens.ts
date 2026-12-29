@@ -4,6 +4,7 @@ import { decodeFences, fenceFile } from '../data/fenceCodec.mjs';
 import { decodeGardenTrees, gardenTreeFile } from '../data/gardenTreeCodec.mjs';
 import { decodeGardenOverview, decodeGardens, EDGE, GARDEN_GREEN, GARDEN_LAWNS, GARDEN_OVERVIEW, GARDEN_PAVED, gardenChance, gardenFile, gardenTint, type GardenRec, type GardenShape } from '../data/gardenCodec.mjs';
 import { networkDeadline } from '../data/networkDeadline';
+import { retryDelay } from './tileRetry';
 
 /** Nejdelší čekání dlaždice na zahrady nebo ploty; pak se nakreslí bez nich a dostane je dodatečně. */
 export const GARDENS_WAIT_MS = 2000;
@@ -12,12 +13,37 @@ export const GARDENS_LATE_MS = 30_000;
 
 /** Doplňkové soubory dlaždic s vlastním rejstříkem. Chybějící nebo poškozený soubor dlaždici nezdrží ani neshodí. */
 export class SideFiles<T> {
-  private readonly tiles: Promise<Set<string>>;
+  private tiles: Promise<Set<string> | null> | null = null;
+  private retryAt = 0;
+  private fails = 0;
 
   constructor(private readonly dir: string, private readonly file: (tx: number, tz: number) => string,
     private readonly decode: (buf: ArrayBuffer, tx: number, tz: number) => Promise<T>, private readonly wait = GARDENS_WAIT_MS, private readonly lateWait = GARDENS_LATE_MS) {
-    this.tiles = this.fetch('index.json').then((r) => r.json()).then((d: { tiles: [number, number][] }) => new Set(d.tiles.map((t) => t.join())))
-      .catch((e: Error) => { console.warn('Rejstřík', dir, 'se nenačetl:', e.message); return new Set<string>(); });
+    void this.index();
+  }
+
+  private index(): Promise<Set<string> | null> {
+    if (this.tiles) return this.tiles;
+    if (Date.now() < this.retryAt) return Promise.resolve(null);
+    const abort = new AbortController();
+    const watch = networkDeadline(this.lateWait, () => new Error(`vypršela lhůta ${this.lateWait} ms`));
+    const pending = Promise.race([
+      this.fetch('index.json', abort.signal).then((r) => r.json()).then((d: { tiles: [number, number][] }) => {
+        if (!d || !Array.isArray(d.tiles)) throw new Error('neplatný rejstřík');
+        this.fails = 0;
+        this.retryAt = 0;
+        return new Set(d.tiles.map((t) => t.join()));
+      }),
+      watch.timeout,
+    ]).catch((e: Error) => {
+      abort.abort();
+      this.tiles = null;
+      this.retryAt = Date.now() + retryDelay(++this.fails);
+      console.warn('Rejstřík', this.dir, 'se nenačetl:', e.message);
+      return null;
+    }).finally(() => watch.stop());
+    this.tiles = pending;
+    return pending;
   }
 
   private async fetch(file: string, signal?: AbortSignal): Promise<Response> {
@@ -28,7 +54,8 @@ export class SideFiles<T> {
 
   /** Jedno stahování; `touch` hlásí postup hlídači lhůty. */
   private async load(tx: number, tz: number, touch: () => void, signal: AbortSignal): Promise<T | undefined> {
-    if (!(await this.tiles).has(`${tx},${tz}`)) return undefined;
+    const tiles = await this.index();
+    if (!tiles?.has(`${tx},${tz}`)) return undefined;
     const res = await this.fetch(this.file(tx, tz), signal);
     touch();
     const bytes = await res.arrayBuffer();

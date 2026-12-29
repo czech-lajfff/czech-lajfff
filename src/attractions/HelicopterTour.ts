@@ -3,6 +3,7 @@
 import { formatKc } from '../core/util';
 import { fmtNum, t, type TKey } from '../i18n';
 import { loadLate } from '../core/loadLate';
+import { networkDeadline } from '../data/networkDeadline';
 import { ultraMode } from '../render/ultraMode';
 import type { HelicopterModel } from '../vehicles/helicopterModel';
 import { waitForTravel } from '../world/waitForTravel';
@@ -16,7 +17,12 @@ import {
 /** Vstupenka platí do přistání: po obnovení uložené simulace jde let téhož dne zopakovat bez placení. */
 const TICKET = 'helicopter';
 const RETURN_ATTEMPTS = 5;
-const loadModel = () => loadLate(() => import('../vehicles/helicopterModel'));
+export const HELI_MODEL_LOAD_MS = 15_000;
+export function withModelDeadline<T>(load: () => Promise<T>, ms = HELI_MODEL_LOAD_MS): Promise<T> {
+  const watch = networkDeadline(ms, () => new Error(`model vrtulníku: vypršela lhůta ${ms} ms`));
+  return Promise.race([load(), watch.timeout]).finally(() => watch.stop());
+}
+const loadModel = () => withModelDeadline(() => loadLate(() => import('../vehicles/helicopterModel')));
 
 /** Výklad pilota: podíl okruhu, od kterého zazní. */
 const COMMENTARY: readonly (readonly [number, TKey])[] = [
