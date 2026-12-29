@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const main = Boolean(process.env.ALCOHOL_MAIN_SHOT);
 const browser = await launchBrowser();
 try {
@@ -65,7 +66,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#app.alcohol-blur') && Math.abs(window.game.camera.matrix.elements[1]) > .001);
     await page.waitForFunction(() => document.querySelector('#hud-alcohol').textContent.includes('0,96'));
   }
-  await page.evaluate(() => window.game.waitSim(.6));
+  await waitForSim(page, .6, Math.max(30_000, (.6) * 6000));
   await page.locator('#hud-notify').evaluate(el => { el.style.visibility = 'hidden'; });
   mkdirSync('test-results/alcohol', { recursive: true });
   await page.screenshot({ path: 'test-results/alcohol/' + (main ? 'main' : 'opilost') + '.jpg' });

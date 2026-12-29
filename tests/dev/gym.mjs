@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser,checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const reference = process.argv.includes('--reference');
 const url = process.env.GAME_URL ?? 'http://localhost:5174/';
 const browser = await launchBrowser();
@@ -150,7 +151,7 @@ try {
       };
       game.rig.update();
     });
-    await page.evaluate(() => game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000) * T);
     await page.screenshot({path:'test-results/gym/zrcadlo.png'});
     await page.evaluate(() => {
       game.player.avatar.root.visible = true;
@@ -163,7 +164,7 @@ try {
       };
       game.rig.update();
     });
-    await page.evaluate(() => game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000) * T);
     await page.screenshot({path:'test-results/gym/pytel-prvni-osoba.png'});
     for (const [station, x, z, cameraX, cameraZ] of [['bag', -2, 2.3, -1.5, 5], ['pads', 2, 2.3, 0, 5]]) {
       await page.evaluate(({ station, x, z, cameraX, cameraZ }) => {
@@ -187,7 +188,7 @@ try {
           g.interiors.set.last = g.interiors.boxingTime - 1200;
           spot.action();
         }, {x, z});
-        await page.evaluate(() => game.waitSim(0.15));
+        await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000) * T);
         await page.screenshot({path:`test-results/gym/${station}-${frame}.png`});
       }
       await page.evaluate(() => { game.interiors.set = null; });
@@ -213,13 +214,13 @@ try {
     });
     for (let frame = 0; frame < 8; frame++) {
       if (frame === 0) await page.keyboard.press('e');
-      await page.evaluate(() => game.waitSim(0.15));
+      await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000) * T);
       await page.screenshot({path:`test-results/gym/sparing-${frame}.png`});
     }
     for (const [name, key] of [['kryt', 'g'], ['uhyb', 'q']]) {
       await page.keyboard.down(key);
       for (let frame = 0; frame < 8; frame++) {
-        await page.evaluate(() => game.waitSim(0.15));
+        await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000) * T);
         await page.screenshot({path:`test-results/gym/${name}-${frame}.png`});
       }
       await page.keyboard.up(key);

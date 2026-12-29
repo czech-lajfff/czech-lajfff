@@ -65,7 +65,7 @@ import { economyGraphics, forgetSteps, goodRun, readAutoMemory, relearnSteps, re
 import { LampRush, rushBudget } from '../city/lampRush';
 import { uploadBudget } from './uploadBudget';
 import { sceneCovered } from './sceneCover';
-import { RB_BUILD_MS, buildBudget, heavyStepOk, nextBaseCpu, nextPeriod, streamBudget, workLeft } from './workBudget';
+import { RB_BUILD_MS, buildBudget, heavyStepOk, nextBaseCpu, nextPeriod, runBudgetedSteps, streamBudget, workLeft } from './workBudget';
 import { shopLitShare, windowLitShare } from '../world/windowLights';
 import * as THREE from 'three';
 import type { TerrainData, TransitData } from '../data/types';
@@ -73,6 +73,7 @@ import { FuelStations } from '../world/FuelStations';
 import type { GameCtx, Interaction } from './ctx';
 import { Input } from './Input';
 import { GameTime, MAX_STEP, resumeUntil } from './GameTime';
+import { resumeWalkingShift } from '../activities/jobs/shift';
 import { heroWatchWindow, pragueClockAt } from '../modes/heroSchedule';
 import { sunTimes } from '../city/sun';
 import { installCityLighting } from './cityLighting';
@@ -750,9 +751,9 @@ export class Game implements GameCtx {
     this.buildings.releaseLodIndex = !this.multiDrawFallback.active;
     this.buildings.skipEmptyTileDraws(this.renderer);
     this.scene.add(this.buildings.group, this.buildings.lodGroup, this.shopSigns.mesh);
-    // podloubí stěny nevyřezává (budova má v přízemí otvory, world/arcades.ts), ostatní průchody ano; trouby okruhu vedou pod domy
-    const passages = world.base.passages.filter((r) => !isArcade(r) && !isRingTube(r.id));
-    this.collision = new Collision(this.terrain, bridges, passages.map((r) => r.p), passages.map((r) => r.w));
+    // souběžné podloubí stěny nevyřezává (otvory dělá world/arcades.ts); křížení napříč a ostatní průchody ano; trouby okruhu vedou pod domy
+    const passages = world.base.passages.filter((r) => !isRingTube(r.id));
+    this.collision = new Collision(this.terrain, bridges, passages.map((r) => r.p), passages.map((r) => r.w), passages.map((r) => isArcade(r)));
     cutQuays(quays, this.terrain, bridges);
     const gardenWater = world.base.water.filter((a) => !WALLENSTEIN_FOUNTAIN_WATER.has(a.id));
     this.water = createWater(gardenWater, (a) => streamLevel(a, terrainData) ?? levels.get(a) ?? 0, riverMask, {
@@ -950,6 +951,7 @@ export class Game implements GameCtx {
     this.embankments.adopt(this.locks.weirs);
     this.city.lamps.addFixed('palackeho', bridges.palackehoLamps);
     this.city.lamps.addPassageLights('vyton', bridges.vytonLamps);
+    this.city.lamps.addPassageLights('footbridges', bridges.footbridgeLamps);
     this.city.lamps.addFixed('funicular', this.transitSys.funicularLamps);
     // nástupiště nádraží: pod zastřešením svítidla (kreslí je Transit), na volných koncích stožáry
     this.city.lamps.addFixed('rail-platforms', RAIL_YARDS.flatMap((yard) => yard.platforms.flatMap((p) => p.lamps.map(([x, z, roof], i) => {
@@ -1633,6 +1635,8 @@ export class Game implements GameCtx {
     };
     const signal = this.startAbort.signal;
     this.renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 0 && this.photo.cameraMode && this.input.locked) this.photo.shoot(); }, { signal });
+    this.viewW = window.innerWidth;
+    this.viewH = window.innerHeight;
     window.addEventListener('resize', () => this.resize(), { signal });
     const showStreamStatus = streamStatus();
     world.onStatus = (state) => showStreamStatus(this.outdoors ? state : null);
@@ -1655,7 +1659,11 @@ export class Game implements GameCtx {
     // mobilní prohlížeče beforeunload nevolají: uložit i při odchodu ze stránky a skrytí karty
     window.addEventListener('pagehide', () => { this.startGuard?.away(true); this.saveOnHide(); }, { signal });
     // návrat z mezipaměti prohlížeče (tlačítko Zpět): stránka běží dál a hlídá se zase
-    window.addEventListener('pageshow', (e) => { if (e.persisted) this.startGuard?.away(document.hidden); }, { signal });
+    window.addEventListener('pageshow', (e) => {
+      if (!e.persisted) return;
+      this.startGuard?.away(document.hidden);
+      if (!document.hidden) this.autoQuality.wake();
+    }, { signal });
 
     this.telemetry = {
       frames: new FrameWindow(5000),
@@ -2078,6 +2086,7 @@ export class Game implements GameCtx {
   }
   private get hungover() { return hangover(this.alcohol) > .1; }
   private sleeping = false;
+  private expiredRoom: THREE.Scene | null = null;
   private sleepReadyAt = 0;
   private lowNoted = false;
 
@@ -2317,7 +2326,7 @@ export class Game implements GameCtx {
       this.tow.isActive,
       this.maps.personalWaypoint,
     );
-    this.jobs.load(save?.walkingShift);
+    this.jobs.load(save ? resumeWalkingShift(save.walkingShift, save.time, this.time.abs) : null);
     this.trip.load(save?.trip);
     this.sport.load(save?.sportRecords);
     this.milestones.setPhotoTaken(this.photo.taken);
@@ -2704,6 +2713,13 @@ export class Game implements GameCtx {
 
   get weather(): CityLife['weather'] { return this.city.weather; }
 
+  /** Uvnitř stojí běžná venkovní smyčka. Po dobu čekání u dveří necháme
+   * projet auta i MHD bez nástupu nebo kolizí s postavou uvnitř. */
+  advanceDoorTraffic(dt: number, door: { x: number; z: number }): void {
+    this.transitSys.updateTitle(dt, door);
+    if (!this.floodScenario.active) this.roads.traffic.updateTitle(dt, door);
+  }
+
   async fade(cb: () => void | Promise<void>, ready?: Promise<unknown>): Promise<void> {
     // Přechod mezi místy nesmí nechat doběhnout cíl v nových souřadnicích.
     this.attractions?.bungee.cancel();
@@ -2789,8 +2805,15 @@ export class Game implements GameCtx {
       this.world.update(p.x, p.z, 2);
       return true;
     }
-    this.walkersReady ||= this.peds.prepareArrival();
-    this.carsReady ||= this.roads.traffic.prepareArrival(p);
+    const advance = () => {
+      this.walkersReady ||= this.peds.prepareArrival();
+      this.carsReady ||= this.roads.traffic.prepareArrival(p);
+      return this.walkersReady && this.carsReady;
+    };
+    if (document.body.classList.contains('awaiting-frame')) {
+      const cap = this.touch || this.settings.quality === 'low' ? 4 : 8;
+      runBudgetedSteps(advance, now, Math.min(cap, this.arrivalUntil - now));
+    } else advance();
     return true;
   }
 
@@ -2881,10 +2904,14 @@ export class Game implements GameCtx {
     const alcoholDue = !this.director && !this.floodScenario.active && (now - this.alcohol.at >= 500 || now < this.alcohol.at);
     if (energyDue || alcoholDue) {
       if (!this.fading) this.flats.settle();
-      if (!this.fading && (this.inBedroom || this.sleeping) && !this.homeKey) {
+      if (!this.inBedroom || this.homeKey) this.expiredRoom = null;
+      if (!this.fading && (this.inBedroom || this.sleeping) && !this.homeKey && (!this.inBedroom || this.expiredRoom !== this.interiors.scene)) {
         this.hud.closeDialog();
         if (this.interiors.current?.type !== 'flat') this.hud.notify(this.lodging.expiredText);
-        if (this.inBedroom) void this.interiors.exit();
+        if (this.inBedroom) {
+          this.expiredRoom = this.interiors.scene;
+          void this.interiors.exit();
+        }
       }
       this.tickEnergy(now);
     }
@@ -3806,12 +3833,19 @@ export class Game implements GameCtx {
     writeAutoMemory(safeStorage(), this.autoMemory = relearnSteps(this.autoQuality, this.autoMemory));
   }
 
+  private viewW = 0;
+  private viewH = 0;
   private resize(): void {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight;
+    // otočení (šířka a výška se prohodí) přestaví cíle vykreslování; lišta prohlížeče jen změní výšku
+    if (this.viewW > 0 && (w > h) !== (this.viewW > this.viewH)) this.autoQuality.orient();
+    this.viewW = w;
+    this.viewH = h;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.metro.camera.aspect = this.camera.aspect;
     this.metro.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(w, h);
     if (this.maps.bigOpen) this.maps.drawBig();
   }
 

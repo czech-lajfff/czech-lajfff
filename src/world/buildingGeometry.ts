@@ -20,7 +20,10 @@ import { strakaFenceMesh } from './strakaFenceMesh';
 import { sampleHeight } from './heightfield';
 import { STRAKA, strakaChimneys, strakaDome, strakaRoof } from './strakaAcademy';
 import { WIEHL, WIEHL_EAVE, wiehlFront, wiehlRoof } from './wiehl';
+import { SMETANA, SMETANA_ROOF, smetanaFront, smetanaRoof } from './smetanaMuseum';
 import { LAZANSKY, palaceDormers, palaceFront } from './lazanskyPalace';
+import { CLAM_GALLAS, clamCovers, clamGallasPanes } from './clamGallasPlan';
+import { MODEL_PANE } from './shopRooms';
 import { triangulateBuildingShape } from './buildingTriangulation';
 import { wingPlane, wingRoof, type WingRoof } from './wingRoof';
 import { flatEaves } from './iprFlatEaves';
@@ -308,7 +311,7 @@ function mergeShopFronts(placed: PlacedBuilding[], replacements: Map<PlacedBuild
           points.push(projectShopPoint(p[a] - q[c] + dx * u / length, p[a + 1] - q[c + 1] + dz * u / length, vx, vz));
         }
         const signs = source.signPois?.get(edge);
-        if (signs && target.rec.id !== LAZANSKY && target.rec.id !== WIEHL) {
+        if (signs && target.rec.id !== LAZANSKY && target.rec.id !== WIEHL && target.rec.id !== SMETANA) {
           const labels = target.signPois ??= new Map();
           labels.set(e, [...(labels.get(e) ?? []), ...signs]);
         }
@@ -409,7 +412,7 @@ export function markShopEdges(
       const local = points.get(bestEdge) ?? [];
       local.push(along);
       points.set(bestEdge, local);
-      if (best.rec.id === LAZANSKY || best.rec.id === WIEHL) continue; // Zachovat světlo na chodníku, vynechat jen štít a další markýzy.
+      if (best.rec.id === LAZANSKY || best.rec.id === WIEHL || best.rec.id === SMETANA) continue; // Zachovat světlo na chodníku, vynechat jen štít a další markýzy.
       // Unlike shopfronts, do not place a category sign from proximity alone across the street.
       const edgeGap = crowdRoadGap(p, bestEdge, roads);
       if (bestD < 0.01 || (bestD <= 1.5 * 1.5 && edgeGap <= SHOP_STREET_REACH)) {
@@ -717,7 +720,7 @@ export function markGableEdges(placed: PlacedBuilding[], roads: { p: ArrayLike<n
     const shape = buildingStyle(rec).roofShape;
     if (shape !== 'hipped' && shape !== 'gabled') return;
     const gable = hash01(rec.id * 3 + 11) <= GABLE_SHARE;
-    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== WIEHL && rec.id !== NO_ORIEL && !TALL_STOREYS.has(rec.id) && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
+    const oriel = ORIEL_HOUSES.has(rec.id) || (rec.id !== WIEHL && rec.id !== SMETANA && rec.id !== NO_ORIEL && !TALL_STOREYS.has(rec.id) && rec.h >= 12 && hash01(rec.id * 11 + 2) <= ORIEL_SHARE && facadeStyle(rec, shape) > 0);
     if (gable || oriel) cand.push({ bi, gable, oriel });
   });
   if (!cand.length) return;
@@ -1111,6 +1114,8 @@ function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): v
     const ext = (t: number) => Math.max(0, Math.min(1, t)) * CORNICE_D;
     let a = joinA ? -ext(turn(h, i)) : 0, b = len + (joinB ? ext(turn(i, j)) : 0);
     const x = p[i * 2], z = p[i * 2 + 1];
+    // pod křídlem paláce by římsa obecného domu prorostla lícem ven
+    if (rec.id === CLAM_GALLAS && clamCovers((x + p[j * 2]) / 2, (z + p[j * 2 + 1]) / 2)) continue;
     (info.ledges ??= []).push(eave + 0.02, x, z, p[j * 2], p[j * 2 + 1],
       x + ex*b + nx*CORNICE_D, z + ez*b + nz*CORNICE_D, x + ex*a + nx*CORNICE_D, z + ez*a + nz*CORNICE_D);
     const V = (u: number, d: number, y: number, x: number, yy: number, z: number) => gb.vert(p[i * 2] + ex * u + nx * d, y, p[i * 2 + 1] + ez * u + nz * d, x, yy, z, 0, 0, 0);
@@ -1210,8 +1215,10 @@ const tmpG = new Color();
 const pavlovaPlaster = new Color('#b49f8c');
 const marketFront = (b: { id: number; h: number }) => b.id === 8264119 && b.h > 20;
 // Klementinum (3366616) má stejný okr jako jeho modelované průčelí, aby z dálky neměnilo odstín.
+const CLAM_GLASS = new Color('#121314');
+// Clam-Gallasův palác (2318358) má po obnově šedý nátěr, stejný jako modelované křídlo do Husovy.
 // Muzeum na Letné má hnědočervené režné zdivo. OSM firebrick je výrazně sytější.
-const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096']]);
+const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096'], [2318358, '#a5a1a1']]);
 
 /** společná pravidla vzhledu pro LOD0 i LOD1 (aby barvy při přechodu neskákaly) */
 export function buildingStyle(b: { id: number; h: number; rise?: number; roofColour?: RoofColour; p: ArrayLike<number>; c?: string; rc?: string; rm?: string; built?: string; roof?: string; t?: string; name?: string; holes?: ArrayLike<unknown> }, area = Math.abs(ringArea(b.p))) {
@@ -1244,7 +1251,7 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   const surface = b.rm?.trim() ? undefined : canopy ? (area >= 300 && !b.rc && roofShape === 'flat' ? 'membrane' : undefined) : flatCover(kind, roofShape) ?? (roofShape === 'flat' && covering === 'metal' ? 'membrane' : undefined);
   const mean = seen ? roofShape === 'flat' ? seen.flat : seen.pitched : surface === 'gravel' ? '#a59f92' : surface === 'membrane' ? '#737674'
     : covering === 'metal' ? FLAT_ROOF : covering === 'slate' ? '#555b65' : covering === 'copper' ? '#5f8f7d' : ROOFS[Math.floor(hash01(b.id + 7) * ROOFS.length)];
-  const roof = academy || b.id === BARRACKS ? '#595b62' : b.id === LAZANSKY ? '#45474c' : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
+  const roof = academy || b.id === BARRACKS ? '#595b62' : b.id === LAZANSKY ? '#45474c' : b.id === SMETANA ? SMETANA_ROOF : profile?.roof ?? (b.rc ? osmRoofColour(b.id, b.rc, mean) : mean);
   return { facade, roof, roofShape, covering, surface, area, kind, hallRise };
 }
 
@@ -1279,7 +1286,7 @@ class Builder {
   /** další vrcholy patří domu `id` */
   house(id: number): void {
     this.houseStart = this.v;
-    const draw = id === LAZANSKY || id === WIEHL ? -1 : Math.floor(hash01(id + 11) * HOUSE_DRAWS), last = this.houses.length - 2;
+    const draw = id === LAZANSKY || id === WIEHL || id === SMETANA ? -1 : Math.floor(hash01(id + 11) * HOUSE_DRAWS), last = this.houses.length - 2;
     if (last >= 0 && this.houses[last] === this.v) this.houses[last + 1] = draw;
     else if (last < 0 || this.houses[last + 1] !== draw) this.houses.push(this.v, draw);
   }
@@ -2277,6 +2284,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         if (portal || open) edges.keepDirection(nx, nz);
       }
       const wiehl = rec.id === WIEHL && !ri && (i === 0 || i === 2 || i === 3);
+      const smetana = rec.id === SMETANA && !ri;
       if (!ri && squareEdge(rec.id, i)) {
         wallQuad(gb, [ax,yBase,az], [bx,yBase,bz], [bx,eave,bz], [ax,eave,az], nx, 0, nz, PASSAGE_PLASTER);
         u += len;
@@ -2290,7 +2298,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       }
       const wallStart = gb.v, wallFaces = gb.i;
       const pieces: [number, number, boolean, number?][] = [];
-      const cut = wiehl || portal || open ? undefined : cuts?.get(cutKey(ri, i));
+      const cut = wiehl || smetana || portal || open ? undefined : cuts?.get(cutKey(ri, i));
       if (cut) for (const { s0, s1, from } of splitWall(len, cut, eave)) pieces.push([s0, s1, false, from]);
       else if (portal) pieces.push(...wallPieces(len, portal));
       else if (open) {
@@ -2504,6 +2512,12 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         u += len;
         continue;
       }
+      if (smetana) {
+        smetanaFront(gb, info.base, rec.p, i, eave);
+        gb.setColor(facade);
+        u += len;
+        continue;
+      }
       const flooded = info.waterAt && info.streetHeight && ri === 0 && !church && !rec.minH && w > 0 ? floodCells({
         from: u0, to: u0 + len, run: runLen, shop: !!shop, solid: !!profile || style > PAINTED_STYLE, base: info.base, nx, nz,
         point: (s) => [ax + (bx - ax) * (s - u0) / len, az + (bz - az) * (s - u0) / len], ground: info.streetHeight, water: info.waterAt, bed: info.bedAt }) : [];
@@ -2525,18 +2539,21 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   }
   if (info.passage && info.streetHeight) addPassage(gb, info.passage, info.streetHeight, yBase, facade);
   if (arc) info.arcades!.forEach((s, k) => addArcade(gb, rec.p, s, arc.walls[k], info.base, yBase, facade, rearShops?.get(s)));
+  if (rec.id === CLAM_GALLAS) clamGallasPanes(gb, CLAM_GLASS, MODEL_PANE);
   if (info.iprRoof && edges) {
     const roof = reduceEaves && !local ? flatEaves(info.iprRoof, edges) : info.iprRoof;
     addIprRoof(gb, roof, facade, roofCol, COVER[st.covering], edges, undefined,
       crown?.levels ?? local?.levels ?? (raisedWalls.length ? frontLevels(roof.joins, raisedWalls, roof.eave) : undefined), rec.id, raisedWalls.length > 0,
       undefined, iprFlatPart(roof, rec, st), upperFronts);
     if (rec.id === WIEHL) wiehlRoof(gb, rec.p, roof.eave);
+    if (rec.id === SMETANA) smetanaRoof(gb, rec.p, roof.eave);
     if (rec.id === LAZANSKY) palaceDormers(gb, info.base);
     return;
   }
   const eave = defaultEave;
   if (rec.id === KORUNA) return korunaRoof(gb, info.base);
   if (rec.id === WIEHL) wiehlRoof(gb, rec.p, eave);
+  if (rec.id === SMETANA) smetanaRoof(gb, rec.p, eave);
   if (rec.id === BARRACKS || rec.id === JOSEPH) squareFront(gb, rec.id, rec.p, info.base, eave);
   if (rec.id === TRCKA) {
     trckaFront(gb, info.base, rec.p, ARCADE_WALL);
@@ -2555,7 +2572,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   // průčelní štít nad okapem (měšťanský dům do ulice): o něco vyšší než střecha za ním, nejvýš 0,62 šířky průčelí.
   // U střechy po křídlech rozhoduje hřeben křídla za průčelím, nad nižším by štít trčel jako volná deska.
   const ridge = info.gableEdge === undefined || apex ? 0 : gableRidge(rec, st.area, info.gableEdge, roofH);
-  if (rec.id !== WIEHL && rec.id !== BARRACKS && rec.id !== JOSEPH && info.gableEdge !== undefined && !apex && (!church || IPR_ROOF_CHURCHES.has(rec.id)) && ridge >= 2.5) {
+  if (rec.id !== WIEHL && rec.id !== SMETANA && rec.id !== BARRACKS && rec.id !== JOSEPH && info.gableEdge !== undefined && !apex && (!church || IPR_ROOF_CHURCHES.has(rec.id)) && ridge >= 2.5) {
     const p = rec.p, n = p.length / 2, i = info.gableEdge, j = (i + 1) % n;
     const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
@@ -2906,6 +2923,7 @@ function addIprLod(gb: Builder, info: PlacedBuilding, tile: [number, number], re
   addIprRoof(gb, far, facade, tmpR.set(st.roof), COVER[st.covering], edges, tile, undefined, info.rec.id === LAZANSKY ? LAZANSKY : undefined, false,
     fills.filter(f => !used.has(f)), iprFlatPart(roof, info.rec, st));
   if (info.rec.id === WIEHL) wiehlRoof(gb, info.rec.p, roof.eave, tile);
+  if (info.rec.id === SMETANA) smetanaRoof(gb, info.rec.p, roof.eave, tile);
   if (info.rec.id === LAZANSKY) palaceDormers(gb, info.base, tile);
 }
 
@@ -3208,6 +3226,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
       }
     }
     if (b.id === KORUNA) { korunaRoof(gb, base, [tx,tz]); continue; }
+    if (b.id === SMETANA) smetanaRoof(gb, p, eave, [tx, tz]);
     if (b.id === BARRACKS || b.id === JOSEPH) squareFront(gb, b.id, p, base, eave, [tx,tz]);
     if (b.id === TRCKA) {
       trckaFront(gb, base, TRCKA_PLAN, ARCADE_WALL, [tx, tz]);

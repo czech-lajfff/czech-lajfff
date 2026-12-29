@@ -302,8 +302,10 @@ if (treeN == 16.0) vLodDoor = 0.0;
 `;
 /** dlaždice je viditelná celá, i když z ní kouká kus: stromy mimo záběr (koruna do 14 m od středu) také končí hned */
 const OUTSIDE = `{ vec4 oc = viewMatrix * vec4(instanceMatrix[3].xyz + vec3(0.0, 9.0, 0.0), 1.0);
-vec2 ol = abs(oc.xy) * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
-if (oc.z > 14.0 || ol.x > -oc.z + 14.0 * (1.0 + projectionMatrix[0][0]) || ol.y > -oc.z + 14.0 * (1.0 + projectionMatrix[1][1])) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } }
+vec4 clip = projectionMatrix * oc;
+float padX = 14.0 * (1.0 + abs(projectionMatrix[0][0]) + abs(projectionMatrix[2][0]));
+float padY = 14.0 * (1.0 + abs(projectionMatrix[1][1]) + abs(projectionMatrix[2][1]));
+if (oc.z > 14.0 || abs(clip.x) > clip.w + padX || abs(clip.y) > clip.w + padY) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } }
 `;
 /** po domech (schované stromy zahodí test hloubky) a před terénem, jehož pixely jsou dražší */
 const ORDER = 0.5;

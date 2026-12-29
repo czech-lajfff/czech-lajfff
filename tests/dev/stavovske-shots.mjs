@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/stavovske';
 mkdirSync(out, { recursive: true });
@@ -42,7 +43,7 @@ try {
       const g = window.game, p = g.player.pos;
       return !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.world.pendingApply && !g.terrain.uploading;
     }, null, { timeout: 60000 * T });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     if (process.env.MAIN_REF !== '1') {
       const placed = await page.evaluate(() => {
         const l = window.game.landmarks;

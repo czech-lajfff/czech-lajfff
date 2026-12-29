@@ -8,6 +8,7 @@ import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { countTile, crossfadeView, tileGeometry } from './lib/ipr-tile-count.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const cases = new Map([
   ['7,-8', {
@@ -173,7 +174,7 @@ async function measureAfterIprQueue({ tile, test, baseline, noMulti, out }) {
         return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
           !g.world.iprQueue.size && g.buildings.tiles.has(key) && !g.terrain.uploading;
       }, [eye[0], eye[2], tileKey]);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       counts[row[0]] = await countTile(page, tileKey);
       await page.screenshot({ path: `${out}/${modeName}-${row[0]}-measured.jpg`, type: 'jpeg', quality: 87 });
     }

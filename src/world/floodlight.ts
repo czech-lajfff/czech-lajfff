@@ -12,6 +12,7 @@ import { PASSAGE_PLASTER, passageGLSL } from './passageShape';
 import { FENCE_BLUE, FENCE_GLASS } from './fencePaint';
 import { LIT_GLOBE, LIT_HALL, LIT_SHOP } from './nightGlass';
 import { THEATRE_NIGHT_GLSL } from './theatreNightProfile';
+import { lampFragmentGlsl, lampUniforms } from './lampLight';
 import { FLOODLIT, type FloodZone } from '../data/floodlit';
 
 /** teplá bílá reflektorů (kolem 3000 K) */
@@ -148,6 +149,22 @@ const rgb = (c: THREE.Color) => `vec3(${c.toArray().map(v => v.toFixed(5)).join(
 export const SKYLINE_VERTEX = `${FLOOD_ZONE_GLSL}
 varying float vSkyline;
 varying vec3 vFloodTint;
+// Obrys horní lodi a křížení podle cathedralPlan.ts. Náběh z dálky zachovává nasvícení z nádvoří.
+float cathedralNaveShade(vec3 p, float up, float dist) {
+  if (dist <= 250.0 || p.y <= 88.7 || p.y >= 126.0) return 1.0;
+  vec2 rel = p.xz - vec2(${FRAME.x.toFixed(1)}, ${FRAME.z.toFixed(1)});
+  vec2 axis = vec2(${Math.cos(FRAME.a).toFixed(7)}, ${Math.sin(FRAME.a).toFixed(7)});
+  vec2 uv = vec2(dot(rel, axis), dot(rel, vec2(-axis.y, axis.x)));
+  bool nave = uv.x > -39.2 && uv.x < 72.1 && uv.y > -19.8 && uv.y < -7.0;
+  bool crossWing = uv.x > 15.5 && uv.x < 27.8 && uv.y > -35.9 && uv.y < 13.0;
+  if (!nave && !crossWing) return 1.0;
+  // Lucerna má svislý plášť o poloměru 2,5 m už od výšky 118 m. Šikmá
+  // střecha pod ní do stejného půdorysu zasahuje a dál potřebuje útlum.
+  if (p.y > 117.9 && abs(up) < 0.16 && distance(uv, vec2(21.5, -13.0)) < 2.75) return 1.0;
+  float distant = smoothstep(250.0, 750.0, dist) * smoothstep(88.7, 97.0, p.y);
+  float roof = smoothstep(0.16, 0.30, up) * smoothstep(108.8, 110.6, p.y);
+  return mix(1.0, mix(0.65, 0.23, roof), distant);
+}
 float skylineGain(vec2 p, float dist) {
   vFloodTint = ${rgb(FLOOD_COLOR)};
   if (dist <= 100.0) return 1.0;
@@ -163,8 +180,8 @@ float skylineGain(vec2 p, float dist) {
 export const CASTLE_OFF_GLSL = `${FLOOD_ZONE_GLSL}
 float castleOn(vec2 p, float off) { return 1.0 - off * floodZone(p, ${glslZone(CASTLE_AREA)}); }`;
 /**
- * sdílené uniformy: noc 0–1 (Game podle oblohy), zóny a zóna ztlumení modelů památek (sochy na Karlově mostě jsou
- * v noci siluety proti nasvícenému Hradu, svítí na ně jen lucerny; nastaví Landmarks, nulová velikost = bez ztlumení)
+ * sdílené uniformy: noc 0–1 (Game podle oblohy), zóny a zóna ztlumení modelů památek (sochy na Karlově mostě mají
+ * jen slabý díl reflektorů a teplé světlo luceren ze strany a zespodu; nastaví Landmarks, nulová velikost = bez ztlumení)
  */
 export const floodUniforms = {
   uFloodNight: { value: 0 },
@@ -253,6 +270,36 @@ export function setStreetLit(list: Omit<FloodZone, 'name'>[]): void {
 /** podíl jasu modelů památek v zóně ztlumení */
 export const DIM_LEVEL = 0.12;
 
+/**
+ * Sochy na Karlově mostě: lucerny ve 4,35 m svítí ze strany a zespodu, vršky hlav zůstanou tmavé proti obloze.
+ * `n` = světová normála, `toward` = směr k nejbližší lucerně z gradientu mapy lamp (nemusí být jednotkový).
+ */
+export const STATUE_LAMP = { side: 0.34, under: 0.48, crown: 0.58, gain: 2.4, floor: 0.2 } as const;
+export const STATUE_LAMP_GLSL = `
+float statueLamp(vec3 n, vec2 toward) {
+  float side = ${STATUE_LAMP.side.toFixed(2)} + ${(1 - STATUE_LAMP.side).toFixed(2)} * max(dot(normalize(n.xz + 1e-4), toward), 0.0);
+  float under = ${STATUE_LAMP.under.toFixed(2)} + ${(1 - STATUE_LAMP.under).toFixed(2)} * max(-n.y, 0.0);
+  float crown = 1.0 - ${STATUE_LAMP.crown.toFixed(2)} * smoothstep(0.2, 0.9, n.y);
+  return side * under * crown;
+}
+// zčernalý pískovec má albedo kolem 0,05; bez spodní meze by lucerna objem ani tvář neukázala
+vec3 statueLampGlow(vec3 albedo, vec3 n, vec2 p) {
+  vec3 lampC = lampAt(p);
+  float lampL = dot(lampC, vec3(0.4));
+  vec2 lampG = vec2(dot(lampAt(p + vec2(1.5, 0.0)), vec3(0.4)) - lampL, dot(lampAt(p + vec2(0.0, 1.5)), vec3(0.4)) - lampL);
+  vec2 toward = length(lampG) > 1e-4 ? normalize(lampG) : vec2(0.0);
+  vec3 stone = max(albedo, vec3(${STATUE_LAMP.floor.toFixed(2)}, ${(STATUE_LAMP.floor * 0.82).toFixed(2)}, ${(STATUE_LAMP.floor * 0.62).toFixed(2)}));
+  return stone * lampC * (statueLamp(normalize(n), toward) * ${STATUE_LAMP.gain.toFixed(2)});
+}`;
+/** podíl světla lucerny na ploše sochy (stejně jako STATUE_LAMP_GLSL; unit test) */
+export function statueLampGain(n: { x: number; y: number; z: number }, toward: { x: number; z: number }): number {
+  const len = Math.hypot(n.x, n.z) || 1e-4, tlen = Math.hypot(toward.x, toward.z);
+  const side = STATUE_LAMP.side + (1 - STATUE_LAMP.side) * Math.max(tlen > 1e-4 ? (n.x * toward.x + n.z * toward.z) / (len * tlen) : 0, 0);
+  const under = STATUE_LAMP.under + (1 - STATUE_LAMP.under) * Math.max(-n.y, 0);
+  const t = Math.min(1, Math.max(0, (n.y - 0.2) / 0.7)), crown = 1 - STATUE_LAMP.crown * (t * t * (3 - 2 * t));
+  return side * under * crown;
+}
+
 export type FloodMode =
   /** budovy LOD0: zóny, slábne s výškou nad terénem (aFac.y) */
   | 'buildings'
@@ -274,6 +321,7 @@ export function applyFloodlight(mat: THREE.MeshStandardMaterial, mode: FloodMode
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
     Object.assign(sh.uniforms, floodUniforms);
+    if (theatre) Object.assign(sh.uniforms, lampUniforms);
     if (theatre) {
       const fill = nightOnly('varying vec2 vFloodFill;');
       sh.vertexShader = fill + sh.vertexShader;
@@ -281,12 +329,12 @@ export function applyFloodlight(mat: THREE.MeshStandardMaterial, mode: FloodMode
     }
     const zoned = mode !== 'landmarks' && n > 0;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>' + nightOnly(`varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;${theatre ? ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable; uniform vec4 uFloodStreetA[${STREET_LIT.length}]; uniform vec2 uFloodStreetB[${STREET_LIT.length}];` : ''}${zoned ? `
+      .replace('#include <common>', '#include <common>' + nightOnly(`varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;${theatre ? ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable; varying vec2 vFloodP; varying float vFloodDim; uniform vec4 uFloodStreetA[${STREET_LIT.length}]; uniform vec2 uFloodStreetB[${STREET_LIT.length}];` : ''}${zoned ? `
 uniform vec4 uFloodA[${n}]; uniform vec2 uFloodB[${n}];` : `
 uniform vec4 uFloodDimA; uniform vec2 uFloodDimB; uniform vec2 uFloodUltra;`}
 uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;${SKYLINE_VERTEX}`))
       .replace('#include <project_vertex>', '#include <project_vertex>' + nightOnly(`{
-  vFloodN = objectNormal;${theatre ? ' vFloodY = transformed.y;' : ''}
+  vFloodN = objectNormal;${theatre ? ' vFloodY = transformed.y; vFloodP = vec2(0.0); vFloodDim = 0.0;' : ''}
   vec4 fw = vec4(transformed, 1.0);
   #ifdef USE_BATCHING
   fw = batchingMatrix * fw;
@@ -296,6 +344,7 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   #endif
   fw = modelMatrix * fw;
   vSkyline = skylineGain(fw.xz, length(mvPosition.xyz));${zoned ? `
+  vSkyline *= cathedralNaveShade(fw.xyz, objectNormal.y, length(mvPosition.xyz));
   float m = 0.0;
   // Na východě Hradu míří světlo pod římsu. Stínit jen příspěvek těchto dvou
   // zón před maximem, aby se ani v překryvu nezměnil jas okolních střech.
@@ -307,6 +356,7 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   }
   vFlood = m;` : `
   vFlood = 1.0 - ${(1 - DIM_LEVEL).toFixed(3)} * floodZone(fw.xz, uFloodDimA, uFloodDimB);${theatre ? `
+  vFloodP = fw.xz; vFloodDim = floodZone(fw.xz, uFloodDimA, uFloodDimB);` : ''}${theatre ? `
   // Ultra: na věže katedrály svítí i reflektory ze střech, vršky proto nehasnou; po půlnoci Hrad zhasne
   if (uFloodUltra.x > 0.0) vFlood *= (1.0 + 0.35 * smoothstep(8.0, 40.0, transformed.y) * floodZone(fw.xz, ${glslZone(cathedral, 4)})) * (1.0 - uFloodUltra.y * floodZone(fw.xz, ${glslZone(CASTLE_AREA)}));` : ''}`}
   vFloodHack = uFloodHackOn * floodZone(fw.xz, uFloodHackA, uFloodHackB);${theatre ? `
@@ -372,7 +422,7 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   }` : '';
     const gain = theatre ? 'abs(vFlood)' : zoned ? 'buildingFlood' : 'vFlood';
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>' + nightOnly('varying float vSkyline; varying vec3 vFloodTint; uniform float uFloodNight; uniform vec2 uFloodUltra; uniform vec3 uFloodHackColor; varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;' + FAR_FLOOD_GLSL + WARM_PLASTER_GLSL + (theatre ? NIGHT_PAINT_GLSL + ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable;${UPLIGHT_GLSL}${PLASTER_GLSL}${STREET_GLSL}` : '')))
+      .replace('#include <common>', '#include <common>' + nightOnly('varying float vSkyline; varying vec3 vFloodTint; uniform float uFloodNight; uniform vec2 uFloodUltra; uniform vec3 uFloodHackColor; varying float vFlood; varying vec3 vFloodN; varying float vFloodHack;' + FAR_FLOOD_GLSL + WARM_PLASTER_GLSL + (theatre ? NIGHT_PAINT_GLSL + ` varying float vFloodY; varying float vFloodStreet; varying float vFloodGable; varying vec2 vFloodP; varying float vFloodDim;${UPLIGHT_GLSL}${PLASTER_GLSL}${STREET_GLSL}\n${lampFragmentGlsl()}\n${STATUE_LAMP_GLSL}` : '')))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + nightOnly(theatre ? `{
   // z dálky sílí jen reflektory, ne pouliční lampy u památek bez nasvícení
   float far = vSkyline * floodFar(length(vViewPosition), uFloodUltra.x);
@@ -390,6 +440,10 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   vec3 floodTint = ${tint} * mix(vec3(1.0), vec3(1.18, 0.96, 0.85), vFloodFill.y);
   totalEmissiveRadiance += diffuseColor.rgb * floodTint ${plaster} * (${gain} * uFloodNight * coat * plasterCap(diffuseColor.rgb) * (uplight(normalize(vFloodN), vFloodY) * mix(far, streetGlow(vFloodY), vFloodStreet)
     + vFloodFill.x + vFloodGable * gableLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vFloodY) * far));
+  // sochy v zóně ztlumení: lucerny ze strany a zespodu, bez vlastních reflektorů a bez dalšího draw callu
+  if (vFloodDim > 0.001 && uLampK.x + uLampK.y > 0.001) {
+    totalEmissiveRadiance += statueLampGlow(diffuseColor.rgb, vFloodN, vFloodP) * (vFloodDim * uFloodNight);
+  }
 }` : `{${east}
   // stěny a strmé plochy (věže, jehlany) plně, ploché střechy slabě (reflektory míří na fasády), spodní plochy
   // (podhledy, římsy) středně; domy a paláce mají střechy kolem 45°, jejich krytina zůstává ve stínu římsy

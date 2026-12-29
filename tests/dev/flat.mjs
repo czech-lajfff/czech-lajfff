@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 try {
@@ -72,7 +73,8 @@ try {
     await page.waitForFunction(() => window.game.economy.money === 9280);
     // Načti už zaplacené výročí ke stejnému pražskému dni, bez další splátky.
     await page.reload(); await start(); await inside();
-    await page.evaluate(async () => { const g = window.game; g.time.setDate(2027, 1, 10); await g.waitSim(0.6); });
+    await page.evaluate(() => { const g = window.game; g.time.setDate(2027, 1, 10); });
+    await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
     assert.deepEqual(await page.evaluate(() => {
       const g = window.game, p = g.flats.property.parking;
       return [g.economy.money, g.vehicles.reservedSlot === [p.x, p.z].map(n => Math.round(n * 10)).join(',')];

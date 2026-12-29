@@ -11,5 +11,6 @@ export function registerUltraGreen(ctx: UltraTreesContext, prepare: (o: Object3D
     load: async () => new (await import('./UltraTrees')).UltraTrees(ctx).load(),
     apply: (trees) => { on = true; void prepare(trees.group).catch(() => {}).then(() => { if (on) trees.install(); }); },
     remove: (trees) => { on = false; trees.uninstall(); },
+    unload: (trees) => { on = false; trees.dispose(); },
   });
 }

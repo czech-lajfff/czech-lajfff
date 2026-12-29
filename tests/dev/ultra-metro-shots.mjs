@@ -5,6 +5,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { arg, pos } from './lib/fixed-views.mjs';
 import { installQuiet } from './lib/quiet.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const quality = arg('quality', 'ultra'), out = pos[0] ?? `test-results/ultra-metro-shots/${quality}`;
 mkdirSync(out, { recursive: true });
@@ -20,7 +21,8 @@ await startGame(page, { buttonTimeout: 60_000 * T });
 // město se nekreslí: se softwarovým vykreslením by na něj čekání před nástupem trvalo desítky minut
 await installQuiet(page); await page.evaluate(() => { window.__quiet = true; });
 // počasí a oblečení lidí se po skoku data ustálí až v dalších snímcích
-await page.evaluate((d) => { const g = window.game; g.time.setDate(...d); g.economy.buyTicket('24h'); g.hud.notify = () => {}; return g.waitSim(5); }, arg('date', '2026-10-13').split('-').map(Number));
+await page.evaluate((d) => { const g = window.game; g.time.setDate(...d); g.economy.buyTicket('24h'); g.hud.notify = () => {}; }, arg('date', '2026-10-13').split('-').map(Number));
+await waitForSim(page, 5, 60_000);
 if (quality === 'ultra') await page.waitForFunction(() => window.game.metro.ultraCar, null, { timeout: 120_000 }).catch(() => console.log('metro Ultra v této verzi není'));
 // pohledy: cestující ze hry, podél vozu dopředu a dozadu, detail lavice a dveří
 const VIEWS = { hra: null, 'hra-3s': null, vuz: [[-0.25, 1.65, 3.2], [0.1, 1.25, -4]], dozadu: [[0.3, 1.6, -3.4], [-0.2, 1.3, 6]], lavice: [[-0.5, 1.35, 0.9], [1.1, 0.75, -0.9]], dvere: [[-0.7, 1.5, -1.2], [1.3, 1.25, -2.4]] };

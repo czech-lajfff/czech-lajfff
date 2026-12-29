@@ -1,6 +1,6 @@
 // Modul běží přes Vite: fixture i fallback musejí použít tutéž instanci three.js.
 import * as THREE from 'three';
-import { CarBatch } from '../../../src/vehicles/carBatch.ts';
+import { CarBatch, carBatchGlassGeometry } from '../../../src/vehicles/carBatch.ts';
 import { installMultiDrawFallback, compactFallbackInstances } from '../../../src/core/multiDrawFallback.ts';
 
 export async function run(wide) {
@@ -155,7 +155,7 @@ export async function run(wide) {
   const road = new THREE.Scene();
   const light = new THREE.DirectionalLight(0xffffff, 3);
   light.position.set(6, 8, 3);
-  road.add(cars.mesh, light, new THREE.AmbientLight(0xffffff, 1));
+  road.add(cars.mesh, cars.glassMesh, light, new THREE.AmbientLight(0xffffff, 1));
   const side = new THREE.OrthographicCamera(-12, 12, 2, -2, 0.1, 50);
   side.position.set(12, 3, 0);
   side.lookAt(0, 0.9, 0);
@@ -164,6 +164,7 @@ export async function run(wide) {
     // Po kreslení musí být v aktuálním VAO zase původní index. Obnova
     // kontextu naopak vyžaduje nový pár objektů pro stejnou geometrii.
     let vao, indexBuffer;
+    const glassVaos = new Map();
     cars.mesh.onAfterRender = () => {
       const current = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
       const buffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING);
@@ -173,27 +174,45 @@ export async function run(wide) {
       vao = current;
       indexBuffer = buffer;
     };
-    const sample = (compact, expected) => {
+    // Sklo má dvě skupiny materiálu, proto může mít víc VAO; po obnově musí být všechny nové.
+    cars.glassMesh.onAfterRender = () => {
+      const current = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+      const buffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING);
+      if (!gl.isVertexArray(current) || !gl.isBuffer(buffer)) throw Error('CarBatch: chybná vazba indexu VAO (glass)');
+      if (saved?.glassVaos?.some(([v, b]) => v === current || b === buffer)) throw Error('CarBatch: chybná vazba indexu VAO (glass)');
+      const prev = glassVaos.get(current);
+      if (prev && prev !== buffer) throw Error('CarBatch: chybná vazba indexu VAO (glass)');
+      glassVaos.set(current, buffer);
+    };
+    // cars.tris počítá sklo jednou, kreslí se ale dvakrát (zadní a přední strany).
+    const drawnTris = (bodies) => cars.tris + bodies.reduce((n, body) => n + carBatchGlassGeometry(body, 0).index.count / 3, 0);
+    const sample = (compact, expected, bodies) => {
       cars.mesh.userData.fallbackInstances = compact;
+      cars.glassMesh.userData.fallbackInstances = compact;
       calls = triangles = 0;
       renderer.render(road, side);
       const info = renderer.info.render;
-      if (calls !== expected || info.calls !== calls || triangles !== cars.tris || info.triangles !== triangles) {
-        throw Error(`CarBatch: WebGL ${calls}/${triangles}, three ${info.calls}/${info.triangles}, očekáváno ${expected}/${cars.tris}`);
+      const expectTris = drawnTris(bodies);
+      if (calls !== expected || info.calls !== calls || triangles !== expectTris || info.triangles !== triangles) {
+        throw Error(`CarBatch: WebGL ${calls}/${triangles}, three ${info.calls}/${info.triangles}, očekáváno ${expected}/${expectTris}`);
       }
       const image = new Uint8Array(576 * 96 * 4);
       gl.readPixels(0, 0, 576, 96, gl.RGBA, gl.UNSIGNED_BYTE, image);
       if (gl.getError() !== gl.NO_ERROR) throw Error('CarBatch: chyba WebGL');
       return image;
     };
-    const frame = (bodies, expected, move = true, paint = true) => {
+    // Sklo je průhledné a má dvě skupiny (zadní a přední strany), proto se nezhušťuje:
+    // každá unikátní geometrie skla kreslí dvě volání navíc ke karoserii.
+    const glassDraws = (bodies) => new Set(bodies).size * 2;
+    const frame = (bodies, bodyDraws, move = true, paint = true) => {
       cars.begin();
       bodies.forEach((body, i) => cars.add(body, 0, new THREE.Matrix4().makeTranslation(0, 0, i * 6 - 9),
         new THREE.Color(paint ? [0xff2020, 0x20ff20, 0x2020ff, 0xffff20][i] : 0xffffff),
         move ? 0.4 * (i + 1) : 0, move ? 0.15 * (i - 1.5) : 0));
       cars.end();
-      const image = sample(true, expected);
-      if (nDiff(image, sample(false, new Set(bodies).size))) throw Error('CarBatch: rozdíl proti nezhuštěné dávce');
+      const glass = glassDraws(bodies);
+      const image = sample(true, bodyDraws + glass, bodies);
+      if (nDiff(image, sample(false, new Set(bodies).size + glass, bodies))) throw Error('CarBatch: rozdíl proti nezhuštěné dávce');
       return image;
     };
     const mixed = ['suv', 'coupe', 'suv', 'van'];
@@ -204,9 +223,10 @@ export async function run(wide) {
     frame(['coupe', 'sedan', 'coupe', 'sedan'], 2);
     if (nDiff(first, frame(mixed, 2)) || (saved && nDiff(saved.image, first))) throw Error('CarBatch: změna po návratu');
     cars.mesh.userData.fallbackInstances = true;
+    cars.glassMesh.userData.fallbackInstances = true;
     renderer.setSize(128, 96);
-    reports.push(`CarBatch ${saved ? 'po obnově' : 'před obnovou'}: 3→2, 4→1, 2→2, ${cars.tris} tris ve smíšené dávce`);
-    return { image: first, vao, indexBuffer };
+    reports.push(`CarBatch ${saved ? 'po obnově' : 'před obnovou'}: 3→2, 4→1, 2→2 karoserie + sklo, ${cars.tris} tris ve smíšené dávce`);
+    return { image: first, vao, indexBuffer, glassVaos: [...glassVaos] };
   };
   const savedCars = checkCars();
   const snapshot = verify('před ztrátou kontextu');
@@ -221,6 +241,10 @@ export async function run(wide) {
   await new Promise(r => setTimeout(r, 200));
   ext.restoreContext();
   await Promise.race([restored, new Promise((_, reject) => setTimeout(() => reject(Error('Kontext se neobnovil')), 5000))]);
+  // První snímek po obnově zahodí objekty stínové mapy ztraceného kontextu (INVALID_OPERATION);
+  // další snímky už musí být čisté a shodné s obrazem před ztrátou.
+  renderer.render(scene, camera);
+  gl.getError();
   verify('obnovený kontext', snapshot);
   checkCars(savedCars);
   return reports;

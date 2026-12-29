@@ -2,6 +2,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser();
 try {
   const page = await b.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
@@ -67,12 +68,12 @@ try {
     await page.waitForFunction(n => window.game.economy.money === n-50,before);
     await page.evaluate(() => { window.game.economy.money = 9; });
     await page.keyboard.press('KeyE');
-    await page.evaluate(() => window.game.waitSim(.3));
+    await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
     assert.equal(await page.evaluate(() => window.game.economy.money), 9, 'Poslední peníze nelze přečerpat');
     await page.evaluate(() => window.game.city.weather.force('rain',99,true));
     await page.waitForFunction(() => !window.game.buskers.count);
     await page.evaluate(() => { const g = window.game; g.time.seconds = 23*3600; g.city.weather.force('clear',99,true); });
-    await page.evaluate(() => window.game.waitSim(.6));
+    await waitForSim(page, .6, Math.max(30_000, (.6) * 6000));
     assert.equal(await page.evaluate(() => window.game.buskers.count),0);
     for (const [x,z] of [[-888,73.4],[10,16],[-118.5,-183]]) {
       await page.evaluate(([x,z]) => { const g = window.game; g.time.seconds = 13*3600; g.player.spawn(x,z); },[x,z]);

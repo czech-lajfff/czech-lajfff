@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.FUNICULAR_SHOTS ?? 'test-results/funicular-duty';
 mkdirSync(out, { recursive: true });
@@ -16,7 +17,7 @@ try {
   const sequence = async name => {
     if (process.env.FUNICULAR_SERIES !== '1') return;
     for (let frame = 0; frame < 5; frame++) {
-      if (frame) await page.evaluate(() => window.game.waitSim(0.5));
+      if (frame) await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
       await shot(`${name}-${frame}`);
     }
   };

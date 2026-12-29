@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const mode = process.argv.find(a => a.startsWith('--mode='))?.slice(7) ?? 'pilot';
 const noMulti = process.argv.includes('--no-multidraw');
@@ -93,7 +94,7 @@ try {
       const g = window.game;
       return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone && !g.terrain.uploading;
     }, at);
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     if (!noMulti) await page.screenshot({ path: `${out}/${prefix}-${key}.jpg`, type: 'jpeg', quality: 87 });
     counts[key] = await page.evaluate(() => {
       const g = window.game, r = g.renderer, b = g.collision.bridges.group;

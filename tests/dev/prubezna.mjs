@@ -1,6 +1,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser({ longRun: true });
 console.log(describe(browser));
@@ -22,7 +23,7 @@ try {
     g.player.spawn(5920, 2827, 0, 49);
   });
   await page.waitForFunction(() => !window.game.world.missingAround(5920, 2827).missing, null, { timeout: 180000 });
-  await page.evaluate(() => window.game.waitSim(0.25));
+  await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
   const result = await page.evaluate(measure);
   console.log(JSON.stringify(result));
   if (

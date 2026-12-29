@@ -255,6 +255,6 @@ export const charlesKey = (id: number): string => `charles:${id}`;
 const byId = new Map<number, CharlesStatue>(CHARLES_STATUES.map((s) => [s.id, s]));
 /** modely soch podle klíče `charles:<uzel OSM>` */
 export const CHARLES_MODELS = Object.fromEntries(CHARLES_STATUES.map((s) => [charlesKey(s.id), {
-  statues: 'most', near: 380, flood: 0, fine: s.kind === 'bruncvik' ? 70 : 48,
+  statues: 'most', near: 380, flood: 0, statueLamp: true, fine: s.kind === 'bruncvik' ? 70 : 48,
   build: (m: Mason, st: Statues) => BUILD[s.id](new Scene(m, st, pedestalWidth(byId.get(s.id)!))),
 }]));

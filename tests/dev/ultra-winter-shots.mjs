@@ -3,6 +3,7 @@
 //   [--quality=ultra|high] [--states=den,snezeni,1630,1640,1650,noc]; bez GPU PW_GL=mesa pod xvfb-run
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const date = '2026-12-24', out = pos[0] ?? `test-results/zima/${arg('quality', 'ultra')}`;
 const states = [ // Slunce zapadá v 16.03, od 16.30 je modrá hodina
@@ -36,7 +37,7 @@ await shootViews({
       g.rig.update = () => { g.camera.position.set(a[0], h, a[1]); g.camera.lookAt(b[0], th, b[1]); };
       g.player.avatar.root.visible = false;
     }, [toLocal(...from), h, toLocal(...to), th]);
-    await page.evaluate(() => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.waitForFunction(() => { const l = window.game.city.lamps; return !(l.on.value > 0.02) || l.unlit?.length === 0; }, null, { timeout: 1200000 });
     // posun hodin mezi stavy nechá sníh roztát: pokrývku nastavit znovu
     await page.evaluate((snow) => { const w = window.game.city.weather; w.snowCover = snow; w.wet = 0; }, state.snow);

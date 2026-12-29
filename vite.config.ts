@@ -41,6 +41,7 @@ const lateModules = [
   '/attractions/casemates.ts',
   '/city/ultra/christmasMarket.ts',
   '/city/ultra/streetDetail.ts',
+  '/city/ultra/ultraTextures.ts',
   '/drone/DroneMode.ts',
   '/interiors/missionRooms.ts',
   '/city/chatTexts.ts',

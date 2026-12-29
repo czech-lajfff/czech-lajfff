@@ -363,10 +363,10 @@ export class PoliceCustody {
     this.enterStation(site, true, stage === 'decision');
   }
 
-  /** Dveře, kterými člověk mezitím vešel, převoz nezruší: nejdřív se z nich vyjde. */
+  /** Před obnovením převozu se uvolní interiér, do kterého hráč mezitím vešel. */
   private async leaveOtherInterior(): Promise<void> {
     while (this.interiors.busy && this.interiors.current?.type !== 'police-station') {
-      if (this.interiors.scene) await this.interiors.exit();
+      if (this.interiors.scene) await this.interiors.exitForTransfer();
       else await new Promise(resolve => setTimeout(resolve, 100));
     }
   }
@@ -499,7 +499,7 @@ export class PoliceCustody {
     if (courtVerdict(this.state, Date.now()) === 'prison') {
       this.ctx.hud.dialog(t('law.court.title'), t('law.court.prison'), [{ label: t('law.court.acceptPrison'), action: () => {
         this.resolve('prison');
-        void this.interiors.exit().then(() => this.enterPrison());
+        void this.interiors.exitForTransfer().then(() => this.enterPrison());
       } }]);
       return;
     }

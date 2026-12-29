@@ -82,10 +82,15 @@ describe('ramínka tílka', () => {
       const parts = f.pose(STATE.RUN, phase / 8 * Math.PI * 2, (n) => /skin|tee/.test(n)), skin = parts.find((p) => p.name === 'ultra-skin')!, tee = parts.find((p) => p.name === 'ultra-tee')!;
       for (const i of new Set(Array.from(tee.index))) {
         if (tee.rest[i * 3 + 1] < top - 0.05 * k) continue;
+        const x = tee.at[i * 3], y = tee.at[i * 3 + 1], z = tee.at[i * 3 + 2];
         let near = Infinity, off = 0;
         for (let j = 0; j < skin.at.length; j += 3) {
-          const d = [0, 1, 2].map((c) => tee.at[i * 3 + c] - skin.at[j + c]), far = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-          if (far < near) { near = far; off = Math.abs(d[0] * skin.normal[j] + d[1] * skin.normal[j + 1] + d[2] * skin.normal[j + 2]); }
+          const dx = x - skin.at[j], dy = y - skin.at[j + 1], dz = z - skin.at[j + 2];
+          const far = dx ** 2 + dy ** 2 + dz ** 2;
+          if (far < near) {
+            near = far;
+            off = Math.abs(dx * skin.normal[j] + dy * skin.normal[j + 1] + dz * skin.normal[j + 2]);
+          }
         }
         worst = Math.max(worst, off);
       }

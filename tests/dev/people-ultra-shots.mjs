@@ -120,11 +120,14 @@ const SHOTS = {
   'skupina-noc': { size: [1500, 760], night: true, eye: [0, 1.55, 6.2], at: [0, 0.95, 0], fov: 30, people: LOOKS.map((look, i) => ({ look, x: -2 + i * 0.8, z: i % 2 ? -0.3 : 0.2, yaw: (i - 2.5) * -0.15 })) },
 };
 // stejných 24 lidí v lednu, dubnu, červenci, říjnu a dešti (po osmi) a příležitosti: kancelář, turisté, park, divadlo, běh
-const MONTHS = { leden: { temp: 0, month: 1 }, duben: { temp: 13, month: 4 }, cervenec: { temp: 27, month: 7 }, rijen: { temp: 10, month: 10 }, prosinec: { temp: -1, month: 12, snowCover: 1 }, dest: { temp: 11, month: 10, rain: 0.7 }, vuz: { temp: 0, month: 12, sheltered: true } };
+const MONTHS = { leden: { temp: 0, month: 1 }, duben: { temp: 13, month: 4 }, cervenec: { temp: 27, month: 7 }, rijen: { temp: 10, month: 10 }, prosinec: { temp: -1, month: 12, snowCover: 1 }, dest: { temp: 11, month: 10, rain: 0.7 }, vuz: { temp: 0, month: 12, sheltered: true }, mraz: { temp: -12, month: 1 } };
 const WHY = ['everyday', 'everyday', 'office', 'everyday', 'tourist', 'everyday', 'park', 'everyday'];
 const line = (weather, first, occasion) => ({ size: [1920, 900], eye: [0, 1.25, 9.5], at: [0, 0.9, 0], fov: 12.4, people: [],
   lineup: Array.from({ length: 8 }, (_, i) => ({ seed: 41_000 + (first + i) * 7919, weather, occasion: occasion ?? WHY[i], x: -1.79 + i * 0.51, yaw: [0.25, -0.2, 0.4, -0.35, 0.1, -0.1, 0.3, -0.3][i], phase: i })) });
 for (const [name, weather] of Object.entries(MONTHS)) for (let k = 0; k < 3; k++) SHOTS[`lide-${name}-${k + 1}`] = line(weather, k * 8);
+// ruce v silném mrazu: stejní lidé zepředu a z boku, ať jsou rukavice vidět
+SHOTS['ruce-mraz'] = { ...line(MONTHS.mraz, 0), size: [1920, 700], eye: [0, 1.05, 7.2], at: [0, 0.85, 0], fov: 11 };
+SHOTS['ruce-mraz-bok'] = { ...SHOTS['ruce-mraz'], lineup: SHOTS['ruce-mraz'].lineup.map((p) => ({ ...p, yaw: p.yaw + 1.2 })) };
 for (const [name, why] of [['kancelar', 'office'], ['turiste', 'tourist'], ['divadlo', 'evening'], ['beh', 'run']]) for (const m of ['duben', 'cervenec']) SHOTS[`lide-${name}-${m}`] = line(MONTHS[m], 60, why);
 // roláky pod bundou a kabátem, poslední tři se šálou nebo bez
 SHOTS['lide-rolak'] = { ...line(MONTHS.leden, 0), eye: [0, 1.5, 9.5], at: [0, 1.35, 0], fov: 9 };

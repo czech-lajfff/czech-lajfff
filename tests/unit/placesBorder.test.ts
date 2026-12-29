@@ -26,7 +26,8 @@ function build(order: string[], blocked = false, moves?: [Door | null, Door, boo
     onAdded: [], groundAt: () => ({ y: 0, water: false }), freeSpot: (x: number, z: number) => blocked ? null : { x, z },
     resolve: () => ({ hit: false }),
   };
-  const ctx = { collision, world: { tiles: new Map() }, scene: new Scene(), player: { pos: new Vector3(), mode: 'foot' } } as unknown as GameCtx;
+  const world = { tiles: new Map(), tilesNear: () => [] }; // dlaždice bez průchodů
+  const ctx = { collision, world, scene: new Scene(), player: { pos: new Vector3(), mode: 'foot' } } as unknown as GameCtx;
   const places = new Places(ctx, { custom: new Map() } as unknown as Interiors, buildings as unknown as Buildings,
     { manifest: {}, onTileLoaded: added, onTileUnloaded: [] } as unknown as WorldStream);
   places.checkRadius = Infinity; // hráč stojí v počátku, dveře dlaždic jsou kilometry daleko

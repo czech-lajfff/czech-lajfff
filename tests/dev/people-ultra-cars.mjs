@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/people-ultra-cars', only = arg('only')?.split(','), onlyHigh = process.argv.includes('--only-high');
@@ -96,7 +97,7 @@ for (const [name, s] of Object.entries(SHOTS)) {
     g.player.setVisible(false);
   }, s);
   await loaded();
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
   const crew = await page.evaluate(() => {
     const g = window.game, c = window.__cam;
     g.renderer.setAnimationLoop(null); g.player.avatar.root.visible = false;

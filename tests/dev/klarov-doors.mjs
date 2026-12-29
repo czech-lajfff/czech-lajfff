@@ -5,6 +5,7 @@ import { iprCatalogFiles } from '../../src/data/iprCatalogParts.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const before = process.argv.includes('--pred'), missing = process.argv.includes('--vypadek');
 const badHash = process.argv.includes('--chybny-hash');
@@ -118,7 +119,7 @@ try {
       const g = window.game;
       g.rig.update = () => { g.camera.position.set(-767, 8.5, -396); g.camera.lookAt(-759, 7.4, -403); };
     });
-    await page.evaluate(() => window.game.waitSim(.4));
+    await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
     await page.screenshot({ path: out + '/ulice.jpg', quality: 92 });
     await page.evaluate(() => { delete window.game.rig.update; });
   }
@@ -155,7 +156,7 @@ try {
       await page.keyboard.up('KeyW');
       if (alongStreet) await page.keyboard.up('ShiftLeft');
     }
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   };
 
   let balance = 20000;
@@ -192,7 +193,7 @@ try {
     console.log(id, prompt);
     await page.keyboard.press('KeyE');
     if (before && price) {
-      await page.evaluate(() => window.game.waitSim(.4));
+      await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
       assert.ok(!prompt.labels.includes('Recepce'));
       assert.ok(await page.evaluate(() => window.game.outdoors && !window.game.hud.dialogOpen));
     } else {

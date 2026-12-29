@@ -48,7 +48,7 @@ import { TrafficStore, CarIndex, type AiCar, type BoxRes, type SirenSource } fro
 import { signalJunctions } from './innerStops';
 import { TrafficIncidents, freeLanes, incidentBlocks, insideIncident, type Incident, type IncidentSpec } from './trafficIncidents';
 import { ARRIVE, DRIVE_SNAP, MAX_DRIVEN, planDrive, type DispatchOptions, type DriveJob, type DriveLights, type DriveTarget, type DrivenCar } from './trafficMission';
-import type { TrafficRings } from './trafficNetwork';
+import { ringCapacity, type TrafficRings } from './trafficNetwork';
 import { TrafficRender, type PedSignalPose, type SignalLamp } from './TrafficRender';
 import { crossingSigned, onBridge, onPosts, pedSignalPoses, signalPole, signFit } from './signs';
 import { soundOut } from '../audio/mixer';
@@ -116,8 +116,6 @@ const CHECK = { owner: 'road-check', after: 3, ahead: 14, side: 2.2 };
 const newSiren = (car: AiCar | null): SirenSource => ({ car, x: 0, y: 0, z: 0, h: 0, node: -1, appE: -1, appF: true, runStop: null });
 /** prudké brzdění: od tohoto zpomalení (m/s²), rozsah k plné síle a nejnižší rychlost (m/s) */
 const SKID = { from: -4.5, range: 3.5, minSpeed: 4 };
-/** místo na jedno auto na krátkém okruhu včetně křižovatek na něm (m) */
-const RING_SPACE = 12;
 /** nejblíž samostatně jedoucímu vozidlu smí vzniknout nové auto (m) */
 const SPAWN_CLEAR = 110;
 /**
@@ -2288,7 +2286,7 @@ export class Traffic {
       if (ring < 0 || ring === own) continue;
       let n = 0;
       for (const o of this.cars) if (o !== c && (of[o.edge] === ring || o.res.some((r) => r.on && r.exit >= 0 && of[r.exit >> 1] === ring))) n++;
-      if (n >= Math.floor(len[ring] / RING_SPACE) - 2) return true;
+      if (n >= ringCapacity(len[ring])) return true;
     }
     return false;
   }

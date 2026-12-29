@@ -480,8 +480,8 @@ export class StreetParking {
   private shown = false;
 
   /** Vozidla viditelná v záběru kamery; geometrie se vrací jen pro blízká místa, nikoli celý tile. */
-  cameraObstaclesNear(x: number, z: number, radius: number): CameraBox[] {
-    if (!this.shown) return [];
+  cameraObstaclesNear(x: number, z: number, radius: number, includeHiddenScene = false): CameraBox[] {
+    if (!this.shown && !includeHiddenScene) return [];
     const out: CameraBox[] = [];
     for (const worldTile of this.ctx.world.tilesNear(x, z, radius + 4)) {
       const tile = this.tiles.get(`park:${worldTile.key}`);

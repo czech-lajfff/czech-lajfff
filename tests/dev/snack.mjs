@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const [out, quality = 'medium', only, only2] = process.argv.slice(2), ultra = quality === 'ultra';
 if (out) mkdirSync(out, { recursive: true });
@@ -18,11 +19,12 @@ try {
   url.searchParams.set('quality', ultra ? 'medium' : quality);
   await p.goto(url.href); await startGame(p); await checkRenderer(p); await clearWeather(p);
   const held = () => p.evaluate(() => { const s = window.game.snack; return { key: s.current?.key ?? null, eaten: s.current?.eaten ?? 0, shown: s.group.visible, text: document.querySelector('#hud-prompt.show')?.innerText ?? '' }; });
-  const sim = (s) => p.evaluate((s) => window.game.waitSim(s), s);
+  const sim = (s) => waitForSim(p, s, Math.max(30_000, (s) * 6000));
 
   if (only !== 'jen-snimky') {
     // skutečné tempo: první sousto do deseti sekund, energie se přičte po soustech
-    const since = await p.evaluate(async () => { const g = window.game, t = g.landmarks.market.tree; g.player.spawn(t.x + 12, t.z + 16, 0); g.energy.level = 50; const { at } = g.energy; g.snack.take('item.trdelnik'); await g.waitSim(1.5); return at; });
+    const since = await p.evaluate(() => { const g = window.game, t = g.landmarks.market.tree; g.player.spawn(t.x + 12, t.z + 16, 0); g.energy.level = 50; const { at } = g.energy; g.snack.take('item.trdelnik'); return at; });
+    await waitForSim(p, 1.5, 30_000);
     const first = await held(); assert.ok(first.shown && first.eaten === 0, 'trdelník je v ruce');
     await sim(8);
     const bite = await held(), energy = await p.evaluate(() => ({ ...window.game.energy }));
@@ -56,15 +58,17 @@ try {
     const loaded = await held(); console.log('po načtení:', loaded);
     assert.ok(loaded.key === 'item.trdelnik' && loaded.eaten >= 1 && loaded.shown, 'jídlo se načte do ruky');
     // koš
-    const bin = await p.evaluate(async () => {
+    const bin = await p.evaluate(() => {
       const g = window.game, { x, z } = g.player.pos; let best = null, d = 1e9;
       g.furniture.forEachNear(x, z, 250, (k, bx, bz) => { const q = Math.hypot(bx - x, bz - z); if (k === 'waste_basket' && q < d) { d = q; best = [bx, bz]; } });
       if (!best) return null;
-      g.player.spawn(best[0] + 1.2, best[1], 0); await g.waitSim(1.5); return best;
+      g.player.spawn(best[0] + 1.2, best[1], 0); return best;
     });
+    if (bin) await waitForSim(p, 1.5, 30_000);
     assert.ok(bin, 'v okolí stojí koš');
     const rest = await held(); assert.match(rest.text, /Vyhodit i se zbytkem/);
-    await p.evaluate(async () => { const m = window.game.snack.current; m.eaten = 14; m.shown = 0; await window.game.waitSim(1); });
+    await p.evaluate(() => { const m = window.game.snack.current; m.eaten = 14; m.shown = 0; });
+    await waitForSim(p, 1, Math.max(30_000, (1) * 6000));
     const empty = await held(); console.log('u koše:', rest.text, '|', empty.text);
     assert.match(empty.text, /Vyhodit obal/); assert.ok(empty.shown, 'prázdný obal zůstává v ruce');
     await p.keyboard.press('KeyE', { delay: 150 }); await sim(1);

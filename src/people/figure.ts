@@ -260,6 +260,9 @@ function addRoundCap(b: Builder, hr: number, headY: number, hz: number, hat: boo
   else b.add(new THREE.CylinderGeometry(hr * 1.06, hr * 1.12, hr * 0.3, seg, 1, true), part, at(0, headY + hr * 0.5, hz - hr * 0.03, -0.08, 0, 0, 0.95, 1, 1.04));
 }
 
+/** dlaně: barva kůže, v mrazu rukavic (zlomek dílu jako u `LIPS`, shader je pozná podle celé části) */
+export const HANDS = PART.SKIN + 0.25;
+
 /**
  * Geometrie archetypu na úrovni `level`. Počátek na zemi, obličej +z, levá strana +x. Výška = výchozí výška těla.
  * `hair` přepíše účes těla (vzhled hráče, C3b); výchozí je účes z `BODIES`.
@@ -307,10 +310,10 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
       b.add(limbCylCapped(r * 0.9, r * 0.6, fa + r * 0.4, 6), { joint: FA, part: PART.SLEEVE }, arm(at(0, -ua + r * 0.4, 0)), { drop: [CYL.BOTTOM] });
       // Širší dlaň ke konečkům zúžená a oddělený palec v existujícím kloubu předloktí.
       const palmW = r * 1.2, palmH = p.handLen, palmD = r * 1.55;
-      if (round) b.add(softHand(p.handLen, r, 7), { joint: FA, part: PART.SKIN }, arm(at(0, -ua - fa, 0)));
-      else b.add(taper(limbBox(palmW, palmH, palmD), 0.62, 0.7), { joint: FA, part: PART.SKIN }, arm(at(0, -ua - fa + r * 0.1, 0)), { drop: [G.PY] });
-      if (round) b.add(tube([[-p.handLen * 0.44, r * 0.14, r * 0.16, r * 0.3], [-p.handLen * 0.2, r * 0.24, r * 0.26, r * 0.18], [p.handLen * 0.06, r * 0.26, r * 0.3]], 5, true), { joint: FA, part: PART.SKIN }, arm(at(-side * r * 0.2, -ua - fa - p.handLen * 0.1, r * 0.62, -0.3)));
-      else b.add(taper(limbBox(r * 0.55, p.handLen * 0.42, r * 0.55), 0.6, 0.6), { joint: FA, part: PART.SKIN }, arm(at(-side * r * 0.25, -ua - fa - p.handLen * 0.05, r * 0.85, -0.35)), { drop: [G.PY] });
+      if (round) b.add(softHand(p.handLen, r, 7), { joint: FA, part: HANDS }, arm(at(0, -ua - fa, 0)));
+      else b.add(taper(limbBox(palmW, palmH, palmD), 0.62, 0.7), { joint: FA, part: HANDS }, arm(at(0, -ua - fa + r * 0.1, 0)), { drop: [G.PY] });
+      if (round) b.add(tube([[-p.handLen * 0.44, r * 0.14, r * 0.16, r * 0.3], [-p.handLen * 0.2, r * 0.24, r * 0.26, r * 0.18], [p.handLen * 0.06, r * 0.26, r * 0.3]], 5, true), { joint: FA, part: HANDS }, arm(at(-side * r * 0.2, -ua - fa - p.handLen * 0.1, r * 0.62, -0.3)));
+      else b.add(taper(limbBox(r * 0.55, p.handLen * 0.42, r * 0.55), 0.6, 0.6), { joint: FA, part: HANDS }, arm(at(-side * r * 0.25, -ua - fa - p.handLen * 0.05, r * 0.85, -0.35)), { drop: [G.PY] });
       b.add(limbCylCapped(p.legR, p.legR * 0.74, thighLen + p.legR * 0.5, 6), { joint: TH, part: thighPart }, legAt(at(0, p.legR * 0.2, 0)), { drop: [CYL.TOP] });
       // holeň s lýtkem
       b.add(limbCylCapped(p.legR * 0.76, p.legR * 0.5, lowerLen + p.legR * 0.3, 6), { joint: SH, part: PART.SHIN }, legAt(at(0, kneeLocal + p.legR * 0.3, 0)), { drop: [CYL.BOTTOM] });
@@ -321,7 +324,7 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
       b.add(limbBox(r * 2.1, ua, r * 2.1), { joint: UA, part: PART.TOP }, arm(at(0, r * 0.4, 0)), { drop: [G.PY] });
       if (round) {
         b.add(limbCylCapped(r * 0.95, r * 0.72, fa + r * 0.3, 5), { joint: FA, part: PART.SLEEVE }, arm(at(0, -ua + r * 0.3, 0)));
-        b.add(softHand(p.handLen, r, 5), { joint: FA, part: PART.SKIN }, arm(at(0, -ua - fa, 0)));
+        b.add(softHand(p.handLen, r, 5), { joint: FA, part: HANDS }, arm(at(0, -ua - fa, 0)));
       } else b.add(limbBox(r * 1.7, fa + p.handLen * 0.9 + r * 0.3, r * 1.7), { joint: FA, part: PART.SLEEVE }, arm(at(0, -ua + r * 0.3, 0)), { drop: [G.PY] });
       b.add(limbBox(p.legR * 1.9, thighLen + p.legR * 0.3, p.legR * 1.9), { joint: TH, part: thighPart }, legAt(at(0, p.legR * 0.2, 0)), { drop: [G.PY] });
       // horní stěna holeně zůstává: při sezení by jinak bylo do holeně vidět shora
@@ -489,6 +492,8 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
   // oblečení (jen LOD0 a LOD1; na LOD2 a statické úrovni je v kvádru trupu) -------------------------------------------
   if (level <= 1) {
     const seg = level === 0 ? 10 : 6;
+    // bunda a kabát mají hran jako trup (8 a 6): s jiným počtem se s ním v pase protínají zubatou čárou
+    const outer = level === 0 ? 8 : 6;
     if (c.skirt) {
       const hem = p.kneeY + H * 0.05;
       // sukně začíná přesně na předělu trupu; výš by halenkou s jiným počtem hran prosvítala zubatou čarou
@@ -499,17 +504,48 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
         : [[p.hipY + H * 0.03, p.hipW * 1.16, p.hipD * 1.16, -p.hipD * 0.05], [hem, p.hipW * 1.38, p.hipD * 1.55]], level === 0 ? 12 : 6), { joint: JOINT.NONE, part: PART.BOTTOM, hem: level === 0 });
     }
     if (c.jacket) {
-      // stehna a pánev mají jiný počet hran než lem: s menší rezervou by jimi prosvítaly kalhoty
+      // nohy mají jiný počet hran než lem: s menší rezervou by jím prosvítaly kalhoty
       const hem: Ring = [p.hipY - H * 0.015, p.hipW * 1.2, p.hipD * 1.34, -p.hipD * 0.04];
       b.add(tube(level === 0
         ? [[p.beltY + H * 0.04, p.waistW * 0.97, p.waistD * 0.97, p.bellyZ * 0.75], [p.beltY - H * 0.005, p.waistW * 1.12, p.waistD * 1.18, p.bellyZ * 0.6], hem]
-        : [[p.beltY + H * 0.04, p.waistW * 0.97, p.waistD * 0.97, p.bellyZ * 0.75], hem], seg), rigid(PART.TOP));
+        : [[p.beltY + H * 0.04, p.waistW * 0.97, p.waistD * 0.97, p.bellyZ * 0.75], hem], outer), rigid(PART.TOP));
     }
     if (c.coat) {
       const hem = p.kneeY + H * 0.02;
-      b.add(tube(level === 0
-        ? [[p.beltY + H * 0.04, p.waistW * 0.97, p.waistD * 0.97, p.bellyZ * 0.75], [p.hipY, p.hipW * 1.2, p.hipD * 1.34, -p.hipD * 0.04], [hem, p.hipW * 1.34, p.hipD * 1.55]]
-        : [[p.beltY + H * 0.02, Math.max(p.waistW * 1.12, p.hipW * 1.08), Math.max(p.waistD * 1.12, p.hipD * 1.08), p.bellyZ * 0.7], [hem, p.hipW * 1.34, p.hipD * 1.55]], seg), rigid(PART.TOP));
+      // zimní kabát padá od pasu k lemu jednou přímkou; horní okraj sedí na obvodu trupu
+      const face = Math.cos(Math.PI / outer);
+      let topRx: number, topRz: number, topZ: number;
+      if (level === 0) {
+        topRx = p.waistW; topRz = p.waistD * 1.02; topZ = p.bellyZ;
+      } else {
+        const t = (p.waistY - p.beltY) / (p.chestY - p.beltY);
+        topRx = p.waistW + t * (Math.max(p.chestW, p.waistW) - p.waistW);
+        topRz = p.waistD + t * (p.chestD - p.waistD);
+        topZ = p.bellyZ * 0.6 + t * (p.chestZ + p.bellyZ * 0.5 - p.bellyZ * 0.6);
+      }
+      const hemRx = p.hipW * 1.34, hemRz = p.hipD * 1.55;
+      const along = (y: number) => {
+        const t = (p.waistY - y) / (p.waistY - hem);
+        return { rx: topRx + (hemRx - topRx) * t, rz: topRz + (hemRz - topRz) * t, z: topZ * (1 - t) };
+      };
+      const hipLine = along(p.hipY);
+      // stěna n-úhelníku je blíž ose než vrchol; vůle 1 cm musí platit i na stěně vpředu i vzadu
+      const hipRx = Math.max(hipLine.rx, (p.hipW + 0.01) / face);
+      let hipRz = hipLine.rz, hipZ = hipLine.z;
+      const hipFront = p.hipD * 0.94 + 0.01, hipBack = p.hipD * 1.06 + 0.01;
+      if (hipZ + hipRz * face < hipFront) hipRz = (hipFront - hipZ) / face;
+      if (hipZ - hipRz * face > -hipBack) hipZ = -hipBack + hipRz * face;
+      if (hipZ + hipRz * face < hipFront) hipRz = (hipFront - hipZ) / face;
+      const beltY = p.beltY - H * 0.005, belt = along(beltY);
+      const rings: Ring[] = [[p.waistY, topRx, topRz, topZ]];
+      if (level === 0) {
+        rings.push([beltY, belt.rx, belt.rz, belt.z]);
+        // prstenec v bocích drží krytí při chůzi; když přímka stačí, leží na ní a siluetu neláme
+        rings.push([p.hipY, hipRx, hipRz, hipZ]);
+      }
+      // LOD1 má strop 250: další prstenec se tam nevejde, přímka proto musí boky krýt sama
+      rings.push([hem, hemRx, hemRz]);
+      b.add(tube(rings, outer), rigid(PART.TOP));
     }
     if (level === 0) {
       // Límec kabátu je vyšší; košile a tričko mají jen nízký okraj výstřihu.
@@ -520,8 +556,9 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
       }
     }
     if (devil && level === 0) {
-      b.add(shag(p, p.beltY + H * 0.05, p.hipY - H * 0.02, 1.32, 12), rigid(fur));
-      b.add(shag(p, p.shoulderY - H * 0.035, p.beltY + H * 0.02, 1.22, 12), rigid(fur));
+      // 10 hran místo 12: kabát s rohy jinak přeleze 800 trojúhelníků, silueta kabátu se nemění
+      b.add(shag(p, p.beltY + H * 0.05, p.hipY - H * 0.02, 1.32, 10), rigid(fur));
+      b.add(shag(p, p.shoulderY - H * 0.035, p.beltY + H * 0.02, 1.22, 10), rigid(fur));
     }
     if (c.scarf) {
       b.add(new THREE.CylinderGeometry(p.neckR * 1.55, p.neckR * 1.75, H * 0.04, level === 0 ? 8 : 6, 1, true), rigid(wrap), at(0, neckBase + H * 0.012, 0));
@@ -536,7 +573,7 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
           const z = d * (1 - (Math.SQRT2 - 1) * x / w) + (row < 0 ? p.chestZ : 0);
           // Zadní hrana je uvnitř trupu. Celý bok tak zakryjí dva trojúhelníky
           // z dolního zadního rohu k oběma úsekům přední hrany.
-          v.setXYZ(i, x, y, v.getZ(i) < 0 ? 0 : z + p.neckR * 0.26);
+          v.setXYZ(i, x, y, v.getZ(i) < 0 ? 0 : z + p.neckR * 0.12); // líc šály jen půl centimetru před hrudí, víc z boku trčí jako hrot
         }
         tail.computeVertexNormals();
         // Každý bok BoxGeometry má tři dvojice vrcholů, na levém je pořadí opačné.

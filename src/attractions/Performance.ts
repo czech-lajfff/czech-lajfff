@@ -13,6 +13,7 @@ const CUES: Record<Programme, readonly TKey[]> = {
 
 export class Performance {
   private leaving = false;
+  private exitFailed = false;
   private session: {
     scene: Scene; programme: Programme; start: number; cue: number;
     draw: (frame: ReturnType<typeof showState>) => void;
@@ -46,7 +47,11 @@ export class Performance {
     if (!s || s.scene !== scene || this.leaving) return;
     const { ctx } = this;
     const frame = showState(s.programme, s.start, ctx.time.abs);
-    if (!frame.remaining) { this.leave(true); return; }
+    if (!frame.remaining) {
+      if (!this.exitFailed) this.leave(true);
+      else ctx.offerInteraction({ key: 'KeyE', dist: -1, label: t('show.leave', { min: 0 }), action: () => this.leave(true) });
+      return;
+    }
     ctx.player.avatar.animate(dt, 0, 'sit');
     s.draw(frame);
     const cue = frame.waiting ? -2 : frame.cue;
@@ -61,7 +66,7 @@ export class Performance {
     });
   }
 
-  clear(): void { this.session?.dispose?.(); this.session = null; this.leaving = false; }
+  clear(): void { this.session?.dispose?.(); this.session = null; this.leaving = false; this.exitFailed = false; }
 
   private leave(finished: boolean): void {
     if (!this.session || this.leaving) return;
@@ -69,7 +74,16 @@ export class Performance {
     // Do návratu ven sedadlo drží; druhý požadavek při zatmívání nic neudělá.
     if (this.ctx.hud.dialogOpen) this.ctx.hud.closeDialog();
     void this.exit().then(() => {
+      if (this.session) {
+        // exit() zůstal uvnitř (zablokované dveře ven): uvolníme opakovaný pokus a nehlásíme konec.
+        this.leaving = false;
+        if (finished) this.exitFailed = true;
+        return;
+      }
       this.ctx.hud.notify(t(finished ? 'show.finished' : 'show.left'), 'info', 5000);
+    }, () => {
+      this.leaving = false;
+      if (finished && this.session) this.exitFailed = true;
     });
   }
 }

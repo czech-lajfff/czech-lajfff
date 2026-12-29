@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const b = await launchBrowser({ longRun: true });
 try {
@@ -91,7 +92,7 @@ try {
       } else g.player.setVisible(false);
       for (const el of document.querySelectorAll('#hud,#minimap,.hud,#prompt,#toasts')) el.style.visibility = 'hidden';
     });
-    await page.evaluate(() => window.game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     await page.screenshot({ path: process.env.WASTE_SHOT });
   } else {
     for (const [district, mode] of [['oldTown', 'short'], ['vinohrady', 'short'], ['holesovice', 'real']]) {

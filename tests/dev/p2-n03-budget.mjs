@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = key => process.argv.find(x => x.startsWith(`--${key}=`))?.slice(key.length + 3);
 const mode = arg('mode') ?? 'davka';
@@ -37,7 +38,7 @@ try {
     return g?.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
       g.buildings.tiles.has('2,2') && !g.terrain.uploading;
   }, { x, z }, { timeout: 90_000 * T });
-  const settle = seconds => page.evaluate(seconds => window.game.waitSim(seconds), seconds);
+  const settle = seconds => waitForSim(page, seconds, Math.max(30_000, seconds * 6000));
   const setScene = (hour) => page.evaluate(({ date, hour }) => {
     const g = window.game;
     g.time.setDate(...date); g.time.seconds = hour * 3600; g.time.paused = true;

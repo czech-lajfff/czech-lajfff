@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 try {
@@ -15,7 +16,7 @@ try {
   await checkRenderer(page);
   await startGame(page, { buttonTimeout: 240000 });
   await page.waitForFunction(() => window.game?.started, null, { timeout: 240000 });
-  await page.evaluate(() => game.waitSim(3));
+  await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
   // dlaždice stavěné ve workerech by braly procesor měření
   await page.waitForFunction(() => game.world.measurementStatus(game.player.pos.x, game.player.pos.z, 500).ready, null, { timeout: 240000 });
   // Měření platí, jen když i stálá kontrolní práce bez hlídky (0,3 ms) běží klidně. O opakování rozhoduje jen ona,
@@ -93,12 +94,12 @@ try {
       assert.ok(r.longest <= 90, `hlídka stála ${r.longest} snímků`);
       if (r.noise.p99 <= QUIET) break;
       console.log(`pokus ${i}/${TRIES} neplatí: kontrolní práce má p99 ${r.noise.p99} ms`);
-      await page.evaluate(() => game.waitSim(0.3));
+      await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
       await page.waitForTimeout(5000);
     }
     assert.ok(r.noise.p99 <= QUIET, `stroj je příliš vytížený, čas kroku nejde změřit (kontrola p99 ${r.noise.p99} ms)`);
     assert.ok(r.p99 <= 2, `p99 kroku hlídky ${r.p99} ms`);
-    await page.evaluate(() => game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
   }
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

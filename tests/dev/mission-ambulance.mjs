@@ -7,6 +7,7 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { installEms } from './lib/ems-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const main = process.argv.includes('--main');
 const dir = process.env.EMS_SHOT_DIR ?? 'test-results/zachranka';
@@ -39,7 +40,7 @@ try {
     const g = window.game, p = g.player.pos;
     return !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.terrain.uploading;
   }, null, { timeout: 120000 });
-  await page.evaluate(() => window.game.waitSim(0.7));
+  await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
   const counts = await page.evaluate(() => {
     const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
@@ -90,14 +91,16 @@ try {
       assert.equal(before.transport, transport);
       kinds.add(before.kind); streets.add(before.street);
       console.log('Výzva', name, before.kind, before.street, before.transport ? 'převoz' : 'na místě');
-      const route = await page.evaluate(async () => { await window.game.waitSim(0.5); return Math.round(window.game.roads.nav?.route?.length ?? 0); });
+      await waitForSim(page, 0.5, 30_000);
+      const route = await page.evaluate(() => Math.round(window.game.roads.nav?.route?.length ?? 0));
       assert.ok(route > 50, 'Sanitka k místu výzvy nedostala trasu');
       console.log('Trasa k výzvě (m):', route);
       const steps = await page.evaluate(() => window.ems.until('check'));
       assert.deepEqual(await page.evaluate(() => ['ems-patient', 'ems-colleague', 'ems-stretcher'].filter(n => !window.game.scene.getObjectByName(n))), [],
         'Na místě chybí pacient, kolega nebo nosítka');
       assert.equal(await page.evaluate(() => window.game.scene.getObjectByName('ems-stretcher').visible), false, 'Nosítka stojí u pacienta dřív, než je posádka přiveze');
-      assert.deepEqual(await page.evaluate(async () => { await window.game.waitSim(0.2); return window.game.roads.traffic.incidentList.map(i => i.owner + ' ' + i.blocks); }), ['ems lane'], 'Auta nevědí o odstavené sanitce');
+      await waitForSim(page, 0.2, 30_000);
+      assert.deepEqual(await page.evaluate(() => window.game.roads.traffic.incidentList.map(i => i.owner + ' ' + i.blocks)), ['ems lane'], 'Auta nevědí o odstavené sanitce');
       const beside = await page.evaluate(() => {
         const g = window.game, p = g.ambulance.call.places.patient;
         const near = Math.min(99, ...g.parking.slotsNear(p.x, p.z, 30).map(s => Math.hypot(s.x - p.x, s.z - p.z)));

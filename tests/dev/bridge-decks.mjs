@@ -3,6 +3,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, soft } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const out = process.argv[2] ?? 'test-results/bridge-decks', only = process.argv[3];
 mkdirSync(out, { recursive: true });
 const b = await launchBrowser({ longRun: true });
@@ -83,7 +84,7 @@ for (const name of BRIDGES) {
         document.querySelectorAll('#hud,#minimap,.hud').forEach(e => { e.style.visibility = 'hidden'; });
       }, v);
       await page.waitForFunction(() => { const g = window.game, p = g.player.pos; return !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.terrain.uploading; }, null, { timeout: 120000 });
-      await page.evaluate(() => window.game.waitSim(0.5));
+      await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000) * T);
       await page.screenshot({ path: out + '/' + slug(name) + (i ? '-deska' : '-pole') + '.jpg', type: 'jpeg', quality: 88 });
     }
     await page.evaluate(() => { delete window.game.rig.update; window.game.player.avatar.root.visible = true; });

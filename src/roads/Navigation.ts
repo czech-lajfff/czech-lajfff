@@ -186,7 +186,7 @@ void main(){
     let mode = this.mode;
     const closures = this.closures();
     this.closureVersion = closures.version;
-    let route = g.routeXZ(p.x, p.z, tx, tz, mode, 500, this.ctx.player.bore?.id, mode === 'car' ? closures.edges : undefined);
+    let route = g.routeXZ(p.x, p.z, tx, tz, mode, 500, this.ctx.player.bore?.id, mode === 'car' ? closures.edges : undefined, p.y);
     if (!route && mode === 'bike') { route = g.routeXZ(p.x, p.z, tx, tz, 'foot', 500); if (route) mode = 'foot'; }
     this.stats.lastMs = performance.now() - t0;
     this.stats.plans++;
@@ -325,7 +325,11 @@ void main(){
       dx /= l; dz /= l;
       const segment=r.underground ? lowerIndex(r.cum,ss) : -1;
       const span=r.underground?.get(segment);
-      const floor=span ? tunnelFloor(this.graph()!.d,span.edge,true,span.s0+(span.s1-span.s0)*(ss-r.cum[segment])/(r.cum[segment+1]-r.cum[segment]))! : col.groundAt(x,z,yPrev+1.5).y;
+      const graph = span ? this.graph() : null;
+      const segLen = span ? r.cum[segment + 1] - r.cum[segment] : 0;
+      const frac = segLen > 1e-6 ? Math.max(0, Math.min(1, (ss - r.cum[segment]) / segLen)) : 0;
+      const undergroundY = span && graph ? tunnelFloor(graph.d, span.edge, true, span.s0 + (span.s1 - span.s0) * frac) : undefined;
+      const floor = undergroundY ?? col.groundAt(x, z, yPrev + 1.5).y;
       const y = floor + (mode === 'car' ? 0.32 : 0.26);
       yPrev = y;
       const rx = -dz * hw, rz = dx * hw;

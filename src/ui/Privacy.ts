@@ -4,6 +4,7 @@ const controller = import.meta.env.VITE_PRIVACY_CONTROLLER?.trim();
 const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim();
 
 export function showPrivacy(): void {
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const dialog = document.createElement('dialog');
   dialog.className = 'privacy';
   dialog.setAttribute('aria-labelledby', 'privacy-heading');
@@ -29,7 +30,10 @@ export function showPrivacy(): void {
       dialog.close();
     }
   };
-  dialog.onclose = () => dialog.remove();
+  dialog.onclose = () => {
+    dialog.remove();
+    if (opener?.isConnected) opener.focus();
+  };
   document.body.append(dialog);
   dialog.showModal();
 }

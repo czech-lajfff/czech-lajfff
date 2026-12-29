@@ -48,11 +48,11 @@ To turn the voice down, go to **Settings** and use the **Transit announcements a
 | Free time | Trip, Photo pass, Events & places, Photo album |
 | Travel | Map, Tickets, Taxi, Airport, Drone |
 | Work | Part-time jobs, Courier, Tram driver, Career |
-| System | Settings, Sound, Save, Help, Notifications |
+| System | Settings, Sound, Save, Help, Notices |
 
 Some apps appear only in a particular [mode](../prehledy/rezimy.md).
 
-Messages appear at the left edge, two at a time at most, and the others wait their turn. Did one disappear before you could read it? The **Notifications** app keeps the last 30.
+Messages appear at the left edge, two at a time at most, and the others wait their turn. Did one disappear before you could read it? The **Notices** app keeps the last 30.
 
 ## Get somewhere quickly
 

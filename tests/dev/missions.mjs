@@ -5,6 +5,7 @@ import { courierRun } from './lib/courier-run.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser({ longRun: true });
 try {
   const page = await b.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
@@ -53,7 +54,7 @@ try {
     const g = window.game, p = g.player.pos;
     return !g.world.missingAround(p.x, p.z).missing && !g.world.lodPending && !g.terrain.uploading;
   }, null, { timeout: 120000 });
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   {
     const counts = await page.evaluate(() => {
       const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;
@@ -129,7 +130,7 @@ try {
       await page.reload();
       await startGame(page, { buttonTimeout: 240000 });
       await page.waitForFunction(() => window.game?.started && window.game.roads.courier.order);
-      await page.evaluate(() => window.game.waitSim(0.1));
+      await waitForSim(page, 0.1, Math.max(30_000, (0.1) * 6000));
       assert.equal(await page.evaluate(() => window.emptyTaxiShift), false);
     };
     const pickup = await page.evaluate(courierRun, { checkpoint: 'pickup', own: true });

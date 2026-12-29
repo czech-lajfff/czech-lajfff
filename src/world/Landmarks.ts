@@ -178,7 +178,7 @@ export class LandmarkBatches {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: s.roughness, metalness: s.metalness });
       if ((this.opts.flood ?? 1) > 0) applyFloodlight(m, 'landmarks', this.opts.flood ?? 1);
       applySnow(m, 0.9, true);
-      // stánky trhu stojí mezi lampami; věže a sochy mají vlastní reflektory
+      // stánky trhu stojí mezi lampami; věže mají vlastní reflektory, sochy na mostě čtou lucerny v zóně ztlumení
       if ((this.opts.flood ?? 1) < 1) applyLampLight(m, 'object');
       withDoor(m);
       if ((this.opts.flood ?? 1) === 1) withGlassSnow(m);

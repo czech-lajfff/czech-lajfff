@@ -159,7 +159,11 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
       vCloth = position.y / tall; vBib = vec3(position.x / tall, 9.0, position.z / tall);
     }
     vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - RIG.z);
-    if (fract(RIG.y) > 0.1) { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); } }`)
+    // zlomek dílu: dlaně (\`HANDS\`) mají v mrazu barvu rukavic ze čtvrtého texelu (\`extraTexel\`), ústa tón rtů z kůže
+    if (fract(RIG.y) > 0.1) {
+      if (part == ${PART.SKIN}) { vec4 ext = ${paint('3')}; if (ext.z > 0.5 && glovesDrawn(int(ext.w + 0.5))) vPeopleColor = peopleUnpack(ext.z) * (1.0 - RIG.z); }
+      else { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); }
+    } }`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = peopleP;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + CLOTH_GLSL + SWIM_GLSL)
@@ -578,6 +582,17 @@ export class PeopleRenderer {
     this.slots.lower[id] = lower;
   }
 
+  /**
+   * Táhne kufr: jedna paže visí u těla a nekývá se (póza držení za ruku). Kdo se s někým drží za ruce, táhne tou
+   * druhou. Vrací, ve které ruce kufr je.
+   */
+  setDrag(id: number, drag: boolean): 'left' | 'right' {
+    const s = this.slots;
+    if (s.partner.has(id)) return s.link[id] > 2 ? 'left' : 'right';
+    s.link[id] = drag ? LINK.L_LOW : LINK.NONE;
+    return 'left';
+  }
+
   /** `hold` pro jednoduchou postavu, která paži neumí spouštět plynule */
   private holdOf(id: number): number {
     const s = this.slots;
@@ -952,7 +967,7 @@ export class PeopleRenderer {
   /** nese teď tašku? Ve voze ji podrobná postava také nemá. */
   private bagOut(id: number): boolean { return carries(this.slots.state[id]) && !this.riders && !this.slots.crews.has(id); }
 
-  /** taška, pokrývka hlavy a vzor trička jen v Ultra, střih plavek ve všech úrovních; ve stejnokroji je texel prázdný */
+  /** taška, pokrývka hlavy a vzor trička jen v Ultra, střih plavek a rukavice ve všech úrovních; ve stejnokroji je texel prázdný */
   private writeExtras(id: number): void {
     const d = this.pal.image.data as Float32Array, o = id * PAINT_TEXELS * 4 + PALETTE_SIZE, arch = this.slots.arch[id], source = this.source.get(id)!, own = this.wear.get(id);
     const wear = !this.gear.has(id) && (this.geo === this.roundGeo || own?.swim) ? own : undefined, bag = hasBag(wear), out = bag && this.bagOut(id), head = headKind(arch, wear) > 0;
@@ -960,7 +975,9 @@ export class PeopleRenderer {
       this.extras.set(id, (head ? 1 : 0) + (bag ? 2 : 0) + (out ? 4 : 0));
       if (!this.dressed.has(this.row[id])) this.undressed.add(this.row[id]);
     } else this.extras.delete(id);
-    d.set(extraTexel(arch, source, wear, wear && clothKind(source, wear) ? clothMarkColor(streetPalette(source)[PART.TOP], wear) : 0, out), o);
+    // rukavice se kreslí ve všech úrovních; jdou místo druhé barvy vzoru, kterou bunda ani kabát nemají
+    const mark = wear && clothKind(source, wear) ? clothMarkColor(streetPalette(source)[PART.TOP], wear) : (!this.gear.has(id) && own?.gloves) || 0;
+    d.set(extraTexel(arch, source, wear, mark, out), o);
     this.pal.needsUpdate = true;
   }
 

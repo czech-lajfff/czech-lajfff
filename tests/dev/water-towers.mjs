@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const night = process.argv.includes('--night');
@@ -146,7 +147,7 @@ try {
       assert(cost.tris > 0 && cost.tris <= 3000);
       if (url.searchParams.get('multidraw') === '0') assert(cost.fallback);
     }
-    await page.evaluate(() => window.game.waitSim(0.7));
+    await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
     await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 89 });
   }
 

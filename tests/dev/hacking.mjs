@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/hacking';
 mkdirSync(out, { recursive: true });
@@ -102,7 +103,7 @@ try {
   console.log('floodlight camera', view.p, 'target', view.target);
   await page.waitForFunction(() => window.game.world.missingAround(window.game.player.pos.x, window.game.player.pos.z).missing === 0, null, { timeout: 60_000 * T });
   await page.waitForFunction(() => window.game.flood.uFloodNight.value > 0.5 && window.game.city.lamps.on.value > 0.5, null, { timeout: 30_000 * T });
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   await page.screenshot({ path: `${out}/pred.png` });
   await page.screenshot({ path: `${out}/nasviceni-before.png` });
 
@@ -121,7 +122,7 @@ try {
   await page.screenshot({ path: `${out}/nasviceni.png` });
   await page.evaluate(() => window.game.phone.toggle(false));
   for (let frame = 1; frame <= 4; frame++) {
-    await page.evaluate(() => window.game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
     await page.screenshot({ path: `${out}/nasviceni-${String(frame).padStart(2, '0')}.png` });
   }
   await page.evaluate(() => window.game.time.advance(91));
@@ -163,16 +164,11 @@ try {
   await page.screenshot({ path: `${out}/roleta.png` });
   await page.evaluate(() => window.game.phone.toggle(false));
   await page.evaluate(() => window.game.time.advance(1.2));
-  await page.waitForFunction(async () => {
-    const { shopShutterUniforms } = await import('/src/world/shopShutters.ts');
-    return Math.abs(shopShutterUniforms.uShopShutterDrop.value - 0.5) < 0.1;
-  });
+  await page.evaluate(() => import('/src/world/shopShutters.ts').then((m) => { window.__shopShutters = m; }));
+  await page.waitForFunction(() => Math.abs(window.__shopShutters.shopShutterUniforms.uShopShutterDrop.value - 0.5) < 0.1);
   await page.screenshot({ path: `${out}/roleta-napul.png` });
   await page.evaluate(() => window.game.time.advance(1.3));
-  await page.waitForFunction(async () => {
-    const { shopShutterUniforms } = await import('/src/world/shopShutters.ts');
-    return shopShutterUniforms.uShopShutterDrop.value > 0.95;
-  });
+  await page.waitForFunction(() => window.__shopShutters.shopShutterUniforms.uShopShutterDrop.value > 0.95);
   const shutterUniforms = await page.evaluate(async () => {
     const m = await import('/src/world/shopShutters.ts'), u = m.shopShutterUniforms;
     return { on: u.uShopShutterOn.value, drop: u.uShopShutterDrop.value, remaining: m.shopShutterRemaining(window.game.time.abs), line: u.uShopShutterLine.value.toArray() };
@@ -209,7 +205,7 @@ try {
     return null;
   });
   assert.ok(bollard, 'A mapped bollard has a clear outside viewpoint.');
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   await page.screenshot({ path: `${out}/sloupek-00.png` });
   await openTerminal();
   assert.equal(await selectAction('bollard-lower', bollard.id), bollard.id);

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DISTRICT_VIEWS } from './lib/district-views.mjs';
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
 import { ROOF_VIEWS } from './lib/roof-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // Tři kamery na každou sestavenou část (tools/roof-views.mjs); --kamery=puvodni vezme starší ručně vybrané pohledy.
 const VIEWS = arg('kamery') === 'puvodni' ? DISTRICT_VIEWS : ROOF_VIEWS;
@@ -23,7 +24,7 @@ await shootViews({
       const g = window.game;
       g.setSettings({ ...g.settings, roofDetail });
     }, state.label);
-    await page.evaluate(() => window.game.waitSim(2));
+    await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
     await page.waitForFunction(() => {
       const w = window.game.world;
       return !w.iprQueue.size && !w.lodPending && !w.missingAround(window.game.player.pos.x, window.game.player.pos.z).missing;

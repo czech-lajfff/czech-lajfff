@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const args = process.argv.slice(2);
 const baseline = args.includes('--baseline');
@@ -56,7 +57,7 @@ try {
       g.player.avatar.root.visible = false;
     };
   }, [view, frame(0, 0), movePlayer]);
-  const settle = () => page.evaluate(() => window.game.waitSim(0.6));
+  const settle = () => waitForSim(page, 0.6, 30_000);
 
   // Pohled na věž z Vítkova, ale stream ještě zůstává u počátečního Starého Města.
   if (!baseline) {

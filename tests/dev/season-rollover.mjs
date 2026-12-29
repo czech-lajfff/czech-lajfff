@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.find((arg) => arg.startsWith('--out='))?.slice(6);
 const baseline = process.argv.includes('--baseline');
@@ -52,7 +53,7 @@ try {
     return { day: time.today, drawn: furniture.stats.gardens, keys: [...collision.tileSegs.keys()].filter((k) => k.startsWith('garden:') && !k.startsWith('garden:beer:')).sort() };
   });
   const shot = (name) => out && page.screenshot({ path: `${out}/${name}.jpg`, quality: 90 });
-  const sim = (s) => page.evaluate((s) => window.game.waitSim(s), s);
+  const sim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000));
   await sim(1);
   const autumn = await state();
   assert.ok(autumn.drawn > 0 && autumn.keys.length > 0);

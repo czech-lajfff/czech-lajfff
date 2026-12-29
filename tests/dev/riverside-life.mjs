@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { toLatLon } from '../../tools/lib/proj.mjs';
 import { shootViews, pos } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 await shootViews({
   views: [['rasinovo', ...toLatLon(-518, 1907), ...toLatLon(-516, 1940), .13, .4, 8.5]],
@@ -12,7 +13,7 @@ await shootViews({
     { date: '2026-01-10', hour: 13, label: 'zima' },
   ],
   async prepareView(page, name, state) {
-    await page.evaluate(() => window.game.waitSim(2));
+    await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
     if (process.argv.includes('--reference')) return;
     const r = await page.evaluate(() => {
       const g = window.game, life = g.embankments.life, p = g.player.pos;

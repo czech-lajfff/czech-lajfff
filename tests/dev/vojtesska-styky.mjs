@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = key => process.argv.find(s => s.startsWith('--' + key + '='))?.slice(key.length + 3);
 const variant = opt('varianta') ?? 'A', fault = opt('chyba');
@@ -98,7 +99,7 @@ async function shoot(page) {
         g.rig.update();
         g.buildings.updateLod(g.camera.position, 1800, g.buildings.doorEnd);
       }, [hour, far, eye, look]);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       counts[label] = await page.evaluate(([key, far]) => {
         const g = window.game, r = g.renderer, b = g.buildings, lod = b.lod[0];
         const id = b.lodTiles.find(l => l.key === key).ids[0];

@@ -109,19 +109,32 @@ function covers(s: DeckSeg, x: number, z: number, y: number, tolerance = SAME_DE
   return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) <= s.hw && Math.abs(s.ha + (s.hb - s.ha) * t - y) <= tolerance;
 }
 
+/** leží bod ve vozovce desky `s` (poloviční šířka `half`), jejíž povrch je nad `y`, ale níž než vršek zábradlí postaveného v `y`? */
+function pierces(s: DeckSeg, half: number, x: number, z: number, y: number): boolean {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
+  const t = ((x - s.ax) * dx + (z - s.az) * dz) / l2;
+  if (t < 0 || t > 1) return false;
+  const above = s.ha + (s.hb - s.ha) * t - y;
+  return above > 0.05 && above < 1.05 && Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < half;
+}
+
 /**
  * Části hrany desky, kam patří parapet nebo zábradlí: intervaly t ∈ ⟨0; 1⟩ podél úseku. OSM vede směry, chodníky
  * a cyklopruhy jednoho mostu jako samostatné cesty; hrana, za kterou navazuje deska jiné cesty ve stejné výšce, je
  * uvnitř mostovky a parapet nemá. `side` = 1 pro stranu (uz, −ux), kterou `sideWall` staví s kladným odsazením,
  * `near` = úseky v okolí bodu. Desky železnice (`rail`) mostovku s chodníkem netvoří.
  */
-export function outerEdge(seg: DeckSeg, side: 1 | -1, near: (x: number, z: number) => readonly DeckSeg[]): [number, number][] {
+export function outerEdge(seg: DeckSeg, side: 1 | -1, near: (x: number, z: number) => readonly DeckSeg[],
+  asphalt: (s: DeckSeg) => number = () => 0): [number, number][] {
   const dx = seg.bx - seg.ax, dz = seg.bz - seg.az, len = Math.hypot(dx, dz);
   if (len < 1e-6) return [];
   const nx = (dz / len) * side, nz = (-dx / len) * side;
   const n = Math.max(1, Math.round(len / STEP));
   const open = (k: number) => {
     const t = (k + 0.5) / n, y = seg.ha + (seg.hb - seg.ha) * t;
+    // zábradlí nižší desky, které by trčelo z vozovky vyšší, by v ní stálo jako klín; chodníků a krajů se to netýká
+    const rx = seg.ax + dx * t + nx * (seg.hw - 0.25), rz = seg.az + dz * t + nz * (seg.hw - 0.25);
+    if (near(rx, rz).some((s) => s !== seg && s.way !== seg.way && !s.rail && pierces(s, asphalt(s), rx, rz, y))) return false;
     for (const o of [0.1, 0.5]) {
       const x = seg.ax + dx * t + nx * (seg.hw + o), z = seg.az + dz * t + nz * (seg.hw + o);
       if (near(x, z).some((s) => s !== seg && s.way !== seg.way && !s.rail && covers(s, x, z, y))) return false;

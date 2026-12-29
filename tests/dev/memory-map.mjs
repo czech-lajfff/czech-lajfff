@@ -9,6 +9,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { installQuiet } from './lib/quiet.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const quality = arg('quality', 'ultra'), MB = 1048576, mb = (n) => Math.round(n / MB * 10) / 10;
@@ -125,7 +126,7 @@ try {
     for (const [x, z] of [[-1500, -250], [300, 900], [1600, 1100], [-1200, 1700], [1700, -700], [0, 0]]) {
       await page.evaluate(([x, z]) => window.game.player.spawn(x, z, 0), [x, z]);
       await page.waitForFunction(([x, z]) => window.game.world.isAreaLoaded(x, z, 300), [x, z], { timeout: 120000 });
-      await page.evaluate(() => window.game.waitSim(3));
+      await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
     }
     await page.evaluate(() => { window.__quiet = false; });
     await page.waitForTimeout(12000);

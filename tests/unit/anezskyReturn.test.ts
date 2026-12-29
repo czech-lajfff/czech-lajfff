@@ -68,9 +68,11 @@ describe('Návrat běžnými dveřmi', () => {
     time.seconds = 20 * 3600;
     collision.resolve.mockReturnValue({ x: 8.8, z: 20 });
     expect(canUseOpenInterior(ctx, rooms, rooms.scene!)).toBe(false);
+    const exit = vi.spyOn(rooms, 'exit');
     updateOpeningVisit(ctx, rooms, save);
     expect(save).not.toHaveBeenCalled();
-    await done();
+    expect(exit).toHaveBeenCalledOnce();
+    await exit.mock.results[0].value;
     expect(hud.closeDialog).toHaveBeenCalledOnce();
     expect(player.spawn).toHaveBeenCalledWith(8.8, 20, .5 + Math.PI, 4);
     expect(save).toHaveBeenCalledOnce();

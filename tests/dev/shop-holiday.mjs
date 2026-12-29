@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock, clearWeather, checkQuality } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/shop-holiday', levels = (process.argv[3] ?? 'medium,ultra').split(','), count = +(process.argv[4] ?? 1), T = +(process.env.TIMEOUT_SCALE ?? 1);
 mkdirSync(out, { recursive: true });
@@ -54,7 +55,8 @@ try {
     };
     /** jas výřezu přízemí uprostřed snímku (0–255) */
     const shot = async (name, day) => {
-      await page.evaluate(async d => { const g = window.game; g.time.setDate(2026, 12, d); g.time.seconds = 17.5 * 3600; await g.waitSim(0.5); }, day);
+      await page.evaluate(d => { const g = window.game; g.time.setDate(2026, 12, d); g.time.seconds = 17.5 * 3600; }, day);
+      await waitForSim(page, 0.5, 30_000);
       const buf = await page.screenshot({ path: `${out}/${quality}-${name}-${day}.jpg`, type: 'jpeg', quality: 88 });
       return page.evaluate(async ([src, w, h]) => {
         const img = new Image(); img.src = src; await img.decode();

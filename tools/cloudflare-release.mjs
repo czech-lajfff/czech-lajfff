@@ -26,6 +26,18 @@ export function isReleased(path, previous = false) {
   return !path.startsWith('data/') || path === 'data/LICENSE-DATA.md';
 }
 
+// Cloudflare komprimuje jen vyjmenované typy. model/gltf-binary ani application/octet-stream mezi nimi nejsou,
+// application/wasm ano; GLTFLoader i data čtou bajty a na typ se nedívají. Z .bin jen ty, které uvnitř vlastní
+// kompresi nemají (ostatní by se nezmenšily); Range aplikace nepoužívá.
+const COMPRESSED = [
+  '/*.glb',
+  '/data/:v/ipr-3d/*.bin',
+  '/data/:v/region/buildings.bin',
+  '/data/:v/region/lines.bin',
+  '/people-ultra/dogs.bin',
+  '/assets/tramSupports-*.bin',
+];
+
 /** Každá cesta smí dostat Cache-Control jen z jednoho pravidla, jinak Cloudflare hodnoty spojí čárkou. */
 export function headersFile(headers, fingerprints) {
   const immutable = '  Cache-Control: public, max-age=31536000, immutable';
@@ -35,13 +47,10 @@ export function headersFile(headers, fingerprints) {
     '/assets/*',
     immutable,
     ...fingerprints.flatMap((f) => [`/data/${f}/*`, immutable]),
-    // Cloudflare komprimuje jen vyjmenované typy a model/gltf-binary mezi nimi není. application/wasm je binární
-    // typ ze seznamu; GLTFLoader čte bajty a na typ se nedívá.
-    '/*.glb',
-    '  Content-Type: application/wasm',
+    ...COMPRESSED.flatMap((path) => [path, '  Content-Type: application/wasm']),
     '',
   ].join('\n');
-  const rules = 3 + fingerprints.length;
+  const rules = 2 + fingerprints.length + COMPRESSED.length;
   if (rules > LIMITS.headerRules) throw new Error(`_headers má ${rules} pravidel, limit je ${LIMITS.headerRules}.`);
   const long = text.split('\n').find((line) => line.length > LIMITS.headerLine);
   if (long) throw new Error(`Řádek _headers má ${long.length} znaků, limit je ${LIMITS.headerLine}.`);

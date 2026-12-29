@@ -12,10 +12,11 @@ import { isOpenCanopy } from '../../src/world/openCanopy';
 import { isHiddenBuilding } from '../../src/world/landmarkRules';
 import { isArcade, isBuildingPassage } from '../../src/world/passageRoad';
 import { passagePlanner } from '../../src/world/passagePlan';
+import { arcadeCrossesBuilding } from '../../src/world/arcades';
 
 const WORLD = 'public/data/world/', FOOT = new Set(['footway', 'path', 'steps', 'corridor', 'pedestrian', 'cycleway', 'track']);
 const terrain = { bbox: { minX: -8000, minZ: -8000, maxX: 8000, maxZ: 8000 }, heightAt: () => 0, water: { pool: () => 0, levels: [0] } };
-const city = (passages: Pick<RoadRec, 'p' | 'w'>[]) => new Collision(terrain as never, { walls: [], deckAt: () => null } as never, passages.map((r) => r.p), passages.map((r) => r.w));
+const city = (passages: Pick<RoadRec, 'p' | 'w'>[]) => new Collision(terrain as never, { walls: [], deckAt: () => null } as never, passages.map((r) => r.p), passages.map((r) => r.w), passages.map((r) => isArcade(r as RoadRec)));
 /** nejdál, kam se těleso cestou po ose odchýlí od místa, kde má být (klouže podél zdí) */
 function strayed(c: Collision, p: ArrayLike<number>, r: number): number {
   let x = p[0], z = p[1], worst = 0;
@@ -68,15 +69,19 @@ describe('zeď domu s průchodem', () => {
 });
 
 describe('průchody a průjezdy skutečného města', () => {
-  const base = decodeBase(Uint8Array.from(readFileSync(`${WORLD}base.bin`)).buffer), passages = base.passages.filter((r) => !isArcade(r)), plan = passagePlanner(base.passages.filter(isBuildingPassage), () => 0);
+  const base = decodeBase(Uint8Array.from(readFileSync(`${WORLD}base.bin`)).buffer), passages = base.passages, plan = passagePlanner(base.passages.filter(isBuildingPassage), () => 0);
   function* load(files: string[]) {
     const c = city(passages), roads: RoadRec[] = [], houses: PlacedBuilding[] = [];
     for (const [i, file] of files.entries()) {
       if (i && i % Math.ceil(files.length / 3) === 0) yield;
       const t = decodeTile(unpackWorldSync(readFileSync(WORLD + file))), placed = t.buildings.map((rec) => ({ rec, base: rec.minH ?? 0, top: rec.h })) as PlacedBuilding[];
-      markCanopies(t, placed, buildingGrid(placed, (b) => isOpenCanopy(b.rec)).inOther, passages);
+      markCanopies(t, placed, buildingGrid(placed, (b) => isOpenCanopy(b.rec)).inOther, passages.filter((r) => !isArcade(r)));
       markArcades(placed, t.roads);
-      for (const b of placed) if (!b.arcades && !b.rec.minH && b.rec.h >= 4.2) b.passage = plan([b.rec.p, ...(b.rec.holes ?? [])]);
+      for (const b of placed) {
+        if (b.arcades || b.rec.minH || b.rec.h < 4.2) continue;
+        const crossing = passages.filter((r) => isArcade(r) && arcadeCrossesBuilding(b.rec, r));
+        b.passage = (crossing.length ? passagePlanner([...passages.filter(isBuildingPassage), ...crossing], () => 0) : plan)([b.rec.p, ...(b.rec.holes ?? [])]);
+      }
       c.addTile(file, placed as never, t.roads); roads.push(...t.roads); houses.push(...placed);
     }
     yield;

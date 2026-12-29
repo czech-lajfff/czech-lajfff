@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 try {
@@ -30,7 +31,7 @@ try {
       const g = window.game, w = g.world, p = g.player.pos;
       return w.isAreaLoaded(p.x, p.z, 600) && !w.pendingApply && !w.lodPending && g.attractions.newYear.crowdsBuilt;
     }, null, { timeout: 180000 });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     const delta = await page.evaluate(() => {
       const g = window.game, meshes = [g.places.doorMarkers.mesh, g.attractions.doorMarkers.mesh];
       const render = () => { g.renderer.render(g.scene, g.camera); return { ...g.renderer.info.render }; };

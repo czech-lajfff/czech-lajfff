@@ -2,6 +2,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const reference = process.argv.includes('--reference');
 const b = await launchBrowser();
@@ -29,13 +30,13 @@ try {
   await page.waitForFunction(()=>{ const g=window.game,p=g.player.pos; return !g.world.missingAround(p.x,p.z).missing && !g.world.lodPending; },null,{timeout:180000});
   if (!reference) assert.equal(await page.evaluate(()=>window.game.castleGuard.phase),'watch');
   await page.evaluate(()=>window.game.time.advance(60));
-  await page.evaluate(()=>window.game.waitSim(.3));
+  await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
   if (!reference) {
     const state = await page.evaluate(()=>{ const c=window.game.castleGuard; return [c.phase,c.ids.length,c.flag.visible,c.sounded===window.game.time.day]; });
     assert.deepEqual(state,['noon',15,true,true]);
   }
   await page.evaluate(()=>window.game.time.advance(12));
-  await page.evaluate(()=>window.game.waitSim(.4));
+  await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
   const counts = await page.evaluate(reference=>{
     const g=window.game,r=g.renderer;
     r.shadowMap.autoUpdate=false; r.info.autoReset=true; r.render(g.scene,g.camera);

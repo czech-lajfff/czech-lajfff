@@ -86,7 +86,7 @@ export function railAxis(sample: (s: number) => readonly [number, number, number
     const px = xs[i], pz = zs[i], h = hs[i];
     const list = rails(px, pz, h).map((r) => {
       const dx = r.x - px, dz = r.z - pz;
-      return { ...r, off: dz * Math.sin(h) - dx * Math.cos(h), cost: dx * dx + dz * dz + ALONG * (dx * Math.sin(h) + dz * Math.cos(h)) ** 2, from: -1 };
+      return { x: r.x, z: r.z, y: r.y, off: dz * Math.sin(h) - dx * Math.cos(h), cost: dx * dx + dz * dz + ALONG * (dx * Math.sin(h) + dz * Math.cos(h)) ** 2, from: -1 };
     });
     if (i === n && anchor) for (const r of list) r.cost += 100 * Math.min(1, (r.x - anchor.x) ** 2 + (r.z - anchor.z) ** 2);
     hits.push(list);

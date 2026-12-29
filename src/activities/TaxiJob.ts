@@ -648,6 +648,8 @@ export class TaxiJob {
   /** objednat taxi jako pasažér: rychlé cestování za tarif (60 Kč + 36 Kč/km) */
   ride(lm: Landmark): void {
     if (!this.ctx.canTravel) { this.ctx.hud.notify(t('phone.outsideOnly'), 'bad'); return; }
+    // Zatmění při přesunu zruší běžící zakázku.
+    if (this.missions.refuseSecond()) return;
     const player = this.ctx.player;
     const p = player.pos.clone();
     const [x, z] = toLocal(lm.lat, lm.lon);

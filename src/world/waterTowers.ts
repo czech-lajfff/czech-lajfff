@@ -147,32 +147,33 @@ function farClock(k: TowerKit, f: Face, dist: number) {
 
 function oldTown(k: TowerKit, site: TowerSite) {
   const { w, d } = site;
-  const plaster = '#cbb18a', trim = '#ac906a', slate = '#454b46';
+  // Střecha je zelená měděnka, zdivo světle béžové (podle fotografií v docs/visuals/vodarenske-veze.md).
+  const plaster = '#dfd4bd', trim = '#d4c5a8', patina = '#5f8f7d';
   core(k, site, 34.1, plaster);
   k.box(0, 0, w, d, 34.1, 39, trim);
-  k.box(0, 0, w + 0.25, d + 0.25, 33.9, 34.2, '#927658');
-  k.box(0, 0, w + 0.79, d + 0.79, 38.6, 39.12, '#7f6d54');
+  k.box(0, 0, w + 0.25, d + 0.25, 33.9, 34.2, '#b29f81');
+  k.box(0, 0, w + 0.79, d + 0.79, 38.6, 39.12, '#9f8d72');
   // Nízký rozevřený lem přechází do vysokého osmibokého jehlance se čtyřmi věžičkami.
-  k.hipRoof(0, 0, w + 0.83, d + 0.83, 0, 39.10, 43.0, slate);
-  k.prism(0, 0, 2.55, 8, 39.25, 43.0, slate, 1.55, 0.3);
-  k.spire(0, 0, 1.55, 8, 43.0, 52.15, slate, 0.3);
+  k.hipRoof(0, 0, w + 0.83, d + 0.83, 0, 39.10, 43.0, patina);
+  k.prism(0, 0, 2.55, 8, 39.25, 43.0, patina, 1.55, 0.3);
+  k.spire(0, 0, 1.55, 8, 43.0, 52.15, patina, 0.3);
   k.spire(0, 0, 0.18, 4, 51.9, 53, '#b7a063', 0.3);
   for (const x of [-1.77, 1.77]) for (const z of [-1.77, 1.77]) {
     const n = k.lod === 0 ? 6 : 4;
-    k.prism(x, z, 0.43, n, 41.9, 43.1, slate, 0.78, 0.3);
-    k.prism(x, z, 0.78, n, 43.1, 44.65, '#5d6158', 0.73, 0.3);
-    k.spire(x, z, 0.85, n, 44.65, 48, slate, 0.3);
+    k.prism(x, z, 0.43, n, 41.9, 43.1, patina, 0.78, 0.3);
+    k.prism(x, z, 0.78, n, 43.1, 44.65, '#4a5852', 0.73, 0.3);
+    k.spire(x, z, 0.85, n, 44.65, 48, patina, 0.3);
   }
   if (k.lod < 2) {
     const p = panels(k, w, d);
     for (const f of FACES) {
       if (k.lod === 0) {
         const span = f.nx ? d : w;
-        for (let y = 1.3; y < 33.8; y += 0.99) p.add(f, 0, y, span, 0.035, '#b6a07e');
-        for (const u of [-2.7, 2.7]) p.add(f, u, 36.4, 0.34, 3.8, '#d0b38b');
+        for (let y = 1.3; y < 33.8; y += 0.99) p.add(f, 0, y, span, 0.035, '#cbbca0');
+        for (const u of [-2.7, 2.7]) p.add(f, u, 36.4, 0.34, 3.8, '#e5dbc3');
         for (const u of [-1.7, 0, 1.7]) {
-          p.add(f, u, 38, 0.64, 0.72, '#c6a579');
-          p.add(f, u, 38, 0.35, 0.45, '#a28863', LAYER[1]);
+          p.add(f, u, 38, 0.64, 0.72, '#dbcda9');
+          p.add(f, u, 38, 0.35, 0.45, '#baa785', LAYER[1]);
         }
       }
       // Hodinový ciferník jako součást fasády; tenké ručky nejsou animované.
@@ -192,7 +193,7 @@ function oldTown(k: TowerKit, site: TowerSite) {
         p.add(f, -0.34, 36, 0.75, 0.10, DARK, LAYER[2]);
       }
       for (const y of [4.5, 9.7, 15.9, 21.9, 27.8, 32.4]) {
-        if (k.lod === 0) addWindow(p, f, 0, y, 0.68, 1.39, '#baaa91', false, 1);
+        if (k.lod === 0) addWindow(p, f, 0, y, 0.68, 1.39, '#cec0a6', false, 1);
         else p.add(f, 0, y, 0.68, 1.39, DARK, FAR);
       }
     }

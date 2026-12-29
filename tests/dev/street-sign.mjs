@@ -4,6 +4,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { hudOverlaps } from '../lib/hud-overlap.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const out = process.env.SHOT_DIR ?? 'test-results/street-sign';
 mkdirSync(out, { recursive: true });
 const browser = await launchBrowser(); let bad = 0;
@@ -27,7 +28,8 @@ try {
   for (const [w, h] of [[1000, 600], [1024, 768], [1240, 700], [1241, 700], [1280, 720], [1920, 1080]]) {
     await page.setViewportSize({ width: w, height: h });
     for (const name of ['Pařížská', 'Náměstí Jana Palacha u Staroměstské radnice']) {
-      await page.evaluate(async (n) => { window.sign(n); await window.game.waitSim(0.6); }, name);
+      await page.evaluate((n) => { window.sign(n); }, name);
+      await waitForSim(page, 0.6, 30_000);
       const seen = await page.evaluate(() => ['hud-place', 'hud-help', 'hud-prompt'].map(id => { const e = document.getElementById(id), b = e.getBoundingClientRect(); return [id, e.checkVisibility(), ...[b.left, b.top, b.right, b.bottom].map(Math.round)].join(' '); }));
       const over = await hudOverlaps(page), id = `${w}x${h}-${name.length > 10 ? 'dlouha' : 'kratka'}`;
       if (over.length || seen.some(s => s.includes('false'))) bad++;

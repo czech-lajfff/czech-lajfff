@@ -7,6 +7,7 @@ import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { installEms } from './lib/ems-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'test-results/onlookers', quality = arg('quality') ?? 'ultra';
@@ -198,7 +199,8 @@ try {
     });
     const spot = '[...g.peds.scenes.keys()][0]', rows = await watch('pozar', spot, true);
     check(Math.min(...rows.slice(-10).map((l) => l.nearest)) >= 14.7, 'požár: odstup aspoň 15 m');
-    await page.evaluate(async () => { window.game.fireCall.act('fire:cancel'); await window.game.waitSim(5); });
+    await page.evaluate(() => { window.game.fireCall.act('fire:cancel'); });
+    await waitForSim(page, 5, Math.max(30_000, (5) * 6000));
     check(await page.evaluate(() => window.game.peds.peds.every((p) => !p.sceneWatch && !p.gazeAt)), 'požár: po konci se lidé rozešli');
   }
   if (only.includes('nositka')) {

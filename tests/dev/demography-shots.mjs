@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/demography', only = arg('only')?.split(',');
@@ -40,7 +41,7 @@ for (const [name, s] of Object.entries(SHOTS)) {
     g.player.spawn(x, z, 0); g.rig.snap();
   }, { x, z });
   await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing && !window.game.world.lodPending, { x, z }, { timeout: 180_000 * T });
-  await page.evaluate(() => window.game.waitSim(3));
+  await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
   report[name] = await page.evaluate(async ({ s, x, z }) => {
     const g = window.game, S = g.people.slots, { generatePerson } = await import('/src/people/generator.ts');
     g.renderer.setAnimationLoop(null);

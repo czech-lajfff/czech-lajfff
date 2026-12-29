@@ -7,6 +7,7 @@ import { prepareBudget, waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { capsFor, checkScene, formatCheck } from '../e2e/sceneBudget.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const points = [
   ['palackeho-east-bank', 'Palackého most – východní nástup', -574, 1634],
@@ -42,7 +43,7 @@ try {
       g.player.spawn(x, z, 0); g.rig.pitch = 0.2; g.rig.target.copy(g.player.pos); g.rig.snap();
     }, { x, z });
     await waitForBudgetTiles(page);
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     const metrics = await sample(12);
     const checked = checkScene(metrics, capsFor('center', `p2:${id}`));
     console.log(`${id}: ${formatCheck(checked)}; dlaždic ${metrics.tiles.length}`);

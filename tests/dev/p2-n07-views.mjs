@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv.find(arg => arg.startsWith('--out='))?.slice(6) ?? 'test-results/p2-n07/screenshots';
 mkdirSync(out, { recursive: true });
@@ -57,7 +58,7 @@ try {
         g.camera.updateMatrixWorld();
       };
     }, { eye, target });
-    await page.evaluate(() => window.game.waitSim(.45));
+    await waitForSim(page, .45, Math.max(30_000, (.45) * 6000));
     const file = join(out, `p2-n07-${label}.jpg`);
     await page.screenshot({ path: file, type: 'jpeg', quality: 90 });
     return { file, hour, eye, target, terrain: spawn };
@@ -95,7 +96,7 @@ try {
     return { x: v.pos.x, y: v.pos.y, z: v.pos.z, airborne: v.airborne, current: g.vehicles.current === v };
   }, center);
   assert.ok(plane.airborne && plane.current);
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   const planeFile = join(out, 'p2-n07-letadlo.jpg');
   await page.screenshot({ path: planeFile, type: 'jpeg', quality: 90 });
   views.push({ label: 'letadlo', file: planeFile, ...plane });

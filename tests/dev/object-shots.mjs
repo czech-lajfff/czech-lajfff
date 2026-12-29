@@ -4,6 +4,7 @@
 // `vlastni.json` = draw cally a trojúhelníky samotného mobiliáře, značek a lamp (chodci a auta počty celého záběru mění).
 import { writeFileSync } from 'node:fs';
 import { arg, pos, shootViews } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = pos[0] ?? `test-results/mobiliar/${arg('quality', 'ultra')}`, wanted = arg('states', 'den,noc,dest').split(',');
 const date = arg('date', '2026-07-10');
@@ -47,7 +48,7 @@ await shootViews({
     }, [name, KINDS[name]]);
     console.log(name, found ?? 'nenalezeno');
     await page.evaluate(async () => { const m = await import('/src/render/ultraMode.ts').catch(() => null); await m?.ultraMode.settled(); });
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     // vějíře paprsků lamp hra počítá po snímcích, softwarové kreslení by na ně čekalo minuty
     await page.evaluate(() => { const g = window.game; g.city.lamps.updateLight(g.renderer, g.camera.position, true, 1e9); });
     await page.setViewportSize({ width: 1280, height: 720 });

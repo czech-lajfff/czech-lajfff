@@ -11,8 +11,9 @@ export const ARCADE_PIER = 0.9;
 /** cesta nejvýš tolik metrů za fasádou (osa); průchody skrz dům vedou dál nebo napříč */
 const MAX_OFFSET = 3.5;
 const MIN_OFFSET = 0.4;
-/** nejvýš ~20° od směru hrany */
-const MAX_SIN = 0.35;
+/** nejvýš ~20° od směru hrany; strmější křížení už není podloubí, ale průchod napříč domem */
+export const ARCADE_CROSS_SIN = 0.35;
+const MAX_SIN = ARCADE_CROSS_SIN;
 /** nejkratší podloubí (m) */
 const MIN_LEN = 4;
 /** kratší kus fasády, který na jiné podloubí téhož domu navazuje za opěrným pilířem (m) */
@@ -455,6 +456,34 @@ export function arcadeBays(L: number): { centers: number[]; half: number } {
 /** budovy, které mohou mít podloubí: nízké a střední domy bez kostelů a částí nad zemí */
 export function arcadeCandidate(rec: { h: number; minH?: number }): boolean {
   return (rec.minH ?? 0) <= 0 && rec.h >= 6;
+}
+
+/** Cesta podloubí kříží obrys domu napříč a otvor podloubí to místo nepokrývá. */
+export function arcadeCrossesBuilding(rec: { p: ArrayLike<number>; holes?: ArrayLike<number>[] }, road: PassageLike, spans: ArcadeSpan[] = []): boolean {
+  const rings = [rec.p, ...(rec.holes ?? [])];
+  const open = spans.length ? arcadeOpenings(rec.p, spans).spans : null;
+  for (let ri = 0; ri < rings.length; ri++) {
+    const ring = rings[ri], n = ring.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      for (let k = 0; k + 3 < road.p.length; k += 2) {
+        const cx = road.p[k], cz = road.p[k + 1], dx = road.p[k + 2] - cx, dz = road.p[k + 3] - cz;
+        const sl = Math.hypot(dx, dz);
+        if (sl < 0.5) continue;
+        const den = (bx - ax) * dz - (bz - az) * dx;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((cx - ax) * dz - (cz - az) * dx) / den, u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
+        if (t < -0.05 || t > 1.05 || u < 0 || u > 1) continue;
+        if (Math.abs(den) / (len * sl) < ARCADE_CROSS_SIN) continue;
+        const along = Math.max(0, Math.min(1, t)) * len;
+        if (ri === 0 && open?.get(i)?.some(([a, b]) => along >= a - 0.05 && along <= b + 0.05)) continue;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**

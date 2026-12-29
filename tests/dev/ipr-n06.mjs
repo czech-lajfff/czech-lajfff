@@ -7,6 +7,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const key = '-1,3';
 const file = '/ipr-3d/t_-1_3.bin';
@@ -95,7 +96,7 @@ try {
       return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
         g.buildings.tiles.has('-1,3') && !g.terrain.uploading;
     }, [eye[0], eye[2]]);
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     await page.screenshot({ path: `${out}/${view}.jpg`, type: 'jpeg', quality: 87 });
     counts[view] = await page.evaluate(key => {
       const g = window.game, r = g.renderer, b = g.buildings;
@@ -180,7 +181,7 @@ try {
         return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
           g.buildings.tiles.has('-1,3') && !g.terrain.uploading;
       }, [-280, 1780]);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       await page.screenshot({ path: `${out}/noc-ulice.jpg`, type: 'jpeg', quality: 87 });
     }
     await page.evaluate(() => { window.game.time.seconds = 13 * 3600; });
@@ -292,7 +293,7 @@ try {
     assert.ok(Math.hypot(flight.x - start.x, flight.z - start.z) > 80, 'Letadlo neproletělo nad cílovou oblastí.');
     assert.ok(flight.speed > 1, 'Letadlo se během vzorku nepohybovalo.');
     assert.ok(flight.tile, 'Při průletu nebyla načtena cílová dlaždice.');
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     await page.screenshot({ path: `${out}/prulet-letadlem.jpg`, type: 'jpeg', quality: 87 });
     counts['průlet-letadlem'] = await countTile();
     writeFileSync(`${out}/counts.json`, JSON.stringify(counts, null, 2));

@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const base = process.env.HISTORIC_TRAM_BASE === '1';
 const out = process.env.HISTORIC_TRAM_OUT ?? 'test-results/historic-tram';
@@ -54,7 +55,7 @@ try {
       const g = window.game, p = g.player.pos;
       return Math.hypot(p.x - x, p.z - z) < 25 && g.world.isAreaLoaded(p.x, p.z, 450) && !g.world.lodPending && !g.world.pendingApply;
     }, [depotX, depotZ], { timeout: 120_000 * T });
-    await page.evaluate(() => window.game.waitSim(0.8));
+    await waitForSim(page, 0.8, Math.max(30_000, (0.8) * 6000));
   };
 
   // Before and after: same viewpoint beside the Planetarium stop, which has no regular GTFS service.

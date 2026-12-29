@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const browser = await launchBrowser();
 const touch = process.argv.includes('--touch');
 const out = 'test-results/photo-mode';
@@ -15,7 +16,7 @@ try {
   await page.addInitScript(() => { Date.now = () => Date.UTC(2026, 5, 15, 11) + (window.skew || 0); });
   await page.goto(new URL('?quality=medium', process.env.GAME_URL || 'http://localhost:5174').href);
   await startGame(page, { buttonTimeout: 180000 });
-  await page.evaluate(() => window.game.waitSim(.5));
+  await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   await checkRenderer(page);
   await page.evaluate(() => {
     const g = window.game;

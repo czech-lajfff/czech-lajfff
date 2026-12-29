@@ -77,7 +77,7 @@ describe('custody restoration', () => {
       current: null as { type: string } | null,
       entering: kind !== 'už stojí uvnitř',
       get busy() { return !!this.scene || this.entering; },
-      exit: vi.fn(async () => { interiors.scene = null; }),
+      exitForTransfer: vi.fn(async () => { interiors.scene = null; }),
       enter: vi.fn(() => { expect(interiors.busy).toBe(false); }),
     };
     const w = instance(); Object.assign(w.custody, { state: { ...empty, active }, interiors, policeSites: async () => [site] });
@@ -88,7 +88,7 @@ describe('custody restoration', () => {
       Object.assign(interiors, { entering: false, scene: {} });
     }
     await vi.waitFor(() => expect(interiors.enter).toHaveBeenCalledOnce());
-    expect(interiors.exit).toHaveBeenCalledOnce();
+    expect(interiors.exitForTransfer).toHaveBeenCalledOnce();
     expect(interiors.enter.mock.calls[0]![0 as never]).toBe('police-station');
   });
 });

@@ -9,6 +9,7 @@ import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { tileFile } from '../../src/data/worldCodec.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const tiles = [
   { tile: [-7, -6], route: [[-3010.1, -2899.5], [-3000, -2900.4], [-2989.9, -2901.2]],
@@ -89,7 +90,7 @@ async function checkCrossfade({ tile }) {
       g.rig.snap();
       g.player.avatar.root.visible = false;
     }, [cx, spawnZ]);
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     await until(([x, z, key]) => {
       const g = window.game;
       return g.world.isAreaLoaded(x, z, 600) && g.world.pendingApply === 0 && g.world.lodDone &&

@@ -1,5 +1,5 @@
-import { beginWait, reportWaitFailure } from '../lib/wait-diagnostics.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 // Test MHD a vlaků (větev E): přívoz v sezóně a hlášení mimo sezónu, trolejbus s vedením, noční tramvaj a zavřené
 // metro, vlak mezi dvěma nádražími s odjezdovou tabulí, vlak na koleji z OSM na jednokolejce i dvoukolejce (#116),
 // minihra řidič tramvaje. Bez chyb v konzoli.
@@ -35,15 +35,10 @@ await page.evaluate(() => {
   g.hud.notify = (t, k, ms) => { window.__notes.push(t); n(t, k, ms); };
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
-const simWait = async (seconds) => {
-  const since = performance.now();
-  try {
-    await ev(beginWait, seconds);
-  } catch (error) {
-    await reportWaitFailure(page, `waitSim(${seconds})`, since, error);
-    throw error;
-  }
-};
+// Čekání na simulaci příslib `waitSim` přes protokol nedrží: `waitForSim` se ptá na herní čas,
+// dlouhé smyčky běží v `runInPage`. Že tím zmizí hlášení „Promise was collected“, doložené není.
+const evAsync = (start, arg, timeout = 180_000 * T) => runInPage(page, start, arg, timeout);
+const simWait = (seconds) => waitForSim(page, seconds, Math.max(60_000, seconds * 6000) * T);
 const shot = (n) => captureScreenshot(page, { path: `${out}/transit-${n}.png` });
 const log = (...a) => console.log(...a);
 const fails = [];
@@ -60,15 +55,20 @@ const goto = async (x, z, h = 0) => {
 
 // Poslední jízda lanovky po uzavření: nesmí minout mezistanici a při otevření na ni skočit zpět.
 await setTime(12, 1, 2);
-const funi = await ev(async () => {
-  const g = window.game, sys = g.transitSys;
-  const c = sys.cars.find(c => c.kind === 'funicular' && c.line.stopS.length === 3);
-  if (!c) return null;
-  const stop = c.line.stopS[1];
-  c.s = stop - 2; c.next = 1; c.dwell = 0; c.speed = 2;
-  await g.waitSim(4);
-  return { closed: !sys.lineActive(c.line), gap: c.s - stop, next: c.next, dwell: c.dwell };
-});
+const funi = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      const g = window.game, sys = g.transitSys;
+      const c = sys.cars.find(c => c.kind === 'funicular' && c.line.stopS.length === 3);
+      if (!c) { window.__pageJob.ok(id, null); return; }
+      const stop = c.line.stopS[1];
+      c.s = stop - 2; c.next = 1; c.dwell = 0; c.speed = 2;
+      await g.waitSim(4);
+      window.__pageJob.ok(id, { closed: !sys.lineActive(c.line), gap: c.s - stop, next: c.next, dwell: c.dwell });
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined, 60_000 * T);
 check('lanovka při dojezdu mimo provoz nepřejede mezistanici', funi?.closed && Math.abs(funi.gap) < 0.1 && funi.next === 2 && funi.dwell > 0, JSON.stringify(funi));
 
 // ---------- přívoz P5: mimo sezónu (prosinec) ----------
@@ -82,30 +82,40 @@ await shot('ferry-offseason');
 
 // ---------- přívoz P5 v sezóně: nástup, plavba, výstup ----------
 await setTime(7, 15, 11);
-const onBoat = await ev(async () => {
-  const g = window.game;
-  for (let i = 0; i < 300; i++) {
-    const car = g.transitSys.cars.find((c) => c.kind === 'ferry' && c.line.route.short === 'P5' && c.dwell > 3 && c.stoppedAt >= 0 && c.stoppedAt < c.line.variant.stops.length - 1);
-    if (car) { g.player.spawn(car.mesh.position.x, car.mesh.position.z); g.transitSys.board(car); return { at: car.line.variant.stops[car.stoppedAt].name, to: car.line.variant.headsign }; }
-    await g.waitSim(0.1);
-  }
-  return null;
-});
+const onBoat = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      const g = window.game;
+      for (let i = 0; i < 300; i++) {
+        const car = g.transitSys.cars.find((c) => c.kind === 'ferry' && c.line.route.short === 'P5' && c.dwell > 3 && c.stoppedAt >= 0 && c.stoppedAt < c.line.variant.stops.length - 1);
+        if (car) { g.player.spawn(car.mesh.position.x, car.mesh.position.z); g.transitSys.board(car); window.__pageJob.ok(id, { at: car.line.variant.stops[car.stoppedAt].name, to: car.line.variant.headsign }); return; }
+        await g.waitSim(0.1);
+      }
+      window.__pageJob.ok(id, null);
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined, 180_000 * T);
 check('nástup na přívoz P5 v červenci', !!onBoat, JSON.stringify(onBoat));
 await simWait(0.05);
 await shot('ferry-ride');
-const sail = await ev(async () => {
-  const g = window.game; const c = g.transitSys.riding;
-  if (!c) return null;
-  const s0 = c.s, i0 = c.stoppedAt, from = c.line.variant.stops[i0]?.name;
-  // plavba v simulovaném čase (game.simTime): při nízkém FPS trvá déle skutečného času
-  const t0 = g.simTime;
-  while (g.simTime - t0 < 150 && !(c.dwell > 1 && c.stoppedAt > i0)) await g.waitSim(0.1);
-  const st = c.line.variant.stops[c.stoppedAt]?.name;
-  const sailed = Math.round(c.s - s0);
-  g.transitSys.exit(c);
-  return { from, st, sailed, mode: g.player.mode, y: +c.mesh.position.y.toFixed(2) };
-});
+const sail = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      const g = window.game; const c = g.transitSys.riding;
+      if (!c) { window.__pageJob.ok(id, null); return; }
+      const s0 = c.s, i0 = c.stoppedAt, from = c.line.variant.stops[i0]?.name;
+      // plavba v simulovaném čase (game.simTime): při nízkém FPS trvá déle skutečného času
+      const t0 = g.simTime;
+      while (g.simTime - t0 < 150 && !(c.dwell > 1 && c.stoppedAt > i0)) await g.waitSim(0.1);
+      const st = c.line.variant.stops[c.stoppedAt]?.name;
+      const sailed = Math.round(c.s - s0);
+      g.transitSys.exit(c);
+      window.__pageJob.ok(id, { from, st, sailed, mode: g.player.mode, y: +c.mesh.position.y.toFixed(2) });
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined, 180_000 * T);
 check('plavba přívozem na další přístaviště a výstup', !!sail && !!sail.st && sail.st !== sail.from && sail.sailed > 20 && sail.mode === 'foot', JSON.stringify(sail));
 
 // ---------- trolejbus a trolejové vedení ----------
@@ -143,16 +153,21 @@ const night = await ev(() => {
 check('v noci jezdí noční tramvaje 91–99, denní ne', night.nightOn.length >= 9 && night.dayOn.length === 0 && night.visibleDay === 0, JSON.stringify(night));
 const hub = await ev(() => window.game.transitSys.nightStops.find((n) => n.name === 'Lazarská'));
 await goto(hub.x + 3, hub.z + 3);
-const nt = await ev(async () => {
-  const g = window.game;
-  const deadline = g.simTime + 60;
-  while (g.simTime < deadline) {
-    const car = g.transitSys.cars.find((c) => c.kind === 'tram' && c.line.route.night && c.dwell > 3 && c.stoppedAt < c.line.variant.stops.length - 2);
-    if (car) { g.player.spawn(car.mesh.position.x, car.mesh.position.z); g.transitSys.board(car); return car.line.route.short; }
-    await g.waitSim(0.05);
-  }
-  return null;
-});
+const nt = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      const g = window.game;
+      const deadline = g.simTime + 60;
+      while (g.simTime < deadline) {
+        const car = g.transitSys.cars.find((c) => c.kind === 'tram' && c.line.route.night && c.dwell > 3 && c.stoppedAt < c.line.variant.stops.length - 2);
+        if (car) { g.player.spawn(car.mesh.position.x, car.mesh.position.z); g.transitSys.board(car); window.__pageJob.ok(id, car.line.route.short); return; }
+        await g.waitSim(0.05);
+      }
+      window.__pageJob.ok(id, null);
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined, 90_000 * T);
 await simWait(0.05);
 await shot('night-tram');
 check('jízda noční tramvají', !!nt && (await ev(() => !!window.game.transitSys.riding)), `linka ${nt}`);
@@ -191,26 +206,31 @@ const ride = await ev(() => {
 check('nástup do vlaku z tabule', ride.riding, JSON.stringify(ride));
 await simWait(0.05);
 await shot('train-ride');
-const arrived = await ev(async () => {
-  const g = window.game;
-  // Při pauze se waitSim nemusí vrátit. Jedna lhůta platí pro celou jízdu.
-  let timer;
-  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(true), 300_000); });
-  try {
-    while (g.transitSys.riding) {
-      const c = g.transitSys.riding;
-      // Jako hráč: Tab přeskočí jízdu na další zastávku.
-      if (!g.fading && c.dwell <= 0 && c.speed > 3) g.input.press('Tab');
-      if (await Promise.race([g.waitSim(0.05), limit])) {
-        const stop = c.line.variant.stops[c.stoppedAt >= 0 ? c.stoppedAt : c.next];
-        throw new Error('Vypršel čas jízdy vlakem: ' + JSON.stringify({
-          line: c.line.route.short, stop: stop?.name ?? null, speed: c.speed, dwell: c.dwell,
-        }));
-      }
-    }
-  } finally { clearTimeout(timer); }
-  return { riding: !!g.transitSys.riding, mode: g.player.mode, pos: [Math.round(g.player.pos.x), Math.round(g.player.pos.z)], temp: g.transitSys.cars.filter((c) => c.temp).length };
-});
+const arrived = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  (async () => {
+    try {
+      const g = window.game;
+      // Při pauze se waitSim nemusí vrátit. Jedna lhůta platí pro celou jízdu.
+      let timer;
+      const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(true), 300_000); });
+      try {
+        while (g.transitSys.riding) {
+          const c = g.transitSys.riding;
+          // Jako hráč: Tab přeskočí jízdu na další zastávku.
+          if (!g.fading && c.dwell <= 0 && c.speed > 3) g.input.press('Tab');
+          if (await Promise.race([g.waitSim(0.05), limit])) {
+            const stop = c.line.variant.stops[c.stoppedAt >= 0 ? c.stoppedAt : c.next];
+            throw new Error('Vypršel čas jízdy vlakem: ' + JSON.stringify({
+              line: c.line.route.short, stop: stop?.name ?? null, speed: c.speed, dwell: c.dwell,
+            }));
+          }
+        }
+      } finally { clearTimeout(timer); }
+      window.__pageJob.ok(id, { riding: !!g.transitSys.riding, mode: g.player.mode, pos: [Math.round(g.player.pos.x), Math.round(g.player.pos.z)], temp: g.transitSys.cars.filter((c) => c.temp).length });
+    } catch (error) { window.__pageJob.fail(id, error); }
+  })();
+}, undefined, 320_000 * T);
 const trainNotes = await notes();
 check('jízda vlakem s hlášením a výstup na jiném nádraží', !arrived.riding && arrived.mode === 'foot' && trainNotes.some((t) => t.includes(`Cíl: ${ride.to}`)) && trainNotes.some((t) => t.startsWith('Příští stanice')), JSON.stringify(arrived) + ' ' + trainNotes.filter((t) => /stanice|Cíl/.test(t)).join(' | '));
 await simWait(0.05);
@@ -315,12 +335,14 @@ const shift = await ev(() => { const sh = window.game.tramDriver.shift; return s
 check('řidič tramvaje: obsluha zastávek se skóre', !!shift && shift.served >= 2, JSON.stringify(shift));
 // Nováček může odjet jinou linku. Pokuty (např. dvě červené) smějí vynulovat tarif,
 // ale částka připsaná na účet vždy musí odpovídat obslouženým zastávkám a pokutám.
-const { money0, expectedPay } = await ev(async () => {
-  const { driverPay } = await import('/src/transit/schedule.ts');
-  const g = window.game, sh = g.tramDriver.shift;
-  const expectedPay = sh && sh.s > sh.line.stopS[sh.startIdx] + 50
-    ? driverPay(sh.served, sh.scoreSum / Math.max(1, sh.served), Math.round(sh.penalties)) : 0;
-  return { money0: g.economy.money, expectedPay };
+const { money0, expectedPay } = await evAsync(({ id }) => {
+  window.__pageJob.start(id);
+  import('/src/transit/schedule.ts').then(({ driverPay }) => {
+    const g = window.game, sh = g.tramDriver.shift;
+    const expectedPay = sh && sh.s > sh.line.stopS[sh.startIdx] + 50
+      ? driverPay(sh.served, sh.scoreSum / Math.max(1, sh.served), Math.round(sh.penalties)) : 0;
+    window.__pageJob.ok(id, { money0: g.economy.money, expectedPay });
+  }, (error) => window.__pageJob.fail(id, error));
 });
 await page.keyboard.press('KeyF');
 await page.waitForFunction(() => !window.game.tramDriver.active && !window.game.fading, null, { timeout: 10_000 * T });

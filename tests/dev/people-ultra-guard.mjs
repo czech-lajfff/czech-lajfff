@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/people-ultra-guard', only = arg('only')?.split(','), onlyHigh = process.argv.includes('--only-high');
@@ -55,7 +56,7 @@ for (const [name, s] of Object.entries(SHOTS)) {
     g.player.spawn(x - 7, z + 5, 0); g.rig.snap();
   }, { s, x, z });
   await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing && !window.game.world.lodPending, { x, z }, { timeout: 180_000 * T });
-  await page.evaluate(() => window.game.waitSim(3));
+  await waitForSim(page, 3, Math.max(30_000, (3) * 6000));
   const ids = await page.evaluate(({ s, x, z }) => {
     const g = window.game, y = g.collision.groundAt(x, z).y, c = s.cam, side = c.off[1] < 1 ? -3 : 0;
     g.renderer.setAnimationLoop(null); g.player.avatar.root.visible = false;

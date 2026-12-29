@@ -5,6 +5,7 @@ import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/brows
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // Pouze dva původní hřebeny D4, společné historickým A/B i rozšířené dlaždici.
 const d4 = [[-41.1, 29.5, 376], [-33.7, 29.6, 367.6]];
@@ -166,7 +167,7 @@ try {
     assert.deepEqual(route.edges, resume ? [['crossing', 1353677178, false], ['footway', 1353677177, false]]
       : [['footway', 1353677177, true]]);
     assert.ok(distance(route.points[0], { x, z }) < .01);
-    await page.evaluate(() => window.game.waitSim(.4));
+    await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
     checkFree(await page.evaluate(() => window.outside()));
     for (const p of route.points.slice(1)) await walk(p);
     const axis = route.points.at(-1);
@@ -175,7 +176,7 @@ try {
     const scale = 1.7 / distance(axis, marker);
     await walk({ x: marker.x + (axis.x - marker.x) * scale, z: marker.z + (axis.z - marker.z) * scale });
     // Nechat zcela doznít rychlost i mezi potvrzením a posledním venkovním snímkem.
-    await page.evaluate(() => window.game.waitSim(2.2));
+    await waitForSim(page, 2.2, Math.max(30_000, (2.2) * 6000));
     await until(() => {
       const best = window.game.offers.filter(o => o.key === 'KeyE').sort((a, b) => a.dist - b.dist)[0];
       return best?.label.startsWith('Vstoupit') && Math.abs(best.dist - window.outside().distance) < .001;
@@ -193,7 +194,7 @@ try {
     await page.keyboard.press('KeyE');
     await until(() => window.game.canTravel && window.game.player.onGround && !window.game.interiors.scene);
     async function checkExit(label) {
-      await page.evaluate(() => window.game.waitSim(.4));
+      await waitForSim(page, .4, Math.max(30_000, (.4) * 6000));
       const at = await page.evaluate(() => window.outside());
       console.log(label, at, 'Odchylka od E', distance(at, from));
       assert.ok(Math.abs(at.y - at.ground) < .001 && at.heading === from.heading + Math.PI);

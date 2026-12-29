@@ -6,6 +6,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { fullShot, setBlind } from '../lib/blind-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.SHOT_DIR ?? 'test-results/inspector', quality = process.env.QUALITY ?? 'medium', blind = quality === 'ultra';
 mkdirSync(out, { recursive: true });
@@ -63,7 +64,7 @@ try {
     console.log(`Linka ${line}: ${count} cestujících`);
     for (let i = 0; i < Math.min(count, 12); i++) {
       // nabídka je z čerstvého snímku po předchozí kontrole; cestující mohli mezitím vystoupit
-      await page.evaluate(() => window.game.waitSim(0.6));
+      await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
       if (!await page.evaluate(() => window.game.inspector.left.length)) break;
       await press('KeyF', () => window.game.inspector.check?.state === 'show');
       if (people === 1) await page.evaluate(() => { const c = window.game.inspector.check; Object.assign(c, { doc: { kind: 'none' }, valid: false, pays: true }); });

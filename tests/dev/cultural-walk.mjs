@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.KAMPA_WALK_SHOTS;
 if (out) mkdirSync(out, { recursive: true });
@@ -136,7 +137,7 @@ try {
         document.getElementById('hud').style.visibility = 'hidden';
         document.getElementById('nav-panel').style.visibility = 'hidden';
       }, look[i]);
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       await page.screenshot({ path: `${out}/${stop.id}.jpg`, type: 'jpeg', quality: 88 });
       await page.evaluate(() => {
         const g = window.game;

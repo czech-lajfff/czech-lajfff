@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/map-groceries', T = +(process.env.TIMEOUT_SCALE ?? 1);
 mkdirSync(out, { recursive: true });
@@ -65,13 +66,14 @@ try {
   console.log('cíl', JSON.stringify(target));
   assert.ok(target.walk && target.gap < 0.1, 'cíl leží u dveří obchodu');
   await until(() => window.game.roads.nav.panelActive);
-  await page.evaluate(async () => { await window.game.waitSim(0.5); });
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000) * T);
   assert.deepEqual(await page.evaluate(() => [!!window.game.maps.waypoint, document.querySelector('#hud-mission').textContent]), [true, ''], 'vzdálenost ukazuje jen panel navigace');
   await page.screenshot({ path: `${out}/cil.jpg`, type: 'jpeg', quality: 90 });
   await page.evaluate(() => { const g = window.game, w = g.maps.waypoint; g.player.spawn(w.x, w.z); });
   await until(() => !window.game.maps.waypoint);
   assert.deepEqual(await page.evaluate(() => window.said.filter(s => s.startsWith('Jsi v cíli'))), ['Jsi v cíli: Potraviny']);
-  await page.evaluate(async () => { const g = window.game; g.time.setDate(2026, 12, 21); g.time.seconds = 12 * 3600; await g.waitSim(0.5); });
+  await page.evaluate(() => { const g = window.game; g.time.setDate(2026, 12, 21); g.time.seconds = 12 * 3600; });
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   // dveře a mapa říkají totéž; zavřený obchod nepustí dovnitř
   const said = await page.evaluate(() => {
     const g = window.game, s = g.maps.services, door = g.places.doors.filter(d => d.type === 'shop')

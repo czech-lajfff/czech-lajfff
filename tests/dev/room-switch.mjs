@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { pos } from './lib/fixed-views.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 /** podrobné postavy se do paměti karty nahrávají při prvních přepnutích, ustálený stav proto dává až několikáté kolo */
 const CYCLES = 6;
@@ -26,7 +27,7 @@ try {
   const quality = async (patch, dressed) => {
     await page.evaluate((p) => { const g = window.game; g.setSettings({ ...g.settings, ...p }); }, patch);
     await page.waitForFunction((d) => !!window.game.interiors.ultraRooms.dressed === d, dressed, { timeout: 180000 });
-    await page.evaluate(() => window.game.waitSim(0.6));
+    await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
   };
   // hosté se hýbou, proto se měří místnost bez nich
   const measure = (name) => page.evaluate(() => {
@@ -45,7 +46,8 @@ try {
       g.interiors.enter(type, 'Podnik', p.x, p.z, 216);
     }, type);
     await page.waitForFunction(() => window.game.interiors.scene && !window.game.fading, null, { timeout: 240000 });
-    await page.evaluate(() => { const g = window.game; g.player.avatar.root.visible = false; g.rig.update = () => { g.camera.position.set(0.9, 1.75, 4); g.camera.lookAt(-0.5, 1.25, -6); }; return g.waitSim(0.6); });
+    await page.evaluate(() => { const g = window.game; g.player.avatar.root.visible = false; g.rig.update = () => { g.camera.position.set(0.9, 1.75, 4); g.camera.lookAt(-0.5, 1.25, -6); }; });
+    await waitForSim(page, 0.6, 30_000);
     const seen = [];
     for (let i = 0; i < CYCLES; i++) {
       seen.push(await measure(`${type} vysoká ${i}`));

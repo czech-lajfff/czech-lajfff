@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const before = process.argv.includes('--baseline'),
   dir = 'test-results/cats';
@@ -47,7 +48,7 @@ try {
     null,
     { timeout: 120000 },
   );
-  await page.evaluate(() => window.game.waitSim(0.6));
+  await waitForSim(page, 0.6, Math.max(30_000, (0.6) * 6000));
   await page.screenshot({ path: dir + '/' + (before ? 'main' : 'vysledek') + '.jpg' });
   if (!before) {
     const result = await page.evaluate(async () => {

@@ -466,7 +466,8 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       // Výlohy přemístěné z hran zakrytých sousedem již nebrání odstranění společných stěn.
       // D127 a dodatečné skrytí IPR se měří zvlášť. Např. u 30751767 se skryje šest
       // trojúhelníků v IPR, u 394112278 dva už v D127 (oba v prvním kvadrantu 1/0).
-      const saved = { '0,0': [0, 0, 0, 0], '-3,-1': [0, 0, 0, 0], '-4,-1': [0, 0, 0, 0], '-2,0': [32, 12, 12, 20], '-5,0': [16, 0, 0, 0], '-3,0': [54, 162, 4, 60], '1,0': [58, 40, 46, 8], '-1,-1': [24, 118, 38, 54] }[key];
+      // Příčný průchod rozdělí stěnu, dvojice už není obdélník a D127 ji neskryje: Tržiště 54 → 44 a 162 → 152.
+      const saved = { '0,0': [0, 0, 0, 0], '-3,-1': [0, 0, 0, 0], '-4,-1': [0, 0, 0, 0], '-2,0': [32, 12, 12, 20], '-5,0': [16, 0, 0, 0], '-3,0': [44, 152, 4, 60], '1,0': [58, 40, 46, 8], '-1,-1': [24, 118, 38, 54] }[key];
       if (saved) {
         const { PartyWalls } = await import('../../src/world/iprPartyWalls');
         // Do stěn, které soused úplně zakryl, worker otevírací doby nezapisuje (nekreslí se). Společné stěny se proto srovnávají
@@ -495,7 +496,9 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
         // Kampa (1445358119, 34686458; 68821) −2 a −2 v IPR i D127, Malá Strana (73771, 518317640, 518331056) −4, Nerudova
         // (481427407, 507345084, 510783306) −2 a −2, Hradčany (28650, 559166321, 1568419100) −4 a −4 a Nové Město (559083008, 559083023, 27124725) −2 a −2.
         // Domy u vody (floodWalls.ts): stěna s kamenným soklem je po pásech, část dvojic na Kampě se proto nepotká: −2 a −4 v D127, −7 v IPR.
-        const extra = { '0,0': [0, 0, 320, 0], '-1,-1': [24, 42, 56, 129], '-3,-1': [67, 46, 189, 327], '-4,-1': [55, 4, 121, 268], '-2,0': [52, 0, 6, 18], '-5,0': [47, 5, 0, 0], '-3,0': [86, 312, 4, 93], '1,0': [66, 64, 95, 60] }[key];
+        // Příčný průchod: na Tržišti skryje IPR navíc 2 a 8 trojúhelníků výplní, které D127 po rozdělení stěny už nebere.
+        // Na Nerudově u Malostranského náměstí zůstane ve 4. kvadrantu odkrytých 6 trojúhelníků společné stěny (327 → 321).
+        const extra = { '0,0': [0, 0, 320, 0], '-1,-1': [24, 42, 56, 129], '-3,-1': [67, 46, 189, 321], '-4,-1': [55, 4, 121, 268], '-2,0': [52, 0, 6, 18], '-5,0': [47, 5, 0, 0], '-3,0': [88, 320, 4, 93], '1,0': [66, 64, 95, 60] }[key];
         const spy = vi.spyOn(PartyWalls.prototype, 'reduce').mockImplementation(() => {});
         try {
           const full = buildPlain(list, hidden, x, z);
@@ -1058,7 +1061,8 @@ function checkStrips(key, geo, fallback, terrain, oldStrips, unsorted, houses) {
       expect(draw(original, frustum).triangles).toBeGreaterThan(9456 - 4200);
     }
     // Tržiště: v záběru jsou i domy u Čertovky, jejich stěny s kamenným soklem přidaly 30 trojúhelníků i bez pásů. Úspora 1 700 zůstává.
-    expect(triangles).toBeLessThanOrEqual(north ? 9456 - 4200 : 11112 + 30 - 1700);
+    // Příčné průchody v tomto záběru přidaly 250 trojúhelníků (9207 → 9457); strop se zvedá o stejný rozdíl.
+    expect(triangles).toBeLessThanOrEqual(north ? 9456 - 4200 : 11112 + 30 + 250 - 1700);
     camera.far = 5000;
     camera.updateProjectionMatrix();
   }

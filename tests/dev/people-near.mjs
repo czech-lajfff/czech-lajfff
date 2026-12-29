@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/people-near', only = arg('only')?.split(','), quality = arg('quality') ?? 'ultra', ultra = quality === 'ultra';
@@ -103,7 +104,8 @@ await page.evaluate(() => {
 });
 /** týž okamžik bez kroku simulace: stín každé podrobné postavy po dílech jako dřív, potom jednou sítí */
 const shadows = async (name) => {
-  await page.evaluate(async () => { window.game.rig.pitch = 0.36; await window.game.waitSim(0.3); });
+  await page.evaluate(() => { window.game.rig.pitch = 0.36; });
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
   const r = await page.evaluate(async () => {
     const g = window.game, c = g.people.crowd, all = [...c.people.values()].filter((p) => p.figure?.shade), ghosts = [...g.people.ghostIds], out = {};
     const parts = (on) => {
@@ -150,8 +152,10 @@ const blocks = ({ nodes, samples, timeDeltas }) => {
 };
 /** odejde 300 m daleko a vrátí se: místo je načtené, lidé vznikají znovu */
 const arrive = async (spec, ms) => {
-  await go(spec); log('místo načtené'); await page.evaluate(() => window.game.waitSim(1.5));
-  await page.evaluate(async ({ x, z, h }) => { const g = window.game; g.player.spawn(x + 260, z + 160, h); g.rig.target.copy(g.player.pos); g.rig.snap(); await g.waitSim(1); g.player.spawn(x, z, h); g.rig.yaw = h; g.rig.target.copy(g.player.pos); g.rig.snap(); }, spec);
+  await go(spec); log('místo načtené'); await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
+  await page.evaluate(({ x, z, h }) => { const g = window.game; g.player.spawn(x + 260, z + 160, h); g.rig.target.copy(g.player.pos); g.rig.snap(); }, spec);
+  await waitForSim(page, 1, 30_000);
+  await page.evaluate(({ x, z, h }) => { const g = window.game; g.player.spawn(x, z, h); g.rig.yaw = h; g.rig.target.copy(g.player.pos); g.rig.snap(); }, spec);
   if (!profile) return page.evaluate((ms) => window.near.run(ms), ms);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start');
@@ -211,7 +215,7 @@ for (const [name, date, hour] of [['slunce', [2026, 6, 14], 13], ['mesic', [2026
 if (want('tramvaj')) {
   const [nx, nz] = toLocal(50.09064, 14.42849), base = { date: [2026, 12, 10], seconds: 7.9 * 3600 };
   await go({ ...base, x: nx, z: nz, h: 0 });
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   const pl = await page.evaluate(({ nx, nz }) => {
     const near = window.game.stopPeople.platforms.filter((p) => p.kind === 'tram').sort((a, b) => Math.hypot(a.x - nx, a.z - nz) - Math.hypot(b.x - nx, b.z - nz))[0];
     window.pl = near;

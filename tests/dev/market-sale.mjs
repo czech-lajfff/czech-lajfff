@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const b = await launchBrowser();
 try {
@@ -29,13 +30,13 @@ try {
   }, [i, hour]);
   const state = () => p.evaluate(() => ({ money: window.game.economy.money, alcohol: window.game.alcohol.doses.length }));
   const open = async () => { await p.keyboard.press('KeyE', { delay: 150 }); await p.waitForFunction(() => window.game.hud.dialogOpen); return p.locator('.opts button').allInnerTexts(); };
-  const pick = async (name) => { await p.locator('.opts button', { hasText: name }).click(); await p.waitForFunction(() => !window.game.hud.dialogOpen); await p.evaluate(() => window.game.waitSim(0.2)); };
+  const pick = async (name) => { await p.locator('.opts button', { hasText: name }).click(); await p.waitForFunction(() => !window.game.hud.dialogOpen); await waitForSim(p, 0.2, Math.max(30_000, (0.2) * 6000)); };
 
   await p.evaluate(() => { window.game.economy.money = 1000; });
   const wine = await stand(0, 15); console.log('svařák:', wine);
   assert.ok(wine.key && /Občerstvení na trhu/.test(wine.text), 'u pultu se nabízí nákup');
   const before = await state(), menu = await open(); console.log('nabídka:', menu);
-  if (process.argv[2]) { await p.setViewportSize({ width: 1280, height: 720 }); await p.evaluate(() => window.game.waitSim(0.2)); await p.screenshot({ path: process.argv[2], type: 'jpeg', quality: 92 }); await p.setViewportSize({ width: 640, height: 360 }); }
+  if (process.argv[2]) { await p.setViewportSize({ width: 1280, height: 720 }); await waitForSim(p, 0.2, Math.max(30_000, (0.2) * 6000)); await p.screenshot({ path: process.argv[2], type: 'jpeg', quality: 92 }); await p.setViewportSize({ width: 640, height: 360 }); }
   await pick('Svařené víno');
   const after = await state(); console.log('po svařáku:', after);
   assert.equal(before.money - after.money, 100, 'cena se strhne jednou');
@@ -45,7 +46,7 @@ try {
   await open(); await pick('Horký čaj');
   assert.equal((await state()).money, 900, 's plnou rukou se nekupuje');
   await p.evaluate(() => { const h = window.game.hud, f = h.notify; window.said = []; h.notify = function (text, ...a) { window.said.push(text); return f.call(this, text, ...a); }; });
-  await p.evaluate(() => window.game.waitSim(9));
+  await waitForSim(p, 9, Math.max(30_000, (9) * 6000));
   assert.equal((await state()).alcohol, 1, 'první doušek se započítá jako alkohol');
   assert.equal(await p.evaluate(() => window.said.filter((s) => /nesmíš řídit/.test(s)).length), 1, 'zákaz řízení se oznámí jednou, hned po prvním doušku');
   // po prvním doušku se neřídí: ani auto, ani kolo, a hráč se to dozví

@@ -924,6 +924,7 @@ export class StreetLamps {
   /** Svítidlo je součástí domu nebo mostu. Přidává jen světlo a volitelnou záři, bez stožáru a odlesku. */
   addPassageLights(key: string, lamps: { x: number; z: number; y: number; h?: number; power?: number; fan?: Float32Array; color?: LightSource['color']; halo?: number }[]): void {
     if (!lamps.length) return;
+    if (this.index.hasChunk(key)) this.removeChunk(key);
     for (const { x, z, y, h = 2.3, power = 0.95, fan = null, color = [1, 0.81, 0.55] as const, halo } of lamps) {
       const light: LightSource = { x, z, h, power, color, fan };
       this.index.add(key, { x, z, y, style: LampStyle.Historic, yaw: 0, bridge: false, ceiling: true, head: h, halo, light }, x, z);

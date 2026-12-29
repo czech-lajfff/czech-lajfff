@@ -461,6 +461,8 @@ let stopTitleUpload = (): void => {};
 /** Ultra: geometrii prvního snímku pošle kartě po částech (dřív ~130 MB v jediné úloze, #1712). true = lze kreslit. */
 function titleGeometryReady(g: Game, camera: THREE.Camera): boolean {
   if (g.titleFrameAt || !g.view.ultra || titleUpload === 'done') return true;
+  // Hrát dřív, než je nahráno: přelet (2,4 s) by stál na místě; zbytek pošle první snímek naráz jako dřív
+  if (g.titleFlight) { stopTitleUpload(); return true; }
   if (!titleUpload) {
     titleUpload = 'running';
     // po přerušení nebo chybě se kreslí tak jako tak, zbytek nahraje three.js

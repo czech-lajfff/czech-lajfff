@@ -89,10 +89,20 @@ export class Economy {
   buyTicket(kind: Ticket['kind']): boolean {
     const def = TICKETS.find((t) => t.kind === kind);
     if (!def) return false;
-    if (!this.spend(def.price, t(def.label))) { this.hud.notify(t('ticket.noMoney'), 'bad'); return false; }
     const now = this.now;
+    const duration = def.minutes * 60;
+    const until = now + duration;
+    // PID: platnost běží od aktivace, jízdenky se proto nesčítají (SPP PID čl. III odst. 7).
+    // Druhé klepnutí o pár sekund později by jinak strhlo peníze za prodloužení o ty sekundy.
+    const covered = this.tickets.reduce((left, tk) => tk.until > now ? Math.max(left, tk.until) : left, 0);
+    if (until - covered < duration * 0.1) {
+      const left = this.ticketMinutes;
+      this.hud.notify(left > 120 ? t('ticket.stillValidH', { h: Math.round(left / 60) }) : t('ticket.stillValidMin', { min: left }), 'bad');
+      return false;
+    }
+    if (!this.spend(def.price, t(def.label))) { this.hud.notify(t('ticket.noMoney'), 'bad'); return false; }
     this.tickets = this.tickets.filter(tk => tk.until > now);
-    this.tickets.push({ kind, until: now + def.minutes * 60 });
+    this.tickets.push({ kind, until });
     this.hud.notify(t('ticket.bought', { label: t(def.label), price: formatKc(def.price) }), 'good');
     this.changed();
     return true;

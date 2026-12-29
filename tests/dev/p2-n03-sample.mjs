@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = key => process.argv.find(x => x.startsWith(`--${key}=`))?.slice(key.length + 3);
 const out = resolve(arg('out') ?? `${process.env.HOME}/vysledek/N03/snimky`);
@@ -51,7 +52,7 @@ try {
     await scene(hour);
     await placeCamera(view);
     await waitTile();
-    await page.evaluate(() => window.game.waitSim(.5));
+    await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
     await page.screenshot({ path: `${out}/p2-n03-${name}.png` });
     return page.evaluate(() => {
       const g = window.game, r = g.renderer;
@@ -85,7 +86,7 @@ try {
     window.__p2Plane = plane;
     window.__p2PlaneHold = setInterval(() => { plane.vel.set(0, 0, 0); }, 0);
   }, center);
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   await page.screenshot({ path: `${out}/p2-n03-letadlo.png` });
   report.plane = await page.evaluate(() => {
     const g = window.game, r = g.renderer;

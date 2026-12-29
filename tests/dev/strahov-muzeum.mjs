@@ -7,6 +7,7 @@ import { launchBrowser, describe, checkRenderer, gameUrl } from '../lib/browser.
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { distance } from '../../tools/ipr-3d/strahov-muzeum.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const beforeFix = process.argv[2] === '--pred';
 assert.equal(process.argv.length, beforeFix ? 3 : 2, 'Použití: node tests/dev/strahov-muzeum.mjs [--pred]');
@@ -101,14 +102,14 @@ async function leave(page) {
   // Na spawnu v muzeu je blíž pokladna. Ustoupit k východu a teprve pak E.
   await page.keyboard.down('KeyS');
   try {
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   } finally {
     await page.keyboard.up('KeyS');
   }
   await page.waitForSelector('#hud-prompt.show:has-text("Odejít ven")', { timeout: 10000 });
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => window.game.canTravel, null, { timeout: 30000 });
-  await page.evaluate(() => window.game.waitSim(.5));
+  await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   const result = await outside(page);
   console.log('Návrat', result);
   return result;

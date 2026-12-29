@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.env.LODGING_SHOTS ?? 'test-results/lodging-2';
 const mode = process.argv.includes('--main') ? 'main' : 'v2';
@@ -27,7 +28,7 @@ try {
     g.hud.notify = () => {};
   });
   const capture = async (name, meshName) => {
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     const stats = await page.evaluate(meshName => {
       const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate, scene = g.interiors.scene ?? g.scene;
       r.shadowMap.autoUpdate = false;

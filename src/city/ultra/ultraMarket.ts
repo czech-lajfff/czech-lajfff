@@ -1,6 +1,7 @@
 // Přihláška vánočního trhu do úrovně Ultra (docs/ULTRA.md). Podrobný trh se stáhne, spočítá ve workeru, složí po krocích
 // a přeloží až v ní. Do té doby stojí běžný trh, vymění se najednou.
 import type { Object3D } from 'three';
+import { loadLate } from '../../core/loadLate';
 import { uploadBudget } from '../../core/uploadBudget';
 import { ultraMode } from '../../render/ultraMode';
 import type { MarketSite } from '../../world/Landmarks';
@@ -92,6 +93,7 @@ export function registerUltraMarket(site: MarketSite | null, lamps: StreetLamps,
       if (job.build) runner.run(job.build, () => { job.build = null; compile(); }, end); else compile();
     }),
     remove: ({ market }) => { live = null; runner.pause(); market.uninstall(); },
+    unload: () => { void loadLate(() => import('./ultraTextures')).then((m) => m.releaseUltraTextures()).catch((error: unknown) => { console.warn('Ultra: textury trhu se nepodařilo uvolnit.', error); }); },
   });
   // slabé teplé světlo před pulty běžného trhu, stejnou mapou jako pouliční lampy (Ultra má vlastní, silnější)
   let lit = false;

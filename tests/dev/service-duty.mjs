@@ -10,6 +10,7 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { installFire } from './lib/fire-run.mjs';
 import { setQuality } from './lib/quality.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const dir = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/service-duty';
@@ -121,7 +122,8 @@ try {
       continue;
     }
     // Na snímku telefonu a panelu je služba po 42 minutách.
-    await page.evaluate(async () => { const g = window.game, d = g.duty.duty; window.fresh = [d.served, d.paid]; d.served += 2520; d.paid += 2520; await g.waitSim(1); });
+    await page.evaluate(() => { const g = window.game, d = g.duty.duty; window.fresh = [d.served, d.paid]; d.served += 2520; d.paid += 2520; });
+    await waitForSim(page, 1, 30_000);
     assert.match(await panel(), /^Hasič ve službě · 0:42 · 23[78] Kč$/);
     await page.screenshot({ path: `${dir}/${quality}-panel.jpg` });
     await phone('fireCall');

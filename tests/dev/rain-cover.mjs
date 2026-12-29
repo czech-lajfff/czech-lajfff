@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser } from '../lib/browser.mjs';
 import { FURN_KINDS } from '../../src/data/worldCodec.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser();
 try {
   const page = await b.newPage({viewport:{width:900,height:600},locale:'cs-CZ'});
@@ -50,7 +51,7 @@ try {
     window.testDry=()=>{sys.rain=0; for(let i=0;i<120;i++) update(1/30);return !p.cover && Math.hypot(p.x-sx,p.z-sz)<0.05;};
     return {kind:p.cover?.spot.kind, distance:Math.hypot(p.x-spot.x,p.z-spot.z),state:p.state,cpuP95:times[113],count:sys.list.length};
   },[...at,FURN_KINDS.indexOf('shelter')]);
-  await page.evaluate(()=>window.game.waitSim(0.25));
+  await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
   if(process.env.COVER_SHOT) await page.screenshot({path:process.env.COVER_SHOT});
   console.log(result);
   if(!process.env.COVER_BASE) {

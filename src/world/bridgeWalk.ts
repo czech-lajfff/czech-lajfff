@@ -14,3 +14,9 @@ export function bridgeWalker(w: number): { walk: number; inner: number } {
 
 /** Lávky na Výtoni nemají vlastní řadu pouličních stožárů. */
 export const vytonWalks = new Set([31729914, 31729915, 31729916, 31729917]);
+
+/**
+ * Štvanická lávka (HolKa, 2023) a nová Trojská lávka (2020) mají podle dokumentace a fotografií osvětlení
+ * integrované v madle zábradlí a otevřené zábradlí — na mostovce nestojí vysoké pouliční stožáry ani kamenná zeď.
+ */
+export const handrailLitWalks = new Set([1020334254, 1020334256, 1094085137, 1109599005, 12221515]);

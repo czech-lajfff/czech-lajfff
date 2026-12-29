@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const out = arg('shots') ?? 'test-results/figure-motion', only = arg('only')?.split(','), want = (n) => !only || only.includes(n);
@@ -45,7 +46,14 @@ await page.evaluate(async ({ x, z }) => {
   };
 }, { x, z });
 await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing && !window.game.world.lodPending, { x, z }, { timeout: 180_000 * T });
-const quality = (q) => page.evaluate(async (q) => { const g = window.game; g.setSettings({ ...g.settings, quality: q, shadows: true, ultraEffects: q === 'ultra' }); await g.view.ready; await g.waitSim(1); }, q);
+const quality = async (q) => {
+  await page.evaluate((q) => { const g = window.game; g.setSettings({ ...g.settings, quality: q, shadows: true, ultraEffects: q === 'ultra' }); }, q);
+  await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    window.game.view.ready.then(() => window.__pageJob.ok(id, true), (error) => window.__pageJob.fail(id, error));
+  }, undefined, 180_000 * T);
+  await waitForSim(page, 1, 60_000 * T);
+};
 const save = (name, s) => { writeFileSync(`${out}/${name}.jpg`, Buffer.from(s.png.split(',')[1], 'base64')); log(`${name}: ${s.calls} volání, ${Math.round(s.triangles / 1000)} tis. trojúhelníků`); };
 
 const pick = `async (female) => { const { generatePerson } = await import('/src/people/generator.ts'), { ARCHETYPES, BODIES } = await import('/src/people/archetypes.ts');
@@ -113,7 +121,8 @@ if (want('sed')) {
 }
 if (want('hrac') || want('zdola')) {
   await quality('medium');
-  await page.evaluate(async ({ x, z }) => { const g = window.game; g.player.spawn(x, z, 0); g.rig.target.copy(g.player.pos); g.rig.snap(); g.player.avatar.root.visible = true; await g.waitSim(1); }, { x, z });
+  await page.evaluate(({ x, z }) => { const g = window.game; g.player.spawn(x, z, 0); g.rig.target.copy(g.player.pos); g.rig.snap(); g.player.avatar.root.visible = true; }, { x, z });
+  await waitForSim(page, 1, 30_000);
   await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing, { x, z }, { timeout: 180_000 * T });
 }
 const wear = (cut, body) => page.evaluate(({ cut, body }) => { const p = window.game.player; p.setLook({ ...p.look, body, cut }); return p.look.cut; }, { cut, body });
@@ -140,7 +149,8 @@ if (want('zdola')) for (const [cut, body, state] of [['coat', 'man', 'canopy'], 
 }
 if (want('hrac')) {
   await wear('casual', 'man');
-  await page.evaluate(async ({ x, z }) => { const g = window.game; window.m.free(); window.m.run(); g.player.spawn(x, z, 0); await g.waitSim(0.5); }, { x, z });
+  await page.evaluate(({ x, z }) => { const g = window.game; window.m.free(); window.m.run(); g.player.spawn(x, z, 0); }, { x, z });
+  await waitForSim(page, 0.5, 30_000);
   const bike = await page.evaluate(async () => {
     const g = window.game; g.input.setVirtual('KeyW', 0); window.m.free(); window.m.run(); await g.waitSim(0.5);
     const p = g.player.pos, v = g.vehicles.vehicles.filter((q) => q.kind === 'ebike').sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0];

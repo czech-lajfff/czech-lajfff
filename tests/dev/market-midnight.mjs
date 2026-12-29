@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { checkQuality } from '../lib/fixed-scene.mjs';
 import { waitGameProgress } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/market-midnight';
 mkdirSync(out, { recursive: true });
@@ -51,7 +52,7 @@ const midnight = async (page) => {
   await page.evaluate(() => { window.__skew += (86400 - 6 - window.game.time.seconds) * 1000; });
   const day = await page.evaluate(() => window.game.time.today.d);
   await page.waitForFunction((d) => window.game.time.today.d !== d && window.game.time.seconds > 3, day, { timeout: 120_000 * T });
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
 };
 
 try {

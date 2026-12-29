@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 
@@ -36,11 +37,13 @@ try {
       };
     }, [x, z, dx, dz]);
     await page.waitForFunction(() => !game.world.missingAround(game.player.pos.x, game.player.pos.z).missing && !game.world.lodPending);
-    await page.evaluate(() => game.waitSim(1));
+    await waitForSim(page, 1, 60_000 * T);
     await page.screenshot({path: out + '/' + id + (reference ? '-main.jpg' : '-vchod.jpg')});
     if (reference) {
-      assert.equal(await page.evaluate(async id =>
-        (await import('/src/data/landmarks.ts')).LANDMARKS.some(l => l.id === id), id), false);
+      assert.equal(await runInPage(page, ({ id, landmarkId }) => {
+        window.__pageJob.start(id);
+        import('/src/data/landmarks.ts').then(({ LANDMARKS }) => window.__pageJob.ok(id, LANDMARKS.some(l => l.id === landmarkId)), (error) => window.__pageJob.fail(id, error));
+      }, { landmarkId: id }), false);
       continue;
     }
     const pass = await page.evaluate(([x,z,id]) => {
@@ -83,7 +86,7 @@ try {
         else { game.camera.position.set(0, 1.65, -1.6); game.camera.lookAt(0, 1.65, -4); }
       };
     }, id);
-    await page.evaluate(() => game.waitSim(1));
+    await waitForSim(page, 1, 60_000 * T);
     await page.screenshot({path: out + '/' + id + '-sal.jpg'});
     await page.evaluate(() => { delete game.rig.update; return game.interiors.exit(); });
     await page.waitForFunction(() => !game.interiors.current && !game.fading);

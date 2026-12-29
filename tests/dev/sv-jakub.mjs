@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'test-results/sv-jakub';
 const baseline = process.argv.includes('--baseline');
@@ -54,7 +55,7 @@ try {
       const g = window.game, w = g.world, p = g.player.pos;
       return w.stats.farMs > 0 && !w.missingAround(p.x, p.z).missing && !w.lodPending && !w.pendingApply && !g.terrain.uploading;
     }, null, { timeout: 90000 * T });
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     if (name === 'stupartska' && !baseline) {
       const result = await page.evaluate(() => {
         const g = window.game;

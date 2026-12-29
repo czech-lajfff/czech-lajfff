@@ -69,7 +69,7 @@ try {
       indexedDB.open = () => { throw new DOMException('Denied', 'SecurityError'); };
     });
     await press('[data-a="photo-album"]');
-    await page.waitForFunction(() => document.querySelector('#phone-photo-album')?.textContent === 'Album není dostupné.');
+    await page.waitForFunction(() => document.querySelector('#phone-photo-album')?.textContent === 'Fotoalbum není dostupné. Povol úložiště v prohlížeči a zkontroluj volné místo.');
   }
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

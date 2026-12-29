@@ -18,7 +18,7 @@ import type { Terrain } from './Terrain';
 import type { Bridges } from './Bridges';
 import { canopyColumns, canopyPosts, canopySlab, isOpenCanopy } from './openCanopy';
 import { isHiddenBuilding } from './landmarkRules';
-import { ARCADE_H, arcadeOpenings, arcadeSegments, linkTop } from './arcades';
+import { ARCADE_CROSS_SIN, ARCADE_H, arcadeOpenings, arcadeSegments, linkTop } from './arcades';
 import { buildingBottom, containsBody, CUT_HALF, type Footprint } from './buildingContainment';
 import { isCityWall, wallOpenings, wallSegments, wallTop } from './cityWalls';
 import { PASSAGE_H, wallPieces } from './passageShape';
@@ -65,6 +65,20 @@ export interface Seg {
   deckGuard?: true;
   /** Horní hrana kopíruje sklon sjezdu. Stěna zůstává překážkou pro kameru i pevné objekty. */
   slopedGuard?: true;
+  /** tvar úseku pro `resolveIn`, plní `addSeg` */
+  shape?: SegShape;
+}
+/**
+ * Čísla úseku v objektu jednoho tvaru. Úseky vznikají na mnoha místech s různým pořadím polí a V8 pak při každém
+ * čtení desetinného čísla vytvoří nový objekt (stovky kB na snímek při ověřování dveří). Po `addSeg` se poloha ani
+ * výšky úseku nemění; kdo je chce změnit, úsek odebere a přidá znovu.
+ */
+export class SegShape {
+  ax: number; az: number; bx: number; bz: number; base: number; top: number; topB: number; endBase: number; sloped: boolean;
+  constructor(s: Seg) {
+    this.ax = s.ax; this.az = s.az; this.bx = s.bx; this.bz = s.bz; this.base = s.base; this.top = s.top;
+    this.topB = s.topB ?? s.top; this.endBase = s.endBase ?? s.base; this.sloped = s.endBase !== undefined;
+  }
 }
 export interface GripEdge extends Seg {}
 /** Slim obstacles that only vehicles collide with; pedestrian movement deliberately ignores this index. */
@@ -168,8 +182,9 @@ export class Collision {
   /**
    * passages: osy průchodů budovami (stěny, které protínají, mají otvor; podloubí ne, ta má `BuildingInfo.arcades`),
    * widths: šířky cest ve stejném pořadí, vozovka potřebuje širší otvor než pěší průchod
+   * arcade: stejné pořadí; souběžné podloubí stěnu nevyřezává, křížení napříč ano
    */
-  constructor(readonly terrain: Terrain, readonly bridges: Bridges, private passages: ArrayLike<number>[] = [], private widths: ArrayLike<number> = []) {
+  constructor(readonly terrain: Terrain, readonly bridges: Bridges, private passages: ArrayLike<number>[] = [], private widths: ArrayLike<number> = [], private arcade: ArrayLike<boolean> = []) {
     const b = terrain.bbox;
     // mřížka pokrývá i okolí Prahy (letiště ~12 km západně, viz src/geo/region.ts): ±25 km od počátku
     this.minX = Math.min(b.minX - 2000, -25000); this.minZ = Math.min(b.minZ - 2000, -25000);
@@ -636,16 +651,17 @@ export class Collision {
     const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
     if (len < 1e-3) return [];
     const cuts: [number, number][] = [];
-    const cut = (p: ArrayLike<number>, i: number, w: number) => {
+    const cut = (p: ArrayLike<number>, i: number, w: number, arcade = false) => {
       const t = segParam(s.ax, s.az, s.bx, s.bz, p[i], p[i + 1], p[i + 2], p[i + 3], slack);
       if (t === null) return;
       const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], sin = Math.abs((s.bx - s.ax) * dz - (s.bz - s.az) * dx) / (len * Math.hypot(dx, dz) || 1);
+      if (arcade && sin < ARCADE_CROSS_SIN) return;
       const half = w / Math.max(0.35, sin);
       cuts.push([t * len - half, t * len + half]);
     };
     this.forCells(s.ax, s.az, s.bx, s.bz, (k) => {
       const a = this.passGrid.get(k);
-      if (a) for (let q = 0; q < a.length; q += 2) cut(this.passages[a[q]], a[q + 1], this.passHalf(a[q]));
+      if (a) for (let q = 0; q < a.length; q += 2) cut(this.passages[a[q]], a[q + 1], this.passHalf(a[q]), !!this.arcade[a[q]]);
     });
     // i cesta bez značky průchodu, která vede toutéž stěnou, zůstane volná
     for (const tile of tiles) if (nearWay(tile, s)) for (const way of tile.ways) if (nearWay(way, s)) for (let i = 0; i + 3 < way.p.length; i += 2) cut(way.p, i, Math.max(1, way.w / 2));
@@ -692,6 +708,11 @@ export class Collision {
       for (let q = 0; q < a.length; q += 2) {
         const p = this.passages[a[q]], i = a[q + 1];
         if (segIntersect(p[i], p[i + 1], p[i + 2], p[i + 3], s.ax, s.az, s.bx, s.bz)) {
+          if (this.arcade[a[q]]) {
+            const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
+            const sin = Math.abs((s.bx - s.ax) * dz - (s.bz - s.az) * dx) / (len * Math.hypot(dx, dz) || 1);
+            if (sin < ARCADE_CROSS_SIN) continue;
+          }
           (footprint.cuts ??= new Map()).set(p, this.passHalf(a[q]));
           hit = true;
         }
@@ -719,6 +740,7 @@ export class Collision {
 
   addSeg(s: Seg, grid = this.grid): void {
     s.order ??= ++this.segCount;
+    s.shape = new SegShape(s);
     this.forCells(s.ax, s.az, s.bx, s.bz, (k) => {
       let arr = grid.get(k);
       if (!arr) { arr = []; grid.set(k, arr); }
@@ -864,15 +886,16 @@ export class Collision {
         if (!arr) continue;
         for (const s of arr) {
           if (s.order! > until || (fixedOnly && (s.temporary || s.deckGuard))) continue;
-          if (y > Math.max(s.top,s.topB ?? s.top) - 0.2 || y + h < Math.min(s.base, s.endBase ?? s.base)) continue;
-          const dx = s.bx - s.ax, dz = s.bz - s.az;
+          const g = s.shape!;
+          if (y > Math.max(g.top, g.topB) - 0.2 || y + h < Math.min(g.base, g.endBase)) continue;
+          const dx = g.bx - g.ax, dz = g.bz - g.az;
           const l2 = dx * dx + dz * dz;
           if (l2 < 1e-6) continue;
-          let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2;
+          let t = ((x - g.ax) * dx + (z - g.az) * dz) / l2;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
-          if (s.endBase !== undefined && y + h < s.base + (s.endBase - s.base) * t) continue;
-          if ((s.deckGuard || s.slopedGuard) && y > s.top + ((s.topB ?? s.top) - s.top) * t - 0.2) continue;
-          const px = s.ax + dx * t, pz = s.az + dz * t;
+          if (g.sloped && y + h < g.base + (g.endBase - g.base) * t) continue;
+          if ((s.deckGuard || s.slopedGuard) && y > g.top + (g.topB - g.top) * t - 0.2) continue;
+          const px = g.ax + dx * t, pz = g.az + dz * t;
           // Při běhu po skutečném střešním plášti nesmí jeho obvodová stěna působit jako neprůchozí zeď;
           // stěna vyššího sousedního domu ale zastaví.
           if (walkingOnRoof && !this.roofRisesBeyond(px, pz, dx, dz, y)) continue;

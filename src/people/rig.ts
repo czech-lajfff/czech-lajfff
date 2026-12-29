@@ -127,9 +127,10 @@ const LAP = { turn: 1.5, from: 0.7, flat: 0.45, over: 0.23, edge: 0.1, front: 0.
 const HEM = { slim: 0.4, flat: 0.25, drop: 0.09, dip: 0.11, mid: 0.2 } as const;
 /**
  * Sukně a spodek kabátu za chůze a běhu: lem jde za stehnem na své straně, jinak by z něj noha vystoupila. Váha roste
- * od `from` délky stehna pod kyčlí (pas, pánev ani bunda se nehýbou) a je plná o `span` níž.
+ * od `from` délky stehna pod kyčlí (pas, pánev ani bunda se nehýbou) a je plná o `span` níž. Za běhu jde lem jen
+ * z podílu `run`: s plným by před kolenem vyběhl do špičatého jazyka.
  */
-const STRIDE_HEM = { from: 0.25, span: 0.45 } as const;
+const STRIDE_HEM = { from: 0.25, span: 0.45, run: 0.75 } as const;
 /** hloubka předklonu 0–1 z fáze: dolů do 0,4, u země do 0,6, zpět do 1 */
 export function bendDepth(phase: number): number { return smooth01(phase / 0.4) * smooth01((1 - phase) / 0.4); }
 /** zdvih ruky při řeči: `cos` vůči středu gesta, plynulý náběh i doběh */
@@ -393,6 +394,7 @@ const RUN_GAIT: Gait = { half: 0.55, shift: -0.06, strike: 0.12, push: 0.85, pus
 const RUN_STRIDE = 1.5;
 /** násobek délky dvojkroku (`strideFromHip`) ve stavu; fáze posunutá podle něj drží stojnou botu na místě */
 export const gaitStride = (state: number): number => (state === STATE.RUN || state === STATE.DRIBBLE ? RUN_STRIDE : 1);
+const hemShare = (state: number): number => (state === STATE.WALK ? 1 : state === STATE.RUN || state === STATE.DRIBBLE ? STRIDE_HEM.run : 0);
 const gaitOf = (state: number): Gait | null => (state === STATE.WALK ? WALK_GAIT : state === STATE.RUN || state === STATE.DRIBBLE ? RUN_GAIT : null);
 /** svislý pohyb pánve při chůzi a běhu ve výškách kyčle (0 nebo dolů); shodné s `peopleDip` v POSE_GLSL */
 export function gaitDip(state: number, phase: number, amp: number): number {
@@ -681,7 +683,7 @@ export function poseParams(table: ArrayLike<number>, body: number, pose: Pose, o
   const swim = (prev === STATE.SWIM ? 1 - t : 0) + (cur === STATE.SWIM ? t : 0);
   out[23] = swim && swim * swimAngle(2, 2, ph, amp); out[24] = swim && swim * swimAngle(3, 2, ph, amp); out[25] = swim && swim * swimHead(ph, amp);
   for (const limb of [2, 3]) out[19 + limb] = blendAngle(prev, cur, t, limb, 3, ph, amp, clap);
-  out[28] = (gaitOf(prev) ? 1 - t : 0) + (gaitOf(cur) ? t : 0);
+  out[28] = hemShare(prev) * (1 - t) + hemShare(cur) * t;
   return out;
 }
 
@@ -1422,8 +1424,8 @@ void peoplePose(float code, float sc, float t, float ph, float amp, inout vec3 p
     p.y -= up * (1.0 - cos(thigh)) + lg.z * (1.0 - cos(shin)) - 0.35 * lg.z * sin(shin);
     p.z -= up * sin(thigh) - lg.z * sin(shin);
   }
-  float gait = (sa == 1.0 || sa == 2.0 || sa == ${glslNum(STATE.DRIBBLE)} ? 1.0 - t : 0.0)
-    + (sb == 1.0 || sb == 2.0 || sb == ${glslNum(STATE.DRIBBLE)} ? t : 0.0);
+  float gait = (sa == 1.0 ? 1.0 : sa == 2.0 || sa == ${glslNum(STATE.DRIBBLE)} ? ${glslNum(STRIDE_HEM.run)} : 0.0) * (1.0 - t)
+    + (sb == 1.0 ? 1.0 : sb == 2.0 || sb == ${glslNum(STATE.DRIBBLE)} ? ${glslNum(STRIDE_HEM.run)} : 0.0) * t;
   if (joint < 0.5 && gait > 0.0) {
     float depth = (lg.x - p.y) / (lg.x - lg.z);
     float w = gait * min(1.0, max(0.0, (depth - ${glslNum(STRIDE_HEM.from)}) / ${glslNum(STRIDE_HEM.span)}));

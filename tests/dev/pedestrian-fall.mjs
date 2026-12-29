@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const shots = process.argv.find((arg) => arg.startsWith('--shots='))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
@@ -72,7 +73,7 @@ try {
 
   // Osmice snímků před kontaktem, pevná kamera a interval 0,15 s simulace.
   for (let i = 0; i < 8; i++) {
-    await page.evaluate(() => window.game.waitSim(0.15));
+    await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000));
     await screenshotPaused(`${shots}/pred-${String(i + 1).padStart(2, '0')}.png`);
   }
   assert(await page.evaluate(() => Number.isFinite(window.game.peds.list[0]?.y)), 'Výška chodce před nárazem musí zůstat konečná');
@@ -108,7 +109,7 @@ try {
 
   // Dvanáct snímků po kontaktu zachytí pád, ležení i začátek vstávání.
   for (let i = 0; i < 12; i++) {
-    await page.evaluate(() => window.game.waitSim(0.15));
+    await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000));
     await screenshotPaused(`${shots}/po-${String(i + 1).padStart(2, '0')}.png`);
     if (i === 4) {
       const mid = await page.evaluate(() => {
@@ -227,12 +228,12 @@ try {
           })}`);
         }, { obstacle, impact, setup });
         for (let i = 0; i < 12; i++) {
-          await page.evaluate(() => window.game.waitSim(0.15));
+          await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000));
           await screenshotPaused(`${shots}/${obstacle}-${impact}-${String(i + 1).padStart(2, '0')}.png`);
         }
         if (obstacle === 'wall' && impact === 'runner') {
           for (let i = 0; i < 12; i++) {
-            await page.evaluate(() => window.game.waitSim(0.15));
+            await waitForSim(page, 0.15, Math.max(30_000, (0.15) * 6000));
             await screenshotPaused(`${shots}/recovery-${String(i + 1).padStart(2, '0')}.png`);
           }
         }

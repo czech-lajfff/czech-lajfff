@@ -78,6 +78,7 @@ nosí, neexistuje, podíly jsou proto **náš odhad**.
 - Lidé se liší zimomřivostí (nejvýš 2,4 °C na obě strany), takže v 16 °C jde jeden v tričku a druhý ve svetru a oblečení přibývá plynule.
 - Pod rozepnutou bundou je tričko, košile, svetr nebo v chladu rolák v barvě, která se od bundy liší. Proužkovanou košili má pod bundou méně než 15 % lidí.
 - Čepice a šály mají tlumené barvy, výraznou čepici asi každý sedmý a soupravu ve stejné barvě asi čtvrtina lidí.
+- Rukavice (`gloveShare`) má v mírném mrazu nejvýš 80 % lidí v bundě nebo kabátu; při −12 °C velká většina a děti skoro všechny. Pod střechou je sundají všichni. Podíl je odhad.
 - Čepici i šálu si každý bere zvlášť (`bareShares`). Tvary: pletená čepice hladká, s bambulí nebo volná vzadu, baret, bekovka, ušanka,
   čelenka, klobouk, kšiltovka a u bundy kapuce, na péřovce i s kožešinovým lemem. Jednoduchá postava má místo chybějící čepice
   vlasy a místo šály límec v barvě svršku, takže při výměně modelů zůstává stejná. Čelenku jen podrobná postava v Ultra.

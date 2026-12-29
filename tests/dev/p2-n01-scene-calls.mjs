@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const url = new URL(process.env.GAME_URL ?? 'http://localhost:5173/');
 url.searchParams.set('quality', 'medium');
@@ -29,7 +30,7 @@ try {
     return g.world.isAreaLoaded(1350, 1750, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
       keys.every(k => g.buildings.tiles.has(k));
   }, keys, { timeout: 90000 });
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   const result = await page.evaluate(keys => {
     const g = window.game, r = g.renderer, oldShadow = r.shadowMap.autoUpdate;
     const animated = [g.people.mesh, g.peds.view.umbrellas, g.roads.traffic.view.group, g.transitSys.group,

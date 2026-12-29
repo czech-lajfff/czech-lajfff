@@ -28,6 +28,7 @@ export class UrnaExerciseJob {
   private figure: Avatar | null = null;
   private volunteerReady = false;
   private closing = false;
+  private exitFailed = false;
   private origin = { x: 0, z: 0 };
   private originHeading = 0;
   private builder: InteriorBuilder | null = null;
@@ -73,6 +74,7 @@ export class UrnaExerciseJob {
     this.previousResult = null;
     this.volunteerReady = false;
     this.closing = false;
+    this.exitFailed = false;
     this.figure = null;
     this.origin = { x: this.ctx.player.pos.x, z: this.ctx.player.pos.z };
     this.originHeading = this.ctx.player.heading;
@@ -105,27 +107,30 @@ export class UrnaExerciseJob {
 
   private returnWithVolunteer(ready: boolean): void {
     if (this.closing) return;
-    const next = returnWithUrnaVolunteer(this.current, ready);
-    if (next === this.current) return;
+    const previous = this.current;
+    const next = returnWithUrnaVolunteer(previous, ready);
+    if (next === previous) return;
     this.current = next;
     this.closing = true;
-    void this.exitFromInterior(true);
+    void this.exitFromInterior(true, previous);
   }
 
   /** Únik před dokončením je vždy bezpečný a bez sankce; venkovní předání lze zrušit i z telefonu. */
   cancel(): void {
     if (this.closing || !this.canCancel()) return;
-    this.current = cancelUrnaExercise(this.current);
+    const previous = this.current;
+    this.current = cancelUrnaExercise(previous);
     this.deps.closePhone();
     if (this.interiors.current?.type === INTERIOR) {
       this.closing = true;
-      void this.exitFromInterior(false);
+      void this.exitFromInterior(false, previous);
       return;
     }
     this.resetCancelled();
   }
 
   private resetCancelled(): void {
+    this.exitFailed = false;
     this.cleanupVolunteer();
     this.clearBuilder();
     this.app.reset();
@@ -134,10 +139,11 @@ export class UrnaExerciseJob {
   }
 
   private canCancel(): boolean {
-    return this.current.phase === 'inside' || this.current.phase === 'returning' || this.current.phase === 'handover';
+    return this.current.phase === 'inside' || this.current.phase === 'returning' || this.current.phase === 'handover'
+      || (this.exitFailed && this.interiors.current?.type === INTERIOR);
   }
 
-  private async exitFromInterior(keepVolunteer: boolean): Promise<void> {
+  private async exitFromInterior(keepVolunteer: boolean, previous: UrnaExerciseState = this.current): Promise<void> {
     const exit = this.exitInterior;
     if (!exit) {
       this.closing = false;
@@ -150,6 +156,14 @@ export class UrnaExerciseJob {
     }
     try {
       await exit();
+      if (this.interiors.current?.type === INTERIOR) {
+        // Dveře ven zůstaly zablokované (Interiors.leave vrátilo bez odchodu): zachováme stav i východ pro další pokus.
+        this.closing = false;
+        this.exitFailed = true;
+        if (previous.phase === 'inside') this.current = previous;
+        return;
+      }
+      this.exitFailed = false;
       this.exitInterior = null;
       this.clearBuilder();
       this.closing = false;
@@ -164,6 +178,11 @@ export class UrnaExerciseJob {
       this.ctx.hud.notify(t('urna.cancelled'), 'info');
     } catch {
       this.closing = false;
+      if (this.interiors.current?.type === INTERIOR) {
+        this.exitFailed = true;
+        if (previous.phase === 'inside') this.current = previous;
+        return;
+      }
       this.ctx.hud.notify(t('urna.cancelled'), 'info');
     }
   }
@@ -198,7 +217,7 @@ export class UrnaExerciseJob {
     if (this.current.phase === 'inside' && !this.closing) {
       if (this.interiors.current?.type === INTERIOR) this.current = advanceUrnaExercise(this.current, dt);
       else if (!this.interiors.busy) { this.resetCancelled(); return; }
-    } else if (this.current.phase === 'idle' && !this.closing && this.interiors.current?.type === INTERIOR && this.exitInterior) {
+    } else if (this.current.phase === 'idle' && !this.closing && !this.exitFailed && this.interiors.current?.type === INTERIOR && this.exitInterior) {
       // Cvičení bylo zrušeno ještě během vstupu; nově otevřený pokoj hned opustíme.
       this.closing = true;
       void this.exitFromInterior(false);

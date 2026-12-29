@@ -99,6 +99,7 @@ export function sampleAt(r: RealWeather, t: number): WeatherSample | null {
   while (i < s.length - 2 && s[i + 1].t <= t) i++;
   const a = s[i], b = s[i + 1];
   if (b.t - a.t > MAX_GAP) return null;
+  if (b.t <= a.t) return { ...a };
   const k = (t - a.t) / (b.t - a.t);
   const mix = (key: keyof WeatherSample): number => a[key] + (b[key] - a[key]) * k;
   const turn = ((b.dir - a.dir + 540) % 360) - 180;

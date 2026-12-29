@@ -2,6 +2,9 @@
 // Data z public/data/roads.bin (tools/build-roads.mjs, kodek src/data/roadCodec.mjs).
 import { kerbToKerb } from '../data/parizskaParking.mjs';
 import { EDGE, ROAD_CLASSES, type RoadGraphData } from '../data/roadCodec.mjs';
+import { palackehoWalkPath } from '../world/palackehoWalks';
+import { cechApproaches } from '../world/historicBridgeLayout';
+import { underpasses } from '../world/shortUnderpasses';
 
 export type TravelMode = 'car' | 'bike' | 'foot';
 
@@ -28,6 +31,22 @@ export interface Route {
 const CELL = 50;
 const CLS = Object.fromEntries(ROAD_CLASSES.map((c, i) => [c, i])) as Record<string, number>;
 const MINOR = new Set([CLS.service_minor, CLS.service, CLS.living_street]);
+/** podjezdy, kde se spodní cesta v půdorysu kříží s mostovkou; jinde výška přichycení nemění */
+const LOWER_WAYS = new Set<number>([28159126, 1215035747, ...underpasses.flatMap((p) => [p.id, p.a[0], p.b[0]])]);
+const CROSS_R = 6;
+const DECK_CLEAR = 4.2;
+function wayOfEdge(d: RoadGraphData, edge: number) { return d.ways.id[d.edges.way[edge]]; }
+function elevatedEdge(d: RoadGraphData, edge: number) {
+  return !!(d.edges.flags[edge] & EDGE.BRIDGE) || cechApproaches.has(wayOfEdge(d, edge));
+}
+function underpassAt(x: number, z: number) {
+  for (const pass of underpasses) {
+    const ax = pass.a[1], az = pass.a[2], bx = pass.b[1], bz = pass.b[2], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= (pass.halfWidth ?? 5) + 1) return { pass, y: pass.a[3] + (pass.b[3] - pass.a[3]) * t };
+  }
+  return null;
+}
 const BIKE_FAST = new Set([CLS.cycleway]);
 const BIKE_SLOW = new Set([CLS.path, CLS.track, CLS.footway, CLS.pedestrian, CLS.square, CLS.bridleway, CLS.crossing]);
 const BIKE_AVOID = new Set([CLS.primary, CLS.primary_link, CLS.trunk, CLS.trunk_link]);
@@ -325,7 +344,19 @@ export class RoadGraph {
 
   // ---------- přichycení ----------
   /** nejbližší bod sítě pro režim (jen hrany velké souvislé sítě), max. vzdálenost maxDist */
-  nearest(x: number, z: number, mode: TravelMode | null, maxDist = 300, filter?: (e: number) => boolean, tube?: number): EdgePos | null {
+  nearest(x: number, z: number, mode: TravelMode | null, maxDist = 300, filter?: (e: number) => boolean, tube?: number, y?: number): EdgePos | null {
+    const plain = this.nearestPlain(x, z, mode, maxDist, filter, tube);
+    if (!plain || y === undefined || !Number.isFinite(y) || filter) return plain;
+    const cross = underpassAt(x, z);
+    if (!cross) return plain;
+    const lower = this.nearestPlain(x, z, mode, Math.min(maxDist, CROSS_R), (e) => LOWER_WAYS.has(wayOfEdge(this.d, e)), tube);
+    const high = this.nearestPlain(x, z, mode, Math.min(maxDist, CROSS_R), (e) => elevatedEdge(this.d, e), tube);
+    if (!lower || !high) return plain;
+    const deck = cross.y + DECK_CLEAR;
+    return Math.abs(y - cross.y) <= Math.abs(y - deck) ? lower : high;
+  }
+
+  private nearestPlain(x: number, z: number, mode: TravelMode | null, maxDist: number, filter?: (e: number) => boolean, tube?: number): EdgePos | null {
     const comp = mode ? this.components(mode) : null;
     const minComp = comp ? Math.min(200, comp.big) : 0;
     let best: EdgePos | null = null;
@@ -492,9 +523,10 @@ export class RoadGraph {
         if (s0 + l > lo + 0.01 && s0 + l < hi - 0.01) seg.push(bx, bz);
       });
       this.pointAt(e, hi, tmp); seg.push(tmp.x, tmp.z);
+      const line = mode === 'foot' ? palackehoWalkPath(this.d.ways.id[this.wayOf(e)], seg) : seg;
       const first = Math.max(0, pts.length/2-1);
-      if (st.forward) for (let i = 0; i < seg.length; i += 2) push(seg[i], seg[i + 1]);
-      else for (let i = seg.length - 2; i >= 0; i -= 2) push(seg[i], seg[i + 1]);
+      if (st.forward) for (let i = 0; i < line.length; i += 2) push(line[i], line[i + 1]);
+      else for (let i = line.length - 2; i >= 0; i -= 2) push(line[i], line[i + 1]);
       const span=this.d.tunnels?.get(e);
       if (span) {
         let station=st.s0;
@@ -515,8 +547,8 @@ export class RoadGraph {
    * trasa mezi dvěma body ve světě (přichycení k síti do maxSnap m); closed = uzavřené hrany, kterým se trasa vyhne
    * (kromě hrany startu a cíle a když jiná cesta není)
    */
-  routeXZ(x0: number, z0: number, x1: number, z1: number, mode: TravelMode, maxSnap = 400, tube?:number, closed?: ReadonlySet<number>): Route | null {
-    const a = this.nearest(x0, z0, mode, maxSnap, undefined, tube), b = this.nearest(x1, z1, mode, maxSnap);
+  routeXZ(x0: number, z0: number, x1: number, z1: number, mode: TravelMode, maxSnap = 400, tube?:number, closed?: ReadonlySet<number>, y?: number): Route | null {
+    const a = this.nearest(x0, z0, mode, maxSnap, undefined, tube, y) ?? (y === undefined ? null : this.nearest(x0, z0, mode, maxSnap, undefined, tube)), b = this.nearest(x1, z1, mode, maxSnap);
     if (!a || !b) return null;
     if (closed?.size) {
       const around = this.route(a, b, mode, undefined, (e) => !closed.has(e) || e === a.edge || e === b.edge);

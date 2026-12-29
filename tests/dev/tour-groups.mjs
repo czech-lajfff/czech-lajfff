@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -29,7 +30,7 @@ try {
     document.querySelectorAll('#hud, #minimap, .hud').forEach(e => e.style.visibility = 'hidden');
   });
   await page.waitForFunction(() => { const g = window.game; return !g.world.missingAround(-34, 41).missing && !g.world.lodPending && !g.terrain.uploading; }, null, { timeout: 180000 });
-  await page.evaluate(() => window.game.waitSim(2));
+  await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   const baseline = process.argv.includes('--baseline');
   mkdirSync('test-results/tour-groups', { recursive: true });
   await page.screenshot({ path: 'test-results/tour-groups/' + (baseline ? 'pred' : 'po') + '.jpg', type: 'jpeg', quality: 90 });
@@ -40,7 +41,8 @@ try {
     assert.equal(stopped.filter(p => p[3]).length, 1);
     assert.ok(stopped.every(p => p[2] === 0 && p[4] >= 0));
     assert.ok(await page.evaluate(() => window.game.peds.view.umbrellas.count === 1));
-    await page.evaluate(async () => { const g = window.game; g.time.seconds += 90; await g.waitSim(0.3); });
+    await page.evaluate(() => { const g = window.game; g.time.seconds += 90; });
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     const moving = await poses();
     assert.ok(moving.every((p, i) => p[2] === 1 && p[4] === stopped[i][4] && Math.hypot(p[0] - stopped[i][0], p[1] - stopped[i][1]) > 1));
     // Další dva okruhy existují ve světě i po přesunu hráče; na mostě musí
@@ -65,7 +67,8 @@ try {
         });
       }, [x, z, bridge]));
     }
-    await page.evaluate(async () => { const g = window.game; g.time.seconds = 19 * 3600; await g.waitSim(0.3); });
+    await page.evaluate(() => { const g = window.game; g.time.seconds = 19 * 3600; });
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     assert.equal((await poses()).length, 0);
     console.log(stopped.length - 1, 'turistů: výklad, chůze a večerní odchod v pořádku.');
   }

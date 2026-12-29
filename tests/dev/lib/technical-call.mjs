@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../../lib/browser.mjs';
 import { assertQuality } from './quality.mjs';
 import { fixClock } from '../../lib/fixed-scene.mjs';
+import { waitForSim } from '../../lib/sim-wait.mjs';
 
 /** `check(page, step)` ověří scénu po dokončení kroku; `side` posune kameru napříč ulicí (m). */
 export async function technicalCall(id, weather, distance = 8, { side = 0, check } = {}) {
@@ -77,7 +78,7 @@ export async function technicalCall(id, weather, distance = 8, { side = 0, check
       };
       g.player.avatar.root.visible = false;
     }, { ...site, distance, side });
-    await page.evaluate(() => window.game.waitSim(0.7));
+    await waitForSim(page, 0.7, Math.max(30_000, (0.7) * 6000));
     if (process.env.SHOT) {
       const jpg = await page.evaluate(() => {
         const g = window.game;
@@ -88,7 +89,7 @@ export async function technicalCall(id, weather, distance = 8, { side = 0, check
     }
     if (!process.env.REF_SITE) {
       const money = await page.evaluate(() => window.game.economy.money);
-      const press = () => page.evaluate(async () => { window.game.input.press('KeyE'); await window.game.waitSim(0.5); });
+      const press = async () => { await page.evaluate(() => { window.game.input.press('KeyE'); }); await waitForSim(page, 0.5, 30_000); };
       const work = () => page.evaluate(() => { const { mission, job } = window.game.technical.call; return { progress: mission.progress, seconds: job.steps[mission.step].seconds }; });
       // Práce běží bez držení klávesy, přerušení ji zastaví a hotový díl zůstane.
       await press();
@@ -96,7 +97,7 @@ export async function technicalCall(id, weather, distance = 8, { side = 0, check
       assert.equal(await page.evaluate(() => window.game.player.avatar.duty), 'firefighter', 'Při práci chybí zásahový oděv');
       await press();
       const paused = (await work()).progress;
-      await page.evaluate(() => window.game.waitSim(1));
+      await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
       assert.ok(paused > 0 && (await work()).progress === paused, 'Přerušená práce běží dál nebo se ztratila');
       const steps = await page.evaluate(() => window.game.technical.call.job.steps.length);
       for (let step = 0; step < steps; step++) {
@@ -110,7 +111,7 @@ export async function technicalCall(id, weather, distance = 8, { side = 0, check
           return s;
         }, step);
         assert.ok(left > 100 && left < 900, 'Práce netrvala skutečnou dobu: ' + left);
-        await page.evaluate(() => window.game.waitSim(0.2));
+        await waitForSim(page, 0.2, Math.max(30_000, (0.2) * 6000));
         await check?.(page, step);
         const shot = process.env.STEP_SHOTS ? `${process.env.STEP_SHOTS}-${step + 1}.jpg` : step === 0 && process.env.SECOND_SHOT;
         if (shot && step < steps - 1) {

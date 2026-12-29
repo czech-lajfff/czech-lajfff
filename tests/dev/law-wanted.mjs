@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const url = process.env.GAME_URL ?? 'http://localhost:5173/';
 const browser = await launchBrowser();
@@ -19,7 +20,7 @@ try {
   await startGame(page, { buttonTimeout: 240000 });
   await page.waitForFunction(() => window.game?.started, null, { timeout: 240000 });
   await clearWeather(page);
-  await page.evaluate(() => window.game.waitSim(2));
+  await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
 
   assert.equal(await page.locator('#hud-wanted').isHidden(), true);
   const result = await page.evaluate(async () => {

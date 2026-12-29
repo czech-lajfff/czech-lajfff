@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
 import { probes } from '../../tools/ipr-3d/candidates/p1-sever-1.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 
@@ -125,7 +126,7 @@ else {
           if (b.tiles.get(key).meshes.some(m => m.visible) !== !level || b.lod[0].getVisibleAt(id) !== !!level)
             throw new Error('Nevynucený LOD');
         }, [key, eye, target, level]);
-        await page.evaluate(() => window.game.waitSim(.2));
+        await waitForSim(page, .2, Math.max(30_000, (.2) * 6000));
         await page.screenshot({ path: `${out}/${name}-lod${level}.jpg`, type: 'jpeg', quality: 94 });
       }
       await page.evaluate(() => {

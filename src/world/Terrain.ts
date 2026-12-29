@@ -558,7 +558,10 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     return this.cover && geo !== base ? addGroundPatch(geo, this.cover, cx, cz, this.uniforms.uScale.value) : geo;
   }
 
-  private ahead = new Ahead<THREE.BufferGeometry>();
+  private ahead = new Ahead<THREE.BufferGeometry>((geo) => {
+    // Společná síť `base` drží Terrain; zahodit smí jen clipmapu nachystanou pro krok, který se nakonec nestal.
+    if (geo !== this.stefanik?.base) geo.dispose();
+  });
   private lastCam?: { x: number; z: number };
   /** kousek sítě pro krok, ke kterému se kamera blíží */
   private prepareStefanik(cam: THREE.Vector3): void {
@@ -581,7 +584,10 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
     if (!this.stefanik) return;
     const { base, join } = this.stefanik, old = this.mesh.geometry;
     const scale = this.uniforms.uScale.value;
-    const grid = this.ahead.take(cx + ',' + cz + ',' + scale)
+    const prepared = this.ahead.take(cx + ',' + cz + ',' + scale);
+    // Skok kamery nebo jiná škála: nachystaná síť patří k jinému středu a už se nepoužije.
+    if (!prepared) this.ahead.clear();
+    const grid = prepared
       ?? this.withCover(stefanikClipmap(base, this.localJoin(join, cx, cz), cx, cz, scale), base, cx, cz);
     // daleko od mostu je síť pořád stejná, nebalit a nenahrávat ji znovu
     if (grid !== base || !this.onBase) this.mesh.geometry = ClipmapView.wrap(grid);

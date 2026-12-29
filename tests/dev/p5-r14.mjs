@@ -8,6 +8,7 @@ import { countTile, crossfadeView } from './lib/ipr-tile-count.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { tileFile } from '../../src/data/worldCodec.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const configs = new Map([
   ['-9/6', {
@@ -69,7 +70,7 @@ async function checkFade(label, tile) {
     await page.evaluate(([x, z]) => {
       const g = window.game; g.player.spawn(x, z, 0); g.rig.target.copy(g.player.pos); g.rig.snap();
     }, [cx, cz]);
-    await settle(cx, cz); await page.evaluate(() => window.game.waitSim(.35));
+    await settle(cx, cz); await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     await crossfadeView(page, tile, { altitude: 50, settle });
     const probe = await page.evaluate(([key, [tx, tz]]) => {
       const g = window.game, b = g.buildings, t = b.tiles.get(key), cx = tx * 500 + 250, cz = tz * 500 + 250;

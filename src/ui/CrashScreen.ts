@@ -16,7 +16,7 @@ export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: 
   const el = overlay('crash');
   const text: TKey = kind === 'gpu' ? 'crash.gpu' : 'crash.error';
   const mayLower = !!lowerTo;
-  el.innerHTML = `<div class="menu-panel"><h2>${t('crash.title')}</h2><p>${t(text)}${mayLower ? ' ' + t('crash.lower') : ''}</p>${saved === null ? '' : `<p>${t(saved ? 'crash.saved' : 'crash.notSaved')}</p>`}<div class="menu-buttons"><button id="crash-reload">${crashPrimaryText(lowerTo)}</button><button class="secondary" id="crash-report">${t('report.button')}</button></div>
+  el.innerHTML = `<div class="menu-panel" role="dialog" aria-modal="true" aria-labelledby="crash-title"><h2 id="crash-title">${t('crash.title')}</h2><p>${t(text)}${mayLower ? ' ' + t('crash.lower') : ''}</p>${saved === null ? '' : `<p>${t(saved ? 'crash.saved' : 'crash.notSaved')}</p>`}<div class="menu-buttons"><button id="crash-reload">${crashPrimaryText(lowerTo)}</button><button class="secondary" id="crash-report">${t('report.button')}</button></div>
     <a id="crash-github" target="_blank" rel="noopener">${t('crash.github')}</a>
     <p class="menu-hint" role="status">${t(data.github.filled ? 'crash.prefill' : 'crash.paste')}</p>
     ${data.release ? `<p class="menu-hint" id="crash-release">${t('report.release')}: ${data.release}</p>` : ''}</div>`;
@@ -32,6 +32,8 @@ export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: 
   // i nad úvodní obrazovkou
   el.style.zIndex = '100';
   el.classList.remove('hidden');
-  el.querySelector<HTMLButtonElement>('#crash-reload')!.onclick = () => location.reload();
+  const reload = el.querySelector<HTMLButtonElement>('#crash-reload')!;
+  reload.onclick = () => location.reload();
   el.querySelector<HTMLButtonElement>('#crash-report')!.onclick = report;
+  reload.focus();
 }

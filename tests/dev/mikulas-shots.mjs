@@ -2,6 +2,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const out = process.argv[2] ?? 'test-results/mikulas';
 mkdirSync(out, { recursive: true });
 const browser = await launchBrowser();
@@ -35,7 +36,7 @@ try {
       const g = window.game, p = g.player.pos;
       return !g.world.missingAround(p.x,p.z).missing && !g.world.lodPending && !g.terrain.uploading;
     }, null, { timeout: 60000 * T });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     const stats = await page.evaluate(() => {
       const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;
       r.shadowMap.autoUpdate = false; r.info.reset(); r.render(g.scene,g.camera);

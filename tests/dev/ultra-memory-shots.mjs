@@ -6,6 +6,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { waitForPhotoReady } from '../lib/photo-ready.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/ultra-memory';
 mkdirSync(out, { recursive: true });
@@ -50,7 +51,7 @@ try {
       }, quality);
       await page.waitForFunction(q => window.game.view.ultra === (q === 'ultra'), quality);
       await waitForPhotoReady(page, { timeoutMs: 120_000 * T });
-      await page.evaluate(() => window.game.waitSim(0.3));
+      await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
       paused = true;
       await pending;
       const beforeGC = await sample();

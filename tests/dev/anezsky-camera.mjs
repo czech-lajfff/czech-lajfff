@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkRenderer, describe, engine, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = (k, fallback) => process.argv.find(a => a.startsWith('--' + k + '='))?.slice(k.length + 3) ?? fallback;
 const mode = opt('mode', 'a'), out = opt('out', 'test-results/anezsky-camera');
@@ -244,7 +245,7 @@ try {
     return g.world.isAreaLoaded(135, -561, 600) && g.world.pendingApply === 0 && g.world.lodDone &&
       g.buildings.tiles.get('0,-2')?.meshes.some(m => m.visible) && !g.terrain.uploading;
   });
-  await page.evaluate(() => window.game.waitSim(.35));
+  await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
   const result = await page.evaluate(measure);
   const report = { box: summary(result.rows, 'box'), surface: summary(result.rows, 'surface') };
   console.log({ ...result, rows: result.rows.length });

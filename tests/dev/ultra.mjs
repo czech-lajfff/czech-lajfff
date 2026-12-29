@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 }, locale: 'cs-CZ' });
@@ -21,7 +22,9 @@ await page.goto(url.href);
 await checkRenderer(page);
 await page.waitForSelector('#start-btn:not(.hidden)', { timeout: 180_000 * T });
 await startGame(page, { buttonTimeout: 60_000 * T });
-await page.evaluate(async () => { const g = window.game; g.city.weather.force('clear', 999, true); await g.waitSim(1); g.renderer.setAnimationLoop(null); });
+await page.evaluate(() => { window.game.city.weather.force('clear', 999, true); });
+await waitForSim(page, 1, 60_000 * T);
+await page.evaluate(() => { window.game.renderer.setAnimationLoop(null); });
 // každý snímek bez smyčky: scéna stojí, mění se jen způsob kreslení
 const frame = () => page.evaluate(() => {
   const g = window.game, gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
@@ -114,7 +117,9 @@ const eyes = await page.evaluate(() => {
 console.log('jas s neplatným bodem', JSON.stringify(eyes));
 for (const k of ['NaN', 'Inf', 'poNaN']) assert.ok(Math.abs(eyes[k].gain - eyes.bez.gain) < 0.15 && eyes[k].mean > 0, `přizpůsobení jasu po neplatném bodu (${k}): ${JSON.stringify(eyes[k])}`);
 // některé karty mají ve fragmentovém shaderu jen 16 textur, limit platí pro každý shader zvlášť; nejvíc jich potřebuje země v noci (mapy světla lamp)
-await page.evaluate(async () => { const g = window.game; g.time.seconds = 21 * 3600; g.renderer.setAnimationLoop((t) => g.frame(t)); await g.waitSim(1.5); g.renderer.setAnimationLoop(null); });
+await page.evaluate(() => { const g = window.game; g.time.seconds = 21 * 3600; g.renderer.setAnimationLoop((t) => g.frame(t)); });
+await waitForSim(page, 1.5, 60_000 * T);
+await page.evaluate(() => { window.game.renderer.setAnimationLoop(null); });
 const samplersOf = () => page.evaluate(() => {
   const g = window.game, gl = g.renderer.getContext(), samplers = new Set([gl.SAMPLER_2D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D]);
   return g.renderer.info.programs.map(({ program }) => {
@@ -129,7 +134,9 @@ const samplersOf = () => page.evaluate(() => {
   });
 });
 for (const weather of ['clear', 'snow', 'rain']) {
-  await page.evaluate(async (w) => { const g = window.game; g.city.weather.force(w, 999, true); g.renderer.setAnimationLoop((t) => g.frame(t)); await g.waitSim(1.5); g.renderer.setAnimationLoop(null); }, weather);
+  await page.evaluate((w) => { const g = window.game; g.city.weather.force(w, 999, true); g.renderer.setAnimationLoop((t) => g.frame(t)); }, weather);
+  await waitForSim(page, 1.5, 60_000 * T);
+  await page.evaluate(() => { window.game.renderer.setAnimationLoop(null); });
   const all = await samplersOf(), units = Math.max(...all.flatMap((p) => [p.vertex, p.fragment]));
   console.log(`noc, ${weather}: nejvíc textur v jednom shaderu ${units}, země`, all.filter((p) => p.ground).map((p) => `fragment ${p.fragment} / vertex ${p.vertex}`).join(', ') || 'nenalezena');
   assert.ok(all.some((p) => p.ground), 'program země je přeložený');

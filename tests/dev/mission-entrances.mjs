@@ -6,6 +6,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { clickMapPoint } from '../lib/map-click.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const reference = process.argv.includes('--reference');
 const out = process.env.SHOT_DIR ?? 'test-results/mission-entrances';
@@ -99,7 +100,7 @@ try {
       g.player.avatar.root.visible = false;
       g.rig.update = () => { g.camera.position.set(cx, y, cz); g.camera.lookAt(look[0], y, look[1]); };
     }, { start, end, look });
-    await page.evaluate(() => window.game.waitSim(.22));
+    await waitForSim(page, .22, Math.max(30_000, (.22) * 6000));
     results[id] = await page.evaluate(() => {
       const g = window.game, renderer = g.renderer, line = g.roads.nav.line;
       const previous = renderer.shadowMap.autoUpdate;

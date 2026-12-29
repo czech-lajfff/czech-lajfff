@@ -243,6 +243,29 @@ describe('skupina za průvodcem', () => {
     for (let i = 0; i < 90; i++) group.update(1 / 30, trail[5], 0, trail);
     for (const w of group.walkers) expect(gap(w, trail[5])).toBeLessThan(3);
   });
+
+  it('v fits() nepošle do space.open NaN, když cíl leží na místě člena skupiny', () => {
+    const seen: number[] = [];
+    const space: GroupSpace = {
+      clear: () => true,
+      open: (ax, az, bx, bz) => { seen.push(ax, az, bx, bz); return Number.isFinite(ax + az + bx + bz); },
+      settle: (x, z) => ({ x, z }),
+    };
+    const group = new GuidedGroup(space);
+    // Průvodce zastaví v (0, 3) (stopAt = 3); turista stojí přímo na stopě v (0, 1).
+    // Při opětovném odchodu průvodce `stop()` zkouší `fits(w, at(s = 1))` = `fits((0,1), (0,1))`.
+    const trail = [{ x: 0, z: 0 }, { x: 0, z: 3 }];
+    group.start([{ x: 0, z: 1 }], trail, [0]);
+    for (let i = 0; i < 60; i++) group.update(1 / 30, { x: 0, z: 3 }, 0, trail);
+    const w = group.walkers[0];
+    w.stand = { x: 0, z: 1 };
+    w.x = 0; w.z = 1;
+    group.standing = true;
+    seen.length = 0;
+    group.update(1 / 30, { x: 0, z: 4 }, 1, trail);
+    expect(seen.every(Number.isFinite)).toBe(true);
+    expect(w.s).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe('výpravy na Královské cestě', () => {

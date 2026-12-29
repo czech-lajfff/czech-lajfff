@@ -11,6 +11,7 @@ import { toLocal } from '../../tools/lib/proj.mjs';
 import { FrameEncoder } from './lib/frame-encoder.mjs';
 import { installEms } from './lib/ems-run.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const arg = (name, value) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const out = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'test-results/mise-video/zachranka.mp4';
@@ -93,7 +94,8 @@ try {
   /** Záběr: `setup` v prohlížeči nastaví `video.frame(t 0–1, dt)`, potom se kreslí po pevných krocích. */
   async function shot(name, seconds, setup) {
     await page.evaluate(setup);
-    await page.evaluate(async () => { await window.game.waitSim(0.5); await window.video.loaded(); window.video.pump(false); });
+    await waitForSim(page, 0.5, 30_000);
+    await page.evaluate(async () => { await window.video.loaded(); window.video.pump(false); });
     const total = Math.round(seconds * fps), step = preview ? Math.ceil(total / preview) : 1, from = Date.now();
     for (let i = 0; i < total; i++) {
       const drawn = i % step === 0;
@@ -171,7 +173,12 @@ try {
     g.input.setVirtual('KeyE', 1);
     window.video.frame = look;
   });
-  await page.evaluate(async () => { window.game.input.setVirtual('KeyE', 0); await window.game.waitSim(0.3); await window.ems.until('push'); });
+  await page.evaluate(() => { window.game.input.setVirtual('KeyE', 0); });
+  await waitForSim(page, 0.3, 30_000);
+  await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    window.ems.until('push').then((value) => window.__pageJob.ok(id, value), (error) => window.__pageJob.fail(id, error));
+  });
   await shot('4-nositka', 8, () => {
     const g = window.game, goal = g.ambulance.call.places.loading, bed = g.ambulance.scene.bed;
     const h = Math.atan2(goal.x - bed.x, goal.z - bed.z), length = Math.hypot(goal.x - bed.x, goal.z - bed.z);

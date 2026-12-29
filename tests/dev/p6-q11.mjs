@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { T } from '../lib/browser.mjs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
 import { countTile, crossfadeView } from './lib/ipr-tile-count.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const cases = new Map([
   ['-9,1', {
@@ -93,7 +94,7 @@ const inspect = async (page, { key }) => {
       return [x, ez];
     }, [...tile, 100]);
     await settle(...position);
-    await page.evaluate(() => window.game.waitSim(.3));
+    await waitForSim(page, .3, Math.max(30_000, (.3) * 6000));
     const state = await page.evaluate(([tx, tz]) => {
       const g = window.game, d = g.buildings.tileDist(tx, tz, g.camera.position);
       return { distance: d, end: g.buildings.doorEnd };

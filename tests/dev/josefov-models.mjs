@@ -23,11 +23,11 @@ try {
     g.city.weather.force('clear', 999, true);
     g.player.spawn(-285, -238, 0);
   });
-  await page.waitForFunction(async () => {
-    const { TOWERS } = await import('/src/world/landmarkRules.ts');
+  await page.evaluate(() => import('/src/world/landmarkRules.ts').then((m) => { window.__towers = m.TOWERS; }));
+  await page.waitForFunction(() => {
     const g = window.game;
     return g.world.isAreaLoaded(-290, -250, 0)
-      && TOWERS.filter((site) => ['pinkasSynagogue', 'klausSynagogue', 'maiselSynagogue', 'jewishTownHall'].includes(site.key))
+      && window.__towers.filter((site) => ['pinkasSynagogue', 'klausSynagogue', 'maiselSynagogue', 'jewishTownHall'].includes(site.key))
         .every((site) => g.landmarks.towerOrigin(site.key) !== undefined);
   }, null, { timeout: 120000 });
 

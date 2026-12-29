@@ -150,21 +150,27 @@ describe('podrobná postava (Ultra) s taškou', () => {
   }
   function vertices(a: Avatar, each: (v: THREE.Vector3, bone: number) => void): void {
     a.root.updateMatrixWorld(true);
-    const grip = a.carryPoint(), v = new THREE.Vector3(), p = new THREE.Vector3();
+    const grip = a.carryPoint(), v = new THREE.Vector3();
     a.detailed!.group.traverse(o => {
       const m = o as THREE.SkinnedMesh;
       if (!m.isSkinnedMesh) return;
       const index = m.geometry.attributes.skinIndex, weight = m.geometry.attributes.skinWeight;
       m.skeleton.update();
       const main = mainBones(index, weight), all = m.skeleton.boneMatrices!, pos = m.geometry.attributes.position, morphed = m.morphTargetInfluences?.some(x => x !== 0);
-      // stejný výpočet jako getVertexPosition, jen se matice kostí složí jednou pro celou síť
-      const mats = m.skeleton.bones.map((_, b) => new THREE.Matrix4().fromArray(all, b * 16).premultiply(m.bindMatrixInverse).premultiply(m.matrixWorld).multiply(m.bindMatrix));
+      // Matice jsou afinní: přepočet vrcholu do světa nepotřebuje dělení homogenní souřadnicí.
+      const mats = m.skeleton.bones.map((_, b) => new THREE.Matrix4().fromArray(all, b * 16)
+        .premultiply(m.bindMatrixInverse).premultiply(m.matrixWorld).multiply(m.bindMatrix).elements);
       for (let i = 0; i < index.count; i++) {
         if (morphed) { each(m.localToWorld(m.getVertexPosition(i, v)).sub(grip), main[i]); continue; }
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
         v.set(0, 0, 0);
         for (let j = 0; j < 4; j++) {
           const w = weight.getComponent(i, j);
-          if (w) v.addScaledVector(p.fromBufferAttribute(pos, i).applyMatrix4(mats[index.getComponent(i, j)]), w);
+          if (!w) continue;
+          const e = mats[index.getComponent(i, j)];
+          v.x += (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+          v.y += (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+          v.z += (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
         }
         each(v.sub(grip), main[i]);
       }
@@ -265,14 +271,19 @@ describe('podrobná postava (Ultra) s taškou', () => {
       for (const kind of ['side', 'offer'] as const) {
         a.setCarry(kind); settle(a, 0);
         // ucho vede podél těla (osa z), při podání napříč (osa x)
-        for (const slice of [-0.02, 0, 0.02]) {
-          const angles: number[] = [];
-          let near = 1;
-          vertices(a, (v, bone) => {
-            const across = kind === 'side' ? v.x : v.z, length = Math.hypot(across, v.y);
-            if (!HAND.has(bone) || Math.abs((kind === 'side' ? v.z : v.x) - slice) > 0.012 || length > 0.055) return;
-            angles.push(Math.atan2(v.y, across)); near = Math.min(near, length);
-          });
+        const slices = [-0.02, 0, 0.02].map(slice => ({ slice, angles: [] as number[], near: 1 }));
+        vertices(a, (v, bone) => {
+          if (!HAND.has(bone)) return;
+          const across = kind === 'side' ? v.x : v.z, along = kind === 'side' ? v.z : v.x;
+          const length = Math.hypot(across, v.y);
+          if (length > 0.055) return;
+          for (const sample of slices) {
+            if (Math.abs(along - sample.slice) > 0.012) continue;
+            sample.angles.push(Math.atan2(v.y, across));
+            sample.near = Math.min(sample.near, length);
+          }
+        });
+        for (const { slice, angles, near } of slices) {
           angles.sort((p, q) => p - q);
           const gaps = angles.map((x, i) => ({ from: x, size: (i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI) - x })), open = gaps.reduce((p, q) => (q.size > p.size ? q : p));
           const deg = (x: number) => (x * 180 / Math.PI).toFixed(0), note = `${kind} ${slice}: mezera ${deg(open.size)}° od ${deg(open.from)}°, nejblíž ${(near * 1000).toFixed(0)} mm`;

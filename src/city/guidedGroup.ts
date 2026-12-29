@@ -236,6 +236,7 @@ export class GuidedGroup {
 
   private fits(a: Spot, b: Spot): boolean {
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+    if (d < 1e-6) return true;
     const x = -dz / d * SHOULDER, z = dx / d * SHOULDER;
     return this.space.open(a.x + x, a.z + z, b.x + x, b.z + z) && this.space.open(a.x - x, a.z - z, b.x - x, b.z - z);
   }

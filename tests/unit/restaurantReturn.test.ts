@@ -43,6 +43,43 @@ describe('Dveře restaurace', () => {
   beforeEach(() => { vi.stubGlobal('document', { hidden: false }); });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('po zablokovaném odchodu při zavření neopakuje zatmění každý snímek', async () => {
+    const { ctx, game, rooms, offer, done } = setup();
+    offer()();
+    await done();
+    ctx.time.seconds = 23 * 3600;
+    ctx.canTravel = false;
+    const exit = vi.spyOn(rooms, 'exit').mockResolvedValue(undefined);
+    const save = vi.fn();
+    updateOpeningVisit(game, rooms, save);
+    await Promise.resolve();
+    updateOpeningVisit(game, rooms, save);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('převoz opustí interiér, i když čekající běžný odchod nemá volné dveře', async () => {
+    const { ctx, rooms, player, spawn, offer, done } = setup();
+    offer()();
+    await done();
+    const scene = rooms.scene;
+    expect(scene).not.toBeNull();
+    let finish!: (points: []) => void;
+    const outside = new Promise<[]>(resolve => { finish = resolve; });
+    Object.assign(rooms, { outside });
+    Object.assign(ctx, { world: { tilesNear: () => [] } });
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0));
+    const normal = rooms.exit();
+    const transfer = rooms.exitForTransfer();
+    finish([]);
+    await normal;
+    expect(rooms.scene).toBe(scene);
+    await transfer;
+    expect(rooms.scene).toBeNull();
+    expect(player.collision).toBe(ctx.collision);
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
   for (const closing of [false, true]) {
     it((closing ? 'Zavření' : 'Odchod') + ' vrátí hráče na místo při E, ne při nabídce ani po zatmění', async () => {
       const { ctx, game, rooms, player, spawn, offer, done } = setup();
@@ -58,8 +95,7 @@ describe('Dveře restaurace', () => {
         ctx.time.seconds = 23 * 3600;
         const save = vi.fn();
         updateOpeningVisit(game, rooms, save);
-        await done();
-        expect(save).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
       } else {
         // Použijeme interakci u východu, nikoli přímé volání exit s cílem.
         const leave = vi.spyOn(ctx, 'offerInteraction');
@@ -212,6 +248,7 @@ describe('Dveře restaurace', () => {
 });
 
 describe('návrat mimo vozovku', () => {
+  beforeEach(() => { vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0)); });
   beforeEach(() => { vi.stubGlobal('document', { hidden: false }); });
   afterEach(() => { vi.unstubAllGlobals(); });
 

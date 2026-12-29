@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const dir = process.argv[2] ?? 'test-results/svoz';
 mkdirSync(dir, { recursive: true });
@@ -63,7 +64,8 @@ try {
     for (const [task, seconds] of [['out', 5], ['roll', 40], ['tip', 40], ['return', 20], ['in', 40]]) {
       await page.evaluate(([task, seconds]) => window.task(task, seconds), [task, seconds]);
       if (i === 0) {
-        await page.evaluate(async t => { window.look(); await window.game.waitSim(t); }, task === 'tip' ? 4.5 : 1.2);
+        await page.evaluate(() => { window.look(); });
+        await waitForSim(page, task === 'tip' ? 4.5 : 1.2, 60_000);
         await page.screenshot({ path: `${dir}/posadka-${task}.jpg` });
         await page.evaluate(() => { delete window.game.rig.update; });
       }

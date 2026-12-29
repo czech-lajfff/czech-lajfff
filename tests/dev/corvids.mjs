@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const baseline = process.argv.includes('--baseline'), dir = 'test-results/corvids';
 mkdirSync(dir, {recursive:true});
 const browser = await launchBrowser();
@@ -33,7 +34,7 @@ try {
     const g = window.game, p = g.player.pos;
     return g.world.missingAround(p.x,p.z).missing === 0;
   },null,{timeout:120000});
-  await page.evaluate(() => window.game.waitSim(.5));
+  await waitForSim(page, .5, Math.max(30_000, (.5) * 6000));
   // Bez posunu simulace porovnáme obraz se stejnou kamerou a změříme
   // skutečný příspěvek dávky, nikoli odhad podle počtu ostatních objektů.
   const scene = await page.evaluate(() => {

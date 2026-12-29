@@ -8,7 +8,7 @@ import { footSegs, type MergeMesh, type MergeSource } from '../city/StreetFurnit
 import { NODE } from '../data/roadCodec.mjs';
 import type { RoadGraph } from './RoadGraph';
 import type { CrossingIndex } from './crossings';
-import { placeSigns, signFit, SIGN_KINDS, type SignKind, type SignPlace } from './signs';
+import { DEDUP, placeSigns, signFit, SIGN_KINDS, type SignKind, type SignPlace } from './signs';
 import { signMeshes } from './signModels';
 
 /** dosah vykreslení (m od kamery) */
@@ -78,6 +78,25 @@ export class StreetSigns implements MergeSource {
     return placeSigns(g, nodes, xs, (n) => this.signalNodes.has(n), signFit(g, this.ctx.world.tramClear, underHouse(this.ctx), this.ctx.collision));
   }
 
+  /** už existuje stejná značka blíž než DEDUP v sousedním načteném dílu (přes hranici 125 m nebo 500 m)? */
+  private dupInNeighbors(key: string, p: number, kindIdx: number, x: number, z: number): boolean {
+    const [tx, tz] = key.split(',').map(Number);
+    const gx = tx * PART + (p % PART), gz = tz * PART + Math.floor(p / PART);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      const nx = gx + dx, nz = gz + dz;
+      const ntx = Math.floor(nx / PART), ntz = Math.floor(nz / PART);
+      const np = (nz - ntz * PART) * PART + (nx - ntx * PART);
+      const t = this.tiles.get(`${ntx},${ntz}/${np}`);
+      if (!t) continue;
+      const a = t.a;
+      for (let j = 0; j < a.length; j += 4) {
+        if (a[j + 2] === kindIdx && Math.hypot(a[j] - x, a[j + 1] - z) < DEDUP) return true;
+      }
+    }
+    return false;
+  }
+
   /** spočítá díl „tx,tz/díl“ (dlaždice musí být pořád načtená) */
   private addPart(id: string): void {
     const [key, p] = id.split('/');
@@ -89,8 +108,10 @@ export class StreetSigns implements MergeSource {
     let k = 0;
     for (const s of list) {
       if (this.ctx.terrain.isPortalCut(s.x, s.z)) continue;
+      const kindIdx = SIGN_KINDS.indexOf(s.kind);
+      if (this.dupInNeighbors(key, +p, kindIdx, s.x, s.z)) continue;
       const gy = onMalovankaSlab(s.x, s.z) ? col.groundAt(s.x, s.z, Infinity).y : col.standAt(s.x, s.z);
-      a.set([s.x, s.z, SIGN_KINDS.indexOf(s.kind), s.h], k * 4);
+      a.set([s.x, s.z, kindIdx, s.h], k * 4);
       y[k] = gy;
       segs.push(...footSegs(s.x, s.z, s.h, 0.05, 0.05, gy - 0.3, gy + 2.8));
       this.stats.byKind[s.kind] = (this.stats.byKind[s.kind] ?? 0) + 1;

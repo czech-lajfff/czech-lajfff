@@ -272,7 +272,8 @@ export class Metro {
     if (this.ctx.player.mode !== 'foot') return;
     const p = this.ctx.player.pos;
     for (const e of this.entrances) {
-      const d = Math.min(Math.hypot(e.x - p.x, e.z - p.z), Math.hypot(e.sign.x - p.x, e.sign.z - p.z));
+      // odmocnina místo Math.hypot: ten ve smyčce každým snímkem přiděluje paměť
+      const d = Math.min(Math.sqrt((e.x - p.x) ** 2 + (e.z - p.z) ** 2), Math.sqrt((e.sign.x - p.x) ** 2 + (e.sign.z - p.z) ** 2));
       if (d < 3.5) {
         const { time, transit } = this.ctx;
         const station = e.st.name;

@@ -4,7 +4,7 @@
 import type { RoadRec, AreaRec } from '../data/types';
 import { toLocal } from '../geo/proj';
 import { onMalovankaPlate } from '../roads/malovankaPlates';
-import { BRIDGE_LAMP, bridgeWalk, bridgeWalker, vytonWalks } from '../world/bridgeWalk';
+import { BRIDGE_LAMP, bridgeWalk, bridgeWalker, handrailLitWalks, vytonWalks } from '../world/bridgeWalk';
 import { hasPalackehoLamps } from '../world/palackehoLayout';
 import { hasManesBridgeLamps } from '../world/manesBridgeLayout';
 import { hasHistoricBridgeLamps } from '../world/historicBridgeLayout';
@@ -276,7 +276,7 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
   const failed: { r: RoadRec; s: number; side: number }[] = [];
   const byType = new Map<string, RoadRec[]>();
   for (const r of roads) {
-    if (r.tunnel || r.bp || (r.bridge && (vytonWalks.has(r.id) || hasHistoricBridgeLamps(r.id) || hasManesBridgeLamps(r.id) || hasPalackehoLamps(r.id))) || r.p.length < 4 || !ROAD_RULES[r.t] || opts.unlit?.has(r.id)) continue;
+    if (r.tunnel || r.bp || (r.bridge && (vytonWalks.has(r.id) || handrailLitWalks.has(r.id) || hasHistoricBridgeLamps(r.id) || hasManesBridgeLamps(r.id) || hasPalackehoLamps(r.id))) || r.p.length < 4 || !ROAD_RULES[r.t] || opts.unlit?.has(r.id)) continue;
     (byType.get(r.t) ?? byType.set(r.t, []).get(r.t)!).push(r);
   }
   /** mosty se místa bez lampy dočkají až po všech ulicích, kdy je vidět i světlo ze sousedního pásu */

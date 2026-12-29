@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2]?.startsWith('--') ? undefined : process.argv[2], measure = process.argv.includes('--measure');
 const dir = out ?? 'test-results/season-clothes';
@@ -36,7 +37,7 @@ const count = () => page.evaluate(() => {
   };
   return { chodci: sum(g.peds.list), sedici: sum(g.seated.list), fronta: sum(g.queues.group.list), vsichni: sum([...g.peds.list, ...g.seated.list, ...g.queues.group.list]) };
 });
-const sim = (s) => page.evaluate((s) => window.game.waitSim(s), s);
+const sim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000));
 const pct = (c, k) => c.vsichni[k] / c.vsichni.lidi * 100;
 const DEC = [2026, 12, 10], OCT = [2026, 10, 10], JUN = [2026, 6, 15];
 for (const [temp, date] of [[0, DEC], [10, OCT], [25, JUN]]) {

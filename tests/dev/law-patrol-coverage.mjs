@@ -3,6 +3,8 @@ import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { clearWeather } from '../lib/fixed-scene.mjs';
 import { setDrawing } from '../lib/drawing.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
+import { toLocal } from '../../tools/lib/proj.mjs';
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -33,7 +35,9 @@ try {
   const selectedAreas = process.env.LAW_COVERAGE_AREA ? areas.filter(([label]) => label === process.env.LAW_COVERAGE_AREA) : areas;
   assert.ok(selectedAreas.length, 'neznámá oblast');
   for (const [label, lat, lon] of selectedAreas) {
-    await page.evaluate(async ({ lat, lon }) => { const { toLocal } = await import('/src/geo/proj.ts'); const [x, z] = toLocal(lat, lon); game.player.spawn(x, z, 0); await game.waitSim(15); }, { lat, lon });
+    const [x, z] = toLocal(lat, lon);
+    await page.evaluate(([x, z]) => { game.player.spawn(x, z, 0); }, [x, z]);
+    await waitForSim(page, 15, 120_000);
     await page.waitForFunction(() => game.world.isAreaLoaded(game.player.pos.x, game.player.pos.z, 80) && game.world.measurementStatus(game.player.pos.x, game.player.pos.z, 500).ready, null, { timeout: 120000 }); // dlaždice ve workerech by braly procesor měření
     const area = await page.evaluate(async selectedPoints => {
       const { buildWalkGraphSteps } = await import('/src/sports/chaseLogic.ts');

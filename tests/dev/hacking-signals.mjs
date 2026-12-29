@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, soft, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/hacking-signals';
 mkdirSync(out, { recursive: true });
@@ -108,7 +109,7 @@ try {
     if (mode === 'all-red') assert.deepEqual(first, ['red']);
     if (mode === 'flash') assert.ok(first.length === 1 && ['amber', 'off'].includes(first[0]));
     for (let i = 0; i < 8; ++i) {
-      await page.evaluate(() => window.game.waitSim(0.5));
+      await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
       await screen(`${mode}-${i + 1}`);
     }
     // Skip only the steady hold on software WebGL. Entry and exit clearance still run frame by frame.

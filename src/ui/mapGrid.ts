@@ -13,6 +13,11 @@ export function levelFor(pxPerMetre: number): number {
 }
 export const tileMetres = (level: number): number => TILE_PX * 2 ** level;
 
+/** Výřez minimapy: kruh o poloměru `reach` kolem hráče. Natočení kamery výřez nemění. */
+export function miniView(x: number, z: number, reach: number): MapRect {
+  return { minX: x - reach, minZ: z - reach, maxX: x + reach, maxZ: z + reach };
+}
+
 export function tilesIn(view: MapRect, level: number, world: MapRect): TileId[] {
   const m = tileMetres(level), out: TileId[] = [];
   const x0 = Math.floor(Math.max(view.minX, world.minX) / m), x1 = Math.floor(Math.min(view.maxX, world.maxX - .01) / m);

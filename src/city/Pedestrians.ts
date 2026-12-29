@@ -1,3 +1,4 @@
+import { isPalackehoSidewalk } from '../world/palackehoWalks';
 import { attend, glances, sceneNear, stepSceneWatch, type Pose, type SceneSpot, type SceneWatch } from './sceneWatch';
 import { WALKER_GAUGE } from '../roads/walkGauge';
 import { isRailService } from '../roads/railYards';
@@ -830,7 +831,7 @@ export class Pedestrians {
         const w = d.edges.way[e];
         if (((d.edges.flags[e] & EDGE.BRIDGE) !== 0) !== p.bridge) continue;
         // chodníky na mostě leží uvnitř šířky mostu
-        if (p.bridge && d.ways.id[w] === selfId) continue;
+        if (p.bridge && (d.ways.id[w] === selfId || isPalackehoSidewalk(selfId, d.ways.id[w]))) continue;
         const r = d.ways.w[w] / 2 + ROAD_MARGIN + extra;
         const other = d.ways.id[w] !== selfId;
         g.forEachSeg(e, (ax, az, bx, bz) => blocks.push({ ax, az, bx, bz, r, other }));

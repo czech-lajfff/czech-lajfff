@@ -1,12 +1,14 @@
-// Náhodné zkoušení rozhraní netrpělivým člověkem: telefon, mapa, pauza, nastavení, dialogy, E/F, uložení a načtení,
-// kvalita, jazyk a otočení displeje. Semínko pevné, nález se s ním zopakuje.
+// Náhodné zkoušení simulace netrpělivým člověkem: telefon, mapa, pauza, nastavení, dialogy, E/F, uložení a načtení,
+// kvalita, jazyk, otočení displeje, jiná místa ve městě a počasí. Semínko pevné, nález se s ním zopakuje.
 // GAME_URL=http://localhost:5173/ node tests/dev/ui-monkey.mjs [--seed=1] [--mobile] [--steps=400] [--out=adresář]
 // Hlídá chyby v konzoli a výjimky, okno, které nejde zavřít, zaseknutý pohyb a neplatný zůstatek; každý úbytek peněz
-// zapíše s tlačítkem, které ho vyvolalo, k ruční kontrole.
+// zapíše do nalezy.json (`charges`) s názvem platby z peněženky a posledními kroky, k ruční kontrole.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
+import { toLocal } from '../../tools/lib/proj.mjs';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 const seed = Number(arg('seed', 1)), steps = Number(arg('steps', 400)), mobile = process.argv.includes('--mobile');
@@ -22,11 +24,26 @@ const rnd = () => { // mulberry32
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const pick = (list) => list[Math.floor(rnd() * list.length)];
+const PLACES = [
+  ['Staroměstské náměstí', 50.0875, 14.4213],
+  ['Malostranské náměstí', 50.0883, 14.4040],
+  ['Hradčanské náměstí', 50.0900, 14.3960],
+  ['Karlův most', 50.0865, 14.4114],
+  ['Václavské náměstí', 50.0810, 14.4280],
+  ['Vyšehrad', 50.0644, 14.4186],
+  ['Anděl', 50.0710, 14.4037],
+  ['Náměstí Republiky', 50.0878, 14.4306],
+  ['Letná', 50.0960, 14.4160],
+  ['Florenc', 50.0901, 14.4390],
+].map(([name, lat, lon]) => ({ name, x: toLocal(lat, lon)[0], z: toLocal(lat, lon)[1] }));
+const WEATHER = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'wind'];
+const QUALITY = ['low', 'medium', 'high'];
 
 await mkdir(out, { recursive: true });
-const log = [], findings = [], seen = new Set();
+const log = [], findings = [], charges = [], seen = new Set();
 let step = 0;
-const note = (text) => { log.push(`${step} ${text}`); };
+// MONKEY_VERBOSE=1 vypisuje každý krok s časem (hledání pomalého nebo zaseknutého místa)
+const note = (text) => { log.push(`${step} ${text}`); if (process.env.MONKEY_VERBOSE) console.log(new Date().toISOString().slice(11, 19), step, text); };
 async function finding(page, kind, text) {
   const key = kind + ':' + text.replace(/\d+/g, '#').slice(0, 160);
   if (seen.has(key)) return;
@@ -53,7 +70,8 @@ async function load(first) {
   await checkRenderer(page);
   await startGame(page, { input: mobile ? 'touch' : 'keyboard', buttonTimeout: 240_000 });
   await page.evaluate(() => { window.__monkeyCharges = []; let last = window.game.economy.money;
-    window.game.economy.onChange.push(() => { const now = window.game.economy.money; if (now < last) window.__monkeyCharges.push(last - now); last = now; }); });
+    window.game.economy.onChange.push(() => { const e = window.game.economy, now = e.money;
+      if (now < last) window.__monkeyCharges.push({ amount: last - now, label: e.log[0]?.label ?? '?', money: now }); last = now; }); });
 }
 
 const status = () => page.evaluate(() => {
@@ -111,10 +129,44 @@ async function act() {
     note('otočení displeje'); await page.setViewportSize({ width: height, height: width }); return;
   }
   if (r < 0.87) { const l = pick(['cs', 'en']); note(`jazyk ${l}`); await page.evaluate((l) => { const g = window.game; g.settings.language = l; g.applySettings(); }, l); return; }
-  if (r < 0.885) { const q = pick(['low', 'medium']); note(`kvalita ${q}`); await page.evaluate((q) => { const g = window.game; g.settings.quality = q; g.applySettings(); }, q); return; }
+  if (r < 0.885) {
+    const q = pick(QUALITY);
+    note(`kvalita ${q}`);
+    await page.evaluate(async (q) => {
+      const g = window.game;
+      const { applyPreset } = await import('/src/settings/Settings.ts');
+      g.setSettings({ ...applyPreset(g.settings, q), qualityChosen: true, autoQuality: false });
+    }, q);
+    return;
+  }
   if (r < 0.91) { note('uložení'); await page.evaluate(() => window.game.save(true)); return; }
   if (r < 0.915) { note('uložení a načtení'); await page.evaluate(() => window.game.save(true)); await load(false); return; }
   if (r < 0.95) { const key = pick(['KeyW', 'KeyA', 'KeyS', 'KeyD']); note(`chůze ${key}`); await page.keyboard.down(key); await page.waitForTimeout(400); await page.keyboard.up(key); return; }
+  if (r < 0.975) {
+    const place = pick(PLACES);
+    const moved = await page.evaluate(({ x, z }) => {
+      const g = window.game;
+      if (!g.canTravel || g.hud.dialogOpen || g.paused) return false;
+      g.player.spawn(x, z, 0);
+      g.rig.target.copy(g.player.pos); g.rig.snap();
+      return true;
+    }, place);
+    if (moved) {
+      note(`místo ${place.name}`);
+      await page.waitForFunction(({ x, z }) => !window.game.world.missingAround(x, z).missing, place, { timeout: 60_000 * T }).catch(() => {});
+    }
+    return;
+  }
+  if (r < 0.99) {
+    const weather = pick(WEATHER);
+    note(`počasí ${weather}`);
+    await page.evaluate((weather) => {
+      const g = window.game;
+      g.city.realWeather = false;
+      g.city.weather.force(weather, 6, true);
+    }, weather);
+    return;
+  }
   const { width, height } = page.viewportSize(), x = rnd() * width, y = rnd() * height;
   note(`ťuknutí ${x.toFixed(0)},${y.toFixed(0)}`); await tap(x, y);
 }
@@ -123,11 +175,23 @@ const busy = (s) => s && (s.dialog || s.paused || s.phone || s.map || s.ui);
 /** pořadí, v jakém člověk hledá cestu ven: zavřít, pokračovat, zpět */
 const CLOSE = [/^(✕|×)|zavřít|close/i, /pokračovat|continue|resume|hotovo|^done|teď ne|not now/i, /zpět|back/i];
 
+/** Fotostudio má Zavřít až pod okrajem posuvného panelu (a panel jde skrýt): člověk ho otevře a odroluje. */
+async function revealStudioClose() {
+  const hidden = await page.evaluate(() => {
+    const section = document.querySelector('#photo-mode section');
+    if (!section) return null;
+    if (!section.hidden) document.querySelector('#studio-close').scrollIntoView({ block: 'center' });
+    return section.hidden;
+  });
+  if (hidden) { note('zavírám: otevřít panel studia'); await page.locator('#studio-panel').tap(); await page.locator('#studio-close').scrollIntoViewIfNeeded(); }
+}
+
 /** Zavře všechno, jak by to udělal člověk (na telefonu jen ťukáním), a zkusí, jestli se dá jít. */
 async function settle() {
   let s = await status();
   for (let i = 0; busy(s) && i < 25; i++) {
     if (mobile) {
+      await revealStudioClose();
       const list = await targets();
       const close = CLOSE.map((re) => list.filter((b) => re.test(b.label))).find((found) => found.length);
       const b = close ? close[0] : list.length ? pick(list) : null;
@@ -143,13 +207,14 @@ async function settle() {
     for (let i = 0; i < 8 && busy(await status()); i++) { await page.keyboard.press('Escape'); await frames(); await page.waitForTimeout(450); }
     if (busy(await status())) { await load(false); return; }
   }
-  const free = await page.evaluate(() => { const g = window.game; return g.player.mode === 'foot' && g.outdoors && !g.fading && !g.law?.custody?.active; });
+  // na stojícím prkně se nezatáčí, čelem ke zdi se ze zdi sesedá: kontrola chůze platí jen pěšky
+  const free = await page.evaluate(() => { const g = window.game; return g.player.mode === 'foot' && !g.player.skating && g.outdoors && !g.fading && !g.law?.custody?.active && !g.input.pilot; });
   if (!free) return;
   const at = () => page.evaluate(() => { const p = window.game.player.pos; return [p.x, p.z]; });
   for (const key of ['KeyW', 'KeyS', 'KeyA', 'KeyD']) {
     const from = await at();
     await page.keyboard.down(key);
-    await page.evaluate(() => window.game.waitSim(1.2));
+    await waitForSim(page, 1.2, Math.max(30_000, (1.2) * 6000));
     await page.keyboard.up(key);
     const to = await at();
     if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 0.2) return;
@@ -159,7 +224,6 @@ async function settle() {
 
 try {
   await load(true);
-  let money = (await status()).money;
   for (step = 1; step <= steps; step++) {
     try {
       await act();
@@ -169,9 +233,10 @@ try {
       let s = await status();
       if (!s) { note('stránka mimo hru'); await startGame(page, { input: mobile ? 'touch' : 'keyboard', buttonTimeout: 240_000 }); s = await status(); }
       if (!Number.isFinite(s.money) || s.money < 0) await finding(page, 'zůstatek', String(s.money));
-      const charges = await page.evaluate(() => (window.__monkeyCharges ?? []).splice(0));
-      for (const c of charges) console.log(`  krok ${step}: strženo ${c} Kč (${money} → ${s.money}); ${log.slice(-3).join(' · ')}`);
-      money = s.money;
+      for (const c of await page.evaluate(() => (window.__monkeyCharges ?? []).splice(0))) {
+        charges.push({ step, ...c, tail: log.slice(-6) });
+        console.log(`platba krok ${step}: ${c.amount} Kč „${c.label}“, zbývá ${c.money}; ${log.slice(-3).join(' · ')}`);
+      }
     } catch (error) {
       // „Hlavní nabídka“ a podobné volby stránku načtou znovu, to není chyba
       if (/context was destroyed|navigation/i.test(error.message)) note('stránka se načetla znovu');
@@ -183,7 +248,8 @@ try {
   await settle(); // otevřený editor nebo pauza by simulaci držely právem
   await waitGameProgress(page, { timeout: 30_000 * T }).catch((e) => finding(page, 'smyčka stojí', e.message));
 } finally {
-  await writeFile(join(out, 'nalezy.json'), JSON.stringify({ seed, mobile, steps, findings, log }, null, 1));
+  await writeFile(join(out, 'nalezy.json'), JSON.stringify({ seed, mobile, steps, findings, charges, log }, null, 1));
+  await writeFile(join(out, 'seminko.txt'), `${seed}\n`);
   await browser.close();
 }
 console.log(`semínko ${seed}, ${mobile ? 'telefon' : 'počítač'}, ${steps} kroků: ${findings.length} nálezů → ${out}/nalezy.json`);

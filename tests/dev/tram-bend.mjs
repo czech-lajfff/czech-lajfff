@@ -7,6 +7,7 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
 import { checkQuality, startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2]?.startsWith('--') ? 'test-results/tram-bend' : process.argv[2] ?? 'test-results/tram-bend';
 const quality = process.argv.find((a) => a.startsWith('--quality='))?.slice(10) ?? 'medium', photo = process.argv.includes('--foto');
@@ -61,7 +62,7 @@ try {
       g.rig.update = () => { const p = car.mesh.position; g.camera.up.set(0, 1, 0); g.camera.position.set(p.x + 7, p.y + 21, p.z + 7); g.camera.lookAt(p.x, p.y, p.z); g.roads.updateCull(g.camera.position); };
     }, { line, dir, tram, x, z });
     await page.waitForTimeout(400); await ready();
-    await page.evaluate(() => window.game.waitSim(2));
+    await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
     const m = photo ? null : await measure();
     await page.screenshot({ path: `${out}/${name}-${quality}.jpg`, quality: 90, timeout: 600_000 });
     console.log(name, JSON.stringify(m));
@@ -90,7 +91,7 @@ try {
       sys.update(1 / 60); g.economy.money = Math.max(g.economy.money, 1000);
       sys.board(car); sys.inside = true;
     });
-    await page.waitForTimeout(1500); await ready(); await page.evaluate(() => window.game.waitSim(2));
+    await page.waitForTimeout(1500); await ready(); await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
     const eye = await page.evaluate(() => { const g = window.game, c = g.camera.position, seat = window.bendCar.mesh.userData.seat, p = seat.local(c.x, c.z); return { riding: g.transitSys.riding === window.bendCar, x: p.x, z: p.z, bent: seat.bent }; });
     await page.screenshot({ path: `${out}/sedadlo-${quality}.jpg`, quality: 90, timeout: 600_000 });
     console.log('sedadlo', JSON.stringify(eye));
@@ -111,7 +112,7 @@ try {
       window.bendCar = { mesh: sh.mesh };
       g.rig.update = () => { const p = sh.mesh.position; g.camera.up.set(0, 1, 0); g.camera.position.set(p.x + 7, p.y + 21, p.z + 7); g.camera.lookAt(p.x, p.y, p.z); g.roads.updateCull(g.camera.position); };
     });
-    await page.waitForTimeout(1500); await ready(); await page.evaluate(() => window.game.waitSim(2));
+    await page.waitForTimeout(1500); await ready(); await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
     const own = await measure(), layer = await page.evaluate(() => window.bendCar.mesh.layers.mask);
     await page.screenshot({ path: `${out}/rizeny-${quality}.jpg`, quality: 90, timeout: 600_000 });
     console.log('řízený vůz', JSON.stringify(own));

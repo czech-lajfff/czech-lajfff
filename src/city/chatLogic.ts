@@ -85,19 +85,44 @@ export function chooseExchange(ids: readonly string[], memory: readonly UsedExch
 }
 
 export interface CaptionBox { left: number; right: number; top: number; bottom: number }
+export type CaptionSide = 'left' | 'right';
+/** Strana titulku vůči mluvčímu; null, když stojí nad ním a není celý vlevo ani vpravo. */
+export function captionSideOf(placed: CaptionBox, speaker: CaptionBox): CaptionSide | null {
+  if (placed.right <= speaker.left) return 'left';
+  if (placed.left >= speaker.right) return 'right';
+  return null;
+}
 /**
- * Místo pro titulek mimo panely: kde je, jinak pod panelem, jinak vedle něj. Vrací posun levého horního
- * rohu, nebo null, když se celý titulek nikam nevejde.
+ * Místo pro titulek mimo panely, mluvčího i hráče: kde je, jinak vedle mluvčího, jinak vedle hráče,
+ * jinak pod panelem, jinak vedle panelu. Vrací posun levého horního rohu, nebo null, když se celý
+ * titulek nikam nevejde. `prefer` drží stranu z minulého snímku, dokud je volná.
  */
-export function captionPlace(box: CaptionBox, panels: readonly CaptionBox[], view: { width: number; height: number }, gap = 6): { dx: number; dy: number } | null {
+export function captionPlace(box: CaptionBox, panels: readonly CaptionBox[], view: { width: number; height: number }, gap = 6, speaker?: CaptionBox | null, player?: CaptionBox | null, prefer?: CaptionSide | null): { dx: number; dy: number } | null {
   const width = box.right - box.left, height = box.bottom - box.top;
+  const occupied = [...panels, ...[speaker, player].filter((b): b is CaptionBox => !!b)];
   const free = (left: number, top: number) => left >= 0 && top >= 0 && left + width <= view.width && top + height <= view.height &&
-    panels.every((p) => left + width <= p.left || p.right <= left || top + height <= p.top || p.bottom <= top);
+    occupied.every((p) => left + width <= p.left || p.right <= left || top + height <= p.top || p.bottom <= top);
   const inside = (value: number, size: number) => Math.min(Math.max(value, gap), size - gap);
   const x = inside(box.left, view.width - width), y = inside(box.top, view.height - height);
+  const besideSide = (body: CaptionBox, side: CaptionSide): [number, number][] => {
+    // vedle postavy ve výšce hlavy: titulek nesmí spadnout na obličej, když uhne panelu dolů
+    const head = Math.min(y, body.top - height);
+    const left = side === 'left' ? body.left - gap - width : body.right + gap;
+    return [[left, head], [left, y]];
+  };
+  if (prefer && speaker) {
+    const held = besideSide(speaker, prefer).find(([left, top]) => free(left, top));
+    if (held) return { dx: held[0] - box.left, dy: held[1] - box.top };
+  }
   if (free(x, y)) return { dx: x - box.left, dy: y - box.top };
+  const spots: [number, number][] = [];
+  const beside = (body: CaptionBox) => {
+    spots.push(...besideSide(body, 'right'), ...besideSide(body, 'left'));
+  };
+  if (speaker) beside(speaker);
+  if (player) beside(player);
   const hits = panels.filter((p) => x < p.right && p.left < x + width && y < p.bottom && p.top < y + height);
-  const spots = [...hits.map((p) => [x, p.bottom + gap]), ...hits.flatMap((p) => [[p.right + gap, y], [p.left - gap - width, y]])];
+  spots.push(...hits.map((p) => [x, p.bottom + gap] as [number, number]), ...hits.flatMap((p) => [[p.right + gap, y], [p.left - gap - width, y]] as [number, number][]));
   const found = spots.find(([left, top]) => free(left, top));
   return found ? { dx: found[0] - box.left, dy: found[1] - box.top } : null;
 }

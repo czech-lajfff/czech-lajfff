@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeParts, part, vcMaterial } from '../attractions/common';
 import type { PersonLook } from '../people/generator';
 import type { HandProp, PeopleRenderer } from '../people/PeopleRenderer';
-import { STATE, advancePhase, gaitStride, isGait, type PersonState } from '../people/rig';
+import { STATE, WALK_HIP, advancePhase, gaitStride, isGait, type PersonState } from '../people/rig';
 import { walkingGait } from '../people/archetypes';
 import { CROSIER_DOWN, crosierGeometry } from './crosier';
 import { CANOPY, dodgeCanopy, foldedPose, foldingUmbrellaMaterial, holdsRight, openingTilt, sharedSpot, simpleUmbrellaGeometry, stepUmbrella, umbrellaGeometry, windLean, type CanopySpot, type UmbrellaHand } from './umbrella';
@@ -31,6 +31,8 @@ export interface PedPose {
   readonly shelters?: PedPose; readonly under?: PedPose;
   /** Travel luggage is rendered in a single shared instance batch. */
   readonly luggage?: boolean;
+  /** trasa chodce; na schodech (`steps`) dělá kratší krok */
+  readonly path?: { readonly src: { readonly road?: { readonly t: string } } };
   /** witness filming or calling; shown as one small instanced phone mesh */
   readonly phone?: boolean;
   readonly greeting?: boolean;
@@ -53,7 +55,7 @@ export interface PedPose {
   draw: PedDraw | null;
 }
 
-export interface PedDraw { id: number; phase: number; heading: number; x: number; z: number; stamp: number; amp: number; stride: number; look?: PersonLook;
+export interface PedDraw { id: number; phase: number; heading: number; x: number; z: number; stamp: number; amp: number; stride: number; short?: number; look?: PersonLook;
   /** poslední gesto hovoru a s kým je postava spojená rukama (záporné = pravou) */
   gesture?: PersonState; link?: number;
   /** rozplynul se těsně u kamery; věci v jeho ruce (i vodítko a sáček v `dogs.ts`) se nekreslí */
@@ -65,6 +67,8 @@ export interface PedDraw { id: number; phase: number; heading: number; x: number
 const TURN_RATE = 7;
 /** nejvýš tolik metrů za snímek se počítá do fáze kroku (přesun na jinou trasu není krok) */
 const MAX_STEP = 0.6;
+/** podíl délky švihu nohou na schodech */
+const STAIR_STEP = 0.55;
 /** sklon deštníku vzad k hlavě (rad; ruka je před hrudí) */
 const UMBRELLA_TILT = -0.32;
 /** koho rozplynula kamera těsně u něj, ten nemá v ruce viset deštník, telefon ani kufr (`PeopleRenderer.nearOf`, z minulého snímku) */
@@ -74,6 +78,13 @@ const UMBRELLA_DIST = 300;
 /** do jaké dálky od kamery se deštník vyhýbá sloupům a lidem, jak často je hledá (s) a kam až se smí naklonit nad druhého (m) */
 const DODGE_DIST = 35, DODGE_EVERY = 0.12, LEAN_ADULT = 0.3, LEAN_CHILD = 0.45;
 
+/** kufr: výška držadla, rozvor koleček (polovina), výška jejich os a poloměr; `out` = o kolik stojí ven od dlaně */
+const LUGGAGE = { handle: 0.885, base: 0.075, axle: 0.06, wheel: 0.052, out: 0.07 } as const;
+/** náklon kufru (rad), při kterém je držadlo `height` m nad zemí a kolečka stojí na ní */
+export function luggageTilt(height: number): number {
+  const { handle, base, axle, wheel } = LUGGAGE, rise = handle - axle, r = Math.hypot(rise, base);
+  return Math.atan2(base, rise) + Math.acos(Math.min(1, Math.max(-1, (height - wheel) / r)));
+}
 /** taška 24 × 30 × 10 cm, držadla v počátku */
 function giftGeometry(): THREE.BufferGeometry {
   const parts = [part(new THREE.BoxGeometry(0.1, 0.3, 0.24), { color: '#ffffff', pos: [0, -0.33, 0] })];
@@ -235,13 +246,18 @@ export class PedRender {
       const fresh = !d || d.id < 0;
       if (!d || d.id < 0) {
         const id = people.add(p.look, p.x, p.y, p.z, p.h, p.state);
-        d = p.draw = { id, heading: p.h, x: p.x, z: p.z, stamp: f, look: p.look, ...walkingGait(p.seed, p.look.arch, p.look.scale, inNarrowSkirt(p.look)) };
+        d = p.draw = { id, heading: p.h, x: p.x, z: p.z, stamp: f, look: p.look, short: 1, ...walkingGait(p.seed, p.look.arch, p.look.scale, inNarrowSkirt(p.look)) };
         this.drawn.push(p);
       } else {
         if (d.look !== p.look) { d.look = p.look; people.setLook(d.id, p.look); ({ stride: d.stride, amp: d.amp } = walkingGait(p.seed, p.look.arch, p.look.scale, inNarrowSkirt(p.look))); }
         // fáze kroku podle ujeté dráhy (bez klouzání chodidel)
         const step = Math.hypot(p.x - d.x, p.z - d.z);
-        if (isGait(p.state)) d.phase = advancePhase(d.phase, Math.min(step, MAX_STEP), p.look.height, d.stride * gaitStride(p.state));
+        // schody jsou hladká rampa a postava má jednu výšku: s krátkým krokem jsou boty u ní
+        const want = p.path?.src.road?.t === 'steps' ? STAIR_STEP : 1;
+        let short = d.short ?? 1, stride = d.stride;
+        if (short !== want) d.short = short = fresh || Math.abs(want - short) < 0.01 ? want : short + (want - short) * Math.min(1, dt * 5);
+        if (short !== 1) stride *= Math.sin(WALK_HIP * d.amp * short) / Math.sin(WALK_HIP * d.amp);
+        if (isGait(p.state)) d.phase = advancePhase(d.phase, Math.min(step, MAX_STEP), p.look.height, stride * gaitStride(p.state));
         const glance = p.startle && p.state === STATE.WALK;
         const h = glance ? p.h + Math.max(-0.75, Math.min(0.75,
           wrapPi(Math.atan2(p.startle!.x - p.x, p.startle!.z - p.z) - p.h))) : p.h;
@@ -261,7 +277,7 @@ export class PedRender {
       const bag = !!p.luggage || BAGS.has(p.look.wear?.bag ?? 'none'), kept = !umbrella && this.keeps(d.canopy, id, p.state, bag, phone || !!p.greeting);
       // čekání s předmětem v ruce = pohled do telefonu, pod deštníkem se kouká před sebe
       people.setState(id, (umbrella || kept) && p.state === STATE.WAIT ? STATE.STAND : p.state);
-      people.setGait(id, d.phase, isGait(p.state) ? d.amp : 0);
+      people.setGait(id, d.phase, isGait(p.state) ? d.amp * (d.short ?? 1) : 0);
       const staff = p.look.wear?.costume === 'mikulas' && !phone && !umbrella && !OFF_FEET.has(p.state) && staffs < this.crosiers.instanceMatrix.count;
       // průvodce zvedá ruku jen za chůze, při výkladu jí gestikuluje
       const hold = (!!p.guide && isGait(p.state)) || phone || umbrella || staff;
@@ -333,10 +349,21 @@ export class PedRender {
       const p = i < singles ? peds[i] : tours[i - singles];
       if (!p.luggage || !p.draw || p.draw.gone) continue;
       const d = p.draw, h = d.heading, fx = Math.sin(h), fz = Math.cos(h);
-      const rx = Math.cos(h), rz = -Math.sin(h), scale = p.look.scale;
-      this.hand.set(p.x + rx * .44 - fx * .2, p.y + Math.sin(d.phase) * .008, p.z + rz * .44 - fz * .2);
-      this.e.set(0, h, 0);
-      this.m.compose(this.hand, this.q.setFromEuler(this.e), this.sc.set(scale, scale, scale));
+      const rx = Math.cos(h), rz = -Math.sin(h), scale = p.look.scale, held = !HANDS_BUSY.has(p.state);
+      const left = this.people.setDrag(d.id, held) === 'left';
+      if (held) {
+        // držadlo v dlani, kufr nakloněný za člověkem na kolečkách
+        this.people.posedHandPoint(d.id, this.hand, left);
+        const out = (left ? 1 : -1) * LUGGAGE.out * scale;
+        this.e.set(luggageTilt((this.hand.y - p.y) / scale), h, 0);
+        this.q.setFromEuler(this.e);
+        this.axis.set(0, LUGGAGE.handle * scale, 0).applyQuaternion(this.q);
+        this.hand.x += rx * out - this.axis.x; this.hand.y -= this.axis.y; this.hand.z += rz * out - this.axis.z;
+      } else {
+        this.hand.set(p.x + rx * .44 - fx * .2, p.y, p.z + rz * .44 - fz * .2);
+        this.q.setFromEuler(this.e.set(0, h, 0));
+      }
+      this.m.compose(this.hand, this.q, this.sc.set(scale, scale, scale));
       this.luggage.setMatrixAt(luggageCount, this.m);
       if (this.luggageOwner[luggageCount] !== p) {
         this.luggageOwner[luggageCount] = p;

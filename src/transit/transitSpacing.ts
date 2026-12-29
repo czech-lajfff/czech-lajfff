@@ -38,13 +38,15 @@ function along(track: Polyline, from: number, n: number, step: number, out: numb
   const { pts, cum } = track, last = cum.length - 1;
   let lo = 0, hi = last;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= from) lo = m; else hi = m; }
-  out.length = 0;
+  // Zápis podle indexu a zkrácení až na konci: `length = 0` zahodí úložiště a `push` ho pak každým přepočtem roste znovu.
+  let m = 0;
   for (let i = 0, s = from; i <= n; i++, s += step) {
     while (lo > 0 && cum[lo] > s) lo--;
     while (lo < last - 1 && cum[lo + 1] < s) lo++;
     const k = (s - cum[lo]) / (cum[lo + 1] - cum[lo] || 1), a = lo * 2;
-    out.push(pts[a] + (pts[a + 2] - pts[a]) * k, pts[a + 1] + (pts[a + 3] - pts[a + 1]) * k);
+    out[m++] = pts[a] + (pts[a + 2] - pts[a]) * k; out[m++] = pts[a + 1] + (pts[a + 3] - pts[a + 1]) * k;
   }
+  if (out.length > m) out.length = m;
   return out;
 }
 
@@ -130,6 +132,13 @@ export class TransitSpacing<T extends Spaced> {
   wall(car: T): { at: number; pace: number } { const f = this.info.get(car); return { at: f?.wall ?? Infinity, pace: f?.pace ?? 0 }; }
   /** stojí za vozem téhož směru, který právě odbavuje? */
   queued(car: T): boolean { const f = this.info.get(car); return !!f?.by && f.behind && f.by.car.dwell > 2; }
+  /** čeká na tento vůz jiný vůz (např. další tramvaj za zastávkou nebo na křížení)? */
+  holding(car: T): boolean {
+    const f = this.info.get(car);
+    if (!f) return false;
+    for (const other of this.list) if (other !== f && other.by === f) return true;
+    return false;
+  }
   /** o kolik metrů má vůz v tomto kroku couvnout; 0 = jede dál podle `hold` */
   backs(car: T, dt: number): number {
     const f = this.info.get(car);

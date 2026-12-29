@@ -85,6 +85,8 @@ export interface LandmarkModel {
   farFlood?: boolean | number | 'street' | 'gable';
   /** o kolik níž než pata modelu začíná světlo reflektorů (m): nízká kašna uprostřed dvora jinak zůstane ve tmě */
   floodDrop?: number;
+  /** sochy Karlova mostu: lucerny ze strany a zespodu, stejný shader jako běžná dávka */
+  statueLamp?: boolean;
   build: (m: Mason, statues: Statues, data?: unknown) => void;
 }
 /** světlá omítka Hradu dostane z reflektorů méně, aby se římsy a šambrány nepřepálily do bíla vedle běžných křídel (floodlight.ts) */

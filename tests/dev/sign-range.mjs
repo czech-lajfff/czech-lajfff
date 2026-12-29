@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const [out = 'test-results/sign-range', quality = 'medium'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -44,7 +45,7 @@ try {
         };
       }, { ...view, d2: d, hour, zoom });
       await waitForBudgetTiles(page);
-      await page.evaluate(() => window.game.waitSim(1));
+      await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
       await page.screenshot({ path: `${out}/${quality}-${scene}-${name}${zoom > 1 ? '-vyrez' : ''}.jpg`, quality: 92, type: 'jpeg' });
     }
     const q = await page.evaluate(({ s, ultra }) => {

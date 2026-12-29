@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const id = 3393811968, pos = [-2276.468, 40.788];
 const browser = await launchBrowser();
@@ -57,7 +58,7 @@ try {
         return Math.hypot(p.x - x, p.z - z) < .55;
       }, pos);
       await page.keyboard.up('KeyW');
-      await page.evaluate(() => window.game.waitSim(.6));
+      await waitForSim(page, .6, Math.max(30_000, (.6) * 6000));
       await reception();
     }
     const from = await outside();
@@ -81,7 +82,7 @@ try {
 
     await page.evaluate(() => { window.game.rig.yaw = 2.1 + Math.PI; });
     await page.keyboard.down('KeyW');
-    await page.evaluate(() => window.game.waitSim(1.5));
+    await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000));
     await page.keyboard.up('KeyW');
     const end = await outside();
     console.log('Po chůzi', end);

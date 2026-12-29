@@ -1,6 +1,7 @@
 // Plošný výpočet nad dlaždicemi města. Spouštět z kořene přes vite-node tests/dev/door-geometry.mjs.
 // Kontroluje statické překážky a ulice. Vstup, otevírací dobu a dodatečný mobiliář ověřuje doors-return.mjs.
-import { knownDoorRoad } from './lib/doorExceptions.mjs';
+import { checkRegression, regressionTiles } from './lib/doorRegression.mjs';
+import { doorExits } from '../../src/interiors/doorExit';
 import { nearestQuarter } from './lib/doorQuarters.mjs';
 import { Attractions, DOORS } from '../../src/attractions/Attractions';
 import { toLocal } from '../../src/geo/proj';
@@ -69,7 +70,9 @@ world.onRequiredTileLoaded(t => {
   collision.setBanks(t.key, banksOf(t.render?.roads));
 });
 let n = 0;
-for (const [tx, tz] of manifest.list) {
+const regression = process.argv.includes('--regression');
+const tilesToLoad = regression ? manifest.list.filter(([x,z]) => regressionTiles.has(tileKey(x,z))) : manifest.list;
+for (const [tx, tz] of process.argv.includes('--reverse') ? [...tilesToLoad].reverse() : tilesToLoad) {
   const m = await new Promise(r => { resolve = r; worker.postMessage({ t: 'tile', tx, tz }); });
   world.apply(m);
   while (world.applying.length)
@@ -121,6 +124,11 @@ function stats(values) {
 }
 if (stable) delete performance.now;
 else console.log('Časy', JSON.stringify({ sidewalkMs: stats(times), stepMs: stats(steps), checkMs: stats(slices), framesPerTile: stats(frames) }));
+if (regression) {
+  const [x,z] = toLocal(...MALL_ENTRANCE);
+  checkRegression(places, collision, world, { x,z });
+  process.exit(0);
+}
 const extra = [];
 const attractions = Object.assign(Object.create(Attractions.prototype), { ctx, deps: { buildings }, ready: (x, z, r) => world.isAreaLoaded(x, z, r) });
 for (const entry of DOORS) {
@@ -188,19 +196,32 @@ for (const baseline of [true, false]) {
     const target = fixed || !from ? { x, z } : { ...from, heightHint: collision.groundAt(from.x, from.z).y };
     const entrance = d === mall && collision.freeSpot(x, z, .45, 3.6);
     if (d === mall && !entrance) throw Error('Chybí průchozí vstup do obchodního centra');
-    const at = entrance ? collision.freeSpot(entrance.x, entrance.z, .45, 6) ?? entrance
+    let at = entrance ? collision.freeSpot(entrance.x, entrance.z, .45, 6) ?? entrance
       : !baseline ? streetExitSpot(collision, target, world, { x, z })
       : target.heightHint === undefined ? target : interiorExitSpot(collision, target);
+    let byWall = false;
+    if (!baseline && !fixed && !entrance && from) {
+      const job = doorExits(collision, world, d, target);
+      let step;
+      do { step = job.next(); } while (!step.done);
+      if (!step.value.length) {
+        console.log('Bez průchodného výstupu', d.tile, d.type, d.seed);
+        bad++; total++; trapped++;
+        continue;
+      }
+      at = step.value[0];
+      byWall = Number.isFinite(at.heading);
+    }
     const onRoad = roads.filter(r => !outsideRoad(at, r.p, r.w / 2));
     const ground = collision.groundAt(at.x, at.z, at.heightHint);
     const wall = collision.inside(at.x, at.z, ground.y + .4) || collision.resolve(at.x, at.z, .35, ground.y).hit;
     const far = Math.hypot(at.x - x, at.z - z) > 3;
     const soffit = collision.soffitAt(at.x, at.z, ground.y);
-    const stuck = !wall && !ground.water && !canWalkAway(at, ground.y, courts, streets);
+    const stuck = !wall && !ground.water && !canWalkAway(at, ground.y, new CellSet(), streets);
     total++;
     const unsafe = wall || far || ground.water || soffit !== undefined || stuck;
     if (onRoad.length || unsafe) {
-      const expected = !unsafe && knownDoorRoad(d, onRoad);
+      const expected = !unsafe && byWall;
       if (expected) known++;
       if (soffit !== undefined) underBridge++;
       if (stuck) trapped++;

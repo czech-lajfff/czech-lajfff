@@ -7,6 +7,7 @@ import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { checkQuality } from '../lib/quality.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const args = process.argv.slice(2), option = (name, or) => args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? or;
 const out = args.find((a) => !a.startsWith('--')) ?? 'test-results/pruvodce', quality = option('quality', 'ultra');
@@ -126,7 +127,7 @@ try {
     console.log(n, 'stav', JSON.stringify(await state()));
     await go();
     console.log(n, 'za zatáčkou', JSON.stringify(await lead(...path[2])));
-    await page.evaluate(() => window.game.waitSim(6));
+    await waitForSim(page, 6, Math.max(30_000, (6) * 6000));
     const end = await state();
     console.log(n, 'výklad', JSON.stringify(end));
     for (const p of end.lide) assert.ok(p.od < 6, `člověk je ${p.od} m od průvodce`);

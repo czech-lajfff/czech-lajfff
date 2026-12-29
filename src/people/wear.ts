@@ -148,6 +148,15 @@ const pattern = (r: Rnd, plain: number): Pattern => { const x = r(); return x < 
 
 /** 0 pod `lo`, 1 nad `hi`, mezi nimi plynule: oblečení se mění s teplotou, ne skokem */
 const ramp = (t: number, lo: number, hi: number): number => Math.max(0, Math.min(1, (t - lo) / (hi - lo)));
+/**
+ * Podíl lidí v rukavicích podle pocitové teploty (odhad). Do mírného mrazu nejvýš 80 % lidí v bundě,
+ * v silném mrazu velká většina a děti skoro všechny; od 5 °C už skoro nikdo.
+ */
+export function gloveShare(t: number, child: boolean): number {
+  const mild = 0.8 * (1 - ramp(t, -4, 5));
+  const frost = 1 - ramp(t, -12, -2);
+  return Math.min(0.99, mild + (child ? 0.18 : 0.1) * frost);
+}
 
 /** Podíl zimně oblečených bez čepice a bez šály (odhad): v mrazu méně, děti a senioři je nosí spíš, pod střechou si je část sundá. */
 export function bareShares(o: Pick<WearInput, 'kind' | 'female' | 't' | 'snow' | 'inside'>, formal = false): { head: number; neck: number } {
@@ -237,7 +246,7 @@ export function chooseWear(o: WearInput): Wear {
   }
   // bez deštníku v dešti: kapuce i místo zimní čepice, z vlastního losu
   if (o.umbrella === false && o.rain > WET && !o.inside && (fabric === 'shell' || fabric === 'puffer') && mulberry32(Math.imul(o.seed ^ 0x2d51a7c3, 0x5f356495))() < HOOD_IN_RAIN) { head = 'hood'; headColor = topColor; }
-  const gloves = outer && own[6] < 0.8 * (1 - ramp(t, -4, 5)) ? pick(hands, KNIT.slice(0, 11)) : null;
+  const gloves = outer && own[6] < gloveShare(t, child) ? pick(hands, KNIT.slice(0, 11)) : null;
   const sunglasses = o.sun && !child && o.rain < 0.1 && o.snow < 0.05 && own[7] < ramp(t, 14, 25) * (senior ? 0.14 : why === 'tourist' ? 0.42 : 0.28);
 
   let bag: Bag | null = null;

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/hacking-lamps';
 mkdirSync(out, { recursive: true });
@@ -58,7 +59,7 @@ try {
   assert.ok(!setUp.error, setUp.error);
   await page.waitForFunction(() => window.game.world.missingAround(window.game.player.pos.x, window.game.player.pos.z).missing === 0, null, { timeout: 60_000 * T });
   await page.waitForFunction(() => window.game.city.lamps.on.value > 0.5, null, { timeout: 20_000 * T });
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   await page.screenshot({ path: `${out}/pred.png` });
   const mapRevision = await page.evaluate(() => window.game.city.lamps.light.revision);
 

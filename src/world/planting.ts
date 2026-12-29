@@ -14,6 +14,18 @@ import { gardenCrowns } from './castle/gardenDistance';
 import { JIRSKA_YEW, JIRSKA_YEW_ROOM } from './castle/jirska';
 import { CUT_SLOPES } from './lawns';
 
+const MORAN_PARK = 3366627;
+// Středy viditelných korun na západním okraji podle ortofota, výšky odhadem.
+const MORAN_TREES: readonly [x: number, z: number, height: number][] = [
+  [-153, 1351, 13],
+  [-155, 1368, 15],
+  [-156, 1377, 14],
+  [-157, 1387, 15],
+  [-157, 1398, 14],
+  [-158, 1407, 14],
+  [-158, 1417, 16],
+  [-162, 1440, 15],
+];
 /**
  * Malé stříhané stromy, jejichž druh v mapě chybí. Maiselova synagoga: koruna nad plotem a nad lucernami podle fotografií
  * na Commons („Maisel Synagogue after the Last Reconstruction“, „Synagogue Maisel Prague 1“). [x, z]
@@ -196,7 +208,10 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
     const x = t.trees[i], z = t.trees[i + 1], green = parks.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inArea(x, z, a));
     const place: Place = nearWater(x, z) ? 'water' : green ? 'park' : 'street';
     const clipped = CLIPPED.some(([cx, cz]) => Math.abs(cx - x) < 0.3 && Math.abs(cz - z) < 0.3), wild = kindAt(t.treeInfo[i], place, x, z, rnd(), rnd());
-    const kind = clipped ? KIND.kulovity : wild, shape = TREE_SHAPE[TREE_KINDS[kind]];
+    // OSM 14270712678 je listnáč, na fotografii je vidět převislá koruna.
+    const willow = t.tx === -1 && t.tz === 2 && t.treeInfo[i] === BROAD &&
+      Math.abs(x + 87.8) < 0.3 && Math.abs(z - 1205.5) < 0.3;
+    const kind = clipped ? KIND.kulovity : willow ? KIND.vrba : wild, shape = TREE_SHAPE[TREE_KINDS[kind]];
     const room = !clipped && x > OLD_TOWN[0] && z > OLD_TOWN[1] && x < OLD_TOWN[2] && z < OLD_TOWN[3] ? facadeGap(t, x, z, 8) : Infinity;
     const osm = t.treeInfo[i + 1];
     const naturalHeight = osm >= 2 || (osm > 0 && kind === KIND.ker) ? Math.min(osm, shape.height * 1.8) : clipped ? 5 + rnd() * 0.5 : shape.height * (shape.height < 8 ? 1 : SIZE[place]) * (0.85 + rnd() * 0.3);
@@ -260,6 +275,14 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
       if (!sunk(x,z)) put(x,z,KIND[kind],h,false,room,own);
     }
   }
+  const moran = t.tx === -1 && t.tz === 2 ? parks.filter(({ a }) => a.id === MORAN_PARK && a.k === 'park') : [];
+  const moranTrees = moran.length ? MORAN_TREES.filter(([x, z]) =>
+    moran.some(({ a }) => inArea(x, z, a)) && !mask.blocked(x, z) && !sunk(x, z) && !isWater(x, z) &&
+    !t.trees.some((px, i) => i % 2 === 0 && Math.hypot(x - px, z - t.trees[i+1]) < 4)) : [];
+  if (moranTrees.length) {
+    const own = mulberry32(MORAN_PARK);
+    for (const [x, z, h] of moranTrees) put(x, z, KIND.lipa, h, false, Infinity, own);
+  }
   // křoví na svazích patří k pevným: řídké by nechalo stráň holou
   const fixed = infos.length / 3;
   const spots: [number, number, number, number][] = [];
@@ -289,6 +312,7 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
     const [x, z, kind, h] = spots[i];
     const shape = TREE_SHAPE[TREE_KINDS[kind]], s = h / shape.height;
     const omit = inViewClearing(x, z) || inStrakaParterre(x, z) || sunk(x, z) || inTileSpill(t.tx, t.tz, x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
+      || moranTrees.some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 4)
       || play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inArea(x, z, a));
     if (omit) clearings.push(i);
     put(x, z, kind, h, omit);

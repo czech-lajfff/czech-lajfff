@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { checkRenderer, describe, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const parts = (process.argv[2] ?? 'zaklad,ulicky,ultra').split(',');
 const b = await launchBrowser();
@@ -45,7 +46,7 @@ try {
     await open(); await checkRenderer(p);
     await p.evaluate(() => { const g = window.game, t = g.landmarks.market.tree; g.time.setDate(2026, 12, 22); g.time.seconds = 14 * 3600; g.player.spawn(t.x + 6, t.z + 14, 0); });
     await p.waitForFunction(() => { const g = window.game, t = g.landmarks.market.tree; return g.world.isAreaLoaded(t.x, t.z, 150) && !g.world.pendingApply; });
-    await p.evaluate(() => window.game.waitSim(1));
+    await waitForSim(p, 1, Math.max(30_000, (1) * 6000));
     const full = await p.evaluate(() => window.game.landmarks.cameraStalls().map(({ x, y, z, heading }) => ({ x, y, z, heading })));
     // krok po kroku přes kolize města: před pultem jednoho stánku k pultu dalšího v téže řadě
     const rows = await p.evaluate((stalls) => {
@@ -106,7 +107,7 @@ try {
       g.player.spawn(x, z, 0); g.rig.yaw = Math.atan2(s.x - x, s.z - z); g.rig.pitch = 0.1;
     }, [stalls[i], side, front]);
     await p.keyboard.down('KeyW');
-    await p.evaluate((s) => window.game.waitSim(s), seconds);
+    await waitForSim(p, seconds, Math.max(30_000, (seconds) * 6000));
     await p.keyboard.up('KeyW');
     return local(i);
   };
@@ -136,7 +137,7 @@ try {
     g.player.spawn(t.x + 4, t.z, 0); g.rig.yaw = -Math.PI / 2;
     return { x: t.x, z: t.z };
   });
-  await p.keyboard.down('KeyW'); await p.evaluate(() => window.game.waitSim(4)); await p.keyboard.up('KeyW');
+  await p.keyboard.down('KeyW'); await waitForSim(p, 4, Math.max(30_000, (4) * 6000)); await p.keyboard.up('KeyW');
   const reach = await p.evaluate((t) => Math.hypot(window.game.player.pos.x - t.x, window.game.player.pos.z - t.z), trunk);
   console.log('ke kmeni:', reach);
   assert.ok(reach > 0.4 && reach < 1.2, 'kmen drží');
@@ -144,7 +145,7 @@ try {
   // fronta stojí před pultem mimo stánek a chodci kolem trhu se dál hýbou
   await p.evaluate((s) => { const g = window.game; g.time.setDate(2026, 12, 22); g.time.seconds = 14 * 3600; g.player.spawn(s.x - 8, s.z + 3, 0); }, stalls[0]);
   await p.waitForFunction(() => window.game.queues.members.length > 0);
-  await p.evaluate(() => window.game.waitSim(10));
+  await waitForSim(p, 10, Math.max(30_000, (10) * 6000));
   const life = await p.evaluate(async (stalls) => {
     const g = window.game, near = (x, z) => stalls.some((s) => Math.hypot(x - s.x, z - s.z) < 25);
     const queue = g.queues.members.map((m) => ({ x: m.x, z: m.z }));
@@ -163,7 +164,7 @@ try {
   const season = async (month) => {
     await p.evaluate((m) => { const g = window.game; g.time.setDate(2026, m, 21); g.time.seconds = 12 * 3600; }, month);
     await p.waitForFunction((on) => window.game.landmarks.market.shown() === on, month === 12);
-    await p.evaluate(() => window.game.waitSim(0.5));
+    await waitForSim(p, 0.5, Math.max(30_000, (0.5) * 6000));
   };
   await season(6);
   const summer = await walk(4, 0, 2.5, 1.2);
@@ -204,7 +205,7 @@ try {
   assert.ok(crowd.seen > 0 && crowd.hits <= crowd.seen * 0.05, 'chodci stánky obcházejí');
   await p.evaluate(() => { const g = window.game; g.setSettings({ ...g.settings, quality: 'high', ultraEffects: false }); });
   await p.waitForFunction(() => window.game.landmarks.market.ultra === null);
-  await p.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(p, 0.5, Math.max(30_000, (0.5) * 6000));
   const gone = await walk(17, 0, 3.4, 2);
   console.log('vysoká, stánek v uličce:', gone);
   assert.ok(gone.front > 1.1 && gone.front < 1.7, 'ulička stojí i mimo Ultra');

@@ -7,6 +7,7 @@ import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
+import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2]?.startsWith('--') ? undefined : process.argv[2], lossOnly = process.argv.includes('--jen=ztrata'), sceneryOnly = process.argv.includes('--jen=pamatky'), vehiclesOnly = process.argv.includes('--jen=vozidla'), results = [];
 if (out) mkdirSync(out, { recursive: true });
@@ -53,9 +54,16 @@ const scenery = () => page.evaluate(() => {
 const travel = async (x, z, seconds = 3) => {
   await page.evaluate(async ([x, z]) => { const g = window.game; g.player.spawn(x, z, 0); while (!g.world.isAreaLoaded(x, z, 250)) await new Promise((r) => setTimeout(r, 100)); }, [x, z]);
   await waitForUltra(page, { timeoutMs: 180_000 * T });
-  await page.evaluate((s) => window.game.waitSim(s), seconds);
+  await waitForSim(page, seconds, Math.max(30_000, (seconds) * 6000));
 };
-const quality = (q) => page.evaluate(async (q) => { const g = window.game; g.setSettings({ ...g.settings, quality: q, ultraEffects: q === 'ultra' }); await g.view.ready; await g.waitSim(1); }, q);
+const quality = async (q) => {
+  await page.evaluate((q) => { const g = window.game; g.setSettings({ ...g.settings, quality: q, ultraEffects: q === 'ultra' }); }, q);
+  await runInPage(page, ({ id }) => {
+    window.__pageJob.start(id);
+    window.game.view.ready.then(() => window.__pageJob.ok(id, true), (error) => window.__pageJob.fail(id, error));
+  }, undefined, 180_000 * T);
+  await waitForSim(page, 1, 60_000 * T);
+};
 const shot = async (name) => { if (out) await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 92, timeout: 120_000 }); };
 
 try {
@@ -107,7 +115,7 @@ try {
     await shot('stredni');
     await quality('ultra');
     await page.waitForFunction(() => window.game.scene.getObjectByName('ultra-cars'), null, { timeout: 60_000 * T });
-    await page.evaluate(() => window.game.waitSim(1));
+    await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
     const again = await state();
     check('po návratu do Ultra se auta kreslí dál', again.shown['ultra-cars'] > 3 && again.held.length === 0 && !again.error, again);
     await shot('ultra-znovu');
@@ -128,7 +136,7 @@ try {
   check('po obnovení stránky simulace pokračuje z uložení', await page.evaluate(() => window.game.started && window.game.economy.money === 777), await page.evaluate(() => window.game.settings.quality));
   await quality('ultra');
   await waitForUltra(page, { timeoutMs: 180_000 * T });
-  await page.evaluate(() => window.game.waitSim(2));
+  await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
   const after = await state();
   check('Ultra po obnovení naběhne', after.shown['ultra-cars'] !== undefined && !after.error && errors.length === 0, { ...after, errors: errors.slice(0, 4) });
   await shot('po-obnoveni');

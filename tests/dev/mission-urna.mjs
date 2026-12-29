@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = resolve(process.env.URNA_SHOT_DIR ?? 'test-results/mission-urna');
 mkdirSync(out, { recursive: true });
@@ -135,7 +136,7 @@ try {
   await setPosition(4.35, -2.15);
   await pressE();
   assert.equal(await page.evaluate(() => window.game.urnaExercise.state.checked.length), 2);
-  await page.evaluate(() => window.game.waitSim(9));
+  await waitForSim(page, 9, Math.max(30_000, (9) * 6000));
   assert.equal(await page.evaluate(() => window.game.urnaExercise.volunteerAtHandover), true);
   assert.equal(await page.evaluate(() => window.game.urnaExercise.state.phase), 'inside');
 

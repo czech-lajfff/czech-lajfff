@@ -79,16 +79,36 @@ export function embankmentField(river: Pick<AreaRec, 'p' | 'holes'>, tiles: Map<
   return quayField(walls, bareShore(river), level, s => !ends.has(s) && crowned.get(s)!, 10, s => crowned.get(s) ? (ends.has(s) ? 1.5 : 3) : 0);
 }
 export interface Quays { river?: AreaRec; tiles: Map<string, Span[]>; crown: Crown; /** výška ulice hned za korunou, −∞ = nízko nebo daleko */ street: Crown }
+/** Rovná plynulá rampa Novotného lávky od Karlova mostu (z = 146, +1,45 m) ke Smetanovu muzeu (z = 198, +3,50 m). */
+const lavkaCrownY = (z: number) => 1.45 + Math.max(0, Math.min(1, (z - 146) / 52)) * 2.05;
+const isLavka = (x: number, z: number) => x > -616 && x < -594 && z >= 138 && z < 199;
 /** Zdi a jejich koruna; zároveň srovná ulici za nimi, proto patří před vytvoření světa (main.ts). */
 export function fitQuays(data: TerrainData, water: AreaRec[], bridges: readonly { id?: number; p: ArrayLike<number>; w: number }[] = [], marks: readonly number[] = []): Quays {
   const river = water.find(w => w.id === 19221); // OSM relace Vltavy včetně břehů ostrovů.
   const tiles = river ? quayTiles(river) : new Map<string, Span[]>(), walls = [...tiles.values()].flat();
   const under = underWalk(data, walls, bridges.find(b => b.id === LOW_WALK)?.p);
+  const capLavka = () => data.heights.forEach((y, k) => {
+    const x = data.x0 + k % data.nx * data.cell, z = data.z0 + Math.floor(k / data.nx) * data.cell;
+    const cap = lavkaCrownY(z) - 0.2;
+    if (y > cap && x >= -612 && x <= -598 && z >= 148 && z <= 192) data.heights[k] = cap;
+  });
+  // U Novotného lávky (šířka 8–11 m) srovnáme uzly DMR uvnitř poloostrova pod společnou rampu koruny, aby nikde neprostupovala tráva.
+  capLavka();
   const before = { ...data, heights: data.heights.slice() }, land = (x: number, z: number) => sampleHeight(before, x, z);
   const nearBridge = bridges.map(({ p, w }) => withinOf(p, w / 2 + 12));
   liftQuayStreet(data, walls, under(quayCrown(walls, land)), (x, z) => nearBridge.some(near => near(x, z)), (x, z) => pointInRing(x, z, river!.p), river ? bareShore(river) : []);
+  capLavka();
   const plain = quayCrown(walls, land, (x, z) => sampleHeight(data, x, z)), street = streetWall(marks);
-  return { river, tiles, crown: under((s, width) => Math.max(plain(s, width), street(s, width))), street };
+  const lavkaSpans = walls.filter(({ a, b }) => isLavka((a.x + b.x) / 2, (a.z + b.z) / 2));
+  const lavkaOf = (s: number): number | undefined => {
+    for (const { a, b } of lavkaSpans) {
+      if (s >= a.s - 0.05 && s <= b.s + 0.05) {
+        const t = Math.max(0, Math.min(1, (s - a.s) / ((b.s - a.s) || 1)));
+        return lavkaCrownY(a.z + (b.z - a.z) * t) - CROWN_ABOVE;
+      }
+    }
+  };
+  return { river, tiles, crown: under((s, width) => { const lv = !width ? lavkaOf(s) : undefined; return lv !== undefined ? lv : Math.max(plain(s, width), street(s, width)); }), street };
 }
 /** Je bod blíž než `r` k lomené čáře? Obálka čáry vyřadí vzdálené body bez počítání po úsecích. */
 function withinOf(p: ArrayLike<number>, r: number): (x: number, z: number) => boolean {
@@ -154,7 +174,7 @@ export function openEdges(walls: Iterable<Span>, crowned: (s: Span) => boolean):
   return edges;
 }
 export const bareShore = (river: Pick<AreaRec, 'p' | 'holes'>) =>
-  [shoreSpans(river.p, (x, z) => !quayed(x, z, selected)), ...(river.holes ?? []).map(p => shoreSpans(p, (x, z) => !reinforced(x, z)))]
+  [shoreSpans(river.p, (x, z) => !quayed(x, z, selected) && !(x >= -595.5 && x <= -585.5 && z >= 191.5 && z <= 196)), ...(river.holes ?? []).map(p => shoreSpans(p, (x, z) => !reinforced(x, z)))]
     .flatMap(t => [...t.values()].flat());
 
 type P = [number, number, number];
@@ -244,7 +264,8 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       const y = ground(d);
       if (y >= crown(v.s) - DIP) { back = d; land = y; break; }
     }
-    const backY = Math.max(level + 1.35, Math.max(land, road) + CROWN_ABOVE), top = Math.max(level + 1.35, crown(v.s, width) + CROWN_ABOVE);
+    const top = Math.max(level + 1.35, crown(v.s, width) + CROWN_ABOVE);
+    const backY = !width && isLavka(v.x, v.z) ? Math.max(level + 1.35, lavkaCrownY(v.z + v.nz * back)) : Math.max(level + 1.35, Math.max(land, road) + CROWN_ABOVE);
     // zeď končí těsně pod vozovkou, která na ni navazuje
     const deck = col.bridges.deckAt(v.x + v.nx * profile.front, v.z + v.nz * profile.front), full = smichov ? top + (smichov.crown - top) * smichov.blend : top + rise;
     return { base: level - .6, level, back, backY, y: deck !== null && Math.abs(deck - full) < 0.8 ? Math.min(full, deck - 0.1) : full };
@@ -262,7 +283,15 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       if (gap > .6) walls.push({ ax: l[0], az: l[2], bx: r[0], bz: r[2], base: Math.min(a, b) - .3, top: Math.min(l[1], r[1]) - .05, id: -1 });
     }
   };
-  for (const span of spans) {
+  for (const rawSpan of spans) {
+    const smx = (rawSpan.a.x + rawSpan.b.x) / 2, smz = (rawSpan.a.z + rawSpan.b.z) / 2;
+    const fixEast = !rawSpan.width && isLavka(smx, smz) && rawSpan.a.z > rawSpan.b.z + 1 && smx > -608;
+    const span = fixEast ? (() => {
+      const len = Math.hypot(rawSpan.b.x - rawSpan.a.x, rawSpan.b.z - rawSpan.a.z) || 1;
+      let nx = (rawSpan.b.z - rawSpan.a.z) / len, nz = -(rawSpan.b.x - rawSpan.a.x) / len;
+      if (nx > 0) { nx = -nx; nz = -nz; }
+      return { ...rawSpan, a: { ...rawSpan.a, nx, nz }, b: { ...rawSpan.b, nx, nz } };
+    })() : rawSpan;
     const w = span.width ?? 0, profileA = quayProfile(span.a, w), profileB = quayProfile(span.b, w);
     const A = section(span.a, profileA, w), B = section(span.b, profileB, w);
     const wallA = A.y, wallB = B.y;
@@ -327,7 +356,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
           quad(top, cap, idx, top.flatMap(joints));
           floor([p, s, o]); floor([p, o, q]);
         }
-        cheek(cross(l)[1], cross(r)[1]);
+        if (!(!span.width && isLavka(mx, mz))) cheek(cross(l)[1], cross(r)[1]);
       }
     };
     // V napojení mostovky nesmí stát madlo přes vozovku ani pochozí pás prorůstat nájezdem.
@@ -347,7 +376,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       continue;
     }
     lay(0, 1);
-    const edge = edges.get(span);
+    const edge = edges.get(rawSpan);
     if (edge?.a) cheek(...cross(0));
     if (edge?.b) cheek(...cross(1));
     if (room < HEADROOM) continue;
@@ -461,6 +490,7 @@ export class Embankments {
       load: () => loadLate(() => import('./ultra/quay')).then((m) => m.loadQuay(() => this.makeMaterial(), this.chunks.values().next().value?.mesh.geometry, scene)),
       apply: (kit) => this.use(kit),
       remove: () => this.use(null),
+      unload: (kit) => { this.use(null); kit.mat.dispose(); void loadLate(() => import('./ultra/ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy nábřeží se nepodařilo uvolnit.', error); }); },
     });
     const gates = col.bridges.quayGates ?? [], frames = gateFrames(tiles.values(), gates);
     const around = (key: string) => {

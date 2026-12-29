@@ -144,3 +144,12 @@ describe('zábradlí přístavní cesty', () => {
     expect(portWaterSide({ ...seg, ax: 10, bx: 0 }, -1, water)).toBe(true);
   });
 });
+
+describe('zábradlí neprorůstá pruhem vyšší desky', () => {
+  const low: DeckSeg = { ax: 0, az: 0, bx: 10, bz: 0, ha: 5, hb: 5, hw: 4, way: 1 };
+  const over = (h: number): DeckSeg => ({ ax: 0, az: 2, bx: 10, bz: 2, ha: h, hb: h, hw: 5, way: 2 });
+  const cut = (h: number, asphalt: number) => ([1, -1] as const).map((side) => outerEdge(low, side, () => [low, over(h)], () => asphalt)).filter((e) => e.length).length;
+  it('deska o 0,8 m výš hranu uvnitř své vozovky zakryje', () => expect(cut(5.8, 3)).toBe(1));
+  it('nad chodníkem vyšší desky zábradlí zůstane', () => expect(cut(5.8, 1)).toBe(2));
+  it('deska o dva metry výš ji nechá být', () => expect(cut(7, 3)).toBe(2));
+});

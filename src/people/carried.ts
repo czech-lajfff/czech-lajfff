@@ -42,8 +42,11 @@ export function extraTexel(arch: number, palette: readonly number[], wear: Wear 
   return [wear?.bagColor ?? 0, wear?.headColor ?? 0, mark, (kind === CLOTH.TRUNKS ? TRUNKS_CODE : kind) + 8 * (bag && hasBag(wear) ? BAGS[wear!.bag!]! : 0) + 32 * headKind(arch, wear)];
 }
 
+/** nese druhá barva ve čtvrtém texelu rukavice? Jen bez kresleného vzoru a plavek; CPU podoba `glovesDrawn` */
+export const glovesDrawn = (code: number): boolean => code < TRUNKS_CODE && code % 8 === 0;
 /** GLSL: má postava s druhy `kinds` díl navíc `part`? */
 export const EXTRA_GLSL = /* glsl */ `
+bool glovesDrawn(int code) { return code < ${TRUNKS_CODE} && code % 8 == 0; }
 bool extraShown(int part, int kinds) { return part < ${EXTRA.CAP} ? (kinds / 8) % 4 == part - ${EXTRA.BACKPACK - 1} : kinds / 32 == part - ${EXTRA.CAP - 1}; }
 `;
 /** GLSL: podíl druhé barvy vzoru `down` metrů × velikost těla pod ramenem; míry jako `WEAR_COLOR` v ultraMaterials.ts, tenčí než bod obrazu splyne do průměru */

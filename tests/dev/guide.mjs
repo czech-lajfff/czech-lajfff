@@ -3,6 +3,7 @@ import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser({ longRun: true });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 }, locale: 'cs-CZ' });
@@ -16,7 +17,7 @@ const timeout = 60_000 * T;
 const wait = (fn, arg) => page.waitForFunction(fn, arg, { timeout });
 const click = a => page.locator(`#phone button[data-a="${a}"]`).click({ timeout });
 const press = code => page.evaluate(code => window.game.input.press(code), code);
-const frame = s => page.evaluate(s => window.game.waitSim(s), s);
+const frame = s => waitForSim(page, s, Math.max(30_000, s * 6000));
 const read = () => page.evaluate(() => {
   const g = window.game;
   return { m: g.guide.mission, tourists: g.guide.group.size, money: g.economy.money, line: g.missions.panel() };

@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const shot = process.env.SHOT_PATH ?? 'test-results/vehicle-dynamics/turn-brake.png';
 mkdirSync(dirname(shot), { recursive: true });
@@ -59,7 +60,8 @@ try {
 
   // Touch controls expose an analog virtual key.
   const beforeTouch = await page.evaluate(() => window.__dynamicsFire.speed);
-  await page.evaluate(async () => { window.game.input.setVirtual('KeyW', 0.35); await window.game.waitSim(0.35); });
+  await page.evaluate(() => { window.game.input.setVirtual('KeyW', 0.35); });
+    await waitForSim(page, 0.35, Math.max(30_000, (0.35) * 6000));
   const afterTouch = await page.evaluate(() => window.__dynamicsFire.speed);
   await page.evaluate(() => window.game.input.setVirtual('KeyW', 0));
   assert.ok(afterTouch > beforeTouch + 0.04, `Touch throttle did not respond: ${beforeTouch} → ${afterTouch}`);
@@ -67,7 +69,7 @@ try {
   // The physical keyboard key remains a full, smooth input.
   const beforeKey = await page.evaluate(() => window.__dynamicsFire.speed);
   await page.keyboard.down('KeyW');
-  await page.evaluate(() => window.game.waitSim(0.35));
+  await waitForSim(page, 0.35, Math.max(30_000, (0.35) * 6000) * T);
   await page.keyboard.up('KeyW');
   const afterKey = await page.evaluate(() => window.__dynamicsFire.speed);
   assert.ok(afterKey > beforeKey + 0.08, `Keyboard throttle did not accelerate: ${beforeKey} → ${afterKey}`);

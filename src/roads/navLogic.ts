@@ -1,6 +1,6 @@
 // Logika GPS navigace bez three.js: manévry z trasy, projekce polohy na trasu a hlasové pokyny (cs/en).
 import { tIn, getLanguage, type Lang } from '../i18n';
-import { formatNumber } from '../i18n/core';
+import { formatDistance as formatSharedDistance, formatNumber } from '../i18n/core';
 
 export type TurnType = 'straight' | 'slight_left' | 'slight_right' | 'left' | 'right' | 'sharp_left' | 'sharp_right' | 'uturn' | 'arrive';
 
@@ -101,10 +101,11 @@ export function roundDistance(d: number): number {
   return Math.round(d / 500) * 500;
 }
 
-/** vzdálenost na displeji (zaokrouhleno na 10 m): „350 m“, „2,3 km“ (en „2.3 km“) */
+/** vzdálenost na displeji (zaokrouhleno na 10 m): „350 m“, „2,3 km“ (en „2.3 km“); mezera před jednotkou je nedělitelná */
 export function formatDistance(d: number, lang: Lang = getLanguage()): string {
-  if (d >= 1000) return `${formatNumber(d / 1000, lang, 1, d < 10000 ? 1 : 0)} km`;
-  return `${Math.max(0, Math.round(d / 10) * 10)} m`;
+  // kilometry až od surového kilometru: 995 m se zaokrouhlí na 1000 m, ne na 1,0 km
+  if (d >= 1000) return formatSharedDistance(d, lang);
+  return `${Math.max(0, Math.round(d / 10) * 10)}\u00a0m`;
 }
 
 /**

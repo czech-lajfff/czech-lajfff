@@ -7,6 +7,7 @@ import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const motion = process.argv.includes('--motion');
@@ -48,11 +49,11 @@ try {
     const g = window.game;
     return g.world.isAreaLoaded(x, z, 180) && !g.world.pendingApply && !g.terrain.uploading;
   }, start, { timeout: 180_000 * T });
-  await page.evaluate(async () => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
   if (baseline) {
     // Hide the course system to produce the unmodified shot from the exact same camera and clock.
     await page.evaluate(() => window.game.running.setGraph(null));
-    await page.evaluate(async () => window.game.waitSim(0.25));
+    await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
     await page.screenshot({ path: `${out}/pred-stromovkou.png` });
     assert.deepEqual(errors, []);
     console.log('✓ Snímek před změnou: Stromovka bez běžecké trasy');
@@ -135,7 +136,7 @@ try {
       g.rig.targetDistance = 11; g.rig.distance = 11; g.rig.height = 1.1;
       g.rig.target.copy(g.player.pos); g.rig.snap();
     });
-    await page.evaluate(async () => window.game.waitSim(0.4));
+    await waitForSim(page, 0.4, Math.max(30_000, (0.4) * 6000));
     assert.equal(await page.evaluate(() => window.game.sport.serialize().routeTimes.stromovka), result.time);
     assert.equal(await page.evaluate(() => window.game.sport.serialize().routeGhosts.stromovka.splits.length), 2);
     await page.waitForFunction(() => window.game.offerKeys.e, null, { timeout: 30_000 * T });
@@ -143,7 +144,7 @@ try {
     await page.waitForFunction(() => window.game.running.active, null, { timeout: 20_000 * T });
     const trainingBefore = await page.evaluate(() => ({ fitness: window.game.player.skills.fitness, energy: window.game.energy.level }));
     await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW');
-    try { await page.evaluate(async () => window.game.waitSim(2)); }
+    try { await waitForSim(page, 2, Math.max(30_000, (2) * 6000)); }
     finally { await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft'); }
     const trainingAfter = await page.evaluate(() => ({ fitness: window.game.player.skills.fitness, energy: window.game.energy.level }));
     assert.ok(trainingAfter.fitness > trainingBefore.fitness, 'ordinary running distance trains fitness once');
@@ -184,7 +185,7 @@ try {
     assert.ok(renderUsage.ghostCalls <= 1, `ghost draw calls: ${renderUsage.ghostCalls}`);
     assert.ok(renderUsage.calls <= 150 && renderUsage.triangles <= 400_000, `active run render budget: ${JSON.stringify(renderUsage)}`);
     await page.waitForFunction(() => document.querySelector('#hud-notify')?.childElementCount === 0, null, { timeout: 20_000 * T });
-    await page.evaluate(async () => window.game.waitSim(0.3));
+    await waitForSim(page, 0.3, Math.max(30_000, (0.3) * 6000));
     await page.evaluate(() => { const w = window.game.city.weather; w.force('clear', 999, true); w.temp = 20; w.wet = 0; w.snowCover = 0; });
     await page.screenshot({ path: `${out}/po-stromovce.png` });
 

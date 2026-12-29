@@ -55,6 +55,7 @@ import { tomas } from './tomas';
 import { powderTower } from './powderTower';
 import { rudolfinum } from './rudolfinum';
 import { klementinum } from './klementinum';
+import { clamGallas } from './clamGallas';
 import { salvator } from './salvator';
 import { jubileeSynagogue } from './jubileeSynagogue';
 import { spanishSynagogue } from './spanishSynagogue';
@@ -556,6 +557,7 @@ export const TOWER_MODELS: Record<string, (k: TowerKit) => void> = {
   estatesTheatre,
   municipalHouse,
   klementinum,
+  clamGallas,
   salvator,
   strahovMonastery,
   belvedere, singingFountain, svJiri: svJiriFountain, kohlFountain, castleWell, holyCrossSaints, courtyardGate,

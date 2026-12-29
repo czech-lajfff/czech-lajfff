@@ -8,6 +8,7 @@ import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
 import { waitForBudgetTiles } from '../lib/budgetTiles.mjs';
 import { iprRidges } from '../lib/ipr-ridges.mjs';
 import { installIprLodProbe } from './lib/ipr-lod-block.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const opt = k => process.argv.find(s => s.startsWith('--' + k + '='))?.slice(k.length + 3);
 const read = path => JSON.parse(readFileSync(path));
@@ -286,7 +287,7 @@ async function visits(page, until, spawn, entrances) {
     const start = [[597,-315], [591,-310], [606,-320]][i];
     await spawn(...start);
     await approach([door.x, door.z], true);
-    await page.evaluate(() => window.game.waitSim(.35));
+    await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
     const at = await position();
     const distance = Math.hypot(at.x-door.x, at.z-door.z);
     console.log(door.id, at, distance);
@@ -316,7 +317,7 @@ async function visits(page, until, spawn, entrances) {
       }, at);
       await page.keyboard.down('KeyW');
       try {
-        await page.evaluate(() => window.game.waitSim(2));
+        await waitForSim(page, 2, Math.max(30_000, (2) * 6000));
         after = await position();
       } finally {
         await page.keyboard.up('KeyW');

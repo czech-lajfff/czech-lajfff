@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser, checkRenderer, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { fullShot, setBlind } from '../lib/blind-run.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const browser = await launchBrowser({ longRun: true });
 try {
@@ -13,7 +14,7 @@ try {
     await startGame(page, { buttonTimeout: 240000 * T });
     await page.waitForFunction(() => window.game.started && window.game.roads.graph, null, { timeout: 120000 * T });
     await setBlind(page, true);
-    await page.evaluate(() => window.game.waitSim(0.5));
+    await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000));
   };
   const load = async save => {
     // Odchod ze stránky může uložit ještě jednou. Před startem vrátíme právě zkoušený zápis.

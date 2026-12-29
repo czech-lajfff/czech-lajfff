@@ -11,6 +11,7 @@ import { TOWERS } from '../../src/world/landmarkRules';
 import { modelBox, ultraBox } from '../../src/world/modelBox';
 import { TOWER_MODELS, TowerKit } from '../../src/world/towerModels';
 import { stoneMaterial } from '../../src/world/ultra/landmarks/stone';
+import { STATUE_LAMP } from '../../src/world/floodlight';
 import { surfaceUniforms } from '../../src/world/surfaceWeather';
 import { KIND, Mason, STAINED_ROUGH, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
 import { MODELS } from '../../src/world/ultra/landmarks/models';
@@ -149,6 +150,30 @@ describe('podrobné památky Ultra', () => {
     // odraz zdí dvora v nádrži: každý nahrazený kus se v shaderu našel
     expect(sh.fragmentShader).toContain('mix(reflectedLight.indirectSpecular, mirrorWall');
     expect(sh.vertexShader).toContain('atan(modelMatrix[0].z, modelMatrix[0].x)');
+  });
+  it('sochy Karlova mostu v Ultra chytí lucernu jen v noci, ostatní kámen ne', () => {
+    const tex = { color: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), detail: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), means: [] };
+    const compile = (statue: boolean) => {
+      const sh = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      stoneMaterial(tex, 0, 0, 0, statue).material.onBeforeCompile(sh as never, null as never);
+      return sh;
+    };
+    const night = compile(true);
+    expect(night.fragmentShader).toContain('statueLampGlow(diffuseColor.rgb, vStoneN, vStoneP.xz)');
+    expect(night.fragmentShader).toContain('vec3 statueLampGlow(');
+    expect(night.fragmentShader).toContain('#include <emissivemap_fragment>');
+    expect(night.fragmentShader).toContain('float stoneLamp = 1.0;');
+    expect(night.fragmentShader).toMatch(/(^|\n)#define LAMP_FETCH/);
+    expect(night.fragmentShader).toMatch(/#if defined\(NIGHT_ON\)[\s\S]*vec3 statueLampGlow\([\s\S]*#endif/);
+    expect(night.fragmentShader).toContain(`vec3(${STATUE_LAMP.floor.toFixed(2)}, ${(STATUE_LAMP.floor * 0.82).toFixed(2)}, ${(STATUE_LAMP.floor * 0.62).toFixed(2)})`);
+    const day = night.fragmentShader.split('#if defined(NIGHT_ON) || !defined(NIGHT_VARIANT)').map((part, i) => (i ? part.slice(part.lastIndexOf('#endif') + 6) : part)).join('');
+    expect(day).not.toMatch(/statueLamp|lampAt/);
+    expect(compile(false).fragmentShader).not.toContain('statueLampGlow');
+    expect(MODELS['charles:1326714464'].statueLamp).toBe(true);
+    expect(MODELS.charlesBridge.statueLamp).toBeFalsy();
+    expect(stoneMaterial(tex, 0, 0, 0, true).material.customProgramCacheKey()).toContain('ultra-landmark-statue');
+    expect(stoneMaterial(tex).material.customProgramCacheKey()).toContain('ultra-landmark');
+    expect(stoneMaterial(tex).material.customProgramCacheKey()).not.toContain('statue');
   });
   it('hladina strahovské nádrže nese místo od středu dvora ve stejných osách jako model a leží uvnitř dvora', () => {
     const m = new Mason(3); MODELS.strahovMonastery.build(m, statues(MODELS.strahovMonastery.statues));

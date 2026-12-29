@@ -2,6 +2,7 @@
 import { startGame } from '../lib/start-game.mjs';
 import assert from 'node:assert/strict';
 import { launchBrowser } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 const b = await launchBrowser();
 try {
   const page = await b.newPage({ viewport: { width: 900, height: 600 }, locale: 'cs-CZ' });
@@ -54,7 +55,7 @@ try {
     ts.sort((a,b)=>a-b);
     return {greet, dodge, talk, count:sys.list.length, cpuP95:ts[30]};
   });
-  await page.evaluate(() => window.game.waitSim(0.25));
+  await waitForSim(page, 0.25, Math.max(30_000, (0.25) * 6000));
   if (process.env.REACTION_SHOT) await page.screenshot({path:process.env.REACTION_SHOT});
   console.log(result);
   if (!process.env.REACTION_BASE) {

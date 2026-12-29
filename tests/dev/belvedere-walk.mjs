@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { startGame } from '../lib/start-game.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const out = process.argv[2] ?? 'test-results/letohradek-chuze';
 mkdirSync(out, { recursive: true });
@@ -63,7 +64,7 @@ try {
     return total && !missing && !g.world.pendingApply && g.world.lodDone && !g.terrain.uploading;
   }, null, { timeout: 60000 * T });
   await place(0, 16);
-  await page.evaluate(() => window.game.waitSim(1));
+  await waitForSim(page, 1, Math.max(30_000, (1) * 6000));
 
   const up = await step('1-ochoz', 0, 8.2);
   assert.ok(Math.abs(up.v - 8.2) < 0.7 && Math.abs(up.y - up.podlaha) < 0.05, 'postava stojí na ochozu');

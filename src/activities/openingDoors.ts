@@ -31,7 +31,7 @@ function readClock(ctx: GameCtx, door: Door): ClockReading {
 /** V obchodě upozorní předem a po zavření nechá dokončit nákup (min); vchod zůstává otevřený. */
 const SHOP_WARNING = 10, SHOP_GRACE = 5;
 
-type TimedVisit = { closesAt: number; warned?: boolean; closed?: boolean } & (
+type TimedVisit = { exitAttempted?: boolean; closesAt: number; warned?: boolean; closed?: boolean } & (
   | { door: Door }
   | { read: () => { now: number; open: boolean } }
 );
@@ -139,6 +139,9 @@ export function updateOpeningVisit(ctx: GameCtx, rooms: Interiors, save: () => v
     return;
   }
 
+  // Po neúspěšném odchodu necháme další pokus na návštěvníkovi u dveří.
+  if (visit.exitAttempted) return;
+  visit.exitAttempted = true;
   ctx.hud.closeDialog();
   // Stejný výstup jako při E včetně místní korekce po obnově venkovní kolize.
   void rooms.exit().then(() => {

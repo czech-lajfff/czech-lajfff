@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkIprBuildingBatch } from './lib/ipr-building-batch.mjs';
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { clearWeather, fixClock } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const tile = process.argv.find(arg => arg.startsWith('--tile='))?.slice(7) ?? '-7,-11';
 const coords = tile.split(',').map(Number);
@@ -68,7 +69,7 @@ if (tx === -9) {
       await page.waitForFunction(([x, z, key]) => window.game.world.isAreaLoaded(x, z, 600) &&
         window.game.world.pendingApply === 0 && window.game.world.lodDone && window.game.buildings.tiles.has(key) &&
         !window.game.terrain.uploading, [eye[0], eye[2], tileKey], { timeout: 55_000 * T });
-      await page.evaluate(() => window.game.waitSim(.35));
+      await waitForSim(page, .35, Math.max(30_000, (.35) * 6000));
       const measured = await page.evaluate(async key => {
         const g = window.game, renderer = g.renderer, tile = g.buildings.tiles.get(key);
         const meshes = tile.meshes, visible = meshes.map(mesh => mesh.visible), auto = renderer.shadowMap.autoUpdate;

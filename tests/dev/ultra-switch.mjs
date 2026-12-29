@@ -5,6 +5,7 @@
 import { checkRenderer, gameUrl, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
 import { clearWeather } from '../lib/fixed-scene.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // Delší čas má jen samotné přepnutí: nahrává přes 500 MB a snímek bez GPU trvá sekundy (8 jader, llvmpipe: asi 3 minuty).
 const limit = +(process.argv.find((a) => a.startsWith('--limit='))?.split('=')[1] ?? 600);
@@ -78,7 +79,8 @@ try {
     for (const [name, later] of [['hned', 0], ['po uvolnění', 130_000]]) {
       await quality('medium');
       await page.waitForFunction(() => !window.game.scene.getObjectByName('ultra-cars'));
-      await page.evaluate(async (ms) => { if (ms) window.__later(ms); await window.game.waitSim(1); }, later);
+      await page.evaluate((ms) => { if (ms) window.__later(ms); }, later);
+      await waitForSim(page, 1, 30_000);
       const mb = await memory(), r = await page.evaluate((s) => window.__toggle(s), limit);
       check(r.hotovo, `návrat ${name}: vše za ${r.vse} s, vozidla za ${r.vozidla} s, nejdelší pauza bez kreslení ${r.pauza} ms; JS ve střední úrovni ${mb} MB, znovu v Ultra ${await memory()} MB`);
     }

@@ -8,6 +8,7 @@ import { startGame } from '../lib/start-game.mjs';
 import { checkQuality } from '../lib/fixed-scene.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { checkRenderer, launchBrowser, soft } from '../lib/browser.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 const pos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
@@ -124,17 +125,19 @@ async function measure([name, lat, lon, tLat, tLon, eye, box]) {
     window.__view = { x, z, yaw };
   }, [date.split('-').map(Number), hour, x, z, tx, tz, eye]);
   await page.waitForFunction(sceneReady, null, { timeout: 120000 * T });
-  await page.evaluate(() => window.game.waitSim(1.5));
+  await waitForSim(page, 1.5, Math.max(30_000, (1.5) * 6000) * T);
   await page.waitForFunction(() => {
     const l = window.game.city.lamps, before = l.pending;
     l.pump(5000);
     return !l.pending || (l.pending === before && !l.queue.size);
   }, null, { timeout: 1_200_000 });
   await page.waitForFunction(sceneReady, null, { timeout: 300000 });
-  await page.evaluate(() => window.game.waitSim(0.5));
+  await waitForSim(page, 0.5, Math.max(30_000, (0.5) * 6000) * T);
   for (const v of process.argv.includes('--variants-car') && eye !== 'car' ? ['vse'] : variants) {
     await page.setViewportSize(small);
-    await page.evaluate(async (o) => { window.__lightOff = o; await window.game.waitSim(0.2); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }, off[v]);
+    await page.evaluate((o) => { window.__lightOff = o; }, off[v]);
+    await waitForSim(page, 0.2, 30_000);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const png = await page.screenshot({ path: `${out}/${name}-${v}.png`, type: 'png', timeout: 900000 });

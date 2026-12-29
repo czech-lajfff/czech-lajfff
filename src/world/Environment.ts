@@ -348,7 +348,8 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
         } else if (vFoam > -1.5 && vFoam < -0.5) {
           col = vec3(0.22, 0.21, 0.2) * amb;
         }
-        gl_FragColor = vec4(col, foamAlpha - (vFoam == 0.0 ? detail.r * 0.38 * (1.0 - fres) : 0.0));
+        // Dno je namalované tmavě (#2f5d70). Průhledná mělčina z něj u břehu dělala skvrny jiné vody.
+        gl_FragColor = vec4(col, foamAlpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
