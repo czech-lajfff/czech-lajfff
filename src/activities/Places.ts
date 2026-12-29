@@ -307,7 +307,8 @@ export class Places {
   private passageBuildings = new WeakMap<LoadedTile, LoadedTile['infos']>();
 
   private passageOptions(c: DoorCheck): Spot[] {
-    const buildings = this.ctx.world.tilesNear(c.x, c.z, 80).flatMap(tile => {
+    const tiles = this.ctx.world.tilesNear(c.x, c.z, 80);
+    const buildings = tiles.flatMap(tile => {
       let list = this.passageBuildings.get(tile);
       if (!list) {
         list = tile.infos.filter(b => b.passage);
@@ -315,7 +316,11 @@ export class Places {
       }
       return list;
     });
-    return passageDoors(c, buildings);
+    const options = passageDoors(c, buildings);
+    if (!options.length) return options;
+    // V průjezdu pro auta nemusí být po stranách žádný chodník. Pak hledáme běžný vstup na fasádě.
+    const roads = roadsNearDoor(tiles, c, 10);
+    return options.filter(p => roads.every(r => outsideRoad(p, r.p, r.w / 2)));
   }
 
   /** V uličce bez chodníku hledáme přístup podél fasády téhož domu. Vstup s volným
@@ -345,7 +350,7 @@ export class Places {
       for (let i = 4; i <= 30; i++) {
         yield;
         const p = { x: front.x + front.nx * i / 10, z: front.z + front.nz * i / 10 };
-        if (!safe(p) || !(yield* this.standsClear(p.x, p.z))) continue;
+        if (!safe(p) || !(yield* this.standsClear(p.x, p.z, origin.y))) continue;
         const y = collision.groundAt(p.x, p.z, origin.y).y;
         if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { ...p, y })) continue;
         if (!taken(p)) return p;
@@ -364,8 +369,8 @@ export class Places {
     choices.sort((a, b) => distance(a) - distance(b));
     for (const p of choices) {
       yield;
-      if (!(yield* this.standsClear(p.x, p.z))) continue;
-      const y = collision.groundAt(p.x, p.z).y;
+      if (!(yield* this.standsClear(p.x, p.z, origin.y))) continue;
+      const y = collision.groundAt(p.x, p.z, origin.y).y;
       if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { ...p, y })) continue;
       if (!(yield* walksOut(this.stand, p.x, p.z, y, this.courts, this.streets))) continue;
       if (!taken(p)) return p;
@@ -375,8 +380,8 @@ export class Places {
     for (let r = .5; r <= ALIGN_REACH; r += .5) for (let i = 0; i < 96; i++) {
       if (i % 8 === 0) yield;
       const a = i * Math.PI / 48, x = from.x + r * Math.cos(a), z = from.z + r * Math.sin(a);
-      if (distance({ x, z }) > ALIGN_REACH || !safe({ x, z }) || !(yield* this.standsClear(x, z))) continue;
-      const y = collision.groundAt(x, z).y;
+      if (distance({ x, z }) > ALIGN_REACH || !safe({ x, z }) || !(yield* this.standsClear(x, z, origin.y))) continue;
+      const y = collision.groundAt(x, z, origin.y).y;
       if (Math.abs(y - origin.y) > 1.2 || collision.blocksExit(origin, { x, z, y })) continue;
       if (!(yield* walksOut(this.stand, x, z, y, this.courts, this.streets))) continue;
       if (!taken({ x, z })) return { x, z };
@@ -444,13 +449,13 @@ export class Places {
   }
 
   /** Na bodě se dá stát a aspoň z jedné strany k němu vede volný krok ve stejné výšce. */
-  private *standsClear(x: number, z: number): Generator<void, boolean> {
+  private *standsClear(x: number, z: number, near?: number): Generator<void, boolean> {
     const collision = this.ctx.collision;
-    if (!collision.freeSpot(x, z, .35, 0)) return false;
-    const y = collision.groundAt(x, z).y;
+    if (!collision.freeSpot(x, z, .35, 0, near)) return false;
+    const y = collision.groundAt(x, z, near).y;
     for (let i = 0; i < 16; i++) {
       const a = i * Math.PI / 8, px = x + Math.cos(a) * 1.2, pz = z + Math.sin(a) * 1.2;
-      if (collision.freeSpot(px, pz, .35, 0) && canReachPlaceDoor(1.2, collision.groundAt(px, pz).y, y) && collision.rayDistance(x, z, px, pz, y + 1) >= 1.18) return true;
+      if (collision.freeSpot(px, pz, .35, 0, y) && canReachPlaceDoor(1.2, collision.groundAt(px, pz, y).y, y) && collision.rayDistance(x, z, px, pz, y + 1) >= 1.18) return true;
       if (i % 4 === 3) yield;
     }
     return false;

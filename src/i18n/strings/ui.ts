@@ -47,13 +47,17 @@ export const cs = {
   'onboarding.step.controls': 'Pohyb: {KeyW}, {KeyA}, {KeyS}, {KeyD}. Klikni do obrazu a rozhlédni se myší. Průvodce lze přeskočit v nabídce pauzy (Esc).',
   'onboarding.step.controls.touch': 'Pohybuj se páčkou vlevo, rozhlížej se tažením vpravo. Průvodce přeskočíš v pauze.',
   'onboarding.step.phone': 'Klávesou {KeyP} otevři telefon. Najdeš v něm mapu, jízdenky i fotopas.',
-  'onboarding.step.phone.touch': 'Otevři telefon tlačítkem s ikonou telefonu. Najdeš tam mapu, jízdenky i fotopas.',
+  'onboarding.fold.closeCamera': 'Zavři foťák',
+  'onboarding.closeCamera': 'Klepni na ✕ vpravo nahoře. Znovu se objeví ikona telefonu.',
+  'onboarding.step.phone.touch': 'Klepni na ikonu telefonu a otevři Výlet. Ukáže ti další cíl.',
   'onboarding.step.trip': 'V telefonu otevři Výlet. Výlet po Praze ti ukáže další cíl a cestu k němu.',
   'onboarding.step.ticket': 'V telefonu otevři Jízdenky a kup si jízdenku na 24 h. Platí i na lanovce na Petřín.',
   'onboarding.clockDirections': 'Vrať se k orloji na Staroměstské náměstí. V telefonu otevři Mapu a jako cíl vyber ★ Staroměstský orloj a radnice.',
   'onboarding.step.photo': 'Vyfoť orloj do fotopasu. Klávesou {KeyC} otevři foťák, namiř na orloj a stejnou klávesou pořiď snímek. Esc foťák zavře.',
   'onboarding.step.photo.touch': 'Vyfoť orloj: klepni na ikonu foťáku, namiř a zmáčkni spoušť.',
   'onboarding.step.bridge': 'Přejdi pěšky Karlův most od jednoho konce ke druhému. Cestu k mostu ukáže Výlet v telefonu.',
+  'onboarding.tramLines': 'Z Malostranského náměstí jeď na Újezd linkou {lines}. Nepřeskakuj zastávky.',
+  'onboarding.step.tram': 'Jeď z Malostranského náměstí tramvají na Újezd. Nepřeskakuj zastávky.',
   'onboarding.step.save': 'V telefonu zvol Uložit, nebo v nabídce pauzy Uložit postup. Příště můžeš pokračovat ze stejného místa.',
   'onboarding.closed.metro': 'metro',
   'onboarding.closed.zoo': 'zoo',
@@ -804,6 +808,10 @@ export const cs = {
   'set.bind.KeyF': 'Nastoupit / vystoupit',
   'set.bind.KeyP': 'Telefon',
   'set.bind.KeyM': 'Mapa',
+  'set.bind.Equal': 'Přiblížit minimapu',
+  'set.bind.Minus': 'Oddálit minimapu',
+  'set.streetAlways': 'Stále zobrazovat název ulice',
+  'hud.miniZoom': 'Změnit přiblížení minimapy',
   'set.bind.KeyC': 'Foťák',
   'set.bind.KeyV': 'Pohled',
   'set.bind.KeyH': 'Nápověda',
@@ -831,7 +839,7 @@ export const cs = {
 <b>Dron:</b> {KeyW}{KeyA}{KeyS}{KeyD} let, {Space}/{ShiftLeft} nahoru a dolů, {KeyQ}/{KeyE} nebo myš otáčení, {KeyV} pohled a FPV, {KeyC} fotka, {KeyF} automatický let, {KeyG} domů, {KeyR} přistát, {KeyX} sport<br>
 <b>Vlaky a přívozy:</b> {KeyE} u nástupiště otevře odjezdovou tabuli, {KeyE} u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské<br>
 <b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): {KeyW} jízda, {KeyS} brzda, {Space} nouzová brzda, {KeyE} dveře, {KeyV} pohled z kabiny, {KeyF} konec směny<br>
-<b>{KeyC}</b> foťák (fotopas) · <b>{KeyM}</b> mapa · <b>{KeyP}</b> telefon · <b>{KeyV}</b> první osoba · <b>L</b> výkon a kvalita · <b>Esc</b> zavřít<br>
+<b>{KeyC}</b> foťák (fotopas) · <b>{KeyM}</b> mapa · <b>{Equal} / {Minus}</b> přiblížit / oddálit minimapu · <b>{KeyP}</b> telefon · <b>{KeyV}</b> první osoba · <b>L</b> výkon a kvalita · <b>Esc</b> zavřít<br>
 <b>GPS:</b> v mapě ({KeyM}) klikni na cíl, trasa se vede podle vozidla (pěšky, kolo, auto) nebo doporučí MHD<br>
 <b>Kurýr:</b> telefon → Kurýr, rozvoz jídla na sdíleném e-kole<br><br>
 <b>Tip – zlatá cesta:</b> kup jízdenku a projdi Královskou cestu od Prašné brány přes Staroměstské náměstí na Karlův most. Svez se tramvají na Újezd a lanovkou na Petřín. Nakonec se podívej z rozhledny.`,
@@ -845,7 +853,7 @@ export const cs = {
 <b>Dron:</b> joystick letí, tažení otáčí kameru, Nahoru/Dolů mění výšku, 👁️ pohled a FPV, 📷 fotka, Automat automatický let, Domů návrat, Přistát přistání, Sport sportovní režim<br>
 <b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): Plyn, Brzda, Nouzová brzda, E dveře, F konec směny<br>
 <b>Vlaky a přívozy:</b> E u nástupiště otevře odjezdovou tabuli, E u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské<br>
-<b>📷</b> foťák (fotopas, další ťuknutí vyfotí) · <b>🗺️</b> mapa · <b>📱</b> telefon · <b>👁️</b> první osoba · <b>⏸</b> pauza · <b>✕</b> zavřít<br>
+<b>📷</b> foťák (fotopas, další ťuknutí vyfotí) · <b>🗺️</b> mapa · klepnutím na minimapu změníš přiblížení · <b>📱</b> telefon · <b>👁️</b> první osoba · <b>⏸</b> pauza · <b>✕</b> zavřít<br>
 <b>GPS:</b> v mapě ťukni na cíl, trasa se vede podle vozidla (pěšky, kolo, auto) nebo doporučí MHD<br>
 <b>Kurýr:</b> telefon → Kurýr, rozvoz jídla na sdíleném e-kole<br><br>
 <b>Tip – zlatá cesta:</b> kup jízdenku a projdi Královskou cestu od Prašné brány přes Staroměstské náměstí na Karlův most. Svez se tramvají na Újezd a lanovkou na Petřín. Nakonec se podívej z rozhledny.`,
@@ -1027,13 +1035,17 @@ export const en: Mirror<typeof cs> = {
   'onboarding.step.controls': 'Move with {KeyW}, {KeyA}, {KeyS} and {KeyD}. Click the view to look around with the mouse. You can skip the guide from the pause menu (Esc).',
   'onboarding.step.controls.touch': 'Move with the left stick, drag on the right to look. Skip the guide from the pause menu.',
   'onboarding.step.phone': 'Press {KeyP} to open your phone. It has a map, tickets and your photo pass.',
-  'onboarding.step.phone.touch': 'Tap the phone icon. Your phone has a map, tickets and your photo pass.',
+  'onboarding.fold.closeCamera': 'Close the camera',
+  'onboarding.closeCamera': 'Tap ✕ in the top right to bring back the phone icon.',
+  'onboarding.step.phone.touch': 'Tap the phone icon and open Trip to see your next destination.',
   'onboarding.step.trip': 'Open Trip on your phone. Prague Trip shows where to go next and how to get there.',
   'onboarding.step.ticket': 'Open Tickets on your phone and buy a 24-hour ticket. It also covers the Petřín funicular.',
   'onboarding.clockDirections': 'Return to the Astronomical Clock in Old Town Square. Open Map on your phone and select ★ Staroměstský orloj a radnice as your destination.',
   'onboarding.step.photo': 'Photograph the Astronomical Clock for your photo pass. Press {KeyC} to open the camera, aim at the clock, then press the same key to take the photo. Esc closes the camera.',
   'onboarding.step.photo.touch': 'Snap the clock: tap the camera icon, aim and press the shutter.',
   'onboarding.step.bridge': 'Walk across Charles Bridge (Karlův most) from end to end. Open Trip on your phone for directions.',
+  'onboarding.tramLines': 'From Malostranské náměstí, take tram {lines} to Újezd. Don’t skip stops.',
+  'onboarding.step.tram': 'Take a tram from Malostranské náměstí to Újezd. Don’t skip stops.',
   'onboarding.step.save': 'Choose Save on your phone or Save progress from the pause menu. Next time you can pick up where you left off.',
   'onboarding.closed.metro': 'the metro',
   'onboarding.closed.zoo': 'the zoo',
@@ -1776,6 +1788,10 @@ export const en: Mirror<typeof cs> = {
   'set.bind.KeyF': 'Enter / exit vehicle',
   'set.bind.KeyP': 'Phone',
   'set.bind.KeyM': 'Map',
+  'set.bind.Equal': 'Zoom in on minimap',
+  'set.bind.Minus': 'Zoom out on minimap',
+  'set.streetAlways': 'Always show street name',
+  'hud.miniZoom': 'Change minimap zoom',
   'set.bind.KeyC': 'Camera',
   'set.bind.KeyV': 'View',
   'set.bind.KeyH': 'Help',
@@ -1803,7 +1819,7 @@ export const en: Mirror<typeof cs> = {
 <b>Drone:</b> {KeyW}{KeyA}{KeyS}{KeyD} to fly, {Space}/{ShiftLeft} up and down, {KeyQ}/{KeyE} or mouse to turn, {KeyV} view and FPV, {KeyC} photo, {KeyF} automatic flight, {KeyG} home, {KeyR} land, {KeyX} sport<br>
 <b>Trains and ferries:</b> {KeyE} on a platform opens the departure board, {KeyE} at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská<br>
 <b>Tram driver</b> (phone or the Vozovna … stop): {KeyW} drive, {KeyS} brake, {Space} emergency brake, {KeyE} doors, {KeyV} cab view, {KeyF} end of shift<br>
-<b>{KeyC}</b> camera (photo pass) · <b>{KeyM}</b> map · <b>{KeyP}</b> phone · <b>{KeyV}</b> first person · <b>L</b> performance and quality · <b>Esc</b> close<br>
+<b>{KeyC}</b> camera (photo pass) · <b>{KeyM}</b> map · <b>{Equal} / {Minus}</b> zoom minimap in / out · <b>{KeyP}</b> phone · <b>{KeyV}</b> first person · <b>L</b> performance and quality · <b>Esc</b> close<br>
 <b>GPS:</b> click a destination on the map ({KeyM}); the route follows your vehicle (on foot, bike, car) or suggests public transport<br>
 <b>Courier:</b> phone → Courier, food delivery on a shared e-bike<br><br>
 <b>Tip – the golden route:</b> buy a ticket, walk the Royal Route from the Powder Tower across Old Town Square to Charles Bridge, take a tram to Újezd, ride the funicular up Petřín and climb the lookout tower.`,
@@ -1817,7 +1833,7 @@ export const en: Mirror<typeof cs> = {
 <b>Drone:</b> joystick to fly, drag to turn, Up/Down for height, 👁️ view and FPV, 📷 photo, Auto for automatic flight, Home to return, Land to set it down, Sport for sport mode<br>
 <b>Tram driver</b> (phone or the Vozovna … stop): Gas, Brake, Emergency brake, E doors, F end of shift<br>
 <b>Trains and ferries:</b> E on a platform opens the departure board, E at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská<br>
-<b>📷</b> camera (photo pass; tap again to take a photo) · <b>🗺️</b> map · <b>📱</b> phone · <b>👁️</b> first person · <b>⏸</b> pause · <b>✕</b> close<br>
+<b>📷</b> camera (photo pass; tap again to take a photo) · <b>🗺️</b> map · tap the minimap to change zoom · <b>📱</b> phone · <b>👁️</b> first person · <b>⏸</b> pause · <b>✕</b> close<br>
 <b>GPS:</b> tap a destination on the map; the route follows your vehicle (on foot, bike, car) or suggests public transport<br>
 <b>Courier:</b> phone → Courier, food delivery on a shared e-bike<br><br>
 <b>Tip – the golden route:</b> buy a ticket, walk the Royal Route from the Powder Tower across Old Town Square to Charles Bridge, take a tram to Újezd, ride the funicular up Petřín and climb the lookout tower.`,

@@ -60,6 +60,7 @@ import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
 import { AutoQuality, autoGraphics } from './autoQuality';
 import { slowFrame } from './slowFrame';
+import { bindArrayUpload, pumpArrayUploads, resetArrayUploads } from '../render/arrayUpload';
 import { uploadGeometry } from '../render/uploadSteps';
 import { economyGraphics, forgetSteps, goodRun, readAutoMemory, relearnSteps, rememberSteps, resumeSteps, writeAutoMemory, type AutoMemory } from './autoMemory';
 import { LampRush, rushBudget } from '../city/lampRush';
@@ -108,12 +109,14 @@ import { sinkTrojaDam } from '../world/trojaFootbridges';
 import { lockWalls, lowerUnder, sinkWeirHumps, wallCut, weirWalls } from '../world/weirWalls';
 import { RiverLocks } from '../world/RiverLocks';
 import { loadedSpot } from '../interiors/interiorExit';
+import { bridgeSaveSpot } from '../save/bridgeSaveSpot';
 import { readCharlesFigures, type CharlesFigures } from '../world/charlesFigures';
 import { retryDelay } from '../world/tileRetry';
 import { STATUES_LOAD_DIST, loadCharlesFigures, statuesWithin } from '../world/charlesFiguresLoad';
 import { createLandmarks, type LandmarkRuntime } from '../world/Landmarks';
 import { MarketCollision } from '../world/marketCollision';
 import type { LoadedTile, WorldStream } from '../world/WorldStream';
+import { hasUnderpassLights, underpassLights } from '../city/underpassLights';
 import { castleHallLights } from '../world/castle/castleMesh';
 import { waterLevelOf, sampleHeight } from '../world/heightfield';
 import { streamLevel } from '../world/streamLevel';
@@ -156,6 +159,7 @@ import type { Pedestrians } from '../city/Pedestrians';
 import { Economy, START_MONEY } from '../activities/Economy';
 import { HUD } from '../ui/HUD';
 import { HudContext } from '../ui/HudContext';
+import { stepMiniZoom } from '../settings/miniZoom';
 import { Maps } from '../ui/Maps';
 import { Phone } from '../ui/Phone';
 import { LORETA_CENTER, TOWERS } from '../world/landmarkRules';
@@ -172,7 +176,7 @@ import { LANDMARKS } from '../data/landmarks';
 import { crashKind, FrameGuard } from './frameGuard';
 import { showCrash } from '../ui/CrashScreen';
 import { closeReport, showReport } from '../ui/ReportScreen';
-import { bugReport, buildId, captureGpuLoss, errorLog, qualityLine, releaseId, screenLine, ultraFallText } from './diagnostics';
+import { bugReport, buildId, captureGpuLoss, cleanMessage, errorLog, qualityLine, releaseId, screenLine, ultraFallText } from './diagnostics';
 import { deviceText, trail } from './trail';
 import { links } from './links';
 import { phoneCareer } from '../ui/phoneCareer';
@@ -227,7 +231,7 @@ import { SHELL_LAMPS } from '../vehicles/ultra/carLamps';
 import type { CarSpec } from '../vehicles/carSpecs';
 import { Headlights, headUniforms, RAIL_HEAD, railHead, setHeadlightShaders, type HeadSource } from '../vehicles/headlights';
 import { markMobileReturn, clearMobileReturn } from './mobileReturn';
-import { clearModeHref, sessionMode, energyDrainEnabled, modeEntry, modeRules, sessionRules, type GameMode, type ModeRules } from './gameMode';
+import { autoCatchUpAllowed, clearModeHref, sessionMode, energyDrainEnabled, modeEntry, modeRules, sessionRules, type GameMode, type ModeRules } from './gameMode';
 import { CabinPeople, type UltraCabin } from '../transit/CabinPeople';
 import { isWeekendOrHoliday } from '../transit/schedule';
 import { cabinLight } from '../transit/models';
@@ -573,6 +577,7 @@ export class Game implements GameCtx {
   settings: Settings;
   /** úroveň nového návštěvníka (settings/Settings.ts `initialQuality`) */
   readonly defaultQuality: Quality;
+  private readonly recommendedQuality: Quality;
   /** posluchači změny nastavení (např. zvuk ambientu, streaming) */
   readonly settingsChanged: ((s: Settings) => void)[] = [];
   readonly settingsMenu: SettingsMenu;
@@ -657,6 +662,7 @@ export class Game implements GameCtx {
     private readonly endedRuns: ReadonlySet<string> | null = null) {
     installCityLighting();
     this.renderer = new THREE.WebGLRenderer({ ...renderSurface, antialias: true });
+    bindArrayUpload(this.renderer);
     installBatchCulling();
     // před prvním shaderem s BatchedMesh (shaderWarmup, systémy)
     this.multiDrawFallback = installMultiDrawFallback(this.renderer, new URLSearchParams(location.search).get('multidraw') === '0');
@@ -666,6 +672,7 @@ export class Game implements GameCtx {
     const device = deviceInfo(this.renderer.getContext());
     const mobile = navigator.webdriver ? null : mobileProfile(device, navigator.userAgent, screen.width, screen.height, navigator.maxTouchPoints);
     const recommended = mobile?.quality ?? detectQuality(device);
+    this.recommendedQuality = recommended;
     this.gpu = device.gpu ?? '';
     this.defaultQuality = mobile?.quality ?? initialQuality(device, navigator.webdriver);
     const override = parseQualityParam(location.search);
@@ -817,6 +824,7 @@ export class Game implements GameCtx {
     this.places.nepomuk = this.landmarks.nepomukPos;
     this.photo = new PhotoPass(this, this.landmarks);
     this.maps = new Maps(this, this.transitSys, (id) => this.photo.taken.has(id));
+    document.getElementById('mini-zoom')!.onclick = () => this.zoomMini('cycle');
     this.metro.onBoard = station => this.maps.enteredMetro(station);
     this.maps.night = () => this.sky.night;
     this.maps.requestClose = () => this.toggleMap(false);
@@ -961,9 +969,13 @@ export class Game implements GameCtx {
     registerUltraStreet(this.scene, this.furniture, this.city.lamps);
     world.onTileLoaded.push((t) => this.city.addChunk(t.key, t.data.roads, t.data.pois, t.data.areas, t.shops, t.render?.trees));
     const passageLights = (t: LoadedTile) => t.infos.flatMap((b) => b.passage?.lights ?? castleHallLights(b.rec.id));
-    world.onTileLoaded.push((t) => this.city.lamps.addPassageLights(`passage:${t.key}`, passageLights(t)));
+    world.onTileLoaded.push((t) => {
+      this.city.lamps.addPassageLights(`passage:${t.key}`, passageLights(t));
+      this.city.lamps.addPassageLights(`underpass:${t.key}`, underpassLights(t.key, this.terrain));
+    });
     world.onTileUnloaded.push((t) => {
       this.city.removeChunk(t.key);
+      if (hasUnderpassLights(t.key)) this.city.lamps.removeChunk(`underpass:${t.key}`);
       if (passageLights(t).length) this.city.lamps.removeChunk(`passage:${t.key}`);
     });
     // lucerny v podloubí kreslí jen Ultra (world/ultra/arcadeVaults.ts), světlo dostanou s nimi
@@ -1043,6 +1055,7 @@ export class Game implements GameCtx {
     this.phone = new Phone(this, this.photo, this.taxi, {
       sound: () => this.setSettings({ ...this.settings, muted: !this.settings.muted }),
       save: () => this.saveManual(),
+      saveTask: () => this.onboarding.saveTask,
       map: (restore) => { this.phoneMapRestore = restore ?? null; this.toggleMap(true); },
       drone: () => this.openDrone(),
       // po smazání se automaticky neukládá (ani při zavření stránky), jinak by obnovení stránky save vrátilo
@@ -1091,7 +1104,7 @@ export class Game implements GameCtx {
       people: this.people, dress: () => this.peds.dress, crowdWeather: () => this.peds.weatherFactor, fewerVariants: this.multiDrawFallback.active,
       setEventParkingClosures: edges => this.city.eventParking.set(this.roads.graph, edges),
       setWalkClosure: (id, closure) => this.peds.closures.set(id, closure),
-      roadGraph: () => this.roads.graph, setEventRoadClosures: (edges) => this.roads.traffic.setEventClosures(edges),
+      roadGraph: () => this.roads.graph, setEventRoadClosures: (edges, initial) => this.roads.traffic.setEventClosures(edges, initial),
       setTransitClosure: (course) => this.transitSys.closure.set(course),
       lampsNear: (x, z, radius) => this.city.lamps.nearby(x, z, radius),
       lampPoleAt: (x, z, y, radius) => this.city.lamps.poleAt(x, z, y, radius),
@@ -1435,7 +1448,7 @@ export class Game implements GameCtx {
       }
       for (const car of this.transitSys.cameraBodiesNear(x, z, radius)) {
         if (car.driver || !near(car.x, car.z, radius + Math.hypot(car.length, 3) / 2)) continue;
-        const bottom = this.collision.groundAt(car.x, car.z).y;
+        const bottom = this.collision.groundAt(car.x, car.z, car.y).y;
         const height = car.kind === 'tram' || car.kind === 'train' ? 3.7 : 3.2;
         const width = car.kind === 'tram' || car.kind === 'train' ? 2.65 : 2.5;
         out.push({ x: car.x, y: bottom, z: car.z, heading: car.h, length: car.length, width,
@@ -1645,7 +1658,8 @@ export class Game implements GameCtx {
     world.onFatal = () => this.crash('error');
     // textury nahrané po částech by po obnovení kontextu chyběly, proto obnovit celou stránku
     this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
-      if (this.crashed) return;
+      if (this.crashed && !this.gpuLoss) return;
+      resetArrayUploads();
       this.noteGpuLoss(event);
       this.crash('gpu');
     }, { signal });
@@ -2459,7 +2473,7 @@ export class Game implements GameCtx {
    * penězi a energií. V úložišti zůstává původní, dokud simulace po startu neuloží nové.
    */
   async prepareReturn(save: SaveData, onStart: () => void = () => {}): Promise<SaveData> {
-    if (!this.activeRules.autoLife || !save.auto?.enabled) return save;
+    if (!autoCatchUpAllowed(this.gameMode, this.heroTrial) || !save.auto?.enabled) return save;
     if (autoBlocked(save)) { this.autoReturn = { note: 'auto.busy' }; return save; }
     onStart();
     const world = await this.autoWorld();
@@ -2544,13 +2558,22 @@ export class Game implements GameCtx {
   }
 
   private crashed = false;
+  private refreshCrashReport?: () => void;
   private gpuLoss?: ReturnType<typeof captureGpuLoss>;
   /** three.js `loseContext` ztratí kontext hned, `webglcontextlost` přijde až v další úloze. */
   private contextLost(): boolean {
     try { return this.renderer.getContext().isContextLost(); } catch { return false; }
   }
   private noteGpuLoss(event: Event): void {
-    if (this.gpuLoss) return;
+    if (this.gpuLoss) {
+      // Snímek mohl ztrátu zjistit dřív než prohlížeč doručil zprávu ovladače.
+      if (this.gpuLoss.status) return;
+      const status = cleanMessage((event as WebGLContextEvent).statusMessage ?? '');
+      if (!status) return;
+      this.gpuLoss = { ...this.gpuLoss, status };
+      this.refreshCrashReport?.();
+      return;
+    }
     const { width, height } = this.renderer.domElement;
     this.gpuLoss = captureGpuLoss({
       started: this.started, interior: !!this.interiors.scene || !!this.metro.scene,
@@ -2609,7 +2632,7 @@ export class Game implements GameCtx {
     // Po prvním rozjezdu už nejde o nástup: další zpomalení u zdi pohled samo nezapne.
     this.vehicles.chaseEyesUsed = chaseEyesSpent(this.vehicles.chaseEyesUsed, car.speed);
     if (!this.vehicles.autoEyes && (this.vehicles.chaseEyesUsed || this.vehicles.eyesChosen)) { this.chaseClear = 0; return; }
-    const y = this.collision.groundAt(car.pos.x, car.pos.z).y;
+    const y = this.collision.groundAt(car.pos.x, car.pos.z, car.pos.y).y;
     const blocked = rearBlocked(car.pos.x, car.pos.z, car.heading, length, (px, pz) => this.collision.inside(px, pz, y + 0.5) || this.collision.resolve(px, pz, 0.3, y, 1.6).hit);
     if (blocked) this.chaseClear = 0; else this.chaseClear += dt;
     const act = longChaseAction({
@@ -2671,8 +2694,14 @@ export class Game implements GameCtx {
     try { report = this.makeReport(kind); }
     catch (e) { console.error('hlášení:', e); report = { text: `crash: ${kind}\n${links.bug}`, release: '', github: { url: links.bug, filled: false } }; }
     const failed = this.startGuard?.previousFailure() ?? null;
-    const lowerTo = this.gpuLoss?.mayLower ? lowerAfterFailure(this.ownSettings, failed, this.defaultQuality)?.to ?? null : null;
-    showCrash(kind, saved, () => this.openReport(report), report, lowerTo);
+    const lowerTo = this.gpuLoss?.mayLower ? lowerAfterFailure(this.ownSettings, failed, this.recommendedQuality)?.to ?? null : null;
+    const updateLink = showCrash(kind, saved, () => this.openReport(report), report, lowerTo);
+    if (kind === 'gpu' && !this.gpuLoss?.status) this.refreshCrashReport = () => {
+      try {
+        report = this.makeReport(kind);
+        updateLink(report);
+      } catch (e) { console.error('hlášení:', e); }
+    };
   }
 
   /** zaplacené a právě běžící věci se po obnovení stránky neobnoví: peníze vrátit před uložením */
@@ -2842,6 +2871,7 @@ export class Game implements GameCtx {
     this.lastFrameAt = rafTime;
     // každý snímek, ne jen ty s nahráváním: řídká hlášení by jinak vypadala jako dlouhé snímky a pustila 16 MB najednou
     uploadBudget.frame(rafTime);
+    pumpArrayUploads();
     this.lastCallbackAt = t0;
     // I pohyb od poslední čekací dávky do odkrytí ulice patří ještě ke starému obrazu.
     if (this.arrivalUntil) this.input.discardLook();
@@ -3413,6 +3443,15 @@ export class Game implements GameCtx {
     });
   }
 
+  private zoomMini(step: 'in' | 'out' | 'cycle'): void {
+    if (this.input.uiOpen || this.paused || this.photo.cameraMode || !this.outdoors) return;
+    const miniZoom = stepMiniZoom(this.settings.miniZoom, step);
+    if (miniZoom === this.settings.miniZoom) return;
+    this.settings = { ...this.settings, miniZoom };
+    this.maps.invalidateMini();
+    this.storeSettings();
+  }
+
   private handleGlobalKeys(): void {
     const inp = this.input;
     if (this.cellExercise.active && inp.pressed('Escape')) return;
@@ -3432,6 +3471,8 @@ export class Game implements GameCtx {
       else { this.setPaused(true); return; }
     }
     if (this.interiors.performance.active) return;
+    if (inp.pressed('Equal') && !(inp.pressed('Digit1') && this.roads.traffic.manualControl)) this.zoomMini('in');
+    if (inp.pressed('Minus')) this.zoomMini('out');
     if (inp.pressed('KeyM') && !this.phone.open) this.toggleMap();
     if (inp.pressed('KeyP') && !this.maps.bigOpen && !this.floodScenario.active) this.togglePhone();
     if (inp.pressed('KeyC') && !this.drone?.active && !inp.uiOpen && !this.floodScenario.active) {
@@ -3703,6 +3744,7 @@ export class Game implements GameCtx {
       const { pos: { x, y, z }, heading } = this.player;
       s = { x, y, z, heading };
     }
+    if (!bore && !balloon && !fantaHall && !taxiRide && !dock && !serviceSpot) s = bridgeSaveSpot(this.collision, s);
     this.tickEnergy();
     const savedEnergy = this.sleeping && this.time.abs < this.sleepReadyAt
       ? { ...this.energy, at: Math.max(this.energy.at, this.sleepReadyAt * 1000), rest: 'sleep' as const }

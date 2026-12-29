@@ -57,30 +57,37 @@ describe('podloubí, které dům kříží napříč', () => {
 
 describe('skutečné průchody označené jako podloubí', () => {
   const WAYS = [1214756460, 68129113, 136122213, 285659775];
+  const base = decodeBase(readFileSync('public/data/world/base.bin'));
+  const cuts = base.passages.filter(isBuildingPassage);
+  const ways = base.passages.filter((r) => WAYS.includes(r.id));
+  const arcadeRoads = base.passages.filter(isArcade);
+  const points = ways.flatMap((w) => Array.from({ length: w.p.length / 2 }, (_, k) => ({
+    x: w.p[k * 2], z: w.p[k * 2 + 1],
+  })));
+  const petrinFile = 't_-3_-1.bin';
+  const affected: number[] = [];
+  const selected = new Map<string, { roads: RoadRec[]; placed: PlacedBuilding[]; needed: boolean }>();
+  // Každou vydanou dlaždici načteme jen jednou. V paměti zůstanou jen podklady pro sondy.
+  for (const file of readdirSync('public/data/world').filter((f) => /^t_/.test(f))) {
+    const tile = decodeTile(readFileSync('public/data/world/' + file));
+    const placed = tile.buildings.map((rec) => ({ rec, base: 0, top: rec.h })) as PlacedBuilding[];
+    markArcades(placed, tile.roads);
+    for (const b of placed) if (b.arcades?.length && arcadeRoads.some((r) => arcadeCrossesBuilding(b.rec, r, b.arcades))) affected.push(b.rec.id);
+    const needed = tile.buildings.some((b) => b.p && touchesPoint(b.p, points));
+    if (needed || file === petrinFile) selected.set(file, { roads: tile.roads, placed, needed });
+  }
+
   it('čtyři cesty z průzkumu kolizí jsou v ose průchozí', () => {
-    const base = decodeBase(Uint8Array.from(readFileSync('public/data/world/base.bin')).buffer);
-    const ways = base.passages.filter((r) => WAYS.includes(r.id));
     expect(ways).toHaveLength(4);
-    const cuts = base.passages;
-    const c = city(cuts);
-    const files = readdirSync('public/data/world').filter((f) => /^t_/.test(f));
-    const need = new Set<string>();
-    for (const file of files) {
-      const tile = decodeTile(Uint8Array.from(readFileSync('public/data/world/' + file)).buffer);
-      if (ways.some((w) => {
-        for (let k = 0; k < w.p.length; k += 2) if (tile.buildings.some((b) => b.p && pointMaybe(b.p, w.p[k], w.p[k + 1]))) return true;
-        return false;
-      })) need.add(file);
-    }
-    for (const file of need) {
-      const tile = decodeTile(Uint8Array.from(readFileSync('public/data/world/' + file)).buffer);
-      const placed = tile.buildings.map((rec) => ({ rec, base: 0, top: rec.h })) as PlacedBuilding[];
-      markArcades(placed, tile.roads);
-      const plan = passagePlanner([...cuts.filter(isBuildingPassage), ...ways], () => 0);
+    const c = city(base.passages);
+    const plan = passagePlanner([...cuts, ...ways], () => 0), plain = passagePlanner(cuts, () => 0);
+    for (const [file, tile] of selected) {
+      if (!tile.needed) continue;
+      const placed = tile.placed.map((b) => ({ ...b }));
       for (const b of placed) {
         if (b.arcades || b.rec.minH || b.rec.h < 4.2) continue;
-        const crossing = ways.filter((r) => arcadeCrossesBuilding(b.rec, r));
-        b.passage = (crossing.length ? plan : passagePlanner(cuts.filter(isBuildingPassage), () => 0))([b.rec.p, ...(b.rec.holes ?? [])]);
+        const crossing = ways.some((r) => arcadeCrossesBuilding(b.rec, r));
+        b.passage = (crossing ? plan : plain)([b.rec.p, ...(b.rec.holes ?? [])]);
       }
       c.addTile(file, placed as never, tile.roads);
     }
@@ -88,23 +95,14 @@ describe('skutečné průchody označené jako podloubí', () => {
   });
 
   it('dům na Petříně s podloubím nedostane tunel a osa podloubí zůstane volná', () => {
-    const base = decodeBase(Uint8Array.from(readFileSync('public/data/world/base.bin')).buffer);
-    const arcadeRoads = base.passages.filter(isArcade);
-    const affected: number[] = [];
-    for (const file of readdirSync('public/data/world').filter((f) => /^t_/.test(f))) {
-      const t = decodeTile(Uint8Array.from(readFileSync('public/data/world/' + file)).buffer);
-      const houses = t.buildings.map((rec) => ({ rec, base: 0, top: rec.h })) as PlacedBuilding[];
-      markArcades(houses, t.roads);
-      for (const b of houses) if (b.arcades?.length && arcadeRoads.some((r) => arcadeCrossesBuilding(b.rec, r, b.arcades))) affected.push(b.rec.id);
-    }
-    expect(affected.sort((a, b) => a - b)).toEqual([74163, 85570]);
-    const tile = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
-    const placed = tile.buildings.map((rec) => ({ rec, base: 0, top: rec.h })) as PlacedBuilding[];
-    markArcades(placed, tile.roads);
+    expect(affected.slice().sort((a, b) => a - b)).toEqual([74163, 85570]);
+    const tile = selected.get(petrinFile)!;
+    const placed = tile.placed.map((b) => ({ ...b }));
+    const plain = passagePlanner(cuts, () => 0);
     for (const b of placed) {
       if (b.arcades || b.rec.minH || b.rec.h < 4.2) continue;
       const crossing = arcadeRoads.filter((r) => arcadeCrossesBuilding(b.rec, r));
-      b.passage = (crossing.length ? passagePlanner([...base.passages.filter(isBuildingPassage), ...crossing], () => 0) : passagePlanner(base.passages.filter(isBuildingPassage), () => 0))([b.rec.p, ...(b.rec.holes ?? [])]);
+      b.passage = (crossing.length ? passagePlanner([...cuts, ...crossing], () => 0) : plain)([b.rec.p, ...(b.rec.holes ?? [])]);
     }
     const petrin = placed.find((b) => b.rec.id === 74163)!;
     expect(petrin.arcades?.length).toBeGreaterThan(0);
@@ -120,8 +118,8 @@ describe('skutečné průchody označené jako podloubí', () => {
   });
 });
 
-function pointMaybe(p: ArrayLike<number>, x: number, z: number): boolean {
+function touchesPoint(p: ArrayLike<number>, points: readonly { x: number; z: number }[]): boolean {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); minZ = Math.min(minZ, p[i + 1]); maxZ = Math.max(maxZ, p[i + 1]); }
-  return x >= minX - 2 && x <= maxX + 2 && z >= minZ - 2 && z <= maxZ + 2;
+  return points.some(({ x, z }) => x >= minX - 2 && x <= maxX + 2 && z >= minZ - 2 && z <= maxZ + 2);
 }

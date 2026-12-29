@@ -1,0 +1,185 @@
+// npx vite-node tests/dev/bridge-walk.ts [--compare | --falls]
+// --falls měří pokles od poslední opory po dopad, startuje na streetAt.
+// Bez přepínače vypíše všechny vadné směry. --compare selže při nové nebo horší události i při chybějícím známém úseku.
+// bridge-walk-known.json obsahuje [OSM ID, směr, začátek v metrech, konec v metrech, události] z 7fc1dc4607.
+import { readFileSync } from 'node:fs';
+import { Polyline } from '../../src/core/util';
+import { decodeBase, decodeTerrain, decodeTile, tileKey } from '../../src/data/worldCodec.mjs';
+import type { WorldManifest } from '../../src/data/types';
+import { WorldStream } from '../../src/world/WorldStream';
+import type { FromWorker, ToWorker } from '../../src/world/workerProtocol';
+import { Terrain } from '../../src/world/Terrain';
+import { Collision } from '../../src/world/Collision';
+import { Bridges } from '../../src/world/Bridges';
+import { RiverMask } from '../../src/world/river';
+import { fitStartTerrain } from '../../src/world/startTerrain';
+import { levelStreetGround } from '../../src/world/streetLevels';
+import { readRiver } from '../../tools/lib/river-files.mjs';
+import { raisedOf, banksOf } from '../../src/world/raisedRoads';
+import { footingOf } from '../../src/world/footing';
+import { isArcade } from '../../src/world/passageRoad';
+import { isRingTube } from '../../src/roads/ringPortals';
+import { palackehoPedestrianPaths } from '../../src/world/palackehoWalks';
+import { charlesPedestrianPaths } from '../../src/world/charlesTerracePaths';
+import { compareEvents, type KnownWalk } from '../lib/bridgeWalkEvents';
+import { walker, walk, type WalkPath } from '../lib/bridgeWalk';
+
+import { Scene } from 'three';
+import { GameTime } from '../../src/core/GameTime';
+import type { StreetLamps } from '../../src/city/StreetLamps';
+import { cutQuays, Embankments } from '../../src/world/embankment';
+
+const falls = process.argv.includes('--falls');
+const read = (file: string) => readFileSync('public/data/' + file);
+const manifest: WorldManifest = JSON.parse(read('world/index.json').toString());
+const bytes = read('world/base.bin'), base = decodeBase(bytes), grid = decodeTerrain(read('terrain.bin'));
+const quays = fitStartTerrain(grid, base);
+levelStreetGround(grid);
+const river = readRiver();
+
+// Skutečný worker ve stejném procesu, soubory čte z místní kopie světa.
+type Tile = Extract<FromWorker, { t: 'tile' }>;
+let receive: (tile: Tile) => void;
+const local = {
+  onmessage: undefined as unknown as (e: { data: ToWorker }) => void,
+  postMessage(m: FromWorker) {
+    if (m.t === 'tileError') throw Error(JSON.stringify(m));
+    if (m.t === 'tile') receive(m);
+  },
+};
+Object.assign(globalThis, {
+  self: local,
+  fetch: async (url: string) => {
+    try { return new Response(new Uint8Array(read(new URL(url).pathname.slice(1)))); }
+    catch { return new Response(null, { status: 404 }); }
+  },
+});
+await import('../../src/world/worldWorker');
+class LocalWorker {
+  postMessage(data: ToWorker) { local.onmessage({ data }); }
+}
+Object.assign(globalThis, {
+  window: { addEventListener() {}, setInterval: () => 0 },
+  location: { href: 'http://localhost/' }, Worker: LocalWorker,
+});
+const world = new WorldStream(manifest, base, new Uint8Array(bytes).buffer, grid, 'http://localhost/', null, river);
+const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, river, base.bbox), 1);
+if (world.canal) terrain.setCanal(world.canal);
+const passages = base.passages.filter(r => !isRingTube(r.id));
+const collision = new Collision(terrain, new Bridges(base, terrain), passages.map(r => r.p), passages.map(r => r.w), passages.map(isArcade));
+world.onRequiredTileLoaded(t => {
+  collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
+  collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
+  collision.setFooting(t.key, footingOf(t.render?.roads));
+  collision.setBanks(t.key, banksOf(t.render?.roads));
+});
+
+// Bez skutečných korun nábřeží sonda na konci můstku spadne do vody.
+function loadBanks() {
+  cutQuays(quays, terrain, collision.bridges);
+  const lamps = { addFixed() {}, removeChunk() {} } as unknown as StreetLamps;
+  return new Embankments(world, new Scene(), collision, lamps, new GameTime(), quays);
+}
+const banks = falls ? loadBanks() : undefined;
+
+// Stejné okolí mostů jako v původní sondě. Vzorky každých 6 m, buňky 32 m.
+const cells = new Map<number, Map<Polyline, number>>();
+const cell = (x: number, z: number) => Math.floor(x / 32) + 10000 * Math.floor(z / 32);
+for (const r of [...base.bridges, ...base.bridgeRails]) {
+  const line = new Polyline(Array.from(r.p)), width = ('w' in r && typeof r.w === 'number' ? r.w || 5 : 5) / 2 + 2;
+  for (let s = 0; s < line.length + 6; s += 6) {
+    const [x, z] = line.sample(s);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const key = cell(x, z) + i + j * 10000;
+      if (!cells.has(key)) cells.set(key, new Map());
+      cells.get(key)!.set(line, width);
+    }
+  }
+}
+function near(x: number, z: number) {
+  for (const [line, width] of cells.get(cell(x, z)) ?? []) if (line.project(x, z).d < width) return true;
+  return false;
+}
+
+const paths: WalkPath[] = [], seen = new Set<string>(), tiles = new Set<string>();
+for (const [tx, tz] of manifest.list) {
+  const key = tileKey(tx, tz), tile = decodeTile(read(`world/t_${tx}_${tz}.bin`));
+  const roads = charlesPedestrianPaths(key, tile.roads, collision.bridges.kampaStairs);
+  for (const r of palackehoPedestrianPaths(key, roads)) {
+    if (!['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)) continue;
+    const identity = r.id + ':' + r.p.join(',');
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const line = new Polyline(Array.from(r.p));
+    let start = -1, end = -1;
+    const emit = () => {
+      if (start < 0) return;
+      const lo = Math.max(0, start - 6), hi = Math.min(line.length, end + 6);
+      start = -1;
+      if (hi - lo < 0.1) return;
+      paths.push({ id: r.id, bridge: !!r.bridge, line, lo, hi });
+      for (let s = lo; s < hi + 3; s += 3) {
+        const [a, b] = line.sample(Math.min(s, hi));
+        for (const x of [a - 12, a + 12]) for (const z of [b - 12, b + 12]) tiles.add(tileKey(Math.floor(x / 500), Math.floor(z / 500)));
+      }
+    };
+    for (let s = 0; s < line.length + 0.5; s += 0.5) {
+      const [x, z] = line.sample(s);
+      if (r.bridge || near(x, z) || collision.bridges.deckAt(x, z) != null) {
+        if (start < 0) start = s;
+        end = s;
+      } else if (start >= 0 && s - end > 12) emit();
+    }
+    emit();
+  }
+}
+console.log('Směrů', paths.length * 2);
+for (const [tx, tz] of manifest.list) {
+  const key = tileKey(tx, tz);
+  if (!tiles.has(key)) continue;
+  const message = await new Promise<Tile>(resolve => {
+    receive = resolve;
+    local.onmessage({ data: { t: 'tile', tx, tz } });
+  });
+  world['apply'](message);
+  while (world['applying'].length) world['applyStep'](world['applying'][0]);
+  if (!world.tiles.delete(key)) throw Error('Chybějí kolize dlaždice ' + key);
+}
+
+while (banks?.refresh()) { /* po načtení sousedních ulic */ }
+const compare = process.argv.includes('--compare');
+if (falls && compare) throw Error('Spusť --falls odděleně od --compare');
+let count = 0;
+const known: KnownWalk[] = compare ? JSON.parse(readFileSync('tests/dev/bridge-walk-known.json', 'utf8')) : [];
+const remaining = new Map(known.map(([id, dir, lo, hi, events]) => [[id, dir, lo, hi].join(':'), events]));
+if (remaining.size !== known.length) throw Error('Duplicitní směr v seznamu známých vad');
+const checked = new Set<string>(), player = walker(collision);
+let bad = 0, added = 0, fixed = 0, steps = 0;
+for (const path of paths) for (const dir of [1, -1]) {
+  const key = [path.id, dir, path.lo, path.hi].join(':');
+  if (checked.has(key)) throw Error('Nejednoznačný úsek ' + key);
+  checked.add(key);
+  if (falls) {
+    steps += walk(player, path, dir, fall => {
+      count++;
+      console.log('PÁD', key, JSON.stringify(fall));
+    }).steps;
+    continue;
+  }
+  const result = walk(player, path, dir);
+  steps += result.steps;
+  const previous = remaining.get(key) ?? [];
+  remaining.delete(key);
+  if (result.events.length) bad++;
+  const changes = compareEvents(previous, result.events);
+  if (changes.added.length) {
+    added++;
+    console.log('VADA', key, JSON.stringify(changes.added));
+  }
+  if (previous.length && !result.events.length) fixed++;
+  if (changes.removed.length && !changes.added.length) console.warn('OPRAVENO', key, JSON.stringify(changes.removed));
+}
+for (const key of remaining.keys()) console.error('Chybí známý úsek', key);
+if (falls) console.log({ directions: checked.size, steps, falls: count });
+else console.log({ directions: checked.size, steps, bad, added, fixed });
+if (compare && (added || remaining.size || checked.size < 5906)) process.exitCode = 1;

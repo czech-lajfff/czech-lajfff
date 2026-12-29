@@ -15,9 +15,10 @@ export const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.
  * @param views [název, odkud (lat, lon), kam (lat, lon), pitch, vzdálenost kamery, volitelná pevná výška očí ve světě]
  * @param states [{ label, date: 'RRRR-MM-DD', hour, snow?, wet? }]
  * @param quality výchozí kvalita, přepínač --quality má přednost
+ * @param captureView vlastní uložení po ustálení scény, bez výchozího JPG a přehledového listu
  * @param settle simulované sekundy po přesunu kamery (chodci vznikají postupně, na zaplnění náměstí stačí asi 20 s)
  */
-export async function shootViews({ views, states, out, only, cols = states.length, quality = 'medium', setupPage, prepareView, weather = 'clear', moving = false, settle = moving ? 1.5 : 1, metricsPath, diagnosticsPath }) {
+export async function shootViews({ views, states, out, only, cols = states.length, quality = 'medium', setupPage, prepareView, captureView, weather = 'clear', moving = false, settle = moving ? 1.5 : 1, metricsPath, diagnosticsPath }) {
   mkdirSync(out, { recursive: true });
   const T = soft ? 4 : 1;
   const b = await launchBrowser({ longRun: true });
@@ -98,6 +99,7 @@ export async function shootViews({ views, states, out, only, cols = states.lengt
         }, null, { timeout: 1_200_000 });
         await ev(() => window.game.waitSim(0.5));
       }
+      if (captureView) { await captureView(page, name, s); continue; }
       const img = await page.screenshot({ path: `${out}/${name}-${s.label}.jpg`, type: 'jpeg', quality: 95, timeout: 900000 }); // Ultra bez GPU kreslí snímek i minuty
       const info = await ev(() => {
         const g = window.game, r = g.renderer, auto = r.shadowMap.autoUpdate;
@@ -115,6 +117,11 @@ export async function shootViews({ views, states, out, only, cols = states.lengt
     }
   }
   await page.close(); // hra bez GPU by snímek přehledu zdržela přes limit
+  if (captureView) {
+    await b.close();
+    if (errs.length) throw new Error(errs.join(' | '));
+    return;
+  }
   const view = await b.newPage({ viewport: { width: 420 * cols, height: 900 } });
   await view.setContent(`<style>body{margin:0;background:#111;display:grid;grid-template-columns:repeat(${cols},1fr);align-content:start;gap:4px;font:13px sans-serif;color:#fff}div{position:relative}img{width:100%;display:block}b{position:absolute;left:6px;top:4px;text-shadow:0 0 4px #000}</style>`
     + sheet.map((s) => `<div><img src="data:image/jpeg;base64,${s.img}"><b>${s.name}</b></div>`).join(''));

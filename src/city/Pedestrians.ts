@@ -43,6 +43,7 @@ import { DogWalks } from './dogWalks';
 import { inHistoricCore } from './lampLayout';
 import { pedestriansWith } from '../attractions/marathonCrowd';
 import { CrowdPlaces, crowdOrigin, crowdSpots, nameBoost } from './crowdPlaces';
+import { bridgeApproach, bridgeDistance, bridgeView, peakSeason, visitorDemand, visitorSection, visitorTarget, type BridgeDirection } from './charlesVisitors';
 import { crowdTimeMultiplier } from './crowdTimeProfile';
 import { TourWalkers } from './TourWalkers';
 import { RainCover, type CoverTrip } from './rainCover';
@@ -211,7 +212,7 @@ export interface Ped extends Attention {
   cover?: CoverTrip; coverCheck?: number;
   /** ustoupil z uzavírky a čeká u ní */
   aside?: Aside; asideCheck?: number;
-  lat: number; side: number; pause: number; umbrella: boolean;
+  lat: number; side: number; pause: number; viewHeading?: number; umbrella: boolean;
   /** koho kryje svým deštníkem, pod čím deštníkem jde a o kolik v dešti bez krytí přidal do kroku (jen Ultra) */
   shelters?: Ped; under?: Ped; rush?: number;
   /** natočení pro vykreslení (směr chůze, počítá simulace) a stav postavy (chůze, stání, čekání u přechodu) */
@@ -1036,6 +1037,8 @@ export class Pedestrians {
   }
 
   private emptyBatches = 0;
+  private lastFootPosition?: { x: number; z: number };
+  private bridgeDirection?: BridgeDirection;
 
   /** Před prvním pohledem na nové místo stavíme cesty a malé skupiny v různých snímcích. */
   prepareArrival(): boolean {
@@ -1093,6 +1096,20 @@ export class Pedestrians {
     const p = this.ctx.viewCenter ?? player.pos;
     const occ = this.occupied, unseen = outOfView(this.ctx.camera);
     const riding = player.mode === 'transit' && !arriving;
+    const last = this.lastFootPosition;
+    if (arriving || !this.ctx.outdoors || player.mode !== 'foot' || this.ctx.viewCenter) {
+      this.lastFootPosition = undefined;
+      this.bridgeDirection = undefined;
+    } else if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 25) {
+      this.lastFootPosition = { x: p.x, z: p.z };
+      this.bridgeDirection = undefined;
+    } else {
+      const advance = bridgeDistance(last, p, 1);
+      if (Math.abs(advance) >= 1.2) {
+        this.lastFootPosition = { x: p.x, z: p.z };
+        this.bridgeDirection = advance < 0 ? -1 : 1;
+      }
+    }
     this.retainPeds((q) => {
       if (q.missionHold) return true;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
@@ -1125,6 +1142,119 @@ export class Pedestrians {
       const drop = new Set(densityCullCandidates(this.peds, p, Math.min(6, this.peds.length - target)));
       this.retainPeds((q) => !drop.has(q));
     }
+    const visitorPolicy = !riding && this.ctx.settings.quality !== 'low' && !this.closures.size;
+    const direction = this.bridgeDirection;
+    const demand = visitorPolicy ? visitorDemand(today.m, hour, this.density, this.rain) : 0;
+    const approach = demand && direction
+      ? bridgeApproach(p, direction) : null;
+    const bridgeTarget = Math.min(target, Math.round(demand *
+      (approach?.outgoing ? 1 - approach.progress : 1)));
+    const visitors = visitorSection(p.x, p.z) ? bridgeTarget : 0;
+    const summer = peakSeason(today.m);
+    const name = 'Karlův most';
+    const nearPlayer = (q: { x: number; z: number }) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 <= 100 ** 2;
+    let bridgeNearby = approach?.outgoing
+      ? this.peds.filter(q => q.path.bridge && q.path.src.road?.name === name && nearPlayer(q)).length : 0;
+    let missing = visitors ? visitors - this.peds.filter(nearPlayer).length : 0;
+    // Počet lidí ve dvacetimetrových úsecích podél osy mostu.
+    const band = (q: { x: number; z: number }) => Math.floor(((q.x - p.x) * 0.98 + (q.z - p.z) * 0.2) / 20);
+    const counts = new Map<number, number>();
+    const slots: { path: PedPath; start: number; step: number; index: number }[] = [];
+    const route = (src: Source) => src.road?.name ?? src.area?.name;
+    const bridgePath = (src: Source) => !!src.road?.bridge && route(src) === name;
+    const onApproach = (src: Source) => {
+      const street = route(src);
+      return bridgePath(src) || !!approach?.outgoing &&
+        (street === 'Mostecká' || street === 'Karlova' || street === 'Křižovnické náměstí' || street === 'Malostranské náměstí');
+    };
+    const hidden = (x: number, y: number, z: number) => {
+      if (unseen(x, y, z)) return true;
+      const camera = this.ctx.camera.position;
+      const d = Math.hypot(camera.x - x, camera.z - z);
+      return d >= 70 && [0.35, 1.7].every(h =>
+        this.ctx.collision.rayDistance(camera.x, camera.z, x, z, camera.y, true, y + h) < d - 2);
+    };
+    const bandLimit = Math.max(4, Math.floor(target / 12));
+    // Při chůzi po mostě připravujeme protijdoucí už za okrajem blízkého okolí.
+    // Než k nim hráč dojde, stihnou se přiblížit i od brány.
+    const stream = visitors && direction && !approach
+      ? (q: { x: number; z: number }) => {
+        const ahead = bridgeDistance(p, q, direction);
+        return ahead >= 100 && ahead < 180;
+      } : undefined;
+    let supplying = false;
+    if (approach) {
+      for (const q of this.peds) {
+        if (!onApproach(q.path.src)) continue;
+        const index = approach.band(q);
+        if (index >= 0) counts.set(index, (counts.get(index) ?? 0) + 1);
+      }
+      for (const src of near) {
+        if (!onApproach(src)) continue;
+        for (const path of src.paths ?? []) {
+          const n = Math.ceil(path.len / 6), step = path.len / n;
+          for (let i = 0; i < n; i++) {
+            const pt = this.sample(path, (i + 0.5) * step), index = approach.band(pt);
+            if (index < 0 || (counts.get(index) ?? 0) >= bandLimit || !hidden(pt.x, this.groundY(path, pt.x, pt.z), pt.z)) continue;
+            slots.push({ path, start: i * step, step, index });
+          }
+        }
+      }
+      const bands = new Set(slots.map(slot => slot.index));
+      missing = [...bands].reduce((n, index) => n + bandLimit - (counts.get(index) ?? 0), 0);
+    } else if (visitors && (stream || missing > 0 || (summer && missing > -Math.ceil(visitors / 10)))) {
+      for (const q of this.peds) if (q.path.src.road?.name === name) counts.set(band(q), (counts.get(band(q)) ?? 0) + 1);
+      const incoming: typeof slots = [];
+      for (const src of near) {
+        if (!src.road?.bridge || src.road.name !== name || !src.paths) continue;
+        for (const path of src.paths) {
+          const n = Math.ceil(path.len / 5), step = path.len / n;
+          for (let i = 0; i < n; i++) {
+            const pt = this.sample(path, (i + 0.5) * step);
+            if (stream?.(pt) && (counts.get(band(pt)) ?? 0) < bandLimit) {
+              incoming.push({ path, start: i * step, step, index: band(pt) });
+              continue;
+            }
+            if (!nearPlayer(pt) || !visitorSection(pt.x, pt.z)) continue;
+            const index = band(pt);
+            // I při splnění součtu mohou lidé z některého úseku odejít. Doplňujeme jen mimo dohled.
+            if (missing <= 0 && (!summer || missing <= -Math.ceil(visitors / 10) || (counts.get(index) ?? 0) >= Math.ceil(visitors / 20) + 1 ||
+                !unseen(pt.x, this.groundY(path, pt.x, pt.z), pt.z))) continue;
+            slots.push({ path, start: i * step, step, index });
+          }
+        }
+      }
+      if (incoming.length) {
+        slots.length = 0;
+        slots.push(...incoming);
+        supplying = true;
+        missing = 5;
+      }
+    }
+    if (slots.length) {
+      if (missing <= 0) missing = 1;
+      // Při chůzi uvolníme několik míst daleko za hráčem. Skupiny ani přecházející nerozdělíme.
+      if (this.peds.length >= target) {
+        const far = (q: Ped) => !q.xing && !q.missionHold && !q.fall && q !== this.fight?.target &&
+          (approach && direction ? bridgeDistance(q, p, direction) > 60
+            : (q.x - p.x) ** 2 + (q.z - p.z) ** 2 > 115 ** 2) && unseen(q.x, q.y, q.z);
+        const gone = new Set<Ped>();
+        for (const q of this.peds) {
+          if (gone.size >= Math.min(approach ? 10 : 5, missing)) break;
+          if (!far(q)) continue;
+          if (!q.group) gone.add(q);
+          else if (q.group.members[0] === q && q.group.members.every(far)) {
+            for (const member of q.group.members) gone.add(member);
+          }
+        }
+        if (gone.size) {
+          this.retainPeds(q => !gone.has(q));
+          if (approach?.outgoing) {
+            for (const q of gone) if (nearPlayer(q) && q.path.bridge && q.path.src.road?.name === name) bridgeNearby--;
+          }
+        }
+      }
+    }
     let tries = 0;
     let added = 0;
     if (this.now - this.lastTravelSites >= 10) {
@@ -1135,30 +1265,60 @@ export class Pedestrians {
     const deadline = arriving ? performance.now() + 1.5 : Infinity;
     while (this.peds.length < target && tries++ < 60 && added < limit) {
       if (arriving && added && performance.now() >= deadline) break;
-      let u = this.rnd() * wsum;
-      let src = near[0];
-      for (const s of near) { u -= s.weight; if (u <= 0) { src = s; break; } }
-      // stavba tras je drahá (řez o vozovky a dráhy MHD): staví se po snímcích v prebuild()
-      if (!src.paths) continue;
-      const paths = this.build(src);
-      if (!paths.length) continue;
-      const path = paths[Math.floor(this.rnd() * paths.length)];
-      const s = this.rnd() * path.len;
+      const focus = missing > 0 && slots.length > 0 && tries <= (approach ? 60 : 48);
+      let path: PedPath, s: number;
+      if (focus) {
+        // Mezi stejně zaplněnými úseky rozhodne náhodný začátek průchodu.
+        let best = Math.floor(this.rnd() * slots.length);
+        const start = best;
+        for (let i = 1; i < slots.length; i++) {
+          const j = (start + i) % slots.length;
+          if ((counts.get(slots[j].index) ?? 0) < (counts.get(slots[best].index) ?? 0)) best = j;
+        }
+        const [slot] = slots.splice(best, 1);
+        path = slot.path;
+        s = slot.start + this.rnd() * slot.step;
+      } else {
+        let u = this.rnd() * wsum;
+        let source = near[0];
+        for (const a of near) { u -= a.weight; if (u <= 0) { source = a; break; } }
+        if (!source.paths?.length) continue;
+        path = source.paths[Math.floor(this.rnd() * source.paths.length)];
+        s = this.rnd() * path.len;
+      }
+      const src = path.src;
       const pt = this.sample(path, s);
       const d = Math.hypot(pt.x - p.x, pt.z - p.z);
+      const charles = path.bridge && src.road?.name === name;
+      const onBridge = visitors && charles && visitorSection(pt.x, pt.z);
+      const approachBand = approach?.band(pt) ?? -1;
+      if (focus && (approach ? approachBand < 0 : supplying ? !stream?.(pt) || (counts.get(band(pt)) ?? 0) >= bandLimit : d > 99 || !onBridge)) continue;
+      const fillsApproach = approachBand >= 0 && onApproach(src);
+      // Na posledním úseku k bráně udržujeme plynulý přísun. Limit ustupujícího davu platí mimo úseky před hráčem.
+      const limitsBridge = approach?.outgoing && charles && nearPlayer(pt) && !fillsApproach;
+      if (limitsBridge && bridgeNearby >= bridgeTarget) continue;
+      const bandFree = bandLimit - (counts.get(approachBand) ?? 0);
+      if (fillsApproach && bandFree <= 0) continue;
+      if (!focus && approach && direction && bridgeDistance(pt, p, direction) > 60) continue;
+      // Mimo letní špičku po naplnění cíle necháme zbývající místa okolním ulicím.
+      if (onBridge && !summer && missing <= 0) continue;
       if (d > (riding ? 155 : 200) || d < (arriving ? 6 : 18)) continue;
       // Koule zahrnuje i krajní členy skupiny. Při běžné chůzi nevzniknou před kamerou.
-      const charles = path.bridge && src.road?.name === 'Karlův most';
-      if (!arriving && this.ctx.outdoors && d < (charles ? 90 : 120) && !unseen(pt.x, this.groundY(path, pt.x, pt.z), pt.z)) continue;
+      if (approach ? !hidden(pt.x, this.groundY(path, pt.x, pt.z), pt.z)
+        : !arriving && this.ctx.outdoors && d < (charles ? 90 : 120) && !unseen(pt.x, this.groundY(path, pt.x, pt.z), pt.z)) continue;
       if (occ?.(pt.x, pt.z)) continue;
       if (this.closures.size && spanAt(this.shutOf(path), s, 2.5)) continue;
       // Na mostě mají přijít i z dálky. Jinde má přednost okolí hráče.
-      if (d > 120 && !charles && this.rnd() < 0.6) continue;
+      if (d > 120 && !focus && !charles && this.rnd() < 0.6) continue;
       const square = !!src.area;
       const core = inHistoricCore(pt.x, pt.z), park = src.area?.k === 'park';
       const residential = !core && !src.area && src.road?.t !== 'pedestrian';
       const share = groupShare(residential ? 'residential' : core ? 'core' : 'open', hour, dayOff);
-      const party = gatherGroup(this.pool, groupSize(this.rnd(), share), target - this.peds.length, childrenOut(hour), bodyOf);
+      const free = limitsBridge
+        ? Math.min(target - this.peds.length, bridgeTarget - bridgeNearby) : target - this.peds.length;
+      // Při doplnění jednotlivého místa neobsadí celá skupina rezervu sousedních úseků.
+      const available = fillsApproach ? Math.min(free, bandFree) : focus ? Math.min(free, missing) : free;
+      const party = gatherGroup(this.pool, groupSize(this.rnd(), share), available, childrenOut(hour), bodyOf);
       if (!party.length) continue;
       const alone = party.length === 1, { seed } = party[0];
       const luggageTrip = touristLuggageTrip(pt.x, pt.z, time.hours, seed,
@@ -1166,7 +1326,10 @@ export class Pedestrians {
       const travelGoal = luggageTrip
         ? touristDestination(pt.x, pt.z, luggageTrip, this.travelSitesCache.lodgings, this.travelSitesCache.stations)
         : null;
-      const direction = travelGoal ? this.travelDirection(path, s, travelGoal) : this.rnd() < 0.5 ? 1 : -1;
+      // Na dlouhém úseku tvoří vzdálení chodci přísun z obou stran mostu.
+      const inbound = (onBridge && d > 90) || (focus && supplying);
+      const walkingDirection = travelGoal ? this.travelDirection(path, s, travelGoal)
+        : inbound || (focus && approach) ? ((p.x - pt.x) * (pt.bx - pt.ax) > 0 ? 1 : -1) : this.rnd() < 0.5 ? 1 : -1;
       const pace = path.wide && alone ? ((seed >>> 8) % 17 - 8) / 100 : 0;
       const walkSpeed = groupSpeed((square ? 0.8 : 1.05) + this.rnd() * 0.55 + pace, party.length);
       const runner = alone && !travelGoal && runnerHours(time.hours) && !!src.road &&
@@ -1182,20 +1345,26 @@ export class Pedestrians {
       const umbrellas = partyUmbrellas(party.map((q) => q.kind), this.rnd, ultraPeople(), (i) => (masks[i] ?? occasion) !== 'mikulas' && !runner,
         (i) => generatePerson(party[i].seed, this.dress!).height >= BIG_CHILD);
       const spots = [];
+      let inView = false;
       for (let i = 0; i < party.length; i++) {
-        const slot = this.slotIn(i, party, path, false, this.childInside(path, direction, party));
-        const at = Math.max(0, Math.min(path.len, s - direction * slot.back));
+        const slot = this.slotIn(i, party, path, false, this.childInside(path, walkingDirection, party));
+        const at = Math.max(0, Math.min(path.len, s - walkingDirection * slot.back));
         const from = this.sample(path, at), length = Math.hypot(from.bx - from.ax, from.bz - from.az) || 1;
-        const tx = ((from.bx - from.ax) * direction) / length, tz = ((from.bz - from.az) * direction) / length;
+        const tx = ((from.bx - from.ax) * walkingDirection) / length, tz = ((from.bz - from.az) * walkingDirection) / length;
         const lat = !alone ? slot.lat : path.wide ? this.walkingLat(path, seed, at, from, -tz, tx) : 0;
         const x = from.x - tz * lat, z = from.z + tx * lat, y = this.groundY(path, x, z);
+        // Krajní člen může být mimo ochrannou kouli kolem osy cesty.
+        if (approach && !arriving && (!hidden(x, y, z) || (focus && approach.band({ x, z }) !== approachBand))) { inView = true; break; }
+        if (focus && !approach && !supplying && !visitorSection(x, z)) break;
+        if (onBridge && !arriving && this.ctx.outdoors && d < 45 && !unseen(x, y, z)) { inView = true; break; }
         // Na široké cestě musí být před založením skupiny volná místa pro všechny její členy.
         if (path.wide && this.peds.some(q => Math.abs(q.y - y) < 1.8 && (q.x - x) ** 2 + (q.z - z) ** 2 < 0.85 ** 2)) break;
-        if ((i > 0 || path.wide) && (this.ctx.collision.inside(x, z, y + 0.5) || this.ctx.collision.resolve(x, z, 0.3, y).hit)) break;
+        if ((approach || i > 0 || path.wide) &&
+            (this.ctx.collision.inside(x, z, y + 0.5) || this.ctx.collision.resolve(x, z, 0.3, y).hit)) break;
         spots.push({ at, tx, tz, lat, x, z, y });
       }
       if (spots.length < party.length) {
-        if (path.wide) { this.pool.giveBack(party); continue; }
+        if (approach || path.wide || focus || inView) { this.pool.giveBack(party); continue; }
         this.pool.giveBack(party.slice(spots.length));
       }
       const members: Ped[] = [];
@@ -1209,7 +1378,7 @@ export class Pedestrians {
           id: ++this.pedSerial, worn: wornFor(this.dress!), origin, available: false, kind: person.kind,
           brawlEligible: adult && !family, assertive: adult && assertiveTemperament(person.seed), defensiveFightUsed: false,
           dog,
-          path, s: at, dir: direction, speed: runner ? 2.8 + this.rnd() * 0.6 : walkSpeed,
+          path, s: at, dir: walkingDirection, speed: runner ? 2.8 + this.rnd() * 0.6 : walkSpeed,
           ...(runner ? { runner: true, walkSpeed } : {}), x, z, y, lat, side: 0, pause: 0,
           umbrella,
           h: Math.atan2(tx, tz), state: STATE.WALK, vx: 0, vz: 0, seed: person.seed, look, occasion: why, umbrellaColor: pedUmbrella(person.seed),
@@ -1220,6 +1389,16 @@ export class Pedestrians {
         members.push(ped); this.peds.push(ped);
       }
       if (members.length > 1) this.formGroup(members);
+      if (approach?.outgoing && charles) bridgeNearby += members.filter(nearPlayer).length;
+      if (approach) {
+        if (fillsApproach) {
+          counts.set(approachBand, (counts.get(approachBand) ?? 0) + members.length);
+          missing -= members.length;
+        }
+      } else {
+        if (supplying ? focus : d <= 100) missing -= members.length;
+        if (focus) counts.set(band(pt), (counts.get(band(pt)) ?? 0) + members.length);
+      }
       added += members.length;
     }
     return target;
@@ -1430,7 +1609,17 @@ export class Pedestrians {
       }
       if (group && !lead) this.groupRhythm(ped, group, dt);
       // občas se na náměstí zastaví
-      if (ped.pause > 0) ped.pause -= dt;
+      if (ped.pause > 0) {
+        ped.pause -= dt;
+        if (ped.pause <= 0) ped.viewHeading = undefined;
+      }
+      else if (!group && path.bridge && ped.lat > 2.8 && path.src.road?.name === 'Karlův most' &&
+          this.ctx.settings.quality !== 'low' && !this.closures.size && player.mode !== 'transit' && !ped.runner && !ped.travelGoal && !ped.dog && this.rain < 0.3 &&
+          visitorSection(ped.x, ped.z) && visitorTarget(pp.x, pp.z, this.ctx.time.today.m, this.ctx.time.hours, this.density, this.rain) &&
+          this.rnd() < dt * 0.055 && !this.crowded(ped)) {
+        ped.pause = 3 + this.rnd() * 5;
+        ped.viewHeading = bridgeView(ped.x, ped.z, ped.h);
+      }
       else if (!group && path.loop && this.rnd() < dt * 0.03 && !this.crowded(ped)) ped.pause = 2 + this.rnd() * 5;
       // vyhnutí se hráči: úkrok stranou a zpomalení
       const dxp = ped.x - pp.x, dzp = ped.z - pp.z;
@@ -1446,7 +1635,7 @@ export class Pedestrians {
         this.deviceReactions.slows++;
       }
       if (deviceLook) this.deviceReactions.looks++;
-      if (response?.kind === 'flee') { ped.dir = response.flightDir; ped.pause = 0; }
+      if (response?.kind === 'flee') { ped.dir = response.flightDir; ped.pause = 0; ped.viewHeading = undefined; }
       const look = response?.kind === 'flee' ? null : (attention(ped, pp, foot, siren, this.now) ?? deviceLook);
       let moving = response?.kind === 'flee' || (ped.pause <= 0 && !(look && look === siren && !this.chaseNear(ped)));
       const jogging = !!ped.runner && !ped.luggage && runnerHours(this.ctx.time.hours);
@@ -1480,8 +1669,13 @@ export class Pedestrians {
         }
         if (started) { this.stepCrossing(ped, 0, vehicle, service); continue; }
       }
-      // Turista s kufrem vejde do dveří ubytování nebo do vstupu stanice; jinde nikdo před očima nezmizí.
-      if (ped.travelGoal && Math.hypot(ped.x - ped.travelGoal.x, ped.z - ped.travelGoal.z) < TRAVEL_DOOR) { for (const p of group?.members ?? [ped]) p.travelDone = true; continue; }
+      // U cíle cesty skupina dál jde, dokud všichni její členové nejsou mimo blízký záběr.
+      if (ped.travelGoal && Math.hypot(ped.x - ped.travelGoal.x, ped.z - ped.travelGoal.z) < TRAVEL_DOOR) {
+        for (const member of group?.members ?? [ped]) {
+          member.travelGoal = undefined;
+          member.travelDone = true;
+        }
+      }
       if (path.loop) { ped.s = ((ped.s % path.len) + path.len) % path.len; }
       else {
         if (ped.s > path.len) { ped.s = path.len; ped.dir = -1; }
@@ -1535,13 +1729,14 @@ export class Pedestrians {
       ped.x = x; ped.z = z;
       this.footY(ped, x, z);
       ped.state = response?.kind === 'flee' || (moving && (jogging || (lead !== null && routeSpeed > 2.2))) ? STATE.RUN : moving ? STATE.WALK : STATE.STAND;
-      ped.h = look ? Math.atan2(look.x - x, look.z - z) : standing && !moving ? this.facing(ped, group!) : Math.atan2(tx, tz);
+      ped.h = look ? Math.atan2(look.x - x, look.z - z) : standing && !moving ? this.facing(ped, group!)
+        : !moving && ped.viewHeading !== undefined ? ped.viewHeading : Math.atan2(tx, tz);
       // gesta a držení za ruku jen v Ultra (rozhodnutí o rozpočtu), nižší kvality stojí a chodí jako dřív
       if (standing && !moving && !look && group!.speaker && ultraPeople())
         ped.state = group!.speaker === ped ? STATE.TALK : ped.seed % 10 < 3 && ped.kind !== 'child' ? STATE.FOLDED : STATE.LISTEN;
       if (ped.dog) this.cleanAfterDog(ped, moving);
     }
-    this.retainPeds((ped) => !ped.travelDone);
+    this.retireArrivedTravellers();
     const gestures = ultraPeople();
     for (const ped of this.peds) {
       if (!gestures || !ped.group) ped.shelters = ped.under = undefined;
@@ -2109,6 +2304,15 @@ export class Pedestrians {
       player.vel.z -= speed * contact.nz;
     }
     player.sync();
+  }
+
+  private retireArrivedTravellers(): void {
+    if (!this.peds.some(ped => ped.travelDone)) return;
+    const p = this.ctx.viewCenter ?? this.ctx.player.pos;
+    const unseen = outOfView(this.ctx.camera);
+    const mustStay = (ped: Ped) => ped.missionHold ||
+      ((ped.x - p.x) ** 2 + (ped.z - p.z) ** 2 < 45 ** 2 && !unseen(ped.x, ped.y, ped.z));
+    this.retainPeds(ped => !ped.travelDone || (ped.group ? ped.group.members.some(mustStay) : mustStay(ped)));
   }
 
   /** Uvolní krátkodobá ragdoll těla, když zmizí jejich dlaždice nebo chodec opustí dohled. */

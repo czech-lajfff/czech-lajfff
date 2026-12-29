@@ -221,3 +221,10 @@ describe('přehledové textury', () => {
     expect(migrateSettings({ farTexturePx: 1234 }).farTexturePx).toBe(4096);
   });
 });
+
+it('výchozí minimapa, trvalá ulice a uložená volba', () => {
+  expect(migrateSettings({ v: 4, miniZoom: 99 })).toMatchObject({ miniZoom: 0, streetAlways: true });
+  const store = memStore();
+  saveSettings(store, { ...defaultSettings(), miniZoom: -1, streetAlways: false });
+  expect(loadSettings(store, 'low')).toMatchObject({ miniZoom: -1, streetAlways: false });
+});

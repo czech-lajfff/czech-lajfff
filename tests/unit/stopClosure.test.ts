@@ -98,3 +98,18 @@ it('když uzavírka přibude i na místě, kam čekající ustoupili, odejdou zn
   expect(waiting()).toHaveLength(before);
   expect(waiting().filter((p) => !closures.open(p.x, p.z, false))).toHaveLength(0);
 });
+
+it('při ústupu z uzavírky může čekající pod okraj mostu na stejném chodníku', () => {
+  const { ctx, closures, run, waiting } = rig();
+  ctx.collision.groundAt = (x, _z, hint = Infinity) => {
+    const bridge = Math.abs(x) > 5 && hint > 5;
+    return { y: bridge ? 10 : 0, bridge, water: false, level: 0 };
+  };
+  ctx.collision.feetAt = (x, z, hint) => ctx.collision.groundAt(x, z, hint).y;
+  run(60);
+  expect(waiting().length).toBeGreaterThan(1);
+  closures.set('závod', { strips });
+  run(15);
+  expect(waiting().some(p => Math.abs(p.x) > 6)).toBe(true);
+  expect(waiting().every(p => p.y === 0)).toBe(true);
+});

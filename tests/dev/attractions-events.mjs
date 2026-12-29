@@ -1,12 +1,11 @@
 import { pathToFileURL } from 'node:url';
-import { page, ev, evAsync, shot, log, ok, T, wait, until, go, press, clearNotes, want, finish } from '../lib/attractions.mjs';
+import { page, ev, evAsync, shot, log, ok, T, wait, waitAtBooth, until, go, press, clearNotes, want, finish } from '../lib/attractions.mjs';
 
 // ---------- Silvestr ----------
 if (want('silvestr')) {
 await clearNotes();
 await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const g = window.game;
     const { toLocal } = await import('/src/geo/proj.ts');
     const [x, z] = toLocal(50.08645, 14.41140);
@@ -14,8 +13,8 @@ await evAsync(({ id }) => {
     g.time.seconds = 23 * 3600 + 58 * 60 + 50;
     g.player.spawn(x, z);
     g.rig.yaw = 0.5; g.rig.pitch = -0.15; g.rig.targetDistance = 10;
-    window.__pageJob.ok(id, true);
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return true;
+  });
 });
 await until(() => window.game.attractions.newYear.crowdsBuilt, null, 60000);
 // odpočet poslední minuty ve skutečném tempu, 10 s před půlnocí se čas přiblíží
@@ -42,16 +41,15 @@ await shot('race-start');
 const raceStart = await ev(() => ({ state: window.game.attractions.race.state, cps: window.game.attractions.race.checkpoints, inBoat: window.game.vehicles.current?.kind }));
 // projetí bójek (teleport člunu k bójkám, logika časomíry a pořadí)
 const race = await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const g = window.game, r = g.attractions.race;
     for (let i = 0; i < 400 && r.state === 'racing'; i++) {
       const c = r.course[r.checkpoint];
       const v = g.vehicles.current; v.pos.x = c.x; v.pos.z = c.z;
       await Promise.race([g.waitSim(0.12), new Promise((res) => setTimeout(res, 3000))]);
     }
-    window.__pageJob.ok(id, { state: r.state, best: r.best, time: r.time });
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return { state: r.state, best: r.best, time: r.time };
+  });
 }, undefined, 180_000 * T);
 ok('závod lodí: start, bójky a cíl', raceStart.state !== 'idle' && raceStart.cps > 8 && race.state === 'finished', JSON.stringify({ raceStart, race }));
 await shot('race-finish');
@@ -79,8 +77,7 @@ if (want('rink')) {
 const rink = await ev(() => ({ b: window.game.attractions.rink.booth, c: window.game.attractions.rink.center }));
 await go({ date: [2026, 12, 1], h: 16, x: rink.b.x, z: rink.b.z });
 await ev(() => { Object.defineProperty(window.game.city.weather, 'temp', { configurable: true, get: () => -3, set: () => {} }); });
-await until(() => window.game.attractions.rink.built, null, 60000);
-await wait(500);
+await waitAtBooth('rink', 60_000);
 await press('KeyE');
 await wait(300);
 await press('Digit1');
@@ -96,12 +93,11 @@ await ev(() => { Object.defineProperty(window.game.city.weather, 'temp', { confi
 // ---------- Signal Festival ----------
 if (want('signal')) {
 const nm = await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const { toLocal } = await import('/src/geo/proj.ts');
     const [x, z] = toLocal(50.07985, 14.42965); const [tx, tz] = toLocal(50.07895, 14.43075);
-    window.__pageJob.ok(id, { x, z, yaw: Math.atan2(tx - x, tz - z) });
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return { x, z, yaw: Math.atan2(tx - x, tz - z) };
+  });
 });
 await go({ date: [2026, 10, 16], h: 20.5, x: nm.x, z: nm.z, yaw: nm.yaw, pitch: -0.1 });
 await until(() => window.game.attractions.signal.active > 0, null, 60000);

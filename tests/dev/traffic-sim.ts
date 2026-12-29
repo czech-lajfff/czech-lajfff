@@ -12,6 +12,8 @@
 // --dmr-only zopakuje původní diagnostiku z revize bez střech, tedy i zdánlivé kolize přes strop.
 // --expect-blanka ověří limity revize na kandidátu s Blankou (výchozí délka, semínka a hustota).
 // --spot=Masarykovo nábřeží zúží hustý běh na jedno místo.
+// Paměť po úklidu a otisk průběhu jízdy: node --expose-gc node_modules/vite-node/vite-node.mjs tests/dev/traffic-sim.ts --memory --density-only --seeds=13
+import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,7 +51,18 @@ const EXPECT_BLANKA = process.argv.includes('--expect-blanka');
 if (EXPECT_BLANKA) assert(PORTALS && !DMR_ONLY && SECONDS === 120 && CARS === 34 && SEEDS.join() === '7,11,23',
   '--expect-blanka vyžaduje --portals a výchozí parametry');
 const terrain = PORTALS ? decodeTerrain(readFileSync('public/data/terrain.bin')) : null;
-const g = new RoadGraph(readRoads(arg('graph', 'public/data/roads.bin')));
+const measure = process.argv.includes('--memory');
+function memory(stage: string) {
+  if (!measure) return;
+  assert(global.gc, 'Pro --memory spusť Node s --expose-gc');
+  global.gc(); global.gc();
+  const { heapUsed, arrayBuffers } = process.memoryUsage();
+  console.log('paměť B', stage, { heapUsed, arrayBuffers, total: heapUsed + arrayBuffers });
+}
+const data = readRoads(arg('graph', 'public/data/roads.bin'));
+memory('data');
+const g = new RoadGraph(data);
+memory('graf');
 if (EXPECT_BLANKA) assert([...g.d.tunnels?.values() ?? []].some(p => p.tube === 179857263), 'Chybí graf s Blankou');
 const roofAt = PORTALS && !DMR_ONLY
   ? portalRoofAt([...new Set([...g.d.tunnels?.values() ?? []].map(p => p.tube))].map(id => new Bore(id, g)))
@@ -100,6 +113,10 @@ function runSpot(lat: number, lon: number, seed: number) {
     if (!n || n.dist > 12) { px = x; pz = z; break outer; }
   }
   const { tr } = setup(px, pz, seed);
+  memory('provoz');
+  const digest = measure ? createHash('sha256') : null;
+  const state = new Float64Array(10);
+  const bytes = new Uint8Array(state.buffer);
   const pairCd = new Map<string, number>(), waited = new Set<number>(), waited60 = new Set<number>(), why: Record<number, number> = {}, waitReasons = new Map<number, WaitReasonTime>();
   // čistá doba stání mimo přechod, červenou a stání u okraje (bez ohledu na pořadí důvodů)
   const free = new Map<number, number>(), freeWaited = new Set<number>();
@@ -122,6 +139,11 @@ function runSpot(lat: number, lon: number, seed: number) {
     tr.update(1 / 60);
     ms += performance.now() - t0;
     const cars = tr.cars;
+    if (digest) for (const c of cars) {
+      state[0] = i; state[1] = c.id; state[2] = c.edge; state[3] = +c.forward;
+      state[4] = c.x; state[5] = c.z; state[6] = c.h; state[7] = c.v; state[8] = c.wait; state[9] = c.hold;
+      digest.update(bytes);
+    }
     const byId = (tr as unknown as { byId: Map<number, Car> }).byId;
     const current = new Map<string, number[]>(), cycleOfCar = new Map<number, string>();
     for (const c of cars) {
@@ -228,6 +250,12 @@ function runSpot(lat: number, lon: number, seed: number) {
     const block = SECONDS - ep.since;
     cycleUnreleased++;
     cycleBlocked += block; cycleMax = Math.max(cycleMax, block);
+  }
+  if (digest) {
+    console.log('otisk', lat, lon, seed, digest.digest('hex'));
+    memory('po jízdě');
+    assert(g.routeXZ(0, 0, -200, 600, 'car'));
+    memory('po navigaci');
   }
   const mergeWaiters = tr.cars.filter(c => c.hold === 7).map(c => [c.id, c.edge, +c.s.toFixed(1), +c.wait.toFixed(1), (c as any).boxBy]);
   return { overlaps, pairs: pairCd.size, tunnelPairs, pairEdges, wait20: waited.size, wait60: waited60.size, free20: freeWaited.size, why, vS, vN, ms, steps: SECONDS * 60, info, near, nearMain, samples, maxWait, maxWaitLocation, waitChain, mergeWaiters, boxCycles: tr.stats.boxCycles, cycleEvents, cycleBlocked, cycleMax, cycleUnreleased, cycleOverlaps };

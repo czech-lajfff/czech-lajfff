@@ -90,7 +90,24 @@ export function krizovnici(k: TowerKit): void {
       arch(c, FRONT, 0, GRILLE.y - 0.16, GRILLE.w + 0.32, GRILLE.h + 0.32, 0, TRIM, 0.05); arch(c, FRONT, 0, GRILLE.y, GRILLE.w, GRILLE.h, 0, GLASS, 0.08);
       if (close) { arch(c, FRONT, 0, SMALL.y - 0.2, SMALL.w + 0.4, SMALL.h + 0.4, 0, TRIM, 0.05); arch(c, FRONT, 0, SMALL.y, SMALL.w, SMALL.h, 0, GLASS, 0.08); k.box(s * FOUNTAINS.x, FRONT + 0.5, FOUNTAINS.w, FOUNTAINS.d, -k.under, k.ground(s * FOUNTAINS.x, FRONT + 0.6) + FOUNTAINS.h, PLINTH); }
     }
-    k.box(0, FRONT + 0.1, 4.1, 0.9, 5, 5.65, TRIM); arch(0, FRONT, 0, 5.65, 4.1, 0.95, 0.42, TRIM, 0.55);
+    k.box(0, FRONT + 0.1, 4.1, 0.9, 5, 5.65, TRIM);
+    // Segmentová římsa nad portálem. Podhled odděluje oblouk od zdi i bez stínů.
+    const cornice: number[][] = [], segments = 4;
+    const edge = (i: number, dy: number, depth: number) => {
+      const t = 2 * i / segments - 1;
+      return [2.05 * t, 5.65 + 0.69 * (1 - t * t) + dy, FRONT + depth];
+    };
+    for (let i = 0; i < segments; i++) {
+      const a = edge(i, 0, 0.66), b = edge(i + 1, 0, 0.66);
+      cornice.push([...a, ...b, ...edge(i + 1, 0.26, 0.66), ...edge(i, 0.26, 0.66)]);
+      cornice.push([...edge(i, 0, 0), ...edge(i + 1, 0, 0), ...b, ...a]);
+      cornice.push([...edge(i, 0.26, 0.66), ...edge(i + 1, 0.26, 0.66), ...edge(i + 1, 0.26, 0), ...edge(i, 0.26, 0)]);
+    }
+    for (const i of [0, segments]) {
+      const cap = [edge(i, 0, 0), edge(i, 0, 0.66), edge(i, 0.26, 0.66), edge(i, 0.26, 0)];
+      cornice.push((i === 0 ? cap : cap.reverse()).flat());
+    }
+    quads(k, cornice, TRIM);
     for (const s of [-1, 1]) k.box(s * 1.45, FRONT + 0.1, 0.5, 0.4, Y.door, 5, TRIM);
     const mid = (a: XZ, b: XZ): [number, number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(-(b[1] - a[1]), b[0] - a[0])];
     const niches = [[-SIDE_BAY, FRONT, 0], [0, FRONT, 0], [SIDE_BAY, FRONT, 0], mid(BODY[2], BODY[3]), mid(CORNER[2], CORNER[3])];

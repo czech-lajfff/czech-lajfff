@@ -35,6 +35,7 @@ export class UltraShadows {
   private readonly farDir = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
   private farAt = -Infinity;
+  private midHalf = 0;
 
   constructor(private scene: THREE.Scene, private sky: Sky) {
     this.near.shadow.bias = -0.00003;
@@ -95,11 +96,15 @@ export class UltraShadows {
     cascades.near = near.shadow;
     cascades.far = far.shadow;
     cascades.size = 2 * NEAR_HALF;
-    if (!far.shadow.map || (sun.shadow.autoUpdate && farStale(this.farCenter.distanceTo(sun.target.position), this.farDir.dot(dir), now - this.farAt))) {
+    const half = sun.shadow.camera.right;
+    if (!far.shadow.map || half !== this.midHalf || (sun.shadow.autoUpdate && farStale(this.farCenter.distanceTo(sun.target.position), this.farDir.dot(dir), now - this.farAt))) {
+      this.midHalf = half;
       this.farAt = now;
       this.farDir.copy(dir);
       snapShadow(this.farCenter, sun.target.position, dir, 2 * FAR_HALF / FAR_SIZE);
       this.place(far, this.farCenter);
+      // Přechod mezi mapami začíná na 86 %. Rezerva na filtr a posun středu do příští obnovy.
+      cascades.midCoverage.set(this.farCenter, 0.8 * half - FAR_STEP);
       far.shadow.needsUpdate = true;
     }
   }

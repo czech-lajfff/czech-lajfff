@@ -34,3 +34,18 @@ it('po poslední dlaždici uvolní po nahrání vrcholy LOD2 a LOD3, LOD1 a barv
     b.updateLod(new THREE.Vector3(2000, 50, 0));
   }
 });
+
+it('první plné nahrání LOD1 odstraní staré rozsahy, další dlaždice má vlastní', () => {
+  const b = new Buildings({ tileSize: 500 } as WorldManifest);
+  b.initLod(2, [{ vertices: 200, indices: 300 }]);
+  b.addLodTile(0, 0, house(0));
+  const g = (b.lodGroup.children[0] as THREE.BatchedMesh).geometry;
+  const attrs = [g.attributes.position, g.attributes.normal, g.attributes.color, g.index!] as THREE.BufferAttribute[];
+  for (const a of attrs) {
+    expect(a.updateRanges.length).toBeGreaterThan(0);
+    a.onUploadCallback();
+    expect(a.updateRanges).toHaveLength(0);
+  }
+  b.addLodTile(1, 0, house(1));
+  for (const a of attrs) expect(a.updateRanges.every(r => r.start > 0) && a.updateRanges.length > 0).toBe(true);
+});

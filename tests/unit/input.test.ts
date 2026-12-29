@@ -297,3 +297,18 @@ it('clearPad vrátí virtuální osu z dotyku vždy v rozsahu 0..1 a zruší jen
   expect(input.isDown('Space')).toBe(true);
   expect(input.takeEdges('Space')).toEqual([]);
 });
+
+it('minimapa přijímá české znaky i numerickou dvojici a nebere zkratku prohlížeče ani číslo dialogu', () => {
+  for (const [code, key, action] of [['Digit1', '+', 'Equal'], ['Slash', '-', 'Minus'], ['NumpadAdd', '+', 'Equal'], ['NumpadSubtract', '-', 'Minus']]) {
+    const { win, input } = setup();
+    keyEvent(win, 'keydown', code, { key, ctrlKey: true });
+    expect(input.pressed(action)).toBe(false);
+    keyEvent(win, 'keydown', code, { key });
+    expect(input.pressed(action)).toBe(true);
+  }
+  const { win, input } = setup();
+  panelRef.current = { id: 'dialog' } as HTMLElement;
+  keyEvent(win, 'keydown', 'Digit1', { key: '+' });
+  expect(input.pressed('Digit1')).toBe(true);
+  expect(input.pressed('Equal')).toBe(false);
+});

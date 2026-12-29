@@ -10,6 +10,8 @@ overeno: 2026-12-28
 
 Change the quality under **Esc → Settings → Graphics**. You choose from four previews of the same spot. The change takes effect straight away, with no need to reload the page.
 
+Graphics comparison
+
 
 
 ## Which one is for you

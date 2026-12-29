@@ -1,3 +1,4 @@
+import { drawSgraffito } from './smetanaSgraffito';
 // Doplněk Ultra „fasády“: stáhne povrchy a předá Buildings.ts kusy shaderu (docs/ULTRA-POVRCHY.md).
 import type { IUniform } from 'three';
 import { dataPath } from '../../data/dataPath';
@@ -42,6 +43,6 @@ export async function shopsOrNone(): Promise<ShopTable> {
 }
 
 export async function loadFacadeKit(): Promise<FacadeKit> {
-  const [{ a, b }, shops] = await Promise.all([loadSurfaceArrays(FACADE_SURFACES), shopsOrNone()]);
+  const [{ a, b }, shops] = await Promise.all([loadSurfaceArrays(FACADE_SURFACES, undefined, (colors, size) => drawSgraffito(colors[FACADE_SURFACES.indexOf('plaster')], size)), shopsOrNone()]);
   return { glsl: facadeGlsl, shutterSlot: SHUTTER_SLOT, uniforms: { uSurfA: { value: a }, uSurfB: { value: b } }, paintHouses, addGableFrames, shops, shopVertex, addShopKinds, frontShops, openFronts, roofProps, nearArcades, arcadeTrim, vaults: ultraVaults };
 }

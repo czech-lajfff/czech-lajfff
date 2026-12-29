@@ -22,6 +22,9 @@ const MAX_LAMPS = [900, 9000], MAX_SHOPS = [700, 4000];
 export const FAR_REDRAW_MS = 1000;
 
 export interface LightSource {
+  /** Patro určené při rozmístění. Bez značky svítí na zem, u nájezdu na obě plochy. */
+  layer?: 'bridge' | 'both';
+  approach?: { x: number; z: number; fan: Float32Array };
   /** poloha hlavy lampy nad zemí */
   x: number; z: number;
   /** výška svítidla nad zemí (m) a jas */
@@ -72,6 +75,13 @@ export const lampUniforms = {
   uLampK: { value: new THREE.Vector3(0, 0, 0) },
 };
 
+/** Mostovka má stejné souřadnice i shader, pouze jiné dvě textury. */
+export const bridgeLampUniforms = {
+  ...lampUniforms,
+  uLampNear: { value: null as THREE.Texture | null },
+  uLampFar: { value: null as THREE.Texture | null },
+};
+
 /** čtení mapy ve vertex shaderu (stromy, postavy, auta) */
 export const lampVertexGlsl = (): string => `#define LAMP_FETCH(s, u) textureLod(s, u, 0.0)\n${GLSL}\nvarying vec3 vLampL;`;
 /** čtení mapy v kreslení bodů, pro materiál s režimem `object`, který si velkou plochu osvětlí sám */
@@ -113,7 +123,9 @@ varying float vLampUp;
 /** podíl světla dlažby, který se odrazí na strop podloubí, proti přímému světlu na stěně */
 const CEILING_BOUNCE = 0.55;
 /** Doplní materiál o světlo lamp a výloh (řetězí onBeforeCompile; volat před první kompilací). */
-export function applyLampLight(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial, mode: LampMode, wallHeight?: number): void {
+export function applyLampLight(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial, surface: LampMode | 'bridge' | 'statue', wallHeight?: number): void {
+  const upper = surface === 'bridge' || surface === 'statue';
+  const mode = surface === 'bridge' ? 'deck' : surface === 'statue' ? 'object' : surface;
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey();
   // Nízké fasádní cedule nemají atribut vFac; stačí konstantní výška nad chodníkem.
   const y = wallHeight === undefined ? 'vLampHeight' : wallHeight.toFixed(2);
@@ -122,7 +134,7 @@ export function applyLampLight(mat: THREE.MeshStandardMaterial | THREE.MeshLambe
   withHeadlights(mat);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    Object.assign(sh.uniforms, lampUniforms, headUniforms);
+    Object.assign(sh.uniforms, upper ? bridgeLampUniforms : lampUniforms, headUniforms);
     if (incidentSurface) Object.assign(sh.uniforms, incidentBeaconUniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>' + nightOnly(`${incidentSurface ? 'varying float vBeaconY;' : ''}${vertex ? lampVertexGlsl() + headlightsOnly(HEAD_GLSL + '\nvarying vec3 vHeadL;') : 'varying vec2 vLampP;'}${mode === 'wall' ? '\nvarying vec2 vLampN;' : mode === 'deck' ? '\nvarying float vLampUp;' : ''}`))
@@ -208,6 +220,7 @@ function fanGeometry(max: number): THREE.InstancedBufferGeometry {
   for (let i = 0; i < RAYS; i++) { pos.push(i, 0, 0); idx.push(0, 1 + i, 1 + ((i + 1) % RAYS)); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
+  g.setAttribute('iShift', new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2));
   g.setAttribute('iLamp', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
   g.setAttribute('iCol', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
   const rays = new THREE.InstancedInterleavedBuffer(new Float32Array(max * RAYS), RAYS, 1);
@@ -231,7 +244,7 @@ const TO_MAP = 'uniform vec3 uRect; vec4 toMap(vec2 p) { return vec4((p - uRect.
 const fanMaterial = (rect: { value: THREE.Vector3 }) => new THREE.ShaderMaterial({
   ...add, uniforms: { uRect: rect },
   vertexShader: `${TO_MAP}
-attribute vec4 iLamp; attribute vec3 iCol;
+attribute vec2 iShift; attribute vec4 iLamp; attribute vec3 iCol;
 attribute vec4 iR0; attribute vec4 iR1; attribute vec4 iR2; attribute vec4 iR3; attribute vec4 iR4; attribute vec4 iR5; attribute vec4 iR6; attribute vec4 iR7;
 varying vec2 vOff; varying vec3 vCol; varying float vH;
 void main() {
@@ -242,6 +255,7 @@ void main() {
     float a = position.x * ${((Math.PI * 2) / RAYS).toFixed(8)};
     vOff = vec2(sin(a), cos(a)) * r[k - q * 4];
   }
+  vOff += iShift;
   gl_Position = toMap(iLamp.xy + vOff);
 }`,
   fragmentShader: `varying vec2 vOff; varying vec3 vCol; varying float vH;
@@ -273,7 +287,15 @@ export class LampMap {
     const fans = new THREE.Mesh(fanGeometry(MAX_LAMPS[i]), fanMaterial(rect)), shops = new THREE.Mesh(shopGeometry(MAX_SHOPS[i]), shopMaterial(rect));
     fans.frustumCulled = shops.frustumCulled = false;
     scene.add(fans, shops);
-    return { ...l, rt, rect, scene, fans, shops, cx: Infinity, cz: Infinity, dirty: true, at: -Infinity };
+    // Pouze při obnově mapy. Menší cíl bez výloh, vějíře mají původní shader.
+    const bridge = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, depthBuffer: false,
+      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    bridge.texture.name = `bridge-lamp-map-${i}`;
+    const upper = new THREE.Mesh(fanGeometry(MAX_LAMPS[i]), fans.material);
+    upper.frustumCulled = false;
+    const sampler = i ? bridgeLampUniforms.uLampFar : bridgeLampUniforms.uLampNear;
+    sampler.value = null;
+    return { ...l, rt, rect, scene, fans, shops, bridge, upper, sampler, cx: Infinity, cz: Infinity, dirty: true, at: -Infinity };
   });
   private camera = new THREE.Camera();
   /** pro testy v prohlížeči (window.game) */
@@ -294,11 +316,16 @@ export class LampMap {
   }
 
   /**
-   * Ve dne mapy nikdo nečte (uLampK je nula): uvolní je i s buffery vějířů a výloh na kartě (asi 1,6 MB),
+   * Ve dne mapy nikdo nečte (uLampK je nula): uvolní je i s buffery vějířů a výloh na kartě,
    * po setmění je `update` založí a nakreslí znovu.
    */
   release(renderer: THREE.WebGLRenderer): void {
-    for (const { rt, fans, shops } of this.levels) if (renderer.properties.has(rt)) {
+    for (const { rt, fans, shops, bridge, upper, sampler } of this.levels) if (renderer.properties.has(rt)) {
+      if (renderer.properties.has(bridge)) {
+        bridge.dispose();
+        upper.geometry.dispose();
+      }
+      sampler.value = null;
       rt.dispose();
       fans.geometry.dispose();
       shops.geometry.dispose();
@@ -325,7 +352,10 @@ export class LampMap {
       const moved = Math.abs(cam.x - l.cx) > l.step * 0.75 || Math.abs(cam.z - l.cz) > l.step * 0.75;
       if (!moved && (!l.dirty || (i > 0 && now - l.at < FAR_REDRAW_MS))) continue;
       l.rect.value.set(cx - l.size / 2, cz - l.size / 2, 1 / l.size);
-      this.fill(l, i, lights(cx, cz, l.size * 0.71 + 34), shops(cx, cz, l.size * 0.71 + 6));
+      const sources = lights(cx, cz, l.size * 0.71 + 34);
+      this.fillFans(l.fans.geometry, i, sources, false);
+      this.fillFans(l.upper.geometry, i, sources, true);
+      this.fillShops(l, i, shops(cx, cz, l.size * 0.71 + 6));
       const target = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear;
       renderer.getClearColor(this.clear);
       try {
@@ -333,6 +363,15 @@ export class LampMap {
         renderer.setClearColor(0, 0);
         renderer.autoClear = true;
         renderer.render(l.scene, this.camera);
+        if (l.upper.geometry.instanceCount) {
+          if (!renderer.properties.has(l.bridge)) {
+            l.bridge.texture.generateMipmaps = false;
+            try { renderer.initRenderTarget(l.bridge); } finally { l.bridge.texture.generateMipmaps = true; }
+          }
+          renderer.setRenderTarget(l.bridge);
+          renderer.render(l.upper, this.camera);
+          l.sampler.value = l.bridge.texture;
+        } else l.sampler.value = null;
         Object.assign(l, { cx, cz, dirty: false, at: now });
       } finally {
         renderer.autoClear = auto;
@@ -344,21 +383,28 @@ export class LampMap {
     return false;
   }
 
-  private fill(l: LampMap['levels'][number], level: number, lights: LightSource[], shops: ShopFront[]): void {
-    const g = l.fans.geometry, lamp = g.attributes.iLamp as THREE.InstancedBufferAttribute, col = g.attributes.iCol as THREE.InstancedBufferAttribute, rays = g.userData.rays as THREE.InstancedInterleavedBuffer;
+  private fillFans(g: THREE.InstancedBufferGeometry, level: number, lights: LightSource[], upper: boolean): void {
+    const lamp = g.attributes.iLamp as THREE.InstancedBufferAttribute, col = g.attributes.iCol as THREE.InstancedBufferAttribute, rays = g.userData.rays as THREE.InstancedInterleavedBuffer;
+    const shift = g.attributes.iShift as THREE.InstancedBufferAttribute;
     let n = 0;
     for (const s of lights) {
       if (n >= MAX_LAMPS[level]) break;
+      if (upper ? !s.layer : s.layer === 'bridge' && !s.approach) continue;
       // blízká úroveň jen s hotovým vějířem; vzdálená bez něj kratší kruh, který zůstane v ulici
       if (!s.fan && level === 0 || !validLight(s)) continue;
       lamp.setXYZW(n, s.x, s.z, s.h, s.power);
       col.setXYZ(n, ...s.color);
-      if (s.fan) (rays.array as Float32Array).set(s.fan, n * RAYS); else (rays.array as Float32Array).fill(9, n * RAYS, (n + 1) * RAYS);
+      const edge = upper ? undefined : s.approach, fan = edge?.fan ?? s.fan;
+      shift.setXY(n, edge ? edge.x - s.x : 0, edge ? edge.z - s.z : 0);
+      if (fan) (rays.array as Float32Array).set(fan, n * RAYS); else (rays.array as Float32Array).fill(9, n * RAYS, (n + 1) * RAYS);
       n++;
     }
     g.instanceCount = n;
-    for (const a of [lamp, col]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    for (const a of [lamp, col, shift]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
     rays.clearUpdateRanges(); rays.addUpdateRange(0, n * RAYS); rays.needsUpdate = true;
+  }
+
+  private fillShops(l: LampMap['levels'][number], level: number, shops: ShopFront[]): void {
     const sg = l.shops.geometry, seg = sg.attributes.iSeg as THREE.InstancedBufferAttribute, nor = sg.attributes.iN as THREE.InstancedBufferAttribute;
     const m = Math.min(shops.length, MAX_SHOPS[level]);
     for (let i = 0; i < m; i++) { const s = shops[i]; seg.setXYZW(i, s.ax, s.az, s.bx, s.bz); nor.setXY(i, s.nx, s.nz); }

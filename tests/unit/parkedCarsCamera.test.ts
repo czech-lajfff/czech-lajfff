@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const ultra = vi.hoisted(() => ({ on: false }));
 vi.mock('../../src/vehicles/carUltra', async (load) => ({
   ...await load<typeof import('../../src/vehicles/carUltra')>(),
-  ultraCars: () => ultra.on ? { source: () => ({ begin() {}, end() {}, add: () => true, relevel() {} }) } : null,
+  ultraCars: () => ultra.on ? { source: () => ({ begin() {}, end() {}, add: () => true, relevel() {} }), parkingSource: () => ({ begin() {}, end() {}, add: () => true, relevel() {} }) } : null,
 }));
 import { StreetParking } from '../../src/vehicles/StreetParking';
 

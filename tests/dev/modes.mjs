@@ -302,7 +302,8 @@ try {
     const save = JSON.parse(localStorage.getItem(key));
     const from = Date.now() - 60_000;
     save.auto = { version: 1, enabled: true, cursorMs: from, seed: 7, decision: 0, spentCents: 0,
-      usedOpportunityIds: [], active: null, diary: [] };
+      usedOpportunityIds: [], active: null, diary: [],
+      prefs: { nature: 'relaxed', dailyCents: 60_000, renew: false } };
     localStorage.setItem(key, JSON.stringify(save));
     return from;
   });

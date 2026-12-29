@@ -11,7 +11,7 @@ import {
 import { SEAT_BACKS, seatLean } from '../../src/people/seatBack';
 import { footSlide } from '../dev/gait.mjs';
 import { ARCHETYPES, BODIES, CUT, HEIGHT_RANGE, HOLD_HAND, REST_HAND, handHoldOffset, shoulderHeight, PIVOTS, strideOf, archetypeIndex, cutParts, proportions, type Cut } from '../../src/people/archetypes';
-import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, posedFigure, triangles, type Level, HANDS } from '../../src/people/figure';
+import { BOUNDS_PAD, LEVEL, TRI_CAP, buildFigure, headFront, posedFigure, triangles, type Level, HANDS } from '../../src/people/figure';
 import { generatePerson, lookIsConsistent, shoeSoleColor, type DressWeather, type PersonLook } from '../../src/people/generator';
 import { PEOPLE_LOD, PeopleSlots } from '../../src/people/peopleSlots';
 import { IDLE_RATE, LIPS, type PersonState } from '../../src/people/rig';
@@ -814,6 +814,23 @@ describe('geometrie postav', () => {
       expect(sides, ARCHETYPES[ai].id).toEqual([2, 2]);
       // spodní okraj vlasů má stejný směr jako tvář pod ním
       for (let i = 0; i < pos.count; i++) if ([PART.HAIR, PART.ACCENT].includes(Math.round(rig.getY(i)) as 1) && Math.abs(pos.getY(i) - p.headY - p.headR * 0.5) < 1e-5) expect(Math.abs(nor.getY(i)), ARCHETYPES[ai].id).toBeLessThan(0.35);
+    }
+  });
+  it('duhovka i obě poloviny víčka míří ven a neleží pod tváří', () => {
+    for (let body = 0; body < BODIES.length; body++) {
+      const g = buildFigure(archetypeIndex(body, CUT.CASUAL), LEVEL.LOD0);
+      const { position: pos, aRig: rig } = g.attributes, p = proportions(BODIES[body]);
+      const eyes = [0, 0];
+      for (let i = 0; i < g.index!.count; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => g.index!.getX(i + k));
+        if (rig.getY(a) !== PART.FACE) continue;
+        const x = pos.getX(a), y = pos.getY(a);
+        expect((pos.getX(b) - x) * (pos.getY(c) - y) - (pos.getY(b) - y) * (pos.getX(c) - x)).toBeGreaterThan(0);
+        for (const v of [a, b, c]) expect(pos.getZ(v)).toBeGreaterThan(headFront(p, pos.getX(v), pos.getY(v)));
+        eyes[Number(x > 0)]++;
+      }
+      expect(eyes).toEqual([4, 4]);
+      g.dispose();
     }
   });
   it('detaily tváře, látky a podrážek jsou jen v LOD0', () => {

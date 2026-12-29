@@ -14,6 +14,8 @@ import { cech, type CechBody } from './cech';
 import { legii, type LegiiBody } from './legii';
 import { CHARLES_MODELS } from './charles';
 import { column } from './column';
+import { GILT, trinityShape } from '../../trinityColumn';
+import { KIND } from './mason';
 import { castleWell, holyCrossSaints, kohlFountain } from './courtyardFountain';
 import { courtyardGate } from './courtyardGate';
 import { hus } from './hus';
@@ -98,6 +100,12 @@ const STREET = { flood: 0, farFlood: 'street' } as const;
 const CATHEDRAL_LIGHT = { flood: 1.1, farFlood: 2 };
 export const MODELS: Record<string, LandmarkModel> = {
   marianColumn: { statues: 'namesti', build: column },
+  trinityColumn: { build(m) {
+    trinityShape(0, m.under, (g, color) => {
+      m.mesh(g, null, color === GILT ? { color, kind: KIND.gold } : { color, rough: .87, soot: .14 }, true);
+      g.dispose();
+    });
+  } },
   townHall: { statues: 'svati', build: townHall },
   hus: { statues: 'namesti', build: hus },
   orloj: { statues: 'svati', build: orloj },

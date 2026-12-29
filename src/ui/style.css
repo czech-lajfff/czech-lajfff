@@ -131,6 +131,32 @@ body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
 #loading-text { color: var(--muted); font-size: 0.875rem; }
 #start-btn, #retry-btn { font-size: 1.25rem; padding: 12px 36px; border-radius: 10px; border: 0; background: var(--accent); color: #111; font-weight: 800; cursor: pointer; margin-top: 12px; }
 #retry-btn { font-family: inherit; }
+/* Jednoduchá nabídka (?title=0) nedostane třídu title-ready ani po načtení. */
+#loading:not(.title-ready) .loading-inner > :is(#start-btn, #new-btn, #settings-btn, #look-btn) {
+  font-family: var(--font);
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#loading:not(.title-ready) .loading-inner > #new-btn {
+  margin: 12px 0 0 12px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--r2);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+@media (max-width: 420px) {
+  #loading:not(.title-ready) .loading-inner:has(> #new-btn) > :is(#start-btn, #new-btn, #settings-btn, #look-btn) {
+    box-sizing: border-box;
+    width: calc(50% - 6px);
+    padding-inline: 5px;
+    margin: 12px 3px 0;
+  }
+}
 .credits { font-size: 0.6875rem; color: #c3ccd8; margin-top: 28px; }
 .credits a { color: #d3deef; }
 
@@ -199,7 +225,7 @@ body.touch #phone:not(.hidden) .phone-screen > h2 { box-sizing: border-box; min-
 /* nízké telefony na šířku (i běžných 360 px): tlačítka končí pod minimapou */
 @media (max-height: 374px) {
   body.touch #hud { --map: 92px; }
-  body.touch #minimap { top: 84px; }
+  body.touch #mini-frame { top: 84px; }
   #touch .touch-pad { gap: 6px; }
   .touch-pad .touch-btn:not(.worded) { min-width: 48px; height: 48px; padding: 0 8px; border-radius: 24px; font-size: 14px; }
   .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
@@ -356,7 +382,6 @@ body.touch #hud:has(#first-start:not([hidden])) :is(#hud-prompt, #hud-mission, #
 body.touch #hud:has(#first-start:not([hidden])) #hud-prompt { top: var(--stack); transform: none; }
 body.touch #hud:has(#first-start:not([hidden])) #hud-mission { top: calc(var(--stack) + var(--prompt-h, 0px)); }
 body.touch #hud:has(#first-start:not([hidden])) #nav-panel { top: calc(var(--stack) + var(--prompt-h, 0px) + var(--goal-h, 0px)); }
-body.touch #hud:has(#first-start:not([hidden])) #hud-place { display: none; }
 @media (min-height: 501px) {
   body.touch #hud:has(#first-start:not([hidden])) > #hud-notify {
     top: max(228px, var(--stack) + var(--prompt-h, 0px) + var(--goal-h, 0px) + 56px);
@@ -369,11 +394,18 @@ body.touch #hud:has(#first-start:not([hidden])) #hud-place { display: none; }
 /* na telefonu ustoupí řádek cíle, ale navigace s ulicí a vzdáleností zůstane pod kartou průvodce */
 @media (max-width: 600px), (max-height: 500px) {
   body.touch #hud:has(#first-start:not([hidden])) #hud-mission { display: none; }
+  @media (min-height: 701px), (max-height: 500px) {
+    body.touch #hud:has(#first-start:not([hidden])):has(> #nav-panel:not(.hidden)) .notify { font-size: min(1rem, 18px); }
+  }
   body.touch #hud:has(#first-start:not([hidden])) #nav-panel { padding: 4px 10px 5px 8px; gap: 6px; font-size: .75rem; line-height: 1.25; }
   body.touch #hud:has(#first-start:not([hidden])) #nav-panel .nav-turn { min-width: 22px; font-size: 1.125rem; }
 }
 @media (max-width: 600px) and (min-height: 501px) {
   body.touch #hud:has(#first-start:not([hidden])) > #hud-notify { top: max(228px, var(--stack) + var(--prompt-h, 0px) + var(--nav-h, 0px)); }
+  /* Když přibude potvrzení nákupu, musí se pod navigaci vejít i nad páčkou. */
+  @media (max-height: 700px) {
+    body.touch #hud:has(> #hud-notify > .notify) #first-start[data-step="bridge"] { font-size: min(.75rem, 3.25vh); }
+  }
   /* na výšku stojí karta před prvním cílem (orloj), proto je co nejnižší */
   body.touch #first-start { padding: 6px 10px 7px; font-size: .75rem; line-height: 1.3; }
   body.touch #first-start[data-step="photo"] #first-start-night { display: none; }
@@ -431,6 +463,23 @@ body.touch #hud.camera .notify { padding: 6px 12px 7px; font-size: .8125rem; }
 @media (max-height: 500px) {
   body.touch #first-start,
   body.touch #hud:has(#first-start:not([hidden])) :is(#hud-prompt, #hud-mission, #nav-panel) { max-width: calc(40vw - 12px); }
+  /* Vedle průvodce zůstane navigace nad páčkou i při dvou nabídkách. */
+  body.touch #hud:has(#first-start:not([hidden])) > #nav-panel {
+    box-sizing: border-box;
+    top: 80px;
+    left: calc(40vw + 8px);
+    max-width: calc(60vw - var(--map) - var(--edge) - 18px);
+  }
+  body.touch #hud:has(#first-start:not([hidden])):has(> #nav-panel:not(.hidden)) > #hud-notify {
+    top: max(112px, 80px + var(--nav-h, 0px));
+  }
+  @media (max-height: 360px) {
+    body.touch #hud:has(#first-start:not([hidden])):has(> #nav-panel:not(.hidden)) > #hud-notify {
+      top: max(var(--stack), 80px + var(--nav-h, 0px));
+      @media (min-width: 600px) { right: 200px; max-width: calc(100vw - 360px); }
+      & .notify { padding: 5px 10px; font-size: min(1rem, 16px); line-height: 1.2; }
+    }
+  }
   /* Při focení nechat ciferník viditelný i vlevo od středu záběru. */
   body.touch #hud.camera #first-start { max-width: min(14rem, 32vw); }
   body.touch #hud.camera > #hud-notify { max-width: min(14rem, 32vw) !important; }
@@ -501,3 +550,38 @@ body.touch #touch {
 #mobile-recovery button { min-height: 48px; margin: 8px 8px 8px 0; padding: 8px 14px; border: 0; border-radius: var(--r2); background: var(--accent); color: var(--ink); font: inherit; }
 #mobile-recovery button + button { background: var(--surface); color: var(--text); }
 #recovery-hint { color: var(--muted); font-size: .875rem; }
+
+@media (min-width: 600px) and (max-height: 500px) {
+  @container herni-plocha (height < 15rem) {
+    /* Nad páčkou necháme průvodci vše kromě šipky, vzdálenosti a minimapy. */
+    body.touch #hud:not(.camera) #first-start {
+      top: 74px;
+      width: calc(100vw - 324px);
+      max-width: none;
+      padding: 5px 9px;
+      font-size: min(.8125rem, 5vh);
+      line-height: 1.2;
+    }
+    body.touch #hud:has(#first-start:not([hidden])) > #nav-panel {
+      left: calc(100vw - 304px);
+      max-width: 158px;
+    }
+    body.touch #hud #hud-vitals { padding-block: 4px; gap: 0 8px; }
+  }
+}
+
+/* Velké písmo na úzkém telefonu: po přechodu mostu musí vedle nabídky
+   nástupu zbýt místo na odměnu a nad panelem jízdy na potvrzení příchodu. */
+@media (max-width: 390px) and (min-height: 501px) {
+  @container herni-plocha (width < 14rem) {
+    body.touch #hud:not(.camera):has(#first-start[data-step="tram"]:not([hidden])) {
+      & #first-start { font-size: min(.75rem, 5.5vw); overflow-wrap: anywhere; }
+      & #hud-prompt { font-size: min(.9375rem, 5.5vw); line-height: 1.25; padding-inline: 9px; overflow-wrap: anywhere; }
+      & #hud-prompt .offer { padding-inline-start: 0; text-indent: 0; }
+      & #hud-money-change { font-size: min(1rem, 6vw); }
+      & #hud-ride-line { font-size: min(1.375rem, 8vw); }
+      & #hud-ride-to { font-size: min(.875rem, 5.5vw); }
+      & #hud-ride-next { font-size: min(1rem, 6.25vw); }
+    }
+  }
+}

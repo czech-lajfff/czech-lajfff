@@ -98,8 +98,12 @@ function buildMetaPlugin(): Plugin {
       if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
       const commit = /^[0-9a-f]{7,40}/.exec(sha)?.[0].slice(0, 12) ?? '';
       // Náhradní obrazovka musí fungovat i bez jediného načteného modulu.
-      const keys = ['ui.tagline', 'ui.load.retry', 'ui.load.moduleFailed'];
-      const subset = (dict: typeof bootCs) => Object.fromEntries(keys.map(k => [k, dict[k]]));
+      const keys = ['ui.loading', 'ui.tagline', 'ui.load.retry', 'ui.load.moduleFailed'] as const;
+      const subset = (dict: typeof bootCs) => Object.fromEntries(keys.map(k => {
+        const value = dict[k];
+        if (typeof value !== 'string' || !value.trim()) throw new Error(`Chybí text pro první obrazovku: ${k}`);
+        return [k, value];
+      }));
       const messages = JSON.stringify({ cs: subset(bootCs), en: subset(bootEn) }).replace(/</g, '\\u003c');
       // Odkazy připravíme z vlastních slovníků už při sestavení. Při změně jazyka se jen zkopírují uzly.
       const credits = Object.entries({ cs: bootCs, en: bootEn }).flatMap(([lang, dict]) =>

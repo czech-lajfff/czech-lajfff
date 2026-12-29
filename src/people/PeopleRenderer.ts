@@ -92,6 +92,31 @@ type Shader = THREE.WebGLProgramParametersWithUniforms;
 type Uniforms = { uPeoplePivots: THREE.IUniform<Float32Array>; uPeopleDyn: THREE.IUniform<THREE.DataTexture>; uPeoplePal: THREE.IUniform<THREE.DataTexture> };
 
 /** injekce: póza (pozice i normála) a barva podle dílu palety; data instance z textur podle id instance */
+// Jednoduchá čepice používá stejnou síť pro všechny tvary. Záporné x odlišuje
+// rozměry od barev tašky a pokrývky v Ultra. Spodní okraj i šev LOD2 zůstávají na místě.
+const CAP_GLSL = /* glsl */ `
+void shapeCap(inout vec3 p, inout vec3 n, vec2 cap) {
+  if (cap.x >= 0.0) return;
+  float h = max(0.0, p.y + cap.x);
+  if (h == 0.0) return;
+  if (cap.y > 0.0) {
+    // Volná špička úpletu se nad temenem sklání dozadu.
+    // Poslední prstenec zvedneme téměř jako vrchol, aby nevznikl špičatý kužel.
+    float slope = cap.y * (1.8 - 19.0 * h);
+    p.y += cap.y * h * (1.8 - 9.5 * h);
+    p.z -= 0.46 * h;
+    n.y = (n.y + 0.46 * n.z) / (1.0 + slope);
+  } else {
+    // Baret se od lemu rozšiřuje a přepadá k jednomu uchu.
+    float r = -cap.y, spread = 0.62 * h / r, shear = 0.52 + 0.62 * p.x / r;
+    p.x += shear * h;
+    n.x /= 1.0 + spread;
+    n.y -= shear * n.x;
+  }
+  n = normalize(n);
+}
+`;
+
 function inject(sh: Shader, depth: boolean, near = false): void {
   sh.vertexShader = sh.vertexShader
     .replace('#include <batching_pars_vertex>', `#include <batching_pars_vertex>
@@ -102,7 +127,7 @@ uniform highp sampler2D uPeopleDyn;
 uniform highp sampler2D uPeoplePal;
 ${depth ? (near ? 'flat varying float vShow;' : '') : 'varying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (near ? '\nflat varying float vNear;' : '')}
 ${POSE_GLSL}
-${UNPACK_GLSL}${EXTRA_GLSL}`);
+${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
   // dyn = (fáze, amplituda, předchozí × STATE_STRIDE + aktuální stav + HOLD_FLAG × (drží + 3 × LINK), prolnutí + 2 × světlo kabiny v CABIN_STEPS dílech + 2 × (CABIN_STEPS + 1) × (rozplynutí v NEAR_STEPS dílech + (NEAR_STEPS + 1) × díly, které chybí i stínu))
   // texel `n` palety postavy; čtvrtý drží tašku, pokrývku hlavy a vzor (carried.ts)
   const paint = (n: string) => `texelFetch(uPeoplePal, ivec2((pid * ${PAINT_TEXELS} + ${n}) % ${DYN_W * PAINT_TEXELS}, pid / ${DYN_W}), 0)`;
@@ -114,6 +139,7 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   { ${prelude}
     vec3 nn = vec3(0.0, 1.0, 0.0);
+    if (RIG.y == ${PART.ACCENT}.0) shapeCap(transformed, nn, ${paint('3')}.xy);
     peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
     if (RIG.y > ${PALETTE_SIZE - 0.5} && !extraShown(int(RIG.y + 0.5), int(${paint('3')}.w + 0.5))) transformed = vec3(0.0);${near ? `
     vShow = 1.0 - floor((cabin + 0.5) / ${(CABIN_STEPS + 1) * (NEAR_STEPS + 1)}.0) / ${NEAR_STEPS}.0;` : ''} }`);
@@ -124,6 +150,7 @@ ${UNPACK_GLSL}${EXTRA_GLSL}`);
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
   vec3 peopleP = position;
   { ${prelude}
+    if (RIG.y == ${PART.ACCENT}.0) shapeCap(peopleP, objectNormal, ${paint('3')}.xy);
     peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
     int part = int(RIG.y + 0.5);
     bool more = part >= ${PALETTE_SIZE}, sleeve = part == ${PART.SLEEVE};
@@ -977,7 +1004,19 @@ export class PeopleRenderer {
     } else this.extras.delete(id);
     // rukavice se kreslí ve všech úrovních; jdou místo druhé barvy vzoru, kterou bunda ani kabát nemají
     const mark = wear && clothKind(source, wear) ? clothMarkColor(streetPalette(source)[PART.TOP], wear) : (!this.gear.has(id) && own?.gloves) || 0;
-    d.set(extraTexel(arch, source, wear, mark, out), o);
+    const texel = extraTexel(arch, source, wear, mark, out);
+    if (!wear && !this.gear.has(id) && this.geo !== this.roundGeo && own?.head) {
+      const a = ARCHETYPES[arch], cut = cutParts(a.cut), body = BODIES[a.body];
+      const loose = own.head === 'slouch' || own.head === 'pom';
+      const beret = own.head === 'beret' && body.kind !== 'child';
+      if ((loose || beret) && cut.cap && !cut.tall && (!body.hat || cut.noHat)) {
+        const p = proportions(body);
+        // Záporná výška začátku ohybu, potom sklon úpletu nebo záporný poloměr baretu.
+        texel[0] = -(p.headY + 0.51 * p.headR);
+        texel[1] = beret ? -p.headR : body.kind === 'child' ? 0.14 : 0.24;
+      }
+    }
+    d.set(texel, o);
     this.pal.needsUpdate = true;
   }
 

@@ -204,11 +204,9 @@ export class RoadGraph {
   readonly nodeWidth: Float32Array;
   private gx0: number; private gz0: number; private gnx: number; private gnz: number;
   private cellStart: Uint32Array; private cellEdge: Uint32Array;
-  private comp: Partial<Record<TravelMode, { id: Int32Array; size: Int32Array; big: number }>> = {};
-  private stamp: Uint32Array;
-  private gScore: Float64Array;
-  private prevEdge: Int32Array;
-  private prevFwd: Uint8Array;
+  private comp: Partial<Record<TravelMode, Uint8Array>> = {};
+  // A* potřebuje pracovní pole až při první žádosti o trasu.
+  private search?: { stamp: Uint16Array; score: Float64Array; edge: Int32Array };
   private curStamp = 0;
   readonly maxCarSpeed: number;
 
@@ -218,18 +216,7 @@ export class RoadGraph {
     this.nodeCount = N; this.edgeCount = E;
     ({ adjStart: this.adjStart, adjEdge: this.adjEdge, carDegree: this.carDegree, nodeWidth: this.nodeWidth, maxCarSpeed: this.maxCarSpeed } = index);
     ({ gx0: this.gx0, gz0: this.gz0, gnx: this.gnx, gnz: this.gnz, cellStart: this.cellStart, cellEdge: this.cellEdge } = index);
-    this.stamp = new Uint32Array(N + 2);
     this.edgeSeen = new Uint32Array(E);
-    this.gScore = new Float64Array(N + 2);
-    this.prevEdge = new Int32Array(N + 2);
-    this.prevFwd = new Uint8Array(N + 2);
-  }
-
-  /** hrany buňky mřížky (prázdné mimo mřížku) */
-  private cellRange(i: number, j: number): [number, number] {
-    if (i < 0 || j < 0 || i >= this.gnx || j >= this.gnz) return [0, 0];
-    const k = j * this.gnx + i;
-    return [this.cellStart[k], this.cellStart[k + 1]];
   }
 
   // ---------- geometrie hran ----------
@@ -312,34 +299,33 @@ export class RoadGraph {
   private components(mode: TravelMode) {
     const cached = this.comp[mode];
     if (cached) return cached;
-    const N = this.nodeCount, id = new Int32Array(N).fill(-1), sizes: number[] = [];
-    const stack: number[] = [];
+    // Pro přichycení rozhoduje jen mez min(200, největší komponenta).
+    // Po průchodu si necháme jediný bajt na uzel místo id a tabulky velikostí.
+    const N = this.nodeCount, sizes = new Uint8Array(N);
+    const queue: number[] = [];
+    let limit = 0;
     for (let n = 0; n < N; n++) {
-      if (id[n] >= 0) continue;
+      if (sizes[n]) continue;
       let has = false;
       for (let k = this.adjStart[n]; k < this.adjStart[n + 1]; k++) if (this.usable(this.adjEdge[k], mode)) { has = true; break; }
       if (!has) continue;
-      const c = sizes.length;
-      let size = 0;
-      id[n] = c; stack.push(n);
-      while (stack.length) {
-        const u = stack.pop()!;
-        size++;
+      queue.length = 0;
+      sizes[n] = 1; queue.push(n);
+      for (let i = 0; i < queue.length; i++) {
+        const u = queue[i];
         for (let k = this.adjStart[u]; k < this.adjStart[u + 1]; k++) {
           const e = this.adjEdge[k];
           if (!this.usable(e, mode)) continue;
           const v = this.d.edges.a[e] === u ? this.d.edges.b[e] : this.d.edges.a[e];
-          if (id[v] < 0) { id[v] = c; stack.push(v); }
+          if (!sizes[v]) { sizes[v] = 1; queue.push(v); }
         }
       }
-      sizes.push(size);
+      const size = Math.min(200, queue.length);
+      limit = Math.max(limit, size);
+      for (const u of queue) sizes[u] = size;
     }
-    const size = Int32Array.from(sizes);
-    let big = 0;
-    for (const s of sizes) big = Math.max(big, s);
-    const r = { id, size, big };
-    this.comp[mode] = r;
-    return r;
+    for (let n = 0; n < N; n++) if (sizes[n] < limit) sizes[n] = 0;
+    return this.comp[mode] = sizes;
   }
 
   // ---------- přichycení ----------
@@ -358,7 +344,6 @@ export class RoadGraph {
 
   private nearestPlain(x: number, z: number, mode: TravelMode | null, maxDist: number, filter?: (e: number) => boolean, tube?: number): EdgePos | null {
     const comp = mode ? this.components(mode) : null;
-    const minComp = comp ? Math.min(200, comp.big) : 0;
     let best: EdgePos | null = null;
     const seen = new Set<number>();
     for (let r = 0; r <= Math.ceil(maxDist / CELL); r++) {
@@ -372,14 +357,15 @@ export class RoadGraph {
           const dx = x - this.gx0 - i * CELL, dz = z - this.gz0 - j * CELL;
           if (dx < -limit || dx > CELL + limit || dz < -limit || dz > CELL + limit) continue;
         }
-        const [p0, p1] = this.cellRange(i, j);
-        for (let p = p0; p < p1; p++) {
+        if (i < 0 || j < 0 || i >= this.gnx || j >= this.gnz) continue;
+        const cell = j * this.gnx + i;
+        for (let p = this.cellStart[cell]; p < this.cellStart[cell + 1]; p++) {
           const e = this.cellEdge[p];
           if (seen.has(e)) continue;
           seen.add(e);
           if (this.d.tunnels?.get(e)?.tube !== tube) continue;
           if (mode && !this.usable(e, mode)) continue;
-          if (comp && comp.size[comp.id[this.d.edges.a[e]]] < minComp) continue;
+          if (comp && !comp[this.d.edges.a[e]]) continue;
           if (filter && !filter(e)) continue;
           this.forEachSeg(e, (ax, az, bx, bz, s0) => {
             const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
@@ -430,10 +416,20 @@ export class RoadGraph {
     const vmax = mode === 'car' ? this.maxCarSpeed : mode === 'bike' ? BIKE_SPEED * 1.1 : WALK_SPEED;
     const tx = to.x, tz = to.z;
     const h = (n: number) => Math.hypot(d.nodes.x[n] - tx, d.nodes.z[n] - tz) / vmax;
+    // Dolních 14 bitů rozlišuje hledání, horní dva směr příjezdu a uzavřený uzel.
+    const MASK = 0x3fff, FORWARD = 0x4000, CLOSED = 0x8000;
+    const N = this.nodeCount;
+    const { score: g, stamp: st, edge: pe } = this.search ??= {
+      score: new Float64Array(N), stamp: new Uint16Array(N), edge: new Int32Array(N),
+    };
+    if (this.curStamp === MASK) { st.fill(0); this.curStamp = 0; }
     const stamp = ++this.curStamp;
-    const g = this.gScore, st = this.stamp, pe = this.prevEdge, pf = this.prevFwd;
-    const set = (n: number, v: number, e: number, fwd: boolean) => { st[n] = stamp; g[n] = v; pe[n] = e; pf[n] = fwd ? 1 : 0; };
-    const gOf = (n: number) => (st[n] === stamp ? g[n] : Infinity);
+    const set = (n: number, v: number, e: number, fwd: boolean) => {
+      // I případné zlepšení ceny už uzavřeného uzlu zachová jeho stav.
+      const closed = (st[n] & MASK) === stamp ? st[n] & CLOSED : 0;
+      st[n] = stamp | closed | (fwd ? FORWARD : 0); g[n] = v; pe[n] = e;
+    };
+    const gOf = (n: number) => ((st[n] & MASK) === stamp ? g[n] : Infinity);
     const heap = new MinHeap();
     const fe = from.edge, te = to.edge;
     const flen = d.edges.len[fe], tlen = d.edges.len[te];
@@ -457,15 +453,14 @@ export class RoadGraph {
     let bestT = direct;
     let tPrev = -1, tFwd = directFwd;
     let expanded = 0;
-    const closed = new Set<number>();
     while (heap.size) {
       const u = heap.pop();
-      if (closed.has(u)) continue;
-      closed.add(u);
+      if (st[u] & CLOSED) continue;
+      st[u] |= CLOSED;
       const gu = gOf(u);
       if (gu + h(u) >= bestT) break;
       if (++expanded > maxExpand) break;
-      for (const n of [ta, tb]) if (u === n) {
+      if (u === ta || u === tb) {
         const r = toT(u);
         if (r && gu + r[0] < bestT) { bestT = gu + r[0]; tPrev = u; tFwd = r[1]; }
       }
@@ -487,7 +482,7 @@ export class RoadGraph {
       let n = tPrev;
       let guard = 0;
       for (;;) {
-        const e = pe[n], fwd = pf[n] === 1;
+        const e = pe[n], fwd = (st[n] & FORWARD) !== 0;
         const len = d.edges.len[e];
         // uzel dosažený přímo ze startu (celý průjezd hranou startu by byl vždy dražší)
         if (e === fe) {

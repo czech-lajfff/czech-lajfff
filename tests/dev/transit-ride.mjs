@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { launchBrowser, scenarioUrl, T } from '../lib/browser.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
+import { waitForTerminus } from '../lib/transit-terminus.mjs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 
 const out = process.argv[2]?.startsWith('--') ? 'test-results/transit-ride' : process.argv[2] ?? 'test-results/transit-ride';
@@ -127,26 +128,32 @@ async function nearestCar() {
       .map((c) => ({ c, d: g.transitSys.distToCar(c, p.x, p.z) })).sort((a, b) => a.d - b.d);
     if (!cars.length) return { chyba: 'zadny-vuz' };
     const car = cars[0].c;
-    g.transitSys.board(car);
     const last = car.line.stopS.length - 1;
+    if (last < 0) return { chyba: 'bez-zastavek' };
+    g.transitSys.board(car);
+    if (g.transitSys.riding !== car) return { chyba: 'nenastoupil' };
     car.s = Math.max(0, car.line.stopS[last] - 8);
-    car.next = last; car.speed = 8; car.dwell = 0;
+    car.next = last; car.speed = 8; car.dwell = 0; car.stoppedAt = -1;
     return { line: car.line.route.short, last, length: +car.line.track.length.toFixed(1) };
   });
-  if (!boardedEnd.chyba) await waitSim(12);
+  const { arrival, result } = boardedEnd.chyba ? {} : await waitForTerminus(page, boardedEnd.last);
   const endRide = boardedEnd.chyba ? boardedEnd : await page.evaluate((meta) => {
     const g = window.game, car = g.transitSys.riding;
     const p2 = g.player.pos, ground = g.collision.groundAt(p2.x, p2.z, p2.y + 0.8);
     return {
+      dwell: car?.dwell, stoppedAt: car?.stoppedAt, next: car?.next,
       line: meta.line, last: meta.last, s: car ? +car.s.toFixed(1) : null, length: meta.length,
       riding: !!car, mode: g.player.mode, dy: +(p2.y - ground.y).toFixed(2),
       at: [Math.round(p2.x), +p2.y.toFixed(1), Math.round(p2.z)],
     };
   }, boardedEnd);
-  console.log('KONEC-TRASY', JSON.stringify(endRide));
+  console.log('KONEC-TRASY', JSON.stringify({ ...endRide, arrival, result }));
   await snap('konec-trasy');
   if (endRide.chyba) findings.push({ konec: endRide });
-  else if (endRide.riding) findings.push({ chyba: 'zustal-ve-voze-na-konci', endRide });
+  else if (!arrival) findings.push({ chyba: 'nedojel-na-posledni-zastavku', endRide });
+  else if (arrival.early) findings.push({ chyba: 'vystoupil-pred-posledni-zastavkou', endRide });
+  else if (result === 'novy-spoj') findings.push({ chyba: 'zustal-ve-voze-na-konci', endRide });
+  else if (!result || endRide.riding) findings.push({ chyba: 'nedojel-na-konec-trati', endRide, arrival });
   else if (endRide.mode !== 'foot' || endRide.dy < -0.5 || endRide.dy > 1.5) findings.push({ chyba: 'vystup-na-konci', endRide });
 
   // uložení během jízdy MHD a načtení

@@ -1,4 +1,5 @@
 import { deckFrame } from './bridgeEdges';
+import { inStefanikLanding } from './stefanikLanding';
 
 // Návrh pro horní úroveň, ne zaměření povrchu. Kontrolní řezy DI/ZPS, licence
 // a meze použití: docs/IPR-STEFANIK-PROFIL.md (datový podklad © IPR Praha).
@@ -69,7 +70,7 @@ export function stefanikProfile(terrain: {
     const width = p.halfWidth + growth * (p.headWidth - p.halfWidth);
     // Západní větev neprotahovat šikmo přes spodní nábřeží (OSM 22897804).
     const bank = r >= p.bank - eps && s >= p.wide - eps;
-    if (!bank && side > width + eps) return null;
+    if (!bank && side > width + eps && !inStefanikLanding(x, z)) return null;
 
     // Za posledními řezy už jde o návrh styku s herním terénem, ne o kóty DI.
     const weight = fade((s - p.south) / (p.southFull - p.south))

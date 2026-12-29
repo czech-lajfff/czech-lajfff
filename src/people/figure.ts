@@ -305,15 +305,26 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     }
     if (level === 0) {
       // oblé rameno přechází v paži jedním pláštěm, bez nasazené koule
-      b.add(shoulder(r, ua * 0.5, side), { joint: UA, part: PART.TOP }, arm(at(0, 0, 0)));
+      b.add(shoulder(r, ua * 0.5, side, round), { joint: UA, part: PART.TOP }, arm(at(0, 0, 0)));
       b.add(limbCyl(r, r * 0.9, ua * 0.5 + r * 0.5, 6), { joint: UA, part: PART.SLEEVE }, arm(at(0, -ua * 0.5, 0)));
       b.add(limbCylCapped(r * 0.9, r * 0.6, fa + r * 0.4, 6), { joint: FA, part: PART.SLEEVE }, arm(at(0, -ua + r * 0.4, 0)), { drop: [CYL.BOTTOM] });
-      // Širší dlaň ke konečkům zúžená a oddělený palec v existujícím kloubu předloktí.
-      const palmW = r * 1.2, palmH = p.handLen, palmD = r * 1.55;
-      if (round) b.add(softHand(p.handLen, r, 7), { joint: FA, part: HANDS }, arm(at(0, -ua - fa, 0)));
-      else b.add(taper(limbBox(palmW, palmH, palmD), 0.62, 0.7), { joint: FA, part: HANDS }, arm(at(0, -ua - fa + r * 0.1, 0)), { drop: [G.PY] });
-      if (round) b.add(tube([[-p.handLen * 0.44, r * 0.14, r * 0.16, r * 0.3], [-p.handLen * 0.2, r * 0.24, r * 0.26, r * 0.18], [p.handLen * 0.06, r * 0.26, r * 0.3]], 5, true), { joint: FA, part: HANDS }, arm(at(-side * r * 0.2, -ua - fa - p.handLen * 0.1, r * 0.62, -0.3)));
-      else b.add(taper(limbBox(r * 0.55, p.handLen * 0.42, r * 0.55), 0.6, 0.6), { joint: FA, part: HANDS }, arm(at(-side * r * 0.25, -ua - fa - p.handLen * 0.05, r * 0.85, -0.35)), { drop: [G.PY] });
+      const hand = { joint: FA, part: HANDS }, len = p.handLen;
+      if (round) {
+        b.add(softHand(len, r, 7), hand, arm(at(0, -ua - fa, 0)));
+        b.add(tube([[-len * 0.44, r * 0.14, r * 0.16, r * 0.3], [-len * 0.2, r * 0.24, r * 0.26, r * 0.18], [len * 0.06, r * 0.26, r * 0.3]], 5, true), hand, arm(at(-side * r * 0.2, -ua - fa - len * 0.1, r * 0.62, -0.3)));
+      } else {
+        // Zápěstí, širší klouby a pokrčené konečky. Palec vyrůstá zevnitř dlaně.
+        // 12 + 6 trojúhelníků místo dvou kvádrů po deseti, dva zbývají na víčko oka.
+        const palm = tube([[-len, 0, 0, r * 0.27], [-len * 0.88, r * 0.43, r * 0.8, r * 0.14], [0, r * 0.64, r * 0.68]], 4);
+        // Konečky se stáčejí dovnitř o polovinu tloušťky dlaně jako v clapYaw.
+        const vertices = palm.attributes.position;
+        vertices.setX(0, -side * r * 0.45);
+        for (let i = 1; i <= 4; i++) vertices.setX(i, vertices.getX(i) - side * r * 0.19);
+        palm.computeVertexNormals();
+        b.add(palm, hand, arm(at(0, -ua - fa, 0)));
+        b.add(tube([[-len * 0.59, 0, 0, r * 0.97], [-len * 0.34, r * 0.38, r * 0.4, r * 0.88], [0, 0, 0, r * 0.38]], 3),
+          hand, arm(at(-side * r * 0.16, -ua - fa, 0)));
+      }
       b.add(limbCylCapped(p.legR, p.legR * 0.74, thighLen + p.legR * 0.5, 6), { joint: TH, part: thighPart }, legAt(at(0, p.legR * 0.2, 0)), { drop: [CYL.TOP] });
       // holeň s lýtkem
       b.add(limbCylCapped(p.legR * 0.76, p.legR * 0.5, lowerLen + p.legR * 0.3, 6), { joint: SH, part: PART.SHIN }, legAt(at(0, kneeLocal + p.legR * 0.3, 0)), { drop: [CYL.BOTTOM] });
@@ -395,6 +406,9 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
   const hz = p.headZ, hr = p.headR;
   // čepice a šála mají každá svou barvu; v Ultra jsou díly prohozené, aby ACCENT zůstal volný pro tlumenou šálu
   const knit = round ? PART.SPARE : PART.ACCENT, wrap = round ? PART.ACCENT : PART.SPARE, hairOrCap = c.cap ? knit : PART.HAIR;
+  // Jednoduchá čepice schová drdol stejně jako klobouk. Ultra má vlastní nízké usazení.
+  const knitCap = c.cap && !round && !brim && !c.tall;
+  const underHat = c.cap && (brim || !round && !c.tall);
   const high = c.tall === 'witch' || c.tall === 'mitre', roundCap = round && c.cap && !high && level <= 1;
   if (c.tall === 'horns' && level <= 1) {
     for (const s of [1, -1]) b.add(new THREE.ConeGeometry(hr * 0.2, hr * 1.1, level === 0 ? 6 : 3, 1, true), rigid(wrap), at(s * hr * 0.55, p.headY + hr * 1.35, hz + hr * 0.25, 0.1, 0, -s * 0.28));
@@ -421,10 +435,15 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
   }
   if (roundCap) addRoundCap(b, hr, p.headY, hz, brim, level === 0 ? 12 : 8, rigid(knit));
   if (level === 0) {
-    addSkull(b, tube(HEAD_RINGS.map(([y, rx, rz, z]): Ring => [y * hr, rx * hr, rz * hr, z * hr]), HEAD_SEG), at(0, p.headY, hz), round && !!c.cap, hr);
+    // Pod úpletem stáhneme jen horní prstence, aby čelo neprošlo šikmou stěnou čepice.
+    const skull = HEAD_RINGS.map(([y, rx, rz, z]): Ring => {
+      const inset = knitCap && y > 0.5 ? 0.88 : 1;
+      return [(knitCap ? Math.min(y, 0.95) : y) * hr, rx * hr * inset, rz * hr * inset, z * hr];
+    });
+    addSkull(b, tube(skull, HEAD_SEG), at(0, p.headY, hz), c.cap, hr, !round);
     addNose(b, p, rigid(PART.SKIN));
     for (const s of [1, -1]) b.add(new THREE.SphereGeometry(hr * 0.22, 4, 2), rigid(PART.SKIN), at(s * hr * 0.86, p.headY - hr * 0.08, hz - hr * 0.06, 0, 0, s * -0.08, 0.5, 1, 0.66));
-    hair(b, hairOf, 0, p, !c.cap, c.cap && brim, round);
+    hair(b, hairOf, 0, p, !c.cap, underHat, round, knitCap);
     if (c.cap && !roundCap && !high) {
       if (brim) {
         b.add(new THREE.CylinderGeometry(hr * 1.55, hr * 1.55, hr * 0.07, 10, 1), rigid(PART.ACCENT), at(0, p.headY + hr * 0.42, hz));
@@ -449,7 +468,13 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     // Oči, skloněné obočí a ústa se rty leží na povrchu hlavy.
     for (const s of [1, -1]) {
       const cx = s * hr * 0.31, cy = p.headY + hr * 0.08, ew = hr * 0.14, eh = hr * 0.062;
-      b.add(facePatch([[cx - ew, cy], [cx, cy - eh], [cx + ew, cy], [cx, cy + eh]], p), rigid(PART.FACE));
+      if (round) b.add(facePatch([[cx - ew, cy], [cx, cy - eh], [cx + ew, cy], [cx, cy + eh]], p), rigid(PART.FACE));
+      else {
+        // Užší duhovka pod horním víčkem, které se ke koutkům ztenčuje.
+        const iris = hr * 0.067;
+        b.add(facePatch([[cx - iris, cy + eh * 0.6], [cx - iris * 0.7, cy - eh], [cx + iris * 0.7, cy - eh], [cx + iris, cy + eh * 0.6]], p), rigid(PART.FACE));
+        b.add(facePatch([[cx, cy + eh * 0.3], [cx + ew, cy], [cx, cy + eh], [cx - ew, cy]], p, 0.003), rigid(PART.FACE));
+      }
       const inner = cx - s * hr * 0.17, outer = cx + s * hr * 0.18, browY = cy + hr * 0.2, bh = hr * 0.032;
       const brow: [number, number][] = [[inner, browY - bh], [outer, browY - bh * 0.5], [outer, browY + bh * 0.9], [inner, browY + bh]];
       b.add(facePatch(s > 0 ? brow : brow.reverse(), p), rigid(PART.HAIR));
@@ -457,8 +482,13 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     const my = p.headY - hr * 0.47, mw = hr * 0.2, mh = hr * 0.04;
     b.add(facePatch([[0, my + mh], [-mw, my + mh * 0.4], [0, my - mh], [mw, my + mh * 0.4]], p), rigid(LIPS));
   } else if (level === 1) {
-    addSkull(b, new THREE.SphereGeometry(hr, 6, 3), at(0, p.headY, hz, 0, 0, 0, 0.92, 1.12, 1.02), round && !!c.cap, hr);
-    hair(b, hairOf, 1, p, !c.cap, c.cap && brim, round);
+    const skull = new THREE.SphereGeometry(hr, 6, 3);
+    if (knitCap) {
+      const pos = skull.attributes.position;
+      for (let i = 0; i < pos.count; i++) pos.setY(i, Math.min(pos.getY(i), hr * 0.82));
+    }
+    addSkull(b, skull, at(0, p.headY, hz, 0, 0, 0, 0.92, 1.12, 1.02), c.cap, hr, !round);
+    hair(b, hairOf, 1, p, !c.cap, underHat, round, knitCap);
     if (round) {
       // zdálky jen náznak: oči, obočí a ústa na rovné přední stěně hlavy
       const z = hz + hr * 1.02 * 0.75 + 0.004;
@@ -569,7 +599,8 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
           const x = v.getX(i) + p.neckR * 0.55, row = v.getY(i);
           const y = row > 0 ? neckBase : row < 0 ? p.chestY : p.shoulderY - H * 0.022;
           const w = row > 0 ? p.neckR * 1.65 : row < 0 ? p.chestW : p.shoulderX;
-          const d = row > 0 ? p.neckR * 1.65 : row < 0 ? p.chestD : p.chestD * 0.82;
+          // U seniorů je krk víc vpředu, příliš zasunutou šálu by zakryl kabát.
+          const d = row > 0 ? p.neckR * (body.kind === 'senior' ? 1.55 : 1.35) : row < 0 ? p.chestD : p.chestD * 0.82;
           const z = d * (1 - (Math.SQRT2 - 1) * x / w) + (row < 0 ? p.chestZ : 0);
           // Zadní hrana je uvnitř trupu. Celý bok tak zakryjí dva trojúhelníky
           // z dolního zadního rohu k oběma úsekům přední hrany.
@@ -612,21 +643,21 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
  * Rameno a horní půlka paže od počátku v ramenním kloubu dolů. Spodní prstenec leží přesně na rukávu (jinak by zůstal
  * otevřený okraj), oblý vršek se k trupu posouvá dovnitř.
  */
-function shoulder(r: number, low: number, side: number): THREE.BufferGeometry {
+function shoulder(r: number, low: number, side: number, round: boolean): THREE.BufferGeometry {
   const g = tube([
     [-low, r, r], [-r * 1.3, r * 1.1, r * 1.1], [-r * 0.4, r * 1.08, r * 1.08], [r * 0.22, r * 0.7, r * 0.78], [r * 0.45, 0, 0],
   ], 6), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > -low + 1e-6) p.setX(i, p.getX(i) - side * r * (p.getY(i) > -r ? 0.4 : 0.2));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** kvádr zavěšený pod počátkem se ke spodku zúží na `kx` šířky a `kz` hloubky (dlaň a palec) */
-function taper(g: THREE.BufferGeometry, kx: number, kz: number): THREE.BufferGeometry {
-  const p = g.attributes.position;
-  g.computeBoundingBox();
-  const low = g.boundingBox!.min.y;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) < low + 1e-6) p.setXYZ(i, p.getX(i) * kx, p.getY(i), p.getZ(i) * kz);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y <= -low + 1e-6) continue; // šev rukávu zůstává na místě
+    const shift = y > -r ? 0.4 : 0.2;
+    if (round) p.setX(i, p.getX(i) - side * r * shift);
+    else {
+      // Sklon od krku ven pokračuje přes ramenní kloub, bez zářezu mezi trupem a paží.
+      const rise = Math.max(0, y / r + 0.55);
+      p.setXY(i, p.getX(i) - side * r * (shift + rise * 0.83), y - rise * (r * 0.23 + side * p.getX(i) * 0.36));
+    }
+  }
   g.computeVertexNormals();
   return g;
 }
@@ -680,8 +711,8 @@ function hairShell(style: HairStyle, level: 0 | 1, hr: number): THREE.BufferGeom
   return g;
 }
 
-/** hlava; pod čepicí v Ultra má týl v barvě vlasů, aby zezadu nebyl holý (`nape`) */
-function addSkull(b: Builder, g: THREE.BufferGeometry, m: THREE.Matrix4, nape: boolean, hr: number): void {
+/** hlava; pod čepicí má týl v barvě vlasů, aby zezadu nebyl holý (`nape`) */
+function addSkull(b: Builder, g: THREE.BufferGeometry, m: THREE.Matrix4, nape: boolean, hr: number, temples = false): void {
   const skin = { joint: JOINT.NONE, part: PART.SKIN };
   if (!nape) { b.add(g, skin, m); return; }
   const pos = g.attributes.position, index = g.index!, face: number[] = [], back: number[] = [];
@@ -689,7 +720,8 @@ function addSkull(b: Builder, g: THREE.BufferGeometry, m: THREE.Matrix4, nape: b
     const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)], ys = v.map((k) => pos.getY(k)), zs = v.map((k) => pos.getZ(k));
     // střed celého čtyřúhelníku, aby oba jeho trojúhelníky měly stejnou barvu
     const y = (Math.min(...ys) + Math.max(...ys)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
-    (z < -hr * 0.2 && y > -hr * 0.62 ? back : face).push(...v);
+    const hair = z < -hr * 0.2 && y > -hr * 0.62 || temples && z < hr * 0.18 && y > -hr * 0.22;
+    (hair ? back : face).push(...v);
   }
   const hairy = g.clone();
   g.setIndex(face); hairy.setIndex(back);
@@ -721,7 +753,7 @@ function fallenHair(p: Proportions, level: 0 | 1): THREE.BufferGeometry {
  * účes: čepička vlasů (vynechá se pod čepicí) a díly navíc podle stylu; drdol pod kloboukem (`underHat`) se
  * vynechá (není vidět a vešel by se nad strop LOD0, jen u vzhledu hráče: tělo s kloboukem drdol nenosí)
  */
-function hair(b: Builder, style: HairStyle, level: 0 | 1, p: Proportions, cap: boolean, underHat = false, round = false): void {
+function hair(b: Builder, style: HairStyle, level: 0 | 1, p: Proportions, cap: boolean, underHat = false, round = false, knitCap = false): void {
   const hr = p.headR, hy = p.headY, hz = p.headZ;
   const rigid = { joint: JOINT.NONE, part: PART.HAIR };
   // čepička: kulová úseč natočená dozadu (čelo volné, týl krytý)
@@ -741,9 +773,23 @@ function hair(b: Builder, style: HairStyle, level: 0 | 1, p: Proportions, cap: b
       : new THREE.SphereGeometry(hr * r * 1.04, 6, 2, 0, Math.PI * 2, 0, Math.PI * theta), rigid, at(0, p.headY, hz, tilt, 0, 0, 0.9, 1.08, 1));
   }
   if (style === 'long') {
-    b.add(fallenHair(p, level), rigid);
+    const strands = fallenHair(p, level);
+    if (knitCap) {
+      const pos = strands.attributes.position;
+      for (let i = 0; i < pos.count; i++) if (pos.getY(i) > hy) {
+        pos.setXYZ(i, pos.getX(i) * 0.88, pos.getY(i), hz + (pos.getZ(i) - hz) * 0.82);
+      }
+      strands.computeVertexNormals();
+    }
+    b.add(strands, rigid);
   } else if (style === 'ponytail') {
-    b.add(new THREE.BoxGeometry(hr * 0.42, hr * 1.4, hr * 0.42), rigid, at(0, hy - hr * 0.42, hz - hr * 0.96, 0.22), { drop: [G.PY] });
+    const tail = new THREE.BoxGeometry(hr * 0.42, hr * 1.4, hr * 0.42);
+    if (knitCap) {
+      const pos = tail.attributes.position;
+      for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) pos.setZ(i, pos.getZ(i) + hr * 0.14);
+      tail.computeVertexNormals();
+    }
+    b.add(tail, rigid, at(0, hy - hr * 0.42, hz - hr * 0.96, 0.22), { drop: [G.PY] });
   } else if (style === 'bun' && !underHat) {
     // pod čepicí by drdol na temeni prošel látkou, v Ultra je proto stažený do týla
     const low = round && !cap, bunAt = at(0, hy + hr * (low ? -0.3 : 0.45), hz - hr * (low ? 1 : 0.85));

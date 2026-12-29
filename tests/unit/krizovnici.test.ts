@@ -3,11 +3,25 @@ import * as THREE from 'three';
 import { FLOODLIT } from '../../src/data/floodlit';
 import { TowerKit, TOWER_MODELS } from '../../src/world/towerModels';
 import { zoneMask } from '../../src/world/floodlight';
-import { DOME, LANTERN, STREET, Y } from '../../src/world/krizovniciPlan';
+import { DOME, FRONT, LANTERN, STREET, Y } from '../../src/world/krizovniciPlan';
 import { TOWERS, isHiddenBuilding } from '../../src/world/landmarkRules';
 
 describe('kostel sv. Františka z Assisi', () => {
   const site = TOWERS.find((t) => t.key === 'krizovnici')!;
+  it('nad portálem vystupuje oblouková římsa s volným středem', () => {
+    for (const lod of [0, 1]) {
+      const k = new TowerKit();
+      k.lod = lod;
+      TOWER_MODELS[site.key](k);
+      const depth = (x: number, y: number) => {
+        const ray = new THREE.Raycaster(new THREE.Vector3(x, y, FRONT + 2), new THREE.Vector3(0, 0, -1));
+        return ray.intersectObject(k.group)[0].point.z - FRONT;
+      };
+      expect(depth(0, 6.46)).toBeGreaterThan(depth(0, 5.94) + 0.1);
+      expect(depth(1.75, 5.94)).toBeGreaterThan(depth(0, 5.94) + 0.1);
+    }
+  });
+
   it('ponechá okolní klášter a leží v jeho stávající zóně nasvícení', () => {
     const p = [-509.8, 105.4];
     expect(isHiddenBuilding({ id: 420538054, p, h: 20 })).toBe(true);

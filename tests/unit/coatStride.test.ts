@@ -8,10 +8,11 @@ import { JOINT, JOINT_STRIDE, STATE, poseParams, poseVertexAngles } from '../../
 const LEGS = new Set<number>([JOINT.L_THIGH, JOINT.L_SHIN, JOINT.R_THIGH, JOINT.R_SHIN]);
 /** bod rastru (m) a jeho rozměry */
 const S = 0.008, W = 200, H = 260;
+const figures = figureGeometries();
 
 /** průměr prosvítajících bodů nohy na jeden pohled přes osm fází kroku */
 function through(i: number, state: number): number {
-  const g = figureGeometries()[i][0], rig = g.attributes.aRig, src = g.attributes.position, nor = g.attributes.normal, idx = g.index!;
+  const g = figures[i][0], rig = g.attributes.aRig, src = g.attributes.position, nor = g.attributes.normal, idx = g.index!;
   const joint = Array.from({ length: src.count }, (_, v) => Math.floor(rig.getX(v) + 0.01) % JOINT_STRIDE);
   const depth = new Float32Array(W * H), tri = new Int32Array(W * H);
   let bad = 0;
@@ -55,21 +56,20 @@ function through(i: number, state: number): number {
 }
 
 describe('lem kabátu při kroku', () => {
-  const coats = ARCHETYPES.map((a, i) => [a.id, i] as const).filter(([, i]) => cutParts(ARCHETYPES[i].cut).coat && ARCHETYPES[i].id.endsWith('/coat'));
-  it('noha neprochází kabátem za chůze ani za běhu', () => {
-    for (const [id, i] of coats) {
-      // tuhá trubka měla za chůze 5 až 21 a za běhu 35 až 72 bodů; zbytek je hlavně pohled pod zvednutý lem
-      expect(through(i, STATE.WALK), `${id}: chůze`).toBeLessThan(4);
-      expect(through(i, STATE.RUN), `${id}: běh`).toBeLessThan(15);
-    }
+  const coats = ARCHETYPES.map(({ id }, i) => ({ id, i })).filter(({ id, i }) => cutParts(ARCHETYPES[i].cut).coat && id.endsWith('/coat'));
+  const skirts = ARCHETYPES.map(({ id }, i) => ({ id, i })).filter(({ id }) => id.endsWith('/skirt'));
+
+  it.each(coats)('noha neprochází kabátem za chůze ani za běhu ($id)', ({ id, i }) => {
+    // tuhá trubka měla za chůze 5 až 21 a za běhu 35 až 72 bodů; zbytek je hlavně pohled pod zvednutý lem
+    expect(through(i, STATE.WALK), `${id}: chůze`).toBeLessThan(4);
+    expect(through(i, STATE.RUN), `${id}: běh`).toBeLessThan(15);
   });
 
-  it('noha neprochází ani sukní', () => {
-    const skirts = ARCHETYPES.map((a, i) => [a.id, i] as const).filter(([id]) => id.endsWith('/skirt'));
+  it('obsahuje alespoň tři typy sukní', () => {
     expect(skirts.length).toBeGreaterThan(2);
-    for (const [id, i] of skirts) {
-      expect(through(i, STATE.WALK), `${id}: chůze`).toBeLessThan(5);
-      expect(through(i, STATE.RUN), `${id}: běh`).toBeLessThan(17);
-    }
+  });
+  it.each(skirts)('noha neprochází ani sukní ($id)', ({ id, i }) => {
+    expect(through(i, STATE.WALK), `${id}: chůze`).toBeLessThan(5);
+    expect(through(i, STATE.RUN), `${id}: běh`).toBeLessThan(17);
   });
 });

@@ -77,6 +77,7 @@
 #phone .phone-confirm button { flex: 1 1 8rem; min-height: 2.75rem; }
 #phone .danger { background: #9c2730; color: #fff; }
 .phone-lead { margin: 0 0 6px; color: var(--muted); }
+#phone .trip-camera { display: inline-block; white-space: nowrap; }
 #phone .trip-nav { width: 100%; min-height: 2.75rem; margin: 4px 0 8px; }
 .phone-note, .phone-hint { color: var(--muted); font-size: .8125rem; }
 .phone-hint { margin: 14px 0 0; text-align: center; }
@@ -117,13 +118,13 @@ body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height:
 
 /* nízké okno: telefon sahá až nahoru, peníze a počasí má na domovské obrazovce sám */
 #hud:has(~ #phone:not(.hidden)) #hud-help { visibility: hidden; }
-@media (max-height: 900px) { #hud:has(~ #phone:not(.hidden)) #hud-vitals { visibility: hidden; } }
+@media (max-height: 900px), (max-width: 600px) and (max-height: 60rem) { #hud:has(~ #phone:not(.hidden)) #hud-vitals { visibility: hidden; } }
 /* na dotykové obrazovce telefon zabere střed: hodiny za jeho okrajem ani stav načítání přes obsah nepatří */
 body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
 /* Čas ukazuje telefon sám. Za jeho okrajem by zbyla jen část cedule místa. */
 @media (max-height: 500px), (max-width: 600px) { body.touch #hud:has(~ #phone:not(.hidden)) :is(#hud-top-left, #hud-place) { visibility: hidden; } }
 @media (orientation: landscape) and (max-height: 500px) {
-  body.touch #hud:has(~ #phone:not(.hidden)) #minimap { visibility: hidden; }
+  body.touch #hud:has(~ #phone:not(.hidden)) #mini-frame { visibility: hidden; }
 }
 
 /* Vysoký tablet má nad telefonem místo pro původní hlášení. Na menší ploše
@@ -166,6 +167,9 @@ body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
 
 /* Vedle telefonu širokého 22,5 rem je na tabletu místo pod hodinami. */
 @media (min-width: 60rem) and (min-height: 501px) {
+  body.touch #hud:has(~ #phone:not(.hidden)):has(> #hud-notify > .notify) > #nav-panel {
+    top: max(var(--goal-top) + max(42px, var(--goal-h, 0px)), 6rem + var(--notify-h, 0px));
+  }
   body.touch #hud:has(~ #phone:not(.hidden)) > #hud-notify[role="log"] {
     top: 6rem;
     left: var(--edge);

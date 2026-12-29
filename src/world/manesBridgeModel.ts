@@ -103,6 +103,26 @@ export function buildManesBridge(d: ReturnType<typeof manesDeck>, terrain: Pick<
     const bottom = terrain.heightAt(...point((a + b) / 2)) - 0.25;
     // Opěra nemá svislou hráz přes pole, kolize končí přesně v líci.
     const top = Math.min(height(a), height(b)) - 0.6;
+    if (a === 0) {
+      // Šikmý průchod pod Klárovem. Osa z OSM v souřadnicích mostu,
+      // nízká klenba podle fotografie, nikoli zaměřený stavební profil.
+      const mid = (o: number) => 3.19 + 0.124 * o;
+      const halfPath = 1.85, left = mid(-f.hw), right = mid(f.hw);
+      const base = Math.min(bottom, 0), spring = height(0) - 0.83;
+      pier(0, [[0,-f.hw], [left-halfPath,-f.hw], [right-halfPath,f.hw], [0,f.hw]], base, spring);
+      pier(0, [[left+halfPath,-f.hw], [b,-f.hw], [b,f.hw], [right+halfPath,f.hw]], base, spring);
+      const offsets = Array.from({ length: 13 }, (_, i) => halfPath * (i / 6 - 1));
+      const arch = (o: number) => offsets.map(u => xyz(mid(o)+u, o, spring + 0.27 * (1 - (u/halfPath)**2)));
+      add(strip(arch(-f.hw), arch(f.hw), offsets.map(() => [0,-1,0])), SOFFIT);
+      for (const side of [-1, 1]) {
+        const o = side * f.hw, n: Row = [side * f.uz, 0, -side * f.ux];
+        const cap = (s: number) => xyz(s, o, height(s)-0.6);
+        add(strip(arch(o), offsets.map(u => cap(mid(o)+u)), offsets.map(() => n)), RIM);
+        for (const [lo, hi] of [[0,mid(o)-halfPath], [mid(o)+halfPath,b]])
+          add(strip([xyz(lo,o,spring),xyz(hi,o,spring)], [cap(lo),cap(hi)], [n,n]), GRANITE);
+      }
+      continue;
+    }
     pier((a + b) / 2, [[-half, -f.hw], [half, -f.hw], [half, f.hw], [-half, f.hw]], bottom, top);
     add(graded(a, b, 0, 2 * f.hw, top - 0.02, top - 0.02, height(a) - 0.6, height(b) - 0.6), GRANITE);
   }

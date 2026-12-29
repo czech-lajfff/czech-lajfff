@@ -36,7 +36,8 @@ try {
     g.player.spawn(x, z, 0);
     const makePed = (px, pz) => {
       const seed = 78;
-      const path = { pts: [px - 5, pz, px + 5, pz], cum: [0, 10], len: 10, bridge: false, loop: true, xs: [] };
+      const path = { pts: [px - 5, pz, px + 5, pz], cum: [0, 10], len: 10, bridge: false, loop: true, xs: [],
+        src: { key: 'dev:ped-player', weight: 1 } };
       return {
         x: px, z: pz, y, h: 0, vx: 0, vz: 0, s: 5, dir: 1, speed: 1.25, pause: 99,
         state: STATE.STAND, lat: 0, side: 0, seed,

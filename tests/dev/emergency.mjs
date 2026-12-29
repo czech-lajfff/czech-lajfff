@@ -47,104 +47,98 @@ const SPOTS = [
  * hraně nejvýš 110 m za stopčárou), s požadovaným počtem pruhů ve směru. Hráč stojí mimo vozovku vedle stopčáry.
  */
 const scenario = (x0, z0, minLanes) => runInPage(page, ({ id, x0, z0, minLanes }) => {
-  window.__pageJob.start(id);
-  (async () => {
-  try {
-  const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
-  const lanesOf = (e) => { const f = d.edges.flags[e], oneway = (f & 3) !== 3, l = d.ways.lanes[d.edges.way[e]]; return oneway ? Math.max(1, l) : Math.max(1, Math.floor(Math.max(1, l) / 2)); };
-  const big = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
-  let best = null, bd = Infinity;
-  for (const st of tr.stops) {
-    const dd = Math.hypot(st.x - x0, st.z - z0);
-    if (dd > 900 || dd >= bd) continue;
-    const e = st.edge, len = d.edges.len[e];
-    const sPos = st.forward ? st.s : len - st.s;
-    if (sPos < 70 || !big.has(gr.className(e)) || lanesOf(e) < minLanes) continue;
-    best = st; bd = dd;
-  }
-  if (!best) { window.__pageJob.ok(id, null); return; }
-  // hráč 14 m vpravo od stopčáry (mimo vozovku), kamera proti přijíždějícím autům
-  const rx = -Math.cos(best.h), rz = Math.sin(best.h);
-  const px = best.x + rx * 14, pz = best.z + rz * 14;
-  g.time.seconds = 13 * 3600; g.city.weather.force('clear', 24, true);
-  g.player.spawn(px, pz, 0); g.rig.target.copy(g.player.pos); g.rig.snap();
-  // na pomalém stroji se dlaždice načítají dlouho: selhat, až když se 30 s a aspoň 30 snímků nic nezmění (nejdéle za 5 minut)
-  const start = performance.now();
-  let seen = '', changed = start, frame = g.renderer.info.render.frame;
-  while (!g.world.travelReady(px, pz, 500)) {
-    const w = g.world, key = `${w.tiles.size}/${w.applying.length}/${w.placeholders.size}/${w.applying[0]?.next}/${w.ready.length}`, now = performance.now();
-    if (key !== seen) { seen = key; changed = now; frame = g.renderer.info.render.frame; }
-    if ((now - changed > 30_000 && g.renderer.info.render.frame - frame >= 30) || now - start > 300_000) throw new Error(`Dlaždice u stopčáry nejsou načtené (${key} po ${Math.round((now - start) / 1000)} s)`);
+  window.__pageJob.run(id, async () => {
+    const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
+    const lanesOf = (e) => { const f = d.edges.flags[e], oneway = (f & 3) !== 3, l = d.ways.lanes[d.edges.way[e]]; return oneway ? Math.max(1, l) : Math.max(1, Math.floor(Math.max(1, l) / 2)); };
+    const big = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+    let best = null, bd = Infinity;
+    for (const st of tr.stops) {
+      const dd = Math.hypot(st.x - x0, st.z - z0);
+      if (dd > 900 || dd >= bd) continue;
+      const e = st.edge, len = d.edges.len[e];
+      const sPos = st.forward ? st.s : len - st.s;
+      if (sPos < 70 || !big.has(gr.className(e)) || lanesOf(e) < minLanes) continue;
+      best = st; bd = dd;
+    }
+    if (!best) return null;
+    // hráč 14 m vpravo od stopčáry (mimo vozovku), kamera proti přijíždějícím autům
+    const rx = -Math.cos(best.h), rz = Math.sin(best.h);
+    const px = best.x + rx * 14, pz = best.z + rz * 14;
+    g.time.seconds = 13 * 3600; g.city.weather.force('clear', 24, true);
+    g.player.spawn(px, pz, 0); g.rig.target.copy(g.player.pos); g.rig.snap();
+    // na pomalém stroji se dlaždice načítají dlouho: selhat, až když se 30 s a aspoň 30 snímků nic nezmění (nejdéle za 5 minut)
+    const start = performance.now();
+    let seen = '', changed = start, frame = g.renderer.info.render.frame;
+    while (!g.world.travelReady(px, pz, 500)) {
+      const w = g.world, key = `${w.tiles.size}/${w.applying.length}/${w.placeholders.size}/${w.applying[0]?.next}/${w.ready.length}`, now = performance.now();
+      if (key !== seen) { seen = key; changed = now; frame = g.renderer.info.render.frame; }
+      if ((now - changed > 30_000 && g.renderer.info.render.frame - frame >= 30) || now - start > 300_000) throw new Error(`Dlaždice u stopčáry nejsou načtené (${key} po ${Math.round((now - start) / 1000)} s)`);
+      await g.waitSim(0.05);
+    }
     await g.waitSim(0.05);
-  }
-  await g.waitSim(0.05);
-  window.__pageJob.ok(id, { loadS: Math.round((performance.now() - start) / 100) / 10, stop: { edge: best.edge, forward: best.forward, s: best.s, node: best.node, x: best.x, z: best.z, h: best.h }, lanes: lanesOf(best.edge), cls: gr.className(best.edge), px, pz });
-  } catch (error) { window.__pageJob.fail(id, error); }
-  })();
+    return { loadS: Math.round((performance.now() - start) / 100) / 10, stop: { edge: best.edge, forward: best.forward, s: best.s, node: best.node, x: best.x, z: best.z, h: best.h }, lanes: lanesOf(best.edge), cls: gr.className(best.edge), px, pz };
+  });
 }, { x0, z0, minLanes }, 300_000);
 
 /** kolona na červenou, sanitka za ní; měří průjezd */
 const runPass = (sc, kind) => runInPage(page, ({ id, sc, kind }) => {
-  window.__pageJob.start(id);
-  (async () => {
-  try {
-  const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
-  const st = tr.stops.find((s) => s.edge === sc.stop.edge && s.forward === sc.stop.forward && s.node === sc.stop.node);
-  const e = st.edge, len = d.edges.len[e], sPos = st.forward ? st.s : len - st.s;
-  // počkat na začátek červené (čas semaforů se neposouvá: chodci a tramvaje podle něj přecházejí a jezdí)
-  for (let k = 0; k < 600 && tr.colorOf(st) === 'red'; k++) await g.waitSim(0.1);
-  for (let k = 0; k < 600 && tr.colorOf(st) !== 'red'; k++) await g.waitSim(0.1);
-  // vozovka před stopčárou prázdná, kolona po 4 autech v každém pruhu
-  for (let i = tr.cars.length - 1; i >= 0; i--) if (tr.cars[i].edge === e && tr.cars[i].forward === st.forward) tr.cars.splice(i, 1);
-  const queue = [];
-  for (let k = 0; k < 4; k++) for (let lane = 0; lane < Math.min(2, sc.lanes); lane++) queue.push(tr.spawnAt(e, st.forward, sPos - 4 - k * 7.5, 0, lane));
-  await g.waitSim(1.5);
-  // kamera k přijíždějící sanitce
-  const fx = Math.sin(st.h), fz = Math.cos(st.h);
-  g.rig.yaw = Math.atan2(-fx, -fz) + 0.5; g.rig.pitch = 0.12;
-  const peds0 = { ...(g.peds.stats ?? {}) }, ts0 = { ...tr.stats };
-  const amb = tr.spawnEmergency(kind, { edge: e, forward: st.forward, s: Math.max(5, sPos - 110), v: 11 });
-  if (!amb) { window.__pageJob.ok(id, { error: 'spawn' }); return; }
-  const acc = { overlaps: 0, izsOverlaps: 0, info: [], passedOnRed: false, redJump: 0, vLine: 0, sirenMax: 0, playing: false, izsVisible: false, beacons: 0, maxLat: 0, minLat: 0, time: 0, alongside: false };
-  const caps = (c, k) => [c.x + Math.sin(c.h) * k * c.spec.capsuleHalf, c.z + Math.cos(c.h) * k * c.spec.capsuleHalf];
-  const pairCd = new Map();
-  // čas v simulaci (game.simTime, s): při nízkém FPS běží pomaleji než skutečný
-  const t0 = g.simTime;
-  for (;;) {
-    await g.waitSim(0.001);
-    const now = g.simTime;
-    const cars = tr.cars;
-    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
-      const a = cars[i], b = cars[j];
-      if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 64 || Math.abs(a.y - b.y) > 2.5) continue;
-      let best = Infinity;
-      for (const ta of [-1, -0.5, 0, 0.5, 1]) for (const tb of [-1, -0.5, 0, 0.5, 1]) { const [ax, az] = caps(a, ta), [bx, bz] = caps(b, tb); best = Math.min(best, Math.hypot(ax - bx, az - bz)); }
-      if (best >= a.spec.capsuleRadius + b.spec.capsuleRadius - 0.3) continue;
-      const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
-      if ((pairCd.get(key) ?? 0) > now) continue;
-      pairCd.set(key, now + 3);
-      acc.overlaps++;
-      if (a === amb || b === amb) { acc.izsOverlaps++; if (acc.info.length < 4) acc.info.push({ d: +best.toFixed(2), a: [a.izs, a.edge, +a.s.toFixed(1), +a.lat.toFixed(2), a.lane], b: [b.izs, b.edge, +b.s.toFixed(1), +b.lat.toFixed(2), b.lane] }); }
+  window.__pageJob.run(id, async () => {
+    const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
+    const st = tr.stops.find((s) => s.edge === sc.stop.edge && s.forward === sc.stop.forward && s.node === sc.stop.node);
+    const e = st.edge, len = d.edges.len[e], sPos = st.forward ? st.s : len - st.s;
+    // počkat na začátek červené (čas semaforů se neposouvá: chodci a tramvaje podle něj přecházejí a jezdí)
+    for (let k = 0; k < 600 && tr.colorOf(st) === 'red'; k++) await g.waitSim(0.1);
+    for (let k = 0; k < 600 && tr.colorOf(st) !== 'red'; k++) await g.waitSim(0.1);
+    // vozovka před stopčárou prázdná, kolona po 4 autech v každém pruhu
+    for (let i = tr.cars.length - 1; i >= 0; i--) if (tr.cars[i].edge === e && tr.cars[i].forward === st.forward) tr.cars.splice(i, 1);
+    const queue = [];
+    for (let k = 0; k < 4; k++) for (let lane = 0; lane < Math.min(2, sc.lanes); lane++) queue.push(tr.spawnAt(e, st.forward, sPos - 4 - k * 7.5, 0, lane));
+    await g.waitSim(1.5);
+    // kamera k přijíždějící sanitce
+    const fx = Math.sin(st.h), fz = Math.cos(st.h);
+    g.rig.yaw = Math.atan2(-fx, -fz) + 0.5; g.rig.pitch = 0.12;
+    const peds0 = { ...(g.peds.stats ?? {}) }, ts0 = { ...tr.stats };
+    const amb = tr.spawnEmergency(kind, { edge: e, forward: st.forward, s: Math.max(5, sPos - 110), v: 11 });
+    if (!amb) return { error: 'spawn' };
+    const acc = { overlaps: 0, izsOverlaps: 0, info: [], passedOnRed: false, redJump: 0, vLine: 0, sirenMax: 0, playing: false, izsVisible: false, beacons: 0, maxLat: 0, minLat: 0, time: 0, alongside: false };
+    const caps = (c, k) => [c.x + Math.sin(c.h) * k * c.spec.capsuleHalf, c.z + Math.cos(c.h) * k * c.spec.capsuleHalf];
+    const pairCd = new Map();
+    // čas v simulaci (game.simTime, s): při nízkém FPS běží pomaleji než skutečný
+    const t0 = g.simTime;
+    for (;;) {
+      await g.waitSim(0.001);
+      const now = g.simTime;
+      const cars = tr.cars;
+      for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+        const a = cars[i], b = cars[j];
+        if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 64 || Math.abs(a.y - b.y) > 2.5) continue;
+        let best = Infinity;
+        for (const ta of [-1, -0.5, 0, 0.5, 1]) for (const tb of [-1, -0.5, 0, 0.5, 1]) { const [ax, az] = caps(a, ta), [bx, bz] = caps(b, tb); best = Math.min(best, Math.hypot(ax - bx, az - bz)); }
+        if (best >= a.spec.capsuleRadius + b.spec.capsuleRadius - 0.3) continue;
+        const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
+        if ((pairCd.get(key) ?? 0) > now) continue;
+        pairCd.set(key, now + 3);
+        acc.overlaps++;
+        if (a === amb || b === amb) { acc.izsOverlaps++; if (acc.info.length < 4) acc.info.push({ d: +best.toFixed(2), a: [a.izs, a.edge, +a.s.toFixed(1), +a.lat.toFixed(2), a.lane], b: [b.izs, b.edge, +b.s.toFixed(1), +b.lat.toFixed(2), b.lane] }); }
+      }
+      for (const q of queue) {
+        acc.maxLat = Math.max(acc.maxLat, q.latYield); acc.minLat = Math.min(acc.minLat, q.latYield);
+        // ostatní na červenou čekají (čelo nepřejede stopčáru)
+        if (tr.colorOf(st) === 'red' && q.edge === e && q.s + q.len / 2 > sPos + 1.5) acc.redJump++;
+      }
+      if (amb.edge === e && Math.abs(amb.s + amb.len / 2 - sPos) < 1.2) acc.vLine = Math.max(acc.vLine, amb.v);
+      if (amb.edge !== e && tr.colorOf(st) === 'red' && tr.cars.includes(amb)) acc.passedOnRed = true;
+      if (amb.edge === e && queue.some((q) => q.s < amb.s) && queue.some((q) => q.s > amb.s)) acc.alongside = true;
+      acc.sirenMax = Math.max(acc.sirenMax, g.audio.sirenLevel);
+      acc.playing ||= g.audio.sirenPlaying;
+      acc.izsVisible ||= tr.view.izsVisible;
+      acc.time = now - t0;
+      const done = acc.passedOnRed && amb.edge !== e && amb.s > 25;
+      if (done || now - t0 >= 30 || !tr.cars.includes(amb)) break;
     }
-    for (const q of queue) {
-      acc.maxLat = Math.max(acc.maxLat, q.latYield); acc.minLat = Math.min(acc.minLat, q.latYield);
-      // ostatní na červenou čekají (čelo nepřejede stopčáru)
-      if (tr.colorOf(st) === 'red' && q.edge === e && q.s + q.len / 2 > sPos + 1.5) acc.redJump++;
-    }
-    if (amb.edge === e && Math.abs(amb.s + amb.len / 2 - sPos) < 1.2) acc.vLine = Math.max(acc.vLine, amb.v);
-    if (amb.edge !== e && tr.colorOf(st) === 'red' && tr.cars.includes(amb)) acc.passedOnRed = true;
-    if (amb.edge === e && queue.some((q) => q.s < amb.s) && queue.some((q) => q.s > amb.s)) acc.alongside = true;
-    acc.sirenMax = Math.max(acc.sirenMax, g.audio.sirenLevel);
-    acc.playing ||= g.audio.sirenPlaying;
-    acc.izsVisible ||= tr.view.izsVisible;
-    acc.time = now - t0;
-    const done = acc.passedOnRed && amb.edge !== e && amb.s > 25;
-    if (done || now - t0 >= 30 || !tr.cars.includes(amb)) break;
-  }
-  const ps = g.peds.stats ?? {};
-  window.__pageJob.ok(id, { ...acc, kind: amb.izs, redRuns: tr.stats.izsRedRuns - ts0.izsRedRuns, waits: tr.stats.izsWaits - ts0.izsWaits, crashes: tr.stats.crashes - ts0.crashes, pedHits: (ps.pedHits ?? 0) - (peds0.pedHits ?? 0), tramHits: (ps.tramHits ?? 0) - (peds0.tramHits ?? 0), upd: g.roads.perf.avgMs });
-  } catch (error) { window.__pageJob.fail(id, error); }
-  })();
+    const ps = g.peds.stats ?? {};
+    return { ...acc, kind: amb.izs, redRuns: tr.stats.izsRedRuns - ts0.izsRedRuns, waits: tr.stats.izsWaits - ts0.izsWaits, crashes: tr.stats.crashes - ts0.crashes, pedHits: (ps.pedHits ?? 0) - (peds0.pedHits ?? 0), tramHits: (ps.tramHits ?? 0) - (peds0.tramHits ?? 0), upd: g.roads.perf.avgMs };
+  });
 }, { sc, kind }, 300_000);
 
 /**
@@ -180,8 +174,7 @@ const shotLit = async (file) => {
 /** snímek ve chvíli, kdy sanitka míjí kolonu (spustí se souběžně s runPass); hráč zpět na původní místo */
 const shootAlongside = async (file) => {
   const alongside = await runInPage(page, ({ id }) => {
-    window.__pageJob.start(id);
-    (async () => {
+    window.__pageJob.run(id, async () => {
       const g = window.game, tr = g.roads.traffic;
       // runPass nejdřív čeká na červenou (až 2 × 60 s simulace).
       const spawnedBy = g.simTime + 120;
@@ -189,12 +182,12 @@ const shootAlongside = async (file) => {
       const deadline = g.simTime + 15;
       while (g.simTime < deadline) {
         const z = tr.izsCar;
-        if (!z) { window.__pageJob.ok(id, false); return; }
-        if (tr.cars.some(c => c !== z && c.edge === z.edge && c.yieldRole === 1 && c.s > z.s + 2 && c.s < z.s + 14)) { window.__pageJob.ok(id, true); return; }
+        if (!z) return false;
+        if (tr.cars.some(c => c !== z && c.edge === z.edge && c.yieldRole === 1 && c.s > z.s + 2 && c.s < z.s + 14)) return true;
         await g.waitSim(0.05);
       }
-      window.__pageJob.ok(id, false);
-    })().catch((error) => window.__pageJob.fail(id, error));
+      return false;
+    });
   }, undefined, 300_000);
   if (!alongside) return false;
   const back = await page.evaluate(() => ({ x: window.game.player.pos.x, z: window.game.player.pos.z }));
@@ -295,19 +288,18 @@ if (lastSc) {
 // ---------- snímky majáků a barevnosti (noc a den) ----------
 for (const [when, hour] of [['night', 22], ['day', 13]]) for (const kind of ['ambulance', 'fire', 'police']) {
   const ok = await runInPage(page, ({ id, kind, hour }) => {
-    window.__pageJob.start(id);
-    (async () => {
+    window.__pageJob.run(id, async () => {
       const g = window.game, tr = g.roads.traffic, gr = g.roads.graph;
       g.time.seconds = hour * 3600;
       const p = g.player.pos;
       const e = gr.edgesNear(p.x, p.z, 150, (e) => (gr.d.edges.flags[e] & 1) !== 0 && gr.d.edges.len[e] > 40)[0];
-      if (e === undefined) { window.__pageJob.ok(id, null); return; }
+      if (e === undefined) return null;
       const z = tr.spawnEmergency(kind, { edge: e, forward: true, s: 20, v: 0 });
       z.stunned = 1e9;
       tr['izsNotified'] = z.id; // bez hlášky v HUD na snímku
       await g.waitSim(0.05);
-      window.__pageJob.ok(id, true);
-    })().catch((error) => window.__pageJob.fail(id, error));
+      return true;
+    });
   }, { kind, hour }, 60_000);
   if (!ok) { console.log(`snímek ${kind}: silnice nenalezena`); continue; }
   await aimAtIzs(9, 2.5, 0.15, 4);

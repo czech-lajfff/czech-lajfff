@@ -6,6 +6,7 @@ import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY } from '../../src/dat
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import { Traffic } from '../../src/roads/Traffic';
 import { seenByCamera } from '../../src/core/inView';
+import { GameTime } from '../../src/core/GameTime';
 import type { GameCtx } from '../../src/core/ctx';
 import type { VehicleManager } from '../../src/vehicles/Vehicles';
 
@@ -42,7 +43,7 @@ function sim(vehicles: unknown[], cam: THREE.PerspectiveCamera, oneway = false, 
   const tiles = new Map<string, unknown>();
   for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) tiles.set(`${x},${z}`, {});
   const ctx = {
-    scene: new THREE.Scene(), camera: cam, world: { onTileLoaded: [], onTileUnloaded: [], tiles }, time: { hour: 8, minute: 0 },
+    scene: new THREE.Scene(), camera: cam, terrain: { isPortalCut: () => false }, world: { onTileLoaded: [], onTileUnloaded: [], tiles }, time: { hour: 8, minute: 0 },
     collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, ...world }, player: { pos: new THREE.Vector3(cam.position.x, 0, cam.position.z), mode: 'foot' },
     audio: { context: null, muted: true, volumes: { effects: 0 }, siren: () => {}, stopSiren: () => {} }, hud: { notify: () => {} },
   } as unknown as GameCtx;
@@ -95,6 +96,31 @@ describe('stojící kamera v ulici', () => {
 });
 
 describe('uzavírka po skoku času', () => {
+  it('v Podolí uklidí auto i při dokončení mapy uzavírek šest sekund po skoku do závodu', async () => {
+    const { scene } = await import('./support/marathonScene');
+    const { m, a, graph } = await scene();
+    const edge = 126273, p = graph.pointAt(edge, 30);
+    const { traffic, run } = sim([], camera(p.x, 2, p.z, p.x + 10, p.z));
+    const ctx = traffic['ctx'];
+    ctx.world.tiles.has = () => true;
+    ctx.time = new GameTime(8 * 3600);
+    traffic.setGraph(graph);
+    traffic.maxCars = 0;
+    a.deps.setEventRoadClosures = traffic.setEventClosures.bind(traffic);
+    run(0.05);
+    const car = traffic.spawnAt(edge, true, 30, 0);
+    expect(car).toBeTruthy();
+    ctx.time.seconds = 623 * 60;
+    a.hour = ctx.time.hours;
+    run(6);
+    expect(traffic.cars.includes(car!)).toBe(true);
+    m['syncClosures']();
+    for (let i = 0; m['companionSteps'] && i < 5000; i++) m['syncClosures']();
+    expect(traffic.eventClosed(edge)).toBe(true);
+    run(0.05);
+    expect(traffic.cars.includes(car!)).toBe(false);
+  });
+
   it('auta ze zavřené ulice po skoku zmizí, bez skoku dojedou', () => {
     const cam = camera(100, 2, 8, 400, 0), { traffic, main, run } = sim([], cam);
     traffic.maxCars = 32;

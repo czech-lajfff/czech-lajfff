@@ -1,3 +1,4 @@
+import { rayBands } from '../lib/rayBands';
 import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 import { BufferGeometry, Color, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, SkinnedMesh, Texture, Vector3 } from 'three';
@@ -53,6 +54,7 @@ describe('dlouhé vlasy leží na oděvu, límci, šále i popruzích', () => {
     if (own) { const m = new Mesh(own.geometry, mat); if (!(own instanceof SkinnedMesh)) m.position.copy(rest); m.updateMatrixWorld(true); carried.push(m); }
     expect(solid.length, at).toBeGreaterThan(0); expect(carried.length, at).toBe(bag ? 1 : 0);
     const g = mesh.geometry, p = g.getAttribute('position'), index = g.getIndex()!.array, top = (f as unknown as { rest: number[][] }).rest[BONE.L_UPPER_ARM][1] + 0.08 * k, step = 3 * Math.max(1, Math.floor(index.length / 3 / 160));
+    const clothHit = rayBands(solid), strapHit = rayBands(carried);
     let inside = 0, seen = 0;
     for (let q = 0; q < index.length; q += step) {
       c.set(0, 0, 0); for (let e = 0; e < 3; e++) c.add(v.fromBufferAttribute(p, index[q + e])); c.divideScalar(3);
@@ -60,7 +62,7 @@ describe('dlouhé vlasy leží na oděvu, límci, šále i popruzích', () => {
       // popruh leží pod vlasy, samotný batoh (víc než 5 cm nad látkou) je přimáčkne k zádům
       const outer = (z: number, way: Vector3) => {
         ray.set(from.set(c.x, c.y, z), way);
-        const cloth = ray.intersectObjects(solid)[0]?.point.z, strap = ray.intersectObjects(carried)[0]?.point.z;
+        const cloth = clothHit(ray)?.point.z, strap = strapHit(ray)?.point.z;
         return cloth !== undefined && strap !== undefined && (strap - cloth) * z > 0 && Math.abs(strap - cloth) < 0.05 * k ? strap : cloth;
       };
       const zb = outer(-1, front), zf = outer(1, back);

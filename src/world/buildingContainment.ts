@@ -1,5 +1,5 @@
 import { pointInRing, ringArea } from '../core/util';
-import { ARCADE_H } from './arcades';
+import { ARCADE_H, arcadeFloorAt } from './arcades';
 import type { BuildingInfo } from './Buildings';
 import { wallTop, type HeightFn, type WallOpening } from './cityWalls';
 import { inPassage, PASSAGE_H } from './passageShape';
@@ -61,8 +61,21 @@ export function containsBody({ info, bottom, wall, cuts, halls }: Footprint, x: 
   if (!wall && (head < bottom || y > top - 0.2 || bottom >= top)) return false;
   if (!pointInRing(x, z, rec.p) || rec.holes?.some(h => pointInRing(x, z, h))) return false;
   if (wall) return y < wallTop(height, x, z, rec.h) - 0.2 && !wall.some(o => pointInRing(x, z, o.quad));
-  if (info.arcades?.length && head < base + ARCADE_H && (inArcade(info, x, z) || halls?.some((q) => pointInRing(x, z, q)))) return false;
+  if (info.arcades?.length && head < arcadeCrown(info, x, z, height) && (inArcade(info, x, z) || halls?.some((q) => pointInRing(x, z, q)))) return false;
   if (passage && head < height(x, z) + PASSAGE_H && inPassage(passage, x, z)) return false;
   if (cuts && head < height(x, z) + PASSAGE_H && inCut(cuts, x, z)) return false;
   return true;
+}
+
+/** Koruna podloubí v místě chodce: stejná pata pole jako kresba, jinak stará výška base + ARCADE_H. */
+function arcadeCrown(info: BuildingInfo, x: number, z: number, height: HeightFn): number {
+  const p = info.rec.p;
+  let crown = info.base + ARCADE_H;
+  for (const s of info.arcades ?? []) {
+    const i = s.edge * 2, j = (i + 2) % p.length;
+    const dx = p[j] - p[i], dz = p[j + 1] - p[i + 1], len = Math.hypot(dx, dz) || 1;
+    const u = ((x - p[i]) * dx + (z - p[i + 1]) * dz) / len - s.t0;
+    crown = Math.max(crown, arcadeFloorAt(p, s, Math.max(0, Math.min(s.t1 - s.t0, u)), info.base, height) + ARCADE_H);
+  }
+  return crown;
 }

@@ -2,7 +2,7 @@
 // Stejně jako u průjezdů (passageVaults.ts) jde o doplněk pod stropem základní sítě; otvory, kolize i ostatní úrovně zůstávají.
 import * as THREE from 'three';
 import { ringArea } from '../../core/util';
-import { ARCADE_H, ARCADE_T, arcadeBays, arcadeOpenings, type ArcadeEnds, type ArcadeSpan } from '../arcades';
+import { ARCADE_H, ARCADE_T, arcadeBays, arcadeFloorAt, arcadeOpenings, type ArcadeEnds, type ArcadeSpan } from '../arcades';
 import type { BuildingInfo } from '../Buildings';
 import { bayCount, DOOR_GROUP, doorAxisInGroup, wallRuns } from '../facade';
 import { addLantern, addPassages, CROWN_TILT, historical, houseColor, Mesh, PASSAGE_SURFACE, PLASTER, STONE } from './passageVaults';
@@ -133,7 +133,7 @@ export function addArcades(m: Mesh, infos: readonly BuildingInfo[]): VaultLight[
   for (const b of infos) {
     if (!b.arcades?.length) continue;
     const vaulted = historical(b);
-    const p = b.rec.p, n = p.length / 2, sign = ringArea(p) > 0 ? 1 : -1, { spans, walls } = arcadeOpenings(p, b.arcades), runs = wallRuns(p), crown = b.base + ARCADE_H - DROP;
+    const p = b.rec.p, n = p.length / 2, sign = ringArea(p) > 0 ? 1 : -1, { spans, walls } = arcadeOpenings(p, b.arcades), runs = wallRuns(p);
     const lime = new THREE.Color(PLASTER).lerp(houseColor(b), 0.35);
     b.arcades.forEach((s, k) => {
       const i = s.edge, j = (i + 1) % n, dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], len = Math.hypot(dx, dz), ex = dx / len, ez = dz / len, ix = -ez * sign, iz = ex * sign;
@@ -144,15 +144,16 @@ export function addArcades(m: Mesh, infos: readonly BuildingInfo[]): VaultLight[
         m.paint(lime, PASSAGE_SURFACE.plaster);
         // společná chodba úzkého křídla: každé podloubí klene svou polovinu, uprostřed se potkají ve stejné výšce
         const bay = [P(u0 - (a?.[0] ?? 0), ARCADE_T), P(u1 + (c?.[0] ?? 0), ARCADE_T), P(u1 + (c?.[1] ?? 0), D), P(u0 - (a?.[1] ?? 0), D)] as const;
-        if (vaulted) addGroin(m, bay, crown); else addCeiling(m, bay, crown - k % 8 * CEILING_STEP, b.base + ARCADE_H, [q ? undefined : [-ex, -ez], q < last ? undefined : [ex, ez]], [p[0], p[1]]);
-        if (vaulted && !q) addEndWall(m, P(-(a?.[0] ?? 0), ARCADE_T), P(-(a?.[1] ?? 0), D), [-ex, -ez], crown, b.base + ARCADE_H);
-        if (vaulted && q === last) addEndWall(m, P(L + (c?.[0] ?? 0), ARCADE_T), P(L + (c?.[1] ?? 0), D), [ex, ez], crown, b.base + ARCADE_H);
+        const floor = arcadeFloorAt(p, s, centers[q], b.base, b.streetHeight), crown = floor + ARCADE_H - DROP, top = floor + ARCADE_H;
+        if (vaulted) addGroin(m, bay, crown); else addCeiling(m, bay, crown - k % 8 * CEILING_STEP, top, [q ? undefined : [-ex, -ez], q < last ? undefined : [ex, ez]], [p[0], p[1]]);
+        if (vaulted && !q) addEndWall(m, P(-(a?.[0] ?? 0), ARCADE_T), P(-(a?.[1] ?? 0), D), [-ex, -ez], crown, top);
+        if (vaulted && q === last) addEndWall(m, P(L + (c?.[0] ?? 0), ARCADE_T), P(L + (c?.[1] ?? 0), D), [ex, ez], crown, top);
         if ((last - q) % 2 || (s.through && k % 2)) continue;
         const d = Math.max(ARCADE_T + 0.4, Math.min(D - LANTERN_WALL, Math.max((ARCADE_T + D) / 2, LANTERN_D))), [x, z] = P((u0 + u1) / 2, d);
-        addLantern(m, x, z, b.base, crown);
+        addLantern(m, x, z, floor, crown);
         lights.push({ x, z, y: b.base });
       }
-      if (vaulted) for (const close of ['start', 'end'] as const) addCorner(m, p, runs, spans, s, walls[k], close, b.base);
+      if (vaulted) for (const close of ['start', 'end'] as const) addCorner(m, p, runs, spans, s, walls[k], close, arcadeFloorAt(p, s, close === 'start' ? 0 : L, b.base, b.streetHeight));
     });
   }
   return lights;

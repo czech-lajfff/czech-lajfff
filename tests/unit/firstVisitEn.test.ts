@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest';
 import { bootEn } from '../../src/i18n/bootStrings';
+import { en as mobility } from '../../src/i18n/strings/mobility';
 import { en } from '../../src/i18n/strings/ui';
 import { LANDMARKS } from '../../src/data/landmarks';
 
 it('v úvodní nápovědě je B výslovně skateboard, ne nástup do MHD', () => {
+  expect(mobility['skate.board']).toBe('Skate');
   expect(en['hud.help']).toContain('B skateboard');
 });
 

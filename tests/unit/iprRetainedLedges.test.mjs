@@ -69,7 +69,8 @@ const data = [
   [1, -1, [[179173631, 2395, 7]]],
   [0, 1, [[30247535, 1236, 5], [30249558, 1237, 6], [30745816, 1238, 12]]],
   [-3, 1, [[30092185, 422, 9]]],
-  [-4, -1, [[140575, 4538, 18]]],
+  // Toskánský palác: z 18 volných hran má osm do náměstí vlastní římsu.
+  [-4, -1, [[140575, 4538, 10]]],
   [-1, 2, [[28787686, 2854, 7]]],
   [0, 1, [[27850912, 1235, 7]]],
   [0, 2, [[31513597, 1583, 12]]],
@@ -225,6 +226,16 @@ for (const { tx, tz, selection } of tiles.values()) {
     expect(prior.flatTop).toBe(false);
     expect(prior.ledges).toHaveLength(9 * count);
     expect(active.ledges).toEqual(prior.ledges);
+    if (id === 140575) {
+      // Žádná opora původní římsy nesmí vést přes okna nového průčelí.
+      const p = house.rec.p;
+      for (let edge = 6; edge < 15; edge++) {
+        const start = edge * 2;
+        for (let i = 0; i < active.ledges.length; i += 9) {
+          expect(active.ledges.slice(i+1, i+5)).not.toEqual([...p.slice(start, start+4)]);
+        }
+      }
+    }
     if (profiledEdges.has(id)) {
       checkCorniceBacks(prior, roof, before, after);
       expect(keepIprLedge(tx, tz, id)).toBe(true);

@@ -7,6 +7,7 @@ import { expect } from '@playwright/test';
 import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { collectDiagnostics } from '../lib/console.mjs';
 import { fixClock } from '../lib/fixed-scene.mjs';
+import { hudOverlaps } from '../lib/hud-overlap.mjs';
 import { startGame } from '../lib/start-game.mjs';
 
 const out = process.argv[2] ?? 'test-results/first-start';
@@ -78,6 +79,10 @@ try {
         for (const [w, h] of mobile ? [[320, 640], [412, 860], [640, 360], [844, 390], [1024, 768]] : [[800, 600], [960, 600], [1280, 720], [1920, 1080]]) {
           await page.setViewportSize({ width: w, height: h });
           await page.waitForTimeout(600);
+          if (mobile && h <= 500) {
+            const collisions = await hudOverlaps(page, { stick: true });
+            assert.deepEqual(collisions.filter(pair => pair.includes('nav-panel')), [], `${w}×${h}: navigace se překrývá`);
+          }
           await take(`layout-${w}`);
           assert.deepEqual(await overlaps(page), [], `${id} ${w}×${h}: karta se kryje s panelem`);
         }

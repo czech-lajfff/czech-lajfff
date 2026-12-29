@@ -1,3 +1,4 @@
+import { lightApproach } from './lampApproach';
 import * as THREE from 'three';
 import type { RoadRec, AreaRec } from '../data/types';
 import type { Collision } from '../world/Collision';
@@ -743,9 +744,19 @@ export class StreetLamps {
     const tram = this.tramClear;
     const lamps = yield* layoutLampsSteps(roads, areas, {
       existing, blocked: this.blockedFor(key), around: this.roadsAround(key), unlit: this.darkPaths, deck: (x, z) => this.collision.bridges.deckAt(x, z) !== null,
+      hitsRoad: (lamp, x, z, ground) => this.hitsRoad(lamp, x, z, ground),
       fit: tram ? (x, z, ox, oz, bridge) => tram.fit(x, z, ox, oz, LAMP_R, (px, pz) => !onRoad(roads, px, pz) && !tram.between(px, pz), bridge) : undefined,
     });
     return lamps.filter(l => !this.hitsRailDeck(l, l.x, l.z) && !this.hitsStrakonickaDeck(l, l.x, l.z));
+  }
+
+  private hitsRoad(lamp: LampRec, x: number, z: number, groundLane = false): boolean {
+    const col = this.collision;
+    const road = col.bridges?.roadwayAt?.(x, z);
+    if (road === undefined && !groundLane) return false;
+    const base = col.groundAt(x, z, lamp.bridge ? Infinity : col.standAt(x, z) + 0.5).y;
+    if (groundLane && Math.abs(base - col.terrain.heightAt(x, z)) < 1) return true;
+    return road !== undefined && road >= base - 1 && road <= base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
   }
 
   private hitsStrakonickaDeck(lamp: LampRec, x: number, z: number): boolean {
@@ -863,7 +874,7 @@ export class StreetLamps {
       const lanes = lanesAt, own = lanes(lamp.x, lamp.z);
       const result = relocateLampForParking(lamp, {
         parking, outward, tangent: [outward[1], -outward[0]],
-        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRailDeck(lamp, x, z) && !this.hitsStrakonickaDeck(lamp, x, z)
+        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRoad(lamp, x, z) && !this.hitsRailDeck(lamp, x, z) && !this.hitsStrakonickaDeck(lamp, x, z)
           && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
       });
       if (result.lamp !== lamp) {
@@ -883,6 +894,16 @@ export class StreetLamps {
     return this.index.query(x, z, 30).filter(l => !l.ceiling).map(l => ({ x: l.light.x, y: l.y + l.light.h, z: l.light.z }));
   }
 
+  /** Rozhoduje skutečná výška paty, ne příznak bridge (mají jej i pevné lampy na nábřeží).
+   * U stožáru na samé hraně může být nad deskou jen vyložené svítidlo. */
+  private setLightLayer(x: number, z: number, y: number, light: LightSource): void {
+    const { bridges, terrain } = this.collision;
+    const deck = bridges?.deckAt?.(x, z) ?? bridges?.deckAt?.(light.x, light.z);
+    if (deck != null && Math.abs(y - deck) <= 1) {
+      light.layer = y - terrain.heightAt(x, z) > 1 ? 'bridge' : 'both';
+    }
+  }
+
   private commit(key: string, lamps: LampRec[]): void {
     this.layoutRevision++; // tady, ať ji zvedne i předběžné zveřejnění u hráče
     this.removeLamps(key, new Set(lamps.map((l) => lampId(l.x, l.z, l.style))));
@@ -892,6 +913,7 @@ export class StreetLamps {
       const th = col.standAt(l.x, l.z);
       const y = col.groundAt(l.x, l.z, l.bridge ? Infinity : th + 0.5).y;
       const lamp = { ...l, generatedBy: key, id: lampId(l.x, l.z, l.style), y, light: lightOf(l) };
+      this.setLightLayer(l.x, l.z, lamp.y, lamp.light);
       this.index.add(key, lamp, l.x, l.z);
       this.lampsById.set(lamp.id, lamp);
       vehiclePoles.push({ x: l.x, z: l.z, radius: l.style === LampStyle.Historic ? 0.21 : 0.13, base: y, top: y + 2.2 });
@@ -909,6 +931,7 @@ export class StreetLamps {
     for (const l of lamps) {
       const rec = { x: l.x, z: l.z, y: l.y, style: l.style ?? LampStyle.Historic, yaw: l.yaw ?? 0, bridge: true, head: l.head, halo: l.halo };
       const lamp = { ...rec, id: lampId(rec.x, rec.z, rec.style), light: { ...lightOf(rec), power: LIGHT[rec.style].power * (l.power ?? 1) }, ...(l.temporary && { temporary: true as const }) };
+      this.setLightLayer(l.x, l.z, lamp.y, lamp.light);
       this.index.add(key, lamp, l.x, l.z);
       this.lampsById.set(lamp.id, lamp);
       if (l.temporary) continue;
@@ -927,6 +950,7 @@ export class StreetLamps {
     if (this.index.hasChunk(key)) this.removeChunk(key);
     for (const { x, z, y, h = 2.3, power = 0.95, fan = null, color = [1, 0.81, 0.55] as const, halo } of lamps) {
       const light: LightSource = { x, z, h, power, color, fan };
+      this.setLightLayer(x, z, y, light);
       this.index.add(key, { x, z, y, style: LampStyle.Historic, yaw: 0, bridge: false, ceiling: true, head: h, halo, light }, x, z);
     }
     this.total += lamps.length;
@@ -1035,6 +1059,7 @@ export class StreetLamps {
         const l = this.unlit.pop()!, s = l.light;
         // paprsek ve výšce člověka: auta, ploty ani podloubí světlo nezastaví, domy ano
         s.fan = lampFan(s.x, s.z, s.h, (ex, ez) => this.collision.rayDistance(s.x, s.z, ex, ez, l.y + (l.ceiling ? 1.5 : 3.2)));
+        if (!l.ceiling) lightApproach(s, l.y, this.collision);
       } while (this.unlit.length && performance.now() - t0 < budgetMs);
       // světlo u kamery nečeká na vějíře lamp celého okolí
       if (!this.unlit.length || this.unlit.length % 40 === 0 || nearBefore && !near(this.unlit[this.unlit.length - 1])) this.light.invalidate(0);

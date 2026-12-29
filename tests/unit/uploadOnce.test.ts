@@ -17,6 +17,16 @@ describe('uploadOnce', () => {
     expect(t.onUpdate).toBeNull();
   });
 
+  it('při nahrávání po vrstvách data neuvolní, dokud sliceUpload platí', () => {
+    const t = new DataArrayTexture(new Uint8Array(4 * 4 * 4 * 2), 4, 4, 2);
+    t.name = 'vrstvy'; t.userData.sliceUpload = true;
+    uploadOnce(t).onUpdate!(t);
+    expect(t.image.data).toHaveLength(128);
+    t.userData.sliceUpload = false;
+    t.onUpdate!(t);
+    expect(() => t.image.data).toThrow('vrstvy');
+  });
+
   it('uvolní i ručně dodané úrovně', () => {
     const t = new DataTexture(new Uint8Array(16), 2, 2);
     const levels = [{ data: t.image.data, width: 2, height: 2 }, { data: new Uint8Array(4), width: 1, height: 1 }];

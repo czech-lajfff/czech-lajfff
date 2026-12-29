@@ -3,7 +3,7 @@
 // volné dílo. Podklady a rozměry podle fotografií Wikimedia Commons (CC BY-SA 4.0):
 // - File:Czech-2013-Prague-View from Charles Bridge of Smetana Museum & Water Tower.jpg (Godot13)
 // - File:Museo Bedřich Smetana, Praga, República Checa, 2022-07-02, DD 222.jpg (Diego Delso)
-// Sgrafita jsou pojata jen zjednodušeně barevnými poli (bez textů, nápisů a log).
+// Do barevných polí přidává Ultra vlastní kresbu (ultra/smetanaSgraffito.ts).
 // Hlavní střecha (sedlová terakota) i kolize zůstávají ze stávajícího obrysu části way/511476569.
 import { Color } from 'three';
 import { bayCount, snapFacade } from './facade';
@@ -51,15 +51,32 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
   const length = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / length, dz = (bz - az) / length;
   const len = snapFacade(length);
   let row = 0, column = 0;
+  // Zachovat značku průchodu kvůli lampám. Záporné z odliší omítku od
+  // kamene portálů, z i w zůstávají uvnitř tolerance 0,5 ve všech kvalitách.
+  let panel: { left: number; bottom: number; width: number; height: number; offset: number; repeats: number } | undefined;
   const { flat, box, quad, half } = portalParts({
     setColor: c => gb.setColor(c),
     tri: (a, b, c) => gb.tri(a, b, c),
     vert(x, y, z, nx, ny, nz, ...extra) {
+      if (panel) {
+        const s = (x - ax) * dx + (z - az) * dz - length / 2;
+        const u = (s - panel.left) / panel.width;
+        const v = (y - base - panel.bottom) / panel.height;
+        return gb.vert(x, y, z, nx, ny, nz, extra[0], extra[1],
+          panel.offset < 0 ? -0.1 : -0.2 - 0.04 * panel.repeats * u, panel.offset < 0 ? 0 : panel.offset + 0.2 * v);
+      }
       if (!row) return gb.vert(x, y, z, nx, ny, nz, ...extra);
       const u = ((x - ax) * dx + (z - az) * dz) / length;
       return gb.vert(x, y, z, nx, ny, nz, column, -row, MODEL_PANE, len + u * 0);
     },
   }, base, [ax, az], [bx, bz]);
+
+  // Záporný počet polí znamená čistou omítku, nula výjev na čele, kladný počet opakování kolem oken.
+  const plaster = (left: number, right: number, bottom: number, top: number, depth: number, bays = -1) => {
+    panel = { left, bottom, width: right - left, height: top - bottom, repeats: Math.max(1, bays), offset: bays < 0 ? -1 : bays ? 0 : 0.2 };
+    flat(left, right, bottom, top, depth);
+    panel = undefined;
+  };
 
   const h = Math.max(10, eave - base);
   const yP = h * SMETANA_LEVELS.plinth;
@@ -119,9 +136,9 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
 
   // Hlavní zdivo pater: přízemí a 1. patro teplý okr, 2. patro světlejší pás sgrafita.
   gb.setColor(ochre);
-  flat(-half, half, yP, y2, 0.01);
+  plaster(-half, half, yP, y2, 0.01);
   gb.setColor(friezeBase);
-  flat(-half, half, y2, h, 0.01);
+  plaster(-half, half, y2, h, 0.01);
 
   // Kordonové a korunní římsy po celém obvodu.
   gb.setColor(trim);
@@ -141,12 +158,12 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
       const c = side * (half - wing / 2);
       // Nárožní rustikované pilastry a tmavé pole sgrafit v 1. patře.
       gb.setColor(sgraffitoWarm);
-      flat(side < 0 ? -half + 0.55 : half - wing + 0.4, side < 0 ? -half + wing - 0.4 : half - 0.55, y1 + 0.18, y2 - 0.44, 0.045);
+      plaster(side < 0 ? -half + 0.55 : half - wing + 0.4, side < 0 ? -half + wing - 0.4 : half - 0.55, y1 + 0.18, y2 - 0.44, 0.045);
       quoins(side, y1 + 0.12, y2 - 0.24, 0.085);
       win(c, y1 + 0.9, 1.35, (y2 - y1) * 0.58, 0.09);
       // 2. patro nároží: okno v pásu sgrafita.
       gb.setColor(sgraffito);
-      flat(side < 0 ? -half + 0.45 : half - wing + 0.35, side < 0 ? -half + wing - 0.35 : half - 0.45, y2 + 0.22, yC - 0.44, 0.045);
+      plaster(side < 0 ? -half + 0.45 : half - wing + 0.35, side < 0 ? -half + wing - 0.35 : half - 0.45, y2 + 0.22, yC - 0.44, 0.045, 1);
       win(c, y2 + 0.55, 1.25, (yC - y2) * 0.62, 0.095);
     }
 
@@ -192,13 +209,13 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
     for (const side of [-1, 1]) {
       const bx = side * ((logW + inner) / 2);
       gb.setColor(sgraffitoWarm);
-      flat(Math.min(side * (logW + 0.45), side * (inner - 0.45)), Math.max(side * (logW + 0.45), side * (inner - 0.45)), y1 + 0.18, y2 - 0.44, 0.045);
+      plaster(Math.min(side * (logW + 0.45), side * (inner - 0.45)), Math.max(side * (logW + 0.45), side * (inner - 0.45)), y1 + 0.18, y2 - 0.44, 0.045);
       win(bx, y1 + 0.9, 1.35, (y2 - y1) * 0.58, 0.09);
     }
 
     // 2. patro střed: 4 okna střídaná s poli světlého šedobílého sgrafita s jemným členěním.
     gb.setColor(sgraffito);
-    flat(-inner + 0.25, inner - 0.25, y2 + 0.22, yC - 0.44, 0.045);
+    plaster(-inner + 0.25, inner - 0.25, y2 + 0.22, yC - 0.44, 0.045, 4);
     gb.setColor(friezeFrame);
     flat(-inner + 0.3, inner - 0.3, y2 + 0.46, y2 + 0.54, 0.06);
     flat(-inner + 0.3, inner - 0.3, yC - 0.76, yC - 0.68, 0.06);
@@ -215,7 +232,7 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
     quoins(-1, y1 + 0.12, y2 - 0.24, 0.085);
     quoins(1, y1 + 0.12, y2 - 0.24, 0.085);
     gb.setColor(sgraffitoWarm);
-    flat(-half + 0.75, half - 0.75, y1 + 0.2, y2 - 0.44, 0.045);
+    plaster(-half + 0.75, half - 0.75, y1 + 0.2, y2 - 0.44, 0.045);
     win(0, y1 + 0.9, 1.5, (y2 - y1) * 0.58, 0.095);
     // Velké horizontální pole sgrafita (zjednodušený klidný reliéfní tón, bez textu/loga).
     gb.setColor(sgraffito);
@@ -223,7 +240,7 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
     gb.setColor(trim);
     box(-3.2, 3.2, y2 + 0.45, yC - 0.62, 0.045, 0.11);
     gb.setColor(friezeField);
-    flat(-3.0, 3.0, y2 + 0.62, yC - 0.78, 0.14);
+    plaster(-3.0, 3.0, y2 + 0.62, yC - 0.78, 0.14, 0);
     gb.setColor(friezeFrame);
     flat(-2.85, 2.85, y2 + 0.76, y2 + 0.84, 0.155);
     flat(-2.85, 2.85, yC - 1.0, yC - 0.92, 0.155);
@@ -237,10 +254,10 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
     quoins(-1, y1 + 0.12, y2 - 0.24, 0.085);
     quoins(1, y1 + 0.12, y2 - 0.24, 0.085);
     gb.setColor(sgraffitoWarm);
-    flat(-half + 0.75, half - 0.75, y1 + 0.2, y2 - 0.44, 0.045);
+    plaster(-half + 0.75, half - 0.75, y1 + 0.2, y2 - 0.44, 0.045);
     win(0, y1 + 0.9, 1.45, (y2 - y1) * 0.58, 0.09);
     gb.setColor(sgraffito);
-    flat(-half + 0.45, half - 0.45, y2 + 0.22, yC - 0.44, 0.045);
+    plaster(-half + 0.45, half - 0.45, y2 + 0.22, yC - 0.44, 0.045, 2);
     win(0, y2 + 0.55, 1.25, (yC - y2) * 0.62, 0.095);
     return;
   }
@@ -248,7 +265,7 @@ export function smetanaFront(gb: PortalMesh, base: number, p: ArrayLike<number>,
   // Východní strana (hrana 0, Novotného lávka): rytmické okenní osy nad nízkou přístavbou.
   bands(-half, half, yP + 0.12, y1 - 0.16, 0.52, ochreBand);
   gb.setColor(sgraffito);
-  flat(-half + 0.45, half - 0.45, y2 + 0.22, yC - 0.44, 0.045);
+  plaster(-half + 0.45, half - 0.45, y2 + 0.22, yC - 0.44, 0.045, 6);
   for (let k = 0; k < 6; k++) {
     const cx = -half + ((k + 0.5) / 6) * length;
     win(cx, y1 + 0.9, 1.3, (y2 - y1) * 0.58, 0.085);

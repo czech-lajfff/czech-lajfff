@@ -4,12 +4,12 @@ import { doorExits } from '../../../src/interiors/doorExit';
 import { SHOPS } from '../../../src/interiors/mallLayout';
 
 export const regressionTiles = new Set([
-  '-4,-4','-4,-3','-4,-1','-3,-1','-4,0','-3,0','-1,0','3,0','4,0','-3,2',
+  '0,1','-4,-4','-4,-3','-4,-1','-3,-1','-4,0','-3,0','-1,0','3,0','4,0','-3,2',
   '-2,2','-1,2','-3,3','-2,3','-1,3','3,4','4,4','3,5','4,5',
 ]);
 
 export function checkRegression(places, collision, world, mall) {
-  const cases = [944545,641239,453559,476704,267290,501617,983896,634334,163152,30630,919989,360147,477236];
+  const cases = [944545,641239,453559,476704,267290,501617,983896,634334,163152,30630,919989,360147,477236,743233];
   // Stejný práh v obou pořadích načítání. Souřadnice jsou v metrech, na centimetry.
   const expected = new Map([
     [944545, '-1786.09,-1335.97'], [641239, '-1798.81,-1347.70'], [453559, '-1796.31,-1345.67'],

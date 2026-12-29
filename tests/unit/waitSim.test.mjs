@@ -62,3 +62,42 @@ describe('runInPage', () => {
     }, undefined, 1000)).rejects.toThrow('rozbité');
   });
 });
+
+describe('čekání uvnitř stránky', () => {
+  it('přes protokol neposílá příslib ani při souběhu průjezdu a snímku', async () => {
+    const page = fakePage(0);
+    page.evaluate = async (fn, arg) => {
+      const result = fn(arg);
+      expect(result).not.toBeInstanceOf(Promise);
+      return result;
+    };
+    const start = ({ id, value }) => window.__pageJob.run(id, async () => {
+      await Promise.resolve();
+      return value;
+    });
+    const results = await Promise.all([false, null, { passed: true }].map(value =>
+      runInPage(page, start, { value, id: 1 })));
+    expect(results).toEqual([false, null, { passed: true }]);
+    expect(window.__pageJobs).toEqual({});
+  });
+
+  it('předá odmítnutí práce a uklidí její stav', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = fakePage(0);
+    await expect(runInPage(page, ({ id }) => window.__pageJob.run(id, async () => {
+      throw new Error('chyba průjezdu');
+    }))).rejects.toThrow('chyba průjezdu');
+    expect(window.__pageJobs).toEqual({});
+  });
+
+  it('po vypršení limitu pozdní dokončení neobnoví úlohu', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = fakePage(0);
+    let finish;
+    await expect(runInPage(page, ({ id }) => window.__pageJob.run(id, () =>
+      new Promise(resolve => { finish = resolve; })), undefined, 0)).rejects.toMatchObject({ name: 'TimeoutError' });
+    finish(true);
+    await Promise.resolve();
+    expect(window.__pageJobs).toEqual({});
+  });
+});

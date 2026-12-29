@@ -1,3 +1,6 @@
+import { trojaUnderpassArea } from './trojaUnderpass';
+import { spojovaciArea } from './spojovaci';
+import { manesPathArea } from './manesPath';
 import { strakonickaArea } from './strakonicka';
 import { smichovJoinArea, vytonBankArea } from './vytonBank';
 import { stationArea } from './prubezna';
@@ -36,18 +39,20 @@ const bridgeAreas = [
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + t * (b.x - a.x), z: a.z + t * (b.z - a.z) });
 
 /** Části jediné sítě terénu u mostu a volitelně také na nábřeží. */
-function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna' | 'strakonicka', vyton = false): typeof bridgeAreas {
+function joinAreas(bank?: BankPart | 'kosarek' | 'prubezna' | 'troja' | 'spojovaci' | 'strakonicka', vyton = false): typeof bridgeAreas {
   if (vyton) return [...joinAreas(bank), vytonBankArea, smichovJoinArea];
   if (bank === 'strakonicka') return [strakonickaArea];
   if (bank === 'prubezna') return [stationArea];
+  if (bank === 'troja') return [trojaUnderpassArea];
+  if (bank === 'spojovaci') return [spojovaciArea];
   if (!bank) return bridgeAreas;
-  if (bank === 'kosarek') return [...bridgeAreas, kosarekArea];
+  if (bank === 'kosarek') return [...bridgeAreas, kosarekArea, manesPathArea];
   const [northBank,southBank] = vysehradBankAreas;
   return [...bridgeAreas,...(bank==='both' ? vysehradBankAreas : [bank==='north' ? northBank : southBank])];
 }
 
 /** Výšky terénu u mostu navazují na ulici i tam, kde leží nad zemí. */
-export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart | 'kosarek' | 'prubezna' | 'strakonicka', vyton = false) {
+export function stefanikTerrainJoin(d: TerrainData, street = d, bank?: BankPart | 'kosarek' | 'prubezna' | 'troja' | 'spojovaci' | 'strakonicka', vyton = false) {
   const areas = joinAreas(bank,vyton);
   if (d.cell !== step || d.x0 % step || d.z0 % step) throw Error('Jiná mřížka DMR.');
   const heightAt = (x: number, z: number) => sampleHeight(street, x, z);

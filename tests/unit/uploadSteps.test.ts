@@ -228,3 +228,19 @@ describe('dvě nahrávání najednou', () => {
     quiet.mockRestore();
   });
 });
+
+it('při čekání na terén pošle celý atribut jednou a při přerušení nechá další na první kreslení', () => {
+  const f = fakeRenderer();
+  const a = new THREE.BufferAttribute(new Float32Array(200000).fill(3), 1);
+  const b = a.clone(), c = a.clone();
+  const g = new THREE.BufferGeometry().setAttribute('position', a).setAttribute('alias', a).setAttribute('color', b).setAttribute('extra', c);
+  const steps = uploadSteps(f.renderer, [g], [], true);
+  steps.next();
+  expect(f.buffers.get(a)?.data.byteLength).toBe(a.array.byteLength);
+  expect(f.buffers.has(b)).toBe(false);
+  steps.next();
+  steps.return();
+  expect(f.buffers.has(b)).toBe(true);
+  expect(f.buffers.has(c)).toBe(false);
+  expect(g.attributes.extra).toBe(c);
+});

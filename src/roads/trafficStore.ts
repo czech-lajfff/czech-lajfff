@@ -213,27 +213,42 @@ export class TrafficStore {
  * přímý přístup, ne Map: jedno auto se na sousední hrany ptá i desetkrát za krok.
  */
 export class CarIndex {
-  private lists: (AiCar[] | undefined)[] = [];
+  // Nula = volno. Seznamy patří obsazeným klíčům v tomto kroku, ne všem ulicím,
+  // kterými někdy projelo auto. Pro obvyklé desítky aut stačí bajt na klíč.
+  private slots: Uint8Array | Uint32Array = new Uint8Array(0);
+  private readonly pool: AiCar[][] = [];
+  private readonly keys: number[] = [];
   private readonly active: AiCar[][] = [];
 
-  /** počet klíčů grafu */
-  resize(size: number): void { this.active.length = 0; this.lists = new Array<AiCar[] | undefined>(size).fill(undefined); }
+  resize(size: number): void {
+    this.clear();
+    this.slots = new Uint8Array(size);
+  }
 
   clear(): void {
-    for (const a of this.active) a.length = 0;
+    for (let i = 0; i < this.active.length; i++) {
+      this.slots[this.keys[i]] = 0;
+      this.active[i].length = 0;
+    }
     this.active.length = 0;
   }
 
   add(key: number, c: AiCar): void {
-    const a = this.lists[key] ??= [];
-    if (a.length === 0) this.active.push(a);
+    const slot = this.slots[key];
+    if (slot) { this.active[slot - 1].push(c); return; }
+    const i = this.active.length;
+    if (i === 255 && this.slots instanceof Uint8Array) this.slots = new Uint32Array(this.slots);
+    this.keys[i] = key;
+    this.slots[key] = i + 1;
+    const a = this.pool[i] ??= [];
+    this.active.push(a);
     a.push(c);
   }
 
   /** pole držená v tomto kroku (diagnostika paměti) */
   values(): Iterable<readonly AiCar[]> { return this.active; }
 
-  get(key: number): readonly AiCar[] { return this.lists[key] ?? NONE; }
+  get(key: number): readonly AiCar[] { const slot = this.slots[key]; return slot ? this.active[slot - 1] : NONE; }
 
   /** seřadí auta každého klíče podle polohy na hraně */
   sort(): void { for (const a of this.active) if (a.length > 1) a.sort(byPosition); }

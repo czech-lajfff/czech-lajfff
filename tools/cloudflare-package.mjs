@@ -1,18 +1,18 @@
 // Statické soubory pro oba Workery Cloudflare: simulace/soubory a web/soubory i s hlavičkami. Nic nenahrává.
 // Konfigurace zůstává v deploy/cloudflare/, bere ji odtud až tools/cloudflare-deploy.mjs.
 // Použití: node tools/cloudflare-package.mjs <sestavená simulace> <sestavený web> <výstup> [--live=<adresa simulace>]
-//   --live přibalí neměnné soubory právě běžící verze, aby karty otevřené před nasazením našly svá data
+//   --live přibalí neměnné soubory až dvou předchozích verzí, aby karty otevřené před nasazením našly svá data
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isReleased, list, release, report } from './cloudflare-release.mjs';
+import { isReleased, list, planHistory, release, report } from './cloudflare-release.mjs';
 import { securityHeaders } from './lib/security-headers.mjs';
 
 export const APP_URL = 'https://app.czech-lajfff.rhiz3k.dev';
-/** Seznam vlastních neměnných souborů verze; podle něj si je příští nasazení stáhne. `previous` je commit přibalené verze. */
+/** files patří právě této verzi, history obsahuje samostatné seznamy od nejnovějšího. `previous` je commit přibalené verze. */
 export const MANIFEST = 'soubory.json';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -60,7 +60,7 @@ export const isFirst = ({ status, server, code }) => (status === 404 && server !
  * Stáhne neměnné soubory běžící verze, které nová nemá. Vrací její commit a jejich počet, nebo null, když na adrese naše
  * verze podle odpovědi není; že opravdu jde o první nasazení, ověří ještě cloudflare-deploy.mjs přes API. Výpadek i neúplné stažení je chyba: otevřené karty by po nasazení přišly o data.
  */
-export async function fetchLive(base, dir, has, get = fetch) {
+export async function fetchLive(base, dir, current, count, get = fetch) {
   const load = async (path, parse = (data) => data) => {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -86,8 +86,7 @@ export async function fetchLive(base, dir, has, get = fetch) {
     console.log(`Naše verze zatím neběží, první nasazení (${error.message}).`);
     return null;
   }
-  const missing = Object.entries(manifest.files).filter(([path]) => !has(path));
-  for (const [path] of missing) if (path.includes('..') || !isReleased(path, true)) throw new Error(`${MANIFEST}: neplatná cesta ${path}`);
+  const { missing, history } = planHistory(current, manifest, count);
   const queue = [...missing];
   await Promise.all(Array.from({ length: 16 }, async () => {
     for (let item; (item = queue.pop());) {
@@ -97,7 +96,7 @@ export async function fetchLive(base, dir, has, get = fetch) {
       writeFileSync(join(dir, path), data);
     }
   }));
-  return { commit: manifest.commit, count: missing.length };
+  return { commit: manifest.commit, count: missing.size, history };
 }
 
 async function main() {
@@ -111,12 +110,15 @@ async function main() {
   console.log('SIMULACE');
   const previous = mkdtempSync(join(tmpdir(), 'bezici-verze-'));
   try {
-    const live = values.live ? await fetchLive(values.live, previous, (path) => existsSync(join(app, path))) : null;
-    if (live) console.log(`z běžící verze ${live.commit} přibaleno souborů: ${live.count}`);
-    version = release(app, appOut, { previous: [previous], headers: analyticsHeaders(securityHeaders()) });
-    const own = list(app).filter((path) => isReleased(path, true));
-    const files = Object.fromEntries(own.map((path) => [path, sha256(readFileSync(join(app, path)))]));
-    writeFileSync(join(appOut, MANIFEST), JSON.stringify({ ...version, previous: live?.commit ?? null, files }));
+    const paths = list(app).filter(path => isReleased(path));
+    const own = paths.filter(path => isReleased(path, true));
+    const files = Object.fromEntries(own.map(path => [path, sha256(readFileSync(join(app, path)))]));
+    const current = { ...JSON.parse(readFileSync(join(app, 'version.json'), 'utf8')), files };
+    // K souborům z obrazu přibudou _headers a soubory.json.
+    const live = values.live ? await fetchLive(values.live, previous, current, paths.length + 2) : null;
+    if (live) console.log(`Přibaleno souborů: ${live.count}, vydání: ${live.history.map(v => v.commit).join(', ')}`);
+    const manifest = { ...current, previous: live?.commit ?? null, history: live?.history ?? [] };
+    version = release(app, appOut, { previous: [previous], headers: analyticsHeaders(securityHeaders()), manifest });
   } finally {
     rmSync(previous, { recursive: true, force: true });
   }

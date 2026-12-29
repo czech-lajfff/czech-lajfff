@@ -4,6 +4,7 @@
 // záložně na hlavním vlákně. Čistá logika bez three.js a DOM.
 import { closeCharlesGate } from '../world/charlesTerracePaths';
 import { fitUnderpassLinks } from './underpassLinks';
+import { fitNarrowGraph } from './narrowStreets';
 import { fitLetnaTunnel, fitLetnaPathGraph } from './letnaPortal';
 import { decodeRoads, type RoadGraphData } from '../data/roadCodec.mjs';
 import type { RoadFiles } from './roadTimeout';
@@ -44,6 +45,7 @@ export function prepareRoads({ buf, levels }: RoadFiles): RoadsPrep {
   fitLetnaTunnel(d);
   fitLetnaPathGraph(d);
   closeCharlesGate(d);
+  fitNarrowGraph(d);
   fitUnderpassLinks(d);
   const t1 = performance.now();
   const index = buildGraphIndex(d);

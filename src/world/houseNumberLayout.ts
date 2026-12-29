@@ -6,6 +6,7 @@ import { surveyedCornerCode } from './surveyedCornerFronts';
 import { SHOP_PACK_MIN, shopFrontsForRing, shopFrontOpenings } from './shopFrontPlan';
 import { isCornerProfile, buildingStyle, facadeRoofHeight, type PlacedBuilding } from './buildingGeometry';
 import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
+import { MARTINICKY, MARTINICKY_GATE } from './martinickyPalace';
 import { WIEHL, wiehlGroundOpenings } from './wiehl';
 import { isOpenCanopy } from './openCanopy';
 import { arcadeOpenings } from './arcades';
@@ -91,7 +92,9 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
       if (len < 2 * width) return;
       const ex = (bx - ax) / len, ez = (bz - az) / len, nx = side * ez, nz = -side * ex;
       const start = runs.start[edge], runLen = runs.len[edge];
-      const anchor = target - start;
+      // Dvojice 67/8 patří vpravo od ostění. Zadní průčelí 67/2 zůstává na původním líci.
+      const martinicky = rec.id === MARTINICKY && edge === 1;
+      const anchor = martinicky ? len/2 - (MARTINICKY_GATE + 2.32) : target - start;
       const shop = shopEdges?.has(edge) ?? false;
       const hasParter = !church && !lowFacadeShell(rec) && runLen >= MIN_PORTAL_WALL;
       const rise0 = hasParter && !arc ? streetRise(street(ax, az) - base) : 0;
@@ -107,7 +110,9 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
         ? wiehlGroundOpenings(len, edge, b.passage?.opens[0][edge]) : undefined;
       const openings = wiehlOpenings ? wiehlOpenings : !hasParter ? [] : packed !== undefined && packed >= SHOP_PACK_MIN
         ? shopFrontOpenings(packed) : parterOpenings(runLen, shop && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL);
-      const rects = wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
+      const rects = martinicky ? [[MARTINICKY_GATE,1.79],[-7.3,.7],[3.18,.7],[6.19,.7]].map(([x,w]) => ({
+        u0: len/2-x-w, u1: len/2-x+w, y0: 0, y1: 4.04,
+      })) : wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
       for (const [u0, u1] of arc?.spans.get(edge) ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
       for (const [u0, u1] of b.passage?.opens[0][edge] ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
 
@@ -153,7 +158,8 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
         if (u === undefined) continue;
         const x = ax + u * ex, z = az + u * ez, worldY = base + rise(u) + y;
         if (worldY - below <= street(x, z) || obstacles.occupied?.(x + nx * 0.6, z + nz * 0.6, a.building)) continue;
-        return { x, y: worldY, z, nx, nz, distance: Math.abs(u - anchor) };
+        const depth = martinicky ? .28 : 0;
+        return { x: x + nx*depth, y: worldY, z: z + nz*depth, nx, nz, distance: Math.abs(u - anchor) };
       }
     }
 

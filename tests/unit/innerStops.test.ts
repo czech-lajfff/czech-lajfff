@@ -1,6 +1,6 @@
 // Stopčáry uvnitř světelné křižovatky (#219): křížení dvojité vozovky a přechod na krátkém výjezdu je nemají.
 import { describe, it, expect } from 'vitest';
-import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY, type RoadGraphInput } from '../../src/data/roadCodec.mjs';
+import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, NODE, WAY, type RoadGraphInput } from '../../src/data/roadCodec.mjs';
 import { nodeStats, prepareSignals, signalStops } from '../../src/roads/signals';
 import { innerLanes, signalJunctions } from '../../src/roads/innerStops';
 import { newBoxPath, boxPathPush, pathHit } from '../../src/roads/trafficLogic';
@@ -59,6 +59,15 @@ describe('vnitřní stopčáry', () => {
     const exits = ({ d, stops }: typeof near) => stops.filter((s) => s.node === [...d.nodes.z].findIndex((z) => z < -1 && z > -100)).length;
     expect(exits(near)).toBe(0);
     expect(exits(far)).toBe(1);
+    // Od okraje křižovatky by místo vyšlo, ale stopčára je 3 m před zebrou (Stárkova × Klimentská).
+    const zebra = cross(14);
+    zebra.nodes[4].flags = NODE.CROSSING;
+    expect(exits(stopsOf(cross(14)))).toBe(1);
+    expect(exits(stopsOf(zebra))).toBe(0);
+    const prep = prepareSignals(decodeRoads(encodeRoads(zebra)));
+    expect(prep.innerStops.some(s => s.node === 4)).toBe(true);
+    zebra.edges.find(e => e.a === 0 && e.b === 4)!.flags &= ~EDGE.SIG_A;
+    expect(exits(stopsOf(zebra))).toBe(1);
   });
 
   it('příprava semaforů předá směry uvnitř křižovatky dopravě', () => {

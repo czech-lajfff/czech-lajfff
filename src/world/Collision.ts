@@ -1,5 +1,8 @@
+import { onBarrandovWalk } from './barrandovApproach';
+import { onVltavskaUnderpass } from './underPaths';
 import { embankmentHeight } from './strakonickaRamp';
 import { inStrakonicka } from './strakonicka';
+import { onStrakonickaCycleApproach, sporilovExitHint } from './deckProfiles';
 import { isVinohradyTheatre, theatreWalls } from './vinohradyPlan';
 import { antoninBody, korunaDrum, museumFront, squareRise, wiehlFills, wiehlGables } from './landmarkWalls';
 import { isAntonin } from './antonin';
@@ -18,7 +21,7 @@ import type { Terrain } from './Terrain';
 import type { Bridges } from './Bridges';
 import { canopyColumns, canopyPosts, canopySlab, isOpenCanopy } from './openCanopy';
 import { isHiddenBuilding } from './landmarkRules';
-import { ARCADE_CROSS_SIN, ARCADE_H, arcadeOpenings, arcadeSegments, linkTop } from './arcades';
+import { ARCADE_CROSS_SIN, ARCADE_H, ARCADE_SINK, arcadeBayBounds, arcadeFloorAt, arcadeOpenings, arcadeSegments, arcadeSink, fitBuildingArcades, linkTop } from './arcades';
 import { buildingBottom, containsBody, CUT_HALF, type Footprint } from './buildingContainment';
 import { isCityWall, wallOpenings, wallSegments, wallTop } from './cityWalls';
 import { PASSAGE_H, wallPieces } from './passageShape';
@@ -388,6 +391,11 @@ export class Collision {
         }
         return;
       }
+      if (info.arcades?.length) {
+        const fitted = { rec: info.rec, base: info.base, top: info.collisionTop ?? info.top, streetHeight: (x: number, z: number) => this.height(x, z), arcades: info.arcades };
+        fitBuildingArcades(fitted);
+        info.arcades = fitted.arcades;
+      }
       const spans = info.arcades ?? [];
       const open = spans.length ? arcadeOpenings(info.rec.p, spans) : null;
       if (open) footprint.halls = [...open.walls.flatMap((w) => (w.links ?? []).map(linkTop)),
@@ -419,11 +427,26 @@ export class Collision {
             let s0 = 0;
             for (const [o0, o1] of holes) { if (o0 > s0) pieces.push([s0, o0, false]); pieces.push([Math.max(o0, s0), o1, true]); s0 = Math.max(s0, o1); }
             if (s0 < len) pieces.push([s0, len, false]);
+            const spanLift = info.arcades?.find((a) => a.edge === i);
+            if (spanLift && arcadeSink(info.rec.p, spanLift, info.base, (x, z) => this.height(x, z)) > ARCADE_SINK) {
+              const cuts = arcadeBayBounds(spanLift.t1 - spanLift.t0).map((u) => spanLift.t0 + u);
+              const split: typeof pieces = [];
+              for (const piece of pieces) {
+                if (!piece[2]) { split.push(piece); continue; }
+                let a = piece[0];
+                for (const cut of cuts) if (cut > a + 1e-3 && cut < piece[1] - 1e-3) { split.push([a, cut, true]); a = cut; }
+                split.push([a, piece[1], true]);
+              }
+              pieces.length = 0;
+              pieces.push(...split);
+            }
           } else pieces.push([0, len, false]);
           for (const [s0, s1, raised] of pieces) {
             if (s1 - s0 < 1e-3) continue;
             const f0 = s0 / len, f1 = s1 / len;
-            const s: Seg = { ax: ax + (bx - ax) * f0, az: az + (bz - az) * f0, bx: ax + (bx - ax) * f1, bz: az + (bz - az) * f1, base: raised ? info.base + ARCADE_H : bottom, top: info.collisionTop ?? info.top, id: info.rec.id };
+            const span = info.arcades?.find((a) => a.edge === i) ?? { edge: i, t0: 0, t1: len, depth: 0 };
+            const floor = raised && !portal ? arcadeFloorAt(info.rec.p, span, (s0 + s1) / 2 - span.t0, info.base, (x, z) => this.height(x, z)) : info.base;
+            const s: Seg = { ax: ax + (bx - ax) * f0, az: az + (bz - az) * f0, bx: ax + (bx - ax) * f1, bz: az + (bz - az) * f1, base: raised ? floor + ARCADE_H : bottom, top: info.collisionTop ?? info.top, id: info.rec.id };
             if (info.rec.id === KORUNA && !ri && i >= 17 && i < 24) s.top += squareRise;
             if (info.passage) {
               // inside řeší celý půdorys bez parity úseček, protože se stěny změnily.
@@ -455,8 +478,20 @@ export class Collision {
       // pilíře a zadní a příčné stěny chodby podloubí
       spans.forEach((sp, k) => {
         const { piers, walls } = arcadeSegments(info.rec.p, sp, open!.walls[k]);
-        for (const [ax, az, bx, bz] of piers) push({ ax, az, bx, bz, base: bottom, top: info.base + ARCADE_H, id: -1 });
-        for (const [ax, az, bx, bz] of walls) for (const s of this.cutByPassages({ ax, az, bx, bz, base: bottom, top: info.base + ARCADE_H, id: info.rec.id })) push(s);
+        const heightAt = (x: number, z: number) => this.height(x, z);
+        const along = (x: number, z: number) => {
+          const i = sp.edge * 2, j = (i + 2) % info.rec.p.length;
+          const dx = info.rec.p[j] - info.rec.p[i], dz = info.rec.p[j + 1] - info.rec.p[i + 1], len = Math.hypot(dx, dz) || 1;
+          return ((x - info.rec.p[i]) * dx + (z - info.rec.p[i + 1]) * dz) / len - sp.t0;
+        };
+        for (const [ax, az, bx, bz] of piers) {
+          const floor = arcadeFloorAt(info.rec.p, sp, along((ax + bx) / 2, (az + bz) / 2), info.base, heightAt);
+          push({ ax, az, bx, bz, base: bottom, top: floor + ARCADE_H, id: -1 });
+        }
+        for (const [ax, az, bx, bz] of walls) {
+          const floor = arcadeFloorAt(info.rec.p, sp, along((ax + bx) / 2, (az + bz) / 2), info.base, heightAt);
+          for (const s of this.cutByPassages({ ax, az, bx, bz, base: bottom, top: floor + ARCADE_H, id: info.rec.id })) push(s);
+        }
       });
     });
     if ((key === '-2,-1' || key === '-2,-2') && roads.some(r => r.id === 166153063)) {
@@ -977,7 +1012,30 @@ export class Collision {
     let rail = -Infinity;
     if (this.nearRail(x, z)) for (const at of this.railDecks) { const d = at(x, z); if (d && d.y > rail && (d.soffit === undefined || d.y <= yHint + RAIL_STEP)) rail = d.y; }
     if (rail > y) return groundResult(out, rail);
-    const deck = this.bridges.deckAt(x, z);
+    // V klínu horní desky může základní profil vrátit spodní patro.
+    // Doprava předává vodítko až 2 m nad povrchem. Pod mostem naopak
+    // bereme jen desku u nohou (vodítko pod koly přidává 30 cm).
+    let deck = this.bridges.deckAt(x, z, undefined, undefined, yHint);
+    if (!noDeck && deck !== null && Number.isFinite(yHint)) {
+      // Na vysoké rampě dovol návazné desce stoupat o krok. U země by tato
+      // tolerance vytáhla chodce z pěšiny na překrývající se mostovku.
+      const elevated = yHint - y > 3;
+      const ceiling = yHint + (elevated ? 0.65 : 0.1);
+      if (deck < yHint - 1.2) {
+        const upper = this.bridges.deckAt(x, z, ceiling);
+        if (upper !== null && upper > deck && upper >= yHint - STREET_DECK) deck = upper;
+      } else if (deck > yHint + (elevated ? 1.2 : STREET_DECK)) {
+        const lower = this.bridges.deckAt(x, z, ceiling);
+        if (lower !== null && lower >= yHint - 0.45) deck = lower;
+      }
+    }
+    // Pod klesajícím nájezdem cyklostezky 26226914 se horní deska dostává
+    // do dosahu kroku i při stání na zemi. Zachovej bližší spodní povrch.
+    if (deck !== null && z < 5180 && onStrakonickaCycleApproach(x, z, 2) &&
+        deck > yHint + 0.1 && Math.abs(yHint - y) < deck - yHint) deck = null;
+    // Při postavení hráče v podchodu přichází výška ulice ze streetAt.
+    // Nezaměnit ji při druhém dotazu za překrývající se lávku.
+    if (deck !== null && deck > yHint + 0.2 && Math.abs(yHint - y) < 0.1 && onVltavskaUnderpass(x, z)) noDeck = true;
     // `noDeck`: chodec, který jde pod mostem po vypsané pěšině (Player)
     if (!noDeck && deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
     if (this.castleStairs && this.castleStairTiles.size) {
@@ -1032,7 +1090,13 @@ export class Collision {
    * Povrch ulice, když neznáme výšku člověka ani vozu: nábřeží a nízké mostky nad terénem platí, vysoký most nad hlavou ne.
    */
   streetAt(x: number, z: number): ReturnType<Collision['groundAt']> {
+    // Podchod 233309743 začíná přímo pod lávkou. Pro nástup z ulice
+    // potřebuje hráč spodní podlahu již před prvním krokem.
+    if (onVltavskaUnderpass(x, z)) return this.groundAt(x, z, Infinity, undefined, undefined, undefined, true);
     const any = this.groundAt(x, z), low = this.streetTerrain(x,z);
+    if (any.bridge && (onStrakonickaCycleApproach(x, z) || onBarrandovWalk(x, z))) return any;
+    const spiral = sporilovExitHint(x, z);
+    if (any.bridge && spiral !== undefined) return this.groundAt(x, z, spiral);
     return any.bridge && any.y > low + STREET_DECK ? this.groundAt(x, z, lowerStreetHint(x, z, low)) : any;
   }
 
@@ -1167,10 +1231,10 @@ export class Collision {
   }
 
   /** nejbližší místo mimo budovy a zdi (do maxR metrů od bodu), např. výstup z vozu ve stanici; null = nic volného */
-  freeSpot(x: number, z: number, r = 0.4, maxR = 40): { x: number; z: number } | null {
+  freeSpot(x: number, z: number, r = 0.4, maxR = 40, yHint?: number): { x: number; z: number } | null {
     const ok = (px: number, pz: number) => {
-      // Stejný povrch jako při spawn bez výškové nápovědy, i na mostovce.
-      const { y, water } = this.groundAt(px, pz);
+      // Bez nápovědy zachová výběr povrchu při spawnu, včetně mostovky.
+      const { y, water } = this.groundAt(px, pz, yHint);
       // inside v úrovni těla (+0,5 m): pod nízkou částí budovy (podloubí, viadukt, spodní hrana 2 m nad zemí) by hráč
       // stál hlavou v konstrukci
       return !water && !this.inside(px, pz, y + 0.5) && !this.sealed.some((ring) => pointInRing(px, pz, ring))

@@ -147,27 +147,58 @@ describe('osobní styl', () => {
     expect(share(crowd(OCT), (l) => l.wear!.head === 'hood')).toBeLessThan(0.01); expect(share(crowd({ ...OCT, rain: 0.8 }), (l) => l.wear!.head === 'hood')).toBeGreaterThan(0.15);
     expect(share(crowd(JAN), (l) => l.wear!.head === 'straw')).toBe(0);
   });
-  it('v silném mrazu má rukavice velká většina lidí a děti skoro všechny', () => {
-    const gloves = (w: DressWeather, kind?: 'child' | 'adult' | 'senior') => {
-      const all = crowd(w, 6000).filter((l) => !kind || BODIES[l.body].kind === kind);
-      return share(all, (l) => l.wear!.gloves !== null);
-    };
+  describe('rukavice podle počasí', () => {
     const frost = { temp: -12, month: 1 };
-    expect(gloves(frost, 'child')).toBeGreaterThan(0.95);
-    expect(gloves(frost)).toBeGreaterThan(0.85);
-    expect(gloves({ temp: -12, month: 12, snowCover: 1 }, 'child')).toBeGreaterThan(0.95);
-    expect(gloves({ temp: 0, month: 1 })).toBeGreaterThan(0.5);
-    expect(gloves({ temp: 0, month: 1 })).toBeLessThan(0.8);
-    expect(gloves({ temp: 8, month: 1 })).toBeLessThan(0.15);
-    expect(gloves(JUL)).toBe(0);
-    expect(gloves({ ...frost, indoors: true })).toBe(0);
-    expect(gloves({ ...frost, sheltered: true })).toBe(0);
-    let last = 1;
-    for (let temp = -12; temp <= 8; temp++) {
-      const now = gloves({ temp, month: 1 });
-      expect(now).toBeLessThan(last + 0.04);
-      last = now;
-    }
+    const hasGloves = (l: PersonLook) => l.wear!.gloves !== null;
+    const january = new Map<number, number>();
+    let frostShares: { all: number; children: number } | undefined;
+    const inFrost = () => {
+      if (!frostShares) {
+        const people = crowd(frost, 6000);
+        frostShares = {
+          all: share(people, hasGloves),
+          children: share(people.filter((l) => BODIES[l.body].kind === 'child'), hasGloves),
+        };
+      }
+      return frostShares;
+    };
+    const januaryShare = (temp: number) => {
+      if (temp === frost.temp) return inFrost().all;
+      const known = january.get(temp);
+      if (known !== undefined) return known;
+      const result = share(crowd({ temp, month: 1 }, 6000), hasGloves);
+      january.set(temp, result);
+      return result;
+    };
+
+    it('v silném mrazu mají rukavice skoro všechny děti', () => {
+      expect(inFrost().children).toBeGreaterThan(0.95);
+    });
+    it('v silném mrazu má rukavice velká většina lidí', () => {
+      expect(januaryShare(frost.temp)).toBeGreaterThan(0.85);
+    });
+    it('v prosinci se sněhem mají v silném mrazu rukavice skoro všechny děti', () => {
+      const children = crowd({ temp: -12, month: 12, snowCover: 1 }, 6000).filter((l) => BODIES[l.body].kind === 'child');
+      expect(share(children, hasGloves)).toBeGreaterThan(0.95);
+    });
+    it('kolem nuly má rukavice většina lidí', () => {
+      expect(januaryShare(0)).toBeGreaterThan(0.5);
+      expect(januaryShare(0)).toBeLessThan(0.8);
+    });
+    it('při osmi stupních mají rukavice jen někteří', () => {
+      expect(januaryShare(8)).toBeLessThan(0.15);
+    });
+    it.each([
+      { label: 'v létě', weather: JUL },
+      { label: 'uvnitř', weather: { ...frost, indoors: true } },
+      { label: 'pod přístřeškem', weather: { ...frost, sheltered: true } },
+    ])('$label nemá rukavice nikdo', ({ weather }) => {
+      expect(share(crowd(weather, 6000), hasGloves)).toBe(0);
+    });
+    it.each(Array.from({ length: 21 }, (_, i) => frost.temp + i))('podíl rukavic při %i °C nevyskočí', (temp) => {
+      const last = temp === frost.temp ? 1 : januaryShare(temp - 1);
+      expect(januaryShare(temp)).toBeLessThan(last + 0.04);
+    });
   });
   it('oblečení přibývá s chladem plynule, ne skokem', () => {
     let last = 1;

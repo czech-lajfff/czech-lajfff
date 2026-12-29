@@ -31,7 +31,7 @@ describe('průvodce prvním spuštěním', () => {
   it('nový hráč začíná ovládáním, pokračující už má průvodce splněného', () => {
     const fresh = initialOnboarding(false);
     expect(currentOnboardingStep(fresh)).toBe('controls');
-    expect(ONBOARDING_STEPS).toEqual(['controls', 'photo', 'phone', 'trip', 'ticket', 'bridge', 'save']);
+    expect(ONBOARDING_STEPS).toEqual(['controls', 'photo', 'phone', 'trip', 'ticket', 'bridge', 'tram', 'save']);
     const saved = initialOnboarding(true);
     expect(saved.done).toEqual([...ONBOARDING_STEPS]);
     expect(currentOnboardingStep(saved)).toBeNull();
@@ -51,9 +51,24 @@ describe('průvodce prvním spuštěním', () => {
     s = advanceOnboarding(s, facts({ moved: true, phoneOpened: true, tripOpened: true, trip: emptyTrip(['ticket', 'orloj']) }));
     expect(currentOnboardingStep(s)).toBe('bridge');
     s = advanceOnboarding(s, facts({ moved: true, phoneOpened: true, tripOpened: true, trip: emptyTrip(['ticket', 'orloj', 'bridge']) }));
+    expect(currentOnboardingStep(s)).toBe('tram');
+    s = advanceOnboarding(s, facts({ trip: emptyTrip(['ticket', 'orloj', 'bridge', 'tram']) }));
     expect(currentOnboardingStep(s)).toBe('save');
-    s = advanceOnboarding(s, facts({ moved: true, phoneOpened: true, tripOpened: true, trip: emptyTrip(['ticket', 'orloj', 'bridge']), saved: true }));
+    s = advanceOnboarding(s, facts({ moved: true, phoneOpened: true, tripOpened: true, trip: emptyTrip(['ticket', 'orloj', 'bridge', 'tram']), saved: true }));
     expect(currentOnboardingStep(s)).toBeNull();
+  });
+
+  it('uložení před mostem ani po něm nepřeskočí tramvaj, ani po načtení', () => {
+    const advance = (s: ReturnType<typeof initialOnboarding>, trip: ReturnType<typeof emptyTrip>) => advanceOnboarding(s, facts({ phoneOpened: true, trip }));
+    const first = advance(initialOnboarding(false), emptyTrip(['ticket', 'orloj', 'save']));
+    expect(currentOnboardingStep(first)).toBe('bridge');
+    for (const state of [first, initialOnboarding(false)]) {
+      const waiting = advance(state, emptyTrip(['ticket', 'orloj', 'bridge', 'save']));
+      expect(currentOnboardingStep(waiting)).toBe('tram');
+      const loaded = sanitizeOnboarding(waiting);
+      expect(currentOnboardingStep(loaded)).toBe('tram');
+      expect(currentOnboardingStep(advance(loaded, emptyTrip(['ticket', 'orloj', 'bridge', 'tram', 'save'])))).toBeNull();
+    }
   });
 
   it('splnění mimo pořadí počká na předchozí krok a nezmění už hotové', () => {
@@ -107,8 +122,8 @@ describe('průvodce prvním spuštěním', () => {
     expect(load(['controls', 'phone', 'trip', 'ticket', 'photo', 'bridge', 'save'])).toBeNull();
   });
 
-  it('mapování kroků průvodce na Výlet drží první tři kroky zlaté cesty', () => {
-    expect(ONBOARDING_TRIP_STEPS).toEqual({ ticket: 'ticket', photo: 'orloj', bridge: 'bridge' });
+  it('mapování kroků průvodce na Výlet drží první čtyři kroky zlaté cesty', () => {
+    expect(ONBOARDING_TRIP_STEPS).toEqual({ ticket: 'ticket', photo: 'orloj', bridge: 'bridge', tram: 'tram' });
     const s = advanceOnboarding(initialOnboarding(false), facts({ moved: true, phoneOpened: true, tripOpened: true, trip: emptyTrip(['ticket', 'orloj', 'bridge']) }));
     expect(s.done).toEqual(['controls', 'photo', 'phone', 'trip', 'ticket', 'bridge']);
   });

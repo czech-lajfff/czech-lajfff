@@ -18,7 +18,7 @@ export function uvodni(t, s) {
 </header>
 <main id="obsah" tabindex="-1">
 ${teaser}
-${s.spustitUrl ? `<section class="start"><div class="kontejner"><h2>${t.start.nadpis}</h2><ul>${t.start.body.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul></div></section>` : ''}
+${s.spustitUrl ? `<section class="start"><div class="kontejner"><div><h2>${t.start.nadpis}</h2><a href="${t.grafikaUrl}">${t.grafika}</a></div><ul>${t.start.body.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul></div></section>` : ''}
 <section class="praha"><div class="slova"><h2>${t.praha.nadpis}</h2>${odst(t.praha.text)}</div>${obr('strechy', [720, 1200, 1920], 1920, 1080, t.praha.alt, { sizes: '(max-width: 800px) 100vw, 66vw' })}</section>
 <section class="mhd smycka">${obr('tramvaj', [720, 1280], 1280, 720, t.mhd.alt)}${video('tramvaj', '', true, 'tramvaj-uzka')}<div class="slova"><h2>${t.mhd.nadpis}</h2><p>${t.mhd.text}</p></div></section>
 <section class="jizda kontejner"><div class="slova"><h2>${t.jizda.nadpis}</h2><p>${t.jizda.text}</p></div><div class="vltava smycka">${obr('vltava', [720, 1280], 1280, 720, t.jizda.altVltava, { sizes: '(max-width: 800px) 100vw, 70vw' })}${video('vltava', '', false, 'vltava-uzka')}</div>${obr('let', [720, 1200], 1200, 675, t.jizda.altLet, { sizes: '(max-width: 800px) 100vw, 34vw', trida: 'let' })}</section>

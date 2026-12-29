@@ -16,7 +16,7 @@ export async function scene() {
   const a = {
     day: { y: 2026, m: 5, d: 3 }, hour: 8, ready: () => false,
     deps: {
-      roadGraph: () => graph, setEventRoadClosures() {},
+      roadGraph: () => graph, setEventRoadClosures(_edges: Iterable<number>, _initial?: boolean) {},
       people: {
         add: () => ++id, remove: (id: number) => live.delete(id), setTransform() {}, setGait() {},
         setDistant: (id: number, on: boolean) => live.set(id, on),

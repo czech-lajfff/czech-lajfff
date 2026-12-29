@@ -54,7 +54,7 @@ export class Phone {
   /** aktuální obrazovka (pro překreslení po přepnutí jazyka) */
   private view: { a: string; v?: string } | { app: string } = { a: 'home' };
 
-  constructor(private ctx: GameCtx, private photo: PhotoPass, private taxi: TaxiJob, private actions: { sound: () => void; save: () => void; map: (restore?: () => void) => void; drone: () => void; reset: () => void; settings?: () => void }, private city?: CityLife, public transientSession = false) {}
+  constructor(private ctx: GameCtx, private photo: PhotoPass, private taxi: TaxiJob, private actions: { sound: () => void; save: () => void; saveTask?: () => boolean; map: (restore?: () => void) => void; drone: () => void; reset: () => void; settings?: () => void }, private city?: CityLife, public transientSession = false) {}
 
   /** po otevření a zavření (i zevnitř telefonu, např. jízda taxi): hra přepne blokování vstupu (`Game.syncUi`) */
   onToggle: (() => void) | null = null;
@@ -290,11 +290,13 @@ export class Phone {
     interface Tile { id: string; icon: string; label: string; pressed?: boolean }
     const extra = (first: boolean): Tile[] => this.extraApps.filter(x => !!x.first === first && (x.visible?.() ?? true));
     const builtIn = (id: string, icon: string, label = t(`phone.app.${id}` as 'phone.app.map')): Tile => ({ id, icon, label });
+    // Při prvním ukládání nabídni akci hned, ne až pod všemi skupinami aplikací.
+    const saveFirst = !this.transientSession && this.ctx.input.touchMode && this.actions.saveTask?.();
     const tiles: Tile[] = [
       ...extra(true), builtIn('map', '🗺️'), builtIn('tickets', '🎫'), builtIn('photos', '📸'), builtIn('taxi', '🚕'), builtIn('drone', '🚁'),
       ...extra(false), builtIn('notices', '🔔'), builtIn('settings', '⚙️'),
       { ...builtIn('sound', this.ctx.audio.muted ? '🔇' : '🔊'), pressed: !this.ctx.audio.muted },
-      ...(this.transientSession ? [] : [builtIn('save', '💾')]), builtIn('help', '❓'), builtIn('credits', iconSvg('info')),
+      ...(this.transientSession || saveFirst ? [] : [builtIn('save', '💾')]), builtIn('help', '❓'), builtIn('credits', iconSvg('info')),
     ];
     const pinned = new Set(this.extraApps.filter(x => x.first).map(x => x.id).concat('notices', 'sound', 'save'));
     const dock = this.dock ??= this.usage.dock(tiles.map(x => x.id), pinned);
@@ -303,7 +305,7 @@ export class Phone {
       const list = tiles.filter(x => phoneGroup(x.id) === id && !dock.includes(x.id));
       return list.length ? `<h3>${t(`phone.group.${id}`)}</h3><div class="apps">${list.map(app).join('')}</div>` : '';
     };
-    this.render(`<span class="phone-clock">${time.format()}</span><span class="phone-date">${this.ctx.hud.dateText}</span>`, `<div class="phone-widgets">
+    this.render(`<span class="phone-clock">${time.format()}</span><span class="phone-date">${this.ctx.hud.dateText}</span>`, `${saveFirst ? `<button class="trip-nav" data-a="save">${t('phone.app.save')}</button>` : ''}<div class="phone-widgets">
       <button class="app widget" data-a="weather">${this.weatherTile()}</button>
       <button class="app widget" data-a="wallet">${this.walletTile()}</button>
     </div><ul class="phone-news">${this.news(2)}</ul>

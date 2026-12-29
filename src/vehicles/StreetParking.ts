@@ -512,7 +512,7 @@ export class StreetParking {
     const shells = visible && !high ? ultraCars() : null;
     if (shells !== this.shells) {
       if (!shells) { this.source?.begin(); this.source?.end(); this.close.length = 0; }
-      this.shells = shells; this.source = shells?.source(MOVING_RESERVE) ?? null; this.dirty = true;
+      this.shells = shells; this.source = shells?.parkingSource(MOVING_RESERVE) ?? null; this.dirty = true;
     }
     if (ultraMode.active !== this.ultra) { this.ultra = ultraMode.active; this.dirty = true; }
     if (this.vehicles.version !== this.vehVersion && !this.vehicles.streaming) {

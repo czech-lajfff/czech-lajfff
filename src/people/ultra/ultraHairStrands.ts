@@ -56,6 +56,7 @@ export function* strandSteps(src: THREE.BufferGeometry, edge: Uint8Array, fit: H
   const onHair = (p: THREE.Vector3) => p.y > fit.eye + 0.095 || p.z < fit.eyeZ - 0.05;
   // vlásky odstávající od povrchu nad ušima a na temeni
   for (let tries = 0; list.length < hairs && tries < 4000; tries++) {
+    if (pulled && tries % 512 === 0) yield;
     const i = used[Math.floor(r() * used.length)];
     if (pulled && (edge[i] > INNER_HAIR * 0.6 || pos.getY(i) < fit.eye + 1.8 * u)) continue; // chloupky u vlasové hranice, na hladkém temeni by vypadaly jako škrábance
     v.fromBufferAttribute(pos, i); n.subVectors(v, head).normalize();
@@ -105,7 +106,8 @@ export function* strandSteps(src: THREE.BufferGeometry, edge: Uint8Array, fit: H
   const edges = new Uint8Array(count).fill(255); for (let i = 0; i < base; i++) edges[i] = Math.min(edge[i], INNER_HAIR);
   const bone = grown.get('skinIndex')!, weight = grown.get('skinWeight')!, meta = grown.get('aMeta'), p = grown.get('position')!, normal = grown.get('normal')!, coord = grown.get('uv')!;
   const idx = Array.from(index), one = new THREE.Vector3(), next = new THREE.Vector3(), across = new THREE.Vector3(), part = used[0];
-  list.forEach((s, q) => {
+  for (const [q, s] of list.entries()) {
+    if (pulled && q % 16 === 0) yield;
     for (let k = 0; k <= STEPS; k++) {
       const t = k / STEPS, w = s.width * Math.sin(Math.PI * (0.12 + 0.86 * t)) ** 0.5;
       one.copy(s.at(t)); next.copy(s.at(Math.min(1, t + 0.05))).sub(s.at(Math.max(0, t - 0.05)));
@@ -120,7 +122,7 @@ export function* strandSteps(src: THREE.BufferGeometry, edge: Uint8Array, fit: H
       }
       if (k < STEPS) { const o = base + q * per + k * 2; idx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
     }
-  });
+  }
   g.setAttribute('aEdge', new THREE.BufferAttribute(edges, 1, true));
   g.setIndex(idx);
   if (!pulled && !light) g.userData.ends = { z: fit.z, below: fit.eye - 0.05 } satisfies HairEnds;

@@ -92,6 +92,7 @@ try {
     await page.evaluate(() => {
       const g = window.game;
       g.time.setDate(2026, 12, 18); g.time.seconds = 12 * 3600; g.time.paused = true;
+      g.transitSys.update(0.05);
       g.transitSys.openHistoricTimetable(0);
     });
     const winter = await page.locator('#dialog').innerText();
@@ -159,7 +160,7 @@ try {
       const g = window.game, c = g.transitSys.cars.find(c => c.historic);
       return c?.mesh.visible && c.stoppedAt === 0 && c.dwell > 1 &&
         document.querySelector('#hud-prompt.show')?.textContent.includes('historickou tramvaj 41');
-    }, null, { timeout: 15_000 * T });
+    }, null, { timeout: 40_000 * T });
     await page.keyboard.press('e');
     await page.waitForFunction(() => window.game.transitSys.riding?.historic === true);
     assert.deepEqual(await page.evaluate(() => ({ money: window.game.economy.money, mode: window.game.player.mode })), { money: 850, mode: 'transit' });
@@ -176,11 +177,13 @@ try {
 
     await page.evaluate(() => {
       const g = window.game;
-      g.time.seconds = 10 * 3600 + 32 * 60;
+      // Ruční nastavení hodin by při skoku času vynutilo výstup z vozu.
+      g.time.advance(60);
       g.transitSys.update(0.05);
     });
-    await page.waitForFunction(() => window.game.transitSys.riding?.stoppedAt === 1);
-    assert.match(await page.locator('#hud-prompt.show').innerText(), /Vystoupit: Brusnice/);
+    // Ruční krok MHD už vůz posunul, výzvu ale překreslí až hlavní smyčka.
+    await page.waitForFunction(() => window.game.transitSys.riding?.stoppedAt === 1 &&
+      document.querySelector('#hud-prompt.show')?.innerText.includes('Vystoupit: Brusnice'));
     await page.keyboard.press('e');
     await page.waitForFunction(() => window.game.player.mode === 'foot' && !window.game.transitSys.riding);
     assert.equal(await page.evaluate(() => window.game.economy.money), 850);

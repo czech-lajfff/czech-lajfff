@@ -31,6 +31,7 @@ function statues(set?: string): Statues {
 }
 /** nejvyšší bod modelu (m nad patou) podle běžného modelu a zdrojů u památek */
 const TOP: Record<string, [number, number]> = {
+  trinityColumn: [19.9, 20.3],
   stGeorge: [41.2, 41.5], kohlFountain: [7.8, 8.4], castleWell: [5.4, 5.8], fantaStation: [41.5, 42.1], stationHall: [20, 22.5], stUrsula: [29.5, 30.6], svJakub: [60, 61.2], jubileeSynagogue: [26, 26.9], maiselSynagogue: [29, 29.6], klausSynagogue: [23.3, 23.6], pinkasSynagogue: [19.8, 20.4], jewishTownHall: [30.4, 31.2], svIgnac: [45.8, 46.3], sitkovWater: [51.3, 51.8], emauzy: [49.8, 50.3], brevnovMargaret: [58.8, 59.3], pannaMarieSnezna: [51.8, 52.3], agnesConvent: [38, 39], marianColumn: [14, 18], hus: [7.5, 8.6], stoneBell: [32, 35], tynNorth: [79, 82], tynSouth: [80, 83], townHall: [58, 72], orloj: [15, 32], mikulasOldTown: [46, 50], nationalTheatre: [48, 49], nationalMuseum: [66, 67.5], vysehradChurch: [57.5, 58.6], leopoldGate: [17.8, 18.5], taborGate: [11.2, 12.3], brickGate: [11.6, 11.8], newTownHall: [67.4, 68.4], wallenstein: [24, 25.5], schwarzenberg: [29.5, 30.5], kinsky: [26, 27], stateOpera: [33.5, 35], czernin: [40, 41], tomas: [62, 63], krizovnici: [45.5, 45.9], staronovaSynagogue: [19.5, 19.9], rudolfinum: [36, 37.2], powder: [60, 61.2], municipalHouse: [39, 40.5], klementinum: [55, 56], salvator: [43.5, 45], loreta: [37, 38], strahovMonastery: [56, 57.5], estatesTheatre: [32.5, 34], mikulas: [74, 75], belfry: [75, 76], oldTownBridge: [50, 51.2], courtyardGate: [25, 26],
   belvedere: [22.4, 22.7], vitusMain: [94, 97.5], vitusNorth: [81, 85], vitusSouth: [81, 85],
 };
@@ -70,7 +71,10 @@ describe('podrobné památky Ultra', () => {
       const m = new Mason(2);
       model.build(m, statues(model.statues));
       const p = m.pack();
-      expect(p.triangles).toBeGreaterThan(key === 'taborGate' ? 3000 : 5000); // malá stavba s hladkými stěnami
+      if (key === 'trinityColumn') { // tatáž síť jako v LOD0, navíc jen povrch kamene
+        expect(p.triangles).toBeGreaterThan(1000);
+        expect(p.triangles).toBeLessThanOrEqual(2000);
+      } else expect(p.triangles).toBeGreaterThan(key === 'taborGate' ? 3000 : 5000);
       expect(p.triangles).toBeLessThan(420_000);
       let top = -Infinity, low = Infinity, bad = 0;
       const check = (g: PackedGeometry | null, moving = false) => {

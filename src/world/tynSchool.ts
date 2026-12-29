@@ -27,7 +27,7 @@ export function schoolFront(gb: PortalMesh, base: number, p: ArrayLike<number>, 
       ? gb.vert(x, y, z, nx, ny, nz, ...tile, 1)
       : gb.vert(x, y, z, nx, ny, nz, x*nz-z*nx, y-base, plasterWidth, SCHOOL_PLASTER_PACK),
   };
-  const { flat, quad, half, lathe } = portalParts(mesh, base, [p[2], p[3]], [p[0], p[1]]);
+  const { flat, quad, half, lathe, box } = portalParts(mesh, base, [p[2], p[3]], [p[0], p[1]]);
   const r = half / 10, line = 8.86, step = 1.61;
   const panel = (colour: Color, l: number, h: number, y: number, top: number, d: number) => {
     gb.setColor(colour);
@@ -66,6 +66,8 @@ export function schoolFront(gb: PortalMesh, base: number, p: ArrayLike<number>, 
       BAY_W*(Math.floor(s/pitch)+0.5)+u, FLOOR_H+v, 7*BAY_W, packFacade(2*FLOOR_H, 0));
     for (const centre of windows) {
       panel(lime,centre-0.87,centre+0.87,4.52,7.44,0.07);
+      // Tenký parapet jen v šířce skla, uvnitř bílého rámu.
+      box(centre-0.68,centre+0.68,4.66,4.74,0.06,0.2);
       const l = half+centre-0.65, h = half+centre+0.65;
       gb.setColor(schoolPlaster);
       const a = vertex(l,-WINDOW.half,4.74,WINDOW.sill), b = vertex(h,WINDOW.half,4.74,WINDOW.sill);

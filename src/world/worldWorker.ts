@@ -1,3 +1,4 @@
+import { tileCacheMode } from '../data/dataPath';
 import { theatreTop } from './vinohradyPlan';
 import { florencTop } from './florencMuseumPlan';
 import { josephAnnex } from './republicSquare';
@@ -21,6 +22,7 @@ import { shopSigns, type ShopSign } from './shopSignLayout';
 // stromy a maluje textury země. Hlavní vlákno dostává jen typovaná pole (transferable) a ImageBitmapy.
 import { fitCharlesTerracePaths } from './charlesTerracePaths';
 import { fitLetnaTile } from '../roads/letnaPortal';
+import { fitNarrowTile } from '../roads/narrowStreets';
 import { fitMalovankaBuilding, fitRingTile } from '../roads/ringPortals';
 import { fitKnownBuildings } from './knownBuildings';
 import { layoutFarLamps } from '../city/farLamps';
@@ -48,7 +50,7 @@ import { isCastle } from './castle/castleMesh';
 import { frontageRoadGap, canopyEave, customLodPlan, facadeRoofHeight, lodWingReserve, keepIprLedge, josefovCornice, KLAROV_CORNICE, TRZISTE_CORNICE, rytirskaCornice, buildingGrid, buildTileQuadrants, markFreeEdges, markShopEdges, markGableEdges, seatParts, markArcades, buildLodGeometry, buildLodQuadrants, packWalkableRoofFaces, simplifyLodList, LOD_MIN_AREA, type PlacedBuilding } from './buildingGeometry';
 import { isArcade, isBuildingPassage } from './passageRoad';
 import { passagePlanner } from './passagePlan';
-import { arcadeCrossesBuilding, packArcades } from './arcades';
+import { arcadeCrossesBuilding, fitBuildingArcades, packArcades } from './arcades';
 import { isCityWall } from './cityWalls';
 import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
 import { ringArea } from '../core/util';
@@ -117,7 +119,7 @@ async function neighbourTrees(t: TileData): Promise<Float32Array[]> {
     let pending = parkingTreeCache.get(key);
     if (!pending) {
       const [tx, tz] = key.split(',').map(Number);
-      pending = fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, 'force-cache')
+      pending = fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, tileCacheMode(dataUrl))
         .then(unpackWorld)
         .then(bytes => decodeTile(bytes).trees)
         .catch(() => { parkingTreeCache.delete(key); return new Float32Array(); });
@@ -133,7 +135,7 @@ async function tileRails(key: string): Promise<RailRec[]> {
   const loaded = tiles.get(key), [tx, tz] = key.split(',').map(Number);
   if (loaded) return loaded.rails;
   // Kopie bodů: `p` je pohled do společného pole souřadnic dlaždice a mezipaměť kolejí by ho držela celé.
-  return curveTracks(decodeTile(await unpackWorld(await fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, 'force-cache'))).rails)
+  return curveTracks(decodeTile(await unpackWorld(await fetchBuf(`${dataUrl}world/${tileFile(tx, tz)}`, tileCacheMode(dataUrl)))).rails)
     .map((r) => ({ ...r, p: r.p.slice() }));
 }
 
@@ -356,6 +358,7 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
     b.streetFront = edge => Number.isFinite(frontageRoadGap(b, edge, streets, placed, walls.boxes, true));
   }
   markArcades(placed, t.roads);
+  for (const b of placed) fitBuildingArcades(b);
   const arcadeRoads = base.passages.filter(isArcade);
   for (const b of placed) {
     // Dům s podloubím necháme: stěny tunelu by přehradily chodbu (Petřín 74163 a 85570).
@@ -379,7 +382,7 @@ function readIprTile(file: string, reuse = false): Promise<{ bytes: ArrayBuffer;
   const url = `${dataUrl}world/${file}`, previous = iprSources.get(file);
   const entry = {
     bytes: 0,
-    result: fetchBuf(url, reuse ? 'force-cache' : undefined).then(async rawBytes => {
+    result: fetchBuf(url, reuse ? tileCacheMode(dataUrl) : undefined).then(async rawBytes => {
       let bytes = (await unpackWorld(rawBytes)).buffer;
       entry.bytes = bytes.byteLength;
       let sha = await iprDigest(bytes);
@@ -725,7 +728,7 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     const t0 = performance.now();
     const t = source?.data ?? decodeTile(bytes);
     if (!source) withRoofHeights(t.buildings);
-    fitLetnaTile(t); fitRingTile(t); fitCharlesTerracePaths(t);
+    fitLetnaTile(t); fitNarrowTile(t); fitRingTile(t); fitCharlesTerracePaths(t);
     const noTree = (x: number, z: number) => groundWater.sunk(x, z) || treeInUjezdCut(x, z);
     treesAshore(t, manifest.tileSize, noTree);
     t.rails = curveTracks(t.rails);

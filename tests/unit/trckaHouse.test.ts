@@ -131,3 +131,12 @@ it('v Ultra má líc všech oblouků stejnou omítku jako průčelí a ostění 
   expect(colours).toEqual(new Set([face.join(','),face.map(c => Math.round(c * 0.9)).join(',')]));
   geo.dispose();
 });
+
+it('parapety v obou patrech vystupují i na ustupujícím křídle', () => {
+  for (const y of [5.22, 9.78]) {
+    let top = 0;
+    for (let i = 1; i < near.position.length; i += 3)
+      if (Math.abs(near.position[i] - base - y + 0.08) < 0.001 && near.normal[i] > 0.99) top++;
+    expect(top).toBe(9 * 4);
+  }
+});

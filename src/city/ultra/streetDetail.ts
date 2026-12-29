@@ -2,6 +2,7 @@
 // Vzdálené kusy dál kreslí společná geometrie (StreetFurniture) a běžné stožáry (StreetLamps); obě o převzatých kusech
 // rozhodují při svých vlastních přestavbách, takže se žádný kus nekreslí dvakrát.
 import * as THREE from 'three';
+import { skipCoveredShadow } from '../../render/nearShadow';
 import { FURN, furnitureMeshes } from '../furnitureModels';
 import type { FurnitureDetail, MergeMesh, StreetFurniture } from '../StreetFurniture';
 import type { LampDetail, StreetLamps } from '../StreetLamps';
@@ -42,7 +43,8 @@ class Pool {
       if (this.mesh) { this.parent.remove(this.mesh); this.mesh.dispose(); }
       this.mesh = new THREE.InstancedMesh(geo, this.material, Math.max(8, this.count * 2));
       this.mesh.castShadow = this.shadow; this.mesh.receiveShadow = true;
-      if (!this.shadow) this.mesh.renderOrder = 1;
+      if (this.shadow) skipCoveredShadow(this.mesh);
+      else this.mesh.renderOrder = 1;
       this.parent.add(this.mesh);
       if (this.snow) {
         const g = this.cap?.geometry ?? snowCap(geo, { cell: 0.025, round: 0.06, depth: 0.075, floor: 0.2 });

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { toLocal } from '../../src/geo/proj';
+import { bridgeLampFootprint } from '../../src/world/bridgeDecorationLayout';
 import { deckFrame } from '../../src/world/bridgeEdges';
 import { sampleHeight } from '../../src/world/heightfield';
 import { HISTORIC_DECKS, historicLayout } from '../../src/world/historicBridgeLayout';
@@ -33,6 +34,23 @@ describe('Čechův most · horní profil bez požadavků na dlaždice IPR', () =
     }
     for (const { x, z, station } of historicLayout(spec).lamps) {
       expect(profile.deckAt(x, z)).toBeCloseTo(profile.height(station), 6);
+    }
+  });
+
+  it('východní sokly stojí na desce mimo osu chodníku 311105556 i s poloměrem chodce', () => {
+    const { roads } = decodeTile(read('world/t_-1_-2.bin'));
+    const { p } = roads.find((r) => r.id === 311105556)!;
+    const lamps = historicLayout(spec).lamps.filter((l) => axis.offset(l.x, l.z) < 0);
+    expect(lamps).toHaveLength(6);
+    for (const lamp of lamps) {
+      for (const [x, z] of bridgeLampFootprint(lamp, 0.28)) {
+        expect(profile.deckAt(x, z)).not.toBeNull();
+        for (let i = 2; i < p.length; i += 2) {
+          const path = deckFrame(p[i - 2], p[i - 1], p[i], p[i + 1]);
+          const u = path.station(x, z);
+          if (u >= 0 && u <= path.length) expect(path.offset(x, z)).toBeLessThan(-0.35);
+        }
+      }
     }
   });
 

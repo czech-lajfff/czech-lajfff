@@ -16,6 +16,7 @@ export class Onboarding {
   private startX = 0;
   private startZ = 0;
   private directions = false;
+  private cameraOpen = false;
   private phoneOpened = false;
   private tripOpened = false;
   private closed: NightClosedPlace[] = [];
@@ -46,6 +47,8 @@ export class Onboarding {
 
   get available(): boolean { return this.enabled; }
   get active(): boolean { return this.enabled && currentOnboardingStep(this.state) !== null; }
+
+  get saveTask(): boolean { return this.enabled && currentOnboardingStep(this.state) === 'save'; }
 
   /** Karta průvodce zrovna říká, jak vyfotit orloj; hláška foťáku by to opakovala přes ciferník. */
   get photoTask(): boolean { return !this.card.hidden && this.card.dataset.step === 'photo'; }
@@ -85,9 +88,10 @@ export class Onboarding {
     const next = advanceOnboarding(this.state, {
       moved, phoneOpened: this.phoneOpened, tripOpened: this.tripOpened, trip: trip.state, saved: false,
     });
-    const changed = Math.floor(this.game.time.seconds / 60) !== this.closedAt && this.readNight();
+    const newMinute = Math.floor(this.game.time.seconds / 60) !== this.closedAt;
+    const changed = newMinute && (this.readNight() || this.card.dataset.step === 'tram');
     const directions = needsClockDirections(currentOnboardingStep(next), player.pos, ORLOJ);
-    if (directions !== this.directions || changed || next !== this.state || this.card.hidden !== this.covered) {
+    if (this.cameraOpen !== this.game.photo.cameraMode || directions !== this.directions || changed || next !== this.state || this.card.hidden !== this.covered) {
       this.state = next;
       this.render();
     }
@@ -156,10 +160,16 @@ export class Onboarding {
     }
     if (this.card.dataset.step !== step) this.setOpen(false);
     this.card.dataset.step = step;
-    const short = t(step === 'photo' ? 'onboarding.fold.photo' : 'onboarding.fold');
+    this.cameraOpen = this.game.photo.cameraMode;
+    // V hledáčku jsou na dotyku jen spoušť a zavření. Ikona telefonu se vrátí až po zavření.
+    const closeCamera = this.cameraOpen && this.game.input.touchMode && (step === 'phone' || step === 'trip' || step === 'ticket' || step === 'tram' || step === 'save');
+    const short = t(closeCamera ? 'onboarding.fold.closeCamera' : step === 'photo' ? 'onboarding.fold.photo' : 'onboarding.fold');
     if (this.fold.textContent !== short) this.fold.textContent = short;
     this.directions = needsClockDirections(step, this.game.player.pos, ORLOJ);
-    const instruction = t(this.directions ? 'onboarding.clockDirections' : `onboarding.step.${step}`, helpKeys(this.game.input.bindings));
+    const lines = step === 'tram' && !closeCamera ? this.game.trip.tramLines : undefined;
+    const instruction = lines?.length
+      ? t('onboarding.tramLines', { lines: new Intl.ListFormat(locale(), { type: 'disjunction' }).format(lines) })
+      : t(closeCamera ? 'onboarding.closeCamera' : this.directions ? 'onboarding.clockDirections' : `onboarding.step.${step}`, helpKeys(this.game.input.bindings));
     if (this.instruction.textContent !== instruction) this.instruction.textContent = instruction;
     this.night.hidden = this.closed.length === 0;
     const places = new Intl.ListFormat(locale(), { type: 'conjunction' })

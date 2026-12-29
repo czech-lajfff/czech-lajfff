@@ -12,7 +12,7 @@ import { PASSAGE_PLASTER, passageGLSL } from './passageShape';
 import { FENCE_BLUE, FENCE_GLASS } from './fencePaint';
 import { LIT_GLOBE, LIT_HALL, LIT_SHOP } from './nightGlass';
 import { THEATRE_NIGHT_GLSL } from './theatreNightProfile';
-import { lampFragmentGlsl, lampUniforms } from './lampLight';
+import { lampFragmentGlsl, bridgeLampUniforms } from './lampLight';
 import { FLOODLIT, type FloodZone } from '../data/floodlit';
 
 /** teplá bílá reflektorů (kolem 3000 K) */
@@ -321,7 +321,7 @@ export function applyFloodlight(mat: THREE.MeshStandardMaterial, mode: FloodMode
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
     Object.assign(sh.uniforms, floodUniforms);
-    if (theatre) Object.assign(sh.uniforms, lampUniforms);
+    if (theatre) Object.assign(sh.uniforms, bridgeLampUniforms);
     if (theatre) {
       const fill = nightOnly('varying vec2 vFloodFill;');
       sh.vertexShader = fill + sh.vertexShader;

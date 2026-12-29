@@ -10,6 +10,7 @@ import { EMERGENCY_LIVERY } from '../carGeometry';
 import { OPEN_TENDER } from '../carSpecs';
 import { applyCarDamageTexture } from '../carDamageShader';
 import { isReleased, releaseAfterUpload } from '../../render/releaseBatch';
+import { skipParkedShadows } from '../../render/nearShadow';
 import { shadowDepth } from '../../world/colorBatch';
 import { SHELL_BODIES } from './carShell';
 import { carBodyMaterial, carGlassUltra } from './carMaterials';
@@ -101,7 +102,7 @@ export class UltraCarSource {
 
   end(): void { while (this.ids.length > this.used) this.cars.release(this.ids.pop()!); }
   get count(): number { return this.used; }
-  /** pro testy */ get slots(): readonly number[] { return this.ids; }
+  /** Místa v dávce, platná po end(). */ get slots(): readonly number[] { return this.ids; }
 }
 
 export class UltraCars {
@@ -198,6 +199,16 @@ export class UltraCars {
   }
   /** `reserve` = kolik míst musí po tomto zdroji zbýt ostatním */
   source(reserve = 0): UltraCarSource { return new UltraCarSource(this, reserve); }
+  private parking?: UltraCarSource;
+  /** Jediný zdroj statických aut. Při dalším zapnutí se znovu naplní tentýž seznam míst. */
+  parkingSource(reserve: number): UltraCarSource {
+    if (!this.parking) {
+      this.parking = this.source(reserve);
+      skipParkedShadows(this.solid, this.parking.slots);
+    }
+    return this.parking;
+  }
+
   /** velikost geometrií na GPU v bajtech (docs, testy); platí i po uvolnění polí z paměti */
   get bytes(): number {
     let n = 0;

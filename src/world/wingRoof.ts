@@ -42,7 +42,8 @@ const TRIES: readonly [number, number, number][] = [[JOG, 0, CLOSE], [JOG, 0, 0]
  * metry od okapu je střecha uříznutá vodorovně. `null` = obrys se nepodařilo spolehlivě rozdělit (výsledek se vždy
  * kontroluje proti ploše obrysu).
  */
-export function wingRoof(rings: ArrayLike<number>[], limit: number): WingRoof | null {
+export function wingRoof(rings: ArrayLike<number>[], limit: number, keepEaves = false): WingRoof | null {
+  if (keepEaves) return build(rings, limit, 0, 0, 0);
   for (const [jog, shift, close] of TRIES) {
     const roof = build(rings, limit, jog, shift, close);
     if (roof) return roof;

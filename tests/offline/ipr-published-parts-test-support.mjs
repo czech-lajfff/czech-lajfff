@@ -498,7 +498,8 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
         // Domy u vody (floodWalls.ts): stěna s kamenným soklem je po pásech, část dvojic na Kampě se proto nepotká: −2 a −4 v D127, −7 v IPR.
         // Příčný průchod: na Tržišti skryje IPR navíc 2 a 8 trojúhelníků výplní, které D127 po rozdělení stěny už nebere.
         // Na Nerudově u Malostranského náměstí zůstane ve 4. kvadrantu odkrytých 6 trojúhelníků společné stěny (327 → 321).
-        const extra = { '0,0': [0, 0, 320, 0], '-1,-1': [24, 42, 56, 129], '-3,-1': [67, 46, 189, 321], '-4,-1': [55, 4, 121, 268], '-2,0': [52, 0, 6, 18], '-5,0': [47, 5, 0, 0], '-3,0': [88, 320, 4, 93], '1,0': [66, 64, 95, 60] }[key];
+        // Sloup Nejsvětější Trojice vyřadil ve třetím kvadrantu 24 trojúhelníků společných stěn původního podstavce.
+        const extra = { '0,0': [0, 0, 320, 0], '-1,-1': [24, 42, 56, 129], '-3,-1': [67, 46, 165, 321], '-4,-1': [55, 4, 121, 268], '-2,0': [52, 0, 6, 18], '-5,0': [47, 5, 0, 0], '-3,0': [88, 320, 4, 93], '1,0': [66, 64, 95, 60] }[key];
         const spy = vi.spyOn(PartyWalls.prototype, 'reduce').mockImplementation(() => {});
         try {
           const full = buildPlain(list, hidden, x, z);

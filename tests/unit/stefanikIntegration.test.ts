@@ -1,5 +1,11 @@
+import { CrossingIndex, crossingTiles } from '../../src/roads/crossings';
+import { RoadGraph } from '../../src/roads/RoadGraph';
+import { prepareSignals } from '../../src/roads/signals';
+import { pedRig, quietRoads } from './support/pedRig';
 import { readFileSync } from 'node:fs';
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { GameTime } from '../../src/core/GameTime';
+import { Embankments } from '../../src/world/embankment';
+import { Scene, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { KIND, RAIL_BED_ONLY, RAIL_STEADY, roadGeoTransfer } from '../../src/roads/roadGeometry';
@@ -14,7 +20,7 @@ import { stefanikBasePaint, stefanikRailHeads, stefanikSurfaceIds } from '../../
 import { stefanikRoads, StefanikSurface } from '../../src/world/stefanikSurface';
 import { addCurbs } from '../../src/world/ultra/curbs';
 import { RoadMeshes } from '../../src/roads/RoadMeshes';
-import type { LoadedTile, WorldStream } from '../../src/world/WorldStream';
+import type { LoadedTile, TileListener, WorldStream } from '../../src/world/WorldStream';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { Polyline } from '../../src/core/util';
 import { Player } from '../../src/player/Player';
@@ -27,7 +33,7 @@ const read = (file: string) => readFileSync('public/data/' + file);
 const world = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
 const ids = stefanikSurfaceIds(world);
 const local = { ...world, bridges: world.bridges.filter(w => ids.has(w.id)), bridgeRails: world.bridgeRails.filter(r => ids.has(r.id)) };
-fitStartTerrain(grid, world);
+const quays = fitStartTerrain(grid, world);
 levelStreetGround(grid);
 const water = new RiverMask(world.water, readRiver(), world.bbox);
 const terrain = new Terrain(grid, world.bbox, water, 1);
@@ -35,7 +41,8 @@ const bridges = new Bridges(local, terrain);
 const collision = new Collision(terrain, bridges);
 const { point } = stefanikAxis;
 // nábřeží Edvarda Beneše před mostem stojí nad zemí, jeho výšku dodá dlaždice silnic
-const northRoads = new RoadIndex(readRoads('public/data/roads.bin')).build(decodeTile(read('world/t_0_-2.bin')), grid);
+const data = readRoads('public/data/roads.bin');
+const northRoads = new RoadIndex(data).build(decodeTile(read('world/t_0_-2.bin')), grid);
 collision.setBanks('0,-2', banksOf(northRoads));
 collision.setRaisedRoads('0,-2', raisedOf(northRoads), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
 
@@ -45,6 +52,76 @@ const roadTile = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer)
   .build(decodeTile(read('world/t_0_-2.bin')), grid);
 
 describe('Štefánikův most ve hře', () => {
+  it('vede hráče oběma směry po schodech mezi mostem a nábřežím', () => {
+    const col = new Collision(terrain, bridges);
+    const guards = bridges.stefanik!.guards;
+    col.setRaisedRoads('stefanik:stairs', bridges.stefanik!.stairs.raised, { minX: 401, minZ: -867, maxX: 410, maxZ: -857 });
+    col.setBanks('0,-2', banksOf(northRoads));
+    col.setRaisedRoads('0,-2', raisedOf(northRoads), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+    col.addSegs('stefanik:guards', guards.map(({ ax, az, bx, bz, ha, hb }) => ({
+      ax, az, bx, bz, id: -1, base: ha, endBase: hb, top: ha + 1.1, topB: hb + 1.1, slopedGuard: true,
+    })));
+    const tile = decodeTile(read('world/t_0_-2.bin'));
+    const stream = { base: world, onTileLoaded: [] as TileListener[], onTileUnloaded: [] };
+    new Embankments(stream as never, new Scene(), col, { addFixed: vi.fn(), removeChunk: vi.fn() } as never, new GameTime(), quays);
+    for (const load of stream.onTileLoaded) load({ key: '0,-2', data: tile } as never);
+    // Koruna pokračuje pod konzolou, ale její rub nezasahuje do dolní obrátky.
+    expect(col.quayCrownAt?.(408, -858, Infinity)).toBeGreaterThan(9);
+    for (const [x, z] of [[404.6, -858.9], [408, -860], [410, -862]]) {
+      const paving = col.quayCrownAt?.(x, z, Infinity)!;
+      expect(paving).toBeGreaterThan(terrain.heightAt(x, z));
+      expect(paving).toBeLessThan(4.6);
+    }
+    // Na zlomu mřížky u podesty procházela tráva dlažbou. Mimo původní
+    // rub zdi směrem k chodníku zůstane volný pás zeleně.
+    for (let x = 400; x <= 411; x += 0.25) {
+      const y = col.quayCrownAt?.(x, -860, 4);
+      expect(y).toBeGreaterThan(terrain.drawnHeightAt(x, -860) + 0.05);
+    }
+    expect(col.quayCrownAt?.(410, -865, 4)).toBeUndefined();
+    const upper = tile.roads.find(r => r.id === 144075031)!;
+    const stairs = tile.roads.find(r => r.id === 33773021)!;
+    const route = [144075031, -33773021, -904256665, -904256664, -904256668, -904256666, -904256667].flatMap((id, i) => {
+      const p = tile.roads.find(r => r.id === Math.abs(id))!.p;
+      const points = Array.from({ length: p.length / 2 }, (_, k) => [p[k * 2], p[k * 2 + 1]]);
+      return (id < 0 ? points.reverse() : points).slice(i ? 1 : 0);
+    });
+    const player = new Player({
+      axis: (_: string, key: string) => Number(key === 'KeyW'), isDown: () => false, pressed: () => false, takeEdges: () => [],
+    } as never, col);
+    try {
+      for (const reverse of [false, true]) {
+        // Půdorysy ramen se překrývají, nejbližší bod celé trasy by hráče vracel o patro výš.
+        const points = reverse ? route.slice().reverse() : route;
+        player.spawn(points[0][0], points[0][1]);
+        if (reverse) player.pos.y = terrain.heightAt(player.pos.x, player.pos.z);
+        let jump = 0;
+        for (const [x, z] of points.slice(1)) {
+          const distance = () => Math.hypot(player.pos.x - x, player.pos.z - z);
+          for (let i = 0; i < 180 && distance() > 0.18; i++) {
+            const y = player.pos.y;
+            player.update(1 / 60, Math.atan2(x - player.pos.x, z - player.pos.z));
+            jump = Math.max(jump, Math.abs(player.pos.y - y));
+          }
+          expect(distance(), `${player.pos.toArray()} → ${x},${z}`).toBeLessThan(0.2);
+        }
+        expect(jump).toBeLessThan(0.35);
+        expect(player.pos.y).toBeCloseTo(reverse ? 11.43 : 4.39, 1);
+      }
+    } finally {
+      player.avatar.dispose();
+    }
+    const { ctx, peds } = pedRig(408, -860);
+    Object.assign(ctx, { collision: col, terrain });
+    const graph = new RoadGraph(data), signals = prepareSignals(data);
+    const crossings = new CrossingIndex(graph, signals.carDegree, signals.stops, crossingTiles(data));
+    crossings.ensureTile('0,-2');
+    peds.setRoads(quietRoads(graph, crossings, () => 0));
+    peds.addChunk('0,-2', [upper, stairs], []);
+    expect(peds['sources'].query(408, -860, 10).map(src => src.road?.id)).toEqual(expect.arrayContaining([upper.id, stairs.id]));
+    expect(peds.walkPathsNear(408, -860, 10)).toHaveLength(0);
+  });
+
   it('pustí hráče i chodce přes nízký konec zídky na západě, vyšší líc je zastaví', () => {
     // „Pěší západ“ ze stefanik-profile.mjs. Stejná stopa, řízení i časový krok.
     const track = new Polyline([[286, -10], [251, -10.8], [55, -9.7], [-28, -10.4]].flatMap(([s, u]) => point(s, u)));

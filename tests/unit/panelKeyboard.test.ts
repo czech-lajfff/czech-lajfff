@@ -170,11 +170,16 @@ describe('ovládání panelů klávesnicí (fokus, Tab, Esc)', () => {
       if (sel === '#crash-reload') return reload;
       if (sel === '#crash-report') return report;
       if (sel === '#crash-github') return link;
+      if (sel === '[role="status"]') return hint;
       return null;
     };
     const doc = installFakeDocument({ byId: { crash: overlay } });
+    const hint = new FakeElement('p');
     const { showCrash } = await import('../../src/ui/CrashScreen');
-    showCrash('error', true, () => {}, { text: 'err', github: { url: 'https://example.com', filled: true }, release: '' });
+    const updateLink = showCrash('error', true, () => {}, { text: 'err', github: { url: 'https://example.com', filled: true }, release: '' });
+    expect(hint.textContent).toBe('crash.prefill');
+    updateLink({ text: 'GPU', github: { url: 'https://example.com/new', filled: false }, release: '' });
+    expect(hint.textContent).toBe('crash.paste');
     expect(doc.activeElement).toBe(reload);
     expect(reload.focused).toBe(1);
   });

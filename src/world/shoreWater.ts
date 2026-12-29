@@ -34,7 +34,7 @@ const RIM = [0.5, 1.5, 3, 4.5];
  */
 export function shoreWater(areas: readonly AreaRec[], mask: Mask, floorAt: (x: number, z: number) => number, emit: (quad: number[], pool: number) => void,
   walledAt: (x: number, z: number, island: boolean) => boolean = () => false,
-  rim?: (quad: number[], pool: number) => void): void {
+  rim?: (quad: number[], pool: number) => void, drawnHeightAt?: (x: number, z: number) => number): void {
   for (const a of areas) {
     if (a.k !== 'water') continue;
     [a.p, ...(a.holes ?? [])].forEach((ring, hole) => {
@@ -85,7 +85,13 @@ export function shoreWater(areas: readonly AreaRec[], mask: Mask, floorAt: (x: n
         for (const { a, b, pool, wa, wb } of pieces) {
           if (!pool || wa + wb === 0) continue;
           const point = (k: number, wide: number): number[] => {
-            const [x, z] = on(k), w = wide && wide + HIDDEN, [ox, oz] = k === 0 ? from : k === steps ? to : [nx, nz];
+            const [x, z] = on(k), [ox, oz] = k === 0 ? from : k === steps ? to : [nx, nz];
+            // V západním lomu Střeleckého ostrova je trojúhelník terénu níž
+            // než bilineární výška pro chůzi. Protáhneme jen společný roh
+            // obou dílů, aby se celý desetimetrový lem neposunul pod schody.
+            if (drawnHeightAt && hole && x >= -840 && x < -830 && z >= 530 && z < 540)
+              wide = Math.max(wide, shoreGap(mask, drawnHeightAt, x, z, ox, oz, mask.levels[pool]));
+            const w = wide && wide + HIDDEN;
             return [x, z, x + ox * w, z + oz * w];
           };
           const p = point(a, wa), q = point(b, wb);

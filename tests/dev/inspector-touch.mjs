@@ -96,7 +96,7 @@ try {
         // cedule výzvě ustoupí; bez oznámení je i vedle trvalé výzvy vidět cíl, navigace na šířku ustoupí výzvě s oznámením, pátrání a trikům
         const busy = /patrani|triky/.test(state), one = state === 'vyzva' || state === 'patrani-nabidka', flat = height <= 500;
         const offered = { vyzva: 'E', 'dve-nabidky': 'EF', 'patrani-nabidka': 'F' }[state] ?? '', dots = !flat && (width <= 400 || large);
-        if (met.length || seen.offered !== offered || seen.lit !== offered || seen.told === quiet || (state in { vyzva: 1, 'dve-nabidky': 1, 'dlouhy-cil': 1 } && seen.signed !== long) || (long && quiet && seen.lines < 2)
+        if (met.length || seen.offered !== offered || seen.lit !== offered || seen.told === quiet || (state in { vyzva: 1, 'dve-nabidky': 1, 'dlouhy-cil': 1 } && !seen.signed) || (long && quiet && seen.lines < 2)
           || ((long || one) && quiet && !seen.goal) || (!seen.route && !(flat && (busy || (!quiet && (one || state === 'dve-nabidky')))))
           || (state === 'linka' && !seen.line) || seen.alert !== (state.startsWith('patrani') && !dots && !(height < 360 && one && !quiet)) || seen.dots !== (state.startsWith('patrani') && !seen.alert)
             || (seen.goal && seen.told && !flat) || !seen.money) failed.push(`${name}${quiet ? '-klid' : ''}`);

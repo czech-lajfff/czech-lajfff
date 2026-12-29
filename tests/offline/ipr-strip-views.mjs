@@ -29,6 +29,11 @@ export function stripViews(key, terrain) {
   // Tržiště −3/0 +270 (60025, 60027, 85562, 85563, 5651350, 29169293, 512579220; cesty 136122211, 285659775, 500916077),
   // Nerudova u Malostranského náměstí −3/−1 +289 (73235, 74161, 74162, 29112562, 29112565, 30927934; cesty 136122212, 136122213, 285659782, 1363573910, 484954258),
   // Rytířská −1/0 podle pohledu +129 až +462 (68676, 2850982, 27859041, 27859042, 173673015, 173673072, 173673117, 173673137, 173673146, 173673149).
+  // Podloubí ve svahu kreslí čelo po polích i tam, kde pata zůstává na base: pilíř na hranici polí je ze dvou kusů.
+  // Havelská 0/0 +30, Rytířská −1/0 v pohledu níže +222, Nerudova −3/−1 +110. Součet po domech sedí na celou dlaždici.
+  // Zadní stěna a strop se lámou až mezi otvory, vynechaná okna a parapety: Rytířská +132, Nerudova +54.
+  // Šikmé spoje kleneb místo obdélníků do půlky chodby. Rytířská 173673103 −6 ve všech pohledech
+  // kromě x = −246 (mimo záběr). Nerudova −10 celkem za 85570 (−2), 8655596 (−6) a 31543533 (−2).
   return key === '-5,0' ? [
     [-2166, sampleHeight(terrain, -2166, 175) + 1.65, 175, [-2174, 108, 164], 2231, 2],
   ] : key === '-4,0' ? [
@@ -129,10 +134,14 @@ export function stripViews(key, terrain) {
     // bráně, dohromady o 3 104 až 3 392 víc, v posledním pohledu jen otvory (+288).
     // Vchody a brána Hradu (#1411): Matyášova brána 26426943 má společnou prostoru a dva postranní vchody, +170 v prvních
     // čtyřech pohledech (otvory a rohy vchodů +96, prostora +74).
-    [-1643.15, 41.1672466442, -103.85, [-1646.2, 50.1, -119.6], 12565],
-    [-1643.15, sampleHeight(terrain, -1643.15, -103.85) + 1.65, -103.85, [-1646.2, 50.1, -119.6], 12565],
-    [-1636.8, sampleHeight(terrain, -1636.8, -93) + 1.65, -93, [-1644, 48, -129], 13130],
-    [-1624, 79, -93, [-1636, 48, -132], 12688],
+    // Arcibiskupský palác 295830: průčelí včetně 29 tabulí přidá v prvních čtyřech pohledech 1 656 trojúhelníků.
+    // Západní průchod 170330460: dvě otevřené stěny, ostění, boky, strop a svítidlo (+28).
+    // Toskánský palác 140575: oba portály, okna a nástavce ve stejných čtyřech pohledech přidají dalších 1 750.
+    // Martinický palác 295829 v prvních třech pohledech přidává 1 665 trojúhelníků průčelí.
+    [-1643.15, 41.1672466442, -103.85, [-1646.2, 50.1, -119.6], 17664],
+    [-1643.15, sampleHeight(terrain, -1643.15, -103.85) + 1.65, -103.85, [-1646.2, 50.1, -119.6], 17664],
+    [-1636.8, sampleHeight(terrain, -1636.8, -93) + 1.65, -93, [-1644, 48, -129], 18229],
+    [-1624, 79, -93, [-1636, 48, -132], 16122],
     [-1520, 60, -104, [-1459, 42, -145], 6209, 2],
   ] : key === '0,0' ? [
     // Palác Koruna 31776858 má vlastní model, 106 → 902 trojúhelníků (+796, #1412). Z obou míst je zakrytý, test ale počítá celý kvadrant.
@@ -140,8 +149,8 @@ export function stripViews(key, terrain) {
     // Bez bloků OSM, které nahradily modely na Staroměstském náměstí (Mariánský sloup, U Kamenného zvonu, radnice).
     // Podloubí v dlaždici (+18 a dům 927500646 +108, #1345), palác Pachtů 12549432 je průchod za plným průčelím (−166, #1595),
     // Prašná brána nahradila i zbylý díl 225234255 (−16, #1412).
-    // Trčkovský dům 30825030 přidává 767 trojúhelníků. Týnská škola leží v sousední dlaždici (0,−1), zde bez přírůstku.
-    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 14611], // tytéž průchody v druhém pohledu (+67)
+    // Trčkovský dům 30825030 přidává 947 trojúhelníků (767 a k tomu 18 vystupujících parapetů +144 a devět výplní pod prvním patrem +36). Týnská škola leží v sousední dlaždici (0,−1), zde bez přírůstku.
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 14868], // tytéž průchody v druhém pohledu (+67); čelo podloubí po polích: 30825030 +24, 927500646 +6; zadní stěna mezi otvory +20 (okap 4460726 +27)
   ] : key === '-1,0' ? [
     // Totéž pro radnici v této dlaždici.
     // Portikus Richtrova domu (richterPortico.ts) místo dvou pilířků 479303837 a 479303855: dálková podoba přidá 166 až 170 trojúhelníků.
@@ -151,13 +160,13 @@ export function stripViews(key, terrain) {
     // Clam-Gallasův palác 2318358 (#1412): 37 okenních tabulí v síti budov, aby v noci svítily bez dalšího draw callu.
     // Každá tabule má dva trojúhelníky; leží 15 cm před lícem, mimo obrys OSM, bez zdvojení. Kde kvadrant paláce zůstává, +74.
     // Korunní římsa obecného domu pod uličním křídlem se nekreslí, aby neprorůstala modelem: v pohledu [-246, 7] −88, tabule tam nejsou.
-    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 16534, 2], // torzo křídla 462411198 patří k modelu radnice (−34, #1412); příčné průchody (+462); Clam-Gallas +74
-    [-246, sampleHeight(terrain, -246, 7) + 1.65, 7, [-235, 24, -6], 9177, 1], // bez torza radnice (−34), svatý Michael archanděl 879826824 bez korunní římsy domu (−20), 12 domů s podloubím (+192); příčné průchody v záběru (+129); Clam-Gallas bez římsy OSM (−88)
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 16995, 2], // torzo křídla 462411198 patří k modelu radnice (−34, #1412); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +222 (27859034 +40, 2850988 +28, 173673103 +28, další domy s podloubím +126); zadní stěna mezi otvory +132; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 +45), doplňky zadních stěn podloubí u šikmých boků (+24)
+    [-246, sampleHeight(terrain, -246, 7) + 1.65, 7, [-235, 24, -6], 9412, 1], // bez torza radnice (−34), svatý Michael archanděl 879826824 bez korunní římsy domu (−20), 12 domů s podloubím (+192); příčné průchody v záběru (+129); Clam-Gallas bez římsy OSM (−88); čelo podloubí po polích +120; zadní stěna mezi otvory +52 (okap Na Kamenci 27859067 +45), doplňky zadních stěn podloubí u šikmých boků (+18)
     // Nejsvětější Salvátor (Křižovnické náměstí) nahradil v dálce i své bloky OSM.
-    [4, 24, 369, [-40, 25, 374], 21346], // a od #1412 i odsunuté díly 334314630 a 334314631 (−36); řezy sedmi domů: 27859095, 507302594, 518397697, 627194210, 640251433, 640251456 a 640253205 (+10, #1408); příčné průchody (+462); Clam-Gallas +74
-    [-12, 62, 385, [-31, 21, 363], 19421], // bez torza radnice (−49); příčné průchody (+462); Clam-Gallas +74
-    [-51, 36, 377, [-41, 27, 375.8], 9036, 1], // příčné průchody (+333)
-    [-32, 36, 375, [-41, 27, 375.8], 13795], // bez torza radnice (−15); příčné průchody (+333); Clam-Gallas +74
+    [4, 24, 369, [-40, 25, 374], 21631], // a od #1412 i odsunuté díly 334314630 a 334314631 (−36); řezy sedmi domů: 27859095, 507302594, 518397697, 627194210, 640251433, 640251456 a 640253205 (+10, #1408); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +145; zadní stěna mezi otvory +92; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 -6), doplňky zadních stěn podloubí u šikmých boků (+16)
+    [-12, 62, 385, [-31, 21, 363], 19876], // bez torza radnice (−49); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +222; zadní stěna mezi otvory +132; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 +39), doplňky zadních stěn podloubí u šikmých boků (+24)
+    [-51, 36, 377, [-41, 27, 375.8], 9262, 1], // příčné průchody (+333); čelo podloubí po polích +102; zadní stěna mezi otvory +80; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2, doplňky zadních stěn podloubí u šikmých boků (+6)
+    [-32, 36, 375, [-41, 27, 375.8], 14034], // bez torza radnice (−15); příčné průchody (+333); Clam-Gallas +74; čelo podloubí po polích +118; zadní stěna mezi otvory +81; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 -6), doplňky zadních stěn podloubí u šikmých boků (+8)
   ] : key === '-1,-1' ? [
     [-530, 34, 14, [-503, 14, -4]],
     // Pinkas and High Synagogue no longer contribute their replaced OSM LOD blocks.
@@ -186,7 +195,8 @@ export function stripViews(key, terrain) {
     // Zábradlí nad zdí v Jiřské (28649): sedm bloků po deseti trojúhelnících (+70, 21 688 → 21 758), ostatní budovy dlaždice beze změny.
     // Domek 26426936 pod Lobkowiczkým palácem ukončený v hřebeni IPR má nižší stěny (−8).
     // Profesní dům 7645354 na Malostranském náměstí (čtyři řady oken, portály a parter): obrys OSM +136.
-    [-1520, 60, -104, [-1459, 42, -145], 22175], // příčné průchody šesti domů (+289)
+    // Trojiční sloup na Malostranském náměstí nahradil hranoly 94117986, 482512400 a 482512402 (−106).
+    [-1520, 60, -104, [-1459, 42, -145], 22563], // příčné průchody šesti domů (+289); čelo podloubí po polích +110 (30927941 +30, 8655596 +26, 31543533 +8, 85570 +10, 30927939 +12, 30927935 +12, 30927937 +8, 30927940 +4); zadní stěna mezi otvory +54; vodorovný řez a parapet +48 (okapy 74161, 86175 a 86177 dohromady +280), doplňky zadních stěn podloubí u šikmých boků (+12)
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

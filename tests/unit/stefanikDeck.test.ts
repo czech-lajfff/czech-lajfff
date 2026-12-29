@@ -23,8 +23,23 @@ const faces = Array.from({ length: indices.length / 3 }, (_, i) => {
 });
 
 // Nezávislý obrys návrhu #600 v (s, u), včetně obou šikmých hran na severu.
+// Vnější okraj podesty z DTM Prahy 7. Na společné desce končí přesně v šikmé hraně rozšíření.
+const stations = (x: number, z: number) => [station(x, z), lateral(x, z)];
+const edgeDistance = ([s, u]: number[]) => u - 12.5 - (s - 244) * 7.5 / 16;
+const splice = (inner: number[], outer: number[]) => {
+  const t = -edgeDistance(inner) / (edgeDistance(outer) - edgeDistance(inner));
+  return inner.map((v, i) => v + t * (outer[i] - v));
+};
+const landing = [
+  [407.10, -858.43], [407.73, -858.52], [408.32, -858.79], [408.80, -859.30],
+  [409.15, -859.99], [409.28, -860.97], [409.00, -860.98], [407.21, -860.66],
+  [407.17, -860.52], [407.07, -860.41], [406.94, -860.35], [406.78, -860.34],
+  [406.63, -860.41], [406.53, -860.57],
+].map(([x, z]) => stations(x, z));
 const outline = [
-  [-24, -12.5], [-24, 12.5], [244, 12.5], [260, 20], [264.8, 20], [274.6, 90],
+  [-24, -12.5], [-24, 12.5], [244, 12.5],
+  splice(stations(402.67, -857.76), landing[0]), ...landing, splice(stations(402.39, -859.84), landing.at(-1)!),
+  [260, 20], [264.8, 20], [274.6, 90],
   [296.6, 90], [271.4, -90], [260, -90], [260, -20], [244, -12.5],
 ];
 const edges = outline.map(([s, u], i) => {

@@ -36,6 +36,8 @@ const GATE = { x: -712, z: -3255, outX: -698, outZ: -3252 };
 const ZOO_RING = [-730, -3150, -730, -3330, -800, -3420, -900, -3460, -1000, -3510, -1150, -3560, -1300, -3560, -1440, -3480, -1520, -3330, -1470, -3200, -1300, -3130, -1100, -3125, -800, -3130];
 /** sedačková lanovka (OSM aerialway 29293516) */
 const LIFT = { ax: -1118, az: -3217, bx: -1117, bz: -3324 };
+// Čtyři metry od osy dolní stanice jsou ještě uvnitř budovy OSM 29293514.
+const LIFT_EXIT_A = LIFT.ax + 6;
 const CENTER = { x: -1050, z: -3380 };
 
 interface Animal { sp: SpeciesId; enc: Enclosure; x: number; z: number; h: number; tx: number; tz: number; idle: number; phase: number; walk: number; speed: number }
@@ -220,7 +222,8 @@ export class Zoo {
     // lanovka
     if (this.built) for (const [x, z, up] of [[LIFT.ax, LIFT.az, this.liftY.a <= this.liftY.b], [LIFT.bx, LIFT.bz, this.liftY.b < this.liftY.a]] as [number, number, boolean][]) {
       const d = Math.hypot(p.x - x, p.z - z);
-      if (d < 5) a.ctx.offerInteraction({ key: 'KeyE', label: t(up ? 'zoo.liftUp' : 'zoo.liftDown', { price: formatKc(CHAIRLIFT_PRICE) }), dist: d, action: () => this.startRide(up) });
+      const atExit = x === LIFT.ax && Math.hypot(p.x - LIFT_EXIT_A, p.z - z) < 1.5;
+      if (d < 5 || atExit) a.ctx.offerInteraction({ key: 'KeyE', label: t(up ? 'zoo.liftUp' : 'zoo.liftDown', { price: formatKc(CHAIRLIFT_PRICE) }), dist: d, action: () => this.startRide(up) });
     }
     // kontrola vstupenky a zavírací doby
     this.checkT -= dt;
@@ -392,10 +395,10 @@ export class Zoo {
     a.ctx.rig.target.set(v.x, v.y - 1.6, v.z);
     if (this.built) this.animate(0);
     if (r.s >= 1 || r.s <= 0) {
-      const end = r.s >= 1 ? { x: LIFT.bx, z: LIFT.bz } : { x: LIFT.ax, z: LIFT.az };
+      const end = r.s >= 1 ? { x: LIFT.bx + 4, z: LIFT.bz } : { x: LIFT_EXIT_A, z: LIFT.az };
       this.ride = null;
       a.ctx.player.mode = 'foot';
-      a.ctx.player.spawn(end.x + 4, end.z, pl.heading);
+      a.ctx.player.spawn(end.x, end.z, pl.heading);
       a.ctx.rig.setMode(6, 1.7, false);
       a.ctx.hud.notify(t('zoo.liftExit'), 'info');
     }

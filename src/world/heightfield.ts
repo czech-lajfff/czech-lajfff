@@ -1,3 +1,6 @@
+import { inTrojaUnderpass, trojaFloor } from './trojaUnderpass';
+import { inSpojovaci, spojovaciFloor } from './spojovaci';
+import { inManesPath, manesPathHeight } from './manesPath';
 import { inStrakonicka, lowerGround } from './strakonicka';
 import { smichovJoin, vytonBank } from './vytonBank';
 import { inPrubezna, prubeznaFloor } from './prubezna';
@@ -16,6 +19,9 @@ type Rect = { minX: number; minZ: number; maxX: number; maxZ: number };
  */
 type HeightGrid = Pick<TerrainData, 'x0' | 'z0' | 'cell' | 'nx' | 'nz' | 'heights' | 'cut'>;
 export function sampleHeight(d: HeightGrid, x: number, z: number): number {
+  if (d.cell === 10 && inTrojaUnderpass(x,z)) return trojaFloor(x,z,fieldHeight(d,x,z));
+  if (d.cell === 10 && inSpojovaci(x,z)) return spojovaciFloor(x,z,fieldHeight(d,x,z));
+  if (d.cell === 10 && inManesPath(x,z)) return manesPathHeight(x,z,fieldHeight(d,x,z,rawSurface));
   if (d.cell === 10 && x > -480 && x < -420 && z > 2220 && z < 2300) return vytonBank(x,z,rawSurface(d,x,z));
   if (d.cell === 10 && inKosarek(x,z)) return kosarekSurface(d,x,z,rawSurface);
   if (d.cell === 10 && x > -890 && x < -870 && z > 2370 && z < 2410) return smichovSurface(d, x, z);
@@ -26,11 +32,11 @@ function smichovSurface(d: HeightGrid, x: number, z: number) {
   return smichovJoin(x, z, rawSurface(d, x, z), fieldHeight(d, -880, 2386.55), fieldHeight(d, -880, 2391.13));
 }
 
-function fieldHeight(d: HeightGrid, x: number, z: number) {
+export function fieldHeight(d: HeightGrid, x: number, z: number, surface = surfaceHeight) {
   if (!d.cut) return bilinear(d, x, z);
-  if (inStreetCut(d.cut, x, z)) return surfaceHeight(d.cut.grid, x, z);
+  if (inStreetCut(d.cut, x, z)) return surface(d.cut.grid, x, z);
   const near = streetNear(d.cut, x, z), y = near < 1 ? bilinear(d, x, z) : 0;
-  return near === 1 ? surfaceHeight(d, x, z) : near ? y + (surfaceHeight(d, x, z) - y) * near : y;
+  return near === 1 ? surface(d, x, z) : near ? y + (surface(d, x, z) - y) * near : y;
 }
 function bilinear(d: HeightGrid, x: number, z: number): number {
   const fx = (x - d.x0) / d.cell, fz = (z - d.z0) / d.cell;
@@ -44,6 +50,9 @@ function bilinear(d: HeightGrid, x: number, z: number): number {
 
 /** Výška povrchu tak, jak ho kreslí GPU: trojúhelníky mřížky s úhlopříčkou (i, j)–(i+1, j+1); bilineární se od ní v ohybu liší. */
 export function surfaceHeight(t: HeightGrid, x: number, z: number): number {
+  if (t.cell === 10 && inTrojaUnderpass(x,z)) return trojaFloor(x,z,rawSurface(t,x,z));
+  if (t.cell === 10 && inSpojovaci(x,z)) return spojovaciFloor(x,z,rawSurface(t,x,z));
+  if (t.cell === 10 && inManesPath(x,z)) return manesPathHeight(x,z,rawSurface(t,x,z));
   if (t.cell === 10 && x > -480 && x < -420 && z > 2220 && z < 2300) return vytonBank(x,z,rawSurface(t,x,z));
   if (t.cell === 10 && x > -890 && x < -870 && z > 2370 && z < 2410) return smichovSurface(t, x, z);
   if (t.cell === 10 && inStrakonicka(x,z)) return lowerGround(x,z,rawSurface(t,x,z));

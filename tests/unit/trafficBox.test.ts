@@ -349,6 +349,64 @@ describe('obsazenost křižovatky v provozu (simulace)', () => {
     expect(traffic.stats.boxForced).toBe(0);
   });
 
+  it('Anděl: při zúžení sleduje rozjetého souseda ještě před společným výjezdem', () => {
+    const nodes = [0, 10, 110].map(x => ({ x, z: 0, flags: 0 }));
+    const ways = [3, 1].map((lanes, id) => ({ id: id + 1, cls: C('secondary'), lanes, w: 3.5 * lanes,
+      speed: 50, flags: WAY.AI | WAY.ONEWAY, surf: 0, name: 0 }));
+    const edges = [0, 1].map(a => ({ a, b: a + 1, way: a, flags: EDGE.CAR_F, shape: [] }));
+    const { traffic, g, edge } = sim({ nodes, ways, edges, names: ['Ostrovského'] });
+    const lead = traffic.spawnAt(edge(0, 1), true, 8, 4, 1)!;
+    const car = traffic.spawnAt(edge(0, 1), true, 4, 5, 0)!;
+    traffic['buildLaneIndex'](g);
+    traffic['step'](g, car, 1 / 60, []);
+    expect(car.boxBy).toBe(lead.id);
+    expect(car.s).toBeLessThan(5);
+    lead.v = 0;
+    traffic['step'](g, car, 1 / 60, []);
+    expect(car.boxBy).toBe(0);
+  });
+
+  it('Klimentská: po zúžení bere v úvahu vůz odbočující vedle ze stejného vjezdu', () => {
+    const { traffic, g, edge } = cross('secondary', 'secondary');
+    const a = traffic.spawnAt(edge(1, 0), false, 1, 6, 0)!;
+    const b = traffic.spawnAt(edge(3, 0), true, 149, 5, 0)!;
+    const exit = traffic['laneKey'](a.edge, a.forward);
+    const own = { car: a, node: 0, app: traffic['laneKey'](b.edge, b.forward), exit, lane: 0, on: true, nodeOdo: a.odo - 1, half: 4 } as Car['res'][number];
+    const other = { ...own, car: b, exit: exit + 2, lane: 1, nodeOdo: b.odo + 1 };
+    a.res.push(own);
+    traffic['boxes'].set(0, [own, other]);
+    a.latAlign = 3;
+    traffic['step'](g, a, 1 / 60, []);
+    expect(a.latAlign).toBeCloseTo(3 - 3 / 60, 6);
+    other.nodeOdo = b.odo - b.len - 1;
+    traffic['step'](g, a, 1 / 60, []);
+    expect(a.latAlign).toBeCloseTo((3 - 3 / 60) * Math.exp(-2.5 / 60), 6);
+    other.nodeOdo = b.odo;
+    other.app++;
+    expect(traffic['turningBeside'](a)).toBe(false);
+  });
+
+  it('Kateřinská: nezajede do krátké spojky jen kvůli otočce proti přijíždějícím autům', () => {
+    const nodes = [[-90, 0], [0, 0], [7, 0], [15, 0], [90, 0], [15, 40], [0, -70]]
+      .map(([x, z]) => ({ x, z, flags: 0 }));
+    const ways = [{ id: 1, cls: C('residential'), lanes: 2, speed: 30, w: 6.2, flags: WAY.AI, surf: 0, name: 0 }];
+    const f = EDGE.CAR_F, both = f | EDGE.CAR_B;
+    const edges = [[0, 1, f], [1, 2, both], [1, 6, f], [2, 3, both], [4, 3, f], [5, 3, f]]
+      .map(([a, b, flags]) => ({ a, b, way: 0, flags, shape: [] }));
+    const pick = () => {
+      const { traffic, g, edge } = sim({ nodes, ways, edges, names: ['Kateřinská'] });
+      const step = traffic['pickStep'](g, edge(0, 1), true, undefined, false, 0)!;
+      return g.d.edges.b[step.edge];
+    };
+    expect(pick()).toBe(6);
+    // Když jiný výjezd není, spojka zůstává dostupná.
+    edges[2].flags = EDGE.CAR_B;
+    expect(pick()).toBe(2);
+    edges[2].flags = f;
+    edges[4].flags = both;
+    expect(pick()).toBe(2);
+  });
+
   it('auto na slepém konci jednosměrky nehledá trasu znovu v každém snímku (#1620)', () => {
     const nodes = [{ x: 0, z: 0, flags: 0 }, { x: -150, z: 0, flags: 0 }];
     const ways = [{ id: 1, cls: C('residential'), lanes: 1, speed: 50, w: 4, flags: WAY.AI | WAY.ONEWAY, surf: 0, name: 0 }];

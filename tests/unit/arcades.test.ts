@@ -3,6 +3,7 @@ import { backRange,
   ARCADE_H, ARCADE_PIER, ARCADE_T, arcadeBays, arcadeCandidate, arcadeOpenings, arcadeSegments,
   addHalls, arcadesForBuildings, findArcades, type ArcadeSpan,
 } from '../../src/world/arcades';
+import { buildTileGeometry } from '../../src/world/buildingGeometry';
 import { Collision } from '../../src/world/Collision';
 
 // řadový dům 20 × 12 m, fasáda na severu (z = 0), náměstí před ní (z < 0); obrys CCW i CW
@@ -59,21 +60,21 @@ describe('arcadeOpenings a arcadeBays', () => {
     for (const [e, list] of spans) if (e !== a[0].edge) expect(list[0][1] - list[0][0]).toBeCloseTo(a[0].depth);
   });
 
-  it('šikmá boční stěna: strop i zadní stěna podloubí končí přesně u ní', async () => {
-    const { buildTileGeometry } = await import('../../src/world/buildingGeometry');
-    // levá stěna ustupuje do domu, pravá z něj vyčnívá, obojí 2 m na 12 m
-    for (const p of [[0, 0, 2, 12, 22, 12, 20, 0], [0, 0, 20, 0, 22, 12, 2, 12]]) {
-      const arcades = findArcades(p, [walk]), rec = { id: 11, h: 9, p, roof: 'flat' }, side = (x: number, z: number) => x - z / 6;
-      expect(arcades).toHaveLength(1);
-      const { position: P, normal: N } = buildTileGeometry([{ rec, base: 0, top: 9, arcades }] as never, () => false)!;
-      const ends = (pick: (i: number) => boolean) => { const u: number[] = []; for (let i = 0; i < P.length / 3; i++) if (pick(i)) u.push(side(P[i * 3], P[i * 3 + 2])); return [Math.min(...u), Math.max(...u)]; };
-      const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
-      const ceiling = ends((i) => N[i * 3 + 1] < -0.5 && near(P[i * 3 + 1], ARCADE_H)), rear = ends((i) => near(P[i * 3 + 2], arcades[0].depth) && near(P[i * 3 + 1], ARCADE_H));
-      for (const [min, max] of [ceiling, rear]) { expect(min).toBeCloseTo(0, 1); expect(max).toBeCloseTo(20, 1); }
-      const { walls } = arcadeSegments(p, arcades[0], arcadeOpenings(p, arcades).walls[0]);
-      const u = walls.flatMap(([ax, az, bx, bz]) => [side(ax, az), side(bx, bz)]);
-      expect(Math.min(...u)).toBeCloseTo(0, 1); expect(Math.max(...u)).toBeCloseTo(20, 1);
-    }
+  // Levá stěna ustupuje do domu, pravá z něj vyčnívá, obojí 2 m na 12 m.
+  it.each([
+    { order: 'po směru', p: [0, 0, 2, 12, 22, 12, 20, 0] },
+    { order: 'proti směru', p: [0, 0, 20, 0, 22, 12, 2, 12] },
+  ])('šikmá boční stěna: strop i zadní stěna podloubí končí přesně u ní ($order)', ({ p }) => {
+    const arcades = findArcades(p, [walk]), rec = { id: 11, h: 9, p, roof: 'flat' }, side = (x: number, z: number) => x - z / 6;
+    expect(arcades).toHaveLength(1);
+    const { position: P, normal: N } = buildTileGeometry([{ rec, base: 0, top: 9, arcades }] as never, () => false)!;
+    const ends = (pick: (i: number) => boolean) => { const u: number[] = []; for (let i = 0; i < P.length / 3; i++) if (pick(i)) u.push(side(P[i * 3], P[i * 3 + 2])); return [Math.min(...u), Math.max(...u)]; };
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+    const ceiling = ends((i) => N[i * 3 + 1] < -0.5 && near(P[i * 3 + 1], ARCADE_H)), rear = ends((i) => near(P[i * 3 + 2], arcades[0].depth) && near(P[i * 3 + 1], ARCADE_H));
+    for (const [min, max] of [ceiling, rear]) { expect(min).toBeCloseTo(0, 1); expect(max).toBeCloseTo(20, 1); }
+    const { walls } = arcadeSegments(p, arcades[0], arcadeOpenings(p, arcades).walls[0]);
+    const u = walls.flatMap(([ax, az, bx, bz]) => [side(ax, az), side(bx, bz)]);
+    expect(Math.min(...u)).toBeCloseTo(0, 1); expect(Math.max(...u)).toBeCloseTo(20, 1);
   });
 
   it('podloubí končící uprostřed hrany má příčnou stěnu', () => {

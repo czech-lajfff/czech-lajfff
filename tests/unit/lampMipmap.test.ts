@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { FAR_REDRAW_MS, LampMap } from '../../src/world/lampLight';
+import { bridgeLampUniforms, FAR_REDRAW_MS, LampMap, type LightSource, RAYS } from '../../src/world/lampLight';
 
 // Jako v three r180: setRenderTarget sám inicializuje neznámý cíl, render
 // znovu čte generateMipmaps po vykreslení. Obnova kontextu zahodí properties.
@@ -27,8 +27,9 @@ function fixture() {
     },
     render() {
       expect(this.autoClear).toBe(true);
+      const size = target?.texture.name.startsWith('bridge-') ? 512 : 1024;
       expect(target).toMatchObject({
-        width: 1024, height: 1024, depthBuffer: false,
+        width: size, height: size, depthBuffer: false,
         texture: {
           generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
           type: THREE.HalfFloatType, format: THREE.RGBAFormat,
@@ -115,4 +116,27 @@ describe('mipmapy světla ulic', () => {
     expect(update()).toBe(true);
     expect(update()).toBe(false);
   });
+});
+
+it('oddělí dvě lampy nad sebou, sdílí světlo nájezdu a po odjezdu nezůstane stará mapa', () => {
+  const { renderer, map, calls } = fixture();
+  const lamp = (x: number, layer?: LightSource['layer']): LightSource =>
+    ({ x, z: 0, h: 5, power: 1, color: [1, 1, 1], fan: new Float32Array(RAYS).fill(10), layer });
+  const lights = [lamp(1), lamp(2, 'bridge'), lamp(3, 'both')];
+  const draw = (x: number) => map.update(renderer as unknown as THREE.WebGLRenderer, { x, z: 0 }, () => lights, () => []);
+  draw(0);
+  const { fans, upper } = map['levels'][0];
+  const positions = (g: THREE.InstancedBufferGeometry) =>
+    Array.from({ length: g.instanceCount }, (_, i) => g.attributes.iLamp.getX(i));
+  expect(positions(fans.geometry)).toEqual([1, 3]);
+  expect(positions(upper.geometry)).toEqual([2, 3]);
+  expect(bridgeLampUniforms.uLampNear.value?.name).toBe('bridge-lamp-map-0');
+  expect(calls).toContain('kresba bridge-lamp-map-0');
+  lights.length = 1;
+  draw(600);
+  expect(bridgeLampUniforms.uLampNear.value).toBeNull();
+  lights.push(lamp(4, 'bridge'));
+  draw(0);
+  map.release(renderer as unknown as THREE.WebGLRenderer);
+  expect(bridgeLampUniforms.uLampNear.value).toBeNull();
 });

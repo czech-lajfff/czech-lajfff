@@ -215,3 +215,22 @@ dialog.privacy {
   }
 }
 @keyframes loading-wait { to { opacity: .55; } }
+
+/* Při velkém písmu posouvat nabídku i odkazy pod ní jedním tahem. */
+body.touch #loading.title-ready { container: phone-title / size; }
+@container phone-title (max-width: 15rem) or (max-height: 14rem) {
+  .title-ready .loading-inner { max-height: none; padding: 12px; overflow-wrap: anywhere; }
+  .title-ready :is(#start-btn, #new-btn) { max-width: 100%; margin-right: 0; padding-inline: 12px; }
+  .title-ready button { overflow-wrap: anywhere; }
+  .title-ready footer, .title-ready #lang-switch { flex-wrap: wrap; }
+  .title-ready footer { max-width: 100%; overflow-wrap: anywhere; }
+  .title-list:not([hidden]), .title-planned:not([hidden]) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+}
+
+/* Na dotyku musí jít trefit i rozbalení režimů a odkazy pod nabídkou. */
+body.touch #loading.title-ready :is(.title-controls > button, #title-planned-button, .title-report, footer a) {
+  box-sizing: border-box;
+  min-height: 44px;
+}

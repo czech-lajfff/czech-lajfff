@@ -1,5 +1,6 @@
+import { waitInSim } from '../lib/sim-wait.mjs';
 import { pathToFileURL } from 'node:url';
-import { page, ev, evAsync, shot, ok, T, wait, until, go, press, notes, clearNotes, want, finish } from '../lib/attractions.mjs';
+import { page, ev, evAsync, shot, ok, T, wait, waitAtBooth, until, go, press, notes, clearNotes, want, finish } from '../lib/attractions.mjs';
 
 // ---------- Zoo ----------
 if (want('zoo')) {
@@ -25,8 +26,7 @@ const zooInfo = await ev(() => ({ animals: window.game.attractions.zoo.animalCou
 ok('zoo: zvířata postavená', zooInfo.animals >= 40, `${zooInfo.animals} zvířat`);
 // vyfotit nejbližší zvíře
 const photo = await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const g = window.game, z = g.attractions.zoo;
     const an = z.animals.slice().sort((a, b) => Math.hypot(a.x - g.player.pos.x, a.z - g.player.pos.z) - Math.hypot(b.x - g.player.pos.x, b.z - g.player.pos.z))[0];
     g.rig.yaw = Math.atan2(an.x - g.player.pos.x, an.z - g.player.pos.z);
@@ -34,8 +34,8 @@ const photo = await evAsync(({ id }) => {
     await new Promise((r) => setTimeout(r, 400));
     g.camera.lookAt(an.x, g.collision.groundAt(an.x, an.z).y + 1, an.z);
     g.photo.shoot();
-    window.__pageJob.ok(id, { sp: an.sp, pass: [...z.pass] });
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return { sp: an.sp, pass: [...z.pass] };
+  });
 });
 ok('zoo: fotopas Zoo', photo.pass.length >= 1, JSON.stringify(photo));
 await wait(800);
@@ -55,15 +55,18 @@ await wait(1500);
 const riding = await ev(() => ({ riding: window.game.attractions.zoo.riding, mode: window.game.player.mode }));
 await shot('zoo-chairlift');
 ok('zoo: jízda lanovkou', riding.riding, JSON.stringify(riding));
-await until(() => !window.game.attractions.zoo.riding, null, 60000);
+// Za jízdy lanovka každý snímek vrací hráče na sedačku i po přesunu k fontáně.
+const exitStart = performance.now();
+const exited = await waitInSim(page, () => !window.game.attractions.zoo.riding, { sim: 60 });
+if (!exited) throw new Error('Lanovka v zoo nedojela do stanice');
+console.log(`zoo: výstup z lanovky za ${Math.round(performance.now() - exitStart)} ms`);
 }
 
 // ---------- Křižíkova fontána večer ----------
 if (want('fountain')) {
 const fb = await ev(() => window.game.attractions.fountain.booth);
 await go({ date: [2027, 7, 15], h: 21.8, x: fb.x, z: fb.z + 1 });
-await until(() => window.game.attractions.fountain.built, null, 90000);
-await wait(500);
+await waitAtBooth('fountain', 90_000);
 await ev(() => window.game.attractions.fountain.rent());
 await wait(300);
 await press('Digit1');
@@ -81,15 +84,14 @@ await ev(() => { window.game.rig.firstPerson = false; });
 if (want('zlata')) {
 // vchod do Zlaté uličky (bod z OSM), počkat na dlaždice, pak k vchodu
 const door = await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const g = window.game;
     const { toLocal } = await import('/src/geo/proj.ts');
     g.time.setDate(2026, 12, 1); g.time.seconds = 11 * 3600;
     const [x, z] = toLocal(50.09206, 14.40427);
     g.player.spawn(x + 3, z + 3);
-    window.__pageJob.ok(id, { x, z });
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return { x, z };
+  });
 });
 await until((d) => window.game.world.isAreaLoaded(d.x, d.z, 60), door, 60000);
 await wait(1200);
@@ -124,15 +126,14 @@ for (const [type, name] of [['ntm', 'Národní technické muzeum'], ['strahov', 
 // ---------- Lennonova zeď ----------
 if (want('lennon')) {
 await evAsync(({ id }) => {
-  window.__pageJob.start(id);
-  (async () => {
+  window.__pageJob.run(id, async () => {
     const g = window.game;
     const { toLocal } = await import('/src/geo/proj.ts');
     const [x, z] = toLocal(50.0864, 14.40685);
     g.time.seconds = 13 * 3600;
     g.player.spawn(x, z);
-    window.__pageJob.ok(id, true);
-  })().catch((error) => window.__pageJob.fail(id, error));
+    return true;
+  });
 });
 await until(() => window.game.attractions.lennon.built, null, 60000);
 const panel = await ev(() => { const p = window.game.attractions.lennon.panel; return { x: p.x, z: p.z }; });
