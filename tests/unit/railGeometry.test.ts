@@ -38,6 +38,17 @@ describe('jednostranné pásy železnice', () => {
     }
   });
 
+  it('u náspu v Bubnech vzorkuje vlakovou kolej po půl metru v obou směrech', () => {
+    for (const sign of [-1, 1]) {
+      const p = strips([712, -1812, 712 + sign * 6, -1812], true);
+      expect(p).toHaveLength(12 * 54);
+      for (let i = 0; i < p.length; i += 18) {
+        expect(Math.abs(p[i + 6] - p[i])).toBeCloseTo(0.5);
+      }
+    }
+    expect(strips([712, -1812, 717, -1812], true, false)).toHaveLength(36);
+  });
+
   it('zachová původní pořadí a rozchod pásů tramvaje', () => {
     const p = strips([0, 0, 0, 5], false, false);
     expect(p).toHaveLength(36);

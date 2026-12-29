@@ -13,7 +13,7 @@ const J = { name: 'Pražské Jezulátko', x: -1208.0, z: 300.0 };
 const U = { name: 'Újezd', x: -1203.3, z: 647.7 };
 const MAL = { name: 'Malostranská', x: -1207.7, z: -300.0 };
 
-function makeTrip(transit?: () => readonly TripTransitLine[]) {
+function makeTrip(transit?: () => readonly TripTransitLine[], guide = false) {
   const hud = { notify: vi.fn() };
   let wp: unknown = null;
   const trip = new Trip({
@@ -24,9 +24,9 @@ function makeTrip(transit?: () => readonly TripTransitLine[]) {
     canTravel: () => true,
     getWaypoint: () => wp as never,
     setWaypoint: (next) => { wp = next; },
-    transit,
+    transit, guideShown: () => guide,
   });
-  return { trip, getWp: () => wp };
+  return { trip, hud, getWp: () => wp };
 }
 
 afterEach(() => {
@@ -77,6 +77,19 @@ describe('tripTramServices', () => {
 });
 
 describe('Trip.page', () => {
+  it('příchod na zastávku patří jen k vlastnímu cíli tramvaje', () => {
+    const { trip, getWp } = makeTrip();
+    trip.load({ done: ['ticket', 'orloj', 'bridge'] });
+    trip.guide();
+    const point = getWp() as Parameters<Trip['reachedTramStop']>[0];
+    expect(trip.reachedTramStop(point)).toBe(true);
+    expect(trip.reachedTramStop({ ...point })).toBe(false);
+    trip.load({ done: ['ticket', 'orloj'] });
+    trip.guide();
+    expect(trip.reachedTramStop(getWp() as typeof point)).toBe(false);
+  });
+
+
   it('má tlačítko navigace před seznamem kroků a ukazuje linky z jízdního řádu (cs/en)', () => {
     const lines: TripTransitLine[] = [
       { kind: 'tram', short: '20', headsign: 'Sídliště Modřany', stops: [M, J, U], active: true },
@@ -145,4 +158,13 @@ it.each(['cs', 'en'] as const)('Výlet otevře Jízdenky přímo, jen dokud chyb
   trip.load({ done: ['orloj', 'ticket'] });
   expect(trip.page()[1]).not.toContain('data-a="tickets"');
   expect(trip.page()[1]).toContain('data-a="trip-nav"');
+});
+
+it.each([['cs', 'Hotovo: Újezd'], ['en', 'Done: Újezd']] as const)('potvrdí jízdu jen jednou bez opakování zadání (%s)', (lang, text) => {
+  setLanguage(lang);
+  const { trip, hud } = makeTrip(undefined, true);
+  trip.load({ done: ['ticket', 'orloj', 'bridge'] });
+  trip.complete('tram');
+  trip.complete('tram');
+  expect(hud.notify.mock.calls.filter(([message]) => message === text)).toHaveLength(1);
 });

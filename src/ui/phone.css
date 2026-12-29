@@ -48,7 +48,7 @@
     #phone.at-home .phone-groups:first-of-type h3:first-child { margin-top: 12px; }
   }
 }
-.widget small { color: var(--muted); font-size: .8125rem; }
+.widget small { color: var(--muted); font-size: min(.8125rem, max(13px, 20cqi)); overflow-wrap: anywhere; }
 .phone-groups h3 { margin: 16px 0 8px; font-size: .875rem; color: var(--muted); }
 /* sloupec je vždy širší než nejdelší slovo popisku: na úzkém telefonu a s větším písmem jsou tři, jinak čtyři */
 #phone .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.3rem, 1fr)); gap: 12px 4px; margin-inline: -10px; }
@@ -88,7 +88,7 @@
 #phone .phone-links button:last-child { border-bottom: 0; }
 #phone .phone-links button:hover { text-decoration: underline; }
 
-body.touch #phone .phone-back { width: 44px; height: 44px; }
+body.touch #phone .phone-back { width: 44px; height: 44px; font-size: min(1.375rem, 36px); }
 body.touch #phone .row :is([data-a="buy"], [data-a="ride"]) { min-height: max(44px, 2.5rem); }
 body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height: min(44rem, 100vh - 16px); }
 @media (max-height: 500px) {

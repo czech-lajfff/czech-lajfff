@@ -1,3 +1,4 @@
+import { nightConnections, StopDepartures } from '../ui/stopDepartures';
 import { across, inPrubezna } from '../world/prubezna';
 import type { DryRoom } from '../city/dryRoom';
 import { wakeBob } from '../city/wind';
@@ -10,7 +11,7 @@ import type { SignalJunctionTarget } from '../roads/Traffic';
 import { policeVehicleMayProceed, type PoliceTrafficControl } from '../roads/trafficLogic';
 import type { RailStation, TransitRoute, TransitVariant } from '../data/types';
 import { Polyline, angleDiff, clamp, formatKc, mulberry32 } from '../core/util';
-import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, nextDepartures, nightBusActive, nightTramDepartures, routeStatus, stopCall, variantActive, waitFor } from './schedule';
+import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, nightBusActive, routeStatus, stopCall, variantActive, waitFor } from './schedule';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
@@ -255,6 +256,7 @@ export function trackGeometry(b: { pos: number[]; nor: number[]; col: number[] }
 }
 
 export class Transit {
+  private readonly departures = new StopDepartures();
   readonly group = new THREE.Group();
   readonly overhead: TramOverhead;
   readonly cruises: Cruises;
@@ -573,6 +575,15 @@ export class Transit {
       prevY = y;
       // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
       if (ballast && !bridge && inRailYard(x, z)) { axis.push(null); continue; }
+      // Na oblouku Výstaviště – Bubny přechází kolej z náspu na desku.
+      // Šestimetrová tětiva by u zlomu vedla až 12 cm od podvozku.
+      // Zjemni jen souvislý pás po vyřazení duplicit a tunelů.
+      if (ballast && x > 680 && x < 1250 && z > -1960 && z < -1770 && axis.at(-1)) {
+        for (let at = s - step + 0.5; at < s; at += 0.5) {
+          const [px, pz, angle] = track.sample(at);
+          axis.push({ x: px, z: pz, nx: Math.cos(angle), nz: -Math.sin(angle), y: this.floorAt(px, pz, y + 3) });
+        }
+      }
       axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y });
     }
     // dvě kolejnice (pásky) nad terénem / mostem, u vlaku štěrkové lože
@@ -1952,11 +1963,6 @@ export class Transit {
       break;
     }
     const sec = this.ctx.time.seconds;
-    if (sec > 23 * 3600 || sec < 5 * 3600 || isChristmasEveNight(this.date, sec)) for (const n of this.nightStops) {
-      if (beyond(n, p, 20)) continue;
-      const d = Math.hypot(n.x - p.x, n.z - p.z);
-      if (d < 20) this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.nightBoard', { stop: n.name }), dist: d + 1, action: () => this.nightBoard(n.name) });
-    }
     // označník: odjezdy denních i nočních linek, i když už dnes nic nejede
     let at: (typeof this.stops)[number] | null = null, near = 5;
     for (const st of this.stops) {
@@ -1967,11 +1973,20 @@ export class Transit {
       if (pole) d = Math.min(d, Math.hypot(pole.x - p.x, pole.z - p.z));
       if (d < near) { near = d; at = st; }
     }
+    const departures = at?.mode === 'tram' ? this.departures.read(at, this, sec) : '';
+    if (sec > 23 * 3600 || sec < 5 * 3600 || isChristmasEveNight(this.date, sec)) for (const n of this.nightStops) {
+      if (beyond(n, p, 20)) continue;
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if (d >= 20) continue;
+      const night = at?.mode === 'tram' && at.name === n.name ? this.departures.readNight(at, this, sec) : '';
+      const label = t('transit.nightBoard', { stop: n.name });
+      this.ctx.offerInteraction({ key: 'KeyE', label: night ? label + '\n' + night : label, dist: d + 1, action: () => this.nightBoard(n.name) });
+    }
     if (at) {
       const st = at;
-      const dirs = stopDirection(st.calls);
+      const dirs = departures ? [] : stopDirection(st.calls);
       const label = dirs.length === 1 ? t('transit.stopBoardDir', { stop: st.name, dir: dirs[0] }) : t('transit.stopBoard', { stop: st.name });
-      this.ctx.offerInteraction({ key: 'KeyE', label, dist: near + 2, action: () => this.stopBoard(st) });
+      this.ctx.offerInteraction({ key: 'KeyE', label: departures ? label + '\n' + departures : label, dist: near + 2, action: () => this.stopBoard(st) });
     }
     else this.offerHistoricTimetable();
   }
@@ -2080,22 +2095,13 @@ export class Transit {
   nightBoard(stop: string): void {
     const sec = this.ctx.time.seconds;
     const rows: string[] = [];
-    const rides: { dep: number; wait: number; line: Line; from: number }[] = [];
-    for (const line of this.lines) {
-      const v = line.variant;
-      if (line.route.mode !== 'tram' || !isNightRoute(line.route) || !v.deps) continue;
-      const i = v.stops.findIndex((s) => s.name === stop);
-      if (i < 0 || i === v.stops.length - 1) continue;
-      // po posledním spoji už ne odjezdy z příští noci
-      const next = nextDepartures(nightTramDepartures(v.deps, this.date, sec), sec, 2, v.stops[i].t ?? 0)
-        .filter((d) => waitFor(d % 86400, sec) < 2 * 3600);
-      if (!next.length) continue;
-      rows.push(`<tr><td><b>${line.route.short}</b></td><td>${v.headsign}</td><td>${next.map(fmtTime).join(', ')}</td></tr>`);
-      rides.push({ dep: next[0], wait: waitFor(next[0] % 86400, sec), line, from: i });
+    const rides = nightConnections(stop, this.lines, this.date, sec);
+    for (const { line, next } of rides) {
+      rows.push(`<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${next.map(fmtTime).join(', ')}</td></tr>`);
     }
     rides.sort((a, b) => a.wait - b.wait);
     const opts = rides.slice(0, 8).map((r) => ({
-      label: `${fmtTime(r.dep)} ${r.line.route.short} → ${r.line.variant.headsign}`,
+      label: `${fmtTime(r.next[0])} ${r.line.route.short} → ${r.line.variant.headsign}`,
       action: () => this.ctx.fade(() => this.rideNight(r.line, r.from, r.wait)),
     }));
     const text = rows.length ? `${stop === NIGHT_HUB ? `${t('transit.hubText')} ` : ''}${t('transit.nightText')}` : t('transit.noDepartures');

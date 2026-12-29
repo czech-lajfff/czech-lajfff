@@ -534,18 +534,30 @@ async function pubAndTaxi() {
   await shot('06-taxi-arrived');
   // Denní i noční varianta předchozí trasy pokračuje k výčepu během otevírací doby.
   await ev(() => { window.game.time.seconds = 12 * 3600; });
-  // nejbližší hospoda (dveře z OSM POI), která má podle OSM v poledne otevřeno: cesta rovně, první dosažitelné dveře
+  // nejbližší hospoda (dveře z OSM POI), která má podle OSM v poledne otevřeno: první dosažitelné dveře
   const today = await ev(() => window.game.time.today);
   const pubs = (await ev(() => { const g = window.game, p = g.player.pos; return g.places.doors.filter((d) => d.type === 'pub').map((d) => ({ x: d.x, z: d.z, poi: d.poi, name: d.name, dist: Math.hypot(d.x - p.x, d.z - p.z) })).sort((a, c) => a.dist - c.dist); }))
     .filter((d) => groceryStatus(openings.get(d.poi), today, 12 * 3600, 'pub').status.open).slice(0, 6);
   let pub = null;
   for (const d of pubs) {
     const start = await state();
-    const w = await walk([[d.x, d.z]], 'hospoda');
+    // Od orloje po pěší ploše náměstí, pak podél průčelí k portálu.
+    const via = d.poi === 1977821262 ? [[-23, 59], [-16, 60], [-12, 63]] : [];
+    const w = await walk([...via, [d.x, d.z]], 'hospoda');
     // dveře leží 0,9 m před stěnou: stačí dojít na dosah výzvy (2,2 m)
-    if (!w.stuck || w.stuck.d < 2) { await waitSim(0.3); if ((await prompt()).includes('Vstoupit')) { pub = d; break; } }
+    if (!w.stuck || (w.reached === via.length && w.stuck.d < 2)) {
+      // Po ručních krocích HUD ještě nabízí vyhlídku u orloje. Počkej na skutečnou výzvu E.
+      try {
+        await page.locator('#hud-prompt.show').filter({ hasText: 'Vstoupit' }).waitFor({ timeout: 10000 * T });
+        pub = d;
+        break;
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+      }
+    }
+    log(`hospoda ${d.poi} z [${r1(start.x)}, ${r1(start.z)}] ke dveřím [${r1(d.x)}, ${r1(d.z)}]: ${w.stuck ? JSON.stringify(w.stuck) : 'bez výzvy ke vstupu'}`);
     // zpět na výchozí místo (ze slepé cesty)
-    await walk([[start.x, start.z]], 'zpět');
+    await walk([...via.slice(0, w.reached).reverse(), [start.x, start.z]], 'zpět');
   }
   check('6b. hospoda nablízku dosažitelná pěšky', !!pub, pub ? `${pub.name ?? 'hospoda'} ${Math.round(pub.dist)} m` : `zkoušeno ${pubs.length} dveří`);
   if (pub) {

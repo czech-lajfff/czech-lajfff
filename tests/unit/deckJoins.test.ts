@@ -12,20 +12,29 @@ import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import { readRiver } from '../../tools/lib/river-files.mjs';
+import { nextTurn } from '../lib/nextTurn';
 
 const read = (file: string) => readFileSync('public/data/' + file);
 type Way = { id: number; p: ArrayLike<number>; w: number; t: string; bridge?: 1; tunnel?: 1 };
 let bridges: Bridges, before: Bridges, terrain: Terrain, ways: Way[];
-beforeAll(() => {
-  const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
+// Příprava po krocích: každý má vlastní mez, dohromady se na vytíženém stroji do jedné nevejdou.
+let base: ReturnType<typeof decodeBase>, grid: ReturnType<typeof decodeTerrain>;
+beforeAll(async () => {
+  await nextTurn();
+  base = decodeBase(read('world/base.bin')); grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base); levelStreetGround(grid);
+});
+beforeAll(async () => {
+  await nextTurn();
   terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-  bridges = new Bridges(base, terrain);
+  ways = base.bridges as Way[];
+});
+beforeAll(async () => { await nextTurn(); bridges = new Bridges(base, terrain); });
+beforeAll(async () => {
+  await nextTurn();
   const joins = [...DECK_JOINS];
   DECK_JOINS.clear();
-  before = new Bridges(base, terrain);
-  for (const [id, join] of joins) DECK_JOINS.set(id, join);
-  ways = base.bridges as Way[];
+  try { before = new Bridges(base, terrain); } finally { for (const [id, join] of joins) DECK_JOINS.set(id, join); }
 });
 
 /** výšky desky po 0,5 m po ose úseku od konce u uzlu */

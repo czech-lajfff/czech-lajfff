@@ -42,6 +42,60 @@ function loadVltavska() {
 
 const { terrain, collision, graph, data, tile, geo, crossings, crossing } = loadVltavska();
 
+it('okraj nájezdu 28159873 nevyčnívá nad sestup pěšiny 628811876 k přechodu', () => {
+  const way = tile.roads.find(r => r.id === 628811876)!;
+  const line = new Polyline(Array.from(way.p));
+  for (const dir of [-1, 1]) {
+    let y = Infinity;
+    for (let i = 0; i <= 30; i++) {
+      const [x, z] = line.sample(line.length - (dir > 0 ? 31 - i : i + 1) / 10);
+      const next = collision.groundAt(x, z, y).y;
+      if (i) expect(Math.abs(next - y)).toBeLessThan(0.1);
+      y = next;
+    }
+  }
+});
+
+it('na spoji u pěšiny zůstává podepřená celá vozovka nájezdu 28159873', () => {
+  const way = tile.roads.find(r => r.id === 28159873)!;
+  const line = new Polyline(Array.from(way.p));
+  for (const s of [0.1, 1.39, 1.4, 1.41, 2, 3]) {
+    const [x, z, h] = line.sample(s);
+    const y = collision.bridges.roadwayAt(x, z, 0)!;
+    expect(y).toBeGreaterThan(5);
+    for (const side of [-1, 1]) {
+      const road = (d: number) => collision.bridges.roadwayAt(x + side * d * Math.cos(h), z - side * d * Math.sin(h), 0);
+      expect(road(way.w / 2 - 0.01)).toBeCloseTo(y, 3);
+      expect(road(way.w / 2 + 0.01)).toBeUndefined();
+    }
+    for (let off = -way.w / 2; off <= way.w / 2; off += 0.25) {
+      // V překryvu se sousední horní deskou ověř přímo oporu nájezdu.
+      const floor = collision.bridges.deckAt(x + off * Math.cos(h), z - off * Math.sin(h), undefined, way.id);
+      expect(floor, `s=${s}, off=${off}`).toBeCloseTo(y, 2);
+    }
+  }
+});
+
+it('široký díl nájezdu 28159873 začíná ve švu opory a přesahuje jen na konci', () => {
+  const { p, id } = tile.roads.find(r => r.id === 28159873)!;
+  const length = Math.hypot(p[2] - p[0], p[3] - p[1]);
+  const ux = (p[2] - p[0]) / length, uz = (p[3] - p[1]) / length;
+  const at = (s: number) => collision.bridges.deckAt(p[0] + ux * s - uz * 5.4, p[1] + uz * s + ux * 5.4, undefined, id);
+  expect(at(1.39)).toBeNull();
+  expect(at(1.41)).not.toBeNull();
+  // Na vnější hraně mimo užší díl zkontroluj skutečné vrcholy v dávce.
+  const pos = collision.bridges['batch'].mesh.geometry.getAttribute('position');
+  const stations: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) - p[0], z = pos.getZ(i) - p[1];
+    if (Math.abs(x * uz - z * ux + 5.5) > 0.001) continue;
+    const s = x * ux + z * uz;
+    if (s > 0 && s < length + 0.5) stations.push(s);
+  }
+  expect(Math.min(...stations)).toBeCloseTo(1.4, 3);
+  expect(Math.max(...stations)).toBeCloseTo(length + 0.3, 3);
+});
+
 it('vede hráče i chodce z Hlávkova mostu po horní pěšině na Vltavskou', () => {
   const walk = tile.roads.find(r => r.id === 628811876)!;
   const landing = tile.roads.find(r => r.id === 628811879)!;
@@ -221,4 +275,107 @@ it('u schodů 144074224 má sjezd lampy na obou krajích mimo jízdní pás', ()
   }
   expect(sides.size).toBe(2);
   expect(Math.hypot(lamps[0].x - lamps[1].x, lamps[0].z - lamps[1].z)).toBeGreaterThanOrEqual(10);
+});
+
+it('ramena 142816864 a 144074230 mají shodnou šířku 3 m, přesné rohy bez přesahu a souvislé stopy po celé šířce', () => {
+  const segs = (collision.bridges as unknown as { segsAt: (x: number, z: number) => Array<{ id: number; ax: number; az: number; bx: number; bz: number; ha: number; hb: number; hw: number }> })
+    .segsAt(1176.8, -1149.0).filter(s => s.id === 142816864 || s.id === 144074230);
+  const uniq = [...new Map(segs.map(s => [`${s.id}:${s.ax.toFixed(1)}:${s.bx.toFixed(1)}`, s])).values()];
+  const ramp142 = uniq.find(s => s.id === 142816864)!;
+  const out = uniq.find(s => s.id === 144074230 && s.bx > 1190)!;
+  const ret = uniq.find(s => s.id === 144074230 && s.bx < 1175)!;
+  const pos = (collision.bridges as unknown as { batch: { mesh: { geometry: { getAttribute: (n: string) => { count: number; getX: (i: number) => number; getY: (i: number) => number; getZ: (i: number) => number } } } } }).batch.mesh.geometry.getAttribute('position');
+
+  // Skutečné vrcholy desek (bez svislých bočních zábradlí) musí sedět na hw = 1,50 m bez přesahu ±0,3 m
+  // a všechny čtyři rohy každé desky (5 mm dovnitř) musí mít odpovídající deckAt.
+  for (const s of [ramp142, out, ret]) {
+    expect(s.hw).toBeCloseTo(1.5, 4);
+    const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+    const found = new Set<string>();
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i) - s.ax, pz = pos.getZ(i) - s.az;
+      const al = px * ux + pz * uz, ac = px * uz - pz * ux;
+      if (al < -0.05 || al > len + 0.05 || Math.abs(Math.abs(ac) - s.hw) > 0.01) continue;
+      const sy = s.ha + (s.hb - s.ha) * Math.max(0, Math.min(1, al / len));
+      if (Math.abs(pos.getY(i) - sy) > 0.01) continue;
+      // U spoje 142816864→144074230 (lom 1,64°) leží sousední roh 4,3 cm za koncem ve stejné výšce.
+      if (s === ret) expect(al).toBeLessThanOrEqual(len + 0.005);
+      if (Math.abs(al) < 0.005 || Math.abs(al - len) < 0.005) {
+        found.add(`${al > len / 2 ? 1 : 0}:${ac > 0 ? 1 : 0}`);
+      }
+    }
+    expect(found.size).toBe(4);
+    for (const al of [0.005, len - 0.005]) for (const ac of [-s.hw + 0.005, s.hw - 0.005]) {
+      const x = s.ax + ux * al + uz * ac, z = s.az + uz * al - ux * ac;
+      const expected = s.ha + (s.hb - s.ha) * (al / len);
+      const own = collision.bridges.deckAt(x, z, undefined, s.id);
+      const got = collision.bridges.deckAt(x, z);
+      expect(own, `${s.id} own al=${al.toFixed(3)} ac=${ac.toFixed(3)}`).not.toBeNull();
+      expect(own!).toBeGreaterThanOrEqual(expected - 0.001);
+      expect(own! - expected, `${s.id} own al=${al.toFixed(3)} ac=${ac.toFixed(3)}`).toBeLessThan(0.2);
+      expect(got, `${s.id} al=${al.toFixed(3)} ac=${ac.toFixed(3)}`).not.toBeNull();
+      expect(got!).toBeGreaterThanOrEqual(expected - 0.001);
+      // Na straně přilehlé k sousednímu ramenu (ac < 0) žádný přesah horního patra; na vnějším konci smí být sjezd 40706224.
+      if (ac < 0) expect(got! - expected, `${s.id} al=${al.toFixed(3)} ac=${ac.toFixed(3)}`).toBeLessThan(0.2);
+    }
+  }
+
+  // Tři původně sporné rohy i místo bývalého skoku ve stopě +1,54 m už neleží na horní desce.
+  for (const [x, z] of [[1173.3556, -1146.0292], [1177.1024, -1147.4572], [1177.6339, -1147.6601],
+    [1176.1525, -1147.1127], [1176.1059, -1147.0946]]) {
+    expect(collision.bridges.deckAt(x, z)).toBeNull();
+    expect(collision.groundAt(x, z).y).toBeLessThan(1.3);
+  }
+
+  // Střed vnějšího klínu mezi čely 142816864→144074230 (lom 1,64°) musí mít desku i oporu po celé šířce.
+  const da = Math.hypot(ramp142.bx - ramp142.ax, ramp142.bz - ramp142.az);
+  const db = Math.hypot(out.bx - out.ax, out.bz - out.az);
+  const uax = (ramp142.bx - ramp142.ax) / da, uaz = (ramp142.bz - ramp142.az) / da;
+  const ubx = (out.bx - out.ax) / db, ubz = (out.bz - out.az) / db;
+  for (let d = 0.05; d <= 1.495; d += 0.05) {
+    const ax = ramp142.bx - uaz * d, az = ramp142.bz + uax * d;
+    const bx = out.ax - ubz * d, bz = out.az + ubx * d;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    expect(collision.bridges.deckAt(mx, mz), `klín d=${d.toFixed(2)}`).toBeCloseTo(ramp142.hb, 3);
+    expect(collision.groundAt(mx, mz, ramp142.hb).y, `klín ground d=${d.toFixed(2)}`).toBeCloseTo(ramp142.hb, 3);
+  }
+  for (const [x, z] of [[1177.334254, -1147.603865], [1177.157377, -1148.066130]]) {
+    expect(collision.bridges.deckAt(x, z)).toBeCloseTo(ramp142.hb, 3);
+    expect(collision.groundAt(x, z, ramp142.hb).y).toBeCloseTo(ramp142.hb, 3);
+  }
+
+  // Vzdálenost mezi souběžnými 3 m deskami musí být kladná.
+  const rlen = Math.hypot(ret.bx - ret.ax, ret.bz - ret.az), rux = (ret.bx - ret.ax) / rlen, ruz = (ret.bz - ret.az) / rlen;
+  for (const s of [ramp142, out]) {
+    const slen = Math.hypot(s.bx - s.ax, s.bz - s.az), sux = (s.bx - s.ax) / slen, suz = (s.bz - s.az) / slen;
+    for (let al = 0; al <= rlen; al += 0.1) {
+      const x = ret.ax + rux * al, z = ret.az + ruz * al;
+      const sal = (x - s.ax) * sux + (z - s.az) * suz;
+      if (sal < 0 || sal > slen) continue;
+      expect(Math.abs((x - s.ax) * suz - (z - s.az) * sux) - 3).toBeGreaterThan(0.05);
+    }
+  }
+
+  // Stopy po celé šířce oběma směry na obou cestách i přes společný uzel (1176,8; −1149,0).
+  const w142 = tile.roads.find(r => r.id === 142816864)!;
+  const w144 = tile.roads.find(r => r.id === 144074230)!;
+  for (const [label, pts] of [
+    ['144074230', Array.from(w144.p)],
+    ['142816864', Array.from(w142.p)],
+    ['spoj', [...Array.from(w142.p), ...Array.from(w144.p).slice(2)]],
+  ] as const) {
+    const line = new Polyline([...pts]);
+    for (const off of [-1.495, -1.25, -1.0, 0, 1.0, 1.25, 1.495]) for (const dir of [1, -1]) {
+      let prev = 0;
+      const steps = Math.ceil(line.length * 20);
+      for (let i = 0; i <= steps; i++) {
+        const s = dir > 0 ? Math.min(line.length, i * 0.05) : Math.max(0, line.length - i * 0.05);
+        const [cx, cz, h] = line.sample(s);
+        const px = cx - off * Math.cos(h), pz = cz + off * Math.sin(h);
+        const y = collision.groundAt(px, pz, i ? prev + 0.3 : Infinity).y;
+        if (i) expect(Math.abs(y - prev), `${label} off=${off} dir=${dir} s=${s.toFixed(2)} (${px.toFixed(3)},${pz.toFixed(3)})`).toBeLessThanOrEqual(0.3);
+        prev = y;
+      }
+    }
+  }
 });

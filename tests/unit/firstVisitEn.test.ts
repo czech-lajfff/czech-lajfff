@@ -10,6 +10,7 @@ it('v úvodní nápovědě je B výslovně skateboard, ne nástup do MHD', () =>
 });
 
 it('návštěvník najde most z průvodce i výletu pod jeho názvem z taxi', () => {
+  expect(en['onboarding.step.bridge']).toContain('from Old Town to Lesser Town');
   const bridge = LANDMARKS.find(place => place.id === 'karluv-most')!;
   for (const hint of [en['onboarding.step.bridge'], en['trip.step.bridge']]) {
     expect(hint).toContain('Charles Bridge');

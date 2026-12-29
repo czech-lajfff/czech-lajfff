@@ -109,14 +109,21 @@ describe('můstky ve vydaných datech', () => {
     expect(long).toEqual([]);
   });
 
-  it('lávka 485075832 vede souvisle z břehu na břeh', () => {
+  it('lávka 485075832 vede souvisle od ostrova přes kamennou podestu a schody na nábřeží', () => {
     const p = at(485075832), n = p.length, l = Math.hypot(p[n - 2] - p[0], p[n - 1] - p[1]);
     const ux = (p[n - 2] - p[0]) / l, uz = (p[n - 1] - p[1]) / l;
-    for (let d = 0; d <= l; d += 0.25) {
+    const river = base.water.find(w => w.id === 19221)!;
+    const wall = quayCrossing(river, terrain, p[n - 2], p[n - 1], p[0] - ux * 2, p[1] - uz * 2);
+    expect(wall?.wall).toBe(true);
+    const span = l + 2, start = span - wall!.t * span + 0.15;
+    for (let d = start; d <= l; d += 0.25) {
       const h = bridges.deckAt(p[0] + ux * d, p[1] + uz * d);
-      expect(h, `${d} m`).not.toBeNull();
+      expect(h, `${d.toFixed(2)} m`).not.toBeNull();
       expect(h! - terrain.waterLevelAt(p[0], p[1])).toBeGreaterThan(0.3);
     }
+    expect(bridges.deckAt(p[0], p[1])).toBeNull();
+    // V šířce schodiště je průchod v zábradlí nábřeží.
+    expect(bridges.quayGates.some(g => Math.hypot(g.x + 877.29, g.z - 1245.39) < 0.2 && Math.abs(g.y - 6.41) < 0.05)).toBe(true);
   });
 
   it.each([141493836, 193272699, 193272700, 1183699440, 1184435802])('na můstek %i u zdi se dá sejít z chodníku a vrátit se', id => {

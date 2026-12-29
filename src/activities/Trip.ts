@@ -152,10 +152,16 @@ export class Trip {
     this.d.economy.earn(r.reward, t('trip.log'));
     const nx = this.next;
     if (r.finished) this.d.hud.notify(t('trip.finished', { bonus: formatKc(TRIP_BONUS) }), 'good', 7000);
+    else if (id === 'tram' && this.d.guideShown?.()) this.d.hud.notify(t('trip.tramDone'), 'good');
     else if (nx && !this.d.guideShown?.()) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input, this.d.transit) }), 'info', 7000);
     // navigace výletu pokračuje, jen když ji hráč mezitím nezměnil (dorazil = cíl zrušen, nebo je pořád náš)
     const wp = this.d.getWaypoint();
     if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();
+  }
+
+  /** Jen vlastní zastávka Výletu, ne jiný bod zvolený mezitím na mapě. */
+  reachedTramStop(point: Waypoint): boolean {
+    return point === this.waypoint && this.next?.id === 'tram';
   }
 
   /** navigace k cíli dalšího kroku (bez cíle = zruší navigaci výletu) */

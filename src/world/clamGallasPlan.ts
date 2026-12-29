@@ -36,14 +36,17 @@ export const CLAM_WINDOWS: ClamWindow[] = [
 export const clamPoint = (w: ClamWindow, du: number, out: number): [number, number] => (w.side ? [w.face - out, w.u + du] : [w.u + du, w.face + out]);
 
 /** skla do sítě dlaždice (světové souřadnice); `code` = MODEL_PANE shaderu domů */
-export function clamGallasPanes(gb: PortalMesh, glass: Color, code: number): void {
+export function clamGallasPanes(gb: PortalMesh, glass: Color, code: number, tile?: [number, number]): void {
   const c = Math.cos(CLAM_FRAME.a), s = Math.sin(CLAM_FRAME.a), [cx, cz] = CLAM_FRAME.c;
   gb.setColor(glass);
   CLAM_WINDOWS.forEach((w, column) => {
     const [nx, nz] = w.side ? [-c, -s] : [-s, c], row = 2 + Math.round(w.y0 / 4);
     const v = (du: number, y: number): number => {
       const [x, z] = clamPoint(w, du, 0.15);
-      return gb.vert(cx + x * c - z * s, CLAM_DATUM + y, cz + x * s + z * c, nx, 0, nz, column, -row, code, 10);
+      const px = cx + x*c - z*s, pz = cz + x*s + z*c;
+      // Po výměně dlaždice přebírá osvětlení běžná noční mřížka vzdálených domů.
+      return tile ? gb.vert(px, CLAM_DATUM+y, pz, nx, 0, nz, tile[0], tile[1], 0)
+        : gb.vert(px, CLAM_DATUM+y, pz, nx, 0, nz, column, -row, code, 10);
     };
     const l = v(-w.w / 2, w.y0), r = v(w.w / 2, w.y0), tr = v(w.w / 2, w.y1), tl = v(-w.w / 2, w.y1);
     gb.tri(l, r, tr); gb.tri(l, tr, tl);

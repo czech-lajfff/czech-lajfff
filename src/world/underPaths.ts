@@ -3,7 +3,20 @@
  * Kdo na pěšinu přijde po zemi, zůstane na zemi (`Player`); auta a chodci přicházející po desce se nemění.
  */
 const vltavska = [1172.7, -1149, 1174.2, -1144.7, 1173.3, -1129.2];
+// Nájezdy z terénu na dolní pěší trasu. Na Štvanici splývá terén
+// u východního vstupu s deskou; pěšina dál klesá pod ni.
+const stvanice = [1098.8, -829.8, 1106.7, -827.6, 1137.5, -832.3, 1140, -836];
+// Cyklostezka 651713502 pokračuje pod vozovku tunelem 651713501.
+const exit = [1112.4, -726.4, 1116.3, -727.1, 1118.8, -727.4, 1124, -728];
+export function onStvaniceExit(x: number, z: number) {
+  return x > 1110 && x < 1126 && z > -731 && z < -724 && nearPath(exit, x, z);
+}
+export function onStvanicePath(x: number, z: number) {
+  return x > 1096 && x < 1143 && z > -839 && z < -825 && nearPath(stvanice, x, z);
+}
 const PATHS: readonly (readonly number[])[] = [
+  // Cyklostezka 25401429 nad hranou předmostí.
+  [-390.5, -703.9, -402, -700.4],
   // Spodní chodník u severního portálu Mrázovky pod mostem 4700780 (way 148597347).
   // Začátek je 2,2 m od uzlu, aby zaoblený konec nezasáhl příčný chodník 1425089757.
   [-1620.91, 1753.56, -1623.2, 1765.7, -1629.5, 1809.9, -1649.3, 1805.5],
@@ -19,6 +32,7 @@ const PATHS: readonly (readonly number[])[] = [
 const HALF_WIDTH = 2;
 
 export function onUnderPath(x: number, z: number): boolean {
+  if (onStvanicePath(x, z) || onStvaniceExit(x, z)) return true;
   return PATHS.some(p => nearPath(p, x, z));
 }
 

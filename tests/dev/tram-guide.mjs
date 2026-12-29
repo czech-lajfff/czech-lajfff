@@ -38,7 +38,7 @@ try {
         g.hud.setMode('transit');
         g.hud.setPrompt(null);
         g.hud.setRide({ line: '23', color: '#7a0603', to: t('hud.ride.to', { headsign: 'Bílá labuť' }), stop: 'Malostranské náměstí', standing: true, stops: ['Pražské Jezulátko', 'Újezd'] });
-        g.hud.notify(t('hud.arrived', { label: t('trip.step.tram.lines', { lines: '12, 15, 20, 22, 23' }) }), 'good', 10000);
+        g.hud.notify(t('trip.atStop'), 'good', 10000);
       });
       const name = locale + (ride ? '-jizda' : '-nastup');
       await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
@@ -55,6 +55,56 @@ try {
       errors.push(...issues, ...faults);
       await page.screenshot({ path: `${out}/${name}.png` });
     }
+    await page.evaluate(async () => {
+      const { offerText } = await import('/src/ui/touchLogic.ts');
+      const g = window.game, sys = g.transitSys;
+      for (const notice of g.hud.notices.list) g.hud.dismissNotice(notice.text);
+      g.touch.update({ ctx: 'foot', canE: true, canF: false });
+      g.hud.setMode('foot');
+      g.hud.setRide(null);
+      const stop = sys.stops.find(s => s.name === 'Malostranské náměstí' &&
+        s.calls.some(({ line, i }) => line.variant.stops[i + 1]?.name === 'Pražské Jezulátko'));
+      const pole = sys.poles.get(stop.x + ',' + stop.z) ?? stop;
+      g.player.pos.x = pole.x;
+      g.player.pos.z = pole.z;
+      g.offers.length = 0;
+      sys.offerInfo();
+      const offer = g.offers.find(o => o.label.includes(stop.name) && o.label.includes('\n'));
+      if (!offer) throw Error('Chybí příjezdy u označníku');
+      g.hud.setPrompt(`<span class="offer">${offerText(offer, true, 'E').prompt}</span>`);
+    });
+    // Smyčka stojí. Game.resize musí dokončit změnu plátna před ručním vykreslením.
+    const resize = async (width, height) => {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const g = window.game;
+        g.renderer.render(g.scene, g.camera);
+      });
+    };
+    for (const width of [320, 412]) {
+      await resize(width, width === 320 ? 640 : 915);
+      await page.waitForTimeout(500);
+      const issues = await hudOverlaps(page, { stick: true });
+      const prompt = page.locator('#hud-prompt .offer');
+      if (await prompt.evaluate(el => el.scrollWidth > el.clientWidth + 1)) issues.push('hud-prompt');
+      console.log(locale, width, await prompt.innerText(), issues);
+      errors.push(...issues);
+      await page.screenshot({ path: `${out}/${locale}-${width}.png` });
+    }
+    await resize(320, 640);
+    const done = await page.evaluate(async () => {
+      const { t } = await import('/src/i18n/index.ts');
+      const g = window.game;
+      g.hud.setPrompt(null);
+      g.trip.complete('tram');
+      return t('trip.tramDone');
+    });
+    const notice = page.locator('#hud-notify .notify').filter({ hasText: done });
+    await notice.waitFor({ timeout: 5000 });
+    if (await notice.evaluate(el => el.scrollWidth > el.clientWidth + 1)) errors.push(done);
+    await page.screenshot({ path: `${out}/${locale}-hotovo.png` });
     await page.close();
   }
 } finally { await browser.close(); }

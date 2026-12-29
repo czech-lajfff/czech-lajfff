@@ -102,9 +102,18 @@ function near(x: number, z: number) {
 }
 
 const paths: WalkPath[] = [], seen = new Set<string>(), tiles = new Set<string>();
+/** Skutečná pěší trasa pro lávku 485075832: horní podesta → 1390729472 → 1390729473 → 485075832 → Dětský ostrov.
+ *  Režim --compare nenačítá koruny nábřeží (Embankments), proto začíná na horní podestě; plný nástup z koruny ověřuje nabreziKoruna.test.ts. */
+const janackovoPedestrianPaths = <T extends { id: number; p: number[] | Float32Array }>(key: string, roads: T[]): T[] => {
+  if (key !== '-2,2') return roads;
+  const ox = -879.600, oz = 1236.867, ux = 0.26201, uz = 0.96507, vx = uz, vz = -ux;
+  const at = (u: number, v: number): [number, number] => [ox + ux * u + vx * v, oz + uz * u + vz * v];
+  const p485 = [...at(8.83, 1.25), ...at(2.00, 1.25), ...at(-0.31, 1.25), ...at(-0.31, 2.50), -872.4, 1234.9];
+  return roads.map((r) => (r.id === 485075832 ? { ...r, p: p485 } : r));
+};
 for (const [tx, tz] of manifest.list) {
   const key = tileKey(tx, tz), tile = decodeTile(read(`world/t_${tx}_${tz}.bin`));
-  const roads = charlesPedestrianPaths(key, tile.roads, collision.bridges.kampaStairs);
+  const roads = janackovoPedestrianPaths(key, charlesPedestrianPaths(key, tile.roads, collision.bridges.kampaStairs));
   for (const r of palackehoPedestrianPaths(key, roads)) {
     if (!['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)) continue;
     const identity = r.id + ':' + r.p.join(',');

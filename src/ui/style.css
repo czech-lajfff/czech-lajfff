@@ -572,11 +572,11 @@ body.touch #touch {
 
 /* Velké písmo na úzkém telefonu: po přechodu mostu musí vedle nabídky
    nástupu zbýt místo na odměnu a nad panelem jízdy na potvrzení příchodu. */
-@media (max-width: 390px) and (min-height: 501px) {
+@media (max-width: 440px) and (min-height: 501px) {
   @container herni-plocha (width < 14rem) {
     body.touch #hud:not(.camera):has(#first-start[data-step="tram"]:not([hidden])) {
       & #first-start { font-size: min(.75rem, 5.5vw); overflow-wrap: anywhere; }
-      & #hud-prompt { font-size: min(.9375rem, 5.5vw); line-height: 1.25; padding-inline: 9px; overflow-wrap: anywhere; }
+      & #hud-prompt { font-size: min(.9375rem, 5.5vw, 20px); line-height: 1.25; padding-inline: 9px; overflow-wrap: anywhere; }
       & #hud-prompt .offer { padding-inline-start: 0; text-indent: 0; }
       & #hud-money-change { font-size: min(1rem, 6vw); }
       & #hud-ride-line { font-size: min(1.375rem, 8vw); }

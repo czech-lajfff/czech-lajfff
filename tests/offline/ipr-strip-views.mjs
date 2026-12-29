@@ -116,10 +116,10 @@ export function stripViews(key, terrain) {
     // Státní opera (#1412): model nahradil 489758872 a jeho deset částí se společnými stěnami (−83).
     [812, sampleHeight(terrain, 812, 554) + 1.65, 554, [789, 37, 573], 7694],
   ] : key === '-3,0' ? [
-    [-1453.6, sampleHeight(terrain, -1453.6, -7.7) + 1.65, -7.7, [-1439.2, 22, 7.5], 13988], // příčné průchody sedmi domů (+270)
-    [-1309, sampleHeight(terrain, -1309, 33) + 1.65, 33, [-1293, 24, 56], 14794],
-    [-1244, sampleHeight(terrain, -1244, 88) + 1.65, 88, [-1264, 21, 86], 11531, 3],
-    [-1244, 72, 109, [-1291, 25, 58], 12583, 2],
+    [-1453.6, sampleHeight(terrain, -1453.6, -7.7) + 1.65, -7.7, [-1439.2, 22, 7.5], 14014], // příčné průchody sedmi domů (+270); Saský portál 518346574 z dálky 16 → 42 (+26 ve třech pohledech, +30 v oříznutém pásu z výšky očí u x = −1244)
+    [-1309, sampleHeight(terrain, -1309, 33) + 1.65, 33, [-1293, 24, 56], 14820],
+    [-1244, sampleHeight(terrain, -1244, 88) + 1.65, 88, [-1264, 21, 86], 11561, 3],
+    [-1244, 72, 109, [-1291, 25, 58], 12609, 2],
   ] : key === '-4,-1' ? [
     // S hmotami Hradu a katedrály (castlePlan.ts, cathedralPlan.ts) místo obrysu OSM (#1411).
     // Opěráky katedrály nahradil model vitusButtress (#1411), ve všech pěti pohledech o 312 trojúhelníků OSM méně.

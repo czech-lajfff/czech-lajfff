@@ -69,6 +69,8 @@ export function shoreSpans(p: ArrayLike<number>, include = selected) {
 /** zdi, náplavky a obruby ostrovů po dlaždicích */
 export const quayTiles = (river: Pick<AreaRec, 'p' | 'holes'>) => promenadeTiles(river, shoreSpans, selected);
 
+/** Úzký kanál u lávky 485075832: řez 3 m za lícem by přes 10m buňku vyřízl suchý břeh Dětského ostrova. */
+const narrowIslandCut = ({ x, z }: { x: number; z: number }) => x > -886 && x < -874 && z > 1228 && z < 1244;
 /** pole pro terén ze všech zdí a obrub; břehy beze zdi (i ostrovy) ho omezují */
 export function embankmentField(river: Pick<AreaRec, 'p' | 'holes'>, tiles: Map<string, Span[]>, level: (x: number, z: number) => number, bridges: Collision['bridges'], crown: Crown) {
   const walls = [...tiles.values()].flat(), ends = new Set<Span>();
@@ -76,8 +78,9 @@ export function embankmentField(river: Pick<AreaRec, 'p' | 'holes'>, tiles: Map<
   for (const run of quayRuns(walls)) for (const s of run) if (s.a.s - run[0].a.s < RAMP || run[run.length - 1].b.s - s.b.s < RAMP) ends.add(s);
   // v otvoru před mostem zem nesmí vystoupit na náplavku, řeže se jako pod korunou
   const crowned = new Map(walls.map(s => [s, openTo(between(s.a, s.b, 0.5)) || clearance(s, crown, bridges) > DECK_ABOVE]));
+  const keepTight = (s: Span) => narrowIslandCut(between(s.a, s.b, 0.5));
   // rezerva: koruna je hluboká 7 m a řez leží 3 m za lícem; na konci zdi těsně za ním; pod mostem ho nic nekryje
-  return quayField(walls, bareShore(river), level, s => !ends.has(s) && crowned.get(s)!, 10, s => crowned.get(s) ? (ends.has(s) ? 1.5 : 3) : 0);
+  return quayField(walls, bareShore(river), level, s => !ends.has(s) && crowned.get(s)! && !keepTight(s), 10, s => crowned.get(s) && !keepTight(s) ? (ends.has(s) ? 1.5 : 3) : 0);
 }
 export interface Quays { river?: AreaRec; tiles: Map<string, Span[]>; crown: Crown; /** výška ulice hned za korunou, −∞ = nízko nebo daleko */ street: Crown }
 /** Rovná plynulá rampa Novotného lávky od Karlova mostu (z = 146, +1,45 m) ke Smetanovu muzeu (z = 198, +3,50 m). */

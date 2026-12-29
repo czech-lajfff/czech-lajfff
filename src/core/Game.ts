@@ -218,8 +218,8 @@ import { endedMobileRun, recoveryChoice, deferRecovery, takeDeferred } from './m
 import { identifyBrowser } from '../settings/browserSupport';
 import { guardedLevel, isTemporary, levelReady, lowerAfterFailure, nextStart, NO_FALLS, settingsToSave, StartGuard, unsavedLowering, type Lowering } from '../settings/startGuard';
 import { newRunKey, readFalls, runLock, runStore, saveFalls, takeFailure } from '../settings/startRuns';
-import { type Settings, type Quality, applyPreset, detectQuality, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf, SETTINGS_KEY } from '../settings/Settings';
-import { choiceSettings, performanceBase } from '../settings/startChoice';
+import { type Settings, type Quality, applyPreset, detectQuality, hasSavedSettings, initialQuality, loadSettings, saveSettings, isUltra, parseQualityParam, effectiveVolume, graphicsOf } from '../settings/Settings';
+import { choiceSettings, performanceBase, shouldAskQuality } from '../settings/startChoice';
 import { deviceInfo, isTouchDevice, liveDataAllowed, safeStorage } from '../settings/device';
 import { FrameWindow, formatTelemetry, type TelemetrySnapshot } from './Telemetry';
 import { useVisibleMatrixUpdate } from './matrixUpdate';
@@ -678,9 +678,14 @@ export class Game implements GameCtx {
     const override = parseQualityParam(location.search);
     this.settings = mobile ? loadMobileSettings(safeStorage(), mobile, override, browserLang)
       : loadSettings(safeStorage(), this.defaultQuality, override, browserLang);
-    // Nový hráč (bez nastavení i uloženého postupu) si grafiku vybere; předvolený je Výkon. Automatické testy jen s ?choice=1.
-    this.askQuality = !heroTrial && !override && (!navigator.webdriver || new URLSearchParams(location.search).has('choice'))
-      && safeStorage()?.getItem(SETTINGS_KEY) == null && !Game.loadSave();
+    // Hráč bez platného uloženého nastavení (i s uloženým postupem nebo poškozeným záznamem) si grafiku vybere; předvolený je Výkon. Automatické testy jen s ?choice=1.
+    this.askQuality = shouldAskQuality({
+      heroTrial,
+      override,
+      automated: navigator.webdriver,
+      choiceParam: new URLSearchParams(location.search).has('choice'),
+      hasSavedSettings: hasSavedSettings(safeStorage()),
+    });
     if (this.askQuality) this.settings = choiceSettings(this.settings, 'performance', performanceBase(recommended), false);
     // Až po předvolbě: nový hráč po nepovedeném startu neběží na výchozí úrovni, ale na té pod Výkonem.
     this.lowerFailedStart(recommended, !!mobile);
@@ -3649,7 +3654,12 @@ export class Game implements GameCtx {
       if (!wp.quiet && !this.maps.missionPoint && this.roads.nav.panelActive) this.hud.setMission('');
       else this.hud.setMission(wp.quiet ? wp.label : t('hud.mission', { label: wp.label, dist: fmtDist(d) }), true);
       if (d < (wp.arrival ? DOOR_ARRIVAL : 15) && (wp.arrival || !wp.keep) && !this.maps.missionPoint) {
-        this.hud.notify(t('hud.arrived', { label: wp.arrival ?? wp.label }), 'good'); this.maps.waypoint = null; this.hud.setMission('');
+        const arrival = this.trip.reachedTramStop(wp)
+          ? (this.onboarding.active ? t('trip.atStop') : t('trip.atStopDirections', { instruction: wp.label }))
+          : t('hud.arrived', { label: wp.arrival ?? wp.label });
+        this.hud.notify(arrival, 'good');
+        this.maps.waypoint = null;
+        this.hud.setMission('');
       }
     } else this.hud.setMission('');
   }
