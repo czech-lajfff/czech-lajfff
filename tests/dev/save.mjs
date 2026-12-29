@@ -44,6 +44,7 @@ const boot = async () => {
     }
     throw error;
   }
+  console.log(`hra běží ${Math.round(await ev(() => performance.now()) / 1000)} s od načtení stránky`);
   await ev(() => { window.notes = []; window.game.hud.notify = text => window.notes.push(text); });
   return { label, newOffered: !!fresh };
 };

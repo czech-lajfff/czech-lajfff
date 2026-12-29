@@ -167,3 +167,30 @@ body.touch .set-row input[type=range] { height: 44px; touch-action: pan-y; }
   #crash button, #report button { padding-inline: .5rem; max-width: 100%; }
   #report .report-panel { overflow-y: auto; }
 }
+
+/* Zvětšené písmo na úzkém nebo nízkém displeji. Meze v em rostou s písmem prohlížeče, při běžném písmu pravidla neplatí. */
+@media (max-width: 15em), (max-height: 14em) {
+  .menu-panel { padding: 8px; }
+  .menu-panel h2 { font-size: min(1.75rem, 10vmin); margin-bottom: 8px; overflow-wrap: anywhere; }
+  .menu-panel .set-body, .menu-panel .look-controls { margin-inline-end: 0; padding-inline-end: 4px; }
+  .menu-panel button { padding-inline: 8px; overflow-wrap: anywhere; }
+  .menu-panel .menu-buttons button { min-width: 0; }
+  .pause-panel h2 { padding-inline: 4px; }
+  body.touch .pause-panel button, .pause-panel button { gap: 8px; padding-inline: 8px; }
+  .pause-panel button .ico { flex: none; width: min(1.375rem, 8vmin); height: min(1.375rem, 8vmin); }
+  .menu-panel .set-row, body.touch .menu-panel .set-row:has(select) { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+  .menu-panel .set-row > span { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .menu-panel .set-row > select { grid-column: 1 / -1; }
+  .menu-panel .set-previews { grid-template-columns: minmax(0, 1fr); }
+  .set-previews img { max-height: 30vh; }
+  .menu-panel.look-panel { grid-template-rows: auto minmax(0, 30vh) auto minmax(0, 1fr) auto; }
+  .menu-panel .look-view .look-icon { width: 44px; height: 44px; }
+}
+/* Na nízkém displeji se zvětšeným písmem by mezi záložkami a tlačítky nezbylo místo: posouvá se celé nastavení. */
+@media (max-height: 14em) {
+  .menu-panel.settings-panel { display: flex; flex-direction: column; overflow-y: auto; }
+  .settings-panel > * { flex: none; }
+  .settings-panel h2 { order: -2; }
+  .settings-panel .set-nav { order: -1; }
+  .settings-panel .set-body { overflow: visible; }
+}

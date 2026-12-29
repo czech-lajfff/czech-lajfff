@@ -1,4 +1,5 @@
 import type { SummerSurface } from '../city/summerExposure';
+import { HeroHelp } from './heroHelp';
 import { formatKc } from '../core/util';
 import type { Bindings } from '../settings/bindings';
 import { helpKeys } from './keyLabels';
@@ -212,6 +213,7 @@ export class HUD {
   private heroPanel: HTMLDivElement | null = null;
   private heroTitle: HTMLElement | null = null;
   private heroHelp: HTMLElement | null = null;
+  private readonly heroHelpState = new HeroHelp();
   private heroMeter: HTMLProgressElement | null = null;
   private heroState: HTMLElement | null = null;
   private heroPercent = -1;
@@ -547,7 +549,15 @@ export class HUD {
       this.heroHelp = help;
       this.heroState = state;
       this.heroMeter = meter;
+      // klepnutí na panel: leží pod dotykovou vrstvou páčky, takže se pozná podle polohy a nic jí nebere
+      window.addEventListener('pointerdown', (e) => {
+        const r = panel.getBoundingClientRect();
+        if (r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) this.heroHelpState.reveal(performance.now());
+      }, { capture: true });
       this.el.append(panel);
+    } else {
+      const shown = this.heroHelpState.update(performance.now(), Math.round(charge * 100), gliding);
+      this.heroPanel.classList.toggle('help-off', !shown);
     }
     this.heroPanel.classList.remove('hidden');
     const language = getLanguage();

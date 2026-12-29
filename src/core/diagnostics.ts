@@ -137,14 +137,20 @@ export interface ReportInput {
   browser: string;
   gpu: string;
   quality: string;
+  /** rozlišení kresleného obrazu a poměr pixelů displeje (screenLine) */
+  screen?: string;
   frames: FrameStats;
   render: RenderStats;
   errors: readonly LoggedError[];
 }
 
 /** Úroveň do hlášení; v režimu Auto i s použitými stupni (čísla podle AUTO_STEPS), bez nich nejde poznat, co se kreslilo. */
-export const qualityLine = (quality: string, auto: boolean, taken: readonly number[]): string =>
-  auto ? `${quality}, auto [${taken.join(', ')}]` : quality;
+export const qualityLine = (quality: string, auto: boolean, taken: readonly number[], economy = false): string =>
+  auto ? `${quality}, auto [${taken.join(', ')}]${economy ? ' eco' : ''}` : quality;
+
+/** Jen čísla: velikost kresleného obrazu, poměr pixelů vykreslování a displeje. Nic o okně ani o adrese. */
+export const screenLine = (width: number, height: number, ratio: number, deviceRatio: number): string =>
+  `${width} × ${height} px, ${ratio.toFixed(2)}× / ${deviceRatio.toFixed(2)}×`;
 
 export function buildId(doc: Document = document): string {
   return doc.querySelector<HTMLMetaElement>('meta[name="build"]')?.content ?? '';
@@ -171,6 +177,7 @@ export function reportText(r: ReportInput, link = false): string {
     line(t('report.browser'), r.browser),
     line(t('report.gpu'), r.gpu),
     line(t('report.quality'), r.quality),
+    ...(r.screen ? [line(t('report.screen'), r.screen)] : []),
     ...(r.device ? [line(t('report.device'), r.device)] : []),
     ...(loss ? [
       line(t('report.phase'), [t(`report.phase.${loss.phase}`), loss.step].filter(Boolean).join(' · ')),

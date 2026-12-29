@@ -825,7 +825,8 @@ export class Bridges {
       const seg = (a: number, b: number): DeckSeg => ({
         ax: d.ax + d.ux * a, az: d.az + d.uz * a, bx: d.ax + d.ux * b, bz: d.az + d.uz * b,
         ha: d.height(a), hb: d.height(b), hw: d.hw, way: -1 - j,
-        clipStartCap: clip || (d.name === LEGII && a === d.breaks[0]),
+        // Mánesův most: zaoblený přesah před západním koncem ležel pod zemí nábřeží a auto z něj nevyjelo (#1620).
+        clipStartCap: clip || ((d.name === LEGII || d.name === MANES) && a === d.breaks[0]),
         clipEndCap: clip || (d.name === LEGII && b === d.breaks.at(-1)),
       });
       const profile = (x: number, z: number) => d.height(d.station(x, z));
@@ -1857,6 +1858,15 @@ export class Bridges {
     this.batch.mesh.userData.fallbackCompact = true;
     this.group.add(this.batch.mesh);
     this.coarse = this.coarseLevels(list.map((b) => b.far));
+    // Výšky mostovek (`floorAt`) jsou uzávěry a sdílejí prostředí konstruktoru: bez vyprázdnění by s nimi v paměti
+    // zůstaly i všechny díly mostů, které už jsou zkopírované v dávce. Vzdálené díly drží jen `coarseLevels`.
+    for (const parts of [deckGeo, deckTreads, pierGeo, pavingGeo, pavingTreads, pavingFar, copingGeo, asphaltGeo, trackGeo,
+      archGeo, ringGeo, soffitGeo, stoneGeo, railGeo, kampaRailFar, balusterGeo, kampaRails, charlesPaving, charlesNear,
+      charlesFar, historicPieces, manesPieces, fulls, troja.ledges, troja.paving, troja.wet, troja.joints, troja.frame,
+      troja.detail]) parts.length = 0;
+    for (const f of funicular) { f.rails.length = 0; f.detail.length = 0; }
+    for (const b of list) { b.full = []; b.far = []; }
+    buckets.clear();
   }
 
   /** Mostní prvky povrchových ramp nesmějí překrývat otevřenou vozovku v portálovém zářezu. */

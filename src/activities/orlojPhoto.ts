@@ -77,6 +77,9 @@ export function projectedDialHint(camera: PerspectiveCamera, model: Pick<PlacedL
     return { x: box.left + (1 + p.x) * box.width / 2, y: box.top + (1 - p.y) * box.height / 2, z: p.z };
   };
   const center = project(0, 0);
+  // Ciferník za zády: promítnutí by ho zrcadlilo, poradí se, kam se otočit.
+  const aside = new Vector3(x - sin * face, model.origin + ORLOJ.dialY, z + cos * face).applyMatrix4(camera.matrixWorldInverse);
+  if (aside.z >= 0) return aside.x < 0 ? 'left' : 'right';
   const rim = Array.from({ length: 48 }, (_, i) => {
     const angle = 2 * Math.PI * i / 48;
     return project(radius * Math.cos(angle), radius * Math.sin(angle));

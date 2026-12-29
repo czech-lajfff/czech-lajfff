@@ -1,6 +1,6 @@
 ---
 titulek: Rychlý start pro vývojáře
-popis: Od stažení projektu k první viditelné změně.
+popis: Od stažení projektu k první viditelné změně v běžící simulaci.
 druh: návod
 adresa: rychly-start
 overeno: 2026-12-28

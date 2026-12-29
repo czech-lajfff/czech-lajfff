@@ -104,6 +104,8 @@ export class TaxiJob {
 
   private get driven(): Vehicle | null { return this.ctx.outdoors && this.ctx.player.mode === 'vehicle' ? this.vm.current : null; }
   get active(): boolean { return this.duty.working(this.driven); }
+  /** nabídka jízdy čeká na přijetí (na dotyku k ní patří tlačítko Odmítnout) */
+  get canDecline(): boolean { return !!this.offer && this.active; }
 
   private get average(): number | null { return recentAverage(this.missions.ratings.taxi?.career?.recent); }
 

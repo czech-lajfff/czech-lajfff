@@ -28,11 +28,17 @@ export function stallHint(stage: number, quietMs: number, online: boolean): 'ui.
   return quietMs >= START_STALL_MS ? 'ui.load.stalled' : null;
 }
 
+/** Časovač běží po 500 ms; delší mezera znamená, že stálo hlavní vlákno, a to není čekání na síť. */
+const BLOCK_MS = 1_500;
+
 export function startProgress(draw: (width: number, message: () => string) => void, reducedMotion = () => false) {
-  let width = 0, stage = 0, base = 0, bytes = 0, since = 0, moved = 0;
+  let width = 0, stage = 0, base = 0, bytes = 0, since = 0, moved = 0, seen = 0;
   let message = () => t('ui.loading');
   let timer: ReturnType<typeof setInterval> | undefined;
   const render = () => {
+    const now = performance.now();
+    if (now - seen > BLOCK_MS) moved = Math.min(now, moved + (now - seen - 500));
+    seen = now;
     const mb = Math.floor(bytes / 10_000) / 100;
     const label = message;
     width = Math.max(width, startWidth(stage, bytes - base));
@@ -51,7 +57,7 @@ export function startProgress(draw: (width: number, message: () => string) => vo
       if (p === 0 || stage === 1) width = 0;
       stage = p;
       base = bytes;
-      since = moved = performance.now();
+      since = moved = seen = performance.now();
       if (p > 0 && p < 1) {
         timer ??= setInterval(() => {
           if (stage === 0.02 || stage === 0.1) {

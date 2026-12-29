@@ -35,6 +35,7 @@ it('dávka sdílí aTile s pozicí a obaly má v metrech', () => {
   b.addLodTile(-2, 1, g, [g, g]);
   for (const mesh of b.lodGroup.children as THREE.BatchedMesh[]) {
     expect(mesh.geometry.getAttribute('aTile')).toBe(mesh.geometry.getAttribute('position'));
+    expect(mesh.geometry.getAttribute('aNormal')).toBe(mesh.geometry.getAttribute('normal'));
     const box = mesh.getBoundingBoxAt(0, new THREE.Box3())!, sphere = mesh.getBoundingSphereAt(0, new THREE.Sphere())!;
     expect([box.min.x, box.max.z]).toEqual([-990, 518]);
     expect(sphere.center.x).toBeCloseTo(-985, 1);

@@ -129,6 +129,9 @@ try {
     await key('p'); await page.locator('#phone').waitFor();
     await tabTo('[data-a="tickets"]'); await key('Enter');
     assert.ok(await page.getByRole('button', { name: 'Zpět' }).isVisible());
+    // Esc vrací o krok: z aplikace na domovskou obrazovku (fokus na její dlaždici), odtud telefon zavře
+    await key('Escape'); await page.locator('#phone [data-a="help"]').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.a), 'tickets');
     await key('Escape'); await page.locator('#phone').waitFor({state:'hidden'});
     await key('Escape'); await page.locator('#pause').waitFor();
     await namedControls('#pause');

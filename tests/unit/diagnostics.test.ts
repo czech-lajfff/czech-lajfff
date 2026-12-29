@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captureGpuLoss, bugReport, ultraFallText, ErrorLog, MAX_ERRORS, qualityLine, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
+import { captureGpuLoss, bugReport, ultraFallText, ErrorLog, MAX_ERRORS, qualityLine, screenLine, cleanMessage, cleanStack, reportText } from '../../src/core/diagnostics';
 import { releaseTag } from '../../src/core/release';
 import pkg from '../../package.json';
 import { StartGuard, nextStart, NO_FALLS } from '../../src/settings/startGuard';
@@ -200,4 +200,14 @@ it('hlášení nese v režimu Auto i použité stupně', () => {
   expect(qualityLine('low', false, [10])).toBe('low');
   expect(qualityLine('low', true, [10, 11, 13])).toBe('low, auto [10, 11, 13]');
   expect(qualityLine('ultra', true, [])).toBe('ultra, auto []');
+});
+
+it('hlášení nese rozlišení obrazu a úsporný základ, bez adresy stránky', () => {
+  expect(qualityLine('ultra', true, [0], true)).toBe('ultra, auto [0] eco');
+  expect(screenLine(1080, 2160, 1.25, 2.625)).toBe('1080 × 2160 px, 1.25× / 2.63×');
+  const frames = new FrameWindow();
+  const report = reportText({ build: '1.2.3 abc', browser: 'Firefox/140', gpu: 'x', quality: 'low', screen: screenLine(640, 360, 1, 2),
+    frames: frames.stats(), render: { calls: 1, triangles: 1, geometries: 1, textures: 1 }, errors: [] }, true);
+  expect(report).toContain('640 × 360 px, 1.00× / 2.00×');
+  expect(report).not.toContain('localhost');
 });

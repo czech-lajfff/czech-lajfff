@@ -1,5 +1,6 @@
 // Letiště pěšky: dveře terminálu na obrysu, pás dráhy a vytlačení z něj, volné stání, provoz na dráze 06/24.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { Airport } from '../../src/airport/Airport';
 import { nearestOnRing, terminalDoor, runwayStrips, inStrip, pushOutOfStrip, nearestStand } from '../../src/airport/ground';
 import { RunwayTraffic, TRAFFIC_GAP } from '../../src/airport/traffic';
 import type { AirportBuilding, RunwayRec } from '../../src/data/regionTypes';
@@ -90,5 +91,44 @@ describe('provoz na dráze 06/24', () => {
     tr.update(0.1, true);
     expect(tr.phase).toBe('goaround');
     expect(tr.active).toBe(false);
+  });
+});
+
+describe('pronájem letadla', () => {
+  it('nepřesune hráče ani neobnoví letadlo mimo venkovní pěší režim nebo po odchodu během zatmívání', () => {
+    let runFade!: () => void;
+    const spawn = vi.fn();
+    const enter = vi.fn();
+    const resetRental = vi.fn();
+    const ctx = {
+      outdoors: false,
+      player: { mode: 'foot', spawn },
+      hud: { notify: vi.fn() },
+      input: { bindings: {} },
+      fade: (cb: () => void) => { runFade = cb; return Promise.resolve(); },
+    };
+    const vehicles = { enter, current: null };
+    const rental = { pos: { x: 10, z: 20 }, occupied: false };
+    const airport = Object.assign(Object.create(Airport.prototype), { ctx, vehicles, rental, resetRental }) as Airport;
+
+    airport.rentPlane();
+    expect(resetRental).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+
+    ctx.outdoors = true;
+    airport.rentPlane();
+    expect(resetRental).not.toHaveBeenCalled();
+    ctx.player.mode = 'cutscene';
+    runFade();
+    expect(resetRental).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(enter).not.toHaveBeenCalled();
+
+    ctx.player.mode = 'foot';
+    airport.rentPlane();
+    runFade();
+    expect(resetRental).toHaveBeenCalledOnce();
+    expect(spawn).toHaveBeenCalledWith(14, 20);
+    expect(enter).toHaveBeenCalledWith(rental);
   });
 });

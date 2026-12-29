@@ -98,6 +98,10 @@ const SPARE_WINDOWS = 60;
 const PROBATION = 15;
 /** po změně se tolik oken neměří: přestavují se cíle vykreslování a lidé s auty ubývají */
 const SETTLE_WINDOWS = 3;
+/** po návratu z karty na pozadí se neměří déle: telefon nahrává textury zpět a svět dohání hodiny */
+const WAKE_WINDOWS = 8;
+/** tolik měřených oken beze změny, než se ubraný stupeň zapamatuje pro příští spuštění */
+const STEADY_WINDOWS = 20;
 
 /** příznak pomalého snímku zhasne až po tolika oknech v řadě s prací procesoru pod `CALM_CPU_MS` */
 const STRAIN_OFF_WINDOWS = 10;
@@ -134,6 +138,7 @@ export class AutoQuality {
   private backoff = 1;
   private sinceRaise = Infinity;
   private settle = 0;
+  private steady = 0;
   private bottom = 0;
   private free = 0;
   private capped = 0;
@@ -147,6 +152,16 @@ export class AutoQuality {
   get stuck(): boolean { return this.bottom >= STUCK_WINDOWS; }
   /** minutu nic neubráno a velká rezerva */
   get spare(): boolean { return this.free >= SPARE_WINDOWS; }
+
+  /** stupně se už nějakou dobu nemění: ubrání při zátěži po spuštění tak do paměti nedojde */
+  get settled(): boolean { return this.steady >= STEADY_WINDOWS; }
+
+  /** návrat z karty na pozadí: první vteřiny se neměří a pomalá okna zpřed odchodu se nepočítají */
+  wake(): void {
+    this.hold();
+    this.settle = WAKE_WINDOWS;
+    this.slow = this.slowRun = 0;
+  }
 
   /** rezerva nasbíraná v jiném režimu (s Ultrou × bez) se nepočítá */
   forgetSpare(): void { this.hold(); this.free = 0; }
@@ -165,6 +180,7 @@ export class AutoQuality {
     this.taken.length = 0;
     this.slow = this.slowRun = this.calm = this.ample = this.bottom = this.free = this.eased = this.capped = 0;
     this.strain = false;
+    this.steady = 0;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
@@ -186,6 +202,7 @@ export class AutoQuality {
     this.hold();
     if (this.settle > 0) { this.settle--; return false; }
     this.sinceRaise++;
+    this.steady++;
     this.eased = cpu < CALM_CPU_MS ? this.eased + 1 : 0;
     if (this.eased >= STRAIN_OFF_WINDOWS) this.strain = false;
     if (cost > SLOW_MS) {
@@ -227,12 +244,15 @@ export class AutoQuality {
     }
     if (!raise || !this.taken.length) return false;
     this.sinceRaise = 0;
-    this.taken.pop();
+    // stupně, které s nynějším základem nic nedělají (po změně předvolby), se vrací naráz s prvním účinným
+    const shown = autoGraphics(base, this.taken, deviceRatio);
+    do this.taken.pop(); while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), shown));
+    while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), autoGraphics(base, this.taken.slice(0, -1), deviceRatio))) this.taken.pop();
     return this.changed();
   }
 
   private changed(): true {
-    this.slow = this.calm = this.ample = this.capped = 0;
+    this.slow = this.calm = this.ample = this.capped = this.steady = 0;
     this.settle = SETTLE_WINDOWS;
     return true;
   }

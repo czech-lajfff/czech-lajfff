@@ -34,7 +34,7 @@ try {
   const state = (page) => page.evaluate(() => {
     const g = window.game, count = s => window.__notices.filter(n => n.includes(s)).length;
     return { money: g.economy.money, mission: g.missions.current?.kind ?? null, permitted: g.taxi.duty.permitted, shift: g.taxi.duty.shift, bill: g.taxi.duty.bill,
-      stats: { ...g.missions.taxiStats }, changed: count('Taxi se změnilo'), interrupted: count('Uložená směna byla přerušena') };
+      stats: { ...g.missions.taxiStats }, changed: count('Ve služebním taxi teď dostáváš'), interrupted: count('Uložená směna byla přerušena') };
   });
 
   // 1. skutečná jízda s cestujícím; z uložení se odebere jen to, co stará verze neznala

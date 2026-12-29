@@ -49,9 +49,18 @@ export function townHall(k: TowerKit): void {
     for (const x of [T.x0, T.x1]) for (const z of [T.z0, T.z1]) k.box(x - Math.sign(x) * 0.35, z - Math.sign(z) * 0.35, 0.8, 0.8, 19, T.gallery - 0.9, DARK);
     k.box(mx, mz, w + 0.4, d + 0.4, T.course - 0.2, T.course + 0.15, DARK);
   }
-  // jen tři okna: k orloji jedno nad druhým, k západu úzké
-  for (const [x, z, nx, nz, y, ww, wh] of [[-0.2, T.z1, 0, 1, 31, 1.15, 3.4], [0.1, T.z1, 0, 1, 18.2, 1, 3], [T.x0, 0.4, -1, 0, 30, 0.7, 2.2], [0.3, T.z0, 0, -1, 30.5, 0.9, 2.6]])
-    if (detail) k.box(x + nx * 0.02, z + nz * 0.02, nx ? 0.16 : ww, nz ? 0.16 : ww, y, y + wh, GLASS);
+  // okna věže v kamenném ostění: k orloji dvě nad sebou, k západu a severu po jednom úzkém (radnice-vez.jpg)
+  if (detail) for (const [x, z, nx, nz, y, ww, wh] of [[-0.2, T.z1, 0, 1, 31, 1.15, 3.4], [0.1, T.z1, 0, 1, 18.2, 1, 3], [T.x0, 0.4, -1, 0, 30, 0.7, 2.2], [0.3, T.z0, 0, -1, 30.5, 0.9, 2.6]]) {
+    const yaw = Math.atan2(nx, nz);
+    const face = (u: number, w: number, y0: number, y1: number, out: number, color: string) =>
+      k.add(new THREE.PlaneGeometry(w, y1 - y0).translate(u, (y0 + y1) / 2, out).rotateY(yaw).translate(x, 0, z), color);
+    face(0, ww + 0.36, y - 0.18, y + wh + 0.18, 0.08, DARK);
+    face(0, ww, y, y + wh, 0.12, GLASS);
+    if (near) {
+      face(0, 0.08, y, y + wh, 0.15, DARK);
+      face(0, ww, y + wh * 0.48, y + wh * 0.48 + 0.08, 0.14, DARK);
+    }
+  }
   // hodiny na všech čtyřech stranách: světlé pole, tmavý ciferník se zlatým okrajem
   for (const [x, z, a] of [[T.x1, mz, Math.PI / 2], [mx, T.z1, 0], [T.x0, mz, -Math.PI / 2], [mx, T.z0, Math.PI]]) {
     const put = (g: THREE.BufferGeometry, color: string, metal = 0) => k.add(g.rotateY(a).translate(x, 0, z), color, metal);
@@ -93,8 +102,20 @@ export function townHall(k: TowerKit): void {
     k.box((T.x1 + T.cx) / 2 + 0.1, 0.08, T.cx - T.x1 + 0.35, T.cz1 - T.cz0 + 0.3, T.chapel - 0.25, T.chapel + 0.05, DARK);
     k.box((T.x1 + T.cx) / 2 + 0.1, 0.08, T.cx - T.x1 + 0.35, T.cz1 - T.cz0 + 0.3, T.chapel - 2.1, T.chapel - 1.9, DARK);
     k.box((T.x1 + T.cx) / 2 + 0.1, 0.08, T.cx - T.x1 + 0.4, T.cz1 - T.cz0 + 0.35, T.plinth - 0.2, T.plinth, DARK);
-    for (const z of [-3.4 + 0.75, 2.45]) k.window(T.cx - 0.12, z, 1, 0, T.sill, 1.15, 5.2);
-    k.window(8, T.cz1, 0, 1, T.sill, 1.2, 5.2);
+    const chapelWindow = (x: number, z: number, nx: number, nz: number, ww: number) => {
+      const wh = 5.2, yaw = Math.atan2(nx, nz);
+      k.window(x, z, nx, nz, T.sill, ww, wh, '#333a40');
+      const put = (u: number, w: number, y0: number, y1: number, out: number, color: string) =>
+        k.add(new THREE.PlaneGeometry(w, y1 - y0).translate(u, (y0 + y1) / 2, out).rotateY(yaw).translate(x, 0, z), color);
+      put(0, ww + 0.36, T.sill - 0.18, T.sill, 0.12, DARK);
+      for (const e of [-1, 1]) put(e * (ww / 2 + 0.09), 0.18, T.sill, T.sill + wh, 0.08, DARK);
+      if (near) {
+        put(0, 0.09, T.sill, T.sill + wh + ww * 0.42, 0.15, DARK);
+        put(0, ww, T.sill + wh * 0.5, T.sill + wh * 0.5 + 0.08, 0.14, DARK);
+      }
+    };
+    for (const z of [-3.4 + 0.75, 2.45]) chapelWindow(T.cx - 0.12, z, 1, 0, 1.15);
+    chapelWindow(8, T.cz1, 0, 1, 1.2);
   }
   // arkýř: pilíř, krakorec, osmiboké těleso s okny a břidlicový jehlan
   k.box(T.ox + 0.1, T.oz, 1.7, 1.9, -k.under, T.corbel, STONE);

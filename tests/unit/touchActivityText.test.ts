@@ -6,7 +6,8 @@ import { visibleButtons } from '../../src/ui/TouchControls';
 /** jména kláves, gamepadu a nevyplněné zástupky; `E` je popisek dotykového tlačítka (`\b` u háčků nestačí) */
 const KEYS = /\{Key|\{Space|kláves|mezerník|gamepad|čtverec|WASD|Square|(?<![\p{L}\p{N}])(Shift|Esc|Space|[ADSWFPQ])(?![\p{L}\p{N}])/u;
 
-const TEXTS: TKey[] = ['sled.help', 'sled.dark', 'ski.help', 'hero.hud.controls', 'hero.hud.glide', 'law.cellExercise.progress'];
+const TEXTS: TKey[] = ['sled.help', 'sled.dark', 'ski.help', 'hero.hud.controls', 'hero.hud.glide', 'law.cellExercise.progress',
+  'taxi.offer', 'taxi.offerAgreed', 'police.intersection.controls', 'waterSports.diveHelp'];
 
 afterEach(() => {
   setTouchUi(false);
@@ -35,4 +36,9 @@ describe.each(['cs', 'en'] as const)('dotykové pokyny bez kláves (%s)', lang =
 
 it('při cvičení v cele má dotyk tlačítko na rytmus a na ukončení', () => {
   expect(visibleButtons({ ctx: 'cell-exercise' })).toEqual(['beat', 'close']);
+});
+
+it('taxikář na dotyku může nabídku odmítnout tlačítkem', () => {
+  expect(visibleButtons({ ctx: 'vehicle', canDecline: true })).toContain('decline');
+  expect(visibleButtons({ ctx: 'vehicle' })).not.toContain('decline');
 });

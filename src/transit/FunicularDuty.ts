@@ -267,6 +267,8 @@ export class FunicularDuty {
   }
 
   private move(sh: Shift, dt: number): void {
+    // snímek s nulovou délkou (hrubé hodiny prohlížeče) by ze zrychlení udělal natrvalo NaN
+    if (dt <= 0) return;
     const input = this.ctx.input;
     const throttle = input.isDown('KeyW') ? 1 : 0;
     const brake = input.isDown('KeyS') ? 1 : 0;

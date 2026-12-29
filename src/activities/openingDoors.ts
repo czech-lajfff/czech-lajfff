@@ -76,8 +76,13 @@ export function offerOpeningDoor(ctx: GameCtx, rooms: Interiors, door: Door, nam
       visit = { from: { x, z, heightHint: y, heading } };
       if (status.closesAt !== null) visit.hours = { door, closesAt: status.closesAt };
     }
-    if (price && !ctx.economy.spend(price, name)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
-    rooms.enter(door.type, name, door.x, door.z, door.seed, door.footprint, visit && { visit });
+    if (price && !ctx.economy.canSpend(price)) { ctx.hud.notify(t('places.noMoney'), 'bad'); return; }
+    // Vstupné až uvnitř: při odmítnutém vstupu nebo neúspěšné přípravě scény hráč neplatí.
+    const arrival = visit || price ? {
+      ...(visit && { visit }),
+      ...(price && { afterEnter: () => { ctx.economy.spend(price, name, true); } }),
+    } : undefined;
+    rooms.enter(door.type, name, door.x, door.z, door.seed, door.footprint, arrival);
   } });
   return null;
 }

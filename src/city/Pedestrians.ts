@@ -24,12 +24,14 @@ import { pointInArea } from '../world/Terrain';
 import { isBuildingPassage } from '../world/passageRoad';
 import type { Trail } from '../world/trodden';
 import { angleDiff, mulberry32 } from '../core/util';
+import { RB_BUILD_MS } from '../core/workBudget';
 import { EDGE, WAY, ROAD_CLASSES } from '../data/roadCodec.mjs';
 import type { RoadGraph } from '../roads/RoadGraph';
 import type { Crossing, CrossingIndex } from '../roads/crossings';
 import { policeControlsCrossing, policePedestrianMayStart, type PoliceTrafficControl } from '../roads/trafficLogic';
 import { greenLeft, ctrlOffset } from '../roads/signals';
 import { GridIndex, bboxOf } from './spatial';
+import { TrackIndex } from './trackIndex';
 import { Closures, fleeFromAside, KEEP_CLEAR, MAX_WATCHING, spanAt, stepClosure, type Aside, type AsideWorld, type PathCuts } from './closures';
 import {
   SIDEWALK_ROADS, FOOT_ROADS, offsetRuns, walkerClear, walkerSpot, pedTarget, packsUmbrella, pedUmbrella, runnerHours, polyArea, squareWeight, squareLoops,
@@ -44,7 +46,7 @@ import { crowdTimeMultiplier } from './crowdTimeProfile';
 import { TourWalkers } from './TourWalkers';
 import { RainCover, type CoverTrip } from './rainCover';
 import { PedRender, type PedDraw } from './PedRender';
-import type { PeopleRenderer } from '../people/PeopleRenderer';
+import type { PeopleRenderer, PersonAppearance } from '../people/PeopleRenderer';
 import { bodyOf, distinguishNeighbours, generatePerson, raiseHood, type CrowdOrigin, type DressWeather, type PersonLook } from '../people/generator';
 import { needsRedress, outOfView, wornFor } from '../people/wardrobe';
 import { COVERS_HAIR, WET, type Occasion } from '../people/wear';
@@ -379,7 +381,7 @@ export class Pedestrians {
   private sources = new GridIndex<Source>(80);
   private segs = new GridIndex<PathSeg>(24);
   /** jízdní dráhy tramvají a autobusů (osy vozů z tras MHD); chodník podél nich se přeruší */
-  private tracks = new GridIndex<BlockSeg>(40);
+  private tracks = new TrackIndex(40);
   private built = new Set<Source>();
   private rebuildQueue: Source[] = [];
   /** zdroje v okolí hráče, jejichž trasy se ještě nepostavily (od nejvzdálenějšího, pop = nejbližší) */
@@ -1039,17 +1041,48 @@ export class Pedestrians {
     if (!this.dress) return false;
     if (this.rebuildQueue.length) { this.rebuildStep(); return false; }
     if (this.pending.length) { this.prebuild(); return false; }
+    const at = this.ctx.viewCenter ?? this.ctx.player.pos;
+    // přesun jinam uprostřed přípravy: stará dávka patří k opuštěnému místu
+    if (this.unwritten !== null && Math.hypot(at.x - this.unwrittenAt.x, at.z - this.unwrittenAt.z) > 100) this.unwritten = null;
+    if (this.unwritten !== null) return this.writeArrivals();
     // Místa v rozpočtu patří výpravám v cíli, ne těm, které zůstaly v původní čtvrti.
     this.tours.update(this.ctx, this.density > 0 ? this.dress : null, this.rain, this.closures);
     const before = this.pedSerial;
     const target = this.spawnTick(true);
-    // Odchod starých a příchod nových může dát stejný počet. Sledujeme proto přidělená čísla.
-    if (this.pedSerial !== before) this.view.write(this.peds, this.rain > 0.15, 0, this.ctx.camera.position, this.tours.visible);
     this.timer = 1.5;
     this.emptyBatches = this.pending.length || this.pedSerial !== before ? 0 : this.emptyBatches + 1;
-    if (this.pending.length || (this.peds.length < target && this.emptyBatches < 4)) return false;
-    this.emptyBatches = 0;
-    return true;
+    const done = !(this.pending.length || (this.peds.length < target && this.emptyBatches < 4));
+    if (done) this.emptyBatches = 0;
+    // Odchod starých a příchod nových může dát stejný počet. Sledujeme proto přidělená čísla.
+    if (this.pedSerial === before) return done;
+    this.unwritten = done;
+    this.unwrittenAt = { x: at.x, z: at.z };
+    return this.writeArrivals();
+  }
+
+  /** dávka příchozích čeká na zápis; hodnota = po něm je příprava hotová */
+  private unwritten: boolean | null = null;
+  private unwrittenAt = { x: 0, z: 0 };
+  private readonly readied = new WeakSet<PersonAppearance>();
+
+  /**
+   * Nové podoby (účesy) staví vykreslovač po jednotkách ms; celá dávka najednou dělala po kliknutí na Hrát dlouhé snímky.
+   * Proto po snímcích a lidé se zapíšou naráz, až je mají všichni.
+   */
+  private writeArrivals(): boolean {
+    const t0 = performance.now();
+    for (const list of [this.peds, this.tours.visible]) {
+      for (const p of list) {
+        if ((p.draw && p.draw.id >= 0) || this.readied.has(p.look)) continue;
+        if (performance.now() - t0 >= RB_BUILD_MS) return false;
+        this.view.people.prepareLook(p.look);
+        this.readied.add(p.look);
+      }
+    }
+    this.view.write(this.peds, this.rain > 0.15, 0, this.ctx.camera.position, this.tours.visible);
+    const done = this.unwritten!;
+    this.unwritten = null;
+    return done;
   }
 
   private spawnTick(arriving = false): number {
@@ -1263,6 +1296,8 @@ export class Pedestrians {
   }
 
   update(dt: number, vehicle: RoadHazard | null = null, horn = false): void {
+    // nedokončená dávka z přípravy příchodu: tenhle snímek zapíše všechny tak jako tak
+    this.unwritten = null;
     this.now += dt;
     this.groundFrame++;
     for (const [spot, until] of this.scenes) if (until <= this.now) this.scenes.delete(spot);

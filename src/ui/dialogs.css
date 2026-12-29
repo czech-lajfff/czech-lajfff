@@ -93,3 +93,10 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
 @media (orientation: portrait) and (max-width: 600px) {
   body.touch #hud:has(~ #dialog:not(.hidden)) #hud-now { visibility: hidden; }
 }
+
+/* Zvětšené písmo na úzkém nebo nízkém displeji: menší nadpis a posouvá se celý dialog, ne jen proužek pod nadpisem. */
+@media (max-width: 15em), (max-height: 14em) {
+  #dialog:not(:has(.metro-picker)) { padding: 8px 12px; overflow-y: auto; }
+  #dialog:not(:has(.metro-picker)) > h2 { font-size: min(1.5rem, 7.5vmin); margin-bottom: 4px; }
+  #dialog:not(:has(.metro-picker)) .dialog-scroll { flex: none; overflow: visible; }
+}

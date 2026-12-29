@@ -6,7 +6,7 @@ import { createWater } from '../../src/world/Environment';
 import { sampleHeight, waterLevelOf } from '../../src/world/heightfield';
 import { groundWaterSampler, SHALLOW } from '../../src/world/groundWater';
 import { readRiver } from '../../tools/lib/river-files.mjs';
-import { splitLong, streamLevel } from '../../src/world/streamLevel';
+import { bumpyEdge, hoverLevel, splitLong, STREAM_ABOVE, streamLevel } from '../../src/world/streamLevel';
 
 const base = decodeBase(readFileSync('public/data/world/base.bin')), terrain = decodeTerrain(readFileSync('public/data/terrain.bin'));
 const land = (x: number, z: number) => sampleHeight(terrain, x, z);
@@ -56,5 +56,40 @@ describe('hladina potoka ve svahu', () => {
     expect(points).toBeLessThan(2000);
     expect(high).toBeLessThan(0.5);
     expect(top - bottom).toBeGreaterThan(20);
+  });
+});
+
+describe('stojatá voda ve svahu', () => {
+  const pond = [0, 0, 40, 0, 40, 40, 0, 40], dry = () => 0;
+  it('na rovině a u mělkého okraje zůstane vodorovná', () => {
+    expect(hoverLevel(pond, 10.25, () => 10, dry)).toBeNull();
+    expect(hoverLevel(pond, 10.25, (x) => 9.5 + x / 80, dry)).toBeNull();
+  });
+  it('hladina visící nad nízkým břehem si lehne na terén, u řeky ne', () => {
+    const slope = (x: number) => 100 + x / 10;
+    const lie = hoverLevel(pond, 102.25, slope, dry);
+    expect(lie?.(20, 20)).toBeCloseTo(102 + STREAM_ABOVE);
+    expect(hoverLevel(pond, 102.25, slope, (x) => (x > 30 ? 1 : 0))).toBeNull();
+    expect(hoverLevel(pond.map((v) => v * 20), 182.25, slope, dry), 'velká plocha').toBeNull();
+  });
+  it('v datech lehne rybník ve svahu, rovný rybník ne', () => {
+    const lies = (id: number) => {
+      const a = base.water.find((w) => w.id === id)!;
+      return hoverLevel(a.p, waterLevelOf(a, terrain, false), land, dry) !== null;
+    };
+    expect(lies(1607338)).toBe(true);
+    expect(lies(55936406)).toBe(true);
+    expect(lies(14873578)).toBe(false);
+  });
+  it('hrbol pod hladinou rozdělí i krátkou hranu, rovinu ne', () => {
+    const flat = [0, 0, 12, 0, 0, 9];
+    expect(splitLong(flat, [], bumpyEdge(() => 0))).toHaveLength(1);
+    const bump = splitLong(flat, [], bumpyEdge((x, z) => Math.max(0, 1 - Math.hypot(x - 6, z) / 3)));
+    expect(bump.length).toBeGreaterThan(1);
+    const area = bump.reduce((sum, [a, b, c, d, e, f]) => sum + Math.abs((c - a) * (f - b) - (e - a) * (d - b)) / 2, 0);
+    expect(area).toBeCloseTo(54);
+    expect(splitLong(flat, [], bumpyEdge((x, z) => -Math.max(0, 1 - Math.hypot(x - 6, z) / 3))).length, 'prohlubeň').toBeGreaterThan(1);
+    // skok terénu (zeď, koryto) nesmí dělení zacyklit
+    expect(splitLong([0, 0, 40, 0, 0, 0.5], [], bumpyEdge((x) => (x > 17.3 ? 5 : 0))).length).toBeLessThan(2000);
   });
 });

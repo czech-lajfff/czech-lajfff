@@ -6,6 +6,9 @@ export class FrameLimiter {
   limit = 0;
   private due = 0;
 
+  /** další snímek nevynechat (po zakryté scéně musí být hned nový obraz) */
+  now(): void { this.due = 0; }
+
   /** má se tenhle snímek vynechat? `now` = razítko requestAnimationFrame */
   skip(now: number): boolean {
     if (!this.limit) return false;

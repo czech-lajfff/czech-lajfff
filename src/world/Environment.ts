@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AreaRec } from '../data/types';
-import { splitLong, type WaterLevel } from './streamLevel';
+import { bumpyEdge, hoverLevel, splitLong, type WaterLevel } from './streamLevel';
 import { mulberry32 } from '../core/util';
 import { CLOUD_GLSL, DEEP_CLOUD_GLSL, CLOUD_SIZE, LIT_COVER, OVERCAST_EDGE, cloudNoise, cloudThreshold } from '../city/clouds';
 import { surfaceUniforms } from './surfaceWeather';
@@ -66,7 +66,11 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
   const pieces: number[][] = [];
   for (const a of areas) {
     if (a.k !== 'water') continue;
-    const contour: THREE.Vector2[] = [], own = levelOf(a);
+    const contour: THREE.Vector2[] = [], flat = levelOf(a);
+    // ležící voda kopíruje kreslený terén; plynulá výška se od jeho trojúhelníků liší o desítky centimetrů
+    const ground = survey?.drawnHeightAt ?? survey?.floorAt;
+    const lie = river && ground && typeof flat === 'number' ? hoverLevel(a.p, flat, ground, (x, z) => river.pool(x, z)) : null;
+    const own = lie ?? flat, need = lie ? bumpyEdge(ground!) : undefined;
     for (let i = 0; i < a.p.length; i += 2) contour.push(new THREE.Vector2(a.p[i], a.p[i + 1]));
     const holes = (a.holes ?? []).map((h) => { const o: THREE.Vector2[] = []; for (let i = 0; i < h.length; i += 2) o.push(new THREE.Vector2(h[i], h[i + 1])); return o; });
     let tris: number[][];
@@ -85,7 +89,7 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
         const pool = river ? piecePool(river, pc, segs) : 0;
         if (pool || typeof own === 'number') lockWater.append(pc, pool ? river!.levels[pool] : own as number, pool ? 0 : -2, pos, foam, idx, pool, pools);
         // potok ve svahu: kusy po rozříznutí mohou mít víc než tři vrcholy
-        else for (let k = 4; k < pc.length; k += 2) for (const s of splitLong([pc[0], pc[1], pc[k - 2], pc[k - 1], pc[k], pc[k + 1]])) for (let i = 0; i < 6; i += 2) {
+        else for (let k = 4; k < pc.length; k += 2) for (const s of splitLong([pc[0], pc[1], pc[k - 2], pc[k - 1], pc[k], pc[k + 1]], [], need)) for (let i = 0; i < 6; i += 2) {
           idx.push(pos.length / 3); pos.push(s[i], own(s[i], s[i + 1]), s[i + 1]); foam.push(-2); pools.push(0);
         }
       }

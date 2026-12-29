@@ -1,7 +1,8 @@
 // Jednoduchý prostorový index v mřížce s položkami seskupenými podle klíče dlaždice (addChunk / removeChunk).
 export class GridIndex<T> {
   private cells = new Map<number, T[]>();
-  private byChunk = new Map<string, { cell: number; item: T }[]>();
+  /** zápisy dlaždice ve dvou souběžných polích: objekt na zápis by na telefonu stál megabajty (klíč buňky se nevejde do Smi) */
+  private byChunk = new Map<string, { cells: number[]; items: T[] }>();
   constructor(readonly cell: number) {}
 
   /** číselný klíč buňky (řetězcové klíče zdržovaly stavbu tras chodců) */
@@ -11,14 +12,14 @@ export class GridIndex<T> {
   add(chunk: string, item: T, x0: number, z0: number, x1 = x0, z1 = z0): void {
     const c = this.cell;
     let list = this.byChunk.get(chunk);
-    if (!list) { list = []; this.byChunk.set(chunk, list); }
+    if (!list) { list = { cells: [], items: [] }; this.byChunk.set(chunk, list); }
     for (let iz = Math.floor(z0 / c); iz <= Math.floor(z1 / c); iz++) {
       for (let ix = Math.floor(x0 / c); ix <= Math.floor(x1 / c); ix++) {
         const k = this.key(ix, iz);
         let arr = this.cells.get(k);
         if (!arr) { arr = []; this.cells.set(k, arr); }
         arr.push(item);
-        list.push({ cell: k, item });
+        list.cells.push(k); list.items.push(item);
       }
     }
   }
@@ -28,7 +29,8 @@ export class GridIndex<T> {
     if (!list) return [];
     const gone = new Set<T>();
     const touched = new Set<number>();
-    for (const { cell, item } of list) { gone.add(item); touched.add(cell); }
+    for (const item of list.items) gone.add(item);
+    for (const cell of list.cells) touched.add(cell);
     for (const k of touched) {
       const arr = this.cells.get(k);
       if (!arr) continue;
@@ -46,8 +48,12 @@ export class GridIndex<T> {
     const gone = new Set<T>();
     const touched = new Set<number>();
     for (const [chunk, list] of this.byChunk) {
-      const kept = list.filter((e) => { if (!pred(e.item)) return true; gone.add(e.item); touched.add(e.cell); return false; });
-      if (kept.length !== list.length) this.byChunk.set(chunk, kept);
+      const kept: { cells: number[]; items: T[] } = { cells: [], items: [] };
+      list.items.forEach((item, i) => {
+        if (pred(item)) { gone.add(item); touched.add(list.cells[i]); }
+        else { kept.cells.push(list.cells[i]); kept.items.push(item); }
+      });
+      if (kept.items.length !== list.items.length) this.byChunk.set(chunk, kept);
     }
     for (const k of touched) {
       const arr = this.cells.get(k);

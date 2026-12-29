@@ -145,8 +145,8 @@ const hub = await ev(() => window.game.transitSys.nightStops.find((n) => n.name 
 await goto(hub.x + 3, hub.z + 3);
 const nt = await ev(async () => {
   const g = window.game;
-  const deadline = performance.now() + 60_000;
-  while (performance.now() < deadline) {
+  const deadline = g.simTime + 60;
+  while (g.simTime < deadline) {
     const car = g.transitSys.cars.find((c) => c.kind === 'tram' && c.line.route.night && c.dwell > 3 && c.stoppedAt < c.line.variant.stops.length - 2);
     if (car) { g.player.spawn(car.mesh.position.x, car.mesh.position.z); g.transitSys.board(car); return car.line.route.short; }
     await g.waitSim(0.05);

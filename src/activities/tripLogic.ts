@@ -90,6 +90,46 @@ export function bridgeCrossing(prev: BridgePoint | null, pos: BridgePoint, dt: n
 
 interface RideStop { name: string; x: number; z: number }
 
+export interface TripTransitLine {
+  kind: string;
+  short: string;
+  headsign: string;
+  night?: boolean;
+  stops: readonly RideStop[];
+  active?: boolean;
+}
+
+export interface TripTramInfo {
+  lines: string[];
+  headsigns: string[];
+  /** Seskupení linek podle konečné, aby telefon zobrazil všechny směry přehledně. */
+  groups: { headsign: string; lines: string[] }[];
+}
+
+/** Tramvajové linky a směry ze skutečného jízdního řádu, které jedou z Malostranského náměstí na Újezd. */
+export function tripTramServices(lines: readonly TripTransitLine[]): TripTramInfo | null {
+  const matches = lines.filter((line) => line.kind === 'tram' && line.stops.some((from, i) =>
+    from.name === 'Malostranské náměstí' && rideGoal('tram', line.stops, i) === 'tram'));
+  if (!matches.length) return null;
+  const active = matches.filter((line) => line.active);
+  const chosen = active.length ? active : matches.some((line) => !line.night) ? matches.filter((line) => !line.night) : matches;
+  const sorted = [...chosen].sort((a, b) => (Number(a.short) || Infinity) - (Number(b.short) || Infinity) || a.short.localeCompare(b.short));
+  const numbers: string[] = [];
+  const headsigns: string[] = [];
+  const byHeadsign = new Map<string, string[]>();
+  for (const line of sorted) {
+    if (line.short && !numbers.includes(line.short)) numbers.push(line.short);
+    if (line.headsign && !headsigns.includes(line.headsign)) headsigns.push(line.headsign);
+    if (line.short && line.headsign) {
+      const list = byHeadsign.get(line.headsign);
+      if (list) { if (!list.includes(line.short)) list.push(line.short); }
+      else byHeadsign.set(line.headsign, [line.short]);
+    }
+  }
+  const groups = [...byHeadsign.entries()].map(([headsign, list]) => ({ headsign, lines: list }));
+  return numbers.length ? { lines: numbers, headsigns, groups } : null;
+}
+
 /** Výlet uznává trasu mezi skutečnými zastávkami téhož spoje, ne výstup v jejich okolí. */
 export function rideStep(kind: string, from?: RideStop, to?: RideStop): TripStepId | null {
   if (!from || !to) return null;

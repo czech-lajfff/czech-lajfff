@@ -916,7 +916,7 @@ export class Collision {
   railDeckArea?: readonly [number, number, number, number];
   /** Small independent sports surfaces (e.g. a waterside board) compose with the existing ramp callback. */
   readonly sportSurfaces: ((x: number, z: number) => number | undefined)[] = [];
-  groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore, rise?: number) {
+  groundAt(x: number, z: number, yHint = Infinity, out = { y: 0, water: false, bridge: false, level: 0 }, bore?: Bore, rise?: number, noDeck?: boolean) {
     const contact = bore?.contact(x, z, 0);
     if (contact && !contact.hit) return groundResult(out, contact.y);
     let y = this.streetTerrain(x,z);
@@ -955,7 +955,8 @@ export class Collision {
     if (this.nearRail(x, z)) for (const at of this.railDecks) { const d = at(x, z); if (d && d.y > rail && (d.soffit === undefined || d.y <= yHint + RAIL_STEP)) rail = d.y; }
     if (rail > y) return groundResult(out, rail);
     const deck = this.bridges.deckAt(x, z);
-    if (deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
+    // `noDeck`: chodec, který jde pod mostem po vypsané pěšině (Player)
+    if (!noDeck && deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
     if (this.castleStairs && this.castleStairTiles.size) {
       const floor = castlePath.floorAt(this.castleStairs, x, z, this.castleStairTiles.values());
       if (floor !== undefined) return groundResult(out, floor);

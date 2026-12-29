@@ -65,18 +65,20 @@ describe('pedLogic vehicleBlocksCrossing', () => {
 
 it('slabý stroj drží změřenou výšku chodce, jen dokud se nepohne, nikdo ji nepřepíše a neuplyne pár snímků', () => {
   const ped = { id: 0, x: 0, y: 2, z: 0, gx: 0, gy: 2, gz: 0 };
-  expect(groundHolds(ped, 0.2, 0, 1)).toBe(true);
-  expect(groundHolds(ped, 0.3, 0, 1)).toBe(false);
+  expect(groundHolds(ped, 0.1, 0, 1)).toBe(true);
+  expect(groundHolds(ped, 0.15, 0, 1)).toBe(false);
   expect(groundHolds(ped, 0, 0, 15)).toBe(false);
   expect(groundHolds({ ...ped, y: 3 }, 0, 0, 1)).toBe(false);
   expect(groundHolds({ id: 0, x: 0, y: 2, z: 0 }, 0, 0, 1)).toBe(false);
 });
 
-it('na schodech se výška měří vždy, zblízka také, dál a na mostě jen po kratším popojití', () => {
+it('na schodech se výška měří vždy, zblízka také, jinak po popojití, na slabém stroji delším', () => {
   const ped = { id: 1, x: 0, y: 2, z: 0, gx: 0, gy: 2, gz: 0 };
   const must = (x: number, bridge: boolean, steps: boolean, near: boolean, weak = false) => mustMeasure(ped, x, 0, 1, bridge, steps, near, weak);
   expect([must(0, false, true, false), must(0, false, false, true), must(0, false, false, true, true), must(0, true, false, true, true)]).toEqual([true, true, false, true]);
-  expect([must(0.2, false, false, false), must(0.2, true, false, false), must(0.1, true, false, false)]).toEqual([false, true, false]);
+  expect([must(0.2, false, false, false), must(0.1, false, false, false), must(0.1, true, false, false)]).toEqual([true, false, false]);
+  // slabý stroj popojde dál, na mostě ne
+  expect([must(0.2, false, false, false, true), must(0.3, false, false, false, true), must(0.2, true, false, false, true)]).toEqual([false, true, true]);
 });
 
 it('výška zblízka se měří v každém snímku, od 12 m od kamery ne', () => {

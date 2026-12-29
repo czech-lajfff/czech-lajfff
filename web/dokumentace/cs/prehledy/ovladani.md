@@ -1,6 +1,6 @@
 ---
 titulek: Ovládání
-popis: Přehled kláves, myši, dotyku a gamepadu.
+popis: Přehled kláves, myši, dotyku a gamepadu pro chůzi, jízdu, dopravu i let.
 druh: přehled
 adresa: ovladani
 overeno: 2026-12-28

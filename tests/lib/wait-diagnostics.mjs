@@ -7,7 +7,8 @@ export function beginWait(seconds) {
   return g.simTime;
 }
 
-// Na pomalém stroji se dav peče minuty: čekat, dokud přibývá, a skončit, až se `stallMs` nic nezmění.
+// Na pomalém stroji se dav peče minuty: čekat, dokud přibývá, a skončit, až se `stallMs` a aspoň
+// 30 snímků nic nezmění (stroj, který za tu dobu skoro nekreslil, ještě nestojí).
 // Běží ve stránce. První vzorek patří do stejného časového limitu jako čekání na dokončení fronty.
 export function crowdSettled(stallMs) {
   const g = window.game;
@@ -15,8 +16,10 @@ export function crowdSettled(stallMs) {
   if (g.attractions.newYear.crowdsBuilt) return 'built';
   const crowd = g.attractions.newYear.crowd, now = performance.now();
   const key = crowd ? `${crowd.queue.length}/${crowd.variant.size}` : '';
-  if (window.__crowdProgress?.key !== key) window.__crowdProgress = { key, at: now };
-  return now - window.__crowdProgress.at > stallMs ? 'stalled' : false;
+  const frame = g.renderer.info.render.frame;
+  if (window.__crowdProgress?.key !== key) window.__crowdProgress = { key, at: now, frame };
+  const last = window.__crowdProgress;
+  return now - last.at > stallMs && frame - last.frame >= 30 ? 'stalled' : false;
 }
 
 export function waitState(includeCrowd) {

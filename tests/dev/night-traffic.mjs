@@ -57,12 +57,14 @@ const measure = () => ev(async () => {
   const g = window.game, nt = g.roads.nightTraffic, pts = nt.points;
   const frames = (n) => new Promise((r) => { const f = () => (--n ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); });
   await frames(3);
-  let drawn = 0;
-  const orig = pts.onAfterRender, f0 = g.renderer.info.render.frame;
+  let drawn = 0, rendered = 0;
+  // jmenovatel jsou vykreslení hlavní scény: info.render.frame roste i s pomocnými průchody (mapa světla lamp)
+  const orig = pts.onAfterRender, before = g.scene.onBeforeRender;
   pts.onAfterRender = () => { drawn++; };
+  g.scene.onBeforeRender = (...args) => { rendered++; before.apply(g.scene, args); };
   await frames(4);
   pts.onAfterRender = orig;
-  const rendered = g.renderer.info.render.frame - f0;
+  g.scene.onBeforeRender = before;
   return { on: pts.visible, calls: g.renderer.info.render.calls, layerCalls: drawn / Math.max(1, rendered), avgMs: nt.perf.avgMs, maxMs: nt.perf.maxMs, selected: nt.perf.selected, refreshMs: nt.perf.refreshMs };
 });
 

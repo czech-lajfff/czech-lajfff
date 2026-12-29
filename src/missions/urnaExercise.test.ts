@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { GameCtx } from '../core/ctx';
+import type { Interiors } from '../interiors/Interiors';
+import { UrnaExerciseJob } from './UrnaExerciseJob';
 import {
   acceptUrnaExercise,
   advanceUrnaExercise,
@@ -66,5 +69,47 @@ describe('fiktivní cvičení URNA', () => {
       checkUrnaExerciseRoom(checkUrnaExerciseRoom(active, 'roomA'), 'roomB'), true,
     )), true);
     expect(cancelUrnaExercise(done)).toBe(done);
+  });
+
+  it('odmítne start při obsazeném interiéru, zotaví se z neúspěšného vstupu a opustí zrušený vstup', () => {
+    const enter = vi.fn();
+    const exit = vi.fn(() => Promise.resolve());
+    const interiors = {
+      busy: true,
+      current: null as { type: string } | null,
+      custom: new Map<string, unknown>(),
+      enter,
+    };
+    const ctx = {
+      gameMode: 'sports',
+      canTravel: true,
+      outdoors: true,
+      player: { pos: { x: 0, z: 0 }, heading: 0, mode: 'foot', swimming: false, skating: false, godMode: false },
+      hud: { notify: vi.fn(), dialog: vi.fn() },
+    } as unknown as GameCtx;
+    const job = new UrnaExerciseJob(ctx, interiors as unknown as Interiors, { busy: () => false, closePhone: vi.fn() });
+    const internals = job as unknown as { accept(): boolean; exitInterior: (() => Promise<void>) | null };
+
+    expect(internals.accept()).toBe(false);
+    expect(enter).not.toHaveBeenCalled();
+    expect(job.active).toBe(false);
+
+    interiors.busy = false;
+    expect(internals.accept()).toBe(true);
+    expect(job.state.phase).toBe('inside');
+    expect(interiors.custom.has('urna-training')).toBe(true);
+    job.update(1);
+    expect(job.state.phase).toBe('idle');
+    expect(interiors.custom.has('urna-training')).toBe(false);
+
+    interiors.busy = false;
+    expect(internals.accept()).toBe(true);
+    interiors.busy = true;
+    internals.exitInterior = exit;
+    job.cancel();
+    expect(job.state.phase).toBe('idle');
+    interiors.current = { type: 'urna-training' };
+    job.update(0.1);
+    expect(exit).toHaveBeenCalledOnce();
   });
 });

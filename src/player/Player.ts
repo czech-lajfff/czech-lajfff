@@ -1,4 +1,5 @@
 import { buoyancy, floatDepth, MIN_SWIM_SPEED, reachableBank, RIVER_CURRENT_SPEED, swimDrain } from './swim';
+import { onUnderPath } from '../world/underPaths';
 import { riverFlow } from '../world/waterDetail';
 import type { Bore, TunnelContact } from '../roads/tunnels';
 import { walkSpeed, staminaCap, recovery, yawnPose } from './fatigue';
@@ -96,6 +97,10 @@ export class Player {
   private grip: Grip | null = null;
   private climbFrom = new THREE.Vector3();
   onGround = true;
+  /** na pěšině pod mostem: true = přišel po zemi, desky nad ní ho nezvednou; undefined = mimo pěšiny */
+  private underDeck?: boolean;
+  /** kde pěšinu viděl naposled: prkno a kolo hýbou hráčem mimo `update` */
+  private underAt = new THREE.Vector3();
   swimming = false;
   /** hloubka vody při brodění u břehu (m), jinak 0 */
   wading = 0;
@@ -199,6 +204,7 @@ export class Player {
     const g = this.collision.groundAt(x, z, heightHint, undefined, bore);
     this.swimming = g.water;
     this.leftBridge = g.bridge;
+    this.underDeck = undefined;
     this.onGround = !g.water;
     if (g.water) this.waterLevel = g.level;
     this.pos.set(x, g.water ? Math.max(g.y, g.level - floatDepth) : g.y + 0.05, z);
@@ -481,7 +487,16 @@ export class Player {
     }
     let ny = this.pos.y + this.vel.y * dt;
     const hint = this.swimming ? this.waterLevel + 0.1 : this.pos.y;
-    let g = contact ? { y: contact.y, water: false, bridge: false, level: contact.y } : this.collision.groundAt(nx, nz, hint);
+    if (!onUnderPath(nx, nz) || this.underAt.distanceToSquared(this.pos) > 1) this.underDeck = undefined;
+    if (onUnderPath(nx, nz)) {
+      this.underAt.copy(this.pos);
+      if (this.underDeck === undefined) {
+        const here = this.collision.groundAt(this.pos.x, this.pos.z, this.pos.y);
+        this.underDeck = !(here.bridge && this.pos.y > here.y - 0.2);
+      }
+    }
+    const ground = (x: number, z: number, bore?: Bore) => this.collision.groundAt(x, z, hint, undefined, bore, undefined, this.underDeck);
+    let g = contact ? { y: contact.y, water: false, bridge: false, level: contact.y } : ground(nx, nz);
     // Při rychlém vodorovném letu může šikmý IPR/OSM střešní trojúhelník stoupnout o víc než yHint+0,12.
     // Zachyť jeho přesnou výšku, pokud svislá dráha skutečně protne plochu shora; jinak by hráč propadl pod střechu.
     if (this.heroTrial && !this.swimming && !this.onGround && this.vel.y <= 0) {
@@ -495,13 +510,13 @@ export class Player {
     const blocked = !this.swimming && g.y > this.pos.y + 0.65;
     if (blocked) {
       const px = this.pos.x, pz = this.pos.z, dx = nx - px, dz = nz - pz, e = 0.15;
-      const hx = this.collision.groundAt(nx + e, nz, hint).y - this.collision.groundAt(nx - e, nz, hint).y;
-      const hz = this.collision.groundAt(nx, nz + e, hint).y - this.collision.groundAt(nx, nz - e, hint).y;
+      const hx = ground(nx + e, nz).y - ground(nx - e, nz).y;
+      const hz = ground(nx, nz + e).y - ground(nx, nz - e).y;
       const up = dx * hx + dz * hz, n2 = hx * hx + hz * hz;
       if (up > 0 && n2 > 1e-9) {
         const moved = this.moveHorizontal(px + dx - hx * up / n2, pz + dz - hz * up / n2);
         nx = moved.x; nz = moved.z; contact = moved.contact;
-        g = contact ? { y: contact.y, water: false, bridge: false, level: contact.y } : this.collision.groundAt(nx, nz, hint);
+        g = contact ? { y: contact.y, water: false, bridge: false, level: contact.y } : ground(nx, nz);
       }
     }
     if ((blocked && (g.y > this.pos.y + 0.65 || Math.hypot(nx - this.pos.x, nz - this.pos.z) < 1e-9)) ||
@@ -509,7 +524,7 @@ export class Player {
       nx = this.pos.x; nz = this.pos.z;
       this.bore = previousBore;
       contact = this.bore?.contact(nx, nz, 0.35);
-      g = this.collision.groundAt(nx, nz, hint, undefined, this.bore);
+      g = ground(nx, nz, this.bore);
     }
     if (ny > this.pos.y) {
       // Nad tunelem mohou na stejných souřadnicích ležet povrchové stavby.

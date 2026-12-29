@@ -1209,8 +1209,9 @@ const tmpG = new Color();
 // Jen vysoké křídlo Staroměstské tržnice, ne hala ani náhradní obrys bez kót.
 const pavlovaPlaster = new Color('#b49f8c');
 const marketFront = (b: { id: number; h: number }) => b.id === 8264119 && b.h > 20;
+// Klementinum (3366616) má stejný okr jako jeho modelované průčelí, aby z dálky neměnilo odstín.
 // Muzeum na Letné má hnědočervené režné zdivo. OSM firebrick je výrazně sytější.
-const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e']]);
+const HOUSE_COLOURS = new Map([[25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096']]);
 
 /** společná pravidla vzhledu pro LOD0 i LOD1 (aby barvy při přechodu neskákaly) */
 export function buildingStyle(b: { id: number; h: number; rise?: number; roofColour?: RoofColour; p: ArrayLike<number>; c?: string; rc?: string; rm?: string; built?: string; roof?: string; t?: string; name?: string; holes?: ArrayLike<unknown> }, area = Math.abs(ringArea(b.p))) {
@@ -3132,7 +3133,8 @@ export function lodWallPlan<T extends { b: LodBuilding; base: number; tx: number
  * s `wings` křídla s vlastními hřebeny, jinak plochý vršek v půli výšky střechy, aby přechod z detailu tolik neposkočil.
  */
 export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: number; tz: number }[], height?: HeightFn, pitched = false,
-  ipr?: ReadonlyMap<number, PlacedBuilding>, neighbours?: ReadonlyMap<number, LodBuilding['p']>, wings = false, around = list): GeoArrays | null {
+  ipr?: ReadonlyMap<number, PlacedBuilding>, neighbours?: ReadonlyMap<number, LodBuilding['p']>, wings = false, around = list,
+  shared?: ReturnType<typeof lodWallPlan<(typeof list)[number]>>): GeoArrays | null {
   const paired = ipr && [...ipr.values()].some(p => p.iprRoof?.internalEdge !== undefined && sharedPanels(p.rec.id));
   const seams = ipr?.size && neighbours
     ? restoreIprLodSeams(list.map(({ b }) => b), neighbours, new Map([...ipr].map(([id, { rec }]) => [id, rec])))
@@ -3145,7 +3147,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
     if (!found) shapes.set(b, found = lodShape(b, base, pitched, seams, wings));
     return found;
   };
-  const { gone, cutsAt } = lodWallPlan(around, height, pitched, ipr, seams, wings, shape);
+  const { gone, cutsAt } = shared ?? lodWallPlan(around, height, pitched, ipr, seams, wings, shape);
   for (const item of list) {
     if (gone.has(item)) continue;
     const { b, base, tx, tz } = item, cuts = cutsAt.get(item), replacement = ipr?.get(b.id);
@@ -3280,7 +3282,9 @@ export function buildLodQuadrants<T extends { b: LodBuilding; base: number; tx: 
     const q = Number((x0 + x1) / 2 >= midX) + 2 * Number((z0 + z1) / 2 >= midZ);
     quads[q].push(item);
   }
-  return quads.map(q => q.length ? buildLodGeometry(q, undefined, false, undefined, undefined, false, list) : null);
+  // rozvrh stěn závisí jen na celém seznamu: spočítá se jednou pro všechny kvadranty
+  const plan = lodWallPlan(list);
+  return quads.map(q => q.length ? buildLodGeometry(q, undefined, false, undefined, undefined, false, list, plan) : null);
 }
 
 /** LOD2 (≥ 120 m²) a LOD3 (≥ 400 m²): minimální plocha obrysu budovy, která se ještě kreslí */

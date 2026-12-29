@@ -26,9 +26,13 @@ const STEP = 0.25, SHIFT_MAX = 9;
 /** označník se smí posunout podél nástupiště nejvýš o tolik m */
 const STOP_ALONG = 14;
 
-/** úsek koleje, polovina průjezdného profilu na něm a zda vede po mostě (null = osa GTFS to neříká) */
-interface TrackSeg { ax: number; az: number; bx: number; bz: number; half: number; bridge: boolean | null }
-type Cells = Map<number, TrackSeg[]>;
+/**
+ * Úseky kolejí v jednom poli čísel (objekt s pěti desetinnými poli zabral několikanásobek): po šesti ax, az, bx, bz,
+ * polovina průjezdného profilu a zda vede po mostě (1 / 0, -1 = osa GTFS to neříká). Buňky mřížky drží pořadí prvního čísla.
+ */
+interface Cells { seg: Float64Array; at: Map<number, number[]> }
+const HALF = 4, BRIDGE = 5;
+const level = (bridge?: boolean): number | undefined => bridge === undefined ? undefined : +bridge;
 const cellKey = (ix: number, iz: number) => (ix + 32768) * 65536 + iz + 32768;
 
 /** poloměr označníku zastávky (m) */
@@ -37,7 +41,7 @@ export const STOP_POLE_R = 0.15;
 export interface Spot { x: number; z: number }
 
 /** rozdělí osu koleje na úseky s rozšířením v oblouku a zařadí je do mřížky */
-function addTrack(cells: Cells, p: ArrayLike<number>, bridge: boolean | null, seen?: Set<string>): void {
+function addTrack(out: number[], cells: Map<number, number[]>, p: ArrayLike<number>, bridge: boolean | null, seen?: Set<string>): void {
   const n = p.length / 2;
   if (n < 2) return;
   const cum = new Float64Array(n), turn = new Float64Array(n);
@@ -61,7 +65,8 @@ function addTrack(cells: Cells, p: ArrayLike<number>, bridge: boolean | null, se
     let bend = 0;
     for (let k = i - 1; k >= 0 && cum[i - 1] - cum[k] <= BEND; k--) bend += turn[k];
     for (let k = i; k < n && cum[k] - cum[i] <= BEND; k++) bend += turn[k];
-    const s: TrackSeg = { ax, az, bx, bz, bridge, half: TRAM_HALF + TRAM_MARGIN + Math.min(SWEEP_MAX, SWEEP * bend / (len + 2 * BEND)) };
+    const s = out.length;
+    out.push(ax, az, bx, bz, TRAM_HALF + TRAM_MARGIN + Math.min(SWEEP_MAX, SWEEP * bend / (len + 2 * BEND)), bridge === null ? -1 : +bridge);
     const x0 = Math.floor((Math.min(ax, bx) - REACH) / CELL), x1 = Math.floor((Math.max(ax, bx) + REACH) / CELL);
     const z0 = Math.floor((Math.min(az, bz) - REACH) / CELL), z1 = Math.floor((Math.max(az, bz) + REACH) / CELL);
     for (let ix = x0; ix <= x1; ix++) for (let iz = z0; iz <= z1; iz++) {
@@ -86,18 +91,18 @@ function steps(max: number, along: number): readonly [number, number][] {
 
 type Along = readonly [number, number];
 /** vede kolej do 45° (cos = cosinus krajního úhlu) od směru along? Trasa, která koleje kříží, není v průjezdu, ale na přechodu přes něj. */
-function parallel(s: TrackSeg, along?: Along, cos = Math.SQRT1_2): boolean {
+function parallel(seg: Float64Array, s: number, along?: Along, cos = Math.SQRT1_2): boolean {
   if (!along) return true;
-  const dx = s.bx - s.ax, dz = s.bz - s.az;
+  const dx = seg[s + 2] - seg[s], dz = seg[s + 3] - seg[s + 1];
   return Math.abs(dx * along[0] + dz * along[1]) > cos * Math.hypot(dx, dz);
 }
 
 const at = { x: 0, z: 0 };
 /** vzdálenost bodu od úseku, nejbližší bod do `at` */
-function distTo(s: TrackSeg, x: number, z: number): number {
-  const dx = s.bx - s.ax, dz = s.bz - s.az;
-  const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz)));
-  at.x = s.ax + dx * t; at.z = s.az + dz * t;
+function distTo(seg: Float64Array, s: number, x: number, z: number): number {
+  const ax = seg[s], az = seg[s + 1], dx = seg[s + 2] - ax, dz = seg[s + 3] - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+  at.x = ax + dx * t; at.z = az + dz * t;
   return Math.hypot(x - at.x, z - at.z);
 }
 
@@ -114,20 +119,22 @@ export function tramTileKeys(shapes: Iterable<ArrayLike<number>>, tile = 500): s
 }
 
 export class TramClearance {
-  private readonly lines: Cells = new Map();
+  private readonly lines: Cells;
   /** koleje z OSM po načtených dlaždicích */
   private readonly rails = new Map<string, Cells>();
 
   /** osy linek tramvají z GTFS (bez posunu na kolej) */
   constructor(shapes: Iterable<ArrayLike<number>>, private readonly tile = 500) {
     const seen = new Set<string>();
-    for (const p of shapes) addTrack(this.lines, offsetPolyline(p, TRACK_OFFSET), null, seen);
+    const out: number[] = [], cells = new Map<number, number[]>();
+    for (const p of shapes) addTrack(out, cells, offsetPolyline(p, TRACK_OFFSET), null, seen);
+    this.lines = { seg: new Float64Array(out), at: cells };
   }
 
   addTile(key: string, rails: readonly RailRec[]): void {
-    const cells: Cells = new Map();
-    for (const r of rails) if (r.t === 'tram' && !r.tunnel) addTrack(cells, r.p, !!r.bridge);
-    this.rails.set(key, cells);
+    const out: number[] = [], cells = new Map<number, number[]>();
+    for (const r of rails) if (r.t === 'tram' && !r.tunnel) addTrack(out, cells, r.p, !!r.bridge);
+    this.rails.set(key, { seg: new Float64Array(out), at: cells });
   }
 
   removeTile(key: string): void { this.rails.delete(key); }
@@ -139,11 +146,13 @@ export class TramClearance {
   blocked(x: number, z: number, r: number, bridge?: boolean, reach = REACH): boolean {
     const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     let hit = false;
-    this.eachRails(x, z, (cells) => {
-      if (!hit) for (const s of cells.get(k) ?? []) if ((bridge === undefined || s.bridge === bridge) && distTo(s, x, z) < s.half + r) { hit = true; break; }
+    const b = level(bridge);
+    this.eachRails(x, z, ({ seg, at: cells }) => {
+      if (!hit) for (const s of cells.get(k) ?? []) if ((b === undefined || seg[s + BRIDGE] === b) && distTo(seg, s, x, z) < seg[s + HALF] + r) { hit = true; break; }
     }, reach);
     if (hit) return true;
-    for (const s of this.lines.get(k) ?? []) if (distTo(s, x, z) < s.half + r && !this.replaced(s, at.x, at.z)) return true;
+    const lines = this.lines.seg;
+    for (const s of this.lines.at.get(k) ?? []) if (distTo(lines, s, x, z) < lines[s + HALF] + r && !this.replaced(s, at.x, at.z)) return true;
     return false;
   }
 
@@ -151,7 +160,8 @@ export class TramClearance {
   railDistance(x: number, z: number, bridge?: boolean, along?: Along, cos?: number): number {
     const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     let best = REACH;
-    this.eachRails(x, z, (cells) => { for (const s of cells.get(k) ?? []) if ((bridge === undefined || s.bridge === bridge) && parallel(s, along, cos)) best = Math.min(best, distTo(s, x, z)); });
+    const b = level(bridge);
+    this.eachRails(x, z, ({ seg, at: cells }) => { for (const s of cells.get(k) ?? []) if ((b === undefined || seg[s + BRIDGE] === b) && parallel(seg, s, along, cos)) best = Math.min(best, distTo(seg, s, x, z)); });
     return best < REACH ? best : Infinity;
   }
 
@@ -159,10 +169,10 @@ export class TramClearance {
   between(x: number, z: number, along?: Along): boolean {
     const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), sides: { nx: number; nz: number }[] = [];
     let hit = false;
-    this.eachRails(x, z, (cells) => {
+    this.eachRails(x, z, ({ seg, at: cells }) => {
       if (!hit) for (const s of cells.get(k) ?? []) {
-        const d = distTo(s, x, z);
-        if (d > BETWEEN || d < 0.01 || !parallel(s, along)) continue;
+        const d = distTo(seg, s, x, z);
+        if (d > BETWEEN || d < 0.01 || !parallel(seg, s, along)) continue;
         const nx = (at.x - x) / d, nz = (at.z - z) / d;
         if (sides.some((q) => q.nx * nx + q.nz * nz < -0.9)) { hit = true; break; }
         sides.push({ nx, nz });
@@ -221,12 +231,12 @@ export class TramClearance {
   private away(x: number, z: number): Spot & { d: number } {
     const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     let best = Infinity, dx = 1, dz = 0;
-    const look = (cells: Cells) => {
+    const look = ({ seg, at: cells }: Cells) => {
       for (const s of cells.get(k) ?? []) {
-        const d = distTo(s, x, z);
+        const d = distTo(seg, s, x, z);
         if (d >= best) continue;
         best = d;
-        const l = Math.hypot(s.bx - s.ax, s.bz - s.az), nx = -(s.bz - s.az) / l, nz = (s.bx - s.ax) / l;
+        const sx = seg[s + 2] - seg[s], sz = seg[s + 3] - seg[s + 1], l = Math.hypot(sx, sz), nx = -sz / l, nz = sx / l;
         const side = (x - at.x) * nx + (z - at.z) * nz < 0 ? -1 : 1;
         dx = nx * side; dz = nz * side;
       }
@@ -237,13 +247,15 @@ export class TramClearance {
   }
 
   /** má osa GTFS v bodě rovnoběžnou kolej z OSM, po které vůz opravdu jede? */
-  private replaced(s: TrackSeg, x: number, z: number): boolean {
-    const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), l = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  private replaced(s: number, x: number, z: number): boolean {
+    const line = this.lines.seg, sx = line[s + 2] - line[s], sz = line[s + 3] - line[s + 1];
+    const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), l = Math.hypot(sx, sz);
     let found = false;
-    this.eachRails(x, z, (cells) => {
+    this.eachRails(x, z, ({ seg, at: cells }) => {
       if (!found) for (const o of cells.get(k) ?? []) {
-        const cos = Math.abs((o.bx - o.ax) * (s.bx - s.ax) + (o.bz - o.az) * (s.bz - s.az)) / (l * Math.hypot(o.bx - o.ax, o.bz - o.az));
-        if (cos >= PARALLEL && distTo(o, x, z) <= ALIGN) { found = true; break; }
+        const ox = seg[o + 2] - seg[o], oz = seg[o + 3] - seg[o + 1];
+        const cos = Math.abs(ox * sx + oz * sz) / (l * Math.hypot(ox, oz));
+        if (cos >= PARALLEL && distTo(seg, o, x, z) <= ALIGN) { found = true; break; }
       }
     });
     return found;

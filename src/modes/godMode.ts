@@ -46,7 +46,6 @@ export class GodMode {
 
   constructor(private g: Game) {
     this.characters = new GodCharacters(g);
-    onLanguageChange.push(() => { if (this.panel.open) this.open(true); });
   }
 
   switchSession(started: boolean): void {

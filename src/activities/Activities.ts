@@ -66,7 +66,11 @@ export class PhotoPass {
     if (this.ctx.outdoors && this.handlers.some((h) => h(camera))) return;
     const interiorId = this.ctx.outdoors ? null : this.interiorSubject?.(camera);
     const subject = this.ctx.outdoors ? best?.lm : LANDMARKS.find((lm) => lm.id === interiorId);
-    if (!subject || !isGameplayTarget(subject)) { hud.notify(t('photo.nothing'), 'info'); return; }
+    if (!subject || !isGameplayTarget(subject)) {
+      // Pod orlojem se míří těsně vedle: místo „žádný cíl“ se poradí, kam foťák otočit.
+      const hint = this.ctx.outdoors && !this.taken.has('orloj') ? this.nearOrlojHint(camera) : null;
+      hud.notify(t(hint ? `photo.orloj.${hint}` : 'photo.nothing'), 'info'); return;
+    }
     if (this.taken.has(subject.id)) { hud.notify(t('photo.already', { name: subject.name }), 'info'); return; }
     if (subject.id === 'orloj' && this.ctx.outdoors) {
       const model = this.landmarks?.placed.get('orloj');
@@ -79,6 +83,13 @@ export class PhotoPass {
     economy.earn(subject.photo ?? 100, t('photo.earn', { name: subject.name }));
     hud.notify(`📸 ${subject.name} · ${this.taken.size}/${LANDMARKS.filter(isGameplayTarget).length}`, 'good', 5000);
     audio.coin();
+  }
+
+  private nearOrlojHint(camera: THREE.PerspectiveCamera) {
+    const model = this.landmarks?.placed.get('orloj');
+    if (!model) return null;
+    const [x, z] = model.site.c;
+    return Math.hypot(camera.position.x - x, camera.position.z - z) < 30 ? orlojPhotoHint(camera, model) : null;
   }
 }
 

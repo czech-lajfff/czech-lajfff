@@ -136,7 +136,7 @@ try {
         bodyGeo: size(t.bodyGeo),
         busGeos: size(t.busGeos),
         lineOn: size(t.lineOn),
-        railSeen: size(t.railSeen),
+        railSeen: t.railSeen.reduce((n, columns) => n + columns.size, 0),
         signCells: size(t.signs.cells),
         stopPieces: len(t.stopProps.pieces),
         statics: t.statics.children.length,

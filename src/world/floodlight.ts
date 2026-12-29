@@ -10,6 +10,7 @@ import { FRAME } from './castle/castlePlan';
 import { BARE_WALL } from './castle/castleFacade';
 import { PASSAGE_PLASTER, passageGLSL } from './passageShape';
 import { FENCE_BLUE, FENCE_GLASS } from './fencePaint';
+import { LIT_GLOBE, LIT_HALL, LIT_SHOP } from './nightGlass';
 import { THEATRE_NIGHT_GLSL } from './theatreNightProfile';
 import { FLOODLIT, type FloodZone } from '../data/floodlit';
 
@@ -381,6 +382,10 @@ uniform vec4 uFloodHackA; uniform vec2 uFloodHackB; uniform float uFloodHackOn;$
   if (all(lessThan(abs(vColor.rgb - ${fenceBlue}), vec3(0.0006)))) { coat = 0.25; diffuseColor.rgb = nightPaint(diffuseColor.rgb, uFloodNight); }
   // sklo luceren na téže mříži
   if (all(lessThan(abs(vColor.rgb - ${key(FENCE_GLASS)}), vec3(0.0006)))) { coat = 0.0; totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * (1.5 * uFloodNight); }
+  // rozsvícené výlohy a vchod, sály v patře a koule u vchodu (nightGlass.ts)
+  if (all(lessThan(abs(vColor.rgb - ${key(LIT_SHOP)}), vec3(0.0006)))) { coat = 0.0; totalEmissiveRadiance += vec3(1.0, 0.58, 0.22) * (0.42 * uFloodNight); }
+  if (all(lessThan(abs(vColor.rgb - ${key(LIT_HALL)}), vec3(0.0006)))) { coat = 0.0; totalEmissiveRadiance += vec3(1.0, 0.54, 0.2) * (0.24 * uFloodNight); }
+  if (all(lessThan(abs(vColor.rgb - ${key(LIT_GLOBE)}), vec3(0.0006)))) { coat = 0.0; totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * (0.9 * uFloodNight); }
   #endif
   vec3 floodTint = ${tint} * mix(vec3(1.0), vec3(1.18, 0.96, 0.85), vFloodFill.y);
   totalEmissiveRadiance += diffuseColor.rgb * floodTint ${plaster} * (${gain} * uFloodNight * coat * plasterCap(diffuseColor.rgb) * (uplight(normalize(vFloodN), vFloodY) * mix(far, streetGlow(vFloodY), vFloodStreet)

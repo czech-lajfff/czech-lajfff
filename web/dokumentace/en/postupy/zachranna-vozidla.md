@@ -1,12 +1,12 @@
 ---
-titulek: How to go out with the police, fire brigade or ambulance
+titulek: Police, fire brigade and ambulance
 popis: Where a shift starts, how to switch on the beacons and how emergency vehicles behave in traffic.
 druh: postup
 adresa: emergency-vehicles
 overeno: 2026-12-23
 ---
 
-# How to go out with the police, fire brigade or ambulance
+# Police, fire brigade and ambulance
 
 You can try a shift with the police, the fire brigade or an ambulance crew. The work is simplified and **is not a guide to giving real help**.
 

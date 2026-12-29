@@ -29,6 +29,8 @@ export class NightTraffic {
   private heightsDone = 0;
   private bridgeEnds = new Float32Array(0);
   private isReady = false;
+  /** má buffer velikost pro graf? Alokuje se až s prvními světly: ve dne by pole (přes 5 MB) jen leželo v paměti */
+  private sized = false;
   private ranges = new Uint32Array(256);
   private lastX = NaN;
   private lastZ = NaN;
@@ -58,6 +60,7 @@ export class NightTraffic {
     this.heightsDone = 0;
     this.bridgeEnds = new Float32Array(far.streams * 2);
     this.isReady = false;
+    this.sized = false;
     this.perf.vertices = far.vertices;
   }
 
@@ -71,6 +74,7 @@ export class NightTraffic {
     const intensity = this.isReady ? farIntensity(this.night(), NIGHT_LIGHTS) : 0;
     this.points.visible = intensity > 0;
     if (intensity > 0) {
+      if (!this.sized) this.allocate(this.grid!.vertices);
       const cam = this.ctx.camera.position;
       if (!(Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < FAR_REFRESH)) this.refresh(cam.x, cam.z);
       const u = this.material.uniforms;
@@ -85,23 +89,29 @@ export class NightTraffic {
     p.maxMs = ++p.frames % 120 === 0 ? ms : Math.max(p.maxMs, ms);
   }
 
-  /** výšky po částech (~1 ms na snímek), pak buffer na GPU */
+  /** výšky po částech (~1 ms na snímek) */
   private prepare(): void {
     const g = this.grid!;
     const t0 = performance.now();
-    const terrain = this.ctx.terrain, bridges = this.ctx.collision.bridges;
-    this.heightsDone = fillFarHeights(g, this.bridgeEnds, this.heightsDone, (x, z) => terrain.heightAt(x, z), (x, z) => bridges.deckAt(x, z), () => performance.now() - t0 < 1);
+    const terrain = this.ctx.terrain, collision = this.ctx.collision, bridges = collision.bridges;
+    // v zářezu železnice a před portálem tunelu leží vozovka pod terénem, stejně jako v Collision.groundAt
+    const ground = (x: number, z: number) => collision.trenchFloor?.(x, z) ?? collision.portalFloor?.(x, z) ?? terrain.heightAt(x, z);
+    this.heightsDone = fillFarHeights(g, this.bridgeEnds, this.heightsDone, ground, (x, z) => bridges.deckAt(x, z), () => performance.now() - t0 < 1);
     const ms = performance.now() - t0;
     this.perf.heightMs += ms;
     this.perf.heightMaxMs = Math.max(this.perf.heightMaxMs, ms);
     this.perf.heightFrames++;
     if (this.heightsDone < g.vertices / 2) return;
-    // GPU buffer na všechny vrcholy (výběr ho nikdy nepřekročí), nahrává se jen vybraná část
-    this.buffer = new THREE.InterleavedBuffer(new Float32Array(Math.max(1, g.vertices) * FAR_STRIDE), FAR_STRIDE);
+    this.isReady = true;
+  }
+
+  /** GPU buffer na všechny vrcholy (výběr ho nikdy nepřekročí), nahrává se jen vybraná část */
+  private allocate(vertices: number): void {
+    this.buffer = new THREE.InterleavedBuffer(new Float32Array(Math.max(1, vertices) * FAR_STRIDE), FAR_STRIDE);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
     this.bind(this.buffer);
     this.lastX = this.lastZ = NaN;
-    this.isReady = true;
+    this.sized = true;
   }
 
   private bind(buf: THREE.InterleavedBuffer): void {

@@ -15,6 +15,8 @@ import { SHOT_REST, SHOT_TIME, clearestView, shotPoint, shotViews, SKIP_GRACE, t
 const CAMERA_MIN_ARM = 0.85;
 /** zády těsně u zdi: kamera jde až ke zdi, zvedne se nad hlavu a místo na postavu se podívá před ni */
 const WALL_ARM = 0.1, OVER_HEAD = 0.75, OVER_AHEAD = 3;
+/** O kolik víc se nahlíží shora, když by zeď přitlačila objektiv k vlastnímu dlouhému vozu. */
+const OWN_LIFTS = [0.5, 0.75, 1] as const, OWN_CLEAR = 3, OWN_GAIN = 2, MAX_OWN_PITCH = 1.3;
 /** do jaké délky ramene se kontrolují rohy blízké roviny a s jakou rezervou před zdí (m) */
 const CORNER_ARM = 2.5, CORNER_ROOM = 0.04;
 /** odsazení přes rameno nejvýš tento podíl poloviny šířky záběru u postavy, jinak na výšku u zdi vyjede z obrazu */
@@ -173,7 +175,12 @@ export class CameraRig {
   /** O kolik stupňů jízda rozšiřuje zorný úhel; Game ho přičte k nastavení. */
   get fovBoost(): number { return this.drive.fov; }
 
+  /** Délka vozu MHD, kterým se jede (0 = žádný). Vlastní vůz není překážka, rameno u zdi by v něm skončilo. */
+  ownLength = 0;
+  private ownLift = 0;
+
   setMode(dist: number, height: number, follow: boolean): void {
+    this.ownLength = 0;
     this.targetDistance = dist;
     this.height = height;
     this.follow = follow;
@@ -193,6 +200,7 @@ export class CameraRig {
   snap(): void {
     // přemístění záběr ukončí, jinak by kamera zůstala na starém místě
     this.shot = null;
+    this.ownLift = 0;
     this.smoothTarget.copy(this.target);
     this.lastTarget.copy(this.target);
     this.targetSpeed.set(0, 0, 0);
@@ -529,6 +537,8 @@ export class CameraRig {
       if (view) { eyeY=view.eye; d=view.arm; pitch=view.pitch; }
     }
     const boxes = this.cameraObstacles?.(t.x, t.z, d + 2) ?? [];
+    const flat = pitch;
+    pitch = Math.min(MAX_OWN_PITCH, pitch + this.ownLift);
     const basis = cameraBasis(this.viewYaw, pitch);
     const side = this.stepShoulder(t, eyeY, basis, boxes, dt);
     const eye = { x: t.x - basis.right.x * side, y: eyeY, z: t.z - basis.right.z * side };
@@ -561,6 +571,7 @@ export class CameraRig {
     const settled = this.settle;
     this.settle = false;
     const overHead = this.motionMode !== 'vehicle', limit = limitAt(eye, basis);
+    this.liftOverOwn(eye, d, flat, limitAt, dt, settled);
     // nad hlavou musí být místo; pod nízkým stropem zůstává nejkratší rameno
     const above = { x: eye.x, y: eye.y + OVER_HEAD, z: eye.z };
     const raised = overHead && limit < CAMERA_MIN_ARM && cast(eye, above) === null && limitAt(above, basis) >= limit - 0.01;
@@ -585,6 +596,23 @@ export class CameraRig {
     if (overHead) this.clearCorners(t, eyeY, d, dt, cast);
     if (effect) this.camera.rotateZ(roll);
     this.blendView(dt);
+  }
+
+  /** Posuzuje se vždy nezvednutý pohled, takže zvednutí samo sebe nezruší. */
+  private liftOverOwn(eye: CameraPoint, d: number, pitch: number, limitAt: (from: CameraPoint, frame: CameraBasis) => number, dt: number, settled: boolean): void {
+    let target = 0;
+    const need = Math.min(d, this.ownLength / 2 + OWN_CLEAR);
+    let best = this.ownLength > 0 ? limitAt(eye, cameraBasis(this.viewYaw, pitch)) : need;
+    if (best < need) {
+      // Pod nadjezdem nebo v podloubí pohled shora rameno ještě zkrátí: zvedá se jen, když opravdu získá místo.
+      let gain = OWN_GAIN;
+      for (const lift of OWN_LIFTS) {
+        const reach = limitAt(eye, cameraBasis(this.viewYaw, Math.min(MAX_OWN_PITCH, pitch + lift)));
+        if (reach > best + gain) { best = reach; target = lift; gain = 0; }
+        if (target > 0 && best >= need) break;
+      }
+    }
+    this.ownLift = settled || this.reducedMotion ? target : damp(this.ownLift, target, 3, dt);
   }
 
   /** Nouzový pohled dlouhého vozu kameru přesune plynule; výchozí bod jede s vozem. Klávesa V zůstane skokem. */

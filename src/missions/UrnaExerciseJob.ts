@@ -58,7 +58,7 @@ export class UrnaExerciseJob {
   private canAccept(): boolean {
     const p = this.ctx.player;
     return modeRules[this.ctx.gameMode].urna && this.ctx.canTravel && p.mode === 'foot' &&
-      !p.swimming && !p.skating && !p.godMode && !this.active && !this.deps.busy();
+      !p.swimming && !p.skating && !p.godMode && !this.active && !this.interiors.busy && !this.deps.busy();
   }
 
   private accept(): boolean {
@@ -122,6 +122,10 @@ export class UrnaExerciseJob {
       void this.exitFromInterior(false);
       return;
     }
+    this.resetCancelled();
+  }
+
+  private resetCancelled(): void {
     this.cleanupVolunteer();
     this.clearBuilder();
     this.app.reset();
@@ -191,8 +195,15 @@ export class UrnaExerciseJob {
   }
 
   update(dt: number): void {
-    if (this.current.phase === 'inside' && this.interiors.current?.type === INTERIOR)
-      this.current = advanceUrnaExercise(this.current, dt);
+    if (this.current.phase === 'inside' && !this.closing) {
+      if (this.interiors.current?.type === INTERIOR) this.current = advanceUrnaExercise(this.current, dt);
+      else if (!this.interiors.busy) { this.resetCancelled(); return; }
+    } else if (this.current.phase === 'idle' && !this.closing && this.interiors.current?.type === INTERIOR && this.exitInterior) {
+      // Cvičení bylo zrušeno ještě během vstupu; nově otevřený pokoj hned opustíme.
+      this.closing = true;
+      void this.exitFromInterior(false);
+      return;
+    }
     if (this.current.phase !== 'handover' || !this.figure || !this.ctx.outdoors) return;
     this.figure.animate(dt, 0, 'ground');
     const dist = Math.hypot(this.ctx.player.pos.x - this.figure.root.position.x, this.ctx.player.pos.z - this.figure.root.position.z);

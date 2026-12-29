@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import type { Seg } from '../world/Collision';
 import { coloredBox, mergeColored } from '../transit/models';
 import { FURN, FURN_FOOT, furnitureMeshes } from './furnitureModels';
-import { footSegs, FURN_DRAW_M, FURN_NEAR_M, type MergeSource, type MergeMesh, type StreetFurniture } from './StreetFurniture';
+import { footSegs, FURN_DRAW_M, fullModelRadius, type MergeSource, type MergeMesh, type StreetFurniture } from './StreetFurniture';
 import { beerGardenOccupancy, beerGardenState, beerTableSeats, type BeerGardenState } from './beerGardenLogic';
 import { BEER_GARDENS, beerTerraceAt } from './beerGardenPlaces';
 import { seatKey, type Seat, type SeatWeather } from './seatLogic';
@@ -129,7 +129,7 @@ export class BeerGardens implements MergeSource {
       if (!p.layout) continue;
       for (const table of this.activeTables(p)) {
         const d = Math.hypot(table.x - cx, table.z - cz);
-        if (d <= r) add(furnitureMeshes(d < FURN_NEAR_M ? 0 : 1)[PICNIC], table.x, table.y, table.z, table.h);
+        if (d <= r) add(furnitureMeshes(d < fullModelRadius('picnic_table') ? 0 : 1)[PICNIC], table.x, table.y, table.z, table.h);
       }
       const s = p.stall;
       if (Math.hypot(s.x - cx, s.z - cz) <= r) {

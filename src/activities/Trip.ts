@@ -7,7 +7,7 @@ import { helpKeys } from '../ui/keyLabels';
 import type { Economy } from './Economy';
 import type { Waypoint } from './Activities';
 import type { Car, Line } from '../transit/Transit';
-import { TRIP_BONUS, TRIP_STEPS, markDone, nextStep, bridgeCrossing, continuousRide, rideGoal, rideStep, sanitizeTrip, type BridgePoint, type TripState, type TripStep, type TripStepId } from './tripLogic';
+import { TRIP_BONUS, TRIP_STEPS, markDone, nextStep, bridgeCrossing, continuousRide, rideGoal, rideStep, sanitizeTrip, tripTramServices, type BridgePoint, type TripState, type TripStep, type TripStepId, type TripTramInfo, type TripTransitLine } from './tripLogic';
 
 export interface TripDeps {
   input?: Pick<Input, 'bindings'>;
@@ -20,9 +20,27 @@ export interface TripDeps {
   setWaypoint: (w: Waypoint | null) => void;
   /** Karta průvodce prvním spuštěním říká, co dál; hláška o dalším kroku Výletu by jí odporovala. */
   guideShown?: () => boolean;
+  /** Aktuální linky MHD pro doplnění čísla linky a směru bez pevných hodnot v textu. */
+  transit?: () => readonly TripTransitLine[];
 }
 
-const stepLabel = (id: TripStepId, input?: TripDeps['input']) => t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
+const tramCache = new WeakMap<readonly TripTransitLine[], TripTramInfo | null>();
+const cachedTramInfo = (transit?: TripDeps['transit']): TripTramInfo | null => {
+  if (!transit) return null;
+  const lines = transit();
+  if (tramCache.has(lines)) return tramCache.get(lines)!;
+  const info = tripTramServices(lines);
+  tramCache.set(lines, info);
+  return info;
+};
+
+const stepLabel = (id: TripStepId, input?: TripDeps['input'], transit?: TripDeps['transit']) => {
+  if (id === 'tram') {
+    const info = cachedTramInfo(transit);
+    if (info) return t('trip.step.tram.lines', { lines: info.lines.join(', ') });
+  }
+  return t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
+};
 
 type TripSave = TripState & { crossing?: BridgePoint; guided?: true };
 
@@ -131,7 +149,7 @@ export class Trip {
     this.d.economy.earn(r.reward, t('trip.log'));
     const nx = this.next;
     if (r.finished) this.d.hud.notify(t('trip.finished', { bonus: formatKc(TRIP_BONUS) }), 'good', 7000);
-    else if (nx && !this.d.guideShown?.()) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input) }), 'info', 7000);
+    else if (nx && !this.d.guideShown?.()) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input, this.d.transit) }), 'info', 7000);
     // navigace výletu pokračuje, jen když ji hráč mezitím nezměnil (dorazil = cíl zrušen, nebo je pořád náš)
     const wp = this.d.getWaypoint();
     if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();
@@ -146,21 +164,27 @@ export class Trip {
       this.waypoint = null;
       return;
     }
-    const [x, z] = nx.target, input = this.d.input;
-    this.waypoint = { x, z, get label() { return stepLabel(nx.id, input); } };
+    const [x, z] = nx.target, input = this.d.input, transit = this.d.transit;
+    this.waypoint = { x, z, get label() { return stepLabel(nx.id, input, transit); } };
     this.d.setWaypoint(this.waypoint);
   }
 
   /** obrazovka telefonu: kroky, odměny, tlačítko navigace k dalšímu */
   page(): [string, string] {
     const nx = this.next;
+    const tramInfo = cachedTramInfo(this.d.transit);
+    const tramDirs = tramInfo?.groups.length
+      ? `<br><small>${tramInfo.groups.map((g) => `${g.lines.join(', ')} → ${g.headsign}`).join(' · ')}</small>`
+      : '';
     const rows = TRIP_STEPS.map((s) => {
       const done = this.state.done.includes(s.id), cur = s === nx;
-      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${stepLabel(s.id, this.d.input)}</span><span>${formatKc(s.reward)}</span></div>`;
+      const extra = s.id === 'tram' ? tramDirs : '';
+      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${stepLabel(s.id, this.d.input, this.d.transit)}${extra}</span><span>${formatKc(s.reward)}</span></div>`;
     }).join('');
-    const nav = nx?.target ? `<button data-a="trip-nav" style="margin-top:10px">${t('trip.navigate')}</button>` : '';
-    const foot = nx ? nav : `<p style="font-size:13px">${t('trip.allDone')}</p>`;
-    return [t('trip.title'), `<p style="font-size:13px">${t('trip.intro', { bonus: formatKc(TRIP_BONUS) })}</p>${rows}${foot}`];
+    // Na telefonu je tlačítko nad seznamem kroků, aby bylo vidět i na šířku bez posouvání.
+    const nav = nx?.target ? `<button class="trip-nav" data-a="trip-nav">${t('trip.navigate')}</button>` : '';
+    const foot = nx ? '' : `<p class="phone-note">${t('trip.allDone')}</p>`;
+    return [t('trip.title'), `<p class="phone-lead">${t('trip.intro', { bonus: formatKc(TRIP_BONUS) })}</p>${nav}${rows}${foot}`];
   }
 
   /** akce z telefonu; true = obsloužená */

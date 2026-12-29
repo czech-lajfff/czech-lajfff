@@ -45,12 +45,12 @@ export function arrivalSeconds(car: Pick<Mover, 'kind' | 's' | 'next' | 'dwell' 
   return seconds;
 }
 
-/** Posune vůz o krok; před `hold` (m od začátku trasy) musí zastavit; `queued` = stojí za vozem, který odbavuje. Vrátí, jestli právě zastavil v zastávce nebo dojel na konec. */
-export function drive(car: Mover, dt: number, hold = Infinity, queued = false): 'stop' | 'end' | null {
+/** Posune vůz o krok; před `hold` (m od začátku trasy) musí zastavit; `queued` = stojí za vozem, který odbavuje; `limit` = omezení rychlosti. Vrátí, jestli právě zastavil v zastávce nebo dojel na konec. */
+export function drive(car: Mover, dt: number, hold = Infinity, queued = false, limit = Infinity): 'stop' | 'end' | null {
   const { kind, line } = car, nextS = car.next < line.stopS.length ? line.stopS[car.next] : line.track.length;
   const held = hold <= nextS, targetS = held ? hold : nextS;
   const reach = Math.sqrt(2 * DECEL[kind] * Math.max(0, targetS - car.s));
-  const targetV = Math.min(MAX_V[kind], held ? reach : Math.max(1, reach));
+  const targetV = Math.min(MAX_V[kind], limit, held ? reach : Math.max(1, reach));
   car.speed += clamp(targetV - car.speed, -DECEL[kind] * 2.5 * dt, ACCEL[kind] * dt);
   // dva autobusy v zastávce odbavují současně, druhý už u označníku znovu nestaví
   if (queued && held && car.speed < 0.2 && kind !== 'tram' && car.next < line.stopS.length && nextS - car.s < PLATFORM && nextS - car.s > 0.3) {
@@ -101,7 +101,11 @@ export function stopsAlong({ pts, cum }: Polyline, stops: readonly { x: number; 
     const close = () => { if (low) row.push({ s: low.s, cost: low.d, from: -1 }); low = null; };
     for (let i = 0; i < pts.length - 2; i += 2) {
       const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1], l2 = dx * dx + dz * dz || 1;
-      const t = clamp(((x - pts[i]) * dx + (z - pts[i + 1]) * dz) / l2, 0, 1), d = Math.hypot(x - pts[i] - dx * t, z - pts[i + 1] - dz * t);
+      const t = clamp(((x - pts[i]) * dx + (z - pts[i + 1]) * dz) / l2, 0, 1), ex = x - pts[i] - dx * t, ez = z - pts[i + 1] - dz * t;
+      // vzdálený úsek nic nezmění; odmocnina pro každý úsek trasy stála při startu nejvíc
+      const least = Math.max(Math.abs(ex), Math.abs(ez));
+      if (!low && least >= 60 && least >= near) continue;
+      const d = Math.hypot(ex, ez);
       near = Math.min(near, d);
       // průjezd kolem zastávky končí, když se od ní trasa vzdálí
       if (low && d > low.d + 25) close();

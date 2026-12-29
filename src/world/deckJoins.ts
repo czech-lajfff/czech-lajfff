@@ -7,12 +7,18 @@
 export const DECK_JOINS = new Map<number, readonly [x: number, z: number, reach?: number]>([
   // Barrandovský most: Modřanská a pěšina pod sjezdy
   [26226904, [-964, 5478, 34]],
-  [4087937, [-1062, 5272, 36]],
+  // bez dosahu: prvních 35 m překrývá širší pruh 25925537 a kratší dorovnání pod ním nechávalo schod 1,5 m
+  [4087937, [-1062, 5272]],
   [26226911, [-1061, 5315]],
   // most Barikádníků: pod sjezdem a cyklostezkou vede cesta (a dál Povltavská)
   [209267110, [1723, -2968, 34]],
   [4595182, [1732, -2956]],
   [144072824, [1714, -2996, 11]],
+  // noční průchod mapy (#1620): úseky, jejichž vlastní deska v uzlu ležela o 0,6 až 5,7 m níž než sousední
+  [948515091, [1722.9, -2968.4, 34]],
+  [33757189, [1732.4, -2955.6, 45]],
+  [142378699, [-963.9, 5478.2, 45]],
+  [26167731, [-1062.2, 5272.3]],
 ]);
 
 type Join = readonly [x: number, z: number, reach?: number];

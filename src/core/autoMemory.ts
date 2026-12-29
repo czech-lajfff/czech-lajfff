@@ -37,6 +37,30 @@ export function writeAutoMemory(storage: Store, memory: AutoMemory): void {
   try { storage?.setItem(AUTO_KEY, JSON.stringify(memory)); } catch { /* bez úložiště se jen nepamatuje */ }
 }
 
+/** člověk Auto vypnul: stupně z dřívějška se po dalším spuštění nesmí vrátit (úsporný základ je vlastnost stroje, zůstává) */
+export const forgetSteps = (memory: AutoMemory): AutoMemory => (memory.taken.length ? { ...memory, taken: [] } : memory);
+
+/**
+ * Které stupně si pamatovat: po vrácení stupně hned, jinak až ustálené. Zátěž po spuštění nebo po návratu na kartu
+ * by jinak příště začínala níž, než zařízení potřebuje, a návrat trvá i minuty.
+ */
+export function rememberSteps(memory: AutoMemory, taken: readonly number[], changed: boolean, settled: boolean): AutoMemory {
+  const prefix = taken.every((v, i) => memory.taken[i] === v);
+  if (prefix && taken.length === memory.taken.length) return memory;
+  return (changed && prefix && taken.length < memory.taken.length) || settled ? { ...memory, taken: [...taken] } : memory;
+}
+
+/** obnoví naučené stupně do prázdného Auta (po průletu benchmarku, který ho na chvíli vypnul) */
+export function resumeSteps(quality: { level: number; restore(taken: readonly number[]): void }, memory: AutoMemory): void {
+  if (!quality.level) quality.restore(memory.taken);
+}
+
+/** nový základ (doporučení z průletu): Auto i jeho paměť začínají znovu; vrací prázdnou paměť téhož stroje */
+export function relearnSteps(quality: { reset(): void }, memory: AutoMemory): AutoMemory {
+  quality.reset();
+  return freshMemory(memory.machine);
+}
+
 /** stínová mapa Ultra 4096² má s hloubkou 128 MB, 2048² čtvrtinu */
 const ECONOMY_SHADOW_PX = 2048;
 /** kreslené nastavení s úsporným základem; bez Ultra není co vypínat */

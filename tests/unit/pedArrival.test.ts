@@ -1,5 +1,5 @@
 import { preparedTest } from '../lib/preparedTest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
 import { RoadGraph } from '../../src/roads/RoadGraph';
@@ -122,3 +122,43 @@ it('na Karlově mostě zůstane po dvou minutách alespoň 90 % původní hustot
     expect(peds.count).toBeLessThanOrEqual(limit);
   }
 }, 30000);
+
+it('nové podoby se chystají po snímcích a lidé se zapíšou, až je mají všichni', () => {
+  const { peds } = street();
+  let clock = 0, prepared = 0, writes = 0;
+  const written: number[] = [];
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  peds.view.people.prepareLook = () => { prepared++; clock += 2; };
+  peds.view.write = (list) => { writes++; written.push(prepared, list.length); };
+  let done = false, steps = 0, most = 0;
+  for (; steps < 200 && !done; steps++) {
+    const before = prepared;
+    done = peds.prepareArrival();
+    most = Math.max(most, prepared - before);
+  }
+  vi.restoreAllMocks();
+  expect(done).toBe(true);
+  expect(peds.count).toBe(28);
+  // za krok nejvýš dvě podoby po 2 ms v rozpočtu 3 ms
+  expect(most).toBe(2);
+  expect(prepared).toBeGreaterThanOrEqual(28);
+  // při posledním zápisu mají podobu všichni
+  expect(writes).toBeGreaterThan(0);
+  expect(written.at(-2)).toBeGreaterThanOrEqual(written.at(-1)!);
+});
+
+it('po přesunu jinam se nedokončená dávka zahodí a příprava začne na novém místě', () => {
+  const { ctx, peds } = street();
+  let clock = 0, writes = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  peds.view.people.prepareLook = () => { clock += 2; };
+  peds.view.write = () => { writes++; };
+  for (let i = 0; i < 4; i++) peds.prepareArrival();
+  expect(writes, 'dávka je rozdělaná').toBe(0);
+  ctx.player.pos.x += 500;
+  // nové místo nemá ulice: příprava je hotová hned a nikoho z opuštěného místa nezapisuje
+  expect(peds.prepareArrival()).toBe(true);
+  expect(peds.count).toBe(0);
+  vi.restoreAllMocks();
+  expect(writes, 'stará dávka se nezapsala').toBe(0);
+});

@@ -33,7 +33,14 @@ const SHELTER_DRAW_M = 160;
 /** do této vzdálenosti od středu přestavby plný model, dál hrubý (furnitureModels.ts) */
 export const FURN_NEAR_M = 25;
 /** přestavba geometrie po posunu kamery o tolik metrů */
-const REBUILD_M = 15;
+export const REBUILD_M = 15;
+/**
+ * Lavičky, koše, stojany, pítka a stoly: hrubý model je vedle plného znát (lavička bez nohou), proto drží plný model
+ * dál. Kamera se od středu přestavby vzdálí až o REBUILD_M, do 20 m od kamery jsou tak vždy celé. Ostatní druhy
+ * ne: sloupky a zahrádky by v centru přidaly tisíce trojúhelníků.
+ */
+const SEEN_CLOSE: ReadonlySet<FurnKind> = new Set(['bench', 'waste_basket', 'bicycle_parking', 'drinking_water', 'picnic_table', 'table_tennis']);
+export const fullModelRadius = (kind: FurnKind): number => (SEEN_CLOSE.has(kind) ? 20 + REBUILD_M : FURN_NEAR_M);
 /** nad touto výškou kamery nad terénem se mobiliář nekreslí (průlet) */
 const MAX_VIEW_H = 90;
 
@@ -470,7 +477,7 @@ export class StreetFurniture {
   private rebuild(cx: number, cz: number): void {
     this.center = { x: cx, z: cz };
     this.dirty = false;
-    const near = furnitureMeshes(0), far = furnitureMeshes(1), N2 = FURN_NEAR_M * FURN_NEAR_M;
+    const near = furnitureMeshes(0), far = furnitureMeshes(1);
     const share = this.range, R = FURN_DRAW_M * share + REBUILD_M, RB = BOLLARD_DRAW_M * share + REBUILD_M, RS = SHELTER_DRAW_M * share + REBUILD_M;
     // první průchod: výběr a počet vrcholů
     let verts = 0, gverts = 0, gardens = 0, plinthsDrawn = 0;
@@ -490,7 +497,7 @@ export class StreetFurniture {
         if (d2 > r * r) continue;
         if (this.hides(a[i], a[i + 1])) continue;
         if (GARDEN_KINDS.has(k)) { if (!this.season) continue; gardens++; }
-        const base = (d2 < N2 ? near : far)[a[i + 2]], id = k === 'bollard' ? furnitureId(k, a[i], a[i + 1]) : '';
+        const base = (d2 < fullModelRadius(k) ** 2 ? near : far)[a[i + 2]], id = k === 'bollard' ? furnitureId(k, a[i], a[i + 1]) : '';
         const effect = id ? this.deviceEffects.get(id) : undefined;
         const moving = effect && k === 'bollard'
           ? { ...base, moving: { kind: k, progress: this.deviceProgress(effect, this.now) } as const }

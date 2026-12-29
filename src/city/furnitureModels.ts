@@ -141,9 +141,9 @@ function farGeometryOf(kind: FurnKind): THREE.BufferGeometry {
       parts.push(box(1.83, 0.1525, 0.025, 0, 0.83625, 0, '#545c5d'));
       break;
     case 'bench':
-      // sedák až k zemi (bočnice z dálky splývají), opěradlo
+      // sedák až k zemi (bočnice z dálky splývají), opěradlo navazuje na sedák, ať nevisí ve vzduchu
       parts.push(box(1.7, 0.48, 0.36, 0, 0.24, 0.02, '#6e4a2c'));
-      parts.push(box(1.7, 0.3, 0.05, 0, 0.72, -0.17, '#8a5a32', -0.17));
+      parts.push(box(1.7, 0.42, 0.05, 0, 0.67, -0.17, '#8a5a32', -0.17));
       break;
     case 'waste_basket':
       parts.push(box(0.5, 0.68, 0.5, 0, 0.48, 0, '#3b5444'));

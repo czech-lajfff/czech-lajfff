@@ -295,7 +295,22 @@ export function maiselSynagogue(k: TowerKit): void {
   };
   // velké kružbové okno: ostění, sklo, pruty a šesticípá hvězda
   pane(west, mid, 0, W.sill, W.w + 0.9, W.top - W.sill - 1.6, quoin); pane(west, mid, 0.03, W.sill, W.w, W.top - W.sill - 1.7, glass);
-  if (k.lod) { openings(k, nave[0], axes(nave[0], 3), 7, 1.8, 7, stoneWindow); openings(k, nave[4], axes(nave[4], 3), 7, 1.8, 7, stoneWindow); return; }
+  if (k.lod) {
+    openings(k, nave[0], axes(nave[0], 3), 7, 1.8, 7, stoneWindow); openings(k, nave[4], axes(nave[4], 3), 7, 1.8, 7, stoneWindow);
+    if (k.lod === 1) {
+      // Pruty velkého okna a okna křídel a předsíně: bez nich průčelí při výměně ztmaví velkou plochu a otvory zmizí.
+      for (const o of [-1.05, 0, 1.05]) strip(k, west, mid + o - 0.09, mid + o + 0.09, W.sill, 17.4, 0.24, quoin);
+      strip(k, west, mid - W.w / 2, mid + W.w / 2, 17.25, 17.45, 0.24, quoin);
+      for (const e of [north[3], south[3]]) openings(k, e, [e.len / 2], 6.8, 1.75, 3.7, stoneWindow);
+      openings(k, nave[2], axes(nave[2], 3, 1.5), 6.4, 1.5, 6.4, stoneWindow);
+      for (const i of [0, 1]) openings(k, east[i], axes(east[i], 2), 7, 1.3, 4, stoneWindow);
+      for (const a of [Math.PI, Math.PI * 0.75, Math.PI * 1.25]) {
+        const d = r * Math.cos(Math.PI / 8);
+        k.window(x + Math.cos(a) * (d + 0.02), z + Math.sin(a) * (d + 0.02), Math.cos(a), Math.sin(a), 4.6, 1.45, 4.6, glass);
+      }
+    }
+    return;
+  }
   const ring = (gz: number, y: number, r0: number, r1: number, n: number, turn = 0) => k.add(new THREE.RingGeometry(r0, r1, n, 1, turn).rotateY(-Math.PI / 2).translate(G.x - 0.24, y, gz), quoin);
   for (const o of [-1.05, 0, 1.05]) strip(k, west, mid + o - 0.07, mid + o + 0.07, W.sill, 17.4, 0.24, quoin);
   strip(k, west, mid - W.w / 2, mid + W.w / 2, 17.3, 17.42, 0.24, quoin);
