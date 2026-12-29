@@ -95,12 +95,12 @@ jobs:
           VITE_PRIVACY_CONTACT: ${{ needs.over.outputs.kontakt }}
         run: |
           export VITE_BUILD_SHA="$SHA"
-          # Otisk názvů i obsahu dat; nová data tak dostanou novou adresu.
-          VITE_DATA_FINGERPRINT=$(cd public/data && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --zero | sha256sum | cut -d' ' -f1)
+          # Otisk názvů i obsahu dat mimo LICENSE-DATA.md; úprava licencí tak nezpůsobí nové stahování dat.
+          VITE_DATA_FINGERPRINT=$(cd public/data && find . -type f ! -path './LICENSE-DATA.md' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --zero | sha256sum | cut -d' ' -f1)
           export VITE_DATA_FINGERPRINT
           npm run build
           mv dist/data dist/data-verze && mkdir dist/data
-          cp dist/data-verze/LICENSE-DATA.md dist/data/
+          mv dist/data-verze/LICENSE-DATA.md dist/data/
           mv dist/data-verze "dist/data/$VITE_DATA_FINGERPRINT"
           printf '{"version":"%s","commit":"%s"}\n' "alfa-${SHA:0:9}" "$SHA" > dist/version.json
           for url in "$VITE_SITE_URL" "$VITE_REPO_URL"; do

@@ -70,14 +70,14 @@ export function checkLimits(files, plan = 'free') {
 export const list = (root) => readdirSync(root, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile()).map((e) => relative(root, join(e.parentPath ?? e.path, e.name)).replaceAll('\\', '/')).sort();
 
-/** Nová verze a nejvýše dvě předchozí. Sdílená cesta zabere místo jen jednou.
+/** Nová verze a nejvýše osm předchozích. Sdílená cesta zabere místo jen jednou.
  * Nejnovější předchozí je povinná i při návratu. Když se nevejde, vydání zastavíme. */
 export function planHistory(current, live, count, plan = 'free') {
   const history = [], missing = new Map();
   const previous = live.commit;
   if (live.history !== undefined && !Array.isArray(live.history)) throw new Error('neplatná historie vydání');
   for (const entry of [live, ...(live.history ?? [])]) {
-    if (history.length === 2) break;
+    if (history.length === 8) break;
     const { commit, files } = entry;
     if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/.test(commit) || !files || typeof files !== 'object' || Array.isArray(files) || !Object.keys(files).length) {
       throw new Error('neplatný seznam souborů vydání');
