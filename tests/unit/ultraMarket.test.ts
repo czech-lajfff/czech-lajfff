@@ -278,7 +278,7 @@ describe('vánoční trh Ultra', () => {
     }
     expect(marketBusy(18, 0.5)).toBeLessThan(marketBusy(18));
   });
-  describe.sequential('prodavači i zákazníci mají vlasy podle vah z demografie, zrzavých je jen pár procent', () => {
+  describe('prodavači i zákazníci mají vlasy podle vah z demografie, zrzavých je jen pár procent', () => {
     const HAIR = HAIR_YOUNG, SIDE = 26, GAP = 14;
     const stalls = Array.from({ length: SIDE * SIDE }, (_, i) => ({ x: (i % SIDE) * GAP, y: 0, z: Math.floor(i / SIDE) * GAP, heading: 0, length: 2.5, width: 3.6, bottom: 0, top: 3.3 }));
     const looks = new Map<number, PersonLook>(), sellers = new Set<number>(), at = { x: 0, z: 0 };

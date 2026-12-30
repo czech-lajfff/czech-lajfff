@@ -11,7 +11,7 @@ const exempt = (file: string, target: string) => file === 'src/core/startupModul
   || target.endsWith('.json');
 
 it('každý modul stahovaný za běhu dostane druhý pokus s čerstvou adresou', () => {
-  const plugin = (config.plugins as unknown as { name?: string; renderDynamicImport?: (o: { targetModuleId: string }) => unknown }[])
+  const plugin = (config.plugins as unknown as { name?: string; api?: { isLate: (id: string) => boolean } }[])
     .flat().find((p) => p?.name === 'retry-late-imports')!;
   const missing: string[] = [];
   let checked = 0;
@@ -24,7 +24,7 @@ it('každý modul stahovaný za běhu dostane druhý pokus s čerstvou adresou',
       const target = existsSync(`${base}.ts`) ? `${base}.ts` : base;
       if (exempt(file, target)) continue;
       checked++;
-      if (!plugin.renderDynamicImport!({ targetModuleId: resolve(target) })) missing.push(`${file} → ${target}`);
+      if (!plugin.api!.isLate(resolve(target))) missing.push(`${file} → ${target}`);
     }
   }
   expect(checked).toBeGreaterThan(30);

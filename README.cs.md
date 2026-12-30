@@ -27,7 +27,7 @@ Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči
 
 ## Rychlý start
 
-Potřebuješ Git, Node.js 20.19+, 22.13+ nebo 24+ s npm a prohlížeč s WebGL 2 (Chrome, Edge, Firefox nebo Safari). Mapová data jsou součástí repozitáře.
+Potřebuješ Git, Node.js 22.13+ (řada 22), 24 nebo 26+ s npm a prohlížeč s WebGL 2 (Chrome, Edge, Firefox nebo Safari). Mapová data jsou součástí repozitáře.
 
 ```bash
 git clone https://github.com/czech-lajfff/czech-lajfff.git

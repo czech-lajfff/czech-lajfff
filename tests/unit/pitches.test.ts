@@ -97,7 +97,7 @@ it('čáry a vybavení mají společný rámec, výšky a orientaci', () => {
   }
 });
 
-describe.sequential('offline pipeline: stoly, relace, zamítnuté plochy, společný obdélník přes hranici dlaždice', () => {
+describe('offline pipeline: stoly, relace, zamítnuté plochy, společný obdélník přes hranici dlaždice', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
   let out: string;
   beforeAll(() => {

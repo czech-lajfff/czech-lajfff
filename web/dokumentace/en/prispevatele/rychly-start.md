@@ -14,7 +14,7 @@ By the end, you will have the simulation running on your own computer with a cha
 
 ## What you need
 
-- [Node.js](https://nodejs.org/) 24 (the version our checks use; 22.13 or later 22.x and 20.19 or later 20.x also work)
+- [Node.js](https://nodejs.org/) 24 (the version our checks use; 22.13 or later 22.x and 26 or later also work)
 - [Git](https://git-scm.com/)
 - a browser with WebGL 2: Chrome, Edge, Firefox or Safari
 

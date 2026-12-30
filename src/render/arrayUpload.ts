@@ -68,7 +68,7 @@ function queueOne(texture: DataArrayTexture): Promise<void> {
     return Promise.resolve();
   }
   texture.clearLayerUpdates();
-  texture.version = 0;
+  (texture as { version: number }).version = 0;
   texture.userData.sliceUpload = true;
   // klíč textury v three.js; po prvním nahrání už neměnit
   texture.mipmapsAutoUpdate = false;
