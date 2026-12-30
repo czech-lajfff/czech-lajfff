@@ -67,7 +67,7 @@ await page.click('[data-a="trip"]');
 await page.click('[data-a="trip-nav"]');
 const wp0 = await ev(() => { const w = window.game.maps.waypoint; return w && { label: w.label, x: w.x, z: w.z }; });
 check('navigace k orloji', !!wp0 && wp0.label.includes('orloj'), JSON.stringify(wp0));
-await page.keyboard.press('KeyP');
+check('telefon se po Navigovat zavře', await ev(() => !window.game.phone.open));
 
 // fotka orloje → navigace sama na další krok (most)
 await ev(() => window.game.photo.taken.add('orloj'));

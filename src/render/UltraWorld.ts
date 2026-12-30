@@ -62,6 +62,9 @@ export class UltraWorld {
     try { return this.renderer.compileAsync(scene, camera); } finally { this.enabled = false; this.syncSun(); scene.environment = null; this.shadows.remove(); this.snow.remove(); this.ctx.sky.setUltra(false); }
   }
 
+  /** pozastaví kaskádové stíny po dobu úvodní obrazovky, světla ale zůstanou připojená kvůli klíči programů */
+  setTitleLayers(on: boolean): void { this.shadows.setSuspended(on); }
+
   /** vypnuté prvky nastavení; podrobné stíny přidají nebo uberou světla, shadery města se proto při změně přeloží */
   setParts(off: readonly UltraPart[]): void {
     this.off = off;
@@ -141,7 +144,7 @@ export class UltraWorld {
     frame.glow.copy(c).multiply(sky.skyUniforms.uGlow.value as Color).multiplyScalar(0.9 * low);
     frame.glowDir.copy(sky.sunDir);
     c.lerp(this.grey.setRGB(grey * 0.95, grey, grey * 1.08), 0.55 * low);
-    frame.shadows = !this.off.includes('fineShadows') && sky.sun.castShadow && sky.sun.shadow.intensity > 0.5 && sky.sun.intensity > 0 ? [sky.sun, this.shadows.distant] : null;
+    frame.shadows = !this.off.includes('fineShadows') && !this.shadows.isSuspended && sky.sun.castShadow && sky.sun.shadow.intensity > 0.5 && sky.sun.intensity > 0 ? [sky.sun, this.shadows.distant] : null;
     return frame;
   }
 

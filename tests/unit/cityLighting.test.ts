@@ -26,6 +26,7 @@ it('upraví všechny čtyři části shaderů a při druhém volání je ponech�
     expect(adjustedLighting.match(/getCascadeShadow/g)).toHaveLength(2);
     expect(adjustedPhysical).toContain('vec3 irradiance = dotNL * directLight.color;');
     expect(ShaderChunk.shadowmap_pars_fragment).toMatch(/#if \( defined\( USE_CLEARCOAT \) \|\| defined\( USE_SHEEN \) \) && ! defined\( SHADOW_BACK \)\s+#define SHADOW_BACK/);
+    expect(ShaderChunk.shadowmap_pars_fragment).toMatch(/if \( directionalLightShadows\[ 1 \]\.shadowIntensity <= 0\.0 \)\s*\{\s*return getShadow\( directionalShadowMap\[ 0 \], directionalLightShadows\[ 0 \]\.shadowMapSize, directionalLightShadows\[ 0 \]\.shadowIntensity, directionalLightShadows\[ 0 \]\.shadowBias, directionalLightShadows\[ 0 \]\.shadowRadius, vDirectionalShadowCoord\[ 0 \] \);/);
 
     installCityLighting();
     expect(ShaderChunk.lights_fragment_begin).toBe(adjustedLighting);

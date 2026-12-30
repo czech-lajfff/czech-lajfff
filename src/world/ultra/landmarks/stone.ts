@@ -22,6 +22,9 @@ import { queueArrayUpload } from '../../../render/arrayUpload';
 import { uploadOnce } from '../../../render/uploadOnce';
 import { LIT_LOW } from './windowLight';
 import { ULTRA_TEXTURE_PX } from '../textureSize';
+import { fetchIdleBytes } from '../../../data/idleFetch';
+
+const STONE_IDLE_MS = 15_000;
 
 /** pořadí odpovídá LAYER v mason.ts; [barva, normály, velikost dlaždice v m, průměrná lineární barva] */
 const SURFACES: readonly [string, string, number, [number, number, number]][] = [
@@ -42,9 +45,9 @@ export async function decodeLayers(root: string, column: 0 | 1): Promise<Uint8Ar
   const row = SIZE * 4, data = new Uint8Array(SIZE * row * SURFACES.length), ctx = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
   // Každá vrstva vlastní svůj obrázek i při výpadku jiné vrstvy. Od kreslení po čtení není žádné await.
   await Promise.all(SURFACES.map(async (s, l) => {
-    const res = await fetch(`${root}textures/ultra/${s[column]}.webp`);
-    if (!res.ok) throw new Error(`${s[column]}: HTTP ${res.status}`);
-    const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: SIZE, resizeHeight: SIZE });
+    const res = await fetchIdleBytes(`${root}textures/ultra/${s[column]}.webp`, { idleMs: STONE_IDLE_MS, label: `${s[column]}.webp` });
+    if (!res.ok || !res.bytes) throw new Error(`${s[column]}: HTTP ${res.status}`);
+    const image = await createImageBitmap(new Blob([res.bytes], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: SIZE, resizeHeight: SIZE });
     try {
       ctx.clearRect(0, 0, SIZE, SIZE);
       ctx.drawImage(image, 0, 0);

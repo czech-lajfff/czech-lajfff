@@ -155,6 +155,8 @@ export interface SaveDefaults { pos: [number, number]; heading: number; money: n
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+/** Peníze musí zůstat v rozsahu, kde má přičtení 1 Kč stále přesný účinek. */
+const moneyOk = (x: unknown): x is number => num(x) && Math.abs(x) <= Number.MAX_SAFE_INTEGER && x + 1 !== x;
 const TICKETS = ['30', '90', '24h'] as const;
 /** Hratelná oblast včetně letiště a terénu za hranicemi podrobných dlaždic města. */
 const { minX, minZ, maxX, maxZ } = regionRect();
@@ -190,7 +192,7 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
       || typeof row.label !== 'string' || row.label.length > 300) continue;
     wallet.push({ t: row.t, amount: row.amount, label: row.label, key: row.key === 'rental.damageLog' ? row.key : undefined });
   }
-  const money = num(raw.money) ? raw.money : def.money;
+  const money = moneyOk(raw.money) ? raw.money : def.money;
   const tickets: Ticket[] = [];
   // Uložení v5 z #320 ještě používá jednu jízdenku a neprojde migrací z v4.
   for (const tk of Array.isArray(raw.tickets) ? raw.tickets : [raw.ticket]) {
@@ -265,9 +267,10 @@ export function loadSave(def: SaveDefaults): SaveData | null {
     }
     const save = sanitizeSave(data, def, legacy);
     if (save && GOD_SESSION) save.godClock = readClock(data.godClock);
-    // I opravitelnou pozici lze otevřít, ale náhradní peníze či souřadnice nesmějí přepsat originál.
-    if (!save || !num(data.money) || !Array.isArray(data.pos) || data.pos.length !== 2 ||
-        data.pos[0] !== save.pos[0] || data.pos[1] !== save.pos[1]) return { save, problem: 'damaged' };
+    const flatDamaged = data.flat !== undefined && data.flat !== null && !save?.flat;
+    // I opravitelnou pozici lze otevřít, ale náhradní peníze, souřadnice či neobnovitelný byt nesmějí přepsat originál.
+    if (!save || !moneyOk(data.money) || !Array.isArray(data.pos) || data.pos.length !== 2 ||
+        data.pos[0] !== save.pos[0] || data.pos[1] !== save.pos[1] || flatDamaged) return { save, problem: 'damaged' };
     return { save };
   });
 }

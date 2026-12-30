@@ -77,14 +77,56 @@ export function warmupPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   return done.then(() => firstUsePrograms(renderer)).finally(() => { for (const m of made) m.dispose(); geo.dispose(); });
 }
 
+/** maximální čekání na dokončení pozastavených programů v `firstUsePrograms` (ms) */
+const FIRST_USE_WAIT_MS = 30_000;
+const FIRST_USE_POLL_MS = 10;
+
+type ReadyProgram = THREE.WebGLProgram & { isReady?: () => boolean; getUniforms(): unknown };
+interface PendingFirstUse { pending: Set<ReadyProgram>; timer: ReturnType<typeof setTimeout> | null; since: number }
+const pendingFirstUse = new WeakMap<THREE.WebGLRenderer, PendingFirstUse>();
+
 /**
  * „První použití“ všech hotových programů hned po předkompilaci: three.js při něm čte logy programu a shaderů
  * a seznam uniformů (synchronní dotazy). Ve Firefoxu běží WebGL v procesu GPU, takže synchronní dotaz počká, než
  * GPU zpracuje vše ve frontě; při prvním vykreslení dávky zástavby okolí (po nahrání ~4 MB) to byly desítky ms.
  * Při načítání je fronta prázdná a dotaz je levný.
+ *
+ * S `KHR_parallel_shader_compile` přeskočí programy, které ještě nemají `isReady() === true`, a dočte je po
+ * dokončení na pozadí, aby se nečekalo na cizí překlad ani se nezůstalo viset až na první kreslení ve hře.
+ * Bez rozšíření vrací three.js `isReady() === true` hned (chování jako dřív).
  */
 export function firstUsePrograms(renderer: THREE.WebGLRenderer): void {
-  for (const p of renderer.info.programs ?? []) (p as THREE.WebGLProgram & { getUniforms(): unknown }).getUniforms();
+  const programs = (renderer.info?.programs ?? []) as ReadyProgram[];
+  let state = pendingFirstUse.get(renderer);
+  for (const p of programs) {
+    if (typeof p.isReady === 'function' && !p.isReady()) {
+      if (!state) { state = { pending: new Set(), timer: null, since: Date.now() }; pendingFirstUse.set(renderer, state); }
+      if (!state.pending.has(p)) { state.pending.add(p); state.since = Date.now(); }
+      continue;
+    }
+    state?.pending.delete(p);
+    p.getUniforms();
+  }
+  if (!state || !state.pending.size || state.timer !== null) return;
+  const drain = () => {
+    state!.timer = null;
+    if (renderer.getContext?.()?.isContextLost?.() || Date.now() - state!.since > FIRST_USE_WAIT_MS) {
+      state!.pending.clear();
+      pendingFirstUse.delete(renderer);
+      return;
+    }
+    const live = new Set((renderer.info?.programs ?? []) as ReadyProgram[]);
+    for (const p of [...state!.pending]) {
+      if (!live.has(p)) { state!.pending.delete(p); continue; }
+      if (typeof p.isReady !== 'function' || p.isReady()) {
+        state!.pending.delete(p);
+        p.getUniforms();
+      }
+    }
+    if (state!.pending.size) state!.timer = setTimeout(drain, FIRST_USE_POLL_MS);
+    else pendingFirstUse.delete(renderer);
+  };
+  state.timer = setTimeout(drain, FIRST_USE_POLL_MS);
 }
 
 /** jeden trojúhelník se stejnými atributy (názvy, velikosti, normalizace) jako `src` a s indexem */

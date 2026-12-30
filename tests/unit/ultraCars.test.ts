@@ -6,7 +6,7 @@ import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { SHELL_BODIES } from '../../src/vehicles/ultra/carShell';
 import { carBodyMaterial, carGlassUltra } from '../../src/vehicles/ultra/carMaterials';
 import { INNER, MAT } from '../../src/vehicles/ultra/parts';
-import { packFleet, packShell, octDecode, HUB_CODE, WHEEL_SCALE, type PackedShell, type ShellLevel } from '../../src/vehicles/ultra/shellPack';
+import { packFleet, packShell, octDecode, wheelValue, HUB_CODE, WHEEL_SCALE, type PackedShell, type ShellLevel } from '../../src/vehicles/ultra/shellPack';
 import { convex, Surface } from '../../src/vehicles/ultra/meshCutter';
 import { MOVING_RESERVE, realisticPaint } from '../../src/vehicles/carUltra';
 import { LAMPS_OFF, UltraCars } from '../../src/vehicles/ultra/UltraCars';
@@ -134,8 +134,11 @@ describe('karoserie Ultra', () => {
   it('okna mají druh pro rozbití a kola střed z CarSpec', () => {
     for (const [body, s] of mid) {
       expect([...new Set(carInfo(s.glass.aInfo, 2))].filter(Boolean).sort((a, b) => a - b), body).toEqual(body === 'fire' ? [1, 4, 8] : [1, 2, 4, 8]);
-      const spec = BODY_SPECS[body], w = s.solid.aWheel, hubs = new Set<string>();
-      for (let i = 0; i < w.length; i += 4) if (w[i + 3]) hubs.add(`${Math.sign(w[i])}|${Math.round(w[i + 2] / 32767 * WHEEL_SCALE * 100) / 100}|${Math.round(w[i + 3] / 32767 * WHEEL_SCALE)}`);
+      const spec = BODY_SPECS[body], hubs = new Set<string>();
+      for (let i = 0; i < s.solid.aInfo.length / 4; i++) {
+        const w3 = wheelValue(s.solid, i, 3);
+        if (w3) hubs.add(`${Math.sign(wheelValue(s.solid, i, 0))}|${Math.round(wheelValue(s.solid, i, 2) / 32767 * WHEEL_SCALE * 100) / 100}|${Math.round(w3 / 32767 * WHEEL_SCALE)}`);
+      }
       const z = Math.round(spec.axleZ * 100) / 100;
       expect([...hubs].sort(), body).toEqual([`-1|${z}|2`, `-1|-${z}|1`, `1|${z}|2`, `1|-${z}|1`].sort());
     }
@@ -201,7 +204,7 @@ describe('kabina řidiče Ultra', () => {
           expect(((eye[0] - x) * nx + (eye[1] - y) * ny + (eye[2] - z) * nz) / Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z), body).toBeGreaterThan(0.75);
           expect(ny, body).toBeGreaterThan(0);
         }
-        const w = s.aWheel[i * 4 + 3] / 32767 * WHEEL_SCALE;
+        const w = wheelValue(s, i, 3) / 32767 * WHEEL_SCALE;
         if (w > 2.5 && w < 3.5 && y > topY) { topY = y; topZ = z; tilt = (w - HUB_CODE) * 2; }
       }
       expect(gauges, body).toBe(4);
@@ -267,6 +270,9 @@ it('oblohu z mapy odlesků započte shader auta jednou: vlastním odrazem, vesta
       // odrazy na povrchu berou oblohu z jednoho místa; denní světlo v kabině je zvlášť a platí jen pro díly uvnitř
       expect(sh.fragmentShader.replace(/vec3 carDaylight\(\) \{[\s\S]*?\n\}/, '').split('getIBLRadiance(').length - 1, m.name).toBe(1);
       expect(sh.fragmentShader, m.name).toContain('outgoingLight');
+      // denní stěna v odrazu okolí nepoužívá mřížku tmavých oken (`pane`), která na laku dělala hranaté skvrny
+      expect(sh.fragmentShader, m.name).toContain('tone *= 0.89;');
+      expect(sh.fragmentShader, m.name).not.toContain('pane * 0.27');
     }
   } finally { vi.unstubAllGlobals(); }
 });

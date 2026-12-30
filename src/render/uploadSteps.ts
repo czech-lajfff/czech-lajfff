@@ -47,20 +47,39 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     // atribut sdílený s předchozí geometrií už na kartě je a pole nemá
     if (isReleased(a)) return;
     const { array } = a;
+    const drawTrack = (empty: boolean): boolean => {
+      let created = false;
+      const own = Object.getOwnPropertyDescriptor(gl, 'bufferData'), bufferData = gl.bufferData;
+      // buffer té velikosti bez dat; obsah doplní částečné nahrání (updateRanges), které three.js umí samo
+      gl.bufferData = ((to: number, data: unknown, ...rest: unknown[]) => {
+        if (data === array) created = true;
+        return Reflect.apply(bufferData, gl, [to, empty && data === array ? array.byteLength : data, ...rest]);
+      }) as typeof gl.bufferData;
+      try { draw(); } finally { if (own) Object.defineProperty(gl, 'bufferData', own); else delete (gl as Partial<WebGLRenderingContext>).bufferData; }
+      return created;
+    };
     // Při čekání na terén je čas jen na několik snímků. Celý atribut lze kdykoliv
     // opustit bez neúplného bufferu a opakovaného nahrávání při prvním kreslení.
-    if (wholeAttributes) { draw(); yield; return; }
+    if (wholeAttributes) {
+      // createBuffer po založení nemaže staré rozsahy (např. z BatchedMesh.addGeometry): při příští malé změně by se poslaly znovu
+      if (drawTrack(false)) a.clearUpdateRanges();
+      yield;
+      return;
+    }
     if (sent >= uploadBudget.limit) { yield gpuDone(gl); sent = 0; }
-    if (array.byteLength <= CHUNK) { yield* room(array.byteLength); sent += array.byteLength; draw(); yield; return; }
+    if (array.byteLength <= CHUNK) {
+      yield* room(array.byteLength); sent += array.byteLength;
+      if (drawTrack(false)) a.clearUpdateRanges();
+      yield;
+      return;
+    }
     // three.js hlásí `onUpload` po založení bufferu i po každém dílu; kdo v něm pole uvolňuje, vzal by ho dřív, než se nahraje celé
     const uploaded = a.onUploadCallback;
     a.onUploadCallback = () => {};
     let complete = false;
     try {
-      const own = Object.getOwnPropertyDescriptor(gl, 'bufferData'), bufferData = gl.bufferData;
-      // buffer té velikosti bez dat; obsah doplní částečné nahrání (updateRanges), které three.js umí samo
-      gl.bufferData = ((to: number, data: unknown, ...rest: unknown[]) => Reflect.apply(bufferData, gl, [to, data === array ? array.byteLength : data, ...rest])) as typeof gl.bufferData;
-      try { draw(); } finally { if (own) Object.defineProperty(gl, 'bufferData', own); else delete (gl as Partial<WebGLRenderingContext>).bufferData; }
+      // createBuffer po založení nemaže staré rozsahy (např. z BatchedMesh.addGeometry): celý obsah stejně pošlou díly
+      if (drawTrack(true)) a.clearUpdateRanges();
       // podle verze se pozná, že mezi díly do pole zapsal někdo jiný
       let version = a.version;
       yield;

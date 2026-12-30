@@ -9,12 +9,22 @@ export const AREA = 30;
 export const PURCHASE = AREA * 186408;
 export interface FlatSave { id: Flat['id']; tenure: 'owned' | 'rent'; month: number; day: number; inside: boolean }
 
+const OWNED_FALLBACK_MONTH = 1970 * 12;
+
 export function readFlat(raw: unknown): FlatSave | undefined {
-  const s = raw as Partial<FlatSave> | null;
-  if (!s || !FLATS.some(f => f.id === s.id) || (s.tenure !== 'owned' && s.tenure !== 'rent')
-    || !Number.isInteger(s.month) || s.month! < 1970 * 12 || s.month! >= 3000 * 12
-    || !Number.isInteger(s.day) || s.day! < 1 || s.day! > 31) return;
-  return { id: s.id!, tenure: s.tenure, month: s.month!, day: s.day!, inside: s.inside === true };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  const s = raw as Partial<FlatSave>;
+  if (!FLATS.some(f => f.id === s.id) || (s.tenure !== 'owned' && s.tenure !== 'rent')) return;
+  const monthOk = Number.isInteger(s.month) && s.month! >= OWNED_FALLBACK_MONTH && s.month! < 3000 * 12;
+  const dayOk = Number.isInteger(s.day) && s.day! >= 1 && s.day! <= 31;
+  if (s.tenure === 'rent' && (!monthOk || !dayOk)) return;
+  return {
+    id: s.id!,
+    tenure: s.tenure,
+    month: monthOk ? s.month! : OWNED_FALLBACK_MONTH,
+    day: dayOk ? s.day! : 1,
+    inside: s.inside === true,
+  };
 }
 
 // month = poslední zaplacené měsíční výročí. Po únoru se smlouva z 31. vrátí na 31.

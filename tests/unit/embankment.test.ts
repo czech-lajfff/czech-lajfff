@@ -33,6 +33,7 @@ describe('kamenné nábřeží', () => {
     };
     const scene = new Scene(), collision = {
       terrain: { heightAt: () => 1, waterLevelAt: () => 2 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 7 }),
+      raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(), crownAt: undefined as Collision['crownAt'],
     }, lamps = { addFixed: vi.fn(), removeChunk: vi.fn() };
     const system = new Embankments(world as unknown as WorldStream, scene, collision as unknown as Collision, lamps as unknown as StreetLamps, new GameTime(), { tiles: quayTiles({ p: Float32Array.from(world.base.water[0].p) }), crown: () => 7, street: () => -Infinity });
@@ -56,6 +57,7 @@ describe('kamenné nábřeží', () => {
     const deckAt = (_x: number, z: number) => (Math.abs(z - 590) < 1.5 ? 7.1 : null);
     const collision = {
       terrain: { heightAt: () => 1, waterLevelAt: () => 2 }, bridges: { deckAt }, groundAt: () => ({ y: 7 }),
+      raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(), crownAt: undefined as Collision['crownAt'],
     }, lamps = { addFixed: vi.fn(), removeChunk: vi.fn() };
     new Embankments(world as unknown as WorldStream, new Scene(), collision as unknown as Collision, lamps as unknown as StreetLamps, new GameTime(),
@@ -75,6 +77,7 @@ describe('kamenné nábřeží', () => {
     const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
     const collision = {
       terrain: { heightAt: () => 1, waterLevelAt: () => 0 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 5 }),
+      raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(),
     };
     const system = new Embankments(world as unknown as WorldStream, new Scene(), collision as unknown as Collision, { addFixed: vi.fn(), removeChunk: vi.fn() } as unknown as StreetLamps, new GameTime(), quays);

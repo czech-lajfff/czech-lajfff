@@ -1,0 +1,69 @@
+.version-notice {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--panel);
+  color: var(--text);
+  font-size: .875rem;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.version-notice p { margin: 4px 0 0; }
+.version-notice [role="status"]:empty { margin: 0; }
+.version-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.version-notice-actions:has(button:not([hidden])) { margin-top: 8px; }
+.version-notice button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.version-notice button.primary { background: var(--accent); color: var(--ink); }
+.version-notice button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.version-notice button[hidden] { display: none; }
+#hud > #version-update {
+  position: absolute;
+  z-index: 4;
+  inset: auto var(--edge) max(4rem, 60px) auto;
+  width: min(23rem, calc(100vw - 24px));
+}
+#hud > #version-update > .version-notice { pointer-events: auto; }
+body.touch #hud > #version-update { bottom: max(8rem, 160px); }
+@media (max-width: 480px) and (orientation: portrait) {
+  body.touch #hud > #version-update {
+    width: clamp(156px, calc(50% - var(--edge)), 100% - 2 * var(--edge));
+  }
+  body.touch #hud .version-notice button {
+    min-width: 0;
+    padding-inline: 5px;
+  }
+  body.touch #hud .version-notice button.primary { flex: 1 1 58px; }
+}
+@media (max-width: 480px) and (min-height: 501px) and (orientation: portrait) {
+  body.touch #hud > #version-update {
+    top: calc(var(--notify-top) + var(--version-notify-h, 0px));
+    bottom: 128px;
+    container: version-space / size;
+  }
+  @media (min-width: 390px) {
+    body.touch #hud > #version-update { bottom: 156px; }
+  }
+  body.touch #hud > #version-update > .version-notice {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+  /* V úzkém prostoru zůstávají stejné akce v nabídce pauzy. */
+  @container version-space (height < 5rem) {
+    #hud > #version-update > .version-notice { display: none; }
+  }
+}
+.pause-panel > #version-update { grid-column: 1 / -1; margin-block: 4px; }
+.pause-panel .version-notice button.primary { margin-bottom: 0; }

@@ -73,6 +73,8 @@ export function nextStep(base: GraphicsSettings, taken: readonly number[], side:
 
 /** 30 FPS s rezervou na kolísání razítek snímků */
 export const SLOW_MS = 1000 / 30 + 0.5;
+// Při zaokrouhlení 30 Hz na celé ms vyjde p75 34 ms, při pěti periodách 144 Hz 34,72 ms.
+const JITTER_MS = 35;
 /** takhle pomalé okno ubere hned */
 export const VERY_SLOW_MS = 50;
 /** pod touto dobou je rezerva na další detail; kolem 30 FPS se tak nekmitá */
@@ -86,6 +88,7 @@ export const CRAWL_MS = 100;
 /** nad tímto časem procesoru na snímek se ubírá nejdřív to, co šetří procesor */
 export const CPU_BOUND_MS = 28;
 const WINDOW_MS = 1000, MIN_FRAMES = 8, GAP_MS = 1000;
+const SLEEP_GAP_MS = 5000;
 /** kolik pomalých oken za sebou ubere stupeň */
 const SLOW_WINDOWS = 2;
 /** kolik rychlých oken (při velké rezervě stačí méně) za sebou ho vrátí; po hned neúspěšném pokusu se čekání zdvojnásobí */
@@ -158,9 +161,8 @@ export class AutoQuality {
 
   /** návrat z karty na pozadí: první vteřiny se neměří a pomalá okna zpřed odchodu se nepočítají */
   wake(): void {
-    this.hold();
+    this.interrupt();
     this.settle = WAKE_WINDOWS;
-    this.slow = this.slowRun = 0;
   }
 
   /** otočení displeje: změna plátna na pár vteřin prodlouží snímky, stupeň se kvůli tomu nesmí ubrat */
@@ -179,21 +181,27 @@ export class AutoQuality {
   }
 
   reset(): void {
-    this.hold();
+    this.interrupt();
     this.taken.length = 0;
-    this.slow = this.slowRun = this.calm = this.ample = this.bottom = this.free = this.eased = this.capped = 0;
+    this.calm = this.ample = this.bottom = this.free = this.eased = this.capped = this.steady = 0;
     this.strain = false;
-    this.steady = 0;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
     this.sinceRaise = Infinity;
   }
-  /** zahodí rozdělané okno (pauza, načítání, přesun) */
+  /** Přerušení měření ukončí sérii pomalých oken pro ubrání stupně. */
+  interrupt(): void {
+    this.hold();
+    this.slow = this.slowRun = 0;
+  }
+
+  /** Načítání a přechody zahodí jen rozdělané okno. */
   hold(): void { this.frames.length = this.busy.length = this.total = 0; }
 
   /** přidá snímek (doba od minulého a čas procesoru v něm); true = `taken` se změnil */
   add(ms: number, cpuMs: number, base: GraphicsSettings, deviceRatio = 2): boolean {
+    if (ms > SLEEP_GAP_MS) { this.wake(); return false; }
     if (!(ms > 0) || ms > GAP_MS) { this.hold(); return false; }
     this.frames.push(ms);
     this.busy.push(cpuMs);
@@ -201,7 +209,10 @@ export class AutoQuality {
     if (this.total < WINDOW_MS || this.frames.length < MIN_FRAMES) return false;
     const frame = p75(this.frames), cpu = p75(this.busy);
     // p75 seřadil snímky, nejdelší je poslední
-    const cost = Math.max(frame, (this.total - this.frames[this.frames.length - 1]) / (this.frames.length - 1));
+    const mean = (this.total - this.frames[this.frames.length - 1]) / (this.frames.length - 1);
+    // Kolísání kolem 30 FPS tolerujeme, pokud celé okno včetně záseků stíhá.
+    const tolerable = frame <= JITTER_MS && this.total / this.frames.length <= SLOW_MS;
+    const cost = Math.max(mean, tolerable ? Math.min(frame, SLOW_MS) : frame);
     this.hold();
     if (this.settle > 0) { this.settle--; return false; }
     this.sinceRaise++;

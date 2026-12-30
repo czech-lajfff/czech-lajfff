@@ -7,7 +7,10 @@ import { runInPage, waitForSim } from './sim-wait.mjs';
 const out = process.argv[2] ?? 'test-results';
 mkdirSync(out, { recursive: true });
 const b = await launchBrowser();
-const page = await b.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' }); // české texty (jazyk podle prohlížeče)
+const shotViewport = { width: 1280, height: 720 };
+const [width, height] = (process.env.VIEWPORT ?? '1280x720').split('x').map(Number);
+const viewport = { width, height };
+const page = await b.newPage({ viewport, locale: 'cs-CZ' }); // české texty (jazyk podle prohlížeče)
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message + '\n' + e.stack));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
@@ -22,7 +25,21 @@ await page.evaluate(() => {
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const evAsync = (start, arg, timeout = 180_000 * T) => runInPage(page, start, arg, timeout);
-const shot = (n) => captureScreenshot(page, { path: `${out}/attr-${n}.png` });
+const shot = async (n) => {
+  const options = { path: `${out}/attr-${n}.png` };
+  if (width === shotViewport.width && height === shotViewport.height) return captureScreenshot(page, options);
+  // Noční běh šetří pixely při čekání, snímky pro prohlídku mají původní rozlišení.
+  await page.setViewportSize(shotViewport);
+  try {
+    await page.waitForFunction(({ width, height }) => {
+      const canvas = window.game.renderer.domElement;
+      return canvas.clientWidth === width && canvas.clientHeight === height;
+    }, shotViewport);
+    return await captureScreenshot(page, options);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+};
 const log = (...a) => console.log(...a);
 const results = {};
 const ok = (name, cond, info = '') => { results[name] = !!cond; log(cond ? '✔' : '✘', name, info); };

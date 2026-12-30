@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect } from 'vitest';
 import { preparedTest } from '../lib/preparedTest';
+import { areaOf, worldNear } from '../lib/worldNear';
 import { Polyline } from '../../src/core/util';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { Player } from '../../src/player/Player';
@@ -20,22 +21,40 @@ import { readRoads } from '../../tools/lib/road-files.mjs';
 
 const read = (file: string) => readFileSync('public/data/' + file);
 
-preparedTest('Na Slupi: obousměrný průchod pod třemi kolejemi a spojitý násep', 4, function* () {
+preparedTest('Na Slupi: obousměrný průchod pod třemi kolejemi a spojitý násep', 10, function* () {
   const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base);
   levelStreetGround(grid);
+  yield;
   const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
   yield;
-  const bridges = new Bridges(base, terrain), collision = new Collision(terrain, bridges);
-  yield;
   const tile = decodeTile(read('world/t_0_4.bin'));
+  const transit = mergeTransitData(JSON.parse(read('transit.json').toString()), JSON.parse(read('transit-osm.json').toString()));
+  const pathIds = [31527176, 1512143743] as const;
+  const railTriples = [[503195795, 503195794, 34067448], [4890576, 503195796, 115925361], [158905802, 503195797, 282400811]] as const;
+  const sampled: number[] = [];
+  for (const id of pathIds) sampled.push(...tile.roads.find((r) => r.id === id)!.p);
+  for (const ids of railTriples) for (const id of ids) sampled.push(...tile.rails.find((r) => r.id === id)!.p);
+  const railRoutes = transit.routes.filter((route) => route.mode === 'rail').flatMap((route) => route.variants.flatMap((variant) => {
+    const track = new Polyline(trainTrack(route, variant).p);
+    const center = track.project(28.1, 2324.65);
+    if (center.d > 7) return [];
+    for (let s = Math.floor((center.s - 60) / 6) * 6; s < center.s + 60; s += 6) {
+      sampled.push(...track.sample(s).slice(0, 2));
+      for (let k = 1; k <= 24; k++) sampled.push(...track.sample(s - 6 + k / 4).slice(0, 2));
+    }
+    return [{ short: route.short, track, centerS: center.s }];
+  }));
+  yield;
+  const bridges = new Bridges(worldNear(base, areaOf(sampled)), terrain), collision = new Collision(terrain, bridges);
+  yield;
   const roads = new RoadIndex(readRoads('public/data/roads.bin')).build(tile, grid);
   collision.addTile('0,4', [], tile.roads);
   collision.setFooting('0,4', footingOf(roads));
   collision.setRaisedRoads('0,4', raisedOf(roads), { minX: 0, minZ: 2000, maxX: 500, maxZ: 2500 });
   collision.setBanks('0,4', banksOf(roads));
   yield;
-  for (const id of [31527176, 1512143743]) {
+  for (const id of pathIds) {
     const { p } = tile.roads.find((r) => r.id === id)!;
     const points = Array.from({ length: p.length / 2 }, (_, k) => [p[k * 2], p[k * 2 + 1]]);
     for (const path of [points, [...points].reverse()]) {
@@ -64,10 +83,11 @@ preparedTest('Na Slupi: obousměrný průchod pod třemi kolejemi a spojitý ná
         player.avatar.dispose();
       }
     }
+    yield;
   }
 
   // Ze skutečných sousedních úseků tratě, od terénu po terén v obou směrech.
-  for (const ids of [[503195795, 503195794, 34067448], [4890576, 503195796, 115925361], [158905802, 503195797, 282400811]]) {
+  for (const ids of railTriples) {
     const parts = ids.map((id) => Array.from(tile.rails.find((r) => r.id === id)!.p));
     const track = new Polyline(parts.flat());
     const middle = track.project(parts[1][0], parts[1][1]).s;
@@ -81,36 +101,28 @@ preparedTest('Na Slupi: obousměrný průchod pod třemi kolejemi a spojitý ná
         y = point.y;
       }
     }
+    yield;
   }
 
-  yield;
-
   // Skutečné trasy vlaků. Kolejnice se vzorkují po 6 m, vůz průběžně.
-  const transit = mergeTransitData(JSON.parse(read('transit.json').toString()), JSON.parse(read('transit-osm.json').toString()));
   const axes = base.bridgeRails.filter((r) => [503195794, 503195796, 503195797].includes(r.id))
     .map((r) => new Polyline(Array.from(r.p)));
   const seen = new Set<string>();
-  for (const route of transit.routes) {
-    if (route.mode !== 'rail') continue;
-    for (const variant of route.variants) {
-      const track = new Polyline(trainTrack(route, variant).p);
-      const center = track.project(28.1, 2324.65);
-      if (center.d > 7) continue;
-      seen.add(route.short);
-      let rail = Infinity, car = Infinity;
-      for (let s = Math.floor((center.s - 60) / 6) * 6; s < center.s + 60; s += 6) {
-        const [x, z] = track.sample(s);
-        const previous = rail;
-        rail = collision.groundAt(x, z, rail + 2).y;
-        for (let k = 1; k <= 24; k++) {
-          const t = s - 6 + k / 4;
-          const [px, pz] = track.sample(t);
-          car = collision.groundAt(px, pz, car + 3).y;
-          if (Math.abs(t - center.s) > 5.5) continue;
-          expect(Math.min(...axes.map((axis) => axis.project(px, pz).d))).toBeLessThanOrEqual(0.5);
-          expect(car).toBeCloseTo(bridges.deckAt(px, pz)!, 4);
-          expect(Math.abs(car - (previous + (rail - previous) * k / 24))).toBeLessThan(0.12);
-        }
+  for (const { short, track, centerS } of railRoutes) {
+    seen.add(short);
+    let rail = Infinity, car = Infinity;
+    for (let s = Math.floor((centerS - 60) / 6) * 6; s < centerS + 60; s += 6) {
+      const [x, z] = track.sample(s);
+      const previous = rail;
+      rail = collision.groundAt(x, z, rail + 2).y;
+      for (let k = 1; k <= 24; k++) {
+        const t = s - 6 + k / 4;
+        const [px, pz] = track.sample(t);
+        car = collision.groundAt(px, pz, car + 3).y;
+        if (Math.abs(t - centerS) > 5.5) continue;
+        expect(Math.min(...axes.map((axis) => axis.project(px, pz).d))).toBeLessThanOrEqual(0.5);
+        expect(car).toBeCloseTo(bridges.deckAt(px, pz)!, 4);
+        expect(Math.abs(car - (previous + (rail - previous) * k / 24))).toBeLessThan(0.12);
       }
     }
   }

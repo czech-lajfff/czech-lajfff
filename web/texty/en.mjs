@@ -64,8 +64,8 @@ export default {
     grafPopis: (od, po, den, x) => `Column chart of tokens by day, ${od} to ${po}. The highest is ${den}: ${x}. Exact figures are in the table below the chart.`,
   },
   podobne: {
-    titulek: 'Similar projects', popis: 'Browser-based 3D city simulations built from open data, in Czechia and worldwide, and directories that collect them.',
-    uvod: 'Czech LajFFF is part of a wider wave of 3D cities built from open data that run right in the browser. Here are other projects from Czechia and the world, and the directories that collect them.',
+    titulek: 'Similar projects', popis: 'Czech browser-based 3D projects built from open data, and directories that collect 3D cities.',
+    uvod: 'Czech LajFFF is part of a wider wave of 3D cities built from open data that run right in the browser. Here are other Czech projects, and the directories that collect 3D cities.',
     upozorneni: 'This list links to independent third-party projects. We are not responsible for their content, availability, or privacy practices. Project names and any trademarks belong to their respective owners and imply no affiliation or endorsement. If you are an author and would like an entry updated or removed—or want to suggest another project—email {email}.', email: 'czech-lajfff@rhiz3k.dev', zpet: 'Back to the home page',
     odkazy: { web: 'Website', hrat: 'Play', github: 'GitHub', karta: 'Czech LajFFF entry' },
   },

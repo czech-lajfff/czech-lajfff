@@ -43,6 +43,7 @@ const lateModules = [
   '/city/ultra/streetDetail.ts',
   '/city/ultra/ultraTextures.ts',
   '/drone/DroneMode.ts',
+  '/ui/VersionNotice.ts',
   '/interiors/missionRooms.ts',
   '/city/chatTexts.ts',
   '/interiors/ultra/ultraRoom.ts',

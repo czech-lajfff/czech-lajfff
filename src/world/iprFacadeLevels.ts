@@ -218,15 +218,10 @@ export function joinOnEdge({ a, b, nx, nz }: Join, ax: number, az: number, bx: n
   });
 }
 
-/**
- * Okap jednotlivých průčelí. `IprRoof.eave` je nejnižší okraj střechy v celém obrysu: jedno nízké křídlo by připravilo
- * o okna všechny vyšší zdi. Rovné průčelí dostane nejnižší okap v obou LOD, hrana se střechou výš o patro svůj vlastní.
- * Vrací výšku zdi po hranách, `undefined` = zůstává společný okap.
- */
-export function frontEaves(roof: IprRoof, rings: ArrayLike<number>[]): (number | undefined)[][] | undefined {
-  const high = (joins: Join[]) => joins.some(({ a, b }) => Math.min(a[1], b[1]) - roof.eave >= FRONT_RAISE);
-  if (!high(roof.joins) || !high(roof.farJoins)) return;
-  const lowest = (joins: Join[], ax: number, az: number, bx: number, bz: number, len: number) => {
+/** Nejnižší kóta po celé hraně, ověřená v detailu i v přehledu. */
+export function joinedEave(roof: IprRoof, ax: number, az: number, bx: number, bz: number): number {
+  const len = Math.hypot(bx - ax, bz - az);
+  const lowest = (joins: Join[]) => {
     let covered = 0, top = Infinity;
     for (const join of joins) {
       if (!joinOnEdge(join, ax, az, bx, bz)) continue;
@@ -236,12 +231,23 @@ export function frontEaves(roof: IprRoof, rings: ArrayLike<number>[]): (number |
     // Chybějící úsek střechy by nad vyšší zdí nechal díru.
     return covered > len - 0.02 ? top : roof.eave;
   };
+  return Math.min(lowest(roof.joins), lowest(roof.farJoins));
+}
+
+/**
+ * Okap jednotlivých průčelí. `IprRoof.eave` je nejnižší okraj střechy v celém obrysu: jedno nízké křídlo by připravilo
+ * o okna všechny vyšší zdi. Rovné průčelí dostane nejnižší okap v obou LOD, hrana se střechou výš o patro svůj vlastní.
+ * Vrací výšku zdi po hranách, `undefined` = zůstává společný okap.
+ */
+export function frontEaves(roof: IprRoof, rings: ArrayLike<number>[]): (number | undefined)[][] | undefined {
+  const high = (joins: Join[]) => joins.some(({ a, b }) => Math.min(a[1], b[1]) - roof.eave >= FRONT_RAISE);
+  if (!high(roof.joins) || !high(roof.farJoins)) return;
   let raised = false;
   const walls = rings.map((p) => {
     const { start } = wallRuns(p), n = start.length, first = Math.max(0, start.indexOf(0));
     const tops = Array.from({ length: n }, (_, i) => {
       const j = (i + 1) % n, ax = p[2 * i], az = p[2 * i + 1], bx = p[2 * j], bz = p[2 * j + 1], len = Math.hypot(bx - ax, bz - az);
-      return len < 0.05 ? Infinity : Math.min(lowest(roof.joins, ax, az, bx, bz, len), lowest(roof.farJoins, ax, az, bx, bz, len));
+      return len < 0.05 ? Infinity : joinedEave(roof, ax, az, bx, bz);
     });
     const row = new Array<number | undefined>(n);
     for (let k = 0; k < n;) {

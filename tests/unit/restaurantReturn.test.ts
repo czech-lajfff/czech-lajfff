@@ -194,7 +194,7 @@ describe('Dveře restaurace', () => {
     Object.assign(door, { type: 'shop', poi: 1 });
     offer()();
     await done();
-    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ version: 2, snapshot: '', hours: ['Mo-Su 08:00-12:00'], shops: [[1, 10, 20, 0, 0]] }) }));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ version: 2, snapshot: '', hours: ['Mo-Su 08:00-12:00'], shops: [[1, 10, 20, 0, 0]] }), { status: 200 }));
     await loadGroceries();
     ctx.time.seconds = 14 * 3600;
     expect(offerOpeningDoor(game, rooms, door, 'Test', 1)).toContain('zavřeno');
@@ -205,7 +205,7 @@ describe('Dveře restaurace', () => {
   });
 
   it('obchod mimo potraviny se řídí hodinami z OSM, bez údaje odhadem', async () => {
-    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ version: 1, snapshot: '', hours: ['Mo-Fr 09:00-18:00'], ids: [500], at: [0], ban: [] }) }));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ version: 1, snapshot: '', hours: ['Mo-Fr 09:00-18:00'], ids: [500], at: [0], ban: [] }), { status: 200 }));
     preloadShopOpenings(1e9);
     await vi.waitFor(() => expect(shopOpenings()).not.toBeNull());
     const { ctx, game, rooms, door } = setup(), offer = (poi: number) => offerOpeningDoor(game, rooms, { ...door, type: 'shop', poi }, 'Knihy', 1);

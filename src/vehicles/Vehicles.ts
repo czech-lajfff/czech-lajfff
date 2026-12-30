@@ -1859,10 +1859,10 @@ export class VehicleManager {
     this.place(v);
   }
 
-  /** Obnova jen nad týmž ověřeným tubusem, nikoli libovolně nízkým heightHint. */
-  restoreBore(id:number, kind:'car'|'van'|'taxi'|undefined, x:number,z:number,heading:number):void {
+  /** Obnova jen nad týmž ověřeným tubusem, nikoli libovolně nízkým heightHint; vrací false, pokud tubus chybí nebo je blokovaný. */
+  restoreBore(id:number, kind:'car'|'van'|'taxi'|undefined, x:number,z:number,heading:number):boolean {
     const bore=this.bores.find(b=>b.id===id), c=bore?.contact(x,z,0.35);
-    if(!bore || !c || c.hit) return;
+    if(!bore || !c || c.hit) return false;
     this.ctx.player.spawn(x,z,heading,c.y,bore);
     if(kind){
       // Aplikace vlastního auta už obnovila zaparkovaný vůz před návratem řidiče.
@@ -1875,6 +1875,7 @@ export class VehicleManager {
       this.enter(car);
     }
     this.ctx.rig.target.copy(this.ctx.player.pos); this.ctx.rig.snap();
+    return true;
   }
 
   tryExit(): void {

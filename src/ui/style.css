@@ -5,6 +5,9 @@
 @import './dialogs.css';
 @import './menus.css';
 @import './look.css';
+/* CSS rozhraní načítaného přes opakovaný import zůstává ve vstupním balíku. */
+@import './versionNotice.css';
+@import '../benchmark/flight.css';
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); }

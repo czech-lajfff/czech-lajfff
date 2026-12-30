@@ -373,6 +373,7 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
     --slot-h: max(42px, var(--goal-h, 0px));
     --vitals-top: max(220px, var(--goal-top) + var(--slot-h) + var(--nav-h, 0px));
     --notify-top: max(222px, var(--vitals-top) + var(--vitals-h, 0px) + var(--wanted-h, 0px) + 2px);
+    --version-notify-h: var(--notify-h, 0px);
   }
   body.touch #hud-top-right { top: var(--vitals-top); max-width: calc(100vw - 24px); }
   /* s větším písmem nebo vedle nabídky na E a F zbývá na navigaci jen šipka a vzdálenost */
@@ -401,6 +402,7 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
   /* stejně jako na šířku: oznámení na chvíli nahradí cíl, navigace a údaje se řídí jeho výškou */
   body:where(:not(:has(#drone-hud, #perf-prompt:not([hidden])))).touch #hud:where(:not(:has(.prompt-note, #first-start:not([hidden]), > :is(#hud-basketball, #hud-sport, #hud-run, #hud-auto):not([hidden], :empty), #hud-fight:not([hidden]), #hud-summer-surface:not([hidden], :empty)))) {
     --slot-h: max(42px, var(--goal-h, 0px), var(--notify-h, 0px));
+    --version-notify-h: 0px;
     & > #hud-notify { top: var(--goal-top); right: auto; max-width: calc(100vw - 156px); align-items: flex-start; }
     &:has(> #hud-notify > .notify) #hud-mission { display: none; }
   }

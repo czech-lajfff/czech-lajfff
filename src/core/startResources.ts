@@ -8,9 +8,13 @@ type FetchImpl = typeof fetch;
 
 /** Povolený čas bez jediného přijatého datového kusu (hlavička i další kus ho obnoví). */
 export const START_IDLE_MS = 10_000;
-/** Bez volitelného doplňku simulace běží, proto na něj start čeká kratší dobu a zkouší ho jen dvakrát. */
+/** Lhůta prvního pokusu o volitelný doplněk: zaseknutý požadavek se brzy nahradí novým. Další pokusy mají START_IDLE_MS. */
 export const SUPPLEMENT_IDLE_MS = 4_000;
-const SUPPLEMENT_ATTEMPTS = 2;
+/** Bez volitelného doplňku simulace běží, proto na něj start po dokončení povinných dat čeká už jen tak dlouho. */
+export const SUPPLEMENT_GRACE_MS = 4_000;
+
+/** Stav, po kterém má smysl soubor číst znovu; 501 statický server neopraví. */
+export const temporaryStatus = (status: number) => status === 408 || status === 429 || (status >= 500 && status !== 501);
 
 export class StartHttpError extends Error {
   constructor(readonly label: NetworkLabel, readonly status: number) {
@@ -45,10 +49,33 @@ export function startManifest(base: string, label: NetworkLabel, retrying: () =>
   return loadManifest((cache) => startFetchJson<WorldManifest>(`${base}world/index.json`, label, cache, fetchImpl), retrying);
 }
 
-/** Volitelný doplněk startu: po dočasné chybě se zkouší znovu, trvalou chybu nahradí null. */
-export function startFetchSupplement(url: string, fetchImpl: FetchImpl = fetch): Promise<unknown> {
+/** Volitelný doplněk startu: po dočasné chybě se zkouší znovu, trvalou chybu nebo zrušení nahradí null. */
+export function startFetchSupplement(url: string, fetchImpl: FetchImpl = fetch, cancel?: AbortSignal): Promise<unknown> {
+  let attempt = 0;
   return loadStart('doplněk MHD', async (signal) => {
-    const result = await fetchBytes(url, 'doplněk MHD', undefined, fetchImpl, signal, SUPPLEMENT_IDLE_MS);
-    return result.ok ? decodeFetchJson(result.bytes!) : null;
-  }, { timeoutMs: null, attempts: SUPPLEMENT_ATTEMPTS }).catch(() => null);
+    const idleMs = attempt++ ? START_IDLE_MS : SUPPLEMENT_IDLE_MS;
+    const result = await fetchBytes(url, 'doplněk MHD', undefined, fetchImpl, signal, idleMs);
+    if (result.ok) return decodeFetchJson(result.bytes!);
+    if (temporaryStatus(result.status)) throw new StartHttpError('doplněk MHD', result.status);
+    return null;
+  }, { timeoutMs: null, signal: cancel }).catch(() => null);
+}
+
+/**
+ * Doplňky se čtou souběžně s povinnými daty. Lhůta běží i po dobu, kdy požadavek čeká ve frontě za povinnými
+ * soubory, proto se ruší až v pozdějším z časů: `SUPPLEMENT_GRACE_MS` po povinných datech a `START_IDLE_MS`
+ * od začátku (po selhání povinných dat hned). Rychlý start to nezdrží.
+ */
+export function startSupplements(urls: readonly string[], required: Promise<unknown>, fetchImpl: FetchImpl = fetch): Promise<unknown[]> {
+  const cancel = new AbortController();
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
+  void required.then(() => {
+    if (!finished) timer = setTimeout(() => cancel.abort(), Math.max(SUPPLEMENT_GRACE_MS, started + START_IDLE_MS - Date.now()));
+  }, () => cancel.abort());
+  return Promise.all(urls.map(url => startFetchSupplement(url, fetchImpl, cancel.signal))).finally(() => {
+    finished = true;
+    clearTimeout(timer);
+  });
 }

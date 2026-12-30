@@ -89,9 +89,12 @@ describe('auta Ultra', () => {
       const gpu = card(), cars = new UltraCars(fleet()), size = cars.bytes;
       let pauses = 0;
       expect(await gpu.show(cars, async () => { await gpu.pause(); if (++pauses === stop) cars.hide(); })).toBe(false);
-      // hotová část zůstává na kartě, rozdělaná se vrátila
-      const [solid, glass] = released(cars);
-      expect(gpu.used() > 0, `pauza ${stop}`).toBe(solid || glass);
+      // hotová pole zůstávají na kartě i po přerušení uprostřed dávky, rozdělané se vrátilo
+      const expectedUsed = (cars.group.children as Mesh[]).reduce(
+        (sum, m) => sum + attributes(m).filter(isReleased).reduce((s, a) => s + a.count * a.itemSize * a.array.BYTES_PER_ELEMENT, 0),
+        0,
+      );
+      expect(gpu.used(), `pauza ${stop}`).toBe(expectedUsed);
       expect(await gpu.show(cars)).toBe(true);
       expect([released(cars), gpu.used()]).toEqual([[true, true], size]);
       cars.dispose(); expect(gpu.used()).toBe(0);

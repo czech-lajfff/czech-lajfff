@@ -32,7 +32,9 @@ describe.sequential('auta u nábřeží stojí na koruně zdi, na obyčejné uli
   function load() {
     const world = { base, onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[], onParkingChanged: [] as TileListener[], forEachTile: () => {} };
     const collision = {
-      terrain, bridges, groundAt: (x: number, z: number) => ({ y: terrain.heightAt(x, z) }), standAt: (x: number, z: number) => terrain.heightAt(x, z), addSegs: vi.fn(), removeTile: vi.fn(),
+      terrain, bridges, groundAt: (x: number, z: number) => ({ y: terrain.heightAt(x, z) }), standAt: (x: number, z: number) => terrain.heightAt(x, z),
+      raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
+      addSegs: vi.fn(), removeTile: vi.fn(),
       newCrowns: new Set<string>(), quayCrownAt: undefined as Collision['quayCrownAt'],
     };
     const camera = new PerspectiveCamera(), scene = new Scene(), parking = new StreetParking({ terrain, collision, scene, world, camera } as unknown as GameCtx, { version: 0, vehicles: [] });

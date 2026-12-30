@@ -101,13 +101,15 @@ vec3 carEnv(vec3 p, vec3 viewDir, vec3 n, float rough) {
   float top = 4.5 + 3.0 * seed, blur = 0.5 + rough * 9.0 + fwidth(h) + 3.0 * max(d.y, 0.0);
   vec3 wallN = vec3(-vCarDir.y, 0.0, vCarDir.x) * sign(across);
   vec3 tone = mix(vec3(0.6, 0.53, 0.43), vec3(0.56, 0.55, 0.54), fract(seed * 7.0)) * (0.85 + 0.25 * fract(seed * 13.0));
-  vec2 win = abs(fract(vec2(u / 2.7, h / 3.3)) - 0.5);
-  float fine = clamp(1.5 - 1.2 * max(fwidth(u), fwidth(h)) - rough * 4.0, 0.0, 1.0) * (1.0 - smoothstep(0.12, 0.45, d.y));
-  float pane = (1.0 - smoothstep(0.15, 0.24, win.x)) * (1.0 - smoothstep(0.24, 0.33, win.y)) * step(0.5, h);
-  tone *= 1.0 - mix(0.11, pane * 0.27, fine);
+  // Bez denní mřížky tmavých oken (pane), která na laku a nad podběhy dělala hranaté skvrny;
+  // průměrné ztmavení stěny (0.11) i noční rozsvícená okna zůstávají.
+  tone *= 0.89;
   vec3 wall = tone * (amb + sun * max(dot(wallN, sunDir), 0.0)), lamps = vec3(0.0);
   // noc: rozsvícená okna, výlohy v přízemí a pouliční lampy u obrubníku; jen kde lampy opravdu svítí
-  ${nightOnly(`float town = min(uLampK.x, 1.0) * smoothstep(0.0, 0.03, dot(vLampL, vec3(0.4)));
+  ${nightOnly(`vec2 win = abs(fract(vec2(u / 2.7, h / 3.3)) - 0.5);
+  float fine = clamp(1.5 - 1.2 * max(fwidth(u), fwidth(h)) - rough * 4.0, 0.0, 1.0) * (1.0 - smoothstep(0.12, 0.45, d.y));
+  float pane = (1.0 - smoothstep(0.15, 0.24, win.x)) * (1.0 - smoothstep(0.24, 0.33, win.y)) * step(0.5, h);
+  float town = min(uLampK.x, 1.0) * smoothstep(0.0, 0.03, dot(vLampL, vec3(0.4)));
   if (town > 0.0) {
     vec2 id = floor(vec2(u / 2.7, h / 3.3)); float r = carHash(id + sign(across) * 31.0), shop = step(id.y, 0.5) * step(0.45, fract(seed * 5.0));
     float shopPane = (1.0 - smoothstep(0.38, 0.46, win.x)) * smoothstep(0.5, 0.7, h) * (1.0 - smoothstep(2.7, 3.0, h));

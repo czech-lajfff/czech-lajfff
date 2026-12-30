@@ -1,4 +1,7 @@
 import { dataPath } from './dataPath';
+import { decodeFetchJson, fetchIdleBytes } from './idleFetch';
+
+const GROCERIES_IDLE_MS = 10_000;
 
 /** Potraviny z OSM bez názvů (`tools/build-groceries.mjs`): jen prodejny, které mají v simulaci vchod. */
 export interface GroceriesData {
@@ -15,11 +18,11 @@ let loading: Promise<GroceriesData> | null = null, retryAt = 0;
 let byId: ReadonlyMap<number, Grocery> | null = null;
 
 /** Stáhne se jednou, s prvním otevřením velké mapy nebo u prvních dveří obchodu; po výpadku to další volání zkusí znovu. */
-export function loadGroceries(): Promise<GroceriesData> {
+export function loadGroceries(idleMs = GROCERIES_IDLE_MS, fetchImpl?: typeof fetch): Promise<GroceriesData> {
   return loading ??= (async () => {
-    const res = await fetch(dataPath + 'groceries.json');
-    if (!res.ok) throw new Error('Potraviny: HTTP ' + res.status);
-    const data: GroceriesData = await res.json();
+    const res = await fetchIdleBytes(dataPath + 'groceries.json', { idleMs, label: 'groceries.json', fetchImpl });
+    if (!res.ok || !res.bytes) throw new Error('Potraviny: HTTP ' + res.status);
+    const data = decodeFetchJson<GroceriesData>(res.bytes);
     if (data.version !== 2 || !Array.isArray(data.shops)) throw new Error('Neznámý formát potravin');
     byId = new Map(data.shops.map(([id, , , kind, hours]) => [id, { hours: data.hours[hours] ?? null, holidayBan: kind === 1 }]));
     return data;

@@ -43,6 +43,10 @@ export async function shopsOrNone(): Promise<ShopTable> {
 }
 
 export async function loadFacadeKit(): Promise<FacadeKit> {
-  const [{ a, b }, shops] = await Promise.all([loadSurfaceArrays(FACADE_SURFACES, undefined, (colors, size) => drawSgraffito(colors[FACADE_SURFACES.indexOf('plaster')], size)), shopsOrNone()]);
+  const plaster = FACADE_SURFACES.indexOf('plaster');
+  const [{ a, b }, shops] = await Promise.all([
+    loadSurfaceArrays(FACADE_SURFACES, undefined, (pixels, size, layer) => { if (layer === plaster) drawSgraffito(pixels, size); }),
+    shopsOrNone(),
+  ]);
   return { glsl: facadeGlsl, shutterSlot: SHUTTER_SLOT, uniforms: { uSurfA: { value: a }, uSurfB: { value: b } }, paintHouses, addGableFrames, shops, shopVertex, addShopKinds, frontShops, openFronts, roofProps, nearArcades, arcadeTrim, vaults: ultraVaults };
 }

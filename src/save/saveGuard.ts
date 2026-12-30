@@ -55,6 +55,31 @@ export function playUnsaved(problem: Problem): void {
   if (slot) slot = { ...slot, problem };
 }
 
+function safeErrorKind(error: unknown): string {
+  if (error instanceof TypeError) return 'TypeError';
+  if (error instanceof RangeError) return 'RangeError';
+  if (error instanceof ReferenceError) return 'ReferenceError';
+  if (error instanceof SyntaxError) return 'SyntaxError';
+  return 'neznámá chyba';
+}
+
+/**
+ * Bezpečná obnova jedné části uloženého postupu: výjimka vynechá jen tuto část,
+ * označí pozici jako `damaged` (originál zůstane bez přepisu jako záloha) a předá
+ * hlášení pouze název části a pevnou kategorii chyby bez obsahu postupu.
+ */
+export function restorePart<T>(part: string, run: () => T, report?: (message: string) => void): T | undefined {
+  try {
+    return run();
+  } catch (error) {
+    playUnsaved('damaged');
+    const message = `obnova ${part}: ${safeErrorKind(error)}`;
+    if (report) report(message);
+    else console.error(message);
+    return undefined;
+  }
+}
+
 export function writeSlot(raw: string): boolean {
   const current = checkSlot();
   // I samostatný první zápis bez loadSave smí jen do prázdného slotu.

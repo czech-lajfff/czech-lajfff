@@ -110,6 +110,40 @@ describe('stromy Ultra', () => {
     }
   });
 
+  it('opakované použití pracovní paměti nenechá zbytky mezi druhy ani mezi voláními', () => {
+    const cellBytes = (levels: Uint8Array[], width: number, kind: (typeof ULTRA_KINDS)[number]) => {
+      const [cx, cy] = twigCell(kind);
+      return levels.map((data, li) => {
+        const n = TWIG_CELL >> li, W = width >> li, out = new Uint8Array(n * n * 4);
+        for (let y = 0; y < n; y++) {
+          const from = ((cy * n + y) * W + cx * n) * 4;
+          out.set(data.subarray(from, from + n * 4), y * n * 4);
+        }
+        return out;
+      });
+    };
+    const alone = drawTwigAtlas(['lipa']);
+    const after = drawTwigAtlas(['smrk', 'lipa']);
+    const aloneWood = cellBytes(alone.wood, alone.width, 'lipa'), afterWood = cellBytes(after.wood, after.width, 'lipa');
+    const aloneLeaf = cellBytes(alone.leaf, alone.width, 'lipa'), afterLeaf = cellBytes(after.leaf, after.width, 'lipa');
+    for (let l = 0; l < alone.wood.length; l++) {
+      expect(Buffer.compare(afterWood[l], aloneWood[l]), `wood úroveň ${l}`).toBe(0);
+      expect(Buffer.compare(afterLeaf[l], aloneLeaf[l]), `leaf úroveň ${l}`).toBe(0);
+    }
+    const repeat = drawTwigAtlas(['smrk', 'lipa']);
+    for (let l = 0; l < after.wood.length; l++) {
+      expect(Buffer.compare(repeat.wood[l], after.wood[l]), `repeat wood úroveň ${l}`).toBe(0);
+      expect(Buffer.compare(repeat.leaf[l], after.leaf[l]), `repeat leaf úroveň ${l}`).toBe(0);
+    }
+  });
+
+  it('prázdný seznam druhů vrátí nulové úrovně atlasu', () => {
+    const empty = drawTwigAtlas([]);
+    expect(empty.wood.length).toBeGreaterThan(0);
+    expect(empty.wood.every((l) => l.every((v) => v === 0))).toBe(true);
+    expect(empty.leaf.every((l) => l.every((v) => v === 0))).toBe(true);
+  });
+
   it('převis větviček smrku nezdvojnásobí trojúhelníky (mez dělení karet v treeMesh.ts)', () => {
     for (const levels of buildKind('smrk').twig) {
       expect(levels[0].index.length / 3).toBeLessThan(18000);

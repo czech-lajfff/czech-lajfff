@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { entryOnlyCss, inspectLateCss } from '../lib/late-css';
 import config from '../../vite.config';
 
 /** Startovní moduly opakuje startLoad.ts a nabídne obnovení stránky; `spolu` je skrytý prototyp. */
@@ -27,4 +28,11 @@ it('každý modul stahovaný za běhu dostane druhý pokus s čerstvou adresou',
   }
   expect(checked).toBeGreaterThan(30);
   expect(missing).toEqual([]);
+});
+
+it('CSS odložených importů se načte i bez závislostí Vite preloaderu', () => {
+  const { entry, modules } = inspectLateCss();
+  for (const file of entryOnlyCss) expect(entry.has(resolve(file)), file).toBe(true);
+  expect(modules.flatMap(({ name, css }) => css.filter(file => !entry.has(file))
+    .map(file => `${name} → ${file}`))).toEqual([]);
 });

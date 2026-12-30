@@ -1,7 +1,8 @@
 // Data postav Ultra (public/people-ultra, MakeHuman CC0, tools/people-ultra). Stahují se až při prvním použití:
 // jedno tělo = jeden GLB se všemi účesy a oděvy, textury zvlášť a sdílené mezi těly.
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadIdleGltf, loadIdleTexture } from '../../render/idleAssets';
 import { BONE } from '../../player/avatarPose';
 import { PART } from '../rig';
 import { Surface } from './ultraGuard';
@@ -340,7 +341,9 @@ const bodies = new Map<string, Promise<UltraBodyData>>();
 export function loadUltraBody(id: string): Promise<UltraBodyData> {
   let p = bodies.get(id);
   if (!p) {
-    p = new GLTFLoader().loadAsync(isLight(id) ? `${LIGHT_ROOT}${id.slice(LIGHT.length)}.glb` : `${ROOT}${id}.glb`).then(async (gltf) => (await paced(bodySteps(gltf)))!);
+    const file = isLight(id) ? `${id.slice(LIGHT.length)}.glb` : `${id}.glb`;
+    const root = isLight(id) ? LIGHT_ROOT : ROOT;
+    p = loadIdleGltf(`${root}${file}`, root, file).then(async (gltf) => (await paced(bodySteps(gltf)))!);
     bodies.set(id, p);
     p.catch(() => bodies.delete(id));
   }
@@ -352,7 +355,8 @@ export function loadUltraTexture(name: string, color = false, light = false): Pr
   const key = light ? LIGHT + name : name;
   let p = textures.get(key);
   if (!p) {
-    p = new THREE.TextureLoader().loadAsync(`${light ? LIGHT_ROOT : ROOT}${name}.webp`).then((t) => {
+    const file = `${name}.webp`;
+    p = loadIdleTexture(`${light ? LIGHT_ROOT : ROOT}${file}`, file).then((t) => {
       t.flipY = false;
       t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;

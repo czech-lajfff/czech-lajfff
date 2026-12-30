@@ -15,7 +15,7 @@ export const LOD_DIST = {
   trees: [70, 200, 700],
   /** mosty: plná geometrie → bez zábradlí a parapetů */
   bridges: [450],
-  /** mosty bez zábradlí → bez podhledů a sloučené po 10 m → po 20 m (v 1 500 m má 720p pixel asi 2,4 m, ve 2 500 m 4 m) */
+  /** mosty bez zábradlí → bez podhledů a sloučené po 10 m → po 25 m (v 1 500 m má 720p pixel asi 2,4 m, ve 2 500 m 4 m) */
   bridgesFar: [1500, 2500],
   /**
    * vlastní modely památek (gotické věže #45, Petřínská rozhledna): plný model → okna jako obdélníky, makovice

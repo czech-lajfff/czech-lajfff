@@ -36,6 +36,8 @@ export class UltraShadows {
   private readonly focus = new THREE.Vector3();
   private farAt = -Infinity;
   private midHalf = 0;
+  private suspended = false;
+  private savedFarNeedsUpdate = false;
 
   constructor(private scene: THREE.Scene, private sky: Sky) {
     this.near.shadow.bias = -0.00003;
@@ -49,6 +51,37 @@ export class UltraShadows {
 
   /** světlo se vzdálenou stínovou mapou */
   get distant(): THREE.DirectionalLight { return this.far; }
+  /** obě přídavná světla i jejich cíle (aby je úvodní `titleLayers` neskryl a nezměnil klíč programů) */
+  get lights(): readonly THREE.Object3D[] { return [this.near, this.near.target, this.far, this.far.target]; }
+  /** jsou kaskády pozastavené (úvodní panorama bez přídavných stínových průchodů)? */
+  get isSuspended(): boolean { return this.suspended; }
+
+  /** pozastaví přídavné stínové průchody bez odpojení světel, aby zůstal shodný klíč programů */
+  setSuspended(on: boolean): void {
+    if (this.suspended === on) return;
+    this.suspended = on;
+    if (on) {
+      this.savedFarNeedsUpdate = this.far.shadow.needsUpdate;
+      this.pause();
+    } else {
+      const sun = this.sky.sun;
+      this.near.castShadow = this.far.castShadow = sun.castShadow;
+      if (this.near.parent && sun.castShadow) {
+        this.near.shadow.intensity = this.far.shadow.intensity = sun.shadow.intensity;
+        this.near.shadow.autoUpdate = sun.shadow.autoUpdate || !this.near.shadow.map;
+        this.far.shadow.needsUpdate = this.savedFarNeedsUpdate || !this.far.shadow.map;
+      }
+      this.savedFarNeedsUpdate = false;
+    }
+  }
+
+  private pause(): void {
+    this.near.shadow.autoUpdate = this.far.shadow.autoUpdate = false;
+    this.near.shadow.needsUpdate = this.far.shadow.needsUpdate = false;
+    this.near.shadow.intensity = this.far.shadow.intensity = 0;
+    cascades.size = 0;
+    cascades.mid = cascades.near = cascades.far = null;
+  }
 
   add(): void { this.scene.add(this.near, this.near.target, this.far, this.far.target); }
   remove(): void {
@@ -65,6 +98,7 @@ export class UltraShadows {
   update(camera: THREE.PerspectiveCamera, now = performance.now()): void {
     const { near, far, focus } = this, sun = this.sky.sun, dir = this.sky.lightDir;
     near.castShadow = far.castShadow = sun.castShadow;
+    if (this.suspended) { this.pause(); return; }
     // podíl střední mapy na metr pro šířku okraje stínu (core/cityLighting.ts); podrobná mapa vlastní poloměr nepoužívá
     near.shadow.radius = 1 / (2 * sun.shadow.camera.right);
     if (!sun.castShadow) { cascades.size = 0; return; }

@@ -112,6 +112,11 @@ const KERB = 0.4;
 /** přesah hladiny pod líc domu (m), aby mezi vodou a zdí nezůstala spára */
 const UNDER_WALL = 0.2;
 
+export type ShoreWay = {
+  p: ArrayLike<number>; w: number;
+  id?: number; t?: string;
+};
+
 /** Obvody domů na břehu jako „cesty“ pro `trim`: hladina končí u zdi. Mlýny a jiné stavby stojící ve vodě zůstanou, jak jsou. */
 export const houseEdges = (houses: Iterable<{ p: ArrayLike<number> }>, inRiver: (x: number, z: number) => boolean): { p: number[]; w: number }[] =>
   [...houses].flatMap(({ p }) => {
@@ -127,7 +132,7 @@ const CELL = 16, MARGIN = 8;
  * cesty zná hra až s dlaždicí, teprve pak se tam lem zkrátí (`trim`).
  */
 export class ShoreWater {
-  private readonly parts: { q: number[]; pool: number }[] = [];
+  private readonly parts: { q: number[]; pool: number; source?: number[]; limit?: number }[] = [];
   private readonly cells = new Map<number, number[]>();
   private key(x: number, z: number): number { return (Math.floor(x / CELL) + 32768) * 65536 + Math.floor(z / CELL) + 32768; }
 
@@ -156,16 +161,22 @@ export class ShoreWater {
   };
 
   /** Zkrátí lem před cestami, které leží na terénu pod hladinou; vrátí čísla změněných dílů. */
-  trim(ways: Iterable<{ p: ArrayLike<number>; w: number }>, floorAt: (x: number, z: number) => number, levels: ArrayLike<number>, keepAt?: (x: number, z: number) => boolean): number[] {
+  trim(ways: Iterable<ShoreWay>, floorAt: (x: number, z: number) => number, levels: ArrayLike<number>,
+    keepAt?: (x: number, z: number) => boolean, stairDeckAt?: (x: number, z: number, id: number) => number | null): number[] {
     const limits = new Map<number, number>();
-    for (const { p, w } of ways) {
+    for (const { p, w, id: wayId, t } of ways) {
       const r = w / 2 + KERB;
       for (let i = 0; i + 3 < p.length; i += 2) {
         const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 2));
         for (let k = 0; k <= steps; k++) {
           const x = p[i] + dx * k / steps, z = p[i + 1] + dz * k / steps, near = this.cells.get(this.key(x, z));
+          let deck: number | null | undefined;
           if (near) for (const id of near) {
-            const { q, pool } = this.parts[id], ex = q[2] - q[0], ez = q[3] - q[1], len = Math.hypot(ex, ez);
+            // Kandidáty měříme na původním dílu. Poslední dlaždice tak
+            // nečte hranu ani ochranné body posunuté předchozím ořezem.
+            const part = this.parts[id], { pool } = part, q = part.source ?? part.q;
+            const level = levels[pool];
+            const ex = q[2] - q[0], ez = q[3] - q[1], len = Math.hypot(ex, ez);
             const s = ((x - q[0]) * ex + (z - q[1]) * ez) / len;
             if (s < -r || s > len + r) continue;
             // ven z vody je strana vnější hrany dílu
@@ -174,7 +185,13 @@ export class ShoreWater {
             if (d < -r || edge >= Math.max(Math.hypot(q[4] - q[2], q[5] - q[3]), Math.hypot(q[6] - q[0], q[7] - q[1]))) continue;
             // u zdi, před níž terén chybí, lem zůstane až u paty
             if (keepAt?.(q[0], q[1]) || keepAt?.(q[2], q[3]) || keepAt?.(q[4], q[5]) || keepAt?.(q[6], q[7])) continue;
-            const nx = -side * ez / len, nz = side * ex / len, level = levels[pool];
+            // Samostatná deska nad hladinou chrání schody sama. Pro stupně
+            // pod hladinou dál platí ochrana schodů osazených do břehu.
+            if (t === 'steps' && wayId !== undefined) {
+              if (deck === undefined) deck = stairDeckAt?.(x, z, wayId) ?? null;
+              if (deck !== null && deck > level) continue;
+            }
+            const nx = -side * ez / len, nz = side * ex / len;
             // cesta nad hladinou lemu nevadí, kryje ho terén
             const floor = floorAt(x, z);
             if (floor >= level && floorAt(x - nx * (d - edge), z - nz * (d - edge)) >= level) continue;
@@ -187,17 +204,23 @@ export class ShoreWater {
     }
     const changed: number[] = [];
     for (const [id, limit] of limits) {
-      const { q } = this.parts[id];
+      const part = this.parts[id], q = part.source ?? part.q;
+      if (limit >= (part.limit ?? Infinity)) continue;
       // Široký lem před Křižovnickým náměstím přechází přes celou zeď. Všechny čtyři rohy leží mimo její pás.
       if (keepAt?.((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4)) continue;
       let cut = false;
       for (const [a, b] of [[0, 6], [2, 4]]) {
         const wide = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]);
         if (wide <= limit + 1e-6) continue;
-        q[b] = q[a] + (q[b] - q[a]) * limit / wide; q[b + 1] = q[a + 1] + (q[b + 1] - q[a + 1]) * limit / wide;
+        part.source ??= q.slice();
+        part.q[b] = part.source[a] + (part.source[b] - part.source[a]) * limit / wide;
+        part.q[b + 1] = part.source[a + 1] + (part.source[b + 1] - part.source[a + 1]) * limit / wide;
         cut = true;
       }
-      if (cut) changed.push(id);
+      if (cut) {
+        part.limit = limit;
+        changed.push(id);
+      }
     }
     return changed;
   }

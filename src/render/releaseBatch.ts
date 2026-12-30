@@ -52,6 +52,19 @@ export function releaseGeometryAfterUpload(geometry: BufferGeometry, owner: stri
   free(geometry, owner);
 }
 
+/** ověří, že dávka má známé obaly a nečte z ní náhrada multi_draw */
+export function canReleaseAfterUpload(mesh: BatchedMesh): void {
+  const infos = (mesh as unknown as { _geometryInfo: { boundingBox: Box3 | null; boundingSphere: Sphere | null }[] })._geometryInfo;
+  if (infos.some((g) => !g.boundingBox || !g.boundingSphere)) throw new Error(`${mesh.name}: před uvolněním chybí obaly modelů`);
+  if (mesh.userData.fallbackInstances || mesh.userData.fallbackCompact) throw new Error(`${mesh.name}: náhrada multi_draw čte indexy`);
+}
+
+/** uvolní jeden atribut dávky hned po nahrání na kartu (po předchozí kontrole `canReleaseAfterUpload`) */
+export function releaseBatchAttribute(mesh: BatchedMesh, attribute: BufferAttribute, name: string): void {
+  if (isReleased(attribute)) return;
+  attribute.array = placeholder(attribute.array as TypedArray, `${mesh.name}.${name}`);
+}
+
 /**
  * Geometrii hotové dávky po nahrání na kartu uvolní z paměti. Jen pro dávky, do kterých se už nic nepřidá a jejichž
  * vrcholy nikdo nečte (paprsky, `fallbackInstances`, `fallbackCompact`). Po `dispose` se taková dávka znovu nenahraje,
@@ -59,9 +72,7 @@ export function releaseGeometryAfterUpload(geometry: BufferGeometry, owner: stri
  * Volat až po dokončení `uploadParts`. Po ztrátě kontextu se stránka načítá znovu (`Game.crash`), kopie dat tedy není potřeba.
  */
 export function releaseAfterUpload(mesh: BatchedMesh): void {
-  const infos = (mesh as unknown as { _geometryInfo: { boundingBox: Box3 | null; boundingSphere: Sphere | null }[] })._geometryInfo;
-  if (infos.some((g) => !g.boundingBox || !g.boundingSphere)) throw new Error(`${mesh.name}: před uvolněním chybí obaly modelů`);
-  if (mesh.userData.fallbackInstances || mesh.userData.fallbackCompact) throw new Error(`${mesh.name}: náhrada multi_draw čte indexy`);
+  canReleaseAfterUpload(mesh);
   free(mesh.geometry, mesh.name);
 }
 

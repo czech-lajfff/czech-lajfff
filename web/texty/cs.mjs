@@ -64,8 +64,8 @@ export default {
     grafPopis: (od, po, den, x) => `Sloupcový graf tokenů po dnech, ${od} až ${po}. Nejvíc ${den}: ${x}. Přesná čísla jsou v tabulce pod grafem.`,
   },
   podobne: {
-    titulek: 'Podobné projekty', popis: 'Prohlížečové 3D simulace měst z otevřených dat v Česku i ve světě a katalogy, které je sbírají.',
-    uvod: 'Czech LajFFF je součástí širší vlny 3D měst, která z otevřených dat vznikají přímo v prohlížeči. Tady jsou další projekty z Česka i ze světa a katalogy, které je sbírají.',
+    titulek: 'Podobné projekty', popis: 'České prohlížečové 3D projekty z otevřených dat a katalogy, které 3D města sbírají.',
+    uvod: 'Czech LajFFF je součástí širší vlny 3D měst, která z otevřených dat vznikají přímo v prohlížeči. Tady jsou další české projekty a katalogy, které 3D města sbírají.',
     upozorneni: 'Tento přehled obsahuje odkazy na nezávislé projekty třetích stran. Za jejich obsah, dostupnost ani zpracování údajů neodpovídáme. Názvy projektů a případné ochranné známky patří jejich vlastníkům a neznamenají žádné spojení ani schválení. Jste autorem uvedeného projektu a přejete si záznam upravit nebo odstranit, případně víte o dalším projektu? Napište na {email}.', email: 'czech-lajfff@rhiz3k.dev', zpet: 'Zpět na úvodní stránku',
     odkazy: { web: 'Web', hrat: 'Hrát', github: 'GitHub', karta: 'Karta Czech LajFFF' },
   },

@@ -4,30 +4,56 @@ import * as THREE from 'three';
 import { queueArrayUpload } from '../../render/arrayUpload';
 import { uploadOnce } from '../../render/uploadOnce';
 import { ULTRA_TEXTURE_PX } from './textureSize';
+import { fetchIdleBytes } from '../../data/idleFetch';
+
+const SURFACE_IDLE_MS = 15_000;
 
 const ROOT = `${import.meta.env.BASE_URL}textures/ultra/`;
 
-async function pixels(file: string, size: number): Promise<Uint8ClampedArray> {
-  const res = await fetch(`${ROOT}${file}.webp`);
-  if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
-  // bez převodu barev a bez násobení alfou: normály a drsnost jsou čísla, ne barvy
-  const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: size, resizeHeight: size });
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(image, 0, 0);
-    return ctx.getImageData(0, 0, size, size).data;
-  } finally { image.close(); }
+async function fetchBytes(file: string): Promise<ArrayBuffer> {
+  const res = await fetchIdleBytes(`${ROOT}${file}.webp`, { idleMs: SURFACE_IDLE_MS, label: `${file}.webp` });
+  if (!res.ok || !res.bytes) throw new Error(`${file}: HTTP ${res.status}`);
+  return res.bytes;
 }
 
-function arrayTexture(name: string, layers: Uint8ClampedArray[], size: number, colorSpace: string): THREE.DataArrayTexture {
-  const data = new Uint8Array(size * size * 4 * layers.length);
-  // řádky pozpátku: v metrech roste svisle nahoru, obrázek odshora
-  layers.forEach((src, l) => {
-    for (let y = 0; y < size; y++) data.set(src.subarray(y * size * 4, (y + 1) * size * 4), (l * size + size - 1 - y) * size * 4);
-  });
-  const t = new THREE.DataArrayTexture(data, size, size, layers.length);
+export type LayerPaint = (pixels: Uint8ClampedArray, size: number, layer: number) => void;
+
+/**
+ * Stahuje všechny vrstvy souběžně, ale dekóduje a převrací je po jedné přes jediný opakovaně použitý
+ * canvas: současně tak žije nejvýš jedna ImageBitmap a jedno ImageData, komprimované bajty se uvolní hned po dekódování.
+ */
+async function fillLayers(
+  data: Uint8Array,
+  buffers: (ArrayBuffer | undefined)[],
+  from: number,
+  count: number,
+  size: number,
+  ctx: CanvasRenderingContext2D,
+  paint?: LayerPaint,
+): Promise<void> {
+  const row = size * 4;
+  for (let l = 0; l < count; l++) {
+    const idx = from + l;
+    const bytes = buffers[idx]!;
+    buffers[idx] = undefined;
+    // bez převodu barev a bez násobení alfou: normály a drsnost jsou čísla, ne barvy
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: size, resizeHeight: size });
+    try {
+      // Vyčistit plátno před každou vrstvou, aby průhledné pixely nepřenášely obsah předchozí vrstvy.
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(bmp, 0, 0);
+      const src = ctx.getImageData(0, 0, size, size).data;
+      paint?.(src, size, l);
+      // řádky pozpátku: v metrech roste svisle nahoru, obrázek odshora
+      for (let y = 0; y < size; y++) data.set(src.subarray(y * row, (y + 1) * row), (l * size + size - 1 - y) * row);
+    } finally {
+      bmp.close();
+    }
+  }
+}
+
+function makeArrayTexture(name: string, data: Uint8Array, size: number, depth: number, colorSpace: string): THREE.DataArrayTexture {
+  const t = new THREE.DataArrayTexture(data, size, size, depth);
   t.name = name;
   t.colorSpace = colorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -38,12 +64,20 @@ function arrayTexture(name: string, layers: Uint8ClampedArray[], size: number, c
   t.needsUpdate = true;
   return uploadOnce(t);
 }
-const load = (names: readonly string[], map: 'a' | 'b', size: number): Promise<Uint8ClampedArray[]> => Promise.all(names.map((n) => pixels(`${n}-${map}`, size)));
+
+function scratchContext(size: number): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  return canvas.getContext('2d', { willReadFrequently: true })!;
+}
 
 /** všechny vrstvy v jediném poli (nejdřív barvy, pak normály) pro shadery na hranici 16 textur; barvu převádí shader */
 export async function loadSurfaceStack(names: readonly string[], size = ULTRA_TEXTURE_PX): Promise<THREE.DataArrayTexture> {
-  const [a, b] = await Promise.all([load(names, 'a', size), load(names, 'b', size)]);
-  const texture = arrayTexture('ultra-surfaces-stack', [...a, ...b], size, THREE.NoColorSpace);
+  const files = [...names.map((n) => `${n}-a`), ...names.map((n) => `${n}-b`)];
+  const buffers: (ArrayBuffer | undefined)[] = await Promise.all(files.map(fetchBytes));
+  const data = new Uint8Array(size * size * 4 * buffers.length);
+  await fillLayers(data, buffers, 0, buffers.length, size, scratchContext(size));
+  const texture = makeArrayTexture('ultra-surfaces-stack', data, size, files.length, THREE.NoColorSpace);
   await queueArrayUpload(texture);
   return texture;
 }
@@ -51,10 +85,18 @@ export async function loadSurfaceStack(names: readonly string[], size = ULTRA_TE
 export interface SurfaceArrays { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture }
 
 /** `names` = pořadí vrstev; textura se v metrech opakuje podle shaderu */
-export async function loadSurfaceArrays(names: readonly string[], size = ULTRA_TEXTURE_PX, paint?: (pixels: Uint8ClampedArray[], size: number) => void): Promise<SurfaceArrays> {
-  const [a, b] = await Promise.all([load(names, 'a', size), load(names, 'b', size)]);
-  paint?.(a, size);
-  const arrays = { a: arrayTexture('ultra-surfaces-a', a, size, THREE.SRGBColorSpace), b: arrayTexture('ultra-surfaces-b', b, size, THREE.NoColorSpace) };
+export async function loadSurfaceArrays(names: readonly string[], size = ULTRA_TEXTURE_PX, paint?: LayerPaint): Promise<SurfaceArrays> {
+  const files = [...names.map((n) => `${n}-a`), ...names.map((n) => `${n}-b`)];
+  const buffers: (ArrayBuffer | undefined)[] = await Promise.all(files.map(fetchBytes));
+  const dataA = new Uint8Array(size * size * 4 * names.length);
+  const dataB = new Uint8Array(size * size * 4 * names.length);
+  const ctx = scratchContext(size);
+  await fillLayers(dataA, buffers, 0, names.length, size, ctx, paint);
+  await fillLayers(dataB, buffers, names.length, names.length, size, ctx);
+  const arrays = {
+    a: makeArrayTexture('ultra-surfaces-a', dataA, size, names.length, THREE.SRGBColorSpace),
+    b: makeArrayTexture('ultra-surfaces-b', dataB, size, names.length, THREE.NoColorSpace),
+  };
   await queueArrayUpload(arrays.a, arrays.b);
   return arrays;
 }

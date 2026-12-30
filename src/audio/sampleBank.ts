@@ -1,7 +1,10 @@
 // Nahrávky z public/data/audio: stahují se až po startu a jen když je místo potřebuje, dekódované mají strop paměti.
 import { retryDelay } from '../world/tileRetry';
 import { dataPath } from '../data/dataPath';
+import { fetchIdleBytes } from '../data/idleFetch';
 import { SAMPLES, type SampleId } from './sampleList';
+
+const SAMPLE_IDLE_MS = 10_000;
 
 /** vzorkovací kmitočet souborů; dekóduje se na něj, protože 48 kHz by jen zvětšilo paměť */
 export const SAMPLE_RATE = 32_000;
@@ -14,9 +17,9 @@ interface Entry { buffer: AudioBuffer | null; bytes: number; used: number; loadi
 const bytesOf = (b: AudioBuffer): number => b.length * b.numberOfChannels * 4;
 
 async function fetchBytes(file: string): Promise<ArrayBuffer> {
-  const r = await fetch(`${dataPath}audio/${file}`);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.arrayBuffer();
+  const r = await fetchIdleBytes(`${dataPath}audio/${file}`, { idleMs: SAMPLE_IDLE_MS, label: `zvuk ${file}` });
+  if (!r.ok || !r.bytes) throw new Error(`HTTP ${r.status}`);
+  return r.bytes;
 }
 
 function decode(data: ArrayBuffer): Promise<AudioBuffer> {

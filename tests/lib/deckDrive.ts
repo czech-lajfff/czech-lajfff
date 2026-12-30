@@ -14,17 +14,23 @@ import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import { readRiver } from '../../tools/lib/river-files.mjs';
 import { readRoads } from '../../tools/lib/road-files.mjs';
+import { worldNear, type Area } from './worldNear';
 
 const read = (file: string) => readFileSync('public/data/' + file);
 
-export function deckDrive(tx: number, lowerId: number) {
-  const world = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
-  fitStartTerrain(grid, world);
-  levelStreetGround(grid);
-  const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
-  const bridges = new Bridges(world, terrain), collision = new Collision(terrain, bridges);
-  const roads = new RoadIndex(readRoads()), drawn = new DrawnSurface();
-  const tile = decodeTile(read(`world/t_${tx}_10.bin`));
+export type DeckDrive = ReturnType<typeof finishDeckDrive>;
+
+function finishDeckDrive(
+  tx: number,
+  tile: ReturnType<typeof decodeTile>,
+  lowerId: number,
+  grid: ReturnType<typeof decodeTerrain>,
+  terrain: Terrain,
+  bridges: Bridges,
+  collision: Collision,
+  roads: RoadIndex,
+) {
+  const drawn = new DrawnSurface();
   const lower = tile.roads.find(r => r.id === lowerId)!;
   const geo = roads.build(tile, grid);
   drawn.set('road', geo.flatMap(part => part ? [part] : []));
@@ -89,4 +95,43 @@ export function deckDrive(tx: number, lowerId: number) {
     expect.soft(room, where).toBeGreaterThan(minimum);
   }
   return { drive, clearance, bridges, tile, terrain, collision };
+}
+
+/** Příprava po krocích (každý má vlastní mez v beforeAll) pro testy, které sdílí stejnou dlaždici. */
+export function prepareDeckDrive(tx: number, lowerId: number, bridgeArea?: (tile: ReturnType<typeof decodeTile>) => Area) {
+  let world: ReturnType<typeof decodeBase>, grid: ReturnType<typeof decodeTerrain>;
+  let terrain: Terrain, bridges: Bridges, collision: Collision, roads: RoadIndex;
+  let tile: ReturnType<typeof decodeTile> | undefined;
+  const loadTile = () => tile ??= decodeTile(read(`world/t_${tx}_10.bin`));
+  return {
+    world() {
+      world = decodeBase(read('world/base.bin'));
+      grid = decodeTerrain(read('terrain.bin'));
+      fitStartTerrain(grid, world);
+      levelStreetGround(grid);
+    },
+    terrain() {
+      terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
+    },
+    bridges() {
+      const area = bridgeArea?.(loadTile());
+      bridges = new Bridges(area ? worldNear(world, area) : world, terrain);
+    },
+    roads() {
+      collision = new Collision(terrain, bridges);
+      roads = new RoadIndex(readRoads());
+    },
+    finish(): DeckDrive {
+      return finishDeckDrive(tx, loadTile(), lowerId, grid, terrain, bridges, collision, roads);
+    },
+  };
+}
+
+export function deckDrive(tx: number, lowerId: number): DeckDrive {
+  const step = prepareDeckDrive(tx, lowerId);
+  step.world();
+  step.terrain();
+  step.bridges();
+  step.roads();
+  return step.finish();
 }

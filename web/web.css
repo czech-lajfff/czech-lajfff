@@ -228,6 +228,7 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 .projekty { overflow-wrap: anywhere; }
 .text .upozorneni { margin-top: 2.4rem; padding-top: 1.2rem; border-top: 1px solid #c3cad8; }
 .text .projekty h3 { margin: 0; }
+.projekty .stitek { display: inline-block; padding: .1em .5em; border-radius: 99px; background: var(--smalt); color: #fff; font-size: .7em; line-height: 1.4; vertical-align: .15em; }
 .projekty p { margin: .35rem 0 0; }
 .text .odkazy-projektu { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0 0; }
 .text .odkazy-projektu li { margin: 0; }
