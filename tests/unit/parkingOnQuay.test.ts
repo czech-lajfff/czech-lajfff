@@ -20,7 +20,7 @@ import { readRiver } from '../../tools/lib/river-files.mjs';
 
 const read = (f: string) => readFileSync('public/data/' + f);
 
-describe.sequential('auta u nábřeží stojí na koruně zdi, na obyčejné ulici na terénu', () => {
+describe('auta u nábřeží stojí na koruně zdi, na obyčejné ulici na terénu', () => {
   type Seats = { y: Float32Array; top: Float32Array; pitch: Float32Array; roll: Float32Array };
   // Společný terén určuje seznam případů. Všechny dlaždice se pak načtou
   // do jedné scény v pořadí, v jakém je vrací fitQuays.

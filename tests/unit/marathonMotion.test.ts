@@ -44,7 +44,7 @@ async function startWave() {
 // Jedna souvislá simulace. Mezi díly zůstává stav běžců i poslední snímek,
 // takže se kontroluje i přechod přes hranici dílu. Při samostatném spuštění
 // pozdějšího dílu se jeho stanoviště dopočítá od prvního snímku.
-describe.sequential('při pohybu startovní vlny běžci neblikají ani neskáčou mezi pruhy', () => {
+describe('při pohybu startovní vlny běžci neblikají ani neskáčou mezi pruhy', () => {
   let wave: Awaited<ReturnType<typeof startWave>>;
   for (const km of [0, 0.1, 0.4, 1.5, 3]) {
     let frame = 0;
@@ -159,7 +159,7 @@ preparedTest('při 5 m/s projde číslo celou trať včetně spojek a lampy za z
   expect.soft(worst, JSON.stringify({ worst, where })).toBeLessThan(0.2);
 });
 
-describe.sequential('na skutečných dlaždicích včetně zaparkovaných vozů a mobiliáře běžci nezmizí', () => {
+describe('na skutečných dlaždicích včetně zaparkovaných vozů a mobiliáře běžci nezmizí', () => {
   const stops = [[0, 480.5], [0, 485], [0.052, 485], [0.1, 485], [0.4, 487], [1.5, 492], [3, 505], [21.1, 623]];
   const tileCache = new Map<string, Pick<LoadedTile, 'tx' | 'tz' | 'key' | 'rect' | 'data'>>();
   const getTile = (x: number, z: number) => {

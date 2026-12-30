@@ -41,7 +41,7 @@ it('nedomýšlí půdorys u POI a odmítá obrys nad chodníkem nebo pěší plo
   expect(r.solids.every(({ z }) => Math.abs(z) > 2.1)).toBe(true);
 });
 
-describe.sequential('pipeline použije volitelný doplněk deterministicky a nemění nesouvisející dlaždice', () => {
+describe('pipeline použije volitelný doplněk deterministicky a nemění nesouvisející dlaždice', () => {
   let out: string;
   beforeAll(() => {
     out = mkdtempSync(join(tmpdir(), 'pl-fuel-'));

@@ -38,7 +38,7 @@ export function createStageRunner(run: Generator<void, void>, count: number, hal
 /** Jediný průběh rozdělený v místech yield. Mezi díly zůstává stav simulace
  * i součty. Při výběru samotného pozdějšího dílu proběhnou i předchozí kroky. */
 export function inStages(name: string, count: number, simulate: () => Generator<void, void>, { setupSteps = 0, halves = false }: { setupSteps?: number; halves?: boolean } = {}) {
-  describe.sequential(name, () => {
+  describe(name, () => {
     const run = createStageRunner(simulate(), count, halves);
     for (let i = 0; i < setupSteps; i++) beforeAll(() => run.prepare(i), 5000);
     if (halves) beforeEach(run.firstHalf, 5000);

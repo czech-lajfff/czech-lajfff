@@ -9,6 +9,7 @@ import { releaseTag } from './src/core/release';
 import { bootCs, bootEn } from './src/i18n/bootStrings';
 import { packIprRegistry } from './src/data/iprRegistryPack.mjs';
 import { packTramSupports } from './src/transit/tramSupportsPack';
+import { retryLateImports } from './tools/lib/retryLateImports';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const stringsDir = resolve(rootDir, 'src/i18n/strings');
@@ -118,22 +119,6 @@ function buildMetaPlugin(): Plugin {
           { tag: 'meta', attrs: { name: 'build', content: `${version} ${commit}`.trim() }, injectTo: 'head' },
           ...(tag ? [{ tag: 'meta', attrs: { name: 'release', content: tag }, injectTo: 'head' as const }] : []),
         ],
-      };
-    },
-  };
-}
-
-function retryLateImports(): Plugin {
-  return {
-    name: 'retry-late-imports',
-    apply: 'build',
-    renderDynamicImport({ targetModuleId }) {
-      if (!targetModuleId || !lateModules.some(path => targetModuleId.endsWith(path))) return null;
-      // The browser remembers failed module fetches for the life of the page.
-      // Keep Rollup's relative chunk path and give the retry a fresh URL.
-      return {
-        left: '((path) => import(path).catch(() => { const url = new URL(path, import.meta.url); url.searchParams.set("retry", String(performance.now())); return import(url.href); }))(',
-        right: ')',
       };
     },
   };
@@ -342,7 +327,7 @@ export default defineConfig({
   base: './',
   plugins: [
     terrainZlibBrowserPlugin(),
-    retryLateImports(),
+    retryLateImports(lateModules),
     buildMetaPlugin(),
     i18nSplitPlugin(),
     iprRegistryPackPlugin(),
@@ -350,8 +335,16 @@ export default defineConfig({
     parkingZonesSplitPlugin(),
     tramSupportsPackPlugin(),
   ],
-  worker: { plugins: () => [terrainZlibBrowserPlugin(), iprRegistryPackPlugin()] },
-  test: { setupFiles: ['tests/lib/yieldBetweenTests.ts'] },
+  // Rolldown si u workerů drží i nepoužité slovníky a velkou část three.js, protože čtení vlastnosti bere jako vedlejší
+  // účinek. Ve workerech není DOM, kde by na takovém čtení záleželo (vynucené přepočítání stránky).
+  worker: {
+    plugins: () => [terrainZlibBrowserPlugin(), iprRegistryPackPlugin()],
+    rolldownOptions: { treeshake: { propertyReadSideEffects: false } },
+  },
+  // Balíček má `browser` pole s UMD; Vite 8 ho na rozdíl od Vite 6 upřednostní. Zůstaneme u ESM.
+  resolve: { alias: [{ find: /^polygon-clipping$/, replacement: 'polygon-clipping/dist/polygon-clipping.esm.js' }] },
+  // Vitest 5 by jinak mazal zaznamenaná volání před každým testem, i ta ze společné přípravy.
+  test: { setupFiles: ['tests/lib/yieldBetweenTests.ts'], clearMocks: false },
   // Jen vývojový server. Závislost nalezená až za běhu (worker, odložený modul) by uprostřed testu znovu načetla hru.
   // Vstupy jsou vyjmenované: bez nich Vite prochází všechna HTML v repu a na stránce, kterou neumí přeložit
   // (tools/physics-lab), přípravu vzdá celou. Úplnost seznamu hlídá tests/unit/viteOptimizeDeps.test.ts.
@@ -375,7 +368,12 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
-    rollupOptions: { output: { manualChunks: { three: ['three'] } } },
+    // Sdílené moduly, které se stejně stahují se vstupem, v jednom souboru. Bez toho jich Rolldown od startu žádá
+    // skoro dvakrát tolik než Rollup.
+    rolldownOptions: { output: { codeSplitting: { groups: [
+      { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]build[\\/]/, priority: 2 },
+      { name: 'shared', tags: ['$initial'], minShareCount: 1, priority: 1 },
+    ] } } },
   },
   server: { host: true },
 });

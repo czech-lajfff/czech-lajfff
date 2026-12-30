@@ -11,7 +11,7 @@ import { placedOrloj } from '../lib/golden-catalog.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { transformWithEsbuild } from 'vite';
+import ts from 'typescript';
 import { checkRenderer, describe, engine, launchBrowser, soft, T } from '../lib/browser.mjs';
 
 const out = process.argv[2] ?? 'test-results';
@@ -192,10 +192,10 @@ async function start() {
 // ale bez síťového importu /src (CI běží proti vite preview na podcestě).
 async function traceRide() {
   const file = new URL('../../src/vehicles/vehicleExit.ts', import.meta.url);
-  const { code } = await transformWithEsbuild(readFileSync(file, 'utf8'), file.pathname, {
-    format: 'iife', globalName: '__exitProbe',
+  const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   });
-  await page.addScriptTag({ content: code });
+  await page.addScriptTag({ content: `window.__exitProbe = (() => { const exports = {};\n${outputText}\nreturn exports; })();` });
   await g(() => {
     const { vehicles, player, input } = window.game;
     const steps = [];

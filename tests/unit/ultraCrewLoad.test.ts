@@ -12,9 +12,9 @@ afterEach(() => setUltraPeople(false));
 
 describe('odložené načtení posádek Ultra', () => {
   it('sestavení jim dá druhý pokus s čerstvou adresou', () => {
-    const plugin = (config.plugins as unknown as { name?: string; renderDynamicImport?: (o: { targetModuleId: string }) => unknown }[])
+    const plugin = (config.plugins as unknown as { name?: string; api?: { isLate: (id: string) => boolean } }[])
       .flat().find((p) => p?.name === 'retry-late-imports')!;
-    expect(plugin.renderDynamicImport!({ targetModuleId: '/x/src/people/ultra/ultraCrew.ts' })).not.toBeNull();
+    expect(plugin.api!.isLate('/x/src/people/ultra/ultraCrew.ts')).toBe(true);
   });
 
   it('jdou přes loadLate, aby se opakovalo i ve vývoji', async () => {

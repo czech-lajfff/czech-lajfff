@@ -33,7 +33,7 @@ describe('předpřipravené závislosti vývojového serveru', () => {
       const e = () => import('e/sub.js'); export { f } from 'f';`)).toEqual(['a', 'e/sub.js', 'f']);
   });
 
-  describe.sequential('seznam obsahuje každý balíček ze src, jinak by Vite uprostřed testu znovu načetl stránku', () => {
+  describe('seznam obsahuje každý balíček ze src, jinak by Vite uprostřed testu znovu načetl stránku', () => {
     const parts = [0, 1, 2, 3, 4, 5, 6, 7];
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).sort();
     const included = [...(config.optimizeDeps?.include ?? [])].sort();

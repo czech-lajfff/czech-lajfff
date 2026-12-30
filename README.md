@@ -27,7 +27,7 @@ Walk, drive or take a tram through the real city, right in your browser.
 
 ## Quick start
 
-You need Git, Node.js 20.19+, 22.13+ or 24+ with npm, and a browser with WebGL 2 (Chrome, Edge, Firefox or Safari). The map data is included.
+You need Git, Node.js 22.13+ (22.x), 24.x or 26+ with npm, and a browser with WebGL 2 (Chrome, Edge, Firefox or Safari). The map data is included.
 
 ```bash
 git clone https://github.com/czech-lajfff/czech-lajfff.git

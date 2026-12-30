@@ -174,7 +174,7 @@ it('obejde zároveň štít i markýzu, podloubí nekryje ani při změně výš
   expect(placeHouseNumbers([plaque], [withPassage])).toEqual([]);
 });
 
-describe.sequential('offline build-world zapíše deterministický dodatek do správné dlaždice bez duplicit', () => {
+describe('offline build-world zapíše deterministický dodatek do správné dlaždice bez duplicit', () => {
   let out;
   beforeAll(() => {
     out = mkdtempSync(join(tmpdir(), 'pl-cisla-'));
