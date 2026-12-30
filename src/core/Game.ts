@@ -978,7 +978,7 @@ export class Game implements GameCtx {
       const [px, pz] = p.lamps[i ? i - 1 : 1];
       return { x, z, y: this.collision.groundAt(x, z).y, style: LampStyle.Modern, yaw: Math.atan2(x - px, z - pz), ...(roof ? { head: CANOPY_LAMP } : {}), power: PLATFORM_LAMP };
     }))));
-    registerUltraStreet(this.scene, this.furniture, this.city.lamps);
+    registerUltraStreet(this.scene, this.furniture, this.city.lamps, (o) => this.renderer.compileAsync(o, this.camera, this.scene));
     world.onTileLoaded.push((t) => this.city.addChunk(t.key, t.data.roads, t.data.pois, t.data.areas, t.shops, t.render?.trees));
     const passageLights = (t: LoadedTile) => t.infos.flatMap((b) => b.passage?.lights ?? castleHallLights(b.rec.id));
     world.onTileLoaded.push((t) => {

@@ -24,6 +24,8 @@ import { tunnelCeilingLights } from '../world/vysehradTunnel';
 
 /** poloměr patky lampy a rezerva na zaokrouhlení polohy na decimetry (m) */
 export const LAMP_R = 0.2;
+/** deska nejvýš takhle nad patou není strop; tloušťka mostovky bez vlastního údaje (m) */
+const DECK_STEP = 0.5, DECK_DEPTH = 0.6;
 /** do téhle vzdálenosti (m) se lampa a trolejový stožár spojí do jednoho sloupu */
 const MAST_REACH = 2;
 
@@ -462,6 +464,8 @@ export class StreetLamps {
     play: { a: AreaRec; b: ReturnType<typeof bboxOf> }[];
     collisions: Map<string, { minX: number; minZ: number; maxX: number; maxZ: number; hit: boolean }> }>();
   private baseIndex = new GridIndex<LampRec & { generatedBy: string }>(100);
+  /** lampy vynechané pod mostovkou podle dlaždice: dál drží rozestup, aby se jinde žádná lampa nezměnila */
+  private underDeck = new Map<string, LampRec[]>();
   private parkingQueue = new Set<string>();
   private parkingIndexes = new Map<string, { sources: (Float32Array | undefined)[]; index: ParkingView }>();
   private parkingParts = new WeakMap<Float32Array, ParkingPart>();
@@ -469,7 +473,7 @@ export class StreetLamps {
   private initialQueue = new Set<string>();
   private deferredNeighbours: { key: string; lamps: LampRec[] }[] = [];
   /** `early` = první zveřejnění dlaždice u hráče dřív, než jsou hotoví sousedé; úplná fáze po něm proběhne znovu */
-  private job: { key: string; phase: 'base' | 'parking'; early?: boolean; steps: Generator<void, LampRec[]> } | null = null;
+  private job: { key: string; phase: 'base' | 'parking'; early?: boolean; under?: LampRec[]; steps: Generator<void, LampRec[]> } | null = null;
   private waitingForPortals = false;
 
   /** První dlaždice mohou přijít dřív než silniční graf s vymezením nájezdů. */
@@ -607,7 +611,7 @@ export class StreetLamps {
 
   private startBase(key: string): void {
     const { roads, areas } = this.chunks.get(key)!;
-    this.job = { key, phase: 'base', steps: this.layoutSteps(key, roads, areas) };
+    this.job = { key, phase: 'base', under: this.underDeck.get(key), steps: this.layoutSteps(key, roads, areas) };
   }
 
   /** Dlaždice u hráče bez lamp mají přednost před vším ostatním: po skoku by jinak ulice zůstala tmavá. */
@@ -657,7 +661,7 @@ export class StreetLamps {
       }
       const r = this.job!.steps.next();
       if (!r.done) continue;
-      const { key, phase, early } = this.job!;
+      const { key, phase, early, under: wasUnder } = this.job!;
       this.job = null;
       const chunk = this.chunks.get(key)!;
       if (early) { // klíč zůstává ve frontě parkování: polohy ověří znovu, až budou hotoví sousedé
@@ -680,6 +684,15 @@ export class StreetLamps {
       this.queue.delete(key);
       this.initialQueue.delete(key);
       const old = chunk.baseLamps;
+      // Sousedé drží rozestup i od světel bez sloupu (underDeck): jejich změna se hlásí, i když sloupy zůstaly stejné.
+      const positions = (lamps: LampRec[]) => new Set(lamps.map(({ x, z }) => `${x},${z}`));
+      const was = [...old ?? [], ...wasUnder ?? []], now = [...r.value, ...this.underDeck.get(key) ?? []];
+      const before = positions(was), after = positions(now);
+      const changed = [
+        ...was.filter(({ x, z }) => !after.has(`${x},${z}`)),
+        ...now.filter(({ x, z }) => !before.has(`${x},${z}`)),
+      ];
+      if (changed.length) this.deferredNeighbours.push({ key, lamps: changed });
       if (this.sameLamps(old, r.value)) continue;
       chunk.baseLamps = r.value;
       this.baseIndex.removeChunk(key);
@@ -691,13 +704,6 @@ export class StreetLamps {
         this.commit(key, r.value);
       }
       this.scheduleParking(key);
-      const positions = (lamps: LampRec[]) => new Set(lamps.map(({ x, z }) => `${x},${z}`));
-      const before = positions(old ?? []), after = positions(r.value);
-      const changed = [
-        ...(old ?? []).filter(({ x, z }) => !after.has(`${x},${z}`)),
-        ...r.value.filter(({ x, z }) => !before.has(`${x},${z}`)),
-      ];
-      if (changed.length) this.deferredNeighbours.push({ key, lamps: changed });
     } while (performance.now() - t0 < budget);
   }
 
@@ -740,6 +746,7 @@ export class StreetLamps {
         .filter(l => !l.ceiling && !l.temporary && l.generatedBy === undefined),
       ...this.baseIndex.query((x0 + x1) / 2, (z0 + z1) / 2, radius)
         .filter(l => l.generatedBy < key),
+      ...[...this.underDeck].flatMap(([from, list]) => from < key ? list : []),
     ] : [];
     const tram = this.tramClear;
     const lamps = yield* layoutLampsSteps(roads, areas, {
@@ -747,7 +754,17 @@ export class StreetLamps {
       hitsRoad: (lamp, x, z, ground) => this.hitsRoad(lamp, x, z, ground),
       fit: tram ? (x, z, ox, oz, bridge) => tram.fit(x, z, ox, oz, LAMP_R, (px, pz) => !onRoad(roads, px, pz) && !tram.between(px, pz), bridge) : undefined,
     });
-    return lamps.filter(l => !this.hitsRailDeck(l, l.x, l.z) && !this.hitsStrakonickaDeck(l, l.x, l.z));
+    const under: LampRec[] = [];
+    const standing = lamps.filter(l => {
+      if (this.hitsRailDeck(l, l.x, l.z) || this.hitsStrakonickaDeck(l, l.x, l.z)) return false;
+      if (!this.hitsDeckAbove(l, l.x, l.z)) return true;
+      under.push(l);
+      return false;
+    });
+    this.underDeck.set(key, under);
+    // Sloup pod mostovkou nestojí, ale ulice pod mostem nesmí potmět: jeho světlo na zemi zůstane.
+    this.addMapLights('deck:' + key, under.map(l => ({ y: this.collision.groundAt(l.x, l.z, this.collision.standAt(l.x, l.z) + 0.5).y, light: lightOf(l) })));
+    return standing;
   }
 
   private hitsRoad(lamp: LampRec, x: number, z: number, groundLane = false): boolean {
@@ -757,6 +774,19 @@ export class StreetLamps {
     const base = col.groundAt(x, z, lamp.bridge ? Infinity : col.standAt(x, z) + 0.5).y;
     if (groundLane && Math.abs(base - col.terrain.heightAt(x, z)) < 1) return true;
     return road !== undefined && road >= base - 1 && road <= base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
+  }
+
+  /**
+   * Stožár by prošel mostovkou nad sebou: taková lampa se neosadí, u všech podjezdů stejně. Lampy na mostech se
+   * nemění (stojí na horní desce) a deska v úrovni paty je nájezd nebo chodník, ne strop.
+   */
+  private hitsDeckAbove(lamp: LampRec, x: number, z: number): boolean {
+    if (lamp.bridge) return false;
+    const col = this.collision, deck = col.bridges?.deckAt?.(x, z);
+    if (deck === undefined || deck === null) return false;
+    const base = col.groundAt(x, z, col.standAt(x, z) + 0.5).y;
+    if (deck <= base + DECK_STEP) return false;
+    return (col.bridges.railSoffitAt?.(x, z) ?? deck - DECK_DEPTH) <= base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
   }
 
   private hitsStrakonickaDeck(lamp: LampRec, x: number, z: number): boolean {
@@ -874,7 +904,7 @@ export class StreetLamps {
       const lanes = lanesAt, own = lanes(lamp.x, lamp.z);
       const result = relocateLampForParking(lamp, {
         parking, outward, tangent: [outward[1], -outward[0]],
-        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRoad(lamp, x, z) && !this.hitsRailDeck(lamp, x, z) && !this.hitsStrakonickaDeck(lamp, x, z)
+        valid: (x, z) => spaced(x, z, lamp) && !this.hitsRoad(lamp, x, z) && !this.hitsRailDeck(lamp, x, z) && !this.hitsStrakonickaDeck(lamp, x, z) && !this.hitsDeckAbove(lamp, x, z)
           && !lanes(x, z, 0.5).length && lanes(x, z).every((id) => own.includes(id)) && !blocked(x, z, x - outward[0], z - outward[1]),
       });
       if (result.lamp !== lamp) {
@@ -962,6 +992,8 @@ export class StreetLamps {
     this.parkingIndexes.delete(key);
     this.baseIndex.removeChunk(key);
     this.parkingQueue.delete(key);
+    // Sousedé drželi od těchto poloh rozestup; vyřazený kandidát nemá záznam kolize, proto se hlásí polohy.
+    const gone = [...this.chunks.get(key)?.baseLamps ?? [], ...this.underDeck.get(key) ?? []];
     if (this.chunks.delete(key)) {
       this.scheduleParking(key);
       this.excludeParking?.(key, new Set());
@@ -969,9 +1001,12 @@ export class StreetLamps {
       this.initialQueue.delete(key);
       if (this.job?.key === key) this.job = null;
       this.refreshNeighbours(key);
+      this.refreshNeighbours(key, gone);
     }
     this.removeLamps(key);
     this.removeMapLights('bounce:' + key);
+    this.removeMapLights('deck:' + key);
+    this.underDeck.delete(key);
     this.removeMapLights('vysehrad-tunel:' + key);
     this.removeMapLights('vchod:' + key);
     this.shops.removeChunk(key);

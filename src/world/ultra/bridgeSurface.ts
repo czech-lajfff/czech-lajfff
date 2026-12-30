@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { TROJA_CONCRETE, TROJA_PAVING } from '../trojaFootbridges';
 import { bridgeLanes } from '../bridgeSnow';
 import { COVER_ASPHALT } from '../stefanikRoadSurface';
-import { GROUND_SURFACES, groundGlsl } from './groundShader';
+import { GROUND_SURFACES, groundGlsl, tramRailGlsl } from './groundShader';
 import { kampaSnowGlsl } from './kampaSnow';
+import { RAIL_ALPHA_SCALE, RAIL_CENTRE } from './railUltra';
 import { snowTame } from './snowTame';
 import { acquireGroundStack, groundUniform } from './ultraGround';
 
@@ -26,6 +27,12 @@ const surface = /* glsl */ `
   vec2 dx = dFdx(vBW.xz), dy = dFdy(vBW.xz); float px = max(length(dx), length(dy)), up = normalize(vBN).y;
   bridgeLying = smoothstep(0.3, 0.62, up);
   gEye = vBW - cameraPosition; gDist = length(gEye);
+  // vzdálenost od osy koleje z alfy rozšířených kolejnic (railUltra.ts); derivace patří mimo podmínky
+  float railAlpha = 1.0;
+#ifdef USE_COLOR_ALPHA
+  railAlpha = vColor.a;
+#endif
+  float railU = ${RAIL_CENTRE} + (railAlpha - 0.5) / ${RAIL_ALPHA_SCALE}.0; vec2 railD = vec2(dFdx(railU), dFdy(railU));
   if (up > 0.7) {
     int floorKind = -1;
     for (int i = 0; i < ${BRIDGE_FLOORS.length}; i++) if (bridgeTone(vColor.rgb, uBridgeFloor[i])) floorKind = i;
@@ -40,7 +47,14 @@ const surface = /* glsl */ `
       else { floorKind = 2; slab = q; tone *= 1.0 - 0.6 * smoothstep(0.490, 0.496, abs(fract(q.y) - 0.5)) * (1.0 - smoothstep(0.02, 0.10, px)); }
       diffuseColor.rgb = tone;
     }
-    if (paved) {
+    if (floorKind == 5 && railAlpha < 0.9) {
+      float u = railU, v = vBW.x + vBW.z, fu = max(abs(railD.x) + abs(railD.y), 1e-4);
+      // směr od osy koleje ven je gradient u v rovině xz
+      vec2 lat = vec2(dy.y * railD.x - dx.y * railD.y, dx.x * railD.y - dy.x * railD.x) * sign(dx.x * dy.y - dx.y * dy.x);
+      lat = dot(lat, lat) > 0.0 ? normalize(lat) : vec2(1.0, 0.0);
+      gToWorld = mat2(lat, vec2(-lat.y, lat.x)); gRough = 0.5; bridgeRail = 1.0;
+${tramRailGlsl('true')}      diffuseColor.rgb *= mix(1.0, gCav, 0.35);
+    } else if (paved) {
       gToWorld = turn; ugSetup(q, dx * turn, dy * turn);
       diffuseColor.rgb = tone * ugPave(q, mode, grain, joint) * mix(1.0, gCav, 0.35);
     } else if (floorKind == 0 || floorKind == 1 || floorKind == 3 || floorKind == 6) {
@@ -81,7 +95,7 @@ export function patchBridge(sh: Shader, stack: GroundRef): void {
   sh.uniforms.uGnd = 'value' in stack ? stack : { value: stack };
   sh.uniforms.uBridgeFloor = { value: BRIDGE_FLOORS.map((c) => new THREE.Color(c)) };
   put('void main() {', `#define BRIDGE_ULTRA
-uniform vec3 uBridgeFloor[${BRIDGE_FLOORS.length}]; float bridgeSnow = 0.8, bridgeTrodden = 0.0, bridgeLying = 0.0; vec2 bridgeSlope = vec2(0.0); vec4 bridgeOwn = vec4(0.0);\n${groundGlsl.common}\n${kampaSnowGlsl}\nvoid main() {`);
+uniform vec3 uBridgeFloor[${BRIDGE_FLOORS.length}]; float bridgeSnow = 0.8, bridgeTrodden = 0.0, bridgeLying = 0.0, bridgeRail = 0.0; vec2 bridgeSlope = vec2(0.0); vec4 bridgeOwn = vec4(0.0);\n${groundGlsl.common}\n${kampaSnowGlsl}\nvoid main() {`);
   put('#include <roughnessmap_fragment>', `${surface}
 #include <roughnessmap_fragment>
 if (gRough >= 0.0) roughnessFactor = min(roughnessFactor, mix(gRough, 0.92, uSnowTop * bridgeSnow)); // mokro z počasí se vloží před tento řádek, jeho lesk zůstává`);
@@ -90,6 +104,14 @@ if (gRough >= 0.0) roughnessFactor = min(roughnessFactor, mix(gRough, 0.92, uSno
   put('#include <normal_fragment_maps>', `if (gRough >= 0.0) normal = normalize(normal + (viewMatrix * vec4(gN - vec3(0.0, 1.0, 0.0), 0.0)).xyz * (1.0 - uSnowTop * bridgeSnow));
 if (bridgeOwn.w > 0.0) normal = normalize(normal - (viewMatrix * vec4(bridgeSlope.x, 0.0, bridgeSlope.y, 0.0)).xyz * uSnowTop * bridgeSnow);
 #include <normal_fragment_maps>`);
+  // pojížděná hlava odráží prostředí jako v ulici (groundPatch.ts)
+  put('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+#ifdef USE_ENVMAP
+metalnessFactor = max(metalnessFactor, gMetal);
+#endif`);
+  // stín ve žlábku jako v ulici
+  put('#include <lights_fragment_end>', `#include <lights_fragment_end>
+if (bridgeRail > 0.0) { reflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun; reflectedLight.indirectDiffuse *= gCav; reflectedLight.indirectSpecular *= gCav; }`);
   // i koruny zábradlí a římsy: leží na nich čerstvý sníh, ale lampa ho nesmí přepálit
   put('#include <emissivemap_fragment>', `${snowTame('uSnowTop * bridgeSnow * bridgeLying')}\n#include <emissivemap_fragment>`);
 }

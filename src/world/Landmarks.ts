@@ -529,7 +529,7 @@ export interface PlacedLandmark { entry: LandmarkEntry; site: TowerSite; origin:
 }
 
 export interface LandmarkRuntime {
-  setRockStone?: ReturnType<typeof vysehradRock>['material']['setStone'];
+  setRockStone?: ReturnType<typeof vysehradRock>['setStone'];
   /** umístěné přesné modely podle klíče (podrobné modely Ultra je nahrazují, world/ultra/landmarks) */
   placed: ReadonlyMap<string, PlacedLandmark>;
   setChristmas?(visible: boolean): void;
@@ -1131,7 +1131,7 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
     }
   } });
   return {
-    setRockStone: rock.material.setStone,
+    setRockStone: rock.setStone,
     setChristmas: seasonalRoot ? visible => { seasonalRoot.visible = visible; marketSite?.onShown?.(); } : undefined,
     market: marketSite,
     cameraStalls: () => (seasonalRoot ? seasonalRoot.visible : christmas) ? marketSite?.ultra ?? marketSite?.stalls ?? [] : [],

@@ -29,6 +29,8 @@ export class DogBatch {
     this.mesh = new T.InstancedMesh(geo, mat, CAP);
     this.mesh.name = 'Psi, vodítka a stopy';
     this.mesh.count = 0;
+    // barva instancí hned (ostatní zůstávají bílé): příprava přeloží stejný program jako první kreslení
+    this.mesh.setColorAt(0, this.color.setRGB(1, 1, 1));
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   }

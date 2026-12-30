@@ -1,4 +1,5 @@
 // Spodní nábřeží využívá tutéž geometrii, mapu dlažby a prostorovou mřížku podlah jako horní zeď.
+import { masarykBridgeWall, masarykSidewalk } from './quayStreet';
 import { ways, revetments } from '../data/promenadeSurvey';
 import { Color } from 'three';
 import type { Collision, Seg } from './Collision';
@@ -125,6 +126,10 @@ export function promenadeTiles(
         const rawCuts: number[] = [];
         if (s.width === RASIN_WIDTH && loZ < 1626 - 0.1 && hiZ > 1626 + 0.1)
           rawCuts.push(s.a.s + (s.b.s - s.a.s) * (1626 - s.a.z) / (s.b.z - s.a.z));
+        if (s.width === RASIN_WIDTH && s.a.x > -528 && s.a.x < -515) {
+          for (const z of [1149, 1155]) if (loZ < z - .02 && hiZ > z + .02)
+            rawCuts.push(s.a.s + (s.b.s - s.a.s) * (z - s.a.z) / (s.b.z - s.a.z));
+        }
         if (s.access) {
           const { toe, head } = s.access, end = head + Math.sign(head - toe) * 3;
           rawCuts.push(...[toe, head, end].filter((n) => n > s.a.s && n < s.b.s));
@@ -176,7 +181,12 @@ export function promenadeLevels(v: Vertex, width: number, terrain: Collision['te
   // Mřížka DMR je u paty kolmá jen přibližně. Spára nad její interpolací nesmí blikat.
   const h = (d: number) => terrain.heightAt(v.x + v.nx * d, v.z + v.nz * d);
   const outer = Math.max(wl + 0.9, h(-1) + 0.14);
-  const inner = Math.max(wl + 1, h(front) + 0.16);
+  const foot = Math.max(wl + 1, h(front) + 0.16);
+  // U Jiráskova mostu končí dolní pás u paty svislé zdi. DMR na hraně
+  // už obsahuje nájezd; jeho výškou se dlažba dolního pásu nesmí řídit.
+  const jirasek = width === RASIN_WIDTH && v.x > -560 && v.x < -535
+    ? Math.max(0, Math.min(1, (v.z - 1249) / 15, (1310 - v.z) / 12)) : 0;
+  const inner = lerp(foot, Math.min(foot, outer + 0.28), jirasek);
   return smichov ? {
     wl,
     outer: outer + (Math.max(outer, smichov.outer) - outer) * smichov.blend,
@@ -364,7 +374,20 @@ export function quayProfile(v: Vertex, width: number) {
   const masaryk = width === RASIN_WIDTH ? Math.max(0, Math.min(1.75, (1216 - v.z) / 17)) : 0;
   // Na úzkém poloostrově Novotného lávky (šířka 7,7–11,2 m) se protější koruny překryjí při hloubce 6,2 m.
   const back = !width && v.x > -616 && v.x < -594 && v.z >= 138 && v.z < 199 ? 6.2 : width + 7;
-  return { front: width - blend - masaryk, back, rise: 1.8 * blend, smichov };
+  const bridgeWall = width === RASIN_WIDTH && masarykBridgeWall(v)
+    ? Math.max(0, Math.min(1, (v.z - 1264) / 8, (1288 - v.z) / 8)) : 0;
+  // Pod větví nájezdu se líc vyhne její desce směrem k vodě.
+  const front = width - blend - masaryk - 3.8 * bridgeWall;
+  const walk = width === RASIN_WIDTH && masarykSidewalk(v);
+  if (walk) {
+    // Asi 3 m od obrubníku k líci. Přesná šířka kamenné koruny není zaměřená.
+    const widening = Math.max(0, 1 - Math.abs(v.z - 1232) / 9);
+    const inset = (3.1 + 1.3 * widening) / Math.hypot(v.nx, v.nz);
+    const faceBlend = Math.min(walk.blend, Math.max(0, (1272 - v.z) / 14));
+    return { front: lerp(front, Math.max(0, walk.kerb - inset), faceBlend),
+      back: lerp(back, walk.kerb, walk.blend), rise: 0, smichov };
+  }
+  return { front, back, rise: 1.8 * blend, smichov };
 }
 
 type Paint = (q: Quad, color: Color, uv?: number[]) => void;

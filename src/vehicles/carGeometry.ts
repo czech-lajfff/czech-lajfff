@@ -543,7 +543,9 @@ function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditio
   // prosklená nástavba (kabina): lak, okna jako plochy na ní
   const hwG0 = hw - 0.04, hwG1 = hw - 0.04 - s.taper;
   const hwG = (y: number) => hwG0 + (hwG1 - hwG0) * (y - s.belt) / (roof - s.belt);
-  const cabRear = b === 'ambulance' ? zT - 0.6 : zRb, cabRearTop = b === 'ambulance' ? zT - 0.6 : zRt;
+  // kabina sanitky ve vysokém detailu končí až u přepážky, jinak by její zadní čelo řezalo hlavy posádky
+  const ambRear = lod ? zT - 0.6 : spec.cockpit.seatZ - 0.42;
+  const cabRear = b === 'ambulance' ? ambRear : zRb, cabRearTop = b === 'ambulance' ? ambRear : zRt;
   if (lod) {
     profileSolid(g, [[cabRear, s.belt], [zW, s.belt], [zT, roof], [cabRearTop, roof]], s.belt, hwG0, roof, hwG1, color, 0);
   } else {
@@ -565,9 +567,22 @@ function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditio
   const center: ZY = [(cabRear + zW) / 2, (s.belt + roof) / 2];
   // skříň sanitky: o kousek širší než kabina, od zádi až za čelní sklo
   const boxFront = zT - 0.12;
-  if (b === 'ambulance') profileSolid(g, [[-half, s.sill + 0.1], [boxFront, s.sill + 0.1], [boxFront, s.roof], [-half, s.roof]], 0, hw, 1, hw, color);
+  if (b === 'ambulance') {
+    // Posádka sedí v bocích skříně: přepážka je za sedadly, před ní jen boky s oknem dveří a nástavba nad kabinou.
+    // Hrubý model z dálky zůstává s plnou skříní (rozpočet trojúhelníků, posádka není rozeznat).
+    const wall = lod ? boxFront : ambRear, low = s.sill + 0.1;
+    profileSolid(g, [[-half, low], [wall, low], [wall, s.roof], [-half, s.roof]], 0, hw, 1, hw, color);
+    if (!lod) {
+      profileSolid(g, [[wall, roof], [boxFront, roof], [boxFront, s.roof], [wall, s.roof]], 0, hw, 1, hw, color);
+      const doors = new Tris();
+      zyRect(doors, wall, boxFront, low, roof, hw, 0);
+      doors.into(g, color);
+    }
+  }
 
   const glass = new Tris(), trim = new Tris(), lamps = new Tris(), tails = new Tris(), white = new Tris();
+  // sanitku nad kabinou kryje spodek nástavby
+  if (!lod && spec.beacon && b !== 'ambulance') ceiling(trim, hwG1 - 0.08, zRt, zT, roof - 0.01);
   // hrubá zásahová dodávka má sklo až k hraně střechy: rám kolem něj by nepřešel přes strop trojúhelníků
   slopeQuad(glass, [zW, s.belt], [zT, roof], 0.05, lod && b === 'responseVan' ? 1 : 0.93, hwG, 0.07, center);
   if (!lod) {
@@ -734,6 +749,13 @@ const HASICI: readonly (readonly [width: number, strokes: readonly Stroke[]])[] 
   [0.75, [bar(0, 0.2, 0, 1), bar(0.2, 0.75, 0, 0.18), bar(0.2, 0.75, 0.82, 1), [[0.32, 1.1], [0.48, 1.1], [0.28, 1.34], [0.12, 1.34]], [[0.32, 1.1], [0.48, 1.1], [0.68, 1.34], [0.52, 1.34]]]],
   [0.2, I],
 ];
+/**
+ * Strop kabiny: plochy střechy se kreslí jen zvenku, takže by zevnitř (skrz okno) prosvítal maják na střeše.
+ */
+function ceiling(t: Tris, half: number, z0: number, z1: number, y: number): void {
+  t.poly([[-half, y, z0], [half, y, z0], [half, y, z1], [-half, y, z1]], [0, -1, 0]);
+}
+
 /** slovo na obou bocích, na každém čitelné zleva doprava; střed z, spodní hrana y a výška písma */
 function sideWord(t: Tris, word: typeof HASICI, z: number, y: number, size: number, hw: number): void {
   const gap = 0.28, width = word.reduce((n, [w]) => n + w, gap * (word.length - 1));
@@ -756,6 +778,7 @@ function fireBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditi
   const z0 = -half + 0.15, z1 = zc0 - 0.1, zm = (z0 + z1) / 2;
   if (!open) profileSolid(g, [[-half, s.sill + 0.12], [zc0 + 0.05, s.sill + 0.12], [zc0 + 0.05, s.roof], [-half, s.roof]], 0, hw, 1, hw, color);
   const glass = new Tris(), trim = new Tris(), lamps = new Tris(), tails = new Tris(), stripe = new Tris(), shutter = new Tris(), slats = new Tris(), white = new Tris();
+  if (!lod) ceiling(trim, hw - 0.02, zc0, half - 0.15, cabTop - 0.01);
   slopeQuad(glass, [half, s.belt], [half - 0.14, cabTop], 0.06, 0.92, () => hw, 0.1, [zc0, 1.5]);
   if (open) openFireParts(g, glass, spec, lod, color, [zm + 0.05, z1, 1.2, s.roof - 0.15]);
   else sidePoly(glass, [[zc0 + 0.15, s.belt + 0.05], [half - 0.13, s.belt + 0.05], [half - 0.24, cabTop - 0.12], [zc0 + 0.15, cabTop - 0.12]], () => hw);
@@ -789,7 +812,12 @@ function fireBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditi
     // žebřík: dvě podélnice a příčle
     for (const k of [-1, 1]) g.box(0.07, 0.07, 4.4, k * 0.38, s.roof + 0.12, -0.6, LADDER);
     for (const z of [-2.2, -0.6, 1.0]) g.box(0.7, 0.05, 0.05, 0, s.roof + 0.12, z, LADDER);
-    g.box(1.4, 0.1, 0.3, 0, cabTop + 0.05, spec.beacon!.z, LIGHTBAR);
+    // rampa bez spodní stěny: leží na střeše, zevnitř ji kryje strop a dvojice trojúhelníků patří jemu
+    const bar = new THREE.BoxGeometry(1.4, 0.1, 0.3), bottom = bar.groups[3];
+    bar.setIndex([...bar.index!.array].filter((_, i) => i < bottom.start || i >= bottom.start + bottom.count));
+    bar.clearGroups();
+    bar.deleteAttribute('uv');
+    g.add(bar, LIGHTBAR, new THREE.Matrix4().makeTranslation(0, cabTop + 0.05, spec.beacon!.z));
   } else {
     // žebřík z dálky: horní plocha a dva boky, spodek ani čela nejsou vidět
     const ladder = new Tris(), top = s.roof + 0.14;
@@ -831,6 +859,10 @@ function wasteTruckBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string): 
       [[-1.04, half - 2.45], [1.04, half - 2.45], [1.04, half - 0.39], [-1.04, half - 0.39]], 3.02, color)
     .box(2.34, 2.18, 5.27, 0, 1.82, -1.18, color)
     .box(2.34, 0.13, 5.34, 0, 2.98, -1.18, WASTE_LIVERY.roof);
+
+  const lining = new Tris();
+  ceiling(lining, 1.03, half - 2.44, half - 0.4, 3.01);
+  lining.into(g, WASTE_LIVERY.dark);
 
   // Okna jsou samostatné plochy s příznakem odrazu, stejně jako u ostatních karoserií.
   glass.poly([[-0.86, 2.10, half - 0.16], [0.86, 2.10, half - 0.16],

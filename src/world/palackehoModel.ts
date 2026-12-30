@@ -159,7 +159,8 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
     BRIDGE_PATTERN.console, (_, upper) => upper ? 1 : 0, true);
   }
 
-  const prism = (outline: [number, number][], s: number, bottom: number, top: number, color: string, cap = true, open = false, round?: Round) => {
+  const prism = (outline: [number, number][], s: number, bottom: number, top: number | ((station: number) => number), color: string, cap = true, open = false, round?: Round) => {
+    const topAt = typeof top === 'function' ? top : () => top;
     // Zděné stěny s vlastní normálou každého dílku; horní plocha (`cap`) jako vějíř, spodní není vidět.
     const pos: number[] = [], nor: number[] = [], col: number[] = [];
     const flatColor = new THREE.Color(color), roundColor = round && new THREE.Color(round.color);
@@ -180,7 +181,7 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
       const [b, p] = outline[(j + 1) % outline.length], l = Math.hypot(b - a, p - o) || 1;
       let n = dir((p - o) / l, 0, -(b - a) / l);
       if (area < 0) n = [-n[0], 0, -n[2]];
-      const q = [xyz(s + a, o, bottom), xyz(s + b, p, bottom), xyz(s + b, p, top), xyz(s + a, o, top)];
+      const q = [xyz(s + a, o, bottom), xyz(s + b, p, bottom), xyz(s + b, p, topAt(s + b)), xyz(s + a, o, topAt(s + a))];
       const cross = (q[1][0] - q[0][0]) * n[2] - (q[1][2] - q[0][2]) * n[0];
       const curved = round && Math.abs(o + p) / 2 > round.center + 0.01;
       const m = curved ? [smooth(a, o), smooth(b, p)] : [n, n];
@@ -188,7 +189,7 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
       for (const k of cross > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) push(q[k], m[k === 1 || k === 2 ? 1 : 0]);
     }
     paint = flatColor;
-    const lid = cap ? outline.map(([a, o]) => xyz(s + a, o, top)) : [];
+    const lid = cap ? outline.map(([a, o]) => xyz(s + a, o, topAt(s + a))) : [];
     for (let j = 1; j + 1 < lid.length; j++) {
       const [p, q, r] = [lid[0], lid[j], lid[j + 1]];
       const up = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]) > 0;
@@ -321,10 +322,10 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
   for (const [a, b, w] of [[0, 0.8, parapet.offset], [PALACKEHO_ABUTMENT, PALACKEHO_UNDERPASS, FACE]]) {
     const mid = (a + b) / 2, half = (b - a) / 2, { x, z } = f.at(mid);
     const shape: [number, number][] = [[-half, -w], [half, -w], [half, w], [-half, w]];
-    const bottom = Math.min(terrain.heightAt(x, z), d.level) - 0.5, top = Math.min(height(a), height(b)) - SLAB;
+    const bottom = Math.min(terrain.heightAt(x, z), d.level) - 0.5, top = (s: number) => height(s) - SLAB;
     prism(shape, mid, bottom, top, PALACKEHO_STONE.sandstone, false);
     pieces[pieces.length - 1].keep = true;
-    solid(shape, mid, bottom, top);
+    solid(shape, mid, bottom, Math.max(top(a), top(b)));
   }
 
   // Předmostí: vozovka a chodníky ve výšce ulice až k líci nábřežní zdi, na krajích zábradlí ke koruně zdi.

@@ -92,7 +92,7 @@ export class LandmarkField {
     return new Promise((ok, fail) => { this.calls.set(id, { ok, fail }); this.worker.postMessage({ ...r, id }); });
   }
 
-  install(): void { this.ctx.landmarks.setRockStone?.(this.textures); this.on = true; this.ctx.landmarks.batches.fullDetail = true; this.ctx.landmarks.group.add(this.root); }
+  install(): void { this.ctx.landmarks.setRockStone?.(this.textures, (o) => this.ctx.prepare(o).catch(() => {})); this.on = true; this.ctx.landmarks.batches.fullDetail = true; this.ctx.landmarks.group.add(this.root); }
   uninstall(): void {
     this.ctx.landmarks.setRockStone?.();
     this.on = false;

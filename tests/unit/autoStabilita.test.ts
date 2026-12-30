@@ -27,7 +27,7 @@ function pushWindow(q: AutoQuality, ms: number, count: number, cpu: number, base
 }
 
 describe('auto-stabilita (4 body z revize dávky 122)', () => {
-  it('1. interiér a metro nezvyšují ani nepočítají economy, ubrání zůstává a změna scény nuluje série', () => {
+  it('1. interiér a metro nezvyšují ani nepočítají economy, neubírají a změna scény nuluje série', () => {
     const data = new Map<string, string>();
     const localStorage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } };
     vi.stubGlobal('window', { localStorage, devicePixelRatio: 2 });
@@ -103,7 +103,7 @@ describe('auto-stabilita (4 body z revize dávky 122)', () => {
     }
     expect(q.taken).toEqual([4]);
 
-    // 1c) V drahém interiéru zůstává ubrání povolené.
+    // 1c) Ani drahý interiér venkovní kvalitu neubírá.
     const qDrop = new AutoQuality();
     (game as unknown as { autoQuality: AutoQuality; autoScene: string; lastCpu: number }).autoQuality = qDrop;
     (game as unknown as { autoScene: string }).autoScene = 'interior';
@@ -111,7 +111,7 @@ describe('auto-stabilita (4 body z revize dávky 122)', () => {
     for (let w = 0; w < 5; w++) {
       for (let i = 0; i < 25; i++) game['adaptQuality'](40);
     }
-    expect(qDrop.taken).toContain(4);
+    expect(qDrop.taken).toEqual([]);
   });
 
   it('2. stupeň, který se po vrácení dvakrát neudržel (i pozdně po 15 oknech), se v téže relaci už nevrací', () => {

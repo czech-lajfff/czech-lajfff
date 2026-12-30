@@ -10,7 +10,7 @@ import type { RaisedFaces } from './raisedRoads';
 import { stefanikApproach, stefanikRefuge } from './stefanikApproach';
 import { stefanikAxis, stefanikPlan } from './stefanikProfile';
 import type { prepareStefanik } from './stefanikBridge';
-import { joinRoads, paintStefanikSurface, STEFANIK_COVER_LIFT, STEFANIK_SURFACE_SIZE, stefanikBasePaint, stefanikRailHeads, type SurfacePaint } from './stefanikRoadSurface';
+import { joinRoads, paintStefanikSurface, STEFANIK_COVER_LIFT, STEFANIK_SURFACE_SIZE, stefanikBasePaint, stefanikRailHeads, stefanikUncovered, type SurfacePaint } from './stefanikRoadSurface';
 
 type Installed = NonNullable<ReturnType<typeof prepareStefanik>>;
 
@@ -52,7 +52,7 @@ export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
   const upper = stefanikApproach(bridge.join, bridge.faces.position, cut, bridge.deckAt);
   const heads = stefanikRailHeads(paint.rails, bridge.deckAt);
   const roads = quads.map(({ g, vertices, indices }, i) =>
-    wallsUnderDeck(joinRoads(joinRoads(g, steadyRails(upper[i]), vertices, indices), steadyRails(heads[i])), bridge.deckAt));
+    stefanikUncovered(wallsUnderDeck(joinRoads(joinRoads(g, steadyRails(upper[i]), vertices, indices), steadyRails(heads[i])), bridge.deckAt), bridge.deckAt));
   // vyvýšené plochy z workeru platí pro pásy před oříznutím a nese je jen jeden kvadrant (joinRoads je nepřenáší)
   const old = list.find(g => g?.raised)?.raised;
   const raised = old ? redrawnFaces(old, roads, { faces: bridge.faces.position, lift: STEFANIK_COVER_LIFT, at: bridge.deckAt }) : null;
