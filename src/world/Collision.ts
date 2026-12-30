@@ -145,6 +145,8 @@ export class Collision {
   crownAt?: (x: number, z: number, hint: number) => number | undefined;
   /** jen koruna nábřežní zdi; `crownAt` k ní přidává plochy památek */
   quayCrownAt?: (x: number, z: number, hint: number) => number | undefined;
+  /** kde je koruna pod vyříznutým terénem pochozí plochou: terén tam není vidět, chodí se po koruně */
+  sunkenCrown?: (x: number, z: number) => boolean;
   /** dlaždice, které přidaly korunu nábřeží a zaparkovaná auta se podle ní ještě nesrovnala */
   readonly newCrowns = new Set<string>();
   private parapets = new Map<number, GripEdge[]>();
@@ -1120,6 +1122,9 @@ export class Collision {
     const ice = this.rinkFloorAt?.(x, z);
     if (ice !== undefined && ice > y) return groundResult(out, ice);
     const crown = this.crownAt?.(x, z, yHint);
+    if (crown !== undefined && crown < y && !water && this.sunkenCrown?.(x, z) && this.terrain.quayAt(x, z) < 0 && y === this.streetTerrain(x, z)) {
+      return groundResult(out, crown);
+    }
     let sport = Math.max(y, this.sportSurface?.(x, z) ?? -Infinity);
     for (const surface of this.sportSurfaces) sport = Math.max(sport, surface(x, z) ?? -Infinity);
     let best = crown !== undefined && crown > sport ? crown : sport;

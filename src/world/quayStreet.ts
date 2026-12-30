@@ -93,3 +93,27 @@ export function streetBack(front: number, back: number, edge: number, extend: bo
   if (edge < back || !extend) return Math.max(front + LEAST, Math.min(back, edge));
   return edge <= far ? edge : Math.max(back, far - (edge - far));
 }
+
+
+// Říční obrubník mezi Mánesem a nájezdem. Body [z, x] vycházejí ze západní
+// hrany OSM 203160833 a 518100744. V rozšíření u zastávky se hrana zalamuje.
+const MASARYK_KERB = [[1148, -505.42], [1157.1, -506.93], [1232.7, -519.65],
+  [1236, -521.50], [1276.7, -528.46], [1286, -530.3]] as const;
+
+/** Vzdálenost obrubníku podél normály břehu a váha přechodu na stávající konce. */
+export function masarykSidewalk(v: Vertex): { kerb: number; blend: number } | null {
+  const blend = Math.min(1, (v.z - 1149) / 6, (1283 - v.z) / 12);
+  if (blend <= 0 || v.x < -558 || v.x > -515 || v.nx < 0.75) return null;
+  for (let i = 1; i < MASARYK_KERB.length; i++) {
+    const [az, ax] = MASARYK_KERB[i - 1], [bz, bx] = MASARYK_KERB[i];
+    const slope = (bx - ax) / (bz - az);
+    const kerb = (ax + slope * (v.z - az) - v.x) / (v.nx - slope * v.nz);
+    const z = v.z + v.nz * kerb;
+    if (z >= az && z <= bz) return { kerb, blend };
+  }
+  return null;
+}
+
+/** Ústí náplavky pod severním předmostím Jiráskova mostu. */
+export const masarykBridgeWall = ({ x, z }: Pick<Vertex, 'x' | 'z'>) =>
+  x > -555 && x < -541 && z >= 1264 && z <= 1288;

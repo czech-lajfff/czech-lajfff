@@ -37,7 +37,7 @@ function start(net: Net, path: Path, xl: Path['xs'][number]): Walker | null {
   return net.startCrossing(ped, xl) ? ped : null;
 }
 
-it('Masarykovo nábřeží: přechod přes zábradlí chodci nedostanou, běžný přechod vedle zůstane beze změny', () => {
+it('Masarykovo nábřeží: přechod u Mánesa končí na chodníku před zábradlím a za zábradlí chodec trasu nedostane', () => {
   const read = (f: string) => readFileSync('public/data/' + f);
   const base = decodeBase(read('world/base.bin'));
   const grid = decodeTerrain(read('terrain.bin'));
@@ -63,18 +63,32 @@ it('Masarykovo nábřeží: přechod přes zábradlí chodci nedostanou, běžn�
   }
   while (emb.refresh()) { /* přestavba */ }
   const net = inner as unknown as Net;
-  for (const src of net.sources.query(-505, 1157, 150)) if (!src.paths) net.build(src);
-  const paths = net.sources.query(-505, 1157, 150).flatMap((src) => src.paths!);
+  const build = () => net.sources.query(-505, 1157, 150).flatMap((src) => (src.paths = net.build(src)));
+  let paths = build();
   const tries = (c: Crossing) => paths.flatMap((p) => p.xs.filter((l) => l.c === c).map((l) => ({ k: l.k, walk: cross(net, p, l) })));
 
   const near = crossings.near(-505, 1157, 120, []);
   const railed = near.find((c) => c.node === 70001)!;
   const a = crossings.end(railed, 0, { x: 0, z: 0 }), b = crossings.end(railed, 1, { x: 0, z: 0 });
-  // zábradlí opravdu stojí mezi konci přechodu
-  expect(col.rayDistance(a.x, a.z, b.x, b.z, col.groundAt(b.x, b.z, 15).y + 0.6)).toBeLessThan(Math.hypot(b.x - a.x, b.z - a.z) - 0.5);
+  // zábradlí stojí na hraně nábřeží za západním koncem přechodu; konce spojuje volný chodník a vozovka
+  const free = (ax: number, az: number, bx: number, bz: number) =>
+    col.rayDistance(ax, az, bx, bz, col.groundAt(ax, az, 15).y + 0.6) >= Math.hypot(bx - ax, bz - az) - 0.01;
+  expect(free(a.x, a.z, b.x, b.z)).toBe(true);
+  expect(free(a.x, a.z, a.x - 4, a.z)).toBe(false);
+  const walks = tries(railed).filter((t) => t.walk);
+  expect(new Set(walks.map((t) => t.k)).size).toBe(2);
+  for (const { walk } of walks) for (let i = 0; i + 3 < walk!.length; i += 2)
+    expect(free(walk![i], walk![i + 1], walk![i + 2], walk![i + 3])).toBe(true);
+
+  // kdyby přechod končil za zábradlím, chodec ho nedostane
+  const end = crossings.end.bind(crossings);
+  crossings.end = (c, k, out) => { const p = end(c, k, out); if (c === railed && k === 0) p.x -= 4; return p; };
+  paths = build();
   const blocked = tries(railed);
   expect(blocked.length).toBeGreaterThan(0);
   expect(blocked.filter((t) => t.walk)).toHaveLength(0);
+  crossings.end = end;
+  paths = build();
 
   // běžný přechod vedle: chodí se po něm dál oběma směry
   expect(near.some((c) => c !== railed && new Set(tries(c).filter((t) => t.walk).map((t) => t.k)).size === 2)).toBe(true);

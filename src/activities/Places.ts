@@ -118,6 +118,11 @@ export class Places {
   /** vstupy z domů ve dvoře, které čekají na sousedy; bez toho by jim obsadily jejich vlastní dveře */
   private inCourt: DoorCheck[] = [];
   readonly doorMarkers = new DoorMarkers();
+  /**
+   * V dosahu na nic nečeká: dokud se hráč od `x, z` nevzdálí o `slack` a do fronty nic nepřibude, netřeba ji znovu
+   * procházet (tisíce vzdálených dveří v každém snímku). null = neví se.
+   */
+  private idle: { x: number; z: number; radius: number; slack: number } | null = null;
   private drawn = new WeakMap<Door, DrawnDoor | null>();
   /** místa bez cesty ven a s cestou ven pro walksOut, společná všem dveřím do další změny kolize */
   private courts = new CellSet();
@@ -195,7 +200,7 @@ export class Places {
   /** Dveře, na které míří zakázka: ověří se hned, ať je hráč kdekoli. */
   verify(door: Door): void {
     const c = this.placement.get(door);
-    if (c?.queued) c.wanted = true;
+    if (c?.queued) { c.wanted = true; this.idle = null; }
   }
 
   private inReach(c: DoorCheck): boolean {
@@ -208,6 +213,7 @@ export class Places {
     if (c.queued) return;
     c.queued = true;
     this.checks.push(c);
+    this.idle = null;
   }
 
   /**
@@ -225,11 +231,11 @@ export class Places {
       for (const o of this.checks) if (Math.sqrt((o.x - waiting.x) ** 2 + (o.z - waiting.z) ** 2) < GATE_REACH + ALIGN_REACH) {
         blocked = true;
         // bez sousedů mimo dosah by čekající brána neskončila
-        if (waiting.wanted) o.wanted = true;
-        else if (needed) o.blocks = true;
+        if (waiting.wanted) { if (!o.wanted) this.idle = null; o.wanted = true; }
+        else if (needed) { if (!o.blocks) this.idle = null; o.blocks = true; }
       }
       if (blocked) this.inCourt.push(waiting);
-      else { waiting.court = 'gate'; this.checks.push(waiting); }
+      else { waiting.court = 'gate'; this.checks.push(waiting); this.idle = null; }
     }
     if (!this.checks.length) return;
     let chosen = false;
@@ -463,15 +469,20 @@ export class Places {
 
   /** Na místo `last` přesune kontrolu nejblíž hráči: u něj musí dveře sedět první. false = v dosahu už nic nečeká. */
   private nearestCheckTo(last: number): boolean {
-    const { checks } = this, { x, z } = this.ctx.player.pos;
-    let best = -1, bd = Infinity;
+    const { checks, idle, checkRadius } = this, { x, z } = this.ctx.player.pos;
+    // rezerva 1 mm na zaokrouhlení
+    if (idle && idle.radius === checkRadius && Math.hypot(x - idle.x, z - idle.z) < idle.slack - 0.001) return false;
+    let best = -1, bd = Infinity, out = Infinity;
     for (let i = 0; i <= last; i++) {
-      const c = checks[i];
-      if (!this.inReach(c)) continue;
-      const d = c.wanted ? -1 : (c.x - x) ** 2 + (c.z - z) ** 2;
+      const c = checks[i], d2 = (c.x - x) ** 2 + (c.z - z) ** 2;
+      if (!this.inReach(c)) { if (d2 < out) out = d2; continue; }
+      const d = c.wanted ? -1 : d2;
       if (d < bd) { bd = d; best = i; }
     }
-    if (best < 0) return false;
+    if (best < 0) {
+      this.idle = { x, z, radius: checkRadius, slack: Math.sqrt(out) - Math.abs(checkRadius) }; // inReach dosah umocňuje
+      return false;
+    }
     [checks[best], checks[last]] = [checks[last], checks[best]];
     return true;
   }

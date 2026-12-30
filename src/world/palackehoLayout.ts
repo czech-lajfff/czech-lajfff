@@ -46,6 +46,13 @@ export function onPalackehoApron(s: number, o: number): boolean {
   const { near, far } = PALACKEHO_APRON;
   return s <= 0 && s >= far[0] && Math.abs(o) <= near[2] + (far[2] - near[2]) * s / far[0];
 }
+/** Šířka obrubníku na předmostí; vozovka končí o tolik uvnitř vnějšího okraje pásu vozovky. */
+export const PALACKEHO_APRON_CURB = 0.27;
+/** Polovina jízdní plochy předmostí ve staničení `s`, bez obrubníků. */
+export function palackehoApronRoadHalf(s: number): number {
+  const { near, far } = PALACKEHO_APRON;
+  return near[1] + (far[1] - near[1]) * s / far[0] - PALACKEHO_APRON_CURB;
+}
 
 export interface PalackehoSpan { a: number; b: number; crown: number; rise: number }
 

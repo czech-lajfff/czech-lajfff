@@ -104,6 +104,8 @@ export class TramOverhead {
     );
     this.poles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.poles.count = 0;
+    // barva instancí hned (ostatní zůstávají bílé): příprava přeloží stejný program jako první kreslení
+    this.poles.setColorAt(0, new THREE.Color(1, 1, 1));
     geo.setDrawRange(0, 0);
     this.wire.name = 'tram-contact-wires';
     this.poles.name = 'tram-wire-supports';

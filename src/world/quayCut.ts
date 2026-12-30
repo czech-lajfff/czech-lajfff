@@ -1,7 +1,8 @@
 // Terén je síť po 10 m, nábřežní zeď čára z OSM. Svah mezi uličním vrcholem těsně za zdí a vrcholem ve dně proto
 // přečníval před líc zdi jako řada kuželů. Pole vzdáleností od líce říká shaderu terénu, co má před zdí vynechat.
 // Vzdálenost od přímky je lineární, takže ji i na 10m mřížce stačí interpolovat. Bez three.js.
-import { between, quayProfile, type Span, type Vertex } from './promenades';
+import { masarykSidewalk } from './quayStreet';
+import { RASIN_WIDTH, between, quayProfile, type Span, type Vertex } from './promenades';
 
 /** Dosah pole od břehu (m); musí pokrýt úhlopříčku nejhrubšího kroku terénu v dohledu zdi (40 m). */
 export const QUAY_RANGE = 60;
@@ -28,8 +29,12 @@ export interface QuayField {
 }
 
 /** vzdálenost řezu od čáry břehu; ostrovy mají obrubu metr ve vodě */
-const face = (s: Span, v: Vertex, crown: boolean): number =>
-  s.island ? ISLAND_BEHIND - 1 : quayProfile(v, s.width ?? 0).front + (crown ? QUAY_BEHIND : 0.3);
+const face = (s: Span, v: Vertex, crown: boolean): number => {
+  if (s.island) return ISLAND_BEHIND - 1;
+  const { front } = quayProfile(v, s.width ?? 0);
+  const walk = s.width === RASIN_WIDTH && masarykSidewalk(v);
+  return front + (crown ? QUAY_BEHIND - (walk ? 1.65 * walk.blend : 0) : 0.3);
+};
 
 /**
  * @param walls břehy se zdí nebo obrubou (promenadeTiles)

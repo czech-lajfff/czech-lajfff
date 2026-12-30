@@ -30,7 +30,7 @@ describe('karoserie aut', () => {
       [s.track, -s.axleZ], [-s.track, -s.axleZ],
       [s.track, s.extraAxleZ], [-s.track, s.extraAxleZ],
     ]);
-    expect(triCount(carBatchGeometry('wasteTruck', 0))).toBe(576);
+    expect(triCount(carBatchGeometry('wasteTruck', 0))).toBe(578); // 576 a strop kabiny
     expect(triCount(carBatchGeometry('wasteTruck', 1))).toBe(150);
     const batch = new CarBatch('waste-truck-test', 1, true, [], ['wasteTruck']);
     batch.begin();
@@ -394,5 +394,54 @@ describe('dávka aut', () => {
     expect(glazed).toBeLessThan(1000);
     // chybějící plech pod okny test pozná
     expect(look(metal.filter((t) => !covers([t], 0.5, low + 0.3))).holes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('kabina sanitky', () => {
+  it('posádka je vidět čelním sklem i oknem dveří: mezi ní a sklem nestojí stěna skříně', () => {
+    const spec = BODY_SPECS.ambulance, { driverX, seatZ } = spec.cockpit;
+    {
+      const shell = new THREE.Mesh(carBatchOpaqueGeometry('ambulance', 0), new THREE.MeshBasicMaterial());
+      const hit = (from: THREE.Vector3, to: THREE.Vector3): boolean => {
+        const ray = new THREE.Raycaster(from, to.clone().sub(from).normalize(), 0, to.distanceTo(from) - 0.05);
+        return ray.intersectObject(shell).length > 0;
+      };
+      for (const x of [driverX, -driverX]) for (const y of [1.35, 1.6]) {
+        expect(hit(new THREE.Vector3(x, y + 0.1, spec.length / 2 + 3), new THREE.Vector3(x, y, seatZ)), `zepředu ${x}, ${y}`).toBe(false);
+      }
+      // od řidiče dozadu stojí přepážka
+      expect(hit(new THREE.Vector3(driverX, 1.5, seatZ), new THREE.Vector3(driverX, 1.5, seatZ - 0.8)), 'přepážka').toBe(true);
+    }
+    const shell = new THREE.Mesh(carBatchOpaqueGeometry('ambulance', 0), new THREE.MeshBasicMaterial());
+    for (const side of [-1, 1]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(side * 4, 1.45, seatZ), new THREE.Vector3(-side, 0, 0), 0, 4 - 0.34);
+      expect(ray.intersectObject(shell), `z boku ${side}`).toHaveLength(0);
+    }
+  });
+});
+
+describe('přepážka sanitky', () => {
+  it('hlavou a rameny posádky neprochází žádná stěna: za nimi je volno až k přepážce', () => {
+    const spec = BODY_SPECS.ambulance, { driverX, seatZ } = spec.cockpit;
+    // z obou stran plochy: z boku je vidět i rub stěny, která by hlavu přeřízla
+    const shell = new THREE.Mesh(carBatchOpaqueGeometry('ambulance', 0), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (const x of [driverX, -driverX]) for (const y of [1.45, 1.75, 2.0]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, y, seatZ + 0.15), new THREE.Vector3(0, 0, -1));
+      const hit = ray.intersectObject(shell)[0];
+      expect(hit?.point.z, `${x}, ${y}`).toBeLessThan(seatZ - 0.3);
+    }
+  });
+});
+
+describe('strop kabiny pod majákem', () => {
+  it('od posádky vzhůru je střecha i zevnitř, maják jí neprosvítá', () => {
+    for (const body of ['police', 'responseVan', 'fire', 'ambulance', 'wasteTruck'] as const) {
+      const spec = BODY_SPECS[body], { driverX, seatZ } = spec.cockpit;
+      const shell = new THREE.Mesh(carBatchOpaqueGeometry(body, 0), new THREE.MeshBasicMaterial());
+      for (const x of [driverX, -driverX]) for (const dz of [-0.1, 0.25]) {
+        const ray = new THREE.Raycaster(new THREE.Vector3(x, spec.seatY + 0.75, seatZ + dz), new THREE.Vector3(0, 1, 0));
+        expect(ray.intersectObject(shell).length, `${body} ${x}, ${dz}`).toBeGreaterThan(0);
+      }
+    }
   });
 });

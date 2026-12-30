@@ -76,7 +76,12 @@ export class StreetNameSigns {
     // Na rozdíl od shaderu fasád má celá tato dávka přibližně stejnou výšku nad ulicí.
     applyLampLight(mat, 'wall', PLAQUE_CENTER);
     withNightVariant(mat);
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    // prázdné atributy jako u pozdějších tabulí: bez normál by příprava přeložila plochý stínovaný program
+    const empty = new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute([], 3))
+      .setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
+      .setAttribute('uv', new THREE.Float32BufferAttribute([], 2));
+    this.mesh = new THREE.Mesh(empty, mat);
     this.mesh.name = 'street-name-signs';
     this.mesh.visible = false;
     this.mesh.receiveShadow = true;
