@@ -609,6 +609,27 @@ export class Collision {
     return y;
   }
 
+  /**
+   * Ulice nebo terén přímo v bodě, bez mostovek, na které tazatel ve výšce `hint` dosáhne (stejný dosah jako `groundAt`).
+   * Na rozdíl od `standAt` se nedívá vedle, chodce tak nezvedne sousední chodník.
+   */
+  drawnStreetAt(x: number, z: number, hint: number): number {
+    return Math.max(this.streetTerrain(x, z), this.raisedRoads.at(x, z, hint));
+  }
+
+  /** dlaždice, jejichž vyvýšené plochy ještě patří pásům před úpravou: nakreslená ulice tam z kolizí nejde číst */
+  private readonly staleRaised = new Map<string, { minX: number; minZ: number; maxX: number; maxZ: number }>();
+
+  holdRaised(key: string, rect: { minX: number; minZ: number; maxX: number; maxZ: number } | null): void {
+    if (rect) this.staleRaised.set(key, rect);
+    else this.staleRaised.delete(key);
+  }
+
+  raisedStale(x: number, z: number): boolean {
+    for (const r of this.staleRaised.values()) if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
+    return false;
+  }
+
   /** o kolik nad zemí stojí ulice v bodě nebo těsně vedle něj (0 = leží na zemi) */
   streetAbove(x: number, z: number): number { return this.standAt(x, z) - this.terrain.heightAt(x, z); }
 

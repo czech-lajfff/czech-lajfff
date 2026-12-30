@@ -5,10 +5,12 @@ import { KIND, RAIL_STEADY, type RoadGeo } from '../roads/roadGeometry';
 import { applyLampLight } from './lampLight';
 import { applyRoadwaySnow } from './surfaceWeather';
 import { ultraCover } from './ultra/bridgeSwitch';
+import { redrawnFaces } from '../roads/raisedFaces';
+import type { RaisedFaces } from './raisedRoads';
 import { stefanikApproach, stefanikRefuge } from './stefanikApproach';
 import { stefanikAxis, stefanikPlan } from './stefanikProfile';
 import type { prepareStefanik } from './stefanikBridge';
-import { joinRoads, paintStefanikSurface, STEFANIK_SURFACE_SIZE, stefanikBasePaint, stefanikRailHeads, type SurfacePaint } from './stefanikRoadSurface';
+import { joinRoads, paintStefanikSurface, STEFANIK_COVER_LIFT, STEFANIK_SURFACE_SIZE, stefanikBasePaint, stefanikRailHeads, type SurfacePaint } from './stefanikRoadSurface';
 
 type Installed = NonNullable<ReturnType<typeof prepareStefanik>>;
 
@@ -51,7 +53,10 @@ export function stefanikRoads(bridge: Installed, list: (RoadGeo | null)[]) {
   const heads = stefanikRailHeads(paint.rails, bridge.deckAt);
   const roads = quads.map(({ g, vertices, indices }, i) =>
     wallsUnderDeck(joinRoads(joinRoads(g, steadyRails(upper[i]), vertices, indices), steadyRails(heads[i])), bridge.deckAt));
-  return { roads, paint };
+  // vyvýšené plochy z workeru platí pro pásy před oříznutím a nese je jen jeden kvadrant (joinRoads je nepřenáší)
+  const old = list.find(g => g?.raised)?.raised;
+  const raised = old ? redrawnFaces(old, roads, { faces: bridge.faces.position, lift: STEFANIK_COVER_LIFT, at: bridge.deckAt }) : null;
+  return { roads, paint, raised };
 }
 
 /** Jeden líc i při výměně dlaždice. Podrobná mapa žije jen s ní. */
@@ -61,6 +66,8 @@ export class StefanikSurface {
   /** podrobná mapa bez kolejnic (leží na krytu jako pásky) a hrubá s nimi pro pohled z výšky, odkud se pásky nekreslí */
   private detail: { near: THREE.CanvasTexture; high: THREE.CanvasTexture } | null = null;
   private high = false;
+  /** výpočet vyvýšených ploch k naposledy upraveným pásům; `RoadMeshes` ho krokuje po snímcích */
+  raised: Generator<void, RaisedFaces> | null = null;
 
   constructor(private bridge: Installed, world: BaseData) {
     const { position, uv } = bridge.faces;
@@ -87,6 +94,7 @@ export class StefanikSurface {
     this.unload();
     this.detail = { near: texture({ ...detail.paint, rails: [] }), high: texture(detail.paint, 0.25) };
     this.show();
+    this.raised = detail.raised;
     return detail.roads;
   }
 
@@ -103,6 +111,7 @@ export class StefanikSurface {
     this.detail?.near.dispose();
     this.detail?.high.dispose();
     this.detail = null;
+    this.raised = null;
     this.show();
   }
 }

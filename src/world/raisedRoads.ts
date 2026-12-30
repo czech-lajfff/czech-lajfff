@@ -4,7 +4,7 @@ import type { RoadGeo } from '../roads/roadGeometry';
 import { indexedRoofHeight, type RoofGrid } from './roofIndex';
 
 /** nápověda výšky musí být nejvýš o tolik pod plochou, jinak je tazatel pod ní (m) */
-const REACH = 1.2;
+export const REACH = 1.2;
 export const RAISED_GRID: RoofGrid = { cell: 4, minX: -25000, minZ: -25000, nx: 12501 };
 const GRID = RAISED_GRID;
 

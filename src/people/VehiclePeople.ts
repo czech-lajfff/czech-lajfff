@@ -3,12 +3,13 @@ import { poseLift, type WheelPose } from '../vehicles/wheelGround';
 import { EMERGENCY_SPECS, type CarSpec } from '../vehicles/carSpecs';
 import { PARK } from '../roads/trafficLogic';
 import { loadLate } from '../core/loadLate';
+import { crewUniform } from './crewUniform';
 import { deepWinter, generateDriver, generatePerson, generateWorker, underRoof, type DressWeather, type PersonLook } from './generator';
 import type { PeopleRenderer } from './PeopleRenderer';
 import { STATE } from './rig';
 import { needsRedress, wornFor } from './wardrobe';
 import { ultraPeople } from './ultra/ultraFlag';
-import { shouldHaveVehicleCrew, vehiclePeopleSeed, vehicleSeatY, vehicleSeats, type VehicleSeat } from './vehiclePeopleLogic';
+import { carCrewFit, childrenInBack, shouldHaveVehicleCrew, vehiclePeopleSeed, vehicleSeatY, vehicleSeats, type VehicleSeat } from './vehiclePeopleLogic';
 
 type SeatPose = Pick<WheelPose, 'dy' | 'pitch' | 'roll'>;
 export interface VehicleOccupantSource {
@@ -41,7 +42,7 @@ const SERVICE: ReadonlySet<CarSpec['body']> = new Set<CarSpec['body']>(['police'
 /** z povolání se řídí služební vozy, taxi a dodávky; ostatní auta jsou soukromá */
 export const professionalDriver = (body: CarSpec['body']): boolean => SERVICE.has(body) || body === 'taxi' || body === 'van';
 interface Candidate { source: object; spec: CarSpec; x: number; y: number; z: number; h: number; seed: number; d2: number; tilt?: SeatPose | null }
-interface Occupant { id: number; look: PersonLook; seat: VehicleSeat }
+interface Occupant { id: number; seat: VehicleSeat; y: number }
 interface CarOccupants { people: Occupant[]; /** číslo posledního snímku, ve kterém auto patřilo k nejbližším */ frame: number }
 
 export class VehiclePeople {
@@ -118,17 +119,27 @@ export class VehiclePeople {
       if (!record) {
         this.worn = wornFor(dress);
         const seats = vehicleSeats(c.spec, c.seed);
-        const people = seats.map((seat, index) => {
+        const looks = seats.map((seat, index) => {
           const ultra = this.ultra, seed = (c.seed + Math.imul(index + 1, 0x9e3779b9)) >>> 0, service = SERVICE.has(c.spec.body);
           // v kabině se jede bez zimní bundy a čepice
           const wear: DressWeather = ultra && service ? { temp: 14 } : ultra && (dress.temp < 9 || deepWinter(dress)) ? { temp: 12 } : ultra ? underRoof(dress) : dress;
           const driver = seat.role === 'driver';
-          const look = (service || driver && professionalDriver(c.spec.body) ? generateWorker : driver ? generateDriver : generatePerson)(seed, wear);
-          const gear = ultra?.crewUniform(c.spec.body, look.palette);
+          return (service || driver && professionalDriver(c.spec.body) ? generateWorker : driver ? generateDriver : generatePerson)(seed, wear);
+        });
+        const places = childrenInBack(c.spec, seats, looks);
+        const people = looks.map((look, index) => {
+          const ultra = this.ultra, seat = places[index];
+          const gear = crewUniform(c.spec.body, look.palette);
           const id = this.renderer.add(look, 0, 0, 0, c.h, seat.role === 'driver' ? STATE.DRIVE : STATE.SIT);
           this.renderer.slots.riders.add(id);
-          if (ultra) this.renderer.setCrewSeat(id, ultra.crewSeat(c.spec, seat, vehicleSeatY(c.spec, look), gear));
-          return { seat, look, id };
+          let y = vehicleSeatY(c.spec, look);
+          if (ultra) this.renderer.setCrewSeat(id, ultra.crewSeat(c.spec, seat, y, gear));
+          else {
+            const fit = carCrewFit(c.spec, look, seat);
+            y = fit.y;
+            this.renderer.setCabinFloor(id, fit.floor);
+          }
+          return { seat, id, y };
         });
         record = { people, frame: this.frame };
         this.records.set(c.source, record);
@@ -138,7 +149,7 @@ export class VehiclePeople {
       for (let j = 0; j < record.people.length; j++) {
         const p = record.people[j];
         const lx = p.seat.x, lz = p.seat.z;
-        this.renderer.setTransform(p.id, c.x + co * lx + si * lz, c.y + poseLift(c.tilt, lx, lz) + vehicleSeatY(c.spec, p.look),
+        this.renderer.setTransform(p.id, c.x + co * lx + si * lz, c.y + poseLift(c.tilt, lx, lz) + p.y,
           c.z - si * lx + co * lz, c.h);
       }
     }

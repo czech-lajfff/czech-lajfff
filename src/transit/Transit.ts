@@ -1,4 +1,4 @@
-import { nightConnections, StopDepartures } from '../ui/stopDepartures';
+import { nightConnections, stopDepartureWait, StopDepartures } from '../ui/stopDepartures';
 import { across, inPrubezna } from '../world/prubezna';
 import type { DryRoom } from '../city/dryRoom';
 import { wakeBob } from '../city/wind';
@@ -57,7 +57,7 @@ import {
   line41DayForMode, line41DeparturePrecision, line41DeparturesAtStop,
   line41Position, line41TripAt, line41WinterBreak,
 } from './historicTramSchedule';
-import { arrivalSeconds, DECEL, drive, DWELL, shouldHoldTramDoors, stopsAlong, TRAM_HOLD_DIST, TRAM_HOLD_EXTRA_SECONDS, type CarKind } from './transitMotion';
+import { DECEL, drive, DWELL, shouldHoldTramDoors, stopsAlong, TRAM_HOLD_DIST, TRAM_HOLD_EXTRA_SECONDS, type CarKind } from './transitMotion';
 import { roadBoxes, roadTrack } from './laneShift';
 import { tramTrack } from './tramTrack';
 import { seenByCamera } from '../core/inView';
@@ -1962,6 +1962,16 @@ export class Transit {
     return best;
   }
 
+  /** Noční tabule, na kterou lze přejít z běžných odjezdů téhož označníku. */
+  private linkedNightBoard(st: (typeof this.stops)[number] | null, sec: number): string | null {
+    if (!st || (sec < 23 * 3600 && sec >= 5 * 3600) || isChristmasEveNight(this.date, sec)) return null;
+    if (!this.nightStops.some(n => n.name === st.name)) return null;
+    return st.calls.some(({ line, i }) =>
+      !isNightRoute(line.route) && i < line.variant.stops.length - 1 &&
+      this.lineActive(line) && stopCall(line.route, line.variant, i, this.date, sec).running &&
+      !stopShut({ line, i }, this.closure)) ? st.name : null;
+  }
+
   /** informace na zastávkách: přístaviště přívozu, odjezdová tabule nádraží, noční tramvaje */
   private offerInfo(): void {
     const p = this.ctx.player.pos;
@@ -1989,9 +1999,12 @@ export class Transit {
       if (pole) d = Math.min(d, Math.hypot(pole.x - p.x, pole.z - p.z));
       if (d < near) { near = d; at = st; }
     }
-    const departures = at?.mode === 'tram' ? this.departures.read(at, this, sec) : '';
-    if (sec > 23 * 3600 || sec < 5 * 3600 || isChristmasEveNight(this.date, sec)) for (const n of this.nightStops) {
-      if (beyond(n, p, 20)) continue;
+    const departures = at ? this.departures.read(at, this, sec) : '';
+    const christmasNight = isChristmasEveNight(this.date, sec);
+    const nightHours = sec >= 23 * 3600 || sec < 5 * 3600;
+    const linkedNight = this.linkedNightBoard(at, sec);
+    if (nightHours || christmasNight) for (const n of this.nightStops) {
+      if (n.name === linkedNight || beyond(n, p, 20)) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
       if (d >= 20) continue;
       const night = at?.mode === 'tram' && at.name === n.name ? this.departures.readNight(at, this, sec) : '';
@@ -2013,25 +2026,26 @@ export class Transit {
       .map(({ line, i }) => ({ line, i, call: stopCall(line.route, line.variant, i, this.date, sec) }));
     for (const c of calls) if (!this.lineActive(c.line)) c.call.running = false;
     const dirs = stopDirection(calls);
-    const eta = (line: Line, i: number) => {
-      let best = Infinity;
-      for (const car of this.cars) if (car.line === line && !car.temp && car.next <= i && car.s <= line.stopS[i] + 1) best = Math.min(best, arrivalSeconds(car, i));
-      return best;
-    };
     // zastávka za začátkem uzavírky: vozy končí před ní
     const shut = (c: (typeof calls)[number]) => c.call.running && stopShut(c, this.closure);
     const row = ({ line, i, call }: (typeof calls)[number]) => {
-      const wait = call.running ? eta(line, i) : Infinity, every = Math.max(1, Math.round(call.every / 60));
-      const when = shut({ line, i, call }) ? t('transit.stopClosed') : !call.running ? call.first === undefined ? t('transit.noDepartures') : t('transit.stopFirst', { time: fmtTime(call.first) })
-        : wait < call.every ? wait < 45 ? t('transit.stopNow') : t('transit.stopIn', { min: Math.round(wait / 60) }) : t('transit.stopWithin', { min: every });
+      const closed = shut({ line, i, call });
+      const wait = call.running && !closed ? stopDepartureWait(line, i, this, sec) : Infinity;
+      const every = Math.max(1, Math.round(call.every / 60));
+      const when = closed ? t('transit.stopClosed') : !call.running ? call.first === undefined ? t('transit.noDepartures') : t('transit.stopFirst', { time: fmtTime(call.first) })
+        : Number.isFinite(wait) ? wait < 45 ? t('transit.stopNow') : t('transit.stopIn', { min: Math.round(wait / 60) }) : t('transit.stopWithin', { min: every });
       const last = call.running && call.last !== undefined ? t('transit.stopLast', { min: every, time: fmtTime(call.last) }) : '';
-      return { order: call.running ? Math.min(wait, call.every) : 1e6 + (call.first ?? 0), html: `<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${when}</td><td><small>${last}</small></td></tr>` };
+      return { order: Number.isFinite(wait) ? wait : call.running && !closed ? 86400 : 1e6 + (call.first ?? 0), html: `<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${when}</td><td><small>${last}</small></td></tr>` };
     };
     const rows = calls.map(row).sort((a, b) => a.order - b.order), first = firstCall(calls.map((c) => c.call), sec);
     const text = !calls.length ? t('transit.stopTerminal') : calls.some((c) => c.call.running) ? ''
       : !first ? t('transit.noDepartures') : t(first.tomorrow ? 'transit.stopDone' : 'transit.stopNotYet', { time: fmtTime(first.time) });
     const k = this.historicLine.stopS.findIndex((s) => { const [x, z] = this.historicLine.track.sample(s); return Math.hypot(x - st.x, z - st.z) < 12; });
     const opts = k < 0 ? [] : [{ label: t('transit.historic41.timetablePrompt', { stop: st.name }), action: () => this.openHistoricTimetable(k) }];
+    const linkedNight = this.linkedNightBoard(st, sec);
+    if (linkedNight !== null) {
+      opts.push({ label: t('transit.nightBoard', { stop: linkedNight }), action: () => this.nightBoard(linkedNight) });
+    }
     const ticket = t(this.ctx.economy.hasValidTicket() ? 'transit.ticketValidPrague' : 'transit.noTicketHint');
     const dir = dirs.length ? `<p class="stop-dir"><small>${t('transit.stopDirection', { dir: dirs.slice(0, 3).join(', ') })}</small></p>` : '';
     this.ctx.hud.dialog(t('transit.departuresTitle', { station: st.name }), `${dir}${text ? `<p><b>${text}</b></p>` : ''}<table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums">${rows.map((r) => r.html).join('')}</table><small>${ticket}</small>`, opts);

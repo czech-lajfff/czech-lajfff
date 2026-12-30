@@ -2,6 +2,7 @@ import { joinRoads } from '../world/stefanikRoadSurface';
 import { GroundTread } from '../world/groundTread';
 import { ultraMode } from '../render/ultraMode';
 import { portalClipGlsl } from './portalClip';
+import type { RaisedFaces } from '../world/raisedRoads';
 import type { StefanikSurface } from '../world/stefanikSurface';
 import { mosaicGlsl } from './sidewalkMosaic';
 import { applyContactShade } from '../vehicles/contactShade';
@@ -50,8 +51,15 @@ export class RoadMeshes {
   /** ostré čáry hřišť, jen pro Ultra */
   private readonly pitches = new PitchMarks();
 
+  /** rozpočítané vyvýšené plochy po úpravě pásů */
+  private raising: { t: LoadedTile; steps: Generator<void, RaisedFaces> } | null = null;
+
   constructor(private readonly world: WorldStream, private readonly stefanik?: StefanikSurface,
-    private readonly bands?: ReadonlyMap<string, readonly { quad: number; geo: RoadGeo }[]>) {
+    private readonly bands?: ReadonlyMap<string, readonly { quad: number; geo: RoadGeo }[]>,
+    /** nové vyvýšené plochy pro pásy, které most nahradil, až budou spočtené */
+    private readonly replaced?: (t: LoadedTile, faces: RaisedFaces) => void,
+    /** od úpravy pásů do výměny ploch kolize neodpovídají kresbě (`rect`), pak už ano (`null`) */
+    private readonly held?: (key: string, rect: LoadedTile['rect'] | null) => void) {
     this.group.name = 'roads';
     this.material = roadMaterial();
     ultraGround(this.material, () => [...this.tiles.values()].flat()[0]?.geometry, () => this.group.parent);
@@ -94,7 +102,12 @@ export class RoadMeshes {
     let list = roads;
     if (!list) { this.missing.add(t.key); return; }
     if (t.key === '0,-2' && this.stefanik) {
-      try { list = this.stefanik.load(list); }
+      this.held?.(t.key, t.rect);
+      try {
+        list = this.stefanik.load(list);
+        if (this.stefanik.raised) this.raising = { t, steps: this.stefanik.raised };
+        else this.held?.(t.key, null);
+      }
       catch (e) { console.warn('Štefánikův most – ponechán základní kryt:', e); }
     }
     const bands = this.bands?.get(t.key);
@@ -125,7 +138,7 @@ export class RoadMeshes {
   }
 
   private removeTile(key: string): void {
-    if (key === '0,-2') this.stefanik?.unload();
+    if (key === '0,-2') { this.stefanik?.unload(); this.raising = null; this.held?.(key, null); }
     this.missing.delete(key);
     drawnSurface.remove(key);
     const list = this.tiles.get(key);
@@ -151,6 +164,18 @@ export class RoadMeshes {
 
   /** viditelnost kvadrantů podle vzdálenosti od kamery (z výšky se silnice nekreslí); vrátí, kam až se kreslí */
   updateVisibility(cam: THREE.Vector3): number {
+    // jeden krok za snímek; do posledního platí celé původní plochy
+    if (this.raising) {
+      const { t, steps } = this.raising;
+      try {
+        const step = steps.next();
+        if (step.done) { this.raising = null; this.replaced?.(t, step.value); this.held?.(t.key, null); }
+      } catch (e) {
+        // kolize drží původní plochy dál, takže zůstává i zámek
+        this.raising = null;
+        console.warn('Štefánikův most – ponechány původní vyvýšené plochy:', e);
+      }
+    }
     if (this.stefanik) this.stefanik.mesh.visible = this.stefanik.mesh.geometry.boundingSphere!.distanceToPoint(cam) < this.drawDistance;
     if (ultraMode.active) { this.tread.update(cam.x, cam.z); this.pitches.update(cam.x, cam.z); }
     const far = cam.y > 160 ? 0 : this.drawDistance;

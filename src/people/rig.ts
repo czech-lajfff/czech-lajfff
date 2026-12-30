@@ -470,7 +470,7 @@ export function stateAngle(state: number, limb: number, k: number, phase: number
       return 0.28 * Math.sin(p * 1.4);
     }
     if (state === STATE.SIT || state === STATE.DRIVE) {
-      const legs = state === STATE.SIT && amp < -1 ? amp + SIT_LEGS : 0;
+      const legs = state === STATE.SIT && amp < -1 && amp > -5 ? amp + SIT_LEGS : 0;
       if (k > 0.5) return 1.5 - legs;
       return legs - 1.5;
     }
@@ -515,7 +515,7 @@ export function stateAngle(state: number, limb: number, k: number, phase: number
   }
   if (state === STATE.SIT) {
     if (k > 1.5) return 0.35;
-    if (k > 0.5) return -0.89 + (amp < -1 ? amp + SIT_LEGS : 0);
+    if (k > 0.5) return -0.89 + (amp < -1 && amp > -5 ? amp + SIT_LEGS : 0);
     return -0.21 - 0.01 * Math.sin(phase);
   }
   if (state === STATE.DOWN) {
@@ -1186,7 +1186,7 @@ float peopleStateAngle(float st, float limb, float k, float ph, float amp, float
       return 0.28 * sin(p * 1.4);
     }
     if (st == ${glslNum(STATE.SIT)} || st == ${glslNum(STATE.DRIVE)}) {
-      float legs = (st == ${glslNum(STATE.SIT)} && amp < -1.0) ? amp + ${glslNum(SIT_LEGS)} : 0.0;
+      float legs = (st == ${glslNum(STATE.SIT)} && amp < -1.0 && amp > -5.0) ? amp + ${glslNum(SIT_LEGS)} : 0.0;
       if (k > 0.5) return 1.5 - legs;
       return legs - 1.5;
     }
@@ -1231,7 +1231,7 @@ float peopleStateAngle(float st, float limb, float k, float ph, float amp, float
   }
   if (st == ${glslNum(STATE.SIT)}) {
     if (k > 1.5) return 0.35;
-    if (k > 0.5) return -0.89 + (amp < -1.0 ? amp + ${glslNum(SIT_LEGS)} : 0.0);
+    if (k > 0.5) return -0.89 + (amp < -1.0 && amp > -5.0 ? amp + ${glslNum(SIT_LEGS)} : 0.0);
     return -0.21 - 0.01 * sin(ph);
   }
   if (st == ${glslNum(STATE.DOWN)}) {

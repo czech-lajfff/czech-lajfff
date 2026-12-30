@@ -9,7 +9,7 @@ import { nightLawn } from '../nightLawn';
 import { withNightVariant } from '../nightVariant';
 import { surfaceUniforms } from '../surfaceWeather';
 import { mulberry32 } from '../../core/util';
-import { greenCells } from '../greenCells';
+import { anyGreenNear, greenCells, type GreenGrid } from '../greenCells';
 import { prepareUltra } from './prepare';
 import { TURF } from './groundShader';
 import { printUniforms } from '../groundTread';
@@ -199,13 +199,14 @@ export interface GrassGround {
   at: THREE.Vector2[];
 }
 /** malovaná zem kolem kamery (Terrain.detail) */
-interface Painted { bitmap: ImageBitmap; rect: { minX: number; minZ: number; maxX: number; maxZ: number } }
+interface Painted { bitmap: ImageBitmap; rect: { minX: number; minZ: number; maxX: number; maxZ: number }; green?: GreenGrid }
 
 const MAP = 128;
 
 export class Grass {
   readonly group = new THREE.Group();
   private green: Uint8Array | null = null;
+  private grid: GreenGrid | null = null;
   private painted: Painted | null = null;
   private ready = false;
   private cells: THREE.DataTexture[] = [];
@@ -235,8 +236,12 @@ export class Grass {
       const s = GRASS_RINGS[i].step;
       this.ground.at[i].set(Math.floor(cam.x / s), Math.floor(cam.z / s));
     }
-    if (painted !== this.painted) { this.painted = painted; this.green = painted && this.scan(painted); }
-    this.group.visible = this.ready && !!this.green && cam.y - this.heightAt(cam.x, cam.z) < GRASS_MAX_HEIGHT && this.near(cam.x, cam.z);
+    if (painted !== this.painted) {
+      this.painted = painted;
+      if (painted?.green) { this.grid = painted.green; this.green = null; }
+      else { this.grid = null; this.green = painted && this.scan(painted); }
+    }
+    this.group.visible = this.ready && !!(this.grid || this.green) && cam.y - this.heightAt(cam.x, cam.z) < GRASS_MAX_HEIGHT && this.near(cam.x, cam.z);
   }
 
   dispose(): void {
@@ -253,8 +258,14 @@ export class Grass {
   }
 
   private near(x: number, z: number): boolean {
-    if (!this.green || !this.painted) return false;
-    const { rect } = this.painted, k = MAP / (rect.maxX - rect.minX), r = GRASS_RINGS[GRASS_RINGS.length - 1].to + 1 / k;
+    if (!this.painted) return false;
+    const { rect } = this.painted;
+    if (this.grid) {
+      const r = GRASS_RINGS[GRASS_RINGS.length - 1].to + (rect.maxX - rect.minX) / this.grid.px;
+      return anyGreenNear(this.grid, rect, x, z, r);
+    }
+    if (!this.green) return false;
+    const k = MAP / (rect.maxX - rect.minX), r = GRASS_RINGS[GRASS_RINGS.length - 1].to + 1 / k;
     const at = (v: number, o: number) => Math.max(0, Math.min(MAP - 1, Math.floor((v - o) * k)));
     for (let j = at(z - r, rect.minZ); j <= at(z + r, rect.minZ); j++) for (let i = at(x - r, rect.minX); i <= at(x + r, rect.minX); i++) if (this.green[j * MAP + i]) return true;
     return false;

@@ -118,6 +118,10 @@ void shapeCap(inout vec3 p, inout vec3 n, vec2 cap) {
 }
 `;
 
+/** pod tímto kódem amplitudy je výška prahu: `CABIN_FLOOR − floor` */
+export const CABIN_FLOOR = -10;
+const FLOOR_GLSL = (p: string): string => `if (dyn.y < ${(CABIN_FLOOR / 2).toFixed(1)}) ${p}.y = max(${p}.y, ${CABIN_FLOOR.toFixed(1)} - dyn.y);`;
+
 function inject(sh: Shader, depth: boolean, near = false, shade = false): void {
   sh.vertexShader = sh.vertexShader
     .replace('#include <batching_pars_vertex>', `#include <batching_pars_vertex>
@@ -154,7 +158,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
   { ${prelude}
     vec3 nn = vec3(0.0, 1.0, 0.0);
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(transformed, nn, ${paint('3')}.xy);
-    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);${incline('transformed', 'nn')}
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
+    ${FLOOR_GLSL('transformed')}${incline('transformed', 'nn')}
     if (RIG.y > ${PALETTE_SIZE - 0.5} && !extraShown(int(RIG.y + 0.5), int(${paint('3')}.w + 0.5))) transformed = vec3(0.0);${near ? `
     vShow = 1.0 - floor((cabin + 0.5) / ${(CABIN_STEPS + 1) * (NEAR_STEPS + 1)}.0) / ${NEAR_STEPS}.0;` : ''} }`);
     if (near) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vShow;').replace('#include <clipping_planes_fragment>', thin('vShow'));
@@ -165,7 +170,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
   vec3 peopleP = position;
   { ${prelude}
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(peopleP, objectNormal, ${paint('3')}.xy);
-    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);${incline('peopleP', 'objectNormal')}
+    peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
+    ${FLOOR_GLSL('peopleP')}${incline('peopleP', 'objectNormal')}
     int part = int(RIG.y + 0.5);
     bool more = part >= ${PALETTE_SIZE}, sleeve = part == ${PART.SLEEVE};
     vec4 pal = ${paint('min(part / 4, 3)')};
@@ -618,6 +624,11 @@ export class PeopleRenderer {
 
   /** sklon stehen sedícího ve voze (`seatLegs`), 0 = obyčejný sed; krok ho nepřepíše a platí, dokud sedí */
   setSeatLegs(id: number, amp: number): void { this.slots.legs[id] = amp; }
+  /**
+   * Posádka auta: vrcholy pod výškou `floor` (soustava postavy) se přitisknou na ni, nohy neprojdou prahem.
+   * Kód jde amplitudou kroku pod −5 (`CABIN_FLOOR`), kterou sezení a řízení jinak nepoužívá.
+   */
+  setCabinFloor(id: number, floor: number): void { this.slots.amp[id] = this.slots.legs[id] = CABIN_FLOOR - Math.min(2, Math.max(-2, floor)); }
 
   /** stav (chůze, běh, stání, čekání, sezení, tleskání) s prolnutím za `fade` s */
   setState(id: number, state: PersonState, fade = STATE_FADE): void {

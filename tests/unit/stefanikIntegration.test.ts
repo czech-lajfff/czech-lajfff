@@ -1,11 +1,17 @@
 import { CrossingIndex, crossingTiles } from '../../src/roads/crossings';
+import { railHead } from '../../src/roads/raisedFaces';
+import { buildRoofIndex, indexedRoofHeight } from '../../src/world/roofIndex';
+import { RAISED_GRID } from '../../src/world/raisedRoads';
+import { STEFANIK_COVER_LIFT } from '../../src/world/stefanikRoadSurface';
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import { prepareSignals } from '../../src/roads/signals';
 import { pedRig, quietRoads } from './support/pedRig';
+
+vi.mock('../../src/roads/laneSymbols', () => ({ laneSymbols: () => ({ dispose() {} }) }));
 import { readFileSync } from 'node:fs';
 import { GameTime } from '../../src/core/GameTime';
 import { Embankments } from '../../src/world/embankment';
-import { Scene, BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { Object3D, Scene, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { KIND, RAIL_BED_ONLY, RAIL_STEADY, roadGeoTransfer } from '../../src/roads/roadGeometry';
@@ -51,7 +57,180 @@ collision.setRaisedRoads('0,-2', raisedOf(northRoads), { minX: 0, minZ: -1000, m
 const roadTile = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer)
   .build(decodeTile(read('world/t_0_-2.bin')), grid);
 
+/** vyvýšené plochy po úpravě pásů; hra je počítá po snímcích */
+function raisedAfter(list: Parameters<typeof stefanikRoads>[1]) {
+  const steps = stefanikRoads(bridges.stefanik!, list)!.raised!;
+  for (let n = 1; ; n++) {
+    const step = steps.next();
+    if (step.done) { expect(n).toBeGreaterThan(4); return step.value; }
+  }
+}
+
+/** všechny výšky trojúhelníků v bodě */
+function heightsOf(data: Float32Array) {
+  const cells = new Map<number, number[]>(), index = buildRoofIndex(data, RAISED_GRID);
+  for (let at = 0; at < index.length; at += 2 + index[at + 1]) cells.set(index[at], [...index.subarray(at + 2, at + 2 + index[at + 1])]);
+  return (x: number, z: number) => {
+    const out: number[] = [], key = Math.floor((z - RAISED_GRID.minZ) / RAISED_GRID.cell) * RAISED_GRID.nx + Math.floor((x - RAISED_GRID.minX) / RAISED_GRID.cell);
+    for (const i of cells.get(key) ?? []) { const y = indexedRoofHeight(data, i, x, z); if (y !== undefined) out.push(y); }
+    return out;
+  };
+}
+
 describe('Štefánikův most ve hře', () => {
+  it('na předmostí drží vyvýšené plochy jen tam, kde po oříznutí zůstala kresba', () => {
+    const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
+    const col = new Collision(terrain, bridges);
+    col.setRaisedRoads('0,-2', raisedOf(list), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+    // ostrůvek na předmostí zůstává, o 7 m dál je pás odříznutý a chodec nesmí stát nad krytem mostu
+    const island = [373.1, -865.9] as const, gone = [380.9, -868.3] as const;
+    // výška, na které stojí chodec (`Collision.drawnStreetAt`)
+    expect(col.drawnStreetAt(...gone, 12.4)).toBeGreaterThan(11.9);
+    col.setRaisedRoads('0,-2', raisedAfter(list), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+    expect(col.drawnStreetAt(...island, 12.4)).toBeGreaterThan(11.85);
+    // odříznutý pás zmizel a zůstal jen kryt, po kterém se chodí
+    expect(col.drawnStreetAt(...gone, 12.4)).toBeCloseTo(bridges.stefanik!.deckAt(...gone)!, 2);
+    // nález revize: za krajem krytu leží jen nakreslený kraj vozovky předmostí (11,83), plocha drží jeho výšku a nic nad ním
+    expect(col.drawnStreetAt(356.5124, -884.5014, 12.2991)).toBeCloseTo(11.79, 1);
+    // dlouhý trojúhelník, který má kryt jen u těžiště, nesmí čnít nad kresbu
+    expect(col.drawnStreetAt(384.6, -888, 12.4)).toBeLessThan(11.91);
+    // na kraji vozovky pod krytem dál jezdí auto po nakresleném krytu, nepropadne o metr
+    expect(col.drawnStreetAt(461.2, -900.8, 10.9)).toBeGreaterThan(10.7);
+  });
+
+  it('během krokovaného výpočtu nestojí chodec výš než na mainu a po výměně ploch platí nový stav', () => {
+    const rect = { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 };
+    const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
+    const col = new Collision(terrain, bridges);
+    col.setRaisedRoads('0,-2', raisedOf(list), rect);
+    const { ctx, peds } = pedRig(0, 0);
+    ctx.terrain.heightAt = (x, z) => terrain.heightAt(x, z);
+    ctx.collision = col;
+    // chodník bez ulice (nápověda z terénu) a chodník ulice na předmostí ve výšce 11,9 m (nápověda 12,4 m)
+    const tops = [undefined, 11.9];
+    ctx.terrain.streetTop = (id) => tops[id];
+    const walker = (x: number, z: number, id: number) => (peds as unknown as { groundY(p: unknown, x: number, z: number): number })
+      .groundY({ src: { road: { id } }, bridge: false }, x, z);
+    // main 3c0c507baf chodce nezvedá a plochy po úpravě pásů nemění
+    const main = (x: number, z: number, id: number) => col.feetAt(x, z, Math.max(terrain.heightAt(x, z), tops[id] ?? -Infinity) + 0.5);
+    const spots: [number, number, number][] = [[380.9, -868.3, 1]];
+    for (let x = 340; x <= 480; x += 1) for (let z = -915; z <= -850; z += 1) spots.push([x, z, 0], [x, z, 1]);
+    const before = spots.map(([x, z, id]) => main(x, z, id));
+    const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[], onTileRoads: [], forEachTile: () => {} };
+    const surface = Object.assign(new Object3D(), { geometry: new BufferGeometry() });
+    surface.geometry.computeBoundingSphere();
+    const cover = {
+      mesh: surface, raised: null as Generator<void, unknown> | null, setHigh() {},
+      unload() { this.raised = null; },
+      load(l: Parameters<typeof stefanikRoads>[1]) { const next = stefanikRoads(bridges.stefanik!, l)!; this.raised = next.raised; return next.roads; },
+    };
+    let replaced = 0;
+    const meshes = new RoadMeshes(world as unknown as WorldStream, cover as unknown as StefanikSurface, undefined,
+      (t, faces) => { replaced++; col.setRaisedRoads(t.key, faces, t.rect); }, (key, r) => col.holdRaised(key, r));
+    const tile = { key: '0,-2', rect, data: { roads: [], areas: [] }, render: { roads: list } } as unknown as LoadedTile;
+    const load = () => world.onTileLoaded.forEach(fn => fn(tile));
+    const frame = () => meshes.updateVisibility(new Vector3(410, 400, -880));
+    const notAboveMain = () => expect(spots.filter(([x, z, id], i) => walker(x, z, id) > before[i] + 1e-6)).toEqual([]);
+
+    // uvolnění uprostřed výpočtu: zámek nesmí zůstat viset
+    load();
+    for (let i = 0; i < 5; i++) frame();
+    notAboveMain();
+    world.onTileUnloaded.forEach(fn => fn(tile));
+    expect(col.raisedStale(380.9, -868.3)).toBe(false);
+    for (let i = 0; i < 40; i++) frame();
+    expect(replaced).toBe(0);
+
+    load();
+    let steps = 0;
+    for (; !replaced && steps < 100; steps++) {
+      expect(col.raisedStale(380.9, -868.3)).toBe(true);
+      // původní plochy tu drží ulici o 45 cm nad krytem, bez zámku by ji větev převzala
+      expect(col.drawnStreetAt(380.9, -868.3, 12.4)).toBeGreaterThan(before[0] + 0.3);
+      notAboveMain();
+      frame();
+    }
+    expect(steps).toBeGreaterThan(4);
+    expect(col.raisedStale(380.9, -868.3)).toBe(false);
+    const deck = bridges.stefanik!.deckAt(380.9, -868.3)!;
+    expect(before[0]).toBeCloseTo(deck, 1); // na mainu stojí chodec na mostovce, původní pás nad ním ho nezvedá
+    expect(walker(380.9, -868.3, 1)).toBeCloseTo(main(380.9, -868.3, 1), 6);
+    expect(walker(380.9, -868.3, 1)).toBeCloseTo(deck, 1);
+    // po výměně ploch se zámek pustí a zapadlého na krytu větev zase zvedá
+    const lifted = spots.filter(([x, z, id]) => walker(x, z, id) > main(x, z, id) + 0.05).length;
+    const changed = spots.filter(([x, z, id], i) => Math.abs(walker(x, z, id) - before[i]) > 0.05).length;
+    console.log('po výměně jinak', changed, 'zvednutých', lifted, 'z', spots.length, 'bod', before[0].toFixed(3), walker(380.9, -868.3, 1).toFixed(3));
+    expect(changed).toBeGreaterThan(20);
+  }, 120_000);
+
+  it('v husté síti kolem krytu a předmostí odpovídá každá zachytitelná výška kresbě nebo terénu a pod krytem žádná nechybí', () => {
+    const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
+    const roads = stefanikRoads(bridges.stefanik!, list)!.roads;
+    const raised = raisedAfter(list), col = new Collision(terrain, bridges);
+    const inner = col as unknown as { streetTerrain(x: number, z: number): number; raisedRoads: { at(x: number, z: number, hint: number): number } };
+    col.setRaisedRoads('0,-2', raised, { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
+    // všechno nakreslené: pásy po úpravě, kryt a mostovka
+    const triangles: number[] = [];
+    const add = (position: ArrayLike<number>, index?: ArrayLike<number> | null) => {
+      for (let t = 0; t < (index ? index.length : position.length / 3); t++) {
+        const i = (index ? index[t] : t) * 3;
+        triangles.push(position[i], position[i + 1], position[i + 2]);
+      }
+    };
+    for (const g of roads) if (g) add(g.position, g.index);
+    // po čem se dá jet: bez ocelových hlav kolejnic, ty samy nad vyříznutým ložem auto neunesou
+    const solid: number[] = [];
+    for (const g of roads) if (g) for (let t = 0; t < g.index.length; t += 3) {
+      const v = g.index[t] * 4;
+      if (!railHead((g.road[v + 3] >> 8) & 15, g.road[v])) for (let k = 0; k < 3; k++) solid.push(...g.position.subarray(g.index[t + k] * 3, g.index[t + k] * 3 + 3));
+    }
+    const cover = bridges.stefanik!.faces.position, deck = bridges.stefanik!.deck;
+    add(cover);
+    solid.push(...cover);
+    add(deck.getAttribute('position').array, deck.getIndex()!.array);
+    const heights = heightsOf(new Float32Array(triangles)), faces = heightsOf(raised.faces), covered = heightsOf(cover), before = heightsOf(raisedOf(list)!.faces), rideable = heightsOf(new Float32Array(solid));
+    const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+    for (let i = 0; i < cover.length; i += 3) {
+      bounds.minX = Math.min(bounds.minX, cover[i] - 30); bounds.maxX = Math.max(bounds.maxX, cover[i] + 30);
+      bounds.minZ = Math.min(bounds.minZ, cover[i + 2] - 30); bounds.maxZ = Math.max(bounds.maxZ, cover[i + 2] + 30);
+    }
+    const invisible: string[] = [], missing: string[] = [], dropped: string[] = [];
+    let points = 0, caught = 0;
+    for (let x = bounds.minX; x <= bounds.maxX; x += 0.5) for (let z = bounds.minZ; z <= bounds.maxZ; z += 0.5) {
+      points++;
+      const drawn = heights(x, z), ground = [inner.streetTerrain(x, z), terrain.heightAt(x, z)];
+      // plocha smí být pod terénem (pak na ni nikdo nedosáhne), jinak musí sedět na kresbě
+      const matches = (y: number) => drawn.some((h) => Math.abs(h - y) <= 0.2), all = faces(x, z);
+      // níž o kus smí jen tehdy, když ji překrývá vyšší plocha na kresbě (pás předmostí se zvedl nad původní)
+      const shown = (y: number) => y <= Math.max(...ground) + 0.2 || matches(y) || all.some((top) => top > y && top - y <= 0.6 && matches(top));
+      for (const y of all) { caught++; if (!shown(y)) invisible.push(`plocha ${x.toFixed(2)};${z.toFixed(2)} ${y.toFixed(2)}`); }
+      // výšky, které skutečně vrátí kolize při vodítku shora i zdola
+      for (const from of [...drawn, ...ground]) for (const hint of [from - 0.6, from + 0.05, from + 0.5]) {
+        for (const [name, y] of [['ground', col.groundAt(x, z, hint).y], ['feet', col.feetAt(x, z, hint)], ['drawn', col.drawnStreetAt(x, z, hint)]] as const) {
+          // mostovka a voda mají vlastní pravidla; hlídají se jen výšky z vyvýšených ploch
+          if (y === inner.raisedRoads.at(x, z, hint) && !shown(y)) invisible.push(`${name} ${x.toFixed(2)};${z.toFixed(2)} ${y.toFixed(2)}`);
+        }
+      }
+      // kde dřív stála plocha a kresba tam zůstala (i o kus jinak vysoko), nesmí auto propadnout
+      for (const y of before(x, z)) {
+        if (!rideable(x, z).some((h) => h >= y - 0.2 && h <= y + 0.4)) continue;
+        // o 20–30 cm níž se auto dostane jen tam, kde nad krytem zmizel starý pás
+        if (Math.max(inner.streetTerrain(x, z), inner.raisedRoads.at(x, z, y)) < y - 0.3) dropped.push(`${x.toFixed(2)};${z.toFixed(2)} dřív ${y.toFixed(2)}`);
+      }
+      for (const top of covered(x, z)) {
+        const under = top - STEFANIK_COVER_LIFT;
+        if (Math.max(inner.streetTerrain(x, z), inner.raisedRoads.at(x, z, under)) < under - 0.2) missing.push(`${x.toFixed(2)};${z.toFixed(2)} kryt ${top.toFixed(2)}`);
+      }
+    }
+    expect({ n: invisible.length, first: invisible.slice(0, 8) }).toEqual({ n: 0, first: [] });
+    expect({ n: missing.length, first: missing.slice(0, 8) }).toEqual({ n: 0, first: [] });
+    expect({ n: dropped.length, first: dropped.slice(0, 8) }).toEqual({ n: 0, first: [] });
+    // síť opravdu prošla kryt i okolí
+    expect(points).toBeGreaterThan(200_000);
+    expect(caught).toBeGreaterThan(15_000);
+    console.log('síť', points, 'bodů', caught, 'ploch');
+  }, 300_000);
+
   it('vede hráče oběma směry po schodech mezi mostem a nábřežím', () => {
     const col = new Collision(terrain, bridges);
     const guards = bridges.stefanik!.guards;

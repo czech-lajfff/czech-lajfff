@@ -37,6 +37,7 @@ import { CHARLES_FOOT_MAX, CHARLES_WATER_CUT, charlesShoreFloor, footBox, footRe
 import { inWallCut, wallBits, type WallCut } from './weirWalls';
 import { inLockCut, lockCut, type LockSite } from './lockSites';
 import type { GroundSeason } from './seasons';
+import type { GreenGrid } from './greenCells';
 import type { GroundTex } from './workerProtocol';
 import { surfaceAtlasGlsl, surfaceAtlasTexture, SURFACE_MEAN_LINEAR } from './surfaceAtlas';
 import { GROUND_MATERIAL, MATERIAL_EDGE_BIT, MATERIAL_GAP_SHIFT, MATERIAL_GAP_STEPS, MATERIAL_ID } from './groundMaterialMask';
@@ -76,7 +77,7 @@ export class Terrain {
   private portalCuts: number[][] = [];
   /** bitmapy pro mapy (přehled celého města a detailní okno) */
   overview: { bitmap: ImageBitmap; rect: Rect } | null = null;
-  detail: { bitmap: ImageBitmap; rect: Rect } | null = null;
+  detail: { bitmap: ImageBitmap; rect: Rect; green?: GreenGrid } | null = null;
   /** spadané listí: množství 0–1, záhony, stáří listí 0–1 */
   get litter(): THREE.Vector3 { return this.uniforms.uLitter.value as THREE.Vector3; }
   static readonly WM_CELL = 4;
@@ -909,7 +910,7 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
         (this.uniforms.uDtRect.value as THREE.Vector4).set(rect.minX, rect.minZ, rect.maxX - rect.minX, rect.maxZ - rect.minZ);
         this.uniforms.uDetailOn.value = 1;
         this.detail?.bitmap.close();
-        this.detail = { bitmap: tex.map, rect };
+        this.detail = { bitmap: tex.map, rect, ...(tex.green ? { green: { bits: new Uint8Array(tex.green.bits), px: tex.green.px } } : {}) };
         onShown?.();
       };
       if (tex.materials) this.queueUpload(tex.materials, tex.px, slot + 3, show, 1);

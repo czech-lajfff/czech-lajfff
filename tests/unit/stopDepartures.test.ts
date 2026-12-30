@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { TransitData } from '../../src/data/types';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setLanguage } from '../../src/i18n';
-import { StopDepartures, tramDepartures } from '../../src/ui/stopDepartures';
+import { StopDepartures, stopDepartures } from '../../src/ui/stopDepartures';
 
 afterEach(() => setLanguage('cs'));
 
@@ -13,14 +13,14 @@ function fixture() {
   const cars = calls.map(({ line }, i) => ({ line, kind: 'tram', s: 100, next: 1, dwell: [240, 120, 10][i] }));
   const ranges = vi.fn((): number[] => []);
   const traffic = { cars, date: new Date(), lineActive: () => true, closure: { ranges } };
-  return { stop: { calls } as unknown as Parameters<typeof tramDepartures>[0], traffic: traffic as unknown as Parameters<typeof tramDepartures>[1], cars, ranges };
+  return { stop: { calls } as unknown as Parameters<typeof stopDepartures>[0], traffic: traffic as unknown as Parameters<typeof stopDepartures>[1], cars, ranges };
 }
 
 it('ukáže dvě nejbližší tramvaje podle pohybu, ne podle intervalu', () => {
   const { stop, traffic, cars } = fixture();
-  expect(tramDepartures(stop, traffic, 43200)).toBe('17 → Směr 17 · přijíždí\n9 → Směr 9 · asi za 2 min');
+  expect(stopDepartures(stop, traffic, 43200)).toBe('17 → Směr 17 · přijíždí\n9 → Směr 9 · asi za 2 min');
   cars[2].next = 2;
-  expect(tramDepartures(stop, traffic, 43200)).toContain('22 → Směr 22 · asi za 4 min');
+  expect(stopDepartures(stop, traffic, 43200)).toContain('22 → Směr 22 · asi za 4 min');
 });
 
 it('přepočítá překlad i v téže sekundě a nehlásí vůz za uzavírkou', () => {
@@ -39,7 +39,7 @@ function night(day: number, hour: number) {
   const route = routes.find(r => r.mode === 'tram' && r.short === '97')!;
   const variant = route.variants.find(v => v.stops[1].name === 'Vypich')!;
   const line = { route, variant } as typeof stop.calls[number]['line'];
-  return tramDepartures({ ...stop, calls: [{ line, i: 1 }] }, {
+  return stopDepartures({ ...stop, calls: [{ line, i: 1 }] }, {
     ...traffic, date: new Date(2026, 0, day), cars: [],
   }, hour * 3600);
 }
@@ -57,7 +57,7 @@ it('po poslední tramvaji nenabídne spoj z příští noci ani odjezd z konečn
   expect(night(17, 7)).toBe('');
   const { stop, traffic } = fixture();
   stop.calls.forEach(c => c.i = c.line.variant.stops.length - 1);
-  expect(tramDepartures(stop, traffic, 43200)).toBe('');
+  expect(stopDepartures(stop, traffic, 43200)).toBe('');
 });
 
 it('na Vypichu ve 23.10 nabízí noční tabule jen 97, i když ještě přijíždí denní 22', () => {

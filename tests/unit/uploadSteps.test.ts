@@ -229,6 +229,63 @@ describe('dvě nahrávání najednou', () => {
   });
 });
 
+describe('program pomocného materiálu', () => {
+  /** jako three.js: program vznikne s prvním viditelným materiálem a zanikne, když zruší poslední, který ho používá */
+  function programs() {
+    const f = fakeRenderer(), users = new Set<THREE.Material>();
+    let compiled = 0;
+    const draw = f.renderer.render.bind(f.renderer);
+    const use = (m: THREE.Material) => {
+      if (!m.visible || users.has(m)) return;
+      if (!users.size) compiled++;
+      users.add(m);
+      const release = () => { users.delete(m); m.removeEventListener('dispose', release); };
+      m.addEventListener('dispose', release);
+    };
+    let disposed = 0;
+    Object.assign(f.renderer, {
+      render: (scene: THREE.Scene, camera: THREE.Camera) => { use((scene.children[0] as THREE.Mesh).material as THREE.Material); draw(scene, camera); },
+      dispose: () => { disposed++; },
+    });
+    return { ...f, compiled: () => compiled, live: () => users.size, restore: () => { users.clear(); f.buffers.clear(); }, disposed: () => disposed };
+  }
+  const geometry = () => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(300_000).map((_, i) => i), 3)).setIndex(new THREE.BufferAttribute(new Uint32Array(300_000).map((_, i) => i), 1));
+  const bytes = (a: THREE.BufferAttribute) => Buffer.from(a.array.buffer.slice(0) as ArrayBuffer);
+  const expectUploaded = (f: ReturnType<typeof programs>, g: THREE.BufferGeometry) => {
+    for (const a of [g.attributes.position as THREE.BufferAttribute, g.index!]) expect(Buffer.compare(Buffer.from(f.buffers.get(a)!.data), bytes(a))).toBe(0);
+  };
+  const run = (f: ReturnType<typeof programs>, g: THREE.BufferGeometry) => { for (const wait of uploadSteps(f.renderer, [g])) if (wait) uploadBudget.frame(++at); };
+
+  it('dvě nahrávání po sobě přeloží program jednou a po obnově kontextu jednou znovu', () => {
+    const f = programs(), first = geometry(), second = geometry();
+    run(f, first); run(f, second);
+    expect(f.compiled()).toBe(1);
+    expectUploaded(f, first); expectUploaded(f, second);
+    f.restore();
+    const third = geometry();
+    run(f, third); run(f, geometry());
+    expect(f.compiled()).toBe(2);
+    expectUploaded(f, third);
+  });
+
+  it('souběžná nahrávání si nepřepnou viditelnost: nahrají se atributy i indexy obou', () => {
+    const f = programs(), a = geometry(), b = geometry();
+    const steps = [uploadSteps(f.renderer, [a]), uploadSteps(f.renderer, [b])];
+    for (let open = steps; open.length;) open = open.filter((s) => { const { value, done } = s.next(); if (value) uploadBudget.frame(++at); return !done; });
+    expectUploaded(f, a); expectUploaded(f, b);
+    expect(f.compiled()).toBe(1);
+  });
+
+  it('zrušení vykreslovače materiál uvolní a původní dispose zavolá', () => {
+    const f = programs();
+    run(f, geometry());
+    expect(f.live()).toBe(1);
+    f.renderer.dispose();
+    expect(f.live()).toBe(0);
+    expect(f.disposed()).toBe(1);
+  });
+});
+
 it('při čekání na terén pošle celý atribut jednou a při přerušení nechá další na první kreslení', () => {
   const f = fakeRenderer();
   const a = new THREE.BufferAttribute(new Float32Array(200000).fill(3), 1);

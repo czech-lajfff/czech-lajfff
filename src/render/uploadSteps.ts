@@ -22,16 +22,38 @@ function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
 /** počká na snímek, do kterého se vejde `bytes`; slib ukončí práci v tomto snímku (StepRunner v city/ultra/ultraMarket.ts) */
 function* room(bytes: number): Generator<Promise<unknown>, void> { while (!uploadBudget.take(bytes)) yield Promise.resolve(); }
 
+const probeMaterials = new WeakMap<THREE.WebGLRenderer, { shown: THREE.MeshBasicMaterial; hidden: THREE.MeshBasicMaterial }>();
+
+/**
+ * Materiály pomocného předmětu žijí s vykreslovačem: zrušený materiál by three.js připravil o program a každé další
+ * nahrávání by ho za jízdy překládalo znovu. Jsou dva, aby si souběžná nahrávání nepřepínala `visible` na jednom.
+ */
+function materialsFor(renderer: THREE.WebGLRenderer) {
+  let materials = probeMaterials.get(renderer);
+  if (materials) return materials;
+  const make = (visible: boolean) => new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false, visible });
+  const made = materials = { shown: make(true), hidden: make(false) };
+  probeMaterials.set(renderer, made);
+  const dispose = renderer.dispose;
+  renderer.dispose = () => {
+    made.shown.dispose(); made.hidden.dispose();
+    probeMaterials.delete(renderer);
+    renderer.dispose = dispose;
+    dispose.call(renderer);
+  };
+  return made;
+}
+
 /**
  * Krok = díl atributu nebo indexu, nebo celá textura. three.js si buffery pamatuje podle atributu, proto je nahraje i pomocný předmět,
  * ke kterému je atribut na chvíli připojený; skutečný předmět je pak už jen použije. Nic se nekreslí.
  */
 export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly THREE.BufferGeometry[], textures: readonly THREE.Texture[] = [], wholeAttributes = false): Generator<Promise<unknown> | void, void> {
   const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), scene = new THREE.Scene(), camera = new THREE.Camera();
-  const probe = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), material = new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false });
+  const probe = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), { shown, hidden } = materialsFor(renderer);
   // index se nahraje až při volání kreslení, to má proto nulovou délku
   probe.setDrawRange(0, 0);
-  const mesh = new THREE.Mesh(probe, material);
+  const mesh = new THREE.Mesh(probe, shown);
   mesh.frustumCulled = false;
   scene.add(mesh);
   const inTarget = <T>(run: () => T): T => {
@@ -118,7 +140,7 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     const seen = wholeAttributes ? new Set<THREE.BufferAttribute>() : null;
     for (const g of geometries) {
       // k atributům stačí neviditelný materiál: three.js je nahraje, ale nic nekreslí
-      material.visible = false;
+      mesh.material = hidden;
       for (const a of Object.values(g.attributes)) {
         if (seen) {
           const attr = a as THREE.BufferAttribute;
@@ -130,7 +152,7 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
       }
       probe.deleteAttribute('upload');
       if (!g.index || (wholeAttributes && (isReleased(g.index) || g.index.array.byteLength < CHUNK))) continue;
-      material.visible = true;
+      mesh.material = shown;
       probe.setIndex(g.index);
       yield* upload(g.index);
       probe.setIndex(null);
@@ -141,7 +163,7 @@ export function* uploadSteps(renderer: THREE.WebGLRenderer, geometries: readonly
     // zrušení geometrie by smazalo i připojené buffery, zůstat smí jen vlastní poloha
     probe.deleteAttribute('upload');
     probe.setIndex(null);
-    probe.dispose(); material.dispose(); target.dispose();
+    probe.dispose(); target.dispose();
   }
 }
 
