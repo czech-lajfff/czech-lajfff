@@ -7,7 +7,7 @@ import { Bridges, strip } from '../../src/world/Bridges';
 import { archAt } from '../../src/world/charlesLayout';
 import { Collision } from '../../src/world/Collision';
 import {
-  onPalackehoApron, PALACKEHO, PALACKEHO_FRAME as f, PALACKEHO_PARAPET, PALACKEHO_PIERS, palackehoLamps, palackehoProfile, palackehoSpans,
+  onPalackehoApron, PALACKEHO, PALACKEHO_APRON, PALACKEHO_FRAME as f, PALACKEHO_PARAPET, PALACKEHO_PIERS, palackehoLamps, palackehoProfile, palackehoSpans,
 } from '../../src/world/palackehoLayout';
 import { BRIDGE_COURSE, BRIDGE_PATTERN, buildPalackehoBridge, PALACKEHO_STONE, palackehoDeck } from '../../src/world/palackehoModel';
 import { DECK_ENDS } from '../../src/world/streetLevels';
@@ -285,6 +285,72 @@ describe('Palackého most', () => {
       expect(Math.abs(hit([p, side * 30, 4], [p, 0, 4]))).toBeCloseTo(8, 0);
       expect(Math.abs(hit([p, side * 30, 9], [p, 0, 9]))).toBeCloseTo(6.9, 0);
       expect(Math.abs(hit([p, side * 30, deck.height(p) + 0.5], [p, 0, deck.height(p) + 0.5]))).toBeCloseTo(8.7, 1);
+    }
+  });
+
+  it('kreslí zídky předmostí na náměstí z obou stran směrem ven a drží na nich kolizi', () => {
+    const mesh = bridges.group.getObjectByName('bridges') as BatchedMesh;
+    const ray = new Raycaster();
+    const { far: [s1, , w1] } = PALACKEHO_APRON;
+    const y = deck.height(0), midS = s1 / 2;
+    for (const side of [-1, 1]) {
+      const oMid = side * (7.1 + (w1 - 0.25)) / 2;
+      for (const [fromO, toO, want] of [[0, side * 20, Math.abs(oMid) - 0.225], [side * 20, 0, Math.abs(oMid) + 0.225]] as const) {
+        const p = f.at(midS, fromO), q = f.at(midS, toO);
+        const a = new Vector3(p.x, y + 0.55, p.z), b = new Vector3(q.x, y + 0.55, q.z);
+        bridges.updateVisibility(a);
+        ray.set(a, b.clone().sub(a).normalize());
+        ray.far = a.distanceTo(b) + 1;
+        const first = ray.intersectObject(mesh, false)[0];
+        expect(first, `předmostí side=${side} ${fromO}→${toO}`).toBeDefined();
+        expect(Math.abs(f.offset(first.point.x, first.point.z)), `předmostí side=${side} ${fromO}→${toO}`).toBeCloseTo(want, 1);
+      }
+      const m = f.at(midS, oMid);
+      expect(collision.resolve(m.x, m.z, 0.35, y, 1.8).hit, `kolize zídky side=${side}`).toBe(true);
+    }
+    // Smíchovská opěra (s = 251,4) má rovněž líc ven směrem k řece.
+    const pa = f.at(240, 0), pb = f.at(254, 0), from = new Vector3(pa.x, deck.height(251.4) - 1.5, pa.z);
+    bridges.updateVisibility(from);
+    ray.set(from, new Vector3(pb.x, from.y, pb.z).sub(from).normalize());
+    ray.far = 20;
+    const hitAbut = ray.intersectObject(mesh, false)[0];
+    expect(hitAbut && f.station(hitAbut.point.x, hitAbut.point.z)).toBeCloseTo(251.4, 1);
+  });
+
+  it('smíchovská opěra sahá po šířku mostovky, má líc ven a odstín opěrné zdi', () => {
+    const { pieces } = buildPalackehoBridge(deck, terrain, strip);
+    const tone = new Color('#918675');
+    const abut = pieces.find(p => {
+      const pos = p.geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) if (f.station(pos.getX(i), pos.getZ(i)) > 251 && pos.getY(i) < 6) return true;
+      return false;
+    });
+    expect(abut, 'smíchovská opěra').toBeDefined();
+    let minO = Infinity, maxO = -Infinity;
+    const pos = abut!.geo.attributes.position, col = abut!.geo.attributes.color;
+    for (let i = 0; i < pos.count; i++) {
+      const o = f.offset(pos.getX(i), pos.getZ(i));
+      minO = Math.min(minO, o); maxO = Math.max(maxO, o);
+    }
+    expect(minO).toBeLessThanOrEqual(-f.hw + 0.01);
+    expect(maxO).toBeGreaterThanOrEqual(f.hw - 0.01);
+    expect(col.getX(0)).toBeCloseTo(tone.r, 3);
+    expect(col.getY(0)).toBeCloseTo(tone.g, 3);
+    expect(col.getZ(0)).toBeCloseTo(tone.b, 3);
+    // Čelní líc opěry (s = 251,4) míří ven v celé nové šířce ±hw a nad ní na cestě 397818269 není kolize.
+    const mesh = bridges.group.getObjectByName('bridges') as BatchedMesh, ray = new Raycaster();
+    for (const o of [-7.0, 0, 7.0]) {
+      const pa = f.at(240, o), pb = f.at(254, o), from = new Vector3(pa.x, deck.height(251.4) - 1.5, pa.z);
+      bridges.updateVisibility(from);
+      ray.set(from, new Vector3(pb.x, from.y, pb.z).sub(from).normalize());
+      ray.far = 20;
+      const hitAbut = ray.intersectObject(mesh, false)[0];
+      expect(hitAbut && f.station(hitAbut.point.x, hitAbut.point.z), `opěra o=${o}`).toBeCloseTo(251.4, 1);
+    }
+    const yWalk = deck.height(252) + 0.05;
+    for (let s = 248; s <= 258; s += 1) {
+      const p = f.at(s, -6.2); // mimo zábradlí (o = -6,87), přímo nad rozšířenou opěrou
+      expect(collision.resolve(p.x, p.z, 0.35, yWalk, 1.8).hit, `cesta 397818269 s=${s}`).toBe(false);
     }
   });
 });

@@ -1,5 +1,5 @@
 // Kde na zemi stojí voda a kde je zeleň, spočítané na procesoru pro cákance a rozvířené listí (#1408). Čistá logika bez three.js.
-import { greenCells } from './greenCells';
+import { greenCells, sampleGreenGrid, type GreenGrid } from './greenCells';
 
 const fract = (v: number): number => v - Math.floor(v);
 const smooth = (a: number, b: number, v: number): number => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -18,22 +18,33 @@ export const puddleAt = (x: number, z: number): number => smooth(0.59, 0.63, 0.8
 /** hloubka vody v kaluži 0–1 podle mokra (`standingWater` tamtéž) */
 export const puddleDepth = (wet: number): number => smooth(0.04, 0.34, wet);
 
-interface Painted { bitmap: CanvasImageSource; rect: { minX: number; minZ: number; maxX: number; maxZ: number } }
+interface Painted { bitmap: CanvasImageSource; rect: { minX: number; minZ: number; maxX: number; maxZ: number }; green?: GreenGrid }
 const CELLS = 192, SPAN = 96;
 
-/** zeleň z malované země v okolí kamery, po půl metru; mimo okolí a bez obrázku vrací null */
+/** zeleň z malované země v okolí kamery; z workeru bere předpočítanou 1-bitovou masku bez `getImageData` za jízdy */
 export class GreenMap {
   private green: Uint8Array | null = null;
+  private grid: GreenGrid | null = null;
   private from: Painted | null = null;
   private x = 0; private z = 0;
   private canvas: OffscreenCanvasRenderingContext2D | null = null;
 
   update(painted: Painted | null, x: number, z: number): void {
+    if (!painted) {
+      this.from = null; this.grid = null; this.green = null;
+      return;
+    }
+    if (painted.green) {
+      // Masku spočítal worker z RGBA bez čtení zpět z karty.
+      this.from = painted; this.grid = painted.green; this.green = null;
+      return;
+    }
+    this.grid = null;
     if (painted === this.from && Math.max(Math.abs(x - this.x), Math.abs(z - this.z)) < SPAN / 4) return;
     this.from = painted; this.x = x; this.z = z; this.green = null;
     this.canvas ??= typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(CELLS, CELLS).getContext('2d', { willReadFrequently: true });
     const c = this.canvas;
-    if (!painted || !c) return;
+    if (!c) return;
     const { rect, bitmap } = painted, kx = (bitmap as ImageBitmap).width / (rect.maxX - rect.minX), kz = (bitmap as ImageBitmap).height / (rect.maxZ - rect.minZ);
     c.clearRect(0, 0, CELLS, CELLS);
     c.drawImage(bitmap, (x - SPAN / 2 - rect.minX) * kx, (z - SPAN / 2 - rect.minZ) * kz, SPAN * kx, SPAN * kz, 0, 0, CELLS, CELLS);
@@ -41,6 +52,7 @@ export class GreenMap {
   }
 
   at(x: number, z: number): boolean | null {
+    if (this.grid && this.from) return sampleGreenGrid(this.grid, this.from.rect, x, z);
     const i = Math.floor((x - this.x + SPAN / 2) * CELLS / SPAN), j = Math.floor((z - this.z + SPAN / 2) * CELLS / SPAN);
     return this.green && i >= 0 && j >= 0 && i < CELLS && j < CELLS ? this.green[j * CELLS + i] === 1 : null;
   }

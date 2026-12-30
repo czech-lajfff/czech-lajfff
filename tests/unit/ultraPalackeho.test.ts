@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { Bridges } from '../../src/world/Bridges';
-import { PALACKEHO_FACE, PALACKEHO_FRAME as f, PALACKEHO_PIER_HALF, PALACKEHO_PIERS } from '../../src/world/palackehoLayout';
+import { PALACKEHO_APRON, PALACKEHO_FACE, PALACKEHO_FRAME as f, PALACKEHO_PIER_HALF, PALACKEHO_PIERS } from '../../src/world/palackehoLayout';
 import { RiverMask } from '../../src/world/river';
 import { Terrain } from '../../src/world/Terrain';
 import { Mason, unpack, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
@@ -127,6 +127,32 @@ describe('Palackého most v Ultra', () => {
       const hit = new THREE.Raycaster(from, new THREE.Vector3(b.x, y, b.z).sub(from).normalize(), 0, 8).intersectObject(mesh, false)[0];
       expect(hit, `opěra u ${s}`).toBeTruthy();
       if (s === t) expect(Math.abs(f.offset(hit.point.x, hit.point.z))).toBeCloseTo(PALACKEHO_FACE, 1);
+    }
+    // zídky předmostí na náměstí ani smíchovskou opěru (s = 251,4) podrobný model nenahrazuje: musí v Ultra zůstat
+    {
+      const { far: [s1, , w1] } = PALACKEHO_APRON, y = body.heights[0], midS = s1 / 2;
+      for (const side of [-1, 1]) {
+        const oMid = side * (7.1 + (w1 - 0.25)) / 2;
+        for (const [fromO, toO, want] of [[0, side * 20, Math.abs(oMid) - 0.225], [side * 20, 0, Math.abs(oMid) + 0.225]] as const) {
+          const p = f.at(midS, fromO), q = f.at(midS, toO), from = new THREE.Vector3(p.x, y + 0.55, p.z);
+          bridges.updateVisibility(from);
+          const hit = new THREE.Raycaster(from, new THREE.Vector3(q.x, y + 0.55, q.z).sub(from).normalize(), 0, 22).intersectObject(mesh, false)[0];
+          expect(hit, `zídka předmostí v Ultra side=${side} ${fromO}→${toO}`).toBeTruthy();
+          expect(Math.abs(f.offset(hit!.point.x, hit!.point.z))).toBeCloseTo(want, 1);
+        }
+      }
+      const pa = f.at(240, 0), pb = f.at(254, 0), from = new THREE.Vector3(pa.x, body.water + 3, pa.z);
+      bridges.updateVisibility(from);
+      const hitAbut = new THREE.Raycaster(from, new THREE.Vector3(pb.x, from.y, pb.z).sub(from).normalize(), 0, 20).intersectObject(mesh, false)[0];
+      expect(hitAbut && f.station(hitAbut.point.x, hitAbut.point.z), 'smíchovská opěra v Ultra').toBeCloseTo(251.4, 1);
+      // podjezd Hořejšího nábřeží (s > 236,5): podrobný model spodek mostovky nekreslí, musí v Ultra zůstat z běžného mostu
+      for (const s of [238, 242, 246, 250]) for (const o of [-6.5, 0, 6.5]) {
+        const p = f.at(s, o), under = new THREE.Vector3(p.x, body.water + 2, p.z);
+        bridges.updateVisibility(under);
+        const hit = new THREE.Raycaster(under, new THREE.Vector3(0, 1, 0), 0, 20).intersectObject(mesh, false)[0];
+        expect(hit, `spodek mostovky v Ultra s=${s} o=${o}`).toBeTruthy();
+        expect(hit!.point.y, `výška spodku s=${s} o=${o}`).toBeCloseTo(deckAt(s) - 0.45, 1);
+      }
     }
     bridges.showBody('palackeho', true);
     expect(a).toEqual(before);

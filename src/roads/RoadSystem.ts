@@ -96,7 +96,9 @@ export class RoadSystem {
       })));
     }
     drawnSurface.terrain = (x, z, ground) => ctx.terrain.drawnAt(x, z, ground);
-    this.meshes = new RoadMeshes(ctx.world, cover, ctx.collision.bridges.roadBands);
+    this.meshes = new RoadMeshes(ctx.world, cover, ctx.collision.bridges.roadBands,
+      (t, faces) => ctx.collision.setRaisedRoads(t.key, faces, t.rect),
+      (key, rect) => ctx.collision.holdRaised(key, rect));
     ctx.terrain.setRoadTiles(ctx.world.manifest.tileSize, (key) => this.meshes.hasRoads(key), (key) => this.meshes.lacksRoads(key));
     ctx.scene.add(this.meshes.group);
     ctx.terrain.shadeRoads(this.meshes.material);

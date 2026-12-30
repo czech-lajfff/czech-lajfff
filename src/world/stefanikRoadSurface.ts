@@ -250,6 +250,9 @@ function project(band: number, x: number, z: number): Point {
   return [32 + scale * (s - (band === 0 ? plan.south : 110)), 270 + band * 540 + scale * u];
 }
 
+/** o kolik je líc krytu nad výškou mostovky, po které se chodí (m) */
+export const STEFANIK_COVER_LIFT = 0.04;
+
 /** Přenést přímo indexované trojúhelníky líce po zaokrouhlení #639,
  * ne znovu vzorkovat profil v osách. Jediná vrstva, i na výhybkách. */
 export function stefanikSurfaceFaces(deck: BufferGeometry) {
@@ -265,7 +268,7 @@ export function stefanikSurfaceFaces(deck: BufferGeometry) {
     if (Math.min(...stations) < [plan.south, 110, plan.widen][band] - 0.0001) throw Error('Chybí šev líce.');
     for (const j of ids) {
       const x = p.getX(j), z = p.getZ(j), [u, v] = project(band, x, z);
-      position.push(x, p.getY(j) + 0.04, z);
+      position.push(x, p.getY(j) + STEFANIK_COVER_LIFT, z);
       uv.push(u / width, 1 - v / height);
     }
   }

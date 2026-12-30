@@ -16,7 +16,8 @@ export function pedRig(x: number, z: number, { hour = 13, seed = 77 } = {}) {
     input: { uiOpen: false }, terrain: { heightAt: () => 0, streetTop: () => undefined, isWater: () => false },
     collision: {
       standAt: () => 0,
-      groundAt: () => ({ y: 0 }), feetAt: () => 0, inside: () => false,
+      drawnStreetAt: () => 0,
+      groundAt: () => ({ y: 0 }), feetAt: () => 0, footLift: () => 0, inside: () => false,
       bridges: { deckAt: () => 0 },
       rayDistance: (ax: number, az: number, bx: number, bz: number) => Math.hypot(bx - ax, bz - az),
       resolve: (px: number, pz: number) => ({ x: px, z: pz, hit: false }),

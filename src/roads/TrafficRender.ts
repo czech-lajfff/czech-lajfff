@@ -51,8 +51,21 @@ const TAIL_COLOR = new THREE.Color('#ff1a12').multiplyScalar(0.9);
 const BRAKE_COLOR = new THREE.Color('#ff2414').multiplyScalar(2.2);
 const BLINK_COLOR = new THREE.Color('#ffa010').multiplyScalar(2.2);
 const BEACON_COLOR = new THREE.Color('#2a5cff').multiplyScalar(3);
-/** světla navíc pro vozidlo IZS: dva majáky na střeše a dva v masce */
-const BEACON_LIGHTS = 4;
+/** světla navíc pro vozidlo IZS: dva majáky na střeše (každý ze dvou krabiček) a dva v masce */
+const BEACON_LIGHTS = 6;
+/** hloubka krabičky světla: hlubší ukazovala bok vzdálené krabičky skrz kabinu jako červenou čárku */
+const LAMP_DEPTH = 0.004;
+const HALF_TURN = new THREE.Quaternion(0, 1, 0, 0);
+/**
+ * Krabička světla bez stěny obrácené do vozu (+z): karoserie zevnitř stěny nemá, takže by ta stěna byla vidět
+ * oknem a v noci svítila. Přední světla se otáčejí o půl otáčky.
+ */
+function lampGeometry(): THREE.BufferGeometry {
+  const box = new THREE.BoxGeometry(1, 1, 1), index = box.index!.array, inward = box.groups[4];
+  box.setIndex([...index].filter((_, i) => i < inward.start || i >= inward.start + inward.count));
+  box.clearGroups();
+  return box;
+}
 /** vozidel IZS najednou: náhodný výjezd a vozy misí (MAX_DRIVEN v trafficMission.ts) */
 const MAX_IZS = 7;
 const beaconsOn = (c: CarInstance): boolean => c.beacons ?? c.izs !== null;
@@ -108,6 +121,7 @@ export class TrafficRender {
   private peds: (PedSignalPose & { y: number })[] = [];
   private tmpM = new THREE.Matrix4();
   private tmpQ = new THREE.Quaternion();
+  private tmpLamp = new THREE.Quaternion();
   private tmpE = new THREE.Euler();
   private tmpV = new THREE.Vector3();
   private tmpS = new THREE.Vector3(1, 1, 1);
@@ -133,9 +147,9 @@ export class TrafficRender {
     this.lamps.frustumCulled = false;
     this.poles.name = 'traffic-signals';
     this.lamps.name = 'traffic-lights';
-    // jednotková kostka, rozměr světla je v měřítku instance; stejný materiál = žádný nový program shaderu
+    // jednotková krabička, rozměr světla je v měřítku instance; stejný materiál = žádný nový program shaderu
     const n = maxCars * LIGHTS_PER_CAR + MAX_IZS * BEACON_LIGHTS;
-    this.carLights = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.lamps.material, n);
+    this.carLights = new THREE.InstancedMesh(lampGeometry(), this.lamps.material, n);
     this.carLights.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
     this.carLights.count = 0;
     this.carLights.frustumCulled = false;
@@ -218,7 +232,7 @@ export class TrafficRender {
       if (nl + LIGHTS_PER_CAR + (c.izs ? BEACON_LIGHTS : 0) > L.instanceMatrix.count) continue;
       // kotvy z CarSpec (x vlevo z pohledu řidiče, z dopředu); světlo kousek před karoserií, aby nesplývalo s modelem
       const { head, tail } = spec.lights;
-      if (lit) for (const [i, a] of head.entries()) if (!carLampBroken(c.damage, i)) nl = this.putLight(nl, c, a[0], a[1], a[2] + 0.04, 0.36, 0.15, HEAD_COLOR);
+      if (lit) for (const [i, a] of head.entries()) if (!carLampBroken(c.damage, i)) nl = this.putLight(nl, c, a[0], a[1], a[2] + 0.04, 0.36, 0.15, HEAD_COLOR, true);
       if (lit || c.brake > 0) for (const [i, a] of tail.entries()) if (!carLampBroken(c.damage, i + 2)) nl = this.putLight(nl, c, a[0], a[1], a[2] - 0.04, 0.37, 0.16, c.brake > 0 ? BRAKE_COLOR : TAIL_COLOR);
       // blinkr 1,5 Hz na kraji předního i zadního světla
       const hazards = !!c.damage?.hazards && Math.abs(c.v ?? 1) < 0.5;
@@ -226,21 +240,22 @@ export class TrafficRender {
         for (const side of [-1, 1]) {
           const x = side * (spec.width / 2 - 0.1);
           const headIndex = side > 0 ? 1 : 0, tailIndex = side > 0 ? 3 : 2;
-          if (!carLampBroken(c.damage, headIndex)) nl = this.putLight(nl, c, x, head[headIndex][1], head[headIndex][2] + 0.05, 0.17, 0.13, BLINK_COLOR);
+          if (!carLampBroken(c.damage, headIndex)) nl = this.putLight(nl, c, x, head[headIndex][1], head[headIndex][2] + 0.05, 0.17, 0.13, BLINK_COLOR, true);
           if (!carLampBroken(c.damage, tailIndex)) nl = this.putLight(nl, c, x, tail[side > 0 ? 1 : 0][1], tail[side > 0 ? 1 : 0][2] - 0.05, 0.17, 0.13, BLINK_COLOR);
         }
       } else if (litIndicator(c.blink, t, c.id)) {
         const x = c.blink * (spec.width / 2 - 0.1);
         const headIndex = c.blink > 0 ? 1 : 0, tailIndex = c.blink > 0 ? 3 : 2;
-        if (!carLampBroken(c.damage, headIndex)) nl = this.putLight(nl, c, x, head[headIndex][1], head[headIndex][2] + 0.05, 0.17, 0.13, BLINK_COLOR);
+        if (!carLampBroken(c.damage, headIndex)) nl = this.putLight(nl, c, x, head[headIndex][1], head[headIndex][2] + 0.05, 0.17, 0.13, BLINK_COLOR, true);
         if (!carLampBroken(c.damage, tailIndex)) nl = this.putLight(nl, c, x, tail[c.blink > 0 ? 1 : 0][1], tail[c.blink > 0 ? 1 : 0][2] - 0.05, 0.17, 0.13, BLINK_COLOR);
       }
       // majáky IZS: rampa na střeše (svítí do všech stran) a dva v masce mezi světlomety
       const bc = spec.beacon;
       if (c.izs && bc && beaconsOn(c)) for (const side of [-1, 1]) {
         if (!beaconOn(this.beaconPhase ?? t, side)) continue;
-        nl = this.putLight(nl, c, side * bc.x, bc.y, bc.z, 0.48, 0.15, BEACON_COLOR, 0.34);
-        nl = this.putLight(nl, c, side * 0.28, head[0][1] - 0.12, head[0][2] + 0.05, 0.16, 0.1, BEACON_COLOR);
+        // rampa na střeše je vidět ze všech stran: dvě krabičky proti sobě dají všech šest stěn
+        for (const front of [false, true]) nl = this.putLight(nl, c, side * bc.x, bc.y, bc.z, 0.48, 0.15, BEACON_COLOR, front, 0.34);
+        nl = this.putLight(nl, c, side * 0.28, head[0][1] - 0.12, head[0][2] + 0.05, 0.16, 0.1, BEACON_COLOR, true);
       }
     }
     B.end();
@@ -287,10 +302,10 @@ export class TrafficRender {
   }
 
   /** jedno světlo auta: kotva (lx, ly, lz) v prostoru modelu, rozměr sx × sy; tmpQ = natočení auta */
-  private putLight(i: number, c: CarInstance, lx: number, ly: number, lz: number, sx: number, sy: number, col: THREE.Color, sz = 0.06): number {
+  private putLight(i: number, c: CarInstance, lx: number, ly: number, lz: number, sx: number, sy: number, col: THREE.Color, front = false, sz = LAMP_DEPTH): number {
     this.tmpV.set(lx, ly, lz).applyQuaternion(this.tmpQ);
     this.tmpV.x += c.x; this.tmpV.y += c.y + (c.lift ?? 0); this.tmpV.z += c.z;
-    this.tmpM.compose(this.tmpV, this.tmpQ, this.tmpS.set(sx, sy, sz));
+    this.tmpM.compose(this.tmpV, front ? this.tmpLamp.copy(this.tmpQ).multiply(HALF_TURN) : this.tmpQ, this.tmpS.set(sx, sy, sz));
     this.carLights.setMatrixAt(i, this.tmpM);
     this.carLights.setColorAt(i, col);
     return i + 1;

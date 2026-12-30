@@ -57,7 +57,7 @@ export interface TreeArrays {
   clearings?: Uint32Array;
 }
 
-export interface GroundTex { rgba: ArrayBuffer; px: number; map: ImageBitmap; materials?: ArrayBuffer }
+export interface GroundTex { rgba: ArrayBuffer; px: number; map: ImageBitmap; materials?: ArrayBuffer; green?: { bits: ArrayBuffer; px: number } }
 
 export interface LodReserve { vertices: number; indices: number }
 

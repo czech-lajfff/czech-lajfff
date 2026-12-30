@@ -58,6 +58,7 @@ import { BUS_SPOT, CrowdPlaces, roadCrowdWeight, TRAM_SPOT, type CrowdSpot, SHOP
 import { inHistoricCore } from '../city/historicCore';
 import { paintGround, type Rect } from './groundPaint';
 import { fenceFiles, gardenFiles, gardenOverview, gardenTreeFiles } from './gardens';
+import { packGreenCells } from './greenCells';
 import { GroundMaterialMask } from './groundMaterialMask';
 import { waterNearHouses } from './floodWalls';
 import { groundWaterSampler, type GroundWaterSampler } from './groundWater';
@@ -921,17 +922,26 @@ function skyPlan(rect: Rect, px: number, buildings: ShadeBuilding[]): FarGround[
 }
 
 /** pixely pro GPU (postupný upload na hlavním vlákně, v alfě zastínění zástavbou) + zmenšená bitmapa pro minimapu a mapu */
-function exportTex(cv: OffscreenCanvas, g: OffscreenCanvasRenderingContext2D, mapPx: number, sky: FarGround['sky']): { tex: GroundTex; transfer: Transferable[] } {
+function exportTex(cv: OffscreenCanvas, g: OffscreenCanvasRenderingContext2D, mapPx: number, sky: FarGround['sky'], withGreen = false): { tex: GroundTex; transfer: Transferable[] } {
   const px = cv.width;
   const data = g.getImageData(0, 0, px, px).data;
   const rgba = data.buffer as ArrayBuffer;
+  // Plné rozlišení předlohy země (2048² = 0,5 m/px, 512 KiB), bez zmenšení.
+  const green = withGreen ? packGreenCells(data, px, px) : undefined;
   if (sky) writeAlpha(data, px, sky.open, sky.n);
   const small = new OffscreenCanvas(mapPx, mapPx);
   small.getContext('2d')!.drawImage(cv, 0, 0, mapPx, mapPx);
   const map = small.transferToImageBitmap();
   // RGBA i mapa mají vlastní úložiště. Plátno 4096² (64 MiB) už při stavbě vzdálených bloků nepotřebujeme.
   cv.width = 0;
-  return { tex: { rgba, px, map }, transfer: [rgba, map] };
+  const tex: GroundTex = { rgba, px, map };
+  const transfer: Transferable[] = [rgba, map];
+  if (green) {
+    const bits = green.bits.buffer as ArrayBuffer;
+    tex.green = { bits, px: green.px };
+    transfer.push(bits);
+  }
+  return { tex, transfer };
 }
 
 function paintDetail(id: number, rect: Rect, px: number): void {
@@ -948,7 +958,7 @@ function paintDetail(id: number, rect: Rect, px: number): void {
   areas.push(...base.water);
   const materials = new GroundMaterialMask(rect, px);
   paintGround(g, rect, px, { areas, gardens, roads, rails, buildings: buildings.map((b) => b.p), materials, ...groundWater });
-  const { tex, transfer } = exportTex(cv, g, 1024, skyPlan(rect, px, buildings));
+  const { tex, transfer } = exportTex(cv, g, 1024, skyPlan(rect, px, buildings), true);
   materials.markEdges();
   tex.materials = materials.data.buffer as ArrayBuffer;
   post({ t: 'detail', id, rect, tex }, [...transfer, tex.materials]);

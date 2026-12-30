@@ -12,8 +12,19 @@ const htmlLinks = (html: string, tag: string, role: string, value: string, attr:
 
 export const htmlStyles = (html: string) => htmlLinks(html, 'link', 'rel', 'stylesheet', 'href');
 
+/**
+ * Řetězec za `from` či `import`, který může být místní adresou: začíná tečkou nebo escapem (`"\x2e/a"`). Mezi nimi
+ * smějí být mezery a komentáře; řádkový komentář končí na LF, CR, U+2028 i U+2029, stejně jako v TypeScriptu.
+ */
+const localSpecifier = /\b(?:from|import)(?:[\s\u0085\u200B]|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*(["'])(?=[.\\])(?:\\\r\n|\\[\s\S]|(?!\1)[^\\\n\r])*\1/g;
+
 function staticImports(file: string) {
-  const script = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
+  // Rozbor celých souborů stál většinu času testu. Za posledním místním řetězcem už žádná hrana nevznikne,
+  // proto TypeScript dostane jen začátek po něj; komentáře, typy i importy za kódem tak posoudí stejně.
+  const text = read(file);
+  let end = 0;
+  for (const match of text.matchAll(localSpecifier)) end = match.index + match[0].length;
+  const script = ts.createSourceFile(file, text.slice(0, end), ts.ScriptTarget.Latest);
   return script.statements.flatMap(node => {
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause, named = clause?.namedBindings;

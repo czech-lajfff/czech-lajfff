@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
-import { shouldHaveVehicleCrew, vehiclePeopleSeed, vehicleSeatY, vehicleSeats } from '../../src/people/vehiclePeopleLogic';
+import { BODIES } from '../../src/people/archetypes';
+import { childrenInBack, shouldHaveVehicleCrew, vehiclePeopleSeed, vehicleSeatY, vehicleSeats } from '../../src/people/vehiclePeopleLogic';
 
 describe('logika posádky aut', () => {
   it('posádku mají jen provozovaná auta a zasahující služební vozy', () => {
@@ -33,5 +34,19 @@ describe('logika posádky aut', () => {
     const y = vehicleSeatY(spec, { body: 0, scale: 1 });
     expect(y).toBeGreaterThanOrEqual(-0.02);
     expect(y).toBeLessThan(spec.seatY);
+  });
+
+  it('děti sedí vzadu, vpředu jen když je zadní sedadlo obsazené dítětem', () => {
+    const spec = BODY_SPECS.hatchback, child = BODIES.findIndex((b) => b.kind === 'child'), adult = BODIES.findIndex((b) => b.kind === 'adult');
+    const driver = { role: 'driver', x: spec.cockpit.driverX, z: spec.cockpit.seatZ } as const;
+    const front = { role: 'passenger', x: -spec.cockpit.driverX, z: spec.cockpit.seatZ } as const;
+    const back = { role: 'passenger', x: spec.cockpit.driverX * 0.55, z: spec.cockpit.seatZ - 0.72 } as const;
+    const place = (seats: readonly (typeof driver | typeof front | typeof back)[], ...bodies: number[]) => childrenInBack(spec, seats, bodies.map((body) => ({ body })));
+    expect(place([driver, front], adult, child)).toEqual([driver, back]);
+    expect(place([driver, front, back], adult, child, adult)).toEqual([driver, back, front]);
+    expect(place([driver, front, back], adult, child, child)).toEqual([driver, front, back]);
+    expect(place([driver, front, back], adult, adult, child)).toEqual([driver, front, back]);
+    expect(place([driver, front], adult, adult)).toEqual([driver, front]);
+    expect(place([driver], adult)).toEqual([driver]);
   });
 });

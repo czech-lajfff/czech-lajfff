@@ -4437,15 +4437,15 @@ function bridgeMaterial(deck: THREE.Color, paving: THREE.Color, stone: THREE.Col
 uniform vec3 uRoadDeck; uniform vec3 uRail; uniform vec3 uPanelRail; uniform int uTunnelPortalCount; uniform vec4 uTunnelPortalAxes[${MAX_PORTAL_CUTS}]; uniform vec4 uTunnelPortalLimits[${MAX_PORTAL_CUTS}];
 #endif
 ${settToneGlsl}
-uniform vec3 uMasonry[5]; uniform vec3 uCharles[3]; uniform vec3 uTrojaDam[2]; uniform float uCharlesWater; uniform vec2 uRoundAxis; uniform vec3 uDeck; uniform vec3 uVltavskaTiles; uniform vec3 uPaving; uniform vec3 uKampa; uniform vec3 uStone; uniform vec3 uSoffit; varying vec3 vBW; varying vec3 vBN;
+uniform vec3 uMasonry[6]; uniform vec3 uCharles[3]; uniform vec3 uTrojaDam[2]; uniform float uCharlesWater; uniform vec2 uRoundAxis; uniform vec3 uDeck; uniform vec3 uVltavskaTiles; uniform vec3 uPaving; uniform vec3 uKampa; uniform vec3 uStone; uniform vec3 uSoffit; varying vec3 vBW; varying vec3 vBN;
 float bh2(vec2 p){ p = fract(mod(p, 256.0) * vec2(0.1031, 0.11369)); p += dot(p, p + 34.56); return fract(p.x * p.y); }
 bool bridgeTone(vec3 a, vec3 b){ return all(lessThan(abs(a - b), vec3(0.004))); }
 float bridgeCloud(vec2 q){ vec2 i = floor(q), f = smoothstep(0.0, 1.0, fract(q));
   return mix(mix(bh2(i), bh2(i + vec2(1,0)), f.x), mix(bh2(i + vec2(0,1)), bh2(i + vec2(1,1)), f.x), f.y); }
 bool bridgeKey(vec3 a, vec3 b){ return all(lessThan(abs(a - b), vec3(0.0006))); }
-// 0 jiný povrch, 1 žula, 2 pískovec, 3 růžová žula; záporně na zaoblené ploše
+// 0 jiný povrch, 1 žula, 2 pískovec, 3 růžová žula, 4 klidný kámen opěrné zdi; záporně na zaoblené ploše
 int bridgeStone(vec3 c){ return bridgeKey(c, uMasonry[0]) ? 1 : bridgeKey(c, uMasonry[1]) ? 2 : bridgeKey(c, uMasonry[2]) ? 3 :
-  bridgeKey(c, uMasonry[3]) ? -1 : bridgeKey(c, uMasonry[4]) ? -3 : 0; }
+  bridgeKey(c, uMasonry[3]) ? -1 : bridgeKey(c, uMasonry[4]) ? -3 : bridgeKey(c, uMasonry[5]) ? 4 : 0; }
 vec3 bridgeMasonry(int stone, vec3 base, vec3 n, vec3 p){
   int kind = abs(stone);
   float along = stone < 0 ? atan(abs(dot(n.xz, vec2(-uRoundAxis.y, uRoundAxis.x))), dot(n.xz, uRoundAxis)) * (kind == 3 ? 1.4 : 2.6)
@@ -4465,6 +4465,10 @@ vec3 bridgeMasonry(int stone, vec3 base, vec3 n, vec3 p){
   } else if (kind == 3) {
     tone = mix(base * (0.62 + 0.66 * a), sooty, 0.7 * smoothstep(0.45, 0.85, 0.5 * grime + 0.5 * b));
     far = mix(base * 0.95, sooty, 0.3);
+  } else if (kind == 4) {
+    // Klidný kámen opěrných zdí (shodný s RoadMeshes.ts: 0,8..1,2 bez oranžových bloků a sazí).
+    tone = base * (0.8 + 0.4 * a);
+    far = base;
   } else { tone = base * (0.62 + 0.72 * a * a + 0.3 * grime); far = base; }
   return mix(far, tone, shown) * (1.0 - 0.4 * joint);
 }

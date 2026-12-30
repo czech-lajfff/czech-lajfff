@@ -342,6 +342,8 @@ function turnTo(from: number, to: number, dt: number): number {
   return from + Math.max(-most, Math.min(most, off));
 }
 
+/** o kolik musí být nakreslená ulice nad nohama na zasypané mostovce, aby se chodec zvedl (m) */
+const BURIED = 0.1;
 /**
  * Chodci: postavy z C1 (`game.people`) na chodnících podél silnic (odsazení podle šířky, ořez o budovy),
  * na pěších cestách, náměstích a v parcích. Hustota podle času, počasí a místa, deštníky v dešti, oblečení podle
@@ -829,7 +831,16 @@ export class Pedestrians {
     const id = path.src.road?.id, crest = id === CREST_WALK || (id !== undefined && RAMPART_WALKS.has(id));
     // chodník ulice, která na nábřeží leží nad zemí, má výšku té ulice; cesta pod zdí zůstává dole
     const street = id === undefined || path.bridge || crest ? undefined : this.ctx.terrain.streetTop(id, x, z);
-    return this.ctx.collision.feetAt(x, z, path.bridge || crest ? Infinity : Math.max(terrain, street ?? -Infinity) + 0.5);
+    const col = this.ctx.collision;
+    if (path.bridge || crest) return col.feetAt(x, z, Infinity);
+    const hint = Math.max(terrain, street ?? -Infinity) + 0.5, y = col.feetAt(x, z, hint);
+    // Konec mostovky zasahuje místy pod svah na břehu a kolize ji vrátí i tehdy, když nad ní leží nakreslená zem
+    // (u Čechova mostu po boky): tam se stojí na zemi. Výkop a ústí tunelu zem nad sebou nemají.
+    // Dokud kolize drží plochy pro pásy před úpravou (`raisedStale`), nezvedá se nikdo.
+    if (col.raisedStale?.(x, z) || col.bridges.deckAt(x, z, undefined, undefined, hint) !== y || (col.trenchFloor?.(x, z) ?? col.portalFloor?.(x, z)) !== undefined) return y;
+    const top = col.drawnStreetAt(x, z, hint);
+    // Zvednout jen zapadlého: pár centimetrů pod povrchem stál správně a odstup chodníku by ho zvedl nad kresbu, kde chodník není.
+    return top > y + BURIED ? Math.max(y, top + col.footLift(x, z, top)) : y;
   }
 
   /**

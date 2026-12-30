@@ -26,7 +26,7 @@ export type BalconyFloor = Pick<Wall, 'ax' | 'az' | 'bx' | 'bz'> & {
  * klíč: mají hladké normály a kvádry se na nich odměřují podle úhlu od osy mostu.
  */
 export const PALACKEHO_STONE = {
-  granite: '#53514f', sandstone: '#908165', pink: '#887065', roundGranite: '#535250', roundPink: '#887166',
+  granite: '#53514f', sandstone: '#908165', pink: '#887065', roundGranite: '#535250', roundPink: '#887166', retaining: '#918675',
 } as const;
 /** Podhled kleneb; podle této barvy bridgeMaterial přidává stín pod mostem. */
 export const BRIDGE_SOFFIT = '#7b7467';
@@ -108,8 +108,14 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
     const a = d.breaks[i - 1], b = d.breaks[i], ya = height(a), yb = height(b);
     for (const side of [-1, 1]) add(strip([xyz(a, side * f.hw, ya - SLAB), xyz(b, side * f.hw, yb - SLAB)],
       [xyz(a, side * f.hw, ya + 0.02), xyz(b, side * f.hw, yb + 0.02)], [dir(0, 0, side), dir(0, 0, side)]), CORNICE);
-    add(strip([xyz(a, -f.hw, ya - SLAB), xyz(b, -f.hw, yb - SLAB)], [xyz(a, f.hw, ya - SLAB), xyz(b, f.hw, yb - SLAB)],
-      [[0, -1, 0], [0, -1, 0]]), BRIDGE_SOFFIT);
+    // Podjezd Hořejšího nábřeží (s >= PALACKEHO_UNDERPASS) podrobný model Ultra nepokrývá, tam spodek desky zůstává.
+    const soffit = (s0: number, s1: number, keep: boolean) =>
+      add(strip([xyz(s0, -f.hw, height(s0) - SLAB), xyz(s1, -f.hw, height(s1) - SLAB)],
+        [xyz(s0, f.hw, height(s0) - SLAB), xyz(s1, f.hw, height(s1) - SLAB)], [[0, -1, 0], [0, -1, 0]]), BRIDGE_SOFFIT, true, false, keep);
+    if (a < PALACKEHO_UNDERPASS && b > PALACKEHO_UNDERPASS) {
+      soffit(a, PALACKEHO_UNDERPASS, false);
+      soffit(PALACKEHO_UNDERPASS, b, true);
+    } else soffit(a, b, a >= PALACKEHO_UNDERPASS);
     // Asfalt sahá až pod obrubník: chodník začíná o centimetr výš a škvírou mezi nimi by prosvítala voda.
     flat(a, b, -ROAD - 0.17, ROAD + 0.17, 0.04, ASPHALT);
     for (const side of [-1, 1]) {
@@ -164,11 +170,16 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
       const u = a / round!.along ** 2, v = (o - Math.sign(o) * round!.center) / round!.across ** 2, l = Math.hypot(u, v) || 1;
       return dir(u / l, 0, v / l);
     };
+    // Orientace obrysu (signed area): funguje i pro zídky a opěry mimo počátek (0, 0).
+    const area = outline.reduce((sum, [x0, y0], k) => {
+      const [x1, y1] = outline[(k + 1) % outline.length];
+      return sum + x0 * y1 - x1 * y0;
+    }, 0);
     for (const [j, [a, o]] of outline.entries()) {
       if (open && j === outline.length - 1) continue; // rovná strana ve zdi
       const [b, p] = outline[(j + 1) % outline.length], l = Math.hypot(b - a, p - o) || 1;
       let n = dir((p - o) / l, 0, -(b - a) / l);
-      if ((p - o) * (a + b) - (b - a) * (o + p) < 0) n = [-n[0], 0, -n[2]];
+      if (area < 0) n = [-n[0], 0, -n[2]];
       const q = [xyz(s + a, o, bottom), xyz(s + b, p, bottom), xyz(s + b, p, top), xyz(s + a, o, top)];
       const cross = (q[1][0] - q[0][0]) * n[2] - (q[1][2] - q[0][2]) * n[0];
       const curved = round && Math.abs(o + p) / 2 > round.center + 0.01;
@@ -329,6 +340,7 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
       const o0 = side * parapet.offset, o1 = side * (w1 - 0.25), t = side * parapet.width / 2;
       const rail: [number, number][] = [[0, o0 - t], [s1, o1 - t], [s1, o1 + t], [0, o0 + t]];
       prism(rail, 0, y, y + parapet.height, PALACKEHO_STONE.sandstone);
+      pieces[pieces.length - 1].keep = true; // Ultra model začíná až na s = 0
       walls.push(wall(0, o0, s1, o1, y - 0.2, y + parapet.height));
     }
   }
@@ -336,9 +348,9 @@ export function buildPalackehoBridge(d: ReturnType<typeof palackehoDeck>, terrai
   // Předmostí stojí na zdivu mezi mostem a nábřežní zdí, na Smíchově končí mostovka u zdi, která nese ulici.
   {
     const { near: [, , w0], far: [s1, , w1] } = PALACKEHO_APRON, end = f.length + 0.2;
-    for (const [shape, a, b] of [[[[0, -w0 + 0.2], [0, w0 - 0.2], [s1, w1 - 0.2], [s1, -w1 + 0.2]], 0, s1], [[[251.4, -FACE], [end, -FACE], [end, FACE], [251.4, FACE]], 251.4, end]] as [[number, number][], number, number][]) {
+    for (const [shape, a, b] of [[[[0, -w0 + 0.2], [0, w0 - 0.2], [s1, w1 - 0.2], [s1, -w1 + 0.2]], 0, s1], [[[251.4, -f.hw], [end, -f.hw], [end, f.hw], [251.4, f.hw]], 251.4, end]] as [[number, number][], number, number][]) {
       const { x, z } = f.at((a + b) / 2), bottom = Math.min(terrain.heightAt(x, z), terrain.heightAt(f.at(a).x, f.at(a).z)) - 3, top = Math.min(height(a), height(b)) - (a ? SLAB : 0.02);
-      prism(shape, 0, bottom, top, PALACKEHO_STONE.sandstone, false);
+      prism(shape, 0, bottom, top, a ? PALACKEHO_STONE.retaining : PALACKEHO_STONE.sandstone, false);
       pieces[pieces.length - 1].keep = true;
       solid(shape, 0, bottom, top);
     }

@@ -9,6 +9,27 @@ type Traffic = Pick<Transit, 'date' | 'cars' | 'closure' | 'lineActive'>;
 
 type Row = { wait: number; line: string; direction: string };
 
+function* arrivals(line: Line, i: number, cars: Traffic['cars']): Iterable<number> {
+  for (const car of cars) {
+    if (car.line !== line || car.temp || car.next > i || car.s > line.stopS[i] + 1) continue;
+    const wait = arrivalSeconds(car, i);
+    if (Number.isFinite(wait)) yield wait;
+  }
+}
+
+function scheduledNightWaits(line: Line, i: number, date: Date, seconds: number): number[] {
+  if (line.route.mode !== 'tram' || !isNightRoute(line.route) || !line.variant.deps) return [];
+  const deps = nightTramDepartures(line.variant.deps, date, seconds);
+  return nextDepartures(deps, seconds, 2, line.variant.stops[i].t ?? 0)
+    .map(dep => waitFor(dep % 86400, seconds)).filter(wait => wait < 2 * 3600);
+}
+
+export function stopDepartureWait(line: Line, i: number, traffic: Traffic, seconds: number): number {
+  let wait = Infinity;
+  for (const next of arrivals(line, i, traffic.cars)) wait = Math.min(wait, next);
+  return Number.isFinite(wait) ? wait : scheduledNightWaits(line, i, traffic.date, seconds)[0] ?? Infinity;
+}
+
 /** Noční tabule sdružuje oba směry podle jména zastávky, nikoli podle označníku. */
 export function nightConnections(stop: string, lines: readonly Line[], date: Date, seconds: number) {
   const connections: { line: Line; from: number; next: number[]; wait: number }[] = [];
@@ -24,27 +45,16 @@ export function nightConnections(stop: string, lines: readonly Line[], date: Dat
   return connections;
 }
 
-/** Dvě nejbližší tramvaje od tohoto označníku. Interval mezi spoji není čas příjezdu. */
-export function tramDepartures(st: Stop, traffic: Traffic, seconds: number): string {
+/** Dva nejbližší spoje od označníku. Interval mezi spoji není čas příjezdu. */
+export function stopDepartures(st: Stop, traffic: Traffic, seconds: number): string {
   const rows: Row[] = [];
   for (const { line, i } of st.calls) {
-    const { route, variant, stopS } = line;
-    if (route.mode !== 'tram' || i >= variant.stops.length - 1 || !traffic.lineActive(line)) continue;
+    const { route, variant } = line;
+    if (i >= variant.stops.length - 1 || !traffic.lineActive(line)) continue;
     if (!stopCall(route, variant, i, traffic.date, seconds).running || stopShut({ line, i }, traffic.closure)) continue;
-    // Noční tabule nabízí konkrétní odjezdy včetně víkendového taktu a posunu zastávky.
-    if (isNightRoute(route) && variant.deps) {
-      const deps = nightTramDepartures(variant.deps, traffic.date, seconds);
-      for (const dep of nextDepartures(deps, seconds, 2, variant.stops[i].t ?? 0)) {
-        const wait = waitFor(dep % 86400, seconds);
-        if (wait < 2 * 3600) rows.push({ wait, line: route.short, direction: variant.headsign });
-      }
-      continue;
-    }
-    for (const car of traffic.cars) {
-      if (car.line !== line || car.temp || car.next > i || car.s > stopS[i] + 1) continue;
-      const wait = arrivalSeconds(car, i);
-      if (Number.isFinite(wait)) rows.push({ wait, line: route.short, direction: variant.headsign });
-    }
+    const live = [...arrivals(line, i, traffic.cars)];
+    const waits = live.length ? live : scheduledNightWaits(line, i, traffic.date, seconds);
+    for (const next of waits) rows.push({ wait: next, line: route.short, direction: variant.headsign });
   }
   return formatRows(rows);
 }
@@ -77,7 +87,7 @@ export class StopDepartures {
       this.stop = st;
       this.second = second;
       this.language = language;
-      this.text = tramDepartures(st, traffic, seconds);
+      this.text = stopDepartures(st, traffic, seconds);
     }
     return this.text;
   }
