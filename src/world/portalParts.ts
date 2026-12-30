@@ -20,9 +20,9 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
   const len = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / len, uz = (B[1] - A[1]) / len;
   const half = len / 2, nx = -uz, nz = ux, cx = (A[0] + B[0]) / 2, cz = (A[1] + B[1]) / 2;
   let stone = 0;
-  let glazing: [number, number, number] | undefined;
-  const pane = (column: number, row: number, span: number, draw: () => void): void => {
-    glazing = [Math.round(column), -row, snapFacade(span)];
+  let glazing: [number, number, number, number] | undefined;
+  const pane = (column: number, row: number, span: number, draw: () => void, marker = NIGHT_MODEL_PANE): void => {
+    glazing = [Math.round(column), -row, marker, snapFacade(span)];
     draw();
     glazing = undefined;
   };
@@ -44,7 +44,7 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
     const k = (three ? w.slice(0, 3) : w).map((q, i) => {
       const m = round ? turn(round[i]) : n as P;
       // kámen nese i natočení k boku (0 čelo až PORTAL_SIDE bok): v noci bez lampy v dosahu by sloupy splynuly se zdí za nimi
-      if (glazing) return gb.vert(...q, ...m, glazing[0], glazing[1], NIGHT_MODEL_PANE, glazing[2]);
+      if (glazing) return gb.vert(...q, ...m, ...glazing);
       return gb.vert(q[0], q[1], q[2], ...m, ...PASSAGE_PLASTER, stone && PORTAL_SIDE * Math.abs(m[0] * ux + m[2] * uz), stone && stone + q[1] - base);
     });
     if (flip) gb.tri(k[0], k[2], k[1]); else gb.tri(k[0], k[1], k[2]);

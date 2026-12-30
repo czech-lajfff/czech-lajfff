@@ -6,7 +6,7 @@ import {
   type Settings, type Quality, type Language, SHADOW_SIZES, SHARPNESS, LAMP_DETAILS, FPS_LIMITS, QUALITIES, ROOF_DETAILS, type RoofDetail, LIMITS,
   applyPreset, matchPreset, resetSettings, graphicsOf,
 } from '../settings/Settings';
-import { t, fmtDist, fmtPct, fmtNum, type TKey } from '../i18n';
+import { requestLanguage, t, fmtDist, fmtPct, fmtNum, type TKey } from '../i18n';
 
 import { COLOR_VISION_MODES, parseColorVision } from '../settings/colorVision';
 import { checkSlot } from '../save/saveGuard';
@@ -78,6 +78,7 @@ export class SettingsMenu {
   open = false;
   /** rozbalené podrobnosti grafiky; zůstanou i po překreslení a při dalším otevření */
   private graphicsMore = false;
+  private languageSelection: { value: Language } | null = null;
   private readonly calmSystem = matchMedia('(prefers-reduced-motion: reduce)');
   private onClose: (() => void) | null = null;
 
@@ -371,8 +372,16 @@ export class SettingsMenu {
     const lang = this.el.querySelector<HTMLSelectElement>('#set-lang')!;
     const ambientChat = this.el.querySelector<HTMLSelectElement>('#set-ambient-chat')!;
     ambientChat.onchange = () => this.set({ ambientChat: ambientChat.value as Settings['ambientChat'] });
-    // přepnutí jazyka: Game.applySettings → setLanguage → onLanguageChange překreslí i toto menu
-    lang.onchange = () => this.set({ language: lang.value as Language }, true);
+    lang.value = this.languageSelection?.value ?? this.get().language;
+    lang.onchange = () => {
+      const selection = this.languageSelection = { value: lang.value as Language };
+      void requestLanguage(selection.value).then(() => {
+        if (this.languageSelection !== selection) return;
+        this.languageSelection = null;
+        const current = this.el.querySelector<HTMLSelectElement>('#set-lang');
+        if (current) current.value = this.get().language;
+      });
+    };
     const auto = this.el.querySelector<HTMLInputElement>('#set-auto-mode');
     if (auto && this.autoMode) auto.onchange = () => {
       this.autoMode?.setEnabled(auto.checked);
@@ -393,15 +402,19 @@ export class SettingsMenu {
 }
 
 /** Pauza (Esc): pokračovat, nastavení, vzhled postavy, uložit, nápověda. */
+export type PauseSaveResult = TKey | (() => string);
+
 export class PauseMenu {
   private el = overlay('pause');
+  private saveResult: PauseSaveResult | null = null;
+  private saveFrame = 0;
   private syncFullscreen = (): void => {
     const label = this.el.querySelector('[data-act="fullscreen"] span');
     if (label) label.textContent = t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen');
   };
   open = false;
 
-  constructor(private actions: { title: () => void; photo: () => void; canPhoto: () => boolean; resume: () => void; settings: () => void; perf: () => void; look: () => void; save: () => void; help: () => void; report: () => void;
+  constructor(private actions: { title: () => void; photo: () => void; canPhoto: () => boolean; resume: () => void; settings: () => void; perf: () => void; look: () => void; save: () => PauseSaveResult; help: () => void; report: () => void;
     onboarding?: { available: boolean; active: boolean; toggle(): void };
     autoVisible?: () => boolean; autoEnabled?: () => boolean; toggleAuto?: () => void; watching?: () => boolean; watch?: () => void }, public transientSession = false) {}
 
@@ -426,13 +439,34 @@ export class PauseMenu {
     this.el.classList.toggle('hidden', hidden);
   }
 
+  private saveText(): string {
+    const result = this.saveResult;
+    return typeof result === 'function' ? result() : result === null ? '' : t(result);
+  }
+
+  private announceSave(): void {
+    const status = this.el.querySelector('.pause-save-status')!;
+    cancelAnimationFrame(this.saveFrame);
+    status.textContent = '';
+    // Mezi dvěma stejnými hláškami se vykreslí prázdný stav i pro živou oblast.
+    this.saveFrame = requestAnimationFrame(() => {
+      this.saveFrame = requestAnimationFrame(() => {
+        this.saveFrame = 0;
+        status.textContent = this.saveText();
+      });
+    });
+  }
+
   private render(): void {
+    cancelAnimationFrame(this.saveFrame);
+    this.saveFrame = 0;
     const item = (act: string, icon: IconName, text: string, extra = '') => `<button class="${act === 'resume' ? 'primary' : 'secondary'}" data-act="${act}"${extra}>${iconSvg(icon)}<span>${text}</span></button>`;
     const auto = this.actions.autoEnabled?.() === true, leave = this.transientSession ? this.transientLeave() : null;
     this.el.innerHTML = `<div class="menu-panel pause-panel" role="dialog" aria-modal="true" aria-label="${t('menu.pause')}">
       <h2>${t('menu.pause')}</h2>
       ${item('resume', 'runner', t('menu.resume'))}
-      ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}` : item('save', 'save', t('menu.save'))}
+      ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}`
+        : `<div class="pause-save">${item('save', 'save', t('menu.save'))}<p class="pause-save-status" role="status" aria-atomic="true"></p></div>`}
       ${item('settings', 'settings', t('ui.settings'))}
       ${document.body.classList.contains('touch') && document.fullscreenEnabled
         && typeof document.documentElement.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
@@ -465,21 +499,27 @@ export class PauseMenu {
         if (act === 'onboarding') { this.actions.onboarding?.toggle(); this.actions.resume(); return; }
         if (act === 'watch') { this.actions.watch?.(); this.actions.resume(); return; }
         if (act === 'auto') { this.actions.toggleAuto?.(); this.show(); return; }
+        if (act === 'save') { this.saveResult = this.actions.save(); this.announceSave(); return; }
         this.actions[act]();
       };
     });
+    const status = this.el.querySelector('.pause-save-status');
+    if (status) status.textContent = this.saveText();
     const slot = this.transientSession ? null : checkSlot();
     if (slot?.problem) {
       const note = document.createElement('p');
       note.className = 'menu-hint';
       note.textContent = t(`ui.saveProblem.${slot.problem}`);
-      this.el.querySelector('[data-act="save"]')!.replaceWith(note, saveRecovery(slot, false));
+      this.el.querySelector('.pause-save')!.replaceWith(note, saveRecovery(slot, false));
       this.el.querySelector('[data-act="title"]')!.remove();
     }
   }
 
   hide(): void {
     document.removeEventListener('fullscreenchange', this.syncFullscreen);
+    cancelAnimationFrame(this.saveFrame);
+    this.saveFrame = 0;
+    this.saveResult = null;
     this.open = false;
     this.el.classList.add('hidden');
   }

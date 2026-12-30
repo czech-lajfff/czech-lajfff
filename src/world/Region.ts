@@ -1,4 +1,5 @@
 import type { TerrainData } from '../data/types';
+import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import type { AirportData } from '../data/regionTypes';
 import { decodeTerrain, unpackTerrain } from '../data/worldCodec.mjs';
 import { regionRect, REGION_TEX } from '../geo/region';
@@ -259,6 +260,7 @@ export class Region {
     };
     const fail = (reason: unknown) => {
       if (stopped || gen !== this.textureGen) return;
+      reportWorkerAssetFailure('region-texture');
       stop();
       console.error('textura okolí Prahy:', reason);
       this.scheduleTextureRetry();

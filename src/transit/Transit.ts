@@ -5,6 +5,7 @@ import { wakeBob } from '../city/wind';
 import { compactFallbackInstances } from '../core/multiDrawFallback';
 import { commuterCar, commuterFamily, type CommuterFamily } from './commuterTrain';
 import { applyLampLight } from '../world/lampLight';
+import { RepaintTexture } from '../render/repaintTexture';
 import * as THREE from 'three';
 import type { GameCtx } from '../core/ctx';
 import type { SignalJunctionTarget } from '../roads/Traffic';
@@ -77,6 +78,7 @@ import { FUNICULAR_DOCK, funicularCentre, funicularPassingOffset, funicularServi
 /** vlak bez posunu po úsecích z pipeline: osa koleje 2 m vpravo od GTFS shape (dvoukolejná trať, #101) */
 const RAIL_OFFSET = RAIL_OFFSET_DEFAULT;
 const IN_SIGHT = 150;
+const STOP_INFO_RADIUS = 5;
 /** první vteřiny, kdy se ulice plní (s); jak blízko hráče vůz nezmizí ani za zády (m); jak daleko se ruší vůz, ze kterého hráč vystoupil (m) */
 const FILL = 3, BESIDE = 30, LEFT = 300;
 /** vozy mimo dohled (nenakreslené) se posouvají jen každý FAR_EVERY. snímek, s nasčítaným časem */
@@ -803,29 +805,43 @@ export class Transit {
   /** kde stojí označník zastávky (klíč = její souřadnice); bývá na chodníku i několik metrů od místa, kde zastaví vůz */
   private poles = new Map<string, { x: number; z: number }>();
 
+  private stopSign(st: Transit['stops'][number]): { x: number; z: number; h: number; mode: string } {
+    const pose = st.mode === 'funicular' ? this.funicularPoses.get(st.name) : undefined;
+    const sign = pose && signSpot(st.name, pose);
+    if (!sign) return st;
+    // Sdílený označník lanovky přebírá směr prvního záznamu této stanice.
+    const first = this.stops.find(s => s.mode === 'funicular' && s.name === st.name) ?? st;
+    return { ...sign, h: first.h, mode: st.mode };
+  }
+
+  private fitStopSign(x: number, z: number, ox: number, oz: number, mode: string): { x: number; z: number } | null {
+    const { world } = this.ctx;
+    const { tramClear, tiles } = world;
+    const roads = tiles?.get(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)?.data.roads ?? [];
+    const street = (mode === 'tram' || mode === 'bus' || mode === 'trolleybus') && tiles;
+    // V ulici usadíme označník na ostrůvku nebo na chodníku mimo průjezdný profil.
+    const at = street
+      ? tramPole(world, x - ox * STOP_SIDE, z - oz * STOP_SIDE, ox, oz, STOP_SIDE)
+      : tramClear ? tramClear.fitStop(x, z, ox, oz, STOP_POLE_R, (px, pz) => !onRoad(roads, px, pz)) : { x, z };
+    if (street || mode === 'funicular') {
+      if (at) this.poles.set(`${x},${z}`, at); else this.poles.delete(`${x},${z}`);
+    }
+    return at;
+  }
+
   /** označníky zastávek a pontony přívozů do společné geometrie mobiliáře (Game: `furniture.addSource`) */
   private buildStopProps(): void {
     this.registerUltra();
     // lanovka: oba směry staví na témže místě, stačí jeden označník mimo schody nástupiště
     const signed = new Set<string>(), signs = this.stops.flatMap((st) => {
-      const pose = st.mode === 'funicular' ? this.funicularPoses.get(st.name) : undefined, at = pose && signSpot(st.name, pose);
-      if (!at) return [st];
+      const sign = this.stopSign(st);
+      if (sign === st) return [st];
       if (signed.has(st.name)) return [];
       signed.add(st.name);
-      return [{ ...at, h: st.h, mode: st.mode }];
+      return [sign];
     });
     this.stopProps = new StopProps(signs, (x, z) => this.ctx.collision.groundAt(x, z).y, (x, z) => this.ctx.terrain.waterLevelNear(x, z),
-      (x, z, ox, oz, mode) => {
-        const { tramClear, tiles } = this.ctx.world, roads = tiles?.get(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)?.data.roads ?? [];
-        // ulice: označník na ostrůvku, jinak na chodníku u kraje vozovky
-        if ((mode === 'tram' || mode === 'bus' || mode === 'trolleybus') && tiles) {
-          const at = tramPole(this.ctx.world, x - ox * STOP_SIDE, z - oz * STOP_SIDE, ox, oz, STOP_SIDE);
-          // kde není kam stoupnout, sloupek není; raději žádný než ve vozovce
-          if (at) this.poles.set(`${x},${z}`, at); else this.poles.delete(`${x},${z}`);
-          return at;
-        }
-        return tramClear ? tramClear.fitStop(x, z, ox, oz, STOP_POLE_R, (px, pz) => !onRoad(roads, px, pz)) : { x, z };
-      });
+      (x, z, ox, oz, mode) => this.fitStopSign(x, z, ox, oz, mode));
   }
 
   /**
@@ -1964,7 +1980,7 @@ export class Transit {
     }
     const sec = this.ctx.time.seconds;
     // označník: odjezdy denních i nočních linek, i když už dnes nic nejede
-    let at: (typeof this.stops)[number] | null = null, near = 5;
+    let at: (typeof this.stops)[number] | null = null, near = STOP_INFO_RADIUS;
     for (const st of this.stops) {
       if (!st.calls.length || beyond(st, p, 25)) continue;
       let d = Math.hypot(st.x - p.x, st.z - p.z);
@@ -2523,12 +2539,41 @@ export class Transit {
     return { stop: best, dist: bd };
   }
 
+  /** Bod pro pěší navigaci na nástupiště správného směru. Poloha označníku se zpřesní po načtení ulice. */
+  navigationStop(kind: 'tram' | 'funicular', [x, z]: readonly [number, number],
+    serves: (line: Line, index: number) => boolean): { x: number; z: number; near: number } | null {
+    const origin = { x, z };
+    let best: Transit['stops'][number] | undefined;
+    let distance = Infinity;
+    for (const stop of this.stops) {
+      if (stop.mode !== kind || beyond(stop, origin, distance)) continue;
+      const gap = Math.hypot(stop.x - x, stop.z - z);
+      if (gap >= distance) continue;
+      const connected = kind === 'tram'
+        ? stop.calls.some(({ line, i }) => line.route.mode === kind && serves(line, i))
+        : this.lines.some(line => line.route.mode === kind
+          && line.variant.stops.some((entry, i) => entry.name === stop.name && serves(line, i)));
+      if (connected) { best = stop; distance = gap; }
+    }
+    if (!best) return null;
+    const sign = this.stopSign(best);
+    // I vykreslený označník může mít dočasnou polohu, dokud není načtená celá ulice.
+    if (!this.ctx.world.travelReady(sign.x, sign.z)) {
+      const pending = this.poles.get(`${sign.x},${sign.z}`) ?? sign;
+      return { x: pending.x, z: pending.z, near: 0 };
+    }
+    const [ox, oz] = rightOf(sign.h);
+    // Stejný výpočet jako při vykreslení rovnou zpřístupní polohu také nabídce odjezdů.
+    const point = this.fitStopSign(sign.x, sign.z, ox, oz, sign.mode) ?? sign;
+    return { x: point.x, z: point.z, near: STOP_INFO_RADIUS };
+  }
+
   formatPrice(n: number) { return formatKc(n); }
 }
 
 /** Jedna textura všech směrů GTFS. Čelní a boční tabule tramvají, autobusů a trolejbusů tvoří na voze jediný mesh
  * místo původní samostatné čelní cedule; ostatním druhům zůstává číslo na čele. */
-class LineSignAtlas {
+export class LineSignAtlas {
   private cells = new Map<string, number>();
   private material: THREE.MeshBasicMaterial;
   private rows: number;
@@ -2545,24 +2590,26 @@ class LineSignAtlas {
     }
     const cols = LineSignAtlas.COLS, w = 256, h = 48;
     this.rows = Math.max(1, Math.ceil(this.cells.size / cols));
-    const canvas = document.createElement('canvas');
-    canvas.width = cols * w; canvas.height = this.rows * h;
-    const c = canvas.getContext('2d')!;
-    c.fillStyle = '#101514'; c.fillRect(0, 0, canvas.width, canvas.height);
-    c.textBaseline = 'middle'; c.fillStyle = '#ffcb63';
-    for (const [k, i] of this.cells) {
-      const x = (i % cols) * w, y = Math.floor(i / cols) * h + h / 2;
-      const split = k.indexOf(' ');
-      c.font = 'bold 43px sans-serif'; c.textAlign = split < 0 ? 'center' : 'left';
-      c.fillText(split < 0 ? k : k.slice(0, split), x + (split < 0 ? w / 2 : 5), y, 62);
-      if (split >= 0) {
-        c.font = 'bold 31px sans-serif'; c.fillText(k.slice(split + 1), x + 70, y, w - 76);
+    const width = cols * w, height = this.rows * h;
+    const cells = this.cells;
+    // Atlas se kreslí až při prvním nahrání na kartu (jinak leží v paměti kolem 20 MB i bez zobrazené cedule);
+    // po nahrání se plátno vynuluje a při obnově ztraceného kontextu se znovu nakreslí.
+    const tex = new RepaintTexture((canvas) => {
+      canvas.width = width; canvas.height = height;
+      const c = canvas.getContext('2d')!;
+      c.fillStyle = '#101514'; c.fillRect(0, 0, width, height);
+      c.textBaseline = 'middle'; c.fillStyle = '#ffcb63';
+      for (const [k, i] of cells) {
+        const x = (i % cols) * w, y = Math.floor(i / cols) * h + h / 2;
+        const split = k.indexOf(' ');
+        c.font = 'bold 43px sans-serif'; c.textAlign = split < 0 ? 'center' : 'left';
+        c.fillText(split < 0 ? k : k.slice(0, split), x + (split < 0 ? w / 2 : 5), y, 62);
+        if (split >= 0) {
+          c.font = 'bold 31px sans-serif'; c.fillText(k.slice(split + 1), x + 70, y, w - 76);
+        }
       }
-    }
-    const tex = new THREE.CanvasTexture(canvas);
+    }, { width, height });
     tex.colorSpace = THREE.SRGBColorSpace;
-    // Atlas se kreslí jednou: po nahrání na kartu je plátno (kolem 20 MB) zbytečné. Po ztrátě kontextu se stránka načítá znovu.
-    tex.onUpdate = () => { canvas.width = canvas.height = 0; };
     this.material = new THREE.MeshBasicMaterial({ map: tex });
   }
 

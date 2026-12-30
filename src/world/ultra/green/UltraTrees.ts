@@ -2,6 +2,7 @@
 // vysoké a stejně natočené. Dvě dávky (dřevo a větvičky s listím) = dva draw cally na průchod; druhy se staví ve workeru,
 // až když jsou poprvé v dosahu, do té doby je kreslí prstence.
 import * as THREE from 'three';
+import { reportWorkerAssetFailure } from '../../../core/workerAssetFailure';
 import { TREE_KINDS, type TreeKind } from '../../treeKinds';
 import { retryDelay } from '../../tileRetry';
 import { treeSeasonTexture, type TreeDetail, type TreeRef, type TreeRings } from '../../trees';
@@ -219,6 +220,7 @@ export class UltraTrees implements TreeDetail {
     const w = this.worker = new Worker(new URL('./treeWorker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<TreeResult>) => { if (e.data.t === 'kind') { this.fails = 0; this.receive(e.data.meshes); } };
     w.onerror = (e) => {
+      reportWorkerAssetFailure('ultra-trees');
       // druhy, které nedorazily, zatím kreslí prstence; další pokus s prodlevou
       e.preventDefault();
       w.terminate();

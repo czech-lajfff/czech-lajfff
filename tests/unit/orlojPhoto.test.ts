@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { TOWERS } from '../../src/world/landmarkRules';
 import { ORLOJ } from '../../src/world/orlojModel';
-import { dialHint, projectedDialHint } from '../../src/activities/orlojPhoto';
+import { PhotoPass } from '../../src/activities/Activities';
+import type { GameCtx } from '../../src/core/ctx';
+import { dialHint, orlojPhotoHint, projectedDialHint } from '../../src/activities/orlojPhoto';
 
 const center = { x: 50, y: 50 };
 const rim = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
@@ -69,7 +71,7 @@ it('v úzkém okně 640×360 karta v horním rohu ciferník nezakrývá, plná �
   expect(css).toMatch(/@media \(max-width: 700px\)[\s\S]*?&\.camera \{[\s\S]*?& #hud-top-right \{[^}]*top: var\(--edge\);/);
   // rámeček hledáčku drží inset 40 px a leží pod kartou průvodce i hodinami
   expect(css).toMatch(/#hud\.camera > #hud-top-left, #hud\.camera > #hud-top-right \{[^}]*z-index: 1;/);
-  expect(css).toMatch(/#hud\.camera::after \{[^}]*inset: 40px;[^}]*border: 2px solid var\(--paper\);[^}]*z-index: 0;/);
+  expect(css).toMatch(/#hud\.camera > #hud-viewfinder \{[^}]*inset: 40px;[^}]*border: 2px solid var\(--paper\);[^}]*z-index: 0;/);
 });
 
 it('ciferník za zády neotočí radu zrcadlově', () => {
@@ -90,4 +92,65 @@ it('ciferník za zády neotočí radu zrcadlově', () => {
   // kladný úhel kolem svislé osy = otočení doleva, cíl je pak vpravo
   expect(turned(2.6)).toBe('right');
   expect(turned(-2.6)).toBe('left');
+});
+
+it('první fotka zohlední skutečný spodní okraj hledáčku nad radami', () => {
+  const site = TOWERS.find(s => s.key === 'orloj')!;
+  const model = { site, origin: 5 };
+  const { c: [x, z], a } = site;
+  const camera = new PerspectiveCamera(65, 390 / 844, 0.1, 1000);
+  camera.position.set(x - 18 * Math.sin(a), 6.7, z + 18 * Math.cos(a));
+  camera.lookAt(x, model.origin + ORLOJ.dialY, z);
+  const viewport = { top: 0, left: 0, right: 390, bottom: 844, width: 390, height: 844 };
+  const border = { top: 40, left: 40, right: 350, bottom: 405 };
+  vi.stubGlobal('document', {
+    getElementById: (id: string) => ({ getBoundingClientRect: () => id === 'hud' ? viewport : border }),
+    querySelectorAll: () => [],
+  });
+  vi.stubGlobal('getComputedStyle', () => ({ top: '40px' }));
+  try {
+    expect(orlojPhotoHint(camera, model)).toBe('down');
+    border.bottom = 590;
+    expect(orlojPhotoHint(camera, model)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('opakovaná spoušť zkontroluje rámeček před odebráním předchozí rady', () => {
+  const site = TOWERS.find(s => s.key === 'orloj')!;
+  const model = { site, origin: 5 };
+  const { c: [x, z], a } = site;
+  const camera = new PerspectiveCamera(65, 390 / 844, 0.1, 1000);
+  camera.position.set(x - 18 * Math.sin(a), 6.7, z + 18 * Math.cos(a));
+  camera.lookAt(x, model.origin + ORLOJ.dialY, z);
+  const viewport = { top: 0, left: 0, right: 390, bottom: 844, width: 390, height: 844 };
+  let adviceShown = true;
+  const earn = vi.fn(), notify = vi.fn();
+  const ctx = {
+    camera, outdoors: true, world: { tilesNear: () => [] },
+    collision: { groundAt: () => ({ y: 0 }) },
+    hud: { notify, dismissNotice: () => { adviceShown = false; } },
+    economy: { earn }, audio: { shutter: () => {}, coin: () => {} },
+  } as unknown as GameCtx;
+  const photo = new PhotoPass(ctx, { placed: new Map([['orloj', model]]) } as never);
+  Object.assign(photo, { lastHint: 'Předchozí rada' });
+  vi.useFakeTimers();
+  vi.stubGlobal('document', {
+    getElementById: (id: string) => {
+      if (id === 'fade') return { style: {}, classList: { add() {}, remove() {} } };
+      return { getBoundingClientRect: () => id === 'hud' ? viewport
+        : { top: 40, left: 40, right: 350, bottom: adviceShown ? 405 : 590 } };
+    },
+    querySelectorAll: () => [],
+  });
+  try {
+    photo.shoot();
+    expect(photo.taken.has('orloj')).toBe(false);
+    expect(earn).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/níž|lower/), 'info');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

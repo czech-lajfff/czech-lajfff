@@ -267,8 +267,10 @@ export const HANDS = PART.SKIN + 0.25;
  * Geometrie archetypu na úrovni `level`. Počátek na zemi, obličej +z, levá strana +x. Výška = výchozí výška těla.
  * `hair` přepíše účes těla (vzhled hráče, C3b); výchozí je účes z `BODIES`.
  * `round` = jen Ultra: tvarovaná ruka místo kvádru a zaoblená čepice nad očima v tlumené barvě (PART.SPARE), vedle podrobných postav by hranatá rušila.
+ * `shaped` = tvar pro nízkou až vysokou (#1778): dlaň s palcem, boty se zaoblenou špičkou, užší pas a silnější stehna.
+ * Trojúhelníků má stejně jako bez něj (uši tu mají jen vnější polovinu); s `round` se nepoužije, Ultra zůstává.
  */
-export function buildFigure(archIndex: number, level: Level, hairStyle?: HairStyle, round = false): THREE.BufferGeometry {
+export function buildFigure(archIndex: number, level: Level, hairStyle?: HairStyle, round = false, shaped = false): THREE.BufferGeometry {
   const arch: Archetype = ARCHETYPES[archIndex];
   const body = BODIES[arch.body], c = cutParts(arch.cut), brim = !!body.hat && !c.noHat;
   const hairOf = hairStyle ?? body.hair;
@@ -282,6 +284,11 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
   const fur = devil ? PART.DETAIL : PART.TOP;
   const lowerLen = p.kneeY - p.ankleY;
   const thighLen = p.hipY - p.kneeY;
+  const soft = shaped && !round;
+  // samotné kalhoty a svršek: užší pas a širší hrudník místo sudu, pánev navazuje na stehna
+  const slim = soft && !c.jacket && !c.coat && !c.skirt;
+  const waistW = slim ? Math.min(p.waistW * 0.92, p.chestW * 0.94) : p.waistW, chestW = p.chestW * (slim ? 1.03 : 1);
+  const trousers = soft && !c.skirt && !c.coat && !saint;
 
   // končetiny ------------------------------------------------------------------------------------------------
   for (const side of [1, -1] as const) {
@@ -305,13 +312,23 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     }
     if (level === 0) {
       // oblé rameno přechází v paži jedním pláštěm, bez nasazené koule
-      b.add(shoulder(r, ua * 0.5, side, round), { joint: UA, part: PART.TOP }, arm(at(0, 0, 0)));
+      b.add(shoulder(r, ua * 0.5, side, round, soft), { joint: UA, part: PART.TOP }, arm(at(0, 0, 0)));
       b.add(limbCyl(r, r * 0.9, ua * 0.5 + r * 0.5, 6), { joint: UA, part: PART.SLEEVE }, arm(at(0, -ua * 0.5, 0)));
       b.add(limbCylCapped(r * 0.9, r * 0.6, fa + r * 0.4, 6), { joint: FA, part: PART.SLEEVE }, arm(at(0, -ua + r * 0.4, 0)), { drop: [CYL.BOTTOM] });
       const hand = { joint: FA, part: HANDS }, len = p.handLen;
       if (round) {
         b.add(softHand(len, r, 7), hand, arm(at(0, -ua - fa, 0)));
         b.add(tube([[-len * 0.44, r * 0.14, r * 0.16, r * 0.3], [-len * 0.2, r * 0.24, r * 0.26, r * 0.18], [len * 0.06, r * 0.26, r * 0.3]], 5, true), hand, arm(at(-side * r * 0.2, -ua - fa - len * 0.1, r * 0.62, -0.3)));
+      } else if (soft) {
+        // Plochá dlaň (obdélníkový průřez) se špičkou stočenou dovnitř a odstávající palec: 12 + 6 trojúhelníků.
+        const palm = tube([[-len, 0, 0], [-len * 0.84, 0.9, 0.9], [0, 0.72, 0.72]], 4).rotateY(Math.PI / 4).scale(r * 0.58, 1, r * 1.2);
+        const vertices = palm.attributes.position;
+        vertices.setXYZ(0, -side * r * 0.4, vertices.getY(0), r * 0.1);
+        for (let i = 1; i <= 4; i++) vertices.setX(i, vertices.getX(i) - side * r * 0.12);
+        palm.computeVertexNormals();
+        b.add(palm, hand, arm(at(0, -ua - fa, 0)));
+        b.add(tube([[-len * 0.52, 0, 0, r * 1.2], [-len * 0.34, r * 0.36, r * 0.38, r * 0.98], [0, 0, 0, r * 0.35]], 3),
+          hand, arm(at(-side * r * 0.2, -ua - fa, 0)));
       } else {
         // Zápěstí, širší klouby a pokrčené konečky. Palec vyrůstá zevnitř dlaně.
         // 12 + 6 trojúhelníků místo dvou kvádrů po deseti, dva zbývají na víčko oka.
@@ -328,9 +345,15 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
       b.add(limbCylCapped(p.legR, p.legR * 0.74, thighLen + p.legR * 0.5, 6), { joint: TH, part: thighPart }, legAt(at(0, p.legR * 0.2, 0)), { drop: [CYL.TOP] });
       // holeň s lýtkem
       b.add(limbCylCapped(p.legR * 0.76, p.legR * 0.5, lowerLen + p.legR * 0.3, 6), { joint: SH, part: PART.SHIN }, legAt(at(0, kneeLocal + p.legR * 0.3, 0)), { drop: [CYL.BOTTOM] });
-      b.add(shoe(p.footW, p.ankleY * 1.25, p.footLen), { joint: SH, part: PART.SHOES }, at(side * p.hipX, 0, 0), { drop: [G.NY] });
-      b.add(new THREE.BoxGeometry(p.footW * 1.08, H * 0.012, p.footLen * 1.04).translate(0, H * 0.006, p.footLen * 0.27),
-        { joint: SH, part: PART.SOLE }, at(side * p.hipX, 0, 0));
+      if (soft) {
+        const boot = roundShoe(p.footW, p.ankleY * 1.25, p.footLen, H * 0.012);
+        b.add(boot.upper, { joint: SH, part: PART.SHOES }, at(side * p.hipX, 0, 0));
+        b.add(boot.sole, { joint: SH, part: PART.SOLE }, at(side * p.hipX, 0, 0));
+      } else {
+        b.add(shoe(p.footW, p.ankleY * 1.25, p.footLen), { joint: SH, part: PART.SHOES }, at(side * p.hipX, 0, 0), { drop: [G.NY] });
+        b.add(new THREE.BoxGeometry(p.footW * 1.08, H * 0.012, p.footLen * 1.04).translate(0, H * 0.006, p.footLen * 0.27),
+          { joint: SH, part: PART.SOLE }, at(side * p.hipX, 0, 0));
+      }
     } else if (level === 1) {
       b.add(limbBox(r * 2.1, ua, r * 2.1), { joint: UA, part: PART.TOP }, arm(at(0, r * 0.4, 0)), { drop: [G.PY] });
       if (round) {
@@ -363,14 +386,14 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
   const neckBase = p.shoulderY + H * 0.022;
   if (level === 0) {
     b.add(tube([
-      [p.crotchY, p.hipW * 0.5, p.hipD * 0.55, -p.hipD * 0.05],
+      [p.crotchY, p.hipW * (trousers ? 0.7 : 0.5), p.hipD * (trousers ? 0.85 : 0.55), -p.hipD * 0.05],
       [p.hipY, p.hipW, p.hipD, -p.hipD * 0.06],
-      [p.beltY, p.waistW, p.waistD, p.bellyZ * 0.6],
+      [p.beltY, waistW, p.waistD, p.bellyZ * 0.6],
     ], 8, true), rigid(PART.BOTTOM));
     b.add(tube([
-      [p.beltY, p.waistW, p.waistD, p.bellyZ * 0.6],
-      [p.waistY, p.waistW, p.waistD * 1.02, p.bellyZ],
-      [p.chestY, p.chestW, p.chestD, p.chestZ],
+      [p.beltY, waistW, p.waistD, p.bellyZ * 0.6],
+      [p.waistY, waistW, p.waistD * 1.02, p.bellyZ],
+      [p.chestY, chestW, p.chestD, p.chestZ],
       [p.shoulderY - H * 0.022, p.shoulderX, p.chestD * 0.82, 0],
       // sklon ramen nesmí být mělčí než krk, jinak by jeho spodní okraj prosvítal (u dětí a seniorů)
       [p.shoulderY + H * 0.008, p.shoulderX * 0.64, Math.max(p.chestD * 0.56, p.neckR * 1.3), p.headZ * 0.5],
@@ -379,13 +402,13 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     b.add(new THREE.CylinderGeometry(p.neckR, p.neckR * 1.1, p.chinY + p.headR * 0.35 - neckBase + H * 0.01, 8, 1, true), rigid(PART.SKIN), at(0, (p.chinY + p.headR * 0.35 + neckBase - H * 0.01) / 2, p.headZ * 0.5));
   } else if (level === 1) {
     b.add(tube([
-      [p.crotchY, p.hipW * 0.55, p.hipD * 0.6],
+      [p.crotchY, p.hipW * (trousers ? 0.7 : 0.55), p.hipD * (trousers ? 0.85 : 0.6)],
       [p.hipY, p.hipW, p.hipD, -p.hipD * 0.06],
-      [p.beltY, p.waistW, p.waistD, p.bellyZ * 0.6],
+      [p.beltY, waistW, p.waistD, p.bellyZ * 0.6],
     ], 6, true), rigid(PART.BOTTOM));
     b.add(tube([
-      [p.beltY, p.waistW, p.waistD, p.bellyZ * 0.6],
-      [p.chestY, Math.max(p.chestW, p.waistW), p.chestD, p.chestZ + p.bellyZ * 0.5],
+      [p.beltY, waistW, p.waistD, p.bellyZ * 0.6],
+      [p.chestY, Math.max(chestW, waistW), p.chestD, p.chestZ + p.bellyZ * 0.5],
       [p.shoulderY - H * 0.012, p.shoulderX + p.armR * 0.4, p.chestD * 0.8, 0],
       [neckBase, p.neckR * 1.5, p.neckR * 1.3, 0],
     ], 6), rigid(fur));
@@ -442,7 +465,8 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
     });
     addSkull(b, tube(skull, HEAD_SEG), at(0, p.headY, hz), c.cap, hr, !round);
     addNose(b, p, rigid(PART.SKIN));
-    for (const s of [1, -1]) b.add(new THREE.SphereGeometry(hr * 0.22, 4, 2), rigid(PART.SKIN), at(s * hr * 0.86, p.headY - hr * 0.08, hz - hr * 0.06, 0, 0, s * -0.08, 0.5, 1, 0.66));
+    // vnitřní polovina ucha je v hlavě: s novým tvarem se kreslí jen vnější (4 trojúhelníky místo 8, ušetřené jdou na boty)
+    for (const s of [1, -1]) b.add(soft ? outerEar(hr * 0.22, s) : new THREE.SphereGeometry(hr * 0.22, 4, 2), rigid(PART.SKIN), at(s * hr * 0.86, p.headY - hr * 0.08, hz - hr * 0.06, 0, 0, s * -0.08, 0.5, 1, 0.66));
     hair(b, hairOf, 0, p, !c.cap, underHat, round, knitCap);
     if (c.cap && !roundCap && !high) {
       if (brim) {
@@ -643,9 +667,9 @@ export function buildFigure(archIndex: number, level: Level, hairStyle?: HairSty
  * Rameno a horní půlka paže od počátku v ramenním kloubu dolů. Spodní prstenec leží přesně na rukávu (jinak by zůstal
  * otevřený okraj), oblý vršek se k trupu posouvá dovnitř.
  */
-function shoulder(r: number, low: number, side: number, round: boolean): THREE.BufferGeometry {
+function shoulder(r: number, low: number, side: number, round: boolean, soft = false): THREE.BufferGeometry {
   const g = tube([
-    [-low, r, r], [-r * 1.3, r * 1.1, r * 1.1], [-r * 0.4, r * 1.08, r * 1.08], [r * 0.22, r * 0.7, r * 0.78], [r * 0.45, 0, 0],
+    [-low, r, r], [-r * 1.3, r * (soft ? 1.02 : 1.1), r * (soft ? 1.02 : 1.1)], [-r * 0.4, r * (soft ? 0.98 : 1.08), r * 1.08], [r * 0.22, r * 0.7, r * 0.78], [r * 0.45, 0, 0],
   ], 6), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
@@ -670,6 +694,38 @@ function shoe(w: number, h: number, len: number): THREE.BufferGeometry {
     if (p.getZ(i) > len * 0.3 && p.getY(i) > h * 0.5) p.setY(i, h * 0.45);
     if (p.getZ(i) > len * 0.3) p.setX(i, p.getX(i) * 0.85);
   }
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Bota se zaoblenou špičkou a podrážka se stejným pětiúhelníkovým půdorysem (13 + 13 trojúhelníků). Svršek nemá dno
+ * a podrážka víko: leží na sobě.
+ */
+function roundShoe(w: number, h: number, len: number, sole: number): { upper: THREE.BufferGeometry; sole: THREE.BufferGeometry } {
+  const x = w * 0.54, ring = (y: (z: number) => number, k = 1): number[] => ([[-x, -0.25], [x, -0.25], [x, 0.56], [0, 0.82], [-x, 0.56]] as const)
+    .flatMap(([px, z]) => [px * (z > 0.6 ? 1 : k), y(z), z * len * (z > 0.6 && k < 1 ? 0.94 : 1)]);
+  const part = (low: number[], high: number[], cap: 'top' | 'bottom'): THREE.BufferGeometry => {
+    const pos = [...low, ...high, ...(cap === 'top' ? high : low)], idx: number[] = [];
+    for (let i = 0; i < 5; i++) { const j = (i + 1) % 5; idx.push(j, i, 5 + j, i, 5 + i, 5 + j); }
+    for (let i = 1; i <= 3; i++) idx.push(10, 10 + (cap === 'top' ? i + 1 : i), 10 + (cap === 'top' ? i : i + 1));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+  return {
+    upper: part(ring(() => sole), ring((z) => (z < 0 ? h : z > 0.7 ? h * 0.3 : h * 0.55), 0.86), 'top'),
+    sole: part(ring(() => 0), ring(() => sole), 'bottom'),
+  };
+}
+
+/** vnější polovina ucha: čtyři stěny osmistěnu na straně `side` */
+function outerEar(r: number, side: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, r, 0, 0, -r, 0, 0, 0, r, side * r, 0, 0, 0, 0, -r], 3));
+  g.setIndex(side > 0 ? [0, 2, 3, 0, 3, 4, 1, 3, 2, 1, 4, 3] : [0, 3, 2, 0, 4, 3, 1, 2, 3, 1, 3, 4]);
   g.computeVertexNormals();
   return g;
 }
@@ -817,6 +873,8 @@ export interface PosedOpts {
   palette?: readonly number[];
   /** ponechat atribut aRig (výchozí: odebrat, statická geometrie ho nepotřebuje) */
   keepRig?: boolean;
+  /** tvar pro nízkou až vysokou (`buildFigure`) */
+  shaped?: boolean;
   /** zaoblená podoba pro Ultra (`buildFigure`) */
   round?: boolean;
   /** úprava sítě před nastavením pózy (taška a klobouk davu, `carried.ts`) */
@@ -830,7 +888,7 @@ export interface PosedOpts {
  * s prolnutím nebo pevné úhly), volitelně s barvami z palety. Pro sochy (B4), statické diváky (C2b) a testy.
  */
 export function posedFigure(archIndex: number, level: Level, pose: Pose, opts: PosedOpts = {}): THREE.BufferGeometry {
-  const plain = buildFigure(archIndex, level, undefined, opts.round), g = opts.dress?.(plain) ?? plain;
+  const plain = buildFigure(archIndex, level, undefined, opts.round, opts.shaped), g = opts.dress?.(plain) ?? plain;
   const pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
   const ang = poseParams(PIVOTS, ARCHETYPES[archIndex].body, pose);
   const v = [0, 0, 0], n = [0, 0, 0];

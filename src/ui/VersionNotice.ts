@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { saveAndReload, VERSION_CHECK_MS, VersionCheck } from './versionCheck';
+import { FAILURE_CHECK_MS, saveAndReload, VERSION_CHECK_MS, VersionCheck } from './versionCheck';
 
 type Placement = { parent: HTMLElement; pause: boolean; canSave: boolean };
 interface VersionNoticeOptions {
@@ -7,12 +7,14 @@ interface VersionNoticeOptions {
   placement(): Placement | null;
   save(): boolean;
   intervalMs?: number;
+  afterFailure?: boolean;
 }
 
 export class VersionNotice {
   private readonly check: VersionCheck;
   private readonly interval: number;
   private lastRead = -Infinity;
+  private urgent: boolean;
   private timer = 0;
   private refreshing = 0;
   private reading = false;
@@ -29,8 +31,14 @@ export class VersionNotice {
   constructor(private readonly options: VersionNoticeOptions) {
     this.check = new VersionCheck(options.clientCommit);
     this.interval = options.intervalMs ?? VERSION_CHECK_MS;
+    this.urgent = options.afterFailure ?? false;
     document.addEventListener('visibilitychange', this.visibility);
     this.visibility();
+  }
+
+  checkAfterFailure(): void {
+    this.urgent = true;
+    void this.poll();
   }
 
   private visibility = (): void => {
@@ -53,12 +61,16 @@ export class VersionNotice {
 
   private async poll(): Promise<void> {
     if (this.reading || document.hidden) return;
-    const remaining = this.interval - (performance.now() - this.lastRead);
+    clearTimeout(this.timer);
+    const afterFailure = this.urgent;
+    const now = performance.now();
+    const remaining = (afterFailure ? FAILURE_CHECK_MS : this.interval) - (now - this.lastRead);
     if (remaining > 0) {
       this.timer = window.setTimeout(() => { void this.poll(); }, remaining);
       return;
     }
-    this.lastRead = performance.now();
+    this.lastRead = now;
+    this.urgent = false;
     this.reading = true;
     let data: unknown = null;
     try {
@@ -69,7 +81,7 @@ export class VersionNotice {
     } catch { /* Při nedostupné síti se hráči nic nehlásí. */ }
     this.reading = false;
     if (document.hidden) return;
-    const confirmed = this.check.observe(data);
+    const confirmed = afterFailure ? this.check.afterFailure(data) : this.check.observe(data);
     if (confirmed !== undefined && confirmed !== this.available) {
       this.available = confirmed;
       this.failed = false;
@@ -92,6 +104,7 @@ export class VersionNotice {
     this.title = document.createElement('strong');
     this.title.id = 'version-update-title';
     this.description = document.createElement('p');
+    this.description.className = 'version-notice-description';
     this.status = document.createElement('p');
     this.status.setAttribute('role', 'status');
     const buttons = document.createElement('div');
@@ -113,7 +126,19 @@ export class VersionNotice {
     buttons.append(this.saveButton, this.laterButton);
     card.append(this.title, this.description, buttons, this.status);
     slot.append(card);
+    const fit = new ResizeObserver(() => this.fitInHud(slot, card));
+    fit.observe(slot);
+    fit.observe(card);
     return slot;
+  }
+
+  private fitInHud(slot: HTMLElement, card: HTMLElement): void {
+    if (slot.parentElement?.id !== 'hud' || getComputedStyle(slot).getPropertyValue('--version-fit').trim() !== '1') return;
+    const room = slot.clientHeight;
+    slot.dataset.fit = 'full';
+    if (card.getBoundingClientRect().height <= room) return;
+    slot.dataset.fit = 'compact';
+    if (card.getBoundingClientRect().height > room) slot.dataset.fit = 'hidden';
   }
 
   private refresh(): void {
@@ -135,7 +160,11 @@ export class VersionNotice {
     const later = !spot.pause || this.dismissed !== this.available;
     if (this.laterButton!.hidden === later) this.laterButton!.hidden = !later;
     if (slot.parentElement !== spot.parent) {
-      if (spot.pause) spot.parent.querySelector('[data-act="settings"]')?.before(slot);
+      if (spot.pause) {
+        const anchor = spot.parent.querySelector('[data-act="settings"]');
+        if (anchor) anchor.before(slot);
+        else spot.parent.append(slot);
+      }
       else spot.parent.append(slot);
     }
   }

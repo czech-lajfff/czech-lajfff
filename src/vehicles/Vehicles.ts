@@ -199,6 +199,11 @@ export class Vehicle {
   /** skla auta; hledá se jen jednou, hledání jménem každý snímek u všech vozidel stálo víc než zbytek smyčky */
   readonly glass: THREE.Object3D | undefined;
   readonly pos = new THREE.Vector3();
+  /** Dosah kolizního tvaru od středu, i při natočení vozu. */
+  get wallCollisionRadius(): number {
+    const capsule = vehicleCapsule(this);
+    return capsule ? capsule.halfLength + capsule.radius : this.spec.radius;
+  }
   heading = 0;
   speed = 0;
   steerAngle = 0;

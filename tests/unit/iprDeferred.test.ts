@@ -23,7 +23,7 @@ const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 const measured = (g: GeoArrays | null) => !!g?.position.some((v, i) => i % 3 === 1 && v === 17);
 
 // Dva syntetické domy. Výchozí oddíl a samostatná střecha na dlaždici s mostem.
-async function worker(fault?: 404 | 503 | 'lod', roofHeights?: 'wait') {
+async function worker(fault?: 404 | 503 | 'lod' | 'survey-timeout' | 'outage', roofHeights?: 'wait') {
   const bbox = { minX: 500, minZ: -1000, maxX: 1500, maxZ: -500 };
   const files = new Map<string, Uint8Array | string>();
   const tiles = [1, 2].map(tx => {
@@ -48,31 +48,41 @@ async function worker(fault?: 404 | 503 | 'lod', roofHeights?: 'wait') {
   files.set('world/lod.bin', encodeLod({ tiles }));
   files.set('world/overview.bin', encodeOverview({ bbox, areas: [], roads: [], rails: [] }));
   const requests: string[] = [], messages: FromWorker[] = [];
+  const network = { online: false };
   vi.stubGlobal('crypto', webcrypto);
-  vi.stubGlobal('fetch', async (file: string) => {
+  vi.stubGlobal('fetch', async (file: string, init?: RequestInit) => {
     requests.push(file);
+    if (fault === 'outage' && !network.online && file === catalog) throw new DOMException('Load request cancelled', 'AbortError');
     if (fault === 'lod' && file === 'world/lod.bin' && requests.indexOf(file) === requests.length - 1) return new Response(new Uint8Array(4));
     if (fault === 503 && file === catalog && requests.indexOf(file) === requests.length - 1) return new Response(null, { status: 503 });
+    if (fault === 'survey-timeout' && file === catalog && requests.indexOf(file) === requests.length - 1) {
+      return new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      });
+    }
     const data = files.get(file);
     if (!data || (fault === 404 && file === roof)) return new Response(null, { status: 404 });
     return new Response(typeof data === 'string' ? data : Uint8Array.from(data));
   });
   const signal = workerMessageSignal();
-  vi.stubGlobal('self', { postMessage: (m: FromWorker) => { messages.push(m); signal.notify(); } });
+  vi.stubGlobal('self', { postMessage: (m: FromWorker, transfer?: Transferable[]) => {
+    messages.push(fault === 'survey-timeout' ? structuredClone(m, { transfer }) : m);
+    signal.notify();
+  } });
   await import('../../src/world/worldWorker');
   const send = (data: ToWorker) => self.onmessage!({ data } as MessageEvent);
-  const next = async <T extends FromWorker['t']>(type: T) => {
+  const next = async <T extends FromWorker['t']>(type: T, timeout = 2000) => {
     const m = await signal.waitFor(() => {
       const index = messages.findIndex(m => m.t === type || m.t.endsWith('Error') || m.t === 'error');
       return index < 0 ? undefined : messages.splice(index, 1)[0];
-    }, 2000, type);
+    }, timeout, type);
     expect(m.t).toBe(type);
     return m as Extract<FromWorker, { t: T }>;
   };
   send({ t: 'init', dataUrl: '', manifest: { bbox, tileSize: 500 } as WorldManifest, terrainSha: 'dmr', roofHeights,
     terrain: { x0: 500, z0: -1000, nx: 2, nz: 2, cell: 1000, heights: new Float32Array(4), waterLevelAsl: 185.1 },
     base: encodeBase({ bbox, water: [], bridges: [], bridgeRails: [], passages: [], subwayEntrances: [] }).buffer as ArrayBuffer });
-  return { send, next, requests, messages };
+  return { send, next, requests, messages, network };
 }
 
 // První import přeloží worker se všemi závislostmi, v CI déle než celá mez testu. Největší skupiny modulů se proto přeloží
@@ -227,4 +237,81 @@ it('nízký detail vynechá usazení v dálce, po zvýšení ho vyžádá, vedle
   expect((await next('iprUpgrade')).lod).toBeDefined();
   expect(measuredFiles()).toEqual(['ipr-3d/t_1_-2.bin']);
   expect(requests).not.toContain(catalog);
+});
+
+
+it('po vypršení hlaviček dodá výšky kolize už odeslané dlaždici bez výměny meshů', async () => {
+  const { send, next, requests, messages } = await worker('survey-timeout');
+  send({ t: 'roofView', level: 'low', x: 0, z: 0 });
+  send({ ...tile, loadId: 7 });
+  const first = await next('tile', 5500);
+  expect(first).toMatchObject({ loadId: 7, awaitsIprTops: true });
+  expect(first.iprTops).toBeUndefined();
+  expect(requests.filter(file => file === catalog)).toHaveLength(1);
+  const extra = await next('tileExtras', 5500);
+  expect(extra.ipr).toEqual({ loadId: 7, tops: new Float32Array([0, 17]) });
+  expect(requests.filter(file => file === catalog)).toHaveLength(2);
+  expect(messages.some(m => m.t === 'iprUpgrade')).toBe(false);
+}, 12_000);
+
+/**
+ * Krokuje falešný čas po malých dílech, dokud worker nepošle čekanou zprávu. Mezi kroky dostane skutečné otáčky
+ * smyčky (digest, čtení těla), takže jeho lhůty mohou vzniknout i později než hned po odeslání zprávy.
+ */
+async function stepUntil<T extends FromWorker['t']>(w: Awaited<ReturnType<typeof worker>>, type: T) {
+  for (let i = 0; i < 1000 && !w.messages.some(m => m.t === type || m.t.endsWith('rror')); i++) {
+    await nextTurn();
+    await vi.advanceTimersByTimeAsync(10);
+  }
+  return w.next(type);
+}
+
+it('po výpadku delším než tři pokusy vymění „online“ střechy v obou úrovních', async () => {
+  const w = await worker('outage');
+  const { send, next, requests, messages, network } = w;
+  send(far);
+  await next('farDone');
+  vi.useFakeTimers();
+  send(tile);
+  expect((await stepUntil(w, 'tile')).geo?.some(measured)).toBe(false);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(requests.filter(f => f === catalog).length).toBeGreaterThan(3);
+  expect(messages.some(m => m.t === 'iprUpgrade')).toBe(false);
+  network.online = true;
+  send({ t: 'online' });
+  const upgrade = await stepUntil(w, 'iprUpgrade');
+  expect(upgrade.near?.some(measured)).toBe(true);
+  expect(measured(upgrade.lod!)).toBe(true);
+  send({ t: 'iprApplied', key: '2,-2', ok: true });
+});
+
+it('bez usazení doplní výšky kolize i po výpadku delším než tři pokusy', async () => {
+  const w = await worker('outage');
+  const { send, requests, network } = w;
+  send({ t: 'roofView', level: 'low', x: 0, z: 0 });
+  vi.useFakeTimers();
+  send({ ...tile, loadId: 7 });
+  expect(await stepUntil(w, 'tile')).toMatchObject({ loadId: 7, awaitsIprTops: true });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(requests.filter(f => f === catalog).length).toBeGreaterThan(3);
+  network.online = true;
+  send({ t: 'online' });
+  expect((await stepUntil(w, 'tileExtras')).ipr).toEqual({ loadId: 7, tops: new Float32Array([0, 17]) });
+});
+
+it('uvolněná dlaždice znovu nenačte staré zaměření, ani když se před koncem odstupu vrátí s usazením', async () => {
+  const w = await worker('outage');
+  const { send, requests } = w;
+  send({ t: 'roofView', level: 'low', x: 0, z: 0 });
+  vi.useFakeTimers();
+  send({ ...tile, loadId: 7 });
+  expect((await stepUntil(w, 'tile')).loadId).toBe(7);
+  send({ ...tile, t: 'drop' });
+  const before = requests.filter(f => f === catalog).length;
+  send({ t: 'roofView', level: 'medium', x: 0, z: 0 });
+  send({ ...tile, loadId: 8 });
+  expect((await stepUntil(w, 'tile')).loadId).toBe(8);
+  await vi.advanceTimersByTimeAsync(40_000);
+  // Jen sdílená mezipaměť: pokusy po 0, 1,5, 5, 13 a 33 s.
+  expect(requests.filter(f => f === catalog).length - before).toBe(5);
 });

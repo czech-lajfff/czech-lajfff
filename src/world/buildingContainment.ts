@@ -8,6 +8,7 @@ import { inPassage, PASSAGE_H } from './passageShape';
 export interface Footprint {
   info: BuildingInfo;
   bottom: number;
+  topAt?: (x: number, z: number) => number;
   wall?: WallOpening[];
   /** osy průchodů skrz stěny domu a poloviční šířka volného pruhu */
   cuts?: Map<ArrayLike<number>, number>;
@@ -55,8 +56,8 @@ function inCut(lines: Map<ArrayLike<number>, number>, x: number, z: number): boo
   return false;
 }
 
-export function containsBody({ info, bottom, wall, cuts, halls }: Footprint, x: number, z: number, y: number, height: HeightFn): boolean {
-  const { rec, base, passage } = info, top = info.collisionTop ?? info.top;
+export function containsBody({ info, bottom, topAt, wall, cuts, halls }: Footprint, x: number, z: number, y: number, height: HeightFn): boolean {
+  const { rec, base, passage } = info, top = topAt?.(x, z) ?? info.collisionTop ?? info.top;
   const head = y + 1.8;
   if (!wall && (head < bottom || y > top - 0.2 || bottom >= top)) return false;
   if (!pointInRing(x, z, rec.p) || rec.holes?.some(h => pointInRing(x, z, h))) return false;

@@ -687,7 +687,17 @@ export class HUD {
     while (this.dialogEl.children[1]) scroll.appendChild(this.dialogEl.children[1]);
     this.dialogEl.appendChild(scroll);
     this.dialogEl.classList.remove('hidden');
-    this.dialogEl.querySelector('button')?.focus();
+    this.dialogEl.scrollTop = 0;
+    const firstButton = this.dialogEl.querySelector('button')!;
+    const visibleBottom = Math.min(scroll.getBoundingClientRect().bottom, this.dialogEl.getBoundingClientRect().bottom);
+    if (firstButton.getBoundingClientRect().bottom > visibleBottom) {
+      // Nadpis ohlásí začátek dlouhého dialogu, Tab či ovladač pak doposune k první akci.
+      const heading = this.dialogEl.querySelector('h2')!;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    } else {
+      firstButton.focus({ preventScroll: true });
+    }
     this.dialogOpen = true;
     this.dialogOptions = all;
     this.onDialogChange?.(true);

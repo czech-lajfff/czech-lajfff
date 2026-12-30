@@ -8,12 +8,15 @@ import { ultraCover } from './ultra/bridgeSwitch';
 import { stefanikApproach, stefanikRefuge } from './stefanikApproach';
 import { stefanikAxis, stefanikPlan } from './stefanikProfile';
 import type { prepareStefanik } from './stefanikBridge';
-import { joinRoads, paintStefanikSurface, stefanikBasePaint, stefanikRailHeads, type SurfacePaint } from './stefanikRoadSurface';
+import { joinRoads, paintStefanikSurface, STEFANIK_SURFACE_SIZE, stefanikBasePaint, stefanikRailHeads, type SurfacePaint } from './stefanikRoadSurface';
 
 type Installed = NonNullable<ReturnType<typeof prepareStefanik>>;
 
 function texture(paint: SurfacePaint, resolution = 1) {
-  const map = new RepaintTexture(canvas => paintStefanikSurface(canvas, paint, resolution));
+  const map = new RepaintTexture(
+    canvas => paintStefanikSurface(canvas, paint, resolution),
+    { width: STEFANIK_SURFACE_SIZE.width * resolution, height: STEFANIK_SURFACE_SIZE.height * resolution },
+  );
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   return map;

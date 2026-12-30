@@ -37,6 +37,15 @@ describe('nabídka aktualizace', () => {
     expect(check.observe(response(client))).toBeNull();
   });
 
+  it('po selhání zdroje nabídne novější commit a stejný commit či výpadek ponechá bez hlášky', () => {
+    const check = new VersionCheck(client.slice(0, 12));
+    expect(check.afterFailure(response(client))).toBeUndefined();
+    expect(check.afterFailure(null)).toBeUndefined();
+    expect(check.afterFailure(response(update))).toBe(update);
+    expect(check.observe(response(client))).toBeUndefined();
+    expect(check.observe(response(client))).toBeNull();
+  });
+
   it('stránku obnoví pouze po ověřeném zápisu', () => {
     const reload = vi.fn();
     expect(saveAndReload(() => false, reload)).toBe(false);

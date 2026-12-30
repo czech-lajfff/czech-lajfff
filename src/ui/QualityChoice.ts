@@ -1,6 +1,6 @@
 // První spuštění: jednou klepnout na grafiku a jde se dál. Kdykoli se dá změnit v nabídce.
 import type { Game } from '../core/Game';
-import { onLanguageChange, t } from '../i18n';
+import { onLanguageChange, requestLanguage, t } from '../i18n';
 import { choiceSettings, START_CHOICES, type StartChoice } from '../settings/startChoice';
 import { overlay } from './Menus';
 import './qualityChoice.css';
@@ -26,7 +26,7 @@ export function chooseQuality(game: Game): Promise<boolean> {
       // přepínač na úvodní obrazovce dialog překrývá
       el.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) => {
         b.onclick = () => {
-          game.setSettings({ ...game.settings, language: b.dataset.lang as 'cs' | 'en' });
+          void requestLanguage(b.dataset.lang as 'cs' | 'en');
           el.querySelector<HTMLButtonElement>(`[data-lang="${b.dataset.lang}"]`)!.focus({ preventScroll: true });
         };
       });

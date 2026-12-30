@@ -12,6 +12,7 @@ import { modelBox, ultraBox } from '../../src/world/modelBox';
 import { TOWER_MODELS, TowerKit } from '../../src/world/towerModels';
 import { stoneMaterial } from '../../src/world/ultra/landmarks/stone';
 import { STATUE_LAMP } from '../../src/world/floodlight';
+import { bridgeLampUniforms, lampUniforms } from '../../src/world/lampLight';
 import { surfaceUniforms } from '../../src/world/surfaceWeather';
 import { KIND, Mason, STAINED_ROUGH, type PackedGeometry } from '../../src/world/ultra/landmarks/mason';
 import { MODELS } from '../../src/world/ultra/landmarks/models';
@@ -178,6 +179,31 @@ describe('podrobné památky Ultra', () => {
     expect(stoneMaterial(tex, 0, 0, 0, true).material.customProgramCacheKey()).toContain('ultra-landmark-statue');
     expect(stoneMaterial(tex).material.customProgramCacheKey()).toContain('ultra-landmark');
     expect(stoneMaterial(tex).material.customProgramCacheKey()).not.toContain('statue');
+  });
+  it('těleso Karlova mostu v Ultra čte mapu mostních lamp se stejným shaderem jako ostatní kámen', () => {
+    const tex = { color: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), detail: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), means: [] };
+    const compile = (key: string) => {
+      const { flood, farFlood, statueLamp, lampMap } = MODELS[key];
+      const { material } = stoneMaterial(tex, 0, flood, farFlood, statueLamp, lampMap);
+      const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      material.onBeforeCompile(shader as never, null as never);
+      return { ...shader, key: material.customProgramCacheKey() };
+    };
+    const bridges = ['charlesBridge', 'legiiBridge', 'palackehoBridge'];
+    expect(Object.keys(MODELS).filter(key => MODELS[key].lampMap === 'bridge').sort()).toEqual(bridges);
+    const street = compile('cechBridge');
+    for (const key of bridges) {
+      const bridge = compile(key);
+      for (const sampler of ['uLampNear', 'uLampFar'] as const) {
+        expect(bridge.uniforms[sampler], key).toBe(bridgeLampUniforms[sampler]);
+        expect(street.uniforms[sampler], key).toBe(lampUniforms[sampler]);
+      }
+      expect(bridge.uniforms.uLampK, key).toBe(street.uniforms.uLampK);
+      expect(bridge.uniforms.uLampRect, key).toBe(street.uniforms.uLampRect);
+      expect(bridge.key, key).toBe(street.key);
+      expect(bridge.vertexShader, key).toBe(street.vertexShader);
+      expect(bridge.fragmentShader, key).toBe(street.fragmentShader);
+    }
   });
   it('hladina strahovské nádrže nese místo od středu dvora ve stejných osách jako model a leží uvnitř dvora', () => {
     const m = new Mason(3); MODELS.strahovMonastery.build(m, statues(MODELS.strahovMonastery.statues));

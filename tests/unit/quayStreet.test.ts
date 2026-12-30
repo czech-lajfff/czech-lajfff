@@ -43,7 +43,7 @@ describe('koruna a vozovky ve skutečných datech', () => {
   const world = decodeBase(readFileSync('public/data/world/base.bin')), data = decodeTerrain(readFileSync('public/data/terrain.bin'));
   const quays = fitQuays(data, world.water, world.bridges), river = new RiverMask(world.water, readRiver(), world.bbox), land = (x: number, z: number) => sampleHeight(data, x, z);
   const col = {
-    terrain: { heightAt: land, waterLevelAt: (x: number, z: number) => river.levelAt(x, z) }, groundAt: (x: number, z: number) => ({ y: land(x, z) }),
+    terrain: { heightAt: land, drawnHeightAt: land, waterLevelAt: (x: number, z: number) => river.levelAt(x, z) }, groundAt: (x: number, z: number) => ({ y: land(x, z) }),
     raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
     bridges: { deckAt: () => null }, addSegs() {}, removeTile() {}, newCrowns: new Set<string>(),
   } as unknown as { crownAt(x: number, z: number, hint: number): number | undefined };

@@ -80,48 +80,78 @@ export function warmupPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene
 /** maximální čekání na dokončení pozastavených programů v `firstUsePrograms` (ms) */
 const FIRST_USE_WAIT_MS = 30_000;
 const FIRST_USE_POLL_MS = 10;
+/** kolik času smí první použití programů zabrat v jednom kroku za běhu hry (ms); jeden program se přečte vždy */
+const FIRST_USE_STEP_MS = 4;
 
 type ReadyProgram = THREE.WebGLProgram & { isReady?: () => boolean; getUniforms(): unknown };
 interface PendingFirstUse { pending: Set<ReadyProgram>; timer: ReturnType<typeof setTimeout> | null; since: number }
 const pendingFirstUse = new WeakMap<THREE.WebGLRenderer, PendingFirstUse>();
+const usedPrograms = new WeakSet<ReadyProgram>();
+const runningGames = new WeakMap<THREE.WebGLRenderer, () => boolean>();
+
+/** hra řekne, kdy běží: od té chvíle `firstUsePrograms` nedrží snímek déle než jeden krok */
+export function stepFirstUseWhen(renderer: THREE.WebGLRenderer, running: () => boolean): void {
+  runningGames.set(renderer, running);
+}
 
 /**
  * „První použití“ všech hotových programů hned po předkompilaci: three.js při něm čte logy programu a shaderů
  * a seznam uniformů (synchronní dotazy). Ve Firefoxu běží WebGL v procesu GPU, takže synchronní dotaz počká, než
  * GPU zpracuje vše ve frontě; při prvním vykreslení dávky zástavby okolí (po nahrání ~4 MB) to byly desítky ms.
- * Při načítání je fronta prázdná a dotaz je levný.
+ * Při načítání je fronta prázdná a dotaz je levný, čte se proto vcelku. Za běhu hry (`stepFirstUseWhen`) se čte po
+ * krocích `FIRST_USE_STEP_MS` (počítá i dotazy `isReady`), zbytek dočte časovač.
  *
  * S `KHR_parallel_shader_compile` přeskočí programy, které ještě nemají `isReady() === true`, a dočte je po
  * dokončení na pozadí, aby se nečekalo na cizí překlad ani se nezůstalo viset až na první kreslení ve hře.
- * Bez rozšíření vrací three.js `isReady() === true` hned (chování jako dřív).
+ * Bez rozšíření vrací three.js `isReady() === true` hned (chování jako dřív). Lhůta `FIRST_USE_WAIT_MS` platí jen
+ * pro nehotové programy; hotové, na které ještě nevyšel krok, se nezahodí.
  */
 export function firstUsePrograms(renderer: THREE.WebGLRenderer): void {
   const programs = (renderer.info?.programs ?? []) as ReadyProgram[];
+  const stepped = !!runningGames.get(renderer)?.();
   let state = pendingFirstUse.get(renderer);
+  const defer = (p: ReadyProgram) => {
+    if (!state) { state = { pending: new Set(), timer: null, since: Date.now() }; pendingFirstUse.set(renderer, state); }
+    if (state.pending.has(p)) return;
+    state.pending.add(p);
+    state.since = Date.now();
+  };
+  const start = performance.now();
+  let checked = 0;
   for (const p of programs) {
-    if (typeof p.isReady === 'function' && !p.isReady()) {
-      if (!state) { state = { pending: new Set(), timer: null, since: Date.now() }; pendingFirstUse.set(renderer, state); }
-      if (!state.pending.has(p)) { state.pending.add(p); state.since = Date.now(); }
-      continue;
-    }
+    if (usedPrograms.has(p)) continue;
+    // i `isReady` je synchronní dotaz, po vyčerpání kroku se na další programy neptá
+    if (stepped && checked && performance.now() - start >= FIRST_USE_STEP_MS) { defer(p); continue; }
+    checked++;
+    if (typeof p.isReady === 'function' && !p.isReady()) { defer(p); continue; }
     state?.pending.delete(p);
+    usedPrograms.add(p);
     p.getUniforms();
   }
   if (!state || !state.pending.size || state.timer !== null) return;
   const drain = () => {
     state!.timer = null;
-    if (renderer.getContext?.()?.isContextLost?.() || Date.now() - state!.since > FIRST_USE_WAIT_MS) {
+    if (renderer.getContext?.()?.isContextLost?.()) {
       state!.pending.clear();
       pendingFirstUse.delete(renderer);
       return;
     }
+    const expired = Date.now() - state!.since > FIRST_USE_WAIT_MS;
     const live = new Set((renderer.info?.programs ?? []) as ReadyProgram[]);
+    const from = performance.now();
+    let checked = 0;
     for (const p of [...state!.pending]) {
-      if (!live.has(p)) { state!.pending.delete(p); continue; }
-      if (typeof p.isReady !== 'function' || p.isReady()) {
-        state!.pending.delete(p);
-        p.getUniforms();
+      if (!live.has(p) || usedPrograms.has(p)) { state!.pending.delete(p); continue; }
+      if (checked && performance.now() - from >= FIRST_USE_STEP_MS) break;
+      checked++;
+      state!.pending.delete(p);
+      if (typeof p.isReady === 'function' && !p.isReady()) {
+        // nehotový jde na konec fronty, aby se v dalším kroku dostalo na ostatní
+        if (!expired) state!.pending.add(p);
+        continue;
       }
+      usedPrograms.add(p);
+      p.getUniforms();
     }
     if (state!.pending.size) state!.timer = setTimeout(drain, FIRST_USE_POLL_MS);
     else pendingFirstUse.delete(renderer);

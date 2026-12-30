@@ -418,9 +418,12 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front)), rows = Math.max(1, Math.ceil((span.b.s - span.a.s) / 2)), smichov = !!(profileA.smichov || profileB.smichov);
     const streetPoint = (t: number): P => {
       const v = between(span.a, span.b, t), front = profileA.front + (profileB.front - profileA.front) * t, usual = A.back + (B.back - A.back) * t;
-      // nad klenbami u Palackého náměstí je líc o 1,8 m výš než ulice: ke kraji vozovky by koruna spadla jako zeď, svažuje se proto na plnou šířku
-      const high = Math.min(1, (profileA.rise + (profileB.rise - profileA.rise) * t) / .6), edge = streetBack(front, usual, near.length ? streetEdge(v, front, near) : Infinity, !w && !smichov);
-      const back = edge + (usual - edge) * high, x = v.x + v.nx * back, z = v.z + v.nz * back;
+      // nad klenbami u Palackého náměstí je líc o 1,8 m výš než ulice: koruna se svažuje nejvýš ve sklonu 0,35,
+      // ale neroztahuje se dál na vozovku, než je pro ten sklon nutné (nesmí překrýt way/200172057); jinde zůstává edge beze změny
+      const rise = profileA.rise + (profileB.rise - profileA.rise) * t;
+      const edge = streetBack(front, usual, near.length ? streetEdge(v, front, near) : Infinity, !w && !smichov);
+      const back = rise > 0 ? Math.min(usual, Math.max(edge, front + rise / 0.35)) : edge;
+      const x = v.x + v.nx * back, z = v.z + v.nz * back;
       if (Math.abs(back - usual) < 0.01) return [x, A.backY + (B.backY - A.backY) * t, z];
       return [x, Math.max(A.level + (B.level - A.level) * t + 1.35, Math.max(col.groundAt(x, z, -Infinity).y, street(v.s, w)) + CROWN_ABOVE), z];
     };
@@ -487,6 +490,82 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       }
     }
     /** pás koruny mezi t a u; u průchodu klesá dlažba k ulici po řadách */
+    const apronOut = (v: P, ux: number, uz: number): P | null => {
+      const h0 = col.terrain.heightAt(v[0], v[2]), d0 = col.terrain.drawnHeightAt(v[0], v[2]);
+      // Jen kde koruna sedí v rovině s heightAt, ale vykreslený trojúhelník klesá pod ni (např. Smetanovo nábřeží u z = 469).
+      // Skutečné převýšení zdi (other-412-402 apod.) ani souvislý chodník nemění.
+      if (h0 - d0 <= 0.1 || v[1] - h0 > 0.15 || v[1] - d0 <= CROWN_ABOVE + 0.04) return null;
+      const target = v[1] - CROWN_ABOVE - 0.01;
+      const roadNear = nearbyCarRoads(carRoads, v[0], v[2], v[0] + ux * 1.6, v[2] + uz * 1.6);
+      const roadStop = roadNear.length ? (splitByCarRoads(v[0], v[2], v[0] + ux * 1.6, v[2] + uz * 1.6, roadNear).find(s => s.onRoad)?.t0 ?? 1) * 1.6 : 1.6;
+      if (roadStop < 0.05) return null;
+      let dist = 0, reached = false;
+      for (let step = 0.1; step <= roadStop + 1e-6; step += 0.1) {
+        const s = Math.min(step, roadStop), x = v[0] + ux * s, z = v[2] + uz * s;
+        dist = s;
+        if (col.terrain.drawnHeightAt(x, z) >= target) { reached = true; break; }
+      }
+      if (!reached || dist < 0.05) return null;
+      const x = v[0] + ux * dist, z = v[2] + uz * dist;
+      const yEnd = Math.min(v[1], Math.max(col.terrain.drawnHeightAt(x, z), col.terrain.heightAt(x, z)) + 0.005);
+      return [x, yEnd, z];
+    };
+    const closeSlit = (l: P, r: P, t: number, u: number) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(r[0] - l[0], r[2] - l[2]) / 0.5));
+      for (let i = 0; i < n; i++) {
+        const f0 = i / n, f1 = (i + 1) / n;
+        const p0: P = [l[0] + (r[0] - l[0]) * f0, l[1] + (r[1] - l[1]) * f0, l[2] + (r[2] - l[2]) * f0];
+        const p1: P = [l[0] + (r[0] - l[0]) * f1, l[1] + (r[1] - l[1]) * f1, l[2] + (r[2] - l[2]) * f1];
+        const v0 = between(span.a, span.b, t + (u - t) * f0), nLen0 = Math.hypot(v0.nx, v0.nz) || 1;
+        const v1 = between(span.a, span.b, t + (u - t) * f1), nLen1 = Math.hypot(v1.nx, v1.nz) || 1;
+        const o0 = apronOut(p0, v0.nx / nLen0, v0.nz / nLen0), o1 = apronOut(p1, v1.nx / nLen1, v1.nz / nLen1);
+        if (!o0 && !o1) continue;
+        const q0 = o0 ?? p0, q1 = o1 ?? p1;
+        // Přesný test průniku celé plochy čtyřúhelníku [p0, p1, q1, q0] s pouzdry vozovek (vzdálenost osy k ploše <= r).
+        const quadHitsRoad = (poly: readonly P[]) => {
+          const minX = Math.min(...poly.map(p => p[0])), maxX = Math.max(...poly.map(p => p[0]));
+          const minZ = Math.min(...poly.map(p => p[2])), maxZ = Math.max(...poly.map(p => p[2]));
+          const rn = nearbyCarRoads(carRoads, minX, minZ, maxX, maxZ);
+          if (!rn.length) return false;
+          const ptSegD2 = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
+            const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+            const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+            return (px - ax - dx * t) ** 2 + (pz - az - dz * t) ** 2;
+          };
+          const inPoly = (px: number, pz: number) => {
+            let pos = false, neg = false;
+            for (let k = 0; k < 4; k++) {
+              const a = poly[k], b = poly[(k + 1) & 3];
+              const c = (b[0] - a[0]) * (pz - a[2]) - (b[2] - a[2]) * (px - a[0]);
+              if (c > 1e-9) pos = true; else if (c < -1e-9) neg = true;
+            }
+            return !(pos && neg);
+          };
+          const segCross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number) => {
+            const s = (cx - ax) * (bz - az) - (cz - az) * (bx - ax), t = (dx - ax) * (bz - az) - (dz - az) * (bx - ax);
+            const u = (ax - cx) * (dz - cz) - (az - cz) * (dx - cx), v = (bx - cx) * (dz - cz) - (bz - cz) * (dx - cx);
+            return s * t <= 0 && u * v <= 0 && (Math.abs(s) + Math.abs(t) + Math.abs(u) + Math.abs(v) > 1e-12);
+          };
+          for (let j = 0; j < rn.length; j += 5) {
+            const ax = rn[j], az = rn[j + 1], bx = rn[j + 2], bz = rn[j + 3], r2 = rn[j + 4] * rn[j + 4];
+            if (inPoly(ax, az) || inPoly(bx, bz)) return true;
+            for (let k = 0; k < 4; k++) {
+              const c = poly[k], d = poly[(k + 1) & 3];
+              if (segCross(ax, az, bx, bz, c[0], c[2], d[0], d[2])) return true;
+              if (ptSegD2(c[0], c[2], ax, az, bx, bz) <= r2) return true;
+              if (ptSegD2(ax, az, c[0], c[2], d[0], d[2]) <= r2 || ptSegD2(bx, bz, c[0], c[2], d[0], d[2]) <= r2) return true;
+            }
+          }
+          return false;
+        };
+        const patch: [P, P, P, P] = [p0, p1, q1, q0];
+        if (quadHitsRoad(patch)) continue;
+        quad(patch, cap, idx, patch.flatMap(joints));
+        if (o0 && o1) { floor([p0, p1, q1]); floor([p0, q1, q0]); }
+        else if (o0) floor([p0, p1, q0]);
+        else floor([p0, p1, q1]);
+      }
+    };
     const lay = (t: number, u: number) => {
       const cuts = [t, ...(straight ? [] : back.map((_, i) => i / rows).filter((c) => c > t + 1e-6 && c < u - 1e-6)), u];
       const depths = [-.12, ...(span.apron ? GATE_ROWS : []), Infinity];
@@ -499,7 +578,11 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
           quad(top, cap, idx, top.flatMap(joints));
           floor([p, s, o]); floor([p, o, q]);
         }
-        if (!(!span.width && isLavka(mx, mz))) cheek(cross(l)[1], cross(r)[1]);
+        if (!(!span.width && isLavka(mx, mz))) {
+          const bl = cross(l)[1], br = cross(r)[1];
+          cheek(bl, br);
+          closeSlit(bl, br, l, r);
+        }
       }
     };
     // V napojení mostovky nesmí stát madlo přes vozovku ani pochozí pás prorůstat nájezdem.
@@ -531,6 +614,35 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       if (span.gate?.postA) strip(0, post, 0, 0, 1.04);
       if (span.gate?.postB) strip(1 - post, 1, 0, 0, 1.04);
       continue;
+    }
+    // U severního začátku Rašínovy náplavky (Masarykovo nábřeží, z ≈ 1147) vede mezerou mezi
+    // koncem holé zdi a novým zábradlím chodník OSM 555781236: dva viditelné litinové sloupky
+    // (stejný tvar jako mobiliář, rozestupy ≤ 1,15 m) pustí chodce a zastaví auta.
+    if (w === RASIN_WIDTH && span.a.z > 1145 && span.a.z < 1148 && span.a.x > -525 && span.a.x < -510) {
+      const ironPost = new THREE.Color(0x262b2d), ironRing = new THREE.Color(0x3a3f42);
+      const nLen = Math.hypot(span.a.nx, span.a.nz) || 1, ux = span.a.nx / nLen, uz = span.a.nz / nLen;
+      for (const backFromRail of [2.25, 1.15]) {
+        const bx = a.x - ux * backFromRail, bz = a.z - uz * backFromRail;
+        const by = Math.min(A.y, Math.max(col.groundAt(bx, bz, A.y + 0.5).y, A.y - 0.15));
+        const cylRing = (r0: number, r1: number, y0: number, y1: number, c: THREE.Color) => {
+          for (let k = 0; k < 6; k++) {
+            const a0 = k * Math.PI / 3, a1 = (k + 1) * Math.PI / 3;
+            quad([
+              [bx + Math.cos(a0) * r0, by + y0, bz + Math.sin(a0) * r0],
+              [bx + Math.cos(a1) * r0, by + y0, bz + Math.sin(a1) * r0],
+              [bx + Math.cos(a1) * r1, by + y1, bz + Math.sin(a1) * r1],
+              [bx + Math.cos(a0) * r1, by + y1, bz + Math.sin(a0) * r1],
+            ], c, detail);
+          }
+        };
+        cylRing(0.11, 0.1, -0.05, 0.78, ironPost);
+        cylRing(0.115, 0.115, 0.68, 0.73, ironRing);
+        cylRing(0.1, 0.01, 0.78, 0.88, ironPost);
+        const r = 0.1;
+        for (const [ax, az, cx, cz] of [[bx - r, bz - r, bx + r, bz - r], [bx + r, bz - r, bx + r, bz + r], [bx + r, bz + r, bx - r, bz + r], [bx - r, bz + r, bx - r, bz - r]] as const) {
+          walls.push({ ax, az, bx: cx, bz: cz, base: by - 0.5, top: by + 0.9, id: -1 });
+        }
+      }
     }
     walls.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, base: Math.min(A.base, B.base), top: Math.max(A.y, B.y) + 1.05, id: -1 });
     strip(0, 1, .97, .97, .065); strip(0, 1, .19, .19, .045);
@@ -633,9 +745,9 @@ export class Embankments {
     ultraMode.register({
       name: 'nábřeží', part: 'water',
       load: () => loadLate(() => import('./ultra/quay')).then((m) => m.loadQuay(() => this.makeMaterial(), this.chunks.values().next().value?.mesh.geometry, scene)),
-      apply: (kit) => this.use(kit),
+      apply: (kit) => { if (kit) this.use(kit); },
       remove: () => this.use(null),
-      unload: (kit) => { this.use(null); kit.mat.dispose(); void loadLate(() => import('./ultra/ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy nábřeží se nepodařilo uvolnit.', error); }); },
+      unload: (kit) => { this.use(null); if (kit) { kit.mat.dispose(); kit.release(); } },
     });
     const gates = col.bridges.quayGates ?? [], frames = gateFrames(tiles.values(), gates);
     const around = (key: string) => {

@@ -32,7 +32,7 @@ describe('kamenné nábřeží', () => {
       onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[],
     };
     const scene = new Scene(), collision = {
-      terrain: { heightAt: () => 1, waterLevelAt: () => 2 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 7 }),
+      terrain: { heightAt: () => 1, drawnHeightAt: () => 7, waterLevelAt: () => 2 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 7 }),
       raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(), crownAt: undefined as Collision['crownAt'],
     }, lamps = { addFixed: vi.fn(), removeChunk: vi.fn() };
@@ -56,7 +56,7 @@ describe('kamenné nábřeží', () => {
     const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
     const deckAt = (_x: number, z: number) => (Math.abs(z - 590) < 1.5 ? 7.1 : null);
     const collision = {
-      terrain: { heightAt: () => 1, waterLevelAt: () => 2 }, bridges: { deckAt }, groundAt: () => ({ y: 7 }),
+      terrain: { heightAt: () => 1, drawnHeightAt: () => 7, waterLevelAt: () => 2 }, bridges: { deckAt }, groundAt: () => ({ y: 7 }),
       raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(), crownAt: undefined as Collision['crownAt'],
     }, lamps = { addFixed: vi.fn(), removeChunk: vi.fn() };
@@ -76,7 +76,7 @@ describe('kamenné nábřeží', () => {
     yield;
     const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
     const collision = {
-      terrain: { heightAt: () => 1, waterLevelAt: () => 0 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 5 }),
+      terrain: { heightAt: () => 1, drawnHeightAt: () => 5, waterLevelAt: () => 0 }, bridges: { deckAt: () => null }, groundAt: () => ({ y: 5 }),
       raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(), newCrowns: new Set<string>(),
     };

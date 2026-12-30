@@ -8,6 +8,7 @@ import { cladStyle, HALL_STYLE, iprPlainFacade, lowFacadeShell, MIN_PORTAL_WALL,
 import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
 import { modernFacadeProfile } from './modernFacadeProfile';
 import { SHOP_PACK_MIN, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
+import { surveyedDoorAxes, surveyedFacade } from './surveyedFacade';
 
 /** Střed dveří nakreslených na fasádě: bod na stěně a normála ven z domu. */
 export interface DrawnDoor { x: number; z: number; nx: number; nz: number }
@@ -44,6 +45,12 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
     const runLen = runs.len[i];
     if (runLen < MIN_PORTAL_WALL || profile && !(b.shopEdges?.has(i) && districtBandProfile(rec.id))) continue;
     const { len, at } = edgeOf(i), open = [...arc?.get(i) ?? [], ...b.passage?.opens[0][i] ?? []];
+    const j = (i + 1) % n, ax = p[2 * i], az = p[2 * i + 1];
+    const historical = open.length === 0 && surveyedFacade(rec.id, ax, az, p[2 * j], p[2 * j + 1]);
+    if (historical) {
+      for (const axis of surveyedDoorAxes(historical, ax, az)) out.push(at(axis * len));
+      continue;
+    }
     if (rec.id === WIEHL) {
       if (i === WIEHL_DOOR_EDGE) out.push(at((WIEHL_DOOR[0] + WIEHL_DOOR[1]) / 2));
       continue;

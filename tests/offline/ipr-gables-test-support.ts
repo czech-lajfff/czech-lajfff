@@ -2,6 +2,9 @@ import * as wiehl from '../../src/world/wiehl';
 import * as martinicky from '../../src/world/martinickyPalace';
 import * as tuscan from '../../src/world/tuscanPalace';
 import * as smetana from '../../src/world/smetanaMuseum';
+import * as lamb from '../../src/world/stoneLambFacade';
+import * as surveyed from '../../src/world/surveyedFacade';
+import { portalParts } from '../../src/world/portalParts';
 import { checkPalaceParts, palaceEdges } from './ipr-palace-walls';
 import { EXACT_ROOFS, joinRoofFaces } from '../../src/world/iprRoofFaces';
 import { createHash } from 'node:crypto';
@@ -224,17 +227,22 @@ function checkHradcanyFront(build: () => GeoArrays, id: number): GeoArrays {
 // Každou ověříme samostatně, aby dál platila sonda pro celý nosný líc štítu.
 function checkLambAttic(g: GeoArrays, rec: BuildingRec, eave: number, far: boolean): GeoArrays {
   const [ax, az, bx, bz] = rec.p.slice(2, 6);
-  const length = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / length, uz = (bz - az) / length;
+  const [x, z] = far ? [ax, az] : rec.p.slice(36, 38);
+  const [endX, endZ] = far ? [bx, bz] : rec.p.slice(12, 14);
+  const length = Math.hypot(endX - x, endZ - z), ux = (endX - x) / length, uz = (endZ - z) / length;
   const sign = Math.sign(ringArea(rec.p)), nx = uz * sign, nz = -ux * sign;
-  const depth = far ? 0.18 : 0.014, half = far ? 0.28 : 0.43;
+  const depth = far ? 0.18 : 0.674, half = far ? 0.28 : 0.43;
   const bottom = eave + (far ? 0.58 : 0.38), top = eave + (far ? 1.28 : 1.48);
-  const panes = [0.37, 0.72].map(center => ({ center: center * length, triangles: 0, vertices: new Set<number>() }));
+  const panes = [0.37, 0.72].map(f => ({
+    center: (ax + f * (bx - ax) - x) * ux + (az + f * (bz - az) - z) * uz,
+    triangles: 0, vertices: new Set<number>(),
+  }));
   const indices = g.index.filter((_, offset) => {
     const first = offset - offset % 3;
     const vertices = g.index.subarray(first, first + 3);
     const pane = panes.find(({ center }) => vertices.every(v => {
-      const [x, y, z] = g.position.subarray(3 * v, 3 * v + 3);
-      const dx = x - ax, dz = z - az, u = dx * ux + dz * uz;
+      const [px, y, pz] = g.position.subarray(3 * v, 3 * v + 3);
+      const dx = px - x, dz = pz - z, u = dx * ux + dz * uz;
       return Math.abs(Math.abs(u - center) - half) < 0.0001 &&
         Math.min(Math.abs(y - bottom), Math.abs(y - top)) < 0.0001 &&
         Math.abs(dx * nx + dz * nz - depth) < 0.0001;
@@ -259,6 +267,87 @@ function checkLambAttic(g: GeoArrays, rec: BuildingRec, eave: number, far: boole
   return { ...g, index: indices };
 }
 
+// Arkýř a ozdobný líc jsou před nosnou stěnou. Kontrola plochy štítu
+// dál zahrnuje celý původní plášť, výřezy oken i stupně pod krytinou.
+function checkLambRelief(build: () => GeoArrays): GeoArrays {
+  let start = 0, end = 0;
+  const { stoneLambFacade } = lamb;
+  const detail = vi.spyOn(lamb, 'stoneLambFacade').mockImplementation((...args) => {
+    const builder = args[0] as typeof args[0] & { i: number };
+    start = builder.i;
+    stoneLambFacade(...args);
+    end = builder.i;
+  });
+  try {
+    const g = build();
+    expect(detail).toHaveBeenCalledTimes(1);
+    expect(end - start).toBeGreaterThan(0);
+    expect(end - start).toBeLessThanOrEqual(3 * 2000);
+    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    for (let i = start; i < end; i += 3) {
+      a.fromArray(g.position, g.index[i] * 3);
+      b.fromArray(g.position, g.index[i + 1] * 3);
+      c.fromArray(g.position, g.index[i + 2] * 3);
+      expect(b.sub(a).cross(c.sub(a)).lengthSq()).toBeGreaterThan(0);
+    }
+    return { ...g, index: g.index.filter((_, i) => i < start || i >= end) };
+  } finally {
+    detail.mockRestore();
+  }
+}
+
+// Zapuštěný otvor a římsa nebývají v půdorysné rovině. Přezkoušíme
+// jejich skutečné trojúhelníky a zbytek sítě musí být bitově shodný
+// s analytickou variantou se dvěma rovnými stěnami.
+function checkBlackEagleFront(build: () => GeoArrays): GeoArrays {
+  const { addSurveyedFacade } = surveyed;
+  const ranges: [number, number][] = [];
+  let planar = false;
+  const detail = vi.spyOn(surveyed, 'addSurveyedFacade').mockImplementation((...args) => {
+    const [mesh, profile, a, b, bottom, top, ground] = args;
+    const builder = mesh as typeof mesh & { i: number };
+    const start = builder.i;
+    if (planar) {
+      mesh.setColor(profile.colour);
+      const bay = portalParts(mesh, ground, a, b);
+      bay.flat(-bay.half, bay.half, bottom - ground, top - ground, 0);
+    } else addSurveyedFacade(...args);
+    ranges.push([start, builder.i]);
+  });
+  try {
+    const g = build();
+    expect(ranges).toHaveLength(2);
+    expect(g.index.length / 3).toBeLessThanOrEqual(950);
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), normal = new Vector3();
+    for (const [start, end] of ranges) for (let i = start; i < end; i += 3) {
+      a.fromArray(g.position, g.index[i] * 3);
+      b.fromArray(g.position, g.index[i + 1] * 3);
+      c.fromArray(g.position, g.index[i + 2] * 3);
+      normal.fromArray(g.normal, g.index[i] * 3);
+      expect(b.sub(a).cross(c.sub(a)).dot(normal), `průčelí, index ${i}`).toBeGreaterThan(0);
+    }
+    const unchanged = (mesh: GeoArrays) => {
+      const data: number[] = [];
+      for (const [i, v] of mesh.index.entries()) {
+        if (ranges.some(([a, b]) => i >= a && i < b)) continue;
+        const k = 3 * v;
+        data.push(...mesh.position.subarray(k, k + 3), ...mesh.normal.subarray(k, k + 3),
+          ...mesh.color.subarray(k, k + 3), ...mesh.extra.subarray(4 * v, 4 * v + 4));
+      }
+      return data;
+    };
+    const actual = unchanged(g);
+    ranges.length = 0;
+    planar = true;
+    const reference = build();
+    expect(ranges).toHaveLength(2);
+    expect(unchanged(reference)).toEqual(actual);
+    return reference;
+  } finally {
+    detail.mockRestore();
+  }
+}
+
 // Kontrolujeme indexy hotové dávky, ne jen normály z fitIprRoof. Obsah lichoběžníků
 // počítáme nezávisle z obou výšek, aby test neprošel ani s vynechanou půlkou štítu.
 function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean, paired = false, windowMask = false, neighbours: BuildingRec[] = []) {
@@ -268,7 +357,9 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
     : buildTileGeometry([info], () => false)!;
   const palace = rec.id === 303388;
   let g = !far && (rec.id === tuscan.TUSCAN || rec.id === martinicky.MARTINICKY) ? checkHradcanyFront(build, rec.id)
-    : rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : rec.id === smetana.SMETANA ? checkSmetanaParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
+    : rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : rec.id === smetana.SMETANA ? checkSmetanaParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave)
+    : rec.id === 34114710 ? checkLambRelief(build)
+    : !far && rec.id === surveyed.BLACK_EAGLE ? checkBlackEagleFront(build) : build();
   const inside = (x: number, z: number) => pointInRing(x, z, rec.p) && !rec.holes?.some(h => pointInRing(x, z, h));
   const joins = far ? roof.farJoins : roof.joins;
   const risers = far ? roof.farRisers : roof.risers;

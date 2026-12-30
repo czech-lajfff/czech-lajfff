@@ -113,7 +113,7 @@ function posed(arch: number, code: number, tier: number, round: boolean, kinds =
   const key = `${arch}:${code}:${tier}:${round}:${kinds}`;
   let g = posedCache.get(key);
   if (!g) {
-    g = compactGeometry(posedFigure(arch, LEVEL_OF[tier], poseOf(code), { keepRig: true, round, ...(kinds && { dress: (q) => withExtras(arch, q, roundShape(arch), tier !== TIER_NEAR, kinds) }) }));
+    g = compactGeometry(posedFigure(arch, LEVEL_OF[tier], poseOf(code), { keepRig: true, round, shaped: !round, ...(kinds && { dress: (q) => withExtras(arch, q, roundShape(arch), tier !== TIER_NEAR, kinds) }) }));
     g.userData.shared = true;
     posedCache.set(key, g);
   }

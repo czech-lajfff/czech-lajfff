@@ -11,8 +11,9 @@ import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { SPAWN } from '../../src/data/startPlace.mjs';
+import { IPR_ATTEMPT_MS, IPR_RETRY_MS } from '../../src/data/iprRetry.mjs';
 import { checkRenderer, describe, launchBrowser, soft, T } from '../lib/browser.mjs';
-import { canVerifyCanceledDownload, hasSuccessfulRetry, isStartupSupplement } from '../lib/successful-retry.mjs';
+import { canVerifyCanceledDownload, hasSuccessfulRetry, isStartupSupplement, needsRoadRecovery } from '../lib/successful-retry.mjs';
 
 const supplementProbe = process.env.SMOKE_SUPPLEMENT_RETRY;
 if (supplementProbe && !['once', 'always', 'empty'].includes(supplementProbe)) {
@@ -28,6 +29,7 @@ if (quality) url.searchParams.set('quality', quality);
 mkdirSync(out, { recursive: true });
 
 const browser = await launchBrowser();
+const smokeBrowser = browser.browserType().name();
 console.log('prohlížeč:', describe(browser));
 // softwarový WebGL: menší okno (méně fragmentů na snímek)
 const [vw, vh] = (process.env.VIEWPORT ?? (soft ? '800x450' : '1280x720')).split('x').map(Number);
@@ -35,13 +37,15 @@ const [vw, vh] = (process.env.VIEWPORT ?? (soft ? '800x450' : '1280x720')).split
 const page = await browser.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: soft ? 0.5 : 1 });
 await fixClock(page);
 const errors = [];
-collectDiagnostics(page, errors, { smokeBrowser: browser.browserType().name() });
+collectDiagnostics(page, errors, { smokeBrowser });
 // Katalogy IPR načítá worker. Při chybě rozlišit čekání na odpověď,
 // přerušené tělo a požadavek přesahující do další navigace.
 let phase = 'start';
 let generation = 0, sequence = 0;
 const requests = new WeakMap();
 const canceledDownloads = [], completedDownloads = [];
+const verifiedRoads = new Set();
+const recovered = failure => hasSuccessfulRetry(failure, completedDownloads, verifiedRoads);
 page.on('request', r => requests.set(r, {
   phase, generation, sequence: ++sequence, pathname: new URL(r.url()).pathname, status: null, start: performance.now(),
 }));
@@ -52,7 +56,10 @@ page.on('response', r => {
 });
 page.on('requestfinished', r => {
   const entry = requests.get(r);
-  if (entry?.status === 200) completedDownloads.push(entry);
+  if (entry?.status === 200) {
+    entry.finishedAt = performance.now();
+    completedDownloads.push(entry);
+  }
 });
 page.on('requestfailed', r => {
   const entry = requests.get(r);
@@ -62,11 +69,18 @@ page.on('requestfailed', r => {
   const path = entry?.pathname ?? '';
   const gameDownload = isStartupSupplement(path) || /\/data\/(river(-levels)?|roads-levels)\.json$/.test(path) || path.endsWith('/data/roads.bin') || path.includes('/data/ipr-3d/');
   const canceled = ['net::ERR_ABORTED', 'Load request cancelled'].includes(errorText);
-  // IPR, podklady Vltavy a volitelné doplňky mohou vypršet už před hlavičkami. Doložíme úplné opakování
-  // téhož souboru v téže relaci; ostatní zrušené požadavky dál znamenají chybu.
-  if (entry && gameDownload && canceled && canVerifyCanceledDownload(entry)) {
-    canceledDownloads.push({ ...entry, message: `${r.url()} ${errorText} (${entry.phase} → ${phase}, ${elapsed}, ${response})` });
-    return;
+  // Doložíme úplné opakování téhož souboru v téže relaci.
+  if (entry && gameDownload && canceled) {
+    const failure = {
+      ...entry,
+      canceledAt: performance.now(),
+      webkitCanceled: smokeBrowser === 'webkit' && errorText === 'Load request cancelled',
+      message: `${r.url()} ${errorText} (${entry.phase} → ${phase}, ${elapsed}, ${response}, zrušeno v ${(performance.now() / 1000).toFixed(1)} s běhu)`,
+    };
+    if (canVerifyCanceledDownload(failure)) {
+      canceledDownloads.push(failure);
+      return;
+    }
   }
   const message = `request: ${r.url()} ${errorText} (${entry?.phase ?? '?'} → ${phase}, ${elapsed}, ${response})`;
   errors.push(message);
@@ -95,6 +109,18 @@ if (supplementProbe) {
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failed = true; };
 const g = (fn, arg) => page.evaluate(fn, arg);
+const verifyRoads = async () => {
+  if (verifiedRoads.has(generation) ||
+      !canceledDownloads.some(entry => entry.generation === generation && needsRoadRecovery(entry))) return;
+  const state = await g(() => {
+    const roads = window.game?.roads;
+    return { edges: roads?.graph?.edgeCount ?? 0, roadTriangles: roads?.meshes.stats.triangles ?? 0 };
+  });
+  if (state.edges > 0 && state.roadTriangles > 0) {
+    verifiedRoads.add(generation);
+    console.log(`roads.bin (${phase}): graf a geometrie po přerušení ${JSON.stringify(state)}`);
+  }
+};
 const checkSupplements = async () => {
   const supplements = await g(() => {
     const { routes } = window.game.transit;
@@ -108,6 +134,20 @@ const checkSupplements = async () => {
   });
   check(supplements.rail > 0 && supplements.ferries > 0 && supplements.paths > 0 && supplements.lampPaths,
     `doplňky startu (${phase}): ${JSON.stringify(supplements)}`);
+};
+// Zrušené čtení IPR hra zopakuje po odstupech z `iprRetry.mjs` (WebKit hlásí zrušení i opakování se zpožděním),
+// proto čekáme na dva další pokusy od posledního zrušení. Ostatní stahování mají 6 s, celé čekání nejvýš 60 s.
+const retryWait = failure => failure.pathname.includes('/data/ipr-3d/')
+  ? IPR_RETRY_MS[0] + IPR_RETRY_MS[1] + 2 * IPR_ATTEMPT_MS : 6_000;
+const waitForRetries = async (matches = () => true) => {
+  const start = performance.now();
+  const pending = () => canceledDownloads.filter(failure => matches(failure) && !recovered(failure));
+  const due = failure => Math.max(start + 6_000, failure.canceledAt + retryWait(failure));
+  await verifyRoads();
+  while (performance.now() - start < 60_000 && pending().some(failure => performance.now() < due(failure))) {
+    await page.waitForTimeout(100);
+    await verifyRoads();
+  }
 };
 /** počká na podmínku (softwarový WebGL běží jen pár snímků za sekundu) */
 const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 15_000 * T, polling: 100 }).catch(() => {});
@@ -208,6 +248,8 @@ try {
   })));
   // Stejný start také v prostředí bez Pointer Lock API (např. tablet s myší).
   await page.addInitScript(() => Object.defineProperty(HTMLCanvasElement.prototype, 'requestPointerLock', { value: undefined }));
+  // Graf a geometrie patří k této relaci, proto dokončení ověříme před jejím zahozením.
+  if (!failed) await waitForRetries(failure => failure.generation === generation && needsRoadRecovery(failure));
   const t1 = Date.now();
   generation++;
   phase = 'obnovení stránky';
@@ -289,17 +331,14 @@ try {
   await page.screenshot({ path: `${out}/smoke-error.png` }).catch(() => {});
 }
 
-if (!failed && canceledDownloads.some(failure => !hasSuccessfulRetry(failure, completedDownloads))) {
-  // Opakování po lhůtě hlaviček (IprTileCache: 1,5 s) mohlo odstartovat těsně před koncem testu.
-  const deadline = Date.now() + 6_000;
-  while (Date.now() < deadline && canceledDownloads.some(failure => !hasSuccessfulRetry(failure, completedDownloads))) {
-    await page.waitForTimeout(100);
-  }
-}
+// Opakování po lhůtě hlaviček mohlo odstartovat těsně před koncem testu.
+if (!failed) await waitForRetries();
+const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
 for (const failure of canceledDownloads) {
-  if (hasSuccessfulRetry(failure, completedDownloads)) {
-    console.log(`opakování uspělo: ${failure.pathname} (${failure.message})`);
-  } else errors.push(`přerušené stahování bez úspěšného opakování: ${failure.message}`);
+  if (recovered(failure)) {
+    const retry = completedDownloads.find(s => s.sequence > failure.sequence && s.generation === failure.generation && s.pathname === failure.pathname);
+    console.log(`opakování uspělo: ${failure.pathname} (${seconds(retry.finishedAt - failure.canceledAt)} po zrušení; ${failure.message})`);
+  } else errors.push(`přerušené stahování bez úspěšného opakování: ${failure.message}, čekáno ${seconds(performance.now() - failure.canceledAt)}`);
 }
 check(errors.length === 0, errors.length ? 'chyby a varování v konzoli:\n  ' + errors.join('\n  ') : 'bez chyb a varování v konzoli');
 await browser.close();

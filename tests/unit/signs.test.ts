@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, NODE, WAY, type RoadGraphInput, type RoadGraphData } from '../../src/data/roadCodec.mjs';
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import {
-  placeSigns, pedSignalPoses, onPosts, SIGN_KERB, CROSSING_SHIFT, SIGN_KINDS, MIN_EDGE, PED_SIGNAL_SHIFT,
+  placeSigns, pedSignalPoses, pedSignalHeight, onPosts, SIGN_KERB, CROSSING_SHIFT, SIGN_KINDS, MIN_EDGE, PED_SIGNAL_SHIFT,
   crossingSigned, onStreet, pointFrom, signFit, tierOf, type SignPlace,
 } from '../../src/roads/signs';
 import { signGeometry, signMeshes } from '../../src/roads/signModels';
@@ -159,6 +159,33 @@ describe('přechody', () => {
     expect(ps).toHaveLength(2);
     for (const s of ps) expect(Math.sign(s.z) * facing(s).z).toBeCloseTo(-1); // k protějšímu konci
     expect(pedSignalPoses(c)).toEqual(ps.map(({ x, z, h }) => ({ x, z, h })));
+  });
+
+  it('výšku semaforu vybírá podle přechodu na prostřední desce i pod oběma deskami', () => {
+    const { g, edge } = setup();
+    const lower = crossing([edge(0, 1)], 3), middle = crossing([edge(1, 3)], 3);
+    g.d.edges.flags[middle.edges[0]] |= EDGE.BRIDGE;
+    const p = { x: 100, z: 4 };
+    const collision = {
+      streetAt: () => ({ y: 3, bridge: false, water: false, level: 0 }),
+      standAt: () => 3,
+      bridges: {
+        roadDeckAt: (_x: number, _z: number, id: number) => id === 2 ? 7 : null,
+        deckAt: (x: number, z: number, max = Infinity) => {
+          expect([x, z].every(Number.isFinite)).toBe(true);
+          return max >= 12 ? 12 : max >= 7 ? 7 : null;
+        },
+      },
+    };
+    expect(pedSignalHeight(g.d, middle, p, collision, 3)).toBe(7);
+    expect(pedSignalHeight(g.d, lower, p, collision, 3)).toBe(3);
+    const shared = {
+      ...collision,
+      streetAt: () => ({ y: 7, bridge: true, water: false, level: 0 }),
+      bridges: { ...collision.bridges, roadDeckAt: () => null },
+    };
+    expect(pedSignalHeight(g.d, middle, p, shared, 3)).toBe(7);
+    expect(pedSignalHeight(g.d, lower, p, shared, 3)).toBe(3);
   });
 
   it('v obytné zóně se přechod neznačí', () => {

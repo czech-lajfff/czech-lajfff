@@ -18,7 +18,7 @@ describe('Novotného lávka – souvislá koruna bez trávy a děr', () => {
     const quays = fitQuays(data, base.water, base.bridges);
     const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
     const col = {
-      terrain: { heightAt: (x: number, z: number) => sampleHeight(data, x, z), waterLevelAt: () => 0 },
+      terrain: { heightAt: (x: number, z: number) => sampleHeight(data, x, z), drawnHeightAt: (x: number, z: number) => sampleHeight(data, x, z), waterLevelAt: () => 0 },
       bridges: { deckAt: () => null },
       groundAt: (x: number, z: number) => ({ y: sampleHeight(data, x, z) }),
       raisedRoadAt: () => -Infinity,

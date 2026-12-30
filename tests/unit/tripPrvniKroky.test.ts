@@ -81,12 +81,12 @@ describe('Trip.page', () => {
     const { trip, getWp } = makeTrip();
     trip.load({ done: ['ticket', 'orloj', 'bridge'] });
     trip.guide();
-    const point = getWp() as Parameters<Trip['reachedTramStop']>[0];
-    expect(trip.reachedTramStop(point)).toBe(true);
-    expect(trip.reachedTramStop({ ...point })).toBe(false);
+    const point = getWp() as Parameters<Trip['stopArrivalRadius']>[0];
+    expect(trip.stopArrivalRadius(point)).toBe(0);
+    expect(trip.stopArrivalRadius({ ...point })).toBeUndefined();
     trip.load({ done: ['ticket', 'orloj'] });
     trip.guide();
-    expect(trip.reachedTramStop(getWp() as typeof point)).toBe(false);
+    expect(trip.stopArrivalRadius(getWp() as typeof point)).toBeUndefined();
   });
 
 

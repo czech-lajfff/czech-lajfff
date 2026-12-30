@@ -601,8 +601,19 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       // samotných domů dál ověřujeme zvlášť, bez plotu a bez terénních úprav.
       const houses = buildTileQuadrants(plain, hidden, x, z);
       const withFence = key === '-2,-1' || key === '-2,-2';
+      let reference = withFence ? houses : undefined;
+      if (key === '-3,-1') {
+        // Pevný počet patří původním domům bez ručního modelu paláce.
+        // Úspory a mez 2 000 dál srovnáváme v obou sítích s modelem.
+        const palace = vi.spyOn(await import('../../src/world/morzinPalace'), 'MORZIN', 'get').mockReturnValue(-1);
+        try {
+          reference = buildTileQuadrants(plain, hidden, x, z);
+        } finally {
+          palace.mockRestore();
+        }
+      }
       checkStrips(key, geo, withFence ? buildTileQuadrants(plain, hidden, x, z, undefined, terrain) : houses,
-        terrain, prior, unsorted, withFence ? houses : undefined);
+        terrain, prior, unsorted, reference);
       if (key === '-3,0') {
         // Svah u bývalého kostela sv. Prokopa. Zachovat výlohu a celé
         // první patro po původní okap včetně sklonu ulice a stěn ve dvoře.
@@ -1508,6 +1519,7 @@ async function checkLambFront(house, hidden, detail, overview) {
   const { buildTileGeometry, ownEaves, facadeRoofHeight } = await import('../../src/world/buildingGeometry');
   const { BAY_W, FLOOR_H, floorCount, snapFacade } = await import('../../src/world/facade');
   const { UPPER_START } = await import('../../src/world/iprFacadeLevels');
+  const { MODEL_PANE } = await import('../../src/world/shopRooms');
   expect([...(house.shopEdges ?? [])]).toEqual([5, 18, 1]);
   expect(ownEaves({ ...house, iprRoof: undefined }, 250, 250)).toBeUndefined();
   const [eaves] = ownEaves(house, 250, 250);
@@ -1575,20 +1587,110 @@ async function checkLambFront(house, hidden, detail, overview) {
   const p = house.rec.p, dx = p[4] - p[2], dz = p[5] - p[3];
   const normal = new Vector3(dz, 0, -dx).normalize();
   const v = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3();
-  for (const [mesh, offset] of [[detail, 0.014], [overview, 0.18]]) for (const center of [0.37, 0.72]) {
-    const origin = new Vector3(p[2] + center * dx, crown + 0.9, p[3] + center * dz).addScaledVector(normal, 0.4);
-    const ray = new Ray(origin, normal.clone().negate()), hits = [];
+  const glassAt = row => Array.from({ length: g.position.length / 3 }, (_, i) => i)
+    .filter(i => g.extra[4 * i] === 2 && g.extra[4 * i + 1] === -row && g.extra[4 * i + 2] === MODEL_PANE);
+  const window = glassAt(2), balcony = glassAt(3);
+  expect(window.length).toBeGreaterThanOrEqual(12);
+  expect(balcony).toHaveLength(4);
+  const roofBelow = Math.min(...balcony.map(i => g.position[3 * i + 1]));
+  const door = new Vector3(p[2] + 0.77 * dx, roofBelow + 0.02, p[3] + 0.77 * dz).addScaledVector(normal, 0.55);
+  const toDeck = new Ray(door, new Vector3(0, -1, 0));
+  const support = [];
+  for (let i = 0; i < g.index.length; i += 3) {
+    a.fromArray(g.position, 3 * g.index[i]);
+    b.fromArray(g.position, 3 * g.index[i + 1]);
+    c.fromArray(g.position, 3 * g.index[i + 2]);
+    if (toDeck.intersectTriangle(a, b, c, true, v)) support.push(door.y - v.y);
+  }
+  const step = Math.min(...support);
+  expect(step).toBeCloseTo(0.045, 4);
+  expect(support.filter(distance => Math.abs(distance - step) < 0.0001)).toHaveLength(1);
+  expect(g.index.length / 3).toBeLessThanOrEqual(1500);
+  const gableRoot = new Vector3(p[36], 0, p[37]);
+  const gableAxis = new Vector3(p[12] - p[36], 0, p[13] - p[37]).normalize();
+  const gableNormal = new Vector3(gableAxis.z, 0, -gableAxis.x);
+  for (const [mesh, reach, backing, axisNormal] of [[detail, 0.9, 0.66, gableNormal], [overview, 0.4, 0, normal]]) {
+    for (const center of [0.37, 0.72]) {
+      const origin = new Vector3(p[2] + center * dx, 0, p[3] + center * dz);
+      if (mesh === detail) {
+        const along = origin.sub(gableRoot).dot(gableAxis);
+        origin.copy(gableRoot).addScaledVector(gableAxis, along);
+      }
+      origin.y = crown + 0.9;
+      origin.addScaledVector(axisNormal, reach);
+      const ray = new Ray(origin, axisNormal.clone().negate()), hits = [];
+      for (let i = 0; i < mesh.index.length; i += 3) {
+        a.fromArray(mesh.position, 3 * mesh.index[i]);
+        b.fromArray(mesh.position, 3 * mesh.index[i + 1]);
+        c.fromArray(mesh.position, 3 * mesh.index[i + 2]);
+        if (ray.intersectTriangle(a, b, c, true, v)) hits.push(v.distanceTo(origin));
+      }
+      const separation = mesh === detail ? 0.014 : 0.18;
+      expect(Math.min(...hits)).toBeCloseTo(reach - backing - separation, 4);
+      expect(hits.some(d => Math.abs(d - (reach - backing)) < 0.001)).toBe(true);
+    }
+  }
+  // Z místa snímku zblízka mají ze směru k sousednímu oknu zůstat volná
+  // i obě krajní místa skla u arkýře.
+  const first = [...foot][0];
+  const point = new Vector3(p[2] + 0.35 * dx, first + (crown - first) * 0.17, p[3] + 0.35 * dz);
+  for (const height of [-0.48, 0.48]) {
+    const origin = new Vector3(41, house.base + 1.65, 18);
+    const target = point.clone().add(new Vector3(0, height, 0));
+    const ray = new Ray(origin, target.clone().sub(origin).normalize());
+    let firstHit = Infinity;
+    for (let i = 0; i < g.index.length; i += 3) {
+      a.fromArray(g.position, 3 * g.index[i]);
+      b.fromArray(g.position, 3 * g.index[i + 1]);
+      c.fromArray(g.position, 3 * g.index[i + 2]);
+      if (ray.intersectTriangle(a, b, c, true, v)) firstHit = Math.min(firstHit, v.distanceTo(origin));
+    }
+    expect(firstHit).toBeCloseTo(target.distanceTo(origin), 3);
+  }
+  // Čelo arkýře v prvním patře a římsy štítu leží před původní omítkou.
+  for (const mesh of [detail, overview]) for (const [x, y, z, n] of [
+    [p[2] + 0.77 * dx, house.base + 6.5, p[3] + 0.77 * dz, normal],
+    [(p[36] + p[12]) / 2, crown + 3.2, (p[37] + p[13]) / 2, gableNormal],
+  ]) {
+    const origin = new Vector3(x, y, z).addScaledVector(n, 1.2);
+    const ray = new Ray(origin, n.clone().negate());
+    let nearest = Infinity;
     for (let i = 0; i < mesh.index.length; i += 3) {
       a.fromArray(mesh.position, 3 * mesh.index[i]);
       b.fromArray(mesh.position, 3 * mesh.index[i + 1]);
       c.fromArray(mesh.position, 3 * mesh.index[i + 2]);
-      if (ray.intersectTriangle(a, b, c, true, v)) {
-        const distance = v.distanceTo(origin);
-        if (distance < 0.5) hits.push(distance);
-      }
+      if (ray.intersectTriangle(a, b, c, true, v)) nearest = Math.min(nearest, v.distanceTo(origin));
     }
-    expect(Math.min(...hits)).toBeCloseTo(0.4 - offset, 4);
-    expect(hits.some(d => Math.abs(d - 0.4) < 0.001)).toBe(true);
+    expect(nearest).toBeLessThan(0.67);
+  }
+  // Šikmý pohled v LOD1 musí vidět boky obou vysazených říms.
+  const along = new Vector3(p[36] - p[12], 0, p[37] - p[13]).normalize();
+  const hitOverview = (ray, maxDistance) => {
+    let nearest = Infinity;
+    let vertices;
+    for (let i = 0; i < overview.index.length; i += 3) {
+      const ia = overview.index[i], ib = overview.index[i + 1], ic = overview.index[i + 2];
+      a.fromArray(overview.position, 3 * ia);
+      b.fromArray(overview.position, 3 * ib);
+      c.fromArray(overview.position, 3 * ic);
+      if (!ray.intersectTriangle(a, b, c, true, v)) continue;
+      const distance = v.distanceTo(ray.origin);
+      if (distance >= nearest || distance > maxDistance) continue;
+      nearest = distance;
+      vertices = [ia, ib, ic];
+    }
+    return { nearest, vertices };
+  };
+  for (const [height, top, half] of [[2.62, 2.68, 3.68], [4.62, 4.66, 2.83]]) for (const side of [-1, 1]) {
+    const origin = new Vector3((p[36] + p[12]) / 2, crown + height, (p[37] + p[13]) / 2)
+      .addScaledVector(gableNormal, 0.74).addScaledVector(along, side * (half + 0.03));
+    const edge = hitOverview(new Ray(origin, along.clone().multiplyScalar(-side)), 0.05);
+    expect(edge.nearest).toBeCloseTo(0.03, 4);
+    origin.addScaledVector(along, -side * (half / 2 + 0.03));
+    origin.y = crown + top + 0.05;
+    const upper = hitOverview(new Ray(origin, new Vector3(0, -1, 0)), 0.06);
+    expect(upper.nearest).toBeCloseTo(0.05, 4);
+    expect(upper.vertices.map(i => overview.normal[3 * i + 1])).toEqual([1, 1, 1]);
   }
 }
 

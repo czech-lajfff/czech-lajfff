@@ -23,6 +23,7 @@ import { carBatchGeometry, parkedNearGeometry } from './carBatch';
 import { MOVING_RESERVE, realisticPaint, ultraCars, ULTRA_REACH } from './carUltra';
 import type { UltraCars, UltraCarSource } from './ultra/UltraCars';
 import { ultraMode } from '../render/ultraMode';
+import { carShaped } from './carShape';
 import type { CameraBox } from '../player/cameraObstruction';
 
 export const PARK_DRAW_M = 170;
@@ -140,10 +141,10 @@ const meshCache = new Map<string, CarMesh>();
 /** neindexované vrcholy karoserie (lod 0 = LOD1 s kulatými koly, lod 1 = LOD1 dávky aut, lod 2 = hrubý model: v Ultra profil auta, jinak dva kvádry) s maskou laku */
 export function parkedCarMesh(body: CarBody, lod: 0 | 1 | 2): CarMesh {
   const ultra = lod === 2 && ultraMode.active;
-  const key = `${body}|${lod}${ultra ? '|u' : ''}`;
+  const shaped = lod !== 2 && carShaped(), key = `${body}|${lod}${ultra ? '|u' : ''}${shaped ? '|s' : ''}`;
   let m = meshCache.get(key);
   if (!m) {
-    const src = lod === 2 ? (ultra ? profileCar(body) : boxCar(body)) : lod ? carBatchGeometry(body, 1) : parkedNearGeometry(body);
+    const src = lod === 2 ? (ultra ? profileCar(body) : boxCar(body)) : lod ? carBatchGeometry(body, 1, shaped) : parkedNearGeometry(body, shaped);
     const g = src.index ? src.toNonIndexed() : src;
     if (!g.attributes.normal) g.computeVertexNormals();
     m = {
@@ -228,6 +229,7 @@ export class StreetParking {
   private vehVersion = -1;
   /** v Ultra mají auta jiné laky, po přepnutí úrovně se přestaví */
   private ultra = false;
+  private shaped = false;
   /** podrobná auta Ultra kolem kamery: do dávky se zapíší při přestavbě, každý snímek se jen vybere podrobnost */
   private shells: UltraCars | null = null;
   private source: UltraCarSource | null = null;
@@ -515,6 +517,7 @@ export class StreetParking {
       this.shells = shells; this.source = shells?.parkingSource(MOVING_RESERVE) ?? null; this.dirty = true;
     }
     if (ultraMode.active !== this.ultra) { this.ultra = ultraMode.active; this.dirty = true; }
+    if (carShaped() !== this.shaped) { this.shaped = carShaped(); this.dirty = true; }
     if (this.vehicles.version !== this.vehVersion && !this.vehicles.streaming) {
       this.vehVersion = this.vehicles.version;
       const before = this.freed;

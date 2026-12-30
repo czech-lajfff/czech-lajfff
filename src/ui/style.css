@@ -215,6 +215,15 @@ body.touch #phone:not(.hidden) .phone-screen > h2 { box-sizing: border-box; min-
   .touch-pad .touch-btn:not(.worded) { min-width: 48px; height: 48px; padding: 0 6px; border-radius: 24px; font-size: 13px; }
   .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
 }
+@media (max-width: 389px) and (height < 501px) and (orientation: portrait) {
+  #touch[data-ctx="foot"] .touch-top { right: 6px; transform: none; gap: 2px; }
+  #touch[data-ctx="foot"] .touch-stick-base:not(.active) { left: 68px; }
+  #touch[data-ctx="foot"] .touch-pad:not(:has(.worded)) { gap: 6px; }
+  #touch[data-ctx="foot"] .touch-pad .touch-btn:not(.worded) {
+    min-width: 48px; height: 48px; padding: 0 6px; border-radius: 24px; font-size: 13px;
+  }
+  #touch[data-ctx="foot"] .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
+}
 /* osm tlačítek letadla na výšku: tři sloupce, na nejužším telefonu dva; přístroje jsou nad nimi (hud.css) */
 @media (max-width: 600px) and (min-height: 501px) {
   #touch[data-ctx=plane] .touch-pad { width: min(216px, 100vw - 144px); grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; align-items: center; justify-items: stretch; }
@@ -233,6 +242,9 @@ body.touch #phone:not(.hidden) .phone-screen > h2 { box-sizing: border-box; min-
   .touch-pad .touch-btn:not(.worded) { min-width: 48px; height: 48px; padding: 0 8px; border-radius: 24px; font-size: 14px; }
   .touch-pad .touch-btn.big { min-width: 60px; height: 60px; border-radius: 30px; }
   #touch[data-ctx=plane] .touch-pad .touch-btn { padding: 0 4px; font-size: 13px; }
+}
+@media (max-height: 374px) and (orientation: landscape) {
+  #touch[data-ctx="foot"] .touch-stick-base:not(.active) { top: calc(100% - 92px); }
 }
 /* --- navigace a kurýr (agent D) --- */
 #phone .courier-card { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 0.8125rem; line-height: 1.45; }
@@ -462,6 +474,51 @@ body.touch #hud.camera > #hud-notify {
   max-width: min(345px, 100vw - 156px) !important;
 }
 body.touch #hud.camera .notify { padding: 6px 12px 7px; font-size: .8125rem; }
+/* První snímek orloje na výšku: rámeček končí před radami, ty končí nad páčkou a spouští. */
+@media (max-width: 600px) and (min-height: 501px) and (orientation: portrait) {
+  body.touch #hud.camera:has(#first-start[data-step="photo"]:not([hidden])) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    row-gap: 6px;
+    padding: 40px var(--edge) calc(158px + env(safe-area-inset-bottom));
+    & > #hud-top-right { display: contents; }
+    & > #hud-viewfinder {
+      position: relative;
+      inset: auto;
+      grid-area: 1 / 1;
+      margin-inline: calc(40px - var(--edge));
+    }
+    & > #hud-crosshair {
+      position: relative;
+      inset: auto;
+      grid-area: 1 / 1;
+      place-self: center;
+      transform: none;
+    }
+    & #first-start {
+      position: relative;
+      inset: auto;
+      grid-row: 2;
+      justify-self: start;
+      max-width: 100%;
+    }
+    & #first-start.open {
+      width: min(345px, 100%);
+      max-height: 24vh;
+      overflow-y: auto;
+      pointer-events: auto;
+      touch-action: pan-y;
+    }
+    & > #hud-notify {
+      position: relative;
+      top: auto !important;
+      left: auto !important;
+      grid-row: 3;
+      justify-self: start;
+      max-width: min(345px, 100%) !important;
+    }
+  }
+}
 /* na šířku stojí oznámení vedle minimapy, vlevo na ně musí zbýt místo */
 @media (max-height: 500px) {
   body.touch #first-start,

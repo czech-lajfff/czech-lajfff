@@ -86,9 +86,13 @@ export function ultraGround(mat: THREE.MeshStandardMaterial, geometry: Target['g
   ultraMode.register({
     name: 'země', part: 'ground',
     load: () => loadLate(() => import('./ultraGround')).then((m) => m.loadGroundKit()),
-    apply: (k) => { kit = k; void warm().then((status) => { if (status === 'failed') giveUpGround(); else if (status === 'linked' && ultraMode.has('ground')) toggle(true); }); },
+    apply: (k) => {
+      if (tooMuch) { k.release(); return; }
+      kit = k;
+      void warm().then((status) => { if (status === 'failed') giveUpGround(); else if (status === 'linked' && ultraMode.has('ground')) toggle(true); });
+    },
     remove: () => toggle(false),
-    unload: () => { kit = null; void loadLate(() => import('./ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy země se nepodařilo uvolnit.', error); }); },
+    unload: (k) => { kit = null; k.release(); },
   });
 }
 
@@ -100,6 +104,9 @@ export function giveUpGround(): void {
   tooMuch = true;
   console.warn('Ultra: podrobnou zem grafická karta neunese, zůstává běžná.');
   toggle(false);
+  const current = kit;
+  kit = null;
+  current?.release();
 }
 
 /** Program sestavený až za běhu (jiný počet stínů nebo odrazy) může selhat, i když ty připravené prošly. */

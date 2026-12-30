@@ -7,7 +7,7 @@
 import { settToneGlsl, settToneTexture } from '../../settTone';
 import * as THREE from 'three';
 import { KIND, LAYER, STAINED_ROUGH, PASSAGE } from './mason';
-import { applyLampLight, lampFragmentGlsl } from '../../lampLight';
+import { applyLampLight, bridgeLampUniforms, lampFragmentGlsl } from '../../lampLight';
 import { SCREEN_DOOR } from '../../lodDither';
 import { nightOnly, withNightVariant } from '../../nightVariant';
 import { FENCE_SHADE } from '../../maiselFence';
@@ -488,8 +488,9 @@ export interface StoneMaterial { material: THREE.MeshStandardMaterial; door: { v
  * `farFlood` = reflektory z dálky (Hrad): jas s výškou ubývá pomalu (1,1 u paty, nahoře polovina hodnoty) a svislé stěny mají z lamp stálý malý díl;
  * 'street' = památka bez reflektorů, lampy ji osvětlí jen u země jako ostatní domy; 'gable' = navíc slabší reflektor na východní štít
  * `statueLamp` = sochy Karlova mostu: totéž světlo luceren jako u běžné dávky (floodlight.ts), ne obecné světlo předmětů
+ * `lampMap` = pro těleso mostu zachová shader kamene a vymění jen dva zdroje světla
  */
-export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farFlood: boolean | number | 'street' | 'gable' = 0, statueLamp = false): StoneMaterial {
+export function stoneMaterial(tex: StoneTextures, base = 0, floodShare = 1, farFlood: boolean | number | 'street' | 'gable' = 0, statueLamp = false, lampMap?: 'bridge'): StoneMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   const door = { value: 0 }, flood = { value: base }, share = { value: floodShare }, far = { value: farFlood === 'street' ? -1 : farFlood === 'gable' ? -2 : Number(farFlood) }, lit = { value: LIT_LOW };
   withNightVariant(m);
@@ -578,6 +579,10 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
   const lamps = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     lamps.call(m, sh, r);
+    if (lampMap === 'bridge') {
+      sh.uniforms.uLampNear = bridgeLampUniforms.uLampNear;
+      sh.uniforms.uLampFar = bridgeLampUniforms.uLampFar;
+    }
     sh.fragmentShader = sh.fragmentShader.replace('totalEmissiveRadiance += diffuseColor.rgb * vLampL;', statueLamp
       ? `float stoneLamp = 1.0;
   if (uLampK.x + uLampK.y > 0.001) totalEmissiveRadiance += statueLampGlow(diffuseColor.rgb, vStoneN, vStoneP.xz) * uFloodNight;`

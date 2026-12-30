@@ -38,6 +38,27 @@ const sections = [
 
 type Vertex = [number, number, number];
 
+// Oříznutí pruhu na jeden trojúhelník zkroucené vozovky v půdorysu.
+function clipPaint(polygon: Vertex[], face: Vertex[]) {
+  for (let i = 0; i < 3 && polygon.length; i++) {
+    const [x, , z] = face[i], [bx, , bz] = face[(i + 1) % 3];
+    const side = (p: Vertex) => (bz - z) * (p[0] - x) - (bx - x) * (p[2] - z);
+    const clipped: Vertex[] = [];
+    for (let j = 0; j < polygon.length; j++) {
+      const a = polygon[j], b = polygon[(j + 1) % polygon.length];
+      const da = side(a), db = side(b);
+      if (da >= 0) clipped.push(a);
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+        const t = da / (da - db);
+        clipped.push([a[0] + (b[0] - a[0]) * t, 0, a[2] + (b[2] - a[2]) * t]);
+      }
+    }
+    polygon = clipped;
+  }
+  const height = triangle(face[0], face[1], face[2]);
+  return polygon.map(([x, , z]): Vertex => [x, height(x, z)! + 0.018, z]);
+}
+
 function mesh(vertices: number[]) {
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(vertices, 3));
@@ -91,6 +112,7 @@ export function prepareJiraskuv(world: BaseData, terrain: Terrain) {
   }));
   if (rows.some(row => row.some(([, y]) => !Number.isFinite(y)))) return null;
   const deck: number[] = [], asphalt: number[] = [], guards: DeckSeg[] = [];
+  const firstFaces: Vertex[][] = [];
   const bottom = ([x, y, z]: Vertex): Vertex => [x, y - 1.4, z];
   const spans: (DeckSeg & { floorAt: (x: number, z: number) => number | null })[] = [];
   for (let i = 1; i < rows.length; i++) {
@@ -100,6 +122,7 @@ export function prepareJiraskuv(world: BaseData, terrain: Terrain) {
       const top = j % 2 ? deck : asphalt;
       const face = (p: Vertex, q: Vertex, r: Vertex) => {
         top.push(...p, ...q, ...r);
+        if (i === 1 && j === 4) firstFaces.push([p, q, r]);
         deck.push(...bottom(r), ...bottom(q), ...bottom(p));
         floors.push(triangle(p, q, r));
       };
@@ -143,5 +166,107 @@ export function prepareJiraskuv(world: BaseData, terrain: Terrain) {
     }
     return null;
   }
-  return { ids, deck: mesh(deck), asphalt: mesh(asphalt), guards, spans, originalPart, deckAt };
+  // Navázání na oba dvoupruhové pásy západně od řezu. Plné krajní čáry
+  // končí před připojením severní a odpojením jižní větve.
+  // Ortofoto ČÚZK: https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO/MapServer
+  const paint: number[] = [];
+  // Středy mezi pruhy z posunů laneOffset v úsecích před odbočkami.
+  const laneDividers = [
+    [-675, 1318.79, 1326.35], [-641, 1313.43, 1321.0], [-592, 1305.57, 1311.52], [-576, 1303.17, 1310.84],
+  ];
+  const markingRows = sections.map(([u, , northRamp, , north, south, , southRamp]) => {
+    const split = (north + south) / 2;
+    // První řez protíná čáry původních pásů 476039093 a 171671978.
+    if (u === west) return {
+      u, northEdge: 1318.01, southEdge: 1334.34, northMedian: 1325.14, southMedian: 1327.20,
+      northLane: 1322.61, southLane: 1329.74, northExit: 1318.01, southExit: 1334.34,
+      median: 1326.17, third: 1328.31,
+    };
+    const [, northLane, southLane] = laneDividers.find(([s]) => s === u) ?? [u, (north + split) / 2, (south + split) / 2];
+    return {
+      u, northEdge: north + 0.08, southEdge: south - 0.35,
+      northMedian: split - 0.42, southMedian: split + 0.42,
+      northLane, southLane,
+      northExit: northRamp + 0.36, southExit: southRamp - 0.36,
+      median: u === -592 ? 1308.55 : u <= -576 ? split + 0.42 : u <= -552 ? 1305.4 : 1305.4 + (u + 552) * 0.075,
+      third: u === -641 ? 1322.18 : u === -592 ? 1315.2 : southLane + 1.84,
+    };
+  });
+  type Line = Exclude<keyof (typeof markingRows)[number], 'u'>;
+  for (let i = 1; i < markingRows.length; i++) {
+    const a = markingRows[i - 1], b = markingRows[i];
+    const from = a.u - west, to = b.u - west;
+    const stripe = (line: Line, width: number, begin = from, end = to, curved = false, shift = 0) => {
+      const point = (s: number, offset: number): Vertex | null => {
+        const t = (s - from) / (to - from);
+        const z0 = a[line] + offset + shift, z1 = b[line] + offset + shift;
+        const ramp = line === 'northExit' || line === 'southExit';
+        const before = ramp && a.u === -547 ? a : markingRows[i - 2] ?? a;
+        const after = ramp && b.u === -532 ? b : markingRows[i + 1] ?? b;
+        const m0 = (b[line] - before[line]) / (b.u - before.u) * (to - from);
+        const m1 = (after[line] - a[line]) / (after.u - a.u) * (to - from);
+        const linear = z0 * (1 - t) + z1 * t;
+        const curve = curved
+          ? z0 + t * (m0 + t * (3 * (z1 - z0) - 2 * m0 - m1 + t * (2 * (z0 - z1) + m0 + m1))) : linear;
+        // Oblouk pouze zakulatí lom. Čára odbočky zůstane u skutečné hrany asfaltu.
+        const z = ramp ? Math.max(linear - 0.08, Math.min(linear + 0.08, curve)) : curve;
+        const x = i === 1 ? xAt(a.u, z0) * (1 - t) + xAt(b.u, z1) * t : xAt(s + west, z);
+        const y = spans[i - 1].floorAt(x, z);
+        return y === null ? null : [x, y + 0.018, z];
+      };
+      const al = point(begin, -width / 2), ar = point(begin, width / 2);
+      const bl = point(end, -width / 2), br = point(end, width / 2);
+      if (!al || !ar || !bl || !br) return;
+      if (i === 1) {
+        // První řez svírá s ostatními jiný úhel. Čára tu musí respektovat
+        // i úhlopříčku asfaltu, jinak by se uprostřed propadla pod povrch.
+        for (const face of firstFaces) {
+          const vertices = clipPaint([al, ar, br, bl], face);
+          for (let j = 1; j + 1 < vertices.length; j++) {
+            const [x, , z] = vertices[0], [bx, , bz] = vertices[j], [cx, , cz] = vertices[j + 1];
+            if ((bz - z) * (cx - x) - (bx - x) * (cz - z) > 1e-5) {
+              paint.push(...vertices[0], ...vertices[j], ...vertices[j + 1]);
+            }
+          }
+        }
+      } else {
+        paint.push(...al, ...ar, ...bl, ...bl, ...ar, ...br);
+      }
+    };
+    if (from < -566 - west) stripe('northEdge', 0.13, from, Math.min(to, -566 - west), i > 1);
+    if (from < -645 - west) stripe('southEdge', 0.2, from, Math.min(to, -645 - west), i > 1);
+    if (b.u <= -641) {
+      stripe('northMedian', 0.2);
+      stripe('southMedian', 0.2);
+    }
+    if (a.u >= -547 && b.u <= -532) {
+      const mid = (from + to) / 2;
+      for (const line of ['northExit', 'southExit'] as const) {
+        stripe(line, 0.13, from, mid, true);
+        stripe(line, 0.13, mid, to, true);
+      }
+    }
+
+    if (b.u <= -576) {
+      const dashEnd = Math.min(to, -588 - west);
+      for (let d = Math.floor(from / 9) * 9; d < dashEnd; d += 9) {
+        if (d + 3 <= from) continue;
+        const begin = Math.max(from, d), end = Math.min(dashEnd, d + 3);
+        stripe('northLane', 0.13, begin, end);
+        if (b.u <= -641 || a.u >= -592) {
+          stripe('southLane', 0.13, begin, end);
+        } else if (begin > -633 - west && end < -598 - west) {
+          stripe('third', 0.13, begin, end);
+          stripe('third', 0.13, begin, end, false, -3.68);
+        }
+      }
+    }
+    if (a.u >= -592 && b.u <= -543) {
+      const end = Math.min(to, -548 - west);
+      for (let d = Math.floor(from / 9) * 9; d < end; d += 9) {
+        if (d + 3 > from) stripe('median', 0.13, Math.max(from, d), Math.min(end, d + 3), true);
+      }
+    }
+  }
+  return { ids, deck: mesh(deck), asphalt: mesh(asphalt), markings: mesh(paint), guards, spans, originalPart, deckAt };
 }

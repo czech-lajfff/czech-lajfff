@@ -202,7 +202,7 @@ export class LandmarkField {
 
   private stone(l: Live): StoneMaterial {
     const spec = MODELS[l.key];
-    return stoneMaterial(this.textures, l.at.origin - (spec.floodDrop ?? 0), spec.flood, spec.farFlood, spec.statueLamp === true);
+    return stoneMaterial(this.textures, l.at.origin - (spec.floodDrop ?? 0), spec.flood, spec.farFlood, spec.statueLamp, spec.lampMap);
   }
 
   private mesh(p: NonNullable<PackedModel['base']>, m: StoneMaterial): THREE.Mesh {

@@ -1,10 +1,10 @@
 // Nábřežní zdi Ultra (docs/ULTRA-POVRCHY.md): kvádry s vlastní velikostí, odstínem a zkosenou hranou místo opakované textury.
 // Vzor kamenů i zrno jsou společné se zemí (groundShader.ts), síť nábřeží se nemění.
 import * as THREE from 'three';
-import { prepareUltra } from './prepare';
+import { prepareUltraStatus } from './prepare';
 import { GROUND_SURFACES, groundGlsl } from './groundShader';
 import { snowTame } from './snowTame';
-import { groundStack } from './ultraGround';
+import { acquireGroundStack, groundUniform } from './ultraGround';
 
 const STONE = `${GROUND_SURFACES.indexOf('stone')}.0`;
 
@@ -144,11 +144,11 @@ export function quayMetres(geo: THREE.BufferGeometry, corners: 3 | 4 = 4): void 
 }
 
 /** upraví hotový materiál nábřeží (sníh a lampy už má) */
-export function quayMaterial(mat: THREE.MeshStandardMaterial, stones: THREE.Texture): THREE.MeshStandardMaterial {
+export function quayMaterial(mat: THREE.MeshStandardMaterial, stones: THREE.Texture | THREE.IUniform<THREE.Texture | null>): THREE.MeshStandardMaterial {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uGnd = { value: stones };
+    sh.uniforms.uGnd = 'value' in stones ? stones : { value: stones };
     const put = (from: string, to: string): void => {
       if (!sh.fragmentShader.includes(from)) throw new Error(`Nábřeží Ultra: v shaderu chybí ${from}`);
       sh.fragmentShader = sh.fragmentShader.replace(from, () => to);
@@ -168,11 +168,35 @@ export function quayMaterial(mat: THREE.MeshStandardMaterial, stones: THREE.Text
   return mat;
 }
 
-export interface QuayKit { mat: THREE.MeshStandardMaterial; metres: typeof quayMetres }
+export interface QuayKit { mat: THREE.MeshStandardMaterial; metres: typeof quayMetres; release: () => void }
 
-/** stáhne kámen, přeloží program předem a vrátí materiál s výpočtem souřadnic */
-export async function loadQuay(make: () => THREE.MeshStandardMaterial, geometry: THREE.BufferGeometry | undefined, scene: THREE.Object3D): Promise<QuayKit> {
-  const mat = quayMaterial(make(), await groundStack());
-  await prepareUltra(geometry, [mat], scene);
-  return { mat, metres: quayMetres };
+let quayTooMuch = false;
+
+/**
+ * Stáhne kámen, přeloží program předem a vrátí materiál s výpočtem souřadnic.
+ * Při `failed` se nábřeží pro tuto relaci vzdá natrvalo a vrátí `null` bez dalších pokusů.
+ * Při `pending` (překlad jen nestihl čekání) nebo chybě stahování uvolní materiál i držení
+ * a vyhodí chybu, aby `UltraMode` pokus zopakoval po backoffu.
+ */
+export async function loadQuay(make: () => THREE.MeshStandardMaterial, geometry: THREE.BufferGeometry | undefined, scene: THREE.Object3D): Promise<QuayKit | null> {
+  if (quayTooMuch) return null;
+  const { release } = await acquireGroundStack();
+  let mat: THREE.MeshStandardMaterial | undefined;
+  try {
+    mat = quayMaterial(make(), groundUniform);
+    const status = await prepareUltraStatus(geometry, [mat], scene);
+    if (status === 'failed') {
+      quayTooMuch = true;
+      console.warn('Ultra: podrobné nábřeží grafická karta neunese, zůstává běžné.');
+      mat.dispose();
+      release();
+      return null;
+    }
+    if (status === 'pending') throw new Error('Nábřeží Ultra: překlad shaderu zatím není hotový.');
+    return { mat, metres: quayMetres, release };
+  } catch (e) {
+    mat?.dispose();
+    release();
+    throw e;
+  }
 }

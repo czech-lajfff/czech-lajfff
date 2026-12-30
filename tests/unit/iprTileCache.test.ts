@@ -2,7 +2,9 @@ import parts from '../../src/data/iprCatalogParts.json';
 import { iprCatalogFiles } from '../../src/data/iprCatalogParts.mjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildingIprLoader, IprFetchError, readIprFile } from '../../src/data/ipr3d';
-import { IprTileCache, waitForIpr } from '../../src/world/iprTileCache';
+import { IprTileCache, loadIprSurvey, retryIprNow, waitForIpr } from '../../src/world/iprTileCache';
+import { IPR_HEADERS_MS, IPR_IDLE_MS } from '../../src/data/ipr3d';
+import { IPR_ATTEMPT_MS } from '../../src/data/iprRetry.mjs';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -11,6 +13,10 @@ afterEach(() => {
 });
 
 describe('Načítání střech IPR ve workeru', () => {
+  it('odhad pokusu pro test smoke vychází z lhůt čtení', () => {
+    expect(IPR_ATTEMPT_MS).toBe(IPR_HEADERS_MS + IPR_IDLE_MS);
+  });
+
   it('sdílí první požadavek a po náhradě obnoví geometrii jen jednou', async () => {
     vi.useFakeTimers();
     const load = vi.fn<() => Promise<string | null>>().mockRejectedValueOnce(new IprFetchError('tile.bin', 503))
@@ -32,21 +38,113 @@ describe('Načítání střech IPR ve workeru', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it.each([404, 503, null])('omezuje počet pokusů při chybě %s', async status => {
+  it.each(['chyba 404', 'neshoda katalogu'])('trvalou chybu neopakuje – %s', async kind => {
     vi.useFakeTimers();
-    const load = vi.fn<() => Promise<string | null>>().mockRejectedValue(new IprFetchError('tile.bin', status));
+    const load = vi.fn(async (): Promise<string | null> => {
+      if (kind === 'chyba 404') throw new IprFetchError('tile.bin', 404);
+      return null;
+    });
     const recovered = vi.fn(), failed = vi.fn();
     const cache = new IprTileCache(load, recovered, failed);
     await cache.request(-4, -1);
+    expect(vi.getTimerCount()).toBe(0);
+    retryIprNow();
     await vi.runAllTimersAsync();
-    const attempts = status === 404 ? 1 : 3;
-    expect(cache.inspect()['-4,-1']).toMatchObject({ state: 'fallback', attempts });
+    expect(cache.inspect()['-4,-1']).toMatchObject({ state: 'fallback', attempts: 1 });
     expect(cache.canRecover(-4, -1)).toBe(false);
-    expect(cache.get(-4, -1)).toBeUndefined();
     await cache.request(-4, -1);
-    expect(load).toHaveBeenCalledTimes(attempts);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(recovered).not.toHaveBeenCalled();
     expect(failed.mock.calls).toEqual([[-4, -1]]);
+  });
+
+  it.each([503, null])('po dočasné chybě %s zkouší dál s rostoucím odstupem a „online“ ho ukončí', async status => {
+    vi.useFakeTimers();
+    let online = false;
+    const at: number[] = [], started = Date.now();
+    const load = vi.fn(async () => {
+      at.push(Date.now() - started);
+      if (!online) throw new IprFetchError('tile.bin', status);
+      return 'střecha';
+    });
+    const recovered = vi.fn(), failed = vi.fn();
+    const cache = new IprTileCache(load, recovered, failed);
+    await cache.request(-4, -1);
+    await vi.advanceTimersByTimeAsync(1500 + 3500 + 8000 + 20000 + 45000 + 60000 + 60000);
+    expect(at).toEqual([0, 1500, 5000, 13000, 33000, 78000, 138000, 198000]);
+    expect(cache.canRecover(-4, -1)).toBe(true);
+    online = true;
+    retryIprNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.get(-4, -1)).toBe('střecha');
+    expect(recovered.mock.calls).toEqual([[-4, -1, 'střecha']]);
+    expect(failed).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('obnova sítě během běžícího pokusu ho po chybě hned zopakuje', async () => {
+    vi.useFakeTimers();
+    let reject!: (error: Error) => void;
+    const load = vi.fn<() => Promise<string>>().mockImplementationOnce(() => new Promise((_, r) => { reject = r; }))
+      .mockResolvedValue('střecha');
+    const cache = new IprTileCache(load, vi.fn(), vi.fn());
+    const first = cache.request(-4, -1);
+    retryIprNow();
+    reject(new IprFetchError('tile.bin', null));
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.get(-4, -1)).toBe('střecha');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('zaměření bez usazení opakuje po dlouhém výpadku nejvýš dvěma čteními naráz', async () => {
+    vi.useFakeTimers();
+    let online = false, active = 0, most = 0;
+    const load = vi.fn(async () => {
+      most = Math.max(most, ++active);
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+      active--;
+      if (!online) throw new IprFetchError('tile.bin', null);
+      return 'plochy';
+    });
+    const all = [1, 2, 3, 4].map(() => loadIprSurvey(load));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(load.mock.calls.length).toBeGreaterThan(12);
+    online = true;
+    most = 0;
+    retryIprNow();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await Promise.all(all)).toEqual(['plochy', 'plochy', 'plochy', 'plochy']);
+    expect(most).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('zaměření skončí s uvolněnou dlaždicí a po návratu se stáhne zrušený katalog znovu', async () => {
+    vi.useFakeTimers();
+    const [catalog, links] = iprCatalogFiles(parts['t_-4_-1.bin']);
+    let online = false;
+    const fetch = vi.fn(async (url: string) => {
+      if (!online) throw new DOMException('Load request cancelled', 'AbortError');
+      return Response.json(url.endsWith(catalog) ? {
+        version: 1, horizontalEpsg: 5514, verticalEpsg: 5705, unitsPerMeter: 10,
+        waterLevelAsl: 185.1, terrainSha256: 'dmr', tiles: [],
+      } : { version: 1, sources: {}, buildings: [] });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const read = buildingIprLoader('/data/', 185.1, 'dmr');
+    const load = () => read(-4, -1, async () => 'osm');
+    let stays = true;
+    const left = loadIprSurvey(load, () => stays);
+    await vi.advanceTimersByTimeAsync(5000);
+    stays = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await left).toBeNull();
+    const before = fetch.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetch).toHaveBeenCalledTimes(before);
+    online = true;
+    await load();
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual([catalog, links].map(file => '/data/ipr-3d/' + file));
   });
 
   it('zpracuje nejvýš dva různé požadavky IPR souběžně', async () => {

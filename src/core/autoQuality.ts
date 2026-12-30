@@ -93,6 +93,10 @@ const SLEEP_GAP_MS = 5000;
 const SLOW_WINDOWS = 2;
 /** kolik rychlých oken (při velké rezervě stačí méně) za sebou ho vrátí; po hned neúspěšném pokusu se čekání zdvojnásobí */
 const CALM_WINDOWS = 30, AMPLE_WINDOWS = 10, BACKOFF_MAX = 16;
+/** tolikrát se vrácený stupeň neudržel, než se další pokus odloží na dlouhou souvislou řadu rychlých oken */
+const RAISE_FAIL_LIMIT = 2;
+/** po dvou neúspěších se stupeň znovu povolí až po tolika souvislých rychlých venkovních oknech; po dalším neúspěchu ×2 */
+const COOLOFF_WINDOWS = 300, COOLOFF_MAX = 1200;
 /** tolik pomalých oken bez dalšího stupně = Auto už samo nestačí */
 const STUCK_WINDOWS = 30;
 /** tolik oken s velkou rezervou bez jediného stupně = stroj zvládá víc */
@@ -138,8 +142,11 @@ export class AutoQuality {
   private slowRun = 0;
   private calm = 0;
   private ample = 0;
+  private cooloffRun = 0;
   private backoff = 1;
   private sinceRaise = Infinity;
+  private lastRaised: number | null = null;
+  private readonly raiseFails = new Map<number, number>();
   private settle = 0;
   private steady = 0;
   private bottom = 0;
@@ -183,24 +190,40 @@ export class AutoQuality {
   reset(): void {
     this.interrupt();
     this.taken.length = 0;
-    this.calm = this.ample = this.bottom = this.free = this.eased = this.capped = this.steady = 0;
+    this.calm = this.ample = this.cooloffRun = this.bottom = this.free = this.eased = this.capped = this.steady = 0;
     this.strain = false;
     // první vteřiny po zapnutí bývají zaseknuté (dostavba scény), neměří se
     this.settle = SETTLE_WINDOWS;
     this.backoff = 1;
     this.sinceRaise = Infinity;
+    this.lastRaised = null;
+    this.raiseFails.clear();
   }
-  /** Přerušení měření ukončí sérii pomalých oken pro ubrání stupně. */
+  /** Změna scény (město / interiér / metro): zahodí rozpracované okno i běžící série, ale drží identitu městského pokusu o vrácení. */
+  sceneChanged(): void {
+    this.hold();
+    this.slow = this.slowRun = this.calm = this.ample = this.cooloffRun = this.capped = this.free = this.bottom = this.eased = this.steady = 0;
+  }
+  /** Přerušení měření ukončí sérii pomalých oken pro ubrání stupně i souvislou čekací sérii `cooloffRun` (pauza, skrytí, probuzení). */
   interrupt(): void {
     this.hold();
-    this.slow = this.slowRun = 0;
+    this.slow = this.slowRun = this.cooloffRun = 0;
   }
 
   /** Načítání a přechody zahodí jen rozdělané okno. */
   hold(): void { this.frames.length = this.busy.length = this.total = 0; }
 
-  /** přidá snímek (doba od minulého a čas procesoru v něm); true = `taken` se změnil */
-  add(ms: number, cpuMs: number, base: GraphicsSettings, deviceRatio = 2): boolean {
+  private effectiveTop(base: GraphicsSettings, deviceRatio: number): number | null {
+    if (!this.taken.length) return null;
+    const shown = autoGraphics(base, this.taken, deviceRatio);
+    for (let k = this.taken.length - 1; k >= 0; k--) {
+      if (!same(autoGraphics(base, this.taken.slice(0, k), deviceRatio), shown)) return this.taken[k];
+    }
+    return null;
+  }
+
+  /** přidá snímek (doba od minulého a čas procesoru v něm); `outdoors` = jen venku ve městě smí zvyšovat a sbírat rezervu; true = `taken` se změnil */
+  add(ms: number, cpuMs: number, base: GraphicsSettings, deviceRatio = 2, outdoors = true): boolean {
     if (ms > SLEEP_GAP_MS) { this.wake(); return false; }
     if (!(ms > 0) || ms > GAP_MS) { this.hold(); return false; }
     this.frames.push(ms);
@@ -208,25 +231,27 @@ export class AutoQuality {
     this.total += ms;
     if (this.total < WINDOW_MS || this.frames.length < MIN_FRAMES) return false;
     const frame = p75(this.frames), cpu = p75(this.busy);
+    const rawMean = this.total / this.frames.length;
     // p75 seřadil snímky, nejdelší je poslední
     const mean = (this.total - this.frames[this.frames.length - 1]) / (this.frames.length - 1);
     // Kolísání kolem 30 FPS tolerujeme, pokud celé okno včetně záseků stíhá.
-    const tolerable = frame <= JITTER_MS && this.total / this.frames.length <= SLOW_MS;
+    const tolerable = frame <= JITTER_MS && rawMean <= SLOW_MS;
     const cost = Math.max(mean, tolerable ? Math.min(frame, SLOW_MS) : frame);
     this.hold();
     if (this.settle > 0) { this.settle--; return false; }
-    this.sinceRaise++;
+    if (outdoors) this.sinceRaise++;
     this.steady++;
     this.eased = cpu < CALM_CPU_MS ? this.eased + 1 : 0;
     if (this.eased >= STRAIN_OFF_WINDOWS) this.strain = false;
     if (cost > SLOW_MS) {
-      this.calm = this.ample = this.free = this.capped = 0;
+      this.calm = this.ample = this.cooloffRun = this.free = this.capped = 0;
       // jediné pomalé okno může být zásek; rozhodují dvě v řadě
       if (++this.slowRun >= SLOW_WINDOWS && cpu > CPU_BOUND_MS) this.strain = true;
       if (++this.slow < SLOW_WINDOWS && frame <= VERY_SLOW_MS) return false;
       const side = cpu > CPU_BOUND_MS ? 'cpu' : 'gpu', before = this.taken.length;
       // vytížený procesor sám rozlišení neubere: snímek musí být zřetelně delší než jeho práce
       const waits = side === 'gpu' || frame - cpu > GPU_WAIT_MS;
+      const added: number[] = [];
       let held = false;
       for (let n = frame > CRAWL_MS ? 3 : frame > VERY_SLOW_MS ? 2 : 1; n > 0; n--) {
         const step = nextStep(base, this.taken, side, deviceRatio, waits);
@@ -235,24 +260,47 @@ export class AutoQuality {
         // jak přijít zpátky. Počká se na druhé, aby pořadí stupňů zůstalo
         if (AUTO_STEPS[step].pixels && this.slowRun < SLOW_WINDOWS) { held = true; break; }
         this.taken.push(step);
+        added.push(step);
       }
       if (this.taken.length === before) { if (!held) this.bottom++; return false; }
       this.bottom = 0;
-      if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
-      this.sinceRaise = Infinity;
+      if (outdoors) {
+        if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
+        if (this.lastRaised !== null && added.includes(this.lastRaised)) {
+          this.raiseFails.set(this.lastRaised, (this.raiseFails.get(this.lastRaised) ?? 0) + 1);
+          this.lastRaised = null;
+        }
+        this.sinceRaise = Infinity;
+      } else if (this.lastRaised !== null && added.includes(this.lastRaised)) {
+        // Interiér městský stupeň vrátil zpět: nepočítá se jako městské selhání.
+        this.lastRaised = null;
+        this.sinceRaise = Infinity;
+      }
       return this.changed();
     }
     this.slow = this.slowRun = this.bottom = 0;
-    this.free = !this.taken.length && cost < AMPLE_MS ? this.free + 1 : 0;
+    if (!outdoors) {
+      this.calm = this.ample = this.cooloffRun = this.free = this.capped = 0;
+      return false;
+    }
+    this.free = !this.taken.length && cost < AMPLE_MS && rawMean < AMPLE_MS ? this.free + 1 : 0;
+    const top = this.effectiveTop(base, deviceRatio);
+    const fails = top !== null ? (this.raiseFails.get(top) ?? 0) : 0;
     let raise: boolean;
-    if (cost >= FAST_MS) {
-      this.calm = this.ample = 0;
-      this.capped = cost >= CAPPED_MS && cpu < CALM_CPU_MS ? this.capped + 1 : 0;
+    if (fails >= RAISE_FAIL_LIMIT) {
+      this.calm = this.ample = this.capped = 0;
+      if (cost < FAST_MS && rawMean < FAST_MS) this.cooloffRun++;
+      else this.cooloffRun = 0;
+      const need = Math.min(COOLOFF_MAX, COOLOFF_WINDOWS * 2 ** (fails - RAISE_FAIL_LIMIT));
+      raise = this.cooloffRun >= need;
+    } else if (cost >= FAST_MS) {
+      this.calm = this.ample = this.cooloffRun = 0;
+      this.capped = cost >= CAPPED_MS && rawMean <= SLOW_MS && cpu < CALM_CPU_MS ? this.capped + 1 : 0;
       raise = this.capped >= CAPPED_WINDOWS * this.backoff;
     } else {
-      this.capped = 0;
-      this.calm++;
-      this.ample = cost < AMPLE_MS ? this.ample + 1 : 0;
+      this.capped = this.cooloffRun = 0;
+      this.calm = rawMean < FAST_MS ? this.calm + 1 : 0;
+      this.ample = cost < AMPLE_MS && rawMean < AMPLE_MS ? this.ample + 1 : 0;
       const patience = this.backoff * (AUTO_STEPS[this.taken[this.taken.length - 1]]?.sticky ? STICKY_PATIENCE : 1);
       raise = this.calm >= CALM_WINDOWS * patience || this.ample >= AMPLE_WINDOWS * patience;
     }
@@ -260,13 +308,15 @@ export class AutoQuality {
     this.sinceRaise = 0;
     // stupně, které s nynějším základem nic nedělají (po změně předvolby), se vrací naráz s prvním účinným
     const shown = autoGraphics(base, this.taken, deviceRatio);
-    do this.taken.pop(); while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), shown));
+    let raisedStep: number | null = null;
+    do raisedStep = this.taken.pop()!; while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), shown));
     while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), autoGraphics(base, this.taken.slice(0, -1), deviceRatio))) this.taken.pop();
+    this.lastRaised = raisedStep;
     return this.changed();
   }
 
   private changed(): true {
-    this.slow = this.calm = this.ample = this.capped = this.steady = 0;
+    this.slow = this.calm = this.ample = this.cooloffRun = this.capped = this.steady = 0;
     this.settle = SETTLE_WINDOWS;
     return true;
   }

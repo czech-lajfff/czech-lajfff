@@ -66,8 +66,8 @@ export function inspectLateCss(root = process.cwd()) {
   const modules = declaration.initializer.elements.map(node => {
     if (!ts.isStringLiteralLike(node)) throw new Error('Neznámá položka lateModules');
     const name = node.text;
-    // Vite plugin vrací pouze export z JSON, bez závislostí (parkingZonesSplitPlugin).
-    if (name === 'parking-zones') return { name, css: [] };
+    // Virtuální datové moduly Vite skládá výhradně z JSON a slovníků.
+    if (name === 'parking-zones' || name === '\0i18n-cs' || name === '\0i18n-en') return { name, css: [] };
     const file = name.startsWith('/@') ? resolve(root, 'node_modules', name.slice(1))
       : name.startsWith('/') ? resolve(root, 'src', name.slice(1)) : resolve(root, 'src/data', name);
     if (!existsSync(file)) throw new Error(`Modul z lateModules nenalezen: ${relative(root, file)}`);

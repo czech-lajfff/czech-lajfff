@@ -124,6 +124,35 @@ export const houseEdges = (houses: Iterable<{ p: ArrayLike<number> }>, inRiver: 
     return [{ p: [...Array.from(p), p[0], p[1]], w: -2 * (KERB + UNDER_WALL) }];
   });
 
+// Libeňské cesty rovnoběžné s břehem, u kterých šikmý roh lemu
+// ustupoval i před terénem mimo chodník. Ostatní břehy mají původní ořez.
+const LIBEN_BANK_PATHS = new Set([814008600, 767683129, 713301802]);
+type ShoreLimits = [number, number];
+const SHORE_SIDES = [[0, 6], [2, 4]] as const;
+
+/** U šikmého rohu protni oba paprsky návodní hranou přilehlého chodníku.
+ * Polorovina platí jen uvnitř jedné úsečky, na koncích a u křížení
+ * použije trim původní ořez. */
+function libenCornerLimits(q: number[], ax: number, az: number, dx: number, dz: number, edge: number): ShoreLimits | undefined {
+  const ex = q[2] - q[0], ez = q[3] - q[1], length = Math.hypot(ex, ez);
+  const u = (x: number, z: number) => (x * ex + z * ez) / length;
+  if (Math.max(Math.abs(u(q[6] - q[0], q[7] - q[1])), Math.abs(u(q[4] - q[2], q[5] - q[3]))) < 0.75) return;
+  const span = Math.hypot(dx, dz);
+  if (!span) return;
+  const offset = (j: number) => (dx * (q[j + 1] - az) - dz * (q[j] - ax)) / span;
+  const side = Math.sign(offset(0));
+  for (const j of [0, 2, 4, 6]) {
+    const s = ((q[j] - ax) * dx + (q[j + 1] - az) * dz) / span;
+    if (s < 0 || s > span || (j < 4 && side * offset(j) < edge)) return;
+  }
+  const limits: ShoreLimits = [Infinity, Infinity];
+  for (const [i, [a, b]] of SHORE_SIDES.entries()) {
+    const inner = side * offset(a), outer = side * offset(b);
+    if (outer < edge) limits[i] = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]) * (inner - edge) / (inner - outer);
+  }
+  return limits;
+}
+
 /** strana buňky a okraj, o který díl zasahuje do sousedních (nejširší cesta), stačí tak jediný dotaz na bod (m) */
 const CELL = 16, MARGIN = 8;
 
@@ -132,7 +161,7 @@ const CELL = 16, MARGIN = 8;
  * cesty zná hra až s dlaždicí, teprve pak se tam lem zkrátí (`trim`).
  */
 export class ShoreWater {
-  private readonly parts: { q: number[]; pool: number; source?: number[]; limit?: number }[] = [];
+  private readonly parts: { q: number[]; pool: number; source?: number[]; limits?: ShoreLimits }[] = [];
   private readonly cells = new Map<number, number[]>();
   private key(x: number, z: number): number { return (Math.floor(x / CELL) + 32768) * 65536 + Math.floor(z / CELL) + 32768; }
 
@@ -163,7 +192,7 @@ export class ShoreWater {
   /** Zkrátí lem před cestami, které leží na terénu pod hladinou; vrátí čísla změněných dílů. */
   trim(ways: Iterable<ShoreWay>, floorAt: (x: number, z: number) => number, levels: ArrayLike<number>,
     keepAt?: (x: number, z: number) => boolean, stairDeckAt?: (x: number, z: number, id: number) => number | null): number[] {
-    const limits = new Map<number, number>();
+    const limits = new Map<number, ShoreLimits>();
     for (const { p, w, id: wayId, t } of ways) {
       const r = w / 2 + KERB;
       for (let i = 0; i + 3 < p.length; i += 2) {
@@ -197,19 +226,26 @@ export class ShoreWater {
             if (floor >= level && floorAt(x - nx * (d - edge), z - nz * (d - edge)) >= level) continue;
             // hluboko pod hladinou by po cestě zbyla suchá jáma se stěnou vody; tam voda cestu zakryje (dům ne)
             if (w > 0 && floor < level - SUNK) continue;
-            limits.set(id, Math.min(limits.get(id) ?? Infinity, edge));
+            const legacy: ShoreLimits = [edge, edge];
+            const next = wayId !== undefined && LIBEN_BANK_PATHS.has(wayId)
+              ? libenCornerLimits(q, p[i], p[i + 1], dx, dz, r) ?? legacy : legacy;
+            const prev = limits.get(id);
+            limits.set(id, prev ? [Math.min(prev[0], next[0]), Math.min(prev[1], next[1])] : next);
           }
         }
       }
     }
     const changed: number[] = [];
-    for (const [id, limit] of limits) {
+    for (const [id, requested] of limits) {
       const part = this.parts[id], q = part.source ?? part.q;
-      if (limit >= (part.limit ?? Infinity)) continue;
+      const prev = part.limits ?? [Infinity, Infinity];
+      if (requested[0] >= prev[0] && requested[1] >= prev[1]) continue;
       // Široký lem před Křižovnickým náměstím přechází přes celou zeď. Všechny čtyři rohy leží mimo její pás.
       if (keepAt?.((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4)) continue;
       let cut = false;
-      for (const [a, b] of [[0, 6], [2, 4]]) {
+      for (const [i, [a, b]] of SHORE_SIDES.entries()) {
+        const limit = requested[i];
+        if (limit >= prev[i]) continue;
         const wide = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]);
         if (wide <= limit + 1e-6) continue;
         part.source ??= q.slice();
@@ -218,7 +254,7 @@ export class ShoreWater {
         cut = true;
       }
       if (cut) {
-        part.limit = limit;
+        part.limits = [Math.min(prev[0], requested[0]), Math.min(prev[1], requested[1])];
         changed.push(id);
       }
     }

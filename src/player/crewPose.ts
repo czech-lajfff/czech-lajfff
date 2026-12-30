@@ -146,7 +146,7 @@ export function workPose(d: AvatarDims, state: WorkState, work: WorkPose | null,
           continue;
         }
         // holeň leží na zemi, chodidlo stojí na špičce
-        const toe = 1.15, ankle = d.ankleY * Math.cos(toe) + d.ballZ * Math.sin(toe) + 0.047 * h, s = Math.PI / 2 + Math.asin(Math.min(0.6, (ankle - knee) / shin));
+        const toe = 1.15, ankle = d.ankleY * Math.cos(toe) + d.ballZ * Math.sin(toe) + 0.051 * h, s = Math.PI / 2 + Math.asin(Math.min(0.6, (ankle - knee) / shin));
         r[T] = a - p; r[T + 1] = side ? -0.07 : 0.07;
         r[T + 3] = s - a; r[T + 6] = toe - s;
       }

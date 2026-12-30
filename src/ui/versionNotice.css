@@ -67,3 +67,87 @@ body.touch #hud > #version-update { bottom: max(8rem, 160px); }
 }
 .pause-panel > #version-update { grid-column: 1 / -1; margin-block: 4px; }
 .pause-panel .version-notice button.primary { margin-bottom: 0; }
+@media (max-width: 480px) and (501px <= height < 601px) and (orientation: portrait) {
+  body.touch #hud > #version-update {
+    --version-fit: 1;
+    container-type: normal;
+  }
+  body.touch #hud > #version-update > .version-notice {
+    max-height: none;
+    overflow: visible;
+  }
+  body.touch #hud > #version-update .version-notice button { flex: 1 1 auto; }
+  body.touch #hud:has(#hud-place:not([hidden])) > #version-update {
+    top: max(calc(var(--notify-top) + var(--version-notify-h, 0px)), calc(96px + var(--map) + 26px));
+  }
+}
+@media (601px <= width <= 700px) and (501px <= height < 601px) {
+  body.touch #hud:has(#hud-place:not([hidden])) > #version-update {
+    left: 168px;
+    right: calc(var(--edge) + var(--map) + 10px);
+    width: auto;
+  }
+  body.touch #hud[data-mode="foot"]:has(> #hud-top-right > #hud-mission:not([hidden], :empty)):has(> #hud-notify > .notify):where(:has(> #hud-prompt.show):not(:has(> #hud-prompt .prompt-note))) > #version-update {
+    /* Oznámení pod cílem a nabídkou E/F určuje i horní hranu výzvy. */
+    --version-right: max(232px, var(--edge) + var(--map) + 10px);
+    top: calc(var(--goal-top) + var(--goal-h, 0px) + var(--notify-h, 0px));
+    right: var(--version-right);
+    bottom: var(--edge);
+    width: min(23rem, 100% - 164px - var(--version-right));
+  }
+  body.touch #hud[data-mode="foot"]:has(> #hud-top-right > #hud-mission:not([hidden], :empty)):has(> #hud-notify > .notify):where(:has(> #hud-prompt.show):not(:has(> #hud-prompt .prompt-note))) > #version-update > .version-notice {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 389px) and (height < 501px) and (orientation: portrait) {
+  body.touch #hud > #version-update {
+    --version-fit: 1;
+    inset: calc(112px + var(--prompt-h, 0px) + var(--notify-h, 0px)) auto 166px var(--edge);
+    width: min(156px, calc(50% - var(--edge)));
+  }
+}
+@media (max-width: 389px) and (height < 501px) and (orientation: portrait),
+       (max-width: 480px) and (501px <= height < 601px) and (orientation: portrait) {
+  body.touch #hud > #version-update:not([data-fit="full"], [data-fit="compact"]) > .version-notice {
+    visibility: hidden;
+  }
+  body.touch #hud > #version-update:is([data-fit="compact"], [data-fit="hidden"]) .version-notice-description {
+    display: none;
+  }
+}
+@media (width > 600px) and (375px <= height <= 500px) and (orientation: landscape) {
+  body.touch #hud > #version-update {
+    /* Vlevo od minimapy i tří tlačítek vpravo, s místem pro páčku na levé straně. */
+    --version-right: max(232px, var(--edge) + var(--map) + 10px);
+    top: max(max(112px, 64px + var(--prompt-h, 0px)) + var(--notify-h, 0px), var(--version-goal-bottom, 0px));
+    right: var(--version-right);
+    bottom: var(--edge);
+    width: min(23rem, 100% - 164px - var(--version-right));
+  }
+  body.touch #hud:where(:has(> #hud-top-right > #hud-mission:not([hidden], :empty))) > #version-update {
+    --version-goal-bottom: calc(var(--goal-top) + var(--goal-h, 0px));
+  }
+  body.touch #hud > #version-update > .version-notice {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}
+@media (width > 600px) and (375px <= height < 601px) and (orientation: landscape) {
+  /* Stav načítání se s výzvou přesune do pruhu pod páčkou. */
+  body.touch #hud[data-mode="foot"]:not(.hidden):has(> #version-update > .version-notice) ~ #stream-status {
+    left: 12px;
+    bottom: 8px;
+    transform: none;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 142px;
+    padding: 4px 8px;
+    font-size: min(1rem, 14px);
+    line-height: 1.2;
+  }
+}
+/* Na nejnižší obrazovce je akce dostupná v pauze. */
+@media (max-height: 374px) and (orientation: landscape) {
+  body.touch #hud > #version-update { display: none; }
+}

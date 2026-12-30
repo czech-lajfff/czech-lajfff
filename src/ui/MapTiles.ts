@@ -1,4 +1,5 @@
 import { retryDelay } from '../world/tileRetry';
+import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import { levelFor, MAX_LEVEL, parentTile, tileKey, tileMetres, tilesIn, TILE_PX, type MapRect, type TileId } from './mapGrid';
 import type { MapTheme } from './mapStyle';
 import type { MapReply, MapRequest } from './mapWorker';
@@ -42,6 +43,7 @@ export class MapTiles {
   }
   private send(m: MapRequest): void { this.worker?.postMessage(m); }
   private fail(): void {
+    reportWorkerAssetFailure('map');
     this.worker?.terminate();
     this.worker = null;
     this.ready = false;

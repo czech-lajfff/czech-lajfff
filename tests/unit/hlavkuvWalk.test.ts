@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { Raycaster, Vector3 } from 'three';
 import { layoutLamps } from '../../src/city/lampLayout';
 import { Polyline } from '../../src/core/util';
 import { EDGE } from '../../src/data/roadCodec.mjs';
@@ -229,6 +230,67 @@ it('sjezd 40706224 je souvislý pro pěší i kola auta po 20 cm v obou směrech
       y = g.y;
     }
   }
+});
+
+it('dojezd 40706224 na 628818164 nemá přes šířku vozovky výškový schod', () => {
+  const approach = tile.roads.find(r => r.id === 40706224)!;
+  const street = tile.roads.find(r => r.id === 628818164)!;
+  const line = new Polyline([...approach.p, ...street.p.slice(2)]);
+  const join = new Polyline(Array.from(approach.p)).length;
+  for (const dir of [-1, 1]) for (const off of [0, -1.75, 1.75, 3]) {
+    let y: number | undefined, max = 0;
+    for (let i = 0; i <= 160; i++) {
+      const [x, z, heading] = line.sample(join + dir * (i * 0.1 - 8));
+      const next = collision.groundAt(x - off * Math.cos(heading), z + off * Math.sin(heading),
+        y === undefined ? Infinity : y + 0.3).y;
+      if (y !== undefined) max = Math.max(max, Math.abs(next - y));
+      y = next;
+    }
+    expect(max, `směr ${dir}, stopa ${off} m`).toBeLessThanOrEqual(0.10);
+  }
+});
+
+it('poslední pole 40706224 má kolizi pod nakresleným asfaltem nejvýš o 5 cm', () => {
+  const way = tile.roads.find(r => r.id === 40706224)!;
+  const line = new Polyline(Array.from(way.p));
+  const last = way.p.length - 4;
+  const length = Math.hypot(way.p[last + 2] - way.p[last], way.p[last + 3] - way.p[last + 1]);
+  const down = new Vector3(0, -1, 0);
+  const ray = new Raycaster();
+  collision.bridges.group.updateMatrixWorld(true);
+  for (const distance of [0.2, 1, 4, 8, length - 0.05]) for (const off of [0, -1.75, 1.75, -3, 3]) {
+    const [x, z, h] = line.sample(line.length - distance);
+    const px = x - off * Math.cos(h), pz = z + off * Math.sin(h);
+    const y = collision.bridges.roadwayAt(px, pz, 0);
+    expect(y).toBeDefined();
+    ray.set(new Vector3(px, y! + 0.15, pz), down);
+    const hit = ray.intersectObject(collision.bridges.group, true)[0];
+    expect(hit, `před koncem ${distance} m, stopa ${off} m`).toBeDefined();
+    expect(Math.abs(hit.point.y - y!), `před koncem ${distance} m, stopa ${off} m, asfalt ${hit.point.y}, opora ${y}`).toBeLessThanOrEqual(0.05);
+  }
+  for (const off of [0, -1.75, 1.75, -3, 3]) {
+    const sample = (s: number) => {
+      const [x, z, h] = line.sample(s);
+      return collision.groundAt(x - off * Math.cos(h), z + off * Math.sin(h)).y;
+    };
+    const station = line.length - length;
+    expect(Math.abs(sample(station - 0.05) - sample(station + 0.05)),
+      `horní šev, stopa ${off} m`).toBeLessThanOrEqual(0.05);
+  }
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    const [x, z, h] = line.sample(line.length - length * (1 - fraction));
+    const off = way.w / 2 - 0.25, px = x - off * Math.cos(h), pz = z + off * Math.sin(h);
+    const y = collision.bridges.roadwayAt(px, pz, 0)!;
+    ray.set(new Vector3(px, 10, pz), down);
+    const hit = ray.intersectObject(collision.bridges.group, true)[0];
+    expect(Math.abs(hit.point.y - y - 1.04), `výška parapetu v ${fraction} pole`).toBeLessThanOrEqual(0.05);
+  }
+  const [x, z, h] = line.sample(line.length - 0.2);
+  const nx = Math.cos(h), nz = -Math.sin(h), edge = way.w / 2;
+  const y = collision.bridges.roadwayAt(x - nx * (edge - .01), z - nz * (edge - .01), 0)!;
+  ray.set(new Vector3(x - nx * (edge + .08), y - .06, z - nz * (edge + .08)), new Vector3(nx, 0, nz));
+  const side = ray.intersectObject(collision.bridges.group, true)[0];
+  expect(side?.distance).toBeCloseTo(.08, 2);
 });
 
 it.each([[233309744, 1, 0], [233309744, -1, 0], [144074224, 1, 0], [144074224, -1, 0], [233309743, 1, 0], [233309743, -1, 0], [233309743, -1, 1.5]])('cesta %i u sjezdu je průchozí bez skoků ve směru %i od %f m', (id, dir, start) => {

@@ -221,11 +221,27 @@ for (const { tx, tz, selection } of tiles.values()) {
     if (id === 30249558 || id === 30092185) prior.orielEdge = active.orielEdge = id === 30249558 ? 0 : 5;
     const trim = g => Array.from(g.index.slice(g.detail.start), v =>
       [g.position, g.normal, g.color].flatMap(a => [...a.slice(3*v, 3*v+3)]));
-    const current = geometry(active);
-    const before = trim(geometry(prior)), after = trim(current);
+    const current = geometry(active), fallback = geometry(prior);
+    const before = trim(fallback), after = trim(current);
     expect(prior.flatTop).toBe(false);
     expect(prior.ledges).toHaveLength(9 * count);
     expect(active.ledges).toEqual(prior.ledges);
+    if (id === 173673110) {
+      // Paprsek z Celetné do světlého čela staré boční římsy pod hlavní římsou.
+      const eye = new Vector3(324, 9.738, 37);
+      const target = new Vector3(333.116, 17.878, 22.554);
+      const ray = new Ray(eye, target.clone().sub(eye).normalize());
+      const far = eye.distanceTo(target) + 0.15;
+      for (const g of [fallback, current]) {
+        const vertex = i => new Vector3().fromArray(g.position, 3 * g.index[i]);
+        const hits = [];
+        for (let i = g.detail.start; i < g.index.length; i += 3) {
+          const hit = ray.intersectTriangle(vertex(i), vertex(i + 1), vertex(i + 2), true, new Vector3());
+          if (hit && eye.distanceTo(hit) < far) hits.push(hit.toArray());
+        }
+        expect(hits).toEqual([]);
+      }
+    }
     if (id === 140575) {
       // Žádná opora původní římsy nesmí vést přes okna nového průčelí.
       const p = house.rec.p;

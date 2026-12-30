@@ -12,11 +12,12 @@ import { EDGE, NODE, WAY, ROAD_CLASSES, type RoadGraphData } from '../data/roadC
 import type { Crossing } from './crossings';
 import type { SignalStop } from './signals';
 import type { Spot, TramClearance } from '../transit/tramClearance';
+import type { Collision } from '../world/Collision';
 
 export const SIGN_KINDS = ['crossing', 'giveWay', 'stop', 'mainRoad', 'oneWay', 'noEntry', 'pedSignal'] as const;
 export type SignKind = typeof SIGN_KINDS[number];
 
-export interface SignPlace { kind: SignKind; x: number; z: number; h: number }
+export interface SignPlace { kind: SignKind; x: number; z: number; h: number; crossing?: Crossing }
 
 /** co pravidla potřebují ze silničního grafu (RoadGraph to splňuje) */
 export interface SignGraph {
@@ -122,6 +123,29 @@ export function edgeDist(d: RoadGraphData, e: number, x: number, z: number): num
 
 /** leží hrana na mostě? */
 export const onBridge = (d: RoadGraphData, e: number): boolean => (d.edges.flags[e] & EDGE.BRIDGE) !== 0;
+
+/** Nejprve vyber patro přechodu, pak podpěru pod odsunutým sloupkem. */
+export function pedSignalHeight(d: RoadGraphData, c: Crossing, p: Spot,
+  collision: Pick<Collision, 'streetAt' | 'standAt'> & { bridges: Pick<Collision['bridges'], 'deckAt' | 'roadDeckAt'> }, base: number): number {
+  const { bridges } = collision;
+  const ways = c.edges.filter(edge => onBridge(d, edge)).map(edge => d.ways.id[d.edges.way[edge]]);
+  let level: number | null = null;
+  for (const id of ways) {
+    const height = bridges.roadDeckAt(c.x, c.z, id);
+    if (height === null) continue;
+    level = height;
+    break;
+  }
+  // Společná deska nebo nájezd může být širší než OSM úsek mostu. Přechod
+  // bez mostního úseku uznej jen tam, kde ulice na desku přímo navazuje.
+  if (level === null) {
+    const street = collision.streetAt(c.x, c.z);
+    if (street.bridge && (ways.length || street.y <= collision.standAt(c.x, c.z) + 1)) level = street.y;
+  }
+  if (level === null) return base;
+  const post = bridges.deckAt(p.x, p.z, level + 1.25);
+  return post !== null && post >= level - 1.25 ? Math.max(base, post) : base;
+}
 
 /** sloupek semaforu pro auta: vpravo za stopčárou */
 export function signalPole(s: SignalStop, fit: SignFit = ANYWHERE, bridge?: boolean): Spot | null {
@@ -230,7 +254,7 @@ export function placeSigns(g: SignGraph, nodes: Iterable<number>, crossings: rea
   // ---- přechody ----
   for (const c of crossings) {
     if (!crossingSigned(d, c)) continue;
-    if (c.ctrl >= 0) { for (const p of pedSignalPoses(c, fit, onBridge(d, c.edges[0]))) out.push({ kind: 'pedSignal', ...p }); continue; }
+    if (c.ctrl >= 0) { for (const p of pedSignalPoses(c, fit, onBridge(d, c.edges[0]))) out.push({ kind: 'pedSignal', ...p, crossing: c }); continue; }
     const a = kerbDist(c);
     for (const k of [0, 1] as const) {
       const sg = k === 0 ? -1 : 1;

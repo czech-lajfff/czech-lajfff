@@ -16,6 +16,7 @@ const dictLoaderPath = resolve(rootDir, 'src/i18n/dictLoader.ts').replaceAll('\\
 const parkingZonesLoaderPath = resolve(rootDir, 'src/vehicles/parkingZonesLoader.ts').replaceAll('\\', '/');
 const tramSupportsLoaderPath = resolve(rootDir, 'src/transit/tramSupportsLoader.ts').replaceAll('\\', '/');
 const tramSupportsJsonPath = resolve(rootDir, 'src/transit/tramSupports.json').replaceAll('\\', '/');
+const idleFetchPath = resolve(rootDir, 'src/data/idleFetch.ts').replaceAll('\\', '/');
 const iprRegistryPath = resolve(rootDir, 'src/data/iprBuildingTiles.json').replaceAll('\\', '/');
 const terrainZlibBrowser = fileURLToPath(new URL('./src/data/terrainZlibBrowser.mjs', import.meta.url));
 
@@ -43,7 +44,6 @@ const lateModules = [
   '/city/ultra/streetDetail.ts',
   '/city/ultra/ultraTextures.ts',
   '/drone/DroneMode.ts',
-  '/ui/VersionNotice.ts',
   '/interiors/missionRooms.ts',
   '/city/chatTexts.ts',
   '/interiors/ultra/ultraRoom.ts',
@@ -83,6 +83,8 @@ const lateModules = [
   // stejně jako u pozdních modulů výše dostane druhý pokus s čerstvou adresou.
   'marathonRoute.json',
   'parking-zones',
+  '\0i18n-cs',
+  '\0i18n-en',
   '/@dimforge/rapier3d-compat/dist/rapier.mjs',
 ];
 
@@ -228,7 +230,7 @@ function iprRegistryPackPlugin(): Plugin {
 }
 
 /** Vyjme 4,1 MB base64 WASM z @dimforge/rapier3d-compat do samostatného .wasm assetu
- * (WebAssembly.instantiateStreaming bez JS parsování a base64 dekódování na hlavním vlákně). */
+ * (bez parsování a base64 dekódování na hlavním vlákně). Čekání bez dat zruší síťový požadavek. */
 function rapierWasmExternalPlugin(): Plugin {
   let wasmRefId: string | null = null;
   return {
@@ -254,8 +256,10 @@ function rapierWasmExternalPlugin(): Plugin {
           source: wasmBytes,
         });
       }
-      const replaced = code.slice(0, match.index)
-        + `import.meta.ROLLUP_FILE_URL_${wasmRefId}`
+      // Volání Rapieru je v generátoru řízeném jeho async zavaděčem.
+      const replaced = `import { requireIdleBytes as __rapierWasm } from ${JSON.stringify(idleFetchPath)};\n`
+        + code.slice(0, match.index)
+        + `(yield __rapierWasm(import.meta.ROLLUP_FILE_URL_${wasmRefId}, { idleMs: 10000, label: "Rapier WASM" }))`
         + code.slice(match.index + match[0].length);
       return { code: replaced, map: null };
     },
@@ -320,11 +324,11 @@ function tramSupportsPackPlugin(): Plugin {
       return {
         code: [
           'import { unpackTramSupports } from "./tramSupportsPack";',
+          'import { requireIdleBytes } from "../data/idleFetch";',
           'export const initialTramSupports = null;',
           'export async function loadTramSupports() {',
-          `  const res = await fetch(import.meta.ROLLUP_FILE_URL_${assetRefId});`,
-          '  if (!res.ok) throw new Error("tramSupports: HTTP " + res.status);',
-          '  return unpackTramSupports(new Uint8Array(await res.arrayBuffer()));',
+          `  const bytes = await requireIdleBytes(import.meta.ROLLUP_FILE_URL_${assetRefId}, { idleMs: 10000, label: "tramSupports" });`,
+          '  return unpackTramSupports(new Uint8Array(bytes));',
           '}',
         ].join('\n'),
         map: null,

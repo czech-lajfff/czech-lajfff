@@ -157,8 +157,8 @@ function sidePoly(t: Tris, pts: readonly ZY[], hw: (y: number) => number, eps = 
 const zyRect = (t: Tris, z0: number, z1: number, y0: number, y1: number, hw: number, eps: number): void => sidePoly(t, [[z0, y0], [z1, y0], [z1, y1], [z0, y1]], () => hw, eps);
 
 /** obdélník na svislém čele (s = 1) nebo zádi (s = −1) v rovině z = s·(half + EPS) */
-function endRect(t: Tris, s: number, half: number, x0: number, x1: number, y0: number, y1: number): void {
-  const z = s * (half + EPS);
+function endRect(t: Tris, s: number, half: number, x0: number, x1: number, y0: number, y1: number, eps = EPS): void {
+  const z = s * (half + eps);
   t.poly([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, s]);
 }
 
@@ -229,14 +229,15 @@ export function wheelSpots(spec: CarSpec): [number, number][] {
  * Geometrie karoserie (position, normal, color). `paint` = barva laku (u provozu PAINT_KEY pro masku aPaint),
  * taxi a IZS mají barevnost pevnou. `wheels`: kola jako součást geometrie (dávka aut, zaparkovaná auta);
  * hráčovo auto má kola zvlášť (otáčení a natočení). `wheelLod` 0 při `lod` 1: hrubá karoserie s koly o 12 dílech a diskem.
+ * `shaped` (#1778): u osobních aut a dodávky v LOD0 navíc spodní lišty nárazníků, prahy a kliky.
  */
-export function carBodyGeometry(spec: CarSpec, lod: 0 | 1, paint: string, wheels = true, condition: CarCondition = 'intact', wheelLod = lod, open = false): THREE.BufferGeometry {
+export function carBodyGeometry(spec: CarSpec, lod: 0 | 1, paint: string, wheels = true, condition: CarCondition = 'intact', wheelLod = lod, open = false, shaped = false): THREE.BufferGeometry {
   const g = new ColorGeo();
   const color = spec.body === 'taxi' ? TAXI_COLOR : spec.body in EMERGENCY_LIVERY ? EMERGENCY_LIVERY[spec.body as keyof typeof EMERGENCY_LIVERY].body
     : spec.body === 'wasteTruck' ? WASTE_LIVERY.body : paint;
   if (spec.body === 'fire') fireBody(g, spec, lod, color, condition, open);
   else if (spec.body === 'wasteTruck') wasteTruckBody(g, spec, lod, color);
-  else carBody(g, spec, lod, color, condition);
+  else carBody(g, spec, lod, color, condition, shaped);
   const geometry = wheels ? appendBatchWheels(g, wheelLod, spec.wheelRadius,
     wheelSpots(spec).map(([x, z]) => [x, z, spec.wheelWidth]), spec.wheelRadius, spec.wheelSegments) : g.build();
   if (condition === 'burnt') scorchPaint(geometry, new THREE.Color(color));
@@ -328,8 +329,18 @@ function cutPane(face: readonly P2[], pane: readonly P2[]): P2[][] | null {
   return best;
 }
 
+/** kolik trojúhelníků rozdělí jeden krok */
+const SPLIT_STEP = 150;
+
 /** Oddělí okna i plochy karoserie bezprostředně za nimi; zachová všechny atributy včetně aLamp. */
 export function splitCarGlass(source: THREE.BufferGeometry): { body: THREE.BufferGeometry; glass: THREE.BufferGeometry } {
+  const steps = splitCarGlassSteps(source);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+/** Totéž po částech: za běhu hry se výpočet rozloží do snímků. */
+export function* splitCarGlassSteps(source: THREE.BufferGeometry): Generator<void, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry }> {
   const index = source.index, color = source.getAttribute('color');
   if (!color) throw new Error('Karoserie nemá barevné vrcholy');
   const keepBehindGlass = source.userData.keepBehindGlass as number[] | undefined;
@@ -384,7 +395,9 @@ export function splitCarGlass(source: THREE.BufferGeometry): { body: THREE.Buffe
     return false;
   };
   const cut = source.userData.cutWindows ? cutWindows() : null;
+  yield;
   for (let i = 0; i < count; i += 3) {
+    if (i && i % (3 * SPLIT_STEP) === 0) yield;
     const ids = [vertexAt(i), vertexAt(i + 1), vertexAt(i + 2)];
     const isGlass = ids.every(id => color.getX(id) < 0);
     if (cut?.has(i)) {
@@ -517,7 +530,7 @@ export function engineAnchor(spec: CarSpec): { x: number; y: number; z: number }
   };
 }
 
-function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, condition: CarCondition): void {
+function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, condition: CarCondition, shaped = false): void {
   const s = spec.shape, half = spec.length / 2, hw = spec.width / 2, b = spec.body;
   const van = b === 'responseVan' || b === 'van' || b === 'ambulance', sedan = b === 'sedan' || b === 'taxi';
   const zW = half - s.hood, zT = zW - s.screen;
@@ -612,8 +625,10 @@ function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditio
   endPair(tails, -1, half, tx, lod ? 0.3 : 0.28, ty - 0.07, ty + 0.07);
   if (!lod) {
     endRect(trim, 1, half, -(hx - 0.2), hx - 0.2, hy - 0.16, hy - 0.03);
-    endRect(white, 1, half, -0.26, 0.26, s.sill + 0.19, s.sill + 0.3);
-    endRect(white, -1, half, -0.26, 0.26, Math.max(s.sill + 0.19, ty - 0.33), Math.max(s.sill + 0.3, ty - 0.22));
+    // upravený tvar má značku kousek před maskou, ve stejné rovině se plochy prokreslovaly přes sebe
+    const plate = shaped && !(b in EMERGENCY_LIVERY) ? 3 * EPS : EPS;
+    endRect(white, 1, half, -0.26, 0.26, s.sill + 0.19, s.sill + 0.3, plate);
+    endRect(white, -1, half, -0.26, 0.26, Math.max(s.sill + 0.19, ty - 0.33), Math.max(s.sill + 0.3, ty - 0.22), plate);
     // podběhy kol, zrcátka
     for (const z of [spec.axleZ, -spec.axleZ]) {
       arch(trim, z, spec.wheelRadius, s.sill, hw);
@@ -624,7 +639,11 @@ function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditio
 
   // doplňky podle karoserie
   const stripe = new Tris(), stripe2 = new Tris();
-  if (b === 'suv' && !lod) sidePoly(trim, [[-half + 0.12, s.sill], [half - 0.12, s.sill], [half - 0.12, s.sill + 0.14], [-half + 0.12, s.sill + 0.14]], () => hw);
+  if (b === 'suv' && !lod) {
+    // upravený tvar práh končí u kol, na zvednutých koncích karoserie trčel do vzduchu
+    const end = shaped ? spec.axleZ - spec.wheelRadius - 0.11 : half - 0.12;
+    sidePoly(trim, [[-end, s.sill], [end, s.sill], [end, s.sill + 0.14], [-end, s.sill + 0.14]], () => hw);
+  }
   if ((b === 'estate' || b === 'suv' || b === 'police') && !lod) for (const k of [-1, 1]) g.box(0.05, 0.05, (zT - zRt) * 0.9, k * (hwG1 - 0.12), roof + 0.04, (zT + zRt) / 2, TRIM);
   if (b === 'taxi') g.box(0.6, 0.18, 0.26, 0, roof + 0.09, (zT + zRt) / 2, TAXI_SIGN);
   if (b === 'police' || b === 'responseVan') {
@@ -646,6 +665,15 @@ function carBody(g: ColorGeo, spec: CarSpec, lod: 0 | 1, color: string, conditio
     }
     if (!lod) g.box(1.5, 0.1, 0.3, 0, s.roof + 0.05, spec.beacon!.z, LIGHTBAR);
     stripe.into(g, EMERGENCY_LIVERY.ambulance.stripe);
+  }
+  if (shaped && !lod && !(b in EMERGENCY_LIVERY)) {
+    // spodní lišta nárazníků pod značkou (4 trojúhelníky), prahy (4) a kliky dveří (4 na každé)
+    for (const end of [1, -1]) endRect(trim, end, half, -(hw - 0.16), hw - 0.16, s.sill + 0.115, s.sill + 0.185);
+    const reach = spec.wheelRadius + 0.11;
+    if (b !== 'suv') zyRect(trim, -spec.axleZ + reach, spec.axleZ - reach, s.sill + 0.1, s.sill + 0.19, hw, EPS);
+    const near = b === 'coupe' ? 0.36 : 0.45, seam = zf(s.belt + 0.04) * near + zr(s.belt + 0.04) * (1 - near);
+    const doors = van || b === 'coupe' ? [van ? zW - 1 : seam + 0.07] : [seam + 0.07, seam - 0.62];
+    for (const z of doors) zyRect(trim, z, z + 0.15, s.belt - 0.14, s.belt - 0.1, hw, 2 * EPS);
   }
   glass.into(g, GLASS, true); trim.into(g, TRIM);
   lamps.into(g, condition === 'burnt' ? BURNT_HEAD : HEAD);

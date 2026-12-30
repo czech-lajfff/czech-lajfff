@@ -72,7 +72,7 @@ import { fitIprRoof, fitRidgeRoofs, iprCollisionTop, iprSurveyTop } from './iprR
 import { iprLodAdditions, lodBuildingIds } from './iprLodAdditions';
 import { MARKET_STEP, validMarket, JOSEFOV_STEP, JOSEFOV_BLOCK, NERUDOVA_COURT, courtFootprints, validCourts } from './iprLodGroups';
 import { collectIprLodNeighbours, DORFLER, HERZOG, KOLOWRAT, VACLAVSKE } from './iprLodSeams';
-import { IprTileCache, waitForIpr } from './iprTileCache';
+import { IprTileCache, loadIprSurvey, retryIprNow, waitForIpr } from './iprTileCache';
 import { applyRoofHeights, roofFoot, type RoofHeights } from './roofHeights';
 import type { RoofColour } from '../data/roofColoursFile.mjs';
 import { lodRoofs, lodSwapReserve, lodWings, nearRoofs, tileDistance, type RoofDetail } from './roofDetail';
@@ -707,9 +707,18 @@ function packShutters(placed: PlacedBuilding[]): Float32Array {
 
 let sideFiles: { gardens: ReturnType<typeof gardenFiles>; fences: ReturnType<typeof fenceFiles>; trees: ReturnType<typeof gardenTreeFiles> } | null = null;
 
-async function loadTile(tx: number, tz: number): Promise<void> {
+/** Uvolnění i nové načtení dlaždice ukončí opakování staršího zaměření. */
+const surveyTurns = new Map<string, number>();
+function newSurveyTurn(key: string): number {
+  const turn = (surveyTurns.get(key) ?? 0) + 1;
+  surveyTurns.set(key, turn);
+  return turn;
+}
+
+async function loadTile(tx: number, tz: number, loadId?: number): Promise<void> {
   const key = tileKey(tx, tz);
   dropped.delete(key);
+  const turn = newSurveyTurn(key);
   try {
     // Doplňky, které nestihly lhůtu: před odesláním se přidají rovnou, potom je hlavní vlákno dostane zvlášť.
     const late: TileExtras = {};
@@ -756,10 +765,20 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     const houseNumbers = t.houseNumbers && placeHouseNumbers(t.houseNumbers, placed, { signs, occupied });
     // Pomalé čtení jiné dlaždice může obsadit frontu IPR i po načtení místního podkladu.
     // Bez usazení (nízký detail, dlaždice v dálce) stačí zaměřené plochy pro výšku kolizí.
-    let survey: Map<number, IprFace[]> | null = null;
-    if (withIpr && !wantFit(tx, tz)) skippedFit.add(key);
-    if (withIpr) await waitForIpr(wantFit(tx, tz) ? ipr.request(tx, tz)
-      : iprFaces(tx, tz).then(faces => { survey = faces; }, () => {}));
+    let survey: Map<number, IprFace[]> | null = null, surveying = false;
+    let pendingSurvey: Promise<Map<number, IprFace[]> | null> | undefined;
+    if (withIpr) {
+      if (wantFit(tx, tz)) await waitForIpr(ipr.request(tx, tz));
+      else {
+        skippedFit.add(key);
+        surveying = true;
+        pendingSurvey = loadIprSurvey(() => iprFaces(tx, tz), () => surveyTurns.get(key) === turn).then(faces => {
+          surveying = false;
+          return survey = faces;
+        });
+        await waitForIpr(pendingSurvey);
+      }
+    }
     // Při prvním přiblížení může být LOD1 právě na cestě do scény.
     // Nestavět v tom případě LOD0 dvakrát, počkat níže na potvrzení výměny.
     const roofs = source?.compatible ? ipr.get(tx, tz) : undefined;
@@ -847,22 +866,42 @@ async function loadTile(tx: number, tz: number): Promise<void> {
     const flats = Uint32Array.from(flatIds), ledges = Float32Array.from(strips);
     transfer.push(flats.buffer, ledges.buffer);
     // Kolize podle střechy IPR osazené při načtení dlaždice (pozdní výměna mění jen kresbu).
+    const surveyTop = (b: (typeof placed)[number], faces: Map<number, IprFace[]> | null, baseTop: number) => {
+      if (isCastle(b.rec.id) || isHiddenBuilding(b.rec) || isChurchBuilding(b.rec) || b.rec.minH) return undefined;
+      const measured = faces?.get(b.rec.id);
+      return measured && iprSurveyTop(measured, baseTop);
+    };
     const raised: number[] = [];
     placed.forEach((b, i) => {
       const roof = latest?.get(b.rec.id)?.iprRoof;
       // střecha bez stěn: podlaha i sloupky v kolizích končí na okapu, ne na hřebeni
-      const faces = roof || isCastle(b.rec.id) || isHiddenBuilding(b.rec) || isChurchBuilding(b.rec) || b.rec.minH
-        ? undefined : (survey as Map<number, IprFace[]> | null)?.get(b.rec.id);
       const top = b.canopyPosts ? canopyEave({ ...b, iprRoof: roof })
-        : roof ? iprCollisionTop(roof, infos[i * 2 + 1]) : faces && iprSurveyTop(faces, infos[i * 2 + 1]);
+        : roof ? iprCollisionTop(roof, infos[i * 2 + 1]) : surveyTop(b, survey, infos[i * 2 + 1]);
       if (top !== undefined) raised.push(i, top);
     });
     const iprTops = raised.length ? Float32Array.from(raised) : undefined;
+    const awaitsIprTops = surveying && loadId !== undefined;
+    if (awaitsIprTops && pendingSurvey) {
+      // Pole infos se předá hlavnímu vláknu. Pro pozdní doplněk stačí původní horní meze.
+      const baseTops = placed.map((_, i) => infos[i * 2 + 1]);
+      void pendingSurvey.then(faces => {
+        if (!faces || tiles.get(key) !== t || dropped.has(key)) return;
+        const values: number[] = [];
+        placed.forEach((b, i) => {
+          if (b.canopyPosts || latest?.has(b.rec.id)) return;
+          const top = surveyTop(b, faces, baseTops[i]);
+          if (top !== undefined) values.push(i, top);
+        });
+        if (!values.length) return;
+        const tops = Float32Array.from(values);
+        post({ t: 'tileExtras', tx, tz, extras: {}, ipr: { loadId, tops } }, [tops.buffer]);
+      });
+    }
     if (iprTops) transfer.push(iprTops.buffer);
     const greenPaths = t.roads.filter((r) => r.green).map((r) => r.id);
     Object.assign(t, late);
     loaded = t;
-    post({ t: 'tile', tx, tz, bytes, greenPaths, cars, furn, parkingMapped, infos, flats, ledges, roofFaces, roofIndex, iprTops, arcades, passages, canopies, signs, houseNumbers, shops, shutters, doorFronts, geo, trees, gardens: t.gardens, fences: t.fences, gardenTrees: t.gardenTrees, roads, ms: performance.now() - t0 - stages.roadsWait, stages }, transfer);
+    post({ t: 'tile', tx, tz, loadId, awaitsIprTops, bytes, greenPaths, cars, furn, parkingMapped, infos, flats, ledges, roofFaces, roofIndex, iprTops, arcades, passages, canopies, signs, houseNumbers, shops, shutters, doorFronts, geo, trees, gardens: t.gardens, fences: t.fences, gardenTrees: t.gardenTrees, roads, ms: performance.now() - t0 - stages.roadsWait, stages }, transfer);
   } catch (e) {
     post({ t: 'tileError', tx, tz, message: (e as Error).message });
   }
@@ -1118,7 +1157,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       case 'roofHeights': setRoofHeights(m.heights); break;
       case 'tile':
         loadingTiles++;
-        void loadTile(m.tx, m.tz).finally(() => { loadingTiles--; });
+        void loadTile(m.tx, m.tz, m.loadId).finally(() => { loadingTiles--; });
         break;
       case 'drop': {
         const k = tileKey(m.tx, m.tz);
@@ -1127,6 +1166,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         nearIpr.delete(k);
         if (incompatibleIpr.delete(k) && memberOf(m.tx, m.tz)) updateSharedRoof();
         dropped.add(k);
+        newSurveyTurn(k);
         break;
       }
       case 'detail':
@@ -1147,6 +1187,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       case 'online':
         retryRoadsNow();
         gardenRepaint?.retryNow();
+        retryIprNow();
         break;
     }
   } catch (e) {
@@ -1155,4 +1196,4 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
 };
 
 // Worker může dostat online i sám; hlavní vlákno ho navíc posílá zprávou.
-(self as unknown as { addEventListener?: (type: string, listener: () => void) => void }).addEventListener?.('online', () => { retryRoadsNow(); gardenRepaint?.retryNow(); });
+(self as unknown as { addEventListener?: (type: string, listener: () => void) => void }).addEventListener?.('online', () => { retryRoadsNow(); gardenRepaint?.retryNow(); retryIprNow(); });

@@ -226,14 +226,15 @@ body.touch #drone-hud { top: 64px; bottom: auto; font-size: .85em; }
 #hud-crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 1.375rem; opacity: 0; color: #fff; text-shadow: 0 0 4px #000; }
 #hud.camera #hud-crosshair { opacity: .9; }
 /* do hledáčku patří jen čas, úkol průvodce, hlášky a nabídka na E a F (na dotyku jen rozhodnutí při kontrole) */
-#hud.camera > :not(#hud-top-left, #hud-top-right, #hud-notify, #hud-prompt, #hud-crosshair),
+#hud.camera > :not(#hud-top-left, #hud-top-right, #hud-notify, #hud-prompt, #hud-crosshair, #hud-viewfinder),
 #hud.camera > #hud-top-left > :not(#hud-now),
 #hud.camera > #hud-top-right > :not(#first-start),
 #hud.camera #hud-now > :not(#hud-clock) { display: none !important; }
 body.touch #hud.camera > #hud-prompt:not(:has(.prompt-note)) { display: none; }
-/* karta průvodce i hodiny leží nad čárou rámečku hledáčku; rámeček zůstává přes celý záběr */
+/* Karta průvodce i hodiny leží nad čárou rámečku hledáčku. */
 #hud.camera > #hud-top-left, #hud.camera > #hud-top-right { z-index: 1; }
-#hud.camera::after { content: ''; position: absolute; inset: 40px; border: 2px solid var(--paper); border-radius: var(--r2); opacity: .6; z-index: 0; }
+#hud-viewfinder { display: none; }
+#hud.camera > #hud-viewfinder { display: block; position: absolute; inset: 40px; border: 2px solid var(--paper); border-radius: var(--r2); opacity: .6; z-index: 0; }
 
 /* ---- dotyk ---- */
 /* --goal-top: cíl začíná pod tabulkou s místem i pod výzvou na E a F, při každé velikosti písma; výšky výzvy a cíle doplňuje Onboarding.ts */
@@ -453,6 +454,41 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
   body.touch #hud-vitals > * { gap: 4px; }
   body.touch #hud-vitals meter { display: none; }
   body.touch #hud-money { font-size: min(.9375rem, 17px); }
+}
+@media (max-width: 389px) and (height < 501px) and (orientation: portrait) {
+  body.touch:has(#touch[data-ctx="foot"]) #hud-top-left { left: 6px; }
+  body.touch:has(#touch[data-ctx="foot"]) #hud-now { padding-inline: 5px; }
+  body.touch:has(#touch[data-ctx="foot"]) #hud #hud-clock { font-size: 1.05rem; }
+  body.touch:has(#touch[data-ctx="foot"]) #hud #mini-frame { top: 64px; }
+  body.touch:has(#touch[data-ctx="foot"]) #hud #hud-top-right {
+    top: calc(64px + var(--map) + 26px);
+    max-width: calc(50% - var(--edge));
+  }
+  body.touch:has(#touch[data-ctx="foot"]) #hud #hud-vitals { white-space: normal; }
+}
+@media (601px <= width <= 700px) and (501px <= height < 601px) {
+  body.touch #hud-now { padding: 5px 9px 6px; }
+  body.touch #hud-date { display: none; }
+  body.touch #hud-clock { font-size: min(1.25rem, 22px); }
+  body.touch #hud-weather { margin-inline-start: 6px; font-size: min(1rem, 16px); }
+  /* Oznámení pod středovou nabídkou E a F přebírá její změřenou výšku včetně mezery. */
+  body.touch #hud[data-mode="foot"]:where(:has(> #hud-prompt.show):not(:has(> #hud-prompt .prompt-note))) > #hud-notify {
+    top: max(5.25rem, 64px + var(--prompt-h, 0px), var(--notice-goal-bottom, 0px));
+  }
+  body.touch #hud:where(:has(> #hud-top-right > #hud-mission:not([hidden], :empty))) > #hud-notify {
+    --notice-goal-bottom: calc(var(--goal-top) + var(--goal-h, 0px));
+  }
+  body.touch #hud-vitals {
+    box-sizing: border-box;
+    max-width: 100%;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    font-size: min(.875rem, 15px);
+    line-height: 1.2;
+  }
+  body.touch #hud-vitals meter { display: none; }
+  body.touch #hud-money { font-size: min(1rem, 18px); }
 }
 /* rychloměr a nad ním hlášení o načítání: na výšku nad páčkou i tlačítky, na šířku mezi nimi */
 @media (max-width: 600px) and (min-height: 501px) {

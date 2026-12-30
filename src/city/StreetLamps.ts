@@ -924,14 +924,14 @@ export class StreetLamps {
     this.changed();
   }
 
-  /** Pevná poloha a výška; `power` = podíl běžného jasu svítidla; `temporary` = dočasná stavba (kluziště): v řece se neodráží, nemá stožár, který by zastavil auto, a neposouvá pouliční lampy. Je-li zadáno `head`, elektrickou lucernu už kreslí model mostu; zde jen světlo a záře. */
-  addFixed(key: string, lamps: { x: number; z: number; y: number; style?: LampStyle; yaw?: number; head?: number; power?: number; halo?: number; temporary?: true }[]): void {
+  /** Pevná poloha a výška; `layerBaseY` je pata soklu pro přiřazení do mapy světel. `power` = podíl běžného jasu svítidla; `temporary` = dočasná stavba (kluziště): v řece se neodráží, nemá stožár, který by zastavil auto, a neposouvá pouliční lampy. Je-li zadáno `head`, elektrickou lucernu už kreslí model mostu; zde jen světlo a záře. */
+  addFixed(key: string, lamps: { x: number; z: number; y: number; layerBaseY?: number; style?: LampStyle; yaw?: number; head?: number; power?: number; halo?: number; temporary?: true }[]): void {
     if (this.index.hasChunk(key)) this.removeChunk(key);
     const vehiclePoles: { x: number; z: number; radius: number; base: number; top: number }[] = [];
     for (const l of lamps) {
       const rec = { x: l.x, z: l.z, y: l.y, style: l.style ?? LampStyle.Historic, yaw: l.yaw ?? 0, bridge: true, head: l.head, halo: l.halo };
       const lamp = { ...rec, id: lampId(rec.x, rec.z, rec.style), light: { ...lightOf(rec), power: LIGHT[rec.style].power * (l.power ?? 1) }, ...(l.temporary && { temporary: true as const }) };
-      this.setLightLayer(l.x, l.z, lamp.y, lamp.light);
+      this.setLightLayer(l.x, l.z, l.layerBaseY ?? lamp.y, lamp.light);
       this.index.add(key, lamp, l.x, l.z);
       this.lampsById.set(lamp.id, lamp);
       if (l.temporary) continue;
