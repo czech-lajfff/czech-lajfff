@@ -153,14 +153,6 @@ describe('Palackého most v Ultra', () => {
         expect(hit, `spodek mostovky v Ultra s=${s} o=${o}`).toBeTruthy();
         expect(hit!.point.y, `výška spodku s=${s} o=${o}`).toBeCloseTo(deckAt(s) - 0.45, 1);
       }
-      // zadní líc nábřežní opěry (s = 236,5) musí těsně pod deskou navazovat po celé šířce bez spáry
-      for (const o of [-5.4, -3, 0, 3, 5.4]) {
-        const y = deckAt(236.5) - 0.45 - 0.005;
-        const pa = f.at(240, o), pb = f.at(230, o), from = new THREE.Vector3(pa.x, y, pa.z);
-        bridges.updateVisibility(from);
-        const hit = new THREE.Raycaster(from, new THREE.Vector3(pb.x, y, pb.z).sub(from).normalize(), 0, 10).intersectObject(mesh, false)[0];
-        expect(hit && f.station(hit.point.x, hit.point.z), `zadní líc opěry s=236,5 o=${o} těsně pod deskou`).toBeCloseTo(236.5, 1);
-      }
     }
     bridges.showBody('palackeho', true);
     expect(a).toEqual(before);

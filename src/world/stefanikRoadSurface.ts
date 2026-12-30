@@ -212,59 +212,6 @@ export function stefanikRoadSurface(input: RoadTileInput) {
   return { surface, ground: rest.map((g, i) => g ? appendOutside(ground[i], g) : ground[i]) };
 }
 
-/** o kolik smí pěší pás čnít nad mostovku, aby to byl ještě obrubník (m) */
-const OVER_CURB = 0.25;
-
-/**
- * Pěší pásy z předmostí zůstávají ve výšce ulice i tam, kde kryt desky leží o půl metru níž; kresbou
- * pak procházely lampy i postavy. V půdorysu desky se odříznou, chodí se tam po krytu.
- */
-export function stefanikUncovered(g: RoadGeo, deckAt: (x: number, z: number) => number | null): RoadGeo {
-  const { position, road, mask, lane, color, index } = g;
-  const b = new Buf();
-  b.pos = Array.from(position); b.col = Array.from(color);
-  b.road = Array.from(road); b.mask = Array.from(mask); b.lane = Array.from(lane);
-  const xy = (v: number[]): Point => [v[0], v[1]];
-  let changed = false;
-  // část nad deskou: rozhoduje nejvyšší roh, výška krytu se bere kousek dovnitř od něj (na hraně deska nemusí odpovědět)
-  const high = (p: number[][]) => {
-    const cx = p.reduce((s, v) => s + v[0], 0) / p.length, cz = p.reduce((s, v) => s + v[1], 0) / p.length;
-    return p.some(([x, z, y]) => y - (deckAt(x + (cx - x) * 0.02, z + (cz - z) * 0.02) ?? Infinity) > OVER_CURB);
-  };
-  const lerp = (a: number[], c: number[], t: number) => a.map((v, k) => v + (c[k] - v) * t);
-  for (let i = 0; i < index.length; i += 3) {
-    const ids = [index[i], index[i + 1], index[i + 2]], j = ids[0], kind = road[4 * j + 3] >> 8;
-    if (kind !== KIND.sidewalk && kind !== KIND.footway && kind !== KIND.mosaic) {
-      b.idx.push(...ids);
-      continue;
-    }
-    // o ořezu rozhoduje překryv plochy s deskou, ne těžiště: velký trojúhelník na ni zasahuje i jen rohem
-    let pieces = [ids.map(k => [position[3*k], position[3*k+2], position[3*k+1], road[4*k], road[4*k+1], mask[k]])];
-    const kept: number[][][] = [];
-    let dropped = false;
-    for (const cut of cuts) pieces = pieces.flatMap(p => {
-      if (!intersects(bounds(p.map(xy)), cut.box)) return [p];
-      const { inside, outside } = partition(p, cut.p, xy, lerp);
-      if (inside.length > 2) {
-        if (high(inside)) dropped = true;
-        else kept.push(inside);
-      }
-      return outside;
-    });
-    if (!dropped) {
-      b.idx.push(...ids);
-      continue;
-    }
-    changed = true;
-    for (const p of [...kept, ...pieces]) {
-      const vs = p.map(([x, z, y, u, s, m]) => b.v(x, y, z, [color[3*j], color[3*j+1], color[3*j+2]],
-        u, s, road[4*j+2], road[4*j+3], m / 255, lane[j]));
-      for (let k = 2; k < vs.length; k++) b.idx.push(vs[0], vs[k - 1], vs[k]);
-    }
-  }
-  return changed ? finish(b) : g;
-}
-
 // Původní pásy zůstávají na konci kvadrantu pro případ, že základní
 // osy (base.bin) neprošly kontrolou. Odřízne je až příjemce s hotovou deskou.
 export function joinRoads(a: RoadGeo, b: RoadGeo | null, vertices = a.mask.length, indices = a.index.length): RoadGeo {

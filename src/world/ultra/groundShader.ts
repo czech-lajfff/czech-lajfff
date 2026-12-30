@@ -486,7 +486,24 @@ const road = /* glsl */ `
     if (kind == ${KIND.stopline} || kind == ${KIND.arrow}) diffuseColor.rgb = was * mix(vec3(1.0), c, 0.55);
     if (kind == ${KIND.carriage} && !settSurface) ugLid(gLidP, gLidK, diffuseColor.rgb, base);
     if (kind == ${KIND.tram} && (code & ${RAIL_BED_ONLY}) == 0) {
-${tramRailGlsl('!ballast && !grass')}    }
+      // kolejnice: leštěná pojížděná hlava, tmavý žlábek, rezavý okraj
+      float au = abs(u), d = au - 0.7175;
+      // šířka pixelu napříč kolejí; užší rozměr stopy (aaR) je při šikmém pohledu mnohem menší
+      float fine = 1.0 - smoothstep(0.008, 0.03, fu), head = ugCover(d, 0.031, fu);
+      float shine = min(ugCover(d - 0.004, 0.019, fu + 0.003) / max(head, 1e-3), 1.0);
+      bool grooved = !ballast && !grass;
+      vec3 steel = mix(vec3(0.16, 0.115, 0.085), vec3(0.50, 0.49, 0.47), shine);
+      steel *= mix(1.0, 0.92 + 0.16 * ugNoise(vec2(u * 90.0, v * 0.8)), fine);
+      if (grooved) {
+        float groove = ugCover(au - 0.6675, 0.019, fu), lip = ugCover(au - 0.640, 0.009, fu);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.20, 0.17), lip);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), groove); gRough = mix(gRough, 0.9, groove); gCav = mix(gCav, 0.35, groove); gSun *= 1.0 - 0.8 * groove;
+        // spára se zálivkou mezi hlavou a dlažbou
+        diffuseColor.rgb *= 1.0 - 0.55 * ugCover(au - 0.757, 0.009, fu);
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, steel, head); gRough = mix(gRough, mix(0.6, 0.24, shine), head); gMetal = max(gMetal, 0.8 * shine * head);
+      gN = normalize(mix(gN, vec3(0.0, 1.0, 0.0) + vec3(ugWorld(vec2(sign(u) * clamp(d / 0.031, -1.0, 1.0) * 0.22 * fine, 0.0)), 0.0).xzy, head));
+    }
     float cover = kind == ${KIND.stopline} || kind == ${KIND.arrow} ? 1.0 : clamp(paint, 0.0, 1.0) * 0.92;
     gPaint = 0.79 * cover / max(0.79 * cover + dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * (1.0 - cover), 0.001);
   }
@@ -611,31 +628,6 @@ if (gRough >= 0.0) {
   normal = normalize(normal + ((viewMatrix * vec4(gN, 0.0)).xyz - (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) * (1.0 - max(puddleWet, snowMask)));
 }
 `;
-
-/**
- * Kresba hlavy a žlábku tramvajové kolejnice: stejný text pro zem i pro kolejnice na mostech (bridgeSurface.ts).
- * Čte `u` (napříč od osy koleje), `v` (podél), `fu` (šířka pixelu napříč) a `gToWorld` se směrem napříč.
- */
-export function tramRailGlsl(grooved: string): string {
-  return `      // kolejnice: leštěná pojížděná hlava, tmavý žlábek, rezavý okraj
-      float au = abs(u), d = au - 0.7175;
-      // šířka pixelu napříč kolejí; užší rozměr stopy (aaR) je při šikmém pohledu mnohem menší
-      float fine = 1.0 - smoothstep(0.008, 0.03, fu), head = ugCover(d, 0.031, fu);
-      float shine = min(ugCover(d - 0.004, 0.019, fu + 0.003) / max(head, 1e-3), 1.0);
-      bool grooved = ${grooved};
-      vec3 steel = mix(vec3(0.16, 0.115, 0.085), vec3(0.50, 0.49, 0.47), shine);
-      steel *= mix(1.0, 0.92 + 0.16 * ugNoise(vec2(u * 90.0, v * 0.8)), fine);
-      if (grooved) {
-        float groove = ugCover(au - 0.6675, 0.019, fu), lip = ugCover(au - 0.640, 0.009, fu);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.20, 0.17), lip);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), groove); gRough = mix(gRough, 0.9, groove); gCav = mix(gCav, 0.35, groove); gSun *= 1.0 - 0.8 * groove;
-        // spára se zálivkou mezi hlavou a dlažbou
-        diffuseColor.rgb *= 1.0 - 0.55 * ugCover(au - 0.757, 0.009, fu);
-      }
-      diffuseColor.rgb = mix(diffuseColor.rgb, steel, head); gRough = mix(gRough, mix(0.6, 0.24, shine), head); gMetal = max(gMetal, 0.8 * shine * head);
-      gN = normalize(mix(gN, vec3(0.0, 1.0, 0.0) + vec3(ugWorld(vec2(sign(u) * clamp(d / 0.031, -1.0, 1.0) * 0.22 * fine, 0.0)), 0.0).xzy, head));
-`;
-}
 
 export const groundGlsl = {
   common, road, terrain, cut, cutRough, rough: snowRelief + rough + snowRough, light, snowCommon, roadSnow, terrainSnow, mud: mudCommon,

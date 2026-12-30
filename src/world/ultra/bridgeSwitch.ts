@@ -9,13 +9,13 @@ type Patch = (sh: THREE.WebGLProgramParametersWithUniforms) => void;
 interface PatchKit { patch: Patch; release: () => void }
 
 /** přihlásí materiál, který už má sníh a lampy, ale ještě ne počasí; `node` je síť ve scéně, `make` ji napodobí pro překlad předem */
-function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name: string, load: () => Promise<PatchKit>, make: (geo: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D, onLive?: (on: boolean) => void): void {
+function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name: string, load: () => Promise<PatchKit>, make: (geo: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D): void {
   const key = mat.customProgramCacheKey, prev = mat.onBeforeCompile;
   let patch: Patch | null = null, live = false, probing = false;
   let probe: THREE.MeshStandardMaterial | null = null;
   mat.onBeforeCompile = (sh, r) => { prev.call(mat, sh, r); if (live || probing) patch?.(sh); };
   mat.customProgramCacheKey = () => key.call(mat) + (live || probing ? `|ultra-${name}` : '');
-  const toggle = (on: boolean): void => { if (live !== on) { live = on; mat.needsUpdate = true; onLive?.(on); } };
+  const toggle = (on: boolean): void => { if (live !== on) { live = on; mat.needsUpdate = true; } };
   /** program předem přeloží dvojník, herní materiál zatím kreslí beze změny */
   const warm = async (): Promise<boolean> => {
     if (!probe) {
@@ -44,15 +44,14 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
 }
 
 /** dávka mostů */
-export function ultraBridge(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, onLive?: (on: boolean) => void): void {
+export function ultraBridge(mat: THREE.MeshStandardMaterial, node: THREE.Object3D): void {
   ultraSwitch(mat, node, 'mosty', () => loadLate(() => import('./bridgeSurface')).then((m) => m.loadBridgeSurface()), (geo, m) => {
     geo.deleteAttribute('uv');
-    // čtyři složky jako dávka mostů: se třemi by se přeložil jiný program a ten skutečný až za běhu
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 3));
     const b = new THREE.BatchedMesh(1, 4, 6, m);
     b.addInstance(b.addGeometry(geo));
     return b;
-  }, onLive);
+  });
 }
 
 /** kryt s nakreslenou vozovkou */

@@ -5,7 +5,6 @@ import { upperWays, lowerWays, lowerProfile, upperHeight, slabDepth } from '../w
 // (src/roads/RoadMeshes.ts) podle atributů aRoad = (příčná poloha u, podélná v, polovina šířky, kód) a aMask.
 // Výstup je rozdělený na 4 kvadranty dlaždice (250 m) kvůli cullingu na vzdálenost.
 import { apron } from './pedestrianApron';
-import { onPalackehoApron, palackehoApronRoadHalf, PALACKEHO_FRAME } from '../world/palackehoLayout';
 import { simplifyLine } from '../core/util';
 import { besideRoads, clipLine, crossingSpan, endsOnWalk, offRoads, pedestrianEnds, type CrossingWay, type Lane } from './crossingSpan';
 import { stefanikQuads, type SurfacePaint } from '../world/stefanikRoadSurface';
@@ -104,24 +103,6 @@ export interface RoadGeo {
   raised?: { faces: Float32Array; crowns?: number; index: Int32Array };
   stefanik?: { vertices: number; indices: number; surface: SurfacePaint; cut: RoadGeo | null };
   position: Float32Array; color: Uint8Array; road: Float32Array; mask: Uint8Array; lane: Uint16Array; index: Uint32Array;
-}
-
-/**
- * Vnější konec nakreslené stopčáry (u). Šířku dává cesta z OSM; na předmostí Palackého mostu je ale vozovka
- * šikmo k ulici a užší, čára proto končí před obrubníkem. Dopravní AI a hodnocení jízdy rozsah `u0`–`u1` nemění.
- */
-export function stopLineEnd(st: StopLine): number {
-  const f = PALACKEHO_FRAME, end = st.u1 - 0.3;
-  if (!onPalackehoApron(f.station(st.x, st.z), f.offset(st.x, st.z))) return end;
-  const fx = Math.sin(st.h), fz = Math.cos(st.h), rx = -fz, rz = fx;
-  // oba rohy konce čáry (šířka 0,5 m) musí ležet ve vozovce
-  const outside = (u: number) => [-0.25, 0.25].some((v) => {
-    const x = st.x + rx * u + fx * v, z = st.z + rz * u + fz * v, s = f.station(x, z);
-    return Math.abs(f.offset(x, z)) > palackehoApronRoadHalf(Math.max(s, -6.9));
-  });
-  let u = end;
-  while (u > st.u0 && outside(u)) u -= 0.01;
-  return u;
 }
 
 /** druhy pásů (bity 8–11 kódu) */
@@ -1819,8 +1800,7 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     // u srovnané ulice zůstane konec čáry pod hranou vedlejší, vyšší ulice na své
     const mid = H(st.x + rx * (st.u0 + st.u1 - 0.3) / 2, st.z + rz * (st.u0 + st.u1 - 0.3) / 2);
     const level = streetNear(inp.grid?.cut, st.x, st.z) === 1;
-    const end = stopLineEnd(st);
-    const ax = st.x + rx * st.u0, az = st.z + rz * st.u0, bx = st.x + rx * end, bz = st.z + rz * end;
+    const ax = st.x + rx * st.u0, az = st.z + rz * st.u0, bx = st.x + rx * (st.u1 - 0.3), bz = st.z + rz * (st.u1 - 0.3);
     quadStrip(bufs, quad, ax, az, bx, bz, 0.5, 0.07, C.white, roadCode(0, false, 0, false, false, KIND.stopline), (x, z) => { const y = H(x, z); return level && Math.abs(y - mid) > OTHER_STREET ? mid : y; });
   }
   // Šipka má vlastní obrys, nikoli celý obdélník zakrývající asfalt; je v téže dávce jako stopčára.

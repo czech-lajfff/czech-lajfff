@@ -35,7 +35,6 @@ import { ColorBatch } from './colorBatch';
 import { applySnow } from './surfaceWeather';
 import { plowBridges } from './bridgeSnow';
 import { ultraBridge } from './ultra/bridgeSwitch';
-import { restoreRails, widenRails, type RailRange, type RailTag } from './ultra/railUltra';
 import { toLocal } from '../geo/proj';
 import type { GripEdge, Seg } from './Collision';
 import { CERTOVKA_BRIDGE, certovkaBridgeProfile } from './certovkaBridge';
@@ -133,8 +132,6 @@ export function mergePortalMaskCuts(cuts: readonly number[][]): number[][] {
 }
 /** poloviční rozchod kolejí (1 435 mm) s hlavou kolejnice */
 const HALF_GAUGE = 0.75;
-/** na spodku trojské rampy má kolej v ulici užší rozchod (trojaApproach.ts) */
-const TROJA_RAIL_END = 0.7175;
 /** nejvyšší sklon nájezdu na most nad vodou (12 %) */
 export const RAMP_SLOPE = 0.12;
 
@@ -1917,11 +1914,7 @@ export class Bridges {
               else inner.push(rows[0][1], rows[0][2]);
               const up = rows[0].map(() => [0, 1, 0]);
               for (let j = 1; j < rows.length; j++) deckGeo.push(strip(rows[j - 1], rows[j], up));
-              for (const [k, [a, b]] of rails.entries()) {
-                const rail = strip(a, b, up);
-                rail.userData.rail = { side: k ? 1 : -1, off: [HALF_GAUGE, HALF_GAUGE, TROJA_RAIL_END] } satisfies RailTag;
-                trackGeo.push(rail);
-              }
+              for (const [a, b] of rails) trackGeo.push(strip(a, b, up));
               for (const j of [0, 2]) {
                 const side = rows[j], bottom = side.map(([x, y, z]) => [x, Math.min(terrain.heightAt(x, z), y) - 0.2, z]);
                 deckGeo.push(strip(side, bottom, side.map(() => [(1 - j) * uz, 0, (j - 1) * ux])));
@@ -2263,7 +2256,7 @@ export class Bridges {
       // včetně krátkých přesahů spojů. Vzorkování deckAt směšovalo výšky různých
       // překrývajících se desek a lokálně zvedlo asfalt nad kolejnice.
       if (profile) {
-        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(railStrip(topStrip(seg, o, 0.08, 0.07, profile, overlap), o));
+        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(topStrip(seg, o, 0.08, 0.07, profile, overlap));
         else asphalt(seg, profile, overlap, surface);
         continue;
       }
@@ -2298,7 +2291,7 @@ export class Bridges {
         let e = k + 1;
         while (e < n && Math.abs(hs[e + 1] - hs[e] - (hs[k + 1] - hs[k])) < 0.002) e++;
         const s = { ...subSeg(seg, k / n, e / n), ha: hs[k], hb: hs[e] };
-        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(railStrip(topStrip(s, o, 0.08, 0.07), o));
+        if (tram) for (const o of [HALF_GAUGE, -HALF_GAUGE]) trackGeo.push(topStrip(s, o, 0.08, 0.07));
         else asphalt(s, undefined, undefined, undefined, e === n ? end : undefined);
         k = e;
       }
@@ -2492,7 +2485,7 @@ export class Bridges {
     for (const { geo, color, far, close } of manesPieces) add([geo], new THREE.Color(color), far && !close, close);
     this.weatherMaterial = bridgeMaterial(deckMat.color, pavingMat.color, stoneMat.color, soffitMat.color, asphaltMat.color, railMat.color, this.portalMask, this.charlesBody?.water ?? 0);
     this.batch = new ColorBatch(this.weatherMaterial, { name: 'bridges', instances: buckets.size + 1, vertices: 65536 });
-    ultraBridge(this.weatherMaterial, this.batch.mesh, (on) => this.setUltraRails(on));
+    ultraBridge(this.weatherMaterial, this.batch.mesh);
     // oblasti po řádcích (z, pak x) a nejdřív všechny plné geometrie, pak všechny vzdálené: geometrie sousedních
     // oblastí téže úrovně leží v dávce za sebou a bez WEBGL_multi_draw (Firefox) se nakreslí jedním voláním
     // (core/multiDrawFallback.ts)
@@ -2577,9 +2570,6 @@ export class Bridges {
   cechBody: CechBody | null = null;
   /** osa, klenby a pilíře mostu Legií pro podrobné těleso v Ultra (ultra/landmarks/legii.ts) */
   legiiBody: LegiiBody | null = null;
-  /** kolejnice v dávce a jejich polohy mimo Ultra, dokud jsou rozšířené (ultra/railUltra.ts) */
-  private readonly railRanges: RailRange[] = [];
-  private railSaved: Float32Array[] | null = null;
   private readonly bodyRanges: { body: BridgeBody; id: number; from: number; count: number; saved: Float32Array | null }[] = [];
   private readonly hiddenBodies = new Set<BridgeBody>();
   /** zapamatuje si v geometrii `id` rozsahy vrcholů, které patří tělesům střídaným v Ultra */
@@ -2587,8 +2577,6 @@ export class Bridges {
     let from = 0;
     for (const g of geos) {
       const count = g.attributes.position.count, body = g.userData.body as BridgeBody | undefined;
-      const rail = g.userData.rail as RailTag | undefined;
-      if (rail) this.railRanges.push({ ...rail, id, from });
       if (body) {
         const l = this.bodyRanges[this.bodyRanges.length - 1];
         if (l && l.body === body && l.id === id && l.from + l.count === from) l.count += count;
@@ -2599,12 +2587,6 @@ export class Bridges {
     return id;
   }
   /** skryje nebo vrátí těleso mostu v dávce (vrcholy do jednoho bodu, bez dalšího kreslení) */
-  setUltraRails(on: boolean): void {
-    if (on === !!this.railSaved) return;
-    if (on) this.railSaved = widenRails(this.batch.mesh, this.railRanges);
-    else { restoreRails(this.batch.mesh, this.railRanges, this.railSaved!); this.railSaved = null; }
-  }
-
   showBody(body: BridgeBody, shown: boolean): void {
     if (shown) this.hiddenBodies.delete(body); else this.hiddenBodies.add(body);
     for (const r of this.bodyRanges) if (r.body === body) this.showRange(r, shown);
@@ -4937,12 +4919,6 @@ function topStrip(s: DeckSeg, off: number, w: number, up: number, heightAt?: (x:
     return [x, (end.height(x, z) ?? s.hb) + up, z];
   });
   return strip(offsets.map(o => row(s.ax, s.az, s.ha, -overlap, o)), edge, offsets.map(() => [0, 1, 0]));
-}
-
-/** pás hlavy kolejnice označený pro rozšíření v Ultra; `o` = odsazení středu od osy koleje */
-function railStrip(g: THREE.BufferGeometry, o: number): THREE.BufferGeometry {
-  g.userData.rail = { side: o < 0 ? -1 : 1, off: [Math.abs(o), Math.abs(o)] } satisfies RailTag;
-  return g;
 }
 
 /** Nejdelší dopočtený nájezd mostu, jehož volný konec leží nad vodou (m). */

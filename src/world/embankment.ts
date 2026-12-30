@@ -20,7 +20,7 @@ import { loadLate } from '../core/loadLate';
 import { inStefanikLanding } from './stefanikLanding';
 import { quayField } from './quayCut';
 import { PALACKEHO_FRAME } from './palackehoLayout';
-import { hasLinesNear, linesNear, masarykBridgeWall, masarykSidewalk, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
+import { hasLinesNear, linesNear, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
 import { CROWN_ABOVE, liftQuayStreet, quayCrown, quayRuns, RAMP, streetWall, type Crown } from './quayCrown';
 import type { AreaRec, TerrainData } from '../data/types';
 import { pointInRing } from '../core/util';
@@ -155,29 +155,6 @@ const DIP = 0.4;
 /** průchozí výška pod mostem, kde ještě stojí madlo */
 const HEADROOM = 2.2;
 /** Ulice z Palackého mostu vede přes korunu zdi na náměstí ve stejné výšce: koruna i zábradlí tu mají otvor široký 26 m. */
-/** Pásy pěších cest a silnic leží nejvýš 8 cm nad terénem. Dlažba horního chodníku je o kus výš, jinak jimi prosvítá. */
-const WALK_LIFT = 0.085;
-/** síla zvednutí podél Masarykova nábřeží; začíná dřív než plná šířka chodníku, aby ho měly i konce dílů */
-const liftBlend = ({ x, z }: { x: number; z: number }, width: number) =>
-  width === RASIN_WIDTH && x > -558 && x < -500 ? Math.max(0, Math.min(1, (z - 1147) / 2, (1283 - z) / 6)) : 0;
-const overPaths = (col: Collision, x: number, z: number, y: number, blend: number) =>
-  y + Math.max(0, col.terrain.drawnHeightAt(x, z) + WALK_LIFT - y) * blend;
-
-/** výška desky Jiráskova mostu tam, kde vedle ní deska sama v bodě dotazu neleží */
-const SEAM = 6.5;
-/** posledních šest metrů před předmostím Jiráskova mostu koruna plynule sjíždí na jeho desku, aby tam chodec nescházel po schodu */
-function meetBridge(col: Collision, x: number, z: number, y: number, width: number) {
-  if (width !== RASIN_WIDTH || z <= 1262 || z > 1280 || x < -545 || x > -524) return y;
-  const deck = col.bridges.deckAt(x, Math.max(z, 1270.25));
-  return THREE.MathUtils.lerp(y, deck !== null && Math.abs(deck - y) < 0.8 ? deck + seamLift(z) : SEAM, Math.min(1, (z - 1262) / 6));
-}
-
-/** začátek mostního zábradlí severního nájezdu Jiráskova mostu (way/133330970), u něj končí zábradlí nábřeží */
-const PARAPET_END = { x: -534.73, z: 1272.25 };
-
-/** okraj koruny vůči desce: před koncem zábradlí nájezdu těsně nad ní, za ním pod ní, jinak po mostě vedou tenké čáry */
-const seamLift = (z: number) => z > PARAPET_END.z ? -0.03 : 0.005;
-
 const openTo = ({ x, z }: { x: number; z: number }) => { const s = PALACKEHO_FRAME.station(x, z); return s > -12 && s < 14 && Math.abs(PALACKEHO_FRAME.offset(x, z)) < 13; };
 /** nejmenší výška mostovky nad korunou úseku (od líce po ulici); bez mostu nekonečno */
 function clearance({ a, b, width = 0, fenced }: Span, crown: Crown, bridges: Collision['bridges']): number {
@@ -186,9 +163,7 @@ function clearance({ a, b, width = 0, fenced }: Span, crown: Crown, bridges: Col
   if (openTo(between(a, b, 0.5))) return -Infinity;
   for (const t of [0, 0.5, 1]) {
     const v = between(a, b, t), { front, back, rise } = quayProfile(v, width), y = crown(v.s, width) + CROWN_ABOVE + rise;
-    const offsets = width === RASIN_WIDTH && masarykBridgeWall(v)
-      ? [front, front + 0.2] : [front, (front + back) / 2, back];
-    for (const d of offsets) {
+    for (const d of [front, (front + back) / 2, back]) {
       const x = v.x + v.nx * d, z = v.z + v.nz * d;
       // Konzola podesty přesahuje nad dlažbu. Není to nájezd, kvůli kterému by se
       // měla odříznout celá koruna od schodů až k řece.
@@ -373,21 +348,11 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       const y = ground(d);
       if (y >= crown(v.s) - DIP) { back = d; land = y; break; }
     }
-    const walk = width === RASIN_WIDTH && masarykSidewalk(v);
-    const bankTop = crown(v.s, width) + CROWN_ABOVE;
-    const curbTop = Math.max(ground(back), road) + CROWN_ABOVE;
-    const crownBlend = walk ? Math.min(walk.blend, Math.max(0, (v.z - 1167) / 15)) : 0;
-    let top = Math.max(level + 1.35, THREE.MathUtils.lerp(bankTop, curbTop, crownBlend));
-    const lift = liftBlend(v, width);
-    if (lift) for (let d = profile.front, end = walk ? walk.kerb : profile.front + 3; d < end + 0.5; d += 0.5) {
-      const k = Math.min(d, end);
-      top = overPaths(col, v.x + v.nx * k, v.z + v.nz * k, top, lift);
-    }
+    const top = Math.max(level + 1.35, crown(v.s, width) + CROWN_ABOVE);
     const backY = !width && isLavka(v.x, v.z) ? Math.max(level + 1.35, lavkaCrownY(v.z + v.nz * back)) : Math.max(level + 1.35, Math.max(land, road) + CROWN_ABOVE);
     // zeď končí těsně pod vozovkou, která na ni navazuje
     const deck = col.bridges.deckAt(v.x + v.nx * profile.front, v.z + v.nz * profile.front), full = smichov ? top + (smichov.crown - top) * smichov.blend : top + rise;
-    const y = deck !== null && Math.abs(deck - full) < 0.8 ? Math.min(full, deck - 0.1) : full;
-    return { base: level - .6, level, back, backY, y: meetBridge(col, v.x + v.nx * profile.front, v.z + v.nz * profile.front, y, width) };
+    return { base: level - .6, level, back, backY, y: deck !== null && Math.abs(deck - full) < 0.8 ? Math.min(full, deck - 0.1) : full };
   };
   /** kamenné čelo pod hranou koruny až do země, i s kolizí tam, kam by se dalo vejít nebo zajet */
   const cheek = (p: P, q: P) => {
@@ -450,38 +415,17 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       [a.s / 5, A.base, b.s / 5, B.base, b.s / 5, B.y - .24, a.s / 5, A.y - .24]);
     quad([point(0, -.12, -.24), point(1, -.12, -.24), point(1, -.12, 0), point(0, -.12, 0)], cap);
     // Zadní hrana jde podél vozovky a kolejí; body po 2 m, ale rovná hrana zůstane jedním čtyřúhelníkem.
-    const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front));
-    // obrubník Masarykova nábřeží se láme i uvnitř dílu, proto tam má zadní hrana hustší body
-    const walkSpan = w === RASIN_WIDTH && !!masarykSidewalk(between(span.a, span.b, 0.5));
-    const rows = Math.max(1, Math.ceil((span.b.s - span.a.s) / (walkSpan ? 0.5 : 2))), smichov = !!(profileA.smichov || profileB.smichov);
+    const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front)), rows = Math.max(1, Math.ceil((span.b.s - span.a.s) / 2)), smichov = !!(profileA.smichov || profileB.smichov);
     const streetPoint = (t: number): P => {
       const v = between(span.a, span.b, t), front = profileA.front + (profileB.front - profileA.front) * t, usual = A.back + (B.back - A.back) * t;
       // nad klenbami u Palackého náměstí je líc o 1,8 m výš než ulice: koruna se svažuje nejvýš ve sklonu 0,35,
       // ale neroztahuje se dál na vozovku, než je pro ten sklon nutné (nesmí překrýt way/200172057); jinde zůstává edge beze změny
       const rise = profileA.rise + (profileB.rise - profileA.rise) * t;
-      const walk = w === RASIN_WIDTH && masarykSidewalk(v);
-      const candidate = near.length ? streetEdge(v, front, near) : Infinity;
-      const kerb = walk ? THREE.MathUtils.lerp(Math.min(candidate, usual), walk.kerb, walk.blend) : candidate;
-      // `usual` je tětiva mezi konci dílu, zalomený obrubník chodníku o ni nesmí přijít
-      const edge = streetBack(front, walk ? Math.max(usual, kerb) : usual, kerb, !w && !smichov);
-      let back = rise > 0 ? Math.min(usual, Math.max(edge, front + rise / 0.35)) : edge;
-      let seam: number | null = null;
-      if (w === RASIN_WIDTH && masarykBridgeWall(v)) {
-        // Koruna se dotkne nájezdu, dlažba ani její kolize nepokračují pod jeho vozovkou.
-        const top = A.y + (B.y - A.y) * t;
-        for (let d = front + 0.4; d < back; d += 0.1) {
-          const deck = col.bridges.deckAt(v.x + v.nx * d, v.z + v.nz * d);
-          if (deck !== null && Math.abs(deck - top) < .8) { back = d; seam = deck + seamLift(v.z + v.nz * d); break; }
-        }
-      }
+      const edge = streetBack(front, usual, near.length ? streetEdge(v, front, near) : Infinity, !w && !smichov);
+      const back = rise > 0 ? Math.min(usual, Math.max(edge, front + rise / 0.35)) : edge;
       const x = v.x + v.nx * back, z = v.z + v.nz * back;
-      if (!walk && Math.abs(back - usual) < 0.01) return [x, A.backY + (B.backY - A.backY) * t, z];
-      const ground = Math.max(A.level + (B.level - A.level) * t + 1.35, Math.max(col.groundAt(x, z, -Infinity).y, street(v.s, w)) + CROWN_ABOVE);
-      const top = A.y + (B.y - A.y) * t;
-      // V celé ploše u přechodu drží výšku horní chodník. Vzorek DMR na
-      // zadní hraně může jinak na krátkém úseku vytvořit schod uvnitř pásu.
-      if (seam !== null) return [x, seam, z];
-      return [x, meetBridge(col, x, z, overPaths(col, x, z, walk ? THREE.MathUtils.lerp(ground, top, walk.blend) : ground, liftBlend(v, w)), w), z];
+      if (Math.abs(back - usual) < 0.01) return [x, A.backY + (B.backY - A.backY) * t, z];
+      return [x, Math.max(A.level + (B.level - A.level) * t + 1.35, Math.max(col.groundAt(x, z, -Infinity).y, street(v.s, w)) + CROWN_ABOVE), z];
     };
     const rear = (t: number): P => {
       const q = streetPoint(t);
@@ -495,7 +439,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       return [q[0] + k * (p[0] - q[0]), q[1] + blend * (Math.min(q[1], 9.8) - q[1]), q[2] + k * (p[2] - q[2])];
     };
     const back = Array.from({ length: rows + 1 }, (_, i) => rear(i / rows));
-    const straight = back.every((p, i) => p.every((y, k) => Math.abs(y - (back[0][k] + (back[rows][k] - back[0][k]) * i / rows)) < (walkSpan ? 0.01 : 0.1)));
+    const straight = back.every((p, i) => p.every((y, k) => Math.abs(y - (back[0][k] + (back[rows][k] - back[0][k]) * i / rows)) < 0.1));
     /** líc a zadní hrana koruny; u průchodu se obě srovnají s deskou můstku */
     const ends = (t: number): [P, P] => {
       const i = Math.min(rows - 1, Math.floor(t * rows)), f = straight ? t : t * rows - i, [p, q] = straight ? [back[0], back[rows]] : [back[i], back[i + 1]];
@@ -700,45 +644,18 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         }
       }
     }
-    const middle = between(span.a, span.b, 0.5);
-    const masaryk = w === RASIN_WIDTH && (masarykSidewalk(middle) || masarykBridgeWall(middle));
-    const [ra, rb] = [point(0, .2, 0), point(1, .2, 0)];
-    // Díl, který by proťal mostní zábradlí, končí u jeho začátku; díly za ním jsou pod nájezdem a zábradlí nemají.
-    const rx = rb[0] - ra[0], rz = rb[2] - ra[2];
-    const foot = ((PARAPET_END.x - ra[0]) * rx + (PARAPET_END.z - ra[2]) * rz) / (rx * rx + rz * rz || 1);
-    const atParapet = masaryk && foot > 0 && foot < 1 && Math.hypot(ra[0] + rx * foot - PARAPET_END.x, ra[2] + rz * foot - PARAPET_END.z) < 0.5;
-    const underRamp = masaryk && !!masarykBridgeWall(middle) && middle.z > PARAPET_END.z && middle.z < 1285;
-    const end = atParapet ? foot : 1;
-    if (masaryk) {
-      // Svislé čelo končí dlažbou. Vyšší kolize stojí v rovině viditelné mříže.
-      walls.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, base: Math.min(A.base, B.base),
-        top: A.y, topB: B.y, slopedGuard: true, id: -1 });
-      const y = A.y + (B.y - A.y) * end, stop = point(end, .2, 0);
-      if (!underRamp) walls.push({ ax: ra[0], az: ra[2], bx: stop[0], bz: stop[2], base: Math.min(A.y, y),
-        top: A.y + 1.035, topB: y + 1.035, slopedGuard: true, id: -1 });
-      if (atParapet) {
-        walls.push({ ax: stop[0], az: stop[2], bx: PARAPET_END.x, bz: PARAPET_END.z, base: y,
-          top: y + 1.035, topB: y + 1.035, slopedGuard: true, id: -1 });
-        const last: P = [PARAPET_END.x, y, PARAPET_END.z], up = (p: P, h: number): P => [p[0], p[1] + h, p[2]];
-        for (const [h, height] of [[.97, .065], [.19, .045]]) quad([up(stop, h), up(last, h), up(last, h + height), up(stop, h + height)], iron, detail);
-        const side: P = [last[0] + .07 * rz / (Math.hypot(rx, rz) || 1), y, last[2] - .07 * rx / (Math.hypot(rx, rz) || 1)];
-        quad([last, side, up(side, 1.04), up(last, 1.04)], iron, detail);
-      }
-      if (underRamp) continue;
-    } else {
-      walls.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, base: Math.min(A.base, B.base), top: Math.max(A.y, B.y) + 1.05, id: -1 });
-    }
-    strip(0, end, .97, .97, .065); strip(0, end, .19, .19, .045);
+    walls.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, base: Math.min(A.base, B.base), top: Math.max(A.y, B.y) + 1.05, id: -1 });
+    strip(0, 1, .97, .97, .065); strip(0, 1, .19, .19, .045);
     // na vnější straně ohybu je zábradlí několikrát delší než díl osy; šířka sloupků patří ke skutečné délce
-    const len = Math.hypot(rx, rz), panels = Math.ceil(len * end / 1.6);
+    const [ra, rb] = [point(0, .2, 0), point(1, .2, 0)], len = Math.hypot(rb[0] - ra[0], rb[2] - ra[2]), panels = Math.ceil(len / 1.6);
     for (let i = 0; i < panels; i++) {
-      const t = end * i / panels, u = end * (i + 1) / panels, m = (t + u) / 2;
+      const t = i / panels, u = (i + 1) / panels, m = (t + u) / 2;
       strip(t, m, .56, .2, .045); strip(m, u, .2, .56, .045);
       strip(t, m, .56, .94, .045); strip(m, u, .94, .56, .045);
       strip(t, Math.min(u, t + .07 / len), 0, 0, 1.04);
     }
     // Kamenné sloupky rozdělují lehčí kovové výplně.
-    for (let s = Math.ceil(a.s / 6) * 6; s < a.s + (b.s - a.s) * end - (atParapet ? .3 : 0); s += 6) {
+    for (let s = Math.ceil(a.s / 6) * 6; s < b.s; s += 6) {
       const t = (s - a.s) / (b.s - a.s), u = Math.min(1, t + .25 / len);
       quad([point(t, .01, 0), point(u, .01, 0), point(u, .01, 1.07), point(t, .01, 1.07)], cap, detail);
       quad([point(t, .39, 0), point(u, .39, 0), point(u, .39, 1.07), point(t, .39, 1.07)], cap, detail);
@@ -748,7 +665,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     for (let s = Math.ceil(a.s / 36) * 36; s < b.s; s += 36) {
       const t = (s - a.s) / (b.s - a.s), e = ends(t), [p, q] = e, wide = Math.hypot(q[0] - p[0], q[2] - p[2]);
       // sloup stojí na koruně, ne ve vozovce ani nad šikmou dlažbou
-      const [x, y, z] = paved(e, t, Math.max(.57, Math.min(masaryk ? .72 : 1.72, wide - .4)) - .12);
+      const [x, y, z] = paved(e, t, Math.max(.57, Math.min(1.72, wide - .4)) - .12);
       if (col.bridges.deckAt(x, z) === null) lights.push({ x, y, z, style: LampStyle.Modern, yaw: Math.atan2(a.nx, a.nz) });
     }
   }
@@ -816,8 +733,6 @@ export class Embankments {
     scene.add(this.group);
     if (!tiles.size) return;
     const edges = openEdges([...tiles.values()].flat(), s => clearance(s, crown, col.bridges) > DECK_ABOVE);
-    // dolní pás Masarykova nábřeží až za Jiráskův most leží hluboko pod povrchem terénu z mřížky
-    col.sunkenCrown = (x, z) => x > -575 && x < -495 && z > 1147 && z < 1340;
     col.quayCrownAt = col.crownAt = (x, z, hint) => {
       const bucket = this.floors.get(this.cell(Math.floor(x / 16), Math.floor(z / 16)));
       // V lomu břehu se pásy dlažby překrývají, vidět je i chodí se po nejvyšším.

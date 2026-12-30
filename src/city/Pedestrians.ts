@@ -1,5 +1,4 @@
 import { isPalackehoSidewalk } from '../world/palackehoWalks';
-import { QUAY_STEPS } from '../data/quaySteps';
 import { attend, glances, sceneNear, stepSceneWatch, type Pose, type SceneSpot, type SceneWatch } from './sceneWatch';
 import { WALKER_GAUGE } from '../roads/walkGauge';
 import { isRailService } from '../roads/railYards';
@@ -156,10 +155,6 @@ interface StreetFight {
 
 /** o kolik smí chodec popojít po široké cestě, než se znovu spočítá jeho stopa (paprsek k překážkám), a po kolika snímcích tak jako tak */
 const LAT_REUSE = 0.2, LAT_REFRESH = 30;
-/** o kolik smí být stopa chodce výš než trasa chodníku (m) */
-const STEP_UP = 0.15;
-/** do téhle vzdálenosti od kamery se stopa vedle chodníku kontroluje a po kolika metrech chůze znovu (m) */
-const LANE_NEAR = 40, LANE_REUSE = 0.5;
 /** totéž pro odsunutí od zdí a zábradlí u chodců dál od kamery */
 const PUSH_REUSE = 0.2, PUSH_REFRESH = 15;
 
@@ -169,8 +164,6 @@ export interface Ped extends Attention {
   gx?: number; gy?: number; gz?: number;
   /** naposledy spočítaná stopa na široké cestě (`walkingLat`) a pro co platí */
   latKept?: { path: PedPath; s: number; dir: number; closures: number; lat: number };
-  /** stojí v jeho stopě vedle chodníku koruna zídky nebo svah a pro co to platí (`raisedLane`) */
-  laneKept?: { path: PedPath; s: number; dir: number; lat: number; up: boolean };
   /** naposledy spočítané odsunutí od překážek: kde a o kolik (`pushedOut`) */
   push?: { x: number; z: number; dx: number; dz: number };
   /** pocitová teplota, na kterou je oblečený */
@@ -219,8 +212,6 @@ export interface Ped extends Attention {
   facing?: number;
   /** do kdy jde za vedoucím v zástupu, protože se vedle něj nevejde */
   narrow?: number;
-  /** do kdy jde po trase chodníku, protože vedle ní je koruna zídky (`raisedLane`) */
-  coping?: number;
   cover?: CoverTrip; coverCheck?: number;
   /** ustoupil z uzavírky a čeká u ní */
   aside?: Aside; asideCheck?: number;
@@ -618,7 +609,7 @@ export class Pedestrians {
       const side = SIDEWALK_ROADS.has(r.t), foot = FOOT_ROADS.has(r.t);
       if (!passage && ((!side && !foot) || (side && parkingNoWalk?.[r.id] === 3))) continue;
       // přechod je spojnice mezi trasami chodníků, ne trasa
-      if (this.crossingWays.has(r.id) || isRailService(r.id) || QUAY_STEPS.has(r.id)) continue;
+      if (this.crossingWays.has(r.id) || isRailService(r.id)) continue;
       const b = bboxOf(r.p);
       const len = Math.hypot(b[2] - b[0], b[3] - b[1]);
       // Královská cesta a rušné ulice centra, okolí metra a zastávek (crowdPlaces.ts)
@@ -823,26 +814,6 @@ export class Pedestrians {
     const lat = this.walkingLat(path, ped.seed, s, at, nx, nz);
     ped.latKept = { path, s, dir, closures, lat };
     return lat;
-  }
-
-  /**
-   * Leží stopa `lat` od chodníku ulice (hned nebo do 1,4 m před chodcem) znatelně výš než trasa? Nízká zídka vedle chodníku
-   * paprsek od osy nezastaví a trasa před ní vede správně, jen kraj chůze by vystoupil na korunu.
-   */
-  private raisedLane(ped: Ped, lat: number): boolean {
-    const { path, s, dir } = ped;
-    if (Math.abs(lat) < 0.2) return false;
-    const k = ped.laneKept;
-    if (k && k.path === path && k.dir === dir && k.lat === lat && Math.abs(s - k.s) <= LANE_REUSE && (this.groundFrame + ped.id) % LAT_REFRESH) return k.up;
-    let up = false;
-    for (let ahead = 0; ahead <= 1.4 && !up; ahead += 0.7) {
-      const at = this.sample(path, Math.max(0, Math.min(path.len, s + dir * ahead)));
-      const way = this.direction(path, Math.max(0, Math.min(path.len, s + dir * ahead)), at), l = Math.hypot(way.x, way.z) || 1;
-      const x = at.x - way.z * dir / l * lat, z = at.z + way.x * dir / l * lat;
-      up = this.groundY(path, x, z) - this.groundY(path, at.x, at.z) > STEP_UP;
-    }
-    ped.laneKept = { path, s, dir, lat, up };
-    return up;
   }
 
   /** Odsunutí od zdí a zábradlí: zblízka v každém snímku, dál až po popojití. */
@@ -1500,7 +1471,7 @@ export class Pedestrians {
         const ped: Ped = {
           id: ++this.pedSerial, worn: wornFor(this.dress!), origin, available: false, kind: person.kind,
           brawlEligible: adult && !family, assertive: adult && assertiveTemperament(person.seed), defensiveFightUsed: false,
-          dog, coping: undefined, laneKept: undefined, narrow: undefined,
+          dog,
           path, s: at, dir: walkingDirection, speed: runner ? 2.8 + this.rnd() * 0.6 : walkSpeed,
           ...(runner ? { runner: true, walkSpeed } : {}), x, z, y, lat, side: 0, pause: 0,
           umbrella,
@@ -1822,15 +1793,7 @@ export class Pedestrians {
       // Při obcházení uzavírky má přednost odstup od překážky.
       const narrow = path.bridge && !slot && !path.loop && keep === own
         && sp.x > -558 && sp.x < -554 && sp.z > 136.5 && sp.z < 142.5;
-      // Stopa vedle chodníku by vedla po koruně zídky nebo ve svahu: jde se po trase, ve skupině v zástupu. Posuzuje se
-      // běžné místo ve skupině, ne už zúžené, jinak by se zástup při každém obnovení na snímek rozpadl.
-      const camera = this.ctx.camera.position;
-      if (path.side && !path.bridge && keep === own && (ped.x - camera.x) ** 2 + (ped.z - camera.z) ** 2 < LANE_NEAR ** 2) {
-        const usual = group ? this.slotIn(group.members.indexOf(ped), group.members, path, standing, this.childInside(path, ped.dir, group.members)).lat : keep;
-        if (this.raisedLane(ped, usual)) for (const p of group?.members ?? [ped]) p.narrow = p.coping = this.now + 1.5;
-      }
-      const up = keep === own && ped.coping !== undefined && this.now < ped.coping && Math.abs(keep) >= 0.2;
-      const side = ((narrow ? 0.32 : up ? 0 : keep) + dodge - ped.lat) * Math.min(1, dt * (up ? 6 : 3));
+      const side = ((narrow ? 0.32 : keep) + dodge - ped.lat) * Math.min(1, dt * 3);
       // odstup od uzavírky (a návrat z něj) se dělá krokem, ne skluzem
       const strolls = keep !== own || (ped.side === 0 && Math.abs(ped.lat) > 1.5);
       // Po obratu je pravá stopa na opačné straně. Omez i přesun mezi stopami, ale nech rychlý úhyb před hráčem.
@@ -1919,7 +1882,7 @@ export class Pedestrians {
     const { members } = group;
     const slot = (i: number) => this.slotIn(i, members, ped.path, standing, this.childInside(ped.path, ped.dir, members)), own = slot(members.indexOf(ped));
     // kde se vedle vedoucího nevejde, jde za ním
-    if ((!standing || this.now < (ped.coping ?? 0)) && this.now < (ped.narrow ?? 0)) return { lat: slot(0).lat, back: members.indexOf(ped) * 0.95 };
+    if (!standing && this.now < (ped.narrow ?? 0)) return { lat: slot(0).lat, back: members.indexOf(ped) * 0.95 };
     // pod společným deštníkem se jde těsněji
     if (standing || members.length !== 2 || !ped.under || this.rain <= 0.15) return own;
     const lead = slot(0).lat;

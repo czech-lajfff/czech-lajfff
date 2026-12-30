@@ -319,18 +319,11 @@ export function vysehradRock(collision: Obstacles) {
   const mesh = new Mesh(levels[2],rockMaterial());
   mesh.name = 'vysehrad-skala';
   mesh.castShadow = mesh.receiveShadow = true;
-  // Ultra mění kamenné mapy, a tím program. Přeloží se předem, až když se ke skále blíží (kreslí se do 2,4 km).
-  let warm: ((o: typeof mesh) => unknown) | undefined;
-  function setStone(maps?: StoneTextures, prepare?: (o: typeof mesh) => unknown) {
-    mesh.material.setStone(maps);
-    warm = maps ? prepare : undefined;
-  }
   function updateLod({x,y,z}:{x:number;y:number;z:number},forced:number|null) {
     const d = Math.hypot(x+353,y-25,z-2684);
     const level = forced===null ? d<100 ? 0 : d<176 ? 1 : 2 : Math.min(2,forced);
     mesh.geometry = levels[level];
     mesh.visible = d<2400;
-    if (warm && d<3000) { void warm(mesh); warm = undefined; }
   }
-  return Object.assign(mesh,{updateLod,setStone});
+  return Object.assign(mesh,{updateLod});
 }

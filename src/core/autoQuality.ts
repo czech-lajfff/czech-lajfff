@@ -97,10 +97,6 @@ const CALM_WINDOWS = 30, AMPLE_WINDOWS = 10, BACKOFF_MAX = 16;
 const RAISE_FAIL_LIMIT = 2;
 /** po dvou neúspěších se stupeň znovu povolí až po tolika souvislých rychlých venkovních oknech; po dalším neúspěchu ×2 */
 const COOLOFF_WINDOWS = 300, COOLOFF_MAX = 1200;
-/** po tolika neúspěších (i po čekáních 300, 600 a dvakrát 1200 oken) se stupeň už nezkouší, dokud se snímek znatelně nezkrátí */
-const RAISE_FAIL_BLOCK = RAISE_FAIL_LIMIT + 4;
-/** znatelně kratší: pod tímto podílem doby snímku, se kterou se stupeň vracel naposledy */
-const IMPROVED = 0.75;
 /** tolik pomalých oken bez dalšího stupně = Auto už samo nestačí */
 const STUCK_WINDOWS = 30;
 /** tolik oken s velkou rezervou bez jediného stupně = stroj zvládá víc */
@@ -151,8 +147,6 @@ export class AutoQuality {
   private sinceRaise = Infinity;
   private lastRaised: number | null = null;
   private readonly raiseFails = new Map<number, number>();
-  /** průměr snímku okna, ve kterém se stupeň naposledy vracel */
-  private readonly raisedAt = new Map<number, number>();
   private settle = 0;
   private steady = 0;
   private bottom = 0;
@@ -204,7 +198,6 @@ export class AutoQuality {
     this.sinceRaise = Infinity;
     this.lastRaised = null;
     this.raiseFails.clear();
-    this.raisedAt.clear();
   }
   /** Změna scény (město / interiér / metro): zahodí rozpracované okno i běžící série, ale drží identitu městského pokusu o vrácení. */
   sceneChanged(): void {
@@ -229,14 +222,10 @@ export class AutoQuality {
     return null;
   }
 
-  /** přidá snímek (doba od minulého a čas procesoru v něm); `outdoors` = venku ve městě, jinde se neměří; true = `taken` se změnil */
+  /** přidá snímek (doba od minulého a čas procesoru v něm); `outdoors` = jen venku ve městě smí zvyšovat a sbírat rezervu; true = `taken` se změnil */
   add(ms: number, cpuMs: number, base: GraphicsSettings, deviceRatio = 2, outdoors = true): boolean {
     if (ms > SLEEP_GAP_MS) { this.wake(); return false; }
-    // interiér a metro jsou jiná scéna: jejich okna o venkovní kvalitě nic neříkají
-    if (!outdoors || !(ms > 0)) { this.hold(); return false; }
-    // zásek delší než vteřina se do okna nevejde, ale rezervu vyvrací: rychlá okna kolem něj se nesčítají.
-    // Pomalá okna zůstávají, aby je občasný zásek při stavbě okolí nemazal.
-    if (ms > GAP_MS) { this.hold(); this.calm = this.ample = this.cooloffRun = this.capped = this.free = 0; return false; }
+    if (!(ms > 0) || ms > GAP_MS) { this.hold(); return false; }
     this.frames.push(ms);
     this.busy.push(cpuMs);
     this.total += ms;
@@ -250,7 +239,7 @@ export class AutoQuality {
     const cost = Math.max(mean, tolerable ? Math.min(frame, SLOW_MS) : frame);
     this.hold();
     if (this.settle > 0) { this.settle--; return false; }
-    this.sinceRaise++;
+    if (outdoors) this.sinceRaise++;
     this.steady++;
     this.eased = cpu < CALM_CPU_MS ? this.eased + 1 : 0;
     if (this.eased >= STRAIN_OFF_WINDOWS) this.strain = false;
@@ -275,26 +264,30 @@ export class AutoQuality {
       }
       if (this.taken.length === before) { if (!held) this.bottom++; return false; }
       this.bottom = 0;
-      if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
-      if (this.lastRaised !== null && added.includes(this.lastRaised)) {
-        this.raiseFails.set(this.lastRaised, (this.raiseFails.get(this.lastRaised) ?? 0) + 1);
+      if (outdoors) {
+        if (this.sinceRaise <= PROBATION) this.backoff = Math.min(BACKOFF_MAX, this.backoff * 2);
+        if (this.lastRaised !== null && added.includes(this.lastRaised)) {
+          this.raiseFails.set(this.lastRaised, (this.raiseFails.get(this.lastRaised) ?? 0) + 1);
+          this.lastRaised = null;
+        }
+        this.sinceRaise = Infinity;
+      } else if (this.lastRaised !== null && added.includes(this.lastRaised)) {
+        // Interiér městský stupeň vrátil zpět: nepočítá se jako městské selhání.
         this.lastRaised = null;
+        this.sinceRaise = Infinity;
       }
-      this.sinceRaise = Infinity;
       return this.changed();
     }
     this.slow = this.slowRun = this.bottom = 0;
+    if (!outdoors) {
+      this.calm = this.ample = this.cooloffRun = this.free = this.capped = 0;
+      return false;
+    }
     this.free = !this.taken.length && cost < AMPLE_MS && rawMean < AMPLE_MS ? this.free + 1 : 0;
     const top = this.effectiveTop(base, deviceRatio);
     const fails = top !== null ? (this.raiseFails.get(top) ?? 0) : 0;
     let raise: boolean;
-    if (fails >= RAISE_FAIL_BLOCK) {
-      // jinak by se hustota u stroje na hraně měnila pořád dokola
-      this.calm = this.ample = this.capped = 0;
-      this.cooloffRun = rawMean < this.raisedAt.get(top!)! * IMPROVED ? this.cooloffRun + 1 : 0;
-      raise = this.cooloffRun >= COOLOFF_WINDOWS;
-      if (raise) this.raiseFails.delete(top!);
-    } else if (fails >= RAISE_FAIL_LIMIT) {
+    if (fails >= RAISE_FAIL_LIMIT) {
       this.calm = this.ample = this.capped = 0;
       if (cost < FAST_MS && rawMean < FAST_MS) this.cooloffRun++;
       else this.cooloffRun = 0;
@@ -319,7 +312,6 @@ export class AutoQuality {
     do raisedStep = this.taken.pop()!; while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), shown));
     while (this.taken.length && same(autoGraphics(base, this.taken, deviceRatio), autoGraphics(base, this.taken.slice(0, -1), deviceRatio))) this.taken.pop();
     this.lastRaised = raisedStep;
-    this.raisedAt.set(raisedStep, rawMean);
     return this.changed();
   }
 

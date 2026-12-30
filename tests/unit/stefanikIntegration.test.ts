@@ -82,12 +82,12 @@ describe('Štefánikův most ve hře', () => {
     const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
     const col = new Collision(terrain, bridges);
     col.setRaisedRoads('0,-2', raisedOf(list), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
-    // chodník ústím křižovatky ležel 0,5 m nad krytem: odříznutý je na obou místech a chodec stojí na krytu
+    // ostrůvek na předmostí zůstává, o 7 m dál je pás odříznutý a chodec nesmí stát nad krytem mostu
     const island = [373.1, -865.9] as const, gone = [380.9, -868.3] as const;
     // výška, na které stojí chodec (`Collision.drawnStreetAt`)
     expect(col.drawnStreetAt(...gone, 12.4)).toBeGreaterThan(11.9);
     col.setRaisedRoads('0,-2', raisedAfter(list), { minX: 0, minZ: -1000, maxX: 500, maxZ: -500 });
-    expect(col.drawnStreetAt(...island, 12.4)).toBeCloseTo(bridges.stefanik!.deckAt(...island)!, 2);
+    expect(col.drawnStreetAt(...island, 12.4)).toBeGreaterThan(11.85);
     // odříznutý pás zmizel a zůstal jen kryt, po kterém se chodí
     expect(col.drawnStreetAt(...gone, 12.4)).toBeCloseTo(bridges.stefanik!.deckAt(...gone)!, 2);
     // nález revize: za krajem krytu leží jen nakreslený kraj vozovky předmostí (11,83), plocha drží jeho výšku a nic nad ním
@@ -230,39 +230,6 @@ describe('Štefánikův most ve hře', () => {
     expect(caught).toBeGreaterThan(15_000);
     console.log('síť', points, 'bodů', caught, 'ploch');
   }, 300_000);
-
-  it('nad krytem nekreslí chodník ani pěšinu výš než obrubník', () => {
-    const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
-    const roads = stefanikRoads(bridges.stefanik!, list)!.roads;
-    const walks: number[] = [KIND.sidewalk, KIND.footway, KIND.mosaic];
-    const floating: string[] = [];
-    for (const g of roads) if (g) for (let t = 0; t < g.index.length; t += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => g.index[t + k]);
-      if (!walks.includes((g.road[a * 4 + 3] >> 8) & 15)) continue;
-      // uvnitř celé plochy, ne jen v těžišti: velký trojúhelník může nad kryt zasahovat jen rohem nebo hranou
-      for (const w of [[1, 1, 1], [98, 1, 1], [1, 98, 1], [1, 1, 98], [49, 49, 2], [49, 2, 49], [2, 49, 49]]) {
-        const sum = w[0] + w[1] + w[2];
-        const [x, y, z] = [0, 1, 2].map((axis) => (g.position[a * 3 + axis] * w[0] + g.position[b * 3 + axis] * w[1] + g.position[c * 3 + axis] * w[2]) / sum);
-        const deck = bridges.stefanik!.deckAt(x, z);
-        if (deck !== null && y - deck > 0.25) floating.push(`${x.toFixed(2)};${z.toFixed(2)} +${(y - deck).toFixed(2)}`);
-      }
-    }
-    // dvě místa z revize kódu, nad nimiž po rozhodování podle těžiště pěší pás zůstal
-    for (const [x, z] of [[408.878, -876.86], [408.202, -879.189]]) {
-      const deck = bridges.stefanik!.deckAt(x, z)!;
-      for (const g of roads) if (g) for (let t = 0; t < g.index.length; t += 3) {
-        const [a, b, c] = [0, 1, 2].map((k) => g.index[t + k]);
-        if (!walks.includes((g.road[a * 4 + 3] >> 8) & 15)) continue;
-        const P = (i: number) => [g.position[i * 3], g.position[i * 3 + 1], g.position[i * 3 + 2]];
-        const [A, B, C] = [P(a), P(b), P(c)];
-        const det = (B[0] - A[0]) * (C[2] - A[2]) - (C[0] - A[0]) * (B[2] - A[2]);
-        if (Math.abs(det) < 1e-9) continue;
-        const u = ((x - A[0]) * (C[2] - A[2]) - (C[0] - A[0]) * (z - A[2])) / det, v = ((B[0] - A[0]) * (z - A[2]) - (x - A[0]) * (B[2] - A[2])) / det;
-        if (u >= 0 && v >= 0 && u + v <= 1) expect(A[1] + u * (B[1] - A[1]) + v * (C[1] - A[1]) - deck, `${x};${z}`).toBeLessThanOrEqual(0.25);
-      }
-    }
-    expect({ n: floating.length, first: floating.slice(0, 8) }).toEqual({ n: 0, first: [] });
-  }, 120_000);
 
   it('vede hráče oběma směry po schodech mezi mostem a nábřežím', () => {
     const col = new Collision(terrain, bridges);
@@ -441,18 +408,8 @@ describe('Štefánikův most ve hře', () => {
     let tracks = 0, heads = 0, zebra = 0;
     for (const [q, g] of detail.roads.entries()) {
       const src = list[q]!, { indices } = src.stefanik!;
-      // Stejné trojúhelníky ostatních cest ve stejném pořadí, včetně původních podjezdů. Chybět smí jen
-      // pěší pásy nad krytem, jejich odříznuté zbytky nesou nové vrcholy.
-      const walks: number[] = [KIND.sidewalk, KIND.footway, KIND.mosaic];
-      let at = 0;
-      for (let i = 0; i < indices; i += 3) {
-        if ([0, 1, 2].every(k => g.index[at + k] === src.index[i + k])) at += 3;
-        else {
-          const v = src.index[i];
-          expect(walks).toContain(src.road[4*v+3] >> 8);
-          while (g.index[at] >= src.mask.length) at += 3;
-        }
-      }
+      // Stejné indexy ostatních cest, včetně původních podjezdů.
+      expect(g.index.subarray(0, indices).every((v, i) => src.index[i] === v)).toBe(true);
       for (let i = indices; i < g.index.length; i += 3) {
         const a = g.index[i], b = g.index[i+1], c = g.index[i+2];
         if (g.road[4*a+3] >> 8 === KIND.zebra && Math.hypot(g.position[3*a] - 402, g.position[3*a+2] + 899) < 4) {

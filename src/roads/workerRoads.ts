@@ -1,4 +1,3 @@
-import { QUAY_STEPS } from '../data/quaySteps';
 import { barrandovGround } from './barrandovGround';
 import { trojaGround, trojaBridgeStop } from './trojaGround';
 import { prubeznaSurface, stationWalks } from '../world/prubezna';
@@ -72,18 +71,6 @@ const tk = (x: number, z: number) => key(Math.floor(x / T), Math.floor(z / T));
 
 /** protilehlá ramena křižovatky: odchylka od přímého směru do 20° */
 const OPPOSITE = -Math.cos(20 * Math.PI / 180);
-
-/** Pěšina 555781236 vede u Mánesa tak blízko obrubníku, že by její pás přesahoval klínem na vozovku: kreslí se dál od ní. */
-function insideKerb<T extends { id: number; p: ArrayLike<number> }>(r: T): T {
-  if (r.id !== 555781236) return r;
-  const p: number[] = [];
-  for (let i = 0; i < r.p.length; i += 2) {
-    // cesta vede od jihu k severu, pomocný bod proto patří před uzel u přechodu
-    if (Math.abs(r.p[i + 1] - 1156.7) < 0.1) p.push(-509.3, 1161.5);
-    p.push(r.p[i] - (r.p[i + 1] < 1160 ? 0.3 : 0), r.p[i + 1]);
-  }
-  return { ...r, p };
-}
 
 export class RoadIndex {
   private wayById = new Map<number, number>();
@@ -266,7 +253,6 @@ export class RoadIndex {
         : t.tx === -3 && t.tz === 10 ? t.roads.map(r => r.id === 866324379 ? { ...r, tunnel: undefined } : r.id === 1327951157 ? { ...r, bridge: undefined } : r)
         : t.tx === -4 && t.tz === 11 ? t.roads.map(barrandovGround)
         : t.tx === 2 && t.tz === -6 ? t.roads.map(trojaGround)
-        : t.tx === -2 && t.tz === 2 ? t.roads.filter(r => !QUAY_STEPS.has(r.id)).map(insideKerb)
         : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
       rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),

@@ -71,13 +71,12 @@ export class StreetDetail {
   private readonly lampRoot = new THREE.Group();
   private on = false;
 
-  constructor(private scene: THREE.Scene, private furniture: StreetFurniture, private lamps: StreetLamps, wood: THREE.Texture, woodNormal: THREE.Texture, private prepare?: (o: THREE.Object3D) => Promise<unknown>) {
+  constructor(private scene: THREE.Scene, private furniture: StreetFurniture, private lamps: StreetLamps, wood: THREE.Texture, woodNormal: THREE.Texture) {
     this.root.name = 'ultra-street';
     this.lampRoot.name = 'ultra-lamps';
     const mat = objectMaterial(wood, woodNormal, { worn: true }), lampMat = objectMaterial(wood, woodNormal, { glow: lamps.on, worn: true }), glass = paneMaterial(), snowMat = snowMaterial(), snow = new SnowGroup(), lampSnow = new SnowGroup(), lampSnowMat = snowMaterial();
     // lampa u kamery zmizí celá, i se sněhem
     applySeeThrough(lampMat); applySeeThrough(lampSnowMat);
-    this.glass = glass;
     this.root.add(snow); this.lampRoot.add(lampSnow);
     const pools = new Map<string, Pool>(), byMesh = new Map<MergeMesh, { pool: Pool; far2: number; glass?: Pool }>();
     const pool = (key: string, make: () => THREE.BufferGeometry, m: THREE.Material = mat, shadow = true) => { let p = pools.get(key); if (!p) pools.set(key, p = new Pool(this.root, make, m, shadow, shadow ? { parent: snow.inner, material: snowMat } : undefined)); return p; };
@@ -116,19 +115,10 @@ export class StreetDetail {
   private readonly hooks: { furnitureDetail: FurnitureDetail; lampDetail: LampDetail };
 
   private lit = '';
-  private glass: THREE.Material | null = null;
-  /** sklo přístřešku se poprvé kreslí až zblízka: program se přeloží, když je přístřešek v okolí */
-  private warmGlass(): void {
-    if (!this.glass || !this.prepare) return;
-    const probe = new THREE.InstancedMesh(shelterPanes(), this.glass, 1);
-    this.glass = null;
-    void this.prepare(probe).catch(() => {}).finally(() => { probe.geometry.dispose(); probe.dispose(); });
-  }
   /** světlo zářivek jde stávající mapou lamp, tedy bez světel ve scéně; přepočítá se jen při změně přístřešků v okolí */
   private light(x: number, z: number): void {
     const list: { y: number; light: LightSource; first: true }[] = [];
     this.furniture.forEachNear(x, z, LIGHT_NEAR, (kind, sx, sz, h, y) => { if (kind === 'shelter') for (const light of shelterLights(sx, sz, h)) list.push({ y, light, first: true }); });
-    if (list.length) this.warmGlass();
     const key = list.map((l) => `${l.light.x.toFixed(1)},${l.light.z.toFixed(1)}`).sort().join(';');
     if (key === this.lit) return;
     this.lit = key;
@@ -153,7 +143,7 @@ export class StreetDetail {
   }
 }
 
-export async function createStreetDetail(scene: THREE.Scene, furniture: StreetFurniture, lamps: StreetLamps, prepare?: (o: THREE.Object3D) => Promise<unknown>): Promise<StreetDetail> {
+export async function createStreetDetail(scene: THREE.Scene, furniture: StreetFurniture, lamps: StreetLamps): Promise<StreetDetail> {
   const [wood, normal] = await Promise.all([ultraTexture('prkna', true, true), ultraTexture('prkna-n', false, true)]);
-  return new StreetDetail(scene, furniture, lamps, wood, normal, prepare);
+  return new StreetDetail(scene, furniture, lamps, wood, normal);
 }
