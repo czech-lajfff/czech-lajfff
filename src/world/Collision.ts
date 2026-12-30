@@ -165,7 +165,10 @@ export class Collision {
    * Posluchači přidané kolize s obálkou nových stěn a obrysů (minX, minZ, maxX, maxZ). Kdo umístil něco podle
    * volného místa (dveře Places), ověří to znovu: sousední dlaždice, zahrádky i mobiliář přibývají později.
    */
+  /** Další úsečky nebo vyvýšené plochy přibyly; `moving` = loď. */
   readonly onAdded: ((minX: number, minZ: number, maxX: number, maxZ: number, moving?: boolean) => void)[] = [];
+  /** Vyvýšené silnice dlaždice (`roads.bin`) se změnily; volá se až po aktualizaci `raisedRoads`. */
+  readonly onRaisedRoads: ((key: string) => void)[] = [];
   private footprints = new GridIndex<Footprint>(CELL);
   /** silnice a chodníky nad terénem, který se pod nimi láme (raisedRoads.ts) */
   private readonly raisedRoads = new RaisedRoads();
@@ -573,8 +576,14 @@ export class Collision {
   setRaisedRoads(key: string, raised: RaisedFaces | null | undefined, rect: { minX: number; minZ: number; maxX: number; maxZ: number }): void {
     const had = this.raisedRoads.remove(key);
     if (raised) this.raisedRoads.add(key, raised);
-    if (had || raised) for (const cb of this.onAdded) cb(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+    if (had || raised) {
+      for (const cb of this.onAdded) cb(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+      for (const cb of this.onRaisedRoads) cb(key);
+    }
   }
+
+  /** Výška vyvýšené vozovky (bez mostovek, korun opěrných zídek, chodeb, kolejí a sousedních korun nábřeží). */
+  raisedRoadAt(x: number, z: number, hint: number): number { return this.raisedRoads.at(x, z, hint, false); }
 
   /** opěrné zídky ulic pod svahem (roads/bankWall.ts) */
   setBanks(key: string, banks?: ArrayLike<number>): void {

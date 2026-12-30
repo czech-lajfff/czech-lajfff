@@ -9,7 +9,7 @@ import { lampUniforms, type LampMap, type ShopFront } from '../../src/world/lamp
 import type { Collision } from '../../src/world/Collision';
 
 vi.mock('../../src/world/ultra/surfaceArrays', () => ({ loadSurfaceArrays: async () => ({ a: new THREE.DataArrayTexture(), b: new THREE.DataArrayTexture() }) }));
-vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ids: [], codes: [] }) }));
+vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ids: [], codes: [] }), { status: 200 }));
 
 const front: ShopFront = { ax: 0, az: 0, bx: 20, bz: 0, nx: 0, nz: 1 }, wednesday = { y: 2026, m: 11, d: 11, wd: 3 };
 afterEach(() => ultraMode.set(false));

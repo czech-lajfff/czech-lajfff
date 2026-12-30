@@ -13,17 +13,23 @@ import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import { readRiver } from '../../tools/lib/river-files.mjs';
+import { nextTurn } from '../lib/nextTurn';
 
 const read = (file: string) => readFileSync('public/data/' + file);
 const base = decodeBase(read('world/base.bin'));
-let terrain: Terrain, collision: Collision, bridges: Bridges;
-beforeAll(() => {
-  const grid = decodeTerrain(read('terrain.bin'));
+let grid: ReturnType<typeof decodeTerrain>, terrain: Terrain, collision: Collision, bridges: Bridges;
+// Příprava po krocích: každý má vlastní mez, dohromady se na vytíženém stroji do jedné nevejdou.
+beforeAll(async () => {
+  await nextTurn();
+  grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base); levelStreetGround(grid);
-  terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-  bridges = new Bridges(base, terrain);
-  collision = new Collision(terrain, bridges, [], []);
 });
+beforeAll(async () => {
+  await nextTurn();
+  terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
+});
+beforeAll(async () => { await nextTurn(); bridges = new Bridges(base, terrain); });
+beforeAll(async () => { await nextTurn(); collision = new Collision(terrain, bridges, [], []); });
 
 /** chůze s klávesou vpřed od `from` k `to`; vrací největší výšku nad terénem a zbývající vzdálenost */
 function walk(from: readonly [number, number], to: readonly [number, number]): { above: number; left: number } {

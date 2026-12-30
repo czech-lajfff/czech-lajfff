@@ -234,11 +234,18 @@ export class LennonWall {
   serialize(): LennonSave { return { s: this.strokes.map((s) => ({ c: s.c, t: s.t, p: [...s.p] })) }; }
   load(d: LennonSave): void {
     this.strokes.length = 0;
-    let n = 0;
-    for (const s of Array.isArray(d.s) ? d.s : []) {
-      if (!s || !Array.isArray(s.p) || n + s.p.length / 2 > MAX_POINTS) break;
-      n += s.p.length / 2;
-      this.strokes.push({ c: s.c | 0, t: s.t | 0, p: s.p.map((v) => +v || 0) });
+    if (d && typeof d === 'object' && Array.isArray(d.s)) {
+      let n = 0;
+      for (const s of d.s) {
+        if (!s || typeof s !== 'object') continue;
+        if (typeof s.c !== 'number' || !Number.isInteger(s.c) || s.c < 0 || s.c >= COLORS.length) continue;
+        if (typeof s.t !== 'number' || !Number.isInteger(s.t) || s.t < 0 || s.t >= TOOLS.length) continue;
+        if (!Array.isArray(s.p) || s.p.length === 0 || s.p.length % 2 !== 0) continue;
+        if (!s.p.every((v) => typeof v === 'number' && Number.isFinite(v))) continue;
+        if (n + s.p.length / 2 > MAX_POINTS) continue;
+        n += s.p.length / 2;
+        this.strokes.push({ c: s.c, t: s.t, p: [...s.p] });
+      }
     }
     this.redraw();
   }

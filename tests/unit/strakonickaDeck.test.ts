@@ -1,23 +1,47 @@
 import { Player } from '../../src/player/Player';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { Polyline } from '../../src/core/util';
-import { deckDrive } from '../lib/deckDrive';
+import { prepareDeckDrive, type DeckDrive } from '../lib/deckDrive';
+import { nextTurn } from '../lib/nextTurn';
+import { areaOf } from '../lib/worldNear';
+
+const common = [-1002.5, 5404.6, -1033.6, 5345.4, -1042.7, 5326.3, -1052.9, 5301.6, -1057.4, 5288.4, -1062.2, 5272.3];
+const routes = [
+  [[-1074, 5267.7, -1048.9, 5221.7, -1042.1, 5206.5], false],
+  [[...common, -1061.7, 5236.6, -1061.4, 5222.6, -1060.7, 5209.5, -1058.6, 5194.8, -1053.5, 5174.2, -1048, 5158.3, -1041, 5142], true],
+  // Při návratu začínáme pod další rampou 26226907 ve výšce náspu.
+  [[...common, -1066.3, 5255, -1069.6, 5239.1, -1071.7, 5222.7, -1073, 5206.4, -1073.9, 5183.7, -1074, 5169], true, 15],
+  [[-1087.5, 5194, -1086.7, 5201.8, -1084.8, 5222.3, -1081.9, 5245.3, -1078.1, 5262.3, -1074.6, 5274.5, -1070.5, 5287.6, -1060.5, 5314.6, -1050.9, 5335.8], true],
+  [[-1021.2, 5340.2, -1039.7, 5299.1, -1048.7, 5271.4, -1051.7, 5259, -1053.9, 5244.3, -1055.2, 5223, -1054, 5207.9, -1051.6, 5190.9, -1048.4, 5177.5, -1045.6, 5168.1, -1044.2, 5164.4, -1039, 5151.1, -1030.2, 5131.2, -1026, 5122], true],
+] satisfies [number[], boolean, number?][];
+const underpass = [-1041.159, 5156.623] as const;
+const clearanceSegment = 5;
+const underBridge = 4648416;
+const cycleway = 26226914;
+
+// Příprava po krocích jednou pro všechny testy: každý má vlastní mez a stejné vstupy.
+let deck: DeckDrive;
+const init = prepareDeckDrive(-3, underBridge, tile => areaOf([
+  ...routes.flatMap(([points]) => points),
+  ...tile.roads.find(r => r.id === underBridge)!.p.slice(clearanceSegment * 2, clearanceSegment * 2 + 4),
+  ...tile.roads.find(r => r.id === cycleway)!.p,
+  ...underpass,
+]));
+beforeAll(async () => { await nextTurn(); init.world(); });
+beforeAll(async () => { await nextTurn(); init.terrain(); });
+beforeAll(async () => { await nextTurn(); init.bridges(); });
+beforeAll(async () => { await nextTurn(); init.roads(); });
+beforeAll(async () => { await nextTurn(); deck = init.finish(); });
 
 it('Strakonická pod Barrandovským mostem a obě větve rozpletu v obou směrech', () => {
-  const { drive, clearance, bridges } = deckDrive(-3, 4648416);
-  clearance(5, 0, 52.5, 5);
-  drive([-1074, 5267.7, -1048.9, 5221.7, -1042.1, 5206.5], false);
-  const common = [-1002.5, 5404.6, -1033.6, 5345.4, -1042.7, 5326.3, -1052.9, 5301.6, -1057.4, 5288.4, -1062.2, 5272.3];
-  drive([...common, -1061.7, 5236.6, -1061.4, 5222.6, -1060.7, 5209.5, -1058.6, 5194.8, -1053.5, 5174.2, -1048, 5158.3, -1041, 5142], true);
-  // Při návratu začínáme pod další rampou 26226907 ve výšce náspu.
-  drive([...common, -1066.3, 5255, -1069.6, 5239.1, -1071.7, 5222.7, -1073, 5206.4, -1073.9, 5183.7, -1074, 5169], true, 15);
-  drive([-1087.5, 5194, -1086.7, 5201.8, -1084.8, 5222.3, -1081.9, 5245.3, -1078.1, 5262.3, -1074.6, 5274.5, -1070.5, 5287.6, -1060.5, 5314.6, -1050.9, 5335.8], true);
-  drive([-1021.2, 5340.2, -1039.7, 5299.1, -1048.7, 5271.4, -1051.7, 5259, -1053.9, 5244.3, -1055.2, 5223, -1054, 5207.9, -1051.6, 5190.9, -1048.4, 5177.5, -1045.6, 5168.1, -1044.2, 5164.4, -1039, 5151.1, -1030.2, 5131.2, -1026, 5122], true);
+  const { drive, clearance, bridges } = deck;
+  clearance(clearanceSegment, 0, 52.5, 5);
+  for (const [points, upper, reverseY] of routes) drive(points, upper, reverseY);
   expect(bridges.deckAt(-1061.7, 5236.6)).toBeCloseTo(15.6, 1);
 }, 30000);
 
 it('pět pilířů rozpletu má kolizi a celý obrys mimo spodní silnici, chodník i cyklostezku', () => {
-  const { bridges, tile, terrain } = deckDrive(-3, 4648416);
+  const { bridges, tile, terrain } = deck;
   const piers = bridges.supportAudit.filter(a => a.bridge === 'Rozplet nad Strakonickou');
   expect(piers).toHaveLength(5);
   const paths = tile.roads.filter(r => !r.bridge && !r.tunnel).map(r => ({ r, line: new Polyline(Array.from(r.p)) }));
@@ -34,7 +58,7 @@ it('pět pilířů rozpletu má kolizi a celý obrys mimo spodní silnici, chodn
 }, 30000);
 
 it('hráč projde podél každé stěny podpěr v obou směrech', () => {
-  const { bridges, collision, terrain } = deckDrive(-3, 4648416);
+  const { bridges, collision, terrain } = deck;
   const player = walker(collision);
   let passed = 0;
   for (const { x, z, halfWidth, top } of bridges.supportAudit.filter(a => a.bridge === 'Rozplet nad Strakonickou')) {
@@ -54,7 +78,7 @@ it('hráč projde podél každé stěny podpěr v obou směrech', () => {
   expect(passed).toBe(40);
 }, 30000);
 
-function walker(collision: ReturnType<typeof deckDrive>['collision']) {
+function walker(collision: DeckDrive['collision']) {
   return new Player({
     axis: (_: string, key: string) => Number(key === 'KeyW'),
     isDown: () => false, pressed: () => false, takeEdges: () => [],
@@ -62,8 +86,8 @@ function walker(collision: ReturnType<typeof deckDrive>['collision']) {
 }
 
 it('chodec startuje na prodloužení lávky a projde celou cyklostezku 26226914 oběma směry', () => {
-  const { tile, collision } = deckDrive(-3, 4648416);
-  const line = new Polyline(Array.from(tile.roads.find(r => r.id === 26226914)!.p));
+  const { tile, collision } = deck;
+  const line = new Polyline(Array.from(tile.roads.find(r => r.id === cycleway)!.p));
   const player = walker(collision);
   for (const dir of [1, -1]) {
     const [x, z, yaw] = line.sample(dir > 0 ? 0 : line.length);
@@ -83,11 +107,11 @@ it('chodec startuje na prodloužení lávky a projde celou cyklostezku 26226914 
 }, 30000);
 
 it('pod nájezdem 26226914 se dá vrátit i vyjít do strany bez vytažení na lávku', () => {
-  const { collision, terrain, bridges } = deckDrive(-3, 4648416);
+  const { collision, terrain, bridges } = deck;
   const player = walker(collision);
   const heading = Math.atan2(5.2, -13.3);
   for (const offset of [-0.5, 0, 0.5]) for (const turn of [Math.PI, -Math.PI / 2]) {
-    const x = -1041.159 + offset * Math.cos(heading), z = 5156.623 - offset * Math.sin(heading);
+    const x = underpass[0] + offset * Math.cos(heading), z = underpass[1] - offset * Math.sin(heading);
     const ground = terrain.heightAt(x, z), yaw = heading + turn;
     player.spawn(x, z, yaw, ground);
     expect(player.pos.y).toBeCloseTo(ground + 0.05, 2);

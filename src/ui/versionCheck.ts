@@ -1,0 +1,35 @@
+export const VERSION_CHECK_MS = 15 * 60_000;
+
+const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{7,40}$/.test(value);
+
+function responseCommit(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const { commit, version } = data as Partial<Record<'commit' | 'version', unknown>>;
+  return sha(commit) && typeof version === 'string' && /^[0-9A-Za-z][\w.-]{0,60}$/.test(version) ? commit : null;
+}
+
+export class VersionCheck {
+  private previous: string | null = null;
+
+  constructor(private readonly clientCommit: string) {}
+
+  /** undefined = nepotvrzeno, null = server opět nabízí commit otevřené stránky. */
+  observe(response: unknown): string | null | undefined {
+    const commit = responseCommit(response);
+    const confirmed = commit !== null && commit === this.previous;
+    this.previous = commit;
+    if (!confirmed || !sha(this.clientCommit)) return undefined;
+    return commit.startsWith(this.clientCommit) || this.clientCommit.startsWith(commit) ? null : commit;
+  }
+}
+
+/** Ukládání v herní relaci vrací true až po kontrole obsahu aktuálního slotu. */
+export function saveAndReload(save: () => boolean, reload: () => void): boolean {
+  try {
+    if (!save()) return false;
+  } catch {
+    return false;
+  }
+  reload();
+  return true;
+}

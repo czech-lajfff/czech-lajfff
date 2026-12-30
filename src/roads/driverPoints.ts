@@ -26,6 +26,9 @@ export interface DriverPointsAward extends DriverPointsUpdate {
 export const emptyDriverPoints = (): DriverPointsState => ({ points: 0, lastOffenceAt: null, banUntil: null });
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+/** Nejvyšší čas v sekundách, kde lze bezpečně přičíst tříleté výročí bez neplatného Date. */
+const MAX_EPOCH_SECONDS = 8_640_000_000_000 - 4 * 366 * 86_400;
+const validEpoch = (value: unknown): value is number => finite(value) && value > 0 && value <= MAX_EPOCH_SECONDS;
 
 /** Jednoleté zákonné lhůty jsou kalendářní výročí; 29. únor se v ne-přestupném roce změní na 28. února. */
 export function addCalendarYears(epochSeconds: number, years: number): number {
@@ -53,12 +56,14 @@ export function pointsForTrafficOffence(kind: Offence, band: number, roadClass =
 }
 
 /** Nepravidelný / ručně upravený save nesmí dát hráči záporné body ani nekonečný zákaz. */
-export function sanitizeDriverPoints(value: unknown): DriverPointsState {
+export function sanitizeDriverPoints(value: unknown, now?: number): DriverPointsState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyDriverPoints();
   const raw = value as Record<string, unknown>;
   const points = finite(raw.points) && Number.isInteger(raw.points) ? Math.min(DRIVER_POINT_LIMIT, Math.max(0, raw.points)) : 0;
-  const lastOffenceAt = finite(raw.lastOffenceAt) && raw.lastOffenceAt > 0 ? raw.lastOffenceAt : null;
-  const banUntil = finite(raw.banUntil) && raw.banUntil > 0 ? raw.banUntil : null;
+  const nowOk = validEpoch(now);
+  const lastOffenceAt = validEpoch(raw.lastOffenceAt) ? (nowOk ? Math.min(raw.lastOffenceAt, now) : raw.lastOffenceAt) : null;
+  let banUntil = validEpoch(raw.banUntil) ? raw.banUntil : null;
+  if (banUntil !== null && nowOk) banUntil = Math.min(banUntil, addCalendarYears(now, 1));
   // Při pozbytí oprávnění se podle § 123c(9) konto v registru vynuluje, zákaz ale trvá dál.
   if (banUntil !== null) return { points: 0, lastOffenceAt: null, banUntil };
   if (points === 0) return emptyDriverPoints();
@@ -113,13 +118,13 @@ export class DriverPointsAccount {
     this.nextCheckAt = this.data.banUntil ?? nextDriverPointDeduction(this.data, now)?.at ?? Infinity;
   }
 
-  load(value: unknown): void {
-    this.data = sanitizeDriverPoints(value);
+  load(value: unknown, now?: number): void {
+    this.data = sanitizeDriverPoints(value, now);
     this.nextCheckAt = -Infinity;
   }
 
   restore(value: unknown, now: number): DriverPointsUpdate {
-    this.load(value);
+    this.load(value, now);
     return this.update(now);
   }
 

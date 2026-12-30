@@ -1,6 +1,9 @@
 // Sochy podrobných památek (tools/ultra-landmarks/statues.ts): stažení, rozbalení a vložení do stavebnice.
 import * as THREE from 'three';
+import { fetchIdleBytes } from '../../../data/idleFetch';
 import type { Mason, P2, Stone } from './mason';
+
+const STATUES_IDLE_MS = 15_000;
 
 export interface Statue { geometry: THREE.BufferGeometry; min: THREE.Vector3; max: THREE.Vector3; marks: Record<string, [number, number, number]> }
 export type Statues = Map<string, Statue>;
@@ -34,9 +37,10 @@ export function parseStatues(data: ArrayBuffer): Statues {
 }
 
 export async function loadStatues(set: string, root: string): Promise<Statues> {
-  const res = await fetch(`${root}models/ultra/sochy-${set}.bin`);
-  if (!res.ok || !res.body) throw new Error(`sochy-${set}: HTTP ${res.status}`);
-  return parseStatues(await new Response(res.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const res = await fetchIdleBytes(`${root}models/ultra/sochy-${set}.bin`, { idleMs: STATUES_IDLE_MS, label: `sochy-${set}.bin` });
+  if (!res.ok || !res.bytes) throw new Error(`sochy-${set}: HTTP ${res.status}`);
+  const inflated = await new Response(new Blob([res.bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  return parseStatues(inflated);
 }
 
 /** vloží sochu do památky; `m` ji postaví a natočí (čelem k +z) */

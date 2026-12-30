@@ -18,6 +18,7 @@ import type { Buildings } from '../world/Buildings';
 import type { Waypoint } from '../activities/Activities';
 import { formatKc } from '../core/util';
 import { at, type ReadyFn } from './common';
+import { restorePart } from '../save/saveGuard';
 import type { Crowd, CrowdOpts } from './crowd';
 import { lodScale } from '../world/viewLod';
 import { VENUES, venueStatus, nextOpening, fmtDay, ymd, hhmm, type Day, type VenueId, zooFeedings, zooHours, chairliftHours, matejskaHours, matejskaRange, signalRange, marathonDate, newYearPhase, HYDROPOLIS_OPENING, isOpenAt } from './calendar';
@@ -513,16 +514,22 @@ export class Attractions {
     return { tickets: Object.fromEntries(this.tickets), zoo: this.zoo.serialize(), lennon: this.lennon.serialize(), raceBest: this.race.best, slalomBest: this.slalom.serialize(), slalomRaftBest: this.slalom.serializeRaft(), rinkUntil: this.rink.until, letnaRinkUntil: this.rinks[1].until };
   }
 
-  load(d: unknown): void {
+  load(d: unknown, report?: (message: string) => void): void {
     if (!d || typeof d !== 'object') return;
     const s = d as AttractionsSave;
-    for (const [k, v] of Object.entries(s.tickets ?? {})) if (typeof v === 'number') this.tickets.set(k, v);
-    if (s.zoo) this.zoo.load(s.zoo);
-    if (s.lennon) this.lennon.load(s.lennon);
-    if (Number.isFinite(s.rinkUntil)) this.rink.until = s.rinkUntil!;
-    if (Number.isFinite(s.letnaRinkUntil)) this.rinks[1].until = s.letnaRinkUntil!;
-    if (typeof s.raceBest === 'number') this.race.best = s.raceBest;
-    this.slalom.load(s.slalomBest, s.slalomRaftBest);
+    const part = (name: string, run: () => void) => restorePart(`attractions.${name}`, run, report);
+    part('tickets', () => {
+      if (!s.tickets || typeof s.tickets !== 'object' || Array.isArray(s.tickets)) return;
+      for (const [k, v] of Object.entries(s.tickets)) if (typeof v === 'number' && Number.isFinite(v)) this.tickets.set(k, v);
+    });
+    if (s.zoo) part('zoo', () => this.zoo.load(s.zoo!));
+    if (s.lennon) part('lennon', () => this.lennon.load(s.lennon!));
+    part('rink', () => { if (Number.isFinite(s.rinkUntil)) this.rink.until = s.rinkUntil!; });
+    part('letnaRink', () => { if (Number.isFinite(s.letnaRinkUntil)) this.rinks[1].until = s.letnaRinkUntil!; });
+    part('raceBest', () => {
+      this.race.best = typeof s.raceBest === 'number' && Number.isFinite(s.raceBest) && s.raceBest > 0 ? s.raceBest : null;
+    });
+    part('slalom', () => this.slalom.load(s.slalomBest, s.slalomRaftBest));
   }
 
   /** je vchod do místa právě otevřený (testy, mapa) */

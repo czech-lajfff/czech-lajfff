@@ -21,6 +21,8 @@ describe('Novotného lávka – souvislá koruna bez trávy a děr', () => {
       terrain: { heightAt: (x: number, z: number) => sampleHeight(data, x, z), waterLevelAt: () => 0 },
       bridges: { deckAt: () => null },
       groundAt: (x: number, z: number) => ({ y: sampleHeight(data, x, z) }),
+      raisedRoadAt: () => -Infinity,
+      onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: () => {},
       removeTile: () => {},
       newCrowns: new Set<string>(),

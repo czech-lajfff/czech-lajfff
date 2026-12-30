@@ -1,5 +1,6 @@
 // Textury předmětů Ultra (public/textures/ultra): každá se stáhne jednou a sdílí ji trh i mobiliář.
 import * as THREE from 'three';
+import { loadIdleTexture } from '../../render/idleAssets';
 import { ultraMode } from '../../render/ultraMode';
 
 const cache = new Map<string, Promise<THREE.Texture>>();
@@ -9,7 +10,8 @@ export function ultraTexture(name: string, color: boolean, repeat: boolean): Pro
   onGpu = true;
   let p = cache.get(name);
   if (!p) {
-    p = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/ultra/${name}.webp`).then((t) => {
+    const file = `${name}.webp`;
+    p = loadIdleTexture(`${import.meta.env.BASE_URL}textures/ultra/${file}`, file).then((t) => {
       t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
       t.anisotropy = 8;

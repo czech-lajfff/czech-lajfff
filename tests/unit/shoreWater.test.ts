@@ -68,6 +68,36 @@ describe('lem hladiny ke břehu (#1368)', () => {
     expect(shore.trim(path, () => -0.5, levels)).toEqual([]);
     expect(shore.trim(path, () => 1.8, levels)).toEqual([id]);
   });
+  it('ponechá vodu pod samostatným schodištěm a ochrání schody osazené v terénu', () => {
+    const shore = new ShoreWater(), low = () => 1.8, levels = [0, 0, 0, 2];
+    const id = shore.add([40, 0, 40, 20, 46, 20, 46, 0], 3);
+    const stair = { id: 25, t: 'steps', p: [45, -5, 45, 25], w: 2 };
+    const deck = (_x: number, _z: number, id: number) => id === 25 ? 2.5 : null;
+    expect(shore.trim([stair], low, levels, undefined, deck)).toEqual([]);
+    expect(shore.pool(45, 10)).toBe(3);
+    expect(shore.trim([stair], low, levels, undefined, () => 1.9)).toEqual([id]);
+    expect(shore.pool(45, 10)).toBe(0);
+  });
+  it('omezení ze dvou dlaždic platí stejně v obou pořadích', () => {
+    const narrow = [{ p: [44.4, -5, 44.4, 25], w: 2 }], wide = [{ p: [45.4, -5, 45.4, 25], w: 2 }];
+    const trim = (tiles: [typeof narrow, typeof wide]) => {
+      const shore = new ShoreWater();
+      const id = shore.add([40, 0, 40, 20, 46, 20, 46, 0], 3);
+      const keep = (x: number) => Math.abs(x - 44) < 0.01;
+      for (const roads of tiles) shore.trim(roads, () => 1.8, [0, 0, 0, 2], keep);
+      return shore.quad(id);
+    };
+    expect(trim([narrow, wide])).toEqual(trim([wide, narrow]));
+    expect(trim([wide, narrow])[4]).toBeCloseTo(43);
+  });
+  it('mělký pruh mezi suchou osou a krajem cesty zůstane bez vody', () => {
+    const shore = new ShoreWater(), levels = [0, 0, 0, 2];
+    const id = shore.add([40, 0, 40, 20, 46, 20, 46, 0], 3);
+    const path = { p: [45, -5, 45, 25], w: 2 };
+    const floor = (x: number) => x < 44 || (x > 44.25 && x < 44.75) ? 1.8 : 2.1;
+    expect(shore.trim([path], floor, levels)).toEqual([id]);
+    expect(shore.pool(44.5, 10)).toBe(0);
+  });
   it('úzký okraj hladiny, který buňky masky vynechaly, je voda k plavání i u zdi', () => {
     const rim = new ShoreWater(), wet = (x: number, z: number) => x > 3 && x < 40 && z > 0 && z < 40;
     shoreWater([river(square)], mask(wet), (x, z) => (inside(x, z) ? -1 : 3), () => {}, () => true, (q, pool) => { rim.add(q, pool); });

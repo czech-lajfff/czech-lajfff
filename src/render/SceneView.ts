@@ -1,5 +1,5 @@
 // Jediné místo, kudy hra kreslí hlavní pohled: přímo na plátno, v Ultra přes řetězec efektů (docs/ULTRA.md).
-import type { Camera, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { Camera, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { loadLate } from '../core/loadLate';
 import type { UltraPart } from '../settings/graphicsParts';
 import type { UltraPipeline } from './UltraPipeline';
@@ -12,6 +12,7 @@ export class SceneView {
   /** řetězec kreslí až po přípravě shaderů pro HDR cíl; do té doby se kreslí přímo */
   private live = false;
   private off: readonly UltraPart[] = [];
+  private titleDepth = 0;
   private pending: Promise<void> = Promise.resolve();
   /** právě běží celoobrazovkové průchody (Game podle toho nepřepíše počty stínového průchodu) */
   composing = false;
@@ -35,6 +36,14 @@ export class SceneView {
   get info(): ReturnType<UltraPipeline['describe']> | null { return this.live ? this.pipeline!.describe() : null; }
   /** počká, až je řetězec načtený a připravený */
   get ready(): Promise<void> { return this.pending; }
+  /** kaskádová světla Ultry, která musí zůstat viditelná i na úvodní obrazovce */
+  get cascadeLights(): readonly Object3D[] { return this.world?.shadows.lights ?? []; }
+
+  /** pozastaví kaskádové stíny během úvodní obrazovky bez změny počtu světel v klíči programů */
+  setTitleLayers(on: boolean): void {
+    this.titleDepth = Math.max(0, this.titleDepth + (on ? 1 : -1));
+    this.world?.setTitleLayers(this.titleDepth > 0);
+  }
 
   /** shadery města se nejdřív přeloží pro HDR cíl a s odlesky, teprve pak se obraz přepne */
   setUltra(on: boolean, context: () => UltraWorldContext, off: readonly UltraPart[] = []): void {
@@ -65,6 +74,7 @@ export class SceneView {
       if (!this.wanted || this.pipeline) return;
       const pipeline = this.pipeline = new UltraPipeline(this.renderer, this.off);
       const world = this.world = new UltraWorld(this.renderer, context);
+      world.setTitleLayers(this.titleDepth > 0);
       world.setParts(this.off);
       await world.prepare().catch(() => {});
       // hráč mohl Ultra mezitím vypnout

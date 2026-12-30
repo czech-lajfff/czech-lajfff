@@ -97,9 +97,14 @@ await until((d) => window.game.world.isAreaLoaded(d.x, d.z, 60), door, 60000);
 await wait(1200);
 await ev((d) => window.game.player.spawn(d.x, d.z), door);
 await wait(700);
-await press('KeyE');
-await wait(300);
-await press('Digit1');
+await page.keyboard.press('KeyE');
+// Otevřený dialog už může přijmout volbu, i když simulace mezitím nepokročí.
+await page.waitForFunction(() => {
+  const title = document.querySelector('#dialog-heading');
+  return window.game.hud.dialogOpen && title?.textContent === 'Zlatá ulička' &&
+    title.parentElement.querySelector('.opts button .opt-key')?.textContent.trim() === '1.';
+}, null, { timeout: 1000 * T });
+await page.keyboard.press('Digit1');
 await until(() => window.game.interiors.current?.type === 'zlata-ulicka', null, 8000);
 ok('Zlatá ulička: vstup s vstupenkou Hradu', await ev(() => window.game.interiors.current?.type === 'zlata-ulicka'), await ev(() => JSON.stringify(window.game.interiors.current)));
 await ev(() => { const g = window.game; g.rig.yaw = Math.PI; g.rig.pitch = 0.15; });

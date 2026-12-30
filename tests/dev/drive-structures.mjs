@@ -41,6 +41,9 @@ await waitGameProgress(page, { timeout: 300_000 });
 await page.evaluate(() => {
   const g = window.game;
   g.onboarding.skip?.(); g.time.setDate(2026, 12, 15); g.city.weather.force('clear', 999, true); g.economy.money = 1e6;
+  // Zkušební průjezd ignoruje přestupky, aby zákaz řízení po 12 bodech nezastavil další jízdy.
+  g.roads.offences.update = () => {};
+  g.vehicles.licenseBanActive = () => false;
 });
 
 await page.evaluate(async () => {
@@ -77,7 +80,7 @@ await page.evaluate(async () => {
       if (Math.abs(dy) > 0.8 + step) P.log('skok-vysky', { m: +dy.toFixed(2) });
     }
     P.prev = { x: v.pos.x, y: v.pos.y, z: v.pos.z };
-    const ground = g.collision.groundAt(v.pos.x, v.pos.z, v.pos.y);
+    const ground = g.collision.groundAt(v.pos.x, v.pos.z, v.pos.y, undefined, v.bore);
     const under = !!v.bore || !!r.underground?.has(P.i);
     const below = !under && ground.y - v.pos.y > 0.5;
     P.below = below || v.pos.y < -15 ? P.below + dt : 0;
@@ -99,7 +102,7 @@ await page.evaluate(async () => {
       const profil = [];
       for (let k = -2; k <= 10; k += 1) {
         const x = v.pos.x + Math.sin(v.heading) * k, z = v.pos.z + Math.cos(v.heading) * k;
-        const atg = g.collision.groundAt(x, z, v.pos.y), top = g.collision.groundAt(x, z, 1e9);
+        const atg = g.collision.groundAt(x, z, v.pos.y, undefined, v.bore), top = g.collision.groundAt(x, z, 1e9);
         profil.push([k, +atg.y.toFixed(2), +top.y.toFixed(2), atg.bridge ? 'm' : '', v.bore ? 't' : ''].join(' ').trim());
       }
       const wall = g.collision.resolve(v.pos.x + Math.sin(v.heading) * 2.2, v.pos.z + Math.cos(v.heading) * 2.2, 1.1, v.pos.y, 1.6);
@@ -107,7 +110,7 @@ await page.evaluate(async () => {
       P.slow = 0;
       if (P.hit >= 3) {
         const n = at(r, Math.min(r.length - 8, s + 25)), h = Math.atan2(at(r, Math.min(r.length - 4, s + 30)).x - n.x, at(r, Math.min(r.length - 4, s + 30)).z - n.z);
-        v.pos.set(n.x, g.collision.groundAt(n.x, n.z, v.pos.y + 3).y, n.z); v.heading = h; v.speed = 0;
+        v.pos.set(n.x, g.collision.groundAt(n.x, n.z, v.pos.y + 3, undefined, v.bore).y, n.z); v.heading = h; v.speed = 0;
         P.prev = null; P.log('presun'); P.hit = 0;
       } else {
         v.speed = -3;
@@ -135,21 +138,25 @@ const enterCar = async () => {
   });
 };
 
-const place = (from, to, lane) => page.evaluate(([from, to, lane]) => {
+const place = (from, to, lane, tunnel = false) => page.evaluate(([from, to, lane, tunnel]) => {
   const g = window.game, v = g.ownCar.car;
   const r = g.roads.graph.routeXZ(from[0], from[1], to[0], to[1], 'car', 500);
   if (!r || r.length < 40) return { ok: false, duvod: 'bez-trasy', delka: r?.length ?? 0 };
   const x0 = r.points[0], z0 = r.points[1], x1 = r.points[2], z1 = r.points[3];
   const heading = Math.atan2(x1 - x0, z1 - z0), nx = Math.cos(heading), nz = -Math.sin(heading);
-  const x = x0 + nx * lane, z = z0 + nz * lane, y = g.collision.groundAt(x, z, 1e9).y;
-  v.pos.set(x, y, z); v.heading = heading; v.speed = 0; v.pitch = v.lean = 0;
-  g.player.pos.set(x, y, z);
+  const x = x0 + nx * lane, z = z0 + nz * lane;
+  // Start uvnitř zářezu nebo portálu musí mít nastavený v.bore, jinak vůz vyskočí nad terén.
+  const bore = tunnel ? g.vehicles.bores?.find((b) => { const c = b.contact(x, z, 0.5); return c && !c.hit; }) : undefined;
+  const boreContact = bore?.contact(x, z, 0.5);
+  const y = boreContact ? boreContact.y : g.collision.groundAt(x, z, 1e9).y;
+  v.pos.set(x, y, z); v.heading = heading; v.speed = 0; v.pitch = v.lean = 0; v.bore = bore;
+  g.player.pos.set(x, y, z); g.player.bore = bore;
   const P = window.__pilot;
   P.minDy = P.maxDy = 0;
   P.route = r; P.i = 0; P.lane = lane; P.prev = null; P.t = 0; P.slow = 0; P.hit = 0; P.done = false; P.below = 0; P.offLogged = false;
   P.name = `${from[0]},${from[1]}→${to[0]},${to[1]} pruh ${lane}`;
-  return { ok: true, delka: +r.length.toFixed(0), start: [+x.toFixed(1), +y.toFixed(2), +z.toFixed(1)], tunel: !!r.underground };
-}, [from, to, lane]);
+  return { ok: true, delka: +r.length.toFixed(0), start: [+x.toFixed(1), +y.toFixed(2), +z.toFixed(1)], tunel: !!r.underground, bore: bore?.id ?? null };
+}, [from, to, lane, tunnel]);
 
 const probe = () => page.evaluate(() => {
   const g = window.game, r = window.__pilot.route, samples = [];
@@ -184,7 +191,7 @@ const probe = () => page.evaluate(() => {
         if (!await area(...from)) { runs.push({ tag, vysledek: 'dlazdice-nenacteny' }); continue; }
         await waitSim(2);
         if (!await page.evaluate(() => !!window.game.vehicles.current)) await enterCar();
-        const placed = await place(from, to, lane);
+        const placed = await place(from, to, lane, !!st.tunnel);
         if (!placed.ok) { console.log('  ', JSON.stringify(placed)); runs.push({ tag, ...placed, vysledek: 'bez-trasy' }); continue; }
         const primka = Math.hypot(to[0] - from[0], to[1] - from[1]);
         if (placed.delka > Math.max(800, primka * 2.5)) {

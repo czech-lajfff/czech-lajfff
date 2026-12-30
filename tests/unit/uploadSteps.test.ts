@@ -244,3 +244,157 @@ it('při čekání na terén pošle celý atribut jednou a při přerušení nec
   expect(f.buffers.has(c)).toBe(false);
   expect(g.attributes.extra).toBe(c);
 });
+
+describe('staré updateRanges z BatchedMesh.addGeometry', () => {
+  const ONE_MB = 1 << 20;
+  function batchRenderer() {
+    const buffers = new Map<THREE.BufferAttribute, { data: Uint8Array; version: number }>();
+    let made: Uint8Array | null = null, maxSub = 0;
+    const subCalls: { offset: number; bytes: number; count?: number }[] = [];
+    const gl = {
+      fenceSync: () => null,
+      bufferData(_target: number, data: ArrayBufferView | number) {
+        made = typeof data === 'number' ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+      },
+      bufferSubData(_target: number, offset: number, src: ArrayBufferView, start = 0, count?: number) {
+        const bpe = (src as Float32Array).BYTES_PER_ELEMENT || 1;
+        const bytes = count !== undefined ? count * bpe : src.byteLength;
+        maxSub = Math.max(maxSub, bytes);
+        subCalls.push({ offset, bytes, count });
+        made?.set(new Uint8Array(src.buffer, src.byteOffset + start * bpe, bytes), offset);
+      },
+    };
+    const update = (a: THREE.BufferAttribute) => {
+      const known = buffers.get(a);
+      if (!known) {
+        gl.bufferData(34962, a.array as unknown as ArrayBufferView);
+        a.onUploadCallback();
+        buffers.set(a, { data: made!, version: a.version });
+        return;
+      }
+      if (known.version >= a.version) return;
+      const bpe = a.array.BYTES_PER_ELEMENT;
+      if (!a.updateRanges.length) {
+        const origMade = made; made = known.data;
+        gl.bufferSubData(34962, 0, a.array as unknown as ArrayBufferView);
+        made = origMade;
+      } else {
+        const sorted = [...a.updateRanges].sort((x, y) => x.start - y.start);
+        const merged: { start: number; count: number }[] = [ { ...sorted[0] } ];
+        for (let i = 1; i < sorted.length; i++) {
+          const prev = merged[merged.length - 1], cur = sorted[i];
+          if (cur.start <= prev.start + prev.count + 1) prev.count = Math.max(prev.count, cur.start + cur.count - prev.start);
+          else merged.push({ ...cur });
+        }
+        const origMade = made; made = known.data;
+        for (const r of merged) gl.bufferSubData(34962, r.start * bpe, a.array as unknown as ArrayBufferView, r.start, r.count);
+        made = origMade;
+        a.clearUpdateRanges();
+      }
+      known.version = a.version;
+      a.onUploadCallback();
+    };
+    const render = (scene: THREE.Scene) => {
+      const mesh = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      for (const a of Object.values(mesh.geometry.attributes)) update(a as THREE.BufferAttribute);
+      if (mesh.material.visible && mesh.geometry.index) update(mesh.geometry.index);
+    };
+    const renderer = {
+      getContext: () => gl, initTexture() {}, getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget() {}, compileAsync: async () => {},
+      render,
+    };
+    return {
+      renderer: renderer as unknown as THREE.WebGLRenderer,
+      buffers,
+      subCalls,
+      maxSub: () => maxSub,
+      resetLog: () => { maxSub = 0; subCalls.length = 0; },
+      draw: (g: THREE.BufferGeometry) => {
+        const s = new THREE.Scene();
+        s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ visible: true })));
+        render(s);
+      },
+    };
+  }
+
+  function bigBatch() {
+    // 400 000 vrcholů × 3 floaty = 4 800 000 B (> 4 MB)
+    const vertices = 400_000, indices = 3;
+    const part = new THREE.BufferGeometry();
+    const pos = new Float32Array(vertices * 3);
+    for (let i = 0; i < pos.length; i++) pos[i] = (i % 97) * 0.25;
+    part.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    part.setIndex([0, 1, 2]);
+    const batch = new THREE.BatchedMesh(2, vertices, indices, new THREE.MeshBasicMaterial());
+    batch.addGeometry(part);
+    const attr = batch.geometry.getAttribute('position') as THREE.BufferAttribute;
+    expect(attr.array.byteLength).toBeGreaterThan(4 * ONE_MB);
+    expect(attr.updateRanges.length).toBeGreaterThan(0);
+    return { batch, attr, expected: Buffer.from(attr.array.buffer.slice(0) as ArrayBuffer) };
+  }
+
+  it('první nahrání BatchedMesh pošle atribut po dílech nejvýš CHUNK a zachová obsah', () => {
+    const f = batchRenderer(), { batch, attr, expected } = bigBatch();
+    let frame = 6e6;
+    for (const wait of uploadSteps(f.renderer, [batch.geometry])) if (wait) uploadBudget.frame(++frame);
+    expect(f.maxSub()).toBeLessThanOrEqual(512 * 1024);
+    expect(Buffer.compare(Buffer.from(f.buffers.get(attr)!.data), expected)).toBe(0);
+    expect(attr.updateRanges).toHaveLength(0);
+  });
+
+  it('změna části pole mezi díly se na kartu dostane', () => {
+    const f = batchRenderer(), { batch, attr } = bigBatch();
+    const arr = attr.array as Float32Array;
+    let step = 0, frame = 7e6;
+    for (const wait of uploadSteps(f.renderer, [batch.geometry])) {
+      step++;
+      if (step === 4) {
+        arr[0] = 999; arr[1] = -888; arr[2] = 777;
+        attr.addUpdateRange(0, 3);
+        attr.needsUpdate = true;
+      }
+      if (wait) uploadBudget.frame(++frame);
+    }
+    const got = new Float32Array(f.buffers.get(attr)!.data.buffer);
+    expect([got[0], got[1], got[2]]).toEqual([999, -888, 777]);
+  });
+
+  it('už nahraný atribut s čekajícím rozsahem o něj nepřijde', () => {
+    const f = batchRenderer(), { batch, attr } = bigBatch();
+    let frame = 8e6;
+    for (const wait of uploadSteps(f.renderer, [batch.geometry])) if (wait) uploadBudget.frame(++frame);
+    const arr = attr.array as Float32Array;
+    arr[30] = 12345;
+    attr.addUpdateRange(30, 1);
+    attr.needsUpdate = true;
+    f.resetLog();
+    for (const wait of uploadSteps(f.renderer, [batch.geometry])) if (wait) uploadBudget.frame(++frame);
+    const got = new Float32Array(f.buffers.get(attr)!.data.buffer);
+    expect(got[30]).toBe(12345);
+  });
+
+  it('wholeAttributes smaže staré rozsahy jen když se buffer právě založil', () => {
+    const f = batchRenderer(), { batch, attr } = bigBatch();
+    const steps = uploadSteps(f.renderer, [batch.geometry], [], true);
+    steps.next();
+    expect(attr.updateRanges).toHaveLength(0);
+    // už nahraný atribut s novým rozsahem ho neztratí
+    attr.addUpdateRange(12, 3);
+    attr.needsUpdate = true;
+    f.resetLog();
+    const steps2 = uploadSteps(f.renderer, [batch.geometry], [], true);
+    steps2.next();
+    expect(f.subCalls).toEqual([{ offset: 12 * 4, bytes: 3 * 4, count: 3 }]);
+  });
+
+  it('přerušení uprostřed nechá atribut k úplnému nahrání při dalším kreslení', () => {
+    const f = batchRenderer(), { batch, attr, expected } = bigBatch();
+    const steps = uploadSteps(f.renderer, [batch.geometry]);
+    for (let i = 0; i < 6; i++) steps.next();
+    steps.return();
+    expect(attr.updateRanges).toHaveLength(0);
+    expect(Buffer.compare(Buffer.from(f.buffers.get(attr)!.data), expected)).not.toBe(0);
+    f.draw(new THREE.BufferGeometry().setAttribute('position', attr));
+    expect(Buffer.compare(Buffer.from(f.buffers.get(attr)!.data), expected)).toBe(0);
+  });
+});

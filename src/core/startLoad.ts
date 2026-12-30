@@ -10,14 +10,24 @@ export interface StartLoadOptions {
   /** null = pokus řídí vlastní časovač úlohy (fetch s limitem nečinnosti). */
   readonly timeoutMs?: number | null;
   readonly delay?: (failed: number) => number;
+  /** Zrušení ukončí běžící pokus i čekání na další; `load` ho dostane jako svůj signál. */
+  readonly signal?: AbortSignal;
 }
 
 const moduleInflight = new Map<string, Promise<unknown>>();
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal?.aborted) return resolve();
+  const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal?.addEventListener('abort', done);
+});
 
-async function attempt<T>(label: NetworkLabel, load: (signal: AbortSignal) => Promise<T>, timeoutMs: number | null): Promise<T> {
+async function attempt<T>(label: NetworkLabel, load: (signal: AbortSignal) => Promise<T>, timeoutMs: number | null,
+  caller?: AbortSignal): Promise<T> {
   const controller = new AbortController();
+  const abort = () => controller.abort(caller?.reason);
+  caller?.addEventListener('abort', abort);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: Promise<never> | undefined;
   if (timeoutMs !== null) {
@@ -32,6 +42,7 @@ async function attempt<T>(label: NetworkLabel, load: (signal: AbortSignal) => Pr
     return deadline ? await Promise.race([load(controller.signal), deadline]) : await load(controller.signal);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    caller?.removeEventListener('abort', abort);
   }
 }
 
@@ -42,12 +53,13 @@ export async function loadStart<T>(label: NetworkLabel, load: (signal: AbortSign
   const delay = options.delay ?? retryDelay;
   let last: unknown;
   for (let failed = 0; failed < attempts; failed++) {
+    if (options.signal?.aborted) break;
     try {
-      return await attempt(label, load, timeoutMs);
+      return await attempt(label, load, timeoutMs, options.signal);
     } catch (error) {
       last = error;
       if (failed + 1 >= attempts) break;
-      await wait(delay(failed + 1));
+      await wait(delay(failed + 1), options.signal);
     }
   }
   throw last instanceof Error ? last : new Error(`${networkLabel(label)}: ${String(last)}`);

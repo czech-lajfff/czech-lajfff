@@ -18,14 +18,15 @@ export function overPodobne(data) {
     for (const p of s.projekty) {
       if (typeof p.nazev !== 'string' || !p.nazev.trim()) e(`${s.id}: projekt bez názvu`);
       dvojjazycne(p.popis, p.nazev);
+      if (p.stitek !== undefined && !(typeof p.stitek === 'string' && /^\d{1,2}\+$/.test(p.stitek))) e(`${p.nazev}: štítek smí být jen věk, například 18+`);
       const odkazy = Object.entries(p.odkazy ?? {});
       if (!odkazy.length) e(`${p.nazev}: žádný odkaz`);
       for (const [druh, url] of odkazy) {
         if (!DRUHY.includes(druh)) e(`${p.nazev}: neznámý druh odkazu ${druh}`);
         if (!/^https:\/\/[^\s"<>]+$/.test(url)) e(`${p.nazev}: odkaz musí být https`);
-        // bez sledovacích parametrů a bez osobních profilů
-        if (/[?#]/.test(url)) e(`${p.nazev}: odkaz nesmí mít parametry`);
-        if (/^https:\/\/([^/]*\.)?(x|twitter)\.com(\/|$)/i.test(url)) e(`${p.nazev}: odkazy na X sem nepatří`);
+        // bez sledovacích parametrů a bez osobních profilů; # jen jako cesta uvnitř stránky (#/nazev)
+        if (/\?|#(?!\/[\w/-]+$)/.test(url)) e(`${p.nazev}: odkaz nesmí mít parametry`);
+        if (/(^|\.)(x|twitter)\.com\.?$/.test(new URL(url).hostname)) e(`${p.nazev}: odkazy na X sem nepatří`);
         if (pouzite.has(url)) e(`${p.nazev}: odkaz ${url} je v seznamu dvakrát`);
         pouzite.add(url);
       }
@@ -42,7 +43,7 @@ export function podobne({ data, s, texty, verze, zapis }) {
   const { cs, en } = texty;
   for (const [t, d] of [[cs, en], [en, cs]]) {
     const v = t.podobne, j = t.jazyk;
-    const skupiny = data.skupiny.map((sk) => `<section><h2>${esc(sk.nazev[j])}</h2><ul class="projekty">${sk.projekty.map((p) => `<li><h3>${esc(p.nazev)}</h3><p>${esc(p.popis[j])}</p><ul class="odkazy-projektu">${DRUHY.filter((k) => p.odkazy[k]).map((k) => `<li>${ven(p.odkazy[k], v.odkazy[k], `${v.odkazy[k]}: ${p.nazev}`)}</li>`).join('')}</ul></li>`).join('')}</ul></section>`).join('');
+    const skupiny = data.skupiny.map((sk) => `<section><h2>${esc(sk.nazev[j])}</h2><ul class="projekty">${sk.projekty.map((p) => `<li><h3>${esc(p.nazev)}${p.stitek ? ` <span class="stitek">${esc(p.stitek)}</span>` : ''}</h3><p>${esc(p.popis[j])}</p><ul class="odkazy-projektu">${DRUHY.filter((k) => p.odkazy[k]).map((k) => `<li>${ven(p.odkazy[k], v.odkazy[k], `${v.odkazy[k]}: ${p.nazev}`)}</li>`).join('')}</ul></li>`).join('')}</ul></section>`).join('');
     const upozorneni = `<p class="upozorneni">${esc(v.upozorneni).replace('{email}', `<a href="mailto:${v.email}">${v.email}</a>`)}</p>`;
     const stranka = (obsah) => ram({ t, s, verze, titulek: `${v.titulek} · {{nazev}}`, popis: v.popis, cesta: t.podobneUrl, druha: d.podobneUrl, telo: `<main id="obsah" class="text" tabindex="-1"><h1>${v.titulek}</h1><p>${v.uvod}</p>${obsah}${upozorneni}<p><a href="${t.koren}">${v.zpet}</a></p></main>` });
     // Zakázaná slova se hlídají v našem textu. Názvy a popisy cizích projektů (a odkaz „Hrát“) je mít smějí.

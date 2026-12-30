@@ -233,7 +233,11 @@ export class WorldStream {
     this.iprQueue.clear();
     this.fetching.clear();
     this.requested = new Set(this.tiles.keys()); // update() znovu vybere chybějící podle aktuální polohy
-    if (!this.restarts.allow(performance.now())) { this.onFatal?.(message); return; }
+    if (!this.restarts.allow(performance.now())) {
+      for (const fn of this.farLampsWait.splice(0)) fn(null);
+      this.onFatal?.(message);
+      return;
+    }
     console.warn('Obnovuji worker světa:', message);
     this.startWorker();
   }

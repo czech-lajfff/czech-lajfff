@@ -6,6 +6,7 @@ import type { Vehicle, VehicleManager } from '../vehicles/Vehicles';
 import { physical } from '../settings/bindings';
 import { keyLabel } from '../ui/keyLabels';
 import type { Jobs, RoadJobKind } from '../save/jobs';
+import { restorePart } from '../save/saveGuard';
 import type { Maps } from '../ui/Maps';
 import type { Waypoint } from '../activities/Activities';
 import { t, fmtDist } from '../i18n';
@@ -128,8 +129,8 @@ export class RoadMissions {
     return true;
   }
 
-  loadResumable(jobs?: Jobs): void {
-    for (const job of this.resumable) job.loadJob(jobs);
+  loadResumable(jobs?: Jobs, report?: (message: string) => void): void {
+    this.resumable.forEach((job, i) => restorePart(`missions.${i}`, () => job.loadJob(jobs), report));
   }
 
   saveJobs(courier: Jobs['stats']['courier']): Jobs {

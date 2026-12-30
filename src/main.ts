@@ -14,7 +14,7 @@ import { loadStart, startModule } from './core/startLoad';
 import { startProgress } from './core/startProgress';
 import { MapDownloadError, mapDownloadFailed, startErrorText } from './core/startError';
 import { networkFailure, retryPlan } from './core/startRetry';
-import { startFetchBuffer, startFetchJson, startFetchSupplement, startManifest } from './core/startResources';
+import { startFetchBuffer, startFetchJson, startManifest, startSupplements } from './core/startResources';
 import { showMobileRecovery } from './ui/mobileRecovery';
 import { WorldStream } from './world/WorldStream';
 import { requestRoofHeights } from './world/roofHeights';
@@ -177,21 +177,21 @@ async function boot() {
     }
     // Kóty střech (#1419) nejsou pro start nutné: svět na ně čeká jen omezenou dobu, pak platí výšky z OSM.
     const roofHeights = requestRoofHeights(data);
-    const [terrainBuf, rawBaseBuf, transitBase, transitOsm, transitFerries, unlit, river, { Game, SPAWN, startHeading, startPitch }, modules, { loadHlavkuvIpr }] = await Promise.all([
+    const required = Promise.all([
       startFetchBuffer(`${data}terrain.bin`, () => t('ui.load.file.terrain')).catch(mapDownloadFailed),
       startFetchBuffer(`${data}world/base.bin`, () => t('ui.load.file.base')).catch(mapDownloadFailed),
       startFetchJson<TransitData>(`${data}transit.json`, () => t('ui.load.file.transit')).catch(mapDownloadFailed),
-      startFetchSupplement(`${data}transit-osm.json`),
-      startFetchSupplement(`${data}transit-ferries.json`),
-      // parkové cesty bez osvětlení; bez souboru by lampy stály i podél nich
-      startFetchSupplement(`${data}unlit-paths.json`).catch(() => null),
-      // úseky hladiny Vltavy mezi jezy (#31); bez souboru jedna hladina v y = 0
-      loadRiver(`${data}river.json`, `${data}river-levels.json`),
+      // úseky hladiny Vltavy mezi jezy (#31); při 404 nebo vadném souboru jedna hladina v y = 0
+      loadRiver(`${data}river.json`, `${data}river-levels.json`, () => t('ui.load.file.river')).catch(mapDownloadFailed),
       startModule('Game', () => t('ui.load.file.game'), () => import('./core/Game'), '/src/core/Game.ts'),
       loadStartupModules(),
       startModule('ipr3dBridge', () => t('ui.load.file.iprBridge'), () => import('./data/ipr3dBridge'), '/src/data/ipr3dBridge.ts'),
       ensureStartLanguage(getLanguage()),
     ]);
+    // doplňky: OSM k MHD, přívozy a parkové cesty bez osvětlení (bez nich by lampy stály i podél nich)
+    const [[terrainBuf, rawBaseBuf, transitBase, river, { Game, SPAWN, startHeading, startPitch }, modules, { loadHlavkuvIpr }], [transitOsm, transitFerries, unlit]] =
+      await Promise.all([required,
+        startSupplements([`${data}transit-osm.json`, `${data}transit-ferries.json`, `${data}unlit-paths.json`], required)]);
     await ensureStartLanguage(pendingLang ?? getLanguage());
     setP(0.1, () => t('ui.load.build'));
     const [rawTerrain, baseU8] = await Promise.all([unpackTerrain(terrainBuf), unpackWorld(rawBaseBuf)]);

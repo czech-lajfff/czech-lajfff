@@ -1,6 +1,7 @@
 // Vstup do míčových her: nabídka u hřiště, volba zápasu a stažení modulu zápasu až při první hře.
 import type { GameCtx } from '../../core/ctx';
 import { loadLate } from '../../core/loadLate';
+import { networkDeadline } from '../../data/networkDeadline';
 import { t } from '../../i18n';
 import type { PeopleRenderer } from '../../people/PeopleRenderer';
 import type { DressWeather } from '../../people/generator';
@@ -13,6 +14,7 @@ interface Source extends GameCtx { readonly people: PeopleRenderer; readonly phy
 
 /** o kolik metrů se hráč smí pohnout, než se zápas po stažení už nespustí */
 const WALKED_AWAY = 8;
+const BALL_LOAD_MS = 15_000;
 
 export class BallSports {
   readonly pitches = new BallPitches();
@@ -73,8 +75,12 @@ export class BallSports {
     if (this.match || this.loading) return false;
     this.loading = true;
     const { x, z } = this.g.player.pos;
+    const watch = networkDeadline(BALL_LOAD_MS, () => new Error(`BallMatch: vypršela lhůta ${BALL_LOAD_MS} ms`));
     try {
-      const [{ BallMatch }] = await Promise.all([loadLate(() => import('./BallMatch')), this.g.physics.loadAfterFrame()]);
+      const [{ BallMatch }] = await Promise.race([
+        Promise.all([loadLate(() => import('./BallMatch')), this.g.physics.loadAfterFrame()]),
+        watch.timeout,
+      ]);
       // Během prvního stahování mohl hráč odejít nebo začít jinou činnost.
       const p = this.g.player.pos;
       if (!this.g.canTravel || !this.pitches.has(pitch) || this.g.sport.active || Math.hypot(p.x - x, p.z - z) > WALKED_AWAY) return false;
@@ -84,7 +90,7 @@ export class BallSports {
     } catch {
       this.g.hud.notify(t('ui.sportLoadRetry'), 'bad');
       return false;
-    } finally { this.loading = false; }
+    } finally { watch.stop(); this.loading = false; }
   }
 
   stop(notify: boolean): void {

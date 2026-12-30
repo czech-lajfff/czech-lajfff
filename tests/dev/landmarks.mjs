@@ -266,10 +266,10 @@ for (const { at: [x, z], shots, rel, photo, towers = [], passes = [], routes = [
     for (const m of g.landmarks.group.children) {
       if (!m.isBatchedMesh || m.name !== 'landmarks:matte') continue;
       const mat = new THREE.Matrix4();
-      for (let i = 0; i < m.instanceCount; i++) {
+      for (const [i, info] of m._instanceInfo.entries()) {
         // instance po úrovních detailu, viditelná je jen aktuální; obálka ve světě přes matici instance (#119: statické
         // díly mají geometrii ve světě a jednotkovou matici)
-        if (!m.getVisibleAt(i)) continue;
+        if (!info.active || !info.visible) continue;
         const b = m.getBoundingBoxAt(m.getGeometryIdAt(i), new THREE.Box3()).applyMatrix4(m.getMatrixAt(i, mat));
         const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
         // Široké společné dávky mostu nejsou samostatná památka; palác má ale až 105 m.

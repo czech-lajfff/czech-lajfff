@@ -269,6 +269,16 @@ if (inCharlesFoot(vWPos.xz, vWPos.y)) discard;
         .replace('#include <map_fragment>', `if (inCanalCut(vWPos.xz)) discard;
 vec2 ouv = (vWPos.xz - uOvRect.xy) / uOvRect.zw;
 vec4 gcol = texture2D(uOverview, ouv);
+// Dokud se nahraje přehled, je v jeho slotu společná náhradní textura 1 × 1.
+// Plochy dostanou tlumený tón dlažby a prudké svahy zelený tón podle již vykreslované výšky.
+// Po nahrání přehledu rozhodují skutečné plochy, včetně zaplnění stínem v alfa kanálu.
+if (textureSize(uOverview, 0).x == 1) {
+  vec3 up = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+  float slope = 1.0 - abs(up.y);
+  // Hladina pod Staroměstským jezem je y = 0. Nízké svahy nábřeží ponech v barvě kamene.
+  float woodland = smoothstep(0.003, 0.020, slope) * smoothstep(8.0, 20.0, vWPos.y);
+  gcol.rgb = mix(vec3(0.24, 0.23, 0.21), vec3(0.10, 0.175, 0.068), woodland);
+}
 // okolí: textura krajinného pokryvu vně přehledové mapy města (prolnutí v pásu u jejího okraje)
 float wo = 1.0;
 float townLight = 0.0;
@@ -651,6 +661,14 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   charlesShoreFloorAt(x: number, z: number): number {
     const height = this.heightAt(x, z);
     return charlesShoreFloor(height, this.waterLevelAt(x, z), this.inCharlesFoot(x, z, height));
+  }
+
+  /** Trvalý ořez lemu používá konečnou mřížku města i před načtením dlaždice vozovek. */
+  shoreSurfaceAt(x: number, z: number): number {
+    if (this.canal && inCanal(this.canal, x, z)) return this.water.baseLevels[this.water.poolNear(x, z, 8)] - CANAL_DEPTH;
+    const height = terraceHeight(x, z, bankHeight(x, z, sampleHeight(this.data, x, z)));
+    const level = this.water.baseLevels[this.water.pool(x, z)];
+    return charlesShoreFloor(height, level, this.inCharlesFoot(x, z, height));
   }
 
   /** Lem u zdí nájezdu cesty ani dům nestáhnou od paty. */

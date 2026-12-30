@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AreaRec } from '../data/types';
-import { bumpyEdge, hoverLevel, splitLong, type WaterLevel } from './streamLevel';
+import { bumpyEdge, hoverLevel, splitLong, STREAM_ABOVE, type WaterLevel } from './streamLevel';
 import { mulberry32 } from '../core/util';
 import { CLOUD_GLSL, DEEP_CLOUD_GLSL, CLOUD_SIZE, LIT_COVER, OVERCAST_EDGE, cloudNoise, cloudThreshold } from '../city/clouds';
 import { surfaceUniforms } from './surfaceWeather';
@@ -17,7 +17,7 @@ import { LockWater } from './lockWater';
 import type { LockSite } from './lockSites';
 import type { Rect } from './groundPaint';
 import { type RiverMask, cutSegments, splitByCuts, piecePool, weirGeometry } from './river';
-import { houseEdges, ShoreWater, shoreWater } from './shoreWater';
+import { houseEdges, ShoreWater, shoreWater, type ShoreWay } from './shoreWater';
 import { SWIM_RIPPLES, swimUniforms } from './swimRipples';
 
 /** strana opakované mřížky šumu vody (buňky); nejdelší vlny mají 6,7 m na buňku, vzor se tedy opakuje po 1,7 km */
@@ -34,6 +34,58 @@ function waterNoise(): THREE.DataTexture {
 
 /** odsud dál jsou 2–12 m lemu u břehu pod rozlišením (m; z výšky o výšku víc) a po kolika metrech pohybu se výběr obnoví */
 const SHORE_VIEW = 700, SHORE_STEP = 40;
+/** nejvyšší povolené převýšení vzdálené hladiny rybníka nad jemnou (m); pod terén nesmí klesnout nikde (nejvýš o STREAM_ABOVE) */
+const POND_FAR_OVER = 1.0;
+/** pořadí jednotného dálkového dělení rybníka (m): celé trojúhelníky → 45 → 30 → 15 (před zálohou na jemné) */
+const POND_FAR_STEPS = [Infinity, 45, 30, 15] as const;
+
+/**
+ * Změří převýšení (`maxOver`) a propad (`maxUnder`) kandidátních trojúhelníků `cand` vůči bodům `pts` [x, z, yFine].
+ * Vrací `null`, pokud některý bod nespadá do žádného trojúhelníku.
+ */
+function measurePondFar(cand: number[][], yOf: (x: number, z: number) => number, pts: number[]): { maxOver: number; maxUnder: number } | null {
+  const n = cand.length;
+  let maxOver = -Infinity, maxUnder = -Infinity;
+  if (n === 1) {
+    const t = cand[0], ax = t[0], az = t[1], bx = t[2], bz = t[3], cx = t[4], cz = t[5];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) <= 1e-12) return null;
+    const ya = yOf(ax, az), yb = yOf(bx, bz), yc = yOf(cx, cz);
+    const dx1 = bz - cz, dz1 = cx - bx, dx2 = cz - az, dz2 = ax - cx;
+    for (let p = 0; p < pts.length; p += 3) {
+      const px = pts[p] - cx, pz = pts[p + 1] - cz, yf = pts[p + 2];
+      const u = (dx1 * px + dz1 * pz) / d;
+      const v = (dx2 * px + dz2 * pz) / d;
+      const delta = u * ya + v * yb + (1 - u - v) * yc - yf;
+      if (delta > maxOver) maxOver = delta;
+      if (-delta > maxUnder) maxUnder = -delta;
+    }
+  } else {
+    const inv = new Float64Array(n), ys = new Float64Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const t = cand[i], ax = t[0], az = t[1], bx = t[2], bz = t[3], cx = t[4], cz = t[5];
+      inv[i] = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      ys[i * 3] = yOf(ax, az); ys[i * 3 + 1] = yOf(bx, bz); ys[i * 3 + 2] = yOf(cx, cz);
+    }
+    for (let p = 0; p < pts.length; p += 3) {
+      const px = pts[p], pz = pts[p + 1], yf = pts[p + 2];
+      let yHat = NaN;
+      for (let i = 0; i < n; i++) {
+        const t = cand[i], d = inv[i];
+        if (Math.abs(d) <= 1e-12) continue;
+        const u = ((t[3] - t[5]) * (px - t[4]) + (t[4] - t[2]) * (pz - t[5])) / d;
+        const v = ((t[5] - t[1]) * (px - t[4]) + (t[0] - t[4]) * (pz - t[5])) / d;
+        const w = 1 - u - v;
+        if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6) { yHat = u * ys[i * 3] + v * ys[i * 3 + 1] + w * ys[i * 3 + 2]; break; }
+      }
+      if (!Number.isFinite(yHat)) return null;
+      const delta = yHat - yf;
+      if (delta > maxOver) maxOver = delta;
+      if (-delta > maxUnder) maxUnder = -delta;
+    }
+  }
+  return { maxOver, maxUnder };
+}
 
 /**
  * Celý jez má jeden směr proudu. Osa řeky se láme hned vedle Šítkovského jezu, a kdyby se směr měnil uvnitř trojúhelníku,
@@ -56,11 +108,15 @@ export function weirFlow(pos: ArrayLike<number>, first: number, names: readonly 
  */
 export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLevel = () => 0, river?: RiverMask, survey?: WaterSurvey, sites: readonly LockSite[] = []):
   { mesh: THREE.Mesh; wakes: BoatWakes; lights: RiverLights; uniforms: Record<string, THREE.IUniform>; lockWater: LockWater; setRiverLevels: (levels: Float32Array) => void;
-    /** hladina u břehu ustoupí cestám načtené dlaždice (world/shoreWater.ts) */ trimShore: (rect: Rect, ways: Iterable<{ p: ArrayLike<number>; w: number }>, houses: Iterable<{ p: ArrayLike<number> }>) => void;
+    /** hladina u břehu ustoupí cestám načtené dlaždice (world/shoreWater.ts) */ trimShore: (rect: Rect, ways: Iterable<ShoreWay>, houses: Iterable<{ p: ArrayLike<number> }>) => void;
     /** lem u břehu jen v okolí kamery */ cullShore: (eye: THREE.Vector3) => void } {
   const lockWater = new LockWater(sites);
   if (river && sites.length) river.lockLevelAt = lockWater.levelAt;
   const pos: number[] = [], foam: number[] = [], pools: number[] = [], idx: number[] = [];
+  // Ležící rybníky ve svahu (`lie`): plné dělení (`bumpyEdge`) v dohledu kamery, dál nejhrubší varianta (celý trojúhelník -> 15 m -> jemný),
+  // která splní převýšení <= 1 m a neklesne pod terén (pod jemnou <= STREAM_ABOVE); vše v jednom meshi `water`.
+  type PondRange = { cx: number; cz: number; rad: number; fineStart: number; fineCount: number; coarseStart: number; coarseCount: number };
+  const ponds: PondRange[] = [], pondFine: number[] = [], pondCoarse: number[] = [];
   const segs = river ? cutSegments(river.cuts) : [];
   const segBox = segs.map(([ax, az, bx, bz]) => [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)]);
   const pieces: number[][] = [];
@@ -76,6 +132,10 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
     let tris: number[][];
     try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { continue; }
     const verts = [...contour, ...holes.flat()];
+    const fineStart = pondFine.length, coarseStart = pondCoarse.length;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    // pro ležící rybník shromáždíme všechny původní trojúhelníky, abychom zvolili JEDNO dělení a JEDNO zvednutí pro celý rybník
+    const lieSubs: number[][] = [], lieFine: number[][][] = [], liePts: number[][] = [];
     for (const t of tris) {
       const tri = [verts[t[0]].x, verts[t[0]].y, verts[t[1]].x, verts[t[1]].y, verts[t[2]].x, verts[t[2]].y];
       pieces.length = 0;
@@ -89,12 +149,77 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
         const pool = river ? piecePool(river, pc, segs) : 0;
         if (pool || typeof own === 'number') lockWater.append(pc, pool ? river!.levels[pool] : own as number, pool ? 0 : -2, pos, foam, idx, pool, pools);
         // potok ve svahu: kusy po rozříznutí mohou mít víc než tři vrcholy
-        else for (let k = 4; k < pc.length; k += 2) for (const s of splitLong([pc[0], pc[1], pc[k - 2], pc[k - 1], pc[k], pc[k + 1]], [], need)) for (let i = 0; i < 6; i += 2) {
+        else if (lie) {
+          for (let k = 4; k < pc.length; k += 2) {
+            const sub = [pc[0], pc[1], pc[k - 2], pc[k - 1], pc[k], pc[k + 1]];
+            for (let i = 0; i < 6; i += 2) {
+              const x = sub[i], z = sub[i + 1];
+              if (x < minX) minX = x; if (x > maxX) maxX = x;
+              if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+            }
+            const fineTris = splitLong(sub, [], need);
+            const pts: number[] = [];
+            for (const s of fineTris) {
+              for (let i = 0; i < 6; i += 2) {
+                const x = s[i], z = s[i + 1], y = lie(x, z);
+                pondFine.push(pos.length / 3); pos.push(x, y, z); foam.push(-2); pools.push(0);
+                if (fineTris.length > 1) pts.push(x, z, y);
+              }
+              if (fineTris.length > 1) {
+                for (let i = 0; i < 6; i += 2) {
+                  const j = (i + 2) % 6, mx = (s[i] + s[j]) / 2, mz = (s[i + 1] + s[j + 1]) / 2;
+                  pts.push(mx, mz, lie(mx, mz));
+                }
+                const cx = (s[0] + s[2] + s[4]) / 3, cz = (s[1] + s[3] + s[5]) / 3;
+                pts.push(cx, cz, lie(cx, cz));
+              }
+            }
+            lieSubs.push(sub); lieFine.push(fineTris); liePts.push(pts);
+          }
+        } else for (let k = 4; k < pc.length; k += 2) for (const s of splitLong([pc[0], pc[1], pc[k - 2], pc[k - 1], pc[k], pc[k + 1]], [], need)) for (let i = 0; i < 6; i += 2) {
           idx.push(pos.length / 3); pos.push(s[i], own(s[i], s[i + 1]), s[i + 1]); foam.push(-2); pools.push(0);
         }
       }
     }
+    if (lie && lieSubs.length) {
+      // Jednotný režim a jednotné zvednutí pro celý rybník: sousední trojúhelníky mají totožné dělení i výšku na sdílených hranách.
+      let farTris: number[][][] | null = null, farLift = 0;
+      for (const step of POND_FAR_STEPS) {
+        const edgeNeed = step === Infinity ? null : (ax: number, az: number, bx: number, bz: number) => Math.hypot(bx - ax, bz - az) > step;
+        let ok = true, maxOver = -Infinity, maxUnder = -Infinity;
+        const cands: number[][][] = new Array(lieSubs.length);
+        for (let k = 0; k < lieSubs.length; k++) {
+          const cand = !edgeNeed || lieFine[k].length === 1 ? [lieSubs[k]] : splitLong(lieSubs[k], [], edgeNeed);
+          cands[k] = cand;
+          if (lieFine[k].length === 1) { if (maxOver < 0) maxOver = 0; if (maxUnder < 0) maxUnder = 0; continue; }
+          const st = measurePondFar(cand, lie, liePts[k]);
+          if (!st) { ok = false; break; }
+          if (st.maxOver > maxOver) maxOver = st.maxOver;
+          if (st.maxUnder > maxUnder) maxUnder = st.maxUnder;
+        }
+        const lift = Math.max(0, maxUnder - STREAM_ABOVE);
+        if (ok && maxOver + lift <= POND_FAR_OVER) { farTris = cands; farLift = lift; break; }
+      }
+      if (!farTris) {
+        for (let i = fineStart; i < pondFine.length; i++) pondCoarse.push(pondFine[i]);
+      } else if (farLift === 0 && farTris.every((c, k) => c.length === lieFine[k].length && c.length === 1)) {
+        for (let i = fineStart; i < pondFine.length; i++) pondCoarse.push(pondFine[i]);
+      } else {
+        for (const c of farTris) for (const s of c) for (let i = 0; i < 6; i += 2) {
+          const x = s[i], z = s[i + 1];
+          pondCoarse.push(pos.length / 3); pos.push(x, lie(x, z) + farLift, z); foam.push(-2); pools.push(0);
+        }
+      }
+    }
+    if (lie && pondFine.length > fineStart) {
+      ponds.push({
+        cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, rad: Math.hypot(maxX - minX, maxZ - minZ) / 2,
+        fineStart, fineCount: pondFine.length - fineStart,
+        coarseStart, coarseCount: pondCoarse.length - coarseStart,
+      });
+    }
   }
+  const pondFineArr = Uint32Array.from(pondFine), pondCoarseArr = Uint32Array.from(pondCoarse);
   const shore = new ShoreWater(), rim = new ShoreWater(), shoreFirst: number[] = [];
   if (river && survey) {
     shoreWater(areas, river, survey.floorAt, (quad, pool) => {
@@ -127,17 +252,30 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
   const way = new Float32Array(foam.length * 2);
   way.set(weirWay, weirAt * 2);
   geo.setAttribute('aWeir', new THREE.BufferAttribute(way, 2));
-  // lem na konec indexu: kreslí se jen díly poblíž kamery (cullShore), bez dalšího draw callu
-  const index = new THREE.BufferAttribute(new Uint32Array(idx.length + shoreFirst.length * 6), 1);
-  index.set(idx); index.setUsage(THREE.DynamicDrawUsage);
-  geo.setIndex(index); geo.setDrawRange(0, idx.length);
+  // dynamický konec indexu: ležící rybníky (jemné / hrubé) a lem u břehu poblíž kamery (cullShore), bez dalšího draw callu
+  const maxPondIdx = ponds.reduce((s, p) => s + Math.max(p.fineCount, p.coarseCount), 0);
+  const index = new THREE.BufferAttribute(new Uint32Array(idx.length + maxPondIdx + shoreFirst.length * 6), 1);
+  index.set(idx);
+  // před prvním voláním cullShore vykreslíme všechny ležící rybníky v plném dělení
+  let initN = idx.length;
+  for (let k = 0; k < pondFineArr.length; k++) index.array[initN++] = pondFineArr[k];
+  index.setUsage(THREE.DynamicDrawUsage);
+  geo.setIndex(index); geo.setDrawRange(0, initN);
   geo.computeBoundingSphere();
   const shoreEye = new THREE.Vector3(Infinity, 0, 0);
   const cullShore = (eye: THREE.Vector3) => {
-    if (!shoreFirst.length || eye.distanceToSquared(shoreEye) < SHORE_STEP * SHORE_STEP) return;
+    if ((!shoreFirst.length && !ponds.length) || eye.distanceToSquared(shoreEye) < SHORE_STEP * SHORE_STEP) return;
     shoreEye.copy(eye);
     let n = idx.length;
     const reach = SHORE_VIEW + Math.max(0, eye.y);
+    for (let i = 0; i < ponds.length; i++) {
+      const p = ponds[i];
+      const near = Math.hypot(p.cx - eye.x, p.cz - eye.z) <= reach + p.rad;
+      const src = near ? pondFineArr : pondCoarseArr;
+      const start = near ? p.fineStart : p.coarseStart;
+      const end = start + (near ? p.fineCount : p.coarseCount);
+      for (let k = start; k < end; k++) index.array[n++] = src[k];
+    }
     shoreFirst.forEach((first, id) => {
       const q = shore.quad(id);
       if (Math.hypot((q[0] + q[2]) / 2 - eye.x, (q[1] + q[3]) / 2 - eye.z) > reach) return;
@@ -381,7 +519,8 @@ export function createWater(areas: AreaRec[], levelOf: (a: AreaRec) => WaterLeve
   };
   const trimShore: ReturnType<typeof createWater>['trimShore'] = (rect, ways, houses) => {
     if (!river || !survey || !shore.near(rect)) return;
-    const changed = shore.trim([...ways, ...houseEdges(houses, (x, z) => river.isWater(x, z))], survey.floorAt, river.baseLevels, survey.keepShoreAt);
+    const changed = shore.trim([...ways, ...houseEdges(houses, (x, z) => river.isWater(x, z))],
+      survey.shoreSurfaceAt ?? survey.floorAt, river.baseLevels, survey.keepShoreAt, survey.stairDeckAt);
     if (!changed.length) return;
     for (const id of changed) shore.quad(id).forEach((v, i) => { position.array[(shoreFirst[id] + (i >> 1)) * 3 + (i & 1) * 2] = v; });
     position.clearUpdateRanges();

@@ -291,3 +291,81 @@ it('poslední stupeň vypne stíny, a to jen jednou', () => {
   expect(off.shadows).toBe(false);
   expect(AUTO_STEPS[last].cut(off)).toBe(off);
 });
+
+describe('měření kolem 30 FPS', () => {
+  function windows(q: AutoQuality, pattern: number[], count: number): number {
+    let changes = 0, i = 0;
+    for (let n = 0; n < count; n++) {
+      let total = 0;
+      while (total < 1000) {
+        const ms = pattern[i++ % pattern.length];
+        if (q.add(ms, 8, ultra)) changes++;
+        total += ms;
+      }
+    }
+    return changes;
+  }
+
+  it('za 200 oken při zaokrouhlení nebo střídání period neubere a vrátí starý škrt', () => {
+    for (const pattern of [[33, 33, 34], [27.78, 34.72]]) {
+      const q = new AutoQuality();
+      expect(windows(q, pattern, 200)).toBe(0);
+      q.restore([0]);
+      expect(windows(q, pattern, 200)).toBe(1);
+      expect(q.level).toBe(0);
+    }
+  });
+
+  it('ubírá při 28–29 FPS i při pravidelném vynechání snímku', () => {
+    for (const pattern of [[34.5], [35.7], [34, 35], [34, 35, 36], [33.3, 33.3, 33.3, 33.3, 33.3, 66.7]]) {
+      expect(windows(new AutoQuality(), pattern, 200), pattern.join('/')).toBeGreaterThan(0);
+    }
+  });
+
+  it('40 ms ubere po dvou oknech, pauza, skrytí a dlouhá mezera sérii rozdělí', () => {
+    for (const pause of ['interrupt', 'wake', 'gap'] as const) {
+      const q = new AutoQuality();
+      expect(windows(q, [40], 1)).toBe(0);
+      if (pause === 'gap') q.add(5001, 8, ultra);
+      else q[pause]();
+      expect(windows(q, [40], pause === 'interrupt' ? 1 : 9)).toBe(0);
+      expect(windows(q, [40], 1)).toBe(1);
+    }
+  });
+
+  it('při 40 ms ubere i s přestávkou měření každé dvě sekundy', () => {
+    const q = new AutoQuality();
+    q.reset();
+    // Z 50 snímků v každém dvousekundovém úseku jeden vynechá dostavba.
+    for (let cycle = 0; cycle < 4; cycle++) {
+      expect(run(q, 40, 1.96, 8)).toBe(0);
+      q.hold();
+    }
+    expect(run(q, 40, 1.96, 8)).toBe(1);
+  });
+
+  it('při 60 ms ubere i se zásekem 1,2 s každých pět sekund', () => {
+    const q = new AutoQuality();
+    q.reset();
+    for (let cycle = 0; cycle < 3; cycle++) {
+      run(q, 60, 3.8, 8);
+      expect(q.add(1200, 8, ultra)).toBe(false);
+    }
+    expect(q.level).toBeGreaterThan(0);
+  });
+
+  it.each([[1000 / 30, 60], [25, 25]])('vrátí detail při %f ms i s pauzou každých %i s', (ms, seconds) => {
+    const q = new AutoQuality();
+    q.restore([0]);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      run(q, ms, seconds, 8);
+      q.interrupt();
+    }
+    expect(q.level).toBe(0);
+  });
+
+  it('ubere při 28 FPS, i když průměr bez nejdelšího snímku vychází pod mezí', () => {
+    const pattern = [...Array<number>(20).fill(33.33), ...Array<number>(7).fill(35), 80];
+    expect(windows(new AutoQuality(), pattern, 20)).toBeGreaterThan(0);
+  });
+});

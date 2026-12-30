@@ -128,94 +128,36 @@
           "odkazy": {
             "web": "https://selakavon.github.io/slop-pardubice/"
           }
-        }
-      ]
-    },
-    {
-      "id": "svet",
-      "nazev": {
-        "cs": "Zahraniční 3D světy",
-        "en": "International 3D city worlds"
-      },
-      "projekty": [
+        },
         {
-          "nazev": "Ride a bike through New York",
+          "nazev": "Metroskop",
           "popis": {
-            "cs": "3D jízda na kole po Manhattanu v prohlížeči, která odstartovala prosincovou vlnu 3D měst.",
-            "en": "Browser 3D bike ride through Manhattan that sparked the December wave of 3D city worlds."
+            "cs": "Pražské metro ve 3D: všech 61 stanic ve skutečné hloubce, eskalátory a vestibuly.",
+            "en": "Prague metro in 3D: all 61 stations at their real depth, with escalators and concourses."
           },
           "odkazy": {
-            "web": "https://bikenyc.netlify.app/"
+            "web": "https://metroskop.cz/"
           }
         },
         {
-          "nazev": "Ride Around SF",
+          "nazev": "Minimapa",
           "popis": {
-            "cs": "3D San Francisco v prohlížeči na koloběžce nebo pěšky s přivoláním robotaxi a záznamem GPX.",
-            "en": "3D San Francisco on scooter or on foot, with robotaxi rides and GPX route recording."
+            "cs": "Hravá 3D mapa celého Česka ze skutečných dat s horami, hrady a městy.",
+            "en": "Playful 3D map of all of Czechia built from real data, with mountains, castles and towns."
           },
           "odkazy": {
-            "web": "https://ridearoundsf.com/"
+            "web": "https://minimapa.cz/"
           }
         },
         {
-          "nazev": "Slop New York",
+          "nazev": "Konec sezóny",
+          "stitek": "18+",
           "popis": {
-            "cs": "3D Manhattan v Three.js/WebGPU, který rozjel komunitní vlnu „slop cities“.",
-            "en": "3D Manhattan in Three.js/WebGPU that kicked off the community \"slop cities\" wave."
+            "cs": "Satirický sandbox z pohledu třetí osoby ve 3D modelu Prahy 1, hratelná ukázka.",
+            "en": "Satirical third-person sandbox set in a 3D model of Prague 1, playable demo."
           },
           "odkazy": {
-            "web": "https://mrdoob.github.io/slop-newyork/"
-          }
-        },
-        {
-          "nazev": "Volan",
-          "popis": {
-            "cs": "Simulátor jízdy po reálných silnicích celého Slovinska s živým počasím.",
-            "en": "Driving simulator across the real road network of all of Slovenia with live weather."
-          },
-          "odkazy": {
-            "web": "https://volan.xtrslab.com/"
-          }
-        },
-        {
-          "nazev": "3DCITY.LIVE",
-          "popis": {
-            "cs": "3D města Cáchy, Düsseldorf a Utrecht z otevřených dat s živým počasím a reálnými jízdními řády.",
-            "en": "3D Aachen, Düsseldorf, and Utrecht built from open data with live weather and transit timetables."
-          },
-          "odkazy": {
-            "web": "https://3dcity.live/"
-          }
-        },
-        {
-          "nazev": "Worldhood",
-          "popis": {
-            "cs": "Open-source 3D městské hřiště pro Helsinky, Espoo a Tampere (na jeho enginu stojí i GTA Praha).",
-            "en": "Open-source 3D city playground for Helsinki, Espoo, and Tampere (the engine behind GTA Praha)."
-          },
-          "odkazy": {
-            "web": "https://worldhood.org/"
-          }
-        },
-        {
-          "nazev": "Jerusalem 3D",
-          "popis": {
-            "cs": "3D Jeruzalém v Three.js z otevřených dat — průzkum na kole nebo v letu.",
-            "en": "3D Jerusalem in Three.js from open data — explore by bike or flying."
-          },
-          "odkazy": {
-            "web": "https://jerusalem3d.com/"
-          }
-        },
-        {
-          "nazev": "Ride Around Singapore",
-          "popis": {
-            "cs": "Open-source jízda na kole 3D Singapurem v prohlížeči.",
-            "en": "Open-source 3D cycling experience through Singapore in the browser."
-          },
-          "odkazy": {
-            "web": "https://singaride.com/"
+            "web": "https://konecsezony.cz/"
           }
         }
       ]
@@ -223,8 +165,8 @@
     {
       "id": "katalogy",
       "nazev": {
-        "cs": "Katalogy a komunitní mapy",
-        "en": "Directories & community maps"
+        "cs": "Katalogy",
+        "en": "Directories"
       },
       "projekty": [
         {
@@ -235,7 +177,8 @@
           },
           "odkazy": {
             "web": "https://roamhere.org/",
-            "github": "https://github.com/ivo/roamhere"
+            "github": "https://github.com/ivo/roamhere",
+            "karta": "https://roamhere.org/#/czech-lajfff"
           }
         },
         {
@@ -250,6 +193,17 @@
           }
         },
         {
+          "nazev": "Three.js Resources",
+          "popis": {
+            "cs": "Katalog her a ukázek postavených na Three.js.",
+            "en": "Directory of games and demos built with Three.js."
+          },
+          "odkazy": {
+            "web": "https://threejsresources.com/games",
+            "karta": "https://threejsresources.com/games/czech-lajfff"
+          }
+        },
+        {
           "nazev": "Awesome Slop Cities",
           "popis": {
             "cs": "Komunitní seznam a mapa prohlížečových 3D měst s náhledy.",
@@ -258,16 +212,6 @@
           "odkazy": {
             "web": "https://zz85.github.io/slop-cities/",
             "github": "https://github.com/zz85/slop-cities"
-          }
-        },
-        {
-          "nazev": "Town Portals",
-          "popis": {
-            "cs": "Experiment propojující jednotlivé prohlížečové 3D světy portály mezi městy.",
-            "en": "Experiment connecting individual browser 3D city worlds via cross-city portals."
-          },
-          "odkazy": {
-            "github": "https://github.com/wzs/town-portals"
           }
         }
       ]

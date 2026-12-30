@@ -312,7 +312,8 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
     }
     const message = await next('tile');
     const { geo, bytes, ledges } = message;
-    if (permanentLedges[key]) await checkPermanentLedges(message, terrain, key);
+    if (permanentLedges[key]) await checkPermanentLedges(message, terrain, key, state === 'ok');
+    if (key === '0,0' && state === 'ok') await checkTempleCorniceJoints(geo, bytes, ledges);
     if (key === '-1,1') {
       // Trvalé pásy domu U Herzogů i při 404, poškození a návratu.
       const owner = decodeTile(bytes).buildings.findIndex(b => b.id === 37075829);
@@ -345,6 +346,10 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
           : id === 179172296 ? Math.hypot(2 ** -15, 2 ** -16) : .001;
         checkCompoundSteps(geo, iprRoof.risers, count, reach);
         checkCompoundSteps([activeBlock], iprRoof.farRisers, count, reach);
+      }
+      if (key === '0,0') {
+        await checkTempleFront(list.find(b => b.rec.id === 173673110), hidden);
+        await checkLambFront(list.find(b => b.rec.id === 34114710), hidden, geo[0], activeBlock);
       }
       if (key === '0,1') {
         const { iprRoof, rec, shopEdges } = list.find(b => b.rec.id === 88192);
@@ -413,7 +418,6 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
       const lower = {
         '0,1': [5912240, [0]],
         '1,-1': [31026728, []],
-        '0,0': [34114710, [5, 18, 1]],
       }[key];
       if (lower) {
         const [id, shops] = lower;
@@ -1424,6 +1428,170 @@ async function checkEstimatedRows(house, hidden) {
 
 // Stejný pokus na každém původním pásu při prvním načtení i návratu,
 // s vydaným souborem, 404 i chybným otiskem. Kolize bere data workeru.
+async function checkTempleCorniceJoints(geo, bytes, ledges) {
+  const { CORNICE_D } = await import('../../src/world/iprFacadeLevels');
+  const buildings = decodeTile(bytes).buildings;
+  const owner = buildings.findIndex(b => b.id === 173673110), { p } = buildings[owner];
+  const start = [];
+  for (let i = 0; i < ledges.length; i += 10) {
+    if (ledges[i] !== owner) continue;
+    const edge = [12, 13, 14].find(j => ledges[i + 2] === p[2 * j] && ledges[i + 3] === p[2 * j + 1]);
+    if (edge !== undefined) start[edge] = i;
+  }
+  for (const edge of [13, 14]) {
+    const a = start[edge - 1], b = start[edge];
+    expect(a).toBeDefined();
+    expect(b).toBeDefined();
+    const [x, z] = ledges.subarray(a + 6, a + 8);
+    expect([x, z]).toEqual([...ledges.subarray(b + 8, b + 10)]);
+    // Oba odsazené líce musí být 40 cm od vlastních zdí, včetně
+    // vnitřního rohu. Tím je průsečík určený nezávisle na geometrii římsy.
+    for (const i of [a, b]) {
+      const [ax, az, bx, bz] = ledges.subarray(i + 2, i + 6);
+      expect(Math.abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) /
+        Math.hypot(bx - ax, bz - az)).toBeCloseTo(CORNICE_D, 4);
+    }
+    const y = ledges[a + 1], geometry = geo[1];
+    let faces = 0;
+    for (let i = 0; i < geometry.position.length; i += 3) {
+      if (geometry.position[i] === x && geometry.position[i + 1] === y && geometry.position[i + 2] === z &&
+          geometry.normal[i + 1] === 0) faces++;
+    }
+    expect(faces).toBe(2);
+  }
+}
+
+// V Templu: přes šířku obou uličních hran musí být vidět osm
+// různých buněk po třech oknech, až pod společnou korunní římsu.
+async function checkTempleFront(house, hidden) {
+  const { buildTileGeometry, ownEaves } = await import('../../src/world/buildingGeometry');
+  const { BAY_W, FLOOR_H, floorCount } = await import('../../src/world/facade');
+  const { UPPER_START } = await import('../../src/world/iprFacadeLevels');
+  const g = buildTileGeometry([house], hidden);
+  const p = house.rec.p;
+  const [eaves] = ownEaves(house, 250, 250);
+  expect(eaves[13]).toBe(eaves[14]);
+  expect(eaves[13]).toBeCloseTo(22.010776278990626, 5);
+  for (const [edge, first, count] of [[13, 0, 3], [14, 3, 5]]) {
+    const j = 2 * edge, ax = p[j], az = p[j + 1], dx = p[j + 2] - ax, dz = p[j + 3] - az;
+    const length = Math.hypot(dx, dz);
+    const spans = [];
+    for (let i = 0; i < g.position.length / 3 - 3; i++) {
+      const [u0, v0, w, pack] = g.extra.subarray(4 * i, 4 * i + 4);
+      if (w !== Math.fround(8 * BAY_W) || v0 !== Math.fround(UPPER_START)) continue;
+      if (g.extra[4 * (i + 1) + 1] !== v0 || g.extra[4 * (i + 2) + 1] !== Math.fround(4 * FLOOR_H)) continue;
+      const [x0, y0, z0, x1, y1, z1] = g.position.subarray(3 * i, 3 * i + 6);
+      if ([x0, x1].some((x, k) => Math.abs((x - ax) * dz - ((k ? z1 : z0) - az) * dx) / length > 0.001)) continue;
+      const u1 = g.extra[4 * (i + 1)];
+      expect(floorCount(pack)).toBe(3);
+      expect(y0).toBe(y1);
+      expect(g.position[3 * (i + 2) + 1]).toBe(Math.fround(eaves[edge]));
+      spans.push([u0, u1, x0, z0, x1, z1, y0]);
+    }
+    expect(spans[0].slice(2, 4)).toEqual([p[j], p[j + 1]]);
+    expect(spans.at(-1).slice(4, 6)).toEqual([p[j + 2], p[j + 3]]);
+    for (const [k, span] of spans.entries()) {
+      if (!k) continue;
+      expect(span.slice(2, 4)).toEqual(spans[k - 1].slice(4, 6));
+      expect(span[6]).toBe(spans[0][6]);
+    }
+    for (let k = 0; k < count; k++) {
+      const center = (first + k + 0.5) * BAY_W;
+      const around = spans.filter(([a, b]) => a < center + 0.59 && b > center - 0.59);
+      expect(around[0][0]).toBeLessThan(center - 0.59);
+      expect(around.at(-1)[1]).toBeGreaterThan(center + 0.59);
+    }
+  }
+}
+
+async function checkLambFront(house, hidden, detail, overview) {
+  const { buildTileGeometry, ownEaves, facadeRoofHeight } = await import('../../src/world/buildingGeometry');
+  const { BAY_W, FLOOR_H, floorCount, snapFacade } = await import('../../src/world/facade');
+  const { UPPER_START } = await import('../../src/world/iprFacadeLevels');
+  expect([...(house.shopEdges ?? [])]).toEqual([5, 18, 1]);
+  expect(ownEaves({ ...house, iprRoof: undefined }, 250, 250)).toBeUndefined();
+  const [eaves] = ownEaves(house, 250, 250);
+  const front = [18, 19, 20, 0, 1, 2, 3, 4, 5];
+  const crown = Math.fround(eaves[18]);
+  expect(crown).toBeGreaterThan(house.iprRoof.eave + 8);
+  expect(eaves.filter(y => y !== undefined)).toEqual(front.map(() => eaves[18]));
+  const g = buildTileGeometry([house], hidden);
+  const before = buildTileGeometry([{ ...house, iprRoof: undefined }], hidden);
+  const oldHeight = snapFacade(house.top - facadeRoofHeight(house.rec) - house.base);
+  const lastFloor = oldHeight - (oldHeight - FLOOR_H) / floorCount(oldHeight);
+  const at = (x, y, z, nx, nz) => {
+    const matches = [];
+    for (let j = 0; j < g.position.length / 3; j++) {
+      if (g.position[3*j] === x && g.position[3*j+1] === Math.fround(y) && g.position[3*j+2] === z &&
+          g.normal[3*j] === nx && g.normal[3*j+2] === nz) matches.push([...g.extra.subarray(4*j, 4*j+4)]);
+    }
+    return matches;
+  };
+  for (let edge = 0; edge < house.rec.p.length / 2; edge++) {
+    for (let k = 0; k < 4; k++) {
+      const v = 4 * edge + k;
+      const [x, y, z] = before.position.subarray(3*v, 3*v+3);
+      const [nx, , nz] = before.normal.subarray(3*v, 3*v+3);
+      const expected = [...before.extra.subarray(4*v, 4*v+4)];
+      // Kód výloh, souřadnice jejich os i sklon chodníku zůstávají
+      // po celém parteru, včetně kratších návratů vedle arkýře.
+      if (k < 2) expect(at(x, y, z, nx, nz), `parter na hraně ${edge}`).toContainEqual(expected);
+      else if (!front.includes(edge)) {
+        const [u, , w, pack] = expected;
+        expect(at(x, house.base + lastFloor, z, nx, nz), `začátek horní řady na hraně ${edge}`)
+          .toContainEqual([u, Math.fround(lastFloor), w, pack]);
+        expect(at(x, house.iprRoof.eave, z, nx, nz), `okap na hraně ${edge}`)
+          .toContainEqual([u, Math.fround(oldHeight), w, pack]);
+      }
+    }
+  }
+  const axes = Array.from({ length: 12 }, () => new Set()), foot = new Set(), loft = [];
+  for (let i = 0; i < g.position.length / 3; i++) {
+    const [u, v, w, pack] = g.extra.subarray(4 * i, 4 * i + 4);
+    const y = g.position[3 * i + 1];
+    if (w === Math.fround(4 * BAY_W) && pack === Math.fround(4 * FLOOR_H)) {
+      expect(floorCount(pack)).toBe(3);
+      if (v === Math.fround(UPPER_START)) foot.add(y);
+      const row = Math.round((v - 0.43) / FLOOR_H) - 1;
+      if (row < 0 || row > 2 || Math.abs(v - ((row + 1) * FLOOR_H + 0.43)) > 1e-4 ||
+          g.extra[4 * (i + 1) + 1] !== v) continue;
+      const end = g.extra[4 * (i + 1)];
+      for (let k = 0; k < 4; k++) {
+        const axis = (k + 0.5) * BAY_W;
+        if (axis + 0.95 > Math.min(u, end) && axis - 0.95 < Math.max(u, end)) {
+          axes[4 * row + k].add(g.normal.subarray(3 * i, 3 * i + 3).join(','));
+        }
+      }
+    }
+    if (v === Math.fround(UPPER_START) && w === Math.fround(BAY_W) && pack === Math.fround(2 * FLOOR_H) &&
+        Math.abs(y - (crown + 0.38)) < 0.001) loft.push(g.position[3 * i]);
+  }
+  expect(foot.size).toBe(1);
+  expect(axes.map(walls => walls.size)).toEqual(Array(12).fill(1));
+  expect(loft).toHaveLength(4);
+  expect(loft[2] - loft[1]).toBeGreaterThan(0.1);
+  // Paprsek přes střed každého skla musí v obou LOD potkat nejdřív
+  // výplň a potom svislou stěnu. Stejná vzdálenost by znamenala blikání.
+  const p = house.rec.p, dx = p[4] - p[2], dz = p[5] - p[3];
+  const normal = new Vector3(dz, 0, -dx).normalize();
+  const v = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3();
+  for (const [mesh, offset] of [[detail, 0.014], [overview, 0.18]]) for (const center of [0.37, 0.72]) {
+    const origin = new Vector3(p[2] + center * dx, crown + 0.9, p[3] + center * dz).addScaledVector(normal, 0.4);
+    const ray = new Ray(origin, normal.clone().negate()), hits = [];
+    for (let i = 0; i < mesh.index.length; i += 3) {
+      a.fromArray(mesh.position, 3 * mesh.index[i]);
+      b.fromArray(mesh.position, 3 * mesh.index[i + 1]);
+      c.fromArray(mesh.position, 3 * mesh.index[i + 2]);
+      if (ray.intersectTriangle(a, b, c, true, v)) {
+        const distance = v.distanceTo(origin);
+        if (distance < 0.5) hits.push(distance);
+      }
+    }
+    expect(Math.min(...hits)).toBeCloseTo(0.4 - offset, 4);
+    expect(hits.some(d => Math.abs(d - 0.4) < 0.001)).toBe(true);
+  }
+}
+
 async function checkLocalFacade(placed, hidden, shops) {
   const house = { ...placed, waterAt: undefined }; // členění pater bez řezů u vody, ty hlídá floodWalls.test.ts
   const { buildTileGeometry, facadeRoofHeight } = await import('../../src/world/buildingGeometry');
@@ -1529,7 +1697,7 @@ const permanentLedges = {
 // Kolize patří jediné odpovědi workeru. Po návratu se staví znovu.
 // Každá římsa dostane vlastního hráče, sdílí se jen geometrie avatarů
 // přes běžné počítání referencí do konce této kontroly.
-async function checkPermanentLedges({ bytes, infos, flats, ledges, passages, arcades }, terrain, key) {
+async function checkPermanentLedges({ bytes, infos, flats, ledges, passages, arcades }, terrain, key, withIpr) {
   const { Collision } = await import('../../src/world/Collision');
   const { Player } = await import('../../src/player/Player');
   const data = decodeTile(bytes);
@@ -1556,19 +1724,21 @@ async function checkPermanentLedges({ bytes, infos, flats, ledges, passages, arc
     for (const [id, count, level] of permanentLedges[key]) {
       const house = houses.find(b => b.rec.id === id);
       expect(house, String(id)).toBeDefined();
-      checkHouseLedges(house, count, level, c, newPlayer);
+      checkHouseLedges(house, count, level, c, newPlayer, withIpr);
     }
   } finally {
     avatar?.dispose();
   }
 }
 
-function checkHouseLedges(house, count, level, c, newPlayer) {
+function checkHouseLedges(house, count, level, c, newPlayer, withIpr) {
   const id = house.rec.id;
   expect(house.flatTop).toBe(false);
   expect(house.ledges).toHaveLength(count);
   for (const [k, { p, y }] of house.ledges.entries()) {
-    expect(y, `OSM ${id}, římsa ${k}`).toBe(Math.fround(level));
+    const streetCrown = id === 173673110 && withIpr && [12, 13, 14].some(edge =>
+      p[0] === house.rec.p[2 * edge] && p[1] === house.rec.p[2 * edge + 1]);
+    expect(y, `OSM ${id}, římsa ${k}`).toBe(Math.fround(streetCrown ? 22.030776278990626 : level));
     expect(c.groundAt((p[0]+p[2]+p[4]+p[6])/4, (p[1]+p[3]+p[5]+p[7])/4, y).y).toBe(y);
     // Začínáme vždy vně fasády, i na opačně vinutém obvodu.
     const reverse = (p[6]-p[0])*(p[3]-p[1]) - (p[7]-p[1])*(p[2]-p[0]) < 0;
@@ -1591,11 +1761,12 @@ function checkHouseLedges(house, count, level, c, newPlayer) {
     for (side of [1, -1]) {
       for (let frame = 0; frame < frames; frame++) player.update(1 / 60, a);
       // Na krátkých pásech dojde ruka dříve na konec, stejně jako bez IPR.
-      const stop = id === 74162 ? ({ 6: 20, 10: 23, 14: 20, 18: 26 }[k] ?? frames) :
+      // Krátký návrat římsy V Templu končí nad průchodem po 26 krocích.
+      const stop = streetCrown && k === 10 ? 26 : id === 74162 ? ({ 6: 20, 10: 23, 14: 20, 18: 26 }[k] ?? frames) :
         id === 26426952 && k === 1 ? 20 : id === 36746187 && k === 11 ? 24 :
         id === 30286191 && k === 7 ? 19 : id === 32122022 && k === 10 ? 29 : id === 27859062 && k === 4 ? 12 : id === 27859077 && k === 3 ? 20 : id === 27820694 && k === 1 ? 22 :
         id === 141898351 && k === 1 ? 19 : id === 141898351 && k === 5 ? 27 : frames;
-      expect(player.moveState).toBe(stop < frames && side === 1 ? 'hang' : 'shimmy');
+      expect(player.moveState, `OSM ${id}, římsa ${k}, směr ${side}`).toBe(stop < frames && side === 1 ? 'hang' : 'shimmy');
       const travel = stop / 60;
       expect(player.pos.distanceTo(start)).toBeCloseTo(side === 1 ? travel : frames / 60 - travel, 5);
     }

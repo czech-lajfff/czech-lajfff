@@ -14,7 +14,10 @@ export interface TwigAtlas { width: number; height: number; wood: Uint8Array[]; 
 /** kreslicí pole jednoho druhu: RGBA s krytím v A */
 class Layer {
   readonly d = new Float32Array(TWIG_CELL * TWIG_CELL * 4);
-  constructor() { for (let i = 0; i < this.d.length; i += 4) { this.d[i] = this.d[i + 1] = 0.5; this.d[i + 2] = 0.45; } }
+  clear(): void {
+    const d = this.d;
+    for (let i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = 0.5; d[i + 2] = 0.45; d[i + 3] = 0; }
+  }
   put(x: number, y: number, a: number, nx: number, ny: number, tone: number): void {
     if (a <= 0 || x < 2 || y < 0 || x >= TWIG_CELL - 2 || y >= TWIG_CELL - 2) return;
     const i = (y * TWIG_CELL + x) * 4, d = this.d;
@@ -114,8 +117,9 @@ const SPEC: Partial<Record<TreeKind, Spec>> = {
   plot_zeleny: { opposite: true, angle: 0.7, side: 0.46, count: 9, wave: 0.08, thick: 6, bud: 3, leaf: oval(0.4, 0.3, 1), size: 62, leaves: 3 },
 };
 
-function drawCell(kind: TreeKind): { wood: Layer; leaf: Layer } {
-  const s = SPEC[kind]!, wood = new Layer(), leaf = new Layer(), rnd = mulberry32(LEAF_KINDS.indexOf(kind) * 71 + 9), C = TWIG_CELL / 2;
+function drawCell(kind: TreeKind, wood: Layer, leaf: Layer): void {
+  wood.clear(); leaf.clear();
+  const s = SPEC[kind]!, rnd = mulberry32(LEAF_KINDS.indexOf(kind) * 71 + 9), C = TWIG_CELL / 2;
   /** list: pata, úhel, délka; čepel mírně přeložená podél žebra a natočená */
   const blade = (x: number, y: number, a: number, size: number, shape: Shape, tone: number, drawn: boolean) => {
     const c = Math.cos(a), q = Math.sin(a), R = Math.ceil(size * 1.12), tx = (rnd() - 0.5) * 0.7, ty = (rnd() - 0.5) * 0.7, fore = 0.72 + rnd() * 0.28;
@@ -205,15 +209,16 @@ function drawCell(kind: TreeKind): { wood: Layer; leaf: Layer } {
     if (s.needle && s.tufts) needles(x - 4, y - 4, x, y, true, shade);
   };
   grow(C, 0, Math.PI / 2, TWIG_CELL * (s.leaf || kind === 'borovice' ? 0.74 : kind === 'smrk' ? 0.76 : 0.84), s.thick, 0);
-  return { wood, leaf };
 }
 
 /** zmenšeniny jednoho pole; průměr krytí se nemění, tenké větvičky jsou z dálky průsvitné, ne tlustší */
-function mips(l: Layer, levels: { data: Uint8Array; width: number }[], cx: number, cy: number): void {
+function mips(l: Layer, levels: { data: Uint8Array; width: number }[], cx: number, cy: number, scratch: Float32Array<ArrayBuffer>[]): void {
   let src = l.d, n = TWIG_CELL;
-  for (const level of levels) {
+  for (let li = 0; li < levels.length; li++) {
+    const level = levels[li];
     if (n < TWIG_CELL) {
-      const dst = new Float32Array(n * n * 4), m = n * 2;
+      const dst = scratch[li - 1], m = n * 2;
+      dst.fill(0);
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
         const o = (y * n + x) * 4;
         let w = 0;
@@ -238,6 +243,15 @@ export function drawTwigAtlas(kinds: readonly TreeKind[] = LEAF_KINDS): TwigAtla
   for (let w = width, h = height; h >= 1 && w >= TWIG_COLS; w /= 2, h /= 2) sizes.push([w, h]);
   const make = () => sizes.map(([w, h]) => ({ data: new Uint8Array(w * h * 4), width: w }));
   const wood = make(), leaf = make();
-  for (const kind of kinds) { const c = drawCell(kind), [x, y] = twigCell(kind); mips(c.wood, wood, x, y); mips(c.leaf, leaf, x, y); }
+  if (kinds.length) {
+    const woodLayer = new Layer(), leafLayer = new Layer();
+    const scratch = sizes.slice(1).map((_, i) => { const n = TWIG_CELL >> (i + 1); return new Float32Array(n * n * 4); });
+    for (const kind of kinds) {
+      drawCell(kind, woodLayer, leafLayer);
+      const [x, y] = twigCell(kind);
+      mips(woodLayer, wood, x, y, scratch);
+      mips(leafLayer, leaf, x, y, scratch);
+    }
+  }
   return { width, height, wood: wood.map((l) => l.data), leaf: leaf.map((l) => l.data) };
 }

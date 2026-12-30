@@ -79,3 +79,91 @@ it('vzdálená mapa vynechá jen celou zakrytou dávku a při zmenšení prostř
     mesh.material.dispose();
   }
 });
+
+it('pozastavení pro úvod nechá světla viditelná bez stínových průchodů a přesně vrátí stav', () => {
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  sun.shadow.autoUpdate = false;
+  sun.shadow.intensity = 0.85;
+  sun.shadow.mapSize.set(4096, 4096);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const shadows = new UltraShadows(scene, { sun, lightDir: new THREE.Vector3(0, 1, 0) } as Sky);
+  shadows.add();
+  shadows.update(camera, 0);
+  const near = cascades.near!, far = cascades.far!;
+  const [nearLight, , farLight] = shadows.lights as THREE.DirectionalLight[];
+
+  // První pozastavení před vytvořením map
+  shadows.setSuspended(true);
+  shadows.setSuspended(true);
+  expect(shadows.isSuspended).toBe(true);
+  expect(nearLight.parent).toBe(scene);
+  expect(farLight.parent).toBe(scene);
+  expect(nearLight.visible).toBe(true);
+  expect(farLight.visible).toBe(true);
+  expect(nearLight.castShadow).toBe(true);
+  expect(farLight.castShadow).toBe(true);
+  expect(near.autoUpdate).toBe(false);
+  expect(far.autoUpdate).toBe(false);
+  expect(near.needsUpdate).toBe(false);
+  expect(far.needsUpdate).toBe(false);
+  expect(near.intensity).toBe(0);
+  expect(far.intensity).toBe(0);
+  expect(cascades.size).toBe(0);
+  expect(cascades.near).toBeNull();
+  expect(cascades.far).toBeNull();
+
+  // update() během pozastavení nesmí zapnout mapy ani sílu
+  shadows.update(camera, 100);
+  expect(near.autoUpdate).toBe(false);
+  expect(far.needsUpdate).toBe(false);
+  expect(near.intensity).toBe(0);
+  expect(far.intensity).toBe(0);
+  expect(cascades.size).toBe(0);
+
+  // Obnovení po ukončení úvodu (mapy ještě neexistují)
+  shadows.setSuspended(false);
+  shadows.setSuspended(false);
+  expect(shadows.isSuspended).toBe(false);
+  expect(near.intensity).toBe(0.85);
+  expect(far.intensity).toBe(0.85);
+  expect(near.autoUpdate).toBe(true);
+  expect(far.needsUpdate).toBe(true);
+
+  // Existující mapy a far.needsUpdate = false se přesně zachovají
+  near.map = new THREE.WebGLRenderTarget();
+  far.map = new THREE.WebGLRenderTarget();
+  near.autoUpdate = false;
+  far.needsUpdate = false;
+  shadows.setSuspended(true);
+  expect(near.map).not.toBeNull();
+  expect(far.map).not.toBeNull();
+  shadows.setSuspended(false);
+  expect(near.autoUpdate).toBe(false);
+  expect(far.needsUpdate).toBe(false);
+  expect(near.intensity).toBe(0.85);
+  expect(far.intensity).toBe(0.85);
+
+  // Odpojení (setParts fineShadows vypnuto) během pozastavení + návrat
+  shadows.setSuspended(true);
+  shadows.remove();
+  shadows.add();
+  shadows.update(camera, 200);
+  expect(near.intensity).toBe(0);
+  expect(far.autoUpdate).toBe(false);
+  shadows.remove();
+  shadows.setSuspended(false);
+  expect(near.intensity).toBe(0);
+  expect(near.autoUpdate).toBe(false);
+
+  // Nízké nastavení (sun.castShadow = false)
+  shadows.add();
+  sun.castShadow = false;
+  shadows.setSuspended(true);
+  shadows.setSuspended(false);
+  expect(nearLight.castShadow).toBe(false);
+  expect(farLight.castShadow).toBe(false);
+
+  shadows.dispose();
+  sun.dispose();
+});

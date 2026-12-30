@@ -44,6 +44,11 @@ float softShadow( sampler2DShadow map, vec3 c, float bias, float perMeter, float
   return lit / 16.0;
 }
 float getCascadeShadow() {
+  // Úvodní panorama nechává kaskádová světla připojená kvůli shodnému klíči programů (NUM_DIR_LIGHT_SHADOWS = 3),
+  // ale bez vlastních map a s nulovou silou: tehdy se kreslí přesně tentýž stín Slunce jako bez kaskád.
+  if ( directionalLightShadows[ 1 ].shadowIntensity <= 0.0 ) {
+    return getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+  }
   float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
   vec3 c0 = vDirectionalShadowCoord[ 0 ].xyz, c1 = vDirectionalShadowCoord[ 1 ].xyz, c2 = vDirectionalShadowCoord[ 2 ].xyz;
   float in0 = cascadeInside( c0 ), in1 = cascadeInside( c1 ), lit = 1.0;

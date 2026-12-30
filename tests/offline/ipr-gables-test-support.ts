@@ -220,6 +220,45 @@ function checkHradcanyFront(build: () => GeoArrays, id: number): GeoArrays {
   }
 }
 
+// U Kamenného beránka jsou před hotovým štítem dvě předsazené půdní výplně.
+// Každou ověříme samostatně, aby dál platila sonda pro celý nosný líc štítu.
+function checkLambAttic(g: GeoArrays, rec: BuildingRec, eave: number, far: boolean): GeoArrays {
+  const [ax, az, bx, bz] = rec.p.slice(2, 6);
+  const length = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / length, uz = (bz - az) / length;
+  const sign = Math.sign(ringArea(rec.p)), nx = uz * sign, nz = -ux * sign;
+  const depth = far ? 0.18 : 0.014, half = far ? 0.28 : 0.43;
+  const bottom = eave + (far ? 0.58 : 0.38), top = eave + (far ? 1.28 : 1.48);
+  const panes = [0.37, 0.72].map(center => ({ center: center * length, triangles: 0, vertices: new Set<number>() }));
+  const indices = g.index.filter((_, offset) => {
+    const first = offset - offset % 3;
+    const vertices = g.index.subarray(first, first + 3);
+    const pane = panes.find(({ center }) => vertices.every(v => {
+      const [x, y, z] = g.position.subarray(3 * v, 3 * v + 3);
+      const dx = x - ax, dz = z - az, u = dx * ux + dz * uz;
+      return Math.abs(Math.abs(u - center) - half) < 0.0001 &&
+        Math.min(Math.abs(y - bottom), Math.abs(y - top)) < 0.0001 &&
+        Math.abs(dx * nx + dz * nz - depth) < 0.0001;
+    }));
+    if (!pane) return true;
+    if (offset === first) {
+      pane.triangles++;
+      for (const v of vertices) {
+        pane.vertices.add(v);
+        expect(g.normal[3 * v] * nx + g.normal[3 * v + 2] * nz).toBeCloseTo(1, 6);
+      }
+      const points = [...vertices].map(v => new Vector3(g.position[3 * v], g.position[3 * v + 1], g.position[3 * v + 2]));
+      const cross = points[1].sub(points[0]).cross(points[2].sub(points[0]));
+      expect(cross.dot(new Vector3(nx, 0, nz))).toBeCloseTo(2 * half * (top - bottom), 4);
+    }
+    return false;
+  });
+  for (const pane of panes) {
+    expect(pane.triangles).toBe(2);
+    expect(pane.vertices.size).toBe(4);
+  }
+  return { ...g, index: indices };
+}
+
 // Kontrolujeme indexy hotové dávky, ne jen normály z fitIprRoof. Obsah lichoběžníků
 // počítáme nezávisle z obou výšek, aby test neprošel ani s vynechanou půlkou štítu.
 function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean, paired = false, windowMask = false, neighbours: BuildingRec[] = []) {
@@ -228,7 +267,7 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
     ? buildLodGeometry([{ b: rec, base, tx: -2, tz: -1 }], undefined, true, new Map([[rec.id, info]]))!
     : buildTileGeometry([info], () => false)!;
   const palace = rec.id === 303388;
-  const g = !far && (rec.id === tuscan.TUSCAN || rec.id === martinicky.MARTINICKY) ? checkHradcanyFront(build, rec.id)
+  let g = !far && (rec.id === tuscan.TUSCAN || rec.id === martinicky.MARTINICKY) ? checkHradcanyFront(build, rec.id)
     : rec.id === wiehl.WIEHL ? checkWiehlParts(build, far) : rec.id === smetana.SMETANA ? checkSmetanaParts(build, far) : palace ? checkPalaceParts(build, rec, neighbours, far, base - 3, roof.eave) : build();
   const inside = (x: number, z: number) => pointInRing(x, z, rec.p) && !rec.holes?.some(h => pointInRing(x, z, h));
   const joins = far ? roof.farJoins : roof.joins;
@@ -245,6 +284,8 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
   const eaves = open ? undefined : ownEaves(info, far ? -750 : NaN, far ? -250 : NaN);
   if (open && far) checkCanopyMask(g, rec.id, soffit);
   else if (windowMask) checkWindowMask(g, rec, base, [roof.eave, ...(eaves ?? []).flat().filter(top => top !== undefined)]);
+  const lambEave = rec.id === 34114710 ? eaves?.[0][1] : undefined;
+  if (lambEave !== undefined) g = checkLambAttic(g, rec, lambEave, far);
   const raised = (eaves ?? []).flatMap((row, ri) => row.flatMap((top, i) => {
     const p = rings[ri], j = (2 * i + 2) % p.length;
     return top === undefined ? [] : [{ a: [p[2 * i], p[2 * i + 1]], b: [p[j], p[j + 1]], top }];

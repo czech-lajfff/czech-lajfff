@@ -3,6 +3,8 @@
 // Použití: GAME_URL=http://localhost:5173/ node tests/e2e/smoke.mjs [url] [outDir]
 //   prohlížeč a WebGL podle PW_BROWSER a PW_GL (tests/lib/browser.mjs); lokálně Chrome s GPU, bez GPU
 //   (PW_GL=mesa v CI) ?quality=low a menší okno. QUALITY vynutí kvalitu (low/medium/high)
+//   SMOKE_SUPPLEMENT_RETRY=once zdrží první pokus, always i opakování, empty vrátí při opakování prázdný JSON.
+//   Režimy always a empty mají skončit neúspěchem.
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { collectDiagnostics } from '../lib/console.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
@@ -10,7 +12,12 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { SPAWN } from '../../src/data/startPlace.mjs';
 import { checkRenderer, describe, launchBrowser, soft, T } from '../lib/browser.mjs';
-import { canVerifyCanceledDownload, hasSuccessfulRetry } from '../lib/successful-retry.mjs';
+import { canVerifyCanceledDownload, hasSuccessfulRetry, isStartupSupplement } from '../lib/successful-retry.mjs';
+
+const supplementProbe = process.env.SMOKE_SUPPLEMENT_RETRY;
+if (supplementProbe && !['once', 'always', 'empty'].includes(supplementProbe)) {
+  throw new Error('SMOKE_SUPPLEMENT_RETRY musí být once, always nebo empty');
+}
 
 const args = process.argv.slice(2);
 const base = args.find((a) => /^https?:/.test(a)) ?? process.env.GAME_URL ?? 'http://localhost:5173/';
@@ -53,9 +60,9 @@ page.on('requestfailed', r => {
   const elapsed = entry ? `${Math.round(performance.now() - entry.start)} ms` : 'čas neznámý';
   const response = entry?.status ? `HTTP ${entry.status}` : 'bez odpovědi';
   const path = entry?.pathname ?? '';
-  const gameDownload = /\/data\/(river(-levels)?|roads-levels)\.json$/.test(path) || path.endsWith('/data/roads.bin') || path.includes('/data/ipr-3d/');
+  const gameDownload = isStartupSupplement(path) || /\/data\/(river(-levels)?|roads-levels)\.json$/.test(path) || path.endsWith('/data/roads.bin') || path.includes('/data/ipr-3d/');
   const canceled = ['net::ERR_ABORTED', 'Load request cancelled'].includes(errorText);
-  // IPR a podklady Vltavy mohou vypršet už při čekání na hlavičky. Doložíme úplné opakování
+  // IPR, podklady Vltavy a volitelné doplňky mohou vypršet už před hlavičkami. Doložíme úplné opakování
   // téhož souboru v téže relaci; ostatní zrušené požadavky dál znamenají chybu.
   if (entry && gameDownload && canceled && canVerifyCanceledDownload(entry)) {
     canceledDownloads.push({ ...entry, message: `${r.url()} ${errorText} (${entry.phase} → ${phase}, ${elapsed}, ${response})` });
@@ -66,9 +73,42 @@ page.on('requestfailed', r => {
   console.error(message);
 });
 
+const supplementAttempts = new Map();
+if (supplementProbe) {
+  await page.route(url => isStartupSupplement(url.pathname), async route => {
+    if (generation !== 0) return route.continue();
+    const request = route.request(), { pathname } = new URL(request.url());
+    const attempt = (supplementAttempts.get(pathname) ?? 0) + 1;
+    supplementAttempts.set(pathname, attempt);
+    if (attempt === 1 || supplementProbe === 'always') {
+      // Lhůta 4 s patří aplikaci. První odpověď se k ní záměrně nedostane včas.
+      await new Promise(resolve => setTimeout(resolve, 6000));
+      if (request.failure()) return;
+    }
+    if (attempt === 2 && supplementProbe === 'empty') {
+      return route.fulfill({ status: 200, json: {} });
+    }
+    await route.continue().catch(error => { if (!request.failure()) throw error; });
+  });
+}
+
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failed = true; };
 const g = (fn, arg) => page.evaluate(fn, arg);
+const checkSupplements = async () => {
+  const supplements = await g(() => {
+    const { routes } = window.game.transit;
+    const paths = window.game.world.unlitPaths;
+    return {
+      rail: routes.filter(route => route.mode === 'rail' && route.variants.some(variant => variant.railOff?.length)).length,
+      ferries: routes.filter(route => route.mode === 'ferry' && route.hours?.weekday?.length).length,
+      paths: paths.size,
+      lampPaths: window.game.city.lamps.darkPaths === paths,
+    };
+  });
+  check(supplements.rail > 0 && supplements.ferries > 0 && supplements.paths > 0 && supplements.lampPaths,
+    `doplňky startu (${phase}): ${JSON.stringify(supplements)}`);
+};
 /** počká na podmínku (softwarový WebGL běží jen pár snímků za sekundu) */
 const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 15_000 * T, polling: 100 }).catch(() => {});
 
@@ -82,6 +122,15 @@ try {
   await startGame(page, { input: 'mouse', force: true });
   await clearWeather(page);
   await waitGameProgress(page, { timeout: 30_000 * T });
+  if (supplementProbe) {
+    for (const name of ['transit-osm', 'transit-ferries', 'unlit-paths']) {
+      const canceled = canceledDownloads.filter(entry => entry.generation === 0 && entry.pathname.endsWith(`/data/${name}.json`));
+      const attempts = [...supplementAttempts].find(([path]) => path.endsWith(`/data/${name}.json`))?.[1];
+      check(attempts === 2 && canceled.length === (supplementProbe === 'always' ? 2 : 1) && canceled.every(entry => entry.status === null),
+        `${name}.json: ${attempts ?? 0} pokusy, ${canceled.length} zrušené`);
+    }
+  }
+  await checkSupplements();
   const spawn = await g(() => ({ pos: window.game.player.pos.toArray(), mode: window.game.player.mode }));
   check(spawn.mode === 'foot' && spawn.pos.every(Number.isFinite), `spawn ${spawn.pos.map((v) => v.toFixed(1)).join(', ')} (${spawn.mode})`);
   await page.screenshot({ path: `${out}/smoke-01-spawn.png` });
@@ -170,6 +219,7 @@ try {
   await startGame(page);
   await clearWeather(page);
   await waitGameProgress(page, { timeout: 30_000 * T });
+  await checkSupplements();
   const [sx, sz] = toLocal(SPAWN.lat, SPAWN.lon);
   const st = await g(() => ({ pos: window.game.player.pos.toArray(), money: window.game.economy.money, photos: window.game.photo.taken.size }));
   check(Math.hypot(st.pos[0] - sx, st.pos[2] - sz) < 5 && st.money === 1500 && st.photos === 0,

@@ -9,7 +9,7 @@ import type { CarDamageState } from '../carDamage';
 import { EMERGENCY_LIVERY } from '../carGeometry';
 import { OPEN_TENDER } from '../carSpecs';
 import { applyCarDamageTexture } from '../carDamageShader';
-import { isReleased, releaseAfterUpload } from '../../render/releaseBatch';
+import { canReleaseAfterUpload, isReleased, releaseAfterUpload, releaseBatchAttribute } from '../../render/releaseBatch';
 import { skipParkedShadows } from '../../render/nearShadow';
 import { shadowDepth } from '../../world/colorBatch';
 import { SHELL_BODIES } from './carShell';
@@ -175,9 +175,22 @@ export class UltraCars {
     const mine = ++this.turn, live = () => this.turn === mine, gl = renderer.getContext() as WebGL2RenderingContext, { solid, glass } = this;
     const failed = (error: unknown) => console.warn(`Ultra: příprava dávky ${this.group.name}`, error);
     // co se nenahraje tady, nahraje three.js při prvním kreslení; na odlesky a shadery se čeká i tak
-    const waiting = [solid, glass].filter((m) => !isReleased(m.geometry.index!));
-    if (waiting.length) await inSlices((function* () { yield; for (const m of waiting) { yield* uploadParts(gl, m.geometry); releaseAfterUpload(m); } })(), pause, undefined, live).catch(failed);
-    if (live()) for (const m of waiting) releaseAfterUpload(m);
+    const needsUpload = (m: THREE.BatchedMesh) =>
+      ([...Object.values(m.geometry.attributes), m.geometry.index!] as THREE.BufferAttribute[])
+        .some((a) => !(a as { isGLBufferAttribute?: boolean }).isGLBufferAttribute && !isReleased(a));
+    const waiting = [solid, glass].filter(needsUpload);
+    let valid = true;
+    if (waiting.length) {
+      try { for (const m of waiting) canReleaseAfterUpload(m); }
+      catch (error) { valid = false; failed(error); }
+    }
+    if (valid && waiting.length) {
+      await inSlices((function* () {
+        yield;
+        for (const m of waiting) yield* uploadParts(gl, m.geometry, (attribute, name) => releaseBatchAttribute(m, attribute, name));
+      })(), pause, undefined, live).catch(failed);
+    }
+    if (valid && live() && !gl.isContextLost()) for (const m of waiting) releaseAfterUpload(m);
     try {
       if (live()) await view;
       if (live()) await this.prepare(renderer, camera, scene);

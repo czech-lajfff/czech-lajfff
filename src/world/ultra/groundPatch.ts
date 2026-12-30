@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { ultraMode } from '../../render/ultraMode';
 import { loadLate } from '../../core/loadLate';
-import { prepareUltra } from './prepare';
+import { prepareUltraStatus, type LinkStatus } from './prepare';
 import { TERRAIN_SNOW } from '../groundTread';
 import { BED_REACH, bedEdgeGlsl } from './green/bedPlan';
 import { GROUND_MATERIAL } from '../groundMaterialMask';
@@ -86,7 +86,7 @@ export function ultraGround(mat: THREE.MeshStandardMaterial, geometry: Target['g
   ultraMode.register({
     name: 'země', part: 'ground',
     load: () => loadLate(() => import('./ultraGround')).then((m) => m.loadGroundKit()),
-    apply: (k) => { kit = k; void warm().then((ok) => { if (!ok) giveUpGround(); if (ultraMode.has('ground')) toggle(true); }); },
+    apply: (k) => { kit = k; void warm().then((status) => { if (status === 'failed') giveUpGround(); else if (status === 'linked' && ultraMode.has('ground')) toggle(true); }); },
     remove: () => toggle(false),
     unload: () => { kit = null; void loadLate(() => import('./ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy země se nepodařilo uvolnit.', error); }); },
   });
@@ -119,7 +119,7 @@ function toggle(on: boolean): void {
 }
 
 /** Program se hledá podle klíče, přeloží ho proto dvojník materiálu; herní materiál mezitím kreslí dál beze změny. */
-async function warm(): Promise<boolean> {
+async function warm(): Promise<LinkStatus> {
   const jobs = targets.map((t) => {
     if (!t.probe) {
       const { mat } = t, p = t.probe = mat.clone();
@@ -129,7 +129,8 @@ async function warm(): Promise<boolean> {
       (p as unknown as { defines: object }).defines = { ...(mat as unknown as { defines: object }).defines };
     }
     probing = true;
-    try { return prepareUltra(t.geometry(), [t.probe], t.scene()); } finally { probing = false; }
+    try { return prepareUltraStatus(t.geometry(), [t.probe], t.scene()); } finally { probing = false; }
   });
-  return (await Promise.all(jobs)).every(Boolean);
+  const statuses = await Promise.all(jobs);
+  return statuses.includes('failed') ? 'failed' : statuses.includes('pending') ? 'pending' : 'linked';
 }

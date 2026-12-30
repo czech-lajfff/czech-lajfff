@@ -14,6 +14,9 @@ import type { TreeJob, TreeResult } from './treeWorker';
 import type { TwigAtlas } from './twigAtlas';
 import { queueArrayUpload } from '../../../render/arrayUpload';
 import { uploadOnce } from '../../../render/uploadOnce';
+import { fetchIdleBytes } from '../../../data/idleFetch';
+
+const ULTRA_IDLE_MS = 15_000;
 
 const ROOT = `${import.meta.env.BASE_URL}textures/ultra/`;
 const CELL = 512, LAYERS = 8;
@@ -39,9 +42,9 @@ export interface UltraTreesContext {
 export const frostAt = (temp: number, fog: number): number => Math.min(1, Math.max(0, -temp / 4)) * Math.min(1, Math.max(0, fog - 0.1) * 1.6);
 
 async function layers(name: string, color: boolean): Promise<THREE.DataArrayTexture> {
-  const r = await fetch(`${ROOT}${name}.webp`);
-  if (!r.ok) throw new Error(`${name}.webp: ${r.status}`);
-  const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), cv = document.createElement('canvas');
+  const r = await fetchIdleBytes(`${ROOT}${name}.webp`, { idleMs: ULTRA_IDLE_MS, label: `${name}.webp` });
+  if (!r.ok || !r.bytes) throw new Error(`${name}.webp: ${r.status}`);
+  const bmp = await createImageBitmap(new Blob([r.bytes], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), cv = document.createElement('canvas');
   cv.width = CELL * 4; cv.height = CELL * 2;
   const g = cv.getContext('2d', { willReadFrequently: true })!, data = new Uint8Array(CELL * CELL * 4 * LAYERS);
   g.drawImage(bmp, 0, 0);
@@ -151,7 +154,7 @@ export class UltraTrees implements TreeDetail {
   private twigs = new Batch('ultra:větvičky a listy', twigMaterial(), ROOM);
   private bare = new Batch('ultra:holé větvičky', twigMaterial(true), ROOM);
   /** druh → geometrie podle varianty a úrovně; větvičky se do dávky přidají, až když je v ní druh poprvé potřeba */
-  private kinds = new Map<number, { wood: number[][]; twig: TreeMeshData[][]; leafy: number[][] | null; bare: number[][] | null }>();
+  private kinds = new Map<number, { wood: number[][]; twig: TreeMeshData[][] | null; leafy: number[][] | null; bare: number[][] | null }>();
   private wanted = new Set<TreeKind>();
   private readonly beds: FlowerBeds;
   private worker: Worker | null = null;
@@ -233,9 +236,13 @@ export class UltraTrees implements TreeDetail {
     if (this.on) this.ctx.rings.refresh();
   }
 
-  private twig(model: { twig: TreeMeshData[][]; leafy: number[][] | null; bare: number[][] | null }, bare: boolean): number[][] {
+  private twig(model: { twig: TreeMeshData[][] | null; leafy: number[][] | null; bare: number[][] | null }, bare: boolean): number[][] {
+    const key = bare ? 'bare' : 'leafy';
+    if (model[key]) return model[key];
     const batch = bare ? this.bare : this.twigs;
-    return model[bare ? 'bare' : 'leafy'] ??= model.twig.map((v) => batch.addLevels(v));
+    const ids = model[key] = model.twig!.map((v) => batch.addLevels(v));
+    if (model.leafy && model.bare) model.twig = null;
+    return ids;
   }
 
   /** bez listů i květů (řádky: seasons.ts, seasonTable) */

@@ -38,6 +38,16 @@ describe('přerušené stahování ve smoke testu', () => {
     expect(hasSuccessfulRetry(river, [{ ...retry, generation: 2 }])).toBe(false);
   });
 
+  it.each(['transit-osm', 'transit-ferries', 'unlit-paths'])('vyžaduje úplné opakování %s po zrušení bez hlaviček', name => {
+    const part = { ...failed, pathname: `/data/${name}.json`, status: null };
+    const retry = { ...part, sequence: 5, status: 200 };
+    expect(hasSuccessfulRetry(part, [retry])).toBe(true);
+    expect(hasSuccessfulRetry(part, [])).toBe(false);
+    expect(hasSuccessfulRetry(part, [{ ...retry, status: null }])).toBe(false);
+    expect(hasSuccessfulRetry(part, [{ ...retry, generation: 2 }])).toBe(false);
+    expect(hasSuccessfulRetry(part, [{ ...retry, pathname: '/data/river.json' }])).toBe(false);
+  });
+
   it.each(['/data/roads.bin', '/data/ipr-3d/manifest.json'])(
     'zrušení %s bez hlaviček zůstává chybou i po novém stažení',
     pathname => {

@@ -21,7 +21,8 @@ export type ShellLevel = keyof typeof DETAIL;
 /** `aWheel` = střed kola (m / WHEEL_SCALE, celá čísla), čtvrtá složka: 0 karoserie, 1 zadní kolo, 2 řízené kolo, volant (`HUB_CODE` + polovina sklonu věnce, tedy 2,5–3,5), 4 křídlo dveří (posun místo středu) */
 export const WHEEL_SCALE = 8, HUB_CODE = 2.6;
 export interface PackedMesh {
-  position: Float32Array; /** po dvou: osmistěnný zápis (`octNormal`), shader ho rozbalí */ normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, 0 (na kartě řádek `wheelTable`) */ aInfo: Uint8Array; aWheel: Int16Array;
+  position: Float32Array; /** po dvou: osmistěnný zápis (`octNormal`), shader ho rozbalí */ normal: Int16Array; uv: Float32Array; /** po čtyřech: materiál, svítilna, okno, kód řádku v `wheels` (po `unpackMesh` řádek sdílené `wheelTable`) */ aInfo: Uint8Array;
+  /** místní tabulka různých čtveřic kol po 4 Int16; řádek 0 je karoserie (samé nuly), nejvýš 255 dalších řádků */ wheels: Int16Array;
   index: Uint32Array;
 }
 /** `solid` / `glass` = z modelu jen neprůhledné díly, nebo jen skla; druhá část je prázdná */
@@ -57,32 +58,75 @@ export function octDecode(n: Int16Array, o: number): [number, number, number] {
 }
 interface Placed { geo: THREE.BufferGeometry; at?: readonly [number, number, number]; flip?: boolean; steer?: boolean; /** volant kolem středu `hub` */ hub?: readonly [number, number, number]; /** sklon věnce, jede v poslední složce (`HUB_CODE`) */ tilt?: number }
 
+const MAX_WHEEL_ROWS = 255;
+/** Číselník různých čtveřic kol v jedné dávce nebo modelu; řádek 0 jsou vždy samé nuly. */
+class WheelPalette {
+  private rows = new Map<string, number>();
+  private values = [0, 0, 0, 0];
+  add(a: number, b: number, c: number, d: number): number {
+    if (!(a || b || c || d)) return 0;
+    const key = `${a},${b},${c},${d}`;
+    let row = this.rows.get(key);
+    if (row === undefined) {
+      row = this.rows.size + 1;
+      if (row > MAX_WHEEL_ROWS) throw new Error('vozidla Ultra: tabulka kol je plná');
+      this.rows.set(key, row);
+      this.values.push(a, b, c, d);
+    }
+    return row;
+  }
+  pack(): Int16Array { return new Int16Array(this.values); }
+}
+
+/** hodnota jedné složky `aWheel` vrcholu před rozbalením do sdílené `wheelTable` */
+export const wheelValue = (m: Pick<PackedMesh, 'aInfo' | 'wheels'>, vertex: number, c: number): number =>
+  m.wheels[m.aInfo[vertex * 4 + 3] * 4 + c];
+
 function join(parts: readonly Placed[]): PackedMesh {
   let nv = 0, ni = 0;
   for (const { geo } of parts) { nv += geo.getAttribute('position').count; ni += geo.index!.count; }
+  const palette = new WheelPalette();
   const out: PackedMesh = {
     position: new Float32Array(nv * 3), normal: new Int16Array(nv * 2), uv: new Float32Array(nv * 2),
-    aInfo: new Uint8Array(nv * 4), aWheel: new Int16Array(nv * 4), index: new Uint32Array(ni),
+    aInfo: new Uint8Array(nv * 4), wheels: new Int16Array(0), index: new Uint32Array(ni),
   };
   let v = 0, k = 0;
   for (const { geo, at = [0, 0, 0], flip = false, steer, hub, tilt = 0 } of parts) {
     const p = geo.getAttribute('position').array, n = geo.getAttribute('normal').array, count = p.length / 3, s = flip ? -1 : 1;
+    out.uv.set(geo.getAttribute('uv').array, v * 2);
+    out.aInfo.set(geo.getAttribute('aInfo').array, v * 4);
+    const hubRow = hub
+      ? palette.add(
+        Math.round(hub[0] / WHEEL_SCALE * Q), Math.round(hub[1] / WHEEL_SCALE * Q),
+        Math.round(hub[2] / WHEEL_SCALE * Q), Math.round((HUB_CODE + tilt / 2) / WHEEL_SCALE * Q),
+      )
+      : steer !== undefined
+        ? palette.add(
+          Math.round(at[0] / WHEEL_SCALE * Q), Math.round(at[1] / WHEEL_SCALE * Q),
+          Math.round(at[2] / WHEEL_SCALE * Q), Math.round((steer ? 2 : 1) / WHEEL_SCALE * Q),
+        )
+        : 0;
     for (let i = 0; i < count; i++) {
       const o = v + i;
       // kolo na druhé straně je otočené o 180° kolem svislé osy
       out.position[o * 3] = p[i * 3] * s + at[0]; out.position[o * 3 + 1] = p[i * 3 + 1] + at[1]; out.position[o * 3 + 2] = p[i * 3 + 2] * s + at[2];
       octNormal(n[i * 3] * s, n[i * 3 + 1], n[i * 3 + 2] * s, out.normal, o);
-      if (hub) for (let c = 0; c < 4; c++) out.aWheel[o * 4 + c] = Math.round((c < 3 ? hub[c] : HUB_CODE + tilt / 2) / WHEEL_SCALE * Q);
-      else if (steer !== undefined) for (let c = 0; c < 4; c++) out.aWheel[o * 4 + c] = Math.round((c < 3 ? at[c] / WHEEL_SCALE : (steer ? 2 : 1) / WHEEL_SCALE) * Q);
+      out.aInfo[o * 4 + 3] = hubRow;
     }
     const slide = geo.getAttribute('aSlide')?.array;
-    if (slide) for (let i = 0; i < count; i++) if (slide[i * 3] || slide[i * 3 + 2]) for (let c = 0; c < 4; c++) out.aWheel[(v + i) * 4 + c] = Math.round((c < 3 ? slide[i * 3 + c] : 4) / WHEEL_SCALE * Q);
-    out.uv.set(geo.getAttribute('uv').array, v * 2);
-    out.aInfo.set(geo.getAttribute('aInfo').array, v * 4);
+    if (slide) for (let i = 0; i < count; i++) {
+      if (slide[i * 3] || slide[i * 3 + 2]) {
+        out.aInfo[(v + i) * 4 + 3] = palette.add(
+          Math.round(slide[i * 3] / WHEEL_SCALE * Q), Math.round(slide[i * 3 + 1] / WHEEL_SCALE * Q),
+          Math.round(slide[i * 3 + 2] / WHEEL_SCALE * Q), Math.round(4 / WHEEL_SCALE * Q),
+        );
+      }
+    }
     const idx = geo.index!.array;
     for (let i = 0; i < idx.length; i++) out.index[k + i] = idx[i] + v;
     v += count; k += idx.length;
   }
+  out.wheels = palette.pack();
   return out;
 }
 
@@ -159,7 +203,7 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     v += vertexCount; k += indexCount;
   }
   release('index');
-  const joinAttribute = <T extends Float32Array | Int16Array | Uint8Array>(name: Exclude<keyof PackedMesh, 'index'>, out: T): T => {
+  const joinAttribute = <T extends Float32Array | Int16Array | Uint8Array>(name: Exclude<keyof PackedMesh, 'index' | 'aInfo' | 'wheels'>, out: T): T => {
     let offset = 0;
     for (const m of meshes) {
       out.set(m[name], offset);
@@ -168,12 +212,30 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     release(name);
     return out;
   };
+  const palette = new WheelPalette();
+  const rowMaps = meshes.map((m) => {
+    const count = m.wheels.length / 4, map = new Uint8Array(count);
+    for (let r = 1; r < count; r++) {
+      map[r] = palette.add(m.wheels[r * 4], m.wheels[r * 4 + 1], m.wheels[r * 4 + 2], m.wheels[r * 4 + 3]);
+    }
+    return map;
+  });
+  release('wheels');
+  const aInfo = new Uint8Array(nv * 4);
+  let infoOffset = 0;
+  for (let mi = 0; mi < meshes.length; mi++) {
+    const src = meshes[mi].aInfo, map = rowMaps[mi];
+    aInfo.set(src, infoOffset);
+    for (let i = 0; i < src.length; i += 4) aInfo[infoOffset + i + 3] = map[src[i + 3]];
+    infoOffset += src.length;
+  }
+  release('aInfo');
   const mesh: PackedMesh = {
     position: joinAttribute('position', new Float32Array(nv * 3)),
     normal: joinAttribute('normal', new Int16Array(nv * 2)),
     uv: joinAttribute('uv', new Float32Array(nv * 2)),
-    aInfo: joinAttribute('aInfo', new Uint8Array(nv * 4)),
-    aWheel: joinAttribute('aWheel', new Int16Array(nv * 4)),
+    aInfo,
+    wheels: palette.pack(),
     index,
   };
   return { mesh, parts };
@@ -202,27 +264,46 @@ export const wheelTable = new THREE.DataTexture(new Float32Array(256 * 4), 256, 
 wheelTable.needsUpdate = true;
 const wheelRows = new Map<string, number>();
 
-/** zapíše do `aInfo` čísla řádků `wheelTable` */
-function indexWheels({ aWheel, aInfo }: PackedMesh): void {
+/**
+ * Přepíše v `aInfo[3]` místní kódy z `wheels` na řádky sdílené `wheelTable`.
+ * Po úspěchu nahradí `m.wheels` tabulkou seřazenou podle řádků `wheelTable` (opakované `unpackMesh` je pak neměnné).
+ * Při překročení meze 255 nic nezmění (ani globální tabulku, ani `m`).
+ */
+function indexWheels(m: PackedMesh): void {
+  const { wheels, aInfo } = m;
   const data = wheelTable.image.data as Float32Array;
-  let last = '', row = 0;
-  for (let i = 0; i < aWheel.length; i += 4) {
-    if (!(aWheel[i] || aWheel[i + 1] || aWheel[i + 2] || aWheel[i + 3])) { aInfo[i + 3] = 0; continue; }
-    const key = `${aWheel[i]},${aWheel[i + 1]},${aWheel[i + 2]},${aWheel[i + 3]}`;
-    if (key !== last) {
-      let found = wheelRows.get(key);
-      if (found === undefined) {
-        found = wheelRows.size + 1;
-        if (found > 255) throw new Error('vozidla Ultra: tabulka kol je plná');
-        wheelRows.set(key, found);
-        // stejný převod jako u normalizovaného atributu Int16
-        for (let c = 0; c < 4; c++) data[found * 4 + c] = Math.max(aWheel[i + c] / Q, -1);
-        wheelTable.needsUpdate = true;
-      }
-      last = key; row = found;
-    }
-    aInfo[i + 3] = row;
+  const count = wheels.length / 4;
+  const pending: { row: number; key: string; o: number }[] = [];
+  const unseen = new Set<string>();
+  for (let r = 1; r < count; r++) {
+    const o = r * 4;
+    if (!(wheels[o] || wheels[o + 1] || wheels[o + 2] || wheels[o + 3])) continue;
+    const key = `${wheels[o]},${wheels[o + 1]},${wheels[o + 2]},${wheels[o + 3]}`;
+    pending.push({ row: r, key, o });
+    if (!wheelRows.has(key)) unseen.add(key);
   }
+  if (wheelRows.size + unseen.size > MAX_WHEEL_ROWS) throw new Error('vozidla Ultra: tabulka kol je plná');
+  const rowMap = new Uint8Array(count);
+  let maxRow = 0;
+  for (const { row, key, o } of pending) {
+    let found = wheelRows.get(key);
+    if (found === undefined) {
+      found = wheelRows.size + 1;
+      wheelRows.set(key, found);
+      // stejný převod jako u normalizovaného atributu Int16
+      for (let c = 0; c < 4; c++) data[found * 4 + c] = Math.max(wheels[o + c] / Q, -1);
+      wheelTable.needsUpdate = true;
+    }
+    rowMap[row] = found;
+    if (found > maxRow) maxRow = found;
+  }
+  const aligned = new Int16Array((maxRow + 1) * 4);
+  for (const { row, o } of pending) {
+    const target = rowMap[row] * 4;
+    for (let c = 0; c < 4; c++) aligned[target + c] = wheels[o + c];
+  }
+  for (let i = 0; i < aInfo.length; i += 4) aInfo[i + 3] = rowMap[aInfo[i + 3]];
+  m.wheels = aligned;
 }
 
 export function unpackMesh(m: PackedMesh): THREE.BufferGeometry {

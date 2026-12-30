@@ -241,9 +241,83 @@ function smichovWall(
 export const UV_WRAP = 460;
 
 const DEFAULT_UV = [.1, .2, .1, .2, .1, .2, .1, .2];
+const WALKED = new Set(['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'corridor', 'bridleway', 'platform']);
+/** Automobilové vozovky (bez chodníků, kolejí, mostů a tunelů): [ax, az, bx, bz, polovina šířky]. */
+function carRoadSegs(roads: readonly { t: string; w: number; p: ArrayLike<number>; bridge?: unknown; tunnel?: unknown }[] = []): Float32Array {
+  const out: number[] = [];
+  for (const r of roads) if (!r.bridge && !r.tunnel && !WALKED.has(r.t)) {
+    const p = r.p, half = r.w / 2;
+    for (let i = 0; i + 3 < p.length; i += 2) out.push(p[i], p[i + 1], p[i + 2], p[i + 3], half);
+  }
+  return Float32Array.from(out);
+}
+/** Předfiltr segmentů vozovek podle obálky úseku [p, q]. */
+function nearbyCarRoads(roads: readonly Float32Array[], x0: number, z0: number, x1: number, z1: number): number[] {
+  const minX = x0 < x1 ? x0 : x1, maxX = x0 > x1 ? x0 : x1, minZ = z0 < z1 ? z0 : z1, maxZ = z0 > z1 ? z0 : z1;
+  const out: number[] = [];
+  for (const list of roads) for (let i = 0; i < list.length; i += 5) {
+    const ax = list[i], az = list[i + 1], bx = list[i + 2], bz = list[i + 3], r = list[i + 4];
+    if ((ax > bx ? ax : bx) + r < minX || (ax < bx ? ax : bx) - r > maxX || (az > bz ? az : bz) + r < minZ || (az < bz ? az : bz) - r > maxZ) continue;
+    out.push(ax, az, bx, bz, r);
+  }
+  return out;
+}
+/** Rozdělí parametr t ∈ [0, 1] úsečky [px,pz]→[qx,qz] podle přesného průniku s automobilovými vozovkami. */
+function splitByCarRoads(px: number, pz: number, qx: number, qz: number, near: readonly number[]): { t0: number; t1: number; onRoad: boolean }[] {
+  if (!near.length) return [{ t0: 0, t1: 1, onRoad: false }];
+  const dx = qx - px, dz = qz - pz, d2 = dx * dx + dz * dz;
+  const hits: [number, number][] = [];
+  const mergeDisk = (cx: number, cz: number, r2: number, span: [number, number]) => {
+    const ox = px - cx, oz = pz - cz, c = ox * ox + oz * oz - r2;
+    if (d2 < 1e-12) { if (c <= 0) { span[0] = Math.min(span[0], 0); span[1] = Math.max(span[1], 1); } return; }
+    const b = ox * dx + oz * dz, disc = b * b - d2 * c;
+    if (disc < 0) return;
+    const s = Math.sqrt(disc), lo = Math.max(0, (-b - s) / d2), hi = Math.min(1, (-b + s) / d2);
+    if (lo <= hi) { span[0] = Math.min(span[0], lo); span[1] = Math.max(span[1], hi); }
+  };
+  for (let i = 0; i < near.length; i += 5) {
+    const ax = near[i], az = near[i + 1], ex = near[i + 2] - ax, ez = near[i + 3] - az, r = near[i + 4];
+    const span: [number, number] = [Infinity, -Infinity];
+    mergeDisk(ax, az, r * r, span);
+    mergeDisk(near[i + 2], near[i + 3], r * r, span);
+    const el2 = ex * ex + ez * ez;
+    if (el2 > 1e-12) {
+      const el = Math.sqrt(el2), clip = (num0: number, den: number, loLim: number, hiLim: number): [number, number] | null => {
+        if (Math.abs(den) < 1e-12) return num0 >= loLim && num0 <= hiLim ? [0, 1] : null;
+        const a = (loLim - num0) / den, b = (hiLim - num0) / den;
+        return a <= b ? [a, b] : [b, a];
+      };
+      const ox = px - ax, oz = pz - az;
+      const along = clip(ox * ex + oz * ez, dx * ex + dz * ez, 0, el2);
+      const across = clip(ox * ez - oz * ex, dx * ez - dz * ex, -r * el, r * el);
+      if (along && across) {
+        const lo = Math.max(0, along[0], across[0]), hi = Math.min(1, along[1], across[1]);
+        if (lo <= hi) { span[0] = Math.min(span[0], lo); span[1] = Math.max(span[1], hi); }
+      }
+    }
+    if (span[0] <= span[1]) hits.push(span);
+  }
+  if (!hits.length) return [{ t0: 0, t1: 1, onRoad: false }];
+  hits.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [hits[0]];
+  for (let i = 1; i < hits.length; i++) {
+    const last = merged[merged.length - 1];
+    if (hits[i][0] <= last[1] + 1e-6) last[1] = Math.max(last[1], hits[i][1]);
+    else merged.push(hits[i]);
+  }
+  const out: { t0: number; t1: number; onRoad: boolean }[] = [];
+  let cur = 0;
+  for (const [lo, hi] of merged) {
+    if (lo - cur > 1e-5) out.push({ t0: cur, t1: lo, onRoad: false });
+    if (hi - lo > 1e-5) out.push({ t0: lo, t1: hi, onRoad: true });
+    cur = hi;
+  }
+  if (1 - cur > 1e-5) out.push({ t0: cur, t1: 1, onRoad: false });
+  return out;
+}
 
 /** Jeden indexový buffer. Úseky zdi a koruny jsou na začátku, kovová výplň a sloupky na konci. */
-function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, floor: (tri: Triangle) => void) {
+function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, carRoads: readonly Float32Array[], floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
   const setts: number[] = [];
   const walls: Seg[] = [], lights: { x: number; y: number; z: number; style: LampStyle; yaw: number }[] = [];
@@ -282,15 +356,32 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
   };
   /** kamenné čelo pod hranou koruny až do země, i s kolizí tam, kam by se dalo vejít nebo zajet */
   const cheek = (p: P, q: P) => {
-    const n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 2), at = (t: number): P => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
-    const edge = Array.from({ length: n + 1 }, (_, i) => { const v = at(i / n); return { v, land: col.groundAt(v[0], v[2], -Infinity).y }; });
-    for (let i = 0; i < n; i++) {
-      const { v: l, land: a } = edge[i], { v: r, land: b } = edge[i + 1], gap = Math.max(l[1] - a, r[1] - b);
-      if (gap <= CROWN_ABOVE + .02) continue;
-      const u = Math.hypot(l[0] - p[0], l[2] - p[2]) / 5, w = Math.hypot(r[0] - p[0], r[2] - p[2]) / 5, low = (y: number, land: number) => Math.min(y, land) - .3;
-      quad([[l[0], low(l[1], a), l[2]], [r[0], low(r[1], b), r[2]], r, l], face, idx, [u, low(l[1], a), w, low(r[1], b), w, r[1], u, l[1]]);
-      // nižší hranu hráč překročí
-      if (gap > .6) walls.push({ ax: l[0], az: l[2], bx: r[0], bz: r[2], base: Math.min(a, b) - .3, top: Math.min(l[1], r[1]) - .05, id: -1 });
+    const len = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    if (len < 1e-4) return;
+    const at = (t: number): P => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+    // Vyvýšenou silnici (raisedRoads bez korun opěrných zídek) bereme jen v přesném průniku s automobilovou vozovkou.
+    const near = nearbyCarRoads(carRoads, p[0], p[2], q[0], q[2]);
+    const parts = splitByCarRoads(p[0], p[2], q[0], q[2], near);
+    for (const { t0, t1, onRoad } of parts) {
+      const n = Math.max(1, Math.ceil((t1 - t0) * len / 2));
+      const landAt = (u: number, v: P) => {
+        const base = col.groundAt(v[0], v[2], -Infinity).y;
+        if (!onRoad) return base;
+        // Při float32 zaokrouhlení okraje silnice posuneme vzorek o zlomek milimetru dovnitř úseku.
+        const inset = Math.min(1e-3 / len, (t1 - t0) * 0.25);
+        const pIn = at(Math.max(t0 + inset, Math.min(t1 - inset, u)));
+        const raised = col.raisedRoadAt(pIn[0], pIn[2], pIn[1]);
+        return raised > base ? raised : base;
+      };
+      const edge = Array.from({ length: n + 1 }, (_, i) => { const u = t0 + (t1 - t0) * i / n, v = at(u); return { v, land: landAt(u, v) }; });
+      for (let i = 0; i < n; i++) {
+        const { v: l, land: a } = edge[i], { v: r, land: b } = edge[i + 1], gap = Math.max(l[1] - a, r[1] - b);
+        if (gap <= CROWN_ABOVE + .02) continue;
+        const u = Math.hypot(l[0] - p[0], l[2] - p[2]) / 5, w = Math.hypot(r[0] - p[0], r[2] - p[2]) / 5, low = (y: number, land: number) => Math.min(y, land) - .3;
+        quad([[l[0], low(l[1], a), l[2]], [r[0], low(r[1], b), r[2]], r, l], face, idx, [u, low(l[1], a), w, low(r[1], b), w, r[1], u, l[1]]);
+        // nižší hranu hráč překročí
+        if (gap > .6) walls.push({ ax: l[0], az: l[2], bx: r[0], bz: r[2], base: Math.min(a, b) - .3, top: Math.min(l[1], r[1]) - .05, id: -1 });
+      }
     }
   };
   for (const rawSpan of spans) {
@@ -502,6 +593,8 @@ export class Embankments {
   private floors = new Map<number, { key: string; tri: Triangle }[]>();
   /** vozovky a koleje načtených dlaždic; na hranici dlaždice ke zdi dosáhne i ulice od sousedů */
   private streets = new Map<string, StreetLines>();
+  /** automobilové vozovky načtených dlaždic (bez chodníků, kolejí, mostů a tunelů) pro cheek() */
+  private carRoads = new Map<string, Float32Array>();
   /** díly, ke kterým dosáhla ulice až později načtené dlaždice */
   private stale = new Set<string>();
   private rebuild: (key: string) => void = () => {};
@@ -552,8 +645,9 @@ export class Embankments {
       return out;
     };
     const build = (key: string, spans: Span[]) => {
-      const cells = new Set<number>(), streets = around(key).flatMap((k) => this.streets.get(k) ?? []);
-      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, tri => this.addFloor(tri, key, cells));
+      const cells = new Set<number>(), nearKeys = around(key), streets = nearKeys.flatMap((k) => this.streets.get(k) ?? []);
+      const cars = nearKeys.map((k) => this.carRoads.get(k)).filter((c): c is Float32Array => !!c);
+      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, cars, tri => this.addFloor(tri, key, cells));
       col.newCrowns.add(key);
       this.metres?.(g);
       const mesh = new THREE.Mesh(g, this.material); mesh.name = 'nabrezi'; mesh.receiveShadow = true; this.group.add(mesh);
@@ -570,16 +664,35 @@ export class Embankments {
       col.removeTile('quay:' + key); lamps.removeChunk('quay:' + key);
     };
     world.onTileLoaded.push(({ key, data }) => {
-      const spans = tiles.get(key), lines = data && streetLines(data);
+      const spans = tiles.get(key), lines = data && streetLines(data), cars = data && carRoadSegs(data.roads);
       if (lines?.length) this.streets.set(key, lines);
-      if (spans) { build(key, spans); this.life.load(key, spans); }
+      if (cars?.length) this.carRoads.set(key, cars);
+      if (spans) { this.stale.delete(key); build(key, spans); this.life.load(key, spans); }
       // hotový soused neznal ulice této dlaždice: přestaví se, jen když k jeho zdi dosáhnou
       if (lines?.length) for (const k of around(key)) {
         if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([lines], a, b, width))) this.stale.add(k);
       }
     });
+    // Pozdní obnova roads.bin doplní raisedRoads až po onTileLoaded (přes onTileRoads -> setRaisedRoads).
+    col.onRaisedRoads.push((key) => {
+      if (this.chunks.has(key)) this.stale.add(key);
+      const cars = this.carRoads.get(key);
+      if (cars?.length) for (const k of around(key)) {
+        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([cars], a, b, width))) this.stale.add(k);
+      }
+    });
     this.rebuild = (key) => { drop(key); build(key, tiles.get(key)!); };
-    world.onTileUnloaded.push(({ key }) => { this.life.unload(key); this.streets.delete(key); this.stale.delete(key); drop(key); });
+    world.onTileUnloaded.push(({ key }) => {
+      this.life.unload(key);
+      const hadLines = this.streets.get(key);
+      this.streets.delete(key);
+      this.carRoads.delete(key);
+      this.stale.delete(key);
+      drop(key);
+      if (hadLines?.length) for (const k of around(key)) {
+        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([hadLines], a, b, width))) this.stale.add(k);
+      }
+    });
   }
   /** Přestaví nejvýš jeden díl, aby se načtení dlaždice neprotáhlo; vrací, zda bylo co. */
   refresh(): boolean {

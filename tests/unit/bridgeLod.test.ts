@@ -58,12 +58,13 @@ describe('hrubá geometrie', () => {
       const walk = mergeGeos(Array.from({ length: 40 }, (_, i) => paint(new BoxGeometry(3, 1, 3).translate(i * 3, 0, 0))));
       walk.rotateY(angle).translate(shift, 8 + shift / 5, shift * 0.7);
       const mid = coarseGeometry(walk, 10, 3);
-      for (const g of [mid, coarseGeometry(mid, 20, 4)].map(withoutUndersides)) {
-        const back = g.translate(-shift, -8 - shift / 5, -shift * 0.7).rotateY(-angle), pos = back.attributes.position, index = back.index!.array;
+      for (const [g, xMax] of [[mid, 105], [coarseGeometry(mid, 20, 4), 105], [coarseGeometry(mid, 25, 5), 100]] as const) {
+        const clean = withoutUndersides(g);
+        const back = clean.translate(-shift, -8 - shift / 5, -shift * 0.7).rotateY(-angle), pos = back.attributes.position, index = back.index!.array;
         back.computeBoundingBox();
         expect(back.boundingBox!.max.y - back.boundingBox!.min.y, `výška ${angle} ${shift}`).toBeGreaterThan(0.9);
         // plocha shora v řezech po 1 m napříč lávkou: na ose musí být deska všude mimo zaoblené konce
-        for (let x = 12; x <= 105; x++) {
+        for (let x = 12; x <= xMax; x++) {
           let covered = false;
           for (let i = 0; i < index.length && !covered; i += 3) {
             p.forEach((v, k) => v.fromBufferAttribute(pos, index[i + k]));
@@ -162,25 +163,47 @@ describe('mosty ve vydaných datech', () => {
     yield;
   });
 
-  it('z Petřínské rozhledny k východu mají nejvýš 26 tisíc trojúhelníků a žádný nezmizí', () => {
-    const [x, z] = toLocal(50.08353, 14.39508), y = terrain.heightAt(x, z) + 58;
-    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 9000);
-    camera.position.set(x, y, z);
-    camera.lookAt(x + 1000, y - 40, z);
-    camera.updateMatrixWorld();
-    const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    bridges.buildCoarse(Infinity);
-    bridges.updateVisibility(camera.position, 1, 1);
-    let triangles = 0, drawn = 0;
-    for (let id = 0; id < mesh.instanceCount; id++) {
-      if (!mesh.getVisibleAt(id)) continue;
-      const geometry = mesh.getGeometryIdAt(id);
-      mesh.getBoundingSphereAt(geometry, sphere);
-      if (!view.intersectsSphere(sphere)) continue;
-      triangles += mesh.getGeometryRangeAt(geometry)!.indexCount / 3;
-      drawn++;
-    }
-    expect(triangles).toBeLessThan(26_000);
-    expect(drawn).toBeGreaterThan(150);
+  describe('pohled z Petřínské rozhledny', () => {
+    let fresh: Bridges;
+    beforeAll(() => { fresh = new Bridges(base, terrain); }, 5000);
+
+    preparedTest('z Petřínské rozhledny k východu mají nejvýš 25 700 trojúhelníků z obou výchozích stavů a žádný nezmizí', 2, function* () {
+      const [x, z] = toLocal(50.08353, 14.39508), y = terrain.heightAt(x, z) + 58;
+      const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 9000);
+      camera.position.set(x, y, z);
+      camera.lookAt(x + 1000, y - 40, z);
+      camera.updateMatrixWorld();
+      const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const countView = (b: Bridges, m: BatchedMesh) => {
+        b.updateVisibility(camera.position, 1, 1);
+        let triangles = 0;
+        const ids: number[] = [];
+        for (let id = 0; id < m.instanceCount; id++) {
+          if (!m.getVisibleAt(id)) continue;
+          const geometry = m.getGeometryIdAt(id);
+          m.getBoundingSphereAt(geometry, sphere);
+          if (!view.intersectsSphere(sphere)) continue;
+          triangles += m.getGeometryRangeAt(geometry)!.indexCount / 3;
+          ids.push(id);
+        }
+        return { triangles, ids };
+      };
+
+      const freshMesh = fresh.group.getObjectByName('bridges') as BatchedMesh;
+      fresh.buildCoarse(Infinity);
+      yield;
+
+      const fromFresh = countView(fresh, freshMesh);
+      expect(fromFresh.triangles, 'čerstvý stav (level=0)').toBeLessThanOrEqual(25_700);
+      expect(fromFresh.ids.length, 'čerstvý stav').toBeGreaterThan(150);
+
+      bridges.buildCoarse(Infinity);
+      yield;
+
+      bridges.updateVisibility(new Vector3(palacky[0] + 3000, 200, palacky[1]), 1, 1);
+      const fromFar = countView(bridges, mesh);
+      expect(fromFar.triangles, 'po pohledu z dálky (level=3)').toBeLessThanOrEqual(25_700);
+      expect(fromFar.ids, 'stejná sada viditelných buněk v obou stavech').toEqual(fromFresh.ids);
+    });
   });
 });

@@ -2,6 +2,7 @@
 // Póza je táž jako u jednoduchého psa (`dogPose.ts`), takže se při přiblížení nezmění krok, velikost ani barva.
 import * as THREE from 'three';
 import { applyLampLight } from '../world/lampLight';
+import { fetchIdleBytes } from '../data/idleFetch';
 import { shadowDepth } from '../world/colorBatch';
 import { nearShadowOnly } from '../render/nearShadow';
 import type { DogCoat } from './dogCoats';
@@ -133,9 +134,9 @@ export class UltraDogs {
   private dogs = new Map<object, Dog>();
   private constructor(private data: Record<DogType, DogData>) { this.group.name = 'dogs-ultra'; this.group.add(this.leashes.mesh); }
   static async load(): Promise<UltraDogs> {
-    const res = await fetch(`${import.meta.env.BASE_URL}people-ultra/dogs.bin`);
-    if (!res.ok) throw new Error(`dogs.bin ${res.status}`);
-    return new UltraDogs(parseDogs(await res.arrayBuffer()));
+    const res = await fetchIdleBytes(`${import.meta.env.BASE_URL}people-ultra/dogs.bin`, { idleMs: 15_000, label: 'dogs.bin' });
+    if (!res.ok || !res.bytes) throw new Error(`dogs.bin ${res.status}`);
+    return new UltraDogs(parseDogs(res.bytes));
   }
   /** přeloží shadery předem, aby první pes nezdržel snímek */
   warm(): THREE.Object3D { return new Dog(this.data.mutt, { base: 0xffffff, dark: 0, light: 0xffffff }).mesh; }

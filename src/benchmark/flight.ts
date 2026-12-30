@@ -17,7 +17,6 @@ import { showReport } from '../ui/ReportScreen';
 import { recommend } from './recommend';
 import { issueUrl, reportData, reportText, type Outcome } from './report';
 import { refreshRate, summarize, type Summary } from './stats';
-import './flight.css';
 
 interface Shot {
   id: 'square' | 'bridge' | 'castle';

@@ -49,8 +49,11 @@ it('přístroje a displej míří k řidiči a nic je nezakrývá, páka je v do
   expect(corner(0.5, 0).distanceTo(corner(-0.5, 0))).toBeCloseTo(DISPLAY.size[0]);
   expect(new THREE.Vector3(0.2, TRAM_EYE[1] - 0.25, TRAM_EYE[2] - 0.1).distanceTo(new THREE.Vector3(LEVER.at[0], LEVER.at[1] + LEVER.reach, LEVER.at[2]))).toBeLessThan(0.65);
   // páku otáčí stejný kód jako zadní kola: 1 v poslední složce, střed v kloubu
-  const w = packed.aWheel, k = WHEEL_SCALE / 32767; let n = 0;
-  for (let i = 0; i < w.length; i += 4) if (Math.abs(w[i + 3] * k - 1) < 0.01) { n++; expect(w[i + 2] * k).toBeCloseTo(c.half + LEVER.at[2], 2); }
+  const k = WHEEL_SCALE / 32767; let n = 0;
+  for (let i = 0; i < packed.aInfo.length / 4; i++) {
+    const row = packed.aInfo[i * 4 + 3];
+    if (Math.abs(packed.wheels[row * 4 + 3] * k - 1) < 0.01) { n++; expect(packed.wheels[row * 4 + 2] * k).toBeCloseTo(c.half + LEVER.at[2], 2); }
+  }
   expect(n).toBeGreaterThan(100);
 }, 60_000);
 

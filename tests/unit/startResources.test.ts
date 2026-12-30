@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  START_IDLE_MS, SUPPLEMENT_IDLE_MS, startFetchBuffer, startFetchJson, startFetchSupplement, startManifest,
+  START_IDLE_MS, SUPPLEMENT_GRACE_MS, SUPPLEMENT_IDLE_MS, startFetchBuffer, startFetchJson, startFetchSupplement, startManifest, startSupplements,
 } from '../../src/core/startResources';
 import { FORMAT_VERSION } from '../../src/data/worldCodec.mjs';
 import { retryDelay } from '../../src/world/tileRetry';
@@ -251,13 +251,109 @@ describe('soubory při startu hry', () => {
     expect(await result).toEqual({ ok: true });
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('doplněk, na který server neodpoví, start zdrží jen dvěma krátkými pokusy a vrátí null', async () => {
+  it('doplněk, na který server neodpoví, po třech pokusech vrátí null', async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
     const result = startFetchSupplement('/data/transit-osm.json', fetchImpl as unknown as typeof fetch);
-    await vi.advanceTimersByTimeAsync(2 * SUPPLEMENT_IDLE_MS + retryDelay(1) + 100);
+    await vi.advanceTimersByTimeAsync(SUPPLEMENT_IDLE_MS + 2 * START_IDLE_MS + retryDelay(1) + retryDelay(2) + 3);
     await expect(result).resolves.toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('doplňky vedle povinných dat startu', () => {
+  const urls = ['/data/transit-osm.json', '/data/transit-ferries.json', '/data/unlit-paths.json'];
+  /** Odpověď po `ms` (bez `ms` nikdy); zrušení se chová jako u skutečného fetch. */
+  const server = (ms?: number) => {
+    const signals: AbortSignal[] = [];
+    const fetchImpl = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const signal = init!.signal!;
+      signals.push(signal);
+      const timer = ms === undefined ? undefined : setTimeout(() => resolve(new Response('{"ok":true}')), ms);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); });
+    }));
+    return { fetchImpl: fetchImpl as unknown as typeof fetch & typeof fetchImpl, signals };
+  };
+  const after = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+  it('rychlá síť: jeden požadavek na soubor a žádné čekání navíc', async () => {
+    vi.useFakeTimers();
+    const { fetchImpl } = server(10);
+    const done = vi.fn();
+    void startSupplements(urls, after(20), fetchImpl).then(done);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(done).toHaveBeenCalledWith([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('doplněk pomalý 6 s projde druhým pokusem, když povinná data trvají aspoň 8 s', async () => {
+    vi.useFakeTimers();
+    const { fetchImpl } = server(6000);
+    const result = startSupplements(urls, after(9000), fetchImpl);
+    await vi.advanceTimersByTimeAsync(SUPPLEMENT_IDLE_MS + 1 + retryDelay(1) + 6000);
+    expect(await result).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('zaseknutý první požadavek při povinných datech za 1 s zachrání druhý pokus', async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn()
+      .mockImplementationOnce((_url: unknown, init: RequestInit) => new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason));
+      }))
+      .mockImplementation(async () => new Response('{"ok":true}'));
+    const result = startSupplements(urls.slice(0, 1), after(1000), fetchImpl as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(SUPPLEMENT_IDLE_MS + 1 + retryDelay(1));
+    expect(await result).toEqual([{ ok: true }]);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([408, 429, 500, 503, 524])('po HTTP %i se čte znovu', async status => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status })).mockResolvedValueOnce(new Response('{"ok":true}'));
+    const result = startFetchSupplement(urls[0], fetchImpl as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(retryDelay(1));
+    expect(await result).toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([404, 501])('HTTP %i je trvalá chyba', async status => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status }));
+    expect(await startFetchSupplement(urls[0], fetchImpl as unknown as typeof fetch)).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  // povinná data za 1 s: platí 10 s od začátku; za 12 s: 4 s po nich
+  it.each([[1000, START_IDLE_MS], [8000, 8000 + SUPPLEMENT_GRACE_MS], [12_000, 12_000 + SUPPLEMENT_GRACE_MS]])(
+    'mrtvý doplněk při povinných datech za %i ms skončí v čase %i ms', async (required, end) => {
+      vi.useFakeTimers();
+      const { fetchImpl, signals } = server();
+      const done = vi.fn();
+      void startSupplements(urls, after(required), fetchImpl).then(done);
+      await vi.advanceTimersByTimeAsync(end - 1);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toHaveBeenCalledWith([null, null, null]);
+      expect(signals.every(signal => signal.aborted)).toBe(true);
+      const calls = fetchImpl.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+  it('po selhání povinných dat doplňky hned skončí', async () => {
+    vi.useFakeTimers();
+    const { fetchImpl, signals } = server();
+    const required = Promise.reject(new Error('mapa'));
+    required.catch(() => {});
+    expect(await startSupplements(urls, required, fetchImpl)).toEqual([null, null, null]);
+    expect(signals.every(signal => signal.aborted)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

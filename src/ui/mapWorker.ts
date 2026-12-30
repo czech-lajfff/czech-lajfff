@@ -1,6 +1,7 @@
 // Web Worker mapy (#1348): z přehledu města (overview.bin) a obrysů budov (lod.bin) kreslí dlaždice mapy jako vektory.
 // Hlavní vlákno dostane hotovou ImageBitmap; minimapa ani velká mapa tak při posunu nic nerasterizují.
 import { decodeLod, decodeOverview, unpackWorld } from '../data/worldCodec.mjs';
+import { fetchIdleBytes } from '../data/idleFetch';
 import type { AreaRec, LodBuilding, RailRec, RoadRec } from '../data/types';
 import { TILE_PX, tileMetres, type TileId } from './mapGrid';
 import { MAP_COLORS, type MapTheme } from './mapStyle';
@@ -119,13 +120,14 @@ function paint(theme: MapTheme, tile: TileId): ImageBitmap {
   return canvas.transferToImageBitmap();
 }
 
+const MAP_DATA_IDLE_MS = 15_000;
 const post = (m: MapReply, transfer: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, transfer);
 async function load(dataUrl: string): Promise<void> {
   if (typeof OffscreenCanvas === 'undefined' || !new OffscreenCanvas(1, 1).getContext('2d')) throw new Error('OffscreenCanvas 2D není k dispozici');
   const [ov, lod] = await Promise.all(['overview.bin', 'lod.bin'].map(async file => {
-    const res = await fetch(`${dataUrl}world/${file}`);
-    if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
-    return unpackWorld(await res.arrayBuffer());
+    const res = await fetchIdleBytes(`${dataUrl}world/${file}`, { idleMs: MAP_DATA_IDLE_MS, label: file });
+    if (!res.ok || !res.bytes) throw new Error(`${file}: HTTP ${res.status}`);
+    return unpackWorld(res.bytes);
   }));
   const data = decodeOverview(ov);
   areas = new Bins(data.areas, () => 1);

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3, type BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
-import { Bridges } from '../../src/world/Bridges';
+import { addVltavskaRampRail, Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
 import { RiverMask } from '../../src/world/river';
 import { addHighwayGuard, addNusleFence, isHighwayRail, isNusleRail, nusleCrownEnds, railTriangles } from '../../src/world/roadBridgeRail';
@@ -27,6 +27,19 @@ describe('zábradlí silničních mostů', () => {
     expect(isHighwayRail('Barrandovský most')).toBe(true);
     expect(isHighwayRail('Hlávkův most')).toBe(false);
     expect(isHighwayRail(undefined)).toBe(false);
+  });
+
+  it('vratná rampa u Vltavské má sokl, madlo a mezeru mezi sloupky i ve sklonu', () => {
+    const geos: BufferGeometry[] = [];
+    addVltavskaRampRail(geos, alongX, 0.1, 0.9, 7.75);
+    for (const x of [3, 10, 17]) {
+      const base = 10 + 0.02 * x;
+      const test = (height: number) => hits(geos, new Vector3(x, base + height, -5), new Vector3(0, 0, -1));
+      expect(test(0.35)).toBe(true);
+      expect(test(0.74)).toBe(false);
+      expect(test(0.94)).toBe(true);
+    }
+    expect(railTriangles(geos)).toBe(96);
   });
 
   it('zábrana Nuselského mostu je vyšší než 2,5 m a mezi sloupky jí projde paprsek', () => {
