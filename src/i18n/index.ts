@@ -60,6 +60,7 @@ export function ensureLanguage(l: Lang): Promise<void> {
   return job;
 }
 
+/** Volba jazyka při startu. Vestavěné texty jsou k dispozici i během stahování. */
 export function setLanguage(l: Lang): void {
   if (l === current) {
     if (!isLoaded(l)) void ensureLanguage(l).catch((e) => console.error(e));
@@ -68,6 +69,26 @@ export function setLanguage(l: Lang): void {
   current = l;
   notifyLanguageChange(l);
   if (!isLoaded(l)) void ensureLanguage(l).catch((e) => console.error(e));
+}
+
+let languageRequest = 0;
+
+/** Za běhu zveřejní celý slovník najednou. Platí jen poslední požadavek. */
+export function requestLanguage(l: Lang, ready?: () => void): Promise<boolean> {
+  const request = ++languageRequest;
+  const apply = () => {
+    if (request !== languageRequest) return false;
+    const changed = current !== l;
+    current = l;
+    ready?.();
+    if (changed) notifyLanguageChange(l);
+    return true;
+  };
+  if (isLoaded(l)) return Promise.resolve(apply());
+  return ensureLanguage(l).then(apply, error => {
+    if (request === languageRequest) console.error(error);
+    return false;
+  });
 }
 
 let touchUi = false;

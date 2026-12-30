@@ -25,7 +25,7 @@ import { parkingStops } from './vehicles/stopParking';
 import { loadSettings } from './settings/Settings';
 import { safeStorage } from './settings/device';
 import { markWeatherNotice, weatherNoticeSeen } from './city/weatherNotice';
-import { t, setLanguage, getLanguage, ensureLanguage, applyI18n, onLanguageChange, fmtDate, type Lang } from './i18n';
+import { t, setLanguage, requestLanguage, getLanguage, ensureLanguage, applyI18n, onLanguageChange, fmtDate, type Lang } from './i18n';
 import { detectLanguage, parseLangParam } from './i18n/core';
 
 import { checkSlot, onSaveCleared, playUnsaved } from './save/saveGuard';
@@ -98,7 +98,7 @@ setLanguage(parseLangParam(location.search) ?? loadSettings(safeStorage(), 'high
 applyI18n(document);
 /** hra po vytvoření (přepínač jazyka na úvodní obrazovce ukládá do jejího nastavení) */
 let gameRef: Game | null = null;
-let pendingLang: Lang | null = null;
+let pickedLanguage = false;
 const langButtons = document.querySelectorAll<HTMLButtonElement>('#lang-switch [data-lang]');
 const markLang = () => langButtons.forEach(b => {
   const active = b.dataset.lang === getLanguage();
@@ -107,9 +107,9 @@ const markLang = () => langButtons.forEach(b => {
 });
 langButtons.forEach((b) => {
   b.onclick = () => {
-    const l = b.dataset.lang as Lang;
-    if (gameRef) gameRef.setSettings({ ...gameRef.settings, language: l });
-    else { pendingLang = l; setLanguage(l); }
+    void requestLanguage(b.dataset.lang as Lang, () => {
+      if (!gameRef) pickedLanguage = true;
+    });
   };
 });
 markLang();
@@ -192,7 +192,7 @@ async function boot() {
     const [[terrainBuf, rawBaseBuf, transitBase, river, { Game, SPAWN, startHeading, startPitch }, modules, { loadHlavkuvIpr }], [transitOsm, transitFerries, unlit]] =
       await Promise.all([required,
         startSupplements([`${data}transit-osm.json`, `${data}transit-ferries.json`, `${data}unlit-paths.json`], required)]);
-    await ensureStartLanguage(pendingLang ?? getLanguage());
+    await ensureStartLanguage(getLanguage());
     setP(0.1, () => t('ui.load.build'));
     const [rawTerrain, baseU8] = await Promise.all([unpackTerrain(terrainBuf), unpackWorld(rawBaseBuf)]);
     const baseBuf = baseU8.buffer;
@@ -226,7 +226,7 @@ async function boot() {
       document.getElementById('touch')?.classList.add('hidden');
       void flyToPanorama(game).then(() => location.assign(url));
     };
-    if (pendingLang) game.setSettings({ ...game.settings, language: pendingLang });
+    if (pickedLanguage) game.setSettings(game.settings);
     onSaveCleared.push(ok => game.hud.notify(t(ok ? 'ui.deleteDone' : 'ui.deleteFailed'), ok ? 'info' : 'bad', 8000));
     // Pérákův prototyp je dočasná ukázka: běžný slot se ani nenačte, natož aby se přepsal.
     let save = heroTrial ? null : Game.loadSave();

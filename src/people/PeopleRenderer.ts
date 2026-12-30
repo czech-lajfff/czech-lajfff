@@ -26,6 +26,7 @@ import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZ
 import { GeometryPool, compactGeometry, geometryKey, RIG_SCALE } from './peopleGeometry';
 import { ARCHETYPES, BODIES, cutParts, proportions, CARRY_HAND, HOLD_HAND, PIVOTS, REST_HAND, reducedArchetype, shoulderHeight, type HairStyle } from './archetypes';
 import { buildFigure, type Lod } from './figure';
+import { onPeopleShade, peopleShade, SHADE_FRAGMENT, SHADE_VARYINGS, SHADE_VERTEX } from './shade';
 import { roundFigure } from './limbJoints';
 import { onUltraPeople, ultraPeople } from './ultra/ultraFlag';
 import type { UltraCrowd } from './ultra/UltraCrowd';
@@ -117,7 +118,7 @@ void shapeCap(inout vec3 p, inout vec3 n, vec2 cap) {
 }
 `;
 
-function inject(sh: Shader, depth: boolean, near = false): void {
+function inject(sh: Shader, depth: boolean, near = false, shade = false): void {
   sh.vertexShader = sh.vertexShader
     .replace('#include <batching_pars_vertex>', `#include <batching_pars_vertex>
 attribute vec3 aRig;
@@ -125,6 +126,7 @@ attribute vec3 aRig;
 uniform vec4 uPeoplePivots[${PIVOT_COUNT}];
 uniform highp sampler2D uPeopleDyn;
 uniform highp sampler2D uPeoplePal;
+${shade ? SHADE_VARYINGS : ''}
 ${depth ? (near ? 'flat varying float vShow;' : '') : 'varying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (near ? '\nflat varying float vNear;' : '')}
 ${POSE_GLSL}
 ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
@@ -188,7 +190,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
     // záporná barva kůže = tílko: rameno a nadloktí jsou holé, i když v síti patří ke svršku
     float joint = floor(mod(RIG.x + 0.01, ${JOINT_STRIDE}.0));
     if (part == ${PART.TOP} && pal.x < 0.0 && (joint == ${JOINT.L_UPPER_ARM}.0 || joint == ${JOINT.R_UPPER_ARM}.0)) { tone = -pal.x - 1.0; vMark = vec4(0.0); }
-    if (part == ${PART.SKIN} && tone < 0.0) tone = -tone - 1.0;
+    if (part == ${PART.SKIN} && tone < 0.0) tone = -tone - 1.0;${shade ? `
+    int pivot = int(RIG.x) / ${JOINT_STRIDE} * ${PIVOTS_PER_ARCH};${SHADE_VERTEX}` : ''}
     // záporná barva svršku = startovní číslo (bib.ts); ostatním vyjde souřadnice mimo jeho plochu
     vBib = tone < 0.0 ? vec3(position.x / ${BIB_HALF[0].toFixed(3)}, (position.y - ${BIB_Y.toFixed(3)}) / ${BIB_HALF[1].toFixed(3)}, position.z) : vec3(9.0);
     // plavky: svršek i spodek má barvu kůže a látku podle střihu na něm kreslí swimMark; paže a rameno jsou holé
@@ -205,12 +208,12 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
     } }`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = peopleP;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + CLOTH_GLSL + SWIM_GLSL)
+    .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (shade ? `\n${SHADE_VARYINGS}` : '') + CLOTH_GLSL + SWIM_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + CABIN_GLSL('vCabin', 'step(0.001, vCabin)'))
     .replace('#include <color_fragment>', `#include <color_fragment>
   float clothPx = fwidth(vCloth), sidePx = fwidth(vBib.x); // derivace nesmí být pod podmínkou
   vec3 peopleTone = vMark.w > 0.5 ? mix(vPeopleColor, vMark.rgb, vMark.w > ${CLOTH.FITTED - 0.5} ? swimMark(vMark.w, abs(vBib.x), vCloth, vBib.z, max(0.0005, sidePx * 0.5), max(0.0005, clothPx * 0.5)) : clothMark(vMark.w, vCloth, clothPx)) : vPeopleColor;
-  diffuseColor.rgb *= max(abs(vBib.x), abs(vBib.y)) < 1.0 && vBib.z > 0.0 ? vec3(0.8) : peopleTone;`);
+  diffuseColor.rgb *= max(abs(vBib.x), abs(vBib.y)) < 1.0 && vBib.z > 0.0 ? vec3(0.8) : peopleTone;${shade ? SHADE_FRAGMENT : ''}`);
   if (near) sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nflat varying float vNear;')
     .replace('#include <clipping_planes_fragment>', thin('vNear'));
@@ -232,7 +235,7 @@ const figureCache: THREE.BufferGeometry[][] = [];
  */
 function figureRow(arch: number): THREE.BufferGeometry[] {
   return figureCache[arch] ??= ([0, 1, 2] as Lod[]).map((l) => {
-    const g = compactGeometry(l ? buildFigure(arch, l) : roundFigure(arch));
+    const g = compactGeometry(l ? buildFigure(arch, l, undefined, false, l === 1) : roundFigure(arch));
     g.userData.shared = true;
     return g;
   });
@@ -256,7 +259,7 @@ function roundCapGeometries(): THREE.BufferGeometry[][] {
 export const roundShape = (arch: number): THREE.BufferGeometry => roundCapGeometries()[arch][0];
 /** archetyp s jiným účesem [LOD]; LOD2 vlasy nemá, zůstává společný (zaoblená čepice ho má vlastní) */
 function styledFigure(arch: number, hair: HairStyle, round: boolean): THREE.BufferGeometry[] {
-  if (!round) return [roundFigure(arch, hair), buildFigure(arch, 1, hair)].map(compactGeometry);
+  if (!round) return [roundFigure(arch, hair), buildFigure(arch, 1, hair, false, true)].map(compactGeometry);
   return ((cutParts(ARCHETYPES[arch].cut).cap ? [0, 1, 2] : [0, 1]) as Lod[]).map((l) => compactGeometry(buildFigure(arch, l, hair, true)));
 }
 /** o kolik vrcholů se dávka zvětší, když se varianta účesu nevejde (asi 0,75 MB, kolem dvaceti variant) */
@@ -406,6 +409,7 @@ export class PeopleRenderer {
   private wear = new Map<number, Wear>();
   private disposed = false;
   private offUltra: () => void;
+  private offShade: () => void;
   /** výška povrchu pro chodidla podrobných chodců (nepovinné) */
   ground: GroundProbe | null = null;
 
@@ -423,9 +427,12 @@ export class PeopleRenderer {
     const [main, close] = [PEOPLE_PROGRAM, PEOPLE_NEAR_PROGRAM].map((name, i) => {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.85 });
       m.name = name;
-      m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, this.uniforms); inject(sh, false, i === 1); };
+      m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, this.uniforms); inject(sh, false, i === 1, peopleShade()); };
       m.customProgramCacheKey = () => name;
       applyLampLight(m, 'object');
+      // až po lampách: ty si klíč zapamatují, zastínění se mění s úrovní grafiky
+      const lamp = m.customProgramCacheKey.bind(m);
+      m.customProgramCacheKey = () => `${lamp()}${peopleShade() ? '|shade' : ''}`;
       m.userData.shared = true;
       return m;
     });
@@ -472,6 +479,7 @@ export class PeopleRenderer {
     this.plainGeo = this.geo;
     this.fewer = !!opts.fewerGeometries;
     this.grow(cap);
+    this.offShade = onPeopleShade(() => { main.needsUpdate = close.needsUpdate = true; });
     this.offUltra = onUltraPeople(() => { if (!ultraPeople()) { this.dropCrowd(); this.setRoundCaps(false); } });
 
     const before = mesh.onBeforeRender.bind(mesh), beforeShadow = mesh.onBeforeShadow.bind(mesh);
@@ -1066,7 +1074,7 @@ export class PeopleRenderer {
   /** uvolní vše (jen vlastník; obecný úklid sdílené zdroje přeskočí) */
   dispose(): void {
     this.disposed = true;
-    this.offUltra(); this.dropCrowd();
+    this.offUltra(); this.offShade(); this.dropCrowd();
     this.mesh.removeFromParent();
     this.mesh.dispose(); this.spare.dispose();
     this.material.dispose(); this.nearMaterial.dispose(); this.depthMaterial.dispose(); this.fadeDepth.dispose(); this.dyn.dispose(); this.pal.dispose();

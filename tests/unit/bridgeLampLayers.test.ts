@@ -18,6 +18,23 @@ it('rozdělí lampy podle výšky paty i u pevné lampy a svítidla bez sloupu',
   expect(sources.map(l => l.light.layer)).toEqual(['bridge', undefined, 'bridge', 'both']);
 });
 
+it('třídí lampu na soklu podle paty a zachová výšku svítidla i lampu pod mostem', () => {
+  const lamps = new StreetLamps({
+    terrain: { heightAt: () => 0 },
+    bridges: { deckAt: () => 7 },
+    addVehicleObstacles() {},
+  } as unknown as Collision);
+  lamps.addFixed('sokl', [
+    { x: 1, z: 0, y: 8.24, head: 8.65, layerBaseY: 7 },
+    { x: 2, z: 0, y: 0 },
+  ]);
+  const [upper, lower] = lamps['index'].query(0, 0, 12).sort((a, b) => a.x - b.x);
+  expect(upper.light.layer).toBe('bridge');
+  expect(upper.y).toBe(8.24);
+  expect(upper.light.h).toBe(8.65);
+  expect(lower.light.layer).toBeUndefined();
+});
+
 it('most a sochy mají jinou texturu, shodný kód shaderu jako ostatní desky a předměty', () => {
   function compile(surface: Parameters<typeof applyLampLight>[1]) {
     const m = new MeshStandardMaterial();

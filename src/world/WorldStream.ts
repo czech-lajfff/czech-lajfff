@@ -1,4 +1,5 @@
 import { tileCacheMode } from '../data/dataPath';
+import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import { placeStationShelter } from './prubezna';
 import { withoutStationGates } from '../vehicles/stationGates';
 import { withoutTunnelParking } from './vysehradStreet';
@@ -41,6 +42,8 @@ export interface LoadedTile {
   key: string;
   tx: number;
   tz: number;
+  loadId?: number;
+  awaitsIprTops?: boolean;
   /** obdélník dlaždice v lokálních metrech */
   rect: Rect;
   data: TileData;
@@ -108,6 +111,7 @@ export class WorldStream {
   readonly onTileRoads: ((tile: LoadedTile, roads: (RoadGeo | null)[] | null) => void)[] = [];
   /** opožděné zahrady, ploty nebo stromy zahrad už načtené dlaždice */
   readonly onTileExtras: ((tile: LoadedTile) => void)[] = [];
+  onTileIprTops?: (tile: LoadedTile, tops: Float32Array) => void;
   /** true = některé dlaždice v okolí se opakovaně nedaří načíst, false = už jsou načtené */
   onTrouble: ((failing: boolean) => void) | null = null;
   /** doplňky cíle přesunu, na které počká `waitForTravel` */
@@ -128,6 +132,7 @@ export class WorldStream {
   readonly stats = { loaded: 0, unloaded: 0, /** přijaté výměny geometrie IPR (pozdní IPR, detail střech) */ iprUpgrades: 0, workerMs: 0, applyMs: 0, errors: 0, farMs: 0, decodeMs: 0, lodMs: 0, listenerMs: [] as number[], unloadMs: [] as number[], workerStages: {} as Record<string, number> };
   private exists = new Set<string>();
   private requested = new Set<string>();
+  private tileLoadId = 0;
   private ready: Extract<FromWorker, { t: 'tile' }>[] = [];
   private worker!: Worker;
   private init: Extract<ToWorker, { t: 'init' }>;
@@ -217,6 +222,7 @@ export class WorldStream {
   }
 
   private restart(message: string): void {
+    reportWorkerAssetFailure('world');
     this.worker.onerror = this.worker.onmessage = this.worker.onmessageerror = null;
     this.worker.terminate();
     clearInterval(this.heartbeat);
@@ -279,6 +285,15 @@ export class WorldStream {
       case 'tileExtras': {
         const key = tileKey(m.tx, m.tz), tile = this.tiles.get(key);
         const waiting = this.ready.find((r) => tileKey(r.tx, r.tz) === key);
+        if (m.ipr) {
+          const { loadId, tops } = m.ipr;
+          if (waiting?.loadId === loadId) {
+            waiting.iprTops = waiting.iprTops ? Float32Array.from([...waiting.iprTops, ...tops]) : tops;
+          } else if (tile?.loadId === loadId && !this.placeholders.has(key)) {
+            this.onTileIprTops?.(tile, tops);
+          }
+          break;
+        }
         if (waiting) Object.assign(waiting, m.extras);
         else if (tile && !this.placeholders.has(key)) {
           Object.assign(tile.data, m.extras);
@@ -432,7 +447,7 @@ export class WorldStream {
       if (this.requested.has(k) || this.retry.waiting(k, now)) continue;
       this.fetching.set(k, now);
       this.requested.add(k);
-      this.send({ t: 'tile', tx, tz });
+      this.send({ t: 'tile', tx, tz, loadId: ++this.tileLoadId });
       inFlight++;
     }
     // uvolnění
@@ -578,7 +593,7 @@ export class WorldStream {
     };
     const shops = unpackFronts(m.shops, true), shutters = unpackFronts(m.shutters);
     const tile: LoadedTile = {
-      key, tx: m.tx, tz: m.tz,
+      key, tx: m.tx, tz: m.tz, loadId: m.loadId, awaitsIprTops: m.awaitsIprTops,
       rect: { minX: m.tx * T, minZ: m.tz * T, maxX: (m.tx + 1) * T, maxZ: (m.tz + 1) * T },
       data, infos, roofFaces: m.roofFaces, roofIndex: m.roofIndex, shops, shutters, doorFronts: m.doorFronts, signs: m.signs, houseNumbers: m.houseNumbers, islands: islandsOf(m.roads), render: { geo: m.geo, trees: m.trees, roads: m.roads },
     };

@@ -6,6 +6,7 @@ import type { DroneMode } from '../drone/DroneMode';
 import { tunnelAhead } from '../roads/tunnelMesh';
 import type { DroneFlight } from '../vehicles/DroneFlight';
 import type { DroneState } from '../vehicles/droneModel';
+import { DRONE_RADIUS } from '../vehicles/droneSpace';
 import { createFallTransport, type FallTransport } from '../player/fallTransport';
 import { isArcade } from '../world/passageRoad';
 import { bindSkatepark } from '../world/SkateparkLayer';
@@ -93,6 +94,9 @@ import { SceneView } from '../render/SceneView';
 import { TextureSharpness } from '../render/textureSharpness';
 import { ultraMode } from '../render/ultraMode';
 import { releaseLightPlayer, setLightPlayer, setUltraPeople, ultraPeople } from '../people/ultra/ultraFlag';
+import { setPeopleShade } from '../people/shade';
+import { setCarShaped } from '../vehicles/carShape';
+import { prepareCarShape } from '../vehicles/carBatch';
 import { registerUltraReady } from '../people/ultra/ultraReady';
 import { registerUltraMarket } from '../city/ultra/ultraMarket';
 import { registerUltraLandmarks, type UltraLandmarks } from '../world/ultra/landmarks/ultraLandmarks';
@@ -131,7 +135,7 @@ import type { Skiing } from '../player/Skiing';
 import { skiSnowReady } from '../player/skiMotion';
 import { CameraRig } from '../player/CameraRig';
 import { BOARD_STEP, BOARD_WALK, boardingStep, shotPlace, type ShotPlace, type ShotSubject } from '../player/cameraShots';
-import { TRIP_STEPS, type TripStepId } from '../activities/tripLogic';
+import { TRIP_STEPS, rideGoal, type TripStepId } from '../activities/tripLogic';
 import { VehicleManager, type SpawnObstacle } from '../vehicles/Vehicles';
 import { isBicycle } from '../vehicles/bikeLogic';
 import { Transit } from '../transit/Transit';
@@ -203,7 +207,8 @@ import { InlineSkating } from '../sports/InlineSkating';
 import type { StreetChase } from '../sports/StreetChase';
 import type { TableTennis } from '../sports/TableTennis';
 import { loadLate } from './loadLate';
-import { VERSION_CHECK_MS } from '../ui/versionCheck';
+import { workerAssetFailures } from './workerAssetFailure';
+import { VersionNotice } from '../ui/VersionNotice';
 import { networkDeadline } from '../data/networkDeadline';
 import type { Climbing as ClimbingSystem } from '../sports/Climbing';
 import { WaterSports } from '../sports/WaterSports';
@@ -241,7 +246,7 @@ import { createTreeTile, disposeTreeTile, FarTrees, setTreeDensity, setTreeSeaso
 import { dayOfYear, groundSeason } from '../world/seasons';
 import { dropTreesThroughDecks } from '../world/bridgeEdges';
 import { lodWarmupMaterials } from './lodWarmup';
-import { warmupPrograms } from './shaderWarmup';
+import { stepFirstUseWhen, warmupPrograms } from './shaderWarmup';
 import { prepareTitleBlocks } from './titleBlocks';
 import { PeopleRenderer } from '../people/PeopleRenderer';
 import { VehiclePeople } from '../people/VehiclePeople';
@@ -257,7 +262,7 @@ import { SeatedPeople } from '../city/SeatedPeople';
 import { RiverBathers } from '../city/bathers';
 import { WinterPark } from '../city/WinterPark';
 import { CastleGuardScene } from '../activities/CastleGuardScene';
-import { SettingsMenu, PauseMenu } from '../ui/Menus';
+import { SettingsMenu, PauseMenu, type PauseSaveResult } from '../ui/Menus';
 import { LookMenu } from '../ui/LookMenu';
 import { changedClothes } from '../player/outfits';
 import { resolveLook, sanitizeLook, type PlayerLook } from '../player/playerLook';
@@ -288,9 +293,8 @@ import { TowJob } from '../missions/TowJob';
 import { StreetParking, slotKey } from '../vehicles/StreetParking';
 // ---- atrakce a sezónní obsah (src/attractions) ----
 import type { Attractions } from '../attractions/Attractions';
-import { t, setLanguage, onLanguageChange, fmtDist, fmtNum, type Lang } from '../i18n';
+import { t, getLanguage, requestLanguage, onLanguageChange, fmtDist, fmtNum, type Lang } from '../i18n';
 import { phoneDriverPoints } from '../ui/phoneDriverPoints';
-import { parseLangParam } from '../i18n/core';
 import { orlojShows } from '../world/orlojLogic';
 import { vehicleLights } from '../world/skyLight';
 import { floodUniforms, updateFloodlightEffect } from '../world/floodlight';
@@ -663,6 +667,7 @@ export class Game implements GameCtx {
     private readonly endedRuns: ReadonlySet<string> | null = null) {
     installCityLighting();
     this.renderer = new THREE.WebGLRenderer({ ...renderSurface, antialias: true });
+    stepFirstUseWhen(this.renderer, () => this.started);
     bindArrayUpload(this.renderer);
     installBatchCulling();
     // před prvním shaderem s BatchedMesh (shaderWarmup, systémy)
@@ -691,9 +696,8 @@ export class Game implements GameCtx {
     // Až po předvolbě: nový hráč po nepovedeném startu neběží na výchozí úrovni, ale na té pod Výkonem.
     this.lowerFailedStart(recommended, !!mobile);
     this.performanceBase = (this.askQuality && this.loweredStart?.to) || performanceBase(recommended);
-    // ?lang= jen pro ladění a testy (neukládá se, dokud hráč nastavení nezmění)
-    const langParam = parseLangParam(location.search);
-    if (langParam) this.settings = { ...this.settings, language: langParam };
+    // Hlavní vstup už vybral jazyk prohlížeče, preference, nebo ?lang=.
+    this.settings = { ...this.settings, language: getLanguage() };
     // verze a hardware: po změně se Auto učí znovu
     this.autoMemory = readAutoMemory(safeStorage(), [buildId(), releaseId(), device.gpu, device.cores, device.memory].join('|'));
     if (this.settings.autoQuality) {
@@ -1164,6 +1168,8 @@ export class Game implements GameCtx {
       canTravel: () => this.canTravel,
       getWaypoint: () => this.maps.waypoint, setWaypoint: (w) => this.maps.setTripWaypoint(w),
       guideShown: () => this.onboarding.active,
+      stopTarget: (kind, origin) => this.transitSys.navigationStop(kind, origin,
+        (line, i) => rideGoal(kind, line.variant.stops, i) === kind),
       transit: () => {
         const key = `${Math.floor(this.time.seconds / 60)}:${this.transitSys.lines.length}`;
         if (key !== tramKey) {
@@ -1191,7 +1197,10 @@ export class Game implements GameCtx {
       }
       trip.onRide(car);
     });
-    trip.onStep = id => this.playerShot('done', id);
+    trip.onStep = id => {
+      this.playerShot('done', id);
+      this.phone.refreshApp('trip');
+    };
     this.guide = new GuideJob(this, this.people, () => this.peds.dress ?? { temp: 15 }, {
       getWaypoint: () => this.maps.waypoint, setWaypoint: w => this.setWaypoint(w),
       setMissionPoint: w => this.maps.setMissionPoint(this.guide.mission.id, w),
@@ -1663,7 +1672,12 @@ export class Game implements GameCtx {
     world.onStatus = (state) => showStreamStatus(this.outdoors ? state : null);
     this.interiors.onChange = (scene) => { trail.add(scene ? 'interior' : 'outside'); if (scene) showStreamStatus(null); };
     world.onTrouble = (failing) => this.hud.notify(t(failing ? 'ui.tilesFailed' : 'ui.tilesBack'), failing ? 'bad' : 'good', failing ? 8000 : 3500);
-    world.onFatal = () => this.crash('error');
+    world.onFatal = () => {
+      this.worldWorkerCrash = true;
+      this.crash('error');
+    };
+    window.addEventListener('vite:preloadError', () => this.assetFailed('module'), { signal });
+    workerAssetFailures.addEventListener('failure', (e) => this.assetFailed((e as CustomEvent<string>).detail), { signal });
     // textury nahrané po částech by po obnovení kontextu chyběly, proto obnovit celou stránku
     this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
       if (this.crashed && !this.gpuLoss) return;
@@ -1734,7 +1748,7 @@ export class Game implements GameCtx {
       settings: () => this.openSettings(),
       perf: () => { this.setPaused(false); this.fps.toggle(true); },
       look: () => this.openLook(),
-      save: () => this.saveManual(),
+      save: () => this.saveManual(false),
       help: () => {
         this.togglePhone(true);
         if (!this.phone.open) return;
@@ -1785,7 +1799,13 @@ export class Game implements GameCtx {
     const lb = document.getElementById('look-btn');
     if (lb) { lb.classList.remove('hidden'); lb.onclick = () => this.openLook(); }
     this.applySettings();
-    onLanguageChange.push(() => this.onLanguage());
+    onLanguageChange.push(language => {
+      if (language !== this.settings.language) {
+        this.settings = { ...this.settings, language };
+        this.storeSettings();
+      }
+      this.onLanguage();
+    });
 
     this.debug.style.cssText = 'position:fixed;top:70px;left:16px;font:12px monospace;color:#9f9;background:rgba(0,0,0,.6);padding:6px 8px;border-radius:6px;display:none;white-space:pre;pointer-events:none;z-index:5';
     document.body.appendChild(this.debug);
@@ -1846,6 +1866,7 @@ export class Game implements GameCtx {
   }
 
   // ---------- streaming světa ----------
+  private readonly pendingIprTops = new Map<LoadedTile, Float32Array>();
   /** napojí vykreslovací a kolizní vrstvy na dlaždice (musí být první posluchač) */
   private bindWorld(): void {
     const w = this.world;
@@ -1856,7 +1877,7 @@ export class Game implements GameCtx {
     };
     w.onRequiredTileLoaded((t) => {
       this.buildings.addTile(t.key, t.tx, t.tz, t.infos, t.render?.geo ?? null, t.data.pois, t.shops);
-      this.collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
+      this.collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex, t.awaitsIprTops);
       this.collision.syncWiehl(t.key, t.render?.geo);
       this.collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
       this.collision.setFooting(t.key, footingOf(t.render?.roads));
@@ -1875,12 +1896,14 @@ export class Game implements GameCtx {
       repaint(t);
     });
     w.onTileExtras.push(repaint);
+    w.onTileIprTops = (tile, tops) => this.pendingIprTops.set(tile, tops);
     w.onTileRoads.push((t, roads) => {
       this.collision.setRaisedRoads(t.key, raisedOf(roads), t.rect);
       this.collision.setFooting(t.key, footingOf(roads));
       this.collision.setBanks(t.key, banksOf(roads));
     });
     w.onTileUnloaded.push((t) => {
+      this.pendingIprTops.delete(t);
       this.buildings.removeTile(t.key);
       this.collision.removeTile(t.key);
       this.collision.setBanks(t.key);
@@ -2828,6 +2851,11 @@ export class Game implements GameCtx {
   private arrivalUntil = 0;
   private walkersReady = false;
   private carsReady = false;
+  /** předchozí snímek se nevykreslil kvůli přípravě ulice (`preparingStreet`) — jeho čas do Auta nepatří */
+  private waitingStreet = false;
+  /** scéna vykreslená v předchozím snímku (měřený čas rAF a CPU patří právě jí) */
+  private autoScene: 'city' | 'interior' | 'metro' | null = null;
+  private lastAutoScene: 'city' | 'interior' | 'metro' | null = null;
 
   /** HUD a dotyk skryté od startu (ui/hud.css) se ukážou. */
   private reveal(): void {
@@ -2884,8 +2912,10 @@ export class Game implements GameCtx {
     // jiné práce hlavního vlákna, i když se žádný snímek nevynechá), CPU = práce tohoto callbacku
     if (this.lastFrameAt) {
       this.syncDeviceRatio();
-      // Snímek pod velkou mapou nic nekreslil: do měření výkonu nepatří, jinak by Auto usoudilo, že má rezervu.
-      if (this.covered) { this.autoQuality.hold(); this.resolution.hold(); }
+      const waited = this.waitingStreet;
+      this.waitingStreet = false;
+      // Snímek pod velkou mapou nebo čekací snímek z `preparingStreet` nic nekreslil: do měření výkonu nepatří.
+      if (this.covered || waited) { this.autoQuality.hold(); this.resolution.hold(); }
       else {
         this.telemetry.frames.push(rafTime - this.lastFrameAt, this.lastCpu, t0 - this.lastCallbackAt);
         this.perfPrompt.observe(rafTime - this.lastFrameAt, !this.started || this.fading || !!this.director || (this.settings.autoQuality && !this.perfPrompt.fromAuto));
@@ -2920,6 +2950,7 @@ export class Game implements GameCtx {
         this.syncTouch();
       }
       this.peds.chat.hide();
+      this.waitingStreet = true;
       this.lastCpu = performance.now() - t0;
       return;
     }
@@ -2947,6 +2978,17 @@ export class Game implements GameCtx {
       const view = this.viewCenter ?? this.player.pos;
       this.world.keepAround = this.viewCenter ? this.player.pos : null;
       this.world.update(view.x, view.z, streamBudget(this.baseCpu, this.framePeriod));
+      if (this.pendingIprTops.size) {
+        const { x, z } = this.player.pos;
+        const protectedAreas = [{ x, z, radius: 1 }];
+        const drone = this.droneState?.position;
+        if (drone) protectedAreas.push({ x: drone.x, z: drone.z, radius: DRONE_RADIUS });
+        const vehicle = this.vehicles.current;
+        if (vehicle) protectedAreas.push({ x: vehicle.pos.x, z: vehicle.pos.z, radius: vehicle.wallCollisionRadius });
+        for (const [tile, tops] of this.pendingIprTops) {
+          if (this.collision.updateIprTops(tile.key, tile.infos, tops, protectedAreas)) this.pendingIprTops.delete(tile);
+        }
+      }
       this.streamMs = performance.now() - ts;
       void this.updateDetail(view.x, view.z);
       const { pos } = this.player, out = this.marketCollision?.update(pos.x, pos.z, pos.y);
@@ -3261,6 +3303,7 @@ export class Game implements GameCtx {
         this.view.render(this.interiors.scene!, this.camera);
       }
       else this.renderCity();
+      this.autoScene = inMetro ? 'metro' : inInterior ? 'interior' : 'city';
       this.drone?.afterRender();
     }
 
@@ -3683,8 +3726,9 @@ export class Game implements GameCtx {
       // osobní cíl ukazuje panel navigace u minimapy; tady jen tam, kde trasa není, a cíl práce vždy
       if (!wp.quiet && !this.maps.missionPoint && this.roads.nav.panelActive) this.hud.setMission('');
       else this.hud.setMission(wp.quiet ? wp.label : t('hud.mission', { label: wp.label, dist: fmtDist(d) }), true);
-      if (d < (wp.arrival ? DOOR_ARRIVAL : 15) && (wp.arrival || !wp.keep) && !this.maps.missionPoint) {
-        const arrival = this.trip.reachedTramStop(wp)
+      const stopRadius = this.trip.stopArrivalRadius(wp);
+      if (d < (wp.arrival ? DOOR_ARRIVAL : stopRadius ?? 15) && (wp.arrival || !wp.keep) && !this.maps.missionPoint) {
+        const arrival = stopRadius !== undefined
           ? (this.onboarding.active ? t('trip.atStop') : t('trip.atStopDirections', { instruction: wp.label }))
           : t('hud.arrived', { label: wp.arrival ?? wp.label });
         this.hud.notify(arrival, 'good');
@@ -3726,11 +3770,21 @@ export class Game implements GameCtx {
   }
   get cityPos(): { x: number; z: number } { return this.outdoors ? this.player.pos : this.safeSpot; }
 
-  /** uložení z telefonu a z pauzy: výsledek oznámí hráči */
-  private saveManual(): void {
-    if (this.temporary) { this.hud.notify(this.temporaryNote?.() ?? t('hero.trial.noSave'), 'info'); return; }
+  /** Pauza zobrazuje výsledek přímo v nabídce, ostatní volající používají HUD. */
+  private saveManual(showHud = true): PauseSaveResult {
+    if (this.temporary) {
+      const message = this.temporaryNote ?? 'hero.trial.noSave';
+      if (showHud) this.hud.notify(typeof message === 'function' ? message() : t(message), 'info');
+      return message;
+    }
     const ok = this.save(true);
-    this.hud.notify(t(ok ? 'ui.saved' : 'ui.saveFailed'), ok ? 'good' : 'bad', ok ? undefined : 8000);
+    const key = ok ? 'ui.saved' : 'ui.saveFailed';
+    if (showHud) this.hud.notify(t(key), ok ? 'good' : 'bad', ok ? undefined : 8000);
+    if (ok && !showHud) {
+      const time = this.time.format();
+      return () => t('ui.savedAt', { time });
+    }
+    return key;
   }
   private deleteSave(): void {
     if (this.temporary) return;
@@ -3740,23 +3794,34 @@ export class Game implements GameCtx {
   private restoringTaxi = false;
   private saveFailNoted = false;
 
-  private checkingVersion = false;
-  private async startVersionNotice(intervalMs?: number): Promise<void> {
-    if (this.checkingVersion) return;
+  private worldWorkerCrash = false;
+  private versionNotice?: VersionNotice;
+  private readonly assetFailures = new Map<string, number>();
+
+  private assetFailed(source: string): void {
+    if (!this.started) return;
+    const now = performance.now();
+    const previous = this.assetFailures.get(source);
+    this.assetFailures.set(source, now);
+    if (previous !== undefined && now - previous <= 60_000) {
+      if (this.versionNotice) this.versionNotice.checkAfterFailure();
+      else this.startVersionNotice(undefined, true);
+    }
+  }
+
+  private startVersionNotice(intervalMs?: number, afterFailure = false): void {
+    if (this.versionNotice) return;
     const [, clientCommit] = buildId().split(' ');
     if (!clientCommit) return;
-    this.checkingVersion = true;
-    const module = await loadLate(() => import('../ui/VersionNotice')).catch(() => null);
-    if (!module) {
-      this.checkingVersion = false;
-      window.setTimeout(() => { void this.startVersionNotice(intervalMs); }, intervalMs ?? VERSION_CHECK_MS);
-      return;
-    }
-    const { VersionNotice } = module;
-    new VersionNotice({
+    this.versionNotice = new VersionNotice({
       clientCommit,
       intervalMs,
+      afterFailure,
       placement: () => {
+        if (this.crashed && this.worldWorkerCrash) {
+          const parent = document.querySelector<HTMLElement>('#crash:not(.hidden) .menu-panel');
+          return parent ? { parent, pause: true, canSave: this.canReloadWithSave() } : null;
+        }
         if (!this.started || this.crashed || this.director || this.fading || this.photoMode.active ||
             this.photo.cameraMode || this.onboarding.active || this.hud.dialogOpen || this.occupied ||
             this.autoWatch.active || this.player.mode === 'cutscene') return null;
@@ -3922,14 +3987,18 @@ export class Game implements GameCtx {
     this.autoWait = !loading ? 0 : this.started && !this.paused ? this.autoWait + ms : this.autoWait;
     if (this.autoHeld > 0 || !this.started || this.fading || this.photographing
       || (this.world.lodPending > 0 && this.autoBuild < AUTO_BUILD_MS) || (loading && this.autoWait < 60_000)) { this.autoQuality.hold(); return; }
+    const scene = this.autoScene ?? 'city';
+    if (this.lastAutoScene !== null && this.lastAutoScene !== scene) this.autoQuality.sceneChanged();
+    this.lastAutoScene = scene;
+    const outdoors = scene === 'city';
     // režim Boha drží vlastní posuvník chodců nad tím, co stupeň nastavil
-    const changed = this.autoQuality.add(ms, this.lastCpu, this.autoBase, window.devicePixelRatio);
+    const changed = this.autoQuality.add(ms, this.lastCpu, this.autoBase, window.devicePixelRatio, outdoors);
     if (changed) { this.applyGraphics(); this.god.onSettingsChanged(); }
-    this.rememberAuto(changed);
+    this.rememberAuto(changed, outdoors);
   }
 
   /** co platí i pro příští spuštění: stupeň, úsporný základ; na dně nabídka Vysoké */
-  private rememberAuto(changed: boolean): void {
+  private rememberAuto(changed: boolean, outdoors = true): void {
     let memory = rememberSteps(this.autoMemory, this.autoQuality.taken, changed, this.autoQuality.settled);
     if (this.autoQuality.stuck && isUltra(this.settings)) {
       if (!memory.economy || memory.good) memory = { ...memory, economy: true, good: 0 };
@@ -3942,7 +4011,7 @@ export class Game implements GameCtx {
         this.applyGraphics();
         this.god.onSettingsChanged();
       }
-    } else if (this.autoQuality.spare && this.autoEconomy && !this.autoCounted) {
+    } else if (outdoors && this.autoQuality.spare && this.autoEconomy && !this.autoCounted) {
       this.autoCounted = true;
       memory = goodRun(memory);
     }
@@ -4127,9 +4196,11 @@ export class Game implements GameCtx {
   setSettings(s: Settings): void {
     // grafiku změnil člověk: pády Ultra se počítají znovu
     if (this.startGuard && !this.director && s.qualityChosen && JSON.stringify(graphicsOf(s)) !== JSON.stringify(graphicsOf(this.settings))) saveFalls(safeStorage(), NO_FALLS);
-    this.settings = s;
+    const language = this.settings.language;
+    this.settings = s.language === language ? s : { ...s, language };
     this.storeSettings();
     this.applySettings();
+    if (s.language !== language) void requestLanguage(s.language);
   }
 
   /** Výslovný souhlas se samostatným životem; bez uložení se nic nezmění. */
@@ -4176,6 +4247,10 @@ export class Game implements GameCtx {
     this.applyGraphics();
     // nízká kvalita zůstává u jednoduché postavy; vlastní nastavení se pozná podle stínů, které nízká nemá
     setLightPlayer(!isUltra(s) && (s.quality === 'medium' || s.quality === 'high' || (s.quality === 'custom' && s.shadows)));
+    setPeopleShade(!isUltra(s));
+    setCarShaped(!isUltra(s) && s.quality !== 'low');
+    // před spuštěním naráz při načítání; za běhu ji po kouskách dopočítá `TrafficRender`
+    if (!this.started) prepareCarShape(Infinity);
     setHeadlightShaders(isUltra(s));
     this.startGuard?.begin(guardedLevel(s), isTemporary(s, this.loweredStart) ? guardedLevel({ ...s, ...this.loweredStart.own }) : null);
     // stránka otevřená na pozadí: skrytou kartu smí prohlížeč ukončit, značka platí až od návratu
@@ -4201,7 +4276,6 @@ export class Game implements GameCtx {
     if (!s.soundCaptions) this.soundCaptionHud.hide();
     this.landmarks.market?.setFew(s.quality === 'low');
     this.city.realWeather = s.weather === 'real' && liveDataAllowed();
-    setLanguage(s.language);
     this.god.onSettingsChanged();
     this.phone.refresh();
   }

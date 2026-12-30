@@ -78,6 +78,18 @@ describe('lem hladiny ke břehu (#1368)', () => {
     expect(shore.trim([stair], low, levels, undefined, () => 1.9)).toEqual([id]);
     expect(shore.pool(45, 10)).toBe(0);
   });
+  it('v libeňském rohu ořízne oba šikmé konce podle skutečné hrany chodníku', () => {
+    const shore = new ShoreWater();
+    const id = shore.add([3253, -2219.1, 3262.82, -2220.33, 3261.92, -2227.52, 3245.75, -2225.5], 3);
+    const path = { id: 814008600, t: 'footway', p: [3222.2, -2220.5, 3270.3, -2230.7], w: 2.5 };
+    expect(shore.trim([path], () => -4.55, [0, 0, 0, -4.4])).toEqual([id]);
+    expect(shore.quad(id)[4]).toBeCloseTo(3261.95, 1);
+    expect(shore.quad(id)[7]).toBeCloseTo(-2224.14, 1);
+    // Mělčina před obrubou je krytá, osa chodníku i jeho návodní okraj jsou suché.
+    expect(shore.pool(3251, -2224.1)).toBe(3);
+    expect(shore.pool(3251, -2225.8)).toBe(0);
+    expect(shore.pool(3251, -2226.6)).toBe(0);
+  });
   it('omezení ze dvou dlaždic platí stejně v obou pořadích', () => {
     const narrow = [{ p: [44.4, -5, 44.4, 25], w: 2 }], wide = [{ p: [45.4, -5, 45.4, 25], w: 2 }];
     const trim = (tiles: [typeof narrow, typeof wide]) => {

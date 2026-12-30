@@ -148,6 +148,24 @@ try {
     await page.getByRole('dialog', {name:'Test'}).waitFor();
     assert.ok(await focused('#dialog button:first-child')); await key('ArrowDown'); await key('Enter');
     await page.locator('#dialog').waitFor({state:'hidden'});
+
+    // Dlouhý obsah se nejdřív čte od začátku. Tab i ovladač pak doposunou na první akci.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width:320,height:480});
+    const openLong = () => page.evaluate(() => game.hud.dialog('Test', '<p>Text</p>'.repeat(30), [{label:'A', action() {}}]));
+    const dialogScroll = () => page.locator('#dialog').evaluate(el => Math.max(el.scrollTop, el.querySelector('.dialog-scroll').scrollTop));
+    for (const move of [() => key('Tab'), () => button(13)]) {
+      await openLong();
+      assert.ok(await focused('#dialog-heading'));
+      assert.equal(await dialogScroll(), 0);
+      await move();
+      assert.ok(await focused('#dialog .opts button:first-child'));
+      assert.ok(await dialogScroll() > 0);
+      await key('Escape');
+      await page.locator('#dialog').waitFor({state:'hidden'});
+    }
+    await page.setViewportSize(viewport);
+
     // Připravit místo a vozidlo; tah, zatáčení a klapky ovládá podvržený ovladač.
     async function enter(kind) {
       await page.evaluate(kind => {

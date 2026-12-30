@@ -86,3 +86,46 @@ it('při výpadku mapy poradí v obou jazycích, při nedostatku paměti zachov�
   const memory = new Error('out of memory');
   expect(() => mapDownloadFailed(memory)).toThrow(memory);
 });
+
+it('za běhu ponechá celý původní jazyk do načtení nového slovníku', async () => {
+  let finish!: (dict: Record<string, string>) => void;
+  let fail!: (error: Error) => void;
+  const load = vi.fn(() => new Promise<Record<string, string>>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  }));
+  vi.doMock('../../src/i18n/dictLoader', () => ({
+    initialDicts: { cs: { 'ui.saveExport': 'Český export' } },
+    loadLangDict: load,
+  }));
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { getLanguage, onLanguageChange, requestLanguage, ensureLanguage, t } = await import('../../src/i18n');
+  const changes = vi.fn();
+  onLanguageChange.push(changes);
+
+  const failedRequest = requestLanguage('en');
+  const failed = ensureLanguage('en');
+  fail(new Error('offline'));
+  await expect(failed).rejects.toThrow('offline');
+  await expect(failedRequest).resolves.toBe(false);
+  expect(errorLog).toHaveBeenCalledTimes(1);
+  expect(getLanguage()).toBe('cs');
+  expect(t('ui.saveExport')).toBe('Český export');
+  expect(changes).not.toHaveBeenCalled();
+
+  const superseded = requestLanguage('en');
+  const pending = ensureLanguage('en');
+  expect(getLanguage()).toBe('cs');
+  await expect(requestLanguage('cs')).resolves.toBe(true); // Později dokončený požadavek nesmí přepsat poslední volbu.
+  finish({ 'ui.saveExport': 'English export' });
+  await pending;
+  await expect(superseded).resolves.toBe(false);
+  expect(getLanguage()).toBe('cs');
+  expect(changes).not.toHaveBeenCalled();
+
+  await expect(requestLanguage('en')).resolves.toBe(true);
+  expect(getLanguage()).toBe('en');
+  expect(t('ui.saveExport')).toBe('English export');
+  expect(changes).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(2);
+});

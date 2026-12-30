@@ -1,0 +1,109 @@
+import { readFileSync } from 'node:fs';
+import { Scene } from 'three';
+import { expect, it, vi } from 'vitest';
+import { decodeBase, decodeTerrain, tileKey } from '../../src/data/worldCodec.mjs';
+import type { WorldManifest } from '../../src/data/types';
+import { WorldStream } from '../../src/world/WorldStream';
+import type { FromWorker, ToWorker } from '../../src/world/workerProtocol';
+import { Terrain } from '../../src/world/Terrain';
+import { Collision } from '../../src/world/Collision';
+import { Bridges } from '../../src/world/Bridges';
+import { RiverMask } from '../../src/world/river';
+import { fitStartTerrain } from '../../src/world/startTerrain';
+import { levelStreetGround } from '../../src/world/streetLevels';
+import { readRiver } from '../../tools/lib/river-files.mjs';
+import { raisedOf, banksOf } from '../../src/world/raisedRoads';
+import { footingOf } from '../../src/world/footing';
+import { isArcade } from '../../src/world/passageRoad';
+import { isRingTube } from '../../src/roads/ringPortals';
+import { cutQuays, Embankments } from '../../src/world/embankment';
+import { GameTime } from '../../src/core/GameTime';
+import type { StreetLamps } from '../../src/city/StreetLamps';
+
+it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nemění zadní hranu', async () => {
+  const read = (file: string) => readFileSync('public/data/' + file);
+  const manifest: WorldManifest = JSON.parse(read('world/index.json').toString());
+  const bytes = read('world/base.bin'), base = decodeBase(bytes), grid = decodeTerrain(read('terrain.bin'));
+  const quays = fitStartTerrain(grid, base);
+  levelStreetGround(grid);
+  const river = readRiver();
+
+  type Tile = Extract<FromWorker, { t: 'tile' }>;
+  let receive!: (tile: Tile) => void;
+  const local = {
+    onmessage: undefined as unknown as (e: { data: ToWorker }) => void,
+    postMessage(m: FromWorker) {
+      if (m.t === 'tileError') throw Error(JSON.stringify(m));
+      if (m.t === 'tile') receive(m);
+    },
+  };
+  vi.stubGlobal('self', local);
+  vi.stubGlobal('fetch', async (url: string) => {
+    try { return new Response(new Uint8Array(read(new URL(url).pathname.slice(1)))); }
+    catch { return new Response(null, { status: 404 }); }
+  });
+  vi.stubGlobal('window', { addEventListener() {}, setInterval: () => 0 });
+  vi.stubGlobal('location', { href: 'http://localhost/' });
+  try {
+    await import('../../src/world/worldWorker');
+    class LocalWorker { postMessage(data: ToWorker) { local.onmessage({ data }); } }
+    vi.stubGlobal('Worker', LocalWorker);
+
+    const world = new WorldStream(manifest, base, new Uint8Array(bytes).buffer, grid, 'http://localhost/', null, river);
+    const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, river, base.bbox), 1);
+    if (world.canal) terrain.setCanal(world.canal);
+    const passages = base.passages.filter(r => !isRingTube(r.id));
+    const collision = new Collision(terrain, new Bridges(base, terrain), passages.map(r => r.p), passages.map(r => r.w), passages.map(isArcade));
+    let targetRoad: { w: number; p: ArrayLike<number> } | undefined;
+
+    world.onRequiredTileLoaded(t => {
+      collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
+      collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
+      collision.setFooting(t.key, footingOf(t.render?.roads));
+      collision.setBanks(t.key, banksOf(t.render?.roads));
+      const found = t.data.roads?.find(r => r.id === 200172057);
+      if (found) targetRoad = found;
+    });
+
+    cutQuays(quays, terrain, collision.bridges);
+    const emb = new Embankments(world, new Scene(), collision, { addFixed() {}, removeChunk() {} } as unknown as StreetLamps, new GameTime(), quays);
+
+    const needed = new Set([tileKey(-2, 3), tileKey(-1, -1), tileKey(-2, 0), tileKey(0, -2), tileKey(-1, -2)]);
+    for (const [tx, tz] of manifest.list) {
+      const key = tileKey(tx, tz);
+      if (!needed.has(key)) continue;
+      const message = await new Promise<Tile>(resolve => {
+        receive = resolve;
+        local.onmessage({ data: { t: 'tile', tx, tz } });
+      });
+      (world as unknown as { apply: (m: Tile) => void }).apply(message);
+      const applying = world as unknown as { applying: unknown[]; applyStep: (x: unknown) => void };
+      while (applying.applying.length) applying.applyStep(applying.applying[0]);
+      world.tiles.delete(key);
+    }
+    while (emb.refresh()) { /* přestavba */ }
+
+    // 1. Osa way/200172057 nesmí být zakrytá korunou nábřežní zdi.
+    expect(targetRoad).toBeDefined();
+    const p = targetRoad!.p;
+    const covered: string[] = [];
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+      const len = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(len / 0.5));
+      for (let k = 0; k <= steps; k++) {
+        const x = ax + (bx - ax) * k / steps, z = az + (bz - az) * k / steps;
+        const cr = collision.crownAt?.(x, z, 20);
+        if (cr !== undefined) covered.push(`(${x.toFixed(2)},${z.toFixed(2)}) cr=${cr.toFixed(2)}`);
+      }
+    }
+    expect(covered).toEqual([]);
+
+    // 2. Mimo Rašínovo nábřeží (rise === 0) musí zůstat zadní hrana koruny beze změny:
+    //    412/402 nemá klesnout ze 4,17 m na 3,96 m, ani 141493857 nemá ztratit svah 6,50 m.
+    expect(collision.groundAt(-415.7, -402.6, 15).y).toBeCloseTo(4.170, 2);
+    expect(collision.groundAt(174.67, -819.73, 15).y).toBeCloseTo(6.505, 2);
+    expect(collision.groundAt(-318.19, -704.07, 15).y).toBeCloseTo(11.342, 2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}, 30_000);

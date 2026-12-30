@@ -370,19 +370,33 @@ export function installMultiDrawFallback(renderer: THREE.WebGLRenderer, force = 
 
   // BatchedMesh: po výpočtu seznamu three (culling, řazení) ho nahradit plánem
   const proto = THREE.BatchedMesh.prototype as unknown as Batched;
-  const addGeometry = proto.addGeometry;
-  proto.addGeometry = function (this: Batched, geo, ...a) {
-    if (!this.userData.fallbackInstances) return addGeometry.call(this, geo, ...a);
-    // Zdrojové geometrie jsou sdílené s dalšími systémy; nepřidávat do nich atribut dávky.
+  // Zdrojové geometrie jsou sdílené s dalšími systémy; nepřidávat do nich atribut dávky.
+  const tagged = (geo: THREE.BufferGeometry): THREE.BufferGeometry => {
     const src = new THREE.BufferGeometry();
     src.attributes = { ...geo.attributes, aFallbackGeometry: new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count), 1) };
     src.index = geo.index;
     src.boundingBox = geo.boundingBox;
     src.boundingSphere = geo.boundingSphere;
-    const id = addGeometry.call(this, src, ...a);
-    const start = this._geometryInfo[id].vertexStart;
-    const attr = this.geometry.getAttribute('aFallbackGeometry') as THREE.BufferAttribute;
-    (attr.array as Float32Array).fill(id, start, start + geo.attributes.position.count);
+    return src;
+  };
+  const tag = (mesh: Batched, id: number, count: number): void => {
+    const start = mesh._geometryInfo[id].vertexStart;
+    const attr = mesh.geometry.getAttribute('aFallbackGeometry') as THREE.BufferAttribute;
+    (attr.array as Float32Array).fill(id, start, start + count);
+  };
+  const addGeometry = proto.addGeometry;
+  proto.addGeometry = function (this: Batched, geo, ...a) {
+    if (!this.userData.fallbackInstances) return addGeometry.call(this, geo, ...a);
+    const id = addGeometry.call(this, tagged(geo), ...a);
+    tag(this, id, geo.attributes.position.count);
+    return id;
+  };
+  const setGeometryAt = proto.setGeometryAt;
+  proto.setGeometryAt = function (this: Batched, id, geo) {
+    if (!this.userData.fallbackInstances) return setGeometryAt.call(this, id, geo);
+    setGeometryAt.call(this, id, tagged(geo));
+    // nahrávaný rozsah už three označilo, atribut stačí dopsat před kreslením
+    tag(this, id, geo.attributes.position.count);
     return id;
   };
   const original = proto.onBeforeRender;

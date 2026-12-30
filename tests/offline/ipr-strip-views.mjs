@@ -116,10 +116,11 @@ export function stripViews(key, terrain) {
     // Státní opera (#1412): model nahradil 489758872 a jeho deset částí se společnými stěnami (−83).
     [812, sampleHeight(terrain, 812, 554) + 1.65, 554, [789, 37, 573], 7694],
   ] : key === '-3,0' ? [
-    [-1453.6, sampleHeight(terrain, -1453.6, -7.7) + 1.65, -7.7, [-1439.2, 22, 7.5], 14014], // příčné průchody sedmi domů (+270); Saský portál 518346574 z dálky 16 → 42 (+26 ve třech pohledech, +30 v oříznutém pásu z výšky očí u x = −1244)
-    [-1309, sampleHeight(terrain, -1309, 33) + 1.65, 33, [-1293, 24, 56], 14820],
-    [-1244, sampleHeight(terrain, -1244, 88) + 1.65, 88, [-1264, 21, 86], 11561, 3],
-    [-1244, 72, 109, [-1291, 25, 58], 12609, 2],
+    // Saský dům 518346584: souvislý líc za římsou portálu dělí jednu stěnu do pěti polí (+8 ve všech čtyřech pohledech).
+    [-1453.6, sampleHeight(terrain, -1453.6, -7.7) + 1.65, -7.7, [-1439.2, 22, 7.5], 14022], // příčné průchody sedmi domů (+270); Saský portál 518346574 z dálky 16 → 42 (+26 ve třech pohledech, +30 v oříznutém pásu z výšky očí u x = −1244)
+    [-1309, sampleHeight(terrain, -1309, 33) + 1.65, 33, [-1293, 24, 56], 14828],
+    [-1244, sampleHeight(terrain, -1244, 88) + 1.65, 88, [-1264, 21, 86], 11569, 3],
+    [-1244, 72, 109, [-1291, 25, 58], 12617, 2],
   ] : key === '-4,-1' ? [
     // S hmotami Hradu a katedrály (castlePlan.ts, cathedralPlan.ts) místo obrysu OSM (#1411).
     // Opěráky katedrály nahradil model vitusButtress (#1411), ve všech pěti pohledech o 312 trojúhelníků OSM méně.
@@ -196,7 +197,8 @@ export function stripViews(key, terrain) {
     // Domek 26426936 pod Lobkowiczkým palácem ukončený v hřebeni IPR má nižší stěny (−8).
     // Profesní dům 7645354 na Malostranském náměstí (čtyři řady oken, portály a parter): obrys OSM +136.
     // Trojiční sloup na Malostranském náměstí nahradil hranoly 94117986, 482512400 a 482512402 (−106).
-    [-1520, 60, -104, [-1459, 42, -145], 22563], // příčné průchody šesti domů (+289); čelo podloubí po polích +110 (30927941 +30, 8655596 +26, 31543533 +8, 85570 +10, 30927939 +12, 30927935 +12, 30927937 +8, 30927940 +4); zadní stěna mezi otvory +54; vodorovný řez a parapet +48 (okapy 74161, 86175 a 86177 dohromady +280), doplňky zadních stěn podloubí u šikmých boků (+12)
+    // U Černého orla 6370818, dva uliční líce s portály, okny a římsou: +724 bez IPR, +736 s římsou pod děleným okapem IPR.
+    [-1520, 60, -104, [-1459, 42, -145], 23287], // příčné průchody šesti domů (+289); čelo podloubí po polích +110 (30927941 +30, 8655596 +26, 31543533 +8, 85570 +10, 30927939 +12, 30927935 +12, 30927937 +8, 30927940 +4); zadní stěna mezi otvory +54; vodorovný řez a parapet +48 (okapy 74161, 86175 a 86177 dohromady +280), doplňky zadních stěn podloubí u šikmých boků (+12)
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

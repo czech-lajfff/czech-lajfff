@@ -4,8 +4,9 @@
 import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
 import { compactFallbackInstances } from '../core/multiDrawFallback';
-import { BODY_SPECS, CAR_BODIES, PAINT_KEY, type CarBody } from './carSpecs';
-import { applyCarGlass, carBodyGeometry, carGlassMaterial, splitCarGlass } from './carGeometry';
+import { BODY_SPECS, CAR_BODIES, PAINT_KEY, PASSENGER_BODIES, type CarBody } from './carSpecs';
+import { carShaped, carShapeWanted, CAR_GLASS, shadeCar, shadeGlass, showCarShape } from './carShape';
+import { applyCarGlass, carBodyGeometry, carGlassMaterial, splitCarGlass, splitCarGlassSteps } from './carGeometry';
 import { triCount } from './colorGeo';
 import { shadowDepth } from '../world/colorBatch';
 import { applyCarDamageTexture, cloneCarMaterial } from './carDamageShader';
@@ -30,28 +31,79 @@ export function paintGeometry(src: THREE.BufferGeometry, paintMask: boolean): TH
   return geo;
 }
 
-const geoCache = new Map<string, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; full: THREE.BufferGeometry }>();
-function cachedCarGeometry(body: CarBody, lod: 0 | 1): { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; full: THREE.BufferGeometry } {
-  const key = `${body}|${lod}`;
-  let parts = geoCache.get(key);
-  if (!parts) {
-    const raw = carBodyGeometry(BODY_SPECS[body], lod, PAINT_KEY, true);
-    const split = splitCarGlass(raw);
-    const full = paintGeometry(raw, BODY_SPECS[body].paintMask);
-    raw.dispose();
-    parts = { body: paintGeometry(split.body, BODY_SPECS[body].paintMask), glass: paintGeometry(split.glass, false), full };
-    split.body.dispose(); split.glass.dispose();
-    geoCache.set(key, parts);
-  }
-  return parts;
+const geoCache = new Map<string, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry }>();
+const fullCache = new Map<string, THREE.BufferGeometry>();
+/** běžná auta, která mají na střední a vysoké upravený tvar a zastínění (`carShape.ts`) */
+const SHAPED_BODIES: ReadonlySet<CarBody> = new Set<CarBody>([...PASSENGER_BODIES.map(([body]) => body), 'taxi', 'van']);
+/** o kolik vrcholů a indexů nejvýš přibývá upravenému tvaru v LOD0 (lišty, prahy, kliky); hlídá test */
+export const CAR_SHAPE_ROOM = 48;
+const geoKey = (body: CarBody, lod: 0 | 1, shaped: boolean): string => `${body}|${lod}${shaped && SHAPED_BODIES.has(body) ? '|s' : ''}`;
+function rawCarGeometry(body: CarBody, lod: 0 | 1, shaped: boolean): THREE.BufferGeometry {
+  return carBodyGeometry(BODY_SPECS[body], lod, PAINT_KEY, true, 'intact', lod, false, shaped && SHAPED_BODIES.has(body));
+}
+/** Karoserie bez skel a skla po etapách (tvar, rozdělení, lak, zastínění), ať jde výpočet za běhu rozložit do snímků. */
+function* buildParts(body: CarBody, lod: 0 | 1, shaped: boolean): Generator<void, void> {
+  const soft = shaped && SHAPED_BODIES.has(body), key = geoKey(body, lod, shaped);
+  const spec = BODY_SPECS[body], raw = rawCarGeometry(body, lod, shaped);
+  yield;
+  const split = yield* splitCarGlassSteps(raw);
+  raw.dispose();
+  yield;
+  const painted = paintGeometry(split.body, spec.paintMask), glass = paintGeometry(split.glass, false);
+  split.body.dispose(); split.glass.dispose();
+  if (soft) { yield; shadeCar(painted, spec); yield; shadeGlass(glass, spec); }
+  geoCache.set(key, { body: painted, glass });
+}
+function cachedCarGeometry(body: CarBody, lod: 0 | 1, shaped = false): { body: THREE.BufferGeometry; glass: THREE.BufferGeometry } {
+  const key = geoKey(body, lod, shaped);
+  if (!geoCache.has(key)) for (const _ of buildParts(body, lod, shaped));
+  return geoCache.get(key)!;
 }
 /** Celá geometrie zůstává pro sloučenou dávku zaparkovaných vozů a její testy. */
-export function carBatchGeometry(body: CarBody, lod: 0 | 1): THREE.BufferGeometry { return cachedCarGeometry(body, lod).full; }
+export function carBatchGeometry(body: CarBody, lod: 0 | 1, shaped = false): THREE.BufferGeometry {
+  const key = geoKey(body, lod, shaped);
+  let full = fullCache.get(key);
+  if (!full) {
+    const spec = BODY_SPECS[body], raw = rawCarGeometry(body, lod, shaped), painted = paintGeometry(raw, spec.paintMask);
+    raw.dispose();
+    full = shaped && SHAPED_BODIES.has(body) ? shadeCar(painted, spec) : painted;
+    fullCache.set(key, full);
+  }
+  return full;
+}
+const nearShaped = new Map<CarBody, THREE.BufferGeometry>();
 /** Zaparkovaný vůz těsně u kamery: karoserie LOD1, kola a disky z LOD0. */
-export function parkedNearGeometry(body: CarBody): THREE.BufferGeometry {
+export function parkedNearGeometry(body: CarBody, shaped = false): THREE.BufferGeometry {
+  const soft = shaped && SHAPED_BODIES.has(body), ready = soft ? nearShaped.get(body) : undefined;
+  if (ready) return ready;
   const raw = carBodyGeometry(BODY_SPECS[body], 1, PAINT_KEY, true, 'intact', 0), g = paintGeometry(raw, BODY_SPECS[body].paintMask);
   raw.dispose();
+  if (!soft) return g;
+  nearShaped.set(body, shadeCar(g, BODY_SPECS[body]));
   return g;
+}
+
+/** Zbývající kroky upraveného tvaru; jeden krok nejvýš pár ms. */
+function* shapeSteps(): Generator<void, void> {
+  for (const body of SHAPED_BODIES) {
+    for (const lod of [0, 1] as const) if (!geoCache.has(geoKey(body, lod, true))) { yield* buildParts(body, lod, true); yield; }
+    if (!fullCache.has(geoKey(body, 1, true))) { carBatchGeometry(body, 1, true); yield; }
+    if (!nearShaped.has(body)) { parkedNearGeometry(body, true); yield; }
+  }
+}
+let shaping: Generator<void, void> | null = null;
+
+/**
+ * Upravený tvar se počítá, až když ho úroveň chce (na nízké a v Ultra nikdy). Při přepnutí za běhu po kouskách nejméně jeden
+ * krok na volání, ať se snímek nezasekne; dokud nejsou všechny, kreslí se dosavadní tvar. `budgetMs` = Infinity: naráz.
+ */
+export function prepareCarShape(budgetMs = 0): void {
+  if (!carShapeWanted() || carShaped()) return;
+  const start = performance.now();
+  shaping ??= shapeSteps();
+  while (!shaping.next().done) if (performance.now() - start >= budgetMs) return;
+  shaping = null;
+  showCarShape();
 }
 /** Neprůhledná část dávky; skla se vykreslí až po postavách. */
 export function carBatchOpaqueGeometry(body: CarBody, lod: 0 | 1): THREE.BufferGeometry { return cachedCarGeometry(body, lod).body; }
@@ -148,6 +200,11 @@ export class CarBatch {
   /** skla stejných podrobných vozů; bez záznamu platí skla běžného modelu */
   readonly roundGlass = new Map<string, () => THREE.BufferGeometry>();
   private size = { vertices: 0, indices: 0 };
+  /** tvar, se kterým jsou teď v dávce geometrie běžných aut */
+  private shaped = false;
+  private readonly bodies: readonly CarBody[];
+  /** materiál vnějších stran skel; vnitřní strany zůstávají průhledné kvůli výhledu z vozu */
+  private readonly glassOutside: THREE.Material;
   private glassSize = { vertices: 0, indices: 0 };
 
   private wheelData?: THREE.DataTexture;
@@ -157,10 +214,15 @@ export class CarBatch {
     extras: readonly (readonly [string, THREE.BufferGeometry])[] = [], bodies: readonly CarBody[] = CAR_BODIES) {
     const geos: [string, THREE.BufferGeometry][] = [], glassGeos: [string, THREE.BufferGeometry][] = [];
     let nv = 0, ni = 0, gnv = 0, gni = 0;
+    this.bodies = bodies;
+    // místo v dávce se rezervuje pro větší z obou tvarů, ať jde za běhu vyměnit
+    const reserve = new Map<string, [vertices: number, indices: number]>();
     for (const body of bodies) for (const lod of [0, 1] as const) {
-      const g = carBatchOpaqueGeometry(body, lod), glass = carBatchGlassGeometry(body, lod);
+      const g = carBatchOpaqueGeometry(body, lod), glass = carBatchGlassGeometry(body, lod), extra = lod === 0 && SHAPED_BODIES.has(body) ? CAR_SHAPE_ROOM : 0;
+      const room: [number, number] = [g.attributes.position.count + extra, g.index!.count + extra];
       geos.push([`${body}|${lod}`, g]);
-      nv += g.attributes.position.count; ni += g.index!.count;
+      reserve.set(`${body}|${lod}`, room);
+      nv += room[0]; ni += room[1];
       glassGeos.push([`${body}|${lod}`, glass]);
       gnv += glass.attributes.position.count; gni += glass.index!.count;
     }
@@ -217,13 +279,14 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
       applyCarDamageTexture(m, this.damageData);
       return m;
     });
+    this.glassOutside = glassMats[1];
     this.size = { vertices: nv, indices: ni };
     this.glassSize = { vertices: gnv, indices: gni };
     this.mesh = new THREE.BatchedMesh(capacity, nv, ni, mat);
     // Lak i pohyb kol čtou data původní instance.
     compactFallbackInstances(this.mesh);
     for (const [key, g] of geos) {
-      const id = this.mesh.addGeometry(g);
+      const id = this.mesh.addGeometry(g, ...(reserve.get(key) ?? []));
       this.geoIds.set(key, id);
       this.geoTris.set(id, triCount(g));
     }
@@ -274,7 +337,21 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
   /** id geometrie karoserie a LOD v dávce */
   geometryId(body: CarBody, lod: 0 | 1): number { return this.geoIds.get(`${body}|${lod}`)!; }
 
-  begin(): void { this.used = 0; this.glassCount = 0; this.tris = 0; this.lod0 = 0; }
+  begin(): void { this.used = 0; this.glassCount = 0; this.tris = 0; this.lod0 = 0; if (this.shaped !== carShaped()) this.reshape(); }
+
+  /** Přepnutí úrovně grafiky: geometrie běžných aut se vymění na svém místě v dávce. */
+  private reshape(): void {
+    const shaped = carShaped();
+    this.glassOutside.opacity = shaped ? CAR_GLASS.outside : CAR_GLASS.plain;
+    for (const body of this.bodies) for (const lod of [0, 1] as const) {
+      if (!SHAPED_BODIES.has(body)) continue;
+      const id = this.geoIds.get(`${body}|${lod}`)!, { body: g, glass } = cachedCarGeometry(body, lod, shaped);
+      this.mesh.setGeometryAt(id, g);
+      this.glassMesh.setGeometryAt(this.glassGeoIds.get(`${body}|${lod}`)!, glass);
+      this.geoTris.set(id, triCount(g));
+    }
+    this.shaped = shaped;
+  }
 
   /** přidá auto (matice ve světě, barva laku); false = dávka je plná */
   add(body: CarBody, lod: 0 | 1, matrix: THREE.Matrix4, color: THREE.Color, roll = 0, steer = 0, damage?: CarDamageState, glass = true): boolean {

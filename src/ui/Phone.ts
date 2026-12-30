@@ -1,5 +1,5 @@
 import { helpKeys } from './keyLabels';
-import { focusFirst } from './a11y';
+import { focusFirst, panelControls } from './a11y';
 import { iconizeDom, iconSvg, setIconText } from './icons';
 import type { GameCtx } from '../core/ctx';
 import { modeRules } from '../core/gameMode';
@@ -45,7 +45,7 @@ export class Phone {
   /** Prvek, na kterém byl fokus při otevření telefonu (mimo telefon samotný). */
   private opener: HTMLElement | null = null;
   /** Dočasně pozastavený telefon pod jiným oknem; nese fokus a jazyk obrazovky pro přesný návrat. */
-  private suspended: { focus: HTMLElement | null; id: string; a: string | null; v: string | null; lang: string } | null = null;
+  private suspended: { focus: HTMLElement | null; id: string; a: string | null; v: string | null; focusKey?: string; lang: string; appChanged?: boolean } | null = null;
   /** další aplikace (atrakce a eventy); tlačítka v jejich HTML používají data-a / data-v */
   readonly extraApps: PhoneApp[] = [];
   private usage = new PhoneUsage(safeStorage());
@@ -103,6 +103,7 @@ export class Phone {
       id: focus?.id ?? '',
       a: focus?.dataset.a ?? null,
       v: focus?.dataset.v ?? null,
+      focusKey: focus?.dataset.focus,
       lang: getLanguage(),
     };
     this.open = false;
@@ -119,7 +120,7 @@ export class Phone {
     this.suspended = null;
     this.open = true;
     this.el.classList.remove('hidden');
-    if (state.lang !== getLanguage()) this.refresh();
+    if (state.lang !== getLanguage() || state.appChanged) this.refresh();
     this.restoreSuspendedFocus(state);
     this.onToggle?.();
     return true;
@@ -140,15 +141,17 @@ export class Phone {
     return true;
   }
 
-  private restoreSuspendedFocus(state: { focus: HTMLElement | null; id: string; a: string | null; v: string | null }): void {
+  private restoreSuspendedFocus(state: NonNullable<Phone['suspended']>): void {
     const candidates = [...this.el.querySelectorAll<HTMLElement>('button, select, input, textarea, a[href], summary, [tabindex]')];
     let match: HTMLElement | null = null;
     if (state.focus?.isConnected && this.el.contains(state.focus) && state.focus.getClientRects().length > 0) match = state.focus;
     else if (state.id) match = candidates.find((el) => el.id === state.id) ?? null;
+    else if (state.focusKey) match = candidates.find((el) => el.dataset.focus === state.focusKey) ?? null;
     if (!match && state.a !== null) {
       match = candidates.find((el) => (el.dataset.a ?? null) === state.a && (el.dataset.v ?? null) === state.v) ?? null;
     }
-    if (match && match.getClientRects().length > 0) match.focus();
+    if (match && match.getClientRects().length > 0) match.focus({ preventScroll: state.appChanged });
+    else if (state.appChanged) panelControls(this.el)[0]?.focus({ preventScroll: true });
     else focusFirst(this.el);
   }
 
@@ -165,6 +168,16 @@ export class Phone {
     if (!('app' in this.view)) return;
     const active = this.view.app;
     this.extraApps.find((app) => app.id === active)?.close?.();
+  }
+
+  /** Změna herního stavu překreslí jen aplikaci, které se týká. */
+  refreshApp(id: string): void {
+    if (!('app' in this.view) || this.view.app !== id) return;
+    if (this.suspended) this.suspended.appChanged = true;
+    if (!this.open) return;
+    const app = this.extraApps.find((item) => item.id === id);
+    const page = app?.refresh?.();
+    if (page) this.render(...page, true, 'passive');
   }
 
   /** po přepnutí jazyka překreslí aktuální obrazovku (bez opakování akcí, např. nákupu) */
@@ -243,9 +256,9 @@ export class Phone {
 
   /** Zdroj domovské obrazovky, která v prvku ještě stojí beze změn; prázdný = postavit znovu. */
   private homeDom = '';
-  private render(title: string, body: string, back = true): void {
+  private render(title: string, body: string, back = true, update?: 'passive'): void {
     const active = this.el.querySelector<HTMLElement>('[data-a]:focus');
-    const focusA = active?.dataset.a, focusV = active?.dataset.v;
+    const focusA = active?.dataset.a, focusV = active?.dataset.v, focusKey = active?.dataset.focus;
     this.el.setAttribute('aria-label', t('phone.title'));
     const scroll = this.el.querySelector('.phone-body')?.scrollTop ?? 0, same = this.shown === title;
     this.shown = title;
@@ -278,8 +291,10 @@ export class Phone {
     this.syncDevice();
     this.syncNotice();
     const nextFocus = focusA && [...this.el.querySelectorAll<HTMLElement>('[data-a]')]
-      .find((el) => el.dataset.a === focusA && el.dataset.v === focusV);
-    if (nextFocus) nextFocus.focus(); else focusFirst(this.el);
+      .find((el) => focusKey ? el.dataset.focus === focusKey : el.dataset.a === focusA && el.dataset.v === focusV);
+    if (nextFocus) nextFocus.focus({ preventScroll: update === 'passive' });
+    else if (update !== 'passive') focusFirst(this.el);
+    else if (active) panelControls(this.el)[0]?.focus({ preventScroll: true });
   }
 
   private home(): void {

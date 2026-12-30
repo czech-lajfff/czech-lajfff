@@ -22,6 +22,7 @@ import { CREST_WALK } from '../world/brickGatePlan';
 import { RAMPART_WALKS } from '../world/vysehradGatesPlan';
 import type { GameCtx } from '../core/ctx';
 import { pointInArea } from '../world/Terrain';
+import type { Seg } from '../world/Collision';
 import { isBuildingPassage } from '../world/passageRoad';
 import type { Trail } from '../world/trodden';
 import { angleDiff, mulberry32 } from '../core/util';
@@ -112,6 +113,8 @@ interface PedCrossing {
   wait: number;
   q: number;
   pts: number[];
+  /** odkud naposledy nešlo vykročit, protože v cestě do pruhu stála překážka */
+  shut?: { x: number; z: number };
   cum: number[];
   len: number;
   to: { path: PedPath; s: number };
@@ -322,6 +325,12 @@ const BUILD_BUDGET_MS = 0.8;
 const HAIR_SAMPLES = 600;
 /** max. vzdálenost konce přechodu od trasy chodníku (m) */
 const LINK_DIST = 4.5;
+/** posuny po trase, když od nejbližšího bodu ke konci přechodu brání překážka (m, nejdřív co nejblíž) */
+const LINK_SHIFTS = [0, -1, 1, -2, 2, -3, 3];
+/** o kolik nejvýš se chodník ve svahu přitáhne k ulici kvůli zdi; dál už je vozovka (m) */
+const SIDEWALK_PULL = 0.8;
+/** o kolik se musí chodec před zdí posunout, než se znovu zkusí, jestli už může vykročit (m) */
+const RECHECK_STEP = 0.3;
 const ROAD_KINDS = new Set(['tram', 'bus', 'trolleybus']);
 
 /** odkud honička chodce vyžene z vozovky (m): auto ujede tuhle vzdálenost asi za tři sekundy */
@@ -684,9 +693,11 @@ export class Pedestrians {
           // stání podél ulice (pkR vpravo od směru cesty, pkL vlevo): chodník až za zaparkovanými auty
           const base = (side === 1 ? r.pkR : r.pkL) && !bridge ? base0 + (r.pkT ? 2 : 1) : base0;
           const tram = this.ctx.world.tramClear, flags = this.wayFlags(r.id);
+          const at = { src, bridge } as PedPath;
           const runs = offsetRuns(r.p, side, 5, (cx, cz, nx, nz) => {
             const y = ter.heightAt(cx, cz) + 1;
-            const d = col.rayDistance(cx, cz, cx + nx * (base + 0.7), cz + nz * (base + 0.7), y);
+            const ex = cx + nx * (base + 0.7), ez = cz + nz * (base + 0.7);
+            const d = col.rayDistance(cx, cz, ex, ez, y);
             let o = Math.min(base, d - 0.7);
             if (bridge && o > inner && col.bridges.deckAt(cx + nx * o, cz + nz * o) === null) o = inner;
             if (o < 0.5) return null;
@@ -694,6 +705,16 @@ export class Pedestrians {
               const free = walkerSpot(tram, r, bridge, !!(flags & WAY.ONEWAY), o, cx, cz, nx, nz);
               if (free === null || free > d - 0.4) return null;
               o = free;
+            }
+            // Ve svahu paprsek od osy zeď mine (ulice na nábřeží leží nad terénem, dům nahoře ve svahu výš než paprsek):
+            // kde se zvedá terén, hledá se zeď po povrchu. Chodník se kvůli ní přitáhne nejvýš k hraně vozovky (0,8 m),
+            // do vozovky nikdy: když se před zeď nevejde ani tam, úsek nevznikne.
+            if (!bridge && Math.abs(ter.heightAt(cx + nx * base, cz + nz * base) - y + 1) > 0.3) {
+              const far = this.reach(at, cx, cz, nx, nz, o + 0.4);
+              if (far < o + 0.4) {
+                o = Math.max(far - 0.4, Math.min(o, base - SIDEWALK_PULL));
+                if (o > far - 0.1) return null;
+              }
             }
             const x = cx + nx * o, z = cz + nz * o;
             if (!bridge && ter.isWater(x, z)) return null;
@@ -930,8 +951,62 @@ export class Pedestrians {
     p.xs.sort((a, q) => a.s - q.s);
   }
 
-  /** nejbližší bod živé trasy u bodu (x, z) do LINK_DIST, jinou než `avoid` v okolí avoidS; zdroje okolo postaví */
-  private linkAt(x: number, z: number, avoid: PedPath, avoidS: number): { path: PedPath; s: number; x: number; z: number } | null {
+  /**
+   * Stojí mezi body zeď nebo zábradlí? Po přechodu a k němu jdou chodci bez kolizí. Paprsek jde po půlmetrech nad
+   * povrchem, po kterém se půjde: jediný paprsek s prokládanou výškou by na výškovém skoku zábradlí podlezl. Ptá se až
+   * za chůze, takže nezáleží na pořadí, v jakém se načetly dlaždice a postavily trasy.
+   */
+  private walled(path: PedPath, ax: number, az: number, bx: number, bz: number): boolean {
+    const d = Math.hypot(bx - ax, bz - az);
+    if (d <= 0.05) return false;
+    const n = Math.ceil(d / 0.5);
+    let px = ax, pz = az, py = this.groundY(path, ax, az) + 0.6;
+    for (let i = 1; i <= n; i++) {
+      const x = ax + (bx - ax) * (i / n), z = az + (bz - az) * (i / n), y = this.groundY(path, x, z) + 0.6;
+      if (this.wallStep(px, pz, py, x, z, y)) return true;
+      px = x; pz = z; py = y;
+    }
+    return false;
+  }
+
+  /** brání překážka kroku z (px, pz) ve výšce py do (x, z) ve výšce y? */
+  private wallStep(px: number, pz: number, py: number, x: number, z: number, y: number): boolean {
+    const open = Math.hypot(x - px, z - pz) - 1e-6, hit = (from: number, to: number) => this.ctx.collision.rayDistance(px, pz, x, z, from, true, to) < open;
+    // na schodu i vodorovně v obou výškách: zábradlí na jeho hraně šikmý paprsek podleze
+    return hit(py, y) || (Math.abs(y - py) > 0.3 && (hit(py, py) || hit(y, y)));
+  }
+
+  /** nejdál od bodu osy (cx, cz) ve směru (nx, nz), nejvýš `to`, kam se od osy dojde bez zdi (m) */
+  private reach(path: PedPath, cx: number, cz: number, nx: number, nz: number, to: number): number {
+    // Bez zdi nebo zábradlí napříč úsečkou (v půdorysu) není co najít; jen jinak se jde po povrchu. Vzorky výšek by minuly
+    // úzký vyvýšený pás. Nevadí jen líc terasy: povrch hned za zdí sahá k jejímu vršku, nebo zeď stojí na úrovni ulice a povrch
+    // u vršku je do 1,1 m za ní (koruna). Zeď na vyvýšeném povrchu, za kterou povrch stoupá až dál, lícem není.
+    const ex = nx * to, ez = nz * to, ground = (d: number) => this.groundY(path, cx + nx * d, cz + nz * d), crosses = (w: Seg) => {
+      const sx = w.bx - w.ax, sz = w.bz - w.az, den = ex * sz - ez * sx;
+      if (Math.abs(den) < 1e-6) return false;
+      const u = ((w.ax - cx) * sz - (w.az - cz) * sx) / den, v = ((w.ax - cx) * ez - (w.az - cz) * ex) / den;
+      if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+      const top = w.top + ((w.topB ?? w.top) - w.top) * v;
+      // líc terasy jen tehdy, když na terase leží i sám chodník (za korunou může povrch zase klesnout)
+      return top > ground(to - 0.4) + 0.3 || top > ground(u * to + 0.2) + 0.3 && (ground(u * to - 0.2) > ground(0) + 0.3 || top > ground(u * to + 1.1) + 0.3);
+    };
+    if (!this.ctx.collision.vehicleSegmentsNear(cx + ex / 2, cz + ez / 2, to / 2, -1e4, 2e4).some(crosses)) return to;
+    const at = (d: number) => ({ d, x: cx + nx * d, z: cz + nz * d, y: this.groundY(path, cx + nx * d, cz + nz * d) + 0.6 });
+    // po povrchu: paprsek přímo z osy by zeď nad zlomem svahu podlezl
+    let p = at(0);
+    while (p.d < to) {
+      const q = at(Math.min(p.d + 0.5, to));
+      if (this.wallStep(p.x, p.z, p.y, q.x, q.z, q.y)) break;
+      p = q;
+    }
+    return p.d;
+  }
+
+  /**
+   * nejbližší bod živé trasy u bodu (x, z) do LINK_DIST, jinou než `avoid` v okolí avoidS; zdroje okolo postaví.
+   * S `open` jen bod, ze kterého je k (x, z) volno: když brání překážka u nejbližšího, zkusí se body téže trasy vedle.
+   */
+  private linkAt(x: number, z: number, avoid: PedPath, avoidS: number, open = false): { path: PedPath; s: number; x: number; z: number } | null {
     for (let attempt = 0; attempt < 2; attempt++) {
       let best: { path: PedPath; s: number; x: number; z: number } | null = null, bd = LINK_DIST;
       for (const sg of this.segs.query(x, z, LINK_DIST)) {
@@ -944,7 +1019,15 @@ export class Pedestrians {
         const d = Math.hypot(qx - x, qz - z);
         const s = p.cum[sg.i] + t * Math.sqrt(l2);
         if (p === avoid && Math.abs(s - avoidS) < 6) continue;
-        if (d < bd) { bd = d; best = { path: p, s, x: qx, z: qz }; }
+        if (d >= bd) continue;
+        if (!open) { bd = d; best = { path: p, s, x: qx, z: qz }; continue; }
+        for (const off of LINK_SHIFTS) {
+          if (s + off < 0 || s + off > p.len) continue;
+          const q = off ? this.sample(p, s + off) : { x: qx, z: qz }, dq = Math.hypot(q.x - x, q.z - z);
+          if (dq >= bd || this.walled(p, q.x, q.z, x, z)) continue;
+          bd = dq; best = { path: p, s: s + off, x: q.x, z: q.z };
+          break;
+        }
       }
       if (best || attempt) return best;
       let builtAny = false;
@@ -2360,20 +2443,36 @@ export class Pedestrians {
     const idx = this.roads!.crossings;
     const c = xl.c, way = xl.k === 0 ? 1 : -1;
     const from = idx.end(c, xl.k, { x: 0, z: 0 }), to = idx.end(c, xl.k === 0 ? 1 : 0, { x: 0, z: 0 });
-    const link = this.linkAt(to.x, to.z, ped.path, xl.s);
+    // čára přechodu přes zeď nebo zábradlí se nechodí
+    if (this.walled(ped.path, from.x, from.z, to.x, to.z)) return false;
+    const link = this.linkAt(to.x, to.z, ped.path, xl.s, true);
     if (!link) return false;
     const party = ped.group ? ped.group.members : [ped];
     // přes uzavírku čeká na mezeru jen pár lidí, ostatní jdou dál
     if (!this.closures.openLine(from.x, from.z, to.x, to.z, ped.path.bridge) && party.length + this.peds.reduce((n, q) => n + (q.xing?.c === c && !q.xing.walking ? 1 : 0), 0) > MAX_WATCHING) return false;
     const dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l;
-    const places = this.waitingPlaces(ped, party, xl.s, (x, z) => (x - from.x) * fx + (z - from.z) * fz < 0.8);
+    const places = this.waitingPlaces(ped, party, xl.s, (x, z) => (x - from.x) * fx + (z - from.z) * fz < 0.8 && !this.walled(ped.path, x, z, from.x, from.z));
     if (!places) return false;
     const used: number[] = [];
     for (const q of this.peds) if (q.xing?.c === c) used.push(q.xing.lane * way);
     const lane = pickLane(used, party.length > 1 ? [0, ABREAST] : [0]), speed = Math.max(1.15, ped.speed * 1.15);
+    // skutečná lomená čára každého člena (čekací místo, pruh); kdo by v pruhu šel překážkou, jde po ose
+    const walks: { pts: number[]; lat: number }[] = [];
     for (const [i, p] of party.entries()) {
-      const lat = lane + (i % 2) * ABREAST, ox = -fz * lat, oz = fx * lat;
-      const pts = [places[i].x, places[i].z, from.x + ox, from.z + oz, to.x + ox, to.z + oz, link.x + ox, link.z + oz];
+      let walk: { pts: number[]; lat: number } | undefined;
+      for (const lat of [lane + (i % 2) * ABREAST, 0]) {
+        const ox = -fz * lat, oz = fx * lat;
+        const pts = [places[i].x, places[i].z, from.x + ox, from.z + oz, to.x + ox, to.z + oz, link.x + ox, link.z + oz];
+        const chain = [p.x, p.z, ...pts];
+        if (chain.some((_, k) => k % 2 === 0 && k + 3 < chain.length && this.walled(ped.path, chain[k], chain[k + 1], chain[k + 2], chain[k + 3]))) continue;
+        walk = { pts, lat };
+        break;
+      }
+      if (!walk) return false;
+      walks.push(walk);
+    }
+    for (const [i, p] of party.entries()) {
+      const { pts, lat } = walks[i];
       p.play = undefined; p.lastX = c; p.lastXt = 8;
       p.xing = { c, walking: false, wait: 0, q: 0, pts, cum: lengths(pts), len: 0, to: { path: link.path, s: link.s }, speed, lane: lat * way, way };
       p.xing.len = p.xing.cum[3];
@@ -2491,6 +2590,19 @@ export class Pedestrians {
     return false;
   }
 
+  /**
+   * Smí vykročit odtud, kde stojí? Kdo ještě nedošel na své místo, by přes roh uřízl zeď nebo zábradlí: pak dojde dál a
+   * ptá se znovu. Z místa samého je čára ověřená při `startCrossing`, takže se nikdo nezasekne; paprsek se vrhá jen po
+   * posunu aspoň o `RECHECK_STEP`.
+   */
+  private openFrom(ped: Ped, x: PedCrossing): boolean {
+    if (Math.hypot(x.pts[0] - ped.x, x.pts[1] - ped.z) <= 0.05) return true;
+    if (x.shut && Math.hypot(x.shut.x - ped.x, x.shut.z - ped.z) < RECHECK_STEP) return false;
+    if (!this.walled(ped.path, ped.x, ped.z, x.pts[2], x.pts[3])) return true;
+    x.shut = { x: ped.x, z: ped.z };
+    return false;
+  }
+
   private stepCrossing(ped: Ped, dt: number, vehicle: RoadHazard | null, service: RoadHazard | null): void {
     const x = ped.xing!, c = x.c, idx = this.roads!.crossings;
     const lead = ped.group?.members[0];
@@ -2500,7 +2612,8 @@ export class Pedestrians {
       // o vstupu rozhoduje vedoucí za všechny; vzdá-li to, vrací se s ním, a kdo se zdržel, až když už přešel, jde za ním sám
       const together = !!follows && lead.xing?.c === c, late = !!follows && !together && lead.path === x.to.path;
       if (follows && !together && !late) { this.leaveCrossing(ped); return; }
-      if (together ? lead.xing!.walking : (late || !ped.group || partyReady(ped.group)) && !this.chaseNear(ped) && this.mayEnter(ped, x, vehicle, service)) {
+      if ((together ? lead.xing!.walking : (late || !ped.group || partyReady(ped.group)) && !this.chaseNear(ped) && this.mayEnter(ped, x, vehicle, service))
+        && this.openFrom(ped, x)) {
         x.walking = true;
         // vychází z místa, kde právě je, i když ke svému místu ještě nedošel
         x.pts[0] = ped.x; x.pts[1] = ped.z; x.cum = lengths(x.pts); x.len = x.cum[3];

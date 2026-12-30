@@ -8,7 +8,7 @@ import { COVER_ASPHALT } from '../stefanikRoadSurface';
 import { GROUND_SURFACES, groundGlsl } from './groundShader';
 import { kampaSnowGlsl } from './kampaSnow';
 import { snowTame } from './snowTame';
-import { groundStack } from './ultraGround';
+import { acquireGroundStack, groundUniform } from './ultraGround';
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 
@@ -71,12 +71,14 @@ const surface = /* glsl */ `
 // odrazivost udusaného sněhu je stejná jako na zemi
 const snow = 'mix(mix(vec3(0.84, 0.865, 0.91), vec3(0.552, 0.568, 0.597) * (0.84 + 0.32 * ugNoise(vBW.xz * 0.55)), bridgeTrodden), bridgeOwn.rgb, bridgeOwn.w)';
 
-export function patchBridge(sh: Shader, stack: THREE.Texture): void {
+type GroundRef = THREE.Texture | THREE.IUniform<THREE.Texture | null>;
+
+export function patchBridge(sh: Shader, stack: GroundRef): void {
   const put = (from: string, to: string): void => {
     if (sh.fragmentShader.split(from).length !== 2) throw new Error(`Mosty Ultra: v shaderu není právě jednou ${from}`);
     sh.fragmentShader = sh.fragmentShader.replace(from, () => to);
   };
-  sh.uniforms.uGnd = { value: stack };
+  sh.uniforms.uGnd = 'value' in stack ? stack : { value: stack };
   sh.uniforms.uBridgeFloor = { value: BRIDGE_FLOORS.map((c) => new THREE.Color(c)) };
   put('void main() {', `#define BRIDGE_ULTRA
 uniform vec3 uBridgeFloor[${BRIDGE_FLOORS.length}]; float bridgeSnow = 0.8, bridgeTrodden = 0.0, bridgeLying = 0.0; vec2 bridgeSlope = vec2(0.0); vec4 bridgeOwn = vec4(0.0);\n${groundGlsl.common}\n${kampaSnowGlsl}\nvoid main() {`);
@@ -96,12 +98,12 @@ if (bridgeOwn.w > 0.0) normal = normalize(normal - (viewMatrix * vec4(bridgeSlop
  * Kryt Štefánikova mostu a jeho předpolí (stefanikSurface.ts): kresba leží v textuře, asfalt i sjetý nátěr dostanou stejné
  * zrno, praskliny a lesk jako ulice vedle. Barva asfaltu v textuře už odpovídá průměru ulice.
  */
-export function patchCover(sh: Shader, stack: THREE.Texture): void {
+export function patchCover(sh: Shader, stack: GroundRef): void {
   const put = (from: string, to: string): void => {
     if (sh.fragmentShader.split(from).length !== 2) throw new Error(`Kryt mostu Ultra: v shaderu není právě jednou ${from}`);
     sh.fragmentShader = sh.fragmentShader.replace(from, () => to);
   };
-  sh.uniforms.uGnd = { value: stack };
+  sh.uniforms.uGnd = 'value' in stack ? stack : { value: stack };
   put('void main() {', `${groundGlsl.common}\nvoid main() {`);
   put('#include <roughnessmap_fragment>', `{
   vec2 p = vSnowXZ; gEye = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz; gDist = length(gEye);
@@ -120,12 +122,14 @@ roughnessFactor = min(roughnessFactor, mix(gRough, 0.92, uSnowTop)); // mokro z 
 #include <normal_fragment_maps>`);
 }
 
-/** stáhne společné textury země a vrátí úpravu shaderu */
-export async function loadBridgeSurface(): Promise<(sh: Shader) => void> {
-  const stack = await groundStack();
-  return (sh) => patchBridge(sh, stack);
+export interface BridgeSurfaceKit { patch: (sh: Shader) => void; release: () => void }
+
+/** stáhne společné textury země a vrátí úpravu shaderu s funkcí pro uvolnění držení pole */
+export async function loadBridgeSurface(): Promise<BridgeSurfaceKit> {
+  const { release } = await acquireGroundStack();
+  return { patch: (sh) => patchBridge(sh, groundUniform), release };
 }
-export async function loadCoverSurface(): Promise<(sh: Shader) => void> {
-  const stack = await groundStack();
-  return (sh) => patchCover(sh, stack);
+export async function loadCoverSurface(): Promise<BridgeSurfaceKit> {
+  const { release } = await acquireGroundStack();
+  return { patch: (sh) => patchCover(sh, groundUniform), release };
 }

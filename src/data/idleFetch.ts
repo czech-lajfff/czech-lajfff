@@ -1,4 +1,4 @@
-import { networkDeadline, NetworkTimeoutError, type NetworkLabel } from './networkDeadline';
+import { networkDeadline, networkLabel, NetworkTimeoutError, type NetworkLabel } from './networkDeadline';
 
 export interface IdleFetchOptions {
   readonly idleMs: number;
@@ -83,6 +83,13 @@ export async function fetchIdleBytes(url: string, options: IdleFetchOptions): Pr
     watch.stop();
     signal?.removeEventListener('abort', abortFromCaller);
   }
+}
+
+/** Binární asset, bez kterého načítaný systém nemůže pokračovat. */
+export async function requireIdleBytes(url: string, options: IdleFetchOptions): Promise<ArrayBuffer> {
+  const { status, bytes } = await fetchIdleBytes(url, options);
+  if (!bytes) throw new Error(`${networkLabel(options.label)}: HTTP ${status}`);
+  return bytes;
 }
 
 export function decodeFetchJson<T>(bytes: ArrayBuffer): T {

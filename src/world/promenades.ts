@@ -120,14 +120,18 @@ export function promenadeTiles(
     tiles.set(
       key,
       spans.flatMap((s) => {
-        if (!s.access) return [s];
-        const { toe, head } = s.access,
-          end = head + Math.sign(head - toe) * 3;
-        const cuts = [
-          s.a.s,
-          ...[toe, head, end].filter((n) => n > s.a.s && n < s.b.s).sort((a, b) => a - b),
-          s.b.s,
-        ];
+        // Rozděl úsek na začátku náběhu Rašínovy zdi (z = 1626), aby líc pod předmostím Palackého mostu zůstal vodorovný.
+        const loZ = Math.min(s.a.z, s.b.z), hiZ = Math.max(s.a.z, s.b.z);
+        const rawCuts: number[] = [];
+        if (s.width === RASIN_WIDTH && loZ < 1626 - 0.1 && hiZ > 1626 + 0.1)
+          rawCuts.push(s.a.s + (s.b.s - s.a.s) * (1626 - s.a.z) / (s.b.z - s.a.z));
+        if (s.access) {
+          const { toe, head } = s.access, end = head + Math.sign(head - toe) * 3;
+          rawCuts.push(...[toe, head, end].filter((n) => n > s.a.s && n < s.b.s));
+        }
+        if (!rawCuts.length && !s.access) return [s];
+        const cuts = [s.a.s, ...rawCuts.sort((a, b) => a - b), s.b.s];
+        const access = s.access;
         return cuts.slice(1).map((right, i) => {
           const left = cuts[i],
             mid = (left + right) / 2;
@@ -136,8 +140,8 @@ export function promenadeTiles(
             ...s,
             a: at(left),
             b: at(right),
-            opening: (mid - head) * (mid - end) < 0,
-            access: (mid - toe) * (mid - end) < 0 ? s.access : undefined,
+            opening: access ? (mid - access.head) * (mid - (access.head + Math.sign(access.head - access.toe) * 3)) < 0 : s.opening,
+            access: access && (mid - access.toe) * (mid - (access.head + Math.sign(access.head - access.toe) * 3)) < 0 ? access : undefined,
           };
         });
       })
@@ -352,10 +356,15 @@ export function quayProfile(v: Vertex, width: number) {
   if (smichov) return { front: smichov.front, back: smichov.back, rise: 0, smichov };
   // DMR vyhlazuje téměř svislou stěnu. Líc patří k patě svahu, zadní
   // hrana koruny k ulici; konce úseku plynule navazují na starý profil.
-  const blend = width === RASIN_WIDTH ? Math.max(0, Math.min(1, (v.z - 1617) / 14, (1767 - v.z) / 20)) : 0;
+  // Náběh musí začít až jižně od předmostí Palackého mostu (z ≥ 1626), jinak
+  // zvýšená říční stěna i hrana koruny prorůstají vozovkou a kolejemi.
+  const blend = width === RASIN_WIDTH ? Math.max(0, Math.min(1, (v.z - 1626) / 6.5, (1767 - v.z) / 20)) : 0;
+  // U Masarykova nábřeží (OSM 203160833, w = 4,2 m) zasahovalo zábradlí i zeď až 1,33 m do vozovky.
+  // Plynulé odsazení k řece drží po celé délce z ≈ 1146–1216 odstup od osy alespoň w/2 + 0,3 = 2,4 m.
+  const masaryk = width === RASIN_WIDTH ? Math.max(0, Math.min(1.75, (1216 - v.z) / 17)) : 0;
   // Na úzkém poloostrově Novotného lávky (šířka 7,7–11,2 m) se protější koruny překryjí při hloubce 6,2 m.
   const back = !width && v.x > -616 && v.x < -594 && v.z >= 138 && v.z < 199 ? 6.2 : width + 7;
-  return { front: width - blend, back, rise: 1.8 * blend, smichov };
+  return { front: width - blend - masaryk, back, rise: 1.8 * blend, smichov };
 }
 
 type Paint = (q: Quad, color: Color, uv?: number[]) => void;

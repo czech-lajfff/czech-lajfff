@@ -83,3 +83,36 @@ it('hlavní vlákno doplní zahrady čekající i už vložené dlaždici a ohl�
   expect(seed()).toBe(3);
   expect(changed.mock.calls).toEqual([[w.tiles.get('0,-1')]]);
 });
+
+it('pozdní výšku IPR předá jen téže relaci dlaždice', () => {
+  let worker!: { onmessage(e: unknown): void };
+  const sent: { t: string; loadId?: number }[] = [];
+  vi.stubGlobal('Worker', class {
+    onmessage() {}
+    constructor() { worker = this; }
+    postMessage(m: { t: string; loadId?: number }) { sent.push(m); }
+    terminate() {}
+  });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { setInterval: () => 1, setTimeout, clearTimeout }));
+  vi.stubGlobal('location', { href: 'http://localhost/' });
+  const w = new WorldStream(manifest, {} as BaseData, base, terrain, 'data/');
+  const updated = w.onTileIprTops = vi.fn();
+  const load = () => {
+    w.update(120, -110);
+    const loadId = sent.filter(m => m.t === 'tile').at(-1)!.loadId!;
+    worker.onmessage({ data: { t: 'tile', tx: 0, tz: -1, loadId, bytes: tileBytes.slice(0), infos: new Float32Array(), signs: [], geo: null, trees: null, ms: 1 } });
+    w.update(120, -110);
+    return loadId;
+  };
+  const tops = new Float32Array([0, 17]);
+  const extra = (loadId: number) => worker.onmessage({ data: { t: 'tileExtras', tx: 0, tz: -1, extras: {}, ipr: { loadId, tops } } });
+  const old = load();
+  w.update(5000, 5000);
+  extra(old);
+  const current = load();
+  expect(current).not.toBe(old);
+  extra(old);
+  expect(updated).not.toHaveBeenCalled();
+  extra(current);
+  expect(updated.mock.calls).toEqual([[w.tiles.get('0,-1'), tops]]);
+});

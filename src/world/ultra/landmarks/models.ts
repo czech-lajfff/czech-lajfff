@@ -89,6 +89,8 @@ export interface LandmarkModel {
   floodDrop?: number;
   /** sochy Karlova mostu: lucerny ze strany a zespodu, stejný shader jako běžná dávka */
   statueLamp?: boolean;
+  /** těleso mostu čte lampy ve výšce mostovky místo mapy ulic */
+  lampMap?: 'bridge';
   build: (m: Mason, statues: Statues, data?: unknown) => void;
 }
 /** světlá omítka Hradu dostane z reflektorů méně, aby se římsy a šambrány nepřepálily do bíla vedle běžných křídel (floodlight.ts) */
@@ -113,11 +115,11 @@ export const MODELS: Record<string, LandmarkModel> = {
   stoneBell: { build: stoneBell },
   tynNorth: { statues: 'svati', build: tynNorth },
   tynSouth: { build: tynSouth },
-  charlesBridge: { near: 900, flood: 0, build: (m, _, data) => bridge(m, data as CharlesBody) },
-  palackehoBridge: { flood: 0, build: (m, _, data) => palackeho(m, data as PalackehoBody) },
+  charlesBridge: { near: 900, flood: 0, lampMap: 'bridge', build: (m, _, data) => bridge(m, data as CharlesBody) },
+  palackehoBridge: { flood: 0, lampMap: 'bridge', build: (m, _, data) => palackeho(m, data as PalackehoBody) },
   cechBridge: { flood: 0, build: (m, _, data) => cech(m, data as CechBody) },
   // z Karlova mostu (přes 400 m od obrysu) už stačí běžný model
-  legiiBridge: { flood: 0, near: 300, build: (m, _, data) => legii(m, data as LegiiBody) },
+  legiiBridge: { flood: 0, near: 300, lampMap: 'bridge', build: (m, _, data) => legii(m, data as LegiiBody) },
   ...CHARLES_MODELS,
   // tmavý kámen: reflektory z dálky svítí až k ochozu, jinak by v noci zbyl jasný jen spodek
   oldTownBridge: { statues: 'brana', flood: 1.6, farFlood: true, build: bridgeTower },

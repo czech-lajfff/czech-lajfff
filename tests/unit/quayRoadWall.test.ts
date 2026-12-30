@@ -52,7 +52,7 @@ it('cheek() přesně dělí zeď na okraji vozovky, nepoužívá groundAt nad r�
   const groundAt = vi.fn((_x: number, _z: number, hint = Infinity) => ({ y: hint === -Infinity ? 1.0 : 9.0, water: false, bridge: false, level: 0 }));
   const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
   const collision = {
-    terrain: { heightAt: () => 1, waterLevelAt: () => 5 },
+    terrain: { heightAt: () => 1, drawnHeightAt: () => 1, waterLevelAt: () => 5 },
     bridges: { deckAt: () => null },
     groundAt,
     raisedRoadAt,
@@ -115,7 +115,7 @@ it('pozdní obnova roads.bin (onRaisedRoads) při už známé ose silnice odstra
   const onRaisedRoads: ((key: string) => void)[] = [];
   const world = { onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[] };
   const collision = {
-    terrain: { heightAt: () => 1, waterLevelAt: () => 5 },
+    terrain: { heightAt: () => 1, drawnHeightAt: () => 1, waterLevelAt: () => 5 },
     bridges: { deckAt: () => null },
     groundAt: () => ({ y: 1.0, water: false, bridge: false, level: 0 }),
     raisedRoadAt: (x: number, z: number) => (ready && z >= 589.6 && z <= 590.4 && x > -620 && x < -590 ? 7.08 : -Infinity),

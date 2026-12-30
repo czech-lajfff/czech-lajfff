@@ -59,6 +59,28 @@ function ray(x: number, z: number, y: number, dy: number) {
 }
 
 describe('Jiráskův most · pravobřežní předmostí', () => {
+  it('udrží značení nad deskou, v obou ústích a do 140 trojúhelníků', () => {
+    const head = prepareJiraskuv(world, terrain)!;
+    const positions = head.markings.getAttribute('position');
+    const normals = head.markings.getAttribute('normal');
+    expect(positions.count / 3).toBeGreaterThan(0);
+    expect(positions.count / 3).toBeLessThanOrEqual(140);
+    let north = false, south = false;
+    for (let i = 0; i < positions.count; i += 3) {
+      const x = (positions.getX(i) + positions.getX(i + 1) + positions.getX(i + 2)) / 3;
+      const y = (positions.getY(i) + positions.getY(i + 1) + positions.getY(i + 2)) / 3;
+      const z = (positions.getZ(i) + positions.getZ(i + 1) + positions.getZ(i + 2)) / 3;
+      const deck = head.deckAt(x, z);
+      expect(deck, `${x}, ${z}`).not.toBeNull();
+      expect(y - deck!, `${x}, ${z}`).toBeGreaterThan(0);
+      expect(y - deck!, `${x}, ${z}`).toBeLessThan(0.04);
+      expect(normals.getY(i)).toBeGreaterThan(0.9);
+      if (x > -545 && z < 1290) north = true;
+      if (x > -545 && z > 1325) south = true;
+    }
+    expect([north, south]).toEqual([true, true]);
+  });
+
   it('propojí vozovky, oba nájezdy, chodníky i přechody v obou směrech', () => {
     for (const ids of [...drive, ...walk]) {
       const car = drive.includes(ids), points = route(ids);
@@ -84,6 +106,10 @@ describe('Jiráskův most · pravobřežní předmostí', () => {
   });
 
   it('použije kóty DTM nad řekou a shodný povrch obrazu a kolize i v místě rozvětvení', () => {
+    const crossingHeight = bridges.roadDeckAt(-539.2, 1289.8, 133330970);
+    expect(crossingHeight).not.toBeNull();
+    expect(crossingHeight).toBeCloseTo(bridges.deckAt(-539.2, 1289.8)!, 5);
+    expect(bridges.roadDeckAt(-539.2, 1289.8, 138244927)).toBeNull();
     for (const [x, z, h] of [[-642, 1313, 195.56], [-592, 1309, 195.70]]) {
       expect(bridges.deckAt(x, z)! + grid.waterLevelAsl).toBeCloseTo(h, 1);
     }
@@ -91,7 +117,10 @@ describe('Jiráskův most · pravobřežní předmostí', () => {
       [-550, 1317], [-539.2, 1289.8], [-545.1, 1322.4], [-542.2, 1284.1]]) {
       const y = bridges.deckAt(x, z)!;
       expect(y).not.toBeNull();
-      expect(ray(x, z, y + 2, -1)).toBeCloseTo(y, 3);
+      // První zásah smí být barva 18 mm nad asfaltem; nosná plocha se nemění.
+      const hits = new Raycaster(new Vector3(x, y + 2, z), new Vector3(0, -1, 0), 0, 15)
+        .intersectObject(bridges.group, true);
+      expect(hits.some(hit => Math.abs(hit.point.y - y) < 0.0005)).toBe(true);
     }
   });
 

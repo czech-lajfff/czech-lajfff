@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import polygon from 'polygon-clipping';
 import { decodeLod, decodeTile } from '../../src/data/worldCodec.mjs';
 import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport } from '../../src/world/buildingGeometry';
+import { MORZIN } from '../../src/world/morzinPalace';
 import { multiArea } from '../../tools/ipr-3d/geometry.mjs';
 
 const mm = value => Math.round(value * 1000) / 1000;
@@ -12,11 +13,12 @@ const projection = triangles => polygon.union(...triangles
   .map(tri => [tri.map(([x, , z]) => [mm(x), mm(z)])])
   .filter(tri => multiArea([tri]) > 1e-5));
 
-function roofTriangles(rendered, height) {
+function roofTriangles(rendered, height, marked = false) {
   const roof = [];
   for (let i = 0; i < rendered.index.length; i += 3) {
     const at = Array.from(rendered.index.subarray(i, i + 3), k => k * 3);
-    if (at.every(k => rendered.normal[k + 1] > .005 && rendered.position[k + 1] > height - 6))
+    if (at.every(k => rendered.normal[k + 1] > .005 &&
+      (marked ? rendered.extra[k / 3 * 4 + 3] <= -1 : rendered.position[k + 1] > height - 6)))
       roof.push(at.map(k => Array.from(rendered.position.subarray(k, k + 3))));
   }
   return roof;
@@ -38,7 +40,7 @@ it.each(houses)('náhradní střecha %s / %i zachová okraj u souseda %i', (tile
   const adjacent = [other.p, ...(other.holes ?? [])].map(ring);
   const info = { rec, base: 0, top: rec.h };
   const rendered = buildTileGeometry([info], () => false);
-  const roof = roofTriangles(rendered, rec.h);
+  const roof = roofTriangles(rendered, rec.h, id === MORZIN);
   expect(roof.some(points => Math.max(...points.map(p => p[1])) - Math.min(...points.map(p => p[1])) > .3)).toBe(true);
   const walkable = buildWalkableRoofSupport(info), support = [];
   for (let k = 0; k < walkable.length; k += 9) {
@@ -58,8 +60,14 @@ it.each(houses)('LOD1 %s / %i zachová okraj zjednodušeného půdorysu', (tile,
   const { buildings } = lod.tiles.find(t => t.tx === tx && t.tz === tz);
   const b = buildings.find(rec => rec.id === id);
   const rendered = buildLodGeometry([{ b, base: 0, tx, tz }], undefined, true, undefined, undefined, true);
-  const cover = projection(roofTriangles(rendered, b.h));
-  const footprint = [ring(b.p)];
+  const cover = projection(roofTriangles(rendered, b.h, id === MORZIN));
+  // Ruční LOD Morzinského paláce zachovává křídla a dvůr z detailních dat.
+  // Zjednodušený obdélník v lod.bin překrývá dvůr i sousední stavby.
+  const detail = id === MORZIN
+    ? decodeTile(readFileSync(`public/data/world/t_${tile}.bin`)).buildings.find(rec => rec.id === id)
+    : null;
+  const footprint = detail ? [detail.p, ...detail.holes].map(ring) : [ring(b.p)];
   expect(multiArea(polygon.difference(cover, footprint))).toBeLessThan(.10);
   expect(multiArea(polygon.difference(footprint, cover))).toBeLessThan(.10);
+  if (detail) expect(multiArea(polygon.intersection(cover, [footprint[1]]))).toBeLessThan(.10);
 });

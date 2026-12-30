@@ -6,9 +6,10 @@ import { ultraMode } from '../../render/ultraMode';
 import { prepareUltra } from './prepare';
 
 type Patch = (sh: THREE.WebGLProgramParametersWithUniforms) => void;
+interface PatchKit { patch: Patch; release: () => void }
 
 /** přihlásí materiál, který už má sníh a lampy, ale ještě ne počasí; `node` je síť ve scéně, `make` ji napodobí pro překlad předem */
-function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name: string, load: () => Promise<Patch>, make: (geo: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D): void {
+function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name: string, load: () => Promise<PatchKit>, make: (geo: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D): void {
   const key = mat.customProgramCacheKey, prev = mat.onBeforeCompile;
   let patch: Patch | null = null, live = false, probing = false;
   let probe: THREE.MeshStandardMaterial | null = null;
@@ -36,9 +37,9 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
   };
   ultraMode.register({
     name, part: 'ground', load,
-    apply: (p) => { patch = p; void warm().then((ok) => { if (ok && ultraMode.has('ground')) toggle(true); }); },
+    apply: (kit) => { patch = kit.patch; void warm().then((ok) => { if (ok && ultraMode.has('ground')) toggle(true); }); },
     remove: () => toggle(false),
-    unload: () => { patch = null; toggle(false); void loadLate(() => import('./ultraGround')).then((m) => m.releaseGroundStack()).catch((error: unknown) => { console.warn('Ultra: povrchy mostů se nepodařilo uvolnit.', error); }); },
+    unload: (kit) => { patch = null; toggle(false); kit.release(); },
   });
 }
 

@@ -193,3 +193,23 @@ body.touch #phone[data-device=gamepad] .app:focus { outline: 3px solid var(--tex
   #phone .phone-body { overflow-wrap: anywhere; }
   #phone .row { flex-wrap: wrap; }
 }
+/* V nízkém okně na výšku potřebuje telefon místo pro datum i zavírací tlačítko. */
+@media (width < 400px) and (height < 560px) and (orientation: portrait) {
+  body.touch #phone { width: calc(100vw - 16px); }
+  body.touch #phone.at-home .phone-status {
+    position: static;
+    justify-content: flex-end;
+    padding: 8px 18px 0;
+  }
+  body.touch #phone.at-home:not(.hidden) .phone-screen > h2 {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding-inline-end: 52px;
+    text-align: start;
+  }
+  body.touch #phone.at-home .phone-clock {
+    font-size: min(2.5rem, 17cqi);
+    white-space: nowrap;
+  }
+}

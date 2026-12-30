@@ -806,7 +806,9 @@ function fitRoof(rec: BuildingRec, faces: IprFace[], base: number): IprRoof | nu
         }
       }
       // Újezd má na stejném styku stupně od několika milimetrů po 35 cm.
-      if (stable || rec.id === 179176517 || rec.id === 182783342 || rec.id === 30286191) {
+      // Za V Templu se horní deska na jednom konci klínu dotýká nižší
+      // krytiny. Tenký průmět horní desky prostorová sonda přehlédne.
+      if (stable || rec.id === 179176517 || rec.id === 182783342 || rec.id === 30286191 || rec.id === 173673060) {
         roof.risers = compoundSteps(near);
         roof.farRisers = compoundSteps(far);
         if (stable && rec.id === 88192) {

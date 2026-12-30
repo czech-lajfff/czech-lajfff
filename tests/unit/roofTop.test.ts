@@ -15,14 +15,16 @@ import { PETRIN_CHURCH } from '../../src/world/petrinChurch';
 import { RICHTER_PORTICO } from '../../src/world/richterPortico';
 import { THEATRE } from '../../src/world/vinohradyPlan';
 import { SCHIER_PORTAL } from '../../src/world/schierPortal';
+import { MORZIN } from '../../src/world/morzinPalace';
 import { publishedHeights, raise } from '../lib/roof-heights';
 
 const topOf = (position: ArrayLike<number>) => { let y = -Infinity; for (let i = 1; i < position.length; i += 3) y = Math.max(y, position[i]); return y; };
 /** nejstrmější plocha střechy (°): sahá k vrcholu domu, je vysoká aspoň 0,2 m (menší jsou jen odřezky v rozích) a není svislá jako zeď */
-function steepest(g: { position: ArrayLike<number>; index: ArrayLike<number> } | null, h: number): number {
+function steepest(g: ReturnType<typeof buildTileGeometry>, h: number, markedRoof = false): number {
   let max = 0;
   if (g) for (let i = 0; i < g.index.length; i += 3) {
     const a = g.index[i] * 3, b = g.index[i + 1] * 3, c = g.index[i + 2] * 3, p = g.position;
+    if (markedRoof && [a, b, c].some(k => g.extra[k / 3 * 4 + 3] > -1)) continue;
     const top = Math.max(p[a + 1], p[b + 1], p[c + 1]);
     if (top < h - 0.1 || top - Math.min(p[a + 1], p[b + 1], p[c + 1]) < 0.2) continue;
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
@@ -121,7 +123,10 @@ describe('výšky a sklon střech v celém městě', () => {
       const known = heights.has(rec.id), first = !all.has(rec.id);
       all.add(rec.id);
       if (!known) {
-        if (first && !skipGenericSlope.has(rec.id) && steepest(buildTileGeometry([placed(rec)], () => false), rec.h) > 82) steep.add(rec.id);
+        // Morzinský palác má absolutní výšky. Nízká hodnota OSM by
+        // do výběru pustila i šikmé líce soch a výzdoby průčelí.
+        if (first && !skipGenericSlope.has(rec.id) &&
+          steepest(buildTileGeometry([placed(rec)], () => false), rec.h, rec.id === MORZIN) > 82) steep.add(rec.id);
         continue;
       }
       const osm = top(rec);

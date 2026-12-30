@@ -50,11 +50,10 @@ export function dialHint(center: Point, rim: Point[], frame: Rect, cards: Rect[]
   return pieces.reduce((sum, p) => sum + area(p), 0) < 0.6 * full ? 'covered' : null;
 }
 
-export function orlojPhotoHint(camera: PerspectiveCamera, model: PlacedLandmark): Hint | null {
+export function orlojPhotoHint(camera: PerspectiveCamera, model: Pick<PlacedLandmark, 'site' | 'origin'>): Hint | null {
   const hud = document.getElementById('hud')!;
   const box = hud.getBoundingClientRect();
-  const inset = parseFloat(getComputedStyle(hud, '::after').top) || 0;
-  const frame = { left: box.left + inset, right: box.right - inset, top: box.top + inset, bottom: box.bottom - inset };
+  const frame = document.getElementById('hud-viewfinder')!.getBoundingClientRect();
   const cards = [...document.querySelectorAll<HTMLElement>('#first-start, #hud-notify > *, #hud-now, #hud-vitals, #hud-money, #hud-mission, #hud-wanted, #minimap, #perf-prompt')]
     .filter(el => {
       if (el.checkVisibility) return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });

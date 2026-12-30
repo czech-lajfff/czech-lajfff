@@ -8,6 +8,7 @@ import { antoninBody, korunaDrum, museumFront, squareRise, wiehlFills, wiehlGabl
 import { isAntonin } from './antonin';
 import { KORUNA, KORUNA_EAVE } from './koruna';
 import { WIEHL, WIEHL_EAVE } from './wiehl';
+import { isMorzinFront, MORZIN, morzinBodyTop, morzinWallProfile } from './morzinPalace';
 import { isFlorencMuseum, museumWalls } from './florencMuseumPlan';
 import { inPrubezna } from './prubezna';
 import { lowerStreetHint } from './streetLevels';
@@ -55,6 +56,8 @@ function groundResult(out: { y: number; water: boolean; bridge: boolean; level: 
 
 export interface Seg {
   ax: number; az: number; bx: number; bz: number; base: number; top: number; topB?: number; id: number; endBase?: number;
+  /** Vazba na horní mez čekajícího zaměření IPR. */
+  roofBuilding?: BuildingInfo;
   /** pracovní značky `segmentsNear` a kolizí částí: místo množin, které by vznikaly každý snímek */
   seen?: number; synced?: number;
   /** pořadí zápisu do kolizí (`mark`) */
@@ -73,8 +76,8 @@ export interface Seg {
 }
 /**
  * Čísla úseku v objektu jednoho tvaru. Úseky vznikají na mnoha místech s různým pořadím polí a V8 pak při každém
- * čtení desetinného čísla vytvoří nový objekt (stovky kB na snímek při ověřování dveří). Po `addSeg` se poloha ani
- * výšky úseku nemění; kdo je chce změnit, úsek odebere a přidá znovu.
+ * čtení desetinného čísla vytvoří nový objekt (stovky kB na snímek při ověřování dveří). Když se výška úseku změní,
+ * `updateIprTops` zároveň obnoví tuto kopii.
  */
 export class SegShape {
   ax: number; az: number; bx: number; bz: number; base: number; top: number; topB: number; endBase: number; sloped: boolean;
@@ -224,7 +227,7 @@ export class Collision {
   }
 
   /** přidá stěny budov dlaždice; stěny protnuté průchodem (tunnel=building_passage) se vynechají */
-  addTile(key: string, infos: BuildingInfo[], roads: readonly RoadRec[] = [], roofData?: Float32Array, roofIndex?: Int32Array): void {
+  addTile(key: string, infos: BuildingInfo[], roads: readonly RoadRec[] = [], roofData?: Float32Array, roofIndex?: Int32Array, awaitsIprTops = false): void {
     this.removeTile(key);
     const segs: Seg[] = [];
     const cells = new Set<number>();
@@ -377,14 +380,15 @@ export class Collision {
       }
       if (info.rec.id === GATE_BLOCK) return;
       const bottom = buildingBottom(info, this.height);
-      if (info.flatTop) floor({ key, y: info.top, p: info.rec.p, holes: info.rec.holes,
+      const morzin = info.rec.id === MORZIN;
+      if (!morzin && info.flatTop) floor({ key, y: info.top, p: info.rec.p, holes: info.rec.holes,
         underside: bottom });
-      for (const strip of info.ledges ?? []) {
+      for (const strip of morzin ? [] : info.ledges ?? []) {
         const { p, y } = strip;
         floor({ key, ...strip, lip: { ax: p[4], az: p[5], bx: p[6], bz: p[7], base: y-0.42, top: y, id: info.rec.id } });
       }
       if (info.rec.h < 2.2 && !isCityWall(info.rec)) return;
-      const footprint: Footprint = { info, bottom };
+      const footprint: Footprint = morzin ? { info, bottom, topAt: morzinBodyTop } : { info, bottom };
       this.footprints.add(key, footprint, ...bboxOf(info.rec.p));
       // Nad ulicí nevkládat další úsečky do mřížky pro pohyb, ale ve výšce patra obrys platí.
       if ((info.rec.minH ?? 0) > 2.5) {
@@ -424,7 +428,7 @@ export class Collision {
           const portal = info.passage?.opens[ri][i];
           const holes = ri === 0 ? open?.spans.get(i) : undefined;
           const len = Math.hypot(bx - ax, bz - az) || 1;
-          const pieces: [number, number, boolean][] = [];
+          let pieces: [number, number, boolean][] = [];
           if (portal) pieces.push(...wallPieces(len, portal));
           else if (holes) {
             let s0 = 0;
@@ -444,13 +448,26 @@ export class Collision {
               pieces.push(...split);
             }
           } else pieces.push([0, len, false]);
+          const morzinFront = morzin && isMorzinFront(ri, i);
+          const profile = morzin ? morzinWallProfile(morzinFront, ax, az, bx, bz) : undefined;
+          if (profile?.cuts.length) pieces = pieces.flatMap(([s0, s1, raised]) => {
+            const stops = [s0, ...profile.cuts.map(t => t * len).filter(s => s0 < s && s < s1), s1];
+            return stops.slice(1).map((end, k): [number, number, boolean] => [stops[k], end, raised]);
+          });
           for (const [s0, s1, raised] of pieces) {
             if (s1 - s0 < 1e-3) continue;
             const f0 = s0 / len, f1 = s1 / len;
             const span = info.arcades?.find((a) => a.edge === i) ?? { edge: i, t0: 0, t1: len, depth: 0 };
             const floor = raised && !portal ? arcadeFloorAt(info.rec.p, span, (s0 + s1) / 2 - span.t0, info.base, (x, z) => this.height(x, z)) : info.base;
             const s: Seg = { ax: ax + (bx - ax) * f0, az: az + (bz - az) * f0, bx: ax + (bx - ax) * f1, bz: az + (bz - az) * f1, base: raised ? floor + ARCADE_H : bottom, top: info.collisionTop ?? info.top, id: info.rec.id };
+            if (profile) {
+              const mid = (f0 + f1) / 2;
+              s.top = profile.top(morzinFront ? mid : f0);
+              s.topB = profile.top(morzinFront ? mid : f1);
+              if (s.top !== s.topB) s.slopedGuard = true;
+            }
             if (info.rec.id === KORUNA && !ri && i >= 17 && i < 24) s.top += squareRise;
+            if (awaitsIprTops) s.roofBuilding = info;
             if (info.passage) {
               // inside řeší celý půdorys bez parity úseček, protože se stěny změnily.
               s.id = -1;
@@ -528,6 +545,32 @@ export class Collision {
     }
     this.tileSegs.set(key, segs);
     this.notifyAdded(segs, infos);
+  }
+
+  /** Horní meze stěn a obrysů. Opěrné plochy střech se za pohybu nemění. */
+  updateIprTops(key: string, infos: BuildingInfo[], tops: Float32Array, protectedAreas: readonly { x: number; z: number; radius: number }[]): boolean {
+    const segs = this.tileSegs.get(key);
+    if (!segs) return false; // první posluchač dlaždice ještě nenastavil kolize
+    const changes = new Map<BuildingInfo, number>();
+    for (let i = 0; i < tops.length; i += 2) {
+      const info = infos[tops[i]], top = tops[i + 1];
+      if (!info || !Number.isFinite(top) || top <= (info.collisionTop ?? info.top)) continue;
+      const [x0, z0, x1, z1] = bboxOf(info.rec.p);
+      // Neuzavírej nově prostor nad starou horní hranou, dokud do obrysu sahá hráč, dron nebo řízené vozidlo.
+      if (protectedAreas.some(({ x, z, radius }) =>
+        x >= x0 - radius && x <= x1 + radius && z >= z0 - radius && z <= z1 + radius)) return false;
+      changes.set(info, top);
+    }
+    for (const seg of segs) {
+      const info = seg.roofBuilding;
+      const top = info && changes.get(info);
+      if (top === undefined || !info) continue;
+      seg.top += top - (info.collisionTop ?? info.top);
+      seg.shape = new SegShape(seg);
+    }
+    for (const [info, top] of changes) info.collisionTop = top;
+    if (changes.size) this.notifyAdded([], [...changes.keys()]);
+    return true;
   }
 
   /** Vyměnit jen výplně nad okapem, až když renderer přijal danou LOD0. */

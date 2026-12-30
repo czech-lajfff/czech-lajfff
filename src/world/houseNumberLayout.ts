@@ -12,6 +12,7 @@ import { isOpenCanopy } from './openCanopy';
 import { arcadeOpenings } from './arcades';
 import { cladStyle, HALL_STYLE, lowFacadeShell, MIN_PORTAL_WALL, MIN_STUCCO_WALL, parterOpenings, PARTER_H, streetRise, wallRuns, type WallRect } from './facade';
 import { AWNING_TOP, AWNING_VALANCE, SIGN_FACE, type ShopSign } from './shopSignLayout';
+import { surveyedAxis, surveyedFacade } from './surveyedFacade';
 
 export interface HouseNumberPlate {
   x: number; y: number; z: number; nx: number; nz: number;
@@ -92,9 +93,11 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
       if (len < 2 * width) return;
       const ex = (bx - ax) / len, ez = (bz - az) / len, nx = side * ez, nz = -side * ex;
       const start = runs.start[edge], runLen = runs.len[edge];
+      const historical = surveyedFacade(rec.id, ax, az, bx, bz);
       // Dvojice 67/8 patří vpravo od ostění. Zadní průčelí 67/2 zůstává na původním líci.
       const martinicky = rec.id === MARTINICKY && edge === 1;
-      const anchor = martinicky ? len/2 - (MARTINICKY_GATE + 2.32) : target - start;
+      const anchor = historical?.plate !== undefined ? len * surveyedAxis(historical, historical.plate, ax, az)
+        : martinicky ? len/2 - (MARTINICKY_GATE + 2.32) : target - start;
       const shop = shopEdges?.has(edge) ?? false;
       const hasParter = !church && !lowFacadeShell(rec) && runLen >= MIN_PORTAL_WALL;
       const rise0 = hasParter && !arc ? streetRise(street(ax, az) - base) : 0;
@@ -112,7 +115,10 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
         ? shopFrontOpenings(packed) : parterOpenings(runLen, shop && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL);
       const rects = martinicky ? [[MARTINICKY_GATE,1.79],[-7.3,.7],[3.18,.7],[6.19,.7]].map(([x,w]) => ({
         u0: len/2-x-w, u1: len/2-x+w, y0: 0, y1: 4.04,
-      })) : wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
+      })) : historical ? historical.rows[0].openings.map(o => {
+        const u = len * surveyedAxis(historical, o.axis, ax, az), half = len * o.width / 2 + 0.18;
+        return { u0: u - half, u1: u + half, y0: -Infinity, y1: Infinity };
+      }) : wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
       for (const [u0, u1] of arc?.spans.get(edge) ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
       for (const [u0, u1] of b.passage?.opens[0][edge] ?? []) rects.push({ u0, u1, y0: -Infinity, y1: Infinity });
 

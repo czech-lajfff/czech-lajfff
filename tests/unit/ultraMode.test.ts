@@ -55,3 +55,19 @@ it('data stažená až po vypnutí se také uvolní', async () => {
   now = KEEP_MS; mode.update(); expect(gone).toEqual([]);
   now = KEEP_MS + 50; mode.update(); expect(gone).toEqual([7]);
 });
+
+it('odhlášení uvolní hotový kit i kit doručený až po odhlášení', async () => {
+  const mode = new UltraMode(), gone: number[] = [];
+  const offReady = mode.register({ name: 'auta', load: async () => 1, apply: () => {}, unload: (n) => { gone.push(n); } });
+  mode.set(true); await turn();
+  offReady();
+  expect(gone).toEqual([1]);
+
+  let finish!: (n: number) => void;
+  const offPending = mode.register({ name: 'mosty', load: () => new Promise<number>((ok) => { finish = ok; }), apply: () => {}, unload: (n) => { gone.push(n); } });
+  await turn();
+  offPending();
+  expect(gone).toEqual([1]);
+  finish(2); await turn();
+  expect(gone).toEqual([1, 2]);
+});

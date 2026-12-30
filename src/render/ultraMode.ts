@@ -94,7 +94,7 @@ export class UltraMode {
     const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, fails: 0, retryAt: 0, since: 0, removedAt: 0 };
     this.entries.add(e);
     this.sync(e);
-    return () => { this.entries.delete(e); this.remove(e); };
+    return () => { this.entries.delete(e); this.remove(e); if (e.loaded) this.unload(e); };
   }
 
   set(on: boolean, off: readonly UltraPart[] = []): void {
@@ -142,7 +142,10 @@ export class UltraMode {
       e.loading = null;
     }
     // Ultra mohla mezitím skončit nebo se doplněk odhlásil
-    if (e.loaded && this.wanted(e) && this.entries.has(e)) this.apply(e);
+    if (e.loaded) {
+      if (!this.entries.has(e)) this.unload(e);
+      else if (this.wanted(e)) this.apply(e);
+    }
     this.pump();
   }
 
@@ -162,7 +165,8 @@ export class UltraMode {
   private unload(e: Entry): void {
     const { data } = e;
     e.data = undefined; e.loaded = false;
-    try { e.feature.unload!(data); } catch (error) { console.error(`Ultra: ${e.feature.name}`, error); }
+    if (!e.feature.unload) return;
+    try { e.feature.unload(data); } catch (error) { console.error(`Ultra: ${e.feature.name}`, error); }
   }
 
   private remove(e: Entry): void {

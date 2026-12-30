@@ -48,6 +48,19 @@ describe('přerušené stahování ve smoke testu', () => {
     expect(hasSuccessfulRetry(part, [{ ...retry, pathname: '/data/river.json' }])).toBe(false);
   });
 
+  it('uzná zrušení roads.bin ve WebKitu před hlavičkami jen s grafem i meshi v téže relaci', () => {
+    const road = { ...failed, status: null, webkitCanceled: true };
+    const retry = { ...failed, sequence: 5 };
+    const ready = new Set([1]);
+    expect(hasSuccessfulRetry(road, [retry], ready)).toBe(true);
+    expect(hasSuccessfulRetry(road, [retry])).toBe(false);
+    expect(hasSuccessfulRetry(road, [retry], new Set([2]))).toBe(false);
+    expect(hasSuccessfulRetry(road, [], ready)).toBe(false);
+    expect(hasSuccessfulRetry(road, [{ ...retry, generation: 2 }], ready)).toBe(false);
+    expect(hasSuccessfulRetry(road, [{ ...retry, pathname: '/data/roads-levels.json' }], ready)).toBe(false);
+    expect(hasSuccessfulRetry({ ...road, webkitCanceled: false }, [retry], ready)).toBe(false);
+  });
+
   it.each(['/data/roads.bin', '/data/ipr-3d/manifest.json'])(
     'zrušení %s bez hlaviček zůstává chybou i po novém stažení',
     pathname => {

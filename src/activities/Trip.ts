@@ -9,6 +9,8 @@ import type { Waypoint } from './Activities';
 import type { Car, Line } from '../transit/Transit';
 import { TRIP_BONUS, TRIP_STEPS, markDone, nextStep, bridgeCrossing, continuousRide, rideGoal, rideStep, sanitizeTrip, tripTramServices, type BridgePoint, type TripState, type TripStep, type TripStepId, type TripTramInfo, type TripTransitLine } from './tripLogic';
 
+type StopKind = 'tram' | 'funicular';
+
 export interface TripDeps {
   input?: Pick<Input, 'bindings'>;
   economy: Economy;
@@ -22,6 +24,7 @@ export interface TripDeps {
   guideShown?: () => boolean;
   /** Aktuální linky MHD pro doplnění čísla linky a směru bez pevných hodnot v textu. */
   transit?: () => readonly TripTransitLine[];
+  stopTarget?: (kind: StopKind, origin: readonly [number, number]) => { x: number; z: number; near: number } | null;
 }
 
 const tramCache = new WeakMap<readonly TripTransitLine[], TripTramInfo | null>();
@@ -119,6 +122,11 @@ export class Trip {
     if (economy.hasValidTicket('funicular')) this.complete('ticket');
     if (photo.taken.has('orloj')) this.complete('orloj');
     if (photo.taken.has('petrin')) this.complete('petrin');
+    const point = this.waypoint, step = this.next;
+    if (point?.near !== undefined && point === this.d.getWaypoint() && step?.target) {
+      const target = this.target(step.id, step.target);
+      if (point.x !== target.x || point.z !== target.z || point.near !== target.near) this.setGuide(step.id, target);
+    }
   }
 
   /** přeskočená zastávka (Tab) zrušila jízdu, která mohla splnit krok: hráč se to má dozvědět hned */
@@ -159,9 +167,21 @@ export class Trip {
     if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();
   }
 
-  /** Jen vlastní zastávka Výletu, ne jiný bod zvolený mezitím na mapě. */
-  reachedTramStop(point: Waypoint): boolean {
-    return point === this.waypoint && this.next?.id === 'tram';
+  /** Nula čeká na podklady MHD. Běžné cíle a ruční bod mají vlastní pravidlo příjezdu. */
+  stopArrivalRadius(point: Waypoint): number | undefined {
+    return point === this.waypoint ? point.near : undefined;
+  }
+
+  private target(id: TripStepId, origin: readonly [number, number]): Pick<Waypoint, 'x' | 'z' | 'near'> {
+    const [x, z] = origin;
+    if (id === 'tram' || id === 'funicular') return this.d.stopTarget?.(id, origin) ?? { x, z, near: 0 };
+    return { x, z };
+  }
+
+  private setGuide(id: TripStepId, point: Pick<Waypoint, 'x' | 'z' | 'near'>): void {
+    const { input, transit } = this.d;
+    this.waypoint = { ...point, get label() { return stepLabel(id, input, transit); } };
+    this.d.setWaypoint(this.waypoint);
   }
 
   /** navigace k cíli dalšího kroku (bez cíle = zruší navigaci výletu) */
@@ -173,9 +193,7 @@ export class Trip {
       this.waypoint = null;
       return;
     }
-    const [x, z] = nx.target, input = this.d.input, transit = this.d.transit;
-    this.waypoint = { x, z, get label() { return stepLabel(nx.id, input, transit); } };
-    this.d.setWaypoint(this.waypoint);
+    this.setGuide(nx.id, this.target(nx.id, nx.target));
   }
 
   /** obrazovka telefonu: kroky, odměny, tlačítko navigace k dalšímu */
@@ -194,8 +212,8 @@ export class Trip {
     }).join('');
     // Na telefonu je tlačítko nad seznamem kroků, aby bylo vidět i na šířku bez posouvání.
     const nav = nx?.id === 'ticket'
-      ? `<button class="trip-nav" data-a="tickets">${t('phone.tickets.title')}</button>`
-      : nx?.target ? `<button class="trip-nav" data-a="trip-nav">${t('trip.navigate')}</button>` : '';
+      ? `<button class="trip-nav" data-focus="trip-primary" data-a="tickets">${t('phone.tickets.title')}</button>`
+      : nx?.target ? `<button class="trip-nav" data-focus="trip-primary" data-a="trip-nav">${t('trip.navigate')}</button>` : '';
     const foot = nx ? '' : `<p class="phone-note">${t('trip.allDone')}</p>`;
     return [t('trip.title'), `<p class="phone-lead">${t('trip.intro', { bonus: formatKc(TRIP_BONUS) })}</p>${nav}${rows}${foot}`];
   }

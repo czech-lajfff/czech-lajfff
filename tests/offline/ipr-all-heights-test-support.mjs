@@ -69,14 +69,16 @@ export function registerIprAllHeights() {
     await next('iprUpgrade');
     send({ t: 'iprApplied', key, ok: true });
     const { geo } = await next('tile');
-    const [list, hidden, x, z] = capture.mock.lastCall;
+    const [list, ...geometryInputs] = capture.mock.lastCall;
     capture.mockRestore();
     expect(list.some(b => b.iprRoof)).toBe(true);
     // Worker kóty opravdu použil, nejen přijal: každý z domů s kótou má výšku z ní, ne z OSM (v dlaždicích se střechami IPR jich je málo).
     const surveyed = list.filter(b => roofHeights.has(b.rec.id));
     applied += surveyed.length;
     expect(surveyed.filter(b => !b.rec.fixedTop).map(b => b.rec.id)).toEqual([]);
-    const plain = geometry.buildTileQuadrants(list.map(b => ({ ...b, iprRoof: undefined })), hidden, x, z);
+    // V obou stavech použijeme stejný terén, aby se ploty odvozované
+    // z terénu nezapočítaly jako přírůstek způsobený střechami IPR.
+    const plain = geometry.buildTileQuadrants(list.map(b => ({ ...b, iprRoof: undefined })), ...geometryInputs);
 
     const camera = new PerspectiveCamera(62, 16 / 9, .3, 5000);
     const scenes = [geo, plain].map(quads => {

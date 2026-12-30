@@ -2,7 +2,7 @@ import { litIndicator } from '../vehicles/carLights';
 import { contactShade } from '../vehicles/contactShade';
 import * as THREE from 'three';
 import { EMERGENCY_SPECS, type CarSpec, type EmergencyKind } from '../vehicles/carSpecs';
-import { CarBatch, CAR_GLASS_DIST, CAR_LOD0_DIST, nearestLimit } from '../vehicles/carBatch';
+import { CarBatch, CAR_GLASS_DIST, CAR_LOD0_DIST, nearestLimit, prepareCarShape } from '../vehicles/carBatch';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { colored } from '../physics/propModels';
 import type { SignalStop } from './signals';
@@ -182,6 +182,7 @@ export class TrafficRender {
     }
     const lim = aerial ? -1 : nearestLimit(this.near, nNear, MAX_LOD0, r2);
     let nl = 0, ni = 0, nb = 0, n0 = 0;
+    prepareCarShape();
     B.begin();
     const shells = ultraCars();
     B.round = !!shells;

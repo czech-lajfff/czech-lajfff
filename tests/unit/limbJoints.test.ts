@@ -63,7 +63,7 @@ describe('zaoblené lokty a kolena chodců', () => {
     figureGeometries().forEach((levels, i) => {
       expect(triangles(levels[0])).toBe(triangles(roundFigure(i)));
       for (const l of [1, 2] as const) {
-        const g = compactGeometry(buildFigure(i, l));
+        const g = compactGeometry(buildFigure(i, l, undefined, false, l === 1));
         expect([...levels[l].attributes.position.array]).toEqual([...g.attributes.position.array]);
         expect([...levels[l].index!.array]).toEqual([...g.index!.array]);
       }

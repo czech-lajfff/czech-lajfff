@@ -1,4 +1,5 @@
 export const VERSION_CHECK_MS = 15 * 60_000;
+export const FAILURE_CHECK_MS = 60_000;
 
 const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{7,40}$/.test(value);
 
@@ -13,13 +14,25 @@ export class VersionCheck {
 
   constructor(private readonly clientCommit: string) {}
 
+  private compare(commit: string): string | null | undefined {
+    if (!sha(this.clientCommit)) return undefined;
+    return commit.startsWith(this.clientCommit) || this.clientCommit.startsWith(commit) ? null : commit;
+  }
+
+  /** Selhání zdroje poskytuje druhý signál. Stejná verze ani výpadek stav výzvy nemění. */
+  afterFailure(response: unknown): string | undefined {
+    const commit = responseCommit(response);
+    const changed = commit ? this.compare(commit) : undefined;
+    if (changed) this.previous = changed;
+    return changed ?? undefined;
+  }
+
   /** undefined = nepotvrzeno, null = server opět nabízí commit otevřené stránky. */
   observe(response: unknown): string | null | undefined {
     const commit = responseCommit(response);
     const confirmed = commit !== null && commit === this.previous;
     this.previous = commit;
-    if (!confirmed || !sha(this.clientCommit)) return undefined;
-    return commit.startsWith(this.clientCommit) || this.clientCommit.startsWith(commit) ? null : commit;
+    return confirmed ? this.compare(commit) : undefined;
   }
 }
 

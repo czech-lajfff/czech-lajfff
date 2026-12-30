@@ -242,6 +242,8 @@ export function stefanikQuads(input: RoadTileInput): RoadGeo[] {
 // Tři výřezy v jednom atlasu po 5 cm. Švy na skutečných hranách líce
 // (s = 110 a 244); na severu včetně obou šikmých větví v souřadnicích u,r.
 const width = 3712, height = 2048, scale = 20;
+/** rozměry podrobné mapy krytu Štefánikova mostu v pixelech */
+export const STEFANIK_SURFACE_SIZE = { width, height };
 function project(band: number, x: number, z: number): Point {
   const s = axis.station(x, z), u = axis.lateral(x, z);
   if (band === 2) return [width / 2 + scale * u, 1100 + scale * (s - plan.skew * u - 242)];

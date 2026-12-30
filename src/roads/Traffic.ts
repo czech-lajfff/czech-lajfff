@@ -216,7 +216,7 @@ export class Traffic {
   }
 
   /** postavené sloupky chodeckých semaforů v okolí (StreetSigns): světla se kreslí jen na nich */
-  pedPosts: ((x: number, z: number, r: number) => { x: number; z: number; h: number }[]) | null = null;
+  pedPosts: ((x: number, z: number, r: number) => { x: number; z: number; h: number; y: number }[]) | null = null;
   /** auto prudce brzdí: volá se každý krok, dokud to trvá, se silou 0–1 (zvuk pneumatik) */
   onSkid?: (id: number, x: number, z: number, strength: number) => void;
 
@@ -3237,7 +3237,10 @@ export class Traffic {
         if (c.ctrl < 0 || !crossingSigned(g.d, c)) continue;
         for (const q of this.pedPosts ? pedSignalPoses(c) : pedSignalPoses(c, fit, onBridge(g.d, c.edges[0]))) if (!inPortal(q.x, q.z)) peds.push({ ...q, ctrl: c.ctrl, group: c.group, node: c.node });
       }
-      this.view.placePedSignals(this.pedPosts ? onPosts(peds, this.pedPosts(p.x, p.z, 175)) : peds, (x, z) => this.ctx.collision.standAt(x, z));
+      const posts = this.pedPosts?.(p.x, p.z, 175);
+      const feet = new Map(posts?.map(({ x, y, z }) => [`${x},${z}`, y]));
+      this.view.placePedSignals(posts ? onPosts(peds, posts) : peds,
+        (x, z) => feet.get(`${x},${z}`) ?? this.ctx.collision.standAt(x, z));
     }
     this.view.writeLamps(this.colorOf, this.pedSignalState);
   }

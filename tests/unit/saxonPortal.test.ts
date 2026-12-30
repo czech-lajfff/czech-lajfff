@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
-import { buildTileGeometry } from '../../src/world/buildingGeometry';
+import { ARCADE_WALL, buildTileGeometry } from '../../src/world/buildingGeometry';
+import { SHOP_PACK_MIN } from '../../src/world/shopFrontPlan';
 
 it('portál Saského domu drží výšku obrysu a nemá zborcené trojúhelníky', () => {
   const tile = decodeTile(readFileSync('public/data/world/t_-3_0.bin'));
@@ -42,4 +43,28 @@ it.each([-1, 1])('boční paprsky zasáhnou návrat soklu i pásů k fasádě, s
       expect(hit).toBeCloseTo((edge - 260) * Math.hypot(2.4, 0.3) / 165, 3);
     }
   }
+});
+
+it('za korunou Saského portálu zůstane plná fasáda mezi výlohou a vyšším patrem', () => {
+  const tile = decodeTile(readFileSync('public/data/world/t_-3_0.bin'));
+  const rec = tile.buildings.find(b => b.id === 518346584)!;
+  const base = 5.183, top = 26.814, cap = 6.698 + 4.3;
+  const g = buildTileGeometry([{
+    rec, base, top, streetHeight: x => base + (x < -1050 ? 1.5 : 1.25), shopEdges: new Set([6, 7]),
+    shopPoints: new Map([[6, [1]], [7, [3, 10, 15]]]),
+  }], () => false)!;
+  const wall: { u: number; y: number; width: number }[] = [];
+  for (let i = 0; i < g.position.length / 3; i++) {
+    if (Math.abs(g.normal[3 * i] - 0.108) > 0.002 || g.normal[3 * i + 1] !== 0) continue;
+    wall.push({ u: g.extra[4 * i], y: g.position[3 * i + 1], width: g.extra[4 * i + 2] });
+  }
+  const panel = wall.filter(v => v.width === Math.fround(ARCADE_WALL));
+  expect(panel).toHaveLength(4);
+  expect(Math.min(...panel.map(v => v.u))).toBeCloseTo(22.84, 1);
+  expect(Math.max(...panel.map(v => v.u))).toBeCloseTo(24.68, 1);
+  const low = Math.min(...panel.map(v => v.y)), high = Math.max(...panel.map(v => v.y));
+  expect(low).toBeGreaterThan(base + 1.5 + 3.46);
+  expect(low).toBeLessThan(cap);
+  expect(high).toBeGreaterThan(cap);
+  expect(wall.filter(v => v.y < low || v.y > high).every(v => v.width >= SHOP_PACK_MIN)).toBe(true);
 });

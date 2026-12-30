@@ -57,10 +57,29 @@ await page.click('[data-a="buy"][data-v="90"]');
 await sim(1);
 const short = await ev(() => window.game.economy.money);
 check('90 minut nestačí na lanovku, krok čeká', !(await done()).includes('ticket') && short === m0 - 46);
-await page.click('[data-a="buy"][data-v="24h"]');
+// Rychlý návrat dřív, než Trip.update započítá nákup. Výlet je už otevřený při splnění kroku.
+const narrowPhone = await page.addStyleTag({ content: '#phone .phone-body { max-height: 180px; }' });
+const early = await ev(() => {
+  const phone = document.getElementById('phone');
+  phone.querySelector('[data-a="buy"][data-v="24h"]').click();
+  phone.querySelector('[data-a="trip"]').click();
+  const body = phone.querySelector('.phone-body');
+  phone.querySelector('.trip-nav').focus();
+  body.scrollTop = 64;
+  return { action: document.activeElement.dataset.a, scroll: body.scrollTop };
+});
 await sim(1);
 const m1 = await ev(() => window.game.economy.money);
 check('24 hodin: krok splněn, odměna 50 Kč', (await done()).includes('ticket') && m1 === short - 140 + 50, `${short} → ${m1} Kč`);
+const updated = await ev(() => ({
+  action: document.activeElement.dataset.a,
+  scroll: document.querySelector('#phone .phone-body').scrollTop,
+  done: document.querySelectorAll('#phone .row.done').length,
+}));
+check('otevřený Výlet po nákupu ihned ukazuje navigaci a drží fokus i posun',
+  early.action === 'tickets' && early.scroll > 0 && updated.action === 'trip-nav' &&
+  updated.scroll === early.scroll && updated.done === 1, JSON.stringify({ early, updated }));
+await narrowPhone.evaluate(el => el.remove());
 // navigace k dalšímu kroku (orloj)
 await page.click('[data-a="home"]');
 await page.click('[data-a="trip"]');
@@ -68,12 +87,20 @@ await page.click('[data-a="trip-nav"]');
 const wp0 = await ev(() => { const w = window.game.maps.waypoint; return w && { label: w.label, x: w.x, z: w.z }; });
 check('navigace k orloji', !!wp0 && wp0.label.includes('orloj'), JSON.stringify(wp0));
 check('telefon se po Navigovat zavře', await ev(() => !window.game.phone.open));
+await page.keyboard.press('KeyP');
+await page.click('#phone [data-a="trip"]');
+const viewDone = () => page.locator('#phone .row.done').count();
+const checkView = async (label) => {
+  const count = await viewDone(), expected = (await done()).length;
+  check(`otevřený Výlet: ${label}`, count === expected, `${count}/${expected}`);
+};
 
 // fotka orloje → navigace sama na další krok (most)
 await ev(() => window.game.photo.taken.add('orloj'));
 await sim(1);
 const wp1 = await ev(() => { const w = window.game.maps.waypoint; return w && w.label; });
 check('fotka orloje: krok splněn, navigace dál ke Karlovu mostu', (await done()).includes('orloj') && !!wp1 && wp1.includes('Karlův most'), wp1);
+await checkView('fotka orloje');
 // Vzorky souvislé chůze přes mostovku. Nemění polohu hráče ve skutečné scéně.
 await ev(() => {
   const g = window.game, pos = g.trip.d.player.pos;
@@ -87,6 +114,7 @@ await ev(() => {
   } finally { pos.copy(before); }
 });
 check('po přechodu Karlova mostu až k Malostranské věži', (await done()).includes('bridge'));
+await checkView('Karlův most');
 
 const ride = (kind, from, to) => ev(([kind, from, to]) => {
   const { trip } = window.game;
@@ -130,16 +158,19 @@ check('přeskočená zastávka: krok nesplněn, jedna zpráva', !(await done()).
   skipped.seen.length === 1 && skipped.seen[0].includes('Malostranské náměstí'), JSON.stringify(skipped));
 await ride('tram', mal, ujezd);
 check('tramvají na Újezd', (await done()).includes('tram'));
+await checkView('tramvaj');
 await ride('funicular', { name: 'Újezd', x: -1277, z: 539 }, { name: 'Petřín', x: -1760, z: 619 });
 check('lanovkou na Petřín', (await done()).includes('funicular'));
+await checkView('lanovka');
 await ev(() => window.game.photo.taken.add('petrin'));
 await sim(1);
 check('fotka rozhledny', (await done()).includes('petrin'));
+await checkView('fotka rozhledny');
 await ev(() => window.game.interiors.onBuy?.());
 check('nákup v interiéru', (await done()).includes('treat'));
+await checkView('nákup v interiéru');
 // ruční uložení z telefonu = poslední krok, bonus
 const m2 = await ev(() => window.game.economy.money);
-await page.keyboard.press('KeyP');
 await page.click('[data-a="home"]').catch(() => {});
 await page.click('[data-a="save"]');
 await page.keyboard.press('KeyP');

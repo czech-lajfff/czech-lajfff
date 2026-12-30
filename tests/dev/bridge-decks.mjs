@@ -2,7 +2,7 @@
 // a z výšky. Použití: GAME_URL=… node tests/dev/bridge-decks.mjs [výstupní složka] [filtr] [--bez-ipr]
 import { startGame } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
-import { launchBrowser, soft } from '../lib/browser.mjs';
+import { launchBrowser, soft, T } from '../lib/browser.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
 const out = process.argv[2] ?? 'test-results/bridge-decks', only = process.argv[3];
 mkdirSync(out, { recursive: true });

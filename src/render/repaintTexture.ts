@@ -7,13 +7,16 @@ export class RepaintTexture extends CanvasTexture {
   private readonly pixelWidth: number;
   private readonly pixelHeight: number;
 
-  constructor(private readonly paint: (canvas: HTMLCanvasElement) => void) {
+  constructor(private readonly paint: (canvas: HTMLCanvasElement) => void, size?: { width: number; height: number }) {
     const canvas = document.createElement('canvas');
-    paint(canvas);
+    // Nové plátno v prohlížeči má výchozí rozměr 300×150: v líném režimu ho musíme vynulovat hned,
+    // jinak by se při prvním čtení `image` nahrálo prázdné plátno místo zavolání `paint`.
+    if (size) canvas.width = canvas.height = 0;
+    else paint(canvas);
     super(canvas);
-    this.pixelWidth = canvas.width;
-    this.pixelHeight = canvas.height;
-    this.onUpdate = () => { canvas.width = 0; };
+    this.pixelWidth = size ? size.width : canvas.width;
+    this.pixelHeight = size ? size.height : canvas.height;
+    this.onUpdate = () => { canvas.width = canvas.height = 0; };
   }
 
   override get width(): number { return this.pixelWidth; }
@@ -21,7 +24,7 @@ export class RepaintTexture extends CanvasTexture {
 
   override get image(): HTMLCanvasElement {
     const canvas = super.image;
-    if (!canvas.width) this.paint(canvas);
+    if (!canvas.width || !canvas.height) this.paint(canvas);
     return canvas;
   }
 }

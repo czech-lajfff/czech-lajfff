@@ -54,7 +54,7 @@ body.touch:has(#perf-prompt:not([hidden])) #first-start { display: none; }
 
 /* Metro: cíl i vyhledávání zůstávají na místě při procházení stanic. */
 #dialog:has(.metro-picker) { width: min(34rem, 100vw - 24px); max-height: min(46rem, 90dvh); bottom: 5dvh; padding: var(--s4); }
-#dialog:has(.metro-picker) > h2:focus { outline: none; box-shadow: none; }
+#dialog > h2[tabindex="-1"]:focus { outline: none; box-shadow: none; }
 #dialog .opts.metro-picker { display: flex; flex-direction: column; min-height: 0; gap: var(--s2); }
 /* nízký výřez: hledání a cíl zůstanou, roluje jen seznam; spodní Zavřít na dotyku nahradí křížek */
 @media (max-height: 500px) {

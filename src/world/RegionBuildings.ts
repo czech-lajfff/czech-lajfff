@@ -1,4 +1,5 @@
 import { RB_BUILD_MS } from '../core/workBudget';
+import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import * as THREE from 'three';
 import type { TerrainData } from '../data/types';
 import type { RBGeo } from './regionBuildingGeometry';
@@ -171,6 +172,7 @@ export class RegionBuildings {
 
   private fail(message: string): void {
     if (this.state === 'error') return;
+    reportWorkerAssetFailure('region-buildings');
     this.clearLoadTimer();
     this.clearGeometry();
     this.state = 'error';
