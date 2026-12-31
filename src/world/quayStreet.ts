@@ -117,3 +117,13 @@ export function masarykSidewalk(v: Vertex): { kerb: number; blend: number } | nu
 /** Ústí náplavky pod severním předmostím Jiráskova mostu. */
 export const masarykBridgeWall = ({ x, z }: Pick<Vertex, 'x' | 'z'>) =>
   x > -555 && x < -541 && z >= 1264 && z <= 1288;
+
+/**
+ * Kontejnery z OSM (uzel 5390244770) na Masarykově nábřeží: zábradlí koruny tu vede asi 0,9 m blíž k ulici než ve skutečnosti,
+ * takže by stály za ním. Řada se posune těsně před zábradlí, mimo trasu chodců u obrubníku. Upravuje jen načtená data.
+ */
+export function placeQuayRecycling(furn: Float32Array): void {
+  for (let i = 0; i < furn.length; i += 4) {
+    if (Math.hypot(furn[i] + 525.4, furn[i + 1] - 1235.8) < 0.1) furn[i] = -523.9;
+  }
+}

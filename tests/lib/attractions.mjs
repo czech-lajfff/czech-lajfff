@@ -53,7 +53,9 @@ export const waitAtBooth = (site, timeout) => evAsync(({ id, site }) => {
   window.__pageJob.run(id, async () => {
     const g = window.game, attraction = g.attractions[site];
     const ready = () => attraction.built && g.world.travelReady(attraction.booth.x, attraction.booth.z);
-    while (!ready()) await g.waitSim(0.05);
+    // dokud se okolí dostavuje, jeden snímek může na Mese zabrat i přes 5 s, tedy víc než mez dalších kroků
+    const settled = () => g.world.missingAround(attraction.booth.x, attraction.booth.z).missing === 0 && g.world.lodPending === 0 && !g.terrain.uploading;
+    while (!ready() || !settled()) await g.waitSim(0.05);
     await g.waitSim(0.5);
     if (!ready()) throw new Error(`Pokladna ${site} po načtení zmizela`);
   });

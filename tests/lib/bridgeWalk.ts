@@ -12,14 +12,17 @@ export const walker = (collision: Collision) => new Player({
 } as unknown as Input, collision);
 
 /** Po uváznutí pokračujeme o 80 cm dál, aby nezmizely další závady téhož úseku. */
-export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir: number, report?: (fall: { x: number; z: number; y: number; landingX: number; landingZ: number; drop: number }) => void) {
+export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir: number, report?: (fall: { x: number; z: number; y: number; landingX: number; landingZ: number; drop: number }, walked: number) => void) {
   const events: WalkEvent[] = [];
   const pos = player.pos, to = dir === 1 ? hi : lo;
   let best = dir === 1 ? lo : hi, slow = 0, steps = 0;
   let edge: { x: number; z: number; y: number } | undefined;
+  // kde sonda postavu postavila; pád hned tam neříká, že se tam dá dojít
+  let start = { x: 0, z: 0 };
   function spawn() {
     edge = undefined;
     const [x, z, h] = line.sample(best);
+    start = { x, z };
     if (report) {
       // Na Karlově, Čechově a mostě Legií vede streetAt na spodní náplavku.
       // Pro horní chodníky použijeme stejné vazby jako kresba silnic.
@@ -43,7 +46,7 @@ export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir
     player.update(0.05, Math.atan2(x - pos.x, z - pos.z));
     if (edge && (player.onGround || player.swimming)) {
       const drop = edge.y - pos.y;
-      if (drop >= 1.5) report?.({ ...edge, landingX: pos.x, landingZ: pos.z, drop });
+      if (drop >= 1.5) report?.({ ...edge, landingX: pos.x, landingZ: pos.z, drop }, Math.hypot(edge.x - start.x, edge.z - start.z));
       edge = undefined;
     }
     steps++;

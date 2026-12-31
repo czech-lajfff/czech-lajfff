@@ -4,11 +4,11 @@ import { pedRig } from './support/pedRig';
 import type { Ped } from '../../src/city/Pedestrians';
 import type { PedGroup } from '../../src/city/pedGroups';
 
-describe('nízká zídka vedle chodníku', () => {
-  it('chodec jde po chodníku před ní, ne po koruně', () => {
+describe('nízká zídka a hrana vedle chodníku', () => {
+  it.each([[0.5, 'po koruně zídky'], [-2.8, 'pod hranou']])('chodec jde po chodníku, ne %#: o %f m (%s)', (height) => {
     const { ctx, peds, inner } = pedRig(0, 0);
-    // silnice w = 8 podél osy x, chodník 5,1 m od osy; za 5,5 m koruna zídky 0,5 m nad chodníkem
-    const ground = (z: number) => z > 5.5 ? 0.5 : 0;
+    // silnice w = 8 podél osy x, chodník 5,1 m od osy; za 5,5 m koruna zídky nad chodníkem, nebo hrana k nižší mostovce
+    const ground = (z: number) => z > 5.5 ? height : 0;
     ctx.terrain.heightAt = (_x, z) => ground(z);
     ctx.collision.feetAt = (_x, z) => ground(z);
     ctx.collision.vehicleSegmentsNear = () => [];
@@ -19,7 +19,7 @@ describe('nízká zídka vedle chodníku', () => {
       for (const p of inner.peds) {
         if (p.z < 3 || Math.hypot(p.x, p.z) > 30) continue;
         walked++;
-        if (p.y > 0.15) high++;
+        if (p.y > 0.15 || p.y < -0.3) high++;
       }
     }
     expect(walked).toBeGreaterThan(500);

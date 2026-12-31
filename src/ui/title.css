@@ -37,8 +37,8 @@
   scrollbar-color: #59646f transparent;
 }
 
-/* v nabídce se svět dočítá na pozadí, stav by jen překrýval panel */
-#loading.title-ready ~ #stream-status { display: none; }
+/* na načítací obrazovce i v nabídce se svět dočítá na pozadí, stav by jen překrýval text a panel; průběh ukazuje lišta */
+#loading:not(.hidden) ~ #stream-status { display: none; }
 
 .title-kicker { display: block; color: var(--accent); font-size: 1rem; }
 #loading.title-ready h1 { font-size: clamp(2.25rem, 5vw, 3.25rem); }

@@ -198,8 +198,19 @@ export function applyContactShade(mat: THREE.MeshStandardMaterial, worldPos: str
 uniform highp usampler2D uCarGrid;
 ${CAR_POSES}uniform float uCarShade;
 uniform vec3 uFeet;
+// up = svislá složka normály plochy ke kameře, dy = výška bodu nad koly (nad chodidly). Podhled mostovky stín nemá, bok
+// desky a jiná strmá plocha jen od úrovně kol nahoru (obrubník a zeď vedle vozu ano), rovina a svah vždy.
+float carFacing(float up, float dy) {
+  if (up < -.5) return 0.;
+  return up < .5 ? smoothstep(-.1, -.02, dy) : 1.;
+}
 float carContact(vec3 p) {
   if (uCarShade <= 0. && uFeet.z <= 0.) return 1.;
+  // Rozdíl výšek do 1,4 m jinak pustí stín skrz desku mostu. Normála z derivací polohy míří ke kameře, derivace patří
+  // před smyčky s větvením.
+  vec3 face = cross(dFdx(p), dFdy(p));
+  float up = face.y / max(length(face), 1e-20);
+  if (up < -.5) return 1.;
   ivec2 cell = ivec2(floor(p.xz / ${CELL}.)) & ivec2(${GRID - 1});
   uvec4 ids = texelFetch(uCarGrid, ivec2((cell.y & 15)*16 + (cell.x & 15), (cell.y >> 4)*16 + (cell.x >> 4)), 0);
   float shade = 0.;
@@ -210,7 +221,7 @@ float carContact(vec3 p) {
     vec4 shape = texelFetch(uCarPoses, uv + ivec2(1,0), 0);
     vec2 local = abs(vec2(dot(d.xz, vec2(shape.y,-shape.x)), dot(d.xz,shape.xy)));
     vec2 edge = max(local - shape.zw + vec2(.85), 0.);
-    shade = max(shade, (1. - smoothstep(0., .85, length(edge))) * (1. - smoothstep(.5, 1.4, abs(d.y))));
+    shade = max(shade, (1. - smoothstep(0., .85, length(edge))) * (1. - smoothstep(.5, 1.4, abs(d.y))) * carFacing(up, d.y));
   }
   float lit = 1. - shade * uCarShade;
   vec3 eye = p - cameraPosition;
@@ -225,7 +236,7 @@ float carContact(vec3 p) {
       vec3 d = p - who.xyz;
       float along = clamp(dot(d.xz, uFeet.xy) / (dot(uFeet.xy, uFeet.xy) + 1e-4), 0., 1.), radius = floor(who.w) * .01;
       float spot = 1. - smoothstep(.25, 1., length(d.xz - uFeet.xy * along) / radius);
-      feet = max(feet, spot * (1. - .6 * along) * fract(who.w) * (1. - smoothstep(.2, .45, abs(d.y))));
+      feet = max(feet, spot * (1. - .6 * along) * fract(who.w) * (1. - smoothstep(.2, .45, abs(d.y))) * carFacing(up, d.y));
     }
     lit *= 1. - feet * uFeet.z;
   }
