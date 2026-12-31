@@ -21,6 +21,9 @@ export interface UltraWorldState extends ReflectionState {
   rain: number;
   /** hodina 0–24 (zhasínání reflektorů) */
   hour: number;
+  /** kalendářní den (Hrad na Nový rok nezhasíná) */
+  month: number;
+  day: number;
   /** výška země pod kamerou */
   ground: number;
   /** síla sněžení a sníh na zemi 0–1 */
@@ -120,7 +123,7 @@ export class UltraWorld {
     const restore = applyUltraLight(sky.sun, sky.hemi, s.sunVisible * (1 - sky.night), 1 - MathUtils.smoothstep(sky.sunDir.y, 0.12, 0.42), s.sunVisible, s.snow, this.blue, floodFill(this.ctx.camera.position.x, this.ctx.camera.position.z, this.blue, this.fill));
     // na mostě je zem pod kamerou mostovka, ne dno řeky
     const flakes = this.off.includes('snow') ? () => {} : this.snow.swap(this.ctx.camera, sky.hemi, s.height < 16 ? this.ctx.camera.position.y - 1.7 : s.ground, this.renderer.getDrawingBufferSize(this.size).y, sky.night * (1 - this.blue));
-    const flood = ultraFlood(s.hour, this.blue), fog = this.ctx.scene.fog, near = fog instanceof Fog ? fog.near : 0;
+    const flood = ultraFlood(s.hour, s.month, s.day, this.blue), fog = this.ctx.scene.fog, near = fog instanceof Fog ? fog.near : 0;
     if (fog instanceof Fog) fog.near = clearFogNear(near, fog.far, this.elevation, s.gloom);
     lampUniforms.uLampK.value.z = 1;
     return () => { lampUniforms.uLampK.value.z = 0; if (fog instanceof Fog) fog.near = near; flood(); flakes(); restore(); };

@@ -265,8 +265,8 @@ export const cs = {
   'attr.ev.marathon': '🏃 Pražský maraton',
   'attr.ev.newYear': '🎆 Silvestr',
   'attr.ev.fountain': '⛲ Křižíkova fontána',
-  'attr.newYearNow': 'právě teď: mosty a náměstí',
-  'attr.newYearDate': '31. 12. (ohňostroje jen mimo zakázané části)',
+  'attr.newYearNow': 'od půlnoci do 0:10 ohňostroj nad celou Prahou, největší na Letné, výhled z Karlova mostu',
+  'attr.newYearDate': '31. 12. (o půlnoci ohňostroj z Letné)',
   'attr.fountainRent': 'show jen na objednávku (pronájem)',
   'marathon.title': 'Pražský maraton',
   'marathon.banner': 'START   •   CÍL',
@@ -515,8 +515,8 @@ export const cs = {
   'rink.desk': '{name}: vstup a brusle ({price})',
 
   // ---- Silvestr ----
-  'ny.lastMinute': '⏳ Poslední minuta roku! Lidé na mostech odpočítávají…',
-  'ny.happy': '🥂 Šťastný nový rok {year}! V centru se ohňostroje nesmí (OZV č. 12/2026), na obzoru jsou vidět soukromé ohňostroje z Prahy 4.',
+  'ny.lastMinute': '⏳ Poslední minuta roku! O půlnoci začne ohňostroj nad celou Prahou, největší na Letné. Dobře ho uvidíš z Karlova mostu.',
+  'ny.happy': '🥂 Šťastný nový rok {year}! Ohňostroj je nad celou Prahou, největší na Letné.',
 
   // ---- závod člunů ----
   'race.label': 'Závod motorových člunů (startovné {price})',
@@ -839,8 +839,8 @@ export const en: Mirror<typeof cs> = {
   'attr.ev.marathon': '🏃 Prague Marathon',
   'attr.ev.newYear': '🎆 New Year’s Eve',
   'attr.ev.fountain': '⛲ Křižík Fountain',
-  'attr.newYearNow': 'right now: bridges and squares',
-  'attr.newYearDate': '31 Dec (fireworks only outside the restricted districts)',
+  'attr.newYearNow': 'fireworks all over Prague, midnight to 00:10, biggest at Letná, best seen from Charles Bridge',
+  'attr.newYearDate': '31 Dec (midnight fireworks from Letná)',
   'attr.fountainRent': 'shows by booking only (hire)',
   'marathon.title': 'Prague Marathon',
   'marathon.banner': 'START   •   FINISH',
@@ -1082,8 +1082,8 @@ export const en: Mirror<typeof cs> = {
   'rink.expired': 'Your ice rink entry has expired.',
   'rink.desk': '{name}: admission and skate hire ({price})',
 
-  'ny.lastMinute': '⏳ The last minute of the year! People on the bridges are counting down…',
-  'ny.happy': '🥂 Happy New Year {year}! Fireworks are banned in the centre (by-law No. 12/2026); private fireworks from Prague 4 light up the horizon.',
+  'ny.lastMinute': '⏳ The last minute of the year! At midnight, fireworks go off all over Prague, the biggest at Letná. Charles Bridge has a great view.',
+  'ny.happy': '🥂 Happy New Year {year}! Fireworks are lighting up all of Prague, the biggest at Letná.',
 
   'race.label': 'Motorboat race (entry fee {price})',
   'race.title': 'Boat race – Slovanský ostrov boat hire',

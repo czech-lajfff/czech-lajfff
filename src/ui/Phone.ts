@@ -195,11 +195,12 @@ export class Phone {
   }
 
   private shown = '';
-  /** Hodiny ve stavovém řádku; volá se jen při změně minuty. */
+  /** Hodiny a datum telefonu; volá se jen při změně minuty nebo data, po `HUD.setClock`. */
   setTime(time: string): void {
     if (!this.open) return;
     this.homeDom = '';
     for (const el of this.el.querySelectorAll('.phone-time, .phone-clock')) el.textContent = time;
+    for (const el of this.el.querySelectorAll('.phone-date')) el.textContent = this.ctx.hud.dateText;
   }
 
   private syncDevice(): void {

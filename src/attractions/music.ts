@@ -124,9 +124,9 @@ export function syntheticConcert(ac: AudioContext) {
   };
 }
 
-/** krátký šumový výbuch (ohňostroj, vzdálené rány) */
-export function boom(ac: AudioContext, vol: number, delay = 0): void {
-  if (vol < 0.002) return;
+/** krátký šumový výbuch (ohňostroj, vzdálené rány); vrací zrušení i ještě nezahrané rány */
+export function boom(ac: AudioContext, vol: number, delay = 0): (() => void) | null {
+  if (vol < 0.002) return null;
   const len = Math.floor(ac.sampleRate * 0.6);
   const buf = ac.createBuffer(1, len, ac.sampleRate);
   const d = buf.getChannelData(0);
@@ -136,6 +136,11 @@ export function boom(ac: AudioContext, vol: number, delay = 0): void {
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
   const g = ac.createGain(); g.gain.value = vol;
   src.connect(lp).connect(g).connect(soundOut(ac, 'city'));
-  src.onended = () => { src.disconnect(); lp.disconnect(); g.disconnect(); };
+  const release = () => { src.disconnect(); lp.disconnect(); g.disconnect(); };
+  src.onended = release;
   src.start(ac.currentTime + delay);
+  return () => {
+    try { src.stop(); } catch { /* už dohrála */ }
+    release();
+  };
 }

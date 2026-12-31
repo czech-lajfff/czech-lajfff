@@ -568,7 +568,8 @@ export const christmasMarketSoon = (day: Day): boolean => day.m === 11 && day.d 
  * OZV hl. m. Prahy č. 12/2026 (účinná od 8. 7. 2026) zakazuje zábavní pyrotechniku F2 a vyšší celoročně a bez výjimky
  * v Praze 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 15, 20 a v dalších menších částech (mj. Troja). Ve zbytku města
  * platí výjimka 31. 12. 17:00 – 1. 1. 2:00, ne však v památkové rezervaci a do 50 m od vodních toků.
- * Ve hře proto: davy na mostech a náměstích, odpočet o půlnoci, soukromé ohňostroje jen na obzoru (Praha 4).
+ * Ve hře: davy na mostech a náměstích a odpočet o půlnoci; od půlnoci na přání vlastníka velký ohňostroj z Letné
+ * (fireworkShow.ts), ačkoli ho ve skutečnosti město nepořádá. Soukromé ohňostroje jsou dál na obzoru (Praha 4).
  */
 export function newYearPhase(day: Day, hour: number): 'none' | 'crowds' | 'midnight' {
   const eve = day.m === 12 && day.d === 31, ny = day.m === 1 && day.d === 1;
