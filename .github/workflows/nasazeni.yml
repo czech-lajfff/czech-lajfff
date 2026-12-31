@@ -125,7 +125,7 @@ jobs:
           name: nasazeni
           path: hotovo
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   # Jediný job s tajnými hodnotami. Nasazovací skript, konfigurace, not-found.js i zámek Wrangleru jsou z checkoutu commitu
   # v main, který prošel revizí a CI: je stejně chráněný jako tento workflow. Sestavení spouštělo kód závislostí, proto se
