@@ -14,6 +14,8 @@ import { securityHeaders } from './lib/security-headers.mjs';
 export const APP_URL = 'https://app.czech-lajfff.rhiz3k.dev';
 /** files patří právě této verzi, history obsahuje samostatné seznamy od nejnovějšího. `previous` je commit přibalené verze. */
 export const MANIFEST = 'soubory.json';
+export const PREPARATION = 'priprava';
+export const PREPARATION_FILES = ['_headers', 'index.html', MANIFEST, 'version.json'];
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 /**
@@ -96,7 +98,57 @@ export async function fetchLive(base, dir, current, count, get = fetch) {
       writeFileSync(join(dir, path), data);
     }
   }));
-  return { commit: manifest.commit, count: missing.size, history };
+  return { commit: manifest.commit, files: manifest.files, count: missing.size, history };
+}
+
+export const entryModule = html => /<script[^>]+src="\.\/(assets\/[^"]+\.js)"/.exec(html)?.[1];
+
+/** Zachytí HTML a jeho CSP ze stejného vydání jako manifest neměnných souborů. */
+export async function readLiveShell(base, commit, files, get = fetch) {
+  const request = (path) => get(new URL(path, base), { signal: AbortSignal.timeout(15_000), cache: 'no-cache' });
+  const checkVersion = async () => {
+    const response = await request('/version.json');
+    if (!response.ok) throw new Error(`version.json: stav ${response.status}`);
+    const body = await response.text();
+    if (JSON.parse(body).commit !== commit) throw new Error('Běžící verze se při přípravě změnila.');
+    return body;
+  };
+  const version = await checkVersion();
+  const response = await request('/');
+  if (!response.ok) throw new Error(`Běžící HTML: stav ${response.status}`);
+  const html = await response.text();
+  const csp = response.headers.get('content-security-policy');
+  const entry = entryModule(html);
+  if (!csp || !entry || !Object.hasOwn(files, entry)) throw new Error('Běžící HTML nebo CSP neodpovídají manifestu.');
+  await checkVersion();
+  return { version, html, csp };
+}
+
+export function sameRelease(a, b) {
+  return a.commit === b.commit && Object.keys(a.files).length === Object.keys(b.files).length &&
+    Object.entries(a.files).every(([path, hash]) => b.files[path] === hash);
+}
+
+export function prepareSimulation(out, manifest, live, shell) {
+  const final = join(out, 'soubory'), stage = join(out, PREPARATION);
+  const { history, previous, ...candidate } = manifest;
+  if (live.commit !== previous || JSON.parse(shell.version).commit !== previous) {
+    throw new Error('Přípravná fáze neodpovídá běžícímu vydání.');
+  }
+  const headers = readFileSync(join(final, '_headers'), 'utf8');
+  const cspLine = /^  Content-Security-Policy: .+$/m;
+  if (!cspLine.test(headers)) throw new Error('V balíku chybí CSP.');
+  mkdirSync(stage);
+  writeFileSync(join(stage, '_headers'), headers.replace(cspLine, () => '  Content-Security-Policy: ' + shell.csp));
+  writeFileSync(join(stage, 'index.html'), shell.html);
+  writeFileSync(join(stage, 'version.json'), shell.version);
+  // Po návratu na A zůstává nový build dostupný kartám, které už dostaly B.
+  const earlier = history.filter(entry => !sameRelease(entry, live));
+  const retained = sameRelease(candidate, live) ? earlier : [candidate, ...earlier];
+  writeFileSync(join(stage, MANIFEST), JSON.stringify({ commit: live.commit, files: live.files, previous, history: retained }));
+  report(list(final).map(path => ({
+    path, size: statSync(join(PREPARATION_FILES.includes(path) ? stage : final, path)).size,
+  })));
 }
 
 async function main() {
@@ -119,6 +171,10 @@ async function main() {
     if (live) console.log(`Přibaleno souborů: ${live.count}, vydání: ${live.history.map(v => v.commit).join(', ')}`);
     const manifest = { ...current, previous: live?.commit ?? null, history: live?.history ?? [] };
     version = release(app, appOut, { previous: [previous], headers: analyticsHeaders(securityHeaders()), manifest });
+    if (live) {
+      const shell = await readLiveShell(values.live, live.commit, live.files);
+      prepareSimulation(join(out, 'simulace'), manifest, live, shell);
+    }
   } finally {
     rmSync(previous, { recursive: true, force: true });
   }

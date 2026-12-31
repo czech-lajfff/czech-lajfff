@@ -9,6 +9,9 @@ import { RiverMask } from '../../src/world/river';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
 import { cutQuays, Embankments } from '../../src/world/embankment';
+import { layoutLamps } from '../../src/city/lampLayout';
+import supports from '../../src/transit/tramSupports.json';
+import { placeQuayRecycling } from '../../src/world/quayStreet';
 import { Pedestrians } from '../../src/city/Pedestrians';
 import { FOOT_ROADS } from '../../src/city/pedLogic';
 import { GameTime } from '../../src/core/GameTime';
@@ -81,4 +84,48 @@ it('chodci nevstupují na chybějící schody k náplavce, po kterých by vysko�
   }
   expect(added.length).toBeGreaterThan(20);
   expect(jumps).toEqual([]);
+}, 30_000);
+
+it('paty lamp, stožárů a mobiliáře na Masarykově nábřeží stojí na viditelné ploše', () => {
+  const { col, terrain, td } = banks();
+  const inArea = (x: number, z: number) => x > -575 && x < -495 && z > 1147 && z < 1275;
+  const floating: string[] = [];
+  let checked = 0;
+  const check = (tag: string, x: number, z: number, base: number) => {
+    const crown = col.quayCrownAt?.(x, z, Infinity);
+    if (!inArea(x, z) || crown === undefined) return;
+    // nad řezem je vidět jen koruna, mimo něj i terén pod ní
+    const top = terrain.quayAt(x, z) < 0 ? crown : Math.max(crown, terrain.drawnHeightAt(x, z));
+    // nad řezem nesmí být pata ani zapuštěná, jinde ji smí krýt terén
+    const off = terrain.quayAt(x, z) < 0 ? Math.abs(base - top) : base - top;
+    if (off > 0.08) floating.push(`${tag} ${x.toFixed(1)}/${z.toFixed(1)} (${(base - top).toFixed(2)})`);
+    checked++;
+  };
+  for (const l of layoutLamps(td.roads, td.areas, {}))
+    check('lampa', l.x, l.z, col.groundAt(l.x, l.z, col.standAt(l.x, l.z) + 0.5).y);
+  const m = (supports as unknown as Record<string, number[]>)['-2,2'];
+  for (let i = 0; i < m.length; i += 9) for (const k of [4, 6]) {
+    const x = -1000 + m[i + k] / 10, z = 1000 + m[i + k + 1] / 10;
+    check('stožár', x, z, col.standAt(x, z));
+  }
+  const furn = td.furn!;
+  for (let i = 0; i < furn.length; i += 4) check('mobiliář', furn[i], furn[i + 1], col.standAt(furn[i], furn[i + 1]));
+  expect(checked).toBeGreaterThan(8);
+  expect(floating).toEqual([]);
+}, 30_000);
+
+it('kontejnery z OSM stojí před zábradlím na horním chodníku a nechají průchod', () => {
+  const { col, td } = banks();
+  const furn = td.furn!.slice();
+  placeQuayRecycling(furn);
+  const moved = [...Array(furn.length / 4).keys()].map(k => k * 4).filter(i => furn[i] !== td.furn![i]);
+  expect(moved).toHaveLength(1);
+  const x = furn[moved[0]], z = furn[moved[0] + 1], yaw = furn[moved[0] + 3];
+  // rohy řady 4,0 × 0,96 m: od vozovky k nim musí být volno (zábradlí je za nimi), k obrubníku aspoň 1 m
+  for (const u of [-2, 0, 2]) for (const v of [-0.48, 0.48]) {
+    const px = x + u * Math.cos(yaw) + v * Math.sin(yaw), pz = z - u * Math.sin(yaw) + v * Math.cos(yaw);
+    expect(col.quayCrownAt?.(px, pz, Infinity), `${px.toFixed(1)}/${pz.toFixed(1)}`).toBeGreaterThan(6.4);
+    for (let t = px; t < -522; t += 0.05) expect(col.resolve(t, pz, 0.02, 6.5, 1).hit, `zábradlí ${t.toFixed(2)}/${pz.toFixed(1)}`).toBe(false);
+  }
+  expect(-521.5 - (x + 0.48)).toBeGreaterThan(1);
 }, 30_000);

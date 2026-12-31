@@ -158,6 +158,8 @@ interface StreetFight {
 const LAT_REUSE = 0.2, LAT_REFRESH = 30;
 /** o kolik smí být stopa chodce výš než trasa chodníku (m) */
 const STEP_UP = 0.15;
+/** o kolik smí být níž (m): obrubník ano, hrana nad mostovkou nebo pod zdí ne */
+const STEP_DOWN = 0.35;
 /** do téhle vzdálenosti od kamery se stopa vedle chodníku kontroluje a po kolika metrech chůze znovu (m) */
 const LANE_NEAR = 40, LANE_REUSE = 0.5;
 /** totéž pro odsunutí od zdí a zábradlí u chodců dál od kamery */
@@ -826,7 +828,7 @@ export class Pedestrians {
   }
 
   /**
-   * Leží stopa `lat` od chodníku ulice (hned nebo do 1,4 m před chodcem) znatelně výš než trasa? Nízká zídka vedle chodníku
+   * Leží stopa `lat` od chodníku ulice (hned nebo do 1,4 m před chodcem) znatelně jinde na výšku než trasa? Nízká zídka vedle chodníku
    * paprsek od osy nezastaví a trasa před ní vede správně, jen kraj chůze by vystoupil na korunu.
    */
   private raisedLane(ped: Ped, lat: number): boolean {
@@ -839,7 +841,8 @@ export class Pedestrians {
       const at = this.sample(path, Math.max(0, Math.min(path.len, s + dir * ahead)));
       const way = this.direction(path, Math.max(0, Math.min(path.len, s + dir * ahead)), at), l = Math.hypot(way.x, way.z) || 1;
       const x = at.x - way.z * dir / l * lat, z = at.z + way.x * dir / l * lat;
-      up = this.groundY(path, x, z) - this.groundY(path, at.x, at.z) > STEP_UP;
+      const step = this.groundY(path, x, z) - this.groundY(path, at.x, at.z);
+      up = step > STEP_UP || step < -STEP_DOWN;
     }
     ped.laneKept = { path, s, dir, lat, up };
     return up;

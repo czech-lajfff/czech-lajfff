@@ -51,6 +51,8 @@ declare global {
 
 watchErrors();
 /** odkaz ?benchmark=1: po načtení se rovnou spustí průlet */
+document.dispatchEvent(new Event('simulation-entry-started'));
+
 const benchmark = new URLSearchParams(location.search).has('benchmark');
 installKeyboardNavigation();
 const fill = document.getElementById('loading-fill') as HTMLDivElement;

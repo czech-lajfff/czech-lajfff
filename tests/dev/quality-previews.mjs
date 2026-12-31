@@ -8,7 +8,8 @@ import { toLocal } from '../../tools/lib/proj.mjs';
 
 const out = process.argv[2] ?? 'src/ui/previews';
 mkdirSync(out, { recursive: true });
-const [x, z] = toLocal(50.08605, 14.40805), [tx, tz] = toLocal(50.0868, 14.4079);
+// Stanoviště na ulici: z původního (o 8,6 m dál) kamera stála v domě a jeho římsa trčela nahoře ve snímku.
+const [x, z] = toLocal(50.0860975, 14.4079556), [tx, tz] = toLocal(50.0868475, 14.4078056);
 const browser = await launchBrowser({ longRun: true });
 for (const quality of process.argv[3]?.split(',') ?? ['low', 'medium', 'high', 'ultra']) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, locale: 'cs-CZ' });
@@ -40,7 +41,7 @@ for (const quality of process.argv[3]?.split(',') ?? ['low', 'medium', 'high', '
     const c = canvas.getContext('2d');
     c.imageSmoothingQuality = 'high';
     c.drawImage(image, 0, 0, 480, 270);
-    return canvas.toDataURL('image/webp', 0.8).split(',')[1];
+    return canvas.toDataURL('image/webp', 0.78).split(',')[1];
   }, png);
   writeFileSync(`${out}/${quality}.webp`, Buffer.from(webp, 'base64'));
   console.log(quality, Math.round(webp.length * 0.75 / 1024), 'kB');

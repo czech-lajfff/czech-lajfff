@@ -1,5 +1,6 @@
 import { captureScreenshot } from '../lib/screenshot.mjs';
 import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
+import { withoutRendering } from '../lib/without-rendering.mjs';
 // Test MHD a vlaků (větev E): přívoz v sezóně a hlášení mimo sezónu, trolejbus s vedením, noční tramvaj a zavřené
 // metro, vlak mezi dvěma nádražími s odjezdovou tabulí, vlak na koleji z OSM na jednokolejce i dvoukolejce (#116),
 // minihra řidič tramvaje. Bez chyb v konzoli.
@@ -82,7 +83,7 @@ await shot('ferry-offseason');
 
 // ---------- přívoz P5 v sezóně: nástup, plavba, výstup ----------
 await setTime(7, 15, 11);
-const onBoat = await evAsync(({ id }) => {
+const onBoat = await withoutRendering(page, () => evAsync(({ id }) => {
   window.__pageJob.start(id);
   (async () => {
     try {
@@ -95,11 +96,11 @@ const onBoat = await evAsync(({ id }) => {
       window.__pageJob.ok(id, null);
     } catch (error) { window.__pageJob.fail(id, error); }
   })();
-}, undefined, 180_000 * T);
+}, undefined, 180_000 * T));
 check('nástup na přívoz P5 v červenci', !!onBoat, JSON.stringify(onBoat));
 await simWait(0.05);
 await shot('ferry-ride');
-const sail = await evAsync(({ id }) => {
+const sail = await withoutRendering(page, () => evAsync(({ id }) => {
   window.__pageJob.start(id);
   (async () => {
     try {
@@ -115,7 +116,7 @@ const sail = await evAsync(({ id }) => {
       window.__pageJob.ok(id, { from, st, sailed, mode: g.player.mode, y: +c.mesh.position.y.toFixed(2) });
     } catch (error) { window.__pageJob.fail(id, error); }
   })();
-}, undefined, 180_000 * T);
+}, undefined, 180_000 * T));
 check('plavba přívozem na další přístaviště a výstup', !!sail && !!sail.st && sail.st !== sail.from && sail.sailed > 20 && sail.mode === 'foot', JSON.stringify(sail));
 
 // ---------- trolejbus a trolejové vedení ----------
@@ -206,7 +207,7 @@ const ride = await ev(() => {
 check('nástup do vlaku z tabule', ride.riding, JSON.stringify(ride));
 await simWait(0.05);
 await shot('train-ride');
-const arrived = await evAsync(({ id }) => {
+const arrived = await withoutRendering(page, () => evAsync(({ id }) => {
   window.__pageJob.start(id);
   (async () => {
     try {
@@ -230,7 +231,7 @@ const arrived = await evAsync(({ id }) => {
       window.__pageJob.ok(id, { riding: !!g.transitSys.riding, mode: g.player.mode, pos: [Math.round(g.player.pos.x), Math.round(g.player.pos.z)], temp: g.transitSys.cars.filter((c) => c.temp).length });
     } catch (error) { window.__pageJob.fail(id, error); }
   })();
-}, undefined, 320_000 * T);
+}, undefined, 320_000 * T));
 const trainNotes = await notes();
 check('jízda vlakem s hlášením a výstup na jiném nádraží', !arrived.riding && arrived.mode === 'foot' && trainNotes.some((t) => t.includes(`Cíl: ${ride.to}`)) && trainNotes.some((t) => t.startsWith('Příští stanice')), JSON.stringify(arrived) + ' ' + trainNotes.filter((t) => /stanice|Cíl/.test(t)).join(' | '));
 await simWait(0.05);
@@ -328,9 +329,11 @@ const driveToNextStop = async () => {
   await page.keyboard.up('KeyS');
   await simWait(0.05);
 };
-await driveToNextStop();
+await withoutRendering(page, driveToNextStop);
+// po obnovení kreslení nechat vykreslit snímek nového stavu
+await simWait(0.05);
 await shot('tram-driver');
-await driveToNextStop();
+await withoutRendering(page, driveToNextStop);
 const shift = await ev(() => { const sh = window.game.tramDriver.shift; return sh ? { served: sh.served, score: Math.round(sh.scoreSum / Math.max(1, sh.served)), penalties: Math.round(sh.penalties), next: sh.next, mission: document.querySelector('#hud-mission')?.textContent ?? '' } : null; });
 check('řidič tramvaje: obsluha zastávek se skóre', !!shift && shift.served >= 2, JSON.stringify(shift));
 // Nováček může odjet jinou linku. Pokuty (např. dvě červené) smějí vynulovat tarif,

@@ -1,6 +1,6 @@
 // Karoserie Ultra (src/vehicles/ultra): rozměry a kotvy z CarSpec, čistá síť, rozložení laků.
 import { carInfo } from './carInfo';
-import { Color, Matrix4, ShaderLib, type WebGLRenderer, PerspectiveCamera } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Raycaster, ShaderLib, Vector3, type WebGLRenderer, PerspectiveCamera } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { SHELL_BODIES } from '../../src/vehicles/ultra/carShell';
@@ -59,6 +59,20 @@ describe('karoserie Ultra', () => {
         if (inside ? under !== mat : under === mat && (y < low - 0.004 || y > y1 + 0.004)) wrong.push(`${y.toFixed(3)} ${z.toFixed(2)} ${under}`);
       }
       expect(inStripe, body).toBeGreaterThan(10); expect(wrong, body).toEqual([]);
+    }
+  });
+
+  it('posádka dodávky je přímo z boku za sklem, ne za plechem', () => {
+    const side = new Raycaster(), left = new Vector3(-1, 0, 0), material = new MeshBasicMaterial({ side: DoubleSide });
+    for (const body of ['van', 'responseVan', 'ambulance'] as const) {
+      const { solid, glass } = detailed.get(body)!, { seatZ, camera } = BODY_SPECS[body].cockpit;
+      const meshes = [solid, glass].map((m) => new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(m.position, 3)).setIndex(new BufferAttribute(m.index, 1)), material));
+      // hlava (výška očí) i s přesahem dozadu a dopředu
+      for (const dz of [-0.2, -0.1, 0, 0.1]) for (const dy of [-0.1, 0, 0.08]) {
+        side.set(new Vector3(3, camera[1] + dy, seatZ + dz), left);
+        // porovnává se jen ano/ne: rozdíl celých sítí by se při selhání vypisoval minuty
+        expect(side.intersectObjects(meshes)[0]?.object === meshes[1], `${body} ${dz} ${dy}`).toBe(true);
+      }
     }
   });
 

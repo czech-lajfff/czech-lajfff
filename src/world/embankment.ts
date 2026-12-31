@@ -276,6 +276,15 @@ function carRoadSegs(roads: readonly { t: string; w: number; p: ArrayLike<number
   }
   return Float32Array.from(out);
 }
+/** Schody s okrajem 0,5 m ve stejném tvaru: přes ně se dotažená záplata za korunou nestaví. */
+function stairSegs(roads: readonly { t: string; w: number; p: ArrayLike<number>; tunnel?: unknown }[] = []): Float32Array {
+  const out: number[] = [];
+  for (const r of roads) if (!r.tunnel && r.t === 'steps') {
+    const p = r.p, half = r.w / 2 + 0.5;
+    for (let i = 0; i + 3 < p.length; i += 2) out.push(p[i], p[i + 1], p[i + 2], p[i + 3], half);
+  }
+  return Float32Array.from(out);
+}
 /** Předfiltr segmentů vozovek podle obálky úseku [p, q]. */
 function nearbyCarRoads(roads: readonly Float32Array[], x0: number, z0: number, x1: number, z1: number): number[] {
   const minX = x0 < x1 ? x0 : x1, maxX = x0 > x1 ? x0 : x1, minZ = z0 < z1 ? z0 : z1, maxZ = z0 > z1 ? z0 : z1;
@@ -342,7 +351,7 @@ function splitByCarRoads(px: number, pz: number, qx: number, qz: number, near: r
 }
 
 /** Jeden indexový buffer. Úseky zdi a koruny jsou na začátku, kovová výplň a sloupky na konci. */
-function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, carRoads: readonly Float32Array[], floor: (tri: Triangle) => void) {
+function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, carRoads: readonly Float32Array[], stairs: readonly Float32Array[], floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
   const setts: number[] = [];
   const walls: Seg[] = [], lights: { x: number; y: number; z: number; style: LampStyle; yaw: number }[] = [];
@@ -546,15 +555,21 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       }
     }
     /** pás koruny mezi t a u; u průchodu klesá dlažba k ulici po řadách */
-    const apronOut = (v: P, ux: number, uz: number): P | null => {
+    const apronOut = (v: P, ux: number, uz: number, tail = false): P | null => {
       const h0 = col.terrain.heightAt(v[0], v[2]), d0 = col.terrain.drawnHeightAt(v[0], v[2]);
       // Jen kde koruna sedí v rovině s heightAt, ale vykreslený trojúhelník klesá pod ni (např. Smetanovo nábřeží u z = 469).
       // Skutečné převýšení zdi (other-412-402 apod.) ani souvislý chodník nemění.
-      if (h0 - d0 <= 0.1 || v[1] - h0 > 0.15 || v[1] - d0 <= CROWN_ABOVE + 0.04) return null;
-      const target = v[1] - CROWN_ABOVE - 0.01;
-      const roadNear = nearbyCarRoads(carRoads, v[0], v[2], v[0] + ux * 1.6, v[2] + uz * 1.6);
-      const roadStop = roadNear.length ? (splitByCarRoads(v[0], v[2], v[0] + ux * 1.6, v[2] + uz * 1.6, roadNear).find(s => s.onRoad)?.t0 ?? 1) * 1.6 : 1.6;
+      // `tail` = dotažení konce už rozdělané záplaty, až tam, kde se kresba potká se zemí (viz apronAt).
+      if (h0 - d0 <= (tail ? 0.01 : 0.1) || v[1] - h0 > (tail ? 0.4 : 0.3) || v[1] - d0 <= CROWN_ABOVE + 0.04) return null;
+      // 2,4 m: šikmo k mřížce terénu dosáhne kreslená zem ulice až za 1,6 m (−462; −330).
+      const far = tail ? 3.6 : 2.4;
+      const roadNear = nearbyCarRoads(carRoads, v[0], v[2], v[0] + ux * far, v[2] + uz * far);
+      const roadStop = roadNear.length ? (splitByCarRoads(v[0], v[2], v[0] + ux * far, v[2] + uz * far, roadNear).find(s => s.onRoad)?.t0 ?? 1) * far : far;
       if (roadStop < 0.05) return null;
+      // Koruna může stát o kus výš než země: dlažba stačí tam, kde kreslený terén dosáhne skutečné výšky,
+      // jinak by cíl odvozený od koruny nedosáhl nikdy (klíny u −462; −330 a −510; −220).
+      const target = Math.min(v[1] - CROWN_ABOVE - 0.01, col.terrain.heightAt(v[0] + ux * roadStop, v[2] + uz * roadStop) - 0.02);
+      if (v[1] - target > (tail ? 0.45 : 0.35)) return null;
       let dist = 0, reached = false;
       for (let step = 0.1; step <= roadStop + 1e-6; step += 0.1) {
         const s = Math.min(step, roadStop), x = v[0] + ux * s, z = v[2] + uz * s;
@@ -566,6 +581,20 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       const yEnd = Math.min(v[1], Math.max(col.terrain.drawnHeightAt(x, z), col.terrain.heightAt(x, z)) + 0.005);
       return [x, yEnd, z];
     };
+    /** Záplata ve vzorku v; (ex, ez) je jednotkový směr hrany koruny. Kde přísné meze nestačí, ale od vzorku
+        vede po hraně souvislá řada k místu se záplatou, dotáhne ji mírnějšími, ať nekončí uprostřed díry. */
+    const apronAt = (v: P, ux: number, uz: number, ex: number, ez: number): { end: P; tail: boolean } | null => {
+      const strict = apronOut(v, ux, uz);
+      if (strict) return { end: strict, tail: false };
+      const tail = apronOut(v, ux, uz, true);
+      if (!tail) return null;
+      for (const side of [-0.5, 0.5]) for (let k = 1; k <= 8; k++) {
+        const w: P = [v[0] + ex * side * k, v[1], v[2] + ez * side * k];
+        if (apronOut(w, ux, uz)) return { end: tail, tail: true };
+        if (!apronOut(w, ux, uz, true)) break;
+      }
+      return null;
+    };
     const closeSlit = (l: P, r: P, t: number, u: number) => {
       const n = Math.max(1, Math.ceil(Math.hypot(r[0] - l[0], r[2] - l[2]) / 0.5));
       for (let i = 0; i < n; i++) {
@@ -574,14 +603,15 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         const p1: P = [l[0] + (r[0] - l[0]) * f1, l[1] + (r[1] - l[1]) * f1, l[2] + (r[2] - l[2]) * f1];
         const v0 = between(span.a, span.b, t + (u - t) * f0), nLen0 = Math.hypot(v0.nx, v0.nz) || 1;
         const v1 = between(span.a, span.b, t + (u - t) * f1), nLen1 = Math.hypot(v1.nx, v1.nz) || 1;
-        const o0 = apronOut(p0, v0.nx / nLen0, v0.nz / nLen0), o1 = apronOut(p1, v1.nx / nLen1, v1.nz / nLen1);
+        const len = Math.hypot(r[0] - l[0], r[2] - l[2]) || 1, ex = (r[0] - l[0]) / len, ez = (r[2] - l[2]) / len;
+        const o0 = apronAt(p0, v0.nx / nLen0, v0.nz / nLen0, ex, ez), o1 = apronAt(p1, v1.nx / nLen1, v1.nz / nLen1, ex, ez);
         if (!o0 && !o1) continue;
-        const q0 = o0 ?? p0, q1 = o1 ?? p1;
+        const q0 = o0?.end ?? p0, q1 = o1?.end ?? p1, blocked = o0?.tail || o1?.tail ? [...carRoads, ...stairs] : carRoads;
         // Přesný test průniku celé plochy čtyřúhelníku [p0, p1, q1, q0] s pouzdry vozovek (vzdálenost osy k ploše <= r).
         const quadHitsRoad = (poly: readonly P[]) => {
           const minX = Math.min(...poly.map(p => p[0])), maxX = Math.max(...poly.map(p => p[0]));
           const minZ = Math.min(...poly.map(p => p[2])), maxZ = Math.max(...poly.map(p => p[2]));
-          const rn = nearbyCarRoads(carRoads, minX, minZ, maxX, maxZ);
+          const rn = nearbyCarRoads(blocked, minX, minZ, maxX, maxZ);
           if (!rn.length) return false;
           const ptSegD2 = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
             const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
@@ -790,6 +820,7 @@ export class Embankments {
   private streets = new Map<string, StreetLines>();
   /** automobilové vozovky načtených dlaždic (bez chodníků, kolejí, mostů a tunelů) pro cheek() */
   private carRoads = new Map<string, Float32Array>();
+  private stairs = new Map<string, Float32Array>();
   /** díly, ke kterým dosáhla ulice až později načtené dlaždice */
   private stale = new Set<string>();
   private rebuild: (key: string) => void = () => {};
@@ -844,7 +875,8 @@ export class Embankments {
     const build = (key: string, spans: Span[]) => {
       const cells = new Set<number>(), nearKeys = around(key), streets = nearKeys.flatMap((k) => this.streets.get(k) ?? []);
       const cars = nearKeys.map((k) => this.carRoads.get(k)).filter((c): c is Float32Array => !!c);
-      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, cars, tri => this.addFloor(tri, key, cells));
+      const steps = nearKeys.map((k) => this.stairs.get(k)).filter((c): c is Float32Array => !!c);
+      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, cars, steps, tri => this.addFloor(tri, key, cells));
       col.newCrowns.add(key);
       this.metres?.(g);
       const mesh = new THREE.Mesh(g, this.material); mesh.name = 'nabrezi'; mesh.receiveShadow = true; this.group.add(mesh);
@@ -864,10 +896,13 @@ export class Embankments {
       const spans = tiles.get(key), lines = data && streetLines(data), cars = data && carRoadSegs(data.roads);
       if (lines?.length) this.streets.set(key, lines);
       if (cars?.length) this.carRoads.set(key, cars);
+      const steps = data && stairSegs(data.roads);
+      if (steps?.length) this.stairs.set(key, steps);
       if (spans) { this.stale.delete(key); build(key, spans); this.life.load(key, spans); }
       // hotový soused neznal ulice této dlaždice: přestaví se, jen když k jeho zdi dosáhnou
-      if (lines?.length) for (const k of around(key)) {
-        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([lines], a, b, width))) this.stale.add(k);
+      const added = [lines, steps].filter((l): l is Float32Array => !!l?.length);
+      if (added.length) for (const k of around(key)) {
+        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear(added, a, b, width))) this.stale.add(k);
       }
     });
     // Pozdní obnova roads.bin doplní raisedRoads až po onTileLoaded (přes onTileRoads -> setRaisedRoads).
@@ -881,13 +916,14 @@ export class Embankments {
     this.rebuild = (key) => { drop(key); build(key, tiles.get(key)!); };
     world.onTileUnloaded.push(({ key }) => {
       this.life.unload(key);
-      const hadLines = this.streets.get(key);
+      const had = [this.streets.get(key), this.stairs.get(key)].filter((l): l is Float32Array => !!l?.length);
       this.streets.delete(key);
       this.carRoads.delete(key);
+      this.stairs.delete(key);
       this.stale.delete(key);
       drop(key);
-      if (hadLines?.length) for (const k of around(key)) {
-        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear([hadLines], a, b, width))) this.stale.add(k);
+      if (had.length) for (const k of around(key)) {
+        if (k !== key && this.chunks.has(k) && tiles.get(k)!.some(({ a, b, width = 0 }) => hasLinesNear(had, a, b, width))) this.stale.add(k);
       }
     });
   }

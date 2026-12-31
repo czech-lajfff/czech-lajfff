@@ -4,6 +4,7 @@ import polygon from 'polygon-clipping';
 import { decodeLod, decodeTile } from '../../src/data/worldCodec.mjs';
 import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport } from '../../src/world/buildingGeometry';
 import { MORZIN } from '../../src/world/morzinPalace';
+import { LICHTENSTEIN_PALACE } from '../../src/world/surveyedFacade';
 import { multiArea } from '../../tools/ipr-3d/geometry.mjs';
 
 const mm = value => Math.round(value * 1000) / 1000;
@@ -23,6 +24,11 @@ function roofTriangles(rendered, height, marked = false) {
   }
   return roof;
 }
+
+// Horní plocha korunní římsy Lichtenštejnského paláce: pás hluboký 0,26 m před stěnou
+// od (-1369.1, -42.2) k (-1372.4, -77.3) ve výšce 8,11 m.
+const lichtensteinCornice = tri => tri.every(([x, y, z]) => Math.abs(y - 8.11) < .01 &&
+  Math.abs((x + 1369.1) * -35.1 - (z + 42.2) * -3.3) / Math.hypot(3.3, 35.1) < .27);
 
 const houses = [
   ['-3_-1', 74161, 74162],
@@ -48,7 +54,11 @@ it.each(houses)('náhradní střecha %s / %i zachová okraj u souseda %i', (tile
   }
   for (const tris of [roof, support]) {
     const cover = projection(tris);
-    const beyondWall = polygon.difference(cover, shape);
+    // Korunní římsa Lichtenštejnského paláce vyčnívá nad nízký díl s balkonem, který stojí
+    // před ním. Není to střecha, jen z kontroly přesahu se vyřadí právě ona.
+    const overhang = id === LICHTENSTEIN_PALACE && tris === roof
+      ? projection(tris.filter(tri => !lichtensteinCornice(tri))) : cover;
+    const beyondWall = polygon.difference(overhang, shape);
     expect(multiArea(polygon.intersection(beyondWall, adjacent))).toBeLessThan(.10);
     expect(multiArea(polygon.difference(shape, cover))).toBeLessThan(.10);
   }
