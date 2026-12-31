@@ -551,6 +551,8 @@ export class Sky {
   shadowsHidden = false;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
+  /** krátké rozsvícení okolí (0..1) od novoročního ohňostroje; mění jen sílu světla, programy se nepřekládají */
+  flash = 0;
   readonly dome: THREE.Mesh;
   readonly sunDir = new THREE.Vector3();
   /** směr k hlavnímu světlu: Slunce, po setmění Měsíc */
@@ -814,7 +816,7 @@ export class Sky {
     surfaceUniforms.uShadeK.value = shadeSlope(this.lightDir.y);
     this.direct.copy(this.sun.color).multiplyScalar(Math.sqrt(this.sun.intensity / SUN_PEAK));
     // okolní světlo: obloha a odraz od osluněné dlažby a protějších fasád (ten na vodorovnou zem nepůsobí)
-    this.hemi.intensity = c.ambient;
+    this.hemi.intensity = c.ambient + this.flash * 0.7;
     this.hemi.color.copy(c.sky);
     this.hemi.groundColor.copy(c.bounce);
     // stínová kamera sleduje hráče

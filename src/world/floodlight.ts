@@ -83,8 +83,11 @@ vec3 warmPlaster(vec3 albedo) { return mix(vec3(1.0), vec3(1.05, 0.86, 0.6), smo
 
 /** areál Pražského hradu od Matyášovy brány po Černou věž, bez Arcibiskupského paláce */
 export const CASTLE_AREA: FloodZone = { name: 'Pražský hrad', x: -1407, z: -392.4, angle: -0.22, hx: 296, hz: 131 };
-/** Hrad svítí do půlnoci (Novinky.cz 4. 9. 2022: „Do půlnoci svítí jen Pražský hrad.“); po ní až do dalšího soumraku ne. */
-export const castleLit = (hour: number): boolean => hour >= 12;
+/**
+ * Hrad svítí do půlnoci (Novinky.cz 4. 9. 2022: „Do půlnoci svítí jen Pražský hrad.“); po ní až do dalšího soumraku ne.
+ * Na Nový rok ho v simulaci necháváme svítit do 2:00, aby nezhasl během ohňostroje.
+ */
+export const castleLit = (hour: number, month: number, day: number): boolean => hour >= 12 || (month === 1 && day === 1 && hour < 2);
 
 export const HACK_FLOOD_COLOR = new THREE.Color(0.47, 0.68, 1.0);
 
@@ -213,10 +216,10 @@ export function floodFill(x: number, z: number, blue: number, out: THREE.Color):
 }
 
 /** Reflektory pro jeden snímek Ultra; vrácená funkce je vrátí. Nízká až vysoká kvalita zůstává beze změny. */
-export function ultraFlood(hour: number, blue = 0): () => void {
+export function ultraFlood(hour: number, month: number, day: number, blue = 0): () => void {
   const night = floodUniforms.uFloodNight.value;
   floodUniforms.uFloodNight.value = night * floodAtDusk(blue);
-  const off = !castleLit(hour), half = floodUniforms.uFloodB.value;
+  const off = !castleLit(hour, month, day), half = floodUniforms.uFloodB.value;
   floodUniforms.uFloodUltra.value.set(FAR_FLOOD, off ? 1 : 0);
   if (off) inCastle.forEach((c, i) => { if (c) half[i].x = 0; });
   return () => {

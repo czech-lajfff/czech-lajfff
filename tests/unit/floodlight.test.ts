@@ -150,13 +150,17 @@ describe('noční nasvícení památek', () => {
     expect(inside).toContain('Pražský hrad: Lobkowiczký palác');
     expect(inside).toContain('Pražský hrad: Černá věž');
     expect(inside.every((n) => /hrad|Víta|Jiří/.test(n))).toBe(true);
-    expect([18, 23.9, 0, 5].map(castleLit)).toEqual([true, true, false, false]);
+    expect([18, 23.9, 0, 5].map((h) => castleLit(h, 6, 15))).toEqual([true, true, false, false]);
+    // Nový rok: svítí dál do 2:00, jindy beze změny
+    expect(castleLit(23 + 59 / 60, 12, 31)).toBe(true);
+    expect([1 / 60, 1 + 59 / 60, 2].map((h) => castleLit(h, 1, 1))).toEqual([true, true, false]);
+    expect(castleLit(1 / 60, 1, 2)).toBe(false);
     const half = floodUniforms.uFloodB.value, before = half.map((b) => b.x);
-    const evening = ultraFlood(22);
+    const evening = ultraFlood(22, 6, 15);
     expect(half.map((b) => b.x)).toEqual(before);
     expect(floodUniforms.uFloodUltra.value.x).toBeGreaterThan(0);
     evening();
-    const night = ultraFlood(1);
+    const night = ultraFlood(1, 6, 15);
     expect(half.filter((b) => b.x === 0)).toHaveLength(9);
     night();
     expect(half.map((b) => b.x)).toEqual(before);
@@ -212,12 +216,12 @@ describe('noční nasvícení památek', () => {
   it('za soumraku svítí reflektory v Ultra slaběji a průčelí vrací světlo na zem; v noci beze změny', () => {
     const night = floodUniforms.uFloodNight, keep = night.value, fill = new THREE.Color(), zone = FLOODLIT[1];
     night.value = 0.96;
-    const dusk = ultraFlood(16, 1);
+    const dusk = ultraFlood(16, 6, 15, 1);
     expect(night.value).toBeLessThan(0.5);
     expect(floodFill(zone.x, zone.z, 1, fill).r).toBeGreaterThan(0.1);
     dusk();
     expect(night.value).toBe(0.96);
-    const late = ultraFlood(22, 0);
+    const late = ultraFlood(22, 6, 15, 0);
     expect(night.value).toBe(0.96);
     late();
     expect(floodFill(zone.x, zone.z, 0, fill).r).toBe(0);

@@ -1,6 +1,6 @@
-// Silvestr podle reality 2026: město ohňostroj nepořádá a OZV č. 12/2026 zakazuje pyrotechniku v centru celoročně.
-// Ve hře proto davy na mostech a na Staroměstském náměstí, odpočet o půlnoci a zvony, soukromé ohňostroje jen
-// na obzoru v Praze 4 (část bez celoročního zákazu, výjimka 31. 12. 17:00 – 1. 1. 2:00, mimo 50 m od Vltavy).
+// Silvestr: davy na mostech a na Staroměstském náměstí, odpočet o půlnoci a zvony. Od půlnoci asi deset minut velký
+// ohňostroj z Letné a menší po Praze: ve skutečnosti ho město nepořádá a OZV č. 12/2026 zakazuje pyrotechniku v centru,
+// v simulaci je na přání vlastníka. Soukromé ohňostroje na obzoru v Praze 4 (část bez celoročního zákazu, výjimka 31. 12. 17:00 – 1. 1. 2:00, mimo 50 m od Vltavy).
 // Zákaz míří na výrobky kategorie F2 a vyšší, prskavky (F1) lidé v davu mají.
 import * as THREE from 'three';
 import type { Attractions } from './Attractions';
@@ -10,6 +10,11 @@ import { mulberry32 } from '../core/util';
 import { inHusMonument } from '../world/landmarkRules';
 import { inFootprint, temporaryFootprints } from '../world/temporarySites';
 import { boom } from './music';
+import { Fireworks } from './Fireworks';
+import { ShowRunner, fireworksAllowed, VOICES, type Bang } from './fireworkRunner';
+import { SHOW_SECONDS, showTime, type Shell } from './fireworkShow';
+import { buildCityShow } from './cityFireworkShow';
+import { toLocal } from '../geo/proj';
 import { Occupancy, company, midnightCheer, placeCompany, shouldPrepareCheer } from './newYearCrowd';
 import type { CrowdSpot } from '../people/crowdLayout';
 import { t } from '../i18n';
@@ -23,20 +28,66 @@ const BURSTS = 32, PER = 90;
 const CROWD_SIZE = 2400;
 /** poloměr davu na náměstí (elipsa r × 0,75 r, jako rozmístění v buildCrowds) */
 const CROWD_R = 64;
+/** řeka pod Letnou: podle její hladiny se počítá výška výbuchů a odrazy */
+const SHOW_RIVER = toLocal(50.0926, 14.4132);
 
 export class NewYear {
   private crowds: LazySite;
   private fw: THREE.Points | null = null;
   private fwU = { uTime: { value: 0 }, uMin: { value: 3 } };
   private next = 0;
+  private readonly privateBangs: { stop(): void; until: number }[] = [];
   private slot = 0;
   private lastMin = -1;
   private rnd = mulberry32(2027);
   /** počet odpálených ohňostrojů (testy) */
   bursts = 0;
+  /** napojení na grafiku: podíl jisker, kouř, odraz a záblesk do okolního světla (nastaví Game) */
+  fx: { density(): number; smoke(): boolean; reflect(): boolean; cityDetail(): boolean; flash(v: number): void } = { density: () => 1, smoke: () => false, reflect: () => true, cityDetail: () => false, flash: () => {} };
+  private readonly runner = new ShowRunner({
+    create: (shells, city, extra) => this.createShow(shells, city, extra),
+    city: buildCityShow,
+    cityExtra: (seed) => buildCityShow(seed, true),
+    cityDetail: () => this.fx.cityDetail(),
+    distance: (shell) => this.distance(shell),
+    bang: (shell) => this.bang(shell),
+    density: () => this.fx.density(), smoke: () => this.fx.smoke(), reflect: () => this.fx.reflect(), flash: (v) => this.fx.flash(v),
+  });
 
   constructor(private a: Attractions) {
     this.crowds = new LazySite(SQUARE.x, SQUARE.z, a.ctx.scene, () => this.buildCrowds(), 1400, 1700);
+    this.runner.enabled = fireworksAllowed(typeof location === 'undefined' ? '' : location.search);
+  }
+
+  /** ohňostroj z Letné; postavený jen 31. 12. a 1. 1. do konce představení */
+  get show(): Fireworks | null { return this.runner.effect as Fireworks | null; }
+  /** volá se každý snímek i v interiéru (fireworkRunner.ts) */
+  tickShow(outdoors: boolean): void { this.runner.tick(this.a.ctx.time.today, this.a.ctx.time.seconds, outdoors); }
+
+  private createShow(shells: readonly Shell[], city: readonly Shell[], extra: readonly Shell[]): Fireworks {
+    const { terrain, scene, camera } = this.a.ctx;
+    // před půlnocí je ve scéně s prázdným rozsahem, takže se program přeloží dávno před prvním výbuchem
+    const show = new Fireworks(shells, (x, z) => terrain.heightAt(x, z), terrain.waterLevelAt(SHOW_RIVER[0], SHOW_RIVER[1]));
+    show.city = new Fireworks(city, (x, z) => terrain.heightAt(x, z), 0, camera.position);
+    show.city.group.name = 'newyear-city';
+    show.cityExtra = new Fireworks(extra, (x, z) => terrain.heightAt(x, z), 0, camera.position);
+    show.city.group.add(show.cityExtra.group);
+    show.group.add(show.city.group);
+    scene.add(show.group);
+    return show;
+  }
+
+  private distance(s: Shell): number {
+    const cam = this.a.ctx.camera.position;
+    return Math.hypot(s.at[0] - cam.x, s.at[2] - cam.z);
+  }
+
+  private bang(s: Shell): Bang | null {
+    const audio = this.a.ctx.audio, ac = audio.context;
+    if (!ac || audio.muted) return null;
+    const d = this.distance(s), delay = Math.min(6, d / 343);
+    const stop = boom(ac, Math.min(0.35, 250 / Math.max(1, d)) * audio.volumes.effects, delay);
+    return stop && { stop, lasts: delay + 0.6 };
   }
 
   get phase(): ReturnType<typeof newYearPhase> { return newYearPhase(this.a.day, this.a.hour); }
@@ -147,7 +198,13 @@ export class NewYear {
     const ac = this.a.ctx.audio.context, cam = this.a.ctx.camera.position;
     if (ac && !this.a.ctx.audio.muted) {
       const d = Math.hypot(x - cam.x, z - cam.z);
-      boom(ac, Math.min(0.25, 300 / d) * this.a.ctx.audio.volumes.effects, Math.min(4, d / 343));
+      for (let i = this.privateBangs.length - 1; i >= 0; i--) {
+        if (this.privateBangs[i].until <= ac.currentTime) this.privateBangs.splice(i, 1);
+      }
+      if (this.privateBangs.length >= VOICES) return;
+      const delay = Math.min(4, d / 343);
+      const stop = boom(ac, Math.min(0.25, 300 / d) * this.a.ctx.audio.volumes.effects, delay);
+      if (stop) this.privateBangs.push({ stop, until: ac.currentTime + delay + 0.6 });
     }
   }
 
@@ -170,9 +227,15 @@ export class NewYear {
       }
     }
     // soukromé ohňostroje na obzoru (jen v noci a v čase výjimky)
-    const allowed = privateFireworksAllowed(a.day, a.hour) && a.night > 0.4;
+    const show = showTime(a.day.m, a.day.d, a.hour * 3600);
+    const aroundShow = show !== null && show >= -8 && show <= SHOW_SECONDS + 7;
+    const allowed = this.runner.enabled && !aroundShow && privateFireworksAllowed(a.day, a.hour) && a.night > 0.4;
     if (allowed && !this.fw) { this.fw = this.buildFireworks(); a.ctx.scene.add(this.fw); }
-    else if (!allowed && this.fw) { a.ctx.scene.remove(this.fw); disposeObject(this.fw); this.fw = null; }
+    else if (!allowed && this.fw) {
+      a.ctx.scene.remove(this.fw); disposeObject(this.fw); this.fw = null;
+      for (const bang of this.privateBangs) bang.stop();
+      this.privateBangs.length = 0;
+    }
     if (!this.fw) return;
     this.fwU.uTime.value += dt;
     const h = a.hour, peak = (a.day.m === 12 && h >= 23.85) || (a.day.m === 1 && h < 0.35);

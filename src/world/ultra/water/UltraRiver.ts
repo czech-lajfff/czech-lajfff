@@ -184,7 +184,8 @@ export class UltraRiver {
    */
   private hideLights(scene: THREE.Scene): void {
     this.hidden.length = this.fixed;
-    for (const name of ['night-traffic', 'traffic-lights', 'traffic-car-lights']) {
+    // ohňostroj si odraz kreslí sám (attractions/Fireworks.ts); v zrcadle by byl dvakrát a o dvě volání navíc
+    for (const name of ['night-traffic', 'traffic-lights', 'traffic-car-lights', 'newyear-fireworks', 'newyear-smoke', 'newyear-city']) {
       const o = scene.getObjectByName(name);
       if (o) this.hidden.push(o);
     }

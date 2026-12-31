@@ -1136,6 +1136,14 @@ export class Game implements GameCtx {
     });
     registerTransportMuseum(this.attractions, this.places);
     const { rinks, newYear, fair } = this.attractions;
+    newYear.fx = {
+      // na nízké a v režimu Auto méně jisker
+      density: () => (this.settings.quality === 'low' ? 0.4 : this.settings.autoQuality ? 0.6 : 1),
+      smoke: () => this.settings.quality === 'ultra',
+      reflect: () => this.settings.quality !== 'low',
+      cityDetail: () => !this.settings.autoQuality && (this.settings.quality === 'high' || this.settings.quality === 'ultra'),
+      flash: (v) => { this.sky.flash = this.calmMotion.matches ? 0 : v; },
+    };
     // stejná mez jako v shaderu země (Weather.ts), pod ní se odraz nezapisuje
     const { uWet } = this.city.weather.groundUniforms;
     this.view.reflective = () => uWet.value > 0.001 || rinks.some((rink) => rink.iceVisible);
@@ -3091,6 +3099,7 @@ export class Game implements GameCtx {
       }
       this.updateBeams(dt);
     } else this.attractions.fountain.muffle();
+    this.attractions.newYear.tickShow(this.outdoors);
     if (!idle) {
       this.mall.update(dt);
       this.missions.update(dt, this.time.step);
@@ -4293,7 +4302,7 @@ export class Game implements GameCtx {
       scene: this.scene, camera: this.camera, sky: this.sky, weather: this.city.weather,
       state: () => {
         const p = this.camera.position, ground = this.terrain.heightAt(p.x, p.z), w = this.city.weather;
-        return { hour: this.time.hours, night: this.sky.night, lamps: this.city.lamps.on.value, sunVisible: w.sunVisible, height: p.y - ground, ground, gloom: Math.max(w.p.rain, w.p.cloud ** 3, w.p.fog), rain: w.p.rain, snowfall: w.p.snow, snow: w.snowCover, tunnel: tunnelAhead.value };
+        return { hour: this.time.hours, month: this.time.date.getMonth() + 1, day: this.time.date.getDate(), night: this.sky.night, lamps: this.city.lamps.on.value, sunVisible: w.sunVisible, height: p.y - ground, ground, gloom: Math.max(w.p.rain, w.p.cloud ** 3, w.p.fog), rain: w.p.rain, snowfall: w.p.snow, snow: w.snowCover, tunnel: tunnelAhead.value };
       },
     }), g.ultraOff);
     ultraMode.set(isUltra(s), g.ultraOff);
