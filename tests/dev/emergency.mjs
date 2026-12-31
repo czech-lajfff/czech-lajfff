@@ -15,7 +15,6 @@ import { mkdirSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { launchBrowser, scenarioUrl } from '../lib/browser.mjs';
 import { runInPage, waitForSim } from '../lib/sim-wait.mjs';
-import { withoutRendering } from '../lib/without-rendering.mjs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const shots = arg('shots', 'test-results/emergency');
@@ -81,25 +80,15 @@ const scenario = (x0, z0, minLanes) => runInPage(page, ({ id, x0, z0, minLanes }
   });
 }, { x0, z0, minLanes }, 300_000);
 
-/**
- * Počká na začátek červené (čas semaforů se neposouvá: chodci a tramvaje podle něj přecházejí a jezdí).
- * Bez kreslení: na Mese by čekání na fázi (až celý cyklus) spotřebovalo většinu meze.
- */
-const awaitRed = (sc) => withoutRendering(page, () => runInPage(page, ({ id, sc }) => {
-  window.__pageJob.run(id, async () => {
-    const g = window.game, tr = g.roads.traffic;
-    const st = tr.stops.find((s) => s.edge === sc.stop.edge && s.forward === sc.stop.forward && s.node === sc.stop.node);
-    for (let k = 0; k < 600 && tr.colorOf(st) === 'red'; k++) await g.waitSim(0.1);
-    for (let k = 0; k < 600 && tr.colorOf(st) !== 'red'; k++) await g.waitSim(0.1);
-  });
-}, { sc }, 300_000));
-
-/** kolona na červenou, sanitka za ní; měří průjezd (volat po `awaitRed`) */
+/** kolona na červenou, sanitka za ní; měří průjezd */
 const runPass = (sc, kind) => runInPage(page, ({ id, sc, kind }) => {
   window.__pageJob.run(id, async () => {
     const g = window.game, gr = g.roads.graph, d = gr.d, tr = g.roads.traffic;
     const st = tr.stops.find((s) => s.edge === sc.stop.edge && s.forward === sc.stop.forward && s.node === sc.stop.node);
     const e = st.edge, len = d.edges.len[e], sPos = st.forward ? st.s : len - st.s;
+    // počkat na začátek červené (čas semaforů se neposouvá: chodci a tramvaje podle něj přecházejí a jezdí)
+    for (let k = 0; k < 600 && tr.colorOf(st) === 'red'; k++) await g.waitSim(0.1);
+    for (let k = 0; k < 600 && tr.colorOf(st) !== 'red'; k++) await g.waitSim(0.1);
     // vozovka před stopčárou prázdná, kolona po 4 autech v každém pruhu
     for (let i = tr.cars.length - 1; i >= 0; i--) if (tr.cars[i].edge === e && tr.cars[i].forward === st.forward) tr.cars.splice(i, 1);
     const queue = [];
@@ -187,6 +176,7 @@ const shootAlongside = async (file) => {
   const alongside = await runInPage(page, ({ id }) => {
     window.__pageJob.run(id, async () => {
       const g = window.game, tr = g.roads.traffic;
+      // runPass nejdřív čeká na červenou (až 2 × 60 s simulace).
       const spawnedBy = g.simTime + 120;
       while (!tr.izsCar && g.simTime < spawnedBy) await g.waitSim(0.1);
       const deadline = g.simTime + 15;
@@ -222,7 +212,6 @@ for (const [i, sp] of SPOTS.entries()) {
   if (!sc) { console.log(`${sp.name}: vhodná stopčára nenalezena`); continue; }
   lastSc = sc;
   const kind = ['ambulance', 'fire', 'police'][i];
-  await awaitRed(sc);
   const [r] = await Promise.all([runPass(sc, kind), i === 0 ? shootAlongside('day-rescue-lane.png').then((ok) => console.log(`snímek day-rescue-lane.png: ${ok ? 'ano' : 'IZS u kolony nezachycena'}`)) : Promise.resolve()]);
   if (r.error) { console.log(`${sp.name}: ${r.error}`); failed = true; continue; }
   total.runs++; total.overlaps += r.overlaps; total.izsOverlaps += r.izsOverlaps; total.passed += r.passedOnRed ? 1 : 0;

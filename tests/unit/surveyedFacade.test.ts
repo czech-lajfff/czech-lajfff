@@ -2,12 +2,11 @@ import { readFileSync } from 'node:fs';
 import { Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
-import { containsBody } from '../../src/world/buildingContainment';
-import { buildTileGeometry, markArcades } from '../../src/world/buildingGeometry';
+import { buildTileGeometry } from '../../src/world/buildingGeometry';
 import { drawnDoors } from '../../src/world/doorFronts';
 import { placeHouseNumbers } from '../../src/world/houseNumberLayout';
 import { NIGHT_MODEL_PANE } from '../../src/world/shopRooms';
-import { BLACK_EAGLE, LICHTENSTEIN_ARCADE, LICHTENSTEIN_PALACE } from '../../src/world/surveyedFacade';
+import { BLACK_EAGLE } from '../../src/world/surveyedFacade';
 
 it('U Černého orla má tři výšky oken a dva zapuštěné portály s odpovídajícími vstupy', () => {
   const { buildings, houseNumbers } = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
@@ -87,64 +86,4 @@ it('U Černého orla má tři výšky oken a dva zapuštěné portály s odpoví
     expect(plate.x).toBeLessThan(-1383.5);
   }
   console.info(`U Černého orla ${geometry.index.length / 3} trojúhelníků`);
-});
-
-it('Lichtenštejnský palác má nejvýš 2 500 trojúhelníků i s nízkým dílem', () => {
-  const { buildings, roads } = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
-  const info = [LICHTENSTEIN_PALACE, LICHTENSTEIN_ARCADE].map(id => buildings.find(b => b.id === id)!)
-    .map(rec => ({ rec, base: 41, top: 41 + rec.h, streetHeight: () => 41 }));
-  markArcades(info, roads);
-  // výjimka z meze 2 000 jen pro tento dům, důvod u dat v surveyedFacade.ts
-  expect(buildTileGeometry(info, () => false)!.index.length / 3).toBeLessThanOrEqual(2500);
-});
-
-it('Lichtenštejnský palác má jediný hlavní vstup a všechna tři pole arkády jsou uzavřená', () => {
-  const { buildings, roads } = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
-  const rec = buildings.find(b => b.id === LICHTENSTEIN_PALACE)!;
-  const base = 41;
-  const arcade = buildings.find(b => b.id === LICHTENSTEIN_ARCADE)!;
-  const placed = (building: typeof rec) => ({ rec: building, base, top: base + building.h, streetHeight: () => base });
-  const info = placed(rec), pavilion = placed(arcade);
-  markArcades([info, pavilion], roads);
-  const model = buildTileGeometry([info, pavilion], () => false)!;
-  const entrance = [info, pavilion].flatMap(drawnDoors).filter(({ x, z, nx }) => x > -1375 && z < -42 && z > -114 && nx > 0.9);
-  expect(entrance).toHaveLength(1);
-  expect(entrance[0].z).toBeCloseTo(-67.74, 1);
-
-  const tiers = new Map<number, number[]>();
-  for (let i = 0; i < model.position.length / 3; i++) {
-    const [, row, type] = model.extra.subarray(4 * i, 4 * i + 3);
-    if (type !== NIGHT_MODEL_PANE || model.normal[3 * i] < 0.9) continue;
-    if (!tiers.has(row)) tiers.set(row, []);
-    tiers.get(row)!.push(model.position[3 * i + 1]);
-  }
-  expect([...tiers.keys()].sort()).toEqual([-4, -5, -6]);
-  const height = (row: number) => Math.max(...tiers.get(row)!) - Math.min(...tiers.get(row)!);
-  expect(height(-5)).toBeGreaterThan(height(-6));
-
-  const { x, z, nx, nz } = entrance[0];
-  const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
-  // vrata v jižním poli, obě niky severně od nich
-  for (const along of [0, -3.81, -7.62]) {
-    const px = x - nz * along, pz = z + nx * along;
-    const eye = new Vector3(px + nx, base + 1.65, pz + nz);
-    const ray = new Ray(eye, new Vector3(-nx, 0, -nz));
-    const hits: number[] = [];
-    for (let i = 0; i < model.index.length; i += 3) {
-      a.fromArray(model.position, 3 * model.index[i]);
-      b.fromArray(model.position, 3 * model.index[i + 1]);
-      c.fromArray(model.position, 3 * model.index[i + 2]);
-      if (ray.intersectTriangle(a, b, c, true, hit)) hits.push(eye.distanceTo(hit));
-    }
-    // vrata mají spáru, slepé niky okno těsně před zadní stěnou; nikam se nedá projít dovnitř
-    if (along === 0) expect(Math.min(...hits)).toBeCloseTo(1.212, 3);
-    else {
-      expect(Math.min(...hits)).toBeGreaterThan(1.19);
-      expect(Math.min(...hits)).toBeLessThan(1.221);
-    }
-    const inside = (depth: number) => containsBody({ info: pavilion, bottom: base - 3 },
-      px - nx * depth, pz - nz * depth, base, pavilion.streetHeight);
-    expect(inside(-0.15)).toBe(false);
-    expect(inside(0.50)).toBe(true);
-  }
 });

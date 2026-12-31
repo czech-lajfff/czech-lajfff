@@ -103,12 +103,6 @@ async function checkProgress() {
   check('nová hra: tlačítko Hrát, bez nabídky nové hry', !s0.newOffered, s0.label);
 
   // pěšky na Malostranském náměstí, pak do auta a 2,5 s jízdy; uložení z telefonu ve voze
-  // zaparkovaná auta doplňuje streamParked po jednom až za běhu hry
-  await page.waitForFunction(() => window.game.vehicles.vehicles.some((q) => q.kind === 'car'), null, { timeout: 30000 * T })
-    .catch(async (cause) => {
-      const state = await ev(() => { const v = window.game.vehicles; return { vehicles: v.vehicles.length, parkSpots: v.parkSpots.length }; });
-      throw new Error(`Zaparkované auto se neobjevilo: ${JSON.stringify(state)}`, { cause });
-    });
   await ev(() => {
     const g = window.game, v = g.vehicles.vehicles.find((q) => q.kind === 'car');
     g.economy.money = 4321;

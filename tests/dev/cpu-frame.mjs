@@ -30,14 +30,11 @@ if (args('blocks').length && (dists.length !== 2 || flag('layers') || flag('prof
 if (args('blocks').length && engine === 'chromium') throw new Error('--blocks umí jen Firefox, v Chromiu měř střídavými běhy (--runs)');
 if (engine !== 'chromium' && (flag('profile') || flag('alloc'))) throw new Error('--profile a --alloc umí jen Chromium');
 
-// [lat, lon, natočení, výška letadla, cíl přesunu, rychlost přesunu m/s (20)]
+// [lat, lon, natočení, výška letadla, cíl jízdy]
 const PLACES = {
   old: [50.08745, 14.42095, Math.PI / 2], bridge: [50.08648, 14.41135, -Math.PI / 2], mala: [50.0883, 14.4043, -1],
   wenc: [50.08105, 14.42795, Math.PI * 0.8], manes: [50.08933, 14.41343, -1.86], letna: [50.0955, 14.4165, 0], petrin: [50.0835, 14.3985, 1.2],
   drive: [50.0905, 14.4365, 0, 0, [50.0745, 14.4035]],
-  // chůze centrem: Staroměstské náměstí, Václavské náměstí, nábřeží u Národního divadla
-  walkOld: [50.0875, 14.421, 0, 0, [50.0869, 14.4232], 1.5], walkWenc: [50.0815, 14.4272, 0, 0, [50.0800, 14.4293], 1.5],
-  walkQuay: [50.0826, 14.4133, 0, 0, [50.0801, 14.4138], 1.5],
   air150: [50.0975, 14.42, 0, 150], air250: [50.0975, 14.42, 0, 250], air600: [50.0975, 14.42, 0, 600],
 };
 const places = arg('at', 'old,wenc,drive,air150').split(',');
@@ -188,9 +185,9 @@ async function openPage(browser, base) {
 }
 
 async function place(page, name) {
-  const [lat, lon, yaw, alt, to, speed = 20] = PLACES[name];
+  const [lat, lon, yaw, alt, to] = PLACES[name];
   const [x, z] = toLocal(lat, lon), end = to ? toLocal(...to) : null;
-  await page.evaluate(({ x, z, yaw, alt, end, hour, speed }) => {
+  await page.evaluate(({ x, z, yaw, alt, end, hour }) => {
     const g = window.game;
     if (g.vehicles.current) { const v = g.vehicles.current; v.airborne = false; v.speed = 0; v.vel?.set(0, 0, 0); g.vehicles.tryExit(); }
     window.__seed(12345);
@@ -207,11 +204,11 @@ async function place(page, name) {
     window.__move = () => {
       n++;
       if (end) {
-        const k = Math.min(1, n * (speed / 60) / len), px = x + (end[0] - x) * k, pz = z + (end[1] - z) * k;
+        const k = Math.min(1, n * (20 / 60) / len), px = x + (end[0] - x) * k, pz = z + (end[1] - z) * k;
         g.player.pos.set(px, g.collision.groundAt(px, pz).y, pz); g.rig.yaw = yaw1;
       } else if (!alt) g.rig.yaw = yaw + n * Math.PI * 2 / 600; // otočka dokola za 10 s
     };
-  }, { x, z, yaw, alt: alt ?? 0, end, hour, speed });
+  }, { x, z, yaw, alt: alt ?? 0, end, hour });
   if (!alt) await page.waitForFunction(() => { const g = window.game; return g.world.isAreaLoaded(g.player.pos.x, g.player.pos.z, 600); }, null, { timeout: 60_000 * T }).catch(() => console.log(`  ${name}: okolí se nenačetlo celé`));
   if (!alt) await page.waitForTimeout(6000); // dostavba okolí, postavy a modely Ultra
 }

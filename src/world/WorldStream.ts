@@ -30,7 +30,6 @@ import type { RoadGeo } from '../roads/roadGeometry';
 import type { RiverData } from './river';
 import { TileRetry, RestartLimit, retryDelay } from './tileRetry';
 import { fetchIdleBytes } from '../data/idleFetch';
-import { placeQuayRecycling } from './quayStreet';
 import { clearRailway, separateBenches } from '../city/furnitureFoot';
 import type { TramClearance } from '../transit/tramClearance';
 import type { CrowdSpot } from '../city/crowdPlaces';
@@ -618,7 +617,6 @@ export class WorldStream {
 
   private install(tile: LoadedTile): void {
     if (tile.tx === 11 && tile.tz === 5 && tile.data.furn) placeStationShelter(tile.data.furn);
-    if (tile.tx === -2 && tile.tz === 2 && tile.data.furn) placeQuayRecycling(tile.data.furn);
     this.tiles.set(tile.key, tile);
     this.version++;
     this.stats.loaded++;

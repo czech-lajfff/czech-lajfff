@@ -1,4 +1,3 @@
-import { curveBridgeRail } from '../roads/trackCurve';
 import { bubnyDepth, bubnyPiers, bubnyProfile, bubnyRails } from './bubnyViaduct';
 import { trojaStopDistance } from '../roads/trojaGround';
 import { applyDeckProfile, profiledAxis } from './deckProfiles';
@@ -764,7 +763,7 @@ export class Bridges {
       const model = items.find((it) => it.id === like);
       if (model) items.push({ ...model, id, p });
     }
-    for (const r of world.bridgeRails) if (r.bridge && (r.t === 'tram' || r.t === 'rail')) items.push({ id: r.id, p: curveBridgeRail(r).p, w: 3.5, rail: true, tram: r.t === 'tram' });
+    for (const r of world.bridgeRails) if (r.bridge && (r.t === 'tram' || r.t === 'rail')) items.push({ id: r.id, p: r.p, w: 3.5, rail: true, tram: r.t === 'tram' });
     const profiledUnderdecks = ['Jiráskův most', 'Štefánikův most'].flatMap((name) => {
       const profile = bridgeUnderdeckProfile(name);
       const axis = profile && profileAxis(items, name, terrain, profile.deckWidth ?? 14);
@@ -1745,8 +1744,7 @@ export class Bridges {
             // výchozí šířka 6,5 m z OSM by u obou směrů zakryla chodníky.
             const profile = (x: number, z: number) => onShared.height(onShared.station(x, z));
             if (it.road && onShared.name === MANES) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false, profile, overlap: 0 });
-            // Kolejnice leží vedle osy, v oblouku by mezi díly bez přesahu zůstala na vnější straně mezera do 7 cm.
-            if (it.tram) lanes.push({ seg, tram: true, profile, overlap: 0.05 });
+            if (it.tram) lanes.push({ seg, tram: true, profile, overlap: 0 });
             continue;
           }
           if (it.road && !onShared.historic) lanes.push({ seg: { ...seg, hw: it.road / 2 }, tram: false });

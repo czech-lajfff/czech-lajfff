@@ -608,12 +608,6 @@ export class Collision {
       const near = this.bridges.charlesApproachDeckAt?.(x + EDGE_PROBE[k][0], z + EDGE_PROBE[k][1]);
       if (near != null && near > y) y = near;
     }
-    // Nad vyříznutým terénem stojí mobiliář na koruně, stejně jako po ní chodí postavy.
-    if (this.sunkenCrown?.(x, z) && this.terrain.quayAt(x, z) < 0 && y === this.streetTerrain(x, z)) {
-      // koruna smí být i nad neviditelným terénem, jinak by do ní paty byly zapuštěné
-      const crown = this.crownAt?.(x, z, Infinity);
-      if (crown !== undefined) return crown;
-    }
     return y;
   }
 

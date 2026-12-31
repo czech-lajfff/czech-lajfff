@@ -52,7 +52,6 @@ describe('vlastnictví adresy před prvním připojením (#1216)', () => {
       for (const path of ['tools/cloudflare-deploy.mjs', 'tools/cloudflare-package.mjs', 'tools/cloudflare-release.mjs', 'tools/lib/security-headers.mjs', 'deploy/cloudflare/simulace/wrangler.jsonc']) put(path, readFileSync(path, 'utf8'));
       put('hotovo/web/soubory/index.html', 'web');
       put('hotovo/simulace/soubory/soubory.json', JSON.stringify({ previous: null }));
-      put('hotovo/simulace/soubory/index.html', '<script type="module" src="./assets/index-aaaaaaaa.js"></script>');
       put('wrangler.mjs', `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(root, 'nahrano'))}, ''); process.exit(1);`);
       put('sit.mjs', `let asked = 0;
         globalThis.fetch = async (url) => {
@@ -106,34 +105,21 @@ describe('šíření nové verze po síti Cloudflare', () => {
    * nova | stara | csp (nový commit, stará CSP) | vypadek. `checks` jsou výpisy kontroly, prošla jen s OK. `slow` je
    * doba odpovědi v sekundách.
    */
-  function deploy(worker, answers, checks, slow = 0, missingModule = false, repeating = false) {
+  function deploy(worker, answers, checks, slow = 0) {
     const root = mkdtempSync(join(tmpdir(), 'nasazeni-sireni-'));
     const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
     const lines = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8').split('\n').filter(Boolean) : []);
     try {
       for (const path of ['tools/cloudflare-deploy.mjs', 'tools/cloudflare-package.mjs', 'tools/cloudflare-release.mjs', 'tools/lib/security-headers.mjs', 'deploy/Caddyfile', `deploy/cloudflare/${worker}/wrangler.jsonc`]) put(path, readFileSync(path, 'utf8'));
       put('hotovo/web/soubory/index.html', 'web');
-      const nextEntry = 'assets/index-bbbbbbbb.js';
-      const oldEntry = repeating ? nextEntry : 'assets/index-aaaaaaaa.js';
-      const liveCommit = repeating ? NEW : OLD;
-      const liveHash = (repeating ? 'b' : 'a').repeat(64);
-      const oldHtml = `<script type="module" src="./${oldEntry}"></script>`;
-      put('hotovo/simulace/priprava/_headers', "  Content-Security-Policy: default-src 'none'\n");
-      put('hotovo/simulace/priprava/index.html', oldHtml);
-      put('hotovo/simulace/priprava/soubory.json', JSON.stringify({ commit: liveCommit, files: { [oldEntry]: liveHash } }));
-      put('hotovo/simulace/priprava/version.json', JSON.stringify({ commit: liveCommit }));
-      put('hotovo/simulace/soubory/_headers', 'headers B');
-      const newHtml = `<script type="module" src="./${nextEntry}"></script>`;
-      put('hotovo/simulace/soubory/index.html', newHtml);
-      put('hotovo/simulace/soubory/soubory.json', JSON.stringify({ commit: NEW, previous: liveCommit, files: { [nextEntry]: 'b'.repeat(64) } }));
-      put('hotovo/simulace/soubory/version.json', JSON.stringify({ commit: NEW }));
-      put('wrangler.mjs', `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(join(root, 'nahrano'))}, 'x');`);
+      put('hotovo/simulace/soubory/soubory.json', JSON.stringify({ previous: OLD }));
+      put('wrangler.mjs', `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(root, 'nahrano'))}, '');`);
       put('tools/check-deploy.mjs', `import { appendFileSync, readFileSync } from 'node:fs';
         const log = ${JSON.stringify(join(root, 'kontroly'))}, list = ${JSON.stringify(checks)};
         appendFileSync(log, 'x\\n');
         const text = list[Math.min(readFileSync(log, 'utf8').trim().split('\\n').length, list.length) - 1];
         console.log(text); process.exitCode = text === ${JSON.stringify(OK)} ? 0 : 1;`);
-      put('sit.mjs', `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+      put('sit.mjs', `import { appendFileSync, existsSync } from 'node:fs';
         import { analyticsHeaders, webHeaders } from './tools/cloudflare-package.mjs';
         import { securityHeaders } from './tools/lib/security-headers.mjs';
         const start = Date.now(), web = ${worker === 'web'}, answers = ${JSON.stringify(answers)}, csp = (web ? webHeaders(securityHeaders()) : analyticsHeaders(securityHeaders()))['Content-Security-Policy'];
@@ -141,31 +127,26 @@ describe('šíření nové verze po síti Cloudflare', () => {
         Date.now = () => time;
         globalThis.setTimeout = (done, ms) => { time += ms; setImmediate(done); };
         process.on('exit', () => console.log('cekalo ' + Math.round((time - start) / 1000)));
-        const counter = ${JSON.stringify(join(root, 'nahrano'))};
-        const uploads = () => existsSync(counter) ? readFileSync(counter, 'utf8').length : 0;
-        const prepared = () => !web && !${repeating} && uploads() === 1;
-        const uploaded = () => uploads() > (web || ${repeating} ? 0 : 1);
+        const uploaded = () => existsSync(${JSON.stringify(join(root, 'nahrano'))});
         globalThis.fetch = async (url, init = {}) => {
-          url = String(url);
-          if (url.endsWith('/${nextEntry}')) return new Response(null, { status: (prepared() && !${missingModule}) || uploaded() ? 200 : 404 });
           const ok = (result) => new Response(JSON.stringify({ success: true, result }));
           if (url.includes('/workers/domains')) return ok([{ hostname: web ? 'czech-lajfff.rhiz3k.dev' : 'app.czech-lajfff.rhiz3k.dev', service: web ? 'czech-lajfff' : 'app-czech-lajfff' }]);
           if (url.includes('/subdomain')) return ok({ enabled: false, previews_enabled: false });
           if (url.includes('/deployments')) {
             if (init.method === 'POST') appendFileSync(${JSON.stringify(join(root, 'navrat'))}, JSON.parse(init.body).versions[0].version_id + '\\n');
-            return ok({ deployments: [{ versions: [{ version_id: uploaded() ? 'nova' : prepared() ? 'priprava' : 'puvodni', percentage: 100 }] }] });
+            return ok({ deployments: [{ versions: [{ version_id: uploaded() ? 'nova' : 'puvodni', percentage: 100 }] }] });
           }
           const isVersion = url.endsWith('/version.json');
           const now = uploaded() ? answers[Math.min(isVersion ? version++ : home++, answers.length - 1)] : 'stara';
           if (uploaded() && isVersion) time += ${slow * 1000};
           if (now === 'vypadek') throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
-          if (isVersion) return new Response(JSON.stringify({ commit: now === 'stara' ? '${liveCommit}' : '${NEW}' }));
-          return new Response(now === 'stara' ? ${JSON.stringify(oldHtml)} : ${JSON.stringify(newHtml)}, { headers: { 'content-security-policy': now === 'nova' ? csp : "default-src 'none'" } });
+          if (isVersion) return new Response(JSON.stringify({ commit: now === 'stara' ? '${OLD}' : '${NEW}' }));
+          return new Response('<html>', { headers: { 'content-security-policy': now === 'nova' ? csp : "default-src 'none'" } });
         };`);
       const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', pathToFileURL(join(root, 'sit.mjs')).href, join(root, 'tools/cloudflare-deploy.mjs'), worker, join(root, 'hotovo'), NEW], {
         encoding: 'utf8', env: { CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'x', WRANGLER: join(root, 'wrangler.mjs') },
       });
-      return { status, stdout, stderr, checks: lines('kontroly').length, uploads: lines('nahrano').join('').length, back: lines('navrat'), waited: Number(/cekalo (\d+)/.exec(stdout)?.[1]) };
+      return { status, stdout, stderr, checks: lines('kontroly').length, back: lines('navrat'), waited: Number(/cekalo (\d+)/.exec(stdout)?.[1]) };
     } finally { rmSync(root, { recursive: true, force: true }); }
   }
 
@@ -179,58 +160,39 @@ describe('šíření nové verze po síti Cloudflare', () => {
     it(`${worker}: trvale stará verze nebo stará CSP vede po třech minutách k návratu`, () => {
       for (const answer of ['stara', 'csp']) {
         const run = deploy(worker, [answer], [OK]);
-        expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 0, back: [worker === 'simulace' ? 'priprava' : 'puvodni'] });
-        const budget = worker === 'simulace' ? 240 : 180;
-        expect(run.waited).toBeGreaterThan(budget - 10);
-        expect(run.waited).toBeLessThanOrEqual(budget + 1);
+        expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 0, back: ['puvodni'] });
+        expect(run.waited).toBeGreaterThan(170);
+        expect(run.waited).toBeLessThanOrEqual(181);
       }
     });
 
     it(`${worker}: skutečná chyba hlavičky vrátí předchozí verzi hned po první kontrole`, () => {
       const run = deploy(worker, ['nova'], ['CHYBA hlavička Permissions-Policy (null)\nNeprošlo kontrol: 1', OK]);
-      expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 1, back: [worker === 'simulace' ? 'priprava' : 'puvodni'] });
+      expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 1, back: ['puvodni'] });
     });
   }
-
-  it('zopakování po selhání webu využije již nasazenou simulaci stejného commitu', () => {
-    const simulation = deploy('simulace', ['nova'], [OK]);
-    const web = deploy('web', ['nova'], ['CHYBA hlavička Permissions-Policy (null)\nNeprošlo kontrol: 1']);
-    expect(simulation).toMatchObject({ status: 0, uploads: 2 });
-    expect(web).toMatchObject({ status: 1, uploads: 1, back: ['puvodni'] });
-    const retry = deploy('simulace', ['nova'], [OK], 0, false, true);
-    expect(retry, retry.stdout + retry.stderr).toMatchObject({ status: 0, uploads: 1, checks: 1, back: [] });
-    expect(retry.stdout).not.toContain('Fáze A');
-    expect(deploy('web', ['nova'], [OK])).toMatchObject({ status: 0, uploads: 1 });
-  });
-
-  it('při trvale chybějícím modulu neaktivuje B a obnoví původní verzi', () => {
-    const run = deploy('simulace', ['nova'], [OK], 0, true);
-    expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 0, back: ['puvodni'] });
-    expect(run.stdout).toContain('stav 404');
-    expect(run.stdout).not.toContain('Fáze B');
-  });
 
   it('když kontrola zastihne ještě starou verzi, čeká se dál; opakovaně nejvýš do stropu', () => {
     const stale = `CHYBA hlavička Content-Security-Policy (x)\nCHYBA běží očekávaný commit (${OLD})\nNeprošlo kontrol: 2`;
     const run = deploy('simulace', ['nova'], [stale, OK]);
     expect(run, run.stdout + run.stderr).toMatchObject({ status: 0, checks: 2, back: [] });
     const never = deploy('simulace', ['nova'], [stale]);
-    expect(never, never.stdout + never.stderr).toMatchObject({ status: 1, back: ['priprava'] });
-    expect(never.waited).toBeLessThanOrEqual(241);
+    expect(never, never.stdout + never.stderr).toMatchObject({ status: 1, back: ['puvodni'] });
+    expect(never.waited).toBeLessThanOrEqual(181);
   });
 
   it('skutečnou chybu nezakryje stará odpověď ve stejné kontrole ani nedokončená kontrola', () => {
     const stale = 'CHYBA hlavička Content-Security-Policy (x)';
     for (const text of [`${stale}\nCHYBA hlavička Permissions-Policy (null)\nNeprošlo kontrol: 2`, stale, 'pád kontroly']) {
       const run = deploy('simulace', ['nova'], [text, OK]);
-      expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 1, back: ['priprava'] });
+      expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 1, back: ['puvodni'] });
     }
   });
 
   it('úspěch po konci lhůty neplatí ani s pomalými odpověďmi', () => {
     const run = deploy('simulace', ['stara', 'nova'], [OK], 14);
-    expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 0, back: ['priprava'] });
-    expect(run.waited).toBeLessThan(255);
+    expect(run, run.stdout + run.stderr).toMatchObject({ status: 1, checks: 0, back: ['puvodni'] });
+    expect(run.waited).toBeLessThan(195);
   });
 });
 
@@ -263,16 +225,13 @@ describe('web pro Cloudflare', () => {
       for (const [path, text] of Object.entries(good)) put(`web/${path}`, text);
       put('site.mjs', `
         import { readFileSync } from 'node:fs';
-        globalThis.fetch = async url => new Response(readFileSync(process.env.TEST_SITE + (url.pathname === '/' ? '/index.html' : url.pathname)), {
-          headers: { 'content-security-policy': "default-src 'none'" }
-        });
+        globalThis.fetch = async url => new Response(readFileSync(process.env.TEST_SITE + url.pathname));
       `);
       let previous = '';
       for (const id of 'abcd') {
         put(`${id}/version.json`, JSON.stringify({ commit: id.repeat(40), version: id }));
         put(`${id}/${tile(id)}`, id);
         put(`${id}/${chunk(id)}`, id);
-        put(`${id}/index.html`, `<script type="module" src="./${chunk(id)}"></script>`);
         const out = join(root, 'out-' + id);
         const run = spawnSync(process.execPath, ['--import', join(root, 'site.mjs'), 'tools/cloudflare-package.mjs',
           join(root, id), join(root, 'web'), out, ...(previous ? ['--live=https://a.test'] : [])],
@@ -283,29 +242,7 @@ describe('web pro Cloudflare', () => {
         const ids = 'abcd'.slice(0, 'abcd'.indexOf(id)).slice(-8).split('').reverse();
         expect(manifest.previous).toBe(ids[0]?.repeat(40) ?? null);
         expect(manifest.history.map(entry => entry.commit)).toEqual(ids.map(key => key.repeat(40)));
-        if (ids.length) {
-          const stage = join(out, 'simulace/priprava');
-          expect(readFileSync(join(stage, 'index.html'), 'utf8')).toContain(chunk(ids[0]));
-          expect(JSON.parse(readFileSync(join(stage, 'version.json'), 'utf8')).commit).toBe(ids[0].repeat(40));
-          const staged = JSON.parse(readFileSync(join(stage, 'soubory.json'), 'utf8'));
-          expect(staged.commit).toBe(ids[0].repeat(40));
-          expect(staged.history[0].commit).toBe(id.repeat(40));
-          expect(readFileSync(join(stage, '_headers'), 'utf8')).toContain("Content-Security-Policy: default-src 'none'");
-        }
         expect(Object.keys(manifest.files).sort()).toEqual([chunk(id), tile(id)]);
-        if (id === 'a' || id === 'b') {
-          const rerun = join(root, 'rerun-' + id);
-          const again = spawnSync(process.execPath, ['--import', join(root, 'site.mjs'), 'tools/cloudflare-package.mjs',
-            join(root, id), join(root, 'web'), rerun, '--live=https://a.test'],
-          { encoding: 'utf8', env: { ...process.env, TEST_SITE: previous } });
-          expect(again.status, again.stderr).toBe(0);
-          const stage = join(rerun, 'simulace/priprava');
-          const staged = JSON.parse(readFileSync(join(stage, 'soubory.json'), 'utf8'));
-          expect(staged.commit).toBe(manifest.commit);
-          expect(staged.files).toEqual(manifest.files);
-          expect(staged.history).toEqual(manifest.history);
-          expect(readFileSync(join(stage, 'index.html'), 'utf8')).toContain(chunk(id));
-        }
         const headers = readFileSync(join(previous, '_headers'), 'utf8');
         for (const key of 'abcd') {
           const included = key === id || ids.includes(key);
@@ -361,9 +298,9 @@ describe('neměnné soubory běžící verze', () => {
 
   it('stáhne jen to, co nová verze nemá', async () => {
     const get = site({ 'soubory.json': manifest({ [path]: hash }), [path]: data });
-    expect(await fetchLive(base, dir, current, 3, get)).toEqual({ commit, files: { [path]: hash }, count: 1, history: [{ commit, files: { [path]: hash } }] });
+    expect(await fetchLive(base, dir, current, 3, get)).toEqual({ commit, count: 1, history: [{ commit, files: { [path]: hash } }] });
     expect(readFileSync(join(dir, path), 'utf8')).toBe(data);
-    expect(await fetchLive(base, dir, { ...current, files: { [path]: hash } }, 4, get)).toEqual({ commit, files: { [path]: hash }, count: 0, history: [{ commit, files: { [path]: hash } }] });
+    expect(await fetchLive(base, dir, { ...current, files: { [path]: hash } }, 4, get)).toEqual({ commit, count: 0, history: [{ commit, files: { [path]: hash } }] });
   });
 
   const a = { commit: 'a'.repeat(40), files: { 'assets/old-aaaaaaaa.js': hash, [path]: hash } };
@@ -416,7 +353,7 @@ describe('neměnné soubory běžící verze', () => {
     const get = vi.fn(site({ 'soubory.json': JSON.stringify(second), [path]: data,
       'assets/late-bbbbbbbb.js': data, 'assets/old-aaaaaaaa.js': data }));
     const third = await fetchLive(base, dir, c, 4, get);
-    expect(third).toEqual({ commit: b.commit, files: b.files, count: 3, history: [b, a] });
+    expect(third).toEqual({ commit: b.commit, count: 3, history: [b, a] });
     expect(get).toHaveBeenCalledTimes(4); // seznam a tři soubory včetně jediné kopie roads.bin
     const fourth = planHistory(current, { ...c, history: third.history }, 3);
     expect(fourth.history).toEqual([c, b, a]);

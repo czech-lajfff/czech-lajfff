@@ -16,7 +16,6 @@ import { RICHTER_PORTICO } from '../../src/world/richterPortico';
 import { THEATRE } from '../../src/world/vinohradyPlan';
 import { SCHIER_PORTAL } from '../../src/world/schierPortal';
 import { MORZIN } from '../../src/world/morzinPalace';
-import { LICHTENSTEIN_ARCADE } from '../../src/world/surveyedFacade';
 import { publishedHeights, raise } from '../lib/roof-heights';
 
 const topOf = (position: ArrayLike<number>) => { let y = -Infinity; for (let i = 1; i < position.length; i += 3) y = Math.max(y, position[i]); return y; };
@@ -99,9 +98,7 @@ describe('výšky a sklon střech v celém městě', () => {
   // Arcibiskupský palác: nad výšku z OSM sahají svislé boky ozdob a štítu průčelí. Střecha se nemění.
   // Toskánský palác: výběr podle výšky OSM zachytí 24 trojúhelníků dříků u obou portálů
   // (89,45°). Sklon každé plochy střechy měříme přímo na pochozí geometrii.
-  // Nízký díl Lichtenštejnského paláce: nad výšku z OSM sahají svislé balustry zábradlí
-  // balkonu. Díl má plochou střechu.
-  const skipGenericSlope = new Set([LICHTENSTEIN_ARCADE, TUSCAN, ARCHBISHOP, THEATRE, PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
+  const skipGenericSlope = new Set([TUSCAN, ARCHBISHOP, THEATRE, PETRIN_CHURCH, PRACHARNA, BURGRAVE, INSURANCE_PORTAL, SCHIER_PORTAL, ...RICHTER_PORTICO,
     PORTICO, ...LADIES_TERRACES.map(([, , id]) => id)]);
   it('Toskánský palác má nad oběma portály střechu bez strmých ploch', () => {
     const rec = groups[group(TUSCAN)].find(r => r.id === TUSCAN)!;

@@ -663,9 +663,6 @@ async function restoreCheckpoint() {
   await ev(seconds => { window.game.time.seconds = seconds; }, checkpoint.seconds);
   opening = checkpoint.opening;
   await hookNotes();
-  // první snímky po obnovení Mesa teprve připravuje a trvají i desítky sekund; mez settle má platit až pro běžící hru
-  const restored = await ev(() => window.game.simTime);
-  await page.waitForFunction((from) => window.game.simTime >= from + 0.15, restored, { timeout: 60000 * T });
   await settle(0.5);
   log(`příprava úseku ${section}: ${Math.round(performance.now() - started)} ms`);
 }

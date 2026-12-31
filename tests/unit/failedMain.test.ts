@@ -36,7 +36,7 @@ it.each([
   const history = { replaceState: (_state: unknown, _title: string, url: string) => { location.href = url; } };
   const listener = vi.fn();
   const localStorage = { getItem: () => JSON.stringify({ language: saved }) };
-  for (const code of scripts) runInNewContext(code, { document, window: { addEventListener: listener }, location, history, navigator: { language }, localStorage, URL, URLSearchParams, Event, clearTimeout });
+  for (const code of scripts) runInNewContext(code, { document, window: { addEventListener: listener }, location, history, navigator: { language }, localStorage, URL, URLSearchParams, Event });
   expect(sub.textContent).toBe(initial['ui.tagline']);
   expect(label.textContent).toBe(initial['ui.loading']);
   for (const c of credits) expect(c.replaceChildren).toHaveBeenCalledWith(initial[c.dataset.i18nHtml]);
@@ -71,43 +71,4 @@ it.each(['json', 'render'])('chyba úvodního překladu (%s) nehlásí selhání
   expect(() => listener()).not.toThrow();
   expect(broken).toHaveBeenCalledTimes(fault === 'render' ? 1 : 0);
   expect(retry.classList.remove).not.toHaveBeenCalled();
-});
-
-it('obnoví stránku nejvýš jednou a po startu chybu ignoruje', () => {
-  const script = readFileSync('index.html', 'utf8').match(/<script>([\s\S]*?)<\/script>/i)![1];
-  const storage = new Map<string, string>();
-  const sessionStorage = {
-    getItem: (key: string) => storage.get(key),
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
-  };
-  const page = () => {
-    const document = new EventTarget();
-    const window = new EventTarget();
-    const setTimeout = vi.fn();
-    const reload = vi.fn();
-    runInNewContext(script, {
-      document: Object.assign(document, { getElementById: () => null, readyState: 'loading' }),
-      window, sessionStorage, setTimeout, clearTimeout,
-      location: { origin: 'https://example.org', reload },
-    });
-    const target = { tagName: 'SCRIPT', type: 'module', src: 'https://example.org/assets/index.js' };
-    const fail = () => window.dispatchEvent(Object.defineProperty(new Event('error'), 'target', { value: target }));
-    return { document, fail, setTimeout, reload };
-  };
-  const first = page();
-  first.fail();
-  first.fail();
-  expect(first.setTimeout).toHaveBeenCalledWith(expect.any(Function), 3000);
-  expect(first.setTimeout).toHaveBeenCalledOnce();
-  first.setTimeout.mock.calls[0][0]();
-  expect(first.reload).toHaveBeenCalledOnce();
-  const second = page();
-  second.fail();
-  expect(second.setTimeout).not.toHaveBeenCalled();
-  const running = page();
-  running.document.dispatchEvent(new Event('simulation-entry-started'));
-  running.fail();
-  expect(running.setTimeout).not.toHaveBeenCalled();
-  expect(storage.size).toBe(0);
 });

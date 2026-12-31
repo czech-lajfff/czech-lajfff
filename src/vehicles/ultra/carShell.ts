@@ -266,9 +266,8 @@ export function carShell(spec: CarSpec, detail: ShellDetail = DETAIL.near, open 
   const pillar = van ? 0.24 : 0.19; // u dodávky sklo ovine roh, užší sloupek nezakryje řidiči křižovatku
   const zf = (y: number) => at(zW, zT, y) - pillar;
   const zr = (y: number) => at(zRb, zRt, y) + (sedan ? 0.2 : 0.15);
-  const zB = spec.cockpit.seatZ - (spec.body === 'coupe' ? 0.52 : 0.3);
-  // okno a dveře dodávky sahají za posádku; dřív končily 10 cm před sedadly a z boku nebyl nikdo vidět
-  const zCab = zB - 0.06;
+  const zCab = zW - 1.05;
+  const zB = van ? zCab + 0.06 : spec.cockpit.seatZ - (spec.body === 'coupe' ? 0.52 : 0.3);
   const zDoor = ax - Ra - 0.09;
   const wide = van ? roof - 0.38 : Infinity, yTop = Math.min(y1, wide);
   const opening = van

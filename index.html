@@ -7,14 +7,6 @@
     <script>
       (function () {
         var failed = false;
-        var started = false;
-        var reloadTimer;
-        var reloadKey = 'prague-life-entry-reload';
-        document.addEventListener('simulation-entry-started', function () {
-          started = true;
-          clearTimeout(reloadTimer);
-          try { sessionStorage.removeItem(reloadKey); } catch (e) { /* úložiště může být zakázané */ }
-        }, { once: true });
         function show() {
           var text = document.getElementById('loading-text');
           var retry = document.getElementById('retry-btn');
@@ -37,7 +29,7 @@
           function render() {
             function t(key) { return messages[lang][key]; }
             document.documentElement.lang = lang;
-            text.textContent = t(reloadTimer !== undefined ? 'ui.load.moduleReload' : failed ? 'ui.load.moduleFailed' : 'ui.loading');
+            text.textContent = t(failed ? 'ui.load.moduleFailed' : 'ui.loading');
             retry.textContent = t('ui.load.retry');
             document.querySelector('#loading .sub').textContent = t('ui.tagline');
             document.querySelectorAll('#loading [data-i18n-html]').forEach(function (el) {
@@ -65,7 +57,7 @@
           if (start) start.classList.add('hidden');
           retry.disabled = false;
           retry.classList.remove('hidden');
-          retry.onclick = function () { clearTimeout(reloadTimer); location.reload(); };
+          retry.onclick = function () { location.reload(); };
           if (document.activeElement === document.body) retry.focus();
           return true;
         }
@@ -74,14 +66,8 @@
           try { show(); } catch (e) { /* Ponech statický úvod. Hlavní modul má vlastní překlady. */ }
         }, { once: true });
         function fail() {
-          if (failed || started) return;
+          if (failed) return;
           failed = true;
-          try {
-            if (!sessionStorage.getItem(reloadKey)) {
-              sessionStorage.setItem(reloadKey, '1');
-              reloadTimer = setTimeout(function () { location.reload(); }, 3000);
-            }
-          } catch (e) { /* bez pojistky nabídni jen ruční obnovení */ }
           if (!show() && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
         }
         window.addEventListener('error', function (event) {

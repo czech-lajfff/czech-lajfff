@@ -104,8 +104,6 @@ const PATHS = {
   undo: 'M8.5 4.5 4 9l4.5 4.5M4 9h10.2a5.3 5.3 0 0 1 0 10.6H10',
   redo: 'M15.5 4.5 20 9l-4.5 4.5M20 9H9.8a5.3 5.3 0 0 0 0 10.6H14',
   // otočení postavy: oběh kolem svislé osy, ať se neplete se zpět a znovu
-  // ukazatel dalšího kroku ve Výletu
-  next: 'M4.5 12h14.5M13 6l6 6-6 6',
   turnLeft: 'M4 12a8 8 0 1 0 8-8c-2.3 0-4.4.9-6 2.4l-2 2M4 3.5v5h5',
   turnRight: 'M20 12a8 8 0 1 1-8-8c2.3 0 4.4.9 6 2.4l2 2M20 3.5v5h-5',
 } as const;
@@ -124,7 +122,7 @@ const EMOJI: Record<string, IconName> = {
   '🏠': 'home', '🗂': 'folder', '🚒': 'flame', '🔥': 'flame', '🔔': 'bell', '🛎': 'bell', '🚘': 'car', '🚗': 'car', '🚕': 'taxi', '🚖': 'taxi',
   '🛻': 'truck', '🚚': 'truck', '🚋': 'tram', '🚊': 'tram', '🚌': 'bus', '🚎': 'bus', '🚆': 'train', '🚉': 'train', '🚇': 'train',
   '🚠': 'cable', '🚡': 'cable', '⛴': 'ferry', '🚤': 'boat', '🛶': 'boat', '⛵': 'boat', '🚲': 'bike', '🛹': 'skateboard', '✈': 'plane',
-  '🚁': 'drone', '🏀': 'ball', '🏁': 'flag', '🎄': 'tree', '💂': 'guard', '⛲': 'fountain', '✅': 'check', '⬜': 'box', '👉': 'next', '📍': 'pin', '🛏': 'bed',
+  '🚁': 'drone', '🏀': 'ball', '🏁': 'flag', '🎄': 'tree', '💂': 'guard', '⛲': 'fountain', '✅': 'check', '⬜': 'box', '📍': 'pin', '🛏': 'bed',
 };
 const VS = /\uFE0F/g;
 const PICTO = /\p{Extended_Pictographic}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*|⌘/gu;

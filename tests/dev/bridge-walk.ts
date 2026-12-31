@@ -1,6 +1,5 @@
 // npx vite-node tests/dev/bridge-walk.ts [--compare | --falls]
-// --falls měří pokles od poslední opory po dopad, startuje na streetAt. Místa, kam se z vozovky ani z mostu
-// chůzí nedá dojít (sonda tam postavu jen postavila), vypíše jako NEDOSAŽITELNÉ a mezi pády je nepočítá.
+// --falls měří pokles od poslední opory po dopad, startuje na streetAt.
 // Bez přepínače vypíše všechny vadné směry. --compare selže při nové nebo horší události i při chybějícím známém úseku.
 // bridge-walk-known.json obsahuje [OSM ID, směr, začátek v metrech, konec v metrech, události] z 7fc1dc4607.
 import { readFileSync } from 'node:fs';
@@ -24,7 +23,6 @@ import { palackehoPedestrianPaths } from '../../src/world/palackehoWalks';
 import { charlesPedestrianPaths } from '../../src/world/charlesTerracePaths';
 import { compareEvents, type KnownWalk } from '../lib/bridgeWalkEvents';
 import { walker, walk, type WalkPath } from '../lib/bridgeWalk';
-import { reachable } from '../lib/reachable';
 
 import { Scene } from 'three';
 import { GameTime } from '../../src/core/GameTime';
@@ -160,34 +158,7 @@ for (const [tx, tz] of manifest.list) {
 while (banks?.refresh()) { /* po načtení sousedních ulic */ }
 const compare = process.argv.includes('--compare');
 if (falls && compare) throw Error('Spusť --falls odděleně od --compare');
-let count = 0, notFound = 0;
-// vozovky a mosty, ze kterých se hledá cesta k místu pádu
-const carways: ArrayLike<number>[] = falls ? [...base.bridges.map(b => b.p), ...manifest.list.filter(([tx, tz]) => tiles.has(tileKey(tx, tz)))
-  .flatMap(([tx, tz]) => decodeTile(read(`world/t_${tx}_${tz}.bin`)).roads.filter(r => !['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)).map(r => r.p))] : [];
-function seedsNear(goal: { x: number; z: number; y: number }) {
-  const seeds: { x: number; z: number; y: number }[] = [];
-  for (const p of carways) for (let i = 2; i < p.length; i += 2) {
-    const dx = p[i] - p[i - 2], dz = p[i + 1] - p[i - 1], n = Math.ceil(Math.hypot(dx, dz));
-    for (let k = 0; k <= n; k++) {
-      const x = p[i - 2] + dx * k / (n || 1), z = p[i - 1] + dz * k / (n || 1);
-      if (Math.hypot(x - goal.x, z - goal.z) > 10) continue;
-      const y = collision.groundAt(x, z, goal.y).y;
-      if (Math.abs(y - goal.y) < 1.5) seeds.push({ x, z, y });
-    }
-  }
-  return seeds;
-}
-const seen3 = new Map<string, boolean>();
-function canReach(goal: { x: number; z: number; y: number }) {
-  const key = `${goal.x.toFixed(1)},${goal.z.toFixed(1)},${goal.y.toFixed(1)}`;
-  let ok = seen3.get(key);
-  if (ok === undefined) {
-    const seeds = seedsNear(goal);
-    // bez vozovky v okolí nelze rozhodnout, pád se počítá
-    seen3.set(key, ok = !seeds.length || reachable(walker(collision), goal, seeds));
-  }
-  return ok;
-}
+let count = 0;
 const known: KnownWalk[] = compare ? JSON.parse(readFileSync('tests/dev/bridge-walk-known.json', 'utf8')) : [];
 const remaining = new Map(known.map(([id, dir, lo, hi, events]) => [[id, dir, lo, hi].join(':'), events]));
 if (remaining.size !== known.length) throw Error('Duplicitní směr v seznamu známých vad');
@@ -198,12 +169,9 @@ for (const path of paths) for (const dir of [1, -1]) {
   if (checked.has(key)) throw Error('Nejednoznačný úsek ' + key);
   checked.add(key);
   if (falls) {
-    steps += walk(player, path, dir, (fall, walked) => {
-      // pád se počítá vždy; přístup se hledá jen v okolí, proto nenalezená cesta nedosažitelnost nedokazuje
+    steps += walk(player, path, dir, fall => {
       count++;
-      const found = walked > 0.5 || canReach(fall);
-      if (!found) notFound++;
-      console.log('PÁD', key, JSON.stringify(fall), found ? '' : 'přístup v okolí 12 m nenalezen');
+      console.log('PÁD', key, JSON.stringify(fall));
     }).steps;
     continue;
   }
@@ -221,6 +189,6 @@ for (const path of paths) for (const dir of [1, -1]) {
   if (changes.removed.length && !changes.added.length) console.warn('OPRAVENO', key, JSON.stringify(changes.removed));
 }
 for (const key of remaining.keys()) console.error('Chybí známý úsek', key);
-if (falls) console.log({ directions: checked.size, steps, falls: count, notFound });
+if (falls) console.log({ directions: checked.size, steps, falls: count });
 else console.log({ directions: checked.size, steps, bad, added, fixed });
 if (compare && (added || remaining.size || checked.size < 5906)) process.exitCode = 1;

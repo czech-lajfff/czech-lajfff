@@ -32,7 +32,7 @@ import { inStreetCut, streetNear } from '../world/streetCut';
 import { digPath, ownHeight, STREET_LEVELS } from '../world/streetLevels';
 import { portalWalks } from '../world/vysehradStreet';
 import { cutFloor, cutSkirt, tunnelQuay } from './cutSkirt';
-import { BANK_CAP, BANK_FOOT, BANK_RISE, bankPieces, inStrip, streetStrips } from './bankWall';
+import { BANK_CAP, BANK_FOOT, bankPieces, inStrip, streetStrips } from './bankWall';
 import { isCurved } from './trackCurve';
 import { islandOnPhoto } from '../data/stopIslands';
 import { besidePlatform, gapIsland, ISLAND_MAX, clearOfTracks, SIDEWALK_MIN_W, SIDEWALK_W, STOP_NEAR, stopReach, TrackAxes, walkSpan, type WalkSpan, PLATFORM_GAUGE } from './walkGauge';
@@ -394,22 +394,10 @@ function bankWalls(bufs: Buf[], quad: (x: number, z: number) => number, inp: Roa
       // Na říční straně přechází stezka do tunelu bez opěrné zdi uprostřed chodníku.
       const x=(ax+bx)/2, z=(az+bz)/2;
       return !(x> -390 && x< -373 && z>2640 && z<2656);
-    }).map((q) => {
-      // Čechův most: první díl zídky by začínal uvnitř přístřešku zastávky (OSM way 1392539734), zůstane tam jen dlážděný okraj.
-      if (q.low || !(q.ax > -329 && q.ax < -325.5 && q.az > -733 && q.az < -728)) return q;
-      const top = q.foot + BANK_FOOT + BANK_RISE, topB = q.footB + BANK_FOOT + BANK_RISE, drop = BANK_RISE - 0.06;
-      const back = q.back - drop, backB = q.backB - drop;
-      return { ...q, low: true, cut: true, top, topB, back, backB, mid: (top + back) / 2, midB: (topB + backB) / 2 };
     });
-  const spot = (x: number, z: number) => `${x.toFixed(2)},${z.toFixed(2)}`, tally = (list: typeof pieces) => {
-    const n = new Map<string, number>();
-    for (const q of list) for (const k of [spot(q.ax, q.az), spot(q.bx, q.bz)]) n.set(k, (n.get(k) ?? 0) + 1);
-    return n;
-  };
-  // Díl vynechaný u přístřešku se sousedům za souseda nepočítá (zídka dostane čelo), sám ale svůj volný konec uzavře.
-  const all = tally(pieces), solid = tally(pieces.filter((q) => !('cut' in q)));
-  for (const piece of pieces) {
-    const { way, ax, az, bx, bz, nx, nz, foot, footB, top, topB, mid, midB, back, backB, low, from, s: sa, sB: sb } = piece, ends = 'cut' in piece ? all : solid;
+  const ends = new Map<string, number>(), spot = (x: number, z: number) => `${x.toFixed(2)},${z.toFixed(2)}`;
+  for (const q of pieces) for (const k of [spot(q.ax, q.az), spot(q.bx, q.bz)]) ends.set(k, (ends.get(k) ?? 0) + 1);
+  for (const { way, ax, az, bx, bz, nx, nz, foot, footB, top, topB, mid, midB, back, backB, low, from, s: sa, sB: sb } of pieces) {
     const buf = bufs[quad((ax + bx) / 2, (az + bz) / 2)], turn = (bx - ax) * nz - (bz - az) * nx > 0;
     const sett = way === KLAROV_DRIVE;
     const v = (x: number, y: number, z: number, u: number, s: number) => low

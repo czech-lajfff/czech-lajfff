@@ -1,7 +1,6 @@
 import { deepStrictEqual } from 'node:assert';
 import { describe, expect, it } from 'vitest';
-import { MeshStandardMaterial, ShaderLib, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
-import { applyContactShade, CAR_GRID, ContactShade, WALL_ROW } from '../../src/vehicles/contactShade';
+import { CAR_GRID, ContactShade, WALL_ROW } from '../../src/vehicles/contactShade';
 import { wallBits } from '../../src/world/weirWalls';
 
 const sedan = { width: 1.8, length: 4.7 };
@@ -146,23 +145,4 @@ describe('kontaktní stíny vozidel', () => {
     s.append(new Uint16Array(1024)); expect(sent()).toBe(GRID + ROW);
     expect(heights(s, 6, 0)).toEqual([1]);
   });
-});
-
-it('stín dostane rovina, svah a obrubník vedle vozu, ne podhled ani bok desky pod ním', () => {
-  const mat = new MeshStandardMaterial();
-  applyContactShade(mat, 'vBW');
-  const sh = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
-  mat.onBeforeCompile(sh, null as unknown as WebGLRenderer);
-  const f = sh.fragmentShader;
-  // spočítá se přímo text funkce ze shaderu: její tělo je platný i jako JavaScript
-  const body = /float carFacing\(float up, float dy\) \{([\s\S]*?)\n\}/.exec(f)![1];
-  const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const facing = new Function('smoothstep', 'up', 'dy', body).bind(null, smoothstep) as (up: number, dy: number) => number;
-  expect(facing(-1, -0.3)).toBe(0); // podhled
-  expect(facing(0, -0.3)).toBe(0); // svislá hrana desky v polovině boku
-  expect(facing(0, -0.55)).toBe(0); // spodek hrany
-  for (const dy of [0, 0.07, 0.15, 0.5]) expect(facing(0, dy)).toBe(1); // obrubník a zeď vedle vozu
-  for (const degrees of [0, 8, 30, 50]) for (const dy of [-0.4, 0, 0.4]) expect(facing(Math.cos(degrees * Math.PI / 180), dy)).toBe(1); // rovina, nájezd, svah
-  // obě smyčky (vozidla i chodidla) výsledek používají
-  expect(f.match(/\* carFacing\(up, d\.y\)\)/g)).toHaveLength(2);
 });
