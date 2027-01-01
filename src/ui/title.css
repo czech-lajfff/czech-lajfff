@@ -5,7 +5,7 @@
   padding: clamp(8px, 3vw, 48px);
   background: linear-gradient(90deg, rgba(8, 10, 14, .45), transparent 70%);
 }
-#loading.title-ready.title-flight { opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
+#loading.title-ready.title-live.title-flight { opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
 
 .title-flight-skip {
   position: fixed;
@@ -24,6 +24,7 @@
 }
 
 .title-ready .loading-inner {
+  position: relative;
   width: min(40rem, 100%);
   max-height: 100%;
   margin: auto auto auto 0;
@@ -44,6 +45,7 @@
 #loading.title-ready h1 { font-size: clamp(2.25rem, 5vw, 3.25rem); }
 #loading.title-ready .sub { margin: 2px 0 0; font-size: 1rem; }
 .title-ready #loading-bar { display: none; }
+.title-direct :is(.loading-inner, footer) { visibility: hidden; }
 .title-ready #browser-support { width: 100%; margin: 12px 0 0; }
 #loading.title-ready #loading-text { margin: 4px 0 0; }
 

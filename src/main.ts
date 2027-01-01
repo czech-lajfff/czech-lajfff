@@ -58,12 +58,18 @@ document.dispatchEvent(new Event('simulation-entry-started'));
 const params = new URLSearchParams(location.search);
 const benchmark = params.has('benchmark');
 installKeyboardNavigation();
-const fill = document.getElementById('loading-fill') as HTMLDivElement;
+const loading = document.getElementById('loading')!;
+const fill = document.getElementById('loading-fill')!;
+const progress = document.getElementById('loading-bar')!;
+const percent = document.getElementById('loading-percent')!;
+const announcement = document.getElementById('loading-announcement')!;
 const text = document.getElementById('loading-text')!;
 const btn = document.getElementById('start-btn') as HTMLButtonElement;
 const retryBtn = document.getElementById('retry-btn') as HTMLButtonElement;
 /** zpráva se drží jako funkce, aby se po přepnutí jazyka dala přeložit znovu */
 let lastMsg: () => string = () => t('ui.loading');
+let lastAnnouncement = lastMsg;
+let darknessStep = 0;
 let mapFailure: MapDownloadError | undefined;
 function writeLoadingText(label: string): void {
   text.textContent = label;
@@ -74,27 +80,29 @@ function writeLoadingText(label: string): void {
   }
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let pulse: Animation | undefined;
-reducedMotion.addEventListener('change', () => pulse?.cancel());
-const setP = startProgress((p, msg) => {
+const showPercent = (amount: number) => { percent.textContent = t('ui.load.percent', { amount }); };
+const setP = startProgress((p, msg, announce, working) => {
   lastMsg = msg;
-  const width = `${Math.round(p * 1000) / 10}%`;
+  lastAnnouncement = announce;
+  progress.classList.toggle('busy', working);
+  const phase = announce();
+  if (announcement.textContent !== phase) announcement.textContent = phase;
   const label = msg();
-  // Poslední krok načítání bez detailů chyby a bez data uloženého postupu.
   if (gameRef && p > 0) gameRef.loadingStep = p < 1 ? label : null;
   if (p > 0 && p < 1) trail.add('load', label);
-  // Přejezd proužku kreslí kompozitor, takže běží i ve chvíli, kdy hlavní vlákno staví svět a procenta stojí.
-  fill.parentElement?.classList.toggle('busy', p > 0 && p < 1);
-  if (fill.style.width === width && text.textContent === label) return;
+  const width = `${(p * 100).toFixed(2)}%`;
   fill.style.width = width;
-  writeLoadingText(label);
-  // Odklad běží na časové ose prohlížeče i při práci na hlavním vlákně.
-  pulse?.cancel();
-  if (p > 0 && p < 1 && !reducedMotion.matches) {
-    pulse = fill.animate?.([{ opacity: 1 }, { opacity: 0.55 }], {
-      delay: 3000, duration: 1100, direction: 'alternate', iterations: Infinity,
-    });
+  const step = Math.round(p * 10);
+  if (darknessStep !== step) {
+    darknessStep = step;
+    loading.style.setProperty('--loading-darkness', String((10 - step) * 0.045));
   }
+  const amount = String(Math.floor(p * 100));
+  if (progress.getAttribute('aria-valuenow') !== amount) {
+    showPercent(Number(amount));
+    progress.setAttribute('aria-valuenow', amount);
+  }
+  if (text.textContent !== label || mapFailure) writeLoadingText(label);
 }, () => reducedMotion.matches);
 
 // jazyk ještě před načtením hry: uložené nastavení, jinak jazyk prohlížeče; ?lang= jen pro ladění
@@ -121,14 +129,20 @@ const bindLanguage = (root: ParentNode) => {
   markLang(root);
 };
 bindLanguage(document);
-onLanguageChange.push(() => { markLang(document); if (text.isConnected) writeLoadingText(lastMsg()); });
+showPercent(0);
+onLanguageChange.push(() => {
+  markLang(document);
+  if (!text.isConnected) return;
+  writeLoadingText(lastMsg());
+  announcement.textContent = lastAnnouncement();
+  showPercent(Number(progress.getAttribute('aria-valuenow')));
+});
 
 const ensureStartLanguage = (lang: Lang) => loadStart(() => t('ui.load.file.language'), () => ensureLanguage(lang));
 
 /** Po chybě načítání nabídne nový pokus; obnovení stránky zachová adresu, tedy i režim. */
 function offerReload(): void {
   if (!text.isConnected) return;
-  text.setAttribute('role', 'alert');
   btn.classList.add('hidden');
   retryBtn.classList.remove('hidden');
   retryBtn.focus();
@@ -145,7 +159,6 @@ function retryStart(): void {
   failure = undefined;
   if (plan === 'reload') { reloadPage(); return; }
   mapFailure = undefined;
-  text.removeAttribute('role');
   retryBtn.classList.add('hidden');
   void boot();
 }
@@ -156,11 +169,39 @@ function startFailed(error: unknown): void {
   failure = { error, network: networkFailure(error, navigator.onLine !== false) };
   text.hidden = false;
   console.error(error);
-  document.getElementById('loading')?.classList.remove('hidden', 'title-flight');
+  document.getElementById('loading')?.classList.remove('hidden', 'title-flight', 'title-live', 'title-direct');
   document.getElementById('new-btn')?.remove();
   mapFailure = error instanceof MapDownloadError ? error : undefined;
   setP(0, () => startErrorText(error));
   offerReload();
+}
+
+/** Přímý start bez panoramatu nepustí obrázek přes první skutečný snímek. */
+function leaveLoading(): void {
+  if (loading.matches('.title-live, .hidden')) {
+    loading.remove();
+    return;
+  }
+  loading.inert = true;
+  loading.classList.add('loading-exit');
+  const observer = new MutationObserver(finish);
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  finish();
+
+  function finish() {
+    if (document.body.classList.contains('awaiting-frame')) return;
+    observer.disconnect();
+    if (reducedMotion.matches) {
+      loading.remove();
+      return;
+    }
+    const timer = setTimeout(() => loading.remove(), 600);
+    loading.addEventListener('transitionend', event => {
+      if (event.target !== loading || event.propertyName !== 'opacity') return;
+      clearTimeout(timer);
+      loading.remove();
+    });
+  }
 }
 
 async function boot() {
@@ -357,7 +398,7 @@ async function boot() {
       if (entry === 'direct' && !problem && !titleScreen
         && titleFlightAllowed(game.settings.quality, matchMedia('(prefers-reduced-motion: reduce)').matches)) {
         titleScreen = showTitle(game, sessionMode(location.search));
-        document.getElementById('loading')?.classList.add('hidden');
+        loading.classList.add('title-direct');
       }
       btn.disabled = true;
       if (entry !== 'direct') releaseWeather();
@@ -377,7 +418,7 @@ async function boot() {
       if (entry === 'direct') releaseWeather();
       if (gameMode === 'free-camera') game.god.openCamera(true);
       else if (!game.touch && entry !== 'direct') game.input.lock();
-    }, document.getElementById('loading')!, error => {
+    }, { remove: leaveLoading }, error => {
       titleScreen?.close();
       startFailed(error);
     });

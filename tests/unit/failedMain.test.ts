@@ -27,11 +27,13 @@ it.each([
   const buttons = ['cs', 'en'].map(lang => ({ dataset: { lang }, classList: { toggle: vi.fn() }, setAttribute: vi.fn(), onclick: () => {} }));
   const credits = ['ui.credits', 'ui.outdoorFitnessCredits'].map(i18nHtml => ({ dataset: { i18nHtml }, replaceChildren: vi.fn() }));
   const sub = { textContent: '' }, label = { textContent: '' };
+  const percent = { textContent: '' }, announcement = { textContent: '' };
+  const places = ['ui.load.place', 'ui.load.fact'].map(i18n => ({ dataset: { i18n }, textContent: '' }));
   const retry = { textContent: '', classList: { remove: vi.fn() }, onclick: () => {} };
   const events = new EventTarget();
   const document = { addEventListener: events.addEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events), documentElement: { lang: 'cs' }, body: {}, querySelector: () => sub,
-    querySelectorAll: (s: string) => s.includes('lang-switch') ? buttons : credits,
-    getElementById: (s: string) => s === 'failure-texts' ? { textContent: messages } : s === 'loading-text' ? label : s === 'retry-btn' ? retry : templates.get(s) };
+    querySelectorAll: (s: string) => s.includes('lang-switch') ? buttons : s.includes('loading-place') ? places : credits,
+    getElementById: (s: string) => s === 'failure-texts' ? { textContent: messages } : s === 'loading-text' ? label : s === 'retry-btn' ? retry : s === 'loading-percent' ? percent : s === 'loading-announcement' ? announcement : templates.get(s) };
   const location = { href: 'https://example.org/?keep=1#start', origin: 'https://example.org', search: '?keep=1', reload: vi.fn() };
   const history = { replaceState: (_state: unknown, _title: string, url: string) => { location.href = url; } };
   const listener = vi.fn();
@@ -59,6 +61,11 @@ it.each([
     expect(sub.textContent).toBe(dictionary['ui.tagline']);
     expect(label.textContent).toBe(dictionary['ui.load.moduleFailed']);
     expect(retry.textContent).toBe(dictionary['ui.load.retry']);
+    const percentLabel = dictionary['ui.load.percent'];
+    expect(typeof percentLabel).toBe('string');
+    expect(percent.textContent).toBe(String(percentLabel).replace('{amount}', '0'));
+    expect(announcement.textContent).toBe(label.textContent);
+    for (const place of places) expect(place.textContent).toBe(dictionary[place.dataset.i18n]);
     for (const c of credits) expect(c.replaceChildren).toHaveBeenNthCalledWith(i + 2, dictionary[c.dataset.i18nHtml]);
   }
   expect(location.href).toBe('https://example.org/?keep=1&lang=en#start');

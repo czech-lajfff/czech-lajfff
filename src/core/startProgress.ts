@@ -31,7 +31,7 @@ export function stallHint(stage: number, quietMs: number, online: boolean): 'ui.
 /** Časovač běží po 500 ms; delší mezera znamená, že stálo hlavní vlákno, a to není čekání na síť. */
 const BLOCK_MS = 1_500;
 
-export function startProgress(draw: (width: number, message: () => string) => void, reducedMotion = () => false) {
+export function startProgress(draw: (width: number, message: () => string, announcement: () => string, working: boolean) => void, reducedMotion = () => false) {
   let width = 0, stage = 0, base = 0, bytes = 0, since = 0, moved = 0, seen = 0;
   let message = () => t('ui.loading');
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -50,7 +50,8 @@ export function startProgress(draw: (width: number, message: () => string) => vo
       ? () => `${phase()} · ${seconds} s` : phase;
     const hint = timer === undefined ? null
       : stallHint(stage, performance.now() - moved, typeof navigator === 'undefined' || navigator.onLine !== false);
-    draw(width, hint ? () => t(hint, { phase: timed() }) : timed);
+    draw(width, hint ? () => t(hint, { phase: timed() }) : timed,
+      hint ? () => t(hint, { phase: label() }) : label, timer !== undefined);
   };
   return (p: number, msg: () => string) => {
     if (p !== stage) {
