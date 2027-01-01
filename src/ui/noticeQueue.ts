@@ -5,6 +5,7 @@ export interface QueuedNotice {
   readonly text: string;
   readonly kind: 'info' | 'good' | 'bad';
   readonly ms: number;
+  readonly source?: 'stream-trouble';
 }
 
 /** Když další čekají, oznámení uhne dřív, vždy ale zůstane tak dlouho, aby se dalo přečíst. */

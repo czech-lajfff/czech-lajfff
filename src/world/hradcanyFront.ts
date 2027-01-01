@@ -32,10 +32,10 @@ export function palaceParts(gb: PortalMesh, base: number, p: ArrayLike<number>, 
     const mid: P = [x,y,d];
     for (let i=0; i<steps; i++) quad(at(i,0), at(i+1,0), rim ? at(i+1,rim) : mid, rim ? at(i,rim) : mid, [0,0,1]);
   };
-  const window = (x: number, w: number, y: number, top: number, d: number, rise = 0, frame = light) => {
+  const window = (x: number, w: number, y: number, top: number, d: number, rise = 0, frame = light, frameWidth = .32) => {
     const spring = top - rise;
-    paint(frame, x, w+.32, y-.14, spring+(rise ? 0 : .14), d+.02);
-    if (rise) arch(x, spring, w+.32, rise+.14, d+.02, 0, 6);
+    paint(frame, x, w+frameWidth, y-.14, spring+(rise ? 0 : .14), d+.02);
+    if (rise) arch(x, spring, w+frameWidth, rise+.14, d+.02, 0, 6);
     column = Math.round((x+half)*10);
     row = 2 + Math.round(y);
     paint(glass, x, w, y, spring, d+.055);
@@ -46,10 +46,10 @@ export function palaceParts(gb: PortalMesh, base: number, p: ArrayLike<number>, 
     paint(light, x, w, bar-.035, bar+.035, d+.085);
     paint(shade, x, w+.5, y-.16, y-.045, d+.12);
   };
-  const pediment = (x: number, w: number, y: number, d: number, curved: boolean) => {
+  const pediment = (x: number, w: number, y: number, d: number, curved: boolean, segments = 6) => {
     paint(shade, x, w, y, y+.1, d);
     gb.setColor(stone);
-    if (curved) arch(x,y+.1,w,.47,d,0,6);
+    if (curved) arch(x,y+.1,w,.47,d,0,segments);
     else {
       const peak: P = [x,y+.6,d];
       quad([x-w/2,y+.1,d],[x+w/2,y+.1,d],peak,peak,[0,0,1]);

@@ -24,8 +24,9 @@ import { WIEHL, WIEHL_EAVE, wiehlFront, wiehlRoof } from './wiehl';
 import { SMETANA, SMETANA_ROOF, smetanaFront, smetanaRoof } from './smetanaMuseum';
 import { LAZANSKY, palaceDormers, palaceFront } from './lazanskyPalace';
 import { MORZIN, morzinPalace, morzinRoof } from './morzinPalace';
+import { COLLOREDO, COLLOREDO_PASSAGE, COLLOREDO_PIER, COLLOREDO_PLASTER, colloredoFront, colloredoPlaster, colloredoRoof, colloredoStreetEdge } from './colloredoPalace';
 import { MARTINICKY, martinickyFront } from './martinickyPalace';
-import { TUSCAN, tuscanFront, tuscanPlaster } from './tuscanPalace';
+import { TUSCAN, tuscanCopper, tuscanFront, tuscanPavilionRoof, tuscanPlaster } from './tuscanPalace';
 import { ARCHBISHOP, archbishopFront, passageStone } from './archbishopPalace';
 import { CLAM_GALLAS, clamCovers, clamGallasPanes } from './clamGallasPlan';
 import { MODEL_PANE } from './shopRooms';
@@ -581,6 +582,12 @@ const ORIEL_SHARE = 0.12;
 /** Domy s vysokými podlažími: výška patra v metrech. Obecné členění po 3,3 m by kreslilo víc řad.
  *  7645354: Profesní dům na Malostranském náměstí má k horní části náměstí čtyři řady (fotografie u FACADE_HOUSES). */
 const TALL_STOREYS: ReadonlyMap<number, number> = new Map([[7645354, 5.5]]);
+// Počty uličních řad včetně přízemí, doložené fotografiemi k zaměřeným korunám.
+const CENTRE_FACADE_ROWS: ReadonlyMap<number, number> = new Map([
+  [31542988, 5], // Krakovská 1338/10, další řada je už v mansardě
+  [489860976, 4], // škola ve Vojtěšské, nad soklem
+  [173673083, 5], // Štupartská 599/4
+]);
 /** Obdélníky [x0, z0, x1, z1], kde u téhož domu parter nemá okna ani portály: za modrým domkem na východní straně
  *  by nad jeho střechou vyčníval oblouk dveří. */
 const BLIND_PARTERS: ReadonlyMap<number, readonly [number, number, number, number]> = new Map([[7645354, [-1264, -82, -1258, -73]]]);
@@ -1241,7 +1248,8 @@ function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): v
   if (!info.freeEdges || isOpenCanopy(info.rec) || masonryWalls(info)) return;
   const { rec } = info, p = rec.p, n = p.length / 2, st = buildingStyle(rec);
   // U Wiehlova domu zbývá mezi okny pás od 79,6 do 83 % výšky průčelí.
-  const originalEave = rec.id === WIEHL ? info.base + 0.82 * (WIEHL_EAVE - info.base) : info.top - pitchedRoofH(rec, st.area);
+  const measured = !info.iprRoof ? colloredoRoof(rec.id) : undefined;
+  const originalEave = measured?.eave ?? (rec.id === WIEHL ? info.base + 0.82 * (WIEHL_EAVE - info.base) : info.top - pitchedRoofH(rec, st.area));
   const temple = templeEaves(rec);
   const sg = ringArea(p) > 0 ? 1 : -1;
   const stucco = tmpC.set(st.facade).lerp(WHITE, 0.45), tiles = tmpR.set(st.roof);
@@ -1257,7 +1265,9 @@ function addCornices(gb: Builder, info: PlacedBuilding, keepCornice: boolean): v
   };
   // Toskánský palác má na hranách 6–14 vlastní římsy. Původní pás
   // ve výšce dvorního okapu procházel okny patra směrem do náměstí.
-  const ledgeEdges = rec.id === TUSCAN ? new Set([...info.freeEdges].filter(i => i < 6 || i >= 15)) : info.freeEdges;
+  const ledgeEdges = rec.id === TUSCAN ? new Set([...info.freeEdges].filter(i => i < 6 || i >= 15))
+    : measured ? new Set([...info.freeEdges].filter(i => !colloredoStreetEdge(rec.id, rec.p, i) || rec.id === COLLOREDO && i === 2))
+    : info.freeEdges;
   for (const i of ledgeEdges) {
     const [ex, ez, wallLen] = dir(i), nx = ez * sg, nz = -ex * sg, j = (i + 1) % n, h = (i - 1 + n) % n;
     // Nižší dvorní římsa V Templu končí za zalomením. Její čelo
@@ -1377,7 +1387,11 @@ const marketFront = (b: { id: number; h: number }) => b.id === 8264119 && b.h > 
 const CLAM_GLASS = new Color('#121314');
 // Clam-Gallasův palác (2318358) má po obnově šedý nátěr, stejný jako modelované křídlo do Husovy.
 // Muzeum na Letné má hnědočervené režné zdivo. OSM firebrick je výrazně sytější.
-const HOUSE_COLOURS = new Map([[KAMENNY_BERANEK, '#e5e0d4'], [KOUNICKY, KOUNICKY_COLOUR], [BLACK_EAGLE, BLACK_EAGLE_COLOUR], [25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096'], [2318358, '#a5a1a1']]);
+const HOUSE_COLOURS = new Map([
+  // Krémová omítka doložená ve dvoře a na nábřeží, na nepřístupných bocích odhad podle průčelí.
+  [COLLOREDO, COLLOREDO_PLASTER], [COLLOREDO_PASSAGE, COLLOREDO_PLASTER], [COLLOREDO_PIER, COLLOREDO_PLASTER],
+  [KAMENNY_BERANEK, '#e5e0d4'], [KOUNICKY, KOUNICKY_COLOUR], [BLACK_EAGLE, BLACK_EAGLE_COLOUR], [25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096'], [2318358, '#a5a1a1'],
+]);
 
 /** společná pravidla vzhledu pro LOD0 i LOD1 (aby barvy při přechodu neskákaly) */
 export function buildingStyle(b: { id: number; h: number; rise?: number; roofColour?: RoofColour; p: ArrayLike<number>; c?: string; rc?: string; rm?: string; built?: string; roof?: string; t?: string; name?: string; holes?: ArrayLike<unknown> }, area = Math.abs(ringArea(b.p))) {
@@ -2234,9 +2248,10 @@ function wallItem(info: PlacedBuilding, midX: number, midZ: number): WallItem | 
   const { yBase, roofH, turret } = wallHeights(info, st, st.hallRise ? blockRidge(rec.p, 0, ringArea(rec.p) > 0) : null, church);
   if (turret) return null;
   const fixed = !!iprRoof && (FIXED_WALLS.has(rec.id) || profiledEdges.has(rec.id) || keepsCornice(rec.id, midX, midZ) || KEEP_WINDOWS.get(rec.id) === `${midX},${midZ}`);
-  const own = ownEaves(info, midX, midZ), eave = iprRoof?.eave ?? (templeFront(rec) ? fallbackEave(info, roofH) : info.top - roofH);
+  const measured = !iprRoof ? colloredoRoof(rec.id) : undefined;
+  const own = ownEaves(info, midX, midZ), eave = iprRoof?.eave ?? measured?.eave ?? (templeFront(rec) ? fallbackEave(info, roofH) : info.top - roofH);
   const arcades = new Set(info.arcades?.map((a) => a.edge));
-  let top = info.top;
+  let top = measured?.ridge ?? info.top;
   if (iprRoof) for (const face of iprRoof.near) for (const q of face) top = Math.max(top, q[1]);
   return {
     id: rec.id, p: rec.p, holes: rec.holes, bottom: yBase, ground: !rec.minH && info.seat === undefined, top,
@@ -2288,6 +2303,10 @@ function recessedWingWall(p: ArrayLike<number>, low: ArrayLike<number>, i: numbe
 
 function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false, reduceEaves = false, profiles = false,
   eaves?: (number | undefined)[][], cuts?: ReadonlyMap<string, WallCut[]>, lower?: PlacedBuilding): void {
+  const measured = !info.iprRoof ? colloredoRoof(info.rec.id) : undefined;
+  // Zaměřená koruna patří renderu. Známé průchody i pochozí síť
+  // si berou původní PlacedBuilding, jehož půdorys a výšku neměníme.
+  if (measured) info = { ...info, top: measured.ridge, rec: { ...info.rec, fixedTop: true } };
   const { rec } = info;
   if (rec.id === MORZIN) return morzinPalace(gb, undefined, gb.party);
   if (isVinohradyTheatre(rec.id)) return vinohradyTheatre(gb, rec.id);
@@ -2332,9 +2351,12 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   const apex = APEX_ROOFS.has(roofShape) && !rec.holes?.length;
   const walls = masonryWalls(info, area), church = walls !== '';
   const baroque = walls === 'tower' ? TOWER_FLAG : church && isBaroqueChurch(rec) ? BAROQUE_FLAG : 0;
-  const { yBase, roofH, turret } = wallHeights(info, st, hallRidge, church);
+  const { yBase, roofH: fallbackRoofH, turret } = wallHeights(info, st, hallRidge, church);
+  const roofH = measured ? measured.ridge - measured.eave : fallbackRoofH;
   info.flatTop = !info.iprRoof && roofH === 0;
   const defaultEave = info.iprRoof?.eave ?? fallbackEave(info, roofH);
+  const documentedRows = rec.fixedTop && !info.iprRoof ? CENTRE_FACADE_ROWS.get(rec.id) : undefined;
+  const streetSill = streetRise(info.top - rec.h - info.base) + UPPER_START;
   const kounickyGround = rec.id === KOUNICKY && rec.p.length === 40 && !info.iprRoof
     ? info.streetHeight?.((rec.p[24] + rec.p[26]) / 2, (rec.p[25] + rec.p[27]) / 2) ?? info.base + 1.3 : undefined;
   const kounicky = kounickyGround !== undefined && defaultEave - kounickyGround > 9;
@@ -2377,6 +2399,9 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   const plain = (eave = info.iprRoof?.eave) => !church && (lowFacadeShell(rec) || eave !== undefined && iprPlainFacade(eave, info.base));
   // stěny; kostel: aFac.z = −výška okapu nad terénem (lomená okna v shaderu místo pater), krátké stěny bez oken
   gb.setColor(turret ? roofCol : facade);
+  const colloredo = rec.id === COLLOREDO && rec.p.length === 38 || rec.id === COLLOREDO_PASSAGE && rec.p.length === 16;
+  const passagePier = rec.id === COLLOREDO_PIER && rec.p.length === 16;
+  const buildingFacade = facade;
   let palacePane = 0;
   let rearShops: ReturnType<typeof shopFrontsForRing>['backs'] | undefined;
   for (let ri = 0; ri < rings.length; ri++) {
@@ -2404,6 +2429,9 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       const bx = r[((i + 1) % n) * 2], bz = r[((i + 1) % n) * 2 + 1];
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.05) continue;
+      // Pod překladem průjezdu se obnoví barva stejného líce.
+      const facade = (colloredo || passagePier) && !ri && colloredoStreetEdge(rec.id, rec.p, i) ? colloredoPlaster : buildingFacade;
+      if (colloredo || passagePier) gb.setColor(facade);
       // normála: pro CCW ring v (x,z) je vnějšek vpravo → (dz, -dx)
       let nx = (bz - az) / len, nz = -(bx - ax) / len;
       if (!outward) { nx = -nx; nz = -nz; }
@@ -2669,14 +2697,16 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           len >= MIN_WINDOW_WALL && lower.top - info.base >= PARTER_H && lower.top - info.base < 2 * FLOOR_H &&
           eave - lower.top >= 2.6 &&
           recessedWingWall(r, lower.rec.p, i, nx, nz, outward) ? lower.top - info.base : undefined;
-        if ((recalculate && level) || divided || recessed !== undefined) {
+        const centreRows = documentedRows && !ri && !raised && !cut && !portal && !open && !profile &&
+          from === undefined && eave > info.base + streetSill + 2.6 ? documentedRows : undefined;
+        if ((recalculate && level) || divided || recessed !== undefined || centreRows) {
           // Parter sleduje chodník jako dosud. Nad ním na nižší straně
           // svahu nesmí začít druhá sada oken. Výška 4,65 m kóduje jen
           // přízemí (poslední krok po 5 cm pod prahem 3,3 + 1,4).
           const faceStyle = wallRunStyle(style, runLen, ri !== 0, false);
           const ground = packFacade(FLOOR_H + 1.4 - 0.05, faceStyle);
           const g0 = street ? packStreet(ground, walk(f0, x0, z0) - info.base) : ground, g1 = street ? packStreet(ground, walk(f1, x1, z1) - info.base) : ground;
-          const sill = recessed ?? (divided ? streetRise(info.top - rec.h - info.base) + UPPER_START : split);
+          const sill = recessed ?? (centreRows || divided ? streetSill : split);
           const y = info.base + sill, height = v1 - sill + UPPER_START;
           facingQuad(gb,
             gb.vert(x0, h0, z0, nx, 0, nz, u0 + s0, w0, w, g0),
@@ -2694,7 +2724,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           if (divided) {
             band(y, floorDatum, (5 - rows) * FLOOR_H);
             band(floorDatum, eave, (1 + rows) * FLOOR_H);
-          } else band(y, eave, height);
+          } else band(y, eave, centreRows ? centreRows * FLOOR_H : height);
           continue;
         }
         if (lowerEave && !lamb && (!level || eave < floorDatum) && split < v1 && info.base + split > Math.max(h0, h1)) {
@@ -2938,9 +2968,13 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       u += len;
     }
   }
-  if (info.passage && info.streetHeight) addPassage(gb, info.passage, info.streetHeight, yBase, rec.id === ARCHBISHOP ? passageStone : facade);
-  if (arc) info.arcades!.forEach((s, k) => addArcade(gb, rec.p, s, arc.walls[k], info.base, yBase, facade, rearShops?.get(s), info.streetHeight));
-  if (rec.id === TUSCAN) tuscanFront(gb, rec.p, defaultEave);
+  if (colloredo) {
+    colloredoFront(gb, rec.id, rec.p, info.streetHeight?.(-482.69, 167.5) ?? info.base, defaultEave, yBase);
+    gb.setColor(facade);
+  }
+  if (info.passage && info.streetHeight) addPassage(gb, info.passage, info.streetHeight, yBase, rec.id === ARCHBISHOP ? passageStone : colloredo ? colloredoPlaster : facade);
+  if (arc) info.arcades!.forEach((s, k) => addArcade(gb, rec.p, s, arc.walls[k], info.base, yBase, colloredo ? colloredoPlaster : facade, rearShops?.get(s), info.streetHeight));
+  if (rec.id === TUSCAN) tuscanFront(gb, rec.p, defaultEave, !!info.iprRoof);
   if (rec.id === MARTINICKY) martinickyFront(gb, rec.p);
   if (rec.id === ARCHBISHOP) archbishopFront(gb, rec.p, defaultEave);
   if (rec.id === CLAM_GALLAS) clamGallasPanes(gb, CLAM_GLASS, MODEL_PANE);
@@ -2979,7 +3013,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   }
   // průčelní štít nad okapem (měšťanský dům do ulice): o něco vyšší než střecha za ním, nejvýš 0,62 šířky průčelí.
   // U střechy po křídlech rozhoduje hřeben křídla za průčelím, nad nižším by štít trčel jako volná deska.
-  const ridge = info.gableEdge === undefined || apex ? 0 : gableRidge(rec, st.area, info.gableEdge, roofH);
+  const ridge = info.gableEdge === undefined || apex || colloredo && colloredoStreetEdge(rec.id, rec.p, info.gableEdge) ? 0 : gableRidge(rec, st.area, info.gableEdge, roofH);
   if (rec.id !== WIEHL && rec.id !== SMETANA && rec.id !== BARRACKS && rec.id !== JOSEPH && info.gableEdge !== undefined && !apex && (!church || IPR_ROOF_CHURCHES.has(rec.id)) && ridge >= 2.5) {
     const p = rec.p, n = p.length / 2, i = info.gableEdge, j = (i + 1) % n;
     const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
@@ -3254,26 +3288,29 @@ function addIprRoof(gb: Builder, roof: IprRoof, facade: Color, color: Color, mar
   if (!tile && gb.v > steps) gb.steps.push(gb.houseStart, steps, gb.v);
   gb.setColor(color);
   const startRoof = gb.v;
+  const tuscan = owner === TUSCAN;
   // zblízka jsou rovné plochy bez vnitřních hran, vikýře a vzdálená úroveň zůstávají po trojúhelnících
   const single = (points: IprRoof['near'][number]) => ({ points, tris: [[0, 1, 2]], source: points });
   for (const { points, tris, source } of tile ? roof.far.map(single)
     : owner !== undefined && EXACT_ROOFS.has(owner) ? [...roof.near, ...roof.details].map(single)
-    : [...joinRoofFaces(roof.near, t => !!roof.wing?.has(t)), ...roof.details.map(single)]) {
+    : [...joinRoofFaces(roof.near, t => !!roof.wing?.has(t) || tuscan && tuscanPavilionRoof(t)), ...roof.details.map(single)]) {
     const [nx, ny, nz] = roofNormal(source);
     const l = Math.hypot(nx, ny, nz), slope = Math.hypot(nx, nz);
     if (l < 1e-6) continue;
     const level = flatPart && slope < Math.abs(ny) * FLAT_TAN ? flatPart : undefined;
     const [ux, uz] = level ? [level.ux, level.uz] : slope > 1e-6 ? [-nz / slope, nx / slope] : [1, 0];
-    if (flatPart) gb.setColor(level?.color ?? color);
+    const pavilion = tuscan && tuscanPavilionRoof(source);
+    if (flatPart || tuscan) gb.setColor(pavilion ? tuscanCopper : level?.color ?? color);
     // Stejná mez jako v makeLodMaterial, po uložení normály do Float32.
     // Strmá krytina je v LOD1 slepá stejně jako štít.
-    const flag = tile ? Number(Math.abs(Math.fround(ny / l)) < 0.3) : level ? FLAT_COVER.membrane : mark;
+    const covering = pavilion ? COVER.copper : level ? FLAT_COVER.membrane : mark;
+    const flag = tile ? Number(Math.abs(Math.fround(ny / l)) < 0.3) : covering;
     const v = gb.v;
     const original = !tile && roof.wing?.get(source);
     for (let i = 0; i < points.length; i++) {
       const [x, y, z] = points[i];
       if (original) {
-        gb.vert(x, y, z, ...original.normal, ...original.uv[i], level ? FLAT_COVER.membrane : mark);
+        gb.vert(x, y, z, ...original.normal, ...original.uv[i], covering);
         continue;
       }
       gb.vert(x, y, z, nx / l, ny / l, nz / l, tile?.[0] ?? (x * ux + z * uz),
@@ -3334,7 +3371,7 @@ function addIprLod(gb: Builder, info: PlacedBuilding, tile: [number, number], re
     const row = info.rec.id === LAZANSKY ? LOD_PALACE : clippedIprRow(info.base, top);
     if (row) for (let i = start; i < gb.v; i++) gb.ext[i * 4 + 3] = row;
   }
-  addIprRoof(gb, far, facade, tmpR.set(st.roof), COVER[st.covering], edges, tile, undefined, info.rec.id === LAZANSKY ? LAZANSKY : undefined, false,
+  addIprRoof(gb, far, facade, tmpR.set(st.roof), COVER[st.covering], edges, tile, undefined, info.rec.id === LAZANSKY || info.rec.id === TUSCAN ? info.rec.id : undefined, false,
     fills.filter(f => !used.has(f)), iprFlatPart(roof, info.rec, st));
   if (info.rec.id === WIEHL) wiehlRoof(gb, info.rec.p, roof.eave, tile);
   if (info.rec.id === SMETANA) smetanaRoof(gb, info.rec.p, roof.eave, tile);
@@ -3537,11 +3574,14 @@ function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeam
   const seam = customLodPlan(b.id) ?? (ridge ? undefined : seams?.get(b.id)), p = seam ?? b.p;
   const cornerRoof = surveyedCornerRoof(modernFacadeProfile(b.id)?.code, p, true);
   const complex = pitched && !measured && !ridge && !cornerRoof && !courts && lodWinged(b, st);
-  const roof = complex && wings ? wingRoof([p], WING_DEPTH, keepRoofEaves(b.id)) : null;
+  const colloredoLevels = colloredoRoof(b.id);
+  // Zaměřený hřeben musí zůstat vidět i v běžném LOD1, kde
+  // ostatní střechy po křídlech používá až vyšší kvalita.
+  const roof = complex && (wings || colloredoLevels) ? wingRoof([p], WING_DEPTH, keepRoofEaves(b.id)) : null;
   const pitch = measured || ridge || cornerRoof || complex ? st.hallRise || pitchedRoofH(b, st.area) : 0;
-  const rise = b.id === KORUNA ? b.h - KORUNA_EAVE : b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE
+  const rise = colloredoLevels ? colloredoLevels.ridge - colloredoLevels.eave : b.id === KORUNA ? b.h - KORUNA_EAVE : b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE
     : b.id === KOUNICKY && b.h > 12 ? 4.4 : complex && !roof ? pitch / 2 : pitch;
-  return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave: base + b.h - rise };
+  return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave: colloredoLevels?.eave ?? base + b.h - rise };
 }
 
 /** domy vynechané a stěny rozdělené ve vzdálené úrovni; vychází z týchž pravidel jako blízká, aby se průčelí při přiblížení nevyměnilo */
@@ -3560,7 +3600,7 @@ export function lodWallPlan<T extends { b: LodBuilding; base: number; tx: number
     if (isCastle(b.id) || isOpenCanopy(b) || b.p.length < 6 || (height && isCityWall(b))) return;
     const { eave, seam, courts } = shape(b, base);
     if (seam || courts) return;
-    items.push({ id: b.id, p: b.p, bottom: base - 3, ground: true, top: base + b.h, solid: true, shop: undefined, front: FRONT_LOD.get(b.id), eave: () => eave });
+    items.push({ id: b.id, p: b.p, bottom: base - 3, ground: true, top: colloredoRoof(b.id)?.ridge ?? base + b.h, solid: true, shop: undefined, front: FRONT_LOD.get(b.id), eave: () => eave });
     from.push(k);
   });
   const plan = coplanarWalls(items);
@@ -3622,7 +3662,7 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
       addCityWall(gb, coarse, b.h, height, WALL_STEP_LOD, [tx, tz]);
       continue;
     }
-    const top = base + b.h;
+    const top = colloredoRoof(b.id)?.ridge ?? base + b.h;
     const y0 = canopy ? top - canopySlab(coarse) : base - 3, blind = Number(canopy);
     const { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave } = shape(b, base), n = p.length / 2;
     const peer = hasSplitWings(b.id) && b.fixedTop ? around.find(other => other !== item && other.b.id === b.id && other.b.fixedTop) : undefined;

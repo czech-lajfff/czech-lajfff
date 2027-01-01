@@ -18,7 +18,9 @@ import { isArcade } from '../../src/world/passageRoad';
 import { isRingTube } from '../../src/roads/ringPortals';
 import { cutQuays, Embankments } from '../../src/world/embankment';
 import { GameTime } from '../../src/core/GameTime';
+import { Polyline } from '../../src/core/util';
 import type { StreetLamps } from '../../src/city/StreetLamps';
+import { walk, walker } from '../lib/bridgeWalk';
 
 it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nemění zadní hranu', async () => {
   const read = (file: string) => readFileSync('public/data/' + file);
@@ -55,6 +57,7 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
     const passages = base.passages.filter(r => !isRingTube(r.id));
     const collision = new Collision(terrain, new Bridges(base, terrain), passages.map(r => r.p), passages.map(r => r.w), passages.map(isArcade));
     let targetRoad: { w: number; p: ArrayLike<number> } | undefined;
+    let benesWalk: Polyline | undefined;
 
     world.onRequiredTileLoaded(t => {
       collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
@@ -63,6 +66,8 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
       collision.setBanks(t.key, banksOf(t.render?.roads));
       const found = t.data.roads?.find(r => r.id === 200172057);
       if (found) targetRoad = found;
+      const path = t.data.roads?.find(r => r.id === 141493857);
+      if (path) benesWalk = new Polyline(Array.from(path.p));
     });
 
     cutQuays(quays, terrain, collision.bridges);
@@ -103,6 +108,34 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
     expect(collision.groundAt(-415.7, -402.6, 15).y).toBeCloseTo(4.170, 2);
     expect(collision.groundAt(174.67, -819.73, 15).y).toBeCloseTo(6.505, 2);
     expect(collision.groundAt(-318.19, -704.07, 15).y).toBeCloseTo(11.342, 2);
+
+    // Dolní pěšinou se projde po obou stranách lomu koruny bez převýšení a uváznutí.
+    expect(benesWalk).toBeDefined();
+    const path = { id: 141493857, bridge: false, line: benesWalk!, lo: 104.5, hi: benesWalk!.length };
+    const avatar = walker(collision);
+    for (const dir of [-1, 1]) {
+      const falls: number[] = [];
+      expect(walk(avatar, path, dir, fall => falls.push(fall.drop)).events).toEqual([]);
+      expect(falls).toEqual([]);
+    }
+
+    // Mezi rub zdi a navýšenou ulici u Čechova mostu se dřív dala postava
+    // načíst na nízkou kótu, odkud ji nepustila zeď ani zlom terénu.
+    avatar.spawn(-430.8, -680.6, 0, 9.79);
+    expect(avatar.pos.y).toBeCloseTo(collision.drawnStreetAt(-430.8, -680.6, Infinity) + 0.05, 4);
+    expect(avatar.pos.y).toBeGreaterThan(15);
+    for (let i = 0; i < 24; i++) avatar.update(0.05, Math.PI);
+    expect(avatar.pos.z).toBeLessThan(-681.8);
+    expect(avatar.pos.y).toBeGreaterThan(15);
+    expect(collision.groundAt(-430.8, -679.8, 9.79).y).toBeCloseTo(9.229, 2);
+
+    // Chůze z doloženého místa na nižším okraji vedla pod vozovku za zeď.
+    avatar.spawn(-430.4111, -680.9889, 0, 9.8464);
+    for (let i = 0; i < 16; i++) {
+      avatar.update(0.05, Math.atan2(-430.8 - avatar.pos.x, -680.6 - avatar.pos.z));
+      const nearPocket = Math.hypot(avatar.pos.x + 430.8, avatar.pos.z + 680.6) < 0.25;
+      if (nearPocket) expect(avatar.pos.y).toBeGreaterThan(15);
+    }
   } finally {
     vi.unstubAllGlobals();
   }

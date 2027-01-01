@@ -2,7 +2,7 @@
 // Čistá logika; stejný výpočet používá dopočet za nepřítomnost i sledování naživo.
 import { pragueClock } from '../core/GameTime';
 import type { TransitData, TransitMode, TransitStop, TransitVariant } from '../data/types';
-import { inSeason, isNightRoute, nightBusActive, nightTramDepartures, routeSeason } from '../transit/schedule';
+import { inSeason, isNightRoute, nightBusActive, nightTramDepartures, routeSeason, serviceSpan } from '../transit/schedule';
 
 export interface Spot { x: number; z: number }
 export interface WalkPath { meters: number; /** [x, z, …] */ points: number[] }
@@ -33,14 +33,14 @@ const RIDES: ReadonlySet<TransitMode> = new Set<TransitMode>(['tram', 'metro', '
 const walkSeconds = (d: number) => d * DETOUR / WALK_SPEED;
 const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 
-interface Line { route: TransitData['routes'][number]; variant: TransitVariant; night: boolean; deps: readonly number[] }
+interface Line { route: TransitData['routes'][number]; variant: TransitVariant; night: boolean }
 interface Access { line: Line; i: number; seconds: number }
 
-function departures(v: TransitVariant): readonly number[] {
+function departures(v: Pick<TransitVariant, 'deps' | 'headwaySec'>, span: readonly [number, number] | null | undefined): readonly number[] {
   if (v.deps?.length) return v.deps;
-  if (!v.span || !(v.headwaySec > 0)) return [];
+  if (!span || !(v.headwaySec > 0)) return [];
   const out: number[] = [];
-  for (let d = v.span[0]; d <= v.span[1]; d += v.headwaySec) out.push(d);
+  for (let d = span[0]; d <= span[1]; d += v.headwaySec) out.push(d);
   return out;
 }
 
@@ -54,9 +54,9 @@ export class TransitNet {
     for (const route of data.routes) {
       if (!RIDES.has(route.mode) || route.synthetic) continue;
       for (const variant of route.variants) {
-        const deps = departures(variant);
+        const deps = departures(variant, variant.span);
         if (deps.length && variant.stops.length > 1 && variant.stops.every((s) => s.t !== undefined))
-          this.lines.push({ route, variant, night: isNightRoute(route), deps });
+          this.lines.push({ route, variant, night: isNightRoute(route) });
       }
     }
   }
@@ -86,7 +86,8 @@ export class TransitNet {
     for (const back of [1, 0]) {
       const from = seconds + back * DAY, date = localDate(day - back);
       if (!inSeason(routeSeason(line.route, date.getFullYear()), date)) continue;
-      const deps = line.night && line.route.mode === 'tram' ? nightTramDepartures(line.deps, localDate(day), seconds) : line.deps;
+      const base = departures(line.variant, serviceSpan(line.route, line.variant, localDate(day), seconds));
+      const deps = line.night && line.route.mode === 'tram' ? nightTramDepartures(base, localDate(day), seconds) : base;
       for (const d of deps) {
         const at = d + offset;
         if (at < from || at - from >= best) continue;

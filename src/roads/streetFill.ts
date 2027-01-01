@@ -32,7 +32,8 @@ function distances(on: Uint8Array, n: number): Uint16Array {
   return d;
 }
 
-export function streetFill(ways: readonly FillWay[], rect: Rect, ground: Height): StreetFill {
+/** `paved`: tady už leží dlažba od ulice k pěšině, výplň ani zídka sem nepatří */
+export function streetFill(ways: readonly FillWay[], rect: Rect, ground: Height, paved?: (x: number, z: number) => boolean): StreetFill {
   const out: StreetFill = { rects: [], edges: [] }, m = GAP / 2 + 3, n = Math.round(rect.maxX - rect.minX) + 2 * m, ox = rect.minX - m, oz = rect.minZ - m;
   const mark = (list: readonly FillWay[], less: number) => {
     const on = new Uint8Array(n * n);
@@ -52,10 +53,10 @@ export function streetFill(ways: readonly FillWay[], rect: Rect, ground: Height)
     const own = mark(ways.filter((w) => w.h === h), UNDER), other = mark(ways.filter((w) => w.h !== h && !w.below), 0), reach = GAP / 2 * 3;
     // uzavření: co je od pásů do poloviny mezery a zároveň dál než ta polovina od volného prostoru
     const spread = distances(own, n), closed = distances(spread.map((d) => d > reach ? 1 : 0) as unknown as Uint8Array, n);
-    const fill = new Uint8Array(n * n), covered = (i: number) => own[i] || fill[i];
+    const fill = new Uint8Array(n * n), covered = (i: number) => own[i] || fill[i] || !!paved?.(ox + (i % n) + 0.5, oz + Math.floor(i / n) + 0.5);
     for (let z = m; z < n - m; z++) for (let x = m; x < n - m; x++) {
       const i = z * n + x, cx = ox + x + 0.5, cz = oz + z + 0.5;
-      if (!own[i] && !other[i] && spread[i] <= reach && closed[i] > reach && h(cx, cz) - ground(cx, cz) > ABOVE && Math.hypot(h(cx + 1, cz) - h(cx - 1, cz), h(cx, cz + 1) - h(cx, cz - 1)) < STEEP * 2) fill[i] = 1;
+      if (!own[i] && !other[i] && spread[i] <= reach && closed[i] > reach && !paved?.(cx, cz) && h(cx, cz) - ground(cx, cz) > ABOVE && Math.hypot(h(cx + 1, cz) - h(cx - 1, cz), h(cx, cz + 1) - h(cx, cz - 1)) < STEEP * 2) fill[i] = 1;
     }
     const add = (x0: number, z0: number, x1: number, z1: number): void => {
       const xm = (x0 + x1) / 2, zm = (z0 + z1) / 2, [a, b, c, d] = [h(x0, z0), h(x1, z0), h(x0, z1), h(x1, z1)];

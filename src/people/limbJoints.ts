@@ -91,9 +91,9 @@ function dropFloor(g: THREE.BufferGeometry): void {
   g.setIndex(kept);
 }
 
-/** podrobná postava (LOD0) archetypu se zaoblenými klouby; `hair` přepíše účes těla */
-export function roundFigure(arch: number, hair?: HairStyle): THREE.BufferGeometry {
-  const a = ARCHETYPES[arch], cut = cutParts(a.cut), g = roundLimbs(buildFigure(arch, LEVEL.LOD0, hair, false, true), proportions(BODIES[a.body]));
+/** podrobná postava (LOD0) archetypu se zaoblenými klouby; `hair` přepíše účes těla, `trim` viz `buildFigure` */
+export function roundFigure(arch: number, hair?: HairStyle, trim = true): THREE.BufferGeometry {
+  const a = ARCHETYPES[arch], cut = cutParts(a.cut), g = roundLimbs(buildFigure(arch, LEVEL.LOD0, hair, false, true, trim), proportions(BODIES[a.body]));
   if (cut.tall && (cut.skirt || cut.coat)) dropFloor(g);
   return g;
 }

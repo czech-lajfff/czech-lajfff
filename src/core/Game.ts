@@ -958,7 +958,8 @@ export class Game implements GameCtx {
     this.vehicles.rentalConditions = () => ({ wind: this.city.weather.windNow, rain: this.city.weather.p.rain, snow: this.city.weather.p.snow });
     this.fires = new Fires(this.scene, (x, z) => this.collision.streetAt(x, z).y,
       (x, z, ex, ez, y) => this.collision.rayDistance(x, z, ex, ez, y), () => this.city.lamps.light.invalidate(), this.audio);
-    this.embankments = new Embankments(world, this.scene, this.collision, this.city.lamps, this.time, quays);
+    this.embankments = new Embankments(world, this.scene, this.collision, this.city.lamps, this.time, quays,
+      (bounds) => this.furniture.reseatPromenade(bounds));
     this.ships = new MooredShips(world, this.scene, this.collision);
     this.furniture.addSource(this.embankments.life);
     this.city.addChunk('water', [], [], world.base.water);
@@ -1683,7 +1684,10 @@ export class Game implements GameCtx {
     const showStreamStatus = streamStatus();
     world.onStatus = (state) => showStreamStatus(this.outdoors ? state : null);
     this.interiors.onChange = (scene) => { trail.add(scene ? 'interior' : 'outside'); if (scene) showStreamStatus(null); };
-    world.onTrouble = (failing) => this.hud.notify(t(failing ? 'ui.tilesFailed' : 'ui.tilesBack'), failing ? 'bad' : 'good', failing ? 8000 : 3500);
+    world.onTrouble = (failing) => {
+      if (failing) this.hud.notify(t('ui.tilesFailed'), 'bad', 8000, 'stream-trouble');
+      else this.hud.notify(t('ui.tilesBack'), 'good');
+    };
     world.onFatal = () => {
       this.worldWorkerCrash = true;
       this.crash('error');
@@ -2317,6 +2321,7 @@ export class Game implements GameCtx {
     this.started = false;
     this.reveal();
     this.startAbort.abort();
+    this.world.dispose();
   }
 
   start(save: SaveData | null): void {
@@ -3850,12 +3855,20 @@ export class Game implements GameCtx {
           const parent = document.querySelector<HTMLElement>('#crash:not(.hidden) .menu-panel');
           return parent ? { parent, pause: true, canSave: this.canReloadWithSave() } : null;
         }
+        const metroRide = !!this.metro.scene;
         if (!this.started || this.crashed || this.director || this.fading || this.photoMode.active ||
             this.photo.cameraMode || this.onboarding.active || this.hud.dialogOpen || this.occupied ||
-            this.autoWatch.active || this.player.mode === 'cutscene') return null;
+            this.autoWatch.active || (this.player.mode === 'cutscene' && !metroRide)) return null;
         const canSave = this.canReloadWithSave();
         const pause = document.querySelector<HTMLElement>('#pause:not(.hidden) .pause-panel');
-        if (pause) return { parent: pause, pause: true, canSave };
+        if (pause) {
+          const riding = this.transitSys.riding;
+          if (!this.temporary && !this.activeRules.flood && (riding || metroRide)) {
+            return { parent: pause, pause: true, canSave,
+              afterTransit: riding?.kind === 'tram' ? 'versionNotice.afterTram' : 'versionNotice.afterTransit' };
+          }
+          return { parent: pause, pause: true, canSave };
+        }
         if (this.player.mode !== 'foot' || this.paused || this.input.uiOpen) return null;
         const hud = document.querySelector<HTMLElement>('#hud:not(.hidden)');
         return hud ? { parent: hud, pause: false, canSave } : null;

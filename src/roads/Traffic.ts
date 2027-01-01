@@ -49,7 +49,7 @@ import { signalJunctions } from './innerStops';
 import { TrafficIncidents, freeLanes, incidentBlocks, insideIncident, type Incident, type IncidentSpec } from './trafficIncidents';
 import { ARRIVE, DRIVE_SNAP, MAX_DRIVEN, planDrive, type DispatchOptions, type DriveJob, type DriveLights, type DriveTarget, type DrivenCar } from './trafficMission';
 import { ringCapacity, type TrafficRings } from './trafficNetwork';
-import { TrafficRender, type PedSignalPose, type SignalLamp } from './TrafficRender';
+import { TrafficRender, CAR_DRAW_DIST, type PedSignalPose, type SignalLamp } from './TrafficRender';
 import { crossingSigned, onBridge, onPosts, pedSignalPoses, signalPole, signFit } from './signs';
 import { soundOut } from '../audio/mixer';
 import { dopplerFactor, sirenGain } from '../audio/siren';
@@ -79,6 +79,10 @@ export { HOLD };
 
 const COLORS = ['#c0392b', '#2c3e50', '#7f8c8d', '#ecf0f1', '#16a085', '#8e44ad', '#2980b9', '#d35400', '#1b1b1b', '#95a5a6', '#556b2f', '#bfc4c9', '#7b241c'];
 const SPAWN_MIN = 70, SPAWN_MAX = 360, DESPAWN = 430;
+/** nejblíž k hráči, co se při snížení limitu nebo hustoty ještě stahuje (m) */
+const REMOVE_FAR = 60;
+/** po zvednutí limitu nejvýš jedno nové auto za tolik sekund */
+const RAISE_EVERY = 0.5;
 /** úseky dál než SPAWN_NEAR (střed) mají při vzniku aut váhu SPAWN_FAR_W */
 const SPAWN_NEAR = 180, SPAWN_FAR_W = 0.45;
 /** jak daleko po trase auto hledá vozidlo před sebou (m) */
@@ -224,7 +228,19 @@ export class Traffic {
   /** skupina meshů provozu ve scéně (testy ji skrývají) */
   get group(): THREE.Group { return this.view.group; }
   /** max. počet aut (podle kvality) a násobič hustoty */
-  maxCars = 28;
+  private cap = 28;
+  /** po zvednutí limitu se doplňuje po jednom autě, ne skokem */
+  private raised = false;
+  private nextRaise = 0;
+  /** nejvíc aut podle kvality; po snížení (i v režimu Auto) se přebytek stáhne postupně, mimo záběr */
+  get maxCars(): number { return this.cap; }
+  set maxCars(value: number) {
+    const running = this.cars.length > 0;
+    // cíl závisí i na hodině a počasí, takže přebytek může být i pod novým limitem; smyčka sama skončí na cíli
+    if (running && value < this.cap) this.reconcileDensity = true;
+    if (running && value > this.cap) this.raised = true;
+    this.cap = value;
+  }
   density = 1;
   enabled = true;
   /** Koordinované fáze ve směru, kterým hráč mířil při zapnutí. */
@@ -720,9 +736,10 @@ export class Traffic {
         let farthest = -1, farthestD = -1;
         for (let i = 0; i < this.cars.length; i++) {
           const c = this.cars[i];
-          if (c.izs || c.job) continue;
+          // mise, IZS, nehoda a kontrola hlídky zůstávají; blízká auta se nestahují ani za zády
+          if (c.izs || c.job || c.crash || c.park === PARK.stopped && c.parkT === Infinity) continue;
           const dx = c.x - p.x, dz = c.z - p.z, d = dx * dx + dz * dz;
-          if (d > farthestD && !this.seen(c)) { farthestD = d; farthest = i; }
+          if (d > REMOVE_FAR * REMOVE_FAR && d > farthestD && !this.seen(c, CAR_DRAW_DIST)) { farthestD = d; farthest = i; }
         }
         if (farthest < 0) break;
         this.removeCar(farthest);
@@ -730,7 +747,8 @@ export class Traffic {
       }
       if (this.cars.length <= target) this.reconcileDensity = false;
     }
-    if (this.cars.length >= target) return true;
+    if (this.cars.length >= target) { this.raised = false; return true; }
+    if (this.raised && !arriving && this.t < this.nextRaise) return false;
     const now = performance.now();
     if (now - this.candAt > 3000 || Math.hypot(p.x - this.candPos.x, p.z - this.candPos.z) > 80) {
       this.candAt = now; this.candPos = { x: p.x, z: p.z };
@@ -746,7 +764,8 @@ export class Traffic {
     }
     if (!this.candidates.length) return true;
     const cum = this.candCum, total = cum[cum.length - 1];
-    for (let tries = 0; tries < 6 && this.cars.length < target; tries++) {
+    const goal = this.raised && !arriving ? Math.min(target, this.cars.length + 1) : target;
+    for (let tries = 0; tries < 6 && this.cars.length < goal; tries++) {
       const u = this.rnd() * total;
       let lo = 0, hi = cum.length - 1;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] <= u) lo = mid + 1; else hi = mid; }
@@ -776,12 +795,13 @@ export class Traffic {
       const car = this.makeCar(g, spec, e, forward, s, speed * 0.7, lane, this.paintOf(spec, s), driverFactor(this.rnd(), this.rnd()));
       car.y = tunnelFloor(g.d, car.edge, car.forward, car.s, car.lat) ?? this.spawnGround(g, car.edge, car.x, car.z);
       this.stats.spawned++;
+      if (this.raised) this.nextRaise = this.t + RAISE_EVERY;
     }
     return this.cars.length >= target;
   }
 
   /** vidí kamera auto? Vozy v záběru nemizí. */
-  private seen(c: AiCar): boolean { return seenByCamera(this.ctx.camera, c.x, c.y, c.z, this.ctx.collision); }
+  private seen(c: AiCar, reach?: number): boolean { return seenByCamera(this.ctx.camera, c.x, c.y, c.z, this.ctx.collision, reach); }
 
   // Při založení auta ještě nemáme výšku z minulého kroku. Spodní
   // patro pod mostem proto vybíráme podle cesty v dopravním grafu.

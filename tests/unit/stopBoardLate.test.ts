@@ -8,7 +8,7 @@ import { Metro } from '../../src/transit/Metro';
 import { Transit } from '../../src/transit/Transit';
 import { drive } from '../../src/transit/transitMotion';
 import { metroMenu } from '../../src/ui/metroMenu';
-import { StopDepartures } from '../../src/ui/stopDepartures';
+import { LinkedNight, StopDepartures } from '../../src/ui/stopDepartures';
 
 vi.mock('../../src/ui/metroMenu', () => ({ metroMenu: vi.fn() }));
 afterEach(() => setLanguage('cs'));
@@ -39,7 +39,7 @@ function fixture(mode: 'tram' | 'bus', seconds: number, weekend: boolean) {
   const traffic = Object.assign(Object.create(Transit.prototype), {
     enabled: true, lineOn: new Map(), lines, cars, stops: [stop], poles: new Map(),
     ferryStops: [], railPoints: [], nightStops: mode === 'tram' ? [stop] : [],
-    historicLine: { stopS: [] }, closure: { ranges: () => [] }, departures: new StopDepartures(),
+    historicLine: { stopS: [] }, closure: { ranges: () => [] }, departures: new StopDepartures(), linkedNight: new LinkedNight(),
     ctx: { time, player, offerInteraction: (offer: Interaction) => offers.push(offer),
       hud: { dialog }, economy: { hasValidTicket: () => true } },
   });

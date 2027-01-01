@@ -72,7 +72,7 @@ it('klíny za korunou nábřeží (−462; −330, −491; −272, −472; −31
       const roads = tile.data?.roads?.filter(r => r.id !== 335577975 || !stairs.push(r));
       for (const listener of listeners) listener(tile.data ? { ...tile, data: { ...tile.data, roads: roads! } } : tile);
     });
-    const needed = new Set([tileKey(-1, -1), tileKey(-2, -1)]);
+    const needed = new Set([tileKey(-1, -1), tileKey(-2, -1), tileKey(-2, 1)]);
     for (const [tx, tz] of manifest.list) {
       const key = tileKey(tx, tz);
       if (!needed.has(key)) continue;
@@ -95,13 +95,21 @@ it('klíny za korunou nábřeží (−462; −330, −491; −272, −472; −31
     emb.group.updateMatrixWorld(true);
     for (const [x, z] of [[-461.1, -331.7], [-461.1, -331.1], [-461.0, -331.0], [-460.7, -330.7],
       // Konce záplat nesmějí končit uprostřed díry (p05, p10): sousední vzorky dotáhne záplata až ke kresbě.
-      [-491.1, -272.6], [-471.9, -312.6], [-472.1, -311.3]]) {
+      [-491.1, -272.6], [-471.9, -312.6], [-472.1, -311.3],
+      // U čapadla nestačí krátká záplata, pod korunou ještě pokračuje propadlý trojúhelník.
+      [-603.3, 555.2], [-602.4, 556.1], [-601.4, 557], [-602, 558.4]]) {
       const walk = collision.groundAt(x, z, 20).y;
       ray.set(new Vector3(x, 30, z), new Vector3(0, -1, 0));
       const hit = ray.intersectObjects(emb.group.children, true)[0];
       const drawn = terrain.drawnHeightAt(x, z);
       expect(walk - Math.max(hit?.point.y ?? -Infinity, drawn), `(${x}, ${z})`).toBeLessThan(0.15);
     }
+
+    // Růžek u Mánesova mostu je jen několik centimetrů vysoký, proto ověřit přímo plochu nové dlažby.
+    ray.set(new Vector3(-510.4, 30, -219.9), new Vector3(0, -1, 0));
+    const corner = ray.intersectObjects(emb.group.children, true)[0]?.point.y;
+    expect(corner).toBeGreaterThan(4.225);
+    expect(corner).toBeLessThan(4.27);
 
     // Přes schody 335577975 se dotažená záplata nestaví: nad bodem zůstávají jen dvě dosavadní plochy.
     ray.set(new Vector3(-520.3, 30, -186.4), new Vector3(0, -1, 0));

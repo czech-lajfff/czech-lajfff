@@ -189,10 +189,31 @@ export const waitFor = (dep: number, sec: number) => {
 
 export interface StopCall { running: boolean; /** první a poslední odjezd ze zastávky (s od půlnoci dne služby) */ first?: number; last?: number; /** interval (s) */ every: number }
 
+const isEveNightTram = (r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, date: Date, sec: number): boolean =>
+  r.mode === 'tram' && isNightRoute(r) && isChristmasEveNight(date, sec);
+
+/**
+ * Provozní doba linky v daný den (první a poslední odjezd z výchozí zastávky, s od půlnoci dne služby).
+ * Jediné místo, odkud ji berou tabule, vozidla i plánovač.
+ */
+export function serviceSpan(r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, v: Pick<TransitVariant, 'span'>, date: Date, sec: number): readonly [number, number] | null {
+  return isEveNightTram(r, date, sec) ? [18 * 3600, DAY + 7 * 3600] : v.span ?? null;
+}
+
+/**
+ * Jsou vozy linky v provozu (poslední spoj ještě dojíždí)? Sezónní linky, přívozy a noční autobusy mají vlastní pravidla,
+ * stará data bez spanu jedou 5:00–1:00.
+ */
+export function lineRunning(r: TransitRoute, v: Pick<TransitVariant, 'span' | 'runSec'>, date: Date, sec: number, hour: number): boolean {
+  if (r.season || r.hours) return routeStatus(r, date, sec).running;
+  if (isEveNightTram(r, date, sec)) return true;
+  return (r.mode === 'bus' && isNightRoute(r) ? nightBusActive(v, date, sec) : variantActive(v, sec)) ?? (hour >= 5 || hour < 1);
+}
+
 /** Jede ještě linka ze zastávky `i`? Poslední spoj ji míjí dřív, než dojede na konečnou. Noční tramvaje mají na Štědrý den vlastní provoz. */
 export function stopCall(r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, v: Pick<TransitVariant, 'span' | 'stops' | 'headwaySec'>, i: number, date: Date, sec: number): StopCall {
-  const off = v.stops[i].t ?? 0, eve = r.mode === 'tram' && isNightRoute(r) && isChristmasEveNight(date, sec);
-  const span = eve ? [18 * 3600, DAY + 7 * 3600] : v.span, every = eve ? NIGHT_TRAM_WEEKEND_HEADWAY : v.headwaySec;
+  const off = v.stops[i].t ?? 0, span = serviceSpan(r, v, date, sec);
+  const every = isEveNightTram(r, date, sec) ? NIGHT_TRAM_WEEKEND_HEADWAY : v.headwaySec;
   if (!span) return { running: true, every };
   const first = span[0] + off, last = span[1] + off;
   return { running: inSpan(sec, first, last), first, last, every };

@@ -17,6 +17,8 @@ import { cutMask, packCut } from '../src/world/streetCut';
 import { levelStreetGround, packLevels, unpackLevels, STREET_LEVELS, type StreetNode } from '../src/world/streetLevels';
 import { readRoads } from './lib/road-files.mjs';
 import { streetCover, streetSlits } from './lib/street-cover';
+import { inBox, spliceLevels, spliceWalls } from './lib/splice-levels';
+import { addToCut, cityWalkNodes, walkPatches } from './lib/walk-cut';
 import { dmr5gBBox, loadDmr5g, wgsToKrovak } from './fetch-dem.mjs';
 import { toLatLon } from './lib/proj.mjs';
 
@@ -45,7 +47,13 @@ const DRIVE_TOP = 3;
 const KERB = 8;
 const T = 500, DIR = 'public/data/world/';
 
-const terrainFile = readFileSync(arg('terrain', 'public/data/terrain.bin')), terrain = decodeTerrain(unpackTerrainSync(terrainFile)) as TerrainData;
+const path = 'src/data/streetLevels.json';
+const only = arg('vyrez', ''), vysehradOnly = process.argv.includes('--vysehrad');
+const terrainFile = readFileSync(arg('terrain', 'public/data/terrain.bin'));
+const terrainHash = createHash('sha256').update(terrainFile).digest('hex');
+const previous = only || vysehradOnly ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+if (previous && previous.terrain !== terrainHash) throw Error('Změna terénu vyžaduje úplný výpočet');
+const terrain = decodeTerrain(unpackTerrainSync(terrainFile)) as TerrainData;
 // Pod skálou měří DMR skálu, nikoli vozovku. Přímý spád mezi dvěma
 // měřenými body mimo ústí, na obou koncích jedna buňka přechodu na původní terén.
 function tunnelLevels(t: TerrainData) {
@@ -83,10 +91,8 @@ function tunnelLevels(t: TerrainData) {
   return {start,end,upper,cut:packCut(cutMask(mask)),patches};
 }
 const vysehrad=tunnelLevels(terrain);
-if (process.argv.includes('--vysehrad')) {
-  const path='src/data/streetLevels.json', data=JSON.parse(readFileSync(path,'utf8'));
-  if (data.terrain!==createHash('sha256').update(terrainFile).digest('hex')) throw Error('Změna terénu vyžaduje úplný výpočet');
-  writeFileSync(path,JSON.stringify({...data,vysehrad})+'\n');
+if (vysehradOnly) {
+  writeFileSync(path,JSON.stringify({...previous,vysehrad})+'\n');
   process.exit(0);
 }
 // zem za nábřežní zdí a místa s vlastním profilem upraví svět už při načtení (startTerrain.ts), počítá se proto se stejnou zemí
@@ -144,9 +150,17 @@ const bridgeEnds = [...base.bridges, ...base.bridgeRails].flatMap((b: { id: numb
 for (const { b, x, z, ux, uz } of bridgeEnds) if (!WALK.test(b.t) && Math.hypot(x, z) < 4500 && Math.abs(PALACKEHO_FRAME.offset(x, z)) > 40) heads.push({ x, z, ux, uz });
 
 const quay: { x: number; z: number }[] = [], fade = (d: number, n: number) => { const t = Math.max(0, Math.min(1, 1 - (d - FULL[n]) / FADE[n])); return t * t * (3 - 2 * t); };
+/** Rašínovo nábřeží pod Palackého mostem (#1408): plný DMR v z = 1625 až 1780; severní přechod 25 m, jižní 80 m je dočasný, další úsek ho posune */
+const RASIN = { x0: -600, x1: -440, from: 1625, to: 1780, north: 25, south: 80 };
+const rasinShare = (x: number, z: number): number => {
+  if (x < RASIN.x0 || x > RASIN.x1) return 0;
+  const t = Math.max(0, Math.min(1, 1 - (z < RASIN.from ? (RASIN.from - z) / RASIN.north : (z - RASIN.to) / RASIN.south)));
+  return t * t * (3 - 2 * t);
+};
 const bridge = [PALACKEHO_FRAME.at(0), PALACKEHO_FRAME.at(PALACKEHO_FRAME.length)], shares = new Map<string, number>();
 /** kolik ze skutečné výšky ulice v bodě platí */
-const shareOf = (x: number, z: number): number => {
+const shareOf = (x: number, z: number): number => Math.max(rasinShare(x, z), bridgeShare(x, z));
+const bridgeShare = (x: number, z: number): number => {
   if (Math.min(...bridge.map((p) => Math.hypot(p.x - x, p.z - z))) > FULL[1] + FADE[1] && (x < -980 || x > 560 || z < -1040 || z > -270)) return 0;
   const key = `${x.toFixed(2)},${z.toFixed(2)}`; let k = shares.get(key);
   if (k === undefined) { let d = Infinity; for (const q of quay) d = Math.min(d, Math.hypot(q.x - x, q.z - z)); k = Math.max(fade(d, 0), ...bridge.map((p) => fade(Math.hypot(p.x - x, p.z - z), 1))); shares.set(key, k); }
@@ -451,9 +465,11 @@ for (let round = 0; round < 12; round++) {
   if (own.size === before) break;
 }
 // koruna nábřežní zdi: kde ulice vede hned za ní, je ve výšce ulice; DMR ji s patou zdi rozmaže i o pět metrů níž
-const topAt = (x: number, z: number) => weights(x, z).every(([i]) => solved[0].has(i)) ? surfaceHeight(levels[0], x, z) : undefined, walls: number[] = [];
+const topAt = (x: number, z: number) => weights(x, z).every(([i]) => solved[0].has(i)) ? surfaceHeight(levels[0], x, z) : undefined, walls: number[] = [], wallAt = new Map<string, [number, number]>();
 for (const { a, b, width = 0, island } of [...quays.tiles.values()].flat().sort((p, q) => p.a.s - q.a.s)) if (!island) for (const t of [0.25, 0.75]) {
-  const v = between(a, b, t), { front, back } = quayProfile(v, width), at = (d: number) => [v.x + v.nx * d, v.z + v.nz * d] as const, y = topAt(...at(back)), q = nearest(...at(back));
+  const v = between(a, b, t), { front, back } = quayProfile(v, width);
+  wallAt.set(`${width},${Math.round(v.s * 10) / 10}`, [v.x, v.z]);
+  const at = (d: number) => [v.x + v.nx * d, v.z + v.nz * d] as const, y = topAt(...at(back)), q = nearest(...at(back));
   const far = q ? Math.hypot(q.x - at(back)[0], q.z - at(back)[1]) - q.half : Infinity;
   // cesta na břehu podél zdi: tam je koruna jen nízká obruba a ulici nese zeď za ní; schody a sjezdy korunu jen kříží
   const path = banks.find((s) => !s.way.steps && Math.abs(s.px * v.nx + s.pz * v.nz) > 0.8 * Math.hypot(v.nx, v.nz) && [front, (front + back) / 2, back].some((d) => Math.hypot(s.x - at(d)[0], s.z - at(d)[1]) < 3));
@@ -551,8 +567,32 @@ for (let round = 0; round < 12; round++) {
   if (!gone.size) { patches.push(...holes.flatMap((h) => [Math.round(h.x * 2 - 0.5), Math.round(h.z * 2 - 0.5), Math.round(h.y * 100), h.kind])); console.log(`záplat ${patches.length / 4}`); if (round < 11) continue; }
   mask = mask.flatMap((_, k) => k % 2 || gone.has(`${mask[k]},${mask[k + 1]}`) ? [] : [mask[k], mask[k + 1]]); cut = cutMask(mask);
 }
+// dlažba mezi ulicí a souběžnou pěšinou: terén se nekreslí ani pod ní (lib/walk-cut.ts)
+{
+  const paths = pathsOf(), t: TerrainData = { ...terrain, cut: undefined }, now = { upper: unpackLevels(packLevels(nodes[0])), lower: unpackLevels(packLevels(nodes[1])), under, low, joins: undefined, paths: new Map(paths.map(([id, ...l]) => [id, l])), cut, dig: new Set(dig.keys()), dug: press };
+  Object.assign(STREET_LEVELS, { ...now, patches }); levelStreetGround(t, now);
+  const tiles = JSON.parse(readFileSync(`${DIR}index.json`, 'utf8')).list as [number, number][];
+  cut = addToCut(cut, cityWalkNodes(tiles, t, roadIndex)).cut;
+  patches.push(...walkPatches(terrain, { ...STREET_LEVELS, cut }, roadIndex));
+}
 const ids = (l: Set<number>) => [...l].sort((a, b) => a - b);
-writeFileSync('src/data/streetLevels.json', `${JSON.stringify({ source: 'výšky DMR 5G, © ČÚZK, CC BY 4.0', terrain: createHash('sha256').update(terrainFile).digest('hex'), upper: packLevels(nodes[0]), lower: packLevels(nodes[1]), under: ids(under), low: ids(low), paths: pathsOf(), dig: ids(new Set(dig.keys())), dug: press, walls, decks, landings, cut: packCut(cut), patches, vysehrad })}\n`);
+const result = { source: 'výšky DMR 5G, © ČÚZK, CC BY 4.0', terrain: terrainHash, upper: packLevels(nodes[0]), lower: packLevels(nodes[1]), under: ids(under), low: ids(low), paths: pathsOf(), dig: ids(new Set(dig.keys())), dug: press, walls, decks, landings, cut: packCut(cut), patches, vysehrad };
+// `--vyrez=x0,z0,x1,z1`: do uloženého souboru se přenesou jen uzly, zídky, cesty a stezky uvnitř obdélníku, jinde zůstane bajtově stejný
+if (only) {
+  const [bx0, bz0, bx1, bz1] = only.split(',').map(Number), box = { x0: bx0, z0: bz0, x1: bx1, z1: bz1 };
+  const old = previous as typeof result;
+  const insideNode = (i: number) => { const [x, z] = at(i); return inBox(box, x, z); };
+  const pointIn = (p: ArrayLike<number>) => { for (let k = 0; k < p.length; k += 2) if (inBox(box, p[k], p[k + 1])) return true; return false; };
+  const here = new Set(ways.filter((w) => pointIn(w.p)).map((w) => w.id));
+  const set = (a: number[], b: number[]) => [...a.filter((id) => !here.has(id)), ...b.filter((id) => here.has(id))].sort((p, q) => p - q);
+  old.upper = spliceLevels(old.upper, result.upper, insideNode); old.lower = spliceLevels(old.lower, result.lower, insideNode);
+  old.under = set(old.under, result.under); old.low = set(old.low, result.low); old.dig = set(old.dig, result.dig);
+  old.paths = [...old.paths.filter(([id]) => !here.has(id)), ...result.paths.filter(([id]) => here.has(id))].sort((a, b) => a[0] - b[0]) as typeof old.paths;
+  old.walls = spliceWalls(old.walls, result.walls, (key) => { const p = wallAt.get(key); return !!p && inBox(box, p[0], p[1]); });
+  writeFileSync(path, `${JSON.stringify(old)}\n`);
+  process.exit(0);
+}
+writeFileSync(path, `${JSON.stringify(result)}\n`);
 const level = levels[0], node = [...new Set(solved.flatMap((m) => [...m.keys()]))], y = node.map((i) => solved[0].get(i) ?? solved[1].get(i)!);
 
 const surface = (s: Sample, ulice: boolean) => (x: number, z: number) => surfaceHeight(ulice ? levelOf(s.way) : terrain, x, z);

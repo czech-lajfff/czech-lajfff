@@ -599,12 +599,12 @@ export class HUD {
 
   /** historie oznámení pro telefon */
   readonly notices = new NoticeLog();
-  notify(text: string, kind: 'info' | 'good' | 'bad' = 'info', ms = 3500): void {
+  notify(text: string, kind: QueuedNotice['kind'] = 'info', ms = 3500, source?: QueuedNotice['source']): void {
     this.notices.add(text, kind, this.clock.textContent ?? '');
     const shown = this.shownNotices.get(text);
     if (shown?.el.isConnected) { shown.until = performance.now() + ms; return; }
     const entry = this.notices.list[0];
-    this.noticeQueue.add({ get text() { return entry.text; }, kind, ms });
+    this.noticeQueue.add({ get text() { return entry.text; }, kind, ms, source });
     this.pumpNotices();
   }
 
@@ -647,9 +647,10 @@ export class HUD {
     }
   }
 
-  private noticeElement({ text, kind }: QueuedNotice): HTMLElement {
+  private noticeElement({ text, kind, source }: QueuedNotice): HTMLElement {
     const d = document.createElement('div');
     d.className = 'notify ' + kind;
+    if (source) d.dataset.source = source;
     const body = document.createElement('span');
     setIconText(body, text);
     // Vlastní ikona zprávy má přednost před obecnou značkou úspěchu a problému.

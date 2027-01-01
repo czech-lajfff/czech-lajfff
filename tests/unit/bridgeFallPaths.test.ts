@@ -69,3 +69,55 @@ it.each([-1, 1])('Štvanice mezi tunelem 651713501 a cestou 651713502 bez restar
   expect(drops).toEqual([]);
   expect(result.events).toEqual([]);
 });
+
+for (const [site, tile, id, halfWidth, lo] of [
+  ['Chotkovy sady', '-3_-2', 163367300, 1.25, 0],
+  ['Barrandovský most', '-3_10', 1256320419, 1.1, 2],
+] as const) {
+  const edge = halfWidth - .3;
+  for (const offset of [-edge, 0, edge]) {
+    it.each([-1, 1])(`${site}: schody v odstupu ${offset.toFixed(2)} m od osy, směr %i`, dir => {
+      const { p } = decodeTile(read(`world/t_${tile}.bin`)).roads.find(r => r.id === id)!;
+      const dx = p[p.length - 2] - p[p.length - 4], dz = p[p.length - 1] - p[p.length - 3];
+      const len = Math.hypot(dx, dz);
+      const line = new Polyline(Array.from(p, (v, i) => v + offset * (i % 2 ? -dx : dz) / len));
+      const drops: number[] = [];
+      const result = walk(walker(collision), { id, lo, hi: line.length, line, bridge: false }, dir,
+        fall => drops.push(fall.drop));
+      expect(result.events).toEqual([]);
+      expect(drops).toEqual([]);
+    });
+  }
+}
+
+it.each([-1, 1])('Pěší lávka 382543672 zůstává pod Radlickou, směr %i', dir => {
+  const { p } = decodeTile(read('world/t_-7_7.bin')).roads.find(r => r.id === 382543672)!;
+  const line = new Polyline(Array.from(p));
+  const drops: number[] = [];
+  const result = walk(walker(collision), { id: 382543672, lo: 0, hi: line.length, line, bridge: true }, dir,
+    fall => drops.push(fall.drop));
+  expect(result.events).toEqual([]);
+  expect(drops).toEqual([]);
+});
+
+for (const [id, lo, hi] of [[23018139, 118, 157.5], [23018205, 12, 59], [23018115, 142.5, 188]] as const) {
+  it.each([-1, 1])(`Cesta ${id} zůstává pod mostem Barikádníků, směr %i`, dir => {
+    const { p } = decodeTile(read('world/t_3_-7.bin')).roads.find(r => r.id === id)!;
+    const line = new Polyline(Array.from(p));
+    const drops: number[] = [];
+    const result = walk(walker(collision), { id, lo, hi, line, bridge: false }, dir,
+      fall => drops.push(fall.drop));
+    expect(result.events).toEqual([]);
+    expect(drops).toEqual([]);
+  });
+}
+
+it.each([-1, 1])('Pěšina 305916013 zůstává pod trojským nájezdem, směr %i', dir => {
+  const { p } = decodeTile(read('world/t_2_-6.bin')).roads.find(r => r.id === 305916013)!;
+  const line = new Polyline(Array.from(p));
+  const drops: number[] = [];
+  const result = walk(walker(collision), { id: 305916013, lo: 0, hi: line.length, line, bridge: false }, dir,
+    fall => drops.push(fall.drop));
+  expect(result.events).toEqual([]);
+  expect(drops).toEqual([]);
+});

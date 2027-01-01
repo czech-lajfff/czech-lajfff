@@ -9,6 +9,8 @@ export class TileRetry {
   /** kolik dlaždic selhalo aspoň dvakrát po sobě (hráč má vidět hlášku) */
   get failing(): number { let n = 0; for (const e of this.list.values()) if (e.fails >= 2) n++; return n; }
   get size(): number { return this.list.size; }
+  /** neúspěchy dlaždice v řadě (po `retryNow` 0); undefined = na další pokus nečeká */
+  fails(key: string): number | undefined { return this.list.get(key)?.fails; }
   fail(key: string, now: number): boolean {
     const fails = (this.list.get(key)?.fails ?? 0) + 1;
     // Po třetí chybě může hra pokračovat s prázdnou náhradou, ale další pokus

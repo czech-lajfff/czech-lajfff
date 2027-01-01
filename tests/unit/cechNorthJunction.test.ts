@@ -13,12 +13,17 @@ import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import { readRoads } from '../../tools/lib/road-files.mjs';
+import { toLocal } from '../../src/geo/proj';
+import { pointInRing } from '../../src/core/util';
+import { deckFrame } from '../../src/world/bridgeEdges';
+import { HISTORIC_DECKS } from '../../src/world/historicBridgeLayout';
 
 const read = (file: string) => readFileSync(`public/data/${file}`);
 const json = (file: string) => JSON.parse(read(file).toString());
 
 describe('severní předmostí Čechova mostu', () => {
   let worst = 0, samples = 0, holes = 0, setts = 0, gaps = 0, covered = 0, walls = 0;
+  let asphaltTop: number[];
   const asphalt: string[] = [];
   /** vzdálenost uvnitř obrysu dlažby od jeho nejbližší strany (venku záporná) */
   const inset = (x: number, z: number) => Math.min(...CECH_SETT.map(([ax, az], k) => {
@@ -43,7 +48,7 @@ describe('severní předmostí Čechova mostu', () => {
       if (((c >> 8) & 15) === KIND.curb && c & 8 && g.road[4 * i] < -0.5 && flip2(x, z) && deck !== null && y > 9 && y > deck) walls++;
     }
     // asfalt mostu končí na obrysu dlažby: jeho nepravidelný okraj by přes ni dělal schody
-    const asphaltTop = cutCechAsphalt(cech.asphalt);
+    asphaltTop = cutCechAsphalt(cech.asphalt);
     for (let i = 0; i < asphaltTop.length; i += 9)
       if (flip * inset((asphaltTop[i] + asphaltTop[i + 3] + asphaltTop[i + 6]) / 3, (asphaltTop[i + 2] + asphaltTop[i + 5] + asphaltTop[i + 8]) / 3) > 0.01) covered++;
     for (let x = -364.99; x <= -322; x += 0.5) for (let z = -717.99; z <= -692; z += 0.5) {
@@ -95,5 +100,21 @@ describe('severní předmostí Čechova mostu', () => {
     expect(gaps).toBe(0);
     expect(covered).toBe(0);
     expect(walls).toBe(0);
+  });
+
+  it('asfalt nezabíhá zoubkem do jihovýchodního chodníku', () => {
+    const { a, b } = HISTORIC_DECKS[0], [ax, az] = toLocal(...a);
+    const { ux, uz } = deckFrame(ax, az, ...toLocal(...b));
+    const asphaltAt = (s: number, u: number) => {
+      const x = ax + s * ux + u * uz, z = az + s * uz - u * ux;
+      for (let i = 0; i < asphaltTop.length; i += 9) {
+        const [ax, , az, bx, , bz, cx, , cz] = asphaltTop.slice(i, i + 9);
+        if (pointInRing(x, z, [ax, az, bx, bz, cx, cz])) return true;
+      }
+      return false;
+    };
+    expect(asphaltAt(176.05, -7.45)).toBe(false);
+    expect(asphaltAt(176.05, -5)).toBe(true);
+    expect(asphaltAt(180.2, -9.5)).toBe(true);
   });
 });

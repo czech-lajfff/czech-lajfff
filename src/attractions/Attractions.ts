@@ -21,7 +21,7 @@ import { at, type ReadyFn } from './common';
 import { restorePart } from '../save/saveGuard';
 import type { Crowd, CrowdOpts } from './crowd';
 import { lodScale } from '../world/viewLod';
-import { VENUES, venueStatus, nextOpening, fmtDay, ymd, hhmm, type Day, type VenueId, zooFeedings, zooHours, chairliftHours, matejskaHours, matejskaRange, signalRange, marathonDate, newYearPhase, HYDROPOLIS_OPENING, isOpenAt } from './calendar';
+import { VENUES, venueStatus, nextOpening, fmtDay, ymd, hhmm, type Day, type VenueId, zooFeedings, zooHours, chairliftHours, matejskaHours, newYearPhase, HYDROPOLIS_OPENING, isOpenAt } from './calendar';
 import { openCasemates } from './casematesVisit';
 import { municipalPhoto } from '../interiors/municipalHouse';
 import { MUNICIPAL_INTERIOR } from '../interiors/municipalVisit';
@@ -42,6 +42,9 @@ import { NewYear } from './NewYear';
 import { Signal } from './Signal';
 import { Marathon } from './Marathon';
 import { Rink } from './Rink';
+import { RINK_SITES } from './rinkSites';
+import { rinkSessions } from './rinkSchedule';
+import { phoneEventCalendar } from './phoneEventCalendar';
 import { MUSEUM_ENTRIES } from './catalogMuseums';
 import { BoatRace } from './BoatRace';
 import { TrojaSlalom } from './TrojaSlalom';
@@ -207,7 +210,12 @@ export class Attractions {
     this.bungee = new Bungee(this);
     this.helicopter = new HelicopterTour(this);
     deps.photo.handlers.push((cam) => this.zoo.photograph(cam));
-    deps.phone.extraApps.push({ id: 'attractions', icon: '🎡', get label() { return t('attr.app'); }, open: () => this.phonePage(), act: (a, v) => this.phoneAct(a, v), refresh: () => (this.phoneView === 'zoo-pass' ? this.phoneAct('zoo-pass') : this.phonePage()) });
+    deps.phone.extraApps.push({
+      id: 'attractions', icon: '🎡', get label() { return t('attr.app'); },
+      open: () => this.phonePage(), act: (a, v) => this.phoneAct(a, v),
+      refresh: () => this.phoneView === 'zoo-pass' ? this.phoneAct('zoo-pass') : this.phonePage(),
+      refreshOnClock: () => this.phoneView === 'main',
+    });
     ctx.scene.add(this.doorMarkers.mesh);
   }
 
@@ -450,25 +458,32 @@ export class Attractions {
   private phonePage(): [string, string] {
     this.phoneView = 'main';
     const day = this.day, h = this.hour;
-    const range = (from: Day, to: Day) => t('attr.dateRange', { from: fmtDay(from), to: fmtDay(to) });
     const row = (a: string, b: string) => `<div class="row"><span>${a}</span><span style="text-align:right">${b}</span></div>`;
-    const ev: string[] = [];
-    const mr = matejskaRange(day.y), mh = matejskaHours(day);
-    const todayHours = (o: { open: number; close: number }) => t('attr.todayHours', { from: hhmm(o.open), to: hhmm(o.close) });
-    ev.push(row(t('attr.ev.matejska'), mh ? todayHours(mh) : range(mr.from, mr.to) + (mr.estimated ? t('attr.estimate') : '')));
-    const sr = signalRange(day.y);
-    ev.push(row(t('attr.ev.signal'), range(sr.from, sr.to) + (sr.estimated ? t('attr.estimate') : '')));
-    const mar = marathonDate(day.y);
-    ev.push(row(t('attr.ev.marathon'), fmtDay(mar.day) + (mar.estimated ? t('attr.estimate') : '')));
-    for (const rink of this.rinks) ev.push(row(rink.title, rink.hoursText()));
-    const ny = newYearPhase(day, h);
-    ev.push(row(t('attr.ev.newYear'), t(ny !== 'none' ? 'attr.newYearNow' : 'attr.newYearDate')));
-    ev.push(row(t('attr.ev.fountain'), t('attr.fountainRent')));
+    const { today, forthcoming } = phoneEventCalendar(day, h);
+    const eventRow = ({ id, from, to, estimated }: (typeof today)[number], scheduledToday: boolean): string => {
+      const rink = id === 'wenceslas' || id === 'letna' ? this.rinks.find((rink) => rink.id === id) : undefined;
+      const title = id === 'wenceslas' || id === 'letna' ? t(RINK_SITES[id].title) : t(`attr.ev.${id}`);
+      const estimate = estimated ? t('attr.estimate') : '';
+      const end = fmtDay(to) + (to.y !== day.y ? ` ${to.y}` : '');
+      if (rink && scheduledToday) {
+        const sessions = rinkSessions(rink.id, day), last = sessions.at(-1);
+        if (last && h >= last.close) return row(title, t('attr.rinkClosedToday', { time: hhmm(last.close) }));
+        return row(title, rink.hoursText());
+      }
+      if (id === 'newYear') {
+        return row(title, scheduledToday && newYearPhase(day, h) !== 'none'
+          ? t('attr.newYearNow') : t('attr.newYearDate', { date: end }));
+      }
+      const fairHours = id === 'matejska' && scheduledToday ? matejskaHours(day) : null;
+      if (fairHours) return row(title, t('attr.todayHours', { from: hhmm(fairHours.open), to: hhmm(fairHours.close) }) + estimate);
+      const dates = ymd(from) === ymd(to) ? end : t('attr.dateRange', { from: fmtDay(from), to: end });
+      return row(title, dates + estimate);
+    };
+    const ev = today.map((event) => eventRow(event, true));
     const sailing = nextSailing(day, this.ctx.time.seconds);
     const cruise = sailing
       ? t('cruise.next', { name: t(sailing.kind === 'advent' ? 'cruise.advent' : 'cruise.name'), time: hhmm(sailing.departure / 3600) })
       : t('cruise.closed');
-    ev.push(row(cruise, `<button data-a="cruise-pier">${t('cruise.pier')}</button>`));
     for (const e of winterEventsOn(this.ctx.time.date)) {
       const date = fmtDate(this.ctx.time.date, { day: 'numeric', month: 'long', year: 'numeric' });
       // Rozpis už udává pražské hodiny. UTC tu jen zachová čísla při formátování v pásmu hráče.
@@ -478,6 +493,8 @@ export class Attractions {
         date, from: time(e.open), to: time(e.close), program: t(`beer.winter.${e.kind}`), price,
       })));
     }
+    if (!ev.length) ev.push(`<p class="phone-note">${t('attr.noEventsToday')}</p>`);
+    ev.push(row(cruise, `<button data-a="cruise-pier">${t('cruise.pier')}</button>`));
     const zh = zooHours(day), lift = chairliftHours(day);
     const feeds = zooFeedings(day).filter((f) => f.time > h - 0.1).slice(0, 4).map((f) => `${hhmm(f.time)} ${loc(f.label, f.labelEn)}`).join(', ');
     const places = (Object.keys(VENUES) as VenueId[]).filter((id) => id !== 'stromovka').map((id) => {
@@ -490,6 +507,8 @@ export class Attractions {
     const best = this.race.best;
     return [t('attr.app'), `
       <h3 style="font-size:14px;margin:6px 0 2px">${t('attr.today')}</h3>${ev.join('')}
+      <h3 style="font-size:14px;margin:10px 0 2px">${t('attr.comingUp')}</h3>${forthcoming.map((event) => eventRow(event, false)).join('')}
+      <h3 style="font-size:14px;margin:10px 0 2px">${t('attr.byBooking')}</h3>${row(t('attr.ev.fountain'), t('attr.fountainRent'))}
       <h3 style="font-size:14px;margin:10px 0 2px">${t('attr.zooTitle')}</h3>
       ${row(t('attr.zooOpen'), `${hhmm(zh.open)}–${hhmm(zh.lastEntry ?? zh.close)}`)}
       ${row(t('attr.zooStay'), hhmm(zh.close))}

@@ -66,7 +66,7 @@ export class UltraShadows {
     } else {
       const sun = this.sky.sun;
       this.near.castShadow = this.far.castShadow = sun.castShadow;
-      if (this.near.parent && sun.castShadow) {
+      if (this.near.parent && sun.castShadow && !this.sky.shadowsHidden) {
         this.near.shadow.intensity = this.far.shadow.intensity = sun.shadow.intensity;
         this.near.shadow.autoUpdate = sun.shadow.autoUpdate || !this.near.shadow.map;
         this.far.shadow.needsUpdate = this.savedFarNeedsUpdate || !this.far.shadow.map;
@@ -88,7 +88,11 @@ export class UltraShadows {
     cascades.size = 0;
     cascades.mid = cascades.near = cascades.far = null;
     this.scene.remove(this.near, this.near.target, this.far, this.far.target);
-    // Odpojení světel samo paměť nevrátí. Chybějící mapy vynutí po zapnutí obě aktualizace i bez pohybu.
+    this.release();
+  }
+
+  /** Odpojení ani nulová síla světel paměť nevrátí. Chybějící mapy vynutí po zapnutí obě aktualizace i bez pohybu. */
+  private release(): void {
     for (const { shadow } of [this.near, this.far]) {
       shadow.map?.dispose();
       shadow.map = null;
@@ -99,6 +103,8 @@ export class UltraShadows {
     const { near, far, focus } = this, sun = this.sky.sun, dir = this.sky.lightDir;
     near.castShadow = far.castShadow = sun.castShadow;
     if (this.suspended) { this.pause(); return; }
+    // stíny schované Autem: kaskády se nekreslí a nedrží paměť, castShadow zůstává kvůli klíči programů
+    if (this.sky.shadowsHidden) { this.pause(); this.release(); return; }
     // podíl střední mapy na metr pro šířku okraje stínu (core/cityLighting.ts); podrobná mapa vlastní poloměr nepoužívá
     near.shadow.radius = 1 / (2 * sun.shadow.camera.right);
     if (!sun.castShadow) { cascades.size = 0; return; }

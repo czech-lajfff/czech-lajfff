@@ -541,7 +541,8 @@ ${nightOnly(`diffuseColor.rgb = glassNight(diffuseColor.rgb, stonePane * uFloodN
   float hack = uFloodHackB.x > 0.0 ? uFloodHackOn * (1.0 - min(1.0, length(ho) / 3.0)) : 0.0;
   vec3 lamp = mix(vFloodTint, uFloodHackColor, hack);
   totalEmissiveRadiance += diffuseColor.rgb * lamp * warmPlaster(diffuseColor.rgb) * (e * uFloodShare * uFloodNight * mix(1.0, 0.55, metalnessFactor));
-  totalEmissiveRadiance += (stoneGlow < 0.0 ? vec3(1.0, 0.8, 0.5) * (-1.6 * stoneGlow) : vec3(1.0, 0.62, 0.28) * (stoneGlow * uLit)) * uFloodNight;
+  // Široké svítící podhledy mohou ztlumit vlastní záři pomocí shade.
+  totalEmissiveRadiance += (stoneGlow < 0.0 ? vec3(1.0, 0.8, 0.5) * (-1.6 * stoneGlow * (1.0 - vKind.z)) : vec3(1.0, 0.62, 0.28) * (stoneGlow * uLit)) * uFloodNight;
   // Vodorovný sníh: světlo lamp po bodech místo po vrcholech. Teplý je jen kruh pod svítidlem, dál slábne a chladne.
   // Obnažené kostky mezi sněhem dostanou totéž světlo, jinak by svítily víc než sníh vedle nich.
   float even = max(stoneSnow, stoneFloor) * uLate;

@@ -9,7 +9,7 @@ import { RiverMask } from '../../src/world/river';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRiver } from '../../tools/lib/river-files.mjs';
-import { deckStartProblems, walk, walker, type DeckStart } from '../lib/bridgeWalk';
+import { deckStartProblems, groundStartProblems, walk, walker, type DeckStart } from '../lib/bridgeWalk';
 import { worldNear } from '../lib/worldNear';
 
 // OSM, dlaždice, vzdálenosti po cestě v metrech a směr původní sondy.
@@ -84,4 +84,35 @@ it.each([['--compare', undefined], ['--falls', () => {}]] as const)('ověřený 
   expect(forward[0]).toBe(deck);
   expect(forward.slice(1)).not.toContain(deck);
   expect(hints(-1)[0]).not.toBe(deck);
+});
+
+it('začátek na zemi, který nesedí na trasu nebo terén, se ohlásí', () => {
+  const path = { id: 7, line: new Polyline([0, 0, 0, 100]), lo: 40, hi: 70 };
+  const listed: DeckStart = [7, -1, 0, 70, 5];
+  expect(groundStartProblems([path], () => 5, [listed])).toEqual([]);
+  expect(groundStartProblems([{ ...path, hi: 75 }], () => 5, [listed])).toEqual(['7:-1: žádná trasa nezačíná na 0, 70']);
+  expect(groundStartProblems([path], () => 7, [listed])).toEqual(['7:-1: na začátku není terén ve výšce 5']);
+});
+
+it.each([['--compare', undefined], ['--falls', () => {}]] as const)('začátek na zemi %s: jen uvedený směr a jen na začátku', (_, report) => {
+  const local = worldNear(base, { minX: 3000, minZ: 4500, maxX: 4000, maxZ: 5000 });
+  const collision = new Collision(terrain, new Bridges(local, terrain));
+  // 168432754 má začátek na zemi jen ve směru -1 od (3576; 4691,2)
+  const x = 3576, z = 4691.2, ground = terrain.heightAt(x, z);
+  expect(ground).toBeCloseTo(51.32, 1);
+  const hints = (dir: 1 | -1) => {
+    const player = walker(collision), spawn = player.spawn.bind(player), got: (number | undefined)[] = [];
+    player.spawn = ((px: number, pz: number, h: number, hint?: number) => { got.push(hint); spawn(px, pz, h, hint); }) as typeof player.spawn;
+    // příčná stěna vynutí uváznutí a postavení uvnitř úseku
+    collision.addSegs('test:zed', [{ ax: x - 10, az: z + 4 * dir, bx: x + 10, bz: z + 4 * dir, base: -100, top: 1000, topB: 1000, id: 0 }]);
+    const line = new Polyline(dir === 1 ? [x, z, x, z + 10] : [x, z - 10, x, z]);
+    walk(player, { id: 168432754, line, bridge: true, lo: 0, hi: 10 }, dir, report);
+    collision.addSegs('test:zed', []);
+    return got;
+  };
+  const back = hints(-1);
+  expect(back.length).toBeGreaterThan(1);
+  expect(back[0]).toBe(ground);
+  expect(back.slice(1)).not.toContain(ground);
+  expect(hints(1)[0]).not.toBe(ground);
 });

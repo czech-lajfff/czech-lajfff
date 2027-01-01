@@ -55,13 +55,14 @@ async function postedMessage<T extends FromWorker['t']>(
 }
 
 async function setupWorker(roads: (call: number) => Response | Promise<Response> | Promise<never>) {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.resetModules();
   vi.stubGlobal('crypto', webcrypto);
   const posted: { message: FromWorker; transfer?: Transferable[] }[] = [];
   let roadsCalls = 0;
-  const fetchMock = vi.fn(async (url: string) => {
-    if (url === 'roads.bin') return roads(++roadsCalls);
+  const signals: AbortSignal[] = [], listeners: (() => void)[] = [];
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === 'roads.bin') { signals.push(init!.signal!); return roads(++roadsCalls); }
     if (url === 'world/t_0_-1.bin') return new Response(tileBytes.slice(0));
     if (url === 'world/lod.bin' || url === 'world/overview.bin') return new Response(null, { status: 404 });
     return new Response(null, { status: 404 });
@@ -69,6 +70,7 @@ async function setupWorker(roads: (call: number) => Response | Promise<Response>
   vi.stubGlobal('fetch', fetchMock);
   const scope = {
     postMessage(message: FromWorker, transfer?: Transferable[]) { posted.push({ message, transfer }); },
+    addEventListener(_: 'online', listener: () => void) { listeners.push(listener); },
   };
   vi.stubGlobal('self', scope);
   await import('../../src/world/worldWorker');
@@ -77,7 +79,7 @@ async function setupWorker(roads: (call: number) => Response | Promise<Response>
   const handle = (data: unknown) => (globalThis.self as unknown as { onmessage: (e: { data: unknown }) => void }).onmessage({ data });
   send;
   handle({ t: 'init', dataUrl: '', manifest, terrain: { ...terrain, heights: terrain.heights.slice() }, terrainSha: null, base: base.slice(0) });
-  return { posted, fetchMock, handle, roadsCalls: () => roadsCalls };
+  return { posted, fetchMock, handle, roadsCalls: () => roadsCalls, signals, ownOnline: () => listeners.forEach((l) => l()) };
 }
 
 afterEach(() => {
@@ -162,6 +164,96 @@ describe('worldWorker a silnice po výpadku', () => {
   });
 });
 
+describe('worldWorker a návrat na kartu', () => {
+  const calls = (fetchMock: unknown) => (fetchMock as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => u === 'roads.bin').length;
+
+  preparedTest('po chybě silnic spustí návrat jeden nový pokus, po úspěchu žádný', 2, async function* () {
+    const { posted, handle, fetchMock } = await setupWorker(() => new Response(null, { status: 503 }));
+    yield;
+    await flush();
+    handle({ t: 'tile', tx: 0, tz: -1 });
+    await flush();
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+    expect((await postedMessage(posted, 'tile')).roads).toBeNull();
+    expect(calls(fetchMock)).toBe(2);
+    yield;
+    (fetchMock as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
+      url === 'roads.bin' ? new Response(graphBytes.slice(0)) : new Response(null, { status: 404 }));
+    handle({ t: 'resume' });
+    handle({ t: 'resume' });
+    await flush();
+    expect(calls(fetchMock)).toBe(3);
+    await postedMessage(posted, 'roads');
+    handle({ t: 'resume' });
+    await flush();
+    expect(calls(fetchMock)).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  preparedTest('během prvního zdravého stahování silnic druhý požadavek nevznikne', 1, async function* () {
+    const { handle, fetchMock } = await setupWorker(() => new Promise<never>(() => {}));
+    await flush();
+    handle({ t: 'tile', tx: 0, tz: -1 });
+    await flush();
+    expect(calls(fetchMock)).toBe(1);
+    yield;
+    handle({ t: 'resume' });
+    await flush();
+    expect(calls(fetchMock)).toBe(1);
+  });
+});
+
+describe('worldWorker nestahuje silnice dvakrát', () => {
+  const hang = () => new Promise<never>(() => {});
+
+  preparedTest('chyba, resume, online a vlastní online workeru = jediné nové stahování', 1, async function* () {
+    let failing = true;
+    const { handle, roadsCalls, signals, ownOnline } = await setupWorker(() => (failing ? new Response(null, { status: 503 }) : hang()));
+    await flush();
+    handle({ t: 'tile', tx: 0, tz: -1 });
+    await flush();
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+    expect(roadsCalls()).toBe(2);
+    yield;
+    failing = false;
+    handle({ t: 'resume' });
+    // Posun systémových hodin (NTP, ruční změna) z čerstvého pokusu starý neudělá.
+    vi.setSystemTime(Date.now() + 30_000);
+    handle({ t: 'online' });
+    ownOnline();
+    await flush();
+    expect(roadsCalls()).toBe(3);
+    expect(signals[2].aborted).toBe(false);
+  });
+
+  preparedTest('starý visící pokus online nahradí a zruší; po chybě nového běží další pokusy', 1, async function* () {
+    let failing = false;
+    const { handle, roadsCalls, signals } = await setupWorker(() => (failing ? new Response(null, { status: 503 }) : hang()));
+    await flush();
+    handle({ t: 'tile', tx: 0, tz: -1 });
+    await flush();
+    // Po 4 s nečinnosti fetchRoads zkusí ještě jednou; po 5 s od posledních dat je pokus starý.
+    await vi.advanceTimersByTimeAsync(5_100);
+    await flush();
+    expect(roadsCalls()).toBe(2);
+    expect(signals[1].aborted).toBe(false);
+    yield;
+    failing = true;
+    handle({ t: 'online' });
+    await flush();
+    expect(signals[1].aborted).toBe(true);
+    expect(roadsCalls()).toBe(3);
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+    expect(roadsCalls()).toBe(4);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await flush();
+    expect(roadsCalls()).toBe(5);
+  });
+});
+
 describe('WorldStream po výpadku', () => {
   function stream() {
     let reply!: (data: FromWorker) => void;
@@ -215,6 +307,87 @@ describe('WorldStream po výpadku', () => {
     expect(farCount()).toBe(5);
     expect(sent.filter((m) => m.t === 'online')).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  function page() {
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', doc);
+    const made = stream();
+    const toggle = () => {
+      for (const hidden of [true, false]) { doc.hidden = hidden; doc.dispatchEvent(new Event('visibilitychange')); }
+    };
+    const count = (t: string) => made.sent.filter((m) => m.t === t).length;
+    return { ...made, doc, toggle, count };
+  }
+
+  it.each(['visibilitychange', 'pageshow'])('návrat (%s) zopakuje neúspěšný pokus hned, bez chyby nic nestahuje', (event) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { w, reply, events, doc, count } = page();
+    const back = () => (event === 'pageshow' ? events : doc).dispatchEvent(new Event(event));
+    back();
+    expect([count('resume'), count('tile'), count('far')]).toEqual([1, 0, 0]);
+    vi.advanceTimersByTime(5_000);
+    w.loadFar(16);
+    reply({ t: 'farError', message: 'HTTP 503' });
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(count('far')).toBe(1);
+    doc.hidden = false;
+    back();
+    expect(count('far')).toBe(2);
+    expect([count('resume'), count('online')]).toEqual([2, 0]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('opakované přepnutí karty zkouší nejvýš jednou za 5 s a běžící stahování nezdvojí', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { w, reply, toggle, count } = page();
+    w.update(250, -250);
+    reply({ t: 'tileError', tx: 0, tz: -1, message: 'HTTP 503' });
+    toggle();
+    w.update(250, -250);
+    expect([count('resume'), count('tile')]).toEqual([1, 2]);
+    for (let i = 0; i < 10; i++) { toggle(); w.update(250, -250); }
+    expect([count('resume'), count('tile')]).toEqual([1, 2]);
+    reply({ t: 'tileError', tx: 0, tz: -1, message: 'HTTP 503' });
+    vi.advanceTimersByTime(5_000);
+    toggle();
+    w.update(250, -250);
+    expect([count('resume'), count('tile')]).toEqual([2, 3]);
+  });
+
+  it('po dispose návrat na kartu ani online nic neposílají', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { w, reply, toggle, count, events } = page();
+    w.loadFar(16);
+    reply({ t: 'farError', message: 'HTTP 503' });
+    w.dispose();
+    toggle();
+    events.dispatchEvent(new Event('pageshow'));
+    events.dispatchEvent(new Event('online'));
+    expect([count('online'), count('resume'), count('far')]).toEqual([0, 0, 1]);
+  });
+
+  it('selhaná náhrada za dosahem načítání nezdrží oznámení o obnovení', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { w, reply } = stream();
+    const trouble = vi.fn();
+    w.onTrouble = trouble;
+    for (let i = 0; i < 3; i++) {
+      w.update(250, -250);
+      reply({ t: 'tileError', tx: 0, tz: -1, message: 'HTTP 503' });
+      w.update(250, -250);
+      vi.advanceTimersByTime(10_000);
+    }
+    expect(trouble.mock.calls).toEqual([[true]]);
+    w.update(250, 1000);
+    w.update(250, 1000);
+    expect(trouble.mock.calls).toEqual([[true], [false]]);
+    expect(w.tiles.has('0,-1')).toBe(true);
   });
 
   const tileMessage = () => ({

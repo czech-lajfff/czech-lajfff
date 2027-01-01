@@ -54,6 +54,8 @@ export interface CameraCollision extends Pick<Collision, 'rayDistance3d'> {
 
 /** Kamera drží nad hladinou tolik (m); náraz ani dopad ji nesníží pod druhou mez. */
 const OVER_WATER = 0.35, OVER_WATER_MIN = 0.3;
+/** Nejmenší odstup, při kterém má smysl zkracovat rameno pod mostem (m). */
+const DUCK_MIN_ARM = 0.01;
 
 /** Kamera z třetí osoby s orbitou myší, kolizí se stěnami a režimy pro vozidla. */
 export class CameraRig {
@@ -642,20 +644,26 @@ export class CameraRig {
 
   /** Loď nebo plavec pod mostem: pohled se sníží pod podhled, aby kamera nevyskočila na mostovku. */
   private stepDuck(t: CameraPoint, eyeY: number, d: number, dt: number): { eyeY: number; d: number; pitch: number } {
-    const pitch = this.viewPitch, arm = Math.sin(pitch) * d, now = this.duck, soffitAt = this.collision.soffitAt?.bind(this.collision);
+    const pitch = this.viewPitch, far = d * Math.cos(pitch), now = this.duck;
+    if (far <= DUCK_MIN_ARM) {
+      now.eye = now.camera = now.reach = 0;
+      return { eyeY, d, pitch };
+    }
+    const arm = Math.sin(pitch) * d, soffitAt = this.collision.soffitAt?.bind(this.collision);
     let eye = 0, camera = 0, reach = 0;
     const water = soffitAt ? this.collision.groundAt(t.x, t.z, -Infinity) : undefined, level = water?.level ?? 0;
     if (soffitAt && water?.water && t.y < level + 1 && t.y > level - 2.5) {
-      const sx = Math.sin(this.viewYaw), sz = Math.cos(this.viewYaw), far = d * Math.cos(pitch);
+      const sx = Math.sin(this.viewYaw), sz = Math.cos(this.viewYaw);
       // nízká lávka nebo molo po pás je pro tělo zem, ne strop
       const view = underDeck(eyeY, eyeY + arm, far, level + OVER_WATER, (s) => soffitAt(t.x - sx * s, t.z - sz * s, t.y));
-      eye = eyeY - view.eye; camera = eyeY + arm - view.camera; reach = 1 - view.reach / Math.max(far, 0.01);
+      eye = eyeY - view.eye; camera = eyeY + arm - view.camera; reach = 1 - view.reach / far;
     }
     const step = (from: number, to: number) => this.settle ? to : Math.abs(to - from) < 0.002 ? to : damp(from, to, to > from ? 14 : 5, dt);
     now.eye = step(now.eye, eye); now.camera = step(now.camera, camera); now.reach = step(now.reach, reach);
     if (!now.eye && !now.camera && !now.reach) return { eyeY, d, pitch };
     const from = eyeY - now.eye, long = d * (1 - now.reach);
-    return { eyeY: from, d: long, pitch: Math.asin(clamp((eyeY + arm - now.camera - from) / long, -1, 1)) };
+    const adjustedPitch = long > DUCK_MIN_ARM ? Math.asin(clamp((eyeY + arm - now.camera - from) / long, -1, 1)) : pitch;
+    return { eyeY: from, d: long, pitch: adjustedPitch };
   }
 
   /** Hladina i s vlnami v místě kamery; `bank` počítá i s břehem, kde terén klesá pod hladinu mimo masku řeky. Na mostě a na suchu −∞. */

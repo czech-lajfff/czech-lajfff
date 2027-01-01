@@ -49,6 +49,16 @@ const CELL = 16;
 /** do kolika buněk obdélníku paprsku se hledá přímo; delší šikmý paprsek jde po vzorcích */
 const RAY_BOX_CELLS = 12;
 
+/** Úzký pruh za zídkou pod navýšeným nábřežím E. Beneše u Čechova mostu. */
+function underBenesRoadEdge(x: number, z: number): boolean {
+  if (x < -433 || x > -429.7 || z < -681.4 || z > -679.2) return false;
+  const dx = x + 429.88, dz = z + 680.69;
+  // Směr a kolmice k líci od (-429,88; -680,69) do (-432,58; -679,39).
+  const along = (-2.70 * dx + 1.30 * dz) / 3;
+  const inland = (-1.30 * dx - 2.70 * dz) / 3;
+  return along >= -0.12 && along <= 3.12 && inland >= 0 && inland <= 0.65;
+}
+
 function groundResult(out: { y: number; water: boolean; bridge: boolean; level: number }, y: number, water = false, bridge = false, level = y) {
   out.y = y; out.water = water; out.bridge = bridge; out.level = level;
   return out;
@@ -594,6 +604,12 @@ export class Collision {
     this.notifyAdded(segs, [], moving);
   }
 
+  /** Přepočítá jen výšku úseků, jejich půdorys i buňky mřížky zůstávají stejné. */
+  refreshSegHeights(segs: readonly Seg[]): void {
+    for (const s of segs) if (s.shape) s.shape = new SegShape(s);
+    this.notifyAdded(segs);
+  }
+
   /**
    * Kam se staví předmět na ulici: zem, nebo plocha silnice či chodníku nad ní, i když předmět stojí těsně za jejím okrajem.
    * Koruna opěrné zídky vedle předmětu se nepočítá: stojí u její paty.
@@ -1083,11 +1099,19 @@ export class Collision {
       const shore = this.terrain.water.shoreLevel?.(x, z);
       if (shore !== undefined) y = Math.max(y, shore - WADE_DEPTH);
     }
-    const street = this.raisedRoads.at(x, z, yHint === -Infinity ? lowerStreetHint(x, z, yHint) : yHint);
+    const streetHint = afloat ? lowerStreetHint(x, z, yHint) : yHint;
+    // Pruh mezi rubem zdi a terénem patří k tělesu ulice. Platí jen v půdorysu
+    // skutečně načtené vyvýšené vozovky, kde hráč nemůže zůstat pod jejím lícem.
+    const street = this.raisedRoads.at(x, z, !afloat && underBenesRoadEdge(x, z) ? Infinity : streetHint);
     if (street > y) {
       // rastr vody má 4 m, okraj silnice na nábřeží do něj může zasahovat; dál ale nesmíme přeskočit most ani korunu zdi nad ní
       if (pool && street > level) water = false;
       y = street;
+    }
+    const approach = afloat ? undefined : this.bridges.quayApproachAt?.(x, z);
+    if (approach !== undefined && approach > y) {
+      y = approach;
+      if (y > level) water = false;
     }
     // vyšší patro platí, jen když je u nohou: kdo jde po cestě pod mostem, zůstane dole
     let rail = -Infinity;
@@ -1120,7 +1144,9 @@ export class Collision {
     // Nezaměnit ji při druhém dotazu za překrývající se lávku.
     if (deck !== null && deck > yHint + 0.2 && Math.abs(yHint - y) < 0.1 && onVltavskaUnderpass(x, z)) noDeck = true;
     // `noDeck`: chodec, který jde pod mostem po vypsané pěšině (Player)
-    if (!noDeck && deck !== null && deck <= yHint + 1.2) return groundResult(out, deck, false, true);
+    if (!noDeck && deck !== null && deck <= yHint + 1.2 && (approach === undefined || deck >= y)) {
+      return groundResult(out, deck, false, true);
+    }
     if (this.castleStairs && this.castleStairTiles.size) {
       const floor = castlePath.floorAt(this.castleStairs, x, z, this.castleStairTiles.values());
       if (floor !== undefined) return groundResult(out, floor);
@@ -1176,8 +1202,8 @@ export class Collision {
    * Povrch ulice, když neznáme výšku člověka ani vozu: nábřeží a nízké mostky nad terénem platí, vysoký most nad hlavou ne.
    */
   streetAt(x: number, z: number): ReturnType<Collision['groundAt']> {
-    // Podchod 233309743 začíná přímo pod lávkou. Pro nástup z ulice
-    // potřebuje hráč spodní podlahu již před prvním krokem.
+    // Dolní pěšiny u Vltavské začínají přímo pod deskou.
+    // Při nástupu z ulice potřebuje hráč spodní podlahu už před prvním krokem.
     if (onVltavskaUnderpass(x, z)) return this.groundAt(x, z, Infinity, undefined, undefined, undefined, true);
     const any = this.groundAt(x, z), low = this.streetTerrain(x,z);
     if (any.bridge && (onStrakonickaCycleApproach(x, z) || onBarrandovWalk(x, z))) return any;

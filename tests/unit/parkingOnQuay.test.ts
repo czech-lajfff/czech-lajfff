@@ -6,14 +6,17 @@ import type { StreetLamps } from '../../src/city/StreetLamps';
 import type { GameCtx } from '../../src/core/ctx';
 import { GameTime } from '../../src/core/GameTime';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
+import { RoadIndex } from '../../src/roads/workerRoads';
 import { contactShade } from '../../src/vehicles/contactShade';
 import { BODY_SPECS } from '../../src/vehicles/carSpecs';
 import { parkedLook, parkedSupport, StreetParking } from '../../src/vehicles/StreetParking';
 import { Bridges } from '../../src/world/Bridges';
 import type { Collision } from '../../src/world/Collision';
 import { Embankments, fitQuays } from '../../src/world/embankment';
+import { RaisedRoads, raisedOf } from '../../src/world/raisedRoads';
 import { RiverMask } from '../../src/world/river';
 import { fitSmichovQuayTerrain } from '../../src/world/smichovQuayProfile';
+import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import type { LoadedTile, TileListener, WorldStream } from '../../src/world/WorldStream';
 import { readRiver } from '../../tools/lib/river-files.mjs';
@@ -27,12 +30,16 @@ describe('auta u nábřeží stojí na koruně zdi, na obyčejné ulici na teré
   const base = decodeBase(read('world/base.bin')), data = decodeTerrain(read('terrain.bin'));
   fitSmichovQuayTerrain(data);
   const quays = fitQuays(data, base.water, base.bridges), keys = [...quays.tiles.keys()];
+  levelStreetGround(data);
   const terrain = new Terrain(data, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
   const bridges = new Bridges(base, terrain);
   function load() {
     const world = { base, onTileLoaded: [] as TileListener[], onTileUnloaded: [] as TileListener[], onParkingChanged: [] as TileListener[], forEachTile: () => {} };
+    const roads = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer);
+    const raised = new RaisedRoads();
     const collision = {
-      terrain, bridges, groundAt: (x: number, z: number) => ({ y: terrain.heightAt(x, z) }), standAt: (x: number, z: number) => terrain.heightAt(x, z),
+      terrain, bridges, groundAt: (x: number, z: number) => ({ y: terrain.heightAt(x, z) }),
+      standAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), raised.at(x, z)),
       raisedRoadAt: () => -Infinity, onRaisedRoads: [] as ((key: string) => void)[],
       addSegs: vi.fn(), removeTile: vi.fn(),
       newCrowns: new Set<string>(), quayCrownAt: undefined as Collision['quayCrownAt'],
@@ -46,9 +53,16 @@ describe('auta u nábřeží stojí na koruně zdi, na obyčejné ulici na teré
     function loadThrough(end: number) {
       for (; loaded < end; loaded++) {
         const key = keys[loaded];
-        const cars = decodeTile(read(`world/t_${key.replace(',', '_')}.bin`)).cars;
+        const data = decodeTile(read(`world/t_${key.replace(',', '_')}.bin`));
+        const { cars } = data;
+        // U Rašínova nábřeží leží parkovací pruh nad terénem. Opora kol
+        // musí zahrnout skutečnou vozovku z workeru, stejně jako ve hře.
+        if (key === '-2,3' || key === '-1,3') {
+          const faces = raisedOf(roads.build(data, terrain.data));
+          if (faces) raised.add(key, faces);
+        }
         if (cars?.length) lists.set(key, cars);
-        for (const load of world.onTileLoaded) load({ key, data: { cars } } as unknown as LoadedTile);
+        for (const load of world.onTileLoaded) load({ key, data } as unknown as LoadedTile);
       }
     }
     return { terrain, parking, quay, collision, camera, lists, tiles, loadThrough };
@@ -67,11 +81,11 @@ describe('auta u nábřeží stojí na koruně zdi, na obyčejné ulici na teré
   });
 
   function seatCars() {
-    const { terrain, parking, collision, lists, tiles, loadThrough } = city();
+    const { parking, collision, lists, tiles, loadThrough } = city();
     loadThrough(keys.length);
     collision.addSegs.mockClear();
     parking.update(false);
-    const land = (x: number, z: number) => terrain.heightAt(x, z);
+    const land = collision.standAt;
     const onCrown: { x: number; z: number; y: number }[] = [];
     let raised = 0, plain = 0, worst = 0, before = 0;
     for (const [key, cars] of lists) for (let i = 0; i < cars.length; i += 3) {

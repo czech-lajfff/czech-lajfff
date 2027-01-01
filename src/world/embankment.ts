@@ -4,13 +4,14 @@ import { outsideStairOpening, stairOpening } from './jiraskuvStairs';
 import type { QuayKit } from './ultra/quay';
 import { PromenadeLife } from './promenadeLife';
 import type { GameTime } from '../core/GameTime';
-import { GATE_ROWS, RASIN_WIDTH, between, cutGates, gateFrames, gateLevel, pavingFrame, quayProfile, vaultWall, addPromenade, promenadeLevels, promenadeTiles, quayed, reinforced, selected, type PavingFrame, type QuayGate, type Vertex, type Span } from './promenades';
+import { GATE_ROWS, RASIN_WIDTH, between, cutGates, gateFrames, gateLevel, pavingFrame, quayProfile, vaultWall, addPromenade, promenadeLevels, promenadeTiles, quayed, rasinLowerReach, reinforced, selected, type PavingFrame, type QuayGate, type Vertex, type Span } from './promenades';
 import { smichovWallSlices } from './smichovQuayProfile';
 import * as THREE from 'three';
 import { tileOf, tileKey } from '../data/worldCodec.mjs';
 import type { WorldStream } from './WorldStream';
 import type { Collision, Seg } from './Collision';
 import type { Terrain } from './Terrain';
+import type { Rect } from './groundPaint';
 import type { StreetLamps } from '../city/StreetLamps';
 import { LampStyle } from '../city/lampLayout';
 import { applyContactShade } from '../vehicles/contactShade';
@@ -21,7 +22,7 @@ import { loadLate } from '../core/loadLate';
 import { inStefanikLanding } from './stefanikLanding';
 import { quayField } from './quayCut';
 import { PALACKEHO_FRAME } from './palackehoLayout';
-import { hasLinesNear, linesNear, masarykBridgeWall, masarykSidewalk, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
+import { hasLinesNear, linesNear, masarykBridgeWall, masarykSidewalk, rasinSidewalk, streetBack, streetEdge, streetLines, type StreetLines } from './quayStreet';
 import { CROWN_ABOVE, liftQuayStreet, quayCrown, quayRuns, RAMP, streetWall, type Crown } from './quayCrown';
 import type { AreaRec, TerrainData } from '../data/types';
 import { pointInRing } from '../core/util';
@@ -355,6 +356,53 @@ function splitByCarRoads(px: number, pz: number, qx: number, qz: number, near: r
   return out;
 }
 
+// Průchod v rubu zdi u přístaviště E. Beneše, podél pěšiny 141493857.
+const benesS = (p: number[]) => (2 * (p[0] - 175.6) - (p[2] + 815.7)) / Math.sqrt(5);
+const benesD = (p: number[]) => ((p[0] - 175.6) + 2 * (p[2] + 815.7)) / Math.sqrt(5);
+const benesOpening = [
+  (p: number[]) => benesS(p) + 1.95,
+  (p: number[]) => 5.2 - benesS(p),
+  (p: number[]) => benesD(p) + 1.45,
+  (p: number[]) => 5.6 - benesD(p),
+  (p: number[]) => 6.05 - benesS(p) - .85 * benesD(p),
+];
+
+/** Z roviny koruny vystřihne průchod, včetně interpolace UV na hranách. */
+function outsideBenesOpening(polygon: number[][]): number[][][] {
+  if (benesOpening.some(plane => polygon.every(p => plane(p) <= 0))) return [polygon];
+  const outside: number[][][] = [];
+  let inside = polygon;
+  for (const plane of benesOpening) {
+    const next: number[][] = [], rest: number[][] = [];
+    for (let i = 0; i < inside.length; i++) {
+      const a = inside[i], b = inside[(i + 1) % inside.length], da = plane(a), db = plane(b);
+      (da >= 0 ? next : rest).push(a);
+      if ((da >= 0) === (db >= 0)) continue;
+      const t = da / (da - db), p = a.map((v, k) => v + (b[k] - v) * t);
+      next.push(p);
+      rest.push(p);
+    }
+    if (rest.length >= 3) outside.push(rest);
+    inside = next;
+  }
+  return outside;
+}
+
+function benesEdgeRanges(a: P, b: P): [number, number][] {
+  let lo = 0, hi = 1;
+  for (const plane of benesOpening) {
+    const da = plane(a), db = plane(b);
+    if (da <= 0 && db <= 0) return [[0, 1]];
+    if (da < 0) lo = Math.max(lo, da / (da - db));
+    else if (db < 0) hi = Math.min(hi, da / (da - db));
+  }
+  if (lo >= hi) return [[0, 1]];
+  const outside: [number, number][] = [];
+  if (lo > 0) outside.push([0, lo]);
+  if (hi < 1) outside.push([hi, 1]);
+  return outside;
+}
+
 /** Jeden indexový buffer. Úseky zdi a koruny jsou na začátku, kovová výplň a sloupky na konci. */
 function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, carRoads: readonly Float32Array[], stairs: readonly Float32Array[], floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
@@ -397,7 +445,14 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       const k = Math.min(d, end);
       top = overPaths(col, v.x + v.nx * k, v.z + v.nz * k, top, lift);
     }
-    const backY = !width && isLavka(v.x, v.z) ? Math.max(level + 1.35, lavkaCrownY(v.z + v.nz * back)) : Math.max(level + 1.35, Math.max(land, road) + CROWN_ABOVE);
+    let backY = !width && isLavka(v.x, v.z) ? Math.max(level + 1.35, lavkaCrownY(v.z + v.nz * back)) : Math.max(level + 1.35, Math.max(land, road) + CROWN_ABOVE);
+    const rasin = width === RASIN_WIDTH && rasinSidewalk(v);
+    if (rasin) {
+      const streetY = rasin.height + CROWN_ABOVE;
+      back = THREE.MathUtils.lerp(back, Math.max(profile.front + .6, rasin.kerb), rasin.blend);
+      backY = THREE.MathUtils.lerp(backY, streetY, rasin.blend);
+      top = THREE.MathUtils.lerp(top + rise, streetY, rasin.blend) - rise;
+    }
     // zeď končí těsně pod vozovkou, která na ni navazuje
     const deck = col.bridges.deckAt(v.x + v.nx * profile.front, v.z + v.nz * profile.front), full = smichov ? top + (smichov.crown - top) * smichov.blend : top + rise;
     const y = deck !== null && Math.abs(deck - full) < 0.8 ? Math.min(full, deck - 0.1) : full;
@@ -443,6 +498,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       return { ...rawSpan, a: { ...rawSpan.a, nx, nz }, b: { ...rawSpan.b, nx, nz } };
     })() : rawSpan;
     const w = span.width ?? 0, profileA = quayProfile(span.a, w), profileB = quayProfile(span.b, w);
+    const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front));
     const A = section(span.a, profileA, w), B = section(span.b, profileB, w);
     const wallA = A.y, wallB = B.y;
     if (span.apron) { A.y = gateLevel(span.a, A.y, gates); B.y = gateLevel(span.b, B.y, gates); }
@@ -472,8 +528,10 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         if (walkable) floor([a, b, d]);
       }
     };
-    if (w === RASIN_WIDTH) vaultWall(a, b, point, A.base, B.base, (q, c, uv) => aroundStairs(q, c, uv));
-    else if (profileA.smichov || profileB.smichov) {
+    if (w === RASIN_WIDTH) {
+      const floorA = promenadeLevels(span.a, w, col.terrain).inner, floorB = promenadeLevels(span.b, w, col.terrain).inner;
+      vaultWall(a, b, point, A.base, B.base, floorA, floorB, (q, c, uv) => aroundStairs(q, c, uv));
+    } else if (profileA.smichov || profileB.smichov) {
       const { inner: floorA } = promenadeLevels(span.a, w, col.terrain), { inner: floorB } = promenadeLevels(span.b, w, col.terrain);
       smichovWall(span, point, A.base, B.base, floorA, floorB, (q, c, uv) => quad(q, c, idx, uv));
     }
@@ -481,7 +539,6 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       [a.s / 5, A.base, b.s / 5, B.base, b.s / 5, B.y - .24, a.s / 5, A.y - .24]);
     aroundStairs([point(0, -.12, -.24), point(1, -.12, -.24), point(1, -.12, 0), point(0, -.12, 0)], cap, DEFAULT_UV);
     // Zadní hrana jde podél vozovky a kolejí; body po 2 m, ale rovná hrana zůstane jedním čtyřúhelníkem.
-    const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front));
     // obrubník Masarykova nábřeží se láme i uvnitř dílu, proto tam má zadní hrana hustší body
     const walkSpan = w === RASIN_WIDTH && !!masarykSidewalk(between(span.a, span.b, 0.5));
     const rows = Math.max(1, Math.ceil((span.b.s - span.a.s) / (walkSpan ? 0.5 : 2))), smichov = !!(profileA.smichov || profileB.smichov);
@@ -489,6 +546,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       const v = between(span.a, span.b, t), front = profileA.front + (profileB.front - profileA.front) * t, usual = A.back + (B.back - A.back) * t;
       // nad klenbami u Palackého náměstí je líc o 1,8 m výš než ulice: koruna se svažuje nejvýš ve sklonu 0,35,
       // ale neroztahuje se dál na vozovku, než je pro ten sklon nutné (nesmí překrýt way/200172057); jinde zůstává edge beze změny
+      const rasin = w === RASIN_WIDTH && rasinSidewalk(v);
       const rise = profileA.rise + (profileB.rise - profileA.rise) * t;
       const walk = w === RASIN_WIDTH && masarykSidewalk(v);
       const candidate = near.length ? streetEdge(v, front, near) : Infinity;
@@ -496,6 +554,10 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       // `usual` je tětiva mezi konci dílu, zalomený obrubník chodníku o ni nesmí přijít
       const edge = streetBack(front, walk ? Math.max(usual, kerb) : usual, kerb, !w && !smichov);
       let back = rise > 0 ? Math.min(usual, Math.max(edge, front + rise / 0.35)) : edge;
+      if (rasin) {
+        back = THREE.MathUtils.lerp(back, Math.max(front + .6, rasin.kerb), rasin.blend);
+        return [v.x + v.nx * back, A.backY + (B.backY - A.backY) * t, v.z + v.nz * back];
+      }
       let seam: number | null = null;
       if (w === RASIN_WIDTH && masarykBridgeWall(v)) {
         // Koruna se dotkne nájezdu, dlažba ani její kolize nepokračují pod jeho vozovkou.
@@ -617,6 +679,28 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       }
       return null;
     };
+    // U čapadla na Smetanově nábřeží končí dlažba u propadlého trojúhelníku
+    // terénu, jehož povrch se s výškou ulice srovná až kolem x = −600.
+    const capadlo = !span.width && Math.abs(span.a.x + 610.54) < .02 && Math.abs(span.a.z - 553.1) < .02;
+    const alsovo = !span.width && Math.abs(span.a.x + 516.433) < .02 && Math.abs(span.a.z + 224.267) < .02;
+    const edgeEnd = (v: P, ux: number, uz: number, ex: number, ez: number) => {
+      const [x, , z] = v;
+      if (capadlo) {
+        const reach = THREE.MathUtils.smoothstep(z, 551.7, 552.4) * (1 - THREE.MathUtils.smoothstep(z, 559.3, 560.4));
+        if (reach > 0) {
+          const dx = (-600 - x) * reach;
+          const bx = x + dx, bz = z + dx * uz / ux;
+          return { end: [bx, col.terrain.heightAt(bx, bz) + .015, bz] as P, tail: true };
+        }
+      }
+      const usual = apronAt(v, ux, uz, ex, ez);
+      // Na Alšově nábřeží končí poslední řada záplaty u pěšiny od schodů
+      // o jeden vzorek dřív, než se kreslený terén s dlažbou setká.
+      if (usual || !alsovo || z < -220.05 || z > -219.5) return usual;
+      const d = .29 * (1 - Math.abs(z + 219.86) / .37);
+      const bx = x + ux * d, bz = z + uz * d;
+      return { end: [bx, col.terrain.drawnHeightAt(bx, bz) + .04, bz] as P, tail: true };
+    };
     const closeSlit = (l: P, r: P, t: number, u: number) => {
       const n = Math.max(1, Math.ceil(Math.hypot(r[0] - l[0], r[2] - l[2]) / 0.5));
       for (let i = 0; i < n; i++) {
@@ -626,7 +710,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         const v0 = between(span.a, span.b, t + (u - t) * f0), nLen0 = Math.hypot(v0.nx, v0.nz) || 1;
         const v1 = between(span.a, span.b, t + (u - t) * f1), nLen1 = Math.hypot(v1.nx, v1.nz) || 1;
         const len = Math.hypot(r[0] - l[0], r[2] - l[2]) || 1, ex = (r[0] - l[0]) / len, ez = (r[2] - l[2]) / len;
-        const o0 = apronAt(p0, v0.nx / nLen0, v0.nz / nLen0, ex, ez), o1 = apronAt(p1, v1.nx / nLen1, v1.nz / nLen1, ex, ez);
+        const o0 = edgeEnd(p0, v0.nx / nLen0, v0.nz / nLen0, ex, ez), o1 = edgeEnd(p1, v1.nx / nLen1, v1.nz / nLen1, ex, ez);
         if (!o0 && !o1) continue;
         const q0 = o0?.end ?? p0, q1 = o1?.end ?? p1, blocked = o0?.tail || o1?.tail ? [...carRoads, ...stairs] : carRoads;
         // Přesný test průniku celé plochy čtyřúhelníku [p0, p1, q1, q0] s pouzdry vozovek (vzdálenost osy k ploše <= r).
@@ -675,6 +759,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       }
     };
     const lay = (t: number, u: number) => {
+      const cutBenes = !w && smx > 166 && smx < 187 && smz > -816 && smz < -801;
       const cuts = [t, ...(straight ? [] : back.map((_, i) => i / rows).filter((c) => c > t + 1e-6 && c < u - 1e-6)), u];
       const depths = [-.12, ...(span.apron ? GATE_ROWS : []), Infinity];
       for (let i = 1; i < cuts.length; i++) {
@@ -683,12 +768,38 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
           const p = paved(el, l, depths[n - 1]), s = paved(er, r, depths[n - 1]), o = paved(er, r, depths[n]), q = paved(el, l, depths[n]);
           if (Math.max(Math.hypot(q[0] - p[0], q[2] - p[2]), Math.hypot(o[0] - s[0], o[2] - s[2])) < 1e-3) continue; // koruna je tu užší
           const top: [P, P, P, P] = [p, s, o, q];
-          aroundStairs(top, cap, top.flatMap(joints), true);
+          if (!cutBenes) { aroundStairs(top, cap, top.flatMap(joints), true); continue; }
+          const polygon = top.map(p => [...p, ...joints(p)]);
+          if (benesOpening.some(plane => polygon.every(p => plane(p) <= 0))) {
+            aroundStairs(top, cap, top.flatMap(joints), true);
+            continue;
+          }
+          // Ponech úhlopříčku původního čtyřúhelníku: okolní výška se nesmí změnit.
+          const parts = [[polygon[0], polygon[1], polygon[2]], [polygon[0], polygon[2], polygon[3]]]
+            .flatMap(outsideBenesOpening);
+          for (const part of parts) {
+            const points = part.map(v => v.slice(0, 3) as P);
+            for (let i = 2; i < part.length; i++) {
+              const triangle: Triangle = [points[0], points[i - 1], points[i]];
+              quad([...triangle, triangle[2]], cap, idx, [part[0], part[i - 1], part[i], part[i]].flatMap(v => v.slice(3)));
+              floor(triangle);
+            }
+            for (let i = 0; i < points.length; i++) {
+              const a = points[i], b = points[(i + 1) % points.length];
+              if (benesOpening.every(plane => plane(a) >= -1e-6 && plane(b) >= -1e-6)
+                  && benesOpening.some(plane => Math.abs(plane(a)) < 1e-6 && Math.abs(plane(b)) < 1e-6)) cheek(a, b);
+            }
+          }
         }
         if (!(!span.width && isLavka(mx, mz))) {
           const bl = cross(l)[1], br = cross(r)[1];
-          cheek(bl, br);
-          closeSlit(bl, br, l, r);
+          const segments = cutBenes ? benesEdgeRanges(bl, br) : [[0, 1]];
+          for (const [a, b] of segments) {
+            const at = (t: number): P => bl.map((x, i) => x + (br[i] - x) * t) as P;
+            const p = at(a), q = at(b);
+            cheek(p, q);
+            closeSlit(p, q, l + a * (r - l), l + b * (r - l));
+          }
         }
       }
     };
@@ -870,7 +981,7 @@ export class Embankments {
   private adopted: THREE.Mesh[] = [];
   /** další kamenná síť se stejnými souřadnicemi (zdi propustí v jezech) */
   adopt(mesh: THREE.Mesh): void { this.adopted.push(mesh); this.metres?.(mesh.geometry, 3); mesh.material = this.material; }
-  private chunks = new Map<string, { mesh: THREE.Mesh; coarse: number; cells: Set<number> }>();
+  private chunks = new Map<string, { mesh: THREE.Mesh; coarse: number; cells: Set<number>; paving?: Rect }>();
   private floors = new Map<number, { key: string; tri: Triangle }[]>();
   /** vozovky a koleje načtených dlaždic; na hranici dlaždice ke zdi dosáhne i ulice od sousedů */
   private streets = new Map<string, StreetLines>();
@@ -897,14 +1008,15 @@ export class Embankments {
   }
   readonly group = new THREE.Group();
   readonly life: PromenadeLife;
-  constructor(world: WorldStream, scene: THREE.Scene, col: Collision, lamps: StreetLamps, time: GameTime, { tiles, crown, street }: Quays) {
+  constructor(world: WorldStream, scene: THREE.Scene, col: Collision, lamps: StreetLamps, time: GameTime, { tiles, crown, street }: Quays,
+    reseatPromenade?: (bounds: Rect) => void) {
     this.life = new PromenadeLife(col, time);
     this.group.name = 'nabrezi';
     scene.add(this.group);
     if (!tiles.size) return;
     const edges = openEdges([...tiles.values()].flat(), s => clearance(s, crown, col.bridges) > DECK_ABOVE);
-    // dolní pás Masarykova nábřeží až za Jiráskův most leží hluboko pod povrchem terénu z mřížky
-    col.sunkenCrown = (x, z) => x > -575 && x < -495 && z > 1147 && z < 1340;
+    // Dolní pás je za maskou řezu pod povrchem původní mřížky terénu.
+    col.sunkenCrown = (x, z) => (x > -575 && x < -495 && z > 1147 && z < 1340) || rasinLowerReach(x, z);
     col.quayCrownAt = col.crownAt = (x, z, hint) => {
       const bucket = this.floors.get(this.cell(Math.floor(x / 16), Math.floor(z / 16)));
       // V lomu břehu se pásy dlažby překrývají, vidět je i chodí se po nejvyšším.
@@ -932,12 +1044,22 @@ export class Embankments {
       const cells = new Set<number>(), nearKeys = around(key), streets = nearKeys.flatMap((k) => this.streets.get(k) ?? []);
       const cars = nearKeys.map((k) => this.carRoads.get(k)).filter((c): c is Float32Array => !!c);
       const steps = nearKeys.map((k) => this.stairs.get(k)).filter((c): c is Float32Array => !!c);
-      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, cars, steps, tri => this.addFloor(tri, key, cells));
+      const bounds = reseatPromenade && spans.some(({ a, b }) => rasinLowerReach(a.x, a.z) || rasinLowerReach(b.x, b.z))
+        ? { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity } : undefined;
+      const { g, coarse, walls, lights } = makeChunk(spans, gates, frames, col, crown, street, edges, streets, cars, steps, tri => {
+        this.addFloor(tri, key, cells);
+        if (bounds) for (const [x, , z] of tri) {
+          bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
+          bounds.minZ = Math.min(bounds.minZ, z); bounds.maxZ = Math.max(bounds.maxZ, z);
+        }
+      });
+      const paving = bounds?.minX === Infinity ? undefined : bounds;
       col.newCrowns.add(key);
       this.metres?.(g);
       const mesh = new THREE.Mesh(g, this.material); mesh.name = 'nabrezi'; mesh.receiveShadow = true; this.group.add(mesh);
-      this.chunks.set(key, { mesh, coarse, cells }); col.addSegs('quay:' + key, walls);
+      this.chunks.set(key, { mesh, coarse, cells, paving }); col.addSegs('quay:' + key, walls);
       if (lights.length) lamps.addFixed('quay:' + key, lights);
+      if (paving) reseatPromenade?.(paving);
     };
     const drop = (key: string) => {
       const c = this.chunks.get(key); if (!c) return;
@@ -947,6 +1069,7 @@ export class Embankments {
       }
       this.group.remove(c.mesh); c.mesh.geometry.dispose(); this.chunks.delete(key);
       col.removeTile('quay:' + key); lamps.removeChunk('quay:' + key);
+      if (c.paving) reseatPromenade?.(c.paving);
     };
     world.onTileLoaded.push(({ key, data }) => {
       const spans = tiles.get(key), lines = data && streetLines(data), cars = data && carRoadSegs(data.roads);

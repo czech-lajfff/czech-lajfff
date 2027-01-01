@@ -2,7 +2,12 @@ import { reloadPage } from '../core/reloadPage';
 import { t } from '../i18n';
 import { FAILURE_CHECK_MS, saveAndReload, VERSION_CHECK_MS, VersionCheck } from './versionCheck';
 
-type Placement = { parent: HTMLElement; pause: boolean; canSave: boolean };
+type Placement = {
+  parent: HTMLElement;
+  pause: boolean;
+  canSave: boolean;
+  afterTransit?: 'versionNotice.afterTram' | 'versionNotice.afterTransit';
+};
 interface VersionNoticeOptions {
   clientCommit: string;
   placement(): Placement | null;
@@ -161,7 +166,8 @@ export class VersionNotice {
       if (element.textContent !== value) element.textContent = value;
     };
     text(this.title!, t('versionNotice.title'));
-    text(this.description!, t(spot.canSave ? 'versionNotice.saveFirst' : 'versionNotice.manual'));
+    const description = spot.canSave ? 'versionNotice.saveFirst' : spot.afterTransit ?? 'versionNotice.manual';
+    text(this.description!, t(description));
     text(this.saveButton!, t('versionNotice.reload'));
     text(this.laterButton!, t('versionNotice.later'));
     text(this.status!, this.failure === 'save-failed' ? t('versionNotice.failed')

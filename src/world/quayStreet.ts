@@ -2,6 +2,7 @@
 // jinak blízko; bez toho by dlažba překryla jízdní pruh nebo se zařízla do kolejí.
 import type { TileData } from '../data/types';
 import type { Vertex } from './promenades';
+import { lerp, smoothstep } from '../core/util';
 
 /** kudy se jezdí: úsečky [ax, az, bx, bz, polovina šířky] */
 export type StreetLines = Float32Array;
@@ -99,6 +100,32 @@ export function streetBack(front: number, back: number, edge: number, extend: bo
 // hrany OSM 203160833 a 518100744. V rozšíření u zastávky se hrana zalamuje.
 const MASARYK_KERB = [[1148, -505.42], [1157.1, -506.93], [1232.7, -519.65],
   [1236, -521.50], [1276.7, -528.46], [1286, -530.3]] as const;
+
+// Říční hrana vozovky po přepočtu DMR v dávce Dopravy 680cdffd5e.
+// [z, x hrany podle osy a šířky vozovky, y vykreslené vozovky 0,3 m za hranou].
+const RASIN_KERB = [
+  [1615, -532.75, 12.50], [1629, -532.04, 12.34], [1631, -530.14, 12.30],
+  [1645, -529.59, 11.90], [1663, -529.00, 11.30], [1675, -528.13, 10.90],
+  [1693, -526.82, 10.21], [1705, -525.95, 9.72], [1715, -525.22, 9.33],
+  [1717, -526.28, 9.26], [1723, -525.90, 9.04], [1735, -524.77, 8.66],
+  [1741, -523.98, 8.49], [1747, -522.71, 8.32], [1757, -520.42, 8.06],
+  [1759, -518.67, 7.96], [1765, -517.50, 7.90], [1771, -516.14, 7.87],
+  [1779, -513.62, 7.77], [1785, -511.89, 7.69], [1793, -510.66, 7.56],
+  [1819, -507.39, 7.12], [1837, -505.21, 6.74], [1855, -503.11, 6.48], [1863, -502.18, 6.45],
+] as const;
+
+export function rasinSidewalk(v: Vertex): { kerb: number; height: number; blend: number } | null {
+  const blend = smoothstep(1618, 1633, v.z) * (1 - smoothstep(1810, 1860, v.z));
+  if (!blend || v.x < -566 || v.x > -490 || v.nx < .75) return null;
+  for (let i = 1; i < RASIN_KERB.length; i++) {
+    const [az, ax, ay] = RASIN_KERB[i - 1], [bz, bx, by] = RASIN_KERB[i];
+    const slope = (bx - ax) / (bz - az);
+    const kerb = (ax + slope * (v.z - az) - v.x) / (v.nx - slope * v.nz);
+    const z = v.z + v.nz * kerb;
+    if (z >= az && z <= bz) return { kerb, height: lerp(ay, by, (z - az) / (bz - az)), blend };
+  }
+  return null;
+}
 
 /** Vzdálenost obrubníku podél normály břehu a váha přechodu na stávající konce. */
 export function masarykSidewalk(v: Vertex): { kerb: number; blend: number } | null {

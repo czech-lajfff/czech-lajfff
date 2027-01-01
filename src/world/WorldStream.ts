@@ -124,6 +124,8 @@ export class WorldStream {
   private fetching = new Map<string, number>();
   private retry = new TileRetry();
   private trouble = false;
+  private readonly listeners = new AbortController();
+  private resumedAt = -Infinity;
   private farFails = 0;
   version = 0;
   /** dlaždice v dosahu načítání (m od ohniska k obdélníku dlaždice) */
@@ -178,21 +180,45 @@ export class WorldStream {
       this.send({ t: 'roofHeights', heights });
     });
     this.startWorker();
-    window.addEventListener('online', () => {
-      // Nechat zástupnou dlaždici viditelnou, dokud nová odpověď skutečně nedorazí.
-      for (const key of this.placeholders) {
-        if (this.fetching.has(key) || this.ready.some(m => tileKey(m.tx, m.tz) === key)) continue;
-        this.requested.delete(key);
-      }
-      this.retry.retryNow();
-      this.send({ t: 'online' });
-      if (this.farTimer) {
-        clearTimeout(this.farTimer);
-        this.farTimer = 0;
-        this.farFails = 0;
-        this.send({ t: 'far', overviewPx: this.farPx });
-      }
-    });
+    const { signal } = this.listeners;
+    window.addEventListener('online', () => this.retryFailed('online'), { signal });
+    // Po probuzení telefonu nebo návratu na kartu událost online přijít nemusí. Co před skrytím selhalo,
+    // by jinak čekalo až minutu a hláška o chybějícím okolí by tu visela i s funkční sítí.
+    window.addEventListener('pageshow', () => this.resume(), { signal });
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) this.resume();
+    }, { signal });
+  }
+
+  /** odhlásí posluchače stránky */
+  dispose(): void { this.listeners.abort(); }
+
+  /**
+   * Návrat hráče: nejvýš jednou za 5 s, ať přepínání karet nezahltí server. Worker zprávu dostane vždy,
+   * chyby silnic, zahrad a střech hlavní vlákno nevidí.
+   */
+  private resume(): void {
+    const now = performance.now();
+    if (now - this.resumedAt < 5000) return;
+    this.resumedAt = now;
+    this.retryFailed('resume');
+  }
+
+  /** síť je nejspíš zpět: všechny neúspěšné pokusy hned zopakovat */
+  private retryFailed(worker: 'online' | 'resume'): void {
+    // Nechat zástupnou dlaždici viditelnou, dokud nová odpověď skutečně nedorazí.
+    for (const key of this.placeholders) {
+      if (this.fetching.has(key) || this.ready.some(m => tileKey(m.tx, m.tz) === key)) continue;
+      this.requested.delete(key);
+    }
+    this.retry.retryNow();
+    this.send({ t: worker });
+    if (this.farTimer) {
+      clearTimeout(this.farTimer);
+      this.farTimer = 0;
+      this.farFails = 0;
+      this.send({ t: 'far', overviewPx: this.farPx });
+    }
   }
 
   private stationFloor?: Float32Array;
@@ -432,7 +458,12 @@ export class WorldStream {
       this.retry.keep((k) => need.has(k) || this.placeholders.has(k));
     }
     const empty = this.placeholders.size > 0 && wanted.some(([x, z]) => this.placeholders.has(tileKey(x, z)));
-    const failing = empty || (this.trouble ? this.retry.size > 0 : this.retry.failing > 0);
+    // Jen dlaždice, které hráč potřebuje: selhaná náhrada za dosahem načítání se neopakuje
+    // a oznámení o obnovení by zdržela. Po prvním oznámení stačí k jeho držení jeden neúspěch.
+    const failing = empty || (this.retry.size > 0 && wanted.some(([x, z]) => {
+      const fails = this.retry.fails(tileKey(x, z));
+      return fails !== undefined && (this.trouble || fails >= 2);
+    }));
     if (failing !== this.trouble) { this.trouble = failing; this.onTrouble?.(failing); }
     let slow = false;
     for (const at of this.fetching.values()) if (now - at >= 1500) { slow = true; break; }

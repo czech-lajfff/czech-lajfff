@@ -105,7 +105,7 @@ function stopBeforePlacement(blocked: boolean) {
   const transit = transitFixture({
     stops: [{ ...stop, calls: [{ line, i: 0 }] }],
     poles, ferryStops: [], railPoints: [], nightStops: [],
-    departures: { read: () => '12 → Sídliště Barrandov' },
+    departures: { read: () => '12 → Sídliště Barrandov' }, linkedNight: { read: () => null },
     ctx: {
       world: { tiles: new Map([['-3,-1', { data: { roads: [] } }]]), travelReady, tramClear },
       time: { date: new Date(2026, 11, 29), seconds: 21 * 3600 }, player, offerInteraction,

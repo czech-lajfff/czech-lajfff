@@ -126,7 +126,7 @@ function variantGeometry(src: THREE.BufferGeometry, palette: readonly number[]):
   const cols: THREE.Color[] = [];
   for (let k = 0; k < palette.length; k++) cols.push(new THREE.Color().setHex(palette[k]));
   const col = new Float32Array(n * 3), lips = cols[PART.SKIN].clone().multiply(new THREE.Color(...LIP_TINT));
-  for (let i = 0; i < n; i++) { const c = rig.getY(i) === LIPS ? lips : cols[Math.round(rig.getY(i))], lit = 1 - rig.getZ(i); col[i * 3] = c.r * lit; col[i * 3 + 1] = c.g * lit; col[i * 3 + 2] = c.b * lit; }
+  for (let i = 0; i < n; i++) { const c = rig.getY(i) === LIPS ? lips : cols[Math.round(rig.getY(i))], lit = 1 - Math.max(0, rig.getZ(i)); col[i * 3] = c.r * lit; col[i * 3 + 1] = c.g * lit; col[i * 3 + 2] = c.b * lit; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', src.attributes.position);
   g.setAttribute('normal', src.attributes.normal);

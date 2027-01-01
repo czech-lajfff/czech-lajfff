@@ -95,7 +95,7 @@ const LIMB_BONE: Partial<Record<number, number>> = {
 function buildAvatarGeometry(arch: number, hair: HairStyle, duty: Duty | undefined, hands: boolean): THREE.BufferGeometry {
   const a = ARCHETYPES[arch];
   const d = bodyDims(a.body);
-  const g = roundFigure(arch, hair);
+  const g = roundFigure(arch, hair, false);
   const pos = g.attributes.position, rig = g.attributes.aRig;
   const n = pos.count;
   const si = new Uint8Array(n * 4), sw = new Float32Array(n * 4), part = new Float32Array(n), lips = new Float32Array(n), hand = new Uint8Array(n), gloves = duty && DUTY_WEAR[duty].gloves !== undefined;

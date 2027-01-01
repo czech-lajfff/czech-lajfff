@@ -89,6 +89,10 @@ export const CRAWL_MS = 100;
 export const CPU_BOUND_MS = 28;
 const WINDOW_MS = 1000, MIN_FRAMES = 8, GAP_MS = 1000;
 const SLEEP_GAP_MS = 5000;
+/** snímek nad touto dobou patří do řady těžkých; řada nesmí být přerušená kratším */
+const HEAVY_MS = 500;
+/** od tolikátého těžkého snímku v řadě už delší než `GAP_MS` není zásek, ale skutečný výkon stroje */
+const HEAVY_RUN = 3;
 /** kolik pomalých oken za sebou ubere stupeň */
 const SLOW_WINDOWS = 2;
 /** kolik rychlých oken (při velké rezervě stačí méně) za sebou ho vrátí; po hned neúspěšném pokusu se čekání zdvojnásobí */
@@ -141,6 +145,8 @@ export class AutoQuality {
   private frames: number[] = [];
   private busy: number[] = [];
   private total = 0;
+  /** těžké snímky (`HEAVY_MS`) v řadě */
+  private heavy = 0;
   private slow = 0;
   /** pomalá okna v řadě; na rozdíl od `slow` je změna stupně nenuluje */
   private slowRun = 0;
@@ -217,8 +223,10 @@ export class AutoQuality {
     this.slow = this.slowRun = this.cooloffRun = 0;
   }
 
-  /** Načítání a přechody zahodí jen rozdělané okno. */
-  hold(): void { this.frames.length = this.busy.length = this.total = 0; }
+  /** Načítání a přechody zahodí jen rozdělané okno (a řadu těžkých snímků). */
+  hold(): void { this.clearWindow(); this.heavy = 0; }
+
+  private clearWindow(): void { this.frames.length = this.busy.length = this.total = 0; }
 
   private effectiveTop(base: GraphicsSettings, deviceRatio: number): number | null {
     if (!this.taken.length) return null;
@@ -234,21 +242,27 @@ export class AutoQuality {
     if (ms > SLEEP_GAP_MS) { this.wake(); return false; }
     // interiér a metro jsou jiná scéna: jejich okna o venkovní kvalitě nic neříkají
     if (!outdoors || !(ms > 0)) { this.hold(); return false; }
-    // zásek delší než vteřina se do okna nevejde, ale rezervu vyvrací: rychlá okna kolem něj se nesčítají.
+    this.heavy = ms > HEAVY_MS ? this.heavy + 1 : 0;
+    // ojedinělý zásek delší než vteřina se do okna nevejde, ale rezervu vyvrací: rychlá okna kolem něj se nesčítají.
     // Pomalá okna zůstávají, aby je občasný zásek při stavbě okolí nemazal.
-    if (ms > GAP_MS) { this.hold(); this.calm = this.ample = this.cooloffRun = this.capped = this.free = 0; return false; }
+    const long = ms > GAP_MS;
+    if (long) {
+      this.calm = this.ample = this.cooloffRun = this.capped = this.free = 0;
+      if (this.heavy < HEAVY_RUN) { this.clearWindow(); return false; }
+    }
     this.frames.push(ms);
     this.busy.push(cpuMs);
     this.total += ms;
-    if (this.total < WINDOW_MS || this.frames.length < MIN_FRAMES) return false;
+    // Takhle pomalý stroj by okno z `MIN_FRAMES` snímků nenaplnil (a zásek by ho mazal): řada uzavírá okno hned.
+    if (!long && (this.total < WINDOW_MS || this.frames.length < MIN_FRAMES)) return false;
     const frame = p75(this.frames), cpu = p75(this.busy);
     const rawMean = this.total / this.frames.length;
     // p75 seřadil snímky, nejdelší je poslední
-    const mean = (this.total - this.frames[this.frames.length - 1]) / (this.frames.length - 1);
+    const mean = this.frames.length > 1 ? (this.total - this.frames[this.frames.length - 1]) / (this.frames.length - 1) : rawMean;
     // Kolísání kolem 30 FPS tolerujeme, pokud celé okno včetně záseků stíhá.
     const tolerable = frame <= JITTER_MS && rawMean <= SLOW_MS;
     const cost = Math.max(mean, tolerable ? Math.min(frame, SLOW_MS) : frame);
-    this.hold();
+    this.clearWindow();
     if (this.settle > 0) { this.settle--; return false; }
     this.sinceRaise++;
     this.steady++;

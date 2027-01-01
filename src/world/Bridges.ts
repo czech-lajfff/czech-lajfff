@@ -45,6 +45,8 @@ import { bankApproach, bridgeClearance, deckFrame, deckMeetsGround, dropEdge, fl
 import { patockovaFloors, patockovaHalfWidth, patockovaProfile, patockovaRail, patockovaSteps } from './patockova';
 import { addHighwayGuard, addNusleFence, isHighwayRail, isNusleRail, NUSLE_TOP } from './roadBridgeRail';
 import { quayCrossing, type QuayGate } from './promenades';
+import { quayApproach } from './quayApproach';
+import { legiiQuay } from './legiiQuay';
 import { planGangways, type Gangway, type GangwaySite } from './gangways';
 import { buildJanackovoStairs } from './janackovoStairs';
 import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
@@ -679,6 +681,8 @@ export class Bridges {
     limits: { value: Array.from({ length: MAX_PORTAL_CUTS }, () => new THREE.Vector4()) },
   };
   private grid = new Map<number, DeckSeg[]>();
+  private readonly islandApproachFloor?: (x: number, z: number) => number | null;
+  private readonly legiiApproachFloor?: (x: number, z: number) => number | undefined;
   private readonly roadWidths: Float32Array;
   private plynojemWalk = -1;
   readonly prubezna?: ReturnType<typeof stationDeck>;
@@ -727,6 +731,13 @@ export class Bridges {
   stefanikDeckAt(x: number, z: number): number | null {
     if (!this.stefanik || x < 280 || x > 490 || z < -930 || z > -570) return null;
     return this.stefanik.deckAt(x, z);
+  }
+
+  /** Plné nástupy v koruně nábřeží, pod nimiž v terénu není průchod. */
+  quayApproachAt(x: number, z: number): number | undefined {
+    if (x >= -546 && x <= -537 && z >= 855.5 && z <= 864) return this.islandApproachFloor?.(x, z) ?? undefined;
+    if (x >= -604.7 && x <= -598.6 && z >= 666.7 && z <= 672) return this.legiiApproachFloor?.(x, z);
+    return undefined;
   }
 
   constructor(world: BaseData, terrain: Terrain, hlavkuv: HlavkuvSurvey | null = null) {
@@ -2024,6 +2035,25 @@ export class Bridges {
         }
       }
     }
+    // Východní nástup lávky 1393111532. DMR pod dlažbou zachycuje svah ke dnu řeky.
+    const islandDeck = this.roadDeckAt(-544.48, 861.57, 1393111532);
+    if (islandDeck !== null) {
+      const hb = terrain.heightAt(-539.5, 860.09) + 0.04;
+      const approach = { ax: -544.48, az: 861.57, bx: -539.5, bz: 860.09, ha: islandDeck, hb, hw: 1.25 };
+      const side = { ax: -540.9, az: 860.5, bx: -542.6, bz: 856.2, hw: 1.25 };
+      const support = quayApproach(approach, side, (x, z) => terrain.heightAt(x, z));
+      this.islandApproachFloor = support.floorAt;
+      deckGeo.push(support.top);
+      pierGeo.push(support.wall);
+    }
+    const legiiApproach = shared.find(d => d.name === LEGII);
+    if (legiiApproach && this.roadDeckAt(-604.28, 670.79, 250682927) !== null) {
+      const height = (x: number, z: number) => legiiApproach.height(legiiApproach.station(x, z));
+      const approach = legiiQuay((x, z) => terrain.heightAt(x, z), height, strip);
+      this.legiiApproachFloor = approach.floorAt;
+      deckGeo.push(...approach.top);
+      pierGeo.push(...approach.wall);
+    }
     // Spojka 1203900446 z cyklomostu zůstává podestou až k hornímu uzlu
     // schodiště 1203900447. Sestup začíná až za boční hranou mostovky.
     const ax = 3201.6, az = -2217.8, bx = 3203, bz = -2215;
@@ -2140,6 +2170,33 @@ export class Bridges {
         }
       }
     }
+    const stairLandings = new Map<number, DeckSeg>();
+    // Schody 163367300 od Chotkových sadů dosahují až k chodníku
+    // 163367304. DMR na posledních metrech zachycuje svah pod lávkou.
+    if (items.some(r => r.id === 163367304 && Math.hypot(r.p[0] + 1043.7, r.p[1] + 568.9) < .02)) {
+      const top = this.roadDeckAt(-1043.7, -568.9, 163367304);
+      const bottom = ground(-1044.4, -574.6);
+      if (top !== null && Math.abs(top - 32.60) < .15 && Math.abs(bottom - 29.11) < .15) {
+        const stairs = { ax: -1043.855, az: -570.18, bx: -1044.4, bz: -574.6,
+          ha: top - .025, hb: bottom + .05, hw: 1.25, id: 163367300 };
+        stairLandings.set(163367304, stairs);
+        this.addSeg({ ...stairs, floorAt: stairFloor(stairs, .3, .18), depth: .28 });
+        addStairSurface(deckGeo, deckTreads, stairs, .27, .3, .18);
+      }
+    }
+    // Horní rameno schodů 1256320419 navazuje na zvýšenou cyklostezku
+    // u Barrandovského mostu. Mezi patou a deskou v DMR chybějí stupně.
+    const barrandovStairTop = this.roadDeckAt(-1045.6, 5168.1, 26226905);
+    if (barrandovStairTop !== null && Math.abs(barrandovStairTop - 13) < .15) {
+      const bottom = ground(-1037.8, 5170.7);
+      if (Math.abs(bottom - 8.78) < .15) {
+        const stairs = { ax: -1044.45, az: 5168.48, bx: -1037.8, bz: 5170.7,
+          ha: barrandovStairTop - .035, hb: bottom + .05, hw: 1.1, id: 1256320419 };
+        stairLandings.set(26226905, stairs);
+        this.addSeg({ ...stairs, floorAt: stairFloor(stairs, .3, .18), depth: .28 });
+        addStairSurface(deckGeo, deckTreads, stairs, .27, .3, .18);
+      }
+    }
     this.prubezna = stationDeck(station);
     if (this.prubezna) {
       deckGeo.push(this.prubezna.geometry);
@@ -2155,20 +2212,25 @@ export class Bridges {
       return { plate, grid, floor: plateFloor(plate, grid) };
     });
     const plateAt = (x: number, z: number) => plates.reduce<number | null>((y, p) => y ?? p.floor(x, z), null);
-    const libenRail = (seg: DeckSeg, side: 1 | -1): [number, number][] => {
+    const stairIds = new Set([...stairLandings.values()].map(s => s.id));
+    const railNear = (x: number, z: number) => near(x, z).filter(s => !stairIds.has(s.id));
+    const railEdge = (seg: DeckSeg, side: 1 | -1): [number, number][] => {
       const asphaltWidth = (o: DeckSeg) => (items[o.way ?? -1]?.road ?? 0) / 2;
-      if (!libenLanding || seg.id !== 38254384) return outerEdge(seg, side, near, asphaltWidth);
+      const isLiben = seg.id === 38254384 && libenLanding !== undefined;
+      const landing = isLiben ? libenLanding : stairLandings.get(seg.id ?? 0);
+      if (!landing) return outerEdge(seg, side, railNear, asphaltWidth);
       const axis = deckFrame(seg.ax, seg.az, seg.bx, seg.bz);
-      const path = deckFrame(libenLanding.ax, libenLanding.az, libenLanding.bx, libenLanding.bz);
+      const path = deckFrame(landing.ax, landing.az, landing.bx, landing.bz);
       const off = side * (seg.hw - .25);
       const x = seg.ax + axis.uz * off, z = seg.az - axis.ux * off;
       const skew = path.offset(x + axis.ux, z + axis.uz) - path.offset(x, z);
-      const from = outerEdge(seg, side, (a, b) => near(a, b).filter(o => o.id !== 1203900446), asphaltWidth);
+      const from = outerEdge(seg, side, isLiben ? (a, b) => railNear(a, b).filter(o => o.id !== 1203900446) : railNear, asphaltWidth);
       if (Math.abs(skew) < .001) return from;
       const centre = -path.offset(x, z) / skew;
       const toLanding = path.station(x + axis.ux * centre, z + axis.uz * centre);
-      if (toLanding < 0 || toLanding > path.length) return from;
-      const half = libenLanding.hw / Math.abs(skew) + .16;
+      // Parapet je odsazený do desky, ústí schodů leží trochu před jeho osou.
+      if (toLanding < (isLiben ? 0 : -.8) || toLanding > (isLiben ? path.length : 1)) return from;
+      const half = landing.hw / Math.abs(skew) + (isLiben ? .16 : 0);
       const lo = (centre - half) / axis.length, hi = (centre + half) / axis.length;
       return from.flatMap(([a, b]) => {
         if (hi <= a || lo >= b) return [[a, b]];
@@ -2178,10 +2240,15 @@ export class Bridges {
         return pieces;
       });
     };
-    for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of isMalovankaDeck(items[seg.way ?? -1]?.id ?? 0) ? dropEdge(seg, side, near, (x, z) => terrain.heightAt(x, z), plateAt) : libenRail(seg, side)) {
+    for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of isMalovankaDeck(items[seg.way ?? -1]?.id ?? 0) ? dropEdge(seg, side, near, (x, z) => terrain.heightAt(x, z), plateAt) : railEdge(seg, side)) {
       const s = subSeg(seg, t0, t1), off = (seg.hw - 0.25) * side;
       const roadId = seg.way === undefined ? undefined : items[seg.way]?.id;
       const roadName = seg.way === undefined ? undefined : items[seg.way]?.name;
+      const landing = stairLandings.get(seg.id ?? 0);
+      // Běžný přesah stěny vykrývá spáry mezi díly, ale u schodů by přesáhl do nášlapu.
+      const stairEnd = landing && ((t0 > 0 && Math.hypot(s.ax - landing.ax, s.az - landing.az) < 2.5)
+        || (t1 < 1 && Math.hypot(s.bx - landing.ax, s.bz - landing.az) < 2.5));
+      const wallOverlap = stairEnd ? 0 : .3;
       // Prvních 5,85 m na 5. května přiléhá k pozemnímu protisměru.
       // Ten v seznamu desek není, takže outerEdge vrací i hranu uvnitř vozovky.
       if (roadId === 1058830967 && side === 1 && seg.ax === items[seg.way!].p[0]) continue;
@@ -2255,7 +2322,7 @@ export class Bridges {
           ha: s.ha + 1.1, hb: s.hb + 1.1, hw: 0.25,
         }, 1.1));
       } else if (stone && shared[-1 - (seg.way ?? 0)]?.name === LEGII) balusterGeo.push(...legiiParapet(s, off, strip));
-      else if (stone) stoneGeo.push(sideWall(s, off, 1.1, 0.5));
+      else if (stone) stoneGeo.push(sideWall(s, off, 1.1, 0.5, 0, wallOverlap));
       else if (roadId !== undefined && patockovaRail(roadId)) {
         // Vnitřní madla ukončit před překryvem s deskou rampy a jižní podestou.
         // Zkrácení se týká jen kresby, parapet výše zůstává po celé délce.
@@ -2264,7 +2331,7 @@ export class Bridges {
         addOpenBridgeRail(railGeo, end < 1 ? subSeg(s, 0, end) : s, off, 1.8, true);
       } else if (roadId !== undefined && OPEN_BRIDGE_RAILS.has(roadId)) {
         addOpenBridgeRail(railGeo, s, off, vytonWalks.has(roadId) && !items[seg.way!].steps ? 5 : 1.8);
-      } else railGeo.push(sideWall(s, off, 1.0, 0.08));
+      } else railGeo.push(sideWall(s, off, 1.0, 0.08, 0, wallOverlap));
     }
     for (const p of plates) this.addPlate(p, terrain, deckGeo, soffitGeo, asphaltGeo, fence);
     const panels = joinRails(fence).filter((s) => Math.hypot(s.bx - s.ax, s.bz - s.az) > 0.05);
@@ -3555,9 +3622,9 @@ export class Bridges {
         // Pod Plynojemem se šířka vozovky 24731712 překrývá se souběžnou
         // lávkou. Při chůzi po ní zachovej její povrch i v místě souběhu.
         if (footY !== undefined && this.plynojemWalk >= 0 && s.way === this.plynojemWalk && raw === t && Math.abs(h - footY) <= 0.1) return h;
-        // Radlická: na západním konci chodník podchází okraj desky 31734220.
-        // Zachovej nižší desku pouze chodci s nohama těsně nad ní.
-        if (s.id === 135179754 && raw === t && footY !== undefined && Math.abs(h - footY) <= 0.1) radlickaWalk = h;
+        // Obě pěší lávky u Radlické místy vedou pod okrajem desky 31734220.
+        // Zachovej nižší desku chodci, který už je na ní.
+        if ((s.id === 135179754 || s.id === 382543672) && raw === t && footY !== undefined && Math.abs(h - footY) <= 0.1) radlickaWalk = h;
         if (raw === t) { if (best === null || h > best) { best = h; bestId = s.id; } }
         else {
           if (cap === null || h > cap) { cap = h; capId = s.id; }
