@@ -10,12 +10,16 @@ const sections = [
   vyton,
   // Chotkova pod lávkou pro pěší: nejvýš 4,5 m, aby drát zůstal aspoň 0,3 m pod deskou.
   { x: -844, z: -777, half: 4, length: 2.6, low: 4.5, slope: 35, maxY: 48, limit: 30 },
+  // Chaplinovo náměstí pod lávkou pro pěší: spodek desky asi 4,9 m nad kolejí.
+  { x: -3130, z: 5831, half: 6, length: 8, low: 4.5, slope: 35, maxY: 135, limit: 52 },
   // Povltavská nad Zenklovou: tramvaj i trolejbus; maxY nechá být vozy nahoře na mostě.
   { x: 3730, z: -2608, half: 8, length: 6, low: 4.25, slope: 35, maxY: 15, limit: 65 },
   // Zenklova pod estakádou přes Rokytku: spodek desky asi 4,5 m nad vozovkou.
   { x: 3795, z: -2657, half: 10, length: 10, low: 4.3, slope: 35, maxY: 17, limit: 65 },
   // Seifertova pod železničním svazkem: spodek desky asi 4,4 m nad sníženou vozovkou.
   { x: 1244, z: 162, half: 30, length: 22, low: 4.2, slope: 35, maxY: 22, limit: 75 },
+  // Pod Krejcárkem: spodek desky asi 5,4 m nad kolejí.
+  { x: 3389, z: -492, half: 12, length: 20, low: 4.3, slope: 35, maxY: 62, limit: 62 },
 ];
 
 export function belowVyton(x: number, z: number) {

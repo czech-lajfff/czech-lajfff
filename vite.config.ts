@@ -323,6 +323,8 @@ function tramSupportsPackPlugin(): Plugin {
   };
 }
 
+const samostatnyTest = 'tests/unit/bridgeLod.test.ts';
+
 // base './' kvůli GitHub Pages (repo podcesta)
 export default defineConfig({
   base: './',
@@ -345,7 +347,16 @@ export default defineConfig({
   // Balíček má `browser` pole s UMD; Vite 8 ho na rozdíl od Vite 6 upřednostní. Zůstaneme u ESM.
   resolve: { alias: [{ find: /^polygon-clipping$/, replacement: 'polygon-clipping/dist/polygon-clipping.esm.js' }] },
   // Vitest 5 by jinak mazal zaznamenaná volání před každým testem, i ta ze společné přípravy.
-  test: { setupFiles: ['tests/lib/yieldBetweenTests.ts'], clearMocks: false },
+  // Stavba všech mostů v bridgeLod.test.ts má v beforeAll limit 5 s. Souběžně s ostatními workery trvá v CI několikrát déle,
+  // proto tento soubor běží až po nich, sám (#1383).
+  test: {
+    setupFiles: ['tests/lib/yieldBetweenTests.ts'],
+    clearMocks: false,
+    projects: [
+      { extends: true, test: { name: 'soubezne', exclude: ['**/node_modules/**', '**/.git/**', samostatnyTest], sequence: { groupOrder: 0 } } },
+      { extends: true, test: { name: 'samostatne', include: [samostatnyTest], sequence: { groupOrder: 1 } } },
+    ],
+  },
   // Jen vývojový server. Závislost nalezená až za běhu (worker, odložený modul) by uprostřed testu znovu načetla hru.
   // Vstupy jsou vyjmenované: bez nich Vite prochází všechna HTML v repu a na stránce, kterou neumí přeložit
   // (tools/physics-lab), přípravu vzdá celou. Úplnost seznamu hlídá tests/unit/viteOptimizeDeps.test.ts.

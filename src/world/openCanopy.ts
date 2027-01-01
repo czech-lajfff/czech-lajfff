@@ -61,7 +61,9 @@ const APEX = new Set(['pyramidal', 'dome', 'onion', 'spire', 'cone', 'round']);
 /** Výška (m) z rastru Absolutní výšky budov (IPR Praha, CC BY 4.0) tam, kde ji OSM udává špatně: první má v OSM 18 m, druhá 10 m, ale stojí ve svahu a nad
  * nejvyšším terénem má jen 9,4 m. Poslední v rastru chybí: 6 m je odhad,
  * 11 m z OSM je výška domu, u kterého visí. */
-const MEASURED: Readonly<Record<number, number>> = { 610881065: 12.4, 1105573429: 9.4, 642572577: 6 };
+const MEASURED: Readonly<Record<number, number>> = { 610881065: 12.4, 1105573429: 9.4, 642572577: 6,
+  // Přístřešek zastávky Chaplinovo náměstí pod lávkou: plochá deska od horní paty by lávkou prošla (herní úprava, ne zaměření).
+  1157170470: 2.8 };
 
 /** Světlá výška podle plochy, lomená čára bez skoků: LOD má obrys zjednodušený a na skoku by střecha při přepnutí poskočila. */
 const CLEAR: readonly (readonly [area: number, h: number])[] = [[30, 2.6], [60, 3.6], [250, 3.7], [400, 4.5]];

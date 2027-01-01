@@ -2,7 +2,7 @@
 // sousedů, proto si je umístění načte samo a výsledek nezávisí na tom, v jakém pořadí se město načítá.
 import type { RailRec, TileData } from '../data/types';
 import { TramClearance, tramTileKeys } from '../transit/tramClearance';
-import { alignContainers, clearFurniture, clearRailway, furnitureRailKeys, levelFurniture, separateBenches, type Ground } from './furnitureFoot';
+import { alignContainers, clearCycleways, clearFurniture, clearRailway, furnitureRailKeys, levelFurniture, separateBenches, type Ground } from './furnitureFoot';
 import { squareFurniture } from './squareFurniture';
 
 export class FurniturePlacer {
@@ -22,7 +22,7 @@ export class FurniturePlacer {
   get readCount(): number { return this.reads.size; }
 
   async place(t: TileData): Promise<Float32Array | undefined> {
-    const furn = clearRailway(separateBenches(squareFurniture(t)), t.rails);
+    const furn = clearRailway(clearCycleways(separateBenches(squareFurniture(t)), t.roads), t.rails);
     if (!furn) return furn;
     const wanted = furnitureRailKeys(furn, t.tx, t.tz, this.size).filter((key) => this.served.has(key) && this.has(key));
     await Promise.all(wanted.map((key) => this.read(key)));

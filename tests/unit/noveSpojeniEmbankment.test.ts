@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeTile } from '../../src/data/worldCodec.mjs';
 import { Collision } from '../../src/world/Collision';
 import { loadedSpot } from '../../src/interiors/interiorExit';
-import { noveSpojeniLow, NOVE_SPOJENI_DEPTH, noveSpojeniLevel, noveSpojeniTracks } from '../../src/world/noveSpojeniViaduct';
+import { noveSpojeniFloors, noveSpojeniLow, noveSpojeniMasonry, NOVE_SPOJENI_DEPTH, noveSpojeniLevel, noveSpojeniTracks } from '../../src/world/noveSpojeniViaduct';
 import { walker } from '../lib/bridgeWalk';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
@@ -26,6 +26,22 @@ describe('násep pod nízkým koncem estakády', () => {
       expect(under - terrain.heightAt(x, z), k).toBeLessThan(0);
     }
   });
+  it('jeden sdílený výpočet dá stejné zdi, pevné hmoty, plochy i zdivo jako dva samostatné', () => {
+    const low = noveSpojeniLow(terrain), before = structuredClone(low);
+    const build = (shared?: typeof low) => {
+      const walls: Parameters<typeof noveSpojeniMasonry>[1] = [], solids: NonNullable<Parameters<typeof noveSpojeniMasonry>[2]> = [];
+      const { body, bed } = noveSpojeniMasonry(terrain, walls, solids, shared);
+      const floors = noveSpojeniFloors(terrain, shared).map(({ floorAt, ...box }) => ({
+        ...box, heights: [0.25, 0.5, 0.75].map((t) => floorAt(box.ax + (box.bx - box.ax) * t, box.az + (box.bz - box.az) * t)),
+      }));
+      return { walls, solids, floors, body: body.getAttribute('position').array, bed: bed.getAttribute('position').array };
+    };
+    const own = build(), shared = build(low);
+    expect(shared).toEqual(own);
+    expect(shared.floors.length).toBeGreaterThan(20);
+    expect(low).toEqual(before);
+  }, 60_000);
+
   it('uložená poloha pod deskou se při načtení přesune ven z náspu', () => {
     expect(inside.length).toBeGreaterThan(20);
     for (const [x, z] of inside) {

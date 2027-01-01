@@ -10,13 +10,15 @@ import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRiver } from '../../tools/lib/river-files.mjs';
 import { walker } from '../lib/bridgeWalk';
+import { seifertovaAlong, seifertovaOutline, seifertovaRails, seifertovaTracks } from '../../src/world/seifertovaViaduct';
 
 const read = (file: string) => readFileSync('public/data/' + file);
 const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
 fitStartTerrain(grid, base);
 levelStreetGround(grid);
 const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-const collision = new Collision(terrain, new Bridges(base, terrain), [], [], []);
+const bridges = new Bridges(base, terrain);
+const collision = new Collision(terrain, bridges, [], [], []);
 const roads = decodeTile(read('world/t_2_0.bin')).roads;
 const points = (id: number) => {
   const p = Array.from(roads.find((r) => r.id === id)!.p);
@@ -30,6 +32,21 @@ const routes = {
   // Boční pěšina se připojuje zboku po rampě.
   'pěšina': chain(points(1164779069).reverse(), points(1091989415), [[1252, 199.5], [1254.2, 195.4]], ...bridge),
 };
+
+it('deska svazku nad Seifertovou nepřesahuje za parapet nájezdu do stezky', () => {
+  const outline = seifertovaOutline([...base.bridgeRails.filter((r) => seifertovaRails.has(r.id)), ...seifertovaTracks]);
+  const edgeAt = (s: number) => {
+    const k = outline.findIndex((r) => r[0] >= s);
+    const [s0, , a] = outline[k - 1], [s1, , b] = outline[k];
+    return a + (b - a) * (s - s0) / (s1 - s0);
+  };
+  const { deckGuards } = bridges as unknown as { deckGuards: { ax: number; az: number; base: number }[] };
+  // krajní (k desce bližší) parapet stezky v úseku, kde deska sahá do výšky nájezdu
+  const guards = deckGuards.map((g) => ({ at: seifertovaAlong(g.ax, g.az), base: g.base }))
+    .filter(({ at: [s, o], base: y }) => y > 24 && s > -27.2 && s < -16 && o > 22 && o < 27.8);
+  expect(guards.length).toBeGreaterThan(2);
+  for (const { at: [s, o] } of guards) expect(edgeAt(s), `s ${s.toFixed(1)}`).toBeLessThanOrEqual(o + .1);
+});
 
 for (const [name, p] of Object.entries(routes)) for (const dir of [1, -1]) {
   const line = new Polyline(dir > 0 ? p : Array.from({ length: p.length / 2 }, (_, i) => p.slice(p.length - 2 - 2 * i, p.length - 2 * i)).flat());

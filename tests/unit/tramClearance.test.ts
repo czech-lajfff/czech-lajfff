@@ -11,7 +11,7 @@ import { prepareSignals } from '../../src/roads/signals';
 import { NODE } from '../../src/data/roadCodec.mjs';
 import { onBridge, pedSignalPoses, placeSigns, signalPole, signFit, type SignFit } from '../../src/roads/signs';
 import { layoutLamps } from '../../src/city/lampLayout';
-import { alignContainers, clearFurniture, clearRailway, FURN_FOOT, levelFurniture, separateBenches } from '../../src/city/furnitureFoot';
+import { alignContainers, clearCycleways, clearFurniture, clearRailway, FURN_FOOT, levelFurniture, separateBenches } from '../../src/city/furnitureFoot';
 import { FurniturePlacer } from '../../src/city/furniturePlacer';
 import type { FurnKind } from '../../src/city/furnitureModels';
 import { squareFurniture } from '../../src/city/squareFurniture';
@@ -224,7 +224,7 @@ describe('skutečná data Prahy', () => {
     const all = new TramClearance(shapes);
     for (const [key, t] of tiles) all.addTile(key, t.rails);
     const whole: Placed = new Map(keys.map((k) => {
-      const t = tiles.get(k)!, furn = clearFurniture({ ...t, furn: clearRailway(separateBenches(squareFurniture(t)), t.rails) }, all);
+      const t = tiles.get(k)!, furn = clearFurniture({ ...t, furn: clearRailway(clearCycleways(separateBenches(squareFurniture(t)), t.roads), t.rails) }, all);
       return [k, levelFurniture({ ...t, furn: alignContainers({ ...t, furn }, all, ground.water) }, all, ground)];
     }));
     const a = await run(keys), b = await run(back), old = differ(early(keys), early(back));

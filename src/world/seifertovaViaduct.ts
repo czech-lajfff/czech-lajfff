@@ -59,11 +59,20 @@ export function seifertovaArea(x: number, z: number): boolean {
 export const SEIFERTOVA_TRAM_TUNNELS = new Set([8102914, 477078032]);
 
 const SOUTH_EDGE = 27.4;
+/** Jihovýchodní parapet nájezdu cyklostezky 279818078 [s, odsazení]: deska za něj nepřesahuje, jinak by klínem vyčnívala nad stezku. */
+const CYCLE_EDGE = [[-31, SOUTH_EDGE], [-27.1, SOUTH_EDGE], [-24.1, 26.3], [-15.4, 25.6]];
+
+function cycleEdge(s: number): number {
+  const k = CYCLE_EDGE.findIndex(([at]) => at >= s - 1e-6);
+  if (k <= 0) return Infinity;
+  const [s0, o0] = CYCLE_EDGE[k - 1], [s1, o1] = CYCLE_EDGE[k];
+  return o0 + (o1 - o0) * Math.max(0, (s - s0) / (s1 - s0));
+}
 
 /** Obrys svazku po 4 m podél osy: [s, nejmenší a největší odsazení]. */
 export function seifertovaOutline(rails: readonly Rail[]): [number, number, number][] {
   const [a, , , d] = heights.ramp, STEP = 8, n = Math.ceil((d - a) / STEP);
-  const cuts = [...new Set([...Array.from({ length: n + 1 }, (_, i) => a + (d - a) * i / n), ...SEIFERTOVA_OPENING])].sort((u, v) => u - v);
+  const cuts = [...new Set([...Array.from({ length: n + 1 }, (_, i) => a + (d - a) * i / n), ...SEIFERTOVA_OPENING, -27.1])].sort((u, v) => u - v);
   const pts = rails.flatMap(r => {
     const q = seifertovaAxis(r.p);
     return Array.from({ length: q.length / 2 }, (_, i) => seifertovaAlong(q[2 * i], q[2 * i + 1])).filter(([, o]) => Math.abs(o) <= 45);
@@ -72,7 +81,7 @@ export function seifertovaOutline(rails: readonly Rail[]): [number, number, numb
     const near = pts.filter(([t]) => Math.abs(t - s) <= 2 * STEP).map(([, o]) => o);
     // Jihozápadně od ulice vedou po kraji náspu pěšiny 1164779069 a 1091989415: tam je deska užší.
     const cap = s > -48 && s < -20 ? SOUTH_EDGE : Infinity;
-    return [s, Math.min(...near) - HALF_WIDTH, Math.min(cap, Math.max(...near) + HALF_WIDTH)] as [number, number, number];
+    return [s, Math.min(...near) - HALF_WIDTH, Math.min(cap, cycleEdge(s), Math.max(...near) + HALF_WIDTH)] as [number, number, number];
   }).filter(r => Number.isFinite(r[1]));
 }
 

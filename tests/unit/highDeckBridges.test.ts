@@ -4,12 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { collectorGLSL, contactHeight } from '../../src/transit/tramWireHeight';
 import { Collision } from '../../src/world/Collision';
-import { CREST_IDS, HIGH_DECK_IDS, ROAD_DECK_IDS, LINE_IDS, LINE_PIERS, crestAxis, highDeck } from '../../src/world/highDecks';
+import { CREST_IDS, HIGH_DECK_IDS, ROAD_DECK_IDS, groundCover, LINE_IDS, LINE_PIERS, crestAxis, highDeck, highDeckMouthAt } from '../../src/world/highDecks';
 import { TROLLEY, armHeight, wireLift, wireStations } from '../../src/transit/trolleyWires';
 import { Polyline } from '../../src/core/util';
 import { rokytkaTracks } from '../../src/world/rokytkaViaduct';
 import { walker } from '../lib/bridgeWalk';
 import { builtSolidParapets } from '../lib/solid-parapets';
+
+/** Lávka Pod Krejcárkem sdílí hranu s vozovkou ve stejné výšce, zábradlí mezi nimi není. */
+const SHARED_EDGE = [142803917];
 
 // Deska ve skutečné výšce: parapet smí mít jediný otvor (ústí schodů), pod ní musí projít auta i tramvaje.
 const bytes = (file: string) => new Uint8Array(readFileSync('public/data/world/' + file)).buffer;
@@ -62,14 +65,20 @@ describe('mosty ve skutečné výšce', () => {
         }
         return worst;
       };
-      let open = 0, worst = 0;
+      let open = 0, worst = 0, worstAt = '';
       for (let i = 2; i < high.p.length; i += 2) {
         const ax = high.p[i - 2], az = high.p[i - 1], dx = high.p[i] - ax, dz = high.p[i + 1] - az, length = Math.hypot(dx, dz);
         const ux = dx / length, uz = dz / length;
         for (let d = .5; d < length - .25; d += .1) for (const side of [-1, 1]) {
           const x = ax + ux * d + uz * side * rail, z = az + uz * d - ux * side * rail;
           // Silniční most končí ve vozovce, kde zábradlí nebýt nemá; tam hlídá jen pád níže.
-          if (ROAD_DECK_IDS.includes(id) || bridges.deckGuards.some((g) => distance(x, z, g.ax, g.az, g.bx, g.bz) < .12)) continue;
+          if (ROAD_DECK_IDS.includes(id) || SHARED_EDGE.includes(id) || bridges.deckGuards.some((g) => distance(x, z, g.ax, g.az, g.bx, g.bz) < .12)) continue;
+          // Ústí lávky u pěšin (jen zapsané v SITES): bez parapetu, ale zem je hned pod deskou.
+          const mouth = highDeckMouthAt(id);
+          if (mouth && Math.hypot(x - mouth.at[0], z - mouth.at[1]) < mouth.length + hw + .1) {
+            expect(bridges.deckAt(x, z)! - terrain.heightAt(x, z), `ústí ${x.toFixed(2)}, ${z.toFixed(2)}`).toBeLessThan(.6);
+            continue;
+          }
           open++;
           // Nekrytý kus parapetu leží mezi zábradlími schodů a schody pod ním drží zem.
           const at = `${x.toFixed(2)}, ${z.toFixed(2)}`;
@@ -78,14 +87,16 @@ describe('mosty ve skutečné výšce', () => {
         }
         for (let d = .5; d < length; d += 1) for (const side of [-1, 1]) for (const skew of [0, .9, -.9]) {
           const x = ax + ux * d, z = az + uz * d;
-          worst = Math.max(worst, fall(x, z, bridges.deckAt(x, z)!, Math.atan2(uz * side, -ux * side) + skew));
+          const dropped = fall(x, z, bridges.deckAt(x, z)!, Math.atan2(uz * side, -ux * side) + skew);
+          if (dropped > worst) { worst = dropped; worstAt = `${x.toFixed(1)}, ${z.toFixed(1)}`; }
         }
       }
       // Lomené schody mají víc ramen téhož nástupu, ústí je jen jedno.
       const mouths = new Set(stairs.map((s) => s.id)).size;
       if (mouths) { expect(open).toBeGreaterThan(10 * mouths); expect(open).toBeLessThan(30 * mouths); }
       // Nejvýš sejití ze schodu nebo z konce nájezdu, žádný pád z desky.
-      expect(worst).toBeLessThan(1);
+      // Pod Krejcárkem vede příjezd po hraně náspu, svah vedle něj měl už před úpravou 1,6 m.
+      expect(worst, worstAt).toBeLessThan(SHARED_EDGE.includes(id) || id === 25925537 ? 1.6 : 1);
     });
 
     it(`${id}: úzká lávka nedostane sloup`, async () => {
@@ -146,6 +157,41 @@ describe('mosty ve skutečné výšce', () => {
     const near = bridges.deckGuards.filter((g) => distance(2176, 4393.5, g.ax, g.az, g.bx, g.bz) < .5);
     expect(near).toEqual([]);
     expect(bridges.parapets.filter((g) => distance(2176, 4393.5, g.ax, g.az, g.bx, g.bz) < .5)).toEqual([]);
+  });
+
+  it('silniční most v úrovni země je nakreslený nad chodníky ulice, mimo seznam se nic nemění', async () => {
+    const { bridges, terrain } = await built;
+    expect(groundCover(25925537, 0)).toBeCloseTo(.1);
+    expect(groundCover(25925537, .3)).toBe(0);
+    expect(groundCover(142803917, 0)).toBe(0);
+    bridges.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+    let probes = 0;
+    // začátek nájezdu od východu, deska je tu nejvýš 0,2 m nad zemí
+    for (let t = .15; t < .7; t += .05) for (const off of [-1.8, 0, 1.8]) {
+      const x = 3470.2 + (3448.1 - 3470.2) * t + off * .23, z = -523.5 + (-517.9 + 523.5) * t + off * .97;
+      const deck = bridges.deckAt(x, z);
+      if (deck === null || deck - terrain.heightAt(x, z) < -.02 || deck - terrain.heightAt(x, z) > .2) continue;
+      ray.set(new THREE.Vector3(x, deck + 1, z), down);
+      expect(ray.intersectObject(bridges.group, true)[0]!.point.y - terrain.heightAt(x, z), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBeGreaterThanOrEqual(.12);
+      probes++;
+    }
+    expect(probes).toBeGreaterThan(5);
+  });
+
+  it('Pod Krejcárkem se z ulice na most v pruzích neskáče', async () => {
+    const { bridges, terrain } = await built;
+    const collision = new Collision(terrain, bridges, [], [], []);
+    const a = [3470.2, -523.5], b = [3448.1, -517.9], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ux = (b[0] - a[0]) / length, uz = (b[1] - a[1]) / length;
+    for (const off of [-1.8, 0, 1.8]) {
+      let y = collision.groundAt(a[0] - uz * off, a[1] + ux * off, 61).y;
+      for (let d = .25; d < length + 8; d += .25) {
+        const next = collision.groundAt(a[0] + ux * d - uz * off, a[1] + uz * d + ux * off, y).y;
+        expect(Math.abs(next - y), `odsazení ${off}, ${d} m`).toBeLessThanOrEqual(.05);
+        y = next;
+      }
+    }
   });
 
   // Jen Povltavská: pevný parapet, chodník za čelem a trolej. Pásy Jižní spojky mají dál svodidlo jako ostatní

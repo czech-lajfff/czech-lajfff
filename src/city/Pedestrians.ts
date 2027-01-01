@@ -376,6 +376,8 @@ const DECK_WALK = 856871032;
 const onDeckWalk = (id: number | undefined, x: number): boolean => id === DECK_WALK && x > 300 && x < 362;
 const inwardOnDeck = (pts: ArrayLike<number>): number[] => Array.from(pts, (v, i) => i % 2 && pts[i - 1] > 300 && pts[i - 1] < 360 ? v - 1 : v);
 const REJOIN_SPEED = 2.4;
+/** o kolik smí být zem nad vlastní výškou ulice, aby po ní ještě vedl odvozený chodník (m) */
+const BANK_HEIGHT = 2.5;
 /** největší změna výšky, kterou při chůzi zvládne krok, nad rámec svahu 1 : 1 (m); jinak jde o jiné patro */
 const FLOOR_STEP = 0.7;
 /** po kolika metrech bez země svého patra chodec přijme jinou (m); ostrůvky terénu u zdí mají do 4 m */
@@ -834,6 +836,8 @@ export class Pedestrians {
       const cuts = this.blockCuts(p, r?.id ?? -1);
       if (this.closed) this.closedCuts(p, this.closed, cuts);
       for (const step of SIDE_STEPS) if (step.id === r?.id && step.side === p.side) this.closedCuts(p, step.inside, cuts);
+      // odvozený chodník ulice pod svahem nebo zdí by lezl do něj: kde je zem vysoko nad ulicí, trasa nevede
+      if (r && p.side && !p.bridge) this.closedCuts(p, (x, z) => this.inBank(r.id, x, z), cuts);
       // chodník odvozený od osy silnice by pokračoval i přes plochu světelné křižovatky mezi jízdními pásy
       if (p.side && this.roads) for (let s = 0; s <= p.len; s++) {
         const q = this.sample(p, s);
@@ -1055,6 +1059,11 @@ export class Pedestrians {
       }
     }
     return cuts;
+  }
+
+  private inBank(id: number, x: number, z: number): boolean {
+    const street = this.ctx.terrain.streetTop?.(id, x, z);
+    return street !== undefined && this.ctx.terrain.heightAt(x, z) - street > BANK_HEIGHT;
   }
 
   /** úseky trasy uvnitř uzavřené plochy (vzorky po ≤ 1 m) */

@@ -3,7 +3,9 @@
 //
 // Použití:
 //   GAME_URL=http://localhost:5174/ PW_GL=mesa xvfb-run -a -s "-screen 0 1400x900x24" \
-//     node tests/dev/long-run.mjs [výstup] [--minutes=60]
+//     node tests/dev/long-run.mjs [výstup] [--minutes=60] [--census]
+// --census vypíše, komu patří geometrie na začátku a na konci (jen vývojový server; soupis sám
+// zabírá paměť, proto čísla haldy ber z běhu bez něj).
 // VIEWPORT=320x180 zmenší obraz pro Mesu (llvmpipe). --minutes=N je jen krátký test vývoje;
 // kritérium 10.–60. minuty se kontroluje jen při plném běhu (minut >= 60).
 //
@@ -17,11 +19,13 @@
 // polovině: medián 31.–40. a 51.–60. minuty nesmí vzrůst o víc než 10 % (nebo +20 kusů).
 import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
+import { censusDiff, geometryCensus, installGeometryCensus } from './lib/geometry-census.mjs';
 import { checkRenderer, describe, gameUrl, launchBrowser, soft } from '../lib/browser.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
+const CENSUS = args.includes('--census');
 const minutesArg = args.find(arg => arg.startsWith('--minutes='));
 const MINUTES = minutesArg ? Number(minutesArg.slice('--minutes='.length)) : 60;
 if (!Number.isInteger(MINUTES) || MINUTES < 1) throw new Error('Neplatný parametr --minutes');
@@ -194,12 +198,20 @@ try {
       g.player.spawn(fx, fz, Math.atan2(vehicle.pos.x - fx, vehicle.pos.z - fz));
       g.rig.target.copy(g.player.pos);
       g.rig.snap();
+      const notes = [], notify = g.hud.notify;
+      g.hud.notify = function (text, ...rest) { notes.push(text); return notify.call(this, text, ...rest); };
       g.vehicles.enter(vehicle);
-      if (g.vehicles.current !== vehicle) return false;
+      g.hud.notify = notify;
+      if (g.vehicles.current !== vehicle) {
+        return { notes, mode: g.player.mode, outdoors: g.outdoors, drunk: g.vehicles.tooDrunk(), money: g.economy.money,
+          licenseBan: g.vehicles.licenseBanActive(), driverPoints: g.roads.driverPoints.state,
+          distance: Math.hypot(vehicle.pos.x - g.player.pos.x, vehicle.pos.z - g.player.pos.z),
+          vehicle: { kind: vehicle.kind, occupied: vehicle.occupied, queueOnly: vehicle.queueOnly, paid: vehicle.paid } };
+      }
       g.input.setVirtual('KeyW', 0.55);
       return true;
     });
-    if (!ok) throw new Error('Nepodařilo se nastoupit do auta');
+    if (ok !== true) throw new Error('Nepodařilo se nastoupit do auta: ' + JSON.stringify(ok));
   }
 
   async function prepareTransit() {
@@ -296,6 +308,15 @@ try {
     };
   }
 
+  let censusStart = null;
+  if (CENSUS) {
+    try {
+      await withCrash(installGeometryCensus(page));
+      censusStart = await withCrash(geometryCensus(page));
+    } catch (error) {
+      console.warn('Soupis geometrií se nepodařilo zapnout, měřím bez něj:', error.message);
+    }
+  }
   const startSim = await simNow();
   const samples = [];
   let baseline = null;
@@ -365,6 +386,12 @@ try {
     }
   }
 
+  const censusEnd = censusStart && await withCrash(geometryCensus(page)).catch(() => null);
+  if (censusEnd) {
+    console.log(`geometrie podle vlastníka, začátek ${censusStart.total} (${censusStart.tiles} dlaždic, ${censusStart.hour} h) → konec ${censusEnd.total} (${censusEnd.tiles} dlaždic, ${censusEnd.hour} h):`);
+    for (const [key, a, b] of censusDiff(censusStart, censusEnd).slice(0, 25)) console.log(`  ${a} → ${b}  ${key}`);
+  }
+
   const full = MINUTES >= 60;
   const median = (values) => {
     const nums = values.filter(value => typeof value === 'number').sort((a, b) => a - b);
@@ -419,7 +446,7 @@ try {
   const report = {
     issue: 1214, minutes: MINUTES, full, width, height, quality,
     browser: describe(browser), startSim, realSeconds: Math.round((Date.now() - startedAt) / 1000),
-    samples, checks, errors, warnings,
+    samples, checks, errors, warnings, geometries: { start: censusStart, end: censusEnd },
   };
   const reportPath = join(out, 'long-run-report.json');
   writeFileSync(reportPath, JSON.stringify(report, null, 2));

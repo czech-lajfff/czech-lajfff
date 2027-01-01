@@ -18,6 +18,8 @@ interface Site {
   parapet?: string;
   /** Úzká lávka: sloup pouliční lampy by stál v cestě. */
   noPoles?: boolean;
+  /** Konec desky v úrovni pěšin: od uzlu `at` je parapet `length` metrů volný, jinak jeho nároží stojí v cestě. */
+  mouth?: { at: XZ; length: number };
   /** Prosté schody od pěšiny, kterou opěra odřízla: z uzlu na ose nájezdu směrem k `toward`. */
   /** Schody od hrany desky: uzel na desce a body cesty OSM až k patě. */
   stairs?: { id: number; node: XZ; path: XZ[]; ramp?: boolean }[];
@@ -25,6 +27,10 @@ interface Site {
 
 /** Zapnuto jen pro vyjmenované mosty; další místo znamená záznam tady a výšku v datovém souboru. */
 const SITES: Record<number, Site> = {
+  // Pod Krejcárkem: mřížka terénu je před mostem příčně nakloněná, vozovku i lávku proto vede deska
+  25925537: { start: { via: [[3470.2, -523.5]], grade: .023 }, end: { via: [[3361.7, -455.3], [3355.8, -441.6]], grade: 0 }, slab: .35 },
+  142803917: { start: { via: [[3470, -533.6], [3482, -541.5], [3495, -549.6], [3510, -560], [3525, -570]], grade: .14 },
+    end: { via: [], grade: 0 }, slab: .35, noPoles: true },
   // most Velká Hrabovka přes Husitskou (cyklostezka po bývalé trati)
   172856036: {
     // Koruna náspu na západě ve vyhlazeném terénu chybí, proto 5% rampa.
@@ -39,6 +45,16 @@ const SITES: Record<number, Site> = {
     slab: .6,
     parapet: '#b9b8b3',
     noPoles: true,
+  },
+  // lávka přes Radlickou a tramvaj na Chaplinově náměstí: severní konec je v úrovni země, jižní pokračuje
+  // vodorovně do svahu. Zem pod ní dorovnává fitFootbridgeGround ve startTerrain.ts.
+  31191318: {
+    start: { via: [], grade: 0 },
+    end: { via: [[-3139.5, 5854.3]], grade: 0 },
+    slab: .6,
+    parapet: '#b9b8b3',
+    noPoles: true,
+    mouth: { at: [-3118.3, 5799.3], length: 1.2 },
   },
   // 5. května, obě vozovky a odbočka nad podjezdem: vyhlazený výškopis stáhl desku až o 3 m (spoj dvou dílů
   // dělal propad). Ulice je tu skoro rovná, proto nájezdy klesají jen 0,5 až 1,2 %; ve společném uzlu díly navazují výškou a nájezd nemají.
@@ -64,10 +80,23 @@ const SITES: Record<number, Site> = {
 };
 
 /** Silniční mosty ze seznamu: nájezdem vede sama ulice, ne samostatná opěra vedle ní. */
-export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276];
+export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537];
+
+/**
+ * O kolik se u silničních mostů ze seznamu nakreslí vozovka výš než deska (jen obraz, ne kolize). Kde deska leží
+ * v úrovni země, prosvítal by jinak přes ni chodník (0,12 m nad terénem) a značení ulice pod ní. `gap` = deska − terén.
+ */
+export const groundCover = (id: number, gap: number): number =>
+  ROAD_DECK_IDS.includes(id) ? Math.max(0, Math.min(.1, .2 - gap)) : 0;
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 export const highDeckParapet = (id: number): string | undefined => SITES[id]?.parapet ?? (id in LINES ? LINE_PARAPET : undefined);
+/** Podíl dílu od bodu a k b, na kterém u ústí lávky parapet není. */
+export function highDeckMouth(id: number, ax: number, az: number, bx: number, bz: number): number {
+  const mouth = SITES[id]?.mouth;
+  return mouth && Math.hypot(ax - mouth.at[0], az - mouth.at[1]) < .5 ? mouth.length / Math.hypot(bx - ax, bz - az) : 0;
+}
+export const highDeckMouthAt = (id: number): Site['mouth'] => SITES[id]?.mouth;
 export const highDeckSlab = (id: number): number | undefined => SITES[id]?.slab ?? CRESTS[id]?.slab ?? LINES[id]?.slab ?? SLABS[id];
 
 /**
@@ -256,10 +285,18 @@ export const HIGH_DECK_STAIR_HW = 1.1;
 
 export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
   terrain: { heightAt(x: number, z: number): number; waterLevelAsl: number }): HighDeck | null {
-  const site = SITES[id], level = (deckHeights.decks as Record<string, { asl: number; aslEnd?: number }>)[id];
+  const site = SITES[id], level = (deckHeights.decks as Record<string, { asl: number; aslEnd?: number; profile?: number[][] }>)[id];
   if (!site || !level) return null;
   const deck = level.asl - terrain.waterLevelAsl, far = (level.aslEnd ?? level.asl) - terrain.waterLevelAsl;
   const pieces: AbutmentPiece[] = [];
+  /** Vypuklá deska: výšky podél osy z datového souboru, dvojice [m od prvního bodu, m n. m.]. */
+  const profiled = (s: number): number | undefined => {
+    const knots = level.profile;
+    if (!knots) return undefined;
+    const k = Math.max(1, knots.findIndex(([at]) => at >= s));
+    const [a, ya] = knots[k - 1], [b, yb] = knots[k];
+    return ya + (yb - ya) * Math.max(0, Math.min(1, (s - a) / (b - a))) - terrain.waterLevelAsl;
+  };
   /** Body nájezdu od konce mostu až po místo, kde se s deskou potká terén. */
   const walk = (x: number, z: number, deck: number, { via, grade }: Approach) => {
     const points: { x: number; z: number; h: number }[] = [];
@@ -284,7 +321,7 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
   for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(axis[2 * i] - axis[2 * i - 2], axis[2 * i + 1] - axis[2 * i - 1]));
   const first = { x: axis[0], z: axis[1], h: deck }, last = { x: axis[2 * n - 2], z: axis[2 * n - 1], h: far };
   const before = walk(first.x, first.z, deck, site.start), after = walk(last.x, last.z, far, site.end);
-  const inner = Array.from({ length: n - 2 }, (_, i) => ({ x: axis[2 * i + 2], z: axis[2 * i + 3], h: deck + (far - deck) * along[i + 1] / along[n - 1] }));
+  const inner = Array.from({ length: n - 2 }, (_, i) => ({ x: axis[2 * i + 2], z: axis[2 * i + 3], h: profiled(along[i + 1]) ?? deck + (far - deck) * along[i + 1] / along[n - 1] }));
   const line = [...before.slice().reverse(), first, ...inner, last, ...after];
   const approaches = [[first, ...before], [last, ...after]].map((chain) => chain.slice(1).flatMap((b, i) => {
     const a = chain[i], count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
