@@ -45,6 +45,7 @@ async function run(phone, night) {
   await page.locator('#pause [data-act="settings"]').click();
   await shots('nastaveni');
   await page.locator('#settings [data-act="close"]').click();
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.locator('#pause [data-act="look"]').click();
   await shots('vzhled');
   await context.close();

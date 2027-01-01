@@ -151,7 +151,7 @@ async function run(lang) {
       await page.locator('#phone.hidden').waitFor({ state: 'attached' });
 
       await tap(foot('pause'), 'otevření pauzy');
-      await measure('pauza', '#pause .pause-panel button', true);
+      await measure('pauza', '#pause .pause-panel button:visible', true);
       await page.locator(pause('settings')).scrollIntoViewIfNeeded();
       await shot('pauza');
       await tap(pause('settings'), 'otevření nastavení');

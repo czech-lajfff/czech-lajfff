@@ -26,10 +26,11 @@ import { parkingStops } from './vehicles/stopParking';
 import { loadSettings } from './settings/Settings';
 import { safeStorage } from './settings/device';
 import { markWeatherNotice, weatherNoticeSeen } from './city/weatherNotice';
-import { t, setLanguage, requestLanguage, getLanguage, ensureLanguage, applyI18n, onLanguageChange, fmtDate, type Lang } from './i18n';
+import { t, setLanguage, requestLanguage, getLanguage, ensureLanguage, applyI18n, onLanguageChange, type Lang } from './i18n';
 import { detectLanguage, parseLangParam } from './i18n/core';
 
 import { checkSlot, onSaveCleared, playUnsaved } from './save/saveGuard';
+import { savedDateText, savedMoment } from './save/saveTime';
 import { saveRecovery } from './save/saveGuardUi';
 import { showTitle } from './ui/TitleScreen';
 import { bindPausedTitle } from './ui/PausedTitle';
@@ -324,10 +325,8 @@ async function boot() {
     const problem = slot?.problem ?? null;
     setP(1, () => {
       if (problem) return t(`ui.saveProblem.${problem}`);
-      if (!save?.savedAt) return t('ui.load.done');
-      return t('ui.load.saved', { date: fmtDate(new Date(save.savedAt), {
-        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Prague',
-      }) });
+      const moment = savedMoment(save);
+      return moment === null ? t('ui.load.done') : t('ui.load.saved', { date: savedDateText(moment) });
     });
     // „Hotovo“ nepřináší v nové hře další informaci; u uložené hry a chyby zůstává datum či varování viditelné.
     if (!save && !problem) text.hidden = true;

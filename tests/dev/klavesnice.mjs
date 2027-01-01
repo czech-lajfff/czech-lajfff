@@ -135,6 +135,7 @@ try {
   assert.equal(await page.evaluate(() => window.game.pauseMenu.open && window.game.paused), true, 'Esc ze nastavení zavřel i pauzu');
   assert.equal((await active())?.act, 'settings', 'Esc z nastavení v pauze nevrátil fokus na Nastavení v pauze');
   ok('nastavení nad pauzou: Esc zavře jen nastavení, pauza zůstane a fokus se vrátí na Nastavení v pauze');
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.locator('#pause [data-act="look"]').focus();
   await page.keyboard.press('Enter');
   await waitOpen(() => window.game.lookMenu.open, 'vzhled z pauzy se neotevřel');

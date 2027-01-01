@@ -106,6 +106,7 @@ try {
   await shot('look-03-player');
   await ev(() => window.game.setPaused(true));
   await until(() => window.game.pauseMenu.open);
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.click('#pause [data-act="look"]');
   await until(() => window.game.lookMenu.open);
   await choose('hair', 'hair', 'bun');

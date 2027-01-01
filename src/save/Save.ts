@@ -6,7 +6,8 @@ import { toLocal } from '../geo/proj';
 // poškozený nebo ručně upravený save nesmí zastavit start hry (neplatná poloha = načítání dlaždic mimo svět).
 import { readClock, type GodClock } from '../modes/godClock';
 import { activeSaveSlot, saveSlot, type SaveSlot } from './saveSlots';
-import { loadSlot, writeSlot, type Slot } from './saveGuard';
+import { clearSave as clearGuardedSave, loadSlot, writeSlot, type Slot } from './saveGuard';
+import { savedMoment } from './saveTime';
 import { readRaceBook, type RaceBook } from '../racing/raceBook';
 import { readOwnCar, type OwnCarSave } from '../vehicles/ownCar';
 import type { Ticket } from '../activities/Economy';
@@ -252,6 +253,14 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
 }
 const clamp01 = (x: unknown): number => (num(x) ? Math.min(1, Math.max(0, x)) : 0);
 
+let savedAtMs: number | null = null;
+/** Čas posledního uložení této pozice (ms), null = zatím neuloženo. */
+export function lastSavedAt(): number | null { return savedAtMs; }
+/** Čas posledního uložení patří pozici, se kterou relace skutečně běží (Nová hra začíná bez něj). */
+export function useSaveTime(save: Pick<SaveData, 'savedAt'> | null): void {
+  savedAtMs = savedMoment(save);
+}
+
 const saveDefaults = (): SaveDefaults => ({
   pos: toLocal(SPAWN.lat, SPAWN.lon), heading: SPAWN.heading, money: START_MONEY,
 });
@@ -281,7 +290,9 @@ function decodeSave(raw: string, courier: string | null, def: SaveDefaults, slot
 
 /** Rozhraní pro hru zůstává stejné; důvod odmítnutí zná i nabídka přes checkSlot(). */
 export function loadSave(def = saveDefaults()): SaveData | null {
-  return loadSlot<SaveData>((raw, courier) => decodeSave(raw, courier, def, SLOT));
+  const save = loadSlot<SaveData>((raw, courier) => decodeSave(raw, courier, def, SLOT));
+  useSaveTime(save);
+  return save;
 }
 
 /** Náhled nabídky čte cílový slot bez přebrání jeho ochrany proti souběžnému zápisu. */
@@ -301,8 +312,16 @@ export function inspectSave(mode: ModeId): SaveData | null {
 /** false = pozice je chráněná nebo zápis selhal (např. plné úložiště). */
 export function writeSave(d: Omit<SaveData, 'v' | 'savedAt'>): boolean {
   try {
-    return writeSlot(JSON.stringify({ ...d, mode: ACTIVE_MODE === 'real-life' ? undefined : ACTIVE_MODE, v: SAVE_VERSION, savedAt: new Date().toISOString() }));
+    const now = new Date();
+    const ok = writeSlot(JSON.stringify({ ...d, mode: ACTIVE_MODE === 'real-life' ? undefined : ACTIVE_MODE, v: SAVE_VERSION, savedAt: now.toISOString() }));
+    if (ok) savedAtMs = now.getTime();
+    return ok;
   } catch { return false; }
 }
 
-export { clearSave } from './saveGuard';
+/** Po smazání pozice (i z telefonu, kdy relace pokračuje) nesmí pauza uvádět stáří smazaného uložení. */
+export function clearSave(): boolean {
+  const ok = clearGuardedSave();
+  if (ok) savedAtMs = null;
+  return ok;
+}

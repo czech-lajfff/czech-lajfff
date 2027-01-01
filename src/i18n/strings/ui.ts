@@ -418,6 +418,13 @@ export const cs = {
   'ui.guard': '💂 Střídání Hradní stráže u hlavní brány Pražského hradu.',
 
   // ---- pauza ----
+  'menu.map': 'Mapa',
+  'menu.more': 'Více',
+  'menu.city': 'Praha',
+  'menu.saved.never': 'Zatím neuloženo',
+  'menu.saved.now': 'Uloženo před chvílí',
+  'menu.saved.minutes': 'Uloženo před {n} min',
+  'menu.saved.hours': 'Uloženo před {n} h',
   'menu.pause': 'Pauza',
   'menu.fullscreen': 'Celá obrazovka',
   'menu.exitFullscreen': 'Ukončit celou obrazovku',
@@ -1504,6 +1511,13 @@ export const en: Mirror<typeof cs> = {
   'ui.orloj': '🔔 {hour}:00 – the astronomical clock strikes and the Apostles appear in the windows.',
   'ui.guard': '💂 Changing of the Castle Guard at the main gate of Prague Castle.',
 
+  'menu.map': 'Map',
+  'menu.more': 'More',
+  'menu.city': 'Prague',
+  'menu.saved.never': 'Not saved yet',
+  'menu.saved.now': 'Saved a moment ago',
+  'menu.saved.minutes': 'Saved {n} min ago',
+  'menu.saved.hours': 'Saved {n} h ago',
   'menu.pause': 'Paused',
   'menu.fullscreen': 'Full screen',
   'menu.exitFullscreen': 'Exit full screen',
