@@ -95,4 +95,23 @@ describe('patro jdoucího chodce', () => {
     expect(y[Math.round(7 / 0.05)]).toBe(0);
     expect(y.at(-1)).toBe(3);
   });
+
+  it('úhyb se skutečnou kolizí: skutečná hrana ano, deska nad nižší zemí ani ostrůvek terénu všude kolem ne', () => {
+    const { ctx, peds } = pedRig(0, 0);
+    // terén: propad o 3 m za x = 1; u z > 5 ostrůvek o 7 m výš; deska ve výšce 3 nad x 10–12
+    const heightAt = (x: number, z: number) => (z < -20 ? (x > 0 ? 2.55 : x < -5 ? 3.55 : 3.1) : z > 5 && z < 15 ? 7 : x > 1 && z < 4 && x < 5 ? -3 : 0);
+    const terrain = { bbox: { minX: -100, minZ: -100, maxX: 100, maxZ: 100 }, heightAt, water: { pool: () => 0, levels: [0] } };
+    ctx.terrain.heightAt = heightAt;
+    ctx.collision = new Collision(terrain as never, { walls: [], deckAt: (x: number, _z: number, _a?: number, _b?: number, hint = Infinity) => (x > 10 && x < 12 && hint >= 1.8 ? 3 : null) } as never);
+    const over = (peds as unknown as { overEdge(p: Ped, x: number, z: number): boolean }).overEdge.bind(peds);
+    const at = (x: number, y: number, z: number) => ({ id: 1, x, y, z, path: { bridge: false, src: {} } } as unknown as Ped);
+    expect(over(at(0.8, 0, 0), 1.3, 0)).toBe(true);
+    expect(over(at(0.8, 0, 0), 0.8, 0.5)).toBe(false);
+    expect(over(at(11, 3, 0), 11.5, 0)).toBe(false);
+    expect(over(at(11.8, 3, 0), 12.4, 0)).toBe(true);
+    expect(over(at(0, 0, 8), 0.5, 8)).toBe(false);
+    // držená výška 3,00, pod chodcem 3,10: propad 0,55 m neprojde, stupeň 0,45 m vzhůru ano
+    expect(over(at(-0.2, 3, -30), 0.3, -30)).toBe(true);
+    expect(over(at(-4.8, 3, -30), -5.3, -30)).toBe(false);
+  });
 });

@@ -157,6 +157,20 @@ UCell uCell(vec2 p) {
   // úzké nároží a arkýř nesou jedno okno v patře (v běžném shaderu zůstávají prázdné)
   if (gWall * max(ground, step(${f1(MIN_PORTAL_WALL)}, len)) < 0.5) c.type = 0;
   if (c.type == 1) c.r.x = min(c.r.x, bay * 0.5 - 0.42);
+  if (vPassageFacade.y > 0.0 && c.type != 0) {
+    float centre = (bi + 0.5) * bay, street = gStep + gStepU * (centre - u);
+    float openingFloor = ground > 0.5 ? street : ${f1(FLOOR_H)} + (fl - 1.0) * fh;
+    if (c.type == 2 || c.type == 4) {
+      if (passageCutsOpening(vPassageFacade, centre, bay * 0.5, max(0.0, gStep))) c.type = 0;
+    } else {
+      float frame = c.type == 3 ? 0.13 : 0.0;
+      if (c.type == 1 && !gPanel && (gStyle > 0.5 || gHs.x > 0.12)) {
+        frame = min(0.15 + 0.03 * gHs.w + 0.06 * gRich, bay * 0.5 - c.r.x - 0.03);
+      }
+      if (passageCutsWindow(vPassageFacade, centre, c.r.x + frame, openingFloor + c.r.y - frame,
+        ground > 0.5 ? gStepU : 0.0)) c.type = 0;
+    }
+  }
   c.x = u - (bi + 0.5) * bay; c.bi = bi; c.fl = fl; c.ground = ground; c.bay = bay;
   return c;
 }

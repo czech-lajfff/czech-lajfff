@@ -27,13 +27,13 @@ export function quayApproach(main: DeckSeg, side: Pick<DeckSeg, 'ax' | 'az' | 'b
     };
     return [corner(side.hw + widen), corner(-side.hw)];
   };
-  // Koruna u z = 857,6 má přibližně 5,30 m. Dlažba tam dojde k líci kamene
-  // a poslední díl se zapustí pod korunu. Na říční straně přidáme šířku až za zábradlím.
-  const shoulder = wingRow(wing.length * 0.67, 5.29, 0.75);
+  // Koruna u z = 857,6 má přibližně 5,30 m. Konec se schová pod dlažbu koruny
+  // s malým přesahem, aby se trojúhelníky obou ploch v pohledu nescházely šikmo.
+  const shoulder = wingRow(wing.length * 0.67, 5.23, 0.75);
   // Rozšíření vyplní roh u paty parapetu i prohlubeň mezi náběhem a uliční dlažbou.
   const apron: Row = [
-    { x: -543.57, z: 859.32, y: 5.43, depth: 0.18 },
-    { x: -539.56, z: 858.38, y: ground(-539.56, 858.38) + 0.018, depth: 0.025 },
+    { x: -543.57, z: 859.32, y: 5.37, depth: 0.18 },
+    { x: -539.56, z: 858.38, y: ground(-539.56, 858.38) - 0.035, depth: 0.025 },
   ];
   const end = wingRow(wing.length);
   const triangles: Triangle[] = [];

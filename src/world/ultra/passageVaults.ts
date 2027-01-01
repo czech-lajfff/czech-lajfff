@@ -364,7 +364,7 @@ export function addPassages(m: Mesh, infos: readonly BuildingInfo[]): void {
   const plans = infos.flatMap((b) => b.passage ? [b.passage] : []);
   for (const b of infos) {
     const plan = b.passage;
-    if (!plan || !historical(b)) continue;
+    if (!plan || plan.plain || !historical(b)) continue;
     for (const floor of plan.floors) {
       const v = planVault(floor, plan.walls, (x, z) => plans.some((p) => inPassage(p, x, z)));
       if (!v || v.rows.some((r) => Math.max(r.yl, r.yr) + 0.6 > b.top)) continue;

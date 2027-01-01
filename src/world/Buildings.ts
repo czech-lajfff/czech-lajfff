@@ -39,8 +39,9 @@ import { passageDayGLSL } from './passageDay';
 import { INDOOR_FLOOR, passageFloorGLSL } from './passageFloor';
 import { applySnow } from './surfaceWeather';
 import type { ArcadeSpan } from './arcades';
-import { HALL_STYLE, hallFacadeGLSL, MARKET_HALL_PROFILE_CODE, marketHallProfileGLSL, OFFICE_STYLE, officeParterGLSL, PANEL_STYLE, BAY_W, BAY_ROUND, FLOOR_H, GABLE_STYLE, MIN_WINDOW_WALL, STREET_FLAG, STYLE_FLAG, PARTER_H, parterAxisGLSL, shopOpeningsGLSL, residentialOpeningsGLSL, type FacadeFirePlan } from './facade';
-import { PASSAGE_FIXTURE, PASSAGE_PLASTER, passageGLSL, PORTAL_SIDE, portalStoneGLSL, SURVEYED_WALL } from './passageShape';
+import { HALL_STYLE, hallFacadeGLSL, MARKET_HALL_PROFILE_CODE, marketHallProfileGLSL, OFFICE_STYLE, officeParterGLSL, PANEL_STYLE, BAY_W, BAY_ROUND, FLOOR_H, GABLE_STYLE, MIN_WINDOW_WALL, WINDOW, STREET_FLAG, STYLE_FLAG, PARTER_H, parterAxisGLSL, shopOpeningsGLSL, residentialOpeningsGLSL, type FacadeFirePlan } from './facade';
+import { PASSAGE_FIXTURE, PASSAGE_PLASTER, passageGLSL, passageOpeningGLSL, PORTAL_SIDE, portalStoneGLSL, SURVEYED_WALL } from './passageShape';
+import { attachPassageCuts, passageCutTable } from './passageCutTable';
 import { windowReliefGLSL } from './windowRelief';
 import { LOD_EAVE_BIAS, LOD_PALACE, LOD_PANE_HALF, LOD_ROW_HEIGHT, LOD_ROW_OFFSET } from './iprEavesWindows';
 import type { FacadeKit } from './ultra/ultraFacades';
@@ -89,14 +90,18 @@ const modernFacadeGLSL = `
     if (style > ${f1(OFFICE_STYLE - 0.5)}) {
       // Teplý obklad z OSM (na Rohanském nábřeží terakota) má širší pilíř a parapet.
       float clad = smoothstep(0.03, 0.12, diffuseColor.r - diffuseColor.b);
-      pane = step(0.52 + 0.55 * clad, cy) * step(cy, 3.08 - 0.32 * clad) * step(cx, 0.5 * bay - 0.19 * clad) * wall;
+      float sill = 0.52 + 0.55 * clad, halfW = 0.5 * bay - 0.19 * clad;
+      pane = step(sill, cy) * step(cy, 3.08 - 0.32 * clad) * step(cx, halfW) * wall;
+      if (passageCutsWindow(vPassageFacade, passageAxis, halfW, upperLevel + sill * upperScale, 0.0)) pane = 0.0;
       float mullion = max(step(bay * 0.5 - 0.055, cx), step(cx, 0.03)) * broad;
       glass = pane * (1.0 - mullion);
       diffuseColor.rgb = mix(diffuseColor.rgb * (0.72 - 0.24 * pane), vec3(0.09, 0.15, 0.19), glass);
       diffuseColor.rgb *= 1.0 - 0.35 * seam;
     } else {
       float loggia = (1.0 - step(1.0, mod(bi, 4.0))) * step(15.0, len);
-      pane = step(cx, mix(0.91, bay * 0.45, loggia)) * step(mix(0.93, 1.12, loggia), cy) * step(cy, 2.85) * wall;
+      float sill = mix(0.93, 1.12, loggia), halfW = mix(0.91, bay * 0.45, loggia);
+      pane = step(cx, halfW) * step(sill, cy) * step(cy, 2.85) * wall;
+      if (passageCutsWindow(vPassageFacade, passageAxis, halfW, upperLevel + sill * upperScale, 0.0)) pane = 0.0;
       float sash = max(step(cx, 0.04), step(2.78, cy)) * fine;
       glass = pane * (1.0 - sash);
       diffuseColor.rgb *= 1.0 - 0.28 * seam;
@@ -190,6 +195,7 @@ const shutterGLSL = nightOnly(`
 
 function makeMaterial(nightUniform: { value: number }, litUniform: { value: THREE.Vector2 }, fire: FireFacadeUniforms, rooms: { value: number }, dining: { value: number }, ultra?: { kit: FacadeKit; wet: { value: number }; shopNow: { value: THREE.Vector2 } }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 });
+  Object.assign(mat, { defaultAttributeValues: { aPassageFacade: [0, 0] } });
   const atlas = surfaceAtlasTexture();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform;
@@ -198,6 +204,7 @@ function makeMaterial(nightUniform: { value: number }, litUniform: { value: THRE
     sh.uniforms.uRoomsOpen = rooms;
     sh.uniforms.uDiningOpen = dining;
     sh.uniforms.uSurfaceAtlas = { value: atlas };
+    sh.uniforms.uPassageCuts = { value: passageCutTable };
     Object.assign(sh.uniforms, shopShutterUniforms);
     sh.uniforms.uFireWindows = fire.windows;
     sh.uniforms.uFireNormal = fire.normal;
@@ -205,13 +212,14 @@ function makeMaterial(nightUniform: { value: number }, litUniform: { value: THRE
     sh.uniforms.uFireActive = fire.active;
     sh.uniforms.uFireSoot = fire.soot;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aFac; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat out highp uint vShopPlan;' + nightOnly('varying vec3 vHackWorld; varying float vLampHeight;'))
+      .replace('#include <common>', '#include <common>\nattribute vec4 aFac; attribute vec2 aPassageFacade; flat out vec2 vPassageFacade; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat out highp uint vShopPlan;' + nightOnly('varying vec3 vHackWorld; varying float vLampHeight;'))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + roofSnowVertex)
       // osy oken na délku průčelí a patra na výšku po okap (world/facade.ts): celá okna na nároží i pod střechou.
       // Na stěně jsou konstantní, proto se počítají ve vrcholech. vWal = (rozteč os, výška patra, okap, styl).
       // Bez aFac.w (okolí města, atribut se 3 složkami) je w = 1: patra po FLOOR_H bez štuku
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vFireWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
+vPassageFacade = aPassageFacade;
 float streetCode = 0.0, facadeCode = aFac.w;
 bool surveyedWall = aFac.xy == vec2(${f1(PASSAGE_PLASTER[0])}, ${f1(PASSAGE_PLASTER[1])}) && aFac.z == 0.0
   && facadeCode >= ${f1(SURVEYED_WALL.plinth - SURVEYED_WALL.below)} && facadeCode <= ${f1(SURVEYED_WALL.plaster)};
@@ -259,7 +267,8 @@ hackWorld = instanceMatrix * hackWorld;
 vHackWorld = (modelMatrix * hackWorld).xyz;`));
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform highp int uRoomsOpen, uDiningOpen; uniform vec4 uShopShutterLine; uniform float uShopShutterOn; uniform float uShopShutterDrop; uniform float uNight; uniform float uPaneRough; uniform vec2 uLit; uniform vec4 uFireWindows[4]; uniform vec2 uFireNormal; uniform vec4 uFireBounds; uniform float uFireActive; uniform float uFireSoot; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat in highp uint vShopPlan;
+uniform highp int uRoomsOpen, uDiningOpen; uniform vec4 uShopShutterLine; uniform float uShopShutterOn; uniform float uShopShutterDrop; uniform float uNight; uniform float uPaneRough; uniform vec2 uLit; uniform vec4 uFireWindows[4]; uniform vec2 uFireNormal; uniform vec4 uFireBounds; uniform float uFireActive; uniform float uFireSoot; varying vec4 vFac; varying vec4 vWal; varying vec2 vFireWorldXZ; varying float vRoofRise; flat in highp uint vShopPlan; flat in vec2 vPassageFacade;
+${passageOpeningGLSL}
 ${nightOnly('varying vec3 vHackWorld; varying float vLampHeight;')}
 ${surfaceAtlasGlsl}
 float bh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
@@ -406,7 +415,14 @@ ${ORDINARY_WALLS}
   } else {
     ${parterAxisGLSL}
   }
-  // Nové pláště používají stejné osy i atributy jako parter. V přízemí ponechat dveře a výlohy.
+  float passageAxis = (bi + 0.5) * bay;
+  float groundLevel = vFac.w + slope * (passageAxis - u);
+  float upperLevel = ${f1(FLOOR_H)} + (fl - 1.0) * fh;
+  float upperScale = min(fh, 3.9) / ${f1(FLOOR_H)};
+  bool clippedDoor = ground > 0.5 && isDoor > 0.5 &&
+    passageCutsOpening(vPassageFacade, passageAxis, bay * 0.5, max(0.0, vFac.w));
+  bool clippedUpperWindow = ground < 0.5 && passageCutsWindow(vPassageFacade, passageAxis, 0.74,
+    upperLevel + (0.70 + lift) * upperScale, 0.0);
   if (style > ${f1(HALL_STYLE - 0.5)} && !planned && gable < 0.5) {
     ${hallFacadeGLSL}
     ${nightOnly('lit = glass * step(1.0 - uLit.x, bh(vec3(bi, 0.0, len))) * 0.48;')}
@@ -420,13 +436,21 @@ ${ORDINARY_WALLS}
     } else {
       style = style > ${f1(PANEL_STYLE - 0.5)} ? 0.0 : style;
       if (residentialPlan || (planned && shopFull > 0.5 && section == ${SHOP_HOME}u)) {
-        ${residentialOpeningsGLSL}
+        if (!clippedDoor && (isDoor > 0.5 || !passageCutsWindow(vPassageFacade, passageAxis,
+          ${f1(WINDOW.trimHalf)}, groundLevel + ${f1(WINDOW.trimSill)}, slope))) {
+          ${residentialOpeningsGLSL}
+        }
       } else if (planned && shop > 0.5) {
-        ${shopOpeningsGLSL}
+        if (!clippedDoor) {
+          ${shopOpeningsGLSL}
+        }
       } else if (planned) {
         // Zakryté pole je vyhrazené průchodu nebo podloubí: žádný portál ani výloha.
       } else if (ground > 0.5) {
-        ${residentialOpeningsGLSL}
+        if (!clippedDoor && (isDoor > 0.5 || !passageCutsWindow(vPassageFacade, passageAxis,
+          ${f1(WINDOW.trimHalf)}, groundLevel + ${f1(WINDOW.trimSill)}, slope))) {
+          ${residentialOpeningsGLSL}
+        }
       } else {
         // patra: okno 1,18 × 1,9 m (kastlové okno: bílý rám, střední sloupek, příčník a příčle dolních křídel),
         // kolem světlá šambrána a parapet (fotografie Mostecké a Na Kampě, Wikimedia Commons)
@@ -442,6 +466,9 @@ ${ORDINARY_WALLS}
           float ledge = step(cx, min(0.88, 0.45 * bay));
           sill = ledge * step(0.60, low) * step(low, 0.77);
           joint = ledge * step(0.48, low) * step(low, 0.60);
+        }
+        if (clippedUpperWindow) {
+          isWin = 0.0; band = 0.0; sill = 0.0; joint = 0.0;
         }
         surround = max(band, sill) * (1.0 - isWin) * wall * upper * mix(0.35, 1.0, fine);
       }
@@ -483,7 +510,7 @@ ${ORDINARY_WALLS}
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.2, 0.13) * (1.0 - 0.35 * leaf) + 0.05 * r, door);
       ${shutterGLSL}
     } else {
-      if (style > 0.5 && style < 3.5 && broad > 0.0 && ground < 0.5 && wall * upper > 0.5) {
+      if (!clippedUpperWindow && style > 0.5 && style < 3.5 && broad > 0.0 && ground < 0.5 && wall * upper > 0.5) {
         ${windowReliefGLSL}
         // lizény mezi osami
         if (style > 2.5) stucco = max(stucco, step(bay * 0.5 - 0.17, cx) * 0.8);
@@ -797,6 +824,7 @@ export function geometryFromArrays(g: GeoArrays, extraName: string | null = 'aFa
   geo.setAttribute('normal', new THREE.BufferAttribute(normal ?? g.normal, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(g.color, 3, true));
   if (extraName) geo.setAttribute(extraName, new THREE.BufferAttribute(g.extra, 4));
+  if (g.passageFacade) attachPassageCuts(geo, g.passageFacade.ranges, g.passageFacade.cuts);
   if (g.houses) geo.userData.houses = g.houses;
   if (g.steps) geo.userData.steps = g.steps;
   geo.setIndex(new THREE.BufferAttribute(g.index, 1));
@@ -1062,6 +1090,7 @@ export class Buildings {
       const mat = base.clone();
       mat.onBeforeCompile = base.onBeforeCompile;
       mat.customProgramCacheKey = base.customProgramCacheKey;
+      Object.assign(mat, { defaultAttributeValues: { aPassageFacade: [0, 0] } });
       withNightVariant(mat);
       withHeadlights(mat);
       withDoor(mat);

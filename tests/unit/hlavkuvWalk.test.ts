@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import { Raycaster, Vector3 } from 'three';
 import { layoutLamps } from '../../src/city/lampLayout';
 import { Polyline } from '../../src/core/util';
+import { decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
+import { unpackIprFile } from '../../src/data/iprPack.mjs';
 import { EDGE } from '../../src/data/roadCodec.mjs';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { Player } from '../../src/player/Player';
@@ -14,6 +16,7 @@ import { laneOffset, lanesPerDirection } from '../../src/roads/trafficLogic';
 import { RoadIndex } from '../../src/roads/workerRoads';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
+import { prepareHlavkuvSurvey, type HlavkuvSurvey } from '../../src/world/hlavkuvProfile';
 import { banksOf, raisedOf } from '../../src/world/raisedRoads';
 import { RiverMask } from '../../src/world/river';
 import { fitStartTerrain } from '../../src/world/startTerrain';
@@ -21,15 +24,16 @@ import { levelStreetGround } from '../../src/world/streetLevels';
 import { Terrain } from '../../src/world/Terrain';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 import { readRiver } from '../../tools/lib/river-files.mjs';
+import { walker } from '../lib/bridgeWalk';
 import { pedRig, quietRoads } from './support/pedRig';
 
-function loadVltavska() {
+function loadVltavska(survey: HlavkuvSurvey | null = null) {
   const read = (file: string) => readFileSync('public/data/' + file);
   const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base);
   levelStreetGround(grid);
   const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-  const collision = new Collision(terrain, new Bridges(base, terrain));
+  const collision = new Collision(terrain, new Bridges(base, terrain, survey));
   const data = readRoads(), graph = new RoadGraph(data), signals = prepareSignals(data);
   const tile = decodeTile(read('world/t_2_-3.bin')), geo = new RoadIndex(data).build(tile, grid);
   collision.setBanks('2,-3', banksOf(geo));
@@ -42,6 +46,33 @@ function loadVltavska() {
 }
 
 const { terrain, collision, graph, data, tile, geo, crossings, crossing } = loadVltavska();
+
+it('pěšina 33773002 projde pod severním koncem v obou směrech s IPR i s náhradou', () => {
+  const part = (tz: number) => {
+    const bytes = readFileSync(`public/data/ipr-3d/t_2_${tz}.bin`);
+    return decodeIprTile(unpackIprFile(new Uint8Array(bytes).buffer), 2, tz);
+  };
+  const south = part(-2), north = part(-3);
+  const survey = prepareHlavkuvSurvey(south.get(21)!, [...south.get(22)!, ...north.get(22)!]);
+  expect(survey).not.toBeNull();
+  const measured = loadVltavska(survey).collision;
+  const path = new Polyline(Array.from(tile.roads.find(r => r.id === 33773002)!.p));
+  for (const support of [collision, measured]) for (const dir of [-1, 1]) {
+    const player = walker(support);
+    const from = dir === 1 ? 17 : 57, to = dir === 1 ? 57 : 17;
+    const [x, z, h] = path.sample(from);
+    player.spawn(x, z, h, support.streetAt(x, z).y);
+    const [endX, endZ] = path.sample(to);
+    for (let step = 0; step < 440 && Math.hypot(player.pos.x - endX, player.pos.z - endZ) > 0.18; step++) {
+      const along = path.project(player.pos.x, player.pos.z).s;
+      const [tx, tz] = path.sample(along + dir * 0.5);
+      player.update(0.05, Math.atan2(tx - player.pos.x, tz - player.pos.z));
+      expect(player.swimming).toBe(false);
+      expect(player.pos.y).toBeLessThan(2);
+    }
+    expect(Math.hypot(player.pos.x - endX, player.pos.z - endZ)).toBeLessThan(0.25);
+  }
+});
 
 it('okraj nájezdu 28159873 nevyčnívá nad sestup pěšiny 628811876 k přechodu', () => {
   const way = tile.roads.find(r => r.id === 628811876)!;

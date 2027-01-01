@@ -352,14 +352,18 @@ function lengths(pts: readonly number[]): number[] {
  * Trasa tam nevede (`tests/unit/pedBeneseSteps.test.ts`).
  */
 const SIDE_STEPS: readonly { id: number; side: 1 | -1 | 0; inside: (x: number, z: number) => boolean }[] = [
+  // přes chodník nábřeží vede hrb dlažby nábřeží vysoký až 7 m: chodec by po něm lezl nebo z něj spadl
+  { id: 141493852, side: 0, inside: (x) => x > 290 && x < 334 },
   { id: 904256663, side: 1, inside: () => true },
   { id: 4086164, side: 1, inside: () => true },
   { id: 905438641, side: 1, inside: () => true },
   { id: 22897804, side: 1, inside: (x) => x > 345 && x < 361 },
+  // jižní chodník vede po hraně zdi nad nábřežím: chodec z něj padal o 3,5 m
+  { id: 1215035748, side: 1, inside: () => true },
   { id: 856871032, side: 0, inside: (x) => x > 296 && x < 301 },
   { id: 115721672, side: 1, inside: (x, z) => x > -412.5 && x < -404.3 && z > -698 && z < -685 },
   // chodníky u Čechova mostu a nad Štefánikovým mostem vedou místy přes schod povrchu o 0,6 až 3 m: trasa se tam přeruší
-  ...([[28159126, 1, -488, -631.6], [28159126, 1, -459.2, -638.3], [28159126, 1, -366.6, -683], [28159126, -1, -418.5, -670.5], [4086162, 1, 343, -881.4]] as const)
+  ...([[28159126, 1, -488, -631.6], [28159126, 1, -459.2, -638.3], [28159126, 1, -366.6, -683], [28159126, -1, -418.5, -670.5], [4086162, 1, 343, -881.4], [4086163, 1, 194.8, -831.2], [1330732406, 1, 229.4, -845.1], [4086163, 1, 233, -853.8], [1330732406, -1, 232.8, -854.8], [52953332, 1, 175.7, -820.8]] as const)
     .map(([id, side, cx, cz]) => ({ id, side, inside: (x: number, z: number) => Math.hypot(x - cx, z - cz) < 1.5 })),
 ];
 /** nejvyšší rychlost úkroku od uzavírky (m/s) */
@@ -918,14 +922,25 @@ export class Pedestrians {
       const way = this.direction(path, Math.max(0, Math.min(path.len, s + dir * ahead)), at), l = Math.hypot(way.x, way.z) || 1;
       const x = at.x - way.z * dir / l * lat, z = at.z + way.x * dir / l * lat;
       const step = this.groundY(path, x, z) - this.groundY(path, at.x, at.z);
-      up = step > STEP_UP || step < -STEP_DOWN;
+      up = step < -STEP_DOWN || (step > STEP_UP && !path.bridge);
     }
     ped.laneKept = { path, s, dir, lat, up };
     return up;
   }
 
-  /** Leží bod `x, z` o schod vyš nebo níž, než kde chodec teď stojí? Úhyb stranou tam nesmí (hrana zdi nebo desky). */
+  /**
+   * Leží bod `x, z` o schod vyš nebo níž, než kde chodec teď stojí? Úhyb stranou tam nesmí (hrana zdi nebo desky).
+   * Patro se čte jako při chůzi (`sameFloor`): na schodech nebo desce nad jinou zemí rozhoduje, kam sahá ten povrch. Kdo pod
+   * sebou žádný povrch svého patra nemá (ostrůvek terénu), porovnává zem pod sebou a v cíli.
+   */
   private overEdge(ped: Ped, x: number, z: number): boolean {
+    const floor = (px: number, pz: number, ref: number): number => {
+      const y = this.groundY(ped.path, px, pz);
+      return ped.path.bridge || Math.abs(y - ref) <= EDGE_STEP ? y : this.ctx.collision.feetAt(px, pz, ref + 0.5);
+    };
+    // Držená výška jen vybírá patro; hrana se měří od povrchu naměřeného pod chodcem.
+    const here = floor(ped.x, ped.z, ped.y);
+    if (Math.abs(here - ped.y) <= EDGE_STEP) return Math.abs(floor(x, z, here) - here) > EDGE_STEP;
     return Math.abs(this.groundY(ped.path, x, z) - this.groundY(ped.path, ped.x, ped.z)) > EDGE_STEP;
   }
 
@@ -1567,14 +1582,19 @@ export class Pedestrians {
       const umbrellas = partyUmbrellas(party.map((q) => q.kind), this.rnd, ultraPeople(), (i) => (masks[i] ?? occasion) !== 'mikulas' && !runner,
         (i) => generatePerson(party[i].seed, this.dress!).height >= BIG_CHILD);
       const spots = [];
-      let inView = false;
+      // zástup po ose: na mostě, kde by některé místo leželo za hranou desky
+      let inView = false, file = false;
       for (let i = 0; i < party.length; i++) {
         const slot = this.slotIn(i, party, path, false, this.childInside(path, walkingDirection, party));
-        const at = Math.max(0, Math.min(path.len, s - walkingDirection * slot.back));
+        const along = s - walkingDirection * (file ? i * 0.95 : slot.back);
+        // na konci trasy by se členové zástupu slili do jednoho místa
+        if (file && (along < 0 || along > path.len)) break;
+        const at = Math.max(0, Math.min(path.len, along));
         const from = this.sample(path, at), length = Math.hypot(from.bx - from.ax, from.bz - from.az) || 1;
         const tx = ((from.bx - from.ax) * walkingDirection) / length, tz = ((from.bz - from.az) * walkingDirection) / length;
-        const lat = !alone ? slot.lat : path.wide ? this.walkingLat(path, seed, at, from, -tz, tx) : 0;
+        const lat = file ? 0 : !alone ? slot.lat : path.wide ? this.walkingLat(path, seed, at, from, -tz, tx) : 0;
         const x = from.x - tz * lat, z = from.z + tx * lat, y = this.groundY(path, x, z);
+        if (path.bridge && lat && y - this.groundY(path, from.x, from.z) < -STEP_DOWN) { file = true; spots.length = 0; i = -1; continue; }
         // Krajní člen může být mimo ochrannou kouli kolem osy cesty.
         if (approach && !arriving && (!hidden(x, y, z) || (focus && approach.band({ x, z }) !== approachBand))) { inView = true; break; }
         if (focus && !approach && !supplying && !visitorSection(x, z)) break;
@@ -1599,7 +1619,7 @@ export class Pedestrians {
         const ped: Ped = {
           id: ++this.pedSerial, worn: wornFor(this.dress!), origin, available: false, kind: person.kind,
           brawlEligible: adult && !family, assertive: adult && assertiveTemperament(person.seed), defensiveFightUsed: false,
-          dog, coping: undefined, laneKept: undefined, narrow: undefined,
+          dog, coping: file ? this.now + 1.5 : undefined, laneKept: undefined, narrow: file ? this.now + 1.5 : undefined,
           path, s: at, dir: walkingDirection, speed: runner ? 2.8 + this.rnd() * 0.6 : walkSpeed,
           ...(runner ? { runner: true, walkSpeed } : {}), x, z, y, lat, side: 0, pause: 0,
           umbrella,
@@ -1932,7 +1952,8 @@ export class Pedestrians {
       // Stopa vedle chodníku by vedla po koruně zídky nebo ve svahu: jde se po trase, ve skupině v zástupu. Posuzuje se
       // běžné místo ve skupině, ne už zúžené, jinak by se zástup při každém obnovení na snímek rozpadl.
       const camera = this.ctx.camera.position;
-      if (path.side && !path.bridge && keep === own && (ped.x - camera.x) ** 2 + (ped.z - camera.z) ** 2 < LANE_NEAR ** 2) {
+      // Na mostě vede stopa vedle osy u kraje i za hranu desky: tam se hlídá pokles i daleko od kamery.
+      if ((path.bridge || (path.side && (ped.x - camera.x) ** 2 + (ped.z - camera.z) ** 2 < LANE_NEAR ** 2)) && keep === own) {
         const usual = group ? this.slotIn(group.members.indexOf(ped), group.members, path, standing, this.childInside(path, ped.dir, group.members)).lat : keep;
         if (this.raisedLane(ped, usual)) for (const p of group?.members ?? [ped]) p.narrow = p.coping = this.now + 1.5;
       }

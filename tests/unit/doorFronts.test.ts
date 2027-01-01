@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { decodeTile } from '../../src/data/worldCodec.mjs';
 import { describe, expect, it } from 'vitest';
 import { doorsOfBuilding, drawnDoors, nearestDrawnDoor, packDrawnDoors } from '../../src/world/doorFronts';
 import { buildingGrid, type PlacedBuilding } from '../../src/world/buildingGeometry';
@@ -13,6 +15,15 @@ describe('nakreslené dveře', () => {
       const x = d.x + d.nx * .5, z = d.z + d.nz * .5;
       expect(x > 0 && x < 15 && z > 0 && z < 12).toBe(false);
     }
+  });
+
+  it('dům u Saských schodů vynechá dveře v rameni a zachová dveře na ostatních stěnách', () => {
+    const tile = decodeTile(readFileSync('public/data/world/t_-3_0.bin'));
+    const rec = tile.buildings.find(b => b.id === 27799468)!;
+    const original = drawnDoors(house({ rec: { ...rec, id: 7 } }));
+    const doorAtStair = original.find(d => d.nx > 0.99 && d.z > 40 && d.z < 47)!;
+    expect(doorAtStair).toBeDefined();
+    expect(drawnDoors(house({ rec }))).toEqual(original.filter(d => d !== doorAtStair));
   });
 
   it('podloubí má dveře v zadní stěně, ne nad oblouky', () => {

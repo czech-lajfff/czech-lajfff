@@ -105,4 +105,13 @@ describe('barva materiálu z OSM (#209)', () => {
       expect(buildingStyle({ ...rec, c: 'yellow' }).facade).toBe(facade('yellow'));
     }
   });
+  it('použije krémovou omítku domu U Anděla na kohoutě ve dvou LOD', () => {
+    const tile = decodeTile(readFileSync(new URL(`../../public/data/world/${tileFile(-1, 0)}`, import.meta.url)));
+    const lod = decodeLod(readFileSync(new URL('../../public/data/world/lod.bin', import.meta.url)));
+    const rec = tile.buildings.find(b => b.id === 2318344)!;
+    const block = lod.tiles.find(t => t.tx === -1 && t.tz === 0)!.buildings.find(b => b.id === rec.id)!;
+    expect(buildingStyle(rec).facade).toBe('#dfd2b9');
+    expect(buildingStyle(block).facade).toBe('#dfd2b9');
+    expect(buildingStyle({ ...rec, c: 'yellow' }).facade).toBe(facade('yellow'));
+  });
 });

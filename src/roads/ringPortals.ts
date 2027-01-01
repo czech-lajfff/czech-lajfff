@@ -157,7 +157,7 @@ export const MALOVANKA_SLABS = [
 export const MALOVANKA_MERGED = 867873149;
 /** Cesty, které v OSM nejsou mostem, na Malovance ale celé nebo zčásti leží na desce. */
 const MALOVANKA_ON_SLAB = new Set([8069390, 868041059, 913425027, 902428642, 902428644, 902678822, 30029793, 30029795, 867873144, 867873150, 867873157, 867873158, 867873162, 1435930068, 1489075865,
-  132375789, 261084124, 902679299, 1359848309, 1359848311, 1359848312, 1359848313, 1416949441, 1416949442]);
+  132375789, 261084124, 902679299, 566457575, 902678824, 1359848309, 1359848311, 1359848312, 1359848313, 1416949441, 1416949442]);
 /** Leží bod na desce u okruhu na Malovance? Výška tam patří desce, terén je o několik metrů níž. */
 export function onMalovankaSlab(x: number, z: number): boolean {
   if (onMalovankaPlate(x, z)) return true;

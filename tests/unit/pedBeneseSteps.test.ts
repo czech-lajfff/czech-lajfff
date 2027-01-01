@@ -43,3 +43,33 @@ it('u Štefánikova mostu nevede odhadnutý chodník přes portál tunelu ani na
   expect(ramp.length).toBeGreaterThan(0);
   for (const p of ramp) for (let i = 0; i < p.pts.length; i += 2) expect(p.pts[i] > 345 && p.pts[i] < 350, `x ${p.pts[i]}`).toBe(false);
 });
+
+it('po hraně zdi nad nábřežím u cesty 1215035748 chodník nevede, severní strana zůstává', () => {
+  const { inner } = pedRig(215, -842);
+  const self = inner as unknown as { addChunk(k: string, r: unknown, a: unknown[]): void; build(s: Source): Path[]; sources: { add(k: string, s: Source, ...b: number[]): void } };
+  const sources: Source[] = [], add = self.sources.add.bind(self.sources);
+  self.sources.add = (k, s, ...b) => { sources.push(s); add(k, s, ...b); };
+  self.addChunk('0,-2', decodeTile(readFileSync('public/data/world/t_0_-2.bin')).roads, []);
+  const paths = (side: number) => sources.filter((s) => s.road?.id === 1215035748).flatMap((s) => self.build(s)).filter((p) => p.side === side);
+  expect(sources.some((s) => s.road?.id === 1215035748)).toBe(true);
+  expect(paths(1)).toHaveLength(0);
+  expect(paths(-1).length).toBeGreaterThan(0);
+});
+
+it('ani ostatní odhadnuté chodníky u téže zdi nevedou přes její hranu', () => {
+  const { inner } = pedRig(205, -840);
+  const self = inner as unknown as { addChunk(k: string, r: unknown, a: unknown[]): void; build(s: Source): Path[]; sources: { add(k: string, s: Source, ...b: number[]): void } };
+  const sources: Source[] = [], add = self.sources.add.bind(self.sources);
+  self.sources.add = (k, s, ...b) => { sources.push(s); add(k, s, ...b); };
+  self.addChunk('0,-2', decodeTile(readFileSync('public/data/world/t_0_-2.bin')).roads, []);
+  for (const [id, side, cx, cz] of [[4086163, 1, 194.8, -831.2], [4086163, 1, 233, -853.8], [1330732406, 1, 229.4, -845.1], [1330732406, -1, 232.8, -854.8], [52953332, 1, 175.7, -820.8]]) {
+    const paths = sources.filter((s) => s.road?.id === id).flatMap((s) => self.build(s)).filter((p) => p.side === side);
+    expect(sources.some((s) => s.road?.id === id), String(id)).toBe(true);
+    // trasa se tam přeruší: žádná úsečka nevede do 1 m od hrany
+    for (const p of paths) for (let i = 0; i + 3 < p.pts.length; i += 2) {
+      const [ax, az, bx, bz] = [p.pts[i], p.pts[i + 1], p.pts[i + 2], p.pts[i + 3]], dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / (dx * dx + dz * dz || 1)));
+      expect(Math.hypot(cx - ax - t * dx, cz - az - t * dz), `${id} u ${cx}; ${cz}`).toBeGreaterThan(1);
+    }
+  }
+});

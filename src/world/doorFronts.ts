@@ -4,13 +4,14 @@ import { ringArea } from '../core/util';
 import { arcadeOpenings } from './arcades';
 import { buildingStyle, isCornerProfile, type PlacedBuilding } from './buildingGeometry';
 import { districtBandProfile } from './districtFacadeProfiles';
-import { cladStyle, HALL_STYLE, iprPlainFacade, lowFacadeShell, MIN_PORTAL_WALL, MIN_STUCCO_WALL, parterOpenings, wallRuns } from './facade';
+import { bayCount, cladStyle, HALL_STYLE, iprPlainFacade, lowFacadeShell, MIN_PORTAL_WALL, MIN_STUCCO_WALL, parterOpenings, wallRuns } from './facade';
 import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
 import { modernFacadeProfile } from './modernFacadeProfile';
-import { SHOP_PACK_MIN, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
+import { SHOP_MAX_BAYS, SHOP_PACK_MIN, saskaStairFront, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
 import { surveyedDoorAxes, surveyedFacade } from './surveyedFacade';
 import { roofWingFronts } from './roofWingFronts';
 import { splitWingEdge } from './roofWings';
+import { cutsFacadeOpening, passageFacadeCuts } from './passageShape';
 
 /** Střed dveří nakreslených na fasádě: bod na stěně a normála ven z domu. */
 export interface DrawnDoor { x: number; z: number; nx: number; nz: number }
@@ -35,6 +36,8 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
   const arc = arcades.length ? arcadeOpenings(p, arcades).spans : undefined;
   const fronts = roofWingFronts(rec, runs) ?? (b.shopPoints
     ? shopFrontsForRing(p, runs, b.shopPoints, arcades, b.coveredPassages ?? [], b.shopFullRuns, b.passage?.opens[0]) : undefined);
+  const facadeCuts = b.passage && b.streetHeight
+    ? passageFacadeCuts(p, b.passage.opens[0], runs.start, b.streetHeight, b.base) : undefined;
   const style = buildingStyle(rec), hall = cladStyle(rec, style.kind, style.roofShape, style.area) === HALL_STYLE;
   const edgeOf = (i: number) => {
     const j = (i + 1) % n, ax = p[i * 2], az = p[i * 2 + 1], dx = p[j * 2] - ax, dz = p[j * 2 + 1] - az, len = Math.hypot(dx, dz) || 1;
@@ -66,9 +69,14 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
         continue;
       }
     }
-    for (const centre of doorCentres(fronts?.walls.get(i), runLen, !!b.shopEdges?.has(i) && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL)) {
+    const packed = saskaStairFront(rec.id, i, runLen) ?? fronts?.walls.get(i);
+    const bays = bayCount(runLen);
+    const radius = runLen / (packed !== undefined && packed >= SHOP_PACK_MIN ? Math.min(SHOP_MAX_BAYS, bays) : bays) / 2;
+    const cuts = facadeCuts?.(i);
+    for (const centre of doorCentres(packed, runLen, !!b.shopEdges?.has(i) && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL)) {
       const u = centre - runs.start[i];
       // nad podloubím a průchodem fasáda v přízemí není
+      if (cuts && cutsFacadeOpening(cuts, centre, radius, 0)) continue;
       if (u > 0.3 && u < len - 0.3 && !open.some(([a, z]) => u > a && u < z)) out.push(at(u));
     }
   }

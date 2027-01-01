@@ -74,7 +74,7 @@ import { ROOF_TONES, type RoofColour } from '../data/roofColoursFile.mjs';
 import { hash01, pointInRing, ringArea } from '../core/util';
 import { VITUS_STONE, vitusMasonry, CHURCH_NAMES, CHURCH_SOLID_WALL_FLAG, isBaroqueChurch, isChurchBuilding, isHiddenBuilding, stoneWalls, TOWER_FLAG, TOWER_PITCH } from './landmarkRules';
 import { isArcade } from './passageRoad';
-import { ARCADE_CEILING, PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, PASSAGE_FIXTURE, wallPieces, type PassagePlan } from './passageShape';
+import { ARCADE_CEILING, PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, PASSAGE_FIXTURE, wallPieces, passageFacadeCuts, type PassageFacadeCut, type PassagePlan } from './passageShape';
 import { windowHeadProfile } from './windowRelief';
 import { ARCADE_H, ARCADE_SINK, ARCADE_T, ARCADE_WINDOW_HALF, arcadeBayBounds, arcadeBays, arcadeFloorAt, arcadeOpenings, arcadeRearCuts, arcadeSink, arcadeWindowCut, arcadeWindowLeft, arcadesForBuildings, backRange, fitBuildingArcades, linkBacks, linkTop, type ArcadeEnds, type ArcadeLink, type ArcadeSpan } from './arcades';
 import { LIP, soffitInset, cornerInset, frontEaves, frontLevels, joinedEave, hasCorniceReturn, CORNICE_D, CORNICE_H, CORNICE_CAP, profiledEdges, facadeLevels, UPPER_START } from './iprFacadeLevels';
@@ -94,7 +94,7 @@ import { DORFLER, HERZOG, HERZOG_NEIGHBOUR, KOLOWRAT, KOLOWRAT_WING, TRZISTE, TR
 import { sharedPanels, shellEnd } from '../data/iprStable.mjs';
 import { hasIprFill, IprWallEdges } from './iprWallMesh';
 import { clippedIprRow, LOD_EAVE_BIAS, LOD_PALACE } from './iprEavesWindows';
-import { projectShopPoint, SHOP_MAX_BAYS, SHOP_PACK_MIN, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
+import { projectShopPoint, SHOP_MAX_BAYS, SHOP_PACK_MIN, saskaStairFront, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
 
 const ROOFS = ['#a35339', '#ae6041', '#974b36', '#b76848', '#894832', '#a05b40'];
 const FLAT_ROOF = '#6f6d6a';
@@ -143,6 +143,7 @@ export interface GeoArrays {
   color: Uint8Array;
   /** LOD0: (u, v, délka stěny, okap a styl); LOD1: (tx, tz, příznak slepé výplně IPR, 0). */
   extra: Float32Array;
+  passageFacade?: { ranges: Uint16Array; cuts: Float32Array };
   index: Uint32Array | Uint16Array;
   /** obalová koule [cx, cy, cz, r] */
   sphere: [number, number, number, number];
@@ -594,6 +595,8 @@ const CENTRE_FACADE_ROWS: ReadonlyMap<number, number> = new Map([
   [GOETHE_BANK, 5], // Na Struze 224/2, nad soklem
   [491284270, 4], [491284267, 4], [491284268, 4], [491284269, 4], // UPM, sokl a tři vysoké řady
   [MASARYK_6, 6], // Masarykovo nábřeží 2016/6
+  // Právnická fakulta: po zvýšení kóty rozložit původní řady do vyššího pláště.
+  [67239, 4], [497192163, 4], [497192164, 3],
 ]);
 /** Obdélníky [x0, z0, x1, z1], kde u téhož domu parter nemá okna ani portály: za modrým domkem na východní straně
  *  by nad jeho střechou vyčníval oblouk dveří. */
@@ -1400,12 +1403,14 @@ const HOUSE_COLOURS = new Map([
   [KAMENNY_BERANEK, '#e5e0d4'], [KOUNICKY, KOUNICKY_COLOUR], [BLACK_EAGLE, BLACK_EAGLE_COLOUR], [25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096'], [2318358, '#a5a1a1'],
 ]);
 
-// Části potvrzeného společného pláště používají jednu výchozí barvu v LOD0 i LOD1.
+// Doložený výchozí odstín domu nebo jeho částí je shodný v LOD0 i LOD1.
 // Členství je podle ID, protože vzdálené půdorysy nenesou jméno stavby.
 const SHARED_FACADE_COLOURS = new Map<number, string>();
 const SHARED_FACADES: readonly { parts: readonly number[]; colour: string }[] = [
   // Hlavní tělo UPM po obnově. Střed, boční křídla a oba rizality mají stejný světlý kámen.
   { parts: [491284270, 491284267, 491284268, 491284269], colour: '#d8ceb9' },
+  // Dům U Anděla na kohoutě, Karlova 145/25. Krémový odstín uliční omítky podle fotografie Ondřeje Kořínka na Commons.
+  { parts: [2318344], colour: '#dfd2b9' },
 ];
 for (const { parts, colour } of SHARED_FACADES)
   for (const id of parts) SHARED_FACADE_COLOURS.set(id, colour);
@@ -1462,6 +1467,19 @@ class Builder {
   /** Trojice XYZ pro horní trojúhelníky střech; vyplňuje se jen pro kolizní podklad. */
   readonly roofSupport: number[] = [];
   party?: PartyWalls;
+  passageLimits?: readonly [number, number];
+  private passageFacade?: Uint16Array;
+  private readonly passageCuts: number[] = [];
+  private readonly passageRuns = new WeakMap<readonly PassageFacadeCut[], readonly [number, number]>();
+  passageRun(cuts?: readonly PassageFacadeCut[]): readonly [number, number] | undefined {
+    if (!cuts?.length) return undefined;
+    const existing = this.passageRuns.get(cuts);
+    if (existing) return existing;
+    const range = [this.passageCuts.length / 4, cuts.length] as const;
+    for (const cut of cuts) this.passageCuts.push(cut.lo, cut.hi, cut.top0, cut.top1);
+    this.passageRuns.set(cuts, range);
+    return range;
+  }
   /** podoby portálů do dálky v těle domů a jejich vrcholy; jen u dlaždic, které kreslí i podobu zblízka */
   far?: { x: number; y: number; z: number; v0: number; v1: number }[];
   pos = new Float32Array(3072); nor = new Float32Array(3072); col = new Uint8Array(3072); ext = new Float32Array(4096);
@@ -1472,8 +1490,9 @@ class Builder {
   setColor(c: Color): void { this.r = Math.round(c.r * 255); this.g = Math.round(c.g * 255); this.b = Math.round(c.b * 255); }
   private grow(): void {
     const n = this.pos.length * 2;
-    const g = <T extends Float32Array | Uint8Array>(a: T, C: new (n: number) => T, size = n): T => { const o = new C(size); o.set(a); return o; };
+    const g = <T extends Float32Array | Uint8Array | Uint16Array>(a: T, C: new (n: number) => T, size = n): T => { const o = new C(size); o.set(a); return o; };
     this.pos = g(this.pos, Float32Array); this.nor = g(this.nor, Float32Array); this.col = g(this.col, Uint8Array); this.ext = g(this.ext, Float32Array, (n / 3) * 4);
+    if (this.passageFacade) this.passageFacade = g(this.passageFacade, Uint16Array, this.ext.length / 2);
   }
   /** další vrcholy patří domu `id` */
   house(id: number): void {
@@ -1490,6 +1509,10 @@ class Builder {
     this.col[o] = this.r; this.col[o + 1] = this.g; this.col[o + 2] = this.b;
     const q = this.v * 4;
     this.ext[q] = e0; this.ext[q + 1] = e1; this.ext[q + 2] = e2; this.ext[q + 3] = e3;
+    if (this.passageLimits) {
+      this.passageFacade ??= new Uint16Array(this.ext.length / 2);
+      this.passageFacade.set(this.passageLimits, q / 2);
+    } else this.passageFacade?.fill(0, q / 2, q / 2 + 2);
     return this.v++;
   }
   tri(a: number, b: number, c: number): void {
@@ -1507,12 +1530,17 @@ class Builder {
       const [a, b, c, d, e, f] = this.idx.subarray(i, i + 6);
       if (i + 3 < this.i && a === d && (f === b || e === c)) { faces.push(f === b ? [a, e, b, c] : [a, b, c, f]); i += 3; } else faces.push([a, b, c]);
     }
-    const polys = faces.map((face) => face.map(at));
+    const polys = faces.map(face => ({
+      vertices: face.map(at),
+      limits: this.passageFacade?.slice(face[0] * 2, face[0] * 2 + 2),
+    }));
     this.v = v0; this.i = i0;
-    for (const poly of polys) for (const p of splitFlooded(poly, cells, base)) {
+    for (const { vertices, limits } of polys) for (const p of splitFlooded(vertices, cells, base)) {
+      this.passageLimits = limits && (limits[0] || limits[1]) ? [limits[0], limits[1]] : undefined;
       const ids = p.map((c) => this.vert(c.x, c.y, c.z, nx, ny, nz, c.u, c.v, c.w, c.pack));
       for (let k = 2; k < ids.length; k++) this.tri(ids[0], ids[k - 1], ids[k]);
     }
+    this.passageLimits = undefined;
   }
   // Volná složka u šikmých střech nese výšku nad okapem.
   roofSnow(start: number, eave: number): void {
@@ -1577,6 +1605,7 @@ class Builder {
       ...(this.roofs.length ? { roofs: this.roofs } : {}),
       ...(this.houses.length ? { houses: this.houses } : {}),
       ...(this.steps.length ? { steps: this.steps } : {}),
+      ...(this.passageFacade ? { passageFacade: { ranges: this.passageFacade.slice(0, this.v * 2), cuts: Float32Array.from(this.passageCuts) } } : {}),
       position, normal: this.nor.slice(0, n), color: this.col.slice(0, n), extra: this.ext.slice(0, this.v * 4),
       index: caps?.packed ?? index,
       sphere: [cx, cy, cz, Math.sqrt(r2)],
@@ -2108,10 +2137,11 @@ function addMerlons(gb: Builder, p: ArrayLike<number>, h: number, height: Height
 
 /** Strop a boční stěny jsou součástí dávky domu; tmavší obklad a rozsvícená stropní svítidla. */
 function addPassage(gb: Builder, plan: PassagePlan, height: HeightFn, base: number, facade: Color): void {
+  const surface = plan.plain ? PLAIN : PASSAGE_PLASTER;
   gb.setColor(tmpG.copy(facade).multiplyScalar(0.61));
   for (const { a, b, ay, by } of plan.walls) {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const nx = (a[1] - b[1]) / l, nz = (b[0] - a[0]) / l, V = (p: ArrayLike<number>, y: number, top: number) => gb.vert(p[0], y, p[1], nx, 0, nz, ...PASSAGE_PLASTER, 0, PASSAGE_DEPTH + Math.max(0, top - y));
+    const nx = (a[1] - b[1]) / l, nz = (b[0] - a[0]) / l, V = (p: ArrayLike<number>, y: number, top: number) => gb.vert(p[0], y, p[1], nx, 0, nz, ...surface, 0, PASSAGE_DEPTH + Math.max(0, top - y));
     facingQuad(gb, V(a, base, ay), V(b, base, by), V(b, by, by), V(a, ay, ay), nx, 0, nz);
   }
   gb.setColor(tmpG.copy(facade).multiplyScalar(0.45));
@@ -2119,7 +2149,7 @@ function addPassage(gb: Builder, plan: PassagePlan, height: HeightFn, base: numb
     const [outer, ...holes] = rings.map((p) => Array.from({ length: p.length / 2 }, (_, i) => new Vector2(p[i * 2], p[i * 2 + 1])));
     const faces = triangulateBuildingShape(outer, holes);
     const pts = [outer, ...holes].flat();
-    const ii = pts.map(({ x, y: z }) => gb.vert(x, height(x, z) + PASSAGE_H, z, 0, -1, 0, ...PASSAGE_PLASTER, 0, PASSAGE_DEPTH));
+    const ii = pts.map(({ x, y: z }) => gb.vert(x, height(x, z) + PASSAGE_H, z, 0, -1, 0, ...surface, 0, PASSAGE_DEPTH));
     for (const [a, b, c] of faces) {
       const u = pts[b], v = pts[c], p = pts[a];
       if ((u.x - p.x) * (v.y - p.y) >= (u.y - p.y) * (v.x - p.x)) gb.tri(ii[a], ii[b], ii[c]);
@@ -2374,7 +2404,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
   const roofH = measured ? measured.ridge - measured.eave : fallbackRoofH;
   info.flatTop = !info.iprRoof && roofH === 0;
   const defaultEave = info.iprRoof?.eave ?? fallbackEave(info, roofH);
-  const documentedRows = rec.fixedTop && !info.iprRoof ? CENTRE_FACADE_ROWS.get(rec.id) : undefined;
+  const documentedRows = rec.fixedTop && !info.iprRoof ? CENTRE_FACADE_ROWS.get(rec.id) ?? rec.facadeRows : undefined;
   const streetSill = streetRise(info.top - rec.h - info.base) + UPPER_START;
   const kounickyGround = rec.id === KOUNICKY && rec.p.length === 40 && !info.iprRoof
     ? info.streetHeight?.((rec.p[24] + rec.p[26]) / 2, (rec.p[25] + rec.p[27]) / 2) ?? info.base + 1.3 : undefined;
@@ -2430,6 +2460,9 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
     const outward = ri === 0 ? ccw : !ccw; // díry mají normály dovnitř dvora
     // okna se rozpočítají na průčelí (úsek hran bez rohu), ne na obvod domu: žádné okno nepřeteče přes nároží
     const runs = church || vent ? null : wallRuns(r);
+    const facadeCuts = runs && info.passage && info.streetHeight
+      ? passageFacadeCuts(r, info.passage.opens[ri], runs.start, info.streetHeight, info.base)
+      : undefined;
     const ventLength = vent ? perimeter(r) : 0;
     const fronts = ri === 0 && runs ? roofWingFronts(rec, runs) ?? (info.shopPoints
       ? shopFrontsForRing(r, runs, info.shopPoints, arc ? info.arcades! : [], info.coveredPassages ?? [], info.shopFullRuns, info.passage?.opens[0]) : undefined) : undefined;
@@ -2502,7 +2535,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       const historical = ri === 0 && surveyedFacade(rec.id, ax, az, bx, bz);
       const datumY = trcka ? info.top - facadeRoofHeight(rec, st, hallRidge) : temple || lamb ? floorDatum : own ?? floorDatum;
       const pack = church ? 0 : packFacade(datumY - info.base, wallRunStyle(style, runLen, ri !== 0, i === info.orielEdge));
-      if (!profile && w > 0) w = fronts?.walls.get(i) ?? w;
+      if (!profile && w > 0) w = (ri === 0 ? saskaStairFront(rec.id, i, runLen) : undefined) ?? fronts?.walls.get(i) ?? w;
       if (plain(own)) w = 0;
       if (info.iprRoof && info.streetFront && !ri && !church && !profile && !historical && !rec.minH && style <= 3 &&
           w > 0 && len >= 5 && i !== info.iprRoof.internalEdge && info.freeEdges?.has(i)) {
@@ -2566,7 +2599,9 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           pieces.push(...split);
         }
       } else pieces.push([0, len, false]);
+      const facadeRange = gb.passageRun(facadeCuts?.(i));
       for (const [s0, s1, raised, from] of pieces) {
+        gb.passageLimits = facadeRange;
         if (s1 - s0 < 1e-3) continue;
         const f0 = s0 / len, f1 = s1 / len;
         const x0 = ax + (bx - ax) * f0, z0 = az + (bz - az) * f0, x1 = ax + (bx - ax) * f1, z1 = az + (bz - az) * f1;
@@ -2577,7 +2612,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         let h1 = passage ? passage(x1, z1) + PASSAGE_H : h0;
         if (h0 >= eave || h1 >= eave) continue;
         // Kamenné nadpraží a ostění: rám nezužuje skutečný otvor.
-        if (passage) {
+        if (passage && !info.passage?.plain) {
           const V = (x: number, y: number, z: number): P3 => [x + nx * 0.025, y, z + nz * 0.025];
           gb.setColor(tmpG.copy(facade).multiplyScalar(0.76));
           wallQuad(gb, V(x0, h0, z0), V(x1, h1, z1), V(x1, h1 + 0.24, z1), V(x0, h0 + 0.24, z0), nx, 0, nz, PASSAGE_PLASTER);
@@ -2935,6 +2970,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           if (outward) { gb.tri(a, c, b); gb.tri(a, d, c); } else { gb.tri(a, b, c); gb.tri(a, c, d); }
         }
       }
+      gb.passageLimits = undefined;
       const sillSpan = info.arcades?.find((a) => a.edge === i);
       const sillLift = !!arc && !!info.streetHeight && !!sillSpan && arcadeSink(rec.p, sillSpan, info.base, info.streetHeight) > ARCADE_SINK;
       if (sillLift && sillSpan && w > 0) {
@@ -3566,13 +3602,16 @@ function lodWinged(b: LodBuilding, st: ReturnType<typeof buildingStyle>): boolea
 /** Kolik vrcholů a indexů smí v LOD1 přidat střechy po křídlech, aby je slot dávky pojal i při přepnutí za běhu. */
 export function lodWingReserve(list: { b: LodBuilding }[]): { vertices: number; indices: number } {
   let points = 0;
-  for (const { b } of list) if (lodWinged(b, buildingStyle(b))) points += b.p.length / 2;
+  for (const { b } of list) if (!b.keepRidge && lodWinged(b, buildingStyle(b))) points += b.p.length / 2;
   return { vertices: points * 5, indices: points * 9 };
 }
 
 /** domy, jejichž stěna má i v dálce přednost před vyšším sousedem v téže rovině: provozovna nebo přízemí pod částí nad podnoží, které data vzdálené úrovně neznají */
 const FRONT_LOD = new Map(Object.entries(sharedWalls.front as Record<string, number>).map(([id, rank]) => [Number(id), rank]));
 type LodSeams = ReturnType<typeof restoreIprLodSeams> | undefined;
+// Původní plochá silueta ve středním LOD1. Střecha po křídlech by zde
+// překryla zářez v půdorysu o více než 0,3 m. Kóta hřebene platí i pro plochý vršek.
+const PILOT_LOD_CAPS = new Set([32058248, 32060356, 142321057]);
 /** tvar bloku; `seam` a dvory mají jiný obrys než v datech */
 // Přehled v lod.bin nahrazuje školu obdélníkem. Pro opření obou sedel
 // zachováme šest původních rohů, bez odskoků zadního křídla.
@@ -3600,10 +3639,12 @@ function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeam
   const colloredoLevels = colloredoRoof(b.id);
   // Zaměřený hřeben musí zůstat vidět i v běžném LOD1, kde
   // ostatní střechy po křídlech používá až vyšší kvalita.
-  const roof = complex && (wings || colloredoLevels) ? wingRoof([p], WING_DEPTH, keepRoofEaves(b.id)) : null;
+  const roof = complex && (wings || colloredoLevels || b.keepRidge && !PILOT_LOD_CAPS.has(b.id))
+    ? wingRoof([p], WING_DEPTH, keepRoofEaves(b.id))
+    : null;
   const pitch = measured || ridge || cornerRoof || complex ? st.hallRise || pitchedRoofH(b, st.area) : 0;
   const rise = colloredoLevels ? colloredoLevels.ridge - colloredoLevels.eave : b.id === KORUNA ? b.h - KORUNA_EAVE : b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE
-    : b.id === KOUNICKY && b.h > 12 ? 4.4 : complex && !roof ? pitch / 2 : pitch;
+    : b.id === KOUNICKY && b.h > 12 ? 4.4 : complex && !roof ? (b.keepRidge ? 0 : pitch / 2) : pitch;
   return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave: colloredoLevels?.eave ?? base + b.h - rise };
 }
 

@@ -1,5 +1,5 @@
 import { onBarrandovWalk } from './barrandovApproach';
-import { onVltavskaUnderpass } from './underPaths';
+import { onBarrandovCycleUnderpass, onVltavskaUnderpass } from './underPaths';
 import { embankmentHeight } from './strakonickaRamp';
 import { inStrakonicka } from './strakonicka';
 import { onStrakonickaCycleApproach, sporilovExitHint } from './deckProfiles';
@@ -25,7 +25,7 @@ import { isHiddenBuilding } from './landmarkRules';
 import { ARCADE_CROSS_SIN, ARCADE_H, ARCADE_SINK, arcadeBayBounds, arcadeFloorAt, arcadeOpenings, arcadeSegments, arcadeSink, fitBuildingArcades, linkTop } from './arcades';
 import { buildingBottom, containsBody, CUT_HALF, type Footprint } from './buildingContainment';
 import { isCityWall, wallOpenings, wallSegments, wallTop } from './cityWalls';
-import { PASSAGE_H, wallPieces } from './passageShape';
+import { inPassage, PASSAGE_H, wallPieces } from './passageShape';
 import { gardenWall } from './castle/jirska';
 import { BURGRAVE_WALL, burgraveSolids, burgraveSteps } from './burgraveWall';
 import { LETNA_CHATEAU, letnaBayRing, letnaRect, letnaSteps } from './letnaSteps';
@@ -1144,7 +1144,7 @@ export class Collision {
         deck > yHint + 0.1 && Math.abs(yHint - y) < deck - yHint) deck = null;
     // Při postavení hráče v podchodu přichází výška ulice ze streetAt.
     // Nezaměnit ji při druhém dotazu za překrývající se lávku.
-    if (deck !== null && deck > yHint + 0.2 && Math.abs(yHint - y) < 0.1 && onVltavskaUnderpass(x, z)) noDeck = true;
+    if (deck !== null && deck > yHint + 0.2 && Math.abs(yHint - y) < 0.1 && (onVltavskaUnderpass(x, z) || onBarrandovCycleUnderpass(x, z))) noDeck = true;
     // `noDeck`: chodec, který jde pod mostem po vypsané pěšině (Player)
     if (!noDeck && deck !== null && deck <= yHint + 1.2 && (approach === undefined || deck >= y)) {
       return groundResult(out, deck, false, true);
@@ -1205,9 +1205,9 @@ export class Collision {
    * Povrch ulice, když neznáme výšku člověka ani vozu: nábřeží a nízké mostky nad terénem platí, vysoký most nad hlavou ne.
    */
   streetAt(x: number, z: number): ReturnType<Collision['groundAt']> {
-    // Dolní pěšiny u Vltavské začínají přímo pod deskou.
+    // Dolní trasy u Vltavské a Barrandova začínají přímo pod deskou.
     // Při nástupu z ulice potřebuje hráč spodní podlahu už před prvním krokem.
-    if (onVltavskaUnderpass(x, z)) return this.groundAt(x, z, Infinity, undefined, undefined, undefined, true);
+    if (onVltavskaUnderpass(x, z) || onBarrandovCycleUnderpass(x, z)) return this.groundAt(x, z, Infinity, undefined, undefined, undefined, true);
     const any = this.groundAt(x, z), low = this.streetTerrain(x,z);
     if (any.bridge && (onStrakonickaCycleApproach(x, z) || onBarrandovWalk(x, z))) return any;
     const spiral = sporilovExitHint(x, z);
@@ -1309,6 +1309,12 @@ export class Collision {
       px = x; py = y; pz = z;
     }
     return 1;
+  }
+
+  /** Volný prostor pod překladem, bez venkovních sloupů zasahujících do stropu. */
+  insideBuildingPassage(x: number, z: number): boolean {
+    return this.footprints.query(x, z, 0, [], false)
+      .some(({ info }) => !!info.passage && inPassage(info.passage, x, z));
   }
 
   /** Celé obrysy z jediné buňky. Dosah původního paprsku zůstává jen pro kompatibilitu. */

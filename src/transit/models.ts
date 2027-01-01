@@ -639,7 +639,7 @@ export function articulatedBus(short: string): boolean {
 export const SIGN_POS = {
   bus: [(BUS.y.T + BUS.y.R) / 2, 6 - BUS.sb + 0.03],
   trolleybus: [(BUS.y.T + BUS.y.R) / 2, 8.9 - BUS.sb + 0.03],
-  funicular: [2.45, 6.02],
+  funicular: [2.45, 6.055], // před stěnou nad čelním oknem
   ferry: [2.55, 2.72],
 } as const;
 
@@ -732,6 +732,15 @@ export const funicularRoof = (z: number) => 2.98 + (4.5 - z) * FUNICULAR_ROOF_SL
 /** rozměry skříně, které sdílí podrobný vůz Ultra */
 export const FUNICULAR = { width: FUNICULAR_WIDTH, doorHalf: FUNICULAR_DOOR_HALF, ceiling: FUNICULAR_CEILING, step: FUNICULAR_STEP, angle: FUNICULAR_ROOF_ANGLE } as const;
 
+/** vlastní nátěr vozu: světle šedá skříň, grafitové sloupky a petrolejový pruh pod okny; čelo má nad parapetem jedno prosté okno */
+export const FUNICULAR_LOOK = {
+  body: '#b9c0c4', frame: '#3a4248', band: '#2f6c78',
+  /** dolní hrana bočních oken a dolní a horní hrana čelního okna nad podlahou (m) */
+  sill: 0.72, endLow: 1.05, endHigh: 1.9, endHalf: 0.92,
+  /** boční okno: střed od středu oddílu a šířka (m) */
+  pane: 0.99, paneWidth: 0.76,
+} as const;
+
 export function funicularBay(index: number): { z: number; floor: number } {
   return { z: 4.5 - index * 3, floor: 0.46 + index * FUNICULAR_STEP };
 }
@@ -745,21 +754,50 @@ export const DRY_BAYS: readonly THREE.Matrix4[] = [0, 1, 2, 3].map((i) => {
 /** Podlahy oddílů odstupňované podle průměrného sklonu trati; skříň se s podvozkem naklání jako celek. */
 export function funicularGeometry(lod: Lod = 0): THREE.BufferGeometry {
   const g = new ColorGeo(), sideX = FUNICULAR_WIDTH / 2;
-  const body = '#e2e4e6', trim = '#242e36';
+  const { body, frame: trim, band, sill, endLow, endHigh, endHalf } = FUNICULAR_LOOK;
   const carLength = 12 / Math.cos(FUNICULAR_ROOF_ANGLE);
   g.box(FUNICULAR_WIDTH, 0.16, carLength, 0, funicularRoof(0), 0, body, FUNICULAR_ROOF_ANGLE);
   g.box(FUNICULAR_WIDTH - 0.1, 0.42, carLength, 0, 1.12, 0, body, FUNICULAR_ROOF_ANGLE);
   if (lod === 1) {
     g.box(2.0, 0.28, 12, 0, 1.34, 0, BOGIE, FUNICULAR_ROOF_ANGLE);
-    g.box(FUNICULAR_WIDTH - 0.04, 1.98, carLength, 0, funicularRoof(0) - 1.28, 0, GLASS, FUNICULAR_ROOF_ANGLE);
+    // skříň se svislými čely; okna jsou samostatné plošky na stejných místech jako u podrobnějšího vozu
+    for (const [from, to, color] of [[1.83, 0.08, body], [2.83, 1.83, band]] as const) {
+      const part = new THREE.BoxGeometry(FUNICULAR_WIDTH - 0.04, from - to, 12).translate(0, funicularRoof(0) - (from + to) / 2, 0), p = part.attributes.position;
+      for (let k = 0; k < p.count; k++) p.setY(k, p.getY(k) - p.getZ(k) * FUNICULAR_ROOF_SLOPE);
+      part.computeVertexNormals();
+      g.add(part.deleteAttribute('uv'), color);
+    }
+    const { pane, paneWidth } = FUNICULAR_LOOK;
+    for (let i = 0; i < 4; i++) {
+      const { z, floor } = funicularBay(i);
+      for (const side of [-1, 1]) for (const dz of [-pane, pane]) {
+        const glass = new THREE.PlaneGeometry(paneWidth, FUNICULAR_CEILING - sill).rotateY(side * Math.PI / 2)
+          .translate(side * (sideX - 0.005), floor + (sill + FUNICULAR_CEILING) / 2, z + dz);
+        g.add(glass.deleteAttribute('uv'), GLASS);
+      }
+    }
+    for (const end of [1, -1]) {
+      const { floor } = funicularBay(end > 0 ? 0 : 3);
+      const glass = new THREE.PlaneGeometry(endHalf * 2, endHigh - endLow).rotateY(end > 0 ? 0 : Math.PI)
+        .translate(0, floor + (endLow + endHigh) / 2, end * 6.01);
+      g.add(glass.deleteAttribute('uv'), GLASS);
+    }
+    return g.build();
   }
+  /** kus boční stěny, vidět zvenku i zevnitř; `top` = horní hrana podle střechy */
+  const wall = (side: number, from: number, to: number, y0: number, y1: number | null, color: string) => {
+    for (const [x, turn] of [[side * sideX, side], [side * (sideX - 0.07), -side]]) {
+      const plane = new THREE.PlaneGeometry(to - from, 1).rotateY(turn * Math.PI / 2), p = plane.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const top = p.getY(k) > 0, z = p.getZ(k) + (from + to) / 2;
+        p.setXYZ(k, x, top ? y1 ?? funicularRoof(z) - 0.06 : y0, z);
+      }
+      g.add(plane.deleteAttribute('uv'), color);
+    }
+  };
   for (let i = 0; i < 4; i++) {
     const { z, floor } = funicularBay(i);
     const z0 = z - 1.5, z1 = z + 1.5, ceiling = floor + FUNICULAR_CEILING;
-    if (lod === 1) {
-      g.span(-sideX, sideX, floor - 0.12, floor, z0, z1, trim);
-      continue;
-    }
     const deck = new THREE.PlaneGeometry(FUNICULAR_WIDTH, z1 - z0).rotateX(-Math.PI / 2).translate(0, floor, z);
     g.add(deck.deleteAttribute('uv'), trim);
     for (const edge of [z0, z1]) {
@@ -772,15 +810,18 @@ export function funicularGeometry(lod: Lod = 0): THREE.BufferGeometry {
       const vertices = skirt.attributes.position;
       for (let k = 0; k < vertices.count; k++) {
         if (vertices.getY(k) < floor - 0.5) {
-          const sill = 1.12 - vertices.getZ(k) * FUNICULAR_ROOF_SLOPE;
-          vertices.setY(k, Math.min(floor, sill + 0.14));
+          const sillY = 1.12 - vertices.getZ(k) * FUNICULAR_ROOF_SLOPE;
+          vertices.setY(k, Math.min(floor, sillY + 0.14));
         }
       }
       g.add(skirt.deleteAttribute('uv'), body);
-      for (const [from, to, jamb] of [[z0, z - FUNICULAR_DOOR_HALF, z - FUNICULAR_DOOR_HALF - 0.04],
-        [z + FUNICULAR_DOOR_HALF, z1, z + FUNICULAR_DOOR_HALF + 0.04]]) {
-        g.box(0.07, 0.68, to - from, wallX, floor + 0.34, (from + to) / 2, body);
-        g.box(0.07, ceiling - floor - 0.68, 0.08, wallX, (floor + 0.68 + ceiling) / 2, jamb, trim);
+      // plná stěna nad okny a dveřmi až ke střeše
+      wall(side, z0, z1, ceiling, null, body);
+      for (const dir of [-1, 1]) {
+        const door = z + dir * FUNICULAR_DOOR_HALF, edge = z + dir * 1.5, post = z + dir * (FUNICULAR_LOOK.pane + FUNICULAR_LOOK.paneWidth / 2);
+        wall(side, Math.min(door, edge), Math.max(door, edge), floor, floor + sill, band);
+        wall(side, Math.min(post, edge), Math.max(post, edge), floor + sill, ceiling, trim);
+        g.box(0.07, ceiling - floor - sill, 0.16, wallX, (floor + sill + ceiling) / 2, door + dir * 0.08, trim);
       }
     }
     if (i < 3) {
@@ -797,11 +838,12 @@ export function funicularGeometry(lod: Lod = 0): THREE.BufferGeometry {
     }
     if (i === 0 || i === 3) {
       const end = i === 0 ? z1 : z0;
-      const frameHeight = funicularRoof(end) - floor - 0.06;
-      g.box(FUNICULAR_WIDTH, 0.68, 0.08, 0, floor + 0.34, end, trim);
+      g.box(FUNICULAR_WIDTH, endLow, 0.08, 0, floor + endLow / 2, end, band);
       for (const side of [-1, 1]) {
-        g.box(0.10, frameHeight, 0.08, side * (sideX - 0.05), floor + frameHeight / 2, end, body);
+        g.box(sideX - endHalf, endHigh - endLow, 0.08, side * (sideX + endHalf) / 2, floor + (endLow + endHigh) / 2, end, body);
       }
+      const top = funicularRoof(end) - 0.04;
+      g.box(FUNICULAR_WIDTH, top - floor - endHigh, 0.08, 0, (floor + endHigh + top) / 2, end, body);
     }
   }
   return g.build();
@@ -819,25 +861,19 @@ export function funicularWindowGeometry(): THREE.BufferGeometry {
   const geos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 4; i++) {
     const { z, floor } = funicularBay(i);
-    const lower = floor + 0.68, header = floor + FUNICULAR_CEILING;
+    const { sill, endLow, endHigh, endHalf, pane: off, paneWidth } = FUNICULAR_LOOK;
+    const lower = floor + sill, header = floor + FUNICULAR_CEILING;
     for (const side of [-1, 1]) {
       const x = side * (FUNICULAR_WIDTH / 2 - 0.032);
-      for (const dz of [-0.98, 1.0]) {
-        const pane = new THREE.PlaneGeometry(1.02, header - lower);
+      for (const dz of [-off, off]) {
+        const pane = new THREE.PlaneGeometry(paneWidth, header - lower);
         pane.rotateY(side * Math.PI / 2).translate(x, (lower + header) / 2, z + dz);
         geos.push(pane);
       }
-      const transom = new THREE.PlaneGeometry(3, 1).rotateY(side * Math.PI / 2).translate(x, header + 0.5, z);
-      const positions = transom.attributes.position;
-      for (let k = 0; k < positions.count; k++) {
-        if (positions.getY(k) > header + 0.5) positions.setY(k, funicularRoof(positions.getZ(k)) - 0.06);
-      }
-      geos.push(transom);
     }
     if (i === 0 || i === 3) {
       const end = z + (i === 0 ? 1.5 : -1.5);
-      const upper = funicularRoof(end) - 0.06;
-      geos.push(new THREE.PlaneGeometry(FUNICULAR_WIDTH - 0.17, upper - lower).translate(0, (lower + upper) / 2, end));
+      geos.push(new THREE.PlaneGeometry(endHalf * 2, endHigh - endLow).translate(0, floor + (endLow + endHigh) / 2, end));
     }
   }
   return mergeGeometries(geos, false)!;
@@ -851,10 +887,11 @@ export function funicularDoorGeometry(leaf: -1 | 1): THREE.BufferGeometry {
     for (let i = 0; i < 4; i++) {
       const { z, floor } = funicularBay(i);
       const centre = z + leaf * FUNICULAR_DOOR_HALF / 2;
+      const { sill } = FUNICULAR_LOOK;
       for (const [height, y, color] of [
-        [0.68, floor + 0.34, '#e2e4e6'],
-        [FUNICULAR_CEILING - 0.68, floor + (FUNICULAR_CEILING + 0.68) / 2, '#4b626e'],
-        [FUNICULAR_CEILING, floor + FUNICULAR_CEILING / 2, '#242e36'],
+        [sill, floor + sill / 2, FUNICULAR_LOOK.band],
+        [FUNICULAR_CEILING - sill, floor + (FUNICULAR_CEILING + sill) / 2, '#4b626e'],
+        [FUNICULAR_CEILING, floor + FUNICULAR_CEILING / 2, FUNICULAR_LOOK.frame],
       ] as const) {
         const seam = height === FUNICULAR_CEILING;
         const panel = new THREE.PlaneGeometry(seam ? 0.04 : FUNICULAR_DOOR_HALF, height)

@@ -394,7 +394,8 @@ it('ulice Na Malovance s chodníky a plošina u výtahu jsou souvislé plochy be
       for (let x = -2870; x < -2826; x += 0.25) {
         const i = rows.findIndex((r) => r[0] > z), [a, b] = [rows[i - 1], rows[i]], v = (z - a[0]) / (b[0] - a[0]);
         if (x < a[1] + (b[1] - a[1]) * v + 0.1 || x > a[3] + (b[3] - a[3]) * v - 0.1) { last = null; continue; }
-        const y = bridges.deckAt(x, z)!;
+        // jako chodec na ploše: u výtahu vede nad ní ještě lávka
+        const y = bridges.deckAt(x, z, plateSurface(height)(x, z) + 1.2)!;
         if (last !== null) expect(Math.abs(y - last), `${x}, ${z.toFixed(1)}`).toBeLessThan(0.12);
         last = y;
       }
@@ -521,4 +522,10 @@ it('na Malovance uvolní lampa lávku, pokud má bezpečné místo vedle vozovky
   expect(nearby).toHaveLength(1);
   expect(path.project(nearby[0].x, nearby[0].z).d).toBeGreaterThan(2);
   expect(lamps).toContainEqual(expect.objectContaining({ x: -2838.6, z: 4.5 }));
+});
+
+it('z plochy u výtahu se nedá spadnout: krytý chodník pod lávkou má podlahu až po zábradlí', () => {
+  for (const x of [-2864.35, -2863.5, -2862.5, -2861.5, -2860.9]) for (let z = -5.5; z <= 1.2; z += 0.3)
+    expect(bridges.deckAt(x, z, 91.3), `${x}, ${z.toFixed(1)}`).toBeCloseTo(90.08, 1);
+  expect(bridges.parapets.some((r) => Math.abs(r.az - 1.3) < 0.2 && Math.abs(r.bz - 1.3) < 0.2 && r.ax > -2865 && r.ax < -2859)).toBe(true);
 });

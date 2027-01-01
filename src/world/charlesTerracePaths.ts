@@ -2,9 +2,12 @@ import { EDGE, type RoadGraphData } from '../data/roadCodec.mjs';
 import type { StairRun } from './charlesLayout';
 import type { RoadRec, TileData } from '../data/types';
 
-/** Jen pro běžný pás ve workeru. Západní konce obou pěšin, schody
- * a spojku nese deska v Bridges. Pro pohyb zůstanou v původní délce. */
+/** Jen pro běžný pás ve workeru. Schody ze Saské a západní konce pěšin u vyhlídky
+ * nese deska v Bridges. Pro pohyb zůstanou v původní délce. */
 export function fitCharlesTerracePaths(tile: Pick<TileData, 'tx' | 'tz' | 'roads'>) {
+  if (tile.tx === -3 && tile.tz === 0) {
+    tile.roads = tile.roads.filter(r => r.id !== 237667635);
+  }
   if (tile.tx !== -2 || tile.tz !== 0) return;
   const edge = -549.6;
   tile.roads = tile.roads.filter(r => r.id !== 253791777 && r.id !== 253791778);

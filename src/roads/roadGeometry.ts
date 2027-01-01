@@ -31,7 +31,7 @@ import { laneOffset } from './trafficLogic';
 import { joinPortal } from '../world/shortUnderpasses';
 import { streetFill } from './streetFill';
 import { inStreetCut, streetNear } from '../world/streetCut';
-import { digPath, ownHeight, STREET_LEVELS } from '../world/streetLevels';
+import { digPath, ownHeight, STEFANIK_WALK, stefanikWalkRamp, STREET_LEVELS } from '../world/streetLevels';
 import { portalWalks } from '../world/vysehradStreet';
 import { cutFloor, cutSkirt, tunnelQuay } from './cutSkirt';
 import { BANK_CAP, BANK_FOOT, BANK_RISE, bankPieces, inStrip, streetStrips, type BankPiece, walkQuad } from './bankWall';
@@ -367,6 +367,10 @@ export const SMOOTH_WALL = `(kind == ${KIND.curb} && (code & 24) == 24)`;
 export const WALL_FACE = `(kind == ${KIND.curb} && (code & 8) != 0 && vRoad.x < -0.5)`;
 /** nejmenší výška ulice nad zemí, od které se její bok zavře zídkou (m), a hloubka zídky pod zemí */
 const DROP = 0.15, WALL_FOOT = 0.4, FILL_LIFT = 0.03, DECK_FILL_LIFT = 0.02;
+/** Bok vozovky počítá s chodníkem v její výšce a trčel by uprostřed chodníku 856871032: tam končí pod dlažbou. */
+const underStefanikWalk = (x: number, z: number, y: number) => z > -860 && z < -856.6 && stefanikWalkRamp(x) > -Infinity
+  ? Math.min(y, stefanikWalkRamp(x) + FOOTWAY_LIFT - 0.03) : y;
+
 /** Bok ulice, která stojí nad zemí (nábřeží): svislá zídka od okraje pásu do země. */
 function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sample[], hw: number, lift: number, top: (x: number, z: number) => number, ground: (x: number, z: number) => number, dug = false, road?: RoadRec, concrete = false, banks?: number[]): void {
   // cesta zářezem stojí nad ulicí, od které stoupá, ne nad zemí těsně pod sebou
@@ -376,7 +380,7 @@ function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sam
     // První levý díl sjezdu na náplavku leží uvnitř asfaltu spodní ulice.
     if (road?.id === 141493865 && sg < 0 && k === 0) continue;
     const width = sg > 0 && road?.id === 904256663 ? road.w / 2 : hw;
-    const ends = [a, b].map((q) => { const x = q.x + q.rx * width * sg * q.m, z = q.z + q.rz * width * sg * q.m; return { x, z, s: q.s, y: top(x, z) + lift, g: Math.min(low, ground(x, z)) }; });
+    const ends = [a, b].map((q) => { const x = q.x + q.rx * width * sg * q.m, z = q.z + q.rz * width * sg * q.m; return { x, z, s: q.s, y: underStefanikWalk(x, z, top(x, z) + lift), g: Math.min(low, ground(x, z)) }; });
     if (ends.every((e) => e.y - lift - e.g < DROP)) continue;
     const buf = bufs[quad((a.x + b.x) / 2, (a.z + b.z) / 2)];
     const color = concrete ? CONCRETE_WALL_COLOR : C.wall, code = concrete ? CONCRETE_WALL : STONE_WALL;
@@ -578,6 +582,33 @@ function portalPaving(bufs:Buf[],quad:(x:number,z:number)=>number,inp:RoadTileIn
     };
     const p=section(a),q=section(b);
     for(let k=0;k<p.length;k+=2) buf.idx.push(p[k],q[k],q[k+1],p[k],q[k+1],p[k+1]);
+  }
+}
+
+/** Mezi chodníkem 856871032 a vozovkou před Štefánikovým mostem zbývala metrová díra až k dolní náplavce. */
+function stefanikVerge(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput) {
+  const walk = inp.roads.find((r) => r.id === STEFANIK_WALK.id);
+  if (!walk || !inp.street?.(walk.id)) return;
+  const code = roadCode(0, false, 0, false, false, KIND.footway), half = walk.w / 2;
+  const { from, to } = STEFANIK_WALK, n = Math.ceil(to - from);
+  const axis = (p: ArrayLike<number>, x: number) => {
+    for (let i = 2; i < p.length; i += 2) {
+      const t = (x - p[i - 2]) / (p[i] - p[i - 2]);
+      if (t >= 0 && t <= 1) return p[i - 1] + t * (p[i + 1] - p[i - 1]);
+    }
+    return undefined;
+  };
+  // Okraje zasahují 0,3 m pod vozovku a 0,1 m pod chodník. Osa vozovky je z OSM 998180851 a 904197386.
+  const section = (x: number) => {
+    const z = axis(walk.p, x), road = axis([263.3, -862.2, 292.2, -861, 307, -861.4], Math.max(263.3, x));
+    return z === undefined || road === undefined ? undefined : { x, y: stefanikWalkRamp(x) + FOOTWAY_LIFT - 0.01, at: [road + 1.2, z - half + 0.1] };
+  };
+  for (let i = 0; i < n; i++) {
+    const a = section(from + (to - from) * i / n), b = section(from + (to - from) * (i + 1) / n);
+    if (!a || !b) continue;
+    const buf = bufs[quad(a.x, a.at[1])];
+    const [p, q, r, t] = [a, b].flatMap(({ x, y, at }) => at.map((z) => buf.v(x, y, z, C.paving, x, z, 50, code, 0)));
+    buf.idx.push(p, q, r, r, q, t);
   }
 }
 
@@ -1801,7 +1832,12 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
   const isTram = (r: RailRec) => r.t === 'tram' && !r.bridge && !r.tunnel && r.p.length >= 4;
   const trams = inp.rails.filter(isTram).map((r) => r.p);
   for (const b of bufs) { if (inp.grid) conformToTerrain(b, inp.grid); if (inp.grid?.cut) dropCliffs(b, inp.grid.cut); b.base = b.idx.length; }
-  if (closing) floorUnder(bufs, quad, closing);
+  if (closing) {
+    // Dlažba před Štefánikovým mostem se druhým přizpůsobením neposouvá, podlaha zářezů pod ní ano.
+    stefanikVerge(bufs, quad, closing);
+    for (const b of bufs) b.base = b.idx.length;
+    floorUnder(bufs, quad, closing);
+  }
   // Úzkou podlahu u Vyšehradu by druhé přizpůsobení vytáhlo zpět na svah nad ulicí.
   if (closing && tunnelQuay(closing.rect)) {
     portalPaving(bufs,quad,closing);

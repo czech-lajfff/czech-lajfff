@@ -47,14 +47,16 @@ function makeStrips(roads: RoadRec[]): Strip[] {
   }
   return strips;
 }
-export function passagePlanner(roads: RoadRec[], height: Height) {
+export function passagePlanner(roads: RoadRec[], height: Height, plain = false) {
   const idx = new GridIndex<Strip>(40);
   for (const s of makeStrips(roads)) idx.add('passages', s, s.box.minX, s.box.minZ, s.box.maxX, s.box.maxZ);
   return (rings: ArrayLike<number>[]): PassagePlan | undefined => {
     const b = box(rings[0]);
     const near = idx.query((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, Math.max(b.maxX - b.minX, b.maxZ - b.minZ) / 2)
       .filter((s) => intersects(s.box, b));
-    return planPassage(rings, near, height);
+    const plan = planPassage(rings, near, height);
+    if (plain && plan) { plan.plain = true; plan.lights.length = 0; }
+    return plan;
   };
 }
 function planPassage(rings: ArrayLike<number>[], near: Strip[], height: Height): PassagePlan | undefined {

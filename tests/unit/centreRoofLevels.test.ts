@@ -31,6 +31,9 @@ it.each([
   [28787776, -1, 2, 224.56, 219.32, 0],
   [28787777, -1, 2, 224.88, 219.31, 6],
   [28787778, -1, 2, 224.44, 219.17, 0],
+  [27375230, -2, 2, 224.7, 221.1, 6],
+  [28738236, -2, 2, 222.3, 218.0, 6],
+  [28738237, -2, 2, 223.1, 218.3, 6],
 ])('dům %i používá zaměřenou korunu a doložené řady průčelí', (id, tx, tz, ridge, eave, rows) => {
   const tile = decodeTile(unpackWorldSync(readFileSync(`public/data/world/t_${tx}_${tz}.bin`)));
   const rec = tile.buildings.find(b => b.id === id)!;
@@ -64,4 +67,29 @@ it.each([
   raise([b], terrain, heights);
   const far = buildLodGeometry([{ b, base: highFoot(b.p, ground), tx, tz }], undefined, true)!;
   expect(topOf(far.position)).toBeCloseTo(ridge, 1);
+});
+
+it.each([
+  [67239, 226.1, 4],
+  [497192163, 226.1, 4],
+  [497192164, 220.5, 3],
+])('část Právnické fakulty %i při zvýšení zachová původní řady', (id, ridge, rows) => {
+  const tile = decodeTile(unpackWorldSync(readFileSync('public/data/world/t_-1_-1.bin')));
+  const rec = tile.buildings.find(b => b.id === id)!;
+  const base = Math.min(...Array.from({ length: rec.p.length / 2 }, (_, i) => ground(rec.p[i * 2], rec.p[i * 2 + 1])));
+  const foot = highFoot(rec.p, ground);
+  const rowsBefore = floorCount(foot + rec.h - facadeRoofHeight(rec) - base) + 1;
+  expect(rowsBefore).toBe(rows);
+  raise([rec], terrain, heights);
+  const info = { rec, base, top: foot + rec.h, streetHeight: ground };
+  markGableEdges([info], tile.roads);
+  markFreeEdges([info]);
+  const geo = buildTileGeometry([info], () => false)!;
+  expect(topOf(geo.position)).toBeCloseTo(ridge, 1);
+  let maxRows = 0;
+  for (let i = 0; i < geo.extra.length; i += 4) {
+    const [, , run, pack] = geo.extra.subarray(i, i + 4);
+    if (run >= BAY_W && pack > 0) maxRows = Math.max(maxRows, floorCount(pack % STYLE_FLAG) + 1);
+  }
+  expect(maxRows).toBe(rowsBefore);
 });

@@ -65,3 +65,17 @@ it('odvolání rady k předchozímu záběru nechá ostatní zprávy ve frontě'
   queue.remove('už zmizela');
   expect([queue.next(0)?.text, queue.next(0)?.text, queue.next(0)]).toEqual(['jízdné', 'fotopas', null]);
 });
+
+it('pozvánka počká na okolí a neblokuje důležitou hlášku', () => {
+  const queue = new NoticeQueue();
+  const invite = { text: 'Pozvánka', kind: 'good', ms: 7000, source: 'seasonal-invite' } as const;
+  const trouble = { text: 'Okolí se nepodařilo načíst', kind: 'bad', ms: 8000, source: 'stream-trouble' } as const;
+  queue.add(invite);
+  queue.add(trouble);
+  expect(queue.hasReady(true)).toBe(true);
+  expect(queue.next(0, 1, true)).toEqual(trouble);
+  expect(queue.hasReady(true)).toBe(false);
+  expect(queue.hasReady(false)).toBe(true);
+  expect(queue.next(0, 1, true)).toBeNull();
+  expect(queue.next(0, 1, false)).toEqual(invite);
+});

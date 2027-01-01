@@ -128,6 +128,18 @@ export function streetGrid(t: Grid, rect: { minX: number; minZ: number; maxX: nu
   return heights && { x0: t.x0 + a * t.cell, z0: t.z0 + b * t.cell, cell: t.cell, nx, nz, heights };
 }
 
+/**
+ * Chodník 856871032 před severním koncem Štefánikova mostu sdílí spodní uzly ulice s dolní silnicí, a končil proto
+ * metr pod deskou. Od `from` plynule stoupá (necelých 8 %) k desce (IPR, docs/IPR-STEFANIK-PROFIL.md).
+ */
+export const STEFANIK_WALK = { id: 856871032, from: 262, low: 8, to: 299.3, deck: 10.93, end: 301, tail: 8 } as const;
+export function stefanikWalkRamp(x: number): number {
+  const { from, low, to, deck, end, tail } = STEFANIK_WALK;
+  if (x < from || x > end + tail) return -Infinity;
+  // Za koncem (už pod mostovkou) klesá zpátky k ulici, jinak by tu výška ulice skočila o metr.
+  return x > end ? deck - (x - end) / 4 : low + (deck - low) * Math.min(1, (x - from) / (to - from));
+}
+
 /** Výška vozovky, chodníku a kolejí v dlaždici podle OSM id cesty; undefined = cesta leží na zemi. */
 export function streetHeights(t: Grid, rect: { minX: number; minZ: number; maxX: number; maxZ: number }, levels = STREET_LEVELS): ((id: number) => ((x: number, z: number) => number) | undefined) | undefined {
   const joins = (levels.joins ?? []).filter(([x, z]) => x > rect.minX - 60 && x < rect.maxX + 60 && z > rect.minZ - 60 && z < rect.maxZ + 60);
@@ -135,7 +147,8 @@ export function streetHeights(t: Grid, rect: { minX: number; minZ: number; maxX:
   return upper || lower ? (id) => {
     const path = levels.paths?.get(id);
     if (path) return (x, z) => pathHeight(t, path, x, z);
-    return levels.low.has(id) ? undefined : levels.under.has(id) ? lower : upper;
+    const own = levels.low.has(id) ? undefined : levels.under.has(id) ? lower : upper;
+    return id === STEFANIK_WALK.id && own ? (x, z) => Math.max(own(x, z), stefanikWalkRamp(x)) : own;
   } : undefined;
 }
 
@@ -159,7 +172,7 @@ export function streetTops(t: Grid, levels = STREET_LEVELS): (id: number, x: num
       const s = (x - jx) * ux + (z - jz) * uz;
       if (s >= -12 && s <= length && Math.abs((z - jz) * ux - (x - jx) * uz) <= half) h = Math.max(h, top);
     }
-    return h;
+    return id === STEFANIK_WALK.id ? Math.max(h, stefanikWalkRamp(x)) : h;
   };
 }
 
