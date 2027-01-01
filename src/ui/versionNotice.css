@@ -151,3 +151,33 @@ body.touch #hud > #version-update { bottom: max(8rem, 160px); }
 @media (max-height: 374px) and (orientation: landscape) {
   body.touch #hud > #version-update { display: none; }
 }
+
+/* Během výpadku patří volný okraj stavu okolí; aktualizace zůstává dostupná v pauze. */
+body:has(#stream-status[data-problem]:not([hidden])) #hud > #version-update { visibility: hidden; }
+
+@media (max-width: 400px) and (height >= 501px) and (orientation: portrait) {
+  body.touch #hud > #version-update {
+    --version-fit: 1;
+    inset: 64px 12px auto auto;
+    width: 124px;
+    container-type: normal;
+  }
+  body.touch #hud > #version-update > .version-notice {
+    max-height: min(240px, calc(100dvh - 245px));
+    overflow: auto;
+    padding: 6px 8px;
+    font-size: min(.875rem, 15px);
+    line-height: 1.25;
+  }
+  body.touch #hud > #version-update .version-notice button { flex: 1 1 100%; }
+  body.touch #hud:has(> #version-update):not(:has(#first-start:not([hidden]))) {
+    & > #mini-frame { visibility: hidden; }
+    & > #hud-top-right { top: max(220px, 70px + var(--version-card-h, 0px)); max-width: 124px; }
+  }
+}
+
+@media (width > 700px) {
+  body:not(.touch) #hud > #version-update {
+    width: min(23rem, 26vw);
+  }
+}

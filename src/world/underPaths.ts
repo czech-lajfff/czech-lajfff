@@ -68,8 +68,14 @@ const HALF_WIDTH = 2;
 // vystoupil a na jejím jižním kraji spadl 2,4 m.
 const chodecka = [-2704.5, 265.9, -2704.5, 267.8, -2701.7, 284.5, -2705.1, 291.2];
 
+// Cyklostezka 812628280 vede na zemi pod větvemi nájezdu k Barrandovskému mostu.
+const barrandovCycle = [-924.2, 5528.5, -946.4, 5577, -968.6, 5625.4];
+export function onBarrandovCycleUnderpass(x: number, z: number) {
+  return x > -971 && x < -922 && z > 5526 && z < 5628 && nearPath(barrandovCycle, x, z);
+}
+
 export function onUnderPath(x: number, z: number): boolean {
-  if (onStvanicePath(x, z) || onStvaniceExit(x, z) || onBubenskaUnderpass(x, z)) return true;
+  if (onStvanicePath(x, z) || onStvaniceExit(x, z) || onBubenskaUnderpass(x, z) || onBarrandovCycleUnderpass(x, z)) return true;
   return PATHS.some(p => nearPath(p, x, z)) || nearPath(chodecka, x, z, 4);
 }
 

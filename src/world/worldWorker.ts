@@ -45,7 +45,7 @@ import { facadeLevels, profiledEdges } from './iprFacadeLevels';
 import { markHouseParts } from './orielParts';
 import { isCastle } from './castle/castleMesh';
 import { frontageRoadGap, canopyEave, customLodPlan, facadeRoofHeight, lodWingReserve, keepIprLedge, josefovCornice, KLAROV_CORNICE, TRZISTE_CORNICE, rytirskaCornice, buildingGrid, buildTileQuadrants, markFreeEdges, markShopEdges, markGableEdges, seatParts, markArcades, buildLodGeometry, buildLodQuadrants, packWalkableRoofFaces, simplifyLodList, LOD_MIN_AREA, type PlacedBuilding } from './buildingGeometry';
-import { isArcade, isBuildingPassage } from './passageRoad';
+import { isArcade, isBuildingPassage, isMainPointWalk } from './passageRoad';
 import { passagePlanner } from './passagePlan';
 import { arcadeCrossesBuilding, fitBuildingArcades, packArcades } from './arcades';
 import { isCityWall } from './cityWalls';
@@ -368,11 +368,20 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
   markArcades(placed, t.roads);
   for (const b of placed) fitBuildingArcades(b);
   const arcadeRoads = base.passages.filter(isArcade);
+  // Krytá veřejná pasáž pod Main Pointem, DAM architekti: https://www.archiweb.cz/b/main-point-karlin
+  // Schodiště 106901429 a jeho spojka 410250746 leží uvnitř téhož průchodu.
+  // Osy včetně schodů musí patřit do jednoho výřezu, jinak je zeď výřezu přetne.
+  const mainPoint = t.tx === 3 && t.tz === -2
+    ? passagePlanner(t.roads.filter(isMainPointWalk), height, true)
+    : undefined;
   for (const b of placed) {
     // Dům s podloubím necháme: stěny tunelu by přehradily chodbu (Petřín 74163 a 85570).
     if (b.wall || b.arcades || b.rec.minH || b.rec.h < 4.2 || isChurchBuilding(b.rec) || isHiddenBuilding(b.rec)) continue;
     const crossing = arcadeRoads.filter((r) => arcadeCrossesBuilding(b.rec, r));
-    b.passage = (crossing.length ? passagePlanner([...base.passages.filter(isBuildingPassage), ...crossing], height) : passagesAt)([b.rec.p, ...(b.rec.holes ?? [])]);
+    const planner = b.rec.id === 817200047 && mainPoint
+      ? mainPoint
+      : crossing.length ? passagePlanner([...base.passages.filter(isBuildingPassage), ...crossing], height) : passagesAt;
+    b.passage = planner([b.rec.p, ...(b.rec.holes ?? [])]);
   }
   return { infos, placed, signs: shopSigns(placed, grid.inOther, t.pois), occupied: grid.inOther };
 }

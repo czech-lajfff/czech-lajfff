@@ -33,6 +33,8 @@ export const PASSAGE_EPS = 0.0001;
 type Span = [number, number];
 export interface PassageWall { a: Pair; b: Pair; ay: number; by: number }
 export interface PassagePlan {
+  /** Funkční otvor v novodobé budově bez obložení, portálu a svítidel. */
+  plain?: true;
   /** výřezy v jednotlivých hranách prstenců, v metrech od začátku hrany */
   opens: Record<number, Span[]>[];
   walls: PassageWall[];
@@ -61,3 +63,74 @@ export function wallPieces(len: number, openings: Span[]): [number, number, bool
   if (end < len - PASSAGE_EPS) out.push([end, len, false]);
   return out;
 }
+
+const FACADE_CLEARANCE = 0.3;
+export const PASSAGE_TABLE_WIDTH = 256;
+export type PassageFacadeCut = { lo: number; hi: number; top0: number; top1: number };
+
+/** Výřezy přeneseme do souřadnic souvislého fasádního pásu, i když protínají spoj hran. */
+export function passageFacadeCuts(
+  ring: ArrayLike<number>, opens: PassagePlan['opens'][number], starts: ArrayLike<number>,
+  height: (x: number, z: number) => number, base: number,
+): (edge: number) => readonly PassageFacadeCut[] {
+  const count = ring.length / 2, cuts = new Map<number, PassageFacadeCut[]>();
+  const root = (edge: number): number => {
+    while (starts[edge] > 0) edge = (edge + count - 1) % count;
+    return edge;
+  };
+  for (const [key, spans] of Object.entries(opens)) {
+    const i = Number(key), a = i * 2, b = (a + 2) % ring.length;
+    const dx = ring[b] - ring[a], dz = ring[b + 1] - ring[a + 1], len = Math.hypot(dx, dz);
+    if (len < PASSAGE_EPS) continue;
+    const y = (u: number) => height(ring[a] + dx * u / len, ring[a + 1] + dz * u / len);
+    const list = cuts.get(root(i)) ?? [];
+    for (const [lo, hi] of spans) list.push({
+      lo: starts[i] + lo, hi: starts[i] + hi,
+      top0: y(lo) + PASSAGE_H - base, top1: y(hi) + PASSAGE_H - base,
+    });
+    cuts.set(root(i), list);
+  }
+  return edge => cuts.get(root(edge)) ?? [];
+}
+
+export function cutsFacadeOpening(cuts: readonly PassageFacadeCut[], centre: number, radius: number, sill: number): boolean {
+  return cuts.some(cut => Math.max(cut.top0, cut.top1) + FACADE_CLEARANCE > sill && centre + radius > cut.lo - FACADE_CLEARANCE && centre - radius < cut.hi + FACADE_CLEARANCE);
+}
+
+/** Náběh nadpraží a parapetu po svahu porovnáme jen uvnitř jejich společného vodorovného rozsahu. */
+export function cutsFacadeWindow(
+  cuts: readonly PassageFacadeCut[], centre: number, halfWidth: number, sill: number, slope = 0,
+): boolean {
+  return cuts.some(cut => {
+    const a = Math.max(cut.lo, centre - halfWidth), b = Math.min(cut.hi, centre + halfWidth);
+    if (b <= a) return false;
+    const rise = (cut.top1 - cut.top0) / (cut.hi - cut.lo);
+    const u = rise > slope ? b : a;
+    return cut.top0 + rise * (u - cut.lo) > sill + slope * (u - centre);
+  });
+}
+
+/** Jedna řádka tabulky nese vodorovný rozsah a výšku nadpraží na obou koncích. */
+export const passageOpeningGLSL = `
+uniform highp sampler2D uPassageCuts;
+bool passageCutsOpening(vec2 range, float centre, float radius, float sill) {
+  int first = int(range.x), count = int(range.y);
+  for (int i = first; i < first + count; ++i) {
+    vec4 cut = texelFetch(uPassageCuts, ivec2(i % ${PASSAGE_TABLE_WIDTH}, i / ${PASSAGE_TABLE_WIDTH}), 0);
+    if (max(cut.z, cut.w) + ${FACADE_CLEARANCE} > sill && centre + radius > cut.x - ${FACADE_CLEARANCE} && centre - radius < cut.y + ${FACADE_CLEARANCE}) return true;
+  }
+  return false;
+}
+bool passageCutsWindow(vec2 range, float centre, float hw, float sill, float slope) {
+  int first = int(range.x), count = int(range.y);
+  for (int i = first; i < first + count; ++i) {
+    vec4 cut = texelFetch(uPassageCuts, ivec2(i % ${PASSAGE_TABLE_WIDTH}, i / ${PASSAGE_TABLE_WIDTH}), 0);
+    float a = max(cut.x, centre - hw), b = min(cut.y, centre + hw);
+    if (b <= a) continue;
+    float rise = (cut.w - cut.z) / (cut.y - cut.x);
+    float u = rise > slope ? b : a;
+    if (cut.z + rise * (u - cut.x) > sill + slope * (u - centre)) return true;
+  }
+  return false;
+}
+`;

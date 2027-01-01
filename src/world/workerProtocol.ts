@@ -106,5 +106,5 @@ export type GeoTransfer = GeoArrays | null | GeoTransfer[];
 
 export function geoTransfer(g: GeoTransfer): ArrayBuffer[] {
   if (Array.isArray(g)) return g.flatMap((x) => geoTransfer(x));
-  return g ? [g.position.buffer, g.normal.buffer, g.color.buffer, g.extra.buffer, g.index.buffer] as ArrayBuffer[] : [];
+  return g ? [g.position.buffer, g.normal.buffer, g.color.buffer, g.extra.buffer, g.index.buffer, ...(g.passageFacade ? [g.passageFacade.ranges.buffer, g.passageFacade.cuts.buffer] : [])] as ArrayBuffer[] : [];
 }

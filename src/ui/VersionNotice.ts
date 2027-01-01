@@ -140,7 +140,13 @@ export class VersionNotice {
     buttons.append(this.saveButton, this.laterButton);
     card.append(this.title, this.description, buttons, this.status);
     slot.append(card);
-    const fit = new ResizeObserver(() => this.fitInHud(slot, card));
+    const fit = new ResizeObserver(() => {
+      const room = getComputedStyle(slot).getPropertyValue('--version-fit').trim();
+      if (slot.parentElement?.id === 'hud' && room === '1') {
+        slot.parentElement.style.setProperty('--version-card-h', `${card.offsetHeight}px`);
+      }
+      this.fitInHud(slot, card);
+    });
     fit.observe(slot);
     fit.observe(card);
     return slot;

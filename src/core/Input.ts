@@ -58,6 +58,24 @@ export class Input {
           || (panel?.id === 'phone' && code === 'KeyP') || (!panel && code === 'KeyM'))) this.pressedNow.add(code);
         return;
       }
+      // Hlášky v pěším HUDu mají skutečná tlačítka. Tab při jízdě dál ovládá zastávky.
+      if (!modified && ['Tab', 'Space', 'Enter'].includes(e.code)) {
+        const actions = '#stream-status[data-problem] button, #hud > #version-update button';
+        if (e.code !== 'Tab' && document.activeElement?.matches(actions)) return;
+        if (e.code === 'Tab' && document.querySelector('#hud[data-mode="foot"]:not(.hidden)')) {
+          const visible = Array.from(document.querySelectorAll<HTMLButtonElement>(actions))
+            .filter(button => !button.disabled && button.checkVisibility({ visibilityProperty: true }));
+          const first = visible.at(e.shiftKey ? -1 : 0);
+          if (first) {
+            if (document.pointerLockElement === this.el) {
+              e.preventDefault();
+              this.unlock();
+              first.focus();
+            }
+            return;
+          }
+        }
+      }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       // Česká + a − jsou na jiných pozicích. Číslice pro dialog a řízení křižovatky zachováme.

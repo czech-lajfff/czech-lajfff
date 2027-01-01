@@ -17,7 +17,7 @@ for (const key of Object.keys(centreIds) as (keyof typeof centreIds)[]) {
 }
 
 /** ID cesty nebo relace OSM → kóta střechy v m n. m. (null = neznámá), výška střechy nad okapem v m (0 = plochá, null = neznámá) a barva krytiny */
-export type RoofHeights = ReadonlyMap<number, readonly [asl: number | null, rise: number | null, colour?: RoofColour]>;
+export type RoofHeights = ReadonlyMap<number, readonly [asl: number | null, rise: number | null, colour?: RoofColour, keepRidge?: true, facadeRows?: number]>;
 
 /** Nejdelší čekání světa na kóty (stejně jako na střechy IPR, iprTileCache.ts). Potom až do nového načtení platí OSM. */
 export const ROOF_HEIGHTS_WAIT_MS = 3200;
@@ -47,7 +47,7 @@ export function roofFoot(id: number, p: ArrayLike<number>, height: (x: number, z
  * Nastaví výšku budov se známou kótou tak, aby střecha skončila v ní. Každá úroveň detailu má vlastní obrys, proto se
  * terén vzorkuje pro každý zvlášť. Výška je absolutní a na 0,1 m, opakované použití ani zápis do LOD ji nezmění.
  */
-export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLike<number>; fixedTop?: true; rise?: number; roofColour?: RoofColour }[], heights: RoofHeights | null | undefined,
+export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLike<number>; fixedTop?: true; rise?: number; roofColour?: RoofColour; keepRidge?: true; facadeRows?: number }[], heights: RoofHeights | null | undefined,
   waterLevelAsl: number, height: (x: number, z: number) => number): number {
   let changed = 0;
   if (!heights?.size) return changed;
@@ -91,6 +91,8 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
     b.h = h;
     b.fixedTop = true;
     if (rise != null) b.rise = rise;
+    if (published?.[3]) b.keepRidge = true;
+    if (published?.[4] !== undefined) b.facadeRows = published[4];
     changed++;
   }
   return changed;
@@ -112,8 +114,8 @@ async function loadRoofColours(dataUrl: string): Promise<ReadonlyMap<number, Roo
 export function withRoofColours(heights: RoofHeights, colours: ReadonlyMap<number, RoofColour>): RoofHeights {
   const out = new Map(heights);
   for (const [id, colour] of colours) {
-    const [asl, rise] = heights.get(id) ?? [null, null];
-    out.set(id, [asl, rise, colour]);
+    const [asl, rise, , ...layout] = heights.get(id) ?? [null, null];
+    out.set(id, [asl, rise, colour, ...layout]);
   }
   return out;
 }

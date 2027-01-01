@@ -9,6 +9,7 @@ import { Terrain } from '../../src/world/Terrain';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRiver } from '../../tools/lib/river-files.mjs';
+import { walker } from '../lib/bridgeWalk';
 import { Polyline } from '../../src/core/util';
 import { Player } from '../../src/player/Player';
 
@@ -96,3 +97,40 @@ it('Schody na Kampu navazují na podesty při chůzi i běhu v obou směrech', (
     player.avatar.dispose();
   }
 }, 30000);
+
+it('237667635 a 237667636 vedou ze Saské na Karlův most v obou směrech', () => {
+  const read = (file: string) => readFileSync('public/data/' + file);
+  const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
+  fitStartTerrain(grid, base);
+  levelStreetGround(grid);
+  const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
+  const collision = new Collision(terrain, new Bridges(base, terrain));
+  const roads = decodeTile(read('world/t_-3_0.bin')).roads;
+  const stair = roads.find(r => r.id === 237667635)!;
+  const landing = roads.find(r => r.id === 237667636)!;
+  const line = new Polyline([...stair.p, ...landing.p.slice(2)]);
+  const run = new Polyline(Array.from(stair.p));
+  const [mx, mz, heading] = run.sample(run.length / 2);
+  const x = (offset: number) => mx + Math.cos(heading) * offset;
+  const z = (offset: number) => mz - Math.sin(heading) * offset;
+  for (const side of [-1, 1]) {
+    expect(collision.bridges.deckAt(x(side * 0.85), z(side * 0.85))).not.toBeNull();
+    expect(collision.bridges.deckAt(x(side * 0.89), z(side * 0.89))).toBeNull();
+  }
+  expect(collision.bridges.deckAt(stair.p[0] - 0.003, stair.p[1] + 0.1)).toBeNull();
+  for (const dir of [-1, 1]) {
+    const player = walker(collision);
+    const from = dir > 0 ? 0 : line.length, to = dir > 0 ? line.length : 0;
+    const [x, z, h] = line.sample(from);
+    player.spawn(x, z, h, dir > 0 ? terrain.heightAt(x, z) : collision.bridges.deckAt(x, z)!);
+    const [tx, tz] = line.sample(to);
+    for (let step = 0; step < 300 && Math.hypot(player.pos.x - tx, player.pos.z - tz) > 0.18; step++) {
+      const along = line.project(player.pos.x, player.pos.z).s;
+      const [u, v] = line.sample(along + dir * 0.45), before = player.pos.y;
+      player.update(0.05, Math.atan2(u - player.pos.x, v - player.pos.z));
+      expect(Math.abs(player.pos.y - before)).toBeLessThan(0.35);
+    }
+    expect(Math.hypot(player.pos.x - tx, player.pos.z - tz)).toBeLessThan(0.25);
+    expect(player.pos.y).toBeCloseTo(dir > 0 ? collision.bridges.deckAt(tx, tz)! : terrain.heightAt(tx, tz), 0);
+  }
+});

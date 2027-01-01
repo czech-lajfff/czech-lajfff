@@ -184,9 +184,9 @@ export class WorldStream {
     window.addEventListener('online', () => this.retryFailed('online'), { signal });
     // Po probuzení telefonu nebo návratu na kartu událost online přijít nemusí. Co před skrytím selhalo,
     // by jinak čekalo až minutu a hláška o chybějícím okolí by tu visela i s funkční sítí.
-    window.addEventListener('pageshow', () => this.resume(), { signal });
+    window.addEventListener('pageshow', () => this.retryAround(), { signal });
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.resume();
+      if (!document.hidden) this.retryAround();
     }, { signal });
   }
 
@@ -197,7 +197,7 @@ export class WorldStream {
    * Návrat hráče: nejvýš jednou za 5 s, ať přepínání karet nezahltí server. Worker zprávu dostane vždy,
    * chyby silnic, zahrad a střech hlavní vlákno nevidí.
    */
-  private resume(): void {
+  retryAround(): void {
     const now = performance.now();
     if (now - this.resumedAt < 5000) return;
     this.resumedAt = now;

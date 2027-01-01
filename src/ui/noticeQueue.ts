@@ -5,7 +5,7 @@ export interface QueuedNotice {
   readonly text: string;
   readonly kind: 'info' | 'good' | 'bad';
   readonly ms: number;
-  readonly source?: 'stream-trouble';
+  readonly source?: 'stream-trouble' | 'seasonal-invite' | 'return';
 }
 
 /** Když další čekají, oznámení uhne dřív, vždy ale zůstane tak dlouho, aby se dalo přečíst. */
@@ -31,8 +31,14 @@ export class NoticeQueue {
     if (index >= 0) this.waiting.splice(index, 1);
   }
 
+  hasReady(pauseSeasonal: boolean): boolean {
+    return pauseSeasonal ? this.waiting.some(notice => notice.source !== 'seasonal-invite') : this.size > 0;
+  }
+
   /** Další oznámení, je-li na obrazovce místo; telefon jich najednou ukáže méně. */
-  next(visible: number, most = NOTICE_VISIBLE): QueuedNotice | null {
-    return visible < most ? this.waiting.shift() ?? null : null;
+  next(visible: number, most = NOTICE_VISIBLE, pauseSeasonal = false): QueuedNotice | null {
+    if (visible >= most) return null;
+    const index = pauseSeasonal ? this.waiting.findIndex(notice => notice.source !== 'seasonal-invite') : 0;
+    return index < 0 ? null : this.waiting.splice(index, 1)[0] ?? null;
   }
 }

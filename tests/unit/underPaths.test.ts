@@ -60,6 +60,21 @@ for (const [name, a, b] of cases) describe(name, () => {
   }
 });
 
+it('projde po spodní cyklostezce 812628280 pod oběma větvemi nájezdu', () => {
+  const tile = decodeTile(read('world/t_-2_11.bin'));
+  const road = tile.roads.find(r => r.id === 812628280)!;
+  const line = new Polyline(Array.from(road.p));
+  const path = { id: road.id, line, bridge: false, lo: 0, hi: 109 };
+  for (const dir of [1, -1]) {
+    const player = walker(collision), falls: number[] = [];
+    const result = walkPath(player, path, dir, fall => falls.push(fall.drop));
+    expect(falls).toEqual([]);
+    expect(result.events).toEqual([]);
+    const [x, z] = line.sample(dir === 1 ? path.hi : path.lo);
+    expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.25);
+  }
+});
+
 describe('sjezd 4087937 z Barrandovského mostu', () => {
   // od vzdáleného konce k uzlu na mostě a zpět, bez skoku nahoru i dolů
   const node = [-1062.2, 5272.3] as const, far = [-1061.4, 5222.6] as const;
@@ -165,6 +180,38 @@ it('projde přes východní nástup lávky na Slovanský ostrov v obou směrech'
     expect(result.events).toEqual([]);
     const [x, z] = line.sample(dir === 1 ? line.length : 0);
     expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.25);
+  }
+});
+
+describe('západní výstupy na Žofíně', () => {
+  const roads = decodeTile(read('world/t_-2_1.bin')).roads;
+  for (const [bridgeId, pathId] of [[1393111532, 1393111534], [1393111533, 1393111535]]) {
+    it(`navazuje z mostovky ${bridgeId} na cestu ${pathId} v obou směrech`, () => {
+      const bridge = base.bridges.find(r => r.id === bridgeId)!;
+      const road = roads.find(r => r.id === pathId)!;
+      const line = new Polyline([...bridge.p.slice(-4, -2), ...road.p]);
+      const fromBridge = line.project(road.p[0], road.p[1]).s - 3;
+      for (const dir of [1, -1]) {
+        const player = walker(collision);
+        const from = dir === 1 ? fromBridge : line.length;
+        const to = dir === 1 ? line.length : fromBridge;
+        const [sx, sz, heading] = line.sample(from);
+        const hint = dir === 1 ? bridges.roadDeckAt(sx, sz, bridgeId)! : collision.streetAt(sx, sz).y;
+        player.spawn(sx, sz, heading + (dir < 0 ? Math.PI : 0), hint);
+        const [x, z] = line.sample(to);
+        let y = player.pos.y;
+        for (let step = 0; step < 250 && Math.hypot(player.pos.x - x, player.pos.z - z) > 0.18; step++) {
+          const s = line.project(player.pos.x, player.pos.z).s;
+          const [tx, tz] = line.sample(s + dir * 0.5);
+          player.update(0.05, Math.atan2(tx - player.pos.x, tz - player.pos.z));
+          expect(player.swimming).toBe(false);
+          expect(Math.abs(player.pos.y - y)).toBeLessThan(0.5);
+          y = player.pos.y;
+        }
+        expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.25);
+        if (dir < 0) expect(player.pos.y).toBeCloseTo(bridges.roadDeckAt(x, z, bridgeId)!, 1);
+      }
+    });
   }
 });
 

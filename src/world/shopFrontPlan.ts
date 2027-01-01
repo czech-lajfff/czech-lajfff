@@ -100,6 +100,12 @@ export function packShopFront(length: number, cells: readonly Pick<ShopSection, 
   return float[0];
 }
 
+/** U Saských schodů zakrývá horní část ramene druhé pole obytného průčelí. */
+export function saskaStairFront(id: number, edge: number, length: number): number | undefined {
+  if (id !== 27799468 || edge !== 1 || bayCount(snapFacade(length)) !== 2) return;
+  return packShopFront(length, [{ kind: SHOP_WINDOW }, { kind: SHOP_BLOCKED }], false, true);
+}
+
 /** Inspect the rendered-plan marker; the shader keeps this flag outside the section bits. */
 export function isFullShopPlan(packed: number): boolean {
   float[0] = packed;

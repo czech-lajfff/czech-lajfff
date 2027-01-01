@@ -18,3 +18,7 @@ const INDOOR = new Set([429857203]);
 /** podloubí s oblouky do ulice (world/arcades.ts) */
 export const isArcade = (road: Pick<RoadRec, 'arc'> & { id?: number }): boolean => !!road.arc && !INDOOR.has(road.id ?? 0);
 export const isBuildingPassage = (road: RoadRec): boolean => !!road.bp && (ID.has(road.id) && !road.arc || INDOOR.has(road.id));
+
+// OSM vede krytou pasáž Main Pointu jako chodníky, schodiště a spojku.
+const MAIN_POINT_WALKS = new Set([410250748, 1388220828, 106901429, 410250746]);
+export const isMainPointWalk = (road: RoadRec): boolean => MAIN_POINT_WALKS.has(road.id);

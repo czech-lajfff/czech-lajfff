@@ -98,7 +98,7 @@ body:not(.touch) #nav-panel:has(.nav-line) .nav-turn svg {
 #hud-prompt:has(.offer):not(:has(.prompt-note)) { padding-block: 6.5px 7.5px; }
 #hud-prompt:has(.prompt-note) { width: max-content; max-width: min(34rem, 100vw - 2 * (var(--edge) + var(--map) + 10px)); }
 .prompt-note:not(:last-child) { margin-bottom: 6px; }
-#hud:has(> #hud-prompt.show .prompt-note) ~ #stream-status { display: none; }
+#hud:has(> #hud-prompt.show .prompt-note) ~ #stream-status:not([data-problem]) { display: none; }
 /* na užším okně by doklad ležel přes seznam zastávek; při kontrole stačí nejbližší */
 @media (max-width: 1240px) { #hud:has(> #hud-prompt.show .prompt-note) #hud-ride-stops { display: none; } }
 /* samostatný život: co postava právě dělá a převzetí řízení, na místě výzvy */
@@ -813,11 +813,9 @@ body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto au
 }
 
 @media (max-width: 340px) and (min-height: 501px) {
-  body.touch #hud:not(.hidden):has(> #hud-notify > [data-source="stream-trouble"]) ~ #stream-status { display: none; }
-
   @container herni-plocha (width < 14rem) {
     /* Pod minimapou má dlouhý název zastávky celou šířku, nad páčkou zůstane volno. */
-    body.touch #hud:has(> #nav-panel .nav-line):not(:has(#first-start:not([hidden]))) {
+    body.touch #hud:has(> #nav-panel .nav-line):not(:has(#first-start:not([hidden]))):where(:not([data-mode="foot"]:not(.camera):has(> #hud-notify > [data-source="return"]))) {
       & > :is(#nav-panel, #hud-top-right, #hud-notify) {
         --transit-nav-top: max(var(--goal-top) + var(--slot-h), 126px + var(--map));
       }
@@ -843,3 +841,153 @@ body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto au
 }
 
 .departure-line { display: inline-block; padding: 1px 5px; border-radius: var(--r1); background: var(--line-color); color: var(--line-text); }
+
+@media (max-width: 400px) and (min-height: 501px) and (orientation: portrait) {
+  /* Návratová hláška vlevo už nenasouvá doklady a energii do středu obrazu. */
+  body.touch #hud[data-mode="foot"]:not(.camera):has(> #hud-notify > [data-source="return"]) {
+    --goal-top: max(112px, 64px + var(--prompt-h, 0px));
+    & > #hud-top-right { top: max(220px, var(--goal-top) + 42px); max-width: 124px; grid-template-columns: minmax(0, 1fr); }
+    & #hud-vitals { box-sizing: border-box; min-width: 0; max-width: 100%; }
+    & :is(#hud-ticket, #hud-money, #hud-money-change) { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    & #hud-money-change { font-size: min(1rem, 18px); }
+    & > :is(#hud-notify, #nav-panel) { max-width: calc(50vw - 35px); }
+    & > #nav-panel {
+      gap: 8px;
+      padding-inline: 8px 10px;
+      & .nav-turn svg { width: min(2.11em, 32px); height: auto; }
+    }
+    & #nav-panel .nav-more { display: none; }
+    & > #nav-panel:has(.nav-line) {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 6px;
+      padding: 5px 8px 6px;
+      font-size: min(.8125rem, 18px);
+      &.hidden { display: none; }
+      & .nav-turn { min-width: 20px; }
+      & .nav-turn svg { display: block; width: 20px; height: 20px; }
+      & .nav-info { display: contents; }
+      & .nav-info > br { display: none; }
+      & .nav-info > b { grid-area: 1 / 2; }
+      & .nav-line, & .nav-trip-target { grid-column: 1 / -1; overflow-wrap: anywhere; }
+      & .nav-line { font-size: min(.875rem, 14px); line-height: 1.15; }
+    }
+    @media (max-width: 340px) {
+      --goal-top: max(100px, 64px + var(--prompt-h, 0px));
+      & [data-source="return"] { padding-inline: 8px; line-height: 1.25; }
+    }
+    @media (min-height: 701px) { & [data-source="return"] { font-size: min(1rem, 20px); } }
+  }
+  /* Stav načítání se vejde pod údaje v pravém sloupci i při vysokém textu průvodce. */
+  body.touch #hud[data-mode="foot"]:not(.camera):has(#first-start:not([hidden])) ~ #stream-status:not([data-problem]) {
+    left: auto;
+    right: 12px;
+    max-width: 124px;
+    line-height: 1.2;
+    @media (min-height: 701px) { font-size: min(1rem, 18px); }
+    @media (min-width: 341px) { max-width: 140px; }
+  }
+  /* Při prvním příchodu je čtení průvodce vlevo a stručná pozvánka v pravém sloupci. */
+  body.touch #hud[data-mode="foot"]:not(.camera):has(#first-start:not([hidden])) > #hud-notify:has(> [data-source="seasonal-invite"]) {
+    top: calc(var(--vitals-top) + var(--vitals-h, 0px) + 4px);
+    inset-inline: auto var(--edge);
+    width: min(124px, 42vw);
+    transform: none;
+    align-items: flex-end;
+  }
+  body.touch #hud #hud-notify > [data-source="seasonal-invite"] { padding: 6px 8px; font-size: min(.875rem, 18px); }
+}
+
+@media (width > 700px) {
+  @container herni-plocha-pc (width < calc(100vw + 1rem - 16px)) {
+    /* Při velkém písmu nechává návratová zpráva místo mapě a aktivní navigaci. */
+    body:not(.touch) #hud:not(:has(#first-start:not([hidden]))):has(> #hud-notify > [data-source="return"]) > #hud-notify {
+      top: calc(var(--edge) + var(--vitals-h, 0px) + var(--wanted-h, 0px) + var(--goal-h, 0px) + 10px);
+      left: auto;
+      right: var(--edge);
+      align-items: flex-end;
+    }
+  }
+}
+
+#stream-status[data-problem] {
+  box-sizing: border-box;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+#stream-status .stream-actions:not([hidden]) { display: grid; gap: 4px; margin-top: 6px; }
+#stream-status .stream-actions button {
+  min-height: 44px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+#stream-status .stream-actions button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+body:has(#pause:not(.hidden), #phone:not(.hidden), #crash:not(.hidden)) #stream-status[data-problem] { visibility: hidden; }
+
+@media (max-width: 400px) and (height >= 501px) and (orientation: portrait) {
+  body.touch #hud[data-mode="foot"] ~ #stream-status[data-problem] {
+    inset: 64px 12px auto auto;
+    width: 124px;
+    max-width: none;
+    padding: 6px 8px;
+    transform: none;
+    font-size: min(1rem, 15px);
+    line-height: 1.2;
+  }
+  body.touch:has(#stream-status[data-problem]:not([hidden])) #hud[data-mode="foot"] {
+    /* Panel s akcemi využije slot mapy a údaje začnou přímo pod ním. */
+    & > #mini-frame { visibility: hidden; }
+    & > #hud-top-right { top: max(220px, 64px + var(--status-h, 0px)); max-width: 124px; }
+  }
+}
+
+@media (width > 700px) {
+  body:not(.touch) #stream-status[data-problem] {
+    inset: auto 24px 24px auto;
+    width: min(18rem, 26vw);
+    max-width: none;
+    transform: none;
+  }
+  body:not(.touch) #stream-status .stream-actions:not([hidden]) { display: flex; flex-wrap: wrap; }
+}
+
+@media (max-width: 400px) and (height >= 501px) and (orientation: portrait) {
+  @container herni-plocha (width < calc(100vw + 1rem - 16px)) {
+    body.touch #hud[data-mode="foot"]:not(.camera):not(:has(#first-start:not([hidden]))):has(> #hud-prompt.show .prompt-note) {
+      & > #hud-prompt {
+        box-sizing: border-box;
+        padding: 6px 8px;
+        font-size: min(.9375rem, 15px);
+        line-height: 1.2;
+        overflow-wrap: anywhere;
+      }
+      & > #nav-panel {
+        top: calc(64px + var(--prompt-h, 0px));
+        gap: 6px;
+        max-width: calc(100vw - 156px);
+        padding: 4px 8px 5px;
+        font-size: min(.8125rem, 16px);
+        line-height: 1.2;
+        & .nav-turn { min-width: 20px; font-size: 1rem; }
+        & .nav-turn svg { width: 20px; height: 20px; }
+        & :is(.nav-more, .nav-line) { display: none; }
+      }
+      & > #hud-notify {
+        inset: calc(64px + var(--prompt-h, 0px) + var(--nav-h, 0px)) auto auto var(--edge);
+        align-items: flex-start;
+        transform: none;
+        max-width: calc(100vw - 156px);
+      }
+      & > #hud-notify > .notify {
+        padding: 6px 8px;
+        font-size: min(.9375rem, 15px);
+        line-height: 1.2;
+      }
+    }
+  }
+}

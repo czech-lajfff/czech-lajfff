@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { joinRoofHeights, packIds } from '../../src/data/roofHeightsFile.mjs';
 import { decodeLod, decodeTerrain, decodeTile, encodeLod, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
-import { applyRoofHeights, loadRoofHeights, requestRoofHeights, ROOF_HEIGHTS_WAIT_MS } from '../../src/world/roofHeights';
+import { applyRoofHeights, loadRoofHeights, requestRoofHeights, ROOF_HEIGHTS_WAIT_MS, withRoofColours } from '../../src/world/roofHeights';
+import { buildLodGeometry } from '../../src/world/buildingGeometry';
 import { publishedHeights, raise, roofAsl } from '../lib/roof-heights';
 // @ts-expect-error nástroj pipeline bez typů
 import { allRoofs, heightFiles, staleRoof } from '../../tools/build-heights.mjs';
@@ -30,6 +31,20 @@ describe('vydané soubory', () => {
     expect([again.heights, again.links]).toEqual([heights, links]);
     const manual = JSON.parse(readFileSync('tools/data/surveyed-building-roofs.json', 'utf8')).entries;
     for (const [id, e] of Object.entries(manual) as [string, { roofAsl: number }][]) expect(map.get(+id)?.[0], id).toBe(e.roofAsl);
+  });
+
+  it('zachová zaměřený hřeben členitého domu ve středním LOD1 i po přidání barvy', () => {
+    const tile = decodeLod(readFileSync('public/data/world/lod.bin')).tiles.find(t => t.tx === -1 && t.tz === 1)!;
+    const building = tile.buildings.find(b => b.id === 86367)!;
+    const mapped = joinRoofHeights(heights, links);
+    const coloured = withRoofColours(mapped, new Map([[building.id, 'a']]));
+    applyRoofHeights([building], coloured, 185, () => 5);
+    expect(building.keepRidge).toBe(true);
+    expect(building.roofColour).toBe('a');
+    const drawn = buildLodGeometry([{ b: building, base: 5, tx: -1, tz: 1 }], undefined, true)!;
+    const top = Math.max(...drawn.position.filter((_, i) => i % 3 === 1));
+    expect(top).toBeCloseTo(mapped.get(building.id)![0] - 185, 3);
+    expect(() => joinRoofHeights({ ...heights, ridgeSlots: [0, 0] }, links)).toThrow('neplatný výběr hřebenů');
   });
 
   it('dlaždice ani LOD kótu IPR nenesou: 16 ručně měřených domů má výšku z podlaží OSM', () => {

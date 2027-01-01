@@ -728,7 +728,8 @@ export class StreetLamps {
     const col = this.collision;
     return (x: number, z: number, cx: number, cz: number, bridge = false) => {
       // na mostě stojí lampa na mostovce: voda pod ní nevadí a překážky se hledají ve výšce mostovky
-      if (!bridge && (col.terrain.isWater(x, z) || col.terrain.isPortalCut(x, z))) return true;
+      if (!bridge && (col.terrain.isWater(x, z) || col.terrain.isPortalCut(x, z)
+          || col.insideBuildingPassage?.(x, z))) return true;
       // pod zastřešenou lodžií Valdštejnské saly terreny nemá stát pouliční lampa
       if (!bridge && inWallensteinLoggia(x, z)) return true;
       // vchody nahrazených památek zůstávají volné

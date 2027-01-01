@@ -2,10 +2,10 @@
 // Podlahy, dveře a obrys jsou stejné jako u běžného modelu (models.ts), cestující i nástup se tedy nemění.
 // Obecný tvar bez značky výrobce; není to kopie skutečného vozu.
 import * as THREE from 'three';
-import { FUNICULAR, funicularBay, funicularRoof } from '../../transit/models';
+import { FUNICULAR, FUNICULAR_LOOK, funicularBay, funicularRoof } from '../../transit/models';
 import { FineGeo, rect, roundPath as path, type P2 } from './fineGeo';
 
-const BODY = '#e2e4e6', DARK = '#1d252c', FLOOR = '#33383c', STEEL = '#b9bdc1', SEAT = '#31566d', EDGE = '#d8b13a', IRON = '#26292c';
+const { body: BODY, band: BAND, sill: SILL, endLow: END_LOW, endHigh: END_HIGH, endHalf: END_HALF } = FUNICULAR_LOOK, DARK = '#2b3338', FLOOR = '#33383c', STEEL = '#b9bdc1', SEAT = '#31566d', EDGE = '#d8b13a', IRON = '#26292c';
 const { width: W, doorHalf: DOOR, ceiling: CEILING, step: STEP } = FUNICULAR, SIDE = W / 2, SLOPE = STEP / 3, BAYS = 4, THICK = 0.06;
 /** výška kolejí pod vozem v jeho souřadnicích */
 const rail = (z: number) => 1.1 - z * SLOPE;
@@ -22,18 +22,13 @@ class Fine extends FineGeo {
   }
 }
 
-/** otvory jednoho oddílu: okna vedle dveří a nadsvětlí pod šikmou střechou */
+/** otvory jednoho oddílu: po jednom prostém okně vedle dveří */
 function openings(z: number, floor: number): { pts: P2[]; r: number }[] {
-  const z0 = z - 1.5, z1 = z + 1.5, low = floor + 0.7, high = floor + 2, over = floor + CEILING + 0.07, top = (q: number) => funicularRoof(q) - 0.13;
-  const end = Math.min(z1 - 0.07, 4.5 + (2.98 - 0.13 - over - 0.09) / SLOPE);
-  return [
-    { pts: rect(z0 + 0.06, z - DOOR - 0.07, low, high), r: 0.09 },
-    { pts: rect(z + DOOR + 0.07, z1 - 0.06, low, high), r: 0.09 },
-    { pts: [[z0 + 0.06, over], [end, over], [end, top(end)], [z0 + 0.06, top(z0 + 0.06)]], r: 0.05 },
-  ];
+  const { pane, paneWidth } = FUNICULAR_LOOK;
+  return [-pane, pane].map((d) => ({ pts: rect(z + d - paneWidth / 2, z + d + paneWidth / 2, floor + SILL, floor + CEILING), r: 0.03 }));
 }
 /** čelo: rozsah svislého okna */
-const endWindow = (end: 1 | -1) => { const { floor } = funicularBay(end > 0 ? 0 : BAYS - 1); return [floor + 0.86, funicularRoof(end * 6) - 0.16] as const; };
+const endWindow = (end: 1 | -1) => { const { floor } = funicularBay(end > 0 ? 0 : BAYS - 1); return [floor + END_LOW, floor + END_HIGH] as const; };
 
 function room(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = g.attributes.position, n = g.attributes.normal, a = new Float32Array(p.count);
@@ -72,6 +67,8 @@ export function funicularBody(): THREE.BufferGeometry {
         f.holes.push(path(new THREE.Path(), inner, o.r * 0.8));
         g.wall(f, SIDE - 0.012, side, THICK - 0.03, DARK);
       }
+      // petrolejový pruh pod okny po obou stranách dveří
+      for (const [from, to] of [[z0, z - DOOR - 0.05], [z + DOOR + 0.05, z1]]) g.box(0.012, SILL - 0.06, to - from, side * (SIDE + 0.004), floor + (SILL - 0.06) / 2 + 0.02, (from + to) / 2, BAND);
       g.box(0.1, 0.03, DOOR * 2, side * (SIDE - 0.05), floor + 0.006, z, STEEL).box(0.014, 0.004, DOOR * 2 - 0.04, side * (SIDE - 0.125), floor + 0.006, z, EDGE);
       g.box(0.03, 0.05, DOOR * 4 + 0.08, side * (SIDE + 0.012), floor + CEILING + 0.02, z, DARK);
       g.box(0.02, 0.03, 0.09, side * (SIDE - 0.07), floor + 1.15, z + DOOR + 0.035, EDGE); // tlačítko dveří
@@ -107,16 +104,17 @@ export function funicularBody(): THREE.BufferGeometry {
   roof.moveTo(-SIDE + 0.02, roofY - 0.08); roof.lineTo(SIDE - 0.02, roofY - 0.08); roof.quadraticCurveTo(SIDE + 0.03, roofY - 0.05, SIDE - 0.03, roofY + 0.03); roof.quadraticCurveTo(SIDE - 0.2, roofY + 0.11, 0, roofY + 0.13); roof.quadraticCurveTo(-SIDE + 0.2, roofY + 0.11, -SIDE + 0.03, roofY + 0.03); roof.quadraticCurveTo(-SIDE - 0.03, roofY - 0.05, -SIDE + 0.02, roofY - 0.08);
   g.slope(roof, -6.08, 6.08, BODY);
   for (const s of [-1, 1]) g.slope(path(new THREE.Shape(), rect(s * SIDE - 0.02, s * SIDE + 0.02, roofY - 0.115, roofY - 0.085), 0.008), -6.05, 6.05, DARK);
-  // čela: rám s velkým oknem, nárazník a stěrač
+  // čela: plný parapet, jedno prosté okno, nárazník a stěrač
   for (const end of [1, -1] as const) {
     const [a, b] = endWindow(end), base = rail(end * 6) + 0.16, s = path(new THREE.Shape(), rect(-SIDE + 0.012, SIDE - 0.012, base, funicularRoof(end * 6) - 0.04), 0.07);
-    s.holes.push(path(new THREE.Path(), rect(-SIDE + 0.13, SIDE - 0.13, a, b), 0.12));
+    s.holes.push(path(new THREE.Path(), rect(-END_HALF, END_HALF, a, b), 0.03));
     g.end(s, end * 6, 0.1, BODY);
-    const f = path(new THREE.Shape(), rect(-SIDE + 0.13, SIDE - 0.13, a, b), 0.12); f.holes.push(path(new THREE.Path(), rect(-SIDE + 0.16, SIDE - 0.16, a + 0.03, b - 0.03), 0.1));
+    const f = path(new THREE.Shape(), rect(-END_HALF, END_HALF, a, b), 0.03); f.holes.push(path(new THREE.Path(), rect(-END_HALF + 0.035, END_HALF - 0.035, a + 0.035, b - 0.035), 0.02));
     g.end(f, end * 6.015, 0.06, DARK);
+    g.box(W - 0.12, a - base - 0.2, 0.012, 0, (base + 0.1 + a - 0.1) / 2, end * 6.052, BAND);
     g.slab(W - 0.16, 0.2, 0.12, 0.05, 0, base + 0.16, end * 6.09, DARK);
     for (const x of [-0.81, 0.81]) g.slab(0.36, 0.2, 0.05, 0.07, x, funicularBay(end > 0 ? 0 : BAYS - 1).floor + 0.57, end * 6.045, DARK);
-    g.rod([0.1, a - 0.05, end * 6.07], [0.62, a + 0.5, end * 6.07], 0.008, DARK, 6).rod([0.36, a + 0.08, end * 6.062], [0.8, a + 0.68, end * 6.062], 0.009, DARK, 6);
+    g.rod([0.1, a - 0.05, end * 6.07], [0.5, a + 0.36, end * 6.07], 0.008, DARK, 6).rod([0.3, a + 0.08, end * 6.062], [0.66, a + 0.52, end * 6.062], 0.009, DARK, 6);
   }
   // pult průvodčího na dolním konci
   const { floor } = funicularBay(0);
@@ -142,7 +140,7 @@ export function funicularGlass(): THREE.BufferGeometry {
     const { z, floor } = funicularBay(i);
     for (const o of openings(z, floor)) for (const s of [-1, 1]) g.put(new THREE.ShapeGeometry(path(new THREE.Shape(), o.pts, o.r), 4).rotateY(-Math.PI / 2).translate(s * (SIDE - 0.03), 0, 0), '#ffffff');
   }
-  for (const end of [1, -1] as const) { const [a, b] = endWindow(end); g.put(new THREE.ShapeGeometry(path(new THREE.Shape(), rect(-SIDE + 0.13, SIDE - 0.13, a, b), 0.12), 5).translate(0, 0, end * 6.01), '#ffffff'); }
+  for (const end of [1, -1] as const) { const [a, b] = endWindow(end); g.put(new THREE.ShapeGeometry(path(new THREE.Shape(), rect(-END_HALF, END_HALF, a, b), 0.03), 3).translate(0, 0, end * 6.01), '#ffffff'); }
   // zábrany za sedadly
   for (let i = 1; i < BAYS; i++) { const { z, floor } = funicularBay(i); for (const s of [-1, 1]) g.put(new THREE.PlaneGeometry(0.8, 0.9).translate(s * 0.76, floor + 0.55, z + 1.45), '#ffffff'); }
   return g.build();
@@ -152,15 +150,16 @@ export function funicularGlass(): THREE.BufferGeometry {
 export function funicularLeaf(leaf: -1 | 1): { frame: THREE.BufferGeometry; glass: THREE.BufferGeometry } {
   const g = new Fine(), t = new Fine();
   for (let i = 0; i < BAYS; i++) {
-    const { z, floor } = funicularBay(i), a = leaf < 0 ? z - DOOR : z + 0.004, b = leaf < 0 ? z - 0.004 : z + DOOR, hole = rect(a + 0.065, b - 0.065, floor + 0.32, floor + CEILING - 0.12);
+    const { z, floor } = funicularBay(i), a = leaf < 0 ? z - DOOR : z + 0.004, b = leaf < 0 ? z - 0.004 : z + DOOR, hole = rect(a + 0.065, b - 0.065, floor + SILL, floor + CEILING - 0.12);
     for (const side of [-1, 1]) {
       const s = path(new THREE.Shape(), rect(a + 0.007, b - 0.007, floor + 0.012, floor + CEILING - 0.012), 0.02);
       s.holes.push(path(new THREE.Path(), hole, 0.07));
       g.wall(s, SIDE + 0.045, side, 0.036, BODY);
-      const f = path(new THREE.Shape(), hole, 0.07); f.holes.push(path(new THREE.Path(), rect(a + 0.083, b - 0.083, floor + 0.338, floor + CEILING - 0.138), 0.055));
+      const f = path(new THREE.Shape(), hole, 0.07); f.holes.push(path(new THREE.Path(), rect(a + 0.083, b - 0.083, floor + SILL + 0.018, floor + CEILING - 0.138), 0.055));
       g.wall(f, SIDE + 0.041, side, 0.028, DARK);
+      g.box(0.008, SILL - 0.08, b - a - 0.05, side * (SIDE + 0.068), floor + SILL / 2, (a + b) / 2, BAND);
       g.box(0.03, CEILING - 0.03, 0.014, side * (SIDE + 0.027), floor + CEILING / 2, z + leaf * 0.006, DARK);
-      g.rod([side * (SIDE - 0.02), floor + 0.95, z + leaf * 0.05], [side * (SIDE - 0.02), floor + 1.35, z + leaf * 0.05], 0.011, STEEL, 10);
+      g.rod([side * (SIDE - 0.02), floor + 0.95, z + leaf * 0.05], [side * (SIDE - 0.02), floor + 1.35, z + leaf * 0.05], 0.011, STEEL, 7);
       t.put(new THREE.ShapeGeometry(path(new THREE.Shape(), hole, 0.07), 4).rotateY(-Math.PI / 2).translate(side * (SIDE + 0.026), 0, 0), '#ffffff');
     }
   }

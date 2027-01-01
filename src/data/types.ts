@@ -167,6 +167,10 @@ export interface BuildingRec {
   fixedTop?: true;
   /** výška střechy nad okapem z IPR (0 = plochá); doplní se až za běhu, src/world/roofHeights.ts */
   rise?: number;
+  /** Zaměřený hřeben musí zůstat vidět i v běžném LOD1. */
+  keepRidge?: true;
+  /** Počet řad průčelí včetně přízemí, který se nesmí odvodit z nové kóty střechy. */
+  facadeRows?: number;
   /** barva střechy z ortofota ČÚZK; doplní se až za běhu, src/world/roofHeights.ts */
   roofColour?: RoofColour;
   /** spodní hrana (building:part min_height) */
@@ -330,6 +334,8 @@ export interface LodBuilding {
   fixedTop?: true;
   /** viz BuildingRec.rise */
   rise?: number;
+  /** viz BuildingRec.keepRidge */
+  keepRidge?: true;
   /** viz BuildingRec.roofColour */
   roofColour?: RoofColour;
   p: Coords;

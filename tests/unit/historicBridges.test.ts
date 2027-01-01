@@ -151,11 +151,32 @@ preparedTest('na společné mapě zachová obě ramena Hlávkova mostu i bez dop
     }
   }
 
-  // The target bank point has a physical abutment nearby but remains walkable.
+  // Krajní náhradní pilíř stojí jižně od podchodu. Jeho pata je pod dnem, vrchol dosedá k podhledu.
+  const [px, pz] = toLocal(50.0974343, 14.4371018);
+  const axis = deckFrame(1124, -901, 1131, -1109);
+  const bed = terrain.heightAt(px, pz);
+  const deck = bridges.deckAt(px, pz)!;
+  const support = bridges.walls.filter(wall =>
+    Math.hypot((wall.ax + wall.bx) / 2 - px, (wall.az + wall.bz) / 2 - pz) < 2 &&
+    Math.hypot(wall.ax - wall.bx, wall.az - wall.bz) > 30);
+  expect(support).toHaveLength(2);
+  for (const wall of support) {
+    expect(wall.base).toBeCloseTo(bed - 1, 2);
+    expect(wall.top).toBeGreaterThan(5);
+    expect(wall.top).toBeCloseTo(deck - 1.3, 2);
+  }
+  const mesh = bridges.group.getObjectByName('bridges')!;
+  const from = new Vector3(px + axis.ux * 3, 0, pz + axis.uz * 3);
+  const ray = new Raycaster(from, new Vector3(-axis.ux, 0, -axis.uz), 0, 3);
+  for (const y of [bed + 0.2, deck - 1.5]) {
+    ray.ray.origin.y = y;
+    bridges.updateVisibility(ray.ray.origin);
+    const hit = ray.intersectObject(mesh, false)[0];
+    expect(hit?.distance).toBeCloseTo(1.35, 1);
+  }
+
+  // Původní bod podchodu na břehu zůstává průchozí.
   const [x, z] = toLocal(50.0976, 14.4370);
-  const support = bridges.walls.some((wall) => Math.hypot((wall.ax + wall.bx) / 2 - x, (wall.az + wall.bz) / 2 - z) < 16 &&
-    wall.base > -2 && wall.top > 5);
-  expect(support).toBe(true);
   const ground = terrain.heightAt(x, z);
   expect(collision.resolve(x, z, 0.35, ground).hit).toBe(false);
 });

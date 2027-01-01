@@ -601,6 +601,8 @@ export class HUD {
   readonly notices = new NoticeLog();
   notify(text: string, kind: QueuedNotice['kind'] = 'info', ms = 3500, source?: QueuedNotice['source']): void {
     this.notices.add(text, kind, this.clock.textContent ?? '');
+    // Stav okolí má vlastní trvalý panel s akcemi; v telefonu zůstane v historii.
+    if (source === 'stream-trouble') return;
     const shown = this.shownNotices.get(text);
     if (shown?.el.isConnected) { shown.until = performance.now() + ms; return; }
     const entry = this.notices.list[0];
@@ -615,6 +617,21 @@ export class HUD {
     this.pumpNotices();
   }
 
+  private streamLoading = false;
+
+  /** Stav okolí má přednost před sezónní pozvánkou. Pozvánka zůstane v historii i ve frontě. */
+  setStreamLoading(loading: boolean): void {
+    if (loading === this.streamLoading) return;
+    this.streamLoading = loading;
+    if (loading) for (const [text, shown] of this.shownNotices) {
+      if (shown.notice.source !== 'seasonal-invite') continue;
+      if (shown.until > performance.now()) this.noticeQueue.add(shown.notice);
+      shown.el.remove();
+      this.shownNotices.delete(text);
+    }
+    this.pumpNotices();
+  }
+
   private readonly noticeQueue = new NoticeQueue();
   private readonly shownNotices = new Map<string, { el: HTMLElement; since: number; until: number; notice: QueuedNotice }>();
   private noticeTimer = 0;
@@ -624,13 +641,14 @@ export class HUD {
   private pumpNotices(): void {
     const now = performance.now();
     for (const [text, shown] of this.shownNotices) {
-      const end = this.noticeQueue.size ? Math.min(shown.until, shown.since + noticeTime(shown.notice, true)) : shown.until;
+      const end = this.noticeQueue.hasReady(this.streamLoading)
+        ? Math.min(shown.until, shown.since + noticeTime(shown.notice, true)) : shown.until;
       if (shown.el.isConnected && now < end) continue;
       shown.el.remove();
       this.shownNotices.delete(text);
     }
     const most = this.phone.matches && document.body.classList.contains('touch') ? 1 : undefined;
-    for (let next = this.noticeQueue.next(this.shownNotices.size, most); next; next = this.noticeQueue.next(this.shownNotices.size, most)) {
+    for (let next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading); next; next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading)) {
       // Čekající zpráva se po překladu může shodovat s už viditelnou.
       const text = next.text;
       const shown = this.shownNotices.get(text);

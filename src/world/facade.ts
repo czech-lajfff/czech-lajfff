@@ -302,6 +302,13 @@ export const shopOpeningsGLSL = `
       shopMezzFrame = max(max(1.0 - step(0.045, abs(v - 3.42)),
         1.0 - step(0.045, abs(v - 3.08))), 1.0 - step(0.04, cx));
       shopMezzFrame *= shopMezz;
+      if (isDoor < 0.5 && passageCutsWindow(vPassageFacade, passageAxis,
+        halfW + ${f(SHOP_TRIM)}, groundLevel + sill, slope)) {
+        isWin = 0.0; surround = 0.0;
+      }
+      if (shopMezz > 0.0 && passageCutsWindow(vPassageFacade, passageAxis, mezzHalf, groundLevel + 3.08, slope)) {
+        shopMezz = 0.0; shopMezzFrame = 0.0;
+      }
       // A wider reveal keeps piers legible between the continuous shop windows.
       frame = max(frame, step(cx, bay * 0.5) * step(halfW + 0.10, cx) * step(sill, v) * step(v, ${f(SHOP_TOP)}));`;
 
@@ -331,11 +338,16 @@ export const hallFacadeGLSL = `
     float gate = (1.0 - shop) * step(${f(HALL_GATE.minLen)}, len) * step(${f(HALL_GATE.minTop)}, top) * step(axis, ${f(HALL_GATE.half)}) * step(0.0, above) * step(above, top);
     float rib = abs(fract(u * 3.2) - 0.5);
     float slat = step(0.89, fract(above * 2.8));
+    float moduleAxis = (floor(u / spacing) + 0.5) * spacing;
+    if (gate > 0.0 && passageCutsOpening(vPassageFacade, moduleAxis, ${f(HALL_GATE.half)}, vFac.w)) gate = 0.0;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.47, 0.48), 0.57)
                      * (1.0 - 0.24 * rib * broad);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.23, 0.24) * (1.0 - slat * fine * 0.38), gate);
     glass = step(2.9, axis) * step(axis, 5.2) * step(H - 1.65, vFac.y) * step(vFac.y, H - 0.72)
           * step(2.4, above) * step(0.045, cx);
+    float paneAxis = moduleAxis + (u < moduleAxis ? -4.05 : 4.05);
+    float paneSill = max(H - 1.65, vFac.w + slope * (paneAxis - u) + 2.4);
+    if (glass > 0.0 && passageCutsWindow(vPassageFacade, paneAxis, 1.15, paneSill, 0.0)) glass = 0.0;
     gPane = vec3(floor(u / spacing) + 0.5 * step(0.5, fract(u / spacing)), 1.0, len);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.125, 0.14), glass);
 `;
@@ -350,6 +362,9 @@ export const officeParterGLSL = `
     float lobbyAxis = abs(fract(u / lobbyPitch) - 0.5) * lobbyPitch;
     float top = min(${f(OFFICE_GLASS_TOP)}, H - 0.3);
     float facade = step(${f(OFFICE_GLASS_SILL)}, v) * step(v, top) * wall;
+    float paneAxis = (floor(u / spacing) + 0.5) * spacing;
+    float paneSill = vFac.w + slope * (paneAxis - u) + ${f(OFFICE_GLASS_SILL)};
+    if (passageCutsWindow(vPassageFacade, paneAxis, spacing * 0.5, paneSill, slope)) facade = 0.0;
     float lobby = step(lobbyAxis, ${f(OFFICE_LOBBY_HALF)}) * facade;
     isWin = step(axis, spacing * 0.5 - ${f(OFFICE_FRAME)}) * facade;
     frame = max(1.0 - step(${f(OFFICE_FRAME)}, axis), step(spacing * 0.5 - ${f(OFFICE_FRAME)}, axis));

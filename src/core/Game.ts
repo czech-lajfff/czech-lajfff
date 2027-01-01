@@ -1681,10 +1681,25 @@ export class Game implements GameCtx {
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
     window.addEventListener('resize', () => this.resize(), { signal });
-    const showStreamStatus = streamStatus();
-    world.onStatus = (state) => showStreamStatus(this.outdoors ? state : null);
-    this.interiors.onChange = (scene) => { trail.add(scene ? 'interior' : 'outside'); if (scene) showStreamStatus(null); };
-    world.onTrouble = (failing) => {
+    const surroundings = streamStatus(() => world.retryAround());
+    let streamState: 'slow' | 'empty' | null = null;
+    let streamTrouble = false;
+    const updateSurroundings = () => {
+      surroundings.update(streamState, this.outdoors);
+      this.hud.setStreamLoading(this.outdoors && (streamTrouble || streamState !== null));
+    };
+    world.onStatus = state => { streamState = state; updateSurroundings(); };
+    this.interiors.onChange = scene => {
+      trail.add(scene ? 'interior' : 'outside');
+      if (scene) {
+        surroundings.update(streamState, false);
+        this.hud.setStreamLoading(false);
+      } else updateSurroundings();
+    };
+    world.onTrouble = failing => {
+      streamTrouble = failing;
+      surroundings.trouble(failing);
+      updateSurroundings();
       if (failing) this.hud.notify(t('ui.tilesFailed'), 'bad', 8000, 'stream-trouble');
       else this.hud.notify(t('ui.tilesBack'), 'good');
     };
@@ -2511,8 +2526,8 @@ export class Game implements GameCtx {
       const { from, to } = this.loweredStart;
       this.hud.notify(t('fps.lowered', { from: t(`set.q.${from}`), to: t(`set.q.${to}`) }), 'info', 14_000);
     }
-    if (!this.onboarding.active) this.hud.notify(t(save ? 'ui.welcomeBack' : this.touch ? 'ui.welcomeTouch' : 'ui.welcome'), 'info', 7000);
-    if (this.time.christmasSeason && !save) this.onboarding.afterFirstCard(() => this.hud.notify(t('ui.xmasMarkets'), 'good', 7000));
+    if (!this.onboarding.active) this.hud.notify(t(save ? 'ui.welcomeBack' : this.touch ? 'ui.welcomeTouch' : 'ui.welcome'), 'info', 7000, save ? 'return' : undefined);
+    if (this.time.christmasSeason && !save) this.onboarding.afterFirstCard(() => this.hud.notify(t('ui.xmasMarkets'), 'good', 7000, 'seasonal-invite'));
     this.clock.reset();
     // klávesy stisknuté na úvodní obrazovce (Esc) do hry nepatří
     this.input.endFrame();
@@ -2864,12 +2879,12 @@ export class Game implements GameCtx {
     if (!landmark) return;
     const destination = this.maps.waypoint;
     if (destination || this.occupied || this.taxi.active || this.restoringTaxi) {
-      this.hud.notify(t(destination ? 'ui.libraryPlaceKeepDestination' : 'ui.libraryPlaceOffer', { name: landmark.name }));
+      this.hud.notify(t(destination ? 'ui.libraryPlaceKeepDestination' : 'ui.libraryPlaceOffer', { name: landmark.name }), 'info', 3500, 'return');
       return;
     }
     this.setWaypoint({ x: place.x, z: place.z, origin: 'player', pick: { kind: 'landmark', id: landmark.id },
       get label() { return landmark.name; } });
-    this.hud.notify(t('ui.libraryPlaceMarked', { name: landmark.name }));
+    this.hud.notify(t('ui.libraryPlaceMarked', { name: landmark.name }), 'info', 3500, 'return');
   }
   /** Do uložení jde jen osobní cíl; cíl mise se po načtení obnoví z jejího stavu. */
   private savedWaypoint(): SaveData['waypoint'] {
