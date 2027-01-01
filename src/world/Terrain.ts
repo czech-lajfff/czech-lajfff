@@ -8,8 +8,6 @@ import { cutTexels, inStreetCut, STREET_CUT_GLSL } from './streetCut';
 import { landingAt, plantingHeight, streetField, streetTops, wireField } from './streetLevels';
 import { ClipmapView } from './clipmapView';
 import { addGroundPatch } from './groundPatch';
-import { husitskaCut } from './husitskaCut';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyContactShade, CAR_GRID, contactShade, WALL_ROW } from '../vehicles/contactShade';
 import { applyLampLight } from './lampLight';
 import { nightOnly, withNightVariant } from './nightVariant';
@@ -525,8 +523,6 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   private stefanik?: { base: THREE.BufferGeometry; join: THREE.BufferGeometry };
   private joinStreet?: TerrainData;
   private withBank: Partial<Record<string,THREE.BufferGeometry>> = {};
-  private husitska?: ReturnType<typeof husitskaCut>;
-  private husitskaJoins = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
   // Jen v dosahu podrobných cest. Vzdálené prstence u mostu kvůli břehu nedělíme.
   private localJoin(join: THREE.BufferGeometry, x: number, z: number) {
     const scale = this.uniforms.uScale.value;
@@ -541,23 +537,9 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
       const key = vyton ? 'vyton-' + part : part!;
       join = this.withBank[key] ??= stefanikTerrainJoin(this.data,this.joinStreet,part,vyton);
     }
-    if (!this.husitska) return join;
-    const known = this.husitskaJoins.get(join);
-    if (known) return known;
-    const joined = mergeGeometries([join, this.husitska.geometry]);
-    if (!joined) throw new Error('Neslučitelné plochy terénu pod výhybkou.');
-    joined.userData = { ...join.userData, husitska: true };
-    this.husitskaJoins.set(join, joined);
-    return joined;
+    return join;
   }
 
-  installHusitskaCut(rails: Parameters<typeof husitskaCut>[0], deck: Parameters<typeof husitskaCut>[2]): void {
-    if (!this.stefanik || this.husitska) return;
-    this.husitska = husitskaCut(rails, (x, z) => this.drawnHeightAt(x, z), deck);
-    if (!this.husitska) return;
-    this.ahead.clear();
-    this.moveStefanik(this.mesh.position.x, this.mesh.position.z);
-  }
   private stefanikWires?: TerrainData;
   /** Výšky ulic u severního konce mostu jako čistá bilineární mřížka: na ní leží i dělí se trolej (tramOverhead.ts). */
   get stefanikGrid() { return this.stefanik ? this.stefanikWires ??= wireField(this.data, { minX: 200, minZ: -950, maxX: 560, maxZ: -820 }) : undefined; }
@@ -939,8 +921,6 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
 
   heightAt(x: number, z: number): number {
     if (this.canal && inCanal(this.canal, x, z)) return this.waterLevelNear(x, z) - CANAL_DEPTH;
-    const cut = this.husitska?.heightAt(x, z);
-    if (cut !== undefined) return cut;
     const grid = this.groundGrid(x, z);
     if (grid !== this.data) return terraceHeight(x,z,bankHeight(x, z, terrainSurface(grid, x, z)));
     return terraceHeight(x,z,bankHeight(x, z, this.region ? blendedHeight(this.data, this.region, x, z) : sampleHeight(this.data, x, z)));
@@ -949,15 +929,13 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   /** Terén, jak ho kreslí GPU poblíž kamery (trojúhelníky mřížky), pokud v bodě platí `ground` z kolizí; jinak null. V korytě Čertovky je síť vyříznutá, platí dno z kolizí. */
   drawnAt(x: number, z: number, ground: number): number | null {
     if (this.canal && inCanal(this.canal, x, z)) return null;
-    const cut = this.husitska?.heightAt(x, z);
-    if (cut !== undefined) return Math.abs(cut - ground) < 1e-3 ? cut : null;
     if (this.groundGrid(x, z) !== this.data) return Math.abs(this.heightAt(x, z) - ground) < 1e-3 ? ground : null;
     return Math.abs(this.heightAt(x, z) - ground) < 1e-3 ? ground + terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.data, x, z))) - terraceHeight(x,z,bankHeight(x, z, sampleHeight(this.data, x, z))) : null;
   }
   /** výška kreslených trojúhelníků v městské mřížce; od plynulé `heightAt` se mezi vzorky liší o centimetry až desítky centimetrů */
   drawnHeightAt(x: number, z: number): number {
     if (this.canal && inCanal(this.canal, x, z)) return this.heightAt(x, z);
-    return this.husitska?.heightAt(x, z) ?? terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.groundGrid(x, z), x, z)));
+    return terraceHeight(x,z,bankHeight(x, z, terrainSurface(this.groundGrid(x, z), x, z)));
   }
 
   // ---------- okolí Prahy (Region.ts) ----------

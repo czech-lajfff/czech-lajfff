@@ -566,6 +566,21 @@ async function measureRun(browser, index, profile, baseUrl) {
       },
       resources,
     };
+  } catch (error) {
+    // Kde běh uvázl: bez toho je z vypršení vidět jen název čekání. Stránka sama nemusí odpovídat.
+    const state = await Promise.race([delay(5000, 'stránka neodpovídá', { ref: false }), page.evaluate(() => {
+      const g = window.game, button = document.querySelector('#start-btn');
+      return {
+        marks: window.__cold?.marks, choice: !!document.querySelector('#quality-choice'),
+        button: button && { class: button.className, disabled: button.disabled, onclick: typeof button.onclick },
+        game: g && { started: g.started, paused: g.paused, canTravel: g.canTravel, quality: g.settings.quality, frame: g.renderer.info.render.frame },
+        body: document.body.className, status: document.querySelector('#loading')?.innerText.slice(0, 200),
+      };
+    }).catch((e) => `stav nelze přečíst: ${e.message}`)]);
+    const detail = ` · stav: ${JSON.stringify(state)}${errors.length ? ` · chyby: ${errors.slice(0, 5).join(' | ')}` : ''}`;
+    console.error(`[cold-start] běh ${index + 1} (${profile.id}) selhal: ${error.message.split('\n')[0]}${detail}`);
+    error.message += detail;
+    throw error;
   } finally {
     await context.close().catch(() => {});
   }

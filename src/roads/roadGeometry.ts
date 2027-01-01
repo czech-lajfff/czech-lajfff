@@ -22,6 +22,7 @@ import { besideTrack, openTrack, pairBreaks, pairCandidates } from './trackPairs
 import platforms from '../data/tram-platforms.json';
 import { addRailPlatforms } from './railPlatforms';
 import { inRailYard } from './railYards';
+import painted from '../data/paintedRails.json';
 import { curveTracks } from './trackCurves';
 import { boardingProfile, bounds, cross, edgeProfile, intersects, offsetEdge, partition, pointsOf, triangulate,
   parallelOffsets, type Bounds, type PlatformProfile, type PlatformRec, type Point } from './platformProfile';
@@ -46,6 +47,7 @@ import { carriageLift, CROSSING_LIFT, FOOTWAY_LIFT, PEDESTRIAN_LIFT, roadRank, S
 export { carriageLift } from './surfaceLevels';
 import type { RoadRec, RailRec, TerrainData } from '../data/types';
 import { seifertovaArea, seifertovaLevel, seifertovaRails } from '../world/seifertovaViaduct';
+import { noveSpojeniArea, noveSpojeniLevel, noveSpojeniRails } from '../world/noveSpojeniViaduct';
 
 export interface WayAttr { cls: string; lanes: number; w: number; flags: number; surf: number; paint?: LaneProfile }
 /** `to` = protější cesta v křižovatce (v uzlu dvou cest netřeba) */
@@ -775,6 +777,8 @@ function raisedBends(p: ArrayLike<number>, ground: (x: number, z: number) => num
 }
 
 /** trať vzhledem k vozovce: samostatné těleso (štěrk nebo tráva), ve vozovce asfalt nebo kostky */
+/** koleje mimo nádraží, které se kreslí stejně jako kolejiště (konce mostů) */
+const paintedRails = new Set(painted.ids);
 export const TRACK = { ballast: 0, road: 1, sett: 2, grass: 3 } as const;
 
 /** konec vozovky uvnitř průběžné ulice s jiným povrchem: délka `d` od konce, výška 3 cm pod tou ulicí (pásy se podle terénu liší o centimetr) a její třída */
@@ -929,8 +933,9 @@ export function headRamp(breaks: readonly number[], at: (s: number) => boolean):
   };
 }
 
-/** Spojí koleje, které na sebe v uzlu navazují jako jediné dvě: pás pak v ohybu nemá klínovou mezeru. */
-export function joinTracks(tracks: readonly ArrayLike<number>[]): number[][] {
+/** Spojí koleje, které na sebe v uzlu navazují jako jediné dvě: pás pak v ohybu nemá klínovou mezeru.
+ * Se `group` se spojí jen koleje téže skupiny a pole se zkracuje s čarami: po návratu `group[i]` patří k i-té čáře. */
+export function joinTracks(tracks: readonly ArrayLike<number>[], group?: number[]): number[][] {
   const lines = tracks.map((p) => Array.from(p)), ends = new Map<number, number>();
   const key = (p: number[], tail: boolean) => (tail ? coordKey(p[p.length - 2], p[p.length - 1]) : coordKey(p[0], p[1]));
   // uzel uprostřed jiné koleje je výhybka, tam se nespojuje
@@ -942,9 +947,11 @@ export function joinTracks(tracks: readonly ArrayLike<number>[]): number[][] {
       const k = key(lines[i], tail);
       if (ends.get(k) !== 2) continue;
       const j = lines.findIndex((q, n) => n !== i && (key(q, true) === k || key(q, false) === k));
-      if (j < 0) continue;
+      if (j < 0 || group && group[j] !== group[i]) continue;
       const a = tail ? lines[i] : flip(lines[i]), b = key(lines[j], false) === k ? lines[j] : flip(lines[j]);
-      lines[i] = [...a, ...b.slice(2)]; lines.splice(j, 1); if (j < i) i--;
+      // uzavřenou smyčku by zjednodušení čáry sesypalo do bodu a koleje by zmizely
+      if (coordKey(a[0], a[1]) === coordKey(b[b.length - 2], b[b.length - 1])) continue;
+      lines[i] = [...a, ...b.slice(2)]; lines.splice(j, 1); group?.splice(j, 1); if (j < i) i--;
       again = true; break;
     }
   }
@@ -2060,21 +2067,27 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     for (const [q, b] of bufs.entries()) for (let i = from[q]; i < b.road.length / 4; i++) b.pos[i * 3 + 1] -= (RAIL_HEAD.lift - 0.003) * (1 - ramp.lift(b.road[i * 4 + 1]));
   }
   // kolejiště nádraží: všechny koleje z OSM na štěrku; ve výhybkách leží pásy nad sebou po 4 mm a kolejnice až nad nimi
-  const yard = inp.rails.filter((r) => r.t === 'rail' && (!r.bridge || seifertovaRails.has(r.id)) && !r.tunnel && r.p.length >= 4 && Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1])));
+  const yard = inp.rails.filter((r) => r.t === 'rail' && (!r.bridge || seifertovaRails.has(r.id) || noveSpojeniRails.has(r.id)) && !r.tunnel && r.p.length >= 4 && (paintedRails.has(r.id) || noveSpojeniRails.has(r.id) || Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1]))));
   if (yard.length) {
     const near = (inp.edgeRails ?? []).filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel).map((r) => r.p);
-    const lines = joinTracks(curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length)), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
+    // koleje estakády se zvedají jinak než pozemní, proto se s nimi nespojují
+    const onNoveLine = yard.map((r) => noveSpojeniRails.has(r.id) ? 1 : 0);
+    const lines = joinTracks(curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length), onNoveLine), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
     lines.forEach((p, i) => {
       const used = new Set<number>();
       for (let j = 0; j < i; j++) if (over[i] && over[j] && boxesMeet(p, lines[j], RAIL_NEAR) && railOverlaps(p, [lines[j]])) used.add(rank[j]);
       rank[i] = 0;
       while (used.has(rank[i])) rank[i]++;
     });
-    // Nad Seifertovou leží koleje na desce, ne na vyhlazeném terénu.
+    // Nad Seifertovou a na estakádě leží koleje na desce, ne na vyhlazeném terénu.
     const raised = { heightAt: H, waterLevelAsl: inp.grid?.waterLevelAsl ?? 185.1 };
-    const Y = (x: number, z: number) => Math.max(H(x, z), seifertovaArea(x, z) ? seifertovaLevel(x, z, raised) ?? -Infinity : -Infinity);
+    const seifertova = (x: number, z: number) => Math.max(H(x, z), seifertovaArea(x, z) ? seifertovaLevel(x, z, raised) ?? -Infinity : -Infinity);
+    // Na estakádu se zvedají jen její koleje: pod deskou vedou na zemi jiné.
+    const nove = (x: number, z: number) => noveSpojeniArea(x, z) ? Math.max(H(x, z), noveSpojeniLevel(raised)) : seifertova(x, z);
     const top = TRAM_LIFT + Math.max(...rank) * YARD_STEP, code = roadCode(0, false, 0, true, false, KIND.tram);
     lines.forEach((p, i) => {
+      const onNove = onNoveLine[i] === 1, Y = onNove ? nove : seifertova;
+      const onBridge = (x: number, z: number) => seifertovaArea(x, z) || onNove && noveSpojeniArea(x, z);
       const line = simplifyLine(p, 0.03), lift = TRAM_LIFT + rank[i] * YARD_STEP;
       // vlastní hlavy potřebuje jen kolej, přes kterou leží pás s vyšším pořadím
       // Nad Seifertovou se výška láme podél i napříč: hustší vzorky a sloupce u hlav, jinak se sousední pásy překrývají.
@@ -2082,7 +2095,7 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
       const dense: number[] = [];
       for (let k = 2, at = 0; k < line.length; k += 2) {
         const len = Math.hypot(line[k] - line[k - 2], line[k + 1] - line[k - 1]);
-        for (let d = 0; d < len; d += 3) if (seifertovaArea(line[k - 2] + (line[k] - line[k - 2]) * d / len, line[k - 1] + (line[k + 1] - line[k - 1]) * d / len)) dense.push(at + d);
+        for (let d = 0; d < len; d += 3) if (onBridge(line[k - 2] + (line[k] - line[k - 2]) * d / len, line[k - 1] + (line[k + 1] - line[k - 1]) * d / len)) dense.push(at + d);
         at += len;
       }
       const onDeck = dense.length > 0;

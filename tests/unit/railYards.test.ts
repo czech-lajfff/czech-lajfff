@@ -81,6 +81,12 @@ describe('hlavní nádraží', () => {
 
   it('navazující koleje se spojí, ve výhybce ne', () => {
     expect(joinTracks([[0, 0, 10, 0], [20, 1, 10, 0]])).toEqual([[0, 0, 10, 0, 20, 1]]);
+    // po spojení dvojice na estakádě zůstane další pozemní kolej pod deskou pozemní a s deskovou se nespojí
+    const group = [1, 1, 0, 0];
+    expect(joinTracks([[0, 0, 10, 0], [10, 0, 20, 0], [20, 0, 30, 0], [5, 3, 25, 3]], group)).toEqual([[0, 0, 10, 0, 20, 0], [20, 0, 30, 0], [5, 3, 25, 3]]);
+    expect(group).toEqual([1, 0, 0]);
+    // dvě větve mezi týmiž výhybkami se nesmí spojit do uzavřené smyčky
+    for (const p of joinTracks([[0, 0, 10, 0], [10, 0, 5, 5], [5, 5, 0, 0]])) expect([p[0], p[1]]).not.toEqual([p[p.length - 2], p[p.length - 1]]);
     expect(joinTracks([[0, 0, 10, 0], [10, 0, 20, 0], [10, 0, 20, 5]])).toHaveLength(3);
     expect(joinTracks([[0, 0, 10, 0], [5, 5, 10, 0], [0, 9, 10, 0, 20, 9]])).toHaveLength(3);
   });
