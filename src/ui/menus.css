@@ -57,6 +57,8 @@ body.touch .pause-panel .pause-hint:not([data-show]) { display: none; }
 
 /* Pod pauzou se údaje ve městě schovají, jinak by prosvítaly pod nadpisem a údaji. */
 body:has(#pause:not(.hidden)) #hud { visibility: hidden; }
+/* Totéž pro údaje mimo #hud. #flood-panel zůstává: má posuvník a tlačítko, které jdou ovládat i v pauze. */
+body:has(#pause:not(.hidden)) :is(#god-panel-button, #bird-hud, #drone-hud) { visibility: hidden; }
 
 /* Úzký displej na výšku: údaje na dvou řádcích nahoře, seznam dole, mezi nimi zůstává vidět město. */
 @media (max-width: 640px) {
