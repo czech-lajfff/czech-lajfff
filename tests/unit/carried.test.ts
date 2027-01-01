@@ -2,7 +2,7 @@ import { preparedTest } from '../lib/preparedTest';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ARCHETYPES, BODIES, cutParts, proportions } from '../../src/people/archetypes';
-import { carries, CLOTH, clothKind, EXTRA, extraShown, extraTexel, hasBag, headKind, SHOULDER_AT, SWIM_GLSL, TRUNKS_CODE, withExtras } from '../../src/people/carried';
+import { carries, CLOTH, clothKind, EXTRA, extraShown, extraTexel, hasBag, headKind, PAINT_TEXELS, SHOULDER_AT, SWIM_GLSL, TRUNKS_CODE, withExtras } from '../../src/people/carried';
 import { buildFigure, triangles } from '../../src/people/figure';
 import { personFeatures } from '../../src/people/features';
 import { generatePerson } from '../../src/people/generator';
@@ -109,7 +109,7 @@ describe('taška, pokrývka hlavy a vzor jednoduché postavy v Ultra', () => {
           const l = generatePerson(i, { temp: 31, month: 7 }, undefined, 'local', 'bathe'), swim = l.wear!.swim;
           if (!swim) continue;
           seen.add(swim.style);
-          const kind = clothKind(l.palette, l.wear), id = people.add(l, 0, 0, 0), o = id * (PALETTE_SIZE + 4), skin = plainColor(data(people)[o + PART.SKIN]), h = proportions(BODIES[ARCHETYPES[l.arch].body]).shoulderY / SHOULDER_AT;
+          const kind = clothKind(l.palette, l.wear), id = people.add(l, 0, 0, 0), o = id * PAINT_TEXELS * 4, skin = plainColor(data(people)[o + PART.SKIN]), h = proportions(BODIES[ARCHETYPES[l.arch].body]).shoulderY / SHOULDER_AT;
           expect(data(people)[o + PALETTE_SIZE + 3]).toBe(kind === TRUNKS ? TRUNKS_CODE : kind);
           expect(shown(data(people)[o + PALETTE_SIZE + 3])).toEqual([]);
           for (const part of [PART.SLEEVE, PART.SHIN, PART.SHOES]) expect(data(people)[o + part]).toBe(skin);
@@ -132,7 +132,7 @@ describe('taška, pokrývka hlavy a vzor jednoduché postavy v Ultra', () => {
 
   it('mimo Ultra paleta ani geometrie nic navíc nemají', () => {
     const people = new PeopleRenderer({ capacity: 64 }), l = tourists.find((q) => hasBag(q.wear) && clothKind(q.palette, q.wear))!, id = people.add(l, 0, 0, 0);
-    const data = (people as unknown as { pal: { image: { data: Float32Array } } }).pal.image.data, o = id * (PALETTE_SIZE + 4);
+    const data = (people as unknown as { pal: { image: { data: Float32Array } } }).pal.image.data, o = id * PAINT_TEXELS * 4;
     expect([...data.slice(o + PALETTE_SIZE, o + PALETTE_SIZE + 4)]).toEqual([0, 0, 0, 0]);
     expect([...data.slice(o, o + PALETTE_SIZE)]).toEqual(shownPalette(l.arch, l.scale, l.palette, false));
     people.dispose();

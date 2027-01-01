@@ -172,6 +172,11 @@ export const RIDE_RIGS: Record<'bike' | 'scooter' | 'pedalo' | 'sit', RideRig> =
 
 /** výstup pózy: posun pánve vůči klidové poloze a místní úhly kostí [x, y, z] */
 export interface PoseOut {
+  /** posun pánve do strany (kladně doleva); bez hodnoty žádný */
+  pelvisX?: number;
+  /** odlehčená noha (0 levá, 1 pravá) a o kolik pod pánví klesne */
+  freeLeg?: number;
+  freeDrop?: number;
   pelvisY: number;
   pelvisZ: number;
   rot: Float64Array;

@@ -9,6 +9,7 @@ import type { stefanikApproaches } from '../world/stefanikApproaches';
 import type { LoadedTile } from '../world/WorldStream';
 import { initialTramSupports, loadTramSupports } from './tramSupportsLoader';
 import { negrelliAnchorLid } from '../world/negrelliViaduct';
+import { okruhMastTop } from '../world/highDecks';
 import { railAxis, type Axis, type RailHit, type SeatMemory } from './tramSeat';
 import type { Polyline } from '../core/util';
 import { TramWireContinuity } from './tramWireContinuity';
@@ -295,9 +296,13 @@ export class TramOverhead {
               for (const dx of [-0.15, 0, 0.15]) for (const dz of [-0.15, 0, 0.15])
                 foot = Math.min(foot, this.ctx.terrain.drawnHeightAt(p[0] + dx, p[2] + dz) - 0.05);
             }
+            const deckAt = (id: number) => this.ctx.collision?.bridges?.deckAt?.(p[0], p[2], undefined, id);
+            p[1] = okruhMastTop(deckAt, foot, p[1]);
+            const collarTop = p[1] + COLLAR[COLLAR.length - 1][1];
             this.rod([p[0], foot, p[2]], p, lamp ? 0.15 : 0.13, this.shaftColor); // společný sloup obalí tenčí dřík lampy
-            // jen Ultra: objímka na konci stožáru a dva odstupňované kusy, kterými přechází do tenčího dříku lampy
-            if (lamp && near && this.collars) for (const [from, to, r] of COLLAR) this.rod([p[0], p[1] + from, p[2]], [p[0], p[1] + to, p[2]], r, this.shaftColor);
+            // jen Ultra: objímka na konci stožáru a dva odstupňované kusy, kterými přechází do tenčího dříku lampy;
+            // pod mostem ji nemá stožár, u kterého by zasahovala do desky
+            if (lamp && near && this.collars && okruhMastTop(deckAt, foot, collarTop) === collarTop) for (const [from, to, r] of COLLAR) this.rod([p[0], p[1] + from, p[2]], [p[0], p[1] + to, p[2]], r, this.shaftColor);
           } else if (near) {
             // litinová rozeta v rovině průčelí, čelo směrem do ulice
             const dx = x - p[0],
@@ -313,7 +318,8 @@ export class TramOverhead {
           o: Point = [ox, (deck?.(ox, oz) ?? this.wireGround(ox, oz, bridge)) + contactHeight(ox,oz) + 0.24, oz];
         if ((a[0] - o[0]) ** 2 + (a[2] - o[2]) ** 2 < (a[0] - x) ** 2 + (a[2] - z) ** 2) [c, o] = [o, c];
         if (f & 4) {
-          const base: Point = [a[0], c[1], a[2]];
+          // pod mostem končí stožár níž, rameno nesmí vyjít nad jeho špičku
+          const base: Point = [a[0], Math.min(c[1], a[1] - 0.06), a[2]];
           this.rod(base, o, 0.052, this.armColor);
           line(a, o); // táhlo nad výložníkem
         } else {

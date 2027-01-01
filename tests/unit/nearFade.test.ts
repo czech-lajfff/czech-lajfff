@@ -184,9 +184,13 @@ describe('rozplynutí postav u kamery', () => {
 describe('kolemjdoucí mezi kamerou a hráčem', () => {
   it('těsně před objektivem zmizí, dál zůstane celý', () => {
     expect(lensSolid(1, 1, 6)).toBe(0);
-    expect(lensSolid(1.9, 1.9, 6)).toBeGreaterThan(0);
-    expect(lensSolid(1.9, 1.9, 6)).toBeLessThan(1);
     expect(lensSolid(LENS_FADE.max, LENS_FADE.max, 6)).toBe(1);
+  });
+  it('kdo stojí na hraně, nezůstane napůl proděravělý a neproblikává', () => {
+    for (let d = 0.5; d < 3; d += 0.05) expect([0, 1]).toContain(lensSolid(d, d, 6));
+    const edge = LENS_FADE.max * (LENS_FADE.hide + LENS_FADE.show) / 2;
+    expect(lensSolid(edge, edge, 6, false)).toBe(1);
+    expect(lensSolid(edge, edge, 6, true)).toBe(0);
   });
   it('za kamerou, z očí ani vedle hráče u zdi se nerozplývá', () => {
     expect(lensSolid(-1, 1, 6)).toBe(1);
@@ -197,6 +201,26 @@ describe('kolemjdoucí mezi kamerou a hráčem', () => {
     const people = crowd(), camera = eye(9, 0, -1.2), id = people.add({ arch: 0, scale: 1, palette }, 0, 0, -1.2, 0);
     people.lens = new THREE.Vector3(0, 0, -6);
     for (let i = 0; i < 10; i++) people.update(0.05, camera);
+    expect(people.nearOf(id)).toBe(1);
+  });
+  it('kdo se po kroku dovnitř vrátí mezi obě meze, mizí dál a neosciluje', () => {
+    const people = crowd(), camera = eye(1.7), id = people.add({ arch: 0, scale: 1, palette }, 0, 0, -1.79, 0);
+    people.lens = new THREE.Vector3(0, 0, -6);
+    people.update(1 / 60, camera);
+    let last = people.nearOf(id);
+    expect(last).toBeLessThan(1);
+    people.setTransform(id, 0, 0, -1.9, 0);
+    for (let i = 0; i < 30; i++) {
+      people.update(1 / 60, camera);
+      expect(people.nearOf(id)).toBeLessThanOrEqual(last);
+      last = people.nearOf(id);
+    }
+    expect(last).toBe(0);
+    // za hranicí návratu se vrací a mezi mezemi se už neschová
+    people.setTransform(id, 0, 0, -2.3, 0);
+    people.update(1 / 60, camera);
+    people.setTransform(id, 0, 0, -1.9, 0);
+    for (let i = 0; i < 30; i++) people.update(1 / 60, camera);
     expect(people.nearOf(id)).toBe(1);
   });
   it('postava před objektivem se rozplyne postupně a po odchodu se vrátí', () => {

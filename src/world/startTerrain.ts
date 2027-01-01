@@ -14,6 +14,7 @@ import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
 import { fitNoveSpojeniPortal } from './noveSpojeniViaduct';
 import { fitSeifertovaStreet } from './seifertovaViaduct';
+import deckHeights from '../data/bridgeDeckHeights.json';
 import footbridgeGround from '../data/footbridgeGround.json';
 import approachGround from '../data/bridgeApproachGround.json';
 
@@ -41,8 +42,19 @@ export function fittedNodes(terrain: TerrainData): Set<number> {
 // takže deska ve skutečné výšce končila nad zemí. Uzly za opěrami se zvednou na naměřenou výšku (DMR 5G) a pod
 // prvními metry desky těsně pod její líc, aby na konci nevznikl schod; dál pod mostem zůstávají.
 after.push(fitFootbridgeGround);
+after.push(fitOkruhGround);
 // Chaplinovo náměstí: zjednodušený výškopis zarovnal zářez, kterým vede ulice a tramvaj pod lávkou. Uzly v okolí
 // lávky se berou z DMR 5G s plynulým přechodem do okolní mřížky. Jen ve jemné mřížce, terrain.bin se nemění.
+/** Konce mostu okruhu nad Plzeňskou (highDecks.ts): uzly, kde nájezd ležel hluboko pod DMR 5G, jen zvedá. */
+function fitOkruhGround(t: TerrainData): void {
+  if (t.cell !== 10) return;
+  for (const [x, z, asl] of deckHeights.profiles.okruh.ground) {
+    const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
+    t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], asl - t.waterLevelAsl);
+  }
+}
+
 function fitFootbridgeGround(t: TerrainData): void {
   if (t.cell !== 10) return;
   for (const [x, z, y] of footbridgeGround.nodes) {

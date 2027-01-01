@@ -79,6 +79,8 @@ interface Person {
   x: number; z: number; phase: number; cycle: number; speed: number; time: number;
   /** tak daleko, že stín vrhá jednoduchá postava */
   far: boolean;
+  /** klidová výška kyčelních kloubů pod pánví; odlehčená noha o kousek klesne */
+  thighY?: number;
   /** práce u pultu (prodavač) */
   work?: CounterWork;
   /** místo ve vozidle (řidič, spolujezdec) */
@@ -108,6 +110,8 @@ const grip = new THREE.Vector3(), palm = [new THREE.Vector3(), new THREE.Vector3
 const EYES = BODIES.map((_, body) => { const d = bodyDims(body), y = d.chinY + 0.07 * d.height; return [y, y - d.hipY + d.kneeY]; });
 const wrap = (p: number) => p - Math.PI * 2 * Math.round(p / (Math.PI * 2));
 
+const stance = [0, 0, 0, 0];
+
 export class UltraCrowd {
   readonly group = new THREE.Group();
   private people = new Map<number, Person>();
@@ -135,7 +139,7 @@ export class UltraCrowd {
   /** dav jsou cestující ve voze s těmito tyčemi: ruce mají na stehnech, na věcech nebo na tyči */
   riders: readonly RiderPole[] | null = null;
 
-  constructor(private readonly slots: PeopleSlots, private readonly paletteOf: (id: number) => number[], private readonly gearOf: (id: number) => UltraGear | undefined = () => undefined, private readonly limit: CrowdLimit = ULTRA_CROWD, /** barvy, ze kterých se losují osobní rysy (před ztlumením) */ private readonly sourceOf: (id: number) => readonly number[] = paletteOf, private readonly wearOf: (id: number) => Wear | undefined = () => undefined) { this.group.name = 'people-ultra'; }
+  constructor(private readonly slots: PeopleSlots, private readonly paletteOf: (id: number) => number[], private readonly gearOf: (id: number) => UltraGear | undefined = () => undefined, private readonly limit: CrowdLimit = ULTRA_CROWD, /** barvy, ze kterých se losují osobní rysy (před ztlumením) */ private readonly sourceOf: (id: number) => readonly number[] = paletteOf, private readonly wearOf: (id: number) => Wear | undefined = () => undefined, private readonly stanceOf: (id: number, out: number[]) => number[] = (_, out) => out) { this.group.name = 'people-ultra'; }
 
   get size(): number { return this.people.size; }
   /** jednodušší postavu teď zakrývá podrobná */
@@ -373,7 +377,7 @@ export class UltraCrowd {
     if (!this.riders) this.keepHabit(p);
     const hold = s.hold[id];
     stepArm(p.arm, hold, s.lower[id], dt);
-    const fall = pedPose(p.dims, p.body, { state, prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: s.amp[id], hold, lower: s.lower[id], arm: p.arm, link: s.link[id], cycle: p.cycle, scale: k, time: p.time, sit: seated(state) || seated(s.prev[id]) ? this.sitStyle(id, p.body, p.seed) : undefined, rest: this.seatRest(p, k) }, out);
+    const fall = pedPose(p.dims, p.body, { state, prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: s.amp[id], hold, lower: s.lower[id], arm: p.arm, link: s.link[id], cycle: p.cycle, scale: k, time: p.time, sit: seated(state) || seated(s.prev[id]) ? this.sitStyle(id, p.body, p.seed) : undefined, rest: this.seatRest(p, k), stance: p.work || p.crew || s.grips.has(id) ? undefined : this.stanceOf(id, stance) }, out);
     const still = !gait && !sport && p.speed < 0.05;
     p.work?.lean(dt, still && state === STATE.STAND, out);
     p.crew?.sit(p.dims, k, dt, s.heading[id], p.speed, out);
@@ -387,7 +391,9 @@ export class UltraCrowd {
     }
     if (p.castle) p.figure!.carryRifle(drill);
     for (let i = 0; i < b.length; i++) b[i].rotation.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2]);
-    b[BONE.PELVIS].position.set(0, p.dims.hipY + out.pelvisY, out.pelvisZ);
+    b[BONE.PELVIS].position.set(out.pelvisX ?? 0, p.dims.hipY + out.pelvisY, out.pelvisZ);
+    p.thighY ??= b[BONE.L_THIGH].position.y;
+    b[BONE.L_THIGH].position.y = p.thighY - (out.freeLeg === 0 ? out.freeDrop! : 0); b[BONE.R_THIGH].position.y = p.thighY - (out.freeLeg === 1 ? out.freeDrop! : 0);
     p.root.position.set(x, s.y[id] + (skate ? BLADE * k : 0), z); p.root.rotation.y = s.heading[id]; p.root.scale.setScalar(k);
     if (p.crew) {
       // sedí na skutečném sedáku, ne na místě jednoduché postavy

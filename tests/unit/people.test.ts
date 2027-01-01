@@ -178,6 +178,24 @@ describe('shoda CPU pózy se shaderem', () => {
     expect(n).toBeGreaterThan(10000);
     expect(maxErr).toBeLessThan(1e-9);
   });
+  it('postoj stojících: GLSL = CPU ve stoji, při čekání i v přechodu z chůze', () => {
+    const setStance = new Function('uPeoplePivots', `const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));\n${js}\nreturn { peoplePose, peopleSetStance };`)(pivots) as { peoplePose: typeof glslPose; peopleSetStance(kind: number, arms: number, gain: number, knee: number): void };
+    let maxErr = 0;
+    for (let ai = 0; ai < ARCHETYPES.length; ai += 3) {
+      const g = buildFigure(ai, 0), pos = g.attributes.position, nor = g.attributes.normal, rig = g.attributes.aRig;
+      for (let i = 0; i < pos.count; i += 5) {
+        for (const own of [[0, 1, 1, 1], [1, 2, 1, 1], [2, 3, 0.65, 0.35], [3, 4, 0.55, 1]]) for (const [prev, cur, t] of [[STATE.STAND, STATE.STAND, 1], [STATE.WAIT, STATE.WAIT, 1], [STATE.WALK, STATE.WAIT, 0.4], [STATE.TALK, STATE.LISTEN, 0.5], [STATE.RIDE, STATE.STAND, 0.5], [STATE.WAIT, STATE.RIDE, 0.5]]) {
+          const a = [pos.getX(i), pos.getY(i), pos.getZ(i)], an = [nor.getX(i), nor.getY(i), nor.getZ(i)];
+          const p = { x: a[0], y: a[1], z: a[2] }, q = { x: an[0], y: an[1], z: an[2] };
+          poseVertexState(PIVOTS, rig.getX(i), prev, cur, t, 0.9, 0.5, a, an, false, false, 0, own);
+          setStance.peopleSetStance(own[0], own[1], own[2], own[3]);
+          setStance.peoplePose(rig.getX(i), prev * STATE_STRIDE + cur, t, 0.9, 0.5, p, q);
+          maxErr = Math.max(maxErr, Math.abs(p.x - a[0]), Math.abs(p.y - a[1]), Math.abs(p.z - a[2]), Math.abs(q.x - an[0]), Math.abs(q.z - an[2]));
+        }
+      }
+    }
+    expect(maxErr).toBeLessThan(1e-9);
+  });
   it('lem sukně a kabátu: GLSL = CPU i za běhu a při zastavení z chůze', () => {
     let maxErr = 0;
     for (let ai = 0; ai < ARCHETYPES.length; ai++) {

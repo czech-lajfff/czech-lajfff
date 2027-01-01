@@ -73,6 +73,16 @@ describe('mosty ve skutečné výšce', () => {
           const x = ax + ux * d + uz * side * rail, z = az + uz * d - ux * side * rail;
           // Silniční most končí ve vozovce, kde zábradlí nebýt nemá; tam hlídá jen pád níže.
           if (ROAD_DECK_IDS.includes(id) || SHARED_EDGE.includes(id) || bridges.deckGuards.some((g) => distance(x, z, g.ax, g.az, g.bx, g.bz) < .12)) continue;
+          // Ověřený lom stezky u (3395,5; -427): na vnitřní straně leží bod uvnitř pásu sousedního dílu
+          // (kolmý průmět mezi jeho konci, stejná výška desky), takže tam hrana není.
+          if (id === 27431526 && [i - 4, i].some((j) => {
+            if (j < 0 || j + 3 >= high.p.length) return false;
+            const px = high.p[j], pz = high.p[j + 1], qx = high.p[j + 2] - px, qz = high.p[j + 3] - pz;
+            const t = ((x - px) * qx + (z - pz) * qz) / (qx * qx + qz * qz);
+            return t > 0 && t < 1 && Math.hypot(x - px - qx * t, z - pz - qz * t) < rail - .12
+              // Výšky se berou na osách obou dílů; deckAt by v překryvu vrátil jen tu vyšší.
+              && Math.abs(high.heightAt(px + qx * t, pz + qz * t) - high.heightAt(ax + ux * d, az + uz * d)) < .15;
+          })) continue;
           // Ústí lávky u pěšin (jen zapsané v SITES): bez parapetu, ale zem je hned pod deskou.
           const mouth = highDeckMouthAt(id);
           if (mouth && Math.hypot(x - mouth.at[0], z - mouth.at[1]) < mouth.length + hw + .1) {
@@ -177,6 +187,47 @@ describe('mosty ve skutečné výšce', () => {
       probes++;
     }
     expect(probes).toBeGreaterThan(5);
+  });
+
+  // Na konci nájezdu v ulici 5. května prosvítalo pod hranou vozovky kamenné tělo desky.
+  it('5. května: na konci nájezdu je nahoře po celé šířce vozovka a pokračuje k ulici', async () => {
+    const { bridges, terrain } = await built;
+    bridges.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+    let ends = 0;
+    for (const id of ROAD_DECK_IDS.filter((road) => road !== 25925537)) {
+      const item = items.find((b) => b.id === id)!, high = highDeck(id, item.p, item.w / 2, terrain)!;
+      for (const pieces of high.approaches) {
+        const end = pieces.at(-1);
+        if (!end) continue;
+        ends++;
+        const length = Math.hypot(end.bx - end.ax, end.bz - end.az), ux = (end.bx - end.ax) / length, uz = (end.bz - end.az) / length;
+        for (const ahead of [-1, -.25, .5, 1.5, 2.75]) for (let off = -item.w / 2 + .6; off <= item.w / 2 - .6; off += 1.6) {
+          const x = end.bx + ux * ahead + uz * off, z = end.bz + uz * ahead - ux * off;
+          ray.set(new THREE.Vector3(x, end.hb + 3, z), down);
+          // Nejvyšší plocha pod zábradlím (i se shodnou výškou) je asfalt nebo čára, ne kámen desky.
+          const hits = ray.intersectObject(bridges.group, true).filter((h) => h.point.y < end.hb + .5);
+          const road = hits.filter((h) => h.point.y > hits[0]!.point.y - .01).some((h) => {
+            const red = (h.object as THREE.Mesh).geometry.getAttribute('color')?.getX(h.face!.a);
+            return red !== undefined && (red < .1 || red > .5);
+          });
+          expect(road, `${id} ${ahead}/${off.toFixed(1)}`).toBe(true);
+        }
+        // Ve spáře mezi deskou a náběhem není schod: výška vozovky těsně před koncem a za ním se shoduje.
+        for (const off of [-3, -1, 1, 3]) {
+          const [before, after] = [-.2, .02].map((ahead) => {
+            const x = end.bx + ux * ahead + uz * off, z = end.bz + uz * ahead - ux * off;
+            ray.set(new THREE.Vector3(x, end.hb + 3, z), down);
+            return ray.intersectObject(bridges.group, true).find((h) => {
+              const red = (h.object as THREE.Mesh).geometry.getAttribute('color')?.getX(h.face!.a);
+              return h.point.y < end.hb + .5 && red !== undefined && red < .1;
+            })!.point.y;
+          });
+          expect(Math.abs(after - before), `${id} spára ${off}`).toBeLessThan(.02);
+        }
+      }
+    }
+    expect(ends).toBe(5);
   });
 
   it('Pod Krejcárkem se z ulice na most v pruzích neskáče', async () => {

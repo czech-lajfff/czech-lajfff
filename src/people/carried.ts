@@ -197,5 +197,5 @@ export function withExtras(archIndex: number, body: THREE.BufferGeometry, shape:
   const quads = Array.from({ length: all.pos.length / 12 }, (_, q) => q).filter((q) => extraShown(all.rig[q * 12 + 1], kinds)), of = (from: number[]) => quads.flatMap((q) => from.slice(q * 12, q * 12 + 12));
   return mergeRigged(body, { pos: of(all.pos), nor: of(all.nor), rig: of(all.rig), idx: all.idx.flatMap((v) => { const at = quads.indexOf(v >> 2); return at < 0 ? [] : [at * 4 + (v & 3)]; }) });
 }
-/** texelů palety na postavu i s druhy navíc */
-export const PAINT_TEXELS = PALETTE_SIZE / 4 + 1;
+/** texelů palety na postavu i s druhy navíc a s variantou postoje */
+export const PAINT_TEXELS = PALETTE_SIZE / 4 + 2;

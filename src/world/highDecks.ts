@@ -1,5 +1,6 @@
 // Mosty, které vyhlazený výškopis stáhl k ulici: desku drží skutečná výška z DMP ČÚZK (#1805: bez detailu).
 // Násep pod nájezdy nahrazují plné opěry, nad přemosťovanou ulicí zůstává celé rozpětí volné.
+import { ringDeckSlab } from '../roads/ringPortals';
 import deckHeights from '../data/bridgeDeckHeights.json';
 
 type XZ = [number, number];
@@ -31,6 +32,19 @@ const SITES: Record<number, Site> = {
   25925537: { start: { via: [[3470.2, -523.5]], grade: .023 }, end: { via: [[3361.7, -455.3], [3355.8, -441.6]], grade: 0 }, slab: .35 },
   142803917: { start: { via: [[3470, -533.6], [3482, -541.5], [3495, -549.6], [3510, -560], [3525, -570]], grade: .14 },
     end: { via: [], grade: 0 }, slab: .35, noPoles: true },
+  // cyklostezka po bývalé trati přes ulici Pod Krejcárkem: vyhlazená zem stáhla desku až k vozovce
+  27431526: {
+    start: { via: [[3342, -448.4], [3336.3, -447.6], [3311.3, -444.9], [3301.6, -443], [3283, -437.8], [3253.1, -427.9]], grade: .08 },
+    end: { via: [[3449.8, -469.4], [3462.1, -472.2]], grade: .05 },
+    slab: .6, parapet: '#b9b8b3', noPoles: true,
+    // Pěšiny, které zvednutá deska odřízla od cyklostezky (v terénu vedou po schodech a náspu).
+    stairs: [
+      { id: 27940761, node: [3336.3, -447.6], path: [[3338, -435.8]] },
+      // Ostrý lom pěšiny je zaoblený, aby zábradlí ramen na vnější straně nenechalo mezeru.
+      { id: 294030790, node: [3336.3, -447.6], path: [[3336.3, -449.7], [3336.7, -450.7], [3337.5, -451.4], [3338.9, -451.8], [3344.1, -452.6], [3347.3, -454.4]] },
+      { id: 142294154, node: [3449.8, -469.4], path: [[3449.8, -467.1], [3441.2, -458.9]], ramp: true },
+    ],
+  },
   // most Velká Hrabovka přes Husitskou (cyklostezka po bývalé trati)
   172856036: {
     // Koruna náspu na západě ve vyhlazeném terénu chybí, proto 5% rampa.
@@ -238,6 +252,79 @@ export function applyLine(id: number, p: ArrayLike<number>, heights: number[], g
     const x = p[2 * i];
     heights[i] = at(x) + ends.reduce((sum, end) => sum + end.off * Math.max(0, 1 - Math.abs(x - end.x) / LANDING), 0);
   }
+}
+
+/**
+ * Most Městského okruhu nad Plzeňskou, od Strahovského tunelu k Mrázovce: vyhlazený výškopis stáhl desky až o 6 m,
+ * na koleje tramvaje. Skutečný most klesá téměř rovnoměrně, výška proto závisí jen na z (na západním konci sjezdu
+ * 4890105 na x). Hodnota = body osy přidané před první a za poslední vrchol, aby deska dosedla na zem.
+ * U ústí Mrázovky má dál přednost `ringDeckY`.
+ */
+const OKRUH = new Map<number, { before?: number[]; after?: number[] }>([
+  [95598759, {}], [120699288, {}],
+  [4890105, { after: [-1693, 1780, -1700, 1779] }], [95598767, {}], [1331094278, {}], [4700780, {}],
+  // Kartouzská: za koncem mostu vede po náspu, který mřížka 10 m neudrží; deska tam klesá po navazujících cestách na plné opěře.
+  [36580954, { after: [-1582, 1678, -1575, 1674, -1568.4, 1671.1, -1562, 1668, -1548.9, 1661.7, -1533, 1654, -1518, 1647, -1503, 1640] }],
+]);
+export const OKRUH_IDS = [...OKRUH.keys()];
+/** Sjezdy, které se od okruhu odchylují: od daného z dál určuje výšku x. */
+const OKRUH_BENDS: Record<number, { table: 'west' | 'east'; bent(z: number): boolean }> = {
+  4890105: { table: 'west', bent: (z) => z > 1756 }, 36580954: { table: 'east', bent: (z) => z <= 1720 },
+};
+/** Sjezd s náspem za koncem mostu a x, od kterého pod ním stojí opěra. */
+const OKRUH_FILL = { way: 36580954, x: -1588 };
+
+/** Leží díl desky začínající na x v násypové části sjezdu? */
+export const okruhFilled = (id: number, x: number): boolean => id === OKRUH_FILL.way && x >= OKRUH_FILL.x - .5;
+
+/**
+ * Stožár troleje pod mostem okruhu: prochází-li deskou (patou pod spodním lícem, špičkou nad ním), končí u líce.
+ * Volá se s konečnou polohou, tedy i po přisazení stožáru k lampě.
+ */
+export function okruhMastTop(deckAt: (id: number) => number | null | undefined, foot: number, top: number): number {
+  for (const id of OKRUH_IDS) {
+    const deck = deckAt(id);
+    if (typeof deck !== 'number') continue;
+    const soffit = deck - (ringDeckSlab(id) ?? highDeckSlab(id) ?? 1.4);
+    if (foot < soffit && top > soffit) top = soffit;
+  }
+  return top;
+}
+
+/** Díly opěry pod násypovou částí sjezdu (kreslí je Bridges spolu s opěrami ostatních nájezdů). */
+export function okruhFill(id: number, p: ArrayLike<number>, heights: ArrayLike<number>): AbutmentPiece[] {
+  const out: AbutmentPiece[] = [];
+  if (id !== OKRUH_FILL.way) return out;
+  for (let i = 0; 2 * i + 3 < p.length; i++) if (okruhFilled(id, Math.min(p[2 * i], p[2 * i + 2]))) {
+    out.push({ ax: p[2 * i], az: p[2 * i + 1], bx: p[2 * i + 2], bz: p[2 * i + 3], ha: heights[i], hb: heights[i + 1] });
+  }
+  return out;
+}
+
+/** Osa s přidanými konci a body po nejvýš 6 m, u jiných cest undefined. */
+export function okruhAxis(id: number, p: ArrayLike<number>): number[] | undefined {
+  const site = OKRUH.get(id);
+  if (!site) return;
+  const q = [...site.before ?? [], ...Array.from(p), ...site.after ?? []], out = [q[0], q[1]];
+  for (let i = 2; i < q.length; i += 2) {
+    const length = Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]);
+    // Krajní úsek musí být delší než půlka šířky desky, jinak zaoblený konec předchozího úseku přečnívá
+    // za konec cesty a u navazující desky udělá schod.
+    const count = Math.max(1, i === 2 || i === q.length - 2 ? Math.floor(length / 10) : Math.ceil(length / 6));
+    for (let k = 1; k <= count; k++) out.push(q[i - 2] + (q[i] - q[i - 2]) * k / count, q[i - 1] + (q[i + 1] - q[i - 1]) * k / count);
+  }
+  return out;
+}
+
+/** Výška horního líce desky nad hladinou hry v bodě osy, u jiných cest undefined. */
+export function okruhHeight(id: number, x: number, z: number, waterLevelAsl: number): number | undefined {
+  if (!OKRUH.has(id)) return;
+  const bend = OKRUH_BENDS[id], bent = !!bend?.bent(z);
+  const table = deckHeights.profiles.okruh[bent ? bend.table : 'knots'], v = bent ? x : z;
+  let k = table.findIndex(([at]) => at >= v);
+  if (k < 0) k = table.length - 1;
+  const [a, ya] = table[Math.max(0, k - 1)], [b, yb] = table[k];
+  return ya + (yb - ya) * (b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0) - waterLevelAsl;
 }
 
 /** Zvedne prostřední část mostu k vrcholu. Na koncích drží dosavadní výšku; sklon jen tehdy, když stoupá k vrcholu. */
