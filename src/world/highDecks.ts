@@ -19,7 +19,8 @@ interface Site {
   /** Úzká lávka: sloup pouliční lampy by stál v cestě. */
   noPoles?: boolean;
   /** Prosté schody od pěšiny, kterou opěra odřízla: z uzlu na ose nájezdu směrem k `toward`. */
-  stair?: { id: number; node: XZ; toward: XZ };
+  /** Schody od hrany desky: uzel na desce a body cesty OSM až k patě. */
+  stairs?: { id: number; node: XZ; path: XZ[]; ramp?: boolean }[];
 }
 
 /** Zapnuto jen pro vyjmenované mosty; další místo znamená záznam tady a výšku v datovém souboru. */
@@ -29,12 +30,26 @@ const SITES: Record<number, Site> = {
     // Koruna náspu na západě ve vyhlazeném terénu chybí, proto 5% rampa.
     start: { via: [[1643.5, 77.3], [1631.4, 82.4], [1618, 86.9], [1605.6, 90.5]], grade: .05 },
     end: { via: [[1714.6, 44.7], [1735.2, 37.6], [1752.5, 32.5]], grade: 0 },
-    stair: { id: 910804963, node: [1654.5, 72.3], toward: [1661.4, 78] },
+    stairs: [{ id: 910804963, node: [1654.5, 72.3], path: [[1661.4, 78]] }],
   },
   // lávka pro pěší a kola přes Chotkovu mezi Letenskými a Chotkovými sady
   25401460: {
     start: { via: [[-812.9, -779], [-806, -779.5]], grade: .1 },
     end: { via: [[-870.4, -774.7], [-873.8, -780.5]], grade: .1 },
+    slab: .6,
+    parapet: '#b9b8b3',
+    noPoles: true,
+  },
+  // cyklostezka přes tramvajové koleje (Seifertova – Riegrovy sady), nájezdy vedou po navazujících stezkách
+  279818078: {
+    start: { via: [[1254.2, 195.4], [1253.2, 199.8], [1253.7, 202.3], [1249.6, 212.8]], grade: .08 },
+    end: { via: [[1276.4, 156.4], [1281.2, 150.9], [1293.4, 140.7]], grade: .08 },
+    stairs: [
+      { id: 30761381, node: [1254.2, 195.4], path: [[1255.6, 196.1], [1257.3, 196.6], [1259, 196.8], [1260.7, 196.6], [1262.4, 196.1], [1263.9, 195.3], [1265.2, 194]] },
+      { id: 30761384, node: [1276.4, 156.4], path: [[1277.8, 157], [1278.8, 157.8], [1279.8, 158.9], [1280.5, 160.2], [1280.9, 161.8], [1281.1, 163.2], [1281, 164.9]] },
+      // Pěšina se k nájezdu připojuje zboku ještě nad zemí a jde skoro podél něj: místo schodů krátká rampa bez zábradlí.
+      { id: 1091989415, node: [1252, 199.5], path: [[1250.1, 201.9], [1248.4, 206.1]], ramp: true },
+    ],
     slab: .6,
     parapet: '#b9b8b3',
     noPoles: true,
@@ -217,9 +232,14 @@ export interface HighDeck {
   approaches: AbutmentPiece[][];
   hw: number;
   noPoles?: boolean;
-  stair?: { id: number; ax: number; az: number; bx: number; bz: number; ha: number; hb: number;
-    /** O kolik před první stupeň sahá zábradlí na straně záporného a kladného odsazení, aby dosáhlo k parapetu. */
-    back: [number, number] };
+  stairs: HighStair[];
+}
+export interface HighStair {
+  id: number; ax: number; az: number; bx: number; bz: number; ha: number; hb: number;
+  /** O kolik před první stupeň sahá zábradlí na straně záporného a kladného odsazení, aby dosáhlo k parapetu. */
+  back: [number, number];
+  /** Rampa pěšiny: bez zábradlí, parapet se otevře všude, kudy prochází. */
+  ramp?: boolean;
 }
 
 const STAIR_RISE = .17, STAIR_TREAD = .3;
@@ -278,9 +298,15 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
     }
     return best;
   };
-  let stair: HighDeck['stair'];
-  if (site.stair) {
-    const { node: [nx, nz], toward: [tx, tz] } = site.stair;
+  const stairs = (site.stairs ?? []).flatMap(({ id: way, node: [nx, nz], path, ramp }): HighStair[] => {
+    if (ramp) {
+      // Od uzlu k hraně desky rampa drží její výšku, na posledním dílu klesne na zem.
+      const points = [[nx, nz], ...path], last = points.length - 1;
+      const level = points.map(([x, z], i) => i < last ? heightAt(x, z) : terrain.heightAt(x, z) + .05);
+      return path.map((_, i) => ({ id: way, ax: points[i][0], az: points[i][1], bx: points[i + 1][0], bz: points[i + 1][1],
+        ha: level[i], hb: level[i + 1], back: [0, 0], ramp }));
+    }
+    const [tx, tz] = path[0];
     const length = Math.hypot(tx - nx, tz - nz), ux = (tx - nx) / length, uz = (tz - nz) / length;
     // Schody začínají na hraně desky, ne na její ose: úhel k ose bereme z nejbližšího dílu nájezdu.
     let mx = 0, mz = 0, distance = Infinity;
@@ -295,15 +321,29 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
     if (mx * ux + mz * uz < 0) { mx = -mx; mz = -mz; }
     // Normála nájezdu míří ke schodům, její průmět směru schodů je sinus úhlu k ose.
     const sine = mx * ux + mz * uz, from = hw / sine, ax = nx + ux * from, az = nz + uz * from, ha = heightAt(nx, nz);
-    let run = STAIR_TREAD;
-    while (run < 15 && ha - run * STAIR_RISE / STAIR_TREAD > terrain.heightAt(ax + ux * run, az + uz * run)) run += .1;
-    const bx = ax + ux * run, bz = az + uz * run;
     // Parapet vede 25 cm od hrany desky; roh šikmého schodiště leží od osy dál než jeho střed.
     const back = [-1, 1].map((side) => {
       const corner = from * sine + side * HIGH_DECK_STAIR_HW * (uz * mx - ux * mz);
       return Math.max(0, (corner - (hw - .25)) / sine);
     }) as [number, number];
-    stair = { id: site.stair.id, ax, az, bx, bz, ha, hb: terrain.heightAt(bx, bz) + .05, back };
-  }
-  return { p: line.flatMap((q) => [q.x, q.z]), hw, heightAt, approaches, stair, noPoles: site.noPoles };
+    const points = [[ax, az], ...path.filter(([x, z]) => (x - nx) * ux + (z - nz) * uz > from + .3 || path.length === 1)];
+    if (points.length === 1) points.push([...path[path.length - 1]]);
+    if (path.length === 1) {
+      // Rovné rameno pokračuje, dokud se nepotká se zemí.
+      let run = STAIR_TREAD;
+      while (run < 15 && ha - run * STAIR_RISE / STAIR_TREAD > terrain.heightAt(ax + ux * run, az + uz * run)) run += .1;
+      points[1] = [ax + ux * run, az + uz * run];
+    }
+    const lengths = points.slice(1).map(([x, z], i) => Math.hypot(x - points[i][0], z - points[i][1]));
+    const total = lengths.reduce((sum, l) => sum + l, 0);
+    const [ex, ez] = points[points.length - 1], low = terrain.heightAt(ex, ez) + .05;
+    let done = 0;
+    return lengths.map((l, i) => {
+      const [px, pz] = points[i], [qx, qz] = points[i + 1];
+      const top = ha + (low - ha) * done / total;
+      done += l;
+      return { id: way, ax: px, az: pz, bx: qx, bz: qz, ha: top, hb: ha + (low - ha) * done / total, back: i ? [0, 0] : back };
+    });
+  });
+  return { p: line.flatMap((q) => [q.x, q.z]), hw, heightAt, approaches, stairs, noPoles: site.noPoles };
 }

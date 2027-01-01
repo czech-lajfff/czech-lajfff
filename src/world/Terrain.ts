@@ -817,12 +817,15 @@ if (materialId == ${GROUND_MATERIAL.ground} && dw > 0.0 && core < 1.0) {
   }
 
   /**
-   * Paměť textury krajinného pokryvu okolí předem (při načítání): Firefox nově alokovanou texturu WebGL vyplní nulami
-   * a u 4096² s mipmapami (~85 MB) to při prvním vzletu zastavilo hru na 55–70 ms (#139). `px` = REGION_TEX.
+   * Paměť textury krajinného pokryvu okolí předem (se začátkem načítání okolí): Firefox nově alokovanou texturu WebGL
+   * vyplní nulami a u 4096² s mipmapami (~85 MB) to při prvním vzletu zastavilo hru na 55–70 ms (#139). `px` =
+   * REGION_TEX. Opakované volání nic nedělá.
    */
   preallocRegionTexture(renderer: THREE.WebGLRenderer, px: number): void {
+    const target = this.stripTexture(px, 2);
+    if ((renderer.properties.get(target.texture) as { __webglTexture?: WebGLTexture }).__webglTexture) return;
     const gl = renderer.getContext();
-    const tex = this.initStrip(renderer, this.stripTexture(px, 2), true);
+    const tex = this.initStrip(renderer, target, true);
     renderer.state.bindTexture(gl.TEXTURE_2D, tex);
     gl.generateMipmap(gl.TEXTURE_2D);
   }

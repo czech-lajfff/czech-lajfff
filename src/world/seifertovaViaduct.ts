@@ -17,8 +17,6 @@ export const SEIFERTOVA_DEPTH = 1.2;
 const HALF_WIDTH = 3.2;
 /** Niveleta nad ulicí (m n. m.). */
 export const SEIFERTOVA_LEVEL: number = heights.level;
-/** Most cyklostezky podél svazku visel asi 2 m nad Seifertovou a tramvaj jím projížděla. Do druhého kroku leží na terénu. */
-export const SEIFERTOVA_CYCLEWAY = 279818078;
 
 /** Osa svazku: počátek u Seifertovy a směr k severovýchodu. */
 const O = [1245, 160], D = [0.57, -0.82];

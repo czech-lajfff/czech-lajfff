@@ -7,6 +7,7 @@ import type { Jobs } from '../save/jobs';
 import { BESIDE } from './signOnStance';
 import type { ResumableJob } from './RoadMissions';
 import { DUTY_TERMS, STATION_RADIUS, advanceDuty, callAttempted, dutyPay, newDuty, onStandby, type Duty, type DutyKind } from './serviceDutyLogic';
+import { retryDelay } from '../world/tileRetry';
 
 export type { DutyKind } from './serviceDutyLogic';
 
@@ -104,9 +105,13 @@ export class ServiceDuty implements ResumableJob {
   /** pokyn k vystoupení už zazněl */
   private told = false;
   private sites: ServiceSite[] = [];
+  /** požadavek na stanice právě běží */
   private loading = false;
-  /** po chybě se stanice zkusí načíst až při dalším otevření telefonu */
+  /** po chybě nebo prázdném seznamu se stanice zkusí načíst hned při dalším otevření telefonu */
   private failed = false;
+  /** po nepovedeném stažení (chyba nebo chybějící soubor) se zkouší i samo, s rostoucí prodlevou */
+  private fails = 0;
+  private retryAt = 0;
 
   constructor(private ctx: GameCtx, private deps: DutyDeps) {}
 
@@ -300,13 +305,23 @@ export class ServiceDuty implements ResumableJob {
   }
 
   private loadSites(): void {
-    if (this.loading || this.sites.length) return;
+    if (this.sites.length || this.loading || Date.now() < this.retryAt) return;
     this.loading = true;
+    this.failed = false;
     this.deps.sites().then(data => {
-      this.sites = data?.sites.filter(s => s.kind !== 'hospital') ?? [];
+      if (!data) throw new Error('chybí soubor se stanicemi');
+      this.sites = data.sites.filter(s => s.kind !== 'hospital');
       this.failed = !this.sites.length;
+      // Platný prázdný seznam se sám znovu nestahuje, zkusí to jen telefon.
+      this.retryAt = Infinity;
+      this.loading = false;
     })
-      .catch(error => { console.warn('service sites:', error); this.failed = true; });
+      .catch(error => {
+        console.warn('service sites:', error);
+        this.failed = true;
+        this.retryAt = Date.now() + retryDelay(++this.fails);
+        this.loading = false;
+      });
   }
 
   private nearest(kind: DutyKind): ServiceSite | null {
@@ -336,7 +351,7 @@ export class ServiceDuty implements ResumableJob {
   /** Část aplikace „Práce“; prázdná, dokud se nepřihlásí žádná složka. */
   phoneSection(): string {
     if (!this.deps.enabled() || !this.hosts.size) return '';
-    if (this.failed) { this.loading = this.failed = false; this.loadSites(); }
+    if (this.failed) { this.retryAt = 0; this.loadSites(); }
     const d = this.duty, button = (action: string, label: string) => `<button data-a="jobs:duty" data-v="${action}">${label}</button>`;
     const head = `<h3>${t('duty.title')}</h3>`;
     if (d) return `${head}<p><b>${t(names[d.kind])}</b><br>${this.pending ? t('duty.interrupted') + '<br>' : ''}${this.summary(d)}</p>`

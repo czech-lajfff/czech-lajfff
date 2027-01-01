@@ -51,6 +51,40 @@ describe('custody restoration', () => {
     await vi.waitFor(() => expect(w.custody.currentState.active).toBeNull());
     expect(w.ctx.player.mode).toBe('foot'); expect(w.ctx.player.setVisible).toHaveBeenCalledWith(true);
   });
+  it.each([
+    ['odmítnutí', () => Promise.reject(new Error('síť'))],
+    ['404 nebo náhradní HTML', () => Promise.resolve(null)],
+  ])('po výpadku stažení služeben uložený případ zůstane a stanice se zkusí znovu (%s)', async (_kind, fail) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const active = createCustodyCase({ wantedLevel: 4, severity: 'serious' }, empty, Date.now());
+    const load = vi.fn()
+      .mockImplementationOnce(fail)
+      .mockResolvedValue({ version: 1, sites: [{ kind: 'police', id: 'p', name: 'stanice', x: 0, z: 0, door: [0, 0], drive: { x: 0, z: 0 } }] });
+    const interiors = { scene: null, current: null, busy: false, exitForTransfer: vi.fn(async () => {}), enter: vi.fn() };
+    const w = instance();
+    // bez náhrady z instance(): zkouší se skutečné načtení seznamu
+    delete (w.custody as unknown as { policeSites?: unknown }).policeSites;
+    Object.assign(w.ctx, { canTravel: false, outdoors: true, hud: { notify: vi.fn(), dialogOpen: false } });
+    Object.assign(w.custody, { state: { ...empty, active }, interiors, loadServices: load, sites: null, sitesLoading: null, sitesFails: 0, sitesRetryAt: 0, awaitingStation: null });
+    expect(w.custody.restoreAfterLoad()).toBe(true);
+    await vi.waitFor(() => expect(w.ctx.hud.notify).toHaveBeenCalled());
+    expect(w.custody.currentState.active?.id).toBe(active.id);
+    w.custody.update(0.1);
+    expect(load).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 60_000);
+    w.custody.update(0.1);
+    await vi.waitFor(() => expect(interiors.enter).toHaveBeenCalledOnce());
+    expect(w.custody.currentState.active?.id).toBe(active.id);
+    vi.useRealTimers();
+  });
+  it('načtený seznam bez stanic případ zruší', async () => {
+    const active = createCustodyCase({ wantedLevel: 4, severity: 'serious' }, empty, Date.now());
+    const w = instance();
+    delete (w.custody as unknown as { policeSites?: unknown }).policeSites;
+    Object.assign(w.custody, { state: { ...empty, active }, loadServices: async () => ({ version: 1, sites: [] }), sites: null, sitesLoading: null, sitesFails: 0 });
+    expect(w.custody.restoreAfterLoad()).toBe(true);
+    await vi.waitFor(() => expect(w.custody.currentState.active).toBeNull());
+  });
   it('veřejně prospěšná práce počká, až člověk dokončí jinou službu', () => {
     const w = instance(), start = vi.fn(() => true);
     let working = true;

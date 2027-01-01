@@ -29,7 +29,7 @@ describe('vysoké mosty', () => {
   });
 
   it('schody vedou z hrany desky až na terén', () => {
-    const stair = deck.stair!;
+    const stair = deck.stairs[0];
     expect(stair.ha).toBeCloseTo(deck.heightAt(1654.5, 72.3), 5);
     expect(stair.hb - terrain.heightAt(stair.bx)).toBeCloseTo(.05, 5);
     expect(stair.ha).toBeGreaterThan(stair.hb);

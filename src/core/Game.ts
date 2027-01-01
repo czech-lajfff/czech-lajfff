@@ -906,7 +906,10 @@ export class Game implements GameCtx {
       thunder: this.city.weather.kind === 'thunder',
       sunElevation: this.city.sun.elevation,
     });
-    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather, this.autoEconomy ? 2048 : this.settings.farTexturePx);
+    this.airport = new AirportSystem(this, this.vehicles, dataPath, terrainData, this.buildings, this.interiors, (w) => this.setWaypoint(w), flightWeather, this.autoEconomy ? 2048 : this.settings.farTexturePx,
+      // jen Firefox novou texturu vyplňuje nulami (záseky 55–70 ms); ~85 MB na kartě zabere až s okolím, jinde až s nahráváním
+      !isTouchDevice() && identifyBrowser(navigator.userAgent).name === 'firefox'
+        ? () => this.terrain.preallocRegionTexture(this.renderer, this.airport.region.texturePx) : undefined);
     this.physics = new PhysicsProps(this, this.vehicles);
     this.furniture = new StreetFurniture(this);
     this.cameras = new StreetCameras(this);
@@ -2111,8 +2114,6 @@ export class Game implements GameCtx {
     this.loadStats.detailMs = performance.now() - t0 - this.loadStats.tilesMs;
     // čte se jen při načtení: změna za běhu se projeví po obnovení stránky
     const farPx = this.airport.region.texturePx;
-    // jen Firefox novou texturu vyplňuje nulami (záseky 55–70 ms); jinde se ~85 MB na kartě zabere, až bude potřeba
-    if (!this.touch && identifyBrowser(navigator.userAgent).name === 'firefox') this.terrain.preallocRegionTexture(this.renderer, farPx);
     // programy pro objekty, které se ukážou až později (vozidla, letadlo, světla, zástavba okolí)
     // Vzdálené bloky může worker stavět souběžně s přípravou programů.
     if (panorama) this.world.loadFar(farPx);

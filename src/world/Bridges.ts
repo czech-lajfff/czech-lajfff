@@ -4,7 +4,7 @@ import { curveBridgeRail } from '../roads/trackCurve';
 import { bubnyDepth, bubnyPiers, bubnyProfile, bubnyRails } from './bubnyViaduct';
 import { ROKYTKA_DEPTH, ROKYTKA_HALF_WIDTH, rokytkaAxis, rokytkaMasonry, rokytkaProfile, rokytkaRails, rokytkaTracks } from './rokytkaViaduct';
 import { NOVE_SPOJENI_ANCHOR, NOVE_SPOJENI_HALF_WIDTH, NOVE_SPOJENI_TRACK_DEPTH, noveSpojeniMasonry, noveSpojeniProfile, noveSpojeniRails, noveSpojeniTracks } from './noveSpojeniViaduct';
-import { SEIFERTOVA_ANCHOR, SEIFERTOVA_CYCLEWAY, SEIFERTOVA_LEVEL, seifertovaAxis, seifertovaFloors, seifertovaMasonry, seifertovaRails, seifertovaTracks } from './seifertovaViaduct';
+import { SEIFERTOVA_ANCHOR, SEIFERTOVA_LEVEL, seifertovaAxis, seifertovaFloors, seifertovaMasonry, seifertovaRails, seifertovaTracks } from './seifertovaViaduct';
 import { NEGRELLI_DEPTH, negrelliAxis, negrelliHalfWidth, negrelliMasonry, negrelliProfile, negrelliRails } from './negrelliViaduct';
 import { trojaStopDistance } from '../roads/trojaGround';
 import { applyDeckProfile, profiledAxis } from './deckProfiles';
@@ -1283,8 +1283,7 @@ export class Bridges {
       const rokytka = it.rail && rokytkaRails.has(it.id);
       if (rokytka) p = Array.from(rokytkaAxis(it.id, p));
       const nove = it.rail && noveSpojeni && noveSpojeniRails.has(it.id);
-      const onGround = seifertova && it.id === SEIFERTOVA_CYCLEWAY;
-      if (nove || onGround) p = seifertovaAxis(p);
+      if (nove) p = seifertovaAxis(p);
       // Skutečná výška desky z DMP: osa se prodlouží o nájezdy na opěrách.
       const high = highDeck(it.id, p, it.w / 2, terrain);
       if (high) { p = high.p; highDecks.set(it.id, high); if (high.noPoles) this.poleFree.push(high); }
@@ -1665,13 +1664,12 @@ export class Bridges {
       if (negrelli) negrelliProfile(it.id, p, heights, terrain);
       if (rokytka) rokytkaProfile(p, heights, terrain);
       if (nove) noveSpojeniProfile(p, heights, terrain);
-      if (onGround) for (let i = 0; i < n; i++) heights[i] = terrain.heightAt(p[2 * i], p[2 * i + 1]) + 0.02;
       const roadStart = roadStarts.has(it.id), roadEnd = roadEnds.has(it.id);
       if (roadStart) heights[0] = hs[0] + 0.02;
       if (roadEnd) heights[n - 1] = hs[n - 1] + 0.02;
       // Nevytvářet samostatné krátké desky nad terénem: volný konec musí buď dosedat na břeh,
       // nebo se skutečně napojit na jinou mostovku. Nepodepřená OSM fragmentace se zahodí.
-      const floatingEnd = !negrelli && !rokytka && !nove && !onGround && !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {
+      const floatingEnd = !negrelli && !rokytka && !nove && !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {
         const x = p[i * 2], z = p[i * 2 + 1];
         const free = approachEnds[side] || (endCount.get(endKey(x, z)) === 1 && !touchesOtherDeck(it, x, z));
         // Konec trasy na mostě se společným profilem (Legií, Čechův, Hlávkův) nese sama jeho mostovka.
@@ -1773,8 +1771,6 @@ export class Bridges {
         // Kolej Rokytky začínající na zemi: půlkruhový přesah by držel jednu výšku nad klesajícím terénem.
         if (rokytka && i === 0 && seg.ha - terrain.heightAt(seg.ax, seg.az) < 0.05) seg.clipStartCap = true;
         if (rokytka && i === n - 2 && seg.hb - terrain.heightAt(seg.bx, seg.bz) < 0.05) seg.clipEndCap = true;
-        if (onGround && i === 0) seg.clipStartCap = true;
-        if (onGround && i === n - 2) seg.clipEndCap = true;
         if (bubnyStart && i === 0) seg.clipStartCap = true;
         if (highDeckClipped(it.id)) { if (i === 0) seg.clipStartCap = true; if (i === n - 2) seg.clipEndCap = true; }
         if (bubnyEnd && i === n - 2) seg.clipEndCap = true;
@@ -2030,7 +2026,7 @@ export class Bridges {
               surface.push(hlavkuvRampSlab(seg, slabDepth, (it.road ?? it.w) / 2, i === 0));
             }
             else if (!isCharles && !vltavskaMouth) {
-              if (!isMalovankaDeck(it.id)) {
+              if (!isMalovankaDeck(it.id) && !highDecks.has(it.id)) {
                 // U jižní lávky má čelo stejný příčný řez jako navazující nájezd.
                 const slab = it.id === 1393111533 && islandLanding
                   ? gradedSlab(seg, slabDepth)
@@ -2091,7 +2087,7 @@ export class Bridges {
               }
             }
           }
-          if (!it.rail && !onGround) {
+          if (!it.rail) {
             // zábradlí / kamenný parapet; kromě Karlova mostu až po položení všech desek (níže)
             if (isCharles) {
               const off = hw - 0.25;
@@ -2330,7 +2326,7 @@ export class Bridges {
         }
       }
     }
-    const stairLandings = new Map<number, DeckSeg>();
+    const stairLandings = new Map<number, DeckSeg[]>();
     for (const pier of items.some((it) => highDeckClipped(it.id)) ? LINE_PIERS : []) {
       const y = this.deckAt(pier.x, pier.z), bottom = terrain.heightAt(pier.x, pier.z) - .25;
       if (y === null) continue;
@@ -2346,43 +2342,86 @@ export class Bridges {
     for (const [id, high] of highDecks) {
       const { hw } = high;
       // Plné prosté opěry pod nájezdy; rozpětí nad ulicí a chodníky zůstává volné.
-      for (const pieces of high.approaches) for (const [k, piece] of pieces.entries()) {
-        const length = Math.hypot(piece.bx - piece.ax, piece.bz - piece.az);
-        if (length < 1e-3) continue;
-        const nx = (piece.bz - piece.az) / length, nz = (piece.ax - piece.bx) / length, half = hw - .1;
-        const grounds = [-half, half].flatMap((o) => [terrain.heightAt(piece.ax + nx * o, piece.az + nz * o), terrain.heightAt(piece.bx + nx * o, piece.bz + nz * o)]);
-        const base = Math.min(...grounds) - .3, top = Math.max(piece.ha, piece.hb) - .4;
-        if (top - base < .4) continue;
-        pierGeo.push(gradedSlab({ ...piece, ha: piece.ha - .4, hb: piece.hb - .4, hw: half }, top - base));
-        // Bok i čelo zastaví až po líc desky; kde je na dosah kroku, dá se na nájezd vejít ze svahu.
-        const wall = Math.min(piece.ha, piece.hb) - .25;
-        if (wall - base < .55) continue;
-        for (const o of [-half, half]) this.walls.push({ ax: piece.ax + nx * o, az: piece.az + nz * o, bx: piece.bx + nx * o, bz: piece.bz + nz * o, base, top: wall });
-        if (k === 0) this.walls.push({ ax: piece.ax - nx * half, az: piece.az - nz * half, bx: piece.ax + nx * half, bz: piece.az + nz * half, base, top: wall });
+      for (const pieces of high.approaches) {
+        // Opěry kreslí pás se společnými rohy v lomech osy, zvlášť pro každý souvislý úsek; kolize zůstávají po dílech.
+        const runs: { piece: (typeof pieces)[number]; base: number }[][] = [[]];
+        for (const [k, piece] of pieces.entries()) {
+          const length = Math.hypot(piece.bx - piece.ax, piece.bz - piece.az);
+          if (length < 1e-3) continue;
+          const nx = (piece.bz - piece.az) / length, nz = (piece.ax - piece.bx) / length, half = hw - .1;
+          const grounds = [-half, half].flatMap((o) => [terrain.heightAt(piece.ax + nx * o, piece.az + nz * o), terrain.heightAt(piece.bx + nx * o, piece.bz + nz * o)]);
+          const base = Math.min(...grounds) - .3, top = Math.max(piece.ha, piece.hb) - .4;
+          if (top - base < .4) { runs.push([]); continue; }
+          runs[runs.length - 1].push({ piece, base });
+          // Bok i čelo zastaví až po líc desky; kde je na dosah kroku, dá se na nájezd vejít ze svahu.
+          const wall = Math.min(piece.ha, piece.hb) - .25;
+          if (wall - base < .55) continue;
+          for (const o of [-half, half]) this.walls.push({ ax: piece.ax + nx * o, az: piece.az + nz * o, bx: piece.bx + nx * o, bz: piece.bz + nz * o, base, top: wall });
+          if (k === 0) this.walls.push({ ax: piece.ax - nx * half, az: piece.az - nz * half, bx: piece.ax + nx * half, bz: piece.az + nz * half, base, top: wall });
+        }
+        for (const run of runs) {
+          if (!run.length) continue;
+          const line = [run[0].piece.ax, run[0].piece.az, ...run.flatMap(({ piece }) => [piece.bx, piece.bz])];
+          const tops = [run[0].piece.ha, ...run.map(({ piece }) => piece.hb)].map((h) => h - .4);
+          const floor = Math.min(...run.map(({ base }) => base));
+          pierGeo.push(deckRibbon(line, tops, hw - .1, tops.map((h) => Math.max(.05, h - floor))));
+        }
       }
-      const stair = high.stair && { ...high.stair, hw: HIGH_DECK_STAIR_HW };
-      if (!stair) continue;
-      stairLandings.set(id, stair);
-      this.addSeg({ ...stair, depth: .28, floorAt: stairFloor(stair, .3, .17) });
-      for (const step of stairTreads(stair, .3, .17)) {
-        const ground = Math.min(terrain.heightAt(step.ax, step.az), terrain.heightAt(step.bx, step.bz));
-        pierGeo.push(gradedSlab(step, Math.max(.3, step.ha - ground + .3)));
+      // Rampa pěšiny: jeden pás s povrchem cesty, zábradlí jen tam, kde mimo nájezd ční víc než půl metru nad zemí.
+      const ramps = new Map<number, typeof high.stairs>();
+      for (const flight of high.stairs) if (flight.ramp) ramps.set(flight.id, [...ramps.get(flight.id) ?? [], flight]);
+      for (const flights of ramps.values()) {
+        const line = [flights[0].ax, flights[0].az, ...flights.flatMap((f) => [f.bx, f.bz])];
+        const heights = [flights[0].ha, ...flights.map((f) => f.hb)];
+        const thick = heights.map((h, i) => Math.max(.3, h - terrain.heightAt(line[2 * i], line[2 * i + 1]) + .3));
+        stoneGeo.push(deckRibbon(line, heights, .65, thick));
+        stoneGeo.push(tinted(deckRibbon(line, heights.map((h) => h + .02), .65, .06), new THREE.Color('#b7a88f')));
+        const axis = new Polyline(high.p);
+        // Zábradlí začíná 1,2 m před uzlem rampy, aby navázalo na konec parapetu.
+        const start = flights[0], u = deckFrame(start.ax, start.az, start.bx, start.bz);
+        const runs = [{ ...start, ax: start.ax - u.ux * 1.2, az: start.az - u.uz * 1.2, bx: start.ax, bz: start.az, hb: start.ha }, ...flights];
+        for (const [i, flight] of runs.entries()) {
+          const seg: DeckSeg = { ...flight, hw: .65 };
+          const before = runs[i - 1], after = runs[i + 1];
+          if (before) { const f = deckFrame(before.ax, before.az, before.bx, before.bz); seg.joinPrevUx = f.ux; seg.joinPrevUz = f.uz; }
+          if (after) { const f = deckFrame(after.ax, after.az, after.bx, after.bz); seg.joinNextUx = f.ux; seg.joinNextUz = f.uz; }
+          const parts = Math.ceil(Math.hypot(seg.bx - seg.ax, seg.bz - seg.az) / .5);
+          for (let k = 0; k < parts; k++) for (const o of [-seg.hw, seg.hw]) {
+            const edge = joinedParapet(seg, k / parts, (k + 1) / parts, o);
+            const x = (edge.ax + edge.bx) / 2, z = (edge.az + edge.bz) / 2;
+            if (axis.project(x, z).d <= hw - .3 || (edge.ha + edge.hb) / 2 - terrain.heightAt(x, z) <= .5) continue;
+            addOpenBridgeRail(railGeo, edge, 0, 1.8, true);
+            this.deckGuards.push({ ax: edge.ax, az: edge.az, bx: edge.bx, bz: edge.bz,
+              base: edge.ha, endBase: edge.hb, top: edge.ha + 1, topB: edge.hb + 1, deckGuard: true, id: -1 });
+          }
+        }
       }
-      const { ux, uz } = deckFrame(stair.ax, stair.az, stair.bx, stair.bz);
-      // Podesta vyplní klín mezi hranou desky a šikmým prvním stupněm.
-      const reach = Math.max(...stair.back);
-      const landing = { ...stair, ax: stair.ax - ux * reach, az: stair.az - uz * reach, bx: stair.ax, bz: stair.az, hb: stair.ha };
-      if (reach > 0) {
-        this.addSeg({ ...landing, depth: .28, floorAt: rectDeckFloor(landing) });
-        pierGeo.push(gradedSlab({ ...landing, ha: stair.ha - .01, hb: stair.ha - .01 }, .28));
-      }
-      for (const [k, o] of [-stair.hw, stair.hw].entries()) {
-        const back = stair.back[k];
-        const parts = [stair, ...(back > 0 ? [{ ...landing, ax: stair.ax - ux * back, az: stair.az - uz * back }] : [])];
-        for (const part of parts) {
-          addOpenBridgeRail(railGeo, part, o, 1.8, true);
-          this.deckGuards.push({ ax: part.ax + uz * o, az: part.az - ux * o, bx: part.bx + uz * o, bz: part.bz - ux * o,
-            base: part.ha, endBase: part.hb, top: part.ha + 1, topB: part.hb + 1, deckGuard: true, id: -1 });
+      for (const flight of high.stairs) {
+        // Rampa pěšiny jde skoro podél parapetu, s plnou šířkou schodů by otvor vyšel zbytečně dlouhý.
+        const stair = { ...flight, hw: flight.ramp ? .65 : HIGH_DECK_STAIR_HW };
+        stairLandings.set(id, [...stairLandings.get(id) ?? [], stair]);
+        // Rampa má v kolizích i v kresbě jednu spojitou šikmou plochu, schody stupně.
+        this.addSeg({ ...stair, depth: .28, floorAt: stair.ramp ? rectDeckFloor(stair) : stairFloor(stair, .3, .17) });
+        if (!stair.ramp) for (const step of stairTreads(stair, .3, .17)) {
+          const ground = Math.min(terrain.heightAt(step.ax, step.az), terrain.heightAt(step.bx, step.bz));
+          pierGeo.push(gradedSlab(step, Math.max(.3, Math.max(step.ha, step.hb) - ground + .3)));
+        }
+        const { ux, uz } = deckFrame(stair.ax, stair.az, stair.bx, stair.bz);
+        // Podesta vyplní klín mezi hranou desky a šikmým prvním stupněm.
+        const reach = Math.max(...stair.back);
+        const landing = { ...stair, ax: stair.ax - ux * reach, az: stair.az - uz * reach, bx: stair.ax, bz: stair.az, hb: stair.ha };
+        if (reach > 0) {
+          this.addSeg({ ...landing, depth: .28, floorAt: rectDeckFloor(landing) });
+          pierGeo.push(gradedSlab({ ...landing, ha: stair.ha - .01, hb: stair.ha - .01 }, .28));
+        }
+        for (const [k, o] of stair.ramp ? [] : [-stair.hw, stair.hw].entries()) {
+          const back = stair.back[k];
+          const parts = [stair, ...(back > 0 ? [{ ...landing, ax: stair.ax - ux * back, az: stair.az - uz * back }] : [])];
+          for (const part of parts) {
+            addOpenBridgeRail(railGeo, part, o, 1.8, true);
+            this.deckGuards.push({ ax: part.ax + uz * o, az: part.az - ux * o, bx: part.bx + uz * o, bz: part.bz - ux * o,
+              base: part.ha, endBase: part.hb, top: part.ha + 1, topB: part.hb + 1, deckGuard: true, id: -1 });
+          }
         }
       }
     }
@@ -2394,7 +2433,7 @@ export class Bridges {
       if (top !== null && Math.abs(top - 32.60) < .15 && Math.abs(bottom - 29.11) < .15) {
         const stairs = { ax: -1043.855, az: -570.18, bx: -1044.4, bz: -574.6,
           ha: top - .025, hb: bottom + .05, hw: 1.25, id: 163367300 };
-        stairLandings.set(163367304, stairs);
+        stairLandings.set(163367304, [stairs]);
         this.addSeg({ ...stairs, floorAt: stairFloor(stairs, .3, .18), depth: .28 });
         addStairSurface(deckGeo, deckTreads, stairs, .27, .3, .18);
       }
@@ -2407,7 +2446,7 @@ export class Bridges {
       if (Math.abs(bottom - 8.78) < .15) {
         const stairs = { ax: -1044.45, az: 5168.48, bx: -1037.8, bz: 5170.7,
           ha: barrandovStairTop - .035, hb: bottom + .05, hw: 1.1, id: 1256320419 };
-        stairLandings.set(26226905, stairs);
+        stairLandings.set(26226905, [stairs]);
         this.addSeg({ ...stairs, floorAt: stairFloor(stairs, .3, .18), depth: .28 });
         addStairSurface(deckGeo, deckTreads, stairs, .27, .3, .18);
       }
@@ -2469,33 +2508,35 @@ export class Bridges {
       return { plate, grid, floor: plateFloor(plate, grid) };
     });
     const plateAt = (x: number, z: number) => plates.reduce<number | null>((y, p) => y ?? p.floor(x, z), null);
-    const stairIds = new Set([...stairLandings.values()].map(s => s.id));
+    const stairIds = new Set([...stairLandings.values()].flat().map(s => s.id));
     const railNear = (x: number, z: number) => near(x, z).filter(s => !stairIds.has(s.id));
     const railEdge = (seg: DeckSeg, side: 1 | -1): [number, number][] => {
       const asphaltWidth = (o: DeckSeg) => (items[o.way ?? -1]?.road ?? 0) / 2;
       const isLiben = seg.id === 38254384 && libenLanding !== undefined;
-      const landing = isLiben ? libenLanding : stairLandings.get(seg.id ?? 0);
-      if (!landing) return outerEdge(seg, side, railNear, asphaltWidth);
+      const landings = isLiben ? [libenLanding!] : stairLandings.get(seg.id ?? 0) ?? [];
+      if (!landings.length) return outerEdge(seg, side, railNear, asphaltWidth);
       const axis = deckFrame(seg.ax, seg.az, seg.bx, seg.bz);
-      const path = deckFrame(landing.ax, landing.az, landing.bx, landing.bz);
       const off = side * (seg.hw - .25);
       const x = seg.ax + axis.uz * off, z = seg.az - axis.ux * off;
-      const skew = path.offset(x + axis.ux, z + axis.uz) - path.offset(x, z);
       const from = outerEdge(seg, side, isLiben ? (a, b) => railNear(a, b).filter(o => o.id !== 1203900446) : railNear, asphaltWidth);
-      if (Math.abs(skew) < .001) return from;
+      return landings.reduce((parts, landing) => {
+      const path = deckFrame(landing.ax, landing.az, landing.bx, landing.bz);
+      const skew = path.offset(x + axis.ux, z + axis.uz) - path.offset(x, z);
+      if (Math.abs(skew) < .001) return parts;
       const centre = -path.offset(x, z) / skew;
       const toLanding = path.station(x + axis.ux * centre, z + axis.uz * centre);
       // Parapet je odsazený do desky, ústí schodů leží trochu před jeho osou.
-      if (toLanding < (isLiben ? 0 : -.8) || toLanding > (isLiben ? path.length : 1)) return from;
+      if (toLanding < (isLiben ? 0 : -.8) || toLanding > (isLiben || (landing as { ramp?: boolean }).ramp ? path.length : 1)) return parts;
       const half = landing.hw / Math.abs(skew) + (isLiben ? .16 : 0);
       const lo = (centre - half) / axis.length, hi = (centre + half) / axis.length;
-      return from.flatMap(([a, b]) => {
+      return parts.flatMap(([a, b]) => {
         if (hi <= a || lo >= b) return [[a, b]];
         const pieces: [number, number][] = [];
         if (a < lo) pieces.push([a, lo]);
         if (hi < b) pieces.push([hi, b]);
         return pieces;
       });
+      }, from);
     };
     const hlavkuvEdges: { seg: DeckSeg; from: number; to: number; offset: number; side: 1 | -1 }[] = [];
     const opposite = SHARED_MEDIAN.opposite.flatMap((id) => {
@@ -2533,9 +2574,9 @@ export class Bridges {
       const s = subSeg(seg, t0, t1), off = (median ? SHARED_MEDIAN.offset : seg.hw - 0.25) * side;
       const roadId = seg.way === undefined ? undefined : items[seg.way]?.id;
       const roadName = seg.way === undefined ? undefined : items[seg.way]?.name;
-      const landing = stairLandings.get(seg.id ?? 0);
+      const landings = stairLandings.get(seg.id ?? 0) ?? [];
       // Běžný přesah stěny vykrývá spáry mezi díly, ale u schodů by přesáhl do nášlapu.
-      const stairEnd = landing && ((t0 > 0 && Math.hypot(s.ax - landing.ax, s.az - landing.az) < 2.5)
+      const stairEnd = landings.some(landing => (t0 > 0 && Math.hypot(s.ax - landing.ax, s.az - landing.az) < 2.5)
         || (t1 < 1 && Math.hypot(s.bx - landing.ax, s.bz - landing.az) < 2.5));
       const wallOverlap = stairEnd ? 0 : .3;
       // Prvních 5,85 m na 5. května přiléhá k pozemnímu protisměru.
@@ -2642,10 +2683,10 @@ export class Bridges {
       } else if (highDecks.has(roadId ?? 0)) {
         // Most ve skutečné výšce: parapet z kamene opěr (černá plocha by zabrala půl pohledu) a pevný
         // po celé délce. Pravidlo srázu by ho u schodů vynechalo, protože schody bere jako oporu.
-        const wall = sideWall(s, off, 1.0, 0.08, 0, wallOverlap), color = highDeckParapet(roadId!);
+        const edge = joinedParapet(seg, t0, t1, off);
+        const wall = sideWall(edge, 0, 1.0, 0.08, 0, .04), color = highDeckParapet(roadId!);
         stoneGeo.push(color ? tinted(wall, new THREE.Color(color)) : wall);
-        const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
-        this.deckGuards.push({ ax: s.ax + uz * off, az: s.az - ux * off, bx: s.bx + uz * off, bz: s.bz - ux * off,
+        this.deckGuards.push({ ax: edge.ax, az: edge.az, bx: edge.bx, bz: edge.bz,
           base: s.ha, endBase: s.hb, top: s.ha + 1, topB: s.hb + 1, deckGuard: true, id: -1 });
       } else if (CREST_IDS.includes(roadId ?? 0)) {
         // Přerovnaný profil (Povltavská): na nízkých koncích je sráz pod 2 m, parapet ale musí zastavit po celé délce.

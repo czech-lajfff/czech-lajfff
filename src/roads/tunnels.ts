@@ -12,9 +12,14 @@ const portalProfiles = new WeakMap<RoadGraphData, Map<number, ProfileRow[]>>();
  * Zářez na povrchové hraně před ústím: `atA` = k ústí je blíž začátek hrany, `from` = vzdálenost hrany od ústí, `y` výška vozovky
  * na jeho vnějším konci. Hrany jednoho zářezu jsou v seznamu od ústí ven.
  */
-interface PortalLead { tube: number; end: 0 | 1; edge: number; atA: boolean; from: number; length: number; total: number; y: number; cover?: number; trim: number;
+interface PortalLead { tube: number; end: 0 | 1; edge: number; atA: boolean; from: number; length: number; total: number; y: number; cover?: number; trim: number; flare?: BoreFlare;
   /** příčný profil silnice na vnějším konci: výška nad osou po 1 m zprava doleva při pohledu do tunelu */
   cross?: readonly number[] }
+/** Jednostranné rozšíření ústí: od uzlu dovnitř, o `width` m u uzlu a po `length` metrech nic. `side` jako `Bore.mouth` (+1/−1). */
+export interface BoreFlare { side: 1 | -1; width: number; length: number }
+/** O kolik je trouba širší `s` metrů za uzlem ústí na straně `inner` (kladné jako `flare.side`). */
+export const flareWidth = (flare: BoreFlare | undefined, s: number, inner: number): number =>
+  flare && inner * flare.side > 0 && s >= -1 && s < flare.length ? flare.width * Math.min(1, 1 - s / flare.length) : 0;
 const portalLeads = new WeakMap<RoadGraphData, PortalLead[]>();
 
 const tubeSpans = (d: RoadGraphData, tube: number) =>
@@ -22,7 +27,7 @@ const tubeSpans = (d: RoadGraphData, tube: number) =>
 
 /** Vozovka začne klesat `length` metrů před ústím. Povrchové hrany v grafu se nemění. */
 export function setPortalLead(graph: RoadGraph, tube: number, end: 0 | 1, length: number, y: number,
-  { cover, trim = 0 }: { cover?: number; trim?: number } = {}): void {
+  { cover, trim = 0, flare }: { cover?: number; trim?: number; flare?: BoreFlare } = {}): void {
   const { d } = graph, spans = tubeSpans(d, tube);
   const list = (portalLeads.get(d) ?? []).filter((l) => l.tube !== tube || l.end !== end);
   portalLeads.set(d, list);
@@ -37,7 +42,7 @@ export function setPortalLead(graph: RoadGraph, tube: number, end: 0 | 1, length
     }
     if (best < 0) return;
     const atA = d.edges.a[best] === node, part = Math.min(d.edges.len[best], length - from);
-    list.push({ tube, end, edge: best, atA, from, length: part, total: length, y, cover, trim });
+    list.push({ tube, end, edge: best, atA, from, length: part, total: length, y, cover, trim, flare });
     from += part;
     node = atA ? d.edges.b[best] : d.edges.a[best];
   }
@@ -92,6 +97,8 @@ export interface BorePoint {
 export interface TunnelContact extends BorePoint {
   hit: boolean;
   ceiling: number;
+  /** strop nad běžnou šířkou trouby bez rozšíření pro sjezd, pro kolize nad ní; v rozšíření žádný */
+  roof?: number;
   /** vzdálenost po ose od jejího začátku (m) */
   along: number;
 }
@@ -300,6 +307,7 @@ export class Bore {
   readonly leads: [number, number] = [0, 0];
   /** O kolik je zářez před ústím užší (m) kvůli rampě vedle něj; kladné vlevo při pohledu do tunelu, záporné vpravo. */
   readonly trims: [number, number] = [0, 0];
+  readonly flares: [BoreFlare | undefined, BoreFlare | undefined] = [undefined, undefined];
   private readonly crosses: [readonly number[] | undefined, readonly number[] | undefined] = [undefined, undefined];
   readonly axis: BorePoint[] = [];
   /** staničení bodů osy (m) */
@@ -322,6 +330,7 @@ export class Bore {
       this.leads[l.end] += l.length;
       this.trims[l.end] = l.trim;
       this.crosses[l.end] = l.cross;
+      this.flares[l.end] = l.flare;
     }
     if (rows || leads.length) this.profiledAxis(graph, edges, leads, rows);
     else this.plainAxis(graph, edges);
@@ -446,6 +455,13 @@ export class Bore {
         const side = a.side + (b.side - a.side) * (-a.s / (b.s - a.s));
         if (Math.abs(p.y - a.y - crossLift(this.crosses[end], this.leads[end], 0, side)) < 1.6 && Math.abs(side) <= this.halfWidth - r) return true;
       }
+      // sjezd do rozšíření: přijíždí šikmo a první řez trouby mine, vjede proto až u uzlu
+      const flare = this.flares[end], at = this.leads[end];
+      if (flare && a.s <= at && b.s > at) {
+        const side = a.side + (b.side - a.side) * ((at - a.s) / (b.s - a.s));
+        const floor = pointAtDistance(end ? [...this.axis].reverse() : this.axis, at).y;
+        if (side * flare.side > 0 && Math.abs(p.y - floor) < 1.6 && Math.abs(side) <= this.halfWidth + flare.width - r) return true;
+      }
     }
     return false;
   }
@@ -483,12 +499,15 @@ export class Bore {
     const side = ((x - a.x) * (b.z - a.z) - (z - a.z) * (b.x - a.x)) / length;
     const end = along < this.portalInsets[0] ? 0 : along > this.along.at(-1)! - this.portalInsets[1] ? 1 : undefined;
     const trim = end === undefined ? 0 : this.trims[end], inner = end === 1 ? -side : side;
-    const max = this.halfWidth - (trim * inner > 0 ? Math.abs(trim) : 0) - r,
+    const total = this.along.at(-1)!;
+    const wide = flareWidth(this.flares[0], along - this.leads[0], side) + flareWidth(this.flares[1], total - along - this.leads[1], -side);
+    const max = this.halfWidth + wide - (trim * inner > 0 ? Math.abs(trim) : 0) - r,
       k = dist > max ? max / dist : 1;
     const y = a.y + (b.y - a.y) * u + this.lift(along, side * k);
-    const inset = Math.max(0, this.halfWidth - dist);
-    const head = headroom(inset, this.halfWidth);
-    return { x: cx + (x - cx) * k, z: cz + (z - cz) * k, y, ceiling: y + head, hit: dist > max, along };
+    const inset = Math.max(0, this.halfWidth + wide - dist);
+    const head = headroom(Math.min(inset, this.halfWidth), this.halfWidth);
+    return { x: cx + (x - cx) * k, z: cz + (z - cz) * k, y, ceiling: y + head, hit: dist > max, along,
+      roof: dist > this.halfWidth ? undefined : y + headroom(this.halfWidth - dist, this.halfWidth) };
   }
 }
 
@@ -553,7 +572,8 @@ export function portalRoofAt(bores: readonly Bore[]): (x: number, z: number) => 
     }
     for (const a of rects) if (x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1) {
       const p = a.bore.contact(x, z, 0);
-      if (p && !p.hit) return p.ceiling;
+      // nad rozšířením se chodí po terénu, klenba tam těsně za čelem vystupuje o pár decimetrů
+      if (p && !p.hit && p.roof !== undefined) return p.roof;
     }
   };
 }
