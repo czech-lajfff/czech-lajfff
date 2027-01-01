@@ -91,9 +91,9 @@ export function noveSpojeniLow(terrain: Ground): { edges: number[][]; cells: num
 }
 
 /** Pochozí vršek desky nad náspem: ze svahu se na desku vyjde, ne pod ni. */
-export function noveSpojeniFloors(terrain: Ground) {
+export function noveSpojeniFloors(terrain: Ground, low = noveSpojeniLow(terrain)) {
   const level = noveSpojeniLevel(terrain);
-  return noveSpojeniLow(terrain).cells.map((p) => {
+  return low.cells.map((p) => {
     const xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2 === 1);
     return {
       ax: Math.min(...xs), az: Math.min(...zs), bx: Math.max(...xs), bz: Math.max(...zs),
@@ -108,7 +108,8 @@ export function noveSpojeniFloors(terrain: Ground) {
   });
 }
 
-export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[], solids: { p: number[]; bottom: number; top: number }[] = []) {
+export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[], solids: { p: number[]; bottom: number; top: number }[] = [],
+  low = noveSpojeniLow(terrain)) {
   const position: number[] = [], bed: number[] = [];
   /** Čtyřúhelník obrácený od bodu `from`. */
   const quad = (a: V, b: V, c: V, d: V, from: V, into = position) => {
@@ -181,7 +182,6 @@ export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[], solids
     walls.push({ ax, az, bx, bz, base: ground, top });
   }
   const under = top - NOVE_SPOJENI_DEPTH;
-  const low = noveSpojeniLow(terrain);
   // Hmota náspu: kdo by v ní byl (starší uložená hra), toho načtení i hledání volného místa dostane ven.
   for (const p of low.cells) solids.push({ p, bottom: Math.min(...p.filter((_, i) => i % 2 === 0).map((x, i) => terrain.heightAt(x, p[2 * i + 1]))) - 0.35, top: under + 1.4 });
   for (const [ax, az, bx, bz] of low.edges) {

@@ -370,12 +370,15 @@ void main(){
       const direct = tripTarget ? Math.hypot(tripTarget.x - x, tripTarget.z - z) : 0;
       const left = Math.max(direct, r.length - this.progress);
       const eta = r.time * (left / Math.max(1, r.length));
-      const dist = m && m.type !== 'arrive' ? Math.max(0, m.s - this.progress) : left;
+      const hasNextTurn = m && m.type !== 'arrive';
+      const dist = formatDistance(hasNextTurn ? Math.max(0, m.s - this.progress) : left);
       const min = Math.max(1, Math.round(eta / 60));
       const tripName = tripTarget && this.ctx.input.touchMode ? escapeHtml(tripTarget.label) : '';
+      // Vedle pojmenovaného cíle by holá vzdálenost vypadala jako druhá vzdálenost k cíli.
+      const distance = tripName && hasNextTurn ? t('nav.turnIn', { dist }) : dist;
       const info = m?.type === 'arrive' && !tripName
         ? lastLegHtml(escapeHtml(target?.label ?? ''), modeLabel(this.mode), left, min)
-        : `${tripName ? `<span class="nav-trip-target">${tripName}</span>` : ''}<b>${formatDistance(dist)}</b><span class="nav-more"> ${escapeHtml(m?.street ?? '')}<br><small>${t('nav.left', { mode: modeLabel(this.mode), dist: formatDistance(left), min })}</small></span>`;
+        : `${tripName ? `<span class="nav-trip-target">${tripName}</span>` : ''}<b>${distance}</b><span class="nav-more"> ${escapeHtml(m?.street ?? '')}<br><small>${t('nav.left', { mode: modeLabel(this.mode), dist: formatDistance(left), min })}</small></span>`;
       html = `<div class="nav-turn">${iconSvg(m?.type ?? 'straight')}</div><div class="nav-info">${info}${this.transitHint ? `<br><small class="nav-line">${escapeHtml(this.transitHint)}</small>` : ''}</div>`;
     } else if (this.target && !this.mode && !this.atMissionPoint) {
       html = `<div class="nav-turn">${iconSvg('arrive')}</div><div class="nav-info nav-off"><span class="nav-name">${escapeHtml(this.target.label)}</span><span class="nav-more"><br><small>${t('nav.offRoad')}</small></span></div>`;

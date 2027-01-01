@@ -14,6 +14,7 @@ import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
 import { fitNoveSpojeniPortal } from './noveSpojeniViaduct';
 import { fitSeifertovaStreet } from './seifertovaViaduct';
+import footbridgeGround from '../data/footbridgeGround.json';
 import approachGround from '../data/bridgeApproachGround.json';
 
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
@@ -39,6 +40,16 @@ export function fittedNodes(terrain: TerrainData): Set<number> {
 // Za opěrami mostu v ulici 5. května zjednodušená mřížka padá do zářezu pod mostem až o 2 m pod skutečnou ulici,
 // takže deska ve skutečné výšce končila nad zemí. Uzly za opěrami se zvednou na naměřenou výšku (DMR 5G) a pod
 // prvními metry desky těsně pod její líc, aby na konci nevznikl schod; dál pod mostem zůstávají.
+after.push(fitFootbridgeGround);
+// Chaplinovo náměstí: zjednodušený výškopis zarovnal zářez, kterým vede ulice a tramvaj pod lávkou. Uzly v okolí
+// lávky se berou z DMR 5G s plynulým přechodem do okolní mřížky. Jen ve jemné mřížce, terrain.bin se nemění.
+function fitFootbridgeGround(t: TerrainData): void {
+  if (t.cell !== 10) return;
+  for (const [x, z, y] of footbridgeGround.nodes) {
+    const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
+    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) t.heights[row * t.nx + col] = y;
+  }
+}
 after.push(fitBridgeApproaches);
 function fitBridgeApproaches(t: TerrainData): void {
   if (t.cell !== 10) return;
@@ -46,6 +57,11 @@ function fitBridgeApproaches(t: TerrainData): void {
     const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
     if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
     t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], y);
+  }
+  // Pod Krejcárkem byla zem před mostem příčně nakloněná, tam platí naměřená výška i směrem dolů.
+  for (const [x, z, y] of approachGround.exact) {
+    const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
+    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) t.heights[row * t.nx + col] = y;
   }
 }
 

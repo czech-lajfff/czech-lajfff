@@ -68,6 +68,49 @@ export function separateBenches(f: Float32Array | undefined): Float32Array | und
   return drop.size ? f.filter((_, j) => !drop.has(j - (j % 4))) : f;
 }
 
+/** poloměr koše a rezerva od okraje cyklostezky (m) */
+const BIN_CLEAR = 0.35;
+/**
+ * Koše z OSM zapsané v pásu cyklostezky posune za její okraj: kolo by o ně zastavilo. Sloupky tam stát mají.
+ * Nové místo musí být mimo všechny pásy v okolí (u vlásenky i druhé rameno), z volných se bere nejbližší;
+ * když žádné není, koš zůstane. Bez zásahu vrací původní pole.
+ */
+export function clearCycleways(f: Float32Array | undefined, roads: TileData['roads']): Float32Array | undefined {
+  const ways = roads.filter((r) => r.t === 'cycleway' && !r.bridge && !r.tunnel);
+  if (!f || !ways.length) return f;
+  const bin = FURN_KINDS.indexOf('waste_basket');
+  const segments = ways.flatMap(({ p, w }) => Array.from({ length: p.length / 2 - 1 }, (_, i) => {
+    const k = i * 2, dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1];
+    return { ax: p[k], az: p[k + 1], dx, dz, half: (w ?? 2) / 2, l2: dx * dx + dz * dz || 1 };
+  }));
+  const project = (s: (typeof segments)[number], x: number, z: number) => {
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.l2));
+    const px = s.ax + s.dx * t, pz = s.az + s.dz * t;
+    return { x: px, z: pz, d: Math.hypot(x - px, z - pz) };
+  };
+  let out = f;
+  for (let i = 0; i < f.length; i += 4) {
+    if (f[i + 2] !== bin) continue;
+    const x = f[i], z = f[i + 1];
+    const near = segments.filter((s) => project(s, x, z).d < s.half + 4);
+    if (!near.some((s) => project(s, x, z).d < s.half)) continue;
+    let best: { x: number; z: number; d: number } | undefined;
+    for (const s of near) {
+      const at = project(s, x, z), length = Math.sqrt(s.l2), away = s.half + BIN_CLEAR;
+      for (const side of [1, -1]) {
+        const cx = at.x - side * s.dz / length * away, cz = at.z + side * s.dx / length * away;
+        const d = Math.hypot(cx - x, cz - z);
+        if ((!best || d < best.d) && segments.every((o) => project(o, cx, cz).d >= o.half + BIN_CLEAR - .01)) best = { x: cx, z: cz, d };
+      }
+    }
+    if (!best) continue;
+    if (out === f) out = f.slice();
+    out[i] = best.x;
+    out[i + 1] = best.z;
+  }
+  return out;
+}
+
 /** o kolik se smí posunout kontejnery, které přesahují přes okraj chodníku (m) */
 const WALK_SHIFT = 1;
 
