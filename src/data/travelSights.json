@@ -1,0 +1,11 @@
+[
+{"to":"metro Hlavní nádraží E1","x":943.9,"z":401.2,"sights":[[1056.56,500.66]]},
+{"to":"metro Karlovo náměstí E1","x":-181.1,"z":1362.6,"sights":[[-14.3,1343.7]]},
+{"to":"metro Karlovo náměstí E4","x":-168.2,"z":1274.7,"sights":[[-14.3,1343.7]]},
+{"to":"metro Můstek E8","x":137.9,"z":326,"sights":[[166,172.7]]},
+{"to":"metro Muzeum E4","x":719.2,"z":902.1,"sights":[[831.1,776.45]]},
+{"to":"metro Muzeum E6","x":734.3,"z":763,"sights":[[689.94,955.75]]},
+{"to":"taxi planetarium","x":456.15,"z":-1993.93,"sights":[[611.05,-2121.55]]},
+{"to":"taxi savarin","x":262.93,"z":306.07,"sights":[[166,172.7]]},
+{"to":"taxi stm-vez","x":-506.8,"z":157.36,"sights":[[-344.65,93.75]]}
+]

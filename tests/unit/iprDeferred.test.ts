@@ -256,61 +256,66 @@ it('po vypršení hlaviček dodá výšky kolize už odeslané dlaždici bez vý
 
 /**
  * Krokuje falešný čas po malých dílech, dokud worker nepošle čekanou zprávu. Mezi kroky dostane skutečné otáčky
- * smyčky (digest, čtení těla), takže jeho lhůty mohou vzniknout i později než hned po odeslání zprávy.
+ * smyčky (digest, čtení těla), takže jeho lhůty mohou vzniknout i později než hned po odeslání zprávy. Počet kroků
+ * proto nemá mez: na vytíženém stroji se otáčky vyčerpaly dřív, než worker lhůtu založil, a ta pak už neuplynula.
+ * Zaseknutý test ukončí jeho vlastní limit (`signal`).
  */
-async function stepUntil<T extends FromWorker['t']>(w: Awaited<ReturnType<typeof worker>>, type: T) {
-  for (let i = 0; i < 1000 && !w.messages.some(m => m.t === type || m.t.endsWith('rror')); i++) {
+async function stepUntil<T extends FromWorker['t']>(w: Awaited<ReturnType<typeof worker>>, type: T, signal: AbortSignal) {
+  while (!signal.aborted && !w.messages.some(m => m.t === type || m.t.endsWith('rror'))) {
     await nextTurn();
+    // po vypršení testu už nesahat na hodiny ani na zprávy dalšího testu
+    signal.throwIfAborted();
     await vi.advanceTimersByTimeAsync(10);
   }
+  signal.throwIfAborted();
   return w.next(type);
 }
 
-it('po výpadku delším než tři pokusy vymění „online“ střechy v obou úrovních', async () => {
+it('po výpadku delším než tři pokusy vymění „online“ střechy v obou úrovních', async ({ signal }) => {
   const w = await worker('outage');
   const { send, next, requests, messages, network } = w;
   send(far);
   await next('farDone');
   vi.useFakeTimers();
   send(tile);
-  expect((await stepUntil(w, 'tile')).geo?.some(measured)).toBe(false);
+  expect((await stepUntil(w, 'tile', signal)).geo?.some(measured)).toBe(false);
   await vi.advanceTimersByTimeAsync(40_000);
   expect(requests.filter(f => f === catalog).length).toBeGreaterThan(3);
   expect(messages.some(m => m.t === 'iprUpgrade')).toBe(false);
   network.online = true;
   send({ t: 'online' });
-  const upgrade = await stepUntil(w, 'iprUpgrade');
+  const upgrade = await stepUntil(w, 'iprUpgrade', signal);
   expect(upgrade.near?.some(measured)).toBe(true);
   expect(measured(upgrade.lod!)).toBe(true);
   send({ t: 'iprApplied', key: '2,-2', ok: true });
 });
 
-it('bez usazení doplní výšky kolize i po výpadku delším než tři pokusy', async () => {
+it('bez usazení doplní výšky kolize i po výpadku delším než tři pokusy', async ({ signal }) => {
   const w = await worker('outage');
   const { send, requests, network } = w;
   send({ t: 'roofView', level: 'low', x: 0, z: 0 });
   vi.useFakeTimers();
   send({ ...tile, loadId: 7 });
-  expect(await stepUntil(w, 'tile')).toMatchObject({ loadId: 7, awaitsIprTops: true });
+  expect(await stepUntil(w, 'tile', signal)).toMatchObject({ loadId: 7, awaitsIprTops: true });
   await vi.advanceTimersByTimeAsync(40_000);
   expect(requests.filter(f => f === catalog).length).toBeGreaterThan(3);
   network.online = true;
   send({ t: 'online' });
-  expect((await stepUntil(w, 'tileExtras')).ipr).toEqual({ loadId: 7, tops: new Float32Array([0, 17]) });
+  expect((await stepUntil(w, 'tileExtras', signal)).ipr).toEqual({ loadId: 7, tops: new Float32Array([0, 17]) });
 });
 
-it('uvolněná dlaždice znovu nenačte staré zaměření, ani když se před koncem odstupu vrátí s usazením', async () => {
+it('uvolněná dlaždice znovu nenačte staré zaměření, ani když se před koncem odstupu vrátí s usazením', async ({ signal }) => {
   const w = await worker('outage');
   const { send, requests } = w;
   send({ t: 'roofView', level: 'low', x: 0, z: 0 });
   vi.useFakeTimers();
   send({ ...tile, loadId: 7 });
-  expect((await stepUntil(w, 'tile')).loadId).toBe(7);
+  expect((await stepUntil(w, 'tile', signal)).loadId).toBe(7);
   send({ ...tile, t: 'drop' });
   const before = requests.filter(f => f === catalog).length;
   send({ t: 'roofView', level: 'medium', x: 0, z: 0 });
   send({ ...tile, loadId: 8 });
-  expect((await stepUntil(w, 'tile')).loadId).toBe(8);
+  expect((await stepUntil(w, 'tile', signal)).loadId).toBe(8);
   await vi.advanceTimersByTimeAsync(40_000);
   // Jen sdílená mezipaměť: pokusy po 0, 1,5, 5, 13 a 33 s.
   expect(requests.filter(f => f === catalog).length - before).toBe(5);

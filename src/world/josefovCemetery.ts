@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Collision, Seg } from './Collision';
 import type { LandmarkBatches } from './Landmarks';
+import type { LandmarkStep } from './landmarkQueue';
 import { applyLampLight } from './lampLight';
 import { applySnow } from './surfaceWeather';
 import { pointInRing } from '../core/util';
@@ -110,47 +111,99 @@ function buildGravestones(collision: Collision, { stones }: StoneCell, templates
   return { mesh, full: n, sparse, level: 2 };
 }
 
-export function placeJosefovCemetery(parent: THREE.Group, batches: LandmarkBatches, collision: Collision, layout: CemeteryLayout): void {
+/** kolik kroků si rozdělí geometrie náhrobků */
+const STONE_STEPS = 3;
+
+/**
+ * Stavba po krocích (`LandmarkStep`): plné zdi hned, pak hrubší úrovně a rozmístění kamenů, náhrobky po skupinách
+ * buněk a nakonec zveřejnění naráz. Do posledního kroku není nic ve scéně, v dávkách ani v kolizích.
+ */
+export function buildJosefovCemetery(parent: THREE.Group, batches: LandmarkBatches, collision: Collision, layout: CemeteryLayout): LandmarkStep {
   const walls = cemeteryWalls(layout);
-  const segs: Seg[] = walls.map((w) => {
-    const a = collision.groundAt(w.ax, w.az).y, b = collision.groundAt(w.bx, w.bz).y;
-    return { ...w, base: Math.min(a, b) - 1, top: Math.max(a, b) + (w.arcaded ? 3.78 : 2.58), id: -1 };
-  });
-  collision.addSegs('josefov:wall', segs);
-  const wall = batches.add(buildWalls(collision, walls, 0), [buildWalls(collision, walls, 1), buildWalls(collision, walls, 2)]);
-  const stones = new THREE.Group();
-  stones.name = 'josefov:nahrobky';
-  parent.add(stones);
-  const templates = stoneTemplates();
-  const cells = cemeteryStoneCells(cemeteryStones(layout)).map((cell) => {
-    const draw = buildGravestones(collision, cell, templates);
-    stones.add(draw.mesh);
-    return { ...draw, x: cell.x, z: cell.z, y: draw.mesh.geometry.boundingSphere!.center.y };
-  });
-  for (const t of templates) t.geo.dispose();
+  const levels: THREE.Group[] = [];
+  const cells: (ReturnType<typeof buildGravestones> & { x: number; z: number; y: number })[] = [];
+  let templates: ReturnType<typeof stoneTemplates> = [];
+  let todo: StoneCell[] = [];
+  const dropTemplates = () => { for (const t of templates.splice(0)) t.geo.dispose(); };
+  const drop = () => {
+    for (const g of levels.splice(0)) g.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    for (const cell of cells.splice(0)) cell.mesh.geometry.dispose();
+    dropTemplates();
+    todo = [];
+  };
+  const step = (run: () => LandmarkStep | void): LandmarkStep => ({ finish: run, drop });
 
-  const [x, z] = CEMETERY_CENTER, y = collision.groundAt(x, z).y;
-  let visible = false;
-  batches.setVisible(wall, false);
-  stones.visible = false;
-  wall.updateView = (cam) => {
-    const show = cemeteryVisible(cam.x - x, cam.z - z, cam.y - y);
-    if (show !== visible) {
-      visible = show;
-      batches.setVisible(wall, show);
-      stones.visible = show;
-    }
-    if (!show) return;
+  const publish = (): void => {
+    const segs: Seg[] = walls.map((w) => {
+      const a = collision.groundAt(w.ax, w.az).y, b = collision.groundAt(w.bx, w.bz).y;
+      return { ...w, base: Math.min(a, b) - 1, top: Math.max(a, b) + (w.arcaded ? 3.78 : 2.58), id: -1 };
+    });
+    // dávky jako první: když selžou, nic po sobě nenechají; co selže po nich, se tady vrátí
+    const wall = batches.add(levels[0], levels.slice(1));
+    const stones = new THREE.Group();
+    stones.name = 'josefov:nahrobky';
+    try {
+      collision.addSegs('josefov:wall', segs);
+      for (const cell of cells) stones.add(cell.mesh);
+      parent.add(stones);
 
-    // Za zdí většinu kamenů stejně zakrývá ohrada; u výstupu stačí řídká varianta.
-    const inside = pointInRing(cam.x, cam.z, layout.ring);
-    for (const cell of cells) {
-      const level = cemeteryStoneLod(cam.x - cell.x, cam.z - cell.z, cam.y - cell.y, inside);
-      if (cell.level === level) continue;
-      cell.level = level;
-      const count = level === 0 ? cell.full : level === 1 ? cell.sparse : 0;
-      cell.mesh.visible = count > 0;
-      cell.mesh.geometry.setDrawRange(0, count);
+      const [x, z] = CEMETERY_CENTER, y = collision.groundAt(x, z).y;
+      let visible = false;
+      batches.setVisible(wall, false);
+      stones.visible = false;
+      wall.updateView = (cam) => {
+        const show = cemeteryVisible(cam.x - x, cam.z - z, cam.y - y);
+        if (show !== visible) {
+          visible = show;
+          batches.setVisible(wall, show);
+          stones.visible = show;
+        }
+        if (!show) return;
+
+        // Za zdí většinu kamenů stejně zakrývá ohrada; u výstupu stačí řídká varianta.
+        const inside = pointInRing(cam.x, cam.z, layout.ring);
+        for (const cell of cells) {
+          const level = cemeteryStoneLod(cam.x - cell.x, cam.z - cell.z, cam.y - cell.y, inside);
+          if (cell.level === level) continue;
+          cell.level = level;
+          const count = level === 0 ? cell.full : level === 1 ? cell.sparse : 0;
+          cell.mesh.visible = count > 0;
+          cell.mesh.geometry.setDrawRange(0, count);
+        }
+      };
+    } catch (error) {
+      parent.remove(stones);
+      collision.retractSegs('josefov:wall');
+      batches.remove(wall);
+      throw error;
     }
   };
+
+  /** náhrobky dalších buněk, dokud v kroku není aspoň `share` kamenů */
+  const gravestones = (share: number): LandmarkStep | void => {
+    for (let built = 0; todo.length && built < share;) {
+      const cell = todo.shift()!;
+      built += cell.stones.length;
+      const draw = buildGravestones(collision, cell, templates);
+      cells.push({ ...draw, x: cell.x, z: cell.z, y: draw.mesh.geometry.boundingSphere!.center.y });
+    }
+    if (todo.length) return step(() => gravestones(share));
+    dropTemplates();
+    return step(publish);
+  };
+
+  const prepare = (): LandmarkStep => {
+    levels.push(buildWalls(collision, walls, 1), buildWalls(collision, walls, 2));
+    templates = stoneTemplates();
+    const stones = cemeteryStones(layout);
+    todo = cemeteryStoneCells(stones);
+    return step(() => gravestones(Math.ceil(stones.length / STONE_STEPS)));
+  };
+
+  levels.push(buildWalls(collision, walls, 0));
+  return step(prepare);
+}
+
+export function placeJosefovCemetery(parent: THREE.Group, batches: LandmarkBatches, collision: Collision, layout: CemeteryLayout): void {
+  for (let step: LandmarkStep | void = buildJosefovCemetery(parent, batches, collision, layout); step;) step = step.finish();
 }

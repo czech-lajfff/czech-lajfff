@@ -2,6 +2,8 @@
 // Data připraví tools/build-trolley-wires.mjs. © přispěvatelé OpenStreetMap, ODbL.
 import type { Polyline } from '../core/util';
 import data from './trolleyWires.json';
+import { CONTACT_HEIGHT, contactHeight } from './tramWireHeight';
+import type { Collision } from '../world/Collision';
 
 /** osy trolejí [x, z, …] a stožáry [x, z, konec výložníku x, z, …] */
 export const TROLLEY: { wires: number[][]; poles: number[] } = data;
@@ -60,3 +62,21 @@ export const boomsUp = (ranges: readonly number[], s: number): boolean => {
   for (let i = 0; i < ranges.length; i += 2) if (s >= ranges[i] && s <= ranges[i + 1] + 1) return true;
   return false;
 };
+
+/** Výška troleje nad zemí: 5,6 m, pod mostem stejně snížená jako u tramvaje. */
+export const wireLift = (x: number, z: number) => contactHeight(x, z) - .1;
+/** Výška výložníku stožáru nad zemí: drží se 0,35 m nad trolejí i ve sníženém úseku. */
+export const armHeight = (ground: Pick<Collision, 'groundAt' | 'standAt'>, x: number, z: number) =>
+  // Ve sníženém úseku končí výložník pod deskou mostu: měří se od ulice a vede těsně nad trolejí.
+  contactHeight(x, z) < CONTACT_HEIGHT ? ground.standAt(x, z) + wireLift(x, z) + .1 : ground.groundAt(x, z).y + wireLift(x, z) + .35;
+
+/** Místa podél troleje (m), kde má drát vrchol: po 8 m, ve sníženém úseku po 2 m, aby tětiva nevedla skrz desku. */
+export function wireStations(track: Pick<Polyline, 'length' | 'sample'>): number[] {
+  const n = Math.max(1, Math.ceil(track.length / 8)), at = [0];
+  for (let i = 1; i <= n; i++) {
+    const from = track.length * (i - 1) / n, to = track.length * i / n;
+    const low = [from, (from + to) / 2, to].some((s) => { const [x, z] = track.sample(s); return contactHeight(x, z) < CONTACT_HEIGHT; });
+    for (let j = 1, m = low ? 4 : 1; j <= m; j++) at.push(from + (to - from) * j / m);
+  }
+  return at;
+}

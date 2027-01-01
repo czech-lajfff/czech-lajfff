@@ -14,7 +14,7 @@ import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
 
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
-const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova];
+const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova, fitDvoreckyWest];
 
 export function fitStartTerrain(terrain: TerrainData, base: Pick<BaseData, 'water' | 'bridges'>, walls: readonly number[] = STREET_WALLS): Quays {
   for (const fit of before) fit(terrain);
@@ -41,6 +41,30 @@ function fitStreleckyBank(t: TerrainData): void {
   if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || z < 0 || x >= t.nx || z >= t.nz) return;
   const i = z * t.nx + x;
   t.heights[i] = Math.min(t.heights[i], 1.05);
+}
+
+// Západní konec mostu nad Strakonickou. Koleje z křižovatky u Nádražní klesaly po terénu z 15,5 m na 13,4 m a deska
+// odtud zase stoupala: prohlubeň 2 m se sklonem 17 %. Sloupec uzlů před deskou se zvedne, koleje pak klesají asi 7 %
+// a deska začíná vodorovně (bridgeDeckHeights.json, profiles.dvorecky). Jen ve jemné mřížce, terrain.bin se nemění.
+function fitDvoreckyWest(t: TerrainData): void {
+  const col = (-830 - t.x0) / t.cell;
+  if (t.cell !== 10 || !Number.isInteger(col) || col < 0 || col >= t.nx) return;
+  for (const [z, y] of [[4130, 13.6], [4140, 14.8], [4150, 14.9]]) {
+    const row = (z - t.z0) / t.cell;
+    if (Number.isInteger(row) && row >= 0 && row < t.nz) t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], y);
+  }
+}
+
+// Východní čelo mostu Povltavské (134468539). Jižní chodník desky končil 1,4 m nad svahem. Tři uzly vedle
+// čela se zvednou, schod zbude asi 0,6 m a svah pod ním zestrmí. Pěšina 302369191 ani domy u uzlů nejsou.
+after.push(fitPovltavskaEast);
+function fitPovltavskaEast(t: TerrainData): void {
+  if (t.cell !== 10) return;
+  for (const [x, z, y] of [[3770, -2590, 14.4], [3780, -2590, 14.4], [3780, -2600, 15.2]]) {
+    const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
+    t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], y);
+  }
 }
 
 // Jižní spojka nad Záběhlickou. Na jižní opěře zasahuje svah za

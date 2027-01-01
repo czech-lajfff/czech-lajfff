@@ -774,7 +774,7 @@ export class StreetLamps {
     const under: LampRec[] = [];
     const standing = lamps.filter(l => {
       if (this.hitsRailDeck(l, l.x, l.z) || this.hitsStrakonickaDeck(l, l.x, l.z)) return false;
-      if (!this.hitsDeckAbove(l, l.x, l.z)) return true;
+      if (!this.hitsDeckAbove(l, l.x, l.z) && !this.collision.bridges?.noPoleAt?.(l.x, l.z)) return true;
       under.push(l);
       return false;
     });

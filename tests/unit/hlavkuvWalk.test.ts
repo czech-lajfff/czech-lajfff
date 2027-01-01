@@ -535,3 +535,29 @@ it('u STOP na konci nájezdu je za bývalým výběžkem průchozí opora', () =
   const mx = (rail.ax + rail.bx) / 2, mz = (rail.az + rail.bz) / 2;
   expect(collision.resolve(mx, mz, 0.15, (rail.base + rail.endBase!) / 2 + 0.1).hit).toBe(true);
 });
+
+it('u STOP a nad pruhy nájezdu 40706225 zůstává nakreslená opora', () => {
+  const bridge = collision.bridges;
+  bridge.group.updateMatrixWorld(true);
+  const ray = new Raycaster(undefined, undefined, 0, 12);
+  const down = new Vector3(0, -1, 0);
+  const at = (x: number, z: number) => {
+    ray.set(new Vector3(x, 12, z), down);
+    return ray.intersectObject(bridge.group).find(hit => hit.face!.normal.y > 0.65);
+  };
+  // Stopy kol i osa u příčných pásů. Stejná výška fyzické opory,
+  // horní obraz zůstává u terénu, kterým auto i hráč skutečně projíždí.
+  for (const [x, z] of [[1111.78, -1114.25], [1111.73, -1113.86], [1110.17, -1113.91]]) {
+    const y = collision.groundAt(x, z, 6.6).y;
+    const hit = at(x, z);
+    expect(hit).toBeDefined();
+    expect(Math.abs(hit!.point.y - y)).toBeLessThan(0.10);
+    const color = (hit!.object as import('three').Mesh).geometry.getAttribute('color');
+    expect(color.getX(hit!.face!.a)).toBeCloseTo(0.065, 2);
+  }
+  for (const [x, z] of [[1116.045, -1109.06], [1116.13, -1108.99], [1116.23, -1109.22]]) {
+    const hit = at(x, z);
+    expect(hit).toBeDefined();
+    expect(Math.abs(hit!.point.y - collision.groundAt(x, z, 7.35).y)).toBeLessThan(0.12);
+  }
+});

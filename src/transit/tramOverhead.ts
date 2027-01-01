@@ -8,6 +8,7 @@ import type { GameCtx } from '../core/ctx';
 import type { stefanikApproaches } from '../world/stefanikApproaches';
 import type { LoadedTile } from '../world/WorldStream';
 import { initialTramSupports, loadTramSupports } from './tramSupportsLoader';
+import { negrelliAnchorLid } from '../world/negrelliViaduct';
 import { railAxis, type Axis, type RailHit, type SeatMemory } from './tramSeat';
 import type { Polyline } from '../core/util';
 import { TramWireContinuity } from './tramWireContinuity';
@@ -279,6 +280,7 @@ export class TramOverhead {
           oz = bz + m[i + 3] / 10;
         const a: Point = [bx + m[i + 4] / 10, top + 1.15, bz + m[i + 5] / 10],
           b: Point = [bx + m[i + 6] / 10, top + 1.15, bz + m[i + 7] / 10];
+        for (const p of [a, b]) p[1] = negrelliAnchorLid(p[0], p[2], this.ctx.collision?.bridges?.railSoffitAt?.(p[0], p[2]), p[1]);
         const anchor = (p: Point, wall: boolean) => {
           if (!wall) {
             let foot = deck?.(p[0], p[2]) ?? (bridge ? y : this.height(p[0], p[2], false));

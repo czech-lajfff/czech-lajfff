@@ -62,14 +62,14 @@ it('LineSignAtlas je líný, po nahrání nuluje šířku i výšku a při dalš
 
   expect([map.image.width, map.image.height]).toEqual([2048, 48]);
   expect(fillRect).toHaveBeenCalledTimes(1);
-  expect(fillText).toHaveBeenCalledTimes(4);
+  expect(fillText).toHaveBeenCalledTimes(2); // jen stránka tramvají
   map.onUpdate!(map);
   expect([canvas.width, canvas.height]).toEqual([0, 0]);
 
   // Simulace obnovy ztraceného kontextu: three.js znovu přečte image.
   expect([map.image.width, map.image.height]).toEqual([2048, 48]);
   expect(fillRect).toHaveBeenCalledTimes(2);
-  expect(fillText).toHaveBeenCalledTimes(8);
+  expect(fillText).toHaveBeenCalledTimes(4);
   map.onUpdate!(map);
   expect([canvas.width, canvas.height]).toEqual([0, 0]);
 

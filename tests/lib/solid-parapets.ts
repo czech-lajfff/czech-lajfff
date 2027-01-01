@@ -26,7 +26,7 @@ export async function builtSolidParapets() {
   const { terrain } = gameTerrain(grid, base, json('world/index.json').bbox, canal, heightBefore,
     joinRiver(json('river.json'), json('river-levels.json')), 1);
   const bridges = new Bridges(base, terrain, hlavkuv);
-  return { bridges, spans: computeSolidParapets(bridges, terrain) };
+  return { bridges, terrain, spans: computeSolidParapets(bridges, terrain) };
 }
 
 /** Zaměření Hlávkova mostu mění jeho desku; hra ho stahuje přes fetch, tady se čte ze souborů. */

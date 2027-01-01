@@ -17,6 +17,7 @@
 //   --cpu=4          zpomalit procesor stránky (CDP), slabý stroj
 //   --mobile         dotykový telefon (412×860, DPR 2)
 //   --choice         jako nový návštěvník: volba kvality, klepnutí na Výkon
+//   --weather=clear  vynutit počasí (clear, cloudy, fog, rain, snow, wind); při srovnání dvou verzí vždy
 //   --profiles=unlimited,20mbps,5mbps
 //   --out=FILE       zapsat JSON i do souboru
 //   --verbose        průběh měření na stderr (stdout zůstává jen JSON)
@@ -49,6 +50,9 @@ const VIEWPORT = (() => {
 const CPU = Math.max(1, Number(arg('cpu', '1')) || 1);
 const MOBILE = hasFlag('mobile');
 const CHOICE = hasFlag('choice');
+const WEATHER = arg('weather', '');
+const WEATHER_TYPES = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'wind'];
+if (WEATHER && !WEATHER_TYPES.includes(WEATHER)) throw new Error(`Neznámé počasí „${WEATHER}“ (povolené: ${WEATHER_TYPES.join(', ')}).`);
 const OUT = arg('out', arg('json', ''));
 const URL_OVERRIDE = arg('url', process.env.GAME_URL ?? '');
 const SKIP_BUILD = hasFlag('skip-build');
@@ -373,6 +377,17 @@ async function measureRun(browser, index, profile, baseUrl) {
       return seed / 2 ** 32;
     };
   });
+  // Počasí mění dohled, a tím i výšku úvodního pohledu a co se při startu načte.
+  if (WEATHER) {
+    await page.addInitScript((type) => {
+      const timer = setInterval(() => {
+        const weather = window.game?.city?.weather;
+        if (!weather) return;
+        weather.force(type, 48, true);
+        clearInterval(timer);
+      }, 5);
+    }, WEATHER);
+  }
   await page.addInitScript(capturePageMarks, MOVE_THRESHOLD);
   const url = new URL(baseUrl);
   url.searchParams.set('title', '1');

@@ -13,7 +13,7 @@ import type { Collision } from './Collision';
 import type { Bridges } from './Bridges';
 import { pointInRing } from '../core/util';
 import type { WorldStream } from './WorldStream';
-import { placeJosefovCemetery } from './josefovCemetery';
+import { buildJosefovCemetery } from './josefovCemetery';
 import { cemeteryLayout, CEMETERY_CENTER } from './josefovCemeteryLayout';
 import { charlesUltraData, mergeGeos } from './Bridges';
 import { ColorBatch, packGeometry, setNormal } from './colorBatch';
@@ -415,6 +415,15 @@ export class LandmarkBatches {
     return entry;
   }
 
+  /** smaže záznam z `add` i s geometrií v dávkách (vrácení nedokončeného zveřejnění) */
+  remove(e: LandmarkEntry): void {
+    for (const slots of [e.slots, ...[...e.parts.values()].map((p) => p.slots)])
+      for (const s of slots) for (const li of s.inst) if (li) li.batch.deleteGeometry(li.geo);
+    const at = this.withLod.indexOf(e);
+    if (at >= 0) this.withLod.splice(at, 1);
+    this.swaps = null;
+  }
+
   /** místo pro geometrii, která přijde za běhu */
   reserve(size: Record<SurfaceKind, [vertices: number, indices: number]>): void {
     if (this.compact) { const all = Object.values(size); this.batch('matte').reserve(all.reduce((s, v) => s + v[0], 0), all.reduce((s, v) => s + v[1], 0)); return; }
@@ -645,8 +654,8 @@ export interface LandmarkRuntime {
   placeReady(budgetMs: number): void;
   /** Před přesunem hráče postaví připravené památky kolem cíle, aby měly kolize. */
   placeNear(x: number, z: number): void;
-  /** Památky do `range` od bodu, které ještě čekají na dlaždice. */
-  waitingNear(x: number, z: number, range: number): LandmarkArea[];
+  /** Památky do `range` od bodu a v polohách `also`, které ještě čekají na dlaždice. */
+  waitingNear(x: number, z: number, range: number, also?: readonly (readonly number[])[]): LandmarkArea[];
   /** Zahodí rozpracovanou stavbu (první krok); postaví se znovu. */
   dropPartial(): void;
   /**
@@ -1208,10 +1217,10 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
     }
   };
   // Hřbitov čeká na podrobný terén stejně jako okolní památky.
-  pending.push({ x: CEMETERY_CENTER[0], z: CEMETERY_CENTER[1], run: (world) => {
+  pending.push({ x: CEMETERY_CENTER[0], z: CEMETERY_CENTER[1], run: (world, later) => {
     for (const tile of world.tilesNear(...CEMETERY_CENTER, 0)) {
       const layout = cemeteryLayout(tile.data);
-      if (layout) { placeJosefovCemetery(group, batches, collision, layout); break; }
+      if (layout) { later(buildJosefovCemetery(group, batches, collision, layout)); break; }
     }
   } });
   return {
@@ -1271,7 +1280,7 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
     },
     placeReady(budgetMs) { ready.run(budgetMs); },
     placeNear(x, z) { ready.runNear(x, z, PLACE_TRAVEL_R); },
-    waitingNear: (x, z, range) => ready.waiting(x, z, range),
+    waitingNear: (x, z, range, also) => ready.waiting(x, z, range, also),
     dropPartial() { ready.drop(); },
     update(dt, hours, date, pos) {
       ready.run(PLACE_BUDGET_MS);

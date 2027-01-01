@@ -119,14 +119,23 @@ export class AirportSystem {
   private finishAirport(): void { this.stepAirport(true); }
 
   /**
+   * Načte okolí, když ho je potřeba vidět nebo po něm chodit. Game volá až po umístění kamery: v prvním snímku
+   * po startu bez průletu je kamera ještě v úvodním panoramatu (nad `REGION_TRIGGER_Y`) a okolí by se
+   * načetlo i hráči na náměstí.
+   */
+  requestRegion(): void {
+    const { camera, player } = this.ctx;
+    if (this.region.state === 'idle' && (camera.position.y > REGION_TRIGGER_Y || this.vehicles.current?.kind === 'plane' || !this.inCity(player.pos.x, player.pos.z))) void this.ensureRegion();
+  }
+
+  /**
    * heavyOk = ve snímku je rezerva na nedělitelný krok stavby letiště, buildMs = rozpočet stavby zástavby okolí
    * (Game, core/workBudget.ts)
    */
   update(dt: number, night: number, heavyOk = true, buildMs = RB_BUILD_MS): void {
-    const { camera, player } = this.ctx;
+    const { camera } = this.ctx;
     this.balloon.update(dt);
     const v = this.vehicles.current;
-    if (this.region.state === 'idle' && (camera.position.y > REGION_TRIGGER_Y || v?.kind === 'plane' || !this.inCity(player.pos.x, player.pos.z))) void this.ensureRegion();
     if (this.region.state === 'ready') {
       if (heavyOk) this.stepAirport();
       this.ctx.terrain.setNight(night);

@@ -209,6 +209,11 @@ export class Metro {
   private signTimer = 0;
   private near: number[] = [];
 
+  /** vchody, jejichž značka stojí přesně v bodě (cíl přesunu k nim míří přes značku) */
+  originsAt(x: number, z: number): { x: number; z: number }[] {
+    return this.entrances.filter((e) => e.sign.x === x && e.sign.z === z);
+  }
+
   /** vchod, u kterého hráč naposledy vystoupil */
   private arrival: MetroEntrance | null = null;
 

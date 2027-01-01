@@ -1,5 +1,8 @@
-/** Druhý krok stavby: `finish` výsledek zveřejní (scéna, dávky, kolize), `drop` rozpracovaná data uvolní. */
-export interface LandmarkStep { finish(): void; drop(): void }
+/**
+ * Další krok stavby: `finish` ho provede a buď vrátí následující krok, nebo (bez návratové hodnoty) výsledek zveřejní
+ * (scéna, dávky, kolize). `drop` uvolní všechno dosud rozpracované; volá se i po výjimce z `finish`.
+ */
+export interface LandmarkStep { finish(): LandmarkStep | void; drop(): void }
 
 /** dlaždice do této vzdálenosti potřebuje stavba, která si nenese vlastní poloměr */
 export const SITE_RADIUS = 220;
@@ -14,11 +17,11 @@ export interface LandmarkArea { x: number; z: number; radius: number }
 
 /**
  * Památka, která čeká, až budou dlaždice do `radius` (bez něj 220 m) od bodu načtené. `run` ji postaví naráz, nebo přes `later` předá
- * druhý krok; do jeho `finish` nesmí být nic ve scéně, v dávkách ani v kolizích.
+ * další krok (ten může vracet další); dokud poslední neproběhne, nesmí být nic ve scéně, v dávkách ani v kolizích.
  */
 export interface PendingLandmark<W> { x: number; z: number; radius?: number; run: (world: W, later: (step: LandmarkStep) => void) => void }
 
-/** rozpočet stavby památek ve snímku (ms); první připravený krok proběhne vždy */
+/** rozpočet stavby památek ve snímku (ms); první připravený krok proběhne vždy, dalšího téže památky se dočká příští snímek */
 export const PLACE_BUDGET_MS = 4;
 
 /** do této vzdálenosti od cíle přesunu musí památky i s kolizemi stát hned */
@@ -31,7 +34,7 @@ type QueueWorld = {
 
 /**
  * Fronta stavby: `collect` přesune památky s načteným okolím do fronty, `run` je staví v pořadí zařazení. Když se
- * okolí mezitím uvolní, památka se vrátí mezi čekající. Rozpracovaná (po prvním kroku) je nejvýš jedna.
+ * okolí mezitím uvolní, památka se vrátí mezi čekající. Rozpracovaná (mezi kroky) je nejvýš jedna.
  */
 export class LandmarkQueue<W extends QueueWorld> {
   private readonly queue: PendingLandmark<W>[] = [];
@@ -42,9 +45,9 @@ export class LandmarkQueue<W extends QueueWorld> {
 
   get size(): number { return this.queue.length + (this.half ? 1 : 0); }
 
-  /** nezařazené památky do `range` od bodu: na jejich dlaždice se dá u cíle přesunu počkat */
-  waiting(x: number, z: number, range: number): LandmarkArea[] {
-    return this.pending.filter((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= range * range)
+  /** nezařazené památky do `range` od bodu a v polohách `also`: na jejich dlaždice se dá u cíle přesunu počkat */
+  waiting(x: number, z: number, range: number, also: readonly (readonly number[])[] = []): LandmarkArea[] {
+    return this.pending.filter((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= range * range || also.some(([ax, az]) => Math.hypot(p.x - ax, p.z - az) < 1))
       .map((p) => ({ x: p.x, z: p.z, radius: p.radius ?? SITE_RADIUS }));
   }
 
@@ -63,7 +66,7 @@ export class LandmarkQueue<W extends QueueWorld> {
     const world = this.world;
     if (!world) return;
     const near = (p: PendingLandmark<W>) => (p.x - x) ** 2 + (p.z - z) ** 2 <= radius * radius;
-    if (this.half && near(this.half.landmark)) this.finish(world);
+    if (this.half && near(this.half.landmark)) this.finish(world, true);
     for (let i = 0; i < this.queue.length;) {
       const p = this.queue[i];
       if (!near(p)) { i++; continue; }
@@ -86,9 +89,9 @@ export class LandmarkQueue<W extends QueueWorld> {
     if (!world || !this.size) return;
     const start = now(), all = budgetMs === Infinity;
     do {
-      if (this.half) this.finish(world);
+      if (this.half) this.finish(world, false);
       else this.build(this.queue.shift()!, world, false);
-      // druhý krok vždy až v dalším volání, i když v rozpočtu zbylo: sám ho může celý překročit
+      // další krok vždy až v dalším volání, i když v rozpočtu zbylo: sám ho může celý překročit
     } while (this.size && (all || !this.half) && now() - start < budgetMs);
   }
 
@@ -98,19 +101,23 @@ export class LandmarkQueue<W extends QueueWorld> {
     let step: LandmarkStep | undefined;
     p.run(world, (next) => { step = next; });
     if (!step) return;
-    if (whole) this.publish(step);
+    if (whole) this.complete(step);
     else this.half = { landmark: p, step, tiles: world.tilesNear?.(p.x, p.z, radius) };
   }
 
-  /** druhý krok; po výměně nebo uvolnění dlaždic se první krok zahodí a stavba začne znovu */
-  private finish(world: W): void {
+  /** další krok (`whole` = všechny zbývající); po výměně nebo uvolnění dlaždic se rozpracované zahodí a stavba začne znovu */
+  private finish(world: W, whole: boolean): void {
     const { landmark: p, step, tiles } = this.half!;
     this.half = null;
     const radius = p.radius ?? SITE_RADIUS;
     const loaded = world.isAreaLoaded(p.x, p.z, radius);
     const now = world.tilesNear?.(p.x, p.z, radius);
     if (loaded && tiles?.length === now?.length && (!tiles || tiles.every(tile => now!.includes(tile)))) {
-      this.publish(step);
+      if (whole) this.complete(step);
+      else {
+        const next = this.advance(step);
+        if (next) this.half = { landmark: p, step: next, tiles };
+      }
       return;
     }
     step.drop();
@@ -118,8 +125,12 @@ export class LandmarkQueue<W extends QueueWorld> {
     else this.pending.push(p);
   }
 
-  private publish(step: LandmarkStep): void {
-    try { step.finish(); }
+  private complete(step: LandmarkStep): void {
+    for (let next: LandmarkStep | void = step; next;) next = this.advance(next);
+  }
+
+  private advance(step: LandmarkStep): LandmarkStep | void {
+    try { return step.finish(); }
     catch (error) { step.drop(); throw error; }
   }
 }

@@ -27,6 +27,12 @@ const DECK_STARTS: readonly DeckStart[] = [
   [1287416019, -1, -710.50, -192.00, 0.59], [1393111531, -1, -543.00, 861.10, 5.38],
   [1316746772, -1, -4054.60, 198.60, 124.25], [1316746772, 1, -4022.80, 250.60, 124.25], [1353634449, 1, -604.30, 673.80, 6.03],
   [31729914, 1, -452.30, 2263.80, 12.18], [31729915, -1, -454.80, 2250.00, 12.18],
+  // Most přes Husitskou: cyklostezky a pěšina začínají na konci desky a na nájezdu, pod nimi je opěra.
+  [910804963, 1, 1654.50, 72.30, 27.15], [910804965, -1, 1668.50, 66.30, 27.90], [1112285901, 1, 1697.00, 52.90, 27.90],
+  // Lávka přes Chotkovu: navazující cyklostezky začínají na konci desky, pod ním je zářez ulice.
+  [1180016653, 1, -854.60, -775.80, 47.10], [1426448844, -1, -830.00, -777.40, 46.90],
+  // Most nad Strakonickou: východní pokračování obou stezek začíná na desce, pod ní je zem o 5 m níž.
+  [1038337198, 1, -469.10, 4136.10, 10.28], [1038337199, 1, -468.90, 4146.40, 10.27],
 ];
 /** Opačná výjimka: [OSM ID, směr, x, z, výška terénu]. Zkouška by tu začala na desce, kam se od země dojít nedá,
  *  a pád z ní je jen vlastnost zkoušky. Platí pro jeden směr a jen na skutečném začátku.
