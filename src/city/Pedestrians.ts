@@ -358,6 +358,9 @@ const SIDE_STEPS: readonly { id: number; side: 1 | -1 | 0; inside: (x: number, z
   { id: 22897804, side: 1, inside: (x) => x > 345 && x < 361 },
   { id: 856871032, side: 0, inside: (x) => x > 296 && x < 301 },
   { id: 115721672, side: 1, inside: (x, z) => x > -412.5 && x < -404.3 && z > -698 && z < -685 },
+  // chodníky u Čechova mostu a nad Štefánikovým mostem vedou místy přes schod povrchu o 0,6 až 3 m: trasa se tam přeruší
+  ...([[28159126, 1, -488, -631.6], [28159126, 1, -459.2, -638.3], [28159126, 1, -366.6, -683], [28159126, -1, -418.5, -670.5], [4086162, 1, 343, -881.4]] as const)
+    .map(([id, side, cx, cz]) => ({ id, side, inside: (x: number, z: number) => Math.hypot(x - cx, z - cz) < 1.5 })),
 ];
 /** nejvyšší rychlost úkroku od uzavírky (m/s) */
 const SIDESTEP = 1.2;

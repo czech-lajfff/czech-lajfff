@@ -17,11 +17,13 @@ Tato stránka je přehled hlavních zdrojů. Úplný seznam po jednotlivých sou
 | Co | Autor | Licence | Co jsme změnili |
 |---|---|---|---|
 | Ulice, budovy, zeleň, voda, koleje | © [přispěvatelé OpenStreetMap](https://www.openstreetmap.org/copyright) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | výběr oblasti, převod do vlastního formátu, zjednodušení a doplnění odhadů |
-| Terén Prahy (DMR 5G) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | převod na síť po 10 metrech, vyhlazení, úprava koryta řeky |
+| Terén Prahy (`terrain.bin`) | DMR 5G © [ČÚZK](https://cuzk.gov.cz), [© přispěvatelé OpenStreetMap, ODbL](https://www.openstreetmap.org/copyright) | výškový podklad [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs), celý soubor také pod [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | převod na síť po 10 metrech, vyhlazení, úprava koryta podle vodních ploch OSM |
 | Zahrady (RÚIAN, 2026) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | jen druh a obrys pozemku, bez čísel parcel; oříznutí na dlaždice a zaokrouhlení, uspořádání zahrady je odhad |
 | 3D střechy, vybrané mosty, výšky, parkovací úseky a stromy v zahradách | datový podklad © [IPR Praha](https://geoportalpraha.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | výběr, zjednodušení a napojení na ostatní mapu |
 | Krajina v okolí Prahy | © [ESA WorldCover](https://doi.org/10.5281/zenodo.7254221) project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | zmenšení a vlastní barvy |
-| Terén v okolí Prahy (Copernicus GLO-30) | © DLR e.V. 2010–2014 a © Airbus Defence and Space GmbH 2014–2018, poskytnuto v rámci programu Copernicus Evropskou unií a ESA | podmínky Copernicus DEM | zjednodušení a napojení na podrobný terén |
+| Terén v okolí Prahy (`region/terrain.bin`) | Copernicus GLO-30 © DLR e.V. 2010–2014 a © Airbus Defence and Space GmbH 2014–2018, poskytnuto v rámci programu Copernicus Evropskou unií a ESA, DMR 5G © ČÚZK, [© přispěvatelé OpenStreetMap, ODbL](https://www.openstreetmap.org/copyright) | podmínky Copernicus DEM, DMR 5G [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | zjednodušení, napojení na podrobný terén, zarovnání letiště podle obrysu OSM |
+
+[Licence Copernicus DEM](https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf). Organizace, které podle zákona nebo z pověření odpovídají za program Copernicus, nenesou žádnou odpovědnost za jakékoli použití Copernicus WorldDEM-30. Při dalším šíření souboru region/terrain.bin nebo jeho zpřístupňování veřejnosti musí následní uživatelé dodržet podmínky licence Copernicus DEM a zachovat předepsanou atribuci a upozornění.
 
 ## Doprava, počasí a řeka
 

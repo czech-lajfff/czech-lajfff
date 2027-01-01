@@ -63,10 +63,12 @@ export class NewYear {
   get show(): Fireworks | null { return this.runner.effect as Fireworks | null; }
   /** volá se každý snímek i v interiéru (fireworkRunner.ts) */
   tickShow(outdoors: boolean): void { this.runner.tick(this.a.ctx.time.today, this.a.ctx.time.seconds, outdoors); }
+  /** při načítání: uprostřed představení vznikne efekt už teď, aby se jeho programy nepřekládaly až po Spustit */
+  prepareShow(): void { this.runner.prepare(this.a.ctx.time.today, this.a.ctx.time.seconds); }
 
   private createShow(shells: readonly Shell[], city: readonly Shell[], extra: readonly Shell[]): Fireworks {
     const { terrain, scene, camera } = this.a.ctx;
-    // před půlnocí je ve scéně s prázdným rozsahem, takže se program přeloží dávno před prvním výbuchem
+    // krátce před půlnocí je ve scéně s prázdným rozsahem, programy se přeloží před prvním výbuchem
     const show = new Fireworks(shells, (x, z) => terrain.heightAt(x, z), terrain.waterLevelAt(SHOW_RIVER[0], SHOW_RIVER[1]));
     show.city = new Fireworks(city, (x, z) => terrain.heightAt(x, z), 0, camera.position);
     show.city.group.name = 'newyear-city';
@@ -74,7 +76,24 @@ export class NewYear {
     show.city.group.add(show.cityExtra.group);
     show.group.add(show.city.group);
     scene.add(show.group);
+    this.compileInBackground(show.group);
     return show;
+  }
+
+  /** dokud se programy překládají, efekt se nekreslí; jinak by je první snímek překládal synchronně */
+  private compileInBackground(group: THREE.Group): void {
+    const { renderer, scene, camera } = this.a.ctx;
+    // Ultra (ta s kouřem) kreslí scénu do HDR cíle: program má jiný klíč než při kreslení rovnou na plátno
+    const prev = renderer.getRenderTarget(), target = this.fx.smoke() ? new THREE.WebGLRenderTarget(1, 1) : null;
+    let ready: Promise<unknown>;
+    renderer.setRenderTarget(target);
+    try {
+      ready = renderer.compileAsync(group, camera, scene);
+    } finally {
+      renderer.setRenderTarget(prev);
+    }
+    group.visible = false;
+    void ready.catch(() => {}).finally(() => { group.visible = true; target?.dispose(); });
   }
 
   private distance(s: Shell): number {

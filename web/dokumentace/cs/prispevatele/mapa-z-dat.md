@@ -59,7 +59,8 @@ Doplněním počtu pater v OpenStreetMap tedy simulaci zpřesníš víc než ru�
 | `world/t_*.bin` | podrobné dlaždice 500 × 500 metrů |
 | `world/base.bin`, `lod.bin`, `overview.bin` | společný základ, vzdálené domy a přehled města |
 | `world/index.json` | seznam dlaždic a verze formátu |
-| `terrain.bin`, `river-levels.json` | výšky terénu a hladiny řeky z dat ČÚZK |
+| `terrain.bin`, `region/terrain.bin` | výšky z ČÚZK a Copernicus s geometrií OSM. Soubor `terrain.bin` je dostupný celý také pod [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([© přispěvatelé OpenStreetMap, ODbL](https://www.openstreetmap.org/copyright)). |
+| `river-levels.json` | výšky hladin řeky z dat ČÚZK |
 | `river.json` | úseky řeky a jezy z OpenStreetMap |
 | `roads.bin` | silniční síť z OpenStreetMap |
 | `roads-levels.json` | výšky vozovky v Letenském tunelu z dat ČÚZK |

@@ -206,8 +206,7 @@ body.touch #hud-captions > div { max-width: min(32rem, 60vw); }
 /* ---- jízda MHD ---- */
 #hud-ride { position: absolute; right: var(--edge); bottom: var(--edge); display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; width: min(20rem, 44vw); padding: 12px 16px 13px; border-radius: var(--r3); background: var(--panel); }
 #hud-ride > * { min-width: 0; overflow-wrap: anywhere; }
-#hud-ride-line { grid-row: 1 / 3; align-self: start; min-width: 2.1em; padding: 5px 8px 6px; border-radius: var(--r1); background: var(--line-color, #7a0603); color: #fff; font-size: 1.375rem; font-weight: 700; line-height: 1.1; text-align: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45); }
-#hud-ride-line.light { color: #14181e; }
+#hud-ride-line { grid-row: 1 / 3; align-self: start; min-width: 2.1em; padding: 5px 8px 6px; border-radius: var(--r1); background: var(--line-color, var(--panel)); color: var(--line-text, #fff); font-size: 1.375rem; font-weight: 700; line-height: 1.1; text-align: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45); }
 #hud-ride-to { color: var(--muted); font-size: .875rem; }
 #hud-ride-next { font-size: 1.1875rem; font-weight: 600; line-height: 1.2; }
 #hud-ride-stops { grid-column: 1 / -1; margin: 9px 0 0; padding: 0; list-style: none; font-size: .9375rem; }
@@ -842,3 +841,5 @@ body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto au
     & > #nav-panel { top: max(var(--goal-top) + max(42px, var(--goal-h, 0px)), var(--notice-top) + var(--notify-h, 0px)); }
   }
 }
+
+.departure-line { display: inline-block; padding: 1px 5px; border-radius: var(--r1); background: var(--line-color); color: var(--line-text); }

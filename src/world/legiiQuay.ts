@@ -7,7 +7,7 @@ type Height = (x: number, z: number) => number;
 /** Dlažba ve spáře mezi severním chodníkem mostu Legií a korunou nábřeží u divadla. */
 export function legiiQuay(ground: Height, deck: Height, strip: Strip) {
   // Řezy od líce vltavské zdi k ulici. První řez leží celý pod mostovkou,
-  // další sahají přes spáru až pod dlažbu koruny, která má v tomto úseku 5,51 m.
+  // a jižní body dosahují až k pochozí hraně. Koruna má v tomto úseku 5,51 m.
   const sections = [
     [-604.68, 669.32, 669.4, 669.65, 671.9],
     [-604.08, 667.0, 668.06, 669.55, 671.9],
@@ -16,11 +16,14 @@ export function legiiQuay(ground: Height, deck: Height, strip: Strip) {
     [-599.55, 667.0, 668.06, 669.55, 671.9],
     [-598.7, 667.2, 668.06, 669.55, 671.9],
   ];
-  const rows = sections.map(([x, north, crown, joint, south], i): Point[] =>
+  // Nízký cíp u líce se posune za zeď, vyšší hrana dosedá pod kraj mostovky.
+  const westEdge = [[-604.17, -604.37], [-603.55]];
+  const rows = sections.map(([station, north, crown, joint, south], i): Point[] =>
     [north, crown, joint, south].map((z, j) => {
+      const x = westEdge[i]?.[j] ?? station;
       const top = deck(x, z) - 0.02;
       const atGround = i === sections.length - 1 || (j === 0 && i > 0);
-      const y = atGround ? ground(x, z) + 0.012 : j === 1 && i > 0 ? 5.506 : top;
+      const y = atGround ? ground(station, z) + 0.012 : j === 1 && i > 0 ? 5.506 : top;
       return [x, Math.min(top, y), z];
     }));
   const line = (j: number) => rows.map(row => row[j]);

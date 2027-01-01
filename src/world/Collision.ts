@@ -152,6 +152,8 @@ export class Collision {
   tramView?: (x:number,y:number,z:number,eye:number,arm:number,yaw:number,pitch:number)=>{eye:number;arm:number;pitch:number}|undefined;
   sportSurface?: (x: number, z: number) => number | undefined;
   rinkFloorAt?: (x: number, z: number) => number | undefined;
+  /** Nízká krytina řezu terénu, vyhodnocená pouze pro chodce v její výšce. */
+  quayInfillAt?: (x: number, z: number, hint: number) => number | undefined;
   crownAt?: (x: number, z: number, hint: number) => number | undefined;
   /** jen koruna nábřežní zdi; `crownAt` k ní přidává plochy památek */
   quayCrownAt?: (x: number, z: number, hint: number) => number | undefined;
@@ -1159,7 +1161,8 @@ export class Collision {
     if (crown !== undefined && crown < y && !water && this.sunkenCrown?.(x, z) && this.terrain.quayAt(x, z) < 0 && y === this.streetTerrain(x, z)) {
       return groundResult(out, crown);
     }
-    let sport = Math.max(y, this.sportSurface?.(x, z) ?? -Infinity);
+    const infill = this.quayInfillAt?.(x, z, yHint);
+    let sport = Math.max(y, infill ?? -Infinity, this.sportSurface?.(x, z) ?? -Infinity);
     for (const surface of this.sportSurfaces) sport = Math.max(sport, surface(x, z) ?? -Infinity);
     let best = crown !== undefined && crown > sport ? crown : sport;
     if (rise !== undefined) {

@@ -41,13 +41,13 @@ describe('provoz denních linek kolem půlnoci a rána', () => {
     expect(checked).toBeGreaterThan(100);
   });
 
-  it('31. 12. ve 23:51:29 stojí dvacítka na Malostranském náměstí a tabule hlásí „přijíždí“', () => {
+  it('30. 12. ve 23:51:29 stojí dvacítka na Malostranském náměstí a tabule hlásí „přijíždí“', () => {
     const r = routes.find(x => x.short === '20' && x.mode === 'tram')!;
     const v = r.variants.find(x => x.headsign === 'Sídliště Modřany')!;
     const i = v.stops.findIndex(s => s.name === 'Malostranské náměstí'), sec = 23 * 3600 + 51 * 60 + 29;
     const line = { route: r, variant: v, stopS: v.stops.map((_, k) => k * 300) };
     const car = { line, kind: 'tram', s: i * 300, next: i + 1, dwell: 13.67, stoppedAt: i };
-    const date = new Date(2026, 11, 31, 12);
+    const date = new Date(2026, 11, 30, 12);
     const traffic = { date, cars: [car], closure: { ranges: () => [] }, lineActive: () => lineRunning(r, v, date, sec, 23) };
     expect(stopCall(r, v, i, date, sec).running).toBe(false);
     expect(stopDepartures({ calls: [{ line, i }] } as never, traffic as never, sec)).toBe('20 → Sídliště Modřany · přijíždí');

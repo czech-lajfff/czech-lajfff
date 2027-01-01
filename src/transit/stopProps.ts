@@ -4,15 +4,13 @@
 import * as THREE from 'three';
 import type { MergeMesh, MergeSource } from '../city/StreetFurniture';
 import { coloredBox, mergeColored, orientedBox } from './models';
+import { routeColors, TRANSIT_PAPER } from './routePalette';
 import { rightOf } from './trackGeom';
 
 /** dosah vykreslení označníku (m od kamery): tabule 0,6 m je ve 200 m kolem tří pixelů */
 export const STOP_POLE_DRAW_M = 200;
 /** ponton přívozu je velký a na řece ho vidíš zdálky */
 export const PONTOON_DRAW_M = 450;
-
-const MODE_COLOR: Record<string, string> = { tram: '#c8102e', funicular: '#8f6e4e', ferry: '#00b3cb', trolleybus: '#80166f' };
-const BUS_COLOR = '#007da8';
 
 function toMesh(geos: THREE.BufferGeometry[]): MergeMesh {
   const g = mergeColored(geos);
@@ -26,20 +24,58 @@ function toMesh(geos: THREE.BufferGeometry[]): MergeMesh {
 /** vzhled označníku podle jeho modelu (úroveň Ultra ho nahradí podrobným, city/ultra/streetDetail.ts) */
 export const stopPoleLook = new WeakMap<MergeMesh, { color: string; schedule: boolean }>();
 
+/** Deska se seříznutým horním rohem, ve světlé ploše ji odlišuje okraj v barvě druhu dopravy. */
+export function stopPlateShape(width: number, height: number): THREE.Shape {
+  const x = width / 2, y = height / 2, cut = 0.11;
+  return new THREE.Shape([
+    new THREE.Vector2(-x, -y), new THREE.Vector2(x, -y), new THREE.Vector2(x, y - cut),
+    new THREE.Vector2(x - cut, y), new THREE.Vector2(-x, y),
+  ]);
+}
+
+/** Silueta vozu a světlé sklo pro označníky v obou úrovních detailu. */
+export function stopPlateIcon(): [THREE.PlaneGeometry, THREE.BufferGeometry] {
+  const glass = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([
+    -0.122, 0.109, 0, 0, -0.018, 0, 0.122, 0.109, 0,
+  ], 3));
+  glass.computeVertexNormals();
+  return [new THREE.PlaneGeometry(0.31, 0.33), glass];
+}
+
+/** Dva líce včetně piktogramu využijí dvanáct trojúhelníků původní desky. */
+function stopPlate(geos: THREE.BufferGeometry[], color: string): void {
+  for (const side of [-1, 1]) {
+    const painted = (geometry: THREE.BufferGeometry, tint: string, z: number) => {
+      geometry.rotateY(side < 0 ? Math.PI : 0).translate(0, 2.5, side * z - 0.02);
+      const n = geometry.getAttribute('position').count, c = new THREE.Color(tint);
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geos.push(geometry);
+    };
+    const board = new THREE.ShapeGeometry(stopPlateShape(0.6, 0.6));
+    painted(board.toNonIndexed(), TRANSIT_PAPER, 0.028);
+    board.dispose();
+    const [body, glass] = stopPlateIcon();
+    painted(body.toNonIndexed(), color, 0.029);
+    body.dispose();
+    painted(glass, TRANSIT_PAPER, 0.030);
+  }
+}
+
 /** model označníku v lokálních souřadnicích (pohled na +z = směr jízdy); vitrína vpravo od směru jízdy */
 export function stopPoleMesh(mode: string): MergeMesh {
   const geos: THREE.BufferGeometry[] = [];
-  coloredBox(geos, 0.08, 2.6, 0.08, 0, 1.3, 0, '#555');
-  // Tabule je na přední straně sloupku (−z, proti směru jízdy); rub (+z) i hrany jsou šedý plech.
-  coloredBox(geos, 0.6, 0.6, 0.06, 0, 2.5, -0.02, MODE_COLOR[mode] ?? BUS_COLOR);
-  const plate = geos[geos.length - 1], nrm = plate.getAttribute('normal'), col = plate.getAttribute('color'), back = new THREE.Color('#8b9094');
-  for (let i = 0; i < nrm.count; i++) if (nrm.getZ(i) > -0.5) col.setXYZ(i, back.r, back.g, back.b);
+  const { color } = routeColors(mode);
+  // Sloupek končí za spodní částí desky, takže z obou stran zůstane celý piktogram vidět.
+  coloredBox(geos, 0.08, 2.25, 0.08, 0, 1.125, 0, '#555');
+  stopPlate(geos, color);
   if (mode !== 'ferry') {
     const [rx, rz] = rightOf(0);
     orientedBox(geos, rx * 0.07, 1.45, rz * 0.07, 0, 0.05, 0.9, 0.55, '#e9ecec');
   }
   const mesh = toMesh(geos);
-  stopPoleLook.set(mesh, { color: MODE_COLOR[mode] ?? BUS_COLOR, schedule: mode !== 'ferry' });
+  stopPoleLook.set(mesh, { color, schedule: mode !== 'ferry' });
   return mesh;
 }
 

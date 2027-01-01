@@ -1,3 +1,4 @@
+import { routeColors } from '../transit/routePalette';
 import type { RoadGraph } from '../roads/RoadGraph';
 import type { Game } from '../core/Game';
 import { t } from '../i18n';
@@ -65,7 +66,8 @@ export class HudContext {
     const { route, variant } = car.line, names = variant.stops.map(s => s.name);
     const stops = upcomingStops(names, car.dwell > 0 && car.stoppedAt >= 0 ? car.stoppedAt : car.next, car.exitAt);
     this.g.hud.setRide({
-      line: car.historic ? '41' : route.short, color: route.color,
+      line: car.historic ? '41' : route.short,
+      ...routeColors(route.mode, route.short),
       to: t('hud.ride.to', { headsign: variant.headsign }),
       stop: stops[0] ?? variant.headsign, standing: car.dwell > 0, stops: stops.slice(1),
     });

@@ -96,11 +96,11 @@ export class Favours {
     if (message) this.g.hud.notify(t(message), 'info');
   }
 
-  update(dt: number, camera: boolean) {
+  update(dt: number, camera: boolean, deferInvitation = false) {
     const g = this.g, pp = g.player.pos, job = this.job;
     if (job?.kind === 'ground' && newYearZone(g.time, this.prop!.position)) { this.finish(); return; }
     if (!job) {
-      if (!g.canTravel || camera || g.input.uiOpen || (this.scanIn -= dt) > 0) return;
+      if (!g.canTravel || camera || g.input.uiOpen || (this.scanIn -= dt) > 0 || deferInvitation) return;
       this.scanIn = 8;
       if (this.maps.waypoint?.ownMission) return;
       const owner = this.peds.list.find(p => !p.xing && !p.talkLeft && !p.favourStep && !p.group && distance2D(p,pp) < 14 && distance2D(p,pp) > 4);

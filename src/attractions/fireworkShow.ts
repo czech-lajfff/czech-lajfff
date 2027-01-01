@@ -4,6 +4,8 @@ import { mulberry32 } from '../core/util';
 import { toLocal } from '../geo/proj';
 
 export const SHOW_SECONDS = 600;
+/** o kolik dřív před půlnocí efekt vznikne (s): programy se stihnou přeložit a dřív se nepřekládají vůbec */
+export const SHOW_PREPARE_SECONDS = 120;
 /** poslední minuta je nejhustší */
 export const FINALE_FROM = SHOW_SECONDS - 60;
 /** nejvíc pum najednou na obloze (velikost polí v shaderu) */

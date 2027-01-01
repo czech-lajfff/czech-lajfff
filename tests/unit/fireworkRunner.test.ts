@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ShowRunner, VOICES, fireworksAllowed, type ShowDeps } from '../../src/attractions/fireworkRunner';
-import { buildShow, showEnd } from '../../src/attractions/fireworkShow';
+import { SHOW_PREPARE_SECONDS, buildShow, showEnd } from '../../src/attractions/fireworkShow';
+import { buildCityShow } from '../../src/attractions/cityFireworkShow';
 
 function setup() {
   const log = { created: 0, disposed: 0, times: [] as number[], flash: 0, bangs: 0, stopped: 0 };
@@ -84,4 +86,43 @@ describe('životní cyklus ohňostroje', () => {
     expect(log.bangs).toBeGreaterThan(1);
     expect(log.bangs).toBeLessThanOrEqual(VOICES);
   });
+});
+
+describe('příprava před představením', () => {
+  const eve = { y: 2026, m: 12, d: 31 };
+  it('přes den na Silvestra efekt ani programy nevzniknou, krátce před půlnocí ano', () => {
+    const { log, runner } = setup();
+    runner.tick(eve, 13 * 3600, true);
+    runner.prepare(eve, 86400 - SHOW_PREPARE_SECONDS - 1);
+    expect(log.created).toBe(0);
+    runner.tick(eve, 86400 - SHOW_PREPARE_SECONDS, true);
+    expect(log.created).toBe(1);
+  });
+  it('před začátkem okna nic nelétá, o nic se tedy nepřijde', () => {
+    for (let year = 2027; year < 2030; year++) {
+      for (const s of [...buildShow(year), ...buildCityShow(year), ...buildCityShow(year, true)]) expect(s.launch).toBeGreaterThan(-SHOW_PREPARE_SECONDS);
+    }
+  });
+  it('vstup uprostřed představení: připravený efekt běží dál bez dohánění', () => {
+    const { log, runner, run, newYear } = setup();
+    runner.prepare(newYear, 300);
+    expect([log.created, log.times.length, log.bangs, log.flash]).toEqual([1, 0, 0, 0]);
+    run(302, 320);
+    expect(log.created).toBe(1);
+    expect(log.times[0]).toBe(302);
+    expect(log.bangs).toBeGreaterThan(0);
+  });
+  it('po konci představení příprava nic nevytvoří', () => {
+    const { log, runner, newYear } = setup();
+    runner.prepare(newYear, 3600);
+    expect(log.created).toBe(0);
+  });
+});
+
+it('efekt vzniká při načítání až po obecné přípravě programů, která by přepsala sledovaný program', () => {
+  const game = readFileSync('src/core/Game.ts', 'utf8');
+  const prepare = game.indexOf('newYear.prepareShow()');
+  expect(prepare).toBeGreaterThan(0);
+  expect(game.lastIndexOf('warmupPrograms(this.renderer')).toBeLessThan(prepare);
+  expect(game.indexOf('await other;')).toBeLessThan(prepare);
 });

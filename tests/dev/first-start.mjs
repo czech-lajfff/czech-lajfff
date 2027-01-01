@@ -54,6 +54,7 @@ try {
       };
       const card = page.locator('#first-start');
       const nightNote = page.locator('#first-start-night');
+      const market = page.locator('#hud-notify').getByText(/vánoční trhy|Christmas markets/i);
       const fixture = locale === 'cs-CZ'
         ? { controls: /Pohyb/, night: /metro.*zoo.*muzea.*noční tramvají/ }
         : { controls: /Move|move/, night: /metro.*zoo.*museums.*night tram/ };
@@ -105,6 +106,7 @@ try {
       await expect(card).toBeVisible({ timeout });
       await expect(card).toContainText(fixture.controls);
       await step('controls');
+      await expect(market).toHaveCount(0);
       if (night) {
         await expect(nightNote).toContainText(fixture.night);
         // řádek jde s časem: ve 14 h je otevřeno, v noci zase zavřeno
@@ -130,9 +132,11 @@ try {
       await pause();
       await page.locator('#pause [data-act="onboarding"]').click();
       await expect(card).toBeHidden({ timeout });
+      await expect(market).toBeVisible({ timeout });
 
       await load();
       await expect(card).toBeHidden({ timeout });
+      await expect(market).toHaveCount(0);
       await pause();
       await page.locator('#pause [data-act="onboarding"]').click();
       await expect(card).toBeVisible({ timeout });

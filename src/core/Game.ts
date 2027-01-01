@@ -318,10 +318,10 @@ import { CellPastimes } from '../law/CellPastimes';
 import { priorBrawls } from '../law/custodyLogic';
 import { phoneLaw } from '../ui/phoneLaw';
 import { RaceLaw } from '../law/raceLaw';
-import { SPAWN, startHeading, startPitch } from '../data/startPlace.mjs';
+import { SPAWN, startHeading, startPitch, type LibraryPlace } from '../data/startPlace.mjs';
 import { bodySize } from '../people/archetypes';
 
-export { SPAWN, startHeading, startPitch };
+export { SPAWN, libraryPlace, startHeading, startPitch } from '../data/startPlace.mjs';
 
 function autoSeed(now: number, x: number, z: number): number {
   let h = 0x811c9dc5;
@@ -2066,6 +2066,8 @@ export class Game implements GameCtx {
     const other = warmupPrograms(this.renderer, this.scene, this.camera, variants).catch(() => {});
     setNightVariant(variant);
     await other;
+    // až po obecné přípravě: ta by u týchž materiálů přepsala program, na jehož dokončení efekt čeká
+    this.attractions.newYear.prepareShow();
     this.loadStats.warmupMs = performance.now() - tw;
     // textury a shadery podrobných postav; co se nestihne, doběhne na úvodní obrazovce
     const tp = performance.now();
@@ -2324,9 +2326,10 @@ export class Game implements GameCtx {
     this.world.dispose();
   }
 
-  start(save: SaveData | null): void {
-    let [sx, sz] = toLocal(SPAWN.lat, SPAWN.lon);
-    let heading = startHeading(innerWidth, innerHeight);
+  start(save: SaveData | null, linkedStart?: LibraryPlace): void {
+    const start = save ? undefined : linkedStart;
+    let [sx, sz] = start ? [start.x, start.z] : toLocal(SPAWN.lat, SPAWN.lon);
+    let heading = start?.heading ?? startHeading(innerWidth, innerHeight);
     let spawnHeight = save?.height;
     let heroRoof: { x: number; z: number; y: number } | null = null;
     if (this.heroTrial) {
@@ -2490,8 +2493,7 @@ export class Game implements GameCtx {
     } else resumeTaxi(false);
     this.safeSpot = { x: sx, y: this.player.pos.y, z: sz, heading };
     this.rig.yaw = heading;
-    // nový postup začíná pohledem na celý orloj, ne do dlažby
-    if (!save && !heroRoof) this.rig.pitch = startPitch(innerWidth, innerHeight);
+    if (!save && !heroRoof) this.rig.pitch = start?.pitch ?? startPitch(innerWidth, innerHeight);
     this.rig.target.copy(this.player.pos);
     this.rig.snap();
     restore('balloon', () => this.airport.balloon.load(save?.balloon));
@@ -2510,7 +2512,7 @@ export class Game implements GameCtx {
       this.hud.notify(t('fps.lowered', { from: t(`set.q.${from}`), to: t(`set.q.${to}`) }), 'info', 14_000);
     }
     if (!this.onboarding.active) this.hud.notify(t(save ? 'ui.welcomeBack' : this.touch ? 'ui.welcomeTouch' : 'ui.welcome'), 'info', 7000);
-    if (this.time.christmasSeason && !save) this.hud.notify(t('ui.xmasMarkets'), 'good', 7000);
+    if (this.time.christmasSeason && !save) this.onboarding.afterFirstCard(() => this.hud.notify(t('ui.xmasMarkets'), 'good', 7000));
     this.clock.reset();
     // klávesy stisknuté na úvodní obrazovce (Esc) do hry nepatří
     this.input.endFrame();
@@ -2856,6 +2858,19 @@ export class Game implements GameCtx {
   }
 
   setWaypoint(w: Waypoint | null): void { this.maps.waypoint = w; }
+
+  offerLibraryPlace(place: LibraryPlace): void {
+    const landmark = LANDMARKS.find(l => l.id === place.id);
+    if (!landmark) return;
+    const destination = this.maps.waypoint;
+    if (destination || this.occupied || this.taxi.active || this.restoringTaxi) {
+      this.hud.notify(t(destination ? 'ui.libraryPlaceKeepDestination' : 'ui.libraryPlaceOffer', { name: landmark.name }));
+      return;
+    }
+    this.setWaypoint({ x: place.x, z: place.z, origin: 'player', pick: { kind: 'landmark', id: landmark.id },
+      get label() { return landmark.name; } });
+    this.hud.notify(t('ui.libraryPlaceMarked', { name: landmark.name }));
+  }
   /** Do uložení jde jen osobní cíl; cíl mise se po načtení obnoví z jejího stavu. */
   private savedWaypoint(): SaveData['waypoint'] {
     return saveChosenWaypoint(this.maps.personalWaypoint);
@@ -3209,7 +3224,7 @@ export class Game implements GameCtx {
     // interakce
     if (!idle) {
       this.parkour.update();
-      this.favours.update(dt, this.photo.cameraMode);
+      this.favours.update(dt, this.photo.cameraMode, this.onboarding.awaitingFirstCard);
       this.guide.update(dt);
       this.police.update(dt);
       this.talk.update();

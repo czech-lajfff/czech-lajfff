@@ -7,7 +7,7 @@ import { LEGII_PARAPET, legiiFacing, legiiParapet, legiiPierOutline } from '../.
 import { BRIDGE_PATTERN, PALACKEHO_STONE } from '../../src/world/palackehoModel';
 
 const hw = 8.35, half = 2.28;
-const deck = { ax: 10, az: 20, hw, ...deckFrame(10, 20, 100, 65), breaks: [0, 60, 100.62], height: (s: number) => 10 + s * 0.01 };
+const deck = { ax: 10, az: 20, hw, ...deckFrame(10, 20, 100, 65), breaks: [0, 60, 102], height: (s: number) => 10 + s * 0.01 };
 const at = (s: number, o: number, y: number) =>
   new Vector3(deck.ax + s * deck.ux + o * deck.uz, y, deck.az + s * deck.uz - o * deck.ux);
 
@@ -57,6 +57,21 @@ describe('líc mostu Legií', () => {
       const s = Array.from({ length: geo.attributes.position.count }, (_, i) => (geo.attributes.position.getX(i) - deck.ax) * deck.ux + (geo.attributes.position.getZ(i) - deck.az) * deck.uz);
       expect(Math.max(...s) - Math.min(...s)).toBeLessThan(60.01);
     }
+  });
+
+  it('pod rozšířený severní chodník klesne jen východní konec římsy', () => {
+    const cornice = legiiFacing(deck, strip);
+    cornice.cornice(0, deck.length);
+    const meshes = cornice.pieces.map(({ geo }) => new Mesh(geo, new MeshBasicMaterial()));
+    const lip = (s: number, side: number) => {
+      const from = at(s, side * (hw + 0.1), deck.height(s) + 1);
+      return new Raycaster(from, new Vector3(0, -1, 0)).intersectObjects(meshes)[0]?.point.y;
+    };
+
+    const east = deck.length - 0.1;
+    expect(lip(east, 1)).toBeCloseTo(deck.height(east) - 0.075, 2);
+    expect(lip(east, -1)).toBeCloseTo(deck.height(east) + 0.04, 4);
+    expect(lip(40, 1)).toBeCloseTo(deck.height(40) + 0.04, 4);
   });
 
   it('zhlaví je uzavřený souměrný půdorys přes celou šířku mostu', () => {

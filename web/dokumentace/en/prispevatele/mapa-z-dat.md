@@ -59,7 +59,8 @@ Adding the number of storeys to OpenStreetMap therefore improves the simulation 
 | `world/t_*.bin` | detailed tiles, 500 × 500 metres |
 | `world/base.bin`, `lod.bin`, `overview.bin` | shared base, distant buildings and the city overview |
 | `world/index.json` | list of tiles and the format version |
-| `terrain.bin`, `river-levels.json` | terrain heights and river levels from ČÚZK data |
+| `terrain.bin`, `region/terrain.bin` | elevations from ČÚZK and Copernicus with OSM geometry. The `terrain.bin` file is also available in full under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright)). |
+| `river-levels.json` | river levels from ČÚZK data |
 | `river.json` | river sections and weirs from OpenStreetMap |
 | `roads.bin` | road network from OpenStreetMap |
 | `roads-levels.json` | road heights in the Letná Tunnel, from ČÚZK data |

@@ -118,7 +118,8 @@ describe('dvě jízdy metrem po sobě', () => {
     const people = new PeopleRenderer({ capacity: 64, name: 'zkouška' }), group = new PeopleGroup(people, () => ({ temp: -5, month: 1 }));
     type Ride = { buildTunnel(distance: number, line: string, ride: number): { carriage: Group } };
     const metro = Object.assign(Object.create(Metro.prototype), {
-      ctx: { time: { hours: 12, today: { y: 2027, m: 1, d: 12 }, date: new Date(2027, 0, 12) } }, camera: new PerspectiveCamera(), passengerPeople: people, passengers: group,
+      ctx: { settings: { quality: 'high' }, time: { hours: 12, today: { y: 2027, m: 1, d: 12 }, date: new Date(2027, 0, 12) } },
+      camera: new PerspectiveCamera(), passengerPeople: people, passengers: group,
       ultraCar: { metroCar: () => new Group(), metroSpots },
     }) as Ride & { ultraCar: unknown };
     const amps = () => { const { slots } = people, pose = (people as unknown as { poseAmp(id: number): number }); return Array.from(slots.active.keys()).filter((id) => slots.active[id] && slots.state[id] === STATE.SIT).map((id) => {

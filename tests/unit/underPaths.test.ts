@@ -183,8 +183,24 @@ it('projde přes východní spojku severního chodníku mostu Legií v obou smě
   }
 });
 
+it('balustráda u Národního divadla zastaví chodce na chodníku mostu Legií', () => {
+  for (const [x, z] of [[-628, 673], [-620, 672], [-608, 672]]) {
+    const player = walker(collision);
+    const deck = bridges.roadDeckAt(x, z, 250682927)!;
+    expect(deck).toBeGreaterThan(6);
+    player.spawn(x, z, 0, deck);
+    for (let frame = 0; frame < 120; frame++) player.update(1 / 60, Math.PI);
+    expect(player.pos.z).toBeLessThan(z - 0.5);
+    expect(player.pos.z).toBeGreaterThan(669);
+    expect(player.pos.y).toBeCloseTo(bridges.roadDeckAt(player.pos.x, player.pos.z, 250682927)!, 1);
+    expect(collision.blocksExit({ x, z, y: 1.15 }, { x, z: 668, y: 1.15 })).toBe(false);
+  }
+  expect(collision.blocksExit({ x: -603, z: 666, y: 5.51 }, { x: -605, z: 666, y: 5.51 })).toBe(true);
+});
+
 describe('pěšiny křížící více mostovek', () => {
-  for (const [id, points] of [
+  // Třetí položka: konec, který leží pod deskou, nejde jako začátek (postavu by na ni postavil už spawn).
+  for (const [id, points, dirs = [1, -1]] of [
     [148597347, [-1620.5, 1751.4, -1623.2, 1765.7, -1629.5, 1809.9, -1649.3, 1805.5]],
     [171552908, [4125.4, 3489.5, 4167.7, 3470.5, 4176.1, 3456.2]],
     [1499123225, [-1838.8, 5777.3, -1834.6, 5770.8, -1830.3, 5750.6, -1825.2, 5728.7, -1818.4, 5717]],
@@ -194,9 +210,17 @@ describe('pěšiny křížící více mostovek', () => {
     [168239371, [3602.2, 4731.4, 3563.5, 4697.5, 3524.8, 4663.5]],
     [1494436438, [-962.8, 5792.2, -958.6, 5788.6, -943.5, 5775.5, -930.6, 5760.2, -923.1, 5751]],
     [30983761, [2580.2, 5502.5, 2569.1, 5519.1, 2557.9, 5535.7, 2548.7, 5553.4]],
-  ] as const) {
-    it.each([1, -1])(`pěšina ${id} zůstane pod mosty ve směru %i`, (dir) => {
-      const line = new Polyline([...points]);
+    [431095424, [914.3, 521.8, 905.3, 517.4]],
+    [324755522, [1161, -310.1, 1163.9, -310.4, 1169.2, -310.9], [1]],
+    [475504225, [1159.8, -337.6, 1165.1, -341.7, 1174, -345.1, 1184.6, -340, 1188.1, -335.2]],
+    [398499616, [1194, -314.1, 1184, -313.4], [1]],
+    [488241407, [1184, -310.8, 1194, -311.6], [-1]],
+    [246111869, [1154.2, -410.9, 1171.1, -409, 1184.3, -404.2]],
+    [115927386, [648.2, 2772.1, 648.1, 2779.1]],
+    [1423398582, [1902.8, -2757.8, 1889.5, -2762]],
+  ] as [number, number[], number[]?][]) {
+    it.each(dirs)(`pěšina ${id} zůstane pod mosty ve směru %i`, (dir) => {
+      const line = new Polyline(points);
       const player = new Player({ axis: (_: string, key: string) => Number(key === 'KeyW'),
         isDown: () => false, pressed: () => false, takeEdges: () => [] } as never, collision);
       const [x, z] = line.sample(dir > 0 ? 0 : line.length);

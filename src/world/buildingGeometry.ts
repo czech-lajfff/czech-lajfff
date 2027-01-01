@@ -582,11 +582,18 @@ const ORIEL_SHARE = 0.12;
 /** Domy s vysokými podlažími: výška patra v metrech. Obecné členění po 3,3 m by kreslilo víc řad.
  *  7645354: Profesní dům na Malostranském náměstí má k horní části náměstí čtyři řady (fotografie u FACADE_HOUSES). */
 const TALL_STOREYS: ReadonlyMap<number, number> = new Map([[7645354, 5.5]]);
+const GOETHE_BANK = 530531763;
+const MASARYK_6 = 28787777;
+// Členité domy, jejichž hřeben musí zůstat čitelný z nábřeží i v LOD1.
+const CENTRE_RIDGE_LOD = new Set([28787243, 28787245, 28787776, MASARYK_6, 28787778]);
 // Počty uličních řad včetně přízemí, doložené fotografiemi k zaměřeným korunám.
 const CENTRE_FACADE_ROWS: ReadonlyMap<number, number> = new Map([
   [31542988, 5], // Krakovská 1338/10, další řada je už v mansardě
   [489860976, 4], // škola ve Vojtěšské, nad soklem
   [173673083, 5], // Štupartská 599/4
+  [GOETHE_BANK, 5], // Na Struze 224/2, nad soklem
+  [491284270, 4], [491284267, 4], [491284268, 4], [491284269, 4], // UPM, sokl a tři vysoké řady
+  [MASARYK_6, 6], // Masarykovo nábřeží 2016/6
 ]);
 /** Obdélníky [x0, z0, x1, z1], kde u téhož domu parter nemá okna ani portály: za modrým domkem na východní straně
  *  by nad jeho střechou vyčníval oblouk dveří. */
@@ -1393,6 +1400,16 @@ const HOUSE_COLOURS = new Map([
   [KAMENNY_BERANEK, '#e5e0d4'], [KOUNICKY, KOUNICKY_COLOUR], [BLACK_EAGLE, BLACK_EAGLE_COLOUR], [25456828, '#95654e'], [28517376, '#d6a396'], [27859034, '#efdc9f'], [2437983, '#d9dad6'], [445462651, '#d9dad6'], [479303837, '#968c7e'], [479303855, '#968c7e'], [3366616, '#ddc096'], [2318358, '#a5a1a1'],
 ]);
 
+// Části potvrzeného společného pláště používají jednu výchozí barvu v LOD0 i LOD1.
+// Členství je podle ID, protože vzdálené půdorysy nenesou jméno stavby.
+const SHARED_FACADE_COLOURS = new Map<number, string>();
+const SHARED_FACADES: readonly { parts: readonly number[]; colour: string }[] = [
+  // Hlavní tělo UPM po obnově. Střed, boční křídla a oba rizality mají stejný světlý kámen.
+  { parts: [491284270, 491284267, 491284268, 491284269], colour: '#d8ceb9' },
+];
+for (const { parts, colour } of SHARED_FACADES)
+  for (const id of parts) SHARED_FACADE_COLOURS.set(id, colour);
+
 /** společná pravidla vzhledu pro LOD0 i LOD1 (aby barvy při přechodu neskákaly) */
 export function buildingStyle(b: { id: number; h: number; rise?: number; roofColour?: RoofColour; p: ArrayLike<number>; c?: string; rc?: string; rm?: string; built?: string; roof?: string; t?: string; name?: string; holes?: ArrayLike<unknown> }, area = Math.abs(ringArea(b.p))) {
   const seed = hash01(b.id);
@@ -1405,7 +1422,8 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   const fallback = masonryHall ? '#e4d3b3' : kind === 'office' ? '#889da8' : kind === 'panel' ? '#d7cdbb' : churchStone ? CHURCH_STONE : stone ? TOWER_STONE : FACADES[Math.floor(seed * FACADES.length)];
   const profile = modernFacadeProfile(b.id);
   const academy = b.id === STRAKA || b.id === 480200018 || b.id === 480200014;
-  const facade = b.id === BARRACKS ? '#d89189' : academy ? '#e5cfac' : marketFront(b) ? '#eed9af' : vitusMasonry(b) ? VITUS_STONE : profile?.color ?? FACADE_HOUSES.get(b.id)?.color ?? (HOUSE_COLOURS.get(b.id) ?? (b.c ? safeColor(b.c, fallback) : fallback));
+  const plaster = SHARED_FACADE_COLOURS.get(b.id) ?? fallback;
+  const facade = b.id === BARRACKS ? '#d89189' : academy ? '#e5cfac' : marketFront(b) ? '#eed9af' : vitusMasonry(b) ? VITUS_STONE : profile?.color ?? FACADE_HOUSES.get(b.id)?.color ?? (HOUSE_COLOURS.get(b.id) ?? (b.c ? safeColor(b.c, plaster) : plaster));
   const modern = !masonryHall && (kind === 'modern-residential' || kind === 'panel' || kind === 'hall' || b.h > 32 || area > 4000 || MODERN_TYPES.has(b.t ?? ''));
   const hallRise = b.id === JOSEPH ? 5 : districtHallRoofRise(b);
   const canopy = isOpenCanopy(b);
@@ -1862,12 +1880,13 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
 }
 
 /** výška valbové nebo sedlové střechy běžného domu nad okapem: změřená (IPR), jinak odhad z půdorysu */
-function pitchedRoofH(rec: Pick<LodBuilding, 'h' | 'p' | 'fixedTop' | 'rise'> & { holes?: ArrayLike<number>[] }, area: number): number {
+function pitchedRoofH(rec: Pick<LodBuilding, 'id' | 'h' | 'p' | 'fixedTop' | 'rise'> & { holes?: ArrayLike<number>[] }, area: number): number {
   if (rec.rise === 0) return 0;
   const share = hipShare(rec, area), wings = share < 1 ? wingsOf(rec) : null;
   if (wings) {
     // střecha po křídlech dojde do kóty domu celá; sklon drží stejnou mez jako u běžné valby
-    const steep = wings.depth * 1.1;
+    // Krátké valby nároží Na Struze mají doložený strmější sklon.
+    const steep = wings.depth * (rec.id === GOETHE_BANK && rec.fixedTop ? 1.35 : 1.1);
     return rec.rise !== undefined ? Math.min(rec.rise, rec.h * MAX_RISE, steep) : Math.min(7, rec.h * 0.4, steep, roofInset(rec.p, area) * 1.1);
   }
   return plainRoofH(rec, area, share);
@@ -2706,7 +2725,10 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           const faceStyle = wallRunStyle(style, runLen, ri !== 0, false);
           const ground = packFacade(FLOOR_H + 1.4 - 0.05, faceStyle);
           const g0 = street ? packStreet(ground, walk(f0, x0, z0) - info.base) : ground, g1 = street ? packStreet(ground, walk(f1, x1, z1) - info.base) : ground;
-          const sill = recessed ?? (centreRows || divided ? streetSill : split);
+          // Chodník na nábřeží leží níž než výškopis pod půdorysem.
+          const centreSill = centreRows && rec.id === MASARYK_6 && street
+            ? Math.max(walk(f0, x0, z0), walk(f1, x1, z1)) - info.base + UPPER_START : streetSill;
+          const sill = recessed ?? (centreRows ? centreSill : divided ? streetSill : split);
           const y = info.base + sill, height = v1 - sill + UPPER_START;
           facingQuad(gb,
             gb.vert(x0, h0, z0, nx, 0, nz, u0 + s0, w0, w, g0),
@@ -3563,6 +3585,7 @@ export function customLodPlan(id: number): Float32Array | undefined {
 
 function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeams, wings: boolean) {
   if (b.id === BARRACKS) b = { ...b, p: BARRACKS_PLAN };
+  if (b.fixedTop && CENTRE_RIDGE_LOD.has(b.id)) wings = true;
   const st = buildingStyle(b), ccw = ringArea(b.p) > 0, courts = seams?.courtyards?.get(b.id);
   // Zachovej původní sedla a valby. Změnu hrany bezpečně unese plochý blok.
   // Na obnovený členitý obrys nepatří hřeben zástupného obdélníku.

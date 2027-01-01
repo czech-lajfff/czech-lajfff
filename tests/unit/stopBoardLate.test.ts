@@ -76,7 +76,9 @@ it.each(cases)('$mode víkend=$weekend v $hour:$minute souhlasí nabídka, tabul
   expect(title).toBe(t(!day && mode === 'tram' ? 'transit.nightTitle' : 'transit.departuresTitle',
     !day && mode === 'tram' ? { stop: name } : { station: name }));
   if (day && night) {
-    expect(body.indexOf(`<b>${lines[1].route.short}</b>`)).toBeLessThan(body.indexOf(`<b>${lines[0].route.short}</b>`));
+    const rows = [...body.matchAll(/<tr><td><b class="departure-line"[^>]*>([^<]+)<\/b><\/td><td>([^<]+)<\/td>/g)]
+      .map(([, line, direction]) => [line, direction]);
+    expect(rows).toEqual([lines[1], lines[0]].map(line => [line.route.short, line.variant.headsign]));
     if (mode === 'tram') {
       const shortcut = options.find(option => option.label === t('transit.nightBoard', { stop: name }));
       expect(shortcut).toBeDefined();

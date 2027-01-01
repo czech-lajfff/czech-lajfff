@@ -133,7 +133,9 @@
 .title-list [role=status] { grid-column: 1 / -1; margin: 4px 12px; color: var(--text); }
 .title-ready #title-help { margin: 14px 0 0; font-size: .9375rem; line-height: 1.5; }
 .title-ready .credits { margin-top: 14px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
-.title-ready .credits a { color: var(--text); }
+.title-ready .credits a, .title-licences a { color: var(--text); }
+#title-credits { overflow-wrap: anywhere; }
+#title-credits .architectural-credits, .title-licences { font-size: .875rem; }
 
 #weather-note { max-width: 36rem; margin: 10px auto 0; color: var(--muted); font-size: .8125rem; line-height: 1.4; }
 .title-ready #weather-note { margin-inline: 0; }

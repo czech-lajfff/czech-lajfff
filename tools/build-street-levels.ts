@@ -47,11 +47,12 @@ const DRIVE_TOP = 3;
 const KERB = 8;
 const T = 500, DIR = 'public/data/world/';
 
-const path = 'src/data/streetLevels.json';
+const source = 'src/data/streetLevels.json';
+const path = arg('out', source);
 const only = arg('vyrez', ''), vysehradOnly = process.argv.includes('--vysehrad');
 const terrainFile = readFileSync(arg('terrain', 'public/data/terrain.bin'));
 const terrainHash = createHash('sha256').update(terrainFile).digest('hex');
-const previous = only || vysehradOnly ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+const previous = only || vysehradOnly ? JSON.parse(readFileSync(source, 'utf8')) : undefined;
 if (previous && previous.terrain !== terrainHash) throw Error('Změna terénu vyžaduje úplný výpočet');
 const terrain = decodeTerrain(unpackTerrainSync(terrainFile)) as TerrainData;
 // Pod skálou měří DMR skálu, nikoli vozovku. Přímý spád mezi dvěma

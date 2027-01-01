@@ -170,15 +170,24 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     controls.append(button);
   }
   disclosure('menu.help', help, 'title-help');
+  const creditsPanel = document.createElement('div');
+  const authors = document.createElement('div');
+  authors.dataset.i18nHtml = 'credits.authors';
+  authors.innerHTML = t('credits.authors');
+  const licences = document.createElement('p');
+  licences.className = 'title-licences';
+  credits.before(creditsPanel);
+  creditsPanel.append(credits, authors, licences);
   for (const file of ['data/LICENSE-DATA.md', 'THIRD_PARTY_LICENSES.md']) {
     const link = document.createElement('a');
     link.href = './' + file;
     link.textContent = file.split('/').pop()!;
     link.target = '_blank';
     link.rel = 'noopener';
-    credits.append(' · ', link);
+    if (licences.childElementCount) licences.append(' · ');
+    licences.append(link);
   }
-  disclosure('title.credits', credits, 'title-credits');
+  disclosure('title.credits', creditsPanel, 'title-credits');
   // zdroje rozbalené už při načítání zůstanou rozbalené i na úvodní obrazovce
   if (panel.querySelector('.loading-sources details[open]')) controls.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
   const privacy = label('button', 'privacy.title');

@@ -1,4 +1,4 @@
-import { LinkedNight, nightConnections, stopDepartureWait, StopDepartures, stopStatus } from '../ui/stopDepartures';
+import { departureBadge, LinkedNight, nightConnections, stopDepartureWait, StopDepartures, stopStatus } from '../ui/stopDepartures';
 import { across, inPrubezna } from '../world/prubezna';
 import type { DryRoom } from '../city/dryRoom';
 import { wakeBob } from '../city/wind';
@@ -12,7 +12,8 @@ import type { SignalJunctionTarget } from '../roads/Traffic';
 import { policeVehicleMayProceed, type PoliceTrafficControl } from '../roads/trafficLogic';
 import type { RailStation, TransitRoute, TransitVariant } from '../data/types';
 import { Polyline, angleDiff, clamp, formatKc, mulberry32 } from '../core/util';
-import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, lineRunning, routeStatus, waitFor } from './schedule';
+import { holidayNightEvery } from './holidayService';
+import { NIGHT_HUB, firstCall, fmtTime, isNightRoute, lineRunning, routeStatus, waitFor } from './schedule';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
@@ -2011,10 +2012,10 @@ export class Transit {
       if (d < near) { near = d; at = st; }
     }
     const departures = at ? this.departures.read(at, this, sec) : '';
-    const christmasNight = isChristmasEveNight(this.date, sec);
+    const holidayNight = holidayNightEvery(this.date, sec) !== null;
     const nightHours = sec >= 23 * 3600 || sec < 5 * 3600;
     const linkedNight = this.linkedNight.read(at, this, sec, this.nightStops);
-    if (nightHours || christmasNight) for (const n of this.nightStops) {
+    if (nightHours || holidayNight) for (const n of this.nightStops) {
       if (n.name === linkedNight || beyond(n, p, 20)) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
       if (d >= 20) continue;
@@ -2045,7 +2046,7 @@ export class Transit {
       const when = closed ? t('transit.stopClosed') : !call.running ? call.first === undefined ? t('transit.noDepartures') : t('transit.stopFirst', { time: fmtTime(call.first) })
         : Number.isFinite(wait) ? wait < 45 ? t('transit.stopNow') : t('transit.stopIn', { min: Math.round(wait / 60) }) : t('transit.stopWithin', { min: every });
       const last = call.running && call.last !== undefined ? t('transit.stopLast', { min: every, time: fmtTime(call.last) }) : '';
-      return { order: Number.isFinite(wait) ? wait : call.running && !closed ? 86400 : 1e6 + (call.first ?? 0), html: `<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${when}</td><td><small>${last}</small></td></tr>` };
+      return { order: Number.isFinite(wait) ? wait : call.running && !closed ? 86400 : 1e6 + (call.first ?? 0), html: `<tr><td>${departureBadge(line.route.mode, line.route.short)}</td><td>${line.variant.headsign}</td><td>${when}</td><td><small>${last}</small></td></tr>` };
     };
     const rows = calls.map(row).sort((a, b) => a.order - b.order), first = firstCall(calls.map((c) => c.call), sec);
     const text = !calls.length ? t('transit.stopTerminal') : calls.some((c) => c.call.running) ? ''
@@ -2137,7 +2138,7 @@ export class Transit {
     const rows: string[] = [];
     const rides = nightConnections(stop, this.lines, this.date, sec);
     for (const { line, next } of rides) {
-      rows.push(`<tr><td><b>${line.route.short}</b></td><td>${line.variant.headsign}</td><td>${next.map(fmtTime).join(', ')}</td></tr>`);
+      rows.push(`<tr><td>${departureBadge(line.route.mode, line.route.short)}</td><td>${line.variant.headsign}</td><td>${next.map(fmtTime).join(', ')}</td></tr>`);
     }
     rides.sort((a, b) => a.wait - b.wait);
     const opts = rides.slice(0, 8).map((r) => ({
@@ -2191,7 +2192,7 @@ export class Transit {
   openBoard(st: RailStation): void {
     if (!this.enabled) return;
     const deps = this.upcoming(st, 8);
-    const rows = deps.map((d) => `<tr><td>${fmtTime(d.t)}</td><td><b>${d.short}</b></td><td>${d.headsign}</td><td>${d.platform ? t('transit.platform', { n: d.platform }) : ''}</td></tr>`).join('');
+    const rows = deps.map((d) => `<tr><td>${fmtTime(d.t)}</td><td>${departureBadge('rail', d.short)}</td><td>${d.headsign}</td><td>${d.platform ? t('transit.platform', { n: d.platform }) : ''}</td></tr>`).join('');
     const ticket = t(this.ctx.economy.hasValidTicket() ? 'transit.ticketValidPrague' : 'transit.noTicketHint');
     const opts: { label: string; action: () => void; secondary?: boolean }[] = deps.filter((d) => d.ride).slice(0, 6).map((d) => ({
       label: `${fmtTime(d.t)} ${d.short} → ${d.headsign}`,

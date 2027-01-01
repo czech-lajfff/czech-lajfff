@@ -10,7 +10,7 @@ import type { IncidentRole } from '../law/wanted';
 import type { RoadMissions } from '../missions/RoadMissions';
 import { dialogChoice } from './viewLogic';
 import { iconizeDom, iconSvg, setIconText } from './icons';
-import { HudGlance, lightLine, wantedNews, type HudMode } from './hudGlance';
+import { HudGlance, wantedNews, type HudMode } from './hudGlance';
 import { escapeHtml, NoticeLog } from './phoneHome';
 import { NoticeQueue, noticeTime, type QueuedNotice } from './noticeQueue';
 
@@ -47,7 +47,7 @@ export interface BasketballHudPanel {
 }
 
 /** Jízda MHD na HUD: číslo a barva linky, směr, příští zastávka a pár dalších. */
-export interface HudRide { line: string; color: string; to: string; stop: string; standing: boolean; stops: string[] }
+export interface HudRide { line: string; color: string; text: string; to: string; stop: string; standing: boolean; stops: string[] }
 
 /** HUD (DOM overlay): čas, peníze, jízdenka, mise, rychlost, interakční výzva, notifikace, dialogy. */
 export class HUD {
@@ -324,7 +324,7 @@ export class HUD {
     if (!ride) return;
     this.rideLine.textContent = ride.line;
     this.rideLine.style.setProperty('--line-color', ride.color);
-    this.rideLine.classList.toggle('light', lightLine(ride.color));
+    this.rideLine.style.setProperty('--line-text', ride.text);
     this.rideTo.textContent = ride.to;
     this.rideNext.textContent = t(ride.standing ? 'hud.ride.at' : 'hud.ride.next', { stop: ride.stop });
     this.rideStops.replaceChildren(...ride.stops.map(name => { const li = document.createElement('li'); li.textContent = name; return li; }));

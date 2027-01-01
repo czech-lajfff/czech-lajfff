@@ -71,10 +71,11 @@ Plány se mohou změnit.
 - **Jen kód:** [MIT](LICENSE). Na data a převzatý obsah se licence MIT **nevztahuje**, každý zdroj má svou.
 - **Mapa:** © [přispěvatelé OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Odvozené databáze jsou ve složce [public/data](public/data) pod stejnou licencí.
 - **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs), upraveno:** jízdní řády PID © ROPID, terén a zahrady © ČÚZK, 3D budovy © IPR Praha, krajinný pokryv © ESA WorldCover 2021 (obsahuje upravená data Copernicus Sentinel (2021) zpracovaná konsorciem ESA WorldCover), počasí [Open-Meteo](https://open-meteo.com/).
+- Soubor `terrain.bin` je dostupný celý také pod [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([© přispěvatelé OpenStreetMap, ODbL](https://www.openstreetmap.org/copyright)).
 - **Terén v okolí:** Copernicus GLO-30 DEM © DLR e.V. 2010–2014 a © Airbus Defence and Space GmbH 2014–2018, poskytuje program Copernicus, Evropská unie a ESA; všechna práva vyhrazena.
 - **Vše ostatní:** [zdroje dat](public/data/LICENSE-DATA.md) a [knihovny třetích stran](public/THIRD_PARTY_LICENSES.md).
 
-Nezávislý projekt. Není oficiálním projektem hlavního města Prahy, PID, DPP ani výrobců vozidel a není s nimi ani s jinou institucí spojený.
+Nezávislý projekt. Není oficiálním projektem hlavního města Prahy, PID, DPP, IPR Praha, Škoda Group ani jiných výrobců vozidel a není s nimi ani s jinou institucí spojený.
 
 **Pro držitele práv:** pokud ti patří práva k něčemu v projektu a vadí ti to, napiš a upravíme to nebo odstraníme. Založ [issue](https://github.com/czech-lajfff/czech-lajfff/issues), nebo soukromě použij *Security → Report a vulnerability*.
 

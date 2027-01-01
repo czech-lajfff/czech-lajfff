@@ -69,7 +69,7 @@ ${uvod ? '' : `<header class="lista"><a class="znacka" href="${t.koren}">{{nazev
 <nav aria-label="${p.nabidka}"><ul>${s.dokumentaceHotova ? `<li>${odkaz(t.dokumentaceUrl, p.dokumentace)}</li>` : ''}${s.novinkyHotove ? `<li>${odkaz(t.novinkyUrl, p.novinky)}</li>` : ''}<li>${odkaz(t.grafikaUrl, t.grafika)}</li><li>${t.jazyk === "cs" ? odkaz("/modely-prahy/", "Praha ve 3D") : odkaz("/en/prague-models/", "Prague in 3D")}</li><li>${odkaz(t.stavUrl, p.stav)}</li><li>${odkaz(t.podobneUrl, p.podobne)}</li><li>${odkaz(t.soukromiUrl, p.soukromi)}</li>${s.repozitarVerejny && s.repozitar ? `<li>${odkaz(s.repozitar, p.kod)}</li>` : ''}</ul></nav></div>
 <section id="zdroje"><h2>${p.zdroje}</h2>
 <ul class="zdroje">${p.seznam.map(([co, kdo, url, lic, licUrl]) => `<li><b>${co}:</b> ${url ? odkaz(url, cizi(kdo)) : cizi(kdo)}${lic ? `, ${odkaz(licUrl, lic)}` : ''}</li>`).join('')}</ul>
-<p>${p.upraveno}</p><p>${p.databaze} ${kontakt}.</p></section>
+<p>${p.copernicus}</p><p>${p.upraveno}</p><p>${p.databaze} ${kontakt}.</p></section>
 </div>
 </footer>
 <script src="/web.js?${verze}" defer></script>

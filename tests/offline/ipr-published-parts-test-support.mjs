@@ -773,13 +773,14 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
             const issued = buildTileQuadrants(d85, hidden, x, z);
             // OSM bloky Vysoké a Pinkasovy synagogy nahrazené modelem se nekreslí.
             // Po přesunu výlohy 1207831683 se v síti bez terénu rozdělí společná stěna (+2).
-            expect([previous, old85, issued].map(g => cornerTriangles(g))).toEqual([19173, 19216, 19156]);
+            // Společné zaměření těla UPM a jeho rizalitů ubralo 62 trojúhelníků v původních pohledech.
+            expect([previous, old85, issued].map(g => cornerTriangles(g))).toEqual([19111, 19154, 19094]);
             const unadjusted = buildTileQuadrants(previousRows, hidden, x, z);
             pack.mockImplementation(historical(strips.packJosefovLevels));
             const d87 = buildTileQuadrants(previousRows, hidden, x, z);
             for (const q of [0, 1, 2]) expect(isDeepStrictEqual(d87[q], unadjusted[q])).toBe(true);
             expect(isDeepStrictEqual(oriented(d87[3]), oriented(unadjusted[3]))).toBe(true);
-            expect([unadjusted, d87].map(g => cornerTriangles(g))).toEqual([19194, 19257]);
+            expect([unadjusted, d87].map(g => cornerTriangles(g))).toEqual([19132, 19195]);
             pack.mockImplementation(current);
             // D137 na původní sadě bez spojování nad štíty. Potom stejné
             // rozšířené osazení s úsporou i bez ní v pohledu od Klárova.
@@ -796,12 +797,12 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
             // Portál Schierova domu 479284826 (schierPortal.ts) má z dálky o 210 víc než hladký hranol.
             // S terénem odpadnou po přesunu výloh další společné stěny (−14 v D142,
             // −21 od D164 včetně domu 30825681). Referenční základ D137 neměníme.
-            const josefovBaseCorner = 17306;
-            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z), true)).toBe(19278);
-            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z, terrain), true)).toBe(19083);
+            const josefovBaseCorner = 17306 - 62; // zaměřený celek UPM ve stejných pohledech
+            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z), true)).toBe(19216);
+            expect(cornerTriangles(buildTileQuadrants(priorRows, hidden, x, z, terrain), true)).toBe(19021);
             const d142 = d164.map(b => b.rec.id === 30825681 ? { ...b, iprRoof: undefined } : b);
-            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(19147);
-            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(19292);
+            expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(19085);
+            expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(19230);
             flat.mockImplementation(reduce);
             expect(cornerTriangles(buildTileQuadrants(d142, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1724);
             expect(cornerTriangles(buildTileQuadrants(d164, hidden, x, z, terrain), true)).toBe(josefovBaseCorner + 1869);
@@ -814,7 +815,8 @@ it(`'${name}' – přiblížení, střecha '${state}', most zachován`, async ()
           }
           pack.mockImplementation(historical(strips.packJosefovLevels));
           const before = buildTileQuadrants(list, hidden, x, z, terrain);
-          expect(cornerTriangles(geo, true)).toBe(17318 + 1457); // arkýř přidá se střechami IPR 29 místo 65 (−36)
+          // Při současné vrstvě IPR je úbytek po zaměření UPM 60 místo 62.
+          expect(cornerTriangles(geo, true)).toBe(17256 + 1459); // arkýř přidá se střechami IPR 29 místo 65 (−36)
           expect(isDeepStrictEqual(oriented(geo[1]), oriented(before[1]))).toBe(true);
           for (const q of [0, 2, 3]) expect(isDeepStrictEqual(d111[q], before[q])).toBe(true);
         } finally {
@@ -991,7 +993,8 @@ function checkStrips(key, geo, fallback, terrain, oldStrips, unsorted, houses) {
     // Svatý Salvátor 462522668 nemá štít měšťanského domu (−64, #1345).
     // Kryjící se stěny: +12 (#1408). Střechy členitých domů po křídlech: −707 (#1419).
     // Portál bývalé pojišťovny 479284828 z dálky (+183) a arkýř domu 497894034 (+65, #1408). Portál Schierova domu 479284826 z dálky (+210, #1408).
-    if (key === '-1,-1' && x === -530) expect(off.triangles).toBe(17318);
+    // UPM se stejnou korunou celého průčelí: −62 trojúhelníků bez IPR.
+    if (key === '-1,-1' && x === -530) expect(off.triangles).toBe(17256);
     // Starší úspory (řazení pásů, společné stěny) musí pořád ubírat. Dřív to hlídala podmínka, že bez nich pohled překročí
     // mez 2 000. Po spojení úlomků střech (iprRoofFaces.ts) se pod mez vejde i bez nich, proto má každý pohled vlastní nejmenší úsporu:
     // naměřenou hodnotu (24. 12. 2026) sníženou nejvýš o desetinu, u 486 i o budoucí střechy po křídlech.

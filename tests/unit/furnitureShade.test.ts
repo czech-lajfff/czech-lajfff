@@ -1,3 +1,4 @@
+import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FurnitureShade, FURN_SHADE_REACH } from '../../src/city/furnitureShade';
 import { stopPoleMesh } from '../../src/transit/stopProps';
@@ -43,19 +44,27 @@ describe('skvrny pod mobiliářem', () => {
 });
 
 describe('označník zastávky', () => {
-  it('rub i hrany tabule jsou šedé, líc v barvě druhu dopravy a před sloupkem', () => {
-    const { pos, nrm, col } = stopPoleMesh('tram');
-    const colors = (side: number) => {
-      const out = new Set<string>();
-      for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > 2.19 && pos[i + 1] < 2.81 && Math.abs(pos[i]) > 0.2 && nrm[i + 2] * side > 0.5) out.add([col[i], col[i + 1], col[i + 2]].map((v) => v.toFixed(2)).join());
-      return [...out];
-    };
-    expect(colors(1)).toHaveLength(1); expect(colors(-1)).toHaveLength(1);
-    expect(colors(1)).not.toEqual(colors(-1));
-    const edges = new Set<string>();
-    for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > 2.19 && pos[i + 1] < 2.81 && Math.abs(pos[i]) > 0.2 && nrm[i + 2] > -0.5) edges.add([col[i], col[i + 1], col[i + 2]].map((v) => v.toFixed(2)).join());
-    expect([...edges]).toEqual(colors(1));
-    const front = Math.min(...Array.from({ length: pos.length / 3 }, (_, i) => (pos[i * 3 + 1] > 2.19 ? pos[i * 3 + 2] : 0)));
-    expect(front).toBeLessThan(-0.04);
+  it('oba líce jsou světlé, přední líc je před tmavým sloupkem a model má nejvýš 48 trojúhelníků', () => {
+    const { pos, nrm, col, verts } = stopPoleMesh('tram');
+    const paper = new Color('#fff9ef').toArray();
+    const steel = new Color('#555').toArray();
+    const faces = { front: [] as number[], back: [] as number[] };
+    const pole: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const [x, y, z] = pos.subarray(i, i + 3);
+      if (Math.abs(x) < 0.041 && Math.abs(z) < 0.041 && y <= 2.25) pole.push(i);
+      if (y < 2.19 || Math.abs(x) < 0.2) continue;
+      if (nrm[i + 2] < -0.5) faces.front.push(i);
+      if (nrm[i + 2] > 0.5) faces.back.push(i);
+    }
+
+    for (const face of Object.values(faces)) {
+      expect(face.length).toBeGreaterThan(0);
+      for (const i of face) paper.forEach((value, j) => expect(col[i + j]).toBeCloseTo(value, 6));
+    }
+    expect(pole.length).toBeGreaterThan(0);
+    for (const i of pole) steel.forEach((value, j) => expect(col[i + j]).toBeCloseTo(value, 6));
+    expect(Math.max(...faces.front.map(i => pos[i + 2]))).toBeLessThan(Math.min(...pole.map(i => pos[i + 2])));
+    expect(verts / 3).toBeLessThanOrEqual(48);
   });
 });

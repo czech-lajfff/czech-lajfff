@@ -15,8 +15,9 @@ describe('odjezdy na označníku', () => {
     expect(late.length).toBeGreaterThan(0);
     expect(late.every((c) => !c.running)).toBe(true);
     expect(first.tomorrow).toBe(true);
-    expect(first.time).toBeGreaterThan(at(5, 45)); expect(first.time).toBeLessThan(at(7));
-    expect(fmtTime(first.time)).toMatch(/^[56]:\d\d$/);
+    // PID: po Štědrém dni začíná denní provoz 25. 12. až asi v 7.00
+    expect(first.time).toBeGreaterThanOrEqual(at(7)); expect(first.time).toBeLessThan(at(7, 30));
+    expect(fmtTime(first.time)).toMatch(/^7:\d\d$/);
   });
 
   it('ve dne jede, před prvním spojem ještě ne', () => {
