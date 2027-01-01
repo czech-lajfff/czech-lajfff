@@ -86,6 +86,18 @@ describe('sloty uložení podle režimů', () => {
     expect(mod.save.loadSave(DEF)?.money).toBe(700);
   });
 
+  it('nabídka rozpozná uloženou Volnou kameru bez data a ponechá slot pro pozdější načtení', async () => {
+    const key = SAVE_SLOT_KEYS['free-camera'];
+    const initial = raw(700, { mode: 'free-camera', savedAt: 'neplatné datum' });
+    values.set(key, initial);
+    const { guard, save } = await modulesFor('?mode=real-life');
+    expect(save.inspectSave('free-camera')).toMatchObject({ money: 700, savedAt: '' });
+    expect(guard.checkSlot().raw).toBeNull();
+    expect(values.get(key)).toBe(initial);
+    values.set(key, raw(700, { mode: 'sports' }));
+    expect(save.inspectSave('free-camera')).toBeNull();
+  });
+
   // Každé modulesFor načte Save s celým grafem závislostí znovu (jako nová karta), proto nejvýš dvě v jednom testu.
   it('první uložení ve Sportech nepřepíše ani nesmaže slot Real life', async () => {
     const real = await modulesFor('?mode=real-life');

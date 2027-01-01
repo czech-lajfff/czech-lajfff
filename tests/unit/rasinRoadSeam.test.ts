@@ -7,14 +7,16 @@ import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 
+// Skutečná data se načtou a pásy postaví mimo časovou mez testu.
+const read = (file: string) => readFileSync('public/data/' + file);
+const terrain = decodeTerrain(read('terrain.bin'));
+fitStartTerrain(terrain, decodeBase(read('world/base.bin')));
+levelStreetGround(terrain);
+const tile = decodeTile(read('world/t_-2_3.bin'));
+tile.rails = curveTracks(tile.rails);
+const roads = new RoadIndex(readRoads()).build(tile, terrain);
+
 it('spojuje oba pásy vozovky po hraně u přechodu na Rašínově nábřeží', () => {
-  const read = (file: string) => readFileSync('public/data/' + file);
-  const terrain = decodeTerrain(read('terrain.bin'));
-  fitStartTerrain(terrain, decodeBase(read('world/base.bin')));
-  levelStreetGround(terrain);
-  const tile = decodeTile(read('world/t_-2_3.bin'));
-  tile.rails = curveTracks(tile.rails);
-  const roads = new RoadIndex(readRoads()).build(tile, terrain);
 
   // Společná hrana v půdorysu. Terén ji rozděluje u z = 1660,57 a 1664,56.
   const ax = -519.211792, az = 1657.573975, bx = -518.747925, bz = 1666.677856;

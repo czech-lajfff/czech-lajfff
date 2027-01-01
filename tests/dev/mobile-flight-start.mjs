@@ -88,6 +88,7 @@ async function run(mode) {
       await audit(`karta ${size.width}×${size.height} ${size.zoom}%`, [`#title-modes [data-mode="${mode}"]`], [], true);
     }
     await card.tap({ timeout: 20000 });
+    await page.locator('#title-launch-selected').tap();
     await page.waitForURL(u => u.searchParams.get('mode') === mode && !u.searchParams.has('title'), { waitUntil: 'commit', timeout: 60000 });
     if (mode === 'bird-view') {
       await page.locator('#bird-hud').waitFor({ state: 'attached', timeout: 150000 });

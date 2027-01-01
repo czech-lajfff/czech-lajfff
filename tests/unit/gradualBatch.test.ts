@@ -94,13 +94,24 @@ it('vypnutí vrátí grafické kartě všechnu paměť, i pětkrát za sebou a u
   expect([pauses, live.size, syncs, listeners]).toEqual([4, 0, 0, 0]); expect(all.some((a) => a.isGLBufferAttribute)).toBe(false);
 });
 
+// Karoserie se sestaví mimo časovou mez testu, ten měří sloučení a porovnání.
+const police = packShell('police', 'near');
+
 it('sloučení shodných vrcholů nezmění žádný vrchol žádného trojúhelníku', () => {
-  const shell = packShell('police', 'near'), before = shell.solid, after = weld(before);
+  const before = police.solid, after = weld(before);
   expect(after.index.length).toBe(before.index.length);
   expect(after.position.length).toBeLessThan(before.position.length * 0.7);
-  const bytes = (a: Float32Array | Int16Array | Uint8Array, i: number, n: number) => Buffer.from(a.buffer, a.byteOffset + i * n * a.BYTES_PER_ELEMENT, n * a.BYTES_PER_ELEMENT).toString('hex');
-  const corner = (m: typeof before, i: number) => bytes(m.position, i, 3) + bytes(m.normal, i, 2) + bytes(m.uv, i, 2) + bytes(m.aInfo, i, 4);
-  for (let k = 0; k < before.index.length; k++) if (corner(after, after.index[k]) !== corner(before, before.index[k])) expect.fail(`roh ${k}`);
+  // Porovnávají se přímo bajty čtyř atributů obou rohů; skládat z nich řetězce trvalo déle než celý zbytek testu.
+  const views = (m: typeof before) => ([[m.position, 3], [m.normal, 2], [m.uv, 2], [m.aInfo, 4]] as const)
+    .map(([a, n]) => ({ data: new Uint8Array(a.buffer, a.byteOffset, a.byteLength), size: n * a.BYTES_PER_ELEMENT }));
+  const was = views(before), now = views(after);
+  for (let k = 0; k < before.index.length; k++) {
+    const i = after.index[k], j = before.index[k];
+    for (let v = 0; v < 4; v++) {
+      const { data, size } = now[v], old = was[v].data;
+      for (let n = 0; n < size; n++) if (data[i * size + n] !== old[j * size + n]) expect.fail(`roh ${k}`);
+    }
+  }
   // znovu už není co slučovat
   expect(weld(after)).toBe(after);
 });

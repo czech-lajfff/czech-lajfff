@@ -45,9 +45,12 @@ describe('účes jednoduché postavy', () => {
     expect(other).toBeGreaterThan(100);
     const cam = new PerspectiveCamera(); cam.updateMatrixWorld();
     people.update(0, cam);
+    // Počty vrcholů záleží jen na postavě a účesu: stejnou dvojici nestavět znovu pro každý vzhled.
+    const counts = new Map<string, number[]>();
     looks.forEach((l, i) => {
       const bald = l.palette[PART.HAIR] === l.palette[PART.SKIN], hair = bald ? undefined : personFeatures(l.arch, l.scale, l.palette, l.wear).hair;
-      const lods = [roundFigure(l.arch, hair), buildFigure(l.arch, 1, hair), buildFigure(l.arch, 2)].map((g) => compactGeometry(g).attributes.position.count);
+      let lods = counts.get(`${l.arch} ${hair}`);
+      if (!lods) counts.set(`${l.arch} ${hair}`, lods = [roundFigure(l.arch, hair), buildFigure(l.arch, 1, hair), buildFigure(l.arch, 2)].map((g) => compactGeometry(g).attributes.position.count));
       expect(lods, `${i} ${hair}`).toContain(drawn(people, ids[i]));
     });
     people.dispose();

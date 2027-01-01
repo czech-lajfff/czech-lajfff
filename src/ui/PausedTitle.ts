@@ -21,7 +21,7 @@ export function bindPausedTitle(game: Game, loading: HTMLElement,
   let refreshSlot: (() => void) | undefined;
 
   const canContinue = (current = checkSlot()) => game.temporary
-    || (!!snapshot && !current.problem && current.raw === snapshot.raw && current.courier === snapshot.courier);
+    || (!!snapshot?.raw && !current.problem && current.raw === snapshot.raw && current.courier === snapshot.courier);
 
   function renderModeNotice(detail: HTMLElement): void {
     const saved = !game.temporary && !!snapshot?.raw && canContinue();
@@ -105,7 +105,7 @@ export function bindPausedTitle(game: Game, loading: HTMLElement,
     refreshSlot = () => {
       const current = checkSlot();
       const resume = canContinue(current);
-      caption(start, resume ? 'ui.continue' : current.problem ? 'ui.saveRetry' : 'ui.newGame');
+      caption(start, resume ? 'ui.continue' : current.problem ? 'ui.saveRetry' : 'ui.play');
       fresh.hidden = game.temporary || !resume || current.raw === null;
       reset.hidden = game.temporary || !resume || (current.raw === null && current.courier === null);
     };

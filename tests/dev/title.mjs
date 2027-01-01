@@ -28,12 +28,14 @@ try {
   } else {
     assert.equal(await start.textContent(),'Spustit');
     const cards = page.locator('#title-modes .title-card');
-    assert.equal(await cards.count(), 8, 'v registru se vykreslí všechny režimy jako karty');
+    assert.equal(await page.locator('#title-modes > .title-card').count(), 6, 'v registru se vykreslí všechny režimy jako karty');
     assert.equal(await page.locator('#title-modes').isVisible(), true, 'nabídka režimů je viditelná hned');
     assert.equal(await page.locator('#title-modes [data-mode="real-life"]').getAttribute('aria-current'), 'true');
     assert.equal(await page.locator('#title-planned').isVisible(), false, 'připravované režimy jsou sbalené');
     assert.ok(await page.locator('#loading .loading-inner').evaluate(el => el.scrollHeight <= el.clientHeight), 'nabídka se vejde bez posouvání');
     await page.screenshot({path:`test-results/title-${engine}.jpg`});
+    const more = page.locator('[aria-controls="title-more-actions"]');
+    await more.click();
     await page.locator('#title-planned-button').click();
     for (const card of await cards.all()) {
       assert.ok(await card.locator('.title-card-icon path').count() === 1, 'karta má vlastní přístupně skrytý piktogram');
@@ -43,21 +45,20 @@ try {
     }
     assert.equal(await page.locator('#loading .loading-inner').evaluate(el => {
       const { backdropFilter, backgroundColor } = getComputedStyle(el);
-      return backdropFilter === 'none' && Number(backgroundColor.match(/[\d.]+/g)[3] ?? 1) >= .8;
-    }), true, 'panel drží čitelnost vlastním podkladem, bez rozostření plátna');
+      return backdropFilter === 'none' && backgroundColor === 'rgba(0, 0, 0, 0)';
+    }), true, 'nabídka je bez panelu a rozostření plátna');
     const expectedLinks = await page.evaluate(async () => {
       const { links } = await import('/src/core/links.ts');
-      return [links.repo, links.site].map(url => new URL(url, location.href).href);
+      return ['./data/LICENSE-DATA.md', links.repo, links.site].map(url => new URL(url, location.href).href);
     });
     assert.deepEqual(await page.locator('.title-ready footer a').evaluateAll(nodes => nodes.map(a => a.href)),
       expectedLinks, 'patička používá adresy projektu včetně výchozích');
-    const modesButton = page.locator('[aria-controls="title-modes"]');
-    await modesButton.click();
+    await more.click();
     await page.waitForFunction(() => window.game.audio.context?.state === 'running', null, {timeout:10000});
     await page.waitForFunction(() => window.game.city.ambience.env.height > 200 && window.game.city.ambience.levels.wind > 0);
     assert.ok(await page.evaluate(() => window.game.audio.ambientVolume > 0), 'panoramatický zvuk používá hlasitost ambientu v nastavení');
     await page.evaluate(() => window.game.audio.distantHourBell());
-    assert.equal(await page.locator('#title-modes').isVisible(), false);
+    assert.equal(await page.locator('#title-modes').isVisible(), true);
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', {configurable:true, get:() => true});
       document.dispatchEvent(new Event('visibilitychange'));
@@ -68,19 +69,20 @@ try {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.waitForFunction(() => window.game.audio.context?.state === 'running', null, {timeout:10000});
-    assert.equal(await modesButton.getAttribute('aria-expanded'), 'false');
-    await modesButton.click();
-    assert.equal(await modesButton.getAttribute('aria-expanded'), 'true');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    await more.click();
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
     await page.locator('[data-mode="multiplayer"]').focus();
     await page.keyboard.press('Enter');
-    assert.match(await page.locator('#title-modes [role=status]').innerText(),/přáteli/);
+    assert.match(await page.locator('#title-more-actions [role=status]').innerText(),/přáteli/);
     assert.equal(await page.evaluate(() => game.started), false, 'oznámený režim hru nespustí');
     await page.locator('#lang-switch [data-lang=en]').click();
-    assert.match(await page.locator('#title-modes [role=status]').innerText(),/friends/);
+    assert.match(await page.locator('#title-more-actions [role=status]').innerText(),/friends/);
     assert.match(await page.locator('#title-modes [data-mode="real-life"] .title-card-detail').innerText(), /real time and weather/i);
     await page.locator('#lang-switch [data-lang=cs]').click();
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#title-modes').isVisible(), false, 'Escape zavře seznam a fokus zůstane dostupný');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false', 'Escape zavře dodatečné volby');
+    assert.equal(await more.evaluate(el => document.activeElement === el), true);
     const {calls,triangles} = await page.evaluate(async () => {
       const {renderTitleFrame} = await import('/src/ui/TitleScreen.ts');
       let calls = 0, triangles = 0;
@@ -94,12 +96,14 @@ try {
     console.log({calls,triangles});
     assert.ok(calls <= 150 && triangles > 0 && triangles <= 400000);
     await page.setViewportSize({width:390,height:844});
+    await more.click();
     await page.locator('[aria-controls="title-credits"]').click();
     assert.match(await page.locator('#title-credits').innerText(), /ODbL/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({width:844,height:390});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.ok(await page.locator('#loading .loading-inner').evaluate(el => el.getBoundingClientRect().height <= innerHeight - 16), 'panel se vejde do nízké obrazovky a zbytek lze posunout');
+    await more.click();
+    assert.ok(await page.locator('#start-btn').isVisible(), 'hlavní akce zůstane dostupná i v nízkém okně');
     await page.setViewportSize({width:1280,height:720});
     await page.evaluate(() => { window.__titleAudioContext = window.game.audio.context; });
     await startGame(page, { input: 'mouse' });

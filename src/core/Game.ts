@@ -162,7 +162,7 @@ import { PhotoPass, TaxiJob, type Waypoint } from '../activities/Activities';
 import { CityLife } from '../city/CityLife';
 import { FaunaAtlas } from '../city/FaunaAtlas';
 import type { Pedestrians } from '../city/Pedestrians';
-import { Economy, START_MONEY } from '../activities/Economy';
+import { Economy } from '../activities/Economy';
 import { HUD } from '../ui/HUD';
 import { HudContext } from '../ui/HudContext';
 import { stepMiniZoom } from '../settings/miniZoom';
@@ -4195,7 +4195,7 @@ export class Game implements GameCtx {
   }
 
   /** save z localStorage, zkontrolovaný (neplatná pole = začátek nové hry: Staroměstské nám., počáteční peníze) */
-  static loadSave(): SaveData | null { return loadSave({ pos: toLocal(SPAWN.lat, SPAWN.lon), heading: SPAWN.heading, money: START_MONEY }); }
+  static loadSave(): SaveData | null { return loadSave(); }
 
   /** automatické rozlišení; automatický prohlížeč ho nemá, snímky a měření by nebyly srovnatelné */
   private get autoScale(): boolean { return this.settings.autoResolution && !this.settings.autoQuality && !navigator.webdriver; }

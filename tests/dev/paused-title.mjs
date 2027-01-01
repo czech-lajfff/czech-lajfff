@@ -51,7 +51,9 @@ async function collect(cdp) {
 }
 
 try {
-  const context = await browser.newContext({ viewport: { width: 960, height: 640 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({
+    viewport: { width: 960, height: 640 }, reducedMotion: 'reduce', timezoneId: 'America/New_York',
+  });
   const page = await context.newPage();
   const errors = [];
   const loads = [];
@@ -83,6 +85,13 @@ try {
 
   const parked = await state(page);
   assert.ok(parked.active && parked.versionSuspended && parked.weatherSuspended && parked.hud && parked.save);
+  const savedAt = new Date(JSON.parse(parked.save).savedAt);
+  const savedTime = (timeZone) => new Intl.DateTimeFormat('cs-CZ', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone,
+  }).format(savedAt);
+  const saveLabel = await page.locator('.title-save-info').innerText();
+  assert.ok(saveLabel.endsWith(savedTime('Europe/Prague')));
+  assert.equal(saveLabel.includes(savedTime('America/New_York')), false);
   const parkedPolls = polls;
   await page.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'));
@@ -93,6 +102,7 @@ try {
   assert.equal(polls, parkedPolls);
   await page.screenshot({ path: out + '/menu-pocitac-cs.png' });
   await page.locator('#title-modes [data-mode="god"]').click();
+  await page.locator('#title-launch-selected').click();
   await page.getByText('Postup je uložený. Stránka se znovu načte.', { exact: true }).waitFor();
   await page.screenshot({ path: out + '/zmena-rezimu-pocitac-cs.png' });
   await page.getByText('Zůstat v nabídce', { exact: true }).click();
@@ -129,13 +139,16 @@ try {
   await park(page);
   const dump = await state(page);
   page.once('dialog', d => d.accept());
+  await page.locator('[aria-controls="title-more-actions"]').click();
   await page.getByText('Smazat uložený postup', { exact: true }).click();
   const deleted = await state(page);
   assert.equal(deleted.save, null);
   await page.locator('#title-modes [data-mode="god"]').click();
+  await page.locator('#title-launch-selected').click();
   await page.getByText('Při změně režimu se stránka znovu načte.', { exact: true }).waitFor();
   assert.equal(await page.getByText('Postup je uložený. Stránka se znovu načte.', { exact: true }).count(), 0);
   await page.getByText('Zůstat v nabídce', { exact: true }).click();
+  await page.locator('#title-modes [data-mode="real-life"]').click();
   const pageLoaded = page.waitForEvent('domcontentloaded');
   await page.locator('#loading #start-btn').click();
   await pageLoaded;
@@ -164,9 +177,11 @@ try {
   }));
   assert.ok(layout.actual >= 30 && layout.content <= layout.width + 1, JSON.stringify(layout));
   await phone.screenshot({ path: out + '/menu-mobil-200-cs.png' });
+  await phone.locator('[aria-controls="title-more-actions"]').tap();
   await phone.locator('#lang-switch [data-lang="en"]').tap();
   await phone.waitForFunction(() => document.documentElement.lang === 'en');
   await phone.locator('#title-modes [data-mode="god"]').tap();
+  await phone.locator('#title-launch-selected').click();
   const confirmation = phone.locator('dialog.title-switch[open]');
   await confirmation.waitFor();
   await phone.getByText('Your progress is saved. The page will reload.', { exact: true }).waitFor();
@@ -176,6 +191,7 @@ try {
   await confirmation.waitFor({ state: 'hidden' });
   assert.ok((await state(phone)).same);
   await phone.locator('#title-modes [data-mode="god"]').tap();
+  await phone.locator('#title-launch-selected').click();
   const modeLoad = phone.waitForEvent('domcontentloaded');
   await phone.getByText('Switch mode', { exact: true }).tap();
   await modeLoad;
@@ -187,6 +203,7 @@ try {
   await park(loss);
   const beforeCrash = await state(loss);
   await loss.locator('#title-modes [data-mode="god"]').click();
+  await loss.locator('#title-launch-selected').click();
   await loss.locator('dialog.title-switch[open]').waitFor();
   await loss.evaluate(() => window.game.renderer.forceContextLoss());
   await loss.locator('#crash:not(.hidden)').waitFor();
@@ -200,6 +217,8 @@ try {
   firstUrl.searchParams.set('quality', 'low');
   await first.goto(firstUrl.href);
   await first.locator('#loading.title-ready #title-modes [data-mode="god"]').click({ timeout: 120_000 });
+  assert.equal(first.url(), firstUrl.href);
+  await first.locator('#title-launch-selected').click();
   await first.waitForURL(u => u.searchParams.get('mode') === 'god', { timeout: 15_000 });
   assert.equal(await first.locator('dialog.title-switch[open]').count(), 0);
   console.log('Uložení i chyba, text po smazání, přerušení dotazů, skutečný čas, historie, 10 návratů, mobil 200 %, výběr při prvním spuštění, změna režimu a ztráta WebGL prošly.');

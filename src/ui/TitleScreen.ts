@@ -6,7 +6,7 @@ import { CLOUD_BASE } from '../city/clouds';
 import { links } from '../core/links';
 import { TitleIdle, titleClock } from './titleIdle';
 import { reuseTitleMirror } from '../world/ultra/water/titleMirror';
-import { getLanguage, t, type TKey } from '../i18n';
+import { fmtDate, getLanguage, onLanguageChange, t, type TKey } from '../i18n';
 import { shouldPlayHourlyBell } from '../audio/titleAmbienceLogic';
 import { modeEntry, modeHref, type sessionMode } from '../core/gameMode';
 import { modeAction, modes, orbit, type TitleMode } from './titleModes';
@@ -16,6 +16,9 @@ import { bindTitleHelp } from './titleHelp';
 import {
   TITLE_FLIGHT_DURATION_MS, titleFlightAllowed, titleFlightPosition, titleFlightProgress, titlePanoramaHeight,
 } from './titleTransition';
+import { inspectSave } from '../save/Save';
+import { checkSlot } from '../save/saveGuard';
+import { streetAt } from './HudContext';
 import { version } from '../../package.json';
 import { TITLE_FOCUS, titleDrawReady } from '../core/titleScene';
 import { StepRunner } from '../city/ultra/ultraMarket';
@@ -52,6 +55,8 @@ function label<K extends keyof HTMLElementTagNameMap>(tag: K, key: TKey) {
   return el;
 }
 
+const cardImages = new Map<string, HTMLImageElement>();
+
 /** Rozšíří stávající načítací panel; nastavení, vzhled i licence sdílí stejné ovládací prvky. */
 export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   parked?: { confirmModeChange(proceed: () => void): void }): TitleScreenHandle {
@@ -65,22 +70,145 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   }
   root.classList.add('title-ready');
   trail.add('title');
-  const modeName = label('span', modeEntry(activeMode).title.labelKey);
-  modeName.className = 'title-kicker';
-  panel.prepend(modeName);
-  const alpha = document.createElement('p');
-  alpha.className = 'title-alpha';
-  alpha.append(label('strong', 'title.alpha'), ' ', label('span', 'title.warning'));
-  panel.querySelector('.sub')!.after(alpha);
-  const controls = document.createElement('div');
+  const settings = panel.querySelector<HTMLElement>('#settings-btn')!;
+  const look = panel.querySelector<HTMLElement>('#look-btn')!;
+  look.dataset.i18n = 'title.appearance';
+  look.textContent = t('title.appearance');
+  const controls = document.createElement('nav');
   controls.className = 'title-controls';
-  const settings = panel.querySelector('#settings-btn')!;
-  const actionsEnd = panel.querySelector('#retry-btn, #title-reset-btn') ?? start;
-  actionsEnd.after(controls);
+  const weather = document.createElement('div');
+  weather.className = 'title-weather';
+  const top = document.createElement('div');
+  top.className = 'title-top';
+  top.append(weather, controls);
+  panel.prepend(top);
+  const modeName = document.createElement('h2');
+  modeName.className = 'title-kicker';
+  modeName.setAttribute('aria-live', 'polite');
+  const modeDetail = document.createElement('p');
+  modeDetail.className = 'title-description';
+  panel.querySelector('.sub')!.after(modeName, modeDetail);
+  const alternate = document.createElement('button');
+  alternate.type = 'button';
+  alternate.id = 'title-launch-selected';
+  alternate.hidden = true;
+  const alternateFresh = label('button', 'title.startOver');
+  alternateFresh.type = 'button';
+  alternateFresh.id = 'title-reset-selected';
+  alternateFresh.hidden = true;
+  const actions = document.createElement('div');
+  actions.className = 'title-actions';
+  start.before(actions);
+  actions.append(start, alternate, alternateFresh);
+  const newRun = panel.querySelector<HTMLButtonElement>(':scope > #new-btn');
+  if (newRun) {
+    newRun.dataset.i18n = 'title.startOver';
+    newRun.textContent = t('title.startOver');
+    actions.append(newRun);
+  }
+  const saveInfo = document.createElement('p');
+  saveInfo.className = 'title-save-info';
+  actions.append(saveInfo);
+  const support = panel.querySelector<HTMLElement>('#browser-support');
+  if (support && !support.hidden && support.dataset.state === 'limited') {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.append(support.querySelector('h2')!);
+    const body = document.createElement('div');
+    body.append(...support.children);
+    details.append(summary, body);
+    support.append(details);
+    actions.after(support);
+  }
+  const artwork = new Image();
+  artwork.alt = '';
+  artwork.className = 'title-artwork';
+  artwork.decoding = 'async';
+  artwork.fetchPriority = 'low';
+  artwork.hidden = true;
+  const picture = document.createElement('picture');
+  const portrait = document.createElement('source');
+  portrait.media = '(orientation: portrait)';
+  picture.append(portrait, artwork);
+  root.prepend(picture);
   const list = document.createElement('div');
   list.className = 'title-list';
   list.id = 'title-modes';
   list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', t('title.modes'));
+  let selected: TitleMode['id'] = activeMode;
+
+  function describeSelection() {
+    const mode = modes.find(item => item.id === selected);
+    if (!mode) return;
+    list.setAttribute('aria-label', t('title.modes'));
+    modeName.textContent = t(mode.label);
+    modeDetail.textContent = t(mode.detail);
+    const selection = selected === activeMode && checkSlot().problem ? null : inspectSave(mode.id);
+    const street = selection && g.roads.graph ? streetAt(g.roads.graph, ...selection.pos) : undefined;
+    const place = street ?? (selection && g.world.has(...selection.pos) ? t('title.savedInPrague') : '');
+    const time = selection?.savedAt ? fmtDate(new Date(selection.savedAt), {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Prague',
+    }) : '';
+    const summary = [place, time].filter(Boolean).join(' · ');
+    root.classList.toggle('title-has-save-info', Boolean(summary));
+    saveInfo.textContent = summary;
+    saveInfo.hidden = !summary;
+    alternateFresh.hidden = selected === activeMode || !selection;
+    alternate.textContent = t(selection ? 'ui.continue'
+      : selected === 'ride' ? 'title.chooseRide' : selected === 'bird-view' ? 'title.chooseBird' : 'ui.play');
+  }
+
+  function updateWeather() {
+    const seconds = g.time.seconds;
+    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60].map(n => String(n).padStart(2, '0')).join(':');
+    weather.textContent = `${time} · ${g.city.weather.label} · ${Math.round(g.city.weather.temp)} °C`;
+  }
+
+  function activate(mode: TitleMode) {
+    const action = modeAction(mode, activeMode);
+    const proceed = () => {
+      if (action === 'switch-session') g.god.switchSession(false, 'play');
+      else location.assign(modeHref(location.href, modeEntry(mode.id)));
+    };
+    if (parked) parked.confirmModeChange(proceed);
+    else proceed();
+  }
+
+  function updateArtwork(mode: TitleMode | undefined) {
+    root.classList.toggle('title-real-life', selected === 'real-life');
+    const background = mode?.background ?? (selected !== activeMode ? mode?.image : undefined);
+    artwork.hidden = selected === 'real-life' || !background;
+    if (!artwork.hidden && background) {
+      if (mode?.portrait) portrait.srcset = mode.portrait;
+      else portrait.removeAttribute('srcset');
+      artwork.src = background;
+    }
+  }
+
+  function select(mode: TitleMode) {
+    selected = mode.id;
+    root.classList.toggle('title-mode-preview', selected !== activeMode);
+    start.classList.toggle('title-start-inactive', selected !== activeMode);
+    if (newRun) newRun.classList.toggle('title-start-inactive', selected !== activeMode);
+    alternate.hidden = selected === activeMode;
+    updateArtwork(mode);
+    for (const card of list.querySelectorAll<HTMLButtonElement>('.title-card')) {
+      const chosen = card.dataset.mode === selected;
+      card.classList.toggle('is-current', chosen);
+      card.setAttribute('aria-pressed', String(chosen));
+    }
+    alternate.onclick = () => activate(mode);
+    // Výmaz patří až do otevřeného cílového slotu a zachovává jeho dosavadní potvrzení.
+    alternateFresh.onclick = () => {
+      const address = new URL(modeHref(location.href, modeEntry(mode.id)));
+      address.searchParams.set('title', '1');
+      const open = () => location.assign(address.href);
+      if (parked) parked.confirmModeChange(open);
+      else open();
+    };
+    describeSelection();
+  }
   const info = document.createElement('p');
   info.setAttribute('role','status');
   info.hidden = true;
@@ -102,15 +230,44 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     plannedBtn.setAttribute('aria-expanded', String(!planned.hidden));
     if (planned.hidden) info.hidden = true;
   };
-  for (const mode of modes) {
+  const orderedModes = ['real-life', 'ride', 'bird-view', 'free-camera', 'sports', 'god'];
+  const rank = (mode: TitleMode) => {
+    const index = orderedModes.indexOf(mode.id);
+    return index < 0 ? orderedModes.length : index;
+  };
+  for (const mode of [...modes].sort((a, b) => rank(a) - rank(b))) {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'title-card';
+    const source = mode.image;
+    if (source) {
+      const picture = row.appendChild(document.createElement('span'));
+      picture.className = 'title-card-picture';
+      let image = cardImages.get(source);
+      if (!image) {
+        const next = new Image();
+        next.alt = '';
+        next.className = 'title-card-image';
+        next.decoding = 'async';
+        next.fetchPriority = 'low';
+        const load = () => {
+          next.src = source;
+          void next.decode().then(() => next.classList.add('is-decoded'), () => {});
+        };
+        if (parked) load();
+        else if (window.requestIdleCallback) window.requestIdleCallback(load);
+        else setTimeout(load, 1500);
+        image = next;
+        cardImages.set(source, image);
+      }
+      picture.append(image);
+    }
     const icon = modeIcon(mode);
     icon.classList.add('title-card-icon');
     const copy = document.createElement('span');
     copy.className = 'title-card-copy';
-    copy.append(label('span', mode.label), label('span', mode.detail));
+    const cardLabel = mode.id === 'real-life' ? 'title.realShort' : mode.id === 'sports' ? 'title.sportsShort' : mode.label;
+    copy.append(label('span', cardLabel), label('span', mode.detail));
     copy.children[0].classList.add('title-card-name');
     copy.children[1].classList.add('title-card-detail');
     row.append(icon, copy, label('small', mode.state));
@@ -120,25 +277,18 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     // Karta Péráka otevírá náhled, i když samotný režim zatím není dostupný.
     row.setAttribute('aria-disabled', String(unavailable && mode.id !== 'hero'));
     row.classList.toggle('is-current', mode.id === activeMode);
-    if (mode.id === activeMode && !unavailable) row.setAttribute('aria-current', 'true');
+    if (!unavailable) row.setAttribute('aria-pressed', String(mode.id === activeMode));
+    if (!unavailable && mode.id === activeMode) row.setAttribute('aria-current', 'true');
     row.onclick = () => {
       const action = modeAction(mode, activeMode);
       if (action === 'briefing') heroBriefing.open(row);
       else if (action === 'notice') { info.dataset.i18n = mode.detail; info.textContent = t(mode.detail); info.hidden = false; }
-      else if (action === 'focus-start') { toggle(false); start.focus(); }
-      else {
-        const proceed = () => {
-          if (action === 'switch-session') g.god.switchSession(false);
-          else location.assign(modeHref(location.href, modeEntry(mode.id)));
-        };
-        if (parked) parked.confirmModeChange(proceed);
-        else proceed();
-      }
+      else if (mode.id === selected) (selected === activeMode ? start : alternate).focus();
+      else select(mode);
     };
     (unavailable ? planned : list).append(row);
   }
-  list.append(plannedBtn, planned, info);
-  list.addEventListener('keydown', (e) => {
+  const gridKeys = (e: KeyboardEvent) => {
     // každá skupina je vlastní mřížka; mezi nimi se přechází klávesou Tab
     const grid = (document.activeElement as HTMLElement).closest<HTMLElement>('.title-planned, .title-list')!;
     const cards = [...grid.querySelectorAll<HTMLButtonElement>(':scope > .title-card')];
@@ -150,23 +300,47 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     e.preventDefault();
     e.stopPropagation();
     cards[next].focus();
-  });
-  const modesBtn = label('button', 'title.modes');
-  modesBtn.id = 'title-modes-button';
-  modesBtn.setAttribute('aria-controls', list.id);
-  list.setAttribute('aria-labelledby', modesBtn.id);
-  function toggle(open: boolean) {
-    list.hidden = !open;
-    modesBtn.setAttribute('aria-expanded', String(open));
-    if (open) list.querySelector('button')?.focus();
-  }
-  toggle(true);
-  modesBtn.onclick = () => toggle(list.hidden);
-  root.onkeydown = e => {
-    if (e.key === 'Escape' && !list.hidden) { toggle(false); modesBtn.focus(); }
   };
-  controls.append(modesBtn,list,settings,panel.querySelector('#look-btn')!);
+  list.addEventListener('keydown', gridKeys);
+  planned.addEventListener('keydown', gridKeys);
+  controls.append(look, settings);
   header?.remove();
+  const more = document.createElement('div');
+  more.className = 'title-more';
+  const moreButton = label('button', 'title.more');
+  moreButton.type = 'button';
+  moreButton.setAttribute('aria-expanded', 'false');
+  moreButton.setAttribute('aria-controls', 'title-more-actions');
+  more.id = 'title-more-actions';
+  more.hidden = true;
+  moreButton.onclick = () => {
+    more.hidden = !more.hidden;
+    moreButton.setAttribute('aria-expanded', String(!more.hidden));
+  };
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || more.hidden || document.querySelector('dialog[open]')) return;
+    moreButton.click();
+    moreButton.focus();
+    event.stopPropagation();
+  });
+  panel.append(list, more);
+  more.append(plannedBtn, planned, info);
+  updateArtwork(modes.find(mode => mode.id === activeMode));
+  describeSelection();
+  updateWeather();
+  const clock = window.setInterval(updateWeather, 15_000);
+  onLanguageChange.push(describeSelection, updateWeather);
+  const refreshSaved = () => describeSelection();
+  window.addEventListener('storage', refreshSaved);
+  const releaseSelection = () => {
+    window.clearInterval(clock);
+    window.removeEventListener('storage', refreshSaved);
+    compact.removeEventListener('change', placeControls);
+    for (const refresh of [describeSelection, updateWeather]) {
+      const i = onLanguageChange.indexOf(refresh);
+      if (i !== -1) onLanguageChange.splice(i, 1);
+    }
+  };
   const credits = panel.querySelector<HTMLElement>('.credits')!;
   const help = document.createElement('p');
   const releaseHelp = bindTitleHelp(help, g);
@@ -181,9 +355,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
       body.hidden = !body.hidden;
       button.setAttribute('aria-expanded', String(!body.hidden));
     };
-    controls.append(button);
+    (id === 'title-help' ? controls : more).append(button);
   }
   disclosure('menu.help', help, 'title-help');
+  controls.append(moreButton);
   const creditsPanel = document.createElement('div');
   const authors = document.createElement('div');
   authors.dataset.i18nHtml = 'credits.authors';
@@ -203,7 +378,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   }
   disclosure('title.credits', creditsPanel, 'title-credits');
   // zdroje rozbalené už při načítání zůstanou rozbalené i na úvodní obrazovce
-  if (panel.querySelector('.loading-sources details[open]')) controls.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
+  if (panel.querySelector('.loading-sources details[open]')) {
+    moreButton.click();
+    more.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
+  }
   const privacy = label('button', 'privacy.title');
   privacy.id = 'title-privacy';
   privacy.onclick = () => showPrivacy(parked ? root : undefined);
@@ -212,25 +390,63 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   report.href = links.bug;
   report.target = '_blank';
   report.rel = 'noopener';
-  controls.append(privacy, report);
+  more.append(privacy, report, panel.querySelector('#lang-switch')!, label('p', 'title.warning'));
+  const reset = panel.querySelector('#title-reset-btn');
+  if (reset) more.append(reset);
   const footer = root.appendChild(document.createElement('footer'));
   const versionLabel = document.createElement('span');
   versionLabel.className = 'title-version';
   versionLabel.textContent = 'v' + version;
-  footer.append(versionLabel);
+  const footerMeta = document.createElement('span');
+  footerMeta.className = 'title-footer-meta';
+  footerMeta.append(label('span', 'title.alpha'), ' · ', versionLabel);
+  footer.append(footerMeta);
+  const attribution = label('a', 'title.licence');
+  attribution.href = './data/LICENSE-DATA.md';
+  attribution.target = '_blank';
+  attribution.rel = 'noopener';
+  footer.append('© OpenStreetMap · ', attribution);
   for (const link of titleFooterLinks(links, location.href)) {
     const a = document.createElement('a');
     a.href = link.href; a.target = '_blank'; a.rel = 'noopener';
-    if (link.key === 'repo') a.append(githubIcon());
+    if (link.key === 'repo') {
+      a.append(githubIcon());
+      a.classList.add('title-repo-link');
+    }
     else a.classList.add('title-site-link');
     // data-i18n na vnitřním spanu: applyI18n přepíše jen text, ikonu v odkazu nechá.
     a.append(label('span', link.key === 'repo' ? 'title.repo' : 'title.site'));
     footer.append(a);
+    const mobileLink = a.cloneNode(true) as HTMLAnchorElement;
+    mobileLink.className = 'title-mobile-meta';
+    more.append(mobileLink);
   }
+  const mobileMeta = footerMeta.cloneNode(true) as HTMLSpanElement;
+  mobileMeta.className = 'title-mobile-meta';
+  more.append(mobileMeta);
+  const compact = matchMedia('(max-width: 640px)');
+  const placeControls = () => {
+    const focused = document.activeElement;
+    if (compact.matches) {
+      modeName.before(weather);
+      actions.before(list);
+      panel.append(top, help, more);
+    } else {
+      top.prepend(weather);
+      panel.prepend(top);
+      top.after(help);
+      panel.append(list, more);
+    }
+    if (focused instanceof HTMLElement && document.activeElement !== focused && root.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    }
+  };
+  placeControls();
+  compact.addEventListener('change', placeControls);
 
   if (parked) {
     return {
-      close: () => { heroBriefing.dispose(); releaseHelp(); root.remove(); },
+      close: () => { heroBriefing.dispose(); releaseHelp(); releaseSelection(); root.remove(); },
       flyToPlayer: () => Promise.resolve(),
     };
   }
@@ -279,6 +495,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   reduced.addEventListener('change', refresh);
   // Direct ?mode= starts use the same panorama, even though the menu itself is hidden.
   renderTitleFrame(g, seconds, 0);
+  updateWeather();
   g.renderer.setAnimationLoop(now => {
     if (g.crashIfContextLost()) return;
     if (document.hidden) return;
@@ -312,6 +529,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     if (closed) return;
     closed = true;
     releaseHelp();
+    releaseSelection();
     heroBriefing.dispose();
     root.removeEventListener('pointermove', wake);
     root.removeEventListener('keydown', wake);

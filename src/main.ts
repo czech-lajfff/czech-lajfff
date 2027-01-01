@@ -168,6 +168,7 @@ addEventListener('online', () => { if (failure?.network) retryStart(); });
 function startFailed(error: unknown): void {
   failure = { error, network: networkFailure(error, navigator.onLine !== false) };
   text.hidden = false;
+  loading.classList.add('title-show-status');
   console.error(error);
   document.getElementById('loading')?.classList.remove('hidden', 'title-flight', 'title-live', 'title-direct');
   document.getElementById('new-btn')?.remove();
@@ -324,7 +325,9 @@ async function boot() {
     setP(1, () => {
       if (problem) return t(`ui.saveProblem.${problem}`);
       if (!save?.savedAt) return t('ui.load.done');
-      return t('ui.load.saved', { date: fmtDate(new Date(save.savedAt), { dateStyle: 'medium', timeStyle: 'short' }) });
+      return t('ui.load.saved', { date: fmtDate(new Date(save.savedAt), {
+        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Prague',
+      }) });
     });
     // „Hotovo“ nepřináší v nové hře další informaci; u uložené hry a chyby zůstává datum či varování viditelné.
     if (!save && !problem) text.hidden = true;
@@ -372,6 +375,7 @@ async function boot() {
       n.onclick = async () => {
         // nová hra začíná na Staroměstském náměstí: nejdřív načíst dlaždice tam
         if (entry === 'title' && !ask(t('title.overwrite'))) return;
+        loading.classList.add('title-show-status');
         n.disabled = btn.disabled = true;
         const [nx, nz] = toLocal(SPAWN.lat, SPAWN.lon);
         try {

@@ -38,6 +38,9 @@ function publish(s: ReturnType<typeof setup>) {
   return calls;
 }
 
+// Počet kroků je pro všechny testy stejný; zjišťuje se jednou mimo jejich časovou mez.
+const total = publish(setup());
+
 describe('stavba Starého židovského hřbitova po krocích', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -63,7 +66,6 @@ describe('stavba Starého židovského hřbitova po krocích', () => {
   });
 
   it.each([1, 2, 3, 4, 5])('zahození po %i krocích uvolní geometrie a hřbitov se postaví znovu', (done) => {
-    const total = publish(setup());
     if (done >= total) return;
     const s = setup();
     for (let i = 0; i < done; i++) s.landmarks.placeReady(0);
@@ -85,7 +87,6 @@ describe('stavba Starého židovského hřbitova po krocích', () => {
 
   it('chyba dávek při zveřejnění nenechá nic ve scéně ani v kolizích', () => {
     const s = setup();
-    const total = publish(setup());
     for (let i = 1; i < total; i++) s.landmarks.placeReady(0);
     const segs = s.collision.segmentCount, instances = s.instances();
     vi.spyOn(ColorBatch.prototype, 'addInstance').mockImplementation(() => { throw new Error('dávka plná'); });
@@ -97,7 +98,6 @@ describe('stavba Starého židovského hřbitova po krocích', () => {
 
   it('výjimka posluchače kolizí po registraci zdí vrátí celé zveřejnění', () => {
     const s = setup();
-    const total = publish(setup());
     for (let i = 1; i < total; i++) s.landmarks.placeReady(0);
     const counts = () => s.landmarks.batches.all.map((b) => {
       const c = b as unknown as { instances: number; geometries: number };
