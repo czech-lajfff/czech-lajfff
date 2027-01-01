@@ -1,0 +1,154 @@
+/* Obrázek je v HTML, takže jeho načtení nečeká na moduly ani na WebGL. */
+.loading-view {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--calm) var(--ease);
+}
+.loading-view picture,
+.loading-view img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.loading-view::before,
+.loading-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.loading-view::before {
+  background: var(--ink);
+  opacity: var(--loading-darkness, .45);
+}
+.loading-view::after {
+  background:
+    linear-gradient(var(--panel), transparent 23%),
+    linear-gradient(to top, var(--ink), var(--panel) 20%, transparent 48%);
+}
+#loading.title-live .loading-view { opacity: 0; }
+#loading.title-parked .loading-view,
+#loading.title-ready :is(.loading-place, #loading-percent) { display: none; }
+
+#loading:not(.title-ready) {
+  --loading-gutter: clamp(.875rem, 4.5vw, 5rem);
+  --loading-edge: clamp(.75rem, 3.2vh, 3rem);
+  display: block;
+}
+#loading:not(.title-ready) .loading-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .45rem;
+  min-height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--loading-edge) var(--loading-gutter);
+  text-align: left;
+}
+#loading:not(.title-ready) h1 {
+  font-size: clamp(1.7rem, 3.8vw, 3.25rem);
+}
+#loading:not(.title-ready) .sub { display: none; }
+#loading:not(.title-ready) .loading-place {
+  padding-top: .65rem;
+  max-width: 39rem;
+}
+.loading-place h2 {
+  margin: 0 0 .25em;
+  font-size: clamp(1.35rem, 2.8vw, 2.25rem);
+  line-height: 1.12;
+}
+.loading-place p { margin: 0; line-height: 1.4; }
+#loading:not(.title-ready) #loading-bar {
+  width: 100%;
+  height: .25rem;
+  flex: none;
+  contain: paint;
+  margin: .55rem 0 0;
+}
+#loading:not(.title-ready) .loading-status {
+  display: flex;
+  align-items: baseline;
+  gap: .75rem;
+  justify-content: space-between;
+  width: 100%;
+}
+#loading:not(.title-ready) #loading-text { margin: 0; overflow-wrap: anywhere; }
+#loading-percent { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#loading:not(.title-ready) .loading-sources { margin-top: 0; }
+#loading:not(.title-ready) .loading-header {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .25rem 1rem;
+  margin-bottom: auto;
+}
+#loading:not(.title-ready) .loading-tools { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
+#loading:not(.title-ready) .loading-tools-actions {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+#loading:not(.title-ready) .loading-tools-actions button {
+  min-height: 44px;
+  margin: 0;
+  padding: .25rem .5rem;
+  background: transparent;
+  font: 400 .875rem var(--font);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+#loading:not(.title-ready) #lang-switch {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
+}
+#loading:not(.title-ready) #lang-switch button { min-height: 44px; }
+#loading:not(.title-ready) #browser-support {
+  width: min(100%, 39rem);
+  margin: 0;
+}
+#loading:not(.title-ready):has(noscript p) .loading-status,
+#loading:not(.title-ready) #loading-bar[hidden] + .loading-status { display: none; }
+
+@media (max-width: 46rem) {
+  #loading:not(.title-ready) .loading-header { flex-direction: column; }
+  .loading-view::after {
+    background: linear-gradient(var(--panel), transparent 37%),
+      linear-gradient(to top, var(--ink), var(--panel) 30%, transparent 58%);
+  }
+}
+@media (max-height: 32rem) {
+  .loading-view::after {
+    background: linear-gradient(var(--panel), transparent 43%),
+      linear-gradient(to top, var(--ink), var(--panel) 33%, transparent 70%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-view,
+  .loading-view::before,
+  #loading-fill { transition: none; }
+}
+
+#loading.loading-exit {
+  pointer-events: none;
+  transition: opacity var(--calm) var(--ease);
+}
+body:not(.awaiting-frame) #loading.loading-exit { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #loading #loading-fill,
+  #loading.loading-exit { transition: none; }
+}
+
+.loading-announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}

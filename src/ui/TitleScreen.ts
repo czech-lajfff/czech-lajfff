@@ -58,6 +58,11 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   const root = document.querySelector<HTMLElement>('#loading')!;
   const panel = root.querySelector<HTMLElement>('.loading-inner')!;
   const start = panel.querySelector<HTMLElement>('#start-btn')!;
+  const header = panel.querySelector('.loading-header');
+  if (header) {
+    panel.prepend(header.querySelector('h1')!);
+    panel.append(header.querySelector('#lang-switch')!);
+  }
   root.classList.add('title-ready');
   trail.add('title');
   const modeName = label('span', modeEntry(activeMode).title.labelKey);
@@ -70,7 +75,8 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   const controls = document.createElement('div');
   controls.className = 'title-controls';
   const settings = panel.querySelector('#settings-btn')!;
-  settings.before(controls);
+  const actionsEnd = panel.querySelector('#retry-btn, #title-reset-btn') ?? start;
+  actionsEnd.after(controls);
   const list = document.createElement('div');
   list.className = 'title-list';
   list.id = 'title-modes';
@@ -160,6 +166,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     if (e.key === 'Escape' && !list.hidden) { toggle(false); modesBtn.focus(); }
   };
   controls.append(modesBtn,list,settings,panel.querySelector('#look-btn')!);
+  header?.remove();
   const credits = panel.querySelector<HTMLElement>('.credits')!;
   const help = document.createElement('p');
   const releaseHelp = bindTitleHelp(help, g);
@@ -515,5 +522,5 @@ function renderSceneFrame(g: Game, dt: number): void {
   trail.frame(g.titleFrameAt);
   g.view.render(g.scene, camera);
   // až po vykreslení: ztráta během prvního snímku hlásí 0
-  g.titleFrames++;
+  if (++g.titleFrames === 1) document.getElementById('loading')?.classList.add('title-live');
 }

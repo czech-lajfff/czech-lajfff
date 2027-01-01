@@ -103,7 +103,7 @@ function buildMetaPlugin(): Plugin {
       if (!sha) try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* bez gitu */ }
       const commit = /^[0-9a-f]{7,40}/.exec(sha)?.[0].slice(0, 12) ?? '';
       // Náhradní obrazovka musí fungovat i bez jediného načteného modulu.
-      const keys = ['ui.loading', 'ui.tagline', 'ui.load.retry', 'ui.load.moduleFailed', 'ui.load.moduleReload'] as const;
+      const keys = ['ui.loading', 'ui.tagline', 'ui.load.place', 'ui.load.fact', 'ui.load.percent', 'ui.load.retry', 'ui.load.moduleFailed', 'ui.load.moduleReload'] as const;
       const subset = (dict: typeof bootCs) => Object.fromEntries(keys.map(k => {
         const value = dict[k];
         if (typeof value !== 'string' || !value.trim()) throw new Error(`Chybí text pro první obrazovku: ${k}`);
