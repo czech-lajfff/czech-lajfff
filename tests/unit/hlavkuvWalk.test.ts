@@ -596,6 +596,11 @@ it('u STOP a nad pruhy nájezdu 40706225 zůstává nakreslená opora', () => {
     expect(color.getX(hit!.face!.a)).toBeCloseTo(0.065, 2);
     expect(Math.abs(hit!.point.y - collision.groundAt(x, z, 7.35).y)).toBeLessThan(0.04);
   }
+  // Od STOP v místě, kde z koruny vystupovala hnědá bočnice sdílené desky.
+  const eye = new Vector3(1114.2, 8.65, -1114.8);
+  ray.set(eye, new Vector3(1116.20274, 7.29191, -1109.33092).sub(eye).normalize());
+  const seam = ray.intersectObject(bridge.group).find(hit => hit.distance > 4);
+  expect(seam?.face?.normal.y).toBeGreaterThan(0.65);
   for (const [x, z] of [[1116.045, -1109.06], [1116.13, -1108.99], [1116.23, -1109.22]]) {
     const hit = at(x, z);
     expect(hit).toBeDefined();

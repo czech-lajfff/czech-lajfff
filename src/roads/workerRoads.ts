@@ -231,7 +231,7 @@ export class RoadIndex {
   }
 
   /** geometrie silnic dlaždice (4 kvadranty) */
-  build(t: TileData, terrain: TerrainData, cech?: (x: number, z: number) => number | null, edgeRails?: readonly RailRec[], aprons?: BankPiece[]): (RoadGeo | null)[] {
+  build(t: TileData, terrain: TerrainData, cech?: (x: number, z: number) => number | null, edgeRails?: readonly RailRec[], aprons?: BankPiece[], bridgeRails?: readonly RailRec[]): (RoadGeo | null)[] {
     const d = this.d;
     const rect = { minX: t.tx * T, minZ: t.tz * T, maxX: (t.tx + 1) * T, maxZ: (t.tz + 1) * T };
     const nodes: number[] = [];
@@ -290,7 +290,7 @@ export class RoadIndex {
         : t.tx === -2 && t.tz === 2 ? t.roads.filter(r => !QUAY_STEPS.has(r.id)).map(insideKerb)
         : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
-      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.tx === 2 && t.tz === 0 ? t.rails.map(q => SEIFERTOVA_TRAM_TUNNELS.has(q.id) ? { ...q, tunnel: undefined } : q) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
+      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.tx === 2 && t.tz === 0 ? t.rails.map(q => SEIFERTOVA_TRAM_TUNNELS.has(q.id) ? { ...q, tunnel: undefined } : q) : t.rails, edgeRails, bridgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
       stops: t.tx === 2 && t.tz === -6 ? stops.filter(s => !trojaBridgeStop(s)) : stops,
       hiddenStops: new Set(stops.filter((s) => crossedStopLine(crossingStops.find((o) => o.edge === s.edge && o.forward === s.forward) ?? s, crossingStops))),
       arrows: stops.flatMap(st => {

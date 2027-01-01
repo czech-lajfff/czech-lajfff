@@ -694,6 +694,7 @@ function animateCamera(g: Game, to: CameraPose, root: HTMLElement | null, reveal
       event.preventDefault();
       event.stopImmediatePropagation();
       finish(true);
+      if (event.type === 'keydown') g.input.holdSwallowed(event as KeyboardEvent);
     }
     skip.addEventListener('click', stopEvent);
     window.addEventListener('keydown', stopEvent, true);

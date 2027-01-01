@@ -2660,6 +2660,8 @@ export class Game implements GameCtx {
   }
 
   private runFrames(): void {
+    // Dotykové ovládání musí být na místě už před prvním snímkem: prst položený dřív by skončil na plátně.
+    this.syncTouch();
     // První volání smyčky snímek vynechá: prohlížeč tak stihne vykreslit hlášku o příchodu, než ho první snímek zdrží.
     let held = false;
     this.renderer.setAnimationLoop((t) => { if (!held) { held = true; return; } if (this.limiter.skip(t)) return; if (this.crashIfContextLost()) return; if (this.guard.run(() => this.frame(t), (e) => { console.error('snímek:', e); errorLog.add(e); }) === 'crash') this.crash(crashKind(this.contextLost())); });

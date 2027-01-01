@@ -96,9 +96,16 @@ describe('mosty ve vydaných datech', () => {
   };
   const total = (n: number[]) => n.reduce((a, b) => a + b, 0);
 
+  // Druhá stavba vedle `bridges`, najednou dostavěná: srovnání pro postupnou stavbu i čerstvý pohled z Petřína.
+  let direct: Bridges;
+  beforeAll(() => { direct = new Bridges(base, terrain); }, 5000);
+  /** Vrátí úrovně jako před prvním pohledem; viditelnost i geometrii další updateVisibility nastaví znovu. */
+  const unviewed = (b: Bridges) => {
+    for (const c of (b as unknown as { cells: { level: number }[] }).cells) c.level = 0;
+    return b;
+  };
+
   describe('postupná a jednorázová stavba mostů', () => {
-    let direct: Bridges;
-    beforeAll(() => { direct = new Bridges(base, terrain); }, 5000);
 
     preparedTest('hrubé úrovně přibývají po krocích, do té doby je z dálky vidět vzdálená geometrie a skryté těleso zůstane skryté', 1, function* () {
       const far = [palacky[0] + 3000, 200, palacky[1]] as const, before = shown(bridges, mesh, ...far);
@@ -111,7 +118,7 @@ describe('mosty ve vydaných datech', () => {
       expect(total(after)).toBeLessThan(total(before) / 2);
 
       yield;
-      const whole = direct.group.getObjectByName('bridges') as BatchedMesh;
+      const whole = unviewed(direct).group.getObjectByName('bridges') as BatchedMesh;
       expect(direct.buildCoarse(Infinity)).toBe(true);
       expect(after).toEqual(shown(direct, whole, ...far));
       const positions = (m: BatchedMesh) => m.geometry.attributes.position.array as Float32Array;
@@ -164,9 +171,6 @@ describe('mosty ve vydaných datech', () => {
   });
 
   describe('pohled z Petřínské rozhledny', () => {
-    let fresh: Bridges;
-    beforeAll(() => { fresh = new Bridges(base, terrain); }, 5000);
-
     preparedTest('z Petřínské rozhledny k východu mají nejvýš 25 700 trojúhelníků z obou výchozích stavů a žádný nezmizí', 2, function* () {
       const [x, z] = toLocal(50.08353, 14.39508), y = terrain.heightAt(x, z) + 58;
       const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 9000);
@@ -189,11 +193,11 @@ describe('mosty ve vydaných datech', () => {
         return { triangles, ids };
       };
 
-      const freshMesh = fresh.group.getObjectByName('bridges') as BatchedMesh;
-      fresh.buildCoarse(Infinity);
+      const freshMesh = direct.group.getObjectByName('bridges') as BatchedMesh;
+      direct.buildCoarse(Infinity);
       yield;
 
-      const fromFresh = countView(fresh, freshMesh);
+      const fromFresh = countView(unviewed(direct), freshMesh);
       expect(fromFresh.triangles, 'čerstvý stav (level=0)').toBeLessThanOrEqual(25_700);
       expect(fromFresh.ids.length, 'čerstvý stav').toBeGreaterThan(150);
 

@@ -47,6 +47,7 @@ import { carriageLift, CROSSING_LIFT, FOOTWAY_LIFT, PEDESTRIAN_LIFT, roadRank, S
 export { carriageLift } from './surfaceLevels';
 import type { RoadRec, RailRec, TerrainData } from '../data/types';
 import { seifertovaArea, seifertovaLevel, seifertovaRails } from '../world/seifertovaViaduct';
+import { negrelliDeck } from '../world/negrelliViaduct';
 import { noveSpojeniArea, noveSpojeniLevel, noveSpojeniRails } from '../world/noveSpojeniViaduct';
 
 export interface WayAttr { cls: string; lanes: number; w: number; flags: number; surf: number; paint?: LaneProfile }
@@ -60,6 +61,8 @@ export interface RoadTileInput {
   rect: { minX: number; minZ: number; maxX: number; maxZ: number };
   roads: RoadRec[];
   rails: RailRec[];
+  /** celé mostní koleje z base.bin: koleje na desce se kreslí po celé ose, ne po kusech z dlaždice */
+  bridgeRails?: readonly RailRec[];
   /** koleje sousedních dlaždic (nekreslí se, jen omezují chodníky přesahující hranici) */
   edgeRails?: readonly RailRec[];
   way: (id: number) => WayAttr | undefined;
@@ -779,6 +782,14 @@ function raisedBends(p: ArrayLike<number>, ground: (x: number, z: number) => num
 /** trať vzhledem k vozovce: samostatné těleso (štěrk nebo tráva), ve vozovce asfalt nebo kostky */
 /** koleje mimo nádraží, které se kreslí stejně jako kolejiště (konce mostů) */
 const paintedRails = new Set(painted.ids);
+/** Bod lomené čáry ve staničení `s`. */
+function pointAt(p: ArrayLike<number>, s: number): [number, number] {
+  let i = 2, at = 0, len = Math.hypot(p[2] - p[0], p[3] - p[1]);
+  while (i + 2 < p.length && at + len < s) { at += len; i += 2; len = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); }
+  const t = Math.max(0, Math.min(1, (s - at) / (len || 1)));
+  return [p[i - 2] + (p[i] - p[i - 2]) * t, p[i - 1] + (p[i + 1] - p[i - 1]) * t];
+}
+
 export const TRACK = { ballast: 0, road: 1, sett: 2, grass: 3 } as const;
 
 /** konec vozovky uvnitř průběžné ulice s jiným povrchem: délka `d` od konce, výška 3 cm pod tou ulicí (pásy se podle terénu liší o centimetr) a její třída */
@@ -2068,11 +2079,19 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
   }
   // kolejiště nádraží: všechny koleje z OSM na štěrku; ve výhybkách leží pásy nad sebou po 4 mm a kolejnice až nad nimi
   const yard = inp.rails.filter((r) => r.t === 'rail' && (!r.bridge || seifertovaRails.has(r.id) || noveSpojeniRails.has(r.id)) && !r.tunnel && r.p.length >= 4 && (paintedRails.has(r.id) || noveSpojeniRails.has(r.id) || Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1]))));
-  if (yard.length) {
+  // Negrelliho viadukt: dlaždice vzorkuje celé osy (řezy v lomech pak sousedé sdílí) a kreslí jen díly, jejichž střed v ní leží
+  const deck = inp.bridgeRails?.length ? negrelliDeck(inp.bridgeRails, { heightAt: H, waterLevelAsl: inp.grid?.waterLevelAsl ?? 185.1 }) : undefined;
+  const { minX, minZ, maxX, maxZ } = inp.rect;
+  // buď všechny osy, nebo žádná: s částí by se u výhybek spojovaly jinak než v sousední dlaždici
+  const all = (deck?.lines ?? []).map(({ p }) => p);
+  const onDeckRails = all.some((p) => p.some((v, i) => i % 2 === 0 && i > 0
+    && Math.max(v, p[i - 2]) >= minX && Math.min(v, p[i - 2]) <= maxX && Math.max(p[i + 1], p[i - 1]) >= minZ && Math.min(p[i + 1], p[i - 1]) <= maxZ)) ? all : [];
+  if (yard.length || onDeckRails.length) {
     const near = (inp.edgeRails ?? []).filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel).map((r) => r.p);
-    // koleje estakády se zvedají jinak než pozemní, proto se s nimi nespojují
-    const onNoveLine = yard.map((r) => noveSpojeniRails.has(r.id) ? 1 : 0);
-    const lines = joinTracks(curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length), onNoveLine), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
+    // koleje na deskách se zvedají jinak než pozemní, proto se s nimi nespojují
+    // koleje viaduktu první: jejich pořadí (výška hlav) nezávisí na tom, co leží v dlaždici pod nimi
+    const group = onDeckRails.map(() => 2).concat(yard.map((r) => noveSpojeniRails.has(r.id) ? 1 : 0));
+    const lines = joinTracks([...onDeckRails, ...curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length)], group), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
     lines.forEach((p, i) => {
       const used = new Set<number>();
       for (let j = 0; j < i; j++) if (over[i] && over[j] && boxesMeet(p, lines[j], RAIL_NEAR) && railOverlaps(p, [lines[j]])) used.add(rank[j]);
@@ -2086,8 +2105,9 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     const nove = (x: number, z: number) => noveSpojeniArea(x, z) ? Math.max(H(x, z), noveSpojeniLevel(raised)) : seifertova(x, z);
     const top = TRAM_LIFT + Math.max(...rank) * YARD_STEP, code = roadCode(0, false, 0, true, false, KIND.tram);
     lines.forEach((p, i) => {
-      const onNove = onNoveLine[i] === 1, Y = onNove ? nove : seifertova;
-      const onBridge = (x: number, z: number) => seifertovaArea(x, z) || onNove && noveSpojeniArea(x, z);
+      const onNove = group[i] === 1, onViaduct = group[i] === 2;
+      const Y = onViaduct ? (x: number, z: number) => Math.max(H(x, z), deck!.level(x, z) ?? -Infinity) : onNove ? nove : seifertova;
+      const onBridge = (x: number, z: number) => onViaduct || seifertovaArea(x, z) || onNove && noveSpojeniArea(x, z);
       const line = simplifyLine(p, 0.03), lift = TRAM_LIFT + rank[i] * YARD_STEP;
       // vlastní hlavy potřebuje jen kolej, přes kterou leží pás s vyšším pořadím
       // Nad Seifertovou se výška láme podél i napříč: hustší vzorky a sloupce u hlav, jinak se sousední pásy překrývají.
@@ -2102,12 +2122,16 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
       // Na rampách desky se pásy liší o víc než 4 mm mezi pořadími, proto tam hlavy nad všemi sousedy.
       const hit = railOverlaps(p, lines.filter((_, j) => onDeck ? j !== i : rank[j] > rank[i]));
       const smp = samplePolyline(line, dense, Y, 90, 0.08);
-      strip(bufs, quad, smp, (onDeck ? [-1.6, 0, 1.6] : [-1.6, 1.6]).map((u) => ({ u, lift })), C.ballast, 1.6, code, Y);
+      const elsewhere = onViaduct ? (s0: number, s1: number) => {
+        const [x, z] = pointAt(line, (s0 + s1) / 2);
+        return x < minX || x >= maxX || z < minZ || z >= maxZ;
+      } : undefined;
+      strip(bufs, quad, smp, (onDeck ? [-1.6, 0, 1.6] : [-1.6, 1.6]).map((u) => ({ u, lift })), C.ballast, 1.6, code, Y, undefined, elsewhere);
       if (!hit) return;
       const heads = samplePolyline(line, [...dense, ...hit.breaks], Y, 90, 0.08);
       for (const side of [-1, 1]) {
         const us = side < 0 ? [-RAIL_HEAD.to, -RAIL_HEAD.from] : [RAIL_HEAD.from, RAIL_HEAD.to];
-        strip(bufs, quad, heads, us.map((u) => ({ u, lift: top + RAIL_HEAD.lift })), C.ballast, 1.6, code, Y, undefined, (s0, s1) => !hit.at((s0 + s1) / 2));
+        strip(bufs, quad, heads, us.map((u) => ({ u, lift: top + RAIL_HEAD.lift })), C.ballast, 1.6, code, Y, undefined, (s0, s1) => !hit.at((s0 + s1) / 2) || !!elsewhere?.(s0, s1));
       }
     });
   }

@@ -139,7 +139,9 @@ describe('mosty ve skutečné výšce', () => {
     });
   }
 
-  for (const id of CREST_IDS) {
+  // Jen Povltavská: pevný parapet, chodník za čelem a trolej. Pásy Jižní spojky mají dál svodidlo jako ostatní
+  // mosty rychlostních silnic a zkouší je underpassDecks.test.ts.
+  for (const id of [134468539]) {
     const item = items.find((b) => b.id === id)!, hw = item.w / 2, p = item.p;
     // Vozovka pod mostem a půdorys desky, po kterém se měří vůle.
     const near = (x: number, z: number) => p.some((_, k) => k > 1 && k % 2 === 0 && distance(x, z, p[k - 2], p[k - 1], p[k], p[k + 1]) < hw + .3);

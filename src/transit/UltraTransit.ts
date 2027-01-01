@@ -1,6 +1,7 @@
 // Vozy MHD v Ultra: podrobné články ve vlastní dávce (docs/ULTRA.md). Článkové vozy se lámou podle koleje, v zastávce
 // otevírají dveře a v noci svítí. Jízdu, zastávky ani kolize to nemění, uzly vozů v Transit.ts zůstávají.
 import * as THREE from 'three';
+import type { Polyline } from '../core/util';
 import { prepareFunicular, showFineFunicular } from './ultra/fineFunicular';
 import { coachPlaces, gripTurned } from '../vehicles/ultra/coachGrip';
 import { coachSeats, driverX, rearSignZ, SIGN_W, signZ } from '../vehicles/ultra/coach';
@@ -21,7 +22,9 @@ import { besidePassenger } from './inspectorLogic';
 export const COACH_REACH = 260;
 
 export interface TransitHost {
-  height(x: number, z: number, near: number, tram: boolean): number;
+  /** `under`: tramvaj na trati v `s` podjíždí nízkou desku silnice, na ni nepatří */
+  height(x: number, z: number, near: number, tram: boolean, under: boolean): number;
+  under(track: Polyline, s: number): boolean;
   /** nahraje dávku na kartu a přeloží shadery; false = Ultra se mezitím vypnula */
   show(cars: UltraCars): Promise<boolean>;
   /** `short` = jen číslo linky bez cíle */ sign(car: Car, w: number, h: number, short?: boolean): THREE.Mesh;
@@ -168,7 +171,8 @@ export class UltraTransit {
       trainLamps(l, k, nodes.length, dark, car.dwell > 0 || car.speed < 0.05);
       // boční a výškové vyrovnání uzlu (trolej, vedení vozu hráčem) platí i pro články
       const [mx, mz] = track.sample(THREE.MathUtils.clamp(front - len / 2, 0, track.length));
-      const ox = node.position.x - mx, oz = node.position.z - mz, oy = node.position.y - this.host.height(seat ? node.position.x : mx, seat ? node.position.z : mz, node.position.y + 3, tram);
+      const under = tram && this.host.under(track, front - len / 2);
+      const ox = node.position.x - mx, oz = node.position.z - mz, oy = node.position.y - this.host.height(seat ? node.position.x : mx, seat ? node.position.z : mz, node.position.y + 3, tram, under);
       let d = this.drawn.get(node);
       if (!d) {
         const sections = parts.map((p): Section => ({ key: p.key, spec: COACHES[p.key], matrix: new THREE.Matrix4() }));
@@ -190,7 +194,8 @@ export class UltraTransit {
         }
         const run = Math.hypot(ax - bx, az - bz);
         const yaw = run > size * 0.5 ? Math.atan2(ax - bx, az - bz) : ah;
-        const ya = this.host.height(ax + ox, az + oz, node.position.y + 3, tram), yb = this.host.height(bx + ox, bz + oz, node.position.y + 3, tram);
+        // konce dílu mohou být na opačných stranách hrany podjezdu: rozhoduje se pro každý vzorek zvlášť
+        const ya = this.host.height(ax + ox, az + oz, node.position.y + 3, tram, tram && this.host.under(track, a)), yb = this.host.height(bx + ox, bz + oz, node.position.y + 3, tram, tram && this.host.under(track, b));
         // u konce trati stojí vůz celý na poslední souřadnici
         const cx = run > size * 0.5 ? (ax + bx) / 2 : node.position.x - ox, cz = run > size * 0.5 ? (az + bz) / 2 : node.position.z - oz;
         const pitch = THREE.MathUtils.clamp(Math.atan2(ya - yb, size), -0.14, 0.14);

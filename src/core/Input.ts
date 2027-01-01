@@ -6,6 +6,8 @@ export type InputEdge = 'press' | 'release' | 'cancel';
 
 /** klávesy, které platí i při sledování samostatného života */
 const PILOT_KEYS = /^(Escape|Enter|NumpadEnter|KeyM|Equal|Minus|KeyP|KeyV|F3|Digit\d)$/;
+/** klávesy, které se drží: chůze a běh */
+const WALK_KEYS = /^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/;
 
 // Klávesnice + myš (pointer lock) + virtuální vstup (dotykové ovládání). Stav "pressed" platí jeden snímek.
 export class Input {
@@ -133,6 +135,16 @@ export class Input {
   }
 
   markDevice(device: ControlDevice): void { this.controlDevice = device; }
+
+  /** Stisk, který snědl jiný posluchač (přeskočení průletu): klávesa pohybu se drží dál, žádnou akci nespustí.
+   *  Opakování znamená, že se drží už z nabídky, to do hry nepatří. Puštění a ztráta okna ji uvolní jako jinou. */
+  holdSwallowed(e: Pick<KeyboardEvent, 'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey'>): void {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const code = logical(this.bindings, keyboardCode(e.code));
+    if (!WALK_KEYS.test(code)) return;
+    this.markDevice('keyboard');
+    this.down.add(code);
+  }
 
   /** hodnota klávesy 0..1 (fyzická klávesa = 1, virtuální analogově) */
   value(code: string): number {
