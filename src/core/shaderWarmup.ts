@@ -8,6 +8,8 @@ export interface WarmupMaterial {
   receiveShadow?: boolean;
   /** stínový materiál meshe (předkompiluje se i jeho program stínového průchodu) */
   depthMaterial?: THREE.Material;
+  /** připraví i program stínového průchodu s výchozím materiálem three.js (mesh bez `customDepthMaterial`) */
+  defaultDepth?: boolean;
   /**
    * vzor geometrie s vlastními atributy (např. `aRig` postav, barvy RGBA); stačí jeden trojúhelník, rozhodují
    * názvy a velikosti atributů. Bez něj position, normal a color (RGB).
@@ -65,6 +67,13 @@ export function warmupPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     if (e.depthMaterial) { o.castShadow = true; (o as THREE.Mesh).customDepthMaterial = e.depthMaterial; }
     o.frustumCulled = false;
     tmp.add(o);
+    if (e.defaultDepth) {
+      const plain = new THREE.Mesh(g, e.material);
+      plain.castShadow = plain.userData.defaultDepth = true;
+      plain.receiveShadow = o.receiveShadow;
+      plain.frustumCulled = false;
+      tmp.add(plain);
+    }
   }
   scene.add(tmp);
   let done: Promise<unknown>;
@@ -175,33 +184,73 @@ function triangleLike(src: THREE.BufferGeometry): THREE.BufferGeometry {
 const SHADOW_SIDE: Record<number, THREE.Side> = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
 
 /**
+ * Omezí čekání lhůtou a ztrátou kontextu: smyčka v `compileAsync` three.js nic takového nemá a na program, který nikdy
+ * nebude hotový, by čekala donekonečna.
+ */
+function bounded(renderer: THREE.WebGLRenderer, work: Promise<unknown>): Promise<unknown> {
+  const since = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    const check = () => {
+      if (gaveUp(renderer, since)) resolve();
+      else timer = setTimeout(check, FIRST_USE_POLL_MS);
+    };
+    check();
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+const gaveUp = (renderer: THREE.WebGLRenderer, since: number): boolean =>
+  !!renderer.getContext?.()?.isContextLost?.() || Date.now() - since > FIRST_USE_WAIT_MS;
+
+/** splní se, až jsou všechny programy přeložené; po ztrátě kontextu nebo po lhůtě nečeká */
+function programsReady(renderer: THREE.WebGLRenderer, programs: ReadyProgram[]): Promise<void> {
+  const since = Date.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (gaveUp(renderer, since) || programs.every((p) => p.isReady?.() ?? true)) resolve();
+      else setTimeout(check, FIRST_USE_POLL_MS);
+    };
+    check();
+  });
+}
+
+/** stejný klíč programu jako výchozí stínový materiál three.js; nesmí se uvolnit, jinak by program zanikl */
+const plainDepth = new THREE.MeshDepthMaterial();
+
+/**
  * Předkompilace stínových (depth) programů objektů s `customDepthMaterial` (C0 #61, C1b #63). `renderer.compile`
  * připraví jen `object.material`, depth program by se tak kompiloval až v prvním stínovém průchodu (první stín
  * postavy, vozidla). Klíč programu ve stínovém průchodu se liší od hlavního průchodu: render target stínové mapy
  * (lineární barevný prostor, bez tone mappingu), scéna bez mlhy a strana materiálu převrácená (FrontSide → BackSide).
  * Proto se zástupné objekty (stejný druh meshe, stejné příznaky barev instancí, stejné atributy geometrie) kompilují
  * do dočasného render targetu, se světly scény a s vypnutou mlhou. Morph textury instancí přeskakuje.
+ * Sdílený stínový materiál má podle meshe různou stranu a mapy, a `compile` čte jeho stav ve chvíli volání: zástupci se
+ * proto kompilují po skupinách se stejnými příznaky.
  * SkinnedMesh hráče má vlastní depth materiál; bez něj se stínový program přeloží až při odkrytí postavy v úvodním letu.
  */
 export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
-  const tmp = new THREE.Scene();
+  type Flags = Pick<THREE.MeshDepthMaterial, 'side' | 'map' | 'alphaMap' | 'alphaTest'>;
+  const groups = new Map<string, { scene: THREE.Scene; flags: Flags; materials: Set<THREE.MeshDepthMaterial> }>();
   const made: { dispose(): void }[] = [];
   const seen = new Set<string>();
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    const dm = mesh.customDepthMaterial;
+    const dm = mesh.customDepthMaterial ?? (mesh.userData.defaultDepth ? plainDepth : undefined);
     if (!dm || !o.castShadow || !mesh.isMesh) return;
     const im = o as THREE.InstancedMesh, bm = o as THREE.BatchedMesh, sm = o as THREE.SkinnedMesh;
     if (im.isInstancedMesh && im.morphTexture) return;
     const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
     // stejné úpravy jako WebGLShadowMap.getDepthMaterial
-    dm.side = mat.shadowSide ?? SHADOW_SIDE[mat.side];
-    const d = dm as THREE.MeshDepthMaterial;
-    d.alphaMap = mat.alphaMap ?? null; d.alphaTest = mat.alphaToCoverage ? 0.5 : mat.alphaTest; d.map = mat.map ?? null;
+    const flags: Flags = {
+      side: mat.shadowSide ?? SHADOW_SIDE[mat.side],
+      alphaMap: mat.alphaMap ?? null, alphaTest: mat.alphaToCoverage ? 0.5 : mat.alphaTest, map: mat.map ?? null,
+    };
+    const group = `${flags.side}|${!!flags.map}|${!!flags.alphaMap}|${flags.alphaTest}`;
     const batchColor = bm.isBatchedMesh && !!(bm as THREE.BatchedMesh & { _colorsTexture: unknown })._colorsTexture;
     const kind = bm.isBatchedMesh ? 'batched' : im.isInstancedMesh ? 'instanced' : sm.isSkinnedMesh ? 'skinned' : 'mesh';
     const attrs = Object.entries(mesh.geometry.attributes).map(([k, a]) => `${k}${a.itemSize}`).sort().join(',');
-    const key = `${dm.uuid}|${dm.side}|${kind}|${batchColor || !!im.instanceColor}|${attrs}`;
+    const key = `${dm.uuid}|${group}|${kind}|${batchColor || !!im.instanceColor}|${attrs}`;
     if (seen.has(key)) return;
     seen.add(key);
     let proxy: THREE.Mesh;
@@ -223,16 +272,25 @@ export function warmupDepthPrograms(renderer: THREE.WebGLRenderer, scene: THREE.
     } else proxy = new THREE.Mesh(mesh.geometry, dm);
     proxy.frustumCulled = false;
     if ('dispose' in proxy) made.push(proxy as THREE.Mesh & { dispose(): void });
-    tmp.add(proxy);
+    let g = groups.get(group);
+    if (!g) groups.set(group, g = { scene: new THREE.Scene(), flags, materials: new Set() });
+    g.materials.add(dm as THREE.MeshDepthMaterial);
+    g.scene.add(proxy);
   });
-  if (!tmp.children.length) return Promise.resolve();
+  if (!groups.size) return Promise.resolve();
   const fog = scene.fog, prev = renderer.getRenderTarget();
   const rt = new THREE.WebGLRenderTarget(1, 1);
   let done: Promise<unknown>;
   scene.fog = null;
   renderer.setRenderTarget(rt);
+  const before = new Set(renderer.info?.programs);
   try {
-    done = renderer.compileAsync(tmp, camera, scene);
+    const compiled = [...groups.values()].map((g) => {
+      for (const m of g.materials) Object.assign(m, g.flags);
+      return renderer.compileAsync(g.scene, camera, scene);
+    });
+    // `compileAsync` hlídá jen poslední program materiálu, sdílený materiál jich tu založí víc
+    done = bounded(renderer, Promise.all([...compiled, programsReady(renderer, (renderer.info?.programs ?? []).filter((p) => !before.has(p)) as ReadyProgram[])]));
   } finally {
     renderer.setRenderTarget(prev);
     scene.fog = fog;

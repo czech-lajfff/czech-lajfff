@@ -92,4 +92,17 @@ describe('barva materiálu z OSM (#209)', () => {
     expect(buildingStyle({ ...rec, rc: 'red' }).roof).toBe(roof('red'));
     expect(buildingStyle({ ...rec, id: 0 }).roof).toBe(roof('blue'));
   });
+
+  it('sjednotí světlý kámen čtyř dílů hlavní budovy UPM zblízka i v LOD1', () => {
+    const tile = decodeTile(readFileSync(new URL(`../../public/data/world/${tileFile(-1, -1)}`, import.meta.url)));
+    const lod = decodeLod(readFileSync(new URL('../../public/data/world/lod.bin', import.meta.url)));
+    const distant = lod.tiles.find((t) => t.tx === -1 && t.tz === -1)!;
+    for (const id of [491284270, 491284267, 491284268, 491284269]) {
+      const rec = tile.buildings.find((b) => b.id === id)!;
+      const block = distant.buildings.find((b) => b.id === id)!;
+      expect(buildingStyle(rec).facade).toBe('#d8ceb9');
+      expect(buildingStyle(block).facade).toBe('#d8ceb9');
+      expect(buildingStyle({ ...rec, c: 'yellow' }).facade).toBe(facade('yellow'));
+    }
+  });
 });

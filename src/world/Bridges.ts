@@ -74,7 +74,7 @@ import { legiiProfile, legiiStairs } from './iprLegiiProfile';
 import type { LegiiBody } from './ultra/landmarks/legii';
 import type { CechBody } from './ultra/landmarks/cech';
 import type { PalackehoBody } from './ultra/landmarks/palackeho';
-import { legiiArch, legiiFacing, legiiParapet, legiiPierOutline } from './legiiFacing';
+import { LEGII_PARAPET, legiiArch, legiiFacing, legiiParapet, legiiPierOutline } from './legiiFacing';
 import { CECH, LEGII, HISTORIC_CROWNS, HISTORIC_DECKS, historicDeckProfile, historicLayout, prepareCech } from './historicBridgeLayout';
 import { artNouveauPanel, bridgeTower, pierCrown, type BridgePiece } from './historicBridgeModels';
 import { bridgeUnderdeckProfile, spanIntervals } from './bridgeUnderdeck';
@@ -2053,6 +2053,30 @@ export class Bridges {
       this.legiiApproachFloor = approach.floorAt;
       deckGeo.push(...approach.top);
       pierGeo.push(...approach.wall);
+      // U domku na východě severní chodník vybíhá mimo společnou desku.
+      // Balustráda sleduje vnější hranu chodníku, až se napojí na korunu nábřeží.
+      const edge = [
+        [315.407, legiiApproach.hw - 0.25],
+        [324.049, 9.84],
+        [330.398, 9.88],
+        [343.10, 9.98],
+      ].map(([s, o]) => {
+        const x = legiiApproach.ax + legiiApproach.ux * s + legiiApproach.uz * o;
+        const z = legiiApproach.az + legiiApproach.uz * s - legiiApproach.ux * o;
+        return { x, z, y: this.roadDeckAt(x, z, 250682927) ?? height(x, z) };
+      });
+      // Na nábřeží navazuje prostá zídka až k poslednímu poli zelené mříže.
+      const quayStart = edge.length - 1;
+      edge.push({ x: -604.34, z: 668.06, y: 5.51 }, { x: -604.37, z: 664.53, y: 5.51 });
+      for (let i = 1; i < edge.length; i++) {
+        const a = edge[i - 1], b = edge[i];
+        const rail = { ax: a.x, az: a.z, bx: b.x, bz: b.z, ha: a.y, hb: b.y, hw: 0 };
+        if (i <= quayStart) balusterGeo.push(...legiiParapet(rail, 0, strip));
+        else stoneGeo.push(sideWall(rail, 0, LEGII_PARAPET, 0.22, 0, 0.22));
+        this.parapet(rail, 0.25, LEGII_PARAPET);
+        this.deckGuards.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z,
+          base: a.y, endBase: b.y, top: a.y + LEGII_PARAPET, topB: b.y + LEGII_PARAPET, id: -1, deckGuard: true });
+      }
     }
     // Spojka 1203900446 z cyklomostu zůstává podestou až k hornímu uzlu
     // schodiště 1203900447. Sestup začíná až za boční hranou mostovky.

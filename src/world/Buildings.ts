@@ -1196,7 +1196,7 @@ export class Buildings {
       .setAttribute('color', new THREE.Uint8BufferAttribute([], 3, true))
       .setAttribute('aFac', new THREE.Float32BufferAttribute([], 4))
       .setAttribute('lodDoor', new THREE.Int8BufferAttribute([], 1));
-    return { kind: 'mesh' as const, geometry, material: this.material, receiveShadow: true, depthMaterial: fadingShadow };
+    return { kind: 'mesh' as const, geometry, material: this.material, receiveShadow: true, depthMaterial: fadingShadow, defaultDepth: true };
   }
 
   /** Ořez dlaždice může vyprázdnit celý rozsah až v onBeforeRender nebo onBeforeShadow. */

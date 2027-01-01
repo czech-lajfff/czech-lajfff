@@ -54,6 +54,14 @@ const PATHS: readonly (readonly number[])[] = [
   [1885.6, -3143.2, 1839, -3154.8, 1805.1, -3167.1], // 23018115
   // Pěšina pod trojským nájezdem má vlastní spodní povrch (way 305916013).
   [1157, -2538.4, 1131.7, -2580.5, 1130.7, -2584.4],
+  // Chodníky po kraji nízké desky: ze země ji chodec nepřekročí (0,7–1,2 m), a tak o ni uvázl.
+  [914.3, 521.8, 905.3, 517.4], // 431095424 u Hlavního nádraží
+  [1161, -310.1, 1163.9, -310.4, 1169.2, -310.9], // 324755522, podchod u Florence
+  [1159.8, -337.6, 1165.1, -341.7, 1174, -345.1, 1184.6, -340, 1188.1, -335.2], // 475504225 podél rampy magistrály
+  [1184, -312.4, 1194, -312.6], // tři souběžná schodiště do podchodu (398499616, 488241407, 488241409)
+  [1154.2, -410.9, 1171.1, -409, 1184.3, -404.2], // 246111869 podél rampy magistrály
+  [648.2, 2772.1, 648.1, 2779.1], // cyklostezka 115927386 pod lávkou u 5. května
+  [1902.8, -2757.8, 1889.5, -2762], // 1423398582 pod železničním mostem
 ];
 const HALF_WIDTH = 2;
 // Chodecká u Diskařské (way 106402089, široká 8 m) pod mostem 31063351: ze severu by chodec na desku

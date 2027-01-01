@@ -1,7 +1,7 @@
 {
   "_comment": "Slova s českou diakritikou, která smí být v anglickém rozhraní: vlastní jména (místa, zastávky, osoby, instituce), cizí slova (café), názvy jazyků a nepřeložitelné zákonné hodnostní názvy Policie ČR. Používá tests/unit/i18n.test.ts i tests/dev/i18n.mjs (ten přidává jména z herních dat: památky, zastávky, ulice).",
   "words": [
-    "Dvořák", "ČHMÚ", "Čertovka", "Škodův", "palác",
+    "Dvořák", "ČHMÚ", "Čertovka", "Škoda", "Škodův", "palác",
     "Střešovice", "Střešovická", "Františku", "Dlouhá", "Pérák", "Janeček", "Pražačka",
     "Revoluční", "Truhlářská",
     "Žluté", "Lázně", "lázně", "Železniční",
@@ -14,6 +14,10 @@
     "Výstaviště", "Vyšehrad", "Zázvorka", "Žižkov", "Smíchov", "Újezd", "ČÚZK", "RÚIAN", "Čeština", "Čech", "Španělská", "Štefánik", "Šítkovský", "Štvanice", "Malostranské", "náměstí", "café", "Žofín", "Šaloun", "Antonín", "Těšnov", "Anděl",
     "Vltavská",
     "Lítačka", "Týn", "Srdínko", "Letňany", "Havlíčkovy", "Grébovka", "Bartolomějská",
-    "František", "Hradčany", "Křižík’s", "Libuše", "Slavín", "Žižka"
+    "František", "Hradčany", "Křižík’s", "Libuše", "Slavín", "Žižka",
+    "Národní", "Balšánek", "Jiří", "Janů", "Hlávka", "Janák", "Hubička", "Dašek", "Oldřich", "Širc", "Klárov",
+    "Mečislav", "Petrů", "Nový", "Koucký", "Kábrt", "Petrák", "Šašek", "Karlín", "Černý", "Vladimír", "Kamberský",
+    "Libenský", "Brychtová", "Rašín", "Křižíkova", "Vrchlického", "Šrámek", "Šrámková", "Bočan", "Zdeněk", "Trnková",
+    "Letenského", "Letohradská", "Dobrovského"
   ]
 }

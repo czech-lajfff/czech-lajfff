@@ -2,6 +2,7 @@
 // Bez závislosti na three.js (unit testy v tests/unit/transit.test.ts).
 import type { TransitData, TransitRoute, TransitSeason, TransitVariant } from '../data/types';
 import { publicHoliday } from '../attractions/calendar';
+import { dayServiceBounds, holidayMetroEvery, holidayNightBus, holidayNightBuses, holidayNightEvery, holidayNightTrams } from './holidayService';
 import { t, getLanguage, fmtDate as fmtDateI18n } from '../i18n';
 
 const DAY = 86400;
@@ -44,22 +45,12 @@ export function isWeekendNight(date: Date, sec: number): boolean {
 
 /**
  * Odjezdy nočních tramvají pro provozní den: běžně 30minutový takt z dat,
- * o víkendu a v pátek v noci 20minutový. Na Štědrý den podle PID jezdí
- * od 18:00 do 7:00 následujícího dne v pravidelných intervalech.
+ * o víkendu a v pátek v noci 20minutový. Sváteční noci jsou v holidayService.ts.
  */
-export function isChristmasEveNight(date: Date, sec: number): boolean {
-  const t = ((sec % DAY) + DAY) % DAY;
-  return (date.getMonth() === 11 && date.getDate() === 24 && t >= 18 * 3600) ||
-    (date.getMonth() === 11 && date.getDate() === 25 && t < 7 * 3600);
-}
-
 export function nightTramDepartures(deps: readonly number[], date: Date, sec: number): readonly number[] {
   if (!deps.length) return deps;
-  if (isChristmasEveNight(date, sec)) {
-    const first = 18 * 3600, last = DAY + 7 * 3600;
-    return Array.from({ length: Math.floor((last - first) / NIGHT_TRAM_WEEKEND_HEADWAY) + 1 },
-      (_, i) => first + i * NIGHT_TRAM_WEEKEND_HEADWAY);
-  }
+  const holiday = holidayNightTrams(date, sec);
+  if (holiday) return holiday.departures;
   if (!isWeekendNight(date, sec)) return deps;
   const unique = [...new Set(deps)].sort((a, b) => a - b);
   if (unique.length < 2) return unique;
@@ -146,11 +137,9 @@ export function routeStatus(r: TransitRoute, date: Date, sec: number): ServiceSt
   return { running, reason: night ? t('transit.status.nightOnly', { line: r.short }) : t(isNightPeriod(sec) ? 'transit.status.notNowNight' : 'transit.status.notNow', { line: r.short }) };
 }
 
-/** Noční autobusy o Silvestru 2026 podle PID vyjíždějí až kolem 2:30 dne 1. 1. 2027. */
+/** Noční autobusy: sváteční noci z holidayService.ts, jinak jízdní řád. */
 export function nightBusActive(v: Pick<TransitVariant, 'span' | 'runSec'>, date: Date, sec: number): boolean | null {
-  const t = ((sec % DAY) + DAY) % DAY;
-  if (date.getFullYear() === 2027 && date.getMonth() === 0 && date.getDate() === 1 && t < 2.5 * 3600) return false;
-  return variantActive(v, sec);
+  return holidayNightBus(date, sec) ?? variantActive(v, sec);
 }
 
 /** 31. 12. 2026 je metro prodloužené přibližně do 2:30 dne 1. 1. 2027 (PID). */
@@ -189,15 +178,31 @@ export const waitFor = (dep: number, sec: number) => {
 
 export interface StopCall { running: boolean; /** první a poslední odjezd ze zastávky (s od půlnoci dne služby) */ first?: number; last?: number; /** interval (s) */ every: number }
 
-const isEveNightTram = (r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, date: Date, sec: number): boolean =>
-  r.mode === 'tram' && isNightRoute(r) && isChristmasEveNight(date, sec);
+type Line = Pick<TransitRoute, 'short' | 'mode' | 'night'>;
+
+const isHolidayNightTram = (r: Line, date: Date, sec: number): boolean =>
+  r.mode === 'tram' && isNightRoute(r) && holidayNightEvery(date, sec) !== null;
+
+const isDaySurface = (r: Line): boolean =>
+  (r.mode === 'tram' || r.mode === 'bus' || r.mode === 'trolleybus') && !isNightRoute(r);
 
 /**
  * Provozní doba linky v daný den (první a poslední odjezd z výchozí zastávky, s od půlnoci dne služby).
  * Jediné místo, odkud ji berou tabule, vozidla i plánovač.
  */
-export function serviceSpan(r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, v: Pick<TransitVariant, 'span'>, date: Date, sec: number): readonly [number, number] | null {
-  return isEveNightTram(r, date, sec) ? [18 * 3600, DAY + 7 * 3600] : v.span ?? null;
+export function serviceSpan(r: Line, v: Pick<TransitVariant, 'span'>, date: Date, sec: number): readonly [number, number] | null {
+  if (isHolidayNightTram(r, date, sec)) {
+    const night = holidayNightTrams(date, sec)!;
+    return [night.first, night.last];
+  }
+  if (r.mode === 'bus' && isNightRoute(r)) {
+    const night = holidayNightBuses(date, sec);
+    if (night) return [night.first, night.last];
+  }
+  if (!v.span || !isDaySurface(r)) return v.span ?? null;
+  // po půlnoci dojíždí ještě včerejší den služby
+  const t = ((sec % DAY) + DAY) % DAY, late = t < NIGHT_SERVICE_DAY_CUTOFF;
+  return dayServiceBounds(late ? serviceDayDate(date, t) : date, late ? t + DAY : t, v.span[0], v.span[1]);
 }
 
 /**
@@ -206,17 +211,20 @@ export function serviceSpan(r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, v
  */
 export function lineRunning(r: TransitRoute, v: Pick<TransitVariant, 'span' | 'runSec'>, date: Date, sec: number, hour: number): boolean {
   if (r.season || r.hours) return routeStatus(r, date, sec).running;
-  if (isEveNightTram(r, date, sec)) return true;
-  return (r.mode === 'bus' && isNightRoute(r) ? nightBusActive(v, date, sec) : variantActive(v, sec)) ?? (hour >= 5 || hour < 1);
+  if (isHolidayNightTram(r, date, sec)) return true;
+  if (r.mode === 'bus' && isNightRoute(r)) return nightBusActive(v, date, sec) ?? (hour >= 5 || hour < 1);
+  const span = serviceSpan(r, v, date, sec);
+  return span ? inSpan(sec, span[0], span[1] + Math.max(0, v.runSec)) : hour >= 5 || hour < 1;
 }
 
-/** Jede ještě linka ze zastávky `i`? Poslední spoj ji míjí dřív, než dojede na konečnou. Noční tramvaje mají na Štědrý den vlastní provoz. */
-export function stopCall(r: Pick<TransitRoute, 'short' | 'mode' | 'night'>, v: Pick<TransitVariant, 'span' | 'stops' | 'headwaySec'>, i: number, date: Date, sec: number): StopCall {
+/** Jede ještě linka ze zastávky `i`? Poslední spoj ji míjí dřív, než dojede na konečnou. */
+export function stopCall(r: Line, v: Pick<TransitVariant, 'span' | 'stops' | 'headwaySec'>, i: number, date: Date, sec: number): StopCall {
   const off = v.stops[i].t ?? 0, span = serviceSpan(r, v, date, sec);
-  const every = isEveNightTram(r, date, sec) ? NIGHT_TRAM_WEEKEND_HEADWAY : v.headwaySec;
-  if (!span) return { running: true, every };
+  const every = isHolidayNightTram(r, date, sec) ? holidayNightEvery(date, sec)! : v.headwaySec;
+  const bus = r.mode === 'bus' && isNightRoute(r) ? holidayNightBus(date, sec) : null;
+  if (!span) return { running: bus ?? true, every };
   const first = span[0] + off, last = span[1] + off;
-  return { running: inSpan(sec, first, last), first, last, every };
+  return { running: bus ?? inSpan(sec, first, last), first, last, every };
 }
 
 /** Nejbližší první spoj, když ze zastávky už nic nejede: čas a jestli je to až po půlnoci (dnes už tedy nic). */

@@ -29,7 +29,9 @@ const DECK_STARTS: readonly DeckStart[] = [
   [31729914, 1, -452.30, 2263.80, 12.18], [31729915, -1, -454.80, 2250.00, 12.18],
 ];
 /** Opačná výjimka: [OSM ID, směr, x, z, výška terénu]. Zkouška by tu začala na desce, kam se od země dojít nedá,
- *  a pád z ní je jen vlastnost zkoušky. Platí pro jeden směr a jen na skutečném začátku. */
+ *  a pád z ní je jen vlastnost zkoušky. Platí pro jeden směr a jen na skutečném začátku.
+ *  566457575: na desku se ze země dojít dá, ale po tomto úseku ne. Vede do malé stavby (12261848), jejíž stěny
+ *  postavu z desky zastaví asi 0,35 m před začátkem zkoušky; začátek leží v linii stěny (ověřeno 31. 12. 2026). */
 const GROUND_STARTS: readonly DeckStart[] = [
   [45254534, -1, 3777.20, -2661.70, 14.04], [666271848, -1, 4297.10, -2018.20, 10.83], [241677936, -1, 3364.50, -650.20, 16.41],
   [566457575, -1, -2860.90, -5.40, 88.27], [481798771, -1, -5003.60, 4073.90, 137.19], [168432754, -1, 3576.00, 4691.20, 51.32],

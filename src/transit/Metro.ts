@@ -1,3 +1,5 @@
+import { metroStationWalls, type MetroWallLabel } from './stationWalls';
+import { routeColors, TRANSIT_INK, TRANSIT_PAPER } from './routePalette';
 import * as THREE from 'three';
 import type { GameCtx } from '../core/ctx';
 import type { MetroStation } from '../data/types';
@@ -24,7 +26,6 @@ import type { WindowReflection } from './ultra/tunnel';
 import { insideBuilding, placeMetroSign, SIGN_REACH } from './metroSigns';
 import { WALKER_GAUGE } from '../roads/walkGauge';
 
-const LINE_COLORS: Record<string, string> = { A: '#00a562', B: '#f8b322', C: '#cf003d' };
 const TRANSFERS: Record<string, string[]> = { 'Můstek': ['A', 'B'], 'Muzeum': ['A', 'C'], 'Florenc': ['B', 'C'] };
 /** výška podrobného nástupiště nad ložem koleje (stejná jako HALL.floor v ultra/stationMaterial.ts) */
 const STATION_FLOOR = 0.66;
@@ -158,10 +159,14 @@ export class Metro {
         const cv = document.createElement('canvas');
         cv.width = cv.height = 64;
         const g = cv.getContext('2d')!;
-        g.fillStyle = LINE_COLORS[line] ?? '#666';
-        g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#fff'; g.font = 'bold 40px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('M', 32, 34);
+        const { color } = routeColors('metro', line);
+        g.beginPath();
+        g.moveTo(2, 2); g.lineTo(50, 2); g.lineTo(62, 14); g.lineTo(62, 62); g.lineTo(2, 62); g.closePath();
+        g.fillStyle = TRANSIT_PAPER; g.fill();
+        g.fillStyle = color; g.fillRect(2, 2, 7, 60);
+        g.fillStyle = TRANSIT_INK; g.font = 'bold 38px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('M', 32, 29);
+        g.font = 'bold 16px system-ui'; g.fillText(line, 50, 51);
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         m = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: true, forceSinglePass: true });
@@ -180,11 +185,11 @@ export class Metro {
     ctx.world.onTileLoaded.push((tile) => this.placeSigns(tile.rect));
     const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.06, METRO_SIGN.pole, 6), new THREE.MeshStandardMaterial({ color: '#555' }), Math.max(1, all.length));
     this.marks.push({ mesh: poles, list: all, dy: METRO_SIGN.pole / 2, face: false });
-    const discGeo = new THREE.CircleGeometry(METRO_SIGN.radius, 20);
+    const signGeo = new THREE.PlaneGeometry(2 * METRO_SIGN.radius, 2 * METRO_SIGN.radius);
     for (const line of ['A', 'B', 'C']) {
       const list = all.filter((a) => a.line === line);
       if (!list.length) continue;
-      this.marks.push({ mesh: new THREE.InstancedMesh(discGeo, signMat(line), list.length), list, dy: METRO_SIGN.center, face: true });
+      this.marks.push({ mesh: new THREE.InstancedMesh(signGeo, signMat(line), list.length), list, dy: METRO_SIGN.center, face: true });
     }
     for (const k of this.marks) {
       k.mesh.count = 0;
@@ -329,7 +334,8 @@ export class Metro {
       // Délka cutscény zůstává stejná jako před vizuální úpravou; scénou se pouze projede kamera.
       const dur = metroRideDuration(info.stops.length + (info.passedStops ?? 0));
       const distance = metroRideVisualDistance(dur);
-      const { scene, carriage } = this.buildTunnel(distance, lines[0], rideSeed(from.name, to.name, ctx.time.seconds));
+      const { scene, carriage } = this.buildTunnel(distance, lines[0], rideSeed(from.name, to.name, ctx.time.seconds),
+        [{ name: from.name, line: lines[0] }, { name: to.name, line: lines[1] }]);
       this.scene = scene;
       this.ride = { t: 0, dur, distance, to, stops: info.stops, announced: -1, carriage, ...this.dressStations(scene, distance, [from, to], lines) };
       carriage.position.set(0, 0.65, 0);
@@ -375,7 +381,7 @@ export class Metro {
       const line = lines[i], look = hallOf(st.name, line);
       if (!look) return;
       const seed = Math.floor(hours) * 97 + st.name.length * 13 + i, crowd = Math.imul(seed, 31) + ride % 100_003;
-      const label = { name: st.name, line, color: LINE_COLORS[line] ?? '#888888', exit: t('metro.exitSign'), seconds };
+      const label = { name: st.name, line, color: routeColors('metro', line).color, exit: t('metro.exitSign'), seconds };
       const station = kit.dress(scene, i as 0 | 1, i ? -distance : 0, look, label, metroPassengerCount(hours) * 2, seed, crowd);
       const group = this.platform ??= new PeopleGroup(new PeopleRenderer({ capacity: 64, name: 'people-metro-platform', fewerGeometries: this.fewerPeopleGeometries, ultra: { max: 8, enter: 14, leave: 17 } }), () => underRoof(this.dress()));
       group.varied = true;
@@ -452,7 +458,7 @@ export class Metro {
     this.passengerCamera.projectionMatrix.copy(this.camera.projectionMatrix);
   }
 
-  private buildTunnel(distance: number, line: string, ride: number): { scene: THREE.Scene; carriage: THREE.Group } {
+  private buildTunnel(distance: number, line: string, ride: number, labels: readonly [MetroWallLabel, MetroWallLabel]): { scene: THREE.Scene; carriage: THREE.Group } {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#252321');
     const concrete = new THREE.MeshStandardMaterial({ color: '#b2ada5', roughness: 0.9 });
@@ -518,7 +524,10 @@ export class Metro {
     box(scene, 'metro-station-roof', concrete, stationCenters.map((z) => ({ x: 0, y: 5.11, z, sx: 10.4, sy: 0.22, sz: stationHalf * 2 })));
     box(scene, 'metro-station-platform', platformMat, stationCenters.flatMap((z) => [-1, 1].map((side) => ({ x: side * 3.5, y: 0.15, z, sx: 2.6, sy: 0.24, sz: stationHalf * 2 }))));
     box(scene, 'metro-platform-edge', edgeMat, stationCenters.flatMap((z) => [-1, 1].map((side) => ({ x: side * 2.27, y: 0.29, z, sx: 0.13, sy: 0.035, sz: stationHalf * 2 - 2 }))));
-    box(scene, 'metro-station-wall', concrete, stationCenters.flatMap((z) => [-1, 1].map((side) => ({ x: side * 5.18, y: 2.72, z, sx: 0.24, sy: 5.0, sz: stationHalf * 2 }))));
+    const walls = stationCenters.flatMap((z) => [-1, 1].map((side) => ({ x: side * 5.18, y: 2.72, z, sx: 0.24, sy: 5.0, sz: stationHalf * 2 })));
+    const quality = this.ctx.settings.quality;
+    if (quality === 'low' || quality === 'medium') scene.add(metroStationWalls(walls, labels, concrete));
+    else box(scene, 'metro-station-wall', concrete, walls);
 
     // Sloupy jsou na nástupišti před jeho zadní stěnou, nikoli za přechodovým tubusem.
     const columnGeo = new THREE.CylinderGeometry(0.18, 0.21, 1, 8);
@@ -620,7 +629,7 @@ export class Metro {
     // tyče má jen podrobný vůz (`fillUltra`); v jednoduchém by cestující dál seděli zakloněně jako v něm
     this.passengerPeople.riders = null;
     if (this.ultraCar) {
-      const car = this.ultraCar.metroCar(line, LINE_COLORS[line] ?? '#888888'), passengerCount = this.fillUltra(this.ultraCar.metroSpots(), ride);
+      const car = this.ultraCar.metroCar(line, routeColors('metro', line).color), passengerCount = this.fillUltra(this.ultraCar.metroSpots(), ride);
       car.add(this.passengerPeople.mesh);
       scene.add(car);
       scene.userData.metroSections = { ...sections, passengerCount };
@@ -634,7 +643,7 @@ export class Metro {
     const seatMat = new THREE.MeshStandardMaterial({ color: '#29475f', roughness: 0.94 });
     const seatSeamMat = new THREE.MeshStandardMaterial({ color: '#1e3549', roughness: 0.98 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#777c7d', metalness: 0.78, roughness: 0.3 });
-    const stripeMat = new THREE.MeshBasicMaterial({ color: LINE_COLORS[line] ?? '#888888' });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: routeColors('metro', line).color });
     const glassMat = new THREE.MeshBasicMaterial({ color: '#a8c6cf', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
     const cabinLightMat = new THREE.MeshBasicMaterial({ color: '#fff4d8' });
     box(carriage, 'metro-carriage-floor', floorMat, [{ x: 0, y: -0.03, z: 0, sx: 2.82, sy: 0.12, sz: 18.0 }]);

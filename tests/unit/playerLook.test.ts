@@ -128,9 +128,9 @@ describe('vzhled hráče: paleta', () => {
 
     const summer = wearCareerUniform(sanitizeLook({ body: 'woman', hair: 'ponytail' }), 'tram-summer');
     expect(summer).toMatchObject({ body: 'woman', hair: 'ponytail', uniform: 'tram-summer', cut: 'casual',
-      top: 0x8db6ce, bottom: 0x182b48, shoes: 0x17191d, sleeves: 'short', legs: 'covered' });
+      top: 0xc4c7c5, bottom: 0x33363a, shoes: 0x17191d, sleeves: 'short', legs: 'covered' });
     const winter = wearCareerUniform(summer, 'tram-winter');
-    expect(winter).toMatchObject({ uniform: 'tram-winter', cut: 'coat', top: 0x202e45, bottom: 0x182b48, accent: summer.accent });
+    expect(winter).toMatchObject({ uniform: 'tram-winter', cut: 'jacket', top: 0x24463a, bottom: 0x33363a, accent: summer.accent });
     expect(lookHasAccent(winter)).toBe(false);
     expect(personalClothes(winter)).not.toHaveProperty('uniform');
     expect(sameLook(winter, personalClothes(winter))).toBe(false);
@@ -206,8 +206,11 @@ describe('vzhled hráče: save a nastavení', () => {
     expect(writeSave(migrated)).toBe(true);
     expect(JSON.parse(store.get('prague-life-save')!).v).toBe(SAVE_VERSION);
     const restored = resolveLook(undefined, loadSave(defaults)!.look);
-    expect(reconcileCareerUniform(restored, 3)).toEqual(look);
-    const { uniform, ...withoutUniform } = look;
+    // uložené staré barvy se načtou a dostanou současný stejnokroj
+    const current = wearCareerUniform(restored, 'tram-winter');
+    expect(current.top).not.toBe(look.top);
+    expect(reconcileCareerUniform(restored, 3)).toEqual(current);
+    const { uniform, ...withoutUniform } = current;
     expect(reconcileCareerUniform(restored, 2)).toEqual(withoutUniform);
     expect(saveOutfit(undefined, 'work', restored)).toEqual({});
   });

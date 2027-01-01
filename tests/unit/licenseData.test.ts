@@ -311,6 +311,20 @@ describe('titulky ve hře a stažení odvozených dat ODbL', () => {
     }
   });
 
+  it('nabízí celý terrain.bin pod ODbL 1.0 a u okolí uvádí zdroj letiště', () => {
+    const license = read('public/data/LICENSE-DATA.md');
+    const downloads = license.split('## Stažení odvozené databáze')[1]?.split('\nOstatní vydané soubory')[0];
+    const rows = licenseRows();
+    expect(downloads).toContain('[terrain.bin](./terrain.bin)');
+    expect(downloads).not.toContain('./region/terrain.bin');
+    const detailed = rows.find((row) => row.files === '`terrain.bin`')?.license;
+    expect(detailed).toContain('Celý soubor je dostupný také pod **[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)**');
+    expect(detailed).toContain('[© přispěvatelé OpenStreetMap, ODbL](https://www.openstreetmap.org/copyright)');
+    const regional = rows.find((row) => row.files === '`region/terrain.bin`')?.license;
+    expect(regional).toContain('Obrys letiště z OSM je pod ODbL 1.0');
+    expect(regional).not.toContain('Celý soubor');
+  });
+
   it('místní kontrola: relativní odkazy míří na existující soubory v public/, které Vite kopíruje do dist (neověřuje veřejné servírování)', () => {
     expect(existsSync(path.join(DATA, 'LICENSE-DATA.md'))).toBe(true);
     expect(existsSync(path.join(DATA, 'world/index.json'))).toBe(true);

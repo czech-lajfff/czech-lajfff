@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Scene } from 'three';
+import { Raycaster, Scene, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain, tileKey } from '../../src/data/worldCodec.mjs';
 import type { WorldManifest } from '../../src/data/types';
@@ -57,7 +57,7 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
     const passages = base.passages.filter(r => !isRingTube(r.id));
     const collision = new Collision(terrain, new Bridges(base, terrain), passages.map(r => r.p), passages.map(r => r.w), passages.map(isArcade));
     let targetRoad: { w: number; p: ArrayLike<number> } | undefined;
-    let benesWalk: Polyline | undefined;
+    const benesWalks = new Map<number, Polyline>();
 
     world.onRequiredTileLoaded(t => {
       collision.addTile(t.key, t.infos, t.data.roads, t.roofFaces, t.roofIndex);
@@ -66,8 +66,10 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
       collision.setBanks(t.key, banksOf(t.render?.roads));
       const found = t.data.roads?.find(r => r.id === 200172057);
       if (found) targetRoad = found;
-      const path = t.data.roads?.find(r => r.id === 141493857);
-      if (path) benesWalk = new Polyline(Array.from(path.p));
+      for (const id of [141493852, 141493857]) {
+        const path = t.data.roads?.find(r => r.id === id);
+        if (path) benesWalks.set(id, new Polyline(Array.from(path.p)));
+      }
     });
 
     cutQuays(quays, terrain, collision.bridges);
@@ -107,15 +109,35 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
     //    412/402 nemá klesnout ze 4,17 m na 3,96 m, ani 141493857 nemá ztratit svah 6,50 m.
     expect(collision.groundAt(-415.7, -402.6, 15).y).toBeCloseTo(4.170, 2);
     expect(collision.groundAt(174.67, -819.73, 15).y).toBeCloseTo(6.505, 2);
-    expect(collision.groundAt(-318.19, -704.07, 15).y).toBeCloseTo(11.342, 2);
+    // Dolní odbočka leží u paty nájezdu. Vysoká dlažba zde dřív pokryla celý průchod.
+    expect(collision.groundAt(-318.19, -704.07, 15).y).toBeLessThan(6.5);
 
     // Dolní pěšinou se projde po obou stranách lomu koruny bez převýšení a uváznutí.
+    const benesWalk = benesWalks.get(141493857);
     expect(benesWalk).toBeDefined();
     const path = { id: 141493857, bridge: false, line: benesWalk!, lo: 104.5, hi: benesWalk!.length };
     const avatar = walker(collision);
     for (const dir of [-1, 1]) {
       const falls: number[] = [];
       expect(walk(avatar, path, dir, fall => falls.push(fall.drop)).events).toEqual([]);
+      expect(falls).toEqual([]);
+    }
+
+    // Chodník pod nájezdem má vlastní výšku i na obou okrajích. Dotaz
+    // bez stropu odhalí i dlažbu, po níž se zespoda chodit nedá.
+    const lowerWalk = benesWalks.get(141493852)!;
+    const reach = { id: 141493852, bridge: false, line: lowerWalk,
+      lo: lowerWalk.project(285, -846.7).s, hi: lowerWalk.project(343, -850.4).s };
+    for (let s = reach.lo; s <= reach.hi; s += 0.25) {
+      const [x, z] = lowerWalk.sample(s);
+      for (const offset of [-0.75, 0, 0.75]) {
+        const y = collision.crownAt?.(x, z + offset, Infinity);
+        expect(y, `koruna u chodníku (${x.toFixed(2)}, ${(z + offset).toFixed(2)})`).toBeLessThan(4.85);
+      }
+    }
+    for (const dir of [-1, 1]) {
+      const falls: number[] = [];
+      expect(walk(avatar, reach, dir, fall => falls.push(fall.drop)).events).toEqual([]);
       expect(falls).toEqual([]);
     }
 
@@ -135,6 +157,40 @@ it('koruna zdi u Palackého mostu nepřekrývá way/200172057 a mimo klenby nem�
       avatar.update(0.05, Math.atan2(-430.8 - avatar.pos.x, -680.6 - avatar.pos.z));
       const nearPocket = Math.hypot(avatar.pos.x + 430.8, avatar.pos.z + 680.6) < 0.25;
       if (nearPocket) expect(avatar.pos.y).toBeGreaterThan(15);
+    }
+
+    // Dolní lávka a napojení na chodník jsou průchozí i s načtenými
+    // vozovkami a korunou zdi. Ostění napojení nesmí zakrýt nízkou desku.
+    // Na vyříznutém břehu mezi zdí a lávkou musí být viditelná plocha i pěší opora.
+    emb.group.updateMatrixWorld(true);
+    for (const [x, z] of [[-302.79, -706.87], [-300.06, -707.66], [-297.33, -708.40], [-295.67, -708.71]]) {
+      const ray = new Raycaster(new Vector3(x, 6, z), new Vector3(0, -1, 0));
+      const hit = ray.intersectObject(emb.group, true)[0];
+      expect(hit?.point.y).toBeGreaterThan(1.5);
+      expect(hit?.point.y).toBeLessThan(4.3);
+      expect(collision.quayInfillAt?.(x, z, hit.point.y)).toBeCloseTo(hit.point.y, 4);
+      expect(collision.quayInfillAt?.(x, z, hit.point.y + 2)).toBeUndefined();
+      const street = collision.streetAt(x, z);
+      const support = collision.groundAt(x, z, street.y);
+      expect(street.water).toBe(false);
+      expect(street.y).toBeGreaterThanOrEqual(hit.point.y - 0.0001);
+      expect(street.y - hit.point.y).toBeLessThan(0.3);
+      expect(support.water).toBe(false);
+      expect(support.y).toBeCloseTo(street.y, 4);
+    }
+
+    const dock = base.bridges.find(r => r.id === 141493836)!;
+    const dockLine = new Polyline(Array.from(dock.p));
+    const dockAccess = { id: dock.id, bridge: true, line: dockLine, lo: 30, hi: dockLine.length };
+    for (const dir of [-1, 1]) {
+      // Na vodní straně začínáme na palubě. streetAt tam vybírá hladinu.
+      const dockWalker = walker(collision);
+      let enteredWater = false;
+      dockWalker.onWaterEntry = () => { enteredWater = true; };
+      expect(walk(dockWalker, dockAccess, dir).events).toEqual([]);
+      expect(enteredWater).toBe(false);
+      const [x, z] = dockLine.sample(dir > 0 ? dockAccess.hi : dockAccess.lo);
+      expect(Math.hypot(dockWalker.pos.x - x, dockWalker.pos.z - z)).toBeLessThan(0.25);
     }
   } finally {
     vi.unstubAllGlobals();

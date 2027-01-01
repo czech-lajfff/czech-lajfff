@@ -15,6 +15,8 @@ type TramHint = 'riding' | 'exit' | 'wrong' | 'wrongHere' | 'invalid';
 export class Onboarding {
   private state = initialOnboarding(true);
   private enabled = false;
+  private firstCard = false;
+  private readonly invitations: Array<() => void> = [];
   private startX = 0;
   private startZ = 0;
   private directions = false;
@@ -51,6 +53,14 @@ export class Onboarding {
   get available(): boolean { return this.enabled; }
   get active(): boolean { return this.enabled && currentOnboardingStep(this.state) !== null; }
 
+  /** Jen první karta nové hry, i když ji dočasně zakryje pauza nebo telefon. */
+  get awaitingFirstCard(): boolean { return this.firstCard; }
+
+  afterFirstCard(invite: () => void): void {
+    if (this.firstCard || this.invitations.length) this.invitations.push(invite);
+    else invite();
+  }
+
   get tramTask(): boolean {
     return this.enabled && currentOnboardingStep(this.state) === 'tram' && !this.game.trip.state.done.includes('tram');
   }
@@ -65,6 +75,8 @@ export class Onboarding {
 
   start(save: SaveData | null, enabled: boolean): void {
     this.enabled = enabled;
+    this.firstCard = enabled && save === null;
+    this.invitations.length = 0;
     this.state = save?.onboarding === undefined ? initialOnboarding(save !== null) : sanitizeOnboarding(save.onboarding);
     this.resetFacts();
     if (this.active) this.readNight();
@@ -89,6 +101,9 @@ export class Onboarding {
 
   update(): void {
     if (!this.enabled) return;
+    if (this.invitations.length && !this.firstCard && !this.game.paused && !this.game.input.uiOpen) {
+      for (const invite of this.invitations.splice(0)) invite();
+    }
     this.phoneOpened ||= this.game.phone.open;
     if (!this.active) return;
     if (performance.now() < this.nextUpdate) {
@@ -197,6 +212,7 @@ export class Onboarding {
   private render(tramHint = this.readTramHint()): void {
     this.tramHint = tramHint;
     const step = currentOnboardingStep(this.state);
+    if (step !== 'controls') this.firstCard = false;
     this.card.hidden = !this.enabled || !step || this.covered;
     if (step === 'tram' && tramHint === 'exit') this.card.dataset.exit = 'true';
     else delete this.card.dataset.exit;

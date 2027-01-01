@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import type { FurnKind } from '../furnitureModels';
 import type { SignKind } from '../../roads/signs';
+import { stopPlateIcon, stopPlateShape } from '../../transit/stopProps';
+import { TRANSIT_PAPER } from '../../transit/routePalette';
 import { at, UltraBuilder, type Surface } from './ultraBuilder';
 
 const IRON: Surface = { color: '#1c2420', metal: 0.35, rough: 0.46 }, STEEL: Surface = { color: '#a4a9ac', metal: 0.85, rough: 0.38 };
@@ -401,18 +403,18 @@ function pedSignal(b: UltraBuilder): void {
 
 /** označník zastávky: sloupek, tabule v barvě druhu dopravy, vitrína s jízdním řádem (bez čitelného textu) */
 function stopPole(b: UltraBuilder, color: string, schedule: boolean): void {
-  b.add(new THREE.CylinderGeometry(0.036, 0.036, 2.84, 18), at(0, 1.42, 0), DARKSTEEL);
+  b.add(new THREE.CylinderGeometry(0.036, 0.036, 2.25, 18), at(0, 1.125, 0), DARKSTEEL);
   b.lathe(at(0, 0, 0), [[0.11, 0], [0.11, 0.014], [0.06, 0.02], [0.056, 0.16], [0.037, 0.18]], DARKSTEEL, 20);
-  b.ball(0, 2.84, 0, 0.037, DARKSTEEL, 12, 0.5);
-  plate(b, rounded(0.62, 0.62, 0.05), at(0, 2.5, 0.03), 0.05, WHITE, 0.004);
-  for (const back of [false, true]) {
-    plate(b, rounded(0.58, 0.58, 0.04), at(0, 2.5, back ? -0.029 : 0.036, 0, back ? Math.PI : 0), 0.001, { color, rough: 0.3 }, 0);
-    // jednoduchý piktogram vozu
-    const z = back ? -0.031 : 0.038, r = back ? Math.PI : 0;
-    plate(b, rounded(0.24, 0.3, 0.04), at(0, 2.52, z, 0, r), 0.001, WHITE, 0);
-    plate(b, rounded(0.18, 0.11, 0.015), at(0, 2.57, z * 1.05, 0, r), 0.001, { color, rough: 0.3 }, 0);
-    for (const x of [-0.065, 0.065]) plate(b, disc(0.018), at(x, 2.42, z * 1.05, 0, r), 0.001, { color, rough: 0.3 }, 0);
-    b.box(at(0, 2.345, z), 0.3, 0.016, 0.002, WHITE);
+  const board = new THREE.ExtrudeGeometry(stopPlateShape(0.62, 0.62), { depth: 0.06, bevelEnabled: false });
+  board.translate(0, 0, -0.06);
+  b.add(board, at(0, 2.5, -0.03, 0, Math.PI), { color: TRANSIT_PAPER, rough: 0.45 });
+  for (const z of [-0.031, 0.031]) {
+    const sign = Math.sign(z);
+    b.box(at(-sign * 0.27, 2.5, z), 0.08, 0.62, 0.003, { color, rough: 0.35 });
+    const facing = z < 0 ? Math.PI : 0, face = z + sign * .003;
+    const [body, glass] = stopPlateIcon();
+    b.add(body, at(sign * 0.025, 2.5, face, 0, facing), { color, rough: 0.3 });
+    b.add(glass, at(sign * 0.025, 2.5, face + sign * .002, 0, facing), { color: TRANSIT_PAPER, rough: 0.4 });
   }
   if (!schedule) return;
   // vitrína na místě běžné (vpravo od směru jízdy, 0,55 × 0,9 m)

@@ -1,5 +1,6 @@
 import type { MetroStation, TransitData, TransitVariant } from '../data/types';
 import { metroClosures } from './metroClosures';
+import { holidayMetroEvery } from './holidayService';
 import { isNewYearMetroDay, metroOpen } from './schedule';
 
 type Network = Pick<TransitData, 'routes' | 'metroStations'>;
@@ -18,7 +19,7 @@ const DAY = 86400;
 const WALK = 4 * 60; // odhad přesunu mezi nástupišti, bez čekání na druhý vlak
 export const tripSeconds = (trip: MetroTrip) => trip.wait + trip.walk + trip.ride;
 
-function leg(v: TransitVariant, from: string, to: string, ready: number, extended: boolean) {
+function leg(v: TransitVariant, from: string, to: string, ready: number, extended: boolean, every: number | null) {
   const i = v.stops.findIndex(s => s.name === from), j = v.stops.findIndex(s => s.name === to);
   if (i < 0 || j <= i) return null;
   const offset = v.stops[i].t ?? i * 120;
@@ -32,7 +33,7 @@ function leg(v: TransitVariant, from: string, to: string, ready: number, extende
     const [first, last] = v.span ?? [4.75 * 3600, DAY - v.runSec];
     const limit = extended ? Math.max(last, DAY + 9000 - v.runSec) : last;
     if (earliest > limit || (v.deps?.length && !extended)) return null;
-    const step = v.headwaySec > 0 ? v.headwaySec : 300;
+    const step = every ?? (v.headwaySec > 0 ? v.headwaySec : 300);
     departure = Math.min(limit, first + Math.max(0, Math.ceil((earliest - first) / step)) * step);
     approximate = true;
   }
@@ -42,7 +43,7 @@ function leg(v: TransitVariant, from: string, to: string, ready: number, extende
 /** Vždy jeden provozní den. Zmeškaný přípoj po půlnoci nesmí vést na první ranní vlak. */
 export function metroPlanner(data: Network, seconds: number, date?: Date) {
   const closed = metroClosures(date, seconds);
-  const service = metroOpen(data, seconds, date);
+  const service = metroOpen(data, seconds, date), every = holidayMetroEvery(date, seconds);
   const now = seconds < service.first ? seconds + DAY : seconds;
   const extended = isNewYearMetroDay(date) && seconds < service.first
     || seconds >= service.first && !!date && date.getFullYear() === 2026 && date.getMonth() === 11 && date.getDate() === 31;
@@ -52,7 +53,7 @@ export function metroPlanner(data: Network, seconds: number, date?: Date) {
   function direct(line: string, a: MetroStation, b: MetroStation, ready: number) {
     let best = null;
     for (const route of lines) if (route.short === line) for (const v of route.variants) {
-      const part = leg(v, a.name, b.name, ready, extended);
+      const part = leg(v, a.name, b.name, ready, extended, every);
       if (part && (!best || part.wait + part.ride < best.wait + best.ride)) best = part;
     }
     return best;

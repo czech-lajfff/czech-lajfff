@@ -1,6 +1,6 @@
 // Životní cyklus novoročního ohňostroje bez three.js a zvuku (testy v tests/unit/fireworkRunner.test.ts): kdy efekt
 // vznikne a zanikne, co se děje uvnitř budovy a kdy se ruší už naplánované rány. Volá se každý snímek, i v interiéru.
-import { buildShow, showEnd, showTime, type Shell } from './fireworkShow';
+import { SHOW_PREPARE_SECONDS, buildShow, showEnd, showTime, type Shell } from './fireworkShow';
 
 /** vypínač celého představení; v adrese `?fireworks=0` */
 const FIREWORKS = true;
@@ -43,9 +43,10 @@ export class ShowRunner {
 
   constructor(private readonly deps: ShowDeps) {}
 
-  tick(day: { y: number; m: number; d: number }, seconds: number, outdoors: boolean): void {
+  /** sekundy od půlnoci v okně představení (od přípravy před ním), jinak `null`; připraví program daného roku */
+  private load(day: { y: number; m: number; d: number }, seconds: number): number | null {
     const t = this.enabled ? showTime(day.m, day.d, seconds) : null;
-    if (t === null) { this.cancel(); this.drop(); return; }
+    if (t === null || t < -SHOW_PREPARE_SECONDS) { this.cancel(); this.drop(); return null; }
     const seed = day.m === 1 ? day.y : day.y + 1;
     if (seed !== this.seed) {
       this.cancel(); this.drop();
@@ -56,6 +57,18 @@ export class ShowRunner {
       this.audible = [...this.shells, ...this.city].sort((a, b) => a.burst - b.burst);
       this.end = Math.max(showEnd(this.audible), showEnd(this.extra));
     }
+    return t;
+  }
+
+  /** při načítání: vytvoří efekt, je-li okno představení, ale nic nekreslí ani neozvučí */
+  prepare(day: { y: number; m: number; d: number }, seconds: number): void {
+    const t = this.load(day, seconds);
+    if (t !== null && t <= this.end) this.effect ??= this.deps.create(this.shells, this.city, this.extra);
+  }
+
+  tick(day: { y: number; m: number; d: number }, seconds: number, outdoors: boolean): void {
+    const t = this.load(day, seconds);
+    if (t === null) return;
     // skok času (i návrat na kartu): co čekalo ve frontě, už k obrazu nepatří, a nic se nedohání
     const jumped = this.heard !== null && (t < this.heard || t - this.heard >= 1);
     if (jumped || !outdoors) this.cancel();

@@ -72,8 +72,13 @@ export function legiiFacing(d: Deck, strip: Strip) {
         const stops = [all[i - 1], all[i]];
         const n = stops.map(() => face(side)), line = (o: number, dy: number) => stops.map(s => at(s, side * (d.hw + o), d.height(s) + dy));
         add(pattern(strip(line(0.09, SPANDREL), line(0.22, CONSOLE), n), () => BRIDGE_PATTERN.console, upward), CORNICE);
-        add(strip(line(0.24, CONSOLE), line(0.24, 0.04), n), CORNICE);
-        add(strip(line(0.24, 0.04), line(-0.02, 0.04), stops.map((): Row => [0, 1, 0])), CORNICE, false);
+        // Na východním nájezdu se severní chodník rozšíří přes původní kraj desky.
+        // Konec římsy dosedne pod novou dlažbu a nevystoupí z ní jako pruh.
+        const end = side === 1 && i === all.length - 1 ? -0.075 : 0.04;
+        const lip = (o: number) => [at(stops[0], side * (d.hw + o), d.height(stops[0]) + 0.04),
+          at(stops[1], side * (d.hw + o), d.height(stops[1]) + end)];
+        add(strip(line(0.24, CONSOLE), lip(0.24), n), CORNICE);
+        add(strip(lip(0.24), lip(-0.02), stops.map((): Row => [0, 1, 0])), CORNICE, false);
       }
     },
     /** Arkýř nad říčním pilířem na vnější straně parapetu. Parapet za ním zůstává, vstoupit se do něj nedá. */

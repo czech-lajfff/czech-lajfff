@@ -108,6 +108,34 @@ try {
   await tap('#pause [data-act="resume"]');
   await expectPaint('pause resume', 'foot');
 
+  await page.setViewportSize({ width: 320, height: 568 });
+  await touch('phone');
+  await tap('#phone [data-a="trip"]');
+  await tap('#phone [data-a="home"]');
+  const phoneBody = page.locator('#phone .phone-body');
+  const mapButton = page.locator('#phone button[data-a="map"]');
+  for (const offset of [0, 120]) {
+    const before = await phoneBody.evaluate((el, y) => {
+      el.scrollTop = y;
+      return el.scrollTop;
+    }, offset);
+    assert.equal(before, offset);
+    const box = await mapButton.boundingBox();
+    assert.ok(box);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await wait(() => window.game.maps.bigOpen && window.game.phone.isSuspended);
+    await tap('#bigmap [data-map="close"]');
+    await wait(() => window.game.phone.open && !window.game.maps.bigOpen);
+    const after = await phoneBody.evaluate(el => el.scrollTop);
+    const focused = await mapButton.evaluate(el => document.activeElement === el);
+    console.log(`320 × 568 ${lang}: mapa, posun ${before} → ${after}, fokus ${focused}`);
+    await shot(`320x568-mapa-navrat-${offset}`);
+    assert.equal(after, before);
+    assert.equal(focused, true);
+  }
+  await touch('close');
+  await wait(() => !window.game.phone.open);
+
   for (const [width, height] of [[844, 390], [568, 320], [320, 240], [390, 844]]) {
     await page.setViewportSize({ width, height });
     // Připrav jen předchozí krok a prázdnou peněženku jízdenek. Samotný nákup i odměna proběhnou běžnou cestou.

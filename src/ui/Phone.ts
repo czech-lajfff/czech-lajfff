@@ -47,7 +47,7 @@ export class Phone {
   /** Prvek, na kterém byl fokus při otevření telefonu (mimo telefon samotný). */
   private opener: HTMLElement | null = null;
   /** Dočasně pozastavený telefon pod jiným oknem; nese fokus a jazyk obrazovky pro přesný návrat. */
-  private suspended: { focus: HTMLElement | null; id: string; a: string | null; v: string | null; focusKey?: string; lang: string; appChanged?: boolean } | null = null;
+  private suspended: { focus: HTMLElement | null; id: string; a: string | null; v: string | null; focusKey?: string; lang: string; appChanged?: boolean; scrollTop?: number } | null = null;
   /** další aplikace (atrakce a eventy); tlačítka v jejich HTML používají data-a / data-v */
   readonly extraApps: PhoneApp[] = [];
   private usage = new PhoneUsage(safeStorage());
@@ -96,10 +96,10 @@ export class Phone {
   }
 
   /** Dočasně skryje telefon pod jiné okno; zachová obrazovku, stav aplikace, fokus i původní opener. */
-  suspend(): boolean {
+  suspend(preferredFocus?: HTMLElement): boolean {
     if (!this.open || this.suspended) return false;
     const active = document.activeElement;
-    const focus = active instanceof HTMLElement && this.el.contains(active) ? active : null;
+    const focus = preferredFocus ?? (active instanceof HTMLElement && this.el.contains(active) ? active : null);
     this.suspended = {
       focus,
       id: focus?.id ?? '',
@@ -107,6 +107,7 @@ export class Phone {
       v: focus?.dataset.v ?? null,
       focusKey: focus?.dataset.focus,
       lang: getLanguage(),
+      scrollTop: preferredFocus ? this.el.querySelector('.phone-body')?.scrollTop : undefined,
     };
     this.open = false;
     this.el.classList.add('hidden');
@@ -124,6 +125,7 @@ export class Phone {
     this.el.classList.remove('hidden');
     if (state.lang !== getLanguage() || state.appChanged) this.refresh();
     this.restoreSuspendedFocus(state);
+    if (state.scrollTop !== undefined) this.el.querySelector('.phone-body')!.scrollTop = state.scrollTop;
     this.onToggle?.();
     return true;
   }
@@ -152,7 +154,7 @@ export class Phone {
     if (!match && state.a !== null) {
       match = candidates.find((el) => (el.dataset.a ?? null) === state.a && (el.dataset.v ?? null) === state.v) ?? null;
     }
-    if (match && match.getClientRects().length > 0) match.focus({ preventScroll: state.appChanged });
+    if (match && match.getClientRects().length > 0) match.focus({ preventScroll: state.scrollTop !== undefined || state.appChanged });
     else if (state.appChanged) panelControls(this.el)[0]?.focus({ preventScroll: true });
     else focusFirst(this.el);
   }
@@ -401,7 +403,8 @@ export class Phone {
       case 'ride': { const lm = LANDMARKS.find((l) => l.id === v); if (lm) { this.toggle(false); this.taxi.ride(lm); } return; }
       case 'drone': this.toggle(false); return this.actions.drone();
       case 'map': {
-        const suspended = this.suspend();
+        const mapButton = this.el.querySelector<HTMLElement>('button[data-a=map]') ?? undefined;
+        const suspended = this.suspend(mapButton);
         this.actions.map(suspended ? () => { this.resume(); } : undefined);
         return;
       }
@@ -441,7 +444,7 @@ export class Phone {
       case 'save': this.actions.save(); return;
       case 'sound': this.actions.sound(); this.home(); this.el.querySelector<HTMLElement>('[data-a="sound"]')?.focus(); return;
       case 'credits':
-        return this.render(t('phone.credits.title'), `<div class="phone-text">${t('phone.credits.body')}${this.transientSession ? '' : `<br><br><button class="secondary" data-a="reset">${t('phone.credits.reset')}</button>`}</div>`);
+        return this.render(t('phone.credits.title'), `<div class="phone-text">${t('phone.credits.body', { authors: t('credits.authors') })}${this.transientSession ? '' : `<br><br><button class="secondary" data-a="reset">${t('phone.credits.reset')}</button>`}</div>`);
       // Mazání se ptá na vlastní obrazovce (ne přes confirm), aby šlo odpovědět i gamepadem; fokus má „nechat“.
       case 'reset':
         this.render(t('phone.credits.reset'), `<p>${t('phone.reset.confirm')}</p><div class="row phone-confirm"><button data-a="credits">${t('phone.reset.keep')}</button><button class="danger" data-a="resetYes">${t('phone.reset.yes')}</button></div>`);

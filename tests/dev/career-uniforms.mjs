@@ -58,7 +58,7 @@ try {
   check(!rankTwo.summerDisabled && rankTwo.winterDisabled, 'rank II unlocks the warm-weather outfit only');
   await page.click('[data-uniform="tram-summer"]');
   const summer = await ev(() => window.game.player.look);
-  check(summer.uniform === 'tram-summer' && summer.top === 0x8db6ce && summer.bottom === 0x182b48,
+  check(summer.uniform === 'tram-summer' && summer.top === 0xc4c7c5 && summer.bottom === 0x33363a,
     'warm-weather outfit changes the top and trousers');
   await page.click('[data-tab="body"]');
   await page.click('[data-k="body"][data-v="woman"]');
@@ -74,8 +74,8 @@ try {
   check(rankThree.completed === 15 && !rankThree.summerDisabled && !rankThree.winterDisabled, 'rank III unlocks the winter outfit');
   await page.click('[data-uniform="tram-winter"]');
   const winter = await ev(() => window.game.player.look);
-  check(winter.uniform === 'tram-winter' && winter.cut === 'coat' && winter.sleeves === 'long',
-    'winter outfit includes a long coat');
+  check(winter.uniform === 'tram-winter' && winter.cut === 'jacket' && winter.sleeves === 'long',
+    'winter outfit includes a jacket with long sleeves');
   await shot('uniform-rank-III-winter');
   await ev(() => { const g = window.game; g.setSettings({ ...g.settings, language: 'en' }); });
   check(await ev(() => document.querySelector('.look-uniforms h3').textContent) === 'Uniforms', 'uniform controls are localised in English');

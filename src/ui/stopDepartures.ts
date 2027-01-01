@@ -1,13 +1,23 @@
+import type { TransitMode } from '../data/types';
+import { routeColors } from '../transit/routePalette';
+import { escapeHtml } from './phoneHome';
 import { getLanguage, t } from '../i18n';
 import type { Line, Transit } from '../transit/Transit';
 import { stopShut } from '../transit/openService';
-import { isChristmasEveNight, isNightRoute, nextDepartures, nightTramDepartures, stopCall, waitFor, type StopCall } from '../transit/schedule';
+import { holidayNightEvery } from '../transit/holidayService';
+import { isNightRoute, nextDepartures, nightTramDepartures, stopCall, waitFor, type StopCall } from '../transit/schedule';
 import { arrivalSeconds } from '../transit/transitMotion';
 
 type Stop = Transit['stops'][number];
 type Traffic = Pick<Transit, 'date' | 'cars' | 'closure' | 'lineActive'>;
 
 type Row = { wait: number; line: string; direction: string };
+
+/** Linka je čitelná i bez znalosti barvy, v tabulce zabírá šířku samotného označení. */
+export function departureBadge(mode: TransitMode, line: string): string {
+  const { color, text } = routeColors(mode, line);
+  return `<b class="departure-line" style="--line-color:${color};--line-text:${text}">${escapeHtml(line)}</b>`;
+}
 
 function* arrivals(line: Line, i: number, cars: Traffic['cars']): Iterable<number> {
   for (const car of cars) {
@@ -46,7 +56,7 @@ export function stopDepartureWait(line: Line, i: number, traffic: Traffic, secon
 
 /** Jméno noční zastávky, na jejíž tabuli lze z běžných odjezdů označníku `st` přejít; jinak null. */
 export function linkedNight(st: Stop, traffic: Traffic, seconds: number, nightStops: readonly { name: string }[]): string | null {
-  if (seconds < 23 * 3600 && seconds >= 5 * 3600 || isChristmasEveNight(traffic.date, seconds)) return null;
+  if (seconds < 23 * 3600 && seconds >= 5 * 3600 || holidayNightEvery(traffic.date, seconds) !== null) return null;
   if (!nightStops.some(n => n.name === st.name)) return null;
   return st.calls.some(({ line, i }) =>
     !isNightRoute(line.route) && i < line.variant.stops.length - 1 &&

@@ -2,6 +2,7 @@
 // Čistá logika; stejný výpočet používá dopočet za nepřítomnost i sledování naživo.
 import { pragueClock } from '../core/GameTime';
 import type { TransitData, TransitMode, TransitStop, TransitVariant } from '../data/types';
+import { holidayMetroDepartures, holidayNightBuses } from '../transit/holidayService';
 import { inSeason, isNightRoute, nightBusActive, nightTramDepartures, routeSeason, serviceSpan } from '../transit/schedule';
 
 export interface Spot { x: number; z: number }
@@ -86,8 +87,14 @@ export class TransitNet {
     for (const back of [1, 0]) {
       const from = seconds + back * DAY, date = localDate(day - back);
       if (!inSeason(routeSeason(line.route, date.getFullYear()), date)) continue;
-      const base = departures(line.variant, serviceSpan(line.route, line.variant, localDate(day), seconds));
-      const deps = line.night && line.route.mode === 'tram' ? nightTramDepartures(base, localDate(day), seconds) : base;
+      // sváteční noc tramvají se řídí okamžikem dotazu, meze denních linek dnem, kterému spoj patří
+      const nightTram = line.night && line.route.mode === 'tram';
+      const base = departures(line.variant, serviceSpan(line.route, line.variant, nightTram ? localDate(day) : date, nightTram ? seconds : DAY / 2));
+      // o sváteční noci jezdí noční autobusy v intervalu po celou noc, ne jen v odjezdech z jízdního řádu
+      const holidayBus = line.night && line.route.mode === 'bus' && holidayNightBuses(localDate(day), seconds);
+      const deps = nightTram ? nightTramDepartures(base, localDate(day), seconds)
+        : holidayBus ? departures({ headwaySec: line.variant.headwaySec }, [holidayBus.first, holidayBus.last])
+        : line.route.mode === 'metro' ? holidayMetroDepartures(base, date, line.variant.runSec) : base;
       for (const d of deps) {
         const at = d + offset;
         if (at < from || at - from >= best) continue;

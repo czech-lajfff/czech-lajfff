@@ -54,7 +54,8 @@ watchErrors();
 /** odkaz ?benchmark=1: po načtení se rovnou spustí průlet */
 document.dispatchEvent(new Event('simulation-entry-started'));
 
-const benchmark = new URLSearchParams(location.search).has('benchmark');
+const params = new URLSearchParams(location.search);
+const benchmark = params.has('benchmark');
 installKeyboardNavigation();
 const fill = document.getElementById('loading-fill') as HTMLDivElement;
 const text = document.getElementById('loading-text')!;
@@ -192,7 +193,7 @@ async function boot() {
       ensureStartLanguage(getLanguage()),
     ]);
     // doplňky: OSM k MHD, přívozy a parkové cesty bez osvětlení (bez nich by lampy stály i podél nich)
-    const [[terrainBuf, rawBaseBuf, transitBase, river, { Game, SPAWN, startHeading, startPitch }, modules, { loadHlavkuvIpr }], [transitOsm, transitFerries, unlit]] =
+    const [[terrainBuf, rawBaseBuf, transitBase, river, { Game, SPAWN, libraryPlace, startHeading, startPitch }, modules, { loadHlavkuvIpr }], [transitOsm, transitFerries, unlit]] =
       await Promise.all([required,
         startSupplements([`${data}transit-osm.json`, `${data}transit-ferries.json`, `${data}unlit-paths.json`], required)]);
     await ensureStartLanguage(getLanguage());
@@ -222,7 +223,8 @@ async function boot() {
     window.game = game;
     gameRef = game;
     // Prototyp společné procházky (#1226): bez ?spolu= se nic z něj nestáhne. Musí být hotový před startem, protože vypíná ukládání.
-    if (new URLSearchParams(location.search).has('spolu')) (await import('./multiplayer/client')).walkTogether(game);
+    const together = params.has('spolu');
+    if (together) (await import('./multiplayer/client')).walkTogether(game);
     game.onReturnToTitle = url => {
       game.setPaused(false);
       document.getElementById('hud')?.classList.add('hidden');
@@ -244,7 +246,16 @@ async function boot() {
         save = { ...save, pos: toLocal(SPAWN.lat, SPAWN.lon), heading: SPAWN.heading, height: undefined };
       }
     }
-    const [sx, sz] = save ? save.pos : toLocal(SPAWN.lat, SPAWN.lon);
+    const linkedPlace = !benchmark && !heroTrial && !together && (!launch || launch.id === 'real-life') && params.has('place')
+      ? libraryPlace(params) : undefined;
+    const clearPlace = linkedPlace ? () => {
+      const address = new URL(location.href);
+      address.searchParams.delete('place');
+      history.replaceState(history.state, '', address);
+    } : undefined;
+    const linkedSlot = linkedPlace ? checkSlot() : null;
+    let linkedStart = !save && !linkedSlot?.problem && linkedSlot?.raw === null && linkedSlot.courier === null ? linkedPlace : undefined;
+    const [sx, sz] = save?.pos ?? (linkedStart ? [linkedStart.x, linkedStart.z] : toLocal(SPAWN.lat, SPAWN.lon));
     const normalEntry = titleEntry(location.search, navigator.webdriver);
     const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
     const mode = sessionMode(location.search);
@@ -252,6 +263,18 @@ async function boot() {
     const restoring = game.touch && save && peekMobileReturn(checkSlot(), mode, discarded);
     const panorama = !restoring && normalEntry === 'title';
     await game.preload(sx, sz, (p, msg) => setP(0.1 + 0.9 * p, msg), panorama);
+    if (linkedStart) {
+      const { x, z } = linkedStart;
+      const tiles = game.world.measurementStatus(x, z, 2);
+      const ground = game.collision.groundAt(x, z);
+      if (!tiles.tiles.length || tiles.missing.length || tiles.placeholders.length || ground.water || ground.bridge ||
+          game.collision.soffitAt(x, z, ground.y) !== undefined || game.collision.inside(x, z, ground.y + 0.5) ||
+          game.collision.resolve(x, z, 0.35, ground.y, 1.8).hit) {
+        linkedStart = undefined;
+        const [x0, z0] = toLocal(SPAWN.lat, SPAWN.lon);
+        await game.preload(x0, z0, (p, msg) => setP(0.1 + 0.9 * p, msg), panorama);
+      }
+    }
     game.loadStats.bootMs = performance.now() - t0;
     // na úvodní obrazovce už linka stojí; kdo klepne hned, má přednost a stahuje se až po prvních krocích
     setTimeout(() => { if (!game.started) ultraMode.release(); }, 3000);
@@ -321,7 +344,7 @@ async function boot() {
         await go(null);
       };
     }
-    const go = (s: typeof save) => finishStart(game, async () => {
+    const go = (s: typeof save, fromLink = false) => finishStart(game, async () => {
       if (heroTrial) {
         titleScreen?.close();
         game.start(null);
@@ -329,7 +352,8 @@ async function boot() {
         return;
       }
       if (problem) playUnsaved(problem);
-      else if (checkSlot().problem) { location.reload(); return; }
+      const latestSlot = problem ? null : checkSlot();
+      if (latestSlot?.problem) { clearPlace?.(); location.reload(); return; }
       if (entry === 'direct' && !problem && !titleScreen
         && titleFlightAllowed(game.settings.quality, matchMedia('(prefers-reduced-motion: reduce)').matches)) {
         titleScreen = showTitle(game, sessionMode(location.search));
@@ -337,12 +361,19 @@ async function boot() {
       }
       btn.disabled = true;
       if (entry !== 'direct') releaseWeather();
-      const [x, z] = s ? s.pos : toLocal(SPAWN.lat, SPAWN.lon);
-      if (!problem && titleScreen) await titleScreen.flyToPlayer({ x, z, heading: s?.heading ?? startHeading(innerWidth, innerHeight), height: s?.height, pitch: s ? undefined : startPitch(innerWidth, innerHeight) });
+      const start = fromLink && latestSlot?.raw === null && latestSlot.courier === null ? linkedStart : undefined;
+      const [x, z] = s?.pos ?? (start ? [start.x, start.z] : toLocal(SPAWN.lat, SPAWN.lon));
+      if (linkedStart && !start) await game.preload(x, z, (p, msg) => setP(0.1 + 0.9 * p, msg));
+      if (!problem && titleScreen) await titleScreen.flyToPlayer({ x, z, heading: s?.heading ?? start?.heading ?? startHeading(innerWidth, innerHeight),
+        height: s?.height, pitch: s ? undefined : start?.pitch ?? startPitch(innerWidth, innerHeight) });
       titleScreen?.close();
       titleScreen = undefined;
+      // Jiná karta může zapsat postup i během průletu od úvodní nabídky.
+      if (fromLink && linkedPlace && !problem && checkSlot().problem) { clearPlace?.(); location.reload(); return; }
       if (s && regionUnavailable) game.hud.notify(t('air.resumeFailed'), 'bad');
-      game.start(s);
+      game.start(s, start);
+      if (linkedPlace && fromLink && s && !problem) game.offerLibraryPlace(linkedPlace);
+      clearPlace?.();
       if (entry === 'direct') releaseWeather();
       if (!game.touch && entry !== 'direct') game.input.lock();
     }, document.getElementById('loading')!, error => {
@@ -351,7 +382,7 @@ async function boot() {
     });
     if ((entry === 'direct' || flight) && !problem) {
       game.recovery?.defer();
-      await go(save);
+      await go(save, true);
       if (flight) try { await game.runFlight(); } finally { dropChoice(); }
       return;
     }
@@ -359,7 +390,7 @@ async function boot() {
     if (flight) { game.askQuality = false; dropChoice(); }
     if (entry === 'title') titleScreen = showTitle(game, sessionMode(location.search));
     if (game.recovery && !problem && !heroTrial) showMobileRecovery(btn, game.recovery.lower, game.recovery.keep);
-    btn.onclick = () => { void go(save); };
+    btn.onclick = () => { void go(save, true); };
     if (document.activeElement === document.body && !game.paused) btn.focus();
   } catch (e) {
     gameRef?.abortStart();

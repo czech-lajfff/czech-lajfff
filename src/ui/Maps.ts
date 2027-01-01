@@ -1,3 +1,4 @@
+import { routeColors } from '../transit/routePalette';
 import { miniMeters } from '../settings/miniZoom';
 import { entranceWaypoint } from '../missions/entranceAccess';
 import { MapServices } from './mapServices';
@@ -556,6 +557,7 @@ export class Maps {
       if (!v) continue;
       const style = palette ? transitStyle(palette, r.mode, r.short) : null;
       const metro = r.mode === 'metro';
+      const display = routeColors(r.mode, r.short, this.theme);
       // zblízka stačí koleje v kresbě, z dálky by tramvaje překryly ulice
       if (!metro && !style && (s > 1.2 || (r.mode !== 'rail' && view.zoom < 2.5))) continue;
       const width = metro ? 4.5 : style || r.mode === 'rail' ? 2 : 1.4;
@@ -563,10 +565,10 @@ export class Maps {
       g.beginPath();
       for (let i = 0; i < v.shape.length; i += 2) { const [sx, sz] = toS(v.shape[i], v.shape[i + 1]); i ? g.lineTo(sx, sz) : g.moveTo(sx, sz); }
       if (style || metro) {
-        g.globalAlpha = 1; g.strokeStyle = style ? ink : MAP_COLORS[this.theme].halo; g.lineWidth = width + 2;
+        g.globalAlpha = 1; g.strokeStyle = style ? ink : display.outline ?? MAP_COLORS[this.theme].halo; g.lineWidth = width + 2;
         g.stroke();
       }
-      g.strokeStyle = style?.color ?? r.color;
+      g.strokeStyle = style?.color ?? display.color;
       g.lineWidth = width; g.globalAlpha = style || metro ? 1 : .55;
       g.stroke();
     }

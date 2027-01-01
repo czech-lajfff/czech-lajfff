@@ -76,7 +76,7 @@ const tableProviders = () => {
 };
 
 const html = read('index.html');
-const mapKeys = [...html.matchAll(/data-i18n="(map\.attribution\w*)"/g)]
+const mapKeys = [...html.matchAll(/data-i18n(?:-html)?="(map\.attribution\w*)"/g)]
   .map(([, key]) => key as keyof typeof cs)
   .filter(key => key !== 'map.attributionFull');
 
@@ -143,5 +143,13 @@ describe('#1222 zdroje LICENSE-DATA.md proti titulkům ve hře a atribuci mapě'
       cs: { missing: [], extra: [] },
       en: { missing: [], extra: [] },
     });
+    for (const [lang, attribution] of [
+      ['cs', '© přispěvatelé OpenStreetMap, ODbL'],
+      ['en', '© OpenStreetMap contributors, ODbL'],
+    ] as const) {
+      const terrain = surfaceText(surface, lang).match(/terrain\.bin[^\n]*?\)/)?.[0];
+      expect(terrain, lang).toMatch(/href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/"[^>]*>ODbL 1\.0<\/a>/);
+      expect(terrain, lang).toMatch(new RegExp(`href="https://www\\.openstreetmap\\.org/copyright"[^>]*>${attribution}</a>`));
+    }
   });
 });

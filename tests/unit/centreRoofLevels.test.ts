@@ -21,6 +21,16 @@ it.each([
   [31542988, 0, 2, 243.23, 236.69, 5],
   [489860976, -1, 1, 225.13, 214.12, 4],
   [173673083, 0, 0, 219.82, 214.05, 5],
+  [530531763, -1, 1, 225.75, 216.40, 5],
+  [28787243, -1, 1, 216.76, 210.50, 0],
+  [28787245, -1, 1, 220.80, 216.64, 0],
+  [491284270, -1, -1, 224.70, 216.54, 4],
+  [491284267, -1, -1, 222.25, 216.54, 4],
+  [491284268, -1, -1, 224.32, 216.54, 4],
+  [491284269, -1, -1, 224.54, 216.54, 4],
+  [28787776, -1, 2, 224.56, 219.32, 0],
+  [28787777, -1, 2, 224.88, 219.31, 6],
+  [28787778, -1, 2, 224.44, 219.17, 0],
 ])('dům %i používá zaměřenou korunu a doložené řady průčelí', (id, tx, tz, ridge, eave, rows) => {
   const tile = decodeTile(unpackWorldSync(readFileSync(`public/data/world/t_${tx}_${tz}.bin`)));
   const rec = tile.buildings.find(b => b.id === id)!;
@@ -39,14 +49,16 @@ it.each([
   expect(top + terrain.waterLevelAsl - facadeRoofHeight(rec)).toBeCloseTo(eave, 1);
   expect(topOf(buildWalkableRoofSupport(info)!)).toBeCloseTo(ridge, 1);
 
-  const wallTop = rows * FLOOR_H;
-  let topRow = false;
-  for (let i = 0; i < geo.extra.length; i += 4) {
-    const [, v, run, pack] = geo.extra.subarray(i, i + 4);
-    if (run < BAY_W || Math.abs(v - wallTop) > 0.001 || pack <= 0) continue;
-    if (floorCount(pack % STYLE_FLAG) === rows - 1) topRow = true;
+  if (rows > 0) {
+    const wallTop = rows * FLOOR_H;
+    let topRow = false;
+    for (let i = 0; i < geo.extra.length; i += 4) {
+      const [, v, run, pack] = geo.extra.subarray(i, i + 4);
+      if (run < BAY_W || Math.abs(v - wallTop) > 0.001 || pack <= 0) continue;
+      if (floorCount(pack % STYLE_FLAG) === rows - 1) topRow = true;
+    }
+    expect(topRow).toBe(true);
   }
-  expect(topRow).toBe(true);
 
   const b = lod.tiles.find(t => t.tx === tx && t.tz === tz)!.buildings.find(b => b.id === id)!;
   raise([b], terrain, heights);

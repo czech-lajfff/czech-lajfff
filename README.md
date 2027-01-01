@@ -71,10 +71,11 @@ Plans may change.
 - **Code only:** [MIT](LICENSE). The MIT licence does **not** cover the data or third-party content; each source keeps its own licence.
 - **Map:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The databases derived from it are in [public/data](public/data) under the same licence.
 - **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted:** PID timetables © ROPID, terrain and gardens © ČÚZK, 3D buildings and building heights (data base © IPR Praha, “datový podklad © IPR Praha”), land cover © ESA WorldCover 2021 (contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium), weather by [Open-Meteo](https://open-meteo.com/).
+- The `terrain.bin` file is also available in full under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright)).
 - **Surrounding terrain:** Copernicus GLO-30 DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
 - **Everything else:** [data sources](public/data/LICENSE-DATA.md) and [third-party software](public/THIRD_PARTY_LICENSES.md).
 
-This is an independent project. It is not an official project of the City of Prague, PID, DPP or any vehicle manufacturer, and is not affiliated with them or any other institution.
+This is an independent project. It is not an official project of the City of Prague, PID, DPP, IPR Praha, Škoda Group or any other vehicle manufacturer, and is not affiliated with them or any other institution.
 
 **Rights holders:** if you hold rights to something in this project and object to its use, tell us and we will change or remove it. Open an [issue](https://github.com/czech-lajfff/czech-lajfff/issues) or, to keep it private, use *Security → Report a vulnerability*.
 

@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { RepaintTexture } from '../../render/repaintTexture';
 import { mulberry } from '../../city/ultra/ultraBuilder';
+import { TRANSIT_INK } from '../routePalette';
+import { paintStationName, paintStationPanel, paintStationText } from '../stationSignArt';
 import type { HallLook, HallType } from '../metroHalls';
 import { type HallSpec, hallSpec, MAX_FOLK, stationMaterial } from './stationMaterial';
 import { buildSigns, buildStation, waitingSpots } from './stationShell';
@@ -17,29 +19,18 @@ const REPLACED = ['metro-station-roof', 'metro-station-platform', 'metro-platfor
 
 function paintSigns(cv: HTMLCanvasElement, l: StationLabel): void {
   cv.width = 2048; cv.height = 1024;
-  const g = cv.getContext('2d')!, font = (px: number, w = 600) => { g.font = `${w} ${px}px system-ui, sans-serif`; };
-  g.textBaseline = 'middle';
-  // název: 2048 × 512, na stěně 3,2 × 0,53 m, proto je písmo vodorovně zúžené zpět měřítkem
-  g.save(); g.scale(1, 512 / (2048 * 0.53 / 3.2));
-  const h = 2048 * 0.53 / 3.2;
-  // světlé písmo na tmavé tabuli: tenké tahy z dálky a zešikma nezaniknou ve světlém podkladu
-  g.fillStyle = '#101214'; g.fillRect(0, 0, 2048, h);
-  g.fillStyle = l.color; g.fillRect(0, h - 40, 2048, 40);
-  g.fillStyle = '#ffffff'; g.textAlign = 'center';
-  let px = 236; font(px, 700); const w = g.measureText(l.name).width; if (w > 1880) font(px = Math.floor(px * 1880 / w), 700);
-  g.fillText(l.name, 1024, (h - 40) / 2);
-  g.restore();
-  // výstup
-  g.fillStyle = '#17191b'; g.fillRect(0, 512, 1024, 256);
-  g.fillStyle = '#f4f1ea'; g.textAlign = 'left'; font(120); g.fillText(l.exit, 230, 646);
-  g.strokeStyle = '#f4f1ea'; g.lineWidth = 18; g.lineJoin = 'round';
-  g.beginPath(); g.moveTo(130, 716); g.lineTo(130, 580); g.moveTo(76, 632); g.lineTo(130, 576); g.lineTo(184, 632); g.stroke();
-  // linka a název
-  g.fillStyle = '#17191b'; g.fillRect(1024, 512, 1024, 256);
-  g.fillStyle = l.color; g.beginPath(); g.arc(1154, 640, 84, 0, Math.PI * 2); g.fill();
-  g.fillStyle = l.line === 'B' ? '#1c1d1f' : '#ffffff'; g.textAlign = 'center'; font(120, 700); g.fillText(l.line, 1154, 648);
-  g.fillStyle = '#f4f1ea'; g.textAlign = 'left'; px = 92; font(px); const lw = g.measureText(l.name).width; if (lw > 730) font(Math.floor(px * 730 / lw));
-  g.fillText(l.name, 1270, 644);
+  const g = cv.getContext('2d')!;
+  paintStationName(g, l.name, l.color, 2048, 512);
+  // Výstup má vlastní levý textový sloupec, šipka je vpravo u kraje.
+  paintStationPanel(g, l.color, 0, 512, 1024, 256, 57, 38);
+  paintStationText(g, l.exit, 100, 643, 126, 680);
+  g.strokeStyle = TRANSIT_INK; g.lineWidth = 16; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(876, 710); g.lineTo(876, 585);
+  g.moveTo(830, 632); g.lineTo(876, 583); g.lineTo(922, 632); g.stroke();
+  // Písmeno a název na společné světlé ploše.
+  paintStationPanel(g, l.color, 1024, 512, 1024, 256, 57, 38);
+  paintStationText(g, l.line, 1114, 640, 122, 114);
+  paintStationText(g, l.name, 1260, 640, 103, 712);
   // hodiny
   g.fillStyle = '#17191b'; g.fillRect(0, 768, 2048, 256);
   g.save(); g.scale(2, 1);
@@ -88,7 +79,7 @@ export class StationKit {
     root.position.z = z; root.rotation.y = end ? Math.PI : 0;
     const hall = new THREE.Mesh(shell, material);
     hall.name = 'ultra-station:hall';
-    const map = drawSigns(label), paint = new THREE.MeshBasicMaterial({ map, color: new THREE.Color(0.8, 0.8, 0.8) }), signs = new THREE.Mesh(boards, paint);
+    const map = drawSigns(label), paint = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, color: new THREE.Color(0.8, 0.8, 0.8) }), signs = new THREE.Mesh(boards, paint);
     signs.name = 'ultra-station:signs';
     root.add(hall, signs);
     scene.add(root);
