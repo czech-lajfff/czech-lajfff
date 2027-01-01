@@ -1,10 +1,13 @@
 import type { Game } from '../core/Game';
-import { onLanguageChange, t } from '../i18n';
+import { onLanguageChange } from '../i18n';
+import { helpContent, rememberHelp } from './helpContent';
 import { helpKeys } from './keyLabels';
 
-export function bindTitleHelp(help: Pick<HTMLElement, 'innerHTML'>, game: Pick<Game, 'settings' | 'settingsChanged'>) {
+export function bindTitleHelp(help: Pick<HTMLElement, 'innerHTML' | 'querySelectorAll'>, game: Pick<Game, 'settings' | 'settingsChanged' | 'touch'>) {
   const render = () => {
-    help.innerHTML = t('phone.help.body', helpKeys(game.settings.bindings));
+    const restore = rememberHelp(help);
+    help.innerHTML = helpContent(helpKeys(game.settings.bindings), !!game.touch);
+    restore();
   };
   render();
   // Slovník může dorazit až po změně nastavení.

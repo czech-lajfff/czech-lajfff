@@ -17,7 +17,7 @@ import { NIGHT_HUB, firstCall, fmtTime, isNightRoute, lineRunning, routeStatus, 
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
-import { dryCars, RIDE_SEAT, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
+import { dryCars, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, riderSpot, type RideKind } from './rideCabin';
 import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, articulatedTramLods, tramForTrip, trolleybusGeometry, trolleyBoomGeometry, trolleyBoomMatrix, TROLLEY_BOOM, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
 import type { BeamSource } from '../vehicles/beams';
 import { bodyLamps, heldCone, lampBeam, type LampSpots } from './transitLamps';
@@ -2518,9 +2518,10 @@ export class Transit {
     const body = this.prepareRideBody(kind, batch);
     if (!node.userData.rideCabin) {
       const s = rideSpec(kind), seats = rideSeats(s);
+      // místa se spočítají jednou, rozmístění cestujících běží každý snímek
+      const sitting = seats.map((p) => riderSpot(s, p, false)), upright = seats.map((p) => riderSpot(s, p, true));
       const place: RideCabin = (index, seed, standing, out) => {
-        const { x, z } = seats[(index * 7 + seed) % seats.length];
-        const px = standing ? Math.sign(x) * 0.22 : x, pz = z + (standing ? 0.4 : RIDE_SEAT.ahead);
+        const { x: px, z: pz } = (standing ? upright : sitting)[(index * 7 + seed) % seats.length];
         const road = node.userData.roadSeat as RoadSeat | undefined;
         if (road?.artic && pz < ARTIC_JOINT) {
           const rear = road.sections[1];

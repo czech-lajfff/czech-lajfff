@@ -87,6 +87,20 @@ export function seatRoad(seat: RoadSeat, x: number, y: number, z: number, headin
   return seat;
 }
 
+/**
+ * Cestující v zadním článku ohnutého autobusu: místo `x`, `y` nad vozovkou a `z` ze středu vozu přenese do `out`
+ * a vrátí směr článku; null = vůz se neohýbá nebo je místo v předním článku.
+ */
+export function rearRider(seat: RoadSeat | undefined, x: number, y: number, z: number, out: { x: number; y: number; z: number }): number | null {
+  if (!seat?.artic || seat.rigid || z >= ARTIC_JOINT) return null;
+  const rear = seat.sections[1];
+  sectionPoint(rear, z - ARTIC_REAR_MID, out);
+  out.x += Math.cos(rear.h) * x;
+  out.z -= Math.sin(rear.h) * x;
+  out.y += y;
+  return rear.h;
+}
+
 /** u meze 60 m sklon i výšku plynule vrátí na vodorovný střed, aby vůz neskočil */
 export function fadeRoadSeat(seat: RoadSeat, fade: number, x: number, y: number, z: number, heading: number): void {
   if (fade >= 1) return;

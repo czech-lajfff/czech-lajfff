@@ -440,7 +440,14 @@ body.touch #loading.title-ready :is(.title-controls > button, #title-planned-but
   margin: 0;
   font-size: clamp(1.3rem, 2.4vw, 2.4rem);
 }
-.title-ready .title-description { margin: .25rem 0 0; max-width: 38rem; }
+.title-ready .title-description {
+  max-width: 38rem;
+  margin: .25rem 0 0;
+  padding: .2em .45em;
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--text);
+}
 .title-ready .title-actions {
   display: flex;
   flex-wrap: wrap;
@@ -530,6 +537,10 @@ body.touch #loading.title-ready :is(.title-controls > button, #title-planned-but
 }
 .title-ready #browser-support summary {
   width: fit-content;
+  padding: .2em .45em;
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--text);
   cursor: pointer;
   font-size: .8125rem;
 }

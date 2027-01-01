@@ -6,10 +6,23 @@ export function cabinCount(length: number, hour: number, seed: number): number {
   return Math.round(capacity * stopDemand(hour) * (0.65 + 0.35 * ((seed >>> 0) % 97) / 96));
 }
 
+/** polovina místa, které člověk zabere podél vozu (m) */
+export const RIDER_HALF = 0.25;
+
+/** Posune místo z měchu (a od jeho kraje) do nejbližšího článku; `bodies` jsou skříně článků bez měchů. */
+export function clearOfJoints(z: number, bodies: readonly { z0: number; z1: number }[]): number {
+  let best = z, gap = Infinity;
+  for (const b of bodies) {
+    const inside = Math.min(b.z1 - RIDER_HALF, Math.max(b.z0 + RIDER_HALF, z)), d = Math.abs(inside - z);
+    if (d < gap) { gap = d; best = inside; }
+  }
+  return best;
+}
+
 /** Od konců (kabina řidiče) a od osy (neprůhledné pozadí interiéru) necháváme odstup. */
-export function cabinSeat(length: number, index: number, seed: number) {
+export function cabinSeat(length: number, index: number, seed: number, bodies: readonly { z0: number; z1: number }[] = []) {
   const row = (index * 0.618034 + (seed % 31) / 31) % 1;
-  return { x: index % 2 ? -0.75 : 0.75, z: (row - 0.5) * (length - 4), standing: index >= (length > 20 ? 6 : 3) };
+  return { x: index % 2 ? -0.75 : 0.75, z: clearOfJoints((row - 0.5) * (length - 4), bodies), standing: index >= (length > 20 ? 6 : 3) };
 }
 
 /** Ultra: spoj, jehož zaplnění se počítá */

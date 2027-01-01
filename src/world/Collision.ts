@@ -231,6 +231,7 @@ export class Collision {
     // stěny mostů (pilíře Karlova mostu na Kampě, schodiště na Kampu)
     for (const guard of bridges.deckGuards ?? []) this.addSeg(guard);
     for (const w of bridges.walls) this.addSeg({ ...w, id: -1 });
+    for (const solid of bridges.solids ?? []) this.addSolidFootprint('bridges', solid.p, solid.bottom, solid.top);
     for (const w of bridges.navigationWalls ?? []) this.addSeg({ ...w, id: -1 }, this.boatGrid);
   }
 

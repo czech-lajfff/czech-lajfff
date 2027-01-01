@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cs, en } from '../../src/i18n/dict';
 import { ensureLanguage, setLanguage, setTouchUi, t } from '../../src/i18n';
+import { helpContent } from '../../src/ui/helpContent';
 
 const textOf = (value: unknown): string =>
   typeof value === 'string'
@@ -42,6 +43,8 @@ describe('pokrytí dotykových variant (.touch) ve slovníku', () => {
     for (const key of Object.keys(cs).sort()) {
       if (key.endsWith('.touch') || key.endsWith('.gamepad') || key.endsWith('Touch')) continue;
       if (`${key}.touch` in cs || `${key}Touch` in cs) continue;
+      // Řádky nápovědy pro počítač; na dotyku helpContent() vrací jen 'phone.help.touchBody' (test níže).
+      if (key.startsWith('help.row.')) continue;
       if (key.startsWith('set.bind.') || DESKTOP_ONLY_ALLOWLIST.has(key)) continue;
       const hitCs = textOf((cs as Record<string, unknown>)[key]).match(DESKTOP_KEY_RE_CS) ?? [];
       const hitEn = textOf((en as Record<string, unknown>)[key]).match(DESKTOP_KEY_RE_EN) ?? [];
@@ -50,6 +53,17 @@ describe('pokrytí dotykových variant (.touch) ve slovníku', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it('nápověda na dotyku nepoužije řádky s klávesami', async () => {
+    await ensureLanguage('en');
+    for (const [lang, forbidden] of [['cs', FORBIDDEN_IN_TOUCH_CS], ['en', FORBIDDEN_IN_TOUCH_EN]] as const) {
+      setLanguage(lang);
+      const touch = helpContent({}, true);
+      expect(touch.length).toBeGreaterThan(500);
+      expect(touch).not.toContain('<kbd>');
+      expect(touch.match(forbidden) ?? []).toEqual([]);
+    }
   });
 
   it('každá varianta .touch má základní klíč a nezmiňuje klávesnici ani myš', () => {
