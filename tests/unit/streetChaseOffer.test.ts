@@ -9,6 +9,7 @@ it('Říční: na cestě vyhraje restaurace vzdálená dva metry, bez dveří z�
   const pos = { x: -961.65, z: 670.84 };
   const game = {
     scene: new Scene(), canTravel: true, player: { mode: 'foot', onGround: true, pos },
+    started: true, paused: false, touchContext: Game.prototype['touchContext'],
     world: { version: 1 }, peds: { walkVersion: 1, walkPathsNear: () => [{ p: [pos.x, 665, pos.x, 680] }] },
     offers, offerInteraction: (o: Interaction) => offers.push(o), offerKeys: {}, offerButtons: {},
     input: { touchMode: true, pressed: (key: string) => key === 'KeyE' }, hud: { setPrompt: vi.fn(), dialog },

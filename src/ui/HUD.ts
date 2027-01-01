@@ -13,6 +13,7 @@ import { iconizeDom, iconSvg, setIconText } from './icons';
 import { HudGlance, wantedNews, type HudMode } from './hudGlance';
 import { escapeHtml, NoticeLog } from './phoneHome';
 import { NoticeQueue, noticeTime, type QueuedNotice } from './noticeQueue';
+import { TouchNotices, updateNoticeOverflow } from './touchNotices';
 
 export interface PoliceControlButton {
   id: string;
@@ -195,6 +196,8 @@ export class HUD {
   private mission = $('hud-mission');
   private missionGoal = false;
   private running = $('hud-run');
+  private runningFull = this.running.querySelector('.run-full')!;
+  private runningCompact = this.running.querySelector('.run-compact')!;
   private speedometer = $('hud-speedometer');
   private speed = $('hud-speed');
   private speedUnit = $('hud-speed-unit');
@@ -242,6 +245,7 @@ export class HUD {
   private rideStops = $('hud-ride-stops');
   private rideStamp = '';
   private notifyBox = $('hud-notify');
+  private touchNotices = new TouchNotices(this.notifyBox);
   private dialogEl = $('dialog');
   private lastPrompt = '';
   private dialogOpener: HTMLElement | null = null;
@@ -414,9 +418,12 @@ export class HUD {
     return (!this.missionGoal && this.mission.childNodes.length > 0) || !this.policeControl.classList.contains('hidden')
       || [this.running, this.exercise, this.wantedEl, this.fight, this.basketballEl, $('hud-sport')].some(el => !el.hidden);
   }
-  setRunning(s: string | null): void {
-    if (this.running.hidden !== (s === null)) this.running.hidden = s === null;
-    if (s !== null && this.running.textContent !== s) this.running.textContent = s;
+  setRunning(panel: { full: string; compact: string } | null): void {
+    const starting = this.running.hidden && panel !== null;
+    if (this.running.hidden !== (panel === null)) this.running.hidden = panel === null;
+    if (panel && this.runningFull.textContent !== panel.full) this.runningFull.textContent = panel.full;
+    if (panel && this.runningCompact.textContent !== panel.compact) this.runningCompact.textContent = panel.compact;
+    if (starting) this.running.scrollTop = 0;
   }
   setSpeed(kmh: number | null, limit: number | null = null): void {
     const lang = getLanguage();
@@ -604,7 +611,12 @@ export class HUD {
     // Stav okolí má vlastní trvalý panel s akcemi; v telefonu zůstane v historii.
     if (source === 'stream-trouble') return;
     const shown = this.shownNotices.get(text);
-    if (shown?.el.isConnected) { shown.until = performance.now() + ms; return; }
+    if (shown?.el.isConnected) {
+      const now = performance.now();
+      shown.until = now + ms;
+      shown.checked = now;
+      return;
+    }
     const entry = this.notices.list[0];
     this.noticeQueue.add({ get text() { return entry.text; }, kind, ms, source });
     this.pumpNotices();
@@ -633,21 +645,41 @@ export class HUD {
   }
 
   private readonly noticeQueue = new NoticeQueue();
-  private readonly shownNotices = new Map<string, { el: HTMLElement; since: number; until: number; notice: QueuedNotice }>();
+  private readonly noticeReadingUntil = new WeakMap<HTMLElement, number>();
+  private readonly shownNotices = new Map<string, {
+    el: HTMLElement; since: number; until: number; checked: number; waitingForSpace: boolean; notice: QueuedNotice;
+  }>();
   private noticeTimer = 0;
   /** Telefon: místo je jen na jedno oznámení, další počkají. Stejná mez jako v hud.css. */
   private readonly phone = matchMedia('(max-width: 600px), (max-height: 500px)');
   /** Uklidí doběhlá oznámení a na volné místo pustí další z fronty; časovač běží, jen dokud je co hlídat. */
   private pumpNotices(): void {
     const now = performance.now();
+    const compact = this.phone.matches && document.body.classList.contains('touch');
+    const noSpace = compact && this.notifyBox.hasAttribute('data-touch-unplaced');
     for (const [text, shown] of this.shownNotices) {
+      if (shown.waitingForSpace || noSpace) {
+        const hiddenFor = now - shown.checked;
+        shown.since += hiddenFor;
+        shown.until += hiddenFor;
+      }
+      shown.waitingForSpace = noSpace;
+      shown.checked = now;
       const end = this.noticeQueue.hasReady(this.streamLoading)
         ? Math.min(shown.until, shown.since + noticeTime(shown.notice, true)) : shown.until;
-      if (shown.el.isConnected && now < end) continue;
+      const readingUntil = compact ? this.noticeReadingUntil.get(shown.el) ?? 0 : 0;
+      if (shown.el.isConnected && now < Math.max(end, readingUntil)) continue;
       shown.el.remove();
       this.shownNotices.delete(text);
     }
-    const most = this.phone.matches && document.body.classList.contains('touch') ? 1 : undefined;
+    if (compact && this.shownNotices.size > 1) {
+      for (const [text, shown] of [...this.shownNotices].slice(1).reverse()) {
+        this.noticeQueue.add(shown.notice, true);
+        shown.el.remove();
+        this.shownNotices.delete(text);
+      }
+    }
+    const most = compact ? 1 : undefined;
     for (let next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading); next; next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading)) {
       // Čekající zpráva se po překladu může shodovat s už viditelnou.
       const text = next.text;
@@ -655,8 +687,12 @@ export class HUD {
       if (shown) { shown.until = Math.max(shown.until, now + next.ms); continue; }
       const el = this.noticeElement(next);
       this.notifyBox.append(el);
-      this.shownNotices.set(text, { el, since: now, until: now + next.ms, notice: next });
+      this.shownNotices.set(text, {
+        el, since: now, until: now + next.ms, checked: now,
+        waitingForSpace: compact && next.source !== 'car-controls', notice: next,
+      });
     }
+    this.touchNotices.update(compact);
     if (this.shownNotices.size && !this.noticeTimer) {
       this.noticeTimer = window.setInterval(() => this.pumpNotices(), 200);
     } else if (!this.shownNotices.size && this.noticeTimer) {
@@ -671,6 +707,30 @@ export class HUD {
     if (source) d.dataset.source = source;
     const body = document.createElement('span');
     setIconText(body, text);
+    const reading = () => {
+      if (body.hasAttribute('data-scrollable')) this.noticeReadingUntil.set(d, performance.now() + 4000);
+    };
+    body.addEventListener('pointerdown', () => {
+      if (!body.hasAttribute('data-scrollable')) return;
+      reading();
+      body.focus({ preventScroll: true });
+    });
+    body.addEventListener('scroll', () => {
+      if (!body.hasAttribute('data-scrollable')) return;
+      reading();
+      updateNoticeOverflow(body);
+    }, { passive: true });
+    body.addEventListener('keydown', event => {
+      if (!body.hasAttribute('data-scrollable')) return;
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        body.blur();
+      } else if (['Tab', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        // Herní vstup by zablokoval nativní posun i odchod klávesou Tab.
+        event.stopPropagation();
+        reading();
+      }
+    });
     // Vlastní ikona zprávy má přednost před obecnou značkou úspěchu a problému.
     if (kind !== 'info' && !body.querySelector('.ico')) d.innerHTML = iconSvg(kind === 'good' ? 'check' : 'alert');
     d.append(body);

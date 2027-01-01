@@ -53,13 +53,14 @@ function label<K extends keyof HTMLElementTagNameMap>(tag: K, key: TKey) {
 }
 
 /** Rozšíří stávající načítací panel; nastavení, vzhled i licence sdílí stejné ovládací prvky. */
-export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): TitleScreenHandle {
+export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
+  parked?: { confirmModeChange(proceed: () => void): void }): TitleScreenHandle {
   const root = document.querySelector<HTMLElement>('#loading')!;
   const panel = root.querySelector<HTMLElement>('.loading-inner')!;
   const start = panel.querySelector<HTMLElement>('#start-btn')!;
   root.classList.add('title-ready');
   trail.add('title');
-  const modeName = label('span', activeMode === 'god' ? 'title.god' : activeMode === 'sports' ? 'title.sports' : 'title.real');
+  const modeName = label('span', modeEntry(activeMode).title.labelKey);
   modeName.className = 'title-kicker';
   panel.prepend(modeName);
   const alpha = document.createElement('p');
@@ -119,8 +120,14 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
       if (action === 'briefing') heroBriefing.open(row);
       else if (action === 'notice') { info.dataset.i18n = mode.detail; info.textContent = t(mode.detail); info.hidden = false; }
       else if (action === 'focus-start') { toggle(false); start.focus(); }
-      else if (action === 'switch-session') g.god.switchSession(false);
-      else location.assign(modeHref(location.href, modeEntry(mode.id)));
+      else {
+        const proceed = () => {
+          if (action === 'switch-session') g.god.switchSession(false);
+          else location.assign(modeHref(location.href, modeEntry(mode.id)));
+        };
+        if (parked) parked.confirmModeChange(proceed);
+        else proceed();
+      }
     };
     (unavailable ? planned : list).append(row);
   }
@@ -192,7 +199,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
   if (panel.querySelector('.loading-sources details[open]')) controls.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
   const privacy = label('button', 'privacy.title');
   privacy.id = 'title-privacy';
-  privacy.onclick = showPrivacy;
+  privacy.onclick = () => showPrivacy(parked ? root : undefined);
   const report = label('a', 'report.button');
   report.className = 'title-report';
   report.href = links.bug;
@@ -214,6 +221,12 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     footer.append(a);
   }
 
+  if (parked) {
+    return {
+      close: () => { heroBriefing.dispose(); releaseHelp(); root.remove(); },
+      flyToPlayer: () => Promise.resolve(),
+    };
+  }
   g.city.start();
   g.beginTitleStream();
   const restoreLayers = g.titleLayers();
@@ -334,23 +347,6 @@ function githubIcon(): SVGSVGElement { return svgPath(GITHUB_ICON, 'title-repo-i
 /** Jednoduché vlastní obrysové piktogramy, bez stažených značek či písem. */
 function modeIcon(mode: TitleMode): SVGSVGElement {
   return svgPath(mode.icon);
-}
-
-/** Animate the pause-menu return before navigating back to the title screen. */
-export function flyToPanorama(g: Game): Promise<void> {
-  if (!g.outdoors) {
-    // Interieurs and metro use their own scene. Begin the return from the last safe outdoor city position.
-    const anchor = g.cityPos;
-    const outside = playerCameraPose(g, { x: anchor.x, z: anchor.z, heading: g.rig.yaw });
-    g.camera.position.copy(outside.position);
-    g.camera.quaternion.copy(outside.quaternion);
-  }
-  const source = captureCamera(g.camera);
-  const target = panoramaPose(g, 0);
-  g.camera.position.copy(source.position);
-  g.camera.quaternion.copy(source.quaternion);
-  g.camera.updateMatrixWorld();
-  return animateCamera(g, target, null, null);
 }
 
 /** Samostatný snímek panoramatu; stejnou dráhu měří rozpočtový test. */

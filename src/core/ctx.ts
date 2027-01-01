@@ -59,6 +59,8 @@ export interface GameCtx {
   readonly outdoors: boolean;
   /** hráč stojí pěšky venku a obrazovka se nezatmívá: jen tehdy ho smí přemístit taxi, cesta na letiště nebo směna tramvaje */
   readonly canTravel: boolean;
+  /** režim Jízda smí vyměnit prostředek i z vozidla; jen venku a mimo zatmívačku */
+  readonly canSwapRide: boolean;
   /** nástup do práce: opilou nebo vyčerpanou postavu odmítne, řekne proč a vrátí true */
   refuseUnfit?(): boolean;
   /** průvodce ještě čeká na první fotku: vyhlídka na orloji se zatím nenabízí */
@@ -71,6 +73,11 @@ export interface GameCtx {
   readonly weather: Pick<Weather, 'enabled' | 'p' | 'temp' | 'seed' | 'windSpeed'>;
 }
 
+export interface TouchCarAction {
+  kind: 'enter' | 'exit';
+  prompt: string;
+}
+
 export interface Interaction {
   /** klávesa (E nebo F) */
   key: 'KeyE' | 'KeyF';
@@ -81,5 +88,6 @@ export interface Interaction {
   priority?: boolean;
   /** na dotyku napíše `label` (nebo tento kratší text) přímo na tlačítko místo písmene klávesy; jen krátké texty */
   onButton?: boolean | string;
+  touchCar?: TouchCarAction;
   action: () => void;
 }

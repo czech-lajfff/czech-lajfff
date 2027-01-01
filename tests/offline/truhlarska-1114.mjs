@@ -9,7 +9,7 @@ import { bindIprBuildingTile, decodeIprTile } from '../../src/data/ipr3dCodec.mj
 import { decodeBase, decodeLod, decodeTerrain, decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { buildingGrid, buildLodGeometry, buildTileQuadrants, markArcades,
   markFreeEdges, markGableEdges, markShopEdges } from '../../src/world/buildingGeometry';
-import { floorCount, STREET_FLAG, STYLE_FLAG, wallRuns } from '../../src/world/facade';
+import { floorCount, facadeStreetRise, plainFacadeCode, STYLE_FLAG, wallRuns } from '../../src/world/facade';
 import { partyCells, partyEdges, partyTriangles, partyWindowMask } from '../../src/world/partyWindowMask';
 import { isCityWall } from '../../src/world/cityWalls';
 import { sampleHeight } from '../../src/world/heightfield';
@@ -200,10 +200,10 @@ function windows({ rec, mesh }, neighbour, indices, level = null) {
         assert.ok(w > 0 && w < 2000, 'Očekáváno běžné průčelí bez obchodu');
         const vertices = ids.map((id, i) => {
           const [u, v, , code] = extra.subarray(4*id, 4*id+4);
-          const street = code < 0 ? Math.floor(-code / STREET_FLAG) : 0;
-          const height = (code < 0 ? (-code % STREET_FLAG) * .05 : code) % STYLE_FLAG;
+          const street = facadeStreetRise(code);
+          const height = plainFacadeCode(code) % STYLE_FLAG;
           grid = { lod: 0, length: w, height, shop: false, plainTrim: true };
-          return [...face[i], u, v, street * .25];
+          return [...face[i], u, v, street];
         });
         openings.push(...partyCells(vertices, grid));
       }

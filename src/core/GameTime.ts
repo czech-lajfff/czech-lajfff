@@ -120,6 +120,14 @@ export class GameTime {
   /** 0 = půlnoc, 0.5 = poledne */
   get dayFraction(): number { return this.seconds / 86400; }
 
+  /** Po návratu do města dorovná skutečný čas bez účtování práce a odbíjení hodin. */
+  resumeFromPause(): void {
+    this.step = 0;
+    if (!this.live || this.paused) return;
+    this.sync();
+    this.lastHour = this.hour;
+  }
+
   /** dt = sekundy simulace (jen pro ručně nastavené hodiny) */
   update(dt: number): void {
     // zastavené hodiny drží jen denní dobu, práce dál běží krokem simulace

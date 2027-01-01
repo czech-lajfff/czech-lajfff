@@ -10,7 +10,7 @@ function setup(...distances: number[]) {
   const notify = vi.fn(), travelReady = vi.fn(() => true);
   const fleet: VehicleManager = Object.assign(Object.create(VehicleManager.prototype), {
     ctx: {
-      world: { travelReady }, cityPos: car.pos, terrain: { heightAt: () => 0 }, collision: { standAt: () => 0, groundAt: () => ({ y: 0 }) },
+      world: { travelReady }, cityPos: car.pos, terrain: { heightAt: () => 0 }, collision: { standAt: () => 0, groundAt: () => ({ y: 0 }), inside: () => false, resolve: () => ({ hit: false }) },
       hud: { notify }, outdoors: true, player: { mode: 'foot', setVisible() {} }, rig: { setMode() {} },
     },
     parkSpots: distances.map(x => ({ x, z: 0, h: 0 })), parkingClosed: (x: number) => x === 0, roadClosed: () => true,

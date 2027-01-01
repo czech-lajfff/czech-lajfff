@@ -143,7 +143,10 @@ export class PoliceAccident {
     if (!a) { this.sweep(); return; }
     if (!ctx.outdoors) return;
     const p = ctx.cityPos, d = Math.hypot(p.x - a.site.x, p.z - a.site.z);
-    if (!a.built && d < BUILD && ctx.world.travelReady(a.site.x, a.site.z, 40)) this.build(a);
+    if (!a.built && d < BUILD && ctx.world.travelReady(a.site.x, a.site.z, 40)) {
+      ctx.world.prepareSite?.(a.site.x, a.site.z);
+      this.build(a);
+    }
     ctx.player.workPose = this.crouch > 0 && ctx.canTravel ? 'kneel' : null;
     if (!a.built) return;
     if (a.step === 'drive') {

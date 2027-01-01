@@ -83,7 +83,7 @@ export class RunningRoutes {
   /** Runs before interaction resolution each frame. */
   offer(): Interaction | null {
     if (this.active) {
-      const offer: Interaction = { key: 'KeyE', label: t('running.cancel'), dist: 0, action: () => this.cancel() };
+      const offer: Interaction = { key: 'KeyE', label: t('running.cancel'), onButton: true, dist: 0, action: () => this.cancel() };
       this.ctx.offerInteraction(offer);
       return offer;
     }
@@ -147,7 +147,7 @@ export class RunningRoutes {
   }
 
   /** Plain, localized line for HUD; splits are the elapsed crossing times, not an accelerated reward. */
-  panel(): string | null {
+  panel(): { full: string; compact: string } | null {
     const run = this.sport.current, course = this.activeCourse;
     if (!course || run?.state !== 'active') return null;
     const nextSplit = course.sportRoute.splitMeters?.[run.splits.length];
@@ -156,7 +156,11 @@ export class RunningRoutes {
       : t('running.noSplits');
     const pace = nextSplit === undefined ? t('running.finishAhead') : t('running.nextSplit', { distance: fmtDist(nextSplit - this.distance) });
     const best = this.recordedBeforeRun === undefined ? t('running.noBest') : t('running.bestTime', { time: formatRunningTime(this.recordedBeforeRun) });
-    return `${t('running.hud', { route: t(course.title), time: formatRunningTime(run.seconds), distance: fmtDist(this.distance), total: fmtDist(course.distanceMeters) })}\n${pace} · ${splitLine}\n${best}`;
+    const time = formatRunningTime(run.seconds), distance = fmtDist(this.distance);
+    return {
+      full: `${t('running.hud', { route: t(course.title), time, distance, total: fmtDist(course.distanceMeters) })}\n${pace} · ${splitLine}\n${best}`,
+      compact: `${time}\n${distance}`,
+    };
   }
 
   dispose(): void { this.clearViews(); this.ghostAvatar.dispose(); }

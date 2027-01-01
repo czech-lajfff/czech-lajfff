@@ -73,6 +73,8 @@ const SPOTS: (readonly [string, number, number])[] = [
 ] as const;
 if (PORTALS) SPOTS.push(['Malovanka', 50.08884, 14.38204], ['Troja', 50.11387, 14.43562]);
 if (PORTALS && !EXPECT_BLANKA) SPOTS.push(['Smíchov', 50.07200, 14.39820], ['Radlická', 50.06180, 14.40605]);
+// mosty s posunutými pruhy (src/roads/roadwayShifts.json), jen s --bridges
+if (process.argv.includes('--bridges')) SPOTS.splice(0, SPOTS.length, ['Čechův most', 50.09300, 14.41705], ['Jiráskův most', 50.07560, 14.41170], ['Palackého most', 50.07250, 14.41220], ['most 121243376', 50.08707, 14.43778]);
 const RUN_SPOTS = ONLY_SPOT ? SPOTS.filter(([name]) => name === ONLY_SPOT) : SPOTS;
 if (ONLY_SPOT) assert(RUN_SPOTS.length === 1, `Neznámé místo: ${ONLY_SPOT}`);
 
@@ -88,7 +90,7 @@ function setup(px: number, pz: number, seed: number) {
   const ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
     world: { onTileLoaded: [], onTileUnloaded: [], tiles },
-    terrain: { isPortalCut: () => false }, time: { hour: 8, minute: 0 }, collision: { groundAt: (x: number, z: number) => ({ y: topAt(x, z) }), standAt: topAt, streetAbove: () => 0, topAt },
+    terrain: { isPortalCut: () => false }, time: { hour: 8, minute: 0 }, collision: { groundAt: (x: number, z: number) => ({ y: topAt(x, z) }), standAt: topAt, streetAbove: () => 0, topAt, streetAt: (x: number, z: number) => ({ y: topAt(x, z) }), bridges: { roadDeckAt: () => null, deckAt: () => null } },
     player: { pos: new THREE.Vector3(px, 0, pz), mode: 'none' },
     audio: { context: null, muted: false, volumes: { effects: 1 }, siren: () => {}, stopSiren: () => {} },
     hud: { notify: () => {} },
@@ -322,6 +324,12 @@ for (const seed of SEEDS) {
 }
 console.log(`CELKEM (${RUN_SPOTS.length} míst × ${SECONDS} s × ${SEEDS.length} semínka): překrytí ${all.overlaps}  wait>20 s ${all.wait20} ${JSON.stringify(whyAll)} (čisté stání mimo přechod, červenou a okraj ${all.free20})  wait>60 s ${all.wait60}  nejdelší čekání ${all.maxWait.toFixed(1)} s  uvolněné cykly ${all.boxCycles}  blokace cyklu max ${all.cycleMax.toFixed(1)} s (celkem ${all.cycleBlocked.toFixed(1)} s)  cykly bez přesměrování ${all.cycleUnreleased}  kolize u cyklu ${all.cycleOverlaps}  v̄ ${(all.vS / all.vN * 3.6).toFixed(2)} km/h  update ⌀ ${(all.ms / all.steps).toFixed(3)} ms  do 150 m ⌀ ${(all.near / all.samples).toFixed(1)} aut (hlavní ${(all.nearMain / Math.max(1, all.near) * 100).toFixed(0)} %)`);
 console.log(`Různé dvojice aut v překrytí: ${pairsAll}, z toho v tunelu ${tunnelPairsAll}; hrany ${JSON.stringify(Object.entries(pairEdgesAll).sort((a, b) => b[1] - a[1]).slice(0, 12))}`);
+if (process.argv.includes('--bridges')) {
+  for (const id of [1328077842, 136122214, 121243376]) {
+    const n = Object.entries(pairEdgesAll).reduce((sum, [e, count]) => sum + (g.d.ways.id[g.d.edges.way[+e]] === id ? count : 0), 0);
+    console.log(`překrytí na silnici ${id}: ${n}`);
+  }
+}
 
 if (EXPECT_BLANKA) {
   const mal = overlapBySpot.get('Malovanka')!, troja = overlapBySpot.get('Troja')!;

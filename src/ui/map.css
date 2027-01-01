@@ -59,5 +59,15 @@ body.touch #bigmap-legend details { margin-top: 0; }
 body.touch #bigmap-legend .map-keys { margin-top: 0; padding-top: 3px; }
 body.touch .map-nav { gap: 3px; }
 @media (max-width: 560px) and (orientation: portrait) {
-  body.touch #bigmap-legend { bottom: 52px; }
+  body.touch #bigmap { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+  body.touch #bigmap-canvas { position: absolute; inset: 0; }
+  body.touch #bigmap-legend {
+    position: relative;
+    inset: auto;
+    align-self: end;
+    width: auto;
+    max-height: min(30vh, 100%);
+    margin: 0 8px 8px;
+  }
+  body.touch #bigmap-attribution { position: relative; inset: auto; justify-self: end; }
 }

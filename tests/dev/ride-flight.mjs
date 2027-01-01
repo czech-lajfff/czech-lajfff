@@ -1,0 +1,50 @@
+// Režim Jízda: vzlet z dráhy letiště a přílet nad město v téže stránce (bez nového načtení).
+// Přelet se zkracuje přesunem letícího letadla nad Staroměstské náměstí; vzlet je skutečný.
+import { launchBrowser, checkRenderer } from '../lib/browser.mjs';
+
+const out = process.argv[2] ?? 'test-results/ride';
+const browser = await launchBrowser();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ' });
+page.setDefaultTimeout(240000);
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); if (m.text().startsWith('ride:')) console.log(m.text()); });
+const url = new URL(process.env.GAME_URL ?? 'http://localhost:5173/');
+url.searchParams.set('rideTrial', '1');
+url.searchParams.set('quality', 'medium');
+await page.goto(url.href);
+await checkRenderer(page);
+await page.waitForSelector('#ride-picker[open]', { timeout: 420000 });
+await page.evaluate(() => { window.__samaStranka = true; });
+await page.click('#ride-picker button[data-ride="plane"]');
+await page.waitForFunction(() => window.game.vehicles.current?.kind === 'plane');
+const state = () => page.evaluate(() => {
+  const g = window.game, v = g.vehicles.current;
+  return { x: Math.round(v?.pos.x), y: Math.round(v?.pos.y), z: Math.round(v?.pos.z), speed: Math.round(v?.speed), air: !!v?.airborne, tiles: g.world.tiles.size, same: !!window.__samaStranka };
+});
+console.log('na dráze', JSON.stringify(await state()));
+const sim = s => page.evaluate(seconds => window.game.waitSim(seconds), s);
+await page.keyboard.down('ShiftLeft');
+await sim(7);
+await page.keyboard.down('s');
+await sim(3);
+await page.keyboard.up('s');
+await sim(3);
+const takeoff = await state();
+console.log('po vzletu', JSON.stringify(takeoff));
+await page.screenshot({ path: `${out}/letadlo-vzlet.png` });
+await page.evaluate(() => { const v = window.game.vehicles.current; v.pos.set(-600, Math.max(v.pos.y, 450), 0); });
+await page.waitForFunction(() => window.game.world.tiles.size > 0);
+await sim(4);
+const city = await state();
+console.log('nad městem', JSON.stringify(city));
+await page.screenshot({ path: `${out}/letadlo-mesto.png` });
+await page.keyboard.up('ShiftLeft');
+console.log('chyby', errors.length, errors.slice(0, 5));
+await browser.close();
+const fail = [];
+if (!takeoff.air) fail.push('letadlo nevzlétlo');
+if (!city.air || !city.same || city.tiles === 0) fail.push('nad městem se v téže stránce neletí');
+if (errors.length) fail.push('chyby stránky');
+console.log(fail.length ? `RIDE-LET: CHYBY ${fail.join(', ')}` : 'RIDE-LET: OK');
+process.exit(fail.length ? 1 : 0);

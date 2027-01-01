@@ -4,7 +4,7 @@ import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, NODE, WAY, type RoadGraph
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import {
   placeSigns, pedSignalPoses, pedSignalHeight, onPosts, SIGN_KERB, CROSSING_SHIFT, SIGN_KINDS, MIN_EDGE, PED_SIGNAL_SHIFT,
-  crossingSigned, onStreet, pointFrom, signFit, tierOf, type SignPlace,
+  crossingSigned, onStreet, pointFrom, roadSignHeight, signFit, tierOf, type SignPlace,
 } from '../../src/roads/signs';
 import { signGeometry, signMeshes } from '../../src/roads/signModels';
 import type { Crossing } from '../../src/roads/crossings';
@@ -116,6 +116,61 @@ describe('světla chodeckých semaforů', () => {
   });
 });
 
+describe('výška sloupků u víceúrovňových silnic', () => {
+  it('nejdřív najde podpěry a pak slučuje jen značky ve stejném patře', () => {
+    const { g, edge } = setup();
+    const a = { ...crossing([edge(0, 1)], 3), node: 1 };
+    const b = { ...a, node: 2 };
+    const marks = placeSigns(g, [], [a, b], () => false, undefined, s => s.crossing!.node === 1 ? 3 : 7);
+    expect(marks.map(s => s.y)).toEqual([3, 3, 7, 7]);
+    const supported = placeSigns(g, [], [a, b], () => false, undefined, s => s.crossing!.node === 1 ? null : 7);
+    expect(supported.map(s => s.crossing!.node)).toEqual([2, 2]);
+  });
+
+  it('čočky na dvou souosých sloupcích mají výšku svého přechodu', () => {
+    const { edge } = setup();
+    const [pose] = pedSignalPoses(crossing([edge(0, 1)], 3));
+    const poses = [{ ...pose, node: 1 }, { ...pose, node: 2 }];
+    const posts = [{ ...poses[1], y: 7 }, { ...poses[0], y: 3 }];
+    expect(onPosts(poses, posts).map(p => [p.node, p.y])).toEqual([[1, 3], [2, 7]]);
+    expect(onPosts(poses, posts.slice(0, 1)).map(p => p.node)).toEqual([2]);
+  });
+
+  const collision = {
+    streetAt: () => ({ y: 3, bridge: false, water: false, level: 0 }),
+    standAt: () => 3,
+    bridges: {
+      roadDeckAt: (_x: number, z: number, id: number) => id === 1 && z === 0 ? 7 : null,
+      deckAt: (_x: number, z: number, max = Infinity) => max >= 12 ? 12 : max >= 7 && z < 5 ? 7 : null,
+    },
+  };
+
+  it('na desce vybírá patro řízené hrany a mimo desku sloupek vynechá', () => {
+    const { g, edge } = setup();
+    const road = { edge: edge(0, 1), x: 25, z: 0, s: 25 };
+    expect(roadSignHeight(g.d, road, { x: 25, z: 4 }, collision, 12)).toBe(7);
+    expect(roadSignHeight(g.d, road, { x: 25, z: 6 }, collision, 12)).toBeNull();
+    expect(roadSignHeight(g.d, { ...road, edge: edge(1, 3) }, { x: 25, z: 4 }, collision, 12)).toBe(3);
+  });
+
+  it('použije společnou mostovku bez ID jen pro hranu vedenou po mostě', () => {
+    const { g, edge } = setup();
+    const e = edge(0, 1), road = { edge: e, x: 25, z: 0, s: 25 };
+    const shared = { ...collision, bridges: { ...collision.bridges, roadDeckAt: () => null } };
+    const post = { x: 25, z: 4 };
+    expect(roadSignHeight(g.d, road, post, shared, 12)).toBe(3);
+    g.d.edges.flags[e] |= EDGE.BRIDGE;
+    expect(roadSignHeight(g.d, road, post, shared, 12)).toBe(12);
+  });
+
+  it('v tunelu bere výšku u sloupku z nivelety trouby i uvnitř výřezu portálu', () => {
+    const { g, edge } = setup();
+    const e = edge(0, 1);
+    g.d.tunnels = new Map([[e, { tube: 1, s0: 0, s1: 100, y0: -8, y1: -3, g0: 0.05, g1: 0.05 }]]);
+    expect(roadSignHeight(g.d, { edge: e, x: 20, z: 0, s: 20 }, { x: 25, z: 4 }, collision, 12, true)).toBeCloseTo(-6.75);
+  });
+});
+
 describe('jednosměrky', () => {
   it('IP4b na vjezdu (vpravo, líc proti jízdě), B2 na výjezdu (vpravo pro vjíždějící, líc k nim)', () => {
     const { g, all } = setup();
@@ -195,6 +250,24 @@ describe('přechody', () => {
 });
 
 describe('modely značek', () => {
+  it('nápis STOP má v detailním modelu čtyři oddělená písmena', () => {
+    const near = signMeshes(0)[SIGN_KINDS.indexOf('stop')];
+    const far = signMeshes(1)[SIGN_KINDS.indexOf('stop')];
+    const faceCounts = (mesh: typeof near) => {
+      const glyphs = [0, 0, 0, 0];
+      for (let i = 0; i < mesh.pos.length; i += 9) {
+        if (mesh.pos[i + 2] <= 0.04 || mesh.col[i + 1] < 0.5) continue;
+        const xs = [mesh.pos[i], mesh.pos[i + 3], mesh.pos[i + 6]];
+        const bins = xs.map(x => Math.floor(x / 0.114 + 2));
+        expect(new Set(bins).size).toBe(1);
+        glyphs[bins[0]]++;
+      }
+      return glyphs;
+    };
+    expect(faceCounts(near)).toEqual([10, 6, 8, 8]);
+    expect(faceCounts(far)).toEqual([0, 0, 0, 0]);
+  });
+
   it('každý druh má plný i hrubý model s barvami; hrubý je menší a značka ≤ 120 trojúhelníků', () => {
     const near = signMeshes(0), far = signMeshes(1);
     expect(near).toHaveLength(SIGN_KINDS.length);

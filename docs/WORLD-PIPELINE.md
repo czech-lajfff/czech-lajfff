@@ -7,6 +7,7 @@ Z kořene repozitáře, s uloženým snímkem z 1. 12. 2026 v `data-raw/`
 node tools/build-world.mjs --osm=data-raw/osm.json --green=data-raw/osm-green.json \
   --street=data-raw/osm-street.json --surfaces=tools/data/ground-areas.json.gz \
   --terrain=public/data/terrain.bin --out=public/data
+npm run data:parapets   # až po světě, terénu a výškách ulic, viz níže
 npm run verify
 git add -A -- public/data/world/
 ```
@@ -131,6 +132,14 @@ npx vite-node tools/build-bus-snaps.ts -- --osm=data-raw/osm.json   # --list vyp
 
 Pořadí po změně jízdních řádů: `build-tram-shifts.ts`, `build-lane-shifts.ts`, `build-bus-snaps.ts`, `build-bus-tunnels.ts`, `build-trolley-wires.mjs`, `clear-tram-masts.mjs`, `build-rail-yards.ts`.
 
+### Pruhy na mostech
+
+Na několika mostech končí nakreslená vozovka blíž ose, než odpovídá šířce silnice v grafu, a auta by jela koly za obrubou. `tools/build-roadway-shifts.ts` změří okraj vozovky podle geometrie `src/world/Bridges.ts` a do `src/roads/roadwayShifts.json` uloží posuny pruhů dovnitř, na nájezdech se rozkládají po 1 m na 10 m délky. Vedle tramvajové koleje (`bridgeRails` v `world/base.bin`) se vnější pruh posune jen tak daleko, aby se tramvaje nedotkl ani popelářský vůz a dodávka od ní měla aspoň 20 cm; kolo pak může být na krajní čáře. Kde se dodávka s tramvají překrývala už dřív, jede se jako dřív a posun se k takovému místu snižuje. Městský okruh (Barrandovský most, Jižní spojka) se neposouvá. Po změně `roads.bin`, mostů v `world/base.bin` nebo `Bridges.ts` se soubor přepočítá (po krocích, které tyto soubory mění); hlídá `tests/unit/roadwayShifts.test.ts`.
+
+```bash
+npx vite-node tools/build-roadway-shifts.ts   # asi 10 s
+```
+
 Trasa z PID nenese výšku. Úseky v silničních tunelech bez modelu (Blanka, podjezd u Proseku) jsou proto v `src/transit/busTunnels.json`: vůz tam zmizí mimo dohled hráče a cestující vidí tubus. Tabulku přepočti po změně tras, pruhů nebo silnic v dlaždicích. Kontrola celé sítě proti domům a vozovkám je `npx vite-node tests/dev/bus-routes.ts`.
 
 ```bash
@@ -155,6 +164,10 @@ node tools/clear-tram-masts.mjs               # tramvaje: opraví src/transit/tr
 - Tramvajový stožár z vozovky se posune podél závěsu nejvýš o 8 m. Když se nevejde, zavěsí se trolej napříč ulicí mezi stožáry za vozovkou nebo průčelími.
 - `build-tram-supports.mjs` stavbu zopakuje z celého výřezu OSM, opravu `clear-tram-masts.mjs` spusť hned po ní.
 - Hlídá to `tests/unit/wirePoles.test.ts` nad celými daty.
+
+## Pevné zábrany mostních parapetů
+
+`npm run data:parapets` (`tools/build-solid-parapets.ts`) zapíše do `src/data/solidParapets.json`, které kusy plných parapetů mají za lícem sráz přes 2 m a postavu i vozidlo zastaví. Pravidlo je v `src/world/solidParapets.ts`; za hry se nepočítá, hra soubor jen načte a výšky vezme z desky. Spusť ho **jako poslední krok**: po přestavbě `world/base.bin`, `terrain.bin`, po `build-street-levels.ts` a po změně mostů v `src/world/`. Zastaralý soubor shodí `tests/unit/solidParapets.test.ts`, který běží i v CI. Terén s vodou připravuje hra i generátor stejnou funkcí (`src/world/gameTerrain.ts`); novou úpravu výškopisu před stavbou mostů dej do ní.
 
 ## Výška ulic na nábřežích
 

@@ -7,17 +7,19 @@ export interface UltraFeature<T = unknown> {
   name: string;
   /** prvek nastavení, kterým jde doplněk vypnout i v Ultra (settings/graphicsParts.ts) */
   part?: UltraPart;
+  /** dočasná potřeba podle scény, např. rozpracovaná stavba v dosahu kamery */
+  needed?: () => boolean;
   /** stáhne data nebo modul (dynamickým importem); volá se nejdřív při prvním zapnutí Ultra */
   load: () => Promise<T>;
   /** nasadí data; volá se po každém zapnutí Ultra. Vrácený slib znamená, že se doplněk ukáže až po něm (nahrává se na grafickou kartu) */
-  apply: (data: T) => unknown;
+  apply: (data: T, current: () => boolean) => unknown;
   /** vrátí běžný vzhled; volá se při vypnutí Ultra. Data zůstanou v paměti pro další zapnutí. */
   remove?: (data: T) => void;
   /** uvolní velká data, která jde znovu postavit; volá se `KEEP_MS` po vypnutí. Další zapnutí pak začne zase od `load`. */
   unload?: (data: T) => void;
 }
 
-interface Entry { feature: UltraFeature; data: unknown; loaded: boolean; loading: Promise<void> | null; /** nasazený, ale ještě se připravuje */ showing: Promise<unknown> | null; applied: boolean; fails: number; retryAt: number; since: number; removedAt: number }
+interface Entry { feature: UltraFeature; data: unknown; loaded: boolean; loading: Promise<void> | null; /** nasazený, ale ještě se připravuje */ showing: Promise<unknown> | null; applied: boolean; application: number; fails: number; retryAt: number; since: number; removedAt: number }
 
 /** odložené stahování delší než tohle (ms) už nezdržuje další doplňky; spojení se mohlo zaseknout bez chyby */
 export const STALL_MS = 60_000;
@@ -45,6 +47,40 @@ export class UltraMode {
   private on = false;
   private off: readonly UltraPart[] = [];
   private entries = new Set<Entry>();
+  private idle = false;
+  private unloadTimer?: ReturnType<typeof setTimeout>;
+  get suspended(): boolean { return this.idle; }
+
+  /** Na titulní obrazovce běží pouze patřičné uvolnění dlouho vypnutých dat. */
+  setIdle(idle: boolean): void {
+    this.idle = idle;
+    clearTimeout(this.unloadTimer);
+    this.unloadTimer = undefined;
+    if (idle) {
+      // Hotové doplňky drží scénu. Rozpracované nasazení se zastaví stejnou cestou jako při vypnutí.
+      for (const e of this.entries) if (e.showing) this.remove(e);
+      this.scheduleUnload();
+    } else for (const e of this.entries) this.sync(e);
+  }
+
+  private scheduleUnload(): void {
+    if (!this.idle) return;
+    clearTimeout(this.unloadTimer);
+    const delay = this.unloadInactive();
+    this.unloadTimer = Number.isFinite(delay) ? setTimeout(() => this.scheduleUnload(), Math.ceil(delay)) : undefined;
+  }
+
+  private unloadInactive(): number {
+    const now = this.now();
+    let next = Infinity;
+    for (const e of this.entries) {
+      if (!e.loaded || e.applied || !e.feature.unload || this.wanted(e)) continue;
+      const delay = e.removedAt + KEEP_MS - now;
+      if (delay <= 0) this.unload(e);
+      else next = Math.min(next, delay);
+    }
+    return next;
+  }
 
   constructor(private now: () => number = () => performance.now()) {}
 
@@ -77,7 +113,7 @@ export class UltraMode {
 
   /** další odložený doplněk; po posledním se stahuje zase běžně */
   private pump(): void {
-    if (!this.queued || this.waiting) return;
+    if (!this.queued || this.waiting || this.idle) return;
     const left = [...this.entries].filter((e) => this.wanted(e) && !e.loaded);
     if (!left.length) { this.queued = false; return; }
     if (left.some((e) => e.loading && this.now() - e.since < STALL_MS)) return;
@@ -90,11 +126,12 @@ export class UltraMode {
   has(part: UltraPart): boolean { return this.on && !this.off.includes(part); }
 
   /** přihlásí doplněk; vrácená funkce ho odebere */
-  register<T>(feature: UltraFeature<T>): () => void {
-    const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, fails: 0, retryAt: 0, since: 0, removedAt: 0 };
+  register<T>(feature: UltraFeature<T>) {
+    const e: Entry = { feature: feature as UltraFeature, data: undefined, loaded: false, loading: null, showing: null, applied: false, application: 0, fails: 0, retryAt: 0, since: 0, removedAt: 0 };
     this.entries.add(e);
     this.sync(e);
-    return () => { this.entries.delete(e); this.remove(e); if (e.loaded) this.unload(e); };
+    const unregister = () => { this.entries.delete(e); this.remove(e); if (e.loaded) this.unload(e); };
+    return Object.assign(unregister, { refresh: () => { if (this.entries.has(e)) this.sync(e); } });
   }
 
   set(on: boolean, off: readonly UltraPart[] = []): void {
@@ -102,11 +139,12 @@ export class UltraMode {
     this.on = on;
     this.off = off;
     for (const e of this.entries) this.sync(e);
+    this.scheduleUnload();
   }
 
   /** ze smyčky hry: uvolní data dlouho vypnutých doplňků a zopakuje stahování, které selhalo */
   update(): void {
-    for (const e of this.entries) if (e.loaded && !e.applied && e.feature.unload && this.now() - e.removedAt >= KEEP_MS) this.unload(e);
+    this.unloadInactive();
     if (!this.on) return;
     if (this.queued) { this.pump(); return; }
     for (const e of this.entries) if (e.fails && !e.loading && this.now() >= e.retryAt) this.sync(e);
@@ -118,13 +156,16 @@ export class UltraMode {
     while ([...this.entries].some((e) => e.loading || e.showing)) await Promise.all([...this.entries].flatMap((e) => [e.loading, e.showing]));
   }
 
-  private wanted({ feature: { part } }: Entry): boolean { return this.on && (!part || !this.off.includes(part)); }
+  private wanted({ feature: { part, needed } }: Entry): boolean {
+    return this.on && (!part || !this.off.includes(part)) && (needed?.() ?? true);
+  }
 
   private sync(e: Entry): void {
     if (!this.wanted(e)) { this.remove(e); return; }
+    if (this.idle) return;
     if (e.loaded) { this.apply(e); return; }
     if (this.queued) { this.pump(); return; }
-    e.loading ??= this.load(e);
+    if (!e.fails || this.now() >= e.retryAt) e.loading ??= this.load(e);
   }
 
   private async load(e: Entry): Promise<void> {
@@ -144,17 +185,20 @@ export class UltraMode {
     // Ultra mohla mezitím skončit nebo se doplněk odhlásil
     if (e.loaded) {
       if (!this.entries.has(e)) this.unload(e);
-      else if (this.wanted(e)) this.apply(e);
+      else if (this.wanted(e) && !this.idle) this.apply(e);
     }
     this.pump();
+    this.scheduleUnload();
   }
 
   private apply(e: Entry): void {
     if (e.applied) return;
     e.applied = true;
+    const application = ++e.application;
+    const current = () => e.applied && e.application === application && !this.idle;
     const failed = (error: unknown) => console.error(`Ultra: ${e.feature.name}`, error);
     try {
-      const shown = e.feature.apply(e.data);
+      const shown = e.feature.apply(e.data, current);
       if (!(shown instanceof Promise)) return;
       // vypnutí `showing` zruší hned; opožděný konec staré přípravy nesmí ukončit novou
       const showing: Promise<unknown> = shown.catch(failed).then(() => { if (e.showing === showing) e.showing = null; });

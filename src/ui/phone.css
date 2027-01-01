@@ -90,6 +90,7 @@
 #phone .phone-links button:hover { text-decoration: underline; }
 
 body.touch #phone .phone-back { width: 44px; height: 44px; font-size: min(1.375rem, 36px); }
+body.touch #phone .trip-nav[data-a=trip] { font-size: .9375rem; }
 body.touch #phone .row :is([data-a="buy"], [data-a="ride"]) { min-height: max(44px, 2.5rem); }
 body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height: min(44rem, 100vh - 16px); }
 @media (max-height: 500px) {
@@ -159,6 +160,24 @@ body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
     overflow: hidden;
     overflow-wrap: anywhere;
   }
+  body.touch #phone .phone-latest:is([data-ticket-receipt], [data-ticket-failed], [data-save-failed]) {
+    height: auto;
+    min-height: 3em;
+    padding-block: .25em;
+  }
+  .phone-latest:is([data-ticket-receipt], [data-ticket-failed], [data-save-failed]) > span {
+    display: block;
+    overflow: visible;
+  }
+  body.touch #phone .phone-latest:is([data-ticket-failed], [data-save-failed]) {
+    display: block;
+    max-height: 47vh;
+    overflow-y: auto;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #phone:has(.phone-latest[data-ticket-failed]) .phone-status { display: none; }
+  body.touch #phone .phone-latest[data-ticket-failed] { max-height: 30vh; }
 }
 
 /* Pevná lišta má v toku vlastní výšku. Nechat nad ní místo i pro poslední řádek a jeho obrys. */

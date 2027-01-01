@@ -208,8 +208,20 @@ export class UltraTrees implements TreeDetail {
   private ask(job: TreeJob): Promise<TreeResult> {
     const w = this.start();
     return new Promise((ok, fail) => {
-      w.addEventListener('error', (e) => fail(new Error(e.message)), { once: true });
-      const got = (e: MessageEvent<TreeResult>) => { if (e.data.t !== job.t) return; w.removeEventListener('message', got); ok(e.data); };
+      const cleanup = () => {
+        w.removeEventListener('message', got);
+        w.removeEventListener('error', failed);
+      };
+      const failed = (e: ErrorEvent) => {
+        cleanup();
+        fail(new Error(e.message));
+      };
+      const got = (e: MessageEvent<TreeResult>) => {
+        if (e.data.t !== job.t) return;
+        cleanup();
+        ok(e.data);
+      };
+      w.addEventListener('error', failed);
       w.addEventListener('message', got);
       w.postMessage(job);
     });

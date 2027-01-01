@@ -195,6 +195,7 @@ export class AmbulanceJob implements DutyHost {
   /** Volné místo na chodníku; když u ulice žádné není, hledá se nejbližší průchozí bod. */
   private settle(c: Call): void {
     if (!this.ctx.world.travelReady(c.site.x, c.site.z, 40)) return;
+    this.ctx.world.prepareSite?.(c.site.x, c.site.z);
     const col = this.ctx.collision;
     // Zaparkované auto vedle pacienta by zakrylo ošetření a překáželo nosítkům.
     const cars = this.parkedNear(c.site.x, c.site.z, 36);

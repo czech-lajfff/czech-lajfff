@@ -84,6 +84,47 @@ export function packStreet(facade: number, rise: number): number {
   return q ? -(q * STREET_FLAG + Math.round(facade * 20)) : facade;
 }
 
+// Kladný rozsah nad ostatními kódy aFac.w. Přenáší stejný kvantovaný okap a chodník
+// jako packStreet, včetně nulového sklonu. I 100 * STREET_FLAG + 159999 + příznak < 2^24.
+const PLINTH_FLAG = 200000;
+
+export function withFacadePlinth(code: number): number {
+  return PLINTH_FLAG + (code < 0 ? -code : Math.round(code * 20));
+}
+
+export function hasFacadePlinth(code: number): boolean {
+  return code >= PLINTH_FLAG;
+}
+
+/** Původní kód včetně údaje o svahu, bez příznaku soklu. */
+export function streetFacadeCode(code: number): number {
+  if (!hasFacadePlinth(code)) return code;
+  const data = code - PLINTH_FLAG;
+  return data >= STREET_FLAG ? -data : data / 20;
+}
+
+export function facadeStreetRise(code: number): number {
+  return Math.floor(Math.max(0, -streetFacadeCode(code)) / STREET_FLAG) * 0.25;
+}
+
+export function plainFacadeCode(code: number): number {
+  const packed = streetFacadeCode(code);
+  return packed < 0 ? (-packed % STREET_FLAG) * 0.05 : packed;
+}
+
+/** Rozbalení atributu před interpolací. Záporné kódy mají stejnou cestu jako před příznakem. */
+export const facadeCodeGLSL = /* glsl */ `
+bool facadePlinth = facadeCode >= ${PLINTH_FLAG}.0;
+if (facadePlinth) {
+  float data = facadeCode - ${PLINTH_FLAG}.0;
+  facadeCode = data >= ${STREET_FLAG}.0 ? -data : (floor(data / 20.0) + mod(data, 20.0) / 20.0);
+}
+if (facadeCode < 0.0) {
+  streetCode = floor(-facadeCode / ${STREET_FLAG}.0);
+  facadeCode = (-facadeCode - streetCode * ${STREET_FLAG}.0) * 0.05;
+}
+`;
+
 /**
  * Doložené sgrafitové a malované fasády (OSM id): renesanční sgrafita Schwarzenberského a Martinického paláce a domu
  * U Minuty, malby Štorchova domu podle Mikoláše Alše (1897). Hra kreslí obecný vzor, ne konkrétní výjevy.

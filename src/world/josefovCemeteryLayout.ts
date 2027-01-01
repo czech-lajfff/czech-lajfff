@@ -1,4 +1,5 @@
-import { lerp, mulberry32, pointInRing, Polyline } from '../core/util';
+import { clamp, lerp, mulberry32, pointInRing, Polyline } from '../core/util';
+import { GridIndex } from '../city/spatial';
 import type { TileData } from '../data/types';
 
 // OSM identifikátory již obsažené v dlaždici světa. Geometrii nekopírujeme do zdrojového kódu.
@@ -93,19 +94,43 @@ export function cemeteryStoneCells(stones: GraveStone[]): StoneCell[] {
 }
 
 export interface GraveStone { x: number; z: number; w: number; h: number; d: number; yaw: number; tx: number; tz: number; variant: number; tone: number; sparse: boolean }
-function canPlaceStone({ ring, perimeter, paths }: CemeteryLayout, x: number, z: number): boolean {
-  return pointInRing(x, z, ring) && perimeter.project(x, z).d > 1.05
-    && paths.every((p) => p.project(x, z).d > 1.24);
+interface StoneClearance { ax: number; az: number; dx: number; dz: number; lengthSquared: number; radius: number }
+
+function stoneClearances({ perimeter, paths }: CemeteryLayout): GridIndex<StoneClearance> {
+  const index = new GridIndex<StoneClearance>(8);
+  const add = ({ pts }: Polyline, radius: number) => {
+    // Mřížka jen vyřazuje vzdálené úseky, o hranici pořád rozhoduje přesná projekce.
+    const pad = radius + 0.001;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+      const dx = bx - ax, dz = bz - az, lengthSquared = dx * dx + dz * dz || 1;
+      index.add('cemetery', { ax, az, dx, dz, lengthSquared, radius },
+        Math.min(ax, bx) - pad, Math.min(az, bz) - pad, Math.max(ax, bx) + pad, Math.max(az, bz) + pad);
+    }
+  };
+  add(perimeter, 1.05);
+  for (const path of paths) add(path, 1.24);
+  return index;
+}
+
+function clearOfPaths(index: GridIndex<StoneClearance>, candidates: StoneClearance[], x: number, z: number): boolean {
+  candidates.length = 0;
+  index.query(x, z, 0, candidates, false);
+  for (const { ax, az, dx, dz, lengthSquared, radius } of candidates) {
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / lengthSquared, 0, 1);
+    if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) <= radius) return false;
+  }
+  return true;
 }
 
 /** Modelová hustota, ne soupis hrobů: nepravidelné rozestupy, siluety a náklony bez jmen a nápisů. */
 export function cemeteryStones(layout: CemeteryLayout): GraveStone[] {
   const rng = mulberry32(27376003), out: GraveStone[] = [];
-  const step = 1.19;
+  const step = 1.19, clearances = stoneClearances(layout), candidates: StoneClearance[] = [];
   for (let j = 0; j < 174; j++) for (let i = 0; i < 95; i++) {
     const x = -349 + (i + rng() * 0.76 + (j % 2) * 0.5) * step;
     const z = -378 + (j + rng() * 0.73) * step;
-    if (!canPlaceStone(layout, x, z) || rng() < 0.09) continue;
+    if (!pointInRing(x, z, layout.ring) || !clearOfPaths(clearances, candidates, x, z) || rng() < 0.09) continue;
     out.push({
       x, z, w: 0.28 + rng() * 0.53, h: 0.22 + rng() ** 0.82 * 1.08, d: 0.12 + rng() * 0.18,
       yaw: 0.65 + (rng() - 0.5) * 1.93, tx: (rng() - 0.5) * 0.65, tz: (rng() - 0.5) * 0.62,

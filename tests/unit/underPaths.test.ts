@@ -147,17 +147,25 @@ it('ochrana spodní pěšiny u Mrázovky nezasahuje do příčného chodníku 14
 
 describe('dolní chodníky u Bubenské', () => {
   const roads = decodeTile(read('world/t_2_-3.bin')).roads;
-  for (const [id, underDeckDirection, limit] of [[28160878, 1], [633360699, -1], [637630676, -1], [633360700, 1, 7]] as const) {
-    it(`vede chodce pod mostovkou po cestě ${id} v obou směrech`, () => {
+  for (const [id, sampleFromStart, limit, inset = 0] of [
+    [28160878, true], [633360699, false], [637630676, false, undefined, 2.5], [633360700, true, 7],
+  ] as const) {
+    it(`zachová dolní trasu ${id} v obou směrech`, () => {
       const road = roads.find((r) => r.id === id)!;
       const line = new Polyline(Array.from(road.p));
       const hi = limit ?? line.length;
-      const [x, z] = line.sample(underDeckDirection === 1 ? 0 : hi);
-      const deck = bridges.deckAt(x, z)!;
+      const [x, z] = line.sample(sampleFromStart ? 0 : hi - inset);
+      const deck = bridges.deckAt(x, z);
       const street = collision.streetAt(x, z);
       expect(street.bridge).toBe(false);
-      expect(deck - street.y).toBeGreaterThan(1.2);
-      expect(collision.groundAt(x, z, deck).y).toBeCloseTo(deck, 5);
+      // Na konci 637630676 už chodník vychází zpod vozovky. Pokračování
+      // 633360700 za hranou desky nemá žádnou mostovku nad sebou.
+      if (id === 633360700) expect(deck).toBeNull();
+      else {
+        expect(deck).not.toBeNull();
+        expect(deck! - street.y).toBeGreaterThan(1.2);
+        expect(collision.groundAt(x, z, deck!).y).toBeCloseTo(deck!, 5);
+      }
       for (const dir of [1, -1]) {
         const falls: number[] = [];
         const result = walkPath(walker(collision), { id, line, bridge: false, lo: 0, hi }, dir, (fall) => falls.push(fall.drop));
@@ -166,6 +174,20 @@ describe('dolní chodníky u Bubenské', () => {
       }
     });
   }
+  it('souběžná pěšina 28552964 dosáhne napojení mimo jízdní pás', () => {
+    const road = roads.find(r => r.id === 28552964)!;
+    const line = new Polyline(Array.from(road.p));
+    const path = { id: road.id, line, bridge: false, lo: 0, hi: line.length };
+    for (const dir of [-1, 1]) {
+      const player = walker(collision);
+      const falls: number[] = [];
+      const result = walkPath(player, path, dir, fall => falls.push(fall.drop));
+      const [x, z] = line.sample(dir > 0 ? line.length : 0);
+      expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.35);
+      expect(result.events).toEqual([]);
+      expect(falls).toEqual([]);
+    }
+  });
 });
 
 it('projde přes východní nástup lávky na Slovanský ostrov v obou směrech', () => {
@@ -391,4 +413,32 @@ it('na pokračování spirály ze Spořilova se nastupuje na rampu i pod horním
   expect(bridges.deckAt(3741.1, 5328.6)).toBeGreaterThan(78);
   const path = { id: 491566180, line: route, bridge: false, lo: 0, hi: route.length };
   for (const dir of [1, -1]) expect(walkPath(walker(collision), path, dir).events).toEqual([]);
+});
+
+it('vozovka 185761530 plynule navazuje na ostrovní cestu 7649967', () => {
+  const tile = decodeTile(read('world/t_-2_1.bin'));
+  const road = tile.roads.find(r => r.id === 7649967)!;
+  const bridge = tile.roads.find(r => r.id === 185761530)!;
+  const line = new Polyline([...road.p.slice(-8), ...bridge.p.slice(2)]);
+  const start = line.length - Math.hypot(bridge.p[2] - bridge.p[0], bridge.p[3] - bridge.p[1]);
+  // Nová opora je ještě před původním čelem a spolu s vozovkou stoupá k mostu.
+  const [x0, z0] = line.sample(start - 2), [x1, z1] = line.sample(start - 0.6);
+  const lower = bridges.roadwayAt(x0, z0)!;
+  const upper = bridges.roadwayAt(x1, z1)!;
+  expect(upper - lower).toBeGreaterThan(0.1);
+  expect(upper - lower).toBeLessThan(0.25);
+  for (const dir of [-1, 1]) {
+    const from = dir > 0 ? 0 : start + 2, to = dir > 0 ? start + 2 : 0;
+    const player = walker(collision), [x, z] = line.sample(from);
+    player.spawn(x, z, 0, dir > 0 ? terrain.heightAt(x, z) : bridges.roadDeckAt(x, z, bridge.id)!);
+    const [tx, tz] = line.sample(to);
+    for (let k = 0; k < 150 && Math.hypot(player.pos.x - tx, player.pos.z - tz) > 0.15; k++) {
+      const along = line.project(player.pos.x, player.pos.z).s;
+      const [u, v] = line.sample(along + dir * 0.5), prev = player.pos.y;
+      player.update(0.05, Math.atan2(u - player.pos.x, v - player.pos.z));
+      expect(Math.abs(player.pos.y - prev)).toBeLessThan(0.18);
+      expect(player.swimming).toBe(false);
+    }
+    expect(Math.hypot(player.pos.x - tx, player.pos.z - tz)).toBeLessThan(0.18);
+  }
 });

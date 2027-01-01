@@ -1,7 +1,7 @@
 import { escapeHtml } from './phoneHome';
 
 /** Kontext ovládání podle stavu hry (`tram` = řidič tramvaje). */
-export type TouchContext = 'hidden' | 'ui' | 'foot' | 'boxing' | 'table-tennis' | 'basketball' | 'climbing' | 'bmx' | 'board' | 'vehicle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane' | 'transit' | 'tram' | 'ferry' | 'skydive' | 'balloon' | 'drone' | 'ball' | 'ladder' | 'cell-exercise';
+export type TouchContext = 'hidden' | 'ui' | 'foot' | 'boxing' | 'table-tennis' | 'basketball' | 'climbing' | 'bmx' | 'board' | 'vehicle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane' | 'transit' | 'tram' | 'ferry' | 'skydive' | 'balloon' | 'drone' | 'bird' | 'ball' | 'ladder' | 'cell-exercise';
 
 export type TouchPlayerMode = 'foot' | 'vehicle' | 'transit' | 'interior' | 'cutscene' | 'skydive' | 'climbing';
 
@@ -12,6 +12,7 @@ export interface TouchContextState {
   uiOpen: boolean;
   /** hráč řídí dron; vynechané = ne */
   dronePiloting?: boolean;
+  birdFlying?: boolean;
   boxingControlsActive: boolean;
   bmxRiding: boolean;
   /** jízda na prkně nebo freestyle koloběžce; vynechané = ne */
@@ -66,6 +67,7 @@ export function resolveTouchContext(s: TouchContextState): TouchContext {
   if (s.paused) return 'hidden';
   if (s.uiOpen) return 'ui';
   if (s.dronePiloting) return 'drone';
+  if (s.birdFlying && !s.uiOpen) return 'bird';
   if (s.boxingControlsActive) return 'boxing';
   if (s.bmxRiding) return 'bmx';
   if (s.boardRiding) return 'board';

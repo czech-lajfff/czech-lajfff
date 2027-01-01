@@ -1,5 +1,6 @@
 import { saveOutfit } from '../../src/player/outfits';
 import { sanitizeLook } from '../../src/player/playerLook';
+import { logical } from '../../src/settings/bindings';
 import { describe, it, expect } from 'vitest';
 import {
   defaultSettings, migrateSettings, loadSettings, saveSettings, applyPreset, matchPreset, detectQuality, initialQuality, graphicsOf,
@@ -17,12 +18,25 @@ describe('nastavení: migrace a validace', () => {
     for (const raw of [null, undefined, 42, 'x', [], { v: 'a' }]) expect(migrateSettings(raw, 'medium')).toEqual(defaultSettings('medium'));
   });
   it('nastavení v4 zachová volby a starší verze dostanou vypnuté pouliční potyčky', () => {
-    const settings = { ...defaultSettings(), soundCaptions: true, bindings: { KeyE: 'KeyT' }, reducedMotion: true };
+    const settings = { ...defaultSettings(), soundCaptions: true, bindings: { KeyE: 'KeyT', KeyT: 'KeyE' }, reducedMotion: true };
     expect(migrateSettings(settings)).toEqual(settings);
     expect(migrateSettings({ v: 1, muted: true })).toMatchObject({ v: 4, muted: true, soundCaptions: false, bindings: {}, trafficRules: 'fines', streetFights: false });
     expect(migrateSettings({ v: 3, trafficRules: 'free' })).toMatchObject({ v: 4, trafficRules: 'free', streetFights: false });
     expect(migrateSettings({ v: 3, streetFights: true })).toMatchObject({ v: 4, streetFights: true });
     expect(defaultSettings().streetFights).toBe(false);
+  });
+  it('nová zkratka božského panelu zachová výchozí i přemapovanou interakci', () => {
+    const defaults = migrateSettings({ v: 4, bindings: {} }).bindings;
+    expect(logical(defaults, 'KeyE')).toBe('KeyE');
+    expect(logical(defaults, 'KeyT')).toBe('KeyT');
+    const old = migrateSettings({ v: 4, bindings: { KeyE: 'KeyT' } }).bindings;
+    expect(old).toEqual({ KeyE: 'KeyT', KeyT: 'KeyE' });
+    expect(logical(old, 'KeyT')).toBe('KeyE');
+    expect(logical(old, 'KeyE')).toBe('KeyT');
+    const custom = migrateSettings({ v: 4, bindings: { KeyE: 'KeyY', KeyF: 'KeyT' } }).bindings;
+    expect(logical(custom, 'KeyY')).toBe('KeyE');
+    expect(logical(custom, 'KeyT')).toBe('KeyF');
+    expect(logical(custom, 'KeyE')).toBe('KeyT');
   });
   it('starší nastavení dostane kameru za ramenem, omezený pohyb uloženou volbu nepřepíše', () => {
     const { cameraSide: _, ...old } = defaultSettings();

@@ -108,21 +108,31 @@ export function legiiFacing(d: Deck, strip: Strip) {
 }
 
 /** Kuželkové zábradlí mostu Legií mezi `s.a` a `s.b`; `off` je osa parapetu od osy úseku. */
-export function legiiParapet(s: DeckSeg, off: number, strip: Strip): THREE.BufferGeometry[] {
+export function legiiParapet(s: DeckSeg, off: number, strip: Strip, atQuay = false): THREE.BufferGeometry[] {
   const l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, ux = (s.bx - s.ax) / l, uz = (s.bz - s.az) / l;
   const ends = (o: number, y: number): Row[] => [[s.ax + o * uz, s.ha + y, s.az - o * ux], [s.bx + o * uz, s.hb + y, s.bz - o * ux]];
+  const capEnds = (side: number, y: number): Row[] => {
+    const rows = ends(off + side * 0.25, y);
+    if (!atQuay) return rows;
+    const d = 0.35;
+    const last: Row = [s.bx + (off + side * 0.11) * uz, s.hb + y, s.bz - (off + side * 0.11) * ux];
+    const end = rows[1];
+    // Krycí deska se u koncového sloupku stáhne na šířku navazující zídky.
+    return [rows[0], [end[0] - d * ux, end[1] - (s.hb - s.ha) * d / l, end[2] - d * uz], last];
+  };
   const flat = (a: Row[], b: Row[], n: Row) => {
-    const geo = strip(a, b, [n, n]);
-    const c = new THREE.Color(CORNICE), color = new Float32Array(12);
-    for (let i = 0; i < 4; i++) color.set([c.r, c.g, c.b], i * 3);
+    const geo = strip(a, b, a.map(() => n));
+    const c = new THREE.Color(CORNICE), count = geo.getAttribute('position').count;
+    const color = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) color.set([c.r, c.g, c.b], i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
     geo.userData.ownColor = true;
     return geo;
   };
-  const out = [flat(ends(off - 0.25, LEGII_PARAPET), ends(off + 0.25, LEGII_PARAPET), [0, 1, 0])];
+  const out = [flat(capEnds(-1, LEGII_PARAPET), capEnds(1, LEGII_PARAPET), [0, 1, 0])];
   for (const side of [-1, 1]) {
     const n: Row = [side * uz, 0, -side * ux];
-    out.push(flat(ends(off + side * 0.25, 0.9), ends(off + side * 0.25, LEGII_PARAPET), n));
+    out.push(flat(capEnds(side, 0.9), capEnds(side, LEGII_PARAPET), n));
     out.push(pattern(strip(ends(off + side * 0.16, 0), ends(off + side * 0.16, UNDER_CAP), [n, n]), () => BRIDGE_PATTERN.baluster, (_, upper) => upper ? UNDER_CAP / 0.9 : 0));
   }
   return out;

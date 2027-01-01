@@ -189,6 +189,8 @@ function distinctLooks(n: number, make: (k: number) => PersonLook): number[] {
  * porovnávají s kamerou, takže dav nesmí být potomkem posunuté skupiny.
  */
 export class Crowd extends THREE.Group {
+  /** postavené davy (statická místa nejsou v game.people) */
+  static readonly built = new Set<Crowd>();
   readonly mesh: THREE.BatchedMesh;
   readonly cells: CrowdCell[];
   looks: PersonLook[];
@@ -284,6 +286,7 @@ export class Crowd extends THREE.Group {
 
   constructor(spots: readonly CrowdSpot[], rnd: () => number, opts: CrowdOpts = {}) {
     super();
+    Crowd.built.add(this);
     this.name = 'crowd';
     const n = spots.length;
     const weather = opts.weather ?? { temp: 8 };
@@ -813,8 +816,15 @@ export class Crowd extends THREE.Group {
     this.live.clear();
   }
 
+  /** přidá do `out` všechna místa davu do `r` metrů od bodu */
+  peopleWithin(x: number, z: number, r: number, out: { x: number; y: number; z: number }[]): void {
+    for (let i = 0; i < this.pos.length; i += 3)
+      if (Math.hypot(this.pos[i] - x, this.pos[i + 2] - z) < r) out.push({ x: this.pos[i], y: this.pos[i + 1], z: this.pos[i + 2] });
+  }
+
   /** vrátí živé postavy (geometrii a textury BatchedMesh uvolní disposeObject) */
   override dispose(): void {
+    Crowd.built.delete(this);
     this.disposed = true;
     this.releaseLive();
     super.dispose();

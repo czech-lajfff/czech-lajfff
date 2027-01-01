@@ -44,6 +44,15 @@ const CARD_ART: Partial<Record<ModeId, TitleArt>> = {
   sports: {
     icon: 'M3 16h4l3-7 4 8 3-5h4M5 6h.01M19 6h.01M5 6l4 4m10-4-4 4',
   },
+  'free-camera': {
+    icon: 'M3 8V5h4m10 0h4v3M3 16v3h4m10 0h4v-3M8 9h6v6H8zM14 11l4-2v6l-4-2',
+  },
+  'bird-view': {
+    icon: 'M2 7c5 0 8 2 10 5 2-3 5-5 10-5-2 5-5 8-8 9l-2 3-2-3c-3-1-6-4-8-9z',
+  },
+  ride: {
+    icon: 'M3 16v-4l2-5h14l2 5v4H3Zm0 0v3m18-3v3M3 12h18M6 14h2m8 0h2',
+  },
   tour: {
     icon: 'M12 3 20 20l-8-4-8 4 8-17Zm0 0v13m0-7 4 2',
   },

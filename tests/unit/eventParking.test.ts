@@ -66,7 +66,7 @@ it('od půlnoci do posledního průběhu používá pro každou hranu vlastní k
 it('přesune stejný vůz na nejbližší volné místo, až když nejsou vidět oba konce', () => {
   const car = { pos: new Vector3(), parked: true, owned: true } as Vehicle;
   const fleet: VehicleManager = Object.assign(Object.create(VehicleManager.prototype), {
-    ctx: { terrain: { heightAt: () => 1 }, collision: { standAt: () => 1, groundAt: () => ({ y: 2 }) } },
+    ctx: { terrain: { heightAt: () => 1 }, collision: { standAt: () => 1, groundAt: () => ({ y: 2 }), inside: () => false, resolve: () => ({ hit: false }) } },
     parkSpots: [5, 15, 25, 35, 45].map(x => ({ x, z: 0, h: 1, slot: String(x) })),
     parkingClosed: (x: number) => x < 10, reservedSlot: '15', parkingAvailable: (slot: string) => slot !== '25',
     vehicles: [car, { pos: new Vector3(35, 0, 0) }], version: 1, place: vi.fn(),

@@ -57,7 +57,7 @@ describe('světlomety Ultra', () => {
     L.update(null, 1, true, 0.016, ray); expect(P.w).toBe(0); expect(headUniforms.uHeadDir.value.w).toBe(0);
   });
   it('dálková jdou přemapovat a starší nastavení s obsazeným U zůstane', () => {
-    expect(readBindings(bind({}, 'KeyU', 'KeyT'))).toEqual({ KeyU: 'KeyT' });
+    expect(readBindings(bind({}, 'KeyU', 'KeyT'))).toEqual({ KeyU: 'KeyT', KeyT: 'KeyU' });
     const b = readBindings({ KeyE: 'KeyU' });
     expect(logical(b, 'KeyU')).toBe('KeyE'); expect(logical(b, physical(b, 'KeyU'))).toBe('KeyU');
   });

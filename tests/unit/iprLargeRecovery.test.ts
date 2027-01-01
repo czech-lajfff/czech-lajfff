@@ -153,7 +153,7 @@ it('chyba jedné úrovně ponechá obě původní geometrie', () => {
   expect(near().visible && batch.getVisibleAt(1)).toBe(true);
 });
 
-function mockStream() {
+function mockStream(worldManifest = manifest) {
   const postMessage = vi.fn();
   let reply!: (data: FromWorker) => void;
   vi.stubGlobal('Worker', class {
@@ -163,9 +163,25 @@ function mockStream() {
   });
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setInterval: () => 1 }));
   vi.stubGlobal('location', { href: 'http://localhost/' });
-  const w = new WorldStream(manifest, {} as BaseData, new ArrayBuffer(0), {} as TerrainData, 'data/');
+  const w = new WorldStream(worldManifest, {} as BaseData, new ArrayBuffer(0), {} as TerrainData, 'data/');
   return { w, reply, postMessage };
 }
+
+it('používá stejnou funkci výšky u domů z různých zpráv o dlaždicích', () => {
+  const { w, reply } = mockStream({ ...manifest, list: [[0, 0, 0, 0], [1, 0, 0, 0]] });
+  w.update(0, 0);
+  for (const tx of [0, 1]) {
+    const x = tx * 500;
+    const buildings = [{ id: tx + 1, p: [x, 0, x + 5, 0, x, 5], h: 10 }];
+    const bytes = encodeTile({ tx, tz: 0, buildings, roads: [], rails: [], areas: [], pois: [], trees: [], treeInfo: [], hedges: [] });
+    reply({ t: 'tile', tx, tz: 0, bytes: bytes.buffer as ArrayBuffer, infos: Float32Array.of(0, 10), signs: [], geo: [geometry()], trees: null, ms: 1 });
+  }
+  w.update(0, 0, Infinity);
+  const a = w.tiles.get('0,0')!.infos[0].streetHeight;
+  const b = w.tiles.get('1,0')!.infos[0].streetHeight;
+  expect(a).toBeTypeOf('function');
+  expect(a).toBe(b);
+});
 
 it('potvrzuje workeru až výsledek výměny po zpracování obou front, včetně odmítnutí', () => {
   const { w, reply, postMessage } = mockStream();

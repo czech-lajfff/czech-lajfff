@@ -39,7 +39,7 @@ import { passageDayGLSL } from './passageDay';
 import { INDOOR_FLOOR, passageFloorGLSL } from './passageFloor';
 import { applySnow } from './surfaceWeather';
 import type { ArcadeSpan } from './arcades';
-import { HALL_STYLE, hallFacadeGLSL, MARKET_HALL_PROFILE_CODE, marketHallProfileGLSL, OFFICE_STYLE, officeParterGLSL, PANEL_STYLE, BAY_W, BAY_ROUND, FLOOR_H, GABLE_STYLE, MIN_WINDOW_WALL, WINDOW, STREET_FLAG, STYLE_FLAG, PARTER_H, parterAxisGLSL, shopOpeningsGLSL, residentialOpeningsGLSL, type FacadeFirePlan } from './facade';
+import { HALL_STYLE, hallFacadeGLSL, MARKET_HALL_PROFILE_CODE, marketHallProfileGLSL, OFFICE_STYLE, officeParterGLSL, PANEL_STYLE, BAY_W, BAY_ROUND, FLOOR_H, GABLE_STYLE, MIN_WINDOW_WALL, WINDOW, facadeCodeGLSL, STYLE_FLAG, PARTER_H, parterAxisGLSL, shopOpeningsGLSL, residentialOpeningsGLSL, type FacadeFirePlan } from './facade';
 import { PASSAGE_FIXTURE, PASSAGE_PLASTER, passageGLSL, passageOpeningGLSL, PORTAL_SIDE, portalStoneGLSL, SURVEYED_WALL } from './passageShape';
 import { attachPassageCuts, passageCutTable } from './passageCutTable';
 import { windowReliefGLSL } from './windowRelief';
@@ -224,11 +224,7 @@ float streetCode = 0.0, facadeCode = aFac.w;
 bool surveyedWall = aFac.xy == vec2(${f1(PASSAGE_PLASTER[0])}, ${f1(PASSAGE_PLASTER[1])}) && aFac.z == 0.0
   && facadeCode >= ${f1(SURVEYED_WALL.plinth - SURVEYED_WALL.below)} && facadeCode <= ${f1(SURVEYED_WALL.plaster)};
 if (surveyedWall) facadeCode = 0.0;
-if (facadeCode < 0.0) {
-  streetCode = floor(-facadeCode / ${f1(STREET_FLAG)});
-  facadeCode = (-facadeCode - streetCode * ${f1(STREET_FLAG)}) * 0.05;
-}
-float len = aFac.z;
+${facadeCodeGLSL}float len = aFac.z;
 vShopPlan = 0u;
 float wallU = aFac.x, wallV = aFac.y;
 if (len >= ${f1(SHOP_PACK_MIN)}) {
@@ -670,7 +666,7 @@ function addUltraFacade(sh: THREE.WebGLProgramParametersWithUniforms, kit: Facad
   const g = kit.glsl;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGab; attribute vec3 aGabEnds; flat varying highp uvec4 vShops; varying vec2 vGab; flat varying vec2 vGabK; varying vec3 vGabEnds;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGab = aGab.xy; vGabK = aGab.zw; vGabEnds = aGabEnds;')
-    .replace('#include <project_vertex>', () => `${kit.shopVertex}\n#include <project_vertex>`);
+    .replace('#include <project_vertex>', () => `${kit.shopVertex}\nif (facadePlinth) vGabK.x = 1.0;\n#include <project_vertex>`);
   const put = (from: string, to: string): void => {
     if (!sh.fragmentShader.includes(from)) throw new Error(`Fasády Ultra: v shaderu chybí ${from.slice(0, 60)}`);
     sh.fragmentShader = sh.fragmentShader.replace(from, () => to);
@@ -1103,7 +1099,7 @@ export class Buildings {
     ultraMode.register({
       name: 'fasády', part: 'facades',
       load: () => loadLate(() => import('./ultra/ultraFacades')).then((m) => m.loadFacadeKit()),
-      apply: (kit) => {
+      apply: (kit, current) => {
         if (!ultra) {
           const material = finish(makeMaterial(this.night, this.lit, this.fireFacadeUniforms, this.roomsOpen, this.diningOpen, { kit, wet: this.wet, shopNow: this.shopNow }));
           ultra = { material, fading: fading(material) };
@@ -1111,8 +1107,8 @@ export class Buildings {
         const set = ultra;
         // Nejdřív přeložit shadery (denní i noční), teprve pak vyměnit; Ultra mohla mezitím skončit.
         const mesh = [...this.tiles.values()].flatMap((t) => t.meshes)[0];
-        void prepareUltra(mesh?.geometry, [set.material, set.fading], this.group.parent).then(() => {
-          if (!ultraMode.has('facades')) return;
+        return prepareUltra(mesh?.geometry, [set.material, set.fading], this.group.parent, undefined, current).then(() => {
+          if (!current()) return;
           this.useMaterials(set);
           this.dress(kit);
         });

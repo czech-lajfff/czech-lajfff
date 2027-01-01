@@ -79,6 +79,9 @@ import { advanceStroke, paddleboardBalance, paddleboardNorthBoundary, PADDLE_SPE
   type PaddleCraftKind, type PaddleRentalSite, type RentalAvailability, type StrokeState } from './paddleCraftLogic';
 import { certovkaClosed } from './certovkaLimit';
 import { riverFlow } from '../world/waterDetail';
+import { canDriveOff, pickRideSpot, rideCandidates, RideHazards, runwayPoses, type RideGround, type RideCandidate, type RidePose, type RideSurface, openWaterHeading, BIG_HEIGHT, crowded, wideStart, type RidePerson } from './rideSpawn';
+import type { RoadGraph } from '../roads/RoadGraph';
+import type { RunwayRec } from '../data/regionTypes';
 
 export type VehicleKind = ServiceKind | 'car' | 'taxi' | 'van' | 'ebike' | 'cargoBike' | 'escooter' | 'boat' | 'paddle' | 'kayak' | 'paddleboard' | 'rowboat' | 'plane';
 
@@ -726,17 +729,25 @@ export class VehicleManager {
     if (bikes) this.pruneTileBikes(bikes);
   }
 
+  /** Zdroje míst startu režimu Jízda: dopravní graf (pruh a směr) a dráha letiště. */
+  rideSources: { graph?: () => RoadGraph | null; runway?: () => RunwayRec | null; people?: (x: number, z: number, r: number) => readonly RidePerson[] } = {};
+
   /** Summons a free vehicle at the nearest clear surface suitable for its type. */
-  summonGodVehicle(kind: VehicleKind, body?: CarBody): Vehicle | null {
-    if (!this.ctx.player.godMode || !this.ctx.canTravel || (body && !(body in BODY_SPECS))) return null;
+  summonGodVehicle(kind: VehicleKind, body?: CarBody, paint?: string, near?: { x: number; z: number }): Vehicle | null {
+    const ride = this.ctx.gameMode === 'ride';
+    // Jízda vyměňuje prostředek i z vozidla: nový musí vzniknout dřív, než starý zmizí
+    if (!(this.ctx.player.godMode || ride) || !(ride ? this.ctx.canSwapRide : this.ctx.canTravel) || (body && !(body in BODY_SPECS))) return null;
     const shape = this.spawnShape(kind, body);
     const origin = this.ctx.player.pos;
     const actors = this.nearbyActors();
     let spot: { x: number; z: number; h: number; y: number } | null = null;
-    if (shape.water) spot = this.findWaterSpot(kind as 'boat' | 'paddle', shape, origin.x, origin.z, actors);
+    if (shape.water) {
+      spot = this.findWaterSpot(kind === 'boat' ? 'boat' : 'paddle', shape, near?.x ?? origin.x, near?.z ?? origin.z, actors, ride);
+    } else if (ride) spot = kind === 'plane' ? this.findRunwaySpot(shape, actors)
+      : this.rideSpot(isTwoWheeler(kind) ? 'cycle' : 'car', shape, actors, near);
     else if (kind === 'plane') spot = this.findPlaneSpot(shape, origin.x, origin.z, actors);
     else {
-      const road = nearestCandidate(origin, this.loadedRoadSpots(), candidate => this.roadSpotSafe(candidate, shape, actors));
+      const road = nearestCandidate(origin, this.loadedRoadSpots(), candidate => this.preparedRoadSpot(candidate, shape, actors));
       if (road) {
         const surface = this.ctx.collision.groundAt(road.x, road.z);
         spot = { ...road, y: surface.y };
@@ -749,8 +760,9 @@ export class VehicleManager {
     const color = kind === 'police' ? '#fff' : kind === 'ambulance' || kind === 'responseVan' ? '#fff'
       : kind === 'fire' ? '#c73d32' : kind === 'boat' ? '#1f4e79' : kind === 'paddle' ? '#f1c40f'
       : kind === 'plane' ? '#fff' : kind === 'ebike' ? '#2ecc71' : kind === 'cargoBike' ? '#65745e'
-      : kind === 'escooter' ? '#e67e22' : '#55758b';
-    const vehicle = new Vehicle(kind, spot.x, spot.z, spot.h, color, true, body);
+      : kind === 'escooter' ? '#e67e22' : kind === 'kayak' ? '#df573b' : kind === 'paddleboard' ? '#d9534f'
+      : kind === 'rowboat' ? '#8b6848' : '#55758b';
+    const vehicle = new Vehicle(kind, spot.x, spot.z, spot.h, ride && paint || color, true, body);
     vehicle.godSummoned = true;
     vehicle.paid = true;
     this.addVehicle(vehicle, spot.y);
@@ -762,10 +774,73 @@ export class VehicleManager {
     if (car) return { radius: Math.hypot(car.length / 2, car.width / 2) + 0.25, width: car.width, height: car.height, water: false };
     if (kind === 'boat') return { radius: 4.2, width: 3.6, height: 3.4, water: true };
     if (kind === 'paddle') return { radius: 1.2, width: 1.3, height: 2.4, water: true };
+    if (kind === 'kayak' || kind === 'paddleboard') return { radius: 1.6, width: 0.9, height: 2.4, water: true };
+    if (kind === 'rowboat') return { radius: 2, width: 1.6, height: 2.4, water: true };
     if (kind === 'plane') return { radius: 6.5, width: 13, height: 3.6, water: false };
     if (kind === 'cargoBike') return { radius: 1.6, width: 1.1, height: 2.1, water: false };
     if (kind === 'ebike' || kind === 'escooter') return { radius: 1.2, width: 0.8, height: 1.8, water: false };
     return { radius: 2, width: 2.2, height: 3, water: false };
+  }
+
+  /**
+   * Bezpečné místo v načteném okolí pro kolo (i prkno a koloběžku) nebo auto v režimu Jízda.
+   * Výchozí tvar je kolo.
+   */
+  rideSpot(surface: RideSurface, shape: SpawnShape = this.spawnShape('ebike'), actors: readonly SpawnObstacle[] = this.nearbyActors(),
+    near: { x: number; z: number } = this.ctx.player.pos): (RidePose & { y: number }) | null {
+    const tiles = [...this.ctx.world.tiles.values()].map(tile => tile.data);
+    const col = this.ctx.collision, candidates = rideCandidates(tiles, surface), hazards = new RideHazards(tiles);
+    const ground: RideGround = {
+      height: (x, z, yHint) => col.groundAt(x, z, yHint).y,
+      // po celé cestě voda a stejný svislý rozsah jako na startu
+      blocked: (x, z, y) => col.groundAt(x, z, y + 1).water || col.resolve(x, z, shape.width / 2 + 0.1, y + 0.1, shape.height).hit,
+    };
+    // dlaždice je v `tiles` dřív, než má kolize: místo se ověřuje, ne jen okolí cíle
+    const fits = (p: RidePose, road: RideCandidate, alone: boolean, wide: boolean) => this.ctx.world.travelReady(p.x, p.z, 20)
+      && !(wide && !wideStart(p, road, this.rideSources.graph?.() ?? null)) && this.roadSpotSafe({ ...p, width: road.width }, shape, actors)
+      && !col.groundAt(p.x, p.z).bridge && canDriveOff(p, ground) && !(alone && this.peopleAt(p, shape));
+    const big = surface === 'car' && shape.height >= BIG_HEIGHT;
+    // přednost má místo bez lidí a u velkých vozů široká ulice; když takové není, ustupuje se
+    const wishes: readonly (readonly [alone: boolean, wide: boolean])[] = big
+      ? [[true, true], [true, false], [false, true], [false, false]] : [[true, false], [false, false]];
+    // meze pokusů: po první dostavbě už okolní památky stojí a další výběr je vidí
+    for (let attempt = 0; attempt < 8; attempt++) {
+      let chosen: RideCandidate | null = null, pose: RidePose | null = null, wish = wishes[0];
+      for (wish of wishes) {
+        const [alone, wide] = wish;
+        pose = pickRideSpot(near, candidates, surface, hazards, this.rideSources.graph?.() ?? null,
+          (p, road) => { chosen = road; return fits(p, road, alone, wide); });
+        if (pose) break;
+      }
+      if (!pose || !chosen) return null;
+      // památka z fronty se dostaví jen u vybraného místa, to se pak ověří znovu
+      this.ctx.world.prepareSite?.(pose.x, pose.z);
+      if (fits(pose, chosen, ...wish)) return { ...pose, y: col.groundAt(pose.x, pose.z).y };
+    }
+    return null;
+  }
+
+  /** Lidé do 3 m od obrysu prostředku nebo v cestě před ním. */
+  private peopleAt(pose: RidePose, shape: SpawnShape): boolean {
+    const people = this.rideSources.people;
+    // `radius` je s rezervou delší než půlka vozu, obrys tedy spíš přesahuje
+    return !!people && crowded(pose, this.ctx.collision.groundAt(pose.x, pose.z).y, shape.radius, shape.width / 2, people);
+  }
+
+  /**
+   * Volné místo na skutečné dráze. Letiště leží mimo městské dlaždice: `rideSources.runway` smí dráhu vrátit
+   * až po postavení letiště (terén a kolize budov).
+   */
+  private findRunwaySpot(shape: SpawnShape, actors: readonly SpawnObstacle[]): (RidePose & { y: number }) | null {
+    const runway = this.rideSources.runway?.();
+    if (!runway) return null;
+    for (const pose of runwayPoses(runway)) {
+      const surface = this.ctx.collision.groundAt(pose.x, pose.z);
+      if (surface.water || surface.bridge || this.ctx.collision.inside(pose.x, pose.z, surface.y + 0.5) ||
+          this.ctx.collision.resolve(pose.x, pose.z, shape.radius, surface.y + 0.1, shape.height).hit) continue;
+      if (this.clearOfActors(pose.x, pose.z, surface.y, shape, actors)) return { ...pose, y: surface.y };
+    }
+    return null;
   }
 
   private loadedRoadSpots(): RoadSpawnSpot[] {
@@ -815,6 +890,13 @@ export class VehicleManager {
     return this.clearOfActors(candidate.x, candidate.z, surface.y, shape, actors);
   }
 
+  /** výběr místa: dotaz, postavit jen u vyhovujícího, co čeká ve frontě, a ověřit ho znovu stejnou podmínkou */
+  private preparedRoadSpot(candidate: RoadSpawnSpot, shape: SpawnShape, actors: readonly SpawnObstacle[]): boolean {
+    if (!this.roadSpotSafe(candidate, shape, actors)) return false;
+    this.ctx.world?.prepareSite?.(candidate.x, candidate.z);
+    return this.roadSpotSafe(candidate, shape, actors);
+  }
+
   private radialSpot(
     x: number, z: number, maxRadius: number, step: number,
     accepts: (px: number, pz: number, heading: number) => { y: number; heading?: number } | null,
@@ -833,15 +915,27 @@ export class VehicleManager {
     return null;
   }
 
-  private findWaterSpot(kind: 'boat' | 'paddle', shape: SpawnShape, x: number, z: number, actors: readonly SpawnObstacle[]) {
+  private findWaterSpot(kind: 'boat' | 'paddle', shape: SpawnShape, x: number, z: number, actors: readonly SpawnObstacle[], downstream = false) {
     const fore = kind === 'boat' ? 3.3 : 0.65, aft = kind === 'boat' ? 3.35 : 0.65;
     const clearance = kind === 'boat' ? 3.4 : 2.4;
-    return this.radialSpot(x, z, 2200, 8, (px, pz, heading) => {
+    return this.radialSpot(x, z, 2200, 8, (px, pz, radial) => {
       if (!this.loadedAt(px, pz)) return null;
+      // v režimu Jízda míří příď po proudu
+      let heading = radial;
+      if (downstream) { const [, fx, fz] = riverFlow(px, pz); heading = Math.atan2(fx, fz); }
+      // čluny a letadlo se hledají i daleko: postavit, co u zkoušeného místa čeká ve frontě
+      this.ctx.world?.prepareSite?.(px, pz);
       const surface = this.ctx.collision.groundAt(px, pz, -Infinity);
       if (!surface.water || this.ctx.collision.inside(px, pz, surface.level - 0.1) ||
           this.ctx.collision.resolve(px, pz, kind === 'boat' ? 1.8 : 0.7, surface.level - 0.5, clearance).hit ||
           !this.clearOfActors(px, pz, surface.level, shape, actors)) return null;
+      // v režimu Jízda dál od břehu a mostu, přídí do volné vody
+      if (downstream) {
+        const open = openWaterHeading(px, pz, heading, (tx, tz) => this.loadedAt(tx, tz) &&
+          this.ctx.collision.groundAt(tx, tz, -Infinity).water && !this.ctx.collision.groundAt(tx, tz).bridge);
+        if (open === null) return null;
+        heading = open;
+      }
       const fx = Math.sin(heading), fz = Math.cos(heading), sx = Math.cos(heading), sz = -Math.sin(heading);
       const points: [number, number, number][] = [
         [px, pz, shape.radius], [px + fx * fore, pz + fz * fore, 1.2], [px - fx * aft, pz - fz * aft, 1.2],
@@ -851,7 +945,7 @@ export class VehicleManager {
         const water = this.ctx.collision.groundAt(tx, tz, -Infinity);
         if (!this.loadedAt(tx, tz) || !water.water || this.ctx.collision.hitsBridgeNavigation(tx, tz, radius, water.level, clearance)) return null;
       }
-      return { y: surface.level };
+      return { y: surface.level, heading };
     });
   }
 
@@ -859,6 +953,7 @@ export class VehicleManager {
     const roadGrid = this.planeRoadGrid();
     return this.radialSpot(x, z, 800, 12, (px, pz) => {
       if (!this.loadedAt(px, pz) || this.nearPlaneRoad(px, pz, shape.radius, roadGrid)) return null;
+      this.ctx.world?.prepareSite?.(px, pz);
       const surface = this.ctx.collision.groundAt(px, pz);
       if (surface.water || surface.bridge || this.ctx.collision.inside(px, pz, surface.y + 0.5) ||
           this.ctx.collision.resolve(px, pz, shape.radius, surface.y + 0.1, shape.height).hit ||
@@ -929,17 +1024,31 @@ export class VehicleManager {
   /** Nejbližší volné místo na načtené ulici; převzetí auta nikoho nepřemístí. */
   deliverySpot(from?: Vehicle): (ParkSpot & { y: number }) | undefined {
     const p = from?.pos ?? this.ctx.cityPos;
-    let best: ParkSpot | undefined, limit = Infinity;
+    const near: { s: ParkSpot; d: number }[] = [];
     for (const s of this.parkSpots) {
       const d = Math.hypot(s.x - p.x, s.z - p.z);
-      if (d >= limit || (from ? d > 800 : d < 3 || d >= 300)) continue;
+      if (from ? d > 800 : d < 3 || d >= 300) continue;
       if (s.slot && (s.slot === this.reservedSlot || this.parkingAvailable?.(s.slot) === false)) continue;
       if (this.parkingClosed?.(s.x, s.z)) continue;
       if (this.vehicles.some(v => v !== from && Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 6)) continue;
-      best = s; limit = d;
+      near.push({ s, d });
     }
-    // Stání vznikají u obrubníku, i když nad ulicí vede most.
-    return best && { ...best, y: parkingSupport(this.ctx.collision, best.x, best.z, best.h).y };
+    for (const { s } of near.sort((a, b) => a.d - b.d)) {
+      this.ctx.world?.prepareSite?.(s.x, s.z);
+      // Stání vznikají u obrubníku, i když nad ulicí vede most.
+      const y = parkingSupport(this.ctx.collision, s.x, s.z, s.h).y;
+      if (!this.blockedStand(s, y)) return { ...s, y };
+    }
+    return undefined;
+  }
+
+  /** Stojí na místě auta dům nebo památka? Střed a oba konce; dotaz míří nad zaparkovaná auta. */
+  private blockedStand(s: ParkSpot, y: number): boolean {
+    const { collision } = this.ctx;
+    return [0, -1.8, 1.8].some(along => {
+      const x = s.x + Math.sin(s.h) * along, z = s.z + Math.cos(s.h) * along;
+      return collision.inside(x, z, y + 0.5) || collision.resolve(x, z, 0.8, y + 1.2, 0.5).hit;
+    });
   }
 
   /** Stání podél ulic v okolí, která nejsou vyhrazená ani uzavřená kvůli akci. */
@@ -1173,8 +1282,11 @@ export class VehicleManager {
 
   /** části dotykové nápovědy k letadlu, které ještě čekají, a za jak dlouho přijde další */
   private planeTips: (() => string)[] = [];
+  private showedTouchCarHelp = false;
   private planeTipIn = 0;
   private planeHelp(): void {
+    // Jízda ukazuje po výběru vlastní nápovědu, druhá by ji opakovala
+    if (this.ctx.gameMode === 'ride') return;
     const { hud } = this.ctx;
     const exit = this.ctx.input.touchMode ? 'F' : keyLabel(physical(this.ctx.input.bindings, 'KeyF'));
     const challenge = modeRules[this.ctx.gameMode].letnaChallenge;
@@ -1265,8 +1377,15 @@ export class VehicleManager {
       if (v?.carSpec && v.isDetailed) contactShade.add(v.pos.x, v.pos.y, v.pos.z, v.heading, v.carSpec);
       if (v) {
         const exit = () => this.tryExit();
-        const jumping = v.kind === 'plane' && v.airborne && this.skydive.offer(v.pos.x, v.pos.y - 2, v.pos.z, exit);
-        if (!jumping) this.ctx.offerInteraction({ key: 'KeyF', label: t('veh.exit'), dist: -Infinity, action: exit });
+        // v režimu Jízda se nevystupuje vůbec: k tomu slouží „Vyměnit“
+        const ride = this.ctx.gameMode === 'ride';
+        const jumping = !ride && v.kind === 'plane' && v.airborne && this.skydive.offer(v.pos.x, v.pos.y - 2, v.pos.z, exit);
+        if (!jumping && !ride) {
+          const label = t('veh.exit');
+          const touchCar = this.ctx.input.touchMode && v.carSpec
+            ? { kind: 'exit' as const, prompt: label } : undefined;
+          this.ctx.offerInteraction({ key: 'KeyF', label, touchCar, dist: -Infinity, action: exit });
+        }
       }
       return;
     }
@@ -1288,7 +1407,11 @@ export class VehicleManager {
           action: () => this.showRentalInfo(v) });
         return;
       }
-      this.ctx.offerInteraction({ key: 'KeyF', label: this.entryLabel(v), dist: bd, action: () => this.enter(v) });
+      const touchCar = this.ctx.input.touchMode && v.carSpec && v !== this.strandedCar && !this.vehicleBanned(v)
+        ? { kind: 'enter' as const, prompt: !v.paid && v.spec.fee
+          ? t('veh.touchEnterFee', { fee: formatKc(v.spec.fee) }) : t('veh.touchEnter') }
+        : undefined;
+      this.ctx.offerInteraction({ key: 'KeyF', label: this.entryLabel(v), touchCar, dist: bd, action: () => this.enter(v) });
     }
   }
 
@@ -1770,7 +1893,7 @@ export class VehicleManager {
   tooDrunk(): boolean { return this.ctx.player.drinkPending || this.ctx.player.drunk > 0; }
 
   enter(v: Vehicle): void {
-    const { player, economy, hud, rig } = this.ctx;
+    const { player, economy, hud, rig, gameMode } = this.ctx;
     if (this.current || player.mode !== 'foot' || !this.ctx.outdoors || !this.vehicles.includes(v) || v.queueOnly) return;
     if (v === this.strandedCar) { hud.notify(t('own.stranded')); return; }
     if (this.vehicleBanned(v)) { hud.notify(t('driverPoints.vehicleDenied'), 'bad'); return; }
@@ -1836,7 +1959,7 @@ export class VehicleManager {
           forward: key('KeyW'), reverse: key('KeyS'), left: key('KeyA'), right: key('KeyD'), view: key('KeyV'), exit: key('KeyF'),
         });
       }
-      hud.notify(help, 'info', 7500);
+      if (gameMode !== 'ride') hud.notify(help, 'info', 7500);
     }
     if (v.kind === 'plane') {
       v.quat.setFromEuler(new THREE.Euler(0, v.heading, 0, 'YXZ'));
@@ -1844,13 +1967,17 @@ export class VehicleManager {
       v.throttle = 0;
       v.gearDown = true;
       this.planeHelp();
-    } else if (isServiceKind(v.kind)) {
+    } else if (gameMode !== 'ride' && isServiceKind(v.kind)) {
       const { bindings } = this.ctx.input;
       hud.notify(t('veh.serviceHelp', {
         beacon: keyLabel(physical(bindings, 'KeyJ')), siren: keyLabel(physical(bindings, 'KeyK')),
       }), 'info', 6000);
-    } else if (v.kind === 'taxi') {
+    } else if (gameMode !== 'ride' && v.kind === 'taxi') {
       hud.notify(this.taxiNote?.() ?? t('veh.taxiJob'), 'info', 6000);
+    }
+    if (gameMode !== 'ride' && v.carSpec && this.ctx.input.touchMode && !this.showedTouchCarHelp) {
+      this.showedTouchCarHelp = true;
+      hud.notify(t('veh.touchDriveHelp'), 'info', 6500, 'car-controls');
     }
     for (const f of this.onEnter) f(v);
   }
@@ -1881,6 +2008,24 @@ export class VehicleManager {
     }
     this.ctx.rig.target.copy(this.ctx.player.pos); this.ctx.rig.snap();
     return true;
+  }
+
+  /** Režim Jízda: odstraní nepoužitá vyvolaná vozidla; `keep` je nový, do kterého se teprve nastoupí. */
+  dropSummoned(keep?: Vehicle): void {
+    for (const old of [...this.vehicles]) if (old !== keep && old.godSummoned && !old.occupied && old !== this.current) this.removeVehicle(old);
+  }
+
+  /**
+   * Režim Jízda: výměna prostředku. Řidič opustí současný vůz kdekoli (i za letu) a ten hned zmizí
+   * i se zvukem a světly. Volat až po tom, co nový prostředek opravdu vznikl.
+   */
+  discardCurrent(): void {
+    const v = this.current;
+    if (!v || this.ctx.gameMode !== 'ride') return;
+    const { player } = this.ctx;
+    this.leaveVehicle(v, { x: v.pos.x, z: v.pos.z, yHint: v.pos.y, swim: false });
+    player.avatar.root.scale.setScalar(player.avatar.scale);
+    this.removeVehicle(v);
   }
 
   tryExit(): void {
@@ -1928,6 +2073,7 @@ export class VehicleManager {
       player.sync();
     }
     this.restoreWalkView();
+    if (v.carSpec && this.showedTouchCarHelp) hud.dismissNotice(t('veh.touchDriveHelp'));
     for (const f of this.onExit) f(v);
   }
 

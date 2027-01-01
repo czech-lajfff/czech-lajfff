@@ -374,6 +374,8 @@ export class Interiors {
       }
       this.customLight = updateLight;
       this.scene = scene;
+      // východy se vybírají podle kolizí: nejdřív postavit památku, která u dveří čeká ve frontě
+      if (from) ctx.world?.prepareSite?.(doorX, doorZ);
       this.outside = from && typeof ctx.world?.tilesNear === 'function'
         ? prepareExits(doorExits(ctx.collision, ctx.world, { x: doorX, z: doorZ }, from), () => this.scene === scene)
         : undefined;
@@ -443,6 +445,9 @@ export class Interiors {
     const entry = this.exitPos;
     this.exiting = ctx.fade(async () => {
       if (!this.scene) return;
+      // za návštěvy mohla zůstat ve frontě památka u cíle: místo se vybírá až s jejími kolizemi
+      const goal = to ?? entry.door ?? entry;
+      ctx.world?.prepareSite?.(goal.x, goal.z);
       let at = to;
       if (waitForDoor && !at && this.outside && entry.door && entry.heightHint !== undefined) {
         const from = { ...entry, heightHint: entry.heightHint };

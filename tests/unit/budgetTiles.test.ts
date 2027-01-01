@@ -235,3 +235,84 @@ describe('úplnost během otáčení kamery', () => {
     expect(yaws).toHaveLength(1);
   });
 });
+
+describe('přednost dlaždic u cíle přesunu', () => {
+  it('dlaždice zadaného okruhu se žádají před bližšími a po zrušení platí zase vzdálenost', () => {
+    const list = Array.from({ length: 12 }, (_, i) => [i - 1, 0, 0, 0]) as WorldManifest['list'];
+    const asked = (prefer: boolean) => {
+      const { w, sent } = stream(list);
+      // první dotaz už odešel při vytvoření, proto se ptáme kolem vzdálenějšího místa
+      const release = w.prioritize([{ x: 3700, z: 250, radius: 100 }]);
+      if (!prefer) release();
+      sent.length = 0;
+      w.update(3000, 250);
+      return sent.filter((m) => m.t === 'tile').map((m) => m.tx);
+    };
+    expect(asked(true)[0]).toBe(7);
+    expect(asked(false)[0]).not.toBe(7);
+  });
+});
+
+describe('souběžné přednosti dlaždic', () => {
+  const list = Array.from({ length: 24 }, (_, i) => [i - 1, 0, 0, 0]) as WorldManifest['list'];
+  it.each([[0, 1], [1, 0]])('zrušení požadavku %i nechá přednost běžícímu %i', (first, other) => {
+    const { w, sent } = stream(list);
+    const releases = [3700, 2200].map((x) => w.prioritize([{ x, z: 250, radius: 100 }]));
+    releases[first]();
+    sent.length = 0;
+    w.update(3000, 250);
+    expect(sent.filter((m) => m.t === 'tile')[0].tx).toBe([7, 4][other]);
+    releases[other]();
+  });
+});
+
+describe('přednostní dlaždice', () => {
+  it('dokud chybějí, jiné se nežádají, po zrušení ano', () => {
+    const { w, sent } = stream(Array.from({ length: 24 }, (_, i) => [i - 1, 0, 0, 0]) as WorldManifest['list']);
+    w.loadRadius = 2000;
+    (w as unknown as { maxInFlight: number }).maxInFlight = 50;
+    const asked = () => { sent.length = 0; w.update(3000, 250); return sent.filter((m) => m.t === 'tile').map((m) => m.tx); };
+    const release = w.prioritize([{ x: 3700, z: 250, radius: 100 }]);
+    const first = asked();
+    expect(first[0]).toBe(7);
+    expect(first).not.toContain(4);
+    expect(asked()).toEqual([]);
+    release();
+    expect(asked().length).toBeGreaterThan(0);
+  });
+});
+
+describe('přednost nezdržuje ostatní potřebné dlaždice', () => {
+  const list = Array.from({ length: 24 }, (_, i) => [i - 1, 0, 0, 0]) as WorldManifest['list'];
+  const tiles = (sent: { t: string; tx?: number }[]) => sent.filter((m) => m.t === 'tile').map((m) => m.tx);
+
+  it('cíl dalšího přesunu se žádá i s chybějící přednostní dlaždicí předchozího', () => {
+    const { w, sent } = stream(list);
+    w.loadRadius = 2000;
+    (w as unknown as { maxInFlight: number }).maxInFlight = 50;
+    w.prioritize([{ x: 3700, z: 250, radius: 100 }]);
+    sent.length = 0;
+    w.update(3000, 250);
+    expect(tiles(sent)[0]).toBe(7);
+    expect(tiles(sent)).toContain(5);
+    expect(tiles(sent)).not.toContain(4);
+  });
+
+  it('přednostní dlaždice čekající na další pokus neblokuje volné sloty a okolí keepAround se žádá vždy', () => {
+    const { w, reply, sent } = stream(list);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    w.loadRadius = 2000;
+    (w as unknown as { maxInFlight: number }).maxInFlight = 50;
+    w.prioritize([{ x: 3700, z: 250, radius: 100 }]);
+    w.keepAround = { x: 2200, z: 250 };
+    sent.length = 0;
+    w.update(3000, 250);
+    expect(tiles(sent)).toContain(4);
+    expect(tiles(sent)).not.toContain(3);
+    sent.length = 0;
+    reply({ t: 'tileError', tx: 7, tz: 0, message: '503' });
+    w.update(3000, 250);
+    expect(tiles(sent)).not.toContain(7);
+    expect(tiles(sent).length).toBeGreaterThan(0);
+  });
+});

@@ -12,6 +12,8 @@ const textOf = (value: unknown): string =>
 const DESKTOP_ONLY_ALLOWLIST = new Set([
   // Skryté na dotyku přes CSS (`body.touch #hud-help { display: none; }`).
   'hud.help',
+  // Onboarding.render() na dotyku skryje tento odstavec a ukáže tři samostatné řádky s ikonami.
+  'onboarding.step.controls',
   // Nabízené jen při `!input.touchMode` v `Game.ts:3518`.
   'veh.horn.hint',
   'veh.beam.hint',

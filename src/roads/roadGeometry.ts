@@ -367,6 +367,7 @@ export const SMOOTH_WALL = `(kind == ${KIND.curb} && (code & 24) == 24)`;
 export const WALL_FACE = `(kind == ${KIND.curb} && (code & 8) != 0 && vRoad.x < -0.5)`;
 /** nejmenší výška ulice nad zemí, od které se její bok zavře zídkou (m), a hloubka zídky pod zemí */
 const DROP = 0.15, WALL_FOOT = 0.4, FILL_LIFT = 0.03, DECK_FILL_LIFT = 0.02;
+const STEFANIK_WEST_ROAD = 1186241448;
 /** Bok vozovky počítá s chodníkem v její výšce a trčel by uprostřed chodníku 856871032: tam končí pod dlažbou. */
 const underStefanikWalk = (x: number, z: number, y: number) => z > -860 && z < -856.6 && stefanikWalkRamp(x) > -Infinity
   ? Math.min(y, stefanikWalkRamp(x) + FOOTWAY_LIFT - 0.03) : y;
@@ -382,6 +383,7 @@ function sideWalls(bufs: Buf[], quad: (x: number, z: number) => number, smp: Sam
     const width = sg > 0 && road?.id === 904256663 ? road.w / 2 : hw;
     const ends = [a, b].map((q) => { const x = q.x + q.rx * width * sg * q.m, z = q.z + q.rz * width * sg * q.m; return { x, z, s: q.s, y: underStefanikWalk(x, z, top(x, z) + lift), g: Math.min(low, ground(x, z)) }; });
     if (ends.every((e) => e.y - lift - e.g < DROP)) continue;
+
     const buf = bufs[quad((a.x + b.x) / 2, (a.z + b.z) / 2)];
     const color = concrete ? CONCRETE_WALL_COLOR : C.wall, code = concrete ? CONCRETE_WALL : STONE_WALL;
     const [p, q] = ends.map((e) => [buf.v(e.x, e.y, e.z, color, PLAIN_FACE, e.s, width, code, 1), buf.v(e.x, Math.min(e.g, e.y) - WALL_FOOT, e.z, color, PLAIN_FACE, e.s, width, code, 1)]);
@@ -585,12 +587,15 @@ function portalPaving(bufs:Buf[],quad:(x:number,z:number)=>number,inp:RoadTileIn
   }
 }
 
-/** Mezi chodníkem 856871032 a vozovkou před Štefánikovým mostem zbývala metrová díra až k dolní náplavce. */
+/** Dlažba je ve výšce chodníku, rozdíl proti vozovce drží její svislá opěra. */
 function stefanikVerge(bufs: Buf[], quad: (x: number, z: number) => number, inp: RoadTileInput) {
   const walk = inp.roads.find((r) => r.id === STEFANIK_WALK.id);
-  if (!walk || !inp.street?.(walk.id)) return;
+  const walkHeight = walk && inp.street?.(walk.id);
+  if (!walk || !walkHeight) return;
+  const west = inp.roads.find(r => r.id === STEFANIK_WEST_ROAD), westFrom = 246.3;
+  const top = new PavingTop(bufs, [[west ? westFrom : 262, -861, 300, -860]]);
   const code = roadCode(0, false, 0, false, false, KIND.footway), half = walk.w / 2;
-  const { from, to } = STEFANIK_WALK, n = Math.ceil(to - from);
+  const { from, to } = STEFANIK_WALK;
   const axis = (p: ArrayLike<number>, x: number) => {
     for (let i = 2; i < p.length; i += 2) {
       const t = (x - p[i - 2]) / (p[i] - p[i - 2]);
@@ -598,16 +603,79 @@ function stefanikVerge(bufs: Buf[], quad: (x: number, z: number) => number, inp:
     }
     return undefined;
   };
-  // Okraje zasahují 0,3 m pod vozovku a 0,1 m pod chodník. Osa vozovky je z OSM 998180851 a 904197386.
+  // Dlažba přesahuje pod líc zdi a 0,1 m pod chodník. Osa vozovky je z OSM 1186241448, 998180851 a 904197386.
   const section = (x: number) => {
-    const z = axis(walk.p, x), road = axis([263.3, -862.2, 292.2, -861, 307, -861.4], Math.max(263.3, x));
-    return z === undefined || road === undefined ? undefined : { x, y: stefanikWalkRamp(x) + FOOTWAY_LIFT - 0.01, at: [road + 1.2, z - half + 0.1] };
+    const z = axis(walk.p, x), isWest = x < from;
+    const road = isWest && west ? axis(west.p, Math.max(west.p[0], x))
+      : axis([263.3, -862.2, 292.2, -861, 307, -861.4], Math.max(263.3, x));
+    if (z === undefined || road === undefined) return;
+    const lower = (isWest ? walkHeight(x, z) : stefanikWalkRamp(x)) + FOOTWAY_LIFT - 0.01;
+    const wallZ = road + 1.37, upper = Math.max(lower, top.at(x, wallZ) + 0.01);
+    return { x, wallZ, walkZ: z - half + 0.1, lower, upper };
   };
-  for (let i = 0; i < n; i++) {
-    const a = section(from + (to - from) * i / n), b = section(from + (to - from) * (i + 1) / n);
+  const curb = roadCode(0, false, 0, false, false, KIND.curb);
+  const rail = roadCode(0, false, 0, false, false, KIND.stairRail), iron = hex('#42544b'), railHeight = 1.035;
+  type RailEnd = { x: number; z: number; y: number };
+  const railSpan = (buf: Buf, a: RailEnd, b: RailEnd, t0: number, t1: number, y0: number, y1: number) => {
+    const [p, q, r, s] = [t0, t1].flatMap(t => {
+      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = a.y + (b.y - a.y) * t;
+      return [y0, y1].map(h => buf.v(x, y + h, z, iron, 0, x, 1, rail, 1));
+    });
+    buf.idx.push(p, r, q, q, r, s, p, q, r, q, s, r);
+  };
+  // Západní spára začíná u rozpletu 1186241448, kde se vozovka oddělí od chodníku až na podklad.
+  const startX = west ? westFrom : from;
+  for (let x = Math.floor(startX); x < to; x++) {
+    const a = section(Math.max(x, startX)), b = section(Math.min(x + 1, to));
     if (!a || !b) continue;
-    const buf = bufs[quad(a.x, a.at[1])];
-    const [p, q, r, t] = [a, b].flatMap(({ x, y, at }) => at.map((z) => buf.v(x, y, z, C.paving, x, z, 50, code, 0)));
+    const buf = bufs[quad(a.x, a.walkZ)];
+    const [p, q, r, t] = [a, b].flatMap(({ x, wallZ, walkZ, lower }) => [wallZ - 0.08, walkZ]
+      .map(z => buf.v(x, lower, z, C.paving, x, z, 50, code, 0)));
+    buf.idx.push(p, q, r, r, q, t);
+    if (a.upper <= a.lower + 0.005 && b.upper <= b.lower + 0.005) continue;
+    const lowCurb = a.x >= 292;
+    const [loA, hiA, loB, hiB] = [a, b].flatMap(({ x, wallZ, lower, upper }) => [lower - 0.025, upper]
+      .map(y => buf.v(x, y, wallZ, lowCurb ? C.curb : C.wall, PLAIN_FACE, x, 1, lowCurb ? curb : STONE_WALL, 1)));
+    buf.idx.push(loA, loB, hiA, hiA, loB, hiB);
+    // Jen u nejvyššího konce umožnila svislá opěra pád přes 1,5 m.
+    const guarded = a.x < 268, rise = guarded ? railHeight : 0;
+    inp.banks?.push(a.x, a.wallZ, b.x, b.wallZ, Math.min(a.lower, b.lower) - 0.025, a.upper + rise, b.upper + rise);
+    if (!guarded) continue;
+    const start = { x: a.x, z: a.wallZ, y: a.upper }, end = { x: b.x, z: b.wallZ, y: b.upper };
+    const strip = (l: number, r: number, lo: number, hi: number) => railSpan(buf, start, end, l, r, lo, hi);
+    strip(0, 1, 0.97, railHeight);
+    strip(0, 1, 0.19, 0.235);
+    strip(0, 0.07, 0, railHeight);
+    if (b.x === 268) strip(0.93, 1, 0, railHeight);
+    if (!west && a.x === from) {
+      // Na západním čele je pod dlažbou nižší terén. Příčná zábrana končí před původním chodníkem.
+      const west = { ...start, y: a.lower }, walkEnd = { ...west, z: a.walkZ - 0.12 };
+      railSpan(buf, west, walkEnd, 0, 1, 0.97, railHeight);
+      railSpan(buf, west, walkEnd, 0, 1, 0.19, 0.235);
+      railSpan(buf, west, walkEnd, 0.96, 1, 0, railHeight);
+      inp.banks?.push(west.x, west.z, walkEnd.x, walkEnd.z, west.y - 0.025, west.y + railHeight, walkEnd.y + railHeight);
+    }
+  }
+
+  // Úzká spára mezi jízdními pásy 115721668 a 998180851 u jejich rozpletu.
+  const north = inp.roads.find(r => r.id === 115721668), south = inp.roads.find(r => r.id === 998180851);
+  const next = inp.roads.find(r => r.id === 904197386), height = inp.street?.(998180851);
+  if (!north || !south || !next || !height) return;
+  const asphalt = roadCode(0, false, 0, false, false, KIND.carriage);
+  const seam = (x: number) => {
+    const southLane = x <= south.p[south.p.length - 2] ? south : next;
+    const northZ = axis(north.p, x), southZ = axis(southLane.p, x);
+    if (northZ === undefined || southZ === undefined) return;
+    const overlap = 0.15;
+    const z0 = northZ + north.w / 2 - overlap, z1 = southZ - southLane.w / 2 + overlap;
+    if (z0 < z1) return { x, z0, z1 };
+  };
+  for (let x = 275; x < 293; x += 0.25) {
+    const a = seam(x), b = seam(x + 0.25);
+    if (!a || !b) continue;
+    const buf = bufs[quad(a.x, a.z0)];
+    const v = (x: number, z: number) => buf.v(x, height(x, z) + FILL_LIFT, z, C.asphaltMajor, x, z, 50, asphalt, 0);
+    const [p, q, r, t] = [a, b].flatMap(({ x, z0, z1 }) => [v(x, z0), v(x, z1)]);
     buf.idx.push(p, q, r, r, q, t);
   }
 }
@@ -646,7 +714,8 @@ class PavingTop {
   private cells = new Map<number, number[]>();
   /** vrcholy a trojúhelníky vozovky, jak byla hotová: pozdější ořez (ostrůvky, Kampa) dá pásům nové pole indexů */
   private bufs: readonly { pos: number[]; idx: number[] }[];
-  constructor(bufs: readonly Buf[], lines: readonly ArrayLike<number>[], ...points: readonly (readonly { x: number; z: number; w?: number; u1?: number }[])[]) {
+  constructor(bufs: readonly Buf[], lines: readonly ArrayLike<number>[],
+    points: readonly (readonly { x: number; z: number; w?: number; u1?: number }[])[] = [], kinds = DRIVEN) {
     this.bufs = bufs.map((b) => ({ pos: b.pos, idx: b.idx }));
     const want = (x: number, z: number, r: number) => {
       for (let i = Math.floor((x - r) / 5); i <= (x + r) / 5; i++) for (let j = Math.floor((z - r) / 5); j <= (z + r) / 5; j++) this.cells.set(i * 1e5 + j, []);
@@ -660,7 +729,7 @@ class PavingTop {
       const P = b.pos, I = b.idx;
       for (let t = 0; t < I.length; t += 3) {
         const kind = b.road[I[t] * 4 + 3] >> 8;
-        if (kind !== KIND.carriage && kind !== KIND.nonAsphalt) continue;
+        if (!kinds.has(kind)) continue;
         const [i0, i1, i2] = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3];
         const x0 = Math.min(P[i0], P[i1], P[i2]), x1 = Math.max(P[i0], P[i1], P[i2]), z0 = Math.min(P[i0 + 2], P[i1 + 2], P[i2 + 2]), z1 = Math.max(P[i0 + 2], P[i1 + 2], P[i2 + 2]);
         for (let i = Math.floor(x0 / 5); i <= x1 / 5; i++) for (let j = Math.floor(z0 / 5); j <= z1 / 5; j++) this.cells.get(i * 1e5 + j)?.push(q, t);
@@ -1695,7 +1764,11 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
         // průběžný bok nábřeží, u 904256663 pod hranou asfaltu bez přesahu chodníku.
         const onDeck = r.id === 22897803 || r.id === 905486594 || r.id === 905525706 || r.id === 954423496;
         const width = hw + ((a?.flags ?? 0) & 6 ? SIDEWALK_W[base] ?? SIDEWALK_MIN_W : 0);
-        if (!onDeck) sideWalls(bufs, quad, wall, width, lift - 0.02, H, inp.height, false, r);
+        // Jižní bok západního pásu má přesah pro odhadnutý chodník. Korunu schováme pod skutečnou pěší dlažbu.
+        const stefanikWalk = r.id === STEFANIK_WEST_ROAD ? inp.street?.(STEFANIK_WALK.id) : undefined;
+        const wallHeight = stefanikWalk ? (x: number, z: number) => z > -860
+          ? Math.min(H(x, z), stefanikWalk(x, z) + FOOTWAY_LIFT - lift - 0.06) : H(x, z) : H;
+        if (!onDeck) sideWalls(bufs, quad, wall, width, lift - 0.02, wallHeight, inp.height, false, r);
       }
       if (r.id === KOMUNARDU_CURB_WAY && kind === KIND.carriage && !sett) for (const face of curbJoinOverlay(smp, hw)) {
         const b = bufs[quad(face[0].x, face[0].z)];
@@ -1843,7 +1916,7 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     portalPaving(bufs,quad,closing);
     for (const b of bufs) b.base=b.idx.length;
   }
-  const top = new PavingTop(bufs, [...trams, ...crossingWays.map((r) => inp.crossingWays?.get(r.id)?.whole?.p ?? r.p)], inp.crossings, inp.stops, inp.arrows ?? []);
+  const top = new PavingTop(bufs, [...trams, ...crossingWays.map((r) => inp.crossingWays?.get(r.id)?.whole?.p ?? r.p)], [inp.crossings, inp.stops, inp.arrows ?? []]);
   const paved = (base: (x: number, z: number) => number) => (x: number, z: number) => {
     const ground = base(x, z);
     let y = top.at(x, z) - PAVING_LIFT;
@@ -2076,7 +2149,10 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     conformToTerrain(b, inp.grid, b.base, undefined, (x, z) => top.at(x, z) + TRAM_LIFT - PAVING_LIFT);
     if (b.clipped) conformToTerrain(b, inp.grid, 0, b.base); // kusy vozovky po ořezu mají nové vrcholy
   }
-  if (R.minX === -1000 && R.minZ === 1500) joinRasinSeam(bufs[quad(-519, 1660)]);
+  if (R.minX === -1000 && R.minZ === 1500) {
+    closePalackehoRoadSeam(bufs[quad(-525, 1630)]);
+    joinRasinSeam(bufs[quad(-519, 1660)]);
+  }
   if (onPlate) raised.forEach((b, i) => bufs[i].append(b));
   addRailPlatforms(bufs, quad, R, inp.height, { paving: C.pedestrian, slab: C.concrete, line: C.white, wall: C.curb,
     pavingCode: roadCode(PLATFORM_TILES, false, 0, false, false, KIND.sidewalk), plainCode: curbCode });
@@ -2246,6 +2322,45 @@ function dropCliffs(b: Buf, cut: NonNullable<TerrainData['cut']>): void {
     if ((b.road[i * 4 + 3] >> 8) !== KIND.footway || !(cliff(i, j) || cliff(j, k) || cliff(k, i))) out.push(i, j, k);
   }
   b.idx = out;
+}
+
+/** Klín mezi asfaltem výjezdu z Palackého mostu a sousedním pásem trati. */
+function closePalackehoRoadSeam(buffer: Buf): void {
+  const x0 = -525.96, x1 = -524.82, z0 = 1629.25, z1 = 1632.15;
+  const top = new PavingTop([buffer], [[x0, z0, x1, z1]], [], new Set([KIND.carriage, KIND.tram]));
+  // Vynecháme nižší povrch pod předmostím. Přesah končí pod povrchem obou pásů.
+  const minY = 11.9, step = 0.01, overlap = 0.025;
+  const row = (z: number) => {
+    const high = (x: number) => top.at(x, z) > minY;
+    if (!high(x0) || !high(x1)) return null;
+    let left = x0, right = x1;
+    while (left + step < right && high(left + step)) left += step;
+    while (right - step > left && high(right - step)) right -= step;
+    return right - left > step * 2 ? { left: left - overlap, right: right + overlap } : null;
+  };
+  const code = roadCode(0, false, 0, false, false, KIND.carriage);
+  const slice = (z: number, edges: NonNullable<ReturnType<typeof row>>) => {
+    const y0 = top.at(edges.left, z), y1 = top.at(edges.right, z);
+    if (Math.min(y0, y1) <= minY) return null;
+    return { z, edges, y0, y1 };
+  };
+  const vertex = (x: number, y: number, z: number) => buffer.v(x, y - 0.006, z, C.asphalt, x, z, 50, code, 0);
+  let before = row(z0);
+  const count = Math.ceil((z1 - z0) / 0.05);
+  for (let i = 1; i <= count; i++) {
+    const a = z0 + (z1 - z0) * (i - 1) / count, b = z0 + (z1 - z0) * i / count;
+    const after = row(b);
+    const start = before ?? after, end = after ?? before;
+    if (start && end) {
+      const first = slice(a, start), last = slice(b, end);
+      if (first && last) {
+        const p = vertex(first.edges.left, first.y0, first.z), q = vertex(last.edges.left, last.y0, last.z);
+        const r = vertex(last.edges.right, last.y1, last.z), s = vertex(first.edges.right, first.y1, first.z);
+        buffer.idx.push(p, q, r, p, r, s);
+      }
+    }
+    before = after;
+  }
 }
 
 /** Poloha podél dělené hrany asfaltu mezi kolejemi u přechodu na Rašínově nábřeží. */

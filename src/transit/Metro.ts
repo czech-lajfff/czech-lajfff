@@ -25,6 +25,7 @@ import type { DressedStation, StationKit } from './ultra/UltraStation';
 import type { WindowReflection } from './ultra/tunnel';
 import { insideBuilding, placeMetroSign, SIGN_REACH } from './metroSigns';
 import { WALKER_GAUGE } from '../roads/walkGauge';
+import { waitForTravel } from '../world/waitForTravel';
 
 const TRANSFERS: Record<string, string[]> = { 'Můstek': ['A', 'B'], 'Muzeum': ['A', 'C'], 'Florenc': ['B', 'C'] };
 /** výška podrobného nástupiště nad ložem koleje (stejná jako HALL.floor v ultra/stationMaterial.ts) */
@@ -49,6 +50,9 @@ export function metroRideVisualDistance(duration: number): number {
   // Jde jen o místní dráhu kamery ve zrychlené scéně, nikoli o tvrzení o skutečné trase či rychlosti.
   return Math.max(80, duration * METRO_SCENE_METRES_PER_CUTSCENE_SECOND);
 }
+
+/** kam jízda dorazí; `e` = vchod, pokud se vystupuje u některého */
+interface MetroArrival { e: MetroEntrance | null; at: { x: number; z: number } }
 
 /**
  * Poloha vozu na dráze v Ultra: u podrobné stanice se vlak plynule rozjede nebo dobrzdí, doba jízdy zůstává.
@@ -127,7 +131,7 @@ export class Metro {
   readonly passengerPeople: PeopleRenderer;
   private readonly passengers: PeopleGroup;
   private readonly passengerCamera = new THREE.PerspectiveCamera();
-  private ride: { t: number; dur: number; distance: number; to: MetroStation; stops: string[]; announced: number; carriage: THREE.Group; ease: [boolean, boolean]; left: boolean; /** jízda čeká, než se připraví cestující */ hold?: boolean } | null = null;
+  private ride: { t: number; dur: number; distance: number; to: MetroStation; stops: string[]; announced: number; carriage: THREE.Group; ease: [boolean, boolean]; left: boolean; /** jízda čeká, než se připraví cestující */ hold?: boolean; /** chystá se cíl výstupu */ arriving?: boolean; /** nachystaný cíl, použije ho příští snímek */ spot?: MetroArrival } | null = null;
   private entrances: MetroEntrance[] = [];
   private stations: DressedStation[] = [];
   private kit: StationKit | null = null;
@@ -208,13 +212,43 @@ export class Metro {
   /** vchod, u kterého hráč naposledy vystoupil */
   private arrival: MetroEntrance | null = null;
 
-  /** postaví hráče k posunuté značce vchodu; false = značka stojí na mapovaném místě */
-  private leaveAtSign(e: MetroEntrance): boolean {
-    const { x, z } = e.sign;
-    if (x === e.x && z === e.z) return false;
-    const at = this.ctx.collision.freeSpot(x + 0.8, z, 0.4, 4) ?? { x, z };
-    this.ctx.player.spawn(at.x, at.z);
-    return true;
+  /** ověřené místo u vchodu (u posunuté značky vedle ní), i když tam mezitím stojí památka z fronty */
+  private exitSpot(e: MetroEntrance): { x: number; z: number } | null {
+    const moved = e.sign.x !== e.x || e.sign.z !== e.z;
+    const x = moved ? e.sign.x + 0.8 : e.x + 1.5, z = moved ? e.sign.z : e.z + 1.5;
+    this.ctx.world?.prepareSite?.(x, z);
+    return this.ctx.collision.freeSpot(x, z, 0.4, 40);
+  }
+
+  /**
+   * Cíl jízdy: náhodný vchod s volným místem, jinak volné místo u stanice; null = zatím nikde. Během jízdy se cíl
+   * nestreamuje, proto se jeho okolí nejdřív načte (i s kolizemi a památkami) a teprve pak se hledá.
+   */
+  private async arrivalSpot(to: MetroStation): Promise<MetroArrival | null> {
+    const exits = this.entrances.filter((e) => e.st === to), first = Math.floor(Math.random() * exits.length);
+    for (let i = 0; i < exits.length; i++) {
+      const e = exits[(first + i) % exits.length];
+      const at = await this.loaded(e.sign.x, e.sign.z, 45, () => this.exitSpot(e));
+      if (at) return { e, at };
+    }
+    const x = to.x + 1.5, z = to.z + 1.5;
+    const at = await this.loaded(x, z, 80, () => this.ctx.collision.freeSpot(x, z, 0.4, 80));
+    return at && { e: null, at };
+  }
+
+  /** dotaz na kolize až s načteným okolím cíle; `waitForTravel` postaví i čekající památky */
+  private async loaded<T>(x: number, z: number, radius: number, query: () => T): Promise<T | null> {
+    const { world } = this.ctx, release = world.pinFocus(x, z);
+    try {
+      return await waitForTravel(world, x, z, radius) && world.travelReady(x, z, radius) ? query() : null;
+    } finally { release(); }
+  }
+
+  /** přesune hráče od vchodu s posunutou značkou; bez volného místa ho nechá stát */
+  private leaveAtSign(e: MetroEntrance): void {
+    if (e.sign.x === e.x && e.sign.z === e.z) return;
+    const at = this.exitSpot(e);
+    if (at) this.ctx.player.spawn(at.x, at.z);
   }
 
   /** vchody, jejichž okolí se změnilo; místo hledá `placeNext` po jednom za snímek, u velké haly trvá i 16 ms */
@@ -422,23 +456,38 @@ export class Metro {
       // hlášení zůstává česky (autentický pražský prvek)
       this.ctx.audio.announce(`Příští stanice ${next}`, 'transit.next.train', { name: next });
     }
-    if (r.t >= r.dur) {
-      const to = r.to;
-      this.ride = null;
-      void this.ctx.fade(() => {
-        this.disposeRideScene();
-        const exits = this.entrances.filter((e) => e.st === to);
-        const e = exits[Math.floor(Math.random() * exits.length)];
-        this.ctx.player.mode = 'foot';
-        this.arrival = e ?? null;
-        if (!e || !this.leaveAtSign(e)) this.ctx.player.spawn((e ?? to).x + 1.5, (e ?? to).z + 1.5);
-        this.ctx.rig.target.copy(this.ctx.player.pos);
-        this.ctx.rig.snap();
-        this.ctx.hud.setPrompt(null);
-        this.ctx.hud.notify(t('transit.stop.train', { name: to.name }), 'info');
-        this.onChange?.(false);
+    if (r.spot) this.leaveRide(r.spot);
+    else if (r.t >= r.dur && !r.arriving) {
+      r.arriving = true;
+      // Cíl se chystá za jízdy (na pomalém připojení i desítky sekund); zatmívá se až hotový přesun.
+      void this.arrivalSpot(r.to).catch(() => null).then((spot) => {
+        // nikde volno: jízda pokračuje a výstup se za chvíli zkusí znovu
+        if (spot) r.spot = spot;
+        else { r.t = r.dur - 1; r.arriving = false; }
       });
     }
+  }
+
+  /**
+   * Volá jen běžící snímek: po pauze, odložení do nabídky nebo pádu se hotový cíl nikam nepřesune sám. Když se jeho
+   * okolí mezitím uvolnilo, hledá se znovu.
+   */
+  private leaveRide(spot: MetroArrival): void {
+    const r = this.ride!, to = r.to;
+    r.spot = undefined;
+    if (!this.ctx.world.travelReady(spot.at.x, spot.at.z, 45)) { r.arriving = false; return; }
+    this.ride = null;
+    void this.ctx.fade(() => {
+      this.disposeRideScene();
+      this.ctx.player.mode = 'foot';
+      this.arrival = spot.e;
+      this.ctx.player.spawn(spot.at.x, spot.at.z);
+      this.ctx.rig.target.copy(this.ctx.player.pos);
+      this.ctx.rig.snap();
+      this.ctx.hud.setPrompt(null);
+      this.ctx.hud.notify(t('transit.stop.train', { name: to.name }), 'info');
+      this.onChange?.(false);
+    });
   }
 
   private setPassengerCamera(): void {

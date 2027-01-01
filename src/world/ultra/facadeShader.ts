@@ -833,7 +833,8 @@ const facadeOwn = /* glsl */ `
 // domy s okny a holé zdi (styly 0–3 a panel); ostatní pláště kreslí běžná větev
 bool uOwnFacade() {
   if (vGabK.y > 1.05) return true;
-  if (vFac.y <= 0.0) return false;
+  // Záporná část běžné venkovní zdi pokračuje stejným soklem a stejným sklonem jako parter.
+  if (vFac.y <= 0.0 && !(vGabK.x == 1.0 && vGabK.y == 0.0)) return false;
   float style = floor(vWal.w + 0.5); if (style > ${f1(GABLE_STYLE)} - 0.5) style -= ${f1(GABLE_STYLE)};
   return style < 3.5 || abs(style - ${f1(PANEL_STYLE)}) < 0.5;
 }
@@ -1298,7 +1299,7 @@ if (uVault()) {
   vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), n = normalize(vNormal); vec2 gx = dFdx(vGab), gy = dFdy(vGab);
   vec3 a = cross(py, n), b = cross(n, px), t = a * gx.x + b * gy.x, s = a * gx.y + b * gy.y; float k = max(dot(t, t), dot(s, s));
   normal = k > 1e-20 ? normalize((t * uN.x + s * uN.y) * inversesqrt(k) + n * uN.z) : n;
-} else if (uFront() || gRoof || uPassage || uBare) normal = normalize(uT * uN.x + uUp * uN.y + normalize(vNormal) * uN.z);
+} else if (uOwn || uFront() || gRoof || uPassage || uBare) normal = normalize(uT * uN.x + uUp * uN.y + normalize(vNormal) * uN.z);
 `;
 
 /** po sečtení světel: stíny ostění a štuku, tmavší kouty */

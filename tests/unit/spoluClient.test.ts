@@ -210,7 +210,7 @@ describe('chůze bez spojení', () => {
       open() { this.readyState = 1; this.onopen(); this.onmessage({ data: JSON.stringify({ type: 'welcome', id: 1, room: 'most-1', owner: false, people: [] }) }); }
     }
     const events = new Map<string, () => void>(), reload = vi.fn(), save = vi.fn();
-    vi.stubGlobal('window', {});
+    vi.stubGlobal('window', { setTimeout });
     vi.stubGlobal('addEventListener', (k: string, f: () => void) => events.set(k, f));
     vi.stubGlobal('document', { hidden: false, createElement: element, getElementById: () => hud, addEventListener() {} });
     const place = { href, hash: '', assign, reload };

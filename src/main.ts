@@ -31,10 +31,11 @@ import { detectLanguage, parseLangParam } from './i18n/core';
 
 import { checkSlot, onSaveCleared, playUnsaved } from './save/saveGuard';
 import { saveRecovery } from './save/saveGuardUi';
-import { flyToPanorama, showTitle } from './ui/TitleScreen';
+import { showTitle } from './ui/TitleScreen';
+import { bindPausedTitle } from './ui/PausedTitle';
 import { TramClearance } from './transit/tramClearance';
 import { titleFlightAllowed } from './ui/titleTransition';
-import { aliasMode, resolveMode, sessionMode, titleEntry } from './core/gameMode';
+import { aliasMode, sessionMode, resolveMode, titleEntry } from './core/gameMode';
 import { installKeyboardNavigation } from './ui/a11y';
 import { chooseQuality } from './ui/QualityChoice';
 import { deferUltra } from './core/slowNetwork';
@@ -103,21 +104,24 @@ applyI18n(document);
 /** hra po vytvoření (přepínač jazyka na úvodní obrazovce ukládá do jejího nastavení) */
 let gameRef: Game | null = null;
 let pickedLanguage = false;
-const langButtons = document.querySelectorAll<HTMLButtonElement>('#lang-switch [data-lang]');
-const markLang = () => langButtons.forEach(b => {
+const languageButtons = (root: ParentNode) => root.querySelectorAll<HTMLButtonElement>('#lang-switch [data-lang]');
+const markLang = (root: ParentNode) => languageButtons(root).forEach(b => {
   const active = b.dataset.lang === getLanguage();
   b.classList.toggle('on', active);
   b.setAttribute('aria-pressed', String(active));
 });
-langButtons.forEach((b) => {
-  b.onclick = () => {
-    void requestLanguage(b.dataset.lang as Lang, () => {
-      if (!gameRef) pickedLanguage = true;
-    });
-  };
-});
-markLang();
-onLanguageChange.push(() => { markLang(); if (document.getElementById('loading')) writeLoadingText(lastMsg()); });
+const bindLanguage = (root: ParentNode) => {
+  languageButtons(root).forEach(b => {
+    b.onclick = () => {
+      void requestLanguage(b.dataset.lang as Lang, () => {
+        if (!gameRef) pickedLanguage = true;
+      });
+    };
+  });
+  markLang(root);
+};
+bindLanguage(document);
+onLanguageChange.push(() => { markLang(document); if (text.isConnected) writeLoadingText(lastMsg()); });
 
 const ensureStartLanguage = (lang: Lang) => loadStart(() => t('ui.load.file.language'), () => ensureLanguage(lang));
 
@@ -214,7 +218,8 @@ async function boot() {
     world.unlitPaths = decodeUnlitPaths(unlit);
     const launch = resolveMode(location.search);
     const heroTrial = (aliasMode(location.search) ?? launch)?.rules.heroTrial ?? false;
-    const gameMode = launch?.id === 'sports' ? 'sports' : 'real-life';
+    const gameMode = launch?.id === 'sports' || launch?.id === 'free-camera' || launch?.id === 'bird-view'
+      || launch?.id === 'ride' ? launch.id : 'real-life';
     // Pomalé připojení: nejdřív základ, data Ultra až po něm.
     if (deferUltra(location.search, performance.getEntriesByType('resource') as PerformanceResourceTiming[])) ultraMode.hold();
     const ended = await endedRuns(safeStorage());
@@ -225,12 +230,7 @@ async function boot() {
     // Prototyp společné procházky (#1226): bez ?spolu= se nic z něj nestáhne. Musí být hotový před startem, protože vypíná ukládání.
     const together = params.has('spolu');
     if (together) (await import('./multiplayer/client')).walkTogether(game);
-    game.onReturnToTitle = url => {
-      game.setPaused(false);
-      document.getElementById('hud')?.classList.add('hidden');
-      document.getElementById('touch')?.classList.add('hidden');
-      void flyToPanorama(game).then(() => location.assign(url));
-    };
+    if (!heroTrial) bindPausedTitle(game, document.getElementById('loading')!, bindLanguage);
     if (pickedLanguage) game.setSettings(game.settings);
     onSaveCleared.push(ok => game.hud.notify(t(ok ? 'ui.deleteDone' : 'ui.deleteFailed'), ok ? 'info' : 'bad', 8000));
     // Pérákův prototyp je dočasná ukázka: běžný slot se ani nenačte, natož aby se přepsal.
@@ -375,7 +375,8 @@ async function boot() {
       if (linkedPlace && fromLink && s && !problem) game.offerLibraryPlace(linkedPlace);
       clearPlace?.();
       if (entry === 'direct') releaseWeather();
-      if (!game.touch && entry !== 'direct') game.input.lock();
+      if (gameMode === 'free-camera') game.god.openCamera(true);
+      else if (!game.touch && entry !== 'direct') game.input.lock();
     }, document.getElementById('loading')!, error => {
       titleScreen?.close();
       startFailed(error);

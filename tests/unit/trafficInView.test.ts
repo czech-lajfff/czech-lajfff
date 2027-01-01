@@ -46,7 +46,7 @@ function sim(vehicles: unknown[], cam: THREE.PerspectiveCamera, oneway = false, 
   for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) tiles.set(`${x},${z}`, {});
   const ctx = {
     scene: new THREE.Scene(), camera: cam, terrain: { isPortalCut: () => false }, world: { onTileLoaded: [], onTileUnloaded: [], tiles }, time: { hour: 8, minute: 0 },
-    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, ...world }, player: { pos: new THREE.Vector3(cam.position.x, 0, cam.position.z), mode: 'foot' },
+    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, streetAt: () => ({ y: 0, bridge: false }), bridges: { roadDeckAt: () => null, deckAt: () => null }, ...world }, player: { pos: new THREE.Vector3(cam.position.x, 0, cam.position.z), mode: 'foot' },
     audio: { context: null, muted: true, volumes: { effects: 0 }, siren: () => {}, stopSiren: () => {} }, hud: { notify: () => {} },
   } as unknown as GameCtx;
   const traffic = new Traffic(ctx, { current: null, vehicles } as unknown as VehicleManager, () => [], () => 'clear');

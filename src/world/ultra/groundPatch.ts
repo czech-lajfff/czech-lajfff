@@ -86,10 +86,14 @@ export function ultraGround(mat: THREE.MeshStandardMaterial, geometry: Target['g
   ultraMode.register({
     name: 'země', part: 'ground',
     load: () => loadLate(() => import('./ultraGround')).then((m) => m.loadGroundKit()),
-    apply: (k) => {
+    apply: (k, current) => {
       if (tooMuch) { k.release(); return; }
       kit = k;
-      void warm().then((status) => { if (status === 'failed') giveUpGround(); else if (status === 'linked' && ultraMode.has('ground')) toggle(true); });
+      return warm(current).then(status => {
+        if (!current()) return;
+        if (status === 'failed') giveUpGround();
+        else if (status === 'linked') toggle(true);
+      });
     },
     remove: () => toggle(false),
     unload: (k) => { kit = null; k.release(); },
@@ -126,7 +130,7 @@ function toggle(on: boolean): void {
 }
 
 /** Program se hledá podle klíče, přeloží ho proto dvojník materiálu; herní materiál mezitím kreslí dál beze změny. */
-async function warm(): Promise<LinkStatus> {
+async function warm(current: () => boolean): Promise<LinkStatus> {
   const jobs = targets.map((t) => {
     if (!t.probe) {
       const { mat } = t, p = t.probe = mat.clone();
@@ -136,7 +140,7 @@ async function warm(): Promise<LinkStatus> {
       (p as unknown as { defines: object }).defines = { ...(mat as unknown as { defines: object }).defines };
     }
     probing = true;
-    try { return prepareUltraStatus(t.geometry(), [t.probe], t.scene()); } finally { probing = false; }
+    try { return prepareUltraStatus(t.geometry(), [t.probe], t.scene(), undefined, current); } finally { probing = false; }
   });
   const statuses = await Promise.all(jobs);
   return statuses.includes('failed') ? 'failed' : statuses.includes('pending') ? 'pending' : 'linked';

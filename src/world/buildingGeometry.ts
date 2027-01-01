@@ -78,7 +78,7 @@ import { ARCADE_CEILING, PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, PASSAGE_FIXT
 import { windowHeadProfile } from './windowRelief';
 import { ARCADE_H, ARCADE_SINK, ARCADE_T, ARCADE_WINDOW_HALF, arcadeBayBounds, arcadeBays, arcadeFloorAt, arcadeOpenings, arcadeRearCuts, arcadeSink, arcadeWindowCut, arcadeWindowLeft, arcadesForBuildings, backRange, fitBuildingArcades, linkBacks, linkTop, type ArcadeEnds, type ArcadeLink, type ArcadeSpan } from './arcades';
 import { LIP, soffitInset, cornerInset, frontEaves, frontLevels, joinedEave, hasCorniceReturn, CORNICE_D, CORNICE_H, CORNICE_CAP, profiledEdges, facadeLevels, UPPER_START } from './iprFacadeLevels';
-import { BAY_W, bayCount, shopOpening, cladStyle, FACADE_HOUSES, facadeStyle, FLOOR_H, floorCount, hasRetailParter, iprPlainFacade, jointRises, lowFacadeShell, MARKET_HALL_PROFILE_CODE, PARTER_H, MIN_PORTAL_WALL, MIN_WINDOW_WALL, ORIEL_HOUSES, packFacade, packProfileRun, PAINTED_STYLE, packStreet, parterOpenings, snapFacade, streetRise, STYLE_FLAG, traditionalHall, wallRuns, wallRunStyle, WINDOW } from './facade';
+import { BAY_W, bayCount, shopOpening, cladStyle, FACADE_HOUSES, facadeStyle, FLOOR_H, floorCount, hasRetailParter, iprPlainFacade, jointRises, lowFacadeShell, MARKET_HALL_PROFILE_CODE, PARTER_H, MIN_PORTAL_WALL, MIN_WINDOW_WALL, ORIEL_HOUSES, packFacade, packProfileRun, PAINTED_STYLE, packStreet, parterOpenings, snapFacade, streetRise, STYLE_FLAG, traditionalHall, wallRuns, wallRunStyle, WINDOW, PANEL_STYLE, withFacadePlinth } from './facade';
 import { OPUKA_WALL } from './opukaWall';
 import { PASSAGE_HALF, wallPassages, edgeParams, isCityWall, splitTriangle, WALL_STEP, WALL_STEP_LOD, wallOpenings, wallTop, type HeightFn } from './cityWalls';
 import type { IprRoof } from './iprRoof';
@@ -1193,6 +1193,17 @@ function fallbackEave(info: PlacedBuilding, roofH: number): number {
   const osm = info.top - roofH;
   return templeFront(info.rec) ? Math.max(osm, TEMPLE_STREET_EAVE) : osm;
 }
+// Ve výřezu Geofabrik 2026-12-01 mají vnitřní obvod elevator=yes nebo
+// indoor=room jen tyto dvě relace budov. Vydané BIN ukládají jen obrys,
+// bez značek vnitřní cesty. Zachováme stěny místnosti a zakryjeme ji střechou.
+const ELEVATOR_ROOMS = new Set([
+  12261847, // vnitřní cesta 902678814
+  12261848, // vnitřní cesta 902678817
+]);
+function elevatorRoofOpening<T>(rec: { id: number; holes?: ArrayLike<T> }): T | undefined {
+  return ELEVATOR_ROOMS.has(rec.id) && rec.holes?.length === 1 ? rec.holes[0] : undefined;
+}
+
 const KAMENNY_BERANEK = 34114710;
 // Staroměstské náměstí 551/17, NPÚ 1000150630 a fotografie Tilman2007
 // (Wikimedia Commons, Praha 1, Staroměstské náměstí 551-17 20170809 005).
@@ -1436,7 +1447,8 @@ export function buildingStyle(b: { id: number; h: number; rise?: number; roofCol
   // i přes rozdíl výšek ve skutečnosti ploché, mají v datech rise 0 (docs/VYSKY-IPR.md).
   const surveyedPitch = (b.rise ?? 0) >= SURVEYED_PITCH && kind !== 'modern-residential' && kind !== 'panel';
   // Vily kolonie Baba mají ploché střechy, rozdíl kót u nich dělá schodišťová nástavba nebo atika.
-  const roofShape = b.id === BARRACKS ? 'hipped' : b.id === JOSEPH ? 'gabled' : profile?.roofShape ?? FACADE_HOUSES.get(b.id)?.roof ?? b.roof ?? (canopy ? 'flat' : masonryHall ? 'gabled' : hallRise ? 'gabled' : b.rise === 0 || BABA_VILLAS.has(b.id) || modern && !surveyedPitch ? 'flat' : 'hipped');
+  // Výtahové věže na Malovance mají jednu plochou střechu přes okraj i místnost.
+  const roofShape = elevatorRoofOpening(b) ? 'flat' : b.id === BARRACKS ? 'hipped' : b.id === JOSEPH ? 'gabled' : profile?.roofShape ?? FACADE_HOUSES.get(b.id)?.roof ?? b.roof ?? (canopy ? 'flat' : masonryHall ? 'gabled' : hallRise ? 'gabled' : b.rise === 0 || BABA_VILLAS.has(b.id) || modern && !surveyedPitch ? 'flat' : 'hipped');
   // Střecha bez stěn je plechová nebo z lepenky, tašky jen podle materiálu či barvy z OSM.
   // Barva z profilu památky platí přede vším, výslovný materiál nebo barva z OSM má přednost před roof-colours.json.
   const seen = !profile?.roof && !canopy && b.roofColour && !b.rm?.trim() && !b.rc?.trim() ? ROOF_TONES[b.roofColour] : undefined;
@@ -1464,6 +1476,8 @@ class Builder {
   steps: number[] = [];
   /** první vrchol právě stavěného domu */
   houseStart = 0;
+  /** Jen živá LOD0 síť nese údaj pro přepnutí Ultra za běhu. */
+  facadePlinth = false;
   /** Trojice XYZ pro horní trojúhelníky střech; vyplňuje se jen pro kolizní podklad. */
   readonly roofSupport: number[] = [];
   party?: PartyWalls;
@@ -1761,6 +1775,7 @@ export function buildTileQuadrants(list: PlacedBuilding[], hidden: (b: BuildingR
   return quads.map((q, quadrant) => {
     if (!q.length) return null;
     const gb = new Builder();
+    gb.facadePlinth = true;
     gb.far = [];
     const courtBlock = midX === -1250 && midZ === -250 &&
       q.some(b => b.rec.id === NERUDOVA_COURT && b.iprRoof);
@@ -2534,7 +2549,8 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       const lamb = lambStreet && own !== undefined;
       const historical = ri === 0 && surveyedFacade(rec.id, ax, az, bx, bz);
       const datumY = trcka ? info.top - facadeRoofHeight(rec, st, hallRidge) : temple || lamb ? floorDatum : own ?? floorDatum;
-      const pack = church ? 0 : packFacade(datumY - info.base, wallRunStyle(style, runLen, ri !== 0, i === info.orielEdge));
+      const runStyle = wallRunStyle(style, runLen, ri !== 0, i === info.orielEdge);
+      const pack = church ? 0 : packFacade(datumY - info.base, runStyle);
       if (!profile && w > 0) w = (ri === 0 ? saskaStairFront(rec.id, i, runLen) : undefined) ?? fronts?.walls.get(i) ?? w;
       if (plain(own)) w = 0;
       if (info.iprRoof && info.streetFront && !ri && !church && !profile && !historical && !rec.minH && style <= 3 &&
@@ -2599,6 +2615,15 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           pieces.push(...split);
         }
       } else pieces.push([0, len, false]);
+      const flooded = !wiehl && !smetana && info.waterAt && info.streetHeight && ri === 0 && !church && !rec.minH && w > 0 ? floodCells({
+        from: u0, to: u0 + len, run: runLen, shop: !!shop, solid: !!profile || style > PAINTED_STYLE, base: info.base, nx, nz,
+        point: (s) => [ax + (bx - ax) * (s - u0) / len, az + (bz - az) * (s - u0) / len], ground: info.streetHeight, water: info.waterAt, bed: info.bedAt }) : [];
+      // Jen běžný venkovní líc se soklem. Dvory, průjezdy, podloubí, vodní zdivo
+      // a fasády s vlastním profilem mají svůj povrch i v části pod patou domu.
+      const pavlova = rec.id === 34119273 && v1 > 18;
+      const plinth = gb.facadePlinth && !ri && !info.passage && !arc && !cut && !profile && !historical && !outerProfile &&
+        !flooded.length && !temple && !lamb && !pavlova && !marketFront(rec) &&
+        w >= 0.6 && (runStyle <= 3 || runStyle === PANEL_STYLE);
       const facadeRange = gb.passageRun(facadeCuts?.(i));
       for (const [s0, s1, raised, from] of pieces) {
         gb.passageLimits = facadeRange;
@@ -2642,8 +2667,13 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         // u rozdělené stěny leží chodník na spojnici rohů jako v celém kuse, okna přízemí se nepohnou
         const y0 = joints?.get(i), y1 = joints?.get((i + 1) % n), foot = (x: number, z: number, y?: number): number => y === undefined ? street!(x, z) : info.base + y;
         const walk = (f: number, x: number, z: number): number => cut ? foot(ax, az, y0) * (1 - f) + foot(bx, bz, y1) * f : foot(x, z, f < 1e-6 ? y0 : f > 1 - 1e-6 ? y1 : undefined);
-        const pack0 = street ? packStreet(pack, walk(f0, x0, z0) - info.base) : pack;
-        const pack1 = street ? packStreet(pack, walk(f1, x1, z1) - info.base) : pack;
+        const extendPlinth = plinth && street && w0 < 0 && w1 < 0;
+        const packAt = (code: number, rise: number) => {
+          const value = packStreet(code, rise);
+          return extendPlinth ? withFacadePlinth(value) : value;
+        };
+        const pack0 = street ? packAt(pack, walk(f0, x0, z0) - info.base) : pack;
+        const pack1 = street ? packAt(pack, walk(f1, x1, z1) - info.base) : pack;
         if (kounicky && !ri && kounickyFrontEdge(i)) {
           gb.setColor(kounickyPlaster);
           wallQuad(gb, [x0, h0, z0], [x1, h1, z1], [x1, eave, z1], [x0, eave, z0], nx, 0, nz, PASSAGE_PLASTER);
@@ -2668,7 +2698,6 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
             windowCuts.push({ a: Math.max(0, cu - u0 - half), b: Math.min(len, cu - u0 + half), cut, omit, rowTop: win.rowTop });
           }
         }
-        const pavlova = rec.id === 34119273 && v1 > 18;
         if ((marketFront(rec) || pavlova) && w && !ri && !raised && from === undefined) {
           const row = (lo: number, hi: number, start: number, end: number, width: number, code: number) => {
             const bottom = info.base + lo * v1, top = info.base + hi * v1;
@@ -2759,7 +2788,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           // přízemí (poslední krok po 5 cm pod prahem 3,3 + 1,4).
           const faceStyle = wallRunStyle(style, runLen, ri !== 0, false);
           const ground = packFacade(FLOOR_H + 1.4 - 0.05, faceStyle);
-          const g0 = street ? packStreet(ground, walk(f0, x0, z0) - info.base) : ground, g1 = street ? packStreet(ground, walk(f1, x1, z1) - info.base) : ground;
+          const g0 = street ? packAt(ground, walk(f0, x0, z0) - info.base) : ground, g1 = street ? packAt(ground, walk(f1, x1, z1) - info.base) : ground;
           // Chodník na nábřeží leží níž než výškopis pod půdorysem.
           const centreSill = centreRows && rec.id === MASARYK_6 && street
             ? Math.max(walk(f0, x0, z0), walk(f1, x1, z1)) - info.base + UPPER_START : streetSill;
@@ -2903,7 +2932,7 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
           if (left > s0 && right < s1 && low < high && high < v1) {
             const at = (u: number, v: number, width: number) => {
               const t = u / len;
-              const code = u === s0 ? pack0 : u === s1 ? pack1 : packStreet(pack, r0 + (r1 - r0) * t);
+              const code = u === s0 ? pack0 : u === s1 ? pack1 : packAt(pack, r0 + (r1 - r0) * t);
               return gb.vert(ax + (bx - ax) * t, info.base + v, az + (bz - az) * t,
                 nx, 0, nz, u0 + u, v, width, code);
             };
@@ -3007,9 +3036,6 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
         u += len;
         continue;
       }
-      const flooded = info.waterAt && info.streetHeight && ri === 0 && !church && !rec.minH && w > 0 ? floodCells({
-        from: u0, to: u0 + len, run: runLen, shop: !!shop, solid: !!profile || style > PAINTED_STYLE, base: info.base, nx, nz,
-        point: (s) => [ax + (bx - ax) * (s - u0) / len, az + (bz - az) * (s - u0) / len], ground: info.streetHeight, water: info.waterAt, bed: info.bedAt }) : [];
       if (flooded.length) gb.flood(wallStart, wallFaces, flooded, info.base);
       if (gb.party) {
         // Vchod v jiné stěně neotevírá zadní stěnu. Na této hraně
@@ -3093,12 +3119,15 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
     return;
   }
   gb.setColor(roofCol);
+  const elevator = elevatorRoofOpening(rec);
+  const capMark = st.surface ? FLAT_COVER[st.surface] : mark;
+  if (elevator) roofCapPolygon(gb, elevator, [], eave, capMark);
   if (roofH > 0 && hip(gb, rec, st, eave, roofH, mark, !church && !rec.minH)) {
     gb.roofSnow(startRoof, eave);
     return;
   }
   if (roofShape === 'flat' && !rec.minH && !rec.holes?.length && area >= 65 && !church) gb.flat.push(...flatBoxes(rec.p, info.top, st.kind));
-  roofCapPolygon(gb, rec.p, rec.holes ?? [], roofH > 0 ? eave : info.top, st.surface ? FLAT_COVER[st.surface] : mark);
+  roofCapPolygon(gb, rec.p, rec.holes ?? [], roofH > 0 ? eave : info.top, capMark);
 }
 
 /** Pochozí trojúhelníky náhradní krytiny z OSM. IPR střechy dodá packWalkableRoofFaces přímo z modelu. */
@@ -3134,7 +3163,8 @@ export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | n
   const hallRidge = st.hallRise ? blockRidge(rec.p, 0, ringArea(rec.p) > 0) : null;
   let roofH = facadeRoofHeight(rec, st, hallRidge);
   const apex = APEX_ROOFS.has(st.roofShape) && !rec.holes?.length;
-  if (!apex && roofH <= 0) return null; // ploché střechy se už indexují jako polygon
+  const elevator = elevatorRoofOpening(rec);
+  if (!apex && roofH <= 0 && !elevator) return null; // ploché střechy se už indexují jako polygon
   if (isOpenCanopy(rec)) roofH = canopyRise(rec, roofH);
   const church = stoneWalls(rec, st.area) !== '';
   const yBase = (rec.minH ?? 0) > 0 ? info.base + (rec.minH as number) : info.base - 3;
@@ -3144,6 +3174,7 @@ export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | n
   const eave = fallbackEave(info, roofH), mark = COVER[st.covering];
   const gb = new Builder(true);
   gb.setColor(tmpR.set(st.roof));
+  if (elevator) roofCapPolygon(gb, elevator, [], eave, mark, true);
   if (rec.id === TRCKA) {
     trckaRoof(gb, rec.p, info.base, tmpR, mark);
   } else if (rec.id === TYN_SCHOOL) {
@@ -3152,7 +3183,7 @@ export function buildWalkableRoofSupport(info: PlacedBuilding): Float32Array | n
     addBlockRidge(gb, rec.p, hallRidge, eave, info.top, tmpC.set(st.facade), tmpR.set(st.roof), true, undefined, mark, true);
   } else if (apex) {
     apexRoof(gb, rec.p, eave, info.top, mark, true);
-  } else if (!hip(gb, rec, st, eave, roofH, mark, !church && !rec.minH, true)) { // s prvky jako kresba: podle nich se volí tvar valby
+  } else if (roofH <= 0 || !hip(gb, rec, st, eave, roofH, mark, !church && !rec.minH, true)) { // s prvky jako kresba: podle nich se volí tvar valby
     roofCapPolygon(gb, rec.p, rec.holes ?? [], eave, st.surface ? FLAT_COVER[st.surface] : mark, true);
   }
   return gb.roofSupport.length ? Float32Array.from(gb.roofSupport) : null;

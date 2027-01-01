@@ -1,4 +1,5 @@
 import { vysehradRock } from './vysehradRock';
+import { LandmarkQueue, PLACE_BUDGET_MS, PLACE_TRAVEL_R, siteRadius, type LandmarkArea, type PendingLandmark } from './landmarkQueue';
 import { adventChains, adventNeedles, chainNear, farFence, FIR_NEAR, FIR_TIERS, firCone, firTrunk, needleMaterial } from './adventTree';
 import * as THREE from 'three';
 import { addMillWheelCollision, KAMPA_MILL_WHEEL, kampaMillWheel, MILL_WHEEL_PART } from './kampaMillWheel';
@@ -81,6 +82,67 @@ function mergeByMaterial(obj: THREE.Object3D): void {
     mesh.receiveShadow = true;
     obj.add(mesh);
   }
+}
+
+function writeLandmarkColors(mesh: THREE.Mesh, colors: Float32Array, start: number): void {
+  const [red, green, blue] = packTheatreNight((mesh.material as THREE.MeshStandardMaterial).color, mesh.userData.theatreNightPart);
+  const { position, shade } = mesh.geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const factor = shade ? shade.getX(i) : 1, offset = start + i * 3;
+    colors[offset] = red * factor;
+    colors[offset + 1] = green * factor;
+    colors[offset + 2] = blue * factor;
+  }
+}
+
+/** Geometrie jedné plochy: zdrojové vrcholy se transformují přímo ve výřezu cílového pole. */
+function mergeLandmarkMeshes(meshes: THREE.Mesh[]): THREE.BufferGeometry {
+  const plain = (attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) =>
+    attr instanceof THREE.BufferAttribute && attr.array instanceof Float32Array && attr.itemSize === 3 && !attr.normalized;
+  if (!meshes.every(m => plain(m.geometry.attributes.position) && plain(m.geometry.attributes.normal))) {
+    // Méně obvyklé atributy zachovají původní převod v jejich vlastním formátu.
+    return mergeGeos(meshes.map(m => {
+      const g = new THREE.BufferGeometry(), src = m.geometry;
+      g.setAttribute('position', src.attributes.position.clone());
+      g.setAttribute('normal', src.attributes.normal.clone());
+      if (src.index) g.setIndex(src.index.clone());
+      g.applyMatrix4(m.matrixWorld);
+      const colors = new Float32Array(g.attributes.position.count * 3);
+      writeLandmarkColors(m, colors, 0);
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return g;
+    }));
+  }
+  let vertices = 0, indices = 0;
+  for (const { geometry } of meshes) {
+    vertices += geometry.attributes.position.count;
+    indices += geometry.index?.count ?? geometry.attributes.position.count;
+  }
+  const pos = new Float32Array(vertices * 3), nor = new Float32Array(vertices * 3);
+  const col = new Float32Array(vertices * 3), idx = new Uint32Array(indices);
+  const normalMatrix = new THREE.Matrix3();
+  let vertex = 0, index = 0;
+  for (const mesh of meshes) {
+    const src = mesh.geometry, count = src.attributes.position.count;
+    const start = vertex * 3, end = start + count * 3;
+    pos.set(src.attributes.position.array, start);
+    nor.set(src.attributes.normal.array, start);
+    new THREE.BufferAttribute(pos.subarray(start, end), 3).applyMatrix4(mesh.matrixWorld);
+    new THREE.BufferAttribute(nor.subarray(start, end), 3).applyNormalMatrix(normalMatrix.getNormalMatrix(mesh.matrixWorld));
+
+    writeLandmarkColors(mesh, col, start);
+    const sourceIndex = src.index?.array;
+    if (sourceIndex) for (let i = 0; i < sourceIndex.length; i++) idx[index++] = vertex + sourceIndex[i];
+    else for (let i = 0; i < count; i++) idx[index++] = vertex + i;
+    vertex += count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 /** instance jedné úrovně detailu: dávka, id instance a geometrie */
@@ -260,15 +322,15 @@ export class LandmarkBatches {
     const matrix = obj.matrixWorld.clone();
     const inv = matrix.clone().invert();
     const levels = [obj, ...lods];
-    const levelGeos: Map<string, THREE.BufferGeometry[]>[] = [];
+    const levelMeshes: Map<string, THREE.Mesh[]>[] = [];
     const partWorld = new Map<string, THREE.Matrix4>();
     const kindByKey = new Map<string, SurfaceKind>();
     const moving = new Set<string>();
     const remove: THREE.Object3D[] = [];
     levels.forEach((root, level) => {
       if (level > 0) { root.position.setFromMatrixPosition(matrix); root.quaternion.setFromRotationMatrix(matrix); root.scale.set(1, 1, 1); root.updateMatrixWorld(true); }
-      const byKey = new Map<string, THREE.BufferGeometry[]>();
-      levelGeos.push(byKey);
+      const byKey = new Map<string, THREE.Mesh[]>();
+      levelMeshes.push(byKey);
       root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || o.name === 'anim' || Array.isArray(m.material)) return;
@@ -282,20 +344,9 @@ export class LandmarkBatches {
         // klidová poloha dílu podle plného modelu (hrubší úrovně mají díly ve stejném rámci)
         if (part && !partWorld.has(name)) partWorld.set(name, part.matrixWorld.clone());
         if (part?.userData.moving) moving.add(name);
-        const g = new THREE.BufferGeometry();
-        const src = m.geometry;
-        g.setAttribute('position', src.attributes.position.clone());
-        g.setAttribute('normal', src.attributes.normal.clone());
-        if (src.index) g.setIndex(src.index.clone());
-        g.applyMatrix4(m.matrixWorld);
-        const [red, green, blue] = packTheatreNight((m.material as THREE.MeshStandardMaterial).color, m.userData.theatreNightPart);
-        const n = g.attributes.position.count, col = new Float32Array(n * 3);
-        const shade = src.attributes.shade; // nepovinný násobek barvy po vrcholech (tmavší okraj vodní hladiny)
-        for (let i = 0; i < n; i++) { const f = shade ? shade.getX(i) : 1; col[i * 3] = red * f; col[i * 3 + 1] = green * f; col[i * 3 + 2] = blue * f; }
-        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
         const key = `${name}|${kind}`;
         kindByKey.set(key, kind);
-        (byKey.get(key) ?? byKey.set(key, []).get(key)!).push(g);
+        (byKey.get(key) ?? byKey.set(key, []).get(key)!).push(m);
         if (level === 0) remove.push(o);
       });
     });
@@ -306,48 +357,61 @@ export class LandmarkBatches {
     // pořadí v dávce: statické díly, díly v klidu (mimo animaci jednotková matice), nakonec stále pohyblivé
     // (`userData.moving`); sousední geometrie se stejnou maticí kreslí náhrada multi_draw jedním rozsahem
     const rank = (key: string) => { const n = key.slice(0, key.indexOf('|')); return !n ? 0 : moving.has(n) ? 2 : 1; };
-    for (const [key, kind] of [...kindByKey].sort((a, b) => rank(a[0]) - rank(b[0]))) {
-      const name = key.slice(0, key.indexOf('|'));
-      const slot: BatchSlot = { inst: [] };
-      levelGeos.forEach((byKey, level) => {
-        const list = byKey.get(key);
-        if (!list) { slot.inst.push(null); return; }
-        const merged = mergeGeos(list);
-        if (!name && level === 0) {
-          const pos = merged.attributes.position;
-          for (let i = 0; i < pos.count; i++) box.expandByPoint(pt.fromBufferAttribute(pos, i).applyMatrix4(inv));
+    // co už je v dávkách, se po chybě smaže: napůl postavená památka se nesmí ukázat
+    const added: { batch: ColorBatch; geo: number; instances: number }[] = [];
+    try {
+      for (const [key, kind] of [...kindByKey].sort((a, b) => rank(a[0]) - rank(b[0]))) {
+        const name = key.slice(0, key.indexOf('|'));
+        const slot: BatchSlot = { inst: [] };
+        levelMeshes.forEach((byKey, level) => {
+          const list = byKey.get(key);
+          if (!list) { slot.inst.push(null); return; }
+          const merged = mergeLandmarkMeshes(list);
+          if (!name && level === 0) {
+            const pos = merged.attributes.position;
+            for (let i = 0; i < pos.count; i++) box.expandByPoint(pt.fromBufferAttribute(pos, i).applyMatrix4(inv));
+          }
+          const batch = this.batch(kind, shared);
+          // A shared bridge batch keeps its own shading and has no landmark-surface attribute.
+          if (this.compact && !shared) addLandmarkSurface(merged, SURFACES[kind]);
+          // The bridge material has no screen-door shader; do not add an unused vertex attribute.
+          if (!shared) addDoor(merged);
+          const geo = batch.addGeometry(merged);
+          const own = { batch, geo, instances: 0 };
+          added.push(own);
+          const id = batch.addInstance(geo);
+          own.instances = 1;
+          if (level > 0) batch.setVisible(id, false);
+          const li: LevelInstance = { batch, id, geo };
+          if (name && this.compact) {
+            li.rest = merged;
+            // pracovní kopie ve formátu dávky; polohy a normály do ní přepisuje bakePart
+            li.work = packGeometry(merged).setAttribute('position', merged.attributes.position.clone());
+          }
+          slot.inst.push(li);
+        });
+        if (!name) entry.slots.push(slot);
+        else {
+          let p = entry.parts.get(name);
+          if (!p) { const world = partWorld.get(name)!; entry.parts.set(name, (p = { world, worldInv: world.clone().invert(), slots: [], local: new THREE.Matrix4() })); }
+          p.slots.push(slot);
         }
-        const batch = this.batch(kind, shared);
-        // A shared bridge batch keeps its own shading and has no landmark-surface attribute.
-        if (this.compact && !shared) addLandmarkSurface(merged, SURFACES[kind]);
-        // The bridge material has no screen-door shader; do not add an unused vertex attribute.
-        if (!shared) addDoor(merged);
-        const geo = batch.addGeometry(merged);
-        const id = batch.addInstance(geo);
-        if (level > 0) batch.setVisible(id, false);
-        const li: LevelInstance = { batch, id, geo };
-        if (name && this.compact) {
-          li.rest = merged;
-          // pracovní kopie ve formátu dávky; polohy a normály do ní přepisuje bakePart
-          li.work = packGeometry(merged).setAttribute('position', merged.attributes.position.clone());
-        }
-        slot.inst.push(li);
-      });
-      if (!name) entry.slots.push(slot);
-      else {
-        let p = entry.parts.get(name);
-        if (!p) { const world = partWorld.get(name)!; entry.parts.set(name, (p = { world, worldInv: world.clone().invert(), slots: [], local: new THREE.Matrix4() })); }
-        p.slots.push(slot);
       }
+      if (!box.isEmpty()) {
+        const sphere = box.getBoundingSphere(new THREE.Sphere());
+        (entry as { radius: number }).radius = sphere.radius;
+        entry.center.copy(sphere.center).applyMatrix4(matrix);
+      } else entry.center.setFromMatrixPosition(matrix);
+      if (levels.length > 1) this.withLod.push(entry);
+      this.swaps = null;
+      mergeByMaterial(obj);
+    } catch (error) {
+      for (const a of added) a.batch.deleteGeometry(a.geo, a.instances);
+      const at = this.withLod.indexOf(entry);
+      if (at >= 0) this.withLod.splice(at, 1);
+      this.swaps = null;
+      throw error;
     }
-    if (!box.isEmpty()) {
-      const sphere = box.getBoundingSphere(new THREE.Sphere());
-      (entry as { radius: number }).radius = sphere.radius;
-      entry.center.copy(sphere.center).applyMatrix4(matrix);
-    } else entry.center.setFromMatrixPosition(matrix);
-    if (levels.length > 1) this.withLod.push(entry);
-    this.swaps = null;
-    mergeByMaterial(obj);
     return entry;
   }
 
@@ -575,7 +639,16 @@ export interface LandmarkRuntime {
    * Umístí památky, které čekaly na načtení okolních dlaždic (výška střechy, kontrola OSM věží).
    * `ready(x, z, r)` vrací true, když jsou dlaždice v okruhu načtené. Volá Game po každé nové dlaždici.
    */
-  placePending(world: LandmarkWorld): void;
+  /** Připraví památky s načteným okolím; `all` je postaví hned (načítání), jinak je po jedné staví `update`. */
+  placePending(world: LandmarkWorld, all?: boolean): void;
+  /** Postaví připravené památky: vždy aspoň jednu, další jen do `budgetMs`. */
+  placeReady(budgetMs: number): void;
+  /** Před přesunem hráče postaví připravené památky kolem cíle, aby měly kolize. */
+  placeNear(x: number, z: number): void;
+  /** Památky do `range` od bodu, které ještě čekají na dlaždice. */
+  waitingNear(x: number, z: number, range: number): LandmarkArea[];
+  /** Zahodí rozpracovanou stavbu (první krok); postaví se znovu. */
+  dropPartial(): void;
   /**
    * LOD vlastních modelů (gotické věže, Petřínská rozhledna) podle polohy kamery; `scale` = násobek prahů
    * LOD_DIST.landmarks (dohled a výška kamery). Volá Game spolu s LOD budov.
@@ -606,7 +679,8 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
     return best;
   };
   // památky závislé na OSM budovách čekají, až budou okolní dlaždice načtené (streaming)
-  const pending: { x: number; z: number; run: (world: LandmarkWorld) => void }[] = [];
+  const pending: PendingLandmark<LandmarkWorld>[] = [];
+  const ready = new LandmarkQueue<LandmarkWorld>(pending);
   const sites: LandmarkSite[] = [];
   const place = (obj: THREE.Object3D, lat: number, lon: number, y: 'ground' | 'roof' | number, rotY = 0, lods: THREE.Object3D[] = []) => {
     const [x, z] = toLocal(lat, lon);
@@ -688,7 +762,7 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
     sites.push(site);
     const proxy = farProxy(t);
     if (proxy) farProxies.set(t.key, proxy.entry);
-    pending.push({ x, z, run: () => {
+    pending.push({ x, z, radius: siteRadius(t.w, t.d), run: (_, later) => {
       const near = buildings.infosNear(x, z, 40);
       let base = Infinity;
       if (t.onGround) base = collision.groundAt(x, z).y;
@@ -706,72 +780,82 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
       const tc = Math.cos(t.a), ts = Math.sin(t.a);
       const ground = (lx: number, lz: number) => collision.groundAt(x + lx * tc - lz * ts, z + lx * ts + lz * tc).y - origin;
       // plný model a hrubší úrovně detailu (LOD_DIST.landmarks) ve stejném rámci; kolize z plného modelu
-      const kits = [0, 1, 2].map((lod) => {
-        const k = new TowerKit();
-        k.lod = lod;
-        k.ground = ground;
-        k.under = 3 + origin - Math.min(base, origin);
-        modelFor(t)(k);
-        return k;
-      });
-      const k = kits[0];
-      const obj = k.group;
-      collision.modelBoxes.set(t.key, ultraBox(t.key, modelBox(obj, x, origin, z, t.a)));
-      obj.position.set(x, origin, z);
-      obj.rotation.y = -t.a;
-      group.add(obj);
-      const exact = batches.add(obj, kits.slice(1).map((kk) => kk.group));
-      exact.detailScale = t.detailScale;
-      exact.coarseShadow = t.coarseShadow;
-      towerEntries.set(t.key, exact);
-      if (t.key !== BUTTRESS_SITE.key) placedModels.set(t.key, { entry: exact, site: t, origin, under: k.under, ground });
-      exact.discreteLod = t.discreteLod;
-      if (proxy && exact.discreteLod) {
-        // Obě geometrie mají tutéž siluetu a patu. Nikdy nekreslit zástupce i model najednou.
-        batches.setLevel(exact, lodLevel(lodCamera.distanceTo(exact.center) - exact.radius, LOD_DIST.landmarks, lodScale));
-        batches.setVisible(proxy.entry, false);
-        proxy.obj.visible = false;
-      } else if (proxy) {
-        exact.handoff = true;
-        batches.setVisible(exact, false);
-        handoffs.push({ proxy, exact, age: 0 });
-      }
-      towerOrigins.set(t.key, origin);
-      const c = Math.cos(t.a), s = Math.sin(t.a);
-      if (k.floorAt) {
-        const floor = k.floorAt, reach = Math.hypot(t.w, t.d) / 2 + 25;
-        collision.sportSurfaces.push((px, pz) => {
-          const dx = px - x, dz = pz - z;
-          if (Math.abs(dx) > reach || Math.abs(dz) > reach) return undefined;
-          const y = floor(dx * c + dz * s, dz * c - dx * s);
-          return y === undefined ? undefined : origin + y;
-        });
-      }
-      if (k.crownAt) {
-        const crown = k.crownAt, before = collision.crownAt, reach = Math.max(k.reach, Math.hypot(t.w, t.d) / 2);
-        collision.crownAt = (px, pz, hint) => {
-          const dx = px - x, dz = pz - z;
-          const y = Math.abs(dx) > reach || Math.abs(dz) > reach ? undefined : crown(dx * c + dz * s, dz * c - dx * s, hint - origin);
-          return y === undefined ? before?.(px, pz, hint) : origin + y;
-        };
-      }
-      if (t.key === 'strahovMonastery') addStrahovCollision(collision, t, k, origin);
-      else for (const wall of k.walls) {
-        const p = wall.p, n = p.length / 2;
-        const wx = (i: number) => x + p[i * 2] * c - p[i * 2 + 1] * s, wz = (i: number) => z + p[i * 2] * s + p[i * 2 + 1] * c;
-        // Vnitřek zdí je hmota jako u domu, jinak by ho hledání volného místa nabídlo k výstupu (#1620).
-        const ring = Array.from({ length: n }, (_, i) => [wx(i), wz(i)]).flat();
-        collision.addSolidFootprint(`landmark:${t.key}`, ring, origin - k.under, origin + wall.top);
-        for (let i = 0; i < n; i++) {
-          // Společnou hranu kaple už dodává východní část z dlaždice.
-          if (t.key === 'betlemskaKaple' && i === CHAPEL_JOIN) continue;
-          const j = (i + 1) % n;
-          collision.addSeg({ ax: wx(i), az: wz(i), bx: wx(j), bz: wz(j), base: origin - k.under, top: origin + wall.top, id: -1 });
+      const kits: TowerKit[] = [];
+      const drop = () => { for (const kit of kits.splice(0)) kit.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); };
+      try {
+        for (let lod = 0; lod < 3; lod++) {
+          const k = new TowerKit();
+          kits.push(k);
+          k.lod = lod;
+          k.ground = ground;
+          k.under = 3 + origin - Math.min(base, origin);
+          modelFor(t)(k);
         }
-      }
-      if (t.key === 'zofin') setZofinFloor(collision, origin);
-      if (k.floors.length) collision.sportSurfaces.push(landmarkFloors(k.floors, t, origin));
-      site.placed = true;
+      } catch (error) { drop(); throw error; }
+      // druhý krok (v dalším snímku): až tady se model dostane do scény, dávek a kolizí
+      const finish = () => {
+        const k = kits[0];
+        const obj = k.group;
+        const box = ultraBox(t.key, modelBox(obj, x, origin, z, t.a));
+        obj.position.set(x, origin, z);
+        obj.rotation.y = -t.a;
+        // dávky jako první: když selžou, nic po sobě nenechají a ve scéně ani v kolizích ještě nic není
+        const exact = batches.add(obj, kits.slice(1).map((kk) => kk.group));
+        group.add(obj);
+        collision.modelBoxes.set(t.key, box);
+        exact.detailScale = t.detailScale;
+        exact.coarseShadow = t.coarseShadow;
+        towerEntries.set(t.key, exact);
+        if (t.key !== BUTTRESS_SITE.key) placedModels.set(t.key, { entry: exact, site: t, origin, under: k.under, ground });
+        exact.discreteLod = t.discreteLod;
+        if (proxy && exact.discreteLod) {
+          // Obě geometrie mají tutéž siluetu a patu. Nikdy nekreslit zástupce i model najednou.
+          batches.setLevel(exact, lodLevel(lodCamera.distanceTo(exact.center) - exact.radius, LOD_DIST.landmarks, lodScale));
+          batches.setVisible(proxy.entry, false);
+          proxy.obj.visible = false;
+        } else if (proxy) {
+          exact.handoff = true;
+          batches.setVisible(exact, false);
+          handoffs.push({ proxy, exact, age: 0 });
+        }
+        towerOrigins.set(t.key, origin);
+        const c = Math.cos(t.a), s = Math.sin(t.a);
+        if (k.floorAt) {
+          const floor = k.floorAt, reach = Math.hypot(t.w, t.d) / 2 + 25;
+          collision.sportSurfaces.push((px, pz) => {
+            const dx = px - x, dz = pz - z;
+            if (Math.abs(dx) > reach || Math.abs(dz) > reach) return undefined;
+            const y = floor(dx * c + dz * s, dz * c - dx * s);
+            return y === undefined ? undefined : origin + y;
+          });
+        }
+        if (k.crownAt) {
+          const crown = k.crownAt, before = collision.crownAt, reach = Math.max(k.reach, Math.hypot(t.w, t.d) / 2);
+          collision.crownAt = (px, pz, hint) => {
+            const dx = px - x, dz = pz - z;
+            const y = Math.abs(dx) > reach || Math.abs(dz) > reach ? undefined : crown(dx * c + dz * s, dz * c - dx * s, hint - origin);
+            return y === undefined ? before?.(px, pz, hint) : origin + y;
+          };
+        }
+        if (t.key === 'strahovMonastery') addStrahovCollision(collision, t, k, origin);
+        else for (const wall of k.walls) {
+          const p = wall.p, n = p.length / 2;
+          const wx = (i: number) => x + p[i * 2] * c - p[i * 2 + 1] * s, wz = (i: number) => z + p[i * 2] * s + p[i * 2 + 1] * c;
+          // Vnitřek zdí je hmota jako u domu, jinak by ho hledání volného místa nabídlo k výstupu (#1620).
+          const ring = Array.from({ length: n }, (_, i) => [wx(i), wz(i)]).flat();
+          collision.addSolidFootprint(`landmark:${t.key}`, ring, origin - k.under, origin + wall.top);
+          for (let i = 0; i < n; i++) {
+            // Společnou hranu kaple už dodává východní část z dlaždice.
+            if (t.key === 'betlemskaKaple' && i === CHAPEL_JOIN) continue;
+            const j = (i + 1) % n;
+            collision.addSeg({ ax: wx(i), az: wz(i), bx: wx(j), bz: wz(j), base: origin - k.under, top: origin + wall.top, id: -1 });
+          }
+        }
+        if (t.key === 'zofin') setZofinFloor(collision, origin);
+        if (k.floors.length) collision.sportSurfaces.push(landmarkFloors(k.floors, t, origin));
+        site.placed = true;
+      };
+      later({ finish, drop });
     } });
   };
 
@@ -1181,15 +1265,16 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
       if (!carvings) { carvings = figures; batches.reserve(figureSize(figures)); }
       if (all) while (carveNext(true));
     },
-    placePending(world) {
-      for (let i = pending.length - 1; i >= 0; i--) {
-        const p = pending[i];
-        if (!world.isAreaLoaded(p.x, p.z, 220)) continue;
-        pending.splice(i, 1);
-        p.run(world);
-      }
+    placePending(world, all = false) {
+      ready.collect(world);
+      if (all) ready.run(Infinity);
     },
+    placeReady(budgetMs) { ready.run(budgetMs); },
+    placeNear(x, z) { ready.runNear(x, z, PLACE_TRAVEL_R); },
+    waitingNear: (x, z, range) => ready.waiting(x, z, range),
+    dropPartial() { ready.drop(); },
     update(dt, hours, date, pos) {
+      ready.run(PLACE_BUDGET_MS);
       const petrinOpen = isOpenAt(petrinTowerHours({ y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() }), hours);
       setPetrinNightState(petrinOpen, floodUniforms.uFloodNight.value);
       // Připravenost streamu nemá vzdálenostní práh. Prolneme jednou během 0,25 s.

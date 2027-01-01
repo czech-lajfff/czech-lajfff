@@ -37,6 +37,7 @@ function terrainZlibBrowserPlugin(): Plugin {
 }
 
 const lateModules = [
+  '/birds/BirdMode.ts',
   '/vehicles/tireMarks.ts',
   '/airport/regionGraphics.ts',
   '/attractions/interiorsExtra.ts',

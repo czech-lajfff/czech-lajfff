@@ -72,6 +72,8 @@ export class Together {
   private readonly solo = document.createElement('button');
   /** na ztrátu spojení se upozorní jednou, ne při každém pokusu */
   private warned = false;
+  private animation = 0;
+  private retry = 0;
   private readonly euler = new THREE.Euler();
 
   constructor(private readonly game: Game, private readonly url: string, private invite: Invite, private readonly name: string,
@@ -99,7 +101,23 @@ export class Together {
       for (const p of this.people.values()) p.rename(this.nameOf(p.id));
       this.drawPanel();
     });
-    requestAnimationFrame(this.frame);
+    this.animation = requestAnimationFrame(this.frame);
+    game.onTitleSuspended = suspended => {
+      if (suspended) {
+        cancelAnimationFrame(this.animation);
+        clearTimeout(this.retry);
+        const ws = this.socket;
+        this.socket = null;
+        ws?.close();
+        this.owner = false;
+        this.rtt = NaN;
+        this.clear();
+        this.phase = this.problem ? 'stopped' : 'connecting';
+      } else {
+        this.lastFrame = performance.now();
+        this.animation = requestAnimationFrame(this.frame);
+      }
+    };
   }
 
   /** bez spojení: člověk chodí sám a musí to vědět */
@@ -123,6 +141,7 @@ export class Together {
     const ws = this.socket = new WebSocket(this.url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
+      if (this.socket !== ws) return;
       this.absent = false;
       const look = this.look();
       this.sentLook = JSON.stringify(look);
@@ -257,12 +276,12 @@ export class Together {
     this.redrawApp();
     if (!this.warned) { this.warned = true; this.game.hud.notify(tt('solo'), 'bad', 12_000); }
     if (this.problem) return;
-    setTimeout(() => this.connect(), RETRY_MS[Math.min(this.attempts++, RETRY_MS.length - 1)] * (0.8 + Math.random() * 0.4));
+    this.retry = window.setTimeout(() => this.connect(), RETRY_MS[Math.min(this.attempts++, RETRY_MS.length - 1)] * (0.8 + Math.random() * 0.4));
   }
 
   /** vlastní smyčka: běží i v pauze, takže ostatní chodí dál a server ví, že jste zůstali stát */
   private readonly frame = (): void => {
-    requestAnimationFrame(this.frame);
+    this.animation = requestAnimationFrame(this.frame);
     const now = performance.now(), dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const game = this.game;

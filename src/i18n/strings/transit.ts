@@ -95,10 +95,13 @@ export const cs = {
 
   // ---- zastávky a jízda ----
   'transit.boardUjezd': '{label} · jede na Újezd',
+  'transit.boardUjezd.touch': 'Nastup na Újezd · {service}',
   'transit.board': 'Nastoupit na {what} → {headsign}',
+  'transit.board.touch': 'Nastup: {service} {headsign}',
   'transit.ferryTimetable': 'Přívoz {line}: jízdní řád',
   'transit.trainBoard': 'Odjezdy vlaků: {station}',
   'transit.nightBoard': 'Noční tramvaje ({stop}): odjezdy',
+  'transit.nightBoard.touch': 'Noční odjezdy · {stop}',
   'transit.stopBoard': 'Odjezdy: {stop}',
   'transit.stopBoardDir': 'Odjezdy: {stop} → {dir}',
   'transit.stopDirection': 'Směr: {dir}',
@@ -148,6 +151,7 @@ export const cs = {
 
   // ---- historická sezónní linka 41 ----
   'transit.historic41.board': 'Nastoupit na historickou tramvaj 41 → {headsign}',
+  'transit.historic41.board.touch': 'Nastup: 41 {headsign}',
   'transit.historic41.vehicle': 'Historická tramvaj 41',
   'transit.historic41.timetablePrompt': 'Linka 41 · jízdní řád ({stop})',
   'transit.historic41.timetableTitle': 'Historická linka 41 · {stop}',
@@ -174,9 +178,12 @@ export const cs = {
 
   // ---- metro ----
   'metro.works': '{station} · zavřeno kvůli rekonstrukci',
+  'metro.works.touch': 'Zavřeno: opravy · {station}',
   'metro.passThrough': 'Stanice je v rekonstrukci. Vlaky tudy projíždějí bez zastavení.',
   'metro.enter': 'Vstoupit do metra: {station} ({lines})',
+  'metro.enter.touch': 'Vejdi do metra {lines} · {station}',
   'metro.closedLabel': 'Metro {station}: zavřeno (noční provoz)',
+  'metro.closedLabel.touch': 'V noci zavřeno · {station}',
   'metro.closedTitle': 'Metro {station}: zavřeno',
   'metro.closedText': 'Metro jezdí přibližně {first}–{last}. V noci ho nahrazují noční tramvaje 91–99 a noční autobusy. Všechny noční tramvaje se potkávají na zastávce <b>{hub}</b>.',
   'metro.about': 'asi {min} min',
@@ -405,10 +412,13 @@ export const en: Mirror<typeof cs> = {
   'transit.kind.train': 'Train',
 
   'transit.boardUjezd': '{label} · goes to Újezd',
+  'transit.boardUjezd.touch': 'Board for Újezd · {service}',
   'transit.board': 'Board {what} → {headsign}',
+  'transit.board.touch': 'Board {service} {headsign}',
   'transit.ferryTimetable': 'Ferry {line}: timetable',
   'transit.trainBoard': 'Train departures: {station}',
   'transit.nightBoard': 'Night trams ({stop}): departures',
+  'transit.nightBoard.touch': 'Night departures · {stop}',
   'transit.stopBoard': 'Departures: {stop}',
   'transit.stopBoardDir': 'Departures: {stop} → {dir}',
   'transit.stopDirection': 'Towards: {dir}',
@@ -457,6 +467,7 @@ export const en: Mirror<typeof cs> = {
   'transit.terminus': 'End of the line on the map – please get off.',
 
   'transit.historic41.board': 'Board historic tram 41 → {headsign}',
+  'transit.historic41.board.touch': 'Board 41 {headsign}',
   'transit.historic41.vehicle': 'Historic tram 41',
   'transit.historic41.timetablePrompt': 'Route 41 timetable ({stop})',
   'transit.historic41.timetableTitle': 'Historic tram route 41 · {stop}',
@@ -481,9 +492,12 @@ export const en: Mirror<typeof cs> = {
   'transit.status.notNowNight': 'Line {line} isn’t running now. Use a night service instead.',
 
   'metro.works': '{station} · closed for renovation',
+  'metro.works.touch': 'Closed: works · {station}',
   'metro.passThrough': 'This station is under renovation. Trains pass through without stopping.',
   'metro.enter': 'Enter the metro: {station} ({lines})',
+  'metro.enter.touch': 'Enter metro {lines} · {station}',
   'metro.closedLabel': 'Metro {station}: closed (night service)',
+  'metro.closedLabel.touch': 'Closed at night · {station}',
   'metro.closedTitle': 'Metro {station}: closed',
   'metro.closedText': 'The metro runs roughly {first}–{last}. At night it is replaced by night trams 91–99 and night buses. All night trams meet at the <b>{hub}</b> stop.',
   'metro.about': 'about {min} min',

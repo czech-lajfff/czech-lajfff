@@ -547,6 +547,7 @@ export class FireCall implements PhoneApp, ServiceJob, DutyHost {
     if (this.settled || !site || !this.truck || !this.ctx.world.travelReady(site.x, site.z, 60)) return;
     if (distance2D(this.truck.pos, site) > SETTLE_DISTANCE && distance2D(this.ctx.cityPos, site) > SETTLE_DISTANCE) return;
     this.settled = true;
+    this.ctx.world.prepareSite?.(site.x, site.z);
     const { collision } = this.ctx;
     const plan = this.burning === 'house' ? this.resolveHousePlan(site) : null;
     if (this.burning === 'house' && !plan) {

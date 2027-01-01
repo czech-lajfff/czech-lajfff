@@ -2,7 +2,7 @@
   "name": "prague-life",
   "private": true,
   "version": "0.1.0",
-  "release": "alpha-2027-01-01-6",
+  "release": "alpha-2027-01-01-7",
   "type": "module",
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
@@ -19,6 +19,7 @@
     "data:water": "node tools/fetch-osm-water.mjs",
     "data:green": "node tools/fetch-osm-green.mjs",
     "data:street": "node tools/fetch-osm-street.mjs",
+    "data:parapets": "vite-node tools/build-solid-parapets.ts",
     "data:food": "node tools/build-food-places.mjs",
     "data:groceries": "vite-node tools/build-groceries.mjs",
     "data:openings": "vite-node tools/build-shop-openings.mjs",

@@ -84,7 +84,7 @@ export class AudioFx {
     this.updateIncidentLoopGains();
     this.updateAmbientBed();
   }
-  private cancelSpeech(): void {
+  cancelSpeech(): void {
     if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
   }
   /** efektivní hlasitosti 0–1 (master × kategorie) z nastavení */

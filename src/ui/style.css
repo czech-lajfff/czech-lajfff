@@ -134,6 +134,15 @@ body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
 #loading-text { color: var(--muted); font-size: 0.875rem; }
 #start-btn, #retry-btn { font-size: 1.25rem; padding: 12px 36px; border-radius: 10px; border: 0; background: var(--accent); color: #111; font-weight: 800; cursor: pointer; margin-top: 12px; }
 #retry-btn { font-family: inherit; }
+@media (pointer: coarse) {
+  #loading:has(#retry-btn:not(.hidden)) .loading-inner {
+    min-width: 0;
+    max-width: min(100%, 640px);
+    overflow-wrap: anywhere;
+  }
+  #loading:has(#retry-btn:not(.hidden)) :is(#loading-bar, #retry-btn) { max-width: 100%; }
+  #loading:has(#retry-btn:not(.hidden)) h1 { font-size: min(4rem, 18vw); }
+}
 /* Jednoduchá nabídka (?title=0) nedostane třídu title-ready ani po načtení. */
 #loading:not(.title-ready) .loading-inner > :is(#start-btn, #new-btn, #settings-btn, #look-btn) {
   font-family: var(--font);
@@ -392,6 +401,10 @@ body.touch #flood-panel { bottom: 75px; font-size: 12px; }
   pointer-events: none;
 }
 #first-start p { margin: 0; }
+#first-start-controls { list-style: none; margin: 0; padding: 0; }
+#first-start-controls > li { display: flex; align-items: center; gap: .45em; }
+#first-start-controls > li + li { margin-top: .2em; }
+#first-start-controls svg { width: 1.15em; height: 1.15em; flex: none; }
 #first-start-fold { display: none; }
 #first-start-night:not([hidden]) { margin-top: 5px; color: var(--muted); }
 /* dotyk: karta, nabídka na E a F, cíl a navigace pod sebou vlevo; výšky doplňuje Onboarding.ts */
@@ -670,3 +683,43 @@ body:has(#first-start[data-exit]:not([hidden])) [data-touch=e].ready { outline: 
 .architectural-credits h3 { margin: 0 0 .4em; font-size: 1.125em; }
 .architectural-credits ul { margin: 0; padding-inline-start: 1.25em; }
 .architectural-credits li + li { margin-block-start: .45em; }
+
+/* Neaktivní terč při chůzi a v autě zůstává prázdný, aby okolní tlačítka neposkakovala. */
+#touch:is([data-ctx="foot"], [data-ctx="vehicle"]) :is([data-touch="e"], [data-touch="f"]).idle { visibility: hidden; }
+
+/* Běžná oznámení používají volnou plochu naměřenou mezi ovládáním a panely. */
+body.touch #hud#hud > #hud-notify#hud-notify[data-touch-layout] {
+  position: fixed;
+  inset: var(--notice-y, 0px) auto auto var(--notice-x, 0px);
+  width: var(--notice-width, 0px);
+  max-width: none !important;
+  align-items: flex-start;
+  transform: none;
+  z-index: 4;
+}
+body.touch #hud #hud-notify[data-touch-unplaced] { visibility: hidden; }
+body.touch #hud #hud-notify[data-touch-layout] > .notify {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: var(--notice-height, 0px);
+  padding: 5px 9px;
+  font-size: clamp(14px, .875rem, 28px);
+  line-height: 1.25;
+  animation: none;
+  overflow: hidden;
+}
+body.touch #hud #hud-notify[data-touch-layout] > .notify > .ico { flex-shrink: 0; }
+body.touch #hud #hud-notify[data-touch-layout] > .notify > span {
+  min-width: 0;
+  max-height: calc(var(--notice-height) - 10px);
+  max-height: round(down, calc(var(--notice-height) - 10px), 1lh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body.touch #hud #hud-notify[data-touch-layout] > .notify > [data-scrollable] {
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+body.touch #hud #hud-notify[data-touch-layout] > .notify > [data-more-below] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
+}

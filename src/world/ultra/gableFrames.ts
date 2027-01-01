@@ -1,7 +1,7 @@
 // Souřadnice štítů pro fasády Ultra. Zeď nad okapem nemá v síti domu míry: výplně pod střechou z IPR nenesou vůbec nic
 // a průčelní štít nezná svou výšku. Tady se z hotové sítě dopočítají; tvar domů ani počet trojúhelníků se nemění.
 import { BufferAttribute, type BufferGeometry } from 'three';
-import { GABLE_STYLE, STREET_FLAG, STYLE_FLAG } from '../facade';
+import { GABLE_STYLE, plainFacadeCode, streetFacadeCode, STYLE_FLAG } from '../facade';
 import { PROFILE_FLAG } from '../modernFacadeProfile';
 import { SHOP_PACK_MIN } from '../shopFrontPlan';
 import { addRoofRidges } from './roofRidges';
@@ -64,14 +64,11 @@ export function gableFrames(position: ArrayLike<number>, normal: ArrayLike<numbe
   const n = position.length / 3;
   const key = (v: number): string => `${Math.round(position[v * 3] * 50)},${Math.round(position[v * 3 + 1] * 50)},${Math.round(position[v * 3 + 2] * 50)},${Math.round(normal[v * 3] * 40)},${Math.round(normal[v * 3 + 2] * 40)}`;
   const upright = (v: number): boolean => Math.abs(normal[v * 3 + 1]) < 1e-3;
-  const facade = (v: number): number => {
-    const w = fac[v * 4 + 3];
-    return w < 0 ? (-w - Math.floor(-w / STREET_FLAG) * STREET_FLAG) * 0.05 : w;
-  };
+  const facade = (v: number): number => plainFacadeCode(fac[v * 4 + 3]);
   // kandidáti: svislé výplně beze jmenovek (v = −1, délka i styl 0) a líce průčelních štítů
   const kind = (v: number): number => {
     if (!upright(v)) return 0;
-    const y = fac[v * 4 + 1], z = fac[v * 4 + 2], w = fac[v * 4 + 3];
+    const y = fac[v * 4 + 1], z = fac[v * 4 + 2], w = streetFacadeCode(fac[v * 4 + 3]);
     if (z === 0 && w === 0 && y === -1) return 1;
     // Jako gEdge v materiálu. Kratší plocha má vlastní členění bez podkrovních oken.
     return z >= 0.6 && w >= GABLE_STYLE * STYLE_FLAG ? 2 : 0;

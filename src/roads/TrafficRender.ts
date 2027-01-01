@@ -315,7 +315,8 @@ export class TrafficRender {
    * Rozmístí sloupy semaforů u stopčar (volá se jen při změně výběru blízkých stopčar).
    * Sloup stojí vpravo za stopčárou, světlo je na přední straně hlavy (proti přijíždějícím autům).
    */
-  placeSignals(all: readonly SignalStop[], groundAt: (x: number, z: number) => number, pole: (s: SignalStop) => Spot | null = (s) => signalPole(s)): void {
+  placeSignals(all: readonly SignalStop[], groundAt: (x: number, z: number) => number,
+    pole: (s: SignalStop) => (Spot & { y?: number }) | null = (s) => signalPole(s)): void {
     this.lampStates.length = 0;
     // sloupek, který by stál v průjezdu tramvaje a nemá kam ustoupit, se nekreslí
     const spots = new Map(all.map((s) => [s, pole(s)] as const)), stops = all.filter((s) => spots.get(s));
@@ -325,8 +326,7 @@ export class TrafficRender {
     let n = 0;
     for (const s of stops) {
       const fx = Math.sin(s.h), fz = Math.cos(s.h);
-      const { x, z } = spots.get(s)!;
-      const y = groundAt(x, z);
+      const { x, z, y = groundAt(x, z) } = spots.get(s)!;
       this.tmpQ.setFromAxisAngle(this.up, s.h);
       this.tmpM.compose(this.tmpV.set(x, y, z), this.tmpQ, this.tmpS);
       this.poles.setMatrixAt(n, this.tmpM);
@@ -338,9 +338,9 @@ export class TrafficRender {
   }
 
   /** chodecké semafory u blízkých semaforových přechodů (pata a natočení z pedSignalPoses) */
-  placePedSignals(list: readonly PedSignalPose[], groundAt: (x: number, z: number) => number): void {
+  placePedSignals(list: readonly (PedSignalPose & { y?: number })[], groundAt: (x: number, z: number) => number): void {
     this.lampStates.length = 0;
-    this.peds = list.map((p) => ({ ...p, y: groundAt(p.x, p.z) }));
+    this.peds = list.map((p) => ({ ...p, y: p.y ?? groundAt(p.x, p.z) }));
   }
 
   /**

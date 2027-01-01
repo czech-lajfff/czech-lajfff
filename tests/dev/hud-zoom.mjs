@@ -14,6 +14,144 @@ const layout = {};
 const failures = [];
 const browser = await launchBrowser({ longRun: true });
 
+async function touchNotices(page) {
+  const first = 'Zkouška dlouhého oznámení. ' + 'Celý text zůstává čitelný i při větším písmu. '.repeat(12) + 'Konec zprávy.';
+  const second = 'Další oznámení ve frontě.';
+  await page.evaluate(() => {
+    const g = window.game;
+    g.renderer.setAnimationLoop(null);
+    if (g.onboarding.active) g.onboarding.toggle();
+    g.hud.setMission('Aktuální úkol · Dorazit k nejbližší zastávce');
+    for (const text of g.hud.shownNotices.keys()) g.hud.dismissNotice(text);
+  });
+  for (const [width, height] of [[320, 640], [640, 320]]) {
+    await page.setViewportSize({ width, height });
+    for (const zoom of [100, 200]) {
+      await page.evaluate(({ zoom, first, second }) => {
+        document.documentElement.style.fontSize = zoom + '%';
+        const { hud } = window.game;
+        hud.notify(first, 'info', 20000);
+        hud.notify(second, 'info', 20000);
+      }, { zoom, first, second });
+      const notice = page.locator('#hud-notify .notify').filter({ hasText: first });
+      await notice.waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({path: `${out}/${width}x${height}-oznameni-${zoom}.png`});
+      if (!process.env.HUD_NOTICE_BEFORE) {
+        const geometry = await notice.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const shown = n => n.checkVisibility({ visibilityProperty: true }) && n.getBoundingClientRect().width > 0;
+          const overlap = n => {
+            const r = n.getBoundingClientRect();
+            return Math.min(r.right, box.right) - Math.max(r.left, box.left) > 1
+              && Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) > 1;
+          };
+          const controls = [...document.querySelectorAll('#touch button, .touch-stick-base, #hud-mission')].filter(shown);
+          const text = el.lastElementChild;
+          const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+          const lines = text.clientHeight / lineHeight;
+          const moreBelow = text.hasAttribute('data-more-below');
+          text.scrollTop = text.scrollHeight;
+          return {
+            overlapping: controls.filter(overlap).map(n => n.id || n.dataset.touch || n.className),
+            mission: shown(document.getElementById('hud-mission')),
+            inView: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+            scrollToEnd: text.scrollHeight > text.clientHeight && text.scrollTop >= text.scrollHeight - text.clientHeight - 1,
+            wholeLines: Math.abs(lines - Math.round(lines)) < .07,
+            moreBelow,
+            idleF: shown(document.querySelector('#touch [data-touch="f"].idle')),
+            count: [...document.querySelectorAll('#hud-notify .notify')].filter(shown).length,
+          };
+        });
+        assert.deepEqual(geometry, {
+          overlapping: [], mission: true, inView: true, scrollToEnd: true, wholeLines: true,
+          moreBelow: true, idleF: false, count: 1,
+        });
+      }
+      await page.evaluate(text => window.game.hud.dismissNotice(text), first);
+      await page.locator('#hud-notify .notify').filter({ hasText: second }).waitFor();
+      assert.equal(await page.locator('#hud-notify .notify:visible').count(), 1);
+      await page.evaluate(text => window.game.hud.dismissNotice(text), second);
+    }
+  }
+  if (process.env.HUD_NOTICE_BEFORE) return;
+
+  // Přechod z dvou viditelných zpráv na jednu nesmí pustit čekající před rozčtenou.
+  await page.setViewportSize({ width: 900, height: 700 });
+  const queueNames = ['První po otočení.', 'Druhé po otočení.', 'Třetí po otočení.'];
+  await page.evaluate(names => { for (const name of names) window.game.hud.notify(name, 'info', 20000); }, queueNames);
+  const visible = page.locator('#hud-notify .notify:visible');
+  await visible.nth(1).waitFor();
+  await page.setViewportSize({ width: 640, height: 320 });
+  await visible.nth(1).waitFor({ state: 'hidden' });
+  for (const name of queueNames) {
+    await visible.filter({ hasText: name }).waitFor();
+    await page.evaluate(text => window.game.hud.dismissNotice(text), name);
+  }
+
+  // Zpráva se nesmí spotřebovat, dokud obrazovka nenabízí prostor pro zobrazení.
+  const delayed = 'Zpráva čeká na volný prostor.';
+  await page.evaluate(text => {
+    const mission = document.getElementById('hud-mission');
+    mission.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;box-sizing:border-box';
+    window.game.hud.notify(text, 'info', 700);
+  }, delayed);
+  const delayedNotice = page.locator('#hud-notify .notify').filter({ hasText: delayed });
+  await delayedNotice.waitFor({ state: 'attached' });
+  await page.waitForTimeout(1000);
+  assert.equal(await delayedNotice.count(), 1);
+  assert.equal(await delayedNotice.isVisible(), false);
+  await page.locator('#hud-mission').evaluate(el => el.removeAttribute('style'));
+  await delayedNotice.waitFor();
+  await page.evaluate(text => window.game.hud.dismissNotice(text), delayed);
+
+  // Skutečný dotyk při čtení zprávu podrží, ale ponechaný fokus nezastaví frontu.
+  await page.evaluate(({ first, second }) => {
+    window.game.hud.notify(first, 'info', 2000);
+    window.game.hud.notify(second, 'info', 20000);
+  }, { first, second });
+  const scroll = visible.filter({ hasText: first }).locator('[data-scrollable]');
+  await scroll.waitFor();
+  const rect = await scroll.boundingBox();
+  assert.ok(rect && rect.height > 28);
+  const touch = await page.context().newCDPSession(page);
+  const point = { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height - 4) };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y - 20 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await page.waitForFunction(() => document.querySelector('#hud-notify [data-scrollable]')?.scrollTop > 0);
+  await page.waitForTimeout(2200);
+  assert.equal(await scroll.isVisible(), true);
+  await visible.filter({ hasText: second }).waitFor({ timeout: 8500 });
+  await page.evaluate(text => window.game.hud.dismissNotice(text), second);
+}
+
+async function desktopNotice(page) {
+  await page.evaluate(() => {
+    const g = window.game;
+    g.renderer.setAnimationLoop(null);
+    for (const text of g.hud.shownNotices.keys()) g.hud.dismissNotice(text);
+    g.hud.notify('Zkouška oznámení na počítači.', 'info', 20000);
+  });
+  const notice = page.locator('#hud-notify .notify').filter({ hasText: 'Zkouška oznámení na počítači.' });
+  await notice.waitFor();
+  await page.screenshot({path: `${out}/1280x720-oznameni-100.png`});
+  const desktop = await notice.evaluate(el => {
+    const root = el.parentElement;
+    const style = getComputedStyle(el);
+    return {
+      bounds: el.getBoundingClientRect().toJSON(),
+      font: style.font,
+      background: style.backgroundColor,
+      padding: style.padding,
+      customLayout: root.hasAttribute('data-touch-layout'),
+    };
+  });
+  assert.equal(desktop.customLayout, false);
+  writeFileSync(`${out}/desktop-notice.json`, JSON.stringify(desktop, null, 2) + '\n');
+}
+
 // Na snímku i v měření už musí být promítnuté výšky z ResizeObserveru.
 async function measure(page, group, zoom, selectors) {
   await page.evaluate(async zoom => {
@@ -109,6 +247,12 @@ try {
     await startGame(page, { input: touch ? 'touch' : 'keyboard', buttonTimeout: 240_000 * T });
     await checkRenderer(page);
     await clearWeather(page);
+    if (process.env.HUD_NOTICE_ONLY) {
+      if (touch) await touchNotices(page);
+      else await desktopNotice(page);
+      await page.close();
+      continue;
+    }
     await page.evaluate(() => {
       const g = window.game;
       g.setSettings({ ...g.settings, hudFull: true, streetAlways: true });
@@ -207,6 +351,7 @@ try {
         console.log(`${width}x${height}-cs-vanocni-trhy-100: mapa ${map.width} × ${map.height}, oznámení y=${notice.y}`);
       }
     }
+    if (touch) await touchNotices(page);
     await page.close();
   }
 } finally {

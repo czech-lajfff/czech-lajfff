@@ -13,9 +13,11 @@ function arrival() {
   const old = vi.fn();
   const game = {
     input, peds: { chat: { hide() {} } }, syncTouch() {}, loretaBells: {}, floodScenario: {},
+    started: true, paused: false, touchContext: Game.prototype['touchContext'],
     god: { frame: () => false }, vehicles: { setGuestView() {} }, photoMode: {},
-    outdoors: true, player: { pos: { x: 150, z: 0 } }, streetX: 0, streetZ: 0, arrivalUntil: 0,
+    outdoors: true, player: { mode: 'foot', pos: { x: 150, z: 0 } }, streetX: 0, streetZ: 0, arrivalUntil: 0,
     city: { pedestrianWeather() {} }, world: { has: () => true, travelReady: () => false, update() {} },
+    landmarks: { placeNear() {} },
     preparingStreet: Game.prototype['preparingStreet'], simTime: 7, simWaits: [],
     offers: [{ key: 'KeyF', label: 'Původní místo', dist: 0, action: old }] as Interaction[],
     offerKeys: { e: false, f: true }, offerButtons: { e: '', f: '' }, cellExercise: {}, autoWatch: {},
@@ -39,16 +41,16 @@ function arrival() {
   return { input, game, old, frame, key, resume, resolve: () => Game.prototype['resolveInteractions'].call(ctx) };
 }
 
-it.each(['KeyF', 'KeyE'] as const)('po přípravě ulice použije %s právě jednou a jen pro aktuální nabídku', code => {
+it.each([['KeyF', true], ['KeyE', false], ['KeyE', true]] as const)('po přípravě ulice použije %s (dotyk: %s) právě jednou a jen pro aktuální nabídku', (code, touch) => {
   const { input, game, old, frame, key, resume, resolve } = arrival();
   frame(100);
-  if (code === 'KeyF') { input.touchMode = true; input.press(code); }
+  if (touch) { input.touchMode = true; input.press(code); }
   else { key('keydown', code); key('keyup', code); }
   frame(300);
   frame(1899);
   expect(game.simTime).toBe(7);
   expect(game.arrivalUntil).toBe(1900);
-  expect(game.offerKeys.f).toBe(false);
+  expect(game.offerKeys[code === 'KeyE' ? 'e' : 'f']).toBe(false);
   resume();
   const action = vi.fn();
   game.offers = [{ key: code, label: 'V cíli', dist: 0, action }];
@@ -94,4 +96,38 @@ it('zachová zkratky a držení, nikoli uvolněný pohyb ani posun kamery včetn
   input.endFrame();
   expect(input.isDown('KeyW')).toBe(true);
   for (const code of ['KeyM', 'KeyP', 'Escape']) expect(input.pressed(code)).toBe(false);
+});
+
+it('po výstupu z metra přepne pěší dotyk až s vykreslenou ulicí a respektuje pauzu', () => {
+  const game = {
+    autoScene: 'metro',
+    touchContext: vi.fn(() => 'foot'),
+    touch: { update: vi.fn() },
+    player: {},
+    input: {},
+    offerKeys: {},
+    offerButtons: {},
+    basketball: {},
+    airport: { balloon: {} },
+    metro: { scene: null },
+    transitSys: {},
+    taxi: {},
+    photo: {},
+    bmx: {},
+    maps: {},
+    canSwitchView: () => false,
+  };
+  const sync = () => Game.prototype['syncTouch'].call(game as unknown as Game);
+  sync();
+  expect(game.touch.update).toHaveBeenLastCalledWith(expect.objectContaining({ ctx: 'hidden' }));
+  game.touchContext.mockReturnValue('ui');
+  sync();
+  expect(game.touch.update).toHaveBeenLastCalledWith(expect.objectContaining({ ctx: 'ui' }));
+  game.touchContext.mockReturnValue('hidden');
+  sync();
+  expect(game.touch.update).toHaveBeenLastCalledWith(expect.objectContaining({ ctx: 'hidden' }));
+  game.autoScene = 'city';
+  game.touchContext.mockReturnValue('foot');
+  sync();
+  expect(game.touch.update).toHaveBeenLastCalledWith(expect.objectContaining({ ctx: 'foot' }));
 });

@@ -3,12 +3,19 @@ import type { SaveData } from '../save/Save';
 import { locale, onLanguageChange, t } from '../i18n';
 import { ORLOJ } from '../activities/tripLogic';
 import { helpKeys } from './keyLabels';
+import { iconSvg } from './icons';
 import {
   advanceOnboarding, needsClockDirections, closedNow, currentOnboardingStep, initialOnboarding, reopenOnboarding,
   sanitizeOnboarding, skipOnboarding, type NightClosedPlace,
 } from './onboardingLogic';
 
 type Context = Pick<Game, 'canTravel' | 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'transitSys' | 'trip'>;
+
+const TOUCH_CONTROLS = [
+  ['walker', 'onboarding.controls.move'],
+  ['eye', 'onboarding.controls.look'],
+  ['phone', 'onboarding.controls.help'],
+] as const;
 
 type TramHint = 'riding' | 'exit' | 'wrong' | 'wrongHere' | 'invalid';
 
@@ -32,6 +39,7 @@ export class Onboarding {
   /** telefon na výšku s otevřeným fotoaparátem: karta je jen tento řádek, klepnutí ukáže celý pokyn (style.css) */
   private readonly fold = document.createElement('button');
   private readonly instruction = document.createElement('p');
+  private readonly touchControls = document.createElement('ul');
   private readonly night = document.createElement('p');
 
   constructor(private readonly game: Context) {
@@ -43,7 +51,16 @@ export class Onboarding {
     this.fold.type = 'button';
     this.fold.addEventListener('click', () => this.setOpen(!this.card.classList.contains('open')));
     this.setOpen(false);
-    this.card.append(this.fold, this.instruction, this.night);
+    this.touchControls.id = 'first-start-controls';
+    this.touchControls.setAttribute('role', 'list');
+    this.touchControls.hidden = true;
+    for (const [icon] of TOUCH_CONTROLS) {
+      const row = document.createElement('li');
+      row.innerHTML = iconSvg(icon);
+      row.append(document.createElement('span'));
+      this.touchControls.append(row);
+    }
+    this.card.append(this.fold, this.instruction, this.touchControls, this.night);
     // ve sloupci s penězi a cílem se karta řadí pod ně, takže se s nimi nemůže překrýt
     document.getElementById('hud-top-right')!.append(this.card);
     this.watchTouchStack();
@@ -222,6 +239,14 @@ export class Onboarding {
     }
     if (this.card.dataset.step !== step) this.setOpen(false);
     this.card.dataset.step = step;
+    const touchControls = step === 'controls' && this.game.input.touchMode;
+    this.instruction.hidden = touchControls;
+    this.touchControls.hidden = !touchControls;
+    if (touchControls) {
+      this.touchControls.querySelectorAll('span').forEach((label, index) => {
+        label.textContent = t(TOUCH_CONTROLS[index][1]);
+      });
+    }
     this.cameraOpen = this.game.photo.cameraMode;
     // V hledáčku jsou na dotyku jen spoušť a zavření. Ikona telefonu se vrátí až po zavření.
     const closeCamera = this.cameraOpen && this.game.input.touchMode && (step === 'phone' || step === 'trip' || step === 'ticket' || step === 'tram' || step === 'save');
@@ -233,7 +258,7 @@ export class Onboarding {
       ? t('onboarding.tramLines', { lines: new Intl.ListFormat(locale(), { type: 'disjunction' }).format(lines) })
       : t(closeCamera ? 'onboarding.closeCamera' : this.directions ? 'onboarding.clockDirections' : `onboarding.step.${step}`, helpKeys(this.game.input.bindings));
     if (this.instruction.textContent !== instruction) this.instruction.textContent = instruction;
-    this.night.hidden = this.closed.length === 0;
+    this.night.hidden = touchControls || this.closed.length === 0;
     const places = new Intl.ListFormat(locale(), { type: 'conjunction' })
       .format(this.closed.map(place => t(`onboarding.closed.${place}`)));
     const note = places ? t('onboarding.night', { places }) : '';

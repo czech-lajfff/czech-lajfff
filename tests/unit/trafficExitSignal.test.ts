@@ -27,7 +27,7 @@ function sim(input: RoadGraphInput) {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
     world: { onTileLoaded: [], onTileUnloaded: [], tiles },
     time: { hour: 8, minute: 0 },
-    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0 },
+    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, streetAt: () => ({ y: 0, bridge: false }), bridges: { roadDeckAt: () => null, deckAt: () => null } },
     player: { pos: new THREE.Vector3(150, 0, 250), mode: 'foot' },
     audio: { context: null, muted: true, volumes: { effects: 0 } },
     hud: { notify: () => {} },

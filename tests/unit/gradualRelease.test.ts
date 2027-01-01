@@ -21,12 +21,16 @@ interface FakeGpuOptions {
   failOn?: 'bufferData' | 'bufferSubData';
 }
 
+// Rozpočet nahrávání je jeden pro celý soubor a starší čas snímku ho neobnoví: čísla snímků proto jen rostou. Jinak by
+// záleželo na tom, kolik pauz spotřebovaly dřívější testy, a zásah „po páté pauze“ by přišel dřív, než se něco nahraje.
+let frame = 2e7;
+
 function fakeGpu(opts: FakeGpuOptions = {}) {
   const canvas = new EventTarget();
   const buffers = new Map<object, { size: number; target: number; data: Uint8Array }>();
   const deleteCounts = new Map<object, number>();
   const subDataLog: { target: number; offset: number; bytes: number; hashHead: number }[] = [];
-  let listeners = 0, syncs = 0, bound: object | null = null, frame = 2e7;
+  let listeners = 0, syncs = 0, bound: object | null = null;
   let lost = false, calls = 0, settledCount = 0;
   const origAdd = canvas.addEventListener.bind(canvas);
   const origRemove = canvas.removeEventListener.bind(canvas);

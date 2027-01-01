@@ -152,14 +152,17 @@ describe('světlo a vzduch', () => {
 describe('doplňky Ultra', () => {
   it('mimo Ultra nic nestahuje, po zapnutí stáhne jednou a při vypnutí vrátí vzhled', async () => {
     const mode = new UltraMode();
-    const load = vi.fn(async () => 'data'), apply = vi.fn(), remove = vi.fn();
+    const load = vi.fn(async () => 'data'), apply = vi.fn((_data: string, _current: () => boolean) => {}), remove = vi.fn();
     mode.register({ name: 'test', load, apply, remove });
     await mode.settled();
     expect(load).not.toHaveBeenCalled();
     mode.set(true);
     await mode.settled();
-    expect(apply).toHaveBeenCalledWith('data');
+    expect(apply).toHaveBeenCalledWith('data', expect.any(Function));
+    const current = apply.mock.calls[0][1];
+    expect(current()).toBe(true);
     mode.set(false);
+    expect(current()).toBe(false);
     expect(remove).toHaveBeenCalledTimes(1);
     mode.set(true);
     await mode.settled();
@@ -247,7 +250,7 @@ describe('doplňky Ultra', () => {
     now = 60_000;
     mode.update();
     await mode.settled();
-    expect(apply).toHaveBeenCalledWith(3);
+    expect(apply).toHaveBeenCalledWith(3, expect.any(Function));
     warn.mockRestore();
   });
 });

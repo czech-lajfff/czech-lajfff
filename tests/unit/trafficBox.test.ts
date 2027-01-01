@@ -115,7 +115,7 @@ function sim(input: RoadGraphInput): Sim {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
     world: { onTileLoaded: [], onTileUnloaded: [], tiles },
     time: { hour: 8, minute: 0 },
-    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0 },
+    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, streetAt: () => ({ y: 0, bridge: false }), bridges: { roadDeckAt: () => null, deckAt: () => null } },
     player: { pos: player, mode: 'foot' },
     audio: { context: null, muted: false, volumes: { effects: 1 }, siren: () => {}, stopSiren: () => {} },
     hud: { notify: () => {} },

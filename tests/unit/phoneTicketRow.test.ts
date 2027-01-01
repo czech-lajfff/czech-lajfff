@@ -3,7 +3,7 @@ import { Phone } from '../../src/ui/Phone';
 
 it('každá jízdenka má celý řádek jako popisek jediného nákupního tlačítka', () => {
   const render = vi.fn();
-  const buyTicket = vi.fn();
+  const buyTicket = vi.fn(() => true);
   const phone = Object.assign(Object.create(Phone.prototype), {
     actions: {}, ctx: { input: { touchMode: false }, economy: { ticketLabel: () => '', hasValidTicket: () => buyTicket.mock.calls.length > 0, buyTicket } }, render, extraApps: [{ id: 'trip' }], view: { a: 'tickets' },
   });

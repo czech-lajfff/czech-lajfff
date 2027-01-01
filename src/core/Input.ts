@@ -1,4 +1,4 @@
-import { logical, type Bindings } from '../settings/bindings';
+import { keyboardCode, logical, type Bindings } from '../settings/bindings';
 import { keyboardPanel } from '../ui/a11y';
 
 export type ControlDevice = 'keyboard' | 'gamepad' | 'touch';
@@ -48,9 +48,10 @@ export class Input {
   constructor(private el: HTMLElement) {
     window.addEventListener('keydown', (e) => {
       const modified = e.ctrlKey || e.metaKey || e.altKey;
-      if (modified && ['Equal', 'Minus'].includes(keyboardCode(e))) return;
+      if (modified && ['Equal', 'Minus'].includes(keyboardCode(e.code))) return;
       if (!e.repeat) this.markDevice('keyboard');
-      const code = logical(this.bindings, keyboardCode(e));
+      const code = logical(this.bindings, keyboardCode(e.code));
+      if (modified && (code === 'KeyT' || code === 'F2')) return;
       const panel = keyboardPanel();
       if (panel || this.uiOpen) {
         // Pouze zkratky otevřeného UI, nikdy herní pohyb ani preventDefault.
@@ -87,7 +88,7 @@ export class Input {
       if (code === 'Space' && !before) this.edges.push({ code, edge: 'press' });
     });
     window.addEventListener('keyup', (e) => {
-      const code = logical(this.bindings, keyboardCode(e)), before = this.rawHeld(code);
+      const code = logical(this.bindings, keyboardCode(e.code)), before = this.rawHeld(code);
       this.down.delete(code);
       if (code === 'Space' && before && !this.rawHeld(code)) this.edges.push({ code, edge: 'release' });
     });
@@ -142,7 +143,7 @@ export class Input {
     return this.down.has(code) || (this.touchValues.get(code) ?? 0) > 0.5 || (this.padValues.get(code) ?? 0) > 0.5;
   }
   /** Ztráta fokusu nebo pointer locku uvolní všechny držené zdroje; Space odejde jako zrušené nabití. */
-  private clearHeld(keepPressed = false): void {
+  clearHeld(keepPressed = false): void {
     if (this.rawHeld('Space')) this.edges.push({ code: 'Space', edge: 'cancel' });
     this.down.clear(); this.touchValues.clear(); this.padValues.clear(); this.virtual.clear();
     if (!keepPressed) this.pressedNow.clear();
@@ -241,8 +242,3 @@ export class Input {
 }
 
 // Numerická dvojice sleduje přemapování hlavních kláves.
-function keyboardCode(e: KeyboardEvent): string {
-  if (e.code === 'NumpadAdd') return 'Equal';
-  if (e.code === 'NumpadSubtract') return 'Minus';
-  return e.code;
-}

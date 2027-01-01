@@ -30,10 +30,10 @@ export function programsLinked(r: THREE.WebGLRenderer, materials: readonly THREE
 }
 
 /** počká na všechny programy materiálů (vč. denní varianty přepsané v `currentProgram` při souběžném překladu) */
-async function waitProgramsReady(r: THREE.WebGLRenderer, materials: readonly THREE.Material[]): Promise<void> {
+async function waitProgramsReady(r: THREE.WebGLRenderer, materials: readonly THREE.Material[], current: () => boolean): Promise<void> {
   const gl = r.getContext();
   const deadline = Date.now() + 30_000;
-  while (!gl.isContextLost() && Date.now() < deadline) {
+  while (current() && !gl.isContextLost() && Date.now() < deadline) {
     if (materialPrograms(r, materials).every((p) => typeof p.isReady !== 'function' || p.isReady())) return;
     await new Promise<void>((done) => setTimeout(done, 10));
   }
@@ -41,7 +41,8 @@ async function waitProgramsReady(r: THREE.WebGLRenderer, materials: readonly THR
 
 /** přeloží denní i noční program materiálů, zůstanou v mezipaměti vykreslovače; rozliší selhání od nevyřešeného čekání */
 export async function prepareUltraStatus(geometry: THREE.BufferGeometry | undefined, materials: THREE.Material[], node: THREE.Object3D | null,
-  make: (g: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D = (g, m) => new THREE.Mesh(g, m)): Promise<LinkStatus> {
+  make: (g: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D = (g, m) => new THREE.Mesh(g, m),
+  current = () => true): Promise<LinkStatus> {
   const r = ultraRenderer.current;
   let scene = node;
   while (scene?.parent) scene = scene.parent;
@@ -61,12 +62,13 @@ export async function prepareUltraStatus(geometry: THREE.BufferGeometry | undefi
     }
   }
   await Promise.all(jobs);
-  await waitProgramsReady(r, materials);
-  return programsLinkedStatus(r, materials);
+  await waitProgramsReady(r, materials, current);
+  return current() ? programsLinkedStatus(r, materials) : 'pending';
 }
 
 /** přeloží denní i noční program materiálů, zůstanou v mezipaměti vykreslovače; vrací, jestli jsou jistě připravené */
 export async function prepareUltra(geometry: THREE.BufferGeometry | undefined, materials: THREE.Material[], node: THREE.Object3D | null,
-  make: (g: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D = (g, m) => new THREE.Mesh(g, m)): Promise<boolean> {
-  return (await prepareUltraStatus(geometry, materials, node, make)) === 'linked';
+  make: (g: THREE.BufferGeometry, m: THREE.Material) => THREE.Object3D = (g, m) => new THREE.Mesh(g, m),
+  current = () => true): Promise<boolean> {
+  return (await prepareUltraStatus(geometry, materials, node, make, current)) === 'linked';
 }

@@ -40,6 +40,7 @@ it('registruje posluchač změny jazyka jen jednou až ve start()', async () => 
     const g = {
       player: { godMode: false, godGravity: 9.81, godSurfaceGrip: 1 },
       settings: { quality: 'low' },
+      input: { bindings: { KeyT: 'KeyY' } },
       graphics: { pedDensity: 1 },
       roads: { traffic: { setGodDensity() {}, setGreenWave() {} } },
       peds: { density: 1, densityLimit: 10 },
@@ -60,7 +61,7 @@ it('registruje posluchač změny jazyka jen jednou až ve start()', async () => 
     setLanguage('en');
     expect(openSpy).toHaveBeenCalledTimes(1);
     expect(openSpy).toHaveBeenCalledWith(true);
-    expect(badge.textContent.length).toBeGreaterThan(0);
+    expect(badge.textContent).toBe('God mode (Y)');
   } finally {
     onLanguageChange.length = before;
     setLanguage('cs');

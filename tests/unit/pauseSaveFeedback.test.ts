@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function makePause(save: () => PauseSaveResult) {
-  const status = { textContent: '', isConnected: true };
+  const status = { textContent: '', isConnected: true, toggleAttribute: vi.fn() };
   const button = { dataset: { act: 'save' }, onclick: () => {} };
   const frames = new Map<number, () => void>();
   let html = '', lastFrame = 0;
@@ -48,9 +48,11 @@ it.each(['cs', 'en'] as const)('pauza po uložení oznámí výsledek u tlačít
   const { status, panel, click, paint } = makePause(save);
   click(); paint(); paint();
   expect(status.textContent).toBe(t('ui.saved'));
+  expect(status.toggleAttribute).toHaveBeenLastCalledWith('data-failed', false);
   expect(panel.innerHTML).toMatch(/data-act="save"[^>]*>.*?<\/button>\s*<p class="pause-save-status" role="status"/s);
   click(); paint(); paint();
   expect(status.textContent).toBe(t('ui.saveFailed'));
+  expect(status.toggleAttribute).toHaveBeenLastCalledWith('data-failed', true);
   expect(save).toHaveBeenCalledTimes(2);
 });
 
