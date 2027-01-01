@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { dryBox } from '../city/dryRoom';
 import { ColorGeo } from '../vehicles/colorGeo';
+import { clearOfJoints } from './cabinSeats';
 import { HIGH_FLOOR, HISTORIC_TRAM, LOW_FLOOR, TRAIN_CAR, TRAM_TYPES, ART_PROFILE, tramSectionLengths, type TramKind } from './models';
 
 export type RideKind = TramKind | 'bus' | 'busLong' | 'trolley' | 'historic' | 'train' | 'single';
@@ -81,6 +82,11 @@ export function rideSeats(s: RideSpec): { x: number; z: number }[] {
       if (!c.doors.some((d) => (!d.side || d.side === Math.sign(x)) && Math.abs(d.z - z) < d.w / 2 + 0.42)) out.push({ x, z });
   });
   return out;
+}
+
+/** místo cestujícího ve voze s hráčem: sedící na sedadle, stojící v uličce kousek před ním, nikdy v měchu */
+export function riderSpot(s: RideSpec, seat: { x: number; z: number }, standing: boolean): { x: number; z: number } {
+  return standing ? { x: Math.sign(seat.x) * 0.22, z: clearOfJoints(seat.z + 0.4, s.sections) } : { x: seat.x, z: seat.z + RIDE_SEAT.ahead };
 }
 
 /** místo hráče: u pravého okna v zadní polovině prvního článku, takže vidí vnitřek, kabinu řidiče i ulici */

@@ -1,3 +1,4 @@
+import { helpContent, rememberHelp } from './helpContent';
 import { helpKeys } from './keyLabels';
 import { focusFirst, panelControls } from './a11y';
 import { iconizeDom, iconSvg, setIconText } from './icons';
@@ -452,7 +453,10 @@ export class Phone {
         const keys = helpKeys(this.ctx.input.bindings);
         const god = this.ctx.gameMode === 'god' ? `<p>${t('god.help', keys)}</p>` : '';
         const ride = this.ctx.gameMode === 'ride' ? t('ride.phoneHelp') : '';
-        return this.render(t('phone.help.title'), `<div class="phone-text">${ride}${t('phone.help.body', keys)}${god}</div>`);
+        const restore = rememberHelp(this.el);
+        this.render(t('phone.help.title'), `<div class="phone-text">${ride}${helpContent(keys, this.ctx.input.touchMode)}${god}</div>`);
+        restore();
+        return;
       }
       case 'save': this.actions.save(); return;
       case 'sound': this.actions.sound(); this.home(); this.el.querySelector<HTMLElement>('[data-a="sound"]')?.focus(); return;

@@ -87,9 +87,9 @@ export function addNusleFence(out: THREE.BufferGeometry[], seg: DeckSeg, offset:
   }
 }
 
-/** Dálniční svodidlo: sloupky a jeden pás. `blocked` vynechá místo, kde by vršek prorazil jinou desku. */
+/** Dálniční svodidlo: sloupky a jeden pás. `blocked` vynechá místo, kde by vršek prorazil jinou desku; `drawn` dostane nakreslené díly. */
 export function addHighwayGuard(out: THREE.BufferGeometry[], seg: DeckSeg, offset: number,
-  blocked?: (x: number, z: number, base: number, top: number) => boolean): void {
+  blocked?: (x: number, z: number, base: number, top: number) => boolean, drawn?: (piece: DeckSeg) => void): void {
   const { ax, az, bx, bz, ha, hb } = seg;
   const { length, nx, nz } = frame(seg, offset);
   if (length < 1e-6) return;
@@ -111,6 +111,7 @@ export function addHighwayGuard(out: THREE.BufferGeometry[], seg: DeckSeg, offse
         bx: ax + (bx - ax) * b, bz: az + (bz - az) * b, hb: ha + (hb - ha) * b,
       };
       out.push(railBox(piece, offset, 0.08, 0.18, 0.52, 0.04));
+      drawn?.(piece);
       from = -1;
     }
   }

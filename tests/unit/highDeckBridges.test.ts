@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { collectorGLSL, contactHeight } from '../../src/transit/tramWireHeight';
 import { Collision } from '../../src/world/Collision';
-import { CREST_IDS, HIGH_DECK_IDS, LINE_IDS, LINE_PIERS, crestAxis, highDeck } from '../../src/world/highDecks';
+import { CREST_IDS, HIGH_DECK_IDS, ROAD_DECK_IDS, LINE_IDS, LINE_PIERS, crestAxis, highDeck } from '../../src/world/highDecks';
 import { TROLLEY, armHeight, wireLift, wireStations } from '../../src/transit/trolleyWires';
 import { Polyline } from '../../src/core/util';
 import { rokytkaTracks } from '../../src/world/rokytkaViaduct';
@@ -68,7 +68,8 @@ describe('mosty ve skutečné výšce', () => {
         const ux = dx / length, uz = dz / length;
         for (let d = .5; d < length - .25; d += .1) for (const side of [-1, 1]) {
           const x = ax + ux * d + uz * side * rail, z = az + uz * d - ux * side * rail;
-          if (bridges.deckGuards.some((g) => distance(x, z, g.ax, g.az, g.bx, g.bz) < .12)) continue;
+          // Silniční most končí ve vozovce, kde zábradlí nebýt nemá; tam hlídá jen pád níže.
+          if (ROAD_DECK_IDS.includes(id) || bridges.deckGuards.some((g) => distance(x, z, g.ax, g.az, g.bx, g.bz) < .12)) continue;
           open++;
           // Nekrytý kus parapetu leží mezi zábradlími schodů a schody pod ním drží zem.
           const at = `${x.toFixed(2)}, ${z.toFixed(2)}`;
@@ -94,7 +95,7 @@ describe('mosty ve skutečné výšce', () => {
       expect(bridges.noPoleAt(item.p[0] + 40, item.p[1] + 40)).toBe(false);
     });
 
-    it(`${id}: opěry nezasahují do vozovky`, async () => {
+    it.skipIf(ROAD_DECK_IDS.includes(id))(`${id}: opěry nezasahují do vozovky`, async () => {
       const { terrain } = await built;
       // Nízký konec nájezdu je v úrovni terénu, tam cesta smí na desku navazovat.
       const blocks = highDeck(id, item.p, hw, terrain)!.approaches.flat().filter((piece) => Math.min(piece.ha, piece.hb) - terrain.heightAt(piece.ax, piece.az) >= 1);
@@ -139,6 +140,13 @@ describe('mosty ve skutečné výšce', () => {
       }
     });
   }
+
+  it('zábradlí rampy 764380276 nepřehrazuje sousední vozovku 5. května', async () => {
+    const { bridges } = await built;
+    const near = bridges.deckGuards.filter((g) => distance(2176, 4393.5, g.ax, g.az, g.bx, g.bz) < .5);
+    expect(near).toEqual([]);
+    expect(bridges.parapets.filter((g) => distance(2176, 4393.5, g.ax, g.az, g.bx, g.bz) < .5)).toEqual([]);
+  });
 
   // Jen Povltavská: pevný parapet, chodník za čelem a trolej. Pásy Jižní spojky mají dál svodidlo jako ostatní
   // mosty rychlostních silnic a zkouší je underpassDecks.test.ts.

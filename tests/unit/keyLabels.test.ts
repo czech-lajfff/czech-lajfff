@@ -34,11 +34,10 @@ describe('keyLabel', () => {
 
 describe('helpKeys', () => {
   it.each(['cs', 'en'] as const)('telefon ukazuje u BMX dvakrát N a dosadí přemapované klávesy (%s)', lang => {
-    const help = tIn(lang, 'phone.help.body', helpKeys({ KeyW: 'ArrowUp' }));
-    const bmx = help.split('<br>').find(line => line.includes('BMX:'));
+    const bmx = tIn(lang, 'help.row.bmx', helpKeys({ KeyW: 'ArrowUp' }));
     expect(bmx?.match(/\bN\b/g)).toHaveLength(2);
     expect(bmx).toContain('↑');
-    expect(help).not.toMatch(/\{\w+\}/);
+    expect(bmx).not.toMatch(/\{\w+\}/);
   });
 
   it('s výchozím vazbami popíše každou akci jejím vlastním kódem', () => {

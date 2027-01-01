@@ -16,6 +16,8 @@ export const NOVE_SPOJENI_ANCHOR = data.bridges[0];
 export const NOVE_SPOJENI_DEPTH = 1.9, NOVE_SPOJENI_TRACK_DEPTH = 1.2;
 export const NOVE_SPOJENI_HALF_WIDTH = 2;
 const BEAM_DEPTH = 1;
+/** Kde je od země ke spodku desky méně, je pod ní plný násep: kamera by se jinak ocitla uvnitř desky. */
+const HEADROOM = 2.2;
 /** Betonový okraj desky; mezi okraji leží štěrk jako na Seifertově. */
 const EDGE = 0.8;
 
@@ -41,8 +43,72 @@ export function noveSpojeniProfile(p: ArrayLike<number>, out: number[], terrain:
   for (let i = 0; i < out.length; i++) out[i] = Math.max(terrain.heightAt(p[2 * i], p[2 * i + 1]) + 0.02, level);
 }
 
-/** Deska, náspy a sloupy. Sloupy a boky náspů dostanou i kolize. */
-export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[]) {
+/** Nízká místa pod deskou: obrys, po kterém vede čelo zdiva ([ax, az, bx, bz]), a mnohoúhelníky [x, z, …], které vyplní.
+ * Okraj vede po vrstevnici terénu (interpolací na stranách buněk mřížky), takže čelo není zubaté. */
+export function noveSpojeniLow(terrain: Ground): { edges: number[][]; cells: number[][] } {
+  const under = noveSpojeniLevel(terrain) - NOVE_SPOJENI_DEPTH;
+  /** Dílů napříč; stejný počet v každém poli, ať sousední pole sdílí uzly. */
+  const across = 12;
+  const nodes: [number, number][][] = [];
+  data.deck.slice(1).forEach((row, i) => {
+    const prev = data.deck[i], sides = [[prev[0], prev[1], prev[2], prev[3]], [row[0], row[1], row[2], row[3]]];
+    const along = Math.max(1, Math.ceil(Math.max(Math.hypot(row[0] - prev[0], row[1] - prev[1]), Math.hypot(row[2] - prev[2], row[3] - prev[3])) / 2));
+    for (let j = i ? 1 : 0; j <= along; j++) {
+      const t = j / along;
+      const [ax, az, bx, bz] = sides[0].map((v, k) => v + (sides[1][k] - v) * t);
+      nodes.push(Array.from({ length: across + 1 }, (_, k) => [ax + (bx - ax) * k / across, az + (bz - az) * k / across]));
+    }
+  });
+  /** Kladné, kde je pod deskou místa méně než HEADROOM. */
+  const depth = ([x, z]: [number, number]) => terrain.heightAt(x, z) - (under - HEADROOM);
+  const cells: number[][] = [];
+  const sides = new Map<string, { edge: number[]; uses: number }>();
+  nodes.slice(1).forEach((line, i) => {
+    for (let k = 0; k < across; k++) {
+      const corners = [nodes[i][k], nodes[i][k + 1], line[k + 1], line[k]];
+      const values = corners.map(depth);
+      const shape: [number, number][] = [];
+      corners.forEach((a, n) => {
+        const b = corners[(n + 1) % 4], va = values[n], vb = values[(n + 1) % 4];
+        if (va > 0) shape.push(a);
+        if (va > 0 !== vb > 0) shape.push([a[0] + (b[0] - a[0]) * va / (va - vb), a[1] + (b[1] - a[1]) * va / (va - vb)]);
+      });
+      if (shape.length < 3) continue;
+      cells.push(shape.flat());
+      shape.forEach((a, n) => {
+        const b = shape[(n + 1) % shape.length];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 0.01) return;
+        const key = [a, b].map((v) => `${v[0].toFixed(2)},${v[1].toFixed(2)}`).sort().join();
+        const side = sides.get(key);
+        if (side) side.uses++; else sides.set(key, { edge: [...a, ...b], uses: 1 });
+      });
+    }
+  });
+  // Obrys tvoří strany, které patří jen jednomu dílu. Kde země sahá vysoko do desky, chodí se po ní nahoře.
+  const edges = [...sides.values()].filter(({ edge, uses }) => uses === 1
+    && Math.min(terrain.heightAt(edge[0], edge[1]), terrain.heightAt(edge[2], edge[3])) < under + 1.65).map(({ edge }) => edge);
+  return { edges, cells };
+}
+
+/** Pochozí vršek desky nad náspem: ze svahu se na desku vyjde, ne pod ni. */
+export function noveSpojeniFloors(terrain: Ground) {
+  const level = noveSpojeniLevel(terrain);
+  return noveSpojeniLow(terrain).cells.map((p) => {
+    const xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2 === 1);
+    return {
+      ax: Math.min(...xs), az: Math.min(...zs), bx: Math.max(...xs), bz: Math.max(...zs),
+      floorAt(x: number, z: number): number | null {
+        let inside = false;
+        for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+          if ((zs[i] > z) !== (zs[j] > z) && x < (xs[j] - xs[i]) * (z - zs[i]) / (zs[j] - zs[i]) + xs[i]) inside = !inside;
+        }
+        return inside && level > terrain.heightAt(x, z) + 0.02 ? level : null;
+      },
+    };
+  });
+}
+
+export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[], solids: { p: number[]; bottom: number; top: number }[] = []) {
   const position: number[] = [], bed: number[] = [];
   /** Čtyřúhelník obrácený od bodu `from`. */
   const quad = (a: V, b: V, c: V, d: V, from: V, into = position) => {
@@ -114,6 +180,19 @@ export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[]) {
     quad([ax, ground, az], [bx, ground, bz], [bx, top, bz], [ax, top, az], from);
     walls.push({ ax, az, bx, bz, base: ground, top });
   }
+  const under = top - NOVE_SPOJENI_DEPTH;
+  const low = noveSpojeniLow(terrain);
+  // Hmota náspu: kdo by v ní byl (starší uložená hra), toho načtení i hledání volného místa dostane ven.
+  for (const p of low.cells) solids.push({ p, bottom: Math.min(...p.filter((_, i) => i % 2 === 0).map((x, i) => terrain.heightAt(x, p[2 * i + 1]))) - 0.35, top: under + 1.4 });
+  for (const [ax, az, bx, bz] of low.edges) {
+    const ga = terrain.heightAt(ax, az) - 0.35, gb = terrain.heightAt(bx, bz) - 0.35;
+    // Bod o kousek vedle hrany jen určuje, že se čelo kreslí z obou stran.
+    const nx = (bz - az) * 0.01, nz = (ax - bx) * 0.01;
+    const base = Math.min(ga, gb);
+    if (base < under - 0.65) for (const side of [1, -1]) quad([ax, ga, az], [bx, gb, bz], [bx, under, bz], [ax, under, az], [(ax + bx) / 2 + nx * side, under - 1, (az + bz) / 2 + nz * side]);
+    // Ze svahu se nedá vejít pod desku ani tam, kde už čelo není vidět; kdo jde po desce, je nad zdí.
+    walls.push({ ax, az, bx, bz, base, top: under + NOVE_SPOJENI_DEPTH - 0.05 });
+  }
   /** Hranol s obdélníkovým půdorysem (rohy dokola). */
   const prism = (corners: [number, number][], base: number, roof: number, solid: boolean) => {
     const cx = corners.reduce((s, c) => s + c[0], 0) / 4, cz = corners.reduce((s, c) => s + c[1], 0) / 4;
@@ -135,7 +214,7 @@ export function noveSpojeniMasonry(terrain: Ground, walls: MasonryWall[]) {
     const width = Math.hypot(ax - bx, az - bz);
     const offsets = Array.from({ length: columns.length / 2 }, (_, i) => Math.hypot(columns[2 * i] - ax, columns[2 * i + 1] - az) / width);
     const beam = !(offsets.some((o) => o < 0.35) && offsets.some((o) => o > 0.65));
-    const under = top - NOVE_SPOJENI_DEPTH, head = beam ? under - BEAM_DEPTH : under;
+    const head = beam ? under - BEAM_DEPTH : under;
     for (let i = 0; i < columns.length; i += 2) {
       const x = columns[i], z = columns[i + 1], ground = terrain.heightAt(x, z) - 0.35;
       if (head - ground > 0.5) prism(box(x, z, ux, uz, 2, 2.5), ground, head, true);

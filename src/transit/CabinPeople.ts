@@ -9,7 +9,8 @@ import { cabinCount, cabinSeat, rideFill, rideSlots, type CabinLoad, type RideSl
 import type { Car } from './Transit';
 import type { StandGrip } from '../vehicles/ultra/standGrip';
 import { funicularBay } from './models';
-import { RIDE_SEAT, SEAT_GIVE } from './rideCabin';
+import { RIDE_SEAT, SEAT_GIVE, rideSpec } from './rideCabin';
+import { rearRider, type RoadSeat } from './roadSeat';
 import { besidePassenger, facingInspector } from './inspectorLogic';
 import { seatOf } from './tramSections';
 
@@ -48,6 +49,12 @@ export interface Passenger {
   key: object; id: number; standing: boolean;
   /** místo revizora na podlaze před cestujícím a směr pohledu na něj */
   beside(out: Vector3): number;
+}
+
+/** skříně článků vozů s měchem (obecná tramvaj, KT8, kloubový autobus a trolejbus), jinak nic */
+function jointed(car: Car) {
+  if (car.kind === 'tram') return car.tram && car.tram !== 'short' ? rideSpec(car.tram).sections : [];
+  return (car.kind === 'bus' || car.kind === 'trolleybus') && car.partLen > 17 ? rideSpec('busLong').sections : [];
 }
 
 type Rider = ReturnType<typeof cabinSeat> & { id: number; /** zvednutí na sedák (m) */ lift: number };
@@ -129,7 +136,7 @@ export class CabinPeople {
         }
         while (riders.length > count && riders[riders.length - 1] !== this.held) this.people.remove(riders.pop()!.id);
         while (riders.length < count) {
-          const i = riders.length, seat = cabinSeat(car.partLen, i, seed);
+          const i = riders.length, seat = cabinSeat(car.partLen, i, seed, jointed(car));
           const look = generatePerson((seed + i * 8191) >>> 0, dress);
           const standing = car.kind === 'funicular' || seat.standing, lift = standing ? 0 : seatedY(RIDE_SEAT.top - SEAT_GIVE, seatHeight(PIVOTS, look.body, look.scale));
           const id = this.people.add(look, 0, 0, 0, 0, standing ? STATE.STAND : STATE.SIT);
@@ -158,11 +165,12 @@ export class CabinPeople {
           });
         } else {
           const y = node.position.y + (car.tram === 'short' ? 0.84 : 0.42);
-          const seat = seatOf(node), at = this.local;
+          const seat = seatOf(node), at = this.local, road = node.userData.roadSeat as RoadSeat | undefined;
           for (const r of riders) {
             at.set(node.position.x + c*r.x + s*r.z, y, node.position.z - s*r.x + c*r.z);
-            const facing = seat?.place(r.x, r.z, at) ?? h;
-            this.people.setTransform(r.id, at.x, y, at.z, facing + (r.standing ? 0.8 : 0));
+            const rear = rearRider(road, r.x, 0.42, r.z, at);
+            const facing = rear ?? seat?.place(r.x, r.z, at) ?? h;
+            this.people.setTransform(r.id, at.x, rear === null ? y : at.y, at.z, facing + (r.standing ? 0.8 : 0));
           }
         }
       }

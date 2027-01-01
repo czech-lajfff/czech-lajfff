@@ -81,7 +81,11 @@ async function auditMenuContrast(page, label) {
   const full = PNG.sync.read(await captureScreenshot(page, options));
   const backdrop = PNG.sync.read(await captureScreenshot(page, {
     ...options,
-    style: '[data-menu-contrast] { color: transparent !important; text-shadow: none !important; }',
+    style: `
+      [data-menu-contrast] { color: transparent !important; text-shadow: none !important; }
+      /* Podtržení odkazu dědí vnořený text od odkazu, jehož barva má zůstat nezměněná. */
+      a:has([data-menu-contrast]), [data-menu-contrast] { text-decoration-color: transparent !important; }
+    `,
   }));
   await page.evaluate(() => {
     document.querySelectorAll('[data-menu-contrast]').forEach(el => el.removeAttribute('data-menu-contrast'));

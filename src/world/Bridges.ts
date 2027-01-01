@@ -3,7 +3,7 @@ import { cutCechAsphalt } from '../roads/cechSett';
 import { curveBridgeRail } from '../roads/trackCurve';
 import { bubnyDepth, bubnyPiers, bubnyProfile, bubnyRails } from './bubnyViaduct';
 import { ROKYTKA_DEPTH, ROKYTKA_HALF_WIDTH, rokytkaAxis, rokytkaMasonry, rokytkaProfile, rokytkaRails, rokytkaTracks } from './rokytkaViaduct';
-import { NOVE_SPOJENI_ANCHOR, NOVE_SPOJENI_HALF_WIDTH, NOVE_SPOJENI_TRACK_DEPTH, noveSpojeniMasonry, noveSpojeniProfile, noveSpojeniRails, noveSpojeniTracks } from './noveSpojeniViaduct';
+import { NOVE_SPOJENI_ANCHOR, NOVE_SPOJENI_HALF_WIDTH, NOVE_SPOJENI_TRACK_DEPTH, noveSpojeniFloors, noveSpojeniLevel, noveSpojeniMasonry, noveSpojeniProfile, noveSpojeniRails, noveSpojeniTracks } from './noveSpojeniViaduct';
 import { SEIFERTOVA_ANCHOR, SEIFERTOVA_LEVEL, seifertovaAxis, seifertovaFloors, seifertovaMasonry, seifertovaRails, seifertovaTracks } from './seifertovaViaduct';
 import { NEGRELLI_DEPTH, negrelliAxis, negrelliHalfWidth, negrelliMasonry, negrelliProfile, negrelliRails } from './negrelliViaduct';
 import { trojaStopDistance } from '../roads/trojaGround';
@@ -58,7 +58,7 @@ import { buildJanackovoStairs } from './janackovoStairs';
 import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
-import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, SHARED_MEDIAN, offMain, applyCrest, applyJoint, applyLine, crestAxis, highDeck, highDeckClipped, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, type HighDeck } from './highDecks';
+import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, offMain, applyCrest, applyJoint, applyLine, crestAxis, highDeck, highDeckClipped, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, type HighDeck } from './highDecks';
 import { prepareJiraskuv } from './jiraskuvBridge';
 import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
 import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
@@ -731,6 +731,8 @@ export class Bridges {
   readonly kampaStairs: StairRun[] = [];
   /** stěny pro kolizi (pilíře na souši, schodiště na Kampu), přidá Collision */
   readonly walls: { ax: number; az: number; bx: number; bz: number; base: number; top: number }[] = [];
+  /** Plné hmoty pod mosty (násep), do kterých se nedá ani přemístit. */
+  readonly solids: { p: number[]; bottom: number; top: number }[] = [];
   /** konec parapetu a roh nástupu ke Kampě; kolize klínu zůstává v closeKampaWedge */
   private kampaLandingJoins: { kx: number; kz: number; px: number; pz: number; y: number }[] = [];
   /** trojúhelníky zábradlí schodů na Kampu, zblízka a zdálky */
@@ -2498,7 +2500,9 @@ export class Bridges {
       pierGeo.push(tinted(bed, new THREE.Color('#635e57')));
     }
     if (noveSpojeni) {
-      const { body, bed } = noveSpojeniMasonry(terrain, this.walls);
+      const { body, bed } = noveSpojeniMasonry(terrain, this.walls, this.solids);
+      const deck = noveSpojeniLevel(terrain);
+      for (const floor of noveSpojeniFloors(terrain)) this.addSeg({ ...floor, ha: deck, hb: deck, hw: 0, id: NOVE_SPOJENI_ANCHOR });
       pierGeo.push(tinted(body, new THREE.Color('#a9a7a2')), tinted(bed, new THREE.Color('#635e57')));
     }
     // parapety a zábradlí jen na vnějších hranách mostovky složené ze souběžných cest (směry, chodníky, cyklopruhy)
@@ -2632,6 +2636,11 @@ export class Bridges {
         hlavkuvEdges.push({ seg, from: t0, to: t1, offset: off, side });
         continue;
       }
+      // Nájezd silničního mostu už leží na zemi: zábradlí ani úchop tam nejsou, jen by přehradily sousední vozovku.
+      if (ROAD_DECK_IDS.includes(roadId ?? 0)) {
+        const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz);
+        if ([[s.ax, s.az, s.ha], [s.bx, s.bz, s.hb]].every(([x, z, h]) => terrain.heightAt(x + uz * off, z - ux * off) >= h - .3)) continue;
+      }
       const nusle = isNusleRail(roadName, roadId), highway = isHighwayRail(roadName);
       this.parapet(s, off + side * (stone && !highway ? 0.25 : 0.04), nusle ? 2.7 : stone && !highway ? 1.1 : 1);
       if (nusle) {
@@ -2645,7 +2654,12 @@ export class Bridges {
         addHighwayGuard(railGeo, s, off, median ? undefined : (x, z, base) => {
           const other = this.deckAt(x, z);
           return other !== null && other > base + 0.05 && other > (s.ha + s.hb) / 2 + 0.08;
-        });
+        // Zvednuté mosty v ulici 5. května: pod nakresleným svodidlem je 6 m, musí zastavit (jen kde je nakreslené).
+        }, ROAD_DECK_IDS.includes(roadId!) ? (piece) => {
+          const { ux, uz } = deckFrame(piece.ax, piece.az, piece.bx, piece.bz);
+          this.deckGuards.push({ ax: piece.ax + uz * off, az: piece.az - ux * off, bx: piece.bx + uz * off, bz: piece.bz - ux * off,
+            base: piece.ha, endBase: piece.hb, top: piece.ha + 1, topB: piece.hb + 1, deckGuard: true, id: -1 });
+        } : undefined);
       } else if (roadId !== undefined && VLTAVSKA_SWITCHBACK.has(roadId)) {
         addVltavskaRampRail(railGeo, seg, t0, t1, off);
       } else if (roadId === 40706224) {

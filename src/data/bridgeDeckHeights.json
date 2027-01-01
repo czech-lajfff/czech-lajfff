@@ -2,6 +2,10 @@
   "license": "CC BY 4.0, © ČÚZK",
   "unit": "m n. m. (Bpv), horní líce desky",
   "decks": {
+    "42612415": { "asl": 263.24, "aslEnd": 263.08, "source": "ČÚZK DMP", "date": "2027-01-01" },
+    "764380276": { "asl": 263.22, "aslEnd": 263.08, "source": "ČÚZK DMP", "date": "2027-01-01" },
+    "764380275": { "asl": 263.08, "aslEnd": 262.85, "source": "ČÚZK DMP", "date": "2027-01-01" },
+    "42612410": { "asl": 262.83, "aslEnd": 263.1, "source": "ČÚZK DMP", "date": "2027-01-01" },
     "172856036": { "asl": 213.0, "source": "ČÚZK DMP", "date": "2027-01-01" },
     "279818078": { "asl": 209.9, "source": "ČÚZK DMP", "date": "2027-01-01" },
     "1124807713": { "asl": 194.3, "source": "ČÚZK DMP", "date": "2027-01-01" },

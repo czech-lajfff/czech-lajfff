@@ -918,21 +918,37 @@ export const cs = {
   'set.cameraShots': 'Krátké záběry kamery',
   'set.reduced': 'Omezit pohyb kamery',
   'set.pad': 'Gamepad: levá páčka pohyb, pravá pohled, spouště plyn a brzda. A skok, B vozidlo, X interakce, Y telefon, směrový kříž dolů skateboard, stisk levé páčky běh, Select další zastávka v MHD, Start pauza. U BMX na Pražačce: směrový kříž nahoru/dolů nasednout či sesednout, LB jízda po zadním, X barspin, RB tailwhip, směrový kříž doprava tabletop, stisk levé páčky pumpuje. V nabídkách použij směrový kříž, A potvrdit, B zpět. V letadle spouště mění tah, LB/RB směrovku, směrový kříž nahoru/dolů klapky a podvozek.',
-  'phone.help.body': `<b>Pohyb:</b> {KeyW}{KeyA}{KeyS}{KeyD}, {ShiftLeft} běh, {Space} skok, myš otáčí kamerou (klikni do obrazu; bez uzamčení kurzoru táhni levým tlačítkem), kolečko přibližuje<br>
-<b>{KeyE}</b> interakce (dveře, MHD, metro, vyhlídky, nákupy) · <b>{KeyF}</b> nastoupit/vystoupit z vozidla<br>
-<b>Vozidla:</b> {KeyW}/{KeyS} plyn a brzda, {KeyA}/{KeyD} zatáčení, {Space} ruční brzda, čárka a tečka blinkry, {KeyV} pohled řidiče (i z očí na šlapadle, kajaku a loďce)<br>
-<b>BMX:</b> v parku na Pražačce N nasednout; {KeyW}/{KeyS} šlapat a brzdit, {KeyA}/{KeyD} zatáčet, {Space} bunny hop, {KeyR} jízda po zadním, {ShiftLeft} pumpovat, {KeyX} barspin, {KeyQ} tailwhip, Z tabletop. Sesednout N až po zastavení.<br>
-<b>Letadlo:</b> {ShiftLeft}/{KeyX} plyn, {KeyS} nos nahoru, {KeyW} dolů, {KeyA}/{KeyD} náklon, {KeyQ}/{KeyE} směrovka, {KeyR} klapky, {KeyG} podvozek, {Space} brzdy kol. Na přistání sleduj ILS na HUD a světla PAPI (2 bílá + 2 červená = správný sestup)<br>
-<b>Letiště:</b> v telefonu ✈️ (trolejbus 59, Airport Express, taxi), pronájem letadla u přepážky<br>
-<b>MHD:</b> {KeyE} nastoupit na zastávce, {Tab} další zastávka, {KeyV} pohled ze sedadla nebo zvenku, {KeyE} vystoupit<br>
-<b>Dron:</b> {KeyW}{KeyA}{KeyS}{KeyD} let, {Space}/{ShiftLeft} nahoru a dolů, {KeyQ}/{KeyE} nebo myš otáčení, {KeyV} pohled a FPV, {KeyC} fotka, {KeyF} automatický let, {KeyG} domů, {KeyR} přistát, {KeyX} sport<br>
-<b>Vlaky a přívozy:</b> {KeyE} u nástupiště otevře odjezdovou tabuli, {KeyE} u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské<br>
-<b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): {KeyW} jízda, {KeyS} brzda, {Space} nouzová brzda, {KeyE} dveře, {KeyV} pohled z kabiny, {KeyF} konec směny<br>
-<b>{KeyC}</b> foťák (fotopas) · <b>{KeyM}</b> mapa · <b>{Equal} / {Minus}</b> přiblížit / oddálit minimapu · <b>{KeyP}</b> telefon · <b>{KeyV}</b> první osoba · <b>L</b> výkon a kvalita · <b>Esc</b> zavřít<br>
-<b>GPS:</b> v mapě ({KeyM}) klikni na cíl, trasa se vede podle vozidla (pěšky, kolo, auto) nebo doporučí MHD<br>
-<b>Kurýr:</b> telefon → Kurýr, rozvoz jídla na sdíleném e-kole<br><br>
-<b>Tip – zlatá cesta:</b> kup jízdenku a projdi Královskou cestu od Prašné brány přes Staroměstské náměstí na Karlův most. Svez se tramvají na Újezd a lanovkou na Petřín. Nakonec se podívej z rozhledny.`,
-  'phone.help.body.touch': `<b>Pohyb:</b> joystick vlevo, tažení prstem vpravo = kamera, dva prsty = přiblížení, Běh, Skok<br>
+  'help.group.movement': 'Pohyb a kamera',
+  'help.group.interaction': 'Interakce a vozidla',
+  'help.group.tools': 'Telefon, mapa a fotky',
+  'help.group.activities': 'MHD a činnosti',
+  'help.group.advanced': 'Pokročilé ovládání',
+  'help.row.walk': `<kbd>{KeyW}</kbd><kbd>{KeyA}</kbd><kbd>{KeyS}</kbd><kbd>{KeyD}</kbd> pohyb`,
+  'help.row.run': `<kbd>{ShiftLeft}</kbd> běh`,
+  'help.row.jump': `<kbd>{Space}</kbd> skok`,
+  'help.row.look': `Myš otáčí kamerou (klikni do obrazu; bez uzamčení kurzoru táhni levým tlačítkem)`,
+  'help.row.zoom': `Kolečko přibližuje`,
+  'help.row.interact': `<kbd>{KeyE}</kbd> interakce (dveře, MHD, metro, vyhlídky, nákupy)`,
+  'help.row.enterVehicle': `<kbd>{KeyF}</kbd> nastoupit/vystoupit z vozidla`,
+  'help.row.vehicles': `<b>Vozidla:</b> <kbd>{KeyW}</kbd>/<kbd>{KeyS}</kbd> plyn a brzda, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> zatáčení, <kbd>{Space}</kbd> ruční brzda, <kbd><span aria-hidden="true">,</span><span class="help-key-name">čárka</span></kbd> a <kbd><span aria-hidden="true">.</span><span class="help-key-name">tečka</span></kbd> blinkry, <kbd>{KeyV}</kbd> pohled řidiče (i z očí na šlapadle, kajaku a loďce)`,
+  'help.row.bmx': `<b>BMX:</b> v parku na Pražačce <kbd>N</kbd> nasednout; <kbd>{KeyW}</kbd>/<kbd>{KeyS}</kbd> šlapat a brzdit, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> zatáčet, <kbd>{Space}</kbd> bunny hop, <kbd>{KeyR}</kbd> jízda po zadním, <kbd>{ShiftLeft}</kbd> pumpovat, <kbd>{KeyX}</kbd> barspin, <kbd>{KeyQ}</kbd> tailwhip, <kbd>Z</kbd> tabletop. Sesednout <kbd>N</kbd> až po zastavení.`,
+  'help.row.flight': `<b>Letadlo:</b> <kbd>{ShiftLeft}</kbd>/<kbd>{KeyX}</kbd> plyn, <kbd>{KeyS}</kbd> nos nahoru, <kbd>{KeyW}</kbd> dolů, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> náklon, <kbd>{KeyQ}</kbd>/<kbd>{KeyE}</kbd> směrovka, <kbd>{KeyR}</kbd> klapky, <kbd>{KeyG}</kbd> podvozek, <kbd>{Space}</kbd> brzdy kol. Na přistání sleduj ILS na HUD a světla PAPI (2 bílá + 2 červená = správný sestup)`,
+  'help.row.airport': `<b>Letiště:</b> v telefonu ✈️ (trolejbus 59, Airport Express, taxi), pronájem letadla u přepážky`,
+  'help.row.transit': `<b>MHD:</b> <kbd>{KeyE}</kbd> nastoupit na zastávce, <kbd>{Tab}</kbd> další zastávka, <kbd>{KeyV}</kbd> pohled ze sedadla nebo zvenku, <kbd>{KeyE}</kbd> vystoupit`,
+  'help.row.drone': `<b>Dron:</b> <kbd>{KeyW}</kbd><kbd>{KeyA}</kbd><kbd>{KeyS}</kbd><kbd>{KeyD}</kbd> let, <kbd>{Space}</kbd>/<kbd>{ShiftLeft}</kbd> nahoru a dolů, <kbd>{KeyQ}</kbd>/<kbd>{KeyE}</kbd> nebo myš otáčení, <kbd>{KeyV}</kbd> pohled a FPV, <kbd>{KeyC}</kbd> fotka, <kbd>{KeyF}</kbd> automatický let, <kbd>{KeyG}</kbd> domů, <kbd>{KeyR}</kbd> přistát, <kbd>{KeyX}</kbd> sport`,
+  'help.row.rail': `<b>Vlaky a přívozy:</b> <kbd>{KeyE}</kbd> u nástupiště otevře odjezdovou tabuli, <kbd>{KeyE}</kbd> u přístaviště ukáže jízdní řád a sezónu. V noci jezdí jen noční linky a metro je zavřené (časy ukáže vstup do stanice), noční tramvaje se potkávají na Lazarské`,
+  'help.row.tram': `<b>Řidič tramvaje</b> (telefon nebo zastávka Vozovna …): <kbd>{KeyW}</kbd> jízda, <kbd>{KeyS}</kbd> brzda, <kbd>{Space}</kbd> nouzová brzda, <kbd>{KeyE}</kbd> dveře, <kbd>{KeyV}</kbd> pohled z kabiny, <kbd>{KeyF}</kbd> konec směny`,
+  'help.row.photo': `<kbd>{KeyC}</kbd> foťák (fotopas)`,
+  'help.row.map': `<kbd>{KeyM}</kbd> mapa`,
+  'help.row.minimap': `<kbd>{Equal}</kbd> / <kbd>{Minus}</kbd> přiblížit / oddálit minimapu`,
+  'help.row.phone': `<kbd>{KeyP}</kbd> telefon`,
+  'help.row.view': `<kbd>{KeyV}</kbd> první osoba`,
+  'help.row.performance': `<kbd>L</kbd> výkon a kvalita`,
+  'help.row.close': `<kbd>Esc</kbd> zavřít`,
+  'help.row.gps': `<b>GPS:</b> v mapě (<kbd>{KeyM}</kbd>) klikni na cíl, trasa se vede podle vozidla (pěšky, kolo, auto) nebo doporučí MHD`,
+  'help.row.courier': `<b>Kurýr:</b> telefon → Kurýr, rozvoz jídla na sdíleném e-kole`,
+  'help.row.route': `<b>Tip – zlatá cesta:</b> kup jízdenku a projdi Královskou cestu od Prašné brány přes Staroměstské náměstí na Karlův most. Svez se tramvají na Újezd a lanovkou na Petřín. Nakonec se podívej z rozhledny.`,
+  'phone.help.touchBody': `<b>Pohyb:</b> joystick vlevo, tažení prstem vpravo = kamera, dva prsty = přiblížení, Běh, Skok<br>
 <b>E</b> interakce (dveře, MHD, metro, vyhlídky, nákupy; tlačítko se rozsvítí, když je co dělat) · <b>F</b> nastoupit/vystoupit z vozidla<br>
 <b>Vozidla:</b> Plyn, Brzda, Ruční, joystick do stran zatáčí, 👁️ pohled řidiče (i z očí na šlapadle, kajaku a loďce)<br>
 <b>BMX:</b> v parku na Pražačce klepni na BMX; joystick šlape a zatáčí, brzda zastaví. Tlačítka ovládají skok, jízdu po zadním, pumpování a triky; sesednout lze až téměř v klidu.<br>
@@ -2007,21 +2023,37 @@ export const en: Mirror<typeof cs> = {
   'set.cameraShots': 'Short camera shots',
   'set.reduced': 'Reduce camera motion',
   'set.pad': 'Gamepad: left stick to move, right stick to look, triggers to accelerate and brake. A jumps, B enters or exits vehicles, X interacts, Y opens the phone, D-pad down gets on the skateboard, clicking the left stick runs, Select skips to the next public transport stop, Start pauses. On a BMX at Pražačka, D-pad up/down mounts or dismounts, LB holds a wheelie, X does a barspin, RB a tailwhip, D-pad right a tabletop and clicking the left stick pumps. In menus use the D-pad, A to select and B to go back. In flight use the triggers for throttle, LB/RB for rudder and D-pad up/down for flaps and landing gear.',
-  'phone.help.body': `<b>Moving:</b> {KeyW}{KeyA}{KeyS}{KeyD}, {ShiftLeft} to run, {Space} to jump, mouse to look around (click the view; if the pointer stays free, drag with the left button), wheel to zoom<br>
-<b>{KeyE}</b> interact (doors, public transport, metro, viewpoints, shopping) · <b>{KeyF}</b> get in/out of a vehicle<br>
-<b>Vehicles:</b> {KeyW}/{KeyS} accelerate and brake, {KeyA}/{KeyD} steer, {Space} handbrake, comma and full stop for indicators, {KeyV} driver’s view (also in a pedal boat, kayak or rowing boat)<br>
-<b>BMX:</b> press N at the Pražačka park to mount; {KeyW}/{KeyS} pedal and brake, {KeyA}/{KeyD} steer, {Space} bunny hop, {KeyR} wheelie, {ShiftLeft} pump, {KeyX} barspin, {KeyQ} tailwhip, Z tabletop. Dismount with N once stopped.<br>
-<b>Aeroplane:</b> {ShiftLeft}/{KeyX} throttle, {KeyS} nose up, {KeyW} nose down, {KeyA}/{KeyD} roll, {KeyQ}/{KeyE} rudder, {KeyR} flaps, {KeyG} landing gear, {Space} wheel brakes. When landing, follow the ILS on the HUD and the PAPI lights (2 white + 2 red = correct glide path)<br>
-<b>Airport:</b> ✈️ on the phone (trolleybus 59, Airport Express, taxi); hire a plane at the desk<br>
-<b>Public transport:</b> {KeyE} to board at a stop, {Tab} for the next stop, {KeyV} to switch between the seat and outside view, {KeyE} to get off<br>
-<b>Drone:</b> {KeyW}{KeyA}{KeyS}{KeyD} to fly, {Space}/{ShiftLeft} up and down, {KeyQ}/{KeyE} or mouse to turn, {KeyV} view and FPV, {KeyC} photo, {KeyF} automatic flight, {KeyG} home, {KeyR} land, {KeyX} sport<br>
-<b>Trains and ferries:</b> {KeyE} on a platform opens the departure board, {KeyE} at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská<br>
-<b>Tram driver</b> (phone or the Vozovna … stop): {KeyW} drive, {KeyS} brake, {Space} emergency brake, {KeyE} doors, {KeyV} cab view, {KeyF} end of shift<br>
-<b>{KeyC}</b> camera (photo pass) · <b>{KeyM}</b> map · <b>{Equal} / {Minus}</b> zoom minimap in / out · <b>{KeyP}</b> phone · <b>{KeyV}</b> first person · <b>L</b> performance and quality · <b>Esc</b> close<br>
-<b>GPS:</b> click a destination on the map ({KeyM}); the route follows your vehicle (on foot, bike, car) or suggests public transport<br>
-<b>Courier:</b> phone → Courier, food delivery on a shared e-bike<br><br>
-<b>Tip – the golden route:</b> buy a ticket, walk the Royal Route from the Powder Tower across Old Town Square to Charles Bridge, take a tram to Újezd, ride the funicular up Petřín and climb the lookout tower.`,
-  'phone.help.body.touch': `<b>Moving:</b> left joystick, drag on the right = camera, two fingers = zoom, Run, Jump<br>
+  'help.group.movement': 'Movement and camera',
+  'help.group.interaction': 'Interactions and vehicles',
+  'help.group.tools': 'Phone, map and photos',
+  'help.group.activities': 'Public transport and activities',
+  'help.group.advanced': 'Advanced controls',
+  'help.row.walk': `<kbd>{KeyW}</kbd><kbd>{KeyA}</kbd><kbd>{KeyS}</kbd><kbd>{KeyD}</kbd> to move`,
+  'help.row.run': `<kbd>{ShiftLeft}</kbd> to run`,
+  'help.row.jump': `<kbd>{Space}</kbd> to jump`,
+  'help.row.look': `Mouse to look around (click the view; if the pointer stays free, drag with the left button)`,
+  'help.row.zoom': `Wheel to zoom`,
+  'help.row.interact': `<kbd>{KeyE}</kbd> interact (doors, public transport, metro, viewpoints, shopping)`,
+  'help.row.enterVehicle': `<kbd>{KeyF}</kbd> get in/out of a vehicle`,
+  'help.row.vehicles': `<b>Vehicles:</b> <kbd>{KeyW}</kbd>/<kbd>{KeyS}</kbd> accelerate and brake, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> steer, <kbd>{Space}</kbd> handbrake, <kbd><span aria-hidden="true">,</span><span class="help-key-name">comma</span></kbd> and <kbd><span aria-hidden="true">.</span><span class="help-key-name">full stop</span></kbd> for indicators, <kbd>{KeyV}</kbd> driver’s view (also in a pedal boat, kayak or rowing boat)`,
+  'help.row.bmx': `<b>BMX:</b> press <kbd>N</kbd> at the Pražačka park to mount; <kbd>{KeyW}</kbd>/<kbd>{KeyS}</kbd> pedal and brake, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> steer, <kbd>{Space}</kbd> bunny hop, <kbd>{KeyR}</kbd> wheelie, <kbd>{ShiftLeft}</kbd> pump, <kbd>{KeyX}</kbd> barspin, <kbd>{KeyQ}</kbd> tailwhip, <kbd>Z</kbd> tabletop. Dismount with <kbd>N</kbd> once stopped.`,
+  'help.row.flight': `<b>Aeroplane:</b> <kbd>{ShiftLeft}</kbd>/<kbd>{KeyX}</kbd> throttle, <kbd>{KeyS}</kbd> nose up, <kbd>{KeyW}</kbd> nose down, <kbd>{KeyA}</kbd>/<kbd>{KeyD}</kbd> roll, <kbd>{KeyQ}</kbd>/<kbd>{KeyE}</kbd> rudder, <kbd>{KeyR}</kbd> flaps, <kbd>{KeyG}</kbd> landing gear, <kbd>{Space}</kbd> wheel brakes. When landing, follow the ILS on the HUD and the PAPI lights (2 white + 2 red = correct glide path)`,
+  'help.row.airport': `<b>Airport:</b> ✈️ on the phone (trolleybus 59, Airport Express, taxi); hire a plane at the desk`,
+  'help.row.transit': `<b>Public transport:</b> <kbd>{KeyE}</kbd> to board at a stop, <kbd>{Tab}</kbd> for the next stop, <kbd>{KeyV}</kbd> to switch between the seat and outside view, <kbd>{KeyE}</kbd> to get off`,
+  'help.row.drone': `<b>Drone:</b> <kbd>{KeyW}</kbd><kbd>{KeyA}</kbd><kbd>{KeyS}</kbd><kbd>{KeyD}</kbd> to fly, <kbd>{Space}</kbd>/<kbd>{ShiftLeft}</kbd> up and down, <kbd>{KeyQ}</kbd>/<kbd>{KeyE}</kbd> or mouse to turn, <kbd>{KeyV}</kbd> view and FPV, <kbd>{KeyC}</kbd> photo, <kbd>{KeyF}</kbd> automatic flight, <kbd>{KeyG}</kbd> home, <kbd>{KeyR}</kbd> land, <kbd>{KeyX}</kbd> sport`,
+  'help.row.rail': `<b>Trains and ferries:</b> <kbd>{KeyE}</kbd> on a platform opens the departure board, <kbd>{KeyE}</kbd> at a landing shows the timetable and season. At night only night lines run and the metro is closed (station entrances show the times); night trams meet at Lazarská`,
+  'help.row.tram': `<b>Tram driver</b> (phone or the Vozovna … stop): <kbd>{KeyW}</kbd> drive, <kbd>{KeyS}</kbd> brake, <kbd>{Space}</kbd> emergency brake, <kbd>{KeyE}</kbd> doors, <kbd>{KeyV}</kbd> cab view, <kbd>{KeyF}</kbd> end of shift`,
+  'help.row.photo': `<kbd>{KeyC}</kbd> camera (photo pass)`,
+  'help.row.map': `<kbd>{KeyM}</kbd> map`,
+  'help.row.minimap': `<kbd>{Equal}</kbd> / <kbd>{Minus}</kbd> zoom minimap in / out`,
+  'help.row.phone': `<kbd>{KeyP}</kbd> phone`,
+  'help.row.view': `<kbd>{KeyV}</kbd> first person`,
+  'help.row.performance': `<kbd>L</kbd> performance and quality`,
+  'help.row.close': `<kbd>Esc</kbd> close`,
+  'help.row.gps': `<b>GPS:</b> click a destination on the map (<kbd>{KeyM}</kbd>); the route follows your vehicle (on foot, bike, car) or suggests public transport`,
+  'help.row.courier': `<b>Courier:</b> phone → Courier, food delivery on a shared e-bike`,
+  'help.row.route': `<b>Tip – the golden route:</b> buy a ticket, walk the Royal Route from the Powder Tower across Old Town Square to Charles Bridge, take a tram to Újezd, ride the funicular up Petřín and climb the lookout tower.`,
+  'phone.help.touchBody': `<b>Moving:</b> left joystick, drag on the right = camera, two fingers = zoom, Run, Jump<br>
 <b>E</b> interact (doors, public transport, metro, viewpoints, shopping; the button lights up when there is something to do) · <b>F</b> get in/out of a vehicle<br>
 <b>Vehicles:</b> Gas, Brake, Handbrake, joystick sideways to steer, 👁️ driver’s view (also in a pedal boat, kayak or rowing boat)<br>
 <b>BMX:</b> tap BMX at the Pražačka park; the joystick pedals and steers, braking stops. Buttons control hops, wheelies, pumping and tricks; dismount only when nearly stopped.<br>

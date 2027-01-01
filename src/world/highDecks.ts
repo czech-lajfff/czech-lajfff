@@ -40,6 +40,13 @@ const SITES: Record<number, Site> = {
     parapet: '#b9b8b3',
     noPoles: true,
   },
+  // 5. května, obě vozovky a odbočka nad podjezdem: vyhlazený výškopis stáhl desku až o 3 m (spoj dvou dílů
+  // dělal propad). Ulice je tu skoro rovná, proto nájezdy klesají jen 0,5 až 1,2 %; ve společném uzlu díly navazují výškou a nájezd nemají.
+  // Zem pod nájezdy srovnává fitBridgeApproaches ve startTerrain.ts.
+  42612415: { start: { via: [[2155.6, 4377.2]], grade: .005 }, end: { via: [], grade: 0 } },
+  764380276: { start: { via: [[2150.3, 4385.2]], grade: .005 }, end: { via: [], grade: 0 } },
+  764380275: { start: { via: [], grade: 0 }, end: { via: [[2277.2, 4472.0]], grade: .012 } },
+  42612410: { start: { via: [[2297.1, 4470.1]], grade: .007 }, end: { via: [[2175.1, 4376.9]], grade: .005 } },
   // cyklostezka přes tramvajové koleje (Seifertova – Riegrovy sady), nájezdy vedou po navazujících stezkách
   279818078: {
     start: { via: [[1254.2, 195.4], [1253.2, 199.8], [1253.7, 202.3], [1249.6, 212.8]], grade: .08 },
@@ -56,6 +63,8 @@ const SITES: Record<number, Site> = {
   },
 };
 
+/** Silniční mosty ze seznamu: nájezdem vede sama ulice, ne samostatná opěra vedle ní. */
+export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276];
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 export const highDeckParapet = (id: number): string | undefined => SITES[id]?.parapet ?? (id in LINES ? LINE_PARAPET : undefined);

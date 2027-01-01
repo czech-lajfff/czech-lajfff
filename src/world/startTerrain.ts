@@ -14,6 +14,7 @@ import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
 import { fitNoveSpojeniPortal } from './noveSpojeniViaduct';
 import { fitSeifertovaStreet } from './seifertovaViaduct';
+import approachGround from '../data/bridgeApproachGround.json';
 
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
 const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova, fitDvoreckyWest, fitSeifertovaStreet, fitNoveSpojeniPortal];
@@ -33,6 +34,19 @@ export function fittedNodes(terrain: TerrainData): Set<number> {
   for (const fit of [...before, ...after]) fit(t);
   for (let i = 0; i < t.heights.length; i++) if (Math.abs(t.heights[i] - terrain.heights[i]) > 0.005) nodes.add(i);
   return nodes;
+}
+
+// Za opěrami mostu v ulici 5. května zjednodušená mřížka padá do zářezu pod mostem až o 2 m pod skutečnou ulici,
+// takže deska ve skutečné výšce končila nad zemí. Uzly za opěrami se zvednou na naměřenou výšku (DMR 5G) a pod
+// prvními metry desky těsně pod její líc, aby na konci nevznikl schod; dál pod mostem zůstávají.
+after.push(fitBridgeApproaches);
+function fitBridgeApproaches(t: TerrainData): void {
+  if (t.cell !== 10) return;
+  for (const [x, z, y] of approachGround.nodes) {
+    const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
+    t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], y);
+  }
 }
 
 // Západní břeh Střeleckého ostrova. Uzel ve Vltavě před schody

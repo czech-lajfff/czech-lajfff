@@ -404,6 +404,9 @@ export function articulatedTramLods(kind: Exclude<TramKind, 'short'>): { lod0: T
   return { lod0: tramGeometry(kind, 0), lod1, far: lod1 };
 }
 
+/** o kolik měch moderní tramvaje zasahuje do skříně článku (m) */
+const BELLOWS_IN = 0.1;
+
 /** Moderní čtyřčlánkový vůz (každý článek na vlastním podvozku) a tříčlánkový KT8. */
 function articulatedTram(kind: Exclude<TramKind, 'short'>, lod: Lod): THREE.BufferGeometry {
   const g = new ColorGeo();
@@ -448,7 +451,9 @@ function articulatedTram(kind: Exclude<TramKind, 'short'>, lod: Lod): THREE.Buff
     } else if (i === last / 2) pantograph(g, kind, lod);
     else if (i === 0 || i === last) g.span(-0.75, 0.75, y.top, y.top + 0.32, zc - 1.4, zc + 1.0, '#a9adb1'); // klimatizace
     if (i < last) {
-      g.span(-1.12, 1.12, y.B + 0.05, y.R + 0.06, z0 - J, z0, BELLOWS);
+      const inside = modern ? BELLOWS_IN : 0;
+      // Měch sahá kousek dovnitř obou článků: skříň je na konci dutá a užší měch by šikmým pohledem nechal průhled.
+      g.span(-1.12, 1.12, y.B + 0.05, y.R + 0.06, z0 - J - inside, z0 + inside, BELLOWS);
       if (!modern) {
         for (const f of [0.24, 0.72]) g.box(2.30, y.R-y.B, 0.055, 0, (y.R+y.B)/2, z0-J*f, '#66696b');
         bogie(g, z0-J/2, 1.5, y.B);

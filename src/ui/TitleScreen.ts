@@ -342,7 +342,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     }
   };
   const credits = panel.querySelector<HTMLElement>('.credits')!;
-  const help = document.createElement('p');
+  const help = document.createElement('div');
   const releaseHelp = bindTitleHelp(help, g);
   function openInDialog(key: TKey, body: HTMLElement, id: string, controls: HTMLElement) {
     const opener = label('button', key);
