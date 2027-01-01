@@ -199,9 +199,9 @@ async function audit(lang) {
       await page.locator(`${version} [data-version-action=later]`).waitFor({ state: 'hidden' });
       await page.evaluate(() => { window.audit.hideNotice(); window.game.save = () => false; });
 
-      const pauseButtons = page.locator('#pause .pause-panel button:enabled');
+      const pauseButtons = page.locator('#pause .pause-panel button:enabled:visible');
       for (let i = 0; i < await pauseButtons.count(); i++) {
-        await box('tlačítka pauzy', `#pause .pause-panel button:enabled >> nth=${i}`, true);
+        await box('tlačítka pauzy', `#pause .pause-panel button:enabled:visible >> nth=${i}`, true);
       }
       await tap(pause('save'));
       await page.waitForFunction(() => !!document.querySelector('.pause-save-status')?.textContent);

@@ -22,6 +22,7 @@ try {
   await page.evaluate(() => window.game.setPaused(true));
   await page.waitForSelector('#pause:not(.hidden)', { timeout: 30_000 });
   await checkRenderer(page);
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.click('#pause [data-act="look"]');
   await page.waitForSelector('#look-menu:not(.hidden)');
   await page.click('[data-tab="clothes"]');
@@ -101,6 +102,7 @@ try {
   assert.match(careerEn, /time-critical calls/);
   await page.evaluate(() => { window.game.phone.toggle(false); window.game.setPaused(true); });
   await page.waitForSelector('#pause:not(.hidden)', { timeout: 30_000 });
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.click('#pause [data-act="look"]');
   await page.click('[data-tab="clothes"]');
   assert.match(await page.locator('.look-uniforms').innerText(), /Ambulance service · duty uniform/);

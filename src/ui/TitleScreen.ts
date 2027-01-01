@@ -6,7 +6,7 @@ import { CLOUD_BASE } from '../city/clouds';
 import { links } from '../core/links';
 import { TitleIdle, titleClock } from './titleIdle';
 import { reuseTitleMirror } from '../world/ultra/water/titleMirror';
-import { fmtDate, getLanguage, onLanguageChange, t, type TKey } from '../i18n';
+import { getLanguage, onLanguageChange, t, type TKey } from '../i18n';
 import { shouldPlayHourlyBell } from '../audio/titleAmbienceLogic';
 import { modeEntry, modeHref, type sessionMode } from '../core/gameMode';
 import { modeAction, modes, orbit, type TitleMode } from './titleModes';
@@ -17,6 +17,7 @@ import {
   TITLE_FLIGHT_DURATION_MS, titleFlightAllowed, titleFlightPosition, titleFlightProgress, titlePanoramaHeight,
 } from './titleTransition';
 import { inspectSave } from '../save/Save';
+import { savedDateText, savedMoment } from '../save/saveTime';
 import { checkSlot } from '../save/saveGuard';
 import { streetAt } from './HudContext';
 import { version } from '../../package.json';
@@ -147,9 +148,8 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     const selection = selected === activeMode && checkSlot().problem ? null : inspectSave(mode.id);
     const street = selection && g.roads.graph ? streetAt(g.roads.graph, ...selection.pos) : undefined;
     const place = street ?? (selection && g.world.has(...selection.pos) ? t('title.savedInPrague') : '');
-    const time = selection?.savedAt ? fmtDate(new Date(selection.savedAt), {
-      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Prague',
-    }) : '';
+    const moment = savedMoment(selection);
+    const time = moment === null ? '' : savedDateText(moment);
     const summary = [place, time].filter(Boolean).join(' · ');
     root.classList.toggle('title-has-save-info', Boolean(summary));
     saveInfo.textContent = summary;

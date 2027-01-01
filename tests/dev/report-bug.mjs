@@ -46,6 +46,7 @@ try {
   await page.evaluate(() => window.game.setPaused(true));
   // požadavky POST a beacony; streamování města jsou jen GET
   page.on('request', r => { if (r.method() !== 'GET') sent.push(`${r.method()} ${r.url()}`); });
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.locator('#pause [data-act="report"]').click();
   const text = await page.locator('#report-text').textContent();
   await page.evaluate(() => { window.open = url => { window.reportUrl = url; return null; }; });
@@ -79,6 +80,7 @@ try {
     ['po klepnutí na nadpis', () => page.keyboard.press('Escape')],
     ['z ovladače', () => page.evaluate(() => window.game.input.press('Escape'))],
   ]) {
+    await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
     await page.locator('#pause [data-act="report"]').click();
     await page.locator('#report-title').click();
     await escape();

@@ -401,13 +401,26 @@ export class SettingsMenu {
   }
 }
 
-/** Pauza (Esc): pokračovat, nastavení, vzhled postavy, uložit, nápověda. */
+/** Před kolika minutami se naposledy ukládalo. */
+export function savedAge(savedAt: number | null, now = Date.now()): string {
+  if (savedAt === null) return t('menu.saved.never');
+  const min = Math.floor(Math.max(0, now - savedAt) / 60_000);
+  if (min < 1) return t('menu.saved.now');
+  if (min < 60) return t('menu.saved.minutes', { n: fmtNum(min) });
+  return t('menu.saved.hours', { n: fmtNum(Math.floor(min / 60)) });
+}
+
+/** Pauza (Esc): vlevo krátký seznam (vedlejší pod „Více“), vpravo čas, režim a uložení; město zůstává vidět. */
 export type PauseSaveResult = TKey | (() => string);
+
+/** Údaje vpravo: čas ve městě, režim a čas posledního uložení (ms), null = zatím neuloženo. */
+export interface PauseInfo { time: string; mode: TKey; savedAt: number | null }
 
 export class PauseMenu {
   private el = overlay('pause');
   private saveResult: PauseSaveResult | null = null;
   private saveFrame = 0;
+  private moreOpen = false;
   private syncFullscreen = (): void => {
     const label = this.el.querySelector('[data-act="fullscreen"] span');
     if (label) label.textContent = t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen');
@@ -416,7 +429,8 @@ export class PauseMenu {
 
   constructor(private actions: { title: () => void; photo: () => void; canPhoto: () => boolean; resume: () => void; settings: () => void; perf: () => void; look: () => void; save: () => PauseSaveResult; help: () => void; report: () => void;
     onboarding?: { available: boolean; active: boolean; toggle(): void };
-    autoVisible?: () => boolean; autoEnabled?: () => boolean; toggleAuto?: () => void; watching?: () => boolean; watch?: () => void }, public transientSession = false) {}
+    autoVisible?: () => boolean; autoEnabled?: () => boolean; toggleAuto?: () => void; watching?: () => boolean; watch?: () => void;
+    map?: () => void; info?: () => PauseInfo }, public transientSession = false) {}
 
   /** proč se v dočasné relaci neukládá */
   transientNote = (): string => t('hero.trial.noSave');
@@ -438,6 +452,9 @@ export class PauseMenu {
     this.render();
     this.el.classList.toggle('hidden', hidden);
   }
+
+  /** poslední pokus o uložení v této pauze prošel */
+  private saved(): boolean { return this.saveResult !== null && this.saveResult !== 'ui.saveFailed'; }
 
   private saveText(): string {
     const result = this.saveResult;
@@ -463,44 +480,75 @@ export class PauseMenu {
     this.saveFrame = 0;
     const item = (act: string, icon: IconName, text: string, extra = '') => `<button class="${act === 'resume' ? 'primary' : 'secondary'}" data-act="${act}"${extra}>${iconSvg(icon)}<span>${text}</span></button>`;
     const auto = this.actions.autoEnabled?.() === true, leave = this.transientSession ? this.transientLeave() : null;
+    const onboarding = this.actions.onboarding?.available
+      ? item('onboarding', 'info', t(this.actions.onboarding.active ? 'onboarding.skip' : 'onboarding.reopen')) : '';
+    const info = this.actions.info?.();
+    // vedlejší položky: vzhled, fotorežim, snímky za sekundu, Auto-mode, soukromí a hlášení chyby
+    const more = [
+      this.transientSession ? '' : item('look', 'walker', t('ui.look')),
+      this.actions.canPhoto() ? item('photo', 'camera', t('studio.title')) : '',
+      item('perf', 'signal', t('fps.title')),
+      this.actions.autoVisible?.() ? item('auto', 'compass', t(auto ? 'auto.pause.enabled' : 'auto.pause.disabled'), ` aria-pressed="${auto}"`) + item('watch', 'eye', t(this.actions.watching?.() ? 'auto.watch.take' : 'auto.watch.start')) : '',
+      this.actions.onboarding?.active ? '' : onboarding,
+      item('privacy', 'info', t('privacy.title')),
+      item('report', 'alert', t('report.button')),
+    ].join('');
     this.el.innerHTML = `<div class="menu-panel pause-panel" role="dialog" aria-modal="true" aria-label="${t('menu.pause')}">
       <h2>${t('menu.pause')}</h2>
-      ${item('resume', 'runner', t('menu.resume'))}
-      ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}`
-        : `<div class="pause-save">${item('save', 'save', t('menu.save'))}<p class="pause-save-status" role="status" aria-atomic="true"${this.saveResult === 'ui.saveFailed' ? ' data-failed' : ''}></p></div>`}
-      ${item('settings', 'settings', t('ui.settings'))}
-      ${document.body.classList.contains('touch') && document.fullscreenEnabled
-        && typeof document.documentElement.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
-        ? item('fullscreen', 'fullscreen', t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen')) : ''}
-      ${item('perf', 'signal', t('fps.title'))}
-      ${this.transientSession ? '' : item('look', 'walker', t('ui.look'))}
-      ${this.actions.canPhoto() ? item('photo', 'camera', t('studio.title')) : ''}
-      ${this.actions.autoVisible?.() ? item('auto', 'compass', t(auto ? 'auto.pause.enabled' : 'auto.pause.disabled'), ` aria-pressed="${auto}"`) + item('watch', 'eye', t(this.actions.watching?.() ? 'auto.watch.take' : 'auto.watch.start')) : ''}
-      ${this.actions.onboarding?.available ? item('onboarding', 'info', t(this.actions.onboarding.active ? 'onboarding.skip' : 'onboarding.reopen')) : ''}
-      ${item('help', 'help', t('menu.help'))}
-      ${item('privacy', 'info', t('privacy.title'))}
-      ${item('report', 'alert', t('report.button'))}
-      ${item('title', 'home', t('title.menu'))}
-      <p class="menu-hint">${t('menu.pauseHint')}</p>
+      <div class="pause-list">
+        ${item('resume', 'runner', t('menu.resume'))}
+        ${this.actions.map ? item('map', 'compass', t('menu.map')) : ''}
+        ${item('settings', 'settings', t('ui.settings'))}
+        ${document.body.classList.contains('touch') && document.fullscreenEnabled
+          && typeof document.documentElement.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'
+          ? item('fullscreen', 'fullscreen', t(document.fullscreenElement ? 'menu.exitFullscreen' : 'menu.fullscreen')) : ''}
+        ${item('help', 'help', t('menu.help'))}
+        ${this.actions.onboarding?.active ? onboarding : ''}
+        ${item('more', 'more', t('menu.more'), ` aria-expanded="${this.moreOpen}" aria-controls="pause-more"`)}
+        <div class="pause-more" id="pause-more"${this.moreOpen ? '' : ' hidden'}>${more}</div>
+        ${item('title', 'home', t('title.menu'))}
+      </div>
+      <div class="pause-info">
+        ${info ? `<p class="pause-time">${info.time}</p><p class="pause-mode">${t(info.mode)} · ${t('menu.city')}</p>` : ''}
+        ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}`
+          : `<div class="pause-save">${info ? `<p class="pause-saved-age"${this.saved() ? ' hidden' : ''}>${savedAge(info.savedAt)}</p>` : ''}${item('save', 'save', t('menu.save'))}<p class="pause-save-status" role="status" aria-atomic="true"${this.saveResult === 'ui.saveFailed' ? ' data-failed' : ''}></p></div>`}
+      </div>
+      <p class="menu-hint pause-hint">${t('menu.pauseHint')}</p>
     </div>`;
     this.el.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       b.onclick = () => {
         if (b.dataset.act === 'privacy') { showPrivacy(); return; }
-        const act = b.dataset.act as 'title' | 'photo' | 'canPhoto' | 'resume' | 'settings' | 'perf' | 'look' | 'save' | 'help' | 'report' | 'auto' | 'watch' | 'onboarding';
+        if (b.dataset.act === 'more') {
+          this.moreOpen = !this.moreOpen;
+          b.setAttribute('aria-expanded', String(this.moreOpen));
+          this.el.querySelector<HTMLElement>('.pause-more')!.hidden = !this.moreOpen;
+          return;
+        }
+        const act = b.dataset.act as 'title' | 'photo' | 'canPhoto' | 'resume' | 'settings' | 'perf' | 'look' | 'save' | 'help' | 'report' | 'auto' | 'watch' | 'onboarding' | 'map';
         if (!this.transientSession && (act === 'save' || act === 'title') && checkSlot().problem) { this.show(); return; }
         if (b.dataset.act === 'leave') { leave?.run(); return; }
         if (b.dataset.act === 'fullscreen') {
           const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
           void change.catch(() => {
             const hint = this.el.querySelector('.pause-panel > .menu-hint:last-child');
-            if (hint) hint.textContent = t('menu.fullscreenFailed');
+            if (hint) { hint.textContent = t('menu.fullscreenFailed'); hint.setAttribute('data-show', ''); }
           });
           return;
         }
         if (act === 'onboarding') { this.actions.onboarding?.toggle(); this.actions.resume(); return; }
         if (act === 'watch') { this.actions.watch?.(); this.actions.resume(); return; }
         if (act === 'auto') { this.actions.toggleAuto?.(); this.show(); return; }
-        if (act === 'save') { this.saveResult = this.actions.save(); this.announceSave(); return; }
+        if (act === 'save') {
+          this.saveResult = this.actions.save();
+          const age = this.el.querySelector('.pause-saved-age'), info = this.actions.info?.();
+          if (age && info) {
+            age.textContent = savedAge(info.savedAt);
+            age.toggleAttribute('hidden', this.saved()); // po uložení jen jedna hláška
+          }
+          this.announceSave();
+          return;
+        }
+        if (act === 'map') { this.actions.map?.(); return; }
         this.actions[act]();
       };
     });
@@ -521,6 +569,7 @@ export class PauseMenu {
     cancelAnimationFrame(this.saveFrame);
     this.saveFrame = 0;
     this.saveResult = null;
+    this.moreOpen = false;
     this.open = false;
     this.el.classList.add('hidden');
   }

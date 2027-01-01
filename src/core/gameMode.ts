@@ -296,5 +296,10 @@ export function autoCatchUpAllowed(mode: GameMode, heroTrial = false): boolean {
 
 /** Povodeň spuštěná z telefonu dočasně přebírá pravidla, původní slot zůstává stejný. */
 export function sessionRules(base: GameMode, god: boolean, hero: boolean, flood: boolean): ModeRules {
-  return modeRules[flood ? 'flood' : god ? 'god' : hero ? 'hero' : base];
+  return modeRules[sessionModeId(base, god, hero, flood)];
+}
+
+/** Režim, který relace skutečně hraje: God, Pérák a povodeň mají vlastní příznak, ne jen základní režim. */
+export function sessionModeId(base: GameMode, god: boolean, hero: boolean, flood: boolean): GameMode {
+  return flood ? 'flood' : god ? 'god' : hero ? 'hero' : base;
 }

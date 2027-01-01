@@ -49,6 +49,7 @@ try {
       assert.ok(layout.gap >= 4, 'mezi nadpisem a rámečkem Pokračovat zbývají alespoň 4 px');
       assert.ok(layout.hint, 'celá nápověda je vidět bez posunu na šířku');
     }
+    await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
     await panel.locator('[data-act="privacy"]').tap();
     await page.locator('dialog.privacy[open] header button').tap();
     await page.waitForSelector('dialog.privacy', { state: 'detached' });

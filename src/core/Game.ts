@@ -203,7 +203,8 @@ import { caffeineAlertness, caffeineSleepDelaySeconds, compactCaffeine, drinkCaf
 import { Onboarding } from '../ui/Onboarding';
 import { PerfPrompt } from '../ui/PerfPrompt';
 import { FpsMeter } from '../ui/FpsMeter';
-import { loadSave, writeSave, clearSave, type SaveData } from '../save/Save';
+import { loadSave, writeSave, clearSave, lastSavedAt, useSaveTime, type SaveData } from '../save/Save';
+import { savedClockText } from '../save/saveTime';
 import { restoreChosenWaypoint, saveChosenWaypoint } from '../save/waypointSave';
 import { SportSession } from '../sports/SportSession';
 import { InlineSkating } from '../sports/InlineSkating';
@@ -242,7 +243,7 @@ import { SHELL_LAMPS } from '../vehicles/ultra/carLamps';
 import type { CarSpec } from '../vehicles/carSpecs';
 import { Headlights, headUniforms, RAIL_HEAD, railHead, setHeadlightShaders, type HeadSource } from '../vehicles/headlights';
 import { markMobileReturn, clearMobileReturn } from './mobileReturn';
-import { autoCatchUpAllowed, clearModeHref, sessionMode, energyDrainEnabled, modeEntry, modeRules, sessionRules, type GameMode, type ModeRules } from './gameMode';
+import { autoCatchUpAllowed, clearModeHref, sessionMode, energyDrainEnabled, modeEntry, modeRules, sessionModeId, sessionRules, type GameMode, type ModeRules } from './gameMode';
 import { CabinPeople, type UltraCabin } from '../transit/CabinPeople';
 import { isWeekendOrHoliday } from '../transit/schedule';
 import { cabinLight } from '../transit/models';
@@ -661,6 +662,7 @@ export class Game implements GameCtx {
   /** Po zavření velké mapy otevřené z telefonu vrátí pozastavený telefon na původní místo. */
   private phoneMapRestore: (() => void) | null = null;
   /** Nápověda otevřená z pauzy nese pauzu skrytou pod telefonem; její zavření pauzu vrátí. */
+  private pauseAfterMap = false;
   private pauseAfterPhone = false;
   readonly offerKeys = { e: false, f: false };
   /** texty nabídek na dotykových tlačítkách E a F (prázdný = písmeno) */
@@ -1829,6 +1831,13 @@ export class Game implements GameCtx {
       toggleAuto: () => this.setAutoModeEnabled(this.autoState?.enabled !== true),
       watching: () => this.autoWatch.active,
       watch: () => this.toggleAutoWatch(),
+      map: () => {
+        this.pauseAfterMap = true;
+        this.toggleMap(true);
+        if (!this.maps.bigOpen) { this.pauseAfterMap = false; return; }
+        this.pauseMenu.setVisible(false);
+      },
+      info: () => ({ time: this.time.format(), mode: modeEntry(sessionModeId(this.gameMode, godSession, this.heroTrial, !!this.floodScenario?.active)).title.labelKey, savedAt: lastSavedAt() }),
     }, this.heroTrial);
     keepAudio(this.audio, () => this.started && !this.crashed && !this.atTitle, signal);
     // skrytá karta: snímky stojí (requestAnimationFrame), siréna by zněla dál
@@ -2380,6 +2389,7 @@ export class Game implements GameCtx {
   }
 
   start(save: SaveData | null, linkedStart?: LibraryPlace): void {
+    useSaveTime(save); // Nová hra: pauza nesmí ukázat stáří předchozí pozice
     const start = save ? undefined : linkedStart;
     let [sx, sz] = start ? [start.x, start.z] : toLocal(SPAWN.lat, SPAWN.lon);
     let heading = start?.heading ?? startHeading(innerWidth, innerHeight);
@@ -3792,6 +3802,12 @@ export class Game implements GameCtx {
 
   private toggleMap(force?: boolean): void {
     this.maps.toggleBig(force);
+    // mapa otevřená z pauzy se zavře zpět do ní
+    if (!this.maps.bigOpen && this.pauseAfterMap) {
+      this.pauseAfterMap = false;
+      this.pauseMenu.setVisible(true);
+      document.querySelector<HTMLElement>('#pause [data-act="map"]')?.focus();
+    }
     // trasa ze souhrnu zmizí se zavřením mapy
     if (!this.maps.bigOpen) { this.autoTrack = undefined; this.limiter.now(); }
     this.syncUi();
@@ -4026,7 +4042,7 @@ export class Game implements GameCtx {
     const key = ok ? 'ui.saved' : 'ui.saveFailed';
     if (showHud) this.hud.notify(t(key), ok ? 'good' : 'bad', ok ? undefined : 8000);
     if (ok && !showHud) {
-      const time = this.time.format();
+      const time = savedClockText(lastSavedAt() ?? Date.now()); // skutečný pražský čas zápisu, ne hodiny simulace
       return () => t('ui.savedAt', { time });
     }
     return key;

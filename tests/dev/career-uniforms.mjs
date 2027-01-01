@@ -45,6 +45,7 @@ try {
   await waitGameProgress(page, { timeout: 300_000 * T });
   await ev(() => { window.game.time.seconds = 12 * 3600; window.game.setPaused(true); });
   await wait(() => window.game.pauseMenu.open);
+  await page.evaluate(() => document.querySelector('#pause [data-act="more"][aria-expanded="false"]')?.click());
   await page.click('#pause [data-act="look"]');
   await wait(() => window.game.lookMenu.open);
   await page.click('[data-tab="clothes"]');
