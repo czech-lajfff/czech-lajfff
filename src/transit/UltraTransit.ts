@@ -35,7 +35,11 @@ export async function loadUltraTransit(): Promise<UltraCars> {
   return cars;
 }
 
-interface Section { key: string; spec: (typeof COACHES)[string]; matrix: THREE.Matrix4 }
+interface Section {
+  /** střed článku od středu vozu (m, dopředu kladně) */
+  centre?: number;
+  key: string; spec: (typeof COACHES)[string]; matrix: THREE.Matrix4;
+}
 interface Drawn { sections: Section[]; signs: THREE.Mesh[]; plate: number; frame: number; cabin: UltraCabin }
 
 /** osvětlení vnitřku vozu; článek, ze kterého hráč řídí, má v noci jen přisvícenou kabinu */
@@ -58,6 +62,7 @@ export class UltraTransit {
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private frame = 0;
+  private readonly shift = new THREE.Matrix4();
   private last = performance.now();
   readonly signs = new THREE.Group();
 
@@ -77,7 +82,7 @@ export class UltraTransit {
   private kinds(car: Car): CoachKind[] | null {
     if (car.historic) return ['historicMotor', 'historicTrailer'];
     if (car.kind === 'tram') return Array<CoachKind>(1 + (car.extra?.length ?? 0)).fill(car.tram ?? 'modern');
-    if (car.kind === 'trolleybus') return [car.booms ? 'trolleyUp' : 'trolley'];
+    if (car.kind === 'trolleybus') return ['trolley'];
     if (car.kind === 'bus') return [this.host.bus(car.line.route.short)];
     if (car.kind !== 'train') return null;
     const f = this.host.train(car.line.route.short);
@@ -109,6 +114,15 @@ export class UltraTransit {
     const { x, z } = places.reduce((a, b) => (Math.abs(b.z - aim) < Math.abs(a.z - aim) ? b : a));
     out.pos.set(x, (c.deck?.[0] ?? c.floor) + RIDER_EYE, z + RIDER_LEAN).applyMatrix4(matrix);
     out.heading = Math.atan2(matrix.elements[8], matrix.elements[10]);
+    return true;
+  }
+
+  /** poloha zadního článku nakresleného vozu, posunutá do souřadnic celého vozu (pro sběrače trolejbusu) */
+  rearBody(node: THREE.Object3D, out: THREE.Matrix4): boolean {
+    const d = this.drawn.get(node);
+    if (!d || d.frame !== this.frame) return false;
+    const s = d.sections[d.sections.length - 1];
+    out.copy(s.matrix).multiply(this.shift.makeTranslation(0, 0, -(s.centre ?? 0)));
     return true;
   }
 
@@ -164,6 +178,7 @@ export class UltraTransit {
       d.cabin.light = coachLight(dark, false);
       let ok = true;
       for (const [i, part] of parts.entries()) {
+        d.sections[i].centre = len / 2 - (part.from + part.to) / 2;
         const a = THREE.MathUtils.clamp(front - part.from, 0, track.length), b = THREE.MathUtils.clamp(front - part.to, 0, track.length), size = part.to - part.from;
         let [ax, az, ah] = track.sample(a), [bx, bz] = track.sample(b);
         if (seat) {

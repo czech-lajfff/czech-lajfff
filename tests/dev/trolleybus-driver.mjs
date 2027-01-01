@@ -67,7 +67,7 @@ try {
       kind: car?.kind,
       line: car?.line.route.short,
       length: car?.length,
-      booms: !!car?.booms,
+      booms: (car?.mesh.userData.boom?.lift ?? 0) > 0,
       visibleWires: wires.filter(mesh => mesh.visible).length,
     };
   });

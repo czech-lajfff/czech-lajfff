@@ -7,7 +7,7 @@ import { MAT } from './parts';
 
 /** článek vozu: tvar a vzdálenost jeho předního a zadního konce (bez měchů) od čela vozu */
 export interface CoachPart { key: string; from: number; to: number }
-export type CoachKind = TramKind | 'bus' | 'busPid' | 'busLong' | 'trolley' | 'trolleyUp' | 'historicMotor' | 'historicTrailer'
+export type CoachKind = TramKind | 'bus' | 'busPid' | 'busLong' | 'trolley' | 'historicMotor' | 'historicTrailer'
   | `train-${'head' | 'mid' | 'tail'}` | `twin-${'head' | 'mid' | 'tail'}` | `single-${'head' | 'mid' | 'tail'}`;
 
 export const COACHES: Record<string, CoachSpec> = {};
@@ -86,11 +86,11 @@ for (const kind of ['busLong', 'trolley'] as const) {
   // přední článek 8,9 → −1,7, zadní −2,3 → −8,9
   add(kind, [
     { ...BUS, ...paint, half: 5.3, front: busFront, joint: [0, 0.31], axles: [[2.6, true], [-3.2, false]], doors: trolley ? [door(4.05, 1.2), door(-1.4, 1.25)] : [door(4.05, 1.2), door(0.75, 1.2), door(-1.4, 1.25)], gear: [[0.7, 4.2, 0.36, 1.6]] },
-    { ...BUS, ...paint, half: 3.3, rear: busRear, joint: [0.31, 0], axles: [[-0.6, false]], doors: [door(2.2, 1.25), door(-2, 1.2)], gear: trolley ? [[1.6, 1.4, 0.2, 1]] : undefined, booms: trolley ? 'down' : undefined },
+    { ...BUS, ...paint, half: 3.3, rear: busRear, joint: [0.31, 0], axles: [[-0.6, false]], doors: [door(2.2, 1.25), door(-2, 1.2)], gear: trolley ? [[1.6, 1.4, 0.2, 1]] : undefined },
   ], 0.6);
 }
 // pod trolejí má jiný jen zadní článek se zvednutými sběrači
-add('trolleyUp', [COACHES['trolley-0'], { ...COACHES['trolley-1'], booms: 'up' }], 0.6);
+// sběrače trolejbusu kreslí Transit zvlášť, natočené k troleji
 
 // ---------- vlaky ----------
 // Dvě řady patrových souprav mají stejný tvar, liší se barvou horní poloviny: tu dává dávka, geometrie je jen jedna.

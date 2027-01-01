@@ -97,10 +97,9 @@ async function run(mode) {
     const card = page.locator(`#title-modes [data-mode="${mode}"]`);
     await card.waitFor({ timeout: 150000 });
     await card.tap({ timeout: 20000 });
-    await page.waitForURL(u => u.searchParams.get('mode') === mode, { waitUntil: 'commit', timeout: 60000 });
-    if (mode === 'god') {
-      await page.locator('#start-btn:not(.hidden)').tap({ timeout: 150000 });
-    }
+    assert.equal(page.url(), address.href);
+    await page.locator('#title-launch-selected').tap();
+    await page.waitForURL(u => u.searchParams.get('mode') === mode && !u.searchParams.has('title'), { waitUntil: 'commit', timeout: 60000 });
     await page.waitForFunction(() => window.game?.simTime > .1, null, { timeout: 150000 });
     await checkRenderer(page);
     assert.equal(await page.evaluate(() => window.game.player.godMode ? 'god' : window.game.gameMode), mode);

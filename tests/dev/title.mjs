@@ -102,6 +102,8 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({width:844,height:390});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('#title-credits header button').click();
+    await page.locator('#title-credits').waitFor({ state: 'hidden' });
     await more.click();
     assert.ok(await page.locator('#start-btn').isVisible(), 'hlavní akce zůstane dostupná i v nízkém okně');
     await page.setViewportSize({width:1280,height:720});

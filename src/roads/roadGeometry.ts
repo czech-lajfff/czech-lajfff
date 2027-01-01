@@ -45,6 +45,7 @@ import { MALOVANKA_PLATES, plateGrid, plateSurface } from './malovankaPlates';
 import { carriageLift, CROSSING_LIFT, FOOTWAY_LIFT, PEDESTRIAN_LIFT, roadRank, SIDEWALK_LIFT } from './surfaceLevels';
 export { carriageLift } from './surfaceLevels';
 import type { RoadRec, RailRec, TerrainData } from '../data/types';
+import { seifertovaArea, seifertovaLevel, seifertovaRails } from '../world/seifertovaViaduct';
 
 export interface WayAttr { cls: string; lanes: number; w: number; flags: number; surf: number; paint?: LaneProfile }
 /** `to` = protější cesta v křižovatce (v uzlu dvou cest netřeba) */
@@ -87,7 +88,8 @@ export interface RoadTileInput {
   /** sem se zapíšou díly dlažby mezi ulicí a souběžnou pěšinou (generátor podle nich vyřízne terén) */
   aprons?: BankPiece[];
   /** terén pro conformToTerrain (pásy pak sledují jeho trojúhelníky) */
-  grid?: TerrainGrid;
+  /** ve workeru celá data terénu; syntetické mřížky v testech výšku hladiny nemají */
+  grid?: TerrainGrid & { waterLevelAsl?: number };
   /** dlážděná plocha náměstí (OSM `square`/`plaza`): trať tudy vede v kostkách, ne na samostatném tělese */
   paved?: (x: number, z: number) => boolean;
   /** Skutečný obrys vegetačního krytu trati (bez přejezdů). */
@@ -2058,7 +2060,7 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
     for (const [q, b] of bufs.entries()) for (let i = from[q]; i < b.road.length / 4; i++) b.pos[i * 3 + 1] -= (RAIL_HEAD.lift - 0.003) * (1 - ramp.lift(b.road[i * 4 + 1]));
   }
   // kolejiště nádraží: všechny koleje z OSM na štěrku; ve výhybkách leží pásy nad sebou po 4 mm a kolejnice až nad nimi
-  const yard = inp.rails.filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel && r.p.length >= 4 && Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1])));
+  const yard = inp.rails.filter((r) => r.t === 'rail' && (!r.bridge || seifertovaRails.has(r.id)) && !r.tunnel && r.p.length >= 4 && Array.from({ length: r.p.length / 2 }, (_, i) => i * 2).some((i) => inRailYard(r.p[i], r.p[i + 1])));
   if (yard.length) {
     const near = (inp.edgeRails ?? []).filter((r) => r.t === 'rail' && !r.bridge && !r.tunnel).map((r) => r.p);
     const lines = joinTracks(curveTracks([...yard.map((r) => r.p), ...near]).slice(0, yard.length)), over = lines.map((p) => railOverlaps(p, lines)), rank: number[] = [];
@@ -2068,17 +2070,31 @@ export function buildRoadGround(inp: RoadTileInput): (RoadGeo | null)[] {
       rank[i] = 0;
       while (used.has(rank[i])) rank[i]++;
     });
+    // Nad Seifertovou leží koleje na desce, ne na vyhlazeném terénu.
+    const raised = { heightAt: H, waterLevelAsl: inp.grid?.waterLevelAsl ?? 185.1 };
+    const Y = (x: number, z: number) => Math.max(H(x, z), seifertovaArea(x, z) ? seifertovaLevel(x, z, raised) ?? -Infinity : -Infinity);
     const top = TRAM_LIFT + Math.max(...rank) * YARD_STEP, code = roadCode(0, false, 0, true, false, KIND.tram);
     lines.forEach((p, i) => {
       const line = simplifyLine(p, 0.03), lift = TRAM_LIFT + rank[i] * YARD_STEP;
       // vlastní hlavy potřebuje jen kolej, přes kterou leží pás s vyšším pořadím
-      const hit = railOverlaps(p, lines.filter((_, j) => rank[j] > rank[i]));
-      strip(bufs, quad, samplePolyline(line, [], H, 90, 0.08), [{ u: -1.6, lift }, { u: 1.6, lift }], C.ballast, 1.6, code, H);
+      // Nad Seifertovou se výška láme podél i napříč: hustší vzorky a sloupce u hlav, jinak se sousední pásy překrývají.
+      // body po 3 m jen v úseku desky: jinde zůstávají dlouhé díly
+      const dense: number[] = [];
+      for (let k = 2, at = 0; k < line.length; k += 2) {
+        const len = Math.hypot(line[k] - line[k - 2], line[k + 1] - line[k - 1]);
+        for (let d = 0; d < len; d += 3) if (seifertovaArea(line[k - 2] + (line[k] - line[k - 2]) * d / len, line[k - 1] + (line[k + 1] - line[k - 1]) * d / len)) dense.push(at + d);
+        at += len;
+      }
+      const onDeck = dense.length > 0;
+      // Na rampách desky se pásy liší o víc než 4 mm mezi pořadími, proto tam hlavy nad všemi sousedy.
+      const hit = railOverlaps(p, lines.filter((_, j) => onDeck ? j !== i : rank[j] > rank[i]));
+      const smp = samplePolyline(line, dense, Y, 90, 0.08);
+      strip(bufs, quad, smp, (onDeck ? [-1.6, 0, 1.6] : [-1.6, 1.6]).map((u) => ({ u, lift })), C.ballast, 1.6, code, Y);
       if (!hit) return;
-      const heads = samplePolyline(line, hit.breaks, H, 90, 0.08);
+      const heads = samplePolyline(line, [...dense, ...hit.breaks], Y, 90, 0.08);
       for (const side of [-1, 1]) {
         const us = side < 0 ? [-RAIL_HEAD.to, -RAIL_HEAD.from] : [RAIL_HEAD.from, RAIL_HEAD.to];
-        strip(bufs, quad, heads, us.map((u) => ({ u, lift: top + RAIL_HEAD.lift })), C.ballast, 1.6, code, H, undefined, (s0, s1) => !hit.at((s0 + s1) / 2));
+        strip(bufs, quad, heads, us.map((u) => ({ u, lift: top + RAIL_HEAD.lift })), C.ballast, 1.6, code, Y, undefined, (s0, s1) => !hit.at((s0 + s1) / 2));
       }
     });
   }

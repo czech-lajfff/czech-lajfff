@@ -1,14 +1,18 @@
 // Úvodní nabídka (#248): karty režimů z registru, klávesnice s viditelným fokusem, zašedlé položky,
-// přepnutí jazyka, odkazy v rozích, rozvržení na čtyřech obrazovkách a klid kamery při omezeném pohybu.
+// přepnutí jazyka, odkazy v patičce, rozvržení na čtyřech obrazovkách a omezený pohyb.
 // Odkazy se testují přes zástupný modul core/links, takže skript nezávisí na buildovacích proměnných.
 // Použití: GAME_URL=http://localhost:5174/ PW_GL=mesa xvfb-run -a -s "-screen 0 1400x900x24" node tests/dev/menu.mjs
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { launchBrowser, gameUrl, checkRenderer, describe } from '../lib/browser.mjs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import { captureScreenshot } from '../lib/screenshot.mjs';
 import { startGame } from '../lib/start-game.mjs';
+
+const require = createRequire(import.meta.url);
+const { PNG } = createRequire(require.resolve('playwright-core/package.json'))('./lib/utilsBundle');
 
 const REPO = 'https://github.com/czech-lajfff/czech-lajfff';
 const SITE = 'https://prague-lajfff.rhiz3k.dev/';
@@ -48,148 +52,69 @@ async function setMenuScene(page, state) {
   await page.waitForTimeout(80);
 }
 
-/** PNG snímek až po ustálení compositoru: dva po sobě stejné snímky. */
-async function stablePng(page, label) {
-  let previous = null;
-  for (let attempt = 0; attempt < 12; attempt++) {
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const png = await captureScreenshot(page, { type: 'png' });
-    if (previous && png.equals(previous)) return png;
-    previous = png;
-    await page.waitForTimeout(100);
-  }
-  throw new Error(`${label}: snímek se neustálil`);
-}
-
-/**
- * Vypočítá kontrast veškerého viditelného textu nabídky z vypočtených barev CSS: barva textu a barvy podkladů
- * (panel, karty, tlačítka, patičky), které text skutečně kryjí, složené přes nejsvětlejší a nejtmavší možné pozadí
- * scény (#fff a #000). Nepoužívá snímek obrazovky, takže výsledek nezávisí na načítání ani na compositoru.
- */
-async function collectMenuContrast(page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('#loading');
-    const parse = color => {
-      const values = color.match(/[\d.]+/g)?.map(Number) ?? [];
-      return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0, values[3] ?? 1];
-    };
-    const over = (top, bottom) => {
-      const alpha = top[3] ?? 1;
-      return [0, 1, 2].map(index => top[index] * alpha + bottom[index] * (1 - alpha));
-    };
-    const luminance = rgb => rgb.slice(0, 3).map(value => {
-      const channel = value / 255;
-      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-    const contrast = (a, b) => {
-      const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (light + 0.05) / (dark + 0.05);
-    };
-    const extremes = [[255, 255, 255], [0, 0, 0]];
-    /** podklad prvku p kryje text jen tehdy, když jeho obdélník obsahuje celý obdélník textu (fixovaný odkaz mimo patičku) */
-    const covers = (p, box) => {
-      // obsah posuvného panelu se kreslí jen uvnitř něj, i když je právě odrolovaný pod okraj
-      if (getComputedStyle(p).overflowY !== 'visible') return true;
-      const r = p.getBoundingClientRect();
-      const eps = 0.5;
-      return r.left <= box.left + eps && r.top <= box.top + eps
-        && r.right >= box.right - eps && r.bottom >= box.bottom - eps;
-    };
-    /** pozadí pod textem: průhledné vrstvy od #loading k prvku, které text kryjí, složené přes extrém scény */
-    const backgroundBelow = (el, extreme, box) => {
-      const chain = [];
-      for (let p = el; p && p !== root.parentElement; p = p.parentElement) chain.push(p);
-      let bg = extreme.slice();
-      for (const p of chain.reverse()) {
-        const color = parse(getComputedStyle(p).backgroundColor);
-        if (color[3] > 0 && covers(p, box)) bg = over(color, bg);
-      }
-      return bg;
-    };
+/** Změří skutečný podklad textu, včetně gradientů a fotografie. */
+async function auditMenuContrast(page, label) {
+  const targets = await page.evaluate(() => {
+    const targets = [];
+    const root = document.querySelector('#loading.title-ready');
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const seen = new Map();
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      const text = node.textContent.replace(/\s+/g, ' ').trim();
-      if (!text) continue;
-      const el = node.parentElement;
-      if (!el || el.closest('[hidden]')) continue;
-      const cs = getComputedStyle(el);
-      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const element = node.parentElement;
+      const text = node.textContent.trim();
+      if (!text || !element.checkVisibility() || element.closest('.title-list .title-card-state')) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
-      const rects = [...range.getClientRects()].filter(r => r.width >= 1 && r.height >= 1);
+      const rects = [...range.getClientRects()]
+        .map(r => [Math.max(0, Math.ceil(r.left)), Math.max(0, Math.ceil(r.top)),
+          Math.min(innerWidth, Math.floor(r.right)), Math.min(innerHeight, Math.floor(r.bottom))])
+        .filter(([left, top, right, bottom]) => left < right && top < bottom);
       if (!rects.length) continue;
-      const box = {
-        left: Math.min(...rects.map(r => r.left)), top: Math.min(...rects.map(r => r.top)),
-        right: Math.max(...rects.map(r => r.right)), bottom: Math.max(...rects.map(r => r.bottom)),
-      };
-      let opacity = 1;
-      for (let p = el; p && p !== root.parentElement; p = p.parentElement) {
-        const value = parseFloat(getComputedStyle(p).opacity);
-        opacity *= Number.isFinite(value) ? value : 1;
-      }
-      if (opacity <= 0) continue;
-      const color = parse(cs.color);
-      let colors = [color];
-      if (color[3] === 0 && /gradient/.test(cs.backgroundImage)) {
-        colors = [...cs.backgroundImage.matchAll(/rgba?\(([^)]+)\)/g)].map(match => {
-          const values = match[1].split(/[,\s/]+/).map(Number);
-          return [values[0], values[1], values[2], values[3] ?? 1];
-        });
-        if (!colors.length) colors = [[255, 255, 255, 1]];
-      }
-      if (colors.every(value => value[3] * opacity <= 0)) continue;
-      const group = el.closest('footer a') ? 'odkaz' : el.closest('.title-card') ? 'karta' : 'panel';
-      const existing = seen.get(el);
-      if (existing) {
-        existing.text = (existing.text + ' ' + text).slice(0, 48);
-        existing.box = {
-          left: Math.min(existing.box.left, box.left), top: Math.min(existing.box.top, box.top),
-          right: Math.max(existing.box.right, box.right), bottom: Math.max(existing.box.bottom, box.bottom),
-        };
-      } else {
-        seen.set(el, { el, text: text.slice(0, 48), group, opacity, colors, box });
-      }
+      const group = element.closest('footer a') ? 'odkaz' : element.closest('.title-card') ? 'karta' : 'nabídka';
+      const color = getComputedStyle(element).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+      element.setAttribute('data-menu-contrast', '');
+      targets.push({ text, group, color, rects });
     }
-    const results = [];
-    for (const target of seen.values()) {
-      let minRatio = Infinity, worst = null;
-      for (const extreme of extremes) {
-        const background = backgroundBelow(target.el, extreme, target.box);
-        for (const foreground of target.colors) {
-          const visible = over([foreground[0], foreground[1], foreground[2], foreground[3] * target.opacity], background);
-          const ratio = contrast(visible, background);
-          if (ratio < minRatio) {
-            minRatio = ratio;
-            worst = {
-              scene: extreme[0] === 255 ? 'světlé' : 'tmavé',
-              background: background.map(Math.round),
-              foreground: visible.map(Math.round),
-            };
-          }
+    return targets;
+  });
+  const options = { type: 'png', scale: 'css' };
+  const full = PNG.sync.read(await captureScreenshot(page, options));
+  const backdrop = PNG.sync.read(await captureScreenshot(page, {
+    ...options,
+    style: '[data-menu-contrast] { color: transparent !important; text-shadow: none !important; }',
+  }));
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-menu-contrast]').forEach(el => el.removeAttribute('data-menu-contrast'));
+  });
+  const luminance = (rgb) => rgb.map(value => {
+    const srgb = value / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const measured = [];
+  for (const { text, group, color, rects } of targets) {
+    const foreground = luminance(color);
+    let minimum = Infinity;
+    for (const [left, top, right, bottom] of rects) {
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) {
+          const pixel = (y * backdrop.width + x) * 4;
+          // Pixel mimo kresbu písma může patřit rámečku fokusu nebo mezeře.
+          if ([0, 1, 2].every(channel => full.data[pixel + channel] === backdrop.data[pixel + channel])) continue;
+          const background = luminance([...backdrop.data.subarray(pixel, pixel + 3)]);
+          const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+          minimum = Math.min(minimum, ratio);
         }
       }
-      results.push({ text: target.text, group: target.group, ratio: minRatio, worst });
     }
-    return results;
-  });
-}
-
-async function auditMenuContrast(page, label) {
-  const results = await collectMenuContrast(page);
-  assert.ok(results.length >= 20, `${label}: málo textů pro kontrolu kontrastu (${results.length})`);
-  for (const group of ['panel', 'karta', 'odkaz']) assert.ok(results.some(item => item.group === group), `${label}: chybí text skupiny ${group}`);
-  const failures = results.filter(item => item.ratio < 4.5);
-  const minimum = results.reduce((best, item) => item.ratio <= best.ratio ? item : best);
-  const groupMin = Object.fromEntries(['panel', 'karta', 'odkaz'].map(group => [
-    group, Math.min(...results.filter(item => item.group === group).map(item => item.ratio)),
-  ]));
-  console.log(`kontrast ${label}: ${results.length} textů, min ${minimum.ratio.toFixed(2)}:1 (${minimum.group}: „${minimum.text}“, ${minimum.worst.scene} pozadí rgb(${minimum.worst.background.join(', ')}), text rgb(${minimum.worst.foreground.join(', ')})), panel ${groupMin.panel.toFixed(2)}, karty ${groupMin.karta.toFixed(2)}, odkazy ${groupMin.odkaz.toFixed(2)}`);
-  assert.deepEqual(failures.map(({ text, group, ratio, worst }) => ({
-    text, group, ratio: +ratio.toFixed(2), worst,
-  })), [], `${label}: text panelu, karet a odkazů musí mít kontrast nejméně 4,5 : 1 proti podkladu panelu přes nejsvětlejší i nejtmavší pozadí`);
-  return { minimum: minimum.ratio, groupMin };
+    if (Number.isFinite(minimum)) measured.push({ text, group, minimum });
+  }
+  for (const group of ['nabídka', 'karta', 'odkaz']) {
+    assert.ok(measured.some(item => item.group === group), `${label}: chybí měřený text skupiny ${group}`);
+  }
+  const worst = measured.reduce((a, b) => a.minimum < b.minimum ? a : b);
+  assert.ok(worst.minimum >= 4.5, `${label}: ${worst.text} má kontrast ${worst.minimum.toFixed(2)} : 1`);
+  console.log(`kontrast ${label}: ${measured.length} textů, minimum ${worst.minimum.toFixed(2)} : 1`);
+  return worst.minimum;
 }
 
 async function measureMenuBudget(page) {
@@ -240,185 +165,160 @@ try {
     return f;
   };
 
-  // --- karty z registru a zašedlé položky ---
-  const cards = await page.locator('#title-modes .title-card').evaluateAll(els => els.map(el => ({
+  // --- karty z registru, klávesnice a odkazy ---
+  const more = page.locator('[aria-controls="title-more-actions"]');
+  const list = page.locator('#title-modes');
+  const planned = page.locator('#title-planned');
+  const plannedButton = page.locator('#title-planned-button');
+  const status = page.locator('#title-more-actions [role=status]');
+  const cards = await page.locator(':is(#title-modes, #title-planned) .title-card').evaluateAll(els => els.map(el => ({
     mode: el.dataset.mode, name: el.querySelector('.title-card-name')?.textContent?.trim(),
     detail: el.querySelector('.title-card-detail')?.textContent?.trim(),
     state: el.querySelector('.title-card-state')?.textContent?.trim(),
     disabled: el.getAttribute('aria-disabled'), icon: el.querySelectorAll('.title-card-icon path').length,
   })));
-  assert.equal(cards.length, 8, 'počet karet z registru');
-  assert.ok(cards.every(c => c.icon === 1 && c.name && c.detail && c.state), 'každá karta má ikonu, název, popis a štítek');
-  assert.equal(cards.find(c => c.mode === 'real-life')?.disabled, 'false');
-  assert.equal(cards.filter(c => c.disabled === 'true').length, 4, 'čtyři nehotové režimy jsou zašedlé');
-  // hratelné režimy jsou hned vidět, připravované až po rozbalení, a nabídka se do 1280 × 720 vejde bez posouvání
-  const shown = () => page.locator('#title-modes .title-card').evaluateAll(els => els.filter(el => el.checkVisibility()).map(el => el.dataset.mode));
-  assert.deepEqual(await shown(), ['real-life', 'god', 'sports'], 'bez rozbalení jen hratelné režimy');
-  await page.setViewportSize({ width: 1280, height: 720 });
-  assert.ok(await page.locator('#loading .loading-inner').evaluate(el => el.scrollHeight <= el.clientHeight), '1280×720: nabídka bez posouvání');
-  const plannedButton = page.locator('#title-planned-button');
+  assert.equal(cards.length, 11);
+  assert.ok(cards.every(c => c.icon === 1 && c.name && c.detail && c.state));
+  assert.equal(cards.filter(c => c.disabled === 'true').length, 4);
+  assert.deepEqual(await list.locator('.title-card').evaluateAll(els => els.map(el => el.dataset.mode)),
+    ['real-life', 'ride', 'bird-view', 'free-camera', 'sports', 'god']);
+  assert.ok(await list.isVisible());
+  assert.equal(await planned.isVisible(), false);
+  assert.equal(await list.locator('[data-mode="real-life"]').getAttribute('aria-current'), 'true');
+  await more.click();
   assert.equal(await plannedButton.getAttribute('aria-expanded'), 'false');
   await plannedButton.click();
   assert.equal(await plannedButton.getAttribute('aria-expanded'), 'true');
-  assert.equal((await shown()).length, 8, 'po rozbalení všechny režimy');
-  assert.equal(await page.locator('#title-modes [data-mode="real-life"]').getAttribute('aria-current'), 'true');
-  ok('nabídka vykreslí 8 karet z registru včetně 4 zašedlých');
+  assert.equal(await planned.locator('.title-card:visible').count(), 5);
+  ok('šest dostupných karet a pět připravovaných režimů v dalších volbách');
 
   for (const mode of ['multiplayer', 'mmo', 'simulation', 'tour']) {
-    await page.locator(`[data-mode="${mode}"]`).click({ force: true });
-    assert.equal(await page.evaluate(() => !!window.game.started), false, `${mode}: hra nezačne`);
-    const status = page.locator('#title-modes [role=status]');
+    await planned.locator(`[data-mode="${mode}"]`).click({ force: true });
+    assert.equal(await page.evaluate(() => !!window.game.started), false, `${mode}: simulace nezačne`);
     assert.ok(await status.isVisible(), `${mode}: vysvětlení je vidět`);
-    assert.ok((await status.innerText()).trim().length > 0, `${mode}: vysvětlení není prázdné`);
+    assert.ok((await status.innerText()).trim().length > 0);
   }
-  await page.locator('[data-mode="hero"]').click({ force: true });
+  await planned.locator('[data-mode="hero"]').click();
   await page.locator('#hero-briefing[open]').waitFor({ timeout: 5000 });
-  assert.equal(await page.evaluate(() => !!window.game.started), false, 'Pérák: hra nezačne');
+  assert.equal(await page.evaluate(() => !!window.game.started), false);
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.querySelector('#hero-briefing')?.hasAttribute('open'));
-  ok('zašedlé položky nic nespustí a ukážou vysvětlení; Pérák jen představení');
+  await page.waitForFunction(() => !document.querySelector('#hero-briefing')?.open);
+  assert.equal((await active())?.mode, 'hero');
+  ok('oznámené režimy vysvětlují dostupnost a Pérák otevírá představení');
 
-  // --- klávesnice: šipky v mřížce, Enter, Esc, viditelný fokus ---
-  await page.locator('#title-modes [data-mode="real-life"]').focus();
+  await list.locator('[data-mode="real-life"]').focus();
   await page.keyboard.press('ArrowRight');
-  assert.equal((await active())?.mode, 'god');
-  await assertFocus('karta god');
+  assert.equal((await assertFocus('karta Jízda'))?.mode, 'ride');
   await page.keyboard.press('End');
-  assert.equal((await active())?.mode, 'sports');
+  assert.equal((await active())?.mode, 'god');
   await page.keyboard.press('Tab');
-  assert.equal((await active())?.id, 'title-planned-button');
-  await assertFocus('tlačítko Připravované režimy');
+  assert.equal((await assertFocus('tlačítko Připravované režimy'))?.id, 'title-planned-button');
   await page.keyboard.press('Tab');
-  assert.equal((await active())?.mode, 'multiplayer');
-  await assertFocus('karta multiplayer');
+  assert.equal((await assertFocus('karta Multiplayer'))?.mode, 'multiplayer');
   await page.keyboard.press('ArrowRight');
   assert.equal((await active())?.mode, 'mmo');
-  await assertFocus('karta mmo');
   await page.keyboard.press('ArrowDown');
   assert.equal((await active())?.mode, 'hero');
   await page.keyboard.press('End');
   assert.equal((await active())?.mode, 'tour');
   await page.keyboard.press('Home');
   assert.equal((await active())?.mode, 'multiplayer');
-  await page.locator('#title-modes [data-mode="god"]').focus();
-  await page.keyboard.press('Home');
-  assert.equal((await active())?.mode, 'real-life');
-  await assertFocus('karta real-life');
-  ok('šipky, Home a End procházejí mřížku karet s viditelným fokusem');
-
-  await page.locator('#title-modes [data-mode="multiplayer"]').focus();
   await page.keyboard.press('Enter');
-  assert.match(await page.locator('#title-modes [role=status]').innerText(), /přáteli/);
+  assert.match(await status.innerText(), /přáteli/);
   assert.equal(await page.evaluate(() => !!window.game.started), false);
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#title-modes').isVisible(), false, 'Esc zavře seznam');
-  assert.equal((await active())?.id, 'title-modes-button');
-  await assertFocus('tlačítko Režimy po Esc');
+  assert.ok(await list.isVisible());
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  await assertFocus('tlačítko Více po Esc');
+  assert.equal(await more.evaluate(el => document.activeElement === el), true);
   await page.keyboard.press('Enter');
-  assert.equal(await page.locator('#title-modes').isVisible(), true, 'Enter na Režimech otevře seznam');
-  assert.equal((await active())?.mode, 'real-life', 'po otevření je fokus na první kartě');
-  await page.keyboard.press('Enter');
-  assert.equal(await page.locator('#title-modes').isVisible(), false, 'Enter na aktuální kartě zavře seznam');
-  assert.equal((await active())?.id, 'start-btn');
-  await assertFocus('tlačítko start po Enter');
-  ok('Enter na kartě i tlačítku funguje, Esc vrací fokus na Režimy');
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
 
-  // Seznam znovu otevřít pro jazyk, odkazy a rozvržení.
-  await page.locator('#title-modes-button').click({ force: true });
-  await page.waitForFunction(() => document.querySelector('#title-modes')?.checkVisibility());
-
-  // --- přepnutí jazyka za běhu ---
-  await page.locator('[data-mode="multiplayer"]').focus();
+  const addressBeforeSelection = page.url();
+  const ride = list.locator('[data-mode="ride"]');
+  await ride.focus();
   await page.keyboard.press('Enter');
-  assert.match(await page.locator('#title-modes [role=status]').innerText(), /přáteli/);
-  await page.locator('#lang-switch [data-lang="en"]').click({ force: true });
+  assert.equal(await ride.getAttribute('aria-pressed'), 'true');
+  assert.equal(page.url(), addressBeforeSelection);
+  assert.equal(await page.locator('#title-launch-selected').innerText(), 'Vybrat prostředek');
+  await page.keyboard.press('Enter');
+  assert.equal((await assertFocus('hlavní tlačítko po druhém Enter'))?.id, 'title-launch-selected');
+  const real = list.locator('[data-mode="real-life"]');
+  await real.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  assert.equal((await assertFocus('Spustit na aktuální kartě'))?.id, 'start-btn');
+  assert.ok(await list.isVisible());
+  ok('šipky, Home, End, Enter a Escape ovládají výběr, spuštění a další volby');
+
+  await planned.locator('[data-mode="multiplayer"]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#lang-switch [data-lang="en"]').click();
   await page.waitForFunction(() => document.documentElement.lang === 'en');
-  assert.equal(await page.locator('#title-modes [data-mode="real-life"] .title-card-detail').innerText(), 'Live in Prague with real time and weather.');
-  assert.match(await page.locator('#title-modes [role=status]').innerText(), /friends/);
-  assert.equal(await page.locator('#title-modes-button').innerText(), 'Modes');
+  assert.equal(await page.locator('.title-description').innerText(), 'Live in Prague with real time and weather.');
+  assert.match(await status.innerText(), /friends/);
+  assert.equal(await more.innerText(), 'More');
   assert.equal(await page.locator('#settings-btn').innerText(), 'Settings');
   assert.equal(await page.locator('#look-btn').innerText(), 'Character');
   assert.equal(await page.locator('#start-btn').innerText(), 'Start');
-  assert.match(await page.locator('footer a').first().innerText(), /Source code/);
-  assert.equal(await page.locator('footer a').first().locator('svg.title-repo-icon path').count(), 1, 'ikona GitHubu v en');
+  assert.match(await page.locator('footer .title-repo-link').innerText(), /Source code/);
   assert.equal(await page.locator('footer a.title-site-link').innerText(), 'Official website');
-  await page.locator('#lang-switch [data-lang="cs"]').click({ force: true });
+  await page.locator('#lang-switch [data-lang="cs"]').click();
   await page.waitForFunction(() => document.documentElement.lang === 'cs');
-  assert.match(await page.locator('#title-modes [role=status]').innerText(), /přáteli/);
-  assert.equal(await page.locator('#title-modes-button').innerText(), 'Režimy');
+  assert.match(await status.innerText(), /přáteli/);
+  assert.equal(await more.innerText(), 'Více');
   assert.equal(await page.locator('#settings-btn').innerText(), 'Nastavení');
-  assert.equal(await page.locator('#look-btn').innerText(), 'Vzhled postavy');
+  assert.equal(await page.locator('#look-btn').innerText(), 'Postava');
   assert.equal(await page.locator('#start-btn').innerText(), 'Spustit');
-  assert.match(await page.locator('footer a').first().innerText(), /Zdrojový kód/);
-  assert.equal(await page.locator('footer a').first().locator('svg.title-repo-icon path').count(), 1, 'ikona GitHubu v cs');
-  ok('přepnutí jazyka cs/en přepíše karty, vysvětlení, tlačítka i odkazy a ikona zůstane');
-
-  // --- odkazy v rozích (viditelné adresy) ---
-  const links = await page.evaluate(() => [...document.querySelectorAll('.title-ready footer a')].map(a => ({
-    href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'),
-    text: a.textContent?.trim(), cls: a.className, icon: a.querySelectorAll('svg.title-repo-icon path').length,
+  assert.equal(await page.locator('footer .title-repo-link').innerText(), 'Zdrojový kód');
+  assert.equal(await page.locator('footer .title-repo-link svg.title-repo-icon path').count(), 1);
+  assert.match(await page.locator('.title-ready footer').innerText(), /Raná alfa · v\d+\.\d+\.\d+/);
+  const footerLinks = await page.locator('.title-ready footer a').evaluateAll(links => links.map(a => ({
+    href: a.getAttribute('href'), target: a.target, rel: a.rel,
   })));
-  assert.equal(links.length, 2, 'dva odkazy v patičce');
-  assert.deepEqual(links[0], { href: REPO, target: '_blank', rel: 'noopener', text: 'Zdrojový kód', cls: '', icon: 1 });
-  assert.deepEqual(links[1], {
-    href: SITE, target: '_blank', rel: 'noopener', text: 'Oficiální stránky', cls: 'title-site-link', icon: 0,
-  });
-  const footerText = await page.locator('.title-ready footer').innerText();
-  assert.match(footerText, /^v\d+\.\d+\.\d+/);
-  ok('odkazy v rozích mají adresu, novou záložku, noopener a ikonu');
+  assert.deepEqual(footerLinks, ['./data/LICENSE-DATA.md', REPO, SITE].map(href => ({ href, target: '_blank', rel: 'noopener' })));
+  await more.click();
+  ok('přepnutí jazyka udržuje překlad karet, zpráv, ovládání a odkazů');
 
-  // --- rozvržení na čtyřech obrazovkách ---
   for (const [width, height] of VIEWPORTS) {
     await page.setViewportSize({ width, height });
     await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
-    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const layout = await page.evaluate(() => {
-      const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-      const panel = document.querySelector('#loading .loading-inner');
+      const root = document.querySelector('#loading');
       const list = document.querySelector('#title-modes');
-      const footer = document.querySelector('.title-ready footer');
-      const site = document.querySelector('.title-ready footer a.title-site-link');
-      const controls = [...document.querySelectorAll('.title-ready #start-btn, .title-ready #new-btn, .title-ready .title-controls button, .title-ready #lang-switch button')];
+      const footer = root.querySelector('footer');
+      const site = footer.querySelector('a.title-site-link');
       return {
-        vw: innerWidth, vh: innerHeight, scrollW: document.documentElement.scrollWidth,
-        panel: rect(panel), panelScrollW: panel.scrollWidth, panelClientW: panel.clientWidth,
-        list: rect(list), columns: getComputedStyle(list).gridTemplateColumns.split(' ').filter(Boolean).length,
-        cards: [...document.querySelectorAll('#title-modes .title-card')].map(rect),
-        controls: controls.map(rect), footer: rect(footer), site: rect(site), sitePos: getComputedStyle(site).position,
-        footerVis: getComputedStyle(footer).position,
+        scrollX: root.scrollWidth - root.clientWidth,
+        scrollY: root.scrollHeight - root.clientHeight,
+        deckScrollX: list.scrollWidth - list.clientWidth,
+        cardCount: list.children.length,
+        footerLeft: footer.getBoundingClientRect().left,
+        deckLeft: list.getBoundingClientRect().left,
+        siteVisible: site.checkVisibility(),
+        siteRight: site.getBoundingClientRect().right,
+        menuRight: root.querySelector('.title-controls').getBoundingClientRect().right,
       };
     });
-    assert.ok(layout.scrollW <= width, `${width}×${height}: bez vodorovného přetečení (${layout.scrollW})`);
-    assert.ok(layout.panel.left >= -0.5 && layout.panel.right <= width + 0.5, `${width}×${height}: panel se vejde do šířky`);
-    assert.ok(layout.panel.height <= height - 16 + 0.5, `${width}×${height}: panel se vejde do výšky (${layout.panel.height})`);
-    assert.ok(layout.panel.top >= -0.5, `${width}×${height}: panel nezačíná nad okrajem`);
-    assert.ok(layout.panelScrollW <= layout.panelClientW + 1, `${width}×${height}: panel bez vodorovného posuvu`);
-    assert.equal(layout.columns, width <= 600 ? 1 : 3, `${width}×${height}: počet sloupců karet`);
-    assert.equal(layout.cards.length, 8);
-    assert.ok(layout.cards.every(c => c.width > 0 && c.height > 0 && c.left >= layout.panel.left - 1 && c.right <= layout.panel.right + 1),
-      `${width}×${height}: všechny karty jsou viditelné v panelu`);
-    assert.ok(layout.controls.every(c => c.width > 0 && c.height > 0 && c.left >= -0.5 && c.right <= width + 0.5),
-      `${width}×${height}: ovládací prvky jsou viditelné v obrazovce`);
-    assert.ok(layout.footer.left >= -0.5 && layout.footer.right <= width + 0.5, `${width}×${height}: patička se vejde do šířky`);
-    if (width >= 701 && height >= 521) {
-      assert.equal(layout.sitePos, 'fixed', `${width}×${height}: odkaz webu je vpravo dole`);
-      assert.ok(Math.abs(width - layout.site.right - 12) <= 1.5, `${width}×${height}: pravý okraj 12 px (${width - layout.site.right})`);
-      assert.ok(Math.abs(height - layout.site.bottom - 5) <= 1.5, `${width}×${height}: spodní okraj 5 px (${height - layout.site.bottom})`);
-      assert.ok(layout.footer.right < layout.site.left, `${width}×${height}: patička se nepřekrývá s odkazem webu`);
+    assert.ok(layout.scrollX <= 1, `${width}×${height}: vodorovný posuv jen v řadě karet`);
+    if (height >= 640) assert.ok(layout.scrollY <= 1, `${width}×${height}: základní nabídka bez svislého posuvu`);
+    assert.equal(layout.cardCount, 6);
+    if (width <= 640) {
+      assert.ok(layout.deckScrollX > 0);
+      assert.equal(layout.siteVisible, false);
     } else {
-      assert.equal(layout.sitePos, 'static', `${width}×${height}: odkaz webu v toku patičky`);
-      assert.ok(layout.site.left >= -0.5 && layout.site.right <= width + 0.5, `${width}×${height}: odkaz webu se vejde`);
-      assert.ok(layout.footer.bottom <= height + 200, `${width}×${height}: patička je dostupná v posuvu`);
+      assert.ok(layout.deckScrollX <= 1);
+      assert.ok(layout.siteVisible);
+      assert.ok(Math.abs(layout.footerLeft - layout.deckLeft) <= 1);
+      assert.ok(Math.abs(layout.siteRight - layout.menuRight) <= 1);
     }
-    ok(`rozvržení ${width}×${height}: bez přetečení, ${layout.columns} sloupec/sloupců, ovládání i odkazy v obraze`);
+    ok(`rozvržení ${width}×${height}: řada karet, ovládání a patička`);
   }
-  // Na telefonu má jednosloupcová mřížka posouvat ArrowDown na další kartu.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#title-modes [data-mode="real-life"]').focus();
-  await page.keyboard.press('ArrowDown');
-  assert.equal((await active())?.mode, 'god', 'na telefonu šipka dolů na další kartu');
-  await page.setViewportSize({ width: 1280, height: 720 });
-  ok('klávesnice v jednosloupcovém rozvržení telefonu');
+  await real.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal((await active())?.mode, 'ride');
+  ok('vodorovná řada karet se ovládá klávesnicí i na telefonu');
 
   // Zavřít hlavní okno: titulní smyčka na softwarovém WebGL jinak soutěží o CPU s dalšími stránkami.
   await context.close();
@@ -432,10 +332,10 @@ try {
   await hidden.goto(url.href);
   await hidden.waitForSelector('#start-btn:not(.hidden)', { timeout: 240_000 });
   await hidden.waitForSelector('#loading.title-ready #title-modes');
-  assert.equal(await hidden.locator('.title-ready footer a').count(), 0, 'bez adresy se patička s odkazy nezobrazí');
-  assert.match(await hidden.locator('.title-ready footer').innerText(), /^v\d+\.\d+\.\d+/);
+  assert.deepEqual(await hidden.locator('.title-ready footer a').evaluateAll(links => links.map(a => a.getAttribute('href'))), ['./data/LICENSE-DATA.md']);
+  assert.match(await hidden.locator('.title-ready footer').innerText(), /Raná alfa · v\d+\.\d+\.\d+/);
   assert.ok(await hidden.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  assert.equal(await hidden.locator('#title-modes .title-card').count(), 8);
+  assert.equal(await hidden.locator('#title-modes .title-card').count(), 6);
   await hiddenContext.close();
   ok('bez nastavené adresy se odkazy v rozích skryjí a rozvržení zůstane');
 
@@ -449,35 +349,29 @@ try {
   await touch.goto(url.href);
   await touch.waitForSelector('#start-btn:not(.hidden)', { timeout: 240_000 });
   await touch.waitForSelector('#loading.title-ready #title-modes');
-  const tap = async (locator) => {
-    await locator.scrollIntoViewIfNeeded();
-    const box = await locator.boundingBox();
-    assert.ok(box && box.width > 0 && box.height > 0, 'dotykový prvek nemá obdélník');
-    await touch.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  };
-  await tap(touch.locator('#title-planned-button'));
-  await touch.waitForFunction(() => !document.querySelector('#title-planned').hidden);
-  await tap(touch.locator('#title-modes [data-mode="multiplayer"]'));
-  await touch.waitForFunction(() => document.querySelector('#title-modes [role=status]')?.textContent?.includes('přáteli'));
-  assert.equal(await touch.evaluate(() => !!window.game.started), false, 'dotyk: oznámený režim hru nespustí');
-  await tap(touch.locator('#title-modes-button'));
-  await touch.waitForFunction(() => document.querySelector('#title-modes').hidden);
-  assert.equal(await touch.locator('#title-modes-button').getAttribute('aria-expanded'), 'false', 'dotyk: tlačítko Režimy zavře seznam');
-  await tap(touch.locator('#title-modes-button'));
-  await touch.waitForFunction(() => !document.querySelector('#title-modes').hidden);
-  assert.equal(await touch.evaluate(() => document.activeElement?.dataset?.mode), 'real-life', 'dotyk: po otevření je fokus na první kartě');
-  await tap(touch.locator('#title-modes [data-mode="hero"]'));
-  await touch.waitForSelector('#hero-briefing[open]');
-  await tap(touch.locator('#hero-briefing [data-act="close"]'));
-  await touch.waitForFunction(() => !document.querySelector('#hero-briefing')?.open);
-  await tap(touch.locator('#title-modes [data-mode="real-life"]'));
-  await touch.waitForFunction(() => document.querySelector('#title-modes').hidden && document.activeElement?.id === 'start-btn');
+  const touchMore = touch.locator('[aria-controls="title-more-actions"]');
+  await touchMore.tap();
+  await touch.locator('#title-planned-button').tap();
+  await touch.locator('#title-planned [data-mode="multiplayer"]').tap({ force: true });
+  await touch.waitForFunction(() => document.querySelector('#title-more-actions [role=status]')?.textContent?.includes('přáteli'));
+  assert.equal(await touch.evaluate(() => !!window.game.started), false);
+  await touchMore.tap();
+  assert.equal(await touchMore.getAttribute('aria-expanded'), 'false');
+  assert.ok(await touch.locator('#title-modes').isVisible());
+  await touchMore.tap();
+  await touch.locator('#title-planned [data-mode="hero"]').tap();
+  await touch.locator('#hero-briefing[open]').waitFor();
+  await touch.locator('#hero-briefing [data-act="close"]').tap();
+  await touch.locator('#hero-briefing[open]').waitFor({ state: 'hidden' });
+  await touchMore.tap();
+  await touch.locator('#title-modes [data-mode="real-life"]').tap();
+  assert.equal(await touch.evaluate(() => document.activeElement?.id), 'start-btn');
   await startGame(touch, { input: 'touch' });
-  assert.equal(await touch.evaluate(() => window.game.started), true, 'dotyk: start hry klepnutím projde');
+  assert.equal(await touch.evaluate(() => window.game.started), true);
   await touchContext.close();
-  ok('dotyk: karty, přepínač režimů, briefing i start reagují na klepnutí');
+  ok('dotyk: karty, další volby, Pérákovo představení i spuštění');
 
-  // --- snímky dne/noci/deště, kontrast proti skutečnému pozadí a rozpočet na střední kvalitě ---
+  // --- snímky a kontrast nabídky, rozpočet panoramatu na střední kvalitě ---
   const visualContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ', reducedMotion: 'reduce' });
   const visual = await visualContext.newPage();
   listen(visual, 'visual');
@@ -511,39 +405,16 @@ try {
     throw new Error(`Scéna nabídky se nenačetla: ${JSON.stringify(state)}`, { cause: error });
   });
   await visual.evaluate(() => window.game.renderer.setAnimationLoop(null));
-  // Regrese: pravý odkaz je fixovaný mimo patičku, takže bez vlastního podkladu nesmí převzít podklad patičky.
-  await visual.evaluate(() => {
-    const style = document.createElement('style');
-    style.id = 'menu-transparent-site';
-    style.textContent = '.title-ready footer a.title-site-link { background: transparent !important; backdrop-filter: none !important; }';
-    document.head.append(style);
-  });
-  const transparentLinks = await collectMenuContrast(visual);
-  await visual.evaluate(() => document.getElementById('menu-transparent-site')?.remove());
-  const transparentSite = transparentLinks.find(item => item.group === 'odkaz' && item.text.includes('Oficiální stránky'));
-  assert.ok(transparentSite, 'regrese průhledného pravého odkazu: chybí text odkazu');
-  assert.ok(transparentSite.ratio < 4.5,
-    `průhledný pravý odkaz musí mít nízký kontrast přes pozadí scény (${transparentSite.ratio.toFixed(2)} : 1)`);
-  const transparentLeft = transparentLinks.find(item => item.group === 'odkaz' && item.text.includes('Zdrojový kód'));
-  assert.ok(transparentLeft && transparentLeft.ratio >= 4.5,
-    `levý odkaz v patičce má mít dál kontrast ≥ 4,5 : 1 (${transparentLeft?.ratio.toFixed(2)} : 1)`);
-  console.log(`regrese průhledného odkazu: ${transparentSite.text} ${transparentSite.ratio.toFixed(2)} : 1, levý ${transparentLeft.ratio.toFixed(2)} : 1`);
   const visualStates = [
-    { label: 'poledne', name: 'day', year: 2026, month: 6, day: 15, hour: 12, weather: 'clear', shot: 'menu-day.jpg' },
-    { label: 'noc', name: 'night', year: 2026, month: 6, day: 15, hour: 22, weather: 'clear', shot: 'menu-night.jpg' },
-    { label: 'déšť', name: 'rain', year: 2026, month: 6, day: 15, hour: 12, weather: 'rain', shot: 'menu-rain.jpg' },
-    { label: 'sníh', name: 'snow', year: 2026, month: 12, day: 15, hour: 12, weather: 'snow' },
+    { label: 'poledne', year: 2026, month: 6, day: 15, hour: 12, weather: 'clear' },
+    { label: 'noc', year: 2026, month: 6, day: 15, hour: 22, weather: 'clear' },
+    { label: 'déšť', year: 2026, month: 6, day: 15, hour: 12, weather: 'rain' },
+    { label: 'sníh', year: 2026, month: 12, day: 15, hour: 12, weather: 'snow' },
   ];
   let maxCalls = 0, maxTriangles = 0;
-  const contrastMin = [];
+
   for (const state of visualStates) {
     await setMenuScene(visual, state);
-    if (state.shot) {
-      await stablePng(visual, `snímek ${state.shot}`);
-      await captureScreenshot(visual, { path: resolve(out, state.shot), type: 'jpeg', quality: 90 });
-      console.log(`snímek ${state.shot}`);
-    }
-    if (state.name !== 'rain') contrastMin.push((await auditMenuContrast(visual, state.label)).minimum);
     const budget = await measureMenuBudget(visual);
     maxCalls = Math.max(maxCalls, budget.calls);
     maxTriangles = Math.max(maxTriangles, budget.triangles);
@@ -551,9 +422,20 @@ try {
     assert.ok(budget.calls > 0 && budget.calls <= 150 && budget.triangles > 0 && budget.triangles <= 400_000,
       `${state.label}: rozpočet nabídky ${budget.calls} draw callů / ${budget.triangles} trojúhelníků (limit 150 / 400 000)`);
   }
+  await visual.locator('#loading .loading-view img').evaluate(img => img.decode());
+  await auditMenuContrast(visual, 'real-life');
+  await captureScreenshot(visual, { path: resolve(out, 'menu-real-life.jpg'), type: 'jpeg', quality: 90 });
+  for (const mode of ['ride', 'bird-view', 'free-camera', 'sports', 'god']) {
+    await visual.locator(`#title-modes [data-mode="${mode}"]`).click();
+    await visual.locator('.title-artwork:not([hidden])').evaluate(img => img.decode());
+    await auditMenuContrast(visual, mode);
+    if (mode === 'free-camera' || mode === 'god') {
+      await captureScreenshot(visual, { path: resolve(out, `menu-${mode}.jpg`), type: 'jpeg', quality: 90 });
+    }
+  }
   await visualContext.close();
-  ok(`kontrast textu nabídky ≥ 4,5 : 1 v poledne, noci a ve sněhu (min ${Math.min(...contrastMin).toFixed(2)}:1)`);
-  ok(`snímky menu-day.jpg, menu-night.jpg a menu-rain.jpg; rozpočet nabídky ≤ 150 draw callů / 400 000 trojúhelníků (max ${maxCalls} / ${maxTriangles})`);
+  ok('kontrast textu alespoň 4,5 : 1 na všech šesti obrázcích');
+  ok(`rozpočet panoramatu ≤ 150 draw callů / 400 000 trojúhelníků (max ${maxCalls} / ${maxTriangles})`);
 
   // --- prefers-reduced-motion: kamera stojí i na střední kvalitě ---
   const reducedContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'cs-CZ', reducedMotion: 'reduce' });

@@ -33,7 +33,7 @@ describe('vozy MHD Ultra', () => {
     const length = (k: CoachKind) => COACH_PARTS[k][COACH_PARTS[k].length - 1].to;
     for (const [kind, t] of Object.entries(TRAM_TYPES)) expect(length(kind as TramKind), kind).toBeCloseTo(t.carLength, 1);
     for (const k of ['bus', 'busPid'] as const) expect(length(k)).toBeCloseTo(12, 1);
-    for (const k of ['busLong', 'trolley', 'trolleyUp'] as const) expect(length(k)).toBeCloseTo(17.8, 1);
+    for (const k of ['busLong', 'trolley'] as const) expect(length(k)).toBeCloseTo(17.8, 1);
     for (const k of ['train-head', 'twin-mid', 'single-tail'] as const) expect(length(k)).toBeCloseTo(TRAIN_CAR, 1);
   });
 

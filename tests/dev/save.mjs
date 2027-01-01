@@ -368,6 +368,8 @@ async function checkStorage(peer, saved) {
     await replace(raw);
     await reload();
     check(label + ': upozornění před hrou', (await page.textContent('#loading-text')).includes(warning) && await page.textContent('#start-btn') === 'Pokračovat bez ukládání');
+    const more = page.locator('[aria-controls="title-more-actions"]');
+    if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'false') await more.click();
     await page.click('#lang-switch [data-lang=en]');
     check(label + ': anglická nabídka', await page.textContent('#start-btn') === 'Continue without saving');
     await page.click('#lang-switch [data-lang=cs]');

@@ -14,6 +14,8 @@ const sections = [
   { x: 3730, z: -2608, half: 8, length: 6, low: 4.25, slope: 35, maxY: 15, limit: 65 },
   // Zenklova pod estakádou přes Rokytku: spodek desky asi 4,5 m nad vozovkou.
   { x: 3795, z: -2657, half: 10, length: 10, low: 4.3, slope: 35, maxY: 17, limit: 65 },
+  // Seifertova pod železničním svazkem: spodek desky asi 4,4 m nad sníženou vozovkou.
+  { x: 1244, z: 162, half: 30, length: 22, low: 4.2, slope: 35, maxY: 22, limit: 75 },
 ];
 
 export function belowVyton(x: number, z: number) {

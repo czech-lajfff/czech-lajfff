@@ -185,6 +185,26 @@ export function treesAshore(t: TileData, size: number, sunk: (x: number, z: numb
  * Stromy dlaždice jako instance: matice (posun, otočení, měřítko) a trojice [druh, varianta 0–1, výška nad zemí v m].
  * Prvních `fixed` je z OSM (kreslí se vždy), zbytek je náhodný a zamíchaný, takže hustota z nastavení řídne všude stejně.
  */
+/** Povltavská nad Zenklovou: u východního konce je deska skoro v zemi a křoví i živý plot jí prorůstaly. */
+const DECK_END = { id: 134468539, length: 30, walk: 2.5 };
+
+/** Zasáhl by porost o poloměru `reach` do chodníku nebo lampy u východního konce toho mostu? */
+function deckEndGuard(t: TileData): (x: number, z: number, reach: number) => boolean {
+  const road = t.roads.find((r) => r.id === DECK_END.id && r.bridge);
+  if (!road) return () => false;
+  const p = road.p;
+  let east = -Infinity;
+  for (let i = 0; i < p.length; i += 2) east = Math.max(east, p[i]);
+  return (x, z, reach) => {
+    for (let i = 2; i < p.length; i += 2) {
+      const ax = p[i - 2], az = p[i - 1], dx = p[i] - ax, dz = p[i + 1] - az;
+      const s = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (ax + dx * s > east - DECK_END.length && Math.hypot(x - ax - dx * s, z - az - dz * s) < road.w / 2 + DECK_END.walk + reach) return true;
+    }
+    return false;
+  };
+}
+
 export function plantTile(t: TileData, size: number, height: HeightFn, isWater: (x: number, z: number) => boolean,
   /** země pod hladinou řeky */ sunk: (x: number, z: number) => boolean = () => false): TreeArrays | null {
   const rnd = mulberry32(Math.floor(hash01(t.tx * 7919 + t.tz * 104729) * 2 ** 31) + 1234);
@@ -220,12 +240,15 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
     if (trimmed === undefined) put(x, z, kind, strakaTreeHeight(x, z, naturalHeight), false, room);
     else put(x, z, KIND.jinan, trimmed, trimmed === 0, Infinity, rnd, true);
   }
+  const onDeckEnd = deckEndGuard(t);
   // živý plot: měřítko x = polovina délky, y = výška, z = polovina šířky
   for (let i = 0; i < t.hedges.length; i += 6) {
     const [ax, az, bx, bz, h, kind] = t.hedges.subarray(i, i + 6), dx = (bx - ax) / 2, dz = (bz - az) / 2, l = Math.hypot(dx, dz) || 1, w = 0.3 + h * 0.14;
     const x = (ax + bx) / 2, z = (az + bz) / 2;
+    const variant = rnd(); // i vynechaný úsek spotřebuje své číslo, ostatní porost zůstane stejný
+    if (onDeckEnd(x, z, w) || onDeckEnd(ax, az, w) || onDeckEnd(bx, bz, w)) continue;
     mats.push(dx * 1.06, 0, dz * 1.06, 0, 0, h, 0, 0, (-dz / l) * w, 0, (dx / l) * w, 0, x, (height(ax, az) + height(bx, bz)) / 2 - 0.08, z, 1);
-    infos.push(kind, rnd(), h);
+    infos.push(kind, variant, h);
   }
   const mask = solidMask(t, size);
   const beds = t.areas.filter((a) => a.k.startsWith('pitch') || a.k === 'playground' || a.k === 'flowerbed' || a.k === 'square');
@@ -313,6 +336,7 @@ export function plantTile(t: TileData, size: number, height: HeightFn, isWater: 
     const shape = TREE_SHAPE[TREE_KINDS[kind]], s = h / shape.height;
     const omit = inViewClearing(x, z) || inStrakaParterre(x, z) || sunk(x, z) || inTileSpill(t.tx, t.tz, x, z) || plantFreeAt(x, z, shape.radius * s, shape.base * s < 1.5)
       || moranTrees.some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 4)
+      || onDeckEnd(x, z, shape.radius * s)
       || play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inArea(x, z, a));
     if (omit) clearings.push(i);
     put(x, z, kind, h, omit);

@@ -39,6 +39,7 @@ try {
   const marks = await page.evaluate(() => window.titleMarks);
   console.log({ ...marks, firstMs: marks.first - marks.menu, readyMs: marks.ready - marks.menu });
   await page.screenshot({ path: out + '/panorama.png' });
+  await page.locator('[aria-controls="title-more-actions"]').click();
   await page.click('#title-privacy');
   await page.screenshot({ path: out + '/privacy.png' });
   assert.ok(marks.first, 'Po dočtení nejsou vidět bloky domů');

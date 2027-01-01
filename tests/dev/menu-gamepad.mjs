@@ -29,9 +29,11 @@ try {
   await page.waitForSelector('#loading.title-ready #title-modes');
 
   // Před A na Multiplayeru musí být zobrazené vysvětlení jiné karty, aby test neprošel starým textem „přáteli“.
-  await page.locator('#title-planned-button').click({ force: true });
-  await page.locator('#title-modes [data-mode="mmo"]').click({ force: true });
-  const statusBeforePad = (await page.locator('#title-modes [role=status]').innerText()).trim();
+  const more = page.locator('[aria-controls="title-more-actions"]');
+  await more.click();
+  await page.locator('#title-planned-button').click();
+  await page.locator('#title-planned [data-mode="mmo"]').click({ force: true });
+  const statusBeforePad = (await page.locator('#title-more-actions [role=status]').innerText()).trim();
   assert.ok(statusBeforePad && !statusBeforePad.includes('přáteli'), 'před gamepadem je vysvětlení jiné karty');
 
   await page.bringToFront();
@@ -90,23 +92,27 @@ try {
       .catch(error => { throw new Error(`gamepad ${label}: hra dvakrát nepřečetla uvolněné tlačítko`, { cause: error }); });
   };
 
-  await page.locator('#title-modes [data-mode="sports"]').focus();
-  await padButton(13, 'D-pad dolů na Připravované režimy', () => document.activeElement?.id === 'title-planned-button');
-  await padButton(13, 'D-pad dolů', () => document.activeElement?.dataset?.mode === 'multiplayer');
-  await padButton(15, 'D-pad vpravo', () => document.activeElement?.dataset?.mode === 'mmo');
-  await padButton(14, 'D-pad vlevo', () => document.activeElement?.dataset?.mode === 'multiplayer');
+  await page.locator('#title-modes [data-mode="real-life"]').focus();
+  await padButton(15, 'D-pad vpravo', () => document.activeElement?.dataset.mode === 'ride');
+  await padButton(0, 'A vybere Jízdu', () =>
+    document.querySelector('#title-modes [data-mode="ride"]')?.getAttribute('aria-pressed') === 'true');
+  assert.equal(page.url(), url.href);
+  await padButton(0, 'A na vybrané kartě přejde na hlavní tlačítko', () =>
+    document.activeElement?.id === 'title-launch-selected');
+
+  await page.locator('#title-planned [data-mode="mmo"]').focus();
+  await padButton(14, 'D-pad vlevo', () => document.activeElement?.dataset.mode === 'multiplayer');
   await padButton(0, 'A na Multiplayeru', () => {
-    const status = document.querySelector('#title-modes [role=status]');
+    const status = document.querySelector('#title-more-actions [role=status]');
     return !status?.hidden && status.textContent?.includes('přáteli') && status.textContent !== window.__statusBeforePad;
   });
   assert.equal(await page.evaluate(() => !!window.game.started), false, 'gamepad: oznámený režim hru nespustí');
-  await padButton(1, 'B zavření seznamu', () => document.querySelector('#title-modes').hidden
-    && document.activeElement?.id === 'title-modes-button');
-  await padButton(0, 'A na tlačítku Režimy', () => !document.querySelector('#title-modes').hidden
-    && document.activeElement?.dataset?.mode === 'real-life');
+  await padButton(1, 'B zavře Více', () => document.querySelector('#title-more-actions').hidden
+    && document.activeElement?.getAttribute('aria-controls') === 'title-more-actions');
+  await padButton(0, 'A na tlačítku Více otevře další volby', () => !document.querySelector('#title-more-actions').hidden);
   await context.close();
   assert.deepEqual(errors, []);
-  console.log('✓ gamepad: šipky přesouvají fokus po kartách, A otevře vysvětlení, B zavře seznam a A na Režimech ho otevře');
+  console.log('✓ gamepad: šipky přesouvají fokus po kartách, A otevře vysvětlení, B zavře Více a A ho znovu otevře');
   console.log('MENU_GAMEPAD_OK 1 kontrol');
 } finally {
   await browser.close();

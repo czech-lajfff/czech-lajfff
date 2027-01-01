@@ -1,39 +1,39 @@
 {
- "platiK": "2026-12-31",
- "platiKCas": "2026-12-31T13:17+01:00",
+ "platiK": "2027-01-01",
+ "platiKCas": "2027-01-01T13:17+01:00",
  "tokeny": {
-  "celkem": 105983683379,
-  "vstup": 688748492,
-  "zMezipameti": 104202239045,
-  "zapisDoMezipameti": 812037419,
-  "vystup": 280658423,
-  "podilZMezipametiProcent": 98.32
+  "celkem": 111418215324,
+  "vstup": 714256322,
+  "zMezipameti": 109574869634,
+  "zapisDoMezipameti": 838780284,
+  "vystup": 290309084,
+  "podilZMezipametiProcent": 98.35
  },
  "poskytovatele": [
   {
    "nazev": "OpenAI",
-   "tokeny": 58016004834,
-   "procent": 54.74
+   "tokeny": 61720202056,
+   "procent": 55.4
   },
   {
    "nazev": "Anthropic",
-   "tokeny": 37922845661,
-   "procent": 35.78
+   "tokeny": 39653180384,
+   "procent": 35.59
   },
   {
    "nazev": "DeepSeek",
    "tokeny": 6583022014,
-   "procent": 6.21
+   "procent": 5.91
   },
   {
    "nazev": "Google",
    "tokeny": 3219948750,
-   "procent": 3.04
+   "procent": 2.89
   },
   {
    "nazev": "Ostatní",
    "tokeny": 241862120,
-   "procent": 0.23
+   "procent": 0.22
   }
  ],
  "modely": [
@@ -41,79 +41,79 @@
    "nazev": "GPT-6 Luna",
    "poskytovatel": "OpenAI",
    "tokeny": 26316192418,
-   "procent": 24.83
+   "procent": 23.62
   },
   {
    "nazev": "Claude Opus 5.6",
    "poskytovatel": "Anthropic",
-   "tokeny": 24487686492,
-   "procent": 23.11
+   "tokeny": 25093281657,
+   "procent": 22.52
   },
   {
    "nazev": "GPT-6.3 Astra",
    "poskytovatel": "OpenAI",
-   "tokeny": 16305128394,
-   "procent": 15.38
+   "tokeny": 16384855418,
+   "procent": 14.71
   },
   {
    "nazev": "GPT-6.2 Sol",
    "poskytovatel": "OpenAI",
-   "tokeny": 10710098775,
-   "procent": 10.11
+   "tokeny": 14334568973,
+   "procent": 12.87
+  },
+  {
+   "nazev": "Claude Sonnet 5.6",
+   "poskytovatel": "Anthropic",
+   "tokeny": 7691159394,
+   "procent": 6.9
   },
   {
    "nazev": "Claude Opus 5.5",
    "poskytovatel": "Anthropic",
    "tokeny": 6732452819,
-   "procent": 6.35
-  },
-  {
-   "nazev": "Claude Sonnet 5.6",
-   "poskytovatel": "Anthropic",
-   "tokeny": 6567092575,
-   "procent": 6.2
+   "procent": 6.04
   },
   {
    "nazev": "DeepSeek V4.1 Flash",
    "poskytovatel": "DeepSeek",
    "tokeny": 6405611303,
-   "procent": 6.04
+   "procent": 5.75
   },
   {
    "nazev": "GPT-6.1 Terra",
    "poskytovatel": "OpenAI",
    "tokeny": 4605806439,
-   "procent": 4.35
+   "procent": 4.13
   },
   {
    "nazev": "Gemini 4 Helium",
    "poskytovatel": "Google",
    "tokeny": 2204655895,
-   "procent": 2.08
+   "procent": 1.98
   },
   {
    "nazev": "Gemini 4 Neon",
    "poskytovatel": "Google",
    "tokeny": 994426079,
-   "procent": 0.94
+   "procent": 0.89
   },
   {
    "nazev": "Muse Ember 1.1",
    "poskytovatel": "Ostatní",
    "tokeny": 241862120,
-   "procent": 0.23
+   "procent": 0.22
   },
   {
    "nazev": "DeepSeek V4 Pro",
    "poskytovatel": "DeepSeek",
    "tokeny": 177410711,
-   "procent": 0.17
+   "procent": 0.16
   },
   {
    "nazev": "Claude Fable 5.2",
    "poskytovatel": "Anthropic",
    "tokeny": 112452729,
-   "procent": 0.11
+   "procent": 0.1
   },
   {
    "nazev": "Ostatní",
@@ -125,7 +125,7 @@
   {
    "nazev": "Ostatní",
    "poskytovatel": "Anthropic",
-   "tokeny": 23161046,
+   "tokeny": 23833785,
    "pocetModelu": 2,
    "procent": 0.02
   },
@@ -265,10 +265,14 @@
   },
   {
    "den": "2026-12-31",
-   "tokeny": 2988322444
+   "tokeny": 6742817005
+  },
+  {
+   "den": "2027-01-01",
+   "tokeny": 1680037384
   }
  ],
- "dnyVyvoje": 32,
+ "dnyVyvoje": 33,
  "rekordniDen": {
   "den": "2026-12-18",
   "tokeny": 20398712822
@@ -283,20 +287,20 @@
   "Dny jsou v UTC, poslední den není celý."
  ],
  "projekt": {
-  "sloucenePR": 1511,
-  "tokenyNaPR": 70141418,
-  "radkyKodu": 774809,
-  "radkySimulace": 336516,
-  "radkyTestu": 337598,
-  "radkyNastroju": 100695,
-  "testy": 36612
+  "sloucenePR": 1521,
+  "tokenyNaPR": 73253264,
+  "radkyKodu": 802443,
+  "radkySimulace": 348272,
+  "radkyTestu": 352157,
+  "radkyNastroju": 102014,
+  "testy": 37229
  },
  "ci": {
-  "od": "2026-12-30",
-  "do": "2026-12-31",
-  "uspesnych": 39,
-  "neuspesnych": 2,
-  "uspesnostProcent": 95.1,
-  "medianMinut": 6.9
+  "od": "2026-12-31",
+  "do": "2027-01-01",
+  "uspesnych": 23,
+  "neuspesnych": 3,
+  "uspesnostProcent": 88.5,
+  "medianMinut": 6.8
  }
 }

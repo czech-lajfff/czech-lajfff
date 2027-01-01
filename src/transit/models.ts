@@ -676,11 +676,54 @@ export function busGeometry(color: string, lod: Lod = 0): THREE.BufferGeometry {
 }
 
 /** obecný kloubový trolejbus 18 m: dva články s měchem, měnič na střeše, dva sběrače k trolejím (5,6 m), na baterii stažené na střeše */
-export function trolleybusGeometry(lod: Lod = 0, up = true): THREE.BufferGeometry {
+export function trolleybusGeometry(lod: Lod = 0, up: boolean | null = true): THREE.BufferGeometry {
   return articulatedRoadGeometry(lod, true, up);
 }
 
-export function articulatedRoadGeometry(lod: Lod, trolley = false, up = true): THREE.BufferGeometry {
+/** Pata sběračů na střeše (místní y a z vozu), vodorovný dosah ke konci a zdvih nahoře a na střeše (rad). */
+export const TROLLEY_BOOM = {
+  y: BUS.y.top + 0.12, z: -3.6, reach: 5.35,
+  rise: Math.atan2(5.6 - BUS.y.top - 0.12, 5.35), rest: Math.atan2(0.2, 5.25),
+} as const;
+
+const boomBars = (g: ColorGeo, up: boolean) => {
+  const { y, z, reach } = TROLLEY_BOOM;
+  for (const x of [-0.3, 0.3]) {
+    const [ey, ez] = up ? [5.6, z - reach] : [BUS.y.top + 0.32, -8.85];
+    g.bar([x, y, z], [x, ey, ez], 0.06, '#222');
+  }
+};
+
+/**
+ * Sběrače zvlášť: vůz je u paty natáčí k troleji. Stažené mají vlastní geometrii, protože snížení drátu
+ * pod mosty (`collectorGLSL`) posouvá vrcholy zvednutých; ve všech úrovních grafiky se kreslí tytéž.
+ */
+export function trolleyBoomGeometry(up = true): THREE.BufferGeometry {
+  const g = new ColorGeo();
+  boomBars(g, up);
+  return g.build();
+}
+
+const boomStep = new THREE.Matrix4();
+/** Délka stažené tyče vůči zvednuté. */
+const BOOM_STOWED = Math.hypot(5.25, 0.2) / Math.hypot(5.35, 5.6 - BUS.y.top - 0.12);
+
+/**
+ * Pohyb zvednutých sběračů kolem paty v souřadnicích vozu. `lift` 1 je u troleje (natočené o `yaw`,
+ * prodloužené o `stretch`), 0 přesně stažené sběrače vozu na baterii.
+ */
+export function trolleyBoomMatrix(out: THREE.Matrix4, lift: number, yaw: number, stretch: number): THREE.Matrix4 {
+  const { y, z, rise, rest } = TROLLEY_BOOM, k = BOOM_STOWED + (1 - BOOM_STOWED) * lift;
+  return out.makeTranslation(0, y, z)
+    .multiply(boomStep.makeRotationY(yaw * lift))
+    .multiply(boomStep.makeScale(1, 1, 1 + (stretch - 1) * lift))
+    .multiply(boomStep.makeRotationX(-(rise - rest) * (1 - lift)))
+    .multiply(boomStep.makeScale(1, k, k))
+    .multiply(boomStep.makeTranslation(0, -y, -z));
+}
+
+/** `up` null = trolejbus bez sběračů (kreslí se zvlášť). */
+export function articulatedRoadGeometry(lod: Lod, trolley = false, up: boolean | null = true): THREE.BufferGeometry {
   const g = new ColorGeo();
   const { w, y } = BUS;
   const body = trolley ? '#b01c2e' : BUS_COLORS[0], upper = '#e4e7e8';
@@ -688,7 +731,7 @@ export function articulatedRoadGeometry(lod: Lod, trolley = false, up = true): T
   const front = { w, c: BUS.c, yB: y.B, yW: y.W, yT: y.T, yR: y.R, len: BUS.nose, sb: BUS.sb, body, cap: upper, z0: zF, dir: 1 as const };
   const rear = { ...front, len: BUS.rear, sb: 0.05, z0: zR, dir: -1 as const };
   const axles = [6.2, 0.4, -6.2];
-  const booms = () => { for (const x of [-0.3, 0.3]) g.bar([x, y.top + 0.12, -3.6], up ? [x, 5.6, -8.95] : [x, y.top + 0.32, -8.85], 0.06, '#222'); };
+  const booms = () => { if (up !== null) boomBars(g, up); };
   if (lod === 1) {
     shell(g, w, zR, zF, y, body, upper, 0.1);
     for (const z of axles) g.span(-1.27, 1.27, 0.0, 0.9, z - 0.45, z + 0.45, '#1b1b1b');

@@ -140,6 +140,8 @@ async function resumeTitle(page) {
 
 async function switchMode(page, mode) {
   await page.locator(`${parkedTitle} [data-mode="${mode}"]`).click();
+  assert.equal(await page.locator('dialog.title-switch[open]').count(), 0);
+  await page.locator(parkedTitle + ' #title-launch-selected').click();
   await Promise.all([
     page.waitForEvent('domcontentloaded'),
     page.locator('dialog.title-switch[open] .primary').click(),

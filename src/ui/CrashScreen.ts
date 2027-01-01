@@ -14,6 +14,8 @@ export function crashPrimaryText(lowerTo: Quality | null): string {
 /** Hra nemůže pokračovat (opakovaná chyba ve snímku, pád workeru světa, ztráta grafiky): vysvětlení a obnovení stránky.
  * `saved` null = simulace ještě nezačala nebo je relace dočasná. `lowerTo` = úroveň příštího startu, jinak jen obnovení. */
 export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: () => void, data: ReturnType<typeof bugReport>, lowerTo: Quality | null = null) {
+  // Nativní dialog v horní vrstvě by překryl ovládání obnovy.
+  document.querySelectorAll('#loading dialog.title-info-dialog').forEach(dialog => dialog.remove());
   const el = overlay('crash');
   const text: TKey = kind === 'gpu' ? 'crash.gpu' : 'crash.error';
   const mayLower = !!lowerTo;

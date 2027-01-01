@@ -2,6 +2,7 @@ import { cutCechAsphalt } from '../roads/cechSett';
 import { curveBridgeRail } from '../roads/trackCurve';
 import { bubnyDepth, bubnyPiers, bubnyProfile, bubnyRails } from './bubnyViaduct';
 import { ROKYTKA_DEPTH, ROKYTKA_HALF_WIDTH, rokytkaAxis, rokytkaMasonry, rokytkaProfile, rokytkaRails, rokytkaTracks } from './rokytkaViaduct';
+import { SEIFERTOVA_ANCHOR, SEIFERTOVA_CYCLEWAY, SEIFERTOVA_LEVEL, seifertovaAxis, seifertovaFloors, seifertovaMasonry, seifertovaRails, seifertovaTracks } from './seifertovaViaduct';
 import { NEGRELLI_DEPTH, negrelliAxis, negrelliHalfWidth, negrelliMasonry, negrelliProfile, negrelliRails } from './negrelliViaduct';
 import { trojaStopDistance } from '../roads/trojaGround';
 import { applyDeckProfile, profiledAxis } from './deckProfiles';
@@ -807,7 +808,9 @@ export class Bridges {
       const model = items.find((it) => it.id === like);
       if (model) items.push({ ...model, id, p });
     }
-    for (const r of world.bridgeRails) if (r.bridge && (r.t === 'tram' || r.t === 'rail')) items.push({ id: r.id, p: curveBridgeRail(r).p, w: negrelliRails.has(r.id) ? 2 * negrelliHalfWidth(r.id) : rokytkaRails.has(r.id) ? 2 * ROKYTKA_HALF_WIDTH : 3.5, rail: true, tram: r.t === 'tram' });
+    // Nad Seifertovou nesou vlaky místo pásů jedna společná deska (seifertovaViaduct.ts).
+    const seifertova = world.bridgeRails.some(r => r.id === SEIFERTOVA_ANCHOR);
+    for (const r of world.bridgeRails) if (r.bridge && (r.t === 'tram' || r.t === 'rail') && !(seifertova && seifertovaRails.has(r.id))) items.push({ id: r.id, p: curveBridgeRail(r).p, w: negrelliRails.has(r.id) ? 2 * negrelliHalfWidth(r.id) : rokytkaRails.has(r.id) ? 2 * ROKYTKA_HALF_WIDTH : 3.5, rail: true, tram: r.t === 'tram' });
     // Koleje na náspu u estakády nejsou v OSM mosty, přesto musí jet ve stejné výšce.
     if (world.bridgeRails.some(r => r.id === 13139725)) for (const { id, p } of rokytkaTracks) items.push({ id, p, w: 2 * ROKYTKA_HALF_WIDTH, rail: true, tram: false });
     const profiledUnderdecks = ['Jiráskův most', 'Štefánikův most'].flatMap((name) => {
@@ -1268,6 +1271,8 @@ export class Bridges {
       if (negrelli) p = Array.from(negrelliAxis(it.id, p));
       const rokytka = it.rail && rokytkaRails.has(it.id);
       if (rokytka) p = Array.from(rokytkaAxis(it.id, p));
+      const onGround = seifertova && it.id === SEIFERTOVA_CYCLEWAY;
+      if (onGround) p = seifertovaAxis(p);
       // Skutečná výška desky z DMP: osa se prodlouží o nájezdy na opěrách.
       const high = highDeck(it.id, p, it.w / 2, terrain);
       if (high) { p = high.p; highDecks.set(it.id, high); if (high.noPoles) this.poleFree.push(high); }
@@ -1646,12 +1651,13 @@ export class Bridges {
       if (barrandov) fitBarrandov(barrandov, heights, cum, hs);
       if (negrelli) negrelliProfile(it.id, p, heights, terrain);
       if (rokytka) rokytkaProfile(p, heights, terrain);
+      if (onGround) for (let i = 0; i < n; i++) heights[i] = terrain.heightAt(p[2 * i], p[2 * i + 1]) + 0.02;
       const roadStart = roadStarts.has(it.id), roadEnd = roadEnds.has(it.id);
       if (roadStart) heights[0] = hs[0] + 0.02;
       if (roadEnd) heights[n - 1] = hs[n - 1] + 0.02;
       // Nevytvářet samostatné krátké desky nad terénem: volný konec musí buď dosedat na břeh,
       // nebo se skutečně napojit na jinou mostovku. Nepodepřená OSM fragmentace se zahodí.
-      const floatingEnd = !negrelli && !rokytka && !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {
+      const floatingEnd = !negrelli && !rokytka && !onGround && !stefanik && !kampaNorthRoute && !isCharles && ([0, n - 1] as const).some((i, side) => {
         const x = p[i * 2], z = p[i * 2 + 1];
         const free = approachEnds[side] || (endCount.get(endKey(x, z)) === 1 && !touchesOtherDeck(it, x, z));
         // Konec trasy na mostě se společným profilem (Legií, Čechův, Hlávkův) nese sama jeho mostovka.
@@ -1751,6 +1757,8 @@ export class Bridges {
         // Kolej Rokytky začínající na zemi: půlkruhový přesah by držel jednu výšku nad klesajícím terénem.
         if (rokytka && i === 0 && seg.ha - terrain.heightAt(seg.ax, seg.az) < 0.05) seg.clipStartCap = true;
         if (rokytka && i === n - 2 && seg.hb - terrain.heightAt(seg.bx, seg.bz) < 0.05) seg.clipEndCap = true;
+        if (onGround && i === 0) seg.clipStartCap = true;
+        if (onGround && i === n - 2) seg.clipEndCap = true;
         if (bubnyStart && i === 0) seg.clipStartCap = true;
         if (highDeckClipped(it.id)) { if (i === 0) seg.clipStartCap = true; if (i === n - 2) seg.clipEndCap = true; }
         if (bubnyEnd && i === n - 2) seg.clipEndCap = true;
@@ -2061,7 +2069,7 @@ export class Bridges {
               }
             }
           }
-          if (!it.rail) {
+          if (!it.rail && !onGround) {
             // zábradlí / kamenný parapet; kromě Karlova mostu až po položení všech desek (níže)
             if (isCharles) {
               const off = hw - 0.25;
@@ -2417,6 +2425,16 @@ export class Bridges {
       for (const g of [...rokytkaStone.piers, ...rokytkaStone.parapets]) tinted(g, ROKYTKA_CONCRETE);
       pierGeo.push(...rokytkaStone.piers);
       stoneGeo.push(...rokytkaStone.parapets);
+    }
+    if (seifertova) {
+      const bundle = [...world.bridgeRails.filter(r => seifertovaRails.has(r.id)).map(r => ({ id: r.id, p: curveBridgeRail(r).p })), ...seifertovaTracks];
+      const { body, bed } = seifertovaMasonry(terrain, this.walls, bundle);
+      const level = SEIFERTOVA_LEVEL - terrain.waterLevelAsl;
+      for (const floor of seifertovaFloors(terrain, bundle)) this.addSeg({ ...floor, ha: level, hb: level, hw: 0, id: SEIFERTOVA_ANCHOR });
+      // Moderní stavba: hladká šeď bez detailu (#1805).
+      pierGeo.push(tinted(body, new THREE.Color('#a9a7a2')));
+      // Horní líc je štěrkové lože jako v kolejišti.
+      pierGeo.push(tinted(bed, new THREE.Color('#635e57')));
     }
     // parapety a zábradlí jen na vnějších hranách mostovky složené ze souběžných cest (směry, chodníky, cyklopruhy)
     const near = (x: number, z: number) => this.segsAt(x, z);

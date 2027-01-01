@@ -32,15 +32,18 @@ try {
       await page.waitForSelector('.title-ready #start-btn', { timeout: 180000 });
       await checkRenderer(page);
       const name = out + '/' + lang + '-' + width;
-      assert.equal(await page.innerText('.title-alpha strong'), lang === 'cs' ? 'Raná alfa' : 'Early alpha');
-      assert.equal(await page.getAttribute('footer a', 'href'), repo);
-      assert.equal(await page.getAttribute('.title-site-link', 'href'), 'https://czech-lajfff.rhiz3k.dev/');
-      assert.equal(await page.getAttribute('.title-report', 'href'), repo + '/issues/new?template=1-chyba.yml');
       assert.ok(await page.locator('#start-btn').evaluate(b => {
         const r = b.getBoundingClientRect();
         return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       }));
       await page.screenshot({ path: name + '-title.png' });
+      await page.locator('[aria-controls="title-more-actions"]').click();
+      const links = page.locator(width <= 640 ? '#title-more-actions' : 'footer');
+      const release = links.locator(width <= 640 ? 'span.title-mobile-meta' : '.title-footer-meta');
+      assert.ok((await release.innerText()).startsWith(lang === 'cs' ? 'Raná alfa' : 'Early alpha'));
+      await links.locator(`a[href="${repo}"]`).waitFor();
+      await links.locator('a[href="https://czech-lajfff.rhiz3k.dev/"]').waitFor();
+      assert.equal(await page.getAttribute('.title-report', 'href'), repo + '/issues/new?template=1-chyba.yml');
       await page.click('#title-privacy');
       const body = await page.innerText('dialog[open]');
       assert.match(body, /Open-Meteo/);
