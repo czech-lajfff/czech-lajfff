@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { collectorGLSL, contactHeight } from '../../src/transit/tramWireHeight';
 import { Collision } from '../../src/world/Collision';
-import { CREST_IDS, HIGH_DECK_IDS, ROAD_DECK_IDS, groundCover, LINE_IDS, LINE_PIERS, crestAxis, highDeck, highDeckMouthAt } from '../../src/world/highDecks';
+import { CREST_IDS, HIGH_DECK_IDS, RAIL_DECK_IDS, ROAD_DECK_IDS, groundCover, LINE_IDS, LINE_PIERS, crestAxis, highDeck, highDeckMouthAt } from '../../src/world/highDecks';
 import { TROLLEY, armHeight, wireLift, wireStations } from '../../src/transit/trolleyWires';
 import { Polyline } from '../../src/core/util';
 import { rokytkaTracks } from '../../src/world/rokytkaViaduct';
@@ -44,7 +44,8 @@ describe('mosty ve skutečné výšce', () => {
       for (const value of pair[1].split(',')) expect(value).toMatch(/^-?\d+\.\d+$/);
   });
 
-  for (const id of HIGH_DECK_IDS) {
+  // železniční mosty u Nuselských schodů mají vlastní test (nuselskeSchody.test.ts)
+  for (const id of HIGH_DECK_IDS.filter((deck) => !RAIL_DECK_IDS.includes(deck))) {
     // Šířka z dat; deska je u lávek o 0,3 m na každé straně širší a parapet vede 25 cm od hrany.
     const item = items.find((b) => b.id === id)!, hw = item.w / 2, rail = hw + .05;
     // Dlaždice 500 m pod mostem a jeho nájezdy.

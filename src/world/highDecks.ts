@@ -77,6 +77,19 @@ const SITES: Record<number, Site> = {
   764380276: { start: { via: [[2150.3, 4385.2]], grade: .005 }, end: { via: [], grade: 0 } },
   764380275: { start: { via: [], grade: 0 }, end: { via: [[2277.2, 4472.0]], grade: .012 } },
   42612410: { start: { via: [[2297.1, 4470.1]], grade: .007 }, end: { via: [[2175.1, 4376.9]], grade: .005 } },
+  // Nuselské schody, dvě železniční koleje nad Bělehradskou: vyhlazený výškopis stáhl desky až o 2,5 m.
+  // Desky jsou vodorovné, nájezdy po kolejích klesají k náspu (na jihu po sklonu DMR, až 1,5 %). Terén ulice a náspu
+  // srovnává fitBridgeApproaches ve startTerrain.ts.
+  25172641: {
+    start: { via: [[1105, 2186], [1104, 2195], [1103, 2205], [1100, 2215], [1098, 2224], [1095, 2234], [1088, 2253], [1084, 2264], [1079, 2273], [1071, 2288]], grade: .015 },
+    end: { via: [[1106, 2140], [1106, 2133], [1105, 2124], [1104, 2116], [1102, 2109], [1101, 2102], [1099, 2093], [1096, 2083], [1093, 2075]], grade: .006 },
+    slab: .45,
+  },
+  158905790: {
+    start: { via: [[1098, 2129], [1097, 2119], [1096, 2110], [1093, 2100], [1091, 2090], [1089, 2080], [1087, 2073]], grade: .006 },
+    end: { via: [[1098, 2182], [1097, 2192], [1096, 2200], [1095, 2205], [1093, 2215], [1090, 2225], [1087, 2234], [1083, 2244]], grade: .01 },
+    slab: .45,
+  },
   // cyklostezka přes tramvajové koleje (Seifertova – Riegrovy sady), nájezdy vedou po navazujících stezkách
   279818078: {
     start: { via: [[1254.2, 195.4], [1253.2, 199.8], [1253.7, 202.3], [1249.6, 212.8]], grade: .08 },
@@ -104,6 +117,22 @@ export const groundCover = (id: number, gap: number): number =>
   ROAD_DECK_IDS.includes(id) ? Math.max(0, Math.min(.1, .2 - gap)) : 0;
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
+/** Železniční mosty ze seznamu (base.bridgeRails): nevede po nich silnice ani pěšina. */
+export const RAIL_DECK_IDS = [25172641, 158905790];
+/** Nejvyšší výška vedení tramvaje, jehož body (stožáry, převěs) vedou pod železničními deskami: těsně pod spodkem desky. */
+export function railDeckLid(points: [number, number][], deckAt: (x: number, z: number, id: number) => number | null): number {
+  let lid = Infinity;
+  // Obě desky leží u Nuselských schodů; jinde se mostovky nehledají.
+  if (!points.some(([x, z]) => Math.abs(x - 1103) < 40 && Math.abs(z - 2160) < 40)) return lid;
+  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+    const [ax, az] = points[i], [bx, bz] = points[j], n = Math.ceil(Math.hypot(bx - ax, bz - az) * 2);
+    for (let k = 0; k <= n; k++) for (const id of RAIL_DECK_IDS) {
+      const deck = deckAt(ax + (bx - ax) * k / (n || 1), az + (bz - az) * k / (n || 1), id);
+      if (deck !== null) lid = Math.min(lid, deck - highDeckSlab(id)! - .07);
+    }
+  }
+  return lid;
+}
 export const highDeckParapet = (id: number): string | undefined => SITES[id]?.parapet ?? (id in LINES ? LINE_PARAPET : undefined);
 /** Podíl dílu od bodu a k b, na kterém u ústí lávky parapet není. */
 export function highDeckMouth(id: number, ax: number, az: number, bx: number, bz: number): number {
@@ -267,6 +296,8 @@ const OKRUH = new Map<number, { before?: number[]; after?: number[] }>([
   [36580954, { after: [-1582, 1678, -1575, 1674, -1568.4, 1671.1, -1562, 1668, -1548.9, 1661.7, -1533, 1654, -1518, 1647, -1503, 1640] }],
 ]);
 export const OKRUH_IDS = [...OKRUH.keys()];
+/** Klín mezi parapetem okruhu a sjezdu na Kartouzskou, kterým by prosvítala obloha: konce obou parapetů [x, z, cesta]. */
+export const OKRUH_PARAPET_JOINT: readonly (readonly [number, number, number])[] = [[-1620.63, 1724.97, 120699288], [-1621, 1724.33, 36580954]];
 /** Sjezdy, které se od okruhu odchylují: od daného z dál určuje výšku x. */
 const OKRUH_BENDS: Record<number, { table: 'west' | 'east'; bent(z: number): boolean }> = {
   4890105: { table: 'west', bent: (z) => z > 1756 }, 36580954: { table: 'east', bent: (z) => z <= 1720 },

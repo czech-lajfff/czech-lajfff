@@ -726,7 +726,7 @@ export class StreetLamps {
   private blockedFor(key: string) {
     const { collisions, play } = this.chunks.get(key)!;
     const col = this.collision;
-    return (x: number, z: number, cx: number, cz: number, bridge = false) => {
+    return (x: number, z: number, cx: number, cz: number, bridge = false, pastRamp = false) => {
       // na mostě stojí lampa na mostovce: voda pod ní nevadí a překážky se hledají ve výšce mostovky
       if (!bridge && (col.terrain.isWater(x, z) || col.terrain.isPortalCut(x, z)
           || col.insideBuildingPassage?.(x, z))) return true;
@@ -737,11 +737,11 @@ export class StreetLamps {
       // kluziště, pouť ani vánoční trh nesmějí mít lampu uvnitř; celý rok, aby se lampy po sezóně nestěhovaly
       if (!bridge && temporarySiteAt(x, z, 0.4)) return true;
       if (!bridge && play.some(({ a, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInArea(x, z, a))) return true;
-      const id = `${x},${z},${cx},${cz},${bridge}`, cached = collisions.get(id);
+      const id = `${x},${z},${cx},${cz},${bridge},${pastRamp}`, cached = collisions.get(id);
       if (cached) return cached.hit;
       const y = (bridge ? col.groundAt(cx, cz, Infinity).y : col.terrain.heightAt(x, z)) + 1, len = Math.hypot(x - cx, z - cz);
       let hit = false;
-      if (len > 0.1) hit = col.rayDistance(cx, cz, x + (x - cx) / len * 0.5, z + (z - cz) / len * 0.5, y, true) < len + 0.45;
+      if (len > 0.1) hit = col.rayDistance(cx, cz, x + (x - cx) / len * 0.5, z + (z - cz) / len * 0.5, y, true, y, -1, pastRamp) < len + 0.45;
       hit ||= col.resolve(x, z, 0.35, y, 2, undefined, false, true).hit || !!this.tramClear?.blocked(x, z, LAMP_R - 0.08, bridge, RAIL_OVERHANG)
         // mezi kolejemi pražské lampy nestojí, viz docs/visuals/lampy-u-koleji.md
         || !!this.tramClear?.between(x, z);
@@ -772,16 +772,81 @@ export class StreetLamps {
       fit: tram ? (x, z, ox, oz, bridge) => tram.fit(x, z, ox, oz, LAMP_R, (px, pz) => !onRoad(roads, px, pz) && !tram.between(px, pz), bridge) : undefined,
     });
     const under: LampRec[] = [];
-    const standing = lamps.filter(l => {
-      if (this.hitsRailDeck(l, l.x, l.z) || this.hitsStrakonickaDeck(l, l.x, l.z)) return false;
-      if (!this.hitsDeckAbove(l, l.x, l.z) && !this.collision.bridges?.noPoleAt?.(l.x, l.z)) return true;
+    const blocked = this.blockedFor(key), around = [roads, ...this.roadsAround(key)];
+    // posun podél obruby běží až po rozmístění, rozestup proto musí ohlídat sám
+    const taken = new Set<{ x: number; z: number }>([...existing, ...lamps]);
+    const move = (from: LampRec, to: LampRec) => { taken.delete(from); taken.add(to); return [to]; };
+    const standing = lamps.flatMap(l => {
+      if (this.hitsRailDeck(l, l.x, l.z) || this.hitsStrakonickaDeck(l, l.x, l.z)) return [];
+      const above = this.hitsDeckAbove(l, l.x, l.z);
+      if (!this.collision.bridges?.noPoleAt?.(l.x, l.z)) {
+        if (!above) return [l];
+        // Zvednutá deska dřív ležela u země a stožár se jí vyhnul podél obruby; udělá to i teď.
+        const moved = this.collision.bridges?.underRaisedDeck?.(l.x, l.z) ? this.alongCurb(l, blocked, around, taken) : null;
+        if (moved) return move(l, moved);
+      } else {
+        const moved = this.besideNarrowDeck(l, above, blocked, around, taken);
+        if (moved) return move(l, moved);
+      }
       under.push(l);
-      return false;
+      return [];
     });
     this.underDeck.set(key, under);
     // Sloup pod mostovkou nestojí, ale ulice pod mostem nesmí potmět: jeho světlo na zemi zůstane.
     this.addMapLights('deck:' + key, under.map(l => ({ y: this.collision.groundAt(l.x, l.z, this.collision.standAt(l.x, l.z) + 0.5).y, light: lightOf(l) })));
     return standing;
+  }
+
+  /**
+   * Lampa v půdorysu úzké lávky: pod dost vysokou deskou zůstane, na zemi v místě rampy nebo pod nízkou deskou se
+   * posune těsně vedle. Lampy na samotné lávce (`bridge`) a místa bez volného boku lampu nedostanou.
+   */
+  private besideNarrowDeck(lamp: LampRec, above: boolean, blocked: NonNullable<Parameters<typeof layoutLampsSteps>[2]>['blocked'],
+    around: readonly RoadRec[][], taken: ReadonlySet<{ x: number; z: number }>): LampRec | null {
+    if (lamp.bridge) return null;
+    const bridges = this.collision.bridges, deck = bridges.deckAt(lamp.x, lamp.z);
+    if (!above && deck !== null && deck > this.footHeight(lamp).y + DECK_STEP) return lamp;
+    for (const [x, z] of bridges.besideDeck?.(lamp.x, lamp.z) ?? []) {
+      const moved = { ...lamp, x, z };
+      if (this.spaced(moved, lamp, taken) && this.freeSpot(moved, blocked, around)) return moved;
+    }
+    return null;
+  }
+
+  /** Posunutá lampa drží rozestup od ostatních, i od těch posunutých před ní. */
+  private spaced(moved: LampRec, from: LampRec, taken: ReadonlySet<{ x: number; z: number }>): boolean {
+    for (const o of taken) if (o !== from && Math.hypot(o.x - moved.x, o.z - moved.z) < 10) return false;
+    return true;
+  }
+
+  /** Nejbližší volné místo podél obruby (kolmo na vyložení ramene). */
+  private alongCurb(lamp: LampRec, blocked: NonNullable<Parameters<typeof layoutLampsSteps>[2]>['blocked'],
+    around: readonly RoadRec[][], taken: ReadonlySet<{ x: number; z: number }>): LampRec | null {
+    const ux = Math.cos(lamp.yaw), uz = -Math.sin(lamp.yaw);
+    for (let d = 2; d <= 20; d += 2) for (const s of [d, -d]) {
+      const moved = { ...lamp, x: Math.round((lamp.x + ux * s) * 10) / 10, z: Math.round((lamp.z + uz * s) * 10) / 10 };
+      if (this.spaced(moved, lamp, taken) && this.freeSpot(moved, blocked, around)) return moved;
+    }
+    return null;
+  }
+
+  /** Smí stožár stát na náhradním místě? */
+  private freeSpot(lamp: LampRec, blocked: NonNullable<Parameters<typeof layoutLampsSteps>[2]>['blocked'],
+    around: readonly RoadRec[][]): boolean {
+    const { x, z } = lamp;
+    return !this.collision.bridges.noPoleAt?.(x, z) && !blocked?.(x, z, x, z) && !around.some(roads => onRoad(roads, x, z))
+      && !this.hitsRoad(lamp, x, z) && !this.hitsDeckAbove(lamp, x, z) && !this.hitsRailDeck(lamp, x, z)
+      && !this.hitsStrakonickaDeck(lamp, x, z) && !this.headInDeck(lamp);
+  }
+
+  /** Rameno a svítidlo (až 1,83 m od stožáru) by od přesunuté paty zasáhly do nízké desky vedle. */
+  private headInDeck(lamp: LampRec): boolean {
+    const bridges = this.collision.bridges, base = this.footHeight(lamp).y;
+    const top = base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16), dx = Math.sin(lamp.yaw), dz = Math.cos(lamp.yaw);
+    return [0.6, 1.2, 1.83].some((distance) => {
+      const x = lamp.x + dx * distance, z = lamp.z + dz * distance, deck = bridges.deckAt(x, z);
+      return deck !== null && deck > base + DECK_STEP && (bridges.railSoffitAt?.(x, z) ?? deck - DECK_DEPTH) <= top;
+    });
   }
 
   private hitsRoad(lamp: LampRec, x: number, z: number, groundLane = false): boolean {

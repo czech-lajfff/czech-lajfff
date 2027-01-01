@@ -58,7 +58,7 @@ import { buildJanackovoStairs } from './janackovoStairs';
 import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
-import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, highDeck, highDeckClipped, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, type HighDeck } from './highDecks';
+import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, OKRUH_IDS, highDeck, highDeckClipped, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, OKRUH_PARAPET_JOINT, type HighDeck } from './highDecks';
 import { prepareJiraskuv } from './jiraskuvBridge';
 import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
 import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
@@ -685,6 +685,17 @@ export class Bridges {
   /** Oddělené od zdí, ze kterých se hledají pilíře v řece. */
   readonly deckGuards: Seg[] = [];
   private readonly poleFree: HighDeck[] = [];
+  /** Zvednuté silniční desky (výška z DMP). */
+  private readonly raised: Pick<HighDeck, 'p' | 'hw'>[] = [];
+  /** Leží bod pod některou zvednutou deskou? */
+  underRaisedDeck(x: number, z: number): boolean {
+    return this.raised.some(({ p, hw }) => p.some((_, k) => {
+      if (k < 2 || k % 2) return false;
+      const ax = p[k - 2], az = p[k - 1], dx = p[k] - ax, dz = p[k + 1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - ax - dx * t, z - az - dz * t) < hw;
+    }));
+  }
   /** Leží bod na lávce, kam sloup nepatří? */
   noPoleAt(x: number, z: number): boolean {
     return this.poleFree.some(({ p, hw }) => p.some((_, k) => {
@@ -693,6 +704,19 @@ export class Bridges {
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + .6;
     }));
+  }
+  /** Místa vedle úzké lávky nejblíž bodu, na obou stranách; nejdřív ta, na kterou bod leží. */
+  besideDeck(x: number, z: number): [number, number][] {
+    let best: { d: number; px: number; pz: number; nx: number; nz: number; off: number } | undefined;
+    for (const { p, hw } of this.poleFree) for (let k = 2; k < p.length; k += 2) {
+      const ax = p[k - 2], az = p[k - 1], dx = p[k] - ax, dz = p[k + 1] - az, length = Math.hypot(dx, dz);
+      if (length < 1e-3) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (length * length)));
+      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+      const side = (x - px) * dz - (z - pz) * dx < 0 ? -1 : 1;
+      if (d < hw + .6 && (!best || d < best.d)) best = { d, px, pz, nx: side * dz / length, nz: -side * dx / length, off: hw + .9 };
+    }
+    return best ? [1, -1].map((k) => [best.px + best.nx * best.off * k, best.pz + best.nz * best.off * k]) : [];
   }
   /** Vykreslené plné parapety. Z nich generátor počítá pevné zábrany (solidParapets.ts). */
   readonly solidParapetSpans: SolidParapetSpan[] = [];
@@ -733,7 +757,8 @@ export class Bridges {
   /** schodiště z Karlova mostu na Kampu: ramena, podesty a nástup (testy) */
   readonly kampaStairs: StairRun[] = [];
   /** stěny pro kolizi (pilíře na souši, schodiště na Kampu), přidá Collision */
-  readonly walls: { ax: number; az: number; bx: number; bz: number; base: number; top: number }[] = [];
+  /** `ramp` = opěra pod nájezdem zvednuté desky. */
+  readonly walls: { ax: number; az: number; bx: number; bz: number; base: number; top: number; ramp?: boolean }[] = [];
   /** Plné hmoty pod mosty (násep), do kterých se nedá ani přemístit. */
   readonly solids: { p: number[]; bottom: number; top: number }[] = [];
   /** konec parapetu a roh nástupu ke Kampě; kolize klínu zůstává v closeKampaWedge */
@@ -1293,7 +1318,7 @@ export class Bridges {
       if (nove) p = seifertovaAxis(p);
       // Skutečná výška desky z DMP: osa se prodlouží o nájezdy na opěrách.
       const high = highDeck(it.id, p, it.w / 2, terrain);
-      if (high) { p = high.p; highDecks.set(it.id, high); if (high.noPoles) this.poleFree.push(high); }
+      if (high) { p = high.p; highDecks.set(it.id, high); (high.noPoles ? this.poleFree : this.raised).push(high); }
       p = crestAxis(it.id, p);
       let n = p.length / 2;
       if (n < 2) continue;
@@ -1658,6 +1683,7 @@ export class Bridges {
       applyCrest(it.id, cum, heights, terrain.waterLevelAsl);
       applyJoint(it.id, p, cum, heights, terrain.waterLevelAsl);
       applyLine(it.id, p, heights, hs, terrain.waterLevelAsl);
+      if (OKRUH_IDS.includes(it.id)) this.raised.push({ p, hw: it.w / 2 });
       const fill = okruhFill(it.id, p, heights);
       if (fill.length) fills.push([it.id, { p, hw: it.w / 2, approaches: [fill], stairs: [] }]);
       const bubny = bubnyRails.has(it.id);
@@ -2383,8 +2409,8 @@ export class Bridges {
           // Bok i čelo zastaví až po líc desky; kde je na dosah kroku, dá se na nájezd vejít ze svahu.
           const wall = Math.min(piece.ha, piece.hb) - .25;
           if (wall - base < .55) continue;
-          for (const o of [-half, half]) this.walls.push({ ax: piece.ax + nx * o, az: piece.az + nz * o, bx: piece.bx + nx * o, bz: piece.bz + nz * o, base, top: wall });
-          if (k === 0) this.walls.push({ ax: piece.ax - nx * half, az: piece.az - nz * half, bx: piece.ax + nx * half, bz: piece.az + nz * half, base, top: wall });
+          for (const o of [-half, half]) this.walls.push({ ax: piece.ax + nx * o, az: piece.az + nz * o, bx: piece.bx + nx * o, bz: piece.bz + nz * o, base, top: wall, ramp: true });
+          if (k === 0) this.walls.push({ ax: piece.ax - nx * half, az: piece.az - nz * half, bx: piece.ax + nx * half, bz: piece.az + nz * half, base, top: wall, ramp: true });
         }
         for (const run of runs) {
           if (!run.length) continue;
@@ -2430,8 +2456,11 @@ export class Bridges {
         // Rampa má v kolizích i v kresbě jednu spojitou šikmou plochu, schody stupně.
         this.addSeg({ ...stair, depth: .28, floorAt: stair.ramp ? rectDeckFloor(stair) : stairFloor(stair, .3, .17) });
         if (!stair.ramp) for (const step of stairTreads(stair, .3, .17)) {
-          const ground = Math.min(terrain.heightAt(step.ax, step.az), terrain.heightAt(step.bx, step.bz));
-          pierGeo.push(gradedSlab(step, Math.max(.3, Math.max(step.ha, step.hb) - ground + .3)));
+          // Zem napříč schody bývá ve svahu: pata zdi musí pod terén na obou bocích, jinak mezi zuby prosvítá.
+          const { ux: sx, uz: sz } = deckFrame(step.ax, step.az, step.bx, step.bz);
+          const ground = Math.min(...[-stair.hw, 0, stair.hw].flatMap((o) => [terrain.heightAt(step.ax + sz * o, step.az - sx * o),
+            terrain.heightAt(step.bx + sz * o, step.bz - sx * o)]));
+          pierGeo.push(gradedSlab(step, Math.max(.3, Math.max(step.ha, step.hb) - ground + .6)));
         }
         const { ux, uz } = deckFrame(stair.ax, stair.az, stair.bx, stair.bz);
         // Podesta vyplní klín mezi hranou desky a šikmým prvním stupněm.
@@ -2762,7 +2791,15 @@ export class Bridges {
           : sideWall(s, off, 1.0, 0.08, 0, wallOverlap);
         railGeo.push(wall);
         solidParapets.push({ span: s, offset: off, height: 1, halfWidth: 0.04 });
+        // Sjezd na Kartouzskou: pravidlo srázu drží auta až od 2 m, zábradlí je ale nakreslené už od paty.
+        if (roadId === 36580954) this.deckGuards.push(...dropGuards(s, off, side, terrain));
       }
+    }
+    const joint = OKRUH_PARAPET_JOINT.map(([x, z, id]) => [x, z, this.deckAt(x, z, undefined, id)] as const);
+    if (joint.every(([, , y]) => y !== null)) {
+      const [[ax, az, ha], [bx, bz, hb]] = joint as readonly (readonly [number, number, number])[];
+      railGeo.push(sideWall({ ax, az, bx, bz, ha, hb, hw: 0 }, 0, 1.0, 0.08, 0, .06));
+      this.deckGuards.push({ ax, az, bx, bz, base: ha, endBase: hb, top: ha + 1, topB: hb + 1, deckGuard: true, id: -1 });
     }
     const rampHeight = 1.1, rampHalfWidth = 0.25;
     const ramps = hlavkuvEdges.map(({ seg, from, to, offset, side }) => ({
@@ -5989,6 +6026,21 @@ export function joinedParapet(seg: DeckSeg, from: number, to: number, off: numbe
   const [ax, az] = from === 0 ? shift(seg.joinPrevUx, seg.joinPrevUz) : shift();
   const [bx, bz] = to === 1 ? shift(seg.joinNextUx, seg.joinNextUz) : shift();
   return { ...s, ax: s.ax + ax, az: s.az + az, bx: s.bx + bx, bz: s.bz + bz };
+}
+
+/** Kolize zábradlí jen tam, kde je za hranou desky pád přes 30 cm (po půlmetrových dílech). */
+function dropGuards(s: DeckSeg, off: number, side: 1 | -1, terrain: { heightAt(x: number, z: number): number }) {
+  const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz), out = off + side * .6;
+  const lerp = (p: number, q: number, t: number) => p + (q - p) * t;
+  const n = Math.max(1, Math.ceil(Math.hypot(s.bx - s.ax, s.bz - s.az) / .5));
+  return Array.from({ length: n }, (_, k) => k).filter((k) => {
+    const t = (k + .5) / n;
+    return lerp(s.ha, s.hb, t) - terrain.heightAt(lerp(s.ax, s.bx, t) + uz * out, lerp(s.az, s.bz, t) - ux * out) > .3;
+  }).map((k) => {
+    const a = k / n, b = (k + 1) / n, ha = lerp(s.ha, s.hb, a), hb = lerp(s.ha, s.hb, b);
+    return { ax: lerp(s.ax, s.bx, a) + uz * off, az: lerp(s.az, s.bz, a) - ux * off, bx: lerp(s.ax, s.bx, b) + uz * off, bz: lerp(s.az, s.bz, b) - ux * off,
+      base: ha, endBase: hb, top: ha + 1, topB: hb + 1, deckGuard: true as const, id: -1 };
+  });
 }
 
 /** Parapet používá na obou koncích hotové rohy obou líců. */

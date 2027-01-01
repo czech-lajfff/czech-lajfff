@@ -173,7 +173,8 @@ const MAJOR = new Set(['trunk', 'primary', 'trunk_link', 'primary_link']);
 
 export interface LayoutOptions {
   /** true, pokud bod (x, z) koliduje s budovou nebo je ve vodě; (cx, cz) je bod na ose silnice, `bridge` = stojí na mostovce */
-  blocked?: (x: number, z: number, cx: number, cz: number, bridge?: boolean) => boolean;
+  /** `pastRamp`: paprsek smí projít opěrou zvednutého nájezdu, ostatní překážky platí dál */
+  blocked?: (x: number, z: number, cx: number, cz: number, bridge?: boolean, pastRamp?: boolean) => boolean;
   /** leží bod na mostovce? */
   deck?: (x: number, z: number) => boolean;
   /** Průnik stožáru do vozovky v jiném patře nebo v napojení mostu. */
@@ -366,7 +367,8 @@ export function* layoutLampsSteps(roads: RoadRec[], areas: AreaRec[], opts: Layo
                 return Math.abs(DRIVEN.test(q.t) ? d - bridgeWalker(q.w).walk : d) < WALK_CLEAR;
               })) continue;
             }
-            if (blocked(x, z, cx, cz, deck)) continue;
+            // Stožár smí stát vně opěry zvednutého nájezdu, i když ji paprsek od osy protne.
+            if (blocked(x, z, cx, cz, deck) && (over || blocked(x, z, cx, cz, deck, true))) continue;
             if (inLane(r, x, z)) { crossed = true; break; } // blíž k ose by stála ve vlastní vozovce
             if (strict && carriageways(dm(x), dm(z)).length) continue;
             const historic = inHistoricCore(x, z) && !MAJOR.has(r.t);

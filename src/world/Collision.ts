@@ -66,6 +66,8 @@ function groundResult(out: { y: number; water: boolean; bridge: boolean; level: 
 
 export interface Seg {
   ax: number; az: number; bx: number; bz: number; base: number; top: number; topB?: number; id: number; endBase?: number;
+  /** Opěra pod nájezdem zvednuté desky. */
+  ramp?: boolean;
   /** Vazba na horní mez čekajícího zaměření IPR. */
   roofBuilding?: BuildingInfo;
   /** pracovní značky `segmentsNear` a kolizí částí: místo množin, které by vznikaly každý snímek */
@@ -1431,7 +1433,7 @@ export class Collision {
    * Paprsek kamery vs. stěny (2D) — vrátí zkrácenou vzdálenost. `enough`: stačí vědět, že něco stojí blíž; první
    * takový zásah se vrátí hned (nemusí být nejbližší), zbytek dráhy se neprochází.
    */
-  rayDistance(x0: number, z0: number, x1: number, z1: number, y: number, fixedOnly = false, y1 = y, enough = -1): number {
+  rayDistance(x0: number, z0: number, x1: number, z1: number, y: number, fixedOnly = false, y1 = y, enough = -1, pastRamp = false): number {
     const dx = x1 - x0, dz = z1 - z0;
     const len = Math.hypot(dx, dz);
     if (len < 0.01) return len;
@@ -1439,7 +1441,7 @@ export class Collision {
     const scan = (cx: number, cz: number) => {
       for (const s of this.grid.get(cz * this.nx + cx) ?? []) {
         // Parapet brání pohybu, ale nemění vějíř světla ani výhled kamery.
-        if (s.deckGuard || (fixedOnly && s.temporary)) continue;
+        if (s.deckGuard || (fixedOnly && s.temporary) || (pastRamp && s.ramp)) continue;
         const ex = s.bx - s.ax, ez = s.bz - s.az;
         const den = dx * ez - dz * ex;
         if (Math.abs(den) < 1e-6) continue;

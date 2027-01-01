@@ -81,8 +81,24 @@ export function walkCorners(r: RoadRec, sg: 1 | -1, u0: number, u1: number, junc
         ...(enter && { beyond: [Math.min(start, start + enter * dir), Math.max(start, start + enter * dir)] as const }) });
     }
   }
-  return out;
+  const beside = (BESIDE[r.id] ?? []).flatMap(others);
+  if (!beside.length) return out;
+  const length = cum[n - 1], near = (x: number, z: number) => beside.some((q) => inside(q.p, q.w / 2, x, z));
+  // Rohy u uzlů zůstávají (kvůli `beyond` a přesným průsečíkům), jen ořezávají i proti sousedům. Za nimi úsek přes celou
+  // silnici: `trimmedWalk` bere v každém místě první, který ho pokrývá, takže platí jen mimo rohy.
+  return [...out.map((c) => ({ ...c, driven: (x: number, z: number) => c.driven(x, z) || near(x, z) })),
+    { from: 0, to: length, breaks: Array.from({ length: Math.ceil(length / STEP) + 1 }, (_, k) => Math.min(length, k * STEP)), driven: near }];
 }
+
+/**
+ * Vidlice, kde chodník leží ve vozovce silnice, se kterou nemá společný uzel (Pod Krejcárkem u cyklomostu: navazující
+ * úsek opačného směru je hned vedle). Takový chodník se po celé délce uřízne podél vozovek vyjmenovaných cest.
+ */
+const BESIDE: Readonly<Record<number, readonly number[]>> = {
+  1216459363: [1235259288, 566826592],
+  1235259288: [1216459363, 4882863],
+  4882863: [1235259288],
+};
 
 /** co z příčného řezu [u0, u1] zbývá mimo vozovku; null = nic */
 export function clipWalk(u0: number, u1: number, driven: (u: number) => boolean): { u0: number; u1: number } | null {

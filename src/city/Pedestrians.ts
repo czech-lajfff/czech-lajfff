@@ -162,6 +162,8 @@ const STEP_UP = 0.15;
 const STEP_DOWN = 0.35;
 /** o kolik smí být při úhybu nové místo výš nebo níž (m) */
 const EDGE_STEP = 0.5;
+/** jak daleko od konce odvozeného chodníku se hledá zeď nebo sráz a po jakých krocích (m) */
+const END_CHECK = 3, END_STEP = 0.5;
 /** jak blízko hráče chodec u hrany ještě projde (m) a po jak dlouhém stání se otočí (s) */
 const PASS_GAP = 0.5;
 const STUCK_TURN = 2;
@@ -846,7 +848,8 @@ export class Pedestrians {
       if (!cuts.length) { cut.push(p); continue; }
       for (const run of cutPolyline(p.pts, p.cum, cuts, minLen)) cut.push(mkPath(run, src, p.bridge, false, p.side));
     }
-    out = cut;
+    // konce se hlídají až po všech řezech: za zdí nebo nad srázem může skončit kterýkoli zbylý úsek
+    out = cut.flatMap((p) => p.side && !p.bridge ? this.trimEnds(p, minLen) : [p]);
     src.paths = out.filter((p) => p.len >= minLen);
     this.built.add(src);
     for (const p of src.paths) {
@@ -1064,6 +1067,28 @@ export class Pedestrians {
   private inBank(id: number, x: number, z: number): boolean {
     const street = this.ctx.terrain.streetTop?.(id, x, z);
     return street !== undefined && this.ctx.terrain.heightAt(x, z) - street > BANK_HEIGHT;
+  }
+
+  /**
+   * Konec odvozeného chodníku za zdí nebo pod srázem: chodec se o ně zarazí a na konci trasy nemá kam couvnout, takže tam
+   * zůstane stát. Trasa se o takový kraj zkrátí.
+   */
+  private trimEnds(p: PedPath, minLen: number): PedPath[] {
+    const col = this.ctx.collision;
+    // od konce dovnitř po krocích, dokud 3 m za posledním špatným krokem není další; vrací, o kolik trasu zkrátit
+    const bad = (end: number, dir: number): number => {
+      let a = this.sample(p, end), ay = this.groundY(p, a.x, a.z), cut = 0;
+      for (let d = END_STEP; d <= Math.min(cut + END_CHECK, p.len); d += END_STEP) {
+        const b = this.sample(p, end + dir * d), by = this.groundY(p, b.x, b.z), y = Math.min(ay, by) + 0.6;
+        // bez zásahu vrací paprsek přesně svou délku, i zeď těsně před koncem kroku se tak počítá
+        if (Math.abs(by - ay) > EDGE_STEP || col.rayDistance(a.x, a.z, b.x, b.z, y, true, y) < Math.hypot(b.x - a.x, b.z - a.z) - 1e-6) cut = d;
+        a = b; ay = by;
+      }
+      return cut;
+    };
+    const from = bad(0, 1), to = p.len - bad(p.len, -1);
+    if (!from && to === p.len) return [p];
+    return cutPolyline(p.pts, p.cum, [[-1, from], [to, p.len + 1]], minLen).map((run) => mkPath(run, p.src, false, false, p.side));
   }
 
   /** úseky trasy uvnitř uzavřené plochy (vzorky po ≤ 1 m) */

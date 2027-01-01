@@ -21,7 +21,7 @@ import { gardenSeason } from './gardenSeason';
 import { findNutriaBankSites, type NutriaBankSite } from './nutriaSites';
 import { effectRemaining as hackEffectRemaining, motionProgress, startHackEffect, type Hackable } from './hackable';
 export { gardenSeason } from './gardenSeason';
-import { furnitureBase, plinthColor, plinthMesh, postMesh } from './furnitureBase';
+import { furnitureBase, farPlinth, legsMesh, plinthColor, plinthMesh, postMesh } from './furnitureBase';
 import { rasinLowerReach } from '../world/promenades';
 import { roadsNear, walkLift } from './walkLift';
 import { SEAT_KINDS } from './seatLogic';
@@ -325,11 +325,8 @@ export class StreetFurniture {
       bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
       bounds.minZ = Math.min(bounds.minZ, z); bounds.maxZ = Math.max(bounds.maxZ, z);
       const foot = this.placeOnSurface(t, f, k, kind);
-      const [hx, hz, h] = FURN_FOOT[kind];
-      if (h <= 0) continue;
-      const fs = footSegs(x, z, furn[i + 3], hx, hz, foot.low - 0.3, y[k] + h);
-      // přístřešek: přední strana (lokální +z, třetí úsečka) je otevřená
-      if (kind === 'shelter') fs.splice(2, 1);
+      if (FURN_FOOT[kind][2] <= 0) continue;
+      const fs = this.solidSegs(kind, x, z, furn[i + 3], foot, y[k]);
       if (kind === 'bollard') {
         const id = furnitureId(kind, x, z);
         this.deviceCollision.set(id, fs);
@@ -343,13 +340,23 @@ export class StreetFurniture {
     this.dirty = true;
   }
 
+  private solidSegs(kind: FurnKind, x: number, z: number, h: number, foot: { low: number }, y: number): Seg[] {
+    const [hx, hz, height] = FURN_FOOT[kind], segs = footSegs(x, z, h, hx, hz, foot.low - 0.3, y + height);
+    // přístřešek: přední strana (lokální +z, třetí úsečka) je otevřená
+    if (kind === 'shelter') segs.splice(2, 1);
+    return segs;
+  }
+
   private placeOnSurface(t: LoadedTile, f: TileFurn, index: number, kind: FurnKind) {
     const i = index * 4, { furn, rise, y, plinths } = f, x = furn[i], z = furn[i + 1];
     const roads = kind === 'recycling' || kind === 'waste_basket' ? roadsNear(t.data.roads, x, z) : [];
-    const foot = furnitureBase(kind, x, z, furn[i + 3], (px, pz) => this.baseAt(px, pz), (px, pz) => walkLift(roads, px, pz));
+    const reach = kind === 'shelter' ? this.baseAt(x, z) + 3 : 0;
+    const foot = furnitureBase(kind, x, z, furn[i + 3], (px, pz) => this.baseAt(px, pz), (px, pz) => walkLift(roads, px, pz),
+      // nad deskou a nad vyříznutým terénem nábřeží platí stejná zem jako pro ostatní kusy (koruna), jinde nakreslená ulice v bodě
+      (px, pz) => onMalovankaSlab(px, pz) || this.ctx.collision.sunkenCrown?.(px, pz) ? this.baseAt(px, pz) : this.ctx.collision.drawnStreetAt(px, pz, reach));
     rise[index] = foot.y - this.baseAt(x, z);
     y[index] = foot.y + this.seatLift(kind, x, z, foot.y);
-    if (foot.plinth) plinths.set(index, kind === 'waste_basket' ? postMesh(foot.plinth) : plinthMesh(foot.plinth, plinthColor(t.data.areas, roads, x, z), foot.hidden));
+    if (foot.plinth) plinths.set(index, kind === 'waste_basket' ? postMesh(foot.plinth) : kind === 'shelter' ? legsMesh(foot.plinth) : plinthMesh(foot.plinth, plinthColor(t.data.areas, roads, x, z), foot.hidden));
     else plinths.delete(index);
     return foot;
   }
@@ -372,27 +379,35 @@ export class StreetFurniture {
     for (const [key, job] of this.pavingQueue) {
       const tile = this.ctx.world.tiles.get(key), f = this.tiles.get(`furn:${key}`);
       if (!tile || !f) { this.pavingQueue.delete(key); continue; }
-      const { furn, solids } = f, adjusted: Seg[] = [];
+      const { furn } = f, adjusted: Seg[] = [];
       const { cursor, rect } = job;
       const deadline = performance.now() + 1;
       let i = cursor;
       for (; i < furn.length && (i === cursor || performance.now() < deadline); i += 4) {
         const index = i / 4, x = furn[i], z = furn[i + 1], kind = FURN[furn[i + 2]];
         if (!kind || !rasinLowerReach(x, z, PAVING_REACH) || x < rect.minX || x > rect.maxX || z < rect.minZ || z > rect.maxZ) continue;
-        const oldY = f.y[index], oldPlinth = f.plinths.get(index);
-        const foot = this.placeOnSurface(tile, f, index, kind);
-        const solid = solids.find(s => s.index === index);
-        const base = foot.low - 0.3, top = f.y[index] + FURN_FOOT[kind][2];
-        if (solid && (solid.segs[0].base !== base || solid.segs[0].top !== top)) {
-          for (const seg of solid.segs) { seg.base = base; seg.top = top; }
-          adjusted.push(...solid.segs);
-        }
-        if (oldY !== f.y[index] || oldPlinth !== f.plinths.get(index)) this.dirty = true;
+        this.reseat(tile, f, index, kind, adjusted);
       }
       if (adjusted.length) this.ctx.collision.refreshSegHeights(adjusted);
       if (i < furn.length) job.cursor = i; else this.pavingQueue.delete(key);
       return;
     }
+  }
+
+  /** Znovu usadí kus i s patkou a výškou kolize; upravené úsečky přidá do `adjusted`. */
+  private reseat(tile: LoadedTile, f: TileFurn, index: number, kind: FurnKind, adjusted: Seg[]): void {
+    const oldY = f.y[index], oldPlinth = f.plinths.get(index);
+    const foot = this.placeOnSurface(tile, f, index, kind);
+    const solid = f.solids.find(s => s.index === index);
+    if (solid) {
+      const segs = this.solidSegs(kind, f.furn[index * 4], f.furn[index * 4 + 1], f.furn[index * 4 + 3], foot, f.y[index]);
+      const { base, top } = segs[0];
+      if (solid.segs[0].base !== base || solid.segs[0].top !== top) {
+        for (const seg of solid.segs) { seg.base = base; seg.top = top; }
+        adjusted.push(...solid.segs);
+      }
+    }
+    if (oldY !== f.y[index] || oldPlinth !== f.plinths.get(index)) this.dirty = true;
   }
 
   /** povrch pod mobiliářem: terén, u okruhu na Malovance deska nad ním */
@@ -409,12 +424,16 @@ export class StreetFurniture {
   private restand(key: string): void {
     const f = this.tiles.get(`furn:${key}`);
     if (!f) return;
+    const tile = this.ctx.world.tiles?.get(key), adjusted: Seg[] = [];
     for (let i = 0, k = 0; i < f.furn.length; i += 4, k++) {
       const x = f.furn[i], z = f.furn[i + 1], kind = FURN[f.furn[i + 2]];
       if (!kind) continue;
+      // přístřešek závisí na zemi pod celým půdorysem, ne jen ve středu
+      if (kind === 'shelter' && tile) { this.reseat(tile, f, k, kind, adjusted); continue; }
       const y = this.baseAt(x, z) + f.rise[k];
       f.y[k] = y + this.seatLift(kind, x, z, y);
     }
+    if (adjusted.length) this.ctx.collision.refreshSegHeights(adjusted);
     this.dirty = true;
   }
 
@@ -563,7 +582,7 @@ export class StreetFurniture {
           : base;
         add(moving, a[i], f.y[i >> 2], a[i + 1], a[i + 3]);
         const plinth = f.plinths.get(i >> 2);
-        if (plinth) { add(plinth, a[i], f.y[i >> 2], a[i + 1], a[i + 3]); plinthsDrawn++; }
+        if (plinth) { add(d2 < fullModelRadius(k) ** 2 ? plinth : farPlinth(plinth), a[i], f.y[i >> 2], a[i + 1], a[i + 3]); plinthsDrawn++; }
       }
     }
     const furnDrawn = pickM.length - plinthsDrawn;

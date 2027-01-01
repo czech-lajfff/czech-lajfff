@@ -1,4 +1,6 @@
+import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Collision } from '../../src/world/Collision';
 import { okruhMastTop } from '../../src/world/highDecks';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { builtSolidParapets } from '../lib/solid-parapets';
@@ -27,6 +29,45 @@ describe('most okruhu nad Plzeňskou', () => {
       const floor = (z: number) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z) ?? -1e9);
       for (let z = 1657; z < 1664; z += 0.5) expect(Math.abs(floor(z + 0.5) - floor(z)), `${x}, ${z}`).toBeLessThan(0.1);
     }
+  });
+
+  it('parapet u odbočení na Kartouzskou nemá štěrbinu', () => {
+    const { bridges } = world;
+    bridges.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    // paprsky kolmo na parapet od východu ve třetinách jeho výšky
+    for (let z = 1723.6; z < 1725.6; z += 0.05) for (const up of [0.5, 0.85]) {
+      const y = bridges.deckAt(-1620.7, z, undefined, 120699288)! + up;
+      ray.set(new THREE.Vector3(-1618, y, z), new THREE.Vector3(-1, 0, 0));
+      const hit = ray.intersectObject(bridges.group, true)[0];
+      expect(hit?.point.x, `z ${z.toFixed(2)}`).toBeLessThan(-1620.3);
+      expect(hit!.point.x, `z ${z.toFixed(2)}`).toBeGreaterThan(-1621.4);
+    }
+  });
+
+  it('zábradlí u paty sjezdu na Kartouzskou zastaví auto od pádu 30 cm, ústí a sjezd zůstávají volné', () => {
+    const { bridges, terrain } = world;
+    const collision = new Collision(terrain, bridges, [], [], []);
+    const floor = (x: number, z: number) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, undefined, 36580954) ?? -1e9);
+    const hit = (x: number, z: number, y: number) => collision.resolve(x, z, .9, y + .2, 1.5).hit;
+    // osa sjezdu od paty vzhůru; zábradlí stojí 3,25 m na obě strany
+    const axis = [[-1503, 1640], [-1518, 1647], [-1533, 1654], [-1549, 1662]];
+    let checked = 0;
+    for (let i = 1; i < axis.length; i++) {
+      const [ax, az] = axis[i - 1], [bx, bz] = axis[i], l = Math.hypot(bx - ax, bz - az), nx = (bz - az) / l, nz = -(bx - ax) / l;
+      for (let t = 0; t < 1; t += .05) {
+        const x = ax + (bx - ax) * t, z = az + (bz - az) * t, h = floor(x, z);
+        for (const o of [-1.8, 0, 1.8]) expect(hit(x + nx * o, z + nz * o, h), `pruh ${x.toFixed(1)} ${o}`).toBe(false);
+        for (const side of [1, -1]) {
+          const px = x + nx * side * 3.25, pz = z + nz * side * 3.25;
+          if (h - terrain.heightAt(x + nx * side * 3.85, z + nz * side * 3.85) < .35) continue;
+          checked++;
+          expect(hit(px, pz, h), `sjezd ${x.toFixed(1)} strana ${side}`).toBe(true);
+          if (h - terrain.heightAt(px, pz) < 1.4) expect(hit(px, pz, terrain.heightAt(px, pz)), `ze země ${x.toFixed(1)} strana ${side}`).toBe(true);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(60);
   });
 
   it('uzel mimo mřížku se nepřelije do sousedního řádku', () => {
