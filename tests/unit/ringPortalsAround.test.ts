@@ -253,7 +253,8 @@ it('sjezd vedle Mrázovky má v zářezu rovnou podlahu po celé šířce a zeď
   const outer = Math.min(...wall.map(([x]) => x)), inner = Math.max(...wall.map(([x]) => x));
   expect(outer).toBeCloseTo(bx - r, 1);
   expect(side(inner, bz)).toBeGreaterThan(tube.halfWidth - 0.3);
-  expect(side(inner, bz)).toBeLessThan(tube.halfWidth);
+  // v rozšíření pro sjezd zeď přes vozovku nesahá
+  expect(side(inner, bz)).toBeLessThan(tube.halfWidth + tube.flares[0]!.width);
   for (const x of new Set(wall.map(([x]) => x))) expect(Math.max(...wall.filter((w) => w[0] === x).map(([, y]) => y))).toBeGreaterThanOrEqual(height(x, bz));
 });
 

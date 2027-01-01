@@ -4,6 +4,7 @@ import type { GameCtx } from '../core/ctx';
 import type { VehicleManager } from '../vehicles/Vehicles';
 import type { Waypoint } from '../activities/Activities';
 import { Region } from '../world/Region';
+import { inOwnFrame } from './ownFrame';
 import { RB_BUILD_MS } from '../core/workBudget';
 import { loadLate } from '../core/loadLate';
 import type { RegionBuildings } from '../world/RegionBuildings';
@@ -58,10 +59,12 @@ export class AirportSystem {
     airportPartSteps: typeof import('./airportGeometry').airportPartSteps;
   } | null = null;
 
-  constructor(private ctx: GameCtx, private vehicles: VehicleManager, private dataUrl: string, private cityTerrain: TerrainData, cityBuildings: Buildings, private interiors: Interiors, private setWaypoint: (w: Waypoint | null) => void, getBalloonWeather: () => BalloonWeather, regionTexturePx?: number) {
+  constructor(private ctx: GameCtx, private vehicles: VehicleManager, private dataUrl: string, private cityTerrain: TerrainData, cityBuildings: Buildings, private interiors: Interiors, private setWaypoint: (w: Waypoint | null) => void, getBalloonWeather: () => BalloonWeather, regionTexturePx?: number, preallocTexture?: () => void) {
     const waterLevelAsl = cityTerrain.waterLevelAsl;
     this.farMat = regionFarMaterial(cityBuildings.night);
     this.region = new Region(ctx.terrain, dataUrl, async () => {
+      // až před stavbou okolí a mimo snímek, ve kterém si hráč o okolí řekl (nástup do letadla, cesta v zatmavení)
+      if (preallocTexture) await inOwnFrame(preallocTexture);
       if (this.graphics) return;
       const { Airport, airportPartSteps, RegionBuildings } =
         await loadLate(() => import('./regionGraphics'));

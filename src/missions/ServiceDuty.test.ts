@@ -258,6 +258,51 @@ describe('služba na stanici', () => {
     expect(duty.phoneSection()).toContain('start:fire');
   });
 
+  it.each([
+    ['odmítnutí', () => Promise.reject(new Error('síť'))],
+    ['chybějící soubor', () => Promise.resolve(null as never)],
+  ])('po výpadku načte stanice samo i bez telefonu (%s)', async (_kind, fail) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { ctx, deps, host } = await setup();
+    const sites = vi.fn(async (): ReturnType<typeof deps.sites> => ({ version: 1, sites: [station] }));
+    sites.mockImplementationOnce(fail);
+    const duty = new ServiceDuty(ctx, { ...deps, sites });
+    duty.register(host);
+    duty.update(0.1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    duty.update(0.1);
+    expect(sites).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 120_000);
+    duty.update(0.1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    duty.update(0.1);
+    expect(sites).toHaveBeenCalledTimes(2);
+    expect(duty.phoneSection()).toContain('start:fire');
+    vi.useRealTimers();
+  });
+
+  it('telefon během samočinného pokusu neposílá druhý požadavek', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { ctx, deps, host } = await setup();
+    let finish = (_: Awaited<ReturnType<typeof deps.sites>>) => {};
+    const sites = vi.fn((): ReturnType<typeof deps.sites> => new Promise(resolve => { finish = resolve; }));
+    sites.mockImplementationOnce(() => Promise.reject(new Error('síť')));
+    const duty = new ServiceDuty(ctx, { ...deps, sites });
+    duty.register(host);
+    duty.update(0.1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    vi.setSystemTime(Date.now() + 120_000);
+    duty.update(0.1);
+    duty.phoneSection();
+    duty.update(0.1);
+    expect(sites).toHaveBeenCalledTimes(2);
+    finish({ version: 1, sites: [station] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(duty.phoneSection()).toContain('start:fire');
+    expect(sites).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('zrušený výjezd službu ukončí, vlastní úkol ne; mzda se zastaví, i když vůz ještě nejde vrátit', async () => {
     const { duty, host, run, earn } = await setup();
     duty.start(station);

@@ -1,7 +1,7 @@
 import { letnaGuard } from './letnaGuard';
 import * as THREE from 'three';
 import { RING_PORTALS, RING_RAMP_CUTS } from './ringPortals';
-import { LETNA_COVER, type Bore, type BorePoint } from './tunnels';
+import { flareWidth, LETNA_COVER, type Bore, type BorePoint } from './tunnels';
 import { applyLampLight } from '../world/lampLight';
 import { withNightVariant } from '../world/nightVariant';
 import { patchGround } from '../world/ultra/groundPatch';
@@ -72,6 +72,7 @@ export interface TunnelMeshBore extends Pick<Bore, 'id' | 'halfWidth' | 'axis'> 
   /** délka zářezu před ústím, o kterou je osa na každém konci delší */
   leads?: readonly [number, number];
   trims?: readonly [number, number];
+  flares?: Bore['flares'];
   /** příčný sklon podlahy na začátku zářezu, viz `Bore.lift` */
   lift?: (along: number, side: number) => number;
 }
@@ -127,7 +128,14 @@ export function tunnelMesh(
       // příčně sklopená podlaha zářezu potřebuje jemnější dělení
       leads = bore.leads ?? [0, 0],
       twist = [0, 1].flatMap((end) => Array.from({ length: Math.floor(leads[end] / 4) }, (_, i) => end ? totalLength - 4 * i - 4 : 4 * i + 4)),
-      a = axisWithStations(bore.axis, [faceStartStation, faceEndStation, ...twist]);
+      flared = [0, 1].flatMap((end) => {
+        const f = bore.flares?.[end];
+        return f ? [-1, 0, f.length].map((s) => end ? totalLength - leads[1] - s : leads[0] + s) : [];
+      }),
+      a = axisWithStations(bore.axis, [faceStartStation, faceEndStation, ...twist, ...flared]);
+    // o kolik se v rozšíření posune bod řezu ve staničení `along`, `w` metrů od osy (jen stěna, římsa a ramena klenby)
+    const widen = (along: number, w: number) => Math.abs(w) < h - 1.7 ? 0 : Math.sign(w) * (
+      flareWidth(bore.flares?.[0], along - leads[0], w) + flareWidth(bore.flares?.[1], totalLength - along - leads[1], -w));
     const jointAt = (along: number) => metroLining || !terrainHeight ? 0 : JOINT_LIFT * [along, totalLength - along]
       .reduce((most, d, end) => leads[end] ? Math.max(most, 1 - d / Math.min(JOINT_LENGTH, leads[end])) : most, 0);
     const lift = (along: number, side: number) => (bore.lift?.(along, side) ?? 0) + jointAt(along);
@@ -157,10 +165,11 @@ export function tunnelMesh(
         const dx = right.x - left.x,
           dz = right.z - left.z,
           len = Math.hypot(dx, dz);
-        for (const [w, dy] of [
+        for (const [base, dy] of [
           [l, y],
           [r, v],
         ]) {
+          const w = base + widen(pathStation[i], base);
           pos.push(p.x + (w * dz) / len, p.y + dy + lift(pathStation[i], w), p.z - (w * dx) / len);
           col.push(c.r, c.g, c.b);
           // čtvrtá složka: hloubka za čelem portálu, řídí denní světlo u ústí a mlhu
@@ -245,7 +254,10 @@ export function tunnelMesh(
         const base = pos.length / 3;
         // Korunu u volného konce stáhneme k vozovce, aby nevystupovala jejím spojem.
         const open = OPEN_SIDES.find((o) => o.tube === bore.id && o.end === end && o.side === side);
-        const trim = bore.trims?.[end] ?? 0, wall = h - 0.25 - (trim * side > 0 ? Math.abs(trim) : 0);
+        const trim = bore.trims?.[end] ?? 0, base0 = h - 0.25 - (trim * side > 0 ? Math.abs(trim) : 0);
+        // před uzlem drží zeď plné rozšíření, jinak by stála přes sjezd
+        const flare = bore.flares?.[end], inner = end ? -side : side;
+        const wallAt = (distance: number) => base0 + flareWidth(flare, Math.max(0, distance - (bore.leads?.[end] ?? 0)), inner);
         const wallFrom = open ? (bore.leads?.[end] ?? 0) + open.after : 0;
         let distance = 0, previousTaper = 0;
         for (let i = 0; i < dense.length; i++) {
@@ -254,7 +266,7 @@ export function tunnelMesh(
           const taper = open ? Math.max(0, Math.min(1, (distance - wallFrom) / 4)) : 1;
           const dx = next.x - prev.x, dz = next.z - prev.z, len = Math.hypot(dx, dz) || 1;
           const nx = dz * side / len, nz = -dx * side / len;
-          const x = p.x + nx * wall, z = p.z + nz * wall;
+          const wall = wallAt(distance), x = p.x + nx * wall, z = p.z + nz * wall;
           const bottom = p.y + lift(end ? totalLength - distance : distance, (end ? -side : side) * wall) + 0.025, minTop = bottom + 0.15 * taper;
           const top = minTop + Math.max(0, terrainHeight(x, z) - 0.035 - minTop) * taper;
           // Překryj styk opěrné zdi s DMR i na vnější hraně zlomu výřezu.
@@ -328,7 +340,7 @@ export function tunnelMesh(
         return Math.hypot(x - o.x - dx * t, z - o.z - dz * t);
       }));
       let inner = r;
-      while (inner > -r) { const [x, z] = corner(len, out * (inner - 0.05)); if (toAxis(x, z) < h - 0.25) break; inner -= 0.05; }
+      while (inner > -r) { const [x, z] = corner(len, out * (inner - 0.05)); if (toAxis(x, z) < h - 0.25 + (bore.flares?.[0]?.width ?? 0)) break; inner -= 0.05; }
       const line = [...Array.from({ length: 7 }, (_, i) => corner(len * i / 6, out * r)), ...Array.from({ length: 6 }, (_, i) => corner(len, out * (r - (r - inner) * (i + 1) / 6)))];
       const base = pos.length / 3;
       line.forEach(([x, z, y], i) => {
@@ -360,13 +372,16 @@ export function tunnelMesh(
         idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
       };
       const front = end && bore.id === 28273612 ? 2 * h : h + 0.65;
+      // rozšíření v rovině čela, vlevo (záporné u) a vpravo
+      const station0 = end ? totalLength - faceEndStation : faceStartStation;
+      const wide = [-1, 1].map((u) => flareWidth(bore.flares?.[end], station0 - leads[end], u));
       const cover = terrainHeight ? roofClearance(p, dx, dz, h, terrainHeight) : Infinity;
       const buriedFace = terrainHeight && (bore.portalInsets?.[end] ?? 0) > 0;
       const full = end ? 6.5 : 5.8;
       const crown = buriedFace && Number.isFinite(cover) ? Math.min(full, Math.max(5.12, 5 + cover - 0.15)) : full;
       // Úzká vystouplá koruna: vodorovná plocha s normálou nahoru pro sněhovou pokrývku.
       const cap = pos.length / 3;
-      for (const [u, out] of [[-front, 0], [front, 0], [front, 0.23], [-front, 0.23]]) {
+      for (const [u, out] of [[-front - wide[0], 0], [front + wide[1], 0], [front + wide[1], 0.23], [-front - wide[0], 0.23]]) {
         pos.push(p.x + (u * dz - out * dx) / len, p.y + crown, p.z - (u * dx + out * dz) / len);
         col.push(0.47, 0.44, 0.40);
         surface.push(u, crown + out, 3, 0);
@@ -375,15 +390,15 @@ export function tunnelMesh(
       // užší zářez končí u širšího otvoru trouby
       const trim = bore.trims?.[end] ?? 0;
       if (trim) face(trim > 0 ? h - 0.25 - trim : -h, -0.5, trim > 0 ? h : 0.25 - h - trim, 5);
-      face(-front, -0.5, -h, crown);
-      face(h, -0.5, front, crown);
+      face(-front - wide[0], -0.5, -h - wide[0], crown);
+      face(h + wide[1], -0.5, front + wide[1], crown);
       // Nad římsou uzavři řez až k DMR v rovině čela. Výška nadloží
       // se může mezi levou a pravou stranou výrazně lišit.
       if (buriedFace) {
-        const panels = Math.ceil(2 * front / 2);
+        const span = 2 * front + wide[0] + wide[1], panels = Math.ceil(span / 2);
         const base = pos.length / 3;
         for (let j = 0; j <= panels; j++) {
-          const u = -front + 2 * front * j / panels;
+          const u = -front - wide[0] + span * j / panels;
           const x = p.x + u * dz / len, z = p.z - u * dx / len;
           const top = Math.max(p.y + crown, terrainHeight(x, z) + 0.05);
           for (const y of [p.y + crown, top]) {
@@ -418,9 +433,9 @@ export function tunnelMesh(
           idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
         }
         // Vějíř čela používá stejné body řezu jako obklad včetně hrany svítidel.
-        const lintel = pos.length / 3;
-        for (const [u, y] of [[side * h, crown], [side * h, 3.3], [side * (h - 0.55), 4.05],
-          [side * (h - 0.69), 4.12], [side * (h - 1.6), 4.7], [0, 5], [0, crown]]) {
+        const lintel = pos.length / 3, e = h + wide[side < 0 ? 0 : 1];
+        for (const [u, y] of [[side * e, crown], [side * e, 3.3], [side * (e - 0.55), 4.05],
+          [side * (e - 0.69), 4.12], [side * (e - 1.6), 4.7], [0, 5], [0, crown]]) {
           pos.push(p.x + u * dz / len, p.y + y, p.z - u * dx / len);
           col.push(0.57, 0.57 * 0.94, 0.57 * 0.87);
           surface.push(u, y, 3, 0);
@@ -579,11 +594,20 @@ export function portalCuts(bore: Bore, height: (x: number, z: number) => number,
   for (const end of [0, 1]) {
     if (end && bore.id === LETNA_COVER.id && bore.leads?.[0]) continue;
     const points = end ? [...bore.axis].reverse() : bore.axis;
-    const before = cuts.length;
     const portalWidth = !bridgeMask ? bore.halfWidth - 0.25
       : end && bore.id === 28273612 ? 2 * bore.halfWidth : bore.halfWidth + 0.65;
     const faceDistance = bore.portalInsets?.[end] ?? 0, leadLength = bore.leads?.[end] ?? 0, trim = bridgeMask ? 0 : bore.trims?.[end] ?? 0;
     const total = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.z - points[i].z), 0);
+    // rozšíření pro sjezd: samostatné pruhy vedle výřezu od uzlu k čelu, mosty se neořezávají
+    const flare = bridgeMask ? undefined : bore.flares?.[end];
+    // od metru před uzlem: silnice ležící na svahu nad sjezdem by jinak visela v otvoru
+    if (flare) for (let from = -1, to = faceDistance - leadLength - 0.4; from < to; from += 1) {
+      const a = pointOn(points, leadLength + from), b = pointOn(points, leadLength + Math.min(to, from + 1));
+      const wide = flareWidth(flare, from, flare.side);
+      // `points` vedou od ústí dovnitř, strana rozšíření tak platí i pro druhý konec
+      cuts.push([a.x, a.z, b.x, b.z, wide / 2 + 0.1, 0.02, 0.02, a.y, b.y, undefined!, 0, flare.side * (bore.halfWidth - 0.35 + wide / 2)]);
+    }
+    const before = cuts.length;
     // Rovina výřezu je v příčném sklonu tak nízko jako nejnižší okraj podlahy, jinak by povrch zůstal nad vozovkou.
     const dip = (travelled: number) => bridgeMask || travelled >= leadLength ? 0
       : Math.min(...Array.from({ length: 2 * Math.round(bore.halfWidth) + 1 }, (_, i) => bore.lift(end ? total - travelled : travelled, i - Math.round(bore.halfWidth))), 0);
@@ -666,6 +690,19 @@ export function portalCuts(bore: Bore, height: (x: number, z: number) => number,
     }
   }
   return cuts;
+}
+
+function pointOn(axis: readonly BorePoint[], distance: number): BorePoint {
+  let station = 0;
+  for (let i = 1; i < axis.length; i++) {
+    const a = axis[i - 1], b = axis[i], length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (station + length >= distance || i === axis.length - 1) {
+      const t = Math.max(0, Math.min(1, (distance - station) / (length || 1)));
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t };
+    }
+    station += length;
+  }
+  return axis[0];
 }
 
 /**

@@ -68,7 +68,7 @@ export function panelRail({ ax, az, ha, bx, bz, hb }: RailPiece): THREE.BufferGe
 }
 
 /** Mostovka přes všechny zlomy osy: v každém vrcholu jeden společný řez, bez klínů mezi úseky. */
-export function deckRibbon(p: ArrayLike<number>, heights: ArrayLike<number>, hw: number, thick: number): THREE.BufferGeometry {
+export function deckRibbon(p: ArrayLike<number>, heights: ArrayLike<number>, hw: number, thick: number | ArrayLike<number>): THREE.BufferGeometry {
   const n = heights.length, pos: number[] = [], idx: number[] = [];
   const rows = Array.from({ length: n }, (_, i) => {
     const dir = (a: number, b: number) => { const dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
@@ -76,7 +76,8 @@ export function deckRibbon(p: ArrayLike<number>, heights: ArrayLike<number>, hw:
     // společná normála, prodloužená podle zalomení (nejvýš o polovinu)
     const k = 1 / Math.max(0.67, (1 + u[0] * v[0] + u[1] * v[1]) / 2), nx = (u[1] + v[1]) / 2 * k * hw, nz = -(u[0] + v[0]) / 2 * k * hw;
     const x = p[i * 2], z = p[i * 2 + 1], y = heights[i];
-    return [[x + nx, y, z + nz], [x - nx, y, z - nz], [x - nx, y - thick, z - nz], [x + nx, y - thick, z + nz]];
+    const d = typeof thick === 'number' ? thick : thick[i];
+    return [[x + nx, y, z + nz], [x - nx, y, z - nz], [x - nx, y - d, z - nz], [x + nx, y - d, z + nz]];
   });
   const face = (a: number[], b: number[], c: number[], d: number[]) => { const i = pos.length / 3; pos.push(...a, ...b, ...c, ...d); idx.push(i, i + 2, i + 1, i, i + 3, i + 2); };
   for (let i = 1; i < n; i++) for (let k = 0; k < 4; k++) face(rows[i - 1][k], rows[i][k], rows[i][(k + 1) % 4], rows[i - 1][(k + 1) % 4]);

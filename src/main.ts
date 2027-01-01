@@ -153,12 +153,13 @@ retryBtn.onclick = () => retryStart();
 /** poslední chyba startu, dokud nabízíme nový pokus */
 let failure: { error: unknown; network: boolean } | undefined;
 function retryStart(): void {
-  if (!failure) { reloadPage(); return; }
+  // reloadPage neodmítá (chybu vrací jako false) a tlačítko zůstává pro další pokus, proto jen void.
+  if (!failure) { void reloadPage(); return; }
   const { error } = failure;
   const plan = retryPlan(error, !!gameRef, navigator.onLine !== false);
   if (plan === 'wait') { setP(0, () => t('ui.load.offline', { phase: startErrorText(error) })); return; }
   failure = undefined;
-  if (plan === 'reload') { reloadPage(); return; }
+  if (plan === 'reload') { void reloadPage(); return; }
   mapFailure = undefined;
   retryBtn.classList.add('hidden');
   void boot();

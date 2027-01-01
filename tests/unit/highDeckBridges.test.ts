@@ -51,7 +51,7 @@ describe('mosty ve skutečné výšce', () => {
     it(`${id}: z desky ani nájezdů se nedá spadnout, jediný otvor je ústí schodů`, { timeout: 120_000 }, async () => {
       const { bridges, terrain } = await built;
       const high = highDeck(id, item.p, hw, terrain)!;
-      const stair = high.stair;
+      const stairs = high.stairs;
       const player = walker(new Collision(terrain, bridges, [], [], []));
       const fall = (x: number, z: number, y: number, yaw: number) => {
         player.spawn(x, z, yaw, y);
@@ -72,8 +72,7 @@ describe('mosty ve skutečné výšce', () => {
           open++;
           // Nekrytý kus parapetu leží mezi zábradlími schodů a schody pod ním drží zem.
           const at = `${x.toFixed(2)}, ${z.toFixed(2)}`;
-          expect(stair, at).toBeDefined();
-          expect(distance(x, z, stair!.ax, stair!.az, stair!.bx, stair!.bz), at).toBeLessThanOrEqual(1.25);
+          expect(Math.min(...stairs.map((s) => distance(x, z, s.ax, s.az, s.bx, s.bz))), at).toBeLessThanOrEqual(1.25);
           expect(bridges.deckAt(x, z), at).not.toBeNull();
         }
         for (let d = .5; d < length; d += 1) for (const side of [-1, 1]) for (const skew of [0, .9, -.9]) {
@@ -81,7 +80,9 @@ describe('mosty ve skutečné výšce', () => {
           worst = Math.max(worst, fall(x, z, bridges.deckAt(x, z)!, Math.atan2(uz * side, -ux * side) + skew));
         }
       }
-      if (stair) { expect(open).toBeGreaterThan(10); expect(open).toBeLessThan(30); }
+      // Lomené schody mají víc ramen téhož nástupu, ústí je jen jedno.
+      const mouths = new Set(stairs.map((s) => s.id)).size;
+      if (mouths) { expect(open).toBeGreaterThan(10 * mouths); expect(open).toBeLessThan(30 * mouths); }
       // Nejvýš sejití ze schodu nebo z konce nájezdu, žádný pád z desky.
       expect(worst).toBeLessThan(1);
     });
@@ -290,7 +291,7 @@ describe('mosty ve skutečné výšce', () => {
   });
 
   it('dlouhý most: stojí na pilířích a mezi pásy na mostě nevedou zdi', async () => {
-    const { bridges, terrain } = await built;
+    const { bridges } = await built;
     const piers = bridges.supportAudit.filter((p) => p.bridge === 'Most nad Strakonickou');
     expect(piers.map((p) => p.x)).toEqual(LINE_PIERS.map((p) => p.x));
     for (const pier of piers) expect(pier.top - pier.bottom).toBeGreaterThan(3);

@@ -2,7 +2,7 @@
 // z kolmé zdi dělá svah a silnice před ústím po něm stoupala až o 9 m (Malovanka 85,4 → 94,2 m na 20 m). Vozovka proto
 // vede v zářezu už od místa, kde je ještě ve skutečné výšce; tam převezme i příčný sklon silnice a do ústí se srovná. Terén mimo zářez, ulice a cesty nad tunelem se nemění.
 import { onMalovankaPlate } from './malovankaPlates';
-import { setPortalLead } from './tunnels';
+import { setPortalLead, type BoreFlare } from './tunnels';
 import type { RoadGraph } from './RoadGraph';
 import type { TerrainData } from '../data/types';
 
@@ -18,6 +18,8 @@ export interface RingPortal {
   cover?: number;
   /** o kolik je zářez užší vlevo (kladné) nebo vpravo (záporné) při pohledu dovnitř, aby se vedle vešla rampa (m) */
   trim?: number;
+  /** rozšíření ústí na straně, kde se do trouby vlévá sjezd */
+  flare?: BoreFlare;
 }
 
 export const RING_PORTALS: readonly RingPortal[] = [
@@ -28,7 +30,9 @@ export const RING_PORTALS: readonly RingPortal[] = [
   { tube: 4700781, end: 1, x: -1674, z: 1621, dx: -0.52, dz: -0.85, lead: 12, from: 25.7, y: 25.5 },
   { tube: 8111350, end: 0, x: -1655.4, z: 1620, dx: -0.52, dz: -0.86, lead: 12, from: 25.8, y: 25.6 },
   // Mrázovka, severní ústí: silnice sem vede po mostě, konec mostovky viz `ringDeckY`
-  { tube: 792303863, end: 0, x: -1661.2, z: 1818.8, dx: -0.23, dz: 0.97, lead: 12, from: 18.64, y: 17.68, cover: 0.12 },
+  { tube: 792303863, end: 0, x: -1661.2, z: 1818.8, dx: -0.23, dz: 0.97, lead: 12, from: 18.64, y: 17.68, cover: 0.12,
+    // sjezd 51209632 (vlastní krátký tunel OSM 792303864, v grafu chybí) se do trouby vlévá zprava asi 6 m vedle osy
+    flare: { side: -1, width: 3.5, length: 19 } },
   { tube: 863265332, end: 1, x: -1640.2, z: 1822.4, dx: -0.14, dz: 0.99, lead: 12, from: 16.06, y: 15.1, cover: 0.12 },
   // Radlická
   { tube: 792303863, end: 1, x: -1096.1, z: 2864.8, dx: -0.16, dz: -0.99, lead: 36, from: 15.86, y: 13.05, trim: 0.8 },
@@ -58,7 +62,7 @@ export function ringDeckY(way: number, x: number, z: number, y: number): number 
 export const ringDeckEnd = (way: number): 0 | 1 | undefined => DECK_TUBES.has(way) ? (way === 4700780 ? 0 : 1) : undefined;
 
 /** Svah DMR nad posledními metry sjezdu vedle ústí: výřez [ax, az, bx, bz, r, přesahy, výška vozovky a, b]. */
-export const RING_RAMP_CUTS: readonly number[][] = [[-1667, 1806, -1667, 1817, 3.6, 0, 0, 18.7, 17.9]];
+export const RING_RAMP_CUTS: readonly number[][] = [[-1667, 1806, -1667, 1817, 3.6, 0, 0, 18.65, 17.72]];
 /** Vjezd 386304552 z ulice pod mosty k technickému zázemí tunelu: v mřížce 10 m by vedl po svahu mezi rampami, končí proto u paty zdi. */
 const RING_DRIVEWAY = { id: 386304552, tx: -4, tz: 3, length: 3 };
 interface RingRoad { id: number; p: ArrayLike<number>; bridge?: 1; plate?: 1 }

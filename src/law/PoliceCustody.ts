@@ -16,6 +16,7 @@ import type { CellPlace } from './CellPastimes';
 import { escortRoute } from './escortRoute';
 import { safeStorage } from '../settings/device';
 import { readCustodyLedger, writeCustodyLedger } from '../save/custodyLedger';
+import { retryDelay } from '../world/tileRetry';
 import {
   apologyAccepted, courtVerdict, createCustodyCase, decideCustodyCase, expireCustodyState, isClean, postalFine, shortenTerm, mergeCustodyStates, nearestPoliceSite,
   EMPTY_CUSTODY_STATE, markCommunityServiceDone, readCustodyState, type CaseDecision, type CaseStage, type CustodyCase, type CustodyState, type StreetFightReport,
@@ -66,7 +67,11 @@ function routePoint(route: Route, progress: number): { x: number; z: number; hea
 export class PoliceCustody {
   private state: CustodyState = { v: 1, revision: 0, recordUntil: null, active: null, communityServiceDue: false };
   private sites: (ServiceSite & { kind: 'police' })[] | null = null;
-  private sitesLoading: Promise<(ServiceSite & { kind: 'police' })[]> | null = null;
+  private sitesLoading: Promise<(ServiceSite & { kind: 'police' })[] | null> | null = null;
+  /** Po výpadku se seznam stanic stáhne znovu; načtený záznam, který čeká na stanici, se do té doby neruší. */
+  private sitesFails = 0;
+  private sitesRetryAt = 0;
+  private awaitingStation: CustodyCase | null = null;
   private transport: ServiceCar | null = null;
   /** relace bez ukládání drží záznam jen v paměti */
   private detached = false;
@@ -216,6 +221,13 @@ export class PoliceCustody {
       return;
     }
 
+    if (this.sitesFails && !this.sitesLoading && now >= this.sitesRetryAt) {
+      const waiting = this.awaitingStation;
+      this.awaitingStation = null;
+      if (waiting && this.state.active?.id === waiting.id) void this.restoreAtStation(waiting);
+      else void this.policeSites();
+    }
+
     const active = this.state.active;
     if (active?.stage === 'street' && !this.ctx.hud.dialogOpen) this.showStreetOutcome();
     if (active?.stage === 'decision' && (this.isStreetHearing || this.interiors.current?.type === 'police-station') && !this.ctx.hud.dialogOpen) this.showDecision();
@@ -239,25 +251,33 @@ export class PoliceCustody {
     return true;
   }
 
-  private async policeSites(): Promise<(ServiceSite & { kind: 'police' })[]> {
+  /** `null` = stažení selhalo; prázdný seznam = data jsou, ale stanice v nich není. */
+  private async policeSites(): Promise<(ServiceSite & { kind: 'police' })[] | null> {
     if (this.sites) return this.sites;
     if (!this.sitesLoading) {
-      this.sitesLoading = this.loadServices().then(data =>
-        (data?.sites ?? []).filter((site): site is ServiceSite & { kind: 'police' } =>
+      this.sitesLoading = this.loadServices().then(data => {
+        // null = soubor nepřišel (404 nebo náhradní HTML), ne seznam bez stanic.
+        if (!data) throw new Error('Seznam služeben chybí');
+        return data.sites.filter((site): site is ServiceSite & { kind: 'police' } =>
           site.kind === 'police' && Array.isArray(site.door) && site.door.length >= 2 &&
           Number.isFinite(site.door[0]) && Number.isFinite(site.door[1]) &&
-          !!site.drive && Number.isFinite(site.drive.x) && Number.isFinite(site.drive.z)),
-      ).catch(() => []).then(sites => {
+          !!site.drive && Number.isFinite(site.drive.x) && Number.isFinite(site.drive.z));
+      }).then(sites => {
         this.sites = sites;
+        this.sitesFails = 0;
         return sites;
-      });
+      }, error => {
+        console.warn('Seznam služeben se nenačetl, zkusím to znovu.', error);
+        this.sitesRetryAt = Date.now() + retryDelay(++this.sitesFails);
+        return null;
+      }).finally(() => { this.sitesLoading = null; });
     }
     return this.sitesLoading;
   }
 
   private async dispatch(incident: CustodyCase, start: { x: number; z: number }): Promise<void> {
     try {
-      const sites = await this.policeSites();
+      const sites = await this.policeSites() ?? [];
       if (this.state.active?.id !== incident.id) return;
       const site = nearestPoliceSite(sites, start);
       if (!site) { this.cancelUnavailableStation(incident.id); return; }
@@ -373,6 +393,14 @@ export class PoliceCustody {
 
   private async restoreAtStation(active: CustodyCase): Promise<void> {
     const sites = await this.policeSites();
+    if (!sites) {
+      // Výpadek sítě nesmí uložený případ smazat; zkusí se to znovu z update().
+      if (this.state.active?.id === active.id) {
+        if (this.sitesFails === 1) this.ctx.hud.notify(t('ui.lateLoadFailed'), 'bad');
+        this.awaitingStation = active;
+      }
+      return;
+    }
     const site = sites.find(candidate => candidate.id === active.stationId) ?? nearestPoliceSite(sites, this.ctx.cityPos);
     if (this.state.active?.id !== active.id) return;
     if (!site) { this.cancelUnavailableStation(active.id); return; }

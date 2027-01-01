@@ -495,7 +495,6 @@ async function measureRun(browser, index, profile, baseUrl) {
       };
     }).filter((entry) => entry.startMs != null && entry.startMs >= -50).sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
 
-    const scopeOf = (predicate) => resources.filter(predicate);
     const summarize = (list) => ({
       requests: list.length,
       files: new Set(list.map((r) => r.path)).size,

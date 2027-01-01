@@ -1,6 +1,7 @@
 import { RB_BUILD_MS } from '../core/workBudget';
 import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../render/releaseBatch';
 import type { TerrainData } from '../data/types';
 import type { RBGeo } from './regionBuildingGeometry';
 import type { RBFar, RBWorkerMsg, RBWorkerReq } from './regionBuildingsWorker';
@@ -281,6 +282,8 @@ export class RegionBuildings {
       t.far[r.lod - 1] = iid;
       if (++b.ri >= ids.length) {
         this.far.push(bm);
+        // uvolní se, až ji karta opravdu dostane (onUpload); do té doby zůstává
+        releaseAfterUpload(bm);
         this.group.add(bm);
         b.cur = null;
         b.ri = 0;
@@ -381,5 +384,7 @@ function farGeometry(f: RBFar, r: FarRange): THREE.BufferGeometry {
   // indexy ve workeru jsou lokální pro geometrii dlaždice
   g.setIndex(new THREE.BufferAttribute(f.index.subarray(r.i, r.i + r.n), 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(r.sphere[0], r.sphere[1], r.sphere[2]), r.sphere[3]);
+  // kvádr z koule: dávka musí znát oba obaly dřív, než se po nahrání uvolní vrcholy, a nikdo ho nezkouší přesněji
+  g.boundingBox = g.boundingSphere.getBoundingBox(new THREE.Box3());
   return g;
 }

@@ -33,6 +33,10 @@ const DECK_STARTS: readonly DeckStart[] = [
   [1180016653, 1, -854.60, -775.80, 47.10], [1426448844, -1, -830.00, -777.40, 46.90],
   // Most nad Strakonickou: východní pokračování obou stezek začíná na desce, pod ní je zem o 5 m níž.
   [1038337198, 1, -469.10, 4136.10, 10.28], [1038337199, 1, -468.90, 4146.40, 10.27],
+  // Lávka cyklostezky přes Seifertovu: schody vedou na její úroveň a krátké spojky v OSM nemají bridge; pod nimi je opěra.
+  [30761377, -1, 1254.20, 195.40, 24.80], [30761381, -1, 1255.60, 196.10, 24.70], [30761384, -1, 1277.80, 157.00, 24.70],
+  [905921524, 1, 1255.60, 196.10, 24.70], [905921524, -1, 1254.20, 195.40, 24.80], [905923353, 1, 1277.80, 157.00, 24.70],
+  [905923353, -1, 1276.40, 156.40, 24.80], [1352713606, 1, 1254.20, 195.40, 24.80], [1352713607, 1, 1273.80, 160.90, 24.80],
 ];
 /** Opačná výjimka: [OSM ID, směr, x, z, výška terénu]. Zkouška by tu začala na desce, kam se od země dojít nedá,
  *  a pád z ní je jen vlastnost zkoušky. Platí pro jeden směr a jen na skutečném začátku.
