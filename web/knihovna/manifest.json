@@ -1,0 +1,662 @@
+{
+  "oldTownBridge/near.glb": {
+    "bytes": 8004752,
+    "triangles": 123216,
+    "sha256": "32a9015e4c96b45259cd21a2eb3d7fdb9f5a3518670673c75fabb6d068b666b7"
+  },
+  "oldTownBridge/far.glb": {
+    "bytes": 1297688,
+    "triangles": 29970,
+    "sha256": "52ed15c43f5d6a2e43b99d24b8bd7e6307b4fc836522b64b717e8a4608178d74"
+  },
+  "sitkovWater/near.glb": {
+    "bytes": 1630944,
+    "triangles": 28750,
+    "sha256": "056e1ce4c95568d10a0b85125fb8f8d4d79cfdff71295ed1380e1c67f62a7026"
+  },
+  "sitkovWater/far.glb": {
+    "bytes": 148868,
+    "triangles": 2680,
+    "sha256": "bf13f17b66b8df282e5a8532f70e249a046d14520541c0093f7e8acc3dd69ec8"
+  },
+  "powder/near.glb": {
+    "bytes": 15823212,
+    "triangles": 294890,
+    "sha256": "d896b8d634c36a50f4b920bde25c74dee0fa8c38c057889c64f141e13fc5488d"
+  },
+  "powder/far.glb": {
+    "bytes": 2541188,
+    "triangles": 74456,
+    "sha256": "9493cfcbbb6843921f7d9d57427d3f72c5faae42b234851d620e2a6d4f3c1dc4"
+  },
+  "tynNorth/near.glb": {
+    "bytes": 10791360,
+    "triangles": 169535,
+    "sha256": "a17d03dd9882bf957b99555b13990ac53a993a2968219639760726680b2ee7ec"
+  },
+  "tynNorth/far.glb": {
+    "bytes": 2466008,
+    "triangles": 48417,
+    "sha256": "3c901cc3d0f110e47beea6e4cac1beac9d5e48267e81d2c06959391efd7ca5e3"
+  },
+  "mikulasOldTown/near.glb": {
+    "bytes": 18115332,
+    "triangles": 357809,
+    "sha256": "286bb67e0e64c4d47585271e804d122bf61b9f5ac4cedebd218ea840354a0343"
+  },
+  "mikulasOldTown/far.glb": {
+    "bytes": 3017564,
+    "triangles": 52370,
+    "sha256": "12bc6f3f90f104daf835928220e7ac785c1c55fdae3a1ba9573eba6a4cc95fda"
+  },
+  "mikulas/near.glb": {
+    "bytes": 14408964,
+    "triangles": 369296,
+    "sha256": "ac850b611f68b7748b38b731cff81e605ffa61cfb9fbc9a3c605a13b3b8f9598"
+  },
+  "mikulas/far.glb": {
+    "bytes": 4435084,
+    "triangles": 129876,
+    "sha256": "ca9109f5bf8b4efb3e3a6d0c4da161661fc9c1e05bf18de948b95872e71d8572"
+  },
+  "rudolfinum/near.glb": {
+    "bytes": 11792880,
+    "triangles": 332642,
+    "sha256": "2301dc287bd96b58acddabf9b0c359ba6e3fc4c38528987eb1fa7d32d21e2660"
+  },
+  "rudolfinum/far.glb": {
+    "bytes": 3987104,
+    "triangles": 154699,
+    "sha256": "995686ba61971a2e190aebe6cb2e18ae9fd7b6018a07cc4e5943b95eb9f4deaa"
+  },
+  "municipalHouse/near.glb": {
+    "bytes": 9401304,
+    "triangles": 283717,
+    "sha256": "a2b13386a9e867c7de39844426ebeb52d9ac5931367ad7d26d5967fb0e9d281c"
+  },
+  "municipalHouse/far.glb": {
+    "bytes": 2150624,
+    "triangles": 70917,
+    "sha256": "9b213d18a3987d1479d77b9ad74dcd167dc4935902789c6f0c885c6a9ce3c540"
+  },
+  "vysehradChurch/near.glb": {
+    "bytes": 4610632,
+    "triangles": 174340,
+    "sha256": "8d05ad63ddd2ffde7a87a89ffa9210e2c537253b85cc1ec99a1701539dda842a"
+  },
+  "vysehradChurch/far.glb": {
+    "bytes": 1175724,
+    "triangles": 34445,
+    "sha256": "556b47e357fd543d4e5dc51f6a7a51889723bdc721cba6c4c480dcba292d96b0"
+  },
+  "loreta/near.glb": {
+    "bytes": 12642256,
+    "triangles": 418268,
+    "sha256": "e56c827caa80b37438ae02e0dbe299ebe51d53876960e37bcc805d6c3cf5e02d"
+  },
+  "loreta/far.glb": {
+    "bytes": 2730060,
+    "triangles": 87160,
+    "sha256": "cee6a5fa1fd2707eb8cae02d053f286ae0ace565f7d11f94794b4c8fdf356c77"
+  },
+  "staronovaSynagogue/near.glb": {
+    "bytes": 692588,
+    "triangles": 20267,
+    "sha256": "3f2bcdcc88fe0f6bae9775ef9feb5936ac57baefbeec7bda3c44fe5e2f33289a"
+  },
+  "staronovaSynagogue/far.glb": {
+    "bytes": 240860,
+    "triangles": 6139,
+    "sha256": "2f93f4e8bc9294a3e862efc0037bc7eba498eecce3b4f935d683eb6fa4f1a2e8"
+  },
+  "belvedere/near.glb": {
+    "bytes": 14485028,
+    "triangles": 418441,
+    "sha256": "f7b17fbc2874288041b5ca6f17fd9d60f5a066ba87be9a868405f5db82fa82b5"
+  },
+  "belvedere/far.glb": {
+    "bytes": 2204596,
+    "triangles": 75999,
+    "sha256": "4b6d61ebdf9afd41889ad72138088581be3ac4c5bffcb984800dcb564de0aa5b"
+  },
+  "jubileeSynagogue/near.glb": {
+    "bytes": 5232664,
+    "triangles": 107357,
+    "sha256": "cd4df25ec99065e3a8ef10b67187b56f69c19cf885509fecb241fefb13072e30"
+  },
+  "jubileeSynagogue/far.glb": {
+    "bytes": 1348404,
+    "triangles": 38427,
+    "sha256": "9df405899507eafb9f4ee46fb2bbb99ddf72f177a78abbb27ad8252534c41816"
+  },
+  "estatesTheatre/near.glb": {
+    "bytes": 10101232,
+    "triangles": 256711,
+    "sha256": "9199f3f1a22aa53fc588f85046e74d561219b73b66a23592411095a511a57506"
+  },
+  "estatesTheatre/far.glb": {
+    "bytes": 1681280,
+    "triangles": 45771,
+    "sha256": "629d9036facf37b0f3a0a4001cbbccb1416ece5c2046e6ffd61c2e9fa67cda0d"
+  },
+  "schwarzenberg/near.glb": {
+    "bytes": 7060980,
+    "triangles": 158439,
+    "sha256": "a9988919c0bae490dd4ef869872f3d5b76970a2b383b5a930923f9a1689d7f2d"
+  },
+  "schwarzenberg/far.glb": {
+    "bytes": 1646376,
+    "triangles": 40964,
+    "sha256": "06050ae27ebadcc4d4a3e40d79b42430edb9ffd62d66233881922420a548a6ae"
+  },
+  "kinsky/near.glb": {
+    "bytes": 7088820,
+    "triangles": 195586,
+    "sha256": "c71d13a6be083704288ceeeaa15b3afb166a5adf3c02ff553451695a7df6d5d4"
+  },
+  "kinsky/far.glb": {
+    "bytes": 1868652,
+    "triangles": 55472,
+    "sha256": "b57f06336975d1ce78f076c872bd9d3ad7290da561651f6b1b23fac9299fff17"
+  },
+  "krizovnici/near.glb": {
+    "bytes": 3673036,
+    "triangles": 115606,
+    "sha256": "695c7769d90f680a09b122a770acab14880f45b5db5a4862481ab5e4c0c99cb8"
+  },
+  "krizovnici/far.glb": {
+    "bytes": 1624104,
+    "triangles": 51627,
+    "sha256": "501e314d4749d795fe7f3008dca98adb5a365d56225a8569dc3cfe5cb8a2bc61"
+  },
+  "salvator/near.glb": {
+    "bytes": 3452488,
+    "triangles": 122165,
+    "sha256": "766a3c223eac4a6563d32ce5b0448fb59e2c8531c4ce4e1daa6a203385770459"
+  },
+  "salvator/far.glb": {
+    "bytes": 1087324,
+    "triangles": 38917,
+    "sha256": "572712fa2b54ce67a0c5e0eeefc15269abdf4bd86155744e1246e0ccf46b7fab"
+  },
+  "svJakub/near.glb": {
+    "bytes": 3874156,
+    "triangles": 149319,
+    "sha256": "cf9bdab4773ecba7d19de36765885b9001a438300815a6f79071774a7d904935"
+  },
+  "svJakub/far.glb": {
+    "bytes": 2109528,
+    "triangles": 98118,
+    "sha256": "3f2bc8fe397da003c8c17266719fe79e817ac36c843992d645d6f25524794f87"
+  },
+  "svIgnac/near.glb": {
+    "bytes": 5440912,
+    "triangles": 161137,
+    "sha256": "4c02018acdb139585e738df60298d2a3c1ddcee22e2a3c1f5c73e73cf2bdb3bf"
+  },
+  "svIgnac/far.glb": {
+    "bytes": 1178360,
+    "triangles": 42517,
+    "sha256": "2e0e19346b2d4bb217e14f23e5500289d8cced7d443ec71a7db6457130cdcfdd"
+  },
+  "tomas/near.glb": {
+    "bytes": 2822408,
+    "triangles": 79633,
+    "sha256": "bc730588da6e2aae7884fcacda3812f54d21e49b1bb623884442a241cdaf4e3c"
+  },
+  "tomas/far.glb": {
+    "bytes": 1214424,
+    "triangles": 45723,
+    "sha256": "41f6c9e8742b5f2a34a5051cd2a6dffddcdb4cc867ccd56e69ee1d9c8b9bfc5c"
+  },
+  "pannaMarieSnezna/near.glb": {
+    "bytes": 1308292,
+    "triangles": 32655,
+    "sha256": "4767f1685e673df687b7ef8cbbd259004d2d49317103718cd0bce47ee67644a7"
+  },
+  "pannaMarieSnezna/far.glb": {
+    "bytes": 495728,
+    "triangles": 13460,
+    "sha256": "35dcd3ee130ed11f9ecfbada44d3230a2e8336a6edfc06b860967744dc9b2e60"
+  },
+  "brevnovMargaret/near.glb": {
+    "bytes": 3233368,
+    "triangles": 105781,
+    "sha256": "0250f8b0a0c9b58e944f838b7f87c2bf4f5db9668498caeff6a76c54219ed7e1"
+  },
+  "brevnovMargaret/far.glb": {
+    "bytes": 1532156,
+    "triangles": 43508,
+    "sha256": "45e0516cd0a4eaa588efbfe4e6abdb8961cd2c4592763e06a3983434239f222a"
+  },
+  "maiselSynagogue/near.glb": {
+    "bytes": 2734640,
+    "triangles": 93405,
+    "sha256": "ddc6b918335155713e70e9a2a0ca5459f1b297f4ecdb722f71b0d5311122ea54"
+  },
+  "maiselSynagogue/far.glb": {
+    "bytes": 839304,
+    "triangles": 22250,
+    "sha256": "82bc6dc0bef1d797c00e285cc69ed590f27c4b2f0083307b6b7653a966996c1f"
+  },
+  "stUrsula/near.glb": {
+    "bytes": 2762032,
+    "triangles": 81172,
+    "sha256": "b0af40aee5b4b081fd8642c89f816e29d8dedb95b8f42e3dd669754779be09bc"
+  },
+  "stUrsula/far.glb": {
+    "bytes": 923020,
+    "triangles": 28724,
+    "sha256": "6d53718d67c2a75a91a8af2e1f465618885dabc952a390d477829718bc70083f"
+  },
+  "wallenstein/near.glb": {
+    "bytes": 4709112,
+    "triangles": 120142,
+    "sha256": "bcb94c8bdd499118e90fb58e9c077c4661ad148410c91571e0a0d010de58dc94"
+  },
+  "wallenstein/far.glb": {
+    "bytes": 2260088,
+    "triangles": 59181,
+    "sha256": "56ea6b72bd74cf90279e74b0b76dd0ece4d77e38452dbc1017814848379494a8"
+  },
+  "fantaStation/near.glb": {
+    "bytes": 7060908,
+    "triangles": 192110,
+    "sha256": "002a7563e956b94abe774db1ecdeb02d53989f84cba24e3bbb8d199815f93f7d"
+  },
+  "fantaStation/far.glb": {
+    "bytes": 3470324,
+    "triangles": 90762,
+    "sha256": "04d231e7de19c2d9887e11ed144d175d34f5a47473b18e16a5ce0f87701aa661"
+  },
+  "pinkasSynagogue/near.glb": {
+    "bytes": 629628,
+    "triangles": 20053,
+    "sha256": "2a27ae79707cc8373ba24c17ad42596efb3da49412d1a694e45c93240f0afe89"
+  },
+  "pinkasSynagogue/far.glb": {
+    "bytes": 272296,
+    "triangles": 6951,
+    "sha256": "3d7cb4d8b9e6d66383c41da242398ac4f0a6a37529982d48f2d871e5dfee0e3d"
+  },
+  "hus/near.glb": {
+    "bytes": 5107840,
+    "triangles": 286210,
+    "sha256": "be85745b54568cb0d61d4330502450908821c37e0b75f2d0c66037141dd82642"
+  },
+  "hus/far.glb": {
+    "bytes": 1496700,
+    "triangles": 85455,
+    "sha256": "7f0528c8cb1248017cd875cc7cd83e5f49e100ec0042b94b75038550f4b9d29a"
+  },
+  "kohlFountain/near.glb": {
+    "bytes": 2581964,
+    "triangles": 148204,
+    "sha256": "059c2790cc52025af58742902c07827fb61e5a83c3179f28567e0be582bbb949"
+  },
+  "kohlFountain/far.glb": {
+    "bytes": 837668,
+    "triangles": 38911,
+    "sha256": "0bfd85e1c4c14484ba3916a473108ece517b4e7eae7833abbf393138863c0f2e"
+  },
+  "castleWell/near.glb": {
+    "bytes": 733612,
+    "triangles": 16886,
+    "sha256": "6762870f3e7f283078a4a284cd24f2fc68e53f05926625ec9a1235abe5ec3f82"
+  },
+  "castleWell/far.glb": {
+    "bytes": 48896,
+    "triangles": 1702,
+    "sha256": "b4fc257afdeff4d7b094a99c9fda331d5ce88bb44aad3d94cb8523178b473853"
+  },
+  "townHall/near.glb": {
+    "bytes": 11196556,
+    "triangles": 436072,
+    "sha256": "06e674ed3738aa200e34a3072442f31d2ec35c79f0f7cd74a75bc1d578004087"
+  },
+  "townHall/far.glb": {
+    "bytes": 3973484,
+    "triangles": 177298,
+    "sha256": "46b0f2400232e5aa2085847320af306b7896ad3e79fead6e974f3f040fafeff6"
+  },
+  "hradKatedrala/near.glb": {
+    "bytes": 22531152,
+    "triangles": 614175,
+    "sha256": "893c62259d506c35883a5f600996d3074f3bdd74f43266d2b6bec6b1258a6373"
+  },
+  "hradKatedrala/far.glb": {
+    "bytes": 3088040,
+    "triangles": 76410,
+    "sha256": "0b756c7b689bd64b105e757566ff12437bc398f43d7a389d2c3ad195abe80c95"
+  },
+  "charlesBridge/near.glb": {
+    "bytes": 1828364,
+    "triangles": 55721,
+    "sha256": "182ecb30c7d8beac65edf07d97655d72bbe04cf84f688783ce9fac0bc60717a0"
+  },
+  "charlesBridge/far.glb": {
+    "bytes": 1689344,
+    "triangles": 50871,
+    "sha256": "386dd83bed489ea6d942efbcfed9e18d54b03c77e77743d8e9a923dc1eae6bbd"
+  },
+  "newTownHall/near.glb": {
+    "bytes": 1604400,
+    "triangles": 39223,
+    "sha256": "1a40a9c5846c34c46e2665552ecd30f5e17e0a34fb1bcf320bb2cfb54717a95b"
+  },
+  "newTownHall/far.glb": {
+    "bytes": 597568,
+    "triangles": 15800,
+    "sha256": "42833fefab8362f0de71dd83eef09a3619fbae548707c0fa72c21f417ffb0900"
+  },
+  "trinityColumn/near.glb": {
+    "bytes": 90564,
+    "triangles": 1952,
+    "sha256": "662e784fbae63be2725ac3cac268a07cdccb2926edfa86078bed34a3e38e96e6"
+  },
+  "trinityColumn/far.glb": {
+    "bytes": 36224,
+    "triangles": 756,
+    "sha256": "11aaa9b76d3e8d7eb17b3391e1d65e78bc7ab8829e647258eb780c6d16254f46"
+  },
+  "czernin/near.glb": {
+    "bytes": 8196108,
+    "triangles": 189678,
+    "sha256": "77381ede43ed32f124824469b51b4e617cf9d3491ec658c51fa59c2020f401cb"
+  },
+  "czernin/far.glb": {
+    "bytes": 2891268,
+    "triangles": 79301,
+    "sha256": "253cb58996898132eb7025aa57910dba891e4f9244f1beba1e526a10e215523d"
+  },
+  "charles-1326652925/near.glb": {
+    "bytes": 754028,
+    "triangles": 42037,
+    "sha256": "e429bb2ba8feced9f439110010b4593d557cb97a8608db1d670a04b4614d516b"
+  },
+  "charles-1326652925/far.glb": {
+    "bytes": 106968,
+    "triangles": 6116,
+    "sha256": "0cef0a87726fec67719edc467d48fe8400e8d32e11846a4cc83494aa133516c4"
+  },
+  "charles-1326653642/near.glb": {
+    "bytes": 1063668,
+    "triangles": 51218,
+    "sha256": "3d86949c24ea3df10ebb9308a777fbe32121afcf8f1d65835c6feb0e6ba5f670"
+  },
+  "charles-1326653642/far.glb": {
+    "bytes": 124736,
+    "triangles": 6561,
+    "sha256": "a207228145757b7f2aa003182087939b3388905ad739638a25878d4a425dfeed"
+  },
+  "charles-1326653738/near.glb": {
+    "bytes": 898304,
+    "triangles": 54637,
+    "sha256": "2490c47e59e4cf033a8cfa46a41d7f67453a3d78df632396112566ce7acb08e9"
+  },
+  "charles-1326653738/far.glb": {
+    "bytes": 131484,
+    "triangles": 7640,
+    "sha256": "83907eb6cad58bbc26bca6e1b76072c65dfa3ceb1077aa7beeb68abb8b34c77b"
+  },
+  "charles-1326691541/near.glb": {
+    "bytes": 355520,
+    "triangles": 19247,
+    "sha256": "a326a6f21ab013e259a723313bc443d34047c36a99a66d98bda330c69d7f57ee"
+  },
+  "charles-1326691541/far.glb": {
+    "bytes": 58480,
+    "triangles": 3143,
+    "sha256": "0a87b45de75de5b06ccc1101e10b01b64bfe0cd9d0762d7af4e2e7c523a483b3"
+  },
+  "charles-1326692838/near.glb": {
+    "bytes": 1603004,
+    "triangles": 94867,
+    "sha256": "66f5cf7bfbbbebb92de006be8dd5be0e53e672f955100902b8114df9259a9b83"
+  },
+  "charles-1326692838/far.glb": {
+    "bytes": 225408,
+    "triangles": 13497,
+    "sha256": "a9cb9b50948fea14ac80cc15db1ba5e78676a095ce25d38841d9e6342eb9ea92"
+  },
+  "charles-1326694419/near.glb": {
+    "bytes": 278104,
+    "triangles": 14523,
+    "sha256": "e8556aa0daad6eaed103a91ca83e10ee240be356d04142a9b2bc55ca9900a328"
+  },
+  "charles-1326694419/far.glb": {
+    "bytes": 121944,
+    "triangles": 4952,
+    "sha256": "f420a8d6329a43f9c4b8e7082a146ca7335c81858bf1ea62fe3fceffc49ee092"
+  },
+  "charles-1326696034/near.glb": {
+    "bytes": 939036,
+    "triangles": 43869,
+    "sha256": "baa6582dc45c1d949ce1fefe58fd97c0e2179e0ba0da8de4075ce62f640cdab1"
+  },
+  "charles-1326696034/far.glb": {
+    "bytes": 91760,
+    "triangles": 4833,
+    "sha256": "606eaceab5fac63ca9c289e3dcd2863706c28e6c6bdea2157ea8f809b88b3be2"
+  },
+  "charles-1326697443/near.glb": {
+    "bytes": 620264,
+    "triangles": 29229,
+    "sha256": "ea4c93fb2d1af4e1fe3192f39dbc0f32c6d5e60806b9d18bc2a5f0ef8c044bc2"
+  },
+  "charles-1326697443/far.glb": {
+    "bytes": 82320,
+    "triangles": 4618,
+    "sha256": "20aa8039841d2491cc57118a3dbce4fc43b18a98b4620859f21d6b0f0d05f768"
+  },
+  "charles-1326698533/near.glb": {
+    "bytes": 644536,
+    "triangles": 38199,
+    "sha256": "75f642ed2383035a3e2777f2f9ff5239a7d3aa10142cf89ce4a65cac6658eb66"
+  },
+  "charles-1326698533/far.glb": {
+    "bytes": 92104,
+    "triangles": 4846,
+    "sha256": "b51a5efc9c4fda10714bf69fa21b3e6aae104e5990e370a45fdc8d92bdfa8cb0"
+  },
+  "charles-1714896921/near.glb": {
+    "bytes": 437148,
+    "triangles": 21117,
+    "sha256": "ac6999232787ae4b9aef2aa8ebdb08f0737a53c61b5ee20f66f31191b75ec7c1"
+  },
+  "charles-1714896921/far.glb": {
+    "bytes": 58704,
+    "triangles": 3149,
+    "sha256": "12afc120fec471406eee72361a2bc3bdb18b6e5065163af5a77c10229405107e"
+  },
+  "charles-1714896919/near.glb": {
+    "bytes": 1014012,
+    "triangles": 58189,
+    "sha256": "3434f3a84112015aaa983ac7347f871306ac0b1060b679874f53448b527a612b"
+  },
+  "charles-1714896919/far.glb": {
+    "bytes": 153860,
+    "triangles": 9063,
+    "sha256": "9fbebb506ca996834fca2f0a88b98b88e9a0e4b851837cc2c72605454f627e1d"
+  },
+  "charles-1714896924/near.glb": {
+    "bytes": 517160,
+    "triangles": 27188,
+    "sha256": "7c516794cbf6845030d3689db06b487aba01fa0b69b03f1515a19eae5f6f5bac"
+  },
+  "charles-1714896924/far.glb": {
+    "bytes": 82784,
+    "triangles": 4637,
+    "sha256": "60a9ec8a3219b6d467bd94fa97772fb2108f6954ff08c6190f36235cef5b72ca"
+  },
+  "charles-1326712565/near.glb": {
+    "bytes": 1465284,
+    "triangles": 91001,
+    "sha256": "5e746082abff7c55230c1daba14f1d5110a5e44b3ea046a49f84976b8a13f603"
+  },
+  "charles-1326712565/far.glb": {
+    "bytes": 222476,
+    "triangles": 13495,
+    "sha256": "d3d5848017a1b12f6111f3eee5aeb2b4cb5afe3fd47099a3253134c0caecaa13"
+  },
+  "charles-1326713041/near.glb": {
+    "bytes": 211132,
+    "triangles": 11616,
+    "sha256": "9392016ca193fe7edec3651339e265fcbd906721d31052cc2ac62a23382d969c"
+  },
+  "charles-1326713041/far.glb": {
+    "bytes": 52160,
+    "triangles": 1956,
+    "sha256": "b5202b2f51dbeb51afa61d932868a3b06e10aa531e460407c280af7308c9ccce"
+  },
+  "charles-1326714464/near.glb": {
+    "bytes": 1089564,
+    "triangles": 53599,
+    "sha256": "b88b8008738322dbe941ddba5dfbfc41c905ffdd0d88ee7465feefe9c2b1acf9"
+  },
+  "charles-1326714464/far.glb": {
+    "bytes": 140684,
+    "triangles": 7835,
+    "sha256": "a39ce2593487beee6283d0d7a5c6f63f33e52caefe92b103f97ee2bc9cfbb723"
+  },
+  "charles-1326744552/near.glb": {
+    "bytes": 1274164,
+    "triangles": 65099,
+    "sha256": "2320a2bb6c1d0fe0e2607a4a98b15b23b2c24800302883676eef8b60ab70f85e"
+  },
+  "charles-1326744552/far.glb": {
+    "bytes": 173340,
+    "triangles": 9878,
+    "sha256": "e55a02151f1e9725ab452cf4c00516b8e4684e9716121258eeb47566a4c738c2"
+  },
+  "charles-1326748501/near.glb": {
+    "bytes": 507852,
+    "triangles": 22314,
+    "sha256": "f9fe17b896c78159614e1a2c90d44182a65bc1d2cafd51d5a59e1003c6b316c6"
+  },
+  "charles-1326748501/far.glb": {
+    "bytes": 61280,
+    "triangles": 3307,
+    "sha256": "fcf278d13caf459712d7e09c9d0bb28fc2b945caf607e6c5d826ef6d47bacb8d"
+  },
+  "charles-1326750530/near.glb": {
+    "bytes": 793320,
+    "triangles": 48941,
+    "sha256": "bf2b1ef9a0dd6b8a5f532f52071a2d34f8c6f8e135ec1d3be5055059cf8d1d34"
+  },
+  "charles-1326750530/far.glb": {
+    "bytes": 128736,
+    "triangles": 7559,
+    "sha256": "3cae64416dcead6ee70a0749e71e443249634e709ffc4e7d89836f76d3ec16ae"
+  },
+  "charles-1326751694/near.glb": {
+    "bytes": 295216,
+    "triangles": 13303,
+    "sha256": "8659c4c15008c5ef1c98ca22fa9e1fa3f7009b54c8c46d2556a63c0e661374be"
+  },
+  "charles-1326751694/far.glb": {
+    "bytes": 35260,
+    "triangles": 1690,
+    "sha256": "c98a99a0c0f69e2fffa796cfafc1c9b1de601d1c46924cd3417cf66599ae25c8"
+  },
+  "charles-1326752829/near.glb": {
+    "bytes": 635288,
+    "triangles": 35634,
+    "sha256": "2048347aff35cf9632dad7a86b68865ec3bf14ce28de0b298ec1715b620e84b6"
+  },
+  "charles-1326752829/far.glb": {
+    "bytes": 111268,
+    "triangles": 5193,
+    "sha256": "2189def3023b42de7b47651fe5d3dac60eb57a3961bc3b060b8ff9719e177783"
+  },
+  "charles-1326769332/near.glb": {
+    "bytes": 608308,
+    "triangles": 31142,
+    "sha256": "306e5419d250e70814655d4f55790b2e74472df30661cbc5043a27873ac15a19"
+  },
+  "charles-1326769332/far.glb": {
+    "bytes": 66568,
+    "triangles": 2415,
+    "sha256": "025b4744bb7056d10048128927d3887506e5de98279ee3fa4b8189d2272fbd8b"
+  },
+  "charles-1326770692/near.glb": {
+    "bytes": 461036,
+    "triangles": 21682,
+    "sha256": "d3932e44b669f130d9dd0471ce03e219cb8247b63644edb9c1e06ae34944894b"
+  },
+  "charles-1326770692/far.glb": {
+    "bytes": 90052,
+    "triangles": 4693,
+    "sha256": "4ab35a4becf013e294d3b9159bff53bbfc0ff65e683671f5f9cc0e510a431c42"
+  },
+  "charles-1326772759/near.glb": {
+    "bytes": 220900,
+    "triangles": 11922,
+    "sha256": "a3b7e9724c779c1b535ed1f2aa2a27cd970bf1719042a304454f25ea681f40ee"
+  },
+  "charles-1326772759/far.glb": {
+    "bytes": 34800,
+    "triangles": 1674,
+    "sha256": "5802561458031a15880b7f78c61a309d64bfc8977cda5b3107fae02d2f288df0"
+  },
+  "charles-4799904788/near.glb": {
+    "bytes": 1258328,
+    "triangles": 77487,
+    "sha256": "039e9610b75bd0d0e1b020d2cd8ff0e7d8ae2157b6454dbbf216ab6674e73f7d"
+  },
+  "charles-4799904788/far.glb": {
+    "bytes": 192740,
+    "triangles": 11151,
+    "sha256": "fa6b46ee3dd113b15aba3dd399e7119ef83fd13012624a9c96f8065d233abb92"
+  },
+  "charles-1370412303/near.glb": {
+    "bytes": 440096,
+    "triangles": 21253,
+    "sha256": "688746e42556b26f477febd5ac54b8af4e8a325b958008d55fcd6fb06f13af5e"
+  },
+  "charles-1370412303/far.glb": {
+    "bytes": 64860,
+    "triangles": 3453,
+    "sha256": "2252cff0be46753219b725fe19a0cb91c44aa9efe50b114f1925733916cf9fbf"
+  },
+  "charles-1714896917/near.glb": {
+    "bytes": 793468,
+    "triangles": 48205,
+    "sha256": "9f817c849066cff509a158702292ebeea72a46e7ebb91b1b707b06b3ea80ebe3"
+  },
+  "charles-1714896917/far.glb": {
+    "bytes": 129956,
+    "triangles": 7778,
+    "sha256": "53522cc3ab09eb458ca434c322e015bcc3fa6c070d7cd44c20276db8b6158add"
+  },
+  "charles-1714896926/near.glb": {
+    "bytes": 661540,
+    "triangles": 41068,
+    "sha256": "d58011e04233d2222e79394cc18e7c68238d1e42ce8d5d90d3547f85f3f65f74"
+  },
+  "charles-1714896926/far.glb": {
+    "bytes": 124508,
+    "triangles": 7508,
+    "sha256": "6752454a8ea1e51ad39e568f08fb4204c516edc44d20b0aa99ff395e26b6ffd6"
+  },
+  "charles-1326780320/near.glb": {
+    "bytes": 1044756,
+    "triangles": 50662,
+    "sha256": "7c6a65804b91d060d18063b9aa8dcd0bbf84bfb1987867db8624d703557b7d3c"
+  },
+  "charles-1326780320/far.glb": {
+    "bytes": 117728,
+    "triangles": 6393,
+    "sha256": "140c4f0f21e660b5e66e829b2c77526cb0cb2e3ad33c4c0fc5dd2fce97a25f79"
+  },
+  "charles-1346673301/near.glb": {
+    "bytes": 1697396,
+    "triangles": 45549,
+    "sha256": "8b8ba2ebabd445a3b08a7293998dbd0565ad6948b648426c405cbc7b5f81bd25"
+  },
+  "charles-1346673301/far.glb": {
+    "bytes": 57804,
+    "triangles": 3216,
+    "sha256": "64986066d901f59baf628d5692f0317b49883161655382da8adab6fd436a1332"
+  }
+}

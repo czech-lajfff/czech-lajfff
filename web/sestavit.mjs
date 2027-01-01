@@ -1,4 +1,6 @@
-// Sestaví web do web/vystup/. Spuštění: `npm ci` ve web/ (jediná závislost markdown-it), potom
+import { buildModels } from './knihovna/build.mjs';
+import { gallery } from './knihovna/gallery.mjs';
+// Sestaví web do web/vystup/. Spuštění z kořene: `npm ci && npm ci --prefix web` (modely potřebují i kořenové závislosti), potom
 // node web/sestavit.mjs [nová nebo prázdná složka] [--repozitar=ano|ne]; přepínač má přednost před repozitarVerejny z nastavení.
 // Je-li ve web/dokumentace/ rozcestník cs/index.md, převede se i dokumentace. Jinou složku s dokumentací lze předat v DOKUMENTACE=…
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -34,6 +36,7 @@ s.podrobnaPlochaPrahyProcent = cislaStavu.plochaProcent;
 const cti = (f) => readFileSync(join(tady, f), 'utf8');
 const projekty = nactiPodobne(join(tady, 'data/podobne-projekty.json'));
 const verze = createHash('sha256').update(cti('web.css') + cti('web.js') + cti('verejne/grafika.css') + cti('verejne/grafika.js')).digest('hex').slice(0, 8);
+const verzeModelu = createHash("sha256").update(["gallery.css", "start.js", "viewer.js"].map(f => cti("knihovna/" + f)).join("")).digest("hex").slice(0, 8);
 
 /** Doplní {{značky}}, neznámá značka sestavení zastaví. */
 function dopln(html, jazyk) {
@@ -99,6 +102,7 @@ stranky.push({ cs: cs.koren, en: en.koren }, { cs: cs.soukromiUrl, en: en.soukro
 if (s.novinkyHotove) stranky.push(novinky({ dny, md: new MarkdownIt({ html: false }), s, texty, verze, zapis, zapisSoubor: (f, text) => writeFileSync(join(vystup, f), text) }));
 stranky.push(stav({ data: cislaStavu, s, texty, verze, zapis }));
 stranky.push(grafika({ s, texty, verze, zapis }));
+stranky.push(gallery({ s, texty, verze, verzeModelu, zapis, files: await buildModels(vystup) }));
 stranky.push(podobne({ data: projekty, s, texty, verze, zapis }));
 if (s.dokumentaceHotova) stranky.push(...(await import('./dokumentace-prevod.mjs')).dokumentace({ zdroj, koren: join(tady, '..'), s, texty: { cs, en }, verze, zapis }));
 
