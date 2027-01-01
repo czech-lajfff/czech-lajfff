@@ -87,12 +87,13 @@ try {
   let first = await active();
   assert.equal(first?.id, 'start-btn', 'hlavní nabídka: první fokus není na start-btn');
   const titleItems = await tabCycle('#loading', 'hlavní nabídka');
-  assert.equal(titleItems[0].id, 'start-btn');
+  assert.equal(titleItems[0].id, 'look-btn', 'cyklus sleduje pořadí od horního ovládání');
   ok(`hlavní nabídka: první fokus #start-btn, ${titleItems.length} prvků Tab v pořadí a uzavřená past`);
 
   // Pérák briefing je nativní modální dialog nad nabídkou.
+  await page.locator('[aria-controls="title-more-actions"]').click();
   await page.locator('#title-planned-button').click();
-  await page.locator('[data-mode="hero"]').focus();
+  await page.locator('#title-planned [data-mode="hero"]').focus();
   await page.keyboard.press('Enter');
   await waitOpen(() => document.querySelector('#hero-briefing')?.hasAttribute('open'), 'Pérák briefing se neotevřel');
   assert.equal((await active())?.act, 'close', 'Pérák briefing: první fokus není na Zavřít');
@@ -100,7 +101,7 @@ try {
   assert.deepEqual(briefingItems.map((x) => x.tag), ['A', 'A', 'BUTTON', 'BUTTON']);
   await page.keyboard.press('Escape');
   await waitOpen(() => !document.querySelector('#hero-briefing')?.hasAttribute('open'), 'Pérák briefing se nezavřel');
-  assert.equal(await page.locator('#title-modes').isVisible(), true, 'Esc zavřel i hlavní nabídku pod briefingem');
+  assert.ok(await page.locator('#title-planned').isVisible(), 'Esc zavře jen briefing a ponechá připravované režimy dostupné');
   assert.equal((await active())?.mode, 'hero', 'Esc z briefingu nevrátil fokus na kartu Péráka');
   ok(`Pérák briefing: fokus Zavřít, ${briefingItems.length} prvků Tab (odkazy i tlačítka), Esc jen briefing a zpět na kartu`);
 

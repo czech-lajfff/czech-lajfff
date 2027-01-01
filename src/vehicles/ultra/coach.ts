@@ -37,7 +37,7 @@ export interface CoachSpec {
   low: MatId; stripe?: readonly [MatId, number]; mid: MatId; high: MatId; roofMat: MatId;
   bogies?: readonly number[]; axles?: readonly (readonly [number, boolean])[];
   gear?: readonly (readonly [number, number, number, number])[];
-  pantograph?: { z: number; elbow: number; height: number }; booms?: 'up' | 'down'; pole?: number;
+  pantograph?: { z: number; elbow: number; height: number }; pole?: number;
   /** druhé patro: podlaha, spodní a horní hrana oken */ deck?: readonly [number, number, number];
   seats: MatId; frames?: readonly (readonly [MatId, number, number])[];
 }
@@ -456,12 +456,6 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
       for (const x of [-0.24, 0.24]) bar([x * 0.4, knee, z + elbow], [x * 1.6, height - 0.09, z], 0.024);
       P.box([1.0, 0.04, 0.3], [0, height - 0.075, z], MAT.STEEL, { r: 0.012, seg: fine ? 1 : 0 });
       for (const k of [-0.13, 0.13]) P.tube([[-0.86, height - 0.16, z + k], [-0.68, height - 0.02, z + k], [0.68, height - 0.02, z + k], [0.86, height - 0.16, z + k]], 0.017, MAT.UNDER, { sides, steps: fine ? 14 : 5 });
-    }
-    if (c.booms) for (const s of [-0.3, 0.3]) {
-      // základna je na střeše zadního článku (gear), stažené sběrače leží nad střechou
-      const [y, z] = c.booms === 'up' ? [5.55, -3.7] : [y0 + 0.4, -3.25];
-      P.tube([[s, y0 + 0.2, 1.6], [s, y, z]], 0.03, MAT.STEEL, { sides, steps: 1 });
-      P.box([0.06, 0.1, 0.16], [s, y + 0.03, z - 0.05], MAT.UNDER, { r: 0.02, seg: 1 });
     }
     if (c.pole) {
       P.tube([[0, y0 + 0.1, -0.62], [0, 4.2, 0.1], [0, c.pole - 0.1, 0.72]], 0.028, MAT.STEEL, { sides, steps: 6 });

@@ -24,8 +24,6 @@ try {
   await page.goto(url.href);
   console.log(await checkRenderer(page));
   await page.waitForSelector('#start-btn:not(.hidden)', { timeout: 60000 * T });
-  if (await page.locator('#title-modes').isHidden()) await page.click('[aria-controls="title-modes"]');
-  await page.click('[data-mode="real-life"]');
   await startGame(page);
   await page.waitForFunction(() => window.game?.started, null, { timeout: 30000 * T });
   await page.evaluate(() => {

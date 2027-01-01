@@ -35,6 +35,7 @@ import { pointInRing } from '../core/util';
 import { streetHeights } from '../world/streetLevels';
 import platforms from '../data/tram-platforms.json';
 import { filterParkingPlatforms, filterParkingRefuges, platformFaces, type StopZones } from '../vehicles/stopParking';
+import { SEIFERTOVA_TRAM_TUNNELS } from '../world/seifertovaViaduct';
 
 /** plochy náměstí dlaždice (bez otvorů: dvory a parky uvnitř hranice náměstí nejsou těleso trati) */
 function pavedAreas(t: TileData): ((x: number, z: number) => boolean) | undefined {
@@ -289,7 +290,7 @@ export class RoadIndex {
         : t.tx === -2 && t.tz === 2 ? t.roads.filter(r => !QUAY_STEPS.has(r.id)).map(insideKerb)
         : station ? t.roads.filter(r => !stationWalks.has(r.id)).map(prubeznaSurface)
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
-      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
+      rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.tx === 2 && t.tz === 0 ? t.rails.map(q => SEIFERTOVA_TRAM_TUNNELS.has(q.id) ? { ...q, tunnel: undefined } : q) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
       stops: t.tx === 2 && t.tz === -6 ? stops.filter(s => !trojaBridgeStop(s)) : stops,
       hiddenStops: new Set(stops.filter((s) => crossedStopLine(crossingStops.find((o) => o.edge === s.edge && o.forward === s.forward) ?? s, crossingStops))),
       arrows: stops.flatMap(st => {

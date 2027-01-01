@@ -65,7 +65,7 @@ try {
   check(await g(() => document.querySelector('#loading .credits')?.innerText.includes('Outdoor fitness sites') ?? false),
     'úvodní titulky uvádějí zdroje venkovních posiloven');
   // hlavní nabídka (#248): karty režimů, štítky stavů, kicker a přepnutí jazyka tam i zpět
-  const menuCards = await g(() => [...document.querySelectorAll('#title-modes .title-card')].map(card => ({
+  const menuCards = await g(() => [...document.querySelectorAll(':is(#title-modes, #title-planned) .title-card')].map(card => ({
     mode: card.dataset.mode,
     name: card.querySelector('.title-card-name')?.textContent?.trim(),
     detail: card.querySelector('.title-card-detail')?.textContent?.trim(),
@@ -74,9 +74,9 @@ try {
     icons: card.querySelectorAll('.title-card-icon path').length,
   })));
   const card = Object.fromEntries(menuCards.map(c => [c.mode, c]));
-  check(menuCards.length === 8 && menuCards.every(c => c.name && c.detail && c.state && c.icons === 1),
+  check(menuCards.length === 11 && menuCards.every(c => c.name && c.detail && c.state && c.icons === 1),
     `hlavní nabídka: ${menuCards.length} karet s ikonou, názvem, popisem a štítkem`);
-  check(card['real-life']?.name === 'Real life mode' && card['multiplayer']?.name === 'Multiplayer'
+  check(card['real-life']?.name === 'Real life' && card['multiplayer']?.name === 'Multiplayer'
     && card['multiplayer']?.state === 'In version 2.0' && card['mmo']?.state === 'In version 3.0'
     && card['god']?.state === 'Available' && card['simulation']?.state === 'Coming soon'
     && card['hero']?.state === 'Coming soon' && card['sports']?.state === 'Available'
@@ -86,13 +86,14 @@ try {
   check(await g(() => document.querySelector('.title-kicker')?.textContent?.trim() === 'Real life mode'
       && document.querySelector('#start-btn')?.textContent?.trim() === 'Start'),
     'hlavní nabídka: kicker Real life mode a tlačítko Start');
-  await page.locator('#lang-switch [data-lang="cs"]').click({ force: true });
-  await page.waitForFunction(() => document.querySelector('#title-modes [data-mode="multiplayer"] .title-card-state')?.textContent === 'Ve verzi 2.0');
+  await page.locator('[aria-controls="title-more-actions"]').click();
+  await page.locator('#lang-switch [data-lang="cs"]').click();
+  await page.waitForFunction(() => document.querySelector('#title-planned [data-mode="multiplayer"] .title-card-state')?.textContent === 'Ve verzi 2.0');
   check(await g(() => document.querySelector('#title-modes [data-mode="real-life"] .title-card-detail')?.textContent?.includes('skutečného času')
       && document.documentElement.lang === 'cs'),
     'hlavní nabídka: přepnutí na cs přeloží karty, štítky a dokument');
-  await page.locator('#lang-switch [data-lang="en"]').click({ force: true });
-  await page.waitForFunction(() => document.querySelector('#title-modes [data-mode="multiplayer"] .title-card-state')?.textContent === 'In version 2.0');
+  await page.locator('#lang-switch [data-lang="en"]').click();
+  await page.waitForFunction(() => document.querySelector('#title-planned [data-mode="multiplayer"] .title-card-state')?.textContent === 'In version 2.0');
   check(await g(() => document.querySelector('#title-modes [data-mode="real-life"] .title-card-detail')?.textContent?.includes('real time and weather')
       && document.documentElement.lang === 'en' && window.game.settings.language === 'en'),
     'hlavní nabídka: přepnutí zpět na en');

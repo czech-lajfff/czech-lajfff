@@ -400,8 +400,8 @@ async function boot() {
       if (latestSlot?.problem) { clearPlace?.(); location.reload(); return; }
       if (entry === 'direct' && !problem && !titleScreen
         && titleFlightAllowed(game.settings.quality, matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-        titleScreen = showTitle(game, sessionMode(location.search));
         loading.classList.add('title-direct');
+        titleScreen = showTitle(game, sessionMode(location.search));
       }
       btn.disabled = true;
       if (entry !== 'direct') releaseWeather();

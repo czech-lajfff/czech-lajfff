@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
 import { dryCars, RIDE_SEAT, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
-import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, articulatedTramLods, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
+import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, articulatedTramLods, tramForTrip, trolleybusGeometry, trolleyBoomGeometry, trolleyBoomMatrix, TROLLEY_BOOM, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
 import type { BeamSource } from '../vehicles/beams';
 import { bodyLamps, heldCone, lampBeam, type LampSpots } from './transitLamps';
 import type { LampStyle } from '../city/lampLayout';
@@ -39,7 +39,7 @@ import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/rai
 import { RAIL_OFFSET_DEFAULT } from './railOffset.mjs';
 import { stefanikApproaches } from '../world/stefanikApproaches';
 import { TramOverhead } from './tramOverhead';
-import { TROLLEY, boomRanges, boomsUp, armHeight, wireLift, wireStations } from './trolleyWires';
+import { TROLLEY, boomRanges, boomLift, boomSwing, armHeight, wireLift, wireStations } from './trolleyWires';
 import { seatSections, TRAM_SEATS, type SeatPlan } from './tramSeat';
 import { carrySign, endMatrix, JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
 import { ARTIC_FRONT_MID, ARTIC_JOINT, ARTIC_REAR_MID, ROAD_SEAT_FADE, ROAD_SEAT_REACH, fadeRoadSeat, roadSeat, roadUsesSections, seatRoad, type RoadSeat } from './roadSeat';
@@ -76,6 +76,7 @@ import { brickWall, FunicularCutWalls } from './funicularCutWalls';
 import { createFunicularExitSigns, FunicularHall, HALLS } from './funicularHalls';
 import { crownInTrack, signSpot, trackBed, TRACK_STAIRS_CLEAR, type TrackPoint } from './funicularTrack';
 import { FUNICULAR_DOCK, funicularCentre, funicularPassingOffset, funicularService, FUNICULAR_RAIL, FUNICULAR_ROUTE_METRES } from './funicularDutyLogic';
+import { seifertovaArea } from '../world/seifertovaViaduct';
 
 /** vlak bez posunu po úsecích z pipeline: osa koleje 2 m vpravo od GTFS shape (dvoukolejná trať, #101) */
 const RAIL_OFFSET = RAIL_OFFSET_DEFAULT;
@@ -149,8 +150,6 @@ export interface Car {
   /** délka jednoho vozu a mezera mezi vozy (souprava = mesh + extra) */
   partLen: number;
   gap: number;
-  /** trolejbus: sběrače jsou nahoře u troleje */
-  booms?: boolean;
   /** typ tramvaje (jen tramvaje) */
   tram?: TramKind;
   y: number;
@@ -259,6 +258,9 @@ export function trackGeometry(b: { pos: number[]; nor: number[]; col: number[] }
   return g;
 }
 
+/** stav sběračů trolejbusu pro kreslení */
+interface Boom { lift: number; track: Polyline; tail: number }
+
 export class Transit {
   private readonly departures = new StopDepartures();
   private readonly linkedNight = new LinkedNight();
@@ -361,9 +363,12 @@ export class Transit {
     };
   }
   private busGeos = new Map<string, BodyGeo>();
-  private trolleyGeo = lodPair((l) => trolleybusGeometry(l));
-  /** týž trolejbus se staženými sběrači: úsek bez troleje jede na baterii */
-  private trolleyDownGeo = lodPair((l) => trolleybusGeometry(l, false));
+  private trolleyGeo = lodPair((l) => trolleybusGeometry(l, null));
+  private boomUpGeo = trolleyBoomGeometry();
+  private boomDownGeo = trolleyBoomGeometry(false);
+  private readonly boomAt = new THREE.Matrix4();
+  private readonly boomTurn = new THREE.Matrix4();
+  private readonly boomBase = new THREE.Vector3();
   private historicMotorGeo = lodPair(l => historicTramGeometry('motor', l));
   private historicTrailerGeo = lodPair(l => historicTramGeometry('trailer', l));
   private signs: LineSignAtlas;
@@ -602,7 +607,7 @@ export class Transit {
       const { y, bridge } = own === null ? this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2) : { y: own, bridge: true };
       prevY = y;
       // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
-      if (ballast && !bridge && inRailYard(x, z)) { axis.push(null); continue; }
+      if (ballast && (!bridge && inRailYard(x, z) || seifertovaArea(x, z))) { axis.push(null); continue; }
       // Na oblouku Výstaviště – Bubny přechází kolej z náspu na desku.
       // Šestimetrová tětiva by u zlomu vedla až 12 cm od podvozku.
       // Zjemni jen souvislý pás po vyřazení duplicit a tunelů.
@@ -883,7 +888,7 @@ export class Transit {
   private trainBodies = new ColorBatch(applyCabinLight(vcMat.clone(), true), { name: 'transit-trains', instances: 64, vertices: 16384, castShadow: false, receiveShadow: false });
   /** id geometrií v dávce pro LOD0 a LOD1 */
   private bodyGeo = new Map<THREE.BufferGeometry, number>();
-  private bodyOf = new Map<THREE.Object3D, { batch: ColorBatch; id: number; near: number; far?: number; g: [number, number]; parts?: number[]; split?: [number[], number[]] }>();
+  private bodyOf = new Map<THREE.Object3D, { batch: ColorBatch; id: number; near: number; far?: number; g: [number, number]; parts?: number[]; split?: [number[], number[]]; boom?: number }>();
   /** články karoserií v dávce (LOD0 a LOD1) pro vozy v oblouku */
   private splitGeo = new Map<BodyGeo, [number[], number[]]>();
   /** kloubový autobus a trolejbus: přední článek po kloub, zadní od kloubu */
@@ -917,11 +922,11 @@ export class Transit {
   private syncBooms(): void {
     for (const car of this.cars) {
       if (car.kind !== 'trolleybus') continue;
-      const up = boomsUp(car.line.booms ?? [], car.s);
-      if (up === !!car.booms) continue;
-      car.booms = up;
-      const b = this.bodyOf.get(car.mesh), geo = up ? this.trolleyGeo : this.trolleyDownGeo;
-      if (b) { b.g = [this.geoId(b.batch, geo.lod0), this.geoId(b.batch, geo.lod1)]; b.split = this.splitRoad(geo); }
+      const boom: Boom = car.mesh.userData.boom ??= { lift: 0, track: car.line.track, tail: 0 };
+      boom.lift = boomLift(car.line.booms ?? [], car.s);
+      boom.track = car.line.track;
+      // zadek vozu po trase: tam míří konec sběrače
+      boom.tail = car.s - car.partLen;
     }
   }
 
@@ -942,7 +947,7 @@ export class Transit {
   private makeMesh(kind: CarKind, line: Line, tram?: TramType): { mesh: THREE.Object3D; extra?: THREE.Object3D[]; length: number; partLen: number; gap: number } {
     const family = kind === 'train' ? commuterFamily(line.route.short) : undefined;
     const train = family ? this.commuterGeos[family] : this.trainGeos;
-    const geo = kind === 'tram' ? this.tramGeos[tram?.kind ?? 'modern'] : kind === 'funicular' ? this.funiGeo : kind === 'ferry' ? this.ferryGeo : kind === 'trolleybus' ? this.trolleyDownGeo : kind === 'train' ? train.head : this.busGeo(line.route.short);
+    const geo = kind === 'tram' ? this.tramGeos[tram?.kind ?? 'modern'] : kind === 'funicular' ? this.funiGeo : kind === 'ferry' ? this.ferryGeo : kind === 'trolleybus' ? this.trolleyGeo : kind === 'train' ? train.head : this.busGeo(line.route.short);
     const batch = kind === 'train' ? this.trainBodies : this.bodies;
     const mesh = this.addBody(geo, batch, `${kind}:${line.route.short}`);
     const longBus = kind === 'bus' && articulatedBus(line.route.short);
@@ -1075,6 +1080,8 @@ export class Transit {
       batch.setVisible(id, v && !shell && !bent && !artic);
       if (!bent && !artic && body.parts) for (const p of body.parts) batch.setVisible(p, false);
       node.userData.detailedBody = false;
+      const boom = v ? node.userData.boom as Boom | undefined : undefined;
+      if (body.boom !== undefined && !boom) batch.setVisible(body.boom, false);
       if (!v) continue;
       node.updateMatrix();
       batch.setMatrix(id, node.matrix);
@@ -1087,6 +1094,7 @@ export class Transit {
       if (bent) this.drawSections(body.parts ??= split[0].map((g0) => batch.addInstance(g0)), inside?.parts ?? split[node.userData.detailedBody ? 0 : 1], node);
       else if (artic && road && split) this.drawRoadSections(body.parts ??= split[0].map((g0) => batch.addInstance(g0)), split[node.userData.detailedBody ? 0 : 1], road);
       else batch.setGeometry(id, inside?.id ?? farBody ?? g[node.userData.detailedBody ? 0 : 1]);
+      if (boom) this.drawBooms(body.boom ??= batch.addInstance(this.geoId(batch, this.boomDownGeo)), node, boom, shell, artic ? road : undefined);
       const sign = node.children[0];
       if (sign) {
         sign.visible = d < Transit.SIGN_DIST && (!shell || fine);
@@ -1094,6 +1102,30 @@ export class Transit {
       }
       for (const child of node.children) if (child.userData.funicularFeature) child.visible = node.userData.detailedBody || fine;
     }
+  }
+
+  /** sběrače natočené u paty k troleji; při zvedání a stahování se sklápějí ke střeše */
+  private drawBooms(id: number, node: THREE.Object3D, boom: Boom, shell: boolean, road?: RoadSeat): void {
+    const m = this.boomAt, { y, z, reach } = TROLLEY_BOOM;
+    // sběrač sedí na střeše zadního článku; v Ultra má ten vlastní polohu
+    if (shell && this.ultra?.rearBody(node, m)) {
+      // matice už je v souřadnicích celého vozu
+    } else if (road) {
+      // zadní článek má počátek uprostřed své délky, sběrače se měří od středu vozu
+      const p = road.sections[1];
+      this.roadEuler.set(p.pitch, p.h, 0, 'YXZ');
+      m.compose(this.roadPos.set(p.x, p.y, p.z), this.roadQuat.setFromEuler(this.roadEuler), this.roadScale)
+        .multiply(this.boomTurn.makeTranslation(0, 0, -ARTIC_REAR_MID));
+    } else m.copy(node.matrix);
+    this.bodies.setGeometry(id, this.geoId(this.bodies, boom.lift ? this.boomUpGeo : this.boomDownGeo));
+    if (boom.lift) {
+      const base = this.boomBase.set(0, y, z).applyMatrix4(m), h = Math.atan2(m.elements[8], m.elements[10]);
+      const [rx, rz, rh] = boom.track.sample(boom.tail);
+      const { yaw, stretch } = boomSwing(base.x, base.z, h, rx, rz, rh, reach);
+      m.multiply(trolleyBoomMatrix(this.boomTurn, boom.lift, yaw, stretch));
+    }
+    this.bodies.setMatrix(id, m);
+    this.bodies.setVisible(id, true);
   }
 
   /** články vozu v oblouku: stejná výška jako celý vůz, vlastní směr */
@@ -1647,7 +1679,7 @@ export class Transit {
     });
     for (const node of car.extra ? [car.mesh, ...car.extra] : [car.mesh]) {
       const b = this.bodyOf.get(node);
-      if (b) { for (const id of [b.id, ...(b.parts ?? [])]) b.batch.deleteInstance(id); this.bodyOf.delete(node); }
+      if (b) { for (const id of [b.id, ...(b.parts ?? []), ...(b.boom === undefined ? [] : [b.boom])]) b.batch.deleteInstance(id); this.bodyOf.delete(node); }
       this.group.remove(node);
     }
     const i = this.cars.indexOf(car);

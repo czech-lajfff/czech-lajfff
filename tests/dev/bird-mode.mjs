@@ -25,8 +25,10 @@ try {
   await card.waitFor({ timeout: 420_000 * T });
   if (shots) await page.screenshot({ path: join(shots, '0-nabidka.png') });
   await card.click();
+  assert.equal(page.url(), title.href, 'výběr karty ještě nespustí režim');
+  await page.locator('#title-launch-selected').click();
   await page.waitForURL(u => u.searchParams.get('mode') === 'bird-view' && !u.searchParams.has('title'), { timeout: 120_000 * T, waitUntil: 'commit' });
-  console.log('karta v nabídce spustila režim');
+  console.log('režim spustilo hlavní tlačítko po výběru karty');
   const entered = p => p.waitForFunction(() => window.game?.started && window.game.bird, null, { timeout: 420_000 * T });
   await entered(page).catch(e => { throw new Error(`režim se nespustil: ${errors.join(' | ') || e.message}`); });
   const ev = (fn, arg) => page.evaluate(fn, arg);

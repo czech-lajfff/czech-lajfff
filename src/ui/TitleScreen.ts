@@ -344,20 +344,43 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   const credits = panel.querySelector<HTMLElement>('.credits')!;
   const help = document.createElement('p');
   const releaseHelp = bindTitleHelp(help, g);
-  credits.before(help);
-  function disclosure(key: TKey, body: HTMLElement, id: string) {
-    body.id = id;
-    body.hidden = true;
-    const button = label('button', key);
-    button.setAttribute('aria-controls', id);
-    button.setAttribute('aria-expanded', 'false');
-    button.onclick = () => {
-      body.hidden = !body.hidden;
-      button.setAttribute('aria-expanded', String(!body.hidden));
+  function openInDialog(key: TKey, body: HTMLElement, id: string, controls: HTMLElement) {
+    const opener = label('button', key);
+    opener.type = 'button';
+    opener.setAttribute('aria-haspopup', 'dialog');
+    opener.setAttribute('aria-controls', id);
+    controls.append(opener);
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'title-info-dialog';
+    dialog.id = id;
+    const header = dialog.appendChild(document.createElement('header'));
+    const heading = label('h2', key);
+    heading.id = id + '-heading';
+    dialog.setAttribute('aria-labelledby', heading.id);
+    const close = label('button', 'report.close');
+    close.type = 'button';
+    close.autofocus = true;
+    header.append(heading, close);
+    body.classList.add('title-info-body');
+    body.tabIndex = 0;
+    dialog.append(body);
+    root.append(dialog);
+    opener.onclick = () => {
+      dialog.showModal();
+      body.scrollTop = 0;
     };
-    (id === 'title-help' ? controls : more).append(button);
+    close.onclick = () => dialog.close();
+    dialog.onkeydown = event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.preventDefault();
+      dialog.close();
+    };
+    dialog.onclose = () => { if (dialog.isConnected) opener.focus({ preventScroll: true }); };
+    return opener;
   }
-  disclosure('menu.help', help, 'title-help');
+  openInDialog('menu.help', help, 'title-help', controls);
   controls.append(moreButton);
   const creditsPanel = document.createElement('div');
   const authors = document.createElement('div');
@@ -365,7 +388,6 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
   authors.innerHTML = t('credits.authors');
   const licences = document.createElement('p');
   licences.className = 'title-licences';
-  credits.before(creditsPanel);
   creditsPanel.append(credits, authors, licences);
   for (const file of ['data/LICENSE-DATA.md', 'THIRD_PARTY_LICENSES.md']) {
     const link = document.createElement('a');
@@ -376,12 +398,9 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     if (licences.childElementCount) licences.append(' · ');
     licences.append(link);
   }
-  disclosure('title.credits', creditsPanel, 'title-credits');
-  // zdroje rozbalené už při načítání zůstanou rozbalené i na úvodní obrazovce
-  if (panel.querySelector('.loading-sources details[open]')) {
-    moreButton.click();
-    more.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
-  }
+  const openCredits = openInDialog('title.credits', creditsPanel, 'title-credits', more);
+  const creditsOpenOnLoad = !parked && !root.classList.contains('title-direct')
+    && !!panel.querySelector('.loading-sources details[open]');
   const privacy = label('button', 'privacy.title');
   privacy.id = 'title-privacy';
   privacy.onclick = () => showPrivacy(parked ? root : undefined);
@@ -430,11 +449,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     if (compact.matches) {
       modeName.before(weather);
       actions.before(list);
-      panel.append(top, help, more);
+      panel.append(top, more);
     } else {
       top.prepend(weather);
       panel.prepend(top);
-      top.after(help);
       panel.append(list, more);
     }
     if (focused instanceof HTMLElement && document.activeElement !== focused && root.contains(focused)) {
@@ -442,6 +460,10 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     }
   };
   placeControls();
+  if (creditsOpenOnLoad) {
+    moreButton.click();
+    openCredits.click();
+  }
   compact.addEventListener('change', placeControls);
 
   if (parked) {
@@ -531,6 +553,7 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>,
     releaseHelp();
     releaseSelection();
     heroBriefing.dispose();
+    root.querySelectorAll('dialog.title-info-dialog').forEach(dialog => dialog.remove());
     root.removeEventListener('pointermove', wake);
     root.removeEventListener('keydown', wake);
     for (const event of inputs) window.removeEventListener(event, wakeUltra, true);

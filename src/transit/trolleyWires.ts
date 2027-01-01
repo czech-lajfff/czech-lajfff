@@ -63,6 +63,52 @@ export const boomsUp = (ranges: readonly number[], s: number): boolean => {
   return false;
 };
 
+/** délka (m), na které se sběrače před úsekem zvednou a za ním stáhnou */
+const LIFT = 6;
+
+/** Zdvih sběračů 0–1 v místě `s`: záleží jen na poloze, takže v zastávce neškube a funguje i při couvání. */
+export function boomLift(ranges: readonly number[], s: number): number {
+  let lift = 0;
+  for (let i = 0; i < ranges.length; i += 2) {
+    const t = Math.max(0, Math.min(1, (s - ranges[i] + LIFT) / LIFT, (ranges[i + 1] + LIFT - s) / LIFT));
+    lift = Math.max(lift, t * t * (3 - 2 * t));
+  }
+  return lift;
+}
+
+/** trolej dál než SNAP od místa, kudy jel konec vozu, se postupně pouští; za LOSE už sběrače míří rovně */
+const SNAP = 0.8, LOSE = 1.6;
+/** největší vytočení sběračů (rad) */
+const SWING = 1.3;
+
+/**
+ * Natočení sběračů kolem paty [bx, bz] ve voze se směrem `h`: konec míří na trolej u bodu [rx, rz],
+ * kudy po trase jel zadek vozu (tam měla trasa směr `rh`). `stretch` upraví délku tak, aby konec ležel přesně na drátu.
+ */
+export function boomSwing(bx: number, bz: number, h: number, rx: number, rz: number, rh: number, reach: number,
+  wires: readonly number[][] = TROLLEY.wires): { yaw: number; stretch: number } {
+  const hx = Math.sin(rh), hz = Math.cos(rh);
+  let best = LOSE, px = 0, pz = 0;
+  for (const p of wires) {
+    const [x0, z0, x1, z1] = boxOf(p);
+    if (rx < x0 || rx > x1 || rz < z0 || rz > z1) continue;
+    for (let i = 2; i < p.length; i += 2) {
+      const ax = p[i - 2], az = p[i - 1], dx = p[i] - ax, dz = p[i + 1] - az, l = dx * dx + dz * dz;
+      // jen dráty ve směru jízdy: na křížení se sběrač nechytí příčné troleje
+      if (!l || (dx * hx + dz * hz) < 0.7 * Math.sqrt(l)) continue;
+      const t = Math.max(0, Math.min(1, ((rx - ax) * dx + (rz - az) * dz) / l));
+      const x = ax + dx * t, z = az + dz * t, d = Math.hypot(rx - x, rz - z);
+      if (d < best) { best = d; px = x; pz = z; }
+    }
+  }
+  if (best >= LOSE) return { yaw: 0, stretch: 1 };
+  const w = Math.min(1, (LOSE - best) / (LOSE - SNAP));
+  const yaw = Math.atan2(-(px - bx), -(pz - bz)) - h;
+  const turned = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  const stretch = Math.max(0.8, Math.min(1.2, Math.hypot(px - bx, pz - bz) / reach));
+  return { yaw: Math.max(-SWING, Math.min(SWING, turned)) * w, stretch: 1 + (stretch - 1) * w };
+}
+
 /** Výška troleje nad zemí: 5,6 m, pod mostem stejně snížená jako u tramvaje. */
 export const wireLift = (x: number, z: number) => contactHeight(x, z) - .1;
 /** Výška výložníku stožáru nad zemí: drží se 0,35 m nad trolejí i ve sníženém úseku. */

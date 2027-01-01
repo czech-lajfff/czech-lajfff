@@ -226,6 +226,15 @@ try {
       && g.mall.realLife() === true;
   }));
 
+  async function launchFromTitle(mode) {
+    const titleUrl = page.url();
+    await page.locator(`#title-modes [data-mode="${mode}"]`).click();
+    check(`${mode}: výběr karty zůstává v nabídce`, page.url() === titleUrl);
+    await page.locator('#title-launch-selected').click();
+    await page.waitForURL(url => url.searchParams.get('mode') === mode && !url.searchParams.has('title'), { timeout: 60000 * T });
+    await waitStarted();
+  }
+
   // 9. Spuštění Real life, Sportů a Goda z úvodní nabídky; přepnutí karty na Real life
   //    z nabídky otevřené ve Sportech musí změnit relaci a načíst slot Real life.
   await openUrl('?title=1&mode=sports');
@@ -239,9 +248,7 @@ try {
   const beforeTitleReal = await readSlots();
   await leave();
   navigating = true;
-  await page.click('#title-modes [data-mode="real-life"]');
-  await page.waitForURL((url) => url.searchParams.get('mode') === 'real-life' && !url.searchParams.has('title'), { timeout: 60000 * T });
-  await waitStarted();
+  await launchFromTitle('real-life');
   navigating = false;
   check('karta Real life ve Sportech přepne relaci a načte jeho slot (6666 Kč)',
     await page.evaluate(() => window.game.gameMode === 'real-life' && !window.game.player.godMode && window.game.economy.money === 6666));
@@ -258,9 +265,7 @@ try {
   await page.waitForSelector('#title-modes', { timeout: 180000 * T });
   const beforeTitleSports = await readSlots();
   navigating = true;
-  await page.click('#title-modes [data-mode="sports"]');
-  await page.waitForURL((url) => url.searchParams.get('mode') === 'sports' && !url.searchParams.has('title'), { timeout: 60000 * T });
-  await waitStarted();
+  await launchFromTitle('sports');
   navigating = false;
   check('Sporty z nabídky načtou svůj slot (2221 Kč)',
     await page.evaluate(() => window.game.gameMode === 'sports' && window.game.economy.money === 2221));
@@ -276,16 +281,8 @@ try {
   await page.waitForSelector('#title-modes', { timeout: 180000 * T });
   const beforeTitleGod = await readSlots();
   navigating = true;
-  await page.click('#title-modes [data-mode="god"]');
-  await page.waitForFunction(() => {
-    const p = new URLSearchParams(location.search);
-    return p.get('mode') === 'god' && p.get('title') === '1';
-  }, null, { timeout: 180000 * T });
-  await page.waitForSelector('#title-modes', { timeout: 180000 * T });
+  await launchFromTitle('god');
   navigating = false;
-  check('God z nabídky přepne relaci na God', await page.locator('#title-modes [data-mode="god"]').getAttribute('aria-current') === 'true');
-  await startGame(page, { input: 'mouse', ready: false });
-  await waitStarted();
   check('God z nabídky načte svůj slot (3334 Kč)',
     await page.evaluate(() => window.game.player.godMode === true && window.game.economy.money === 3334));
   slots = await readSlots();
