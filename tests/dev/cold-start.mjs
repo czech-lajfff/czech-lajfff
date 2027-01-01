@@ -1,6 +1,9 @@
 // Studený start produkčního buildu (#1224): `npm run build` → `vite preview` → nový BrowserContext
 // (prázdná cache a localStorage) pro každý běh. Měří čas do úvodní nabídky, do prvního herního
 // snímku a do první skutečné reakce na W, dále počet a objem stažených souborů (včetně Web Workerů).
+// W: wDownMs je první stisk, wPressesMs časy všech stisků, wAttempts jejich počet a wLatencyMs doba od
+// úspěšného (posledního) stisku k pohybu. Nepohne-li se postava, skript tiskne znovu po 2 s; wAttempts > 1
+// je nález (zahozený stisk), běh skončí s kódem 1 a časy do ovládání obsahují čekání na další pokusy.
 // Výchozí profil: 3 běhy bez omezení a 3 běhy na 20 Mb/s download / 40 ms RTT (upload 5 Mb/s).
 // Standardní výstup je JSON; průběh jde na stderr jen s --verbose.
 //
@@ -255,7 +258,9 @@ function capturePageMarks(moveThreshold) {
   });
 
   addEventListener('keydown', (event) => {
-    if (event.code !== 'KeyW' || marks.marks.wDownMs != null || marks.marks.firstFrameMs == null) return;
+    if (event.code !== 'KeyW' || event.repeat || marks.marks.firstControllableMs != null || marks.marks.firstFrameMs == null) return;
+    (marks.marks.wPressesMs ??= []).push(now());
+    if (marks.marks.wDownMs != null) return; // pohyb už sledujeme od prvního stisku
     marks.marks.wDownMs = now();
     const g = window.game;
     const x0 = g.player.pos.x, z0 = g.player.pos.z;
@@ -403,7 +408,12 @@ async function measureRun(browser, index, profile, baseUrl) {
     await page.waitForFunction(() => window.__cold?.marks?.titleReadyMs != null, null, { timeout: TIMEOUT_MS, polling: 25 });
     await page.waitForFunction(() => window.__cold?.marks?.firstFrameMs != null, null, { timeout: TIMEOUT_MS, polling: 10 });
     await page.keyboard.down('KeyW');
-    await page.waitForFunction(() => window.__cold?.marks?.firstControllableMs != null, null, { timeout: TIMEOUT_MS, polling: 10 });
+    // Dokud se postava nepohne, mačkej po 2 s znovu, aby se běh dal doměřit. Každý další pokus je nález (viz níž).
+    const controlDeadline = performance.now() + TIMEOUT_MS;
+    for (;;) {
+      try { await page.waitForFunction(() => window.__cold?.marks?.firstControllableMs != null, null, { timeout: 2000, polling: 10 }); break; }
+      catch (error) { if (error.name !== 'TimeoutError' || performance.now() >= controlDeadline) throw error; await page.keyboard.up('KeyW'); await page.keyboard.down('KeyW'); }
+    }
     await page.keyboard.up('KeyW');
     // halda jen hlavního vlákna; RSS = součet procesů Chromia (Linux), na Mese včetně bufferů kreslení
     const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
@@ -438,6 +448,14 @@ async function measureRun(browser, index, profile, baseUrl) {
     const perfByUrl = new Map(perfResources.map((entry) => [entry.name, entry]));
 
     const marks = pageData.marks;
+    // Úspěšný je poslední stisk před pohybem; dřívější hra zahodila.
+    const wPresses = (marks.wPressesMs ?? []).filter((time) => time <= marks.firstControllableMs);
+    const wPressMs = wPresses.at(-1);
+    if (wPresses.length > 1) {
+      const finding = `NÁLEZ: W zabralo až na ${wPresses.length}. pokus, dřívější stisk se zahodil`;
+      errors.push(finding);
+      console.error(`[cold-start] ${finding} (běh ${index + 1}, ${profile.id})`);
+    }
     const titleReadyMs = marks.titleReadyMs;
     const firstFrameMs = marks.firstFrameMs;
     const clickMs = marks.clickMs;
@@ -539,6 +557,8 @@ async function measureRun(browser, index, profile, baseUrl) {
         firstFrameMs: round(firstFrameMs),
         firstFrameInfo: marks.firstFrameInfo ?? null,
         wDownMs: round(marks.wDownMs),
+        wAttempts: wPresses.length,
+        wPressesMs: wPresses.map((time) => round(time)),
         firstControllableMs: round(firstControllableMs),
         moveDistance: marks.moveDistance != null ? round(marks.moveDistance, 3) : null,
       },
@@ -548,7 +568,7 @@ async function measureRun(browser, index, profile, baseUrl) {
         clickToFirstFrameMs: round(firstFrameMs - clickMs),
         clickToControlMs: round(firstControllableMs - clickMs),
         firstFrameToControlMs: round(firstControllableMs - firstFrameMs),
-        wLatencyMs: marks.wDownMs != null ? round(firstControllableMs - marks.wDownMs) : null,
+        wLatencyMs: wPressMs != null ? round(firstControllableMs - wPressMs) : null,
         firstFrameMs: round(firstFrameMs),
         firstControllableMs: round(firstControllableMs),
       },
@@ -642,6 +662,7 @@ function summarizeProfile(list, profileDef) {
       typesStartedByControl: typeRows.sort((a, b) => (b.bytesMedian ?? 0) - (a.bytesMedian ?? 0)),
     },
     errors: list.flatMap((run) => run.errors),
+    runsWithRepeatedW: list.filter((run) => run.marks.wAttempts > 1).length,
     runsUnder10s: list.filter((run) => run.marks.firstControllableMs != null && run.marks.firstControllableMs <= 10_000).length,
   };
 }

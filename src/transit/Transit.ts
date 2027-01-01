@@ -29,12 +29,14 @@ import { onLanguageChange, t } from '../i18n';
 import { modeRules } from '../core/gameMode';
 import { onRoad, STOP_POLE_R } from './tramClearance';
 import { arrivalHeight } from './arrivalHeight';
+import { lowDecks } from './lowDecks';
 import { busTunnels, tunnelVeil } from './busTunnels';
 import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
 import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
 import { trainTrack } from './railPaths';
 import { bareBridgeTracks, type RailChord } from './bridgeTracks';
 import { VytonBridge, vytonZone, type Zone } from './vytonTrains';
+import { negrelliDeck } from '../world/negrelliViaduct';
 import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/railYards';
 import { RAIL_OFFSET_DEFAULT } from './railOffset.mjs';
 import { stefanikApproaches } from '../world/stefanikApproaches';
@@ -462,6 +464,7 @@ export class Transit {
         if (!this.railPoints.some((p) => p.st === st && Math.hypot(p.x - x, p.z - z) < 40)) this.railPoints.push({ st, x, z });
       });
     }
+    this.viaduct = negrelliDeck(ctx.world.base.bridgeRails, ctx.terrain);
     // mosty v kolejišti nádraží: také koleje, po kterých v datech PID nic nejezdí
     for (const r of ctx.world.base.bridgeRails) if (r.t === 'rail' && r.bridge && !r.tunnel && inRailYard(r.p[0], r.p[1])) this.railGeometry(new Polyline(Array.from(r.p)), 0.75, 6, undefined, true);
     // ostatní mosty: koleje, po kterých v datech PID nic nejezdí, aby na desce nechyběly
@@ -588,11 +591,14 @@ export class Transit {
   }
   /** díly vlakového lože, jak je vydal `railGeometry`; jen při stavbě, než se doplní mosty bez linky */
   private drawnRail?: RailChord[] = [];
+  private viaduct?: ReturnType<typeof negrelliDeck>;
   /** `deck` = ID mostní koleje bez linky: pás vede po vlastní desce až do konce a nehlídá sdílené úseky linek. */
   private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false, deck?: number): void {
     // Osa je pro obě kolejnice i lože stejná: směr, výšku a sdílené úseky zjistit jednou, null = pás se přeruší.
     const axis: ({ x: number; z: number; nx: number; nz: number; y: number } | null)[] = [];
     let prevY = 1e9;
+    /** body na Negrelliho viaduktu, kde pás kreslí dlaždice */
+    const painted = new Set<number>();
     for (let s = 0; s <= track.length; s = deck !== undefined && s < track.length ? Math.min(s + step, track.length) : s + step) {
       const [x, z, h] = track.sample(s);
       if (inRanges(tunnels, s)) { axis.push(null); continue; }
@@ -620,8 +626,12 @@ export class Transit {
           axis.push({ x: px, z: pz, nx: Math.cos(angle), nz: -Math.sin(angle), y: this.floorAt(px, pz, y + 3) });
         }
       }
+      const viaduct = ballast ? this.viaduct?.level(x, z, 1.5) ?? null : null;
+      if (viaduct !== null && Math.abs(y - viaduct) < 1) painted.add(axis.length);
       axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y });
     }
+    // krajní body úseku zůstanou, ať mezi pásem a povrchem dlaždice nevznikne mezera
+    for (const i of [...painted].filter((k) => (k === 0 || painted.has(k - 1)) && (k === axis.length - 1 || painted.has(k + 1)))) axis[i] = null;
     // lože linek a kolejiště: podle skutečně vydaných dílů se mosty bez linky nekreslí dvakrát
     if (ballast && deck === undefined) for (let i = 1; i < axis.length; i++) {
       const a = axis[i - 1], b = axis[i];
@@ -1195,7 +1205,8 @@ export class Transit {
       load: async () => {
         const m = await import('./UltraTransit');
         return new m.UltraTransit(await m.loadUltraTransit(), {
-          height: (x, z, near, tram) => (tram ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null) ?? this.ctx.collision.groundAt(x, z, near).y,
+          height: (x, z, near, tram, under) => (tram ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null) ?? this.ctx.collision.groundAt(x, z, near, undefined, undefined, undefined, under).y,
+          under: (track, s) => this.underLowDeck(track, s),
           sign: (car, w, h, short) => this.signs.plate(car.line, w, h, short),
           bus: (short) => (articulatedBus(short) ? 'busLong' : busColorFor(short) === BUS_COLORS[1] ? 'busPid' : 'bus'),
           train: (short) => { const f = commuterFamily(short); return f === 'singleDeck' ? 'single' : f ? 'twin' : 'train'; },
@@ -1691,9 +1702,24 @@ export class Transit {
 
   private readonly roadHeight = (x: number, z: number, near: number) => this.floorAt(x, z, near);
 
+  private readonly underpasses = new WeakMap<Polyline, [number, number][]>();
+  private bridgeTramRails?: Polyline[];
+
+  /** podjíždí tramvaj na trati v `s` nízkou desku silnice? Pak na ni nevyskočí (viz lowDecks) */
+  private underLowDeck(track: Polyline, s: number): boolean {
+    let ranges = this.underpasses.get(track);
+    if (!ranges) {
+      const { collision, terrain, world } = this.ctx;
+      const rails = this.bridgeTramRails ??= world.base.bridgeRails.filter((r) => r.t === 'tram').map((r) => new Polyline(Array.from(r.p)));
+      this.underpasses.set(track, ranges = lowDecks(track, (x, z) => collision.bridges.deckAt(x, z), (x, z) => terrain.heightAt(x, z),
+        (x, z) => collision.bridges.trojaTramAt(x, z) !== null || (collision.bridges.cech?.deckAt(x, z) ?? null) !== null || rails.some((l) => l.project(x, z).d < 8)));
+    }
+    return inRanges(ranges, s);
+  }
+
   /** podlaha pro vozidlo poblíž výšky `near`; nad korytem jede vždy po mostě, zaplavená ulice pod mostem korytem není */
-  private floorAt(x: number, z: number, near: number): number {
-    const { collision, terrain } = this.ctx, ground = collision.groundAt(x, z, near);
+  private floorAt(x: number, z: number, near: number, under = false): number {
+    const { collision, terrain } = this.ctx, ground = collision.groundAt(x, z, near, undefined, undefined, undefined, under);
     return ground.water && terrain.water.pool(x, z) ? collision.groundAt(x, z).y : ground.y;
   }
 
@@ -1709,8 +1735,9 @@ export class Transit {
     if (!near && car !== this.riding && car !== this.controlledRoadVehicle) { this.hide(car); return; }
     const roadVehicle = this.controlledRoadVehicle;
     if (!car.placed && car.kind !== 'ferry' && car.kind !== 'funicular') {
-      const y = arrivalHeight(track, sMid0, (x, z) => this.ctx.collision.bridges.deckAt(x, z),
-        (x, z, near) => this.floorAt(x, z, near), (s) => inRanges(tunnels, s));
+      const under = (x: number, z: number) => car.kind === 'tram' && this.underLowDeck(track, track.project(x, z).s);
+      const y = arrivalHeight(track, sMid0, (x, z) => under(x, z) ? null : this.ctx.collision.bridges.deckAt(x, z),
+        (x, z, near) => this.floorAt(x, z, near, under(x, z)), (s) => inRanges(tunnels, s));
       if (y !== undefined) { car.y = car.mesh.position.y = y; if (car.extra) for (const m of car.extra) m.position.y = y; }
     }
     car.placed = true;
@@ -1746,7 +1773,7 @@ export class Transit {
       // Pod Štefánikovým mostem není tramvajová trať. Také nově
       // přidaný článek (dosud y=0) patří na horní úroveň.
       const upper = street ? this.ctx.collision.groundAt(x,z,50).y : car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
-      const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3);
+      const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3, car.kind === 'tram' && this.underLowDeck(track, sMid));
       if (k === 0) car.y = gy;
       mesh.position.set(x, gy, z);
       if (k === 0 && deep && !bore) this.rideTunnel.show(x, gy, z, heading, sMid);
@@ -2527,7 +2554,8 @@ export class Transit {
   /** bod na koleji (vlak v tunelu je skrytý) */
   private trackPos(car: Car): THREE.Vector3 {
     const [x, z] = car.line.track.sample(car.s - TRAIN_CAR / 2);
-    return this.tmp.set(x, this.ctx.collision.groundAt(x, z, car.placed ? car.y : undefined).y, z);
+    const under = car.kind === 'tram' && this.underLowDeck(car.line.track, car.s - TRAIN_CAR / 2);
+    return this.tmp.set(x, this.ctx.collision.groundAt(x, z, car.placed ? car.y : undefined, undefined, undefined, undefined, under).y, z);
   }
 
   /** Dveře nejblíž bodu na zemi u vozu a směr ven; null u vozů bez dveří nebo když je hráč jinde u soupravy. */

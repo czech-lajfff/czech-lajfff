@@ -59,6 +59,27 @@ export function negrelliProfile(id: number, p: ArrayLike<number>, out: number[],
   }
 }
 
+/** Koleje viaduktu pro kreslení v dlaždicích a pro Transit: prodloužené osy a výška desky v bodě u nich.
+ * `level` vrací null dál než `within` m od os. Výška je stejná jako u desky v Bridges (`negrelliProfile` po lomených bodech osy). */
+export function negrelliDeck(rails: readonly { id: number; p: ArrayLike<number> }[], terrain: Ground) {
+  const lines = rails.filter(r => negrelliRails.has(r.id) && !negrelliBranches.has(r.id)).map(r => {
+    const p = Array.from(negrelliAxis(r.id, r.p)), h = new Array<number>(p.length / 2).fill(0);
+    negrelliProfile(r.id, p, h, terrain);
+    return { id: r.id, p, h };
+  });
+  const level = (x: number, z: number, within = 3): number | null => {
+    let best = within * within, y: number | null = null;
+    for (const { p, h } of lines) for (let i = 1; i < h.length; i++) {
+      const ax = p[2 * i - 2], az = p[2 * i - 1], dx = p[2 * i] - ax, dz = p[2 * i + 1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2;
+      if (d < best) { best = d; y = h[i - 1] + (h[i] - h[i - 1]) * t; }
+    }
+    return y;
+  };
+  return { lines, level };
+}
+
 /** Plné opěry místo pilířů, kde deska dobíhá na násep. */
 const isAbutment = (x: number, z: number) => z < -1243 || (x > 1699 && z > -250);
 const isSingle = (x: number, z: number) => z > -425 && x < 1600;

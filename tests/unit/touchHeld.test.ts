@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { CameraRig } from '../../src/player/CameraRig';
 import { TouchControls } from '../../src/ui/TouchControls';
+import { Game } from '../../src/core/Game';
 import { Collision } from '../../src/world/Collision';
 
 // jen to z DOM, čeho se dotýká TouchControls
@@ -112,4 +113,24 @@ describe('dotyk: odchod z aplikace a otočení displeje', () => {
       expect(keys.get('KeyW'), leave).toBe(1);
     }
   });
+});
+
+it('po startu jsou páčka a rozhlížení na místě dřív, než smyčka obslouží první snímek', () => {
+  const { keys, input } = make();
+  const touch = new TouchControls(input as never), root = touch.root as unknown as El, loop = vi.fn();
+  root.classList.add('hidden'); // tak ho vytvoří konstruktor, dokud nepřijde první update
+  const no = false, game = {
+    runFrames: Game.prototype['runFrames'], syncTouch: Game.prototype['syncTouch'], touchContext: Game.prototype['touchContext'],
+    renderer: { setAnimationLoop: loop }, touch, input, started: true, paused: no, outdoors: true, canSwitchView: () => no,
+    offerKeys: { e: no, f: no }, offerButtons: { e: '', f: '' }, basketball: {}, airport: { balloon: {} }, transitSys: {}, taxi: {},
+    photo: {}, bmx: {}, maps: {}, metro: {}, player: { mode: 'foot' },
+  };
+  game.runFrames.call(game as unknown as Game);
+  expect(loop).toHaveBeenCalledOnce(); // smyčka je jen přihlášená, žádný snímek ještě neproběhl
+  expect(root.classList.contains('hidden')).toBe(false);
+  const stickZone = root.find((e) => e.className === 'touch-stick-zone')!;
+  expect(stickZone.classList.contains('hidden')).toBe(false);
+  stickZone.fire('pointerdown', 80, 600);
+  stickZone.fire('pointermove', 80, 520);
+  expect(keys.get('KeyW')).toBe(1);
 });

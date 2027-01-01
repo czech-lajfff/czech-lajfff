@@ -5,6 +5,9 @@
 #hud { position: fixed; inset: 0; pointer-events: none; --edge: 1.125rem; --map: 13.25rem; }
 /* od startu do prvního snímku simulace (core/Game.ts) */
 body.awaiting-frame :is(#hud, #touch) { visibility: hidden; }
+/* Páčka a rozhlížení berou prst už teď: položený před prvním snímkem by jinak skončil na plátně a po odkrytí nic nevedl. */
+body.awaiting-frame #touch :is(.touch-stick-zone, .touch-look-zone) { visibility: visible; }
+body.awaiting-frame #touch .touch-stick-base { visibility: hidden; }
 /* Hláška jen při dlouhém čekání: opacity běží v kompozitoru i se zaseknutým hlavním vláknem (setTimeout by nepomohl). */
 #arriving { display: none; position: fixed; left: 50%; bottom: calc(var(--edge, 1.125rem) + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 7px 14px 8px; border-radius: var(--r2); background: var(--panel); color: var(--text); font-size: 1rem; white-space: nowrap; pointer-events: none; z-index: 4; }
 body.awaiting-frame #arriving { display: block; animation: arriving .15s ease-in .4s both; }

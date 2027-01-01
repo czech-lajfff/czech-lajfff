@@ -53,9 +53,65 @@ export const highDeckSlab = (id: number): number | undefined => SITES[id]?.slab 
 const CRESTS: Record<number, { from: number; to: number; slab: number }> = {
   // Povltavská nad Zenklovou; tenčí deska kvůli troleji pod ní
   134468539: { from: 52, to: 70, slab: .8 },
+  // Jižní spojka nad Spořilovskou (pás s autobusy pod ním); výška je jen přiblížení podle DMP
+  1240416828: { from: 32, to: 52, slab: .8 },
 };
-/** Jen tenčí deska (bez změny výšky): železnice nad ulicí V Korytech. */
-const SLABS: Record<number, number> = { 22822680: .8, 37854946: .8, 158876995: .8, 158876997: .8 };
+
+/**
+ * Společný uzel mostů, který vyhlazený výškopis stáhl do zářezu: deska vede od vzdálených konců (beze změny)
+ * přímo do výšky uzlu z datového souboru. Terén ani sousední silnice se nemění.
+ */
+const JOINT: { x: number; z: number; ids: number[] } = { x: 4082.4, z: 4106.1, ids: [1320073815, 892766996, 495684637] };
+export const JOINT_IDS = JOINT.ids;
+
+/**
+ * Po zvednutí leží u Spořilovské oba směry Jižní spojky ve stejné výšce a jejich desky (osy 15,1 m od sebe)
+ * se překrývají, takže by zábradlí uprostřed vypadlo. Svodidlo nese deska `id` uprostřed mezi vozovkami.
+ */
+export const SHARED_MEDIAN = { id: 1240416828, opposite: [1320073815, 892766996], offset: 7.55 };
+/** Sjezd, který začíná uvnitř hlavní vozovky: jeho čáry se na ní nekreslí. `half` = polovina hlavní vozovky. */
+export const MERGED_LINK = { id: 495684637, into: 892766996, half: 7 };
+
+/** Části úseku čáry a–b (v m), které neleží na hlavní vozovce; hranice se dohledá půlením. */
+export function offMain(a: number, b: number, onMain: (s: number) => boolean): [number, number][] {
+  const count = Math.max(1, Math.ceil((b - a) / .5)), out: [number, number][] = [];
+  const edge = (lo: number, hi: number): number => {
+    const inside = onMain(lo);
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      if (onMain(mid) === inside) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  let last = a, on = onMain(a), from = on ? null : a;
+  for (let i = 1; i <= count; i++) {
+    const s = a + (b - a) * i / count, now = onMain(s);
+    if (now !== on) {
+      const cut = edge(last, s);
+      if (now) { out.push([from!, cut]); from = null; } else from = cut;
+      on = now;
+    }
+    last = s;
+  }
+  if (from !== null) out.push([from, b]);
+  return out;
+}
+
+/** Jen tenčí deska (bez změny výšky): železnice nad ulicí V Korytech a mosty se společným uzlem. */
+const SLABS: Record<number, number> = {
+  22822680: .8, 37854946: .8, 158876995: .8, 158876997: .8,
+  1320073815: .8, 892766996: .8, 495684637: .8,
+};
+export const THIN_SLAB_IDS = Object.keys(SLABS).map(Number);
+
+/** Zvedne konec mostu ve společném uzlu; mezi ním a druhým koncem je deska přímá. */
+export function applyJoint(id: number, p: ArrayLike<number>, cum: ArrayLike<number>, heights: number[], waterLevelAsl: number): void {
+  const level = (deckHeights.decks as Record<string, { asl: number }>)[id];
+  if (!JOINT.ids.includes(id) || !level) return;
+  const n = heights.length, atStart = Math.hypot(p[0] - JOINT.x, p[1] - JOINT.z) < 1;
+  const far = heights[atStart ? n - 1 : 0], peak = level.asl - waterLevelAsl, length = cum[n - 1];
+  for (let i = 0; i < n; i++) heights[i] = far + (peak - far) * (atStart ? length - cum[i] : cum[i]) / length;
+}
 export const CREST_IDS = Object.keys(CRESTS).map(Number);
 
 /**

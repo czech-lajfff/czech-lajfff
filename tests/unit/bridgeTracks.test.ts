@@ -6,7 +6,7 @@ import { Polyline } from '../../src/core/util';
 import { bareBridgeTracks, type RailChord } from '../../src/transit/bridgeTracks';
 import { trainTrack } from '../../src/transit/railPaths';
 import { mergeTransitData } from '../../src/transit/transitData';
-import { negrelliRails } from '../../src/world/negrelliViaduct';
+import { negrelliDeck, negrelliRails } from '../../src/world/negrelliViaduct';
 import { rokytkaRails } from '../../src/world/rokytkaViaduct';
 
 /** Díly po 6 m podél osy x, jak je vydává `Transit.railGeometry`. */
@@ -58,14 +58,15 @@ describe('mostní koleje bez linky', () => {
     }));
     const bare = bareBridgeTracks(rails, drawn);
     const length = (ids: Set<number>) => bare.filter((b) => ids.has(b.id)).reduce((sum, b) => sum + b.drawn.reduce((n, [a, c]) => n + c - a, 0), 0);
-    expect(length(negrelliRails)).toBeGreaterThan(2000);
+    // Negrelliho viadukt kreslí dlaždice.
+    expect(length(negrelliRails)).toBe(0);
     // Jen odbočení cesty 12216087: od místa, kde se od koleje linky vzdálí o půl metru.
     expect(length(rokytkaRails)).toBeLessThan(30);
   });
 
   it('na severním konci Negrelliho viaduktu vedou právě dvě koleje', () => {
     const rails = decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin'))).bridgeRails;
-    const bare = bareBridgeTracks(rails, []).filter((b) => negrelliRails.has(b.id));
+    const bare = negrelliDeck(rails, { heightAt: () => 0, waterLevelAsl: 185.1 }).lines.map(({ p }) => ({ track: new Polyline(p) }));
     // řez napříč po metru od konce desky (z = −1261) k Křižíkově
     for (let z = -1260; z <= -1218; z++) {
       const across = bare.flatMap(({ track }) => {

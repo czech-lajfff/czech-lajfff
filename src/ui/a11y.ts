@@ -7,7 +7,8 @@ export function keyboardPanel(): HTMLElement | null {
     ?? visibleOverlays[visibleOverlays.length - 1]
     ?? document.querySelector<HTMLElement>('#dialog:not(.hidden)')
     ?? document.querySelector<HTMLElement>('#fps-panel:not([hidden])')
-    ?? document.querySelector<HTMLElement>('#phone:not(.hidden), #loading:not(.hidden)');
+    // Doznívající úvodní obrazovka (inert) už panelem není: klávesy patří simulaci.
+    ?? document.querySelector<HTMLElement>('#phone:not(.hidden), #loading:not(.hidden):not([inert])');
 }
 
 const selector = 'button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]:not([tabindex="-1"])';

@@ -241,7 +241,7 @@ function storedLod(bytes: Uint8Array): LodData['tiles'][number] {
 }
 
 function postTileRoads(tile: TileData, index: RoadIndex): void {
-  const roads = index.build(tile, terrain, cech?.deckAt, edgeRails.get(tileKey(tile.tx, tile.tz)));
+  const roads = index.build(tile, terrain, cech?.deckAt, edgeRails.get(tileKey(tile.tx, tile.tz)), undefined, base.bridgeRails);
   post({ t: 'roads', tx: tile.tx, tz: tile.tz, roads }, roadGeoTransfer(roads));
 }
 
@@ -809,7 +809,7 @@ async function loadTile(tx: number, tz: number, loadId?: number): Promise<void> 
     // silnice (agent D): pásy vozovek, chodníků a značení
     const ri = roadIndex ?? await roadAttempt;
     const t4 = performance.now();
-    let roads = ri ? ri.build(t, terrain, cech?.deckAt, edgeRails.get(key)) : null;
+    let roads = ri ? ri.build(t, terrain, cech?.deckAt, edgeRails.get(key), undefined, base.bridgeRails) : null;
     if (roads && t.cars?.length && stopZones) {
       const axes = new TrackAxes([...t.rails, ...edgeRails.get(key) ?? []]);
       if (!axes.empty) t.cars = clearPlatforms(t.cars, roads, axes, stopZones, tx, tz, manifest.tileSize);
@@ -846,7 +846,7 @@ async function loadTile(tx: number, tz: number, loadId?: number): Promise<void> 
       else nearIpr.delete(key);
     }
     // Během čekání na IPR se mohly silnice právě načíst; dlaždice je dostane hned při prvním odeslání.
-    if (!roads && roadIndex) roads = roadIndex.build(t, terrain, cech?.deckAt, edgeRails.get(key));
+    if (!roads && roadIndex) roads = roadIndex.build(t, terrain, cech?.deckAt, edgeRails.get(key), undefined, base.bridgeRails);
     const cars = t.cars?.slice();
     const transfer: Transferable[] = [bytes, infos.buffer, ...geoTransfer(geo)];
     if (furn) transfer.push(furn.buffer);

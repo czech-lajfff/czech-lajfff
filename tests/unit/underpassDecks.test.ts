@@ -3,18 +3,23 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { Collision } from '../../src/world/Collision';
+import { JOINT_IDS } from '../../src/world/highDecks';
 import { walker } from '../lib/bridgeWalk';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
-// Podjezd pod železnicí ve V Korytech: světlá výška a průjezd.
+// Podjezdy pod Jižní spojkou u Spořilovské a pod železnicí ve V Korytech: světlá výška a průjezd.
 const bytes = (file: string) => new Uint8Array(readFileSync('public/data/world/' + file)).buffer;
 /** Model autobusu je vysoký 3,05 m (transit/models.ts). */
 const BUS = 3.1;
 const ROADS = [
+  { tile: 't_8_8.bin', id: 160662431, x: 4064.6, z: 4104.2, r: 30 },
+  { tile: 't_8_8.bin', id: 17169157, x: 4072, z: 4118, r: 20 },
+  { tile: 't_8_8.bin', id: 17169155, x: 4080.5, z: 4093, r: 25 },
+  { tile: 't_8_8.bin', id: 213905125, x: 4067, z: 4113, r: 20 },
   { tile: 't_10_5.bin', id: 143766489, x: 5237.3, z: 2836.3, r: 30 },
 ];
 
-describe('podjezd V Korytech', () => {
+describe('podjezdy Spořilovská a V Korytech', () => {
   const built = builtSolidParapets();
   const base = decodeBase(bytes('base.bin'));
 
@@ -61,6 +66,48 @@ describe('podjezd V Korytech', () => {
       }
     });
   }
+
+  it('na zvednutých mostech není schod ani hrb: sklon po ose nejvýš 6 %, v uzlu a na koncích bez skoku', async () => {
+    const { bridges, terrain } = await built;
+    for (const id of [1240416828, ...JOINT_IDS]) {
+      const { p } = base.bridges.find((b) => b.id === id)!;
+      let y = bridges.deckAt(p[0], p[1], undefined, id)!, worst = 0;
+      for (let i = 2; i < p.length; i += 2) {
+        const ax = p[i - 2], az = p[i - 1], length = Math.hypot(p[i] - ax, p[i + 1] - az), n = Math.ceil(length);
+        for (let k = 1; k <= n; k++) {
+          const next = bridges.deckAt(ax + (p[i] - ax) * k / n, az + (p[i + 1] - az) * k / n, undefined, id)!;
+          worst = Math.max(worst, Math.abs(next - y) / (length / n));
+          y = next;
+        }
+      }
+      expect(worst, `${id}`).toBeLessThan(.06);
+    }
+    const node = JOINT_IDS.map((id) => bridges.deckAt(4082.4, 4106.1, undefined, id)!);
+    expect(Math.max(...node) - Math.min(...node)).toBeLessThan(.05);
+    // Vzdálené konce sedí na stejné zemi jako dřív (nejvýš 0,6 m nad terénem).
+    for (const [id, x, z] of [[1240416828, 4089, 4069.2], [1240416828, 4046.1, 4127.6], [1320073815, 4054.5, 4140.9], [892766996, 4098, 4083.2], [495684637, 4100.9, 4087.8]]) {
+      expect(bridges.deckAt(x, z, undefined, id)! - terrain.heightAt(x, z), `${id}`).toBeLessThan(.6);
+    }
+  });
+
+  it('kolem uzlu nevznikne mezi sousedními pásy schod ani štěrbina', async () => {
+    const { bridges } = await built;
+    let worst = 0;
+    // Síť po 0,5 m přes desky kolem uzlu: sousední body na desce se liší nejvýš o obrubník.
+    for (let x = 4072.4; x <= 4092.4; x += .5) for (let z = 4096.1; z <= 4116.1; z += .5) {
+      const y = bridges.deckAt(x, z);
+      if (y === null) continue;
+      for (const [nx, nz] of [[x + .5, z], [x, z + .5]]) {
+        const next = bridges.deckAt(nx, nz);
+        if (next !== null) worst = Math.max(worst, Math.abs(next - y));
+      }
+    }
+    expect(worst).toBeLessThan(.25);
+    // Mezi spojovanými pásy v uzlu není díra.
+    for (let dx = -3; dx <= 3; dx += .5) for (let dz = -3; dz <= 3; dz += .5) {
+      if (Math.hypot(dx, dz) <= 3) expect(bridges.deckAt(4082.4 + dx, 4106.1 + dz), `${dx}, ${dz}`).not.toBeNull();
+    }
+  });
 
   it('V Korytech: koleje na všech čtyřech mostech zůstaly ve stejné výšce', async () => {
     const { bridges } = await built;

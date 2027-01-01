@@ -28,7 +28,27 @@
     "1390054575": { "asl": 195.6, "source": "ČÚZK DMP", "date": "2027-01-01" },
     "1416715462": { "asl": 194.5, "source": "ČÚZK DMP", "date": "2027-01-01" },
     "25401460": { "asl": 232.0, "aslEnd": 232.2, "source": "ČÚZK DMP", "date": "2027-01-01" },
-    "134468539": { "asl": 202.5, "source": "ČÚZK DMP", "date": "2027-01-01" }
+    "134468539": { "asl": 202.5, "source": "ČÚZK DMP", "date": "2027-01-01" },
+    "1240416828": {
+      "asl": 228.1,
+      "source": "přiblížení podle ČÚZK DMP (skutečná deska asi 230,2)",
+      "date": "2027-01-01"
+    },
+    "1320073815": {
+      "asl": 228.1,
+      "source": "přiblížení podle ČÚZK DMP (skutečná deska asi 230,2)",
+      "date": "2027-01-01"
+    },
+    "892766996": {
+      "asl": 228.1,
+      "source": "přiblížení podle ČÚZK DMP (skutečná deska asi 230,2)",
+      "date": "2027-01-01"
+    },
+    "495684637": {
+      "asl": 228.1,
+      "source": "přiblížení podle ČÚZK DMP (skutečná deska asi 230,2)",
+      "date": "2027-01-01"
+    }
   },
   "profiles": {
     "dvorecky": {

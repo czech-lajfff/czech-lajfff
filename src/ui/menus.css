@@ -57,8 +57,9 @@ body.touch .pause-panel .pause-hint:not([data-show]) { display: none; }
 
 /* Pod pauzou se údaje ve městě schovají, jinak by prosvítaly pod nadpisem a údaji. */
 body:has(#pause:not(.hidden)) #hud { visibility: hidden; }
-/* Totéž pro údaje mimo #hud. #flood-panel zůstává: má posuvník a tlačítko, které jdou ovládat i v pauze. */
-body:has(#pause:not(.hidden)) :is(#god-panel-button, #bird-hud, #drone-hud) { visibility: hidden; }
+/* Totéž pro údaje mimo #hud. Stav načítání okolí (i s tlačítkem Zkusit znovu) a bubliny rozhovorů leží pod pauzou,
+   takže na ně reagovat nejde. #flood-panel zůstává: má posuvník a tlačítko, které jdou ovládat i v pauze. */
+body:has(#pause:not(.hidden)) :is(#god-panel-button, #bird-hud, #drone-hud, #stream-status, #npc-chat) { visibility: hidden; }
 
 /* Úzký displej na výšku: údaje na dvou řádcích nahoře, seznam dole, mezi nimi zůstává vidět město. */
 @media (max-width: 640px) {
@@ -74,6 +75,9 @@ body:has(#pause:not(.hidden)) :is(#god-panel-button, #bird-hud, #drone-hud) { vi
   .pause-save { flex: 1 0 100%; flex-flow: row wrap; align-items: center; gap: 2px var(--s3); }
   .pause-info button.secondary, .pause-info button.primary { gap: .5rem; padding-inline: .625rem; font-size: .875rem; }
   body.touch .pause-panel .pause-info button { min-height: 44px; }
+  /* Povodeň: panel scénáře dostane spodní třetinu a pauza se posouvá nad ním, ovládat jde obojí. */
+  body:has(#flood-panel) #pause.menu-overlay { padding-bottom: calc(34dvh + 12px); }
+  body:has(#pause:not(.hidden)) #flood-panel { box-sizing: border-box; bottom: 12px; max-height: 34dvh; overflow-y: auto; }
 }
 /* Nízký displej: seznam ve dvou sloupcích, panel se posouvá celý. */
 @media (max-height: 500px) and (min-width: 641px) {
@@ -87,6 +91,8 @@ body:has(#pause:not(.hidden)) :is(#god-panel-button, #bird-hud, #drone-hud) { vi
   .pause-info { overflow: visible; max-height: none; }
   .pause-time { font-size: 1.75rem; }
   .pause-mode { font-size: 1rem; }
+  /* Povodeň: panel scénáře uhne ze seznamu vpravo dolů pod údaje. */
+  body:has(#pause:not(.hidden)) #flood-panel { box-sizing: border-box; left: auto; right: 12px; bottom: 12px; transform: none; width: 15rem; max-height: calc(100dvh - 190px); overflow-y: auto; }
 }
 body.touch .pause-panel button { min-height: 48px; }
 
