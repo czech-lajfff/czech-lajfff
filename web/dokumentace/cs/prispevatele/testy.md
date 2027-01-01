@@ -46,7 +46,14 @@ Konkrétní kontrolu zvolíš jménem, základní start ověří `smoke`:
 npm run verify:browser -- smoke
 ```
 
-Před prvním spuštěním na Linuxu stáhni prohlížeč příkazem `npx playwright install chromium`, bez připojené obrazovky je potřeba i `xvfb`. Na Macu a ve Windows přidej za `--` volbu `--gl=gpu`, použije se nainstalovaný Chrome. Kontroly jsou náročné, nespouštěj jich víc najednou.
+Před prvním spuštěním na Ubuntu nebo Debianu nainstaluj Chromium a jeho systémové závislosti. Instalace systémových balíčků vyžaduje práva správce. Na stroji bez obrazovky doinstaluj Xvfb a balíčky pro softwarové vykreslování:
+
+```bash
+npx playwright install --with-deps chromium
+sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1
+```
+
+Na Macu a ve Windows přidej za `--` volbu `--gl=gpu`, použije se nainstalovaný Chrome. Kontroly jsou náročné, nespouštěj jich víc najednou.
 
 ## Kdy přidat test
 

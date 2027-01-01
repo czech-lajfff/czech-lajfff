@@ -17,7 +17,7 @@ import type { RailRec, TileData, TerrainData } from '../data/types';
 import { footingMap } from './footingMap';
 import { raisedFaces } from './raisedFaces';
 import type { CrossingWay, Rect } from './crossingSpan';
-import { buildRoadTile, CARRIAGE, coordKey, KIND, STREET_FLOOR, terrainSurface, type RoadGeo, type WayAttr, type CrossingPt, type WayJoin } from './roadGeometry';
+import { buildRoadTile, crossedStopLine, clipDrawnUnderDeck, CARRIAGE, coordKey, KIND, STREET_FLOOR, terrainSurface, type RoadGeo, type WayAttr, type CrossingPt, type WayJoin } from './roadGeometry';
 import profiles from '../data/lane-paint.json';
 import type { LaneProfile } from './lanePaint';
 import { approachArrows } from './approachArrows';
@@ -253,8 +253,10 @@ export class RoadIndex {
       crossings.push({ x, z, h: Math.atan2(px - x, pz - z), w: d.ways.w[d.edges.way[e]] });
     }
     const joins = this.joinsOf(nodes, minor);
-    const stops = signalStops(d, this.carDegree, this.nodeWidth, edges.filter((e) => d.edges.flags[e] & (EDGE.SIG_A | EDGE.SIG_B)), this.inner)
-      .filter((s) => s.x >= rect.minX && s.x < rect.maxX && s.z >= rect.minZ && s.z < rect.maxZ);
+    const signalled = (list: number[]) => signalStops(d, this.carDegree, this.nodeWidth, list.filter((e) => d.edges.flags[e] & (EDGE.SIG_A | EDGE.SIG_B)), this.inner);
+    const stops = signalled(edges).filter((s) => s.x >= rect.minX && s.x < rect.maxX && s.z >= rect.minZ && s.z < rect.maxZ);
+    // vítězná z křížících se čar se vybírá i ze sousedních dlaždic, jinak by se dvojice přes hranici nakreslila celá
+    const crossingStops = signalled(around3);
     const around = (s: { x: number; z: number }) => s.x > rect.minX - 40 && s.x < rect.maxX + 40 && s.z > rect.minZ - 40 && s.z < rect.maxZ + 40;
     const tramStops = [...this.tramStops.filter(around), ...stopsOnTramStrip(this.busStops.filter(around), t.roads, [...t.rails, ...edgeRails ?? []])];
     const banks: number[] = [];
@@ -271,6 +273,7 @@ export class RoadIndex {
         : t.tx===-1 && t.tz===5 ? t.roads.map(tunnelSurface) : t.roads,
       rails: station ? t.rails.map(prubeznaSurface) : t.tx===-1 && t.tz===5 ? t.rails.map(tunnelSurface) : t.rails, edgeRails, way: (id) => this.way(id), junctions, joins, crossings, crossingWays: this.crossingWays(edges, around3, rect, crossingCls),
       stops: t.tx === 2 && t.tz === -6 ? stops.filter(s => !trojaBridgeStop(s)) : stops,
+      hiddenStops: new Set(stops.filter((s) => crossedStopLine(crossingStops.find((o) => o.edge === s.edge && o.forward === s.forward) ?? s, crossingStops))),
       arrows: stops.flatMap(st => {
         const id = d.ways.id[d.edges.way[st.edge]];
         if (!t.roads.some(r => r.id === id && !r.tunnel && !r.bridge)) return [];
@@ -292,6 +295,7 @@ export class RoadIndex {
     if (first && islands.length) first.islands = islands;
     // rampa až po herních datech: je to jen kresba (nové pole vrcholů zůstane v témže záznamu jako `footing` a spol.)
     junctionCover(geo, rect, t.roads, (id) => this.way(id), streetHeights(terrain, rect)!);
+    clipDrawnUnderDeck(geo, rect); // jen kresba, proto až po herních datech
     return geo;
   }
 }

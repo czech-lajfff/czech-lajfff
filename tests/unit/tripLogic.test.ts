@@ -2,9 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { TRIP_BONUS, TRIP_STEPS, markDone, nextStep, bridgeCrossing, continuousRide, rideGoal, rideStep, sanitizeTrip, type BridgePoint, type TripState } from '../../src/activities/tripLogic';
 
 describe('Výlet po Praze', () => {
-  it('nový výlet začíná jízdenkou a kroky jdou v pořadí zlaté cesty', () => {
-    expect(nextStep({ done: [] })?.id).toBe('ticket');
-    expect(TRIP_STEPS.map((s) => s.id)).toEqual(['ticket', 'orloj', 'bridge', 'tram', 'funicular', 'petrin', 'treat', 'save']);
+  it('nový výlet začíná orlojem a kroky jdou v pořadí zlaté cesty', () => {
+    expect(nextStep({ done: [] })?.id).toBe('orloj');
+    expect(TRIP_STEPS.map((s) => s.id)).toEqual(['orloj', 'ticket', 'bridge', 'tram', 'funicular', 'petrin', 'treat', 'save']);
+  });
+
+  it('rozehraný výlet s jízdenkou z dřívějšího pořadí pokračuje orlojem a pak mostem', () => {
+    const saved = sanitizeTrip({ done: ['ticket'] });
+    expect(nextStep(saved)?.id).toBe('orloj');
+    const after = markDone(saved, 'orloj');
+    expect(after.reward).toBe(TRIP_STEPS[0].reward);
+    expect(nextStep(after.state)?.id).toBe('bridge');
   });
 
   it('odměna jen poprvé, další krok přeskočí splněné', () => {

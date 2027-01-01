@@ -2,17 +2,23 @@ import { Color } from 'three';
 import { triangulateBuildingShape } from './buildingTriangulation';
 import { portalParts, type P, type PortalMesh } from './portalParts';
 import type { IprRoof } from './iprRoof';
-import { addPalaceDeco, type Crown, type PalaceDeco } from './lichtensteinFacade';
+import { addPalaceDeco, PALACE_CREAM as palaceCream, type Crown, type PalaceDeco } from './lichtensteinFacade';
+import { addThunDetail } from './thunFacade';
+import { SURVEYED_WALL } from './passageShape';
 
 type Point = readonly [number, number];
 type Opening = { axis: number; width: number; kind: 'window' | 'portal' | 'niche'; shape?: 'arch' | 'framedArch' };
-type Row = { sill: number; head: number; openings: readonly Opening[] };
+/** `follow`: řada jde po svahu, parapet a výška v metrech nad chodníkem pod oknem. */
+type Row = { sill: number; head: number; openings: readonly Opening[]; follow?: { sill: number; height: number } };
 type Cornice = { height: number; depth: number; thickness: number; span?: readonly [number, number]; band?: boolean };
 type Front = {
   from: Point; to: Point; colour: Color; trim: Color;
   rows: readonly Row[]; cornices: readonly Cornice[];
   simple?: 'side' | 'trim';
+  /** Bez prázdných polí nad přízemními okny. */
+  noField?: boolean;
   plate?: number;
+  plateHeight?: number;
   datumAt?: Point;
   returnFrom?: Point;
   returnTo?: Point;
@@ -24,8 +30,12 @@ type Front = {
   zones?: readonly (readonly [number, number, Color])[];
   deco?: PalaceDeco;
   door?: Color;
+  windowFrame?: Color;
   nicheWindows?: true;
   arcSteps?: number;
+  thun?: true;
+  gutterFace?: Color;
+  ultraPlinth?: true;
 };
 
 export const BLACK_EAGLE = 6370818;
@@ -66,8 +76,7 @@ export const LICHTENSTEIN_ARCADE = 480356996;
 const palaceCentre: Point = [-1372.4, -77.3];
 const palaceSouth: Point = [-1369.1, -42.2];
 const palaceNorth: Point = [-1374, -113.6];
-const palaceColour = new Color('#c4ccd1');
-const palaceCream = new Color('#e2e0d8');
+const palaceColour = new Color('#aec3da'); // křídla i strana do Nerudovy mají tutéž bledě modrou
 const palaceTrim = new Color('#f3f1eb');
 const palaceDoor = new Color('#66767f');
 const palaceCornices: readonly Cornice[] = [
@@ -81,9 +90,11 @@ const palaceRows = (axes: readonly number[], length: number, groundAxes = axes):
   { sill: 0.78, head: 0.93, openings: axes.map(axis => ({ axis, width: 1.38 / length, kind: 'window' })) },
 ];
 const palaceFront = {
-  colour: palaceColour, trim: palaceTrim, cornices: palaceCornices, simple: 'trim',
+  colour: palaceColour, trim: palaceTrim, cornices: palaceCornices, simple: 'trim', ultraPlinth: true,
 } as const;
 const creamFront = { ...palaceFront, colour: palaceCream } as const;
+// Na fotografii je pod atikou šedohnědý líc okapu a tmavší horní hrana.
+const atticGutterFace = new Color('#857a6b');
 const crowns = (axes: readonly number[], kind: (i: number) => Crown) =>
   axes.map((axis, i) => [axis, kind(i)] as const);
 const between = (axes: readonly number[]) => axes.slice(1).map((axis, i) => (axis + axes[i]) / 2);
@@ -92,6 +103,19 @@ const centreAxes = [0.701, 0.769, 0.836, 0.903, 0.972];
 const northWingAxes = [0.04, 0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60];
 const northRisalitAxes = [0.685, 0.775, 0.865, 0.955];
 const pavilionAxes = [0.125, 0.375, 0.625, 0.875];
+// Strana do Nerudovy (ŠJů, „Nerudova, od Zámecké“): v modré části je vidět 8 os a západní rizalit
+// se dvěma, východní konec je mimo záběr. Počet 12 + 2 osy je dopočtený, ne spočítaný: rozteč
+// asi 3,2 m (hlavní křídla 2,9 m). Ulice stoupá o 2,8 m: patra jsou v rovině od terénu
+// u horního konce, přízemní okna jdou po chodníku.
+const nerudovaBlue = Array.from({ length: 12 }, (_, i) => (i + 0.5) / 12 * 0.84);
+const nerudovaPavilion = [0.88, 0.96];
+// Okna jsou na výšku (asi 1 : 2 v hlavním patře). Přízemí sleduje chodník, parapet metr nad ním.
+const nerudovaRows = (axes: readonly number[], length: number): Row[] => [
+  { sill: 0.09, head: 0.22, follow: { sill: 1.0, height: 1.6 },
+    openings: axes.map(axis => ({ axis, width: 1.05 / length, kind: 'window' })) },
+  { sill: 0.48, head: 0.70, openings: axes.map(axis => ({ axis, width: 1.15 / length, kind: 'window' })) },
+  { sill: 0.76, head: 0.93, openings: axes.map(axis => ({ axis, width: 1.05 / length, kind: 'window' })) },
+];
 // Krátké stěny jižního rizalitu a oblého severního nároží nemají okna, jen omítku a římsy.
 // Výšky pásů se berou ze sousedního velkého průčelí, aby na sebe navazovaly.
 const pavilionDatum: Point = [-1368.4, -34.95];
@@ -106,6 +130,7 @@ const palaceStub = (from: Point, to: Point, datumAt: Point = pavilionDatum): Fro
 const palace: readonly Front[] = [
   palaceStub([-1372.5, -28.5], [-1367.9, -29.1]),
   { ...creamFront, from: [-1367.9, -29.1], to: [-1368.9, -40.8],
+    gutterFace: atticGutterFace,
     rows: palaceRows(pavilionAxes, 11.74),
     deco: { banded: [[0, 1]], crowns: crowns(pavilionAxes, () => 'seg'), attic: true } },
   palaceStub([-1368.9, -40.8], [-1368.3, -40.9]),
@@ -113,6 +138,7 @@ const palace: readonly Front[] = [
   palaceStub([-1368.4, -42.2], [-1369.1, -42.2], palaceCentre),
   // Spodní římsa končí před půdorysem nízkého balkonu 480356996, korunní vede celá.
   { ...palaceFront, from: palaceSouth, to: palaceCentre, datumAt: palaceCentre,
+    gutterFace: atticGutterFace,
     cornices: [{ ...palaceCornices[0], span: [0, 0.56] }, palaceCornices[1]],
     zones: [[0.658, 1, palaceCream]],
     // Posledních pět os tvoří střední rizalit nad arkádou, v pravidelném rozestupu.
@@ -122,6 +148,7 @@ const palace: readonly Front[] = [
       attic: true, dormers: [0.18, 0.43],
       gable: { axis: 0.836, width: 8.6, base: [0.658, 0.999] } } },
   { ...palaceFront, from: palaceCentre, to: palaceNorth, datumAt: palaceCentre,
+    gutterFace: atticGutterFace,
     zones: [[0.64, 1, palaceCream]],
     rows: palaceRows([...northWingAxes, ...northRisalitAxes], 36.34),
     deco: { banded: [[0.64, 1]], strips: between(northWingAxes),
@@ -129,6 +156,11 @@ const palace: readonly Front[] = [
       attic: true, dormers: [0.13, 0.34] } },
   palaceStub([-1374, -113.6], [-1374.4, -114.7], palaceCentre),
   palaceStub([-1374.4, -114.7], [-1375.4, -115.1], palaceCentre),
+  { ...palaceFront, from: [-1375.4, -115.1], to: [-1420.5, -113.1], datumAt: [-1411.5, -114.0],
+    colour: palaceColour, noField: true, cornices: [palaceCornices[1]], zones: [[0.84, 1, palaceCream]],
+    rows: nerudovaRows([...nerudovaBlue, ...nerudovaPavilion], 45.14),
+    deco: { banded: [[0.84, 1]], aprons: true,
+      crowns: [...crowns(nerudovaBlue, () => 'flat'), ...crowns(nerudovaPavilion, () => 'seg')] } },
 ];
 
 // Vydaný půdorys balkonu je samostatný nízký díl paláce. Tři pole
@@ -149,9 +181,38 @@ const palaceArcade: readonly Front[] = [arcadeSide([-1371, -62.8], [-1369.3, -63
   ] }],
 }];
 
+export const THUN_PALACE = 559166327;
+const thunWidth = 52.28;
+// Nerudova 214/20, fotografie VitVit (Commons). Od vyššího západního konce:
+// pět os křídla, tři širší osy rizalitu a dalších pět os. Rozteč je přibližně 3,9–4,1 m.
+const thunAxes = [0.049, 0.123, 0.198, 0.273, 0.348, 0.422, 0.5, 0.578, 0.653, 0.727, 0.802, 0.877, 0.951];
+const thunWings = [...thunAxes.slice(0, 5), ...thunAxes.slice(8)];
+const thunWindows = (axes: readonly number[], width: number, shape?: Opening['shape']): Opening[] =>
+  axes.map(axis => ({ axis, width: width / thunWidth, kind: 'window', shape }));
+const thun: Front = {
+  from: [-1523.3, -119.6], to: [-1471.1, -122.4], datumAt: [-1522.0, -119.7],
+  colour: new Color('#cdbb98'), trim: new Color('#dfceb2'), door: new Color('#4b4236'), thun: true,
+  windowFrame: new Color('#634a35'), plate: 0.382, plateHeight: 3.1,
+  arcSteps: 6,
+  rows: [
+    { sill: 0.105, head: 0.315, openings: thunWindows(thunWings, 1.48) },
+    { sill: 0.43, head: 0.71, openings: [
+      ...thunWindows(thunAxes.filter(axis => axis !== 0.5), 1.48), ...thunWindows([0.5], 2.08, 'arch'),
+    ] },
+    { sill: 0.81, head: 0.93, openings: thunWindows(thunAxes, 1.46) },
+    { sill: 0, head: 0.075, openings: [0.422, 0.578].map(axis => ({ axis, width: 1.36 / thunWidth, kind: 'portal', shape: 'arch' })) },
+    { sill: 0, head: 0.295, openings: [{ axis: 0.5, width: 2.62 / thunWidth, kind: 'portal', shape: 'arch' }] },
+  ],
+  cornices: [
+    { height: 0.395, depth: 0.22, thickness: 0.25, band: true },
+    { height: 1, depth: 0.29, thickness: 0.26, span: [0, 0.383] },
+    { height: 1, depth: 0.29, thickness: 0.26, span: [0.617, 1] },
+  ],
+};
+
 const fronts = new Map<number, readonly Front[]>([
   [BLACK_EAGLE, [blackEagle, blackEagleSide]], [LICHTENSTEIN_PALACE, palace],
-  [LICHTENSTEIN_ARCADE, palaceArcade],
+  [LICHTENSTEIN_ARCADE, palaceArcade], [THUN_PALACE, [thun]],
 ]);
 const matches = (a: Point, x: number, z: number) => Math.hypot(a[0] - x, a[1] - z) < 0.13;
 
@@ -173,6 +234,7 @@ const glass = new Color('#526169'), timber = new Color('#886449'), joint = new C
 const stone = new Color('#b5a387'), hood = new Color('#a4513c'), gutter = new Color('#403934');
 const plasterShade = new Color('#cbbfb0'), iron = new Color('#3c4447');
 const sideFrame = new Color('#eee5d9'), sideGlass = new Color('#60717e');
+const thunDoorJoint = new Color('#25221e');
 
 type OpeningShape = { at: number; row: number; kind: Opening['kind']; shape: Opening['shape']; ring: Point[] };
 
@@ -220,17 +282,17 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
   const wallTop = eave - ground;
   const edgeLength = bay.half * 2;
   const lower = bottom - ground;
+  const streetAt = (t: number) => street?.(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) ?? ground;
   const plan: OpeningShape[] = [];
   for (const [rowIndex, row] of front.rows.entries()) for (const opening of row.openings) {
     const axis = opening.axis, x = edgeLength * (axis - 0.5), w = opening.width * bay.half;
     const portal = opening.kind !== 'window';
-    const streetAt = (t: number) => street?.(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) ?? ground;
     // Portál je uzavřený dveřmi. Spodní uzávěr ostění patří pod nižší
     // kraj chodníku, aby se v šikmém svahu nezobrazila vodorovná výplň.
     const foot = portal ? Math.min(streetAt(axis - opening.width / 2), streetAt(axis + opening.width / 2)) - 0.12
-      : ground + row.sill * height;
+      : row.follow ? streetAt(axis) + row.follow.sill : ground + row.sill * height;
     const lo = Math.max(lower + 0.015, foot - ground);
-    const hi = Math.min(height * row.head, wallTop - 0.25);
+    const hi = Math.min(row.follow ? lo + row.follow.height : height * row.head, wallTop - 0.25);
     if (lo + 0.35 >= hi) continue;
     const ring: Point[] = [[x - w, lo], [x + w, lo]];
     if (opening.shape) {
@@ -255,6 +317,15 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
       bay.quad(point(ring[i], d), point(ring[j], d), c, c, [0, 0, 1]);
     }
   };
+  if (front.ultraPlinth) {
+    // Stejná výška pásu jako u běžných fasád, měřená od uličního profilu.
+    // Mezi konci líce interpolujeme, aby sokl navazoval i přes hranice barevných polí.
+    const left = streetAt(0) - ground, rise = streetAt(1) - ground - left;
+    const { plinth, below, above } = SURVEYED_WALL;
+    bay.surveyWall((s, y) => plinth + Math.min(above, Math.max(-below, y - left - rise * (s / edgeLength + 0.5) - 0.52)));
+  } else if (front.thun) {
+    bay.surveyWall(() => SURVEYED_WALL.plaster);
+  }
   gb.setColor(front.colour);
   if (front.zones) {
     // Průčelí s barevnými rizality je jen s rovnou stěnou bez děr (simple).
@@ -270,6 +341,7 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
     const c = point(vertices[k], 0);
     bay.quad(point(vertices[i], 0), point(vertices[j], 0), c, c, [0, 0, 1]);
   }
+  bay.surveyWall();
 
   for (const { at, row, ring, kind, shape } of plan) {
     const portal = kind !== 'window';
@@ -281,7 +353,7 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
       const framed = front.simple === 'trim';
       const frame = framed ? front.trim : sideFrame;
       // Přízemní okno paláce má nad sebou prázdné pole ve společném rámu.
-      const field = framed && row === 0 ? hi + (hi - lo) * 0.52 : hi;
+      const field = framed && row === 0 && !front.noField ? hi + (hi - lo) * 0.52 : hi;
       gb.setColor(frame);
       bay.flat(left - (framed ? 0.15 : 0.095), right + (framed ? 0.15 : 0.095), lo - 0.075, field + 0.09, 0.012);
       if (field > hi) {
@@ -307,8 +379,10 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
     gb.setColor(shape === 'framedArch' ? stone : front.trim);
     for (const [i, p] of ring.entries()) {
       const q = ring[(i + 1) % ring.length], inward: P = [p[1] - q[1], q[0] - p[0], 0];
+      if (front.windowFrame && !portal) gb.setColor(front.windowFrame);
       bay.quad(point(p, rim), point(q, rim), point(q, inset), point(p, inset), inward);
       if ((!portal || i !== 0) && shape !== 'framedArch') {
+        if (front.windowFrame && !portal) gb.setColor(front.trim);
         bay.quad(point(expand(p), rim), point(expand(q), rim), point(q, rim), point(p, rim), [0, 0, 1]);
       }
     }
@@ -328,7 +402,7 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
         }
         continue;
       }
-      gb.setColor(front.door ? iron : joint);
+      gb.setColor(front.thun ? thunDoorJoint : front.door ? iron : joint);
       bay.flat(sx - 0.017, sx + 0.017, lo, hi - 0.007, inset + 0.008);
       bay.flat(left + 0.02, right - 0.02, lo + 0.86, lo + 0.90, inset + 0.008);
       if (shape === 'framedArch') {
@@ -356,22 +430,28 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
       }
     }
     else {
-      bay.pane(Math.round(at * 100), row, edgeLength, () => face(ring, inset));
-      gb.setColor(front.trim);
+      // Okna Thunu sídlí ve fasádě domu jako obytná patra, bez režimu výlohy.
+      bay.pane(Math.round(at * 100), front.thun ? row + 4 : row, edgeLength, () => face(ring, inset));
+      gb.setColor(front.windowFrame ?? front.trim);
       bay.flat(sx - 0.023, sx + 0.023, lo, hi, inset + 0.012);
       bay.flat(left, sx - 0.023, sy - 0.023, sy + 0.023, inset + 0.012);
       bay.flat(sx + 0.023, right, sy - 0.023, sy + 0.023, inset + 0.012);
       // Líc parapetu je blízko ostění. Čistý podhled je součástí malby vrcholů,
       // tenký výstupek už nevrhá rozpadlý stín do hrubé stínové mapy.
+      gb.setColor(front.trim);
       bay.flat(left - 0.12, right + 0.12, lo - 0.075, lo, 0.012);
       gb.setColor(plasterShade);
       bay.flat(left - 0.12, right + 0.12, lo - 0.11, lo - 0.075, 0.009);
     }
   }
 
-  if (front.deco) addPalaceDeco(front.deco, { gb, bay, height, wallTop, wall: front.colour, trim: front.trim,
-    openings: plan.map(({ row, ring }) => ({ row, left: ring[0][0], right: ring[1][0], lo: ring[0][1],
-      hi: Math.max(...ring.map(p => p[1])) })) });
+  if (front.deco || front.thun) {
+    const openings = plan.map(({ row, ring }) => ({ row, left: ring[0][0], right: ring[1][0], lo: ring[0][1],
+      hi: Math.max(...ring.map(p => p[1])) }));
+    if (front.deco) addPalaceDeco(front.deco, { gb, bay, height, wallTop, wall: front.colour, trim: front.trim, openings });
+    if (front.thun) addThunDetail({ gb, bay, height, wallTop, wall: front.colour, trim: front.trim, openings }, lower,
+      (s) => streetAt(s / edgeLength + 0.5) - ground);
+  }
 
   gb.setColor(plasterShade);
   const pier = (s: number) => {
@@ -423,7 +503,8 @@ export function addSurveyedFacade(gb: PortalMesh, front: Front, a: Point, b: Poi
     const at = ([s, top]: Point, [d, y]: Point): P => [s + d * (s === -bay.half ? aJoin : s === bay.half ? bJoin : 0), top + y, d];
     for (let j = 1; j < stations.length; j++) for (let i = 1; i < section.length; i++) {
       const p = section[i - 1], q = section[i], left = stations[j - 1], right = stations[j];
-      gb.setColor(i >= 4 && !band ? gutter : front.trim);
+      const metal = i === 4 ? front.gutterFace ?? gutter : gutter;
+      gb.setColor(i >= 4 && !band ? metal : front.trim);
       bay.quad(at(left, p), at(right, p), at(right, q), at(left, q), [0, q[0] > p[0] ? -1 : 1, 1]);
     }
     // Čela končí přesně v krajní rovině hrany.

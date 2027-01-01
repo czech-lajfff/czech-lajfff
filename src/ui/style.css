@@ -162,6 +162,16 @@ body.camera-feed-active #hud > :not(#hud-notify) { display: none !important; }
 }
 .credits { font-size: 0.6875rem; color: #c3ccd8; margin-top: 28px; }
 .credits a { color: #d3deef; }
+/* Při načítání (i s chybou) jen krátký text; plné znění rozbalí <details>, takže funguje i bez modulů. */
+.loading-sources { font-size: 0.8125rem; line-height: 1.5; color: #c3ccd8; margin-top: 20px; }
+.loading-sources a { color: #d3deef; }
+.loading-sources details { display: inline; }
+.loading-sources summary { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding-inline: 4px; vertical-align: middle; color: #d3deef; text-decoration: underline; cursor: pointer; list-style: none; }
+.loading-sources summary::-webkit-details-marker { display: none; }
+#loading:not(.title-ready) .loading-sources:not(:has(details[open])) ~ .credits { display: none; }
+#loading:not(.title-ready) .loading-sources ~ .credits { margin-top: 4px; }
+#loading:not(.title-ready):has(.loading-sources details[open]) { overflow-y: auto; align-items: safe center; }
+.title-ready .loading-sources { display: none; }
 
 #settings-btn, #look-btn { font-size: 1rem; padding: 12px 20px; border-radius: var(--r2); border: 0; background: var(--surface-2); color: var(--text); cursor: pointer; margin-left: 12px; }
 body.touch .loading-inner > :is(#settings-btn, #look-btn) { margin-top: 12px; }
@@ -425,6 +435,12 @@ body.touch #hud:has(#first-start:not([hidden])) #nav-panel { top: calc(var(--sta
   body.touch #first-start { padding: 6px 10px 7px; font-size: .75rem; line-height: 1.3; }
   body.touch #first-start[data-step="photo"] #first-start-night { display: none; }
 }
+@media (max-width: 340px) and (501px <= height <= 700px) {
+  @container herni-plocha (width < 14rem) {
+    /* Vysoký text průvodce nechá pod navigací volnou páčku. */
+    body.touch #hud:has(> #nav-panel:not(.hidden)) #first-start[data-step="bridge"] { line-height: 1.24; }
+  }
+}
 /* fotoaparát na telefonu na výšku: karta by zakryla střed rámečku, zbude z ní řádek a klepnutí ji rozbalí;
    HUD přitom leží nad dotykovou plochou pro rozhlížení, jinak by klepnutí zachytila ona */
 @media (max-width: 600px) and (min-height: 501px) {
@@ -645,3 +661,7 @@ body.touch #touch {
     }
   }
 }
+
+/* První jízda: označ klávesu a zvýrazni dostupný výstup i na dotyku. */
+#hud:has(#first-start[data-exit]:not([hidden])) #hud-prompt.show .offer:first-child kbd { background: var(--accent); color: #111; }
+body:has(#first-start[data-exit]:not([hidden])) [data-touch=e].ready { outline: 2px solid var(--accent); outline-offset: 3px; }

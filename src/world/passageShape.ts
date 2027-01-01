@@ -4,6 +4,9 @@ import { pointInRing } from '../core/util';
 export const PASSAGE_H = 3.6;
 // Značky v aFac: bez oken, ale se světlem z applyLampLight; svítidlo samo v noci září.
 export const PASSAGE_PLASTER: [number, number] = [-10, -2];
+/** aFac.w zaměřeného líce: výška vůči hraně soklu v metrech, nebo samotná omítka. */
+// Potřebuje Float32: Float16 má kolem 260 krok 0,25 m a slije obě strany hrany soklu.
+export const SURVEYED_WALL = { plinth: 260, plaster: 320, below: 20, above: 40 } as const;
 /** aFac.w omítky obyčejného průjezdu = tolik + metry pod stropem (Ultra podle nich kreslí sokl); Hrad tam má výšku nad dlažbou + 1, portály nulu */
 export const PASSAGE_DEPTH = 100;
 export const PASSAGE_FIXTURE: [number, number] = [-10, -3];

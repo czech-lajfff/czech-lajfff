@@ -28,7 +28,7 @@ export default {
       ['Terén a zahrady', 'ČÚZK, 2026, DMR 5G a RÚIAN', 'https://cuzk.gov.cz', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
       ['3D střechy, mosty a stromy v zahradách', 'datový podklad © IPR Praha', 'https://geoportalpraha.cz', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
       ['Jízdní řády', '© ROPID / Pražská integrovaná doprava', 'https://pid.cz/o-systemu/opendata/', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
-      ['Krajina v okolí', '© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium', 'https://esa-worldcover.org', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
+      ['Krajina v okolí', '© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium', 'https://doi.org/10.5281/zenodo.7254221', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
       ['Terén v okolí', 'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved', 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM'],
       ['Počasí', 'Open-Meteo', 'https://open-meteo.com', 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.cs'],
       ['Písma', 'Signika a Prague Plaque', null, 'SIL OFL 1.1', '/pisma/signika-OFL.txt'],

@@ -132,7 +132,7 @@ describe('mobiliář: kolize a modely', () => {
     expect(b.max.y).toBeCloseTo(0.9125, 4);
   });
   it('modely: stropy trojúhelníků, stojí na zemi, vejdou se do půdorysu', () => {
-    const CAP: Record<string, number> = { bench: 150, waste_basket: 80, bollard: 48, bicycle_parking: 90, drinking_water: 60, advertising_column: 120, picnic_table: 96, recycling: 96, shelter: 160, cafe_table: 240, parasol: 48, planter: 24, table_tennis: 144 };
+    const CAP: Record<string, number> = { bench: 150, waste_basket: 88, bollard: 48, bicycle_parking: 90, drinking_water: 60, advertising_column: 120, picnic_table: 96, recycling: 96, shelter: 160, cafe_table: 240, parasol: 48, planter: 24, table_tennis: 144 };
     for (const k of FURN) {
       const g = furnitureGeometry(k);
       expect(triCount(g), k).toBeLessThanOrEqual(CAP[k]);

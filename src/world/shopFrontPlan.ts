@@ -1,5 +1,5 @@
 // Existing-wall shopfronts: local windows around one POI or a continuous street frontage when footfall permits it.
-import { shopOpening, residentialDoorOpening, type WallRect, bayCount, DOOR_GROUP, doorAxisInGroup, MIN_PORTAL_WALL, snapFacade, type wallRuns } from './facade';
+import { shopOpening, residentialDoorOpening, type WallRect, bayCount, DOOR_GROUP, doorAxisInGroup, MIN_PORTAL_WALL, snapFacade, WINDOW, type wallRuns } from './facade';
 import type { ArcadeSpan } from './arcades';
 
 export const SHOP_WALL = 0, SHOP_WINDOW = 1, SHOP_ENTRANCE = 2, SHOP_PIER = 3;
@@ -87,14 +87,16 @@ export function planShopFront(
 export const SHOP_PACK_MIN = 2 ** 31, SHOP_PACK_TAG = 0x4f000000;
 /** Flag bit reserved outside the length and eight 2-bit section values. */
 export const SHOP_PACK_FULL_FLAG = 0x10000000;
+export const SHOP_PACK_RESIDENTIAL_FLAG = 0x20000000;
 const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
 
-export function packShopFront(length: number, cells: readonly ShopSection[], fullFrontage = false): number {
+export function packShopFront(length: number, cells: readonly Pick<ShopSection, 'kind'>[], fullFrontage = false, residential = false): number {
   const q = Math.round(length * 20);
   if (q < MIN_PORTAL_WALL * 20 || q > 0xfff) return snapFacade(length);
   let mask = 0;
   cells.forEach(({ kind }, i) => { mask |= kind << (2 * i); });
-  bits[0] = SHOP_PACK_TAG + (fullFrontage ? SHOP_PACK_FULL_FLAG : 0) + (mask << 12) + q;
+  const flag = residential ? SHOP_PACK_RESIDENTIAL_FLAG : fullFrontage ? SHOP_PACK_FULL_FLAG : 0;
+  bits[0] = SHOP_PACK_TAG + flag + (mask << 12) + q;
   return float[0];
 }
 
@@ -110,6 +112,13 @@ export function shopFrontOpenings(packed: number, windowsOnly = false): WallRect
   const kinds = shopPlanKinds(packed);
   float[0] = packed;
   const data = bits[0] - SHOP_PACK_TAG, len = (data & 0xfff) * 0.05, bay = len / kinds.length;
+  if ((data & SHOP_PACK_RESIDENTIAL_FLAG) !== 0) {
+    return kinds.flatMap((kind, i) => {
+      const u = (i + 0.5) * bay;
+      if (kind === SHOP_WINDOW) return [{ u0: u - WINDOW.trimHalf, u1: u + WINDOW.trimHalf, y0: WINDOW.trimSill, y1: WINDOW.trimTop }];
+      return !windowsOnly && kind === SHOP_HOME ? [residentialDoorOpening(u)] : [];
+    });
+  }
   const full = (data & SHOP_PACK_FULL_FLAG) !== 0;
   return kinds.flatMap((kind, i) => kind === SHOP_WINDOW || (!windowsOnly && (kind === SHOP_ENTRANCE || (full && kind === SHOP_HOME)))
     ? [full && kind === SHOP_HOME ? residentialDoorOpening((i + 0.5) * bay) : shopOpening((i + 0.5) * bay, bay, kind === SHOP_ENTRANCE, full, i === 0 || i === kinds.length - 1)] : []);

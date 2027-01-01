@@ -4,7 +4,7 @@ import { LANDMARKS } from '../data/landmarks';
 import { toLocal } from '../geo/proj';
 
 /** kroky výletu v doporučeném pořadí (lze je splnit i jinak, odměna jen poprvé) */
-export type TripStepId = 'ticket' | 'orloj' | 'bridge' | 'tram' | 'funicular' | 'petrin' | 'treat' | 'save';
+export type TripStepId = 'orloj' | 'ticket' | 'bridge' | 'tram' | 'funicular' | 'petrin' | 'treat' | 'save';
 
 export interface TripStep {
   id: TripStepId;
@@ -27,8 +27,8 @@ export const ORLOJ = landmark('orloj');
 const PETRIN_TOWER = landmark('petrin');
 
 export const TRIP_STEPS: readonly TripStep[] = [
-  { id: 'ticket', reward: 50 },
   { id: 'orloj', target: ORLOJ, reward: 50 },
+  { id: 'ticket', reward: 50 },
   { id: 'bridge', target: LESSER_BRIDGE_TOWER, reward: 100 },
   { id: 'tram', target: TRAM_MALOSTRANSKE, reward: 100 },
   { id: 'funicular', target: FUNI_UJEZD, reward: 100 },

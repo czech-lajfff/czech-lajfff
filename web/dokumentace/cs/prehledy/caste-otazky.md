@@ -38,7 +38,7 @@ Protože je to tak v Praze. Čas i počasí se řídí skutečností. Jiný čas
 
 ### Proč nejezdí metro nebo má muzeum zavřeno?
 
-Platí skutečné jízdní řády a otevírací doby. V noci použij [noční tramvaj](../postupy/mhd.md#v-noci).
+Veřejná doprava jezdí podle uložených jízdních řádů a památky mají otevřeno podle zveřejněných otevíracích dob. V noci použij [noční tramvaj](../postupy/mhd.md#v-noci).
 
 ### Našel jsem chybu proti skutečnosti. Co s tím?
 

@@ -24,8 +24,9 @@ const keep = (r: RailRec): boolean => {
   return false;
 };
 
-/** mostní koleje, které se přesto uhlazují: na severním předmostí Palackého mostu mají v OSM viditelné zlomy */
-const CURVED_BRIDGE: ReadonlySet<number> = new Set([476017594, 476073795, 938201416, 996102484, 996102485]);
+/** mostní koleje, které se přesto uhlazují: na severním předmostí Palackého a Čechova mostu mají v OSM viditelné zlomy */
+const CURVED_BRIDGE: ReadonlySet<number> = new Set([476017594, 476073795, 938201416, 996102484, 996102485,
+  475364605, 475364616, 475364617, 476507514]);
 
 /** Uhlazená mostní kolej ze seznamu, ostatní beze změny. Konce drží směr krajního úseku, takže navazující koleje sedí. */
 export function curveBridgeRail(r: RailRec): RailRec {

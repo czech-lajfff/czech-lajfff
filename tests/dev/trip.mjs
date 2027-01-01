@@ -41,16 +41,24 @@ const hint = await guide.then((h) => h.jsonValue(), () => '');
 check('nová hra: průvodce prvním spuštěním', hint.includes('Pohyb') && hint.includes('pauzy'), hint.slice(0, 160));
 await ev(() => { const g = window.game, n = g.hud.notify.bind(g.hud); window.__notes = []; g.hud.notify = (t, k, ms) => { window.__notes.push(t); n(t, k, ms); }; });
 
-// telefon: Výlet první, krok 1 jízdenka (bez navigace)
+// telefon: Výlet první, krok 1 fotka orloje (navigace)
 await page.keyboard.press('KeyP');
 await page.waitForSelector('#phone:not(.hidden) .apps .app');
 const first = await ev(() => document.querySelector('#phone .apps .app')?.dataset.a);
 check('Výlet je první aplikace v telefonu', first === 'trip', first);
 await page.click('[data-a="trip"]');
 const p0 = await ev(() => document.getElementById('phone').textContent);
-check('aplikace: kroky výletu, první jízdenka', p0.includes('Výlet po Praze') && p0.includes('jízdenku') && p0.includes('Malostranské'), p0.slice(0, 120));
+check('aplikace: kroky výletu, jízdenka v seznamu', p0.includes('Výlet po Praze') && p0.includes('jízdenku') && p0.includes('Malostranské'), p0.slice(0, 120));
+// navigace k orloji a jeho fotka, pak přijde na řadu jízdenka
+await page.click('[data-a="trip-nav"]');
+const wp0 = await ev(() => { const w = window.game.maps.waypoint; return w && { label: w.label, x: w.x, z: w.z }; });
+check('navigace k orloji', !!wp0 && wp0.label.includes('orloj'), JSON.stringify(wp0));
+check('telefon se po Navigovat zavře', await ev(() => !window.game.phone.open));
+await ev(() => window.game.photo.taken.add('orloj'));
+await sim(1);
+check('fotka orloje: krok splněn', (await done()).includes('orloj'));
+await page.keyboard.press('KeyP');
 // jízdenka z telefonu
-await page.click('[data-a="home"]');
 await page.click('[data-a="tickets"]');
 const m0 = await ev(() => window.game.economy.money);
 await page.click('[data-a="buy"][data-v="90"]');
@@ -78,15 +86,14 @@ const updated = await ev(() => ({
 }));
 check('otevřený Výlet po nákupu ihned ukazuje navigaci a drží fokus i posun',
   early.action === 'tickets' && early.scroll > 0 && updated.action === 'trip-nav' &&
-  updated.scroll === early.scroll && updated.done === 1, JSON.stringify({ early, updated }));
+  updated.scroll === early.scroll && updated.done === 2, JSON.stringify({ early, updated }));
 await narrowPhone.evaluate(el => el.remove());
-// navigace k dalšímu kroku (orloj)
+// po jízdence vede navigace dál ke Karlovu mostu
 await page.click('[data-a="home"]');
 await page.click('[data-a="trip"]');
 await page.click('[data-a="trip-nav"]');
-const wp0 = await ev(() => { const w = window.game.maps.waypoint; return w && { label: w.label, x: w.x, z: w.z }; });
-check('navigace k orloji', !!wp0 && wp0.label.includes('orloj'), JSON.stringify(wp0));
-check('telefon se po Navigovat zavře', await ev(() => !window.game.phone.open));
+const wp1 = await ev(() => { const w = window.game.maps.waypoint; return w && w.label; });
+check('po jízdence navigace ke Karlovu mostu', !!wp1 && wp1.includes('Karlův most'), wp1);
 await page.keyboard.press('KeyP');
 await page.click('#phone [data-a="trip"]');
 const viewDone = () => page.locator('#phone .row.done').count();
@@ -95,12 +102,7 @@ const checkView = async (label) => {
   check(`otevřený Výlet: ${label}`, count === expected, `${count}/${expected}`);
 };
 
-// fotka orloje → navigace sama na další krok (most)
-await ev(() => window.game.photo.taken.add('orloj'));
-await sim(1);
-const wp1 = await ev(() => { const w = window.game.maps.waypoint; return w && w.label; });
-check('fotka orloje: krok splněn, navigace dál ke Karlovu mostu', (await done()).includes('orloj') && !!wp1 && wp1.includes('Karlův most'), wp1);
-await checkView('fotka orloje');
+await checkView('jízdenka');
 // Vzorky souvislé chůze přes mostovku. Nemění polohu hráče ve skutečné scéně.
 await ev(() => {
   const g = window.game, pos = g.trip.d.player.pos;

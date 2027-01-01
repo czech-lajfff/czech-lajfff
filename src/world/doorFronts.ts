@@ -9,6 +9,8 @@ import { isChurchBuilding, isHiddenBuilding } from './landmarkRules';
 import { modernFacadeProfile } from './modernFacadeProfile';
 import { SHOP_PACK_MIN, shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
 import { surveyedDoorAxes, surveyedFacade } from './surveyedFacade';
+import { roofWingFronts } from './roofWingFronts';
+import { splitWingEdge } from './roofWings';
 
 /** Střed dveří nakreslených na fasádě: bod na stěně a normála ven z domu. */
 export interface DrawnDoor { x: number; z: number; nx: number; nz: number }
@@ -31,8 +33,8 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
   if (profile && isCornerProfile(profile.code)) return out;
   const runs = wallRuns(p), side = ringArea(p) > 0 ? 1 : -1, arcades = b.arcades ?? [];
   const arc = arcades.length ? arcadeOpenings(p, arcades).spans : undefined;
-  const fronts = b.shopPoints
-    ? shopFrontsForRing(p, runs, b.shopPoints, arcades, b.coveredPassages ?? [], b.shopFullRuns, b.passage?.opens[0]) : undefined;
+  const fronts = roofWingFronts(rec, runs) ?? (b.shopPoints
+    ? shopFrontsForRing(p, runs, b.shopPoints, arcades, b.coveredPassages ?? [], b.shopFullRuns, b.passage?.opens[0]) : undefined);
   const style = buildingStyle(rec), hall = cladStyle(rec, style.kind, style.roofShape, style.area) === HALL_STYLE;
   const edgeOf = (i: number) => {
     const j = (i + 1) % n, ax = p[i * 2], az = p[i * 2 + 1], dx = p[j * 2] - ax, dz = p[j * 2 + 1] - az, len = Math.hypot(dx, dz) || 1;
@@ -46,6 +48,7 @@ export function drawnDoors(b: PlacedBuilding): DrawnDoor[] {
     if (runLen < MIN_PORTAL_WALL || profile && !(b.shopEdges?.has(i) && districtBandProfile(rec.id))) continue;
     const { len, at } = edgeOf(i), open = [...arc?.get(i) ?? [], ...b.passage?.opens[0][i] ?? []];
     const j = (i + 1) % n, ax = p[2 * i], az = p[2 * i + 1];
+    if (rec.whole && splitWingEdge(rec.id, ax, az, p[2 * j], p[2 * j + 1])) continue;
     const historical = open.length === 0 && surveyedFacade(rec.id, ax, az, p[2 * j], p[2 * j + 1]);
     if (historical) {
       for (const axis of surveyedDoorAxes(historical, ax, az)) out.push(at(axis * len));

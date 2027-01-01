@@ -1,5 +1,6 @@
 // Kamenná nábřeží. Voda není v TileData.areas: nepřestřižený vnější obrys řeky je v base.water.
 // Okna jen vybírají pobřeží v centru; směr, délka i zakřivení zdi jsou z uzlů OSM.
+import { outsideStairOpening, stairOpening } from './jiraskuvStairs';
 import type { QuayKit } from './ultra/quay';
 import { PromenadeLife } from './promenadeLife';
 import type { GameTime } from '../core/GameTime';
@@ -49,7 +50,9 @@ export function shoreSpans(p: ArrayLike<number>, include = selected) {
   let station = 0;
   pts.forEach((a, i) => {
     const b = next(i), n = ends[i], m = ends[(i + 1) % pts.length], len = Math.hypot(b.x - a.x, b.z - a.z);
-    const steps = Math.ceil(len / 10);
+    // spodní cesta u Masarykova nábřeží má zlomy nivelety, díly po 10 m by z nich udělaly schody ve sklonu
+    const fine = (a.x + b.x) / 2 > -575 && (a.x + b.x) / 2 < -495 && (a.z + b.z) / 2 > 1170 && (a.z + b.z) / 2 < 1232;
+    const steps = Math.ceil(len / (fine ? 3 : 10));
     const point = (t: number): Vertex => ({
       x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t,
       nx: n.x + (m.x - n.x) * t, nz: n.z + (m.z - n.z) * t, s: station + len * t
@@ -174,6 +177,8 @@ function meetBridge(col: Collision, x: number, z: number, y: number, width: numb
 
 /** začátek mostního zábradlí severního nájezdu Jiráskova mostu (way/133330970), u něj končí zábradlí nábřeží */
 const PARAPET_END = { x: -534.73, z: 1272.25 };
+// Konec původní mříže držíme za sloupkem před vstupem na schody.
+const STAIR_RAIL_SPAN = { x: -531.31, z: 1268.32 };
 
 /** okraj koruny vůči desce: před koncem zábradlí nájezdu těsně nad ní, za ním pod ní, jinak po mostě vedou tenké čáry */
 const seamLift = (z: number) => z > PARAPET_END.z ? -0.03 : 0.005;
@@ -450,14 +455,31 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     const point = (t: number, d: number, h: number): P => [a.x + (b.x - a.x) * t + (a.nx + (b.nx - a.nx) * t) * d,
     A.y + (B.y - A.y) * t + h, a.z + (b.z - a.z) * t + (a.nz + (b.nz - a.nz) * t) * d];
     const footA = point(0, 0, 0), footB = point(1, 0, 0); footA[1] = A.base; footB[1] = B.base;
-    if (w === RASIN_WIDTH) vaultWall(a, b, point, A.base, B.base, (q, c, uv) => quad(q, c, idx, uv));
+    const cutStairs = !!col.bridges.jiraskuvStairs && w === RASIN_WIDTH && Math.min(a.z, b.z) < 1275 && Math.max(a.z, b.z) > 1267
+      && Math.min(a.x, b.x) < -530 && Math.max(a.x, b.x) > -536;
+    const aroundStairs = (q: [P, P, P, P], c: THREE.Color, uv = DEFAULT_UV, walkable = false) => {
+      const corners = cutStairs ? q.map((p, i) => [...p, uv[2 * i], uv[2 * i + 1]]) : null;
+      const parts = corners && outsideStairOpening(corners);
+      if (!parts || (parts.length === 1 && parts[0] === corners)) {
+        quad(q, c, idx, uv);
+        if (walkable) { floor([q[0], q[1], q[2]]); floor([q[0], q[2], q[3]]); }
+        return;
+      }
+      for (const part of parts) for (let i = 2; i < part.length; i++) {
+        const tri = [part[0], part[i - 1], part[i]];
+        const [a, b, d] = tri.map(v => v.slice(0, 3) as P);
+        quad([a, b, d, d], c, idx, [...tri.flatMap(v => v.slice(3)), ...part[i].slice(3)]);
+        if (walkable) floor([a, b, d]);
+      }
+    };
+    if (w === RASIN_WIDTH) vaultWall(a, b, point, A.base, B.base, (q, c, uv) => aroundStairs(q, c, uv));
     else if (profileA.smichov || profileB.smichov) {
       const { inner: floorA } = promenadeLevels(span.a, w, col.terrain), { inner: floorB } = promenadeLevels(span.b, w, col.terrain);
       smichovWall(span, point, A.base, B.base, floorA, floorB, (q, c, uv) => quad(q, c, idx, uv));
     }
     else quad([footA, footB, point(1, 0, -.24), point(0, 0, -.24)], face, idx,
       [a.s / 5, A.base, b.s / 5, B.base, b.s / 5, B.y - .24, a.s / 5, A.y - .24]);
-    quad([point(0, -.12, -.24), point(1, -.12, -.24), point(1, -.12, 0), point(0, -.12, 0)], cap);
+    aroundStairs([point(0, -.12, -.24), point(1, -.12, -.24), point(1, -.12, 0), point(0, -.12, 0)], cap, DEFAULT_UV);
     // Zadní hrana jde podél vozovky a kolejí; body po 2 m, ale rovná hrana zůstane jedním čtyřúhelníkem.
     const near = linesNear(streets, span.a, span.b, Math.max(profileA.front, profileB.front));
     // obrubník Masarykova nábřeží se láme i uvnitř dílu, proto tam má zadní hrana hustší body
@@ -661,8 +683,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
           const p = paved(el, l, depths[n - 1]), s = paved(er, r, depths[n - 1]), o = paved(er, r, depths[n]), q = paved(el, l, depths[n]);
           if (Math.max(Math.hypot(q[0] - p[0], q[2] - p[2]), Math.hypot(o[0] - s[0], o[2] - s[2])) < 1e-3) continue; // koruna je tu užší
           const top: [P, P, P, P] = [p, s, o, q];
-          quad(top, cap, idx, top.flatMap(joints));
-          floor([p, s, o]); floor([p, o, q]);
+          aroundStairs(top, cap, top.flatMap(joints), true);
         }
         if (!(!span.width && isLavka(mx, mz))) {
           const bl = cross(l)[1], br = cross(r)[1];
@@ -738,14 +759,49 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     const foot = ((PARAPET_END.x - ra[0]) * rx + (PARAPET_END.z - ra[2]) * rz) / (rx * rx + rz * rz || 1);
     const atParapet = masaryk && foot > 0 && foot < 1 && Math.hypot(ra[0] + rx * foot - PARAPET_END.x, ra[2] + rz * foot - PARAPET_END.z) < 0.5;
     const underRamp = masaryk && !!masarykBridgeWall(middle) && middle.z > PARAPET_END.z && middle.z < 1285;
-    const end = atParapet ? foot : 1;
+    let end = atParapet ? foot : 1;
+    if (masaryk && col.bridges.jiraskuvStairs && Math.hypot(rb[0] - STAIR_RAIL_SPAN.x, rb[2] - STAIR_RAIL_SPAN.z) < .05) {
+      const post = Math.floor(b.s / 6) * 6;
+      if (post >= a.s) end = Math.min(end, (post + .125 - a.s) / (b.s - a.s));
+    }
     if (masaryk) {
       // Svislé čelo končí dlažbou. Vyšší kolize stojí v rovině viditelné mříže.
-      walls.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, base: Math.min(A.base, B.base),
-        top: A.y, topB: B.y, slopedGuard: true, id: -1 });
+      const openings = (ax: number, az: number, bx: number, bz: number) =>
+        col.bridges.jiraskuvStairs ? stairOpening(ax, az, bx, bz) : [0, 1];
+      const addGuard = (offset: number, limit: number, height: number) => {
+        const p = point(0, offset, 0), q = point(limit, offset, 0);
+        const ranges = openings(p[0], p[2], q[0], q[2]);
+        for (let i = 0; i < ranges.length; i += 2) {
+          const lo = ranges[i] * limit, hi = ranges[i + 1] * limit;
+          if (hi - lo < 1e-6) continue;
+          const l = point(lo, offset, 0), r = point(hi, offset, 0);
+          walls.push({ ax: l[0], az: l[2], bx: r[0], bz: r[2], base: height ? Math.min(l[1], r[1]) : Math.min(A.base, B.base),
+            top: l[1] + height, topB: r[1] + height, slopedGuard: true, id: -1 });
+        }
+        return ranges;
+      };
+      addGuard(0, 1, 0);
       const y = A.y + (B.y - A.y) * end, stop = point(end, .2, 0);
-      if (!underRamp) walls.push({ ax: ra[0], az: ra[2], bx: stop[0], bz: stop[2], base: Math.min(A.y, y),
-        top: A.y + 1.035, topB: y + 1.035, slopedGuard: true, id: -1 });
+      if (!underRamp) {
+        // Podesta a její zábrana už uzavírají okraj u napojení na most.
+        if (atParapet && openings(ra[0], ra[2], stop[0], stop[2]).length > 2) continue;
+        const ranges = addGuard(.2, end, 1.035);
+        // U mezery se rozřeže i viditelné zábradlí, dolní pás dlažby pokračuje.
+        if (ranges.length > 2) {
+          for (let i = 0; i < ranges.length; i += 2) {
+            const l = ranges[i] * end, r = ranges[i + 1] * end;
+            if (r - l < 1e-6) continue;
+            strip(l, r, .97, .97, .065); strip(l, r, .19, .19, .045);
+            const post = Math.min((r - l) / 2, .07 / Math.hypot(rx, rz));
+            const count = Math.max(1, Math.ceil((r - l) * Math.hypot(rx, rz) / 0.6));
+            for (let j = 0; j <= count; j++) {
+              const t = l + (r - l - post) * j / count;
+              strip(t, t + post, 0, 0, 1.04);
+            }
+          }
+          continue;
+        }
+      }
       if (atParapet) {
         walls.push({ ax: stop[0], az: stop[2], bx: PARAPET_END.x, bz: PARAPET_END.z, base: y,
           top: y + 1.035, topB: y + 1.035, slopedGuard: true, id: -1 });

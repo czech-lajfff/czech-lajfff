@@ -8,7 +8,7 @@ import { GABLE_CURVED, GABLE_DECOR, GABLE_PACK } from './gableFrames';
 import { nightOnly } from '../nightVariant';
 import { museumPlaster } from './smetanaSgraffito';
 import { passagePlaster, portalStone } from './passagePlaster';
-import { PASSAGE_DEPTH, PASSAGE_H } from '../passageShape';
+import { PASSAGE_DEPTH, PASSAGE_H, PASSAGE_PLASTER, passageGLSL, SURVEYED_WALL } from '../passageShape';
 import { roofBranch, roofCommon } from './roofShader';
 import { OPENS } from './shopKinds';
 import { SHOP_ENTRANCE, SHOP_HOME, SHOP_MAX_BAYS, SHOP_WINDOW } from '../shopFrontPlan';
@@ -125,7 +125,10 @@ UCell uCell(vec2 p) {
     bi = clamp(floor(u / bay), 0.0, count - 1.0);
     uint section = (gPlanBits >> (2u * uint(bi))) & 3u;
     float edge = (bi < 0.5 || bi >= count - 1.0) ? 1.0 : 0.0;
-    if (section == ${SHOP_WINDOW}u) {
+    if ((gPlanBits & 0x40000u) != 0u) {
+      if (section == ${SHOP_HOME}u) { c.type = 2; c.r = vec4(0.65, 0.02, 2.9, 2.25); c.d = 0.30; }
+      else { c.type = 1; c.r = vec4(0.5, 1.2, 2.7, 9.0); c.d = 0.17; }
+    } else if (section == ${SHOP_WINDOW}u) {
       float hw = gFull ? min(4.4, bay * 0.42) : min(1.48, bay * 0.44);
       if (edge > 0.5) hw = max(hw, bay * 0.5 - 0.8);
       if (edge > 0.5 && gH < 0.5) hw = min(hw, max(0.6, bay * 0.5 - 0.62)); // zadní stěna podloubí: u rohu zbývá zeď pro nárožní pilíř
@@ -1237,6 +1240,43 @@ if (uVault()) {
 }
 `;
 
+const surveyedWall = /* glsl */ `
+if (${passageGLSL(PASSAGE_PLASTER)} && vWal.w >= ${f1(SURVEYED_WALL.plinth - SURVEYED_WALL.below)} &&
+    vWal.w <= ${f1(SURVEYED_WALL.plaster)}) {
+  uPassage = true;
+  vec3 wn = normalize(vNormal) * mat3(viewMatrix);
+  vec2 axis = normalize(vec2(wn.z, -wn.x));
+  vec3 rel = -vViewPosition * mat3(viewMatrix);
+  vec2 q = vec2(dot(rel.xz, axis), rel.y);
+  uGx = dFdx(q); uGy = dFdy(q);
+  q += vec2(dot(cameraPosition.xz, axis), cameraPosition.y);
+  uT = normalize(cross(viewMatrix[1].xyz, vNormal));
+  uUp = viewMatrix[1].xyz;
+  float px = max(length(uGx), length(uGy));
+  float height = vWal.w - ${f1(SURVEYED_WALL.plinth)};
+  float stone = 1.0 - ustep(0.0, height, 0.02 + px);
+  vec3 paint = diffuseColor.rgb, col = vec3(0.0), nm = vec3(0.0);
+  if (stone < 1.0) {
+    float cloud = unoise(q * 0.23) * 0.6 + unoise(q * vec2(0.9, 0.35)) * 0.4;
+    col = paint * mix(vec3(1.0), usTint(${L.plaster}, q, 2.3), 0.75) * (0.92 + 0.16 * cloud);
+    nm = usB(${L.plaster}, q, 2.3);
+  }
+  if (stone > 0.0) {
+    float block = floor(q.x / 1.1);
+    vec2 sampleAt = q + uh2(vec2(block, 3.0)) * 5.0;
+    float joint = ustep(0.543, abs(fract(q.x / 1.1) - 0.5) * 1.1, 0.008 + px);
+    vec3 rock = vec3(0.43, 0.41, 0.37) * mix(vec3(1.0), usTint(${L.stone}, sampleAt, 1.6), 0.8);
+    rock *= (0.93 + 0.14 * uh2(vec2(block, 4.0))) * (1.0 - 0.40 * joint);
+    col = mix(col, rock, stone);
+    nm = mix(nm, usB(${L.stone}, sampleAt, 1.6), stone);
+  }
+  float wet = uWallWet * mix(0.35, 0.75, stone);
+  diffuseColor.rgb = col * (1.0 - 0.28 * wet);
+  uRough = mix(0.80 + 0.16 * nm.z, 0.52, wet);
+  uN = normalize(vec3((nm.xy - 0.5) * (1.0 - smoothstep(0.012, 0.06, px)), 1.0));
+}
+`;
+
 /** po `normal_fragment_maps`: normála ze štuku a povrchu do prostoru kamery */
 const facadeNormal = /* glsl */ `
 if (uVault()) {
@@ -1288,6 +1328,6 @@ if (isnan(dot(outgoingLight, vec3(1.0)))) outgoingLight = vec3(0.0);
 
 /** kusy GLSL, které Buildings.ts vloží do své kopie materiálu domů */
 export const facadeGlsl = {
-  common: common + facadeOwn + roofCommon, roof: roofBranch(L.render), setup: facadeSetup, branch: facadeBranch, overlay: facadeOverlay + museumPlaster(L.plaster) + passagePlaster(L.plaster) + portalStone(L.stone),
+  common: common + facadeOwn + roofCommon, roof: roofBranch(L.render), setup: facadeSetup, branch: facadeBranch, overlay: facadeOverlay + museumPlaster(L.plaster) + passagePlaster(L.plaster) + portalStone(L.stone) + surveyedWall,
   normal: facadeNormal, light: facadeLight, reflection: facadeReflection,
 };

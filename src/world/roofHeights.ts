@@ -4,7 +4,7 @@ import centreIds from '../data/centreRoofsLinks.json';
 import centreLevels from '../data/centreRoofs.json';
 import slopeIds from '../data/slopeRoofsLinks.json';
 import slopeLevels from '../data/slopeRoofs.json';
-import { measuredWing } from './roofWings';
+import { hasSplitWings, measuredWing } from './roofWings';
 import { babaEstimate } from '../data/babaColony';
 import { joinRoofColours, type RoofColour } from '../data/roofColoursFile.mjs';
 import { joinRoofHeights } from '../data/roofHeightsFile.mjs';
@@ -54,8 +54,10 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
   for (const b of buildings) {
     const published = heights.get(b.id), colour = published?.[2];
     const roof = published?.[0] == null ? centre.get(b.id) ?? published : published;
+    const wing = roof?.[0] != null || hasSplitWings(b.id) ? measuredWing(b, buildings) : undefined;
+    const asl = wing?.asl ?? roof?.[0];
     if (colour) b.roofColour = colour;
-    if (!roof || roof[0] === null) {
+    if (asl == null) {
       const slope = slopes.get(b.id);
       if (slope !== undefined) {
         const h = slope === null ? 4.3 : Math.round((slope - waterLevelAsl - roofFoot(b.id, b.p, height, heights)) * 10) / 10;
@@ -82,14 +84,13 @@ export function applyRoofHeights(buildings: { id: number; h: number; p: ArrayLik
       if (estimate && b.h !== estimate) { b.h = estimate; changed++; } // jen výška, tvar střechy odhad nemění
       continue;
     }
-    const wing = measuredWing(b, buildings);
-    const asl = wing?.asl ?? roof[0], rise = wing?.rise ?? roof[1];
+    const rise = wing?.rise ?? roof?.[1];
     const h = Math.round((asl - waterLevelAsl - highFoot(b.p, height)) * 10) / 10;
     // Kóta pod terénem nebo mimo rozsah formátu: dům zůstane podle OSM.
     if (!(h > 1 && h <= 6553.5)) continue;
     b.h = h;
     b.fixedTop = true;
-    if (rise !== null) b.rise = rise;
+    if (rise != null) b.rise = rise;
     changed++;
   }
   return changed;

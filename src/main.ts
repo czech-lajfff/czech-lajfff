@@ -1,3 +1,4 @@
+import { reloadPage } from './core/reloadPage';
 import type { TransitData } from './data/types';
 import { loadRiver } from './world/riverLoad';
 import { dataPath as data } from './data/dataPath';
@@ -132,12 +133,12 @@ retryBtn.onclick = () => retryStart();
 /** poslední chyba startu, dokud nabízíme nový pokus */
 let failure: { error: unknown; network: boolean } | undefined;
 function retryStart(): void {
-  if (!failure) { location.reload(); return; }
+  if (!failure) { reloadPage(); return; }
   const { error } = failure;
   const plan = retryPlan(error, !!gameRef, navigator.onLine !== false);
   if (plan === 'wait') { setP(0, () => t('ui.load.offline', { phase: startErrorText(error) })); return; }
   failure = undefined;
-  if (plan === 'reload') { location.reload(); return; }
+  if (plan === 'reload') { reloadPage(); return; }
   mapFailure = undefined;
   text.removeAttribute('role');
   retryBtn.classList.add('hidden');

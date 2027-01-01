@@ -1,6 +1,6 @@
 /* Editor postavy: vlevo náhled na celou výšku, vpravo záložky a posuvné volby. V DOM jsou záložky první kvůli klávesnici a čtečkám. */
 /* řádek s licencemi na úvodu by pod oknem prosvítal */
-body:has(#look-menu:not(.hidden)) .credits { visibility: hidden; }
+body:has(#look-menu:not(.hidden)) :is(.credits, .loading-sources) { visibility: hidden; }
 .look-panel { display: grid; grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 1.5rem; width: min(100rem, 100%); height: min(64rem, 100vh - 24px); height: min(64rem, 100dvh - 24px); overflow: hidden; }
 .look-panel h2 { grid-area: 1 / 2; margin-bottom: .75rem; }
 .look-tabs { grid-area: 2 / 2; display: flex; gap: 4px; margin-bottom: .75rem; overflow-x: auto; scrollbar-width: none; }

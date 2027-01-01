@@ -3,7 +3,10 @@ import { expect, it } from 'vitest';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { curveBridgeRail, curveTracks } from '../../src/roads/trackCurve';
 
-const IDS = [476017594, 476073795, 938201416, 996102484, 996102485];
+const BRIDGES: [name: string, tile: string, ids: number[], least: number][] = [
+  ['Palackého', 't_-2_3', [476017594, 476073795, 938201416, 996102484, 996102485], 3],
+  ['Čechova', 't_-1_-2', [475364605, 475364616, 475364617, 476507514], 4],
+];
 const data = (n: string) => readFileSync('public/data/' + n);
 const turns = (p: ArrayLike<number>) => Array.from({ length: p.length / 2 - 2 }, (_, i) => {
   const a = Math.atan2(p[2 * i + 3] - p[2 * i + 1], p[2 * i + 2] - p[2 * i]), b = Math.atan2(p[2 * i + 5] - p[2 * i + 3], p[2 * i + 4] - p[2 * i + 2]);
@@ -11,8 +14,8 @@ const turns = (p: ArrayLike<number>) => Array.from({ length: p.length / 2 - 2 },
 });
 const heading = (p: ArrayLike<number>, at: number) => Math.atan2(p[at + 3] - p[at + 1], p[at + 2] - p[at]);
 
-it('koleje na předmostí Palackého mostu nemají zlomy, konce drží směr a mostovka kreslí stejnou osu jako trať', () => {
-  const base = decodeBase(data('world/base.bin')), tile = decodeTile(data('world/t_-2_3.bin'));
+it.each(BRIDGES)('koleje na předmostí %s mostu nemají zlomy, konce drží směr a mostovka kreslí stejnou osu jako trať', (_, file, IDS, least) => {
+  const base = decodeBase(data('world/base.bin')), tile = decodeTile(data(`world/${file}.bin`));
   const drawn = curveTracks(tile.rails);
   let checked = 0;
   for (const id of IDS) {
@@ -29,5 +32,5 @@ it('koleje na předmostí Palackého mostu nemají zlomy, konce drží směr a m
     const inTile = drawn.find((r) => r.id === id);
     if (inTile) expect(Array.from(inTile.p)).toEqual(Array.from(out.p));
   }
-  expect(checked).toBeGreaterThanOrEqual(3);
+  expect(checked).toBeGreaterThanOrEqual(least);
 });

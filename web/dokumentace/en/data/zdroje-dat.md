@@ -20,7 +20,7 @@ This page lists the main sources. For the full list, file by file, open the map 
 | Prague terrain (DMR 5G) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | converted to a 10-metre grid, smoothed, river bed reshaped |
 | Gardens (RÚIAN, 2026) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | only the type and outline of each plot, without plot numbers; cut into tiles and rounded, garden layouts are estimates |
 | 3D roofs, selected bridges, heights, parking bays and garden trees | data base © [IPR Praha](https://geoportalpraha.cz) (“datový podklad © IPR Praha”) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | selected, simplified and joined to the rest of the map |
-| Land cover around Prague | © [ESA WorldCover](https://esa-worldcover.org) project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | reduced in size, recoloured |
+| Land cover around Prague | © [ESA WorldCover](https://doi.org/10.5281/zenodo.7254221) project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | reduced in size, recoloured |
 | Terrain around Prague (Copernicus GLO-30) | © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA | Copernicus DEM terms | simplified and joined to the detailed terrain |
 
 ## Transport, weather and the river

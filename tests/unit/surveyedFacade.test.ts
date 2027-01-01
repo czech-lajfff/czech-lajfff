@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { decodeTile } from '../../src/data/worldCodec.mjs';
+import { decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { containsBody } from '../../src/world/buildingContainment';
 import { buildTileGeometry, markArcades } from '../../src/world/buildingGeometry';
 import { drawnDoors } from '../../src/world/doorFronts';
-import { placeHouseNumbers } from '../../src/world/houseNumberLayout';
+import { placeHouseNumbers, plateSize } from '../../src/world/houseNumberLayout';
 import { NIGHT_MODEL_PANE } from '../../src/world/shopRooms';
-import { BLACK_EAGLE, LICHTENSTEIN_ARCADE, LICHTENSTEIN_PALACE } from '../../src/world/surveyedFacade';
+import { BLACK_EAGLE, LICHTENSTEIN_ARCADE, LICHTENSTEIN_PALACE, surveyedAxis, surveyedFacade, THUN_PALACE } from '../../src/world/surveyedFacade';
+import { sampleHeight } from '../../src/world/heightfield';
 
 it('U Černého orla má tři výšky oken a dva zapuštěné portály s odpovídajícími vstupy', () => {
   const { buildings, houseNumbers } = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
@@ -98,6 +99,35 @@ it('Lichtenštejnský palác má nejvýš 2 500 trojúhelníků i s nízkým dí
   expect(buildTileGeometry(info, () => false)!.index.length / 3).toBeLessThanOrEqual(2500);
 });
 
+it('Okap pod atikou Lichtenštejnského paláce má světlejší líc a tmavou horní hranu', () => {
+  const { buildings } = decodeTile(readFileSync('public/data/world/t_-3_-1.bin'));
+  const rec = buildings.find(b => b.id === LICHTENSTEIN_PALACE)!;
+  const geometry = buildTileGeometry([{ rec, base: 0, top: rec.h }], () => false)!;
+  // Střed korunní římsy mezi jižním křídlem a středním rizalitem.
+  const line = new Vector3(-1370.75, 0, -59.75);
+  const outward = new Vector3(35.1, 0, -3.3).normalize();
+  const face = new Ray(line.clone().addScaledVector(outward, 1).setY(8.055), outward.clone().negate());
+  const top = new Ray(line.clone().addScaledVector(outward, 0.18).setY(9), new Vector3(0, -1, 0));
+  const colourAt = (ray: Ray) => {
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+    let distance = Infinity, colour: number[] | undefined;
+    for (let i = 0; i < geometry.index.length; i += 3) {
+      const start = geometry.index[i] * 3;
+      a.fromArray(geometry.position, start);
+      b.fromArray(geometry.position, geometry.index[i + 1] * 3);
+      c.fromArray(geometry.position, geometry.index[i + 2] * 3);
+      if (!ray.intersectTriangle(a, b, c, true, hit)) continue;
+      const next = ray.origin.distanceTo(hit);
+      if (next >= distance) continue;
+      distance = next;
+      colour = Array.from(geometry.color.subarray(start, start + 3));
+    }
+    return colour;
+  };
+  expect(colourAt(face)).toEqual([60, 50, 37]);
+  expect(colourAt(top)).toEqual([13, 10, 9]);
+});
+
 it('Lichtenštejnský palác má jediný hlavní vstup a všechna tři pole arkády jsou uzavřená', () => {
   const { buildings, roads } = decodeTile(Uint8Array.from(readFileSync('public/data/world/t_-3_-1.bin')).buffer);
   const rec = buildings.find(b => b.id === LICHTENSTEIN_PALACE)!;
@@ -146,5 +176,92 @@ it('Lichtenštejnský palác má jediný hlavní vstup a všechna tři pole ark�
       px - nx * depth, pz - nz * depth, base, pavilion.streetHeight);
     expect(inside(-0.15)).toBe(false);
     expect(inside(0.50)).toBe(true);
+  }
+});
+
+it('Thun-Hohenštejnský palác má 13 os v rovných patrech, tři uzavřené vstupy a dodrží rozpočet', () => {
+  const { buildings, roads } = decodeTile(readFileSync('public/data/world/t_-3_-1.bin'));
+  const rec = buildings.find(b => b.id === THUN_PALACE)!;
+  const terrain = decodeTerrain(readFileSync('public/data/terrain.bin'));
+  const streetHeight = (x: number, z: number) => sampleHeight(terrain, x, z);
+  const heights = Array.from({ length: rec.p.length / 2 }, (_, i) => streetHeight(rec.p[i * 2], rec.p[i * 2 + 1]));
+  const base = Math.min(...heights), top = Math.max(...heights) + rec.h;
+  const info = { rec, base, top, streetHeight };
+  markArcades([info], roads);
+  const g = buildTileGeometry([info], () => false)!;
+  const triangles = g.index.length / 3;
+  console.info(`Thun-Hohenštejnský palác ${triangles} trojúhelníků`);
+  expect(triangles).toBeLessThanOrEqual(2000);
+
+  const tiers = new Map<number, Map<number, number>>();
+  for (let i = 0; i < g.position.length / 3; i++) {
+    const [axis, row, type] = g.extra.subarray(4 * i, 4 * i + 3);
+    if (type !== NIGHT_MODEL_PANE || g.normal[3 * i + 2] < 0.9) continue;
+    const panes = tiers.get(row) ?? new Map<number, number>();
+    panes.set(axis, Math.min(g.position[3 * i + 1], panes.get(axis) ?? Infinity));
+    tiers.set(row, panes);
+  }
+  for (const [row, count] of [[-4, 10], [-5, 13], [-6, 13]]) {
+    const panes = tiers.get(row);
+    expect(panes?.size).toBe(count);
+    expect(new Set(panes?.values()).size).toBe(1);
+  }
+
+  const doors = drawnDoors(info).filter(door => door.nz > 0.9);
+  expect(doors).toHaveLength(3);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+  for (const { x, z, nx, nz } of doors) {
+    const y = streetHeight(x, z);
+    const eye = new Vector3(x + nx, y + 1.0, z + nz), ray = new Ray(eye, new Vector3(-nx, 0, -nz));
+    let nearest = Infinity;
+    for (let i = 0; i < g.index.length; i += 3) {
+      a.fromArray(g.position, 3 * g.index[i]);
+      b.fromArray(g.position, 3 * g.index[i + 1]);
+      c.fromArray(g.position, 3 * g.index[i + 2]);
+      if (ray.intersectTriangle(a, b, c, true, hit)) nearest = Math.min(nearest, eye.distanceTo(hit));
+    }
+    expect(nearest).toBeGreaterThan(1.19);
+    expect(nearest).toBeLessThanOrEqual(1.221);
+    expect(containsBody({ info, bottom: base - 3 }, x - nx * 0.40, z - nz * 0.40, y, streetHeight)).toBe(true);
+  }
+});
+
+it('Čísla zaměřených průčelí jsou mimo dveře a 214/20 leží vlevo od malého vchodu', () => {
+  const { buildings, houseNumbers } = decodeTile(readFileSync('public/data/world/t_-3_-1.bin'));
+  const terrain = decodeTerrain(readFileSync('public/data/terrain.bin'));
+  const streetHeight = (x: number, z: number) => sampleHeight(terrain, x, z);
+  for (const id of [BLACK_EAGLE, LICHTENSTEIN_PALACE, LICHTENSTEIN_ARCADE, THUN_PALACE]) {
+    const index = buildings.findIndex(b => b.id === id);
+    const rec = buildings[index], p = rec.p;
+    const heights = Array.from({ length: p.length / 2 }, (_, i) => streetHeight(p[2 * i], p[2 * i + 1]));
+    const info = { rec, base: Math.min(...heights), top: Math.max(...heights) + rec.h, streetHeight };
+    const records = houseNumbers!.filter(a => a.building === index).map(a => ({ ...a, building: 0 }));
+    const plates = placeHouseNumbers(records, [info]);
+    if (id !== LICHTENSTEIN_ARCADE) expect(plates.length).toBeGreaterThan(0);
+
+    for (let i = 0; i < p.length; i += 2) {
+      const j = (i + 2) % p.length, ax = p[i], az = p[i + 1], bx = p[j], bz = p[j + 1];
+      const front = surveyedFacade(id, ax, az, bx, bz);
+      if (!front) continue;
+      const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+      for (const plate of plates) {
+        const x = plate.x - ax, z = plate.z - az;
+        if (Math.abs(x * uz - z * ux) > 0.02 || Math.abs(plate.nx * ux + plate.nz * uz) > 0.02) continue;
+        const u = x * ux + z * uz;
+        if (u < 0 || u > len) continue;
+        for (const opening of front.rows.flatMap(row => row.openings).filter(o => o.kind !== 'window')) {
+          const centre = surveyedAxis(front, opening.axis, ax, az) * len;
+          expect(Math.abs(u - centre)).toBeGreaterThan(opening.width * len / 2 + plateSize(plate.blue)[0] / 2);
+        }
+      }
+    }
+
+    if (id === THUN_PALACE) {
+      expect(plates.map(plate => plate.text)).toEqual(['214', '20']);
+      const doors = drawnDoors(info).filter(door => door.nz > 0.9).sort((a, b) => a.x - b.x);
+      expect(plates[0].x).toBeLessThan(doors[0].x - 1.8);
+      expect(plates[0].x).toBeGreaterThan(doors[0].x - 2.3);
+      expect(plates[0].y - streetHeight(plates[0].x, plates[0].z)).toBeCloseTo(3.1, 1);
+    }
   }
 });

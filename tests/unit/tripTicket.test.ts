@@ -9,6 +9,7 @@ it('Výlet uzná jen platnou jízdenku na lanovku a odmění ji právě jednou',
     economy, hud, player: { pos: { x: 0, y: 0, z: 0 }, godMode: false, swimming: false },
     photo: { taken: new Set() }, canTravel: () => true, getWaypoint: () => null, setWaypoint: () => {},
   });
+  trip.load({ done: ['orloj'] });
   economy.tickets.push({ kind: '24h', until: time.abs });
   for (const kind of ['30', '90'] as const) {
     expect(economy.buyTicket(kind)).toBe(true);
@@ -20,7 +21,7 @@ it('Výlet uzná jen platnou jízdenku na lanovku a odmění ji právě jednou',
   expect(economy.buyTicket('24h')).toBe(true);
   const paid = economy.money;
   trip.update(1);
-  expect(trip.next?.id).toBe('orloj');
+  expect(trip.next?.id).toBe('bridge');
   trip.load(trip.serialize());
   trip.update(1);
   expect(economy.money).toBe(paid + 50);

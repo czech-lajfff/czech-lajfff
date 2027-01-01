@@ -30,7 +30,10 @@ export const stopPoleLook = new WeakMap<MergeMesh, { color: string; schedule: bo
 export function stopPoleMesh(mode: string): MergeMesh {
   const geos: THREE.BufferGeometry[] = [];
   coloredBox(geos, 0.08, 2.6, 0.08, 0, 1.3, 0, '#555');
-  coloredBox(geos, 0.6, 0.6, 0.06, 0, 2.5, 0, MODE_COLOR[mode] ?? BUS_COLOR);
+  // Tabule je na přední straně sloupku (−z, proti směru jízdy); rub (+z) i hrany jsou šedý plech.
+  coloredBox(geos, 0.6, 0.6, 0.06, 0, 2.5, -0.02, MODE_COLOR[mode] ?? BUS_COLOR);
+  const plate = geos[geos.length - 1], nrm = plate.getAttribute('normal'), col = plate.getAttribute('color'), back = new THREE.Color('#8b9094');
+  for (let i = 0; i < nrm.count; i++) if (nrm.getZ(i) > -0.5) col.setXYZ(i, back.r, back.g, back.b);
   if (mode !== 'ferry') {
     const [rx, rz] = rightOf(0);
     orientedBox(geos, rx * 0.07, 1.45, rz * 0.07, 0, 0.05, 0.9, 0.55, '#e9ecec');

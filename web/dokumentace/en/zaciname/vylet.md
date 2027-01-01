@@ -28,7 +28,7 @@ Walk to the clock on the Old Town Hall. Press **C** to take out the camera, poin
 
 ## 3. Cross Charles Bridge
 
-Walk from the Old Town Bridge Tower to the Lesser Town one, and stay on the bridge all the way. If you take a taxi part of the way, the crossing does not count and you start again at the first tower.
+Walk from the Old Town Bridge Tower to the Lesser Town Bridge Tower without leaving the bridge. If you take a taxi part of the way, the crossing does not count and you start again at the first tower.
 
 ## 4. Take a tram to Újezd
 

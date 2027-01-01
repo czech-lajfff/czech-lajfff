@@ -4,11 +4,15 @@ import { Color } from 'three';
 import type { P, portalParts, PortalMesh } from './portalParts';
 
 export type Crown = 'flat' | 'tri' | 'seg';
+export const PALACE_CREAM = new Color('#e2e0d8');
+
 export type PalaceDeco = {
   /** Vodorovná bosáž (spáry) v rozsahu os, od přízemí po korunní římsu. */
   banded?: readonly (readonly [number, number])[];
   /** Svislé světlé pásy mezi okny křídel. */
   strips?: readonly number[];
+  /** Zástěrky pod parapety oken prvního patra. */
+  aprons?: boolean;
   /** Frontony nad okny prvního patra. */
   crowns?: readonly (readonly [number, Crown])[];
   /** Nízká atika nad korunní římsou a volská oka v ní. */
@@ -64,6 +68,7 @@ export function addPalaceDeco(deco: PalaceDeco, { gb, bay, height, wallTop, wall
   }
 
   const first = openings.filter(o => o.row === 1);
+  if (deco.aprons) for (const o of first) paint(trim, o.left - 0.14, o.right + 0.14, o.lo - 0.62, o.lo - 0.09, 0.01);
   for (const [axis, kind] of deco.crowns ?? []) {
     const o = first.find(o => Math.abs((o.left + o.right) / 2 - at(axis)) < 0.05);
     if (!o) continue;
@@ -71,7 +76,7 @@ export function addPalaceDeco(deco: PalaceDeco, { gb, bay, height, wallTop, wall
     paint(shade, l, r, y - 0.05, y, 0.05);
     paint(trim, l, r, y, y + 0.09, 0.07);
     if (kind === 'tri') {
-      tri(wall, [l, y + 0.09], [r, y + 0.09], [mid, y + 0.48], 0.045);
+      tri(PALACE_CREAM, [l, y + 0.09], [r, y + 0.09], [mid, y + 0.48], 0.045);
       band(trim, [l, y + 0.09], [mid, y + 0.48], 0.09, 0.07);
       band(trim, [mid, y + 0.48], [r, y + 0.09], 0.09, 0.07);
     } else if (kind === 'seg') {
@@ -101,19 +106,19 @@ export function addPalaceDeco(deco: PalaceDeco, { gb, bay, height, wallTop, wall
   if (deco.gable) {
     const { axis, width, base } = deco.gable;
     const x = at(axis), y = top + 0.86;
-    paint(wall, at(base[0]), at(base[1]), top, y, 0.03);
+    paint(PALACE_CREAM, at(base[0]), at(base[1]), top, y, 0.03);
     paint(trim, at(base[0]), at(base[1]), y, y + 0.14, 0.09);
     const arc = Array.from({ length: 9 }, (_, k): [number, number] => {
       const u = k / 8 - 0.5;
       return [x + width * u, y + 0.14 + 2.3 * (1 - 4 * u * u)];
     });
     for (let k = 1; k < arc.length; k++) {
-      tri(wall, [x, y + 0.14], arc[k - 1], arc[k], 0.03);
+      tri(PALACE_CREAM, [x, y + 0.14], arc[k - 1], arc[k], 0.03);
       band(trim, arc[k - 1], arc[k], 0.2, 0.09);
     }
     // Štítové pole, vázy na koncích a ležící figury jen jako siluety.
     paint(trim, x - width * 0.22, x + width * 0.22, y + 0.5, y + 1.8, 0.045);
-    paint(wall, x - width * 0.19, x + width * 0.19, y + 0.6, y + 1.7, 0.05);
+    paint(PALACE_CREAM, x - width * 0.19, x + width * 0.19, y + 0.6, y + 1.7, 0.05);
     // Lichoběžník souměrný kolem svislé osy: dolní a horní polovina šířky.
     const slab = (s: number, lo: number, hi: number, below: number, above: number) => {
       tri(stone, [s - below, lo], [s + below, lo], [s + above, hi], 0.1);

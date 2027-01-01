@@ -188,7 +188,14 @@ const OBJECTS: Record<string, () => THREE.Material[]> = {
     expect(bridgeMaterials.length).toBeGreaterThan(0);
     return bridgeMaterials;
   },
-  vineyards: () => [(new Vineyards({ world: { onTileLoaded: [], onTileUnloaded: [], forEachTile() {} }, time: { onDay: [], onHour: [], date: new Date(2026, 5, 1), day: 150 }, scene: new THREE.Scene(), outdoors: new THREE.Scene() } as never) as unknown as { material: THREE.Material }).material],
+  vineyards: () => {
+    const vines = new Vineyards({
+      world: { onTileLoaded: [], onTileRoads: [], onTileUnloaded: [], forEachTile() {} },
+      time: { onDay: [], date: new Date(2026, 5, 1) },
+      scene: new THREE.Scene(),
+    } as never);
+    return [vines.warmupMaterial().material];
+  },
 };
 
 const MATERIALS: Record<string, () => THREE.Material> = {

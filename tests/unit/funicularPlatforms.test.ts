@@ -307,6 +307,7 @@ it.each(['tram', 'bus'] as const)('skutečný výstup z %s mimo tunel proběhne 
     onRide: [],
     exitTimer: null,
     clearExitTimer,
+    exitSpot: Transit.prototype.exitSpot,
   };
   expect(() => Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0])).not.toThrow();
   expect(player.mode).toBe('foot');
@@ -360,6 +361,7 @@ it('výstup z lanovky na Petříně přesune cíl kamery na hráče před rig.sn
     onRide: [],
     exitTimer: null,
     clearExitTimer,
+    exitSpot: Transit.prototype.exitSpot,
   };
   Transit.prototype.exit.call(fake, fake.riding as unknown as Parameters<Transit['exit']>[0]);
   expect(targetAtSnap).not.toBeNull();

@@ -40,7 +40,7 @@ You are in Old Town Square, in front of the Astronomical Clock, with CZK 1,500 i
 
 1. Click the picture so that the mouse turns the view. Press **Esc** to free the pointer.
 2. Walk with **W**, **A**, **S** and **D**. Hold **Shift** to run.
-3. Near a door, stop or vehicle, a prompt appears. **E** carries it out; **F** gets you into a vehicle.
+3. Near a door, stop or vehicle, a prompt appears. Press **E** to interact or **F** to get into a vehicle.
 
 A guide card on the screen takes you through photographing the Astronomical Clock, the phone, buying a ticket and crossing Charles Bridge. If you would rather not have it, press **Esc** and choose **Skip the guide**. You can bring it back from the same menu. The card hides while you are working, racing or doing a sport, then returns.
 

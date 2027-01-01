@@ -91,7 +91,16 @@ try {
     await pause.getByText('Postup se nepodařilo uložit, stránku jsme neobnovili.').waitFor();
     assert.equal(page.url(), url.href);
     await shot('chyba-cs', pause);
-    await page.evaluate(() => { Storage.prototype.setItem = window.restoreSaveSetter; });
+    await page.evaluate(() => {
+      Storage.prototype.setItem = window.restoreSaveSetter;
+      window.addEventListener('beforeunload', event => { event.preventDefault(); event.returnValue = ''; }, { once: true });
+    });
+    const refusedReload = page.waitForEvent('dialog', dialog => dialog.type() === 'beforeunload').then(dialog => dialog.dismiss());
+    await reload.press('Enter');
+    await refusedReload;
+    await pause.getByText('Stránku se nepodařilo obnovit. Zkus to znovu.').waitFor({ timeout: 35_000 });
+    assert.ok(await reload.isEnabled());
+    assert.equal(page.url(), url.href);
     const navigated = page.waitForEvent('framenavigated', frame => frame === page.mainFrame());
     await reload.press('Enter');
     await navigated;

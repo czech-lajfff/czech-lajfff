@@ -1,5 +1,6 @@
 // Spodní nábřeží využívá tutéž geometrii, mapu dlažby a prostorovou mřížku podlah jako horní zeď.
 import { masarykBridgeWall, masarykSidewalk } from './quayStreet';
+import { masarykLowerRoad } from './masarykLowerRoad';
 import { ways, revetments } from '../data/promenadeSurvey';
 import { Color } from 'three';
 import type { Collision, Seg } from './Collision';
@@ -191,7 +192,7 @@ export function promenadeLevels(v: Vertex, width: number, terrain: Collision['te
     wl,
     outer: outer + (Math.max(outer, smichov.outer) - outer) * smichov.blend,
     inner: inner + (Math.max(inner, smichov.inner) - inner) * smichov.blend,
-  } : { wl, outer, inner };
+  } : { wl, ...width === RASIN_WIDTH ? masarykLowerRoad(v.x, v.z, outer, inner) : { outer, inner } };
 }
 
 export function addPromenade(
@@ -335,7 +336,9 @@ export function addPromenade(
     }
   }
   // Litinový kruh v líci a nízké vázací pachole na koruně, oba jen v blízkém rozsahu indexu.
-  for (let n = Math.ceil((a.s + 1) / 24) * 24; n < b.s - 1; n += 24) {
+  // U Masarykova nábřeží jsou díly kratší než odstup od konců (1 m) a pacholata by v nich vypadla.
+  const margin = a.x > -575 && a.x < -495 && a.z > 1169 && a.z < 1232 ? 0 : 1;
+  for (let n = Math.ceil((a.s + margin) / 24) * 24; n < b.s - margin; n += 24) {
     const t = (n - a.s) / len,
       y = low(t, -1),
       top = low(t, -0.22), // koruna od líce stoupá, patka má stát na dlažbě

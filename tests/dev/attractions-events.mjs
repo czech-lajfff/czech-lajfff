@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { page, ev, evAsync, shot, log, ok, T, wait, waitAtBooth, until, go, press, clearNotes, want, finish } from '../lib/attractions.mjs';
+import { withoutRendering } from '../lib/without-rendering.mjs';
+import { waitForSim } from '../lib/sim-wait.mjs';
 
 // ---------- Silvestr ----------
 if (want('silvestr')) {
@@ -18,10 +20,15 @@ await evAsync(({ id }) => {
 });
 await until(() => window.game.attractions.newYear.crowdsBuilt, null, 60000);
 // odpočet poslední minuty ve skutečném tempu, 10 s před půlnocí se čas přiblíží
-await until(() => window.__notes.some((t) => /poslední minut/i.test(t)), null, 60000 * T);
-await ev(() => { window.game.time.seconds = 86400 - 10; });
-await until(() => window.__notes.some((t) => t.includes('Šťastný nový rok')), null, 60000 * T);
-await wait(4000);
+// jen se čeká: s davem a ohňostrojem kreslí Mesa pomalu a simulace postupuje nejvýš o 0,05 s na snímek
+await withoutRendering(page, async () => {
+  await until(() => window.__notes.some((t) => /poslední minut/i.test(t)), null, 60000 * T);
+  await ev(() => { window.game.time.seconds = 86400 - 10; });
+  await until(() => window.__notes.some((t) => t.includes('Šťastný nový rok')), null, 60000 * T);
+  await wait(4000);
+});
+// po obnovení kreslení nechat vykreslit snímek nového stavu; s davem trvá na Mese i přes 5 s, mez wait(50) nestačí
+await waitForSim(page, 0.05, 60_000 * T);
 const ny = await ev(() => ({ crowds: window.game.attractions.newYear.crowdsBuilt, bursts: window.game.attractions.newYear.bursts, date: window.game.time.today, notes: window.__notes.filter((t) => t.includes('rok')) }));
 ok('Silvestr: davy, odpočet a ohňostroje na obzoru', ny.crowds && ny.bursts > 0 && ny.date.y === 2027, JSON.stringify(ny));
 await shot('silvestr');

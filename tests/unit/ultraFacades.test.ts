@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorldManifest } from '../../src/data/types';
 import { ultraMode } from '../../src/render/ultraMode';
 import { Buildings } from '../../src/world/Buildings';
+import { SURVEYED_WALL } from '../../src/world/passageShape';
 import { shopsOrNone } from '../../src/world/ultra/ultraFacades';
 import { FACADE_SURFACES, SHUTTER_SLOT, facadeGlsl } from '../../src/world/ultra/facadeShader';
 
@@ -13,6 +14,8 @@ vi.mock('../../src/world/ultra/surfaceArrays', () => ({ loadSurfaceArrays: async
 vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ids: [], codes: [] })));
 
 const manifest = { tileSize: 500 } as WorldManifest;
+const surveyedMin = (SURVEYED_WALL.plinth - SURVEYED_WALL.below).toFixed(1);
+const surveyedMax = SURVEYED_WALL.plaster.toFixed(1);
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
 const compile = (m: THREE.Material): Shader => {
   const lib = THREE.ShaderLib.standard;
@@ -28,6 +31,9 @@ describe('fasády Ultra', () => {
     const b = new Buildings(manifest), sh = compile(b.material);
     expect(sh.fragmentShader).not.toMatch(/ULTRA_|uSurfA|uWallWet|uRelief/);
     expect(sh.uniforms).not.toHaveProperty('uSurfA');
+    expect(sh.vertexShader).toContain(`facadeCode >= ${surveyedMin} && facadeCode <= ${surveyedMax}`);
+    expect(sh.vertexShader).toContain('if (surveyedWall) facadeCode = 0.0;');
+    expect(sh.vertexShader).not.toContain('if (surveyedWall) vWal.w = aFac.w;');
     expect(b.material.customProgramCacheKey()).not.toMatch(/^ultra-fasady/);
   });
 
@@ -44,6 +50,10 @@ describe('fasády Ultra', () => {
         expect(fs, name).toContain(name === 'branch' ? code.slice(0, 400) : code);
       }
       expect(fs).not.toContain(SHUTTER_SLOT);
+      expect(sh.vertexShader).toContain('if (surveyedWall) vWal.w = aFac.w;');
+      expect(fs).toContain(`vWal.w >= ${surveyedMin}`);
+      expect(fs).toContain(`vWal.w <= ${surveyedMax}`);
+      expect(fs).toContain(`float height = vWal.w - ${SURVEYED_WALL.plinth.toFixed(1)};`);
       expect(sh.uniforms).toMatchObject({ uSurfA: expect.anything(), uSurfB: expect.anything(), uWallWet: b.wet });
       // jediný odraz skla: běžný i lesk z mapy okolí nahrazuje facadeReflection
       expect(fs.match(/if \(glass > 0\.0 && (?:vFac\.y > 0\.0|\(uFront\(\) \|\| uVault\(\)\))\) \{/g)).toHaveLength(1);

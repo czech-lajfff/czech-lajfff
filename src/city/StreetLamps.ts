@@ -21,6 +21,7 @@ import { ENTRANCE_LIGHTS, inEntrance } from './entranceZones';
 import { inWallensteinLoggia } from '../world/wallensteinGarden';
 import { pointInArea } from '../world/Terrain';
 import { tunnelCeilingLights } from '../world/vysehradTunnel';
+import { FOOTING_CELL } from '../world/footing';
 
 /** poloměr patky lampy a rezerva na zaokrouhlení polohy na decimetry (m) */
 export const LAMP_R = 0.2;
@@ -32,7 +33,7 @@ const MAST_REACH = 2;
 type ParkingView = Pick<ParkingIndex, 'nearby' | 'hasConflict' | 'conflicts'>;
 interface ParkingPart { index: ParkingIndex; minX: number; minZ: number; maxX: number; maxZ: number }
 
-interface Lamp extends LampRec { id?: string; generatedBy?: string; y: number; light: LightSource; ceiling?: true; /** svítidlo dočasné stavby (kluziště): pouliční lampy od něj nedrží odstup, jinak by se se sezónou stěhovaly */ temporary?: true; head?: number; /** síla kulaté záře kolem svítidla (0–1), 0 = svítí jen na okolí */ halo?: number }
+interface Lamp extends LampRec { id?: string; generatedBy?: string; y: number; light: LightSource; ceiling?: true; /** svítidlo dočasné stavby (kluziště): pouliční lampy od něj nedrží odstup, jinak by se se sezónou stěhovaly */ temporary?: true; head?: number; /** síla kulaté záře kolem svítidla (0–1), 0 = svítí jen na okolí */ halo?: number; /** překážka stožáru pro auta; přesazení jí mění výšku na místě */ pole?: { base: number; top: number } }
 
 /** `first` = při zaplnění blízké mapy má přednost před pouličními lampami */
 type MapLight = Pick<Lamp, 'y' | 'light'> & Partial<Lamp> & { first?: boolean };
@@ -98,8 +99,9 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 export function historicGeometry(): THREE.BufferGeometry {
   const iron = '#1d2621';
   const plinth = new THREE.CylinderGeometry(0.19, 0.21, 0.22, 4, 1, true); plinth.rotateY(Math.PI / 4); plinth.translate(0, 0.11, 0);
-  const base = new THREE.CylinderGeometry(0.1, 0.18, 0.8, 6, 1, true); base.translate(0, 0.62, 0);
-  const shaft = new THREE.CylinderGeometry(0.045, 0.075, 2.75, 4, 1, true); shaft.translate(0, 2.4, 0);
+  // sokl končí uvnitř dříku (poloměr menší než vepsaný kruh čtyřhranu), jinak bylo otevřeným vrškem vidět skrz
+  const base = new THREE.CylinderGeometry(0.05, 0.18, 0.8, 6, 1, true); base.translate(0, 0.62, 0);
+  const shaft = new THREE.CylinderGeometry(0.045, 0.076, 2.79, 4, 1, true); shaft.translate(0, 2.38, 0);
   const bar = new THREE.BoxGeometry(0.62, 0.045, 0.045); bar.translate(0, 3.42, 0);
   const cradle = new THREE.CylinderGeometry(0.2, 0.05, 0.3, 4, 1, true); cradle.rotateY(Math.PI / 4); cradle.translate(0, 3.93, 0);
   const lantern = new THREE.CylinderGeometry(0.28, 0.17, 0.58, 4, 1, false); lantern.rotateY(Math.PI / 4); lantern.translate(0, 4.37, 0);
@@ -254,6 +256,9 @@ const GLOSS_WET = 0.02;
  * Pouliční lampy: jeden InstancedMesh na typ (kandelábr, stožár), záře jako jeden aditivní draw call.
  * Data po dlaždicích: addChunk(key, roads, areas) / removeChunk(key).
  */
+/** kolik lamp `pump` přesadí mezi dvěma pohledy na hodiny */
+const RESEAT_BATCH = 16;
+
 export interface LampDetail { begin(): void; take(historic: boolean, x: number, y: number, z: number, yaw: number, d2: number): boolean; end(): void }
 
 /** úseky výloh, které právě svítí na chodník (Buildings.shopGlow) */
@@ -370,6 +375,10 @@ export class StreetLamps {
   tramClear: TramClearance | null = null;
   private index = new GridIndex<Lamp>(100);
   private readonly lampsById = new Map<string, Lamp>();
+  /** stojící lampy (ne zavěšené) do `r` m od bodu, pro skvrny u paty */
+  forEachNear(x: number, z: number, r: number, cb: (x: number, y: number, z: number) => void): void {
+    for (const l of this.index.query(x, z, r, [], false)) if (!l.ceiling && l.head === undefined && (l.x - x) ** 2 + (l.z - z) ** 2 < r * r) cb(l.x, l.y, l.z);
+  }
   /** Dočasné vypnutí se ukládá jen v paměti a při odnačtení dlaždice zanikne. */
   private readonly effects = new Map<string, LampEffect>();
   /** Backwards-compatible diagnostic for the original blackout browser check. */
@@ -475,6 +484,8 @@ export class StreetLamps {
   /** `early` = první zveřejnění dlaždice u hráče dřív, než jsou hotoví sousedé; úplná fáze po něm proběhne znovu */
   private job: { key: string; phase: 'base' | 'parking'; early?: boolean; under?: LampRec[]; steps: Generator<void, LampRec[]> } | null = null;
   private waitingForPortals = false;
+  /** lampy, pod kterými se mohl změnit povrch; `pump` je přesadí po dávkách v rozpočtu snímku */
+  private reseatQueue: Lamp[] = [];
 
   /** První dlaždice mohou přijít dřív než silniční graf s vymezením nájezdů. */
   waitForPortals(settled: Promise<unknown>, ready: Promise<unknown> = settled): void {
@@ -535,7 +546,7 @@ export class StreetLamps {
   }
 
   /** Počet čekajících dlaždic včetně rozpracované. */
-  get pending(): number { return this.queue.size + this.parkingQueue.size + this.deferredNeighbours.length; }
+  get pending(): number { return this.queue.size + this.parkingQueue.size + this.deferredNeighbours.length + this.reseatQueue.length; }
 
   /** Dlaždice do `r` m od bodu, které ještě žádné lampy nemají, od nejbližší. */
   private unlitTiles(at: { x: number; z: number }, r: number): string[] {
@@ -634,6 +645,10 @@ export class StreetLamps {
     if (this.waitingForPortals) return;
     const t0 = performance.now();
     const budget = Math.max(0.3, budgetMs);
+    while (this.reseatQueue.length) {
+      this.reseat(this.reseatQueue.splice(-RESEAT_BATCH));
+      if (performance.now() - t0 >= budget) return;
+    }
     do {
       if (this.deferredNeighbours.length) {
         const pending = this.deferredNeighbours;
@@ -672,7 +687,8 @@ export class StreetLamps {
       if (phase === 'parking') {
         this.parkingQueue.delete(key);
         const old = chunk.lamps;
-        if (this.sameLamps(old, r.value)) continue;
+        // stejná místa: povrch pod nimi se mohl mezitím změnit
+        if (this.sameLamps(old, r.value)) { this.reseatQueue.push(...this.index.itemsOf(key)); continue; }
         chunk.lamps = r.value;
         this.commit(key, r.value);
         // Přesuny nemění základní rozvržení. Jen následníci mohou potřebovat
@@ -693,7 +709,7 @@ export class StreetLamps {
         ...now.filter(({ x, z }) => !before.has(`${x},${z}`)),
       ];
       if (changed.length) this.deferredNeighbours.push({ key, lamps: changed });
-      if (this.sameLamps(old, r.value)) continue;
+      if (this.sameLamps(old, r.value)) { this.reseatQueue.push(...this.index.itemsOf(key)); continue; }
       chunk.baseLamps = r.value;
       this.baseIndex.removeChunk(key);
       for (const lamp of r.value) this.baseIndex.add(key, { ...lamp, generatedBy: key }, lamp.x, lamp.z);
@@ -784,7 +800,7 @@ export class StreetLamps {
     if (lamp.bridge) return false;
     const col = this.collision, deck = col.bridges?.deckAt?.(x, z);
     if (deck === undefined || deck === null) return false;
-    const base = col.groundAt(x, z, col.standAt(x, z) + 0.5).y;
+    const base = this.footHeight({ ...lamp, x, z }).y;
     if (deck <= base + DECK_STEP) return false;
     return (col.bridges.railSoffitAt?.(x, z) ?? deck - DECK_DEPTH) <= base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
   }
@@ -792,7 +808,7 @@ export class StreetLamps {
   private hitsStrakonickaDeck(lamp: LampRec, x: number, z: number): boolean {
     if (lamp.bridge || !strakonickaLampArea(x, z)) return false;
     const col = this.collision;
-    const base = col.groundAt(x, z, col.standAt(x, z) + 0.5).y;
+    const base = this.footHeight({ ...lamp, x, z }).y;
     const top = base + (lamp.style === LampStyle.Modern ? 8.15 : 5.16);
     const dx = Math.sin(lamp.yaw), dz = Math.cos(lamp.yaw);
     // Patka i vyložené svítidlo musejí zůstat pod deskou.
@@ -809,7 +825,7 @@ export class StreetLamps {
   private hitsRailDeck(lamp: LampRec, x: number, z: number): boolean {
     if (x < -883 || x > -147 || z < 2190 || z > 2400) return false;
     const col = this.collision, modern = lamp.style === LampStyle.Modern;
-    const base = col.groundAt(x, z, lamp.bridge ? Infinity : col.standAt(x, z) + 0.5).y;
+    const base = this.footHeight({ ...lamp, x, z }).y;
     const top = base + (modern ? 8.15 : 5.16);
     // Průmět celé hlavy (konec 1,83 m od osy), s rezervou pro šířku svítidla.
     const dx = Math.sin(lamp.yaw), dz = Math.cos(lamp.yaw);
@@ -934,19 +950,65 @@ export class StreetLamps {
     }
   }
 
+  /**
+   * Výška paty na kreslené ploše. `groundAt` mimo ulice čte plynulou výšku mřížky, terén se ale kreslí po
+   * trojúhelnících (na svahu o metr jinde) a chodník leží o `footLift` výš. Mostovka a lampy na mostech se nemění.
+   */
+  private footHeight(l: LampRec): { ground: number; y: number } {
+    const col = this.collision, ground = col.groundAt(l.x, l.z, l.bridge ? Infinity : col.standAt(l.x, l.z) + 0.5);
+    let y = ground.y;
+    if (!l.bridge && !ground.bridge && !ground.water) {
+      const lift = col.footLift?.(l.x, l.z, y);
+      y = lift ? y + lift : col.terrain.drawnAt?.(l.x, l.z, y) ?? y;
+    }
+    return { ground: ground.y, y };
+  }
+
+  /** Pozdě dodaný chodník nebo deska v `rect`: paty lamp, které v něm stojí, ověří `pump`. */
+  reseatIn(rect: { minX: number; minZ: number; maxX: number; maxZ: number }): void {
+    // footing.at interpoluje mezi středy buněk, dosah tak přesahuje hranu dlaždice o buňku
+    const minX = rect.minX - FOOTING_CELL, minZ = rect.minZ - FOOTING_CELL, maxX = rect.maxX + FOOTING_CELL, maxZ = rect.maxZ + FOOTING_CELL;
+    for (const l of this.index.query((minX + maxX) / 2, (minZ + maxZ) / 2, Math.hypot(maxX - minX, maxZ - minZ) / 2))
+      if (l.generatedBy && l.x >= minX && l.x <= maxX && l.z >= minZ && l.z <= maxZ) this.reseatQueue.push(l);
+  }
+
+  /** Lampám, kterým se změnila výška paty, upraví sloup, překážku a kužel; ostatní nechá i s vějíři. */
+  private reseat(lamps: Lamp[]): void {
+    const relayout = new Set<string>();
+    let moved = false;
+    for (const l of lamps) {
+      // mezitím ji mohlo nahradit nové rozmístění
+      if (l.bridge || !l.generatedBy || this.lampsById.get(l.id!) !== l) continue;
+      const { ground, y } = this.footHeight(l);
+      if (Math.abs(y - l.y) < 0.01) continue;
+      l.y = y;
+      l.light = lightOf(l);
+      this.setLightLayer(l.x, l.z, ground, l.light);
+      if (l.pole) { l.pole.base = y; l.pole.top = y + 2.2; }
+      moved = true;
+      // vyšší pata mohla dostat stožár do mostovky: takovou dlaždici rozmístí znovu
+      if (this.hitsDeckAbove(l, l.x, l.z) || this.hitsStrakonickaDeck(l, l.x, l.z) || this.hitsRailDeck(l, l.x, l.z)) relayout.add(l.generatedBy);
+    }
+    if (!moved) return;
+    for (const key of relayout) { this.enqueue(key); this.scheduleParking(key); }
+    this.layoutRevision++;
+    this.changed();
+  }
+
   private commit(key: string, lamps: LampRec[]): void {
     this.layoutRevision++; // tady, ať ji zvedne i předběžné zveřejnění u hráče
     this.removeLamps(key, new Set(lamps.map((l) => lampId(l.x, l.z, l.style))));
     const col = this.collision;
     const vehiclePoles: { x: number; z: number; radius: number; base: number; top: number }[] = [];
     for (const l of lamps) {
-      const th = col.standAt(l.x, l.z);
-      const y = col.groundAt(l.x, l.z, l.bridge ? Infinity : th + 0.5).y;
-      const lamp = { ...l, generatedBy: key, id: lampId(l.x, l.z, l.style), y, light: lightOf(l) };
-      this.setLightLayer(l.x, l.z, lamp.y, lamp.light);
+      const { ground, y } = this.footHeight(l);
+      const lamp: Lamp & { id: string } = { ...l, generatedBy: key, id: lampId(l.x, l.z, l.style), y, light: lightOf(l) };
+      this.setLightLayer(l.x, l.z, ground, lamp.light); // vrstva mapy světel podle země, ne podle kreslené paty
       this.index.add(key, lamp, l.x, l.z);
       this.lampsById.set(lamp.id, lamp);
-      vehiclePoles.push({ x: l.x, z: l.z, radius: l.style === LampStyle.Historic ? 0.21 : 0.13, base: y, top: y + 2.2 });
+      const pole = { x: l.x, z: l.z, radius: l.style === LampStyle.Historic ? 0.21 : 0.13, base: y, top: y + 2.2 };
+      vehiclePoles.push(pole);
+      lamp.pole = pole;
       if (l.bridge) { this.riverLights.add(key, lamp, l.x, l.z); this.riverRevision++; }
     }
     this.collision.addVehicleObstacles(`lamps:${key}`, vehiclePoles);

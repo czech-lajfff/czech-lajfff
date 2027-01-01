@@ -168,3 +168,47 @@ it.each([['cs', 'Hotovo: Újezd'], ['en', 'Done: Újezd']] as const)('potvrdí j
   trip.complete('tram');
   expect(hud.notify.mock.calls.filter(([message]) => message === text)).toHaveLength(1);
 });
+
+it('automatická navigace naváže jen po splnění aktuálního kroku a respektuje vlastní cíl i jeho zrušení', () => {
+  const hud = { notify: vi.fn() };
+  let active: import('../../src/activities/Activities').Waypoint | null = null;
+  const setWaypoint = vi.fn((point: typeof active) => { active = point; });
+  const guideShown = vi.fn(() => true);
+  const trip = new Trip({
+    economy: new Economy(hud, new GameTime()), hud,
+    player: { pos: { x: 0, y: 0, z: 0 }, godMode: false, swimming: false },
+    photo: { taken: new Set<string>() }, canTravel: () => false,
+    getWaypoint: () => active, setWaypoint, guideShown,
+  });
+  trip.load({ done: ['orloj'] });
+  trip.complete('petrin');
+  expect(setWaypoint).not.toHaveBeenCalled();
+  trip.complete('ticket');
+  expect(active).toMatchObject({ label: 'Karlův most' });
+  expect(trip.serialize()).toMatchObject({ guided: true, autoGuided: true });
+  const personal = { x: 0, z: 1, label: 'Domů' };
+  active = personal;
+  trip.complete('bridge');
+  expect(active).toBe(personal);
+  active = null;
+  const saved = trip.serialize();
+  expect(saved).toMatchObject({ navigationOff: true });
+  trip.load(saved);
+  trip.complete('tram');
+  expect(active).toBeNull();
+
+  trip.guide();
+  expect(active).toMatchObject({ label: 'Lanovka Újezd' });
+  active = null;
+  trip.complete('funicular');
+  expect(active).toBeNull();
+
+  trip.load({ done: ['orloj'] });
+  trip.complete('ticket');
+  expect(active).toMatchObject({ label: 'Karlův most' });
+  guideShown.mockReturnValue(false);
+  trip.update(0.5);
+  expect(active).toBeNull();
+  trip.complete('bridge');
+  expect(active).toBeNull();
+});

@@ -2,7 +2,7 @@ import { withHeadlights } from '../vehicles/headlights';
 import { behindTrzisteEast } from './iprTrzisteStrips';
 import type { OpeningDay } from '../activities/openingHours';
 import { stripCuller } from './buildingStrips';
-import { SHOP_ENTRANCE, SHOP_MAX_BAYS, SHOP_PACK_FULL_FLAG, SHOP_PACK_MIN, SHOP_PACK_TAG, SHOP_HOME, SHOP_WINDOW } from './shopFrontPlan';
+import { SHOP_ENTRANCE, SHOP_MAX_BAYS, SHOP_PACK_FULL_FLAG, SHOP_PACK_MIN, SHOP_PACK_RESIDENTIAL_FLAG, SHOP_PACK_TAG, SHOP_HOME, SHOP_WINDOW } from './shopFrontPlan';
 import { openRooms, shopNow } from './shopHours';
 import { LAZANSKY, palaceLights } from './lazanskyPalace';
 import { DINING_PANE, MODEL_PANE, NIGHT_MODEL_PANE, SOFT_PANE, diningRoomGLSL, openRoomFronts, roomFragment, roomLit, roomOpenGlsl, roomVertex } from './shopRooms';
@@ -40,7 +40,7 @@ import { INDOOR_FLOOR, passageFloorGLSL } from './passageFloor';
 import { applySnow } from './surfaceWeather';
 import type { ArcadeSpan } from './arcades';
 import { HALL_STYLE, hallFacadeGLSL, MARKET_HALL_PROFILE_CODE, marketHallProfileGLSL, OFFICE_STYLE, officeParterGLSL, PANEL_STYLE, BAY_W, BAY_ROUND, FLOOR_H, GABLE_STYLE, MIN_WINDOW_WALL, STREET_FLAG, STYLE_FLAG, PARTER_H, parterAxisGLSL, shopOpeningsGLSL, residentialOpeningsGLSL, type FacadeFirePlan } from './facade';
-import { PASSAGE_FIXTURE, passageGLSL, PORTAL_SIDE, portalStoneGLSL } from './passageShape';
+import { PASSAGE_FIXTURE, PASSAGE_PLASTER, passageGLSL, PORTAL_SIDE, portalStoneGLSL, SURVEYED_WALL } from './passageShape';
 import { windowReliefGLSL } from './windowRelief';
 import { LOD_EAVE_BIAS, LOD_PALACE, LOD_PANE_HALF, LOD_ROW_HEIGHT, LOD_ROW_OFFSET } from './iprEavesWindows';
 import type { FacadeKit } from './ultra/ultraFacades';
@@ -213,6 +213,9 @@ function makeMaterial(nightUniform: { value: number }, litUniform: { value: THRE
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vFireWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
 float streetCode = 0.0, facadeCode = aFac.w;
+bool surveyedWall = aFac.xy == vec2(${f1(PASSAGE_PLASTER[0])}, ${f1(PASSAGE_PLASTER[1])}) && aFac.z == 0.0
+  && facadeCode >= ${f1(SURVEYED_WALL.plinth - SURVEYED_WALL.below)} && facadeCode <= ${f1(SURVEYED_WALL.plaster)};
+if (surveyedWall) facadeCode = 0.0;
 if (facadeCode < 0.0) {
   streetCode = floor(-facadeCode / ${f1(STREET_FLAG)});
   facadeCode = (-facadeCode - streetCode * ${f1(STREET_FLAG)}) * 0.05;
@@ -224,7 +227,8 @@ if (len >= ${f1(SHOP_PACK_MIN)}) {
   uint data = floatBitsToUint(len) - ${SHOP_PACK_TAG}u;
   uint fullFrontage = data & ${SHOP_PACK_FULL_FLAG}u;
   len = float(data & 0xfffu) * 0.05;
-  vShopPlan = ((data >> 12u) & 0xffffu) | 0x10000u | (fullFrontage != 0u ? 0x20000u : 0u);
+  vShopPlan = ((data >> 12u) & 0xffffu) | 0x10000u | (fullFrontage != 0u ? 0x20000u : 0u)
+    | ((data & ${SHOP_PACK_RESIDENTIAL_FLAG}u) != 0u ? 0x40000u : 0u);
   ${roomVertex}
   if (aFac.y <= ${f1(MODEL_PANE)}) {
     wallU = ${f1(MODEL_PANE)} - aFac.y;
@@ -242,6 +246,7 @@ vFac = vec4(wallU, wallV, len, streetCode * 0.25);
   float bay = len > 0.6 ? len / max(1.0, floor(len / ${f1(BAY_W)} + ${BAY_ROUND})) : ${f1(BAY_W)};
   float fh = H > 1.5 ? (H - ${f1(FLOOR_H)}) / max(1.0, floor((H - ${f1(FLOOR_H)}) / ${f1(FLOOR_H)} + ${BAY_ROUND})) : ${f1(FLOOR_H)};
   vWal = vec4(bay, fh, H, style + profile * ${f1(PROFILE_STYLE_FLAG)});
+  ${ultra ? 'if (surveyedWall) vWal.w = aFac.w;' : ''}
 }` + nightOnly(`
 vLampHeight = castleStreet > 0.0 ? aFac.y + ${f1(CASTLE_DATUM)} - castleStreet * ${f1(CASTLE_STREET_SCALE)} : aFac.y;
 vec4 hackWorld = vec4(transformed, 1.0);
@@ -357,6 +362,7 @@ ${ORDINARY_WALLS}
   v -= ground * vFac.w;
   float shop = 0.0, shopFull = 0.0, len = floor(vFac.z * 20.0 + 0.5) / 20.0;
   bool planned = ground > 0.5 && vShopPlan != 0u;
+  bool residentialPlan = planned && (vShopPlan & 0x40000u) != 0u;
   float bay = vWal.x, H = vWal.z;
   float gable = step(${f1(GABLE_STYLE)} - 0.5, vWal.w), style = vWal.w - ${f1(GABLE_STYLE)} * gable;
   float edge = step(0.6, len); // příliš krátké stěny bez oken
@@ -395,8 +401,8 @@ ${ORDINARY_WALLS}
     cx = abs(cellX - 0.5) * bay;
     section = (vShopPlan >> (2u * uint(bi))) & 3u;
     shopFull = (vShopPlan & 0x20000u) != 0u ? 1.0 : 0.0;
-    shop = (section == ${SHOP_WINDOW}u || section == ${SHOP_ENTRANCE}u) ? 1.0 : 0.0;
-    isDoor = (section == ${SHOP_ENTRANCE}u || (shopFull > 0.5 && section == ${SHOP_HOME}u)) ? 1.0 : 0.0;
+    shop = !residentialPlan && (section == ${SHOP_WINDOW}u || section == ${SHOP_ENTRANCE}u) ? 1.0 : 0.0;
+    isDoor = (section == ${SHOP_ENTRANCE}u || ((residentialPlan || shopFull > 0.5) && section == ${SHOP_HOME}u)) ? 1.0 : 0.0;
   } else {
     ${parterAxisGLSL}
   }
@@ -413,7 +419,7 @@ ${ORDINARY_WALLS}
       style = 0.0;
     } else {
       style = style > ${f1(PANEL_STYLE - 0.5)} ? 0.0 : style;
-      if (planned && shopFull > 0.5 && section == ${SHOP_HOME}u) {
+      if (residentialPlan || (planned && shopFull > 0.5 && section == ${SHOP_HOME}u)) {
         ${residentialOpeningsGLSL}
       } else if (planned && shop > 0.5) {
         ${shopOpeningsGLSL}

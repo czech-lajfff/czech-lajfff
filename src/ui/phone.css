@@ -71,6 +71,7 @@
 
 /* uvnitř aplikací */
 #phone label.row { cursor: pointer; }
+#phone .trip-ticket { color: var(--accent); font-weight: 600; white-space: nowrap; }
 #phone .row button { min-height: 2.5rem; font-size: .9375rem; font-weight: 600; }
 #phone .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 #phone .phone-confirm { border-bottom: 0; flex-wrap: wrap; }
@@ -148,6 +149,7 @@ body.touch :is(#phone, #dialog):not(.hidden) ~ #stream-status { display: none; }
     font-size: .875rem;
     line-height: 1.25;
   }
+  body.touch #phone:not(.at-home) .phone-latest[data-home-only] { display: none; }
   body.touch #phone .phone-latest[data-kind=good] { box-shadow: inset 3px 0 var(--green); }
   body.touch #phone .phone-latest[data-kind=bad] { box-shadow: inset 3px 0 var(--red); }
   .phone-latest > span {
@@ -192,6 +194,16 @@ body.touch #phone[data-device=gamepad] .app:focus { outline: 3px solid var(--tex
 @media (max-width: 15em) {
   #phone .phone-body { overflow-wrap: anywhere; }
   #phone .row { flex-wrap: wrap; }
+}
+@media (orientation: landscape) and (max-width: 400px) {
+  body.touch #phone:has(.trip-ticket, [data-ticket-receipt]) { width: calc(100vw - 16px); }
+  @media (max-height: 270px) {
+    body.touch #phone:has(.trip-ticket, [data-ticket-receipt]) {
+      & .phone-status { display: none; }
+      & h2 { margin-bottom: 6px; }
+      & .phone-body > p:first-child { margin-block: 4px; }
+    }
+  }
 }
 /* V nízkém okně na výšku potřebuje telefon místo pro datum i zavírací tlačítko. */
 @media (width < 400px) and (height < 560px) and (orientation: portrait) {

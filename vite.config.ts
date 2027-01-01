@@ -111,7 +111,7 @@ function buildMetaPlugin(): Plugin {
       const messages = JSON.stringify({ cs: subset(bootCs), en: subset(bootEn) }).replace(/</g, '\\u003c');
       // Odkazy připravíme z vlastních slovníků už při sestavení. Při změně jazyka se jen zkopírují uzly.
       const credits = Object.entries({ cs: bootCs, en: bootEn }).flatMap(([lang, dict]) =>
-        ['ui.credits', 'ui.outdoorFitnessCredits'].map(key =>
+        ['ui.credits', 'ui.outdoorFitnessCredits', 'ui.creditsShort', 'ui.creditsAll'].map(key =>
           `<template id="failure-${lang}-${key}">${dict[key]}</template>`)).join('\n');
       return {
         html: html.replace(/(<script id="failure-texts" type="application\/json">)null/i, (_, tag) => credits + '\n' + tag + messages),
@@ -375,5 +375,9 @@ export default defineConfig({
       { name: 'shared', tags: ['$initial'], minShareCount: 1, priority: 1 },
     ] } } },
   },
-  server: { host: true },
+  server: {
+    host: true,
+    // Jednotkové testy sleduje Vitest. Vite je pro obnovení simulace nepotřebuje.
+    watch: process.env.VITEST ? undefined : { ignored: [resolve(rootDir, 'tests/unit')] },
+  },
 });

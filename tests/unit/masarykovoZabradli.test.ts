@@ -171,20 +171,26 @@ it('zábradlí u Masarykova nábřeží drží odstup w/2 + 0,3 m od 203160833 a
     }
   }
 
-  // Zelené zábradlí končí sloupkem u začátku mostního zábradlí nájezdu a nepokračuje skrz něj.
-  const iron = new Color(0x42544b), rail: number[][] = [];
+  // Zelené zábradlí končí sloupkem před vstupem na schody a nepřesahuje do mezery.
+  const iron = new Color(0x42544b), stone = new Color(0xab9f8c), rail: number[][] = [], posts: number[][] = [];
   scene.traverse((o) => {
     const g = (o as Mesh).geometry, color = g?.getAttribute('color'), pos = g?.getAttribute('position');
-    if (color && pos) for (let i = 0; i < pos.count; i++)
-      if (Math.abs(color.getX(i) - iron.r) < 0.01 && Math.abs(color.getY(i) - iron.g) < 0.01 && pos.getZ(i) > 1262 && pos.getZ(i) < 1284 && pos.getX(i) > -546 && pos.getX(i) < -525)
-        rail.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+    if (color && pos) for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      if (z <= 1262 || z >= 1284 || x <= -546 || x >= -525) continue;
+      if (Math.abs(color.getX(i) - iron.r) < .01 && Math.abs(color.getY(i) - iron.g) < .01) rail.push([x, pos.getY(i), z]);
+      if (Math.abs(color.getX(i) - stone.r) < .01 && Math.abs(color.getY(i) - stone.g) < .01) posts.push([x, pos.getY(i), z]);
+    }
   });
-  const parapetEnd = bridges.walls.find(w => Math.hypot(w.bx + 534.73, w.bz - 1272.25) < 0.05)!;
-  expect(parapetEnd).toBeDefined();
   expect(rail.length).toBeGreaterThan(0);
-  expect(Math.max(...rail.map(p => p[2]))).toBeLessThan(1272.35);
-  const post = rail.filter(p => Math.hypot(p[0] - parapetEnd.bx, p[2] - parapetEnd.bz) < 0.15);
+  const endZ = Math.max(...rail.map(p => p[2]));
+  expect(endZ).toBeLessThan(1268.25);
+  const [endX] = rail.find(p => p[2] === endZ)!;
+  const post = posts.filter(p => Math.hypot(p[0] - endX, p[2] - endZ) < .3);
   expect(Math.max(...post.map(p => p[1])) - Math.min(...post.map(p => p[1]))).toBeGreaterThan(1);
+  expect(col.resolve(endX, endZ - .05, .1, Math.min(...post.map(p => p[1]))).hit).toBe(true);
+  const z = 1272.15, x = -533.6, y = col.feetAt(x, z, Infinity);
+  expect(col.resolve(x, z, .35, y).hit).toBe(false);
 
   // Na předmostí Jiráskova mostu se z chodníku přejde bez schodu po celé šířce.
   const floorAt = (x: number, z: number) => col.quayCrownAt?.(x, z, Infinity) ?? bridges.deckAt(x, z) ?? NaN;
@@ -238,19 +244,23 @@ it('zábradlí u Masarykova nábřeží drží odstup w/2 + 0,3 m od 203160833 a
 
   // Chodí se po tom, co je vidět: po celém dolním pásu i horním chodníku po 0,5 m souhlasí kresba s kolizí.
   const floors: number[][] = [];
+  const addFloor = (t: number[]) => {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = t;
+    if (Math.max(az, bz, cz) < 1150 || Math.min(az, bz, cz) > 1284 || Math.min(ax, bx, cx) > -495) return;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    // Jen pochozí plochy. Vrcholky sloupků leží nad 7,2 m.
+    if (Math.abs(ny) > 0.8 * Math.hypot(nx, ny, nz) && Math.max(ay, by, cy) < 7.2) floors.push(t);
+  };
   scene.traverse((o) => {
     const g = (o as Mesh).geometry, pos = g?.getAttribute('position'), index = g?.index;
     if (!pos || !index) return;
     for (let i = 0; i < index.count; i += 3) {
-      const t = [0, 1, 2].flatMap(k => { const n = index.getX(i + k); return [pos.getX(n), pos.getY(n), pos.getZ(n)]; });
-      const [ax, ay, az, bx, by, bz, cx, cy, cz] = t;
-      if (Math.max(az, bz, cz) < 1150 || Math.min(az, bz, cz) > 1284 || Math.min(ax, bx, cx) > -495) continue;
-      const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      // jen pochozí plochy, ne líce zdí a zábradlí; vršky sloupků leží nad 7,2 m
-      if (Math.abs(ny) > 0.8 * Math.hypot(nx, ny, nz) && Math.max(ay, by, cy) < 7.2) floors.push(t);
+      addFloor([0, 1, 2].flatMap(k => { const n = index.getX(i + k); return [pos.getX(n), pos.getY(n), pos.getZ(n)]; }));
     }
   });
+  const steps = bridges.jiraskuvStairs!.mesh.getAttribute('position').array;
+  for (let i = 0; i < steps.length; i += 9) addFloor(Array.from(steps.slice(i, i + 9)));
   const off: string[] = [];
   let low = 0, high = 0;
   for (let z = 1152; z <= 1280; z += 0.5) {

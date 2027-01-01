@@ -3,6 +3,7 @@
 //   ze složky bere jen statické soubory; konfigurace a program jsou v deploy/cloudflare/
 //   CLOUDFLARE_API_TOKEN a CLOUDFLARE_ACCOUNT_ID jen z prostředí, WRANGLER = cesta k programu Wrangler
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,10 +14,26 @@ const ZONE = 'rhiz3k.dev';
 const MESSAGE = 'Czech LajFFF ';
 const CONFIG = fileURLToPath(new URL('../deploy/cloudflare/', import.meta.url));
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+const WORK_MS = 15 * 60_000;
+const RECOVERY_MS = 3 * 60_000;
+// Šest úspěšných nahrání 31. 12. 2026 včetně aktivace trvalo 4,33–7,25 s.
+const UPLOAD_MS = 5 * 60_000;
+
+function remaining(end, maximum) {
+  const left = end - Date.now();
+  if (left <= 0) throw new Error('Vypršel společný časový limit nasazení.');
+  return Math.min(left, maximum);
+}
+
+const boundedFetch = end => (url, init = {}) => {
+  const deadline = AbortSignal.timeout(remaining(end, 30_000));
+  return fetch(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, deadline]) : deadline });
+};
 
 export class ApiError extends Error {
   constructor(status, path, errors) {
-    super(`Cloudflare API ${path}: stav ${status} ${errors.map((e) => `${e.code} ${e.message}`).join('; ')}`);
+    const codes = errors.map(e => e?.code).filter(Number.isInteger);
+    super(`Cloudflare API ${path}: stav ${status}${codes.length ? `, kódy ${codes.join(', ')}` : ''}.`);
     this.status = status;
   }
 }
@@ -55,23 +72,118 @@ export async function checkPrevious(files, hostname, get = fetch) {
 export function createApi(token, account, get = fetch) {
   return async (path, init = {}) => {
     const r = await get('https://api.cloudflare.com/client/v4' + path.replace(':account', account), {
-      ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
+      ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, signal: init.signal ?? AbortSignal.timeout(30_000),
     });
-    const body = await r.json().catch(() => ({}));
+    const body = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (!r.ok || body.success === false) throw new ApiError(r.status, path, body.errors ?? []);
     return body.result;
   };
 }
 
-/** Běžící verze Workeru, nebo null, když ještě neexistuje. */
-export async function activeVersion(api, name) {
+async function activeDeployment(api, name, init) {
   try {
-    const { deployments } = await api(`/accounts/:account/workers/scripts/${name}/deployments`);
-    return [...(deployments[0]?.versions ?? [])].sort((a, b) => b.percentage - a.percentage)[0]?.version_id ?? null;
+    const { deployments } = await api(`/accounts/:account/workers/scripts/${name}/deployments`, init);
+    const deployment = deployments[0];
+    const [primary] = [...(deployment?.versions ?? [])].sort((a, b) => b.percentage - a.percentage);
+    return primary?.version_id ? { id: deployment.id, version: primary.version_id, percentage: primary.percentage } : null;
   } catch (error) {
     if (error.status === 404) return null;
     throw error;
   }
+}
+
+/** Běžící verze Workeru, nebo null, když ještě neexistuje. */
+export async function activeVersion(api, name, init) {
+  return (await activeDeployment(api, name, init))?.version ?? null;
+}
+
+function retryableVersionError(error) {
+  return error.status === 429 || (error.status >= 500 && error.status <= 599)
+    || error.name === 'TimeoutError' || error.name === 'AbortError'
+    || (error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message));
+}
+
+async function poll(read, matches, { pause = wait, now = Date.now, deadline = Infinity, limit = 60_000 } = {}) {
+  const end = Math.min(now() + limit, deadline);
+  let value = null, lastError;
+  while (now() < end) {
+    const signal = AbortSignal.timeout(Math.max(1, Math.min(30_000, end - now())));
+    try {
+      value = await read(signal);
+      lastError = undefined;
+      if (value && matches(value) && now() < end) return { matched: true, value };
+    } catch (error) {
+      if (!retryableVersionError(error)) throw error;
+      lastError = error;
+    }
+    const left = end - now();
+    if (left > 0) await pause(Math.min(2, left / 1000));
+  }
+  return { matched: false, value, lastError };
+}
+
+/** Po nahrání může API krátce vracet původní verzi, i když Wrangler už dokončil práci. */
+export async function waitForPreparedVersion(api, name, expected, timing) {
+  const { matched, lastError } = await poll(signal => activeDeployment(api, name, { signal }), ({ version, percentage }) => version === expected && percentage === 100, timing);
+  if (!matched) throw new Error('Cloudflare nepotvrdil přípravnou verzi.', { cause: lastError });
+}
+
+async function versionsForUploads(api, name, messages, signal) {
+  // Stejný výpis jako Wrangler 4.177.0: https://github.com/cloudflare/workers-sdk/blob/5ef4788da6772ffaf71be38a9f3726126803e417/packages/deploy-helpers/src/deploy/helpers/versions-api.ts#L118-L123
+  const { items = [] } = await api(`/accounts/:account/workers/scripts/${name}/versions?deployable=true`, { signal });
+  const missingMessage = items.length && !items.some(item => typeof item.annotations?.['workers/message'] === 'string')
+    ? `Cloudflare vrátil ${items.length} položek bez anotace workers/message.` : null;
+  const ids = items.filter(item => messages.has(item.annotations?.['workers/message'])).map(item => item.id);
+  return { ids, missingMessage };
+}
+
+export async function uploadedVersion(api, name, message, timing) {
+  const messages = new Set([message]);
+  const { matched, value, lastError } = await poll(
+    async signal => {
+      const versions = await versionsForUploads(api, name, messages, signal);
+      if (versions.ids.length > 1) throw new Error('Zpráva tohoto běhu označuje více verzí Workeru.');
+      return versions;
+    },
+    ({ ids: [id] }) => typeof id === 'string' && id.length > 0,
+    timing,
+  );
+  if (!matched) throw new Error(value?.missingMessage ?? 'Cloudflare nevrátil ID verze označené zprávou tohoto běhu.', { cause: lastError });
+  return value.ids[0];
+}
+
+export async function restoreVersion(api, name, previous, message, uploads, timing) {
+  // Po vypršení potvrzení může nahraná verze teprve přebírat provoz.
+  const read = signal => activeDeployment(api, name, { signal });
+  const observed = await poll(read, ({ version, percentage }) => version !== previous || percentage !== 100, timing);
+  if (!observed.matched) {
+    if (observed.value?.version === previous && !observed.lastError) return false;
+    throw new Error('Běžící verzi před návratem se nepodařilo potvrdit.');
+  }
+  let missingMessage;
+  const ownership = await poll(
+    async signal => {
+      const versions = await versionsForUploads(api, name, uploads, signal);
+      missingMessage = versions.missingMessage;
+      // Cloudflare POST nenabízí podmíněný zápis. Workflow nasazení serializuje, před POST ještě čteme živé nasazení.
+      return { ids: versions.ids, current: await read(signal) };
+    },
+    ({ ids, current }) => current && (current.version === previous || current.percentage !== 100 || ids.includes(current.version)),
+    { ...timing, limit: 25_000 },
+  );
+  if (!ownership.matched) {
+    const reason = missingMessage ?? (ownership.value?.current
+      ? 'Běžící verze nepatří tomuto běhu.' : 'Běžící verzi před návratem se nepodařilo potvrdit.');
+    throw new Error(`${reason} Návrat se nespustil.`, { cause: ownership.lastError });
+  }
+  const { version: live, percentage } = ownership.value.current;
+  if (percentage !== 100) throw new Error('Provoz je rozdělen mezi verze Workeru. Návrat se nespustil.');
+  if (live === previous) return false;
+  const rollback = await activate(api, name, previous, message);
+  if (!rollback?.id) throw new Error('Cloudflare nevrátil ID nasazení návratu.');
+  const restored = await poll(read, ({ id, version, percentage: traffic }) => id === rollback.id && version === previous && traffic === 100, { ...timing, limit: 50_000 });
+  if (!restored.matched) throw new Error('Cloudflare nepotvrdil návrat.', { cause: restored.lastError });
+  return true;
 }
 
 /**
@@ -113,10 +225,16 @@ export const activate = (api, name, version, message) => api(`/accounts/:account
   body: JSON.stringify({ strategy: 'percentage', versions: [{ version_id: version, percentage: 100 }], annotations: { 'workers/message': message } }),
 });
 
-function run(command, args, env, timeout) {
-  const { status, error } = spawnSync(command, args, { stdio: 'inherit', env, timeout });
-  if (error) throw error;
-  if (status !== 0) throw new Error(`${args[0].split('/').at(-1)} skončil kódem ${status}.`);
+function uploadWorker(command, args, env, end) {
+  // Wrangler může vypsat přihlašovací údaje. Do logu jde jen vlastní diagnostika.
+  const { status, error, signal } = spawnSync(command, args, {
+    stdio: 'ignore', env, timeout: remaining(end, UPLOAD_MS), killSignal: 'SIGKILL',
+  });
+  if (error?.code === 'ETIMEDOUT') throw new Error('Nahrání Workeru nedoběhlo (ETIMEDOUT).', { cause: error });
+  if (/^E[A-Z0-9_]{1,24}$/.test(error?.code ?? '')) throw new Error(`Proces nahrání Workeru se nepodařilo spustit (${error.code}).`);
+  if (/^SIG[A-Z0-9]+$/.test(signal ?? '')) throw new Error(`Proces nahrání Workeru skončil signálem ${signal}.`);
+  if (error || status === null) throw new Error('Proces nahrání Workeru se nepodařilo dokončit.');
+  if (status !== 0) throw new Error(`Nahrání Workeru skončilo kódem ${status}.`);
 }
 
 /** Fáze A musí obsluhovat nové moduly a přitom ještě hlásit starý commit. */
@@ -207,13 +325,15 @@ export function sawOldVersion(status, output) {
 }
 
 async function main() {
+  const workEnd = Date.now() + WORK_MS;
+  const recoveryEnd = workEnd + RECOVERY_MS;
   const [worker, source, commit] = process.argv.slice(2);
   const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER: wrangler, ...clean } = process.env;
   if (!['simulace', 'web'].includes(worker) || !/^[a-f0-9]{40}$/.test(commit ?? '')) throw new Error('Použití: node tools/cloudflare-deploy.mjs <simulace|web> <složka> <celý commit>');
   for (const [name, value] of Object.entries({ CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER: wrangler })) if (!value) throw new Error(`Chybí ${name}${name === 'WRANGLER' ? '' : ' (Settings → Environments → cloudflare)'}. Nic se nenahrálo.`);
   const file = takeFiles(source, worker);
   const { name, routes } = JSON.parse(readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-  const hostname = routes[0].pattern, api = createApi(token, account);
+  const hostname = routes[0].pattern, get = boundedFetch(workEnd), api = createApi(token, account, get);
 
   const { attached, previous } = await checkOwnership(api, name, hostname);
   const files = join(dirname(file), 'soubory');
@@ -222,15 +342,23 @@ async function main() {
   if (worker === 'simulace' && !entry) throw new Error('V nové stránce chybí vstupní modul.');
   const stage = join(source, worker, PREPARATION);
   let rollback = previous;
-  let preparation;
-  const deploy = (message, timeout) => run(process.execPath, [wrangler, 'deploy', '-c', file, '--message', message], {
-    ...clean, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false',
-  }, timeout);
+  let preparation, attemptedRelease, sameCommitRollback = false;
+  const uploads = new Set();
+  const releaseMessage = MESSAGE + commit + ' ' + randomUUID();
+  const deploy = async (phase, visibleCommit) => {
+    const message = releaseMessage + ' (' + phase + ')';
+    uploads.add(message);
+    attemptedRelease = { phase, visibleCommit, message };
+    uploadWorker(process.execPath, [wrangler, 'deploy', '-c', file, '--message', message], {
+      ...clean, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false',
+    }, workEnd);
+    return uploadedVersion(api, name, message, { deadline: workEnd });
+  };
   if (worker === 'simulace' && attached) {
-    await checkPrevious(files, hostname);
+    await checkPrevious(files, hostname, get);
     if (!existsSync(stage)) throw new Error('Chybí přípravný balík simulace. Nic se nenahrálo.');
     const old = JSON.parse(readFileSync(join(stage, 'soubory.json'), 'utf8'));
-    const live = await readLiveShell(base, old.commit, old.files);
+    const live = await readLiveShell(base, old.commit, old.files, get);
     const oldHtml = readFileSync(join(stage, 'index.html'), 'utf8');
     const before = JSON.parse(readFileSync(join(files, 'soubory.json'), 'utf8'));
     const stageHeaders = readFileSync(join(stage, '_headers'), 'utf8').split('\n');
@@ -238,6 +366,7 @@ async function main() {
         !stageHeaders.includes('  Content-Security-Policy: ' + live.csp) || await activeVersion(api, name) !== previous) {
       throw new Error('Živá stránka se od sestavení změnila. Nic se nenasadí.');
     }
+    sameCommitRollback = old.commit === commit;
     if (sameRelease(old, before)) {
       console.log('Stejný commit i soubory už běží, přípravná fáze není potřeba.');
     } else {
@@ -254,26 +383,26 @@ async function main() {
       console.log('Fáze A: nové soubory, původní stránka.');
       try {
         for (const path of PREPARATION_FILES) cpSync(join(stage, path), join(files, path));
-        deploy(MESSAGE + commit + ' (příprava)', 600_000);
-        const end = Date.now() + 355_000;
-        const prepared = await activeVersion(api, name);
-        if (!prepared || prepared === previous) throw new Error('Cloudflare nepotvrdil přípravnou verzi.');
-        await waitForPrepared(base, preparation.old, preparation.modules, { end: Math.min(end, Date.now() + 300_000) });
+        const prepared = await deploy('příprava', preparation.old);
+        await waitForPreparedVersion(api, name, prepared, { deadline: workEnd });
+        await waitForPrepared(base, preparation.old, preparation.modules, { get, end: Math.min(workEnd, Date.now() + 300_000) });
         rollback = prepared;
       } finally {
         for (const [path, data] of saved) writeFileSync(join(files, path), data);
       }
       console.log('Fáze B: nová stránka.');
     }
-    deploy(MESSAGE + commit);
+    const deployed = await deploy('vydání', commit);
+    const confirmed = await poll(signal => activeDeployment(api, name, { signal }), ({ version, percentage }) => version === deployed && percentage === 100, { deadline: workEnd });
+    if (!confirmed.matched) throw new Error('Cloudflare nepotvrdil verzi vydání.', { cause: confirmed.lastError });
     const subdomain = await api(`/accounts/:account/workers/scripts/${name}/subdomain`);
     if (subdomain.enabled || subdomain.previews_enabled) throw new Error('Worker má zapnutou adresu workers.dev nebo náhledy.');
     const headers = worker === 'web' ? webHeaders(securityHeaders()) : analyticsHeaders(securityHeaders());
     // Nový certifikát vzniká minuty; další nasazení je vidět skoro hned.
-    const end = Date.now() + (attached ? 3 : 30) * 60_000;
+    const end = Math.min(workEnd, Date.now() + (attached ? 3 : 15) * 60_000);
     for (;;) {
-      await waitForVersion(base, commit, headers['Content-Security-Policy'], end, { entry });
-      const { status, stdout, error } = spawnSync(process.execPath, [fileURLToPath(new URL('check-deploy.mjs', import.meta.url)), `https://${hostname}/`, `--mode=${worker === 'web' ? 'web' : 'public'}`, `--commit=${commit}`, '--no-brotli-bin'], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: clean, timeout: 120_000 });
+      await waitForVersion(base, commit, headers['Content-Security-Policy'], end, { entry, get });
+      const { status, stdout, error } = spawnSync(process.execPath, [fileURLToPath(new URL('check-deploy.mjs', import.meta.url)), `https://${hostname}/`, `--mode=${worker === 'web' ? 'web' : 'public'}`, `--commit=${commit}`, '--no-brotli-bin'], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env: clean, timeout: remaining(workEnd, 120_000), killSignal: 'SIGKILL' });
       console.log(stdout ?? '');
       if (error) throw new Error(`check-deploy.mjs nedoběhl (${error.code}).`);
       if (status === 0) break;
@@ -281,12 +410,24 @@ async function main() {
       console.log('Kontrola dostala ještě starou verzi, čeká se dál.');
     }
   } catch (error) {
-    if (!rollback) throw new Error(`${error.message}\nPrvní nasazení nemá předchozí verzi, ke které by se dalo vrátit. Adresu odpojí vlastník: Workers & Pages → ${name} → Settings → Domains & Routes.`);
-    if (await activeVersion(api, name) !== rollback) {
-      await activate(api, name, rollback, `Návrat z ${commit}`);
-      throw new Error(`${error.message}\nVrácena předchozí verze ${rollback}.`);
+    if (!uploads.size) throw error;
+    const uncertain = error.cause?.code === 'ETIMEDOUT' && attemptedRelease
+      ? `\nStav nasazení je nejistý. Cloudflare může ještě aktivovat fázi ${attemptedRelease.phase} (${attemptedRelease.message}), která ve version.json hlásí ${attemptedRelease.visibleCommit}. Před opakováním celého běhu ověřte živou verzi na ${hostname}.` : '';
+    if (!rollback) throw new Error(`${error.message}${uncertain}\nPrvní nasazení nemá předchozí verzi, ke které by se dalo vrátit. Adresu odpojí vlastník: Workers & Pages → ${name} → Settings → Domains & Routes.`);
+    let restored;
+    try {
+      const deadline = Math.min(recoveryEnd, Date.now() + RECOVERY_MS);
+      const recoveryApi = createApi(token, account, boundedFetch(deadline));
+      restored = await restoreVersion(recoveryApi, name, rollback, `Návrat z ${commit}`, uploads, { deadline });
+    } catch (restoreError) {
+      throw new Error(`${error.message}${uncertain}\nNávrat se nepodařilo potvrdit: ${restoreError.message}`, { cause: error });
     }
-    throw error;
+    if (!restored) {
+      if (uncertain) throw new Error(error.message + uncertain, { cause: error });
+      throw error;
+    }
+    const olderRelease = sameCommitRollback ? ' Předchozí verze má tentýž commit. K návratu na starší vydání je potřeba revertní PR.' : '';
+    throw new Error(`${error.message}\nVrácena předchozí verze ${rollback}.${olderRelease}`, { cause: error });
   }
   console.log(`${hostname} běží na ${commit}.`);
 }

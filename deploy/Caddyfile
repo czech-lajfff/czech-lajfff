@@ -8,7 +8,7 @@
 
 (security-headers) {
 	header {
-		Content-Security-Policy "default-src 'none'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-wtj/ZVeK7PJD1A7aD9QhF10ijqkYNxuoIU0p3nv2PQE=' 'sha256-ZLcI2zKX61iaYfBMoq1xseKWC22FWnu0vr0jRgN32NU='; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.open-meteo.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Content-Security-Policy "default-src 'none'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-/3UY11Tweh2pQkXhLkhw4StO/QaUs1resFyRQeS1J88=' 'sha256-ZLcI2zKX61iaYfBMoq1xseKWC22FWnu0vr0jRgN32NU='; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.open-meteo.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Opener-Policy same-origin
 		Strict-Transport-Security max-age=31536000

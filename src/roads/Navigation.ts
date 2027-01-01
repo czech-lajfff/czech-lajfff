@@ -131,7 +131,7 @@ void main(){
     return 'foot';
   }
 
-  private hidePanel(): void { if (!this.panel.classList.contains('hidden')) this.panel.classList.add('hidden'); }
+  private hidePanel(): void { this.lastPanel = ''; if (!this.panel.classList.contains('hidden')) this.panel.classList.add('hidden'); }
 
   update(dt: number): void {
     this.time.value += dt;
@@ -143,6 +143,7 @@ void main(){
     const pm = this.ctx.player.mode;
     // v MHD navigace čeká, po výstupu se trasa přepočítá
     if (pm === 'transit' || pm === 'cutscene' || pm === 'interior') { this.wasTransit = true; this.line.visible = false; this.hidePanel(); return; }
+    if (this.maps.hideTripTarget(wp)) { this.line.visible = false; this.hidePanel(); return; }
     if (this.wasTransit) { this.wasTransit = false; if (this.pref === 'transit') this.pref = 'auto'; this.plan('mode'); }
     if (!this.route && g && (!wp.walk || this.mode) && this.failedFor !== wp) this.plan('new');
     const mode = this.currentMode();
@@ -362,13 +363,19 @@ void main(){
     let html = '';
     const r = this.atMissionPoint ? null : this.route;
     if (r && this.mode) {
-      const m = this.maneuvers[this.nextIdx];
-      const left = Math.max(0, r.length - this.progress);
+      const m = this.maneuvers[this.nextIdx], target = this.target;
+      const tripTarget = target && this.maps.isTripTarget(target) ? target : null;
+      const { x, z } = this.ctx.player.pos;
+      // Konec navržené trasy může ležet blíž než skutečný cíl po opuštění chodníku.
+      const direct = tripTarget ? Math.hypot(tripTarget.x - x, tripTarget.z - z) : 0;
+      const left = Math.max(direct, r.length - this.progress);
       const eta = r.time * (left / Math.max(1, r.length));
-      const dist = m ? Math.max(0, m.s - this.progress) : left;
+      const dist = m && m.type !== 'arrive' ? Math.max(0, m.s - this.progress) : left;
       const min = Math.max(1, Math.round(eta / 60));
-      const info = m?.type === 'arrive' ? lastLegHtml(escapeHtml(this.target?.label ?? ''), modeLabel(this.mode), left, min)
-        : `<b>${formatDistance(dist)}</b><span class="nav-more"> ${escapeHtml(m?.street ?? '')}<br><small>${t('nav.left', { mode: modeLabel(this.mode), dist: formatDistance(left), min })}</small></span>`;
+      const tripName = tripTarget && this.ctx.input.touchMode ? escapeHtml(tripTarget.label) : '';
+      const info = m?.type === 'arrive' && !tripName
+        ? lastLegHtml(escapeHtml(target?.label ?? ''), modeLabel(this.mode), left, min)
+        : `${tripName ? `<span class="nav-trip-target">${tripName}</span>` : ''}<b>${formatDistance(dist)}</b><span class="nav-more"> ${escapeHtml(m?.street ?? '')}<br><small>${t('nav.left', { mode: modeLabel(this.mode), dist: formatDistance(left), min })}</small></span>`;
       html = `<div class="nav-turn">${iconSvg(m?.type ?? 'straight')}</div><div class="nav-info">${info}${this.transitHint ? `<br><small class="nav-line">${escapeHtml(this.transitHint)}</small>` : ''}</div>`;
     } else if (this.target && !this.mode && !this.atMissionPoint) {
       html = `<div class="nav-turn">${iconSvg('arrive')}</div><div class="nav-info nav-off"><span class="nav-name">${escapeHtml(this.target.label)}</span><span class="nav-more"><br><small>${t('nav.offRoad')}</small></span></div>`;

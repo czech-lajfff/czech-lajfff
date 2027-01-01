@@ -179,6 +179,8 @@ export function showTitle(g: Game, activeMode: ReturnType<typeof sessionMode>): 
     credits.append(' · ', link);
   }
   disclosure('title.credits', credits, 'title-credits');
+  // zdroje rozbalené už při načítání zůstanou rozbalené i na úvodní obrazovce
+  if (panel.querySelector('.loading-sources details[open]')) controls.querySelector<HTMLButtonElement>('[aria-controls="title-credits"]')!.click();
   const privacy = label('button', 'privacy.title');
   privacy.id = 'title-privacy';
   privacy.onclick = showPrivacy;
