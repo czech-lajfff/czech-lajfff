@@ -44,7 +44,7 @@ const SITES: Record<number, Site> = {
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 export const highDeckParapet = (id: number): string | undefined => SITES[id]?.parapet ?? (id in LINES ? LINE_PARAPET : undefined);
-export const highDeckSlab = (id: number): number | undefined => SITES[id]?.slab ?? CRESTS[id]?.slab ?? LINES[id]?.slab;
+export const highDeckSlab = (id: number): number | undefined => SITES[id]?.slab ?? CRESTS[id]?.slab ?? LINES[id]?.slab ?? SLABS[id];
 
 /**
  * Silniční mosty, kde stačí přerovnat profil uvnitř délky mostu: konce zůstávají, sousední silnice se nemění.
@@ -54,6 +54,8 @@ const CRESTS: Record<number, { from: number; to: number; slab: number }> = {
   // Povltavská nad Zenklovou; tenčí deska kvůli troleji pod ní
   134468539: { from: 52, to: 70, slab: .8 },
 };
+/** Jen tenčí deska (bez změny výšky): železnice nad ulicí V Korytech. */
+const SLABS: Record<number, number> = { 22822680: .8, 37854946: .8, 158876995: .8, 158876997: .8 };
 export const CREST_IDS = Object.keys(CRESTS).map(Number);
 
 /**

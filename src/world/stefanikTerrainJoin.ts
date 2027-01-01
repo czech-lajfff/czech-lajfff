@@ -12,7 +12,6 @@ import { terrainSurface } from '../roads/roadGeometry';
 import { refineStefanikApproach, STEFANIK_APPROACH_BOX, stefanikFan, stefanikGround } from './stefanikApproach';
 import { sampleHeight } from './heightfield';
 import { stefanikAxis, stefanikPlan as plan, stefanikProfile } from './stefanikProfile';
-import { HUSITSKA_AREA } from './husitskaCut';
 
 const { station, lateral } = stefanikAxis;
 type Point = { x: number; z: number };
@@ -164,8 +163,7 @@ export function* stefanikClipmapSteps(base: BufferGeometry, join: BufferGeometry
   // Jednotka = jeden prohlédnutý čtverec, rozdělený čtverec jich stojí víc.
   let work = 0;
   const due = (units: number) => (work += units) >= 3000 && !(work = 0);
-  const joins = joinAreas(join.userData.bank,join.userData.vyton);
-  const areas = join.userData.husitska ? [...joins, HUSITSKA_AREA] : joins;
+  const areas = joinAreas(join.userData.bank,join.userData.vyton);
   const pos = base.getAttribute('position'), patch = join.getAttribute('position');
   const posArr = pos.array as ArrayLike<number>, patchArr = patch.array as ArrayLike<number>;
   const posCount = pos.count, patchCount = patch.count;

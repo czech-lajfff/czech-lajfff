@@ -1,7 +1,7 @@
 {
   "source": "výšky DMP 1G a DMR 5G, © ČÚZK, CC BY 4.0",
-  "note": "Koleje nad Seifertovou (m n. m.; s = m po ose svazku od Seifertovy, kladně k severovýchodu). Druhý krok (viadukt) posune jen ramp[3]. Snížená vozovka (road) je odhad, ne zaměření.",
+  "note": "Koleje nad Seifertovou (m n. m.; s = m po ose svazku od Seifertovy, kladně k severovýchodu). Na severovýchodě drží výšku až po s = 70, kde navazuje estakáda (noveSpojeni.json). Snížená vozovka (road) je odhad, ne zaměření.",
   "level": 209.9,
-  "ramp": [-62, -30, 12, 70],
+  "ramp": [-62, -30, 70, 70],
   "road": [[1217, 202.45], [1270, 204.16]]
 }

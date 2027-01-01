@@ -77,6 +77,7 @@ import { createFunicularExitSigns, FunicularHall, HALLS } from './funicularHalls
 import { crownInTrack, signSpot, trackBed, TRACK_STAIRS_CLEAR, type TrackPoint } from './funicularTrack';
 import { FUNICULAR_DOCK, funicularCentre, funicularPassingOffset, funicularService, FUNICULAR_RAIL, FUNICULAR_ROUTE_METRES } from './funicularDutyLogic';
 import { seifertovaArea } from '../world/seifertovaViaduct';
+import { noveSpojeniArea, noveSpojeniLevel } from '../world/noveSpojeniViaduct';
 
 /** vlak bez posunu po úsecích z pipeline: osa koleje 2 m vpravo od GTFS shape (dvoukolejná trať, #101) */
 const RAIL_OFFSET = RAIL_OFFSET_DEFAULT;
@@ -607,7 +608,9 @@ export class Transit {
       const { y, bridge } = own === null ? this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2) : { y: own, bridge: true };
       prevY = y;
       // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
-      if (ballast && (!bridge && inRailYard(x, z) || seifertovaArea(x, z))) { axis.push(null); continue; }
+      if (ballast && (!bridge && inRailYard(x, z) || seifertovaArea(x, z)
+        // na estakádě je kreslí dlaždice; vlaky pod deskou si své pásy nechají
+        || noveSpojeniArea(x, z) && y > noveSpojeniLevel(this.ctx.terrain) - 1)) { axis.push(null); continue; }
       // Na oblouku Výstaviště – Bubny přechází kolej z náspu na desku.
       // Šestimetrová tětiva by u zlomu vedla až 12 cm od podvozku.
       // Zjemni jen souvislý pás po vyřazení duplicit a tunelů.

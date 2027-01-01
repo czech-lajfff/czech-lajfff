@@ -99,6 +99,9 @@ export function seifertovaFloors(terrain: Ground, rails: readonly Rail[]) {
   });
 }
 
+/** Nejkratší a nejdelší dosah štěrku za jihozápadním koncem desky (m). */
+export const SEIFERTOVA_APRON = [2, 9];
+
 /** Deska nad ulicí a plné opěry. */
 export function seifertovaMasonry(terrain: Ground, walls: MasonryWall[], rails: readonly Rail[]) {
   const position: number[] = [], topFaces: number[] = [];
@@ -144,6 +147,14 @@ export function seifertovaMasonry(terrain: Ground, walls: MasonryWall[], rails: 
       if (!deck) wall(a.top, b.top, Math.min(a.bottom[1], b.bottom[1]));
     }
   }
+  // Za jihozápadním koncem přechází štěrk do země nepravidelným okrajem, ne rovným řezem (na severovýchodě navazuje estakáda).
+  const [endS, endLo, endHi] = cells[0];
+  const apron = Array.from({ length: across + 1 }, (_, i) => {
+    const o = endLo + (endHi - endLo) * i / across, reach = SEIFERTOVA_APRON[0] + (SEIFERTOVA_APRON[1] - SEIFERTOVA_APRON[0]) * ((i * 7) % 11) / 10;
+    // po 1,5 m, ať štěrk sleduje terén
+    return Array.from({ length: 7 }, (_, j) => vertex(endS - reach * j / 6, o, false).top);
+  });
+  for (let i = 0; i < across; i++) for (let j = 0; j < 6; j++) quad(apron[i][j], apron[i + 1][j], apron[i + 1][j + 1], apron[i][j + 1], [0, 1, 0], topFaces);
   // Líce opěr do ulice a čela na koncích úseku.
   for (const [s, dir] of [[from, 1], [to, -1], [heights.ramp[0], -1], [heights.ramp[3], 1]] as const) {
     const cut = outline.find(r => Math.abs(r[0] - s) < 1e-6);

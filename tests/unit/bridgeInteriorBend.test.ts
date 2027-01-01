@@ -78,7 +78,9 @@ describe('Vnější klín na vnitřním zlomu mostovky nesmí propadnout na niž
     [3826.59, -1143.36, 28.52],
     [-1078.1, 5290.07, 7.54],
     [1120.3, -1147.87, 5.30],
-    [1572.61, -74.85, 10.28],
+    // Estakáda (cesta 158964200): dřívější samostatný pás ve výšce 10,28 m nahradila deska v 209,9 m n. m.;
+    // pod ní chodec chodí po terénu.
+    [1572.61, -74.85, 24.8],
   ])('na ose nižší cesty (%i, %i) zůstane dosažitelná vlastní deska', (x, z, h) => {
     expect(bridges.deckAt(x, z, h + 1.2)).toBeCloseTo(h, 1);
     expect(col.groundAt(x, z, h).y).toBeCloseTo(h, 1);

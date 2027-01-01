@@ -2,6 +2,8 @@
  * Koleje v kolejištích nádraží kreslí `Transit` zvlášť; zrušené tratě v datech nejsou (`fetch-osm.mjs`). */
 import { Polyline } from '../core/util';
 import { inRailYard } from '../roads/railYards';
+import { noveSpojeniRails } from '../world/noveSpojeniViaduct';
+import { seifertovaRails } from '../world/seifertovaViaduct';
 import { negrelliAxis, negrelliBranches, negrelliRails } from '../world/negrelliViaduct';
 import type { RailRec } from '../data/types';
 
@@ -66,12 +68,12 @@ function coveredSpans(track: Polyline, cells: Map<string, RailChord[]>, height: 
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
-/** Mostní koleje mimo kolejiště s úseky `drawn` (od, do), které ještě nikdo nenakreslil. */
+/** Mostní koleje mimo kolejiště svazek nad Seifertovou a estakádu (ty kreslí dlaždice) s úseky `drawn` (od, do), které ještě nikdo nenakreslil. */
 export function bareBridgeTracks(rails: readonly RailRec[], chords: readonly RailChord[],
   height: (x: number, z: number, id: number) => number | null = () => null): BareBridgeTrack[] {
   const cells = chordGrid(chords), result: BareBridgeTrack[] = [];
   for (const r of rails) {
-    if (r.t !== 'rail' || !r.bridge || r.tunnel || negrelliBranches.has(r.id) || inRailYard(r.p[0], r.p[1])) continue;
+    if (r.t !== 'rail' || !r.bridge || r.tunnel || negrelliBranches.has(r.id) || seifertovaRails.has(r.id) || noveSpojeniRails.has(r.id) || inRailYard(r.p[0], r.p[1])) continue;
     const p = negrelliRails.has(r.id) ? negrelliAxis(r.id, r.p) : r.p;
     const track = new Polyline(Array.from(p)), drawn: [number, number][] = [];
     let from = 0;

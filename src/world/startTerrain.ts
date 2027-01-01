@@ -12,10 +12,11 @@ import { fitQuays, type Quays } from './embankment';
 import { fitHlavkuvApproaches } from './hlavkuvProfile';
 import { fitSmichovQuayTerrain } from './smichovQuayProfile';
 import { STREET_WALLS } from './streetLevels';
+import { fitNoveSpojeniPortal } from './noveSpojeniViaduct';
 import { fitSeifertovaStreet } from './seifertovaViaduct';
 
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
-const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova, fitDvoreckyWest, fitSeifertovaStreet];
+const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova, fitDvoreckyWest, fitSeifertovaStreet, fitNoveSpojeniPortal];
 
 export function fitStartTerrain(terrain: TerrainData, base: Pick<BaseData, 'water' | 'bridges'>, walls: readonly number[] = STREET_WALLS): Quays {
   for (const fit of before) fit(terrain);

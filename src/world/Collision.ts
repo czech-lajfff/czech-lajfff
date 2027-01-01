@@ -1139,17 +1139,17 @@ export class Collision {
     // bereme jen desku u nohou (vodítko pod koly přidává 30 cm).
     const quayStair = yHint === -Infinity ? undefined : this.bridges.jiraskuvStairs?.floorAt(x, z);
     if (quayStair !== undefined && quayStair <= yHint + .3) return groundResult(out, quayStair);
-    let deck = this.bridges.deckAt(x, z, undefined, undefined, yHint);
+    let deck = this.bridges.deckAt(x, z, undefined, undefined, yHint, undefined, y);
     if (!noDeck && deck !== null && Number.isFinite(yHint)) {
       // Na vysoké rampě dovol návazné desce stoupat o krok. U země by tato
       // tolerance vytáhla chodce z pěšiny na překrývající se mostovku.
       const elevated = yHint - y > 3;
       const ceiling = yHint + (elevated ? 0.65 : 0.1);
       if (deck < yHint - 1.2) {
-        const upper = this.bridges.deckAt(x, z, ceiling);
+        const upper = this.bridges.deckAt(x, z, ceiling, undefined, undefined, undefined, y);
         if (upper !== null && upper > deck && upper >= yHint - STREET_DECK) deck = upper;
       } else if (deck > yHint + (elevated ? 1.2 : STREET_DECK)) {
-        const lower = this.bridges.deckAt(x, z, ceiling);
+        const lower = this.bridges.deckAt(x, z, ceiling, undefined, undefined, undefined, y);
         if (lower !== null && lower >= yHint - 0.45) deck = lower;
       }
     }

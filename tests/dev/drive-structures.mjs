@@ -19,6 +19,11 @@ const STRUCTURES = [
   { id: 'jiraskuv', name: 'Jiráskův most', a: [-874.2, 1369.5], b: [-535.0, 1287.3] },
   { id: 'barrandov', name: 'Barrandovský most', a: [-1082.0, 5245.0], b: [-950.0, 5784.0], ar: [-936.0, 5773.0], br: [-1053.0, 5302.0] },
   { id: 'dvorecky', name: 'Dvorecký most', a: [-833, 4134], b: [-392, 4105] },
+  // Konce mostů nad zářezem: `kraj` je bod 6 m za volným koncem [x, z, konec x, konec z, výška desky].
+  { id: 'sporilov', name: 'Jižní spojka u Spořilovské', a: [4117.6, 4016.5], b: [3959, 4208], ar: [4012.4, 4183.7], br: [4127.5, 4031],
+    kraj: [[4092.2, 4064.1, 4089, 4069.2, 42.02], [4043.1, 4132.3, 4046.1, 4127.6, 42.52], [4050.4, 4145.3, 4054.5, 4140.9, 43.09], [4101.2, 4078.1, 4098, 4083.2, 42.15]] },
+  { id: 'jizni', name: 'Jižní spojka, konec 25923937', a: [2773.6, 5544.1], b: [2654.8, 5527.3], kraj: [[2708.2, 5535.8, 2714.1, 5536.7, 46.13]] },
+  { id: 'vedlejsi', name: 'Silnice II. třídy, konec 863800710', a: [2460, -1756.5], b: [2648.5, -1753.8], kraj: [[2582.5, -1752.5, 2588.5, -1752.4, 3.81]] },
 ].filter((s) => !only?.length || only.includes(s.id) || only.some((id) => s.name.includes(id)));
 
 const LANES = [-1.6, 1.6];
@@ -182,6 +187,21 @@ const probe = () => page.evaluate(() => {
   await enterCar();
 
   for (const st of STRUCTURES) {
+    for (const [i, [x, z, ex, ez, deck]] of (st.kraj ?? []).entries()) {
+      await page.evaluate(([x, z]) => window.game.player.spawn(x, z, 0), [x, z]);
+      if (!await area(x, z)) continue;
+      if (!await page.evaluate(() => !!window.game.vehicles.current)) await enterCar();
+      const at = await page.evaluate(([x, z, ex, ez, deck]) => {
+        const g = window.game, v = g.ownCar.car;
+        const y = g.collision.groundAt(x, z, deck + 1.5).y;
+        v.pos.set(x, y, z); v.heading = Math.atan2(ex - x, ez - z); v.speed = 0; g.player.pos.set(x, y, z);
+        return { y: +y.toFixed(2), teren: +g.terrain.heightAt(x, z).toFixed(2) };
+      }, [x, z, ex, ez, deck]);
+      await waitSim(1.5);
+      await page.screenshot({ path: `${out}/${st.id}-kraj-${i + 1}.png` });
+      console.log('KRAJ', st.id, i + 1, JSON.stringify(at));
+      runs.push({ tag: `${st.id}-kraj-${i + 1}`, ...at, vysledek: at.teren - at.y > 0.5 ? 'pod-terenem' : 'ok' });
+    }
     for (const dir of [0, 1]) {
       const from = dir ? (st.ar ?? st.b) : st.a, to = dir ? (st.br ?? st.a) : st.b;
       for (const lane of LANES) {

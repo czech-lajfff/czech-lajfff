@@ -194,6 +194,26 @@ it('vede hráče i chodce z Hlávkova mostu po horní pěšině na Vltavskou', (
   expect(collision.groundAt(1117.14057, -1119.72603, 0.5).y).toBeCloseTo(0.476, 2);
 }, 30_000);
 
+it.each([
+  ['s náhradou', collision],
+  ['s IPR', measured.collision],
+] as const)('u přechodu pod nájezdem není vedle pěšiny neviditelná deska %s', (_, support) => {
+  // Půlkruh širšího dílu nájezdu 28159873 držel u (1113,75; −1152,6) desku 0,6 m nad zemí.
+  expect(Math.abs(support.groundAt(1113.75, -1152.6, 7.3).y - support.groundAt(1113.25, -1152.6, 7.3).y)).toBeLessThan(0.25);
+  const landing = new Polyline(Array.from(tile.roads.find(r => r.id === 628811879)!.p));
+  // Osa a 0,6 m od ní na straně vozovky, od přechodu ke konci horní pěšiny a zpět.
+  for (const off of [0, 0.6]) for (const dir of [1, -1]) {
+    let y = Infinity, jump = 0;
+    for (let i = 0; i <= 40; i++) {
+      const [x, z, h] = landing.sample(landing.length - (dir > 0 ? 4 - i / 10 : i / 10));
+      const next = support.groundAt(x + off * Math.cos(h), z - off * Math.sin(h), y).y;
+      if (i) jump = Math.max(jump, Math.abs(next - y));
+      y = next;
+    }
+    expect(jump, `off=${off}, dir=${dir}`).toBeLessThan(0.25);
+  }
+});
+
 it('přechod přes nájezd je průchozí z obou stran', () => {
   const a = crossings.end(crossing, 0), b = crossings.end(crossing, 1);
   for (const [start, end] of [[a, b], [b, a]]) {
@@ -567,6 +587,14 @@ it('u STOP a nad pruhy nájezdu 40706225 zůstává nakreslená opora', () => {
     expect(Math.abs(hit!.point.y - y)).toBeLessThan(0.10);
     const color = (hit!.object as import('three').Mesh).geometry.getAttribute('color');
     expect(color.getX(hit!.face!.a)).toBeCloseTo(0.065, 2);
+  }
+  // Klín je horní líc sousední desky; z vozovky se vykreslí asfalt v její výšce.
+  for (const [x, z] of [[1117.35, -1113.66], [1117.2, -1113.45], [1117.45, -1114]]) {
+    const hit = at(x, z);
+    expect(hit).toBeDefined();
+    const color = (hit!.object as import('three').Mesh).geometry.getAttribute('color');
+    expect(color.getX(hit!.face!.a)).toBeCloseTo(0.065, 2);
+    expect(Math.abs(hit!.point.y - collision.groundAt(x, z, 7.35).y)).toBeLessThan(0.04);
   }
   for (const [x, z] of [[1116.045, -1109.06], [1116.13, -1108.99], [1116.23, -1109.22]]) {
     const hit = at(x, z);
