@@ -73,7 +73,7 @@ describe('usazení tramvaje na podvozcích', () => {
     expect(slow.left).toBeCloseTo(0.8 * Math.exp(-1 / 0.55), 3);
   });
 
-  it.each([['T3', TRAM_SEATS.short], ['14T', TRAM_SEATS.articulated]])('%s: na hrubě lomené trase i koleji vůz neposkočí dopředu', (_, plan) => {
+  it.each([['T3', TRAM_SEATS.short], ['moderní', TRAM_SEATS.modern]])('%s: na hrubě lomené trase i koleji vůz neposkočí dopředu', (_, plan) => {
     const chords = (r: number, step: number, from: number) => { const p: number[] = [r * Math.sin(from), r * Math.cos(from)]; for (let a = from + step; a < 2.4; a += step) p.push(r * Math.sin(a), r * Math.cos(a)); return p; };
     const track = new Polyline(chords(R + 0.7, 0.3, -2)), rail = rails(chords(R, 0.12, -2.35)), memory = {}, mid = plan.sections.length >> 1;
     let last: SectionPose | null = null;
@@ -104,7 +104,7 @@ describe('usazení tramvaje na podvozcích', () => {
 });
 
 describe('články karoserie v oblouku', () => {
-  it.each(['articulated', '52t', 'kt8', '15t'] as const)('%s: díly mají celou karoserii a nepřesahují kloub', (kind) => {
+  it.each(['modern', 'kt8'] as const)('%s: díly mají celou karoserii a nepřesahují kloub', (kind) => {
     const plan = TRAM_SEATS[kind];
     for (const [body, joint] of [[tramGeometry(kind, 0), JOINT], [tramGeometry(kind, 1), JOINT], [rideGeometry(kind), RIDE_JOINT]] as const) {
       const parts = splitBody(body, plan, joint), full = new THREE.Box3().setFromBufferAttribute(body.getAttribute('position') as THREE.BufferAttribute);
@@ -121,7 +121,7 @@ describe('články karoserie v oblouku', () => {
   });
 
   it('místo ve voze jde do světa a zpět přes článek, ve kterém leží', () => {
-    const plan = TRAM_SEATS.articulated, seat0 = new TramSeat(plan), track = new Polyline(arc(R));
+    const plan = TRAM_SEATS.modern, seat0 = new TramSeat(plan), track = new Polyline(arc(R));
     seat0.set(seat(plan, track, track.length / 2, rails(arc(R))));
     expect(seat0.bent).toBe(true);
     for (const [x, z] of [[0.74, 12], [-0.74, 5], [0.2, 0], [0.74, -9]]) {
@@ -134,7 +134,7 @@ describe('články karoserie v oblouku', () => {
   });
 
   it('matice článku dává stejné místo jako place a vůz srovnaný podle čela má řidiče nad kolejí', () => {
-    const plan = TRAM_SEATS.articulated, bent = new TramSeat(plan), track = new Polyline(arc(R)), w = { x: 0, z: 0 };
+    const plan = TRAM_SEATS.modern, bent = new TramSeat(plan), track = new Polyline(arc(R)), w = { x: 0, z: 0 };
     bent.set(seat(plan, track, track.length / 2, rails(arc(R))));
     for (const [x, z] of [[0.74, 12], [-0.3, 0], [0.74, -9]]) {
       const v = new THREE.Vector3(x, 1, z).applyMatrix4(bent.sectionMatrix(bent.section(z), 5, new THREE.Matrix4()));
@@ -149,7 +149,7 @@ describe('články karoserie v oblouku', () => {
   });
 
   it('na přímé koleji zůstává vůz celý', () => {
-    const plan = TRAM_SEATS['15t'], s = new TramSeat(plan), track = new Polyline([0, 0, 0, 100]);
+    const plan = TRAM_SEATS.kt8, s = new TramSeat(plan), track = new Polyline([0, 0, 0, 100]);
     const p = s.set(seat(plan, track, 50, rails([0.5, 0, 0.5, 100])));
     expect(s.bent).toBe(false); expect(p.x).toBeCloseTo(0.5, 6); expect(p.z).toBeCloseTo(50, 6); expect(p.h).toBeCloseTo(0, 6);
   });

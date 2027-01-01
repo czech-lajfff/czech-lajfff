@@ -19,7 +19,7 @@ Projdi se, jeď autem nebo tramvají skutečným městem přímo v prohlížeči
 
 - **Skutečná mapa:** ulice, domy a terén vytvořené z otevřených dat.
 - **Památky:** vlastní modely historických míst, třeba Karlova mostu a orloje.
-- **MHD:** tramvaje, autobusy, trolejbusy, vlaky, přívozy a metro podle zveřejněných pražských jízdních řádů.
+- **MHD:** tramvaje, autobusy, trolejbusy, vlaky, přívozy a metro podle zveřejněných pražských jízdních řádů. Moderní tramvaje v simulaci používají jeden obecný model.
 - **Skutečný čas a počasí:** aktuální pražský čas, roční období, Slunce, Měsíc i počasí.
 - **Pohyb po městě:** pěšky, na kole, autem, lodí nebo malým letadlem.
 - **Život města:** obchody, muzea, práce, sporty a události podle kalendáře.

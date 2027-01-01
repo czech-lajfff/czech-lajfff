@@ -1,0 +1,22 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`T3, KT8 a historická souprava zůstaly beze změny 1`] = `
+{
+  "kt8": "d2f232f018080d89",
+  "kt8-0 far": "d9e1a9245a92f36e",
+  "kt8-0 mid": "8a4c2651188112e2",
+  "kt8-0 near": "1edb9c4a148dadd0",
+  "kt8-1 far": "5ac271ce4071cb0d",
+  "kt8-1 mid": "8dc8516634822b9e",
+  "kt8-1 near": "9f15282163595e28",
+  "kt8-2 far": "8d3af3054a3b3ef6",
+  "kt8-2 mid": "d982b97d6def1486",
+  "kt8-2 near": "44341387126e4ca7",
+  "motor": "83522c3afef124a8",
+  "short": "8ddb02ad074134d5",
+  "short-0 far": "078be61a3a12178c",
+  "short-0 mid": "60d29dc91ca044d0",
+  "short-0 near": "d54dc1edad55487c",
+  "trailer": "13ff24a171c2792a",
+}
+`;

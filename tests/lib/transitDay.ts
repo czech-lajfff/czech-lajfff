@@ -31,7 +31,7 @@ export function simulate(data: TransitData, o: { from: number; to: number; dt: n
       if (v.shape.length < 4) continue;
       const track = new Polyline(kind === 'train' ? trainTrack(r, v).p : kind === 'tram' ? tramTrack(r, v) : roadTrack(r, v));
       const stopS = stopsAlong(track, v.stops), n = kind === 'train' ? 1 : Math.max(1, Math.min(kind === 'tram' ? 3 : 2, Math.round(track.length / 6.8 / Math.max(120, v.headwaySec))));
-      const length = kind === 'tram' ? TRAM_TYPES.articulated.length : kind === 'train' ? 79 : kind === 'trolleybus' || articulatedBus(r.short) ? 17.8 : 12;
+      const length = kind === 'tram' ? TRAM_TYPES.modern.length : kind === 'train' ? 79 : kind === 'trolleybus' || articulatedBus(r.short) ? 17.8 : 12;
       for (let i = 0; i < n; i++) {
         const s = (i + rnd() * 0.5) * track.length / n, next = stopS.findIndex((x) => x > s - 1);
         cars.push({ id: `${r.short} ${v.headsign}`, line: { track, stopS, boxes: roadBoxes(r, v) }, kind, s, speed: 0, dwell: 0, next: next < 0 ? stopS.length : next, stoppedAt: -1, length, on: false, trips: 0, began: -1, cycle: v.headwaySec * n, free: freeRun(track, stopS, kind, length, o.dt), late: [], variant: v });

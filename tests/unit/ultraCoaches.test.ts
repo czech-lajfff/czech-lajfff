@@ -11,7 +11,7 @@ import type { CarLamps } from '../../src/vehicles/ultra/UltraCars';
 import { packCoach } from '../../src/vehicles/ultra/shellPack';
 
 describe('vozy MHD Ultra', () => {
-  for (const key of ['short-0', 'articulated-1', '52t-0', '15t-1', 'kt8-0', 'historicMotor-0', 'bus-0']) preparedTest(`${key}, okna jsou i z dálky celá: plocha skel na boku odpovídá blízké úrovni`, 1, function* () {
+  for (const key of ['short-0', 'modern-0', 'modern-1', 'kt8-0', 'historicMotor-0', 'bus-0']) preparedTest(`${key}, okna jsou i z dálky celá: plocha skel na boku odpovídá blízké úrovni`, 1, function* () {
     /** plocha skel promítnutá na bok vozu (m²) */
     const area = (key: string, level: 'near' | 'mid' | 'far'): number => {
       const { position: p, index } = packCoach(key, level).glass; let sum = 0;
@@ -45,7 +45,7 @@ describe('vozy MHD Ultra', () => {
     }
   });
 
-  it.each(['short-0', '15t-0', 'bus-0'])('%s: platná síť ve skutečných rozměrech, zdálky řádově lehčí', (key) => {
+  it.each(['short-0', 'modern-0', 'bus-0'])('%s: platná síť ve skutečných rozměrech, zdálky řádově lehčí', (key) => {
     const c = COACHES[key], mid = packCoach(key, 'mid'), far = packCoach(key, 'far');
     for (const s of [mid, far]) for (const m of [s.solid, s.glass]) {
       expect(m.position.every(Number.isFinite)).toBe(true);

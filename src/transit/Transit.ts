@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
 import { dryCars, RIDE_SEAT, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
-import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
+import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, articulatedTramLods, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
 import type { BeamSource } from '../vehicles/beams';
 import { bodyLamps, heldCone, lampBeam, type LampSpots } from './transitLamps';
 import type { LampStyle } from '../city/lampLayout';
@@ -40,7 +40,7 @@ import { stefanikApproaches } from '../world/stefanikApproaches';
 import { TramOverhead } from './tramOverhead';
 import { TROLLEY, boomRanges, boomsUp } from './trolleyWires';
 import { seatSections, TRAM_SEATS, type SeatPlan } from './tramSeat';
-import { JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
+import { carrySign, endMatrix, JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
 import { ARTIC_FRONT_MID, ARTIC_JOINT, ARTIC_REAR_MID, ROAD_SEAT_FADE, ROAD_SEAT_REACH, fadeRoadSeat, roadSeat, roadUsesSections, seatRoad, type RoadSeat } from './roadSeat';
 import { Cruises } from './Cruises';
 import { StopProps } from './stopProps';
@@ -324,18 +324,11 @@ export class Transit {
   readonly railPoints: { st: RailStation; x: number; z: number }[] = [];
   /** zastávky nočních tramvají (tabule odjezdů) */
   readonly nightStops: { name: string; x: number; z: number }[] = [];
-  // Článkové vozy délky 30–32 m za běžným prahem vozidel (140 m na medium) sdílejí siluetu i ID geometrie.
-  // Bez WEBGL_multi_draw tak různé rodiny zůstanou v jediném instancovaném volání.
-  private farArticulated = tramGeometry('kt8', 1);
-  private articulatedBody(kind: Exclude<TramKind, 'short'>): BodyGeo {
-    return { lod0: tramGeometry(kind, 0), lod1: kind === 'kt8' ? this.farArticulated : tramGeometry(kind, 1), far: this.farArticulated };
-  }
   private tramGeos: Record<TramKind, BodyGeo> = {
-    '52t': this.articulatedBody('52t'), articulated: this.articulatedBody('articulated'),
-    kt8: this.articulatedBody('kt8'), '15t': this.articulatedBody('15t'), short: lodPair(l => tramGeometry('short', l)),
+    modern: articulatedTramLods('modern'), kt8: articulatedTramLods('kt8'), short: lodPair(l => tramGeometry('short', l)),
   };
   /** plný model článkové tramvaje (minihra řidič tramvaje) */
-  get tramGeo(): THREE.BufferGeometry { return this.tramGeos.articulated.lod0; }
+  get tramGeo(): THREE.BufferGeometry { return this.tramGeos.modern.lod0; }
   private funiGeo = lodPair(funicularGeometry);
   /** střed stojícího vozu na začátku trati a jeho vzdálenost od jejího konce (m), viz `funicularStations` */
   readonly funicularDock = new Map<Polyline, [dock: number, end: number]>();
@@ -931,15 +924,15 @@ export class Transit {
   private makeMesh(kind: CarKind, line: Line, tram?: TramType): { mesh: THREE.Object3D; extra?: THREE.Object3D[]; length: number; partLen: number; gap: number } {
     const family = kind === 'train' ? commuterFamily(line.route.short) : undefined;
     const train = family ? this.commuterGeos[family] : this.trainGeos;
-    const geo = kind === 'tram' ? this.tramGeos[tram?.kind ?? 'articulated'] : kind === 'funicular' ? this.funiGeo : kind === 'ferry' ? this.ferryGeo : kind === 'trolleybus' ? this.trolleyDownGeo : kind === 'train' ? train.head : this.busGeo(line.route.short);
+    const geo = kind === 'tram' ? this.tramGeos[tram?.kind ?? 'modern'] : kind === 'funicular' ? this.funiGeo : kind === 'ferry' ? this.ferryGeo : kind === 'trolleybus' ? this.trolleyDownGeo : kind === 'train' ? train.head : this.busGeo(line.route.short);
     const batch = kind === 'train' ? this.trainBodies : this.bodies;
     const mesh = this.addBody(geo, batch, `${kind}:${line.route.short}`);
     const longBus = kind === 'bus' && articulatedBus(line.route.short);
-    const signPos: readonly [number, number] = kind === 'tram' ? (tram ?? TRAM_TYPES.articulated).sign : kind === 'train' ? [3.75, TRAIN_CAR / 2 + (family ? -0.61 : 0.45)] : [...SIGN_POS[longBus ? 'trolleybus' : kind]];
+    const signPos: readonly [number, number] = kind === 'tram' ? (tram ?? TRAM_TYPES.modern).sign : kind === 'train' ? [3.75, TRAIN_CAR / 2 + (family ? -0.61 : 0.45)] : [...SIGN_POS[longBus ? 'trolleybus' : kind]];
     mesh.add(this.signs.make(line, signPos, tram));
     if (kind === 'funicular') this.addFunicularDetails(mesh);
     if (kind === 'tram') {
-      const tt = tram ?? TRAM_TYPES.articulated;
+      const tt = tram ?? TRAM_TYPES.modern;
       const extra: THREE.Object3D[] = [], plan = TRAM_SEATS[tt.kind];
       if (plan.sections.length > 1) this.bodyOf.get(mesh)!.split = this.splitOf(geo, plan);
       for (let k = 1; k < tt.cars; k++) extra.push(this.addBody(geo, batch, `tram-car:${line.route.short}`));
@@ -1079,7 +1072,7 @@ export class Transit {
       const sign = node.children[0];
       if (sign) {
         sign.visible = d < Transit.SIGN_DIST && (!shell || fine);
-        if (split && sign.visible) this.signOnSection(sign, node, bent);
+        if (split && sign.visible) carrySign(sign, node, bent);
       }
       for (const child of node.children) if (child.userData.funicularFeature) child.visible = node.userData.detailedBody || fine;
     }
@@ -1115,15 +1108,6 @@ export class Transit {
     }
   }
 
-  /** cedule linky je dítětem celého vozu, v oblouku ale patří na čelo prvního článku */
-  private signOnSection(sign: THREE.Object3D, node: THREE.Object3D, bent: boolean): void {
-    const home = (sign.userData.home ??= { x: sign.position.x, y: sign.position.y, z: sign.position.z, h: sign.rotation.y }) as { x: number; y: number; z: number; h: number };
-    if (!bent) { sign.position.set(home.x, home.y, home.z); sign.rotation.y = home.h; return; }
-    const at = { x: 0, z: 0 }, h = seatOf(node)!.place(home.x, home.z, at), a = node.rotation.y, dx = at.x - node.position.x, dz = at.z - node.position.z;
-    sign.position.set(Math.cos(a) * dx - Math.sin(a) * dz, home.y, Math.sin(a) * dx + Math.cos(a) * dz);
-    sign.rotation.y = home.h + h - a;
-  }
-
   /** tramvaj řízená hráčem (i opuštěná, dokud stojí v záběru) má vlastní mesh, v oblouku ho nahradí články z dávky */
   private ghostParts: number[] | null = null;
   private syncGhost(vis: boolean): void {
@@ -1131,8 +1115,9 @@ export class Transit {
     // z kabiny řidiče je vidět vnitřek celého vozu, ten se nedělí
     const drawn = !!mesh && !!this.ultra?.draws(mesh), bent = vis && !!mesh && !drawn && !tram!.cabView && !!seatOf(mesh)?.bent;
     if (mesh) mesh.layers.set(drawn || bent ? 31 : 0);
+    if (mesh?.children[0]) carrySign(mesh.children[0], mesh, bent);
     if (bent) {
-      const [near] = this.splitOf(this.tramGeos.articulated, TRAM_SEATS.articulated);
+      const [near] = this.splitOf(this.tramGeos.modern, TRAM_SEATS.modern);
       this.drawSections(this.ghostParts ??= near.map((g) => this.bodies.addInstance(g)), near, mesh);
     } else if (this.ghostParts) for (const p of this.ghostParts) this.bodies.setVisible(p, false);
   }
@@ -1142,7 +1127,7 @@ export class Transit {
   private ghostCar(): Car | null {
     const g = this.ghost ?? this.leftTram;
     if (!g) return this.ghostAs = null;
-    const { length, kind } = TRAM_TYPES.articulated;
+    const { length, kind } = TRAM_TYPES.modern;
     if (this.ghostAs?.mesh !== g.mesh) this.ghostAs = { line: g.line, s: 0, speed: 0, dwell: 0, next: 0, mesh: g.mesh, stoppedAt: -1, kind: 'tram', length, partLen: length, gap: 0, tram: kind, y: 0 };
     return Object.assign(this.ghostAs, { s: g.s, speed: g.speed, lever: g.lever, cabView: g.cabView, dwell: g.doors ? 9 : 0, stoppedAt: g.doors ? 0 : -1 });
   }
@@ -1552,7 +1537,7 @@ export class Transit {
     if (this.ghostBody && this.ghostBody.line !== ghost?.line) { this.spacing.remove(this.ghostBody); this.ghostBody = null; }
     if (!ghost) return;
     if (!this.ghostBody) {
-      this.ghostBody = { line: ghost.line, kind: 'tram', s: ghost.s, speed: 0, length: TRAM_TYPES.articulated.length, dwell: 0, driven: true };
+      this.ghostBody = { line: ghost.line, kind: 'tram', s: ghost.s, speed: 0, length: TRAM_TYPES.modern.length, dwell: 0, driven: true };
       this.clearSpot(this.ghostBody);
     }
     this.ghostBody.s = ghost.s; this.ghostBody.speed = ghost.speed;
@@ -1717,7 +1702,7 @@ export class Transit {
         mesh.position.z += car.lateral * Math.sin(heading);
       }
       if (car.kind === 'tram') {
-        this.seatTram(mesh, car.historic ? TRAM_SEATS[k ? 'historicTrailer' : 'historicMotor'] : TRAM_SEATS[car.tram ?? 'articulated'], track, sMid, heading);
+        this.seatTram(mesh, car.historic ? TRAM_SEATS[k ? 'historicTrailer' : 'historicMotor'] : TRAM_SEATS[car.tram ?? 'modern'], track, sMid, heading);
         offset += partLen + gap;
         continue;
       }
@@ -1837,10 +1822,7 @@ export class Transit {
         m.compose(this.roadPos.set(rear.x, rear.y, rear.z), this.roadQuat, this.roadScale);
         this.roadLamp.x = spot.x; this.roadLamp.y = spot.y; this.roadLamp.z = spot.z - ARTIC_REAR_MID;
         spot = this.roadLamp;
-      } else {
-        node.updateMatrix();
-        m.copy(node.matrix);
-      }
+      } else endMatrix(node, end, m);
       const b = lampBeam(spot, as, fine?.matrix ?? m, road?.artic ? road.sections[1].y : node.position.y, slope(node.position.x, node.position.y, node.position.z, node.rotation.y), brake);
       b.wide = car.kind === 'bus' || car.kind === 'trolleybus';
       if (car.kind === 'tram' && end === 'head') b.cone = () => this.cones(car, b, (x, z) => this.ctx.collision.groundAt(x, z, node.position.y + 3).y);
@@ -1879,7 +1861,7 @@ export class Transit {
     // i opuštěná tramvaj, která ještě stojí v záběru, je pro auta překážkou
     const tram = this.ghost ?? this.leftTram;
     if (tram) {
-      const { line, s, speed, mesh } = tram, length = TRAM_TYPES.articulated.length;
+      const { line, s, speed, mesh } = tram, length = TRAM_TYPES.modern.length;
       out.push({ id: mesh.uuid, driver: tram === this.ghost, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, h: mesh.rotation.y, speed, length, kind: 'tram', track: line.track, front: s, dwell: 0 });
     }
     for (const c of this.cars) {
@@ -2384,7 +2366,7 @@ export class Transit {
   private readonly seat = { pos: new THREE.Vector3(), heading: 0 };
   private rideKind(car: Car): RideKind | null {
     if (car.historic) return 'historic';
-    if (car.kind === 'tram') return car.tram ?? 'articulated';
+    if (car.kind === 'tram') return car.tram ?? 'modern';
     if (car.kind === 'trolleybus') return 'trolley';
     if (car.kind === 'bus') return articulatedBus(car.line.route.short) ? 'busLong' : 'bus';
     if (car.kind === 'train') return commuterFamily(car.line.route.short) === 'singleDeck' ? 'single' : 'train';
@@ -2425,7 +2407,7 @@ export class Transit {
     const cable = this.workingFunicular ?? (this.riding?.kind === 'funicular' ? [this.riding] : null);
     if (cable) for (const car of cable) this.dryNode(room, car.mesh, DRY_BAYS);
     if (this.seatNode && this.riding) this.dryNode(room, this.seatNode, dryCars(this.rideKind(this.riding)!));
-    if (this.ghost?.cabView) this.dryNode(room, this.ghost.mesh, dryCars('articulated'));
+    if (this.ghost?.cabView) this.dryNode(room, this.ghost.mesh, dryCars('modern'));
   }
 
   private dryNode(room: DryRoom, node: THREE.Object3D, boxes: readonly THREE.Matrix4[]): void {

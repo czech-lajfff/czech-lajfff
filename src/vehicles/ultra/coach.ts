@@ -1,5 +1,5 @@
 // Vozy MHD Ultra: články tramvají, autobusy, trolejbusy a vlaky z hladkého pole (stejná stavebnice jako osobní auta).
-// Článek má střed v počátku, předek +z, výšky od temene kolejnice nebo vozovky. Obecné tvary pražských typů bez
+// Článek má střed v počátku, předek +z, výšky od temene kolejnice nebo vozovky. Obecné tvary vozů MHD bez
 // značek výrobců a dopravců. Čistá logika bez DOM, počítá ji worker.
 import * as THREE from 'three';
 import { roundRect, smax, Surface, type Field3, type Patch } from './meshCutter';
@@ -29,6 +29,8 @@ export interface Door { z: number; w: number; side: -1 | 0 | 1 }
 export interface CoachSpec {
   half: number; w: number; floor: number; sill: number; belt: number; top: number; roof: number; edge: number; tumble: number;
   front?: Nose; rear?: Nose;
+  /** lak kabiny a čela mezi pásem a střechou; bez něj tam pokračuje `mid` a kolem cedule je tmavý štít */ cab?: MatId;
+  /** úsporné díly (řidší žebrování, v dálce celá křídla dveří), aby vůz nepřidal trojúhelníky; tmavý kryt střechy */ thrift?: boolean;
   /** délka poloviny měchu na předním a zadním konci */ joint?: readonly [number, number];
   doors: readonly Door[]; look: 'retro' | 'band' | 'wood'; pane: number;
   /** laky odspodu: skříň, linka pod okny (výška), sloupky, horní pás, střecha */
@@ -181,7 +183,7 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
     const [ya, yb, gap] = n.screen, reach = c.half - 1.0;
     const rect = [0, (ya + yb) / 2, hw - gap, (yb - ya) / 2, c.look === 'retro' ? 0.2 : 0.12] as const, pane = roundRect(...rect), front: Field3 = (_x, _y, z) => reach - dir * z;
     const zone: Field3 = (x, y, z) => smax(pane(x, y), reach - dir * z, 0.05);
-    if (n.sign && !n.tail && c.look !== 'retro') {
+    if (n.sign && !n.tail && c.look !== 'retro' && c.cab === undefined) {
       // tmavý štít s cedulí navazuje na sklo
       const plate = [0, (ya + n.sign) / 2 + 0.14, hw - gap + 0.03, (n.sign - ya) / 2 + 0.17, 0.14] as const, shield: Field3 = (x, y, z) => Math.max(roundRect(...plate)(x, y), reach - dir * z);
       const [dark, rest] = carve(paint, shield, 0.09, plate, 'xy', front);
@@ -224,13 +226,14 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
       const f: Field3 = (_x, y, z) => box(z, y);
       const [leafs, rest] = carve(wall, f, 0.12, rect); wall = rest;
       // těsnění a mezera křídel jsou z dálky užší než bod obrazu
-      const [inside, seal]: [Patch, Patch] = fine ? S.cut(leafs, (_x, y, z) => box(z, y) + 0.016) : bare ? [leafs, []] : carve(leafs, f, 0, [d.z, rect[1], rect[2] - 0.016, rect[3] - 0.016, 0]);
+      const [inside, seal]: [Patch, Patch] = fine ? S.cut(leafs, (_x, y, z) => box(z, y) + 0.016) : bare || c.thrift ? [leafs, []] : carve(leafs, f, 0, [d.z, rect[1], rect[2] - 0.016, rect[3] - 0.016, 0]);
       P.patch(S, seal, MAT.GAP, {}, false, s);
       // křídla se při stání v zastávce vysunou a odjedou do stran
       for (const l of [-1, 1] as const) {
         const [leaf] = S.cut(inside, (_x, _y, z) => -l * (z - d.z) + (fine ? 0.006 : 0));
         const hole = [d.z + l * d.w / 4, (low + top) / 2 + 0.03, d.w / 4 - 0.055, (top - low) / 2 - 0.13, 0.05] as const, pane = roundRect(...hole), g: Field3 = (_x, y, z) => pane(z, y);
-        const [glass, frame] = carve(leaf, g, 0.14, hole), slide = s < 0 ? { slide: leafSlide(c, d, l) } : {};
+        // zdálky je rám křídla užší než bod obrazu
+        const [glass, frame] = bare && c.thrift ? [leaf, [] as Patch] : carve(leaf, g, 0.14, hole), slide = s < 0 ? { slide: leafSlide(c, d, l) } : {};
         const flat = (floor: Patch) => ({ floor, walls: [] as Patch }), moved = fine ? S.inset(frame, 0.012) : flat(frame), panes = fine ? S.inset(glass, 0.016) : flat(glass);
         P.patch(S, moved.floor, c.look === 'band' ? MAT.GLOSS : c.high, slide, false, s); P.patch(S, moved.walls, MAT.GAP, slide, false, s);
         P.patch(S, panes.floor, bare ? MAT.GLASS_DARK : MAT.GLASS, { window: 'side', ...slide }, true, s);
@@ -293,7 +296,13 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
     for (const [mat, a, b] of c.frames ?? []) { const [strip, rest] = region(p, [(_x, _y, z) => a - z, (_x, _y, z) => z - b, (x) => hw - 0.4 - x]); put(strip, mat); p = rest; }
     if (c.stripe) { const [ya, rest] = S.cut(p, (_x, y) => y - c.belt + c.stripe![1]); put(ya, c.low); const [line, above] = S.cut(rest, (_x, y) => y - c.belt + 0.06); put(line, c.stripe[0]); p = above; }
     else { const [low, above] = S.cut(p, (_x, y) => y - c.belt + 0.06); put(low, c.low); p = above; }
-    const [mid, above] = S.cut(p, (_x, y) => y - c.top - 0.05); put(mid, c.mid);
+    let [mid, above] = S.cut(p, (_x, y) => y - c.top - 0.05);
+    // kabina začíná za krajními dveřmi
+    if (c.cab !== undefined) for (const [, dir] of faces) {
+      const from = Math.max(...c.doors.map((d) => dir * d.z + d.w / 2)) + 0.05, [cab, rest] = region(mid, [(_x, _y, z) => from - dir * z]);
+      put(cab, c.cab); mid = rest;
+    }
+    put(mid, c.mid);
     const [high, roof] = S.cut(above, (_x, y) => y - c.roof + 0.13); put(high, c.high); put(roof, c.roofMat);
   }
 
@@ -433,8 +442,9 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
   function roofGear(): void {
     const y0 = c.roof - 0.02;
     for (const [z, l, h, w] of c.gear ?? []) {
-      P.box([w, h, l], [0, y0 + h / 2, z], MAT.ROOF_GEAR, { r: Math.min(0.08, h * 0.3), seg: fine ? 3 : bare ? 0 : 1 });
-      if (fine) for (let i = 0; i < Math.floor(l / 0.1) - 2; i++) P.box([0.006, h * 0.5, 0.05], [w / 2, y0 + h * 0.5, z - l / 2 + 0.17 + i * 0.1], MAT.GAP, { seg: 0, both: true });
+      P.box([w, h, l], [0, y0 + h / 2, z], c.thrift ? MAT.LAK_DARK : MAT.ROOF_GEAR, { r: Math.min(0.08, h * 0.3), seg: fine ? 3 : bare ? 0 : 1 });
+      const pitch = c.thrift ? 0.2 : 0.1;
+      if (fine) for (let i = 0; i < Math.floor(l / pitch) - 2; i++) P.box([0.006, h * 0.5, 0.05], [w / 2, y0 + h * 0.5, z - l / 2 + 0.17 + i * pitch], MAT.GAP, { seg: 0, both: true });
     }
     const sides = fine ? 8 : 4;
     if (c.pantograph) {
@@ -547,8 +557,10 @@ export function coach(c: CoachSpec, level: CoachLevel): { body: THREE.BufferGeom
       if (n.lamps === 'column') { column(s, dir, at); continue; }
       if (n.lamps === 'round') {
         for (const [x, r, m] of [[lx, 0.105, lamp], [lx - 0.27, 0.07, n.tail ? MAT.BRAKE : MAT.BLINK]] as const) {
-          const [px, py, pz] = at(s * x, ly, 0), ring = new THREE.TorusGeometry(r + 0.012, 0.016, fine ? 10 : 5, fine ? 32 : 12), lens = new THREE.SphereGeometry(r, fine ? 24 : 10, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-          ring.translate(px, py, pz + dir * 0.01); P.add(ring, MAT.CHROME);
+          // červené světlo na červené kabině potřebuje tmavý lem
+          const dark = n.tail && c.cab !== undefined;
+          const [px, py, pz] = at(s * x, ly, 0), ring = new THREE.TorusGeometry(r + (dark ? 0.02 : 0.012), dark ? 0.032 : 0.016, fine ? 10 : 5, fine ? 32 : 12), lens = new THREE.SphereGeometry(r, fine ? 24 : 10, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+          ring.translate(px, py, pz + dir * 0.01); P.add(ring, dark ? MAT.PLASTIC : MAT.CHROME);
           lens.rotateX(dir * Math.PI / 2); lens.scale(1, 1, 0.3); lens.translate(px, py, pz); P.add(lens, m, { lamp: tag });
         }
       } else {

@@ -14,7 +14,7 @@ import { MAT } from '../../src/vehicles/ultra/parts';
 import { packCoach, unpackMesh, WHEEL_SCALE } from '../../src/vehicles/ultra/shellPack';
 import { DISPLAY, HAND_REST, LEVER, TRAM_EYE } from '../../src/vehicles/ultra/tramDesk';
 
-const c = COACHES['articulated-0'];
+const c = COACHES['modern-0'];
 const ultraNode = () => { const node = new THREE.Object3D(); node.userData.ultraCabin = { front: { matrix: new THREE.Matrix4(), floor: c.floor, half: c.half } }; return node; };
 const eyeOf = (node: THREE.Object3D) => driverEye(cabFrame(node, new THREE.Matrix4()), { pos: new THREE.Vector3(), heading: 9, pitch: 9 });
 const hit = (mesh: THREE.Mesh, eye: THREE.Vector3, dir: THREE.Vector3) => new THREE.Raycaster(eye, dir.normalize(), 0.1, 12).intersectObject(mesh)[0];
@@ -22,7 +22,7 @@ const look = (yaw: number, pitch: number) => new THREE.Vector3(Math.sin(yaw) * M
 const shape = (g: THREE.BufferGeometry) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 
 it.each(['jednoduchý vůz', 'Ultra'])('%s: řidič vidí na trať, pod sklem má pult a za sebou příčku', (kind) => {
-  const mesh = shape(kind === 'Ultra' ? unpackMesh(packCoach('articulated-0', 'near').solid) : drivenInside()), { pos, heading, pitch } = eyeOf(kind === 'Ultra' ? ultraNode() : new THREE.Object3D());
+  const mesh = shape(kind === 'Ultra' ? unpackMesh(packCoach('modern-0', 'near').solid) : drivenInside()), { pos, heading, pitch } = eyeOf(kind === 'Ultra' ? ultraNode() : new THREE.Object3D());
   expect([heading, pitch]).toEqual([0, DRIVER_PITCH]);
   for (const yaw of [-0.45, -0.2, 0, 0.2, 0.45]) for (const p of [-0.25, -0.1, 0, 0.1]) expect(hit(mesh, pos, look(yaw, p)), `${yaw}/${p}`).toBeUndefined();
   expect(hit(mesh, pos, look(0, -0.85)).distance).toBeLessThan(1.3);
@@ -30,7 +30,7 @@ it.each(['jednoduchý vůz', 'Ultra'])('%s: řidič vidí na trať, pod sklem m�
 }, 60_000);
 
 it('přístroje a displej míří k řidiči a nic je nezakrývá, páka je v dosahu levé ruky', () => {
-  const packed = packCoach('articulated-0', 'near').solid, g = unpackMesh(packed), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aInfo'), seen = (m: number) => {
+  const packed = packCoach('modern-0', 'near').solid, g = unpackMesh(packed), mesh = shape(g), node = ultraNode(), { pos } = eyeOf(node), mat = g.getAttribute('aInfo'), seen = (m: number) => {
     const at = new THREE.Vector3(), p = g.getAttribute('position'), v = new THREE.Vector3(); let n = 0;
     for (let i = 0; i < mat.count; i++) if (mat.getX(i) === m) { at.add(v.fromBufferAttribute(p, i)); n++; }
     return at.divideScalar(n);

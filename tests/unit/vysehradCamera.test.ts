@@ -28,7 +28,7 @@ inStages('klenba neprotíná články a z vnější kamery je vidět střed tram
   } as never, { walls: [], deckAt: () => null } as never);
   const mesh = vysehradRock(collision), ray = new Raycaster();
   const routes: TransitRoute[] = JSON.parse(readFileSync('public/data/transit.json', 'utf8')).routes;
-  const seen = new Set<string>(), plan = TRAM_SEATS.articulated;
+  const seen = new Set<string>(), plan = TRAM_SEATS.modern;
   const fmt = (v: Vector3) => v.toArray().map(n => n.toFixed(2)).join(', ');
   yield;
   for (const r of routes) {
@@ -119,7 +119,7 @@ it('při 60 snímcích za sekundu má řidič i cestující plynulý výhled př
   const {mesh,rig,heightAt}=fixture(),ray=new Raycaster(),center=new Vector3(),dir=new Vector3();
   const routes:TransitRoute[]=JSON.parse(readFileSync('public/data/transit.json','utf8')).routes;
   const route=routes.find(r=>r.mode==='tram'&&r.short==='17')!;
-  const plan=TRAM_SEATS.articulated,seat=new TramSeat(plan);
+  const plan=TRAM_SEATS.modern,seat=new TramSeat(plan);
   let count=0;
   for(const v of route.variants){
     const path=new Polyline(tramTrack(route,v)),{d,s}=path.project(-365,2670);

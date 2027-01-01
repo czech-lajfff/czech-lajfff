@@ -44,7 +44,7 @@ try {
         const body = sys.bodyOf.get(car.mesh);
         if (!body.batch.mesh.getVisibleAt(body.id) || body.batch.mesh.getGeometryIdAt(body.id) !== body.g[0])
           throw Error('V zastávce se nekreslí detailní karoserie');
-        if (fleet && car.tram === '52t') {
+        if (fleet && car.tram === 'modern') {
           const eye = g.camera.position.clone();
           g.camera.position.copy(car.mesh.position);
           g.camera.position.x += 65;
@@ -54,15 +54,15 @@ try {
           sys.syncBodies();
           const shared = body.batch.mesh.getGeometryIdAt(body.id);
           const other = sys.cars.find(c => c.tram === 'kt8');
-          if (shared !== sys.bodyOf.get(other.mesh).g[1] || shared === far)
-            throw Error('Ve 165 m se nesdílí silueta článkových vozů');
+          if (shared === sys.bodyOf.get(other.mesh).g[1] || shared !== far)
+            throw Error('Ve 165 m nemá moderní vůz vlastní siluetu');
           g.camera.position.copy(eye);
           sys.syncBodies();
           if (far !== body.g[1]) throw Error('V 65 m zůstala detailní karoserie');
         }
         return { typ: car.tram, cil: car.line.variant.headsign };
       }, [stop, hour, side, tag === '30m', fleet]);
-      if (fleet && process.env.TRAM_BASE !== '1' && result.typ !== '52t') throw Error('Na dvanáctce chybí 52T');
+      if (fleet && process.env.TRAM_BASE !== '1' && result.typ !== 'modern') throw Error('Na dvanáctce chybí moderní vůz');
       await page.waitForFunction(() => {
         const g = window.game;
         return !g.world.missingAround(g.player.pos.x, g.player.pos.z).missing && !g.world.lodPending;

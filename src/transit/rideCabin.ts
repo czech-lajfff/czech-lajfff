@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { dryBox } from '../city/dryRoom';
 import { ColorGeo } from '../vehicles/colorGeo';
-import { HIGH_FLOOR, HISTORIC_TRAM, LOW_FLOOR, TRAIN_CAR, TRAM_TYPES, ART_PROFILE, type TramKind } from './models';
+import { HIGH_FLOOR, HISTORIC_TRAM, LOW_FLOOR, TRAIN_CAR, TRAM_TYPES, ART_PROFILE, tramSectionLengths, type TramKind } from './models';
 
 export type RideKind = TramKind | 'bus' | 'busLong' | 'trolley' | 'historic' | 'train' | 'single';
 interface RideDoor { z: number; w: number; side: -1 | 0 | 1 }
@@ -33,13 +33,13 @@ const FLOOR = '#575b5e', LINER = '#c3c5c0', DARK = '#2b2f32', POLE = '#d9b23c', 
 const door = (z: number, w = 1.3, side: -1 | 0 | 1 = -1): RideDoor => ({ z, w, side });
 
 function tramSections(kind: Exclude<TramKind, 'short'>): RideSection[] {
-  const { outer } = ART_PROFILE[kind], L = TRAM_TYPES[kind].carLength, J = kind === 'kt8' ? 0.52 : 0.36, zF = L / 2 - 1;
-  const lens = [...outer, 2 * zF - 2 * outer.reduce((n, l) => n + l + J, 0), ...outer.slice().reverse()], last = lens.length - 1;
+  const L = TRAM_TYPES[kind].carLength, J = ART_PROFILE[kind].gap, zF = L / 2 - 1;
+  const lens = tramSectionLengths(kind), last = lens.length - 1;
   let z1 = zF;
   return lens.map((len, i) => {
-    const z0 = z1 - len, w = kind === '52t' ? 1.5 : 1.3, side = kind === 'kt8' ? 0 : -1;
-    const doors = [door(i === 0 ? z1 - 1.1 : i === last ? z0 + 1.1 : (z0 + z1) / 2, w, side)];
-    if (kind === '15t') doors.push(door(i === last ? z1 - 1.6 : z0 + 1.6));
+    const z0 = z1 - len, side = kind === 'kt8' ? 0 : -1, zc = (z0 + z1) / 2;
+    // prostřední články moderního vozu mají dveře blíž středovému kloubu, pod středem stojí podvozek
+    const doors = [door(i === 0 ? z1 - 1.1 : i === last ? z0 + 1.1 : kind === 'modern' ? zc + (i === 1 ? -2 : 2) : zc, 1.3, side)];
     z1 = z0 - J;
     return { z0, z1: z0 + len, doors };
   });
@@ -57,7 +57,7 @@ export function rideSpec(kind: RideKind): RideSpec {
     // vlaky: v patrovém sedí cestující nahoře, kde nejsou dveře
     case 'train': return { ...low, w: 2.76, floor: 2.42, belt: 3.02, top: 3.88, ceiling: 4.36, cab: false, rear: false, outside: '#e9ecee', frame: '#314e67', seat: '#40617f', sections: [{ z0: -half + 3, z1: half - 3, doors: [] }] };
     case 'single': return { ...low, w: 2.8, floor: 1.05, belt: 1.72, top: 2.8, ceiling: 3.42, cab: false, rear: false, outside: '#c9cbcd', frame: '#282e34', seat: '#40617f', sections: [{ z0: -half + 0.4, z1: half - 2, doors: [door(9.1, 1.6, 0), door(-9.1, 1.6, 0)] }] };
-    default: return { ...low, w: ART_PROFILE[kind].w, sections: tramSections(kind) };
+    default: return { ...low, ...(kind === 'modern' ? { belt: 0.98, top: 2.30 } : null), w: ART_PROFILE[kind].w, sections: tramSections(kind) };
   }
 }
 

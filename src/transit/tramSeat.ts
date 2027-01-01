@@ -2,7 +2,7 @@
 // vozem, na ni se postaví podvozky a z nich vyjde poloha a směr každého článku. Střed vozu sám na ose nestačí, tětiva
 // trasy v oblouku podvozky vyvede z kolejí.
 // Souřadnice: z článku od středu vozu dopředu, směr h = atan2(dx, dz), napříč doprava (−cos h, sin h).
-import { ART_PROFILE, HISTORIC_TRAM, TRAM_TYPES, type TramKind } from './models';
+import { ART_PROFILE, HISTORIC_TRAM, TRAM_TYPES, tramSectionLengths, type TramKind } from './models';
 
 /** článek vozu: konce (u kloubu uprostřed měchu) a místa, kterými drží na koleji nebo na sousedech */
 export interface SeatSection { z0: number; z1: number; /** otočné podvozky nebo krajní nápravy */ bogies: readonly number[] }
@@ -18,13 +18,12 @@ export interface SectionPose { x: number; z: number; h: number }
 export interface RailHit { x: number; z: number; y: number }
 
 function articulated(kind: Exclude<TramKind, 'short'>): SeatPlan {
-  const half = TRAM_TYPES[kind].carLength / 2, { outer } = ART_PROFILE[kind], gap = kind === 'kt8' ? 0.52 : 0.36;
-  const lens = [...outer, 2 * (half - 1) - 2 * outer.reduce((n, l) => n + l + gap, 0), ...outer.slice().reverse()], last = lens.length - 1;
+  const half = TRAM_TYPES[kind].carLength / 2, { gap } = ART_PROFILE[kind], lens = tramSectionLengths(kind), last = lens.length - 1;
   const jacobs = last === 2;
   let z1 = half - 1;
   const sections = lens.map((len, i): SeatSection => {
     const z0 = z1 - len, zc = (z0 + z1) / 2, end = i === 0 || i === last;
-    const free = jacobs ? !end : kind === '52t' ? i === 2 : i % 2 === 1;
+    const free = jacobs && !end;
     const s = { z0: i === last ? -half : z0 - gap / 2, z1: i ? z1 + gap / 2 : half, bogies: free ? [] : [i === 0 ? zc + 0.6 : i === last ? zc - 0.6 : zc] };
     z1 = z0 - gap;
     return s;
@@ -34,7 +33,7 @@ function articulated(kind: Exclude<TramKind, 'short'>): SeatPlan {
 const rigid = (length: number, bogie: number): SeatPlan => ({ half: length / 2, jacobs: false, sections: [{ z0: -length / 2, z1: length / 2, bogies: [bogie, -bogie] }] });
 
 export const TRAM_SEATS: Readonly<Record<TramKind | 'historicMotor' | 'historicTrailer', SeatPlan>> = {
-  articulated: articulated('articulated'), '52t': articulated('52t'), kt8: articulated('kt8'), '15t': articulated('15t'),
+  modern: articulated('modern'), kt8: articulated('kt8'),
   short: rigid(TRAM_TYPES.short.carLength, 3.2),
   historicMotor: rigid(HISTORIC_TRAM.motorLength, HISTORIC_TRAM.motorLength / 2 - 1.45),
   historicTrailer: rigid(HISTORIC_TRAM.trailerLength, HISTORIC_TRAM.trailerLength / 2 - 1.45),
@@ -173,12 +172,13 @@ export function seatSections(plan: SeatPlan, axis: Axis): SectionPose[] {
     else if (a !== undefined && b !== undefined) { const p = along(a, z), q = along(b, z); joint.push({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }); }
     else joint.push(along((a ?? b)!, z));
   }
+  const each = sections.every((s) => s.bogies.length);
   return sections.map((s, i) => {
     const bogie = s.bogies[0], front = joint[i - 1], back = joint[i];
     if (bogie === undefined) return line(front, s.z1, back, s.z0, s);
     const p = axis.at(bogie), free = i && i < last;
     // krajní článek míří do kloubu; střední s podvozkem drží směr koleje, nebo míří do kloubu sdíleného s dalším podvozkem
-    const shared = free ? (sections[i - 1].bogies.length ? front : sections[i + 1].bogies.length ? back : null) : i ? front : back;
+    const shared = each ? null : free ? (sections[i - 1].bogies.length ? front : sections[i + 1].bogies.length ? back : null) : i ? front : back;
     let h = dir(bogie);
     if (shared) h = shared === front ? Math.atan2(shared.x - p.x, shared.z - p.z) : Math.atan2(p.x - shared.x, p.z - shared.z);
     const mid = bogie - (s.z0 + s.z1) / 2;

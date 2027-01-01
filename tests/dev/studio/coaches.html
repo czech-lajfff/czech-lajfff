@@ -74,7 +74,7 @@ const display = new DriverDisplay(); scene.add(display.mesh);
 /** pohled řidiče tramvaje: `lever` −1 až 1, `turn` a `down` = kam se dívá (rad); `plain` = běžná kvalita */
 window.drive = (plain, night, { lever = 0, speed = 0, turn = 0, down = 0 } = {}) => {
   cabinLight.value = night ? 1 : 0;
-  const c = COACHES['articulated-0'], node = new THREE.Object3D(), frame = new THREE.Matrix4();
+  const c = COACHES['modern-0'], node = new THREE.Object3D(), frame = new THREE.Matrix4();
   if (!plain) node.userData.ultraCabin = { front: { matrix: new THREE.Matrix4().makeTranslation(0, 0, -c.half), floor: c.floor, half: c.half } };
   const { pos, pitch } = driverEye(cabFrame(node, frame), { pos: new THREE.Vector3(), heading: 0, pitch: 0 }), from = pos.toArray(), p = pitch + down;
   const to = [from[0] + Math.sin(turn) * Math.cos(p) * 10, from[1] - Math.sin(p) * 10, from[2] + Math.cos(turn) * Math.cos(p) * 10];
@@ -83,7 +83,7 @@ window.drive = (plain, night, { lever = 0, speed = 0, turn = 0, down = 0 } = {})
   cam.near = 0.3; base.visible = plain;
   if (plain) { base.geometry = drivenInside(); base.position.z = 0; if (batch) { scene.remove(batch.group); batch = null; } }
   const view = { fov: 62, from, to };
-  if (!plain) return window.show('articulated', view, { night, cabin: night ? 0.64 : 0.22, head: night ? 1 : 0, tail: 1, lever, speed });
+  if (!plain) return window.show('modern', view, { night, cabin: night ? 0.64 : 0.22, head: night ? 1 : 0, tail: 1, lever, speed });
   hemi.intensity = night ? 0.12 : 0.9; sun.intensity = night ? 0 : 2.2; scene.background.set(night ? '#0b1020' : '#bcd4ea'); scene.fog.color.copy(scene.background);
   cam.fov = 62; cam.position.set(...from); cam.lookAt(...to); cam.updateProjectionMatrix();
   r.render(scene, cam); r.render(scene, cam);

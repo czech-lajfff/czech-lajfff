@@ -56,7 +56,7 @@ describe('consistPose: souprava pro provoz aut a chodce', () => {
     expect(firstMid + tt.length / 2 - front).toBeGreaterThan(7);
   });
   it('jeden vůz (článková tramvaj, autobus): střed soupravy = střed vozu', () => {
-    const tt = TRAM_TYPES.articulated;
+    const tt = TRAM_TYPES.modern;
     const p = consistPose(track, 80, tt.length);
     expect(p.z).toBeCloseTo(80 - tt.carLength / 2);
   });

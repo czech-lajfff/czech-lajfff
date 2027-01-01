@@ -9,7 +9,7 @@ const zabery = [
   ['dest', 'Václavské náměstí v dešti', 'Rain on Wenceslas Square'],
   ['vltava', 'U hladiny Vltavy', 'At the water’s edge on the Vltava'],
   ['park', 'Stromy na Karlově náměstí', 'Trees in Charles Square'],
-  ['tramvaj', 'Tramvaj u Staroměstské', 'A tram at Staroměstská'],
+  ['tramvaj', 'Moderní tramvaj u Staroměstské', 'A modern tram at Staroměstská'],
   ['staromestske', 'Staroměstské náměstí', 'Old Town Square'],
   ['snih', 'Zasněžená Praha', 'Prague under snow'],
   ['panorama', 'Praha z Letné', 'Prague from Letná'],
@@ -41,7 +41,8 @@ export function grafika({ s, texty, verze, zapis }) {
         const f = `/obrazky/grafika/${id}-${q}`;
         return `<figure><a href="${f}.webp" aria-label="${cz ? 'Zvětšit' : 'Enlarge'} · ${misto} · ${nazvy[i]}"><img src="${f}.webp" srcset="${f}-640.webp 640w, ${f}.webp 1280w" sizes="(max-width: 680px) 100vw, 1280px" width="1280" height="720" loading="lazy" alt="${misto} · ${nazvy[i]}"></a><figcaption>${nazvy[i]}</figcaption></figure>`;
       }).join('');
-      return `<section aria-labelledby="${id}"><h2 id="${id}">${misto}</h2>
+      const datumZaberu = id === 'tramvaj' ? `<p class="vydani">${cz ? 'Pořízeno 31. prosince 2026 ve vývojovém sestavení 0f1a2922f8.' : 'Captured on 31 December 2026 in development build 0f1a2922f8.'}</p>` : '';
+      return `<section aria-labelledby="${id}"><h2 id="${id}">${misto}</h2>${datumZaberu}
 <div class="volby" hidden>${volba(cz ? 'Vlevo' : 'Left', 0)}${volba(cz ? 'Vpravo' : 'Right', 3)}
 <label><input type="checkbox"> ${cz ? 'Všechny čtyři' : 'All four'}</label></div>
 <div class="zabery">${obrazky}<input hidden type="range" min="0" max="100" value="${id === 'most' ? 38 : 50}" aria-label="${cz ? 'Podíl levého snímku' : 'Left image share'}"></div></section>`;
@@ -50,7 +51,7 @@ export function grafika({ s, texty, verze, zapis }) {
 <h1>${t.grafika}</h1><p>${popis}</p>
 <details><summary>${cz ? 'Kterou úroveň zvolit?' : 'Which setting should I choose?'}</summary>
 <ul>${rady.map((r, i) => `<li><strong>${nazvy[i]}</strong> ${r}</li>`).join('')}</ul></details>
-<p class="vydani">${cz ? 'Snímky jsou z 29. prosince 2026, těsně před vydáním alpha-2026-12-29-2.' : 'Captured on 29 December 2026, shortly before release alpha-2026-12-29-2.'}</p>
+<p class="vydani">${cz ? 'Ostatní snímky jsou z 29. prosince 2026, těsně před vydáním alpha-2026-12-29-2.' : 'The other scenes were captured on 29 December 2026, shortly before release alpha-2026-12-29-2.'}</p>
 <details class="mista"><summary>${cz ? 'Vybrat záběr' : 'Choose a scene'}</summary><nav aria-label="${cz ? 'Záběry' : 'Scenes'}">${zabery.map(([id, c, e]) => `<a href="#${id}">${cz ? c : e}</a>`).join('')}</nav></details>
 ${sekce}
 <dialog aria-labelledby="popisek"><form method="dialog"><strong id="popisek"></strong><button autofocus>${cz ? 'Zavřít' : 'Close'} ×</button></form><a aria-label="${cz ? 'Otevřít v plném rozlišení' : 'Open at full resolution'}"><img alt=""></a></dialog></main>`;

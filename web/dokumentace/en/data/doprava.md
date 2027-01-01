@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # How traffic and transport work
 
-Trams run on real routes and cars drive on real streets. How many you meet, and exactly when they arrive, is up to the simulation. This page explains where the line is.
+Trams run on real routes and cars drive on real streets. How many you meet, and exactly when they arrive, is up to the simulation. This page explains where the line is. Modern trams in the simulation share one generic model. Timetables specify routes and times, with no vehicle model assigned to each service.
 
 ## Public transport
 
