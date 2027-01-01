@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderer, describe, launchBrowser, soft, scenarioUrl } from '../lib/browser.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
+import { withoutRendering } from '../lib/without-rendering.mjs';
 import { PETRIN_TOWER_PRICE, landmarkTarget, placedOrloj } from '../lib/golden-catalog.mjs';
 import { loadSourceModule } from '../lib/source.mjs';
 
@@ -277,7 +278,9 @@ async function newGame() {
     const p = g.player.pos, o = g.landmarks.orlojPos;
     return { d: Math.hypot(p.x - o.x, p.z - o.z), date: `${g.time.date.getFullYear()}-${String(g.time.date.getMonth() + 1).padStart(2, '0')}-${String(g.time.date.getDate()).padStart(2, '0')}`, xmas: g.time.christmasSeason, money: g.economy.money, tickets: g.economy.tickets, photos: g.photo.taken.size, xmasNote: [...document.querySelectorAll('#notify *, .notify, .toast')].map((e) => e.textContent).join(' | ') };
   });
-  await settle(2);
+  // usazení po spawnu je jen čekání; bez kreslení postoupí simulace stejně, snímek pro fotku se vykreslí potom
+  await withoutRendering(page, () => settle(2));
+  await waitSim(0.05);
   await shot('01-spawn');
   check('1. spawn na Staroměstském náměstí u orloje (do 60 m)', startInfo.d < 60, `${r1(startInfo.d)} m od orloje`);
   check('1. nová hra: 1 500 Kč, bez jízdenky a fotek', startInfo.money === 1500 && !startInfo.tickets.length && startInfo.photos === 0, `${startInfo.money} Kč`);

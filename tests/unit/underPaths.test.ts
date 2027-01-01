@@ -130,11 +130,70 @@ it('ochrana spodní pěšiny u Mrázovky nezasahuje do příčného chodníku 14
   expect(onUnderPath(-1623.2, 1765.7)).toBe(true);
 });
 
+describe('dolní chodníky u Bubenské', () => {
+  const roads = decodeTile(read('world/t_2_-3.bin')).roads;
+  for (const [id, underDeckDirection, limit] of [[28160878, 1], [633360699, -1], [637630676, -1], [633360700, 1, 7]] as const) {
+    it(`vede chodce pod mostovkou po cestě ${id} v obou směrech`, () => {
+      const road = roads.find((r) => r.id === id)!;
+      const line = new Polyline(Array.from(road.p));
+      const hi = limit ?? line.length;
+      const [x, z] = line.sample(underDeckDirection === 1 ? 0 : hi);
+      const deck = bridges.deckAt(x, z)!;
+      const street = collision.streetAt(x, z);
+      expect(street.bridge).toBe(false);
+      expect(deck - street.y).toBeGreaterThan(1.2);
+      expect(collision.groundAt(x, z, deck).y).toBeCloseTo(deck, 5);
+      for (const dir of [1, -1]) {
+        const falls: number[] = [];
+        const result = walkPath(walker(collision), { id, line, bridge: false, lo: 0, hi }, dir, (fall) => falls.push(fall.drop));
+        expect(falls).toEqual([]);
+        expect(result.events).toEqual([]);
+      }
+    });
+  }
+});
+
+it('projde přes východní nástup lávky na Slovanský ostrov v obou směrech', () => {
+  const road = base.bridges.find((r) => r.id === 1393111532)!;
+  const line = new Polyline(Array.from(road.p));
+  const path = { id: road.id, line, bridge: true, lo: 0, hi: line.length };
+  for (const dir of [1, -1]) {
+    const falls: number[] = [];
+    const player = walker(collision);
+    const result = walkPath(player, path, dir, (fall) => falls.push(fall.drop));
+    expect(falls).toEqual([]);
+    expect(result.events).toEqual([]);
+    const [x, z] = line.sample(dir === 1 ? line.length : 0);
+    expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.25);
+  }
+});
+
+it('projde přes východní spojku severního chodníku mostu Legií v obou směrech', () => {
+  const road = base.bridges.find(r => r.id === 1234076188)!;
+  const line = new Polyline(Array.from(road.p));
+  const path = { id: road.id, line, bridge: true, lo: 0, hi: line.length };
+  for (const dir of [1, -1]) {
+    const falls: number[] = [];
+    const player = walker(collision);
+    const result = walkPath(player, path, dir, fall => falls.push(fall.drop));
+    expect(result.events).toEqual([]);
+    expect(falls).toEqual([]);
+    const [x, z] = line.sample(dir === 1 ? line.length : 0);
+    expect(Math.hypot(player.pos.x - x, player.pos.z - z)).toBeLessThan(0.25);
+  }
+});
+
 describe('pěšiny křížící více mostovek', () => {
   for (const [id, points] of [
     [148597347, [-1620.5, 1751.4, -1623.2, 1765.7, -1629.5, 1809.9, -1649.3, 1805.5]],
     [171552908, [4125.4, 3489.5, 4167.7, 3470.5, 4176.1, 3456.2]],
     [1499123225, [-1838.8, 5777.3, -1834.6, 5770.8, -1830.3, 5750.6, -1825.2, 5728.7, -1818.4, 5717]],
+    [106402089, [-2704.5, 265.9, -2704.5, 267.8, -2701.7, 284.5, -2705.1, 291.2]],
+    [445727759, [1305.7, 62.5, 1328.4, 52.9, 1354.8, 43.3, 1408.6, 32.7]],
+    [80169464, [943.7, 2457.1, 930.3, 2454.2, 908.7, 2438.4]],
+    [168239371, [3602.2, 4731.4, 3563.5, 4697.5, 3524.8, 4663.5]],
+    [1494436438, [-962.8, 5792.2, -958.6, 5788.6, -943.5, 5775.5, -930.6, 5760.2, -923.1, 5751]],
+    [30983761, [2580.2, 5502.5, 2569.1, 5519.1, 2557.9, 5535.7, 2548.7, 5553.4]],
   ] as const) {
     it.each([1, -1])(`pěšina ${id} zůstane pod mosty ve směru %i`, (dir) => {
       const line = new Polyline([...points]);

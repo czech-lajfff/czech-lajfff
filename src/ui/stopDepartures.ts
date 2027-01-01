@@ -1,7 +1,7 @@
 import { getLanguage, t } from '../i18n';
 import type { Line, Transit } from '../transit/Transit';
 import { stopShut } from '../transit/openService';
-import { isNightRoute, nextDepartures, nightTramDepartures, stopCall, waitFor } from '../transit/schedule';
+import { isChristmasEveNight, isNightRoute, nextDepartures, nightTramDepartures, stopCall, waitFor, type StopCall } from '../transit/schedule';
 import { arrivalSeconds } from '../transit/transitMotion';
 
 type Stop = Transit['stops'][number];
@@ -11,7 +11,10 @@ type Row = { wait: number; line: string; direction: string };
 
 function* arrivals(line: Line, i: number, cars: Traffic['cars']): Iterable<number> {
   for (const car of cars) {
-    if (car.line !== line || car.temp || car.next > i || car.s > line.stopS[i] + 1) continue;
+    if (car.line !== line || car.temp) continue;
+    // stojící vůz má `next` už za zastávkou, ale dá se do něj nastoupit
+    if (car.stoppedAt === i && car.dwell > 0.5) { yield 0; continue; }
+    if (car.next > i || car.s > line.stopS[i] + 1) continue;
     const wait = arrivalSeconds(car, i);
     if (Number.isFinite(wait)) yield wait;
   }
@@ -24,10 +27,49 @@ function scheduledNightWaits(line: Line, i: number, date: Date, seconds: number)
     .map(dep => waitFor(dep % 86400, seconds)).filter(wait => wait < 2 * 3600);
 }
 
+/**
+ * Stav linky na zastávce pro tabuli: jízdní řád, ale vozy, které stojí nebo teprve přijedou, mají přednost
+ * (zpožděný poslední spoj, vozy rozmístěné po trase před prvním odjezdem). Mimo provoz (`lineActive`) se nenastupuje.
+ */
+export function stopStatus(line: Line, i: number, traffic: Traffic, seconds: number): { call: StopCall; waits: number[] } {
+  const call = stopCall(line.route, line.variant, i, traffic.date, seconds), active = traffic.lineActive(line);
+  const waits = active ? [...arrivals(line, i, traffic.cars)] : [];
+  call.running = active && (call.running || waits.length > 0);
+  return { call, waits };
+}
+
 export function stopDepartureWait(line: Line, i: number, traffic: Traffic, seconds: number): number {
   let wait = Infinity;
   for (const next of arrivals(line, i, traffic.cars)) wait = Math.min(wait, next);
   return Number.isFinite(wait) ? wait : scheduledNightWaits(line, i, traffic.date, seconds)[0] ?? Infinity;
+}
+
+/** Jméno noční zastávky, na jejíž tabuli lze z běžných odjezdů označníku `st` přejít; jinak null. */
+export function linkedNight(st: Stop, traffic: Traffic, seconds: number, nightStops: readonly { name: string }[]): string | null {
+  if (seconds < 23 * 3600 && seconds >= 5 * 3600 || isChristmasEveNight(traffic.date, seconds)) return null;
+  if (!nightStops.some(n => n.name === st.name)) return null;
+  return st.calls.some(({ line, i }) =>
+    !isNightRoute(line.route) && i < line.variant.stops.length - 1 &&
+    stopStatus(line, i, traffic, seconds).call.running &&
+    !stopShut({ line, i }, traffic.closure)) ? st.name : null;
+}
+
+/** `linkedNight` se ptá každý snímek a prochází vozy: přepočítá se jen po sekundě, při změně označníku, data či uzavírky. */
+export class LinkedNight {
+  private stop?: Stop;
+  private key = '';
+  private value: string | null = null;
+
+  read(st: Stop | null, traffic: Traffic, seconds: number, nightStops: readonly { name: string }[]): string | null {
+    if (!st) return null;
+    const key = `${traffic.date.toDateString()} ${Math.floor(seconds)} ${traffic.closure.revision}`;
+    if (st !== this.stop || key !== this.key) {
+      this.stop = st;
+      this.key = key;
+      this.value = linkedNight(st, traffic, seconds, nightStops);
+    }
+    return this.value;
+  }
 }
 
 /** Noční tabule sdružuje oba směry podle jména zastávky, nikoli podle označníku. */
@@ -50,9 +92,9 @@ export function stopDepartures(st: Stop, traffic: Traffic, seconds: number): str
   const rows: Row[] = [];
   for (const { line, i } of st.calls) {
     const { route, variant } = line;
-    if (i >= variant.stops.length - 1 || !traffic.lineActive(line)) continue;
-    if (!stopCall(route, variant, i, traffic.date, seconds).running || stopShut({ line, i }, traffic.closure)) continue;
-    const live = [...arrivals(line, i, traffic.cars)];
+    if (i >= variant.stops.length - 1) continue;
+    const { call, waits: live } = stopStatus(line, i, traffic, seconds);
+    if (!call.running || stopShut({ line, i }, traffic.closure)) continue;
     const waits = live.length ? live : scheduledNightWaits(line, i, traffic.date, seconds);
     for (const next of waits) rows.push({ wait: next, line: route.short, direction: variant.headsign });
   }

@@ -522,10 +522,12 @@ export const signalActive = (day: Day, hour: number): boolean => {
 };
 
 /** Pražský maraton: ročník 2026 se běžel v neděli 3. května (https://www.runczech.com/en/events/vodafone-prague-marathon-2026).
+ * Hlavní závod v roce 2027 je 2. května (https://www.runczech.com/en/events/vodafone-prague-marathon-2027/races/vodafone-prague-marathon).
  * Další termíny, které pořadatel zatím neoznámil, odhadujeme jako první neděli v květnu; v telefonu se takový termín
  * výslovně označí jako odhad. */
 const MARATHON_KNOWN: Record<number, Day> = {
   2026: { y: 2026, m: 5, d: 3 },
+  2027: { y: 2027, m: 5, d: 2 },
 };
 
 export function marathonDate(y: number): { day: Day; estimated: boolean } {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
-import { CameraRig } from '../../src/player/CameraRig';
+import { CameraRig, type CameraCollision } from '../../src/player/CameraRig';
 import { underDeck } from '../../src/player/underDeck';
 import { Bridges } from '../../src/world/Bridges';
 import { canalOf, exactCanal, raiseBanks } from '../../src/world/canal';
@@ -78,4 +78,53 @@ it('bez mostu, na mostě a pod vysokým mostem se nic nemění; kde není místo
   expect(underDeck(2, 4, 7, 0.35, () => undefined)).toEqual({ eye: 2, camera: 4, reach: 7 });
   expect(underDeck(2, 4, 7, 0.35, () => 9)).toEqual({ eye: 2, camera: 4, reach: 7 });
   expect(underDeck(2, 4, 7, 0.35, (s) => (s > 3 ? 0.4 : undefined)).reach).toBeLessThanOrEqual(3);
+});
+
+function pierRig() {
+  const collision: CameraCollision = {
+    groundAt(x, z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error('Neplatná poloha nad molem');
+      return { y: 1.3, water: true, level: 1.3 };
+    },
+    rayDistance3d: () => null,
+    soffitAt: vi.fn((_x, z) => z < 1192 ? 1.5 : undefined),
+  };
+  // Pevný testovací pohled nesmí přejet přes omezení sklonu z ovládání myší.
+  const input = { uiOpen: true, active: false, mouseDX: 0, mouseDY: 0, wheel: 0 };
+  const rig = new CameraRig(new THREE.PerspectiveCamera(62, 16 / 9, 0.3, 500), input as never, collision);
+  rig.target.set(-539, 1.3, 1194);
+  rig.yaw = 0;
+  const duck = vi.fn(rig['stepDuck'].bind(rig));
+  rig['stepDuck'] = duck;
+  return { rig, collision, duck };
+}
+
+it.each([[0, 0], [0.005, 0], [7, Math.PI / 2]])('rameno %s m se sklonem %s rad zůstane u mola konečné', (distance, pitch) => {
+  const { rig, collision, duck } = pierRig();
+  rig.distance = rig.targetDistance = distance;
+  rig.pitch = pitch;
+  rig.snap();
+  rig.update(0.03);
+  expect(collision.soffitAt).not.toHaveBeenCalled();
+  expect(duck.mock.lastCall?.[2]).toBe(distance);
+  expect(duck.mock.results[0]?.value.pitch).toBe(pitch);
+  expect(rig.camera.position.toArray().every(Number.isFinite)).toBe(true);
+  expect(rig.camera.quaternion.toArray().every(Number.isFinite)).toBe(true);
+});
+
+it('nulové rameno po zkrácení pod lávkou zachová konečný sklon i polohu', () => {
+  const { rig, duck } = pierRig();
+  rig.distance = rig.targetDistance = 7;
+  rig.pitch = 0;
+  rig.snap();
+  rig.update(0.03);
+  expect(duck.mock.results[0]?.value.d).toBeGreaterThan(0);
+  expect(duck.mock.results[0]?.value.d).toBeLessThan(7);
+  expect(rig['duck'].reach).toBeGreaterThan(0);
+
+  rig.distance = rig.targetDistance = 0;
+  rig.update(0.03);
+  expect(duck.mock.results[1]?.value).toMatchObject({ d: 0, pitch: 0 });
+  expect(rig.camera.position.toArray().every(Number.isFinite)).toBe(true);
+  expect(rig.camera.quaternion.toArray().every(Number.isFinite)).toBe(true);
 });

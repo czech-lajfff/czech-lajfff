@@ -47,10 +47,9 @@ it('říční zeď Rašínova nábřeží neprostupuje předmostím Palackého m
   });
   expect(pokes).toEqual([]);
 
-  // První klenba (střed z = 1635,96; ostění od z = 1633,16) drží plný profil (front = 12, rise = 1,8).
+  // První ostění stojí v zaměřeném líci i po srovnání koruny s ulicí.
   const p = quayProfile({ x: -547.5, z: 1633.16, nx: 1, nz: 0, s: 0 }, RASIN_WIDTH);
-  expect(p.front).toBeCloseTo(12, 6);
-  expect(p.rise).toBeCloseTo(1.8, 6);
+  expect(-547.5 + p.front).toBeCloseTo(-535.91, 2);
 }, 30_000);
 
 it('úsek ležící celý mezi head a end přístupu bez vnitřního řezu dostane opening: true', () => {

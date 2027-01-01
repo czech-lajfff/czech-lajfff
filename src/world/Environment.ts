@@ -548,7 +548,13 @@ const SHADOW_HALF = 90;
 /** Obloha, slunce, mlha, den a noc. */
 export class Sky {
   /** Auto na slabém stroji: stíny schované bez vypnutí castShadow (to by přeložilo programy všech materiálů) */
-  shadowsHidden = false;
+  private hidden = false;
+  get shadowsHidden(): boolean { return this.hidden; }
+  set shadowsHidden(on: boolean) {
+    this.hidden = on;
+    // skrytá mapa se uvolní (Game.applyGraphics), dřívější požadavek na překreslení ji nesmí založit znovu
+    if (on) this.sun.shadow.autoUpdate = this.sun.shadow.needsUpdate = false;
+  }
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   /** krátké rozsvícení okolí (0..1) od novoročního ohňostroje; mění jen sílu světla, programy se nepřekládají */
@@ -824,7 +830,7 @@ export class Sky {
     // bez přímého světla (noc bez Měsíce) stínový průchod odpadá; castShadow se nepřepíná, změnilo by to programy všech materiálů
     // stejně tak vysoko nad městem, kde stíny z 90 m kolem letadla nahradí zastínění země (groundShade.ts)
     this.sun.shadow.intensity = this.shadowsHidden ? 0 : shadowStrength(height);
-    this.sun.shadow.autoUpdate = (this.sun.intensity > 0 && this.sun.shadow.intensity > 0) || !this.sun.shadow.map;
+    this.sun.shadow.autoUpdate = !this.shadowsHidden && ((this.sun.intensity > 0 && this.sun.shadow.intensity > 0) || !this.sun.shadow.map);
     this.sun.position.copy(this.shadowCenter).addScaledVector(this.lightDir, 300);
     this.sun.target.position.copy(this.shadowCenter);
     this.dome.position.copy(camPos);

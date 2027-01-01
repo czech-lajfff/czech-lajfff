@@ -14,9 +14,12 @@ class RoadHttpError extends Error {
   get temporary(): boolean { return this.status === 408 || this.status === 429 || this.status >= 500; }
 }
 
-async function attempt(url: string, onActivity?: () => void): Promise<ArrayBuffer> {
+async function attempt(url: string, onActivity?: () => void, cancel?: AbortSignal): Promise<ArrayBuffer> {
+  cancel?.throwIfAborted();
   const controller = new AbortController();
   const { signal } = controller;
+  const onCancel = () => controller.abort(cancel!.reason);
+  cancel?.addEventListener('abort', onCancel, { once: true });
   const watch = networkDeadline(REQUEST_MS, () => new Error('Vypršela lhůta pro roads.bin.'));
   const timeout = watch.timeout.catch(error => {
     controller.abort(error);
@@ -60,23 +63,24 @@ async function attempt(url: string, onActivity?: () => void): Promise<ArrayBuffe
     throw error;
   } finally {
     watch.stop();
+    cancel?.removeEventListener('abort', onCancel);
   }
 }
 
 /** Stáhne graf a rozbalí ho (v5); nezabalený soubor v1–v4 projde beze změny. */
-async function load(url: string, onActivity?: () => void): Promise<ArrayBuffer> {
-  const bytes = await unpackRoads(await attempt(url, onActivity));
+async function load(url: string, onActivity?: () => void, cancel?: AbortSignal): Promise<ArrayBuffer> {
+  const bytes = await unpackRoads(await attempt(url, onActivity, cancel));
   const whole = bytes.byteLength === bytes.buffer.byteLength;
   return (whole ? bytes : bytes.slice()).buffer as ArrayBuffer;
 }
 
-export async function fetchRoads(url: string, onActivity?: () => void): Promise<ArrayBuffer> {
+export async function fetchRoads(url: string, onActivity?: () => void, cancel?: AbortSignal): Promise<ArrayBuffer> {
   try {
-    return await load(url, onActivity);
+    return await load(url, onActivity, cancel);
   } catch (error) {
-    if (error instanceof RoadHttpError && !error.temporary) throw error;
+    if (cancel?.aborted || (error instanceof RoadHttpError && !error.temporary)) throw error;
     await new Promise(resolve => setTimeout(resolve, RETRY_MS));
-    return load(url, onActivity);
+    return load(url, onActivity, cancel);
   }
 }
 

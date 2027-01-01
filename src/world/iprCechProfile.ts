@@ -26,10 +26,29 @@ const grade = [
 const EPS = 1e-6;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
+/** Rozdělí líc podél hrany chodníku, výška obou materiálů zůstane v rovině původního trojúhelníku. */
+function splitCurb(triangle: Point[], side: (p: Point) => number, road: number[], walk: number[]): void {
+  const inside: Point[] = [], outside: Point[] = [];
+  for (let i = 0; i < triangle.length; i++) {
+    const p = triangle[i], q = triangle[(i + 1) % triangle.length], a = side(p), b = side(q);
+    if (a >= -EPS) inside.push(p);
+    if (a <= EPS) outside.push(p);
+    if ((a < -EPS && b > EPS) || (a > EPS && b < -EPS)) {
+      const t = a / (a - b);
+      const edge: Point = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+      inside.push(edge);
+      outside.push(edge);
+    }
+  }
+  for (const [part, out] of [[inside, road], [outside, walk]] as const)
+    for (let i = 1; i + 1 < part.length; i++) out.push(...part[0], ...part[i], ...part[i + 1]);
+}
+
 /** s od Pařížské na Letnou, u kladné proti proudu. Šířky a dojezdy
  * jsou herní přechody na DMR 5G © ČÚZK, nikoliv další zaměřené kóty. */
 export function iprCechProfile(axis: Axis, terrain: Terrain) {
   const { ax, az, ux, uz, length, hw } = axis;
+  const roadHalf = 5.55, eastTurn = -11;
   const height = (s: number) => {
     let i = 1;
     while (i < grade.length - 1 && s > grade[i][0]) i++;
@@ -61,14 +80,23 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
         return [x, ground + weight * (north ? over : Math.max(0, over)), z];
       });
     });
+    // Chodník 141493870 se u konce mostu stáčí k nábřeží. Spoj hranu
+    // rovného pásu s odbočením šikmo, jinak je mezi pásy příčný zoubek.
+    const curb = north ? (() => {
+      const at = (u: number) => rows[columns.findIndex(([offset]) => offset === u)][1];
+      const a = at(-roadHalf), b = at(eastTurn);
+      const start = axis.station(a[0], a[2]), end = axis.station(b[0], b[2]);
+      return ([x, , z]: Point) => axis.station(x, z) - start - (end - start) * (axis.offset(x, z) + roadHalf) / (eastTurn + roadHalf);
+    })() : undefined;
     const bands = rows.slice(1).map((right, i) => {
       const left = rows[i], u0 = columns[i][0], u1 = columns[i + 1][0];
       const side = Math.abs((u0 + u1) / 2);
       const floors: ((x: number, z: number) => number | null)[] = [];
       // Tentýž trojúhelník pro kolizi i vrchní líc.
-      function face(out: number[], p: Point, q: Point, r: Point) {
+      function face(out: number[], p: Point, q: Point, r: Point, edge?: (p: Point) => number) {
         if (!north) [q, r] = [r, q];
-        out.push(...p, ...q, ...r);
+        if (edge) splitCurb([p, q, r], edge, out, deck);
+        else out.push(...p, ...q, ...r);
         deck.push(...bottom(r), ...bottom(q), ...bottom(p));
         const dx = q[0] - p[0], dz = q[2] - p[2], ex = r[0] - p[0], ez = r[2] - p[2];
         const det = dx * ez - dz * ex;
@@ -80,10 +108,11 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
         });
       }
       for (let j = 1; j < left.length; j++) {
-        const road = j === 1 ? side <= 5.55 : j < left.length - 1;
+        const road = j === 1 ? side <= roadHalf : j < left.length - 1;
         const top = road ? asphalt : deck;
-        face(top, left[j - 1], left[j], right[j]);
-        face(top, left[j - 1], right[j], right[j - 1]);
+        const edge = j === 2 && u0 >= eastTurn && u1 <= -roadHalf ? curb : undefined;
+        face(top, left[j - 1], left[j], right[j], edge);
+        face(top, left[j - 1], right[j], right[j - 1], edge);
       }
       if (side > hw) {
         const [p, q] = north ? [left[0], right[0]] : [right[0], left[0]];
@@ -105,14 +134,14 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
       return null;
     };
   }
-  const ends = (s: number) => [-hw, -5.55, 0, 5.55, hw].map(u => [u, s]);
+  const ends = (s: number) => [-hw, -roadHalf, 0, roadHalf, hw].map(u => [u, s]);
   const south = approach(false, [
     [-40, -8], [-32, -8], [-22, -7], [-12, -6], ...ends(0),
     [12, -6], [22, -7], [32, -8], [40, -8],
   ]);
   const north = approach(true, [
     [-80, 178], [-72, 179], [-64, 181], [-48, 184], [-36, 185], [-26, 186], [-21, 186],
-    [-16, 179], [-11, 174], ...ends(length), [11, 173], [16, 180],
+    [-16, 179], [eastTurn, 174], ...ends(length), [11, 173], [16, 180],
     [21, 184.4], [26, 184.4], [36, 183.9], [48, 183.5], [64, 183], [80, 182],
   ]);
   function deckAt(x: number, z: number) {
@@ -128,5 +157,21 @@ export function iprCechProfile(axis: Axis, terrain: Terrain) {
     const top = deckAt(x, z);
     return top === null ? null : top - thickness(s > length);
   }
+  /** Leží bod u ústí mostu ve vozovce, kterou kreslí most? Dál od mostu null (rozhoduje vozovka dlaždice). */
+  function roadAt(x: number, z: number): boolean | null {
+    const s = axis.station(x, z), u = Math.abs(axis.offset(x, z));
+    if (s < -6 || s > length + 6 || u > hw + 3) return null;
+    if (u <= roadHalf) return true;
+    for (let i = 0; i < asphalt.length; i += 9) {
+      const [ax, az, bx, bz, cx, cz] = [asphalt[i], asphalt[i + 2], asphalt[i + 3], asphalt[i + 5], asphalt[i + 6], asphalt[i + 8]];
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(d) < 1e-9) continue;
+      const a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+      if (a >= -EPS && b >= -EPS && a + b <= 1 + EPS) return true;
+    }
+    return false;
+  }
+  // silniční pásy dostávají jen deckAt, obrys vozovky jde s ní
+  deckAt.roadAt = roadAt;
   return { height, breaks, deck, asphalt, deckAt, approachSoffit, guards };
 }

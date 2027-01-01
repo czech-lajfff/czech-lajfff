@@ -36,9 +36,9 @@ const base=decodeBase(unpackWorldSync(readFileSync('public/data/world/base.bin')
 fitStartTerrain(terrain,base);
 levelStreetGround(terrain);
 
-it('povolí jen čtyři vyšehradské cesty, bez změny dlaždice a dat nábřeží z dávky 29',()=>{
+it('povolí jen čtyři vyšehradské cesty, bez změny dlaždice; data nábřeží z dávky 29, Rašínova a maska pod dlažbou k pěšině',()=>{
   const {vysehrad,...old}=data;
-  expect(createHash('sha256').update(JSON.stringify(old)+'\n').digest('hex')).toBe('0c7cee36d83a5661cef18de6a599487fed4be58db818bf5b0d8552ecb7d9b7ca');
+  expect(createHash('sha256').update(JSON.stringify(old)+'\n').digest('hex')).toBe('98ce731b2b742725395db579f26e92d0dcc0576934185dee81e1ebae81dc8d8c');
   expect(vysehradWays).toEqual(new Set([4890563,78879996,462183789,462183790]));
   expect(ways).toHaveLength(4);
   for (const r of ways) {

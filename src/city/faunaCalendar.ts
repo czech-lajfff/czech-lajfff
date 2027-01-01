@@ -72,7 +72,7 @@ export function faunaCalendar(c: FaunaConditions) {
     bat: (1 - daylight) * season(2, 4, 8, 10) * unit((c.temp - 5) / 10) * fair,
     pigeon: pigeonAt(daylight, fair),
     mallard: water * (0.55 + 0.45 * winter), swan: water * (0.35 + 0.65 * winter),
-    coot: water * (0.25 + 0.75 * winter), gull: water * (0.08 + 0.92 * winter), cormorant: water * winter,
+    coot: water * (0.25 + 0.75 * winter), gull: water * (0.08 + 0.92 * winter), /* racci po setmění nocují na vodě */ gullFlight: unit(daylight * 3), cormorant: water * winter,
     swift: airborne * (c.month >= 4 && c.month <= 6 ? 1 : 0) * (c.hour >= 17 ? 1 : 0.75),
     houseMartin: airborne * season(3.55, 4.55, 7.7, 9.5), swallow: airborne * season(3.1, 4, 7.9, 9),
     dog: (.35 + .65 * walking) * (.5 + .5 * fair), cat: (.18 + .44 * (1 - daylight) + .38 * dusk * (c.hour >= 12 ? 1 : .45)) * fair,

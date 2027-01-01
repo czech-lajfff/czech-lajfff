@@ -43,7 +43,9 @@ export type ToWorker =
   /** detail střech IPR (#886) a poloha ohniska, od které se počítá vzdálenost (world/roofDetail.ts) */
   | { t: 'roofView'; level: RoofDetail; x: number; z: number }
   /** síť je zpět: worker hned zkusí znovu to, co čeká na retryDelay */
-  | { t: 'online' };
+  | { t: 'online' }
+  /** hráč se vrátil na kartu: jako `online`, ale silnice jen po chybě, zdravé stahování běží dál */
+  | { t: 'resume' };
 
 export interface TreeArrays {
   /** matice instancí (16 floatů na strom) */

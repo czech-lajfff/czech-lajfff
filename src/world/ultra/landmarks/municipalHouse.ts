@@ -16,6 +16,11 @@ const STONE: Stone = { color: '#e2ca8f', layer: LAYER.stucco, soot: 0.08 }, RUST
 const GREEN: Stone = { color: '#4b8474', layer: LAYER.copper, rough: 0.55, metal: 0.15 }, COPPER: Stone = { color: '#78a88f', layer: LAYER.copper, rough: 0.55 }, RIB: Stone = { color: '#97b493', layer: LAYER.copper, rough: 0.5 }, TILE: Stone = { color: '#7fae9a', layer: LAYER.tile, rough: 0.4 }, LEAD: Stone = { color: '#7a8184', layer: LAYER.slate, rough: 0.5 };
 const WOOD: Stone = { color: '#5c2a26', layer: LAYER.wood, rough: 0.5 }, METAL: Stone = { color: '#4c463c', kind: KIND.bronze, metal: 0.5, rough: 0.5 }, FIGURE: Stone = { color: '#4a4640', kind: KIND.bronze, metal: 0.45, rough: 0.55, soot: 0.3 }, GRANITE: Stone = { color: '#98968f', kind: KIND.granite }, CURTAIN: Stone = { color: '#b9bcb6', kind: KIND.paint, rough: 0.32 }, PANE: Stone = { color: '#4a545a', kind: KIND.glass, rough: 0.12 }, LAMP: Stone = { color: '#e9e4d2', kind: KIND.glass, rough: 0.15, soot: 1 }, BLUE: Stone = { color: '#3d5a86', kind: KIND.paint, rough: 0.35 };
 const SCREEN: Stone = { color: '#8fa79d', kind: KIND.glass, rough: 0.3 }, VIOLET: Stone = { color: '#6b5a8c', kind: KIND.paint, rough: 0.3 }, FRIEZE: Stone = { color: '#28463f', layer: LAYER.copper, rough: 0.6, ao: 0.75 }, SKY = '#b3a286';
+const ENTRANCE_GLASS: Stone = { ...GLASS, soot: 0.86 };
+const SHOP_PANE: Stone = { ...PANE, soot: ENTRANCE_GLASS.soot };
+// Široké podhledy rozptylují světlo, zatímco jednotlivé žárovky zůstávají jasné.
+const BALCONY_LINER: Stone = { ...LAMP, shade: 0.83 };
+const ARCH_LINER: Stone = { ...LAMP, shade: 0.58 };
 const FLOWER: Stone = { color: '#b3322c', kind: KIND.paint, rough: 0.9 }, LEAVES: Stone = { color: '#4c6b38', kind: KIND.paint, rough: 0.9 };
 const SKIN: Record<Skin, Stone> = { lead: LEAD, glass: PANE, tile: TILE, wall: STONE, trim: TRIM, dark: METAL };
 const { rustication } = palace({ rustic: RUSTIC, trim: TRIM });
@@ -70,10 +75,10 @@ function hall(m: Mason, w: THREE.Matrix4, s: number, width: number): P2[] {
   mask(m, tr(w, -s, 17.08, 0.1), 0.72, 1.15);
   return o.map(([x, y]) => [x - s, y + Y.window]);
 }
-/** výkladec: bronzové příčle a tmavé sklo */
+/** výkladec: bronzové příčle a prosvětlené sklo */
 function shop(m: Mason, w: THREE.Matrix4, s: number): P2[] {
   const y0 = 0.45, o = slab(BAY.shop, y0, Y.shop), f = tr(w, -s, 0), d = -0.5, W = BAY.shop / 2;
-  m.reveal(f, o, 0, d, RUSTIC); m.panel(f, o, d + 0.02, GLASS); block(m, f, -W - 0.1, W + 0.1, 0.25, y0, 0, 0.16, TRIM);
+  m.reveal(f, o, 0, d, RUSTIC); m.panel(f, o, d + 0.02, ENTRANCE_GLASS); block(m, f, -W - 0.1, W + 0.1, 0.25, y0, 0, 0.16, TRIM);
   for (const y of [y0, 5.35, 6.5]) block(m, f, -W, W, y, y + 0.12, d, d + 0.14, METAL);
   m.fine(() => { for (let i = 0; i <= 6; i++) { const x = -W + i / 6 * BAY.shop, thick = i % 2 ? 0.03 : 0.055; block(m, f, x - thick, x + thick, y0, Y.shop, d, d + 0.1, METAL); } });
   return o.map(([x, y]) => [x - s, y]);
@@ -203,7 +208,7 @@ function street(m: Mason, st: Statues, s: Side): void {
       const width = row ? plan.width : plan.shop, opening = slab(width, 0, h), g = tr(w, -t, y);
       holes.push(opening.map(([x, q]) => [x - t, q + y]));
       m.reveal(g, opening, 0, -0.25, row ? TRIM : WOOD);
-      m.panel(g, opening, -0.24, PANE);
+      m.panel(g, opening, -0.24, row ? PANE : SHOP_PANE);
       m.trim(g, jambs(opening), [[0, 0], [0, 0.09], [0.13, 0.09], [0.16, 0]], row ? TRIM : WOOD);
       block(m, g, -0.045, 0.045, 0, h, -0.24, -0.13, WOOD);
       block(m, g, -width / 2, width / 2, h * 0.77, h * 0.77 + 0.1, -0.24, -0.12, WOOD);
@@ -268,7 +273,7 @@ function entranceScreen(m: Mason, at3: (u: number, h: number, o?: number) => THR
     both(at3(a, low(a)), at3(b, low(b)), at3(b, high(b)), at3(a, high(a)), SCREEN);
     // světlý podhled oblouku a zelené lemy
     for (const [f, d] of [[low, -0.16], [high, 0.12]] as const) both(at3(a, f(a), 0.05), at3(b, f(b), 0.05), at3(b, f(b) + d, 0.05), at3(a, f(a) + d, 0.05), GREEN);
-    if (Math.abs(a + b) / 2 < arch) both(at3(a, low(a) - 0.16, -0.5), at3(b, low(b) - 0.16, -0.5), at3(b, low(b) - 0.16, 0.05), at3(a, low(a) - 0.16, 0.05), LAMP);
+    if (Math.abs(a + b) / 2 < arch) both(at3(a, low(a) - 0.16, -0.5), at3(b, low(b) - 0.16, -0.5), at3(b, low(b) - 0.16, 0.05), at3(a, low(a) - 0.16, 0.05), ARCH_LINER);
     for (const h of [6.08, 6.36]) both(at3(a, h, 0.04), at3(b, h, 0.04), at3(b, h + 0.05, 0.04), at3(a, h + 0.05, 0.04), GREEN);
     m.fine(() => {
       m.rod(at3(a, low(a), 0.03), at3(a, high(a), 0.03), i % 4 ? 0.014 : 0.028, GREEN, 4);
@@ -319,7 +324,7 @@ function portal(m: Mason, st: Statues): void {
       mask(m, tr(w, mid, 15.55, 0.16), 1.15, 1.1); for (const e of [-1, 1]) medallion(m, tr(w, mid + e * 1.62, 15.5, 0.04), 0.46);
     } else { hole(slab(1.5, 0, 3.1), Y.window, -0.35, PANE); const r = tr(w, mid, Y.window); block(m, r, -0.05, 0.05, 0, 3.1, -0.35, -0.22, WOOD); block(m, r, -0.75, 0.75, 2.1, 2.3, -0.35, -0.2, WOOD); block(m, r, -0.95, 0.95, 3.15, 3.4, 0, 0.18, TRIM);
       m.trim(tr(w, mid, 13.5), jambs(roundArch(1.3, 0.6, 12)).slice(0, -1), FRAME, TRIM); mask(m, tr(w, mid, 13.95, 0.06), 0.62); }
-    hole(slab(2.35, 0, 6.2), 0.1, -0.5, GLASS); { const r = tr(w, mid, 0.1); for (const x of [-1.15, 0, 1.15]) block(m, r, x - 0.07, x + 0.07, 0, 6.2, -0.5, -0.32, WOOD); for (const y of [0, 2.6, 4.9]) block(m, r, -1.17, 1.17, y, y + (y ? 0.16 : 0.7), -0.5, -0.34, WOOD); }
+    hole(slab(2.35, 0, 6.2), 0.1, -0.5, ENTRANCE_GLASS); { const r = tr(w, mid, 0.1); for (const x of [-1.15, 0, 1.15]) block(m, r, x - 0.07, x + 0.07, 0, 6.2, -0.5, -0.32, WOOD); for (const y of [0, 2.6, 4.9]) block(m, r, -1.17, 1.17, y, y + (y ? 0.16 : 0.7), -0.5, -0.34, WOOD); }
     m.wall(w, [[-f.len, low], [0, low], [0, Y.portal], [-f.len, Y.portal]], holes, STONE);
     // erbovní štíty (obecné)
     for (const [j, x] of (i === 1 ? [-0.95, 0.95] : [-0.75, 0.55]).entries()) shield(m, tr(w, mid + x, 16.75, 0.04), 0.52, ['#2f4f86', '#b8963c', '#d8d4c4'][(i + j) % 3], ['#e4d9b0', '#7a2a26', '#a63a30'][(i + j) % 3], i + j);
@@ -369,7 +374,7 @@ function portal(m: Mason, st: Statues): void {
   // eliptický balkon: mříž nosníku, deska a zábradlí
   const N = 40, oval = (o: number, i: number): P2 => [(balconyW + o) * Math.cos(i / N * Math.PI), (balconyD + o) * Math.sin(i / N * Math.PI) - 0.2], O = (i: number, y: number, o = 0) => { const [x, z] = oval(o, i); return P(x, y, z); }, y = Y.balcony;
   const strip = (y0: number, y1: number, s: Stone, o = 0): void => { for (let i = 0; i < N; i++) { m.quad(O(i, y1, o), O(i + 1, y1, o), O(i + 1, y0, o), O(i, y0, o), s); m.quad(O(i, y0, o - 0.01), O(i + 1, y0, o - 0.01), O(i + 1, y1, o - 0.01), O(i, y1, o - 0.01), s); } };
-  for (let i = 0; i < N; i++) { m.tri(P(0, y, -recess), O(i + 1, y), O(i, y), GREEN); m.tri(P(0, y - 0.2, -recess), O(i, y - 0.2), O(i + 1, y - 0.2), LAMP); }
+  for (let i = 0; i < N; i++) { m.tri(P(0, y, -recess), O(i + 1, y), O(i, y), GREEN); m.tri(P(0, y - 0.2, -recess), O(i, y - 0.2), O(i + 1, y - 0.2), BALCONY_LINER); }
   strip(y - 0.2, y + 0.02, GREEN, 0.06); strip(y - 1.15, y - 0.95, GREEN); strip(Y.rail + 0.1, Y.rail + 0.2, GREEN); strip(y - 0.62, y - 0.56, GREEN);
   m.far(() => { strip(y - 0.95, y - 0.2, { ...GREEN, ao: 0.6 }, -0.05); strip(y + 0.35, y + 0.65, GOLD); });
   m.fine(() => {

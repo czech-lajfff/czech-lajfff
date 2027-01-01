@@ -3,6 +3,7 @@ import { startGame } from './start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { launchBrowser, soft, scenarioUrl } from './browser.mjs';
 import { runInPage, waitForSim } from './sim-wait.mjs';
+import { withoutRendering } from './without-rendering.mjs';
 
 const out = process.argv[2] ?? 'test-results';
 mkdirSync(out, { recursive: true });
@@ -49,17 +50,21 @@ const wait = (ms) => waitForSim(page, ms / 1000, Math.max(1000, ms * 3) * T);
 const until = (fn, arg, timeout = 60000) => page.waitForFunction(fn, arg, { timeout, polling: 200 }).then(() => true, () => false);
 // Po přesunu se dostavuje okolí. Celá půlsekunda simulace patří do přípravy místa,
 // na Mese může během načítání jednotlivý snímek zabrat několik sekund.
-export const waitAtBooth = (site, timeout) => evAsync(({ id, site }) => {
-  window.__pageJob.run(id, async () => {
-    const g = window.game, attraction = g.attractions[site];
-    const ready = () => attraction.built && g.world.travelReady(attraction.booth.x, attraction.booth.z);
-    // dokud se okolí dostavuje, jeden snímek může na Mese zabrat i přes 5 s, tedy víc než mez dalších kroků
-    const settled = () => g.world.missingAround(attraction.booth.x, attraction.booth.z).missing === 0 && g.world.lodPending === 0 && !g.terrain.uploading;
-    while (!ready() || !settled()) await g.waitSim(0.05);
-    await g.waitSim(0.5);
-    if (!ready()) throw new Error(`Pokladna ${site} po načtení zmizela`);
-  });
-}, { site }, timeout);
+export const waitAtBooth = async (site, timeout) => {
+  // čeká se jen na stav okolí; kreslení softwarového WebGL (stovky ms na snímek) by krok natáhlo
+  await withoutRendering(page, () => evAsync(({ id, site }) => {
+    window.__pageJob.run(id, async () => {
+      const g = window.game, attraction = g.attractions[site];
+      const ready = () => attraction.built && g.world.travelReady(attraction.booth.x, attraction.booth.z);
+      // dokud se okolí dostavuje, jeden snímek může na Mese zabrat i přes 5 s, tedy víc než mez dalších kroků
+      const settled = () => g.world.missingAround(attraction.booth.x, attraction.booth.z).missing === 0 && g.world.lodPending === 0 && !g.terrain.uploading;
+      while (!ready() || !settled()) await g.waitSim(0.05);
+      await g.waitSim(0.5);
+      if (!ready()) throw new Error(`Pokladna ${site} po načtení zmizela`);
+    });
+  }, { site }, timeout));
+  await waitForSim(page, 0.05, 60_000 * T);
+};
 
 /** teleport: datum, čas, pozice, natočení kamery */
 const go = (o) => ev((o) => {

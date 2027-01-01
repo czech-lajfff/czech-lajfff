@@ -12,16 +12,16 @@ import { temporarySiteAt } from '../../src/world/temporarySites';
 import type { Terrain } from '../../src/world/Terrain';
 import type { LoadedTile } from '../../src/world/WorldStream';
 
-const terrain = { bbox: { minX: -600, minZ: -600, maxX: 600, maxZ: 600 }, heightAt: () => 0, isWater: () => false, waterAt: () => false, waterLevelAt: () => -10 } as unknown as Terrain;
+const terrain = { bbox: { minX: -600, minZ: -600, maxX: 600, maxZ: 2100 }, heightAt: () => 0, isWater: () => false, waterAt: () => false, waterLevelAt: () => -10, quayAt: () => -1 } as unknown as Terrain;
 const bridges = { walls: [], surfaceAt: () => null, deckAt: () => null, at: () => null } as unknown as Bridges;
 const DAY = new Date(2026, 6, 15);
 
-const setup = (furn: Float32Array) => {
-  const collision = new Collision(terrain, bridges), tile = { key: '0,-1', data: { furn, roads: [], areas: [] } } as unknown as LoadedTile;
+const setup = (furn: Float32Array, key = '0,-1') => {
+  const collision = new Collision(terrain, bridges), tile = { key, data: { furn, roads: [], areas: [] } } as unknown as LoadedTile;
   const time = { date: DAY, onDay: [] as (() => void)[] }, loaded: ((t: LoadedTile) => void)[] = [], unloaded: ((t: LoadedTile) => void)[] = [];
   const furniture = new StreetFurniture({
     scene: new THREE.Scene(), collision, terrain, camera: { position: new THREE.Vector3() }, time,
-    world: { base: { passages: [] }, onTileLoaded: loaded, onTileUnloaded: unloaded, forEachTile: () => {} },
+    world: { base: { passages: [] }, tiles: new Map([[key, tile]]), onTileLoaded: loaded, onTileUnloaded: unloaded, forEachTile: () => {} },
   } as unknown as GameCtx);
   const site = { market: false };
   furniture.occupied = (x, z) => !!temporarySiteAt(x, z, 0.3, (kind) => kind === 'market' && site.market);
@@ -88,5 +88,48 @@ describe('mobiliář skrytý dočasnou plochou', () => {
     expect(s.collision.segmentCount).toBe(0);
     s.market(false);
     expect(s.collision.segmentCount).toBe(8);
+  });
+
+  it('po dodání dlažby pod kobkami přesadí sezení i jeho kolizi a zachová otevřený přístřešek', () => {
+    const x = -533, z = 1690, key = '-2,3';
+    const s = setup(Float32Array.of(x, z, FURN.indexOf('cafe_table'), 0,
+      x, z + 6, FURN.indexOf('shelter'), 0, x + 12, z, FURN.indexOf('bench'), 0), key);
+    s.load();
+    const heights = () => {
+      const ys: number[] = [];
+      s.furniture.forEachNear(x, z, 15, (_kind, _x, _z, _h, y) => ys.push(y));
+      return ys;
+    };
+    expect(heights()).toEqual([0, 0, 0]);
+    s.collision.sunkenCrown = () => true;
+    s.collision.crownAt = s.collision.quayCrownAt = (px) => px < x + 10 ? -3 : undefined;
+    s.furniture.reseatPromenade({ minX: x - 2, maxX: x + 2, minZ: z - 1, maxZ: z + 7 });
+    // přesazení má na snímek 1 ms: na vytíženém stroji by v jednom snímku stihlo jen první předmět
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    s.market(false);
+    clock.mockRestore();
+    expect(heights()).toEqual([-3, -3, 0]);
+    expect(s.collision.resolve(x, z, 0.4, -3).hit).toBe(true);
+    expect(s.collision.resolve(x, z, 0.4, 0).hit).toBe(false);
+    expect(s.collision.resolve(x, z + 5.25, 0.25, -3).hit).toBe(true);
+    expect(s.collision.resolve(x, z + 6.75, 0.25, -3).hit).toBe(false);
+    expect(s.collision.segmentCount).toBe(11);
+  });
+
+  it.each([true, false])('usadí lavičku těsně za hranou dlaždice bez ohledu na pořadí načtení (%s)', (furnitureFirst) => {
+    const x = -543, z = 1499.95, key = '-2,2';
+    const s = setup(Float32Array.of(x, z, FURN.indexOf('bench'), 0), key);
+    if (furnitureFirst) s.load();
+    s.collision.sunkenCrown = () => true;
+    s.collision.crownAt = s.collision.quayCrownAt = () => -3;
+    // Severní konec pásu ze sousední dlaždice -2,3 leží u z=1496,76.
+    s.furniture.reseatPromenade({ minX: x - 1, maxX: x + 1, minZ: 1496.76, maxZ: 1501 });
+    if (!furnitureFirst) s.load();
+    s.market(false);
+    let height: number | undefined;
+    s.furniture.forEachNear(x, z, 2, (_kind, _x, _z, _h, y) => { height = y; });
+    expect(height).toBe(-3);
+    expect(s.collision.resolve(x, z, 0.4, -3).hit).toBe(true);
+    expect(s.collision.resolve(x, z, 0.4, 0).hit).toBe(false);
   });
 });

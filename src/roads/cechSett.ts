@@ -12,7 +12,7 @@ export const CECH_SETT: readonly (readonly [number, number])[] = [
 const DECK_FLOOR = 9;
 const FLOOR_LIFT = 0.02;
 /** jak daleko vně obrysu se ještě zídky snižují a o kolik pod plochu mostovky (m) */
-const WALL_REACH = 0.3, WALL_SINK = 0.01;
+const WALL_REACH = 0.3, WALL_SINK = 0.01, EXPOSED = 0.12;
 type P = [number, number, number];
 
 /** obchází obrys po hodinových ručičkách, nebo proti nim: `side` s tímto znaménkem je uvnitř kladná */
@@ -112,15 +112,18 @@ export function edgeOutsideCechMouth(a: XZ, b: XZ, y: (x: number, z: number) => 
   return ([[0, from], [to, 1]] as const).filter(([s, t]) => t - s > 1e-3).map(([s, t]) => [at(s), at(t)]);
 }
 
-/** Zídky výplně, které pod mostovkou klesají ke spodní vozovce, nesmí horní hranou vyčnívat z dlažby (tenké světlé čáry).
- * Zídky zůstanou, jen jejich horní okraj v obrysu a těsně u něj klesne pod dlažbu. */
+/** Zídky, které pod mostovkou klesají ke spodní vozovce, nesmí horní hranou vyčnívat nad její povrch (tenké světlé čáry).
+ * Zídky zůstanou, jen jejich horní okraj klesne pod mostovku: v obrysu dlažby a těsně u něj vždy, jinde (chodník vedle
+ * vozovky) jen když vyčnívá nejvýš o `EXPOSED`; vyšší zeď je skutečná. */
 export function sinkCechWalls(b: Buf, height: (x: number, z: number) => number | null): void {
   for (const i of b.idx) {
     const code = b.road[4 * i + 3], x = b.pos[3 * i], y = b.pos[3 * i + 1], z = b.pos[3 * i + 2];
     // líc zídky: kind obrubník, bit 8 a u < −0,5 (WALL_FACE v roadGeometry)
-    if (((code >> 8) & 15) !== KIND.curb || !(code & 8) || b.road[4 * i] >= -0.5 || y < DECK_FLOOR || CECH_SETT.some((_, k) => SIGN * side(k, x, z) < -WALL_REACH * edge(k))) continue;
+    if (((code >> 8) & 15) !== KIND.curb || !(code & 8) || b.road[4 * i] >= -0.5 || y < DECK_FLOOR) continue;
     const deck = height(x, z);
-    if (deck !== null && y > deck - WALL_SINK) b.pos[3 * i + 1] = deck - WALL_SINK;
+    if (deck === null || y <= deck - WALL_SINK) continue;
+    if (y > deck + EXPOSED && CECH_SETT.some((_, k) => SIGN * side(k, x, z) < -WALL_REACH * edge(k))) continue;
+    b.pos[3 * i + 1] = deck - WALL_SINK;
   }
 }
 

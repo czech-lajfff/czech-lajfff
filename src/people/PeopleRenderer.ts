@@ -26,6 +26,7 @@ import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZ
 import { GeometryPool, compactGeometry, geometryKey, RIG_SCALE } from './peopleGeometry';
 import { ARCHETYPES, BODIES, cutParts, proportions, CARRY_HAND, HOLD_HAND, PIVOTS, REST_HAND, reducedArchetype, shoulderHeight, type HairStyle } from './archetypes';
 import { buildFigure, type Lod } from './figure';
+import { EDGE_FRAGMENT, EDGE_GLSL, EDGE_VARYINGS, edgeVertex } from './edges';
 import { onPeopleShade, peopleShade, SHADE_FRAGMENT, SHADE_VARYINGS, SHADE_VERTEX } from './shade';
 import { roundFigure } from './limbJoints';
 import { onUltraPeople, ultraPeople } from './ultra/ultraFlag';
@@ -130,10 +131,10 @@ attribute vec3 aRig;
 uniform vec4 uPeoplePivots[${PIVOT_COUNT}];
 uniform highp sampler2D uPeopleDyn;
 uniform highp sampler2D uPeoplePal;
-${shade ? SHADE_VARYINGS : ''}
+${shade ? `${SHADE_VARYINGS}\n${EDGE_VARYINGS}` : ''}
 ${depth ? (near ? 'flat varying float vShow;' : '') : 'varying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (near ? '\nflat varying float vNear;' : '')}
 ${POSE_GLSL}
-${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
+${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}${shade ? EDGE_GLSL : ''}`);
   // dyn = (fáze, amplituda, předchozí × STATE_STRIDE + aktuální stav + HOLD_FLAG × (drží + 3 × LINK), prolnutí + 2 × světlo kabiny v CABIN_STEPS dílech + 2 × (CABIN_STEPS + 1) × (rozplynutí v NEAR_STEPS dílech + (NEAR_STEPS + 1) × díly, které chybí i stínu))
   // texel `n` palety postavy; čtvrtý drží tašku, pokrývku hlavy a vzor (carried.ts)
   const paint = (n: string) => `texelFetch(uPeoplePal, ivec2((pid * ${PAINT_TEXELS} + ${n}) % ${DYN_W * PAINT_TEXELS}, pid / ${DYN_W}), 0)`;
@@ -206,20 +207,20 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}`);
       tone = ${paint('0')}.x;
       vCloth = position.y / tall; vBib = vec3(position.x / tall, 9.0, position.z / tall);
     }
-    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - RIG.z);
+    vPeopleColor = peopleUnpack(tone < 0.0 ? -tone - 1.0 : tone) * (1.0 - ${shade ? 'max(RIG.z, 0.0)' : 'RIG.z'});
     // zlomek dílu: dlaně (\`HANDS\`) mají v mrazu barvu rukavic ze čtvrtého texelu (\`extraTexel\`), ústa tón rtů z kůže
     if (fract(RIG.y) > 0.1) {
       if (part == ${PART.SKIN}) { vec4 ext = ${paint('3')}; if (ext.z > 0.5 && glovesDrawn(int(ext.w + 0.5))) vPeopleColor = peopleUnpack(ext.z) * (1.0 - RIG.z); }
       else { float skin = ${paint('0')}.x; vPeopleColor = peopleUnpack(skin < 0.0 ? -skin - 1.0 : skin) * vec3(${LIP_TINT.join(', ')}); }
-    } }`)
+    }${shade ? edgeVertex(paint('0'), paint('3')) : ''} }`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = peopleP;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (shade ? `\n${SHADE_VARYINGS}` : '') + CLOTH_GLSL + SWIM_GLSL)
+    .replace('#include <common>', '#include <common>\nvarying vec3 vPeopleColor;\nvarying vec3 vBib;\nvarying float vCloth;\nflat varying vec4 vMark;\nflat varying float vCabin;' + (shade ? `\n${SHADE_VARYINGS}\n${EDGE_VARYINGS}` : '') + CLOTH_GLSL + SWIM_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + CABIN_GLSL('vCabin', 'step(0.001, vCabin)'))
     .replace('#include <color_fragment>', `#include <color_fragment>
   float clothPx = fwidth(vCloth), sidePx = fwidth(vBib.x); // derivace nesmí být pod podmínkou
   vec3 peopleTone = vMark.w > 0.5 ? mix(vPeopleColor, vMark.rgb, vMark.w > ${CLOTH.FITTED - 0.5} ? swimMark(vMark.w, abs(vBib.x), vCloth, vBib.z, max(0.0005, sidePx * 0.5), max(0.0005, clothPx * 0.5)) : clothMark(vMark.w, vCloth, clothPx)) : vPeopleColor;
-  diffuseColor.rgb *= max(abs(vBib.x), abs(vBib.y)) < 1.0 && vBib.z > 0.0 ? vec3(0.8) : peopleTone;${shade ? SHADE_FRAGMENT : ''}`);
+${shade ? EDGE_FRAGMENT : ''}  diffuseColor.rgb *= max(abs(vBib.x), abs(vBib.y)) < 1.0 && vBib.z > 0.0 ? vec3(0.8) : peopleTone;${shade ? SHADE_FRAGMENT : ''}`);
   if (near) sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nflat varying float vNear;')
     .replace('#include <clipping_planes_fragment>', thin('vNear'));

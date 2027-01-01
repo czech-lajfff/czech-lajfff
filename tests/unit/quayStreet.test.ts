@@ -4,7 +4,8 @@ import { Scene } from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { Embankments, fitQuays } from '../../src/world/embankment';
-import { linesNear, streetBack, streetEdge, streetLines } from '../../src/world/quayStreet';
+import { linesNear, rasinSidewalk, streetBack, streetEdge, streetLines } from '../../src/world/quayStreet';
+import { quayProfile, RASIN_WIDTH } from '../../src/world/promenades';
 import { sampleHeight } from '../../src/world/heightfield';
 import { RiverMask } from '../../src/world/river';
 import { readRiver } from '../../tools/lib/river-files.mjs';
@@ -54,7 +55,7 @@ describe('koruna a vozovky ve skutečných datech', () => {
     .map(([x, z]) => ({ key: `${x},${z}`, data: decodeTile(readFileSync('public/data/world/' + tileFile(x, z))) }));
   for (const t of tiles) for (const load of stream.onTileLoaded) load(t);
   while (quay.refresh());
-  /** nad klenbami u Palackého náměstí je líc výš než ulice a koruna se k ní svažuje na plnou šířku */
+  /** Tady leží zaměřený říční chodník u Palackého náměstí. */
   const vaulted = (x: number, z: number) => x > -560 && x < -480 && z > 1612 && z < 1772;
   const under = (name: RegExp) => {
     let m = 0, axis = 0;
@@ -70,14 +71,20 @@ describe('koruna a vozovky ve skutečných datech', () => {
     expect(axis).toBeGreaterThan(200);
     expect(m).toBe(0);
   });
-  it('nad klenbami koruna nekončí u vozovky jako zeď', () => {
-    let steep = 0, points = 0;
-    for (const s of [...quays.tiles.values()].flat()) if (vaulted(s.a.x, s.a.z) && s.a.z > 1640 && s.a.z < 1740) {
-      const at = (d: number) => col.crownAt(s.a.x + s.a.nx * d, s.a.z + s.a.nz * d, Infinity) ?? -Infinity;
-      points++; steep = Math.max(steep, at(13) - at(16));
+  it('horní chodník nad klenbami má příčný spád do 3 % a končí u obrubníku', () => {
+    let points = 0;
+    for (const { a, width } of [...quays.tiles.values()].flat()) if (width === RASIN_WIDTH && vaulted(a.x, a.z) && a.z > 1640 && a.z < 1740) {
+      const { front } = quayProfile(a, width), surveyed = rasinSidewalk(a)!;
+      const at = (d: number) => col.crownAt(a.x + a.nx * d, a.z + a.nz * d, Infinity);
+      const inner = surveyed.kerb - .25, outer = front + .3;
+      expect(inner - outer).toBeGreaterThan(1.1);
+      expect(at(outer)).toBeCloseTo(surveyed.height + .08, 1);
+      expect(at(inner)).toBeCloseTo(surveyed.height + .08, 1);
+      expect(Math.abs(at(outer)! - at(inner)!) / (inner - outer)).toBeLessThan(.03);
+      expect(at(surveyed.kerb + .25)).toBeUndefined();
+      points++;
     }
     expect(points).toBeGreaterThan(5);
-    expect(steep).toBeLessThan(1.5);
   });
   it('lampy stojí na koruně', () => {
     const all = [...lamps.values()].flat();

@@ -2,9 +2,9 @@ import { expect, it } from 'vitest';
 import { marathonDate, marathonEventOn, marathonRoadClosed } from '../../src/attractions/calendar';
 import { MARATHON_OFFICIAL_KM, marathonPaceMinPerKm, marathonRunnerKmAt, marathonRunnerMinute, marathonRunnerPercentileAt } from '../../src/attractions/marathonLogic';
 
-it('známý ročník maratonu má přesné datum, budoucí termíny jsou označené jako odhad', () => {
+it('známé ročníky maratonu mají přesné datum, budoucí termíny jsou označené jako odhad', () => {
   expect(marathonDate(2026)).toEqual({ day: { y: 2026, m: 5, d: 3 }, estimated: false });
-  expect(marathonDate(2027)).toEqual({ day: { y: 2027, m: 5, d: 2 }, estimated: true });
+  expect(marathonDate(2027)).toEqual({ day: { y: 2027, m: 5, d: 2 }, estimated: false });
   expect(marathonDate(2028)).toEqual({ day: { y: 2028, m: 5, d: 7 }, estimated: true });
 });
 

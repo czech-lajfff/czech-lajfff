@@ -216,7 +216,9 @@ function checkHradcanyFront(build: () => GeoArrays, id: number): GeoArrays {
     const g = build();
     expect(front).toHaveBeenCalledTimes(1);
     expect(end - start).toBeGreaterThan(0);
-    expect(end - start).toBeLessThanOrEqual(3 * 2000);
+    // Toskánský palác má schválených +350 proti původnímu líci o 1 750 trojúhelnících.
+    const limit = id === tuscan.TUSCAN ? 1750 + 350 : 2000;
+    expect(end - start).toBeLessThanOrEqual(3 * limit);
     return { ...g, index: g.index.filter((_, i) => i < start || i >= end) };
   } finally {
     front.mockRestore();
@@ -419,7 +421,8 @@ function checkWalls(rec: BuildingRec, base: number, roof: IprRoof, far: boolean,
   // Úlomky téže roviny se zblízka kreslí spojené (iprRoofFaces.ts), krytiny je proto méně než ploch modelu.
   // Domy z EXACT_ROOFS se nespojují ani ve hře.
   const near = EXACT_ROOFS.has(rec.id) ? roof.near.length
-    : joinRoofFaces(roof.near, (t) => !!roof.wing?.has(t)).reduce((n, face) => n + face.tris.length, 0);
+    : joinRoofFaces(roof.near, t => !!roof.wing?.has(t) || rec.id === tuscan.TUSCAN && tuscan.tuscanPavilionRoof(t))
+      .reduce((n, face) => n + face.tris.length, 0);
   const end = g.index.length - 3 * (far ? roof.far.length : near + roof.details.length);
   const pointKey = (x: number, z: number) => `${f(x)},${f(z)}`;
   const edgeKey = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;

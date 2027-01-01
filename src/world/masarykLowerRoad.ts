@@ -19,17 +19,30 @@ export function masarykLowerRoad(x: number, z: number, outer: number, inner: num
 
 /** Osy z OSM, jejichž pásy by se kreslily po terénu nad sníženou dlažbou. */
 export const COVERED: ReadonlySet<number> = new Set([138244926, 138244927, 168680240, 1198231609]);
+export const RASIN_LOWER_START = 1495, RASIN_LOWER_END = 1985;
+/** Krátká slepá obslužná větev leží celá na dlažbě před kobkami. */
+export const RASIN_PROMENADE_ACCESS = 1019534490;
+const rasinCovered = new Set([
+  138244928, 1133112136, 938201517, 138244923,
+  168680243, 168680246, 168680249, 168680250,
+  133330955, // horní chodník u zábradlí kreslí koruna zdi
+]);
+
+export function coversLowerRoad(id: number | undefined): boolean {
+  return id !== undefined && (COVERED.has(id) || rasinCovered.has(id));
+}
 
 /** Úseky cesty mimo sníženou dlažbu; tam, kde ji kreslí nábřeží, se pás z osy vynechá. */
 export function outsideLowerRoad(id: number | undefined, p: ArrayLike<number>): ArrayLike<number>[] {
-  if (id === undefined || !COVERED.has(id)) return [p];
+  if (id === undefined || !coversLowerRoad(id)) return [p];
+  const [from, to] = rasinCovered.has(id) ? [RASIN_LOWER_START, RASIN_LOWER_END] : [FROM, TO];
   const parts: number[][] = [];
   let part: number[] = [];
-  const covered = (z: number) => z > FROM && z < TO;
+  const covered = (z: number) => z > from && z < to;
   const close = () => { if (part.length >= 4) parts.push(part); part = []; };
   for (let i = 0; i + 3 < p.length; i += 2) {
     const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
-    const cuts = [0, ...[FROM, TO].map(z => (z - az) / (bz - az)).filter(t => t > 0 && t < 1).sort((a, b) => a - b), 1];
+    const cuts = [0, ...[from, to].map(z => (z - az) / (bz - az)).filter(t => t > 0 && t < 1).sort((a, b) => a - b), 1];
     for (let j = 1; j < cuts.length; j++) {
       const l = cuts[j - 1], r = cuts[j];
       if (covered(az + (bz - az) * (l + r) / 2)) { close(); continue; }

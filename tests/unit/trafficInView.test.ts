@@ -6,6 +6,8 @@ import { encodeRoads, decodeRoads, ROAD_CLASSES, EDGE, WAY } from '../../src/dat
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import { Traffic } from '../../src/roads/Traffic';
 import { seenByCamera } from '../../src/core/inView';
+import { CAR_DRAW_DIST } from '../../src/roads/TrafficRender';
+import { trafficTarget } from '../../src/roads/trafficLogic';
 import { GameTime } from '../../src/core/GameTime';
 import type { GameCtx } from '../../src/core/ctx';
 import type { VehicleManager } from '../../src/vehicles/Vehicles';
@@ -212,5 +214,58 @@ describe('policejní kontrola ve vozovce', () => {
     patrol.speed = 5;
     run(0.1);
     expect(list).toHaveLength(0);
+  });
+});
+
+describe('nižší limit aut (režim Auto)', () => {
+  const setup = () => { const cam = camera(100, 2, 8, 400, 0); const s = sim([], cam); s.traffic.maxCars = 32; return { ...s, cam }; };
+
+  it('přebytek stáhne postupně a mimo záběr, stojící kontrola hlídky zůstane', () => {
+    const { traffic, run } = setup();
+    run(60);
+    expect(traffic.count).toBeGreaterThan(20);
+    const held = traffic.cars[0];
+    held.park = 2; held.parkT = Infinity;
+    let was = new Set(traffic.cars.map((c) => c.id)), most = 0;
+    traffic.maxCars = 8;
+    run(40, () => {
+      const now = new Set(traffic.cars.map((c) => c.id));
+      let gone = 0;
+      for (const id of was) if (!now.has(id)) gone++;
+      most = Math.max(most, gone);
+      was = now;
+    });
+    expect(most).toBeLessThanOrEqual(4);
+    expect(traffic.count).toBeLessThanOrEqual(10);
+    expect(traffic.cars).toContain(held);
+  });
+
+  it('po zvednutí limitu přidává po jednom autě, ne skokem', () => {
+    const { traffic, run } = setup();
+    traffic.maxCars = 8;
+    run(30);
+    const before = traffic.count;
+    traffic.maxCars = 32;
+    let most = 0, last = before;
+    run(2, () => { most = Math.max(most, traffic.count - last); last = traffic.count; });
+    expect(most).toBeLessThanOrEqual(1);
+    expect(traffic.count - before).toBeLessThanOrEqual(5);
+    run(40);
+    expect(traffic.count).toBeGreaterThan(before + 8);
+  });
+
+  it('sníží-li limit jen cíl (32 → 30 v 8.00), stáhne se i tak a nic nezmizí v dosahu kreslení', () => {
+    const { traffic, run, cam } = setup();
+    run(60);
+    const before = traffic.count, goal = trafficTarget(8, 'clear', 30);
+    expect(before).toBeGreaterThan(goal);
+    let was = [...traffic.cars];
+    traffic.maxCars = 30;
+    run(40, () => {
+      const now = new Set(traffic.cars.map((c) => c.id));
+      for (const c of was) if (!now.has(c.id)) expect(seenByCamera(cam, c.x, c.y, c.z, null, CAR_DRAW_DIST)).toBe(false);
+      was = [...traffic.cars];
+    });
+    expect(traffic.count).toBeLessThanOrEqual(goal);
   });
 });

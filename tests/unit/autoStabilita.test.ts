@@ -361,3 +361,53 @@ describe('auto-stabilita (4 body z revize dávky 122)', () => {
     expect(q.taken).toEqual([7]);
   });
 });
+
+describe('dlouhé snímky (Revize Auta, c37f5e0e19)', () => {
+  const ultra = QUALITY_PRESETS.ultra;
+  const feed = (q: AutoQuality, ms: number, count: number): void => { for (let i = 0; i < count; i++) q.add(ms, 20, ultra); };
+
+  it('48 snímků po 1 250 ms v řadě ubere víc stupňů a nakonec ohlásí dno', () => {
+    const q = new AutoQuality();
+    q.reset();
+    // dva snímky řady se ignorují, tři okna se po zapnutí neměří; šestý ubere dva stupně naráz (7,5 s)
+    feed(q, 1250, 6);
+    expect(q.level).toBeGreaterThanOrEqual(2);
+    feed(q, 1250, 42);
+    expect(q.level).toBeGreaterThanOrEqual(9);
+    feed(q, 1250, 200);
+    expect(q.stuck).toBe(true);
+  });
+
+  it('ojedinělý zásek 3 s ani dva po sobě nic neuberou', () => {
+    const q = new AutoQuality();
+    q.reset();
+    for (let cycle = 0; cycle < 5; cycle++) {
+      feed(q, 16, 400);
+      feed(q, 3000, cycle % 2 ? 2 : 1);
+    }
+    expect(q.level).toBe(0);
+  });
+
+  it('po návratu na kartu neměří dlouhý snímek ani uspání', () => {
+    const q = new AutoQuality();
+    q.reset();
+    feed(q, 16, 400);
+    q.add(600_000, 20, ultra);
+    feed(q, 1250, 9);
+    expect(q.level).toBe(0);
+    q.wake();
+    feed(q, 1250, 9);
+    expect(q.level).toBe(0);
+    feed(q, 16, 1000);
+    expect(q.level).toBe(0);
+  });
+
+  it('přerušení řady (hold) a střídání 900 a 1 100 ms: řada se počítá jen souvislá', () => {
+    const q = new AutoQuality();
+    q.reset();
+    for (let i = 0; i < 20; i++) { feed(q, 1250, 2); q.hold(); }
+    expect(q.level).toBe(0);
+    for (let i = 0; i < 20; i++) { feed(q, 900, 1); feed(q, 1100, 1); }
+    expect(q.level).toBeGreaterThan(0);
+  });
+});

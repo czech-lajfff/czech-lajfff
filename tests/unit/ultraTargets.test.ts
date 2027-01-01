@@ -88,8 +88,21 @@ it('vypnutí záře vrátí všech deset cílů jednou při každém přechodu',
     pipeline.setParts(['ao']);
     expect(released).toHaveLength(0);
     pipeline.setParts(['bloom']);
+    // opar dál kreslí do prvního cíle záře, ten proto zůstává
+    expect(released).toHaveLength(9);
+    expect(released).not.toContain(bloom.renderTargetsVertical[0]);
     pipeline.setParts(['bloom', 'air']);
-    expect(released).toEqual(targets);
+    expect(released).toHaveLength(10);
+    expect(new Set(released)).toEqual(new Set(targets));
+    released.length = 0;
+    pipeline.setParts([]);
+    // opačné pořadí: se zapnutou září vypnutý opar nic neuvolní
+    pipeline.setParts(['air']);
+    expect(released).toHaveLength(0);
+    pipeline.setParts(['air', 'bloom']);
+    expect(released).toHaveLength(10);
+    released.length = 0;
+    pipeline.setParts([]);
     released.length = 0;
   }
   shared = 0;

@@ -34,6 +34,8 @@ export interface PhoneApp {
   open(): [string, string] | void;
   act?(a: string, v?: string, context?: { root: HTMLElement; live: boolean }): [string, string] | void;
   refresh?(): [string, string] | void;
+  /** Aktuální obrazovka potřebuje nové údaje při změně hodin telefonu. */
+  refreshOnClock?(): boolean;
   /** Called when the phone or app is closed, including returning to the home screen. */
   close?(): void;
 }
@@ -197,6 +199,9 @@ export class Phone {
   private shown = '';
   /** Hodiny a datum telefonu; volá se jen při změně minuty nebo data, po `HUD.setClock`. */
   setTime(time: string): void {
+    const view = this.view;
+    if ((this.open || this.suspended) && 'app' in view
+      && this.extraApps.find((app) => app.id === view.app)?.refreshOnClock?.()) this.refreshApp(view.app);
     if (!this.open) return;
     this.homeDom = '';
     for (const el of this.el.querySelectorAll('.phone-time, .phone-clock')) el.textContent = time;

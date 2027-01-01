@@ -5,6 +5,7 @@
 // bridge-walk-known.json obsahuje [OSM ID, směr, začátek v metrech, konec v metrech, události] z 7fc1dc4607.
 // 31. 12. 2026 vyřazeno 29 opravených směrů a jedna opravená událost z dalšího.
 // Dále vyřazeno 21 směrů a dvě události z dalších dvou (start na mostovce, DECK_STARTS), s čistou postavou přibyl skok u 904269254.
+// Deset směrů začíná schválně na zemi (GROUND_STARTS), jinak by padaly jen kvůli začátku zkoušky na desce.
 import { readFileSync } from 'node:fs';
 import { Polyline } from '../../src/core/util';
 import { decodeBase, decodeTerrain, decodeTile, tileKey } from '../../src/data/worldCodec.mjs';
@@ -25,7 +26,7 @@ import { isRingTube } from '../../src/roads/ringPortals';
 import { palackehoPedestrianPaths } from '../../src/world/palackehoWalks';
 import { charlesPedestrianPaths } from '../../src/world/charlesTerracePaths';
 import { compareEvents, type KnownWalk } from '../lib/bridgeWalkEvents';
-import { walker, walk, deckStartProblems, type WalkPath } from '../lib/bridgeWalk';
+import { walker, walk, deckStartProblems, groundStartProblems, type WalkPath } from '../lib/bridgeWalk';
 import { reachable } from '../lib/reachable';
 
 import { Scene } from 'three';
@@ -147,8 +148,9 @@ for (const [tx, tz] of manifest.list) {
   }
 }
 console.log('Směrů', paths.length * 2);
-const stale = deckStartProblems(paths, (x, z) => collision.bridges.deckAt(x, z));
-if (stale.length) throw Error('Starty na mostovce neodpovídají trasám: ' + stale.join(', '));
+const stale = [...deckStartProblems(paths, (x, z) => collision.bridges.deckAt(x, z)),
+  ...groundStartProblems(paths, (x, z) => terrain.heightAt(x, z))];
+if (stale.length) throw Error('Ověřené starty neodpovídají trasám: ' + stale.join(', '));
 for (const [tx, tz] of manifest.list) {
   const key = tileKey(tx, tz);
   if (!tiles.has(key)) continue;

@@ -1,9 +1,14 @@
 import { QUAY_STEPS } from '../data/quaySteps';
+import type { BankPiece } from './bankWall';
+import { fitLetnaTile } from './letnaPortal';
+import { fitRingTile } from './ringPortals';
+import { fitCharlesTerracePaths } from '../world/charlesTerracePaths';
+import { inRailYard } from './railYards';
 import { barrandovGround } from './barrandovGround';
 import { trojaGround, trojaBridgeStop } from './trojaGround';
 import { prubeznaSurface, stationWalks } from '../world/prubezna';
 import { fitUnderpassLinks } from './underpassLinks';
-import { fitNarrowGraph } from './narrowStreets';
+import { fitNarrowGraph, fitNarrowTile } from './narrowStreets';
 import { underpassLink } from '../world/shortUnderpasses';
 import { tunnelSurface } from '../world/vysehradStreet';
 import { bankHeight } from '../world/vysehradBank';
@@ -40,6 +45,12 @@ function pavedAreas(t: TileData): ((x: number, z: number) => boolean) | undefine
   });
   if (!rings.length) return undefined;
   return (x, z) => rings.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && pointInRing(x, z, r.p));
+}
+
+function lawnAreas(t: TileData): ((x: number, z: number) => boolean) | undefined {
+  const lawns = t.areas.filter((a) => a.k === 'grass');
+  if (!lawns.length) return undefined;
+  return (x, z) => lawns.some((a) => pointInRing(x, z, a.p) && !a.holes?.some((h) => pointInRing(x, z, h)));
 }
 
 const paintById = new Map<number, LaneProfile>();
@@ -84,6 +95,13 @@ function insideKerb<T extends { id: number; p: ArrayLike<number> }>(r: T): T {
   }
   return { ...r, p };
 }
+
+/** úpravy cest dlaždice po načtení, které mění jejich průběh (worker světa a generátor výšek ulic je sdílejí) */
+export function fitTileRoads(t: TileData): void {
+  fitLetnaTile(t); fitNarrowTile(t); fitRingTile(t); fitCharlesTerracePaths(t);
+}
+/** která kolej sousední dlaždice se k silnicím dlaždice přidává */
+export const isEdgeRail = (r: RailRec): boolean => r.t === 'tram' || (r.t === 'rail' && inRailYard(r.p[0], r.p[1]));
 
 export class RoadIndex {
   private wayById = new Map<number, number>();
@@ -212,7 +230,7 @@ export class RoadIndex {
   }
 
   /** geometrie silnic dlaždice (4 kvadranty) */
-  build(t: TileData, terrain: TerrainData, cech?: (x: number, z: number) => number | null, edgeRails?: readonly RailRec[]): (RoadGeo | null)[] {
+  build(t: TileData, terrain: TerrainData, cech?: (x: number, z: number) => number | null, edgeRails?: readonly RailRec[], aprons?: BankPiece[]): (RoadGeo | null)[] {
     const d = this.d;
     const rect = { minX: t.tx * T, minZ: t.tz * T, maxX: (t.tx + 1) * T, maxZ: (t.tz + 1) * T };
     const nodes: number[] = [];
@@ -262,7 +280,7 @@ export class RoadIndex {
     const banks: number[] = [];
     const station = t.tx === 11 && t.tz === 5;
     const geo = buildRoadTile({
-      banks,
+      banks, aprons,
       rect, roads: t.roads.some(r => underpassLink(r.id))
         ? t.roads.map(r => underpassLink(r.id) ? { ...r, tunnel: undefined } : r)
         : t.tx === -3 && t.tz === 10 ? t.roads.map(r => r.id === 866324379 ? { ...r, tunnel: undefined } : r.id === 1327951157 ? { ...r, bridge: undefined } : r)
@@ -284,7 +302,7 @@ export class RoadIndex {
       grid: terrain,
       tramStops,
       platformStops: this.stopZones?.around(rect.minX, rect.minZ, rect.maxX, rect.maxZ, 60),
-      paved: pavedAreas(t), grassTrack: grassTrackMask(t.areas),
+      paved: pavedAreas(t), grassTrack: grassTrackMask(t.areas), lawn: lawnAreas(t),
     });
     openWedge(geo, rect, banks);
     const first = geo.find((g) => g), footing = first && footingMap(geo, terrain, rect.minX, rect.minZ), raised = first && raisedFaces(geo, terrain);

@@ -21,12 +21,14 @@ export class EventClosure {
   /** místa linky na trati: [metr linky, kilometry trati…] */
   private hits = new Map<Polyline, number[][]>();
   private cache = new Map<Polyline, number[]>();
+  /** roste při každé změně zavřených úseků, pro mezipaměti odvozené z `ranges` */
+  revision = 0;
 
   get active(): boolean { return this.course !== null; }
 
   set(course: Course | null): void {
     if (course?.points !== this.course?.points) { this.hits.clear(); this.cells.clear(); if (course) this.index(course); }
-    if (course?.key !== this.course?.key || course?.points !== this.course?.points) this.cache.clear();
+    if (course?.key !== this.course?.key || course?.points !== this.course?.points) { this.cache.clear(); this.revision++; }
     this.course = course;
   }
 
@@ -58,6 +60,7 @@ export class EventClosure {
     }
     this.hits.set(track, out);
     this.cache.delete(track);
+    this.revision++;
     return true;
   }
 

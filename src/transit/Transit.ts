@@ -1,4 +1,4 @@
-import { nightConnections, stopDepartureWait, StopDepartures } from '../ui/stopDepartures';
+import { LinkedNight, nightConnections, stopDepartureWait, StopDepartures, stopStatus } from '../ui/stopDepartures';
 import { across, inPrubezna } from '../world/prubezna';
 import type { DryRoom } from '../city/dryRoom';
 import { wakeBob } from '../city/wind';
@@ -12,14 +12,14 @@ import type { SignalJunctionTarget } from '../roads/Traffic';
 import { policeVehicleMayProceed, type PoliceTrafficControl } from '../roads/trafficLogic';
 import type { RailStation, TransitRoute, TransitVariant } from '../data/types';
 import { Polyline, angleDiff, clamp, formatKc, mulberry32 } from '../core/util';
-import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, nightBusActive, routeStatus, stopCall, variantActive, waitFor } from './schedule';
+import { NIGHT_HUB, firstCall, fmtTime, isChristmasEveNight, isNightRoute, lineRunning, routeStatus, waitFor } from './schedule';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ColorBatch } from '../world/colorBatch';
 import type { RideCabin } from './CabinPeople';
 import { dryCars, RIDE_SEAT, RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from './rideCabin';
 import { DRY_BAYS, applyCabinLight, BUS_COLORS, cabinLight, busGeometry, articulatedBus, articulatedRoadGeometry, busColorFor, ferryGeometry, FUNICULAR, funicularBay, funicularChassisGeometry, funicularDoorGeometry, funicularGeometry, funicularWindowGeometry, historicTramGeometry, HISTORIC_TRAM, orientedBox, trainCarGeometry, tramGeometry, tramForTrip, trolleybusGeometry, vcMat, TRAIN_CAR, TRAIN_GAP, TRAIN_CARS, TRAM_TYPES, SIGN_POS, type Lod, type TramKind, type TramType } from './models';
 import type { BeamSource } from '../vehicles/beams';
-import { bodyLamps, lampBeam, type LampSpots } from './transitLamps';
+import { bodyLamps, heldCone, lampBeam, type LampSpots } from './transitLamps';
 import type { LampStyle } from '../city/lampLayout';
 import { ultraMode } from '../render/ultraMode';
 import type { UltraTransit } from './UltraTransit';
@@ -259,6 +259,7 @@ export function trackGeometry(b: { pos: number[]; nor: number[]; col: number[] }
 
 export class Transit {
   private readonly departures = new StopDepartures();
+  private readonly linkedNight = new LinkedNight();
   readonly group = new THREE.Group();
   readonly overhead: TramOverhead;
   readonly cruises: Cruises;
@@ -1226,6 +1227,8 @@ export class Transit {
   /** kalendářní den hry */
   get date(): Date { return this.ctx.time.date; }
 
+  private readonly cones = heldCone();
+
   /** jezdí linka teď? (sezóna, provozní doba, span jízdního řádu; přepočet 2× za sekundu) */
   lineActive(line: Line): boolean {
     if (!this.enabled) return false;
@@ -1236,15 +1239,7 @@ export class Transit {
     if (on === undefined) {
       const r = line.route;
       if (r.mode === 'funicular') on = funicularService(this.date, this.ctx.time.seconds).running;
-      else if (r.season || r.hours) on = routeStatus(r, this.date, this.ctx.time.seconds).running;
-      else if (r.mode === 'tram' && isNightRoute(r) && isChristmasEveNight(this.date, this.ctx.time.seconds)) on = true;
-      else {
-        const a = r.mode === 'bus' && isNightRoute(r)
-          ? nightBusActive(line.variant, this.date, this.ctx.time.seconds)
-          : variantActive(line.variant, this.ctx.time.seconds);
-        // stará data bez spanu: provoz 5:00–1:00
-        on = a ?? (this.ctx.time.hour >= 5 || this.ctx.time.hour < 1);
-      }
+      else on = lineRunning(r, line.variant, this.date, this.ctx.time.seconds, this.ctx.time.hour);
       this.lineOn.set(line, on);
     }
     return on;
@@ -1847,6 +1842,7 @@ export class Transit {
       }
       const b = lampBeam(spot, as, fine?.matrix ?? m, road?.artic ? road.sections[1].y : node.position.y, slope(node.position.x, node.position.y, node.position.z, node.rotation.y), brake);
       b.wide = car.kind === 'bus' || car.kind === 'trolleybus';
+      if (car.kind === 'tram' && end === 'head') b.cone = () => this.cones(car, b, (x, z) => this.ctx.collision.groundAt(x, z, node.position.y + 3).y);
       add(b);
     }
   }
@@ -1987,16 +1983,6 @@ export class Transit {
     return best;
   }
 
-  /** Noční tabule, na kterou lze přejít z běžných odjezdů téhož označníku. */
-  private linkedNightBoard(st: (typeof this.stops)[number] | null, sec: number): string | null {
-    if (!st || (sec < 23 * 3600 && sec >= 5 * 3600) || isChristmasEveNight(this.date, sec)) return null;
-    if (!this.nightStops.some(n => n.name === st.name)) return null;
-    return st.calls.some(({ line, i }) =>
-      !isNightRoute(line.route) && i < line.variant.stops.length - 1 &&
-      this.lineActive(line) && stopCall(line.route, line.variant, i, this.date, sec).running &&
-      !stopShut({ line, i }, this.closure)) ? st.name : null;
-  }
-
   /** informace na zastávkách: přístaviště přívozu, odjezdová tabule nádraží, noční tramvaje */
   private offerInfo(): void {
     const p = this.ctx.player.pos;
@@ -2027,7 +2013,7 @@ export class Transit {
     const departures = at ? this.departures.read(at, this, sec) : '';
     const christmasNight = isChristmasEveNight(this.date, sec);
     const nightHours = sec >= 23 * 3600 || sec < 5 * 3600;
-    const linkedNight = this.linkedNightBoard(at, sec);
+    const linkedNight = this.linkedNight.read(at, this, sec, this.nightStops);
     if (nightHours || christmasNight) for (const n of this.nightStops) {
       if (n.name === linkedNight || beyond(n, p, 20)) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
@@ -2048,8 +2034,7 @@ export class Transit {
   /** odjezdy ze zastávky: kdy přijede nejbližší vůz, jak často linka jezdí a do kdy; po posledním spoji čas prvního */
   stopBoard(st: (typeof this.stops)[number]): void {
     const sec = this.ctx.time.seconds, calls = st.calls.filter(({ line, i }) => i < line.variant.stops.length - 1)
-      .map(({ line, i }) => ({ line, i, call: stopCall(line.route, line.variant, i, this.date, sec) }));
-    for (const c of calls) if (!this.lineActive(c.line)) c.call.running = false;
+      .map(({ line, i }) => ({ line, i, call: stopStatus(line, i, this, sec).call }));
     const dirs = stopDirection(calls);
     // zastávka za začátkem uzavírky: vozy končí před ní
     const shut = (c: (typeof calls)[number]) => c.call.running && stopShut(c, this.closure);
@@ -2067,7 +2052,7 @@ export class Transit {
       : !first ? t('transit.noDepartures') : t(first.tomorrow ? 'transit.stopDone' : 'transit.stopNotYet', { time: fmtTime(first.time) });
     const k = this.historicLine.stopS.findIndex((s) => { const [x, z] = this.historicLine.track.sample(s); return Math.hypot(x - st.x, z - st.z) < 12; });
     const opts = k < 0 ? [] : [{ label: t('transit.historic41.timetablePrompt', { stop: st.name }), action: () => this.openHistoricTimetable(k) }];
-    const linkedNight = this.linkedNightBoard(st, sec);
+    const linkedNight = this.linkedNight.read(st, this, sec, this.nightStops);
     if (linkedNight !== null) {
       opts.push({ label: t('transit.nightBoard', { stop: linkedNight }), action: () => this.nightBoard(linkedNight) });
     }

@@ -180,6 +180,10 @@ export interface Ped extends Attention {
   id: number;
   /** kde a jaká byla naposledy změřená výška pod nohama (`groundHolds`) */
   gx?: number; gy?: number; gz?: number;
+  /** kde chodec ztratil zem svého patra (`sameFloor`) */
+  lost?: { x: number; z: number };
+  /** výsledek `groundY` při posledním měření za chůze (`sameFloor`) */
+  seen?: number;
   /** naposledy spočítaná stopa na široké cestě (`walkingLat`) a pro co platí */
   latKept?: { path: PedPath; s: number; dir: number; closures: number; lat: number };
   /** stojí v jeho stopě vedle chodníku koruna zídky nebo svah a pro co to platí (`raisedLane`) */
@@ -365,6 +369,12 @@ const DECK_WALK = 856871032;
 const onDeckWalk = (id: number | undefined, x: number): boolean => id === DECK_WALK && x > 300 && x < 362;
 const inwardOnDeck = (pts: ArrayLike<number>): number[] => Array.from(pts, (v, i) => i % 2 && pts[i - 1] > 300 && pts[i - 1] < 360 ? v - 1 : v);
 const REJOIN_SPEED = 2.4;
+/** největší změna výšky, kterou při chůzi zvládne krok, nad rámec svahu 1 : 1 (m); jinak jde o jiné patro */
+const FLOOR_STEP = 0.7;
+/** po kolika metrech bez země svého patra chodec přijme jinou (m); ostrůvky terénu u zdí mají do 4 m */
+const FLOOR_KEEP = 6;
+/** dál od minulého měření jde o přesazení, ne o chůzi (m) */
+const FLOOR_JOIN = 2;
 const stands = (p: Ped): boolean => !p.xing && !p.fall && Math.hypot(p.vx, p.vz) < 0.05;
 
 /** pravděpodobnost, že chodec u přechodu na své trase přejde */
@@ -855,8 +865,31 @@ export class Pedestrians {
   private footY(ped: Ped, x: number, z: number): void {
     const { path } = ped;
     if (mustMeasure(ped, x, z, this.groundFrame, path.bridge, path.src.road?.t === 'steps', groundNear(x, z, this.ctx.camera.position), this.coarseGround)) {
-      ped.y = ped.gy = this.groundY(path, x, z); ped.gx = x; ped.gz = z;
+      // navazuje na minulé měření (chodec mezitím nebyl přesazen ani mu výšku nepřepsal nikdo jiný)
+      const moved = ped.y === ped.gy ? Math.hypot(x - ped.gx!, z - ped.gz!) : Infinity;
+      ped.y = ped.gy = moved < FLOOR_JOIN ? this.sameFloor(ped, x, z, moved) : this.groundY(path, x, z); ped.gx = x; ped.gz = z;
     }
+  }
+
+  /**
+   * Výška pod jdoucím chodcem. `groundY` volí patro jen podle místa; u schodů, ramp a nábřežních zdí tak vychází střídavě o patro
+   * jinde. Chodec zůstává na patře, na kterém jde, a jiné přijme, až když se k tomu svému `FLOOR_KEEP` metrů nedá dostat.
+   * `moved` je vzdálenost od minulého měření: na svahu o ni smí být změna větší. Kdo stojí a zem pod ním se změnila (načetla se
+   * dlaždice), tu novou přijme hned.
+   */
+  private sameFloor(ped: Ped, x: number, z: number, moved: number): number {
+    const y = this.groundY(ped.path, x, z), step = FLOOR_STEP + moved;
+    // stojí a na témže místě je jiná zem než při minulém měření (načetla se dlaždice nebo deska mostu)
+    const changed = moved < 1e-3 && y !== ped.seen;
+    ped.seen = y;
+    // trasa po mostě patro nevolí, `groundY` tam vrací nejvyšší povrch: deska, která se načte nebo uvolní, platí hned
+    if (ped.path.bridge || changed || Math.abs(y - ped.y) <= step) { ped.lost = undefined; return y; }
+    const own = this.ctx.collision.feetAt(x, z, ped.y + 0.5);
+    if (Math.abs(own - ped.y) <= step) { ped.lost = undefined; return own; }
+    const from = ped.lost ??= { x, z };
+    if ((x - from.x) ** 2 + (z - from.z) ** 2 < FLOOR_KEEP ** 2) return ped.y;
+    ped.lost = undefined;
+    return y;
   }
 
   private keptLat(ped: Ped, at: { x: number; z: number }, nx: number, nz: number): number {

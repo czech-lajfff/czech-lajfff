@@ -11,7 +11,8 @@ type Kind = typeof species[number];
 export type WaterfowlKind = Kind;
 export interface WaterfowlPhotoTarget { id: Kind; x: number; y: number; z: number }
 type Point = { x: number; z: number };
-type Site = Point & { population: number[]; perchY?: number; fx: number; fz: number };
+/** `gulls` = právě zobrazený (neceločíselný) počet letících racků; bez hodnoty se nastaví rovnou na cíl */
+type Site = Point & { population: number[]; perchY?: number; fx: number; fz: number; gulls?: number };
 type Part = readonly [number, number, number, number, number, number, string, number?];
 // Díly jedné společné geometrie: střed, poloměry, peří, sklon kolem x.
 const models: Record<Kind, Part[]> = {
@@ -39,6 +40,16 @@ export function avoidHull(p: Point, boat: Point, fx: number, fz: number) {
 /** délka jezu přes všechny jeho díly (m) */
 export const weirLength = (cuts: readonly { name: string; kind: string; p: readonly number[] }[], name: string): number =>
   cuts.reduce((sum, { name: n, kind, p }) => n === name && kind === 'weir' ? sum + Math.hypot(p[p.length - 2] - p[0], p[p.length - 1] - p[1]) : sum, 0);
+
+/** blíž než tolik metrů od kamery se letící racek nekreslí (hranatý model by zakryl pohled), do druhé meze doroste */
+const GULL_NEAR = 8, GULL_FULL = 12;
+/** o kolik racků za sekundu se nejvýš mění zobrazený počet */
+const GULL_RATE = .5;
+/** velikost letícího racka 0–1: u kamery a při změně počtu (`flock` = plynulý počet v letu) mizí zmenšením, ne skokem */
+export function gullSize(i: number, flock: number, dist2: number): number {
+  const near = dist2 >= GULL_FULL ** 2 ? 1 : dist2 <= GULL_NEAR ** 2 ? 0 : (Math.sqrt(dist2) - GULL_NEAR) / (GULL_FULL - GULL_NEAR);
+  return Math.min(1, flock - i) * near;
+}
 
 // Pořadí kapacit: labuť, kachna, lyska, racek, kormorán.
 export class Waterfowl {
@@ -131,17 +142,30 @@ export class Waterfowl {
     this.wings.visible = false;
     for (const k of species) this.counts[k] = 0;
     mesh.visible = false;
-    if (inside) return;
+    if (inside) {
+      for (const s of this.sites) s.gulls = undefined;
+      return;
+    }
     this.age += dt; this.hullAge += dt;
     const month = ctx.time.date.getMonth();
     for (const s of this.sites) {
-      if ((s.x - camera.x) ** 2 + (s.z - camera.z) ** 2 > 180 ** 2 || Math.abs(camera.y) > 180) continue;
+      if ((s.x - camera.x) ** 2 + (s.z - camera.z) ** 2 > 180 ** 2 || Math.abs(camera.y) > 180) {
+        s.gulls = undefined;
+        continue;
+      }
       if (!this.activity || this.age > 1 || this.month !== month) {
         this.activity = activity; this.age = 0; this.month = month;
       }
       for (const [j, k] of species.entries()) {
         if ((k === 'gull' || k === 'cormorant') && month > 2 && month < 10) continue;
-        const n = Math.round(s.population[j] * this.activity[k]);
+        // racci berou čerstvý podíl: po návratu by sekundová mezipaměť nastavila zastaralý počet (plynulost drží `gulls`)
+        let flock = Math.round(s.population[j] * (k === 'gull' ? activity : this.activity)[k]);
+        if (k === 'gull') {
+          // ustálený počet je `round(kapacita × gull)` (za soumraku krát podíl v letu), každá změna cíle je plynulá
+          const target = flock * activity.gullFlight, step = GULL_RATE * dt, shown = s.gulls ?? target;
+          flock = s.gulls = shown + Math.max(-step, Math.min(step, target - shown));
+        }
+        const n = Math.ceil(flock);
         for (let i = 0; i < n; i++) {
           const phase = i * 2.4 + j * 1.7, a = t * (k === 'gull' ? .23 : .085) + phase;
           let x = s.x, z = s.z, y: number, heading = 0;
@@ -165,7 +189,8 @@ export class Waterfowl {
             y = ctx.terrain.waterLevelAt(x, z);
           }
           const dist2 = (x-camera.x)**2 + (y-camera.y)**2 + (z-camera.z)**2;
-          if (dist2 > 150**2) continue;
+          const size = k === 'gull' ? gullSize(i, flock, dist2) : 1;
+          if (dist2 > 150**2 || size <= 0) continue;
           this.counts[k]++;
           if (dist2 <= 60**2) {
             const target = this.photoTargetPool[this.photoTargetCount] ??= { id: k, x, y, z };
@@ -174,7 +199,7 @@ export class Waterfowl {
           }
           if (k === 'gull') {
             const o = this.transform;
-            o.position.set(x,y+.03,z); o.rotation.set(0,heading,0); o.scale.setScalar(1); o.updateMatrix();
+            o.position.set(x,y+.03,z); o.rotation.set(0,heading,0); o.scale.setScalar(size); o.updateMatrix();
             this.wings.setColorAt(this.wings.count,gullColor);
             this.wings.setMatrixAt(this.wings.count++,o.matrix);
             if (dist2 > 60**2) continue; // vzdálená silueta má pouze dva trojúhelníky
@@ -182,8 +207,8 @@ export class Waterfowl {
           const sn = Math.sin(heading), cs = Math.cos(heading);
           for (const [px, py, pz, rx, ry, rz, color, tilt = 0] of models[k]) {
             const o = this.transform, slot = mesh.count++;
-            o.position.set(x + px * cs + pz * sn, y + py, z - px * sn + pz * cs);
-            o.rotation.set(tilt, heading, 0, 'YXZ'); o.scale.set(rx, ry, rz); o.updateMatrix();
+            o.position.set(x + (px * cs + pz * sn) * size, y + py * size, z + (pz * cs - px * sn) * size);
+            o.rotation.set(tilt, heading, 0, 'YXZ'); o.scale.set(rx * size, ry * size, rz * size); o.updateMatrix();
             mesh.setMatrixAt(slot, o.matrix); mesh.setColorAt(slot, this.palette.get(color)!);
             this.motion.setX(slot, phase);
           }

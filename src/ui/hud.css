@@ -544,7 +544,7 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
 @media (max-width: 600px) and (min-height: 501px) {
   body.touch #hud-speedometer { bottom: 186px; }
   /* vlevo nad páčkou a nejvýš do x = 112: jinak by hláška sahala na botu postavy */
-  body.touch #stream-status { inset: auto auto 186px 12px; width: fit-content; max-width: min(100px, calc(50vw - 80px)); margin: 0; transform: none; box-sizing: border-box; }
+  body.touch #stream-status { inset: auto auto 186px 12px; width: fit-content; max-width: min(100px, calc(50vw - 60px)); margin: 0; padding-inline: 7px; transform: none; box-sizing: border-box; overflow-wrap: anywhere; }
 }
 @media (max-height: 500px) { body.touch #stream-status { bottom: 12px; max-width: 34vw; box-sizing: border-box; font-size: min(1rem, 16px); } }
 /* na nejužším telefonu vlevo nad páčkou; uprostřed by sahal na údaje s přírůstkem peněz */
@@ -814,6 +814,8 @@ body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto au
 }
 
 @media (max-width: 340px) and (min-height: 501px) {
+  body.touch #hud:not(.hidden):has(> #hud-notify > [data-source="stream-trouble"]) ~ #stream-status { display: none; }
+
   @container herni-plocha (width < 14rem) {
     /* Pod minimapou má dlouhý název zastávky celou šířku, nad páčkou zůstane volno. */
     body.touch #hud:has(> #nav-panel .nav-line):not(:has(#first-start:not([hidden]))) {

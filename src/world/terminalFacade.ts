@@ -14,8 +14,11 @@ export const roofDatum = (id: number, base: number, max: number): number => (id 
 export const HALL_DOMES = new Set([839316634, 839316635, 839316636, 839316637]);
 /** výška podlahy haly (m), od které kopule začínají těsně pod úrovní střechy haly (24,77 m) */
 const HALL_FLOOR = 18.1;
+/** nárožní dům u Rašínova nábřeží a Palackého náměstí: ulice podle DMR je u něj výš než nejnižší terén pod obrysem (7,45 m),
+ * chodník u obou volných průčelí leží ve 7,57–7,87 m, DMR 5G u paty v 7,50–7,81 m */
+const RASIN_CORNER = 142323344, RASIN_FLOOR = 7.65;
 /** výška paty budovy: nejnižší terén pod obrysem, u kopulí podlaha haly */
-export const footDatum = (id: number, base: number): number => (HALL_DOMES.has(id) ? HALL_FLOOR : base);
+export const footDatum = (id: number, base: number): number => (HALL_DOMES.has(id) ? HALL_FLOOR : id === RASIN_CORNER ? RASIN_FLOOR : base);
 /**
  * Sklo v ocelové mříži na bubnu i kopuli (OSM `material=glass`, mříž je vidět na fotografii od Wilsonovy). Svislá žebra dělí obvod
  * na dvanáct dílů a na kopuli se sbíhají k vrcholu, vodorovné pruty jdou po oblouku. Autorský detail mříže model nenapodobuje.

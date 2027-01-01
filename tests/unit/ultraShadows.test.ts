@@ -34,6 +34,37 @@ it('odpojení uvolní jen dvě přídavné mapy a po návratu je obnoví i při 
   sun.dispose();
 });
 
+it('stíny schované Autem uvolní kaskády, nezaloží je znovu a po odkrytí se obnoví', () => {
+  const sun = new THREE.DirectionalLight(), camera = new THREE.PerspectiveCamera();
+  sun.castShadow = true;
+  sun.shadow.autoUpdate = false;
+  const sky = { sun, lightDir: new THREE.Vector3(0, 1, 0), shadowsHidden: false };
+  const scene = new THREE.Scene(), shadows = new UltraShadows(scene, sky as unknown as Sky);
+  shadows.add();
+  shadows.update(camera, 0);
+  const near = cascades.near!, far = cascades.far!;
+  let released = 0;
+  for (const shadow of [near, far]) {
+    shadow.map = new THREE.WebGLRenderTarget();
+    shadow.map.addEventListener('dispose', () => released++);
+  }
+  sky.shadowsHidden = true;
+  shadows.update(camera, 1);
+  shadows.setSuspended(true);
+  shadows.setSuspended(false);
+  expect(released).toBe(2);
+  expect(cascades.size).toBe(0);
+  // three.js bez požadavku na překreslení mapu nezaloží; castShadow zůstává, klíč programů se nemění
+  for (const shadow of [near, far]) expect([shadow.map, shadow.autoUpdate, shadow.needsUpdate]).toEqual([null, false, false]);
+  for (const light of [shadows.lights[0], shadows.lights[2]]) expect((light as THREE.DirectionalLight).castShadow).toBe(true);
+  sky.shadowsHidden = false;
+  shadows.update(camera, 2);
+  expect(near.autoUpdate).toBe(true);
+  expect(far.needsUpdate).toBe(true);
+  shadows.dispose();
+  sun.dispose();
+});
+
 it('vzdálená mapa vynechá jen celou zakrytou dávku a při zmenšení prostřední mapy se obnoví', () => {
   const sun = new THREE.DirectionalLight(), camera = new THREE.PerspectiveCamera();
   sun.castShadow = true;

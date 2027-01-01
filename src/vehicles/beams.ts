@@ -41,12 +41,14 @@ function geometry(): THREE.InstancedBufferGeometry {
   for (const name of ['iPos', 'iDim', 'iTail']) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(MAX_BEAMS * 4), 4).setUsage(THREE.DynamicDrawUsage));
   // o kolik leží přední a zadní svítilna před koncem vozu
   g.setAttribute('iInset', new THREE.InstancedBufferAttribute(new Float32Array(MAX_BEAMS * 2), 2).setUsage(THREE.DynamicDrawUsage));
+  // výška a sklon jen pro kužel; záře a mokrý odraz berou polohu z iPos a iDim
+  g.setAttribute('iCone', new THREE.InstancedBufferAttribute(new Float32Array(MAX_BEAMS * 2), 2).setUsage(THREE.DynamicDrawUsage));
   g.instanceCount = 0;
   return g;
 }
 
 /** vozidlo se světly: střed, natočení, délka, rozchod a výška světel, sklon vozovky (dy/ds) vpřed */
-export interface BeamSource { x: number; y: number; z: number; h: number; length: number; half: number; /** rozteč zadních světel, když se liší od předních (polovina, m) */ tailHalf?: number; headY: number; tailY: number; slope: number; /** náklon vozu: o kolik stoupá metr délky směrem k přídi, tedy sinus sklonu (výchozí 0) */ rise?: number; /** o kolik leží přední a zadní svítilna před koncem vozu (m) */ inset?: [head: number, tail: number]; brake: boolean; blink?: number; reverse?: boolean; /** jen čelo, nebo jen konec soupravy */ only?: 'head' | 'tail'; /** široké vozidlo (autobus): paprsky vedle sebe osvětlí celý jízdní pruh i kraj vozovky */ wide?: boolean; /** kužel na zemi nahrazují světlomety Ultra (headlights.ts) */ noCone?: boolean; /** plynulá stopa silničních vozidel ve střední kvalitě */ smoothCone?: boolean }
+export interface BeamSource { x: number; y: number; z: number; h: number; length: number; half: number; /** rozteč zadních světel, když se liší od předních (polovina, m) */ tailHalf?: number; headY: number; tailY: number; slope: number; /** náklon vozu: o kolik stoupá metr délky směrem k přídi, tedy sinus sklonu (výchozí 0) */ rise?: number; /** o kolik leží přední a zadní svítilna před koncem vozu (m) */ inset?: [head: number, tail: number]; brake: boolean; blink?: number; reverse?: boolean; /** jen čelo, nebo jen konec soupravy */ only?: 'head' | 'tail'; /** široké vozidlo (autobus): paprsky vedle sebe osvětlí celý jízdní pruh i kraj vozovky */ wide?: boolean; /** kužel na zemi nahrazují světlomety Ultra (headlights.ts) */ noCone?: boolean; /** plynulá stopa silničních vozidel ve střední kvalitě */ smoothCone?: boolean; /** výška a sklon kuželu, liší-li se od vozu (vypočítá se jen pro světlo, na které zbylo místo) */ cone?: () => readonly [y: number, slope: number] }
 
 /** rozměry světel osobního auta: kotvy z CarSpec, v Ultra svítilny podrobné karoserie (`lamps`) */
 export const beamOf = (s: CarSpec, lamps?: { head: ShellLamp; tail: ShellLamp }) => {
@@ -65,7 +67,7 @@ export class VehicleBeams {
       fog: true, transparent: true, depthWrite: false, ...GLOW_BLENDING, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
       vertexShader: `
-attribute float kind; attribute vec4 iPos; attribute vec4 iDim; attribute vec4 iTail; attribute vec2 iInset;
+attribute float kind; attribute vec4 iPos; attribute vec4 iDim; attribute vec4 iTail; attribute vec2 iInset; attribute vec2 iCone;
 uniform float uWet, uHdrScene;
 varying vec2 vUv; varying vec3 vCol; varying float vKind; varying float vDepth; varying float vPeak; varying float vWide;
 void main() {
@@ -85,7 +87,7 @@ void main() {
       w = 1.65 + 0.3 * vWide + 0.235 * s;
       p = iPos.xz + f * (iDim.x * 0.5 + s) + r * (position.x * w - 0.045 * s);
     }
-    wp = vec3(p.x, iPos.y + 0.12 + iTail.y * (iDim.x * 0.5 + s), p.y);
+    wp = vec3(p.x, iCone.x + 0.12 + iCone.y * (iDim.x * 0.5 + s), p.y);
     vUv = vKind < -0.5 ? vec2(position.x * w, s) : position.xy;
     vCol = (int(iTail.x) & 32) != 0 ? vec3(0.0) : vec3(1.0, 0.93, 0.78) * iTail.z;
   } else if (kind < 1.5) {
@@ -159,7 +161,11 @@ void main() {
       float apart = mix(0.28 * (1.0 - t), 0.42, vWide), l = x + apart, q = x - apart;
       a = (exp(-l * l * 5.0) + exp(-q * q * 5.0)) * smoothstep(0.0, 2.0, s) * pow(1.0 - t, 1.6) * (1.0 - smoothstep(0.75, 1.0, abs(x))) * mix(0.34, 0.44, vWide);
     }
-  } else if (vKind < 1.5) { float d2 = dot(vUv, vUv); a = exp(-d2 * 9.0) * 0.45 + exp(-d2 * 60.0) * 0.8; a *= 1.0 - smoothstep(0.7, 1.0, d2); }
+  } else if (vKind < 1.5) {
+    // Záře se k laku jen přičítá: široké halo bílých světel by na červeném čele vypadalo červeně, proto mají větší jádro a slabší halo.
+    float d2 = dot(vUv, vUv), white = step(0.5, vCol.b);
+    a = exp(-d2 * 9.0) * mix(0.45, 0.16, white) + exp(-d2 * mix(60.0, 28.0, white)) * mix(0.8, 1.6, white); a *= 1.0 - smoothstep(0.7, 1.0, d2);
+  }
   else if (uHdrScene > 0.5) a = exp(-vUv.x * vUv.x * 4.0) * (1.0 - smoothstep(0.5, 1.0, abs(vUv.x))) * smoothstep(0.55, 1.0, vUv.y / vPeak) * (1.0 - smoothstep(vPeak, 1.0, vUv.y)) * uWet * uWet * 0.3;
   else a = exp(-vUv.x * vUv.x * 3.2) * (1.0 - smoothstep(0.35, 1.0, vUv.y)) * uWet * uWet * 0.3;
   a *= uOn * ${lightInFogGLSL('vDepth', 0.15)};
@@ -193,6 +199,8 @@ void main() {
     (g.attributes.iDim as THREE.InstancedBufferAttribute).setXYZW(i, b.length, b.half, b.headY + (b.rise ?? 0) * b.length / 2, b.tailY - (b.rise ?? 0) * b.length / 2);
     (g.attributes.iTail as THREE.InstancedBufferAttribute).setXYZW(i, Number(b.brake) + (b.blink === 1 ? 2 : b.blink === -1 ? 4 : 0) + (b.reverse ? 8 : 0) + (b.wide ? 16 : 0) + (b.noCone ? 32 : 0) + (b.smoothCone ? 64 : 0), b.slope, b.only === 'tail' ? 0 : 1, b.only === 'head' ? 0 : (b.tailHalf ?? b.half) / b.half);
     (g.attributes.iInset as THREE.InstancedBufferAttribute).setXY(i, b.inset?.[0] ?? 0, b.inset?.[1] ?? 0);
+    const [coneY, coneSlope] = b.cone?.() ?? [b.y, b.slope];
+    (g.attributes.iCone as THREE.InstancedBufferAttribute).setXY(i, coneY, coneSlope);
     return true;
   }
 
@@ -201,6 +209,6 @@ void main() {
     this.mesh.visible = this.n > 0;
     if (!this.n && !g.instanceCount) return;
     g.instanceCount = this.n;
-    for (const k of ['iPos', 'iDim', 'iTail', 'iInset']) { const a = g.attributes[k] as THREE.InstancedBufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    for (const k of ['iPos', 'iDim', 'iTail', 'iInset', 'iCone']) { const a = g.attributes[k] as THREE.InstancedBufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
   }
 }

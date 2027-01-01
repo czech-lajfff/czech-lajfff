@@ -98,7 +98,8 @@ export function stripViews(key, terrain) {
   ] : key === '0,2' ? [
     // Loď sv. Štěpána 462612406 nemá korunní římsu obytného domu (−22), špička věže 462612407 svislé stěny (−16, #1345).
     // Novoměstská radnice (#1412): model nahradil 30986186 (−8), 456579938 (−39), 482529252 (−48), 482529253 (−32), 482529254 (−42).
-    [220, sampleHeight(terrain, 220, 1139) + 1.65, 1139, [220, 43, 1116], 12000, 2],
+    // Kóty a pět řad pod mansardou v Krakovské 31542988 přidaly 30 trojúhelníků.
+    [220, sampleHeight(terrain, 220, 1139) + 1.65, 1139, [220, 43, 1116], 12030, 2],
   ] : key === '1,0' ? [
     [684, sampleHeight(terrain, 684, 184) + 1.65, 184, [684, 28, 168], 9607, 3],
     // Skleněné kopule haly 839316634–839316637 jsou oblé, 66 bodů obrysu po osmi trojúhelnících navíc (+528 ve třech pohledech, #1412).
@@ -137,12 +138,12 @@ export function stripViews(key, terrain) {
     // čtyřech pohledech (otvory a rohy vchodů +96, prostora +74).
     // Arcibiskupský palác 295830: průčelí včetně 29 tabulí přidá v prvních čtyřech pohledech 1 656 trojúhelníků.
     // Západní průchod 170330460: dvě otevřené stěny, ostění, boky, strop a svítidlo (+28).
-    // Toskánský palác 140575: oba portály, okna a nástavce ve stejných čtyřech pohledech přidají dalších 1 750.
+    // Toskánský palác 140575: oba portály, okna a nástavce ve stejných čtyřech pohledech přidají dalších 1 750. Vršky, vikýře a sochy přidají dalších 345 bez IPR, s IPR 341.
     // Martinický palác 295829 v prvních třech pohledech přidává 1 665 trojúhelníků průčelí.
-    [-1643.15, 41.1672466442, -103.85, [-1646.2, 50.1, -119.6], 17664],
-    [-1643.15, sampleHeight(terrain, -1643.15, -103.85) + 1.65, -103.85, [-1646.2, 50.1, -119.6], 17664],
-    [-1636.8, sampleHeight(terrain, -1636.8, -93) + 1.65, -93, [-1644, 48, -129], 18229],
-    [-1624, 79, -93, [-1636, 48, -132], 16122],
+    [-1643.15, 41.1672466442, -103.85, [-1646.2, 50.1, -119.6], 18009],
+    [-1643.15, sampleHeight(terrain, -1643.15, -103.85) + 1.65, -103.85, [-1646.2, 50.1, -119.6], 18009],
+    [-1636.8, sampleHeight(terrain, -1636.8, -93) + 1.65, -93, [-1644, 48, -129], 18574],
+    [-1624, 79, -93, [-1636, 48, -132], 16467],
     [-1520, 60, -104, [-1459, 42, -145], 6209, 2],
   ] : key === '0,0' ? [
     // Palác Koruna 31776858 má vlastní model, 106 → 902 trojúhelníků (+796, #1412). Z obou míst je zakrytý, test ale počítá celý kvadrant.
@@ -151,7 +152,8 @@ export function stripViews(key, terrain) {
     // Podloubí v dlaždici (+18 a dům 927500646 +108, #1345), palác Pachtů 12549432 je průchod za plným průčelím (−166, #1595),
     // Prašná brána nahradila i zbylý díl 225234255 (−16, #1412).
     // Trčkovský dům 30825030 přidává 947 trojúhelníků (767 a k tomu 18 vystupujících parapetů +144 a devět výplní pod prvním patrem +36). Týnská škola leží v sousední dlaždici (0,−1), zde bez přírůstku.
-    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 14868], // tytéž průchody v druhém pohledu (+67); čelo podloubí po polích: 30825030 +24, 927500646 +6; zadní stěna mezi otvory +20 (okap 4460726 +27)
+    // Štupartská 173673083 po zaměření okapu a hřebene a s pěti řadami oken (−28).
+    [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 14840], // tytéž průchody v druhém pohledu (+67); čelo podloubí po polích: 30825030 +24, 927500646 +6; zadní stěna mezi otvory +20 (okap 4460726 +27)
   ] : key === '-1,0' ? [
     // Totéž pro radnici v této dlaždici.
     // Portikus Richtrova domu (richterPortico.ts) místo dvou pilířků 479303837 a 479303855: dálková podoba přidá 166 až 170 trojúhelníků.
@@ -164,7 +166,8 @@ export function stripViews(key, terrain) {
     [-52, sampleHeight(terrain, -52, 400) + 1.65, 400, [-39, 22, 376], 16995, 2], // torzo křídla 462411198 patří k modelu radnice (−34, #1412); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +222 (27859034 +40, 2850988 +28, 173673103 +28, další domy s podloubím +126); zadní stěna mezi otvory +132; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 +45), doplňky zadních stěn podloubí u šikmých boků (+24)
     [-246, sampleHeight(terrain, -246, 7) + 1.65, 7, [-235, 24, -6], 9412, 1], // bez torza radnice (−34), svatý Michael archanděl 879826824 bez korunní římsy domu (−20), 12 domů s podloubím (+192); příčné průchody v záběru (+129); Clam-Gallas bez římsy OSM (−88); čelo podloubí po polích +120; zadní stěna mezi otvory +52 (okap Na Kamenci 27859067 +45), doplňky zadních stěn podloubí u šikmých boků (+18)
     // Nejsvětější Salvátor (Křižovnické náměstí) nahradil v dálce i své bloky OSM.
-    [4, 24, 369, [-40, 25, 374], 21631], // a od #1412 i odsunuté díly 334314630 a 334314631 (−36); řezy sedmi domů: 27859095, 507302594, 518397697, 627194210, 640251433, 640251456 a 640253205 (+10, #1408); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +145; zadní stěna mezi otvory +92; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 -6), doplňky zadních stěn podloubí u šikmých boků (+16)
+    // Colloredo-Mansfeldský palác 71503 a díl nad průjezdem 30619201: +1006 v tomto pohledu po sjednocení uličního líce a výšek a opravě portálu (+199), shodně s IPR i bez něj.
+    [4, 24, 369, [-40, 25, 374], 22637], // a od #1412 i odsunuté díly 334314630 a 334314631 (−36); řezy sedmi domů: 27859095, 507302594, 518397697, 627194210, 640251433, 640251456 a 640253205 (+10, #1408); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +145; zadní stěna mezi otvory +92; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 -6), doplňky zadních stěn podloubí u šikmých boků (+16)
     [-12, 62, 385, [-31, 21, 363], 19876], // bez torza radnice (−49); příčné průchody (+462); Clam-Gallas +74; čelo podloubí po polích +222; zadní stěna mezi otvory +132; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 +39), doplňky zadních stěn podloubí u šikmých boků (+24)
     [-51, 36, 377, [-41, 27, 375.8], 9262, 1], // příčné průchody (+333); čelo podloubí po polích +102; zadní stěna mezi otvory +80; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2, doplňky zadních stěn podloubí u šikmých boků (+6)
     [-32, 36, 375, [-41, 27, 375.8], 14034], // bez torza radnice (−15); příčné průchody (+333); Clam-Gallas +74; čelo podloubí po polích +118; zadní stěna mezi otvory +81; parapet zkráceného okna +2; vodorovný řez a parapet +40; pás zdiva pod parapetem 173673103 +2 (okap Na Kamenci 27859067 -6), doplňky zadních stěn podloubí u šikmých boků (+8)

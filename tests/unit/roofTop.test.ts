@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { TUSCAN } from '../../src/world/tuscanPalace';
 import { ARCHBISHOP } from '../../src/world/archbishopPalace';
+import { COLLOREDO, colloredoRoof } from '../../src/world/colloredoPalace';
+import { COVER } from '../../src/world/roofDetails';
 import { decodeTerrain, decodeTile, unpackTerrainSync, unpackWorldSync } from '../../src/data/worldCodec.mjs';
 import type { BuildingRec } from '../../src/data/types';
 import { buildLodGeometry, buildTileGeometry, buildWalkableRoofSupport, facadeRoofHeight, type PlacedBuilding } from '../../src/world/buildingGeometry';
@@ -21,11 +23,17 @@ import { publishedHeights, raise } from '../lib/roof-heights';
 
 const topOf = (position: ArrayLike<number>) => { let y = -Infinity; for (let i = 1; i < position.length; i += 3) y = Math.max(y, position[i]); return y; };
 /** nejstrmější plocha střechy (°): sahá k vrcholu domu, je vysoká aspoň 0,2 m (menší jsou jen odřezky v rozích) a není svislá jako zeď */
-function steepest(g: ReturnType<typeof buildTileGeometry>, h: number, markedRoof = false): number {
+const hasRoofCover = (extra: Float32Array, vertex: number) => {
+  const mark = extra[vertex * 4 + 2];
+  return mark >= COVER.tile && mark <= COVER.copper;
+};
+const hasMorzinRoof = (extra: Float32Array, vertex: number) => extra[vertex * 4 + 3] <= -1;
+
+function steepest(g: ReturnType<typeof buildTileGeometry>, h: number, markedRoof?: typeof hasRoofCover): number {
   let max = 0;
   if (g) for (let i = 0; i < g.index.length; i += 3) {
     const a = g.index[i] * 3, b = g.index[i + 1] * 3, c = g.index[i + 2] * 3, p = g.position;
-    if (markedRoof && [a, b, c].some(k => g.extra[k / 3 * 4 + 3] > -1)) continue;
+    if (markedRoof && [a, b, c].some(k => !markedRoof(g.extra, k / 3))) continue;
     const top = Math.max(p[a + 1], p[b + 1], p[c + 1]);
     if (top < h - 0.1 || top - Math.min(p[a + 1], p[b + 1], p[c + 1]) < 0.2) continue;
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
@@ -118,6 +126,16 @@ describe('výšky a sklon střech v celém městě', () => {
     }
   });
 
+  it('Colloredo má zaměřenou korunu a sklon měřený na kreslené krytině', () => {
+    const rec = groups[group(COLLOREDO)].find(r => r.id === COLLOREDO)!;
+    const roof = colloredoRoof(rec.id)!;
+    const geo = buildTileGeometry([placed(rec)], () => false)!;
+    const roofY = geo.position.filter((_, i) => i % 3 === 1 && hasRoofCover(geo.extra, (i - 1) / 3));
+    expect(roofY.length).toBeGreaterThan(0);
+    expect(Math.max(...roofY)).toBeCloseTo(roof.ridge, 3);
+    expect(steepest(geo, roof.eave, hasRoofCover)).toBeLessThanOrEqual(82);
+  });
+
   const steep = new Set<number>();
   const top = (rec: BuildingRec) => topOf(buildTileGeometry([placed(rec)], () => false)?.position ?? [0, rec.h]);
   it.each(groups.map((_, i) => i))('žádný z domů s vydanou kótou není dál od skutečnosti než s výškou z OSM, díl %i', (part) => {
@@ -126,10 +144,11 @@ describe('výšky a sklon střech v celém městě', () => {
       const known = heights.has(rec.id), first = !all.has(rec.id);
       all.add(rec.id);
       if (!known) {
-        // Morzinský palác má absolutní výšky. Nízká hodnota OSM by
-        // do výběru pustila i šikmé líce soch a výzdoby průčelí.
+        // Morzinský palác i Colloredo mají absolutní výšky. Mez OSM by
+        // u Colloreda započetla čtyři šikmé špičky pod frontony (85,8°).
+        const marked = rec.id === COLLOREDO ? hasRoofCover : rec.id === MORZIN ? hasMorzinRoof : undefined;
         if (first && !skipGenericSlope.has(rec.id) &&
-          steepest(buildTileGeometry([placed(rec)], () => false), rec.h, rec.id === MORZIN) > 82) steep.add(rec.id);
+          steepest(buildTileGeometry([placed(rec)], () => false), rec.h, marked) > 82) steep.add(rec.id);
         continue;
       }
       const osm = top(rec);

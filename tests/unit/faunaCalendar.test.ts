@@ -129,3 +129,10 @@ describe('faunaCalendar světlo a pěvci', () => {
     expect(activity.sparrow).toBe(expected);
   });
 });
+
+it('racci po setmění nelétají, ve dne ano', () => {
+  const winter = { ...june, month: 0 };
+  expect(faunaCalendar({ ...winter, elevation: -20 }).gullFlight).toBe(0);
+  expect(faunaCalendar({ ...winter, elevation: 10 }).gullFlight).toBe(1);
+  expect(faunaCalendar({ ...winter, elevation: -20 }).gull).toBeGreaterThan(0); // na vodě nocují dál
+});

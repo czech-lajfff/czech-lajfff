@@ -55,3 +55,26 @@ export function lampBeam(spot: LampSpot, end: 'head' | 'tail', matrix: THREE.Mat
   const dir = end === 'head' ? 1 : -1, back = spot.z * dir < 0, h = Math.atan2(ahead.x, ahead.z) + (back ? Math.PI : 0), length = 2 * Math.abs(spot.z), y = at.y - ground;
   return { x: at.x - Math.sin(h) * dir * length / 2, y: ground, z: at.z - Math.cos(h) * dir * length / 2, h, length, half: spot.x, headY: y, tailY: y, slope: back ? -slope : slope, brake, only: end };
 }
+
+/**
+ * Kužel světlometu tramvaje vede od čela po vozovce před ní: sklon změřený kolem středu dlouhého vozu by ho ve vypuklém
+ * nebo vydutém profilu poslal pod zem (uříznutý okraj). `height` je výška jízdní plochy. Vrací výšku ve středu vozu
+ * a sklon jen pro kužel; svítilny a mokrý odraz zůstávají podle vozu.
+ */
+export function coneFit(b: BeamSource, height: (x: number, z: number) => number): [y: number, slope: number] {
+  const half = b.length / 2, fx = Math.sin(b.h), fz = Math.cos(b.h), at = (s: number) => height(b.x + fx * (half + s), b.z + fz * (half + s));
+  const front = at(0), slope = Math.max(...[6, 10, 14].map((s) => (at(s) - front) / s));
+  return [front - slope * half, slope];
+}
+
+/** Drží `coneFit` pro vůz, dokud stojí nebo se neposunul aspoň o půl metru. */
+export function heldCone(): (car: object, b: BeamSource, height: (x: number, z: number) => number) => [y: number, slope: number] {
+  const held = new WeakMap<object, { x: number; z: number; fit: [number, number] }>();
+  return (car, b, height) => {
+    const last = held.get(car);
+    if (last && Math.hypot(b.x - last.x, b.z - last.z) < 0.5) return last.fit;
+    const fit = coneFit(b, height);
+    held.set(car, { x: b.x, z: b.z, fit });
+    return fit;
+  };
+}

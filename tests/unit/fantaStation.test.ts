@@ -128,3 +128,7 @@ it.each(['LOD0', 'LOD1', 'LOD2', 'Ultra'])('dvorana je v %s shora zepředu i ze 
   }
   expect(hits).toBeGreaterThan(300); expect(bad).toEqual([]);
 }, 60_000);
+
+it('nárožní dům u Rašínova nábřeží stojí na úrovni nové ulice', () => {
+  expect(footDatum(142323344, 7.45)).toBe(7.65);
+});

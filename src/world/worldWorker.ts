@@ -9,7 +9,6 @@ import { WIEHL } from './wiehl';
 import { LAZANSKY } from './lazanskyPalace';
 import { SMETANA } from './smetanaMuseum';
 import { footDatum, roofDatum } from './terminalFacade';
-import { inRailYard } from '../roads/railYards';
 import { wallRuns } from './facade';
 import { buildRoofIndex, roofGrid } from './roofIndex';
 import { shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
@@ -21,10 +20,7 @@ import { packDrawnDoors } from './doorFronts';
 import { shopSigns, type ShopSign } from './shopSignLayout';
 // Web Worker světa: stahuje a dekóduje binární dlaždice, staví geometrii budov (LOD0 i LOD1), generuje
 // stromy a maluje textury země. Hlavní vlákno dostává jen typovaná pole (transferable) a ImageBitmapy.
-import { fitCharlesTerracePaths } from './charlesTerracePaths';
-import { fitLetnaTile } from '../roads/letnaPortal';
-import { fitNarrowTile } from '../roads/narrowStreets';
-import { fitMalovankaBuilding, fitRingTile } from '../roads/ringPortals';
+import { fitMalovankaBuilding } from '../roads/ringPortals';
 import { fitKnownBuildings } from './knownBuildings';
 import { layoutFarLamps } from '../city/farLamps';
 import { decodeTile, decodeBase, decodeLod, encodeLod, decodeOverview, tileFile, tileKey, unpackWorld } from '../data/worldCodec.mjs';
@@ -82,7 +78,7 @@ import { lodRoofs, lodSwapReserve, lodWings, nearRoofs, tileDistance, type RoofD
 import { fetchRoads, isTemporaryRoadError } from '../roads/roadTimeout';
 import { retryDelay } from './tileRetry';
 import { prepareCech } from './historicBridgeLayout';
-import { clearPlatforms, RoadIndex } from '../roads/workerRoads';
+import { clearPlatforms, fitTileRoads, isEdgeRail, RoadIndex } from '../roads/workerRoads';
 import { addLawns, addLawnTrees } from './lawns';
 import { roadGeoTransfer } from '../roads/roadGeometry';
 let cech: ReturnType<typeof prepareCech>;
@@ -98,6 +94,8 @@ let roadInFlight = false;
 let roadFails = 0;
 let roadTimer: ReturnType<typeof setTimeout> | undefined;
 let roadEpoch = 0;
+let roadAbort: AbortController | undefined;
+let roadActivity = 0;
 // --- konec bloku silnic ---
 
 let dataUrl = '';
@@ -160,7 +158,7 @@ async function loadEdgeRails(t: TileData): Promise<void> {
     return pending;
   }));
   const own = tileKey(t.tx, t.tz);
-  if (!dropped.has(own)) edgeRails.set(own, lists.flat().filter((r) => r.t === 'tram' || (r.t === 'rail' && inRailYard(r.p[0], r.p[1]))));
+  if (!dropped.has(own)) edgeRails.set(own, lists.flat().filter(isEdgeRail));
 }
 
 const iprSources = new Map<string, { sha: string | null; buildings: BuildingRec[]; neighbours: ReturnType<typeof collectIprLodNeighbours> }>();
@@ -271,8 +269,10 @@ function startRoadsLoad(): Promise<RoadIndex | null> {
   if (roadTimer !== undefined) { clearTimeout(roadTimer); roadTimer = undefined; }
   const epoch = roadEpoch;
   roadInFlight = true;
+  const abort = roadAbort = new AbortController();
+  roadActivity = performance.now();
   let attempt!: Promise<RoadIndex | null>;
-  attempt = fetchRoads(`${dataUrl}roads.bin`).then((buf) => {
+  attempt = fetchRoads(`${dataUrl}roads.bin`, () => { roadActivity = performance.now(); }, abort.signal).then((buf) => {
     const index = RoadIndex.decode(buf);
     index.tramStops = tramStops;
     index.busStops = busStops;
@@ -292,13 +292,19 @@ function startRoadsLoad(): Promise<RoadIndex | null> {
   return attempt;
 }
 
+/** Pokus, který před chvílí začal nebo dostal data, další zpráva o síti nezahodí ani nezdvojí. */
+const ROADS_FRESH_MS = 5_000;
+
 /** Okamžitý pokus po návratu sítě (zpráva z hlavního vlákna nebo online ve workeru). */
 function retryRoadsNow(): void {
   if (roadIndex) return;
   if (roadTimer !== undefined) { clearTimeout(roadTimer); roadTimer = undefined; }
   roadFails = 0;
   if (roadInFlight) {
-    // Starý visící pokus už není potřeba; jeho pozdní výsledek zahodí epoch.
+    // `resume`, `online` z hlavního vlákna a vlastní `online` workeru přicházejí hned po sobě.
+    if (performance.now() - roadActivity < ROADS_FRESH_MS) return;
+    // Starý visící pokus už není potřeba: stahování zrušit, pozdní výsledek zahodí epoch.
+    roadAbort?.abort();
     roadEpoch++;
     roadInFlight = false;
     roadAttempt = Promise.resolve(null);
@@ -739,7 +745,7 @@ async function loadTile(tx: number, tz: number, loadId?: number): Promise<void> 
     const t0 = performance.now();
     const t = source?.data ?? decodeTile(bytes);
     if (!source) withRoofHeights(t.buildings);
-    fitLetnaTile(t); fitNarrowTile(t); fitRingTile(t); fitCharlesTerracePaths(t);
+    fitTileRoads(t);
     const noTree = (x: number, z: number) => groundWater.sunk(x, z) || treeInUjezdCut(x, z);
     treesAshore(t, manifest.tileSize, noTree);
     t.rails = curveTracks(t.rails);
@@ -1198,6 +1204,12 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         break;
       case 'online':
         retryRoadsNow();
+        gardenRepaint?.retryNow();
+        retryIprNow();
+        break;
+      case 'resume':
+        // Naplánovaný pokus mají silnice jen po chybě; rozběhnuté stahování by se jinak spustilo podruhé.
+        if (roadTimer !== undefined) retryRoadsNow();
         gardenRepaint?.retryNow();
         retryIprNow();
         break;

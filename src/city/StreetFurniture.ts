@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import type { GameCtx } from '../core/ctx';
 import type { LoadedTile } from '../world/WorldStream';
 import type { Seg } from '../world/Collision';
+import type { Rect } from '../world/groundPaint';
 import { StreetNameSigns } from '../roads/StreetNameSigns';
 import { applyLampLight } from '../world/lampLight';
 import { applySnow } from '../world/surfaceWeather';
@@ -21,6 +22,7 @@ import { findNutriaBankSites, type NutriaBankSite } from './nutriaSites';
 import { effectRemaining as hackEffectRemaining, motionProgress, startHackEffect, type Hackable } from './hackable';
 export { gardenSeason } from './gardenSeason';
 import { furnitureBase, plinthColor, plinthMesh, postMesh } from './furnitureBase';
+import { rasinLowerReach } from '../world/promenades';
 import { roadsNear, walkLift } from './walkLift';
 import { SEAT_KINDS } from './seatLogic';
 import { FURN, FURN_FOOT, furnitureMeshes, type FurnKind, type FurnMesh } from './furnitureModels';
@@ -43,6 +45,8 @@ const SEEN_CLOSE: ReadonlySet<FurnKind> = new Set(['bench', 'waste_basket', 'bic
 export const fullModelRadius = (kind: FurnKind): number => (SEEN_CLOSE.has(kind) ? 20 + REBUILD_M : FURN_NEAR_M);
 /** nad touto výškou kamery nad terénem se mobiliář nekreslí (průlet) */
 const MAX_VIEW_H = 90;
+/** Dosah rohov nejširší podesty od středu mobiliáře. */
+const PAVING_REACH = 2.3;
 
 /** zahrádky kaváren (stolky, slunečníky, truhlíky) stojí od dubna do října */
 const GARDEN_KINDS = new Set(['cafe_table', 'parasol', 'planter']);
@@ -71,9 +75,9 @@ export interface FurnitureDetail { show(on: boolean): void; begin(cx: number, cz
 
 /** kusy dlaždice a kolize zahrádek (registrují se jen v sezóně, klíč `garden:…`) */
 /** `stamp`: pořadí, ve kterém kusy dlaždice přibyly (načtení dlaždice, začátek sezóny zahrádek) */
-interface TileFurn { furn: Float32Array; y: Float32Array; /** výška kusu nad `baseAt`: koš a kontejnery na svahu a na chodníku */ rise: Float32Array; /** podesta pod kusem, jen kde ji má */ plinths: Map<number, FurnMesh>; solids: Solid[]; stamp: number }
+interface TileFurn { furn: Float32Array; y: Float32Array; /** výška kusu nad `baseAt`: koš a kontejnery na svahu a na chodníku */ rise: Float32Array; /** podesta pod kusem, jen kde ji má */ plinths: Map<number, FurnMesh>; solids: Solid[]; stamp: number; bounds: Rect }
 /** kolize jednoho kusu; `key` = pod kterým klíčem je v Collision, `hidden` = skrytý dočasnou plochou */
-interface Solid { x: number; z: number; key: string; segs: Seg[]; hidden: boolean }
+interface Solid { x: number; z: number; index: number; key: string; segs: Seg[]; hidden: boolean }
 
 /** pruh kolizního obdélníku otočeného o h kolem (x, z): 4 úsečky */
 export function footSegs(x: number, z: number, h: number, hx: number, hz: number, base: number, top: number): Seg[] {
@@ -154,6 +158,7 @@ export class StreetFurniture {
   private shadowVerts = 0;
   private drawVerts = 0;
   private tiles = new Map<string, TileFurn>();
+  private readonly pavingQueue = new Map<string, { rect: Rect; cursor: number }>();
   private nutriaSignSites: NutriaBankSite[];
   private stampN = 0;
   private cap = 0;
@@ -312,14 +317,14 @@ export class StreetFurniture {
     const furn = t.data.furn;
     if (!furn || !furn.length) return;
     const y = new Float32Array(furn.length / 4), rise = new Float32Array(furn.length / 4), solids: Solid[] = [], plinths = new Map<number, FurnMesh>();
+    const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+    const f = { furn, y, rise, plinths, solids, stamp: ++this.stampN, bounds };
     for (let i = 0, k = 0; i < furn.length; i += 4, k++) {
       const x = furn[i], z = furn[i + 1], kind = FURN[furn[i + 2]];
       if (!kind) continue;
-      const roads = kind === 'recycling' || kind === 'waste_basket' ? roadsNear(t.data.roads, x, z) : [];
-      const foot = furnitureBase(kind, x, z, furn[i + 3], (px, pz) => this.baseAt(px, pz), (px, pz) => walkLift(roads, px, pz));
-      rise[k] = foot.y - this.baseAt(x, z);
-      y[k] = foot.y + this.seatLift(kind, x, z, foot.y);
-      if (foot.plinth) plinths.set(k, kind === 'waste_basket' ? postMesh(foot.plinth) : plinthMesh(foot.plinth, plinthColor(t.data.areas, roads, x, z), foot.hidden));
+      bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.minZ = Math.min(bounds.minZ, z); bounds.maxZ = Math.max(bounds.maxZ, z);
+      const foot = this.placeOnSurface(t, f, k, kind);
       const [hx, hz, h] = FURN_FOOT[kind];
       if (h <= 0) continue;
       const fs = footSegs(x, z, furn[i + 3], hx, hz, foot.low - 0.3, y[k] + h);
@@ -328,14 +333,66 @@ export class StreetFurniture {
       if (kind === 'bollard') {
         const id = furnitureId(kind, x, z);
         this.deviceCollision.set(id, fs);
-        solids.push({ x, z, key: `device:${id}`, segs: fs, hidden: this.hides(x, z) });
-      } else solids.push({ x, z, key: `${GARDEN_KINDS.has(kind) ? 'garden' : 'furn'}:${t.key}`, segs: fs, hidden: this.hides(x, z) });
+        solids.push({ x, z, index: k, key: `device:${id}`, segs: fs, hidden: this.hides(x, z) });
+      } else solids.push({ x, z, index: k, key: `${GARDEN_KINDS.has(kind) ? 'garden' : 'furn'}:${t.key}`, segs: fs, hidden: this.hides(x, z) });
     }
-    this.tiles.set(`furn:${t.key}`, { furn, y, rise, plinths, solids, stamp: ++this.stampN });
+    this.tiles.set(`furn:${t.key}`, f);
     this.setCollision(solids, new Set(solids.map((s) => s.key)));
     this.stats.tiles = this.tiles.size;
     this.stats.total += furn.length / 4;
     this.dirty = true;
+  }
+
+  private placeOnSurface(t: LoadedTile, f: TileFurn, index: number, kind: FurnKind) {
+    const i = index * 4, { furn, rise, y, plinths } = f, x = furn[i], z = furn[i + 1];
+    const roads = kind === 'recycling' || kind === 'waste_basket' ? roadsNear(t.data.roads, x, z) : [];
+    const foot = furnitureBase(kind, x, z, furn[i + 3], (px, pz) => this.baseAt(px, pz), (px, pz) => walkLift(roads, px, pz));
+    rise[index] = foot.y - this.baseAt(x, z);
+    y[index] = foot.y + this.seatLift(kind, x, z, foot.y);
+    if (foot.plinth) plinths.set(index, kind === 'waste_basket' ? postMesh(foot.plinth) : plinthMesh(foot.plinth, plinthColor(t.data.areas, roads, x, z), foot.hidden));
+    else plinths.delete(index);
+    return foot;
+  }
+
+  /** Přepočet pat po načtení nebo přestavbě dlažby Rašínova nábřeží. */
+  reseatPromenade(surface: Rect): void {
+    const rect = { minX: surface.minX - PAVING_REACH, minZ: surface.minZ - PAVING_REACH,
+      maxX: surface.maxX + PAVING_REACH, maxZ: surface.maxZ + PAVING_REACH };
+    for (const [tile, { bounds }] of this.tiles) {
+      if (bounds.maxX < rect.minX || bounds.minX > rect.maxX || bounds.maxZ < rect.minZ || bounds.minZ > rect.maxZ) continue;
+      const key = tile.slice(5), before = this.pavingQueue.get(key)?.rect;
+      this.pavingQueue.set(key, { cursor: 0, rect: before ? {
+        minX: Math.min(before.minX, rect.minX), minZ: Math.min(before.minZ, rect.minZ),
+        maxX: Math.max(before.maxX, rect.maxX), maxZ: Math.max(before.maxZ, rect.maxZ),
+      } : rect });
+    }
+  }
+
+  private pumpPromenadeFurniture(): void {
+    for (const [key, job] of this.pavingQueue) {
+      const tile = this.ctx.world.tiles.get(key), f = this.tiles.get(`furn:${key}`);
+      if (!tile || !f) { this.pavingQueue.delete(key); continue; }
+      const { furn, solids } = f, adjusted: Seg[] = [];
+      const { cursor, rect } = job;
+      const deadline = performance.now() + 1;
+      let i = cursor;
+      for (; i < furn.length && (i === cursor || performance.now() < deadline); i += 4) {
+        const index = i / 4, x = furn[i], z = furn[i + 1], kind = FURN[furn[i + 2]];
+        if (!kind || !rasinLowerReach(x, z, PAVING_REACH) || x < rect.minX || x > rect.maxX || z < rect.minZ || z > rect.maxZ) continue;
+        const oldY = f.y[index], oldPlinth = f.plinths.get(index);
+        const foot = this.placeOnSurface(tile, f, index, kind);
+        const solid = solids.find(s => s.index === index);
+        const base = foot.low - 0.3, top = f.y[index] + FURN_FOOT[kind][2];
+        if (solid && (solid.segs[0].base !== base || solid.segs[0].top !== top)) {
+          for (const seg of solid.segs) { seg.base = base; seg.top = top; }
+          adjusted.push(...solid.segs);
+        }
+        if (oldY !== f.y[index] || oldPlinth !== f.plinths.get(index)) this.dirty = true;
+      }
+      if (adjusted.length) this.ctx.collision.refreshSegHeights(adjusted);
+      if (i < furn.length) job.cursor = i; else this.pavingQueue.delete(key);
+      return;
+    }
   }
 
   /** povrch pod mobiliářem: terén, u okruhu na Malovance deska nad ním */
@@ -362,6 +419,7 @@ export class StreetFurniture {
   }
 
   private removeTile(t: LoadedTile): void {
+    this.pavingQueue.delete(t.key);
     const key = `furn:${t.key}`, f = this.tiles.get(key);
     if (!f) return;
     for (let i = 0; i < f.furn.length; i += 4) {
@@ -407,6 +465,7 @@ export class StreetFurniture {
 
   update(visible: boolean, now = this.now): void {
     this.advanceDeviceEffects(now);
+    this.pumpPromenadeFurniture();
     this.streetNames.update(visible);
     const cam = this.ctx.camera.position;
     const high = cam.y - this.ctx.terrain.heightAt(cam.x, cam.z) > MAX_VIEW_H;

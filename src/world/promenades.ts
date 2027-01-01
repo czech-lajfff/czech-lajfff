@@ -1,11 +1,11 @@
 // Spodní nábřeží využívá tutéž geometrii, mapu dlažby a prostorovou mřížku podlah jako horní zeď.
 import { masarykBridgeWall, masarykSidewalk } from './quayStreet';
-import { masarykLowerRoad } from './masarykLowerRoad';
+import { masarykLowerRoad, RASIN_LOWER_START, RASIN_LOWER_END } from './masarykLowerRoad';
 import { ways, revetments } from '../data/promenadeSurvey';
 import { Color } from 'three';
 import type { Collision, Seg } from './Collision';
 import { SMICHOV_QUAY_WIDTH, smichovQuayProfile } from './smichovQuayProfile';
-import { lerp } from '../core/util';
+import { lerp, smoothstep } from '../core/util';
 
 export interface Vertex {
   x: number;
@@ -176,7 +176,43 @@ const paving = new Color(0xb2aaa0),
   stone = new Color(0x958976),
   iron = new Color(0x463d37);
 
-export function promenadeLevels(v: Vertex, width: number, terrain: Collision['terrain']) {
+// ČÚZK DMR 5G (Bpv − 185,10 m), body na volné dlažbě několik metrů před lícem.
+// Pod mostem pokračuje rovina sousední náplavky. Vzorky ze stěny a střech jsou mimo profil.
+const RASIN_LOWER = [
+  [1635, 2.78, 2.93], [1670, 2.76, 2.98],
+  [1705, 2.78, 2.95], [1735, 2.72, 2.97], [1770, 2.72, 2.87],
+  [1800, 2.80, 2.94], [1830, 2.98, 3.11], [1860, 3.10, 3.26],
+  [1890, 3.13, 3.32], [1930, 3.15, 3.33], [1985, 3.16, 3.36],
+] as const;
+/** Dolní pás je za maskou nábřeží níž než původní terénní mřížka. */
+export const rasinLowerReach = (x: number, z: number, margin = 0) =>
+  x > -566 - margin && x < -490 + margin && z >= RASIN_LOWER_START - margin && z < RASIN_LOWER_END + margin;
+
+function rasinLowerLevel(z: number, wl: number, outer: number, inner: number) {
+  const first = RASIN_LOWER_START, last = RASIN_LOWER_END;
+  const next = Math.max(1, RASIN_LOWER.findIndex(([station]) => station >= z));
+  const [a, b] = [RASIN_LOWER[next - 1], RASIN_LOWER[next]];
+  const t = Math.max(0, (z - a[0]) / (b[0] - a[0]));
+  // Krátké zaoblení na koncích severní spojky ponechá většinu její délky v rovnoměrném spádu.
+  const northLength = 140, easing = 4;
+  const u = Math.min(northLength, z - first);
+  const north = (u < easing ? u * u / (2 * easing) : u > northLength - easing
+    ? northLength - easing - (northLength - u) ** 2 / (2 * easing) : u - easing / 2) / (northLength - easing);
+  const south = smoothstep(1885, last, z);
+  const floor = (p: number, q: number) => Math.max(wl + .22, lerp(p, q, t));
+  // Severo- a jižní vazbu určují řezy na hranici. Krátký přesah zaručí,
+  // že i při změně sousedního terénu bude na hranici platit jeho skutečná výška.
+  const tieNorth = smoothstep(first, first + 5, z);
+  const tieSouth = 1 - smoothstep(last - 8, last, z);
+  const connect = (old: number, surveyed: number, start: number, end: number) =>
+    lerp(lerp(lerp(old, start, tieNorth), surveyed, north), lerp(old, end, tieSouth), south);
+  return {
+    outer: connect(outer, floor(a[1], b[1]), 3.35, 3.35),
+    inner: connect(inner, floor(a[2], b[2]), 6.72, 4.39),
+  };
+}
+
+export function promenadeLevels(v: Vertex, width: number, terrain: Pick<Collision['terrain'], 'heightAt' | 'waterLevelAt'>) {
   const wl = terrain.waterLevelAt(v.x - v.nx * 5, v.z - v.nz * 5);
   const { front, smichov } = quayProfile(v, width);
   // Mřížka DMR je u paty kolmá jen přibližně. Spára nad její interpolací nesmí blikat.
@@ -188,11 +224,14 @@ export function promenadeLevels(v: Vertex, width: number, terrain: Collision['te
   const jirasek = width === RASIN_WIDTH && v.x > -560 && v.x < -535
     ? Math.max(0, Math.min(1, (v.z - 1249) / 15, (1310 - v.z) / 12)) : 0;
   const inner = lerp(foot, Math.min(foot, outer + 0.28), jirasek);
-  return smichov ? {
+  if (smichov) return {
     wl,
     outer: outer + (Math.max(outer, smichov.outer) - outer) * smichov.blend,
     inner: inner + (Math.max(inner, smichov.inner) - inner) * smichov.blend,
-  } : { wl, ...width === RASIN_WIDTH ? masarykLowerRoad(v.x, v.z, outer, inner) : { outer, inner } };
+  };
+  if (width !== RASIN_WIDTH) return { wl, outer, inner };
+  if (rasinLowerReach(v.x, v.z)) return { wl, ...rasinLowerLevel(v.z, wl, outer, inner) };
+  return { wl, ...masarykLowerRoad(v.x, v.z, outer, inner) };
 }
 
 export function addPromenade(
@@ -212,9 +251,16 @@ export function addPromenade(
     len = b.s - a.s;
   const frontA = quayProfile(a, w).front,
     frontB = quayProfile(b, w).front;
+  const surveyFace = w === RASIN_WIDTH && Math.min(a.z, b.z) < 1800 && Math.max(a.z, b.z) > 1625;
   const point = (t: number, d: number, y: number): P => {
     const v = between(a, b, t);
-    if (d > 0 && w) d *= lerp(frontA, frontB, t) / w;
+    if (d > 0 && w) {
+      if (surveyFace) return [
+        v.x + (d / w) * lerp(a.nx * frontA, b.nx * frontB, t), y,
+        v.z + (d / w) * lerp(a.nz * frontA, b.nz * frontB, t),
+      ];
+      d *= lerp(frontA, frontB, t) / w;
+    }
     return [v.x + v.nx * d, y, v.z + v.nz * d];
   };
   const low = (t: number, d: number) =>
@@ -363,7 +409,24 @@ const BOLLARD = [[0, 0.17], [0.05, 0.16], [0.08, 0.095], [0.27, 0.085], [0.32, 0
 
 // Tři vstupy mezi mostem a prvním sjezdem. Staničení v ose z je převod uzlů
 // OSM 8893041925, 8893041924 a 8893041923; šířka ostění je podle fotografie.
-const vaults = [1635.96, 1687.66, 1732.37];
+// Druhý údaj je dosavadní viditelná výška otvoru, měřená od dlažby v ose klenby.
+const vaults = [[1635.96, 7.10], [1687.66, 4.51], [1732.37, 2.28]] as const;
+
+/** Líc z ortofota ČÚZK [z, x]. Poslední bod prodlužuje směr u ústí sjezdu do stávající zdi. */
+const RASIN_FACE = [[1625, -536.55], [1660, -533.79], [1700, -530.60],
+  [1720, -529.17], [1760, -526.17], [1780, -524.82], [1800, -523.47]] as const;
+
+function rasinFaceOffset(v: Vertex, original: number): number {
+  const z = v.z + v.nz * original;
+  const weight = smoothstep(1625, 1633, z) * (1 - smoothstep(1785, 1800, z));
+  if (!weight) return original;
+  const i = RASIN_FACE.findIndex(([station]) => station > z);
+  const [[za, xa], [zb, xb]] = [RASIN_FACE[i - 1], RASIN_FACE[i]];
+  const slope = (xb - xa) / (zb - za);
+  const distance = (xa + (v.z - za) * slope - v.x) / (v.nx - slope * v.nz);
+  return lerp(original, distance, weight);
+}
+
 export function quayProfile(v: Vertex, width: number) {
   const smichov = smichovQuayProfile(v.z, width);
   if (smichov) return { front: smichov.front, back: smichov.back, rise: 0, smichov };
@@ -380,7 +443,8 @@ export function quayProfile(v: Vertex, width: number) {
   const bridgeWall = width === RASIN_WIDTH && masarykBridgeWall(v)
     ? Math.max(0, Math.min(1, (v.z - 1264) / 8, (1288 - v.z) / 8)) : 0;
   // Pod větví nájezdu se líc vyhne její desce směrem k vodě.
-  const front = width - blend - masaryk - 3.8 * bridgeWall;
+  const originalFront = width - blend - masaryk - 3.8 * bridgeWall;
+  const front = width === RASIN_WIDTH ? rasinFaceOffset(v, originalFront) : originalFront;
   const walk = width === RASIN_WIDTH && masarykSidewalk(v);
   if (walk) {
     // Asi 3 m od obrubníku k líci. Přesná šířka kamenné koruny není zaměřená.
@@ -407,11 +471,14 @@ export function vaultWall(
   point: (t: number, d: number, h: number) => P,
   baseA: number,
   baseB: number,
+  pavingA: number,
+  pavingB: number,
   paint: Paint
 ) {
   const z = (t: number) => a.z + (b.z - a.z) * t;
   const station = (t: number) => a.s + (b.s - a.s) * t;
-  const center = vaults.find((c) => Math.min(a.z, b.z) < c + 2.8 && Math.max(a.z, b.z) > c - 2.8);
+  const vault = vaults.find(([c]) => Math.min(a.z, b.z) < c + 2.8 && Math.max(a.z, b.z) > c - 2.8);
+  const center = vault?.[0];
   const cuts = [0, 1];
   if (center !== undefined)
     for (let i = 0; i <= 8; i++) {
@@ -427,7 +494,10 @@ export function vaultWall(
       p[1] = baseA + (baseB - baseA) * t;
       return p;
     };
-    const arch = (t: number) => -2.05 + 1.53 * Math.sqrt(Math.max(0, 1 - ((z(t) - center!) / 2.8) ** 2));
+    const arch = (t: number) => {
+      const top = Math.min(-0.52, lerp(pavingA, pavingB, t) + vault![1] - point(t, 0, 0)[1]);
+      return top - 1.53 * (1 - Math.sqrt(Math.max(0, 1 - ((z(t) - center!) / 2.8) ** 2)));
+    };
     const inside = center !== undefined && Math.abs(z((l + r) / 2) - center) < 2.8;
     const L = inside ? point(l, 0, arch(l)) : foot(l, 0),
       R = inside ? point(r, 0, arch(r)) : foot(r, 0);

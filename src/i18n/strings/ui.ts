@@ -244,7 +244,7 @@ export const cs = {
 
   // ---- globální hlášky (Game) ----
   'ui.slowTiles': 'Okolí se načítá…',
-  'ui.emptyTiles': 'Část okolí chybí. Po obnovení připojení se načte znovu.',
+  'ui.emptyTiles': 'Část okolí chybí. Zkoušíme ji načíst znovu.',
   'ui.dataVersionRetry': 'Verze dat města neodpovídá simulaci. Znovu načítám seznam dlaždic bez mezipaměti.',
   'ui.dataVersion': 'Verze dat města ({found}) neodpovídá simulaci ({expected}). Obnov stránku.',
   'ui.tilesFailed': 'Část města se nedaří načíst. Zkontroluj připojení, zkoušíme to dál.',
@@ -286,6 +286,8 @@ export const cs = {
   'crash.reload': 'Obnovit stránku',
   'versionNotice.title': 'Je tu aktualizace',
   'versionNotice.saveFirst': 'Postup uložíme a stránku obnovíme.',
+  'versionNotice.afterTram': 'Po vystoupení z tramvaje se tu objeví tlačítko Uložit a obnovit.',
+  'versionNotice.afterTransit': 'Po vystoupení se tu objeví tlačítko Uložit a obnovit.',
   'versionNotice.reload': 'Uložit a obnovit',
   'versionNotice.later': 'Později',
   'versionNotice.failed': 'Postup se nepodařilo uložit, stránku jsme neobnovili.',
@@ -1256,7 +1258,7 @@ export const en: Mirror<typeof cs> = {
   'hud.arrived': 'You’ve arrived: {label}',
 
   'ui.slowTiles': 'Loading surroundings…',
-  'ui.emptyTiles': 'Part of your surroundings is missing. It will reload when you reconnect.',
+  'ui.emptyTiles': 'Part of the surroundings is missing. Trying to load it again.',
   'ui.dataVersionRetry': 'The city data version does not match the simulation. Reloading the tile list without using the cache.',
   'ui.dataVersion': 'City data version ({found}) does not match the simulation ({expected}). Reload the page.',
   'ui.tilesFailed': 'Part of the city won’t load. Check your connection – we’ll keep trying.',
@@ -1298,6 +1300,8 @@ export const en: Mirror<typeof cs> = {
   'crash.reload': 'Reload the page',
   'versionNotice.title': 'An update is available',
   'versionNotice.saveFirst': 'We’ll save your progress and reload the page.',
+  'versionNotice.afterTram': 'Once you get off the tram, the Save and reload button will appear here.',
+  'versionNotice.afterTransit': 'Once you get off, the Save and reload button will appear here.',
   'versionNotice.reload': 'Save and reload',
   'versionNotice.later': 'Later',
   'versionNotice.failed': 'Your progress couldn’t be saved, so the page wasn’t reloaded.',

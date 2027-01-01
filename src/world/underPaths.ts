@@ -3,6 +3,14 @@
  * Kdo na pěšinu přijde po zemi, zůstane na zemi (`Player`); auta a chodci přicházející po desce se nemění.
  */
 const vltavska = [1172.7, -1149, 1174.2, -1144.7, 1173.3, -1129.2];
+// Dolní chodníky u Bubenské. 28160878 začíná u paty schodů 28160879,
+// pod lávkou 28160828. Trasa 633360699 → 637630676 → 633360700
+// vede pod oběma pásy vozovky a pokračuje za východní mostovku.
+const bubenskaLink = [1143.5, -1331.3, 1149.2, -1332.9];
+const bubenskaWalk = [
+  1143, -1303.1, 1144.9, -1297.7, 1146.3, -1297.1, 1147.1, -1291.9,
+  1152.4, -1288.8, 1159.2, -1288, 1172.4, -1286.5, 1175.4, -1286.0,
+];
 // Nájezdy z terénu na dolní pěší trasu. Na Štvanici splývá terén
 // u východního vstupu s deskou; pěšina dál klesá pod ni.
 const stvanice = [1098.8, -829.8, 1106.7, -827.6, 1137.5, -832.3, 1140, -836];
@@ -26,25 +34,51 @@ const PATHS: readonly (readonly number[])[] = [
   vltavska, // podchod 233309743
   // pěšina pod smíchovským koncem Jiráskova mostu (way 983836364)
   [-885.5, 1321, -865.6, 1384.5],
+  // Pěšina pod železničními mosty 244404090 a 308188910 (way 445727759): z východu by chodec
+  // vystoupil po desce a spadl 2,3 m.
+  [1305.7, 62.5, 1328.4, 52.9, 1354.8, 43.3, 1408.6, 32.7],
+  // Folimanka (way 80169464) pod nízkými železničními mosty 115925360 a 25922387, spadnout šlo 1,9 m.
+  [943.7, 2457.1, 930.3, 2454.2, 908.7, 2438.4],
+  // Cyklostezka 168239371 pod mosty Jižní spojky: desky jsou 1,3–2,5 m nad zemí, chodec na ně
+  // vyskočil a na konci spadl.
+  [3602.2, 4731.4, 3563.5, 4697.5, 3524.8, 4663.5],
+  // Pěšina 30983761 pod rampou 1240416819 Jižní spojky: chodec u ní uvázl a z desky spadl 2,5 m.
+  [2580.2, 5502.5, 2569.1, 5519.1, 2557.9, 5535.7, 2548.7, 5553.4],
+  // Cyklostezka 1494436438 pod mosty u Barrandovského mostu: chodec na desku vyskočil a na konci spadl.
+  [-962.8, 5792.2, -958.6, 5788.6, -943.5, 5775.5, -930.6, 5760.2, -923.1, 5751],
   // pěšina pod sjezdem z Barrandovského mostu (way 1256320418)
   [-1096.7, 5297.3, -1054.3, 5218.9, -1049.4, 5208.4],
+  // Tři cesty pod jižní rampou mostu Barikádníků.
+  [1877.6, -3154.3, 1846, -3200.5], // 23018139
+  [1813.3, -3173.8, 1842, -3162.7, 1877.6, -3154.3], // 23018205
+  [1885.6, -3143.2, 1839, -3154.8, 1805.1, -3167.1], // 23018115
+  // Pěšina pod trojským nájezdem má vlastní spodní povrch (way 305916013).
+  [1157, -2538.4, 1131.7, -2580.5, 1130.7, -2584.4],
 ];
 const HALF_WIDTH = 2;
+// Chodecká u Diskařské (way 106402089, široká 8 m) pod mostem 31063351: ze severu by chodec na desku
+// vystoupil a na jejím jižním kraji spadl 2,4 m.
+const chodecka = [-2704.5, 265.9, -2704.5, 267.8, -2701.7, 284.5, -2705.1, 291.2];
 
 export function onUnderPath(x: number, z: number): boolean {
-  if (onStvanicePath(x, z) || onStvaniceExit(x, z)) return true;
-  return PATHS.some(p => nearPath(p, x, z));
+  if (onStvanicePath(x, z) || onStvaniceExit(x, z) || onBubenskaUnderpass(x, z)) return true;
+  return PATHS.some(p => nearPath(p, x, z)) || nearPath(chodecka, x, z, 4);
 }
 
 export function onVltavskaUnderpass(x: number, z: number) {
-  return x > 1170 && x < 1177 && z > -1152 && z < -1127 && nearPath(vltavska, x, z);
+  return onBubenskaUnderpass(x, z) || (x > 1170 && x < 1177 && z > -1152 && z < -1127 && nearPath(vltavska, x, z));
 }
 
-function nearPath(p: readonly number[], x: number, z: number) {
+function onBubenskaUnderpass(x: number, z: number) {
+  return x > 1141.5 && x < 1177 && z > -1335 && z < -1284 &&
+    (nearPath(bubenskaLink, x, z, 1.2) || nearPath(bubenskaWalk, x, z, 1.2));
+}
+
+function nearPath(p: readonly number[], x: number, z: number, halfWidth = HALF_WIDTH) {
   for (let i = 2; i < p.length; i += 2) {
     const ax = p[i - 2], az = p[i - 1], dx = p[i] - ax, dz = p[i + 1] - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= HALF_WIDTH) return true;
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= halfWidth) return true;
   }
   return false;
 }
