@@ -77,17 +77,19 @@ export class ColorBatch {
       this.maxIndices = Math.max(Math.ceil(this.maxIndices * this.growth), this.indices + i);
       m.setGeometrySize(this.maxVertices, this.maxIndices);
     }
+    // počty až po úspěchu: při výjimce by zůstaly bez geometrie, kterou lze smazat
+    const id = m.addGeometry(g);
     this.vertices += v; this.indices += i; this.geometries++;
     this.pending[0] = Math.max(0, this.pending[0] - v); this.pending[1] = Math.max(0, this.pending[1] - i);
-    return m.addGeometry(g);
+    return id;
   }
 
   /** přidá instanci geometrie s maticí (svět, BatchedMesh sám je v počátku) */
   addInstance(geometryId: number, matrix?: THREE.Matrix4): number {
     const m = this.mesh;
     if (this.instances + 1 > m.maxInstanceCount) m.setInstanceCount(m.maxInstanceCount * 2);
-    this.instances++;
     const id = m.addInstance(geometryId);
+    this.instances++;
     if (matrix) m.setMatrixAt(id, matrix);
     return id;
   }

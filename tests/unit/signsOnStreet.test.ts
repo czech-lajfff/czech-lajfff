@@ -8,7 +8,7 @@ import { CrossingIndex } from '../../src/roads/crossings';
 import { RoadGraph } from '../../src/roads/RoadGraph';
 import { kerbToKerb } from '../../src/data/parizskaParking.mjs';
 import { prepareSignals } from '../../src/roads/signals';
-import { edgeDist, onBridge, placeSigns, signalPole, signFit, type SignFit } from '../../src/roads/signs';
+import { edgeDist, onBridge, placeSigns, roadSignHeight, signalPole, signFit, type SignFit } from '../../src/roads/signs';
 import { RoadIndex } from '../../src/roads/workerRoads';
 import { TramClearance } from '../../src/transit/tramClearance';
 import { Bridges } from '../../src/world/Bridges';
@@ -57,5 +57,16 @@ describe('sloupky u zvednuté ulice', () => {
     expect(wrong).toEqual([]);
     // semafor u Palackého náměstí stál na náplavce šest metrů pod ulicí
     if (!process.env.TILES) { const p = poles.find((q) => q && Math.hypot(q.x + 540.6, q.z - 1602.7) < 9); expect(p).toBeDefined(); expect(collision.topAt(p!.x, p!.z)).toBeGreaterThan(12); expect(moved.length).toBeGreaterThan(0); }
+  });
+
+  it('umístí STOP na rampu Hlávkova mostu a nad chodník pod ní', () => {
+    // OSM uzel 237603767 má souřadnice v metrech zaokrouhlené v silničním grafu.
+    const node = d.nodes.x.findIndex((x, n) => Math.hypot(x - 1120.8, d.nodes.z[n] + 1110.6) < 0.05);
+    expect(node).toBeGreaterThanOrEqual(0);
+    const stop = placeSigns(g, [node], [], () => false).find(s => s.kind === 'stop')!;
+    expect(d.ways.id[d.edges.way[stop.road!.edge]]).toBe(40706225);
+    const ground = collision.standAt(stop.x, stop.z);
+    expect(ground).toBeLessThan(0);
+    expect(roadSignHeight(d, stop.road!, stop, collision, ground)).toBeCloseTo(7.35);
   });
 });

@@ -15,7 +15,7 @@ import { ShowRunner, fireworksAllowed, VOICES, type Bang } from './fireworkRunne
 import { SHOW_SECONDS, showTime, type Shell } from './fireworkShow';
 import { buildCityShow } from './cityFireworkShow';
 import { toLocal } from '../geo/proj';
-import { Occupancy, company, midnightCheer, placeCompany, shouldPrepareCheer } from './newYearCrowd';
+import { Occupancy, bridgeCrowd, company, midnightCheer, placeCompany, shouldPrepareCheer } from './newYearCrowd';
 import type { CrowdSpot } from '../people/crowdLayout';
 import { t } from '../i18n';
 
@@ -118,6 +118,11 @@ export class NewYear {
     const dx = (x - SQUARE.x) / CROWD_R, dz = (z - SQUARE.z) / (CROWD_R * 0.75);
     return dx * dx + dz * dz < 1;
   }
+  /** silvestrovský dav sem patří, ale ještě nestojí (staví se líně) */
+  expects(x: number, z: number, margin: number): boolean {
+    if (this.crowd || this.phase === 'none') return false;
+    return Math.hypot((x - SQUARE.x) / (CROWD_R + margin), (z - SQUARE.z) / (CROWD_R * 0.75 + margin)) < 1;
+  }
   /** dav, když je postavený */
   get crowd(): Crowd | null { return this.crowds.obj as Crowd | null; }
 
@@ -125,27 +130,8 @@ export class NewYear {
     const gy = (x: number, z: number) => this.a.ctx.collision.groundAt(x, z, 50).y;
     const spots: CrowdSpot[] = [];
     const rnd = mulberry32(3112);
-    // most: skupinky po obou stranách, dívají se na řeku
-    for (const b of this.a.deps.bridges.named.filter((x) => BRIDGES.includes(x.name))) {
-      const p = b.pts, edge = b.name === 'Karlův most' ? 3.7 : 5.6;
-      for (const side of [-1, 1]) {
-        // zbytek mezery přechází přes lomy osy, aby se skupinky na krátkých úsecích nenahustily
-        let next = rnd() * 2;
-        for (let i = 0; i < p.length / 2 - 1; i++) {
-          const ax = p[i * 2], az = p[i * 2 + 1], dx = p[i * 2 + 2] - ax, dz = p[i * 2 + 3] - az, len = Math.hypot(dx, dz);
-          const nx = -dz / len * side, nz = dx / len * side, rise = b.heights[i + 1] - b.heights[i];
-          let s = next;
-          while (s < len) {
-            const { members, reach } = company(rnd), at = Math.min(len, s + reach) / len;
-            // skupinka se celá vejde mezi zábradlí a střed mostu
-            const off = edge - reach - rnd() * 0.5;
-            spots.push(...placeCompany(members, ax + dx * at + nx * off, az + dz * at + nz * off, Math.atan2(nx, nz), (x, z) => b.heights[i] + rise * Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (len * len)))));
-            s += 2 * reach + 0.5 + rnd() * 1.4;
-          }
-          next = s - len;
-        }
-      }
-    }
+    // mosty: nepravidelné skupinky (newYearCrowd.ts)
+    spots.push(...bridgeCrowd(this.a.deps.bridges.named.filter((x) => BRIDGES.includes(x.name)), rnd).flatMap((g) => g.spots));
     // Staroměstské náměstí (mimo střed se stromem): zbytek do CROWD_SIZE
     const huts = temporaryFootprints().filter((f) => f.kind === 'market');
     const square = Math.max(380, CROWD_SIZE - spots.length);

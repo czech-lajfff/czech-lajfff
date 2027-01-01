@@ -3,11 +3,13 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { adoptBatch, inSlices, releaseParts, uploadParts } from '../../src/core/gradualBatch';
 import { uploadBudget } from '../../src/core/uploadBudget';
-import { packFleet, packShell, unpackMesh } from '../../src/vehicles/ultra/shellPack';
+import { packFleet, packShell, unpackMesh, weld } from '../../src/vehicles/ultra/shellPack';
 
 it('převzatá pole z workeru dají stejnou dávku jako přidávání modelů po jednom', () => {
   const shells = (['far', 'mid'] as const).map((level) => packShell('hatchback', level));
   const fleet = packFleet(shells);
+  // packFleet slučuje shodné vrcholy, srovnává se proto se stejně sloučenými modely
+  for (const s of shells) { s.solid = weld(s.solid); s.glass = weld(s.glass); }
   for (const kind of ['solid', 'glass'] as const) {
     const { mesh, parts } = fleet[kind], make = () => new THREE.BatchedMesh(8, mesh.position.length / 3, mesh.index.length, new THREE.MeshBasicMaterial()), a = make(), b = make();
     for (const s of shells) a.addGeometry(unpackMesh(s[kind]));
@@ -90,4 +92,15 @@ it('vypnutí vrátí grafické kartě všechnu paměť, i pětkrát za sebou a u
   let pauses = 0;
   await inSlices(uploadParts(gl, geo), async () => { pauses++; uploadBudget.frame(++frame); }, undefined, () => pauses < 4);
   expect([pauses, live.size, syncs, listeners]).toEqual([4, 0, 0, 0]); expect(all.some((a) => a.isGLBufferAttribute)).toBe(false);
+});
+
+it('sloučení shodných vrcholů nezmění žádný vrchol žádného trojúhelníku', () => {
+  const shell = packShell('police', 'near'), before = shell.solid, after = weld(before);
+  expect(after.index.length).toBe(before.index.length);
+  expect(after.position.length).toBeLessThan(before.position.length * 0.7);
+  const bytes = (a: Float32Array | Int16Array | Uint8Array, i: number, n: number) => Buffer.from(a.buffer, a.byteOffset + i * n * a.BYTES_PER_ELEMENT, n * a.BYTES_PER_ELEMENT).toString('hex');
+  const corner = (m: typeof before, i: number) => bytes(m.position, i, 3) + bytes(m.normal, i, 2) + bytes(m.uv, i, 2) + bytes(m.aInfo, i, 4);
+  for (let k = 0; k < before.index.length; k++) if (corner(after, after.index[k]) !== corner(before, before.index[k])) expect.fail(`roh ${k}`);
+  // znovu už není co slučovat
+  expect(weld(after)).toBe(after);
 });

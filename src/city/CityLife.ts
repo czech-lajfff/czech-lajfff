@@ -181,6 +181,13 @@ export class CityLife {
   }
 
   private weatherAllowed = false;
+  private weatherSuspended = false;
+
+  suspendWeather(suspended: boolean): void {
+    this.weatherSuspended = suspended;
+    if (suspended) this.feed?.cancel();
+    else this.pullWeather();
+  }
   /** start hry; první vlastní data do 10 s srovnají počasí, později jen teplotu */
   private weatherStartedAt = 0;
   private lateOwnApplied = false;
@@ -194,6 +201,7 @@ export class CityLife {
   /** zapne nebo vypne skutečné počasí; dotaz odejde na pozadí, jakmile je povolený */
   set realWeather(on: boolean) {
     if (on === !!this.feed) return;
+    this.feed?.cancel();
     this.feed = on ? new WeatherFeed({ store: safeStorage() }) : null;
     this.pullWeather();
   }
@@ -220,7 +228,7 @@ export class CityLife {
 
   private pullWeather(): void {
     const now = this.realNow;
-    if (now !== null && this.weatherAllowed) void this.feed?.tick(now);
+    if (!this.weatherSuspended && now !== null && this.weatherAllowed) void this.feed?.tick(now);
     this.weather.real = now !== null && usable(this.sharedWeather, now) ? this.sharedWeather : this.ownWeather;
   }
 

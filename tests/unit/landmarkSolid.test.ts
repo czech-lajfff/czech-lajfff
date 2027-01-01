@@ -28,7 +28,7 @@ function world(key: string) {
   collision.addTile(`${tx},${tz}`, infos, tile.roads);
   const buildings = { infosNear: (px: number, pz: number, r: number) => infos.filter((i) => Math.abs(i.rec.p[0] - px) <= r && Math.abs(i.rec.p[1] - pz) <= r) };
   createLandmarks(new THREE.Scene(), collision, buildings as never, bridges, false)
-    .placePending({ isAreaLoaded: (px: number, pz: number) => px === x && pz === z, tilesNear: () => [] } as never);
+    .placePending({ isAreaLoaded: (px: number, pz: number) => px === x && pz === z, tilesNear: () => [] } as never, true);
   return collision;
 }
 

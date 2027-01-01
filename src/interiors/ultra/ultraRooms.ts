@@ -54,7 +54,7 @@ export class UltraRooms {
   constructor(private renderer: () => THREE.WebGLRenderer | null, private compile: (scene: THREE.Scene) => Promise<unknown> = async () => {},
     private load: () => Promise<RoomKit> = async () => (await loadLate(() => import('./ultraRoom'))).createRoomKit(), private now: () => number = () => performance.now()) {
     // přepnutí Ultra uvnitř místnosti
-    ultraMode.register({ name: 'místnosti', part: 'interiors', load: async () => null, apply: () => { void this.sync(); }, remove: () => this.undress() });
+    ultraMode.register({ name: 'místnosti', part: 'interiors', load: async () => null, apply: (_data, current) => this.sync(current), remove: () => this.undress() });
   }
 
   get dressed(): DressedRoom | null { return this.room; }
@@ -94,13 +94,13 @@ export class UltraRooms {
   }
   private undress(): void { this.room?.remove(); this.room = null; }
 
-  private async sync(): Promise<void> {
+  private async sync(current = () => !ultraMode.suspended): Promise<void> {
     const scene = this.scene, info = this.info;
-    if (!scene || !info || !ultraMode.has('interiors') || this.room) return;
+    if (!scene || !info || !current() || !ultraMode.has('interiors') || this.room) return;
     const kit = await this.fetch(info.type);
-    if (!kit || this.scene !== scene || this.room || !ultraMode.has('interiors')) return;
+    if (!kit || !current() || this.scene !== scene || this.room || !ultraMode.has('interiors')) return;
     // stahovala se data jiné místnosti
-    if (!this.has(info.type)) return this.sync();
+    if (!this.has(info.type)) return this.sync(current);
     this.dress();
     await this.compile(scene).catch(() => {});
   }
@@ -108,7 +108,8 @@ export class UltraRooms {
   /** každý snímek uvnitř; po neúspěšném stažení zkouší další s prodlevou */
   update(day: number, tint: THREE.Color): void {
     if (this.room) { this.room.update(day, tint); return; }
-    if (this.info && ultraMode.has('interiors') && this.fails && !this.loading && this.now() >= this.retryAt) void this.sync();
+    if (!this.info || !ultraMode.has('interiors') || this.loading) return;
+    if (this.has(this.info.type) || (this.fails && this.now() >= this.retryAt)) void this.sync();
   }
 
   /** odchod: uvolní geometrii, mapu odlesků i světla */

@@ -437,6 +437,13 @@ if (aWheel.y > 0.) transformed = aWheel + wheelRotate(transformed - aWheel, sc);
     this.glassMesh.visible = this.glassCount > 0;
   }
 
+  /** Uvolní i vlastní zdroje dávky (klony materiálů a datové textury); jen pro jednorázové dávky. */
+  dispose(): void {
+    this.mesh.dispose(); this.glassMesh.dispose();
+    for (const m of [this.mesh.material, this.glassMesh.material].flat()) m.dispose();
+    this.damageData.dispose(); this.wheelData?.dispose();
+  }
+
   /** počet aut v posledním snímku */
   get count(): number { return this.used; }
 

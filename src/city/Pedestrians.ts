@@ -1717,7 +1717,7 @@ export class Pedestrians {
     }
   }
 
-  update(dt: number, vehicle: RoadHazard | null = null, horn = false): void {
+  update(dt: number, vehicle: RoadHazard | null = null, horn = false, interactWithPlayer = true): void {
     // nedokončená dávka z přípravy příchodu: tenhle snímek zapíše všechny tak jako tak
     this.unwritten = null;
     this.now += dt;
@@ -1733,7 +1733,7 @@ export class Pedestrians {
     else if (this.dress && this.sampled < HAIR_SAMPLES) this.view.people.prepareLook(generatePerson(this.sampled++ * 7919 + 13, this.dress, undefined, this.sampled % 2 ? 'local' : 'centre'));
     const { player, collision } = this.ctx;
     const pp = player.pos;
-    this.advanceFight();
+    if (interactWithPlayer) this.advanceFight();
     this.transitNow = null;
     const idx = this.roads?.crossings;
     if (idx) {
@@ -1750,7 +1750,7 @@ export class Pedestrians {
     const siren = this.roads?.siren() ?? null;
     const service = siren && roadHazard(siren.x, siren.y, siren.z, siren.h, siren.v, siren.spec.length / 2, siren.spec.width / 2, true);
     const react = this.hazards.prepare(vehicle, service) || horn;
-    const foot = this.ctx.outdoors && player.mode === 'foot';
+    const foot = interactWithPlayer && this.ctx.outdoors && player.mode === 'foot';
     const playerSpeed2 = player.vel.x * player.vel.x + player.vel.z * player.vel.z;
     const playerReaction = foot && !this.ctx.input.uiOpen && !player.swimming && !player.skating && !player.ragdollActive
       && playerSpeed2 >= PLAYER_MIN_SPEED * PLAYER_MIN_SPEED;
@@ -2043,8 +2043,10 @@ export class Pedestrians {
     this.hitTimer -= dt;
     if (this.roads && this.hitTimer <= 0) { this.hitTimer = 0.2; this.countHits(); }
     this.tours.update(this.ctx, this.density > 0 ? this.dress : null, this.rain, this.closures);
-    this.tryStartDefensiveFight();
-    this.offerFightInteraction();
+    if (interactWithPlayer) {
+      this.tryStartDefensiveFight();
+      this.offerFightInteraction();
+    }
     this.view.write(this.peds, this.rain > 0.15, dt, this.ctx.camera.position, this.tours.visible);
     this.dogs.update(this.peds, dt, this.rain, this.dress?.temp ?? 12);
   }
@@ -2738,6 +2740,11 @@ export class Pedestrians {
   /** Leží bod ve vozovce s provozem nebo v jízdní dráze MHD? */
   onRoadway(x: number, z: number): boolean {
     return !!this.roads && this.roadBands(x, z, 2).some((b) => !clearOfBand(x, z, x, z, b, b.r));
+  }
+
+  /** přidá do `out` chodce (i skupinky) do `r` metrů od bodu */
+  peopleWithin(x: number, z: number, r: number, out: { x: number; y: number; z: number }[]): void {
+    for (const q of this.peds) if (Math.hypot(q.x - x, q.z - z) < r) out.push({ x: q.x, y: q.y, z: q.z });
   }
 
   /** Je do `r` metrů od bodu nějaký chodec? */

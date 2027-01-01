@@ -1,0 +1,86 @@
+/* Režim Jízda (#1809): barvy, písmo a posuvník z theme.css. */
+#ride-picker {
+  box-sizing: border-box; width: min(64rem, 96vw); max-width: 96vw; height: min(92dvh, 46rem); max-height: 92dvh;
+  padding: var(--s3); color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r3); box-shadow: var(--shadow-high); font: 400 1rem/1.3 var(--font);
+}
+#ride-picker[open] { display: flex; flex-direction: column; gap: var(--s2); }
+#ride-picker::backdrop { background: rgba(8, 10, 14, .6); }
+#ride-picker header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#ride-picker h2 { flex: 1 1 auto; margin: 0; font-size: 1.25rem; }
+#ride-picker h3 { margin: 0 0 var(--s2); font-size: 1rem; color: var(--muted); }
+#ride-picker nav { display: flex; flex: none; gap: var(--s1); overflow-x: auto; scrollbar-width: none; }
+#ride-picker header button, #ride-picker nav button {
+  flex: none; min-height: 2.5rem; padding: 4px var(--s3); color: var(--text); background: var(--surface-2);
+  border: 0; border-radius: var(--r2); font: 600 .875rem var(--font); cursor: pointer;
+}
+#ride-picker output { display: block; color: var(--accent); }
+#ride-picker output:empty { display: none; }
+#ride-picker .ride-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 3px;
+  scrollbar-width: thin; scrollbar-color: #59646f transparent;
+}
+#ride-picker section + section { margin-top: var(--s4); }
+#ride-picker ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.25rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+#ride-picker li { display: flex; }
+#ride-picker li button {
+  display: flex; flex-direction: column; align-items: center; justify-content: start; gap: var(--s1); width: 100%;
+  padding: var(--s2); color: var(--text); background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r2); font: inherit; cursor: pointer;
+}
+#ride-picker button:focus-visible, #ride-bar button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+#ride-picker img { max-width: 100%; height: auto; }
+#ride-picker li span { font-size: .8125rem; color: var(--muted); }
+/* na nízké obrazovce nesmí hlavička vytlačit karty */
+@media (max-height: 420px) {
+  #ride-picker { height: 96dvh; max-height: 96dvh; gap: var(--s1); padding: var(--s2); }
+  #ride-picker h2 { font-size: 1.05rem; }
+  #ride-picker header button, #ride-picker nav button { min-height: 2.25rem; }
+  #ride-picker img { width: 6rem; }
+  body.touch #ride-picker img { max-width: min(100%, 96px, max(64px, 100dvh - 8.25rem)); }
+}
+body.touch #ride-picker :is(header, nav) button { min-height: max(44px, 2.5rem); }
+body.ride-mode #hud-vitals, body.ride-mode #hud-help { display: none !important; }
+#ride-bar { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); max-width: 60vw; pointer-events: auto; }
+#ride-bar[hidden] { display: none; }
+#ride-bar button { display: flex; align-items: center; gap: var(--s2); min-height: 2.75rem; padding: 6px var(--s3); color: var(--text); background: var(--panel); border: 0; border-radius: var(--r2); font: 600 .9375rem var(--font); cursor: pointer; touch-action: manipulation; }
+/* na dotyku je ve vozidle jedinou akcí „Vyměnit“, ztišené F by ji zdvojovalo */
+body.ride-mode #touch:not([data-ctx=foot]) [data-touch=f] { display: none !important; }
+/* na výšku patří nahoře místo dotykovým tlačítkům a mapce, lišta je pod názvem ulice */
+@media (max-width: 500px) and (orientation: portrait) {
+  body.touch #ride-bar { top: min(17rem, 284px); right: 8px; flex-direction: column; align-items: flex-end; }
+  body.touch.ride-mode #hud[data-mode=flight] #ride-bar {
+    top: 184px;
+    left: 8px;
+    max-width: none;
+    flex-direction: row;
+  }
+  @container herni-plocha (width < 15rem) {
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud { font-size: min(.75rem, 16px); }
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud .fh-main { gap: 8px; font-size: min(1.25rem, 21px); }
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud .fh-main small { font-size: min(.875rem, 14px); }
+  }
+}
+@media (max-width: 500px), (max-height: 500px) {
+  body.touch #ride-bar button { font-size: min(.9375rem, 18px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #ride-bar {
+    top: 64px;
+    right: calc(var(--edge) + var(--map) + 8px);
+    max-width: calc(55vw - var(--edge) - var(--map) - 8px);
+  }
+  @container herni-plocha (width > 18rem) and (height < 15rem) {
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud {
+      max-width: calc(100vw - 420px);
+      padding: 6px 8px;
+    }
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud .fh-main {
+      flex-direction: row;
+      gap: 6px;
+      font-size: min(1rem, 19px);
+    }
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud .fh-main small { font-size: min(.875rem, 13px); }
+    body.touch.ride-mode #hud[data-mode=flight] #flight-hud :is(.fh-sub, .fh-ils, .fh-hint) { display: none; }
+  }
+}

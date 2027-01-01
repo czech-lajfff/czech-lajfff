@@ -5,7 +5,20 @@ import { modeAction, modes, orbit, type TitleMode } from '../../src/ui/titleMode
 describe('úvodní nabídka', () => {
   it('nabídne dostupné režimy a jedinečné klíče', () => {
     expect(new Set(modes.map(m => m.id)).size).toBe(modes.length);
-    expect(modes.filter(m => m.state === 'title.available').map(m => m.id)).toEqual(['real-life', 'god', 'sports']);
+    expect(modes.filter(m => m.state === 'title.available').map(m => m.id)).toEqual(['real-life', 'god', 'sports', 'free-camera', 'bird-view', 'ride']);
+  });
+
+  it('nové režimy mají samostatné sloty a rozpracované karty zůstávají skryté', () => {
+    expect(modeEntry('free-camera').saveKey).toBe('prague-life-free-camera-save');
+    expect(modeEntry('bird-view').saveKey).toBe('prague-life-bird-view-save');
+    expect(modes.some(mode => mode.id === 'bird-view')).toBe(true);
+    expect(sessionMode('?mode=bird-view&title=1')).toBe('bird-view');
+    expect(modeEntry('ride').saveKey).toBe('prague-life-ride-save');
+    expect(modes.some(mode => mode.id === 'ride')).toBe(true);
+    expect(selectedMode('?mode=ride')).toBe('ride');
+    expect(titleEntry('?mode=ride', false)).toBe('direct');
+    expect(sessionMode('?mode=free-camera')).toBe('free-camera');
+    expect(titleEntry('?mode=free-camera', false)).toBe('direct');
   });
 
   it('každá dostupná karta má režim v registru a naopak', () => {

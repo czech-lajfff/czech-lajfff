@@ -7,12 +7,31 @@ import { runBudgetedSteps } from '../../core/workBudget';
 const SLICE_MS = 2, SLICE_HURRY_MS = 6, PAUSE_MS = 6;
 const queue: { order: number; go: () => void }[] = [];
 let running = false, hurry = false, orders = 0;
+let suspended = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
 /** pořadí nové postavy: kdo začal dřív, dokončí se dřív (dav začíná od nejbližších) */
 export const nextOrder = (): number => ++orders;
 
 export function hurryUp(on: boolean): void { hurry = on; }
 
+export function suspendUltraPeople(on: boolean): void {
+  suspended = on;
+  if (on) {
+    clearTimeout(timer);
+    timer = undefined;
+  } else schedule(0);
+}
+
+function schedule(delay: number): void {
+  if (running || suspended || timer !== undefined || !queue.length) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    void pump();
+  }, delay);
+}
+
 async function pump(): Promise<void> {
+  running = true;
   const until = performance.now() + (hurry ? SLICE_HURRY_MS : SLICE_MS);
   do {
     let first = 0;
@@ -20,15 +39,16 @@ async function pump(): Promise<void> {
     queue.splice(first, 1)[0].go();
     // probuzený výpočet doběhne k dalšímu `turn()` dřív, než se změří čas
     for (let i = 0; i < 4; i++) await null;
-  } while (queue.length && performance.now() < until);
-  if (queue.length) setTimeout(() => void pump(), PAUSE_MS); else running = false;
+  } while (!suspended && queue.length && performance.now() < until);
+  running = false;
+  schedule(PAUSE_MS);
 }
 
 /** počká, až na výpočet přijde řada; společná data (tělo) mají přednost před vším */
 export function turn(order = 0): Promise<void> {
   return new Promise((go) => {
     queue.push({ order, go });
-    if (!running) { running = true; setTimeout(() => void pump(), 0); }
+    schedule(0);
   });
 }
 

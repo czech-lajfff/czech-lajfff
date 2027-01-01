@@ -79,6 +79,8 @@ export interface Seg {
   temporary?: boolean;
   /** Zábradlí mostovky má po celé délce stejnou výšku nad šikmou deskou. */
   deckGuard?: true;
+  /** Kolize se samostatně popsanou hranou úchopu nebo bez hrany úchopu. */
+  noGrip?: true;
   /** Horní hrana kopíruje sklon sjezdu. Stěna zůstává překážkou pro kameru i pevné objekty. */
   slopedGuard?: true;
   /** tvar úseku pro `resolveIn`, plní `addSeg` */
@@ -99,6 +101,8 @@ export class SegShape {
 export interface GripEdge extends Seg {}
 /** Slim obstacles that only vehicles collide with; pedestrian movement deliberately ignores this index. */
 export interface VehicleObstacle { x: number; z: number; radius: number; base: number; top: number }
+/** o kolik níž než deska už její plný parapet nepřekáží (m) */
+const UNDER_PARAPET = 1;
 /** o kolik výš než nohy smí být patro trati lanovky, aby na něj krok dosáhl (m) */
 const RAIL_STEP = 0.3;
 interface Floor { stair?: boolean; lip?: GripEdge; key: string; y: number; p: ArrayLike<number>; holes?: ArrayLike<number>[]; wallHeight?: number; underside?: number }
@@ -911,7 +915,7 @@ export class Collision {
 
   /** Hrany jen pro úchop doplní běžné kolizní úseky, ale nepřekážejí chodcům ani vozidlům. */
   gripSegmentsNear(x: number, z: number, r: number): GripEdge[] {
-    const out = this.segmentsNear(x, z, r);
+    const out = this.segmentsNear(x, z, r).filter(s => !s.noGrip);
     const extra = new Set<GripEdge>();
     this.forCells(x-r, z-r, x+r, z+r, k => {
       for (const e of this.parapets.get(k) ?? []) extra.add(e);
@@ -1029,6 +1033,8 @@ export class Collision {
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           if (g.sloped && y + h < g.base + (g.endBase - g.base) * t) continue;
           if ((s.deckGuard || s.slopedGuard) && y > g.top + (g.topB - g.top) * t - 0.2) continue;
+          // Zábradlí plného parapetu stojí na desce: kdo je pod ní (podjezd), o něj nezavadí.
+          if (s.noGrip && y < g.base + (g.endBase - g.base) * t - UNDER_PARAPET) continue;
           const px = g.ax + dx * t, pz = g.az + dz * t;
           // Při běhu po skutečném střešním plášti nesmí jeho obvodová stěna působit jako neprůchozí zeď;
           // stěna vyššího sousedního domu ale zastaví.
@@ -1318,9 +1324,9 @@ export class Collision {
   }
 
   /** Celé obrysy z jediné buňky. Dosah původního paprsku zůstává jen pro kompatibilitu. */
-  inside(x: number, z: number, y: number, _reach = 400): boolean {
+  inside(x: number, z: number, y: number, _reach = 400, body = 1.8): boolean {
     for (const f of this.footprints.query(x, z, 0, [], false)) {
-      if (containsBody(f, x, z, y, this.height)) return true;
+      if (containsBody(f, x, z, y, this.height, body)) return true;
     }
     return false;
   }
@@ -1344,6 +1350,7 @@ export class Collision {
         const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / length2));
         if (s.endBase !== undefined && y + 1.8 < s.base + (s.endBase - s.base) * t) continue;
         if ((s.deckGuard || s.slopedGuard) && y > s.top + ((s.topB ?? s.top) - s.top) * t - 0.2) continue;
+        if (s.noGrip && y < s.base + ((s.endBase ?? s.base) - s.base) * t - UNDER_PARAPET) continue;
         const ox = x - (s.ax + dx * t), oz = z - (s.az + dz * t);
         if (ox * ox + oz * oz < r * r) return false;
       }

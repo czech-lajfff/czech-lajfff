@@ -40,7 +40,7 @@ export interface ModeRules {
 
 export type ModeId =
   | 'real-life' | 'god' | 'sports' | 'flood' | 'hero'
-  | 'simulation' | 'multiplayer' | 'mmo' | 'tour';
+  | 'simulation' | 'multiplayer' | 'mmo' | 'tour' | 'free-camera' | 'bird-view' | 'ride';
 
 export type ModeMenuState = 'title.available' | 'title.soon' | 'title.v2' | 'title.v3';
 
@@ -136,6 +136,27 @@ export const modeRegistry: readonly ModeEntry[] = [
     rules: rules(),
   },
   {
+    id: 'free-camera',
+    title: { labelKey: 'title.freeCamera', detailKey: 'title.freeCameraInfo', state: 'title.available' },
+    url: { param: 'mode', value: 'free-camera' },
+    saveKey: 'prague-life-free-camera-save',
+    rules: rules({ launchable: true }),
+  },
+  {
+    id: 'bird-view',
+    title: { labelKey: 'title.birdView', detailKey: 'title.birdViewInfo', state: 'title.available' },
+    url: { param: 'mode', value: 'bird-view' },
+    saveKey: 'prague-life-bird-view-save',
+    rules: rules({ launchable: true }),
+  },
+  {
+    id: 'ride',
+    title: { labelKey: 'title.ride', detailKey: 'title.rideInfo', state: 'title.available' },
+    url: { param: 'mode', value: 'ride', aliases: [{ param: 'rideTrial', value: '1' }] },
+    saveKey: 'prague-life-ride-save',
+    rules: rules({ launchable: true }),
+  },
+  {
     id: 'flood',
     title: { labelKey: 'flood2002.app', detailKey: 'flood2002.title', state: 'title.available', menu: false },
     url: { param: 'mode', value: 'flood' },
@@ -182,6 +203,18 @@ export function modeHref(href: string, mode: ModeEntry): string {
   const url = new URL(href);
   url.searchParams.set(mode.url.param, mode.url.value);
   url.searchParams.delete('title');
+  // zkušební parametr Jízdy nesmí přebít jiný režim
+  if (mode.id !== 'ride') url.searchParams.delete('rideTrial');
+  return url.href;
+}
+
+/** Adresa nabídky po přepnutí do Božského režimu nebo z něj; zkušební parametr Jízdy výběr nepřebije. */
+export function godSwitchHref(href: string, toGod: boolean): string {
+  const url = new URL(href), god = modeEntry('god').url;
+  if (toGod) url.searchParams.set(god.param, god.value);
+  else url.searchParams.delete(god.param);
+  url.searchParams.delete('rideTrial');
+  url.searchParams.set('title', '1');
   return url.href;
 }
 
@@ -226,9 +259,9 @@ export function selectedMode(search: string): ModeId | null {
 }
 
 /** Režim relace pro úvodní obrazovku a její titulek. */
-export function sessionMode(search: string): 'real-life' | 'god' | 'sports' {
+export function sessionMode(search: string): 'real-life' | 'god' | 'sports' | 'free-camera' | 'bird-view' | 'ride' {
   const id = selectedMode(search);
-  return id === 'god' || id === 'sports' ? id : 'real-life';
+  return id === 'god' || id === 'sports' || id === 'free-camera' || id === 'bird-view' || id === 'ride' ? id : 'real-life';
 }
 
 // Režim se mění načtením nové stránky. Všechny přístupy ke slotu musí použít tutéž relaci.
@@ -237,7 +270,9 @@ export const godSession = typeof location !== 'undefined' && sessionMode(locatio
 /** Přímý vstup z adresy: alias (`?heroTrial=1`) má přednost před `title`, výslovná karta před nabídkou. */
 export function titleEntry(search: string, automated: boolean) {
   const p = new URLSearchParams(search);
-  if (aliasMode(search)) return 'direct';
+  // zkušební adresa Jízdy s ?title=1 patří do nabídky, jako ?mode=ride
+  const alias = aliasMode(search);
+  if (alias && !(alias.id === 'ride' && p.get('title') === '1')) return 'direct';
   if (p.get('title') === '1') return 'title';
   if (selectedMode(search)) return 'direct';
   return (p.get('title') ?? (automated ? '0' : '1')) === '0' ? 'legacy' : 'title';

@@ -22,14 +22,10 @@ export interface UltraWaterContext {
 
 /** `prepare` přeloží shadery předem, aby výměna za hry neškubla */
 export function registerUltraWater(ctx: UltraWaterContext, prepare: (o: Object3D) => Promise<unknown>): () => void {
-  let on = false;
   return ultraMode.register<UltraRiver>({
     name: 'Vltava', part: 'water',
     load: async () => new (await import('./UltraRiver')).UltraRiver(ctx),
-    apply: (river) => {
-      on = true;
-      void prepare(river.sample).catch(() => {}).then(() => { if (on) river.install(); });
-    },
-    remove: (river) => { on = false; river.uninstall(); },
+    apply: (river, current) => prepare(river.sample).catch(() => {}).then(() => { if (current()) river.install(); }),
+    remove: (river) => river.uninstall(),
   });
 }

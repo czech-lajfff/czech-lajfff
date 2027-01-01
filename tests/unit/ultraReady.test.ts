@@ -28,7 +28,7 @@ describe('čekání na přípravu postav', () => {
   afterEach(() => { ultraMode.set(false); vi.restoreAllMocks(); });
 
   it('na pomalém připojení se s odloženými daty nečeká', async () => {
-    const register = vi.spyOn(ultraMode, 'register').mockReturnValue(() => {});
+    const register = vi.spyOn(ultraMode, 'register').mockReturnValue(Object.assign(() => {}, { refresh: () => {} }));
     const wait = registerUltraReady({ dress: () => DAYS[0] } as never), names = Object.keys(DEFER_ORDER), name = register.mock.calls[0][0].name;
     // vlastní jméno kvůli ukazateli stahování; na pomalé lince až po všem, co je vidět
     expect(names.at(-1)).toBe(name);

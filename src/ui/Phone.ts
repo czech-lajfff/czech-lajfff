@@ -16,7 +16,7 @@ import { t, fmtNum, fmtDist, getLanguage } from '../i18n';
 import { pragueClock } from '../core/GameTime';
 
 import { canRefreshView } from './viewLogic';
-import { escapeHtml, PHONE_GROUPS, phoneGroup, PhoneUsage } from './phoneHome';
+import { escapeHtml, PHONE_GROUPS, phoneGroup, PhoneUsage, type Notice } from './phoneHome';
 import { taxiDestination, taxiDistance, taxiOffers } from './phoneTaxi';
 import { photoPassDone, photoPassLandmarks } from './phonePhotos';
 
@@ -217,6 +217,7 @@ export class Phone {
 
   private noticeVersion = -1;
   private ticketReceipt?: (typeof TICKETS)[number];
+  private ticketProblem?: Notice;
   /** Kopie posledního hlášení i mimo domovskou obrazovku. Čtečce ho oznamuje jen HUD. */
   private syncNotice(): void {
     const { notices } = this.ctx.hud;
@@ -224,14 +225,16 @@ export class Phone {
     this.noticeVersion = notices.version;
     const strip = this.el.querySelector<HTMLElement>('.phone-latest')!;
     const receipt = this.ticketReceipt;
+    const latest = this.ticketProblem ?? notices.list[0];
     strip.toggleAttribute('data-ticket-receipt', !!receipt);
+    strip.toggleAttribute('data-ticket-failed', !!this.ticketProblem);
+    strip.toggleAttribute('data-save-failed', this.el.classList.contains('at-home') && latest?.text === t('ui.saveFailed'));
     if (receipt) {
       strip.dataset.kind = 'good';
       strip.removeAttribute('data-home-only');
       setIconText(strip.querySelector('span')!, t('ticket.bought', { label: t(receipt.label), price: formatKc(receipt.price) }));
       return;
     }
-    const latest = notices.list[0];
     strip.dataset.kind = latest?.kind ?? 'info';
     // Sezónní upoutávka patří jen na domovskou obrazovku, v aplikacích by zabírala místo seznamu.
     strip.toggleAttribute('data-home-only', latest?.text === t('ui.xmasMarkets'));
@@ -319,6 +322,7 @@ export class Phone {
   private home(): void {
     this.closeCurrentApp();
     this.ticketReceipt = undefined;
+    this.ticketProblem = undefined;
     this.view = { a: 'home' };
     const { time } = this.ctx;
     this.homeShown = this.homeKey();
@@ -352,7 +356,10 @@ export class Phone {
   private act(a: string, v?: string, live = false): void {
     const { economy } = this.ctx;
     const openingTickets = a === 'tickets' && !('a' in this.view && this.view.a === 'tickets');
-    if (a !== 'tickets' && a !== 'buy') this.ticketReceipt = undefined;
+    if (a !== 'tickets' && a !== 'buy') {
+      this.ticketReceipt = undefined;
+      this.ticketProblem = undefined;
+    }
     // počítá se jen otevření z domovské obrazovky, ne tlačítka uvnitř aplikací
     if (!live && 'a' in this.view && this.view.a === 'home' && a !== 'home') { this.usage.opened(a); this.from = a; }
     if (canRefreshView(a)) this.view = { a, v };
@@ -380,7 +387,9 @@ export class Phone {
         if (!ticket) return;
         const forTrip = ticket.kind === '24h' && this.actions.tripTicket?.() && !economy.hasValidTicket('funicular');
         const compact = this.ctx.input.touchMode && matchMedia('(orientation: landscape) and (max-height: 500px)').matches;
-        this.ticketReceipt = economy.buyTicket(ticket.kind) && (forTrip || compact) ? ticket : undefined;
+        const bought = economy.buyTicket(ticket.kind);
+        this.ticketReceipt = bought && (forTrip || compact) ? ticket : undefined;
+        this.ticketProblem = bought ? undefined : this.ctx.hud.notices.list[0];
         this.act('tickets');
         if (this.ticketReceipt) {
           const target = this.el.querySelector<HTMLElement>(forTrip ? '[data-a="trip"]' : '.ticket-validity');
@@ -439,8 +448,12 @@ export class Phone {
         notices.markSeen();
         return this.render(t('phone.app.notices'), rows ? `<ul class="phone-news">${rows}</ul>` : `<p>${t('phone.notices.none')}</p>`);
       }
-      case 'help':
-        return this.render(t('phone.help.title'), `<div class="phone-text">${t('phone.help.body', helpKeys(this.ctx.input.bindings))}</div>`);
+      case 'help': {
+        const keys = helpKeys(this.ctx.input.bindings);
+        const god = this.ctx.gameMode === 'god' ? `<p>${t('god.help', keys)}</p>` : '';
+        const ride = this.ctx.gameMode === 'ride' ? t('ride.phoneHelp') : '';
+        return this.render(t('phone.help.title'), `<div class="phone-text">${ride}${t('phone.help.body', keys)}${god}</div>`);
+      }
       case 'save': this.actions.save(); return;
       case 'sound': this.actions.sound(); this.home(); this.el.querySelector<HTMLElement>('[data-a="sound"]')?.focus(); return;
       case 'credits':

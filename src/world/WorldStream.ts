@@ -3,6 +3,7 @@ import { reportWorkerAssetFailure } from '../core/workerAssetFailure';
 import { placeStationShelter } from './prubezna';
 import { withoutStationGates } from '../vehicles/stationGates';
 import { withoutTunnelParking } from './vysehradStreet';
+import type { LandmarkArea } from './landmarkQueue';
 import type { RoofDetail } from './roofDetail';
 import { fitLetnaTile } from '../roads/letnaPortal';
 import { fitNarrowTile } from '../roads/narrowStreets';
@@ -95,6 +96,12 @@ export class WorldStream {
   }
 
   readonly onParkingChanged: TileListener[] = [];
+  /** před jednorázovým výběrem místa podle kolizí (cíl přesunu, místo mise): postavit, co čeká ve frontě */
+  prepareSite?: (x: number, z: number) => void;
+  /** památky u cíle přesunu, které ještě čekají na dlaždice (`waitForTravel` na ně krátce počká) */
+  waitingSites?: (x: number, z: number) => LandmarkArea[];
+  /** dlaždice, které se mají stáhnout a zpracovat před ostatním okolím; jeden záznam na běžící požadavek */
+  private readonly priorities = new Set<ReadonlySet<string>>();
   readonly onTileUnloaded: TileListener[] = [];
   /** průjezdný profil tramvají: umístění značek, lamp a mobiliáře */
   tramClear: TramClearance | null = null;
@@ -139,6 +146,8 @@ export class WorldStream {
   private ready: Extract<FromWorker, { t: 'tile' }>[] = [];
   private worker!: Worker;
   private init: Extract<ToWorker, { t: 'init' }>;
+  // BuildingInfo žije déle než zpráva workeru. Funkci proto nevytváříme v apply().
+  private readonly streetHeight = (x: number, z: number) => sampleHeight(this.init.terrain, x, z);
   private restarts = new RestartLimit();
   /** splněno, jakmile jsou kóty střech rozhodnuté (načtené, nebo do konce běhu nepoužité) */
   private roofHeights: Promise<void> = Promise.resolve();
@@ -437,6 +446,13 @@ export class WorldStream {
     this.send({ t: 'roofView', ...this.roofView });
   }
 
+  /** Dokud se dlaždice těchto okruhů stahují, žádá jen je a zpracuje je první; vrací funkci, která zruší přednost jen tohoto volání. */
+  prioritize(areas: readonly LandmarkArea[]): () => void {
+    const keys = new Set(areas.flatMap((a) => this.wantedAround(a.x, a.z, a.radius).map(([tx, tz]) => tileKey(tx, tz))));
+    this.priorities.add(keys);
+    return () => { this.priorities.delete(keys); };
+  }
+
   /**
    * Každý snímek: vyžádá chybějící dlaždice v okolí ohniska, uvolní vzdálené a zpracuje hotové
    * dlaždice z workeru (max. `budgetMs`, alespoň jednu).
@@ -468,8 +484,22 @@ export class WorldStream {
     let slow = false;
     for (const at of this.fetching.values()) if (now - at >= 1500) { slow = true; break; }
     this.onStatus?.(empty ? 'empty' : slow ? 'slow' : null);
+    const urgent = (tx: number, tz: number) => {
+      for (const keys of this.priorities) if (keys.has(tileKey(tx, tz))) return 1;
+      return 0;
+    };
+    // Dokud se přednostní dlaždice stahuje, jiné se nežádají: worker je zpracovává v pořadí, v jakém se stáhnou.
+    // Ta, která čeká na další pokus, nikoho nezdržuje. Okolí současného ohniska (i cizího přesunu) a dronem
+    // opuštěné postavy se žádá vždy.
+    const only = this.priorities.size > 0 && wanted.some(([tx, tz]) => urgent(tx, tz)
+      && !this.tiles.has(tileKey(tx, tz)) && !this.retry.waiting(tileKey(tx, tz), now));
+    if (this.priorities.size) wanted.sort((a, b) => urgent(...b) - urgent(...a));
+    const keep = this.keepAround;
+    const needed = (tx: number, tz: number) => urgent(tx, tz) || this.tileRectDist(tx, tz, fx, fz) <= WorldStream.KEEP
+      || (!!keep && this.tileRectDist(tx, tz, keep.x, keep.z) <= WorldStream.KEEP);
     for (const [tx, tz] of wanted) {
       if (inFlight >= this.maxInFlight) break;
+      if (only && !needed(tx, tz)) continue;
       const k = tileKey(tx, tz);
       // requested označuje i už nainstalované dlaždice. Prázdná náhrada se
       // znovu žádá až po prodlevě, aniž bychom ji během přenosu odstranili.
@@ -490,7 +520,8 @@ export class WorldStream {
     // celá dlaždice najednou stála ~15 ms CPU a za jízdy / letu to byl vynechaný snímek
     const t0 = performance.now();
     let applied = 0, steps = 0;
-    if (this.ready.length > 1) this.ready.sort((a, b) => this.tileRectDist(b.tx, b.tz, fx, fz) - this.tileRectDist(a.tx, a.tz, fx, fz));
+    // bere se od konce: přednostní dlaždice nakonec, jinak od nejbližší
+    if (this.ready.length > 1) this.ready.sort((a, b) => urgent(a.tx, a.tz) - urgent(b.tx, b.tz) || this.tileRectDist(b.tx, b.tz, fx, fz) - this.tileRectDist(a.tx, a.tz, fx, fz));
     while (steps === 0 || performance.now() - t0 < budgetMs) {
       if (this.applying.length) { this.applyStep(this.applying[0]); steps++; continue; }
       if (!this.ready.length) break;
@@ -604,8 +635,7 @@ export class WorldStream {
     data.fences = m.fences;
     data.gardenTrees = m.gardenTrees;
     this.stats.decodeMs += performance.now() - td;
-    const streetHeight = (x: number, z: number) => sampleHeight(this.init.terrain, x, z);
-    const infos: BuildingInfo[] = data.buildings.map((rec, i) => ({ rec, base: m.infos[i * 2], top: m.infos[i * 2 + 1], streetHeight }));
+    const infos: BuildingInfo[] = data.buildings.map((rec, i) => ({ rec, base: m.infos[i * 2], top: m.infos[i * 2 + 1], streetHeight: this.streetHeight }));
     // podloubí spočítal worker spolu s geometrií (stejné úseky pro kolize)
     for (const i of m.flats ?? []) infos[i].flatTop = true;
     const tops = m.iprTops;

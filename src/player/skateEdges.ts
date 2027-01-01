@@ -10,7 +10,7 @@ export class SkateEdges {
   constructor(private roads:Group,private collision:Collision){}
   near(x:number,z:number):GrindEdge[] {
     const edges:GrindEdge[]=this.collision.segmentsNear(x,z,.35)
-      .filter(s=>s.id<0 && Math.max(s.top,s.topB??s.top)-s.base<1.6)
+      .filter(s=>s.id<0 && !s.noGrip && Math.max(s.top,s.topB??s.top)-s.base<1.6)
       .map(s=>({ax:s.ax,az:s.az,bx:s.bx,bz:s.bz,top:s.top,endTop:s.topB}));
     for(const obj of this.roads.children){
       const geo=(obj as Mesh).geometry,b=geo.boundingBox;

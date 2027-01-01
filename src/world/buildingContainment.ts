@@ -56,9 +56,9 @@ function inCut(lines: Map<ArrayLike<number>, number>, x: number, z: number): boo
   return false;
 }
 
-export function containsBody({ info, bottom, topAt, wall, cuts, halls }: Footprint, x: number, z: number, y: number, height: HeightFn): boolean {
+export function containsBody({ info, bottom, topAt, wall, cuts, halls }: Footprint, x: number, z: number, y: number, height: HeightFn, body = 1.8): boolean {
   const { rec, base, passage } = info, top = topAt?.(x, z) ?? info.collisionTop ?? info.top;
-  const head = y + 1.8;
+  const head = y + body;
   if (!wall && (head < bottom || y > top - 0.2 || bottom >= top)) return false;
   if (!pointInRing(x, z, rec.p) || rec.holes?.some(h => pointInRing(x, z, h))) return false;
   if (wall) return y < wallTop(height, x, z, rec.h) - 0.2 && !wall.some(o => pointInRing(x, z, o.quad));

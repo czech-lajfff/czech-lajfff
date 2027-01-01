@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  activeMode, clearModeHref, energyDrainEnabled, modeAliasHref, modeEntry, modeHref, modeRegistry, modeRules,
-  recoveryModeHref, requestedMode, resolveMode, selectedMode, sessionMode, sessionRules, titleEntry, type ModeEntry, type ModeId,
-  type ModeRules,
-} from '../../src/core/gameMode';
+import { activeMode, clearModeHref, energyDrainEnabled, modeAliasHref, modeEntry, modeHref, modeRegistry, modeRules, godSwitchHref, sessionMode, recoveryModeHref, requestedMode, resolveMode, selectedMode, sessionRules, titleEntry, type ModeEntry, type ModeId, type ModeRules } from '../../src/core/gameMode';
+import { activeSaveSlot } from '../../src/save/saveSlots';
 
 /** Jediné režimy, ve kterých má dané pravidlo platit; hlídá i nová pravidla proti rozšíření mimo vlastní režim. */
 const RULE_MODES: Record<keyof ModeRules, readonly ModeId[]> = {
@@ -23,7 +20,7 @@ const RULE_MODES: Record<keyof ModeRules, readonly ModeId[]> = {
   realTime: ['real-life', 'god'],
   taxiLicence: ['real-life'],
   godMode: ['god'],
-  launchable: ['real-life', 'god', 'sports'],
+  launchable: ['real-life', 'god', 'sports', 'free-camera', 'bird-view', 'ride'],
 };
 
 describe('registr režimů', () => {
@@ -40,9 +37,9 @@ describe('registr režimů', () => {
     }
   });
 
-  it('dostupné jsou Real life, God, Sporty a povodeň; Pérák i ostatní jsou připravované', () => {
+  it('dostupné jsou Real life, God, Sporty, Volná kamera a povodeň; Pérák i ostatní jsou připravované', () => {
     expect(modeRegistry.filter((m) => m.title.state === 'title.available').map((m) => m.id))
-      .toEqual(['real-life', 'god', 'sports', 'flood']);
+      .toEqual(['real-life', 'god', 'sports', 'free-camera', 'bird-view', 'ride', 'flood']);
     expect(modeRegistry.filter((m) => m.title.state !== 'title.available').map((m) => [m.id, m.title.state]))
       .toEqual([['multiplayer', 'title.v2'], ['mmo', 'title.v3'], ['simulation', 'title.soon'], ['hero', 'title.soon'], ['tour', 'title.soon']]);
     expect(modeEntry('hero').title.state).toBe('title.soon');
@@ -107,6 +104,13 @@ describe('registr režimů', () => {
     for (const id of ['flood', 'hero', 'simulation', 'multiplayer', 'mmo', 'tour'] as const) {
       expect(modeRules[id].launchable, id).toBe(false);
     }
+  });
+
+  it('?mode=bird-view spustí režim přímo, s vlastním slotem a kartou v nabídce', () => {
+    expect(resolveMode('?mode=bird-view')?.id).toBe('bird-view');
+    expect(activeSaveSlot('?mode=bird-view').key).toBe('prague-life-bird-view-save');
+    expect(titleEntry('?mode=bird-view', false)).toBe('direct');
+    expect(selectedMode('?mode=bird-view')).toBe('bird-view');
   });
 
   it('adresa vybere dostupný režim i starší alias heroTrial=1, ostatní spadnou na Real life', () => {
@@ -191,4 +195,41 @@ it('povodeň z telefonu dočasně vypíná celu a ukládání bez vlastní karty
   }
   expect(sessionRules('real-life', false, true, false).detentionCell).toBe(false);
   expect(sessionRules('real-life', true, false, false).detentionCell).toBe(false);
+});
+
+it('odložená nabídka drží režim relace i u skryté Ptačí perspektivy', () => {
+  expect(sessionMode('?mode=bird-view')).toBe('bird-view');
+  expect(sessionMode('?mode=free-camera')).toBe('free-camera');
+  expect(sessionMode('?mode=mmo')).toBe('real-life');
+});
+
+it('Jízda má v nabídce vlastní relaci a přechod do jiného režimu zahodí zkušební parametr', () => {
+  expect(sessionMode('?rideTrial=1&title=1')).toBe('ride');
+  expect(sessionMode('?mode=ride')).toBe('ride');
+  expect(sessionMode('?mode=bird-view')).toBe('bird-view');
+  expect(titleEntry('?mode=ride', false)).toBe('direct');
+  // nabídka se ukáže a její titulek souhlasí se spuštěným režimem
+  for (const search of ['?mode=ride&title=1', '?rideTrial=1&title=1']) {
+    expect(titleEntry(search, false)).toBe('title');
+    expect(sessionMode(search)).toBe(resolveMode(search)?.id);
+  }
+  expect(selectedMode('?mode=ride')).toBe('ride');
+  expect(modeHref('https://x.test/?rideTrial=1&title=1', modeEntry('real-life'))).toBe('https://x.test/?mode=real-life');
+  expect(modeHref('https://x.test/?rideTrial=1', modeEntry('ride'))).toBe('https://x.test/?rideTrial=1&mode=ride');
+});
+
+it('ze zkušební adresy Jízdy přes Božský režim do Real life Jízda nezůstane', () => {
+  const god = godSwitchHref('https://x.test/?rideTrial=1&title=1', true);
+  const real = godSwitchHref(god, false);
+  expect(resolveMode(new URL(god).search)?.id).toBe('god');
+  expect(sessionMode(new URL(real).search)).toBe('real-life');
+  expect(real).toBe('https://x.test/?title=1');
+});
+
+it('karta Real life z adresy Jízdy Jízdu neotevře', () => {
+  for (const from of ['https://x.test/?mode=ride&title=1', 'https://x.test/?rideTrial=1&title=1']) {
+    const href = modeHref(from, modeEntry('real-life'));
+    expect(sessionMode(new URL(href).search)).toBe('real-life');
+    expect(resolveMode(new URL(href).search)?.id).toBe('real-life');
+  }
 });

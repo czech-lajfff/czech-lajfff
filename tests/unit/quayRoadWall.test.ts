@@ -2,17 +2,19 @@
 // východně od Palackého mostu (way/200172057), kde je terén pod raisedRoads o několik metrů níž.
 // Mimo automobilovou vozovku zůstává původní zeď beze změny a při odebrání sousední dlaždice se obnoví.
 import { readFileSync } from 'node:fs';
-import { Scene } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { GameTime } from '../../src/core/GameTime';
 import type { StreetLamps } from '../../src/city/StreetLamps';
-import type { WorldManifest } from '../../src/data/types';
+import { Polyline } from '../../src/core/util';
+import type { RoadRec, WorldManifest } from '../../src/data/types';
 import { decodeBase, decodeTerrain, tileKey } from '../../src/data/worldCodec.mjs';
 import { isRingTube } from '../../src/roads/ringPortals';
 import { Bridges } from '../../src/world/Bridges';
 import { Collision, type Seg } from '../../src/world/Collision';
 import { cutQuays, Embankments, quayTiles } from '../../src/world/embankment';
 import { footingOf } from '../../src/world/footing';
+import { palackehoWalkPath } from '../../src/world/palackehoWalks';
 import { isArcade } from '../../src/world/passageRoad';
 import { banksOf, raisedOf } from '../../src/world/raisedRoads';
 import { RiverMask } from '../../src/world/river';
@@ -22,6 +24,7 @@ import { Terrain } from '../../src/world/Terrain';
 import type { FromWorker, ToWorker } from '../../src/world/workerProtocol';
 import { WorldStream, type LoadedTile, type TileListener } from '../../src/world/WorldStream';
 import { readRiver } from '../../tools/lib/river-files.mjs';
+import { walker, walk } from '../lib/bridgeWalk';
 
 function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax, dz = bz - az;
@@ -186,6 +189,7 @@ it('cheek() nestaví zeď napříč vyvýšenou automobilovou vozovkou way/20017
   vi.stubGlobal('window', { addEventListener() {}, setInterval: () => 0 });
   vi.stubGlobal('location', { href: 'http://localhost/' });
   try {
+    const roadMeshes: Mesh[] = [];
     await import('../../src/world/worldWorker');
     class LocalWorker { postMessage(data: ToWorker) { local.onmessage({ data }); } }
     vi.stubGlobal('Worker', LocalWorker);
@@ -199,6 +203,7 @@ it('cheek() nestaví zeď napříč vyvýšenou automobilovou vozovkou way/20017
     // Držíme jen poslední verzi zdí pro každé key (stejně jako skutečná Collision).
     const activeWalls = new Map<string, Seg[]>();
     let targetRoad: { w: number; p: ArrayLike<number> } | undefined;
+    const walks = new Map<number, RoadRec>();
     const origAddSegs = collision.addSegs.bind(collision);
     const origRemoveTile = collision.removeTile.bind(collision);
     collision.addSegs = (key, segs) => {
@@ -216,8 +221,17 @@ it('cheek() nestaví zeď napříč vyvýšenou automobilovou vozovkou way/20017
       collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
       collision.setFooting(t.key, footingOf(t.render?.roads));
       collision.setBanks(t.key, banksOf(t.render?.roads));
+      for (const road of t.render?.roads ?? []) if (road) {
+        const mesh = new BufferGeometry();
+        mesh.setAttribute('position', new BufferAttribute(road.position, 3));
+        mesh.setIndex(new BufferAttribute(road.index, 1));
+        roadMeshes.push(new Mesh(mesh, new MeshBasicMaterial()));
+      }
       const found = t.data.roads?.find(r => r.id === 200172057);
       if (found) targetRoad = found;
+      for (const road of t.data.roads) {
+        if ([152460914, 996102487, 938201517, 1133112136].includes(road.id)) walks.set(road.id, road);
+      }
     });
 
     cutQuays(quays, terrain, collision.bridges);
@@ -254,6 +268,55 @@ it('cheek() nestaví zeď napříč vyvýšenou automobilovou vozovkou way/20017
       return false;
     });
     expect(blocking).toEqual([]);
+
+    // Kresba a opora musí zakrýt i zužující se konec spáry za z = 1631.
+    emb.group.updateMatrixWorld(true);
+    for (const [x, z] of [[-530.68, 1630], [-530.4, 1630.5], [-530.25, 1631], [-530.16, 1631.1],
+      [-530.12, 1631.5], [-530.095, 1631.9]]) {
+      const rays = new Raycaster(new Vector3(x, 14, z), new Vector3(0, -1, 0), 0, 3).intersectObject(emb.group);
+      const y = collision.groundAt(x, z, 12.4).y;
+      expect(y, `horní opora (${x}; ${z})`).toBeGreaterThan(12.1);
+      expect(rays[0]?.point.y, `kresba (${x}; ${z})`).toBeCloseTo(y, 3);
+      expect(collision.groundAt(x, z, 6.8).y, 'díl nesmí zvednout spodní patro').toBeLessThan(7.5);
+    }
+    // Stejná kamera jako na snímku. Paprsky v bývalém trojúhelníku
+    // musí trefit vrchní dlažbu, ne její svislý rub ani zapuštěnou výplň.
+    const eye = new PerspectiveCamera(62, 1120 / 660, 0.3, 5000);
+    eye.position.set(-532.72, 14.1, 1625.8);
+    eye.lookAt(-530.57, 12.32, 1630.43);
+    eye.updateMatrixWorld(true);
+    const ray = new Raycaster();
+    for (const [px, py] of [[520, 343], [548, 344], [566, 348], [564, 355], [590, 353]]) {
+      ray.setFromCamera(new Vector2(px / 560 - 1, 1 - py / 330), eye);
+      const hit = ray.intersectObject(emb.group)[0];
+      expect(hit?.point.y, `výška ve snímku (${px}; ${py})`).toBeGreaterThan(12.30);
+      expect(hit?.face?.normal.y, `sklon ve snímku (${px}; ${py})`).toBeGreaterThan(0.95);
+    }
+    // Kresba i opora ve třech místech původní mezery mezi asfaltem a tramvajovým pásem.
+    for (const [x, z] of [[-525.67, 1629.8], [-525.4, 1630.75], [-525.29, 1631.85]]) {
+      ray.set(new Vector3(x, 14, z), new Vector3(0, -1, 0));
+      ray.far = 3;
+      const hit = ray.intersectObjects(roadMeshes)[0];
+      expect(hit?.point.y, `asfalt (${x}; ${z})`).toBeGreaterThan(12.23);
+      expect(hit?.face?.normal.y).toBeGreaterThan(0.98);
+      const y = collision.raisedRoadAt(x, z, 12.4);
+      expect(y, `opora vozovky (${x}; ${z})`).toBeGreaterThan(12.18);
+      expect(hit.point.y - y).toBeCloseTo(0.054, 3);
+    }
+    for (const id of [152460914, 996102487, 938201517, 1133112136]) {
+      const road = walks.get(id)!;
+      expect(road, `chybí pěší osa ${id}`).toBeDefined();
+      const line = new Polyline(Array.from(palackehoWalkPath(id, road.p)));
+      const path = { id, line, bridge: !!road.bridge, lo: 0, hi: line.length };
+      for (const dir of [-1, 1]) {
+        const falls: number[] = [];
+        const avatar = walker(collision);
+        expect(walk(avatar, path, dir).events, `${id}:${dir}`).toEqual([]);
+        walk(walker(collision), path, dir, fall => falls.push(fall.drop));
+        expect(falls, `${id}:${dir}`).toEqual([]);
+        if (id === 938201517 || id === 1133112136) expect(avatar.pos.y).toBeLessThan(8);
+      }
+    }
   } finally {
     vi.unstubAllGlobals();
   }

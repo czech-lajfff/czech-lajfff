@@ -515,6 +515,13 @@ export class PeopleRenderer {
   /** počet postav */
   get count(): number { return this.slots.n; }
 
+  /** přidá do `out` všechny postavy do `r` metrů od bodu */
+  peopleWithin(x: number, z: number, r: number, out: { x: number; y: number; z: number }[]): void {
+    const s = this.slots;
+    for (let id = 0; id < s.active.length; id++)
+      if (s.active[id] && Math.hypot(s.x[id] - x, s.z[id] - z) < r) out.push({ x: s.x[id], y: s.y[id], z: s.z[id] });
+  }
+
   /** přidá postavu; vrací id (stálé po celý život postavy, po `remove` se může použít znovu) */
   add(look: PersonAppearance, x: number, y: number, z: number, heading = 0, state: PersonState = STATE.STAND): number {
     const mesh = this.mesh;

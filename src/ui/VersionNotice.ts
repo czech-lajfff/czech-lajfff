@@ -23,7 +23,8 @@ export class VersionNotice {
   private urgent: boolean;
   private timer = 0;
   private refreshing = 0;
-  private reading = false;
+  private request?: AbortController;
+  private suspended = false;
   private available: string | null = null;
   private dismissed: string | null = null;
   private failure: 'save-failed' | 'reload-failed' | null = null;
@@ -43,6 +44,12 @@ export class VersionNotice {
     this.visibility();
   }
 
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    if (suspended) this.request?.abort();
+    this.visibility();
+  }
+
   checkAfterFailure(): void {
     this.urgent = true;
     void this.poll();
@@ -52,7 +59,7 @@ export class VersionNotice {
     clearTimeout(this.timer);
     this.stopWatchingPlacement();
     this.refresh();
-    if (document.hidden) return;
+    if (this.suspended || document.hidden) return;
     this.watchPlacement();
     void this.poll();
   };
@@ -67,7 +74,7 @@ export class VersionNotice {
   }
 
   private async poll(): Promise<void> {
-    if (this.reading || document.hidden) return;
+    if (this.request || this.suspended || document.hidden) return;
     clearTimeout(this.timer);
     const afterFailure = this.urgent;
     const now = performance.now();
@@ -78,16 +85,22 @@ export class VersionNotice {
     }
     this.lastRead = now;
     this.urgent = false;
-    this.reading = true;
+    const request = this.request = new AbortController();
     let data: unknown = null;
     try {
       const response = await fetch(new URL('version.json', document.baseURI), {
-        cache: 'no-store', signal: AbortSignal.timeout(8000),
+        cache: 'no-store', signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
       });
       if (response.ok) data = await response.json();
     } catch { /* Při nedostupné síti se hráči nic nehlásí. */ }
-    this.reading = false;
-    if (document.hidden) return;
+    this.request = undefined;
+    if (request.signal.aborted) {
+      this.lastRead = -Infinity;
+      this.urgent ||= afterFailure;
+      if (!this.suspended && !document.hidden) void this.poll();
+      return;
+    }
+    if (this.suspended || document.hidden) return;
     const confirmed = afterFailure ? this.check.afterFailure(data) : this.check.observe(data);
     if (confirmed !== undefined && confirmed !== this.available) {
       this.available = confirmed;

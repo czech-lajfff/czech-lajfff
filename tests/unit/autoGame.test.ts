@@ -49,6 +49,7 @@ it('ubere při 40 ms i při pravidelném otevření velké mapy', () => {
     syncDeviceRatio() {}, resolution: { hold() {} }, syncTouch() {},
     loretaBells: {}, floodScenario: {}, god: { frame: () => true },
     reveal() {}, peds: { chat: { hide() {} } },
+    interiors: {}, metro: {}, player: { pos: { x: 0, z: 0 } }, landmarks: { placeNear() {} },
     input: { pressed: () => false, endFrame() {} },
   }) as Game;
   for (let cycle = 0; cycle < 4; cycle++) {

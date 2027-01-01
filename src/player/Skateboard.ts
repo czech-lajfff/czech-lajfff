@@ -67,6 +67,17 @@ export class Skateboard {
     if(this.mesh) this.mesh.visible=board;
     if(this.scooter) this.scooter.root.visible=scooter;
   }
+  /** Nasednutí bez klávesy B (režim Jízda): hráč už musí stát na místě startu. */
+  mount(kind:'skateboard'|'scooter'):boolean{
+    const p=this.ctx.player, floor=this.world.ground(p.pos.x,p.pos.z,p.pos.y);
+    if(!this.ctx.canTravel || p.swimming || floor.water) return false;
+    this.stop();
+    this.kind=kind;
+    this.motion=new SkateMotion(p.pos.x,floor.y,p.pos.z,p.heading);
+    p.pos.y=floor.y;
+    this.show(true); this.help();
+    return true;
+  }
   /** true: krok pěšího řadiče je tento snímek nahrazen prknem. */
   update(dt:number){
     const {player:p,input:i,hud}=this.ctx;

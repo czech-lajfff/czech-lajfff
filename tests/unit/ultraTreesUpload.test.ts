@@ -47,3 +47,50 @@ it('při chybě nahrání kůry ukončí worker neúspěšné instance', async (
   expect(queueArrayUpload).toHaveBeenCalledOnce();
   expect(terminate).toHaveBeenCalledOnce();
 });
+
+it.each(['message', 'error'] as const)('po události %s odebere oba posluchače požadavku', async event => {
+  const workers: TestWorker[] = [];
+  class TestWorker extends EventTarget {
+    onerror?: (e: ErrorEvent) => void;
+    readonly terminate = vi.fn();
+    readonly postMessage = vi.fn();
+    constructor() { super(); workers.push(this); }
+  }
+  vi.stubGlobal('Worker', TestWorker);
+  const added = vi.spyOn(TestWorker.prototype, 'addEventListener');
+  const removed = vi.spyOn(TestWorker.prototype, 'removeEventListener');
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const trees = new UltraTrees({ rings: { refresh() {} } } as unknown as UltraTreesContext);
+    const answer = trees['ask']({ t: 'atlas' });
+    const worker = workers[0];
+    const expected = event === 'message'
+      ? expect(answer).resolves.toMatchObject({ t: 'atlas' })
+      : expect(answer).rejects.toThrow('selhání workeru');
+    if (event === 'message') {
+      worker.dispatchEvent(new MessageEvent('message', { data: { t: 'kind' } }));
+      expect(removed).not.toHaveBeenCalled();
+      worker.dispatchEvent(new MessageEvent('message', { data: { t: 'atlas' } }));
+    } else {
+      const error = Object.assign(new Event('error', { cancelable: true }), { message: 'selhání workeru' }) as ErrorEvent;
+      worker.onerror?.(error);
+      worker.dispatchEvent(error);
+    }
+    await expected;
+    for (const [type, listener] of added.mock.calls) expect(removed).toHaveBeenCalledWith(type, listener);
+    expect(removed).toHaveBeenCalledTimes(2);
+    if (event === 'error') {
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      trees['request']('lipa');
+      expect(workers).toHaveLength(1);
+      now.mockReturnValue(60_000);
+      trees['request']('lipa');
+      expect(workers).toHaveLength(2);
+      expect(workers[1].postMessage).toHaveBeenCalledWith({ t: 'kind', kind: 'lipa' });
+    }
+  } finally {
+    added.mockRestore();
+    removed.mockRestore();
+    now.mockRestore();
+  }
+});

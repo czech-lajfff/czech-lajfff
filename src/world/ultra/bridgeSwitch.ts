@@ -17,7 +17,7 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
   mat.customProgramCacheKey = () => key.call(mat) + (live || probing ? `|ultra-${name}` : '');
   const toggle = (on: boolean): void => { if (live !== on) { live = on; mat.needsUpdate = true; onLive?.(on); } };
   /** program předem přeloží dvojník, herní materiál zatím kreslí beze změny */
-  const warm = async (): Promise<boolean> => {
+  const warm = async (current: () => boolean): Promise<boolean> => {
     if (!probe) {
       probe = mat.clone();
       probe.onBeforeCompile = mat.onBeforeCompile;
@@ -29,7 +29,7 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
     let done: Promise<boolean>;
     probing = true;
     try {
-      done = prepareUltra(g, [probe], node, make);
+      done = prepareUltra(g, [probe], node, make, current);
     } finally { probing = false; }
     const ok = await done;
     g.dispose();
@@ -37,7 +37,10 @@ function ultraSwitch(mat: THREE.MeshStandardMaterial, node: THREE.Object3D, name
   };
   ultraMode.register({
     name, part: 'ground', load,
-    apply: (kit) => { patch = kit.patch; void warm().then((ok) => { if (ok && ultraMode.has('ground')) toggle(true); }); },
+    apply: (kit, current) => {
+      patch = kit.patch;
+      return warm(current).then(ok => { if (ok && current()) toggle(true); });
+    },
     remove: () => toggle(false),
     unload: (kit) => { patch = null; toggle(false); kit.release(); },
   });

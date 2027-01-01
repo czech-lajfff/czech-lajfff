@@ -187,7 +187,7 @@ function sim(input: RoadGraphInput | RoadGraph, trams: () => { x: number; z: num
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
     world: { onTileLoaded: [], onTileUnloaded: [], tiles },
     time: { hour: 8, minute: 0 },
-    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0 },
+    collision: { groundAt: () => ({ y: 0 }), standAt: () => 0, streetAbove: () => 0, topAt: () => 0, streetAt: () => ({ y: 0, bridge: false }), bridges: { roadDeckAt: () => null, deckAt: () => null } },
     terrain: { isPortalCut: () => false, heightAt: () => 0 },
     player: { pos: player, mode: 'foot' },
     audio: {

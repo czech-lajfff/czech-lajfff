@@ -1,4 +1,4 @@
-// npx vite-node tests/dev/bridge-walk.ts [--compare | --falls]
+// npx vite-node tests/dev/bridge-walk.ts [--compare | --falls] [--way=OSM_ID]
 // --falls měří pokles od poslední opory po dopad, startuje na streetAt. Počítá každý pád; kam se z vozovky ani
 // z mostu chůzí nepodařilo dojít do 12 m, jen poznamená (souhrn notFound), nedosažitelnost tím doložená není.
 // Bez přepínače vypíše všechny vadné směry. --compare selže při nové nebo horší události i při chybějícím známém úseku.
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { Polyline } from '../../src/core/util';
 import { decodeBase, decodeTerrain, decodeTile, tileKey } from '../../src/data/worldCodec.mjs';
 import type { WorldManifest } from '../../src/data/types';
-import { WorldStream } from '../../src/world/WorldStream';
+import { WorldStream, type LoadedTile } from '../../src/world/WorldStream';
 import type { FromWorker, ToWorker } from '../../src/world/workerProtocol';
 import { Terrain } from '../../src/world/Terrain';
 import { Collision } from '../../src/world/Collision';
@@ -35,6 +35,9 @@ import type { StreetLamps } from '../../src/city/StreetLamps';
 import { cutQuays, Embankments } from '../../src/world/embankment';
 
 const falls = process.argv.includes('--falls');
+const wayArg = process.argv.find(arg => arg.startsWith('--way='));
+const way = wayArg === undefined ? undefined : Number(wayArg.slice('--way='.length));
+if (way !== undefined && (!Number.isSafeInteger(way) || way <= 0)) throw Error('Neplatné OSM ID v --way');
 const read = (file: string) => readFileSync('public/data/' + file);
 const manifest: WorldManifest = JSON.parse(read('world/index.json').toString());
 const bytes = read('world/base.bin'), base = decodeBase(bytes), grid = decodeTerrain(read('terrain.bin'));
@@ -107,6 +110,10 @@ function near(x: number, z: number) {
 }
 
 const paths: WalkPath[] = [], seen = new Set<string>(), tiles = new Set<string>();
+// Přístavní můstek má spojení s břehem až po sestavení dlažby nábřeží, která leží nad terénem.
+// Úsek měříme na konci s načtenou dlažbou, aby se neměnil podklad ostatních měřených tras.
+const QUAY_WALK = 904269254;
+const quayPaths: WalkPath[] = [], quayTiles = new Set<string>(), quayData: LoadedTile[] = [];
 /** Skutečná pěší trasa pro lávku 485075832: horní podesta → 1390729472 → 1390729473 → 485075832 → Dětský ostrov.
  *  Režim --compare nenačítá koruny nábřeží (Embankments), proto začíná na horní podestě; plný nástup z koruny ověřuje nabreziKoruna.test.ts. */
 const janackovoPedestrianPaths = <T extends { id: number; p: number[] | Float32Array }>(key: string, roads: T[]): T[] => {
@@ -120,6 +127,7 @@ for (const [tx, tz] of manifest.list) {
   const key = tileKey(tx, tz), tile = decodeTile(read(`world/t_${tx}_${tz}.bin`));
   const roads = janackovoPedestrianPaths(key, charlesPedestrianPaths(key, tile.roads, collision.bridges.kampaStairs));
   for (const r of palackehoPedestrianPaths(key, roads)) {
+    if (way !== undefined && r.id !== way) continue;
     if (!['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)) continue;
     const identity = r.id + ':' + r.p.join(',');
     if (seen.has(identity)) continue;
@@ -131,10 +139,15 @@ for (const [tx, tz] of manifest.list) {
       const lo = Math.max(0, start - 6), hi = Math.min(line.length, end + 6);
       start = -1;
       if (hi - lo < 0.1) return;
-      paths.push({ id: r.id, bridge: !!r.bridge, line, lo, hi });
+      const needsQuay = !falls && r.id === QUAY_WALK;
+      (needsQuay ? quayPaths : paths).push({ id: r.id, bridge: !!r.bridge, line, lo, hi });
       for (let s = lo; s < hi + 3; s += 3) {
         const [a, b] = line.sample(Math.min(s, hi));
-        for (const x of [a - 12, a + 12]) for (const z of [b - 12, b + 12]) tiles.add(tileKey(Math.floor(x / 500), Math.floor(z / 500)));
+        for (const x of [a - 12, a + 12]) for (const z of [b - 12, b + 12]) {
+          const k = tileKey(Math.floor(x / 500), Math.floor(z / 500));
+          tiles.add(k);
+          if (needsQuay) quayTiles.add(k);
+        }
       }
     };
     for (let s = 0; s < line.length + 0.5; s += 0.5) {
@@ -147,9 +160,11 @@ for (const [tx, tz] of manifest.list) {
     emit();
   }
 }
-console.log('Směrů', paths.length * 2);
-const stale = [...deckStartProblems(paths, (x, z) => collision.bridges.deckAt(x, z)),
-  ...groundStartProblems(paths, (x, z) => terrain.heightAt(x, z))];
+const allPaths = [...paths, ...quayPaths];
+if (!allPaths.length) throw Error('Žádná trasa k ověření');
+console.log('Směrů', allPaths.length * 2);
+const stale = way === undefined ? [...deckStartProblems(allPaths, (x, z) => collision.bridges.deckAt(x, z)),
+  ...groundStartProblems(allPaths, (x, z) => terrain.heightAt(x, z))] : [];
 if (stale.length) throw Error('Ověřené starty neodpovídají trasám: ' + stale.join(', '));
 for (const [tx, tz] of manifest.list) {
   const key = tileKey(tx, tz);
@@ -160,6 +175,7 @@ for (const [tx, tz] of manifest.list) {
   });
   world['apply'](message);
   while (world['applying'].length) world['applyStep'](world['applying'][0]);
+  if (quayTiles.has(key)) quayData.push(world.tiles.get(key)!);
   if (!world.tiles.delete(key)) throw Error('Chybějí kolize dlaždice ' + key);
 }
 
@@ -194,12 +210,21 @@ function canReach(goal: { x: number; z: number; y: number }) {
   }
   return ok;
 }
-const known: KnownWalk[] = compare ? JSON.parse(readFileSync('tests/dev/bridge-walk-known.json', 'utf8')) : [];
+const known = compare ? (JSON.parse(readFileSync('tests/dev/bridge-walk-known.json', 'utf8')) as KnownWalk[])
+  .filter(([id]) => way === undefined || id === way) : [];
 const remaining = new Map(known.map(([id, dir, lo, hi, events]) => [[id, dir, lo, hi].join(':'), events]));
 if (remaining.size !== known.length) throw Error('Duplicitní směr v seznamu známých vad');
 const checked = new Set<string>();
 let bad = 0, added = 0, fixed = 0, steps = 0;
-for (const path of paths) for (const dir of [1, -1]) {
+let quayLoaded = false;
+for (const path of allPaths) for (const dir of [1, -1]) {
+  if (!falls && path.id === QUAY_WALK && !quayLoaded) {
+    const quay = loadBanks();
+    const loadTile = world.onTileLoaded.at(-1)!;
+    for (const tile of quayData) loadTile(tile);
+    while (quay.refresh()) { /* po načtení sousedních ulic */ }
+    quayLoaded = true;
+  }
   const key = [path.id, dir, path.lo, path.hi].join(':');
   if (checked.has(key)) throw Error('Nejednoznačný úsek ' + key);
   checked.add(key);
@@ -230,4 +255,4 @@ for (const path of paths) for (const dir of [1, -1]) {
 for (const key of remaining.keys()) console.error('Chybí známý úsek', key);
 if (falls) console.log({ directions: checked.size, steps, falls: count, notFound });
 else console.log({ directions: checked.size, steps, bad, added, fixed });
-if (compare && (added || remaining.size || checked.size < 5906)) process.exitCode = 1;
+if (compare && (added || remaining.size || (way === undefined && checked.size < 5906))) process.exitCode = 1;

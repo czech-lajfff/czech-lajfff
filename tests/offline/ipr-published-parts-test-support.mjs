@@ -1384,7 +1384,7 @@ function checkDirections(active, mesh, { position, index, detail }, camera, x, z
 async function checkEstimatedRows(house, hidden) {
   const { buildTileGeometry, facadeRoofHeight } = await import('../../src/world/buildingGeometry');
   const { facadeLevels, UPPER_START } = await import('../../src/world/iprFacadeLevels');
-  const { FLOOR_H, PARTER_H, STREET_FLAG, STYLE_FLAG, floorCount, wallRuns } = await import('../../src/world/facade');
+  const { FLOOR_H, PARTER_H, facadeStreetRise, plainFacadeCode, STYLE_FLAG, floorCount, wallRuns } = await import('../../src/world/facade');
   const { iprRoof: roof, rec, base, streetHeight } = house;
   expect(house.orielEdge).toBeUndefined();
   expect(house.shopEdges?.size ?? 0).toBe(0);
@@ -1403,7 +1403,6 @@ async function checkEstimatedRows(house, hidden) {
 
   const before = buildTileGeometry([{ ...house, iprRoof: undefined }], hidden);
   const after = buildTileGeometry([{ ...house }], hidden);
-  const rise = code => code < 0 ? Math.floor(-code / STREET_FLAG) / 4 : 0;
   const first = wallRuns(rec.p).start;
   const counts = new Set();
   for (const [i, { top, split }] of walls.entries()) {
@@ -1416,14 +1415,14 @@ async function checkEstimatedRows(house, hidden) {
       expect(coords(edge)).toEqual(coords(upper));
       expect(coords(edge)[1]).toBe(Math.fround(base + split));
       expect(coords(last)[1]).toBe(Math.fround(top));
-      const threshold = PARTER_H + rise(before.extra[4*(a+k)+3]);
+      const threshold = PARTER_H + facadeStreetRise(before.extra[4*(a+k)+3]);
       for (const j of [lower, edge, upper, last]) {
         expect(after.extra[4*j]).toBe(before.extra[4*(a+k)]);
         expect(after.extra[4*j+2]).toBe(before.extra[4*(a+k)+2]);
       }
       const code = after.extra[4*lower+3];
-      expect(rise(code) + PARTER_H).toBe(threshold);
-      const H = code < 0 ? (-code - 4*rise(code)*STREET_FLAG) * .05 : code;
+      expect(facadeStreetRise(code) + PARTER_H).toBe(threshold);
+      const H = plainFacadeCode(code);
       expect(H % STYLE_FLAG - FLOOR_H).toBeLessThan(1.4);
       expect(after.extra[4*edge+1]).toBeGreaterThan(threshold);
       expect(after.extra[4*upper+1]).toBe(Math.fround(UPPER_START));
@@ -1700,7 +1699,7 @@ async function checkLambFront(house, hidden, detail, overview) {
 async function checkLocalFacade(placed, hidden, shops) {
   const house = { ...placed, waterAt: undefined }; // členění pater bez řezů u vody, ty hlídá floodWalls.test.ts
   const { buildTileGeometry, facadeRoofHeight } = await import('../../src/world/buildingGeometry');
-  const { snapFacade, FLOOR_H, floorCount, PARTER_H, STREET_FLAG } = await import('../../src/world/facade');
+  const { snapFacade, FLOOR_H, floorCount, PARTER_H, facadeStreetRise, streetFacadeCode } = await import('../../src/world/facade');
   const { facadeLevels } = await import('../../src/world/iprFacadeLevels');
   const { rec, base, iprRoof: roof } = house;
   expect([...(house.shopEdges ?? [])]).toEqual(shops);
@@ -1728,7 +1727,7 @@ async function checkLocalFacade(placed, hidden, shops) {
       const step = (datum - FLOOR_H) / floorCount(datum);
       expect(step * (top - base - split) / (datum - split)).toBeGreaterThan(1.4);
       for (const k of [0, 1]) {
-        const rise = Math.max(0, Math.floor(-before.extra[4*(i+k)+3] / STREET_FLAG)) / 4;
+        const rise = facadeStreetRise(before.extra[4*(i+k)+3]);
         expect(split).toBeGreaterThanOrEqual(PARTER_H + rise);
         expect(after.position[3*(j+2+k)+1]).toBe(Math.fround(base + split));
         expect(after.extra[4*(j+2+k)+1]).toBe(Math.fround(split));
@@ -1742,7 +1741,10 @@ async function checkLocalFacade(placed, hidden, shops) {
       ]);
       const uv = [...before.extra.slice(4*a, 4*a+4)];
       if (upper && cut) uv[1] = Math.fround(datum);
-      expect([...after.extra.slice(4*b, 4*b+4)]).toEqual(uv);
+      const actual = [...after.extra.slice(4*b, 4*b+4)];
+      actual[3] = Math.fround(streetFacadeCode(actual[3]));
+      uv[3] = Math.fround(streetFacadeCode(uv[3]));
+      expect(actual).toEqual(uv);
     }
     i += 4;
     j += cut ? 6 : 4;

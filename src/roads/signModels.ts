@@ -1,5 +1,5 @@
 // Low-poly modely svislých dopravních značek (#213): sloupek a tabule z plochých tvarů s barvami vrcholů.
-// Počátek = pata sloupku, líc hledí do +z. Symboly jsou zjednodušené (bez písma), rozměry podle zmenšené řady
+// Počátek = pata sloupku, líc hledí do +z. Symboly jsou zjednodušené, rozměry podle zmenšené řady
 // značek v zastavěném území (trojúhelník 700 mm, kruh 500–600 mm), spodní hrana tabule ve výšce ~2,1 m.
 // Chodecký semafor: hlava se dvěma čočkami; rozsvícenou čočku kreslí TrafficRender (PED_LAMPS).
 import * as THREE from 'three';
@@ -48,6 +48,20 @@ const tri = (a: number, down = false): [number, number][] => {
 };
 const ngon = (n: number, r: number, rot = 0): [number, number][] => Array.from({ length: n }, (_, i) => [Math.cos(rot + i / n * Math.PI * 2) * r, Math.sin(rot + i / n * Math.PI * 2) * r]);
 
+/** Obrysy písmen STOP v mřížce 3 × 5. Mezery uvnitř O a P nechávají prosvítat červenou tabuli. */
+const STOP_LETTERS: [number, number][][][] = [
+  [[[0, 0], [3, 0], [3, 3], [1, 3], [1, 4], [3, 4], [3, 5], [0, 5], [0, 2], [2, 2], [2, 1], [0, 1]]],
+  [[[1, 0], [2, 0], [2, 4], [3, 4], [3, 5], [0, 5], [0, 4], [1, 4]]],
+  [
+    [[0, 0], [3, 0], [3, 1], [0, 1]], [[0, 4], [3, 4], [3, 5], [0, 5]],
+    [[0, 1], [1, 1], [1, 4], [0, 4]], [[2, 1], [3, 1], [3, 4], [2, 4]],
+  ],
+  [
+    [[0, 0], [1, 0], [1, 5], [0, 5]], [[1, 4], [3, 4], [3, 5], [1, 5]],
+    [[1, 2], [3, 2], [3, 3], [1, 3]], [[2, 3], [3, 3], [3, 4], [2, 4]],
+  ],
+];
+
 /** sloupek do výšky top (s krytkou) */
 function pole(top: number, far: boolean): THREE.BufferGeometry[] {
   return far ? [cyl(0.03, 0.03, top, 4, 0, top / 2, 0, POLE)] : [cyl(0.03, 0.03, top, 6, 0, top / 2, 0, POLE), cyl(0.033, 0.033, 0.03, 6, 0, top + 0.015, 0, '#5d6266', false)];
@@ -72,9 +86,14 @@ function face(kind: SignKind, facing: 1 | -1, far: boolean): THREE.BufferGeometr
       out.push(poly(tri(0.7, true), 0, Y, z0, RED, facing));
       out.push(poly(tri(0.46, true), 0, Y + 0.01, z1, WHITE, facing));
       break;
-    case 'stop': // P6: červený osmiúhelník s bílým pruhem místo nápisu
+    case 'stop': // P6: červený osmiúhelník s bílým nápisem
       out.push(poly(ngon(8, 0.32, Math.PI / 8), 0, Y, z0, RED, facing));
-      if (!far) out.push(poly(rect(0.4, 0.1), 0, Y, z1, WHITE, facing));
+      if (!far) for (const [i, letter] of STOP_LETTERS.entries()) {
+        for (const outline of letter) {
+          out.push(poly(outline.map(([x, y]) => [(x - 1.5 + (i - 1.5) * 3.8) * 0.03, (y - 2.5) * 0.03]),
+            0, Y, z1, WHITE, facing));
+        }
+      }
       break;
     case 'mainRoad': // P2: kosočtverec, bílý okraj, žlutý střed
       out.push(poly(ngon(4, 0.34), 0, Y, z0, WHITE, facing));

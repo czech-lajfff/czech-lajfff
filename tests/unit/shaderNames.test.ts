@@ -49,6 +49,7 @@ import { WetPatch } from '../../src/effects/wetPatch';
 import { MigratingGeese } from '../../src/city/migratingGeese';
 import { applyCarDamageTexture } from '../../src/vehicles/carDamageShader';
 import { stallMaterial } from '../../src/physics/PhysicsProps';
+import { lightBird } from '../../src/birds/light';
 import { decodeBase, decodeTerrain } from '../../src/data/worldCodec.mjs';
 import { Bridges } from '../../src/world/Bridges';
 import { sampleHeight } from '../../src/world/heightfield';
@@ -240,6 +241,7 @@ const MATERIALS: Record<string, () => THREE.Material> = {
   carDamage: () => { const m = carBatchMaterial(); applyCarDamageTexture(m, new THREE.DataTexture()); return m; },
   physicsStall: () => stallMaterial({} as never),
   road: () => road(),
+  birdLight: () => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); lightBird(m); return m; },
 };
 
 /** Soubory s úpravou shaderu, jejichž materiál tady zatím nikdo nesloží. Nový soubor patří do MATERIALS, ne sem. */
@@ -262,6 +264,7 @@ const NOT_COVERED = [
 ];
 /** soubory, které pokrývají MATERIALS a test silnice */
 const COVERED = [
+  'birds/light',
   'world/Bridges',
   'world/Terrain',
   'physics/PhysicsProps',
@@ -320,6 +323,13 @@ describe('jména v upravených shaderech', () => {
   });
 
   it.each(Object.keys(MATERIALS))('%s', (name) => check(name, MATERIALS[name]()));
+
+  it('světlo ptáka se do shaderu opravdu vloží', () => {
+    const lib = THREE.ShaderLib.lambert, shader = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+    MATERIALS.birdLight().onBeforeCompile(shader as never, {} as never);
+    expect(shader.fragmentShader).toContain('vLampL * uBirdLamp');
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += uBirdSky');
+  });
 
   it('silnice v Ultra', async () => {
     const m = road(), key = m.customProgramCacheKey();

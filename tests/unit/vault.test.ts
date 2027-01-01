@@ -7,10 +7,12 @@ import { Collision } from '../../src/world/Collision';
 const made: Player[] = [];
 afterEach(() => { for (const p of made.splice(0)) p.avatar.dispose(); });
 
-function world(top: number, heightAt: (x: number, z: number) => number = () => 0): Collision {
-  const c = new Collision({ bbox: { minX: -50, minZ: -50, maxX: 50, maxZ: 50 }, heightAt, water: { pool: () => 0, levelAt: () => 0 } } as never,
+function world(top: number, heightAt: (x: number, z: number) => number = () => 0, options: { parapet?: boolean; water?: boolean } = {}): Collision {
+  const water = { pool: (_x: number, z: number) => options.water && z > 3.2 ? 1 : 0, levelAt: () => 1, levels: [0, 1] };
+  const c = new Collision({ bbox: { minX: -50, minZ: -50, maxX: 50, maxZ: 50 }, heightAt, water } as never,
     { walls: [], deckAt: () => null } as never);
-  c.addSegs('fence', [{ ax: -5, az: 3, bx: 5, bz: 3, base: 0, top, id: -1 }]);
+  const segment = { ax: -5, az: 3, bx: 5, bz: 3, base: 0, top, id: -1 };
+  c.addSegs('fence', [options.parapet ? { ...segment, deckGuard: true, noGrip: true } : segment]);
   return c;
 }
 
@@ -47,6 +49,15 @@ it('vysokou zeď, chůzi, sráz ani překážku za plotem nepřeskočí', () => 
   blocked.addSegs('house', [{ ax: -5, az: 3.7, bx: 5, bz: 3.7, base: 0, top: 9, id: 2 }]);
   expect(blocked.vaultTarget(0, 2, 0, 0)).toBeNull();
   expect(world(1).vaultTarget(0, 2, 0, 0)).toMatchObject({ x: 0, y: 0, top: 1 });
+});
+
+it('mostní parapet dovolí přeskok jen na blízkou pevnou plochu', () => {
+  const dry = (drop: number) => world(1, (_x, z) => z > 3.2 ? -drop : 0, { parapet: true });
+  const water = world(1, () => 0, { parapet: true, water: true });
+  expect(water.groundAt(0, 3.8, 1).water).toBe(true);
+  expect(water.vaultTarget(0, 2, 0, 0)).toBeNull();
+  expect(dry(2.51).vaultTarget(0, 2, 0, 0)).toBeNull();
+  expect(dry(0.15).vaultTarget(0, 2, 0, 0)).toMatchObject({ top: 1 });
 });
 
 it('náraz uprostřed přeskoku dráhu zruší', () => {

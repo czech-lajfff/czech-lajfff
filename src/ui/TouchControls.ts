@@ -1,4 +1,5 @@
-import { setIconText } from './icons';
+import type { TouchCarAction } from '../core/ctx';
+import { iconSvg, setIconText } from './icons';
 import { t, setTouchUi, applyI18n, type TKey } from '../i18n';
 import type { Input } from '../core/Input';
 import { touchPlayActive, type TouchContext } from './touchLogic';
@@ -19,6 +20,7 @@ export interface TouchState {
   /** text nabídky místo písmene na tlačítku E / F */
   textE?: string;
   textF?: string;
+  carAction?: TouchCarAction;
   /** pilot může ještě zahájit dřívější přistání */
   canLand?: boolean;
   canSkipStop?: boolean;
@@ -36,6 +38,8 @@ export interface TouchState {
   canBoard?: boolean;
   /** velká mapa je otevřená: páčka i akční tlačítka se schovají a držení se pustí */
   mapOpen?: boolean;
+  /** Ve scéně metra bez okna otevře Escape pauzu. */
+  metroPause?: boolean;
 }
 
 interface Btn { id: string; label: string; /** přeložitelný popisek (jinak `label`: ikona nebo klávesa) */ key?: TKey; /** popis ikony pro čtečku */ aria?: TKey; code: string; hold?: boolean; toggle?: boolean; ctx: TouchContext[]; cls?: string }
@@ -103,6 +107,12 @@ const BUTTONS: Btn[] = [
   { id: 'droneHome', label: 'Domů', key: 'touch.droneHome', code: 'KeyG', ctx: ['drone'] },
   { id: 'droneLand', label: 'Přistát', key: 'touch.droneLand', code: 'KeyR', ctx: ['drone'] },
   { id: 'droneSport', label: 'Sport', key: 'touch.droneSport', code: 'KeyX', ctx: ['drone'] },
+  // pták
+  { id: 'birdFlap', label: 'Mávat', key: 'touch.birdFlap', code: 'Space', hold: true, ctx: ['bird'], cls: 'big' },
+  { id: 'birdFold', label: 'Střemhlav', key: 'touch.birdFold', code: 'ShiftLeft', hold: true, ctx: ['bird'] },
+  { id: 'birdPerch', label: 'Usednout', key: 'touch.birdPerch', code: 'KeyE', ctx: ['bird'] },
+  { id: 'birdHover', label: 'Na místě', key: 'touch.birdHover', code: 'KeyF', hold: true, ctx: ['bird'] },
+  { id: 'birdChoose', label: 'Pták', key: 'touch.birdChoose', code: 'KeyR', ctx: ['bird'] },
   // cvičení v cele: rytmus, ukončuje ✕
   { id: 'beat', label: 'Rytmus', key: 'law.cellExercise.beat', code: 'Space', ctx: ['cell-exercise'], cls: 'big' },
   { id: 'decline', label: 'Odmítnout', key: 'taxi.touchDecline', code: 'KeyN', ctx: ['vehicle'], cls: 'act' },
@@ -113,10 +123,10 @@ const BUTTONS: Btn[] = [
 const SHUTTER = BUTTONS.find(b => b.id === 'shutter')!;
 const TOP: Btn[] = [
   { id: 'phone', label: '📱', aria: 'phone.title', code: 'KeyP', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
-  { id: 'map', label: '🗺️', aria: 'phone.app.map', code: 'KeyM', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
+  { id: 'map', label: '🗺️', aria: 'phone.app.map', code: 'KeyM', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'bird', 'ball', 'ladder'] },
   { id: 'camera', label: '📷', aria: 'touch.camera', code: 'KeyC', ctx: ['foot', 'boxing', 'bmx', 'board', 'transit', 'drone'] },
-  { id: 'view', label: '👁️', aria: 'touch.view', code: 'KeyV', ctx: ['foot', 'boxing', 'bmx', 'board', 'vehicle', 'kayak', 'rowboat', 'transit', 'tram', 'drone', 'ball', 'ladder'] },
-  { id: 'pause', label: '⏸', aria: 'touch.pause', code: 'Escape', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'ball', 'ladder'] },
+  { id: 'view', label: '👁️', aria: 'touch.view', code: 'KeyV', ctx: ['foot', 'boxing', 'bmx', 'board', 'vehicle', 'kayak', 'rowboat', 'transit', 'tram', 'drone', 'bird', 'ball', 'ladder'] },
+  { id: 'pause', label: '⏸', aria: 'touch.pause', code: 'Escape', ctx: ['ferry', 'foot', 'boxing', 'bmx', 'board', 'climbing', 'vehicle', 'kayak', 'paddleboard', 'rowboat', 'plane', 'transit', 'tram', 'skydive', 'balloon', 'drone', 'bird', 'ball', 'ladder'] },
   { id: 'close', label: '✕', aria: 'fps.close', code: 'Escape', ctx: ['ui', 'cell-exercise'] },
 ];
 
@@ -182,6 +192,7 @@ export class TouchControls {
   private topBar: HTMLElement;
   /** poslední zapsaná poloha křížku; další snímek ji přepíše jen při změně */
   private closePlace = '';
+  private metroPause = false;
 
   constructor(private input: Input) {
     input.touchMode = true;
@@ -233,7 +244,9 @@ export class TouchControls {
       const el = this.buttons.get(b.id);
       if (el && b.key) el.textContent = t(b.id === 'jump' && this.skating ? 'touch.brake'
         : b.id === 'run' && this.skiing ? 'ski.touch.doublePole' : b.key);
-      if (el && b.aria) el.setAttribute('aria-label', t(b.id === 'pause' && this.camera ? 'touch.cameraClose' : b.aria));
+      const aria = b.id === 'close' && this.metroPause ? 'touch.pause'
+        : b.id === 'pause' && this.camera ? 'touch.cameraClose' : b.aria;
+      if (el && aria) el.setAttribute('aria-label', t(aria));
     }
   }
 
@@ -369,10 +382,21 @@ export class TouchControls {
     for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyV', 'Space', 'ShiftLeft', 'KeyX', 'KeyQ', 'KeyZ', 'KeyR', 'KeyE', 'KeyF', 'KeyJ', 'KeyK', 'KeyG']) this.input.setVirtual(code, v.get(code) ?? 0);
   }
 
-  private label(id: 'e' | 'f', text = ''): void {
-    const el = this.buttons.get(id)!, shown = text || id.toUpperCase();
-    if (el.textContent === shown) return;
-    el.textContent = shown;
+  private label(id: 'e' | 'f', text = '', car?: TouchCarAction, fallback = id.toUpperCase()): void {
+    const el = this.buttons.get(id)!;
+    if (car) {
+      if (el.dataset.carAction !== car.kind) el.innerHTML = iconSvg(car.kind === 'enter' ? 'carEnter' : 'carExit');
+      if (el.getAttribute('aria-label') !== car.prompt) el.setAttribute('aria-label', car.prompt);
+      el.dataset.carAction = car.kind;
+      el.classList.remove('worded');
+      return;
+    }
+    const shown = text || fallback;
+    if (el.dataset.carAction) {
+      delete el.dataset.carAction;
+      el.removeAttribute('aria-label');
+    }
+    if (el.textContent !== shown) el.textContent = shown;
     el.classList.toggle('worded', !!text);
   }
 
@@ -443,8 +467,8 @@ export class TouchControls {
     // při míčových hrách E přihrává stále, jinde bez nabídky nic neudělá
     this.buttons.get('e')!.classList.toggle('idle', !s.canE && !s.holdE && s.ctx !== 'ball');
     this.buttons.get('f')!.classList.toggle('idle', !s.canF);
-    this.label('e', s.canE ? s.textE : '');
-    this.label('f', s.canF ? s.textF : '');
+    this.label('e', s.canE ? s.textE : '', undefined, s.ctx === 'foot' ? t('touch.use') : 'E');
+    this.label('f', s.canF ? s.textF : '', s.canF ? s.carAction : undefined);
     // ve voze MHD jen s nabídkou (kontrola jízdenek), jinak by tlačítko nic nedělalo
     if (s.ctx === 'transit') this.buttons.get('f')!.classList.toggle('hidden', !s.canF);
     this.buttons.get('shoot')!.classList.toggle('ready', !!s.canShoot);
@@ -457,6 +481,13 @@ export class TouchControls {
    */
   private placeUiClose(s: TouchState): void {
     const close = this.buttons.get('close')!;
+    const metroPause = s.ctx === 'ui' && !!s.metroPause && !s.camera;
+    if (metroPause !== this.metroPause) {
+      this.metroPause = metroPause;
+      this.root.classList.toggle('metro-pause', metroPause);
+      setIconText(close, metroPause ? '⏸' : '✕');
+      close.setAttribute('aria-label', t(metroPause ? 'touch.pause' : 'fps.close'));
+    }
     if (s.ctx !== 'ui' || s.mapOpen) {
       if (this.closePlace !== '') {
         this.topBar.style.left = '';
@@ -472,7 +503,9 @@ export class TouchControls {
     if (ownClose) return;
     const panel = document.querySelector<HTMLElement>('#dialog:not(.hidden)')
       ?? document.querySelector<HTMLElement>('#phone:not(.hidden)');
-    let left = 'auto', right = '12px', top = '10px';
+    let left = 'auto';
+    let right = metroPause ? 'calc(12px + env(safe-area-inset-right, 0px))' : '12px';
+    let top = metroPause ? 'calc(10px + env(safe-area-inset-top, 0px))' : '10px';
     if (panel) {
       const heading = panel.querySelector('h2');
       const box = panel.getBoundingClientRect();

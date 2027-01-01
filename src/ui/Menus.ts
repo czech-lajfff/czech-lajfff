@@ -446,6 +446,7 @@ export class PauseMenu {
 
   private announceSave(): void {
     const status = this.el.querySelector('.pause-save-status')!;
+    status.toggleAttribute('data-failed', this.saveResult === 'ui.saveFailed');
     cancelAnimationFrame(this.saveFrame);
     status.textContent = '';
     // Mezi dvěma stejnými hláškami se vykreslí prázdný stav i pro živou oblast.
@@ -466,7 +467,7 @@ export class PauseMenu {
       <h2>${t('menu.pause')}</h2>
       ${item('resume', 'runner', t('menu.resume'))}
       ${this.transientSession ? `<p class="menu-hint">${this.transientNote()}</p>${leave ? item('leave', 'save', leave.label) : ''}`
-        : `<div class="pause-save">${item('save', 'save', t('menu.save'))}<p class="pause-save-status" role="status" aria-atomic="true"></p></div>`}
+        : `<div class="pause-save">${item('save', 'save', t('menu.save'))}<p class="pause-save-status" role="status" aria-atomic="true"${this.saveResult === 'ui.saveFailed' ? ' data-failed' : ''}></p></div>`}
       ${item('settings', 'settings', t('ui.settings'))}
       ${document.body.classList.contains('touch') && document.fullscreenEnabled
         && typeof document.documentElement.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function'

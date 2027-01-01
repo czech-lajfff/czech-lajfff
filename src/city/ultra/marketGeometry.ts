@@ -2,6 +2,7 @@
 // po krocích (christmasMarket.ts). Výsledek závisí jen na zadání, semínka jsou pevná.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { findWeld, weldGeometry, weldStream, type VertexArray } from '../../render/weldVertices';
 import type { CameraBox } from '../../player/cameraObstruction';
 import { buildHut, HUT_GOODS, type HutLook } from './ultraHut';
 import { hutVariant } from './marketLayout';
@@ -91,9 +92,13 @@ function pack(g: THREE.BufferGeometry): PackedGeometry {
     box: g.boundingBox && [...g.boundingBox.min.toArray(), ...g.boundingBox.max.toArray()], sphere: g.boundingSphere && [...g.boundingSphere.center.toArray(), g.boundingSphere.radius],
   };
 }
-function unpack(p: PackedGeometry): THREE.BufferGeometry {
+function unpack(p: PackedGeometry, shared: Map<Values, THREE.BufferAttribute>): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  for (const [name, array, itemSize, normalized] of p.attributes) g.setAttribute(name, new THREE.BufferAttribute(array, itemSize, normalized));
+  for (const [name, array, itemSize, normalized] of p.attributes) {
+    let attribute = shared.get(array);
+    if (!attribute) shared.set(array, attribute = new THREE.BufferAttribute(array, itemSize, normalized));
+    g.setAttribute(name, attribute);
+  }
   g.setIndex(new THREE.BufferAttribute(p.index, 1));
   if (p.box) g.boundingBox = new THREE.Box3(new THREE.Vector3().fromArray(p.box), new THREE.Vector3().fromArray(p.box, 3));
   if (p.sphere) g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(p.sphere), p.sphere[3]);
@@ -108,11 +113,46 @@ function convert<A, B>(s: Shapes<A>, to: (g: A) => B): Shapes<B> {
   };
 }
 
+/**
+ * Otevřené a zavřené občerstvení mají stejnou střechu a rám. Sdílejí vrcholové buffery, každé má vlastní indexy.
+ * Zavřený stánek dál nemá sněhovou masku a otevřený dostane její původní hodnoty (snowCap ji počítá z polohy).
+ */
+function shareBar(open: THREE.BufferGeometry, shut: THREE.BufferGeometry): readonly [THREE.BufferGeometry, THREE.BufferGeometry] {
+  const cover = open.getAttribute('aCover').array as Float32Array;
+  const common = new THREE.BufferGeometry().setIndex(open.index);
+  for (const [name, a] of Object.entries(open.attributes)) if (name !== 'aCover') common.setAttribute(name, a);
+  const joined = mergeGeometries([common, shut]);
+  const entries = Object.entries(joined.attributes);
+  const streams = entries.map(([, a]) => ({ array: a.array as VertexArray, itemSize: a.itemSize }));
+  const count = joined.getAttribute('position').count, weld = findWeld(streams, count);
+  if (!weld) return [weldGeometry(open), weldGeometry(shut)];
+  // Masku má jen otevřená varianta a její vrcholy jsou na začátku. První výskyt každého jejího vrcholu je tedy z ní.
+  const mask = new Float32Array(weld.count);
+  for (let i = 0; i < mask.length && weld.first[i] < cover.length; i++) mask[i] = cover[weld.first[i]];
+  const attrs = entries.map(([name, a], i) => {
+    const { array, itemSize } = streams[i];
+    return [name, new THREE.BufferAttribute(weldStream(array, itemSize, weld), itemSize, a.normalized)] as const;
+  });
+  const split = (source: THREE.BufferGeometry, offset: number) => {
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of attrs) g.setAttribute(name, a);
+    const raw = source.index!.array;
+    g.setIndex(new THREE.BufferAttribute(Uint32Array.from(raw, (i) => weld.remap[i + offset]), 1));
+    g.boundingSphere = source.boundingSphere;
+    g.boundingBox = source.boundingBox;
+    return g;
+  };
+  return [split(open, 0).setAttribute('aCover', new THREE.BufferAttribute(mask, 1)), split(shut, cover.length)];
+}
+
 /** holá pole a jejich buffery k předání bez kopie */
 export function packMarket(shapes: MarketShapes): { shapes: PackedMarket; transfer: ArrayBuffer[] } {
   const buffers = new Set<ArrayBufferLike>(Object.values(shapes.bulbs).map((a) => (a as Float32Array).buffer));
+  const bar = shapes.squares.find((s) => s.shut);
+  const shared = bar?.shut ? shareBar(bar.solid, bar.shut) : null;
   const packed = convert(shapes, (g) => {
-    const p = pack(g);
+    const geometry = shared && bar && g === bar.solid ? shared[0] : shared && bar && g === bar.shut ? shared[1] : weldGeometry(g);
+    const p = pack(geometry);
     for (const a of [...p.attributes.map((q) => q[1]), p.index]) buffers.add(a.buffer);
     return p;
   });
@@ -120,7 +160,8 @@ export function packMarket(shapes: MarketShapes): { shapes: PackedMarket; transf
 }
 
 export function unpackMarket(packed: PackedMarket): MarketShapes {
-  const s = convert(packed, unpack), vec = ({ x, y, z }: Point) => new THREE.Vector3(x, y, z);
+  const shared = new Map<Values, THREE.BufferAttribute>();
+  const s = convert(packed, (g) => unpack(g, shared)), vec = ({ x, y, z }: Point) => new THREE.Vector3(x, y, z);
   // přenos z vektorů nechá jen čísla
   for (const q of s.squares) q.lights = { ...q.lights, lamp: vec(q.lights.lamp), eaveA: vec(q.lights.eaveA), eaveB: vec(q.lights.eaveB) };
   return s;

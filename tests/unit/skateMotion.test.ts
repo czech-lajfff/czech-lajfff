@@ -1,8 +1,17 @@
 import { it, expect } from 'vitest';
+import { Group } from 'three';
+import { SkateEdges } from '../../src/player/skateEdges';
 import { SkateMotion, STEP, edgeContact, type SkateWorld } from '../../src/player/skateMotion';
+import type { Collision } from '../../src/world/Collision';
 const rail={ax:0,bx:0,az:1,bz:4,top:.42};
 const flat:SkateWorld={ground:()=>({y:0,water:false}),blocked:()=>false,edges:()=>[rail]};
 const neutral={push:false,brake:false,jump:false,steer:0};
+it('z nové pohybové kolize mostního parapetu nevznikne hrana pro grind', () => {
+  const curb = { ...rail, id: -1, base: 0 };
+  const parapet = { ...curb, top: 1, deckGuard: true, noGrip: true };
+  const collision = { segmentsNear: () => [curb, parapet] } as unknown as Collision;
+  expect(new SkateEdges(new Group(), collision).near(0, 2)).toEqual([rail]);
+});
 it.each([30,60,120])('ollie → hrana → jediný čistý dopad (%i Hz)',hz=>{
   const m=new SkateMotion(0,0,0,0); m.speed=4;
   let acc=0,n=0,grind=false,awards=0;

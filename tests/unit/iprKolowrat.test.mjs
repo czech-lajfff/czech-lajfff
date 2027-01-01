@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
 import { decodeLod, decodeTerrain, decodeTile, unpackTerrainSync } from '../../src/data/worldCodec.mjs';
 import { ARCADE_WALL, buildLodGeometry, buildTileQuadrants, markArcades, markFreeEdges } from '../../src/world/buildingGeometry';
-import { bayCount, floorCount, FLOOR_H, snapFacade, STREET_FLAG, STYLE_FLAG } from '../../src/world/facade';
+import { bayCount, floorCount, FLOOR_H, snapFacade, plainFacadeCode, STYLE_FLAG } from '../../src/world/facade';
 import { sampleHeight } from '../../src/world/heightfield';
 import { collectIprLodNeighbours, restoreIprLodSeams } from '../../src/world/iprLodSeams';
 import { fitIprRoof } from '../../src/world/iprRoof';
@@ -116,7 +116,7 @@ describe.each([
         expect(extra[4*i+2]).toBe(Math.fround(snapFacade(house.arcades[0].t1)));
         continue;
       }
-      expect((v < 0 ? (-v % STREET_FLAG) / 20 : v) % STYLE_FLAG).toBeCloseTo(H, 3);
+      expect(plainFacadeCode(v) % STYLE_FLAG).toBeCloseTo(H, 3);
       walls++;
     }
     expect(walls).toBeGreaterThan(0);

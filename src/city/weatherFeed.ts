@@ -24,7 +24,12 @@ export interface FeedDeps {
 export class WeatherFeed {
   data: RealWeather | null = null;
   private next = 0;
-  private busy = false;
+  private request?: AbortController;
+
+  cancel(): void {
+    this.request?.abort();
+    this.request = undefined;
+  }
 
   constructor(private deps: FeedDeps) {
     try {
@@ -36,20 +41,23 @@ export class WeatherFeed {
   /** volat průběžně; `now` = skutečný čas (s od 1. 1. 1970). Dotaz běží na pozadí a nikdy nevyhodí chybu. */
   tick(now: number): Promise<void> | null {
     // hodiny počítače posunuté zpět nesmí obnovu zastavit
-    if (this.busy || (now < this.next && this.next - now <= REFRESH)) return null;
+    if (this.request || (now < this.next && this.next - now <= REFRESH)) return null;
     if (!(this.deps.online?.() ?? navigator.onLine)) return null;
-    this.busy = true;
-    return this.load(now).then((ok) => { this.busy = false; this.next = now + (ok ? REFRESH : RETRY); });
+    const abort = this.request = new AbortController();
+    return this.load(now, abort).then(ok => {
+      if (this.request !== abort) return;
+      this.request = undefined;
+      this.next = now + (ok ? REFRESH : RETRY);
+    });
   }
 
-  private async load(now: number): Promise<boolean> {
-    const abort = new AbortController();
+  private async load(now: number, abort: AbortController): Promise<boolean> {
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     try {
       const get = this.deps.fetch ?? ((u: string, i: RequestInit) => fetch(u, i));
       const res = await get(WEATHER_URL, { signal: abort.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
       const data = res.ok ? parseOpenMeteo(await res.json(), now) : null;
-      if (!data) return false;
+      if (!data || abort.signal.aborted) return false;
       this.data = data;
       try { this.deps.store?.setItem(WEATHER_CACHE_KEY, JSON.stringify(data)); } catch { /* plné úložiště */ }
       return true;

@@ -15,6 +15,7 @@ import { TRUCK_TILT } from './steeringRim';
 import { truckCab } from './truckCab';
 import { WORK_CABS, type WorkCab } from './workCabs';
 import { geometryBounds } from '../../core/batchCulling';
+import { weldIndex, weldStream, type Weld } from '../../render/weldVertices';
 import type { BatchPart } from '../../core/gradualBatch';
 
 export type ShellLevel = keyof typeof DETAIL;
@@ -186,13 +187,55 @@ export function packCoach(key: string, level: CoachLevel): PackedShell {
   return packed;
 }
 
+/**
+ * Jako `findWeld`, ale hledá jen mezi nedávnými vrcholy (4096 míst) a rovnou nad čtyřmi poli karoserie. Je asi
+ * čtyřikrát rychlejší, na čemž ve workeru závisí, kdy se poprvé ukážou auta, a díky tomu, že shody leží blízko sebe,
+ * najde přes 99 % toho, co úplné hledání. Co sloučí, je shodné na bit.
+ */
+function findRecent(m: PackedMesh): Weld | null {
+  const n = m.position.length / 3;
+  // každé pole má vlastní zarovnaný buffer, porovnává se po 32bitových slovech (−0 a 0 se neslučují)
+  const words = (a: Float32Array | Int16Array | Uint8Array) => new Uint32Array(a.buffer, a.byteOffset, a.byteLength / 4);
+  const p = words(m.position), nr = words(m.normal), uv = words(m.uv), info = words(m.aInfo);
+  const table = new Int32Array(4096), remap = new Uint32Array(n), first = new Uint32Array(n);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], normal = nr[i];
+    const h = Math.imul(x ^ Math.imul(y, 0x9e3779b1) ^ Math.imul(z, 0x85ebca6b) ^ normal, 0x27d4eb2f) >>> 20;
+    const j = table[h] - 1;
+    if (j >= 0 && p[j * 3] === x && p[j * 3 + 1] === y && p[j * 3 + 2] === z && nr[j] === normal && uv[j * 2] === uv[i * 2] && uv[j * 2 + 1] === uv[i * 2 + 1] && info[j] === info[i]) remap[i] = remap[j];
+    else { table[h] = i + 1; first[count] = i; remap[i] = count++; }
+  }
+  return count === n ? null : { count, first, remap };
+}
+
+/**
+ * Shodné vrcholy karoserie (ploché díly je z generátorů mají každý pro sebe, skoro polovina flotily): −28 B na vrchol.
+ * S `consume` po úspěšném sloučení hned odpojí původní pole (jen vlastní buffery z `join`; `wheels` zůstává).
+ */
+export function weld(m: PackedMesh, consume = false): PackedMesh {
+  const w = findRecent(m);
+  if (!w) return m;
+  const out: PackedMesh = {
+    position: weldStream(m.position, 3, w), normal: weldStream(m.normal, 2, w), uv: weldStream(m.uv, 2, w), aInfo: weldStream(m.aInfo, 4, w),
+    wheels: m.wheels, index: weldIndex(m.index, w),
+  };
+  if (consume) release([m.position, m.normal, m.uv, m.aInfo, m.index]);
+  return out;
+}
+
+/** hned vrátí paměť polí, která už nikdo nepotřebuje (jen ve workeru) */
+function release(arrays: readonly ArrayBufferView[]): void {
+  if (typeof structuredClone === 'function') structuredClone(null, { transfer: arrays.map((a) => a.buffer as ArrayBuffer) });
+}
+
 function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch {
   let nv = 0, ni = 0;
   for (const m of meshes) { nv += m.position.length / 3; ni += m.index.length; }
   // Ve workeru má každý model pro každý atribut vlastní buffer z join(). Po přenosu bez
   // příjemce nezůstanou data připojená k modelům až do vytvoření obou celých dávek.
-  const release = (name: keyof PackedMesh) => {
-    if (consume && typeof structuredClone === 'function') structuredClone(null, { transfer: meshes.map(m => m[name].buffer as ArrayBuffer) });
+  const drop = (name: keyof PackedMesh) => {
+    if (consume) release(meshes.map((m) => m[name]));
   };
   const index = new Uint32Array(ni), parts: BatchPart[] = [];
   let v = 0, k = 0;
@@ -202,14 +245,14 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     parts.push({ vertexStart: v, vertexCount, indexStart: k, indexCount, box: [...box.min.toArray(), ...box.max.toArray()], sphere: [...sphere.center.toArray(), sphere.radius] });
     v += vertexCount; k += indexCount;
   }
-  release('index');
+  drop('index');
   const joinAttribute = <T extends Float32Array | Int16Array | Uint8Array>(name: Exclude<keyof PackedMesh, 'index' | 'aInfo' | 'wheels'>, out: T): T => {
     let offset = 0;
     for (const m of meshes) {
       out.set(m[name], offset);
       offset += m[name].length;
     }
-    release(name);
+    drop(name);
     return out;
   };
   const palette = new WheelPalette();
@@ -220,7 +263,7 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     }
     return map;
   });
-  release('wheels');
+  drop('wheels');
   const aInfo = new Uint8Array(nv * 4);
   let infoOffset = 0;
   for (let mi = 0; mi < meshes.length; mi++) {
@@ -229,7 +272,7 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
     for (let i = 0; i < src.length; i += 4) aInfo[infoOffset + i + 3] = map[src[i + 3]];
     infoOffset += src.length;
   }
-  release('aInfo');
+  drop('aInfo');
   const mesh: PackedMesh = {
     position: joinAttribute('position', new Float32Array(nv * 3)),
     normal: joinAttribute('normal', new Int16Array(nv * 2)),
@@ -245,8 +288,8 @@ function joinBatch(meshes: readonly PackedMesh[], consume: boolean): PackedBatch
 export function packFleet(shells: readonly PackedShell[], consume = false): PackedFleet {
   return {
     models: shells.map(({ body, level, screen, only }) => ({ body, level, screen, only })),
-    solid: joinBatch(shells.map((s) => s.solid), consume),
-    glass: joinBatch(shells.map((s) => s.glass), consume),
+    solid: joinBatch(shells.map((s) => weld(s.solid, consume)), consume),
+    glass: joinBatch(shells.map((s) => weld(s.glass, consume)), consume),
   };
 }
 

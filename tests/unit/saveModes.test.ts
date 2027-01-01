@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { modeEntry, type ModeId } from '../../src/core/gameMode';
+import { modeEntry, modeRegistry, type ModeId } from '../../src/core/gameMode';
 import { SAVE_SLOT_KEYS, activeSaveSlot, saveSlot } from '../../src/save/saveSlots';
 import type { SaveData, SaveDefaults } from '../../src/save/Save';
 // První překlad celého grafu závislostí proběhne při načtení souboru, ne v limitu prvního testu.
@@ -53,7 +53,8 @@ describe('sloty uložení podle režimů', () => {
     expect(saveSlot('hero').courierKey).toBeNull();
     const all = Object.values(SAVE_SLOT_KEYS);
     expect(new Set(all).size).toBe(all.length);
-    expect(all).toHaveLength(9);
+    expect(all).toHaveLength(modeRegistry.length);
+    for (const { id, saveKey } of modeRegistry) expect(SAVE_SLOT_KEYS[id]).toBe(saveKey);
     expect(activeSaveSlot('?mode=sports')).toMatchObject({ mode: 'sports', key: 'prague-life-sports-save' });
     expect(activeSaveSlot('?mode=god')).toMatchObject({ mode: 'god', key: 'prague-life-god-save' });
     expect(activeSaveSlot('?mode=mmo')).toMatchObject({ mode: 'real-life', key: 'prague-life-save' });
@@ -65,6 +66,24 @@ describe('sloty uložení podle režimů', () => {
     for (const search of ['?mode=hero', '?heroTrial=1', '?mode=flood']) {
       expect(activeSaveSlot(search)).toMatchObject({ mode: 'real-life', key: 'prague-life-save' });
     }
+  });
+
+  it.each(['?mode=ride', '?rideTrial=1'])('skrytá Jízda (%s) má vlastní slot a uložení Real life nevidí', async search => {
+    values.set('prague-life-save', raw(820));
+    values.set(SAVE_SLOT_KEYS.ride, raw(700, { mode: 'ride' }));
+    const mod = await modulesFor(search);
+    expect(mod.guard.checkSlot().raw).toBe(values.get(SAVE_SLOT_KEYS.ride));
+    expect(mod.save.loadSave(DEF)?.money).toBe(700);
+  });
+
+  it('Pokračovat načte vlastní slot Volné kamery', async () => {
+    const camera = raw(700, { mode: 'free-camera' });
+    values.set(SAVE_SLOT_KEYS['real-life'], raw(820));
+    values.set(SAVE_SLOT_KEYS['free-camera'], camera);
+    const mod = await modulesFor('?mode=free-camera');
+    expect(mod.guard.checkSlot().raw).toBe(camera);
+    expect(mod.guard.checkSlot().problem).toBeUndefined();
+    expect(mod.save.loadSave(DEF)?.money).toBe(700);
   });
 
   // Každé modulesFor načte Save s celým grafem závislostí znovu (jako nová karta), proto nejvýš dvě v jednom testu.
@@ -152,7 +171,7 @@ describe('sloty uložení podle režimů', () => {
     expect(values.get('prague-life-save')).toBe(foreign);
   });
 
-  const LAUNCHED: ModeId[] = ['real-life', 'god', 'sports'];
+  const LAUNCHED: ModeId[] = ['real-life', 'god', 'sports', 'bird-view', 'free-camera'];
   it.each(LAUNCHED)('režim %s zapíše svůj mode do vlastního klíče, ostatní nechá a nová karta ho načte', async (id) => {
     const search = id === 'real-life' ? '' : `?mode=${id}`;
     const key = modeEntry(id).saveKey;

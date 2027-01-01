@@ -106,6 +106,8 @@ const PATHS = {
   // otočení postavy: oběh kolem svislé osy, ať se neplete se zpět a znovu
   // ukazatel dalšího kroku ve Výletu
   next: 'M4.5 12h14.5M13 6l6 6-6 6',
+  carEnter: 'M10 5h8l2 14H10v-4M10 5v4M2 12h12m-4-4 4 4-4 4',
+  carExit: 'M14 5H6L4 19h10v-4M14 5v4M10 12h12m-4-4 4 4-4 4',
   turnLeft: 'M4 12a8 8 0 1 0 8-8c-2.3 0-4.4.9-6 2.4l-2 2M4 3.5v5h5',
   turnRight: 'M20 12a8 8 0 1 1-8-8c2.3 0 4.4.9 6 2.4l2 2M20 3.5v5h-5',
 } as const;

@@ -21,6 +21,7 @@ describe('fronta oznámení', () => {
     const queue = new NoticeQueue(), nodes = new Set<object>();
     const hud = Object.assign(Object.create(HUD.prototype), {
       noticeQueue: queue, shownNotices: new Map(), phone: { matches: false },
+      touchNotices: { update() {} },
       noticeTimer: setInterval(() => {}, 60000), notifyBox: { append: (el: object) => nodes.add(el) },
       noticeElement: () => ({ isConnected: true, remove() { nodes.delete(this); } }),
     });
@@ -46,6 +47,14 @@ describe('fronta oznámení', () => {
     for (const n of [note('a'), note('x', 'bad'), note('a'), note('y', 'bad'), note('b', 'good')]) queue.add(n);
     expect([1, 2, 3, 4].map(() => queue.next(0)?.text)).toEqual(['x', 'y', 'a', 'b']);
     expect(queue.next(0)).toBeNull();
+  });
+
+  it('přerušená zpráva pokračuje před čekajícími zprávami stejné priority', () => {
+    const queue = new NoticeQueue();
+    queue.add(note('C'));
+    queue.add(note('potíž', 'bad'));
+    queue.add(note('B'), true);
+    expect([1, 2, 3].map(() => queue.next(0)?.text)).toEqual(['potíž', 'B', 'C']);
   });
 
   it('při čekání zkrátí dobu jen na dobu čtení a krátkou zprávu nikdy neprodlouží', () => {

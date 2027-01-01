@@ -300,7 +300,7 @@ function stairSegs(roads: readonly { t: string; w: number; p: ArrayLike<number>;
   return Float32Array.from(out);
 }
 /** Předfiltr segmentů vozovek podle obálky úseku [p, q]. */
-function nearbyCarRoads(roads: readonly Float32Array[], x0: number, z0: number, x1: number, z1: number): number[] {
+function nearbyCarRoads(roads: readonly ArrayLike<number>[], x0: number, z0: number, x1: number, z1: number): number[] {
   const minX = x0 < x1 ? x0 : x1, maxX = x0 > x1 ? x0 : x1, minZ = z0 < z1 ? z0 : z1, maxZ = z0 > z1 ? z0 : z1;
   const out: number[] = [];
   for (const list of roads) for (let i = 0; i < list.length; i += 5) {
@@ -310,6 +310,29 @@ function nearbyCarRoads(roads: readonly Float32Array[], x0: number, z0: number, 
   }
   return out;
 }
+// Krátké dotazy u koruny obvykle leží v jediném pásu. Segment se v něm
+// objeví v původním pořadí a s celým dosahem krajnice.
+const ROAD_BAND = 32;
+function roadBands(roads: readonly Float32Array[]) {
+  const bands = new Map<number, number[]>();
+  for (const list of roads) for (let i = 0; i < list.length; i += 5) {
+    const ax = list[i], az = list[i + 1], bx = list[i + 2], bz = list[i + 3], radius = list[i + 4];
+    const first = Math.floor((Math.min(az, bz) - radius) / ROAD_BAND);
+    const last = Math.floor((Math.max(az, bz) + radius) / ROAD_BAND);
+    for (let band = first; band <= last; band++) {
+      let entries = bands.get(band);
+      if (!entries) { entries = []; bands.set(band, entries); }
+      entries.push(ax, az, bx, bz, radius);
+    }
+  }
+  return (x0: number, z0: number, x1: number, z1: number) => {
+    const band = Math.floor(z0 / ROAD_BAND);
+    if (band !== Math.floor(z1 / ROAD_BAND)) return nearbyCarRoads(roads, x0, z0, x1, z1);
+    const entries = bands.get(band);
+    return entries ? nearbyCarRoads([entries], x0, z0, x1, z1) : [];
+  };
+}
+
 /** Rozdělí parametr t ∈ [0, 1] úsečky [px,pz]→[qx,qz] podle přesného průniku s automobilovými vozovkami. */
 function splitByCarRoads(px: number, pz: number, qx: number, qz: number, near: readonly number[]): { t0: number; t1: number; onRoad: boolean }[] {
   if (!near.length) return [{ t0: 0, t1: 1, onRoad: false }];
@@ -418,6 +441,7 @@ const CECH_COVER_BOX = { minX: -305.2, maxX: -292.2, minZ: -711.45, maxZ: -704.3
 function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly PavingFrame[], col: Collision, crown: Crown, street: Crown, edges: Edges, streets: Iterable<StreetLines>, carRoads: readonly Float32Array[], stairs: readonly Float32Array[], floor: (tri: Triangle) => void) {
   const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [], detail: number[] = [];
   const setts: number[] = [];
+  const nearbyRoads = roadBands(carRoads), nearbyStairs = roadBands(stairs);
   let cechCover: readonly Triangle[] | undefined;
   const walls: Seg[] = [], lights: { x: number; y: number; z: number; style: LampStyle; yaw: number }[] = [];
   const quad = (p: [P, P, P, P], color: THREE.Color, indices = idx, tex?: number[]) => {
@@ -496,7 +520,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
     if (len < 1e-4) return;
     const at = (t: number): P => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
     // Vyvýšenou silnici (raisedRoads bez korun opěrných zídek) bereme jen v přesném průniku s automobilovou vozovkou.
-    const near = nearbyCarRoads(carRoads, p[0], p[2], q[0], q[2]);
+    const near = nearbyRoads(p[0], p[2], q[0], q[2]);
     const parts = splitByCarRoads(p[0], p[2], q[0], q[2], near);
     for (const { t0, t1, onRoad } of parts) {
       const n = Math.max(1, Math.ceil((t1 - t0) * len / 2));
@@ -691,7 +715,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
       if (h0 - d0 <= (tail ? 0.01 : 0.1) || v[1] - h0 > (tail ? 0.4 : 0.3) || v[1] - d0 <= CROWN_ABOVE + 0.04) return null;
       // 2,4 m: šikmo k mřížce terénu dosáhne kreslená zem ulice až za 1,6 m (−462; −330).
       const far = tail ? 3.6 : 2.4;
-      const roadNear = nearbyCarRoads(carRoads, v[0], v[2], v[0] + ux * far, v[2] + uz * far);
+      const roadNear = nearbyRoads(v[0], v[2], v[0] + ux * far, v[2] + uz * far);
       const roadStop = roadNear.length ? (splitByCarRoads(v[0], v[2], v[0] + ux * far, v[2] + uz * far, roadNear).find(s => s.onRoad)?.t0 ?? 1) * far : far;
       if (roadStop < 0.05) return null;
       // Koruna může stát o kus výš než země: dlažba stačí tam, kde kreslený terén dosáhne skutečné výšky,
@@ -756,12 +780,13 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         const len = Math.hypot(r[0] - l[0], r[2] - l[2]) || 1, ex = (r[0] - l[0]) / len, ez = (r[2] - l[2]) / len;
         const o0 = edgeEnd(p0, v0.nx / nLen0, v0.nz / nLen0, ex, ez), o1 = edgeEnd(p1, v1.nx / nLen1, v1.nz / nLen1, ex, ez);
         if (!o0 && !o1) continue;
-        const q0 = o0?.end ?? p0, q1 = o1?.end ?? p1, blocked = o0?.tail || o1?.tail ? [...carRoads, ...stairs] : carRoads;
+        const q0 = o0?.end ?? p0, q1 = o1?.end ?? p1, checkStairs = o0?.tail || o1?.tail;
         // Přesný test průniku celé plochy čtyřúhelníku [p0, p1, q1, q0] s pouzdry vozovek (vzdálenost osy k ploše <= r).
         const quadHitsRoad = (poly: readonly P[]) => {
           const minX = Math.min(...poly.map(p => p[0])), maxX = Math.max(...poly.map(p => p[0]));
           const minZ = Math.min(...poly.map(p => p[2])), maxZ = Math.max(...poly.map(p => p[2]));
-          const rn = nearbyCarRoads(blocked, minX, minZ, maxX, maxZ);
+          const roads = nearbyRoads(minX, minZ, maxX, maxZ);
+          const rn = checkStairs ? roads.concat(nearbyStairs(minX, minZ, maxX, maxZ)) : roads;
           if (!rn.length) return false;
           const ptSegD2 = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
             const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
@@ -800,6 +825,46 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
         if (o0 && o1) { floor([p0, p1, q1]); floor([p0, q1, q0]); }
         else if (o0) floor([p0, p1, q0]);
         else floor([p0, p1, q1]);
+      }
+    };
+    // U jižního předmostí zůstává mezi rubem koruny a vysokým chodníkem skutečná
+    // spára. Obě horní hrany jsou mělký schod, zem uvnitř je o 5,5 m níž.
+    const closePalackehoSeam = (l: P, r: P) => {
+      const firstZ = 1629.65, lastZ = 1632.1;
+      const dz = r[2] - l[2];
+      if (w !== RASIN_WIDTH || Math.abs(dz) < 1e-6 || Math.max(l[2], r[2]) < firstZ
+          || Math.min(l[2], r[2]) > lastZ || Math.max(l[0], r[0]) < -532 || Math.min(l[0], r[0]) > -530) return;
+      const lo = Math.max(firstZ, Math.min(l[2], r[2])), hi = Math.min(lastZ, Math.max(l[2], r[2]));
+      const edgeX = -530.02, step = 0.006, overlap = 0.018;
+      const count = Math.max(1, Math.ceil((hi - lo) / 0.05));
+      const row = (z: number) => {
+        const t = (z - l[2]) / dz, x = l[0] + (r[0] - l[0]) * t, y = l[1] + (r[1] - l[1]) * t;
+        const raised = (u: number) => col.raisedRoadAt(u, z, y);
+        const hasWalk = (h: number) => Math.abs(h - y) < 0.25;
+        if (!hasWalk(raised(edgeX))) return null;
+
+        // Od chodníku najdi nepokrytý pás až ke koruně nebo k dalšímu kusu
+        // vysokého chodníku. Přesahy leží pod původními plochami.
+        let east = edgeX;
+        while (east - step > x && hasWalk(raised(east - step))) east -= step;
+        const gap = east - step > x;
+        const eastX = Math.max(x, east) + overlap, eastY = raised(eastX);
+        if (!hasWalk(eastY)) return null;
+        const lift = col.footLift(eastX, z, eastY);
+        // I když pod spárou přečnívá úzký kus vyvýšené vozovky, vrchní
+        // dlažba navazuje až na korunu. Žádné zahloubené mezilehlé dno.
+        return { west: [x - overlap, y - 0.003, z] as P, east: [eastX, eastY + lift - 0.006, z] as P, gap };
+      };
+      let previous = row(lo);
+      for (let i = 1; i <= count; i++) {
+        const current = row(lo + (hi - lo) * i / count);
+        if (previous && current && (previous.gap || current.gap)) {
+          const patch: [P, P, P, P] = [previous.west, current.west, current.east, previous.east];
+          quad(patch, cap, idx, patch.flatMap(joints));
+          floor([patch[0], patch[1], patch[2]]);
+          floor([patch[0], patch[2], patch[3]]);
+        }
+        previous = current;
       }
     };
     const lay = (t: number, u: number) => {
@@ -842,6 +907,7 @@ function makeChunk(spans: Span[], gates: readonly QuayGate[], frames: readonly P
             const at = (t: number): P => bl.map((x, i) => x + (br[i] - x) * t) as P;
             const p = at(a), q = at(b);
             cheek(p, q);
+            closePalackehoSeam(p, q);
             closeSlit(p, q, l + a * (r - l), l + b * (r - l));
           }
         }

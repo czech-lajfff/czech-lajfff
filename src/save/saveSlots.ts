@@ -1,4 +1,4 @@
-import { activeMode, modeEntry, modeRules, type ModeId } from '../core/gameMode';
+import { activeMode, modeEntry, modeRegistry, modeRules, type ModeId } from '../core/gameMode';
 
 /**
  * Dnešní dva klíče zůstávají kanonickými sloty Real life a God; stará uložení se needitují.
@@ -39,14 +39,6 @@ export function activeSaveSlot(search = typeof location !== 'undefined' ? locati
 }
 
 /** Klíče slotů všech režimů pro diagnostiku a test izolace. */
-export const SAVE_SLOT_KEYS: Readonly<Record<ModeId, string>> = {
-  'real-life': LEGACY_SAVE_KEY,
-  god: LEGACY_GOD_SAVE_KEY,
-  sports: saveSlot('sports').key,
-  flood: saveSlot('flood').key,
-  hero: saveSlot('hero').key,
-  simulation: saveSlot('simulation').key,
-  multiplayer: saveSlot('multiplayer').key,
-  mmo: saveSlot('mmo').key,
-  tour: saveSlot('tour').key,
-};
+export const SAVE_SLOT_KEYS: Readonly<Record<ModeId, string>> = Object.fromEntries(
+  modeRegistry.map(({ id, saveKey }) => [id, saveKey]),
+) as Record<ModeId, string>;

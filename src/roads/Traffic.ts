@@ -38,6 +38,7 @@ import {
   canPassWasteTruck, wastePassDistance, WASTE_PASS_LOOK, WASTE_PASS_SPEED,
   type BoxPath, type YieldRole, type XAhead, type RouteStep, type LaneTarget, type NearCar, type Leader, type Follower, type OvertakeScene, type OncomingGap,
 } from './trafficLogic';
+import { roadwayShift } from './roadwayShifts';
 import { inWaitCycle, canRepickWaitCycle, reservationCleared } from './trafficWait';
 import { CrossingIndex, CROSS_ZONE, tileOf, type Crossing } from './crossings';
 import { carThreat } from '../city/pedLogic';
@@ -50,7 +51,7 @@ import { TrafficIncidents, freeLanes, incidentBlocks, insideIncident, type Incid
 import { ARRIVE, DRIVE_SNAP, MAX_DRIVEN, planDrive, type DispatchOptions, type DriveJob, type DriveLights, type DriveTarget, type DrivenCar } from './trafficMission';
 import { ringCapacity, type TrafficRings } from './trafficNetwork';
 import { TrafficRender, CAR_DRAW_DIST, type PedSignalPose, type SignalLamp } from './TrafficRender';
-import { crossingSigned, onBridge, onPosts, pedSignalPoses, signalPole, signFit } from './signs';
+import { crossingRoad, crossingSigned, onBridge, onPosts, pedSignalPoses, roadSignHeight, signalPole, signFit } from './signs';
 import { soundOut } from '../audio/mixer';
 import { dopplerFactor, sirenGain } from '../audio/siren';
 import type { SoftObstacle } from '../modes/manifestationLogic';
@@ -220,7 +221,7 @@ export class Traffic {
   }
 
   /** postavené sloupky chodeckých semaforů v okolí (StreetSigns): světla se kreslí jen na nich */
-  pedPosts: ((x: number, z: number, r: number) => { x: number; z: number; h: number; y: number }[]) | null = null;
+  pedPosts: ((x: number, z: number, r: number) => { x: number; z: number; h: number; y: number; node?: number }[]) | null = null;
   /** auto prudce brzdí: volá se každý krok, dokud to trvá, se silou 0–1 (zvuk pneumatik) */
   onSkid?: (id: number, x: number, z: number, strength: number) => void;
 
@@ -847,15 +848,23 @@ export class Traffic {
     return (f & (EDGE.CAR_F | EDGE.CAR_B)) !== (EDGE.CAR_F | EDGE.CAR_B);
   }
 
-  private laneLat(g: RoadGraph, e: number, lane: number): number {
+  /** střed pruhu od osy; `rem` = zbývá do konce hrany ve směru jízdy (na mostech se pruh posouvá, roadwayShifts.ts) */
+  private laneLat(g: RoadGraph, e: number, forward: boolean, lane: number, rem: number): number {
     const w = g.d.edges.way[e];
-    return laneOffset(g.d.ways.w[w], g.d.ways.lanes[w], this.oneway(g, e), lane);
+    return laneOffset(g.d.ways.w[w], g.d.ways.lanes[w], this.oneway(g, e), lane) + roadwayShift(g.d, e, forward, lane, rem);
   }
 
-  private approachLat(g: RoadGraph, e: number, lane: number, rem: number): number {
-    const lat = this.laneLat(g, e, lane);
+  /** posun od pravého pruhu k obrubě při zastavení u okraje */
+  private kerbShift(g: RoadGraph, e: number, forward: boolean, rem: number, carWidth: number): number {
+    const width = g.d.ways.w[g.d.edges.way[e]] + 2 * roadwayShift(g.d, e, forward, 0, rem);
+    return curbOffset(width, this.laneLat(g, e, forward, 0, rem), carWidth);
+  }
+
+  private approachLat(g: RoadGraph, e: number, forward: boolean, lane: number, rem: number): number {
+    const lat = this.laneLat(g, e, forward, lane, rem);
     const m = this.previewMerge.get(e);
-    return m ? mergeLateral(lat, this.laneLat(g, m.exit, m.firstLane + lane), rem) : lat;
+    // připojení náhledových tunelů navazuje ve stejném směru a → b
+    return m ? mergeLateral(lat, this.laneLat(g, m.exit, forward, m.firstLane + lane, g.d.edges.len[m.exit]), rem) : lat;
   }
 
   private addedLanes(e: number, next: number): number {
@@ -883,7 +892,7 @@ export class Traffic {
   private makeCar(g: RoadGraph, spec: CarSpec, edge: number, forward: boolean, s: number, v: number, lane: number, color: string, drive = 0.95): AiCar {
     const len = g.d.edges.len[edge];
     g.pointAt(edge, forward ? s : len - s, this.pt);
-    const lat = this.approachLat(g, edge, lane, len - s);
+    const lat = this.approachLat(g, edge, forward, lane, len - s);
     const h = forward ? this.pt.h : this.pt.h + Math.PI;
     const parkAt = spec.kind === 'car' ? Infinity : this.t + parkInterval(this.rnd()) * 0.5;
     const car = this.store.create({ spec, edge, forward, s, v, lane, color, drive, x: this.pt.x, z: this.pt.z, h, lat, parkAt });
@@ -1276,10 +1285,15 @@ export class Traffic {
         const e = xa.next ? nx!.edge : c.edge;
         const lanes = xa.next ? nx!.lanes : lanesHere;
         const comfortable = xa.dist > (c.v * c.v) / (2 * 2.5) + 1;
+        // posun pruhu na mostě v místě přechodu, ne u auta
+        const xf = xa.next ? nx!.forward : c.forward;
+        // scanCrossings měří od čela auta po začátek zóny přechodu
+        const xs = c.s + c.len / 2 + xa.dist + CROSS_ZONE - (xa.next ? g.d.edges.len[c.edge] : 0);
+        const xRem = Math.max(0, g.d.edges.len[e] - xs);
         // během přejíždění auto zabírá oba pruhy
         // IZS podle skutečné příčné polohy (jede mezi pruhy)
-        let blocks = crossingBlocks(x, xa.h, c.siren ? c.lat : this.laneLat(g, e, Math.min(c.lane, lanes - 1)), 1.6, comfortable);
-        if (!blocks && c.laneT < 1) blocks = crossingBlocks(x, xa.h, this.laneLat(g, e, Math.min(c.fromLane, lanes - 1)), 1.6, comfortable);
+        let blocks = crossingBlocks(x, xa.h, c.siren ? c.lat : this.laneLat(g, e, xf, Math.min(c.lane, lanes - 1), xRem), 1.6, comfortable);
+        if (!blocks && c.laneT < 1) blocks = crossingBlocks(x, xa.h, this.laneLat(g, e, xf, Math.min(c.fromLane, lanes - 1), xRem), 1.6, comfortable);
         if (!blocks) continue;
         lead(xa.dist - 1, 0, HOLD.crossing);
         this.stats.crossingStops++;
@@ -1597,9 +1611,9 @@ export class Traffic {
   /** střed pruhu auta na jeho hraně; během přejetí plynule mezi výchozím a cílovým pruhem */
   private laneBase(g: RoadGraph, c: AiCar): number {
     const rem = g.d.edges.len[c.edge] - c.s;
-    const to = this.approachLat(g, c.edge, c.lane, rem);
+    const to = this.approachLat(g, c.edge, c.forward, c.lane, rem);
     if (c.laneT >= 1 || c.fromLane === c.lane) return to;
-    const from = this.approachLat(g, c.edge, c.fromLane, rem);
+    const from = this.approachLat(g, c.edge, c.forward, c.fromLane, rem);
     return from + (to - from) * laneEase(c.laneT);
   }
 
@@ -1657,7 +1671,7 @@ export class Traffic {
    */
   private laneGap(g: RoadGraph, c: AiCar, target: number, merge = false): boolean {
     const n = this.fillNear(g, c, 50);
-    return laneChangeClear(c, this.approachLat(g, c.edge, target, g.d.edges.len[c.edge] - c.s) - c.lat, this.near, n, merge);
+    return laneChangeClear(c, this.approachLat(g, c.edge, c.forward, target, g.d.edges.len[c.edge] - c.s) - c.lat, this.near, n, merge);
   }
 
   /** Nearest safe lane change around a soft obstacle; single-lane roads yield and wait instead. */
@@ -1665,14 +1679,14 @@ export class Traffic {
                             lt: LaneTarget, rem: number, role: number): void {
     if (lanes < 2 || c.laneT < 1 || c.siren || role || c.park !== PARK.none || c.stunned > 0 || c.odo <= c.laneHoldOdo
       || this.t - c.laneAt < LANE_CHANGE_TIME + LANE_COOLDOWN) return;
-    const currentOffset = this.approachLat(g, c.edge, c.lane, rem);
+    const currentOffset = this.approachLat(g, c.edge, c.forward, c.lane, rem);
     const rx = -Math.cos(c.h), rz = Math.sin(c.h);
     const hazardOffset = c.lat + (obstacle.x - c.x) * rx + (obstacle.z - c.z) * rz;
     const left = c.lane - 1, right = c.lane + 1;
     const leftValid = left >= lt.lo && left <= lt.hi && left < lanes;
     const rightValid = right >= lt.lo && right <= lt.hi && right < lanes;
-    const leftOffset = leftValid ? this.approachLat(g, c.edge, left, rem) : currentOffset;
-    const rightOffset = rightValid ? this.approachLat(g, c.edge, right, rem) : currentOffset;
+    const leftOffset = leftValid ? this.approachLat(g, c.edge, c.forward, left, rem) : currentOffset;
+    const rightOffset = rightValid ? this.approachLat(g, c.edge, c.forward, right, rem) : currentOffset;
     const clearance = radius + c.spec.width / 2 + 0.2;
     const target = chooseAvoidanceLane(c.lane, currentOffset, leftOffset, leftValid && this.laneGap(g, c, left),
       rightOffset, rightValid && this.laneGap(g, c, right), hazardOffset, clearance);
@@ -1701,8 +1715,8 @@ export class Traffic {
       const dx = o.x - c.x, dz = o.z - c.z;
       if (dx * dx + dz * dz > r2 || Math.abs(angleDelta(c.h, o.h)) > 0.8) continue;
       const along = dx * fx + dz * fz, side = dx * rx + dz * rz;
-      const a = this.approachLat(g, o.edge, o.lane, g.d.edges.len[o.edge] - o.s) - o.lat;
-      const b = o.laneT < 1 ? this.approachLat(g, o.edge, o.fromLane, g.d.edges.len[o.edge] - o.s) - o.lat : a;
+      const a = this.approachLat(g, o.edge, o.forward, o.lane, g.d.edges.len[o.edge] - o.s) - o.lat;
+      const b = o.laneT < 1 ? this.approachLat(g, o.edge, o.forward, o.fromLane, g.d.edges.len[o.edge] - o.s) - o.lat : a;
       put(along, side + Math.min(0, a, b), side + Math.max(0, a, b), o.v, o.len, o.v0);
     }
     const pl = this.ctx.player, veh = this.vehicles.current;
@@ -1754,7 +1768,7 @@ export class Traffic {
     for (let k = -1; k <= 1; k += 2) {
       const target = c.lane + k;
       if (target < lo || target > hi) continue;
-      const tgt = this.approachLat(g, c.edge, target, g.d.edges.len[c.edge] - c.s) - c.lat;
+      const tgt = this.approachLat(g, c.edge, c.forward, target, g.d.edges.len[c.edge] - c.s) - c.lat;
       if (!laneChangeClear(c, tgt, near, n)) continue;
       laneNeighbors(tgt, near, n, nb);
       let tLead: Leader | null = null, tFollow: Follower | null = null;
@@ -1978,7 +1992,7 @@ export class Traffic {
     const kerb = job.target.stop === 'kerb';
     if (here >= 0 && job.left < LEAD_LOOK) {
       lead(Math.max(0, job.left) + IDM.minGap, 0, HOLD.parked);
-      if (kerb) c.parkOff = curbOffset(g.d.ways.w[g.d.edges.way[job.to.edge]], this.laneLat(g, job.to.edge, 0), c.spec.width);
+      if (kerb) c.parkOff = this.kerbShift(g, job.to.edge, job.toForward, job.toForward ? g.d.edges.len[job.to.edge] - job.to.s : job.to.s, c.spec.width);
     }
     const blocked = c.hold === HOLD.none || c.hold === HOLD.parked || c.hold === HOLD.player || c.hold === HOLD.deadEnd;
     if (c.v < 0.3 && here >= 0 && (job.left < ARRIVE.at || (job.left < ARRIVE.near && c.wait > ARRIVE.wait && blocked && !c.res.some((r) => r.on)))) {
@@ -2056,7 +2070,7 @@ export class Traffic {
       // auto vedle překážky (už ji míjí) nebo za ní nic neřeší
       const front = d - i.halfS - c.len / 2;
       if (front > INCIDENT_LOOK || d + i.halfS < -c.len / 2) continue;
-      const latOf = (lane: number) => this.laneLat(g, i.edge, lane);
+      const latOf = (lane: number) => this.laneLat(g, i.edge, forward, lane, forward ? g.d.edges.len[i.edge] - i.s : i.s);
       const lane = Math.min(c.lane, lanes - 1);
       if (lanes > 1 && i.blocks === 'lane' && freeLanes(i, forward, lanes, lane, latOf, this.laneRange)) {
         const r = this.laneRange;
@@ -2610,15 +2624,16 @@ export class Traffic {
     const ext = half + BOX.extra;
     const k = Math.max(1, Math.ceil(ext / BOX.step));
     const lenA = g.d.edges.len[appE];
-    const latA = this.approachLat(g, appE, lane, 0) + off;
-    const latB = this.laneLat(g, exit.edge, Math.min(lane + this.addedLanes(appE, exit.edge), exit.lanes - 1)) + off;
+    const latA = this.approachLat(g, appE, appF, lane, 0) + off;
+    const exitLane = Math.min(lane + this.addedLanes(appE, exit.edge), exit.lanes - 1), lenB = g.d.edges.len[exit.edge];
+    const latB = this.laneLat(g, exit.edge, exit.forward, exitLane, lenB) + off;
     // za uzlem auto drží příčnou polohu z vjezdu a k ose pruhu výjezdu ji dorovná (latAlign, útlum 2,5/s)
     const fade = Math.max(2, Math.max(c.v, 4) / 2.5);
-    const latAt = (u: number) => latB + (latA - latB) * Math.exp(-u / fade);
+    const latAt = (u: number) => this.laneLat(g, exit.edge, exit.forward, exitLane, lenB - u) + off + (latA - latB) * Math.exp(-u / fade);
     for (let i = 0; i <= k; i++) {
       const u = -ext + (ext * i) / k;
       if (lenA + u < 0) continue;
-      this.boxPoint(g, appE, appF, lenA + u, this.approachLat(g, appE, lane, -u) + off);
+      this.boxPoint(g, appE, appF, lenA + u, this.approachLat(g, appE, appF, lane, -u) + off);
       boxPathPush(P, this.pt.x, this.pt.z, u);
     }
     // přeskok v uzlu: body mezi koncem osy vjezdu a začátkem osy výjezdu
@@ -2807,14 +2822,16 @@ export class Traffic {
     if (!c.siren && !role) return 0;
     const e = c.edge, w = g.d.edges.way[e];
     const lanes = this.lanesOf(g, e), oneway = this.oneway(g, e);
-    const hw = g.d.ways.w[w] / 2;
-    const right = rescueRightShift(this.laneLat(g, e, 0), hw);
+    const rem = g.d.edges.len[e] - c.s;
+    // na mostě s užší vozovkou končí okraj blíž ose o stejný kus, o jaký je posunutý pravý pruh
+    const hw = g.d.ways.w[w] / 2 + roadwayShift(g.d, e, c.forward, 0, rem);
+    const right = rescueRightShift(this.laneLat(g, e, c.forward, 0, rem), hw);
     const base = this.laneBase(g, c);
     if (c.siren) {
       // během přejetí pruhu bez uličky
       if (c.laneT < 1) return 0;
       const lane = Math.min(c.lane, lanes - 1);
-      return izsLat(lane, lanes, this.laneLat(g, e, lane), lanes >= 2 ? this.laneLat(g, e, lane - 1) : 0, hw, oneway, right) - base;
+      return izsLat(lane, lanes, this.laneLat(g, e, c.forward, lane, rem), lanes >= 2 ? this.laneLat(g, e, c.forward, lane - 1, rem) : 0, hw, oneway, right) - base;
     }
     return yieldShift(role, Math.min(c.lane, lanes - 1), lanes, base + c.latOffset, hw, oneway, right);
   }
@@ -3050,7 +3067,7 @@ export class Traffic {
       if (base > PARK_LOOK) break;
       const x = this.edgeSpot(g, c, e, fwd, i + 1, Math.max(0, need - base));
       if (x < 0) continue;
-      const shift = curbOffset(g.d.ways.w[g.d.edges.way[e]], this.laneLat(g, e, 0), c.spec.width);
+      const shift = this.kerbShift(g, e, fwd, g.d.edges.len[e] - x, c.spec.width);
       if (shift < minShift) continue;
       c.parkEdge = e; c.parkFwd = fwd; c.parkS = x; c.parkOff = shift;
       return true;
@@ -3249,18 +3266,23 @@ export class Traffic {
       const fit = signFit(g, this.ctx.world.tramClear, undefined, this.ctx.collision);
       this.view.placeSignals(near, ground, (s) => {
         const q = signalPole(s, fit, onBridge(g.d, s.edge));
-        return q && inPortal(q.x, q.z) ? null : q;
+        if (!q) return null;
+        const y = roadSignHeight(g.d, s, q, this.ctx.collision, ground(q.x, q.z), inPortal(q.x, q.z));
+        return y === null ? null : { ...q, y };
       });
       // chodecké semafory: semaforové přechody do 160 m (hlavu se sloupkem kreslí StreetSigns)
-      const peds: PedSignalPose[] = [];
+      const peds: (PedSignalPose & { y?: number })[] = [];
       for (const c of this.crossings?.near(p.x, p.z, 160) ?? []) {
         if (c.ctrl < 0 || !crossingSigned(g.d, c)) continue;
-        for (const q of this.pedPosts ? pedSignalPoses(c) : pedSignalPoses(c, fit, onBridge(g.d, c.edges[0]))) if (!inPortal(q.x, q.z)) peds.push({ ...q, ctrl: c.ctrl, group: c.group, node: c.node });
+        const road = crossingRoad(g.d, c);
+        for (const q of this.pedPosts ? pedSignalPoses(c) : pedSignalPoses(c, fit, onBridge(g.d, road.edge))) {
+          const y = this.pedPosts ? undefined : roadSignHeight(g.d, road, q, this.ctx.collision,
+            this.ctx.collision.standAt(q.x, q.z), inPortal(q.x, q.z));
+          if (y !== null) peds.push({ ...q, y, ctrl: c.ctrl, group: c.group, node: c.node });
+        }
       }
       const posts = this.pedPosts?.(p.x, p.z, 175);
-      const feet = new Map(posts?.map(({ x, y, z }) => [`${x},${z}`, y]));
-      this.view.placePedSignals(posts ? onPosts(peds, posts) : peds,
-        (x, z) => feet.get(`${x},${z}`) ?? this.ctx.collision.standAt(x, z));
+      this.view.placePedSignals(posts ? onPosts(peds, posts) : peds, (x, z) => this.ctx.collision.standAt(x, z));
     }
     this.view.writeLamps(this.colorOf, this.pedSignalState);
   }

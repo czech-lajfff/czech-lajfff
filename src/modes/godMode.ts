@@ -5,9 +5,12 @@ import type { Game } from '../core/Game';
 import { LANDMARKS } from '../data/landmarks';
 import { toLocal } from '../geo/proj';
 import { fmtDist, onLanguageChange, t } from '../i18n';
-import { godSession, modeEntry } from '../core/gameMode';
+import { godSession, godSwitchHref } from '../core/gameMode';
 import { densityLimitForQuality, GOD_DEFAULTS, localInstants, validRate, type GodClock } from './godClock';
 import { WEATHER_TYPES, type WeatherType } from '../city/weatherModel';
+import { physical } from '../settings/bindings';
+import { keyLabel } from '../ui/keyLabels';
+import { iconSvg } from '../ui/icons';
 import type { QualityChoice } from '../settings/Settings';
 import { Pedestrians } from '../city/Pedestrians';
 import { GodCharacters } from './GodCharacters';
@@ -48,15 +51,19 @@ export class GodMode {
     this.characters = new GodCharacters(g);
   }
 
+  openCamera(standalone = false): void {
+    this.camera ??= new GodCamera(this.g, () => {
+      this.camera?.dispose();
+      this.camera = null;
+      this.g.restoreSpectatorStreet();
+      this.badge.focus();
+    }, standalone);
+  }
+
   switchSession(started: boolean): void {
     if (started && !this.g.saveBeforeSwitch()) { this.g.hud.notify(t('ui.saveFailed'), 'bad'); return; }
     if (godSession) this.characters.restore();
-    const url = new URL(location.href);
-    const godUrl = modeEntry('god').url;
-    if (godSession) url.searchParams.delete(godUrl.param);
-    else url.searchParams.set(godUrl.param, godUrl.value);
-    url.searchParams.set('title', '1');
-    location.assign(url);
+    location.assign(godSwitchHref(location.href, !godSession));
   }
 
   start(clock?: GodClock): void {
@@ -81,8 +88,7 @@ export class GodMode {
     this.slippery = clock?.slippery ?? false;
     this.applyPhysics();
     this.badge.id = 'god-panel-button';
-    this.badge.dataset.i18n = 'god.panel';
-    this.badge.textContent = t('god.panel');
+    this.relabelBadge();
     this.badge.onclick = () => this.open();
     this.panel.id = 'god-panel';
     this.panel.setAttribute('aria-labelledby', 'god-heading');
@@ -91,9 +97,13 @@ export class GodMode {
     this.panel.addEventListener('close', () => this.reopenWhileTravelling());
     document.body.append(this.badge, this.panel);
     onLanguageChange.push(() => {
-      this.badge.textContent = t('god.panel');
+      this.relabelBadge();
       if (this.panel.open) this.open(true);
     });
+  }
+
+  private relabelBadge(): void {
+    this.badge.textContent = t('god.panel', { key: keyLabel(physical(this.g.input.bindings, 'KeyT')) });
   }
 
   private skipElapsed = false;
@@ -129,6 +139,7 @@ export class GodMode {
   /** Nastavení kvality mění pevný rozpočet, nikoli hustotu běžné relace. */
   onSettingsChanged(): void {
     if (!godSession || !this.active) return;
+    this.relabelBadge();
     this.clampDensities();
     this.syncControls();
     if (this.panel.open) this.open(true);
@@ -206,6 +217,7 @@ export class GodMode {
     const prior = refresh ? {
       rate: this.panel.querySelector<HTMLInputElement>('#god-rate')?.value,
       date: this.panel.querySelector<HTMLInputElement>('#god-date')?.value,
+      time: this.panel.querySelector<HTMLInputElement>('#god-time')?.value,
       second: this.panel.querySelector<HTMLInputElement>('#god-second')?.checked ?? false,
       weather: this.panel.querySelector<HTMLSelectElement>('#god-weather')?.value,
       place: this.panel.querySelector<HTMLSelectElement>('#god-place')?.value,
@@ -219,13 +231,22 @@ export class GodMode {
       g.input.unlock();
       g.audio.stopEngine(); g.audio.stopSiren();
     }
+    const touch = g.input.touchMode;
     const local = prior?.date ?? new Date((g.time.day * 86400 + g.time.seconds) * 1000).toISOString().slice(0,16);
+    const dateTime = touch
+      ? `<input id="god-date" aria-label="${t('god.jumpDate')}" type="date">
+        <input id="god-time" aria-label="${t('god.jumpTime')}" type="time">`
+      : `<input id="god-date" aria-label="${t('god.jump')}" type="datetime-local">`;
     const quality = t(({ low: 'set.q.low', medium: 'set.q.medium', high: 'set.q.high', ultra: 'set.q.ultra', custom: 'set.q.custom' } as const)[g.settings.quality]);
     const maxDensity = this.maxDensityPct();
-    this.panel.innerHTML = `<h2 id="god-heading">${t('god.title')}</h2>
+    const heading = `<h2 id="god-heading">${t('god.title')}</h2>`;
+    const close = touch
+      ? `<button id="god-close" type="button" aria-label="${t('set.close')}">${iconSvg('close')}</button>`
+      : `<button id="god-close" type="button">${t('set.close')}</button>`;
+    this.panel.innerHTML = `${touch ? `<header class="god-panel-header">${heading}${close}</header><div class="god-panel-body">` : heading}
       <p><label>${t('god.rate')} <input id="god-rate" type="number" required list="god-rates" step="any" min="0" max="600"></label>
       <datalist id="god-rates">${[0,1,60,600].map(n => `<option value="${n}"></option>`).join('')}</datalist></p>
-      <p><input id="god-date" aria-label="${t('god.jump')}" type="datetime-local">
+      <p class="god-jump-fields">${dateTime}
       <button id="god-jump">${t('god.jump')}</button></p>
       <label><input id="god-second" type="checkbox" ${prior?.second ? 'checked' : ''}>${t('god.second')}</label>
       <fieldset><legend>${t('god.weather')}</legend>
@@ -267,11 +288,13 @@ export class GodMode {
       <p><select id="god-place" aria-label="${t('god.place')}"></select> <button id="god-go">${t('god.place')}</button>
       <button id="god-back" ${this.previous ? '' : 'disabled'}>${t('god.back')}</button></p>
       <output id="god-status" role="status"></output><p><button id="god-cancel" hidden>${t('god.cancel')}</button>
-      <button id="god-camera">${t('god.camera')}</button> <button id="god-close">${t('set.close')}</button></p>
-      <button id="god-leave">${t('god.leave')}</button>`;
+      <button id="god-camera">${t('god.camera')}</button> ${touch ? '' : close}</p>
+      <button id="god-leave">${t('god.leave')}</button>${touch ? '</div>' : ''}`;
     const el = (id: string) => this.panel.querySelector<HTMLInputElement>('#god-' + id)!;
     el('rate').value = prior?.rate ?? String(g.time.live ? 1 : this.rate);
-    el('date').value = local;
+    const time = touch ? this.panel.querySelector<HTMLInputElement>('#god-time') : null;
+    el('date').value = prior?.date ?? (touch ? local.slice(0, 10) : local);
+    if (time) time.value = prior?.time ?? local.slice(11);
     const trafficDensity = el('traffic-density'), pedestrianDensity = el('pedestrian-density');
     trafficDensity.oninput = () => {
       this.trafficDensityPct = trafficDensity.valueAsNumber;
@@ -295,7 +318,8 @@ export class GodMode {
       if (g.time.live) g.time.setInstant(g.time.abs * 1000);
     };
     el('jump').onclick = () => {
-      const choices = localInstants(el('date').value);
+      const date = el('date').value;
+      const choices = localInstants(time ? `${date}T${time.value}` : date);
       if (!choices.length) { this.message(t('god.invalid')); return; }
       g.time.setInstant(choices[el('second').checked ? choices.length - 1 : 0]);
       g.city.weather.jumpCalendar(g.city.absHour, null);
@@ -324,10 +348,9 @@ export class GodMode {
     el('close').onclick = () => this.close();
     el('leave').onclick = () => this.switchSession(true);
     el('camera').onclick = () => {
+      if (!g.canOpenGodCamera) { this.message(t('god.flyWait')); return; }
       this.close();
-      this.camera = new GodCamera(g, () => {
-        this.camera?.dispose(); this.camera = null; this.badge.focus();
-      });
+      this.openCamera();
     };
     el('cancel').onclick = () => this.rollback();
     const places = this.panel.querySelector<HTMLSelectElement>('#god-place')!;
@@ -385,14 +408,15 @@ export class GodMode {
 
   /** Drží hráče mimo fyziku až do instalace kolizí v cíli nebo zpátky u hráče. */
   frame(): boolean {
-    if (!godSession) return false;
-    if (this.g.input.pressed('F2')) this.open();
+    if (!godSession || this.camera) return false;
+    if (this.g.input.pressed('KeyT') || this.g.input.pressed('F2')) this.open();
     if (!this.panel.open) return false;
     const target = this.travel;
     if (!target) return true;
     const {g} = this, {x,z} = target;
     g.world.update(x,z);
     if (g.world.travelReady(x,z)) {
+      g.world.prepareSite?.(x,z);
       if (!target.returning) {
         // Na mostě je cílem mostovka, ve vodě skutečná hladina příslušné zdrže.
         const surface = g.collision.groundAt(x, z);

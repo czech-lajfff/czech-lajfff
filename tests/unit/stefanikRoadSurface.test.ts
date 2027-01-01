@@ -75,6 +75,69 @@ function workerJoint(p: Point, signed: (p: Point) => number) {
 }
 
 describe('Štefánikův most – kryt líce bez úpravy společné sítě', () => {
+  it('uzavře spáru mezi jízdními pásy a naváže dlažbu na chodník', () => {
+    const heightAt = (x: number, z: number, kind: number) => {
+      let height = -Infinity;
+      for (const g of ground) if (g) for (let i = 0; i < g.index.length; i += 3) {
+        const [a, b, c] = g.index.subarray(i, i + 3);
+        if (g.road[4 * a + 3] >> 8 !== kind) continue;
+        const xy = (v: number): Point => [g.position[3 * v], g.position[3 * v + 2]];
+        const u = xy(a), v = xy(b), w = xy(c), p: Point = [x, z];
+        const area = cross(u, v, w);
+        if (Math.abs(area) < 1e-8) continue;
+        const bv = cross(u, p, w) / area, bw = cross(u, v, p) / area, ba = 1 - bv - bw;
+        if (Math.min(ba, bv, bw) >= -1e-5) {
+          height = Math.max(height, ba * g.position[3 * a + 1] + bv * g.position[3 * b + 1] + bw * g.position[3 * c + 1]);
+        }
+      }
+      return height;
+    };
+    for (const [x, z] of [[282, -863.02], [286, -862.98], [290, -862.72]]) {
+      const patch = heightAt(x, z, geometry.KIND.carriage);
+      expect(patch).toBeGreaterThan(10);
+      expect(patch).toBeLessThan(heightAt(x, -864.15, geometry.KIND.carriage));
+    }
+    for (const [x, inner, outer] of [
+      [248, -861.2, -858.84], [258, -860.98, -859.0], [261.9, -860.9, -859.0],
+      [264, -860.85, -858.90], [272, -860.52, -858.70], [286, -859.93, -858.63], [298, -859.83, -858.86],
+    ]) {
+      const verge = heightAt(x, inner, geometry.KIND.footway);
+      const walk = heightAt(x, outer, geometry.KIND.footway);
+      expect(Number.isFinite(verge) && Number.isFinite(walk), `dlažba v řezu x=${x}`).toBe(true);
+      expect(Math.abs(verge - walk) / (outer - inner)).toBeLessThanOrEqual(0.08);
+    }
+
+    const asphalt = heightAt(286, -860.3, geometry.KIND.carriage);
+    const verge = heightAt(286, -859.5, geometry.KIND.footway);
+    const banks = original.find(g => g?.banks)?.banks ?? [];
+    let wall: { lower: number; upper: number } | undefined;
+    let guardTop = -Infinity;
+    let westGuardTop = -Infinity;
+    for (let i = 0; i + 6 < banks.length; i += 7) {
+      if (banks[i] === 264 && banks[i + 1] > -860.84 && banks[i + 1] < -860.78) guardTop = banks[i + 5];
+      if (banks[i] === 250 && banks[i + 1] > -861.2 && banks[i + 1] < -861.1) westGuardTop = banks[i + 5];
+      if (banks[i] === 286 && banks[i + 1] > -860 && banks[i + 1] < -859.8) {
+        wall = { lower: banks[i + 4], upper: banks[i + 5] };
+      }
+    }
+    expect(wall).toBeDefined();
+    expect(wall!.lower).toBeLessThan(verge);
+    expect(Math.abs(wall!.upper - asphalt)).toBeLessThan(0.05);
+    expect(guardTop).toBeGreaterThan(heightAt(264, -861, geometry.KIND.carriage) + 1);
+    expect(westGuardTop).toBeGreaterThan(heightAt(250, -861.2, geometry.KIND.carriage) + 1);
+
+    // Původní přesah boku vozovky leží uvnitř pěšího pásu. Jeho líc končí pod povrchem chodníku.
+    let oldWallTop = -Infinity;
+    for (const g of ground) if (g) for (let k = 0; k < g.position.length; k += 3) {
+      const [x, y, z] = g.position.subarray(k, k + 3);
+      const attr = (k / 3) * 4;
+      if (x > 246.1 && x < 262 && z > -858.8 && z < -858.3 && (g.road[attr + 3] >> 8) === geometry.KIND.curb
+        && g.road[attr + 2] > 3.8) oldWallTop = Math.max(oldWallTop, y);
+    }
+    expect(Number.isFinite(oldWallTop)).toBe(true);
+    expect(oldWallTop).toBeLessThan(heightAt(250, -858.6, geometry.KIND.footway));
+  });
+
   it('ověřuje všech 23 os včetně šesti mostních tratí a nepočítá obslužné pásy dvakrát', () => {
     const ids = stefanikSurfaceIds(base);
     expect(ids.size).toBe(23);

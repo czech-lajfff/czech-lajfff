@@ -1,6 +1,7 @@
 // Přihláška doplňku Ultra, která se po nasazení ještě připravuje (nahrává na grafickou kartu).
 import { expect, it, vi } from 'vitest';
 import { KEEP_MS, UltraMode } from '../../src/render/ultraMode';
+import { retryDelay } from '../../src/world/tileRetry';
 
 const turn = () => new Promise((ok) => setTimeout(ok, 0));
 
@@ -70,4 +71,91 @@ it('odhlášení uvolní hotový kit i kit doručený až po odhlášení', asyn
   expect(gone).toEqual([1]);
   finish(2); await turn();
   expect(gone).toEqual([1, 2]);
+});
+
+it('v titulní nabídce uvolní vypnutá data po 120 sekundách a zapnutá připraví po návratu', async () => {
+  vi.useFakeTimers();
+  try {
+    const mode = new UltraMode(() => Date.now());
+    const apply = vi.fn();
+    const unload = vi.fn();
+    const load = vi.fn().mockResolvedValue('data');
+    mode.register({ name: 'auta', load, apply, unload });
+    mode.set(true);
+    await mode.settled();
+    mode.setIdle(true);
+    mode.set(false);
+    await vi.advanceTimersByTimeAsync(KEEP_MS - 1);
+    expect(unload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(unload).toHaveBeenCalledTimes(1);
+    expect(unload).toHaveBeenCalledWith('data');
+    mode.set(true);
+    expect(load).toHaveBeenCalledTimes(1);
+    mode.setIdle(false);
+    await mode.settled();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+
+it('opožděné nasazení z doby před nabídkou se nepromítne do obnovené relace', async () => {
+  const mode = new UltraMode();
+  const installed = vi.fn();
+  const remove = vi.fn();
+  const completions: (() => void)[] = [];
+  mode.register({
+    name: 'dokončení Ultra',
+    load: async () => 1,
+    apply: (_value, current) => new Promise<void>(resolve => completions.push(() => {
+      if (current()) installed();
+      resolve();
+    })),
+    remove,
+  });
+  mode.set(true);
+  await turn();
+  mode.setIdle(true);
+  expect(remove).toHaveBeenCalledTimes(1);
+  mode.setIdle(false);
+  completions[0]();
+  await turn();
+  expect(installed).not.toHaveBeenCalled();
+  expect(mode.loading).toBe(true);
+  completions[1]();
+  await mode.settled();
+  expect(installed).toHaveBeenCalledTimes(1);
+});
+
+it('opakovaná změna dosahu zachová prodlevu po chybě načtení', async () => {
+  let now = 0;
+  let needed = true;
+  const mode = new UltraMode(() => now);
+  const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('připraveno');
+  const apply = vi.fn();
+  const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const market = mode.register({ name: 'trh', needed: () => needed, load, apply });
+    mode.set(true);
+    await turn();
+    needed = false;
+    market.refresh();
+    needed = true;
+    market.refresh();
+    market.refresh();
+    now = retryDelay(1) - 1;
+    market.refresh();
+    await turn();
+    expect(load).toHaveBeenCalledTimes(1);
+    now++;
+    market.refresh();
+    await mode.settled();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledTimes(1);
+  } finally {
+    quiet.mockRestore();
+  }
 });

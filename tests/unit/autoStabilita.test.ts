@@ -206,6 +206,7 @@ describe('auto-stabilita (4 body z revize dávky 122)', () => {
       peds: { chat: { hide() {} } },
       offerKeys: { e: false, f: false },
       preparingStreet: () => true,
+      interiors: {}, metro: {}, player: { pos: { x: 0, z: 0 } }, landmarks: { placeNear() {} },
     }) as unknown as Game;
 
     // 1. snímek: preparingStreet vrátí true (nevykreslí se)

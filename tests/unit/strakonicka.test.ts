@@ -103,7 +103,7 @@ it('Strakonická: souvislá jízda po obou pásech a pod nimi', () => {
       expect(drawn.at(x + dx, z + dz, base) - base, `${id} ${dx} ${dz}`).toBeGreaterThan(0.15);
     }
   }
-  const guards = bridges.deckGuards.filter(s => s.ax > -1070 && s.ax < -1010 && s.az > 5005 && s.az < 5040);
+  const guards = bridges.deckGuards.filter(s => !s.noGrip && s.ax > -1070 && s.ax < -1010 && s.az > 5005 && s.az < 5040);
   expect(guards).toHaveLength(3);
   for (const g of guards) {
     const x = (g.ax + g.bx) / 2, z = (g.az + g.bz) / 2, y = g.base;

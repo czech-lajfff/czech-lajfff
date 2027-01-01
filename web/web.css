@@ -185,7 +185,10 @@ h1 { line-height: 1; letter-spacing: -.025em; }
 }
 .klid *, .klid *::before, .klid *::after { transition: none !important; }
 .klid video { visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .mhd > video { display: none; }
+}
 
 .dokumentace { display: grid; grid-template-columns: 17rem minmax(0, 1fr); max-width: 1520px; margin-inline: auto; }
 .dokumentace nav { padding: clamp(40px, 7vw, 96px) 0 40px var(--okraj); font-size: 1.05rem; }

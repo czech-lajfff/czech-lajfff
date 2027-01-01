@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ARCADE_WALL, buildTileGeometry, buildTileQuadrants, markFreeEdges, markGableEdges, type GeoArrays, type PlacedBuilding } from '../../src/world/buildingGeometry';
-import { FACADE_HOUSES, facadeStyle, GABLE_STYLE, MIN_WINDOW_WALL, ORIEL_HOUSES, STYLE_FLAG } from '../../src/world/facade';
+import { FACADE_HOUSES, facadeStyle, GABLE_STYLE, MIN_WINDOW_WALL, ORIEL_HOUSES, plainFacadeCode, STYLE_FLAG } from '../../src/world/facade';
 import type { BuildingRec } from '../../src/data/types';
 
 // Korunní římsy na volných hranách (ne na zdi se sousedem) a arkýře do ulice.
@@ -159,6 +159,6 @@ it('malba Štorchova domu je jen na průčelí s arkýřem', () => {
   markGableEdges([b], street);
   const g = buildTileGeometry([b], () => false)!;
   const painted = new Set<number>();
-  for (let i = 0; i < g.position.length / 3; i++) if (Math.floor(g.extra[i * 4 + 3] / STYLE_FLAG) % GABLE_STYLE === 6) painted.add(Math.round(g.position[i * 3 + 2]));
+  for (let i = 0; i < g.position.length / 3; i++) if (Math.floor(plainFacadeCode(g.extra[i * 4 + 3]) / STYLE_FLAG) % GABLE_STYLE === 6) painted.add(Math.round(g.position[i * 3 + 2]));
   expect([...painted]).toEqual([0]);
 });

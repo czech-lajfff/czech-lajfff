@@ -3,7 +3,7 @@ import { t } from '../i18n';
 const controller = import.meta.env.VITE_PRIVACY_CONTROLLER?.trim();
 const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim();
 
-export function showPrivacy(): void {
+export function showPrivacy(parent: HTMLElement = document.body): void {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const dialog = document.createElement('dialog');
   dialog.className = 'privacy';
@@ -34,6 +34,6 @@ export function showPrivacy(): void {
     dialog.remove();
     if (opener?.isConnected) opener.focus();
   };
-  document.body.append(dialog);
+  parent.append(dialog);
   dialog.showModal();
 }

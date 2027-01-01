@@ -1910,13 +1910,15 @@ export class Transit {
       const d = this.distToCar(car, p.x, p.z);
       if (d > (car.kind === 'ferry' ? 9 : car.extra ? 6 : car.length / 2 + 4)) continue;
       const v = car.line.variant;
+      const kind = what(car.kind);
+      const service = car.kind === 'funicular' ? kind : car.line.route.short;
       const label = car.historic
         ? t('transit.historic41.board', { headsign: v.headsign })
-        : t('transit.board', { what: car.kind === 'funicular' ? what('funicular') : `${what(car.kind)} ${car.line.route.short}`, headsign: v.headsign });
+        : t('transit.board', { what: car.kind === 'funicular' ? kind : `${kind} ${car.line.route.short}`, service, headsign: v.headsign });
       const towardsUjezd = car.kind === 'tram' && this.guideTram() &&
         v.stops[car.stoppedAt]?.name === 'Malostranské náměstí' && this.willServeStop(car, 'Újezd');
       this.ctx.offerInteraction({
-        key: 'KeyE', label: towardsUjezd ? t('transit.boardUjezd', { label }) : label,
+        key: 'KeyE', label: towardsUjezd ? t('transit.boardUjezd', { label, service }) : label,
         dist: d * 0.2, action: () => this.board(car),
       });
     }

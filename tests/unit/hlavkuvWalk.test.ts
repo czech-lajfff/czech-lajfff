@@ -472,3 +472,66 @@ it('ramena 142816864 a 144074230 mají shodnou šířku 3 m, přesné rohy bez p
     }
   }
 });
+
+it('nájezd 40706225 má spojitou korunu a kolizi po skutečných lících parapetu', () => {
+  const way = tile.roads.find(r => r.id === 40706225)!;
+  const line = new Polyline(Array.from(way.p));
+  const bridge = collision.bridges;
+  const walls = bridge.deckGuards.filter(g => g.id === way.id);
+  const runs = walls.filter(g => Math.hypot(g.bx - g.ax, g.bz - g.az) > 0.8);
+  expect(runs).toHaveLength(18);
+  expect(walls).toHaveLength(22);
+
+  bridge.group.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  const down = new Vector3(0, -1, 0);
+  const joinAt = (x: number, z: number) => runs.some(g => Math.hypot(x - g.ax, z - g.az) < 0.001);
+  expect(runs.filter(g => joinAt(g.bx, g.bz))).toHaveLength(14);
+  for (const face of runs) {
+    // Mezi lícem a osou stěny musí být i v zatáčkách vrchní kámen.
+    const dx = face.bx - face.ax, dz = face.bz - face.az;
+    const length = Math.hypot(dx, dz);
+    for (const t of [0.02, 0.5, 0.98]) {
+      const x = face.ax + dx * t, z = face.az + dz * t;
+      const base = face.base + (face.endBase! - face.base) * t;
+      const top = face.top + (face.topB! - face.top) * t;
+      expect(collision.resolve(x, z, 0.08, base + 0.1).hit).toBe(true);
+      ray.far = 0.09;
+      let topHit = false;
+      for (const sign of [-1, 1]) {
+        ray.set(new Vector3(x + sign * dz / length * 0.12, top + 0.045, z - sign * dx / length * 0.12), down);
+        if (ray.intersectObject(bridge.group)[0]) topHit = true;
+      }
+      expect(topHit, `koruna u ${x.toFixed(2)}, ${z.toFixed(2)}`).toBe(true);
+    }
+  }
+
+  for (let distance = 0.1; distance < line.length - 0.1; distance += 0.2) {
+    const [x, z] = line.sample(distance);
+    const y = bridge.roadDeckAt(x, z, way.id);
+    if (y !== null) expect(collision.resolve(x, z, 0.3, y).hit).toBe(false);
+  }
+  // Hrana uvnitř společné desky musí zůstat průchozí.
+  expect(collision.resolve(1113.57, -1109.82, 0.3, 6.85).hit).toBe(false);
+});
+
+it('u STOP na konci nájezdu je za bývalým výběžkem průchozí opora', () => {
+  const x = 1115.49, z = -1108.72;
+  const dx = 0.54, dz = -0.84;
+  const start = 7.35;
+  for (const dir of [-1, 1]) {
+    let y = start;
+    for (let i = 0; i <= 16; i++) {
+      const t = dir * (i - 8) * 0.06;
+      const px = x + dx * t, pz = z + dz * t;
+      const next = collision.groundAt(px, pz, y).y;
+      expect(Math.abs(next - y)).toBeLessThan(0.22);
+      expect(collision.resolve(px, pz, 0.3, next).hit).toBe(false);
+      y = next;
+    }
+  }
+  // Hrana o kus níž po nájezdu má nosnou část parapetu dál.
+  const rail = collision.bridges.deckGuards.find(g => g.id === 40706225 && g.ax < 1111 && g.az > -1112 && g.bx > 1109)!;
+  const mx = (rail.ax + rail.bx) / 2, mz = (rail.az + rail.bz) / 2;
+  expect(collision.resolve(mx, mz, 0.15, (rail.base + rail.endBase!) / 2 + 0.1).hit).toBe(true);
+});

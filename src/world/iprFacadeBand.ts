@@ -1,4 +1,4 @@
-import { bayCount, FLOOR_H, floorCount, MIN_WINDOW_WALL, snapFacade, STREET_FLAG } from './facade';
+import { bayCount, FLOOR_H, floorCount, MIN_WINDOW_WALL, snapFacade, facadeStreetRise } from './facade';
 
 // Buildings.ts: nadpraží končí ve 3,12 m, parter ve 3,6 m. Řez leží v omítce.
 export const FACADE_CUT = 3.2;
@@ -9,8 +9,8 @@ export const FACADE_CUT = 3.2;
 export function iprFacadeRise(length: number, oldHeight: number, height: number, pack0: number, pack1: number): number {
   if (length < MIN_WINDOW_WALL || height >= oldHeight || floorCount(oldHeight) !== 1) return 0;
   // Stejný čtvrtmetrový krok jako při rozbalení aFac.w ve vertex shaderu.
-  const a = Math.max(0, Math.floor(-pack0 / STREET_FLAG)) / 4;
-  const b = Math.max(0, Math.floor(-pack1 / STREET_FLAG)) / 4;
+  const a = facadeStreetRise(pack0);
+  const b = facadeStreetRise(pack1);
   const high = Math.max(a, b), low = Math.min(a, b);
   const bays = bayCount(length);
   if (high === low || bays < 2) return 0;

@@ -189,8 +189,17 @@ describe('vánoční trh Ultra', () => {
     });
   });
   it('po nahrání na kartu nic v paměti nezůstane a výběr stánků, otevírání i záběr fungují dál', () => {
-    const { market } = fullMarket(), camera = new PerspectiveCamera(), at = market.stalls[0];
-    for (const wait of market.build(geometry(market))) expect(wait).toBeUndefined();
+    const { market, site } = fullMarket(), camera = new PerspectiveCamera(), at = market.stalls[0];
+    site.shown = () => site.parent.visible;
+    const shapes = geometry(market), bar = shapes.squares[1];
+    let disposed = 0;
+    for (const g of [bar.solid, bar.shut!]) g.addEventListener('dispose', () => { disposed++; });
+    const steps = market.build(shapes);
+    for (let i = 0; i < 30; i++) expect(steps.next().done).toBe(false);
+    market.uninstall();
+    site.parent.visible = false;
+    for (const wait of steps) expect(wait).toBeUndefined();
+    market.install();
     const meshes = () => { const list: Mesh[] = []; market.root!.traverse((o) => { if ((o as Mesh).isMesh) list.push(o as Mesh); }); return list; };
     const attributes = (m: Mesh) => [...Object.values(m.geometry.attributes), ...(m.geometry.index ? [m.geometry.index] : [])] as BufferAttribute[];
     const upload = () => { for (const a of new Set(meshes().flatMap(attributes))) if (!isReleased(a)) a.onUploadCallback(); };
@@ -206,8 +215,23 @@ describe('vánoční trh Ultra', () => {
     const before = both();
     expect(before[0]).not.toEqual(before[1]);
     for (const open of [true, false]) { market.setOpen(open); upload(); }
+    site.parent.visible = true;
+    site.onShown?.();
     expect(both()).toEqual(before);
-    for (const open of [true, false]) { market.setOpen(open); expect(meshes().filter((m) => !attributes(m).every(isReleased)).map((m) => m.name)).toEqual([]); }
+    market.uninstall();
+    market.install();
+    site.parent.visible = false;
+    site.onShown?.();
+    site.parent.visible = true;
+    site.onShown?.();
+    expect(both()).toEqual(before);
+    for (const g of [bar.shut!, bar.solid, bar.shut!, bar.solid]) {
+      market.setOpen(g === bar.solid);
+      expect(meshes().some((m) => m.geometry === g)).toBe(true);
+      expect(meshes().filter((m) => !attributes(m).every(isReleased)).map((m) => m.name)).toEqual([]);
+    }
+    // Přepnutí kvality, sezóny ani otevírací doby nesmí uvolnit jen jeden ze sdílených modelů.
+    expect(disposed).toBe(0);
   });
   // Pro světla stačí jeden stánek, strom a celé náměstí. Geometrii připravíme stejně jako u plného trhu.
   const stall = { x: 0, y: 0, z: 26, heading: 0, length: 2.5, width: 3.6, bottom: 0, top: 3.3 };
@@ -356,17 +380,39 @@ describe('vánoční trh Ultra', () => {
       const got = unpackMarket(structuredClone(shapes, { transfer }));
       const same = (a: BufferGeometry, b: BufferGeometry) => {
         expect(Object.keys(a.attributes)).toEqual(Object.keys(b.attributes));
-        for (const [k, x] of [...Object.entries(a.attributes), ['index', a.index!] as const]) {
-          const y = k === 'index' ? b.index! : b.getAttribute(k);
+        const ai = a.index!.array, bi = b.index!.array;
+        expect(ai.length).toBe(bi.length);
+        for (const [k, x] of Object.entries(a.attributes)) {
+          const y = b.getAttribute(k);
           expect([x.itemSize, x.normalized, x.array.constructor.name], k).toEqual([y.itemSize, y.normalized, y.array.constructor.name]);
-          expect(Buffer.compare(Buffer.from(x.array.buffer, x.array.byteOffset, x.array.byteLength), Buffer.from(y.array.buffer, y.array.byteOffset, y.array.byteLength)), k).toBe(0);
+          const bytes = x.itemSize * x.array.BYTES_PER_ELEMENT;
+          const av = new Uint8Array(x.array.buffer, x.array.byteOffset, x.array.byteLength);
+          const bv = new Uint8Array(y.array.buffer, y.array.byteOffset, y.array.byteLength);
+          // Čísla vrcholů se při slučování mění. Rozhodují přesné bajty rohů ve stejném pořadí.
+          let equal = true;
+          for (let i = 0; equal && i < ai.length; i++) {
+            for (let c = 0; c < bytes; c++) if (av[ai[i] * bytes + c] !== bv[bi[i] * bytes + c]) { equal = false; break; }
+          }
+          expect(equal, k).toBe(true);
         }
         expect(a.boundingBox).toEqual(b.boundingBox);
         expect(a.boundingSphere).toEqual(b.boundingSphere);
       };
       for (const k of ['foliage', 'solid', 'snow'] as const) same(got.tree[k], want.tree[k]);
-      for (const k of ['solids', 'greens', 'snows'] as const) want[k].forEach((l, i) => { same(got[k][i].near, l.near); same(got[k][i].far, l.far); });
-      want.squares.forEach((q, i) => { for (const k of ['solid', 'garland', 'cover'] as const) same(got.squares[i][k], q[k]); expect(got.squares[i].lights).toEqual(q.lights); });
+      for (const k of ['solids', 'greens', 'snows'] as const) want[k].forEach((l, i) => {
+        const g = got[k][i];
+        same(g.near, l.near); same(g.far, l.far);
+        if (l.shut) { same(g.shut!.near, l.shut.near); same(g.shut!.far, l.shut.far); }
+      });
+      want.squares.forEach((q, i) => {
+        const g = got.squares[i];
+        for (const k of ['solid', 'garland', 'cover'] as const) same(g[k], q[k]);
+        if (q.shut) {
+          same(g.shut!, q.shut);
+          expect(g.solid.getAttribute('position')).toBe(g.shut!.getAttribute('position'));
+        }
+        expect(g.lights).toEqual(q.lights);
+      });
       expect(got.squares[0].lights.lamp).toBeInstanceOf(Vector3);
       expect(got.looks).toEqual(want.looks);
       expect(got.bulbs).toEqual(want.bulbs);

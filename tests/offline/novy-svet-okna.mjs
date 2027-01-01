@@ -8,7 +8,7 @@ import { Ray, Triangle, Vector3 } from 'three';
 import { bindIprBuildingTile, decodeIprTile } from '../../src/data/ipr3dCodec.mjs';
 import { decodeLod, decodeTerrain, decodeTile, tileFile } from '../../src/data/worldCodec.mjs';
 import { buildLodGeometry, buildTileGeometry, markShopEdges } from '../../src/world/buildingGeometry';
-import { bayCount, floorCount, FLOOR_H, MIN_WINDOW_WALL, STREET_FLAG } from '../../src/world/facade';
+import { bayCount, floorCount, FLOOR_H, MIN_WINDOW_WALL, facadeStreetRise, plainFacadeCode } from '../../src/world/facade';
 import { sampleHeight } from '../../src/world/heightfield';
 import { fitIprRoof } from '../../src/world/iprRoof';
 import { partyWalls } from '../../tools/ipr-3d/party-walls.mjs';
@@ -97,7 +97,7 @@ function bounds(values) {
 function windows(face, lod, sAt) {
   const { vertices } = face;
   const poly = vertices.map(({ p, n, fac: [u, v, , code] }) => {
-    const rise = Math.floor(Math.max(0, -code) / STREET_FLAG) * .25;
+    const rise = facadeStreetRise(code);
     return [sAt(p), p.y, lod ? p.x*n.z - p.z*n.x : u, v, rise];
   });
   if (lod) {
@@ -121,7 +121,7 @@ function windows(face, lod, sAt) {
   }
   const heights = vertices.map(({ fac: [, , w, code] }) => {
     assert.ok(w === len && w >= MIN_WINDOW_WALL && w < 5);
-    return code < 0 ? (-code % STREET_FLAG)*.05 : code;
+    return plainFacadeCode(code);
   });
   const H = heights[0], fh = H - FLOOR_H;
   assert.ok(heights.every(h => h < 7 && Math.abs(h - H) < 1e-5));

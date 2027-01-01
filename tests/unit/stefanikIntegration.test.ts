@@ -78,6 +78,20 @@ function heightsOf(data: Float32Array) {
 }
 
 describe('Štefánikův most ve hře', () => {
+  it('zastaví postavu i auto na vykresleném parapetu, průchod pod ním zůstane volný', () => {
+    const x = 380.9, z = -838, y = bridges.stefanik!.deckAt(382.58, -838.25)!;
+    const guard = collision.segmentsNear(x, z, 2).find(s => s.noGrip &&
+      Math.min(s.az, s.bz) < z && Math.max(s.az, s.bz) > z &&
+      Math.abs(s.ax + (s.bx - s.ax) * (z - s.az) / (s.bz - s.az) - x) < 0.3);
+    expect(guard).toBeDefined();
+    expect(collision.resolve(x, z, 0.35, y).hit).toBe(true);
+    expect(collision.resolve(x, z, 0.9, y + 0.1, 1.5).hit).toBe(true);
+    expect(collision.resolve(x, z, 0.9, y - 3.5, 1.5).hit).toBe(false);
+    // Ani vysoké vozidlo v podjezdu těsně pod deskou o parapet nahoře nezavadí.
+    expect(collision.resolve(x, z, 0.9, y - 2.3, 2.4).hit).toBe(false);
+    expect(collision.gripSegmentsNear(x, z, 2)).not.toContain(guard);
+  });
+
   it('na předmostí drží vyvýšené plochy jen tam, kde po oříznutí zůstala kresba', () => {
     const list = RoadIndex.decode(new Uint8Array(read('roads.bin')).buffer).build(decodeTile(read('world/t_0_-2.bin')), grid);
     const col = new Collision(terrain, bridges);

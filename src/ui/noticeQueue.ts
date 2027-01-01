@@ -5,7 +5,7 @@ export interface QueuedNotice {
   readonly text: string;
   readonly kind: 'info' | 'good' | 'bad';
   readonly ms: number;
-  readonly source?: 'stream-trouble' | 'seasonal-invite' | 'return';
+  readonly source?: 'stream-trouble' | 'seasonal-invite' | 'return' | 'car-controls';
 }
 
 /** Když další čekají, oznámení uhne dřív, vždy ale zůstane tak dlouho, aby se dalo přečíst. */
@@ -19,9 +19,12 @@ export class NoticeQueue {
   get size(): number { return this.waiting.length; }
 
   /** Stejný text ve frontě neopakuje; potíže předběhnou ostatní zprávy, mezi sebou drží pořadí. */
-  add(notice: QueuedNotice): void {
+  add(notice: QueuedNotice, interrupted = false): void {
     if (this.waiting.some((w) => w.text === notice.text)) return;
-    const at = notice.kind === 'bad' ? this.waiting.findIndex((w) => w.kind !== 'bad') : -1;
+    // Přerušená zpráva pokračuje před dosud neukázanými zprávami stejné priority.
+    const urgent = notice.kind === 'bad';
+    const at = this.waiting.findIndex(w => urgent && w.kind !== 'bad'
+      || interrupted && (w.kind === 'bad') === urgent);
     if (at < 0) this.waiting.push(notice);
     else this.waiting.splice(at, 0, notice);
   }

@@ -236,6 +236,7 @@ export class MallVisit {
     this.ctx.player.mode = 'foot';
     // Pokrytí daty se mohlo během zatmívání po vstupu ještě změnit.
     const { x, z } = visit.doorway;
+    this.ctx.world?.prepareSite?.(x, z);
     const doorway = this.ctx.collision.freeSpot(x, z, .45, 6) ?? visit.doorway;
     void visit.exit({ ...doorway, heading: 0 }).then(() => {
       if (saveAfter && this.ctx.canTravel) this.save();

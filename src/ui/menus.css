@@ -170,6 +170,10 @@ body.touch .set-row input[type=range] { height: 44px; touch-action: pan-y; }
   #crash .menu-buttons, #report .menu-buttons { gap: 4px; margin-top: .5rem; }
   #crash button, #report button { padding-inline: .5rem; max-width: 100%; }
   #report .report-panel { overflow-y: auto; }
+  body.touch #crash .menu-panel { overflow-wrap: anywhere; }
+  @media (max-width: 480px) and (orientation: portrait) {
+    body.touch #crash h2 { font-size: min(1.75rem, 16vw); }
+  }
 }
 
 /* Zvětšené písmo na úzkém nebo nízkém displeji. Meze v em rostou s písmem prohlížeče, při běžném písmu pravidla neplatí. */
@@ -229,8 +233,15 @@ body.touch :is(#pause, #settings) { container: phone-menu / size; }
   .settings-panel .menu-buttons:has([data-act=more][aria-expanded=true]) #set-more { display: flex; }
   .settings-panel .menu-buttons:has([data-act=more][aria-expanded=false]) #set-more { display: none; }
 }
-@container phone-menu (max-height: 14rem) and (width > 20rem) {
+@container phone-menu (max-height: 14rem) and (width > 18rem) {
   body.touch .pause-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container phone-menu (max-height: 14rem) {
+  @media (orientation: landscape) {
+    .pause-save:has(.pause-save-status[data-failed]) { grid-column: 1 / -1; }
+  }
+}
+@container phone-menu (max-height: 14rem) and (width > 18rem) {
   .menu-panel.settings-panel {
     grid-template: minmax(5rem, 1fr) auto / 8rem minmax(0, 1fr);
     column-gap: 8px;
@@ -239,9 +250,18 @@ body.touch :is(#pause, #settings) { container: phone-menu / size; }
   .settings-panel .set-nav { grid-area: 1 / 1; flex-direction: column; }
   .settings-panel .set-body { grid-area: 1 / 2; }
   .settings-panel .menu-buttons { max-height: 3.25rem; overflow-y: auto; }
+  @media (orientation: landscape) {
+    .settings-panel .menu-buttons > button {
+      min-height: 44px;
+      padding-block: 4px;
+    }
+  }
 }
 
 /* Úzký portrét přidá druhý sloupec, až když v obou zbude místo na slovo a ikonu. */
 @media (max-width: 400px) and (orientation: portrait) {
   #pause .pause-panel { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+}
+@media (min-width: 320px) {
+  body.touch :is(#pause, #crash) .menu-panel button { overflow-wrap: normal; }
 }
