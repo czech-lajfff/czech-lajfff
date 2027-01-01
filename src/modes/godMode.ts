@@ -5,7 +5,7 @@ import type { Game } from '../core/Game';
 import { LANDMARKS } from '../data/landmarks';
 import { toLocal } from '../geo/proj';
 import { fmtDist, onLanguageChange, t } from '../i18n';
-import { godSession, godSwitchHref } from '../core/gameMode';
+import { godSession, godSwitchHref, modeEntry, modeHref } from '../core/gameMode';
 import { densityLimitForQuality, GOD_DEFAULTS, localInstants, validRate, type GodClock } from './godClock';
 import { WEATHER_TYPES, type WeatherType } from '../city/weatherModel';
 import { physical } from '../settings/bindings';
@@ -60,10 +60,13 @@ export class GodMode {
     }, standalone);
   }
 
-  switchSession(started: boolean): void {
+  switchSession(started: boolean, destination: 'title' | 'play' = 'title'): void {
     if (started && !this.g.saveBeforeSwitch()) { this.g.hud.notify(t('ui.saveFailed'), 'bad'); return; }
     if (godSession) this.characters.restore();
-    location.assign(godSwitchHref(location.href, !godSession));
+    const target = location.href;
+    location.assign(destination === 'play'
+      ? modeHref(target, modeEntry(godSession ? 'real-life' : 'god'))
+      : godSwitchHref(target, !godSession));
   }
 
   start(clock?: GodClock): void {

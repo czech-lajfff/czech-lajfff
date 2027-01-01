@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { charlesPedestrianPaths } from '../../src/world/charlesTerracePaths';
 import { Bridges } from '../../src/world/Bridges';
@@ -13,15 +13,17 @@ import { walker } from '../lib/bridgeWalk';
 import { Polyline } from '../../src/core/util';
 import { Player } from '../../src/player/Player';
 
+// Oba testy čtou tentýž svět a nemění ho; staví se jednou mimo jejich časovou mez.
+const read = (file: string) => readFileSync('public/data/' + file);
+const world = decodeBase(read('world/base.bin')),
+  grid = decodeTerrain(read('terrain.bin'));
+fitStartTerrain(grid, world);
+levelStreetGround(grid);
+const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
+const bridges = new Bridges(world, terrain),
+  collision = new Collision(terrain, bridges);
+
 it('Schody na Kampu navazují na podesty při chůzi i běhu v obou směrech', () => {
-  const read = (file: string) => readFileSync('public/data/' + file);
-  const world = decodeBase(read('world/base.bin')),
-    grid = decodeTerrain(read('terrain.bin'));
-  fitStartTerrain(grid, world);
-  levelStreetGround(grid);
-  const terrain = new Terrain(grid, world.bbox, new RiverMask(world.water, readRiver(), world.bbox), 1);
-  const bridges = new Bridges(world, terrain),
-    collision = new Collision(terrain, bridges);
   const runs = bridges.kampaStairs;
   expect(runs).toHaveLength(7);
   const tile = decodeTile(read('world/t_-2_0.bin'));
@@ -98,27 +100,25 @@ it('Schody na Kampu navazují na podesty při chůzi i běhu v obou směrech', (
   }
 }, 30000);
 
-it('237667635 a 237667636 vedou ze Saské na Karlův most v obou směrech', () => {
-  const read = (file: string) => readFileSync('public/data/' + file);
-  const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
-  fitStartTerrain(grid, base);
-  levelStreetGround(grid);
-  const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
-  const collision = new Collision(terrain, new Bridges(base, terrain));
+describe('237667635 a 237667636 ze Saské na Karlův most', () => {
   const roads = decodeTile(read('world/t_-3_0.bin')).roads;
   const stair = roads.find(r => r.id === 237667635)!;
   const landing = roads.find(r => r.id === 237667636)!;
   const line = new Polyline([...stair.p, ...landing.p.slice(2)]);
-  const run = new Polyline(Array.from(stair.p));
-  const [mx, mz, heading] = run.sample(run.length / 2);
-  const x = (offset: number) => mx + Math.cos(heading) * offset;
-  const z = (offset: number) => mz - Math.sin(heading) * offset;
-  for (const side of [-1, 1]) {
-    expect(collision.bridges.deckAt(x(side * 0.85), z(side * 0.85))).not.toBeNull();
-    expect(collision.bridges.deckAt(x(side * 0.89), z(side * 0.89))).toBeNull();
-  }
-  expect(collision.bridges.deckAt(stair.p[0] - 0.003, stair.p[1] + 0.1)).toBeNull();
-  for (const dir of [-1, 1]) {
+
+  it('mají desku jen v šířce schodů', () => {
+    const run = new Polyline(Array.from(stair.p));
+    const [mx, mz, heading] = run.sample(run.length / 2);
+    const x = (offset: number) => mx + Math.cos(heading) * offset;
+    const z = (offset: number) => mz - Math.sin(heading) * offset;
+    for (const side of [-1, 1]) {
+      expect(collision.bridges.deckAt(x(side * 0.85), z(side * 0.85))).not.toBeNull();
+      expect(collision.bridges.deckAt(x(side * 0.89), z(side * 0.89))).toBeNull();
+    }
+    expect(collision.bridges.deckAt(stair.p[0] - 0.003, stair.p[1] + 0.1)).toBeNull();
+  });
+
+  it.each([-1, 1])('vedou na most a zpět, směr %i', (dir) => {
     const player = walker(collision);
     const from = dir > 0 ? 0 : line.length, to = dir > 0 ? line.length : 0;
     const [x, z, h] = line.sample(from);
@@ -132,5 +132,5 @@ it('237667635 a 237667636 vedou ze Saské na Karlův most v obou směrech', () =
     }
     expect(Math.hypot(player.pos.x - tx, player.pos.z - tz)).toBeLessThan(0.25);
     expect(player.pos.y).toBeCloseTo(dir > 0 ? collision.bridges.deckAt(tx, tz)! : terrain.heightAt(tx, tz), 0);
-  }
+  });
 });

@@ -27,8 +27,8 @@
     linear-gradient(var(--panel), transparent 23%),
     linear-gradient(to top, var(--ink), var(--panel) 20%, transparent 48%);
 }
-#loading.title-live .loading-view { opacity: 0; }
-#loading.title-parked .loading-view,
+#loading.title-live:not(.title-real-life) .loading-view { opacity: 0; }
+#loading.title-parked:not(.title-real-life) .loading-view,
 #loading.title-ready :is(.loading-place, #loading-percent) { display: none; }
 
 #loading:not(.title-ready) {

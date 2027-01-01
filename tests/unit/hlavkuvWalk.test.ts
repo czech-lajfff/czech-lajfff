@@ -27,37 +27,50 @@ import { readRiver } from '../../tools/lib/river-files.mjs';
 import { walker } from '../lib/bridgeWalk';
 import { pedRig, quietRoads } from './support/pedRig';
 
-function loadVltavska(survey: HlavkuvSurvey | null = null) {
+// Silnice a geometrie dlaždice na zaměření IPR nezávisejí, druhé načtení je proto nestaví znovu.
+function loadRoads(grid: ReturnType<typeof decodeTerrain>) {
+  const data = readRoads();
+  const tile = decodeTile(readFileSync('public/data/world/t_2_-3.bin'));
+  return { data, tile, geo: new RoadIndex(data).build(tile, grid) };
+}
+
+function loadVltavska(survey: HlavkuvSurvey | null = null, roads?: ReturnType<typeof loadRoads>) {
   const read = (file: string) => readFileSync('public/data/' + file);
   const base = decodeBase(read('world/base.bin')), grid = decodeTerrain(read('terrain.bin'));
   fitStartTerrain(grid, base);
   levelStreetGround(grid);
   const terrain = new Terrain(grid, base.bbox, new RiverMask(base.water, readRiver(), base.bbox), 1);
   const collision = new Collision(terrain, new Bridges(base, terrain, survey));
-  const data = readRoads(), graph = new RoadGraph(data), signals = prepareSignals(data);
-  const tile = decodeTile(read('world/t_2_-3.bin')), geo = new RoadIndex(data).build(tile, grid);
+  const { data, tile, geo } = roads ?? loadRoads(grid);
   collision.setBanks('2,-3', banksOf(geo));
   collision.setRaisedRoads('2,-3', raisedOf(geo), { minX: 1000, minZ: -1500, maxX: 1500, maxZ: -1000 });
-
-  const crossings = new CrossingIndex(graph, signals.carDegree, signals.stops, crossingTiles(data));
-  crossings.ensureTile('2,-3');
-  const crossing = crossings.near(1114.5, -1155.3, 1)[0];
-  return { terrain, collision, graph, data, tile, geo, crossings, crossing };
+  return { terrain, collision, data, tile, geo };
 }
 
-const { terrain, collision, graph, data, tile, geo, crossings, crossing } = loadVltavska();
+const { terrain, collision, data, tile, geo } = loadVltavska();
+const graph = new RoadGraph(data), signals = prepareSignals(data);
+const crossings = new CrossingIndex(graph, signals.carDegree, signals.stops, crossingTiles(data));
+crossings.ensureTile('2,-3');
+const crossing = crossings.near(1114.5, -1155.3, 1)[0];
 
-it('pěšina 33773002 projde pod severním koncem v obou směrech s IPR i s náhradou', () => {
+// Zaměřená varianta se staví jednou mimo časovou mez testu, stejně jako náhradní nahoře.
+const measured = (() => {
   const part = (tz: number) => {
     const bytes = readFileSync(`public/data/ipr-3d/t_2_${tz}.bin`);
     return decodeIprTile(unpackIprFile(new Uint8Array(bytes).buffer), 2, tz);
   };
   const south = part(-2), north = part(-3);
   const survey = prepareHlavkuvSurvey(south.get(21)!, [...south.get(22)!, ...north.get(22)!]);
-  expect(survey).not.toBeNull();
-  const measured = loadVltavska(survey).collision;
+  return { survey, collision: loadVltavska(survey, { data, tile, geo }).collision };
+})();
+
+it.each([
+  ['s náhradou', collision],
+  ['s IPR', measured.collision],
+] as const)('pěšina 33773002 projde pod severním koncem v obou směrech %s', (_, support) => {
+  expect(measured.survey).not.toBeNull();
   const path = new Polyline(Array.from(tile.roads.find(r => r.id === 33773002)!.p));
-  for (const support of [collision, measured]) for (const dir of [-1, 1]) {
+  for (const dir of [-1, 1]) {
     const player = walker(support);
     const from = dir === 1 ? 17 : 57, to = dir === 1 ? 57 : 17;
     const [x, z, h] = path.sample(from);

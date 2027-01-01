@@ -1,5 +1,5 @@
 // Samostatná relace, pražské hodiny, bezpečný přesun a návrat bez změny běžné hry.
-import { startGame } from '../lib/start-game.mjs';
+import { startGame, waitGameProgress } from '../lib/start-game.mjs';
 import { mkdirSync } from 'node:fs';
 import { fixClock, clearWeather } from '../lib/fixed-scene.mjs';
 import assert from 'node:assert/strict';
@@ -34,26 +34,34 @@ try {
       jobs:{version:1, stats:{taxi:{completed:3, earned:540}, courier:{}}},
     }));
   });
-  const start = () => p.locator('#start-btn:not(.hidden)');
+  const activeTitle = () => p.locator('#loading.title-ready:not(.hidden)');
+  const start = () => activeTitle().locator('#start-btn:not(.hidden)');
   const slot = key => p.evaluate(key => localStorage.getItem(key), key);
   const realKey = 'prague-life-save', godKey = 'prague-life-god-save';
-  const selectMode = async (id, name) => {
-    if (await p.locator('#title-modes').isHidden()) await p.locator('[aria-controls="title-modes"]').click();
-    const row = p.locator(`[data-mode="${id}"]`);
+  const selectMode = async id => {
+    const title = activeTitle();
+    const row = title.locator(`#title-modes [data-mode="${id}"]`);
     assert.equal(await row.getAttribute('aria-disabled'), 'false');
     await row.press('Enter');
-    await p.waitForFunction(name => document.querySelector('.title-kicker')?.textContent === name, name);
+    await title.locator('#title-launch-selected').click();
+    if (await p.locator('dialog.title-switch[open]').isVisible()) {
+      await p.locator('dialog.title-switch button.primary').click();
+    }
+    await p.waitForURL(u => u.searchParams.get('mode') === id && !u.searchParams.has('title'));
+    await p.locator('#loading:not(.hidden)').waitFor({ state: 'hidden' });
+    await waitGameProgress(p);
   };
   await p.goto(url.href); await checkRenderer(p);
   assert.equal(await start().textContent(), 'Pokračovat');
   assert.equal(await p.locator('#god-switch').count(), 0);
   const realSave = await slot(realKey);
-  await selectMode('god', 'Božský režim');
-  assert.equal(await start().textContent(), 'Spustit'); // uložení běžné hry není nabízené
+  await selectMode('god');
   assert.equal(await p.locator('#new-btn').count(), 0);
-  await startGame(p, { buttonTimeout: 30_000, ready: false });
+  assert.equal(await slot(godKey), null, 'uložení běžné hry se nepoužilo pro Božský režim');
   assert.ok(await p.evaluate(() => game.player.godMode));
   const open = async () => {
+    await p.locator('#loading:not(.hidden)').waitFor({ state: 'hidden' });
+    await p.waitForFunction(() => window.game?.canTravel && !game.paused && !game.input.uiOpen);
     await p.keyboard.press('F2');
     await p.waitForSelector('#god-panel[open]');
   };
@@ -84,10 +92,12 @@ try {
   assert.equal(savedGod.jobs.version, 1);
   assert.equal(await slot(realKey), realSave);
   // Reload ruční hodiny nerozběhne. pagehide i beforeunload musí použít stejný slot.
-  await p.reload();
-  await p.locator('#loading.title-ready').waitFor();
+  const savedGodTitle = new URL(p.url());
+  savedGodTitle.searchParams.set('title', '1');
+  await p.goto(savedGodTitle.href);
+  await activeTitle().waitFor();
   assert.equal(await start().textContent(), 'Pokračovat');
-  await startGame(p, { buttonTimeout: 30_000, ready: false });
+  await startGame(p, { buttonTimeout: 30_000 });
   assert.deepEqual(await p.evaluate(() => [game.time.live,game.time.format(),game.god.rate]), [false,'05:10',0]);
   assert.equal(await p.evaluate(() => game.city.weather.scenarioType), 'rain');
   await open();
@@ -111,9 +121,11 @@ try {
   await open(); await p.click('#god-camera');
   await p.waitForSelector('#god-camera-view');
   const cameraY = await p.evaluate(() => game.camera.position.y);
-  await p.keyboard.down('e'); await p.waitForTimeout(500); await p.keyboard.up('e');
-  assert.ok(await p.evaluate(y => game.camera.position.y > y+1, cameraY));
-  await p.click('#god-camera-close');
+  await p.keyboard.down('e');
+  try {
+    await p.waitForFunction(y => game.camera.position.y > y + 1, cameraY, { timeout: 10_000 });
+  } finally { await p.keyboard.up('e'); }
+  await p.click('#god-camera-view .fly-close');
   await open(); await p.click('#god-live');
   assert.equal(await p.evaluate(() => game.city.weather.scenarioType), null);
   assert.ok(await p.evaluate(() => game.time.live && Math.abs(Date.now()-1000*game.time.abs)<2000));
@@ -121,7 +133,7 @@ try {
   await p.waitForFunction(() => document.querySelector('.title-kicker')?.textContent === 'Real life mode');
   assert.equal(await slot(realKey), realSave);
   assert.equal(JSON.parse(await slot(godKey)).mode, 'god');
-  await startGame(p, { buttonTimeout: 30_000, ready: false });
+  await startGame(p, { buttonTimeout: 30_000 });
   assert.deepEqual(await p.evaluate(() => [game.player.godMode, game.time.live, game.economy.money, game.missions.taxiStats.completed]), [false,true,731,3]);
   assert.ok(await p.evaluate(() => game.save(true)));
   const savedReal = JSON.parse(await slot(realKey));
@@ -134,18 +146,16 @@ try {
   await p.locator('#settings [data-act="mode"]').click();
   await p.waitForFunction(() => document.querySelector('.title-kicker')?.textContent === 'Božský režim');
   assert.equal(await start().textContent(), 'Pokračovat');
-  await startGame(p, { buttonTimeout: 30_000, ready: false });
+  await startGame(p, { buttonTimeout: 30_000 });
   const beforeDelete = await slot(realKey);
   await p.evaluate(() => { game.phone.act('resetYes'); game.setPaused(true); });
   await p.locator('#pause [data-act="title"]').click();
-  await p.locator('#loading.title-ready').waitFor();
-  assert.equal(await p.locator('.title-kicker').textContent(), 'Božský režim');
+  await activeTitle().waitFor();
+  assert.equal(await p.locator('#loading.title-parked .title-kicker').textContent(), 'Božský režim');
   assert.equal(await start().textContent(), 'Spustit');
   assert.equal(await slot(godKey), null);
   assert.equal(await slot(realKey), beforeDelete);
-  await selectMode('real-life', 'Real life mode');
-  assert.equal(await start().textContent(), 'Pokračovat');
-  await startGame(p, { buttonTimeout: 30_000, ready: false });
+  await selectMode('real-life');
   assert.deepEqual(await p.evaluate(() => [game.player.godMode, game.missions.taxiStats.completed]), [false,3]);
   // Přímé přepnutí z rozehrané relace funguje i po výmazu jejího slotu.
   await p.evaluate(() => { game.phone.act('resetYes'); game.openSettings(); });

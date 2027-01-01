@@ -20,8 +20,9 @@ try {
   await page.locator('#start-btn').waitFor({ timeout: 180000 });
   await clearWeather(page);
 
+  await page.locator('[aria-controls="title-more-actions"]').click();
   await page.locator('#title-planned-button').click();
-  const card = page.locator('#title-modes [data-mode="hero"]');
+  const card = page.locator('#title-planned [data-mode="hero"]');
   assert.match(await card.locator('.title-card-name').innerText(), /Pérák/);
   assert.match(await card.locator('.title-card-detail').innerText(), /Pražská pověst/);
   await card.click();
@@ -53,7 +54,7 @@ try {
   assert.match(await dialog.innerText(), /November 1943/);
   assert.match(await dialog.innerText(), /1357.*1402/s);
   assert.match(await dialog.locator('.hero-briefing-status').innerText(), /starts on a rooftop at night/i);
-  assert.match(await dialog.locator('[data-act="try"]').innerText(), /Try the jump-and-glide/i);
+  assert.match(await dialog.locator('[data-act="try"]').innerText(), /Try jump and glide/i);
   assert.match(await dialog.locator('img').getAttribute('alt'), /Original sketches/);
   await page.keyboard.press('Escape');
   assert.equal(await dialog.isVisible(), false);

@@ -8,6 +8,12 @@ describe('úvodní nabídka', () => {
     expect(modes.filter(m => m.state === 'title.available').map(m => m.id)).toEqual(['real-life', 'god', 'sports', 'free-camera', 'bird-view', 'ride']);
   });
 
+  it('každému dostupnému režimu přiřadí vlastní obrázek', () => {
+    const images = modes.filter(mode => mode.state === 'title.available').map(mode => mode.image);
+    expect(images.every(image => typeof image === 'string' && image.endsWith('.webp'))).toBe(true);
+    expect(new Set(images).size).toBe(images.length);
+  });
+
   it('nové režimy mají samostatné sloty a rozpracované karty zůstávají skryté', () => {
     expect(modeEntry('free-camera').saveKey).toBe('prague-life-free-camera-save');
     expect(modeEntry('bird-view').saveKey).toBe('prague-life-bird-view-save');

@@ -1,9 +1,12 @@
-import type { WalletEntry } from '../activities/Economy';
+import { START_MONEY, type WalletEntry } from '../activities/Economy';
+import type { ModeId } from '../core/gameMode';
+import { SPAWN } from '../data/startPlace.mjs';
+import { toLocal } from '../geo/proj';
 // Verzovaný save v localStorage (každé čtení i zápis v try/catch). Načtený save se validuje (sanitizeSave):
 // poškozený nebo ručně upravený save nesmí zastavit start hry (neplatná poloha = načítání dlaždic mimo svět).
 import { readClock, type GodClock } from '../modes/godClock';
-import { activeSaveSlot } from './saveSlots';
-import { loadSlot, writeSlot } from './saveGuard';
+import { activeSaveSlot, saveSlot, type SaveSlot } from './saveSlots';
+import { loadSlot, writeSlot, type Slot } from './saveGuard';
 import { readRaceBook, type RaceBook } from '../racing/raceBook';
 import { readOwnCar, type OwnCarSave } from '../vehicles/ownCar';
 import type { Ticket } from '../activities/Economy';
@@ -34,7 +37,6 @@ import { readCustodyState, type CustodyState } from '../law/custodyLogic';
 import { readChosenWaypoint } from './waypointSave';
 export const SAVE_VERSION = 9;
 const SLOT = activeSaveSlot();
-const GOD_SESSION = SLOT.god;
 const ACTIVE_MODE = SLOT.mode;
 
 type Fields = Record<string, unknown>;
@@ -250,29 +252,50 @@ export function sanitizeSave(input: unknown, def: SaveDefaults, legacyCourier?: 
 }
 const clamp01 = (x: unknown): number => (num(x) ? Math.min(1, Math.max(0, x)) : 0);
 
+const saveDefaults = (): SaveDefaults => ({
+  pos: toLocal(SPAWN.lat, SPAWN.lon), heading: SPAWN.heading, money: START_MONEY,
+});
+
+function decodeSave(raw: string, courier: string | null, def: SaveDefaults, slot: SaveSlot):
+  { save: SaveData | null; problem?: Slot['problem'] } {
+  const data: unknown = JSON.parse(raw);
+  if (!isObj(data)) return { save: null, problem: 'damaged' };
+  if (num(data.v) && Number.isInteger(data.v) && data.v > SAVE_VERSION) return { save: null, problem: 'newer' };
+  // Starší běžná uložení bez `mode` patří Real life; nové nesou id svého režimu.
+  // Staré Sporty ve stejném klíči nejdou spolehlivě poznat, proto se nemigrují (docs/audit/sporty-prevod-1126.md).
+  if (slot.god ? data.mode !== 'god' : data.mode !== undefined && data.mode !== slot.mode)
+    return { save: null, problem: 'damaged' };
+  let legacy: unknown;
+  if (data.v === 1 && courier !== null) {
+    try { legacy = JSON.parse(courier); }
+    catch { return { save: sanitizeSave(data, def), problem: 'damaged' }; }
+  }
+  const save = sanitizeSave(data, def, legacy);
+  if (save && slot.god) save.godClock = readClock(data.godClock);
+  const flatDamaged = data.flat !== undefined && data.flat !== null && !save?.flat;
+  // I opravitelnou pozici lze otevřít, ale náhradní peníze, souřadnice či neobnovitelný byt nesmějí přepsat originál.
+  if (!save || !moneyOk(data.money) || !Array.isArray(data.pos) || data.pos.length !== 2 ||
+      data.pos[0] !== save.pos[0] || data.pos[1] !== save.pos[1] || flatDamaged) return { save, problem: 'damaged' };
+  return { save };
+}
+
 /** Rozhraní pro hru zůstává stejné; důvod odmítnutí zná i nabídka přes checkSlot(). */
-export function loadSave(def: SaveDefaults): SaveData | null {
-  return loadSlot<SaveData>((raw, courier) => {
-    const data: unknown = JSON.parse(raw);
-    if (!isObj(data)) return { save: null, problem: 'damaged' };
-    if (num(data.v) && Number.isInteger(data.v) && data.v > SAVE_VERSION) return { save: null, problem: 'newer' };
-    // Starší běžná uložení bez `mode` patří Real life; nové nesou id svého režimu.
-    // Staré Sporty ve stejném klíči nejdou spolehlivě poznat, proto se nemigrují (docs/audit/sporty-prevod-1126.md).
-    if (GOD_SESSION ? data.mode !== 'god' : data.mode !== undefined && data.mode !== ACTIVE_MODE)
-      return { save: null, problem: 'damaged' };
-    let legacy: unknown;
-    if (data.v === 1 && courier !== null) {
-      try { legacy = JSON.parse(courier); }
-      catch { return { save: sanitizeSave(data, def), problem: 'damaged' }; }
-    }
-    const save = sanitizeSave(data, def, legacy);
-    if (save && GOD_SESSION) save.godClock = readClock(data.godClock);
-    const flatDamaged = data.flat !== undefined && data.flat !== null && !save?.flat;
-    // I opravitelnou pozici lze otevřít, ale náhradní peníze, souřadnice či neobnovitelný byt nesmějí přepsat originál.
-    if (!save || !moneyOk(data.money) || !Array.isArray(data.pos) || data.pos.length !== 2 ||
-        data.pos[0] !== save.pos[0] || data.pos[1] !== save.pos[1] || flatDamaged) return { save, problem: 'damaged' };
-    return { save };
-  });
+export function loadSave(def = saveDefaults()): SaveData | null {
+  return loadSlot<SaveData>((raw, courier) => decodeSave(raw, courier, def, SLOT));
+}
+
+/** Náhled nabídky čte cílový slot bez přebrání jeho ochrany proti souběžnému zápisu. */
+export function inspectSave(mode: ModeId): SaveData | null {
+  const slot = saveSlot(mode);
+  try {
+    const raw = localStorage.getItem(slot.key);
+    if (raw === null) return null;
+    const courier = slot.courierKey === null ? null : localStorage.getItem(slot.courierKey);
+    const result = decodeSave(raw, courier, saveDefaults(), slot);
+    return result.problem ? null : result.save;
+  } catch {
+    return null;
+  }
 }
 
 /** false = pozice je chráněná nebo zápis selhal (např. plné úložiště). */
