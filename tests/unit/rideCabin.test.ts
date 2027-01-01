@@ -1,8 +1,9 @@
 // Vnitřek vozu pro cestujícího v nízké až vysoké kvalitě a dutý spodek vozů MHD.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { RIDER_EYE, RIDER_LEAN, rideGeometry, rideSeat, rideSeats, rideSpec, type RideKind } from '../../src/transit/rideCabin';
 import { busGeometry, BUS_COLORS, HIGH_FLOOR, LOW_FLOOR, tramGeometry, TRAM_TYPES, type TramKind } from '../../src/transit/models';
+import { Transit, type Car } from '../../src/transit/Transit';
 import { triCount } from '../../src/vehicles/colorGeo';
 
 const KINDS: RideKind[] = ['articulated', 'short', 'kt8', '15t', '52t', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'];
@@ -50,4 +51,46 @@ describe('spodek vozů MHD', () => {
       expect(hit(g, [0.75, floor + 1.15, front - 3.6], [0, -1, 0])).toBeCloseTo(1.15, 1);
     }
   });
+});
+
+it('první snímek ze sedadla použije kabinu připravenou už při nástupu', () => {
+  const mesh = new THREE.Object3D();
+  const car = {
+    mesh, kind: 'tram', tram: 'short', length: 15, speed: 0,
+    line: { route: { short: '12' }, variant: { stops: [], headsign: 'Konečná' } },
+  } as unknown as Car;
+  const rig = { target: new THREE.Vector3(), firstPerson: false, firstPersonOffset: new THREE.Vector3(), setMode: vi.fn(), snap: vi.fn() };
+  const batch = { addGeometry: vi.fn(() => 3), setVisible: vi.fn(), setMatrix: vi.fn(), setGeometry: vi.fn() };
+  const pressed = vi.fn(() => false);
+  const state = {
+    ctx: {
+      camera: { position: new THREE.Vector3() }, settings: { drawDistance: 500 },
+      player: { pos: new THREE.Vector3(), setVisible: vi.fn() }, rig, input: { pressed, uiOpen: false },
+      audio: { tramBell: vi.fn() }, hud: { notify: vi.fn() }, economy: { hasValidTicket: () => true },
+    },
+    enabled: true, inside: null, riding: null as Car | null, seatNode: null as THREE.Object3D | null,
+    seat: { pos: new THREE.Vector3(), heading: 0 }, rideTunnel: { shown: false, hide: vi.fn() },
+    group: { visible: true }, bodyOf: new Map([[mesh, { batch, id: 1, near: 30, g: [2, 4] }]]),
+    rideGeo: new Map(), syncBooms: vi.fn(), syncGhost: vi.fn(), onRide: [], exitTimer: null,
+    guideTram: () => false, onDuty: () => false,
+  };
+  const transit = Object.assign(Object.create(Transit.prototype), state) as unknown as Pick<Transit, 'board'> & {
+    syncBodies(passenger: Car | null): void;
+  };
+  transit.board(car);
+  expect(batch.addGeometry).toHaveBeenCalledOnce();
+  expect(rig.firstPerson).toBe(false);
+
+  transit.syncBodies(car);
+  expect(rig.firstPerson).toBe(true);
+  expect(batch.setGeometry).toHaveBeenLastCalledWith(1, 3);
+
+  pressed.mockReturnValue(true);
+  transit.syncBodies(car);
+  expect(rig.firstPerson).toBe(false);
+  expect(batch.setGeometry).toHaveBeenLastCalledWith(1, 2);
+  transit.syncBodies(car);
+  expect(rig.firstPerson).toBe(true);
+  expect(batch.setGeometry).toHaveBeenLastCalledWith(1, 3);
+  expect(batch.addGeometry).toHaveBeenCalledOnce();
 });

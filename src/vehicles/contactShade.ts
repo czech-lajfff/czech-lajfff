@@ -134,6 +134,8 @@ export class ContactShade {
     this.feet = this.feetRows = 0; this.cells.fill(0, FEET_CELLS); this.feetOn = on && this.active;
     this.uniforms.uFeet.value.set(castX, castZ, 0);
   }
+  /** bere tabulka v tomto snímku skvrny? (po `beginFeet`) */
+  get feetEnabled(): boolean { return this.feetOn; }
   /** skvrna pod člověkem; `solid` 0–1 podle toho, jak je postava plná, `radius` v m */
   addFeet(x: number, y: number, z: number, radius: number, solid: number): void {
     if (!this.feetOn || this.feet >= ROW - 1 || solid <= 0) return;

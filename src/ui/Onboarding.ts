@@ -8,7 +8,9 @@ import {
   sanitizeOnboarding, skipOnboarding, type NightClosedPlace,
 } from './onboardingLogic';
 
-type Context = Pick<Game, 'canTravel' | 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'trip'>;
+type Context = Pick<Game, 'canTravel' | 'city' | 'input' | 'law' | 'occupied' | 'paused' | 'phone' | 'photo' | 'player' | 'time' | 'transit' | 'transitSys' | 'trip'>;
+
+type TramHint = 'riding' | 'exit' | 'wrong' | 'wrongHere' | 'invalid';
 
 export class Onboarding {
   private state = initialOnboarding(true);
@@ -23,6 +25,7 @@ export class Onboarding {
   /** minuta, pro kterou platí `closed` */
   private closedAt = -1;
   private nextUpdate = 0;
+  private tramHint: TramHint | null = null;
   private readonly card = document.createElement('div');
   /** telefon na výšku s otevřeným fotoaparátem: karta je jen tento řádek, klepnutí ukáže celý pokyn (style.css) */
   private readonly fold = document.createElement('button');
@@ -48,7 +51,14 @@ export class Onboarding {
   get available(): boolean { return this.enabled; }
   get active(): boolean { return this.enabled && currentOnboardingStep(this.state) !== null; }
 
+  get tramTask(): boolean {
+    return this.enabled && currentOnboardingStep(this.state) === 'tram' && !this.game.trip.state.done.includes('tram');
+  }
+
   get saveTask(): boolean { return this.enabled && currentOnboardingStep(this.state) === 'save'; }
+
+  /** Průvodce ještě čeká na první fotku (orloj); po fotce i po přeskočení už ne. */
+  get awaitingPhoto(): boolean { return this.enabled && !this.state.skipped && !this.state.done.includes('photo'); }
 
   /** Karta průvodce zrovna říká, jak vyfotit orloj; hláška foťáku by to opakovala přes ciferník. */
   get photoTask(): boolean { return !this.card.hidden && this.card.dataset.step === 'photo'; }
@@ -80,7 +90,15 @@ export class Onboarding {
   update(): void {
     if (!this.enabled) return;
     this.phoneOpened ||= this.game.phone.open;
-    if (!this.active || performance.now() < this.nextUpdate) return;
+    if (!this.active) return;
+    if (performance.now() < this.nextUpdate) {
+      // Zavření dveří nebo výstup musí odebrat výzvu hned.
+      if (this.tramHint === 'exit' || this.tramHint === 'wrongHere') {
+        const transit = this.game.transitSys, car = transit.riding;
+        if (!car || !transit.canGetOff(car)) this.render();
+      }
+      return;
+    }
     if (!this.game.photo.cameraMode && this.card.classList.contains('open')) this.setOpen(false);
     this.nextUpdate = performance.now() + 200;
     const { player, trip } = this.game;
@@ -91,10 +109,25 @@ export class Onboarding {
     const newMinute = Math.floor(this.game.time.seconds / 60) !== this.closedAt;
     const changed = newMinute && (this.readNight() || this.card.dataset.step === 'tram');
     const directions = needsClockDirections(currentOnboardingStep(next), player.pos, ORLOJ);
-    if (this.cameraOpen !== this.game.photo.cameraMode || directions !== this.directions || changed || next !== this.state || this.card.hidden !== this.covered) {
+    const tramHint = this.readTramHint();
+    if (tramHint !== this.tramHint || this.cameraOpen !== this.game.photo.cameraMode || directions !== this.directions || changed || next !== this.state || this.card.hidden !== this.covered) {
       this.state = next;
-      this.render();
+      this.render(tramHint);
     }
+  }
+
+  private readTramHint(): TramHint | null {
+    const transit = this.game.transitSys, car = transit.riding;
+    if (!this.tramTask || car?.kind !== 'tram') return null;
+    const atDestination = car.dwell > 0 && car.line.variant.stops[car.stoppedAt]?.name === 'Újezd';
+    const countsAt = (index: number) => this.game.trip.rideStepAt(car, index) === 'tram';
+    if (atDestination && countsAt(car.stoppedAt)) {
+      return transit.canGetOff(car) && transit.exitSpot(car) ? 'exit' : 'riding';
+    }
+    if (transit.willServeStop(car, 'Újezd', countsAt)) return 'riding';
+    if (atDestination || transit.willServeStop(car, 'Újezd') ||
+        car.line.variant.stops.some((stop, i) => i < car.next && stop.name === 'Újezd' && countsAt(i))) return 'invalid';
+    return transit.canGetOff(car) && transit.exitSpot(car) ? 'wrongHere' : 'wrong';
   }
 
   private resetFacts(): void {
@@ -133,7 +166,17 @@ export class Onboarding {
   private watchTouchStack(): void {
     const hud = document.getElementById('hud')!;
     const names = new Map<Element, string>([[this.card, '--first-h']]);
-    for (const [id, name] of [['hud-prompt', '--prompt-h'], ['hud-mission', '--goal-h'], ['hud-vitals', '--vitals-h'], ['hud-wanted', '--wanted-h'], ['hud-ride', '--ride-h'], ['hud-notify', '--notify-h']]) names.set(document.getElementById(id)!, name);
+    for (const [id, name] of [
+      ['hud-prompt', '--prompt-h'],
+      ['hud-mission', '--goal-h'],
+      ['hud-vitals', '--vitals-h'],
+      ['hud-wanted', '--wanted-h'],
+      ['hud-ride', '--ride-h'],
+      ['hud-notify', '--notify-h'],
+      ['hud-help', '--help-h'],
+      ['hud-now', '--clock-h'],
+      ['hud-place', '--place-h'],
+    ]) names.set(document.getElementById(id)!, name);
     const observer = new ResizeObserver(entries => {
       for (const { target, borderBoxSize: [box] } of entries) {
         if (target.id === 'hud-prompt') hud.classList.toggle('prompt-tall', box.blockSize > 66); // víc než dva řádky
@@ -151,9 +194,12 @@ export class Onboarding {
     });
   }
 
-  private render(): void {
+  private render(tramHint = this.readTramHint()): void {
+    this.tramHint = tramHint;
     const step = currentOnboardingStep(this.state);
     this.card.hidden = !this.enabled || !step || this.covered;
+    if (step === 'tram' && tramHint === 'exit') this.card.dataset.exit = 'true';
+    else delete this.card.dataset.exit;
     if (!this.enabled || !step) {
       delete this.card.dataset.step;
       return;
@@ -167,7 +213,7 @@ export class Onboarding {
     if (this.fold.textContent !== short) this.fold.textContent = short;
     this.directions = needsClockDirections(step, this.game.player.pos, ORLOJ);
     const lines = step === 'tram' && !closeCamera ? this.game.trip.tramLines : undefined;
-    const instruction = lines?.length
+    const instruction = step === 'tram' && !closeCamera && tramHint ? t(`onboarding.tram.${tramHint}`) : lines?.length
       ? t('onboarding.tramLines', { lines: new Intl.ListFormat(locale(), { type: 'disjunction' }).format(lines) })
       : t(closeCamera ? 'onboarding.closeCamera' : this.directions ? 'onboarding.clockDirections' : `onboarding.step.${step}`, helpKeys(this.game.input.bindings));
     if (this.instruction.textContent !== instruction) this.instruction.textContent = instruction;

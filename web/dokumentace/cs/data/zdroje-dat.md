@@ -20,7 +20,7 @@ Tato stránka je přehled hlavních zdrojů. Úplný seznam po jednotlivých sou
 | Terén Prahy (DMR 5G) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | převod na síť po 10 metrech, vyhlazení, úprava koryta řeky |
 | Zahrady (RÚIAN, 2026) | © [ČÚZK](https://cuzk.gov.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | jen druh a obrys pozemku, bez čísel parcel; oříznutí na dlaždice a zaokrouhlení, uspořádání zahrady je odhad |
 | 3D střechy, vybrané mosty, výšky, parkovací úseky a stromy v zahradách | datový podklad © [IPR Praha](https://geoportalpraha.cz) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | výběr, zjednodušení a napojení na ostatní mapu |
-| Krajina v okolí Prahy | © [ESA WorldCover](https://esa-worldcover.org) project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | zmenšení a vlastní barvy |
+| Krajina v okolí Prahy | © [ESA WorldCover](https://doi.org/10.5281/zenodo.7254221) project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.cs) | zmenšení a vlastní barvy |
 | Terén v okolí Prahy (Copernicus GLO-30) | © DLR e.V. 2010–2014 a © Airbus Defence and Space GmbH 2014–2018, poskytnuto v rámci programu Copernicus Evropskou unií a ESA | podmínky Copernicus DEM | zjednodušení a napojení na podrobný terén |
 
 ## Doprava, počasí a řeka

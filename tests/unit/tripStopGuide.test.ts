@@ -154,3 +154,38 @@ it('označník z částečně načtené ulice nedovolí příjezd ani po zpřesn
   expect(resolveStop()).toEqual({ ...shifted, near: 5 });
   expect(poles.get(key)).toEqual(shifted);
 });
+
+it('výzva k nástupu respektuje směr konkrétního spoje, projeté zastávky a uzavírku', () => {
+  const ranges = vi.fn<() => number[]>(() => []);
+  const offerInteraction = vi.fn();
+  const names = ['Malostranské náměstí', 'Hellichova', 'Újezd', 'Švandovo divadlo'];
+  const car = {
+    kind: 'tram', s: 10, speed: 0, dwell: 6, stoppedAt: 0, next: 1,
+    mesh: { visible: true }, length: 30,
+    line: {
+      track: {}, stopS: [10, 300, 710, 900], route: { short: '12' },
+      variant: { stops: names.map(name => ({ name })), headsign: 'Konečná' },
+    },
+  };
+  const transit = transitFixture({
+    enabled: true, cars: [car], guideTram: () => true,
+    lineActive: () => true, distToCar: () => 1,
+    closure: { active: true, prepare: vi.fn(), ranges },
+    ctx: { player: { pos: { x: 0, z: 0 } }, offerInteraction },
+  });
+  const label = () => {
+    (transit as unknown as { offerBoarding(): void }).offerBoarding();
+    return offerInteraction.mock.calls.at(-1)?.[0].label as string;
+  };
+  expect(label()).toContain('· jede na Újezd');
+  ranges.mockReturnValue([600, 650]);
+  expect(label()).not.toContain('· jede na Újezd');
+  ranges.mockReturnValue([800, 850]);
+  expect(label()).toContain('· jede na Újezd');
+
+  // Stejná linka v opačném směru má Újezd už za sebou.
+  car.line.variant.stops = ['Újezd', 'Hellichova', 'Malostranské náměstí', 'Malostranská'].map(name => ({ name }));
+  Object.assign(car, { s: 710, stoppedAt: 2, next: 3 });
+  ranges.mockReturnValue([]);
+  expect(label()).not.toContain('· jede na Újezd');
+});

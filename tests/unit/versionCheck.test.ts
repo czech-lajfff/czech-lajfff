@@ -46,12 +46,30 @@ describe('nabídka aktualizace', () => {
     expect(check.observe(response(client))).toBeNull();
   });
 
-  it('stránku obnoví pouze po ověřeném zápisu', () => {
-    const reload = vi.fn();
-    expect(saveAndReload(() => false, reload)).toBe(false);
-    expect(saveAndReload(() => { throw Error('plné úložiště'); }, reload)).toBe(false);
+  it('stránku obnoví pouze po ověřeném zápisu', async () => {
+    const reload = vi.fn(async (prepare: () => boolean) => prepare());
+    expect(await saveAndReload(() => false, reload)).toBe('save-failed');
+    expect(await saveAndReload(() => { throw Error('plné úložiště'); }, reload)).toBe('save-failed');
     expect(reload).not.toHaveBeenCalled();
-    expect(saveAndReload(() => true, reload)).toBe(true);
+    expect(await saveAndReload(() => true, reload)).toBe('reloading');
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('těsně před obnovením uloží i postup během čekání', async () => {
+    let progress = 1;
+    const saves: number[] = [];
+    const result = saveAndReload(() => { saves.push(progress); return true; }, async prepare => {
+      await Promise.resolve();
+      progress = 2;
+      return prepare();
+    });
+    expect(await result).toBe('reloading');
+    expect(saves).toEqual([1, 2]);
+  });
+
+  it('rozliší selhání posledního zápisu a selhání obnovení', async () => {
+    const save = vi.fn(() => true).mockReturnValueOnce(true).mockReturnValueOnce(false);
+    expect(await saveAndReload(save, async prepare => prepare())).toBe('save-failed');
+    expect(await saveAndReload(save, async prepare => { prepare(); return false; })).toBe('reload-failed');
   });
 });

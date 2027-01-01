@@ -1,3 +1,4 @@
+import { reloadPage } from '../core/reloadPage';
 import { t, type TKey } from '../i18n';
 import type { bugReport } from '../core/diagnostics';
 import type { Quality } from '../settings/Settings';
@@ -37,7 +38,7 @@ export function showCrash(kind: 'error' | 'gpu', saved: boolean | null, report: 
   el.style.zIndex = '100';
   el.classList.remove('hidden');
   const reload = el.querySelector<HTMLButtonElement>('#crash-reload')!;
-  reload.onclick = () => location.reload();
+  reload.onclick = () => reloadPage();
   el.querySelector<HTMLButtonElement>('#crash-report')!.onclick = report;
   reload.focus();
   return updateLink;

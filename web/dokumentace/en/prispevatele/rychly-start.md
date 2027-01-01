@@ -29,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`. You will see the same start screen as any visitor.
+Open the **Local** URL printed by Vite, usually `http://localhost:5173`. If that port is in use, Vite may choose another. You will see the same start screen as any visitor.
 
 ## 2. Change something you can see
 

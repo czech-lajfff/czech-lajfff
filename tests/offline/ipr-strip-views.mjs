@@ -199,7 +199,8 @@ export function stripViews(key, terrain) {
     // Trojiční sloup na Malostranském náměstí nahradil hranoly 94117986, 482512400 a 482512402 (−106).
     // U Černého orla 6370818, dva uliční líce s portály, okny a římsou: +724 bez IPR, +736 s římsou pod děleným okapem IPR.
     // Lichtenštejnský palác: okenní řady a římsa 86175 (+428), tři uzavřená pole arkády 480356996 (+196).
-    [-1520, 60, -104, [-1459, 42, -145], 25068], // Lichtenštejnský palác: základ +428 a nízký díl +196, oprava tvaru +24, detaily +935, oprava počtu os +198 (celkem +1781 proti 23 287); příčné průchody šesti domů (+289); čelo podloubí po polích +110 (30927941 +30, 8655596 +26, 31543533 +8, 85570 +10, 30927939 +12, 30927935 +12, 30927937 +8, 30927940 +4); zadní stěna mezi otvory +54; vodorovný řez a parapet +48 (okapy 74161, 86175 a 86177 dohromady +280), doplňky zadních stěn podloubí u šikmých boků (+12)
+    // Thun-Hohenštejnský palác 559166327: průčelí 18 → 1 940 trojúhelníků (+1 922), stejná dávka.
+    [-1520, 60, -104, [-1459, 42, -145], 27464], // Lichtenštejnský palác: základ +428 a nízký díl +196, oprava tvaru +24, detaily +935, oprava počtu os +198, strana do Nerudovy +474 (celkem +2255 proti 23 287); příčné průchody šesti domů (+289); čelo podloubí po polích +110 (30927941 +30, 8655596 +26, 31543533 +8, 85570 +10, 30927939 +12, 30927935 +12, 30927937 +8, 30927940 +4); zadní stěna mezi otvory +54; vodorovný řez a parapet +48 (okapy 74161, 86175 a 86177 dohromady +280), doplňky zadních stěn podloubí u šikmých boků (+12)
   ];
   // Střechy bez stěn (#1408): místo falešných stěn mají desku, podhled a sloupky, proto se výchozí počty zvedly nejvýš o 649
   // (Masarykovo nádraží, 1/−1) a v 0/0 o 31 klesly. Střechu 1175378494 na III. nádvoří nahradil balkon Hradu (−36), střechy

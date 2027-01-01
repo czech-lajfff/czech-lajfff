@@ -29,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Otevři `http://localhost:5173`. Uvidíš stejnou úvodní obrazovku jako běžný návštěvník.
+Otevři adresu **Local**, kterou vypíše Vite. Obvykle je to `http://localhost:5173`. Pokud je port obsazený, Vite může vybrat jiný. Uvidíš stejnou úvodní obrazovku jako běžný návštěvník.
 
 ## 2. Změň něco viditelného
 

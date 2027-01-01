@@ -4,10 +4,13 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import csText from '../texty/cs.mjs';
+import enText from '../texty/en.mjs';
 
 const DOC = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(DOC, '../..');
 const LANGS = ['cs', 'en'];
+const GRAPHICS_URLS = { cs: csText.grafikaUrl, en: enText.grafikaUrl };
 const HEAD = ['titulek', 'popis', 'druh', 'adresa', 'overeno'];
 const KINDS = ['návod', 'postup', 'přehled', 'vysvětlení'];
 /** údaje z web/nastaveni.json a package.json, které doplní sestavení webu */
@@ -160,7 +163,7 @@ for (const [file, page] of pages) {
     else if (statSync(join(PUBLIC, src)).size > IMAGE_MAX) fail(file, `obrázek ${src} má přes ${IMAGE_MAX / 1000} kB`);
   }
   for (const m of page.plain.matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g)) {
-    if (/^https?:/.test(m[1])) continue;
+    if (/^https?:/.test(m[1]) || m[1] === GRAPHICS_URLS[page.lang]) continue;
     const [path, hash] = m[1].split('#');
     const target = path ? resolve(dirname(file), path) : file;
     const found = pages.get(target);

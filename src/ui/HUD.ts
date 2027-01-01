@@ -223,7 +223,12 @@ export class HUD {
 
   setHelpKeys(bindings: Bindings): void {
     this.helpBindings = bindings;
-    this.help.textContent = t('hud.help', helpKeys(bindings));
+    const items = t('hud.help', helpKeys(bindings)).split(' · ');
+    this.help.replaceChildren(...items.map(label => {
+      const item = document.createElement('span');
+      item.textContent = label;
+      return item;
+    }));
   }
   private moneyValue = 0;
   private missionText = '';

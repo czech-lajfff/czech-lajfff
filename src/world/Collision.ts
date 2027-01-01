@@ -1096,6 +1096,8 @@ export class Collision {
     // V klínu horní desky může základní profil vrátit spodní patro.
     // Doprava předává vodítko až 2 m nad povrchem. Pod mostem naopak
     // bereme jen desku u nohou (vodítko pod koly přidává 30 cm).
+    const quayStair = yHint === -Infinity ? undefined : this.bridges.jiraskuvStairs?.floorAt(x, z);
+    if (quayStair !== undefined && quayStair <= yHint + .3) return groundResult(out, quayStair);
     let deck = this.bridges.deckAt(x, z, undefined, undefined, yHint);
     if (!noDeck && deck !== null && Number.isFinite(yHint)) {
       // Na vysoké rampě dovol návazné desce stoupat o krok. U země by tato

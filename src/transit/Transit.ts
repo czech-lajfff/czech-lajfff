@@ -61,7 +61,7 @@ import { DECEL, drive, DWELL, shouldHoldTramDoors, stopsAlong, TRAM_HOLD_DIST, T
 import { roadBoxes, roadTrack } from './laneShift';
 import { tramTrack } from './tramTrack';
 import { seenByCamera } from '../core/inView';
-import { closedAt, closureStop, EventClosure } from './eventClosure';
+import { closedAt, closureStop, EventClosure, shiftEnd } from './eventClosure';
 import { stopShut } from './openService';
 import { tramPole } from './stopStand';
 import { TransitSpacing, type Spaced } from './transitSpacing';
@@ -284,10 +284,28 @@ export class Transit {
   wakeAt = (_x: number, _z: number) => 0;
   riding: Car | null = null;
 
+  guideTram: () => boolean = () => false;
+
+  /** Dveře jsou otevřené dost dlouho na nabídku výstupu. */
+  canGetOff(car: Car): boolean {
+    return car.dwell > 0.3;
+  }
+
+  /** Jen zbývající zastávky aktuálního spoje, včetně konce před uzavírkou. */
+  willServeStop(car: Car, name: string, matches?: (index: number) => boolean): boolean {
+    const { track, stopS, variant } = car.line;
+    if (this.closure.active) this.closure.prepare(track);
+    const end = shiftEnd(this.closure.ranges(track), stopS, car.s)?.last ?? stopS.length - 1;
+    for (let i = car.next; i <= end; i++) {
+      if (variant.stops[i]?.name === name && (!matches || matches(i))) return true;
+    }
+    return false;
+  }
+
   /** Stejná podmínka pro tlačítko cestujícího a klávesu Tab. */
   get canSkipStop(): boolean {
     const car = this.riding;
-    return !!car && car.dwell <= 0 && car.next < car.line.stopS.length;
+    return !!car && !(car.kind === 'tram' && this.guideTram()) && car.dwell <= 0 && car.next < car.line.stopS.length;
   }
 
   workingFerry: Car | null = null;
@@ -1024,11 +1042,13 @@ export class Transit {
   }
 
   /** přenese polohu, viditelnost a úroveň detailu (podle 3D vzdálenosti od kamery) uzlů vozů do dávek karoserií */
-  private syncBodies(): void {
+  private syncBodies(passenger: Car | null): void {
     const cam = this.ctx.camera.position;
     const vis = this.group.visible, ultra = this.ultra;
     this.syncBooms();
     ultra?.update(this.cars, cam, vis, cabinLight.value, this.ghostCar());
+    // Sedadlo už čte aktuální karoserii Ultra. Běžná dávka musí vidět seatNode v témže snímku.
+    if (passenger) this.updateRideCamera(passenger);
     // tramvaj řízená hráčem má vlastní mesh; ve vrstvě 31 ji kamera ani stíny nevidí, uzel ale zůstává (syncGhost)
     const scale = lodScale(this.ctx.settings.drawDistance);
     this.syncGhost(vis);
@@ -1417,7 +1437,7 @@ export class Transit {
     this.trackGhost();
     this.spacing.update(dt);
     this.updateLockBoat();
-    this.syncBodies();
+    this.syncBodies(titlePanorama ? null : this.riding);
     this.cruises.update(dt);
     this.prevPlayerPos = { x: p.x, z: p.z };
     if (!titlePanorama && this.riding) this.updateRide(dt);
@@ -1914,7 +1934,12 @@ export class Transit {
       const label = car.historic
         ? t('transit.historic41.board', { headsign: v.headsign })
         : t('transit.board', { what: car.kind === 'funicular' ? what('funicular') : `${what(car.kind)} ${car.line.route.short}`, headsign: v.headsign });
-      this.ctx.offerInteraction({ key: 'KeyE', label, dist: d * 0.2, action: () => this.board(car) });
+      const towardsUjezd = car.kind === 'tram' && this.guideTram() &&
+        v.stops[car.stoppedAt]?.name === 'Malostranské náměstí' && this.willServeStop(car, 'Újezd');
+      this.ctx.offerInteraction({
+        key: 'KeyE', label: towardsUjezd ? t('transit.boardUjezd', { label }) : label,
+        dist: d * 0.2, action: () => this.board(car),
+      });
     }
   }
 
@@ -2250,6 +2275,9 @@ export class Transit {
       return;
     }
     this.riding = car;
+    // Nástup u dveří proběhne po kroku kamery. Připrav běžný interiér dřív, než do něj kamera přejde.
+    const body = this.bodyOf.get(car.mesh), kind = this.rideKind(car);
+    if (body && kind && !this.ultra?.draws(car.mesh)) this.prepareRideBody(kind, body.batch);
     this.clearExitTimer();
     if (this.inside === null) this.footView = rig.firstPerson;
     this.inside = true;
@@ -2257,7 +2285,7 @@ export class Transit {
     player.mode = 'transit';
     player.setVisible(false);
     // pohled zvenku (V): kamera za koncem vozu a šikmo k němu, ne nad střechou
-    const open = this.rideKind(car) === null;
+    const open = kind === null;
     rig.setMode(open ? 14 : car.kind === 'train' ? 34 : Math.max(14, car.length / 2 + 10), open ? 3 : 1.6, true);
     // v úzké ulici se kamera zvedne nad vlastní tramvaj nebo autobus, místo aby do nich zajela
     rig.ownLength = car.kind === 'tram' || car.kind === 'bus' ? car.length : 0;
@@ -2266,7 +2294,7 @@ export class Transit {
     const w = car.historic ? t('transit.historic41.vehicle')
       : car.kind === 'funicular' ? t('transit.kind.funicular') : `${t(`transit.kind.${car.kind}`)} ${car.line.route.short}`;
     const dest = car.exitAt !== undefined ? t('transit.exitAt', { stop: v.stops[car.exitAt]?.name ?? '' }) : '';
-    hud.notify(t('transit.boarded', { what: w, headsign: v.headsign, dest }), 'info', 6000);
+    if (car.kind !== 'tram' || !this.guideTram()) hud.notify(t('transit.boarded', { what: w, headsign: v.headsign, dest }), 'info', 6000);
     if (!car.historic && !this.onDuty() && !economy.hasValidTicket(car.kind === 'funicular' ? 'funicular' : undefined)) hud.notify(t('transit.noTicketWarn'), 'bad', 5000);
     if (car.kind === 'train' || car.kind === 'ferry') this.ctx.audio.chime();
     else if (car.kind === 'tram') this.ctx.audio.tramBell();
@@ -2311,16 +2339,19 @@ export class Transit {
     else this.ctx.audio.bell();
   }
 
-  private updateRide(dt: number): void {
-    const car = this.riding!;
-    const { player, rig, input, hud, economy } = this.ctx;
+  private updateRideCamera(car: Car): void {
+    const { player, rig, input } = this.ctx;
     const pos = car.mesh.visible || car.kind !== 'train' ? car.mesh.position : this.trackPos(car);
     player.pos.copy(pos);
     player.speed = car.speed;
     rig.target.copy(pos);
-    rig.followYaw = car.mesh.rotation.y;
     if (input.pressed('KeyV') && !input.uiOpen && !this.rideTunnel.shown) this.inside = !this.inside;
     this.updateSeat(car);
+  }
+
+  private updateRide(dt: number): void {
+    const car = this.riding!;
+    const { input, hud, economy } = this.ctx;
     // revizor
     if (!car.historic && !this.inspected && !this.onDuty() && car.speed > 2 && Math.random() < dt * 0.012) {
       this.inspected = true;
@@ -2330,7 +2361,7 @@ export class Transit {
         this.ctx.audio.announce('Dobrý den, přepravní kontrola, vaše jízdenky prosím.', 'caption.inspection');
       } else hud.notify(t('transit.inspectionOk'), 'good', 3000);
     }
-    if (car.dwell > 0.3) {
+    if (this.canGetOff(car)) {
       const st = car.line.variant.stops[car.stoppedAt];
       this.ctx.offerInteraction({ key: 'KeyE', label: t('transit.getOff', { name: st?.name ?? t('transit.stopGeneric') }), onButton: t('transit.getOffShort'), dist: 0, action: () => this.exit(car) });
     }
@@ -2421,15 +2452,20 @@ export class Transit {
     room.end();
   }
 
-  /** v nízké až vysoké kvalitě vymění geometrii vozu s hráčem za vůz s vnitřkem; instance i počet volání zůstávají */
-  private rideBody(node: THREE.Object3D, batch: ColorBatch): { id: number; parts?: number[] } {
-    const kind = this.rideKind(this.riding!)!;
+  private prepareRideBody(kind: RideKind, batch: ColorBatch): { id: number; parts?: number[] } {
     let body = this.rideGeo.get(kind);
     if (!body) {
       const g = rideGeometry(kind), plan = kind in TRAM_SEATS ? TRAM_SEATS[kind as TramKind] : undefined;
       this.rideGeo.set(kind, body = { id: batch.addGeometry(g),
         parts: plan && plan.sections.length > 1 ? splitBody(g, plan, RIDE_JOINT).map((p) => batch.addGeometry(p)) : undefined });
     }
+    return body;
+  }
+
+  /** v nízké až vysoké kvalitě vymění geometrii vozu s hráčem za vůz s vnitřkem; instance i počet volání zůstávají */
+  private rideBody(node: THREE.Object3D, batch: ColorBatch): { id: number; parts?: number[] } {
+    const kind = this.rideKind(this.riding!)!;
+    const body = this.prepareRideBody(kind, batch);
     if (!node.userData.rideCabin) {
       const s = rideSpec(kind), seats = rideSeats(s);
       const place: RideCabin = (index, seed, standing, out) => {
@@ -2497,8 +2533,8 @@ export class Transit {
     return null;
   }
 
-  exit(car: Car, quiet = false): void {
-    const { player, rig, collision, hud } = this.ctx;
+  exitSpot(car: Car) {
+    const { collision } = this.ctx;
     const baseHeading = car.mesh.rotation.y;
     let spot: ReturnType<typeof transitVehicleExit> = null;
     let bore: Bore | undefined;
@@ -2515,7 +2551,15 @@ export class Transit {
       if (!bore && car.kind !== 'train' && car.kind !== 'funicular') spot = transitWalkExit(collision, pos, baseHeading, (px, pz, margin) => onRoad(this.ctx.world.tiles?.get(`${Math.floor(px / 500)},${Math.floor(pz / 500)}`)?.data.roads ?? [], px, pz, margin));
       spot ??= transitVehicleExit(collision, pos, baseHeading, bore, car.kind === 'train' ? 2.6 : TRANSIT_EXIT_RADIUS);
     }
-    if (!spot) { if (!quiet) hud.notify(t('veh.noExit'), 'bad'); return; }
+    return spot ? { spot, bore } : null;
+  }
+
+  exit(car: Car, quiet = false): void {
+    const { player, rig, hud } = this.ctx;
+    const exit = this.exitSpot(car);
+    if (!exit) { if (!quiet) hud.notify(t('veh.noExit'), 'bad'); return; }
+    const { spot, bore } = exit;
+    const baseHeading = car.mesh.rotation.y;
     const exitHeading = 'heading' in spot && typeof spot.heading === 'number' ? spot.heading : undefined;
     const h = exitHeading ?? baseHeading;
     this.riding = this.attending = null;

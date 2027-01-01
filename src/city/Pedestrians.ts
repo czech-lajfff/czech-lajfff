@@ -160,6 +160,17 @@ const LAT_REUSE = 0.2, LAT_REFRESH = 30;
 const STEP_UP = 0.15;
 /** o kolik smí být níž (m): obrubník ano, hrana nad mostovkou nebo pod zdí ne */
 const STEP_DOWN = 0.35;
+/** o kolik smí být při úhybu nové místo výš nebo níž (m) */
+const EDGE_STEP = 0.5;
+/** jak blízko hráče chodec u hrany ještě projde (m) a po jak dlouhém stání se otočí (s) */
+const PASS_GAP = 0.5;
+const STUCK_TURN = 2;
+/** jak dlouho chodec nezkouší úhyb na stranu, kde narazil na hranu (s) */
+const EDGE_HOLD = 2;
+/** o kolik musí být hráč na druhé straně, aby chodec stranu úhybu vyměnil (m) */
+const DODGE_SWAP = 0.6;
+/** nejrychlejší úkrok stranou nad rychlost chůze (m/s) */
+const SIDE_SPEED = 1.6;
 /** do téhle vzdálenosti od kamery se stopa vedle chodníku kontroluje a po kolika metrech chůze znovu (m) */
 const LANE_NEAR = 40, LANE_REUSE = 0.5;
 /** totéž pro odsunutí od zdí a zábradlí u chodců dál od kamery */
@@ -221,6 +232,14 @@ export interface Ped extends Attention {
   facing?: number;
   /** do kdy jde za vedoucím v zástupu, protože se vedle něj nevejde */
   narrow?: number;
+  /** úhyb mu u hrany neprošel a do svého pruhu se ještě nevrátil */
+  atEdge?: boolean;
+  /** jak dlouho stojí, protože úhyb u hrany nemá volné místo (s) */
+  stuck?: number;
+  /** strana, kterou právě uhýbá (vůči směru chůze) */
+  away?: number;
+  /** do kdy je na té straně hrana */
+  shutRight?: number; shutLeft?: number;
   /** do kdy jde po trase chodníku, protože vedle ní je koruna zídky (`raisedLane`) */
   coping?: number;
   cover?: CoverTrip; coverCheck?: number;
@@ -322,9 +341,29 @@ function lengths(pts: readonly number[]): number[] {
   return cum;
 }
 
+/**
+ * Odhadnuté chodníky u předmostí na nábřeží E. Beneše, kde výška po trase skáče: přes ústí křižovatky u Štefánikova mostu
+ * o 0,5 m mezi nakresleným povrchem a mostovkou a dolů na spodní nábřeží, u Čechova mostu o 2 m do zářezu a zpět,
+ * u Štefánikova mostu o 6 m přes portál Letenského tunelu, o 1,2 m přes hranu rampy a o 1 m na konci mostní desky.
+ * Trasa tam nevede (`tests/unit/pedBeneseSteps.test.ts`).
+ */
+const SIDE_STEPS: readonly { id: number; side: 1 | -1 | 0; inside: (x: number, z: number) => boolean }[] = [
+  { id: 904256663, side: 1, inside: () => true },
+  { id: 4086164, side: 1, inside: () => true },
+  { id: 905438641, side: 1, inside: () => true },
+  { id: 22897804, side: 1, inside: (x) => x > 345 && x < 361 },
+  { id: 856871032, side: 0, inside: (x) => x > 296 && x < 301 },
+  { id: 115721672, side: 1, inside: (x, z) => x > -412.5 && x < -404.3 && z > -698 && z < -685 },
+];
 /** nejvyšší rychlost úkroku od uzavírky (m/s) */
 const SIDESTEP = 1.2;
-/** Nejvyšší boční rychlost při řazení na široké cestě (m/s). */
+/**
+ * Chodník 856871032 u Štefánikova mostu vede po desce až 3 m nad výškou ulice z DMR a jeho osa z OSM leží těsně
+ * u hrany směrem k vozovce. Chodci proto v tomto úseku stojí na horní ploše a trasa je o metr dál od hrany.
+ */
+const DECK_WALK = 856871032;
+const onDeckWalk = (id: number | undefined, x: number): boolean => id === DECK_WALK && x > 300 && x < 362;
+const inwardOnDeck = (pts: ArrayLike<number>): number[] => Array.from(pts, (v, i) => i % 2 && pts[i - 1] > 300 && pts[i - 1] < 360 ? v - 1 : v);
 const REJOIN_SPEED = 2.4;
 const stands = (p: Ped): boolean => !p.xing && !p.fall && Math.hypot(p.vx, p.vz) < 0.05;
 
@@ -620,7 +659,7 @@ export class Pedestrians {
       const side = SIDEWALK_ROADS.has(r.t), foot = FOOT_ROADS.has(r.t);
       if (!passage && ((!side && !foot) || (side && parkingNoWalk?.[r.id] === 3))) continue;
       // přechod je spojnice mezi trasami chodníků, ne trasa
-      if (this.crossingWays.has(r.id) || isRailService(r.id) || QUAY_STEPS.has(r.id)) continue;
+      if (this.crossingWays.has(r.id) || isRailService(r.id) || (QUAY_STEPS.has(r.id) && !this.ctx.collision?.bridges?.jiraskuvStairs)) continue;
       const b = bboxOf(r.p);
       const len = Math.hypot(b[2] - b[0], b[3] - b[1]);
       // Královská cesta a rušné ulice centra, okolí metra a zastávek (crowdPlaces.ts)
@@ -737,7 +776,7 @@ export class Pedestrians {
         }
       } else {
         const ok = !r.p.some((_, i) => i % 2 === 0 && !bridge && ter.isWater(r.p[i], r.p[i + 1]));
-        if (ok) out.push(mkPath(r.p, src, bridge, false));
+        if (ok) out.push(mkPath(r.id === DECK_WALK ? inwardOnDeck(r.p) : r.p, src, bridge, false));
       }
     } else if (src.area) {
       // procházky po náměstí nebo parku: smyčka přes náhodné body bez zdí mezi nimi
@@ -777,6 +816,7 @@ export class Pedestrians {
     for (const p of out) {
       const cuts = this.blockCuts(p, r?.id ?? -1);
       if (this.closed) this.closedCuts(p, this.closed, cuts);
+      for (const step of SIDE_STEPS) if (step.id === r?.id && step.side === p.side) this.closedCuts(p, step.inside, cuts);
       // chodník odvozený od osy silnice by pokračoval i přes plochu světelné křižovatky mezi jízdními pásy
       if (p.side && this.roads) for (let s = 0; s <= p.len; s++) {
         const q = this.sample(p, s);
@@ -848,6 +888,22 @@ export class Pedestrians {
     return up;
   }
 
+  /** Leží bod `x, z` o schod vyš nebo níž, než kde chodec teď stojí? Úhyb stranou tam nesmí (hrana zdi nebo desky). */
+  private overEdge(ped: Ped, x: number, z: number): boolean {
+    return Math.abs(this.groundY(ped.path, x, z) - this.groundY(ped.path, ped.x, ped.z)) > EDGE_STEP;
+  }
+
+  /** Bod odsunutý od měkkých překážek (průvod, hlouček); `null`, když žádná nezasahuje. */
+  private aroundObstacles(ped: Ped, x: number, z: number): { x: number; z: number } | null {
+    let out: { x: number; z: number } | null = null;
+    for (const obstacle of this.softObstacles) {
+      if (Math.abs(obstacle.y - ped.y) > 2.5) continue;
+      const q = avoidPoint(out ?? { x, z }, obstacle, 1.0);
+      if (q.distance < obstacle.radius + 1.0) out = { x: q.x, z: q.z };
+    }
+    return out;
+  }
+
   /** Odsunutí od zdí a zábradlí: zblízka v každém snímku, dál až po popojití. */
   private pushedOut(ped: Ped, x: number, z: number): { x: number; z: number } {
     const k = ped.push, held = this.coarseGround || !groundNear(x, z, this.ctx.camera.position);
@@ -864,8 +920,12 @@ export class Pedestrians {
     // chodník ulice, která na nábřeží leží nad zemí, má výšku té ulice; cesta pod zdí zůstává dole
     const street = id === undefined || path.bridge || crest ? undefined : this.ctx.terrain.streetTop(id, x, z);
     const col = this.ctx.collision;
-    if (path.bridge || crest) return col.feetAt(x, z, Infinity);
-    const hint = Math.max(terrain, street ?? -Infinity) + 0.5, y = col.feetAt(x, z, hint);
+    if (id !== undefined && QUAY_STEPS.has(id) && col.bridges.jiraskuvStairs) return col.feetAt(x, z, Infinity);
+    if (path.bridge || crest || onDeckWalk(id, x)) return col.feetAt(x, z, Infinity);
+    // Na spodní cestě u Masarykova nábřeží leží dlažba vysoko nad vyříznutým terénem; bez ní by chodec stál pod ní.
+    // 4,7 + 1,2 nedosáhne na korunu horního chodníku.
+    const quay = col.sunkenCrown?.(x, z) && this.ctx.terrain.quayAt(x, z) < 0 ? col.quayCrownAt?.(x, z, 4.7) : undefined;
+    const hint = Math.max(terrain, street ?? -Infinity, quay ?? -Infinity) + 0.5, y = col.feetAt(x, z, hint);
     // Konec mostovky zasahuje místy pod svah na břehu a kolize ji vrátí i tehdy, když nad ní leží nakreslená zem
     // (u Čechova mostu po boky): tam se stojí na zemi. Výkop a ústí tunelu zem nad sebou nemají.
     // Dokud kolize drží plochy pro pásy před úpravou (`raisedStale`), nezvedá se nikdo.
@@ -1634,7 +1694,6 @@ export class Pedestrians {
     const siren = this.roads?.siren() ?? null;
     const service = siren && roadHazard(siren.x, siren.y, siren.z, siren.h, siren.v, siren.spec.length / 2, siren.spec.width / 2, true);
     const react = this.hazards.prepare(vehicle, service) || horn;
-    const softObstacles = this.softObstacles;
     const foot = this.ctx.outdoors && player.mode === 'foot';
     const playerSpeed2 = player.vel.x * player.vel.x + player.vel.z * player.vel.z;
     const playerReaction = foot && !this.ctx.input.uiOpen && !player.swimming && !player.skating && !player.ragdollActive
@@ -1812,15 +1871,24 @@ export class Pedestrians {
       const tl = Math.hypot(tx, tz) || 1;
       // normála doprava ve směru chůze: chodci se míjejí vpravo
       const nx = -tz / tl, nz = tx / tl;
-      if (ped.latDir !== undefined && ped.latDir !== ped.dir) ped.lat = -ped.lat;
+      if (ped.latDir !== undefined && ped.latDir !== ped.dir) {
+        ped.lat = -ped.lat;
+        if (ped.away) ped.away = -ped.away;
+        [ped.shutRight, ped.shutLeft] = [ped.shutLeft, ped.shutRight];
+      }
       ped.latDir = ped.dir;
       const own = slot ? slot.lat : path.wide ? this.keptLat(ped, sp, nx, nz) : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
-      // úhyb od hráče: na stranu odvrácenou od hráče
-      let dodge = 0;
+      // úhyb od hráče: na stranu odvrácenou od hráče. Zvolená strana platí, dokud hráč zřetelně nepřejde na ni.
+      let dodge = 0, shut = false;
       if (ped.side !== 0) {
-        const away = (dxp * nx + dzp * nz) >= 0 ? 1 : -1;
-        dodge = away * Math.max(0, (avoidR + 1.5 - dp)) * 0.9;
-      }
+        const across = dxp * nx + dzp * nz;
+        if (ped.away === undefined || across * ped.away < -DODGE_SWAP) ped.away = across >= 0 ? 1 : -1;
+        const open = (side: number) => this.now >= ((side > 0 ? ped.shutRight : ped.shutLeft) ?? 0);
+        // za hranou: druhá strana jen tehdy, když má hráče skoro přímo před sebou
+        if (!open(ped.away) && Math.abs(across) < DODGE_SWAP && open(-ped.away)) ped.away = -ped.away;
+        shut = !open(ped.away);
+        if (!shut) dodge = ped.away * Math.max(0, (avoidR + 1.5 - dp)) * 0.9;
+      } else ped.away = undefined;
       // Na schodech k Juditě se před rohovým sloupkem přiblíží k ose.
       // Při obcházení uzavírky má přednost odstup od překážky.
       const narrow = path.bridge && !slot && !path.loop && keep === own
@@ -1838,18 +1906,13 @@ export class Pedestrians {
       const strolls = keep !== own || (ped.side === 0 && Math.abs(ped.lat) > 1.5);
       // Po obratu je pravá stopa na opačné straně. Omez i přesun mezi stopami, ale nech rychlý úhyb před hráčem.
       const most = strolls ? SIDESTEP * dt : path.wide && !dodge ? REJOIN_SPEED * dt : Infinity;
+      const lat0 = ped.lat;
       ped.lat += Math.max(-most, Math.min(most, side));
       let x = sp.x + nx * ped.lat, z = sp.z + nz * ped.lat;
-      let avoided = false;
-      if (softObstacles.length) {
-        for (const obstacle of softObstacles) {
-          if (Math.abs(obstacle.y - ped.y) > 2.5) continue;
-          const q = avoidPoint({ x, z }, obstacle, 1.0);
-          if (q.distance < obstacle.radius + 1.0) { x = q.x; z = q.z; avoided = true; }
-        }
-      }
-      if (avoided) {
-        const r = collision.resolve(x, z, 0.35, ped.y, 1.8);
+      const around = this.aroundObstacles(ped, x, z);
+      const avoided = around !== null;
+      if (around) {
+        const r = collision.resolve(around.x, around.z, 0.35, ped.y, 1.8);
         x = r.x; z = r.z;
       }
       if (Math.abs(ped.lat) > 0.9 || ((path.wide || (group && Math.abs(ped.lat) > 0.6)) && (x - pp.x) ** 2 + (z - pp.z) ** 2 < 70 ** 2)) {
@@ -1857,6 +1920,45 @@ export class Pedestrians {
         // vedle vedoucího se nevejde: chvíli jde za ním
         if (lead && !standing && Math.hypot(r.x - x, r.z - z) > 0.25) ped.narrow = this.now + 1.5;
         x = r.x; z = r.z;
+      }
+      // Úhyb by shodil chodce přes hranu: zkusí druhou stranu, návrat k ose a cestu bez úkroku, do hráče přitom nejde.
+      // Kdo u hrany uvázl, hlídá se i po otočení: jeho pruh v novém směru může ležet za hranou.
+      const watched = dodge !== 0 || avoided || ped.atEdge;
+      // bez místa k úhybu se k hráči na dotek nepřibližuje
+      const toPlayer = shut && Math.hypot(x - pp.x, z - pp.z) < Math.min(dp, PASS_GAP);
+      if (toPlayer || (watched && this.overEdge(ped, x, z))) {
+        ped.atEdge = true;
+        const went = Math.sign(ped.lat - lat0);
+        if (!toPlayer && went) ped[went > 0 ? 'shutRight' : 'shutLeft'] = this.now + EDGE_HOLD;
+        let free = false;
+        for (const lat of [lat0 - Math.sign(lat0) * Math.min(Math.abs(lat0), SIDESTEP * dt), lat0]) {
+          // náhradní místo projde stejnou kontrolou jako běžný krok a výška se měří až po odsunutí
+          let cx = sp.x + nx * lat, cz = sp.z + nz * lat;
+          const by = this.aroundObstacles(ped, cx, cz);
+          ({ x: cx, z: cz } = collision.resolve(by?.x ?? cx, by?.z ?? cz, 0.35, ped.y, 1.8));
+          if (this.overEdge(ped, cx, cz) || Math.hypot(cx - pp.x, cz - pp.z) < Math.min(dp, PASS_GAP)) continue;
+          ped.lat = lat; x = cx; z = cz; free = true;
+          break;
+        }
+        if (free) ped.stuck = 0;
+        else {
+          // nikde volno: stojí a po chvíli se otočí a jde zpátky
+          ped.s = s0; ped.lat = lat0; x = ped.x; z = ped.z; moving = false;
+          if ((ped.stuck = (ped.stuck ?? 0) + dt) >= STUCK_TURN) { const head = lead ?? ped; head.dir = -head.dir; ped.stuck = 0; }
+        }
+      } else if (ped.atEdge && !dodge && !avoided && Math.abs(ped.lat - keep) < 0.05) ped.atEdge = false;
+      // Odsunutí od zdi, soch a překážek smí chodce posunout jen tak rychle, jak umí ukročit, a nikdy skrz zábradlí, ať je
+      // jakkoli dlouhé. Skutečné přesazení si polohu nastaví samo (`keepWithLeader`).
+      const far = Math.hypot(x - ped.x, z - ped.z), most1 = (routeSpeed + SIDE_SPEED) * dt;
+      if (far > most1) {
+        if (collision.rayDistance(ped.x, ped.z, x, z, ped.y + 0.6, true, ped.y + 0.6) < far - 1e-6) {
+          // stojí a stopu stahuje k ose: s cílem pořád za zábradlím by tu po otočení stál napořád
+          ped.s = s0; ped.lat = lat0 - Math.sign(lat0) * Math.min(Math.abs(lat0), SIDESTEP * dt); x = ped.x; z = ped.z; moving = false;
+          if ((ped.stuck = (ped.stuck ?? 0) + dt) >= STUCK_TURN) { const head = lead ?? ped; head.dir = -head.dir; ped.stuck = 0; }
+        // sestup z koruny zídky (`up`) zůstává rychlý, ne ale úhyb před hráčem
+        } else if (!up || dodge) {
+          x = ped.x + (x - ped.x) * most1 / far; z = ped.z + (z - ped.z) * most1 / far;
+        }
       }
       const v = moving ? routeSpeed : 0;
       ped.vx = (tx / tl) * v; ped.vz = (tz / tl) * v;
@@ -1986,6 +2088,8 @@ export class Pedestrians {
       if (ped.kind !== 'child') { leaveGroup(ped); return !ped.path.dead; }
       if (Math.hypot(ped.x - this.ctx.player.pos.x, ped.z - this.ctx.player.pos.z) < 90 && !outOfView(this.ctx.camera)(ped.x, ped.y, ped.z)) return false;
       ped.s = lead.s; ped.path = lead.path; ped.lat = 0; ped.latDir = lead.dir; ped.dir = lead.dir;
+      // přesazení mimo dohled, ne krok: meze rychlosti úhybu se na něj nevztahují
+      ped.x = lead.x; ped.z = lead.z;
       return true;
     }
     ped.path = lead.path; ped.dir = lead.dir; this.settleOnPath(ped, near.s);

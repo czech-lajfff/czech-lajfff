@@ -16,6 +16,7 @@ import { shopFrontOpenings, shopFrontsForRing } from './shopFrontPlan';
 import SHOP_HOURS from '../data/shopHours.json';
 import { addShopRooms, frontRooms, roomShops, type RoomShop } from './shopRooms';
 import { placeHouseNumbers } from './houseNumberLayout';
+import { hasSplitWings } from './roofWings';
 import { packDrawnDoors } from './doorFronts';
 import { shopSigns, type ShopSign } from './shopSignLayout';
 // Web Worker světa: stahuje a dekóduje binární dlaždice, staví geometrii budov (LOD0 i LOD1), generuje
@@ -763,7 +764,8 @@ async function loadTile(tx: number, tz: number, loadId?: number): Promise<void> 
     markGreenPaths(t.roads, t.areas, tx * manifest.tileSize, tz * manifest.tileSize, manifest.tileSize);
     const t1 = performance.now();
     const { infos, placed, signs, occupied } = placeBuildings(t);
-    const houseNumbers = t.houseNumbers && placeHouseNumbers(t.houseNumbers, placed, { signs, occupied });
+    const houseNumbers = (t.houseNumbers || placed.some(b => b.rec.whole && hasSplitWings(b.rec.id)))
+      ? placeHouseNumbers(t.houseNumbers ?? [], placed, { signs, occupied }) : undefined;
     // Pomalé čtení jiné dlaždice může obsadit frontu IPR i po načtení místního podkladu.
     // Bez usazení (nízký detail, dlaždice v dálce) stačí zaměřené plochy pro výšku kolizí.
     let survey: Map<number, IprFace[]> | null = null, surveying = false;

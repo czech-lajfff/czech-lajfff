@@ -3,6 +3,16 @@
   "attribution": "datový podklad © IPR Praha",
   "source": "https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290",
   "modified": "Odečet 25. 12. 2026. Hranice nx·x + nz·z ≤ limit vymezuje vyšší křídlo v místních souřadnicích. Kóta v m n. m. a výška střechy v metrech patří při lower=true nižšímu křídlu, jinak vyššímu.",
+  "splits": {
+    "uStudanky": {
+      "high": { "asl": 240.8, "rise": 0 },
+      "low": { "asl": 221.3, "rise": 0 }
+    },
+    "vladimirova": {
+      "high": { "asl": 230.5, "rise": 4.5, "ridge": [1534.31, 2788.16, 1536.05, 2775.81] },
+      "low": { "asl": 217.6, "rise": 0 }
+    }
+  },
   "wings": {
     "market": {
       "nx": 1,

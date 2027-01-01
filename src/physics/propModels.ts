@@ -185,6 +185,8 @@ export function propGeometry(kind: PropKind): THREE.BufferGeometry {
       parts.push(disc(0.27, 8, 0.77, dark));
       parts.push(box(0.07, 1.1, 0.07, 0, 0.55, -0.31, dark));
       parts.push(cyl(0.05, 0.33, 0.16, 8, 0, 1.0, 0, '#2c4034'));
+      // dvě vzpěry, stříška jinak visí nad okrajem ve vzduchu
+      for (const x of [-0.25, 0.25]) parts.push(cyl(0.018, 0.018, 0.13, 3, x, 0.885, 0, dark));
       break;
     }
     case 'bench': {

@@ -1,3 +1,4 @@
+import { reloadPage } from '../core/reloadPage';
 import { t } from '../i18n';
 import { FAILURE_CHECK_MS, saveAndReload, VERSION_CHECK_MS, VersionCheck } from './versionCheck';
 
@@ -20,7 +21,8 @@ export class VersionNotice {
   private reading = false;
   private available: string | null = null;
   private dismissed: string | null = null;
-  private failed = false;
+  private failure: 'save-failed' | 'reload-failed' | null = null;
+  private reloading = false;
   private slot?: HTMLElement;
   private title?: HTMLElement;
   private description?: HTMLElement;
@@ -84,7 +86,7 @@ export class VersionNotice {
     const confirmed = afterFailure ? this.check.afterFailure(data) : this.check.observe(data);
     if (confirmed !== undefined && confirmed !== this.available) {
       this.available = confirmed;
-      this.failed = false;
+      this.failure = null;
       if (confirmed === null) {
         this.dismissed = null;
         this.stopWatchingPlacement();
@@ -113,9 +115,16 @@ export class VersionNotice {
     this.saveButton.type = 'button';
     this.saveButton.className = 'primary';
     this.saveButton.dataset.versionAction = 'reload';
-    this.saveButton.onclick = () => {
+    this.saveButton.onclick = async () => {
+      if (this.reloading) return;
       if (!this.options.placement()?.canSave) { this.refresh(); return; }
-      this.failed = !saveAndReload(this.options.save, () => location.reload());
+      this.failure = null;
+      this.reloading = true;
+      this.refresh();
+      const result = await saveAndReload(this.options.save, reloadPage);
+      if (result === 'reloading') return;
+      this.reloading = false;
+      this.failure = result;
       this.refresh();
     };
     this.laterButton = document.createElement('button');
@@ -155,7 +164,9 @@ export class VersionNotice {
     text(this.description!, t(spot.canSave ? 'versionNotice.saveFirst' : 'versionNotice.manual'));
     text(this.saveButton!, t('versionNotice.reload'));
     text(this.laterButton!, t('versionNotice.later'));
-    text(this.status!, this.failed ? t('versionNotice.failed') : '');
+    text(this.status!, this.failure === 'save-failed' ? t('versionNotice.failed')
+      : this.failure === 'reload-failed' ? t('versionNotice.reloadFailed') : '');
+    this.saveButton!.disabled = this.reloading;
     if (this.saveButton!.hidden === spot.canSave) this.saveButton!.hidden = !spot.canSave;
     const later = !spot.pause || this.dismissed !== this.available;
     if (this.laterButton!.hidden === later) this.laterButton!.hidden = !later;

@@ -10,7 +10,7 @@ it.each([
   ['cs-CZ', null, bootCs],
   ['en-GB', 'cs', bootCs],
   ['cs-CZ', 'en', bootEn],
-] as const)('přeloží první snímek i chybu modulu (%s, uložený jazyk %s)', (language, saved, initial) => {
+] as const)('přeloží první snímek i chybu modulu (%s, uložený jazyk %s)', async (language, saved, initial) => {
   const plugin = config.plugins?.flat().find(p => p && 'name' in p && p.name === 'build-meta') as unknown as {
     transformIndexHtml(html: string): { html: string };
   };
@@ -35,8 +35,17 @@ it.each([
   const location = { href: 'https://example.org/?keep=1#start', origin: 'https://example.org', search: '?keep=1', reload: vi.fn() };
   const history = { replaceState: (_state: unknown, _title: string, url: string) => { location.href = url; } };
   const listener = vi.fn();
+  const windowEvents = new EventTarget();
+  const window = {
+    addEventListener: (name: string, handler: EventListener) => {
+      listener(name, handler);
+      windowEvents.addEventListener(name, handler);
+    },
+    removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
+  };
+  location.reload.mockImplementation(() => { windowEvents.dispatchEvent(new Event('pagehide')); });
   const localStorage = { getItem: () => JSON.stringify({ language: saved }) };
-  for (const code of scripts) runInNewContext(code, { document, window: { addEventListener: listener }, location, history, navigator: { language }, localStorage, URL, URLSearchParams, Event, clearTimeout });
+  for (const code of scripts) runInNewContext(code, { document, window, location, history, navigator: { language }, localStorage, URL, URLSearchParams, Event, setTimeout, clearTimeout });
   expect(sub.textContent).toBe(initial['ui.tagline']);
   expect(label.textContent).toBe(initial['ui.loading']);
   for (const c of credits) expect(c.replaceChildren).toHaveBeenCalledWith(initial[c.dataset.i18nHtml]);
@@ -54,6 +63,7 @@ it.each([
   }
   expect(location.href).toBe('https://example.org/?keep=1&lang=en#start');
   retry.onclick();
+  await new Promise(resolve => setImmediate(resolve));
   expect(location.reload).toHaveBeenCalledOnce();
 });
 
@@ -73,7 +83,7 @@ it.each(['json', 'render'])('chyba úvodního překladu (%s) nehlásí selhání
   expect(retry.classList.remove).not.toHaveBeenCalled();
 });
 
-it('obnoví stránku nejvýš jednou a po startu chybu ignoruje', () => {
+it('obnoví stránku nejvýš jednou a po startu chybu ignoruje', async () => {
   const script = readFileSync('index.html', 'utf8').match(/<script>([\s\S]*?)<\/script>/i)![1];
   const storage = new Map<string, string>();
   const sessionStorage = {
@@ -85,7 +95,7 @@ it('obnoví stránku nejvýš jednou a po startu chybu ignoruje', () => {
     const document = new EventTarget();
     const window = new EventTarget();
     const setTimeout = vi.fn();
-    const reload = vi.fn();
+    const reload = vi.fn(() => { window.dispatchEvent(new Event('pagehide')); });
     runInNewContext(script, {
       document: Object.assign(document, { getElementById: () => null, readyState: 'loading' }),
       window, sessionStorage, setTimeout, clearTimeout,
@@ -100,7 +110,7 @@ it('obnoví stránku nejvýš jednou a po startu chybu ignoruje', () => {
   first.fail();
   expect(first.setTimeout).toHaveBeenCalledWith(expect.any(Function), 3000);
   expect(first.setTimeout).toHaveBeenCalledOnce();
-  first.setTimeout.mock.calls[0][0]();
+  await first.setTimeout.mock.calls[0][0]();
   expect(first.reload).toHaveBeenCalledOnce();
   const second = page();
   second.fail();

@@ -54,9 +54,9 @@ export class Phone {
   /** aktuální obrazovka (pro překreslení po přepnutí jazyka) */
   private view: { a: string; v?: string } | { app: string } = { a: 'home' };
 
-  constructor(private ctx: GameCtx, private photo: PhotoPass, private taxi: TaxiJob, private actions: { sound: () => void; save: () => void; saveTask?: () => boolean; map: (restore?: () => void) => void; drone: () => void; reset: () => void; settings?: () => void }, private city?: CityLife, public transientSession = false) {}
+  constructor(private ctx: GameCtx, private photo: PhotoPass, private taxi: TaxiJob, private actions: { sound: () => void; save: () => void; saveTask?: () => boolean; tripTicket?: () => boolean; map: (restore?: () => void) => void; drone: () => void; reset: () => void; settings?: () => void }, private city?: CityLife, public transientSession = false) {}
 
-  /** po otevření a zavření (i zevnitř telefonu, např. jízda taxi): hra přepne blokování vstupu (`Game.syncUi`) */
+  /** Přepne vstup při otevření a zavření, i při akcích uvnitř telefonu. */
   onToggle: (() => void) | null = null;
   /** Je telefon dočasně skrytý pod vyšším oknem? */
   get isSuspended(): boolean { return this.suspended !== null; }
@@ -209,14 +209,25 @@ export class Phone {
   }
 
   private noticeVersion = -1;
+  private ticketReceipt?: (typeof TICKETS)[number];
   /** Kopie posledního hlášení i mimo domovskou obrazovku. Čtečce ho oznamuje jen HUD. */
   private syncNotice(): void {
     const { notices } = this.ctx.hud;
     if (this.noticeVersion === notices.version) return;
     this.noticeVersion = notices.version;
     const strip = this.el.querySelector<HTMLElement>('.phone-latest')!;
+    const receipt = this.ticketReceipt;
+    strip.toggleAttribute('data-ticket-receipt', !!receipt);
+    if (receipt) {
+      strip.dataset.kind = 'good';
+      strip.removeAttribute('data-home-only');
+      setIconText(strip.querySelector('span')!, t('ticket.bought', { label: t(receipt.label), price: formatKc(receipt.price) }));
+      return;
+    }
     const latest = notices.list[0];
     strip.dataset.kind = latest?.kind ?? 'info';
+    // Sezónní upoutávka patří jen na domovskou obrazovku, v aplikacích by zabírala místo seznamu.
+    strip.toggleAttribute('data-home-only', latest?.text === t('ui.xmasMarkets'));
     setIconText(strip.querySelector('span')!, latest?.text ?? t('phone.notices.none'));
   }
 
@@ -300,6 +311,7 @@ export class Phone {
 
   private home(): void {
     this.closeCurrentApp();
+    this.ticketReceipt = undefined;
     this.view = { a: 'home' };
     const { time } = this.ctx;
     this.homeShown = this.homeKey();
@@ -332,6 +344,8 @@ export class Phone {
 
   private act(a: string, v?: string, live = false): void {
     const { economy } = this.ctx;
+    const openingTickets = a === 'tickets' && !('a' in this.view && this.view.a === 'tickets');
+    if (a !== 'tickets' && a !== 'buy') this.ticketReceipt = undefined;
     // počítá se jen otevření z domovské obrazovky, ne tlačítka uvnitř aplikací
     if (!live && 'a' in this.view && this.view.a === 'home' && a !== 'home') { this.usage.opened(a); this.from = a; }
     if (canRefreshView(a)) this.view = { a, v };
@@ -340,10 +354,34 @@ export class Phone {
       case 'tickets': {
         const trip = economy.hasValidTicket() && this.extraApps.some(app => app.id === 'trip' && (app.visible?.() ?? true))
           ? `<button class="trip-nav" data-a="trip">${t('phone.tickets.trip')}</button>` : '';
-        return this.render(t('phone.tickets.title'), `<p>${economy.ticketLabel()}</p>${trip}` + TICKETS.map((tk) => `<label class="row"><span>${t(tk.label)}</span><button data-a="buy" data-v="${tk.kind}">${formatKc(tk.price)}</button></label>`).join('') +
+        const needsTripTicket = this.actions.tripTicket?.() && !economy.hasValidTicket('funicular');
+        const rows = TICKETS.map(tk => {
+          const badge = needsTripTicket && tk.kind === '24h' ? ` <small class="trip-ticket">${t('phone.tickets.forTrip')}</small>` : '';
+          return `<label class="row"><span>${t(tk.label)}${badge}</span><button data-a="buy" data-v="${tk.kind}">${formatKc(tk.price)}</button></label>`;
+        });
+        this.render(t('phone.tickets.title'), `<p class="ticket-validity" tabindex="-1">${economy.ticketLabel()}</p>${trip}${rows.join('')}` +
           `<p class="phone-note">${t('phone.tickets.note')}</p>`);
+        if (openingTickets && needsTripTicket && this.ctx.input.touchMode) {
+          const body = this.el.querySelector<HTMLElement>('.phone-body')!;
+          const row = body.querySelector('.trip-ticket')!.closest('.row')!;
+          body.scrollTop += Math.max(0, row.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom);
+        }
+        return;
       }
-      case 'buy': economy.buyTicket(v as '30' | '90' | '24h'); return this.act('tickets');
+      case 'buy': {
+        const ticket = TICKETS.find(tk => tk.kind === v);
+        if (!ticket) return;
+        const forTrip = ticket.kind === '24h' && this.actions.tripTicket?.() && !economy.hasValidTicket('funicular');
+        const compact = this.ctx.input.touchMode && matchMedia('(orientation: landscape) and (max-height: 500px)').matches;
+        this.ticketReceipt = economy.buyTicket(ticket.kind) && (forTrip || compact) ? ticket : undefined;
+        this.act('tickets');
+        if (this.ticketReceipt) {
+          const target = this.el.querySelector<HTMLElement>(forTrip ? '[data-a="trip"]' : '.ticket-validity');
+          target?.focus({ preventScroll: true });
+          this.el.querySelector<HTMLElement>('.phone-body')!.scrollTop = 0;
+        }
+        return;
+      }
       case 'photos': {
         const targets = photoPassLandmarks();
         const rows = targets.map((l) => `<div class="row ${this.photo.taken.has(l.id) ? 'done' : ''}"><span>${this.photo.taken.has(l.id) ? '✅' : '⬜'} ${l.name}</span><span>${formatKc(l.photo ?? 100)}</span></div>`).join('');

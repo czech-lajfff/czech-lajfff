@@ -45,7 +45,15 @@ const stepLabel = (id: TripStepId, input?: TripDeps['input'], transit?: TripDeps
   return t(`trip.step.${id}` as TKey, helpKeys(input?.bindings ?? {}));
 };
 
-type TripSave = TripState & { crossing?: BridgePoint; guided?: true };
+const targetNames: Partial<Record<TripStepId, TKey>> = {
+  orloj: 'trip.target.orloj',
+  bridge: 'trip.target.bridge',
+  tram: 'trip.target.tram',
+  funicular: 'trip.target.funicular',
+  petrin: 'trip.target.petrin',
+};
+
+type TripSave = TripState & { crossing?: BridgePoint; guided?: true; autoGuided?: true; navigationOff?: true };
 
 /** Poslední pěší krok musí ležet na mostě. První snímek po načtení zkontroluje návaznost na něj. */
 function savedCrossing(raw: unknown): BridgePoint | null {
@@ -59,6 +67,8 @@ export class Trip {
   state: TripState = { done: [] };
   /** cíl navigace výletu (po splnění kroku se nastaví další, dokud ho hráč nezmění) */
   private waypoint: Waypoint | null = null;
+  private automatic = false;
+  private navigationOff = false;
   private ride: { car: Car; line: Line; from: number; start: number; last: number } | null = null;
   private crossing: BridgePoint | null = null;
   private timer = 0;
@@ -71,14 +81,24 @@ export class Trip {
     this.crossing = this.state.done.includes('bridge') ? null : savedCrossing(raw);
     this.timer = 0;
     this.waypoint = null;
-    // starší uložení bez příznaku navigaci nezapíná
-    if ((raw as TripSave | null)?.guided === true && this.next?.target && !this.d.getWaypoint()) this.guide();
+    const saved = raw as TripSave | null;
+    this.automatic = false;
+    this.navigationOff = saved?.navigationOff === true;
+    // Starší uložení se zapnutou navigací obnoví ručně zvolený Výlet.
+    if (saved?.guided === true && !this.d.getWaypoint()) this.navigate(saved.autoGuided === true);
   }
   serialize(): TripSave { return this.snapshot(this.state); }
 
   private snapshot(state: TripState): TripSave {
     const guided = !!this.waypoint && this.d.getWaypoint() === this.waypoint;
-    return { done: [...state.done], ...(this.crossing ? { crossing: { ...this.crossing } } : {}), ...(guided ? { guided: true as const } : {}) };
+    const disabled = this.navigationOff || (!!this.waypoint && !guided);
+    return {
+      done: [...state.done],
+      ...(this.crossing ? { crossing: { ...this.crossing } } : {}),
+      ...(guided ? { guided: true as const } : {}),
+      ...(guided && this.automatic ? { autoGuided: true as const } : {}),
+      ...(disabled ? { navigationOff: true as const } : {}),
+    };
   }
 
   /** Stejné linky jako v telefonu, jen ve směru na Újezd. */
@@ -86,23 +106,35 @@ export class Trip {
 
   get next(): TripStep | null { return nextStep(this.state); }
 
+  get instruction(): string {
+    return this.next ? stepLabel(this.next.id, this.d.input, this.d.transit) : '';
+  }
+
   /** Události nástupu a výstupu, včetně nástupu i výstupu před následujícím snímkem. */
   onRide(car: Car | null): void {
-    const r = this.ride;
-    this.ride = null;
     if (car) {
-      if ((car.kind === 'tram' || car.kind === 'funicular') && car.stoppedAt >= 0 && !this.d.player.godMode)
-        this.ride = { car, line: car.line, from: car.stoppedAt, start: car.s, last: car.s };
-    } else if (r && !this.d.player.godMode && r.car.line === r.line && r.car.dwell > 0 &&
-               r.car.stoppedAt > r.from && r.car.s === r.last && r.last > r.start) {
-      const stops = r.line.variant.stops;
-      const id = rideStep(r.car.kind, stops[r.from], stops[r.car.stoppedAt]);
-      if (id) this.complete(id);
+      this.ride = (car.kind === 'tram' || car.kind === 'funicular') && car.stoppedAt >= 0 && !this.d.player.godMode
+        ? { car, line: car.line, from: car.stoppedAt, start: car.s, last: car.s } : null;
+      return;
     }
+    const ride = this.ride;
+    const id = ride && ride.car.dwell > 0 && ride.car.s === ride.last && ride.last > ride.start
+      ? this.rideStepAt(ride.car, ride.car.stoppedAt) : null;
+    this.ride = null;
+    if (id) this.complete(id);
+  }
+
+  /** Stejná dvojice zastávek pro průvodce i odměnu, jen v nepřerušené jízdě od nástupu. */
+  rideStepAt(car: Car, stop: number): TripStepId | null {
+    const ride = this.ride;
+    if (!ride || ride.car !== car || ride.line !== car.line || this.d.player.godMode || stop <= ride.from) return null;
+    const stops = ride.line.variant.stops;
+    return rideStep(car.kind, stops[ride.from], stops[stop]);
   }
 
   update(dt: number): void {
     const { player, economy, photo } = this.d;
+    this.syncNavigation();
     const r = this.ride;
     if (r) {
       if (player.godMode || r.car.line !== r.line) this.ride = null;
@@ -155,6 +187,7 @@ export class Trip {
   onStep?: (id: TripStepId) => void;
 
   private award(r: ReturnType<typeof markDone>, id: TripStepId): void {
+    const previous = this.next;
     this.state = r.state;
     this.onStep?.(id);
     this.d.economy.earn(r.reward, t('trip.log'));
@@ -162,9 +195,10 @@ export class Trip {
     if (r.finished) this.d.hud.notify(t('trip.finished', { bonus: formatKc(TRIP_BONUS) }), 'good', 7000);
     else if (id === 'tram' && this.d.guideShown?.()) this.d.hud.notify(t('trip.tramDone'), 'good');
     else if (nx && !this.d.guideShown?.()) this.d.hud.notify(t('trip.next', { step: stepLabel(nx.id, this.d.input, this.d.transit) }), 'info', 7000);
-    // navigace výletu pokračuje, jen když ji hráč mezitím nezměnil (dorazil = cíl zrušen, nebo je pořád náš)
+    this.syncNavigation();
     const wp = this.d.getWaypoint();
-    if (this.waypoint && (wp === null || wp === this.waypoint)) this.guide();
+    if (nx === previous || this.navigationOff || (wp && wp !== this.waypoint)) return;
+    if (this.waypoint || this.d.guideShown?.()) this.navigate(this.waypoint ? this.automatic : true);
   }
 
   /** Nula čeká na podklady MHD. Běžné cíle a ruční bod mají vlastní pravidlo příjezdu. */
@@ -180,20 +214,38 @@ export class Trip {
 
   private setGuide(id: TripStepId, point: Pick<Waypoint, 'x' | 'z' | 'near'>): void {
     const { input, transit } = this.d;
-    this.waypoint = { ...point, get label() { return stepLabel(id, input, transit); } };
+    this.waypoint = { ...point, get label() { const name = targetNames[id]; return name ? t(name) : stepLabel(id, input, transit); } };
     this.d.setWaypoint(this.waypoint);
   }
 
-  /** navigace k cíli dalšího kroku (bez cíle = zruší navigaci výletu) */
-  guide(): void {
-    const nx = this.next;
-    const wp = this.d.getWaypoint();
-    if (!nx?.target) {
-      if (this.waypoint && wp === this.waypoint) this.d.setWaypoint(null);
+  private syncNavigation(): void {
+    if (!this.waypoint) return;
+    if (this.d.getWaypoint() !== this.waypoint) {
+      this.navigationOff = true;
       this.waypoint = null;
-      return;
+      this.automatic = false;
+    } else if (this.automatic && !this.d.guideShown?.()) {
+      this.waypoint = null;
+      this.automatic = false;
+      this.d.setWaypoint(null);
     }
-    this.setGuide(nx.id, this.target(nx.id, nx.target));
+  }
+
+  private navigate(automatic: boolean): void {
+    const next = this.next;
+    this.automatic = !!next?.target && automatic;
+    if (next?.target) {
+      this.setGuide(next.id, this.target(next.id, next.target));
+    } else {
+      if (this.waypoint && this.d.getWaypoint() === this.waypoint) this.d.setWaypoint(null);
+      this.waypoint = null;
+    }
+  }
+
+  /** Výslovná volba v telefonu může navázat i po vypnutí automatické navigace. */
+  guide(): void {
+    this.navigationOff = false;
+    this.navigate(false);
   }
 
   /** obrazovka telefonu: kroky, odměny, tlačítko navigace k dalšímu */

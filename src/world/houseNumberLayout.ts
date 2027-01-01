@@ -13,6 +13,8 @@ import { arcadeOpenings } from './arcades';
 import { cladStyle, HALL_STYLE, lowFacadeShell, MIN_PORTAL_WALL, MIN_STUCCO_WALL, parterOpenings, PARTER_H, streetRise, wallRuns, type WallRect } from './facade';
 import { AWNING_TOP, AWNING_VALANCE, SIGN_FACE, type ShopSign } from './shopSignLayout';
 import { surveyedAxis, surveyedFacade } from './surveyedFacade';
+import { roofWingFronts, roofWingHouseNumber } from './roofWingFronts';
+import { hasSplitWings } from './roofWings';
 
 export interface HouseNumberPlate {
   x: number; y: number; z: number; nx: number; nz: number;
@@ -67,6 +69,14 @@ function freePosition(lo: number, hi: number, anchor: number, forbidden: readonl
 /** Napojení na stejný obrys, osy parteru a výšku chodníku, z nichž worker staví fasádu. */
 export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBuilding[], obstacles: HouseNumberObstacles = {}): HouseNumberPlate[] {
   const plates: HouseNumberPlate[] = [];
+  const isSplit = (b?: PlacedBuilding) => !!b?.rec.whole && hasSplitWings(b.rec.id);
+  if (buildings.some(isSplit)) {
+    records = records.filter(a => !isSplit(buildings[a.building]));
+    buildings.forEach(({ rec }, i) => {
+      const plate = roofWingHouseNumber(rec, i);
+      if (plate) records.push(plate);
+    });
+  }
   for (const a of records) {
     const b = buildings[a.building];
     if (!b || a.edge < 0 || a.edge * 2 >= b.rec.p.length || b.rec.minH || b.wall || isOpenCanopy(b.rec) || isHiddenBuilding(b.rec) || !(a.red || a.blue)) continue;
@@ -74,8 +84,8 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
     const church = isChurchBuilding(rec), style = buildingStyle(rec);
     const eave = b.top - facadeRoofHeight(rec, style), side = ringArea(p) > 0 ? 1 : -1;
     const runs = wallRuns(p), arc = b.arcades?.length && !church ? arcadeOpenings(p, b.arcades) : null;
-    const fronts = !church && b.shopPoints
-      ? shopFrontsForRing(p, runs, b.shopPoints, arc ? b.arcades! : [], b.coveredPassages ?? [], b.shopFullRuns, b.passage?.opens[0]).walls : undefined;
+    const fronts = (roofWingFronts(rec, runs) ?? (!church && b.shopPoints
+      ? shopFrontsForRing(p, runs, b.shopPoints, arc ? b.arcades! : [], b.coveredPassages ?? [], b.shopFullRuns, b.passage?.opens[0]) : undefined))?.walls;
     const profile = fronts && modernFacadeProfile(rec.id);
     const street = (x: number, z: number) => b.streetHeight?.(x, z) ?? base;
     const space: PlateSpace = {
@@ -115,7 +125,7 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
         ? shopFrontOpenings(packed) : parterOpenings(runLen, shop && !b.shopPoints, hall && runLen >= MIN_STUCCO_WALL);
       const rects = martinicky ? [[MARTINICKY_GATE,1.79],[-7.3,.7],[3.18,.7],[6.19,.7]].map(([x,w]) => ({
         u0: len/2-x-w, u1: len/2-x+w, y0: 0, y1: 4.04,
-      })) : historical ? historical.rows[0].openings.map(o => {
+      })) : historical ? historical.rows.flatMap(({ openings }, row) => openings.filter(o => row === 0 || o.kind !== 'window')).map(o => {
         const u = len * surveyedAxis(historical, o.axis, ax, az), half = len * o.width / 2 + 0.18;
         return { u0: u - half, u1: u + half, y0: -Infinity, y1: Infinity };
       }) : wiehlOpenings ? wiehlOpenings.map(r => ({ ...r })) : openings.map(r => ({ ...r, u0: r.u0 - start, u1: r.u1 - start }));
@@ -141,7 +151,7 @@ export function placeHouseNumbers(records: HouseNumberRec[], buildings: PlacedBu
       }
 
       const at = clamp(anchor, width, len - width);
-      const preferred = street(ax + ex * at, az + ez * at) - base - rise(at) + a.y;
+      const preferred = street(ax + ex * at, az + ez * at) - base - rise(at) + (historical?.plateHeight ?? a.y);
       // Nejprve instalační výška vedle portálu. Pokud se nevejde, zkus nejnižší plné místo nad nadpražím.
       const levels = [preferred];
       if (hasParter) for (const r of rects) {

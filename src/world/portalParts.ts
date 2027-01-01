@@ -20,6 +20,7 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
   const len = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / len, uz = (B[1] - A[1]) / len;
   const half = len / 2, nx = -uz, nz = ux, cx = (A[0] + B[0]) / 2, cz = (A[1] + B[1]) / 2;
   let stone = 0;
+  let wallFinish: ((s: number, y: number) => number) | undefined;
   let glazing: [number, number, number, number] | undefined;
   const pane = (column: number, row: number, span: number, draw: () => void, marker = NIGHT_MODEL_PANE): void => {
     glazing = [Math.round(column), -row, marker, snapFacade(span)];
@@ -28,6 +29,7 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
   };
   /** druh povrchu dalších ploch: hladký díl, zdivo z kvádrů, nebo nic (kov, tma) */
   const surface = (kind?: keyof typeof PORTAL_STONE) => { stone = kind ? PORTAL_STONE[kind] : 0; };
+  const surveyWall = (finish?: typeof wallFinish) => { wallFinish = finish; };
   const at = ([s, y, d]: P): P => [cx + ux * s + nx * d, base + y, cz + uz * s + nz * d];
   /** čtyřúhelník s lícem na straně, kam míří `out` (osa, výška, hloubka); `round` = vlastní normály rohů oblé plochy */
   const quad = (a: P, b: P, c: P, d: P, out: P, round?: readonly P[]) => {
@@ -45,6 +47,10 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
       const m = round ? turn(round[i]) : n as P;
       // kámen nese i natočení k boku (0 čelo až PORTAL_SIDE bok): v noci bez lampy v dosahu by sloupy splynuly se zdí za nimi
       if (glazing) return gb.vert(...q, ...m, ...glazing);
+      if (wallFinish) {
+        const [s, y] = [a, b, c, d][i];
+        return gb.vert(...q, ...m, ...PASSAGE_PLASTER, 0, wallFinish(s, y));
+      }
       return gb.vert(q[0], q[1], q[2], ...m, ...PASSAGE_PLASTER, stone && PORTAL_SIDE * Math.abs(m[0] * ux + m[2] * uz), stone && stone + q[1] - base);
     });
     if (flip) gb.tri(k[0], k[2], k[1]); else gb.tri(k[0], k[1], k[2]);
@@ -88,5 +94,5 @@ export function portalParts(gb: PortalMesh, base: number, A: readonly number[], 
     const n = 4, q = r / Math.cos(Math.PI / 2 / n) + 0.01, p = (k: number, d: number): P => [-q * Math.cos(k / n * Math.PI), spring + q * Math.sin(k / n * Math.PI), d];
     for (let k = 0; k < n; k++) quad(p(k, d0), p(k + 1, d0), p(k + 1, d1), p(k, d1), [Math.cos((k + 0.5) / n * Math.PI), -Math.sin((k + 0.5) / n * Math.PI), 0]);
   };
-  return { half, surface, pane, quad, box, lathe, block, shaft, flat, intrados };
+  return { half, surface, surveyWall, pane, quad, box, lathe, block, shaft, flat, intrados };
 }

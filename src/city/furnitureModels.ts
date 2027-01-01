@@ -18,6 +18,19 @@ const CAFE_METAL = '#2b2d2f', CAFE_TOP = '#d9d4c8', CAFE_WOOD = '#7b5434', PARAS
 /** přístřešek zastávky: tmavá kovová kostra, střecha, lavička, boční panel bez reklamy; sklo zvlášť (shelterGlass) */
 const FRAME = '#3a4044', ROOF = '#4a5257', PANEL = '#dfe4e5';
 
+/**
+ * Čtyři boky komolého jehlanu bez podstav (8 trojúhelníků): šířka a hloubka `w` × `d` platí pro užší konec,
+ * `k` je poměr druhého konce k němu (< 1 = dole užší než nahoře, > 1 = dole širší).
+ */
+function frustum(w: number, d: number, k: number, h: number, x: number, y: number, c: string): THREE.BufferGeometry {
+  const up = k < 1, r = Math.SQRT1_2;
+  const g = new THREE.CylinderGeometry(r, r * k, h, 4, 1, true);
+  g.rotateY(Math.PI / 4);
+  g.scale(up ? w : w / k, 1, up ? d : d / k);
+  g.translate(x, y + h / 2, 0);
+  return colored(g, c);
+}
+
 function geometryOf(kind: FurnKind): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   switch (kind) {
@@ -116,12 +129,16 @@ function geometryOf(kind: FurnKind): THREE.BufferGeometry {
       break;
     }
     case 'recycling': {
-      // stanoviště tříděného odpadu: plast, papír, sklo barevné a sklo čiré vedle sebe
+      // stanoviště tříděného odpadu: plast, papír, sklo barevné a sklo čiré vedle sebe; nádoba se dole zužuje
+      // a tmavne, víko má zkosený obrys a na přední stěně je vhoz
       const cols = ['#d6ac1e', '#2d5fa6', '#2f7a3d', '#e7e7e2'];
       cols.forEach((c, i) => {
-        const x = -1.53 + i * 1.02;
-        parts.push(box(0.94, 1.15, 0.9, x, 0.6, 0, c));
-        parts.push(box(0.98, 0.1, 0.96, x, 1.22, 0, c === '#e7e7e2' ? '#c9c9c3' : '#2d3133'));
+        const x = -1.53 + i * 1.02, lid = c === '#e7e7e2' ? '#c9c9c3' : '#2d3133';
+        const body = frustum(0.94, 0.9, 0.9, 1.15, x, 0, c), p = body.getAttribute('position'), col = body.getAttribute('color');
+        for (let v = 0; v < p.count; v++) if (p.getY(v) < 0.01) col.setXYZ(v, col.getX(v) * 0.55, col.getY(v) * 0.55, col.getZ(v) * 0.55);
+        parts.push(body, frustum(0.98, 0.96, 1 / 0.8, 0.13, x, 1.15, lid));
+        const top = new THREE.PlaneGeometry(0.98 * 0.8, 0.96 * 0.8); top.rotateX(-Math.PI / 2); top.translate(x, 1.28, 0); parts.push(colored(top, lid));
+        const slot = new THREE.PlaneGeometry(0.36, 0.07); slot.translate(x, 0.98, 0.449); parts.push(colored(slot, '#141617'));
       });
       break;
     }

@@ -1,3 +1,4 @@
+import { cutCechAsphalt } from '../roads/cechSett';
 import { curveBridgeRail } from '../roads/trackCurve';
 import { bubnyDepth, bubnyPiers, bubnyProfile, bubnyRails } from './bubnyViaduct';
 import { trojaStopDistance } from '../roads/trojaGround';
@@ -50,6 +51,7 @@ import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, typ
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
 import { prepareJiraskuv } from './jiraskuvBridge';
+import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
 import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
 import { kampaVault } from './iprCharlesProfile';
 import { KAMPA_GLSL, KAMPA_PAVING } from './kampaPaving';
@@ -719,6 +721,7 @@ export class Bridges {
 
   readonly cech: ReturnType<typeof prepareCech>;
   readonly stefanik: ReturnType<typeof prepareStefanik>;
+  readonly jiraskuvStairs: ReturnType<typeof jiraskuvStairs>;
   private readonly jiraskuvRoadDeck?: Pick<NonNullable<ReturnType<typeof prepareJiraskuv>>, 'ids' | 'deckAt'>;
 
   stefanikDeckAt(x: number, z: number): number | null {
@@ -849,7 +852,7 @@ export class Bridges {
       };
       const ramps = mesh(cech.deck);
       deckGeo.push(ramps);
-      asphaltGeo.push(mesh(cech.asphalt));
+      asphaltGeo.push(mesh(cutCechAsphalt(cech.asphalt)));
       // Deska přes řeku používá běžné segmenty, na předmostích rozhodují
       // přesné trojúhelníky. Obálka slouží jen pro zařazení do mřížky.
       ramps.computeBoundingBox();
@@ -862,16 +865,48 @@ export class Bridges {
       }
     }
     const jiraskuv = prepareJiraskuv(world, terrain);
+    this.jiraskuvStairs = jiraskuv ? jiraskuvStairs(jiraskuv.deckAt) : null;
+    const stairJoin = this.jiraskuvStairs?.outerJoin;
+    const parapetJoin = stairJoin && jiraskuv ? joinJiraskuvParapet(stairJoin, jiraskuv.guards) : null;
+    if (this.jiraskuvStairs) {
+      deckTreads.push(this.jiraskuvStairs.mesh);
+      deckFar.push(this.jiraskuvStairs.far);
+      for (const guard of this.jiraskuvStairs.guards) {
+        const { ax, az, bx, bz, ha, hb, side } = guard;
+        this.deckGuards.push({ ax, az, bx, bz, base: ha - .4, endBase: hb - .4, top: ha + 1, topB: hb + 1, deckGuard: true, slopedGuard: true, id: -1 });
+        // Vnitřní stranu kryje zeď až k výřezu.
+        if (side < 0 || bz > JIRASKUV_STAIR_OPENING_START) {
+          const start = side < 0 ? 0 : Math.max(0, (JIRASKUV_STAIR_OPENING_START - az) / (bz - az));
+          const visible = subSeg(guard, start, 1);
+          railGeo.push(gradedSlab({ ...visible, hw: .03, ha: visible.ha + 1, hb: visible.hb + 1 }, .06));
+          const posts = Math.max(1, Math.ceil(Math.hypot(visible.bx - visible.ax, visible.bz - visible.az) / .6));
+          for (let j = 0; j <= posts; j++) {
+            const p = subSeg(visible, j / posts, j / posts);
+            const post = box(.055, 1, .055);
+            // Obě čela zakrývá schodiště a madlo.
+            post.setIndex(Array.from(post.index!.array).filter((_, i) => i < 12 || i >= 24));
+            railGeo.push(post.translate(p.ax, p.ha + .5, p.az));
+          }
+          jiraskuvRailFar.push(sideWall(visible, 0, 0.06, 0.06, 0.94));
+        }
+      }
+    }
     if (jiraskuv) {
       this.jiraskuvRoadDeck = { ids: jiraskuv.ids, deckAt: jiraskuv.deckAt };
       deckGeo.push(jiraskuv.deck);
       asphaltGeo.push(jiraskuv.asphalt);
       for (const span of jiraskuv.spans) this.addSeg(span);
-      for (const guard of jiraskuv.guards) {
-        addJiraskuvParapet(jiraskuvRail, guard);
-        jiraskuvRailFar.push(sideWall(guard, 0, 1.1, 0.22, 0, 0.04));
-        const { ax, az, bx, bz, ha, hb } = guard;
-        this.walls.push({ ax, az, bx, bz, base: Math.min(ha, hb), top: Math.max(ha, hb) + 1.1 });
+      for (const original of jiraskuv.guards) {
+        const join = parapetJoin?.original === original ? parapetJoin : null;
+        const parts = this.jiraskuvStairs && !join ? stairOpening(original.ax, original.az, original.bx, original.bz) : [0, 1];
+        for (let i = 0; i < parts.length; i += 2) {
+          if (parts[i + 1] - parts[i] < 1e-6) continue;
+          const guard = join?.bridge ?? subSeg(original, parts[i], parts[i + 1]);
+          addJiraskuvParapet(jiraskuvRail, guard, join?.bridgeCut);
+          jiraskuvRailFar.push(jiraskuvFarParapet(guard, join?.bridgeCut));
+          const { ax, az, bx, bz, ha, hb } = guard;
+          this.walls.push({ ax, az, bx, bz, base: Math.min(ha, hb), top: Math.max(ha, hb) + 1.1 });
+        }
       }
     }
     const station = new Map<number, DeckSeg[]>();
@@ -4783,25 +4818,56 @@ function wedgePrism(ox: number, oz: number, ax: number, az: number, bx: number, 
   return g;
 }
 
-function gradedSlab(s: DeckSeg, thick: number, ends = true): THREE.BufferGeometry {
+function gradedSlab(s: DeckSeg, thick: number, ends = true, endCut = 0): THREE.BufferGeometry {
   const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
   const g = box(s.hw * 2, thick, len);
   // Průběžný chodník nepotřebuje příčná čela v každém mapovém uzlu.
   if (!ends) g.setIndex(Array.from(g.index!.array).slice(0, 24));
   const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (p.getZ(i) < 0 ? s.ha : s.hb) - thick / 2);
+  for (let i = 0; i < p.count; i++) {
+    const atEnd = p.getZ(i) >= 0;
+    p.setY(i, p.getY(i) + (atEnd ? s.hb : s.ha) - thick / 2);
+    if (atEnd && endCut) p.setZ(i, p.getZ(i) + p.getX(i) * endCut);
+  }
   g.computeVertexNormals();
   return g.rotateY(Math.atan2(s.bx - s.ax, s.bz - s.az)).translate((s.ax + s.bx) / 2, 0, (s.az + s.bz) / 2);
+}
+
+/** Hrana desky a vnější parapet mají společný bod. Oba konce se seříznou v jeho ose. */
+function joinJiraskuvParapet(stair: DeckSeg, guards: DeckSeg[]) {
+  const end = new THREE.Vector2(stair.bx, stair.bz);
+  for (const original of guards) {
+    const a = new THREE.Vector2(original.ax, original.az);
+    const dir = new THREE.Vector2(original.bx, original.bz).sub(a).normalize();
+    const along = end.clone().sub(a).dot(dir);
+    if (along <= .05 || along > Math.hypot(original.bx - original.ax, original.bz - original.az)) continue;
+    if (a.addScaledVector(dir, along).distanceTo(end) > .015) continue;
+    const stairDir = new THREE.Vector2(stair.bx - stair.ax, stair.bz - stair.az).normalize();
+    if (stairDir.dot(dir) > 0) continue;
+    const miter = stairDir.clone().sub(dir);
+    const cut = (tangent: THREE.Vector2) => miter.dot(new THREE.Vector2(-tangent.y, tangent.x)) / miter.dot(tangent);
+    return {
+      original,
+      bridge: { ...original, bx: stair.bx, bz: stair.bz, hb: stair.hb },
+      bridgeCut: cut(dir),
+    };
+  }
+  return null;
+}
+
+function jiraskuvFarParapet(guard: DeckSeg, endCut?: number) {
+  return endCut === undefined ? sideWall(guard, 0, 1.1, 0.22, 0, 0.04)
+    : gradedSlab({ ...guard, hw: .11, ha: guard.ha + 1.1, hb: guard.hb + 1.1 }, 1.1, true, endCut);
 }
 
 // Betonová patka a krycí deska, mezi nimi vodorovná příčka.
 // Na fotografii vychází přibližně 16–18 polí na 48m oblouk.
 // Předloha: https://commons.wikimedia.org/wiki/File:Praha,_Jirásk%C5%AFv_most_z_Rašínova_nábřeží_(1).jpg
-function addJiraskuvParapet(out: THREE.BufferGeometry[], guard: DeckSeg): void {
+function addJiraskuvParapet(out: THREE.BufferGeometry[], guard: DeckSeg, endCut?: number): void {
   const length = Math.hypot(guard.bx - guard.ax, guard.bz - guard.az);
   if (length < 0.05) return;
   const bar = (s: DeckSeg, top: number, height: number, width: number) => {
-    out.push(gradedSlab({ ...s, ha: s.ha + top, hb: s.hb + top, hw: width / 2 }, height));
+    out.push(gradedSlab({ ...s, ha: s.ha + top, hb: s.hb + top, hw: width / 2 }, height, true, s === guard ? endCut : undefined));
   };
   const plinth = 0.23, capBase = 0.93;
   bar(guard, plinth, plinth, 0.23);

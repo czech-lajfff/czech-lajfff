@@ -42,6 +42,8 @@ export class GridIndex<T> {
   }
 
   hasChunk(chunk: string): boolean { return this.byChunk.has(chunk); }
+  /** položky jedné dlaždice, každá jednou */
+  itemsOf(chunk: string): T[] { return [...new Set(this.byChunk.get(chunk)?.items)]; }
 
   /** odebere položky splňující podmínku ze všech dlaždic; vrací odebrané (bez duplicit) */
   removeWhere(pred: (it: T) => boolean): T[] {

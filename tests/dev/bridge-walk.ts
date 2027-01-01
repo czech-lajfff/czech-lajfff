@@ -1,8 +1,10 @@
 // npx vite-node tests/dev/bridge-walk.ts [--compare | --falls]
-// --falls měří pokles od poslední opory po dopad, startuje na streetAt. Místa, kam se z vozovky ani z mostu
-// chůzí nedá dojít (sonda tam postavu jen postavila), vypíše jako NEDOSAŽITELNÉ a mezi pády je nepočítá.
+// --falls měří pokles od poslední opory po dopad, startuje na streetAt. Počítá každý pád; kam se z vozovky ani
+// z mostu chůzí nepodařilo dojít do 12 m, jen poznamená (souhrn notFound), nedosažitelnost tím doložená není.
 // Bez přepínače vypíše všechny vadné směry. --compare selže při nové nebo horší události i při chybějícím známém úseku.
 // bridge-walk-known.json obsahuje [OSM ID, směr, začátek v metrech, konec v metrech, události] z 7fc1dc4607.
+// 31. 12. 2026 vyřazeno 29 opravených směrů a jedna opravená událost z dalšího.
+// Dále vyřazeno 21 směrů a dvě události z dalších dvou (start na mostovce, DECK_STARTS), s čistou postavou přibyl skok u 904269254.
 import { readFileSync } from 'node:fs';
 import { Polyline } from '../../src/core/util';
 import { decodeBase, decodeTerrain, decodeTile, tileKey } from '../../src/data/worldCodec.mjs';
@@ -23,7 +25,7 @@ import { isRingTube } from '../../src/roads/ringPortals';
 import { palackehoPedestrianPaths } from '../../src/world/palackehoWalks';
 import { charlesPedestrianPaths } from '../../src/world/charlesTerracePaths';
 import { compareEvents, type KnownWalk } from '../lib/bridgeWalkEvents';
-import { walker, walk, type WalkPath } from '../lib/bridgeWalk';
+import { walker, walk, deckStartProblems, type WalkPath } from '../lib/bridgeWalk';
 import { reachable } from '../lib/reachable';
 
 import { Scene } from 'three';
@@ -145,6 +147,8 @@ for (const [tx, tz] of manifest.list) {
   }
 }
 console.log('Směrů', paths.length * 2);
+const stale = deckStartProblems(paths, (x, z) => collision.bridges.deckAt(x, z));
+if (stale.length) throw Error('Starty na mostovce neodpovídají trasám: ' + stale.join(', '));
 for (const [tx, tz] of manifest.list) {
   const key = tileKey(tx, tz);
   if (!tiles.has(key)) continue;
@@ -191,14 +195,15 @@ function canReach(goal: { x: number; z: number; y: number }) {
 const known: KnownWalk[] = compare ? JSON.parse(readFileSync('tests/dev/bridge-walk-known.json', 'utf8')) : [];
 const remaining = new Map(known.map(([id, dir, lo, hi, events]) => [[id, dir, lo, hi].join(':'), events]));
 if (remaining.size !== known.length) throw Error('Duplicitní směr v seznamu známých vad');
-const checked = new Set<string>(), player = walker(collision);
+const checked = new Set<string>();
 let bad = 0, added = 0, fixed = 0, steps = 0;
 for (const path of paths) for (const dir of [1, -1]) {
   const key = [path.id, dir, path.lo, path.hi].join(':');
   if (checked.has(key)) throw Error('Nejednoznačný úsek ' + key);
   checked.add(key);
   if (falls) {
-    steps += walk(player, path, dir, (fall, walked) => {
+    // Každý směr začíná s novou postavou: stav z předchozí trasy (únava, výdrž, schod) by výsledek měnil podle pořadí.
+    steps += walk(walker(collision), path, dir, (fall, walked) => {
       // pád se počítá vždy; přístup se hledá jen v okolí, proto nenalezená cesta nedosažitelnost nedokazuje
       count++;
       const found = walked > 0.5 || canReach(fall);
@@ -207,7 +212,7 @@ for (const path of paths) for (const dir of [1, -1]) {
     }).steps;
     continue;
   }
-  const result = walk(player, path, dir);
+  const result = walk(walker(collision), path, dir);
   steps += result.steps;
   const previous = remaining.get(key) ?? [];
   remaining.delete(key);

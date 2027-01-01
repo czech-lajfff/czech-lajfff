@@ -37,12 +37,17 @@ export class VersionCheck {
 }
 
 /** Ukládání v herní relaci vrací true až po kontrole obsahu aktuálního slotu. */
-export function saveAndReload(save: () => boolean, reload: () => void): boolean {
-  try {
-    if (!save()) return false;
-  } catch {
-    return false;
-  }
-  reload();
-  return true;
+export async function saveAndReload(
+  save: () => boolean,
+  reload: (prepare: () => boolean) => Promise<boolean>,
+): Promise<'save-failed' | 'reload-failed' | 'reloading'> {
+  let saved = false;
+  const saveProgress = () => {
+    try { saved = save(); }
+    catch { saved = false; }
+    return saved;
+  };
+  if (!saveProgress()) return 'save-failed';
+  if (await reload(saveProgress)) return 'reloading';
+  return saved ? 'reload-failed' : 'save-failed';
 }

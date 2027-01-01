@@ -46,7 +46,14 @@ You can name a particular check; `smoke` covers a basic start:
 npm run verify:browser -- smoke
 ```
 
-Before the first run on Linux, download a browser with `npx playwright install chromium`; without a display you also need `xvfb`. On a Mac or Windows, add `--gl=gpu` after `--` to use the Chrome you have installed. The checks are demanding, so do not run several at once.
+Before the first run on Ubuntu or Debian, install Chromium and its system dependencies. You need administrator privileges to install system packages. On a machine without a display, also install Xvfb and the software rendering packages:
+
+```bash
+npx playwright install --with-deps chromium
+sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1
+```
+
+On a Mac or Windows, add `--gl=gpu` after `--` to use the Chrome you have installed. The checks are demanding, so do not run several at once.
 
 ## When to add a test
 

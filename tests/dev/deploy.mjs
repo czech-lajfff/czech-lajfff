@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { collectDiagnostics } from '../lib/console.mjs';
 import { checkRenderer, describe, launchBrowser, soft, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { recordPageState } from '../lib/page-record.mjs';
 
 const { values } = parseArgs({ options: { quality: { type: 'string', default: 'medium' }, seconds: { type: 'string', default: '20' } } });
 const url = new URL(process.env.GAME_URL ?? 'http://localhost:8080/');
@@ -34,7 +35,7 @@ if (username && password) {
 }
 const page = await context.newPage();
 const errors = [];
-collectDiagnostics(page, errors);
+collectDiagnostics(page, errors, { smokeBrowser: process.env.PW_BROWSER });
 let done = [];
 page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()}: ${new URL(r.url()).pathname}`); });
 page.on('requestfinished', (r) => { if (r.url().startsWith(url.origin)) done.push(r.sizes().then((s) => s.responseBodySize + s.responseHeadersSize, () => 0)); });
@@ -44,16 +45,31 @@ const transfer = async (label) => {
   done = [];
 };
 
-for (const visit of ['první návštěva', 'druhá návštěva']) {
-  await page.goto(url.href, { timeout: 60_000 * T });
-  if (visit === 'první návštěva') console.log('vykreslovač:', await checkRenderer(page));
-  await startGame(page);
-  await transfer(`${visit}, do ovládání`);
-  await page.waitForTimeout(Number(values.seconds) * 1000);
-  await transfer(`${visit}, dalších ${values.seconds} s`);
+// stav stránky se zapisuje průběžně, vypíše se jen při selhání
+const record = recordPageState(page);
+try {
+  for (const visit of ['první návštěva', 'druhá návštěva']) {
+    await page.goto(url.href, { timeout: 60_000 * T });
+    if (visit === 'první návštěva') console.log('vykreslovač:', await checkRenderer(page));
+    await startGame(page);
+    await transfer(`${visit}, do ovládání`);
+    await page.waitForTimeout(Number(values.seconds) * 1000);
+    await transfer(`${visit}, dalších ${values.seconds} s`);
+  }
+} catch (error) {
+  console.error(await record.report());
+  throw error;
 }
+record.stop();
+// Varování hlásí jen Firefox, jednou za načtení (porovnávací hloubková textura s lineárním filtrem, nejspíš stíny). Jen tahle kontrola a jen celé hlášení; ostatní varování WebGL zůstávají chybou.
+const depthFilter = 'warning: [JavaScript Warning: "WebGL warning: drawArraysInstanced: Depth texture comparison requests (e.g. `LINEAR`) Filtering, but behavior is implementation-defined, and so on some systems will sometimes behave as `NEAREST`. (warns once)"]';
+const known = process.env.PW_BROWSER === 'firefox' ? errors.filter((e) => e === depthFilter).length : 0;
+if (known) errors.splice(0, errors.length, ...errors.filter((e) => e !== depthFilter));
+if (known) console.log(`Známé varování Firefoxu o hloubkové textuře: ${known}×.`);
+const states = errors.length ? await record.report() : '';
 await browser.close();
 if (errors.length) {
+  console.error(states);
   console.error(`CHYBA: ${errors.length} hlášení\n` + [...new Set(errors)].join('\n'));
   process.exit(1);
 }

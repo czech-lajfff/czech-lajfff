@@ -56,6 +56,7 @@ import { FrontGardenEdges } from '../world/frontGardenEdges';
 import { contactShade } from '../vehicles/contactShade';
 import { feetCast, shadeFeet } from '../people/feetShade';
 import { shadeBirds, shadeDogs } from '../city/animalShade';
+import { FurnitureShade } from '../city/furnitureShade';
 import { groundFigure } from '../render/groundedShadow';
 import { TERRAIN_UPLOAD_BYTES } from '../world/Terrain';
 import { AutoResolution, FrameLimiter } from './framePacing';
@@ -820,6 +821,7 @@ export class Game implements GameCtx {
     };
     this.vehicles.dark = () => vehicleLights(this.sky.night, this.city.weather.type === 'fog');
     this.transitSys = new Transit(this);
+    this.transitSys.guideTram = () => this.onboarding.tramTask;
     this.vehicles.wakeAt = (v, x, z) => Math.max(this.water.wakes.ferry.strength(x, z),
       v === this.vehicles.current ? 0 : this.water.wakes.player.strength(x, z));
     this.transitSys.wakeAt = (x, z) => this.water.wakes.player.strength(x, z);
@@ -1068,6 +1070,7 @@ export class Game implements GameCtx {
       sound: () => this.setSettings({ ...this.settings, muted: !this.settings.muted }),
       save: () => this.saveManual(),
       saveTask: () => this.onboarding.saveTask,
+      tripTicket: () => this.activeRules.documentedActivities && this.trip.next?.id === 'ticket',
       map: (restore) => { this.phoneMapRestore = restore ?? null; this.toggleMap(true); },
       drone: () => this.openDrone(),
       // po smazání se automaticky neukládá (ani při zavření stránky), jinak by obnovení stránky save vrátilo
@@ -1174,7 +1177,7 @@ export class Game implements GameCtx {
       input: this.input,
       economy: this.economy, hud: this.hud, player: this.player, photo: this.photo,
       canTravel: () => this.canTravel,
-      getWaypoint: () => this.maps.waypoint, setWaypoint: (w) => this.maps.setTripWaypoint(w),
+      getWaypoint: () => this.maps.personalWaypoint, setWaypoint: (w) => this.maps.setTripWaypoint(w),
       guideShown: () => this.onboarding.active,
       stopTarget: (kind, origin) => this.transitSys.navigationStop(kind, origin,
         (line, i) => rideGoal(kind, line.variant.stops, i) === kind),
@@ -1670,6 +1673,7 @@ export class Game implements GameCtx {
         if (this.pauseMenu.open) { this.pauseMenu.hide(); this.clockDelta(); }
       }
       this.syncUi();
+      this.syncTouch();
     };
     const signal = this.startAbort.signal;
     this.renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 0 && this.photo.cameraMode && this.input.locked) this.photo.shoot(); }, { signal });
@@ -1758,10 +1762,10 @@ export class Game implements GameCtx {
       look: () => this.openLook(),
       save: () => this.saveManual(false),
       help: () => {
-        this.togglePhone(true);
-        if (!this.phone.open) return;
-        this.pauseMenu.setVisible(false);
         this.pauseAfterPhone = true;
+        this.togglePhone(true);
+        if (!this.phone.open) { this.pauseAfterPhone = false; return; }
+        this.pauseMenu.setVisible(false);
         document.querySelector<HTMLElement>('#phone [data-a="help"]')?.click();
       },
       report: () => this.openReport(),
@@ -1820,6 +1824,7 @@ export class Game implements GameCtx {
   }
 
   private readonly spotMatrix = new THREE.Matrix4();
+  private furnitureShade: FurnitureShade | null = null;
   /** měkká skvrna pod nohama hráče, lidí, psů a ptáků na zemi a stín hráče až od podrážek */
   private shadeFeet(): void {
     const { avatar, viewPos: at } = this.player, { wet, p } = this.city.weather;
@@ -1832,6 +1837,8 @@ export class Game implements GameCtx {
       shadeDogs(contactShade, this.peds.dogs.spots, cam);
       shadeBirds(contactShade, pigeons.mesh, pigeons.flight, pigeons.footprint, this.spotMatrix, cam);
     }
+    // mobiliář poslední: tabulka skvrn má omezenou velikost a přednost mají lidé a zvířata
+    if (!this.floodScenario.active) (this.furnitureShade ??= new FurnitureShade(this.furniture, this.city.lamps)).add(contactShade, this.camera.position);
     contactShade.endFeet(0.72 - 0.06 * this.sky.night - 0.1 * wet);
   }
 
@@ -1890,6 +1897,8 @@ export class Game implements GameCtx {
       this.collision.setRaisedRoads(t.key, raisedOf(t.render?.roads), t.rect);
       this.collision.setFooting(t.key, footingOf(t.render?.roads));
       this.collision.setBanks(t.key, banksOf(t.render?.roads));
+      // lampy sousedních dlaždic mohly stát dřív, než tu byl chodník
+      this.city?.lamps.reseatIn(t.rect);
     });
     w.onTileLoaded.push((t) => {
       const tr = t.render?.trees;
@@ -1909,12 +1918,15 @@ export class Game implements GameCtx {
       this.collision.setRaisedRoads(t.key, raisedOf(roads), t.rect);
       this.collision.setFooting(t.key, footingOf(roads));
       this.collision.setBanks(t.key, banksOf(roads));
+      this.city?.lamps.reseatIn(t.rect);
     });
     w.onTileUnloaded.push((t) => {
       this.pendingIprTops.delete(t);
       this.buildings.removeTile(t.key);
       this.collision.removeTile(t.key);
       this.collision.setBanks(t.key);
+      // chodník dlaždice zmizel i pod lampami sousedů těsně za hranou
+      this.city?.lamps.reseatIn(t.rect);
       const g = this.treeTiles.get(t.key);
       if (g) { this.trees.remove(g); disposeTreeTile(g); this.treeTiles.delete(t.key); }
     });
@@ -2042,12 +2054,12 @@ export class Game implements GameCtx {
     onProgress(0.9, () => t('ui.load.warmup'));
     await this.view.ready;
     const tw = performance.now();
-    const far = lodWarmupMaterials(this.buildings);
-    await warmupPrograms(this.renderer, this.scene, this.camera, [...this.airport.warmupMaterials, ...far, this.buildings.shadowWarmup()]).catch(() => {});
-    // druhá (denní, nebo noční) varianta domů, země a silnic: za soumraku se už jen vymění hotový program
+    const variants = [...lodWarmupMaterials(this.buildings), this.vineyards.warmupMaterial()];
+    await warmupPrograms(this.renderer, this.scene, this.camera, [...this.airport.warmupMaterials, ...variants, this.buildings.shadowWarmup()]).catch(() => {});
+    // Druhá (denní nebo noční) varianta domů, země, silnic a vinic.
     const variant = isNightVariant();
     setNightVariant(!variant);
-    const other = warmupPrograms(this.renderer, this.scene, this.camera, far).catch(() => {});
+    const other = warmupPrograms(this.renderer, this.scene, this.camera, variants).catch(() => {});
     setNightVariant(variant);
     await other;
     this.loadStats.warmupMs = performance.now() - tw;
@@ -3583,8 +3595,10 @@ export class Game implements GameCtx {
     if (this.floodScenario?.active && force !== false) return;
     this.phone.toggle(force);
     // hledáček pod telefonem jen překáží: po fotce s průvodcem vede další krok rovnou do telefonu
-    if (this.phone.open && this.photo.cameraMode) this.photo.toggle();
-    this.syncUi();
+    if (this.phone.open && this.photo.cameraMode) {
+      this.photo.toggle();
+      this.syncTouch();
+    }
   }
 
   /** Esc/P v telefonu s nápovědou otevřeném z pauzy: zavře jen telefon a vrátí pauzu s fokusem na Nápovědu. */
@@ -3679,6 +3693,8 @@ export class Game implements GameCtx {
       || !!this.busDriver.shift || this.tramDriver.active || this.ferryDriver.active || this.funicularDuty.active || this.inspector.active;
   }
 
+  private arrivedTripPoint: Waypoint | null = null;
+
   private updateHud(): void {
     if (!this.director) this.onboarding.update();
     this.hudContext.update();
@@ -3701,12 +3717,11 @@ export class Game implements GameCtx {
     }
     const v = this.vehicles.current;
     this.hud.setSpeed(v || this.sledding.motion || this.skiing?.motion ? this.player.speed * 3.6 : null, this.roads.offences.speedLimit);
+    if (!this.photo.cameraMode && !this.interiors.scene && !this.metro.scene) this.maps.drawMini();
     if (this.tableTennis?.active) {
-      if (!this.interiors.scene && !this.metro.scene) this.maps.drawMini();
       this.hud.setMission(this.tableTennis.panel());
       return;
     }
-    if (!this.interiors.scene && !this.metro.scene) this.maps.drawMini();
     this.hud.setBasketball(this.basketball.active ? this.basketball.panel() : this.ballSports.panel());
     const runningPanel = this.running.panel();
     this.hud.setRunning(runningPanel);
@@ -3733,15 +3748,18 @@ export class Game implements GameCtx {
     if (wp) {
       const d = Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z);
       // osobní cíl ukazuje panel navigace u minimapy; tady jen tam, kde trasa není, a cíl práce vždy
-      if (!wp.quiet && !this.maps.missionPoint && this.roads.nav.panelActive) this.hud.setMission('');
+      if (this.maps.hideTripTarget(wp) || (!wp.quiet && !this.maps.missionPoint && this.roads.nav.panelActive)) this.hud.setMission('');
       else this.hud.setMission(wp.quiet ? wp.label : t('hud.mission', { label: wp.label, dist: fmtDist(d) }), true);
       const stopRadius = this.trip.stopArrivalRadius(wp);
-      if (d < (wp.arrival ? DOOR_ARRIVAL : stopRadius ?? 15) && (wp.arrival || !wp.keep) && !this.maps.missionPoint) {
+      const tripTarget = this.maps.isTripTarget(wp);
+      if (d < (wp.arrival ? DOOR_ARRIVAL : stopRadius ?? (tripTarget ? 10 : 15)) && (wp.arrival || !wp.keep) &&
+          !this.maps.missionPoint && (!tripTarget || (wp !== this.arrivedTripPoint && this.player.mode !== 'transit'))) {
         const arrival = stopRadius !== undefined
-          ? (this.onboarding.active ? t('trip.atStop') : t('trip.atStopDirections', { instruction: wp.label }))
+          ? (this.onboarding.active ? t('trip.atStop') : t('trip.atStopDirections', { instruction: this.trip.instruction }))
           : t('hud.arrived', { label: wp.arrival ?? wp.label });
         this.hud.notify(arrival, 'good');
-        this.maps.waypoint = null;
+        if (tripTarget) this.arrivedTripPoint = wp;
+        else this.maps.waypoint = null;
         this.hud.setMission('');
       }
     } else this.hud.setMission('');
@@ -3771,6 +3789,7 @@ export class Game implements GameCtx {
 
   get outdoors(): boolean { return !this.interiors.scene && !this.metro.scene; }
   private get outdoorsOnFoot(): boolean { return this.player.mode === 'foot' && this.outdoors; }
+  get awaitingFirstPhoto(): boolean { return this.onboarding.awaitingPhoto; }
   get canTravel(): boolean { return this.outdoorsOnFoot && !this.fading; }
   refuseUnfit(): boolean {
     const reason = fitForWork({ level: this.energyActive ? this.energy.level : 100 }, this.alcohol);
@@ -4091,6 +4110,7 @@ export class Game implements GameCtx {
       this.pauseMenu.hide();
     }
     this.clockDelta();
+    this.syncTouch();
   }
 
   /** otevře nastavení (z pauzy, z telefonu i z úvodní obrazovky) */

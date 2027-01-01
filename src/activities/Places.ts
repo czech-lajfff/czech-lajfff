@@ -848,7 +848,8 @@ export class Places {
       const maxDist = lm.id === 'petrin' ? 16 : 12;
       if (d >= maxDist || !canReachTower(d, p.y, thresholdAt(collision, x, z, p.y), maxDist)) continue;
       if (lm.kind === 'viewpoint' && !lm.interior) offerCatalogTower(this.ctx, lm, d, fee => this.climb(lm, fee));
-      if (lm.interior === 'tower') {
+      // první úkol průvodce je fotka orloje: nabídka výstupu (i klávesa E) by ji přebila
+      if (lm.interior === 'tower' && !(lm.id === 'orloj' && this.ctx.awaitingFirstPhoto)) {
         const fee = towerAdmissionFee(lm);
         const towerOpen = lm.id !== 'petrin' || isOpenAt(petrinTowerHours(this.ctx.time.today), this.ctx.time.hours);
         this.ctx.offerInteraction({

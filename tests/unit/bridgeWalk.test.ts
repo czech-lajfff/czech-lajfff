@@ -9,7 +9,7 @@ import { RiverMask } from '../../src/world/river';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { levelStreetGround } from '../../src/world/streetLevels';
 import { readRiver } from '../../tools/lib/river-files.mjs';
-import { walk, walker } from '../lib/bridgeWalk';
+import { deckStartProblems, walk, walker, type DeckStart } from '../lib/bridgeWalk';
 import { worldNear } from '../lib/worldNear';
 
 // OSM, dlaždice, vzdálenosti po cestě v metrech a směr původní sondy.
@@ -38,4 +38,50 @@ it.each(cases)('%s – chodec projde bez skoku a uváznutí (%i)', (_, id, tx, t
   const result = walk(walker(collision), { id, line, bridge: !!road.bridge, lo, hi }, dir);
   expect(result.steps).toBeGreaterThan(0);
   expect(result.events).toEqual([]);
+});
+
+it('výjimka pro start na mostovce, která nesedí na skutečný začátek, se ohlásí', () => {
+  const line = new Polyline([0, 0, 0, 100]);
+  const path = { id: 7, line, lo: 40, hi: 70 };
+  const deck = () => 5;
+  const forward: DeckStart = [7, 1, 0, 40, 5], back: DeckStart = [7, -1, 0, 70, 5];
+  expect(deckStartProblems([path], deck, [forward, back])).toEqual([]);
+  // posunutý lo i hi, pod novým začátkem je jiná deska
+  expect(deckStartProblems([{ ...path, lo: 46 }], deck, [forward, back])).toEqual(['7:1: žádná trasa nezačíná na 0, 40']);
+  expect(deckStartProblems([{ ...path, hi: 75 }], deck, [forward, back])).toEqual(['7:-1: žádná trasa nezačíná na 0, 70']);
+  expect(deckStartProblems([{ ...path, lo: 46, hi: 75 }], deck, [forward, back]))
+    .toEqual(['7:1: žádná trasa nezačíná na 0, 40', '7:-1: žádná trasa nezačíná na 0, 70']);
+  expect(deckStartProblems([path], () => null, [forward])).toEqual(['7:1: na začátku není mostovka ve výšce 5']);
+  expect(deckStartProblems([path], () => 7, [back])).toEqual(['7:-1: na začátku není mostovka ve výšce 5']);
+});
+
+it('start na mostovce bez mostovky skončí chybou', () => {
+  const local = worldNear(base, { minX: 0, minZ: 0, maxX: 500, maxZ: 500 });
+  const collision = new Collision(terrain, new Bridges(local, terrain));
+  // poloha ověřeného startu 93480380, ale bez mostů v okolí
+  const line = new Polyline([-555.7, 146.1, -555.7, 156.1]);
+  expect(() => walk(walker(collision), { id: 93480380, line, bridge: false, lo: 0, hi: 10 }, 1)).toThrow('deckAt nevrátil desku');
+});
+
+it.each([['--compare', undefined], ['--falls', () => {}]] as const)('ověřený start %s: jen uvedený směr a jen na začátku', (_, report) => {
+  const local = worldNear(base, { minX: -1000, minZ: 500, maxX: -500, maxZ: 1000 });
+  const collision = new Collision(terrain, new Bridges(local, terrain));
+  // 1353634449 má ověřený jen směr 1 od (-604,3; 673,8) na mostě Legií
+  const x = -604.3, z = 673.8, deck = collision.bridges.deckAt(x, z)!;
+  expect(deck).toBeCloseTo(6.03, 1);
+  const hints = (dir: 1 | -1) => {
+    const player = walker(collision), spawn = player.spawn.bind(player), got: (number | undefined)[] = [];
+    player.spawn = ((px: number, pz: number, h: number, hint?: number) => { got.push(hint); spawn(px, pz, h, hint); }) as typeof player.spawn;
+    // příčná stěna vynutí uváznutí a postavení uvnitř úseku
+    collision.addSegs('test:zed', [{ ax: x - 10, az: z + 4 * dir, bx: x + 10, bz: z + 4 * dir, base: -100, top: 1000, topB: 1000, id: 0 }]);
+    const line = new Polyline(dir === 1 ? [x, z, x, z + 10] : [x, z - 10, x, z]);
+    walk(player, { id: 1353634449, line, bridge: false, lo: 0, hi: 10 }, dir, report);
+    collision.addSegs('test:zed', []);
+    return got;
+  };
+  const forward = hints(1);
+  expect(forward.length).toBeGreaterThan(1);
+  expect(forward[0]).toBe(deck);
+  expect(forward.slice(1)).not.toContain(deck);
+  expect(hints(-1)[0]).not.toBe(deck);
 });

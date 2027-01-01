@@ -100,6 +100,7 @@ describe('výstup z MHD', () => {
         exitTimer: null as ReturnType<typeof setTimeout> | null,
         clearExitTimer: proto.clearExitTimer,
         exit: proto.exit,
+        exitSpot: Transit.prototype.exitSpot,
       };
       // 1) Příjezd na exitAt -> ruční výstup za 500 ms -> znovunastoupení -> starý časovač nesmí vyhodit.
       proto.announce.call(self, car);

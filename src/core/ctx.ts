@@ -61,6 +61,8 @@ export interface GameCtx {
   readonly canTravel: boolean;
   /** nástup do práce: opilou nebo vyčerpanou postavu odmítne, řekne proč a vrátí true */
   refuseUnfit?(): boolean;
+  /** průvodce ještě čeká na první fotku: vyhlídka na orloji se zatím nenabízí */
+  readonly awaitingFirstPhoto?: boolean;
   /** poloha hráče ve městě; v interiéru a v metru poslední místo venku */
   readonly cityPos: { x: number; z: number };
   /** střed oživeného města, když se hráč dívá odjinud než ze své postavy (dron); jinak nevyplněný */

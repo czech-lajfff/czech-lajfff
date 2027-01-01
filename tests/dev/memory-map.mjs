@@ -1,5 +1,7 @@
 // Z čeho se skládá paměť stránky: pole na procesoru podle systémů, halda JS, workery, WebAssembly a procesy prohlížeče.
-//   xvfb-run -a -s "-screen 0 1400x900x24" node tests/dev/memory-map.mjs [--quality=ultra] [--out=soubor.json] [--shot=soubor.png] [--drive]
+//   xvfb-run -a -s "-screen 0 1400x900x24" node tests/dev/memory-map.mjs [--quality=ultra] [--out=soubor.json] [--shot=soubor.png] [--drive] [--views]
+// --views: rozpis na třech pevných místech (centrum, nábřeží, zeleň). Paměť grafiky (geometrie, textury, renderbuffery)
+// se sčítá z volání WebGL a přiřazuje vlastníkovi ve scéně; plátno stránky se nepočítá.
 // --drive: po startu změří paměť podruhé, po přejezdu šesti míst města s načtenými dlaždicemi.
 // Bez GAME_URL si spustí `vite preview` nad hotovým `dist` (jméno tříd zachová `vite build --minify false`).
 // Měří po vynuceném úklidu paměti, takže odpad z načítání nepočítá. Zpráva workerů potřebuje hlavičky izolace, ty přidá preview.
@@ -10,6 +12,8 @@ import { checkRenderer, launchBrowser } from '../lib/browser.mjs';
 import { installQuiet } from './lib/quiet.mjs';
 import { waitForUltra } from './lib/ultra-ready.mjs';
 import { waitForSim } from '../lib/sim-wait.mjs';
+import { toLocal } from '../../tools/lib/proj.mjs';
+import { trackGpu } from './lib/gpu-bytes.mjs';
 
 const arg = (name, value) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? value;
 const quality = arg('quality', 'ultra'), MB = 1048576, mb = (n) => Math.round(n / MB * 10) / 10;
@@ -34,6 +38,7 @@ const processes = () => {
 const browser = await launchBrowser({ args: ['--enable-precise-memory-info', '--enable-blink-features=ForceEagerMeasureMemory'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 }, locale: 'cs-CZ' });
+  await page.addInitScript(trackGpu);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -46,6 +51,25 @@ try {
   await page.waitForFunction(() => window.game.world.stats.farMs > 0 && !window.game.world.missingAround(window.game.player.pos.x, window.game.player.pos.z).missing, null, { timeout: 240000 });
   await page.waitForTimeout(15000);
   if (arg('shot')) await page.screenshot({ path: arg('shot') });
+  // vlastník geometrie podle kreslení: zachytí i tu, ke které se z hry nedá dojít po odkazech
+  await page.evaluate(() => {
+    const renderer = window.game.renderer, draw = renderer.renderBufferDirect.bind(renderer);
+    const drawn = window.__drawn = new WeakMap();
+    renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+      let top = object; const names = [];
+      for (; top; top = top.parent) if (top.name) names.unshift(top.name);
+      const owner = `kreslení/${names.slice(0, 2).join('/') || `(${object.constructor.name})`}|geometrie`;
+      for (const attribute of [...Object.values(geometry.attributes), geometry.index, object.instanceMatrix, object.instanceColor]) {
+        if (!attribute) continue;
+        try {
+          const key = attribute.isGLBufferAttribute ? attribute.buffer : attribute.isInterleavedBufferAttribute ? attribute.data.array : attribute.array;
+          if (key && !drawn.has(key)) drawn.set(key, owner);
+        } catch { /* uvolněné pole */ }
+      }
+      return draw(camera, scene, geometry, material, object, group);
+    };
+  });
+  await page.waitForTimeout(5000);
   const measure = async (label) => {
   const beforeGc = processes(), cdp = await page.context().newCDPSession(page);
   const dirty = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
@@ -55,11 +79,20 @@ try {
 
   const map = await page.evaluate(() => {
     const g = window.game, buffers = new Map(), seen = new Set(), images = [], three = { geometry: 0, texture: 0 };
+    const gpu = window.__gpu, owners = new Map(), views = new Map();
+    const own = (object, path) => { if (object && !owners.has(object)) owners.set(object, path); };
     /** projde graf objektů do šířky, každé pole připíše první (nejkratší) cestě; první cesty jsou systémy ve scéně */
     const queue = [];
     const add = (o, path) => {
       if (!o || (typeof o !== 'object' && typeof o !== 'function') || seen.has(o)) return;
       seen.add(o);
+      // uvolněné pole (render/releaseBatch.ts) vyhodí chybu už při čtení vlastnosti
+      try {
+        if (o.isTexture) own(g.renderer.properties.get(o).__webglTexture, path);
+        if (o.isGLBufferAttribute) own(o.buffer, path);
+        if (o.isBufferAttribute && o.array) views.set(o.array, views.get(o.array) ?? path);
+        if (o.isMaterial) add(g.renderer.properties.get(o).uniforms, `${path}.uniforms`);
+      } catch { /* není vlastník objektu grafiky */ }
       const buffer = ArrayBuffer.isView(o) ? o.buffer : o instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && o instanceof SharedArrayBuffer) ? o : null;
       if (buffer) { if (!buffers.has(buffer)) buffers.set(buffer, { bytes: buffer.byteLength, path }); return; }
       if (o instanceof HTMLCanvasElement || o instanceof ImageBitmap || o instanceof HTMLImageElement) { images.push({ bytes: o.width * o.height * 4, path: `${o.width}×${o.height} ${path}` }); return; }
@@ -97,9 +130,21 @@ try {
       const key = path.startsWith('scéna/') ? path.replace(/\|(\w+|[^.]+)\..*$/u, '|$1') : path.split('.').slice(0, 3).join('.');
       (group[key] ??= { bytes: 0, count: 0 }).bytes += bytes; group[key].count++;
     }
+    const short = (path) => /^(scéna|kreslení)\//.test(path) ? path.replace(/\|(\w+|[^.]+)\..*$/u, '|$1') : path.split('.').slice(0, 3).join('.');
+    const video = {};
+    for (const [object, record] of gpu.entries()) {
+      const view = record.source?.deref();
+      const owner = owners.get(object) ?? (view && (views.get(view) ?? window.__drawn?.get(view))) ?? window.__drawn?.get(object);
+      // velikost textury je součást klíče, ať se vrstvy jednoho vlastníka neslijí
+      const name = owner ? short(owner) : 'bez vlastníka';
+      const key = record.kind === 'geometrie' ? name : `${name} ${record.shape}`;
+      const kind = (video[record.kind] ??= {});
+      const item = (kind[key] ??= { bytes: 0, count: 0, shape: record.shape });
+      item.bytes += record.bytes(); item.count++;
+    }
     const info = g.renderer.info.memory;
     three.geometry = info.geometries; three.texture = info.textures;
-    return { total: list.reduce((n, b) => n + b.bytes, 0), objects: seen.size, group, three, images: images.sort((a, b) => b.bytes - a.bytes).slice(0, 40), imageBytes: images.reduce((n, b) => n + b.bytes, 0),
+    return { video, total: list.reduce((n, b) => n + b.bytes, 0), objects: seen.size, group, three, images: images.sort((a, b) => b.bytes - a.bytes).slice(0, 40), imageBytes: images.reduce((n, b) => n + b.bytes, 0),
       top: list.sort((a, b) => b.bytes - a.bytes).slice(0, 60) };
   });
   const parts = await page.evaluate(async () => {
@@ -108,16 +153,33 @@ try {
     return r && { bytes: r.bytes, breakdown: r.breakdown.filter((b) => b.bytes).map((b) => ({ bytes: b.bytes, types: b.types, where: b.attribution.map((a) => `${a.scope} ${String(a.url).split('/').pop()}`) })) };
   });
   const groups = Object.entries(map.group).sort((a, b) => b[1].bytes - a[1].bytes);
-  const result = { label, quality, missing, loadedMB, dirtyMB: mb(dirty), cleanMB: mb(clean), heapMB: mb(heap.usedSize), buffersMB: mb(heap.backingStorageSize ?? 0), foundMB: mb(map.total), beforeGc, afterGc,
+  const video = Object.fromEntries(Object.entries(map.video).map(([kind, items]) => {
+    const sorted = Object.entries(items).sort((a, b) => b[1].bytes - a[1].bytes);
+    return [kind, { MB: mb(sorted.reduce((n, [, v]) => n + v.bytes, 0)), top: sorted.slice(0, 15).map(([k, v]) => `${mb(v.bytes)} ${v.count}× ${k} ${v.shape}`) }];
+  }));
+  const result = { video, label, quality, missing, loadedMB, dirtyMB: mb(dirty), cleanMB: mb(clean), heapMB: mb(heap.usedSize), buffersMB: mb(heap.backingStorageSize ?? 0), foundMB: mb(map.total), beforeGc, afterGc,
     three: map.three, parts: parts && { MB: mb(parts.bytes), list: parts.breakdown.map((b) => `${mb(b.bytes)} ${b.types} ${b.where}`) },
     groups: Object.fromEntries(groups.map(([k, v]) => [k, [mb(v.bytes), v.count]])), top: map.top.map((b) => `${mb(b.bytes)} ${b.path}`), imagesMB: mb(map.imageBytes), images: map.images.map((b) => `${mb(b.bytes)} ${b.path}`), errors };
-  console.log(JSON.stringify({ ...result, groups: undefined, top: undefined, images: undefined }, null, 1));
+  console.log(JSON.stringify({ ...result, groups: undefined, video: undefined, top: undefined, images: undefined }, null, 1));
   console.log(groups.slice(0, 45).map(([k, v]) => `${String(mb(v.bytes)).padStart(7)} MB ${String(v.count).padStart(6)}× ${k}`).join('\n'));
+  for (const [kind, v] of Object.entries(video)) console.log(`\n${kind} ${v.MB} MB:\n${v.top.slice(0, 8).join('\n')}`);
   console.log('\nplátna a bitmapy:\n' + result.images.slice(0, 20).join('\n'));
   console.log('\nnejvětší pole:\n' + result.top.slice(0, 40).join('\n'));
   return result;
   };
   const results = [await measure('start')];
+  if (process.argv.includes('--views')) {
+    results.length = 0;
+    for (const [name, lat, lon] of [['centrum Václavské náměstí', 50.0813, 14.4280], ['nábřeží Smetanovo', 50.0840, 14.4135], ['zeleň Kinského zahrada', 50.0800, 14.3995]]) {
+      const [x, z] = toLocal(lat, lon);
+      await page.evaluate(([x, z]) => window.game.player.spawn(x, z, 0), [x, z]);
+      await page.waitForFunction(([x, z]) => window.game.world.isAreaLoaded(x, z, 300) && !window.game.world.missingAround(x, z).missing, [x, z], { timeout: 600000 });
+      await waitForSim(page, 8, 900_000);
+      await page.waitForTimeout(20000);
+      results.push(await measure(name));
+      if (arg('out')) writeFileSync(arg('out'), JSON.stringify(results, null, 1));
+    }
+  }
   if (process.argv.includes('--drive')) {
     // cestou se město nekreslí, softwarové vykreslování by na něj čekalo minuty
     await installQuiet(page);

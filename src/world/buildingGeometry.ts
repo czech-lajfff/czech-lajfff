@@ -7,7 +7,8 @@ import { antonin, isAntonin } from './antonin';
 import { BARRACKS, BARRACKS_PLAN, JOSEPH, squareEdge, squareFront } from './republicSquare';
 import { drawTollhouse } from './tollhouse';
 import { tollhousePart, tollPoint } from './tollhousePlan';
-import { hasLowerWing, hasMeasuredWing } from './roofWings';
+import { hasLowerWing, hasMeasuredWing, hasSplitWings, splitRidge, splitWingEdge } from './roofWings';
+import { roofWingFronts } from './roofWingFronts';
 import { BURGRAVE_WALL, burgraveWall } from './burgraveWall';
 import { PRACHARNA, pracharna, powderRoof } from './pracharna';
 import { BURGRAVE, burgrave, burgraveRoof } from './vysehradBurgrave';
@@ -2386,8 +2387,8 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
     // okna se rozpočítají na průčelí (úsek hran bez rohu), ne na obvod domu: žádné okno nepřeteče přes nároží
     const runs = church || vent ? null : wallRuns(r);
     const ventLength = vent ? perimeter(r) : 0;
-    const fronts = ri === 0 && runs && info.shopPoints
-      ? shopFrontsForRing(r, runs, info.shopPoints, arc ? info.arcades! : [], info.coveredPassages ?? [], info.shopFullRuns, info.passage?.opens[0]) : undefined;
+    const fronts = ri === 0 && runs ? roofWingFronts(rec, runs) ?? (info.shopPoints
+      ? shopFrontsForRing(r, runs, info.shopPoints, arc ? info.arcades! : [], info.coveredPassages ?? [], info.shopFullRuns, info.passage?.opens[0]) : undefined) : undefined;
     if (fronts?.backs.size) rearShops = fronts.backs;
     const joints = ri === 0 && runs && !church && !rec.minH && info.streetHeight
       ? jointRises(r, runs, (i) => info.streetHeight!(r[i * 2], r[i * 2 + 1]) - info.base, (i) => (eaves?.[0][i] ?? floorDatum) - info.base) : undefined;
@@ -2412,6 +2413,14 @@ function addBuilding(gb: Builder, info: PlacedBuilding, keepLowerFloors = false,
       // Pod oběma vlastními průčelími zachováme původní výlohy, portály i podloubí.
       const trcka = rec.id === TRCKA && !ri && (i === 11 || i === 13);
       const eave = trcka ? info.base + ARCADE_H : level?.top ?? crown?.walls.get(i) ?? own ?? defaultEave;
+      if (!ri && rec.whole && splitWingEdge(rec.id, ax, az, bx, bz)) {
+        // Nízká plochá střecha dosedá k plné zdi. Pod ní obě hmoty sdílejí vnitřek.
+        if (lower && eave > lower.top) {
+          wallQuad(gb, [ax, lower.top, az], [bx, lower.top, bz], [bx, eave, bz], [ax, eave, az], nx, 0, nz, PLAIN);
+        }
+        u += len;
+        continue;
+      }
       if (!ri && lower && reverseEdge(lower.rec.p, ax, az, bx, bz)) {
         // Na společné hraně začínají patra až nad nižší střechou, bez druhého přízemí.
         // Pod hřebenem šikmé střechy musí zůstat plná zeď až k jejímu okapu.
@@ -3078,6 +3087,11 @@ export function packWalkableRoofFaces(list: PlacedBuilding[], skip?: (info: Plac
 
 function hip(gb: Builder, rec: BuildingRec, st: ReturnType<typeof buildingStyle>, eave: number, roofH: number,
   mark: number, details: boolean, walkable = false, winged = true) {
+  const measured = splitRidge(rec);
+  if (measured) {
+    addSplitRidge(gb, measured, eave, eave + roofH, mark, walkable);
+    return true;
+  }
   const { area, roofShape } = st;
   const allOrig: ArrayLike<number>[] = [rec.p, ...(rec.holes ?? [])];
   // členitý obrys (U Zlatého jednorožce: 35 bodů a dvůr): posunutý obrys se protne, střecha se proto staví po křídlech;
@@ -3517,16 +3531,17 @@ function lodShape(b: LodBuilding, base: number, pitched: boolean, seams: LodSeam
   // Na obnovený členitý obrys nepatří hřeben zástupného obdélníku.
   const restoredBox = courts !== undefined || (b.id === KOLOWRAT_WING || b.id === HERZOG_NEIGHBOUR || b.id === TRZISTE_WING ||
     b.id === VACLAVSKE_NEIGHBOUR) && seams?.has(b.id);
-  const ridge = !restoredBox && !isOpenCanopy(b) && pitched && b.p.length === 8 && b.h > 6 && st.area >= 200 && (st.roofShape === 'hipped' || st.roofShape === 'gabled') && b.rise !== 0
+  const measured = pitched ? splitRidge(b) : undefined;
+  const ridge = !measured && !restoredBox && !isOpenCanopy(b) && pitched && b.p.length === 8 && b.h > 6 && st.area >= 200 && (st.roofShape === 'hipped' || st.roofShape === 'gabled') && b.rise !== 0
     ? blockRidge(b.p, st.roofShape === 'hipped' ? roofInset(b.p, st.area) : 0, ccw) : null;
   const seam = customLodPlan(b.id) ?? (ridge ? undefined : seams?.get(b.id)), p = seam ?? b.p;
   const cornerRoof = surveyedCornerRoof(modernFacadeProfile(b.id)?.code, p, true);
-  const complex = pitched && !ridge && !cornerRoof && !courts && lodWinged(b, st);
+  const complex = pitched && !measured && !ridge && !cornerRoof && !courts && lodWinged(b, st);
   const roof = complex && wings ? wingRoof([p], WING_DEPTH, keepRoofEaves(b.id)) : null;
-  const pitch = ridge || cornerRoof || complex ? st.hallRise || pitchedRoofH(b, st.area) : 0;
+  const pitch = measured || ridge || cornerRoof || complex ? st.hallRise || pitchedRoofH(b, st.area) : 0;
   const rise = b.id === KORUNA ? b.h - KORUNA_EAVE : b.id === TRCKA ? b.h - TRCKA_EAVE : b.id === TYN_SCHOOL ? b.h - SCHOOL_EAVE
     : b.id === KOUNICKY && b.h > 12 ? 4.4 : complex && !roof ? pitch / 2 : pitch;
-  return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, rise, eave: base + b.h - rise };
+  return { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave: base + b.h - rise };
 }
 
 /** domy vynechané a stěny rozdělené ve vzdálené úrovni; vychází z týchž pravidel jako blízká, aby se průčelí při přiblížení nevyměnilo */
@@ -3609,21 +3624,25 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
     }
     const top = base + b.h;
     const y0 = canopy ? top - canopySlab(coarse) : base - 3, blind = Number(canopy);
-    const { st, ccw, courts, ridge, seam, p, cornerRoof, roof, rise, eave } = shape(b, base), n = p.length / 2;
+    const { st, ccw, courts, ridge, seam, p, cornerRoof, roof, measured, rise, eave } = shape(b, base), n = p.length / 2;
+    const peer = hasSplitWings(b.id) && b.fixedTop ? around.find(other => other !== item && other.b.id === b.id && other.b.fixedTop) : undefined;
+    const peerTop = peer ? peer.base + peer.b.h : undefined;
     gb.setColor(b.id === KORUNA ? korunaStone : b.id === TRCKA ? trckaPlaster : b.id === TYN_SCHOOL ? schoolPlaster : canopy ? canopyColor(b) : tmpC.set(st.facade).multiplyScalar(0.92));
     for (let j = 0; j <= (courts?.length ?? 0); j++) {
       const ring = j ? courts![j - 1] : p;
       const outward = j ? ringArea(ring) < 0 : seam ? ringArea(p) > 0 : ccw;
       const count = ring.length / 2;
       for (let i = 0; i < count; i++) {
-        const solid = !j && (squareEdge(b.id, i) || (b.id === TYN_SCHOOL && i < 2) || (b.id === TRCKA && (i === 11 || i === 13))) ? 1 : blind;
         const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[((i + 1) % count) * 2], bz = ring[((i + 1) % count) * 2 + 1];
         const len = Math.hypot(bx - ax, bz - az);
         if (len < 0.05) continue;
+        const joined = !j && peerTop !== undefined && splitWingEdge(b.id, ax, az, bx, bz);
+        if (joined && peerTop >= eave) continue;
+        const solid = joined || !j && (squareEdge(b.id, i) || (b.id === TYN_SCHOOL && i < 2) || (b.id === TRCKA && (i === 11 || i === 13))) ? 1 : blind;
         let nx = (bz - az) / len, nz = -(bx - ax) / len;
         if (!outward) { nx = -nx; nz = -nz; }
-        const cut = j ? undefined : cuts?.get(cutKey(0, i));
-        for (const { s0, s1, from } of cut ? splitWall(len, cut, eave) : [{ s0: 0, s1: len, from: undefined }]) {
+        const cut = j || joined ? undefined : cuts?.get(cutKey(0, i));
+        for (const { s0, s1, from } of cut ? splitWall(len, cut, eave) : [{ s0: 0, s1: len, from: joined ? peerTop : undefined }]) {
           const x0 = s0 ? ax + (bx - ax) * s0 / len : ax, z0 = s0 ? az + (bz - az) * s0 / len : az, x1 = s1 < len ? ax + (bx - ax) * s1 / len : bx, z1 = s1 < len ? az + (bz - az) * s1 / len : bz;
           const a = gb.vert(x0, from ?? y0, z0, nx, 0, nz, tx, tz, solid);
           const bb = gb.vert(x1, from ?? y0, z1, nx, 0, nz, tx, tz, solid);
@@ -3657,6 +3676,13 @@ export function buildLodGeometry(list: { b: LodBuilding; base: number; tx: numbe
     }
     if (ridge) {
       addBlockRidge(gb, p, ridge, eave, top, tmpC.set(st.facade).multiplyScalar(0.92), tmpR.set(st.roof), st.roofShape === 'gabled', [tx, tz]);
+      continue;
+    }
+    if (measured) {
+      const startRoof = gb.v;
+      gb.setColor(tmpR.set(st.roof));
+      addSplitRidge(gb, measured, eave, top, 0, false, [tx, tz]);
+      gb.roofSnow(startRoof, eave);
       continue;
     }
     // plochá střecha v barvě krytiny (z dálky čitelné červené střechy Starého Města)
@@ -3932,6 +3958,26 @@ function addWings(gb: Builder, wings: WingRoof, eave: number, rise: number, mark
 /** trojúhelník s kladnou plochou v rovině x, z */
 function upward([a, b, c]: number[], p: Vector2[]): number[] {
   return (p[b].x - p[a].x) * (p[c].y - p[a].y) - (p[b].y - p[a].y) * (p[c].x - p[a].x) < 0 ? [a, c, b] : [a, b, c];
+}
+
+function addSplitRidge(gb: Builder, panels: NonNullable<ReturnType<typeof splitRidge>>, eave: number, top: number, mark: number,
+  walkable: boolean, tile?: [number, number]): void {
+  for (const { p, first } of panels) {
+    const contour = toV2(p);
+    for (const tri of triangulateBuildingShape(contour, [])) {
+      const [a, b, c] = upward(tri, contour).reverse().map(i => {
+        const { x, y: z } = contour[i];
+        return [x, i === first || i === first + 1 ? top : eave, z];
+      });
+      const [nx, ny, nz] = cross3(b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      if (ny <= 1e-6) continue;
+      const slope = Math.hypot(nx, nz) || 1;
+      const [i, j, k] = [a, b, c].map(([x, y, z]) => gb.vert(x, y, z, nx, ny, nz,
+        tile?.[0] ?? ((x - a[0]) * nz - (z - a[2]) * nx) / slope, tile?.[1] ?? (-1 - (y - eave) / slope), mark));
+      gb.tri(i, j, k);
+      if (walkable) gb.supportTriangle(i, j, k);
+    }
+  }
 }
 
 function slopeRing(gb: Builder, outer: ArrayLike<number>, inner: number[], y0: number, y1: number, isOuter: boolean, mark: number, walkable = false): void {

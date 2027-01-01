@@ -94,6 +94,7 @@ export const cs = {
   'transit.kind.train': 'Vlak',
 
   // ---- zastávky a jízda ----
+  'transit.boardUjezd': '{label} · jede na Újezd',
   'transit.board': 'Nastoupit na {what} → {headsign}',
   'transit.ferryTimetable': 'Přívoz {line}: jízdní řád',
   'transit.trainBoard': 'Odjezdy vlaků: {station}',
@@ -403,6 +404,7 @@ export const en: Mirror<typeof cs> = {
   'transit.kind.ferry': 'Ferry',
   'transit.kind.train': 'Train',
 
+  'transit.boardUjezd': '{label} · goes to Újezd',
   'transit.board': 'Board {what} → {headsign}',
   'transit.ferryTimetable': 'Ferry {line}: timetable',
   'transit.trainBoard': 'Train departures: {station}',

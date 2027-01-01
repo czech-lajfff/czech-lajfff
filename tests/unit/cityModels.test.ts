@@ -12,7 +12,7 @@ const bbox = (g: THREE.BufferGeometry) => { g.computeBoundingBox(); return g.bou
 
 describe('drobné objekty (PhysicsProps)', () => {
   /** stropy na model: objekty se kreslí do 160 m, v pohledu jich bývá desítky */
-  const CAP: Record<PropKind, number> = { ball: 80, parcel: 24, cart: 320, bin: 80, cone: 60, bench: 150, crate: 40, stall: 950 };
+  const CAP: Record<PropKind, number> = { ball: 80, parcel: 24, cart: 320, bin: 88, cone: 60, bench: 150, crate: 40, stall: 950 };
   for (const k of PROP_KINDS) {
     it(`${k}: ≤ ${CAP[k]} trojúhelníků, stojí na zemi a vejde se do kolizního tvaru`, () => {
       const g = propGeometry(k);

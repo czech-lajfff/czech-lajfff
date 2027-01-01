@@ -11,6 +11,47 @@ export const walker = (collision: Collision) => new Player({
   isDown: () => false, pressed: () => false, takeEdges: () => [],
 } as unknown as Input, collision);
 
+/** Ověřený start na mostovce: OSM ID, směr, poloha x, z skutečného začátku (u směru 1 lo, u -1 hi) a výška desky. */
+export type DeckStart = readonly [id: number, dir: number, x: number, z: number, deck: number];
+
+// Sousední úsek na mostovku ve výšce do 0,5 m opravdu dojde, streetAt ale sondu postaví pod desku.
+// Patří sem jen ověřené směry, obecné pravidlo podle deckAt schovává skutečné vady.
+const DECK_STARTS: readonly DeckStart[] = [
+  [23048004, -1, 3204.00, -2218.50, 0.00], [30029796, -1, -2902.80, 20.00, 94.57], [30170364, 1, -2906.90, 27.70, 95.05],
+  [31573056, -1, -661.50, 2317.60, 12.18], [31729918, 1, -664.90, 2306.60, 12.18], [48056112, 1, -1080.00, 5773.80, 4.11],
+  [93480380, 1, -555.70, 146.10, 4.15], [250682926, -1, -806.00, 694.00, 11.30], [475364597, 1, -328.80, -723.20, 11.37],
+  [531085533, 1, 480.10, -2792.30, -3.95], [531085534, 1, 246.20, -2840.50, -9.00], [651658580, -1, 1103.40, -1108.60, 3.03],
+  [700422945, 1, 4063.90, 2890.70, 40.77], [779716467, -1, 4066.40, 2881.70, 40.51], [867873144, -1, -2866.30, -9.50, 90.07],
+  [867873152, 1, -2904.10, -0.60, 91.95], [892248523, 1, 2871.60, -2532.30, -3.57], [892248525, 1, 2945.60, -2506.10, -3.61],
+  [1017866134, 1, 1124.40, -1101.50, 7.42], [1132218648, -1, -1330.70, -2704.80, 0.71], [1263761079, 1, -946.80, 687.10, 7.24],
+  [1287416019, -1, -710.50, -192.00, 0.59], [1393111531, -1, -543.00, 861.10, 5.38],
+  [1316746772, -1, -4054.60, 198.60, 124.25], [1316746772, 1, -4022.80, 250.60, 124.25], [1353634449, 1, -604.30, 673.80, 6.03],
+  [31729914, 1, -452.30, 2263.80, 12.18], [31729915, -1, -454.80, 2250.00, 12.18],
+];
+// Horní chodníky Jiráskova mostu: streetAt je postaví pod mostovku, jeden směr i do vody.
+const JIRASKUV_WALKS = new Set([133330978, 555781237, 1133112135, 1414327920]);
+
+/** Poloha a výška sedí na půl metru: po posunu dat výjimka neplatí. */
+const atStart = ([, , sx, sz]: DeckStart, x: number, z: number) => Math.hypot(x - sx, z - sz) <= 0.5;
+const onDeck = ([, , , , deck]: DeckStart, y: number | null | undefined) => y != null && Math.abs(y - deck) <= 0.5;
+
+/** Jediné místo, které pozná ověřený začátek: ID, směr a skutečná poloha. Platí pro --compare, --falls i kontrolu na vstupu. */
+function verifiedStart(id: number, dir: number, x: number, z: number, starts: readonly DeckStart[] = DECK_STARTS) {
+  return starts.find((s) => s[0] === id && s[1] === dir && atStart(s, x, z));
+}
+
+/** Výjimky, které nesedí na žádnou aktuální trasu: jinak by tiše přestaly platit a opravený směr seznam známých vad nehlídá. */
+export function deckStartProblems(paths: readonly Pick<WalkPath, 'id' | 'line' | 'lo' | 'hi'>[], deckAt: (x: number, z: number) => number | null | undefined,
+  starts: readonly DeckStart[] = DECK_STARTS) {
+  return starts.flatMap((start) => {
+    const [id, dir] = start;
+    const found = paths.filter((p) => p.id === id).map((p) => p.line.sample(dir === 1 ? p.lo : p.hi))
+      .filter(([x, z]) => verifiedStart(id, dir, x, z, [start]));
+    if (!found.length) return [`${id}:${dir}: žádná trasa nezačíná na ${start[2]}, ${start[3]}`];
+    return found.some(([x, z]) => onDeck(start, deckAt(x, z))) ? [] : [`${id}:${dir}: na začátku není mostovka ve výšce ${start[4]}`];
+  });
+}
+
 /** Po uváznutí pokračujeme o 80 cm dál, aby nezmizely další závady téhož úseku. */
 export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir: number, report?: (fall: { x: number; z: number; y: number; landingX: number; landingZ: number; drop: number }, walked: number) => void) {
   const events: WalkEvent[] = [];
@@ -19,6 +60,14 @@ export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir
   let edge: { x: number; z: number; y: number } | undefined;
   // kde sonda postavu postavila; pád hned tam neříká, že se tam dá dojít
   let start = { x: 0, z: 0 };
+  /** Deska pod ověřeným začátkem. Po uváznutí uprostřed úseku platí běžné pravidlo. */
+  function verifiedDeck(x: number, z: number) {
+    const listed = best === (dir === 1 ? lo : hi) ? verifiedStart(id, dir, x, z) : undefined;
+    if (!listed) return undefined;
+    const deck = player.collision.bridges.deckAt(x, z);
+    if (!onDeck(listed, deck)) throw Error(`Start na mostovce ${id}:${dir}: deckAt nevrátil desku ve výšce ${listed[4]}`);
+    return deck!;
+  }
   function spawn() {
     edge = undefined;
     const [x, z, h] = line.sample(best);
@@ -27,8 +76,9 @@ export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir
       // Na Karlově, Čechově a mostě Legií vede streetAt na spodní náplavku.
       // Pro horní chodníky použijeme stejné vazby jako kresba silnic.
       // Spojka 1249854717 vede na horní tramvajové nástupiště 141493877.
-      const upper = id === 132415117 || id === 1249854717 || id === 250682927 || id === 250682929 || cechApproaches.has(id) || player.collision.bridges?.cech?.ids.has(id);
-      const hint = upper ? player.collision.bridges.deckAt(x, z) : undefined;
+      // Horní chodníky Jiráskova mostu: streetAt je postaví pod mostovku, jeden směr i do vody.
+      const upper = id === 132415117 || id === 1249854717 || id === 250682927 || id === 250682929 || JIRASKUV_WALKS.has(id) || cechApproaches.has(id) || player.collision.bridges?.cech?.ids.has(id);
+      const hint = upper ? player.collision.bridges.deckAt(x, z) : verifiedDeck(x, z);
       player.spawn(x, z, h + (dir < 0 ? Math.PI : 0), hint ?? player.collision.streetAt(x, z).y);
       return;
     }
@@ -37,7 +87,11 @@ export function walk(player: Player, { id, line, bridge, lo, hi }: WalkPath, dir
     const underRail = id === 143766529 && Math.hypot(x - 4125.4, z - 3489.5) < 0.1;
     // Spodní nástup krytých schodů leží pod lávkou 303049012. Opačný směr začíná nahoře.
     const lowerLanding = id === 303049011 && dir === 1 && best === 0;
-    player.spawn(x, z, h + (dir < 0 ? Math.PI : 0), bridge && !underRail && !lowerLanding ? Infinity : player.collision.streetAt(x, z).y);
+    // Pěšiny 1424238483 a 1424238487 končí na předmostí Palackého mostu a v opačném směru tam začínají. Ulice pod
+    // koncem mostovky je o 5 m níž, sonda by stála před čelem zdiva opěry; skutečný chodec přichází po mostovce.
+    const palackeho = dir === -1 && best === hi && (id === 1424238483 || id === 1424238487)
+      ? player.collision.bridges.deckAt(x, z) : undefined;
+    player.spawn(x, z, h + (dir < 0 ? Math.PI : 0), palackeho ?? verifiedDeck(x, z) ?? (bridge && !underRail && !lowerLanding ? Infinity : player.collision.streetAt(x, z).y));
   }
   spawn();
   for (; steps < 200 + (hi - lo) * 50 && ((to - best) * dir >= 0.1 || edge);) {

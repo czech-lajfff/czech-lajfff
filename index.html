@@ -10,6 +10,49 @@
         var started = false;
         var reloadTimer;
         var reloadKey = 'prague-life-entry-reload';
+        // WebKit si neúspěšně přednačtený modul pamatuje i přes obnovení stránky (#1797); nový fetch ho z paměti vyřadí.
+        var transition;
+        var beforeReload;
+        function reload(prepare) {
+          if (!beforeReload && typeof prepare === 'function') beforeReload = prepare;
+          if (transition) return transition;
+          clearTimeout(reloadTimer);
+          reloadTimer = undefined;
+          transition = Promise.resolve().then(function () {
+            var links = typeof fetch === 'function' && document.querySelectorAll('link[rel="modulepreload"]');
+            if (!links || !links.length) return;
+            var deadline;
+            var ready = Promise.all(Array.prototype.map.call(links, function (link) {
+              return fetch(link.href).then(function (r) { return r.arrayBuffer(); }).catch(function () {});
+            }));
+            return Promise.race([ready, new Promise(function (resolve) {
+              deadline = setTimeout(resolve, 10000);
+            })]).then(function () { clearTimeout(deadline); });
+          }).then(function () {
+            if (beforeReload && !beforeReload()) return false;
+            return new Promise(function (resolve) {
+              function finish(navigating) {
+                clearTimeout(watchdog);
+                window.removeEventListener('pagehide', hidden);
+                resolve(navigating);
+              }
+              function hidden() { finish(true); }
+              // Prohlížeč může obnovu zahodit bez výjimky. Po dobu čekání se další pokusy připojí k tomuto.
+              var watchdog = setTimeout(function () { finish(false); }, 20000);
+              window.addEventListener('pagehide', hidden);
+              try { location.reload(); } catch (e) { finish(false); }
+            });
+          }).catch(function () { return false; }).then(function (navigating) {
+            beforeReload = undefined;
+            if (!navigating) {
+              transition = undefined;
+              if (failed) show();
+            }
+            return navigating;
+          });
+          return transition;
+        }
+        window.simulationReload = reload;
         document.addEventListener('simulation-entry-started', function () {
           started = true;
           clearTimeout(reloadTimer);
@@ -65,7 +108,7 @@
           if (start) start.classList.add('hidden');
           retry.disabled = false;
           retry.classList.remove('hidden');
-          retry.onclick = function () { clearTimeout(reloadTimer); location.reload(); };
+          retry.onclick = function () { reload(); };
           if (document.activeElement === document.body) retry.focus();
           return true;
         }
@@ -79,7 +122,7 @@
           try {
             if (!sessionStorage.getItem(reloadKey)) {
               sessionStorage.setItem(reloadKey, '1');
-              reloadTimer = setTimeout(function () { location.reload(); }, 3000);
+              reloadTimer = setTimeout(reload, 3000);
             }
           } catch (e) { /* bez pojistky nabídni jen ruční obnovení */ }
           if (!show() && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
@@ -218,6 +261,7 @@
         <button id="start-btn" class="hidden">Spustit</button><button id="retry-btn" class="hidden" data-i18n="ui.load.retry">Zkusit znovu</button><button id="settings-btn" class="hidden" data-i18n="ui.settings">Nastavení</button><button id="look-btn" class="hidden" data-i18n="ui.look">Vzhled postavy</button>
         <p id="weather-note" hidden></p>
         <div id="lang-switch" role="group" aria-label="Jazyk / Language"><button data-lang="cs" lang="cs">Čeština</button><button data-lang="en" lang="en">English</button></div>
+        <div class="loading-sources"><span data-i18n-html="ui.creditsShort">Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL)&nbsp;· Neoficiální&nbsp;projekt&nbsp;·</span> <details><summary data-i18n-html="ui.creditsAll">Všechny zdroje a licence</summary></details></div>
         <p class="credits"><span data-i18n-html="ui.credits">Mapová data © přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL) · GTFS a rozpis přívozů © <a href="https://pid.cz/o-systemu/opendata/" target="_blank" rel="noopener">ROPID / PID</a> (CC BY 4.0, upraveno) · Terén (DMR 5G) a zahrady (RÚIAN, 2026) © ČÚZK (CC BY 4.0, upraveno), okolí Copernicus DEM © DLR / Airbus · Krajinný pokryv © ESA WorldCover 2021 (CC BY 4.0) · Počasí © <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Výšky budov: <a href="https://www.arcgis.com/home/item.html?id=b5db29c4f156475086de2d25e430d290" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · 3D střechy a vybrané mosty v Praze: <a href="https://geoportalpraha.cz/data-a-sluzby/clanky-a-projekty/3D-model/3d-model-budovy-mosty" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Stromy v zahradách: <a href="https://www.arcgis.com/home/item.html?id=a6120ef1652e4df2b1202c1a8ad4e0c7" target="_blank" rel="noopener">datový podklad © IPR Praha</a> (CC BY 4.0, upraveno) · Poloha a přístup ke Skateparku Vltavská: <a href="https://prague.eu/cs/objevujte/skatepark-pod-hlavkovym-mostem/" target="_blank" rel="noopener">Prague City Tourism</a> · Historické průtoky Vltavy © <a href="./data/LICENSE-DATA.md" target="_blank" rel="noopener">ČHMÚ</a> (CC BY 4.0) · Zakázané prostory pro drony: Úřad pro civilní letectví (zjednodušeno)<br>Czech LajFFF není oficiálním projektem hlavního města Prahy, Dopravního podniku hl. m. Prahy, Pražské integrované dopravy, organizátora ROPID, státu ani jiné instituce, která se v simulaci objevuje. Tyto instituce projekt neschválily ani nepodporují. Jejich názvy slouží jen k označení skutečných míst a služeb. Názvy a značky patří svým vlastníkům.</span> · <span data-i18n-html="ui.outdoorFitnessCredits">Venkovní posilovny: polohy © přispěvatelé OpenStreetMap (ODbL); vybavení podle přehledů <a href="https://www.praha7.cz/volny-cas-prehled/sport/sportoviste/" target="_blank" rel="noopener">Prahy 7</a>, <a href="https://www.praha2.cz/riegrovy-sady/ms-101627" target="_blank" rel="noopener">Prahy 2</a> a <a href="https://sportengo.cz/sportoviste/workout-u-prazacky" target="_blank" rel="noopener">Sportengo</a>. Přibližná poloha u hřiště U Draka: <a href="https://encyklopedie.praha2.cz/park/4003-hriste-u-draka-riegrovy-sady" target="_blank" rel="noopener">Encyklopedie Prahy 2</a>.</span></p>
       </div>
     </div>

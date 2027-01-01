@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeBase, decodeTerrain, decodeTile } from '../../src/data/worldCodec.mjs';
 import { Bridges, RAMP_SLOPE } from '../../src/world/Bridges';
 import { Collision } from '../../src/world/Collision';
+import { QUAY_STEPS } from '../../src/data/quaySteps';
 import { prepareJiraskuv } from '../../src/world/jiraskuvBridge';
 import { RiverMask } from '../../src/world/river';
 import { Terrain } from '../../src/world/Terrain';
@@ -29,7 +30,9 @@ function route(ids: number[]) {
     if (id < 0) path.reverse();
     for (let i = 1; i < path.length; i++) {
       const [x, z] = path[i - 1], [bx, bz] = path[i];
-      const n = Math.ceil(Math.hypot(bx - x, bz - z) / 0.5);
+      // Na schodech vzorkujeme po menších krocích, aby sonda měřila jednotlivé stupně.
+      const interval = QUAY_STEPS.has(Math.abs(id)) ? 0.2 : 0.5;
+      const n = Math.ceil(Math.hypot(bx - x, bz - z) / interval);
       for (let j = 0; j <= n; j++) {
         const px = x + (bx - x) * j / n, pz = z + (bz - z) * j / n;
         if (px >= -715 && pz >= 1262 && pz <= 1350) points.push([px, pz]);
@@ -103,6 +106,15 @@ describe('Jiráskův most · pravobřežní předmostí', () => {
         expect(Math.abs(dy)).toBeLessThanOrEqual(RAMP_SLOPE * Math.hypot(x - bx, z - bz) + 1e-6);
       }
     }
+  });
+
+  it('na vnitřní straně horní podesty kryje kolizi viditelné madlo', () => {
+    const z = 1269.59, edgeX = -531.778;
+    const floor = collision.feetAt(edgeX - .08, z);
+    expect(collision.resolve(edgeX - .08, z, .35, floor, 1.8).hit).toBe(true);
+    expect(collision.resolve(edgeX - .45, z, .35, floor, 1.8).hit).toBe(false);
+    const across = new Raycaster(new Vector3(edgeX - .4, floor + .97, z), new Vector3(1, 0, 0), 0, .8);
+    expect(across.intersectObject(bridges.group, true)[0]?.point.x).toBeCloseTo(edgeX, 0);
   });
 
   it('použije kóty DTM nad řekou a shodný povrch obrazu a kolize i v místě rozvětvení', () => {

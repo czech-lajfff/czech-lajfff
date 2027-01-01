@@ -76,8 +76,22 @@ export class Maps {
     if (matches(station) || station.entrances.some(matches)) this.personalPoint = null;
   }
   private tripPoint: Waypoint | null = null;
+  private tripTargetNear = false;
+  isTripTarget(point: Waypoint): boolean { return point === this.tripPoint; }
+
+  /** Na místě stačí karta s úkolem. Rezerva brání blikání při pohybu kolem hranice. */
+  hideTripTarget(point: Waypoint): boolean {
+    if (!this.isTripTarget(point)) return false;
+    const { mode, pos } = this.ctx.player;
+    const dist = Math.hypot(point.x - pos.x, point.z - pos.z);
+    this.tripTargetNear = dist <= (this.tripTargetNear ? 14 : 10);
+    return mode === 'transit' || this.tripTargetNear;
+  }
   /** Výlet zůstává osobním cílem: dojezd i porovnání identity fungují jako dřív. */
-  setTripWaypoint(w: Waypoint | null): void { this.tripPoint = this.waypoint = w; }
+  setTripWaypoint(w: Waypoint | null): void {
+    this.tripTargetNear = false;
+    this.tripPoint = this.waypoint = w;
+  }
   private isMissionTarget(w: Waypoint): boolean {
     return w === this.missionPoint || w === this.tripPoint || (!!w.keep && !w.walk) || !!w.ownMission;
   }

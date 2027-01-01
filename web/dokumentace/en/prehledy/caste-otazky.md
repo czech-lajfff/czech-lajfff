@@ -38,7 +38,7 @@ Because it is in Prague. Time and weather follow real life. You can set a differ
 
 ### Why is the metro not running, or a museum closed?
 
-Real timetables and opening hours apply. At night, take a [night tram](../postupy/mhd.md#at-night).
+Public transport is based on saved timetables, and sights follow their published opening hours. At night, take a [night tram](../postupy/mhd.md#at-night).
 
 ### I found something that does not match real life. What should I do?
 

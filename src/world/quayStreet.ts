@@ -125,5 +125,22 @@ export const masarykBridgeWall = ({ x, z }: Pick<Vertex, 'x' | 'z'>) =>
 export function placeQuayRecycling(furn: Float32Array): void {
   for (let i = 0; i < furn.length; i += 4) {
     if (Math.hypot(furn[i] + 525.4, furn[i + 1] - 1235.8) < 0.1) furn[i] = -523.9;
+    if (Math.hypot(furn[i] + 516.7, furn[i + 1] - 1190.7) < 0.1) furn[i] = -514.8;
+  }
+}
+
+/**
+ * Chodník (way 555781236) u Mánesova mostu přetíná v datech zalomené zábradlí koruny, chodci jím procházeli.
+ * Dva body navíc ho drží na uliční straně. Upravuje jen načtená data.
+ */
+export function placeQuayPath(roads: { id?: number; p: ArrayLike<number> }[]): void {
+  const road = roads.find((r) => r.id === 555781236);
+  if (!road) return;
+  const p = Array.from(road.p);
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    if (Math.hypot(p[i] + 507.7, p[i + 1] - 1156.7) > 0.2 || Math.hypot(p[i + 2] + 505.8, p[i + 3] - 1142.6) > 0.2) continue;
+    p.splice(i + 2, 0, -506.0, 1151.2, -505.7, 1148);
+    road.p = Float32Array.from(p);
+    return;
   }
 }

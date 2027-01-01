@@ -2,7 +2,7 @@
 // by jinak byla vidět zem o metry níž. Čistá logika v mřížce 1 m, bez three.js.
 
 type Height = (x: number, z: number) => number;
-export interface FillWay { p: ArrayLike<number>; /** poloviční šířka i s chodníkem (m) */ hw: number; /** výška ulice; undefined = leží na zemi */ h?: Height }
+export interface FillWay { p: ArrayLike<number>; /** poloviční šířka i s chodníkem (m) */ hw: number; /** výška ulice; undefined = leží na zemi */ h?: Height; /** vede pod mostovkou: výplni cizí skupiny v cestě nestojí */ below?: boolean }
 export interface StreetFill {
   /** plochy [x0, z0, x1, z1] s výškou `h` */ rects: { x0: number; z0: number; x1: number; z1: number; h: Height }[];
   /** volné okraje výplně [ax, az, bx, bz]: tam patří zídka, plocha je vpravo */ edges: { ax: number; az: number; bx: number; bz: number; h: Height }[];
@@ -49,7 +49,7 @@ export function streetFill(ways: readonly FillWay[], rect: Rect, ground: Height)
     return on;
   };
   for (const h of new Set(ways.flatMap((w) => w.h ? [w.h] : []))) {
-    const own = mark(ways.filter((w) => w.h === h), UNDER), other = mark(ways.filter((w) => w.h !== h), 0), reach = GAP / 2 * 3;
+    const own = mark(ways.filter((w) => w.h === h), UNDER), other = mark(ways.filter((w) => w.h !== h && !w.below), 0), reach = GAP / 2 * 3;
     // uzavření: co je od pásů do poloviny mezery a zároveň dál než ta polovina od volného prostoru
     const spread = distances(own, n), closed = distances(spread.map((d) => d > reach ? 1 : 0) as unknown as Uint8Array, n);
     const fill = new Uint8Array(n * n), covered = (i: number) => own[i] || fill[i];
