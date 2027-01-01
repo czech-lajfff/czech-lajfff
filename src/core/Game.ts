@@ -235,6 +235,7 @@ import { FrameWindow, formatTelemetry, type TelemetrySnapshot } from './Telemetr
 import { useVisibleMatrixUpdate } from './matrixUpdate';
 import { CROWD_LIVE } from '../people/crowdLayout';
 import { buildingBlockScale, buildingDetailRange, viewFraction, lodScale } from '../world/viewLod';
+import { travelSightsAt } from '../world/travelSights';
 import { VehicleBeams, BEAM_DIST, beamOf } from '../vehicles/beams';
 import { ultraCars } from '../vehicles/carUltra';
 import { SHELL_LAMPS } from '../vehicles/ultra/carLamps';
@@ -940,8 +941,8 @@ export class Game implements GameCtx {
     world.onTileLoaded.push(() => this.landmarks.placePending(world, !this.started));
     // místo v cíli přesunu nebo mise se smí vybírat až s kolizemi památek
     world.prepareSite = (x, z) => this.landmarks.placeNear(x, z);
-    // u cíle přesunu se počká jen na blízké památky, ty vzdálenější se dostaví za hry
-    world.waitingSites = (x, z) => this.landmarks.waitingNear(x, z, SITE_WAIT_RANGE);
+    // u cíle přesunu se počká na blízké památky a na vzdálenější jen ty, které jsou odtud dobře vidět
+    world.waitingSites = (x, z) => this.landmarks.waitingNear(x, z, SITE_WAIT_RANGE, travelSightsAt(x, z, this.metro?.originsAt(x, z)));
     world.onTileLoaded.push((t) => this.water.trimShore(t.rect, [...t.data.roads, ...t.data.rails.map((r) => ({ p: r.p, w: 3 }))], t.data.buildings));
     // život města (lampy, počasí, ambientní zvuk, chodci) po dlaždicích světa; voda jako zvláštní „dlaždice“
     // postavy (C1b): chodci (C2a) a další lidé ve venkovní scéně
@@ -3388,6 +3389,8 @@ export class Game implements GameCtx {
     this.waterSports.update(dt);
     // z první osoby (a přitisknutá ke zdi) je kamera uvnitř hlavy: hlavu postavy skrýt; krátký záběr ji ukazuje zvenku celou
     this.director?.camera();
+    // až po umístění kamery, jinak by výška úvodního panoramatu načetla okolí
+    if (!inInterior && !inMetro) this.airport.requestRegion();
     this.player.avatar.firstPerson = (this.rig.fromEyes || (this.rig.inHead && !this.god.camera && !this.director)) && !this.drone?.active && !this.bird;
     this.player.avatar.firstPersonArms = this.vehicles.ownHands || this.tramDriver.ownHands;
     this.snack.place();

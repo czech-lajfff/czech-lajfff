@@ -54,6 +54,25 @@ describe('mobiliář Ultra', () => {
       if (hits[1]) expect(hits[1].distance - hits[0].distance, at).toBeGreaterThan(0.002);
     }
   });
+  it('STOP má v Ultra nápis, zákaz vjezdu vodorovný pruh', () => {
+    // buňky písmen v mřížce 3 × 5 shora dolů; ověřuje se, co je na líci vidět zepředu
+    const letters = ['### #.. ### ..# ###', '### .#. .#. .#. .#.', '### #.# #.# #.# ###', '### #.# ### #.. #..'].map(l => l.split(' '));
+    const seen = (kind: 'stop' | 'noEntry') => {
+      const g = ultraSign(kind), color = g.getAttribute('color'), mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial()), ray = new THREE.Raycaster();
+      return (x: number, y: number) => {
+        ray.set(new THREE.Vector3(x, 2.45 + y, 1), new THREE.Vector3(0, 0, -1));
+        return hue(new THREE.Color().fromBufferAttribute(color, ray.intersectObject(mesh)[0].face!.a));
+      };
+    };
+    const stop = seen('stop'), noEntry = seen('noEntry');
+    letters.forEach((rows, i) => rows.forEach((row, r) => [...row].forEach((cell, c) => {
+      const x = (c + 0.5 - 1.5 + (i - 1.5) * 3.8) * 0.03, y = (4 - r + 0.5 - 2.5) * 0.03;
+      expect(stop(x, y), `písmeno ${i} řádek ${r} sloupec ${c}`).toBe(cell === '#' ? 'white' : 'red');
+    })));
+    expect(stop(0, 0), 'mezera mezi T a O').toBe('red');
+    for (const x of [-0.19, -0.1, 0, 0.1, 0.19]) expect(noEntry(x, 0), `pruh ${x}`).toBe('white');
+    expect(noEntry(0, 0.08)).toBe('red');
+  });
   it('zářivky přístřešku svítí pod jeho střechou i po otočení', () => {
     for (const h of [0, 0.7, Math.PI / 2, 3]) {
       const lights = shelterLights(100, -40, h);

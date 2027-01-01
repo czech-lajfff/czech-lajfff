@@ -33,12 +33,13 @@ import { busTunnels, tunnelVeil } from './busTunnels';
 import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
 import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
 import { trainTrack } from './railPaths';
+import { bareBridgeTracks, type RailChord } from './bridgeTracks';
 import { VytonBridge, vytonZone, type Zone } from './vytonTrains';
 import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/railYards';
 import { RAIL_OFFSET_DEFAULT } from './railOffset.mjs';
 import { stefanikApproaches } from '../world/stefanikApproaches';
 import { TramOverhead } from './tramOverhead';
-import { TROLLEY, boomRanges, boomsUp } from './trolleyWires';
+import { TROLLEY, boomRanges, boomsUp, armHeight, wireLift, wireStations } from './trolleyWires';
 import { seatSections, TRAM_SEATS, type SeatPlan } from './tramSeat';
 import { carrySign, endMatrix, JOINT, RIDE_JOINT, seatOf, splitBody, TramSeat } from './tramSections';
 import { ARTIC_FRONT_MID, ARTIC_JOINT, ARTIC_REAR_MID, ROAD_SEAT_FADE, ROAD_SEAT_REACH, fadeRoadSeat, roadSeat, roadUsesSections, seatRoad, type RoadSeat } from './roadSeat';
@@ -457,6 +458,14 @@ export class Transit {
     }
     // mosty v kolejišti nádraží: také koleje, po kterých v datech PID nic nejezdí
     for (const r of ctx.world.base.bridgeRails) if (r.t === 'rail' && r.bridge && !r.tunnel && inRailYard(r.p[0], r.p[1])) this.railGeometry(new Polyline(Array.from(r.p)), 0.75, 6, undefined, true);
+    // ostatní mosty: koleje, po kterých v datech PID nic nejezdí, aby na desce nechyběly
+    const deckHeight = (x: number, z: number, id: number) => ctx.collision.bridges.deckAt(x, z, undefined, id);
+    for (const { id, track, drawn } of bareBridgeTracks(ctx.world.base.bridgeRails, this.drawnRail!, deckHeight)) for (const [a, b] of drawn) {
+      const p: number[] = [];
+      for (let s = a; ; s = Math.min(s + 3, b)) { const [x, z] = track.sample(s); p.push(x, z); if (s >= b) break; }
+      this.railGeometry(new Polyline(p), 0.75, 6, undefined, true, id);
+    }
+    this.drawnRail = undefined;
     const { terrain, sportSurfaces } = ctx.collision;
     const floor = platformFloor((x, z) => terrain.heightAt(x, z)), tubes: THREE.BufferGeometry[] = [];
     sportSurfaces.push(floor);
@@ -571,11 +580,14 @@ export class Transit {
     column.set(cz, bits | turn);
     return false;
   }
-  private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false): void {
+  /** díly vlakového lože, jak je vydal `railGeometry`; jen při stavbě, než se doplní mosty bez linky */
+  private drawnRail?: RailChord[] = [];
+  /** `deck` = ID mostní koleje bez linky: pás vede po vlastní desce až do konce a nehlídá sdílené úseky linek. */
+  private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false, deck?: number): void {
     // Osa je pro obě kolejnice i lože stejná: směr, výšku a sdílené úseky zjistit jednou, null = pás se přeruší.
     const axis: ({ x: number; z: number; nx: number; nz: number; y: number } | null)[] = [];
     let prevY = 1e9;
-    for (let s = 0; s <= track.length; s += step) {
+    for (let s = 0; s <= track.length; s = deck !== undefined && s < track.length ? Math.min(s + step, track.length) : s + step) {
       const [x, z, h] = track.sample(s);
       if (inRanges(tunnels, s)) { axis.push(null); continue; }
       // Na společném líci jsou hlavy kolejnic v krytu i bez detailní dlaždice.
@@ -585,8 +597,9 @@ export class Transit {
         continue;
       }
       // sdílený úsek jiné linky ve stejném směru → přeskočit
-      if (this.seen(ballast ? SeenKind.train : SeenKind.tram, x, z, h) && s > 0 && s < track.length - step) { axis.push(null); continue; }
-      const { y, bridge } = this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2);
+      if (deck === undefined && this.seen(ballast ? SeenKind.train : SeenKind.tram, x, z, h) && s > 0 && s < track.length - step) { axis.push(null); continue; }
+      const own = deck === undefined ? null : this.ctx.collision.bridges.deckAt(x, z, undefined, deck);
+      const { y, bridge } = own === null ? this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2) : { y: own, bridge: true };
       prevY = y;
       // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
       if (ballast && !bridge && inRailYard(x, z)) { axis.push(null); continue; }
@@ -600,6 +613,11 @@ export class Transit {
         }
       }
       axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y });
+    }
+    // lože linek a kolejiště: podle skutečně vydaných dílů se mosty bez linky nekreslí dvakrát
+    if (ballast && deck === undefined) for (let i = 1; i < axis.length; i++) {
+      const a = axis[i - 1], b = axis[i];
+      if (a && b) this.drawnRail?.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z });
     }
     // dvě kolejnice (pásky) nad terénem / mostem, u vlaku štěrkové lože
     const c = new THREE.Color('#2b2b2b'), cb = new THREE.Color('#77706a');
@@ -741,11 +759,11 @@ export class Transit {
   private trolleyWires(): void {
     const { collision } = this.ctx, { wires, poles } = TROLLEY;
     for (const p of wires) {
-      const track = new Polyline(p), n = Math.max(1, Math.ceil(track.length / 8));
+      const track = new Polyline(p);
       let prev: [number, number, number, number, number] | null = null;
-      for (let i = 0; i <= n; i++) {
-        const [x, z, h] = track.sample(track.length * i / n);
-        const y: number = collision.groundAt(x, z, prev ? prev[1] - 3.6 : 1e9).y + 5.6, nx = Math.cos(h), nz = -Math.sin(h);
+      for (const s of wireStations(track)) {
+        const [x, z, h] = track.sample(s);
+        const y: number = collision.groundAt(x, z, prev ? prev[1] - 3.6 : 1e9).y + wireLift(x, z), nx = Math.cos(h), nz = -Math.sin(h);
         if (prev) {
           const [qx, qy, qz, qnx, qnz] = prev, k = `${Math.floor(x / 500)},${Math.floor(z / 500)}`;
           let b = this.wireBuckets.get(k);
@@ -758,7 +776,7 @@ export class Transit {
     for (let i = 0; i < poles.length; i += 4) {
       const [px, pz, tx, tz] = poles.slice(i, i + 4), h = Math.atan2(tx - px, tz - pz), len = Math.hypot(tx - px, tz - pz);
       // výška výložníku podle silnice pod trolejí, pata podle chodníku
-      const foot = collision.groundAt(px, pz).y, arm = collision.groundAt(tx, tz).y + 5.95, top = Math.max(arm, foot + 4) + 0.25;
+      const foot = collision.groundAt(px, pz).y, arm = armHeight(collision, tx, tz), top = Math.max(arm, foot + 4) + 0.25;
       const geos: THREE.BufferGeometry[] = [];
       orientedBox(geos, px, (foot + top) / 2, pz, h, 0.22, top - foot, 0.22, '#4a4f52');
       orientedBox(geos, px + (tx - px) * (len + 0.4) / len / 2, arm, pz + (tz - pz) * (len + 0.4) / len / 2, h, 0.08, 0.08, len + 0.4, '#4a4f52');
@@ -2601,33 +2619,49 @@ export class Transit {
 
 /** Jedna textura všech směrů GTFS. Čelní a boční tabule tramvají, autobusů a trolejbusů tvoří na voze jediný mesh
  * místo původní samostatné čelní cedule; ostatním druhům zůstává číslo na čele. */
+interface SignPage { rows: number; material: THREE.MeshBasicMaterial }
+
 export class LineSignAtlas {
-  private cells = new Map<string, number>();
-  private material: THREE.MeshBasicMaterial;
-  private rows: number;
+  private cells = new Map<string, { page: SignPage; i: number }>();
   private static COLS = 8;
+  /** nejvýš 10 řad na stránku: celý atlas všech linek (51 řad) se na kartu nahrával znatelný zlomek sekundy */
+  private static PAGE = 80;
   private full(l: Line) { return ['tram', 'bus', 'trolleybus'].includes(l.route.mode); }
   private key(l: Line) {
     return this.full(l) ? l.route.short + ' ' + l.variant.headsign : l.route.short;
   }
 
   constructor(lines: Line[]) {
+    // Stránky po druzích dopravy: tramvaj tak nenahrává cedule autobusů a naopak.
+    const modes = new Map<string, Set<string>>(), seen = new Set<string>();
     for (const l of lines) {
       const k = this.key(l);
-      if (!this.cells.has(k)) this.cells.set(k, this.cells.size);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      let keys = modes.get(l.route.mode);
+      if (!keys) modes.set(l.route.mode, keys = new Set());
+      keys.add(k);
     }
+    for (const set of modes.values()) {
+      const keys = [...set];
+      for (let a = 0; a < keys.length; a += LineSignAtlas.PAGE) {
+        const part = keys.slice(a, a + LineSignAtlas.PAGE), page = this.page(part);
+        part.forEach((k, i) => this.cells.set(k, { page, i }));
+      }
+    }
+  }
+
+  private page(keys: readonly string[]): SignPage {
     const cols = LineSignAtlas.COLS, w = 256, h = 48;
-    this.rows = Math.max(1, Math.ceil(this.cells.size / cols));
-    const width = cols * w, height = this.rows * h;
-    const cells = this.cells;
-    // Atlas se kreslí až při prvním nahrání na kartu (jinak leží v paměti kolem 20 MB i bez zobrazené cedule);
+    const rows = Math.ceil(keys.length / cols), width = cols * w, height = rows * h;
+    // Stránka se kreslí až při prvním nahrání na kartu (jinak leží v paměti i bez zobrazené cedule);
     // po nahrání se plátno vynuluje a při obnově ztraceného kontextu se znovu nakreslí.
     const tex = new RepaintTexture((canvas) => {
       canvas.width = width; canvas.height = height;
       const c = canvas.getContext('2d')!;
       c.fillStyle = '#101514'; c.fillRect(0, 0, width, height);
       c.textBaseline = 'middle'; c.fillStyle = '#ffcb63';
-      for (const [k, i] of cells) {
+      keys.forEach((k, i) => {
         const x = (i % cols) * w, y = Math.floor(i / cols) * h + h / 2;
         const split = k.indexOf(' ');
         c.font = 'bold 43px sans-serif'; c.textAlign = split < 0 ? 'center' : 'left';
@@ -2635,17 +2669,17 @@ export class LineSignAtlas {
         if (split >= 0) {
           c.font = 'bold 31px sans-serif'; c.fillText(k.slice(split + 1), x + 70, y, w - 76);
         }
-      }
+      });
     }, { width, height });
     tex.colorSpace = THREE.SRGBColorSpace;
-    this.material = new THREE.MeshBasicMaterial({ map: tex });
+    return { rows, material: new THREE.MeshBasicMaterial({ map: tex }) };
   }
 
   /** samostatná cedule w × h se středem v počátku, čelem k +z (vozy Ultra) */
   plate(line: Line, w: number, h: number, short = false): THREE.Mesh {
-    const geo = new THREE.PlaneGeometry(w, h), uv = geo.attributes.uv, i = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS, full = this.full(line);
-    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i % cols + (full ? uv.getX(j) * (short ? 0.27 : 1) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / this.rows);
-    return new THREE.Mesh(geo, this.material);
+    const geo = new THREE.PlaneGeometry(w, h), uv = geo.attributes.uv, { page, i } = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS, full = this.full(line);
+    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i % cols + (full ? uv.getX(j) * (short ? 0.27 : 1) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / page.rows);
+    return new THREE.Mesh(geo, page.material);
   }
 
   make(line: Line, [y, z]: readonly [number, number], tram?: TramType) {
@@ -2653,10 +2687,10 @@ export class LineSignAtlas {
     const planes = [new THREE.PlaneGeometry(full ? 1.65 : 1.2, full ? 0.39 : 0.45).translate(0, y, z)];
     if (full) planes.push(new THREE.PlaneGeometry(2.15, 0.39).rotateY(-Math.PI/2).translate(-1.27, y, z - 4.2));
     const geo = planes.length === 1 ? planes[0] : mergeGeometries(planes);
-    const uv = geo.attributes.uv, i = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS;
+    const uv = geo.attributes.uv, { page, i } = this.cells.get(this.key(line))!, cols = LineSignAtlas.COLS;
     for (let j = 0; j < uv.count; j++) {
-      uv.setXY(j, (i % cols + (full ? uv.getX(j) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / this.rows);
+      uv.setXY(j, (i % cols + (full ? uv.getX(j) : 0.25 + 0.5 * uv.getX(j))) / cols, 1 - (Math.floor(i / cols) + 1 - uv.getY(j)) / page.rows);
     }
-    return new THREE.Mesh(geo, this.material);
+    return new THREE.Mesh(geo, page.material);
   }
 }

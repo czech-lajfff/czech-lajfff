@@ -1,5 +1,6 @@
 // Podrobné modely mobiliáře ulic pro Ultra: litina, prkna, trubky, plech a sklo. Počátky, rozměry, výšky sedáků a líc
 // (+z) drží běžné modely (city/furnitureModels.ts, roads/signModels.ts), kolize i místa k sezení proto platí beze změny.
+import { STOP_LETTERS } from '../../roads/signModels';
 import * as THREE from 'three';
 import type { FurnKind } from '../furnitureModels';
 import type { SignKind } from '../../roads/signs';
@@ -374,7 +375,12 @@ function sign(b: UltraBuilder, kind: SignKind): void {
       L(polygon([[0.018, 0.088], [0.03, 0.08], [0.076, 0.03], [0.062, 0.022]], 0.004), BLACK, 4); L(polygon([[-0.016, 0.088], [-0.06, 0.03], [-0.046, 0.022], [-0.006, 0.07]], 0.004), BLACK, 4);
       for (const x of [-0.14, -0.07, 0, 0.07, 0.14]) L(polygon([[x - 0.022, -0.112], [x + 0.016, -0.112], [x + 0.02, -0.135], [x - 0.026, -0.135]], 0.002), BLACK, 4);
     } else if (kind === 'giveWay') { L(triangle(0.7, 0.05, true), WHITE, 0); L(triangle(0.68, 0.045, true), RED, 1); L(triangle(0.45, 0.03, true), WHITE, 2, 0.004); }
-    else if (kind === 'stop') { L(polygon(regular(8, 0.32, Math.PI / 8), 0.015), WHITE, 0); L(polygon(regular(8, 0.306, Math.PI / 8), 0.012), RED, 1); L(rounded(0.4, 0.1, 0.012), WHITE, 2); }
+    else if (kind === 'stop') { L(polygon(regular(8, 0.32, Math.PI / 8), 0.015), WHITE, 0); L(polygon(regular(8, 0.306, Math.PI / 8), 0.012), RED, 1);
+      // nápis STOP stejnými písmeny jako na běžné značce (signModels.ts)
+      for (const [i, letter] of STOP_LETTERS.entries()) for (const outline of letter) {
+        L(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2((x - 1.5 + (i - 1.5) * 3.8) * 0.03, (y - 2.5) * 0.03))), WHITE, 2);
+      }
+    }
     else if (kind === 'mainRoad') { L(polygon(regular(4, 0.34), 0.04), WHITE, 0); L(polygon(regular(4, 0.325), 0.036), BLACK, 1); L(polygon(regular(4, 0.316), 0.034), WHITE, 2); L(polygon(regular(4, 0.22), 0.024), YELLOW, 3); }
     else if (kind === 'oneWay') { L(rounded(0.5, 0.62, 0.035), WHITE, 0); L(rounded(0.48, 0.6, 0.03), BLUE, 1); L(polygon([[-0.05, -0.25], [0.05, -0.25], [0.05, 0.06], [0.15, 0.06], [0, 0.25], [-0.15, 0.06], [-0.05, 0.06]], 0.006), WHITE, 2); }
     else { L(disc(0.3), WHITE, 0); L(disc(0.288), RED, 1); L(rounded(0.42, 0.1, 0.008), WHITE, 2); }

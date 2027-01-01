@@ -8,31 +8,46 @@ const vyton = { x: -440, z: 2256, half: 20, length: 10, low: 4.25, slope: 35, ma
 const sections = [
   { x: 5930, z: 2826, half: 50, length: 23, low: 4.45, slope: 50, maxY: 53, limit: 50 },
   vyton,
+  // Chotkova pod lávkou pro pěší: nejvýš 4,5 m, aby drát zůstal aspoň 0,3 m pod deskou.
+  { x: -844, z: -777, half: 4, length: 2.6, low: 4.5, slope: 35, maxY: 48, limit: 30 },
+  // Povltavská nad Zenklovou: tramvaj i trolejbus; maxY nechá být vozy nahoře na mostě.
+  { x: 3730, z: -2608, half: 8, length: 6, low: 4.25, slope: 35, maxY: 15, limit: 65 },
+  // Zenklova pod estakádou přes Rokytku: spodek desky asi 4,5 m nad vozovkou.
+  { x: 3795, z: -2657, half: 10, length: 10, low: 4.3, slope: 35, maxY: 17, limit: 65 },
 ];
 
 export function belowVyton(x: number, z: number) {
   return Math.abs(x - vyton.x) < vyton.half && Math.abs(z - vyton.z) < vyton.length;
 }
 
-export function contactHeight(x: number, z: number) {
-  for (const s of sections) {
+/** Úseky se mohou překrývat (podjezdy blízko sebe): platí nejnižší drát ze všech. */
+export function contactHeight(x: number, z: number, list = sections) {
+  let height = CONTACT_HEIGHT;
+  for (const s of list) {
     const dx = Math.abs(x - s.x);
     if (dx > s.limit) continue;
     const d = Math.max(dx - s.half, Math.abs(z - s.z) - s.length, 0);
-    return Math.min(CONTACT_HEIGHT, s.low + d / s.slope);
+    height = Math.min(height, s.low + d / s.slope);
   }
-  return CONTACT_HEIGHT;
+  return height;
 }
+
+/** Číslo jako desetinný literál GLSL: `.0` dostane jen celé číslo (`2.6.0` shader nepřeloží). */
+const num = (n: number) => Number.isInteger(n) ? `${n}.0` : `${n}`;
 
 // Smýkadlo se posouvá celé, ramena se skládají nad střechou.
 export const collectorGLSL = `
 #ifdef USE_BATCHING
+// Překryté úseky se nesčítají: platí největší pokles, stejně jako nejnižší drát v contactHeight.
+float wireDrop = 0.;
 ${sections.map(s => `
-if (position.y > 3.75 && batchingMatrix[3].y < ${s.maxY}.0 &&
-    abs(batchingMatrix[3].x - (${s.x}.0)) < ${s.limit}.0) {
-  vec2 dWire = abs(batchingMatrix[3].xz - vec2(${s.x}.0,${s.z}.0)) - vec2(${s.half}.0,${s.length}.0);
-  float drop = max(0., ${CONTACT_HEIGHT} - ${s.low} - max(0.,max(dWire.x,dWire.y))/${s.slope}.0);
-  transformed.y -= drop * (position.y > 5.35 ? 1.0 : 0.48);
+if (position.y > 3.75 && batchingMatrix[3].y < ${num(s.maxY)} &&
+    abs(batchingMatrix[3].x - (${num(s.x)})) < ${num(s.limit)}) {
+  // Podle polohy vrcholu, ne počátku vozu: špička tyče trolejbusu je 9 m za ním.
+  vec2 wireAt = (batchingMatrix * vec4(position, 1.0)).xz;
+  vec2 dWire = abs(wireAt - vec2(${num(s.x)},${num(s.z)})) - vec2(${num(s.half)},${num(s.length)});
+  wireDrop = max(wireDrop, ${CONTACT_HEIGHT} - ${num(s.low)} - max(0.,max(dWire.x,dWire.y))/${num(s.slope)});
 }`).join('\n')}
+transformed.y -= wireDrop * (position.y > 5.35 ? 1.0 : 0.48);
 #endif
 `;

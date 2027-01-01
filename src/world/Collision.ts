@@ -610,6 +610,15 @@ export class Collision {
     this.notifyAdded(segs, [], moving);
   }
 
+  /** Vrátí `addSegs`, po kterém selhalo zveřejnění: úseky zmizí a posluchači dostanou jejich obdélník znovu. */
+  retractSegs(key: string): void {
+    const segs = this.tileSegs.get(key);
+    if (!segs) return;
+    this.removeTile(key);
+    // kdo při přidání spadl, může spadnout znovu; dál letí původní výjimka
+    try { this.notifyAdded(segs); } catch { /* viz výše */ }
+  }
+
   /** Přepočítá jen výšku úseků, jejich půdorys i buňky mřížky zůstávají stejné. */
   refreshSegHeights(segs: readonly Seg[]): void {
     for (const s of segs) if (s.shape) s.shape = new SegShape(s);

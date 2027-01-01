@@ -128,7 +128,8 @@ for (const [tx, tz] of manifest.list) {
   const roads = janackovoPedestrianPaths(key, charlesPedestrianPaths(key, tile.roads, collision.bridges.kampaStairs));
   for (const r of palackehoPedestrianPaths(key, roads)) {
     if (way !== undefined && r.id !== way) continue;
-    if (!['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)) continue;
+    // V cíleném režimu lze pěšky projet i ručně zvolenou mostní vozovku.
+    if (!(way === r.id && r.bridge) && !['footway', 'steps', 'cycleway', 'pedestrian', 'path'].includes(r.t)) continue;
     const identity = r.id + ':' + r.p.join(',');
     if (seen.has(identity)) continue;
     seen.add(identity);

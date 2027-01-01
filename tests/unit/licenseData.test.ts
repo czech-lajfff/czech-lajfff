@@ -235,7 +235,7 @@ function relativeDataLinks(text: string): string[] {
 describe('titulky ve hře a stažení odvozených dat ODbL', () => {
   it('každý distribuovaný řádek LICENSE-DATA.md má doloženou atribuci v titulcích cs i en', () => {
     const rows = licenseRows().filter((row) => row.files !== '`LICENSE-DATA.md`');
-    expect(rows).toHaveLength(105); // celá tabulka distribuovaných dat (bez řádku samotného přehledu)
+    expect(rows).toHaveLength(109); // celá tabulka distribuovaných dat (bez řádku samotného přehledu)
     const corpus = { cs: creditText('cs'), en: creditText('en') };
     const used = new Set<string>();
     for (const row of rows) {
