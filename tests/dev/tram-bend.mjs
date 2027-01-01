@@ -14,7 +14,7 @@ const quality = process.argv.find((a) => a.startsWith('--quality='))?.slice(10) 
 mkdirSync(out, { recursive: true });
 // linka, směr, typ vozu a místo středu vozu
 const PLACES = [
-  ['klarov-14t', '18', 1, 'articulated', -1070, -600], ['karlovo-15t', '9', 1, '15t', -157.6, 579.6], ['klarov-t3', '23', 1, 'short', -1079.6, -607.2], ['divadlo-14t', '18', 1, 'articulated', -587.9, 669],
+  ['klarov-modern', '18', 1, 'modern', -1070, -600], ['karlovo-modern', '9', 1, 'modern', -157.6, 579.6], ['klarov-t3', '23', 1, 'short', -1079.6, -607.2], ['divadlo-modern', '18', 1, 'modern', -587.9, 669],
 ];
 const browser = await launchBrowser(), errors = [];
 try {

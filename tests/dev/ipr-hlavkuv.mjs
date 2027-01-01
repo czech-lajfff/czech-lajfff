@@ -155,7 +155,7 @@ try {
         const sh = { line: l, mesh: new Object3D(), s: 0, y: 0 };
         let step = 0;
         for (let s = Math.min(a.s, b.s); s <= Math.max(a.s, b.s); s += .2) {
-          sh.s = s + TRAM_TYPES.articulated.length / 2;
+          sh.s = s + TRAM_TYPES.modern.length / 2;
           const before = sh.y;
           g.tramDriver.place(sh);
           if (before) step = Math.max(step, Math.abs(sh.y - before));

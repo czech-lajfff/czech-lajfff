@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { keepPart, packCoach, packFleet } from '../../src/vehicles/ultra/shellPack';
 import { LAMPS_OFF, UltraCars } from '../../src/vehicles/ultra/UltraCars';
 
-const BODY = '15t-0';
+const BODY = 'modern-0';
 
 describe('podrobný vůz MHD: skla zůstávají v základní dávce', () => {
   const base = new UltraCars(packFleet([packCoach(BODY, 'mid'), keepPart(packCoach(BODY, 'near'), 'glass')]));

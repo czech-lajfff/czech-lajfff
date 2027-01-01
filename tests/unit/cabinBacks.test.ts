@@ -140,7 +140,7 @@ describe('dvě jízdy metrem po sobě', () => {
   });
 });
 
-const RIDES: readonly RideKind[] = ['articulated', 'short', 'kt8', '15t', '52t', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'];
+const RIDES: readonly RideKind[] = ['modern', 'short', 'kt8', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'];
 const STYLES: readonly (CabinStyle | undefined)[] = [undefined, 'ahead', 'aheadLeft', 'tucked', 'apart'];
 /** posadí postavu Ultra jako `UltraCrowd` a vrátí krajní míry (m); `drop` false = kolena bez poklesu */
 async function sitDown(body: number, cut: Cut, k: number, kind: 'coach' | 'metro', style: CabinStyle | undefined, build = 0) {

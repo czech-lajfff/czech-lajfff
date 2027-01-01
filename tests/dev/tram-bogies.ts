@@ -47,13 +47,11 @@ const rails = (x: number, z: number, h: number, cos2 = 0.7): RailHit[] => {
 };
 const near = (x: number, z: number, h: number) => Math.min(...rails(x, z, h, 0.5).map((r) => Math.hypot(r.x - x, r.z - z)));
 
-const { articulated, kt8, short } = TRAM_TYPES;
+const { modern, kt8, short } = TRAM_TYPES;
 interface Kind { name: string; plan: SeatPlan; length: number; width: number; axle: number }
 const kinds: Kind[] = [
   { name: 'T3', plan: TRAM_SEATS.short, length: short.carLength, width: 2.5, axle: 0.92 },
-  { name: '14T', plan: TRAM_SEATS.articulated, length: articulated.carLength, width: 2.46, axle: 0.92 },
-  { name: '52T', plan: TRAM_SEATS['52t'], length: 31.99, width: 2.5, axle: 0.92 },
-  { name: '15T', plan: TRAM_SEATS['15t'], length: TRAM_TYPES['15t'].carLength, width: 2.46, axle: 0.92 },
+  { name: 'moderní', plan: TRAM_SEATS.modern, length: modern.carLength, width: 2.46, axle: 0.92 },
   { name: 'KT8', plan: TRAM_SEATS.kt8, length: kt8.carLength, width: 2.46, axle: 0.92 },
   { name: 'historická', plan: TRAM_SEATS.historicMotor, length: HISTORIC_TRAM.motorLength, width: HISTORIC_TRAM.width, axle: 0 },
 ];

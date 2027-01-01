@@ -7,7 +7,7 @@ import { DISPLAY, facing, HAND_REST, LEVER, TRAM_EYE } from '../vehicles/ultra/t
 import type { UltraCabin } from './CabinPeople';
 import { rideGeometry, rideSpec } from './rideCabin';
 
-export const DRIVEN_TRAM = 'articulated';
+export const DRIVEN_TRAM = 'modern';
 /** mírný sklon pohledu na trať a pult */
 export const DRIVER_PITCH = 0.1;
 

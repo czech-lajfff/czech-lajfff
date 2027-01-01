@@ -76,7 +76,7 @@ export class UltraTransit {
 
   private kinds(car: Car): CoachKind[] | null {
     if (car.historic) return ['historicMotor', 'historicTrailer'];
-    if (car.kind === 'tram') return Array<CoachKind>(1 + (car.extra?.length ?? 0)).fill(car.tram ?? 'articulated');
+    if (car.kind === 'tram') return Array<CoachKind>(1 + (car.extra?.length ?? 0)).fill(car.tram ?? 'modern');
     if (car.kind === 'trolleybus') return [car.booms ? 'trolleyUp' : 'trolley'];
     if (car.kind === 'bus') return [this.host.bus(car.line.route.short)];
     if (car.kind !== 'train') return null;

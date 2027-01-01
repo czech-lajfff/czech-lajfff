@@ -56,7 +56,7 @@ it('pracovní vozy v Ultra: u očí řidiče odtahovky, svozu i vozu údržby je
 });
 
 it('vozy MHD: sucho ve všech článcích i v měchu, za okny a před čelem sněží', () => {
-  for (const kind of ['short', 'articulated', '52t', 'kt8', '15t', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'] as RideKind[]) {
+  for (const kind of ['short', 'modern', 'kt8', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'] as RideKind[]) {
     const s = rideSpec(kind), boxes = dryCars(kind), room = roomOf(world, boxes), seat = rideSeat(s), y = s.floor + RIDER_EYE;
     expect(boxes.length, kind).toBeLessThanOrEqual(CABIN_MAX);
     room.update(at(seat.x, y, seat.z)); expect(room.uniforms.uCabinN.value, kind).toBe(s.sections.length);

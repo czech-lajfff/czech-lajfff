@@ -19,7 +19,7 @@ Walk, drive or take a tram through the real city, right in your browser.
 
 - **Real map:** streets, buildings and terrain generated from open data.
 - **Landmarks:** custom models of historic sites such as Charles Bridge and the Astronomical Clock.
-- **Public transport:** trams, buses, trolleybuses, trains, ferries and the metro, based on Prague's published timetables.
+- **Public transport:** trams, buses, trolleybuses, trains, ferries and the metro, based on Prague's published timetables. Modern tram services use one generic vehicle model.
 - **Real time and weather:** Prague's current time, season, sun, moon and weather.
 - **Getting around:** on foot, by bike, car, boat or small plane.
 - **City life:** shops, museums, jobs, sports and events that follow the calendar.

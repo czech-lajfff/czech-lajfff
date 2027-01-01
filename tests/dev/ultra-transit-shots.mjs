@@ -8,7 +8,7 @@ import { checkRenderer, launchBrowser, T } from '../lib/browser.mjs';
 import { arg, pos } from './lib/fixed-views.mjs';
 import { installQuiet } from './lib/quiet.mjs';
 
-const quality = arg('quality', 'ultra'), out = pos[0] ?? `test-results/ultra-transit-shots/${quality}`, kinds = (pos[1] ?? 'short,kt8,articulated,15t,52t,bus,trolleybus,train').split(',');
+const quality = arg('quality', 'ultra'), out = pos[0] ?? `test-results/ultra-transit-shots/${quality}`, kinds = (pos[1] ?? 'short,kt8,modern,bus,trolleybus,train').split(',');
 const STATES = { den: { hour: 13, weather: 'clear', wet: 0 }, soumrak: { hour: 18.1, weather: 'clear', wet: 0 }, noc: { hour: 21, weather: 'clear', wet: 0 }, dest: { hour: 15, weather: 'rain', wet: 1 }, 'noc-dest': { hour: 21, weather: 'rain', wet: 1 } };
 // kamera od čela vozu: vlevo (+) / vpravo (−, strana dveří), výška, dopředu
 const VIEWS = {

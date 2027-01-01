@@ -196,7 +196,7 @@ it('linky 17 a 93 v obou směrech přejedou oba konce bez skoku vozu nebo koleje
         ctx.camera.position.copy(mesh.position);
         overhead.clock += 0.024;
         overhead.update(ctx.camera.position);
-        transit.seatTram(mesh, TRAM_SEATS.articulated, track, s, heading);
+        transit.seatTram(mesh, TRAM_SEATS.modern, track, s, heading);
         if (previous !== undefined && floor !== undefined) worst = Math.max(worst, Math.abs(previous - mesh.position.y), Math.abs(floor - y));
         previous = mesh.position.y;
         floor = y;

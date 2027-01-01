@@ -7,7 +7,7 @@ export const NEAR_LOAD_M = 50;
 /** po tolika ms bez vozu v dosahu se dávka zahodí */
 export const NEAR_KEEP_MS = 30_000;
 
-/** druh vozu z klíče článku: `15t-1` → `15t`, `train-head-0` → `train` */
+/** druh vozu z klíče článku: `modern-1` → `modern`, `train-head-0` → `train` */
 export const coachGroup = (key: string): string => key.replace(/(-(head|mid|tail))?-\d+$/, '');
 
 interface Batch { cars?: UltraCars; source?: UltraCarSource; seen: number }

@@ -39,7 +39,7 @@ const settle = async (ms = 2500) => {
 
 // ---------- MHD ----------
 const TRANSIT = [
-  ['tram-articulated', 'tram', 'articulated'], ['tram-short', 'tram', 'short'], ['bus', 'bus'], ['trolleybus', 'trolleybus'],
+  ['tram-modern', 'tram', 'modern'], ['tram-short', 'tram', 'short'], ['bus', 'bus'], ['trolleybus', 'trolleybus'],
   ['funicular', 'funicular'], ['ferry', 'ferry'],
 ];
 for (const [name, kind, tram] of TRANSIT) {

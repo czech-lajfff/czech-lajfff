@@ -6,7 +6,7 @@ import { busGeometry, BUS_COLORS, HIGH_FLOOR, LOW_FLOOR, tramGeometry, TRAM_TYPE
 import { Transit, type Car } from '../../src/transit/Transit';
 import { triCount } from '../../src/vehicles/colorGeo';
 
-const KINDS: RideKind[] = ['articulated', 'short', 'kt8', '15t', '52t', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'];
+const KINDS: RideKind[] = ['modern', 'short', 'kt8', 'bus', 'busLong', 'trolley', 'historic', 'train', 'single'];
 const hit = (g: THREE.BufferGeometry, from: number[], dir: number[]): number => {
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   return new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...dir).normalize()).intersectObject(mesh)[0]?.distance ?? Infinity;

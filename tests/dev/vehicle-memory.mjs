@@ -40,7 +40,7 @@ const transit = [];
 let transitB = 0;
 const addT = (name, g) => { const b = bytesOf(g); transitB += b; transit.push({ name, b }); g.dispose(); };
 for (const lod of [0, 1]) {
-  for (const kind of ['articulated', 'short', 'kt8', '15t']) addT(`tram:${kind}:${lod}`, tramGeometry(kind, lod));
+  for (const kind of ['modern', 'short', 'kt8']) addT(`tram:${kind}:${lod}`, tramGeometry(kind, lod));
   addT(`bus:${lod}`, busGeometry('#c0392b', lod));
   addT(`busLong:${lod}`, articulatedRoadGeometry(lod));
   addT(`trolley:${lod}`, trolleybusGeometry(lod));

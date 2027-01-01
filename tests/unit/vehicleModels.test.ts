@@ -52,7 +52,7 @@ describe('modely MHD', () => {
 
   it('stropy trojúhelníků LOD0 / LOD1 na vůz', () => {
     const models: [keyof typeof MODEL_CAPS, (l: Lod) => THREE.BufferGeometry][] = [
-      ['tram', (l) => tramGeometry('articulated', l)],
+      ['tram', (l) => tramGeometry('modern', l)],
       ['tram', (l) => tramGeometry('short', l)],
       ['tram', (l) => historicTramGeometry('motor', l)],
       ['tram', (l) => historicTramGeometry('trailer', l)],
@@ -93,7 +93,7 @@ describe('modely MHD', () => {
         expect(b.min.y).toBeGreaterThanOrEqual(-0.01);
       }
     }
-    expect(TRAM_TYPES.articulated.length).toBe(31);
+    expect(TRAM_TYPES.modern.length).toBe(30.8);
     expect(TRAM_TYPES.short.cars).toBe(2);
     const bus = bbox(busGeometry('#123456'));
     expect(bus.max.z - bus.min.z).toBeCloseTo(12, 0);

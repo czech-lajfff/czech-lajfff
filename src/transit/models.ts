@@ -136,13 +136,12 @@ interface NoseOpts {
   lights: 'head' | 'tail' | null;
   mirrors?: boolean;
   rounded?: boolean;
-  chin?: boolean;
   /** zjednodušené čelo (obdélníkový obrys) pro LOD1 */
   simple?: boolean;
   /** výška podlahy kabiny: spodek je vana s pultem, na nohy a ruce řidiče zbývá místo */
   floor?: number;
-  /** světlý pás po obvodu čela ve stejné výšce jako boční stripe; jen 15T */
-  stripe?: string;
+  /** dvě kulatá světla vedle sebe v každém rohu */
+  twin?: boolean;
 }
 
 /** obrys čela v rovině xz: skříň w, délka l od z0 ve směru dir, zkosené rohy c */
@@ -176,17 +175,39 @@ function tub(g: ColorGeo, w: number, c: number, z0: number, l: number, dir: 1 | 
   g.box(w - 0.5, 0.05, 0.34, 0, floor + 0.42, z0 + dir * (l - 0.27), DARK); // pult
 }
 
-/** pás po obvodu čela, bez hrany napojené na skříň; nepatrně ven, aby neproblikával se spodkem */
-function noseBand(g: ColorGeo, outline: XZ[], y0: number, y1: number, color: string, dir: 1 | -1): void {
-  const pos: number[] = [];
-  for (let i = 1; i < outline.length; i++) {
-    const j = (i + 1) % outline.length, flip = dir > 0;
-    const a = flip ? outline[j] : outline[i], b = flip ? outline[i] : outline[j];
-    pos.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y0, a[1], b[0], y1, b[1], a[0], y1, a[1]);
+/** stěny kabiny mezi pasem a střechou: přední stěna je tmavý rám se sklem, ostatní v laku */
+function cabFront(g: ColorGeo, bottom: readonly XZ[], top: readonly XZ[], y0: number, y1: number, dir: number, body: string): void {
+  const front = Math.max(...bottom.map(([, z]) => dir * z));
+  const paint: number[] = [];
+  let face: { a: XZ; b: XZ; c: XZ; d: XZ } | undefined;
+  for (let i = 0; i < bottom.length; i++) {
+    const j = (i + 1) % bottom.length, a = bottom[i], b = bottom[j];
+    // první hrana obrysu leží na napojení skříně
+    if (i === 0) continue;
+    if (dir * a[1] > front - 1e-6 && dir * b[1] > front - 1e-6) { face = { a, b, c: top[j], d: top[i] }; continue; }
+    paint.push(a[0], y0, a[1], b[0], y0, b[1], top[j][0], y1, top[j][1], a[0], y0, a[1], top[j][0], y1, top[j][1], top[i][0], y1, top[i][1]);
   }
-  const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  g.add(geo, color);
+  const add = (pos: number[], color: string) => {
+    // obrys čela vzadu běží opačně, stěny musí mířit ven
+    if (dir > 0) for (let t = 0; t < pos.length; t += 9) for (let k = 0; k < 3; k++) [pos[t + 3 + k], pos[t + 6 + k]] = [pos[t + 6 + k], pos[t + 3 + k]];
+    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    g.add(geo, color);
+  };
+  add(paint, body);
+  const { a, b, c, d } = face!;
+  /** bod přední stěny: u napříč, v od pasu ke střeše, ven o `out` */
+  const at = (u: number, v: number, out: number) => {
+    const x0 = a[0] + (b[0] - a[0]) * u, x1 = d[0] + (c[0] - d[0]) * u, z0 = a[1] + (b[1] - a[1]) * u, z1 = d[1] + (c[1] - d[1]) * u;
+    return [x0 + (x1 - x0) * v, y0 + (y1 - y0) * v, z0 + (z1 - z0) * v + dir * out];
+  };
+  const quad = (u0: number, u1: number, v0: number, v1: number, out: number, color: string) => {
+    const p = at(u0, v0, out), q = at(u1, v0, out), r = at(u1, v1, out), s = at(u0, v1, out);
+    add([...p, ...q, ...r, ...p, ...r, ...s], color);
+  };
+  quad(0, 1, 0, 1, 0, DARK);
+  // nahoře širší pruh: tmavá linka nad sklem
+  quad(0.045, 0.955, 0.06, 0.88, 0.012, GLASS);
 }
 
 /** zkosené čelo: spodek v barvě skříně, šikmé čelní okno, horní pás s cedulí; světla, nárazník, zrcátka */
@@ -194,37 +215,26 @@ function nose(g: ColorGeo, o: NoseOpts): void {
   const simple = !!o.simple;
   const full = noseOutline(o.w, o.c, o.z0, o.len, o.dir, simple, o.rounded);
   const back = noseOutline(o.w, o.c, o.z0, o.len - o.sb, o.dir, simple, o.rounded);
-  if (o.chin && !simple) {
-    // Maska ustupuje dole pod světlomety; úzká světlá brada navazuje na bok.
-    const bottom = noseOutline(o.w - 0.12, o.c, o.z0, o.len - 0.16, o.dir, false);
-    g.loft(bottom, o.yB, full, o.yB + 0.23, WHITE, o.floor === undefined);
-  }
-  const low = o.chin && !simple ? o.yB + 0.23 : o.yB;
-  if (o.floor === undefined || simple) g.prism(full, low, o.yW, o.body);
-  else tub(g, o.w, o.c, o.z0, o.len, o.dir, low, o.floor, o.yW, o.body, !!o.rounded);
-  if (o.stripe) {
-    // Spodek zůstává až k yW, pruh je jen předsazený jako na boku; jinak by za ním zůstala štěrbina.
-    const lip = noseOutline(o.w + 0.008, o.c, o.z0, o.len + 0.004, o.dir, simple, o.rounded);
-    noseBand(g, lip, o.yW - 0.28, o.yW, o.stripe, o.dir);
-  }
-  g.loft(full, o.yW, back, o.yT, o.chin ? '#283c49' : GLASS);
+  if (o.floor === undefined || simple) g.prism(full, o.yB, o.yW, o.body);
+  else tub(g, o.w, o.c, o.z0, o.len, o.dir, o.yB, o.floor, o.yW, o.body, !!o.rounded);
+  // kabina moderního vozu: čelní sklo v tmavém rámu, rohy a boky v laku (víčka by nikdo neviděl)
+  if (o.twin && !simple) cabFront(g, full, back, o.yW, o.yT, o.dir, o.body);
+  else g.loft(full, o.yW, back, o.yT, GLASS);
   g.prism(back, o.yT, o.yR, o.cap);
   if (simple) return;
   const zf = o.z0 + o.dir * o.len;
-  if (o.chin) {
-    const half = o.w / 2 - o.c;
-    for (const sign of [-1, 1]) g.bar([sign*half,o.yW,zf], [sign*half,o.yT,zf-o.dir*o.sb], 0.075, o.body);
-    // Stěrač leží na šikmé rovině skla, ne na svislé rovině před ním.
-    g.bar([-0.5,o.yW+0.07,zf-0.005], [0.42,o.yW+0.22,zf-0.045], 0.032, DARK);
-  }
   if (o.lights) {
     const col = o.lights === 'head' ? HEAD : TAIL;
     for (const side of [-1, 1]) {
       const x = side * (o.w / 2 - o.c - 0.17);
-      if (o.rounded) g.cyl(0.12, 0.07, 8, x, o.yB + 0.32, zf, col, 'z');
+      // červené světlo by na červeném laku zaniklo, proto pod dvojicí tmavá ploška
+      if (o.twin && o.lights === 'tail') g.add(new THREE.PlaneGeometry(0.5, 0.25).rotateY(o.dir > 0 ? 0 : Math.PI).translate(x - side * 0.13, o.yB + 0.36, zf + o.dir * 0.012), DARK);
+      // ploché kotouče místo válečků: čtyři světla na čele nesmějí přidat trojúhelníky
+      if (o.twin) for (const dx of [0, 0.26]) g.add(new THREE.CircleGeometry(0.09, 6).rotateY(o.dir > 0 ? 0 : Math.PI).translate(x - side * dx, o.yB + 0.36, zf + o.dir * 0.02), col);
+      else if (o.rounded) g.cyl(0.12, 0.07, 8, x, o.yB + 0.32, zf, col, 'z');
       else g.box(0.32, 0.16, 0.06, x, o.yB + 0.32, zf + o.dir * 0.02, col);
     }
-    if (o.rounded) g.bar([0,o.yW,zf+o.dir*0.02],[0,o.yT,zf+o.dir*(0.02-o.sb)],0.05,CREAM);
+    if (o.rounded && !o.twin) g.bar([0,o.yW,zf+o.dir*0.02],[0,o.yT,zf+o.dir*(0.02-o.sb)],0.05,CREAM);
   }
   g.box(o.w - 2 * o.c, 0.2, 0.1, 0, o.yB + 0.08, zf + o.dir * 0.03, DARK); // nárazník
   if (o.mirrors) {
@@ -313,37 +323,36 @@ function bogie(g: ColorGeo, z: number, wheelbase: number, y1: number): void {
 }
 
 /** jednoramenný sběrač na střeše (y0) se středem v z */
-function pantograph(g: ColorGeo, kind: TramKind, lod: Lod): void {
+function pantograph(g: ColorGeo, kind: TramKind, lod: Lod, z0 = 0): void {
   const { roof, elbow } = TRAM_TYPES[kind].collector, y = CONTACT_HEIGHT;
   // Patka a koleno mají podle typu vozu opačnou orientaci. Smýkadlo je v ose
   // středu skříně (i ve dvojici krátkých vozů), takže drží stopu i v oblouku.
-  if (!lod) g.span(-0.55, 0.55, roof, roof + 0.13, -elbow - 0.52, -elbow + 0.52, '#555b60');
+  if (!lod) g.span(-0.55, 0.55, roof, roof + 0.13, z0 - elbow - 0.52, z0 - elbow + 0.52, '#555b60');
   const knee = roof + (y - roof) * 0.48;
-  g.bar([0, roof + 0.08, -elbow], [0, knee, elbow], 0.10, '#414549');
-  g.bar([0, knee, elbow], [0, y - 0.09, 0], 0.078, '#414549');
-  if (lod) g.cyl(0.06, 1.66, 4, 0, y - 0.06, 0, '#303235', 'x', 0.06, true);
-  else g.span(-0.83, 0.83, y - 0.095, y, -0.10, 0.10, '#303235');
+  g.bar([0, roof + 0.08, z0 - elbow], [0, knee, z0 + elbow], 0.10, '#414549');
+  g.bar([0, knee, z0 + elbow], [0, y - 0.09, z0], 0.078, '#414549');
+  if (lod) g.cyl(0.06, 1.66, 4, 0, y - 0.06, z0, '#303235', 'x', 0.06, true);
+  else g.span(-0.83, 0.83, y - 0.095, y, z0 - 0.10, z0 + 0.10, '#303235');
 }
 
 // ---------- tramvaje ----------
-/** Starší klíče short a articulated označují dvojici T3 a pětičlánkovou 14T. */
-export type TramKind = 'articulated' | 'short' | 'kt8' | '15t' | '52t';
+/** `modern` je jediná obecná moderní tramvaj (#1805), `short` dvojice starších dvounápravových vozů, `kt8` obousměrná. */
+export type TramKind = 'modern' | 'short' | 'kt8';
 /** Modelové vypravení, ne živá poloha vozu. GTFS určuje linku a cíl, ne evidenční číslo. */
 export function tramForLine(short: string, draw: number): TramKind {
   if (short === '23') return 'short';
-  if (short === '9') return '15t';
+  if (short === '9') return 'modern';
   if (draw >= 0.60) return 'short';
   if (short === '25') return 'kt8';
-  if (short === '17' || short === '18') return 'articulated';
-  return '15t';
+  return 'modern';
 }
 
 /** GTFS výřez neobsahuje trip_id: stabilní klíč tvoří linka, směr a pořadí spoje.
  * Rozložení po třetinách zabrání třem stejným losům na modelové dvanáctce. */
 export function tramForTrip(short: string, dir: number, slot: number, consistDraw: number): TramKind {
   const phase = ((Number(short) || 0) * 0.61803398875 + dir * 0.5 + slot * 2 / 3) % 1;
-  // Nová rodina nahrazuje spoj, ale nepřidává druhý vůz (samostatné volání bez multi_draw).
-  if ((short === '12' && phase < 1 / 3) || (short === '3' && phase < 0.12)) return '52t';
+  // Na dvanáctce a trojce nahradí moderní vůz i část spojů starší dvojice; druhý vůz tím nepřibude.
+  if ((short === '12' && phase < 1 / 3) || (short === '3' && phase < 0.12)) return 'modern';
   // Tradiční soupravy ponechají původní nasazení z pevného semínka MHD.
   return tramForLine(short, consistDraw);
 }
@@ -364,79 +373,90 @@ export interface TramType {
 const ART = { L: 31, w: 2.44, nose: 1.0, sb: 0.28, c: 0.42, y: { B: 0.3, W: 1.08, T: 2.22, R: 2.64, top: 2.8 } };
 const SHORT = { L: 14.2, w: 2.48, nose: 1.1, sb: 0.3, c: 0.52, y: { B: 0.62, W: 1.55, T: 2.45, R: 2.8, top: 3.0 } };
 
-// Rozměry krajních článků od čela ke středu; prostřední akorát vyplní zbytek mezi měchy.
+// Skříně článků od čela k zádi (bez čel), mezi nimi měchy. `outer` = krajní články od čela ke středu, prostřední
+// akorát vyplní zbytek; `lens` = všechny články vyjmenované.
 export const ART_PROFILE = {
-  articulated: { w: ART.w, sb: 0.30, c: 0.36, upper: '#bbc2c8', cap: DARK, outer: [6.6, 4.5] },
-  kt8: { w: ART.w, sb: 0.12, c: 0.17, upper: CREAM, cap: CREAM, outer: [9.2] },
-  '15t': { w: ART.w, sb: 0.32, c: 0.34, upper: WHITE, cap: DARK, outer: [9.6] },
-  '52t': { w: 2.5, sb: 0.31, c: 0.36, upper: RED, cap: CREAM, outer: [6.8, 4.5] },
+  modern: { w: ART.w, sb: 0.06, c: 0.45, upper: RED, cap: RED, gap: 0.4, lens: [6.7, 7.1, 7.1, 6.7] },
+  kt8: { w: ART.w, sb: 0.12, c: 0.17, upper: CREAM, cap: CREAM, gap: 0.52, outer: [9.2] },
 };
 
+/** délky skříní článků od čela */
+export function tramSectionLengths(kind: Exclude<TramKind, 'short'>): number[] {
+  if (kind === 'modern') return ART_PROFILE.modern.lens;
+  const { outer, gap } = ART_PROFILE[kind], half = TRAM_TYPES[kind].carLength / 2;
+  return [...outer, 2 * (half - 1) - 2 * outer.reduce((n, l) => n + l + gap, 0), ...outer.slice().reverse()];
+}
+
 export const TRAM_TYPES: Readonly<Record<TramKind, TramType>> = {
-  articulated: { kind: 'articulated', collector: { roof: ART.y.top, elbow: 1.10 }, cars: 1, carLength: ART.L, gap: 0, length: ART.L, sign: [(ART.y.T + ART.y.R) / 2, ART.L / 2 - ART_PROFILE.articulated.sb + 0.03] },
-  '52t': { kind: '52t', collector: { roof: ART.y.top, elbow: -1.2 }, cars: 1, carLength: 31.99, gap: 0, length: 31.99, sign: [2.43, 31.99 / 2 - ART_PROFILE['52t'].sb + 0.03] },
+  modern: { kind: 'modern', collector: { roof: ART.y.top, elbow: 1.10 }, cars: 1, carLength: 30.8, gap: 0, length: 30.8, sign: [2.47, 30.8 / 2 - ART_PROFILE.modern.sb + 0.03] },
   kt8: { kind: 'kt8', collector: { roof: ART.y.top, elbow: -1.1 }, cars: 1, carLength: 30.3, gap: 0, length: 30.3, sign: [2.43, 30.3 / 2 - ART_PROFILE.kt8.sb + 0.03] },
-  '15t': { kind: '15t', collector: { roof: ART.y.top, elbow: 1.1 }, cars: 1, carLength: 31.4, gap: 0, length: 31.4, sign: [2.43, 31.4 / 2 - ART_PROFILE['15t'].sb + 0.03] },
   short: { kind: 'short', collector: { roof: SHORT.y.top, elbow: -0.94 }, cars: 2, carLength: SHORT.L, gap: 0.9, length: 2 * SHORT.L + 0.9, sign: [SHORT.y.T + 0.2, SHORT.L / 2 - SHORT.sb + 0.03] },
 };
 
 /** vůz tramvaje daného typu (u krátké jeden vůz dvojice) */
-export function tramGeometry(kind: TramKind = 'articulated', lod: Lod = 0): THREE.BufferGeometry {
+export function tramGeometry(kind: TramKind = 'modern', lod: Lod = 0): THREE.BufferGeometry {
   return kind === 'short' ? shortTram(lod) : articulatedTram(kind, lod);
 }
 
-/** Pětičlánkové vozy s vlastní obecnou přídí a tříčlánkové KT8 a 15T. */
+/** Úrovně článkového vozu. I zdálky má každý druh vlastní siluetu, aby se tvar ani nátěr se vzdáleností neměnily. */
+export function articulatedTramLods(kind: Exclude<TramKind, 'short'>): { lod0: THREE.BufferGeometry; lod1: THREE.BufferGeometry; far: THREE.BufferGeometry } {
+  const lod1 = tramGeometry(kind, 1);
+  return { lod0: tramGeometry(kind, 0), lod1, far: lod1 };
+}
+
+/** Moderní čtyřčlánkový vůz (každý článek na vlastním podvozku) a tříčlánkový KT8. */
 function articulatedTram(kind: Exclude<TramKind, 'short'>, lod: Lod): THREE.BufferGeometry {
   const g = new ColorGeo();
-  const newest = kind === '52t';
-  const { w, sb, c, upper, cap, outer } = ART_PROFILE[kind];
-  const y = ART.y, L = TRAM_TYPES[kind].carLength;
-  const modern = kind === '15t', angular = kind === 'kt8';
+  const modern = kind === 'modern';
+  const { w, sb, c, upper, cap, gap: J } = ART_PROFILE[kind];
+  // moderní vůz má vyšší pás oken než KT8; pod 1,04 m by stěna pod sklem čela zasáhla do rukou řidiče
+  const y = modern ? { ...ART.y, W: 1.04, T: 2.30 } : ART.y, L = TRAM_TYPES[kind].carLength;
   const zF = L / 2 - ART.nose, zR = -L / 2 + ART.nose;
-  // Čelo střední kvality má stejný nátěr jako Ultra: 15T červená, 52T krémová jako krajní článek.
-  const nosePaint = newest ? CREAM : RED;
-  const noseBase = { w, c, yB: y.B, yW: y.W, yT: y.T, yR: y.R, len: ART.nose, sb, chin: modern || kind === 'articulated', body: nosePaint, cap };
+  const noseBase = { w, c, yB: y.B, yW: y.W, yT: y.T, yR: y.R, len: ART.nose, sb, body: RED, cap, rounded: modern, twin: modern };
+  const lens = tramSectionLengths(kind), last = lens.length - 1;
+  const starts: number[] = [];
+  lens.reduce((z1, sl) => { starts.push(z1 - sl); return z1 - sl - J; }, zF);
+  const centers = starts.map((z0, i) => z0 + lens[i] / 2);
+  // sběrač moderního vozu stojí na druhém článku, KT8 uprostřed
+  const collector = modern ? centers[1] : 0;
   if (lod === 1) {
-    shell(g, w, zR, zF, y, newest ? CREAM : RED, upper);
-    for (const z of [zF - 1.1, 5.29, 0, -5.29, zR + 1.1]) g.span(-w / 2 - 0.02, -w / 2 + 0.01, y.B + 0.02, y.T - 0.02, z - 0.65, z + 0.65, DOOR);
-    for (const z of [zF - 3.9, 0, zR + 3.9]) g.span(-1.0, 1.0, 0.02, y.B, z - 1.3, z + 1.3, DARK);
-    pantograph(g, kind, lod);
+    shell(g, w, zR, zF, y, RED, upper);
+    const doors = modern ? [zF - 1.1, centers[1] - 2, centers[2] + 2, zR + 1.1] : [zF - 1.1, 5.29, 0, -5.29, zR + 1.1];
+    for (const z of doors) g.span(-w / 2 - 0.02, -w / 2 + 0.01, y.B + 0.02, y.T - 0.02, z - 0.65, z + 0.65, DOOR);
+    for (const z of modern ? centers : [zF - 3.9, 0, zR + 3.9]) g.span(-1.0, 1.0, 0.02, y.B, z - 1.3, z + 1.3, DARK);
+    pantograph(g, kind, lod, collector);
     nose(g, { ...noseBase, z0: zF, dir: 1, lights: null, simple: true });
-    nose(g, { ...noseBase, body: newest ? CREAM : RED, z0: zR, dir: -1, lights: null, simple: true });
+    nose(g, { ...noseBase, z0: zR, dir: -1, lights: null, simple: true });
     return g.build();
   }
-  // články od čela: délky skříní, mezi nimi měchy 0,36 m
-  const J = angular ? 0.52 : 0.36;
-  const center = zF - zR - 2 * outer.reduce((sum, length) => sum + length + J, 0);
-  const lens = [...outer, center, ...outer.slice().reverse()];
-  const last = lens.length - 1;
-  let z1 = zF;
   lens.forEach((sl, i) => {
-    const z0 = z1 - sl, zc = (z0 + z1) / 2;
-    shell(g, w, z0, z1, y, newest && i % 2 === 0 ? CREAM : RED, upper, 0.14, LOW_FLOOR, i ? 0 : CAB);
-    tramPillars(g, w, z0, z1, Math.round(sl / 1.6) + 1, y.W, y.T, angular ? CREAM : DARK);
-    const entry = i === 0 ? z1 - 1.1 : i === last ? z0 + 1.1 : zc;
-    tramDoor(g, w, entry, y.B + 0.02, y.T - 0.02, newest ? 1.5 : 1.3, newest ? RED : DARK);
-    if (modern || angular) {
+    const z0 = starts[i], z1 = z0 + sl, zc = centers[i];
+    shell(g, w, z0, z1, y, RED, upper, 0.14, LOW_FLOOR, i ? 0 : CAB);
+    tramPillars(g, w, z0, z1, Math.round(sl / (modern ? 2 : 1.6)) + 1, y.W, y.T, modern ? DARK : CREAM);
+    const entry = i === 0 ? z1 - 1.1 : i === last ? z0 + 1.1 : modern ? zc + (i === 1 ? -2 : 2) : zc;
+    tramDoor(g, w, entry, y.B + 0.02, y.T - 0.02, 1.3, DARK);
+    if (!modern) {
       // Světlé pole nad červenou sukní; u obousměrného vozu dveře i vlevo.
       stripe(g, w + 0.004, y.W - 0.28, y.W, z0, z1, upper);
-      if (angular) tramDoor(g, w, entry, y.B + 0.02, y.T - 0.02, 1.3, CREAM, 1);
-      if (modern) tramDoor(g, w, i === last ? z1 - 1.6 : z0 + 1.6, y.B + 0.02, y.T - 0.02);
+      tramDoor(g, w, entry, y.B + 0.02, y.T - 0.02, 1.3, CREAM, 1);
     }
-    if (newest ? i !== 2 : i % 2 === 0) bogie(g, i === 0 ? zc + 0.6 : i === last ? zc - 0.6 : zc, 1.8, y.B + 0.1);
-    if (i === last / 2) pantograph(g, kind, lod);
+    if (modern || i % 2 === 0) bogie(g, i === 0 ? zc + 0.6 : i === last ? zc - 0.6 : zc, 1.8, y.B + 0.1);
+    if (modern) {
+      // souvislý kryt výzbroje po celé střeše
+      g.span(-0.95, 0.95, y.top, y.top + 0.14, z0 + 0.12, z1 - 0.12, '#55595d');
+      if (i === 1) pantograph(g, kind, lod, collector);
+    } else if (i === last / 2) pantograph(g, kind, lod);
     else if (i === 0 || i === last) g.span(-0.75, 0.75, y.top, y.top + 0.32, zc - 1.4, zc + 1.0, '#a9adb1'); // klimatizace
     if (i < last) {
       g.span(-1.12, 1.12, y.B + 0.05, y.R + 0.06, z0 - J, z0, BELLOWS);
-      if (angular || modern) {
+      if (!modern) {
         for (const f of [0.24, 0.72]) g.box(2.30, y.R-y.B, 0.055, 0, (y.R+y.B)/2, z0-J*f, '#66696b');
         bogie(g, z0-J/2, 1.5, y.B);
       }
     }
-    z1 = z0 - J;
   });
-  nose(g, { ...noseBase, z0: zF, dir: 1, lights: 'head', mirrors: true, floor: LOW_FLOOR, stripe: modern ? upper : undefined });
-  nose(g, { ...noseBase, chin: false, body: newest ? CREAM : RED, z0: zR, dir: -1, lights: 'tail', stripe: modern ? upper : undefined });
+  nose(g, { ...noseBase, z0: zF, dir: 1, lights: 'head', mirrors: true, floor: LOW_FLOOR });
+  nose(g, { ...noseBase, z0: zR, dir: -1, lights: 'tail' });
   return g.build();
 }
 

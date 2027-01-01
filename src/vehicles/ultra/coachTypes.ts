@@ -31,37 +31,25 @@ const add = (kind: CoachKind, parts: readonly CoachSpec[], gap = 0): void => {
 const LOW = { w: 2.46, floor: 0.42, sill: 0.28, belt: 1.08, top: 2.22, roof: 2.82, edge: 0.3, tumble: 0.1, pane: 1.5, look: 'band' as const, seats: MAT.SEAT_RED };
 const pantograph = (elbow: number) => ({ z: 0, elbow, height: 5.7 });
 
-function articulated(kind: Exclude<TramKind, 'short'>, length: number, outer: readonly number[], joint: number, make: (i: number, last: number, half: number) => CoachSpec): void {
+function articulated(kind: 'kt8', length: number, outer: readonly number[], joint: number, make: (i: number, last: number, half: number) => CoachSpec): void {
   const inner = length - 2 - 2 * outer.reduce((n, l) => n + l + joint, 0);
   const lens = [outer[0] + 1, ...outer.slice(1), inner, ...outer.slice(1).reverse(), outer[0] + 1];
   add(kind, lens.map((l, i) => make(i, lens.length - 1, l / 2)), joint);
 }
 const joints = (i: number, last: number, j: number): readonly [number, number] => [i ? j / 2 + 0.01 : 0, i < last ? j / 2 + 0.01 : 0];
 
-// 14T: vlastní obecná příď moderní nízkopodlažní tramvaje, mírný sklon čela
-const sharp: Nose = { rake: 0.44, bulge: 0.14, corner: 0.28, chin: 0.14, screen: [1.10, 2.14, 0.14], lamps: 'box', mirrors: true, sign: 2.43, parked: true };
-articulated('articulated', 31, [6.6, 4.5], 0.36, (i, last, half) => ({
-  ...LOW, half, joint: joints(i, last, 0.36), low: MAT.LAK_RED, mid: MAT.GLOSS, high: MAT.LAK_SILVER, roofMat: MAT.LAK_GREY,
-  front: i ? undefined : sharp, rear: i === last ? { ...sharp, tail: true, sign: undefined, mirrors: false } : undefined,
-  doors: [door(i === 0 ? half - 2.1 : i === last ? -half + 2.1 : 0, 1.3)], bogies: i % 2 ? undefined : [i === 0 ? 0.1 : i === last ? -0.1 : 0],
-  gear: i === last / 2 ? [[-1.35, 1.0, 0.24, 1.5]] : i % 2 ? undefined : [[0.1, 2.6, 0.34, 1.6]], pantograph: i === last / 2 ? pantograph(1.1) : undefined,
-}));
-// 52T: vlastní obecná příď, bez masky; střídání červených a krémových článků zůstává
-const newest: Nose = { rake: 0.42, bulge: 0.15, corner: 0.30, chin: 0.13, screen: [1.08, 2.16, 0.12], lamps: 'box', mirrors: true, sign: 2.43, parked: true };
-articulated('52t', 31.99, [6.8, 4.5], 0.36, (i, last, half) => ({
-  ...LOW, w: 2.5, half, joint: joints(i, last, 0.36), low: i % 2 ? MAT.LAK_RED : MAT.LAK_CREAM, mid: MAT.GLOSS, high: i % 2 ? MAT.LAK_RED : MAT.LAK_CREAM, roofMat: MAT.LAK_GREY,
-  front: i ? undefined : newest, rear: i === last ? { ...newest, tail: true, sign: undefined, mirrors: false } : undefined,
-  doors: [door(i === 0 ? half - 2.1 : i === last ? -half + 2.1 : 0, 1.5)], bogies: i === 2 ? undefined : [i === 0 ? 0.1 : i === last ? -0.1 : 0],
-  gear: i === last / 2 ? [[1.4, 0.9, 0.26, 1.6]] : [[0.1, Math.min(3, half), 0.36, 1.7]], pantograph: i === last / 2 ? pantograph(-1.2) : undefined,
-}));
-// 15T: vlastní obecná příď, tři články na otočných podvozcích
-const round: Nose = { rake: 0.40, bulge: 0.17, corner: 0.32, chin: 0.15, screen: [1.06, 2.18, 0.13], lamps: 'box', mirrors: true, sign: 2.43, parked: true };
-articulated('15t', 31.4, [9.6], 0.36, (i, last, half) => ({
-  ...LOW, half, joint: joints(i, last, 0.36), low: MAT.LAK_RED, stripe: [MAT.LAK_WHITE, 0.3], mid: MAT.GLOSS, high: MAT.LAK_WHITE, roofMat: MAT.LAK_GREY,
-  front: i ? undefined : round, rear: i === last ? { ...round, tail: true, sign: undefined, mirrors: false } : undefined,
-  doors: i === 0 ? [door(half - 2.1, 1.3), door(-half + 1.6, 1.3)] : i === last ? [door(half - 1.6, 1.3), door(-half + 2.1, 1.3)] : [door(-1.9, 1.3), door(1.9, 1.3)],
-  bogies: i === 0 ? [0.4] : i === last ? [-0.4] : [], gear: i === 1 ? [[-2.6, 2, 0.3, 1.6]] : [[0, 3.4, 0.36, 1.7]], pantograph: i === 1 ? pantograph(1.1) : undefined,
-}));
+// Moderní vůz: jedno vlastní čelo (téměř svislé, dvojice kulatých světel), čtyři články na vlastních podvozcích, jeden lak.
+const upright: Nose = { rake: 0.12, bulge: 0.09, corner: 0.36, chin: 0.03, screen: [1.02, 2.30, 0.14], lamps: 'round', mirrors: true, sign: 2.47, parked: true };
+const MODERN = { ...LOW, belt: 0.98, top: 2.30, edge: 0.22, tumble: 0.04, pane: 2.0, low: MAT.LAK_RED, mid: MAT.GLOSS, high: MAT.LAK_RED, cab: MAT.LAK_RED, thrift: true, roofMat: MAT.LAK_GREY };
+/** nízký souvislý kryt výzbroje po celém článku */
+const cover = (half: number): readonly (readonly [number, number, number, number])[] => [[0, 2 * half - 0.5, 0.15, 1.8]];
+const endDoor = (half: number) => half - 2.1;
+add('modern', [
+  { ...MODERN, half: 3.85, joint: joints(0, 3, 0.4), front: upright, doors: [door(endDoor(3.85), 1.3)], bogies: [0.1], gear: cover(3.85) },
+  { ...MODERN, half: 3.55, joint: joints(1, 3, 0.4), doors: [door(-2, 1.3)], bogies: [0], gear: cover(3.55), pantograph: pantograph(1.1) },
+  { ...MODERN, half: 3.55, joint: joints(2, 3, 0.4), doors: [door(2, 1.3)], bogies: [0], gear: cover(3.55) },
+  { ...MODERN, half: 3.85, joint: joints(3, 3, 0.4), rear: { ...upright, tail: true, sign: undefined, mirrors: false }, doors: [door(-endDoor(3.85), 1.3)], bogies: [-0.1], gear: cover(3.85) },
+], 0.4);
 // KT8: hranatá obousměrná, dveře na obou bocích
 const angular: Nose = { rake: 0.3, bulge: 0.05, corner: 0.2, chin: 0.06, screen: [1.12, 2.16, 0.2], lamps: 'box', mirrors: true, sign: 2.43, signW: 1.35, parked: true };
 articulated('kt8', 30.3, [9.2], 0.52, (i, last, half) => ({

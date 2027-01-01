@@ -478,7 +478,7 @@ export class TramDriver {
 
   private place(sh: Shift): void {
     const tr = sh.line.track, L = tr.length;
-    const len = TRAM_TYPES.articulated.length;
+    const len = TRAM_TYPES.modern.length;
     const sMid = clamp(sh.s - len / 2, 0, L);
     const [x, z, h] = tr.sample(sMid);
     const [fx, fz] = tr.sample(clamp(sh.s, 0, L));
@@ -486,7 +486,7 @@ export class TramDriver {
     sh.y = this.ctx.collision.bridges.stefanikDeckAt(x, z)
       ?? this.ctx.collision.groundAt(x, z, sh.y ? sh.y + 3 : Infinity).y;
     sh.mesh.position.set(x, sh.y, z);
-    this.transit.seatTram(sh.mesh, TRAM_SEATS.articulated, tr, sMid, Math.atan2(fx - bx, fz - bz) || h);
+    this.transit.seatTram(sh.mesh, TRAM_SEATS.modern, tr, sMid, Math.atan2(fx - bx, fz - bz) || h);
   }
 
   /** vozovna: zastávka „Vozovna …“ nabídne směnu */

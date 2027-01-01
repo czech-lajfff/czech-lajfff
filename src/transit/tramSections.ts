@@ -140,3 +140,26 @@ export class TramSeat {
 
 /** usazení vozu u kamery; dál od ní, u vlaku a autobusu chybí */
 export const seatOf = (node: THREE.Object3D): TramSeat | undefined => node.userData.seat as TramSeat | undefined;
+
+const carried = new THREE.Matrix4();
+/**
+ * Cedule linky je dítětem celého vozu, ale obě tabule (čelní i boční) má vpečené na prvním článku: v oblouku se proto
+ * celá hýbe s ním. Bez oblouku nebo bez usazení (`bent` = false) sedí na svém místě ve voze.
+ */
+export function carrySign(sign: THREE.Object3D, node: THREE.Object3D, bent: boolean): void {
+  const seat = seatOf(node);
+  if (!bent || !seat) { sign.position.set(0, 0, 0); sign.rotation.y = 0; return; }
+  const e = seat.sectionMatrix(0, 0, carried).elements, a = node.rotation.y, dx = e[12] - node.position.x, dz = e[14] - node.position.z;
+  sign.position.set(Math.cos(a) * dx - Math.sin(a) * dz, 0, Math.sin(a) * dx + Math.cos(a) * dz);
+  sign.rotation.y = seat.poses[0].h - a;
+}
+
+/**
+ * Matice, ve které sedí světla jednoho konce vozu (souřadnice vozu od středu): v oblouku krajní článek, jinak celý vůz.
+ */
+export function endMatrix(node: THREE.Object3D, end: 'head' | 'tail', out: THREE.Matrix4): THREE.Matrix4 {
+  const seat = seatOf(node);
+  if (seat?.bent) return seat.sectionMatrix(end === 'head' ? 0 : seat.poses.length - 1, node.position.y, out);
+  node.updateMatrix();
+  return out.copy(node.matrix);
+}

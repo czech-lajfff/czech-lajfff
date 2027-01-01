@@ -8,7 +8,7 @@ overeno: 2026-12-23
 
 # Jak funguje doprava
 
-Tramvaje jezdí po skutečných trasách, auta po skutečných ulicích. Kolik jich potkáš a kdy přesně přijedou, si ale simulace určuje sama. Tady je, kde vede hranice.
+Tramvaje jezdí po skutečných trasách, auta po skutečných ulicích. Kolik jich potkáš a kdy přesně přijedou, si ale simulace určuje sama. Tady je, kde vede hranice. Moderní tramvaje mají v simulaci jeden obecný model. Jízdní řád určuje trasu a časy, typ skutečného vozu k jednotlivým spojům nepřiřazuje.
 
 ## Městská doprava
 
