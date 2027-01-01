@@ -22,7 +22,7 @@ import { CABIN_GLSL } from './cabinGlsl';
 import { applyLampLight } from '../world/lampLight';
 import * as THREE from 'three';
 import { groundShadow } from '../render/groundedShadow';
-import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZE, POSE_GLSL, STATE, STATE_STRIDE, UNPACK_GLSL, PIVOTS_PER_ARCH, POSE_PARAMS, poseParams, poseVertexAngles, poseVertexState, type PersonState, LIP_TINT } from './rig';
+import { BLADE, gaitDip, HOLD_FLAG, JOINT, JOINT_STRIDE, LINK, PART, PALETTE_SIZE, POSE_GLSL, STATE, STATE_STRIDE, UNPACK_GLSL, PIVOTS_PER_ARCH, POSE_PARAMS, poseParams, poseVertexAngles, poseVertexState, stancePoint, stancePose, stanceVariant, type PersonState, LIP_TINT } from './rig';
 import { GeometryPool, compactGeometry, geometryKey, RIG_SCALE } from './peopleGeometry';
 import { ARCHETYPES, BODIES, cutParts, proportions, CARRY_HAND, HOLD_HAND, PIVOTS, REST_HAND, reducedArchetype, shoulderHeight, type HairStyle } from './archetypes';
 import { buildFigure, type Lod } from './figure';
@@ -158,6 +158,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}${shade ? EDGE_GLSL : ''}`);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   { ${prelude}
     vec3 nn = vec3(0.0, 1.0, 0.0);
+    vec4 stance = ${paint('4')};
+    peopleSetStance(stance.x, stance.y, stance.z, stance.w);
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(transformed, nn, ${paint('3')}.xy);
     peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, transformed, nn);
     ${FLOOR_GLSL('transformed')}${incline('transformed', 'nn')}
@@ -171,6 +173,8 @@ ${UNPACK_GLSL}${EXTRA_GLSL}${CAP_GLSL}${shade ? EDGE_GLSL : ''}`);
   vec3 peopleP = position;
   { ${prelude}
     if (RIG.y == ${PART.ACCENT}.0) shapeCap(peopleP, objectNormal, ${paint('3')}.xy);
+    vec4 stance = ${paint('4')};
+    peopleSetStance(stance.x, stance.y, stance.z, stance.w);
     peoplePose(RIG.x, dyn.z, dyn.w, dyn.x, dyn.y, peopleP, objectNormal);
     ${FLOOR_GLSL('peopleP')}${incline('peopleP', 'objectNormal')}
     int part = int(RIG.y + 0.5);
@@ -330,7 +334,7 @@ export function shownPalette(arch: number, scale: number, palette: readonly numb
   return out.map((c) => c & 0xffffff);
 }
 
-const _m = new THREE.Matrix4(), _ball = new THREE.Vector3(), _pose = new Float64Array(POSE_PARAMS), _p = [0, 0, 0], _n = [0, 1, 0];
+const _m = new THREE.Matrix4(), _ball = new THREE.Vector3(), _pose = new Float64Array(POSE_PARAMS), _p = [0, 0, 0], _n = [0, 1, 0], _stance = [0, 0, 0, 0, 0, 3, 0], _own = [0, 0, 0, 0];
 
 /** kloub jednoduché postavy pro kost podrobné (trup a hlava se samy neohýbají) */
 const JOINT_OF: Partial<Record<number, number>> = {
@@ -409,6 +413,10 @@ export class PeopleRenderer {
   private crowdWait = 0;
   /** zvláštní výstroj podrobných postav; jednoduchých se netýká */
   private gear = new Map<number, UltraGear>();
+  /** komu někdo něco dal do dlaně: paže mu zůstanou viset i po přepisu palety (vzhled, kvalita) */
+  private taken = new Set<number>();
+  /** koho naposledy schoval `lensSolid` (hystereze mezi jeho dvěma mezemi; průběžná plnost to neřekne) */
+  private screened = new Set<number>();
   /** co mají v ruce postavy ze skupin (`PeopleGroup.carry`); kreslí to `PedRender` do dávek chodců */
   readonly props = new Map<number, HandProp>();
   /** vzhled zadaný hrou; v Ultra se z něj počítá tlumená paleta */
@@ -544,6 +552,8 @@ export class PeopleRenderer {
     if (!this.slots.active[id]) return;
     this.crowd?.drop(id);
     this.gear.delete(id);
+    this.taken.delete(id);
+    this.screened.delete(id);
     this.props.delete(id);
     this.source.delete(id);
     this.wear.delete(id); this.extras.delete(id); this.leaving.delete(id); this.fades.drop(id);
@@ -711,12 +721,22 @@ export class PeopleRenderer {
   setCarry(id: number, carry: boolean): void { this.slots.hold[id] = carry ? 2 : 0; }
 
   carryHandPoint(id: number, out: THREE.Vector3): THREE.Vector3 {
-    const s = this.slots, b = ARCHETYPES[s.arch[id]].body * 3;
-    return this.toWorld(id, CARRY_HAND[b], CARRY_HAND[b + 1] + this.stepDip(id), CARRY_HAND[b + 2], out);
+    return this.gripPoint(id, CARRY_HAND, out);
+  }
+
+  /** úchop z klidové tabulky `hands` (po tělech) s poklesem kroku a postojem jako u vrcholů dlaně */
+  private gripPoint(id: number, hands: ArrayLike<number>, out: THREE.Vector3): THREE.Vector3 {
+    this.handsTaken(id);
+    const s = this.slots, body = ARCHETYPES[s.arch[id]].body, b = body * 3;
+    _p[0] = hands[b]; _p[1] = hands[b + 1] + this.stepDip(id); _p[2] = hands[b + 2];
+    const [shift, turn, head, roll] = stancePose(this.stanceOf(id, _own), s.prev[id], s.state[id], s.blend[id], _stance);
+    stancePoint(PIVOTS, body, shift, turn, head, roll, _p);
+    return this.toWorld(id, _p[0], _p[1], _p[2], out);
   }
 
   /** pravá (nebo levá) dlaň v aktuální póze, i u sedícího člověka (`handPoint` a `carryHandPoint` počítají se stojícím) */
   posedHandPoint(id: number, out: THREE.Vector3, left = false, reach?: number): THREE.Vector3 {
+    this.handsTaken(id);
     const b = ARCHETYPES[this.slots.arch[id]].body * 3;
     this.posePoint(id, left ? JOINT.L_FOREARM : JOINT.R_FOREARM, [left ? -REST_HAND[b] : REST_HAND[b], REST_HAND[b + 1], REST_HAND[b + 2]], out);
     this.crowd?.toGrip(id, left, out, reach);
@@ -731,8 +751,7 @@ export class PeopleRenderer {
 
   /** úchop pravé ruky v póze „drží“ ve světových souřadnicích (pro deštník) do `out` */
   handPoint(id: number, out: THREE.Vector3): THREE.Vector3 {
-    const s = this.slots, b = ARCHETYPES[s.arch[id]].body * 3;
-    this.toWorld(id, HOLD_HAND[b], HOLD_HAND[b + 1] + this.stepDip(id), HOLD_HAND[b + 2], out);
+    this.gripPoint(id, HOLD_HAND, out);
     this.crowd?.toGrip(id, false, out);
     return out;
   }
@@ -744,7 +763,7 @@ export class PeopleRenderer {
   posePoint(id: number, joint: number, local: readonly number[], out: THREE.Vector3): THREE.Vector3 {
     const s = this.slots, body = ARCHETYPES[s.arch[id]].body;
     const p = [local[0], local[1], local[2]], n = [0, 1, 0];
-    poseVertexState(PIVOTS, body * JOINT_STRIDE + joint, s.prev[id], s.state[id], s.blend[id], s.phase[id], this.poseAmp(id), p, n, this.holdOf(id) === 1, s.hold[id] === 2, s.link[id]);
+    poseVertexState(PIVOTS, body * JOINT_STRIDE + joint, s.prev[id], s.state[id], s.blend[id], s.phase[id], this.poseAmp(id), p, n, this.holdOf(id) === 1, s.hold[id] === 2, s.link[id], this.stanceOf(id, _own));
     return this.toWorld(id, p[0], p[1], p[2], out);
   }
 
@@ -845,8 +864,9 @@ export class PeopleRenderer {
         const dx = s.x[id] - eye.x, dz = s.z[id] - eye.z;
         // shora nebo zdola se měří k nejbližšímu bodu postavy od chodidel po temeno
         const dy = Math.max(0, s.y[id] - eye.y, eye.y - s.y[id] - 1.8 * s.scale[id]);
-        through = lensSolid((dx * lx + dz * lz) / focus, Math.hypot(dx, dy, dz), focus);
-      }
+        through = lensSolid((dx * lx + dz * lz) / focus, Math.hypot(dx, dy, dz), focus, this.screened.has(id));
+        if (through < 1) this.screened.add(id); else this.screened.delete(id);
+      } else this.screened.delete(id);
       if (!close && through === 1 && s.near[id] === 1) { this.leaving.delete(id); continue; }
       const cut = close ? nearSolid(this.nearGap(id), still) : 1, want = Math.min(cut, through);
       // před objektivem mizí postupně; co by řízla blízká rovina, zmizí hned
@@ -863,7 +883,7 @@ export class PeopleRenderer {
     const s = this.slots, balls = ballsOf(s.arch[id], this.wear.get(id)?.bag === 'backpack'), fine = this.crowd?.nearGap(id, this.nearView, balls);
     if (fine != null) return fine;
     const body = ARCHETYPES[s.arch[id]].body, hold = this.holdOf(id);
-    poseParams(PIVOTS, body, { state: s.state[id], prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: this.poseAmp(id), hold: hold === 1, carry: hold === 2, link: s.link[id] }, _pose);
+    poseParams(PIVOTS, body, { state: s.state[id], prev: s.prev[id], blend: s.blend[id], phase: s.phase[id], amp: this.poseAmp(id), hold: hold === 1, carry: hold === 2, link: s.link[id], stance: this.stanceOf(id, _own) }, _pose);
     let gap = Infinity;
     for (const b of balls) {
       _p[0] = b.x; _p[1] = b.y; _p[2] = b.z; _n[0] = _n[2] = 0; _n[1] = 1;
@@ -915,7 +935,7 @@ export class PeopleRenderer {
     if (this.crowd) return Promise.resolve();
     return import('./ultra/UltraCrowd').then((m) => {
       if (this.crowd || !ultraPeople() || this.disposed) return;
-      this.crowd = new m.UltraCrowd(this.slots, (id) => { const own = this.source.get(id)!, p = this.geo === this.roundGeo && !this.gear.has(id) ? streetPalette(own) : own.slice(0, PALETTE_SIZE); return p.map((c) => c & 0xffffff); }, (id) => this.gear.get(id), this.ultraLimit, (id) => this.source.get(id)!, (id) => (this.gear.has(id) ? undefined : this.wear.get(id)));
+      this.crowd = new m.UltraCrowd(this.slots, (id) => { const own = this.source.get(id)!, p = this.geo === this.roundGeo && !this.gear.has(id) ? streetPalette(own) : own.slice(0, PALETTE_SIZE); return p.map((c) => c & 0xffffff); }, (id) => this.gear.get(id), this.ultraLimit, (id) => this.source.get(id)!, (id) => (this.gear.has(id) ? undefined : this.wear.get(id)), (id, out) => this.stanceOf(id, out));
       this.crowd.prepare = this.prepare;
     }).catch((error: unknown) => console.warn('Chodci Ultra se nenačetli', error));
   }
@@ -1028,7 +1048,27 @@ export class PeopleRenderer {
     d.set(shownPalette(this.slots.arch[id], this.slots.scale[id], palette, ultra, this.gear.has(id), this.wear.get(id), true), o);
     if (this.wear.get(id)?.tank && palette[PART.SLEEVE] === palette[PART.SKIN] && !this.gear.has(id)) d[o + PART.SKIN] = withBareShoulders(d[o + PART.SKIN]);
     if (this.wear.get(id)?.bib) d[o + PART.TOP] = withBib(d[o + PART.TOP]);
+    // stráže a lidé ve stejnokroji stojí rovně
+    const a = ARCHETYPES[this.slots.arch[id]], kind = BODIES[a.body].kind, cut = cutParts(a.cut);
+    if (this.gear.has(id)) d.fill(0, o + PALETTE_SIZE + 4, o + PALETTE_SIZE + 8);
+    else d.set(stanceVariant(palette[PART.SKIN], palette[PART.HAIR], this.slots.scale[id], kind === 'child' ? 0.55 : kind === 'senior' ? 0.7 : 1, cut.skirt || cut.coat ? 0.35 : 1), o + PALETTE_SIZE + 4);
+    if (this.taken.has(id)) d[o + PALETTE_SIZE + 5] = 0;
     this.writeExtras(id);
+  }
+
+  /** postoj postavy (`Stance`); stejný ve všech podobách */
+  stanceOf(id: number, out: number[] = [0, 0, 0, 0]): number[] {
+    const d = this.pal.image.data as Float32Array, o = id * PAINT_TEXELS * 4 + PALETTE_SIZE + 4;
+    for (let i = 0; i < 4; i++) out[i] = d[o + i];
+    return out;
+  }
+
+  /** na dlaň se někdo ptá, aby do ní něco dal (kufr, telefon, vodítko): paže dál visí jako dřív, ať předmět neputuje */
+  private handsTaken(id: number): void {
+    this.taken.add(id);
+    const d = this.pal.image.data as Float32Array, o = id * PAINT_TEXELS * 4 + PALETTE_SIZE + 5;
+    if (!d[o]) return;
+    d[o] = 0; this.pal.needsUpdate = true;
   }
 
   /** nese teď tašku? Ve voze ji podrobná postava také nemá. */

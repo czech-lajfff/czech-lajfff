@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InstancedMesh, Matrix4, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import type { GameCtx } from '../../src/core/ctx';
 import type { LoadedTile } from '../../src/world/WorldStream';
 import { Polyline } from '../../src/core/util';
@@ -113,3 +113,43 @@ it('patky příčníku na Klárově sahají na obě strany podchodu, závěs zů
     expect(found).toBe(true);
   }
 });
+
+  it('stožár přisazený k lampě pod mostem okruhu končí u spodního líce desky', () => {
+    const mounts = supports as Record<string, number[]>, key = Object.keys(mounts).find((k) => !(mounts[k][8] & 1))!, [tx, tz] = key.split(',').map(Number), m = mounts[key];
+    const tile = { key, tx, tz, data: { rails: [] } } as unknown as LoadedTile;
+    const x = tx * 500 + m[4] / 10, z = tz * 500 + m[5] / 10, lx = x + 1.2, lz = z - 0.7;
+    // deska začíná až u lampy: na původním místě stožáru není
+    let slab: { id: number; y: number } = { id: 95598759, y: 6.5 };
+    const ctx = {
+      terrain: { heightAt: () => 0 },
+      collision: { groundAt: () => ({ y: 0 }), bridges: { deckAt: (px: number, pz: number, _max: unknown, id?: number) => id === slab.id && Math.hypot(px - lx, pz - lz) < 0.5 ? slab.y : null } },
+      world: { onTileLoaded: [], onTileUnloaded: [], forEachTile: (f: (t: LoadedTile) => void) => f(tile), tilesNear: () => [tile] },
+    } as unknown as GameCtx;
+    const oh = new TramOverhead(ctx), cam = new Vector3(x, 2, z), at = new Matrix4(), p = new Vector3(), scale = new Vector3(), q = new Quaternion();
+    oh.lamps = { revision: 1, mastLamp: (ax: number, _y: number, az: number) => Math.hypot(ax - x, az - z) < 0.01 ? { x: lx, z: lz } : null };
+    const poles = oh.group.getObjectByName('tram-wire-supports') as InstancedMesh;
+    const top = () => {
+      for (let i = 0; i < poles.count; i++) {
+        poles.getMatrixAt(i, at); at.decompose(p, q, scale);
+        if (Math.hypot(p.x - lx, p.z - lz) < 0.01 && scale.y > 2) return p.y + scale.y / 2;
+      }
+      return NaN;
+    };
+    // špička původně nad spodním lícem i nad deskou, pata pod ní: 95598759 má desku 1,4 m, 4700780 1 m, 1331094278 0,5 m
+    for (const [id, y, soffit] of [[95598759, 6.5, 5.1], [95598759, 5.9, 4.5], [4700780, 6.5, 5.5], [1331094278, 6.5, 6], [95598759, 8.15, 6.75]] as const) {
+      slab = { id, y };
+      oh.lamps = { revision: oh.lamps!.revision + 1, mastLamp: oh.lamps!.mastLamp };
+      oh.update(cam);
+      expect(top(), `${id} ${y}`).toBeCloseTo(Math.min(soffit, CONTACT_HEIGHT + 1.15), 3);
+      // ani v Ultra nesmí do desky zasáhnout žádný díl u stožáru (objímka končí 0,2 m nad ním)
+      ultraMode.set(true); oh.update(cam);
+      for (let i = 0; i < poles.count; i++) {
+        poles.getMatrixAt(i, at); at.decompose(p, q, scale);
+        // svislé díly (osa nahoru) i šikmá ramena: nejvyšší bod kteréhokoli dílu u stožáru
+        const up = new Vector3(0, 1, 0).applyQuaternion(q), high = p.y + Math.abs(up.y) * scale.y / 2;
+        const reach = Math.abs(up.x * scale.y / 2), reachZ = Math.abs(up.z * scale.y / 2);
+        if (Math.hypot(Math.max(0, Math.abs(p.x - lx) - reach), Math.max(0, Math.abs(p.z - lz) - reachZ)) < 0.01) expect(high, `ultra ${id} ${y}`).toBeLessThanOrEqual(soffit + 1e-3);
+      }
+      ultraMode.set(false);
+    }
+  });

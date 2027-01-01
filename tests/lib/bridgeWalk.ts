@@ -37,6 +37,8 @@ const DECK_STARTS: readonly DeckStart[] = [
   [30761377, -1, 1254.20, 195.40, 24.80], [30761381, -1, 1255.60, 196.10, 24.70], [30761384, -1, 1277.80, 157.00, 24.70],
   [905921524, 1, 1255.60, 196.10, 24.70], [905921524, -1, 1254.20, 195.40, 24.80], [905923353, 1, 1277.80, 157.00, 24.70],
   [905923353, -1, 1276.40, 156.40, 24.80], [1352713606, 1, 1254.20, 195.40, 24.80], [1352713607, 1, 1273.80, 160.90, 24.80],
+  // Cyklomost přes Pod Krejcárkem: schody, pěšina i cyklostezka končí na desce u opěry, pod ní je zem o 3,6 až 5,4 m níž.
+  [27940761, -1, 3336.30, -447.60, 69.64], [294030790, -1, 3336.30, -447.60, 69.64], [81835525, -1, 3344.30, -447.50, 70.30],
 ];
 /** Opačná výjimka: [OSM ID, směr, x, z, výška terénu]. Zkouška by tu začala na desce, kam se od země dojít nedá,
  *  a pád z ní je jen vlastnost zkoušky. Platí pro jeden směr a jen na skutečném začátku.

@@ -58,7 +58,7 @@ import { buildJanackovoStairs } from './janackovoStairs';
 import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
-import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, highDeck, highDeckClipped, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, type HighDeck } from './highDecks';
+import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, highDeck, highDeckClipped, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, type HighDeck } from './highDecks';
 import { prepareJiraskuv } from './jiraskuvBridge';
 import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
 import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
@@ -803,8 +803,9 @@ export class Bridges {
     for (const r of world.bridges) if (r.bridge && r.id !== 1327951157 && !r.tunnel && !troja.ids.has(r.id) && !FOOTBRIDGES.some((f) => f.id === r.id) && r.id !== MALOVANKA_MERGED) items.push({ id: r.id, p: r.p,
       // Samostatný chodník vede vedle nájezdu; přidaný pás by ho po zvednutí vozovky překryl.
       // Bubenská 628818165 je podle OSM bez chodníků. Přidaný pás překrýval souběžnou pěšinu.
+      // Sjezd na Kartouzskou 36580954 nemá chodníky a přidaný pás zasahoval přes metr do pruhu vedlejší ulice.
       // Ramena 142816864 a 144074230 u Vltavské jdou rovnoběžně 3,06 m od sebe, proto hw ≤ 1,50 m.
-      w: r.name === 'Karlův most' ? CHARLES_HW * 2 : r.id === 1112129284 || r.id === 172909891 || r.id === 628818165 ? r.w
+      w: r.name === 'Karlův most' ? CHARLES_HW * 2 : r.id === 1112129284 || r.id === 172909891 || r.id === 628818165 || r.id === 36580954 ? r.w
         : r.id === 142816864 || r.id === 144074230 ? Math.min(r.w + 2 * bridgeWalk(r.w), 3)
         : r.w + 2 * bridgeWalk(r.w),
       name: r.name, rail: false, steps: r.t === 'steps', road: WALKWAYS.has(r.t) ? undefined : r.w, layer: r.layer,
@@ -1143,6 +1144,7 @@ export class Bridges {
     const patockovaFloor = patockovaFloors();
     this.plynojemWalk = items.findIndex(it => it.id === 128553086);
     const highDecks = new Map<number, HighDeck>();
+    const fills: [number, Pick<HighDeck, 'hw' | 'approaches' | 'stairs' | 'p'>][] = [];
     const routes = items.map((it, way) => ({ it, way, restoring: false }))
       // sjezdy, které se dorovnávají na sousední desku, až po ní
       .sort((a, b) => Number(DECK_JOINS.has(a.it.id)) - Number(DECK_JOINS.has(b.it.id)));
@@ -1268,7 +1270,7 @@ export class Bridges {
         this.addCertovka(terrain, pavingGeo, deckGeo, pierGeo, stoneGeo, railGeo);
         continue;
       }
-      let p: number[] = malovankaDeckAxis(it.id, it.p) ?? profiledAxis(it.id, it.p) ?? Array.from(it.p);
+      let p: number[] = malovankaDeckAxis(it.id, it.p) ?? okruhAxis(it.id, it.p) ?? profiledAxis(it.id, it.p) ?? Array.from(it.p);
       const barrandov = barrandovApproach(it.id, p);
       // Čelo posunout 3,2 m po ose 121679888. Jinak buňka náspu zvedne
       // i pěší lávku 116767540 pod silnicí o téměř šest metrů.
@@ -1521,6 +1523,11 @@ export class Bridges {
         const y = hlavkuvNorthExit(it.id, p[i * 2], p[i * 2 + 1], terrain.waterLevelAsl);
         if (y !== undefined) heights[i] = y;
       }
+      for (let i = 0; i < n; i++) {
+        const y = okruhHeight(it.id, p[i * 2], p[i * 2 + 1], terrain.waterLevelAsl);
+        // U ústí Mrázovky platí dosavadní výška, kde je vyšší (pod mosty tam drží průjezd).
+        if (y !== undefined) heights[i] = tunnelEnd === undefined ? y : Math.max(y, heights[i]);
+      }
       if (tunnelEnd !== undefined) for (let i = 0; i < n; i++) {
         heights[i] = ringDeckY(it.id, p[i * 2], p[i * 2 + 1], heights[i]);
         hs[i] = Math.min(hs[i], heights[i] - 0.45);
@@ -1651,6 +1658,8 @@ export class Bridges {
       applyCrest(it.id, cum, heights, terrain.waterLevelAsl);
       applyJoint(it.id, p, cum, heights, terrain.waterLevelAsl);
       applyLine(it.id, p, heights, hs, terrain.waterLevelAsl);
+      const fill = okruhFill(it.id, p, heights);
+      if (fill.length) fills.push([it.id, { p, hw: it.w / 2, approaches: [fill], stairs: [] }]);
       const bubny = bubnyRails.has(it.id);
       const bubnyStart = it.id === 1488042434 || it.id === 1124808860;
       const bubnyEnd = it.id === 1419167549 || it.id === 1124808859;
@@ -1771,7 +1780,8 @@ export class Bridges {
           clipEndCap: mouthCap(i, 1) || (roadEnd && L - cum[i+1] < hw + 0.3) || (it.id === rampId && L - cum[i+1] < hw + 0.3) || (it.id === 172909891 && L - cum[i + 1] < hw) || i === n - 2 && (it.id === HLAVKUV_WALK || it.id === 120699288 || (approachEnds[1] && (oldTownDock || portServiceRoad))),
           // U Valčíkovy končí schody na spodní pěšině 53804188 pouhých 1,46 m
           // od osy lávky. Opora končí na hraně chodníku bez římsy a přesahu.
-          supportHalfWidth: it.id === 458069646 && i >= n - 3 ? hw - bridgeWalk(it.w) : undefined,
+          // Na náspu Kartouzské nese jen vozovka: po okraji desky by z pěšiny vedle šlo vyjít nahoru a na konci spadnout.
+          supportHalfWidth: it.id === 458069646 && i >= n - 3 ? hw - bridgeWalk(it.w) : okruhFilled(it.id, p[i * 2]) ? it.w / 2 : undefined,
           joinPrevUx, joinPrevUz, joinNextUx, joinNextUz };
         // Kolej Rokytky začínající na zemi: půlkruhový přesah by držel jednu výšku nad klesajícím terénem.
         if (rokytka && i === 0 && seg.ha - terrain.heightAt(seg.ax, seg.az) < 0.05) seg.clipStartCap = true;
@@ -2356,7 +2366,7 @@ export class Bridges {
         this.walls.push({ ax, az, bx, bz, base: bottom, top });
       }
     }
-    for (const [id, high] of highDecks) {
+    for (const [id, high] of [...highDecks, ...fills]) {
       const { hw } = high;
       // Plné prosté opěry pod nájezdy; rozpětí nad ulicí a chodníky zůstává volné.
       for (const pieces of high.approaches) {
@@ -2804,6 +2814,8 @@ export class Bridges {
     const tracks = lanes.filter(l => l.tram).map(l => l.seg);
     const stations = new Map<number, number>();
     const hlavkuvAsphalt: DeckSeg[] = [];
+    /** Konce kreslených dílů vozovky silničních mostů: na ně navazuje náběh na konci nájezdu. */
+    const deckAsphalt: { road: number; x: number; z: number; y: number; hw: number }[] = [];
     const hlavkuvPaint: { seg: DeckSeg; offset: number; width: number; from: number; to: number }[] = [];
     const asphalt = (seg: DeckSeg, profile?: (x: number, z: number) => number, overlap?: number, surface?: THREE.BufferGeometry, end?: RoadEndProfile): void => {
       const road = seg.way === undefined ? 0 : items[seg.way]?.id ?? 0;
@@ -2819,6 +2831,7 @@ export class Bridges {
       // Vyjmenované silniční mosty v úrovni země: nakreslená vozovka i čáry překryjí chodníky a značení ulice.
       const s = ROAD_DECK_IDS.includes(road) && !profile
         ? { ...seg, ha: seg.ha + cover(seg.ax, seg.az, seg.ha), hb: seg.hb + cover(seg.bx, seg.bz, seg.hb) } : seg;
+      if (ROAD_DECK_IDS.includes(road)) deckAsphalt.push({ road, x: s.ax, z: s.az, y: s.ha, hw: s.hw }, { road, x: s.bx, z: s.bz, y: s.hb, hw: s.hw });
       if (surface) asphaltGeo.push(surface);
       else if (s.id !== 1112129284 && s.id !== 172909891) asphaltGeo.push(topStrip(s, 0, s.hw * 2, BRIDGE_ASPHALT_LIFT, profile, overlap, end));
       if (s.hw < 3 || s.way === undefined) return;
@@ -2891,6 +2904,25 @@ export class Bridges {
         }
         k = e;
       }
+    }
+    // Konec nájezdu silničního mostu: vozovka leží o desítku centimetrů výš než ulice pod ní a pod hranou bylo
+    // vidět kamenné tělo desky. Krátký náběh ji svede na ulici (jen obraz, auta jedou po zemi).
+    for (const [id, high] of highDecks) if (ROAD_DECK_IDS.includes(id) && id !== 25925537) for (const pieces of high.approaches) {
+      const end = pieces.at(-1);
+      const from = end && deckAsphalt.find((p) => p.road === id && Math.hypot(p.x - end.bx, p.z - end.bz) < .05);
+      if (!end || !from) continue;
+      const length = Math.hypot(end.bx - end.ax, end.bz - end.az) || 1, ux = (end.bx - end.ax) / length, uz = (end.bz - end.az) / length;
+      // Kam zasahuje širší deska vedlejší vozovky, drží se náběh nad ní, jinak by z něj vyčníval kámen.
+      const beside = [...highDecks].filter(([other]) => other !== id && ROAD_DECK_IDS.includes(other))
+        .map(([, deck]) => ({ deck, axis: new Polyline(deck.p) }));
+      const nose = (x: number, z: number) => {
+        const t = Math.max(0, Math.min(1, ((x - end.bx) * ux + (z - end.bz) * uz) / 3));
+        const y = from.y + (terrain.heightAt(x, z) + .02 - from.y) * t;
+        return Math.max(y, ...beside.filter(({ deck, axis }) => axis.project(x, z).d <= deck.hw + .5).map(({ deck }) => deck.heightAt(x, z)));
+      };
+      // Po metru napříč i po délce, ať sleduje svah i hranu vedlejší desky.
+      for (let k = 0; k < 3; k++) for (let off = -from.hw + .5; off < from.hw; off++) asphaltGeo.push(topStrip({ ax: end.bx + ux * k,
+        az: end.bz + uz * k, bx: end.bx + ux * (k + 1), bz: end.bz + uz * (k + 1), ha: 0, hb: 0, hw: from.hw }, off, 1, BRIDGE_ASPHALT_LIFT, nose, 0));
     }
     const hlavkuvSections = hlavkuvAsphalt.map(hlavkuvAsphaltSection);
     if (hlavkuvSlabs.length && hlavkuvSections.length) {

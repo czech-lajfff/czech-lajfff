@@ -6,7 +6,7 @@ import { Euler, Quaternion, Vector3, type Bone } from 'three';
 import { BONE, gaitPose, idlePose, legTo, blendPose, newPose, type AvatarDims, type PoseOut } from '../../player/avatarPose';
 import { horsePose } from '../../player/horsePose';
 import { sportPose, type SportPose, type SportState } from '../../player/sportPose';
-import { BEND_ANGLES, bendDepth, bodyDrop, bodyLean, bodyTip, CARRY_ANGLES, HOLD_ANGLES, PIVOTS_PER_ARCH, saveHeight, saveSide, STATE, STOW_ANGLES, STROKE, stroke, swimHead, stateAngle, linkAngle, talkLift } from '../rig';
+import { BEND_ANGLES, bendDepth, bodyDrop, bodyLean, bodyTip, CARRY_ANGLES, HOLD_ANGLES, PIVOTS_PER_ARCH, ARMS, NO_STANCE, stancePose, type Stance, saveHeight, saveSide, STATE, STOW_ANGLES, STROKE, stroke, swimHead, stateAngle, linkAngle, talkLift } from '../rig';
 import type { SeatBack } from '../seatBack';
 export { SEAT_BACKS, type SeatBack } from '../seatBack';
 import { PIVOTS } from '../archetypes';
@@ -79,6 +79,8 @@ export interface PedPose {
   lower?: number;
   /** plynulé zvednutí a puštění paže; bez hodnoty hned */
   arm?: HeldArm;
+  /** postoj stojícího; bez hodnoty rovný */
+  stance?: Stance;
   /** držení za ruku (`LINK`) */
   link?: number;
   /** délka dvojkroku při měřítku 1 (m) */
@@ -277,6 +279,10 @@ export function gazeTo(dx: number, dy: number, dz: number, heading: number, reac
   return Math.abs(yaw) > 2.1 ? null : [yaw, -Math.atan2(dy, far)];
 }
 
+const stance = [0, 0, 0, 0, 0, 3, 0];
+/** kostra Ultra má kolena pokrčená už v klidovém stoji, postoj jim přidává méně */
+const KNEE = 0.6;
+
 /** póza ve stavu s prolnutím; vrací i natočení celého těla při pádu (0 = stojí) */
 export function pedPose(d: AvatarDims, body: number, p: PedPose, out: PoseOut): { lean: number; down: number; drop: number } {
   pose(d, body, p.state, p, out);
@@ -296,6 +302,25 @@ export function pedPose(d: AvatarDims, body: number, p: PedPose, out: PoseOut): 
   if (link && !(side && p.hold)) {
     const u = UPPER[side] * 3;
     out.rot[u] = linkAngle(link, side, 0)!; out.rot[u + 1] = (side ? 1 : -1) * linkAngle(link, side, 2)!; out.rot[u + 2] = 0; out.rot[u + 3] = linkAngle(link, side, 1)!; out.rot[u + 4] = 0;
+  }
+  // postoj stojícího jako u jednoduché postavy: boky do strany s chodidly na místě, pokrčená odlehčená noha,
+  // natočený trup a hlava, nakloněná ramena a paže
+  const own = p.stance ?? NO_STANCE, [shift, turn, head, roll, knee, free, arms] = stancePose(own, p.prev, p.state, p.blend, stance), r = out.rot, bend = knee * KNEE;
+  out.pelvisX = shift; out.freeLeg = free - 2; out.freeDrop = 0;
+  if (shift || turn || head) {
+    const lean = -Math.asin(shift / (d.hipY - d.ankleY));
+    r[BONE.SPINE * 3 + 1] += turn / 2; r[BONE.CHEST * 3 + 1] += turn / 2; r[BONE.HEAD * 3 + 1] += head;
+    r[BONE.SPINE * 3 + 2] += roll / 2; r[BONE.CHEST * 3 + 2] += roll / 2; r[BONE.HEAD * 3 + 2] -= roll / 2;
+    for (const side of THIGH) { r[side * 3 + 2] += lean; r[side * 3 + 8] -= lean; }
+    const leg = THIGH[free - 2] * 3, thigh = r[leg], shin = thigh + r[leg + 3];
+    r[leg] -= bend / 2; r[leg + 3] += bend; r[leg + 6] -= bend / 2;
+    // o kolik se ohnutá noha zkrátila, o tolik níž nasedá kyčel
+    out.freeDrop = (d.hipY - d.kneeY) * (Math.cos(thigh) - Math.cos(r[leg])) + (d.kneeY - d.ankleY) * (Math.cos(shin) - Math.cos(r[leg] + r[leg + 3]));
+  }
+  if (arms && !held && !link) for (let i = 0; i < 2; i++) {
+    const to = ARMS[own[1]]?.[i], u = UPPER[i] * 3;
+    if (!to) continue;
+    r[u] += (to[0] - r[u]) * arms; r[u + 1] += ((i ? 1 : -1) * to[1] - r[u + 1]) * arms; r[u + 3] += (to[2] - r[u + 3]) * arms;
   }
   const t = p.blend;
   return {
