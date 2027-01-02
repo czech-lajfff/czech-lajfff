@@ -16,9 +16,9 @@ describe('viditelnost údajů HUD', () => {
     expect(g.update({ ...base, now: INTRO_MS + 1 })).toEqual({ money: false, energy: false, ticket: false, alcohol: false, date: false, help: true });
     expect(g.update({ ...base, now: HELP_MS + 1 }).help).toBe(false);
   });
-  it('klávesy chůze neukazuje ve voze MHD ani v letadle, kde by kryly panel jízdy', () => {
-    for (const mode of ['transit', 'flight'] as const) for (const all of [false, true]) expect(new HudGlance().update({ ...base, mode, all }).help).toBe(false);
-    for (const mode of ['foot', 'car', 'indoor'] as const) expect(new HudGlance().update({ ...base, mode }).help).toBe(true);
+  it('klávesy chůze ukazuje jen pěšky a v interiéru, ve vozidle by kryly panely a neplatí', () => {
+    for (const mode of ['car', 'transit', 'flight'] as const) for (const all of [false, true]) expect(new HudGlance().update({ ...base, mode, all }).help).toBe(false);
+    for (const mode of ['foot', 'indoor'] as const) expect(new HudGlance().update({ ...base, mode }).help).toBe(true);
   });
   it('změnu peněz ukáže na několik sekund a dluh stále', () => {
     const { g, at } = calm(), now = INTRO_MS + 100_000;

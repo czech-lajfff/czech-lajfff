@@ -21,6 +21,25 @@ export function tramBands(s: DeckSeg, tracks: DeckSeg[]) {
   return bands;
 }
 
+/** Koleje, které mohou do úseku `s` zasáhnout pásem: `tramBands` pak neprochází všechny koleje všech mostů. */
+export function nearbyTracks(tracks: DeckSeg[]) {
+  // Pás se počítá z celé koleje, i když do pruhu úseku zasahuje jen částí: dosah proto roste s délkou koleje.
+  const items = tracks.map((t) => ({ t, x: (t.ax + t.bx) / 2, z: (t.az + t.bz) / 2, r: 1.5 * Math.hypot(t.bx - t.ax, t.bz - t.az) + t.hw + 1 }))
+    .sort((a, b) => a.x - b.x);
+  const widest = items.reduce((m, i) => Math.max(m, i.r), 0);
+  return (s: DeckSeg): DeckSeg[] => {
+    const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2, own = Math.hypot((s.bx - s.ax) / 2, (s.bz - s.az) / 2) + s.hw;
+    let lo = 0, hi = items.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (items[m].x < x - own - widest) lo = m + 1; else hi = m; }
+    const out: DeckSeg[] = [];
+    for (let i = lo; i < items.length && items[i].x <= x + own + widest; i++) {
+      const it = items[i], reach = own + it.r;
+      if (Math.abs(it.x - x) <= reach && Math.abs(it.z - z) <= reach) out.push(it.t);
+    }
+    return out;
+  };
+}
+
 /** Staničení od začátku cesty zachová rytmus 3 + 6 m i přes zlomy výšky asfaltu. */
 export function bridgeMarkings(hw: number, lanes: number, start: number, length: number, bands: [number, number][],
   paint: (offset: number, width: number, from: number, to: number) => void) {

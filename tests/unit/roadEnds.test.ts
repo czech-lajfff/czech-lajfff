@@ -1,4 +1,5 @@
 import { Polyline } from '../../src/core/util';
+import { highDeck } from '../../src/world/highDecks';
 import { palackehoWalkPath } from '../../src/world/palackehoWalks';
 import { PALACKEHO_FRAME as frame, PALACKEHO_ROAD } from '../../src/world/palackehoLayout';
 import { stefanikClipmap, stefanikTerrainJoin } from '../../src/world/stefanikTerrainJoin';
@@ -36,24 +37,23 @@ beforeAll(() => {
   }
 }, 30000);
 
-for (const [name, id, start] of [
-  ['Jižní spojka', 25923942, false], ['5. května', 1058830967, true],
-  ['Jižní spojka zpět', 25923937, true], ['5. května zpět', 913591235, false],
-  ['5. května odbočka', 4844921, false],
-  ['5. května východ', 913591234, false], ['5. května východ zpět', 913591235, true],
-] as const) it(`${name} – čelo mostu dosedá na ulici po celé šířce`, () => {
-  const { p: axis, w } = base.bridges.find(r => r.id === id)!;
-  const p = id === 913591235 && start ? [3203.59, 5096.53, ...axis.slice(2)] : axis;
+/** Koncový bod osy a jednotkový směr ven z ní. */
+function endOf(p: ArrayLike<number>, start: boolean) {
   const i = start ? 0 : p.length - 2, j = start ? 2 : i - 2;
   const dx = p[i] - p[j], dz = p[i + 1] - p[j + 1], length = Math.hypot(dx, dz);
-  const ux = dx / length, uz = dz / length;
+  return { x: p[i], z: p[i + 1], ux: dx / length, uz: dz / length };
+}
+
+function meetsStreet(p: ArrayLike<number>, start: boolean, w: number) {
+  const end = endOf(p, start), { ux, uz } = end;
   for (const offset of [-w / 2, -w / 4, 0, w / 4, w / 2]) {
-    const x = p[i] + uz * offset, z = p[i + 1] - ux * offset;
+    const x = end.x + uz * offset, z = end.z - ux * offset;
     const at = (s: number, hint = Infinity) => collision.groundAt(x + ux * s, z + uz * s, hint);
     expect(at(-0.01).bridge).toBe(true);
+    const where = `konec ${x.toFixed(1)}, ${z.toFixed(1)}, příčně ${offset}: deska ${at(-0.01).y.toFixed(3)}, za ní ${at(0.01).y.toFixed(3)}, terén ${collision.terrain.heightAt(x, z).toFixed(3)}`;
     // Souběžný chodník může přesahovat za čelo. Rozhoduje výška obou povrchů.
-    expect(Math.abs(at(0.01).y - collision.terrain.heightAt(x, z))).toBeLessThan(0.05);
-    expect(Math.abs(at(-0.01).y - at(0.01).y)).toBeLessThan(0.05);
+    expect(Math.abs(at(0.01).y - collision.terrain.heightAt(x, z)), where).toBeLessThan(0.05);
+    expect(Math.abs(at(-0.01).y - at(0.01).y), where).toBeLessThan(0.05);
     for (const dir of [-1, 1]) {
       let y = at(-12 * dir).y;
       for (let k = -47; k <= 48; k++) {
@@ -63,6 +63,29 @@ for (const [name, id, start] of [
       }
     }
   }
+}
+
+for (const [name, id, start] of [
+  ['Jižní spojka', 25923942, false], ['5. května', 1058830967, true],
+  ['Jižní spojka zpět', 25923937, true], ['5. května zpět', 913591235, false],
+  ['5. května odbočka', 4844921, false],
+  ['5. května východ', 913591234, false], ['5. května východ zpět', 913591235, true],
+] as const) it(`${name} – čelo mostu dosedá na ulici po celé šířce`, () => {
+  const { p: axis, w } = base.bridges.find(r => r.id === id)!;
+  const p = id === 913591235 && start ? [3203.59, 5096.53, ...axis.slice(2)] : axis;
+  // Desky Jižní spojky na tomto konci nekončí na ulici: dál stoupá nájezd na opěrách. Kontroluje se proto zvlášť,
+  // že deska navazuje na nájezd, a že konec nájezdu dosedá na ulici stejně přísně jako čelo desky jinde.
+  const line = name.startsWith('Jižní spojka') ? highDeck(id, p, w / 2, collision.terrain)!.p : undefined;
+  if (line) {
+    const { x: dx0, z: dz0, ux, uz } = endOf(p, start);
+    for (const offset of [-w / 2, -w / 4, 0, w / 4, w / 2]) {
+      const x = dx0 + uz * offset, z = dz0 - ux * offset;
+      const before = collision.groundAt(x - ux * 0.01, z - uz * 0.01), after = collision.groundAt(x + ux * 0.01, z + uz * 0.01);
+      expect(before.bridge && after.bridge, `deska → nájezd, příčně ${offset}`).toBe(true);
+      expect(Math.abs(before.y - after.y)).toBeLessThan(0.05);
+    }
+  }
+  meetsStreet(line ?? p, start, w);
 });
 
 for (const [name, x, z, angle, half, height] of [

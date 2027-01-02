@@ -102,6 +102,22 @@ export class Polyline {
     }
     return { s: bs, d: best };
   }
+  /** Jako `project`, ale dál než `reach` nepočítá: pro d < `reach` stejný výsledek, jinak `d` ≥ `reach`. */
+  projectWithin(x: number, z: number, reach: number): { s: number; d: number } {
+    const { pts, cum } = this, r = reach + 0.01;
+    let best = Infinity, bs = 0;
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3];
+      if ((ax < x - r && bx < x - r) || (ax > x + r && bx > x + r) || (az < z - r && bz < z - r) || (az > z + r && bz > z + r)) continue;
+      const dx = bx - ax, dz = bz - az;
+      const l2 = dx * dx + dz * dz || 1;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+      const px = ax + dx * t, pz = az + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < best) { best = d; bs = cum[i / 2] + t * Math.sqrt(l2); }
+    }
+    return { s: bs, d: best };
+  }
 }
 
 /** Douglas–Peucker: méně vrcholů u úzkých pásů (chodníky, cesty, tramvajové pásy) */

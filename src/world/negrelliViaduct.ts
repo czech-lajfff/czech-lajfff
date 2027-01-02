@@ -118,12 +118,12 @@ export function parapetRuns(terrain: Ground, deckAt: (x: number, z: number) => n
   });
   // Deska končí rovně: bod za koncem koleje v ní neleží.
   const covered = (x: number, z: number) => lines.some(({ line, half }) => {
-    const { s, d } = line.project(x, z);
+    const { s, d } = line.projectWithin(x, z, half - 0.25);
     return d < half - 0.25 && s > 0.05 && s < line.length - 0.05;
   });
   /** Zeď by stála v cizím průjezdném profilu, nebo jen kryje úzkou mezeru mezi dvěma deskami. */
   const unseen = (own: number, x: number, z: number, cx: number, cz: number) => clear.some(({ line, half }, j) => {
-    const { s, d } = line.project(x, z);
+    const { s, d } = line.projectWithin(x, z, Math.max(1.75, half + 1.5));
     if (d < 1.75) return true;
     if (j === own || d >= half + 1.5) return false;
     const [qx, qz] = line.sample(s);

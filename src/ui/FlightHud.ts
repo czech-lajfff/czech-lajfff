@@ -28,7 +28,11 @@ export class FlightHud {
       <div class="fh-ils hidden"><div class="fh-ils-text"></div>
         <div class="fh-loc"><i></i><b></b></div><div class="fh-gs"><i></i><b></b></div></div>
       <div class="fh-hint"></div>`;
-    document.getElementById('hud')?.appendChild(this.el) ?? document.body.appendChild(this.el);
+    const hud = document.getElementById('hud');
+    (hud ?? document.body).appendChild(this.el);
+    if (hud) new ResizeObserver(([entry]) => {
+      hud.style.setProperty('--flight-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
+    }).observe(this.el, { box: 'border-box' });
     const q = <T extends HTMLElement>(s: string) => this.el.querySelector(s) as T;
     this.main = q('.fh-main'); this.sub = q('.fh-sub'); this.ils = q('.fh-ils'); this.ilsText = q('.fh-ils-text');
     this.loc = q('.fh-loc i'); this.gs = q('.fh-gs i'); this.hint = q('.fh-hint');

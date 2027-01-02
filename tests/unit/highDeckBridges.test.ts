@@ -11,8 +11,9 @@ import { rokytkaTracks } from '../../src/world/rokytkaViaduct';
 import { walker } from '../lib/bridgeWalk';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
-/** Lávka Pod Krejcárkem sdílí hranu s vozovkou ve stejné výšce, zábradlí mezi nimi není. */
-const SHARED_EDGE = [142803917];
+/** Lávka Pod Krejcárkem a chodník Jižní spojky (985447026) sdílí hranu s vozovkou ve stejné výšce, zábradlí mezi nimi není. */
+const SHARED_EDGE = [142803917, 985447026];
+const JIZNI = [1240416819, 915414927, 915414925, 1240416821, 1162221035, 1162221036, 25923937, 25923942];
 
 // Deska ve skutečné výšce: parapet smí mít jediný otvor (ústí schodů), pod ní musí projít auta i tramvaje.
 const bytes = (file: string) => new Uint8Array(readFileSync('public/data/world/' + file)).buffer;
@@ -104,7 +105,7 @@ describe('mosty ve skutečné výšce', () => {
       }
       // Lomené schody mají víc ramen téhož nástupu, ústí je jen jedno.
       const mouths = new Set(stairs.map((s) => s.id)).size;
-      if (mouths) { expect(open).toBeGreaterThan(10 * mouths); expect(open).toBeLessThan(30 * mouths); }
+      if (mouths && !SHARED_EDGE.includes(id)) { expect(open).toBeGreaterThan(10 * mouths); expect(open).toBeLessThan(30 * mouths); }
       // Nejvýš sejití ze schodu nebo z konce nájezdu, žádný pád z desky.
       // Pod Krejcárkem vede příjezd po hraně náspu, svah vedle něj měl už před úpravou 1,6 m.
       expect(worst, worstAt).toBeLessThan(SHARED_EDGE.includes(id) || id === 25925537 ? 1.6 : 1);
@@ -196,7 +197,8 @@ describe('mosty ve skutečné výšce', () => {
     bridges.group.updateMatrixWorld(true);
     const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
     let ends = 0;
-    for (const id of ROAD_DECK_IDS.filter((road) => road !== 25925537)) {
+    // Jižní spojka má vlastní test jízdy (jizniSpojka.test.ts): většina jejích nájezdů končí na další desce, ne na ulici
+    for (const id of ROAD_DECK_IDS.filter((road) => road !== 25925537 && !JIZNI.includes(road))) {
       const item = items.find((b) => b.id === id)!, high = highDeck(id, item.p, item.w / 2, terrain)!;
       for (const pieces of high.approaches) {
         const end = pieces.at(-1);

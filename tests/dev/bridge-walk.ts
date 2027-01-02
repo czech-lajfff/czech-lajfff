@@ -3,6 +3,8 @@
 // z mostu chůzí nepodařilo dojít do 12 m, jen poznamená (souhrn notFound), nedosažitelnost tím doložená není.
 // Bez přepínače vypíše všechny vadné směry. --compare selže při nové nebo horší události i při chybějícím známém úseku.
 // bridge-walk-known.json obsahuje [OSM ID, směr, začátek v metrech, konec v metrech, události] z 7fc1dc4607.
+// 985447025 (schody z Jižní spojky) přidáno 2. 1. 2027: události vyrábí klička OSM nad volným prostorem a start sondy pod schody;
+// průchodnost nakreslené trasy hlídá tests/unit/jizniSchody.test.ts.
 // 31. 12. 2026 vyřazeno 29 opravených směrů a jedna opravená událost z dalšího.
 // Dále vyřazeno 21 směrů a dvě události z dalších dvou (start na mostovce, DECK_STARTS), s čistou postavou přibyl skok u 904269254.
 // Deset směrů začíná schválně na zemi (GROUND_STARTS), jinak by padaly jen kvůli začátku zkoušky na desce.

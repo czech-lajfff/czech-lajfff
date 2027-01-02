@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drivenSaveSpot, planeCrashSpot, vehicleExit } from '../../src/vehicles/vehicleExit';
+import { canOfferVehicleExit, drivenSaveSpot, planeCrashSpot, vehicleExit } from '../../src/vehicles/vehicleExit';
 import { Collision } from '../../src/world/Collision';
 
 const pos = { x: 0, y: 7, z: 0 };
@@ -89,4 +89,17 @@ describe('uložení za jízdy vlastním autem', () => {
     expect(drivenSaveSpot({ ...empty, groundAt: () => wet }, car)).toBeUndefined();
     expect(drivenSaveSpot({ ...empty, resolve: () => ({ ...clear, hit: true }) }, car)).toBeUndefined();
   });
+});
+
+
+it.each([
+  ['plane', true, false, false, false],
+  ['plane', false, false, false, true],
+  ['plane', false, true, false, false],
+  ['car', false, false, true, false],
+  ['car', false, false, false, true],
+  ['rowboat', false, false, false, true],
+  ['bike', false, false, false, true],
+] as const)('běžný výstup %s (ve vzduchu %s, zamčeno %s, Jízda %s)', (kind, airborne, controlsLocked, ride, expected) => {
+  expect(canOfferVehicleExit({ kind, airborne, controlsLocked }, ride)).toBe(expected);
 });

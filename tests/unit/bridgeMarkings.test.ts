@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bridgeLanes, bridgeMarkings, tramBands } from '../../src/world/bridgeMarkings';
+import { bridgeLanes, bridgeMarkings, nearbyTracks, tramBands } from '../../src/world/bridgeMarkings';
 import { readRoads } from '../../tools/lib/road-files.mjs';
 
 function lines(hw: number, lanes: number, start = 0, length = 12, bands: [number, number][] = []) {
@@ -33,4 +33,19 @@ it('počet pruhů souhlasí se silničním grafem včetně Nuselského mostu', (
 
 it('nesouměrné koleje na Mánesově mostě nevytvoří jedinou krajní čáru', () => {
   expect(lines(3.7, 2, 0, 195, [[-3.206, 0.294], [-0.198, 3.33]])).toEqual([]);
+});
+
+it('výběr blízkých kolejí nemění čáry oproti procházení všech', () => {
+  let seed = 7;
+  const random = (span: number) => (seed = (seed * 48271) % 2147483647) / 2147483647 * span;
+  const seg = (length: number, hw: number) => {
+    const ax = random(400), az = random(400), a = random(2 * Math.PI), l = random(length);
+    return { ax, az, bx: ax + Math.cos(a) * l, bz: az + Math.sin(a) * l, ha: 0, hb: 0, hw };
+  };
+  const tracks = Array.from({ length: 300 }, () => seg(60, 0.5 + random(2)));
+  const near = nearbyTracks(tracks);
+  for (let i = 0; i < 400; i++) {
+    const s = seg(80, 3 + random(8));
+    expect(lines(s.hw, 4, 0, 30, tramBands(s, near(s)))).toEqual(lines(s.hw, 4, 0, 30, tramBands(s, tracks)));
+  }
 });
