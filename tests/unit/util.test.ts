@@ -9,6 +9,10 @@ describe('geometrické utility', () => {
     expect(x).toBe(10);
     expect(z).toBe(5);
     expect(pl.project(12, 7).s).toBeCloseTo(17, 6);
+    for (let x = -4; x <= 14; x += 0.5) for (let z = -4; z <= 14; z += 0.5) {
+      const full = pl.project(x, z), near = pl.projectWithin(x, z, 2);
+      if (full.d < 2) expect(near).toEqual(full); else expect(near.d).toBeGreaterThanOrEqual(2);
+    }
   });
   it('pointInRing a ringArea', () => {
     const sq = [0, 0, 4, 0, 4, 4, 0, 4];

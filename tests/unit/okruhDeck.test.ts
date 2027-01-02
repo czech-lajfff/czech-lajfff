@@ -46,6 +46,23 @@ describe('most okruhu nad Plzeňskou', () => {
     }
   });
 
+  it('v lomech sjezdu na Kartouzskou se oba díly parapetu potkají', () => {
+    const { bridges } = world;
+    bridges.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    for (const [x, z, vx, vz, off] of [
+      [-1618.75, 1704.54, -.86, -.51, .5],
+      [-1611.24, 1695.45, -.77, -.64, .5],
+      [-1589.83, 1677.91, -.60, -.80, .5],
+    ]) {
+      const y = bridges.deckAt(x, z, undefined, 36580954)! + off;
+      expect(y).toBeGreaterThan(20);
+      ray.set(new THREE.Vector3(x + vx * 1.5, y, z + vz * 1.5), new THREE.Vector3(-vx, 0, -vz).normalize());
+      const hit = ray.intersectObject(bridges.group, true)[0];
+      expect(hit?.distance ?? Infinity, `${x}, ${z}`).toBeLessThan(1.7);
+    }
+  });
+
   it('zábradlí u paty sjezdu na Kartouzskou zastaví auto od pádu výš než obrubník, ústí a sjezd zůstávají volné', () => {
     const { bridges, terrain } = world;
     const collision = new Collision(terrain, bridges, [], [], []);

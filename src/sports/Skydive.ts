@@ -99,7 +99,7 @@ export class Skydive {
     if (!jump || this.block(x, y, z)) return false;
     this.ctx.offerInteraction({
       key: 'KeyF', dist: -Infinity, label: t(jump === 'solo' ? 'skydive.exitSolo' : 'skydive.exitTandem'),
-      action: exit,
+      onButton: true, action: exit,
     });
     return true;
   }

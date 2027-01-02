@@ -4,6 +4,11 @@ import type { Collision } from '../world/Collision';
 type ExitCollision = Pick<Collision, 'groundAt' | 'inside' | 'resolve' | 'blocksExit'>;
 interface Position { x: number; y: number; z: number }
 
+/** V letu může vzniknout samostatná nabídka seskoku, běžný výstup až na zemi. */
+export function canOfferVehicleExit(v: { kind: string; airborne: boolean; controlsLocked: boolean }, ride: boolean): boolean {
+  return !ride && !v.controlsLocked && !(v.kind === 'plane' && v.airborne);
+}
+
 /** Hledá místo vedle vozidla na jeho výškové úrovni, ne na jiné vrstvě mostu nebo nábřeží. */
 export function vehicleExit(collision: ExitCollision, pos: Position, heading: number, radius: number, boat: boolean, bore?: Bore) {
   const offset = radius + 1;

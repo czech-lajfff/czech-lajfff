@@ -92,6 +92,8 @@ interface PedPath {
   wide: boolean;
   /** Dosah od osy včetně prostoru pro jednotlivce na širokých trasách. */
   reach: number;
+  /** nejvýš takhle daleko od trasy se jde, ať noha nezůstane za obrubníkem ve vozovce; bez omezení `undefined` */
+  curb?: number;
   bends: number[];
   /** přechody na trase seřazené podle s */
   xs: XLink[];
@@ -477,6 +479,7 @@ export class Pedestrians {
   private pending: Source[] = [];
   private roads: PedRoads | null = null;
   private crossingWays = new Set<number>();
+  private readonly lanes = new WeakMap<RoadRec, Lanes>();
   private timer = 0;
   private hitTimer = 0;
   /** čas chodců (s), pro pozdržení u přechodů */
@@ -772,6 +775,8 @@ export class Pedestrians {
           const base = (side === 1 ? r.pkR : r.pkL) && !bridge ? base0 + (r.pkT ? 2 : 1) : base0;
           const tram = this.ctx.world.tramClear, flags = this.wayFlags(r.id);
           const at = { src, bridge } as PedPath;
+          const lanes = this.lanesNear(r, bridge);
+          const walked = !!(flags & (side === 1 ? WAY.SIDEWALK_R : WAY.SIDEWALK_L));
           const runs = offsetRuns(r.p, side, 5, (cx, cz, nx, nz) => {
             const y = ter.heightAt(cx, cz) + 1;
             const ex = cx + nx * (base + 0.7), ez = cz + nz * (base + 0.7);
@@ -795,6 +800,18 @@ export class Pedestrians {
               if (far < o + 0.4) {
                 o = Math.max(far - 0.4, Math.min(o, base - SIDEWALK_PULL));
                 if (o > far - 0.1) return null;
+              }
+            }
+            // Stopa ve vlastní vozovce mostu nebo v sousední obslužné komunikaci se posune ven za obrubník. Na mostě jen
+            // s chodníkem v OSM a s deskou až k rameni; co se neposune, vyřízne `laneCuts`.
+            if (lanes && (!bridge || walked) && depthIn(lanes.bar, cx + nx * o, cz + nz * o) > LANE_DEPTH) {
+              for (let out = o + 0.25; out <= o + LANE_SHIFT; out += 0.25) {
+                const x = cx + nx * out, z = cz + nz * out;
+                if (depthIn(lanes.bar, x, z) > -0.1 || depthIn(lanes.ai, x, z) > -0.1) continue;
+                if (bridge && col.bridges.deckAt(cx + nx * (out + 0.4), cz + nz * (out + 0.4)) === null) break;
+                if (col.rayDistance(cx, cz, cx + nx * (out + 0.4), cz + nz * (out + 0.4), y) < out + 0.39) break;
+                o = out;
+                break;
               }
             }
             const x = cx + nx * o, z = cz + nz * o;
@@ -853,8 +870,11 @@ export class Pedestrians {
         const q = this.sample(p, s);
         if (this.roads.crossings.insideJunction(q.x, q.z)) cuts.push([s - 1, s + 1]);
       }
-      if (!cuts.length) { cut.push(p); continue; }
-      for (const run of cutPolyline(p.pts, p.cum, cuts, minLen)) cut.push(mkPath(run, src, p.bridge, false, p.side));
+      const lanes = p.side && r ? this.lanesNear(r, p.bridge) : null;
+      if (lanes) this.laneCuts(p, lanes, cuts);
+      const runs = cuts.length ? cutPolyline(p.pts, p.cum, cuts, minLen).map((run) => mkPath(run, src, p.bridge, false, p.side)) : [p];
+      if (lanes) for (const run of runs) this.curbLimit(run, lanes.ai);
+      cut.push(...runs);
     }
     // konce se hlídají až po všech řezech: za zdí nebo nad srázem může skončit kterýkoli zbylý úsek
     out = cut.flatMap((p) => p.side && !p.bridge ? this.trimEnds(p, minLen) : [p]);
@@ -1077,6 +1097,56 @@ export class Pedestrians {
     return cuts;
   }
 
+  /**
+   * Vozovky v okolí ulice jako úseky [obdélník x0, x1, z0, z1, ax, az, směr x, z, poloviční šířka]: `ai` s provozem, `bar` kde odvozený chodník
+   * nesmí vést ani po délce (na mostě vlastní i sousední mostní vozovky, na zemi sousední obslužné komunikace).
+   */
+  private lanesNear(r: RoadRec, bridge: boolean): Lanes | null {
+    const kept = this.lanes.get(r);
+    if (kept !== undefined || !this.roads) return kept ?? null;
+    const g = this.roads.graph, d = g.d, b = bboxOf(r.p), lanes: Lanes = { ai: [], bar: [] };
+    const cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2, rad = Math.hypot(b[2] - b[0], b[3] - b[1]) / 2 + LANE_REACH;
+    for (const e of g.edgesNear(cx, cz, rad, (e) => (d.edges.flags[e] & (EDGE.CAR_F | EDGE.CAR_B)) !== 0 && !d.tunnels?.has(e))) {
+      const w = d.edges.way[e];
+      if (((d.edges.flags[e] & EDGE.BRIDGE) !== 0) !== bridge || d.ways.cls[w] === LIVING_STREET || isPalackehoSidewalk(r.id, d.ways.id[w])) continue;
+      const ai = (d.ways.flags[w] & WAY.AI) !== 0, bar = bridge || (!ai && d.ways.id[w] !== r.id);
+      if (!ai && !bar) continue;
+      g.forEachSeg(e, (ax, az, bx, bz) => {
+        // obdélník, mimo který je obrubník dál než FOOT_LAT a úsek se neměří
+        const h = d.ways.w[w] / 2, m = h + 1, x0 = Math.min(ax, bx) - m, x1 = Math.max(ax, bx) + m, z0 = Math.min(az, bz) - m, z1 = Math.max(az, bz) + m;
+        if (x1 < b[0] - LANE_REACH || x0 > b[2] + LANE_REACH || z1 < b[1] - LANE_REACH || z0 > b[3] + LANE_REACH) return;
+        if (ai) lanes.ai.push(x0, x1, z0, z1, ax, az, bx - ax, bz - az, h);
+        if (bar) lanes.bar.push(x0, x1, z0, z1, ax, az, bx - ax, bz - az, h);
+      });
+    }
+    this.lanes.set(r, lanes);
+    return lanes;
+  }
+
+  /** Úseky, kde trasa i po posunu vede vozovkou po délce. Krátké zůstanou: vjezd se přechází. */
+  private laneCuts(p: PedPath, lanes: Lanes, cuts: [number, number][]): void {
+    if (!lanes.bar.length) return;
+    const least = p.bridge ? 2 : LANE_RUN;
+    for (let s = 0, from = -1; ; s += 1) {
+      const end = s > p.len, q = end ? null : this.sample(p, s);
+      const inside = !!q && depthIn(lanes.bar, q.x, q.z) > LANE_DEPTH;
+      if (inside && from < 0) from = s;
+      if (!inside && from >= 0) { if (s - from >= least) cuts.push([from - 0.5, s - 0.5]); from = -1; }
+      if (end) break;
+    }
+  }
+
+  /** Jedno číslo na trasu: jak daleko od ní je nejbližší obrubník vozovky s provozem. */
+  private curbLimit(p: PedPath, ai: number[]): void {
+    if (!ai.length) return;
+    let room = Infinity;
+    for (let s = 0; s <= p.len; s += 2) {
+      const q = this.sample(p, s), depth = depthIn(ai, q.x, q.z);
+      if (depth <= LANE_DEPTH) room = Math.min(room, Math.max(0, -depth));
+    }
+    if (room < FOOT_LAT) p.curb = room;
+  }
+
   private inBank(id: number, x: number, z: number): boolean {
     const street = this.ctx.terrain.streetTop?.(id, x, z);
     return street !== undefined && this.ctx.terrain.heightAt(x, z) - street > BANK_HEIGHT;
@@ -1101,7 +1171,7 @@ export class Pedestrians {
     };
     const from = bad(0, 1), to = p.len - bad(p.len, -1);
     if (!from && to === p.len) return [p];
-    return cutPolyline(p.pts, p.cum, [[-1, from], [to, p.len + 1]], minLen).map((run) => mkPath(run, p.src, false, false, p.side));
+    return cutPolyline(p.pts, p.cum, [[-1, from], [to, p.len + 1]], minLen).map((run) => ({ ...mkPath(run, p.src, false, false, p.side), curb: p.curb }));
   }
 
   /** úseky trasy uvnitř uzavřené plochy (vzorky po ≤ 1 m) */
@@ -1639,7 +1709,7 @@ export class Pedestrians {
         const at = Math.max(0, Math.min(path.len, along));
         const from = this.sample(path, at), length = Math.hypot(from.bx - from.ax, from.bz - from.az) || 1;
         const tx = ((from.bx - from.ax) * walkingDirection) / length, tz = ((from.bz - from.az) * walkingDirection) / length;
-        const lat = file ? 0 : !alone ? slot.lat : path.wide ? this.walkingLat(path, seed, at, from, -tz, tx) : 0;
+        const lat = file ? 0 : curbed(path, !alone ? slot.lat : path.wide ? this.walkingLat(path, seed, at, from, -tz, tx) : 0);
         const x = from.x - tz * lat, z = from.z + tx * lat, y = this.groundY(path, x, z);
         if (path.bridge && lat && y - this.groundY(path, from.x, from.z) < -STEP_DOWN) { file = true; spots.length = 0; i = -1; continue; }
         // Krajní člen může být mimo ochrannou kouli kolem osy cesty.
@@ -1980,7 +2050,10 @@ export class Pedestrians {
         [ped.shutRight, ped.shutLeft] = [ped.shutLeft, ped.shutRight];
       }
       ped.latDir = ped.dir;
-      const own = slot ? slot.lat : path.wide ? this.keptLat(ped, sp, nx, nz) : FOOT_LAT, keep = own + this.clearLat(ped, sp, nx, nz, own, group);
+      const free = slot ? slot.lat : path.wide ? this.keptLat(ped, sp, nx, nz) : FOOT_LAT, own = curbed(path, free);
+      const keep = own + this.clearLat(ped, sp, nx, nz, own, group);
+      // u obrubníku není místo vedle sebe: skupina jde v zástupu
+      if (group && path.curb !== undefined) ped.narrow = this.now + 1.5;
       // úhyb od hráče: na stranu odvrácenou od hráče. Zvolená strana platí, dokud hráč zřetelně nepřejde na ni.
       let dodge = 0, shut = false;
       if (ped.side !== 0) {
@@ -2005,7 +2078,14 @@ export class Pedestrians {
         if (this.raisedLane(ped, usual)) for (const p of group?.members ?? [ped]) p.narrow = p.coping = this.now + 1.5;
       }
       const up = keep === own && ped.coping !== undefined && this.now < ped.coping && Math.abs(keep) >= 0.2;
-      const side = ((narrow ? 0.32 : up ? 0 : keep) + dodge - ped.lat) * Math.min(1, dt * (up ? 6 : 3));
+      // Obrubník omezuje cíl až po úhybu: za něj jen tak daleko, jak vede uzavírka. Komu nezbylo místo, ten do hráče nejde.
+      let aim = (narrow ? 0.32 : up ? 0 : keep) + dodge;
+      if (path.curb !== undefined) {
+        const to = Math.max(Math.min(-path.curb, keep), Math.min(Math.max(path.curb, keep), aim));
+        if (dodge && Math.abs(to - aim) > 0.1) shut = true;
+        aim = to;
+      }
+      const side = (aim - ped.lat) * Math.min(1, dt * (up ? 6 : 3));
       // odstup od uzavírky (a návrat z něj) se dělá krokem, ne skluzem
       const strolls = keep !== own || (ped.side === 0 && Math.abs(ped.lat) > 1.5);
       // Po obratu je pravá stopa na opačné straně. Omez i přesun mezi stopami, ale nech rychlý úhyb před hráčem.
@@ -3033,6 +3113,32 @@ export class Pedestrians {
 
 /** odsazení od osy cesty ve směru chůze (míjení vpravo) */
 const FOOT_LAT = 0.7;
+
+/** dosah kolem ulice (m), ve kterém se hledají okolní vozovky */
+const LANE_REACH = 15;
+/** hlouběji než o tolik ve vozovce je chodec vidět na silnici */
+const LANE_DEPTH = 0.5;
+/** o kolik nejvýš se stopa posune za obrubník */
+const LANE_SHIFT = 4;
+/** kratší průchod obslužnou komunikací je vjezd, trasa ho přejde */
+const LANE_RUN = 7;
+const LIVING_STREET = ROAD_CLASSES.indexOf('living_street');
+interface Lanes { ai: number[]; bar: number[] }
+
+/** jak hluboko leží bod ve vozovce (záporné číslo: jak daleko je od obrubníku); dál než 1 m od obrubníku `-Infinity` */
+function depthIn(segs: number[], x: number, z: number): number {
+  let best = -Infinity;
+  for (let i = 0; i < segs.length; i += 9) {
+    if (x < segs[i] || x > segs[i + 1] || z < segs[i + 2] || z > segs[i + 3]) continue;
+    const ax = segs[i + 4], az = segs[i + 5], ex = segs[i + 6], ez = segs[i + 7];
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    const dx = ax + ex * t - x, dz = az + ez * t - z, depth = segs[i + 8] - Math.sqrt(dx * dx + dz * dz);
+    if (depth > best) best = depth;
+  }
+  return best;
+}
+
+const curbed = (path: { curb?: number }, lat: number): number => path.curb === undefined ? lat : Math.max(-path.curb, Math.min(path.curb, lat));
 /**
  * rezerva chodníku za okrajem vozovky (m): chodec stojí až FOOT_LAT od osy trasy, auto v krajním pruhu sahá
  * ~0,6 m k okraji vozovky

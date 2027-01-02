@@ -1130,3 +1130,19 @@ body.touch #hud-notify > .notify[data-source="car-controls"] { font-size: min(.8
 
 /* V Jízdě zůstává akce Vyměnit v existujícím panelu, s dotykovým terčem jako ostatní akce. */
 body.touch.ride-mode #hud #ride-bar > button { min-height: 46px; }
+
+
+/* Výzva na klávesnici má zůstat nad proměnlivě vysokými přístroji včetně ILS. */
+body:not(.touch) #hud#hud:has(> #flight-hud:not(.hidden)) {
+  --flight-prompt-bottom: calc(var(--edge) + var(--flight-h, 0px) + 8px);
+  --prompt-base: max(6.5rem, var(--flight-prompt-bottom));
+
+  & > #hud-prompt { bottom: var(--prompt-base); }
+}
+
+/* Při jízdě je pěší lišta skrytá, ale cedule musí pořád ustoupit výzvě. */
+@media (width > 700px) {
+  body:not(.touch):not(:has(#stream-status:not([hidden]))) #hud[data-mode="car"]:not([data-cruise]):has(> #hud-prompt.show) {
+    --place-bottom: calc(6.5rem + var(--prompt-h, 0px));
+  }
+}

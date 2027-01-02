@@ -503,6 +503,23 @@ async function rest() {
   await tap('[data-touch="gear"]');
   await until(() => !window.game.vehicles.current.gearDown);
   check(await g(() => !window.game.vehicles.current.gearDown), 'zasunutí podvozku ve vzduchu');
+  // bez nabídky zmizí ve vzduchu F, ale ostatní tlačítka musí na výšku i na šířku zůstat, kde byla na zemi
+  const places = () => g(() => ['thrUp', 'flaps', 'gear', 'rudderL', 'rudderR'].map(id => {
+    const r = document.querySelector(`[data-touch="${id}"]`).getBoundingClientRect();
+    return `${id} ${Math.round(r.x)},${Math.round(r.y)}`;
+  }).join('; '));
+  const fly = async airborne => {
+    await g(([a, y]) => { const v = window.game.vehicles.current; v.gearDown = true; v.airborne = a; v.pos.y = a ? y + 150 : y; v.vel.set(0, 0, 0); }, [airborne, ground]);
+    await until(a => window.game.offerKeys.f !== a && document.querySelector('[data-touch="f"]').classList.contains('unoffered') === a, airborne);
+  };
+  for (const size of [{ width: 360, height: 740 }, { width: 915, height: 412 }]) {
+    await page.setViewportSize(size);
+    await fly(false);
+    const onGround = await places();
+    await fly(true);
+    const inAir = await places();
+    check(inAir === onGround, `tlačítka letadla se po vzletu neposunou (${size.width}×${size.height}): ${onGround} → ${inAir}`);
+  }
   await g(y => { const v = window.game.vehicles.current; v.gearDown = true; v.airborne = false; v.pos.y = y; }, ground);
 
   // pauza tlačítkem ⏸ (z letadla na zemi)

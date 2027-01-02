@@ -11,6 +11,10 @@ interface Approach {
   grade: number;
   /** Bez plné opěry: pod nájezdem vede pěšina, deska tu stojí volně. */
   open?: boolean;
+  /** Nájezd vede přes prohlubeň: neskončí u prvního dotyku s terénem, ale až na konci lomené čáry. */
+  through?: boolean;
+  /** Od `after` metrů od konce mostu nájezd klesá se sklonem `grade`: u rozpletu drží výšku sousední desky, dál sejde k zemi. */
+  later?: { after: number; grade: number };
 }
 interface Site {
   /** Nájezd u prvního a u posledního bodu mostu. */
@@ -19,6 +23,7 @@ interface Site {
   widen?: number;
   /** Konce desky bez kulatého přesahu: nájezd končí na svažité zemi a přesah by nad ní držel neviditelný schod. */
   flatEnds?: boolean;
+  slopedCaps?: boolean;
   /** Tloušťka desky, kde výchozí (1,4 m) ubírá podjezdu. */
   slab?: number;
   /** Hladký parapet vlastní barvy místo kamene opěr. */
@@ -30,6 +35,8 @@ interface Site {
   /** Prosté schody od pěšiny, kterou opěra odřízla: z uzlu na ose nájezdu směrem k `toward`. */
   /** Schody od hrany desky: uzel na desce a body cesty OSM až k patě. */
   stairs?: { id: number; node: XZ; path: XZ[]; ramp?: boolean }[];
+  /** Doplňkové kusy zábradlí [ax, az, bx, bz]: u konce ramene schodů v jeho výšce, jinak ve výšce desky. */
+  rails?: [number, number, number, number][];
 }
 
 /** Zapnuto jen pro vyjmenované mosty; další místo znamená záznam tady a výšku v datovém souboru. */
@@ -38,6 +45,28 @@ const SITES: Record<number, Site> = {
   180416584: { start: { via: [[2520.6,5774.3], [2537.5,5768.2], [2558.8,5760.2], [2576.9,5751.7], [2592.8,5742.9], [2619,5727], [2639.6,5712.7]], grade: 0 }, end: { via: [[2403.2,5795.9], [2338,5804.1]], grade: .012 }, slab: .45 },
   38089413: { start: { via: [[2534,5761.2], [2556.1,5752.4], [2576.8,5743], [2596.7,5732.2], [2615.2,5720.7], [2620.7,5716.8]], grade: 0 }, end: { via: [[2437.9,5784.4], [2411.1,5788.2], [2408.3,5788.6], [2402.9,5789.3], [2328.2,5799.1]], grade: .012 }, slab: .45 },
   4844971: { start: { via: [[2531.3,5752.6], [2552.2,5744.4], [2574.3,5734.8], [2592.1,5724.8], [2611.2,5712.9], [2628.1,5701.3]], grade: 0 }, end: { via: [[2436.1,5775], [2410.5,5778.5], [2388.5,5781.3], [2367.6,5784.1], [2275.6,5795.6]], grade: .012 }, slab: .45 },
+  // Jižní spojka nad Vídeňskou (obě vozovky, odbočka) a chodník vedle ní: desky stoupají k východu o 4 % podle DMP,
+  // nájezdy pokračují po silnici, násep doplňují uzly z DMR.
+  1240416819: { start: { via: [[2530.9, 5523.8], [2510.5, 5521.7], [2490, 5520.1], [2469.5, 5519.1]], grade: .04 }, end: { via: [], grade: 0 }, slopedCaps: true },
+  915414927: { start: { via: [], grade: 0 }, end: { via: [[2637.6, 5539.5], [2655, 5542.3], [2672.4, 5545.1], [2689.6, 5547.9], [2706.9, 5550.7]], grade: -.041, through: true }, slopedCaps: true },
+  915414925: { start: { via: [], grade: 0 }, end: { via: [[2626.5, 5546.1], [2631.4, 5549.6], [2635.7, 5553.7]], grade: -.041 }, slopedCaps: true },
+  1240416821: {
+    start: { via: [[2647.2, 5526], [2663.9, 5528.6], [2680.6, 5531.4], [2697.3, 5534.1], [2714.1, 5536.7]], grade: -.0354, through: true },
+    end: { via: [[2541.8, 5509.7], [2521.7, 5507.5], [2501.6, 5505.8]], grade: .038 },
+    slopedCaps: true,
+  },
+  // Estakáda na východ od Vídeňské až po násep (x 2914), kde DMP a DMR splývají; za ní už žádný nízký most není.
+  1162221036: { start: { via: [], grade: 0 }, end: { via: [], grade: 0 }, slopedCaps: true },
+  1162221035: { start: { via: [[2695.4, 5557.9], [2690.6, 5558.8], [2681.4, 5561], [2677.6, 5562.6], [2673.9, 5564.7], [2670.5, 5567.2], [2667.2, 5570.2], [2664.3, 5573.5], [2661.9, 5577.2], [2658, 5584.9]], grade: .041, later: { after: 28, grade: .09 } }, end: { via: [], grade: 0 }, slopedCaps: true },
+  25923937: { start: { via: [[2914.3, 5546.5], [2931.3, 5545.3], [2948.2, 5543.7]], grade: -.0222 }, end: { via: [], grade: 0 }, slopedCaps: true },
+  25923942: { start: { via: [], grade: 0 }, end: { via: [[2920.5, 5561.3], [2943.1, 5559.4], [2965.6, 5556.7]], grade: -.015 }, slopedCaps: true },
+  985447026: {
+    start: { via: [], grade: 0 }, end: { via: [[2530, 5533.5], [2515, 5531.4], [2500, 5529.2]], grade: .045 },
+    slab: .5, parapet: '#b9b8b3', noPoles: true,
+    stairs: [{ id: 985447025, node: [2613.2, 5546.4], path: [[2611.1, 5548.7], [2606.7, 5549.1], [2605.2, 5549.1], [2603.1, 5546.9]] }],
+    // čelo lávky na východě a nároží v lomu schodů, jinak se tudy dá spadnout
+    rails: [[2613.43, 5545.17, 2613.46, 5547.75], [2611.91, 5549.44, 2611.2, 5549.8]],
+  },
   // Pod Krejcárkem: mřížka terénu je před mostem příčně nakloněná, vozovku i lávku proto vede deska
   25925537: { start: { via: [[3470.2, -523.5]], grade: .023 }, end: { via: [[3361.7, -455.3], [3355.8, -441.6]], grade: 0 }, slab: .35 },
   142803917: { start: { via: [[3470, -533.6], [3482, -541.5], [3495, -549.6], [3510, -560], [3525, -570]], grade: .14 },
@@ -243,14 +272,16 @@ const SITES: Record<number, Site> = {
 };
 
 /** Silniční mosty ze seznamu: nájezdem vede sama ulice, ne samostatná opěra vedle ní. */
-export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537, 12241788, 12241790, 13133975, 13133978, 15230402, 13133992, 15230388];
+export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537, 12241788, 12241790, 13133975, 13133978, 15230402, 13133992, 15230388,
+  // Jižní spojka nad Vídeňskou
+  1240416819, 915414927, 915414925, 1240416821, 1162221035, 1162221036, 25923937, 25923942];
 
 /**
  * O kolik se u silničních mostů ze seznamu nakreslí vozovka výš než deska (jen obraz, ne kolize). Kde deska leží
  * v úrovni země, prosvítal by jinak přes ni chodník (0,12 m nad terénem) a značení ulice pod ní. `gap` = deska − terén.
  */
 export const groundCover = (id: number, gap: number): number =>
-  ROAD_DECK_IDS.includes(id) ? Math.max(0, Math.min(.1, .2 - gap)) : 0;
+  (ROAD_DECK_IDS.includes(id) || id === 36580954 || id === 31776958) ? Math.max(0, Math.min(.1, .2 - gap)) : 0;
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 /** Železniční mosty ze seznamu (base.bridgeRails): nevede po nich silnice ani pěšina. */
@@ -376,6 +407,8 @@ export const LINE_IDS = Object.keys(LINES).map(Number);
 /** Dlouhé mosty končí na zemi: kulaté zakončení desky by přesáhlo pod svah a udělalo ve vozovce jámu. */
 export const highDeckClipped = (id: number): boolean => id in LINES;
 export const highDeckFlatEnds = (id: number): boolean => !!SITES[id]?.flatEnds;
+/** Dlouhé desky ve spádu: přesahy dílů pokračují ve sklonu. */
+export const highDeckSlopedCaps = (id: number): boolean => !!SITES[id]?.slopedCaps;
 /** O kolik je pás na každé straně širší než v datech. */
 export const highDeckWiden = (id: number): number => LINES[id]?.widen ?? SITES[id]?.widen ?? 0;
 const LINE_PARAPET = '#b9b8b3';
@@ -536,6 +569,7 @@ export interface HighDeck {
   hw: number;
   noPoles?: boolean;
   stairs: HighStair[];
+  rails?: { ax: number; az: number; bx: number; bz: number; ha: number; hb: number }[];
 }
 export interface HighStair {
   id: number; ax: number; az: number; bx: number; bz: number; ha: number; hb: number;
@@ -563,21 +597,29 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
     return ya + (yb - ya) * Math.max(0, Math.min(1, (s - a) / (b - a))) - terrain.waterLevelAsl;
   };
   /** Body nájezdu od konce mostu až po místo, kde se s deskou potká terén. */
-  const walk = (x: number, z: number, deck: number, { via, grade }: Approach) => {
+  const walk = (x: number, z: number, deck: number, { via, grade, through, later }: Approach) => {
     const points: { x: number; z: number; h: number }[] = [];
     let ax = x, az = z, s = 0;
+    const level = (d: number) => later ? deck - grade * Math.min(d, later.after) - later.grade * Math.max(0, d - later.after) : deck - grade * d;
     for (const [bx, bz] of via) {
       const length = Math.hypot(bx - ax, bz - az);
-      for (let d = .25; d < length + .25; d += .25) {
+      // průběžný nájezd: body po dvou metrech po celé čáře, i přes prohlubeň
+      if (through) {
+        const count = Math.ceil(length / 2);
+        for (let k = 1; k <= count; k++) {
+          const t = k / count, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+          points.push({ x: px, z: pz, h: level(s + t * length) });
+        }
+      } else for (let d = .25; d < length + .25; d += .25) {
         const t = Math.min(1, d / length), px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
         const ground = terrain.heightAt(px, pz);
-        if (ground >= deck - grade * (s + t * length)) {
+        if (ground >= level(s + t * length)) {
           points.push({ x: px, z: pz, h: ground + .02 });
           return points;
         }
       }
       s += length; ax = bx; az = bz;
-      points.push({ x: bx, z: bz, h: deck - grade * s });
+      if (!through) points.push({ x: bx, z: bz, h: level(s) });
     }
     return points;
   };
@@ -657,5 +699,9 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
       return { id: way, ax: px, az: pz, bx: qx, bz: qz, ha: top, hb: ha + (low - ha) * done / total, back: i ? [0, 0] : back };
     });
   });
-  return { p: line.flatMap((q) => [q.x, q.z]), hw, heightAt, approaches, stairs, noPoles: site.noPoles };
+  const rails = (site.rails ?? []).map(([ax, az, bx, bz]) => {
+    const level = (x: number, z: number) => stairs.find((s) => Math.hypot(s.bx - x, s.bz - z) < 1.5)?.hb ?? heightAt(x, z);
+    return { ax, az, bx, bz, ha: level(ax, az), hb: level(bx, bz) };
+  });
+  return { p: line.flatMap((q) => [q.x, q.z]), hw, heightAt, approaches, stairs, rails, noPoles: site.noPoles };
 }

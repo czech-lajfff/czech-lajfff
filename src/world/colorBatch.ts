@@ -169,11 +169,15 @@ export function packGeometry(geo: THREE.BufferGeometry, color?: THREE.Color): TH
     t.setIndex(geo.index); t.computeVertexNormals(); source = t.attributes.normal;
   }
   const normal = new THREE.BufferAttribute(new Int8Array(n * 4), 4, true);
-  for (let i = 0; i < n; i++) setNormal(normal, i, source.getX(i), source.getY(i), source.getZ(i));
+  const src = plain(source);
+  if (src) for (let i = 0; i < n; i++) setNormal(normal, i, src[3 * i], src[3 * i + 1], src[3 * i + 2]);
+  else for (let i = 0; i < n; i++) setNormal(normal, i, source.getX(i), source.getY(i), source.getZ(i));
   out.setAttribute('normal', normal);
   const values = new Float32Array(n * 4), col = geo.attributes.color;
+  const rgb = !color && col ? plain(col) : null;
   for (let i = 0; i < n; i++) {
     const o = i * 4;
+    if (rgb) { values[o] = rgb[3 * i]; values[o + 1] = rgb[3 * i + 1]; values[o + 2] = rgb[3 * i + 2]; values[o + 3] = 1; continue; }
     values[o] = color ? color.r : col ? col.getX(i) : 1;
     values[o + 1] = color ? color.g : col ? col.getY(i) : 1;
     values[o + 2] = color ? color.b : col ? col.getZ(i) : 1;
@@ -183,6 +187,11 @@ export function packGeometry(geo: THREE.BufferGeometry, color?: THREE.Color): TH
   if (geo.index) out.setIndex(geo.index);
   else out.setIndex(Array.from({ length: n }, (_, i) => i));
   return out;
+}
+
+/** pole atributu, když se dá číst přímo po trojicích (bez prokládání a normalizace), jinak null */
+function plain(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array | null {
+  return a.array instanceof Float32Array && a.itemSize === 3 && !a.normalized && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? a.array : null;
 }
 
 /** jednotková normála do bajtového atributu (delší by se ořízla a změnila směr) */

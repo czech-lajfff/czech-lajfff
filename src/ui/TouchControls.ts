@@ -468,9 +468,12 @@ export class TouchControls {
     this.buttons.get('e')!.classList.toggle('idle', !s.canE && !s.holdE && s.ctx !== 'ball');
     this.buttons.get('f')!.classList.toggle('idle', !s.canF);
     this.label('e', s.canE ? s.textE : '', undefined, s.ctx === 'foot' ? t('touch.use') : 'E');
-    this.label('f', s.canF ? s.textF : '', s.canF ? s.carAction : undefined);
-    // ve voze MHD jen s nabídkou (kontrola jízdenek), jinak by tlačítko nic nedělalo
+    // Neviditelné F v letadle si nechá popisek výstupu: na šířku má mřížka sloupce podle obsahu.
+    this.label('f', s.canF ? s.textF : s.ctx === 'plane' ? t('veh.exit') : '', s.canF ? s.carAction : undefined);
+    // V MHD i v letadle má tlačítko smysl jen s platnou nabídkou. V letadle si ale drží místo v mřížce,
+    // jinak by po vzletu podvozek, klapky a směrovka uskočily pod prstem.
     if (s.ctx === 'transit') this.buttons.get('f')!.classList.toggle('hidden', !s.canF);
+    this.buttons.get('f')!.classList.toggle('unoffered', s.ctx === 'plane' && !s.canF);
     this.buttons.get('shoot')!.classList.toggle('ready', !!s.canShoot);
     this.placeUiClose(s);
   }

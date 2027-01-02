@@ -70,7 +70,7 @@ import { bladeHeight, MAINTENANCE_KINDS, WORK_SPEED, type MaintenanceKind } from
 import { BLADE_AHEAD, BLADE_HALF, bladeGeometry, MAINTENANCE_WHEEL_RADIUS, maintenanceGeometry, maintenanceLights } from './maintenanceModel';
 import { playerLamps } from './carLampMesh';
 import type { AvatarState, RideRig } from '../player/Avatar';
-import { planeCrashSpot, vehicleExit } from './vehicleExit';
+import { canOfferVehicleExit, planeCrashSpot, vehicleExit } from './vehicleExit';
 import { createCarDamage, recordCarImpact, type CarDamageState } from './carDamage';
 import { CarDamageDebris } from './carDamageDebris';
 import { brakingDecelerationMps2, brakingPitchRad, centreOfGravityHeightM, cornerRollRad, roadSpeedAfterStep, roadFriction, steeringAngleRad, vehicleMassKg, type RoadSurface } from './roadPhysics';
@@ -1379,12 +1379,13 @@ export class VehicleManager {
         const exit = () => this.tryExit();
         // v režimu Jízda se nevystupuje vůbec: k tomu slouží „Vyměnit“
         const ride = this.ctx.gameMode === 'ride';
-        const jumping = !ride && v.kind === 'plane' && v.airborne && this.skydive.offer(v.pos.x, v.pos.y - 2, v.pos.z, exit);
-        if (!jumping && !ride) {
+        if (canOfferVehicleExit(v, ride)) {
           const label = t('veh.exit');
           const touchCar = this.ctx.input.touchMode && v.carSpec
             ? { kind: 'exit' as const, prompt: label } : undefined;
-          this.ctx.offerInteraction({ key: 'KeyF', label, touchCar, dist: -Infinity, action: exit });
+          this.ctx.offerInteraction({ key: 'KeyF', label, onButton: !touchCar, touchCar, dist: -Infinity, action: exit });
+        } else if (!ride && !v.controlsLocked && v.kind === 'plane' && v.airborne) {
+          this.skydive.offer(v.pos.x, v.pos.y - 2, v.pos.z, exit);
         }
       }
       return;

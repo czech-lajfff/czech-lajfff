@@ -50,8 +50,8 @@ export class HudGlance {
       ticket: all || i.ticket === null || i.mode === 'transit' || (i.ticket > 0 && i.ticket <= TICKET_SOON) || i.now < this.until.ticket,
       alcohol: i.alcohol >= 0.005,
       date: all || i.now < this.until.date,
-      // ve voze MHD a v letadle klávesy chůze neplatí a lišta by ležela přes panel jízdy nebo letu
-      help: i.mode !== 'transit' && i.mode !== 'flight' && (i.all || i.now - this.start < HELP_MS),
+      // Pěší klávesy neplatí v autě, na plavidle ani v MHD a v letadle.
+      help: (i.mode === 'foot' || i.mode === 'indoor') && (i.all || i.now - this.start < HELP_MS),
     };
   }
 }
