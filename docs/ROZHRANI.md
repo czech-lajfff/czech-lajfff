@@ -46,6 +46,7 @@ Vlevo hra před změnou, vpravo po ní (softwarové vykreslení, střední kvali
 - Telefon má pevné zóny (`hud.css`): nahoře stav a tlačítka, vlevo zpráva a navigace, vpravo údaje a mapa, dole jen ovládání. Když je málo místa, ustoupí nejdřív datum, pak proužky a počasí, podrobnosti navigace a nakonec cíl, který na chvíli nahradí oznámení nebo dlouhá nabídka. Trvalá nabídka (vystoupit, zrušit) stojí nad cílem, linka MHD zůstává vidět vždy a pátrání a triky mají na šířku přednost před navigací. Na výšku začínají údaje pod cílem a oznámení pod údaji podle změřené výšky textu.
 - Zóny hlídá `tests/dev/inspector-touch.mjs` (80 stavů při chůzi, i pátrání, triky, linka MHD a cíl mimo silnice, s oznámením i bez něj, včetně páčky a okrajů displeje) a `tests/dev/touch-buttons.mjs`.
 - Na telefonu na výšku stojí horní tlačítka vpravo vedle hodin; peníze, energie a pátrání jsou pod minimapou.
+- V letadle na výšku zabírají spodek tlačítka a přístroje: cíl (jen jméno) a údaje stojí vlevo od minimapy a do 700 px výšky se peníze, jízdenka a energie skryjí (tečky pátrání zůstanou). Překryv hlídá `tests/e2e/touch.mjs` na 320 × 568 a 390 × 844.
 - Kontroly a snímky: `node tests/dev/fps-meter.mjs <složka> [ovladani,pc,telefon,uzky,sirka,pojistka]`.
 
 ## Mapa

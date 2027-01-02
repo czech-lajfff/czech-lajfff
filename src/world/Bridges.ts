@@ -61,6 +61,7 @@ import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, typ
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
 import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, OKRUH_IDS, highDeck, highDeckClipped, highDeckFlatEnds, highDeckSlopedCaps, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, RAIL_DECK_IDS, railDeckTrim, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, OKRUH_PARAPET_JOINT, type HighDeck } from './highDecks';
+import { walkRailGuards, type WalkRail } from './walkRailGuards';
 import { RAIL_RAIL_OUT, longRailRuns, railDeckRuns } from './railDeckRail';
 import { prepareJiraskuv } from './jiraskuvBridge';
 import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
@@ -169,6 +170,8 @@ const KARTOUZSKA_LINK = 36580954;
 const LEGEROVA_LINK = 31776958;
 /** Východní desky ulice 5. května za mosty nad Michelskou: svodidlo drží tam, kde je pod vnější hranou sráz. */
 const MICHELSKA_EAST = new Set<number | undefined>([913591234, 913591235, 1058830967, 4844921]);
+/** Dálniční mosty, jejichž nakreslené svodidlo zastaví chodce i auto; další přibývají po ověření napojení. */
+const GUARDED_HIGHWAYS = new Set(['Barrandovský most', 'Dobříšská']);
 /** Sjezdy, jejichž lomy se kreslí společnou příčkou desky, asfaltu, čar i parapetu. */
 const JOINTED_LINKS = new Set<number | undefined>([KARTOUZSKA_LINK, LEGEROVA_LINK]);
 const RIBBON_LINKS = new Set([STRAKONICKA_LINK, MODRANSKA_LINK, ...JOINTED_LINKS]);
@@ -739,6 +742,9 @@ export class Bridges {
   }
   /** Vykreslené plné parapety. Z nich generátor počítá pevné zábrany (solidParapets.ts). */
   readonly solidParapetSpans: SolidParapetSpan[] = [];
+  /** Vykreslená zábradlí lávek a schodů a z nich vzniklé zábrany; čte je nástroj na výjimky a test. */
+  walkRails: readonly WalkRail[] = [];
+  walkGuards: readonly Seg[] = [];
   private parapet(s: DeckSeg, offset: number, height: number): void {
     const dx = s.bx - s.ax, dz = s.bz - s.az, scale = offset / (Math.hypot(dx, dz) || 1);
     this.parapets.push({ ax: s.ax + dz*scale, az: s.az - dx*scale, bx: s.bx + dz*scale, bz: s.bz - dx*scale,
@@ -2680,6 +2686,8 @@ export class Bridges {
       return runs.flatMap(([from, to]) => offMain(from * length, to * length,
         (at) => onMain(seg, (seg.hw - 0.25) * side, at / length)).map(([a, b]): [number, number] => [a / length, b / length]));
     };
+    /** zábradlí lávek, ramp a schodů; kolizi dostane po postavení všech desek (walkRailGuards.ts) */
+    const walkRails: WalkRail[] = [];
     for (const { seg, stone } of edges) for (const side of [1, -1] as const) for (const [t0, t1] of edgeRuns(seg, side)) {
       const median = facesOpposite(seg, side);
       const s = subSeg(seg, t0, t1), off = (median ? SHARED_MEDIAN.offset : seg.hw - 0.25) * side;
@@ -2693,8 +2701,9 @@ export class Bridges {
       // Prvních 5,85 m na 5. května přiléhá k pozemnímu protisměru.
       // Ten v seznamu desek není, takže outerEdge vrací i hranu uvnitř vozovky.
       if (roadId === 1058830967 && side === 1 && seg.ax === items[seg.way!].p[0]) continue;
-      // U východního čela přiléhá k desce odbočka a protisměr.
-      if ((roadId === 913591234 && side === -1) || (roadId === 913591235 && side === 1)) continue;
+      // U východního čela přiléhá k desce odbočka a protisměr. Na jižní hraně 913591234 platí výjimka jen pro
+      // konec, kde ji odbočka 4844921 přechází: dál na západ je za hranou sráz k 8 m a odbočka vlastní zábranu nemá.
+      if ((roadId === 913591234 && side === -1 && t0 > .5) || (roadId === 913591235 && side === 1)) continue;
       if (roadId === 916606235 && !portWaterSide(s, side, (x, z) => terrain.isWater(x, z))) continue;
       // plné tmavé zábradlí by v noci vedle osvětlené vozovky bylo jen černým pruhem
       if (isMalovankaDeck(roadId ?? 0) || isMrazovkaDeck(roadId ?? 0)) {
@@ -2745,6 +2754,8 @@ export class Bridges {
         }
       }
       const nusle = isNusleRail(roadName, roadId), highway = isHighwayRail(roadName);
+      // Co je z této hrany opravdu nakreslené (pro kolizi lávek): jinde než na přímé čáře ho přepíše jeho větev.
+      let shown = { span: s, offset: off };
       // Otevřené ústí na zemi: kresba, úchop i kolize začínají až za ním.
       const from = Math.max(t0, highDecks.has(roadId ?? 0) ? highDeckMouth(roadId!, seg.ax, seg.az, seg.bx, seg.bz) : 0);
       if (from >= t1) continue;
@@ -2767,9 +2778,13 @@ export class Bridges {
           const { ux, uz } = deckFrame(piece.ax, piece.az, piece.bx, piece.bz);
           this.deckGuards.push({ ax: piece.ax + uz * off, az: piece.az - ux * off, bx: piece.bx + uz * off, bz: piece.bz - ux * off,
             base: piece.ha, endBase: piece.hb, top: piece.ha + 1, topB: piece.hb + 1, deckGuard: true, id: -1 });
-        } : MICHELSKA_EAST.has(roadId) ? (piece) => { this.deckGuards.push(...dropGuards(piece, off, side, terrain)); } : undefined);
+        } : MICHELSKA_EAST.has(roadId) ? (piece) => { this.deckGuards.push(...dropGuards(piece, off, side, terrain)); }
+          // Barrandovský most a Dobříšská (nejvyšší pády): kolize jen z nakreslených dílů a od srázu 2 m jako u plných
+          // parapetů; u nižšího by stěna zastavila i toho, kdo jde po zemi podél okraje desky.
+          : GUARDED_HIGHWAYS.has(roadName!) ? (piece) => { walkRails.push({ span: piece, offset: off, side, drop: 2 }); } : undefined);
       } else if (roadId !== undefined && VLTAVSKA_SWITCHBACK.has(roadId)) {
         addVltavskaRampRail(railGeo, seg, t0, t1, off);
+        shown = { span: joinedParapet(seg, t0, t1, off), offset: 0 };
       } else if (roadId === 40706224) {
         addVltavskaRoadParapet(railGeo, seg, t0, t1, off);
       } else if (roadId === 916606235) {
@@ -2802,7 +2817,8 @@ export class Bridges {
         // Zkrácení se týká jen kresby, parapet výše zůstává po celé délce.
         const end = roadId === 1316746775 && side === 1 ? 0.65
           : roadId === 1316746767 && side === -1 && s.ha < s.hb ? 0.6 : 1;
-        addOpenBridgeRail(railGeo, end < 1 ? subSeg(s, 0, end) : s, off, 1.8, true);
+        shown = { span: end < 1 ? subSeg(s, 0, end) : s, offset: off };
+        addOpenBridgeRail(railGeo, shown.span, off, 1.8, true);
       } else if (roadId !== undefined && OPEN_BRIDGE_RAILS.has(roadId)) {
         addOpenBridgeRail(railGeo, s, off, vytonWalks.has(roadId) && !items[seg.way!].steps ? 5 : 1.8);
       } else if (highDecks.has(roadId ?? 0)) {
@@ -2848,7 +2864,9 @@ export class Bridges {
           }
           return face;
         };
-        const wall = roadId === MODRANSKA_LINK || JOINTED_LINKS.has(roadId)
+        const jointed = roadId === MODRANSKA_LINK || JOINTED_LINKS.has(roadId);
+        if (jointed) shown = { span: edge(off), offset: 0 };
+        const wall = jointed
           ? joinedWall(edge(off - .04), edge(off + .04))
           : sideWall(s, off, 1.0, 0.08, 0, wallOverlap);
         // Plná zídka je z betonu; černá barva železa z ní dělala plát uprostřed ramp a náměstí. Tyčové zábradlí by
@@ -2858,7 +2876,13 @@ export class Bridges {
         solidParapets.push({ span: s, offset: off, height: 1, halfWidth: 0.04 });
         // Sjezd na Kartouzskou: pravidlo srázu drží auta až od 2 m, zábradlí je ale nakreslené už od paty.
         if (roadId === KARTOUZSKA_LINK) this.deckGuards.push(...dropGuards(s, off, side, terrain));
+        // Odbočka 4844921 u 5. května: totéž, zídka stojí i nad svahem nižším než 2 m.
+        if (roadId === 4844921) this.deckGuards.push(...dropGuards(s, off, side, terrain));
       }
+      const item = seg.way === undefined ? undefined : items[seg.way];
+      // Svodidlo a plot na Nuselském mostě mají vlastní pravidla; svodidlo se místy nekreslí a řeší se výš po dílech.
+      // Chráněné mosty (34186384 je chodník Hlávkova) beze změny.
+      if (item && item.road === undefined && !item.rail && !highway && !nusle && roadId !== 34186384 && !/Karlův|Hlávkův|Jiráskův/.test(item.name ?? '')) walkRails.push({ ...shown, side });
     }
     const guards: { seg: DeckSeg; off: number; minRun: number }[] = [];
     for (const seg of guardedRail) for (const side of [1, -1] as const) {
@@ -3410,6 +3434,9 @@ export class Bridges {
     buckets.clear();
     // Které kusy parapetů mají za lícem sráz, spočítal předem tools/build-solid-parapets.ts.
     for (const guard of solidParapetGuards(solidParapets)) this.deckGuards.push(guard);
+    this.walkRails = walkRails;
+    this.walkGuards = walkRailGuards(walkRails, (x, z, maxY) => Math.max(terrain.heightAt(x, z), this.deckAt(x, z, maxY) ?? -Infinity));
+    for (const guard of this.walkGuards) this.deckGuards.push(guard);
     this.markFreeEnds();
   }
 

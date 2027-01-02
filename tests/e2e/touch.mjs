@@ -512,20 +512,63 @@ async function rest() {
     await g(([a, y]) => { const v = window.game.vehicles.current; v.gearDown = true; v.airborne = a; v.pos.y = a ? y + 150 : y; v.vel.set(0, 0, 0); }, [airborne, ground]);
     await until(a => window.game.offerKeys.f !== a && document.querySelector('[data-touch="f"]').classList.contains('unoffered') === a, airborne);
   };
-  for (const size of [{ width: 360, height: 740 }, { width: 915, height: 412 }]) {
+  // cíl cesty a všechny údaje naráz: nejplnější HUD v letadle
+  await g(() => { const gm = window.game, p = gm.vehicles.current.pos; gm.settings.hudFull = true; gm.setWaypoint({ x: p.x + 3000, y: p.y, z: p.z, label: 'Terminál (vstup z odbavovací plochy)' }); });
+  const overlapping = () => g(() => {
+    const seen = ['#nav-panel', '#flight-hud', '#hud-vitals', '#mini-frame', '.touch-top'].flatMap(sel => {
+      const el = document.querySelector(sel);
+      if (!el?.checkVisibility({ visibilityProperty: true })) return [];
+      const r = el.getBoundingClientRect();
+      return r.width && r.height ? [[sel, r]] : [];
+    });
+    return seen.flatMap(([a, r], i) => seen.slice(i + 1).filter(([, s]) => r.left < s.right && s.left < r.right && r.top < s.bottom && s.top < r.bottom).map(([b]) => `${a}×${b}`)).join(' ');
+  });
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 915, height: 412 }]) {
     await page.setViewportSize(size);
     await fly(false);
     const onGround = await places();
     await fly(true);
     const inAir = await places();
     check(inAir === onGround, `tlačítka letadla se po vzletu neposunou (${size.width}×${size.height}): ${onGround} → ${inAir}`);
+    if (size.width < size.height) {
+      // oznámení cíl na chvíli nahradí; měří se klidný stav
+      await until(() => !document.querySelector('#hud-notify > .notify'));
+      const seen = () => g(() => ['#nav-panel', '#flight-hud', '#hud-money', '#mini-frame', '.touch-top', '#hud-wanted-mini']
+        .filter(sel => { const el = document.querySelector(sel); return el?.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().height > 0; }).join());
+      // na nízkém telefonu peníze ustoupí, jinak musí být vidět; bez toho by měření překryvu prošlo naprázdno
+      const expected = ['#nav-panel', '#flight-hud', ...size.height > 700 ? ['#hud-money'] : [], '#mini-frame', '.touch-top'].join();
+      await until(e => !document.querySelector('#hud-notify > .notify') && document.querySelector('#nav-panel')?.checkVisibility({ visibilityProperty: true }) && !!e, expected);
+      const shown = await seen();
+      check(shown === expected, `letadlo na výšku ${size.width}×${size.height}: vidět ${shown}`);
+      const hits = await overlapping();
+      check(!hits, `letadlo na výšku ${size.width}×${size.height}: cíl, přístroje, údaje, mapa a tlačítka se nepřekrývají${hits ? ' – ' + hits : ''}`);
+      if (size.height <= 700) {
+        // jen ukazatel: skutečné pátrání by hráče z letadla vysadilo
+        await g(() => window.game.hud.setWanted({ level: 2, watched: false }));
+        // oznámení o pátrání tečky na chvíli překryje: nejdřív ho počkat, pak nechat zmizet
+        await until(() => document.querySelector('#hud-notify > .notify'));
+        await until(() => !document.querySelector('#hud-notify > .notify') && document.querySelector('#hud-wanted-mini')?.checkVisibility({ visibilityProperty: true }));
+        check((await seen()).includes('#hud-wanted-mini') && !(await overlapping()), `letadlo na výšku ${size.width}×${size.height}: tečky pátrání zůstanou mimo přístroje`);
+        await g(() => window.game.hud.setWanted({ level: 0, watched: false }));
+      }
+      await page.screenshot({ path: `${out}/touch-05-plane-${size.width}.png` });
+    }
   }
+  await g(() => { window.game.settings.hudFull = false; window.game.setWaypoint(null); });
   await g(y => { const v = window.game.vehicles.current; v.gearDown = true; v.airborne = false; v.pos.y = y; }, ground);
 
   // pauza tlačítkem ⏸ (z letadla na zemi)
   await g(() => { const gm = window.game; const v = gm.vehicles.current; v.throttle = 0; v.vel.set(0, 0, 0); gm.vehicles.tryExit(); });
   // počkat na pěší rozložení tlačítek (📷 a 👁️ posunou ⏸)
   await until(() => window.game.player.mode === 'foot' && !document.querySelector('[data-touch="view"]').classList.contains('hidden'));
+  // v letadle na nízkém telefonu skryté peníze, jízdenka a energie se po vystoupení hned vrátí
+  await page.setViewportSize({ width: 320, height: 568 });
+  await g(() => { window.game.settings.hudFull = true; });
+  const back = () => g(() => ['#hud-money', '#hud-ticket', '#hud-energy-row'].filter(sel => document.querySelector(sel)?.checkVisibility({ visibilityProperty: true })).length);
+  await until(() => ['#hud-money', '#hud-ticket', '#hud-energy-row'].every(sel => document.querySelector(sel)?.checkVisibility({ visibilityProperty: true })));
+  check(await back() === 3, `po vystoupení z letadla se vrátí peníze, jízdenka a energie: ${await back()}/3`);
+  await g(() => { window.game.settings.hudFull = false; });
+  await page.setViewportSize({ width: 915, height: 412 });
   await tap('[data-touch="pause"]');
   await until(() => window.game.paused);
   check(await g(() => window.game.paused), 'pauza tlačítkem ⏸');
