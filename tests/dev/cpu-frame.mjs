@@ -11,12 +11,11 @@
 //                  na obě stejně; vypíše i medián rozdílů dvojic bloků (jen Firefox, bez --layers, --profile a --alloc)
 //     [--draw]     kreslení nezahazovat                      [--query=multidraw=0]  další parametry adresy
 //   PW_BROWSER=firefox funguje také (bez --profile a --alloc).
-import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { toLocal } from '../../tools/lib/proj.mjs';
 import { engine, launchBrowser, T } from '../lib/browser.mjs';
 import { startGame } from '../lib/start-game.mjs';
+import { serveDist as serve } from '../lib/serve-dist.mjs';
 
 const args = (k) => process.argv.filter((a) => a.startsWith(`--${k}=`)).map((a) => a.slice(k.length + 3));
 const arg = (k, d) => args(k)[0] ?? d;
@@ -41,21 +40,6 @@ const PLACES = {
   air150: [50.0975, 14.42, 0, 150], air250: [50.0975, 14.42, 0, 250], air600: [50.0975, 14.42, 0, 600],
 };
 const places = arg('at', 'old,wenc,drive,air150').split(',');
-
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-/** statický server s izolací původu: `performance.now()` má pak rozlišení 5 µs místo 100 µs */
-function serve(dir) {
-  const server = createServer((req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    let file = join(dir, path);
-    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-    const headers = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cache-Control': 'no-store' };
-    if (!existsSync(file)) { res.writeHead(404, headers); res.end(); return; }
-    res.writeHead(200, { ...headers, 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Content-Length': statSync(file).size });
-    createReadStream(file).pipe(res);
-  });
-  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, url: `http://127.0.0.1:${server.address().port}/` })));
-}
 
 /** běží před skripty stránky: semínko náhody a zahazování kreslení */
 function prepare({ draw }) {

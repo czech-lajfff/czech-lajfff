@@ -37,11 +37,12 @@ export const FURN_NEAR_M = 25;
 /** přestavba geometrie po posunu kamery o tolik metrů */
 export const REBUILD_M = 15;
 /**
- * Lavičky, koše, stojany, pítka a stoly: hrubý model je vedle plného znát (lavička bez nohou), proto drží plný model
- * dál. Kamera se od středu přestavby vzdálí až o REBUILD_M, do 20 m od kamery jsou tak vždy celé. Ostatní druhy
+ * Lavičky, koše, stojany, pítka, stoly, přístřešky, kontejnery a reklamní sloupy: hrubý model je vedle plného znát
+ * (lavička bez nohou, přístřešek bez skla a lavičky), proto drží plný model dál. Kamera se od středu přestavby vzdálí až o REBUILD_M, do 20 m od kamery jsou tak vždy celé. Ostatní druhy
  * ne: sloupky a zahrádky by v centru přidaly tisíce trojúhelníků.
  */
-const SEEN_CLOSE: ReadonlySet<FurnKind> = new Set(['bench', 'waste_basket', 'bicycle_parking', 'drinking_water', 'picnic_table', 'table_tennis']);
+const SEEN_CLOSE: ReadonlySet<FurnKind> = new Set(['bench', 'waste_basket', 'bicycle_parking', 'drinking_water', 'picnic_table', 'table_tennis',
+  'shelter', 'recycling', 'advertising_column']);
 export const fullModelRadius = (kind: FurnKind): number => (SEEN_CLOSE.has(kind) ? 20 + REBUILD_M : FURN_NEAR_M);
 /** nad touto výškou kamery nad terénem se mobiliář nekreslí (průlet) */
 const MAX_VIEW_H = 90;

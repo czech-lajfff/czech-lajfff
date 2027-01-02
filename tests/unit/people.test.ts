@@ -621,6 +621,18 @@ describe('výběr LOD', () => {
     expect(selectLod(d, 40, lod, T, 2, 24)).toBe(24);
     expect(lod[39]).toBe(0); expect(lod[0]).toBe(1);
   });
+  it('na hraně stropu zůstává podrobný ten, kdo už byl, dokud druhý není o hysterezi blíž', () => {
+    const lod = new Uint8Array([255, 255]);
+    selectLod([5, 5.1], 2, lod, T, 2, 1);
+    expect([...lod]).toEqual([0, 1]);
+    // pořadí vzdáleností se prohodí o pár centimetrů: nic se nemění
+    for (const d of [[5.1, 5], [5, 5.1], [6.9, 5]]) {
+      selectLod(d, 2, lod, T, 2, 1);
+      expect([...lod]).toEqual([0, 1]);
+    }
+    selectLod([7.1, 5], 2, lod, T, 2, 1);
+    expect([...lod]).toEqual([1, 0]);
+  });
 });
 
 describe('vrhače stínu', () => {

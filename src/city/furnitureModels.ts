@@ -31,6 +31,38 @@ function frustum(w: number, d: number, k: number, h: number, x: number, y: numbe
   return colored(g, c);
 }
 
+/** tříděný odpad zleva: plast, papír, sklo barevné, sklo čiré */
+const RECYCLING = ['#d6ac1e', '#2d5fa6', '#2f7a3d', '#e7e7e2'], LID = '#2d3133';
+/** boky nádoby na odpad: dole se zužuje a tmavne */
+function binBody(x: number, c: string, h: number): THREE.BufferGeometry {
+  const g = frustum(0.94, 0.9, 0.9, h, x, 0, c), p = g.getAttribute('position'), col = g.getAttribute('color');
+  for (let v = 0; v < p.count; v++) if (p.getY(v) < 0.01) col.setXYZ(v, col.getX(v) * 0.55, col.getY(v) * 0.55, col.getZ(v) * 0.55);
+  return g;
+}
+/** společné víko tří tmavých nádob pro hrubý model: boky se zkosením a horní plocha (10 trojúhelníků) */
+function binLids(): THREE.BufferGeometry {
+  const x = -0.51, g = frustum(3.02, 0.96, 1, 0.13, x, 1.15, LID), p = g.getAttribute('position');
+  for (let v = 0; v < p.count; v++) if (p.getY(v) > 1.27) p.setXYZ(v, p.getX(v) - Math.sign(p.getX(v) - x) * 0.1, p.getY(v), p.getZ(v) * 0.8);
+  const top = new THREE.PlaneGeometry(2.82, 0.768); top.rotateX(-Math.PI / 2); top.translate(x, 1.28, 0);
+  return mergeGeometries([g, colored(top, LID)])!;
+}
+
+/** deska bez hran pro hrubý model (4 trojúhelníky): přední a zadní stěna `thick` od sebe, ať se při stínování neperou */
+function slab(w: number, h: number, thick: number, x: number, y: number, z: number, yaw: number, c: string): THREE.BufferGeometry[] {
+  return [0, Math.PI].map((back) => {
+    const g = new THREE.PlaneGeometry(w, h); g.translate(0, 0, thick / 2); g.rotateY(yaw + back); g.translate(x, y, z);
+    return colored(g, c);
+  });
+}
+
+/** čtvercová vodorovná deska bez hran pro hrubý model: horní a spodní stěna (4 trojúhelníky) */
+function flats(size: number, x: number, top: number, bottom: number, z: number, c: string): THREE.BufferGeometry[] {
+  return [[top, -1], [bottom, 1]].map(([y, turn]) => {
+    const g = new THREE.PlaneGeometry(size, size); g.rotateX(turn * Math.PI / 2); g.translate(x, y, z);
+    return colored(g, c);
+  });
+}
+
 /** kvádr nebo válec bez spodní stěny (jen pro díly, které leží na zemi); `hidden` = odkud výš končí díl uvnitř jiného */
 function openBottom(g: THREE.BufferGeometry, hidden = Infinity): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), keep: number[] = [], p = g.getAttribute('position');
@@ -149,12 +181,9 @@ function geometryOf(kind: FurnKind): THREE.BufferGeometry {
     case 'recycling': {
       // stanoviště tříděného odpadu: plast, papír, sklo barevné a sklo čiré vedle sebe; nádoba se dole zužuje
       // a tmavne, víko má zkosený obrys a na přední stěně je vhoz
-      const cols = ['#d6ac1e', '#2d5fa6', '#2f7a3d', '#e7e7e2'];
-      cols.forEach((c, i) => {
-        const x = -1.53 + i * 1.02, lid = c === '#e7e7e2' ? '#c9c9c3' : '#2d3133';
-        const body = frustum(0.94, 0.9, 0.9, 1.15, x, 0, c), p = body.getAttribute('position'), col = body.getAttribute('color');
-        for (let v = 0; v < p.count; v++) if (p.getY(v) < 0.01) col.setXYZ(v, col.getX(v) * 0.55, col.getY(v) * 0.55, col.getZ(v) * 0.55);
-        parts.push(body, frustum(0.98, 0.96, 1 / 0.8, 0.13, x, 1.15, lid));
+      RECYCLING.forEach((c, i) => {
+        const x = -1.53 + i * 1.02, lid = i === 3 ? '#c9c9c3' : LID;
+        parts.push(binBody(x, c, 1.15), frustum(0.98, 0.96, 1 / 0.8, 0.13, x, 1.15, lid));
         const top = new THREE.PlaneGeometry(0.98 * 0.8, 0.96 * 0.8); top.rotateX(-Math.PI / 2); top.translate(x, 1.28, 0); parts.push(colored(top, lid));
         const slot = new THREE.PlaneGeometry(0.36, 0.07); slot.translate(x, 0.98, 0.449); parts.push(colored(slot, '#141617'));
       });
@@ -199,17 +228,22 @@ function farGeometryOf(kind: FurnKind): THREE.BufferGeometry {
       for (const z of [-0.6, 0.6]) parts.push(box(1.8, 0.04, 0.28, 0, 0.45, z, '#8a6440'));
       break;
     case 'shelter':
-      // z dálky: střecha, zadní a levá stěna jako tónované plochy, panel
+      // z dálky: střecha, čtyři rohové sloupky (tříboké, ať se vejdou do 48 trojúhelníků) a panel. Skleněné stěny se
+      // nekreslí, je přes ně vidět jako zblízka; sklo by z dálky stálo draw call navíc.
       parts.push(box(4.2, 0.1, 1.7, 0, 2.45, 0, ROOF));
-      parts.push(box(4.0, 2.3, 0.04, 0, 1.25, -0.68, '#8fa3ad'));
-      parts.push(box(0.04, 2.3, 1.3, -1.95, 1.25, -0.03, '#8fa3ad'));
+      for (const x of [-1.95, 1.95]) for (const z of [-0.68, 0.62]) parts.push(cyl(0.04, 0.04, 2.4, 3, x, 1.2, z, FRAME));
       parts.push(box(0.12, 1.9, 1.2, 1.95, 1.15, -0.03, PANEL));
       break;
     case 'cafe_table':
-      parts.push(box(0.66, 0.03, 0.66, 0, 0.735, 0, CAFE_TOP));
-      parts.push(box(0.06, 0.72, 0.06, 0, 0.36, 0, CAFE_METAL));
-      // židle jako kvádr do výšky opěradla
-      for (const sx of [-1, 1]) parts.push(box(0.42, 0.9, 0.4, sx * 0.64, 0.45, 0, CAFE_WOOD));
+      parts.push(...flats(0.66, 0, 0.75, 0.72, 0, CAFE_TOP));
+      // noha dvěma kolmými deskami: ploché desky jsou z boku nevidět, z každého směru tak zbude aspoň jedna
+      for (const yaw of [Math.PI / 4, -Math.PI / 4]) parts.push(...slab(0.06, 0.72, 0.03, 0, 0.36, 0, yaw, CAFE_METAL));
+      // židle: pod sedákem je vidět skrz, dvě nohy na úhlopříčce, každá natočená jinak, sedák a opěradlo
+      for (const sx of [-1, 1]) {
+        for (const side of [-1, 1]) parts.push(...slab(0.06, 0.45, 0.03, sx * (0.62 + side * 0.18), 0.225, side * sx * 0.18, side * Math.PI / 4, CAFE_METAL));
+        parts.push(...flats(0.42, sx * 0.62, 0.47, 0.43, 0, CAFE_WOOD));
+        parts.push(...slab(0.4, 0.42, 0.04, sx * 0.83, 0.69, 0, Math.PI / 2, CAFE_WOOD));
+      }
       break;
     case 'parasol': {
       parts.push(box(0.05, 2.3, 0.05, 0, 1.15, 0, '#d8d8d2'));
@@ -222,7 +256,9 @@ function farGeometryOf(kind: FurnKind): THREE.BufferGeometry {
       parts.push(box(0.92, 0.34, 0.36, 0, 0.62, 0, '#4d7a35'));
       break;
     case 'recycling':
-      ['#d6ac1e', '#2d5fa6', '#2f7a3d', '#e7e7e2'].forEach((c, i) => parts.push(box(0.94, 1.27, 0.9, -1.53 + i * 1.02, 0.635, 0, c)));
+      // boky nádob stejné jako zblízka (dole užší a tmavší); tři tmavá víka jako jeden pruh, bílé nádoby sahají až nahoru
+      RECYCLING.forEach((c, i) => parts.push(binBody(-1.53 + i * 1.02, c, i === 3 ? 1.28 : 1.15)));
+      parts.push(binLids());
       break;
   }
   const g = mergeGeometries(parts)!;

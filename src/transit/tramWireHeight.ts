@@ -20,6 +20,8 @@ const sections = [
   { x: 1244, z: 162, half: 30, length: 22, low: 4.2, slope: 35, maxY: 22, limit: 75 },
   // Bělehradská pod železničními mosty u Nuselských schodů: spodek desky asi 4,5 m nad kolejí.
   { x: 1103, z: 2160, half: 6, length: 12, low: 4.3, slope: 35, maxY: 19, limit: 45 },
+  // Křesomyslova pod železničními mosty: spodek desky asi 4,85 m nad kolejí.
+  { x: 902, z: 2455, half: 12, length: 14, low: 4.45, slope: 35, maxY: 14, limit: 45 },
   // Pod Krejcárkem: spodek desky asi 5,4 m nad kolejí.
   { x: 3389, z: -492, half: 12, length: 20, low: 4.3, slope: 35, maxY: 62, limit: 62 },
 ];

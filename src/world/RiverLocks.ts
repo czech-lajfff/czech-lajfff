@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameTime } from '../core/GameTime';
+import { skipShadowOutside } from '../render/shadowOutside';
 import type { Collision, Seg } from './Collision';
 import { scheduledLock, type LockState } from './lockCycle';
 import { midpoint, type LockSite } from './lockSites';
@@ -56,6 +57,8 @@ export class RiverLocks {
   private readonly weirBoxes: THREE.Box3[];
   /** počet vrcholů sítě po každé zdi */
   private readonly weirEnds: number[] = [];
+  /** kreslené zdi [od, do) */
+  private weirShown: [number, number] = [0, 0];
   cruise: LockState | null = null;
   private lod = 0;
   private lastDate?: Date;
@@ -132,6 +135,13 @@ export class RiverLocks {
     this.weirs.receiveShadow = this.weirs.castShadow = true;
     this.weirs.frustumCulled = this.weirs.visible = false; // jezy jsou po celém městě, rozhoduje vzdálenost
     this.weirBoxes = weirs.map((w) => new THREE.Box3().setFromPoints(w.top.map((y, i) => new THREE.Vector3(w.p[i * 2], y, w.p[i * 2 + 1]))));
+    // Bez cullingu celé sítě by se do stínové mapy kreslila i kilometry od ní. Obálky ze skutečných vrcholů (i paty zdí).
+    const wall = this.weirs.geometry.attributes.position as THREE.BufferAttribute, corner = new THREE.Vector3();
+    skipShadowOutside(this.weirs, this.weirEnds.map((to, i) => {
+      const box = new THREE.Box3();
+      for (let v = i ? this.weirEnds[i - 1] : 0; v < to; v++) box.expandByPoint(corner.fromBufferAttribute(wall, v));
+      return box.expandByScalar(0.1);
+    }), () => this.weirShown);
     weirs.forEach((w, i) => {
       const n = w.top.length;
       collision.addSegs('weir-wall:' + i, w.top.map((top, k) => { const j = (k + 1) % n; return { ax: w.p[k * 2], az: w.p[k * 2 + 1], bx: w.p[j * 2], bz: w.p[j * 2 + 1], base: w.base, top, topB: w.top[j], id: -1 }; }));
@@ -202,6 +212,7 @@ export class RiverLocks {
     if (first >= 0) {
       const from = first ? this.weirEnds[first - 1] : 0;
       this.weirs.geometry.setDrawRange(from, this.weirEnds[last] - from);
+      this.weirShown = [first, last + 1];
     }
   }
 }

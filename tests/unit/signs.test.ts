@@ -279,6 +279,28 @@ describe('modely značek', () => {
     });
   });
 
+  it('bílé okraje nepřidají žádné značce trojúhelníky', () => {
+    // počty před okraji (#1778); povoleno je nejvýš o 3 % víc
+    const before = [{ crossing: 78, giveWay: 39, stop: 80, mainRoad: 42, oneWay: 43, noEntry: 68, pedSignal: 104 }, { crossing: 18, giveWay: 11, stop: 20, mainRoad: 14, oneWay: 15, noEntry: 32, pedSignal: 32 }];
+    for (const lod of [0, 1] as const) SIGN_KINDS.forEach((k, i) => expect(signMeshes(lod)[i].verts / 3, `${k} ${lod}`).toBeLessThanOrEqual(before[lod][k] * 1.03));
+  });
+
+  it('terče P4, B2 a IP4b mají bílý vnější okraj v obou modelech, STOP zblízka', () => {
+    const rim = (kind: (typeof SIGN_KINDS)[number], lod: 0 | 1) => {
+      const m = signMeshes(lod)[SIGN_KINDS.indexOf(kind)];
+      // nejvyšší nebo nejnižší bod líce (mimo žlutozelený rám) patří bílé barvě
+      let best = -1, white = false;
+      for (let i = 0; i < m.pos.length; i += 3) {
+        if (m.nrm[i + 2] < 0.99 || m.pos[i + 2] < 0.0349) continue;
+        const r = Math.hypot(m.pos[i], m.pos[i + 1] - 2.45), light = m.col[i] > 0.5 && m.col[i + 1] > 0.5 && m.col[i + 2] > 0.5;
+        if (r > best + 1e-6) { best = r; white = light; }
+      }
+      return white;
+    };
+    for (const k of ['giveWay', 'noEntry', 'oneWay'] as const) for (const lod of [0, 1] as const) expect(rim(k, lod), `${k} ${lod}`).toBe(true);
+    expect(rim('stop', 0)).toBe(true);
+  });
+
   it('tabule je nad hlavou chodce a líc hledí do +z', () => {
     for (const k of SIGN_KINDS) {
       if (k === 'pedSignal') continue;

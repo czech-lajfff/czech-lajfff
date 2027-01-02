@@ -78,7 +78,7 @@ describe('Nuselské schody', () => {
 
   it('opěry pod nájezdy nestojí v Bělehradské ani na tramvajové trati', () => {
     const street = [...roads.filter((r) => r.id === 133626180 || r.id === 133626182), ...rails.filter((r) => r.id === 482493036 || r.id === 482806994)];
-    for (const id of DECKS) {
+    for (const id of [25172641, 158905790]) {
       const rail = decks.find((r) => r.id === id)!;
       const pieces = highDeck(id, rail.p, 2, world.terrain)!.approaches.flat();
       expect(pieces.length).toBeGreaterThan(0);

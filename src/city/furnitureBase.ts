@@ -84,9 +84,8 @@ export function postMesh(depth: number): FurnMesh {
 /** sloupky přístřešku a nohy jeho lavičky (furnitureModels) pokračující pod podlahu: [x, z, šířka, hloubka] */
 const SHELTER_LEGS = [[-1.95, -0.68, 0.07, 0.07], [0, -0.68, 0.07, 0.07], [1.95, -0.68, 0.07, 0.07], [-1.95, 0.62, 0.07, 0.07], [1.95, 0.62, 0.07, 0.07],
   [-1.4, -0.48, 0.05, 0.3], [0.4, -0.48, 0.05, 0.3]] as const;
-/** hrubý model z dálky nemá sloupky ani lavičku: opory jen v rozích a sahají do jeho stěn (panel začíná 20 cm nad zemí) */
-const SHELTER_FAR_LEGS = [[-1.95, -0.68, 0.07, 0.07], [1.95, -0.6, 0.07, 0.07], [-1.95, 0.6, 0.07, 0.07], [1.95, 0.54, 0.07, 0.07]] as const;
-const FAR_TOP = 0.25;
+/** hrubý model z dálky má jen čtyři rohové sloupky, lavičku ani prostřední sloupek ne */
+const SHELTER_FAR_LEGS = SHELTER_LEGS.filter(([x, , w, d]) => Math.abs(x) > 1.9 && w === d);
 
 function legBoxes(list: readonly (readonly [number, number, number, number])[], depth: number, top: number): FurnMesh {
   const parts = list.map(([x, z, w, d]) => box(w, depth + top, d, x, (top - depth) / 2, z, '#26292c'));
@@ -99,7 +98,7 @@ export function legsMesh(depth: number): FurnMesh {
   let m = legs.get(depth);
   if (!m) {
     legs.set(depth, m = legBoxes(SHELTER_LEGS, depth, 0));
-    farLegs.set(m, legBoxes(SHELTER_FAR_LEGS, depth, FAR_TOP));
+    farLegs.set(m, legBoxes(SHELTER_FAR_LEGS, depth, 0));
   }
   return m;
 }

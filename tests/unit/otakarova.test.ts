@@ -12,7 +12,7 @@ import type { LoadedTile } from '../../src/world/WorldStream';
 import { walker } from '../lib/bridgeWalk';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
-const DECKS = RAIL_DECK_IDS.filter((id) => id !== 25172641 && id !== 158905790);
+const DECKS = RAIL_DECK_IDS.filter((id) => ![25172641, 158905790, 158905787, 115925360, 25922387].includes(id));
 const SLAB = .45;
 
 describe('mosty na Otakarově', () => {

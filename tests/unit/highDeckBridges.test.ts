@@ -215,7 +215,8 @@ describe('mosty ve skutečné výšce', () => {
           expect(road, `${id} ${ahead}/${off.toFixed(1)}`).toBe(true);
         }
         // Ve spáře mezi deskou a náběhem není schod: výška vozovky těsně před koncem a za ním se shoduje.
-        for (const off of [-3, -1, 1, 3]) {
+        const edge = Math.min(3, item.w / 2 - .6);
+        for (const off of [-edge, -1, 1, edge]) {
           const [before, after] = [-.2, .02].map((ahead) => {
             const x = end.bx + ux * ahead + uz * off, z = end.bz + uz * ahead - ux * off;
             ray.set(new THREE.Vector3(x, end.hb + 3, z), down);
@@ -228,7 +229,7 @@ describe('mosty ve skutečné výšce', () => {
         }
       }
     }
-    expect(ends).toBe(5);
+    expect(ends).toBe(18);
   });
 
   it('Pod Krejcárkem se z ulice na most v pruzích neskáče', async () => {

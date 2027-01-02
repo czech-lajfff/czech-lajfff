@@ -9,10 +9,16 @@ interface Approach {
   via: XZ[];
   /** Podélný sklon dolů od desky; 0 = deska zůstává vodorovně, dokud ji nedožene terén. */
   grade: number;
+  /** Bez plné opěry: pod nájezdem vede pěšina, deska tu stojí volně. */
+  open?: boolean;
 }
 interface Site {
   /** Nájezd u prvního a u posledního bodu mostu. */
   start: Approach; end: Approach;
+  /** O kolik je deska na každé straně širší než v datech; záporné ubírá chodníky, které by překryly nižší sousední desku. */
+  widen?: number;
+  /** Konce desky bez kulatého přesahu: nájezd končí na svažité zemi a přesah by nad ní držel neviditelný schod. */
+  flatEnds?: boolean;
   /** Tloušťka desky, kde výchozí (1,4 m) ubírá podjezdu. */
   slab?: number;
   /** Hladký parapet vlastní barvy místo kamene opěr. */
@@ -45,6 +51,17 @@ const SITES: Record<number, Site> = {
       { id: 142294154, node: [3449.8, -469.4], path: [[3449.8, -467.1], [3441.2, -458.9]], ramp: true },
     ],
   },
+  // Jižní spojka nad Záběhlickou (východní a západní pás): výšky obou pásů jsou v každém místě stejné (průměr DMP),
+  // jinak krajnice vyššího pásu přečnívá do vozovky nižšího. Na severu desku dožene násep, na jihu klesá na zem.
+  // Pod severním nájezdem východního pásu prochází pěšina 171552908: bez opěry a bez chodníků.
+  12241788: { start: { via: [[4175, 3680.1], [4179.8, 3768.2]], grade: .02 }, end: { via: [[4164.8, 3445.7], [4165.6, 3431]], grade: 0, open: true }, widen: -2, slab: .6 },
+  12241790: { start: { via: [[4149.6, 3443.6], [4151.1, 3425.9]], grade: 0 }, end: { via: [[4158.9, 3666.8], [4162.7, 3740.4]], grade: .02 } },
+  // Liberecká: vyhlazený výškopis stáhl tři mosty i předpolí o 1–2,5 m; zem u nájezdů doplňují uzly z DMR.
+  13133975: { start: { via: [[3226, -3335], [3212, -3334], [3190, -3332], [3170, -3331]], grade: .035 }, end: { via: [[3321, -3347], [3336, -3347]], grade: 0 }, slab: .42, widen: -2, flatEnds: true },
+  13133978: { start: { via: [[3226, -3347], [3200, -3345], [3175, -3343]], grade: .046 }, end: { via: [[3327, -3359], [3346, -3363], [3368, -3368]], grade: -.035 }, slab: .45, widen: -2, flatEnds: true },
+  15230402: { start: { via: [], grade: 0 }, end: { via: [[3472, -3406], [3495, -3417], [3520, -3428]], grade: .025 }, slab: .6, flatEnds: true },
+  13133992: { start: { via: [[3325, -3368], [3346, -3374], [3360, -3377]], grade: -.037 }, end: { via: [[3229, -3356], [3200, -3354], [3175, -3352]], grade: .046 }, slab: .45, flatEnds: true },
+  15230388: { start: { via: [[3477, -3421], [3492, -3427], [3504, -3434]], grade: .025 }, end: { via: [[3360, -3377], [3346, -3374]], grade: 0 }, slab: .6, flatEnds: true },
   // most Velká Hrabovka přes Husitskou (cyklostezka po bývalé trati)
   172856036: {
     // Koruna náspu na západě ve vyhlazeném terénu chybí, proto 5% rampa.
@@ -88,6 +105,23 @@ const SITES: Record<number, Site> = {
   158905790: {
     start: { via: [[1098, 2129], [1097, 2119], [1096, 2110], [1093, 2100], [1091, 2090], [1089, 2080], [1087, 2073]], grade: .006 },
     end: { via: [[1098, 2182], [1097, 2192], [1096, 2200], [1095, 2205], [1093, 2215], [1090, 2225], [1087, 2234], [1083, 2244]], grade: .01 },
+    slab: .45,
+  },
+  // Křesomyslova, tři koleje nad tramvají: vyhlazený výškopis stáhl desky až o 4 m. Výšky podle DMP ČÚZK, na východ
+  // vodorovně po násep, na západ klesají po kolejích 1,5 %. Terén se nemění, pod nájezdy stojí prosté opěry.
+  158905787: {
+    start: { via: [[981,2378],[1016,2346]], grade: 0 }, // 158905786
+    end: { via: [[872,2476],[858,2487],[846,2494],[829,2504],[814,2511],[798,2518],[785,2522],[771,2526],[759,2529],[745,2531]], grade: .015 }, // 913805579
+    slab: .45,
+  },
+  115925360: {
+    start: { via: [[880,2485],[870,2492],[858,2500],[845,2507],[832,2514],[819,2520],[801,2527],[787,2531],[773,2535],[759,2538]], grade: .015 }, // 913805577
+    end: { via: [[990,2386],[1011,2368]], grade: 0 }, // 115925359
+    slab: .45,
+  },
+  25922387: {
+    start: { via: [[877,2480],[866,2488],[853,2496],[841,2503],[828,2510],[817,2515],[803,2520],[791,2525],[779,2528],[768,2531],[757,2533]], grade: .015 }, // 115925352
+    end: { via: [[985,2382],[1018,2352]], grade: 0 }, // 4646774
     slab: .45,
   },
   // Otakarova: trať k Vršovicím přes ulici a tramvaj (#646). Vyhlazený výškopis prohnul 19 desek až o 6 m, podle DMP
@@ -205,7 +239,7 @@ const SITES: Record<number, Site> = {
 };
 
 /** Silniční mosty ze seznamu: nájezdem vede sama ulice, ne samostatná opěra vedle ní. */
-export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537];
+export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537, 12241788, 12241790, 13133975, 13133978, 15230402, 13133992, 15230388];
 
 /**
  * O kolik se u silničních mostů ze seznamu nakreslí vozovka výš než deska (jen obraz, ne kolize). Kde deska leží
@@ -218,9 +252,14 @@ export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 /** Železniční mosty ze seznamu (base.bridgeRails): nevede po nich silnice ani pěšina. */
 /** 19 desek nad Otakarovou a západním podjezdem. */
 const OTAKAROVA = [24964011, 158902190, 158902231, 158902235, 747409540, 750374843, 750374845, 757829037, 866996665, 869074834, 884935904, 896772265, 896772267, 503211663, 503211665, 1489728641, 1489728642, 1489728643, 1489728644];
-export const RAIL_DECK_IDS = [25172641, 158905790, ...OTAKAROVA];
-/** Okolí železničních desek [x, z, dosah]: Nuselské schody a Otakarova. */
-const RAIL_DECK_AREAS = [[1103, 2160, 40], [1480, 2362, 110]];
+const KRESOMYSLOVA = [158905787, 115925360, 25922387];
+export const RAIL_DECK_IDS = [25172641, 158905790, ...KRESOMYSLOVA, ...OTAKAROVA];
+/** Zábradlí desky: o kolik musí být zem za hranou níž, aby tam stálo (`drop`), a nejkratší řada, která se ještě
+ * kreslí (`minRun`, obojí v metrech). U Křesomyslovy vede až tam, kde násep dosáhne výšky desky: pozvolný násep ho
+ * jinak přerušil a za tím místem zůstávaly osamocené kusy. */
+export const railDeckTrim = (id: number) => KRESOMYSLOVA.includes(id) ? { drop: .3, minRun: 12 } : { drop: 1, minRun: 0 };
+/** Okolí železničních desek [x, z, dosah]: Nuselské schody, Otakarova a Křesomyslova. */
+const RAIL_DECK_AREAS = [[1103, 2160, 40], [1480, 2362, 110], [905, 2455, 40]];
 /** Nejvyšší výška vedení tramvaje, jehož body (stožáry, převěs) vedou pod železničními deskami: těsně pod spodkem desky. */
 export function railDeckLid(points: [number, number][], deckAt: (x: number, z: number, id: number) => number | null): number {
   let lid = Infinity;
@@ -331,8 +370,9 @@ const LINES: Record<number, Line> = (() => {
 export const LINE_IDS = Object.keys(LINES).map(Number);
 /** Dlouhé mosty končí na zemi: kulaté zakončení desky by přesáhlo pod svah a udělalo ve vozovce jámu. */
 export const highDeckClipped = (id: number): boolean => id in LINES;
+export const highDeckFlatEnds = (id: number): boolean => !!SITES[id]?.flatEnds;
 /** O kolik je pás na každé straně širší než v datech. */
-export const highDeckWiden = (id: number): number => LINES[id]?.widen ?? 0;
+export const highDeckWiden = (id: number): number => LINES[id]?.widen ?? SITES[id]?.widen ?? 0;
 const LINE_PARAPET = '#b9b8b3';
 /** Osa dlouhého mostu (z), od které se poznají vnější hrany. */
 const LINE_AXIS = 4143;
@@ -480,7 +520,7 @@ export function applyCrest(id: number, cum: ArrayLike<number>, heights: number[]
   }
 }
 
-export interface AbutmentPiece { ax: number; az: number; bx: number; bz: number; ha: number; hb: number }
+export interface AbutmentPiece { ax: number; az: number; bx: number; bz: number; ha: number; hb: number; open?: boolean }
 export interface HighDeck {
   /** Osa desky i s nájezdy. */
   p: number[];
@@ -543,12 +583,13 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
   const before = walk(first.x, first.z, deck, site.start), after = walk(last.x, last.z, far, site.end);
   const inner = Array.from({ length: n - 2 }, (_, i) => ({ x: axis[2 * i + 2], z: axis[2 * i + 3], h: profiled(along[i + 1]) ?? deck + (far - deck) * along[i + 1] / along[n - 1] }));
   const line = [...before.slice().reverse(), first, ...inner, last, ...after];
-  const approaches = [[first, ...before], [last, ...after]].map((chain) => chain.slice(1).flatMap((b, i) => {
+  const approaches = [[first, ...before], [last, ...after]].map((chain, end) => chain.slice(1).flatMap((b, i) => {
+    const open = (end ? site.end : site.start).open;
     const a = chain[i], count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
     const at = (k: number) => ({ x: a.x + (b.x - a.x) * k / count, z: a.z + (b.z - a.z) * k / count, h: a.h + (b.h - a.h) * k / count });
     return Array.from({ length: count }, (_, k) => {
       const from = at(k), to = at(k + 1);
-      const piece = { ax: from.x, az: from.z, bx: to.x, bz: to.z, ha: from.h, hb: to.h };
+      const piece = { ax: from.x, az: from.z, bx: to.x, bz: to.z, ha: from.h, hb: to.h, open };
       pieces.push(piece);
       return piece;
     });
