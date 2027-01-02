@@ -19,19 +19,25 @@ export async function walkWorld() {
   const { bridges, terrain } = built;
   const walk = new Set(bridges.walkGuards);
   const base = bridges.deckGuards.filter((g) => !walk.has(g));
-  const collision = (extra: readonly Seg[]) => {
+  /** Kolize jen s danými zábranami desek. */
+  const only = (guards: readonly Seg[]) => {
     const all = bridges.deckGuards.slice();
-    bridges.deckGuards.splice(0, bridges.deckGuards.length, ...base, ...extra);
+    bridges.deckGuards.splice(0, bridges.deckGuards.length, ...guards);
     const c = new Collision(terrain, bridges, [], [], []);
     bridges.deckGuards.splice(0, bridges.deckGuards.length, ...all);
     return c;
   };
-  return { bridges, terrain, segs, collision };
+  const collision = (extra: readonly Seg[]) => only([...base, ...extra]);
+  return { bridges, terrain, segs, collision, only };
 }
 
 /** Osy v dosahu daných zábran, každá oběma směry a s přesahem 3 m za oba konce (nástupy a napojení). */
 export function walkRoutes(world: Awaited<ReturnType<typeof walkWorld>>, guards: readonly Seg[]): Route[] {
-  const C = 8, cells = new Set(guards.map((g) => `${Math.floor(g.ax / C)},${Math.floor(g.az / C)}`));
+  // Buňky po celé délce zábrany: sloučené úseky mají i několik metrů.
+  const C = 8, cells = new Set(guards.flatMap((g) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(g.bx - g.ax, g.bz - g.az) / 1));
+    return Array.from({ length: n + 1 }, (_, k) => `${Math.floor((g.ax + (g.bx - g.ax) * k / n) / C)},${Math.floor((g.az + (g.bz - g.az) * k / n) / C)}`);
+  }));
   const near = (x0: number, z0: number, x1: number, z1: number, m: number) => {
     for (let i = Math.floor((Math.min(x0, x1) - m) / C); i <= Math.floor((Math.max(x0, x1) + m) / C); i++)
       for (let j = Math.floor((Math.min(z0, z1) - m) / C); j <= Math.floor((Math.max(z0, z1) + m) / C); j++) if (cells.has(`${i},${j}`)) return true;

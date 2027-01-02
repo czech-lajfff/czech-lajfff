@@ -5,7 +5,15 @@ export interface QueuedNotice {
   readonly text: string;
   readonly kind: 'info' | 'good' | 'bad';
   readonly ms: number;
-  readonly source?: 'stream-trouble' | 'seasonal-invite' | 'return' | 'car-controls';
+  readonly source?: 'stream-trouble' | 'seasonal-invite' | 'return' | 'car-controls' | 'vehicle-hint' | 'urgent';
+}
+
+/** Pátrání, nehoda, chyba a stav za letu nečekají za uvítáním ani informací. */
+const isUrgent = (n: QueuedNotice): boolean => n.kind === 'bad' || n.source === 'urgent';
+
+/** V malém okně zůstane dlouhé oznámení tak dlouho, aby se dalo přečíst. */
+export function readingTime(notice: Pick<QueuedNotice, 'text' | 'ms'>): number {
+  return Math.max(notice.ms, 1200 + 40 * notice.text.length);
 }
 
 /** Když další čekají, oznámení uhne dřív, vždy ale zůstane tak dlouho, aby se dalo přečíst. */
@@ -22,9 +30,9 @@ export class NoticeQueue {
   add(notice: QueuedNotice, interrupted = false): void {
     if (this.waiting.some((w) => w.text === notice.text)) return;
     // Přerušená zpráva pokračuje před dosud neukázanými zprávami stejné priority.
-    const urgent = notice.kind === 'bad';
-    const at = this.waiting.findIndex(w => urgent && w.kind !== 'bad'
-      || interrupted && (w.kind === 'bad') === urgent);
+    const urgent = isUrgent(notice);
+    const at = this.waiting.findIndex(w => urgent && !isUrgent(w)
+      || interrupted && isUrgent(w) === urgent);
     if (at < 0) this.waiting.push(notice);
     else this.waiting.splice(at, 0, notice);
   }
@@ -32,6 +40,10 @@ export class NoticeQueue {
   remove(text: string): void {
     const index = this.waiting.findIndex(n => n.text === text);
     if (index >= 0) this.waiting.splice(index, 1);
+  }
+
+  removeSource(source: NonNullable<QueuedNotice['source']>): void {
+    for (let i = this.waiting.length - 1; i >= 0; i--) if (this.waiting[i]!.source === source) this.waiting.splice(i, 1);
   }
 
   hasReady(pauseSeasonal: boolean): boolean {

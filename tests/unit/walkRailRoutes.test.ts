@@ -1,49 +1,40 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { decodeTile } from '../../src/data/worldCodec.mjs';
+import { walkRailGuards } from '../../src/world/walkRailGuards';
+import { blockedRoads } from '../lib/road-scan';
 import { blocked, walkRoutes, walkWorld } from '../lib/walk-routes';
+import { walkRailFile, walkRailSupport } from '../lib/walk-rails';
 
 // Zábrany lávek a schodů nesmějí nic přehradit: chůze a jízda po všech osách desek, schodů a ulic kolem nich
 // oběma směry s přesahem za oba konce. Po změně dat: npx vite-node tools/build-walk-rail-openings.ts
 it('žádná zábrana lávky nebo schodů nepřehradí cestu', async () => {
   const world = await walkWorld();
   const guards = world.bridges.walkGuards;
-  expect(guards.length).toBeGreaterThan(30_000);
+  expect(guards.length).toBeGreaterThan(2_000);
+  // Hra bere úseky ze souboru: musí přesně odpovídat pravidlu nad dnešními mosty, terénem a výjimkami.
+  const stale = 'src/data/walkRails.json neodpovídá mostům, terénu nebo výjimkám. Přegeneruj ho: npm run data:walkrails';
+  const stored = readFileSync(new URL('../../src/data/walkRails.json', import.meta.url), 'utf8');
+  expect(stored === walkRailFile(world.bridges, world.terrain), stale).toBe(true);
+  expect(guards).toEqual(walkRailGuards(world.bridges.walkRails, walkRailSupport(world.bridges, world.terrain)));
   const without = world.collision([]), withGuards = world.collision(guards);
   const stopped = walkRoutes(world, guards).flatMap((r) => blocked(r, without, withGuards) ?? []);
   expect(stopped.map((b) => `${b.route.kind} ${b.route.id} u ${b.x.toFixed(1)}, ${b.z.toFixed(1)}`)).toEqual([]);
 
-  // Sjízdné cesty, po jejichž ose dřív zábradlí lávek a ramp vedlo (1168581368 u nástupu rampy a další).
-  // Auto i chodec je projedou oběma směry, po terénu i po výšce, na kterou je cesta vysadí (desky nad ní),
-  // a zábradlí je nikam neodsune.
-  const ids = new Set([1168581368, 1168581365, 1168581364, 365276483, 303052474, 270463979, 362911046, 362946465, 363073481, 4648416, 95598745,
-    1503643187, 364487729, 1081741787, 8662683, 21991663, 472230371, 921985772, 1250375353, 106502250, 139573551, 804696024,
-    22907556, 98504465, 41930151, 1125244219, 73227610, 489558303, 913902178]);
-  const dir = new URL('../../public/data/world/', import.meta.url), pushed = new Set<string>(), seen = new Set<number>();
-  for (const f of readdirSync(dir).filter((f) => f.startsWith('t_'))) {
-    const tile = decodeTile(new Uint8Array(readFileSync(new URL(f, dir))).buffer) as { roads: { id: number; p: ArrayLike<number>; bridge?: boolean; tunnel?: boolean }[] };
-    for (const r of tile.roads) {
-      if (!ids.has(r.id) || r.bridge || r.tunnel) continue;
-      seen.add(r.id);
-      const p = Array.from(r.p);
-      const points = Array.from({ length: p.length / 2 }, (_, i) => [p[2 * i], p[2 * i + 1]]);
-      for (const way of [points, points.slice().reverse()]) {
-        let lifted = world.terrain.heightAt(way[0][0], way[0][1]);
-        for (let i = 1; i < way.length; i++) {
-          const [[ax, az], [bx, bz]] = [way[i - 1], way[i]], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / .2));
-          for (let k = 0; k <= n; k++) {
-            const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n;
-            lifted = without.groundAt(x, z, lifted + .5).y;
-            for (const y of [world.terrain.heightAt(x, z) + .35, lifted + .35]) for (const [radius, height] of [[.9, 1.5], [.3, 1.4]]) {
-              const a = without.resolve(x, z, radius, y, height), ax0 = a.x, az0 = a.z;
-              const b = withGuards.resolve(x, z, radius, y, height);
-              if (Math.hypot(b.x - ax0, b.z - az0) > .01) pushed.add(`${r.id} u ${x.toFixed(0)}, ${z.toFixed(0)}`);
-            }
-          }
-        }
-      }
-    }
-  }
-  expect(seen.size).toBe(ids.size);
-  expect([...pushed]).toEqual([]);
+  // Osy všech sjízdných cest (i servisních) nesmí žádná zábrana na deskách (zábradlí, svodidla, parapety)
+  // přehradit, po zemi ani na desce, kam cesta vede. Nová skupina zábran je tím hlídaná sama.
+  // Starší výjimky [cesta, x, z]: plné parapety mostů, které zastaví jen auto vyvezené na desku asi 2 m nad
+  // terénem; z druhé strany se tam po zemi projede. Platí jen pro průjezd po desce, po zemi test hlásí i tady.
+  // Známá místa bez výjimky: na 61599604 (3545, 4673 a 3578, 4703) a 353606374 (4360, 5267) vede osa po okraji
+  // desky, svodidlo je v pruhu otevřené a vedle je pád 2 až 2,4 m, jako dřív. V prohlížeči neověřené.
+  const older = [[73227620, -965, 5602], [11096206, -1121.5, 5267.3], [9043581, 5089, 5850], [481198497, 5086, 5852],
+    [472230371, 650, 2956], [175803444, 1139, -915], [12030879, 1436, 3825], [586742030, 4786, 5447]];
+  // 586742030: osa po okraji desky, zábradlí tu zůstává zavřené (pád přes 2 m); auto po desce jen odsune dovnitř
+  // a jízda projede stejně jako dřív.
+  older.push([586742030, 4774.5, 5398]);
+  const closed = blockedRoads(world, world.bridges.deckGuards, world.only([]), world.only(world.bridges.deckGuards),
+    // 504884256: parapet rampy nad silnicí. Auto i chodec tu stojí na desce ve stejné výšce, řez by chodce pustil
+    // z rampy dolů (highDeckBridges, most 1059173643), proto zůstává zavřený jako ve vydání 160.
+    (id, x, z, above) => (id === 504884256 && Math.hypot(x - 1137.1, z + 612.7) < 4)
+      || (above > 1 && older.some(([road, ox, oz]) => road === id && Math.hypot(x - ox, z - oz) < 4)));
+  expect(closed.map((c) => `${c.id} u ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`)).toEqual([]);
 }, 600_000);

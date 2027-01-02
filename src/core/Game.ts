@@ -3905,8 +3905,9 @@ export class Game implements GameCtx {
     }
     // Přes hledáček patří jen rozhodnutí při kontrole, ne zavřený obchod nebo trh za ním.
     const note = this.inspector.note ?? (this.photo.cameraMode || this.rideMode ? null : this.places.closedNote ?? nearbyMarketNotice(this, this.landmarks.market));
-    const carPrompt = car ? `<span class="offer offer-car-${car.kind}">${escapeHtml(car.prompt)}</span>` : '';
-    const prompts = car?.kind === 'enter' ? carPrompt : parts.map(part => `<span class="offer">${part}</span>`).join(' ') + carPrompt;
+    // Výstup z auta nese jen ikona tlačítka (popisek pro čtečku), druhý nápis by ji opakoval.
+    const prompts = car?.kind === 'enter' ? `<span class="offer offer-car-enter">${escapeHtml(car.prompt)}</span>`
+      : parts.map(part => `<span class="offer">${part}</span>`).join(' ');
     this.hud.setPrompt(prompts || null, note);
     if (best.KeyE && this.input.pressed('KeyE')) best.KeyE.action();
     // E může zahájit přechod nebo změnit režim: F nesmí použít nabídku spočtenou před změnou.

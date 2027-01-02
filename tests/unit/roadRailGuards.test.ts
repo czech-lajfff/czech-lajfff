@@ -6,16 +6,17 @@ import { decodeBase } from '../../src/data/worldCodec.mjs';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
 /** Místa [x, z], kde zábrana ještě neudrží (lomy a sjezdy Barrandovského mostu); nové místo test shodí. */
-const KNOWN = [[-954.8, 5588.7], [-1060.9, 5305.2], [-1070.5, 5275], [-1052.1, 5352.4], [-1060.5, 5289.4]];
+const KNOWN = [[-1052.1, 5352.4], [-954.8, 5588.7]];
 
-// Nakreslené svodidlo Barrandovského mostu a Dobříšské: chodec ani auto jím neprojdou a dá se od něj vrátit.
+// Nakreslené svodidlo Barrandovského mostu, Dobříšské, 5. května a Jižní spojky: chodec ani auto jím neprojdou a dá se od něj vrátit.
 describe('kolize svodidel dálničních mostů', () => {
   it('zastaví chodce i auto a nedrží je', async () => {
     const { bridges, terrain } = await builtSolidParapets();
     const base = decodeBase(new Uint8Array(readFileSync('public/data/world/base.bin')).buffer) as unknown as { bridges: { id: number; name?: string }[] };
-    const ids = new Set(base.bridges.filter((b) => b.name === 'Barrandovský most' || b.name === 'Dobříšská').map((b) => b.id));
+    const ids = new Set(base.bridges.filter((b) => ['Barrandovský most', 'Dobříšská', '5. května', 'Jižní spojka'].includes(b.name ?? '')).map((b) => b.id));
+    // Půlmetrové díly slouží jen jako místa zkoušky; kolizi níže drží sloučené úseky ze hry.
     const guards = walkRailGuards(bridges.walkRails.filter((r) => ids.has(r.span.id ?? 0)),
-      (x, z, maxY) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, maxY) ?? -Infinity));
+      (x, z, maxY) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, maxY) ?? -Infinity), undefined, [], 0);
     expect(guards.length).toBeGreaterThan(500);
     const c = new Collision(terrain, bridges, [], [], []);
     const through: string[] = [], held: string[] = [];

@@ -159,7 +159,7 @@ describe('kamera za dlouhým vozem u stanice Petřiny', () => {
       licenseBanActive: () => false,
       ctx: {
         outdoors: true, player, rig, time: { abs: 0 },
-        economy: { spend: () => true }, hud: { notify() {} },
+        economy: { spend: () => true }, hud: { notify() {}, dismissSource() {} },
         audio: { stopEngine() {}, stopPlayerSiren() {} },
         input, collision: {
           groundAt: (x: number, z: number) => ({ y: ground(x, z), water: false, level: 0 }),
@@ -296,7 +296,7 @@ describe('kamera za dlouhým vozem u stanice Petřiny', () => {
       licenseBanActive: () => false,
       ctx: {
         outdoors: true, player, rig, time: { abs: 0 },
-        economy: { spend: () => true }, hud: { notify() {} },
+        economy: { spend: () => true }, hud: { notify() {}, dismissSource() {} },
         audio: { stopEngine() {}, stopPlayerSiren() {} },
         input, collision: {
           groundAt: (x: number, z: number) => ({ y: ground(x, z), water: false, level: 0 }),
@@ -341,7 +341,7 @@ describe('kamera za dlouhým vozem u stanice Petřiny', () => {
       licenseBanActive: () => false,
       ctx: {
         outdoors: true, player, rig, time: { abs: 0 },
-        economy: { spend: () => true }, hud: { notify() {} },
+        economy: { spend: () => true }, hud: { notify() {}, dismissSource() {} },
         audio: { stopEngine() {}, stopPlayerSiren() {} },
         input, collision: {
           groundAt: (x: number, z: number) => ({ y: ground(x, z), water: false, level: 0 }),
@@ -399,7 +399,7 @@ describe('kamera za dlouhým vozem u stanice Petřiny', () => {
       roadSurfaceAt: () => 'asphalt', roadWet: 0, snowCover: 0,
       ctx: {
         outdoors: true, player, rig, time: { abs: 0 }, simTime: 0,
-        economy: { spend: () => true }, hud: { notify() {} },
+        economy: { spend: () => true }, hud: { notify() {}, dismissSource() {} },
         audio: { stopEngine() {}, stopPlayerSiren() {}, crash() {} },
         input, collision: {
           groundAt: (x: number, z: number) => wet ? { y: 0, water: true, level: 0 } : { y: ground(x, z), water: false, level: 0 },

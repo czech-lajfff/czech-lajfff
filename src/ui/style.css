@@ -725,3 +725,25 @@ body.touch #hud #hud-notify[data-touch-layout] > .notify > [data-scrollable] {
 body.touch #hud #hud-notify[data-touch-layout] > .notify > [data-more-below] {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
 }
+/* Totéž v malém okně s klávesnicí: dlouhé oznámení samo a celé, dvě jen krátká. */
+body:not(.touch) #hud#hud > #hud-notify#hud-notify[data-touch-layout] {
+  position: fixed;
+  inset: var(--notice-y, 0px) auto auto var(--notice-x, 0px);
+  width: var(--notice-width, 0px);
+  max-width: none;
+  max-height: var(--notice-height, 0px);
+  overflow: hidden;
+  align-items: flex-start;
+  transform: none;
+  z-index: 4;
+}
+body:not(.touch) #hud#hud > #hud-notify[data-touch-unplaced] { visibility: hidden; }
+body:not(.touch) #hud#hud > #hud-notify[data-touch-layout] > .notify {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 5px 9px;
+  font-size: .875rem;
+  line-height: 1.25;
+  animation: none;
+}

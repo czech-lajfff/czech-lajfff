@@ -1,5 +1,5 @@
 // Výjimky ze zábran lávek a schodů: díly, které by přehradily cestu (chůze a jízda po všech osách).
-// Po změně dat mostů nebo silnic: npx vite-node tools/build-walk-rail-openings.ts
+// Po změně dat mostů nebo silnic: npx vite-node tools/build-walk-rail-openings.ts && npm run data:walkrails
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Seg } from '../src/world/Collision';
 import { walkRailGuards } from '../src/world/walkRailGuards';
@@ -7,7 +7,8 @@ import { blocked, walkRoutes, walkWorld } from '../tests/lib/walk-routes';
 
 const world = await walkWorld();
 const { bridges, terrain, collision } = world;
-const guards = walkRailGuards(bridges.walkRails, (x, z, maxY) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, maxY) ?? -Infinity), []);
+// bez slučování: výjimky se zapisují po půlmetrových dílech
+const guards = walkRailGuards(bridges.walkRails, (x, z, maxY) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, maxY) ?? -Infinity), [], [], 0);
 const without = collision([]);
 const all = collision(guards);
 // Collision si tvar dílu drží zvlášť; otevřený díl stačí v něm schovat hluboko pod zem.

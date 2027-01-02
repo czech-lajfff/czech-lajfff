@@ -1,7 +1,7 @@
 const obstacles = [
   '#touch button', '.touch-stick-base', '#hud-mission', '#first-start',
   '#hud-now', '#hud-vitals', '#hud-prompt.show', '#nav-panel:not(.hidden)',
-  '#mini-frame', '#hud-ride', '#hud-speedometer', '#hud-exercise', '#hud-sport',
+  '#mini-frame', '#minimap', '#hud-place', '#hud-help', '#hud-captions:not([hidden])', '#hud-ride', '#hud-speedometer', '#hud-exercise', '#hud-sport',
   '#hud-run', '#hud-auto', '#hud-basketball', '#hud-police-control', '#hud-wanted',
   '#hud-fight', '#stream-status', '#version-update', '#perf-prompt', '#ride-bar',
   '#bird-hud', '#drone-hud', '#flight-hud', '#flood-panel', '#god-panel-button', '.hero-hud',
@@ -18,23 +18,46 @@ export function updateNoticeOverflow(text: HTMLElement): void {
   } else text.removeAttribute('tabindex');
 }
 
+/** Delší než dva řádky: s klávesnicí se takové oznámení ukazuje samo. */
+export function tallNotice(notice: Element): boolean {
+  const text = notice.lastElementChild;
+  return !!text && text.scrollHeight > 2.5 * parseFloat(getComputedStyle(text).lineHeight);
+}
+
+/**
+ * Místo pro celé oznámení: napřed obvyklých 300 px, pak každá šířka, jakou mezi překážkami skutečně je
+ * (nejvýš 420 px, od širších s méně řádky). `heightAt` vrací výšku oznámení při dané šířce;
+ * bez místa počká ve frontě a nestárne.
+ */
+export function wholeSpace(blocked: Rect[], screen: Rect, heightAt: (width: number) => number): Rect | undefined {
+  const lefts = [screen.left, ...blocked.map(b => b.right)], rights = [screen.right, ...blocked.map(b => b.left)];
+  const strips = lefts.flatMap(left => rights.map(right => Math.min(420, right - left))).filter(width => width >= 132);
+  for (const width of new Set([Math.min(300, screen.right - screen.left), ...strips.sort((a, b) => b - a)])) {
+    // bez místa ani pro jeden řádek se výška neměří
+    if (!freeSpace([...blocked], screen, 48, width, width)) continue;
+    const box = freeSpace([...blocked], screen, Math.max(48, heightAt(width)), width, width);
+    if (box) return box;
+  }
+  return undefined;
+}
+
 /** Najde volný obdélník vymezený hranami viditelných panelů a ovládání. */
-function freeSpace(blocked: Rect[], screen: Rect): Rect | undefined {
+export function freeSpace(blocked: Rect[], screen: Rect, minHeight = 48, minWidth = 132, maxWidth = 300): Rect | undefined {
   const edges = [...new Set([screen.top, screen.bottom, ...blocked.flatMap(b => [b.top, b.bottom])])].sort((a, b) => a - b);
   const spans = [...blocked.sort((a, b) => a.left - b.left), screen];
-  const maxHeight = Math.min(132, (screen.bottom - screen.top) * .3);
+  const maxHeight = Math.max(minHeight, Math.min(132, (screen.bottom - screen.top) * .3));
   const center = (screen.left + screen.right) / 2;
   let best: Rect | undefined, bestScore = -Infinity;
   for (const top of edges) {
     for (const edge of edges) {
       const bottom = Math.min(edge, top + maxHeight);
-      if (bottom - top < 48) continue;
+      if (bottom - top < minHeight) continue;
       let left = screen.left;
       for (const span of spans) {
         if (span !== screen && (span.top >= bottom || span.bottom <= top)) continue;
         const right = span === screen ? screen.right : span.left;
-        const width = Math.min(300, right - left);
-        if (width >= 132) {
+        const width = Math.min(maxWidth, right - left);
+        if (width >= minWidth) {
           const x = Math.max(left, Math.min(center - width / 2, right - width));
           const score = width * (bottom - top) - 24 * Math.abs(top - (screen.top + 84)) - 12 * Math.abs(x + width / 2 - center);
           if (score > bestScore) { best = { left: x, right: x + width, top, bottom }; bestScore = score; }
@@ -89,6 +112,18 @@ export class TouchNotices {
     this.frame = requestAnimationFrame(() => { this.frame = 0; this.place(); });
   };
 
+  /** S klávesnicí text posouvat nejde, takže se nezkracuje: místo musí pojmout celé první oznámení. */
+  private wholeNoticeSpace(blocked: Rect[], screen: Rect): Rect | undefined {
+    const first = this.box.firstElementChild;
+    if (!(first instanceof HTMLElement)) return freeSpace(blocked, screen);
+    // výška z minulého umístění by měření zmáčkla
+    this.box.style.setProperty('--notice-height', `${screen.bottom - screen.top}px`);
+    return wholeSpace(blocked, screen, width => {
+      this.box.style.setProperty('--notice-width', `${width}px`);
+      return first.offsetHeight;
+    });
+  }
+
   private place(): void {
     const screen = { left: 8, right: innerWidth - 8, top: 8, bottom: innerHeight - 8 };
     const blocked: Rect[] = [];
@@ -103,7 +138,7 @@ export class TouchNotices {
       };
       if (rect.left < rect.right && rect.top < rect.bottom) blocked.push(rect);
     }
-    const box = freeSpace(blocked, screen);
+    const box = document.body.classList.contains('touch') ? freeSpace(blocked, screen) : this.wholeNoticeSpace(blocked, screen);
     this.box.toggleAttribute('data-touch-unplaced', !box);
     if (!box) return;
     const set = (name: string, value: number) => {
@@ -115,6 +150,7 @@ export class TouchNotices {
     set('--notice-width', box.right - box.left);
     set('--notice-height', box.bottom - box.top);
     const text = this.box.firstElementChild?.lastElementChild;
-    if (text instanceof HTMLElement) updateNoticeOverflow(text);
+    // posouvat prstem jde jen na dotyku, s klávesnicí se místo hledá pro celý text
+    if (text instanceof HTMLElement && document.body.classList.contains('touch')) updateNoticeOverflow(text);
   }
 }

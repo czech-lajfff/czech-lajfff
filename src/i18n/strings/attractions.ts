@@ -401,7 +401,7 @@ export const cs = {
   'ix.ntm.saloon': 'Prohlédnout: salonní vůz',
   'ix.ntm.saloonInfo': 'Salonní vůz císaře Františka Josefa I.',
   'ix.ntm.bleriot': 'Prohlédnout: Blériot XI',
-  'ix.ntm.bleriotInfo': 'Blériot XI Jana Kašpara (1911): letoun, se kterým Kašpar uskutečnil dálkový let Pardubice – Praha.',
+  'ix.ntm.bleriotInfo': 'Blériot XI Jana Kašpara (1911): letoun, se kterým Kašpar uskutečnil dálkový let Pardubice–Praha.',
   'ix.ntm.spitfire': 'Prohlédnout: Spitfire',
   'ix.ntm.spitfireInfo': 'Supermarine Spitfire LF Mk.IXE (1945): stíhačka československých pilotů RAF.',
   'ix.strahov.theo': 'Pohled do Teologického sálu',
