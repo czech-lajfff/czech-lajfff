@@ -61,11 +61,16 @@ try {
   throw error;
 }
 record.stop();
-// Varování hlásí jen Firefox, jednou za načtení (porovnávací hloubková textura s lineárním filtrem, nejspíš stíny). Jen tahle kontrola a jen celé hlášení; ostatní varování WebGL zůstávají chybou.
-const depthFilter = 'warning: [JavaScript Warning: "WebGL warning: drawArraysInstanced: Depth texture comparison requests (e.g. `LINEAR`) Filtering, but behavior is implementation-defined, and so on some systems will sometimes behave as `NEAREST`. (warns once)"]';
-const known = process.env.PW_BROWSER === 'firefox' ? errors.filter((e) => e === depthFilter).length : 0;
-if (known) errors.splice(0, errors.length, ...errors.filter((e) => e !== depthFilter));
-if (known) console.log(`Známé varování Firefoxu o hloubkové textuře: ${known}×.`);
+// Známá informativní hlášení prohlížeče: jen tahle kontrola, jen celé znění a jen v daném prohlížeči.
+// Firefox: jednou za načtení, porovnávací hloubková textura s lineárním filtrem (nejspíš stíny).
+// WebKit 27: stránka posílá Cross-Origin-Opener-Policy bez Cross-Origin-Embedder-Policy; SharedArrayBuffer nepoužíváme.
+const knownWarning = {
+  firefox: 'warning: [JavaScript Warning: "WebGL warning: drawArraysInstanced: Depth texture comparison requests (e.g. `LINEAR`) Filtering, but behavior is implementation-defined, and so on some systems will sometimes behave as `NEAREST`. (warns once)"]',
+  webkit: "warning: This document is not cross-origin isolated because the Cross-Origin-Embedder-Policy header is missing (it must be 'require-corp'). window.crossOriginIsolated is false and SharedArrayBuffer is unavailable.",
+}[process.env.PW_BROWSER];
+const known = errors.filter((e) => e === knownWarning).length;
+if (known) errors.splice(0, errors.length, ...errors.filter((e) => e !== knownWarning));
+if (known) console.log(`Známé varování prohlížeče: ${known}×.`);
 const states = errors.length ? await record.report() : '';
 await browser.close();
 if (errors.length) {

@@ -43,7 +43,7 @@ export function bindParts(root: HTMLElement, get: () => Settings, set: (patch: P
   for (const box of boxes) box.onchange = () => change(switchPart(get().ultraOff, box.dataset.part as UltraPart, box.checked));
   reset.onclick = () => { change([]); boxes[0].focus(); };
   const details = root.querySelector<HTMLElement>('#set-graphics-details')!;
-  find.oninput = () => {
+  const search = () => {
     const words = plain(find.value).split(/\s+/).filter(Boolean);
     let any = false;
     for (const row of details.querySelectorAll<HTMLElement>('.set-row')) {
@@ -58,6 +58,7 @@ export function bindParts(root: HTMLElement, get: () => Settings, set: (patch: P
     for (const el of details.querySelectorAll<HTMLElement>('[data-no-find]')) el.hidden = words.length > 0;
     details.querySelector<HTMLElement>('#set-parts-none')!.hidden = any;
   };
+  find.oninput = search;
   // Esc v hledání nejdřív smaže text, teprve prázdné pole zavře nastavení
-  find.onkeydown = (e) => { if (e.key === 'Escape' && find.value) { e.stopPropagation(); find.value = ''; find.oninput!(e); } };
+  find.onkeydown = (e) => { if (e.key === 'Escape' && find.value) { e.stopPropagation(); find.value = ''; search(); } };
 }

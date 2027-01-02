@@ -162,7 +162,9 @@ export class Pigeons {
         const u = (rnd() - .5) * 12, v = (rnd() - .5) * (s.bridge ? 2 : 12), axis = s.axis ?? 0;
         const x = s.x + u * Math.cos(axis) - v * Math.sin(axis), z = s.z + u * Math.sin(axis) + v * Math.cos(axis);
         if (s.area && !pointInArea(x, z, s.area)) continue;
-        const g = this.ctx.collision.groundAt(x, z);
+        // lávka pod vyšším mostem: hejno sedá na vlastní desku, ne na cizí nad ní
+        const own = s.bridge ? this.ctx.collision.bridges?.deckAt(x, z, undefined, s.seed) ?? null : null;
+        const g = own === null ? this.ctx.collision.groundAt(x, z) : { y: own, bridge: true, water: false };
         // U známé volné dlažby a ověřené mostovky netestuj paritu vzdálených stěn:
         // neúplný obrys za hranou načteného okolí by vyřadil i celé volné náměstí.
         if (g.water || (s.bridge && !g.bridge) || (s.area && this.ctx.collision.inside(x, z, g.y + .2))) continue;

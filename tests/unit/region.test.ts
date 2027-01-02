@@ -1,10 +1,11 @@
 // Okolí Prahy: projekce a rozsah okolí, napojení výšek na městský terén, kodek linií, pipeline nad fixture.
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { writeArrayBuffer } from 'geotiff';
 import { fileURLToPath } from 'node:url';
 import { REGION, REGION_CELL, REGION_TEX, AIRPORT, regionRect } from '../../src/geo/region';
 // @ts-expect-error — sdílený JS modul pipeline
@@ -169,4 +170,44 @@ describe('pipeline okolí nad fixture (tests/fixtures/region)', () => {
     expect(png.readUInt32BE(16)).toBe(256);
     expect(png[25]).toBe(3); // color type 3 = paleta
   });
+});
+
+describe('build-region: vzorkování GeoTIFF DEM', () => {
+  const FX = path.join(ROOT, 'tests/fixtures/region'), RES = 0.05, SLOPE = 200, WEST = 14.05; // m na stupeň délky
+  const LAT = 49.95, LON = 14.65; // daleko od města, letiště i krajů dlaždic
+
+  /** Terén v bodě (LAT, LON) z rampy po zeměpisné délce; `rasterType` 1 = PixelIsArea, 2 = PixelIsPoint. */
+  async function heightAt(rasterType: 1 | 2): Promise<number> {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'plr-dem-'));
+    try {
+      const raw = path.join(tmp, 'raw');
+      cpSync(FX, raw, { recursive: true });
+      mkdirSync(path.join(raw, 'dem'), { recursive: true });
+      for (const [lat, south, north] of [[49, 49.85, 50], [50, 50, 50.35]]) {
+        const width = 15, height = Math.round((north - south) / RES);
+        const values = new Uint8Array(width * height); // zapisovač geotiffu umí jen 8 bitů, rampa je po 10 m
+        for (let i = 0; i < values.length; i++) values[i] = 50 + Math.round(SLOPE * RES) * (i % width);
+        const tiff = writeArrayBuffer(values, {
+          width, height, ModelPixelScale: [RES, RES, 0], ModelTiepoint: [0, 0, 0, WEST, north, 0],
+          GTModelTypeGeoKey: 2, GeographicTypeGeoKey: 4326, GTRasterTypeGeoKey: rasterType,
+        }) as ArrayBuffer;
+        writeFileSync(path.join(raw, 'dem', `Copernicus_DSM_COG_10_N${lat}_00_E014_00_DEM.tif`), Buffer.from(tiff));
+      }
+      execFileSync(process.execPath, [path.join(ROOT, 'tools/build-region.mjs'), `--raw=${raw}`, `--out=${tmp}/out`, `--city=${FX}/terrain.bin`, '--tex=256', '--cell=200'], { cwd: ROOT, stdio: 'pipe' });
+      const t = decodeTerrain(readFileSync(path.join(tmp, 'out/region/terrain.bin')));
+      const [x, z] = toLocal(LAT, LON);
+      const ix = Math.round((x - t.x0) / t.cell), iz = Math.round((z - t.z0) / t.cell);
+      // výška uzlu přepočtená na délku LON po sklonu rampy
+      const nodeLon = LON + (t.x0 + ix * t.cell - x) * (LON - 14.4213) / (x - toLocal(LAT, 14.4213)[0]);
+      return t.heights[iz * t.nx + ix] + t.waterLevelAsl - SLOPE * (nodeLon - LON);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  it('PixelIsPoint bere počátek jako střed pixelu, PixelIsArea jako roh', async () => {
+    const expected = 50 + SLOPE * (LON - WEST);
+    expect(Math.abs(await heightAt(2) - expected)).toBeLessThan(0.3);
+    expect(Math.abs(await heightAt(1) - (expected - SLOPE * RES / 2))).toBeLessThan(0.3);
+  }, 120000);
 });

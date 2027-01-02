@@ -112,7 +112,8 @@ function near(x: number, z: number) {
 const paths: WalkPath[] = [], seen = new Set<string>(), tiles = new Set<string>();
 // Přístavní můstek má spojení s břehem až po sestavení dlažby nábřeží, která leží nad terénem.
 // Úsek měříme na konci s načtenou dlažbou, aby se neměnil podklad ostatních měřených tras.
-const QUAY_WALK = 904269254;
+// 904269251 a 904269258 jsou sousední můstky: bez koruny sonda sešla do řeky a na konci na můstek vyskočila.
+const QUAY_WALKS = new Set([904269251, 904269254, 904269258]);
 const quayPaths: WalkPath[] = [], quayTiles = new Set<string>(), quayData: LoadedTile[] = [];
 /** Skutečná pěší trasa pro lávku 485075832: horní podesta → 1390729472 → 1390729473 → 485075832 → Dětský ostrov.
  *  Režim --compare nenačítá koruny nábřeží (Embankments), proto začíná na horní podestě; plný nástup z koruny ověřuje nabreziKoruna.test.ts. */
@@ -140,7 +141,7 @@ for (const [tx, tz] of manifest.list) {
       const lo = Math.max(0, start - 6), hi = Math.min(line.length, end + 6);
       start = -1;
       if (hi - lo < 0.1) return;
-      const needsQuay = !falls && r.id === QUAY_WALK;
+      const needsQuay = !falls && QUAY_WALKS.has(r.id);
       (needsQuay ? quayPaths : paths).push({ id: r.id, bridge: !!r.bridge, line, lo, hi });
       for (let s = lo; s < hi + 3; s += 3) {
         const [a, b] = line.sample(Math.min(s, hi));
@@ -219,7 +220,7 @@ const checked = new Set<string>();
 let bad = 0, added = 0, fixed = 0, steps = 0;
 let quayLoaded = false;
 for (const path of allPaths) for (const dir of [1, -1]) {
-  if (!falls && path.id === QUAY_WALK && !quayLoaded) {
+  if (!falls && QUAY_WALKS.has(path.id) && !quayLoaded) {
     const quay = loadBanks();
     const loadTile = world.onTileLoaded.at(-1)!;
     for (const tile of quayData) loadTile(tile);

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { toLocal, toLatLon, BBOX } from './lib/proj.mjs';
 import { REGION, REGION_CELL, REGION_TEX } from './lib/region.mjs';
 import { encodeIndexedPng } from './lib/png.mjs';
+import { pixelOffset } from './lib/demPixel.mjs';
 import { encodeTerrain, decodeTerrain } from '../src/data/worldCodec.mjs';
 import { encodeLines } from '../src/data/regionCodec.mjs';
 import { encodeRegionBuildings } from '../src/data/regionBuildingsCodec.mjs';
@@ -80,7 +81,7 @@ async function loadDem() {
     const img = await (await fromFile(file)).getImage();
     const [ox, oy] = img.getOrigin();
     const [rx, ry] = img.getResolution();
-    const off = img.geoKeys?.GTRasterTypeGeoKey === 2 ? 0 : 0.5;
+    const off = pixelOffset(img);
     const W = img.getWidth(), H = img.getHeight();
     // jen potřebné okno
     const px0 = Math.max(0, Math.floor((REGION.west - 0.02 - ox) / rx)), px1 = Math.min(W, Math.ceil((REGION.east + 0.02 - ox) / rx));

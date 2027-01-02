@@ -27,6 +27,8 @@ export interface Platform {
   /** linky (trasy) zastavující na nástupišti; index = linka, na kterou čekající čeká */
   routes: Line['route'][];
   lines: Line[];
+  /** u mostu výška plochy, po které linka jede (`stopLevel`) */
+  level?: number;
   /** nástupiště nádraží: přichází a odchází se podchodem pod halou */
   yard?: RailPlatform;
 }
@@ -79,7 +81,8 @@ const GRID = 100;
 const cellKey = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
 
 /** nástupiště ze všech linek tramvají, trolejbusů a autobusů a z vlaků ve stanicích s perony (sloučená podle polohy a směru) */
-export function buildPlatforms(lines: readonly Line[], ground: (x: number, z: number) => number): { list: Platform[]; byLine: Map<Line, Map<number, Platform>> } {
+export function buildPlatforms(lines: readonly Line[], ground: (x: number, z: number, level?: number) => number,
+  levelOf: (line: Line, s: number, x: number, z: number) => number | undefined = () => undefined): { list: Platform[]; byLine: Map<Line, Map<number, Platform>> } {
   const list: Platform[] = [];
   const byLine = new Map<Line, Map<number, Platform>>();
   const grid = new Map<string, Platform[]>();
@@ -104,7 +107,8 @@ export function buildPlatforms(lines: readonly Line[], ground: (x: number, z: nu
       const near = grid.get(key);
       let pl = near?.find((q) => q.kind === kind && q.dx * dx + q.dz * dz > 0.8 && Math.hypot(q.x - x, q.z - z) < 6);
       if (!pl) {
-        pl = { x, z, y: ground(x + nx * 2.8, z + nz * 2.8), dx, dz, nx, nz, kind, routes: [], lines: [], yard: rail ? railPlatformAt(x + nx * 4, z + nz * 4) : undefined };
+        const level = rail ? undefined : levelOf(line, s, x + nx * 2.8, z + nz * 2.8);
+        pl = { x, z, y: ground(x + nx * 2.8, z + nz * 2.8, level), level, dx, dz, nx, nz, kind, routes: [], lines: [], yard: rail ? railPlatformAt(x + nx * 4, z + nz * 4) : undefined };
         list.push(pl);
         if (near) near.push(pl); else grid.set(key, [pl]);
       }
@@ -131,7 +135,7 @@ export class StopPeople {
   closures: Closures | null = null;
 
   constructor(private ctx: GameCtx, private transit: Transit, people: PeopleRenderer, private dress: () => DressWeather | null, private weather: () => number = () => 1) {
-    this.group = new PeopleGroup(people, () => this.dress() ?? { temp: 15 }, (x, z) => ctx.collision.feetAt(x, z));
+    this.group = new PeopleGroup(people, () => this.dress() ?? { temp: 15 }, (x, z) => ctx.collision.feetAt(x, z, this.hintAt(x, z)));
     this.group.seasonal = this.group.carry = true;
   }
 
@@ -153,7 +157,8 @@ export class StopPeople {
   update(dt: number, camera: THREE.Camera, hide = false): void {
     if (!this.built) {
       if (!this.transit.lines.length) return;
-      const b = buildPlatforms(this.transit.lines, (x, z) => this.ctx.collision.groundAt(x, z).y);
+      const b = buildPlatforms(this.transit.lines, (x, z, level) => this.ctx.collision.groundAt(x, z, level === undefined ? Infinity : level + 2).y,
+        (line, s, x, z) => this.transit.stopLevelOf(line, s, x, z));
       this.platforms = b.list; this.byLine = b.byLine; this.built = true;
       for (const pl of b.list) {
         const k = cellKey(Math.floor(pl.x / GRID), Math.floor(pl.z / GRID));
@@ -180,6 +185,17 @@ export class StopPeople {
     }
     for (const a of this.active.values()) this.tick(a, dt, hours);
     this.group.update(dt);
+  }
+
+  /** u zastávky pod mostem nebo na něm nápověda výšky, ať čekající nevyskočí na jinou desku */
+  private hintAt(x: number, z: number): number {
+    const i = Math.floor(x / GRID), j = Math.floor(z / GRID);
+    let level: number | undefined, near = 30;
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const pl of this.grid.get(cellKey(a, b)) ?? []) {
+      const d = Math.hypot(pl.x - x, pl.z - z);
+      if (d < near) { near = d; level = pl.level; }
+    }
+    return level === undefined ? Infinity : level + 2;
   }
 
   /** výběr nástupišť v okolí hráče */
@@ -240,7 +256,7 @@ export class StopPeople {
     const c = this.closures;
     if (!c?.size) return false;
     const { side } = waitSlot(0, pl.kind, 0.5), { x, z } = this.stand(pl, pl.x, pl.z, side) ?? { x: pl.x + pl.nx * side, z: pl.z + pl.nz * side };
-    return !c.open(x, z, this.ctx.collision.groundAt(x, z).bridge);
+    return !c.open(x, z, this.ctx.collision.groundAt(x, z, this.hintAt(x, z)).bridge);
   }
 
   /** Zavření zastávky odvede čekající ke kraji, otevření je vrátí na jejich místa. */
@@ -267,7 +283,7 @@ export class StopPeople {
 
   /** Volné místo u kraje uzavírky, kam se dá rovně dojít; čekající se rozestaví podél něj. */
   private kerbSpot(pl: Platform, w: Waiter, taken: readonly { x: number; z: number }[]): { x: number; z: number } | null {
-    const c = this.closures, { collision, terrain } = this.ctx, { x, y, z } = w.p, bridge = collision.groundAt(w.sx, w.sz).bridge;
+    const c = this.closures, { collision, terrain } = this.ctx, { x, y, z } = w.p, bridge = collision.groundAt(w.sx, w.sz, y + 2).bridge;
     if (!c) return null;
     for (let k = 0; k <= 12; k++) {
       const along = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.7;
@@ -344,7 +360,7 @@ export class StopPeople {
       a.checkT -= dt;
       if (a.checkT <= 0) {
         a.checkT = 1;
-        const caught = a.waiting.filter((w) => !w.stuck && !w.p.target && !this.closures!.open(w.p.x, w.p.z, this.ctx.collision.groundAt(w.p.x, w.p.z).bridge));
+        const caught = a.waiting.filter((w) => !w.stuck && !w.p.target && !this.closures!.open(w.p.x, w.p.z, this.ctx.collision.groundAt(w.p.x, w.p.z, w.p.y + 2).bridge));
         if (caught.length) this.settle(a, caught);
       }
       if (a.waiting.some((w) => w.stuck)) {

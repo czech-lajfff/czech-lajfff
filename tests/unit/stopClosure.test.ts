@@ -21,7 +21,7 @@ function rig(wall = Infinity) {
       resolve: (x: number, z: number) => ({ x, z, hit: false }), rayDistance: (ax: number, az: number, bx: number, bz: number) => Math.hypot(bx - ax, bz - az),
     },
   } as unknown as GameCtx;
-  const transit = { lines: [line], cars: [], lineActive: () => true } as unknown as Transit;
+  const transit = { lines: [line], cars: [], lineActive: () => true, stopLevelOf: () => undefined } as unknown as Transit;
   const stop = new StopPeople(ctx, transit, new PeopleRenderer({ capacity: 64 }), () => ({ temp: 15, month: 5 }));
   const closures = stop.closures = new Closures(), camera = new THREE.PerspectiveCamera();
   const run = (s: number) => { for (let i = 0; i < s * 10; i++) stop.update(0.1, camera); };

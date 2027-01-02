@@ -1,4 +1,5 @@
 import { isPalackehoSidewalk } from '../world/palackehoWalks';
+import { ROAD_DECK_IDS } from '../world/highDecks';
 import { QUAY_STEPS } from '../data/quaySteps';
 import { attend, glances, sceneNear, stepSceneWatch, type Pose, type SceneSpot, type SceneWatch } from './sceneWatch';
 import { WALKER_GAUGE } from '../roads/walkGauge';
@@ -347,6 +348,8 @@ function lengths(pts: readonly number[]): number[] {
   return cum;
 }
 
+/** rezerva chodníku od kraje zúžené desky; kryje i zuby obrysu mezi vzorky trasy po 5 m */
+const DECK_MARGIN = 0.5;
 /**
  * Odhadnuté chodníky u předmostí na nábřeží E. Beneše, kde výška po trase skáče: přes ústí křižovatky u Štefánikova mostu
  * o 0,5 m mezi nakresleným povrchem a mostovkou a dolů na spodní nábřeží, u Čechova mostu o 2 m do zářezu a zpět,
@@ -357,6 +360,8 @@ const SIDE_STEPS: readonly { id: number; side: 1 | -1 | 0; inside: (x: number, z
   // přes chodník nábřeží vede hrb dlažby nábřeží vysoký až 7 m: chodec by po něm lezl nebo z něj spadl
   { id: 141493852, side: 0, inside: (x) => x > 290 && x < 334 },
   { id: 904256663, side: 1, inside: () => true },
+  // Liberecká: krátký kus ulice mezi mosty, jeho severní chodník leží na nájezdu cizího mostu (schod 1,7 m)
+  { id: 562596244, side: 1, inside: () => true },
   { id: 4086164, side: 1, inside: () => true },
   { id: 905438641, side: 1, inside: () => true },
   { id: 22897804, side: 1, inside: (x) => x > 345 && x < 361 },
@@ -773,6 +778,9 @@ export class Pedestrians {
             const d = col.rayDistance(cx, cz, ex, ez, y);
             let o = Math.min(base, d - 0.7);
             if (bridge && o > inner && col.bridges.deckAt(cx + nx * o, cz + nz * o) === null) o = inner;
+            // Deska zúžená pod šířku silnice (Liberecká): chodník vedle ní visí nad zemí, patří dovnitř s rezervou od kraje.
+            const mid = bridge && ROAD_DECK_IDS.includes(r.id) ? col.bridges.deckAt(cx, cz, undefined, r.id) : null;
+            if (mid !== null) while (o >= 0.5 && col.bridges.deckAt(cx + nx * (o + DECK_MARGIN), cz + nz * (o + DECK_MARGIN), undefined, r.id) === null) o -= 0.25;
             if (o < 0.5) return null;
             if (tram) {
               const free = walkerSpot(tram, r, bridge, !!(flags & WAY.ONEWAY), o, cx, cz, nx, nz);
@@ -979,7 +987,12 @@ export class Pedestrians {
     const street = id === undefined || path.bridge || crest ? undefined : this.ctx.terrain.streetTop(id, x, z);
     const col = this.ctx.collision;
     if (id !== undefined && QUAY_STEPS.has(id) && col.bridges.jiraskuvStairs) return col.feetAt(x, z, Infinity);
-    if (path.bridge || crest || onDeckWalk(id, x)) return col.feetAt(x, z, Infinity);
+    if (path.bridge || crest || onDeckWalk(id, x)) {
+      // Mostní trasa stojí na své desce: nejvyšší povrch může patřit jinému mostu nad ní (Jižní spojka nad Záběhlickou),
+      // a dotaz s výškou by na vyvýšeném místě vzal i mezilehlou cizí desku.
+      const own = path.bridge && id !== undefined ? col.bridges.deckAt(x, z, undefined, id) : null;
+      return own ?? col.feetAt(x, z, Infinity);
+    }
     // Na spodní cestě u Masarykova nábřeží leží dlažba vysoko nad vyříznutým terénem; bez ní by chodec stál pod ní.
     // 4,7 + 1,2 nedosáhne na korunu horního chodníku.
     const quay = col.sunkenCrown?.(x, z) && this.ctx.terrain.quayAt(x, z) < 0 ? col.quayCrownAt?.(x, z, 4.7) : undefined;
