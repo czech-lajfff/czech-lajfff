@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HUD } from '../../src/ui/HUD';
-import { NoticeQueue, noticeTime } from '../../src/ui/noticeQueue';
+import { freeSpace, wholeSpace } from '../../src/ui/touchNotices';
+import { NoticeQueue, noticeTime, readingTime } from '../../src/ui/noticeQueue';
 
 const note = (text: string, kind: 'info' | 'good' | 'bad' = 'info') => ({ text, kind, ms: 3500 });
 
@@ -40,6 +41,112 @@ describe('fronta oznámení', () => {
     hud.pumpNotices();
     expect(nodes.size).toBe(0);
     expect(hud.noticeTimer).toBe(0);
+  });
+
+  /** HUD v malém okně s klávesnicí; `fits` říká, kolik oznámení se do volného místa vejde celých. */
+  function smallWindow(fits: number, mode = 'foot', texts = ['a', 'b', 'c']) {
+    const queue = new NoticeQueue(), nodes = new Set<object>(), placed: boolean[] = [];
+    vi.stubGlobal('document', { body: { classList: { contains: () => false } } });
+    vi.stubGlobal('innerHeight', 568);
+    vi.stubGlobal('innerWidth', 320);
+    vi.stubGlobal('getComputedStyle', () => ({ lineHeight: '18px' }));
+    const hud = Object.assign(Object.create(HUD.prototype), {
+      noticeQueue: queue, shownNotices: new Map(), phone: { matches: true }, noticeReadingUntil: new WeakMap(), noNoticeRoom: '', streamLoading: false,
+      touchNotices: { update: (on: boolean) => placed.push(on) },
+      noticeTimer: setInterval(() => {}, 60000),
+      notifyBox: {
+        append: (el: object) => nodes.add(el), hasAttribute: () => false, parentElement: { dataset: { mode } },
+        style: { getPropertyValue: () => '100px' }, clientHeight: fits * 45, get scrollHeight() { return nodes.size * 45; },
+      },
+      noticeElement: ({ text }: { text: string }) => ({ isConnected: true, lastElementChild: { scrollHeight: text.startsWith('dlouhé') ? 72 : 18 }, remove() { nodes.delete(this); } }),
+    });
+    for (const text of texts) queue.add(note(text));
+    hud.pumpNotices();
+    const shown = () => [...hud.shownNotices.keys()];
+    const end = () => { clearInterval(hud.noticeTimer); vi.unstubAllGlobals(); };
+    return { hud, queue, shown, placed, end };
+  }
+
+  it('v malém okně s klávesnicí hledá volné místo a ukáže nejvýš dvě', () => {
+    const { queue, shown, placed, end } = smallWindow(3);
+    expect(shown()).toEqual(['a', 'b']);
+    expect(queue.size).toBe(1);
+    expect(placed).toEqual([true]);
+    end();
+  });
+
+  it('druhé oznámení, které by se ořízlo, počká ve frontě a nestárne', () => {
+    const { hud, queue, shown, end } = smallWindow(1);
+    hud.pumpNotices();
+    expect(shown()).toEqual(['a']);
+    expect(queue.size).toBe(2);
+    hud.shownNotices.get('a').until = 0;
+    hud.pumpNotices();
+    expect(shown()).toEqual(['b']);
+    end();
+  });
+
+  it('v letadle na nízkém okně je jedno a ostatní čekají', () => {
+    const { queue, shown, end } = smallWindow(3, 'flight');
+    expect(shown()).toEqual(['a']);
+    expect(queue.size).toBe(2);
+    end();
+  });
+
+  it('oznámení delší než dva řádky je na obrazovce samo, ať stojí první, nebo druhé', () => {
+    for (const texts of [['dlouhé', 'b'], ['a', 'dlouhé']]) {
+      const { queue, shown, end } = smallWindow(3, 'foot', texts);
+      expect(shown()).toEqual([texts[0]]);
+      expect(queue.size).toBe(1);
+      end();
+    }
+  });
+
+  it('dlouhý text dostane čas na přečtení, krátký si nechá svůj', () => {
+    expect(readingTime(note('x'.repeat(200)))).toBe(9200);
+    expect(readingTime(note('a'))).toBe(3500);
+  });
+
+  it('pátrání, chyba a stav za letu předběhnou uvítání i informaci', () => {
+    const queue = new NoticeQueue();
+    queue.add(note('vítej'));
+    queue.add(note('informace'));
+    queue.add({ ...note('pátrání'), source: 'urgent' });
+    queue.add(note('nehoda', 'bad'));
+    queue.add({ ...note('podvozek'), source: 'urgent' });
+    expect([1, 2, 3, 4, 5].map(() => queue.next(0)?.text)).toEqual(['pátrání', 'nehoda', 'podvozek', 'vítej', 'informace']);
+  });
+
+  it('krátké oznámení vezme i úzký pruh, dlouhé potřebuje širší a zkrácené se nikam nedá', () => {
+    const screen = { left: 8, right: 836, top: 8, bottom: 382 };
+    // volný jen pruh 240 px
+    const strip = [{ left: 248, right: 836, top: 8, bottom: 382 }];
+    expect(wholeSpace(strip, screen, () => 40)).toMatchObject({ left: 8, right: 248 });
+    // nízké místo přes celou šířku: ve 300 px se nevejde, ve 360 ano
+    const low = [{ left: 8, right: 836, top: 88, bottom: 382 }];
+    expect(wholeSpace(low, screen, width => width >= 360 ? 70 : 100)).toMatchObject({ top: 8, bottom: 88, right: expect.any(Number) });
+    expect(wholeSpace(low, screen, () => 100)).toBeUndefined();
+    // jediná mezera 280 × 80: mezi zkoušenými 300 a 240 px, celé se vejde až od 260
+    const gap = [{ left: 288, right: 836, top: 8, bottom: 382 }, { left: 8, right: 288, top: 88, bottom: 382 }];
+    expect(wholeSpace(gap, screen, width => width >= 260 ? 70 : 100)).toMatchObject({ left: 8, right: 288, top: 8, bottom: 88 });
+  });
+
+  it('rady k opuštěnému vozidlu vyhodí z fronty a jiné nechá', () => {
+    const queue = new NoticeQueue();
+    queue.add({ ...note('majáky'), source: 'vehicle-hint' });
+    queue.add(note('uloženo'));
+    queue.add({ ...note('klapky'), source: 'vehicle-hint' });
+    queue.removeSource('vehicle-hint');
+    expect(queue.size).toBe(1);
+    expect(queue.next(0)?.text).toBe('uloženo');
+  });
+
+  it('do mezery nižší než první oznámení ho nedá', () => {
+    const screen = { left: 8, right: 312, top: 8, bottom: 560 };
+    // jediná volná mezera má 50 px
+    const blocked = [{ left: 8, right: 312, top: 8, bottom: 200 }, { left: 8, right: 312, top: 250, bottom: 560 }];
+    expect(freeSpace([...blocked], screen)).toMatchObject({ top: 200, bottom: 250 });
+    expect(freeSpace([...blocked], screen, 54)).toBeUndefined();
   });
 
   it('potíže předběhnou ostatní, stejný text nečeká dvakrát', () => {

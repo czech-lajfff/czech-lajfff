@@ -1284,6 +1284,17 @@ export class VehicleManager {
   private planeTips: (() => string)[] = [];
   private showedTouchCarHelp = false;
   private planeTipIn = 0;
+  /** vozidlo, ke kterému patří ukázané a čekající rady */
+  private hinted: Vehicle | null = null;
+  /** Po výstupu, přesednutí, havárii i potopení rady k předchozímu vozidlu hned zmizí. */
+  private dropStaleHints(): void {
+    if (!this.hinted || this.current === this.hinted) return;
+    this.hinted = null;
+    this.planeTips = [];
+    this.ctx.hud.dismissSource('vehicle-hint');
+    this.ctx.hud.dismissSource('car-controls');
+  }
+
   private planeHelp(): void {
     // Jízda ukazuje po výběru vlastní nápovědu, druhá by ji opakovala
     if (this.ctx.gameMode === 'ride') return;
@@ -1292,27 +1303,28 @@ export class VehicleManager {
     const challenge = modeRules[this.ctx.gameMode].letnaChallenge;
     if (this.ctx.input.touchMode) {
       // na malém displeji by celý návod zakryl přístroje i tlačítka: krátké části jdou po sobě
-      hud.notify(t('veh.planeHelp'), 'info', PLANE_TIP * 1000);
+      hud.notify(t('veh.planeHelp'), 'info', PLANE_TIP * 1000, 'vehicle-hint');
       this.planeTips = [() => t('veh.planeSteer')];
       if (challenge) this.planeTips.push(() => t('skydive.planeHint', { exit }));
       this.planeTipIn = PLANE_TIP;
     } else {
       const hint = challenge ? ' ' + t('skydive.planeHint', { exit }) : '';
       const eyes = ultraCars() ? ' ' + t('veh.planeEyes', { view: keyLabel(physical(this.ctx.input.bindings, 'KeyV')) }) : '';
-      hud.notify(t('veh.planeHelp') + eyes + hint, 'info', 9000);
+      hud.notify(t('veh.planeHelp') + eyes + hint, 'info', 9000, 'vehicle-hint');
     }
   }
   private nextPlaneTip(dt: number): void {
     if (!this.planeTips.length) return;
     if (this.current?.kind !== 'plane') { this.planeTips = []; return; }
     if ((this.planeTipIn -= dt) > 0) return;
-    this.ctx.hud.notify(this.planeTips.shift()!(), 'info', PLANE_TIP * 1000);
+    this.ctx.hud.notify(this.planeTips.shift()!(), 'info', PLANE_TIP * 1000, 'vehicle-hint');
     this.planeTipIn = PLANE_TIP;
   }
 
   update(dt: number, energy = 100): void {
     this.frameDt = dt;
     const { player, input, hud } = this.ctx;
+    this.dropStaleHints();
     this.nextPlaneTip(dt);
     if (this.heldCar && !this.strandedCar) this.heldCar = undefined;
     this.damageDebris.mesh.visible = this.damageDebris.clusters > 0;
@@ -1914,6 +1926,8 @@ export class VehicleManager {
     }
     player.bore = v.bore;
     this.current = v;
+    this.dropStaleHints();
+    this.hinted = v;
     v.occupied = true;
     v.wasDriven = true;
     v.parked = false;
@@ -1960,7 +1974,7 @@ export class VehicleManager {
           forward: key('KeyW'), reverse: key('KeyS'), left: key('KeyA'), right: key('KeyD'), view: key('KeyV'), exit: key('KeyF'),
         });
       }
-      if (gameMode !== 'ride') hud.notify(help, 'info', 7500);
+      if (gameMode !== 'ride') hud.notify(help, 'info', 7500, 'vehicle-hint');
     }
     if (v.kind === 'plane') {
       v.quat.setFromEuler(new THREE.Euler(0, v.heading, 0, 'YXZ'));
@@ -1972,9 +1986,9 @@ export class VehicleManager {
       const { bindings } = this.ctx.input;
       hud.notify(t('veh.serviceHelp', {
         beacon: keyLabel(physical(bindings, 'KeyJ')), siren: keyLabel(physical(bindings, 'KeyK')),
-      }), 'info', 6000);
+      }), 'info', 6000, 'vehicle-hint');
     } else if (gameMode !== 'ride' && v.kind === 'taxi') {
-      hud.notify(this.taxiNote?.() ?? t('veh.taxiJob'), 'info', 6000);
+      hud.notify(this.taxiNote?.() ?? t('veh.taxiJob'), 'info', 6000, 'vehicle-hint');
     }
     if (gameMode !== 'ride' && v.carSpec && this.ctx.input.touchMode && !this.showedTouchCarHelp) {
       this.showedTouchCarHelp = true;
@@ -2040,6 +2054,7 @@ export class VehicleManager {
         x: v.pos.x, y: v.pos.y, z: v.pos.z, vx: v.vel.x, vy: v.vel.y, vz: v.vel.z, heading,
       })) {
         this.current = null;
+        this.dropStaleHints();
         this.resetPlane(v);
         for (const f of this.onExit) f(v);
       }
@@ -2074,7 +2089,7 @@ export class VehicleManager {
       player.sync();
     }
     this.restoreWalkView();
-    if (v.carSpec && this.showedTouchCarHelp) hud.dismissNotice(t('veh.touchDriveHelp'));
+    this.dropStaleHints();
     for (const f of this.onExit) f(v);
   }
 
@@ -2228,6 +2243,7 @@ export class VehicleManager {
     v.kneeling = false;
     v.parked = true;
     this.current = null;
+    this.dropStaleHints();
     player.mode = 'foot';
     player.setVisible(true);
     player.spawn(at.x, at.z, v.heading, at.level);
@@ -2496,6 +2512,7 @@ export class VehicleManager {
         this.ctx.hud.notify(t('veh.sank', { name: v.label }), 'bad');
         const pv = v;
         this.current = null;
+        this.dropStaleHints();
         player.mode = 'foot';
         player.setVisible(true);
         for (const f of this.onExit) f(pv);
@@ -2644,11 +2661,11 @@ export class VehicleManager {
     v.steerAngle = damp(v.steerAngle, yokeSteer(-rollIn), 7, dt);
     if (!input.uiOpen && input.pressed('KeyR')) {
       v.flaps = v.flaps >= MAX_FLAPS ? 0 : v.flaps + 1;
-      hud.notify(t('veh.flaps', { deg: FLAP_LABELS[v.flaps] }), 'info', 1200);
+      hud.notify(t('veh.flaps', { deg: FLAP_LABELS[v.flaps] }), 'info', 1200, 'urgent');
     }
     if (!input.uiOpen && input.pressed('KeyG')) {
       if (!v.airborne) hud.notify(t('veh.gearGround'), 'bad', 1500);
-      else { v.gearDown = !v.gearDown; hud.notify(t(v.gearDown ? 'veh.gearDown' : 'veh.gearUp'), 'info', 1200); }
+      else { v.gearDown = !v.gearDown; hud.notify(t(v.gearDown ? 'veh.gearDown' : 'veh.gearUp'), 'info', 1200, 'urgent'); }
     }
     for (const g of v.model.gear ?? []) g.visible = v.gearDown && !v.hasShell;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(v.quat);
@@ -2705,7 +2722,7 @@ export class VehicleManager {
         ? touchdownVerdict({ vy, roll: e.z, pitch: -e.x, speed: gs, gearDown: v.gearDown, paved, water: g.water })
         : rolloutVerdict(gs, paved) ?? (g.water ? t('land.rollWater') : null);
       if (verdict) { this.crashPlane(v, verdict); return; }
-      if (v.airborne && gs > 10) hud.notify(t(paved ? 'veh.touchdownPaved' : 'veh.touchdown'), 'good', 2500);
+      if (v.airborne && gs > 10) hud.notify(t(paved ? 'veh.touchdownPaved' : 'veh.touchdown'), 'good', 2500, 'urgent');
       next.y = groundY;
       v.vel.y = Math.max(0, v.vel.y);
       v.airborne = false;
@@ -2751,6 +2768,7 @@ export class VehicleManager {
     this.ctx.economy.spend(1000, t('veh.crashLog'), true);
     const px = v.pos.x, pz = v.pos.z;
     this.current = null;
+    this.dropStaleHints();
     v.paid = false;
     this.resetPlane(v);
     player.mode = 'foot';

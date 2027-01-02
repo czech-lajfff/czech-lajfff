@@ -339,6 +339,12 @@ async function ride() {
   };
   await brake('brake');
   await brake('handbrake', async () => {
+    // výstup z auta nese jen ikona tlačítka F s popiskem pro čtečku, žádný druhý nápis
+    const exitLabel = await g(() => ({
+      aria: document.querySelector('[data-touch="f"]').getAttribute('aria-label'),
+      prompt: document.querySelector('#hud-prompt').textContent,
+    }));
+    check(exitLabel.aria === 'Vystoupit' && !exitLabel.prompt.includes('Vystoupit'), `v autě jediný výstup: popisek „${exitLabel.aria}“, výzva „${exitLabel.prompt}“`);
     await page.screenshot({ path: `${out}/touch-03-vehicle.png` });
     await waitRide(() => {
       const s = window.__ride.state('před výstupem');
@@ -558,7 +564,13 @@ async function rest() {
   await g(y => { const v = window.game.vehicles.current; v.gearDown = true; v.airborne = false; v.pos.y = y; }, ground);
 
   // pauza tlačítkem ⏸ (z letadla na zemi)
-  await g(() => { const gm = window.game; const v = gm.vehicles.current; v.throttle = 0; v.vel.set(0, 0, 0); gm.vehicles.tryExit(); });
+  await g(() => { const gm = window.game; const v = gm.vehicles.current; v.throttle = 0; v.vel.set(0, 0, 0); gm.hud.notify('Rada k letadlu', 'bad', 60_000, 'vehicle-hint'); });
+  const hint = () => g(() => document.querySelector('#hud-notify').textContent.includes('Rada k letadlu'));
+  await until(() => document.querySelector('#hud-notify').textContent.includes('Rada k letadlu'));
+  const hintShown = await hint();
+  await g(() => { window.game.vehicles.tryExit(); });
+  await until(() => window.game.player.mode === 'foot');
+  check(hintShown && !(await hint()), `po vystoupení hned zmizí rada k vozidlu (předtím vidět: ${hintShown})`);
   // počkat na pěší rozložení tlačítek (📷 a 👁️ posunou ⏸)
   await until(() => window.game.player.mode === 'foot' && !document.querySelector('[data-touch="view"]').classList.contains('hidden'));
   // v letadle na nízkém telefonu skryté peníze, jízdenka a energie se po vystoupení hned vrátí

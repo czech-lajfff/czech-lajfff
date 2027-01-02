@@ -12,8 +12,8 @@ import { dialogChoice } from './viewLogic';
 import { iconizeDom, iconSvg, setIconText } from './icons';
 import { HudGlance, wantedNews, type HudMode } from './hudGlance';
 import { escapeHtml, NoticeLog } from './phoneHome';
-import { NoticeQueue, noticeTime, type QueuedNotice } from './noticeQueue';
-import { TouchNotices, updateNoticeOverflow } from './touchNotices';
+import { NoticeQueue, noticeTime, type QueuedNotice, readingTime } from './noticeQueue';
+import { TouchNotices, tallNotice, updateNoticeOverflow } from './touchNotices';
 
 export interface PoliceControlButton {
   id: string;
@@ -160,7 +160,7 @@ export class HUD {
       }
       this.wantedTold = { level, watched };
       const status = t(watched ? 'law.alert.watched' : 'law.alert.lost');
-      this.notify(news === 'level' ? `${t('law.alert.label')}: ${t('law.alert.level', { level })}. ${status}` : status, 'info', 2600);
+      this.notify(news === 'level' ? `${t('law.alert.label')}: ${t('law.alert.level', { level })}. ${status}` : status, 'info', 2600, 'urgent');
     }, news === 'level' ? wait : 1500);
   }
 
@@ -613,7 +613,8 @@ export class HUD {
     const shown = this.shownNotices.get(text);
     if (shown?.el.isConnected) {
       const now = performance.now();
-      shown.until = now + ms;
+      shown.ms = this.phone.matches ? readingTime({ text, ms }) : ms;
+      shown.until = now + shown.ms;
       shown.checked = now;
       return;
     }
@@ -626,6 +627,17 @@ export class HUD {
   dismissNotice(text: string): void {
     this.noticeQueue.remove(text);
     this.shownNotices.get(text)?.el.remove();
+    this.pumpNotices();
+  }
+
+  /** Jako `dismissNotice`, ale pro všechny rady jednoho druhu (např. k vozidlu, ze kterého hráč vystoupil). */
+  dismissSource(source: NonNullable<QueuedNotice['source']>): void {
+    this.noticeQueue.removeSource(source);
+    for (const [text, shown] of this.shownNotices) {
+      if (shown.notice.source !== source) continue;
+      shown.el.remove();
+      this.shownNotices.delete(text);
+    }
     this.pumpNotices();
   }
 
@@ -647,16 +659,20 @@ export class HUD {
   private readonly noticeQueue = new NoticeQueue();
   private readonly noticeReadingUntil = new WeakMap<HTMLElement, number>();
   private readonly shownNotices = new Map<string, {
-    el: HTMLElement; since: number; until: number; checked: number; waitingForSpace: boolean; notice: QueuedNotice;
+    el: HTMLElement; since: number; until: number; ms: number; checked: number; waitingForSpace: boolean; notice: QueuedNotice;
   }>();
   private noticeTimer = 0;
+  /** výška volného místa a první oznámení, vedle kterého se druhé nevešlo */
+  private noNoticeRoom = '';
   /** Telefon: místo je jen na jedno oznámení, další počkají. Stejná mez jako v hud.css. */
   private readonly phone = matchMedia('(max-width: 600px), (max-height: 500px)');
   /** Uklidí doběhlá oznámení a na volné místo pustí další z fronty; časovač běží, jen dokud je co hlídat. */
   private pumpNotices(): void {
     const now = performance.now();
     const compact = this.phone.matches && document.body.classList.contains('touch');
-    const noSpace = compact && this.notifyBox.hasAttribute('data-touch-unplaced');
+    // malé okno: oznámení stojí ve volném místě mezi panely, i s klávesnicí
+    const placed = this.phone.matches;
+    const noSpace = placed && this.notifyBox.hasAttribute('data-touch-unplaced');
     for (const [text, shown] of this.shownNotices) {
       if (shown.waitingForSpace || noSpace) {
         const hiddenFor = now - shown.checked;
@@ -666,33 +682,50 @@ export class HUD {
       shown.waitingForSpace = noSpace;
       shown.checked = now;
       const end = this.noticeQueue.hasReady(this.streamLoading)
-        ? Math.min(shown.until, shown.since + noticeTime(shown.notice, true)) : shown.until;
+        ? Math.min(shown.until, shown.since + noticeTime({ text: shown.notice.text, ms: shown.ms }, true)) : shown.until;
       const readingUntil = compact ? this.noticeReadingUntil.get(shown.el) ?? 0 : 0;
       if (shown.el.isConnected && now < Math.max(end, readingUntil)) continue;
       shown.el.remove();
       this.shownNotices.delete(text);
     }
-    if (compact && this.shownNotices.size > 1) {
+    // S klávesnicí jsou dvě jen tam, kde se obě vejdou celé. Počet řídí fronta: schované ani oříznuté oznámení by dál stárlo.
+    const box = this.notifyBox;
+    const height = placed && !compact ? box.style.getPropertyValue('--notice-height') : '';
+    const overflows = () => placed && box.scrollHeight > box.clientHeight + 1;
+    const room = () => `${height} ${this.shownNotices.keys().next().value}`;
+    // dvě jen tehdy, když jsou obě celá a krátká: delší se ukáže samo
+    const tall = () => [...this.shownNotices.values()].some(shown => tallNotice(shown.el));
+    const one = compact || placed && (!height || room() === this.noNoticeRoom || this.shownNotices.size > 1 && (overflows() || tall())
+      // nízké okno v letadle nebo úzké s hláškou o načítání
+      || box.parentElement?.dataset.mode === 'flight' && innerHeight <= 700 || this.streamLoading && innerWidth <= 400);
+    if (one && this.shownNotices.size > 1) {
       for (const [text, shown] of [...this.shownNotices].slice(1).reverse()) {
         this.noticeQueue.add(shown.notice, true);
         shown.el.remove();
         this.shownNotices.delete(text);
       }
     }
-    const most = compact ? 1 : undefined;
+    const most = one ? 1 : undefined;
     for (let next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading); next; next = this.noticeQueue.next(this.shownNotices.size, most, this.streamLoading)) {
       // Čekající zpráva se po překladu může shodovat s už viditelnou.
       const text = next.text;
       const shown = this.shownNotices.get(text);
-      if (shown) { shown.until = Math.max(shown.until, now + next.ms); continue; }
+      const ms = placed ? readingTime(next) : next.ms;
+      if (shown) { shown.until = Math.max(shown.until, now + ms); continue; }
       const el = this.noticeElement(next);
       this.notifyBox.append(el);
+      if (this.shownNotices.size && !compact && placed && (tallNotice(el) || tall()) || this.shownNotices.size && overflows()) {
+        el.remove();
+        this.noticeQueue.add(next, true);
+        this.noNoticeRoom = room();
+        break;
+      }
       this.shownNotices.set(text, {
-        el, since: now, until: now + next.ms, checked: now,
-        waitingForSpace: compact && next.source !== 'car-controls', notice: next,
+        el, since: now, until: now + ms, ms, checked: now,
+        waitingForSpace: placed && next.source !== 'car-controls', notice: next,
       });
     }
-    this.touchNotices.update(compact);
+    this.touchNotices.update(placed);
     if (this.shownNotices.size && !this.noticeTimer) {
       this.noticeTimer = window.setInterval(() => this.pumpNotices(), 200);
     } else if (!this.shownNotices.size && this.noticeTimer) {

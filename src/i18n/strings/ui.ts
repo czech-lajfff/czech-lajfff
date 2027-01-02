@@ -1170,7 +1170,7 @@ export const en: Mirror<typeof cs> = {
   'onboarding.clockDirections': 'Return to the Astronomical Clock in Old Town Square. Open Map on your phone and select ★ Staroměstský orloj a radnice as your destination.',
   'onboarding.step.photo': 'Photograph the Astronomical Clock for your photo pass. Press {KeyC} to open the camera, aim at the clock, then press the same key to take the photo. Esc closes the camera.',
   'onboarding.step.photo.touch': 'Snap the clock: tap the camera icon, aim and press the shutter.',
-  'onboarding.step.bridge': 'Walk across Charles Bridge (Karlův most) from Old Town to Lesser Town. Open Trip for directions.',
+  'onboarding.step.bridge': 'Walk across Charles Bridge (Karlův most) from Old Town to Malá Strana. Open Trip for directions.',
   'onboarding.tramLines': 'From Malostranské náměstí, take tram {lines} to Újezd. Don’t skip stops.',
   'onboarding.tram.riding': 'You’re on the right tram. Get off at Újezd.',
   'onboarding.tram.exit': 'Get off now.',

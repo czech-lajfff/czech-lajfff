@@ -384,7 +384,7 @@ export class Airport {
       this.resetRental();
       player.spawn(v.pos.x + 4, v.pos.z);
       this.vehicles.enter(v);
-      if (this.vehicles.current === v) hud.notify(t('air.runwayClear', helpKeys(this.ctx.input.bindings)), 'info', 9000);
+      if (this.vehicles.current === v) hud.notify(t('air.runwayClear', helpKeys(this.ctx.input.bindings)), 'info', 9000, 'vehicle-hint');
     });
   }
 }

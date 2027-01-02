@@ -131,4 +131,12 @@ describe('pronájem letadla', () => {
     expect(spawn).toHaveBeenCalledWith(14, 20);
     expect(enter).toHaveBeenCalledWith(rental);
   });
+
+  it('rada ke vzletu patří k vozidlu, po výstupu tedy zmizí s ostatními', () => {
+    const notify = vi.fn(), rental = { pos: { x: 10, z: 20 }, occupied: false };
+    const vehicles = { current: null as unknown, enter(v: unknown) { this.current = v; } };
+    const ctx = { outdoors: true, player: { mode: 'foot', spawn() {} }, hud: { notify }, input: { bindings: {} }, fade: (cb: () => void) => { cb(); return Promise.resolve(); } };
+    (Object.assign(Object.create(Airport.prototype), { ctx, vehicles, rental, resetRental() {} }) as Airport).rentPlane();
+    expect(notify).toHaveBeenCalledWith(expect.any(String), 'info', 9000, 'vehicle-hint');
+  });
 });

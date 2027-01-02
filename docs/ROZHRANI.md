@@ -43,9 +43,12 @@ Vlevo hra před změnou, vpravo po ní (softwarové vykreslení, střední kvali
   v nastavení. Automatický prohlížeč ho ukáže jen s `?fps=1`, lidem ho pro natáčení skryje `?fps=0`.
 - Panel otevře klepnutí nebo kliknutí na číslo, klávesa L a položka v pauze. Při zamčené myši patří klik obrazu, proto L.
 - Panel a výzva `#perf-prompt` nejsou nikdy vidět zároveň.
+- Jedna akce má na dotyku jeden nápis: výstup z auta nese ikona tlačítka F (popisek pro čtečku), žádná druhá výzva „Vystoupit“. Rady k vozidlu (`vehicle-hint`) zmizí hned při vystoupení i přesednutí, v telefonu zůstanou v historii.
+- S klávesnicí v okně 600–1100 px stojí přístroje letadla vystředěné ve volném místě vpravo od minimapy, aby ji nezakryly.
 - Telefon má pevné zóny (`hud.css`): nahoře stav a tlačítka, vlevo zpráva a navigace, vpravo údaje a mapa, dole jen ovládání. Když je málo místa, ustoupí nejdřív datum, pak proužky a počasí, podrobnosti navigace a nakonec cíl, který na chvíli nahradí oznámení nebo dlouhá nabídka. Trvalá nabídka (vystoupit, zrušit) stojí nad cílem, linka MHD zůstává vidět vždy a pátrání a triky mají na šířku přednost před navigací. Na výšku začínají údaje pod cílem a oznámení pod údaji podle změřené výšky textu.
 - Zóny hlídá `tests/dev/inspector-touch.mjs` (80 stavů při chůzi, i pátrání, triky, linka MHD a cíl mimo silnice, s oznámením i bez něj, včetně páčky a okrajů displeje) a `tests/dev/touch-buttons.mjs`.
 - Na telefonu na výšku stojí horní tlačítka vpravo vedle hodin; peníze, energie a pátrání jsou pod minimapou.
+- V malém okně (do 600 px šířky nebo 500 px výšky) si oznámení hledá volné místo mimo ceduli ulice, minimapu, přístroje a ovládání (`src/ui/touchNotices.ts`). Na dotyku je jedno po druhém, s klávesnicí se delší než dva řádky ukáže samo a celé (text se nezkracuje, podle místa v užším nebo širším pruhu), dvě jen krátká, která se vejdou; kam se celé nevejde, čeká; v letadle do 700 px výšky jedno. Doba zobrazení roste s délkou textu, naléhavá (chyba, pátrání, stav za letu) jdou ve frontě napřed a žádné se neschovává ani neořízne. Překryv měří `tests/dev/notice-overlap.mjs`.
 - V letadle na výšku zabírají spodek tlačítka a přístroje: cíl (jen jméno) a údaje stojí vlevo od minimapy a do 700 px výšky se peníze, jízdenka a energie skryjí (tečky pátrání zůstanou). Překryv hlídá `tests/e2e/touch.mjs` na 320 × 568 a 390 × 844.
 - Kontroly a snímky: `node tests/dev/fps-meter.mjs <složka> [ovladani,pc,telefon,uzky,sirka,pojistka]`.
 

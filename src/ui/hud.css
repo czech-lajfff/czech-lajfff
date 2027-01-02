@@ -220,6 +220,10 @@ body.touch #hud-captions > div { max-width: min(32rem, 60vw); }
 /* ---- let a balon ---- */
 #hud[data-mode=flight] #hud-speedometer { display: none; }
 #flight-hud { position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%); min-width: min(28.75rem, 92vw); max-width: 92vw; padding: 12px 20px 13px; border-radius: var(--r3); background: rgba(20, 24, 30, .86); font: .9375rem/1.4 var(--font); font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; }
+/* klávesnice v užším okně: vystředěný panel by zakryl pravý okraj minimapy, střed je proto ve volném místě vedle ní */
+@media (600px < width <= 1100px) {
+  body:not(.touch) #flight-hud { left: calc(var(--edge) + var(--map) + 12px); right: var(--edge); width: max-content; min-width: 0; max-width: calc(100% - var(--map) - 2 * var(--edge) - 12px); margin-inline: auto; transform: none; }
+}
 #flight-hud .fh-main { display: flex; justify-content: space-around; gap: 24px; font-size: 1.75rem; font-weight: 600; line-height: 1.15; }
 #flight-hud .fh-main small { color: var(--muted); font-size: .875rem; font-weight: 400; }
 #flight-hud .fh-sub { margin-top: 4px; color: var(--muted); }
@@ -1048,7 +1052,7 @@ body:has(#pause:not(.hidden), #phone:not(.hidden), #crash:not(.hidden)) #stream-
 /* Nabídka auta má přednost před průvodcem, dokud je možné nastoupit. */
 body.touch #hud:has(#hud-prompt.show .offer-car-enter) #first-start { display: none; }
 body.touch #hud > #hud-prompt.show:has(.offer-car-enter) { max-width: calc(100vw - var(--map) - 3 * var(--edge)); }
-body.touch #hud-prompt :is(.offer-car-enter, .offer-car-exit) {
+body.touch #hud-prompt .offer-car-enter {
   display: block;
   max-width: 100%;
   white-space: nowrap;

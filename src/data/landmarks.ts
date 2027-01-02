@@ -68,7 +68,7 @@ export const LANDMARKS: Landmark[] = [
   { id: 'letna', name: 'Letenské sady', lat: 50.09500, lon: 14.41900, kind: 'park', photo: 150, get info() { return loc('Park nad Vltavou s výhledem na mosty a pivní zahrádkou.', 'A park above the Vltava with bridge views and a beer garden.'); } },
   { id: 'ntm', name: 'Národní technické muzeum', lat: 50.09760, lon: 14.42580, kind: 'museum', photo: 150, get info() { return loc('Hala dopravy s auty, lokomotivami a letadly.', 'The Transport Hall with cars, locomotives and aircraft.'); } },
   { id: 'hlavak', name: 'Hlavní nádraží (Fantova budova)', lat: 50.08310, lon: 14.43520, kind: 'transport', photo: 120, get info() { return loc('Secesní nádražní budova od Josefa Fanty.', 'The Art Nouveau station building designed by Josef Fanta.'); } },
-  { id: 'lanovka', name: 'Lanovka na Petřín (Újezd)', lat: 50.08085, lon: 14.40405, kind: 'transport', photo: 100, get info() { return loc('Lanová dráha Újezd – Nebozízek – Petřín, provoz obnoven 22. 9. 2026.', 'The Újezd – Nebozízek – Petřín funicular, back in service since 22 September 2026.'); } },
+  { id: 'lanovka', name: 'Lanovka na Petřín (Újezd)', lat: 50.08085, lon: 14.40405, kind: 'transport', photo: 100, get info() { return loc('Lanová dráha Újezd–Nebozízek–Petřín, provoz obnoven 22. 9. 2026.', 'The Újezd–Nebozízek–Petřín funicular, back in service since 22 September 2026.'); } },
 ];
 
 /** Memorial sites remain on the map but are not reward or mission targets. */
