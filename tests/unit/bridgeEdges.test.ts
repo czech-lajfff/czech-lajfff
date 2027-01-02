@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bankApproach, bridgeClearance, deckFrame, deckMeetsGround, dropTreesThroughDecks, floatingDeckHeight, floatingLanding, mergeDeckHeight, outerEdge, stairFloor, stairTreads, subSeg, type DeckSeg } from '../../src/world/bridgeEdges';
+import { KIND } from '../../src/world/treeKinds';
+import { TREE_SHAPE } from '../../src/world/treeShapes';
 
 /** deska podél osy x od 0 do `len`, střed v z */
 const deck = (way: number, z: number, hw: number, h = 8, len = 60, x0 = 0): DeckSeg => ({ ax: x0, az: z, bx: x0 + len, bz: z, ha: h, hb: h, hw, way });
@@ -54,6 +56,27 @@ describe('stromy pod mosty', () => {
     expect(dropTreesThroughDecks(t, (x) => [null, 6, 15, 9][x])).toBe(3);
     expect([0, 1, 2].map((i) => [t.matrices[i * 16 + 12], t.infos[i * 3]])).toEqual([[0, 0], [2, 2], [3, 3]]);
     expect(t.fixed).toBe(1);
+  });
+
+  it('zúží i korunu, do které deska zasahuje jen za posledním krokem hledání', () => {
+    // lípa 4,3 m, deska začíná 4,27 m od kmene; krok hledání 0,25 m končí na 4,25 m
+    const matrices = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const t = { matrices, infos: new Float32Array([KIND.lipa, 0, 14]), count: 1, fixed: 1 };
+    dropTreesThroughDecks(t, (_x, z) => (z >= 4.27 ? 8 : null));
+    expect(t.matrices[0]).toBeLessThan(1);
+    expect(t.matrices[0] * TREE_SHAPE.lipa.radius).toBeLessThanOrEqual(4.27);
+  });
+
+  it('stromu vedle mostu zúží korunu po hranu desky, vzdálený nechá', () => {
+    // lípa (koruna 4,3 m) 3,5 m od hrany desky ve výšce 8 m a druhá 20 m od ní
+    const matrices = new Float32Array(2 * 16), infos = new Float32Array([KIND.lipa, 0, 14, KIND.lipa, 0, 14]);
+    for (const [i, z] of [3.5, 20].entries()) matrices.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1], i * 16);
+    const t = { matrices, infos, count: 2, fixed: 2 };
+    expect(dropTreesThroughDecks(t, (_x, z) => (z <= 0 ? 8 : null))).toBe(2);
+    expect(t.matrices[0] * TREE_SHAPE.lipa.radius).toBeLessThanOrEqual(3.5);
+    expect(t.matrices[0]).toBeGreaterThan(.7);
+    expect(t.matrices[5]).toBe(1);
+    expect(t.matrices[16]).toBe(1);
   });
 });
 

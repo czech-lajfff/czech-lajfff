@@ -26,17 +26,18 @@ describe('kolize svodidel dálničních mostů', () => {
       if (!L) continue;
       const mx = (g.ax + g.bx) / 2, mz = (g.az + g.bz) / 2;
       let nx = (g.bz - g.az) / L, nz = -(g.bx - g.ax) / L;
+      // nápověda výšky 0,4 m nad patou: výš už groundAt pod horní deskou desku u nohou nebere (hra dává nejvýš 0,45)
       // ven míří strana, kde deska končí níž
-      const level = (s: number) => c.groundAt(mx + nx * s, mz + nz * s, g.base + .5).y;
+      const level = (s: number) => c.groundAt(mx + nx * s, mz + nz * s, g.base + .4).y;
       if (level(.9) > level(-.9)) { nx = -nx; nz = -nz; }
       for (const radius of [.3, .9]) {
         let x = mx - nx * (radius + .6), z = mz - nz * (radius + .6);
-        let y = c.groundAt(x, z, g.base + .5).y;
+        let y = c.groundAt(x, z, g.base + .4).y;
         if (Math.abs(y - g.base) > .4 || c.resolve(x, z, radius, y + .35, 1.4).hit) continue;
         checked++;
         const step = (dx: number, dz: number) => {
           const hit = c.resolve(x + dx, z + dz, radius, y + .35, 1.4);
-          x = hit.x; z = hit.z; y = c.groundAt(x, z, y + .5).y;
+          x = hit.x; z = hit.z; y = c.groundAt(x, z, y + .4).y;
         };
         for (let k = 0; k < 20; k++) step(nx * .2, nz * .2);
         if (g.base - y > 1) through.push(`${mx.toFixed(1)}, ${mz.toFixed(1)} r ${radius}`);

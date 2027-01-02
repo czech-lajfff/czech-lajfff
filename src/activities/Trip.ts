@@ -260,7 +260,7 @@ export class Trip {
       // Po převodu na SVG se může pravá závorka od ikony oddělit.
       const label = stepLabel(s.id, this.d.input, this.d.transit).replace('(📷)', '<span class="trip-camera">$&</span>');
       const extra = s.id === 'tram' ? tramDirs : '';
-      return `<div class="row ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${label}${extra}</span><span>${formatKc(s.reward)}</span></div>`;
+      return `<div class="row trip-step ${done ? 'done' : ''}"><span>${done ? '✅' : cur ? '👉' : '⬜'} ${label}${extra}</span><span>${formatKc(s.reward)}</span></div>`;
     }).join('');
     // Na telefonu je tlačítko nad seznamem kroků, aby bylo vidět i na šířku bez posouvání.
     const nav = nx?.id === 'ticket'

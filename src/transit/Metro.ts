@@ -131,7 +131,7 @@ export class Metro {
   readonly passengerPeople: PeopleRenderer;
   private readonly passengers: PeopleGroup;
   private readonly passengerCamera = new THREE.PerspectiveCamera();
-  private ride: { t: number; dur: number; distance: number; to: MetroStation; stops: string[]; announced: number; carriage: THREE.Group; ease: [boolean, boolean]; left: boolean; /** jízda čeká, než se připraví cestující */ hold?: boolean; /** chystá se cíl výstupu */ arriving?: boolean; /** nachystaný cíl, použije ho příští snímek */ spot?: MetroArrival } | null = null;
+  private ride: { t: number; dur: number; distance: number; to: MetroStation; stops: string[]; announced: number; carriage: THREE.Group; ease: [boolean, boolean]; left: boolean; /** jízda čeká, než se připraví cestující */ hold?: boolean; /** chystá se cíl výstupu */ arriving?: boolean; /** nachystaný cíl, použije ho příští snímek */ spot?: MetroArrival; /** revizor ještě pokutu nestrhl */ fine?: boolean } | null = null;
   private entrances: MetroEntrance[] = [];
   private stations: DressedStation[] = [];
   private kit: StationKit | null = null;
@@ -386,10 +386,8 @@ export class Metro {
       this.onChange?.(true);
       // revizor v metru
       if (!validTicket && Math.random() < 0.35) {
-        setTimeout(() => {
-          ctx.economy.spend(1200, t('metro.fineLog'), true);
-          ctx.hud.notify(t('metro.fine'), 'bad', 6000);
-        }, 1500);
+        // strhne se až za jízdy (`updateRide`): po výstupu, v nabídce ani po pádu už nepřijde
+        this.ride.fine = true;
       }
       // cestující na obou stranách skla stojí v konečné podobě ještě za zatmavenou obrazovkou
       if (ultraMode.has('interiors')) {
@@ -439,6 +437,11 @@ export class Metro {
     const r = this.ride!;
     if (r.hold) return;
     r.t += dt;
+    if (r.fine && r.t >= 1.5) {
+      r.fine = false;
+      this.ctx.economy.spend(1200, t('metro.fineLog'), true);
+      this.ctx.hud.notify(t('metro.fine'), 'bad', 6000);
+    }
     // Vůz i kamera sdílejí pohyb po ose tratě; pohled zůstává v kabině cestujících.
     const progress = metroRideProgress(r.t, r.dur);
     const x = Math.sin(r.t * 7) * 0.02;

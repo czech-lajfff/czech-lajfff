@@ -1,3 +1,6 @@
+import { TREE_KINDS } from './treeKinds';
+import { TREE_SHAPE } from './treeShapes';
+
 /** úsek desky mostu: osa a → b, výšky na koncích, poloviční šířka, most (pořadí cesty z OSM) a druh provozu */
 export interface DeckSeg {
   ax: number; az: number; bx: number; bz: number; ha: number; hb: number; hw: number; way?: number; rail?: boolean;
@@ -191,7 +194,8 @@ export function subSeg(s: DeckSeg, t0: number, t1: number): DeckSeg {
 
 /**
  * Vyřadí stromy, které by prorostly mostovkou (OSM má stromy i pod mosty, např. na Štvanici pod Hlávkovým mostem):
- * pata pod deskou a koruna nad její spodní hranou. `blocked` vyřadí i stromy, které zasahují do trati lanovky. Pole se zhustí na místě v původním pořadí, vrací nový počet.
+ * pata pod deskou a koruna nad její spodní hranou. Stromu vedle mostu, jehož koruna by prorostla zábradlím, korunu zúží po hranu desky.
+ * `blocked` vyřadí i stromy, které zasahují do trati lanovky. Pole se zhustí na místě v původním pořadí, vrací nový počet.
  */
 export function dropTreesThroughDecks(t: { matrices: Float32Array; infos: Float32Array; count: number; fixed: number }, deckAt: (x: number, z: number) => number | null, blocked?: (x: number, z: number, height: number) => boolean): number {
   let n = 0, fixed = 0;
@@ -200,12 +204,36 @@ export function dropTreesThroughDecks(t: { matrices: Float32Array; infos: Float3
     if (deck !== null && y < deck && y + t.infos[i * 3 + 2] > deck - 1.4) continue;
     if (blocked?.(t.matrices[m + 12], t.matrices[m + 14], t.infos[i * 3 + 2])) continue;
     if (i < t.fixed) fixed++;
+    const k = crownFit(t.matrices, m, t.infos[i * 3], t.infos[i * 3 + 2], deckAt);
+    if (k < 1) for (const c of [0, 2, 8, 10]) t.matrices[m + c] *= k;
     if (n !== i) { t.matrices.copyWithin(n * 16, m, m + 16); t.infos.copyWithin(n * 3, i * 3, i * 3 + 3); }
     n++;
   }
   t.count = n;
   t.fixed = fixed;
   return n;
+}
+
+/** nejužší koruna proti původní; užší by u stromu s kmenem těsně u desky vypadala jako tyč */
+const MIN_CROWN = .45;
+
+/** Kolikrát zúžit korunu stromu, který stojí vedle desky a sahá do ní; 1 = nechat. */
+function crownFit(matrices: Float32Array, m: number, kind: number, height: number, deckAt: (x: number, z: number) => number | null): number {
+  const radius = (TREE_SHAPE[TREE_KINDS[kind]]?.radius ?? 0) * Math.hypot(matrices[m], matrices[m + 2]);
+  const x = matrices[m + 12], y = matrices[m + 13], z = matrices[m + 14];
+  const deckAround = (d: number) => {
+    for (let a = 0; a < 16; a++) {
+      const deck = deckAt(x + Math.cos(a * Math.PI / 8) * d, z + Math.sin(a * Math.PI / 8) * d);
+      // deska nad patou, ale pod vrcholem koruny
+      if (deck !== null && deck > y + 1 && deck < y + height) return true;
+    }
+    return false;
+  };
+  // levný test na dvou kružnicích, přesnou vzdálenost hledej jen u stromů, které desku opravdu mají v dosahu
+  if (radius <= 0 || !(deckAround(radius) || deckAround(radius / 2))) return 1;
+  // poslední krok leží na obvodu koruny, jinak by unikla deska jen o pár centimetrů uvnitř něj
+  for (let d = .25; d < radius + .25; d += .25) if (deckAround(Math.min(d, radius))) return Math.max(MIN_CROWN, (Math.min(d, radius) - .25) / radius);
+  return 1;
 }
 
 /** Podélná a příčná souřadnice vůči přímé ose pole (metry, bez ořezu na koncích). */

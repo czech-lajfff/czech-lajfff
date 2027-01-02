@@ -751,6 +751,8 @@ body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto au
 }
 @media (max-width: 800px) and (max-height: 500px) { body.touch .nav-more { display: none; } }
 @media (max-width: 600px), (max-height: 500px) { body.touch .nav-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } body.touch .nav-info { min-width: 0; } body.touch .nav-off br { display: none; } }
+/* na telefonu na výšku smí jméno cíle na dva řádky, „Terminál (vstup z o…“ nic neřekne */
+@media (max-width: 600px) and (min-height: 501px) { body.touch .nav-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; } }
 @media (max-height: 374px) {
   body.touch #hud { --map-top: 84px; }
   /* se sportovním panelem zóny neplatí a pod dvě nabídky se cíl nad páčku nevejde */

@@ -4471,6 +4471,9 @@ export class Game implements GameCtx {
     // z rozdělané práce by kamera postavu odnesla a skok hodin by jí zkazil termíny
     if (!this.canTravel || this.custody.hasPendingCase || this.missions.busy() || this.jobs.shift || this.taxi.active || this.roads.courier.order
       || this.fireCall.active || this.tow.isActive || this.sport.active || this.autoWatch.active || this.droneState) { this.hud.notify(t('flight.unfit'), 'bad', 8000); return; }
+    // z Telefon → Nastavení by se po zavření nastavení telefon vrátil a zůstal přes celý průlet;
+    // zahodit ho před `setPaused`, které po Pauza → Nápověda zavírá nastavení samo
+    this.phone.discardSuspended();
     this.setPaused(false);
     this.settingsMenu.close();
     // zavřená karta uprostřed letu nepřijde o postup: během něj se neukládá

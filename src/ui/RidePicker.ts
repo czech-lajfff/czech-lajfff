@@ -22,8 +22,11 @@ export class RidePicker {
     this.panel.id = 'ride-picker';
     this.panel.setAttribute('aria-labelledby', 'ride-picker-title');
     this.panel.addEventListener('keydown', event => {
-      // Esc obsluhuje modální dialog, nesmí zároveň otevřít herní pauzu.
-      if (event.key === 'Escape') event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      // Esc nesmí zároveň otevřít herní pauzu. Zavírá se tady: ovladač posílá jen keydown, ten `cancel` nevyvolá.
+      event.stopPropagation();
+      event.preventDefault();
+      if (this.resume && !this.locked) this.close();
     });
     this.panel.addEventListener('cancel', event => {
       event.preventDefault();

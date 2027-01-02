@@ -9,7 +9,7 @@ it('nezdařené stažení průletu ohlásí hráči', async () => {
   const game = {
     started: true, canTravel: true, custody: { hasPendingCase: false }, missions: off, jobs: {}, taxi: off,
     roads: { courier: {} }, fireCall: off, tow: {}, sport: off, autoWatch: off,
-    setPaused() {}, settingsMenu: { close() {} }, save() {}, hud: { notify },
+    setPaused() {}, phone: { discardSuspended() {} }, settingsMenu: { close() {} }, save() {}, hud: { notify },
   };
   await expect(Game.prototype.runFlight.call(game as unknown as Game)).resolves.toBeUndefined();
   expect(notify).toHaveBeenCalledWith(expect.any(String), 'bad');

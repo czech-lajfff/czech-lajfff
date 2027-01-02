@@ -218,9 +218,8 @@ oblohy a z průměrné barvy domů v horní části obrazu (šest sloupců, `MIR
 - Zásah do země se nepočítá, jinak by odraz při pohledu podél ulice zrnil. Místo pod autem nebo lavičkou neodráží oblohu.
 - Za deště běží po kalužích a mokré zemi kroužky od kapek (`drops`, do 18 m od kamery).
 
-Mokré ulice před a po: Václavské náměstí,
-Staroměstské náměstí (`ultra-shots.mjs`, stavy `dest`, `noc-dest` a `po-desti`),
-ulice s auty (`ultra-car-shots.mjs`).
+Snímky mokrých ulic v repozitáři nejsou. Pořídí je `tests/dev/ultra-shots.mjs` (stavy `dest`, `noc-dest` a `po-desti`)
+a pro ulici s auty `tests/dev/ultra-car-shots.mjs`.
 
 Ladění v konzoli: `game.view.pipeline.tuning.showAo = true` ukáže samotné zastínění, `tuning.ao` je jeho síla a
 `tuning.bloom = false` vypne záři, `tuning.air = 0` opar a `tuning.grade = false` barevné ladění.

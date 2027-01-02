@@ -43,6 +43,7 @@ Vlevo hra před změnou, vpravo po ní (softwarové vykreslení, střední kvali
   v nastavení. Automatický prohlížeč ho ukáže jen s `?fps=1`, lidem ho pro natáčení skryje `?fps=0`.
 - Panel otevře klepnutí nebo kliknutí na číslo, klávesa L a položka v pauze. Při zamčené myši patří klik obrazu, proto L.
 - Panel a výzva `#perf-prompt` nejsou nikdy vidět zároveň.
+- Ovladač na velké mapě: na plátně křížek posouvá a A vybírá cíl, LB/RB přibližují, Y přejde na další tlačítko, B zavře. Nativní dialogy se zavírají i na `keydown` Escape, protože B a Start ovladače `cancel` nevyvolají.
 - Jedna akce má na dotyku jeden nápis: výstup z auta nese ikona tlačítka F (popisek pro čtečku), žádná druhá výzva „Vystoupit“. Rady k vozidlu (`vehicle-hint`) zmizí hned při vystoupení i přesednutí, v telefonu zůstanou v historii.
 - S klávesnicí v okně 600–1100 px stojí přístroje letadla vystředěné ve volném místě vpravo od minimapy, aby ji nezakryly.
 - Telefon má pevné zóny (`hud.css`): nahoře stav a tlačítka, vlevo zpráva a navigace, vpravo údaje a mapa, dole jen ovládání. Když je málo místa, ustoupí nejdřív datum, pak proužky a počasí, podrobnosti navigace a nakonec cíl, který na chvíli nahradí oznámení nebo dlouhá nabídka. Trvalá nabídka (vystoupit, zrušit) stojí nad cílem, linka MHD zůstává vidět vždy a pátrání a triky mají na šířku přednost před navigací. Na výšku začínají údaje pod cílem a oznámení pod údaji podle změřené výšky textu.

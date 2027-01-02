@@ -32,6 +32,7 @@ import { arrivalHeight } from './arrivalHeight';
 import { lowDecks } from './lowDecks';
 import { busTunnels, tunnelVeil } from './busTunnels';
 import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
+import { roadDecksNear, trainFloor } from './trainFloor';
 import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
 import { trainTrack } from './railPaths';
 import { bareBridgeTracks, type RailChord } from './bridgeTracks';
@@ -597,6 +598,16 @@ export class Transit {
   }
   /** díly vlakového lože, jak je vydal `railGeometry`; jen při stavbě, než se doplní mosty bez linky */
   private drawnRail?: RailChord[] = [];
+  /** silniční mostovky v okolí tratě, po kterých vlak nejezdí (trainFloor.ts) */
+  private roadDecks?: WeakMap<Polyline, number[]>;
+  private belowRoadDeck(track: Polyline, x: number, z: number, y: number): number {
+    const { collision, terrain, world } = this.ctx;
+    const cache = this.roadDecks ??= new WeakMap();
+    let ids = cache.get(track);
+    // bez dat světa (kresba trati nad samotnou kolizí) není co vynechat
+    if (!ids) cache.set(track, ids = roadDecksNear(track.pts, world?.base.bridges ?? []));
+    return ids.length ? trainFloor(x, z, y, terrain.heightAt(x, z), ids, (px, pz, maxY, id) => collision.bridges.deckAt(px, pz, maxY, id)) : y;
+  }
   private viaduct?: ReturnType<typeof negrelliDeck>;
   /** `deck` = ID mostní koleje bez linky: pás vede po vlastní desce až do konce a nehlídá sdílené úseky linek. */
   private railGeometry(track: Polyline, gauge: number, step: number, tunnels?: [number, number][], ballast = false, deck?: number): void {
@@ -617,7 +628,8 @@ export class Transit {
       // sdílený úsek jiné linky ve stejném směru → přeskočit
       if (deck === undefined && this.seen(ballast ? SeenKind.train : SeenKind.tram, x, z, h) && s > 0 && s < track.length - step) { axis.push(null); continue; }
       const own = deck === undefined ? null : this.ctx.collision.bridges.deckAt(x, z, undefined, deck);
-      const { y, bridge } = own === null ? this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2) : { y: own, bridge: true };
+      const surface = own === null ? this.ctx.collision.groundAt(x, z, prevY === 1e9 ? 1e9 : prevY + 2) : { y: own, bridge: true };
+      const y = ballast && own === null && surface.bridge ? this.belowRoadDeck(track, x, z, surface.y) : surface.y, bridge = surface.bridge && y === surface.y;
       prevY = y;
       // v kolejišti nádraží kreslí všechny koleje dlaždice silnic, tady zbývají mosty
       if (ballast && (!bridge && inRailYard(x, z) || seifertovaArea(x, z)
@@ -1333,7 +1345,9 @@ export class Transit {
         car.stoppedAt = car.line.stopS.length - 1;
         this.place(car, p);
       }
-      if (car === this.riding) this.forceExit(car);
+      // s cestujícím, který nemá kam vystoupit, se vůz nestáhne
+      // `mustExit` drží vůz na místě i přes začátek dalšího spoje, dokud člověk nevystoupí
+      if (car === this.riding && !this.terminusExit(car)) { car.mustExit = true; return; }
       // na konečné stojí, dokud ho má hráč na očích
       if (!completed || !shown) this.withdraw(car);
       return;
@@ -1483,9 +1497,7 @@ export class Transit {
         else if (event === 'end') {
           // konec výřezu: lanovka a přívoz se otočí, ostatní začnou znovu, až bude na začátku trasy volno
           if (!active || (car !== this.riding && kind !== 'funicular' && kind !== 'ferry' && this.shown(car))) { car.s = L; car.speed = 0; continue; }
-          else if (kind === 'funicular' || kind === 'ferry') this.turnAround(car);
-          else { car.s = 0; car.next = 0; car.speed = 0; this.spacing.remove(car); }
-          if (car === this.riding) this.forceExit(car);
+          else this.runOut(car);
           if (car.temp && car !== this.riding) { this.removeCar(car); continue; }
         }
       }
@@ -1559,6 +1571,21 @@ export class Transit {
     this.controlledRoadVehicle = null;
     this.rideTunnel.hide();
     this.underground = false;
+  }
+
+  /** Vůz dojel na konec trasy: lanovka a přívoz se otočí, ostatní začnou znovu; cestující vystoupí. */
+  private runOut(car: Car): void {
+    // vysadit dřív, než se poloha na trase vynuluje; kdo vystoupit nemá kam, zůstane s vozem na konci
+    if (car === this.riding && !this.terminusExit(car)) { car.s = car.line.track.length; car.speed = 0; return; }
+    if (car.kind === 'funicular' || car.kind === 'ferry') this.turnAround(car);
+    else { car.s = 0; car.next = 0; car.speed = 0; this.spacing.remove(car); }
+  }
+
+  /** Vysadí cestujícího na konečné. Nenajde-li se místo, zkouší to každý snímek znovu, ale hlásí to jen jednou. */
+  private terminusExit(car: Car): boolean {
+    this.forceExit(car, !!car.exitWarned);
+    car.exitWarned = this.riding === car;
+    return !car.exitWarned;
   }
 
   private turnAround(car: Car): void {
@@ -1785,7 +1812,9 @@ export class Transit {
       // Pod Štefánikovým mostem není tramvajová trať. Také nově
       // přidaný článek (dosud y=0) patří na horní úroveň.
       const upper = street ? this.ctx.collision.groundAt(x,z,50).y : car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
-      const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3, car.kind === 'tram' && this.underLowDeck(track, sMid));
+      const floor = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3, car.kind === 'tram' && this.underLowDeck(track, sMid));
+      // výšku pod mostovkou drží i car.y: z ní vychází výstup a pohled cestujícího (trackPos)
+      const gy = car.kind === 'train' ? this.belowRoadDeck(track, x, z, floor) : floor;
       if (k === 0) car.y = gy;
       mesh.position.set(x, car.kind === 'train' ? this.trainHeight(x, z, h, gy) : gy, z);
       if (k === 0 && deep && !bore) this.rideTunnel.show(x, gy, z, heading, sMid);
@@ -2434,8 +2463,10 @@ export class Transit {
     }
     if (input.pressed('Tab') && !input.uiOpen && this.canSkipStop) {
       // přeskočit na další zastávku (hodiny běží dál podle skutečného času)
-      const target = car.line.stopS[car.next];
+      const { line, next } = car, target = line.stopS[next];
       void this.ctx.fade(() => {
+        // během zatmění mohl člověk vystoupit nebo vůz zastávku obsloužit či minout
+        if (this.riding !== car || car.line !== line || car.next !== next || !this.canSkipStop) return;
         this.spacing.remove(car);
         car.s = target - 0.5;
         car.speed = 1;
@@ -2573,7 +2604,8 @@ export class Transit {
   private trackPos(car: Car): THREE.Vector3 {
     const [x, z] = car.line.track.sample(car.s - TRAIN_CAR / 2);
     const under = car.kind === 'tram' && this.underLowDeck(car.line.track, car.s - TRAIN_CAR / 2);
-    return this.tmp.set(x, this.ctx.collision.groundAt(x, z, car.placed ? car.y : undefined, undefined, undefined, undefined, under).y, z);
+    const y = this.ctx.collision.groundAt(x, z, car.placed ? car.y : undefined, undefined, undefined, undefined, under).y;
+    return this.tmp.set(x, car.kind === 'train' ? this.belowRoadDeck(car.line.track, x, z, y) : y, z);
   }
 
   /** Dveře nejblíž bodu na zemi u vozu a směr ven; null u vozů bez dveří nebo když je hráč jinde u soupravy. */
@@ -2609,7 +2641,10 @@ export class Transit {
     let bore: Bore | undefined;
     if (car.kind === 'ferry') {
       // na přístaviště (břeh, ne mokrá buňka GTFS)
-      const st = car.line.variant.stops[car.stoppedAt] ?? car.line.variant.stops[0];
+      // po skončení pobytu je `stoppedAt` −1: rozhoduje zastávka nejblíž poloze na trase
+      const { stopS, variant } = car.line;
+      const st = variant.stops[car.stoppedAt >= 0 ? car.stoppedAt
+        : stopS.reduce((best, s, i) => Math.abs(s - car.s) < Math.abs(stopS[best]! - car.s) ? i : best, 0)]!;
       spot = transitShoreExit(collision, st.x, st.z);
     } else {
       // vystoupit vpravo (k zastávce / nástupišti) na stejné výškové vrstvě, i v tunelu
