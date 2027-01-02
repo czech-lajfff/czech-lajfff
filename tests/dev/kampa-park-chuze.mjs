@@ -167,6 +167,7 @@ try {
   const url = gameUrl();
   url.searchParams.set('quality', 'medium');
   await fixClock(page, [2026, 6, 15]);
+  url.searchParams.set('keepbridges', '1');
   await page.goto(url.href);
   await checkRenderer(page);
   await startGame(page, { buttonTimeout: 60000 * T });

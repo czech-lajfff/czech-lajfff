@@ -15,14 +15,19 @@ interface Approach {
   through?: boolean;
   /** Od `after` metrů od konce mostu nájezd klesá se sklonem `grade`: u rozpletu drží výšku sousední desky, dál sejde k zemi. */
   later?: { after: number; grade: number };
+  /** Výškový průběh [m od konce mostu, m n. m.] se zaoblenými lomy; nájezd jde po celé lomené čáře a `grade` neplatí. */
+  profile?: [number, number][];
 }
 interface Site {
   /** Nájezd u prvního a u posledního bodu mostu. */
   start: Approach; end: Approach;
   /** O kolik je deska na každé straně širší než v datech; záporné ubírá chodníky, které by překryly nižší sousední desku. */
   widen?: number;
+  /** Osa desky se zhustí o body výškového profilu z datového souboru. */
+  knots?: boolean;
   /** Konce desky bez kulatého přesahu: nájezd končí na svažité zemi a přesah by nad ní držel neviditelný schod. */
-  flatEnds?: boolean;
+  /** `start`/`end`: jen ten konec; na druhém navazuje další deska a přesah tam musí zůstat. */
+  flatEnds?: boolean | 'start' | 'end';
   slopedCaps?: boolean;
   /** Tloušťka desky, kde výchozí (1,4 m) ubírá podjezdu. */
   slab?: number;
@@ -60,6 +65,11 @@ const SITES: Record<number, Site> = {
   1162221035: { start: { via: [[2695.4, 5557.9], [2690.6, 5558.8], [2681.4, 5561], [2677.6, 5562.6], [2673.9, 5564.7], [2670.5, 5567.2], [2667.2, 5570.2], [2664.3, 5573.5], [2661.9, 5577.2], [2658, 5584.9]], grade: .041, later: { after: 28, grade: .09 } }, end: { via: [], grade: 0 }, slopedCaps: true },
   25923937: { start: { via: [[2914.3, 5546.5], [2931.3, 5545.3], [2948.2, 5543.7]], grade: -.0222 }, end: { via: [], grade: 0 }, slopedCaps: true },
   25923942: { start: { via: [], grade: 0 }, end: { via: [[2920.5, 5561.3], [2943.1, 5559.4], [2965.6, 5556.7]], grade: -.015 }, slopedCaps: true },
+  // 5. května nad Michelskou: desky ve výšce z DMP; na východ plynule klesají k dnešnímu, nižšímu uzlu
+  24610906: { knots: true, slopedCaps: true, start: { via: [[2871.4, 4896.8], [2798.9, 4847.8]], grade: -.01055 },
+    end: { via: [[3094, 5042.5], [3110.2, 5052.5], [3132.6, 5066.5]], grade: 0, profile: [[0.0, 251.252], [2.7, 251.105], [5.5, 250.958], [8.2, 250.811], [11.0, 250.664], [13.7, 250.516], [16.5, 250.369], [19.2, 250.222], [21.9, 250.076], [24.7, 249.931], [27.4, 249.785], [30.1, 249.639], [32.8, 249.494], [35.5, 249.348], [38.3, 249.204], [41.2, 249.064], [44.1, 248.942], [47.1, 248.839], [50.0, 248.754], [52.9, 248.688], [55.9, 248.64], [58.8, 248.611], [61.7, 248.6], [64.7, 248.6]] } },
+  24610908: { knots: true, slopedCaps: true, start: { via: [[3118.2, 5042], [3137.9, 5054.4], [3144.7, 5058.7]], grade: 0, profile: [[0.0, 250.905], [3.0, 250.745], [6.0, 250.586], [9.0, 250.426], [11.9, 250.266], [14.9, 250.106], [17.9, 249.946], [20.9, 249.786], [23.9, 249.626], [26.9, 249.466], [29.9, 249.306], [32.8, 249.152], [35.8, 249.019], [38.7, 248.905], [41.6, 248.809], [44.5, 248.731], [47.4, 248.671], [50.3, 248.629], [53.2, 248.606], [56.1, 248.6], [58.8, 248.6], [61.5, 248.6], [64.2, 248.6]] },
+    end: { via: [[2878.2, 4885.6], [2805.8, 4836.7]], grade: -.0102 } },
   985447026: {
     start: { via: [], grade: 0 }, end: { via: [[2530, 5533.5], [2515, 5531.4], [2500, 5529.2]], grade: .045 },
     slab: .5, parapet: '#b9b8b3', noPoles: true,
@@ -269,12 +279,34 @@ const SITES: Record<number, Site> = {
     parapet: '#b9b8b3',
     noPoles: true,
   },
+  // Rampy magistrály u Těšnova: vyhlazený výškopis stáhl desky 0,9 m nad chodník (DMP: kolem 4 m).
+  34185883: {
+    start: { via: [[1095.8, -563.6], [1086.2, -564.2], [1081, -564.4], [1073.8, -563.7]], grade: .07 }, // 4690268
+    // Na východě deska schválně sklesá k zemi (skutečnost 6,5 m): hned za ní křižuje tramvajová trať, která má
+    // ve skutečnosti zářez, ale ve hře jede po terénu a zvednutou rampou by projížděla.
+    end: { via: [], grade: 0 },
+    slab: .6, parapet: '#b9b8b3', flatEnds: true, slopedCaps: true,
+  },
+  34185881: {
+    start: { via: [], grade: 0 },
+    end: { via: [[1095.1, -567.9], [1085.9, -565.7], [1081, -564.4], [1073.8, -563.7]], grade: .07 }, // 34185884
+    slab: .6, parapet: '#b9b8b3', flatEnds: 'end', slopedCaps: true,
+    // Špička mezi rampami v rozdvojení: parapety vnitřních hran tu nechávají škvíru, kterou se dalo spadnout.
+    rails: [[1105.6, -566.4, 1105.6, -567.6]],
+  },
+  1059173643: {
+    start: { via: [[1136.2, -619.9], [1138, -627]], grade: .095 }, // 4690269
+    end: { via: [], grade: 0 },
+    slab: .6, parapet: '#b9b8b3', flatEnds: 'start', slopedCaps: true,
+  },
 };
 
 /** Silniční mosty ze seznamu: nájezdem vede sama ulice, ne samostatná opěra vedle ní. */
-export const ROAD_DECK_IDS = [42612410, 42612415, 764380275, 764380276, 25925537, 12241788, 12241790, 13133975, 13133978, 15230402, 13133992, 15230388,
+export const ROAD_DECK_IDS = [24610906, 24610908, 42612410, 42612415, 764380275, 764380276, 25925537, 12241788, 12241790, 13133975, 13133978, 15230402, 13133992, 15230388,
   // Jižní spojka nad Vídeňskou
-  1240416819, 915414927, 915414925, 1240416821, 1162221035, 1162221036, 25923937, 25923942];
+  1240416819, 915414927, 915414925, 1240416821, 1162221035, 1162221036, 25923937, 25923942,
+  // rampy magistrály u Těšnova
+  34185883, 34185881, 1059173643];
 
 /**
  * O kolik se u silničních mostů ze seznamu nakreslí vozovka výš než deska (jen obraz, ne kolize). Kde deska leží
@@ -406,7 +438,10 @@ const LINES: Record<number, Line> = (() => {
 export const LINE_IDS = Object.keys(LINES).map(Number);
 /** Dlouhé mosty končí na zemi: kulaté zakončení desky by přesáhlo pod svah a udělalo ve vozovce jámu. */
 export const highDeckClipped = (id: number): boolean => id in LINES;
-export const highDeckFlatEnds = (id: number): boolean => !!SITES[id]?.flatEnds;
+export const highDeckFlatEnds = (id: number, end?: 'start' | 'end'): boolean => {
+  const flat = SITES[id]?.flatEnds;
+  return !!flat && (flat === true || end === undefined || flat === end);
+};
 /** Dlouhé desky ve spádu: přesahy dílů pokračují ve sklonu. */
 export const highDeckSlopedCaps = (id: number): boolean => !!SITES[id]?.slopedCaps;
 /** O kolik je pás na každé straně širší než v datech. */
@@ -588,23 +623,23 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
   if (!site || !level) return null;
   const deck = level.asl - terrain.waterLevelAsl, far = (level.aslEnd ?? level.asl) - terrain.waterLevelAsl;
   const pieces: AbutmentPiece[] = [];
-  /** Vypuklá deska: výšky podél osy z datového souboru, dvojice [m od prvního bodu, m n. m.]. */
-  const profiled = (s: number): number | undefined => {
-    const knots = level.profile;
-    if (!knots) return undefined;
-    const k = Math.max(1, knots.findIndex(([at]) => at >= s));
+  const interpolate = (knots: number[][], s: number) => {
+    // Za posledním bodem platí poslední úsek (findIndex tam vrací −1).
+    const next = knots.findIndex(([at]) => at >= s), k = next < 0 ? knots.length - 1 : Math.max(1, next);
     const [a, ya] = knots[k - 1], [b, yb] = knots[k];
     return ya + (yb - ya) * Math.max(0, Math.min(1, (s - a) / (b - a))) - terrain.waterLevelAsl;
   };
+  /** Vypuklá deska: výšky podél osy z datového souboru, dvojice [m od prvního bodu, m n. m.]. */
+  const profiled = (s: number): number | undefined => level.profile && interpolate(level.profile, s);
   /** Body nájezdu od konce mostu až po místo, kde se s deskou potká terén. */
-  const walk = (x: number, z: number, deck: number, { via, grade, through, later }: Approach) => {
+  const walk = (x: number, z: number, deck: number, { via, grade, through, later, profile }: Approach) => {
     const points: { x: number; z: number; h: number }[] = [];
     let ax = x, az = z, s = 0;
-    const level = (d: number) => later ? deck - grade * Math.min(d, later.after) - later.grade * Math.max(0, d - later.after) : deck - grade * d;
+    const level = (d: number) => profile ? interpolate(profile, d) : later ? deck - grade * Math.min(d, later.after) - later.grade * Math.max(0, d - later.after) : deck - grade * d;
     for (const [bx, bz] of via) {
       const length = Math.hypot(bx - ax, bz - az);
       // průběžný nájezd: body po dvou metrech po celé čáře, i přes prohlubeň
-      if (through) {
+      if (through || profile) {
         const count = Math.ceil(length / 2);
         for (let k = 1; k <= count; k++) {
           const t = k / count, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
@@ -619,7 +654,7 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
         }
       }
       s += length; ax = bx; az = bz;
-      if (!through) points.push({ x: bx, z: bz, h: level(s) });
+      if (!through && !profile) points.push({ x: bx, z: bz, h: level(s) });
     }
     return points;
   };
@@ -628,7 +663,14 @@ export function highDeck(id: number, axis: ArrayLike<number>, hw: number,
   for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(axis[2 * i] - axis[2 * i - 2], axis[2 * i + 1] - axis[2 * i - 1]));
   const first = { x: axis[0], z: axis[1], h: deck }, last = { x: axis[2 * n - 2], z: axis[2 * n - 1], h: far };
   const before = walk(first.x, first.z, deck, site.start), after = walk(last.x, last.z, far, site.end);
-  const inner = Array.from({ length: n - 2 }, (_, i) => ({ x: axis[2 * i + 2], z: axis[2 * i + 3], h: profiled(along[i + 1]) ?? deck + (far - deck) * along[i + 1] / along[n - 1] }));
+  // `knots`: osa desky dostane bod v každém zlomu profilu, jinak by zaoblení mezi vrcholy OSM zmizelo.
+  const stations = along.slice(1, -1);
+  if (site.knots) for (const [at] of level.profile ?? []) if (at > 0 && at < along[n - 1] && stations.every((v) => Math.abs(v - at) > .5)) stations.push(at);
+  const inner = stations.sort((a, b) => a - b).map((at) => {
+    const i = Math.max(1, along.findIndex((v) => v >= at)), t = (at - along[i - 1]) / (along[i] - along[i - 1]);
+    return { x: axis[2 * i - 2] + (axis[2 * i] - axis[2 * i - 2]) * t, z: axis[2 * i - 1] + (axis[2 * i + 1] - axis[2 * i - 1]) * t,
+      h: profiled(at) ?? deck + (far - deck) * at / along[n - 1] };
+  });
   const line = [...before.slice().reverse(), first, ...inner, last, ...after];
   const approaches = [[first, ...before], [last, ...after]].map((chain, end) => chain.slice(1).flatMap((b, i) => {
     const open = (end ? site.end : site.start).open;

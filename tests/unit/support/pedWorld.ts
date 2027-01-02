@@ -14,6 +14,7 @@ import { Collision } from '../../../src/world/Collision';
 import { cutQuays, Embankments } from '../../../src/world/embankment';
 import { footingOf } from '../../../src/world/footing';
 import { isArcade } from '../../../src/world/passageRoad';
+import { pedestrianPaths } from '../../../src/world/pedestrianPaths';
 import { banksOf, raisedOf } from '../../../src/world/raisedRoads';
 import { RiverMask } from '../../../src/world/river';
 import { fitStartTerrain } from '../../../src/world/startTerrain';
@@ -94,6 +95,6 @@ export async function walkers(x: number, z: number) {
   };
   const sources: Source[] = [], add = peds.sources.add.bind(peds.sources);
   peds.sources.add = (k, s, ...b) => { sources.push(s); add(k, s, ...b); };
-  for (const t of roads) peds.addChunk(t.key, t.roads, []);
+  for (const t of roads) peds.addChunk(t.key, pedestrianPaths(t.key, t.roads, collision.bridges.kampaStairs), []);
   return { peds, sources, ctx, rig };
 }

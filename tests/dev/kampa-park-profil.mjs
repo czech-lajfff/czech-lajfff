@@ -146,6 +146,7 @@ try {
     if (m.type() === 'error' && !(outage && m.location().url.endsWith(tile) && m.text().includes('503'))) errors.push(m.text());
   });
   await fixClock(page, [2026, 6, 15]);
+  url.searchParams.set('keepbridges', '1');
   await page.goto(url.href);
   await checkRenderer(page);
   await startGame(page, { buttonTimeout: 60000 * T });

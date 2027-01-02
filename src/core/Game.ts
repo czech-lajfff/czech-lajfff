@@ -797,6 +797,8 @@ export class Game implements GameCtx {
     const bridges = new Bridges(world.base, this.terrain, hlavkuv);
     if (bridges.prubezna) world.setStationFloor(bridges.prubezna.floorFaces);
     this.bridges = bridges;
+    // `?keepbridges=1`: paprskové sondy v tests/dev čtou indexy dávky mostů
+    bridges.dropCopies = !this.multiDrawFallback.active && new URLSearchParams(location.search).get('keepbridges') !== '1';
     this.scene.add(bridges.group);
     this.buildings = new Buildings(world.manifest);
     this.buildings.releaseLodIndex = !this.multiDrawFallback.active;
@@ -2153,6 +2155,7 @@ export class Game implements GameCtx {
     this.loadStats.physicsMs = performance.now() - tf;
     this.loadStats.preloadMs = performance.now() - t0;
     this.landmarks.batches.trim();
+    this.bridges.reserveCoarse();
     this.bridges.landmarkBatch.trim();
     // vzdálené bloky skládat už na úvodní obrazovce (ve hře by stály čas snímků po startu)
     const idleLod = () => {

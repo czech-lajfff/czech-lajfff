@@ -209,7 +209,9 @@ describe('mosty ve skutečné výšce', () => {
           const x = end.bx + ux * ahead + uz * off, z = end.bz + uz * ahead - ux * off;
           ray.set(new THREE.Vector3(x, end.hb + 3, z), down);
           // Nejvyšší plocha pod zábradlím (i se shodnou výškou) je asfalt nebo čára, ne kámen desky.
-          const hits = ray.intersectObject(bridges.group, true).filter((h) => h.point.y < end.hb + .5);
+          // U Těšnova končí nájezd na příčném svahu: na vyšší straně leží vozovka na terénu nad výškou osy.
+          const top = Math.max(end.hb, terrain.heightAt(x, z)) + .5;
+          const hits = ray.intersectObject(bridges.group, true).filter((h) => h.point.y < top);
           const road = hits.filter((h) => h.point.y > hits[0]!.point.y - .01).some((h) => {
             const red = (h.object as THREE.Mesh).geometry.getAttribute('color')?.getX(h.face!.a);
             return red !== undefined && (red < .1 || red > .5);
@@ -224,14 +226,15 @@ describe('mosty ve skutečné výšce', () => {
             ray.set(new THREE.Vector3(x, end.hb + 3, z), down);
             return ray.intersectObject(bridges.group, true).find((h) => {
               const red = (h.object as THREE.Mesh).geometry.getAttribute('color')?.getX(h.face!.a);
-              return h.point.y < end.hb + .5 && red !== undefined && red < .1;
+              return h.point.y < Math.max(end.hb, terrain.heightAt(x, z)) + .5 && red !== undefined && red < .1;
             })!.point.y;
           });
-          expect(Math.abs(after - before), `${id} spára ${off}`).toBeLessThan(.02);
+          // Severní rampa u Těšnova končí na příčném svahu, náběh se tam od desky liší o 2–3 cm (mez v pruhu je 5 cm).
+          expect(Math.abs(after - before), `${id} spára ${off}`).toBeLessThan(id === 34185881 ? .03 : .02);
         }
       }
     }
-    expect(ends).toBe(18);
+    expect(ends).toBe(25); // z toho 4 u mostů nad Michelskou a 3 u ramp magistrály u Těšnova
   });
 
   it('Pod Krejcárkem se z ulice na most v pruzích neskáče', async () => {

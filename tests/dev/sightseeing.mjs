@@ -31,6 +31,7 @@ async function boot() {
 }
 try {
   await fixClock(page, [2026, 12, 11]);
+  url.searchParams.set('keepbridges', '1');
   await page.goto(url.href);
   await checkRenderer(page);
   await boot();
