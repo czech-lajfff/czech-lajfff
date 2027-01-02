@@ -2511,6 +2511,8 @@ export class VehicleManager {
         // auto ve vodě → hráč plave, auto se ztratí
         this.ctx.hud.notify(t('veh.sank', { name: v.label }), 'bad');
         const pv = v;
+        pv.siren = false;
+        this.ctx.audio.stopPlayerSiren();
         this.current = null;
         this.dropStaleHints();
         player.mode = 'foot';

@@ -201,6 +201,14 @@ const LEGEROVA_LINK = 31776958;
 const MICHELSKA_EAST = new Set<number | undefined>([913591234, 913591235, 1058830967, 4844921]);
 /** Dálniční mosty, jejichž nakreslené svodidlo zastaví chodce i auto; další přibývají po ověření napojení. */
 const GUARDED_HIGHWAYS = new Set(['Barrandovský most', 'Dobříšská', '5. května', 'Jižní spojka']);
+/**
+ * Silniční a servisní mosty, jejichž nakreslené zábradlí zastaví chodce i auto jako zábradlí lávek (pád přes 1 m).
+ * U Hlávkova (a nájezdu 40706224) a Trojského mostu jen kolize podél už nakresleného, kresba se nemění.
+ */
+const GUARDED_ROAD_RAILS = new Set<number | undefined>([38104801, 185761530, 30336837, 31734220, 27792986, 31929041,
+  115327095, 142816858, 1080841064, 40706224, 1331094278, 173751818, 983827578, 1342128678, 1342128679, 1342128680]);
+/** Okraje Barrandovského mostu (strana 1), nad kterými vede horní deska: svodidlo se tam kreslí, jen když se vejde. */
+const UNDER_DECK_EDGES = new Set<number | undefined>([26226911, 26167754, 983827591]);
 /** Sjezdy, jejichž lomy se kreslí společnou příčkou desky, asfaltu, čar i parapetu. */
 const JOINTED_LINKS = new Set<number | undefined>([KARTOUZSKA_LINK, LEGEROVA_LINK]);
 const RIBBON_LINKS = new Set([STRAKONICKA_LINK, MODRANSKA_LINK, ...JOINTED_LINKS]);
@@ -2757,6 +2765,7 @@ export class Bridges {
         const right = joinedParapet(seg, t0, t1, off + .04);
         this.parapet(side === 1 ? right : left, 0, 1);
         railGeo.push(joinedWall(left, right));
+        walkRails.push({ span: joinedParapet(seg, t0, t1, off), offset: 0, side });
         continue;
       }
       if (roadId === 40706224 && seg.floorAt) {
@@ -2775,6 +2784,7 @@ export class Bridges {
             ha: height(start.ax, start.az), hb: height(end.bx, end.bz) };
           this.parapet(edge, side * 0.04, 1);
           addVltavskaParapetSection(railGeo, edge, k === 1 || k + 1 === cuts.length);
+          walkRails.push({ span: edge, offset: side * 0.04, side });
         }
         continue;
       }
@@ -2817,11 +2827,11 @@ export class Bridges {
         const [line, o] = kink ? [mitredSpan(seg, t0, t1, off, 0), 0] : [s, off];
         // Kde se svodidlo pod horní desku 26226911 nevejde, zůstane jen kolize (neprošel by tam ani člověk, ani auto);
         // dostane ji celý okraj, od srázu 1 m, takže navazuje na nakreslenou část a končí s volným prostorem.
-        const underDeckEdge = roadId === 26226911 && side === 1;
+        const underDeckEdge = side === 1 && UNDER_DECK_EDGES.has(roadId);
         if (underDeckEdge) walkRails.push({ span: line, offset: o, side });
         addHighwayGuard(railGeo, line, o, median ? undefined : (x, z, base) => {
-          // Barrandovský most, spodní mostovka 26226911: pod horní deskou se svodidlo kreslí všude, kde se vejde.
-          const other = this.deckAt(x, z, roadId === 26226911 && side === 1 ? base + UNDER_DECK_RAIL : undefined);
+          // Barrandovský most: pod horní deskou se svodidlo kreslí všude, kde se vejde.
+          const other = this.deckAt(x, z, underDeckEdge ? base + UNDER_DECK_RAIL : undefined);
           return other !== null && other > base + 0.05 && other > (s.ha + s.hb) / 2 + 0.08;
         // Zvednuté mosty v ulici 5. května: pod nakresleným svodidlem je 6 m, musí zastavit (jen kde je nakreslené).
         }, ROAD_DECK_IDS.includes(roadId!) || highDecks.has(roadId!) ? (piece) => {
@@ -2934,8 +2944,9 @@ export class Bridges {
       // Jiráskův most má vlastní kresbu a volné dráhy u konců, klín by je přehradil.
       if (item && roadId !== undefined && (t0 === 0 || t1 === 1) && !/Jiráskův/.test(item.name ?? '')) kinkPieces.push({ way: jointWay(roadId), side, span: s, offset: off, atStart: t0 === 0, atEnd: t1 === 1 });
       // Svodidlo a plot na Nuselském mostě mají vlastní pravidla; svodidlo se místy nekreslí a řeší se výš po dílech.
-      // Chráněné mosty (34186384 je chodník Hlávkova) beze změny.
-      if (item && item.road === undefined && !item.rail && !highway && !nusle && roadId !== 34186384 && !/Karlův|Hlávkův|Jiráskův/.test(item.name ?? '')) walkRails.push({ ...shown, side });
+      // Chráněné mosty beze změny. Chodník Hlávkova mostu (34186384) má jen kolizi podél nakreslené zídky, nic nového se nekreslí.
+      if (item && !item.rail && !highway && !nusle && (GUARDED_ROAD_RAILS.has(roadId) || roadId === 34186384
+        || (item.road === undefined && !/Karlův|Hlávkův|Jiráskův/.test(item.name ?? '')))) walkRails.push({ ...shown, side });
     }
     if (items.some((item) => item.id === BARRANDOV_GORE.way)) {
       const { height, rail, parapet } = BARRANDOV_GORE, [, [ax, az], [bx, bz]] = rail;

@@ -80,6 +80,7 @@ export const GALLERY_PRICE = 250;
 export function galleryAdmission({ y, m, d, wd }: { y: number; m: number; d: number; wd: number }): { open: number; close: number; price: number } | null {
   const md = m * 100 + d;
   if (wd === 1 || (y === 2026 && [101, 1224, 1225].includes(md)) || (y === 2027 && md === 101)) return null;
-  const free = y === 2026 && ((wd === 0 && d <= 7) || [207, 208, 517, 1028, 1117].includes(md));
+  // první neděle v měsíci i v dalších letech, zvláštní dny jsou ověřené jen pro rok 2026 (stejně jako `palaceFee`)
+  const free = (wd === 0 && d <= 7) || (y === 2026 && [207, 208, 517, 1028, 1117].includes(md));
   return { open: 10, close: y === 2026 && md === 1231 ? 16 : 18, price: free ? 0 : GALLERY_PRICE };
 }

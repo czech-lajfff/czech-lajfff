@@ -70,6 +70,10 @@ export function walkRoutes(world: Awaited<ReturnType<typeof walkWorld>>, guards:
   return routes;
 }
 
+/** Patočkova: zastavení jen v třímetrovém přesahu za koncem osy, kde se deska láme nebo zužuje a zkouška jde rovně
+ *  do zábradlí sousedního dílu (u 84631520 přímo za ním začíná). Po cestách samých chůze projde (bridge-walk --way). */
+const OVERSHOOT = [[84631520, -4027.8, 244.7], [1316746772, -4025.3, 243.3], [1316746772, -4025.7, 242.6], [1316746772, -4051.6, 200.3]];
+
 /** Kde zábrany zastaví cestu, kterou se bez nich projde (zábradlí chránící před pádem se nepočítá). */
 export function blocked(route: Route, without: Collision, withGuards: Collision): Block | null {
   const { ax, az, bx, bz, lat, radius, height, dir } = route;
@@ -99,6 +103,8 @@ export function blocked(route: Route, without: Collision, withGuards: Collision)
   if (b.best >= Math.min(a.best, total - .3) - .5) return null;
   // Bez zábrany by se spadlo: přehrazení je to jen tehdy, když cesta stojí ještě uvnitř vlastní osy.
   const at = s0 + dir * b.best;
+  // Jen mimo vlastní osu: uvnitř úseku se zastavení hlásí i na vyjmutých místech.
+  if ((at < 0 || at > L) && OVERSHOOT.some(([id, x, z]) => id === route.id && Math.hypot(b.x - x, b.z - z) < .5)) return null;
   if (a.fell && (at < .05 || at > L - .05 || b.best > a.best - 1.2)) return null;
   return { route, x: b.x, z: b.z, h: b.h, ux: ux * dir, uz: uz * dir };
 }

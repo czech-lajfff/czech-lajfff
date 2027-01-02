@@ -75,11 +75,15 @@
 #phone .row button { min-height: 2.5rem; font-size: .9375rem; font-weight: 600; }
 #phone .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 #phone .phone-confirm { border-bottom: 0; flex-wrap: wrap; }
+/* odměna kroku výletu přejde na další řádek, jakmile by na text zbylo méně než 6rem */
+#phone .trip-step { flex-wrap: wrap; }
+#phone .trip-step > span:first-child { flex: 1 1 6rem; }
+#phone .trip-step > span:last-child { margin-inline-start: auto; white-space: nowrap; }
 #phone .phone-confirm button { flex: 1 1 8rem; min-height: 2.75rem; }
 #phone .danger { background: #9c2730; color: #fff; }
 .phone-lead { margin: 0 0 6px; color: var(--muted); }
 #phone .trip-camera { display: inline-block; white-space: nowrap; }
-#phone .trip-nav { width: 100%; min-height: 2.75rem; margin: 4px 0 8px; }
+#phone .trip-nav { font-size: .8333rem; width: 100%; min-height: 2.75rem; margin: 4px 0 8px; }
 .phone-note, .phone-hint { color: var(--muted); font-size: .8125rem; }
 .phone-hint { margin: 14px 0 0; text-align: center; }
 .phone-text { font-size: .875rem; line-height: 1.6; }
@@ -97,12 +101,28 @@ body.touch #phone { right: 50%; bottom: 8px; transform: translateX(50%); height:
   body.touch #phone { width: min(40rem, 100vw - 150px); border-radius: 1.75rem; }
   .phone-status { padding: 9px 24px 0; }
   .phone-bar { margin: 4px auto 9px; }
-  #phone.at-home h2 { flex-direction: row; align-items: baseline; gap: 12px; margin-bottom: 8px; }
-  .phone-clock { font-size: 1.75rem; }
+  /* s velkým písmem přejde datum pod hodiny, ne pod signál a baterii vpravo */
+  #phone.at-home h2 { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-bottom: 8px; padding-inline-end: 5rem; }
+  .phone-clock { font-size: 1.75rem; white-space: nowrap; }
   /* první řada aplikací musí být vidět bez posunu, další pod okrajem napoví, že jde posouvat */
   #phone.at-home .phone-status { position: absolute; top: 0; right: 0; z-index: 1; }
   /* křížek i hodiny jsou v jednom řádku nahoře; signál a baterie zůstanou vlevo od křížku */
   body.touch #phone.at-home .phone-status { position: absolute; top: 10px; right: 58px; padding: 0; z-index: 1; }
+  /* úzký telefon vůči písmu: hlavička nesmí narůst, jinak se pod ni nevejde celá dlaždice aplikace;
+     datum má celou šířku pod hodinami a pro signál s baterií řádek nezbývá */
+  #phone { container: phone / inline-size; }
+  @container phone (max-width: 22rem) {
+    body.touch #phone.at-home .phone-status { display: none; }
+    body.touch #phone.at-home:not(.hidden) .phone-screen > h2 { flex-direction: column; align-items: flex-start; padding-inline-end: 52px; }
+    body.touch #phone.at-home .phone-clock { font-size: min(1.75rem, 17cqi); }
+  }
+  /* kde se vedle hodin vejde i datum, zůstane signál s baterií vpravo nahoře a datum se zalomí pod ním;
+     hranice: hodiny (4,4rem) + datum, křížek a okraje (256 px), pod ní by se datum rozpadlo do sloupce */
+  @container phone (min-width: calc(4.4rem + 256px)) and (max-width: 22rem) {
+    body.touch #phone.at-home:not(.hidden) .phone-screen > h2 { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+    body.touch #phone.at-home .phone-status { display: flex; }
+    body.touch #phone.at-home .phone-date { min-width: 0; padding-top: 1.25rem; }
+  }
   #phone.at-home .phone-screen { padding-top: 8px; }
   #phone.at-home .phone-news li + li { display: none; }
   #phone.at-home .phone-news { margin-top: 6px; }

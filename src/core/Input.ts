@@ -58,7 +58,7 @@ export class Input {
       if (panel || this.uiOpen) {
         // Pouze zkratky otevřeného UI, nikdy herní pohyb ani preventDefault.
         if (!e.repeat && (e.code === 'Escape' || (panel?.id === 'dialog' && /^Digit[1-9]$/.test(e.code))
-          || (panel?.id === 'phone' && code === 'KeyP') || (!panel && code === 'KeyM'))) this.pressedNow.add(code);
+          || (panel?.id === 'phone' && code === 'KeyP') || ((!panel || panel.id === 'bigmap') && code === 'KeyM'))) this.pressedNow.add(code);
         return;
       }
       // Hlášky v pěším HUDu mají skutečná tlačítka. Tab při jízdě dál ovládá zastávky.

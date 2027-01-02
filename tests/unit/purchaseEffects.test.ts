@@ -53,6 +53,13 @@ describe('směna peněz', () => {
 
 describe('výstavy', () => {
   const day = (m: number, d: number, wd: number) => ({ y: 2026, m, d, wd });
+  it('Veletržní palác má volnou první neděli v měsíci i v roce 2027, zvláštní dny jen v roce 2026', () => {
+    expect(galleryAdmission({ y: 2027, m: 1, d: 3, wd: 0 })?.price).toBe(0);
+    expect(galleryAdmission({ y: 2027, m: 2, d: 7, wd: 0 })?.price).toBe(0);
+    expect(galleryAdmission({ y: 2027, m: 1, d: 10, wd: 0 })?.price).toBe(250);
+    expect(galleryAdmission({ y: 2027, m: 11, d: 17, wd: 3 })?.price).toBe(250);
+  });
+
   it('dodrží normální hodiny, svátky a bezplatné dny', () => {
     expect(museumHours(day(12, 24, 4))).toBeNull();
     expect(museumHours(day(12, 25, 5))).toEqual({ open: 10, close: 18 });

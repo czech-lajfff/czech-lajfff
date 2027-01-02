@@ -70,7 +70,8 @@ describe('lomy mostovek', () => {
       ray.set(new Vector3(x, bridges.deckAt(x, z, undefined, 16237897)! + 1, z), new Vector3(0, -1, 0));
       const hit = ray.intersectObject(bridges.group, true)[0];
       const red = (hit?.object as Mesh | undefined)?.geometry.attributes.color?.getX(hit.face!.a) ?? 1;
-      if (red >= .1 && red < .5) slab++;
+      // bez zásahu je v mostě díra, ta se počítá také
+      if (!hit || (red >= .1 && red < .5)) slab++;
     }
     expect(slab).toBe(0);
   }, 120_000);

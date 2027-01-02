@@ -6,6 +6,7 @@ export function keyboardPanel(): HTMLElement | null {
     ?? document.querySelector<HTMLElement>('#crash:not(.hidden)')
     ?? visibleOverlays[visibleOverlays.length - 1]
     ?? document.querySelector<HTMLElement>('#dialog:not(.hidden)')
+    ?? document.querySelector<HTMLElement>('#bigmap:not(.hidden)')
     ?? document.querySelector<HTMLElement>('#fps-panel:not([hidden])')
     // Doznívající úvodní obrazovka (inert) už panelem není: klávesy patří simulaci.
     ?? document.querySelector<HTMLElement>('#phone:not(.hidden), #loading:not(.hidden):not([inert])');
@@ -31,7 +32,8 @@ export function installKeyboardNavigation(): void {
   document.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey || !(e.key === 'Tab' || e.key.startsWith('Arrow'))) return;
     const panel = keyboardPanel();
-    if (!panel) return;
+    // velká mapa si Tab a šipky obsluhuje sama (`onBigKey` v Maps.ts)
+    if (!panel || panel.id === 'bigmap') return;
     const items = panelControls(panel);
     if (!items.length) return;
     const current = document.activeElement as HTMLElement;
@@ -45,12 +47,30 @@ export function installKeyboardNavigation(): void {
   });
 }
 
+/**
+ * Velká mapa na ovladači: na plátně křížek posouvá a A vybírá cíl, LB/RB přibližují,
+ * Y přejde na další tlačítko (a dokola zpět na plátno). Vrátí, jestli tlačítko obsloužila.
+ */
+function padMap(panel: HTMLElement, button: number, items: HTMLElement[], i: number): boolean {
+  const el = items[i];
+  if (button === 4 || button === 5) panel.querySelector<HTMLElement>(`[data-map="${button === 5 ? 'in' : 'out'}"]`)?.click();
+  else if (button === 3) items[(i + 1) % items.length]?.focus();
+  else if (button !== 1 && button !== 9 && i < 0) focusFirst(panel);
+  else if (el?.id === 'bigmap-canvas' && (button === 0 || button >= 12)) {
+    const key = button === 0 ? 'Enter' : ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'][button - 12]!;
+    el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, code: key }));
+  } else return false;
+  return true;
+}
+
 /** Nahoru/dolů vždy mění fokus; vlevo/vpravo upravují hodnotu formuláře. */
 export function padNavigate(panel: HTMLElement, button: number): void {
   const items = panelControls(panel);
   const el = document.activeElement as HTMLElement;
   const i = items.indexOf(el);
   const step = button === 12 || button === 14 ? -1 : 1;
+  if (panel.id === 'bigmap') { if (padMap(panel, button, items, i)) return; }
+  else if (button >= 3 && button <= 5) return;
   if (button === 0) {
     if (i < 0) focusFirst(panel);
     else if (!(el instanceof HTMLSelectElement)) el.click();

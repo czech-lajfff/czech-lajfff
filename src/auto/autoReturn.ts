@@ -4,6 +4,7 @@
 import { pragueOffset, resumeUntil } from '../core/GameTime';
 import { readStay } from '../activities/lodgingLogic';
 import type { Employment } from '../activities/workPlan';
+import { readTowSave } from '../missions/towLogic';
 import { AREA, FLATS, nextAnniversary, type FlatSave } from '../activities/flatLogic';
 import { resumeEnergy } from '../player/energy';
 import { readAlcohol } from '../player/alcohol';
@@ -23,7 +24,10 @@ export type AutoWorld = Parameters<typeof autoFacts>[0];
 export interface AutoReturn { save: SaveData; summary?: AutoDiaryEntry }
 
 /** Rozdělaná činnost, zadržení i vězení mají vlastní polohu a pravidla; postava v ní počká na člověka. */
-export const autoBlocked = (s: SaveData) => !!(s.tunnel || s.balloon || s.walkingShift || s.municipal || s.fantaHall || s.jobs?.inspector || s.law?.active);
+export const autoBlocked = (s: SaveData) => !!(s.tunnel || s.balloon || s.walkingShift || s.municipal || s.fantaHall || s.law?.active ||
+  // jen rozdělané práce; statistiky, průkazy a poslední výsledky v `jobs` a `tow` zůstávají i po nich
+  s.jobs?.inspector || s.jobs?.courierRun || s.jobs?.taxiRide || s.jobs?.duty || s.jobs?.guide?.active || s.jobs?.maintenance?.shift ||
+  readTowSave(s.tow).job);
 
 function flatFacts(flat: FlatSave | undefined, moneyCents: number): { flat?: AutoFacts['flat']; reserveCents: number } {
   const place = FLATS.find((f) => f.id === flat?.id);

@@ -52,11 +52,12 @@ export class SceneView {
     this.world?.setParts(off);
     if (on === this.wanted) return;
     this.wanted = on;
+    const attempt = ++this.attempt;
     if (!on) {
       this.stop();
       return;
     }
-    this.pending = this.start(context());
+    this.pending = this.start(context(), attempt);
   }
 
   private stop(): void {
@@ -66,12 +67,15 @@ export class SceneView {
     this.world = this.pipeline = null;
   }
 
-  private async start(context: UltraWorldContext): Promise<void> {
+  /** pořadí přepnutí: pozdě dokončený nebo selhaný starý pokus nesmí zasáhnout do novějšího */
+  private attempt = 0;
+
+  private async start(context: UltraWorldContext, attempt: number): Promise<void> {
     try {
       const [{ UltraPipeline }, { UltraWorld }] = await Promise.all([
         loadLate(() => import('./UltraPipeline')), loadLate(() => import('./UltraWorld')),
       ]);
-      if (!this.wanted || this.pipeline) return;
+      if (attempt !== this.attempt || !this.wanted || this.pipeline) return;
       const pipeline = this.pipeline = new UltraPipeline(this.renderer, this.off);
       const world = this.world = new UltraWorld(this.renderer, context);
       world.setTitleLayers(this.titleDepth > 0);
@@ -82,6 +86,7 @@ export class SceneView {
       world.enable();
       this.live = true;
     } catch (error) {
+      if (attempt !== this.attempt) return;
       // Bez modulu se hraje dál s běžným obrazem; příští přepnutí na Ultra to zkusí znovu.
       this.wanted = false;
       this.stop();

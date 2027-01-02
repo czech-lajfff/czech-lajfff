@@ -5,7 +5,7 @@ import { keyboardPanel, padNavigate } from '../ui/a11y';
 // Indexy standardního rozložení podle Gamepad API (nikoli pořadí konkrétního výrobce).
 const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, select: 8,
   start: 9, leftStick: 10, up: 12, down: 13, left: 14, right: 15 } as const;
-const navigation = [B.a, B.b, B.start, B.up, B.down, B.left, B.right];
+const navigation = [B.a, B.b, B.y, B.lb, B.rb, B.start, B.up, B.down, B.left, B.right];
 const active = (mask: number, button: number) => (mask & (1 << button)) !== 0;
 
 export function stick(v = 0): number {

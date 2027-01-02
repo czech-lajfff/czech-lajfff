@@ -24,6 +24,7 @@ export class HeroBriefing {
   constructor() {
     this.dialog.id = 'hero-briefing';
     this.dialog.addEventListener('cancel', this.onCancel);
+    this.dialog.addEventListener('keydown', this.onKey);
     this.dialog.addEventListener('click', this.onBackdrop);
     onLanguageChange.push(this.onLanguage);
   }
@@ -42,6 +43,7 @@ export class HeroBriefing {
     const i = onLanguageChange.indexOf(this.onLanguage);
     if (i >= 0) onLanguageChange.splice(i, 1);
     this.dialog.removeEventListener('cancel', this.onCancel);
+    this.dialog.removeEventListener('keydown', this.onKey);
     this.dialog.removeEventListener('click', this.onBackdrop);
     this.dialog.remove();
   }
@@ -56,6 +58,14 @@ export class HeroBriefing {
 
   private onCancel = (event: Event): void => {
     event.preventDefault();
+    this.close();
+  };
+
+  /** Ovladač posílá jen keydown, ten `cancel` nevyvolá; preventDefault brání druhému zavření skutečným Esc. */
+  private onKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
     this.close();
   };
 

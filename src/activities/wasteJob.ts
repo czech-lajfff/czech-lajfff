@@ -328,6 +328,8 @@ export class WasteJob implements ServiceJob {
   private finish(completed = false) {
     const s = this.shift;
     if (!s) return;
+    // Po poslední nádobě ukazuje index pořád na poslední stanoviště, vrácená se počítá při každém konci směny.
+    if (s.last) s.index++;
     this.shift = null;
     this.ctx.audio.stopWasteHydraulics();
     this.gripBin();
@@ -427,7 +429,6 @@ export class WasteJob implements ServiceJob {
       if (over && parked) {
         if (this.vehicles.current === v) this.vehicles.tryExit();
         if (this.vehicles.current === v) return;
-        if (s.last) s.index++;
         this.finish(s.last);
         return;
       }

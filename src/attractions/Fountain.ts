@@ -129,6 +129,11 @@ export class Fountain {
     return { x: C.x + (BASIN.l / 2 + 3) * c, z: C.z + (BASIN.l / 2 + 3) * s };
   }
 
+  private atBooth(): boolean {
+    const { canTravel, player } = this.a.ctx, b = this.booth;
+    return canTravel && player.mode === 'foot' && Math.hypot(player.pos.x - b.x, player.pos.z - b.z) < 4;
+  }
+
   private buildJets(y: number): THREE.Points {
     const n = this.jets.length * PER_JET;
     const nozzle = new Float32Array(n * 3), dir = new Float32Array(n * 3), meta = new Float32Array(n * 3);
@@ -189,7 +194,14 @@ export class Fountain {
       return;
     }
     a.ctx.hud.dialog(t('fountain.rentTitle'), t('fountain.rentInfo', { price: formatKc(FOUNTAIN_RENT) }), [
-      { label: t('fountain.rentStart', { price: formatKc(FOUNTAIN_RENT) }), action: () => { if (a.ctx.economy.spend(FOUNTAIN_RENT, t('fountain.rentLog'))) { a.ctx.audio.coin(); this.startShow(); } else a.ctx.hud.notify(t('attr.noMoney'), 'bad'); } },
+      { label: t('fountain.rentStart', { price: formatKc(FOUNTAIN_RENT) }), action: () => {
+        // Dialog mohl zůstat otevřený přes konec večera, začátek jiné show nebo přesun.
+        if (this.show) { a.ctx.hud.notify(t('fountain.running'), 'info'); return; }
+        if (!fountainRentable(a.hour, a.night > 0.5) || !this.atBooth()) return;
+        if (!a.ctx.economy.spend(FOUNTAIN_RENT, t('fountain.rentLog'))) { a.ctx.hud.notify(t('attr.noMoney'), 'bad'); return; }
+        a.ctx.audio.coin();
+        this.startShow();
+      } },
     ]);
   }
 
@@ -218,9 +230,9 @@ export class Fountain {
     this.uniforms.uTime.value += dt;
     this.uniforms.uScale.value = window.innerHeight * 0.6;
     if (this.show) this.choreograph(dt);
-    if (a.ctx.player.mode === 'foot') {
-      const b = this.booth, d = Math.hypot(p.x - b.x, p.z - b.z);
-      if (d < 4) a.ctx.offerInteraction({ key: 'KeyE', label: this.show ? t('fountain.labelRunning') : t('fountain.labelRent', { price: formatKc(FOUNTAIN_RENT) }), dist: d, action: () => this.rent() });
+    if (this.atBooth()) {
+      const b = this.booth;
+      a.ctx.offerInteraction({ key: 'KeyE', label: this.show ? t('fountain.labelRunning') : t('fountain.labelRent', { price: formatKc(FOUNTAIN_RENT) }), dist: Math.hypot(p.x - b.x, p.z - b.z), action: () => this.rent() });
     }
     if (this.synth) {
       const d = Math.hypot(p.x - C.x, p.z - C.z);
