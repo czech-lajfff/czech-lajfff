@@ -58,7 +58,8 @@ import { buildJanackovoStairs } from './janackovoStairs';
 import { HLAVKUV, HLAVKUV_RAMP, HLAVKUV_WALK, hlavkuvDeck, hlavkuvNorthExit, type HlavkuvArm, type HlavkuvSurvey } from './hlavkuvProfile';
 import * as stvanicka from './stvanickaLavka';
 import { landingAt } from './streetLevels';
-import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, OKRUH_IDS, highDeck, highDeckClipped, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, OKRUH_PARAPET_JOINT, type HighDeck } from './highDecks';
+import { CREST_IDS, HIGH_DECK_STAIR_HW, LINE_PIERS, MERGED_LINK, ROAD_DECK_IDS, SHARED_MEDIAN, groundCover, offMain, applyCrest, applyJoint, applyLine, crestAxis, OKRUH_IDS, highDeck, highDeckClipped, highDeckFlatEnds, highDeckMouth, highDeckParapet, highDeckSlab, highDeckWiden, RAIL_DECK_IDS, railDeckTrim, lineParapet, okruhAxis, okruhFill, okruhFilled, okruhHeight, OKRUH_PARAPET_JOINT, type HighDeck } from './highDecks';
+import { RAIL_RAIL_OUT, longRailRuns, railDeckRuns } from './railDeckRail';
 import { prepareJiraskuv } from './jiraskuvBridge';
 import { JIRASKUV_STAIR_OPENING_START, jiraskuvStairs, stairOpening } from './jiraskuvStairs';
 import { DECK_JOINS, joinBreak, joinDeck } from './deckJoins';
@@ -998,6 +999,8 @@ export class Bridges {
       }
     }
     const station = new Map<number, DeckSeg[]>();
+    /** železniční desky, které dostanou zábradlí po položení všech úseků */
+    const guardedRail: DeckSeg[] = [];
     const edges: { seg: DeckSeg; stone: boolean }[] = [];
     const tramEdges = new Map<number, number[][]>();
     const lanes: { seg: DeckSeg; trojaEnd?: boolean; tram: boolean; surface?: THREE.BufferGeometry; end?: RoadEndProfile; profile?: (x: number, z: number) => number; overlap?: number }[] = [];
@@ -1748,10 +1751,8 @@ export class Bridges {
         this.walls.push({ ax: cap.ax, az: cap.az, bx: cap.bx, bz: cap.bz, base: h, top: h + 1.1 });
       }
       const jirRamp = it.id === 1112129284 || it.id === 172909891;
-      // Oba pásy Jižní spojky nad Záběhlickou končí na rostoucím náspu.
-      // Vodorovný přesah kolize by za čelem držel vůz pod povrchem ulice.
+      // Jižní spojka nad Záběhlickou: desky na zem nepřesahují a mají rovné podélné řezy.
       const zabehlicka = it.id === 12241788 || it.id === 12241790;
-      if (zabehlicka) { heights[0] = hs[0] + 0.02; heights[n - 1] = hs[n - 1] + 0.02; }
       const head = !it.rail && jiraskuv?.ids.has(it.id) ? jiraskuv : null;
       if (it.name) this.named.push({ name: it.name, pts: p,
         heights: head ? heights.map((h, i) => head.deckAt(p[2*i], p[2*i+1]) ?? h) : heights, hw });
@@ -1813,7 +1814,12 @@ export class Bridges {
         if (rokytka && i === 0 && seg.ha - terrain.heightAt(seg.ax, seg.az) < 0.05) seg.clipStartCap = true;
         if (rokytka && i === n - 2 && seg.hb - terrain.heightAt(seg.bx, seg.bz) < 0.05) seg.clipEndCap = true;
         if (bubnyStart && i === 0) seg.clipStartCap = true;
+        // Kulatý přesah dílu u konce osy by za koncem nájezdu držel výšku desky nad zemí, která už klesá.
         if (highDeckClipped(it.id)) { if (i === 0) seg.clipStartCap = true; if (i === n - 2) seg.clipEndCap = true; }
+        if (highDeckFlatEnds(it.id)) {
+          if (cum[i] < hw + 0.3) seg.clipStartCap = true;
+          if (L - cum[i + 1] < hw + 0.3) seg.clipEndCap = true;
+        }
         // Pod Krejcárkem: nájezd začíná na zemi vedle výše položené ulice; kde je zem nad deskou, platí zem.
         if (it.id === 25925537 && i === 1) seg.clipStartCap = true;
         if (it.id === 25925537 && i === 0) {
@@ -1854,6 +1860,7 @@ export class Bridges {
           }
         }
         if (overCycleway || bubny || negrelli || rokytka) seg.soffitAt = trojaSoffit(seg, slabDepth);
+        if (seg.rail && RAIL_DECK_IDS.includes(it.id)) guardedRail.push(seg);
         // Pásy na estakádě jen nesou vlaky; vidět je společná deska (noveSpojeniViaduct.ts).
         if (nove) { this.addSeg(seg); continue; }
         if (seg.rail && stationTracks.includes(it.id)) {
@@ -2404,7 +2411,7 @@ export class Bridges {
           const nx = (piece.bz - piece.az) / length, nz = (piece.ax - piece.bx) / length, half = hw - .1;
           const grounds = [-half, half].flatMap((o) => [terrain.heightAt(piece.ax + nx * o, piece.az + nz * o), terrain.heightAt(piece.bx + nx * o, piece.bz + nz * o)]);
           const base = Math.min(...grounds) - .3, top = Math.max(piece.ha, piece.hb) - .4;
-          if (top - base < .4) { runs.push([]); continue; }
+          if (top - base < .4 || piece.open) { runs.push([]); continue; }
           runs[runs.length - 1].push({ piece, base });
           // Bok i čelo zastaví až po líc desky; kde je na dosah kroku, dá se na nájezd vejít ze svahu.
           const wall = Math.min(piece.ha, piece.hb) - .25;
@@ -2711,7 +2718,7 @@ export class Bridges {
           const other = this.deckAt(x, z);
           return other !== null && other > base + 0.05 && other > (s.ha + s.hb) / 2 + 0.08;
         // Zvednuté mosty v ulici 5. května: pod nakresleným svodidlem je 6 m, musí zastavit (jen kde je nakreslené).
-        }, ROAD_DECK_IDS.includes(roadId!) ? (piece) => {
+        }, ROAD_DECK_IDS.includes(roadId!) || highDecks.has(roadId!) ? (piece) => {
           const { ux, uz } = deckFrame(piece.ax, piece.az, piece.bx, piece.bz);
           this.deckGuards.push({ ax: piece.ax + uz * off, az: piece.az - ux * off, bx: piece.bx + uz * off, bz: piece.bz - ux * off,
             base: piece.ha, endBase: piece.hb, top: piece.ha + 1, topB: piece.hb + 1, deckGuard: true, id: -1 });
@@ -2795,6 +2802,24 @@ export class Bridges {
         if (roadId === 36580954) this.deckGuards.push(...dropGuards(s, off, side, terrain));
       }
     }
+    const guards: { seg: DeckSeg; off: number; minRun: number }[] = [];
+    for (const seg of guardedRail) for (const side of [1, -1] as const) {
+      const off = side * (seg.hw + RAIL_RAIL_OUT), { drop, minRun } = railDeckTrim(items[seg.way!].id);
+      for (const [t0, t1] of railDeckRuns(seg, side, guardedRail, (x, z) => terrain.heightAt(x, z), drop))
+        guards.push({ seg: subSeg(seg, t0, t1), off, minRun });
+    }
+    const edge = ({ seg, off }: (typeof guards)[number]) => {
+      const { ux, uz } = deckFrame(seg.ax, seg.az, seg.bx, seg.bz);
+      return { ...seg, ax: seg.ax + uz * off, az: seg.az - ux * off, bx: seg.bx + uz * off, bz: seg.bz - ux * off };
+    };
+    const kept = new Set(longRailRuns(guards.map((g) => ({ ...edge(g), guard: g })), (l) => l.guard.minRun).map((l) => l.guard));
+    for (const g of guards) {
+      if (!kept.has(g)) continue;
+      addOpenBridgeRail(railGeo, g.seg, g.off, 1.8, true);
+      const s = edge(g);
+      this.deckGuards.push({ ax: s.ax, az: s.az, bx: s.bx, bz: s.bz,
+        base: s.ha, endBase: s.hb, top: s.ha + 1.05, topB: s.hb + 1.05, deckGuard: true, id: -1 });
+    }
     const joint = OKRUH_PARAPET_JOINT.map(([x, z, id]) => [x, z, this.deckAt(x, z, undefined, id)] as const);
     if (joint.every(([, , y]) => y !== null)) {
       const [[ax, az, ha], [bx, bz, hb]] = joint as readonly (readonly [number, number, number])[];
@@ -2869,6 +2894,26 @@ export class Bridges {
       const s = ROAD_DECK_IDS.includes(road) && !profile
         ? { ...seg, ha: seg.ha + cover(seg.ax, seg.az, seg.ha), hb: seg.hb + cover(seg.bx, seg.bz, seg.hb) } : seg;
       if (ROAD_DECK_IDS.includes(road)) deckAsphalt.push({ road, x: s.ax, z: s.az, y: s.ha, hw: s.hw }, { road, x: s.bx, z: s.bz, y: s.hb, hw: s.hw });
+      // Kde díl asfaltu láme úhlopříčka, musí se v témže místě (m podél dílu) zlomit i čára.
+      let creases = (_off: number, _width: number): number[] => [];
+      // U silničních mostů v úrovni svažité země by nižší polovinu desky zakryla vozovka ulice a vznikla zubatá hranice.
+      if (ROAD_DECK_IDS.includes(road) && !profile) {
+        const ux = (s.bx - s.ax) / length0, uz = (s.bz - s.az) / length0;
+        // Asfalt má výšku jen v rozích dílu; čáry ji musejí brát stejně mezi rohy, jinak je uprostřed zakryje.
+        // Rohy jsou tam, kde je má pás, tedy i s přesahem za konce dílu.
+        const e = overlap ?? .15, corner = (along: number, h: number, o: number) =>
+          Math.max(h, terrain.heightAt(s.ax + ux * along + uz * o, s.az + uz * along - ux * o) + ABOVE_STREET);
+        const al = corner(-e, s.ha, -s.hw), ar = corner(-e, s.ha, s.hw);
+        const bl = corner(length0 + e, s.hb, -s.hw), br = corner(length0 + e, s.hb, s.hw);
+        profile = (x, z) => {
+          const t = Math.max(0, Math.min(1, ((x - s.ax) * ux + (z - s.az) * uz + e) / (length0 + 2 * e)));
+          const o = (((x - s.ax) * uz - (z - s.az) * ux) / s.hw + 1) / 2;
+          // Stejné dva trojúhelníky, jaké kreslí strip(): úhlopříčka vede z ar do bl.
+          return t + o <= 1 ? al + (ar - al) * o + (bl - al) * t : br + (bl - br) * (1 - o) + (ar - br) * (1 - t);
+        };
+        creases = (off, width) => [off - width / 2, off + width / 2]
+          .map((edge) => (1 - (edge / s.hw + 1) / 2) * (length0 + 2 * e) - e);
+      }
       if (surface) asphaltGeo.push(surface);
       else if (s.id !== 1112129284 && s.id !== 172909891) asphaltGeo.push(topStrip(s, 0, s.hw * 2, BRIDGE_ASPHALT_LIFT, profile, overlap, end));
       if (s.hw < 3 || s.way === undefined) return;
@@ -2884,7 +2929,8 @@ export class Bridges {
         if (s.id === 40706225) {
           hlavkuvPaint.push({ seg: s, offset: off, width, from: a / length, to: b / length });
         } else for (const [from, to] of s.id === MERGED_LINK.id ? offMain(a, b, (d) => onMain(s, off, d / length)) : [[a, b]]) {
-          markings.push(topStrip(subSeg(s, from / length, to / length), off, width, 0.058, profile, 0));
+          const cuts = [from, ...creases(off, width).filter((d) => d > from && d < to).sort((p, q) => p - q), to];
+          for (let i = 1; i < cuts.length; i++) markings.push(topStrip(subSeg(s, cuts[i - 1] / length, cuts[i] / length), off, width, 0.058, profile, 0));
         }
       });
     };
@@ -2949,17 +2995,58 @@ export class Bridges {
       const from = end && deckAsphalt.find((p) => p.road === id && Math.hypot(p.x - end.bx, p.z - end.bz) < .05);
       if (!end || !from) continue;
       const length = Math.hypot(end.bx - end.ax, end.bz - end.az) || 1, ux = (end.bx - end.ax) / length, uz = (end.bz - end.az) / length;
-      // Kam zasahuje širší deska vedlejší vozovky, drží se náběh nad ní, jinak by z něj vyčníval kámen.
+      // Kam zasahuje širší deska vedlejší vozovky (i po zúžení), drží se náběh nad ní, jinak by z něj vyčníval kámen.
       const beside = [...highDecks].filter(([other]) => other !== id && ROAD_DECK_IDS.includes(other))
-        .map(([, deck]) => ({ deck, axis: new Polyline(deck.p) }));
+        .map(([other, deck]) => ({ deck, axis: new Polyline(deck.p), hw: deck.hw + highDeckWiden(other) }));
       const nose = (x: number, z: number) => {
         const t = Math.max(0, Math.min(1, ((x - end.bx) * ux + (z - end.bz) * uz) / 3));
-        const y = from.y + (terrain.heightAt(x, z) + .02 - from.y) * t;
-        return Math.max(y, ...beside.filter(({ deck, axis }) => axis.project(x, z).d <= deck.hw + .5).map(({ deck }) => deck.heightAt(x, z)));
+        // Náběh začíná na stejné výšce, na jaké v tomtéž místě příčky končí asfalt desky.
+        // Pás desky má výšku jen v rozích, napříč ji proto bereme stejně mezi oběma okraji.
+        const side = (o: number) => Math.max(from.y, terrain.heightAt(end.bx + uz * o, end.bz - ux * o) + ABOVE_STREET);
+        const left = side(-from.hw), top = left + (side(from.hw) - left) * (((x - end.bx) * uz - (z - end.bz) * ux) / from.hw + 1) / 2;
+        const y = top + (terrain.heightAt(x, z) + .02 - top) * t;
+        return Math.max(y, ...beside.filter(({ axis, hw }) => axis.project(x, z).d <= hw + .5).map(({ deck }) => deck.heightAt(x, z)));
       };
       // Po metru napříč i po délce, ať sleduje svah i hranu vedlejší desky.
       for (let k = 0; k < 3; k++) for (let off = -from.hw + .5; off < from.hw; off++) asphaltGeo.push(topStrip({ ax: end.bx + ux * k,
         az: end.bz + uz * k, bx: end.bx + ux * (k + 1), bz: end.bz + uz * (k + 1), ha: 0, hb: 0, hw: from.hw }, off, 1, BRIDGE_ASPHALT_LIFT, nose, 0));
+    }
+    // Jen kolize, proto až po kresbě: asfalt ani opěry se podle nich neřídí.
+    for (const [id, high] of highDecks) if (highDeckFlatEnds(id)) {
+      const { hw } = high;
+      // Konec silniční desky na příčném svahu: na vyšší straně platí terén (jako kreslený asfalt) a za koncem
+      // kolize přejde na ulici třímetrovým náběhem, jinak vůz na nižší straně spadne z hrany.
+      for (const [end, pieces] of high.approaches.entries()) {
+        const last = pieces.at(-1), k = end ? high.p.length - 2 : 0, j = end ? k - 2 : 2;
+        const x0 = last ? last.bx : high.p[k], z0 = last ? last.bz : high.p[k + 1];
+        const fx = last ? last.bx - last.ax : high.p[k] - high.p[j], fz = last ? last.bz - last.az : high.p[k + 1] - high.p[j + 1];
+        const length = Math.hypot(fx, fz) || 1, ux = fx / length, uz = fz / length;
+        const y0 = last ? last.hb : high.heightAt(x0, z0), half = hw + highDeckWiden(id) + 2.3;
+        const xs = [x0 + uz * half, x0 - uz * half], zs = [z0 - ux * half, z0 + ux * half];
+        const ends = (v: number[], d: number) => [...v.map((p) => p - d * 40), ...v.map((p) => p + d * 3)];
+        this.addSeg({ ax: Math.min(...ends(xs, ux)), az: Math.min(...ends(zs, uz)),
+          bx: Math.max(...ends(xs, ux)), bz: Math.max(...ends(zs, uz)), hw: 0, ha: 0, hb: 0,
+          floorAt: (x, z) => {
+            const along = (x - x0) * ux + (z - z0) * uz, across = (x - x0) * uz - (z - z0) * ux;
+            if (along <= -40 || along >= 3 || Math.abs(across) > half) return null;
+            const ground = terrain.heightAt(x, z);
+            // Navazuje se jen na povrch u země: nad 50 cm se zdvih ztrácí a od 70 cm není žádný.
+            // Do stran i na zadním konci plynule mizí, ať kolize sama nevytvoří hranu.
+            const near = (gap: number) => Math.max(0, Math.min(1, (.7 - gap) / .2));
+            const side = Math.min(1, half - Math.abs(across));
+            if (along > 0) {
+              // Rozhoduje výška v čele desky na stejné příčce, ne jen zem o kus dál.
+              const edge = y0 - terrain.heightAt(x - ux * along, z - uz * along);
+              const lift = (y0 - ground) * (1 - along / 3) * near(Math.max(edge, y0 - ground)) * side;
+              return lift > 0 ? ground + lift : null;
+            }
+            // Kde terén vyčnívá nad desku, platí terén.
+            const gap = high.heightAt(x, z) - ground;
+            if (gap <= 0) return ground;
+            const lift = gap * near(gap) * side * Math.min(1, (along + 40) / 3);
+            return lift > 0 ? ground + lift : null;
+          } });
+      }
     }
     const hlavkuvSections = hlavkuvAsphalt.map(hlavkuvAsphaltSection);
     if (hlavkuvSlabs.length && hlavkuvSections.length) {
@@ -5480,6 +5567,8 @@ function box(w: number, h: number, d: number): THREE.BufferGeometry {
 
 const VLTAVSKA_END_STEPS = 6, VLTAVSKA_END_COLUMNS = 8;
 const BRIDGE_ASPHALT_LIFT = 0.04;
+/** Nad terénem tak, aby asfalt nájezdu ležel nad vozovkou ulice pod ním. */
+const ABOVE_STREET = 0.07;
 
 /** Poslední pole 40706224 dosedá po celé šířce na vozovku 628818164.
  * Stejné trojúhelníky nesou kola a tvoří asfalt, za čelem není kolizní přesah. */

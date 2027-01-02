@@ -114,10 +114,23 @@ describe('stání: data a modely', () => {
       }
     } finally { vi.restoreAllMocks(); }
   });
-  it('model na dálku: 24 trojúhelníků, rozměry karoserie, lak jen na spodku', () => {
+  it('model na dálku: 40 trojúhelníků, rozměry karoserie, lak jen na spodku, tmavá kola na zemi', () => {
     for (const b of CAR_BODIES) {
       const far = parkedCarMesh(b, 2), near = parkedCarMesh(b, 1), s = BODY_SPECS[b];
-      expect(far.verts / 3, b).toBe(24);
+      expect(far.verts / 3, b).toBe(40);
+      let maxX = 0;
+      for (let v = 0; v < far.verts; v++) {
+        const [x, y, z] = [far.pos[v * 3], far.pos[v * 3 + 1], far.pos[v * 3 + 2]];
+        maxX = Math.max(maxX, Math.abs(x));
+        if (y > s.shape.sill - 1e-4) continue;
+        // pod prahem je jen tmavé kolo u nápravy
+        expect(far.paint[v], `${b} vrchol ${v}`).toBe(0);
+        expect(Math.abs(Math.abs(z) - s.axleZ), `${b} vrchol ${v}`).toBeLessThanOrEqual(s.wheelRadius * 1.1 + 1e-4);
+        // plošky kol míří ven od středu svého bloku
+        const out = far.nrm[v * 3] * x + far.nrm[v * 3 + 2] * (z - Math.sign(z) * s.axleZ);
+        expect(out, `${b} vrchol ${v}`).toBeGreaterThan(0);
+      }
+      expect(maxX, b).toBeCloseTo(s.width / 2, 3);
       expect(near.verts / 3, b).toBeLessThanOrEqual(150);
       let maxZ = 0, maxY = 0, minY = Infinity;
       for (let i = 0; i < far.pos.length; i += 3) {

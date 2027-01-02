@@ -1000,6 +1000,8 @@ export function advancePhase(phase: number, distance: number, height: number, st
   return p > 1e4 ? p % (Math.PI * 2) : p;
 }
 
+/** kdo byl před výběrem v LOD0 (pracovní pole `selectLod`, ať se nealokuje každý snímek) */
+let held = new Uint8Array(0);
 /**
  * LOD podle 3D vzdálenosti s hysterezí: přechod na hrubší úroveň až za prahem + `hyst`, zpět až pod prahem − `hyst`.
  * Nejvýš `maxLod0` nejbližších postav v LOD0, ostatní z LOD0 spadnou do LOD1. `lod` = předchozí úrovně (255 = nová
@@ -1008,9 +1010,11 @@ export function advancePhase(phase: number, distance: number, height: number, st
 export function selectLod(dist: ArrayLike<number>, n: number, lod: Uint8Array, thresholds: readonly number[], hyst: number, maxLod0: number): number {
   const top = thresholds.length;
   let n0 = 0;
+  if (held.length < n) held = new Uint8Array(lod.length);
   for (let i = 0; i < n; i++) {
     const d = dist[i];
     let l = lod[i];
+    held[i] = l === 0 ? 1 : 0;
     if (l === 255) { l = 0; while (l < top && d >= thresholds[l]) l++; }
     else {
       while (l < top && d > thresholds[l] + hyst) l++;
@@ -1022,7 +1026,9 @@ export function selectLod(dist: ArrayLike<number>, n: number, lod: Uint8Array, t
   if (n0 > maxLod0) {
     const near: number[] = [];
     for (let i = 0; i < n; i++) if (lod[i] === 0) near.push(i);
-    near.sort((a, b) => dist[a] - dist[b]);
+    // kdo už je podrobný, počítá se o `hyst` blíž: dvě postavy na hraně stropu se jinak po snímcích střídají
+    const rank = (i: number) => dist[i] - held[i] * hyst;
+    near.sort((a, b) => rank(a) - rank(b));
     for (let k = maxLod0; k < near.length; k++) lod[near[k]] = 1;
     n0 = maxLod0;
   }

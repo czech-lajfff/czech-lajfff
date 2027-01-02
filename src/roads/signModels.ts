@@ -47,6 +47,8 @@ const tri = (a: number, down = false): [number, number][] => {
   return down ? [p[1], p[0], p[2]] : p;
 };
 const ngon = (n: number, r: number, rot = 0): [number, number][] => Array.from({ length: n }, (_, i) => [Math.cos(rot + i / n * Math.PI * 2) * r, Math.sin(rot + i / n * Math.PI * 2) * r]);
+/** počet stran kruhové tabule B2 (z dálky / zblízka), líc i rub stejně */
+const DISC = { far: 10, near: 16, back: 12 } as const;
 
 /** Obrysy písmen STOP v mřížce 3 × 5. Mezery uvnitř O a P nechávají prosvítat červenou tabuli. */
 export const STOP_LETTERS: [number, number][][][] = [
@@ -62,36 +64,44 @@ export const STOP_LETTERS: [number, number][][][] = [
   ],
 ];
 
-/** sloupek do výšky top (s krytkou) */
+/** sloupek do výšky top (s krytkou); čela, která nejsou vidět, se nekreslí, ušetřené trojúhelníky platí bílé okraje tabulí */
 function pole(top: number, far: boolean): THREE.BufferGeometry[] {
-  return far ? [cyl(0.03, 0.03, top, 4, 0, top / 2, 0, POLE)] : [cyl(0.03, 0.03, top, 6, 0, top / 2, 0, POLE), cyl(0.033, 0.033, 0.03, 6, 0, top + 0.015, 0, '#5d6266', false)];
+  if (far) return [cyl(0.03, 0.03, top, 3, 0, top / 2, 0, POLE)];
+  const lid = new THREE.ShapeGeometry(new THREE.Shape(ngon(6, 0.033, Math.PI / 6).map(([x, y]) => new THREE.Vector2(x, y))));
+  lid.rotateX(-Math.PI / 2); lid.translate(0, top + 0.03, 0);
+  return [cyl(0.03, 0.03, top, 6, 0, top / 2, 0, POLE), cyl(0.033, 0.033, 0.03, 6, 0, top + 0.015, 0, '#5d6266'), colored(lid, '#5d6266')];
 }
 
 /** symbol značky na líci (vrstvy od podkladu); far = jen podklad a hlavní tvar */
 function face(kind: SignKind, facing: 1 | -1, far: boolean): THREE.BufferGeometry[] {
-  const Y = PLATE_Y, z0 = FRONT, z1 = FRONT + LAYER, z2 = FRONT + 2 * LAYER;
+  const Y = PLATE_Y, z0 = FRONT, z1 = FRONT + LAYER, z2 = FRONT + 2 * LAYER, z3 = FRONT + 3 * LAYER;
   const out: THREE.BufferGeometry[] = [];
+  // Bílý okraj terče (jako u skutečných značek, jen o kousek širší, ať je z ulice vidět) leží v z0, barva nad ním.
+  // U STOP a IP6 ho hrubý model nemá: z dálky je tenčí než pixel a nemá se čím zaplatit.
   switch (kind) {
-    case 'crossing': // IP6: modrý čtverec ve fluorescenčním žlutozeleném rámu (v Praze u přechodů běžný), bílý trojúhelník, chodec a zebra
+    case 'crossing': // IP6: modrý čtverec s bílým okrajem ve fluorescenčním žlutozeleném rámu (v Praze u přechodů běžný), bílý trojúhelník, chodec a zebra
       out.push(poly(rect(0.74, 0.74), 0, Y, z0 - LAYER, FLUO, facing));
-      out.push(poly(rect(0.6, 0.6), 0, Y, z0, BLUE, facing));
-      out.push(poly(tri(0.5), 0, Y - 0.02, z1, WHITE, facing));
+      if (!far) out.push(poly(rect(0.6, 0.6), 0, Y, z0, WHITE, facing));
+      out.push(poly(rect(far ? 0.6 : 0.56, far ? 0.6 : 0.56), 0, Y, z1, BLUE, facing));
+      out.push(poly(tri(0.5), 0, Y - 0.02, z2, WHITE, facing));
       if (!far) {
-        out.push(poly(rect(0.045, 0.15), 0.01, Y, z2, BLACK, facing));
-        out.push(circle(0.03, 6, Y + 0.1, z2, BLACK, facing));
-        for (const x of [-0.12, -0.04, 0.04, 0.12]) out.push(poly(rect(0.05, 0.025), x, Y - 0.1, z2, BLACK, facing));
+        out.push(poly(rect(0.045, 0.15), 0.01, Y, z3, BLACK, facing));
+        out.push(circle(0.03, 6, Y + 0.1, z3, BLACK, facing));
+        for (const x of [-0.12, -0.04, 0.04, 0.12]) out.push(poly(rect(0.05, 0.025), x, Y - 0.1, z3, BLACK, facing));
       }
       break;
-    case 'giveWay': // P4: trojúhelník špičkou dolů, červený okraj
-      out.push(poly(tri(0.7, true), 0, Y, z0, RED, facing));
-      out.push(poly(tri(0.46, true), 0, Y + 0.01, z1, WHITE, facing));
+    case 'giveWay': // P4: trojúhelník špičkou dolů, bílý okraj, červený pruh
+      out.push(poly(tri(0.7, true), 0, Y, z0, WHITE, facing));
+      out.push(poly(tri(0.63, true), 0, Y, z1, RED, facing));
+      out.push(poly(tri(0.43, true), 0, Y + 0.005, z2, WHITE, facing));
       break;
-    case 'stop': // P6: červený osmiúhelník s bílým nápisem
-      out.push(poly(ngon(8, 0.32, Math.PI / 8), 0, Y, z0, RED, facing));
+    case 'stop': // P6: červený osmiúhelník s bílým okrajem a nápisem
+      if (!far) out.push(poly(ngon(8, 0.32, Math.PI / 8), 0, Y, z0, WHITE, facing));
+      out.push(poly(ngon(8, far ? 0.32 : 0.29, Math.PI / 8), 0, Y, z1, RED, facing));
       if (!far) for (const [i, letter] of STOP_LETTERS.entries()) {
         for (const outline of letter) {
           out.push(poly(outline.map(([x, y]) => [(x - 1.5 + (i - 1.5) * 3.8) * 0.03, (y - 2.5) * 0.03]),
-            0, Y, z1, WHITE, facing));
+            0, Y, z2, WHITE, facing));
         }
       }
       break;
@@ -99,14 +109,16 @@ function face(kind: SignKind, facing: 1 | -1, far: boolean): THREE.BufferGeometr
       out.push(poly(ngon(4, 0.34), 0, Y, z0, WHITE, facing));
       out.push(poly(ngon(4, 0.22), 0, Y, z1, YELLOW, facing));
       break;
-    case 'oneWay': // IP4b: modrý obdélník, bílá šipka vzhůru
-      out.push(poly(rect(0.5, 0.62), 0, Y, z0, BLUE, facing));
-      out.push(poly(rect(0.1, 0.3), 0, Y - 0.1, z1, WHITE, facing));
-      out.push(poly([[-0.15, 0], [0.15, 0], [0, 0.2]], 0, Y + 0.04, z1, WHITE, facing));
+    case 'oneWay': // IP4b: modrý obdélník s bílým okrajem, bílá šipka vzhůru
+      out.push(poly(rect(0.5, 0.62), 0, Y, z0, WHITE, facing));
+      out.push(poly(rect(0.45, 0.57), 0, Y, z1, BLUE, facing));
+      out.push(poly(rect(0.1, 0.3), 0, Y - 0.1, z2, WHITE, facing));
+      out.push(poly([[-0.15, 0], [0.15, 0], [0, 0.2]], 0, Y + 0.04, z2, WHITE, facing));
       break;
-    case 'noEntry': // B2: červený kruh, bílý vodorovný pruh
-      out.push(circle(0.3, far ? 10 : 18, Y, z0, RED, facing));
-      out.push(poly(rect(0.42, 0.1), 0, Y, z1, WHITE, facing));
+    case 'noEntry': // B2: červený kruh s bílým okrajem a vodorovným pruhem
+      out.push(poly(ngon(far ? DISC.far : DISC.near, 0.3), 0, Y, z0, WHITE, facing));
+      out.push(poly(ngon(far ? DISC.far : DISC.near, 0.272), 0, Y, z1, RED, facing));
+      out.push(poly(rect(0.42, 0.1), 0, Y, z2, WHITE, facing));
       break;
     case 'pedSignal': break;
   }
@@ -114,14 +126,14 @@ function face(kind: SignKind, facing: 1 | -1, far: boolean): THREE.BufferGeometr
 }
 
 /** rub tabule (šedý plech) stejného obrysu těsně za lícem, hledí do −z (sloupek je za ním) */
-function back(kind: SignKind): THREE.BufferGeometry[] {
+function back(kind: SignKind, far: boolean): THREE.BufferGeometry[] {
   const Y = PLATE_Y, z = -(FRONT - 0.005);
   switch (kind) {
     case 'giveWay': return [poly(tri(0.7, true), 0, Y, z, BACK, -1)];
     case 'stop': return [poly(ngon(8, 0.32, Math.PI / 8), 0, Y, z, BACK, -1)];
     case 'mainRoad': return [poly(ngon(4, 0.34), 0, Y, z, BACK, -1)];
     case 'oneWay': return [poly(rect(0.5, 0.62), 0, Y, z, BACK, -1)];
-    case 'noEntry': return [circle(0.3, 12, Y, z, BACK, -1)];
+    case 'noEntry': return [poly(ngon(far ? DISC.far : DISC.back, 0.3), 0, Y, z, BACK, -1)];
     default: return [];
   }
 }
@@ -144,7 +156,7 @@ function geometryOf(kind: SignKind, far: boolean): THREE.BufferGeometry {
     parts.push(...pole(top, far));
     parts.push(...face(kind, 1, far));
     if (kind === 'crossing') parts.push(...face(kind, -1, far));
-    else parts.push(...back(kind));
+    else parts.push(...back(kind, far));
   }
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
   return g;

@@ -173,6 +173,37 @@ describe('zblízka celý mobiliář', () => {
     expect(fullModelRadius('bollard')).toBe(FURN_NEAR_M);
   });
 
+  it('přístřešek, kontejnery a reklamní sloup drží plný model do 35 m od středu přestavby', () => {
+    for (const k of ['shelter', 'recycling', 'advertising_column'] as const) expect(fullModelRadius(k)).toBe(35);
+  });
+
+  it('hrubá zahrádka: z žádného směru nezmizí nohy stolku ani židlí', () => {
+    const p = furnitureGeometry('cafe_table', 1).getAttribute('position'), n = furnitureGeometry('cafe_table', 1).getAttribute('normal');
+    // podpěry po skupinách (stolek, levá a pravá židle): svislé plochy končící pod sedákem nebo deskou
+    const groups = new Map<number, number[][]>();
+    for (let i = 0; i < p.count; i += 3) {
+      const ys = [0, 1, 2].map((k) => p.getY(i + k));
+      if (Math.min(...ys) > 0.01 || Math.abs(n.getY(i)) > 0.5) continue;
+      const side = Math.round((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3 / 0.62);
+      groups.set(side, [...groups.get(side) ?? [], [n.getX(i), n.getZ(i)]]);
+    }
+    expect([...groups.keys()].sort()).toEqual([-1, 0, 1]);
+    for (const [side, normals] of groups) for (let a = 0; a < 360; a += 5) {
+      const dx = Math.sin((a * Math.PI) / 180), dz = Math.cos((a * Math.PI) / 180);
+      // aspoň jedna plocha je k pozorovateli natočená pod méně než 46°
+      expect(Math.max(...normals.map(([x, z]) => x * dx + z * dz)), `skupina ${side}, ${a}°`).toBeGreaterThan(0.69);
+    }
+  });
+
+  it('hrubý přístřešek má pod střechou jen čtyři rohové sloupky a panel, žádné stěny', () => {
+    const p = furnitureGeometry('shelter', 1).getAttribute('position');
+    // trojúhelníky, které nejsou střecha (nad 2,39 m), leží u bočních stran: uprostřed je vidět skrz
+    for (let i = 0; i < p.count; i += 3) {
+      const ys = [p.getY(i), p.getY(i + 1), p.getY(i + 2)], xs = [p.getX(i), p.getX(i + 1), p.getX(i + 2)];
+      if (Math.min(...ys) < 2.39) expect(Math.min(...xs.map(Math.abs))).toBeGreaterThan(1.8);
+    }
+  });
+
   it('opěradlo hrubé lavičky navazuje na sedák', () => {
     const p = furnitureGeometry('bench', 1).getAttribute('position');
     let low = Infinity;

@@ -60,7 +60,23 @@ function stopPlate(geos: THREE.BufferGeometry[], color: string): void {
     painted(body.toNonIndexed(), color, 0.029);
     body.dispose();
     painted(glass, TRANSIT_PAPER, 0.030);
+    // svislý pruh u levého kraje desky (rovný roh), jako u podrobného označníku v Ultra
+    const stripe = new THREE.PlaneGeometry(0.08, 0.54).translate(-0.26, 0.03, 0);
+    painted(stripe.toNonIndexed(), color, 0.029);
+    stripe.dispose();
   }
+}
+
+/** sloupek bez čel: spodní leží na zemi a horní je nad okem za deskou; ušetřené trojúhelníky platí pruhy na desce */
+function pole(geos: THREE.BufferGeometry[]): void {
+  const box = new THREE.BoxGeometry(0.08, 2.25, 0.08).translate(0, 1.125, 0);
+  // BoxGeometry: stěny v pořadí +x, −x, +y, −y, +z, −z po šesti indexech
+  box.setIndex(Array.from(box.getIndex()!.array).filter((_, i) => i < 12 || i >= 24));
+  const sides = box.toNonIndexed(), colors = new Float32Array(sides.getAttribute('position').count * 3), c = new THREE.Color('#555');
+  for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
+  sides.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geos.push(sides);
+  box.dispose();
 }
 
 /** model označníku v lokálních souřadnicích (pohled na +z = směr jízdy); vitrína vpravo od směru jízdy */
@@ -68,7 +84,7 @@ export function stopPoleMesh(mode: string): MergeMesh {
   const geos: THREE.BufferGeometry[] = [];
   const { color } = routeColors(mode);
   // Sloupek končí za spodní částí desky, takže z obou stran zůstane celý piktogram vidět.
-  coloredBox(geos, 0.08, 2.25, 0.08, 0, 1.125, 0, '#555');
+  pole(geos);
   stopPlate(geos, color);
   if (mode !== 'ferry') {
     const [rx, rz] = rightOf(0);

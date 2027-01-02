@@ -1,6 +1,7 @@
 import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FurnitureShade, FURN_SHADE_REACH } from '../../src/city/furnitureShade';
+import { routeColors } from '../../src/transit/routePalette';
 import { stopPoleMesh } from '../../src/transit/stopProps';
 import type { ContactShade } from '../../src/vehicles/contactShade';
 
@@ -48,6 +49,7 @@ describe('označník zastávky', () => {
     const { pos, nrm, col, verts } = stopPoleMesh('tram');
     const paper = new Color('#fff9ef').toArray();
     const steel = new Color('#555').toArray();
+    const line = new Color(routeColors('tram').color).toArray();
     const faces = { front: [] as number[], back: [] as number[] };
     const pole: number[] = [];
     for (let i = 0; i < pos.length; i += 3) {
@@ -60,7 +62,11 @@ describe('označník zastávky', () => {
 
     for (const face of Object.values(faces)) {
       expect(face.length).toBeGreaterThan(0);
-      for (const i of face) paper.forEach((value, j) => expect(col[i + j]).toBeCloseTo(value, 6));
+      // mimo svislý pruh v barvě druhu dopravy je deska u krajů bílá
+      const board = face.filter((i) => !line.every((value, j) => Math.abs(col[i + j] - value) < 1e-6));
+      expect(board.length).toBeGreaterThan(0);
+      expect(board.length).toBeLessThan(face.length);
+      for (const i of board) paper.forEach((value, j) => expect(col[i + j]).toBeCloseTo(value, 6));
     }
     expect(pole.length).toBeGreaterThan(0);
     for (const i of pole) steel.forEach((value, j) => expect(col[i + j]).toBeCloseTo(value, 6));

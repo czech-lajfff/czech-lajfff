@@ -62,11 +62,11 @@ export const slotKey = (x: number, z: number): string => `${Math.round(x * 10)},
 
 interface CarMesh { pos: Float32Array; nrm: Float32Array; col: Float32Array; paint: Float32Array; verts: number }
 
-/** hrubý model na dálku: spodek karoserie v laku a tmavší kabina (24 trojúhelníků bez kol) */
+/** hrubý model na dálku: karoserie v laku nad prahem, tmavší kabina a pod prahem tmavé bloky v místech kol (40 trojúhelníků) */
 function boxCar(body: CarBody): THREE.BufferGeometry {
   const s = BODY_SPECS[body], L = s.length, W = s.width, H = s.height;
-  // Spodní kvádr sahá až k vozovce; předchozí posun H * .18 nechával celý LOD2 model viset bez kol ve vzduchu.
-  const low = new THREE.BoxGeometry(W, H * 0.63, L * 0.98); low.translate(0, H * 0.315, 0);
+  const sill = s.shape.sill;
+  const low = new THREE.BoxGeometry(W, H * 0.63 - sill, L * 0.98); low.translate(0, (H * 0.63 + sill) / 2, 0);
   const cab = new THREE.BoxGeometry(W * 0.86, H * 0.36, L * 0.52); cab.translate(0, H * 0.63 + H * 0.18, -L * 0.04);
   const out: THREE.BufferGeometry[] = [];
   for (const [g, paint] of [[low, 1], [cab, 0]] as const) {
@@ -80,6 +80,19 @@ function boxCar(body: CarBody): THREE.BufferGeometry {
   for (const g of out) {
     pos.push(...(g.attributes.position.array as Float32Array)); nrm.push(...(g.attributes.normal.array as Float32Array));
     col.push(...(g.attributes.color.array as Float32Array)); pnt.push(...(g.attributes.aPaint.array as Float32Array));
+  }
+  // Kola: pod prahem jen boky a čela, spodní hrana zúžená, aby se z boku četla kulatě. Bez nich by auto viselo ve vzduchu.
+  const x = W * 0.49, top = s.wheelRadius * 1.1, bottom = s.wheelRadius * 0.6;
+  const normal = new THREE.Vector3(), edge = new THREE.Vector3();
+  const quad = (...p: P[]): void => {
+    normal.set(...p[1]).sub(edge.set(...p[0])).cross(new THREE.Vector3(...p[2]).sub(edge)).normalize();
+    for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nrm.push(normal.x, normal.y, normal.z); col.push(0.025, 0.025, 0.025); pnt.push(0); }
+  };
+  for (const z of [-s.axleZ, s.axleZ]) {
+    quad([x, 0, z + bottom], [x, 0, z - bottom], [x, sill, z - top], [x, sill, z + top]);
+    quad([-x, 0, z - bottom], [-x, 0, z + bottom], [-x, sill, z + top], [-x, sill, z - top]);
+    quad([-x, 0, z + bottom], [x, 0, z + bottom], [x, sill, z + top], [-x, sill, z + top]);
+    quad([x, 0, z - bottom], [-x, 0, z - bottom], [-x, sill, z - top], [x, sill, z - top]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

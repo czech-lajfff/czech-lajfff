@@ -35,6 +35,7 @@ import { RIDE_DEPTH, RideTunnel } from './rideTunnel';
 import { STOP_SIDE, consistPose, offsetPolyline, rightOf } from './trackGeom';
 import { trainTrack } from './railPaths';
 import { bareBridgeTracks, type RailChord } from './bridgeTracks';
+import { onSlopeTrack, slopeTrackHeight } from './trackOnSlope';
 import { VytonBridge, vytonZone, type Zone } from './vytonTrains';
 import { negrelliDeck } from '../world/negrelliViaduct';
 import { CANOPY_LAMP, inRailYard, platformFloor, RAIL_YARDS } from '../roads/railYards';
@@ -620,15 +621,15 @@ export class Transit {
       // Na oblouku Výstaviště – Bubny přechází kolej z náspu na desku.
       // Šestimetrová tětiva by u zlomu vedla až 12 cm od podvozku.
       // Zjemni jen souvislý pás po vyřazení duplicit a tunelů.
-      if (ballast && x > 680 && x < 1250 && z > -1960 && z < -1770 && axis.at(-1)) {
+      if (ballast && (x > 680 && x < 1250 && z > -1960 && z < -1770 || onSlopeTrack(x, z)) && axis.at(-1)) {
         for (let at = s - step + 0.5; at < s; at += 0.5) {
           const [px, pz, angle] = track.sample(at);
-          axis.push({ x: px, z: pz, nx: Math.cos(angle), nz: -Math.sin(angle), y: this.floorAt(px, pz, y + 3) });
+          axis.push({ x: px, z: pz, nx: Math.cos(angle), nz: -Math.sin(angle), y: this.trainHeight(px, pz, angle, this.floorAt(px, pz, y + 3)) });
         }
       }
       const viaduct = ballast ? this.viaduct?.level(x, z, 1.5) ?? null : null;
       if (viaduct !== null && Math.abs(y - viaduct) < 1) painted.add(axis.length);
-      axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y });
+      axis.push({ x, z, nx: Math.cos(h), nz: -Math.sin(h), y: ballast ? this.trainHeight(x, z, h, y) : y });
     }
     // krajní body úseku zůstanou, ať mezi pásem a povrchem dlaždice nevznikne mezera
     for (const i of [...painted].filter((k) => (k === 0 || painted.has(k - 1)) && (k === axis.length - 1 || painted.has(k + 1)))) axis[i] = null;
@@ -1775,7 +1776,7 @@ export class Transit {
       const upper = street ? this.ctx.collision.groundAt(x,z,50).y : car.kind === 'tram' ? this.ctx.collision.bridges.stefanikDeckAt(x, z) : null;
       const gy = upper ?? bore?.y ?? (deep ? this.ctx.terrain.heightAt(x, z) - RIDE_DEPTH : undefined) ?? this.floorAt(x, z, (k === 0 ? car.y : mesh.position.y) + 3, car.kind === 'tram' && this.underLowDeck(track, sMid));
       if (k === 0) car.y = gy;
-      mesh.position.set(x, gy, z);
+      mesh.position.set(x, car.kind === 'train' ? this.trainHeight(x, z, h, gy) : gy, z);
       if (k === 0 && deep && !bore) this.rideTunnel.show(x, gy, z, heading, sMid);
       if (car.lateral) {
         mesh.position.x -= car.lateral * Math.cos(heading);
@@ -1848,6 +1849,11 @@ export class Transit {
     if (inUjezdCut(x, z, 0.4)) return true;
     const off = track.project(x, z).d;
     return off < 14 && crownInTrack(x, z, height, off, [...this.funicularPoses].filter(([name]) => HALLS[name]).map(([name, pose]) => ({ name, pose })));
+  }
+
+  /** Výška vlakové trati nad podlahou `floor`; pás i vůz ji musí brát odtud, jinak kola a kolejnice nesedí. */
+  trainHeight(x: number, z: number, h: number, floor: number): number {
+    return slopeTrackHeight(x, z, h, floor, (a, b) => this.drawnTerrain(a, b));
   }
 
   /** nakreslený terén bez trati a zářezů */
