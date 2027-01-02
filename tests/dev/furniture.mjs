@@ -119,7 +119,8 @@ for (const [id, name, lat, lon, min] of GARDENS) {
     const near = f.near(x, z, 250), summer = f.stats.gardens;
     // nejbližší stolek: překážka v létě (kolize je obrys půdorysu, hloubka stolku se židlemi 0,72 m), v zimě se kolize
     // zahrádek odebere (bod může mít i jinou překážku, proto počet klíčů `garden:`)
-    const gardenKeys = () => [...g.collision.tileSegs.keys()].filter((k) => k.startsWith('garden:')).length;
+    // `garden:river-beach` jsou celoroční překážky Žlutých lázní (kreslí se i v zimě), ne zahrádka
+    const gardenKeys = () => [...g.collision.tileSegs.keys()].filter((k) => k.startsWith('garden:') && k !== 'garden:river-beach').length;
     let best = null;
     for (const t of g.world.tilesNear(x, z, 300)) {
       const a = t.data.furn;

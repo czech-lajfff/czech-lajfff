@@ -189,6 +189,21 @@ export function clearFurniture(t: Pick<TileData, 'furn' | 'roads'> & { buildings
   return out ? Float32Array.from(out) : f;
 }
 
+/**
+ * Přístřešek, jehož půdorys zasahuje do vody, se nekreslí a nemá kolizi; označník zastávky stojí nezávisle. Jinam se
+ * nestěhuje: jediný takový (Výzkumný ústav vodohospodářský) by skončil na druhé straně silnice, než zastavuje autobus.
+ * Bez zásahu vrací pole.
+ */
+export function dropWetShelters(f: Float32Array | undefined, water: Ground['water']): Float32Array | undefined {
+  if (!f) return f;
+  const [hx, hz] = FURN_FOOT.shelter, out: number[] = [];
+  for (let i = 0; i < f.length; i += 4) {
+    if (FURN_KINDS[f[i + 2]] === 'shelter' && footprint(f[i], f[i + 1], hx, hz, f[i + 3]).some(([x, z]) => water(x, z))) continue;
+    out.push(f[i], f[i + 1], f[i + 2], f[i + 3]);
+  }
+  return out.length === f.length ? f : Float32Array.from(out);
+}
+
 /** výška země a voda pro umístění kusů, které musí stát rovně */
 export interface Ground { height: (x: number, z: number) => number; water: (x: number, z: number) => boolean }
 /** podesta kontejnerů: přesah přes půdorys a nejvyšší viditelná hrana; o co je svah větší, o to je zapuštěná (m) */

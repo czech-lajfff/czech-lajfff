@@ -25,7 +25,8 @@ import type { Rect } from './groundPaint';
 import type { FarWoods } from './farWoods';
 import type { IprUpdate, LodReserve, FromWorker, ToWorker, TreeArrays, GroundTex } from './workerProtocol';
 import { applyRoofHeights, ROOF_HEIGHTS_WAIT_MS, type RoofHeights, type RoofHeightsRequest } from './roofHeights';
-import { canalOf, groundBefore, raiseBanks, type Canal } from './canal';
+import { canalOf, groundBefore, groundBeforeFit, houseSampler, raiseBanks, type Canal } from './canal';
+import { groundBeforeBridges } from './startTerrain';
 import { setCanopyHeights } from './openCanopy';
 import type { RoadGeo } from '../roads/roadGeometry';
 import type { RiverData } from './river';
@@ -162,6 +163,7 @@ export class WorldStream {
   readonly canal: Canal | null;
   /** výšky před zvednutím břehů Čertovky (hladiny ploch z mapy) */
   readonly heightBefore: (x: number, z: number) => number;
+  private readonly houseGround: (x: number, z: number) => number;
   private readonly dataBaseUrl: URL;
   private readonly readTileCache = new Map<string, Promise<TileData>>();
   private focus = { x: 0, z: 0 };
@@ -181,8 +183,10 @@ export class WorldStream {
     // Koryto Čertovky: břehy se srovnají dřív, než výšky dostane worker i terén ve scéně.
     this.canal = canalOf(base.water ?? []);
     const raised = this.canal ? raiseBanks(terrain, this.canal, base.water) : null;
+    const fitted = groundBeforeBridges.get(terrain) ?? null;
     this.heightBefore = groundBefore(terrain, raised);
-    this.init = { t: 'init', raised, dataUrl: new URL(dataUrl, location.href).href, manifest, terrain, base: baseBytes, terrainSha, river, crowdSpots: crowd, roofHeights: roofHeights ? 'wait' : null, tramShapes, parkingStops };
+    this.houseGround = houseSampler(terrain, this.heightBefore, groundBeforeFit(terrain, fitted));
+    this.init = { t: 'init', raised, fitted, dataUrl: new URL(dataUrl, location.href).href, manifest, terrain, base: baseBytes, terrainSha, river, crowdSpots: crowd, roofHeights: roofHeights ? 'wait' : null, tramShapes, parkingStops };
     // Kóty střech stahuje hlavní vlákno jednou; `init` je pak nese i novému workeru po restartu.
     if (roofHeights) this.roofHeights = roofHeights.within(ROOF_HEIGHTS_WAIT_MS).then(heights => {
       this.init.roofHeights = heights;
@@ -606,7 +610,7 @@ export class WorldStream {
   /** Stejné výšky, jaké dostal worker: dlaždici poslal až po rozhodnutí o kótách. */
   private withRoofHeights(data: TileData): TileData {
     const { roofHeights, terrain } = this.init;
-    if (roofHeights && roofHeights !== 'wait') applyRoofHeights(data.buildings, roofHeights as RoofHeights, terrain.waterLevelAsl, groundBefore(terrain, this.init.raised));
+    if (roofHeights && roofHeights !== 'wait') applyRoofHeights(data.buildings, roofHeights as RoofHeights, terrain.waterLevelAsl, this.houseGround);
     setCanopyHeights(data.buildings);
     return data;
   }

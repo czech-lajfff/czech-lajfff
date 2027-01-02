@@ -2,6 +2,7 @@
 // břehu šikmo přes 5–10 m: část dlažby ležela pod hladinou a jinde z koryta trčely hromádky. Uzly v korytě a těsně u něj proto
 // dostanou výšku okolního břehu a uvnitř obrysu z OSM se terén nekreslí; dno a zdi jsou samostatná síť (canalMesh.ts).
 // Čistá logika pro hlavní vlákno i worker, bez three.js. Soubor terrain.bin se nemění.
+import { levelStreetGround, type StreetLevels } from './streetLevels';
 import { pointInRing } from '../core/util';
 import { sampleHeight } from './heightfield';
 import { UJEZD_CUT_GLSL } from './ujezdCut';
@@ -203,6 +204,39 @@ export function groundBefore(data: TerrainData, was: ReadonlyMap<number, number>
     const a = Math.max(0, Math.min(1, (x - x0) / cell - i)), b = Math.max(0, Math.min(1, (z - z0) / cell - j)), k = j * nx + i, h = (q: number) => was.get(q) ?? heights[q];
     return (h(k) * (1 - a) + h(k + 1) * a) * (1 - b) + (h(k + nx) * (1 - a) + h(k + nx + 1) * a) * b;
   };
+}
+
+/**
+ * Výška, ze které dům bere patu a střechu: jako `sampleHeight`, ale uzly posunuté u nájezdů mostů mají původní
+ * výšku, i v mřížce ulic v zářezu (`cut`). Hladiny a povrchy tím počítat nesmí, jde o kopii jen pro domy.
+ */
+export function groundBeforeFit(data: TerrainData, fitted: ReadonlyMap<number, number> | null | undefined,
+  levels?: StreetLevels): (x: number, z: number) => number {
+  if (!fitted?.size) return (x, z) => sampleHeight(data, x, z);
+  const heights = Float32Array.from(data.heights);
+  for (const [i, y] of fitted) heights[i] = y;
+  let { cut } = data;
+  if (cut) {
+    // Mřížku ulic v zářezu spočítá znovu stejný postup jako ve hře; jiné než posunuté uzly zůstanou, jak jsou.
+    const again = { ...data, heights };
+    levelStreetGround(again, levels);
+    const grid = cut.grid, own = Float32Array.from(grid.heights), fresh = again.cut!.grid;
+    const a = Math.round((grid.x0 - data.x0) / data.cell), b = Math.round((grid.z0 - data.z0) / data.cell);
+    const fa = Math.round((fresh.x0 - data.x0) / data.cell), fb = Math.round((fresh.z0 - data.z0) / data.cell);
+    for (const i of fitted.keys()) {
+      const ix = i % data.nx - a, iz = Math.floor(i / data.nx) - b;
+      if (ix >= 0 && iz >= 0 && ix < grid.nx && iz < grid.nz) own[iz * grid.nx + ix] = fresh.heights[(iz + b - fb) * fresh.nx + ix + a - fa];
+    }
+    cut = { ...cut, grid: { ...grid, heights: own } };
+  }
+  const before = { ...data, heights, cut };
+  return (x, z) => sampleHeight(before, x, z);
+}
+
+/** Výška pro střechy domů: před nájezdy mostů i před zvednutím břehů Čertovky. */
+export function houseSampler(data: TerrainData, beforeBanks: (x: number, z: number) => number,
+  beforeFit: (x: number, z: number) => number): (x: number, z: number) => number {
+  return (x, z) => beforeFit(x, z) + beforeBanks(x, z) - sampleHeight(data, x, z);
 }
 
 function edgeGap(e: CanalEdge, x: number, z: number): number {

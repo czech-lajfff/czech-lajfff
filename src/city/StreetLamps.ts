@@ -782,7 +782,8 @@ export class StreetLamps {
       if (!this.collision.bridges?.noPoleAt?.(l.x, l.z)) {
         if (!above) return [l];
         // Zvednutá deska dřív ležela u země a stožár se jí vyhnul podél obruby; udělá to i teď.
-        const moved = this.collision.bridges?.underRaisedDeck?.(l.x, l.z) ? this.alongCurb(l, blocked, around, taken) : null;
+        const moved = (this.collision.bridges?.underRaisedDeck?.(l.x, l.z) ? this.alongCurb(l, blocked, around, taken) : null)
+          ?? this.besideRailDeck(l, blocked, around, taken);
         if (moved) return move(l, moved);
       } else {
         const moved = this.besideNarrowDeck(l, above, blocked, around, taken);
@@ -828,6 +829,31 @@ export class StreetLamps {
       if (this.spaced(moved, lamp, taken) && this.freeSpot(moved, blocked, around)) return moved;
     }
     return null;
+  }
+
+  /**
+   * Lampa pod širokými mosty na Otakarově se na výšku nevejde: postaví se na nejbližší místo do 8 m, kde se vejde
+   * celá i s ramenem. Dál se neposouvá, aby podjezd nezůstal bez světla.
+   */
+  private besideRailDeck(lamp: LampRec, blocked: NonNullable<Parameters<typeof layoutLampsSteps>[2]>['blocked'],
+    around: readonly RoadRec[][], taken: ReadonlySet<{ x: number; z: number }>): LampRec | null {
+    if (lamp.bridge || Math.abs(lamp.x - 1480) > 110 || Math.abs(lamp.z - 2362) > 110) return null;
+    for (let distance = 1; distance <= 8; distance += .5) for (let turn = 0; turn < 16; turn++) {
+      const x = lamp.x + Math.sin(turn * Math.PI / 8) * distance, z = lamp.z + Math.cos(turn * Math.PI / 8) * distance;
+      const moved = { ...lamp, x, z };
+      if (this.spaced(moved, lamp, taken) && this.freeSpot(moved, blocked, around)
+        && this.reachable(lamp, moved, blocked, around)) return moved;
+    }
+    return null;
+  }
+
+  /** Z původní paty se na náhradní místo dojde bez přechodu vozovky a bez zdi v cestě. */
+  private reachable(from: LampRec, to: LampRec, blocked: NonNullable<Parameters<typeof layoutLampsSteps>[2]>['blocked'],
+    around: readonly RoadRec[][]): boolean {
+    if (blocked?.(from.x, from.z, to.x, to.z)) return false;
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) * 2);
+    return Array.from({ length: steps }, (_, i) => (i + 1) / steps).every((t) =>
+      !around.some(roads => onRoad(roads, from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t)));
   }
 
   /** Smí stožár stát na náhradním místě? */

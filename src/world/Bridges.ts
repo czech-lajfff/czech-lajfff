@@ -6028,14 +6028,14 @@ export function joinedParapet(seg: DeckSeg, from: number, to: number, off: numbe
   return { ...s, ax: s.ax + ax, az: s.az + az, bx: s.bx + bx, bz: s.bz + bz };
 }
 
-/** Kolize zábradlí jen tam, kde je za hranou desky pád přes 30 cm (po půlmetrových dílech). */
+/** Kolize zábradlí jen tam, kde je za hranou desky pád přes 20 cm, tedy výš než obrubník (po půlmetrových dílech). */
 function dropGuards(s: DeckSeg, off: number, side: 1 | -1, terrain: { heightAt(x: number, z: number): number }) {
   const { ux, uz } = deckFrame(s.ax, s.az, s.bx, s.bz), out = off + side * .6;
   const lerp = (p: number, q: number, t: number) => p + (q - p) * t;
   const n = Math.max(1, Math.ceil(Math.hypot(s.bx - s.ax, s.bz - s.az) / .5));
   return Array.from({ length: n }, (_, k) => k).filter((k) => {
     const t = (k + .5) / n;
-    return lerp(s.ha, s.hb, t) - terrain.heightAt(lerp(s.ax, s.bx, t) + uz * out, lerp(s.az, s.bz, t) - ux * out) > .3;
+    return lerp(s.ha, s.hb, t) - terrain.heightAt(lerp(s.ax, s.bx, t) + uz * out, lerp(s.az, s.bz, t) - ux * out) > .2;
   }).map((k) => {
     const a = k / n, b = (k + 1) / n, ha = lerp(s.ha, s.hb, a), hb = lerp(s.ha, s.hb, b);
     return { ax: lerp(s.ax, s.bx, a) + uz * off, az: lerp(s.az, s.bz, a) - ux * off, bx: lerp(s.ax, s.bx, b) + uz * off, bz: lerp(s.az, s.bz, b) - ux * off,

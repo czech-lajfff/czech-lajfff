@@ -21,6 +21,18 @@ import approachGround from '../data/bridgeApproachGround.json';
 /** místa s vlastním profilem (ústí tunelů, předpolí mostu, brána, kolejiště); výšky ulic je nesmí přepsat */
 const before = [fitSmichovQuayTerrain, fitBrickGateTerrain, fitStreleckyBank], after = [fitHlavkuvApproaches, fitLetnaPortalTerrain, fitRingUnderpass, levelRailYards, fitRoadEnds, fitJizniShoulder, fitHabrova, fitDvoreckyWest, fitSeifertovaStreet, fitNoveSpojeniPortal];
 
+/**
+ * Výšky uzlů před úpravami zemních nájezdů mostů (index uzlu → výška). Domy vedle náspu podle nich mají patu a
+ * střechu, takže se zvednutím země nepohnou.
+ */
+export const groundBeforeBridges = new WeakMap<TerrainData, Map<number, number>>();
+function setBridgeNode(t: TerrainData, i: number, y: number): void {
+  let was = groundBeforeBridges.get(t);
+  if (!was) groundBeforeBridges.set(t, was = new Map());
+  if (!was.has(i)) was.set(i, t.heights[i]);
+  t.heights[i] = y;
+}
+
 export function fitStartTerrain(terrain: TerrainData, base: Pick<BaseData, 'water' | 'bridges'>, walls: readonly number[] = STREET_WALLS): Quays {
   for (const fit of before) fit(terrain);
   const quays = fitQuays(terrain, base.water, base.bridges, walls);
@@ -51,7 +63,7 @@ function fitOkruhGround(t: TerrainData): void {
   for (const [x, z, asl] of deckHeights.profiles.okruh.ground) {
     const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
     if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
-    t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], asl - t.waterLevelAsl);
+    setBridgeNode(t, row * t.nx + col, Math.max(t.heights[row * t.nx + col], asl - t.waterLevelAsl));
   }
 }
 
@@ -59,7 +71,7 @@ function fitFootbridgeGround(t: TerrainData): void {
   if (t.cell !== 10) return;
   for (const [x, z, y] of footbridgeGround.nodes) {
     const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
-    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) t.heights[row * t.nx + col] = y;
+    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) setBridgeNode(t, row * t.nx + col, y);
   }
 }
 after.push(fitBridgeApproaches);
@@ -68,12 +80,12 @@ function fitBridgeApproaches(t: TerrainData): void {
   for (const [x, z, y] of approachGround.nodes) {
     const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
     if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= t.nx || row >= t.nz) continue;
-    t.heights[row * t.nx + col] = Math.max(t.heights[row * t.nx + col], y);
+    setBridgeNode(t, row * t.nx + col, Math.max(t.heights[row * t.nx + col], y));
   }
   // Pod Krejcárkem byla zem před mostem příčně nakloněná, tam platí naměřená výška i směrem dolů.
   for (const [x, z, y] of approachGround.exact) {
     const col = (x - t.x0) / t.cell, row = (z - t.z0) / t.cell;
-    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) t.heights[row * t.nx + col] = y;
+    if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0 && col < t.nx && row < t.nz) setBridgeNode(t, row * t.nx + col, y);
   }
 }
 

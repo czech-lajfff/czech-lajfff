@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Collision } from '../../src/world/Collision';
+import { resolveCapsule, sweepCapsule } from '../../src/vehicles/vehicleCollision';
 import { okruhMastTop } from '../../src/world/highDecks';
 import { fitStartTerrain } from '../../src/world/startTerrain';
 import { builtSolidParapets } from '../lib/solid-parapets';
@@ -45,7 +46,7 @@ describe('most okruhu nad Plzeňskou', () => {
     }
   });
 
-  it('zábradlí u paty sjezdu na Kartouzskou zastaví auto od pádu 30 cm, ústí a sjezd zůstávají volné', () => {
+  it('zábradlí u paty sjezdu na Kartouzskou zastaví auto od pádu výš než obrubník, ústí a sjezd zůstávají volné', () => {
     const { bridges, terrain } = world;
     const collision = new Collision(terrain, bridges, [], [], []);
     const floor = (x: number, z: number) => Math.max(terrain.heightAt(x, z), bridges.deckAt(x, z, undefined, 36580954) ?? -1e9);
@@ -68,6 +69,17 @@ describe('most okruhu nad Plzeňskou', () => {
       }
     }
     expect(checked).toBeGreaterThan(60);
+    // nejnižší konec: auto kolmo od osy přes okraj neprojede (dřív sjelo po zarážce na její konec a spadlo)
+    const dim = { halfLength: 1.35, radius: .9, height: 1, mass: 1000 }, heading = Math.atan2(.423, .906);
+    let x = -1506.8, z = 1641.8, y = floor(x, z);
+    for (let i = 0; i < 120; i++) {
+      const end = { x: x + Math.sin(heading) * .2, z: z + Math.cos(heading) * .2, heading };
+      const car = { ...dim, base: y + .5 }, segs = collision.vehicleSegmentsNear(x, z, 4, y + .5, 2);
+      const swept = sweepCapsule({ x, z, heading }, end, car, segs);
+      ({ x, z } = resolveCapsule({ ...car, x: swept.x, z: swept.z, heading }, segs, [], [], 8));
+      y = collision.groundAt(x, z, y + .6).y;
+    }
+    expect((x + 1506.8) * .423 + (z - 1641.8) * .906).toBeLessThan(1.2);
   });
 
   it('uzel mimo mřížku se nepřelije do sousedního řádku', () => {

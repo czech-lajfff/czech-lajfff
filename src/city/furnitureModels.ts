@@ -31,6 +31,20 @@ function frustum(w: number, d: number, k: number, h: number, x: number, y: numbe
   return colored(g, c);
 }
 
+/** kvádr nebo válec bez spodní stěny (jen pro díly, které leží na zemi); `hidden` = odkud výš končí díl uvnitř jiného */
+function openBottom(g: THREE.BufferGeometry, hidden = Infinity): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry(), keep: number[] = [], p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i += 3) {
+    const y = [p.getY(i), p.getY(i + 1), p.getY(i + 2)];
+    if (Math.max(...y) > 0.001 && Math.min(...y) < hidden) keep.push(i, i + 1, i + 2);
+  }
+  for (const name of ['position', 'normal', 'color']) {
+    const a = g.getAttribute(name).array;
+    out.setAttribute(name, new THREE.BufferAttribute(Float32Array.from(keep.flatMap((i) => [a[3 * i], a[3 * i + 1], a[3 * i + 2]])), 3));
+  }
+  return out;
+}
+
 function geometryOf(kind: FurnKind): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   switch (kind) {
@@ -104,22 +118,26 @@ function geometryOf(kind: FurnKind): THREE.BufferGeometry {
     }
     case 'cafe_table': {
       // stolek zahrádky (kulatá světlá deska na kovové noze) a dvě dřevěné židle podél fasády
-      parts.push(cyl(0.22, 0.24, 0.03, 8, 0, 0.015, 0, CAFE_METAL, false));
+      parts.push(openBottom(cyl(0.22, 0.24, 0.03, 8, 0, 0.015, 0, CAFE_METAL, false)));
       parts.push(cyl(0.03, 0.03, 0.7, 6, 0, 0.37, 0, CAFE_METAL));
       parts.push(cyl(0.36, 0.36, 0.03, 12, 0, 0.735, 0, CAFE_TOP, false));
       for (const sx of [-1, 1]) {
         parts.push(box(0.42, 0.04, 0.42, sx * 0.62, 0.45, 0, CAFE_WOOD));
         parts.push(box(0.04, 0.42, 0.4, sx * 0.83, 0.69, 0, CAFE_WOOD));
-        for (const lx of [0.44, 0.8]) for (const lz of [-0.18, 0.18]) parts.push(box(0.03, 0.45, 0.03, sx * lx, 0.225, lz, CAFE_METAL));
+        // nohy končí na zemi a v sedáku: obě čela jsou neviditelná
+        for (const lx of [0.44, 0.8]) for (const lz of [-0.18, 0.18]) parts.push(openBottom(box(0.03, 0.45, 0.03, sx * lx, 0.225, lz, CAFE_METAL), 0.449));
       }
       break;
     }
     case 'parasol': {
-      // slunečník bez potisku: těžká patka, tyč, osmiboká stříška se spodní stranou
-      parts.push(box(0.45, 0.1, 0.45, 0, 0.05, 0, '#3b3e40'));
-      parts.push(cyl(0.025, 0.025, 2.35, 6, 0, 1.22, 0, '#d8d8d2'));
+      // slunečník bez potisku: těžká patka, tyč, osmiboká stříška se svislým lemem a spodní stranou. Ta leží ve spodní hraně
+      // lemu: jednostranný lem tak zespodu nemá vidět rub. Spodek patky na zemi není vidět a tyči stačí tři stěny: tím je lem
+      // zaplacený ve stropu 48 trojúhelníků
+      parts.push(openBottom(box(0.45, 0.1, 0.45, 0, 0.05, 0, '#3b3e40')));
+      parts.push(cyl(0.025, 0.025, 2.35, 3, 0, 1.22, 0, '#d8d8d2'));
+      parts.push(cyl(1.35, 1.35, 0.12, 8, 0, 2.06, 0, PARASOL));
       const top = new THREE.ConeGeometry(1.35, 0.42, 8, 1, true); top.translate(0, 2.33, 0); parts.push(colored(top, PARASOL));
-      parts.push(disc(1.35, 8, 2.12, PARASOL_UNDER, true));
+      parts.push(disc(1.35, 8, 2.0, PARASOL_UNDER, true));
       break;
     }
     case 'planter': {
