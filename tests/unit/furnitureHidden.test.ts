@@ -116,6 +116,25 @@ describe('mobiliář skrytý dočasnou plochou', () => {
     expect(s.collision.segmentCount).toBe(11);
   });
 
+  it('přístřešek ve svahu se po dodání povrchu usadí znovu i s kolizí, zpředu zůstává otevřený', () => {
+    const x = -533, z = 1696, key = '-2,3', s = setup(Float32Array.of(x, z, FURN.indexOf('shelter'), 0), key);
+    const state = () => {
+      let floor = 0;
+      s.furniture.forEachNear(x, z, 2, (_kind, _x, _z, _h, y) => { floor = y; });
+      const segs = (s.collision as unknown as { tileSegs: Map<string, { base: number; top: number }[]> }).tileSegs.get(`furn:${key}`)!;
+      return { floor, count: segs.length, base: segs[0].base, top: segs[0].top };
+    };
+    s.load(); s.market(false);
+    expect(state()).toEqual({ floor: 0, count: 3, base: -0.3, top: 2.5 });
+    s.collision.standAt = s.collision.drawnStreetAt = (_px: number, pz: number) => (z - pz) * 0.45;
+    (s.furniture as unknown as { restand(key: string): void }).restand(key);
+    const { floor, count, base, top } = state();
+    expect(floor).toBeCloseTo(0.75 * 0.45 - 0.15, 5);
+    expect(count).toBe(3);
+    expect(base).toBeCloseTo(-0.75 * 0.45 - 0.3, 5);
+    expect(top).toBeCloseTo(floor + 2.5, 5);
+  });
+
   it.each([true, false])('usadí lavičku těsně za hranou dlaždice bez ohledu na pořadí načtení (%s)', (furnitureFirst) => {
     const x = -543, z = 1499.95, key = '-2,2';
     const s = setup(Float32Array.of(x, z, FURN.indexOf('bench'), 0), key);

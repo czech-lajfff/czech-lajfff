@@ -9,7 +9,7 @@ import type { stefanikApproaches } from '../world/stefanikApproaches';
 import type { LoadedTile } from '../world/WorldStream';
 import { initialTramSupports, loadTramSupports } from './tramSupportsLoader';
 import { negrelliAnchorLid } from '../world/negrelliViaduct';
-import { okruhMastTop } from '../world/highDecks';
+import { okruhMastTop, railDeckLid } from '../world/highDecks';
 import { railAxis, type Axis, type RailHit, type SeatMemory } from './tramSeat';
 import type { Polyline } from '../core/util';
 import { TramWireContinuity } from './tramWireContinuity';
@@ -281,7 +281,9 @@ export class TramOverhead {
           oz = bz + m[i + 3] / 10;
         const a: Point = [bx + m[i + 4] / 10, top + 1.15, bz + m[i + 5] / 10],
           b: Point = [bx + m[i + 6] / 10, top + 1.15, bz + m[i + 7] / 10];
-        for (const p of [a, b]) p[1] = negrelliAnchorLid(p[0], p[2], this.ctx.collision?.bridges?.railSoffitAt?.(p[0], p[2]), p[1]);
+        const lid = railDeckLid([[a[0], a[2]], [b[0], b[2]], [x, z], [ox, oz]],
+          (px, pz, id) => this.ctx.collision?.bridges?.deckAt?.(px, pz, undefined, id) ?? null);
+        for (const p of [a, b]) p[1] = Math.min(lid, negrelliAnchorLid(p[0], p[2], this.ctx.collision?.bridges?.railSoffitAt?.(p[0], p[2]), p[1]));
         const anchor = (p: Point, wall: boolean) => {
           if (!wall) {
             let foot = deck?.(p[0], p[2]) ?? (bridge ? y : this.height(p[0], p[2], false));
@@ -316,6 +318,9 @@ export class TramOverhead {
         if (!near) continue;
         let c: Point = [x, top + 0.24, z],
           o: Point = [ox, (deck?.(ox, oz) ?? this.wireGround(ox, oz, bridge)) + contactHeight(ox,oz) + 0.24, oz];
+        // Pod železniční deskou se převěs sníží, závěsy končí u troleje jako jinde.
+        const cWire = c[1] - 0.24, oWire = o[1] - 0.24;
+        c[1] = Math.min(c[1], lid); o[1] = Math.min(o[1], lid);
         if ((a[0] - o[0]) ** 2 + (a[2] - o[2]) ** 2 < (a[0] - x) ** 2 + (a[2] - z) ** 2) [c, o] = [o, c];
         if (f & 4) {
           // pod mostem končí stožár níž, rameno nesmí vyjít nad jeho špičku
@@ -327,8 +332,8 @@ export class TramOverhead {
           if (ox !== x || oz !== z) line(c, o);
           line(o, b);
         }
-        line(c, [c[0], c[1] - 0.24, c[2]]);
-        if (ox !== x || oz !== z) line(o, [o[0], o[1] - 0.24, o[2]]);
+        line(c, [c[0], c[0] === x && c[2] === z ? cWire : oWire, c[2]]);
+        if (ox !== x || oz !== z) line(o, [o[0], o[0] === x && o[2] === z ? cWire : oWire, o[2]]);
       }
     }
     // Po odebrání dlaždice zneplatnit i historii konkrétního článku.

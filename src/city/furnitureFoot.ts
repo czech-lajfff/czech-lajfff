@@ -196,9 +196,9 @@ export const PLINTH_OVER = 0.12, PLINTH_MAX = 0.5;
 /** zapuštění, od kterého se kontejnery raději natočí k vrstevnici, a kroky natočení */
 const SUNK_MAX = 0.2, TURNS = [15, 30, 45, 60, 75, 90].flatMap((d) => [(d * Math.PI) / 180, (-d * Math.PI) / 180]);
 
-/** nejnižší a nejvyšší zem pod podestou kontejnerů natočených o h */
-export function plinthGround(x: number, z: number, h: number, height: Ground['height'], over = PLINTH_OVER): { low: number; top: number } {
-  const hx = FURN_FOOT.recycling[0] + over, hz = FURN_FOOT.recycling[1] + over, c = Math.cos(h), s = Math.sin(h);
+/** nejnižší a nejvyšší zem pod podestou kusu `kind` (kontejnery, přístřešek) natočeného o h */
+export function plinthGround(x: number, z: number, h: number, height: Ground['height'], over = PLINTH_OVER, kind: FurnKind = 'recycling'): { low: number; top: number } {
+  const hx = FURN_FOOT[kind][0] + over, hz = FURN_FOOT[kind][1] + over, c = Math.cos(h), s = Math.sin(h);
   let low = Infinity, top = -Infinity;
   for (const a of [-hx, -hx / 2, 0, hx / 2, hx]) for (const b of [-hz, 0, hz]) {
     const y = height(x + a * c + b * s, z - a * s + b * c);

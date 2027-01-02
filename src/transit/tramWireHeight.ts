@@ -18,6 +18,8 @@ const sections = [
   { x: 3795, z: -2657, half: 10, length: 10, low: 4.3, slope: 35, maxY: 17, limit: 65 },
   // Seifertova pod železničním svazkem: spodek desky asi 4,4 m nad sníženou vozovkou.
   { x: 1244, z: 162, half: 30, length: 22, low: 4.2, slope: 35, maxY: 22, limit: 75 },
+  // Bělehradská pod železničními mosty u Nuselských schodů: spodek desky asi 4,5 m nad kolejí.
+  { x: 1103, z: 2160, half: 6, length: 12, low: 4.3, slope: 35, maxY: 19, limit: 45 },
   // Pod Krejcárkem: spodek desky asi 5,4 m nad kolejí.
   { x: 3389, z: -492, half: 12, length: 20, low: 4.3, slope: 35, maxY: 62, limit: 62 },
 ];

@@ -12,13 +12,22 @@ import { walkLift } from './walkLift';
 const POST = { back: 0.31, half: 0.08 };
 /** podesta kontejnerů: zapuštění pod nejnižší roh, převýšení, od kterého se staví, a šířka obrubníku kolem dlažby (m) */
 const PLINTH = { sunk: 0.1, from: 0.15, rim: 0.1 };
+/** přístřešek: o kolik smí zem vystoupit nad podlahu a od jaké mezery pod ní se prodlouží sloupky (m) */
+const SHELTER_FIT = { up: 0.15, down: 0.05 };
 
 /**
  * Výška, na které kus stojí, nejnižší zem pod ním a výška podesty pod kontejnery nebo sloupku pod košem (0 = bez ní). `lift` = o kolik je
- * povrch nad terénem (`walkLift`): kontejnery stojí na chodníku, a kde ho ulice nemá, na podestě stejné výšky.
+ * povrch nad terénem (`walkLift`): kontejnery stojí na chodníku, a kde ho ulice nemá, na podestě stejné výšky. `ground` = zem
+ * přímo v bodě, bez dosahu na sousední chodník (pro přístřešek).
  */
-export function furnitureBase(kind: FurnKind, x: number, z: number, h: number, height: (x: number, z: number) => number, lift?: (x: number, z: number) => number): { y: number; low: number; plinth: number; hidden?: boolean } {
+export function furnitureBase(kind: FurnKind, x: number, z: number, h: number, height: (x: number, z: number) => number, lift?: (x: number, z: number) => number, ground = height): { y: number; low: number; plinth: number; hidden?: boolean } {
   const y = height(x, z);
+  if (kind === 'shelter') {
+    // podlahu přístřešek nemá: zem smí kousek vystoupit mezi sloupky. Na prudším svahu se zvedne, aby lavička neutonula, a kde
+    // je zem níž, dolů pokračují sloupky a nohy lavičky.
+    const { top, low } = plinthGround(x, z, h, ground, 0, kind), floor = Math.max(y, top - SHELTER_FIT.up);
+    return { y: floor, low: Math.min(y, low), plinth: floor - low > SHELTER_FIT.down ? Math.ceil((floor - low + PLINTH.sunk) * 20) / 20 : 0 };
+  }
   if (kind === 'waste_basket') {
     // koš visí na sloupku: patka zapuštěná až pod svůj nejnižší roh
     const { back, half } = POST, c = Math.cos(h), s = Math.sin(h), at = (u: number, v: number) => height(x + u * c + v * s, z - u * s + v * c);
@@ -71,6 +80,31 @@ export function postMesh(depth: number): FurnMesh {
   }
   return m;
 }
+
+/** sloupky přístřešku a nohy jeho lavičky (furnitureModels) pokračující pod podlahu: [x, z, šířka, hloubka] */
+const SHELTER_LEGS = [[-1.95, -0.68, 0.07, 0.07], [0, -0.68, 0.07, 0.07], [1.95, -0.68, 0.07, 0.07], [-1.95, 0.62, 0.07, 0.07], [1.95, 0.62, 0.07, 0.07],
+  [-1.4, -0.48, 0.05, 0.3], [0.4, -0.48, 0.05, 0.3]] as const;
+/** hrubý model z dálky nemá sloupky ani lavičku: opory jen v rozích a sahají do jeho stěn (panel začíná 20 cm nad zemí) */
+const SHELTER_FAR_LEGS = [[-1.95, -0.68, 0.07, 0.07], [1.95, -0.6, 0.07, 0.07], [-1.95, 0.6, 0.07, 0.07], [1.95, 0.54, 0.07, 0.07]] as const;
+const FAR_TOP = 0.25;
+
+function legBoxes(list: readonly (readonly [number, number, number, number])[], depth: number, top: number): FurnMesh {
+  const parts = list.map(([x, z, w, d]) => box(w, depth + top, d, x, (top - depth) / 2, z, '#26292c'));
+  const a = (n: string) => Float32Array.from(parts.flatMap((g) => [...(g.getAttribute(n).array as Float32Array)]));
+  return { pos: a('position'), nrm: a('normal'), col: a('color'), verts: parts.reduce((sum, g) => sum + g.getAttribute('position').count, 0), glass: null };
+}
+
+const legs = new Map<number, FurnMesh>(), farLegs = new WeakMap<FurnMesh, FurnMesh>();
+export function legsMesh(depth: number): FurnMesh {
+  let m = legs.get(depth);
+  if (!m) {
+    legs.set(depth, m = legBoxes(SHELTER_LEGS, depth, 0));
+    farLegs.set(m, legBoxes(SHELTER_FAR_LEGS, depth, FAR_TOP));
+  }
+  return m;
+}
+/** podklad kusu pod hrubým modelem: prodloužené sloupky mají svou podobu, ostatní podesty zůstávají */
+export const farPlinth = (m: FurnMesh): FurnMesh => farLegs.get(m) ?? m;
 
 const plinths = new Map<string, FurnMesh>();
 /** podesta s horní plochou v y = 0, výška po 5 cm (sdílené modely): dlažba v barvě okolí a kolem ní o něco tmavší obrubník */
