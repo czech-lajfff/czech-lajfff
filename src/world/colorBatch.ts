@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isReleased } from '../render/releaseBatch';
 import { halfAttribute } from './halfArray';
 
 /**
@@ -114,6 +115,8 @@ export class ColorBatch {
    * polovina prázdná, v paměti procesoru i karty. Kopíruje celou dávku, volá se za načítací obrazovkou.
    */
   trim(slack = 1 / 16): void {
+    // dávka s uvolněnými indexy (Bridges.dropCopies) už se nepřestavuje
+    if (this.mesh.geometry.index && isReleased(this.mesh.geometry.index)) return;
     if (this.dead[0] || this.dead[1]) {
       this.mesh.optimize();
       this.vertices -= this.dead[0]; this.indices -= this.dead[1];

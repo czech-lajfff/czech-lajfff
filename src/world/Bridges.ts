@@ -38,6 +38,8 @@ import { applyLampLight, RAYS } from './lampLight';
 import * as THREE from 'three';
 import type { BaseData } from '../data/types';
 import type { Terrain } from './Terrain';
+import { sphereOf } from '../core/batchCulling';
+import { releaseUploadedAttribute } from '../render/releaseBatch';
 import { ColorBatch } from './colorBatch';
 import { applySnow } from './surfaceWeather';
 import { plowBridges } from './bridgeSnow';
@@ -98,7 +100,11 @@ const DECK_PREDECESSORS = new Map([
   [995250142, 142816858], // Hlávkův most
   [172909891, 547934702], // Dienzenhoferovy sady
   [26167754, 26226911], // Barrandovský most
+  [34185881, 1059173643], // rampa magistrály u Těšnova
 ]);
+/** Opačný směr: bez něj na vnější straně lomu mezi dvěma cestami zůstane v parapetu mezera. */
+const TESNOV_RAMPS = new Set([34185881, 34185883, 1059173643]);
+const DECK_SUCCESSORS = new Map([[1059173643, 34185881]]);
 /** po kolika oblastech se hrubé úrovně přidávají do dávky */
 const COARSE_GROUP = 48;
 /** cesty, po kterých na mostě nejezdí auta (bez asfaltového pásu) */
@@ -161,6 +167,8 @@ const STRAKONICKA_LINK = 26226902;
 const MODRANSKA_LINK = 26226904;
 const KARTOUZSKA_LINK = 36580954;
 const LEGEROVA_LINK = 31776958;
+/** Východní desky ulice 5. května za mosty nad Michelskou: svodidlo drží tam, kde je pod vnější hranou sráz. */
+const MICHELSKA_EAST = new Set<number | undefined>([913591234, 913591235, 1058830967, 4844921]);
 /** Sjezdy, jejichž lomy se kreslí společnou příčkou desky, asfaltu, čar i parapetu. */
 const JOINTED_LINKS = new Set<number | undefined>([KARTOUZSKA_LINK, LEGEROVA_LINK]);
 const RIBBON_LINKS = new Set([STRAKONICKA_LINK, MODRANSKA_LINK, ...JOINTED_LINKS]);
@@ -673,6 +681,8 @@ function addStefanikVaults(terrain: Terrain, deckAt: (x: number, z: number) => n
 }
 
 const PARAPET_CONCRETE = '#a29d93';
+/** podíl vrcholů a indexů hrubších úrovní ke vzdáleným dílům, s rezervou (`reserveCoarse`) */
+const COARSE_VERTICES = 0.5, COARSE_INDICES = 0.65;
 
 /** Mosty: deska podle cest s bridge=yes, výška interpolovaná mezi předmostími. */
 export class Bridges {
@@ -838,8 +848,10 @@ export class Bridges {
       // Samostatný chodník vede vedle nájezdu; přidaný pás by ho po zvednutí vozovky překryl.
       // Bubenská 628818165 je podle OSM bez chodníků. Přidaný pás překrýval souběžnou pěšinu.
       // Sjezd na Kartouzskou 36580954 nemá chodníky a přidaný pás zasahoval přes metr do pruhu vedlejší ulice.
+      // Rampy magistrály u Těšnova 34185881, 34185883 a 1059173643 mají v OSM sidewalk:both=no. Přidaný pás
+      // zasahoval nad pěšinu 172857870 a postava z ní vyskočila na desku.
       // Ramena 142816864 a 144074230 u Vltavské jdou rovnoběžně 3,06 m od sebe, proto hw ≤ 1,50 m.
-      w: r.name === 'Karlův most' ? CHARLES_HW * 2 : r.id === 1112129284 || r.id === 172909891 || r.id === 628818165 || r.id === 36580954 ? r.w
+      w: r.name === 'Karlův most' ? CHARLES_HW * 2 : r.id === 1112129284 || r.id === 172909891 || r.id === 628818165 || r.id === 36580954 || TESNOV_RAMPS.has(r.id) ? r.w
         : r.id === 142816864 || r.id === 144074230 ? Math.min(r.w + 2 * bridgeWalk(r.w), 3)
         : r.w + 2 * bridgeWalk(r.w),
       name: r.name, rail: false, steps: r.t === 'steps', road: WALKWAYS.has(r.t) ? undefined : r.w, layer: r.layer,
@@ -1810,6 +1822,15 @@ export class Bridges {
           }
         }
         let joinNextUx: number | undefined, joinNextUz: number | undefined;
+        const nextId = i === n - 2 ? DECK_SUCCESSORS.get(it.id) : undefined;
+        if (nextId !== undefined) {
+          const next = items.find(r => r.id === nextId)?.p;
+          if (next && next.length >= 4 && next[0] === p[p.length - 2] && next[1] === p[p.length - 1]) {
+            const dx = next[2] - next[0], dz = next[3] - next[1];
+            const length = Math.hypot(dx, dz);
+            if (length > 0) { joinNextUx = dx / length; joinNextUz = dz / length; }
+          }
+        }
         if (i < n - 2 && !it.steps && !mouthCap(i, 1)) {
           const jx = p[(i + 2) * 2] - p[(i + 1) * 2], jz = p[(i + 2) * 2 + 1] - p[(i + 1) * 2 + 1];
           const jl = Math.hypot(jx, jz);
@@ -1836,8 +1857,8 @@ export class Bridges {
         if (highDeckClipped(it.id)) { if (i === 0) seg.clipStartCap = true; if (i === n - 2) seg.clipEndCap = true; }
         if (highDeckSlopedCaps(it.id)) seg.slopedCaps = true;
         if (highDeckFlatEnds(it.id)) {
-          if (cum[i] < hw + 0.3) seg.clipStartCap = true;
-          if (L - cum[i + 1] < hw + 0.3) seg.clipEndCap = true;
+          if (cum[i] < hw + 0.3 && highDeckFlatEnds(it.id, 'start')) seg.clipStartCap = true;
+          if (L - cum[i + 1] < hw + 0.3 && highDeckFlatEnds(it.id, 'end')) seg.clipEndCap = true;
         }
         // Pod Krejcárkem: nájezd začíná na zemi vedle výše položené ulice; kde je zem nad deskou, platí zem.
         if (it.id === 25925537 && i === 1) seg.clipStartCap = true;
@@ -2746,7 +2767,7 @@ export class Bridges {
           const { ux, uz } = deckFrame(piece.ax, piece.az, piece.bx, piece.bz);
           this.deckGuards.push({ ax: piece.ax + uz * off, az: piece.az - ux * off, bx: piece.bx + uz * off, bz: piece.bz - ux * off,
             base: piece.ha, endBase: piece.hb, top: piece.ha + 1, topB: piece.hb + 1, deckGuard: true, id: -1 });
-        } : undefined);
+        } : MICHELSKA_EAST.has(roadId) ? (piece) => { this.deckGuards.push(...dropGuards(piece, off, side, terrain)); } : undefined);
       } else if (roadId !== undefined && VLTAVSKA_SWITCHBACK.has(roadId)) {
         addVltavskaRampRail(railGeo, seg, t0, t1, off);
       } else if (roadId === 40706224) {
@@ -3072,11 +3093,13 @@ export class Bridges {
       // Konec silniční desky na příčném svahu: na vyšší straně platí terén (jako kreslený asfalt) a za koncem
       // kolize přejde na ulici třímetrovým náběhem, jinak vůz na nižší straně spadne z hrany.
       for (const [end, pieces] of high.approaches.entries()) {
+        if (!highDeckFlatEnds(id, end ? 'end' : 'start')) continue;
         const last = pieces.at(-1), k = end ? high.p.length - 2 : 0, j = end ? k - 2 : 2;
         const x0 = last ? last.bx : high.p[k], z0 = last ? last.bz : high.p[k + 1];
         const fx = last ? last.bx - last.ax : high.p[k] - high.p[j], fz = last ? last.bz - last.az : high.p[k + 1] - high.p[j + 1];
         const length = Math.hypot(fx, fz) || 1, ux = fx / length, uz = fz / length;
-        const y0 = last ? last.hb : high.heightAt(x0, z0), half = hw + highDeckWiden(id) + 2.3;
+        // Bez přidaných chodníků za hranou rampy nic nakresleného není: širší náběh by tam zvedal chodce do vzduchu.
+        const y0 = last ? last.hb : high.heightAt(x0, z0), half = hw + highDeckWiden(id) + (TESNOV_RAMPS.has(id) ? .3 : 2.3);
         const xs = [x0 + uz * half, x0 - uz * half], zs = [z0 - ux * half, z0 + ux * half];
         const ends = (v: number[], d: number) => [...v.map((p) => p - d * 40), ...v.map((p) => p + d * 3)];
         this.addSeg({ ax: Math.min(...ends(xs, ux)), az: Math.min(...ends(zs, uz)),
@@ -3488,6 +3511,12 @@ export class Bridges {
   /** rozpracovaná stavba hrubých úrovní, null = hotovo */
   private coarse: Generator<void, void> | null = null;
   /**
+   * Po dostavění hrubých úrovní nechat normály a indexy dávky jen na kartě. Do dávky pak nejde nic přidat ani přepsat
+   * model celý; `showBody` a kolejnice v Ultra přepisují jen polohy a barvy. Bez `WEBGL_multi_draw` nezapínat:
+   * náhrada čte indexy a kolo mlýna na Kampě tam přepisuje svou geometrii (world/Landmarks.ts `bakePart`).
+   */
+  dropCopies = false;
+  /**
    * Hrubé úrovně pro velkou vzdálenost po krocích do `budgetMs` (aspoň jeden krok). Do té doby se z dálky kreslí
    * vzdálená geometrie, takže načítání na ně nečeká. Vrací true, když jsou hotové.
    */
@@ -3499,6 +3528,25 @@ export class Bridges {
     }
     return !this.coarse;
   }
+  private coarseReserved = false;
+
+  /**
+   * Místo pro hrubší úrovně (`coarseLevels`) ještě před zmenšením dávky po načtení: bez něj se dávka při nich zvětší
+   * a nahraje na kartu celá podruhé. Hrubé úrovně mají asi 42 % vrcholů a 58 % indexů vzdálených dílů.
+   */
+  reserveCoarse(): void {
+    // `Game.preload` se na téže hře opakuje (neplatný odkaz, nová hra): rezerva se do dávky přičítá jen jednou
+    if (!this.coarse || this.coarseReserved) return;
+    this.coarseReserved = true;
+    let vertices = 0, indices = 0;
+    for (const { farId } of this.cells) {
+      if (farId < 0) continue;
+      const range = this.batch.mesh.getGeometryRangeAt(farId)!;
+      vertices += range.vertexCount; indices += range.indexCount;
+    }
+    this.batch.reserve(Math.ceil(vertices * COARSE_VERTICES), Math.ceil(indices * COARSE_INDICES));
+  }
+
   /** Dvě hrubší úrovně pro panorama z výšky, těleso pro Ultra zvlášť, aby se dalo skrýt. Krok = jedna oblast. */
   private *coarseLevels(far: THREE.BufferGeometry[][]): Generator<void, void> {
     const parts: THREE.BufferGeometry[][] = [], sphere = new THREE.Sphere();
@@ -3534,6 +3582,12 @@ export class Bridges {
         yield;
       }
     }
+    if (!this.dropCopies) return;
+    // obaly modelů musí být známé, než zmizí indexy; po pár v kroku, ať snímek nezdrží
+    const { mesh } = this.batch, count = (mesh as unknown as { _geometryInfo: unknown[] })._geometryInfo.length;
+    for (let id = 0; id < count; id++) { sphereOf(mesh, id); if (id % 8 === 7) yield; }
+    releaseUploadedAttribute(mesh.geometry.attributes.normal as THREE.BufferAttribute, 'bridges.normal');
+    releaseUploadedAttribute(mesh.geometry.index!, 'bridges.index');
   }
 
   /** Existing bridge draw batch reused by batched sculptural accessories in Landmarks. */
