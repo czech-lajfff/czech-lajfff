@@ -666,6 +666,8 @@ function addStefanikVaults(terrain: Terrain, deckAt: (x: number, z: number) => n
   }
 }
 
+const PARAPET_CONCRETE = '#a29d93';
+
 /** Mosty: deska podle cest s bridge=yes, výška interpolovaná mezi předmostími. */
 export class Bridges {
   private readonly tramRamps: ((x: number, z: number) => number | null)[] = [];
@@ -2796,7 +2798,10 @@ export class Bridges {
         const wall = roadId === MODRANSKA_LINK
           ? joinedWall(joinedParapet(seg, t0, t1, off - .04), joinedParapet(seg, t0, t1, off + .04))
           : sideWall(s, off, 1.0, 0.08, 0, wallOverlap);
-        railGeo.push(wall);
+        // Plná zídka je z betonu; černá barva železa z ní dělala plát uprostřed ramp a náměstí. Tyčové zábradlí by
+        // na ~39 km úseků přidalo tisíce trojúhelníků v záběru. Na chráněných mostech se nic nemění.
+        if (/Hlávkův|Jiráskův/.test(roadName ?? '')) railGeo.push(wall);
+        else stoneGeo.push(tinted(wall, new THREE.Color(PARAPET_CONCRETE)));
         solidParapets.push({ span: s, offset: off, height: 1, halfWidth: 0.04 });
         // Sjezd na Kartouzskou: pravidlo srázu drží auta až od 2 m, zábradlí je ale nakreslené už od paty.
         if (roadId === 36580954) this.deckGuards.push(...dropGuards(s, off, side, terrain));

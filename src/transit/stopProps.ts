@@ -101,7 +101,7 @@ export function pontoonMesh(): MergeMesh {
   return toMesh(geos);
 }
 
-interface Piece { x: number; y: number; z: number; h: number; m: MergeMesh; r: number; mode: string }
+interface Piece { x: number; y: number; z: number; h: number; m: MergeMesh; r: number; mode: string; level?: number }
 
 export class StopProps implements MergeSource {
   dirty = true;
@@ -112,13 +112,13 @@ export class StopProps implements MergeSource {
   /**
    * `ground` = výška paty (most, terén), `water` = hladina u přívozu
    */
-  constructor(stops: readonly { x: number; z: number; h: number; mode: string }[], private readonly ground: (x: number, z: number) => number, water: (x: number, z: number) => number,
+  constructor(stops: readonly { x: number; z: number; h: number; mode: string; level?: number }[], private readonly ground: (x: number, z: number, level?: number) => number, water: (x: number, z: number) => number,
     /** místo mimo průjezdný profil tramvají, (ox, oz) = směr od koleje; koleje z OSM se načítají po dlaždicích */
     private readonly fit: (x: number, z: number, ox: number, oz: number, mode: string) => { x: number; z: number } | null = (x, z) => ({ x, z })) {
     const meshes = new Map<string, MergeMesh>();
     const pontoon = pontoonMesh();
     for (const st of stops) {
-      const gy = ground(st.x, st.z);
+      const gy = ground(st.x, st.z, st.level);
       let m = meshes.get(st.mode);
       if (!m) { m = stopPoleMesh(st.mode); meshes.set(st.mode, m); }
       if (st.mode === 'ferry') {
@@ -126,7 +126,7 @@ export class StopProps implements MergeSource {
         this.pieces.push({ x: st.x, y: Math.max(wl, gy), z: st.z, h: st.h, m, r: STOP_POLE_DRAW_M, mode: st.mode });
         this.pieces.push({ x: st.x, y: wl, z: st.z, h: 0, m: pontoon, r: PONTOON_DRAW_M, mode: st.mode });
       } else {
-        this.pieces.push({ x: st.x, y: gy, z: st.z, h: st.h, m, r: STOP_POLE_DRAW_M, mode: st.mode });
+        this.pieces.push({ x: st.x, y: gy, z: st.z, h: st.h, m, r: STOP_POLE_DRAW_M, mode: st.mode, level: st.level });
       }
     }
   }
@@ -141,7 +141,7 @@ export class StopProps implements MergeSource {
       const [ox, oz] = rightOf(p.h), at = p.r === STOP_POLE_DRAW_M ? this.fit(p.x, p.z, ox, oz, p.mode) : p;
       if (!at) continue;
       // posunutý označník stojí na zemi svého nového místa (na svahu i o decimetry jinde)
-      add(p.m, at.x, at.x === p.x && at.z === p.z ? p.y : this.ground(at.x, at.z), at.z, p.h);
+      add(p.m, at.x, at.x === p.x && at.z === p.z ? p.y : this.ground(at.x, at.z, p.level), at.z, p.h);
       n++;
     }
     this.drawn = n;

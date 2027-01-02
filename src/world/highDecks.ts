@@ -34,6 +34,10 @@ interface Site {
 
 /** Zapnuto jen pro vyjmenované mosty; další místo znamená záznam tady a výšku v datovém souboru. */
 const SITES: Record<number, Site> = {
+  // Tři koleje přes Vídeňskou (u depa Kačerov): desky ve výšce náspu podle DMP, násep za nimi doplňují uzly z DMR.
+  180416584: { start: { via: [[2520.6,5774.3], [2537.5,5768.2], [2558.8,5760.2], [2576.9,5751.7], [2592.8,5742.9], [2619,5727], [2639.6,5712.7]], grade: 0 }, end: { via: [[2403.2,5795.9], [2338,5804.1]], grade: .012 }, slab: .45 },
+  38089413: { start: { via: [[2534,5761.2], [2556.1,5752.4], [2576.8,5743], [2596.7,5732.2], [2615.2,5720.7], [2620.7,5716.8]], grade: 0 }, end: { via: [[2437.9,5784.4], [2411.1,5788.2], [2408.3,5788.6], [2402.9,5789.3], [2328.2,5799.1]], grade: .012 }, slab: .45 },
+  4844971: { start: { via: [[2531.3,5752.6], [2552.2,5744.4], [2574.3,5734.8], [2592.1,5724.8], [2611.2,5712.9], [2628.1,5701.3]], grade: 0 }, end: { via: [[2436.1,5775], [2410.5,5778.5], [2388.5,5781.3], [2367.6,5784.1], [2275.6,5795.6]], grade: .012 }, slab: .45 },
   // Pod Krejcárkem: mřížka terénu je před mostem příčně nakloněná, vozovku i lávku proto vede deska
   25925537: { start: { via: [[3470.2, -523.5]], grade: .023 }, end: { via: [[3361.7, -455.3], [3355.8, -441.6]], grade: 0 }, slab: .35 },
   142803917: { start: { via: [[3470, -533.6], [3482, -541.5], [3495, -549.6], [3510, -560], [3525, -570]], grade: .14 },
@@ -253,11 +257,12 @@ export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 /** 19 desek nad Otakarovou a západním podjezdem. */
 const OTAKAROVA = [24964011, 158902190, 158902231, 158902235, 747409540, 750374843, 750374845, 757829037, 866996665, 869074834, 884935904, 896772265, 896772267, 503211663, 503211665, 1489728641, 1489728642, 1489728643, 1489728644];
 const KRESOMYSLOVA = [158905787, 115925360, 25922387];
-export const RAIL_DECK_IDS = [25172641, 158905790, ...KRESOMYSLOVA, ...OTAKAROVA];
+const VIDENSKA = [180416584, 38089413, 4844971];
+export const RAIL_DECK_IDS = [25172641, 158905790, ...KRESOMYSLOVA, ...VIDENSKA, ...OTAKAROVA];
 /** Zábradlí desky: o kolik musí být zem za hranou níž, aby tam stálo (`drop`), a nejkratší řada, která se ještě
- * kreslí (`minRun`, obojí v metrech). U Křesomyslovy vede až tam, kde násep dosáhne výšky desky: pozvolný násep ho
+ * kreslí (`minRun`, obojí v metrech). U Křesomyslovy a Vídeňské vede až tam, kde násep dosáhne výšky desky: pozvolný násep ho
  * jinak přerušil a za tím místem zůstávaly osamocené kusy. */
-export const railDeckTrim = (id: number) => KRESOMYSLOVA.includes(id) ? { drop: .3, minRun: 12 } : { drop: 1, minRun: 0 };
+export const railDeckTrim = (id: number) => KRESOMYSLOVA.includes(id) || VIDENSKA.includes(id) ? { drop: .3, minRun: 12 } : { drop: 1, minRun: 0 };
 /** Okolí železničních desek [x, z, dosah]: Nuselské schody, Otakarova a Křesomyslova. */
 const RAIL_DECK_AREAS = [[1103, 2160, 40], [1480, 2362, 110], [905, 2455, 40]];
 /** Nejvyšší výška vedení tramvaje, jehož body (stožáry, převěs) vedou pod železničními deskami: těsně pod spodkem desky. */

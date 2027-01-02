@@ -1131,6 +1131,8 @@ it('chodci na trasách nad výřezem mají desku pod nohama a auta do výřezu n
   const collision = new Collision(terrain as never, bridges);
   ctx.collision.feetAt = collision.feetAt.bind(collision);
   ctx.collision.resolve = collision.resolve.bind(collision);
+  // i desky: atrapa z pedRig má všude desku ve výšce 0 a mostní trasa se ptá na svou vlastní
+  Object.assign(ctx.collision, { bridges: collision.bridges });
   const pts = [-547, 133.3, -551, 133.3, -553.4, 133.2, -555.8, 138.5, -556, 141, -556.8, 145.8];
   const cum = [0];
   for (let i = 2; i < pts.length; i += 2) cum.push(cum.at(-1)! + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]));

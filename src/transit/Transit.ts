@@ -69,6 +69,7 @@ import { seenByCamera } from '../core/inView';
 import { closedAt, closureStop, EventClosure, shiftEnd } from './eventClosure';
 import { stopShut } from './openService';
 import { tramPole } from './stopStand';
+import { stopLevel } from './stopLevel';
 import { TransitSpacing, type Spaced } from './transitSpacing';
 import { FunicularPlatform, funicularPose, PLATFORM_SIDES, PLATFORM_SITES, platformExit, platformGround, type FunicularPose } from './funicularPlatforms';
 import { FunicularCut } from './funicularCut';
@@ -322,7 +323,7 @@ export class Transit {
   workingFunicular: readonly [Car, Car] | null = null;
   /** zastávky pro mapu */
   /** zastávky pro mapu a navigaci: sloupek u pravého okraje vozu (h = směr jízdy první linky, přívoz 0) */
-  readonly stops: { name: string; x: number; z: number; h: number; lines: Set<string>; mode: string; /** trasy a pořadí zastávky na nich (odjezdy na označníku) */ calls: { line: Line; i: number }[] }[] = [];
+  readonly stops: { name: string; x: number; z: number; h: number; lines: Set<string>; mode: string; /** u mostu výška plochy, po které linka jede */ level?: number; /** trasy a pořadí zastávky na nich (odjezdy na označníku) */ calls: { line: Line; i: number }[] }[] = [];
   /** označníky zastávek (kreslí je StreetFurniture) */
   stopProps!: StopProps;
   /** přístaviště přívozů (informace o provozu a sezóně) */
@@ -426,7 +427,11 @@ export class Transit {
           const sx = tx + rx * side, sz = tz + rz * side;
           // každý směr má vlastní zastávku u svého okraje (sloučí se jen linky jedoucí stejným směrem)
           let st = named.get(s.name)?.find((q) => Math.hypot(q.x - sx, q.z - sz) < 60 && Math.abs(angleDiff(q.h, th)) < Math.PI / 2);
-          if (!st) { st = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: route.mode, calls: [] }; this.addStop(named, st); }
+          if (!st) {
+            st = { name: s.name, x: sx, z: sz, h: th, lines: new Set(), mode: route.mode, calls: [] };
+            if (kind !== 'ferry' && kind !== 'funicular') st.level = this.stopLevelOf(line, line.stopS[i], sx, sz);
+            this.addStop(named, st);
+          }
           st.lines.add(route.short);
           if (kind === 'tram' || kind === 'bus' || kind === 'trolleybus') st.calls.push({ line, i });
           if (kind === 'ferry' && !this.ferryStops.some((f) => f.route === route && f.name === s.name)) this.ferryStops.push({ route, name: s.name, x: s.x, z: s.z });
@@ -864,6 +869,12 @@ export class Transit {
     return { ...sign, h: first.h, mode: st.mode };
   }
 
+  /** výška zastávky linky u mostu (`stopLevel`), jinak `undefined` */
+  stopLevelOf(line: Line, s: number, x: number, z: number): number | undefined {
+    const { bridges } = this.ctx.collision;
+    return stopLevel(line.track, s, x, z, (px, pz) => bridges.deckAt(px, pz), (px, pz, near) => this.floorAt(px, pz, near), (q) => inRanges(line.tunnels, q));
+  }
+
   private fitStopSign(x: number, z: number, ox: number, oz: number, mode: string): { x: number; z: number } | null {
     const { world } = this.ctx;
     const { tramClear, tiles } = world;
@@ -890,7 +901,7 @@ export class Transit {
       signed.add(st.name);
       return [sign];
     });
-    this.stopProps = new StopProps(signs, (x, z) => this.ctx.collision.groundAt(x, z).y, (x, z) => this.ctx.terrain.waterLevelNear(x, z),
+    this.stopProps = new StopProps(signs, (x, z, level) => this.ctx.collision.groundAt(x, z, level === undefined ? Infinity : level + 2).y, (x, z) => this.ctx.terrain.waterLevelNear(x, z),
       (x, z, ox, oz, mode) => this.fitStopSign(x, z, ox, oz, mode));
   }
 

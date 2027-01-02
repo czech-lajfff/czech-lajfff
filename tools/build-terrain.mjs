@@ -31,6 +31,7 @@ import { DEM_FILE, loadDmr5g, dmr5gBBox, wgsToKrovak } from './fetch-dem.mjs';
 import { encodeTerrain, decodeBase, decodeTile } from '../src/data/worldCodec.mjs';
 import { loadOsmWays, riverSetup, measurePools, poolLevels, riverJson } from './lib/river.mjs';
 import { writeRiver } from './lib/river-files.mjs';
+import { pixelOffset } from './lib/demPixel.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -116,8 +117,7 @@ async function loadCopernicus() {
   const [ox, oy] = img.getOrigin();
   const [rx, ry] = img.getResolution(); // ry < 0
   // Copernicus má GTRasterTypeGeoKey = PixelIsPoint → origin je střed pixelu [0,0].
-  const isPoint = img.geoKeys?.GTRasterTypeGeoKey === 2;
-  const off = isPoint ? 0 : 0.5;
+  const off = pixelOffset(img);
   // rozsah lat/lon rozšířené oblasti + rezerva
   const c = [toLatLon(x0, z0), toLatLon(x0 + (nx - 1) * CELL, z0 + (nz - 1) * CELL)];
   const latMax = c[0][0], latMin = c[1][0], lonMin = c[0][1], lonMax = c[1][1];

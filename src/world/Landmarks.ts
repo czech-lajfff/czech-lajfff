@@ -863,6 +863,9 @@ export function createLandmarks(scene: THREE.Scene, collision: Collision, buildi
         if (t.key === 'zofin') setZofinFloor(collision, origin);
         if (k.floors.length) collision.sportSurfaces.push(landmarkFloors(k.floors, t, origin));
         site.placed = true;
+        // `ground` si pamatuje PlacedLandmark a sdílí s `kits` kontext uzávěru: bez vyprázdnění by stavebnice
+        // všech úrovní detailu zůstaly v paměti.
+        kits.length = 0;
       };
       later({ finish, drop });
     } });

@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GameCtx } from '../../src/core/ctx';
+import { trainTrack } from '../../src/transit/railPaths';
 import { TramOverhead } from '../../src/transit/tramOverhead';
 import type { LoadedTile } from '../../src/world/WorldStream';
 import { decodeBase, decodeTile } from '../../src/data/worldCodec.mjs';
 import { contactHeight } from '../../src/transit/tramWireHeight';
+import { Collision } from '../../src/world/Collision';
 import { RAIL_DECK_IDS, highDeck } from '../../src/world/highDecks';
 import { builtSolidParapets } from '../lib/solid-parapets';
 
@@ -99,5 +101,23 @@ describe('Nuselské schody', () => {
       }
       for (let i = 1; i < points.length; i++) expect(Math.abs(points[i].y - points[i - 1].y)).toBeLessThan(.2);
     }
+  });
+
+  // Severní směr jel 2 m vedle osy desky, u hrany z ní spadl o 5 m na silnici.
+  it('vlaky jedou přes mosty po deskách a nikde nevyskočí', () => {
+    const collision = new Collision(world.terrain, world.bridges, [], [], []);
+    let checked = 0;
+    for (const route of JSON.parse(readFileSync('public/data/transit.json', 'utf8')).routes.filter((r: any) => r.mode === 'rail'))
+      for (const v of route.variants) {
+        let y: number | undefined;
+        for (const [x, z] of along(trainTrack(route, v).p)) {
+          if (x < 1080 || x > 1125 || z < 2100 || z > 2230) continue;
+          const next = collision.groundAt(x, z, y === undefined ? Infinity : y + 2).y;
+          if (y !== undefined) expect(Math.abs(next - y), `${route.short}/${v.dir} u ${x.toFixed(0)}, ${z.toFixed(0)}`).toBeLessThan(.15);
+          expect(next, `${route.short}/${v.dir} u ${x.toFixed(0)}, ${z.toFixed(0)}`).toBeGreaterThan(20.5);
+          y = next; checked++;
+        }
+      }
+    expect(checked).toBeGreaterThan(500);
   });
 });
