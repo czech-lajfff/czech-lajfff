@@ -46,11 +46,14 @@ try {
     return g.world.missingAround(p.x, p.z).missing === 0 && g.world.pendingApply === 0 && g.furniture.stats.gardens > 0;
   }, null, { timeout: 60_000 * T });
 
-  // Pivní zahrádky (#490) používají vlastní zdroj geometrie a předponu garden:beer:.
-  // Tady sledujeme jen dlaždicové kavárenské zahrádky, které spravuje StreetFurniture.
+  // Tady sledujeme jen dlaždicové kavárenské zahrádky, které spravuje StreetFurniture (klíč `garden:x,z`). Předponu
+  // `garden:` mají i pivní zahrádky (#490) a Žluté lázně.
+  await page.evaluate(() => {
+    window.tileGardenKeys = () => [...window.game.collision.tileSegs.keys()].filter((k) => /^garden:-?\d+,-?\d+$/.test(k)).sort();
+  });
   const state = () => page.evaluate(() => {
-    const { time, furniture, collision } = window.game;
-    return { day: time.today, drawn: furniture.stats.gardens, keys: [...collision.tileSegs.keys()].filter((k) => k.startsWith('garden:') && !k.startsWith('garden:beer:')).sort() };
+    const { time, furniture } = window.game;
+    return { day: time.today, drawn: furniture.stats.gardens, keys: window.tileGardenKeys() };
   });
   const shot = (name) => out && page.screenshot({ path: `${out}/${name}.jpg`, quality: 90 });
   const sim = (s) => waitForSim(page, s, Math.max(30_000, (s) * 6000));
@@ -88,7 +91,7 @@ try {
     // Skryj skutečnou dávku a ověř přepnutí v obou směrech bez renderu.
     const hidden = await page.evaluate(() => {
       const g = window.game, f = g.furniture;
-      const keys = () => [...g.collision.tileSegs.keys()].filter((k) => k.startsWith('garden:') && !k.startsWith('garden:beer:')).sort();
+      const keys = window.tileGardenKeys;
       const mesh = f.mesh, position = mesh.geometry.getAttribute('position'), version = position.version;
       f.update(false);
       g.time.setDate(2026, 10, 31);

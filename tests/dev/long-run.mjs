@@ -121,6 +121,15 @@ try {
     return g.world.missingAround(p.x, p.z).missing === 0;
   }, null, { timeout: 180_000 * T });
 
+  // každý pohyb v peněžence hned, jak ho hra zapíše (log je nejnovější napřed a ořezává se)
+  await ev(() => {
+    const g = window.game, moves = window.__moves = [], log = g.economy.log, unshift = log.unshift;
+    Object.defineProperty(log, 'unshift', { configurable: true, value(...rows) {
+      for (const r of rows) moves.push({ t: r.t, label: r.label, amount: r.amount, balance: g.economy.money });
+      return unshift.apply(this, rows);
+    } });
+  });
+
   const simNow = () => ev(() => window.game.simTime);
   const waitSim = async (seconds) => {
     if (seconds <= 0.001) return;
@@ -198,12 +207,16 @@ try {
       g.player.spawn(fx, fz, Math.atan2(vehicle.pos.x - fx, vehicle.pos.z - fz));
       g.rig.target.copy(g.player.pos);
       g.rig.snap();
+      // jízda bez řízení bourá a platí škody a pokuty: peněženku před nástupem doplnit, doplnění zapsat zvlášť
+      const before = g.economy.money;
+      g.economy.money = 100_000;
+      window.__moves.push({ t: g.time.format(), label: 'test: doplněno před nástupem', amount: 100_000 - before, balance: 100_000, test: true });
       const notes = [], notify = g.hud.notify;
       g.hud.notify = function (text, ...rest) { notes.push(text); return notify.call(this, text, ...rest); };
       g.vehicles.enter(vehicle);
       g.hud.notify = notify;
       if (g.vehicles.current !== vehicle) {
-        return { notes, mode: g.player.mode, outdoors: g.outdoors, drunk: g.vehicles.tooDrunk(), money: g.economy.money,
+        return { notes, before, mode: g.player.mode, outdoors: g.outdoors, drunk: g.vehicles.tooDrunk(), money: g.economy.money,
           licenseBan: g.vehicles.licenseBanActive(), driverPoints: g.roads.driverPoints.state,
           distance: Math.hypot(vehicle.pos.x - g.player.pos.x, vehicle.pos.z - g.player.pos.z),
           vehicle: { kind: vehicle.kind, occupied: vehicle.occupied, queueOnly: vehicle.queueOnly, paid: vehicle.paid } };
@@ -317,6 +330,13 @@ try {
       console.warn('Soupis geometrií se nepodařilo zapnout, měřím bez něj:', error.message);
     }
   }
+  const moves = [], censusSteps = [];
+  const collectMoves = async (minute) => {
+    for (const row of await withCrash(page.evaluate(() => window.__moves.splice(0))).catch(() => [])) {
+      moves.push({ minute, ...row });
+      console.log(`  peníze ${row.t}: ${row.amount} Kč, ${row.label}, zůstatek ${row.balance} Kč`);
+    }
+  };
   const startSim = await simNow();
   const samples = [];
   let baseline = null;
@@ -372,6 +392,16 @@ try {
       failed = true;
     }
     samples.push(current);
+    await collectMoves(minute);
+    // po pětiminutových blocích: rostou skupiny geometrií i po zahřátí, nebo se ustálí?
+    if (censusStart && minute % 5 === 0) {
+      const step = await withCrash(geometryCensus(page)).catch(() => null);
+      if (step) {
+        censusSteps.push({ minute, ...step });
+        const count = (name) => Object.entries(step.groups).filter(([key]) => key.startsWith(name)).reduce((sum, [, n]) => sum + n, 0);
+        console.log(`  soupis: celkem ${step.total}, transit-static ${count('transit/transit-static')}, btile ${count('buildings/btile')}, silnice ${count('roads/roads')}, dlaždic ${step.tiles}`);
+      }
+    }
     if (minute === 10) baseline = current;
     if (minute === MINUTES) final = current;
     const heap = current.heapUsed === null ? 'n/a' : (current.heapUsed / 1048576).toFixed(1) + ' MiB';
@@ -443,10 +473,19 @@ try {
     textureOk,
     passed,
   };
+  // stržené peníze podle důvodu; doplňování testem se nepočítá
+  const charged = {};
+  for (const row of moves) {
+    if (row.test || row.amount >= 0) continue;
+    const sum = charged[row.label] ??= { count: 0, amount: 0 };
+    sum.count++;
+    sum.amount -= row.amount;
+  }
   const report = {
     issue: 1214, minutes: MINUTES, full, width, height, quality,
     browser: describe(browser), startSim, realSeconds: Math.round((Date.now() - startedAt) / 1000),
-    samples, checks, errors, warnings, geometries: { start: censusStart, end: censusEnd },
+    samples, checks, errors, warnings, money: { moves, charged },
+    geometries: { start: censusStart, steps: censusSteps, end: censusEnd },
   };
   const reportPath = join(out, 'long-run-report.json');
   writeFileSync(reportPath, JSON.stringify(report, null, 2));
@@ -462,6 +501,8 @@ try {
     const fmt = value => value === null ? 'n/a' : Number.isInteger(value) ? String(value) : value.toFixed(1);
     console.log(`geometrie 10→${MINUTES} min: ${baseline.geometries} → ${final.geometries} (střed ${midStart}–${midEnd} ${fmt(geometryMid)}, konec ${tailStart}–${MINUTES} ${fmt(geometryTail)}, limit +10 % / +20), textury: ${baseline.textures} → ${final.textures} (${fmt(textureMid)} → ${fmt(textureTail)})`);
   }
+  console.log('stržené peníze podle důvodu:', Object.keys(charged).length ? '' : 'nic');
+  for (const [label, { count, amount }] of Object.entries(charged).sort((a, b) => b[1].amount - a[1].amount)) console.log(`  ${amount} Kč (${count}×) ${label}`);
   console.log(`report: ${reportPath}`);
   console.log(`VÝSLEDEK: ${passed ? 'PROŠLO' : 'SELHALO'}${full ? '' : ' (zkrácený běh, kritérium 10–60 min se nekontroluje)'}`);
   if (!passed) process.exitCode = 1;

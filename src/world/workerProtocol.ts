@@ -25,7 +25,7 @@ export type ToWorker =
   /** Výsledek společné výměny LOD0/1 před dalším načtením dlaždice. */
   | { t: 'iprApplied'; key: string; ok: boolean }
   | { t: 'restore'; data: TileData }
-  | { t: 'init'; dataUrl: string; manifest: WorldManifest; terrain: TerrainData; base: ArrayBuffer; terrainSha: string | null; /** uzly terénu zvednuté u Čertovky a jejich původní výšky (canal.ts) */ raised?: Map<number, number> | null; river?: RiverData | null; crowdSpots?: CrowdSpot[]; /** kóty střech; 'wait' = teprve přijdou zprávou roofHeights */ roofHeights?: RoofHeights | null | 'wait'; /** osy linek tramvají z GTFS (průjezdný profil pro mobiliář) */ tramShapes?: readonly ArrayLike<number>[]; /** zastávky [x, z, směr]… (`parkingStops`), v jejichž prostoru se neparkuje */ parkingStops?: Float32Array }
+  | { t: 'init'; dataUrl: string; manifest: WorldManifest; terrain: TerrainData; base: ArrayBuffer; terrainSha: string | null; /** uzly terénu zvednuté u Čertovky a jejich původní výšky (canal.ts) */ raised?: Map<number, number> | null; /** uzly terénu posunuté u nájezdů mostů a jejich původní výšky (startTerrain.ts) */ fitted?: Map<number, number> | null; river?: RiverData | null; crowdSpots?: CrowdSpot[]; /** kóty střech; 'wait' = teprve přijdou zprávou roofHeights */ roofHeights?: RoofHeights | null | 'wait'; /** osy linek tramvají z GTFS (průjezdný profil pro mobiliář) */ tramShapes?: readonly ArrayLike<number>[]; /** zastávky [x, z, směr]… (`parkingStops`), v jejichž prostoru se neparkuje */ parkingStops?: Float32Array }
   /** kóty střech IPR (#1419), nebo null, když se nenačetly: dlaždice i LOD na tuto zprávu čekají */
   | { t: 'roofHeights'; heights: RoofHeights | null }
   /** načíst dlaždici, postavit LOD0 geometrii budov a stromy */

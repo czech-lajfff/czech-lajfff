@@ -2,7 +2,7 @@
 // sousedů, proto si je umístění načte samo a výsledek nezávisí na tom, v jakém pořadí se město načítá.
 import type { RailRec, TileData } from '../data/types';
 import { TramClearance, tramTileKeys } from '../transit/tramClearance';
-import { alignContainers, clearCycleways, clearFurniture, clearRailway, furnitureRailKeys, levelFurniture, separateBenches, type Ground } from './furnitureFoot';
+import { alignContainers, clearCycleways, clearFurniture, clearRailway, dropWetShelters, furnitureRailKeys, levelFurniture, separateBenches, type Ground } from './furnitureFoot';
 import { squareFurniture } from './squareFurniture';
 
 export class FurniturePlacer {
@@ -30,7 +30,7 @@ export class FurniturePlacer {
     this.tram.addTile(own, t.rails);
     const clear = clearFurniture({ furn, roads: t.roads, buildings: t.buildings }, this.tram);
     const rest = { roads: t.roads, buildings: t.buildings }, { ground, tram } = this;
-    const out = ground ? levelFurniture({ furn: alignContainers({ furn: clear, ...rest }, tram, ground.water), ...rest }, tram, ground) : clear;
+    const out = ground ? dropWetShelters(levelFurniture({ furn: alignContainers({ furn: clear, ...rest }, tram, ground.water), ...rest }, tram, ground), ground.water) : clear;
     // koleje, které soused nečeká, po sobě uklidit: jinak by zase rozhodovalo pořadí
     if (!this.reads.has(own)) this.tram.removeTile(own);
     return out;

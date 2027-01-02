@@ -37,7 +37,7 @@ import { tramTileKeys } from '../transit/tramClearance';
 import { FurniturePlacer } from '../city/furniturePlacer';
 import { sampleHeight, WaterMask } from './heightfield';
 import { treeInUjezdCut } from './ujezdCut';
-import { CANAL_DEPTH, canalOf, groundBefore, inCanal, type Canal } from './canal';
+import { CANAL_DEPTH, canalOf, groundBefore, groundBeforeFit, houseSampler, inCanal, type Canal } from './canal';
 import { isOpenCanopy, setCanopyHeights } from './openCanopy';
 import { stationHeight } from './prubeznaStation';
 import { markCanopies } from './canopyMarks';
@@ -211,6 +211,10 @@ const height = (x: number, z: number) => sampleHeight(terrain, x, z);
 let stationFloor: ReturnType<typeof stationHeight> | undefined;
 /** terén před zvednutím břehů Čertovky: podle něj mají střechy své kóty */
 let heightBefore = height;
+/** terén před zemními nájezdy mostů: pata domu vedle náspu je nižší z obou, ať neodskočí ani neuvisí */
+let footBefore = height;
+/** podle něj mají domy střechy: před nájezdy i před zvednutím břehů */
+let houseGround = height;
 let canal: Canal | null = null;
 /** dno před domy: v korytě Čertovky, jinde terén */
 const bedAt = (x: number, z: number): number => canal && inCanal(canal, x, z) ? (groundWater.waterLevelAt(x, z) ?? 0) - CANAL_DEPTH : height(x, z);
@@ -227,7 +231,7 @@ function setRoofHeights(heights: RoofHeights | null | 'wait'): void {
 }
 /** kóty IPR a výšky střech bez stěn do budov hned po dekódování (dlaždice i LOD) */
 function withRoofHeights<T extends { id: number; h: number; p: ArrayLike<number>; fixedTop?: true; rise?: number; roofColour?: RoofColour }>(buildings: T[]): T[] {
-  applyRoofHeights(buildings, roofHeights, terrain.waterLevelAsl, heightBefore);
+  applyRoofHeights(buildings, roofHeights, terrain.waterLevelAsl, houseGround);
   setCanopyHeights(buildings);
   for (const b of buildings) if (josephAnnex(b)) b.h = 10.5;
   return buildings;
@@ -388,8 +392,8 @@ function placeBuildings(t: TileData): { infos: Float32Array; placed: PlacedBuild
 
 function buildingLevels(p: ArrayLike<number>, id = 0): { base: number; max: number } {
   let base = Infinity;
-  for (let k = 0; k < p.length; k += 2) base = Math.min(base, height(p[k], p[k + 1]));
-  return { base: footDatum(id, base), max: roofDatum(id, base, roofFoot(id, p, heightBefore, roofHeights)) };
+  for (let k = 0; k < p.length; k += 2) base = Math.min(base, height(p[k], p[k + 1]), footBefore(p[k], p[k + 1]));
+  return { base: footDatum(id, base), max: roofDatum(id, base, roofFoot(id, p, houseGround, roofHeights)) };
 }
 
 /** Sdílené jen za čtení. Pro IPR dál stačí otisk a obrysy vybraných budov. */
@@ -1165,6 +1169,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         setupIpr(m.terrainSha);
         base = decodeBase(m.base);
         heightBefore = groundBefore(terrain, m.raised);
+        footBefore = groundBeforeFit(terrain, m.fitted);
+        houseGround = houseSampler(terrain, heightBefore, footBefore);
         canal = canalOf(base.water);
         parkingShores = shoreRings(base.water);
         groundWater = groundWaterSampler(base.water, terrain, manifest.bbox, m.river ?? null, heightBefore);

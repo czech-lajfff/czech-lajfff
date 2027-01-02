@@ -90,6 +90,104 @@ const SITES: Record<number, Site> = {
     end: { via: [[1098, 2182], [1097, 2192], [1096, 2200], [1095, 2205], [1093, 2215], [1090, 2225], [1087, 2234], [1083, 2244]], grade: .01 },
     slab: .45,
   },
+  // Otakarova: trať k Vršovicím přes ulici a tramvaj (#646). Vyhlazený výškopis prohnul 19 desek až o 6 m, podle DMP
+  // leží všechny v jedné rovině. Obě skupiny desek sdílejí koleje, nájezdy proto vedou po zemních kolejích mezi nimi;
+  // násep srovnává fitBridgeApproaches ve startTerrain.ts.
+  24964011: {
+    start: { via: [], grade: .008 },
+    end: { via: [[1452.2,2331.8],[1436.8,2324.8]], grade: .008 }, // 503211664
+    slab: .45,
+  },
+  158902190: {
+    start: { via: [[1547.1,2384],[1557.5,2387.7],[1583.2,2398.2]], grade: .008 }, // 896772266
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  158902231: {
+    start: { via: [[1450.2,2336.2],[1445.8,2334.1]], grade: .008 }, // 503211662
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  158902235: {
+    start: { via: [], grade: .008 },
+    end: { via: [[1433.1,2333.4]], grade: .008 }, // 503211666
+    slab: .45,
+  },
+  747409540: {
+    start: { via: [[1431.2,2337.8]], grade: .008 }, // 856710673
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  750374843: {
+    start: { via: [], grade: .008 },
+    end: { via: [[1429.2,2342.3]], grade: .008 }, // 757829036
+    slab: .45,
+  },
+  750374845: {
+    start: { via: [[1471.1,2361.7]], grade: .008 }, // 757829036
+    end: { via: [[1407.5,2332]], grade: .008 }, // 1489728645
+    slab: .45,
+  },
+  757829037: {
+    start: { via: [], grade: .008 },
+    end: { via: [[1556.2,2401.9],[1588.6,2420.6],[1629.9,2443.8]], grade: .008 }, // 1088955676
+    slab: .45,
+  },
+  866996665: {
+    start: { via: [[1442.4,2339.5],[1432.6,2334.4]], grade: .008 }, // 866996666
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  869074834: {
+    start: { via: [[1430.8,2338.8]], grade: .008 }, // 856710674
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  884935904: {
+    start: { via: [], grade: .008 },
+    end: { via: [[1546.4,2392.1],[1559.5,2398.8],[1576,2408.1],[1586.9,2414.4]], grade: .008 }, // 821359370
+    slab: .45,
+  },
+  896772265: {
+    start: { via: [[1445.8,2334.1]], grade: .008 }, // 1489728639
+    end: { via: [[1400.7,2309.3],[1377.8,2297.3]], grade: .008 }, // 896772264
+    slab: .45,
+  },
+  896772267: {
+    start: { via: [[1547.1,2384],[1556.6,2389.4],[1581.3,2402.4]], grade: .008 }, // 866996669
+    end: { via: [], grade: .008 },
+    slab: .45,
+  },
+  503211663: {
+    start: { via: [[1452.2,2331.8],[1487.9,2348.5]], grade: .008 }, // 503211664
+    end: { via: [[1377.8,2297.3],[1373.7,2295.5],[1359.5,2289.2],[1358,2288.5]], grade: .008 }, // 913805574
+    slab: .45,
+  },
+  503211665: {
+    start: { via: [[1389.9,2308.2],[1357.1,2293],[1355.4,2292.2]], grade: .008 }, // 1150921377
+    end: { via: [[1445.8,2334.1]], grade: .008 }, // 1489728640
+    slab: .45,
+  },
+  1489728641: {
+    start: { via: [[1479.4,2355.2]], grade: .008 }, // 503211666
+    end: { via: [[1400.5,2318.4]], grade: .008 }, // 503211661
+    slab: .45,
+  },
+  1489728642: {
+    start: { via: [[1400.5,2318.4]], grade: .008 }, // 866996667
+    end: { via: [[1442.4,2339.5],[1476.1,2357.7]], grade: .008 }, // 866996666
+    slab: .45,
+  },
+  1489728643: {
+    start: { via: [[1398.3,2322.6]], grade: .008 }, // 503211660
+    end: { via: [[1475.3,2358.4]], grade: .008 }, // 856710673
+    slab: .45,
+  },
+  1489728644: {
+    start: { via: [[1398.3,2322.6]], grade: .008 }, // 747409530
+    end: { via: [[1472,2361]], grade: .008 }, // 856710674
+    slab: .45,
+  },
   // cyklostezka přes tramvajové koleje (Seifertova – Riegrovy sady), nájezdy vedou po navazujících stezkách
   279818078: {
     start: { via: [[1254.2, 195.4], [1253.2, 199.8], [1253.7, 202.3], [1249.6, 212.8]], grade: .08 },
@@ -118,12 +216,16 @@ export const groundCover = (id: number, gap: number): number =>
 /** Mosty se skutečnou výškou desky (testy je projdou všechny). */
 export const HIGH_DECK_IDS = Object.keys(SITES).map(Number);
 /** Železniční mosty ze seznamu (base.bridgeRails): nevede po nich silnice ani pěšina. */
-export const RAIL_DECK_IDS = [25172641, 158905790];
+/** 19 desek nad Otakarovou a západním podjezdem. */
+const OTAKAROVA = [24964011, 158902190, 158902231, 158902235, 747409540, 750374843, 750374845, 757829037, 866996665, 869074834, 884935904, 896772265, 896772267, 503211663, 503211665, 1489728641, 1489728642, 1489728643, 1489728644];
+export const RAIL_DECK_IDS = [25172641, 158905790, ...OTAKAROVA];
+/** Okolí železničních desek [x, z, dosah]: Nuselské schody a Otakarova. */
+const RAIL_DECK_AREAS = [[1103, 2160, 40], [1480, 2362, 110]];
 /** Nejvyšší výška vedení tramvaje, jehož body (stožáry, převěs) vedou pod železničními deskami: těsně pod spodkem desky. */
 export function railDeckLid(points: [number, number][], deckAt: (x: number, z: number, id: number) => number | null): number {
   let lid = Infinity;
-  // Obě desky leží u Nuselských schodů; jinde se mostovky nehledají.
-  if (!points.some(([x, z]) => Math.abs(x - 1103) < 40 && Math.abs(z - 2160) < 40)) return lid;
+  // Jinde se mostovky nehledají.
+  if (!points.some(([x, z]) => RAIL_DECK_AREAS.some(([ax, az, r]) => Math.abs(x - ax) < r && Math.abs(z - az) < r))) return lid;
   for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
     const [ax, az] = points[i], [bx, bz] = points[j], n = Math.ceil(Math.hypot(bx - ax, bz - az) * 2);
     for (let k = 0; k <= n; k++) for (const id of RAIL_DECK_IDS) {
