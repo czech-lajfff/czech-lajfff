@@ -397,7 +397,6 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
   body.touch #hud-speedometer { bottom: 172px; }
   body.touch #flight-hud { left: var(--edge); right: var(--edge); bottom: 232px; max-width: none; transform: none; padding: 8px 12px; }
   body.touch #hud[data-mode=flight] { --map: 84px; }
-  body.touch #hud[data-mode=flight] #hud-top-right { top: 188px; }
   body.touch #stream-status { bottom: 270px; }
   body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 312px; }
 }
@@ -612,14 +611,32 @@ body.touch #hud[data-mode=flight] ~ #stream-status { bottom: 10rem; }
 /* při jízdě MHD stojí nad panelem jízdy a stejně široké; výšku panelu měří Onboarding.ts */
 body.touch #hud:has(> #hud-ride:not([hidden])) ~ #stream-status { inset: auto auto calc(var(--ride-bottom, 12px) + var(--ride-h, 0px)) 12px; width: auto; max-width: min(300px, 46vw); margin: 0; transform: none; box-sizing: border-box; font-size: min(1rem, 16px); }
 
-/* letadlo na výšku: tlačítka sahají výš, oznámení i načítání proto stojí nad přístroji vlevo od minimapy a peněz; průvodce, výzva a cíl na chvíli ustoupí */
+/* letadlo na výšku: tlačítka a přístroje zaberou spodek, cíl i údaje proto stojí vlevo od minimapy. Oznámení a načítání jsou tamtéž; průvodce, výzva, cíl i údaje jim na chvíli ustoupí */
 @media (max-width: 600px) and (min-height: 501px) {
   body.touch #hud#hud#hud#hud[data-mode=flight] {
     & > #hud-notify { top: 72px; right: auto; left: var(--edge); align-items: flex-start; transform: none; max-width: calc(100vw - 132px); }
     & .notify { padding: 6px 12px; font-size: 14px; }
-    &:has(> #hud-notify:not([data-touch-layout]) > *) :is(#first-start, #hud-prompt, #hud-mission, #nav-panel, #hud-place) { visibility: hidden; }
+    &:has(> #hud-notify:not([data-touch-layout]) > *) :is(#first-start, #hud-prompt, #hud-mission, #hud-top-right, #nav-panel, #hud-place) { visibility: hidden; }
+    /* z cíle zbude jméno, věta o navigaci by sahala do přístrojů */
+    & > #nav-panel { top: 56px; left: var(--edge); max-width: calc(100vw - 132px); }
+    & > #nav-panel .nav-more { display: none; }
+    & > #hud-top-right { top: max(112px, 60px + var(--nav-h, 0px)); right: auto; left: var(--edge); justify-items: start; max-width: calc(100vw - 132px); text-align: start; }
+    & #hud-vitals { align-items: start; }
     & ~ #stream-status { inset: auto auto 316px 12px; margin: 0; transform: none; max-width: calc(100vw - 132px); padding: 4px 10px 5px; font-size: 14px; }
   }
+}
+/* na nejužším telefonu by konec řádku ILS zasahoval pod svislý ukazatel sestupu */
+@media (max-width: 360px) and (min-height: 501px) { body.touch #flight-hud .fh-ils-text { padding-inline: 24px; } }
+/* na nízkém telefonu vedle cíle na peníze, jízdenku a energii místo nezbývá; vrátí se po vystoupení. Tečky pátrání zůstávají */
+@media (max-width: 600px) and (min-height: 501px) and (max-height: 700px) {
+  body.touch #hud#hud#hud#hud[data-mode=flight] {
+    & :is(#hud-money, #hud-ticket, #hud-energy-row) { display: none; }
+    & #hud-vitals:not(:has(> :not([hidden], #hud-wanted-mini, #hud-money, #hud-ticket, #hud-energy-row), > #hud-wanted-mini:not([hidden]))) { display: none; }
+  }
+}
+/* od 401 px pátrání ukazuje panel a tečky jen s větším písmem: prázdný rámeček údajů nekreslit */
+@media (min-width: 401px) and (max-width: 600px) and (min-height: 501px) and (max-height: 700px) {
+  body.touch:not(.large-text) #hud#hud#hud#hud[data-mode=flight] #hud-vitals:not(:has(> :not([hidden], #hud-wanted-mini, #hud-money, #hud-ticket, #hud-energy-row))) { display: none; }
 }
 /* letadlo na nejužším telefonu na šířku: nápověda hned pod tlačítky, načítání těsně nad přístroji */
 @media (max-width: 600px) and (max-height: 500px) {
